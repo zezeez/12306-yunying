@@ -1,0 +1,25 @@
+#ifndef APP_DATA_APPCONFIG_H
+#define APP_DATA_APPCONFIG_H
+
+#include "app/data/configdata.h"
+
+class AppConfig
+{
+public:
+    static AppConfig &instance()
+    {
+        static AppConfig config;
+        return config;
+    }
+
+    ConfigData &data()
+    {
+        return configData;
+    }
+
+private:
+    AppConfig() = default;
+    ConfigData configData;
+};
+
+#endif // APP_DATA_APPCONFIG_H

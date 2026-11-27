@@ -1,0 +1,1 @@
+secret|text|G1|G101|BJP|SHH|BJP|SHH|08:00|20:00|12:00|Y|yp|2026-12-01|feature|location|01|02|1|0|9|6|H|4|2|P|1|yb|3|1|O|M|9|F|ypex|seat|exchange|candidate|limit|ypnew|g40|g41|g42|g43|g44|dw|g47|g48|g49|g50|g51|g52|bed|discount|sale|extra

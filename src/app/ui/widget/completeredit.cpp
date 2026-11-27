@@ -3,7 +3,8 @@
 #include <QKeyEvent>
 #include <QDebug>
 #include <QPainter>
-#include "userdata.h"
+#include "app/data/appdata.h"
+#include "nethelper.h"
 
 enum stationInfoEnum {
     ETHREEPINYINCODE = 0,
@@ -122,7 +123,7 @@ void InputCompleter::setStationData(const QByteArray &nameText)
     int nameTextSize = nameText.size();
     int sectionIndex = 0;
     QByteArray staName, staCode, staSimplePinYin, staFullPinYin;
-    UserData *ud = UserData::instance();
+    SessionData *sessionData = &NetHelper::instance()->sessionData();
 
     i = 0;
     while (i < nameTextSize && nameText[i] != '@') {
@@ -163,7 +164,7 @@ void InputCompleter::setStationData(const QByteArray &nameText)
                     d.addStationName(staName, staFullPinYin);
                     d.addStationFullPinYin(staName, staFullPinYin);
                     d.addStationSimplePinYin(staName, staSimplePinYin, staFullPinYin);
-                    ud->setStationCode(staName, staCode);
+                    sessionData->setStationCode(staName, staCode);
                 }
                 sectionIndex = 0;
                 staName.clear();
@@ -177,7 +178,7 @@ void InputCompleter::setStationData(const QByteArray &nameText)
         d.addStationName(staName, staFullPinYin);
         d.addStationFullPinYin(staName, staFullPinYin);
         d.addStationSimplePinYin(staName, staSimplePinYin, staFullPinYin);
-        ud->setStationCode(staName, staCode);
+        sessionData->setStationCode(staName, staCode);
     }
 }
 

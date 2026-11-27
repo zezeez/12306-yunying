@@ -1,7 +1,9 @@
-#ifndef USERDATA_H
-#define USERDATA_H
+#ifndef APP_DATA_DATA_TYPES_H
+#define APP_DATA_DATA_TYPES_H
+#include <QByteArray>
 #include <QHash>
 #include <QMultiHash>
+#include <QPair>
 #include <QStringList>
 #include <QMap>
 #include <QIODevice>
@@ -9,6 +11,8 @@
 #include <QXmlStreamWriter>
 #include <QString>
 #include <QVariantMap>
+#include <QVector>
+#include "core/domain/passenger.h"
 
 enum TrainTableColumnEnum {
     ETRAINNOCOL = 0,
@@ -137,25 +141,6 @@ struct UserConfig {
 #define SETDONGGAN(x, b) ((x) = (x) | ((b) << 2))
 #define SETCANCANDIDATE(x, b) ((x) = (x) | ((b) << 3))
 
-struct PassengerInfo {
-    inline bool operator == (const struct PassengerInfo &info) const {
-        if (!passName.compare(info.passName) && !passIdNo.compare(info.passIdNo))
-            return true;
-        return false;
-    }
-    QString allEncStr;
-    QString passName;
-    QString code;
-    QString passIdTypeName;
-    QString passIdTypeCode;
-    QString passIdNo;
-    QString passType;
-    QString passTypeName;
-    QString mobile;
-    QString phone;
-    QString indexId;
-};
-
 struct UserLoginInfo {
     QString account;
     QString passwd;
@@ -282,8 +267,8 @@ struct NotifySetting {
 };
 
 struct GrabTicketSetting {
-    QVector<struct PassengerInfo> selectedPassenger;  //  选中的旅客信息
-    QVector<struct PassengerInfo> selectedDjPassenger;  // 选中的受让人旅客信息
+    QVector<PassengerInfo> selectedPassenger;  //  选中的旅客信息
+    QVector<PassengerInfo> selectedDjPassenger;  // 选中的受让人旅客信息
     QVector<QChar> seatTypeCode;
     struct SeatTypePrioSetting seatTypePrio;
     struct TrainPrioSetting trainPrio;
@@ -340,102 +325,9 @@ struct PaySetting {
     enum PayMethodE payMethod;
 };
 
-class UserData
-{
-public:
-    ~UserData();
-    void setStationCode(const QByteArray &staName, const QByteArray &staCode);
-
-    static inline UserData *instance()
-    {
-        static UserData ud;
-        return &ud;
-    }
-
-    inline struct UserConfig &getUserConfig()
-    {
-        return userConfig;
-    }
-    inline struct UserLoginInfo &getUserLoginInfo()
-    {
-        return loginInfo;
-    }
-    inline void setUserLoginName(QString name)
-    {
-        loginInfo.userName = name;
-    }
-    inline void setUserLoginPaswd(QString passwd)
-    {
-        loginInfo.passwd = passwd;
-    }
-    inline struct GrabTicketSetting &getGrabTicketSetting()
-    {
-        return grabSetting;
-    }
-    inline QHash<QString, QString> *getStaCode()
-    {
-        return staCode;
-    }
-    QString getApptk()
-    {
-        return apptk;
-    }
-    void setApptk(QString tk)
-    {
-        apptk = tk;
-    }
-    QString getUamtk()
-    {
-        return uamtk;
-    }
-    void setUamtk(QString tk)
-    {
-        uamtk = tk;
-    }
-
-    struct PassengerInfo setPassengerInfo(QVariantMap &map);
-    bool whatsSelect(bool onlyNormal);
-    const QString getpassengerTickets();
-    bool isTimeInRange(int hour, int minute);
-
-    void setRunStatus(enum RUNSTATUSE status) {
-        lastRunStatus = runStatus;
-        runStatus = status;
-    }
-    void recoverRunStatus() {
-        runStatus = lastRunStatus;
-    }
-
-    QString errorString() const;
-private:
-    explicit UserData();
-    UserData(const UserData &) Q_DECL_EQ_DELETE;
-    UserData &operator=(const UserData &rhs) Q_DECL_EQ_DELETE;
-public:
-    QHash<QString, QString> *staCode;
-    struct UserConfig userConfig;
-    struct UserLoginInfo loginInfo;
-
-    struct GrabTicketSetting grabSetting;
-    struct GeneralSetting generalSetting;
-    struct SubmitTicketInfo submitTicketInfo;
-    struct CandidateSetting candidateSetting;
-    struct CandidateInfo candidateInfo;
-    struct NotifySetting notifySetting;
-    struct PaySetting paySetting;
-    QVector<struct PassengerInfo> passenger;  // 旅客信息
-    QVector<struct PassengerInfo> djPassenger;  //  冻结旅客信息
-    QString apptk;
-    QString uamtk;
-    enum RUNSTATUSE runStatus;
-    enum RUNSTATUSE lastRunStatus;
-    enum RUNSTATUSE candidateRunStatus;
-    bool lastRunSuccess;
-};
-
 QString seatTypeSubmtiCodeTransToDesc(QChar seatType);
 QChar seatTypeEnumTransToSubmitCode(enum TrainInfoEnum seatType);
 QString getAppDataPath();
 QString getAppCachePath();
 
-#endif // USERDATA_H
+#endif // APP_DATA_DATA_TYPES_H

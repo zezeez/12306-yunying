@@ -29,6 +29,18 @@ INCLUDEPATH += include
 # DEPENDPATH = .
 
 SOURCES += \
+    src/core/orderflow/orderflow.cpp \
+    src/core/orderflow/impl/orderflowimpl.cpp \
+    src/core/login/login.cpp \
+    src/core/pay/paymethod.cpp \
+    src/core/query/queryticket.cpp \
+    src/app/data/configdata.cpp \
+    src/app/data/data_paths.cpp \
+    src/app/data/sessiondata.cpp \
+    src/net/networkAdapter.cpp \
+    src/core/net/request_params.cpp \
+    src/nethelper_cdn.cpp \
+    src/nethelper_update.cpp \
     lib/base64/src/base64.cpp \
     lib/dns/src/buffer.cpp \
     lib/dns/src/message.cpp \
@@ -40,30 +52,42 @@ SOURCES += \
     src/cdn.cpp \
     src/chart/barchart.cpp \
     src/chart/linechart.cpp \
-    src/customlabel.cpp \
-    src/doublelistwidget.cpp \
+    src/app/ui/widget/customlabel.cpp \
+    src/app/ui/widget/doublelistwidget.cpp \
     src/frozentrain.cpp \
     src/loginconf.cpp \
-    src/logindialog.cpp \
+    src/app/ui/dialog/logindialog.cpp \
         src/main.cpp \
-        src/mainwindow.cpp \
+        src/app/ui/mainwindow.cpp \
     src/midstation.cpp \
-    src/passengerdialog.cpp \
-    src/seatdialog.cpp \
-    src/seattypedialog.cpp \
-    src/selltimequerydialog.cpp \
+    src/app/ui/dialog/passengerdialog.cpp \
+    src/app/ui/dialog/seatdialog.cpp \
+    src/app/ui/dialog/seattypedialog.cpp \
+    src/app/ui/dialog/selltimequerydialog.cpp \
     src/serverip.cpp \
-    src/settingdialog.cpp \
+    src/app/ui/dialog/settingdialog.cpp \
     src/sysutil.cpp \
-    src/trainnodialog.cpp \
+    src/core/protocol/traininfoparser.cpp \
+    src/app/ui/dialog/trainnodialog.cpp \
     src/upgrademanager.cpp \
-    src/userdata.cpp \
     src/nethelper.cpp \
-    src/completeredit.cpp \
+    src/app/ui/widget/completeredit.cpp \
     lib/smtp/src/smtp.cpp \
     lib/sm4/src/sm4.cpp
 
 HEADERS += \
+    include/app/orderflow.h \
+    include/app/data/appconfig.h \
+    include/app/data/appdata.h \
+    include/app/data/configdata.h \
+    include/app/data/data_types.h \
+    include/app/data/sessiondata.h \
+    include/core/orderflow/impl/orderflowimpl.h \
+    include/core/query/queryticket.h \
+    include/net/networkadapter.h \
+    include/core/domain/grabselection.h \
+    include/core/net/request_params.h \
+    include/core/domain/passenger.h \
     include/12306.h \
     include/analysis.h \
     include/bedwidget.h \
@@ -88,8 +112,8 @@ HEADERS += \
     include/settingdialog.h \
     include/sysutil.h \
     include/trainnodialog.h \
+    include/core/protocol/traininfoparser.h \
     include/upgrademanager.h \
-    include/userdata.h \
     include/completeedit.h \
     include/version.h \
     lib/base64/include/base64.h \

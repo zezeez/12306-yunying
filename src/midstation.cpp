@@ -1,9 +1,8 @@
 #include "midstation.h"
 #include "nethelper.h"
 #include "analysis.h"
-#include "mainwindow.h"
-
-extern MainWindow *w;
+#include "core/protocol/traininfoparser.h"
+#include <QTime>
 
 MidStation::MidStation()
 {
@@ -79,7 +78,7 @@ int MidStationQuery::query()
     return 0;
 }
 
-int MidStationQuery::queryReply(const QVariantMap &data)
+int MidStationQuery::queryReply(const QVariantMap &data, MidStationNotification &notification)
 {
     QVariantList resultList = data[_("result")].toList();
     int resultListSize = resultList.size();
@@ -90,28 +89,18 @@ int MidStationQuery::queryReply(const QVariantMap &data)
         return -1;
     }
 
-    for (int i = 0; i < resultListSize; i++) {
-        QString train = resultList[i].toString();
-        QStringList trainInfo = train.split('|');
-
-        if (trainInfo.size() < ETRAININFOMAX) {
-            continue;
-        }
-        if (trainInfo[ESECRETSTR].isEmpty()) {
-            continue;
-        }
-        if (trainInfo[ESTATIONTRAINCODE].isEmpty()) {
-            continue;
-        }
-        if (trainInfo[ECANWEBBUY] == _("Y")) {
-            availableTrain.push_back(trainInfo);
-        }
-    }
+    TrainInfoParseOptions parseOptions;
+    parseOptions.minimumFields = ETRAININFOMAX;
+    parseOptions.requireSecret = true;
+    parseOptions.requireTrainCode = true;
+    parseOptions.requireBookable = true;
+    availableTrain = TrainInfoParser::parseList(resultList, parseOptions);
 
     if (!availableTrain.isEmpty()) {
         Analysis ana(availableTrain);
         QVector<std::pair<int, int>> seatVec;
-        int trainNoIdx = ana.analysisOneTrain(seatVec, stationMap, currentTrainCode);
+        int trainNoIdx = ana.analysisOneTrain(seatVec, stationMap, currentTrainCode,
+                                              selectedSeatTypes, passengerCount);
         if (trainNoIdx != -1) {
             complete = true;
             QString msg;
@@ -142,8 +131,10 @@ int MidStationQuery::queryReply(const QVariantMap &data)
                 msg.append(_("比到达站 %1 需<font color=\"#ff0000\">补票 %2 站</font>，").arg(midName).arg(n));
             }
             msg.append(_("余票信息实时变化，请以查询为准"));
-            QTime now = QTime::currentTime();
-            w->notifyMng->notify(now.toString("hh:mm:ss"), msg, "://img/train_icon.png", data["requestUrl"].toString());
+            notification.title = QTime::currentTime().toString("hh:mm:ss");
+            notification.message = msg;
+            notification.icon = "://img/train_icon.png";
+            notification.url = data.value("requestUrl").toString();
         }
     }
 
@@ -161,15 +152,19 @@ MidTrainQuery::~MidTrainQuery()
 
 }
 
-int MidTrainQuery::initTrain()
+int MidTrainQuery::initTrain(const QList<QString> &selectedTrains,
+                             const QMap<QString, QString> &selectedTrainNoMap,
+                             const QList<QString> &selectedSeatTypes, int passengerCount)
 {
     if (!pendingTrain.isEmpty()) {
         return -1;
     }
-    const QList<QString> &seletedTrain = w->trainNoDialog->getSelectedTrainList();
+    trainNoMap = selectedTrainNoMap;
+    this->selectedSeatTypes = selectedSeatTypes;
+    this->passengerCount = passengerCount;
     QStringList train;
 
-    for (const QString &s : seletedTrain) {
+    for (const QString &s : selectedTrains) {
         train = s.split(' ');
         if (train.size() > 2) {
             train[1].remove(0, 1);
@@ -182,17 +177,17 @@ int MidTrainQuery::initTrain()
 
 int MidTrainQuery::query(QStringList trainInfo)
 {
-    UserData *ud = UserData::instance();
+    SessionData *sessionData = &NetHelper::instance()->sessionData();
 
     if (trainInfo.size() < 3) {
         return -1;
     }
 
-    trainInfo[0] = w->trainNoDialog->getTrainNoMap().value(trainInfo[0]);
+    trainInfo[0] = trainNoMap.value(trainInfo[0]);
     // stationName to stationCode
-    trainInfo[1] = ud->staCode->value(trainInfo[1]);
-    trainInfo[2] = ud->staCode->value(trainInfo[2]);
-    trainInfo.push_back(UserData::instance()->getUserConfig().tourDate);
+    trainInfo[1] = sessionData->getStaCode()->value(trainInfo[1]);
+    trainInfo[2] = sessionData->getStaCode()->value(trainInfo[2]);
+    trainInfo.push_back(AppConfig::instance().data().getUserConfig().tourDate);
     NetHelper::instance()->queryTrainStopStation(trainInfo, EQUERYSTOPSTATIONANALYSIS);
     return 0;
 }
@@ -207,19 +202,20 @@ int MidTrainQuery::queryReply(const QVariantMap &data)
         QString trainCode;
         QVariantList data2 = data1[_("data")].toList();
         QVector<QString> stationVec;
-        UserData *ud = UserData::instance();
+        SessionData *sessionData = &NetHelper::instance()->sessionData();
 
         for (int i = 0; i < data2.length(); i++) {
             QVariantMap data3 = data2[i].toMap();
             QString s;
             if (i == 0) {
                 trainCode = data3[_("station_train_code")].toString();
-                stationVec.append(ud->staCode->value(currentTrain[1]));
+                stationVec.append(sessionData->getStaCode()->value(currentTrain[1]));
             }
             s = data3["station_name"].toString();
-            stationVec.append(ud->staCode->value(s));
+            stationVec.append(sessionData->getStaCode()->value(s));
         }
-        midStationQuery.initStations(trainCode, stationVec, currentTrain[2], UserData::instance()->getStaCode()->value(currentTrain[2]));
+        midStationQuery.initStations(trainCode, stationVec, currentTrain[2],
+                                     NetHelper::instance()->sessionData().getStaCode()->value(currentTrain[2]));
     }
 
     return 0;

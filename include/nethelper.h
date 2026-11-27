@@ -3,19 +3,25 @@
 
 #include <QObject>
 #include <QMap>
+#include <QHash>
 #include <QtNetwork/QNetworkRequest>
 #include <QtNetwork/QNetworkReply>
-#include <QtNetwork/QNetworkAccessManager>
 #include <QTimer>
+#include <QPointer>
 #include <QList>
-#include <QNetworkCookieJar>
-#include <cookieapi.h>
+#include <QSet>
+#include <QStringList>
 #include <frozentrain.h>
 #ifdef HAS_CDN
 #include <cdn.h>
 #endif
 #include "serverip.h"
 #include "midstation.h"
+#include "app/orderflow.h"
+#include "app/data/appdata.h"
+#include "core/domain/grabselection.h"
+#include "core/net/request_params.h"
+#include "net/networkadapter.h"
 
 enum QUERYTYPE {
     EQUERYDEFAULT,
@@ -25,16 +31,10 @@ enum QUERYTYPE {
 
 class QNetworkReply;
 
-class ReqParam
-{
-public:
-    void put(const QString &key, const QString &value);
-    const QString &get() const;
-    void finish();
-    bool isEmpty() const;
-private:
-    QString data;
-};
+using ReqParam = core::RequestParams;
+
+class OrderFlowImpl;
+class QueryTicket;
 
 class NetHelper : public QObject
 {
@@ -49,6 +49,10 @@ public:
         EBADREPLY,
         ENETHELPERSTATMAX,
     };
+    enum UiMessageType {
+        WarningMessage,
+        InformationMessage
+    };
     ~NetHelper();
     static NetHelper *instance();
     typedef void (NetHelper::*replyCallBack)(QNetworkReply *);
@@ -56,11 +60,6 @@ public:
         Q_ASSERT(stat < ENETHELPERSTATMAX);
         netStatSample[stat]++;
     }
-    void networkReplyHandle(QNetworkReply *reply);
-    void commonSetCookieHeader(QList<QNetworkCookie> &cookieList, QNetworkRequest &request);
-    QList<QNetworkCookie> getCookieHeader(QNetworkReply *reply);
-    void setCookieHeader(const QUrl &url, QNetworkRequest &request);
-    void setCookieHeader2(const QUrl &url, QNetworkRequest &request);
     void setHeader(const QUrl &url, QNetworkRequest &request);
     void setHeader2(const QUrl &url, QNetworkRequest &request);
     void post(const QUrl &url, ReqParam &param, replyCallBack rcb);
@@ -71,8 +70,9 @@ public:
     void get(const QUrl &url, replyCallBack rcb, enum QUERYTYPE queryType);
     void get2(const QUrl &url, replyCallBack rcb);
     void get2(const QUrl &url, replyCallBack rcb, QList<std::pair<QString, QString>> &headers);
-    void anyGet(const QUrl &url, replyCallBack rcb);
-    void anyGet(const QUrl &url, replyCallBack rcb, QList<std::pair<QString, QString>> &headers);
+    QNetworkReply *anyGet(const QUrl &url, replyCallBack rcb);
+    QNetworkReply *anyGet(const QUrl &url, replyCallBack rcb,
+                          QList<std::pair<QString, QString>> &headers);
     void resetRefererUrl();
     void ignoreReply(QNetworkReply *reply);
     void leftTicketInit();
@@ -122,55 +122,58 @@ public:
     void getPassengerInfoReply(QNetworkReply *reply);
     void passengerInitDc();
     void checkUser();
+    void stopTicketFlows();
+    void setSelectedPassengerNames(const QStringList &names);
+    void setCandidateSelectionSnapshot(const QList<QString> &seatTypes,
+                                       const QSet<QString> &selectedTrains);
+    void setSeatSelectionSnapshot(QChar seatType, const QString &seats,
+                                  int bedLow, int bedMiddle, int bedHigh);
     void checkUserReply(QNetworkReply *reply);
-    void initDc();
+    app::OrderFlowState initDc();
     void initDcReply(QNetworkReply *reply);
     void initMy12306Api();
     void initMy12306ApiReply(QNetworkReply *reply);
     void handleError();
-    void submitOrderRequest();
+    app::OrderFlowState submitOrderRequest();
     void submitOrderRequestReply(QNetworkReply *reply);
-    void checkOrderInfo();
+    app::OrderFlowState checkOrderInfo();
     void checkOrderInfoReply(QNetworkReply *reply);
-    void getQueueCount();
+    app::OrderFlowState getQueueCount();
     void getQueueCountReply(QNetworkReply *reply);
-    void confirmSingle();
+    app::OrderFlowState confirmSingle();
     void confirmSingleReply(QNetworkReply *reply);
     // Async
-    void confirmSingleForQueue();
+    app::OrderFlowState confirmSingleForQueue();
     void confirmSingleForQueueReply(QNetworkReply *reply);
     void displayWaitTime();
     void queryOderWaitTime();
     void queryOderWaitTimeReply(QNetworkReply *reply);
-    void resultOrderForDcQueue();
+    app::OrderFlowState resultOrderForDcQueue();
     void resultOrderForDcQueueReply(QNetworkReply *reply);
     void getStationNameTxt();
     void getStationNameTxtReply(QNetworkReply *);
     void saveStationNameFile(const QString &fileName, const QByteArray &text);
     void mayFrozenCurrentTrain(const QString &dispMsg);
     bool queryFrozenTrain(const QString &trainDesc);
-    void grabTicketSuccess();
     void candidateTrain();
     void candidateTrainReply(QNetworkReply *reply);
     void showCandidateWarn(const QString &face_check_code, bool is_show_qrcode);
-    void handleCandidateError();
     void candidateEntry(const struct CandidateDateInfo &dInfo);
-    void chechFace(const struct CandidateDateInfo &dInfo);
+    app::CandidateFlowState chechFace(const struct CandidateDateInfo &dInfo);
     void checkFaceReply(QNetworkReply *reply);
-    void submitCandidateOrderRequest();
+    app::CandidateFlowState submitCandidateOrderRequest();
     void submitCandidateOrderRequestReply(QNetworkReply *reply);
-    void passengerInitApi();
+    app::CandidateFlowState passengerInitApi();
     void passengerInitApiReply(QNetworkReply *reply);
-    void getCandidateQueueNum();
+    app::CandidateFlowState getCandidateQueueNum();
     void getCandidateQueueNumReply(QNetworkReply *reply);
     QString generateCandidateTicketInfo();
-    void confirmHB();
+    app::CandidateFlowState confirmHB();
     void confirmHBReply(QNetworkReply *reply);
-    void candidateQueryQueue();
     void candidateQueryQueueReply(QNetworkReply *reply);
     void sendMail();
     void sendCandidateMail();
-    void lineUptoPayConfirm(const QString &reserve_no);
+    app::CandidateFlowState prepareCandidateSuccess(const QString &reserve_no);
 
     // 起售查询
     void queryScName(const QString &staCode);
@@ -232,23 +235,114 @@ public:
 #endif
 
 signals:
-    void finished(QNetworkReply *reply);
+    void logMessage(const QString &message);
+    void messageBoxRequested(int type, const QString &title, const QString &message);
+    void statisticsUpdated(const QVector<int> &values);
+    void delayUpdated(int milliseconds);
+    void networkQualityUpdated(int milliseconds);
+    void loginSucceeded();
+    void loginExpired();
+    void logoutSucceeded();
+    void hideQrCodeTabRequested();
+    void showQrCodeTabRequested();
+    void showSmsVerificationRequested();
+    void hideSmsVerificationRequested();
+    void hideUserNamePasswordRequested();
+    void showUserNamePasswordRequested();
+    void showLoadingQrCodeRequested();
+    void loadedQrCodeReceived(const QVariantMap &data);
+    void qrCodeStatusChanged(int status);
+    void loginReminderChanged(const QString &message);
+    void loginServerLocationChanged(const QString &ip, const QString &location);
+    void mainWindowShowRequested();
+    void statusMessageRequested(const QString &message);
+    void stationNamesReceived(const QByteArray &data);
+    void ticketDataReceived(const QVariantMap &data);
+    void stopStationDataReceived(const QVariantMap &data);
+    void passengerDialogHideRequested();
+    void passengerListsUpdated(const QStringList &selected,
+                               const QStringList &unselected);
+    void grabToggleRequested();
+    void musicToggleRequested();
+    void mailRequested(const QString &content);
+    void wxNotifyRequested(const QString &message);
+    void paymentPageOpenRequested(const QUrl &url);
+    void midStationNotificationRequested(const QString &title, const QString &message,
+                                         const QString &icon, const QString &url);
+    void wxNotifyReplyReceived(const QVariantMap &data);
+    void wxNotifyStatusReceived(const QVariantMap &data);
+    void candidateDialogCloseRequested();
+    void saleTimeDataReceived(const QVariantMap &data);
+    void allSaleTimeDataReceived(const QVariantMap &data);
+    void lcTimeDataReceived(const QVariantMap &data);
+    void updateInfoReceived(const QVariantMap &data);
+    void downloadProgressInitialized(qint64 receivedBytes, qint64 lastTime);
+    void downloadFailed(const QUrl &url);
+    void downloadFinished(const QUrl &url, const QByteArray &contents);
+    void downloadProgressUpdated(qint64 bytesReceived, qint64 bytesTotal);
+#ifdef HAS_CDN
+    void cdnAvailabilityUpdated(int count);
+#endif
 public slots:
 
 private:
+    friend class OrderFlowImpl;
+
     explicit NetHelper(QObject *parent = nullptr);
     NetHelper(const NetHelper &) Q_DECL_EQ_DELETE;
     NetHelper &operator=(const NetHelper rhs) Q_DECL_EQ_DELETE;
+    void configureOrderMachines();
+    app::OrderFlowState requestCheckUser();
+    app::OrderFlowState startOrderWaitingQueue();
+    app::OrderFlowState requestOrderResult();
+    app::CandidateFlowState requestCandidateQueue();
+    app::CandidateFlowState startCandidateDiffDateQueries();
+    app::OrderFlowState completeOrderSuccess();
+    app::CandidateFlowState completeExistingCandidateSuccess();
+    app::CandidateFlowState completeCandidateSuccess(const QString &reserveNo);
+    void cleanupOrderFailure();
+    void cleanupCandidateFailure();
+    void applyOrderFlowResult(app::OrderFlowState next);
+    void applyCandidateFlowResult(app::CandidateFlowState next);
+    app::OrderFlowState processCheckUserReply(QNetworkReply *reply);
+    app::OrderFlowState processInitDcReply(QNetworkReply *reply);
+    app::OrderFlowState processSubmitOrderRequestReply(QNetworkReply *reply);
+    app::OrderFlowState processCheckOrderInfoReply(QNetworkReply *reply);
+    app::OrderFlowState processGetQueueCountReply(QNetworkReply *reply);
+    app::OrderFlowState processConfirmSingleReply(QNetworkReply *reply);
+    app::OrderFlowState processConfirmSingleForQueueReply(QNetworkReply *reply);
+    app::OrderFlowState processResultOrderForDcQueueReply(QNetworkReply *reply);
+    app::CandidateFlowState processDiffDateTicketReply(QNetworkReply *reply);
+    app::CandidateFlowState processCheckFaceReply(QNetworkReply *reply);
+    app::CandidateFlowState processSubmitCandidateOrderRequestReply(QNetworkReply *reply);
+    app::CandidateFlowState processPassengerInitApiReply(QNetworkReply *reply);
+    app::CandidateFlowState processGetCandidateQueueNumReply(QNetworkReply *reply);
+    app::CandidateFlowState processConfirmHBReply(QNetworkReply *reply);
+    app::CandidateFlowState processCandidateQueryQueueReply(QNetworkReply *reply);
     QString getCommitSeatStr();
     QString getCommitBedStr();
+    void getWithHandler(const QUrl &url, const NetworkAdapter::ReplyHandler &handler,
+                        QList<std::pair<QString, QString>> &headers, enum QUERYTYPE queryType);
+    bool advanceOrderFlow(app::OrderFlowState next);
+    bool advanceCandidateFlow(app::CandidateFlowState next);
+    bool isOrderFlow(app::OrderFlowState state) const;
+    bool isCandidateFlow(app::CandidateFlowState state) const;
+    app::OrderFlow orderFlow;
+    app::CandidateFlow candidateFlow;
+    SessionData sessionData_;
+    GrabSelection grabSelection;
+    QStringList pendingCandidateDates;
+    NetworkAdapter networkAdapter;
+    QPointer<QNetworkReply> downloadReply;
+    OrderFlowImpl *orderFlowImpl = nullptr;
+    QueryTicket *queryTicketImpl = nullptr;
 
 public:
-    QNetworkAccessManager *nam;
-    CookieAPI *cookieJar;
-    QNetworkAccessManager *nam2;
-    QNetworkCookieJar *cookieJar2;
+    SessionData &sessionData()
+    {
+        return sessionData_;
+    }
 
-    QMap<QNetworkReply *, replyCallBack> replyMap;
     QTimer *queryOrderTimer;
     QTimer *queryCandidateTimer;
     int orderWaitTime;

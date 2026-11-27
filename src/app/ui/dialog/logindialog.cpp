@@ -1,5 +1,5 @@
 #include "logindialog.h"
-#include "userdata.h"
+#include "app/data/appdata.h"
 #include "completeedit.h"
 #include "nethelper.h"
 #include "lib/sm4/include/sm4.h"
@@ -77,8 +77,7 @@ void LoginDialog::setUp()
     fLayout->setFormAlignment(Qt::AlignHCenter);
     fLayout->setSpacing(15);
 
-    //UserData *ud = UserData::instance();
-    //struct UserLoginInfo loginInfo = ud->getUserLoginInfo();
+    //ConfigData *configData = &AppConfig::instance().data();
     userNameLe->setPlaceholderText(tr("12306用户名/邮箱/手机号"));
     userNameLe->setFocus();
     //userNameLe->setText(loginInfo.account);
@@ -187,7 +186,7 @@ void LoginDialog::setUp()
     //NetHelper::instance()->initLoginCookie();
     //NetHelper::instance()->getLoginConf();
 
-    UserData::instance()->runStatus = EIDLE;
+    NetHelper::instance()->sessionData().runStatus = EIDLE;
     qrCodeRefreshTimer = nullptr;
     //show();
 #ifdef HAS_CDN
@@ -402,9 +401,9 @@ bool LoginDialog::verifyInput()
         return false;
     }
     remindLabel1->setText(tr(""));
-    UserData *ud = UserData::instance();
-    ud->setUserLoginName(userName);
-    ud->setUserLoginPaswd(passwd);
+    ConfigData *configData = &AppConfig::instance().data();
+    configData->setUserLoginName(userName);
+    configData->setUserLoginPaswd(passwd);
     return true;
 }
 

@@ -8,6 +8,7 @@
 
 class Cdn : public QObject
 {
+    Q_OBJECT
 public:
     Cdn(QObject *parent = nullptr);
     ~Cdn();
@@ -31,6 +32,10 @@ public:
     void socketError();
     void sslError();
     void readyRead();
+
+signals:
+    void logMessage(const QString &message);
+    void availableCdnCountChanged(int count);
 
 private:
     QSslSocket *ssl;

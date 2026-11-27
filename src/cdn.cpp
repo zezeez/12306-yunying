@@ -1,12 +1,9 @@
 #ifdef HAS_CDN
 #include "cdn.h"
-#include "userdata.h"
-#include "mainwindow.h"
+#include "app/data/appdata.h"
 #include <QRandomGenerator>
 
 #define _ QStringLiteral
-
-extern MainWindow *w;
 
 Cdn::Cdn(QObject *parent) : QObject(parent)
 {
@@ -57,7 +54,7 @@ void Cdn::testCdnTimeout()
             ssl = nullptr;
         }
         testCdnTimer.stop();
-        w->formatOutput(_("cdn可用性测试完成，当前cdn数量：%1").arg(avaliableCdn.count()));
+        emit logMessage(_("cdn可用性测试完成，当前cdn数量：%1").arg(avaliableCdn.count()));
     }
 }
 
@@ -78,7 +75,7 @@ void Cdn::socketEncrypted()
     if (!allCdn.isEmpty()) {
         avaliableCdn.append(allCdn.front());
         qDebug() << "add ava host: " << allCdn.front();
-        w->updateAvaliableCdnNum(avaliableCdn.size());
+        emit availableCdnCountChanged(avaliableCdn.size());
         allCdn.pop_front();
         startTest();
     }
@@ -109,26 +106,26 @@ void Cdn::readyRead()
 
 void Cdn::addCdn(const QString &cdn)
 {
-    UserData *ud = UserData::instance();
-    if (ud->generalSetting.cdnEnable) {
+    ConfigData *configData = &AppConfig::instance().data();
+    if (configData->generalSetting.cdnEnable) {
         allCdn.append(cdn);
     }
 }
 
 void Cdn::addCdns(const QStringList &cdnList)
 {
-    UserData *ud = UserData::instance();
-    if (ud->generalSetting.cdnEnable) {
+    ConfigData *configData = &AppConfig::instance().data();
+    if (configData->generalSetting.cdnEnable) {
         allCdn.append(cdnList);
     }
 }
 
 void Cdn::addAvaliableCdn(const QString &cdn)
 {
-    UserData *ud = UserData::instance();
-    if (ud->generalSetting.cdnEnable && !avaliableCdn.contains(cdn)) {
+    ConfigData *configData = &AppConfig::instance().data();
+    if (configData->generalSetting.cdnEnable && !avaliableCdn.contains(cdn)) {
         avaliableCdn.append(cdn);
-        w->updateAvaliableCdnNum(avaliableCdn.size());
+        emit availableCdnCountChanged(avaliableCdn.size());
     }
 }
 
@@ -164,8 +161,8 @@ void Cdn::startTest()
 
 void Cdn::setMainCdn(const QString &cdn)
 {
-    UserData *ud = UserData::instance();
-    if (ud->generalSetting.cdnEnable) {
+    ConfigData *configData = &AppConfig::instance().data();
+    if (configData->generalSetting.cdnEnable) {
         mainCdn = cdn;
         qDebug() << "main cdn: " << cdn;
     }
@@ -178,8 +175,8 @@ void Cdn::removeMainCdn()
 
 QString Cdn::getMainCdn()
 {
-    UserData *ud = UserData::instance();
-    if (!ud->generalSetting.cdnEnable) {
+    ConfigData *configData = &AppConfig::instance().data();
+    if (!configData->generalSetting.cdnEnable) {
         return "";
     }
     return mainCdn;
@@ -187,8 +184,8 @@ QString Cdn::getMainCdn()
 
 QString Cdn::getNextCdn()
 {
-    UserData *ud = UserData::instance();
-    if (avaliableCdn.isEmpty() || !ud->generalSetting.cdnEnable) {
+    ConfigData *configData = &AppConfig::instance().data();
+    if (avaliableCdn.isEmpty() || !configData->generalSetting.cdnEnable) {
         return "";
     }
     avaCdnIndex = avaCdnIndex < avaliableCdn.size() - 1 ? avaCdnIndex + 1 : 0;
@@ -197,8 +194,8 @@ QString Cdn::getNextCdn()
 
 QString Cdn::getCurCdn()
 {
-    UserData *ud = UserData::instance();
-    if (avaliableCdn.isEmpty() || !ud->generalSetting.cdnEnable) {
+    ConfigData *configData = &AppConfig::instance().data();
+    if (avaliableCdn.isEmpty() || !configData->generalSetting.cdnEnable) {
         return "";
     }
     return avaliableCdn[avaCdnIndex];
@@ -206,8 +203,8 @@ QString Cdn::getCurCdn()
 
 QString Cdn::getRandomCdn()
 {
-    UserData *ud = UserData::instance();
-    if (avaliableCdn.isEmpty() || !ud->generalSetting.cdnEnable) {
+    ConfigData *configData = &AppConfig::instance().data();
+    if (avaliableCdn.isEmpty() || !configData->generalSetting.cdnEnable) {
         return "";
     }
     std::uniform_int_distribution<int> dist(0, avaliableCdn.size() - 1);

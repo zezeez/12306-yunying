@@ -2,7 +2,7 @@
 #include <QVBoxLayout>
 #include <QPushButton>
 #include "nethelper.h"
-#include "userdata.h"
+#include "app/data/appdata.h"
 
 SellTimeQueryDialog::SellTimeQueryDialog(QWidget *parent) :
     QDialog(parent)
@@ -46,8 +46,8 @@ QString SellTimeQueryDialog::getInputStaCode()
         msgLabel->setText(_("请先输入起售车站"));
         return staCode;
     }
-    UserData *ud = UserData::instance();
-    staCode = ud->getStaCode()->value(staName);
+    SessionData *sessionData = &NetHelper::instance()->sessionData();
+    staCode = sessionData->getStaCode()->value(staName);
     if (staCode.isEmpty()) {
         msgLabel->setText(_("该站点不存在，请更换站点后再试"));
         return staCode;
@@ -133,7 +133,7 @@ void SellTimeQueryDialog::queryLcTime()
         return;
     }
 
-    QString date = UserData::instance()->userConfig.tourDate;
+    QString date = AppConfig::instance().data().userConfig.tourDate;
     if (!date.isEmpty()) {
         date.remove('-');
     } else {

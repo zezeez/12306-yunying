@@ -4,7 +4,7 @@
 #include <QNetworkCookieJar>
 #include <QNetworkCookie>
 #include <QDir>
-#include <userdata.h>
+#include "app/data/appdata.h"
 
 #define COOKIEFILE "/cookies"
 #define _ QStringLiteral

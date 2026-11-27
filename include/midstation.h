@@ -6,6 +6,14 @@
 #include <QTimer>
 #include <QObject>
 #include <QStringList>
+#include <QMap>
+
+struct MidStationNotification {
+    QString title;
+    QString message;
+    QString icon;
+    QString url;
+};
 
 class MidStation
 {
@@ -60,14 +68,18 @@ class MidStationQuery
 public:
     explicit MidStationQuery();
     ~MidStationQuery();
-    int initStations(const QString &trainCode, const QVector<QString> &stations, const QString &midName, const QString &midCode)
+    int initStations(const QString &trainCode, const QVector<QString> &stations,
+                     const QString &midName, const QString &midCode,
+                     const QList<QString> &selectedSeatTypes, int passengerCount)
     {
         this->midName = midName;
         currentTrainCode = trainCode;
+        this->selectedSeatTypes = selectedSeatTypes;
+        this->passengerCount = passengerCount;
         return midStation.initStations(trainCode, stations, midCode);
     }
     int query();
-    int queryReply(const QVariantMap &data);
+    int queryReply(const QVariantMap &data, MidStationNotification &notification);
     void start()
     {
         pause = false;
@@ -102,6 +114,8 @@ private:
     QPair<QString, QString> currentStation;
     QString currentTrainCode;
     QString midName;
+    QList<QString> selectedSeatTypes;
+    int passengerCount = 0;
     bool pause;
     bool complete;
 };
@@ -112,10 +126,14 @@ class MidTrainQuery : public QObject
 public:
     explicit MidTrainQuery();
     ~MidTrainQuery();
-    int initTrain();
-    int initStations(const QString &trainCode, const QVector<QString> &stations, const QString &midName, const QString &midCode)
+    int initTrain(const QList<QString> &selectedTrains,
+                  const QMap<QString, QString> &trainNoMap,
+                  const QList<QString> &selectedSeatTypes, int passengerCount);
+    int initStations(const QString &trainCode, const QVector<QString> &stations,
+                     const QString &midName, const QString &midCode)
     {
-        return midStationQuery.initStations(trainCode, stations, midName, midCode);
+        return midStationQuery.initStations(trainCode, stations, midName, midCode,
+                                            selectedSeatTypes, passengerCount);
     }
     void queryTimeout()
     {
@@ -140,9 +158,9 @@ public:
     }
     int query(QStringList trainInfo);
     int queryReply(const QVariantMap &data);
-    int queryMidStationReply(const QVariantMap &data)
+    int queryMidStationReply(const QVariantMap &data, MidStationNotification &notification)
     {
-        return midStationQuery.queryReply(data);
+        return midStationQuery.queryReply(data, notification);
     }
     void start()
     {
@@ -174,6 +192,9 @@ public:
         midStationQuery.clear();
         pendingTrain.clear();
         currentTrain.clear();
+        trainNoMap.clear();
+        selectedSeatTypes.clear();
+        passengerCount = 0;
         complete = false;
     }
     void setInterval(int v)
@@ -184,6 +205,9 @@ private:
     MidStationQuery midStationQuery;
     QQueue<QStringList> pendingTrain;
     QStringList currentTrain;
+    QMap<QString, QString> trainNoMap;
+    QList<QString> selectedSeatTypes;
+    int passengerCount = 0;
     bool pause;
     bool complete;
     QTimer t;

@@ -104,6 +104,8 @@ public:
     void resetLoginDialog();
     void showLoginDialog();
     void showMainWindow();
+    void connectNetHelperEvents();
+    void syncSelectedPassengerSnapshot();
     void playMusic();
     void stopPlayMusic();
     void startOrStopPlayMusic();

@@ -1,5 +1,5 @@
 #include "passengerdialog.h"
-#include "userdata.h"
+#include "app/data/appdata.h"
 #include <QWidget>
 #include <QListWidget>
 #include <QLabel>
@@ -41,16 +41,16 @@ void PassengerDialog::setUp()
     vLayout4->addWidget(label);
     rb = new QRadioButton(QStringLiteral("部分提交(按选中乘车人的顺序)"));
     connect(rb, &QRadioButton::toggled, this, [] (bool checked) {
-        UserData *ud = UserData::instance();
-        ud->grabSetting.ticketSetting.partialSubmit = checked;
+        ConfigData *configData = &AppConfig::instance().data();
+        configData->grabSetting.ticketSetting.partialSubmit = checked;
         QSettings setting;
         setting.setValue(_("ticket/partial_submit"), checked);
     });
     btnGroup->addButton(rb);
     vLayout4->addWidget(rb);
     rb->setChecked(true);
-    UserData *ud = UserData::instance();
-    ud->grabSetting.ticketSetting.partialSubmit = true;
+    ConfigData *configData = &AppConfig::instance().data();
+    configData->grabSetting.ticketSetting.partialSubmit = true;
     rb = new QRadioButton(QStringLiteral("不提交"));
 
     btnGroup->addButton(rb);
@@ -58,8 +58,8 @@ void PassengerDialog::setUp()
 #if 0
     QCheckBox *chkBox = new QCheckBox(QStringLiteral("余票无座时不提交"));
     connect(chkBox, &QCheckBox::clicked, this, [&](bool checked) {
-        UserData *ud = UserData::instance();
-        ud->grabSetting.ticketSetting.noSubmitNoSeat = checked;
+        ConfigData *configData = &AppConfig::instance().data();
+        configData->grabSetting.ticketSetting.noSubmitNoSeat = checked;
     });
     vLayout4->addWidget(chkBox);
 #endif
