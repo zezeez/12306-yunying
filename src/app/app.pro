@@ -33,9 +33,9 @@ SOURCES += \
     ../../lib/dns/src/qs.cpp \
     ../../lib/dns/src/rr.cpp \
     ../../lib/ntp/src/ntp.cpp \
-    ../bedwidget.cpp \
     ../chart/barchart.cpp \
     ../chart/linechart.cpp \
+    ui/widget/bedwidget.cpp \
     ui/widget/customlabel.cpp \
     ui/widget/doublelistwidget.cpp \
     ui/dialog/logindialog.cpp \
