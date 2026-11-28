@@ -90,12 +90,35 @@ bool OrderFlow::enter(OrderFlowState from, OrderFlowState to, FlowContext &conte
         if (action != actions.end() && !action->second(context)) {
             qWarning() << "Order flow action failed" << static_cast<int>(from)
                        << "->" << static_cast<int>(to);
-            currentState = targetOf(from, OrderEvent::Failed);
+            const OrderFlowState failed = targetOf(from, OrderEvent::Failed);
+            currentState = failed;
+            notifyTerminal(from, failed);
             return false;
         }
     }
     currentState = to;
+    notifyTerminal(from, to);
     return true;
+}
+
+void OrderFlow::setTerminalHandler(const TerminalHandler &handler)
+{
+    terminalHandler = handler;
+}
+
+void OrderFlow::notifyTerminal(OrderFlowState from, OrderFlowState to)
+{
+    if (to != OrderFlowFailed && to != OrderFlowCancelled) {
+        return;
+    }
+    // 只清理一次：已经在终态里（Failed 又来 Failed、取消后又补一个 Failed）
+    // 说明这轮流程早就收过尾了，重复清理会让统计翻倍。
+    if (from == to || from == OrderFlowFailed || from == OrderFlowCancelled) {
+        return;
+    }
+    if (terminalHandler) {
+        terminalHandler(to);
+    }
 }
 
 bool OrderFlow::setAction(OrderFlowState from, OrderFlowState to, const Action &action)
@@ -229,12 +252,33 @@ bool CandidateFlow::enter(CandidateFlowState from, CandidateFlowState to,
         if (action != actions.end() && !action->second(context)) {
             qWarning() << "Candidate flow action failed" << static_cast<int>(from)
                        << "->" << static_cast<int>(to);
-            currentState = targetOf(from, CandidateEvent::Failed);
+            const CandidateFlowState failed = targetOf(from, CandidateEvent::Failed);
+            currentState = failed;
+            notifyTerminal(from, failed);
             return false;
         }
     }
     currentState = to;
+    notifyTerminal(from, to);
     return true;
+}
+
+void CandidateFlow::setTerminalHandler(const TerminalHandler &handler)
+{
+    terminalHandler = handler;
+}
+
+void CandidateFlow::notifyTerminal(CandidateFlowState from, CandidateFlowState to)
+{
+    if (to != CandidateFlowFailed && to != CandidateFlowCancelled) {
+        return;
+    }
+    if (from == to || from == CandidateFlowFailed || from == CandidateFlowCancelled) {
+        return;
+    }
+    if (terminalHandler) {
+        terminalHandler(to);
+    }
 }
 
 bool CandidateFlow::setAction(CandidateFlowState from, CandidateFlowState to,

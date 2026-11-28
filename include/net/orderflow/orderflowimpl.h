@@ -51,7 +51,9 @@ private:
     void initDcReply(QNetworkReply *reply);
     app::OrderEvent processInitDcReply(QNetworkReply *reply);
     void handleError();
-    void cleanupOrderFailure();
+    // 终态清理钩子：状态机进入 Failed/Cancelled 时统一调用，
+    // 各 reply 处理函数不再自己清理。
+    void onOrderFlowTerminal(app::OrderFlowState state);
     bool submitOrderRequest();
     void submitOrderRequestReply(QNetworkReply *reply);
     app::OrderEvent processSubmitOrderRequestReply(QNetworkReply *reply);
@@ -80,7 +82,7 @@ private:
     void mayFrozenCurrentTrain(const QString &dispMsg);
     bool completeOrderSuccess();
     void showCandidateWarn(const QString &face_check_code, bool is_show_qrcode);
-    void cleanupCandidateFailure();
+    void onCandidateFlowTerminal(app::CandidateFlowState state);
     bool chechFace();
     void checkFaceReply(QNetworkReply *reply);
     app::CandidateEvent processCheckFaceReply(QNetworkReply *reply);

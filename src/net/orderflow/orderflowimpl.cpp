@@ -42,6 +42,13 @@ OrderFlowImpl::OrderFlowImpl(NetHelper &owner)
 
 void OrderFlowImpl::configureOrderMachines()
 {
+    // 两个流程的失败/取消清理都挂在这里：进入终态时状态机调用一次，
+    // 各 reply 处理函数只负责返回 Failed 事件。
+    orderFlow.setTerminalHandler(
+        [this](app::OrderFlowState state) { onOrderFlowTerminal(state); });
+    candidateFlow.setTerminalHandler(
+        [this](app::CandidateFlowState state) { onCandidateFlowTerminal(state); });
+
     // 状态机自己决定下一步；这里只给已有的边挂动作，动作只报告这一步成功或失败。
     auto onOrder = [this](app::OrderFlowState from, app::OrderFlowState to,
                           const app::OrderFlow::Action &action) {
@@ -202,18 +209,21 @@ void OrderFlowImpl::checkUser()
 
 void OrderFlowImpl::handleError()
 {
+    // 清理由状态机的终态钩子统一做，这里只负责把状态推到 Failed。
     applyOrderEvent(app::OrderEvent::Failed);
-    cleanupOrderFailure();
 }
 
-void OrderFlowImpl::cleanupOrderFailure()
+void OrderFlowImpl::onOrderFlowTerminal(app::OrderFlowState state)
 {
     if (queryOrderTimer) {
         queryOrderTimer->stop();
         delete queryOrderTimer;
         queryOrderTimer = nullptr;
     }
-    owner.netStatInc(NetHelper::ESUBMITFAILED);
+    // 用户主动取消不是失败，只清理不计数。
+    if (state == app::OrderFlowFailed) {
+        owner.netStatInc(NetHelper::ESUBMITFAILED);
+    }
     owner.resetRefererUrl();
 }
 
@@ -252,7 +262,7 @@ bool OrderFlowImpl::completeOrderSuccess()
     return true;
 }
 
-void OrderFlowImpl::cleanupCandidateFailure()
+void OrderFlowImpl::onCandidateFlowTerminal(app::CandidateFlowState state)
 {
     if (queryCandidateTimer) {
         queryCandidateTimer->stop();
@@ -263,7 +273,9 @@ void OrderFlowImpl::cleanupCandidateFailure()
     sd->candidateInfo.diffDateTrain.clear();
     sd->candidateInfo.submitSecretStr.clear();
     sd->candidateInfo.allSeatType.clear();
-    owner.netStatInc(NetHelper::ECANDIDATEFAILED);
+    if (state == app::CandidateFlowFailed) {
+        owner.netStatInc(NetHelper::ECANDIDATEFAILED);
+    }
     owner.resetRefererUrl();
 }
 

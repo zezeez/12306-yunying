@@ -160,6 +160,12 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   静默读到默认值（历史上 `candidate_setting/prio_candidate` 读成了 `only_candidate` 就是这样
   藏住的）。默认值只写在 schema 里；只有「当天日期」这类随运行时刻变化的键例外，由调用方在
   读取时传 fallback。
+- **终态清理只有一个出口：状态机的终态钩子。** `OrderFlow::setTerminalHandler()` /
+  `CandidateFlow::setTerminalHandler()` 注册的清理函数在「进入 Failed 或 Cancelled」时被调用
+  一次，负责停计时器、清 `candidateInfo`、记失败统计、复位 referer。reply 解析函数只返回
+  `Failed` 事件，**不要**再在函数里手工清理：重复清理会让 `netStatInc` 翻倍，也会让「哪个
+  函数忘了清」重新变成问题。已经处在终态时再来的 `Failed`（迟到的回调、取消后又补一个失败）
+  不会再次触发；用户主动取消只清理、不计失败统计。
 - **配置装载只有一个入口。** `ConfigData::loadFromStore()`（`src/core/data/configdata.cpp`）
   在 `AppConfig` 构造时被调用一次，把 `ConfigStore` 里的键装进内存快照；界面构造控件时只
   负责把当前值显示出来并接好信号，不再「靠用户打开过设置页」来初始化字段。结构体字段的
@@ -215,11 +221,8 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
 - `OrderFlowImpl`/`QueryTicket` 目前仍由 `NetHelper` 持有与构造（`orderFlowService()`
   只是把指针借出去）。彻底解耦需要让主窗口持有服务对象、`NetHelper` 只接收已构造好的
   依赖，改动面涉及构造顺序与 100 多处信号连接，暂缓。
-- 状态机的终态清理仍是散落的：动作失败时 `enter()` 只把状态置成 Failed，不执行 Failed 边的
-  动作（终态边按设计不挂动作），于是 `cleanupOrderFailure()`/`cleanupCandidateFailure()` 要在
-  各 `processXxxReply` 里手工调用几十次。想做成统一的错误出口，需要在 `OrderFlow` 上加
-  「进入终态」的回调，但会让现有的显式清理重复执行（统计会多计），改造面较大，暂缓。
-  同理 `dispatch()` 只有 bool，上层分不清「没有这条边」和「动作失败并已跳 Failed」。
+- `dispatch()` 只有 bool，上层分不清「没有这条边」和「动作失败并已跳 Failed」；要区分得改
+  返回值类型，会波及所有调用点与测试，暂缓。
 - `src/core/net/request_params.cpp` 的 `%1=%2&` 拼接没有统一做 percent-encoding；不少调用点
   自己先 `toPercentEncoding()` 了（`leftTicketStr` 等），统一编码会二次编码，所以暂时保持
   现状。用户名/消息里含 `&`、`+` 时仍可能构造出错误请求。
@@ -255,3 +258,15 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   `LoginConf` 的五个 bool 加类内初始化器，`onLogin()` 不再拷贝单例。
 - 未改的 P1/P2（理由见「已知债务」）：终态清理集中化、`dispatch()` 结果枚举化、
   `chechFace()` 只取首趟车、`ReqParam` 统一 percent-encoding。
+
+终态清理集中化：
+
+- `OrderFlow`/`CandidateFlow` 新增 `setTerminalHandler()`，`enter()` 在真正进入 Failed 或
+  Cancelled 时调用一次（`from` 已是终态或 `from == to` 时跳过）。
+- `OrderFlowImpl::onOrderFlowTerminal()` / `onCandidateFlowTerminal()` 取代原来的
+  `cleanupOrderFailure()` / `cleanupCandidateFailure()`，在 `configureOrderMachines()` 里注册。
+- 删掉 `src/net/orderflow/orderflow_replies.cpp`、`orderflow_requests.cpp` 里 51 处手工清理
+  调用（以及紧随其后的冗余计时器停止块）；`handleError()` 只负责把状态推到 Failed。
+- 取消（`Cancelled`）也走同一个钩子，但不计失败统计。补了两个用例：
+  `terminalHandlerRunsOncePerFailure()`（重复 Failed 不重复清理、新一轮会再清理）与
+  `terminalHandlerCoversCancel()`（取消触发、取消后的 Failed 不再触发、Succeeded 不触发）。

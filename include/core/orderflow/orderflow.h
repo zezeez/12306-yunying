@@ -72,6 +72,9 @@ public:
     // 边上的动作：进入目标状态前执行，通过 context 读写本次流程的数据；
     // 返回 false 表示这一步失败，状态机改走 err 边。
     using Action = std::function<bool(FlowContext &)>;
+    // 进入终态（Failed/Cancelled）时调用一次，用来统一清理计时器、上下文与统计。
+    // 已经处在终态时再来的 Failed 事件不会重复触发。
+    using TerminalHandler = std::function<void(OrderFlowState)>;
 
     OrderFlow();
 
@@ -88,13 +91,18 @@ public:
     // 给转移表里已有的 (from, to) 边挂动作。
     bool setAction(OrderFlowState from, OrderFlowState to, const Action &action);
 
+    // 终态清理钩子：失败与取消都从这里出去，各处理函数不再自己做清理。
+    void setTerminalHandler(const TerminalHandler &handler);
+
 private:
     void addTransition(OrderFlowState from, OrderEvent event, OrderFlowState to);
     OrderFlowState targetOf(OrderFlowState from, OrderEvent event) const;
     bool enter(OrderFlowState from, OrderFlowState to, FlowContext &context);
+    void notifyTerminal(OrderFlowState from, OrderFlowState to);
 
     std::map<OrderFlowState, std::map<OrderEvent, OrderFlowState>> transitions;
     std::map<std::pair<OrderFlowState, OrderFlowState>, Action> actions;
+    TerminalHandler terminalHandler;
     OrderFlowState currentState = OrderFlowIdle;
 };
 
@@ -103,6 +111,7 @@ class CandidateFlow
 {
 public:
     using Action = std::function<bool(FlowContext &)>;
+    using TerminalHandler = std::function<void(CandidateFlowState)>;
 
     CandidateFlow();
 
@@ -116,13 +125,18 @@ public:
 
     bool setAction(CandidateFlowState from, CandidateFlowState to, const Action &action);
 
+    // 同 OrderFlow::setTerminalHandler()。
+    void setTerminalHandler(const TerminalHandler &handler);
+
 private:
     void addTransition(CandidateFlowState from, CandidateEvent event, CandidateFlowState to);
     CandidateFlowState targetOf(CandidateFlowState from, CandidateEvent event) const;
     bool enter(CandidateFlowState from, CandidateFlowState to, FlowContext &context);
+    void notifyTerminal(CandidateFlowState from, CandidateFlowState to);
 
     std::map<CandidateFlowState, std::map<CandidateEvent, CandidateFlowState>> transitions;
     std::map<std::pair<CandidateFlowState, CandidateFlowState>, Action> actions;
+    TerminalHandler terminalHandler;
     CandidateFlowState currentState = CandidateFlowIdle;
 };
 

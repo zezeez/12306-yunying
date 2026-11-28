@@ -16,6 +16,8 @@ private slots:
     void candidateRetryKeepsWaitingQueue();
     void resetReturnsToIdle();
     void flowContextStoresTypedValues();
+    void terminalHandlerRunsOncePerFailure();
+    void terminalHandlerCoversCancel();
 };
 
 void OrderFlowTest::acceptsOrderLifecycle()
@@ -196,6 +198,61 @@ void OrderFlowTest::flowContextStoresTypedValues()
     QCOMPARE(ctx.sessionId, QStringLiteral("s-1"));
     QCOMPARE(ctx.token, QStringLiteral("t-1"));
     QVERIFY(ctx.values.isEmpty());
+}
+
+void OrderFlowTest::terminalHandlerRunsOncePerFailure()
+{
+    app::OrderFlow flow;
+    app::FlowContext ctx;
+    QList<app::OrderFlowState> terminals;
+    flow.setTerminalHandler([&terminals](app::OrderFlowState state) { terminals.append(state); });
+
+    QVERIFY(flow.dispatch(app::OrderEvent::Begin, ctx));
+    QCOMPARE(flow.state(), app::OrderFlowCheckingUser);
+    QVERIFY(flow.dispatch(app::OrderEvent::Failed, ctx));
+    QCOMPARE(flow.state(), app::OrderFlowFailed);
+    QCOMPARE(terminals, QList<app::OrderFlowState>{app::OrderFlowFailed});
+
+    // 失败后迟到的回调再发 Failed 不应重复清理（否则统计会翻倍）。
+    flow.dispatch(app::OrderEvent::Failed, ctx);
+    QCOMPARE(terminals.size(), 1);
+
+    // 新的一轮失败要再清理一次。
+    QVERIFY(flow.dispatch(app::OrderEvent::Begin, ctx));
+    QVERIFY(flow.dispatch(app::OrderEvent::Failed, ctx));
+    QCOMPARE(terminals.size(), 2);
+}
+
+void OrderFlowTest::terminalHandlerCoversCancel()
+{
+    app::CandidateFlow flow;
+    app::FlowContext ctx;
+    QList<app::CandidateFlowState> terminals;
+    flow.setTerminalHandler(
+        [&terminals](app::CandidateFlowState state) { terminals.append(state); });
+
+    QVERIFY(flow.dispatch(app::CandidateEvent::Begin, ctx));
+    QVERIFY(flow.dispatch(app::CandidateEvent::Cancelled, ctx));
+    QCOMPARE(flow.state(), app::CandidateFlowCancelled);
+    QCOMPARE(terminals, QList<app::CandidateFlowState>{app::CandidateFlowCancelled});
+
+    // 取消之后到达的失败事件不再清理。
+    flow.dispatch(app::CandidateEvent::Failed, ctx);
+    QCOMPARE(terminals.size(), 1);
+
+    // 成功的终态不触发清理钩子。
+    app::OrderFlow order;
+    QList<app::OrderFlowState> orderTerminals;
+    order.setTerminalHandler([&orderTerminals](app::OrderFlowState state) {
+        orderTerminals.append(state);
+    });
+    QVERIFY(order.dispatch(app::OrderEvent::Begin, ctx));
+    for (int step = 0; step < 7; ++step) {
+        QVERIFY(order.dispatch(app::OrderEvent::Succeeded, ctx));
+    }
+    QVERIFY(order.dispatch(app::OrderEvent::Completed, ctx));
+    QCOMPARE(order.state(), app::OrderFlowSucceeded);
+    QVERIFY(orderTerminals.isEmpty());
 }
 
 QTEST_APPLESS_MAIN(OrderFlowTest)

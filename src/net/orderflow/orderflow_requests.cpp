@@ -372,14 +372,12 @@ void OrderFlowImpl::handleWaitTimeout()
         mayFrozenCurrentTrain(_("无法提交订单，把%1加入冻结列表%2秒")
                                   .arg(sd->submitTicketInfo.trainCode)
                                   .arg(configData.grabSetting.frozenSeconds));
-        cleanupOrderFailure();
         applyOrderEvent(app::OrderEvent::Failed);
     } else if (orderWaitTime == -3) {
         owner.logMessage(_("哎呀,订票失败! 订单已撤销"));
         mayFrozenCurrentTrain(_("无法提交订单，把%1加入冻结列表%2秒")
                                   .arg(sd->submitTicketInfo.trainCode)
                                   .arg(configData.grabSetting.frozenSeconds));
-        cleanupOrderFailure();
         applyOrderEvent(app::OrderEvent::Failed);
     } else {
         // Redirect to BASEURL PUBLICNAME "view/train_order.html?type=1&random=" + new Date().getTime()
