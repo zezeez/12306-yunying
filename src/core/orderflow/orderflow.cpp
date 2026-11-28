@@ -62,6 +62,11 @@ OrderFlowState OrderFlow::state() const
     return currentState;
 }
 
+void OrderFlow::reset()
+{
+    currentState = OrderFlowIdle;
+}
+
 bool OrderFlow::dispatch(OrderEvent event, FlowContext &context)
 {
     if (event == OrderEvent::None) {
@@ -194,6 +199,11 @@ CandidateFlowState CandidateFlow::targetOf(CandidateFlowState from, CandidateEve
 CandidateFlowState CandidateFlow::state() const
 {
     return currentState;
+}
+
+void CandidateFlow::reset()
+{
+    currentState = CandidateFlowIdle;
 }
 
 bool CandidateFlow::dispatch(CandidateEvent event, FlowContext &context)

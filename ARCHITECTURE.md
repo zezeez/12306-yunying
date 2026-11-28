@@ -120,6 +120,12 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   false 并 qWarning），动作（发请求/收尾）返回 false 时走 `(from, Failed)` 的 err 边。
   状态间数据只走 `app::FlowContext`（`orderContext`/`candidateContext`，`sessionId`/`token`/
   `values`），实现类不再为了传值新增成员变量。
+- **运行状态只有一个来源：状态机。** `SessionData` 不再有 `runStatus`/`lastRunStatus`/
+  `candidateRunStatus`/`lastRunSuccess` 这类手工副本（原先四处赋值互相覆盖，导致「已成功」判断
+  和真实流程不同步）。要判断流程是否在跑用 `OrderFlowImpl::isBusy()`，判断是否已成功用
+  `orderState()/candidateState()`；「是否处于抢票模式」仍看主窗口的 `grabTicketPbStatus`（那是
+  UI 开关，不是流程状态）。终态（Succeeded/Failed）不会自己回到 Idle，开始新一轮任务前调
+  `OrderFlowImpl::resetFlows()`，停止任务时 `stopTicketFlows()` 内部也会复位。
 - **core 不读全局单例**：`Analysis` 需要的一切都从 `core::SelectionContext` 传入，
   包括日志回调、冻结车次判定回调、候选席别记录回调。
 - **网络只从 net 层出去**：`net` 以下的代码不构造 `QNetworkAccessManager`，也不拼

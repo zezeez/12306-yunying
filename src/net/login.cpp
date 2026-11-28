@@ -495,10 +495,10 @@ void NetHelper::initMy12306ApiReply(QNetworkReply *reply)
         if (!b.isEmpty()) {
             QString s = QString::fromUtf8(b);
             if (s.contains(_("/otn/login/init"))) {
-                SessionData *sessionData = &NetHelper::instance()->sessionData();
                 emit logMessage(_("当前登陆状态已失效，需要重新登陆"));
-                if (sessionData->runStatus != EIDLE) {
-                    if (sessionData->runStatus == ESUBMITORDER) {
+                // 有流程在跑就先中止再回登录流程；orderFlow 是否在跑看状态机，不再看 runStatus。
+                if (orderFlowImpl && orderFlowImpl->isBusy()) {
+                    if (orderFlowImpl->orderState() != app::OrderFlowIdle) {
                         orderFlowImpl->handleError();
                     }
                     emit grabToggleRequested();

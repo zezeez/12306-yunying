@@ -98,6 +98,8 @@ public:
     void exitGrabMode();
     void prepareGrabTicket(bool status);
     bool promptBeforeStartGrab();
+    // 购票/候补流程是否正在跑（替代原先的 SessionData::runStatus 判断）。
+    bool isTicketFlowBusy() const;
     void startOrStopGrabTicket();
     void doGrabTicket();
     void switchTableTicketShowType(bool showType);

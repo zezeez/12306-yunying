@@ -788,7 +788,7 @@ void MainWindow::updateTableView(QVector<QStringList> allTrain, QVariantMap stat
         fromStationName = stationMap.value(trainInfo[EFROMSTATIONTELECODE]).toString();
         toStationName = stationMap.value(trainInfo[ETOSTATIONTELECODE]).toString();
 
-        if (sessionData->runStatus != EGRABTICKET) {
+        if (!grabTicketPbStatus) {
             if (trainInfo[ECANWEBBUY] == _("Y")) {
                 can_booking++;
             }
@@ -839,7 +839,7 @@ void MainWindow::updateTableView(QVector<QStringList> allTrain, QVariantMap stat
         }
 
 
-        if (sessionData->runStatus == EIDLE) {
+        if (!grabTicketPbStatus && !isTicketFlowBusy()) {
             timeStrList = trainInfo[ESTARTTIME].split(':');
             timeStrList2 = trainInfo[ESPENDTIME].split(':');
             spendDays = 0;
@@ -923,7 +923,7 @@ void MainWindow::updateTableView(QVector<QStringList> allTrain, QVariantMap stat
         if (button->text() != curText) {
             button->setText(curText);
         }
-        if (sessionData->runStatus != EIDLE) {
+        if (grabTicketPbStatus || isTicketFlowBusy()) {
             //button->setStyleSheet(QStringLiteral("QPushButton { background-color: #A9A9A9; color: #4F4F4F; }"));
             button->setEnabled(false);
         } else {
@@ -934,7 +934,7 @@ void MainWindow::updateTableView(QVector<QStringList> allTrain, QVariantMap stat
         }
 
         // 席别余票分析，显示余票
-        if (sessionData->runStatus == EIDLE) {
+        if (!grabTicketPbStatus && !isTicketFlowBusy()) {
             QString &ypInfoNew = trainInfo[EYPINFONEW];
             int ypInfoNewSize = ypInfoNew.size();
             int col;
@@ -1034,7 +1034,7 @@ void MainWindow::updateTableView(QVector<QStringList> allTrain, QVariantMap stat
     tableView->setUpdatesEnabled(true);
     //tableView->viewport()->update();  // 触发一次重绘
 
-    if (sessionData->runStatus == EIDLE) {
+    if (!grabTicketPbStatus && !isTicketFlowBusy()) {
         if (useTrainListSize == trainListSize) {
             formatOutput(_("%1->%2(%3) 共查询到 %4 趟车次, 可预订 %5 趟车次").
                          arg(staFromName, staToName, tourDate).arg(trainListSize).arg(can_booking));
@@ -1058,7 +1058,8 @@ void MainWindow::processQueryTicketReply(QVariantMap &data)
     QVariantMap stationMap = data[_("map")].toMap();
 
     // 已经下单成功了，不处理后续返回的查询结果
-    if (sessionData->lastRunSuccess) {
+    if (NetHelper::instance()->orderFlowService()->orderState() == app::OrderFlowSucceeded ||
+        NetHelper::instance()->orderFlowService()->candidateState() == app::CandidateFlowSucceeded) {
         return;
     }
     if (stationMap.isEmpty()) {
@@ -1091,7 +1092,7 @@ void MainWindow::processQueryTicketReply(QVariantMap &data)
     allTrain = TrainInfoParser::parseList(resultList, parseOptions);
 
     // 抢票模式先分析车票再渲染，防止渲染浪费时间
-    if (sessionData->runStatus == EGRABTICKET) {
+    if (grabTicketPbStatus) {
         for (i = 0; i < allTrain.size(); i++) {
             QStringList &trainInfo = allTrain[i];
 
@@ -1100,7 +1101,7 @@ void MainWindow::processQueryTicketReply(QVariantMap &data)
             }
 
             if (trainInfo[ECANWEBBUY] == _("Y")) {
-                if (sessionData->runStatus == EGRABTICKET) {
+                if (grabTicketPbStatus) {
                     availableTrain.push_back(trainInfo);
                     // 增开列车
                     QString trainDesc = core::trainLabelWithTime(trainInfo[ESTATIONTRAINCODE], fromStationName, toStationName, trainInfo[ESTARTTIME], trainInfo[EARRIVETIME], trainInfo[ESPENDTIME]);
@@ -1142,7 +1143,8 @@ void MainWindow::processQueryTicketReply(QVariantMap &data)
 
         if (AppConfig::instance().data().candidateSetting.isCandidate &&
             AppConfig::instance().data().candidateSetting.onlyCandidate) {
-            if (sessionData->candidateRunStatus == ESUBMITCANDIDATESUCCESS) {
+            if (NetHelper::instance()->orderFlowService()->candidateState() ==
+                app::CandidateFlowSucceeded) {
                 // 结束任务
                 startOrStopGrabTicket();
             }
@@ -1186,7 +1188,6 @@ void MainWindow::processQueryTicketReply(QVariantMap &data)
                         sessionData->submitTicketInfo.oldPassengerTicketInfo = ticketStr.second;
                         sessionData->submitTicketInfo.bedLevelInfo = availableTrain[trainNoIdx][EBEDLEVELINFO];
                         sessionData->submitTicketInfo.seatDiscountInfo = availableTrain[trainNoIdx][ESEATDISCOUNTINFO];
-                        sessionData->setRunStatus(ESUBMITORDER);
                         syncSelectedPassengerSnapshot();
                         const QChar seatType = submitSeatType.isEmpty() ?
                                                    QChar() : submitSeatType.first().second;
@@ -1296,7 +1297,7 @@ void MainWindow::queryTicket()
     }
 
     if (!uc.staFromCode.isEmpty() && !uc.staToCode.isEmpty()) {
-        if (sessionData->runStatus == EGRABTICKET || sessionData->runStatus == EIDLE) {
+        if (!isTicketFlowBusy()) {
             NetHelper::instance()->queryTicket();
         }
     } else {
@@ -1435,8 +1436,6 @@ void MainWindow::enterGrabMode()
 {
     SessionData *sessionData = &NetHelper::instance()->sessionData();
     UserConfig &uc = AppConfig::instance().data().getUserConfig();
-    sessionData->setRunStatus(EGRABTICKET);
-    sessionData->candidateRunStatus = EGRABCANDIDATETICKET;
     grabTicketPbStatus = true;
     grabTicketPb->setText(tr("停止"));
     fromStationLe->setEnabled(false);
@@ -1483,8 +1482,6 @@ void MainWindow::enterGrabMode()
 void MainWindow::exitGrabMode()
 {
     SessionData *sessionData = &NetHelper::instance()->sessionData();
-    sessionData->setRunStatus(EIDLE);
-    sessionData->candidateRunStatus = EIDLE;
     NetHelper::instance()->orderFlowService()->stopTicketFlows();
     grabTicketPbStatus = false;
     grabTicketPb->setText(tr("开始"));
@@ -1617,6 +1614,11 @@ bool MainWindow::promptBeforeStartGrab()
     return clicked == QMessageBox::Yes;
 }
 
+bool MainWindow::isTicketFlowBusy() const
+{
+    return NetHelper::instance()->orderFlowService()->isBusy();
+}
+
 void MainWindow::startOrStopGrabTicket()
 {
     SessionData *sessionData = &NetHelper::instance()->sessionData();
@@ -1654,7 +1656,8 @@ void MainWindow::startOrStopGrabTicket()
             seatTypeDialog->getSelectedSeatType(),
             trainNoDialog->getSelectedTrainSet());
     }
-    sessionData->lastRunSuccess = false;
+    // 上一轮的终态（Succeeded/Failed）不会自己回到 Idle，开始新一轮前复位。
+    NetHelper::instance()->orderFlowService()->resetFlows();
     grabTicketPbStatus = !grabTicketPbStatus;
     prepareGrabTicket(grabTicketPbStatus);
 }
@@ -1662,7 +1665,7 @@ void MainWindow::startOrStopGrabTicket()
 void MainWindow::doGrabTicket()
 {
     SessionData *sessionData = &NetHelper::instance()->sessionData();
-    if (sessionData->runStatus == EGRABTICKET) {
+    if (grabTicketPbStatus) {
         if (settingDialog->isShortMode()) {
             grabTicketInterval = 3000;
         } else if (settingDialog->isRandomMode()) {
@@ -2159,8 +2162,7 @@ void MainWindow::formatOutput(const QString &output)
     textBuff += QStringLiteral(" ") + output;
     browser->append(textBuff);
     SessionData *sessionData = &NetHelper::instance()->sessionData();
-    if (sessionData->runStatus == ESUBMITORDER ||
-        sessionData->candidateRunStatus == ESUBMITCANDIDATE) {
+    if (isTicketFlowBusy()) {
         historyInfoBrower->append(textBuff);
     }
 }

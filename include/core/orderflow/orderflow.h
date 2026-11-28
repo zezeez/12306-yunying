@@ -78,6 +78,10 @@ public:
     OrderFlowState state() const;
     bool isActive() const;
 
+    // 把状态机拉回 Idle。这不是业务事件，是「任务已停止」后的复位，
+    // 让上一轮的 Succeeded/Failed 不会影响下一轮判断。
+    void reset();
+
     // 状态推进的唯一入口。事件决定落点，调用方不再传状态。
     bool dispatch(OrderEvent event, FlowContext &context);
 
@@ -104,6 +108,9 @@ public:
 
     CandidateFlowState state() const;
     bool isActive() const;
+
+    // 同 OrderFlow::reset()。
+    void reset();
 
     bool dispatch(CandidateEvent event, FlowContext &context);
 

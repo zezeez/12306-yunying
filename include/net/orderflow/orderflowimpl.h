@@ -19,6 +19,20 @@ public:
     void checkUser();
     void candidateEntry(const struct CandidateDateInfo &dInfo);
 
+    // 状态机状态对外可查：原先 SessionData 里的 runStatus/candidateRunStatus
+    // 是同一份信息的手工副本，现在统一从这里读。
+    app::OrderFlowState orderState() const { return orderFlow.state(); }
+    app::CandidateFlowState candidateState() const { return candidateFlow.state(); }
+    bool isBusy() const { return orderFlow.isActive() || candidateFlow.isActive(); }
+
+    // 每次开始新一轮任务前把两个状态机拉回 Idle：上一轮的 Succeeded/Failed
+    // 是终态，不会自己离开，留着会让「已经成功过」的判断一直成立。
+    void resetFlows()
+    {
+        orderFlow.reset();
+        candidateFlow.reset();
+    }
+
 private:
     explicit OrderFlowImpl(NetHelper &owner);
 

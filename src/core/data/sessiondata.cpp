@@ -2,11 +2,7 @@
 #include "core/domain/station_name_version.h"
 
 SessionData::SessionData()
-    : stationVersion(STATIONNAMEVERSION),
-      runStatus(EINIT),
-      lastRunStatus(EINIT),
-      candidateRunStatus(EINIT),
-      lastRunSuccess(false)
+    : stationVersion(STATIONNAMEVERSION)
 {
 }
 
@@ -74,13 +70,3 @@ void SessionData::setUamtk(const QString &tk)
     uamtk = tk;
 }
 
-void SessionData::setRunStatus(enum RUNSTATUSE status)
-{
-    lastRunStatus = runStatus;
-    runStatus = status;
-}
-
-void SessionData::recoverRunStatus()
-{
-    runStatus = lastRunStatus;
-}

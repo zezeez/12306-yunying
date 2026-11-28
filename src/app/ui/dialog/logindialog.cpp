@@ -187,7 +187,6 @@ void LoginDialog::setUp()
     //NetHelper::instance()->initLoginCookie();
     //NetHelper::instance()->getLoginConf();
 
-    NetHelper::instance()->sessionData().runStatus = EIDLE;
     qrCodeRefreshTimer = nullptr;
     //show();
 #ifdef HAS_CDN

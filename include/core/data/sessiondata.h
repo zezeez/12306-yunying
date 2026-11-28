@@ -19,9 +19,6 @@ public:
     QString getUamtk() const;
     void setUamtk(const QString &tk);
 
-    void setRunStatus(enum RUNSTATUSE status);
-    void recoverRunStatus();
-
     // 车站名称缓存文件路径（原先是 12306.h 里依赖隐式局部变量 station_version 的宏）
     QString stationNameFilePath() const;
 
@@ -33,10 +30,6 @@ public:
     QVector<PassengerInfo> djPassenger;
     QString apptk;
     QString uamtk;
-    enum RUNSTATUSE runStatus;
-    enum RUNSTATUSE lastRunStatus;
-    enum RUNSTATUSE candidateRunStatus;
-    bool lastRunSuccess;
 };
 
 #endif // APP_DATA_SESSIONDATA_H

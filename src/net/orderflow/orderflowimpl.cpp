@@ -186,6 +186,9 @@ void OrderFlowImpl::stopTicketFlows()
         delete queryCandidateTimer;
         queryCandidateTimer = nullptr;
     }
+    // 取消只把活动状态带到 Cancelled，终态（Succeeded/Failed）不会自己回 Idle，
+    // 所以停止任务后统一复位，下一轮抢票从干净状态开始。
+    resetFlows();
 }
 
 void OrderFlowImpl::queryDiffDateTicket(const QString &date)
@@ -225,7 +228,6 @@ app::CandidateEvent OrderFlowImpl::processDiffDateTicketReply(QNetworkReply *rep
     QVariantMap data = varMap[QStringLiteral("data")].toMap();
     bool status = varMap[QStringLiteral("status")].toBool();
     if (!status) {
-        sd->candidateRunStatus = EGETDIFFDATEDATAFAILED;
         cleanupCandidateFailure();
         return app::CandidateEvent::Failed;
     }
@@ -247,13 +249,11 @@ app::CandidateEvent OrderFlowImpl::processDiffDateTicketReply(QNetworkReply *rep
     QVariantMap stationMap = data[_("map")].toMap();
 
     if (stationMap.isEmpty()) {
-        sd->runStatus = EGETDIFFDATEDATAFAILED;
         cleanupCandidateFailure();
         return app::CandidateEvent::Failed;
     }
     QVariantList resultList = data[_("result")].toList();
     if (resultList.isEmpty()) {
-        sd->runStatus = EGETDIFFDATEDATAFAILED;
         cleanupCandidateFailure();
         return app::CandidateEvent::Failed;
     }
@@ -485,7 +485,6 @@ void OrderFlowImpl::cleanupOrderFailure()
         delete queryOrderTimer;
         queryOrderTimer = nullptr;
     }
-    sessionData.recoverRunStatus();
     owner.netStatInc(NetHelper::ESUBMITFAILED);
     owner.resetRefererUrl();
 }
@@ -511,7 +510,6 @@ bool OrderFlowImpl::submitOrderRequest()
 
     owner.post(url, param, [this](QNetworkReply *reply) { submitOrderRequestReply(reply); });
     owner.logMessage(_("正在提交订单..."));
-    //sd->setRunStatus(ESUBMITORDER);
     qDebug() << __FUNCTION__;
     owner.netStatInc(NetHelper::ESUBMIT);
     return true;
@@ -1188,10 +1186,8 @@ void OrderFlowImpl::mayFrozenCurrentTrain(const QString &dispMsg)
 
 bool OrderFlowImpl::completeOrderSuccess()
 {
-    //sessionData.runStatus = EIDLE;
     // 结束任务
     SessionData *sd = &this->sessionData;
-    sd->lastRunSuccess = true;
     sendMail();
     QString seatDesc;
     for (const auto &seat : sd->submitTicketInfo.submitSeatType) {
@@ -1255,7 +1251,6 @@ void OrderFlowImpl::cleanupCandidateFailure()
     sd->candidateInfo.diffDateTrain.clear();
     sd->candidateInfo.submitSecretStr.clear();
     sd->candidateInfo.allSeatType.clear();
-    sd->recoverRunStatus();
     owner.netStatInc(NetHelper::ECANDIDATEFAILED);
     owner.resetRefererUrl();
 }
@@ -1316,7 +1311,6 @@ bool OrderFlowImpl::chechFace()
         SessionData *sd = &this->sessionData;
         sd->candidateInfo.diffDateTrain.append(dInfo);
         sd->candidateInfo.submitSecretStr = secretList;
-        sd->setRunStatus(ESUBMITCANDIDATE);
         param.put(_("secretList"), secretList);
         param.put(_("_json_att"), _(""));
         qDebug() << param.get();
@@ -1359,8 +1353,6 @@ app::CandidateEvent OrderFlowImpl::processCheckFaceReply(QNetworkReply *reply)
             } else {
                 configData.candidateSetting.isCandidate = false;
                 owner.candidateDialogCloseRequested();
-                sd->setRunStatus(EGRABTICKET);
-                sd->candidateRunStatus = EIDLE;
                 return app::CandidateEvent::Failed;
             }
         }
@@ -1606,7 +1598,6 @@ bool OrderFlowImpl::startCandidateDiffDateQueries()
         queryDiffDateTicket(date);
     }
     pendingCandidateDates.clear();
-    sessionData.candidateRunStatus = EWAITDIFFDATEDATA;
     return true;
 }
 
@@ -2057,7 +2048,6 @@ bool OrderFlowImpl::prepareCandidateSuccess(const QString &reserve_no)
 
 bool OrderFlowImpl::completeExistingCandidateSuccess()
 {
-    sessionData.lastRunSuccess = true;
     owner.grabToggleRequested();
     return true;
 }
@@ -2066,7 +2056,6 @@ bool OrderFlowImpl::completeCandidateSuccess()
 {
     const QString reserve_no = candidateContext.value<QString>(_("reserve_no"));
     SessionData *sd = &this->sessionData;
-    sd->candidateRunStatus = ESUBMITCANDIDATESUCCESS;
     QString msg;
     if (configData.paySetting.activePay) {
         msg = _("候补订单提交成功，候补订单号：%1").arg(reserve_no);
@@ -2084,7 +2073,6 @@ bool OrderFlowImpl::completeCandidateSuccess()
     owner.wxNotifyRequested(msg);
 
     if (configData.candidateSetting.onlyCandidate) {
-        sd->lastRunSuccess = true;
         owner.grabToggleRequested();
         if (configData.generalSetting.playMusic) {
             owner.musicToggleRequested();
@@ -2092,8 +2080,6 @@ bool OrderFlowImpl::completeCandidateSuccess()
     } else {
         configData.candidateSetting.isCandidate = false;
         owner.candidateDialogCloseRequested();
-        sd->setRunStatus(EGRABTICKET);
-        sd->candidateRunStatus = EIDLE;
     }
     // 支付
     if (configData.paySetting.activePay) {

@@ -14,6 +14,7 @@ private slots:
     void actionReadsAndWritesContext();
     void acceptsCandidateQueuePolling();
     void candidateRetryKeepsWaitingQueue();
+    void resetReturnsToIdle();
 };
 
 void OrderFlowTest::acceptsOrderLifecycle()
@@ -145,6 +146,33 @@ void OrderFlowTest::candidateRetryKeepsWaitingQueue()
     QVERIFY(flow.dispatch(app::CandidateEvent::Retry, ctx));
     QCOMPARE(polls, 2);
     QCOMPARE(flow.state(), app::CandidateFlowWaitingQueue);
+}
+
+void OrderFlowTest::resetReturnsToIdle()
+{
+    app::OrderFlow flow;
+    app::CandidateFlow candidate;
+    app::FlowContext ctx;
+
+    QVERIFY(flow.dispatch(app::OrderEvent::Begin, ctx));
+    for (int step = 0; step < 7; ++step) {
+        QVERIFY(flow.dispatch(app::OrderEvent::Succeeded, ctx));
+    }
+    QCOMPARE(flow.state(), app::OrderFlowCheckingResult);
+    QVERIFY(flow.dispatch(app::OrderEvent::Completed, ctx));
+    QCOMPARE(flow.state(), app::OrderFlowSucceeded);
+    QVERIFY(!flow.isActive());
+
+    // 停止任务后复位：终态的 Succeeded 不能自己回到 Idle，必须靠 reset()。
+    flow.reset();
+    QCOMPARE(flow.state(), app::OrderFlowIdle);
+    QVERIFY(!flow.isActive());
+    QVERIFY(flow.dispatch(app::OrderEvent::Begin, ctx));
+    QCOMPARE(flow.state(), app::OrderFlowCheckingUser);
+
+    QVERIFY(candidate.dispatch(app::CandidateEvent::Begin, ctx));
+    candidate.reset();
+    QCOMPARE(candidate.state(), app::CandidateFlowIdle);
 }
 
 QTEST_APPLESS_MAIN(OrderFlowTest)
