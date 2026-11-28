@@ -39,6 +39,7 @@ SOURCES += \
     src/app/data/sessiondata.cpp \
     src/net/networkAdapter.cpp \
     src/core/net/request_params.cpp \
+    src/core/domain/train_description.cpp \
     src/nethelper_cdn.cpp \
     src/nethelper_update.cpp \
     lib/base64/src/base64.cpp \
@@ -78,6 +79,7 @@ SOURCES += \
 HEADERS += \
     include/core/orderflow/orderflow.h \
     include/core/domain/train_fields.h \
+    include/core/domain/train_description.h \
     include/core/domain/literals.h \
     include/app/data/appconfig.h \
     include/app/data/appdata.h \

@@ -1,4 +1,5 @@
 #include "mainwindow.h"
+#include "core/domain/train_description.h"
 #include "ui_mainwindow.h"
 #include "app/data/appdata.h"
 #include "completeedit.h"
@@ -363,6 +364,7 @@ void MainWindow::createDockWidget()
     dock->resize(dock->sizeHint());
 
     browser = new QTextBrowser;
+    browser->document()->setMaximumBlockCount(5000);  // 长时间挂机时限制日志行数
     browser->setTextColor(QColor(0, 139, 139));
     browser->setOpenExternalLinks(true);
 
@@ -423,6 +425,7 @@ void MainWindow::createHistoryInfoDialog()
 {
     historyInfoDialog = new QDialog(this);
     historyInfoBrower = new QTextBrowser;
+    historyInfoBrower->document()->setMaximumBlockCount(5000);
     historyInfoBrower->setTextColor(QColor(0, 139, 139));
     historyInfoBrower->setOpenExternalLinks(true);
     QVBoxLayout *vlayout = new QVBoxLayout;
@@ -521,7 +524,6 @@ void MainWindow::userStartStationChanged()
     SessionData *sessionData = &NetHelper::instance()->sessionData();
     struct UserConfig &uc = AppConfig::instance().data().getUserConfig();
     QString staFromStation = fromStationLe->text().trimmed();
-    static QString laststaFromCode;
 
     uc.staFromName = staFromStation;
     uc.staFromCode = sessionData->getStaCode()->value(staFromStation);
@@ -529,9 +531,9 @@ void MainWindow::userStartStationChanged()
         formatOutput(_("抱歉，未找到出发站名称为'%1'的站点代码，请检查出发站的站点名称是否正确").arg(uc.staFromName));
         return;
     }
-    if (uc.staFromCode != laststaFromCode) {
+    if (uc.staFromCode != lastStaFromCode) {
         trainNoDialog->clearUnSelectedTrain();
-        laststaFromCode = uc.staFromCode;
+        lastStaFromCode = uc.staFromCode;
         reQueryMidOn = true;  // 重新查询中间车站
     }
 
@@ -544,7 +546,6 @@ void MainWindow::userEndStationChanged()
     SessionData *sessionData = &NetHelper::instance()->sessionData();
     struct UserConfig &uc = AppConfig::instance().data().getUserConfig();
     QString staToStation = toStationLe->text().trimmed();
-    static QString lastStaToCode;
 
     uc.staToName = staToStation;
     uc.staToCode = sessionData->getStaCode()->value(staToStation);
@@ -622,7 +623,7 @@ void MainWindow::uamNotLogined()
 
 void MainWindow::logout()
 {
-    if (grabTicketPb->text() == _("停止")) {
+    if (grabTicketPbStatus) {
         QMessageBox::StandardButton clicked = QMessageBox::warning(this, tr("确认注销吗？"),
             _("当前正处于抢票模式，注销后将无法抢票！"), QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
         if (clicked == QMessageBox::No)
@@ -668,9 +669,7 @@ void MainWindow::addTrainToSelected()
     QPushButton *button = dynamic_cast<QPushButton *>(sender());
     //QStandardItemModel *itemModel = static_cast<QStandardItemModel *>(tableView->model());
     //QStandardItem *item = itemModel->item(idx);
-    trainNoDialog->addSelectedTrain(_("%1 (%2 %3").arg(button->property("trainCode").toString(),
-                                                    button->property("fromStationName").toString(),
-                                                    button->property("toStationName").toString()));
+    trainNoDialog->addSelectedTrain(core::trainLabel(button->property("trainCode").toString(), button->property("fromStationName").toString(), button->property("toStationName").toString()));
 }
 
 bool MainWindow::canAddNewTrain(const QString &trainTime)
@@ -982,12 +981,7 @@ void MainWindow::updateTableView(QVector<QStringList> allTrain, QVariantMap stat
                 }
             }
 
-            trainNoDialog->addTrain(_("%1 (%2 %3 %4-%5 %6)").arg(trainInfo[ESTATIONTRAINCODE],
-                                                                 fromStationName,
-                                                                 toStationName,
-                                                                 trainInfo[ESTARTTIME],
-                                                                 trainInfo[EARRIVETIME],
-                                                                 trainInfo[ESPENDTIME]), trainInfo[ETRAINNO]);
+            trainNoDialog->addTrain(core::trainLabelWithTime(trainInfo[ESTATIONTRAINCODE], fromStationName, toStationName, trainInfo[ESTARTTIME], trainInfo[EARRIVETIME], trainInfo[ESPENDTIME]), trainInfo[ETRAINNO]);
         }
 
         itemIdx++;
@@ -1108,19 +1102,12 @@ void MainWindow::processQueryTicketReply(QVariantMap &data)
                 if (sessionData->runStatus == EGRABTICKET) {
                     availableTrain.push_back(trainInfo);
                     // 增开列车
-                    QString trainDesc = _("%1 (%2 %3 %4-%5 %6)").arg(trainInfo[ESTATIONTRAINCODE],
-                                                                                 fromStationName,
-                                                                                 toStationName,
-                                                                                 trainInfo[ESTARTTIME],
-                                                                                 trainInfo[EARRIVETIME],
-                                                                                 trainInfo[ESPENDTIME]);
+                    QString trainDesc = core::trainLabelWithTime(trainInfo[ESTATIONTRAINCODE], fromStationName, toStationName, trainInfo[ESTARTTIME], trainInfo[EARRIVETIME], trainInfo[ESPENDTIME]);
                     if (!trainNoDialog->hasTrain(trainDesc)) {
                         if (canAddNewTrain(trainInfo[ESTARTTIME])) {
                             // 选了接受增开列车，自动加到已选列表
                             trainNoDialog->addTrain(trainDesc, trainInfo[ETRAINNO]);
-                            trainNoDialog->addSelectedTrain(_("%1 (%2 %3").arg(trainInfo[ESTATIONTRAINCODE],
-                                                                               fromStationName,
-                                                                               toStationName));
+                            trainNoDialog->addSelectedTrain(core::trainLabel(trainInfo[ESTATIONTRAINCODE], fromStationName, toStationName));
                         }
                     }
                 }
@@ -1449,6 +1436,7 @@ void MainWindow::enterGrabMode()
     UserConfig &uc = AppConfig::instance().data().getUserConfig();
     sessionData->setRunStatus(EGRABTICKET);
     sessionData->candidateRunStatus = EGRABCANDIDATETICKET;
+    grabTicketPbStatus = true;
     grabTicketPb->setText(tr("停止"));
     fromStationLe->setEnabled(false);
     toStationLe->setEnabled(false);
@@ -1497,6 +1485,7 @@ void MainWindow::exitGrabMode()
     sessionData->setRunStatus(EIDLE);
     sessionData->candidateRunStatus = EIDLE;
     NetHelper::instance()->stopTicketFlows();
+    grabTicketPbStatus = false;
     grabTicketPb->setText(tr("开始"));
     fromStationLe->setEnabled(true);
     toStationLe->setEnabled(true);
@@ -1629,8 +1618,6 @@ bool MainWindow::promptBeforeStartGrab()
 
 void MainWindow::startOrStopGrabTicket()
 {
-    static bool grabTicketPbStatus;
-
     SessionData *sessionData = &NetHelper::instance()->sessionData();
     UserConfig &uc = AppConfig::instance().data().getUserConfig();
 
@@ -1673,7 +1660,6 @@ void MainWindow::startOrStopGrabTicket()
 
 void MainWindow::doGrabTicket()
 {
-    static int enterTimes;
     SessionData *sessionData = &NetHelper::instance()->sessionData();
     if (sessionData->runStatus == EGRABTICKET) {
         if (settingDialog->isShortMode()) {
@@ -1682,10 +1668,10 @@ void MainWindow::doGrabTicket()
             std::uniform_int_distribution<int> dist(2000, 6000);
             grabTicketInterval = dist(*QRandomGenerator::global());
         } else if (settingDialog->isFixedTimeMode()) {
-            enterTimes++;
-            if (enterTimes >= 15) {
+            fixedModeEnterTimes++;
+            if (fixedModeEnterTimes >= 15) {
                 settingDialog->setQueryTicketMode(ESHORTINTERVAL);
-                enterTimes = 0;
+                fixedModeEnterTimes = 0;
             }
             grabTicketInterval = 1000;
         } else if (settingDialog->isCustomMode()) {
@@ -1798,10 +1784,9 @@ void MainWindow::stopPlayMusic()
 
 void MainWindow::startOrStopPlayMusic()
 {
-    static bool playing;
     SessionData *sessionData = &NetHelper::instance()->sessionData();
 
-    if (playing) {
+    if (playingMusic) {
         stopPlayMusic();
         playMusicPb->setText(tr("试听音乐"));
         if (stopMusicTimer->isActive()) {
@@ -1815,7 +1800,7 @@ void MainWindow::startOrStopPlayMusic()
             stopMusicTimer->start(10 * 60 * 1000);
         }
     }
-    playing = !playing;
+    playingMusic = !playingMusic;
 }
 
 void MainWindow::setMusicPath(const QString &path)
@@ -1928,7 +1913,7 @@ void MainWindow::rightMenuSelectTrain()
         const QStandardItem *item = dynamic_cast<const QStandardItem *>(itemModel->item(index.row(), 0));
         const QStandardItem *item1 = dynamic_cast<const QStandardItem *>(itemModel->item(index.row(), 1));
         const QStandardItem *item2 = dynamic_cast<const QStandardItem *>(itemModel->item(index.row(), 2));
-        trainNoDialog->addSelectedTrain(_("%1 (%2 %3").arg(item->text(), item1->text(), item2->text()));
+        trainNoDialog->addSelectedTrain(core::trainLabel(item->text(), item1->text(), item2->text()));
     }
 }
 
@@ -1942,7 +1927,7 @@ void MainWindow::rightMenuUnselectTrain()
         const QStandardItem *item = dynamic_cast<const QStandardItem *>(itemModel->item(index.row(), 0));
         const QStandardItem *item1 = dynamic_cast<const QStandardItem *>(itemModel->item(index.row(), 1));
         const QStandardItem *item2 = dynamic_cast<const QStandardItem *>(itemModel->item(index.row(), 2));
-        trainNoDialog->removeSelectedTrain(_("%1 (%2 %3").arg(item->text(), item1->text(), item2->text()));
+        trainNoDialog->removeSelectedTrain(core::trainLabel(item->text(), item1->text(), item2->text()));
     }
 }
 
@@ -2044,57 +2029,41 @@ void MainWindow::closeEvent(QCloseEvent *event)
 
 void MainWindow::updateNetQualityStatus(int ms)
 {
-    static int lastStatus = -1;
-    int status;
-    QPixmap pixmap;
+    // 只按“档位”变化重绘图标；档位始终写回成员，避免同一档位反复 load PNG。
+    // 资源里只有 perfect/good/bad 三张图，500-1000ms 档沿用 good 图但文案标为“差”。
+    int status = 0;
+    QString icon;
+    QString desc;
 
-    if (ms != -1) {
+    if (ms == -1) {
+        status = 4;
+        icon = _(":/icon/images/bad.png");
+        desc = tr("中断");
+    } else {
         if (ms < 100) {
             status = 0;
-            if (status != lastStatus) {
-                lastStatus = status;
-                pixmap.load(_(":/icon/images/perfect.png"));
-                netQualityIndicateLabel->setPixmap(pixmap);
-            }
-            netQualityIndicateDescLabel->setText(_("%1ms 非常好").arg(ms));
+            icon = _(":/icon/images/perfect.png");
+            desc = _("%1ms 非常好").arg(ms);
         } else if (ms < 500) {
             status = 1;
-            if (status != lastStatus) {
-                pixmap.load(_(":/icon/images/good.png"));
-                netQualityIndicateLabel->setPixmap(pixmap);
-            }
-            netQualityIndicateDescLabel->setText(_("%1ms 良好").arg(ms));
+            icon = _(":/icon/images/good.png");
+            desc = _("%1ms 良好").arg(ms);
         } else if (ms < 1000) {
             status = 2;
-            if (status != lastStatus) {
-                pixmap.load(_(":/icon/images/good.png"));
-                netQualityIndicateLabel->setPixmap(pixmap);
-            }
-            netQualityIndicateDescLabel->setText(_("%1ms 差").arg(ms));
+            icon = _(":/icon/images/good.png");
+            desc = _("%1ms 差").arg(ms);
         } else {
-            if (ms < 2000) {
-                status = 3;
-                netQualityIndicateDescLabel->setText(_("%1ms 非常差").arg(ms));
-            } else {
-                status = 4;
-                netQualityIndicateDescLabel->setText(_("%1ms 非常差").arg(ms));
-            }
-            if (status != lastStatus) {
-                lastStatus = status;
-                pixmap.load(_(":/icon/images/bad.png"));
-                netQualityIndicateLabel->setPixmap(pixmap);
-
-            }
+            status = 3;
+            icon = _(":/icon/images/bad.png");
+            desc = _("%1ms 非常差").arg(ms);
         }
         updateLatencyChart(ms);
-    } else {
-        status = 5;
-        if (status != lastStatus) {
-            lastStatus = status;
-            pixmap.load(_(":/icon/images/bad.png"));
-            netQualityIndicateLabel->setPixmap(pixmap);
-            netQualityIndicateDescLabel->setText(tr("中断"));
-        }
+    }
+
+    netQualityIndicateDescLabel->setText(desc);
+    if (status != lastNetQualityStatus) {
+        lastNetQualityStatus = status;
+        netQualityIndicateLabel->setPixmap(QPixmap(icon));
     }
 }
 
@@ -2157,8 +2126,7 @@ void MainWindow::showStatusBarMessage(const QString &message)
 
 void MainWindow::formatOutput(const QString &output)
 {
-    static QString textBuff;
-    textBuff.clear();
+    QString textBuff;
     QDateTime date = QDateTime::currentDateTime();
     //textBuff += date.toString(Qt::ISODate);
     textBuff += date.toString(_("yyyy-MM-dd hh:mm:ss.zzz"));
@@ -2173,8 +2141,7 @@ void MainWindow::formatOutput(const QString &output)
 
 void MainWindow::formatWithColorOutput(const QString &output, const QColor color)
 {
-    static QString textBuff;
-    textBuff.clear();
+    QString textBuff;
     QDateTime date = QDateTime::currentDateTime();
     textBuff += date.toString(Qt::ISODate);
     textBuff += QStringLiteral(" ") + output;

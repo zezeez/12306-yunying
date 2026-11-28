@@ -1,4 +1,5 @@
 #include "app/orderflow/impl/orderflowimpl.h"
+#include "core/domain/train_description.h"
 #include "app/data/appdata.h"
 #include "12306.h"
 #include "analysis.h"
@@ -1165,9 +1166,7 @@ void OrderFlowImpl::mayFrozenCurrentTrain(const QString &dispMsg)
 
     if (configData.grabSetting.autoFrozenTrain) {
         owner.logMessage(dispMsg);
-        frozenTrain.addFrozenTrain(_("%1 (%2 %3").arg(sd->submitTicketInfo.trainCode,
-                                                   sd->submitTicketInfo.fromStationName,
-                                                   sd->submitTicketInfo.toStationName),
+        frozenTrain.addFrozenTrain(core::trainLabel(sd->submitTicketInfo.trainCode, sd->submitTicketInfo.fromStationName, sd->submitTicketInfo.toStationName),
                                    configData.grabSetting.frozenSeconds);
     }
 }

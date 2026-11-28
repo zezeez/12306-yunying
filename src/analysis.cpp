@@ -1,4 +1,5 @@
 #include "include/analysis.h"
+#include "core/domain/train_description.h"
 #include "app/data/appdata.h"
 #include "12306.h"
 #include "mainwindow.h"
@@ -209,9 +210,7 @@ again:
         if (trainList.empty() || ticketInfo.empty())
             continue;
 
-        trainDesc = _("%1 (%2 %3").arg(trainList[ESTATIONTRAINCODE],
-                                               stationMap.value(trainList[EFROMSTATIONTELECODE]).toString(),
-                                               stationMap.value(trainList[ETOSTATIONTELECODE]).toString());
+        trainDesc = core::trainLabel(trainList[ESTATIONTRAINCODE], stationMap.value(trainList[EFROMSTATIONTELECODE]).toString(), stationMap.value(trainList[ETOSTATIONTELECODE]).toString());
         // Currentlly frozened
         if (nh->queryFrozenTrain(trainDesc)) {
             continue;
@@ -284,9 +283,7 @@ int Analysis::strictTrainPrioSelectTrain(const QVariantMap &stationMap)
 
     for (j = 0; j < trainInfoVec.size(); j++) {
         const QStringList &trainInfo = trainInfoVec[j];
-        s = _("%1 (%2 %3").arg(trainInfo[ESTATIONTRAINCODE],
-                               stationMap.value(trainInfo[EFROMSTATIONTELECODE]).toString(),
-                               stationMap.value(trainInfo[ETOSTATIONTELECODE]).toString());
+        s = core::trainLabel(trainInfo[ESTATIONTRAINCODE], stationMap.value(trainInfo[EFROMSTATIONTELECODE]).toString(), stationMap.value(trainInfo[ETOSTATIONTELECODE]).toString());
         trainInfoHash.insert(s, j);
     }
 
@@ -346,9 +343,7 @@ int Analysis::strictTravelTimePrioSelectTrain(const QVariantMap &stationMap)
         QStringList &trainList = trainInfoVec[i];
         if (trainList.empty() || trainTicketInfo[i].empty())
             continue;
-        QString trainDesc = _("%1 (%2 %3").arg(trainList[ESTATIONTRAINCODE],
-                                               stationMap.value(trainList[EFROMSTATIONTELECODE]).toString(),
-                                               stationMap.value(trainList[ETOSTATIONTELECODE]).toString());
+        QString trainDesc = core::trainLabel(trainList[ESTATIONTRAINCODE], stationMap.value(trainList[EFROMSTATIONTELECODE]).toString(), stationMap.value(trainList[ETOSTATIONTELECODE]).toString());
         // Currentlly frozened
         if (nh->queryFrozenTrain(trainDesc)) {
             continue;
@@ -401,9 +396,7 @@ int Analysis::strictStartTimePrioSelectTrain(const QVariantMap &stationMap, cons
         QStringList &trainList = trainInfoVec[i];
         if (trainList.empty() || trainTicketInfo[i].empty())
             continue;
-        QString trainDesc = _("%1 (%2 %3").arg(trainList[ESTATIONTRAINCODE],
-                                               stationMap.value(trainList[EFROMSTATIONTELECODE]).toString(),
-                                               stationMap.value(trainList[ETOSTATIONTELECODE]).toString());
+        QString trainDesc = core::trainLabel(trainList[ESTATIONTRAINCODE], stationMap.value(trainList[EFROMSTATIONTELECODE]).toString(), stationMap.value(trainList[ETOSTATIONTELECODE]).toString());
         // Currentlly frozened
         if (nh->queryFrozenTrain(trainDesc)) {
             continue;
@@ -812,9 +805,7 @@ bool Analysis::mayCandidate(const QVariantMap &stationMap, const QString &date,
         if (trainList[ECANDIDATETRAINFLAG] != _("1")) {
             continue;
         }
-        QString trainDesc = _("%1 (%2 %3").arg(trainList[ESTATIONTRAINCODE],
-                                               stationMap.value(trainList[EFROMSTATIONTELECODE]).toString(),
-                                               stationMap.value(trainList[ETOSTATIONTELECODE]).toString());
+        QString trainDesc = core::trainLabel(trainList[ESTATIONTRAINCODE], stationMap.value(trainList[EFROMSTATIONTELECODE]).toString(), stationMap.value(trainList[ETOSTATIONTELECODE]).toString());
         if (!selectedTrainSet.contains(trainDesc)) {
             continue;
         }

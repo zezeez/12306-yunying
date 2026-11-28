@@ -176,6 +176,14 @@ public:
     UpgradeManager upgradeMng;  // 版本更新处理器
     NotifyManager *notifyMng; // 消息通知管理器
     bool reQueryMidOn;  // 是否需要重新查询中间车站，出发站/到达站/乘车日期 变化需要重新查询
+
+    // 以下状态原先写在函数内的 static 变量里：跨实例共享、无法重置、单测不可控。
+    QString lastStaFromCode;      // 上次生效的出发站电报码，用于判断是否清空已选车次
+    QString lastStaToCode;        // 上次生效的到达站电报码
+    bool grabTicketPbStatus = false;  // 抢票按钮当前是否处于“抢票中”
+    int fixedModeEnterTimes = 0;  // 固定间隔模式下累计查询次数
+    bool playingMusic = false;
+    int lastNetQualityStatus = -1;  // 上次渲染的网络质量档位，避免重复加载图标
 };
 
 #endif // MAINWINDOW_H
