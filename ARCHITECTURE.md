@@ -124,6 +124,11 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   包括日志回调、冻结车次判定回调、候选席别记录回调。
 - **网络只从 net 层出去**：`net` 以下的代码不构造 `QNetworkAccessManager`，也不拼
   `QNetworkRequest`；`net` 以上的代码不直接发请求，只调 `NetHelper` 的方法与信号。
+- **NetHelper 不再转发订单流程**：需要驱动购票/候补流程的地方（主窗口、登录流程）调
+  `NetHelper::orderFlowService()->…`，不要为了「顺手」在 NetHelper 上再加一层同名转发方法。
+- **传输层回调是 `std::function<void(QNetworkReply*)>`**：`post/get/get2/anyGet` 都收
+  `NetHelper::ReplyHandler`，新代码直接传 lambda；旧式 `void (NetHelper::*)(QNetworkReply*)`
+  仍可通过 `bindMember` 重载使用，但不要在新代码里用。
 
 ## 5. 关键决策
 
@@ -158,9 +163,9 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   已有配置，暂缓。
 - `NetHelper::instance()`/`AppConfig::instance()` 仍是全局单例，app 层到处引用（134 处信号
   连接、84 处单例调用）；进一步拆分需要先引入显式依赖注入。
-- `NetHelper` 上仍有约 90 个纯转发方法（把 UI 的调用转给 `OrderFlowImpl`/`QueryTicket`），
-  下一步是把回调类型从 `void (NetHelper::*)(QNetworkReply*)` 换成 `std::function`，
-  再把这些壳删掉、由主窗口直接持有各服务对象。
+- `OrderFlowImpl`/`QueryTicket` 目前仍由 `NetHelper` 持有与构造（`orderFlowService()`
+  只是把指针借出去）。彻底解耦需要让主窗口持有服务对象、`NetHelper` 只接收已构造好的
+  依赖，改动面涉及构造顺序与 100 多处信号连接，暂缓。
 - `lib/ntp`、`lib/dns`、`lib/smtp` 仍直接引用 `mainwindow.h` 与 `w->formatOutput`，
   它们要进 net/core 得先把日志改成回调注入。
 

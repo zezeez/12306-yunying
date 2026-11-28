@@ -4,6 +4,7 @@
 #include "core/data/appdata.h"
 #include "completeedit.h"
 #include "net/nethelper.h"
+#include "net/orderflow/orderflowimpl.h"
 #include "logindialog.h"
 #include "core/protocol/traininfoparser.h"
 #include <QDebug>
@@ -332,7 +333,7 @@ void MainWindow::syncSelectedPassengerSnapshot()
     for (const QString &name : passengerDialog->getSelectedPassenger()) {
         names.append(name);
     }
-    NetHelper::instance()->setSelectedPassengerNames(names);
+    NetHelper::instance()->orderFlowService()->setSelectedPassengerNames(names);
 }
 
 void MainWindow::updateLoginButtonStatus(bool isLogin)
@@ -1132,7 +1133,7 @@ void MainWindow::processQueryTicketReply(QVariantMap &data)
                 formatOutput(message);
             }
             if (result) {
-                NetHelper::instance()->candidateEntry(candidateInfo);
+                NetHelper::instance()->orderFlowService()->candidateEntry(candidateInfo);
             }
             return result;
         };
@@ -1192,12 +1193,12 @@ void MainWindow::processQueryTicketReply(QVariantMap &data)
                         const QString seats = submitSeatType.isEmpty() ?
                                                   QString() : seatDialog->getChoosedSeats(seatType);
                         NetHelper *network = NetHelper::instance();
-                        network->setSeatSelectionSnapshot(seatType, seats,
+                        network->orderFlowService()->setSeatSelectionSnapshot(seatType, seats,
                                                           seatDialog->getChoosedBeds(BEDLOW),
                                                           seatDialog->getChoosedBeds(BEDMIDDLE),
                                                           seatDialog->getChoosedBeds(BEDHIGH));
                         // 提交订单入口
-                        network->checkUser();
+                        network->orderFlowService()->checkUser();
                     } else {
                         formatOutput(_("生成车票提交信息失败"));
                     }
@@ -1484,7 +1485,7 @@ void MainWindow::exitGrabMode()
     SessionData *sessionData = &NetHelper::instance()->sessionData();
     sessionData->setRunStatus(EIDLE);
     sessionData->candidateRunStatus = EIDLE;
-    NetHelper::instance()->stopTicketFlows();
+    NetHelper::instance()->orderFlowService()->stopTicketFlows();
     grabTicketPbStatus = false;
     grabTicketPb->setText(tr("开始"));
     fromStationLe->setEnabled(true);
@@ -1649,7 +1650,7 @@ void MainWindow::startOrStopGrabTicket()
             return;
         }
         syncSelectedPassengerSnapshot();
-        NetHelper::instance()->setCandidateSelectionSnapshot(
+        NetHelper::instance()->orderFlowService()->setCandidateSelectionSnapshot(
             seatTypeDialog->getSelectedSeatType(),
             trainNoDialog->getSelectedTrainSet());
     }

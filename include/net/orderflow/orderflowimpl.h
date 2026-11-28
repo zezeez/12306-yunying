@@ -7,23 +7,29 @@ class OrderFlowImpl
 {
     friend class NetHelper;
 
-    explicit OrderFlowImpl(NetHelper &owner);
-
-    void configureOrderMachines();
+public:
+    // 界面直接驱动的入口：选人/选席别、启动购票、候选进队、停止流程。
+    // 其余方法（请求、回调、状态迁移）只给状态机动作和 reply 回调用。
     void setSelectedPassengerNames(const QStringList &names);
     void setCandidateSelectionSnapshot(const QList<QString> &seatTypes,
                                        const QSet<QString> &selectedTrains);
     void setSeatSelectionSnapshot(QChar seatType, const QString &seats,
                                   int bedLow, int bedMiddle, int bedHigh);
+    void stopTicketFlows();
+    void checkUser();
+    void candidateEntry(const struct CandidateDateInfo &dInfo);
+
+private:
+    explicit OrderFlowImpl(NetHelper &owner);
+
+    void configureOrderMachines();
     void applyOrderEvent(app::OrderEvent event);
     void applyCandidateEvent(app::CandidateEvent event);
     bool isOrderFlow(app::OrderFlowState state) const;
     bool isCandidateFlow(app::CandidateFlowState state) const;
-    void stopTicketFlows();
     void queryDiffDateTicket(const QString &date);
     void queryDiffDateTicketReply(QNetworkReply *reply);
     app::CandidateEvent processDiffDateTicketReply(QNetworkReply *reply);
-    void checkUser();
     bool requestCheckUser();
     void checkUserReply(QNetworkReply *reply);
     app::OrderEvent processCheckUserReply(QNetworkReply *reply);
@@ -61,7 +67,6 @@ class OrderFlowImpl
     bool completeOrderSuccess();
     void showCandidateWarn(const QString &face_check_code, bool is_show_qrcode);
     void cleanupCandidateFailure();
-    void candidateEntry(const struct CandidateDateInfo &dInfo);
     bool chechFace();
     void checkFaceReply(QNetworkReply *reply);
     app::CandidateEvent processCheckFaceReply(QNetworkReply *reply);

@@ -2,6 +2,7 @@
 #define NETHELPER_H
 
 #include <QObject>
+#include <functional>
 #include <QMap>
 #include <QHash>
 #include <QtNetwork/QNetworkRequest>
@@ -55,24 +56,44 @@ public:
     };
     ~NetHelper();
     static NetHelper *instance();
+    // 旧式成员函数回调，保留给已有调用点；新代码请直接传 lambda/std::function。
     typedef void (NetHelper::*replyCallBack)(QNetworkReply *);
+    // 传输层只认「拿 reply 的普通可调用对象」，不要求回调是 NetHelper 的成员，
+    // 这样 net 层的服务（OrderFlowImpl 等）可以自己绑定回调，不必绕道 NetHelper。
+    typedef std::function<void(QNetworkReply *)> ReplyHandler;
     inline void netStatInc(enum NETHELPERSTAT stat) {
         Q_ASSERT(stat < ENETHELPERSTATMAX);
         netStatSample[stat]++;
     }
+    ReplyHandler bindMember(replyCallBack cb)
+    {
+        return ReplyHandler([this, cb](QNetworkReply *reply) { (this->*cb)(reply); });
+    }
     void setHeader(const QUrl &url, QNetworkRequest &request);
     void setHeader2(const QUrl &url, QNetworkRequest &request);
-    void post(const QUrl &url, ReqParam &param, replyCallBack rcb);
-    void post(const QUrl &url, ReqParam &param, replyCallBack rcb, QList<std::pair<QString, QString>> &headers);
-    void anyPost(const QUrl &url, ReqParam &param, replyCallBack rcb);
-    void get(const QUrl &url, replyCallBack rcb);
-    void get(const QUrl &url, replyCallBack rcb, QList<std::pair<QString, QString>> &headers, enum QUERYTYPE queryType);
-    void get(const QUrl &url, replyCallBack rcb, enum QUERYTYPE queryType);
-    void get2(const QUrl &url, replyCallBack rcb);
-    void get2(const QUrl &url, replyCallBack rcb, QList<std::pair<QString, QString>> &headers);
-    QNetworkReply *anyGet(const QUrl &url, replyCallBack rcb);
-    QNetworkReply *anyGet(const QUrl &url, replyCallBack rcb,
+    void post(const QUrl &url, ReqParam &param, const ReplyHandler &rcb);
+    void post(const QUrl &url, ReqParam &param, const ReplyHandler &rcb, QList<std::pair<QString, QString>> &headers);
+    void anyPost(const QUrl &url, ReqParam &param, const ReplyHandler &rcb);
+    void get(const QUrl &url, const ReplyHandler &rcb);
+    void get(const QUrl &url, const ReplyHandler &rcb, QList<std::pair<QString, QString>> &headers, enum QUERYTYPE queryType);
+    void get(const QUrl &url, const ReplyHandler &rcb, enum QUERYTYPE queryType);
+    void get2(const QUrl &url, const ReplyHandler &rcb);
+    void get2(const QUrl &url, const ReplyHandler &rcb, QList<std::pair<QString, QString>> &headers);
+    QNetworkReply *anyGet(const QUrl &url, const ReplyHandler &rcb);
+    QNetworkReply *anyGet(const QUrl &url, const ReplyHandler &rcb,
                           QList<std::pair<QString, QString>> &headers);
+
+    // 成员函数回调的兼容重载：绑定 this 后转成 ReplyHandler。
+    void post(const QUrl &url, ReqParam &param, replyCallBack rcb) { post(url, param, bindMember(rcb)); }
+    void post(const QUrl &url, ReqParam &param, replyCallBack rcb, QList<std::pair<QString, QString>> &headers) { post(url, param, bindMember(rcb), headers); }
+    void anyPost(const QUrl &url, ReqParam &param, replyCallBack rcb) { anyPost(url, param, bindMember(rcb)); }
+    void get(const QUrl &url, replyCallBack rcb) { get(url, bindMember(rcb)); }
+    void get(const QUrl &url, replyCallBack rcb, QList<std::pair<QString, QString>> &headers, enum QUERYTYPE queryType) { get(url, bindMember(rcb), headers, queryType); }
+    void get(const QUrl &url, replyCallBack rcb, enum QUERYTYPE queryType) { get(url, bindMember(rcb), queryType); }
+    void get2(const QUrl &url, replyCallBack rcb) { get2(url, bindMember(rcb)); }
+    void get2(const QUrl &url, replyCallBack rcb, QList<std::pair<QString, QString>> &headers) { get2(url, bindMember(rcb), headers); }
+    QNetworkReply *anyGet(const QUrl &url, replyCallBack rcb) { return anyGet(url, bindMember(rcb)); }
+    QNetworkReply *anyGet(const QUrl &url, replyCallBack rcb, QList<std::pair<QString, QString>> &headers) { return anyGet(url, bindMember(rcb), headers); }
     void resetRefererUrl();
     void ignoreReply(QNetworkReply *reply);
     void leftTicketInit();
@@ -107,8 +128,6 @@ public:
     void sendSmsRequestReply(QNetworkReply *reply);
     void queryTicket();
     void queryTicketReply(QNetworkReply *reply);
-    void queryDiffDateTicket(const QString &date);
-    void queryDiffDateTicketReply(QNetworkReply *reply);
     void queryStationTicket(const QString &staFromCode, const QString &staToCode);
     void queryStationTicketReply(QNetworkReply *reply);
     void queryTrainStopStation(const QList<QString> &args, enum QUERYTYPE queryType);
@@ -121,59 +140,15 @@ public:
     void getPassengerInfo();
     void getPassengerInfoReply(QNetworkReply *reply);
     void passengerInitDc();
-    void checkUser();
-    void stopTicketFlows();
-    void setSelectedPassengerNames(const QStringList &names);
-    void setCandidateSelectionSnapshot(const QList<QString> &seatTypes,
-                                       const QSet<QString> &selectedTrains);
-    void setSeatSelectionSnapshot(QChar seatType, const QString &seats,
-                                  int bedLow, int bedMiddle, int bedHigh);
-    void checkUserReply(QNetworkReply *reply);
-    bool initDc();
-    void initDcReply(QNetworkReply *reply);
     void initMy12306Api();
     void initMy12306ApiReply(QNetworkReply *reply);
-    void handleError();
-    bool submitOrderRequest();
-    void submitOrderRequestReply(QNetworkReply *reply);
-    bool checkOrderInfo();
-    void checkOrderInfoReply(QNetworkReply *reply);
-    bool getQueueCount();
-    void getQueueCountReply(QNetworkReply *reply);
-    bool confirmSingle();
-    void confirmSingleReply(QNetworkReply *reply);
     // Async
-    bool confirmSingleForQueue();
-    void confirmSingleForQueueReply(QNetworkReply *reply);
-    void displayWaitTime();
-    void queryOderWaitTime();
-    void queryOderWaitTimeReply(QNetworkReply *reply);
-    void handleWaitTimeout();
-    void resultOrderForDcQueueReply(QNetworkReply *reply);
     void getStationNameTxt();
     void getStationNameTxtReply(QNetworkReply *);
     void saveStationNameFile(const QString &fileName, const QByteArray &text);
-    void mayFrozenCurrentTrain(const QString &dispMsg);
     bool queryFrozenTrain(const QString &trainDesc);
     void candidateTrain();
     void candidateTrainReply(QNetworkReply *reply);
-    void showCandidateWarn(const QString &face_check_code, bool is_show_qrcode);
-    void candidateEntry(const struct CandidateDateInfo &dInfo);
-    bool chechFace();
-    void checkFaceReply(QNetworkReply *reply);
-    bool submitCandidateOrderRequest();
-    void submitCandidateOrderRequestReply(QNetworkReply *reply);
-    bool passengerInitApi();
-    void passengerInitApiReply(QNetworkReply *reply);
-    bool getCandidateQueueNum();
-    void getCandidateQueueNumReply(QNetworkReply *reply);
-    QString generateCandidateTicketInfo();
-    bool confirmHB();
-    void confirmHBReply(QNetworkReply *reply);
-    void candidateQueryQueueReply(QNetworkReply *reply);
-    void sendMail();
-    void sendCandidateMail();
-    bool prepareCandidateSuccess(const QString &reserve_no);
 
     // 起售查询
     void queryScName(const QString &staCode);
@@ -288,39 +263,14 @@ public slots:
 private:
     friend class OrderFlowImpl;
 
+public:
+    // 订单/候补服务。NetHelper 只负责传输与协议，具体流程在 OrderFlowImpl 里，
+    // 需要直接驱动流程的地方（主窗口、登录流程）从这里取，不再经过一层转发方法。
+    OrderFlowImpl *orderFlowService() const { return orderFlowImpl; }
+
     explicit NetHelper(QObject *parent = nullptr);
     NetHelper(const NetHelper &) Q_DECL_EQ_DELETE;
     NetHelper &operator=(const NetHelper rhs) Q_DECL_EQ_DELETE;
-    void configureOrderMachines();
-    bool requestCheckUser();
-    bool startOrderWaitingQueue();
-    bool requestOrderResult();
-    bool requestCandidateQueue();
-    bool startCandidateDiffDateQueries();
-    bool completeOrderSuccess();
-    bool completeExistingCandidateSuccess();
-    bool completeCandidateSuccess();
-    void cleanupOrderFailure();
-    void cleanupCandidateFailure();
-    void applyOrderEvent(app::OrderEvent event);
-    void applyCandidateEvent(app::CandidateEvent event);
-    app::OrderEvent processCheckUserReply(QNetworkReply *reply);
-    app::OrderEvent processInitDcReply(QNetworkReply *reply);
-    app::OrderEvent processSubmitOrderRequestReply(QNetworkReply *reply);
-    app::OrderEvent processCheckOrderInfoReply(QNetworkReply *reply);
-    app::OrderEvent processGetQueueCountReply(QNetworkReply *reply);
-    app::OrderEvent processConfirmSingleReply(QNetworkReply *reply);
-    app::OrderEvent processConfirmSingleForQueueReply(QNetworkReply *reply);
-    app::OrderEvent processResultOrderForDcQueueReply(QNetworkReply *reply);
-    app::CandidateEvent processDiffDateTicketReply(QNetworkReply *reply);
-    app::CandidateEvent processCheckFaceReply(QNetworkReply *reply);
-    app::CandidateEvent processSubmitCandidateOrderRequestReply(QNetworkReply *reply);
-    app::CandidateEvent processPassengerInitApiReply(QNetworkReply *reply);
-    app::CandidateEvent processGetCandidateQueueNumReply(QNetworkReply *reply);
-    app::CandidateEvent processConfirmHBReply(QNetworkReply *reply);
-    app::CandidateEvent processCandidateQueryQueueReply(QNetworkReply *reply);
-    QString getCommitSeatStr();
-    QString getCommitBedStr();
     void getWithHandler(const QUrl &url, const NetworkAdapter::ReplyHandler &handler,
                         QList<std::pair<QString, QString>> &headers, enum QUERYTYPE queryType);
     bool isOrderFlow(app::OrderFlowState state) const;

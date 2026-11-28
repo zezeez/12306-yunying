@@ -68,38 +68,6 @@ NetHelper::NetHelper(QObject *parent) : QObject(parent),
     queryTicketImpl = new QueryTicket(*this, sessionData_, AppConfig::instance().data());
 }
 
-void NetHelper::configureOrderMachines()
-{
-    orderFlowImpl->configureOrderMachines();
-}
-
-void NetHelper::setSelectedPassengerNames(const QStringList &names)
-{
-    orderFlowImpl->setSelectedPassengerNames(names);
-}
-
-void NetHelper::setCandidateSelectionSnapshot(const QList<QString> &seatTypes,
-                                             const QSet<QString> &selectedTrains)
-{
-    orderFlowImpl->setCandidateSelectionSnapshot(seatTypes, selectedTrains);
-}
-
-void NetHelper::setSeatSelectionSnapshot(QChar seatType, const QString &seats,
-                                         int bedLow, int bedMiddle, int bedHigh)
-{
-    orderFlowImpl->setSeatSelectionSnapshot(seatType, seats, bedLow, bedMiddle, bedHigh);
-}
-
-void NetHelper::applyOrderEvent(app::OrderEvent event)
-{
-    orderFlowImpl->applyOrderEvent(event);
-}
-
-void NetHelper::applyCandidateEvent(app::CandidateEvent event)
-{
-    orderFlowImpl->applyCandidateEvent(event);
-}
-
 bool NetHelper::isOrderFlow(app::OrderFlowState state) const
 {
     return orderFlowImpl->isOrderFlow(state);
@@ -108,346 +76,6 @@ bool NetHelper::isOrderFlow(app::OrderFlowState state) const
 bool NetHelper::isCandidateFlow(app::CandidateFlowState state) const
 {
     return orderFlowImpl->isCandidateFlow(state);
-}
-
-void NetHelper::stopTicketFlows()
-{
-    orderFlowImpl->stopTicketFlows();
-}
-
-void NetHelper::queryDiffDateTicket(const QString &date)
-{
-    orderFlowImpl->queryDiffDateTicket(date);
-}
-
-void NetHelper::queryDiffDateTicketReply(QNetworkReply *reply)
-{
-    orderFlowImpl->queryDiffDateTicketReply(reply);
-}
-
-app::CandidateEvent NetHelper::processDiffDateTicketReply(QNetworkReply *reply)
-{
-    return orderFlowImpl->processDiffDateTicketReply(reply);
-}
-
-void NetHelper::checkUser()
-{
-    orderFlowImpl->checkUser();
-}
-
-bool NetHelper::requestCheckUser()
-{
-    return orderFlowImpl->requestCheckUser();
-}
-
-void NetHelper::checkUserReply(QNetworkReply *reply)
-{
-    orderFlowImpl->checkUserReply(reply);
-}
-
-app::OrderEvent NetHelper::processCheckUserReply(QNetworkReply *reply)
-{
-    return orderFlowImpl->processCheckUserReply(reply);
-}
-
-bool NetHelper::initDc()
-{
-    return orderFlowImpl->initDc();
-}
-
-void NetHelper::initDcReply(QNetworkReply *reply)
-{
-    orderFlowImpl->initDcReply(reply);
-}
-
-app::OrderEvent NetHelper::processInitDcReply(QNetworkReply *reply)
-{
-    return orderFlowImpl->processInitDcReply(reply);
-}
-
-void NetHelper::handleError()
-{
-    orderFlowImpl->handleError();
-}
-
-void NetHelper::cleanupOrderFailure()
-{
-    orderFlowImpl->cleanupOrderFailure();
-}
-
-bool NetHelper::submitOrderRequest()
-{
-    return orderFlowImpl->submitOrderRequest();
-}
-
-void NetHelper::submitOrderRequestReply(QNetworkReply *reply)
-{
-    orderFlowImpl->submitOrderRequestReply(reply);
-}
-
-app::OrderEvent NetHelper::processSubmitOrderRequestReply(QNetworkReply *reply)
-{
-    return orderFlowImpl->processSubmitOrderRequestReply(reply);
-}
-
-bool NetHelper::checkOrderInfo()
-{
-    return orderFlowImpl->checkOrderInfo();
-}
-
-void NetHelper::checkOrderInfoReply(QNetworkReply *reply)
-{
-    orderFlowImpl->checkOrderInfoReply(reply);
-}
-
-app::OrderEvent NetHelper::processCheckOrderInfoReply(QNetworkReply *reply)
-{
-    return orderFlowImpl->processCheckOrderInfoReply(reply);
-}
-
-bool NetHelper::getQueueCount()
-{
-    return orderFlowImpl->getQueueCount();
-}
-
-void NetHelper::getQueueCountReply(QNetworkReply *reply)
-{
-    orderFlowImpl->getQueueCountReply(reply);
-}
-
-app::OrderEvent NetHelper::processGetQueueCountReply(QNetworkReply *reply)
-{
-    return orderFlowImpl->processGetQueueCountReply(reply);
-}
-
-QString NetHelper::getCommitSeatStr()
-{
-    return orderFlowImpl->getCommitSeatStr();
-}
-
-QString NetHelper::getCommitBedStr()
-{
-    return orderFlowImpl->getCommitBedStr();
-}
-
-bool NetHelper::confirmSingle()
-{
-    return orderFlowImpl->confirmSingle();
-}
-
-void NetHelper::confirmSingleReply(QNetworkReply *reply)
-{
-    orderFlowImpl->confirmSingleReply(reply);
-}
-
-app::OrderEvent NetHelper::processConfirmSingleReply(QNetworkReply *reply)
-{
-    return orderFlowImpl->processConfirmSingleReply(reply);
-}
-
-bool NetHelper::confirmSingleForQueue()
-{
-    return orderFlowImpl->confirmSingleForQueue();
-}
-
-void NetHelper::confirmSingleForQueueReply(QNetworkReply *reply)
-{
-    orderFlowImpl->confirmSingleForQueueReply(reply);
-}
-
-app::OrderEvent NetHelper::processConfirmSingleForQueueReply(QNetworkReply *reply)
-{
-    return orderFlowImpl->processConfirmSingleForQueueReply(reply);
-}
-
-bool NetHelper::startOrderWaitingQueue()
-{
-    return orderFlowImpl->startOrderWaitingQueue();
-}
-
-void NetHelper::displayWaitTime()
-{
-    orderFlowImpl->displayWaitTime();
-}
-
-void NetHelper::queryOderWaitTime()
-{
-    orderFlowImpl->queryOderWaitTime();
-}
-
-void NetHelper::queryOderWaitTimeReply(QNetworkReply *reply)
-{
-    orderFlowImpl->queryOderWaitTimeReply(reply);
-}
-
-void NetHelper::handleWaitTimeout()
-{
-    orderFlowImpl->handleWaitTimeout();
-}
-
-bool NetHelper::requestOrderResult()
-{
-    return orderFlowImpl->requestOrderResult();
-}
-
-void NetHelper::resultOrderForDcQueueReply(QNetworkReply *reply)
-{
-    orderFlowImpl->resultOrderForDcQueueReply(reply);
-}
-
-app::OrderEvent NetHelper::processResultOrderForDcQueueReply(QNetworkReply *reply)
-{
-    return orderFlowImpl->processResultOrderForDcQueueReply(reply);
-}
-
-void NetHelper::mayFrozenCurrentTrain(const QString &dispMsg)
-{
-    orderFlowImpl->mayFrozenCurrentTrain(dispMsg);
-}
-
-bool NetHelper::completeOrderSuccess()
-{
-    return orderFlowImpl->completeOrderSuccess();
-}
-
-void NetHelper::showCandidateWarn(const QString &face_check_code, bool is_show_qrcode)
-{
-    orderFlowImpl->showCandidateWarn(face_check_code, is_show_qrcode);
-}
-
-void NetHelper::cleanupCandidateFailure()
-{
-    orderFlowImpl->cleanupCandidateFailure();
-}
-
-void NetHelper::candidateEntry(const struct CandidateDateInfo &dInfo)
-{
-    orderFlowImpl->candidateEntry(dInfo);
-}
-
-bool NetHelper::chechFace()
-{
-    return orderFlowImpl->chechFace();
-}
-
-void NetHelper::checkFaceReply(QNetworkReply *reply)
-{
-    orderFlowImpl->checkFaceReply(reply);
-}
-
-app::CandidateEvent NetHelper::processCheckFaceReply(QNetworkReply *reply)
-{
-    return orderFlowImpl->processCheckFaceReply(reply);
-}
-
-bool NetHelper::submitCandidateOrderRequest()
-{
-    return orderFlowImpl->submitCandidateOrderRequest();
-}
-
-void NetHelper::submitCandidateOrderRequestReply(QNetworkReply *reply)
-{
-    orderFlowImpl->submitCandidateOrderRequestReply(reply);
-}
-
-app::CandidateEvent NetHelper::processSubmitCandidateOrderRequestReply(QNetworkReply *reply)
-{
-    return orderFlowImpl->processSubmitCandidateOrderRequestReply(reply);
-}
-
-bool NetHelper::passengerInitApi()
-{
-    return orderFlowImpl->passengerInitApi();
-}
-
-void NetHelper::passengerInitApiReply(QNetworkReply *reply)
-{
-    orderFlowImpl->passengerInitApiReply(reply);
-}
-
-app::CandidateEvent NetHelper::processPassengerInitApiReply(QNetworkReply *reply)
-{
-    return orderFlowImpl->processPassengerInitApiReply(reply);
-}
-
-bool NetHelper::getCandidateQueueNum()
-{
-    return orderFlowImpl->getCandidateQueueNum();
-}
-
-void NetHelper::getCandidateQueueNumReply(QNetworkReply *reply)
-{
-    orderFlowImpl->getCandidateQueueNumReply(reply);
-}
-
-app::CandidateEvent NetHelper::processGetCandidateQueueNumReply(QNetworkReply *reply)
-{
-    return orderFlowImpl->processGetCandidateQueueNumReply(reply);
-}
-
-bool NetHelper::startCandidateDiffDateQueries()
-{
-    return orderFlowImpl->startCandidateDiffDateQueries();
-}
-
-QString NetHelper::generateCandidateTicketInfo()
-{
-    return orderFlowImpl->generateCandidateTicketInfo();
-}
-
-bool NetHelper::confirmHB()
-{
-    return orderFlowImpl->confirmHB();
-}
-
-void NetHelper::confirmHBReply(QNetworkReply *reply)
-{
-    orderFlowImpl->confirmHBReply(reply);
-}
-
-app::CandidateEvent NetHelper::processConfirmHBReply(QNetworkReply *reply)
-{
-    return orderFlowImpl->processConfirmHBReply(reply);
-}
-
-bool NetHelper::requestCandidateQueue()
-{
-    return orderFlowImpl->requestCandidateQueue();
-}
-
-void NetHelper::candidateQueryQueueReply(QNetworkReply *reply)
-{
-    orderFlowImpl->candidateQueryQueueReply(reply);
-}
-
-app::CandidateEvent NetHelper::processCandidateQueryQueueReply(QNetworkReply *reply)
-{
-    return orderFlowImpl->processCandidateQueryQueueReply(reply);
-}
-
-void NetHelper::sendMail()
-{
-    orderFlowImpl->sendMail();
-}
-
-void NetHelper::sendCandidateMail()
-{
-    orderFlowImpl->sendCandidateMail();
-}
-
-bool NetHelper::prepareCandidateSuccess(const QString &reserve_no)
-{
-    return orderFlowImpl->prepareCandidateSuccess(reserve_no);
-}
-
-bool NetHelper::completeExistingCandidateSuccess()
-{
-    return orderFlowImpl->completeExistingCandidateSuccess();
-}
-
-bool NetHelper::completeCandidateSuccess()
-{
-    return orderFlowImpl->completeCandidateSuccess();
 }
 
 NetHelper *NetHelper::instance()
@@ -468,7 +96,7 @@ void NetHelper::setHeader2(const QUrl &url, QNetworkRequest &request)
     refererUrl = url;
 }
 
-void NetHelper::post(const QUrl &url, ReqParam &param, NetHelper::replyCallBack rcb, QList<std::pair<QString, QString>> &headers)
+void NetHelper::post(const QUrl &url, ReqParam &param, const ReplyHandler &rcb, QList<std::pair<QString, QString>> &headers)
 {
     QNetworkRequest request;
     request.setUrl(url);
@@ -492,18 +120,18 @@ void NetHelper::post(const QUrl &url, ReqParam &param, NetHelper::replyCallBack 
     param.finish();
     QNetworkReply *reply = networkAdapter.post(
         request, param.get().toUtf8(),
-        [this, rcb](QNetworkReply *finishedReply) { (this->*rcb)(finishedReply); });
+        rcb);
     QDateTime time = QDateTime::currentDateTime();
     rttMap.insert(reply, time.toMSecsSinceEpoch());
 }
 
-void NetHelper::post(const QUrl &url, ReqParam &param, NetHelper::replyCallBack rcb)
+void NetHelper::post(const QUrl &url, ReqParam &param, const ReplyHandler &rcb)
 {
     QList<std::pair<QString, QString>> headers;
     post(url, param, rcb, headers);
 }
 
-void NetHelper::anyPost(const QUrl &url, ReqParam &param, NetHelper::replyCallBack rcb)
+void NetHelper::anyPost(const QUrl &url, ReqParam &param, const ReplyHandler &rcb)
 {
     QNetworkRequest request;
     request.setUrl(url);
@@ -513,15 +141,15 @@ void NetHelper::anyPost(const QUrl &url, ReqParam &param, NetHelper::replyCallBa
     param.finish();
     QNetworkReply *reply = networkAdapter.post(
         request, param.get().toUtf8(),
-        [this, rcb](QNetworkReply *finishedReply) { (this->*rcb)(finishedReply); });
+        rcb);
     QDateTime time = QDateTime::currentDateTime();
     rttMap.insert(reply, time.toMSecsSinceEpoch());
 }
 
-void NetHelper::get(const QUrl &url, replyCallBack rcb, QList<std::pair<QString, QString>> &headers, enum QUERYTYPE queryType)
+void NetHelper::get(const QUrl &url, const ReplyHandler &rcb, QList<std::pair<QString, QString>> &headers, enum QUERYTYPE queryType)
 {
     getWithHandler(url,
-                   [this, rcb](QNetworkReply *reply) { (this->*rcb)(reply); },
+                   rcb,
                    headers, queryType);
 }
 
@@ -554,19 +182,19 @@ void NetHelper::getWithHandler(const QUrl &url,
     rttMap.insert(reply, time.toMSecsSinceEpoch());
 }
 
-void NetHelper::get(const QUrl &url, replyCallBack rcb)
+void NetHelper::get(const QUrl &url, const ReplyHandler &rcb)
 {
     QList<std::pair<QString, QString>> headers;
     get(url, rcb, headers, EQUERYDEFAULT);
 }
 
-void NetHelper::get(const QUrl &url, replyCallBack rcb, enum QUERYTYPE queryType)
+void NetHelper::get(const QUrl &url, const ReplyHandler &rcb, enum QUERYTYPE queryType)
 {
     QList<std::pair<QString, QString>> headers;
     get(url, rcb, headers, queryType);
 }
 
-void NetHelper::get2(const QUrl &url, replyCallBack rcb, QList<std::pair<QString, QString>> &headers)
+void NetHelper::get2(const QUrl &url, const ReplyHandler &rcb, QList<std::pair<QString, QString>> &headers)
 {
     QNetworkRequest request;
     request.setUrl(url);
@@ -595,19 +223,19 @@ void NetHelper::get2(const QUrl &url, replyCallBack rcb, QList<std::pair<QString
         request.setRawHeader(it->first.toLatin1(), it->second.toLatin1());
     }
     QNetworkReply *reply = networkAdapter.get(
-        request, [this, rcb](QNetworkReply *finishedReply) { (this->*rcb)(finishedReply); },
+        request, rcb,
         true);
     QDateTime time = QDateTime::currentDateTime();
     rttMap.insert(reply, time.toMSecsSinceEpoch());
 }
 
-void NetHelper::get2(const QUrl &url, replyCallBack rcb)
+void NetHelper::get2(const QUrl &url, const ReplyHandler &rcb)
 {
     QList<std::pair<QString, QString>> headers;
     get2(url, rcb, headers);
 }
 
-QNetworkReply *NetHelper::anyGet(const QUrl &url, replyCallBack rcb)
+QNetworkReply *NetHelper::anyGet(const QUrl &url, const ReplyHandler &rcb)
 {
     QNetworkRequest request;
     request.setUrl(url);
@@ -616,11 +244,11 @@ QNetworkReply *NetHelper::anyGet(const QUrl &url, replyCallBack rcb)
     request.setHeader(QNetworkRequest::ContentTypeHeader, _("application/x-www-form-urlencoded; charset=UTF-8"));
     request.setRawHeader("User-Agent", USERAGENT);
     return networkAdapter.get(
-        request, [this, rcb](QNetworkReply *finishedReply) { (this->*rcb)(finishedReply); },
+        request, rcb,
         true);
 }
 
-QNetworkReply *NetHelper::anyGet(const QUrl &url, replyCallBack rcb,
+QNetworkReply *NetHelper::anyGet(const QUrl &url, const ReplyHandler &rcb,
                                  QList<std::pair<QString, QString>> &headers)
 {
     QNetworkRequest request;
@@ -633,7 +261,7 @@ QNetworkReply *NetHelper::anyGet(const QUrl &url, replyCallBack rcb,
     }
     request.setRawHeader("User-Agent", USERAGENT);
     return networkAdapter.get(
-        request, [this, rcb](QNetworkReply *finishedReply) { (this->*rcb)(finishedReply); },
+        request, rcb,
         true);
 }
 

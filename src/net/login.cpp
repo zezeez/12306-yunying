@@ -1,4 +1,5 @@
 #include "net/nethelper.h"
+#include "net/orderflow/orderflowimpl.h"
 #include "core/data/appdata.h"
 #include "12306.h"
 #include "core/data/loginconf.h"
@@ -498,7 +499,7 @@ void NetHelper::initMy12306ApiReply(QNetworkReply *reply)
                 emit logMessage(_("当前登陆状态已失效，需要重新登陆"));
                 if (sessionData->runStatus != EIDLE) {
                     if (sessionData->runStatus == ESUBMITORDER) {
-                        handleError();
+                        orderFlowImpl->handleError();
                     }
                     emit grabToggleRequested();
                 }
