@@ -38,25 +38,28 @@ void PassengerDialog::setUp()
 
     QVBoxLayout *vLayout4 = new QVBoxLayout;
     QButtonGroup *btnGroup = new QButtonGroup;
-    QRadioButton *rb;
     QLabel *label = new QLabel(QStringLiteral("余票不足时："));
     vLayout4->addWidget(label);
-    rb = new QRadioButton(QStringLiteral("部分提交(按选中乘车人的顺序)"));
-    connect(rb, &QRadioButton::toggled, this, [] (bool checked) {
+    QRadioButton *rbPartial = new QRadioButton(QStringLiteral("部分提交(按选中乘车人的顺序)"));
+    connect(rbPartial, &QRadioButton::toggled, this, [] (bool checked) {
         ConfigData *configData = &AppConfig::instance().data();
         configData->grabSetting.ticketSetting.partialSubmit = checked;
         core::ConfigStore setting;
         setting.setValue(core::kTicketPartialSubmit, checked);
     });
-    btnGroup->addButton(rb);
-    vLayout4->addWidget(rb);
-    rb->setChecked(true);
-    ConfigData *configData = &AppConfig::instance().data();
-    configData->grabSetting.ticketSetting.partialSubmit = true;
-    rb = new QRadioButton(QStringLiteral("不提交"));
+    btnGroup->addButton(rbPartial);
+    vLayout4->addWidget(rbPartial);
+    QRadioButton *rbNoSubmit = new QRadioButton(QStringLiteral("不提交"));
+    btnGroup->addButton(rbNoSubmit);
+    vLayout4->addWidget(rbNoSubmit);
 
-    btnGroup->addButton(rb);
-    vLayout4->addWidget(rb);
+    // 记住上次的选择：原来这里无条件 setChecked(true)，重启即回落成“部分提交”。
+    {
+        core::ConfigStore setting;
+        const bool partial = setting.value(core::kTicketPartialSubmit, true).value<bool>();
+        AppConfig::instance().data().grabSetting.ticketSetting.partialSubmit = partial;
+        (partial ? rbPartial : rbNoSubmit)->setChecked(true);
+    }
 #if 0
     QCheckBox *chkBox = new QCheckBox(QStringLiteral("余票无座时不提交"));
     connect(chkBox, &QCheckBox::clicked, this, [&](bool checked) {

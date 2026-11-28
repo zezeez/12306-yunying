@@ -1,4 +1,5 @@
 #include "app/ui/dialog/settingdialog.h"
+#include "core/data/candidate_end_minutes.h"
 #include "core/data/config_keys.h"
 #include "core/data/config_store.h"
 #include "core/domain/literals.h"
@@ -557,7 +558,7 @@ void SettingDialog::grabTicketSetting(QTabWidget *tab)
             setting.setValue(core::kGrabSettingNewTrainEndHour, value + 1);
         }
         configData->grabSetting.newTrainStartHour = value;
-        setting.setValue(core::kGrabSettingExtraStartHour, value);
+        setting.setValue(core::kGrabSettingNewTrainStartHour, value);
     });
     int hour = setting.value(core::kGrabSettingNewTrainStartHour, 0).value<int>();
     sbox1->setValue(hour);
@@ -575,7 +576,9 @@ void SettingDialog::grabTicketSetting(QTabWidget *tab)
     sbox2->setValue(hour);
 
     connect(acceptNewTrainCB, &QCheckBox::toggled, this, [=] (bool checked) {
-        AppConfig::instance().data().candidateSetting.acceptNewTrain = checked;
+        // 抢票流程读的是 grabSetting.acceptNewTrain，候选流程读 candidateSetting，
+        // 两个开关分别持久化到各自的键。
+        AppConfig::instance().data().grabSetting.acceptNewTrain = checked;
         sbox1->setEnabled(checked);
         sbox2->setEnabled(checked);
         core::ConfigStore setting;
@@ -829,21 +832,7 @@ void SettingDialog::candidateSetting(QTabWidget *tab)
     candidateTimeCB->addItems(candidateEndTimeText);
     connect(candidateTimeCB, &QComboBox::currentIndexChanged, this, [] (int index) {
         ConfigData *configData = &AppConfig::instance().data();
-        QList<int> minutesList = {
-            20,
-            60,
-            120,
-            180,
-            360,
-            720,
-            1440,
-            2880,
-            4320,
-            5760,
-            7200,
-            8640,
-            10080
-        };
+        const QList<int> &minutesList = core::candidateEndMinutes();
         Q_ASSERT(index < minutesList.size());
         configData->candidateSetting.selectedEndCandidateMinutes = minutesList[index];
         core::ConfigStore setting;

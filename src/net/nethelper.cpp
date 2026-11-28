@@ -17,6 +17,13 @@ using namespace app;
 
 #define REQUESTTIMEOUT 10000
 
+namespace {
+// 302 重定向时把已跳转次数记在请求属性里，防止服务端互相指导致死循环
+constexpr int kMaxRedirects = 5;
+constexpr QNetworkRequest::Attribute kRedirectCountAttr =
+    static_cast<QNetworkRequest::Attribute>(QNetworkRequest::User + 1);
+}
+
 NetHelper::NetHelper(QObject *parent) : QObject(parent),
     queryOrderTimer(nullptr),
     queryCandidateTimer(nullptr)
@@ -166,12 +173,14 @@ void NetHelper::get(const QUrl &url, const ReplyHandler &rcb, QList<std::pair<QS
 void NetHelper::getWithHandler(const QUrl &url,
                                const NetworkAdapter::ReplyHandler &handler,
                                QList<std::pair<QString, QString>> &headers,
-                               enum QUERYTYPE queryType)
+                               enum QUERYTYPE queryType,
+                               int redirectCount)
 {
     QNetworkRequest request;
     request.setUrl(url);
     request.setTransferTimeout(REQUESTTIMEOUT);
     request.setAttribute(QNetworkRequest::User, queryType);
+    request.setAttribute(kRedirectCountAttr, redirectCount);
 #ifdef HAS_CDN
     if (url.host() == _("kyfw.12306.cn")) {
         QString mainCdn = cdn.getMainCdn();
@@ -348,9 +357,15 @@ int NetHelper::checkReplyOk(QNetworkReply *reply)
         // The target URL if it was a redirect:
         QString redirectionTargetUrl =
             reply->attribute(QNetworkRequest::RedirectionTargetAttribute).toString();
+        const int redirectCount = reply->request().attribute(kRedirectCountAttr).toInt();
+        if (redirectCount >= kMaxRedirects) {
+            emit logMessage(_("重定向次数过多，已放弃请求：%1").arg(reply->request().url().url()));
+            netStatInc(EBADREPLY);
+            return -1;
+        }
         QUrl url(redirectionTargetUrl);
         QList<std::pair<QString, QString>> headers;
-        getWithHandler(url, networkAdapter.handlerFor(reply), headers, EQUERYDEFAULT);
+        getWithHandler(url, networkAdapter.handlerFor(reply), headers, EQUERYDEFAULT, redirectCount + 1);
         qDebug() << "redirect to " << redirectionTargetUrl;
     } else if (statusCodeInt != 200) {
         emit logMessage(QStringLiteral("请求(%1)服务器HTTP状态码返回错误(%2)").arg(reply->request().url().url()).arg(statusCodeInt));
@@ -409,7 +424,7 @@ void NetHelper::getPassengerInfo()
 {
     QUrl url(QStringLiteral(GETPASSENGERINFODTOS));
     ReqParam param;
-    param.put("_json_attr", "");
+    param.put(_("_json_att"), _(""));
 
     post(url, param, &NetHelper::getPassengerInfoReply);
 }

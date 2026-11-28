@@ -53,8 +53,8 @@ MainWindow::MainWindow(QWidget *parent) :
     QMainWindow(parent),
     ui(new Ui::MainWindow),
     m_net(NetHelper::instance()),
-    m_appConfig(&(*m_appConfig)),
-    m_config(&(*m_config))
+    m_appConfig(&AppConfig::instance()),
+    m_config(&AppConfig::instance().data())
 {
     ui->setupUi(this);
 

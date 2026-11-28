@@ -42,8 +42,8 @@ private:
     bool isOrderFlow(app::OrderFlowState state) const;
     bool isCandidateFlow(app::CandidateFlowState state) const;
     void queryDiffDateTicket(const QString &date);
-    void queryDiffDateTicketReply(QNetworkReply *reply);
-    app::CandidateEvent processDiffDateTicketReply(QNetworkReply *reply);
+    void queryDiffDateTicketReply(QNetworkReply *reply, const QString &date);
+    app::CandidateEvent processDiffDateTicketReply(QNetworkReply *reply, const QString &date);
     bool requestCheckUser();
     void checkUserReply(QNetworkReply *reply);
     app::OrderEvent processCheckUserReply(QNetworkReply *reply);

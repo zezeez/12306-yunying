@@ -18,7 +18,11 @@ public:
     }
 
 private:
-    AppConfig() = default;
+    AppConfig()
+    {
+        configData.loadFromStore();
+    }
+
     ConfigData configData;
 };
 

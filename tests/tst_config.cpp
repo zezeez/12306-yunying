@@ -4,6 +4,7 @@
 #include <QTemporaryDir>
 
 #include "core/data/config_keys.h"
+#include "core/data/configdata.h"
 #include "core/data/config_schema.h"
 #include "core/data/config_store.h"
 
@@ -24,6 +25,8 @@ private slots:
     void unknownKeyReadReturnsFallback();
     void unknownKeyWriteIsRefused();
     void storedValueWinsOverDefault();
+    void configDataLoadsPersistedValues();
+    void configDataUsesSchemaDefaults();
 
 private:
     QTemporaryDir m_dir;
@@ -128,6 +131,48 @@ void ConfigTest::storedValueWinsOverDefault()
     QCOMPARE(store.value(core::kGrabSettingGrabShort).toBool(), true);
     store.setValue(core::kGrabSettingGrabShort, false);
     QCOMPARE(store.value(core::kGrabSettingGrabShort).toBool(), false);
+}
+
+void ConfigTest::configDataLoadsPersistedValues()
+{
+    // 启动时 ConfigData 必须从配置装载，否则界面没打开过设置页时全是未初始化值。
+    core::ConfigStore store;
+    store.setValue(core::kGrabSettingFrozenSeconds, 300);
+    store.setValue(core::kGrabSettingGrabRandom, true);
+    store.setValue(core::kGrabSettingGrabShort, false);
+    store.setValue(core::kTicketPartialSubmit, false);
+    store.setValue(core::kCandidateSettingEndCandidateIndex, 2);
+    store.setValue(core::kEmailNotifyEmailPort, 587);
+    store.setValue(core::kEmailNotifyReceiverMailAddress, QStringLiteral("a@example.com, b@example.com"));
+    store.sync();
+
+    ConfigData data;
+    data.loadFromStore();
+
+    QCOMPARE(data.grabSetting.frozenSeconds, 300);
+    QCOMPARE(data.grabSetting.grabMode, ERANDOM);
+    QCOMPARE(data.grabSetting.ticketSetting.partialSubmit, false);
+    QCOMPARE(data.candidateSetting.selectedEndCandidateMinutes, 120);
+    QCOMPARE(data.notifySetting.emailNotify.emailPort, static_cast<quint16>(587));
+    QCOMPARE(data.notifySetting.emailNotify.receiverEmailAddress,
+             (QVector<QString>{QStringLiteral("a@example.com"), QStringLiteral("b@example.com")}));
+}
+
+void ConfigTest::configDataUsesSchemaDefaults()
+{
+    ConfigData data;
+    data.loadFromStore();
+
+    QCOMPARE(data.grabSetting.frozenSeconds, 120);
+    QCOMPARE(data.grabSetting.grabMode, ESHORTINTERVAL);
+    QCOMPARE(data.grabSetting.ticketSetting.partialSubmit, true);
+    QCOMPARE(data.grabSetting.trainPrio.timeRange.beginHour, 8);
+    QCOMPARE(data.grabSetting.trainPrio.timeRange.endHour, 12);
+    QCOMPARE(data.generalSetting.timeServer, QStringLiteral("ntp1.nim.ac.cn"));
+    QCOMPARE(data.candidateSetting.selectedEndCandidateMinutes, 180);
+    QCOMPARE(data.notifySetting.emailNotify.emailPort, static_cast<quint16>(465));
+    QCOMPARE(data.notifySetting.emailNotify.enableSsl, true);
+    QCOMPARE(data.notifySetting.wxNotify.keepSendKey, true);
 }
 
 QTEST_GUILESS_MAIN(ConfigTest)

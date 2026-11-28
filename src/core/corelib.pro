@@ -19,6 +19,7 @@ SOURCES += \
     domain/train_description.cpp \
     analysis/analysis.cpp \
     protocol/traininfoparser.cpp \
+    data/candidate_end_minutes.cpp \
     data/config_schema.cpp \
     data/config_store.cpp \
     data/configdata.cpp \
@@ -45,6 +46,7 @@ HEADERS += \
     ../../include/core/data/appconfig.h \
     ../../include/core/data/appdata.h \
     ../../include/core/data/config_keys.h \
+    ../../include/core/data/candidate_end_minutes.h \
     ../../include/core/data/config_schema.h \
     ../../include/core/data/config_store.h \
     ../../include/core/data/configdata.h \

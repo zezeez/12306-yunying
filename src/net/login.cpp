@@ -66,21 +66,13 @@ void NetHelper::getLoginConfReply(QNetworkReply *reply)
         if (lconf.isUamLogin) {
             isUamLogin();
         } else {
-            if (lconf.isLogin) {
-                emit loginSucceeded();
-            } else {
-                // 隐藏扫码登录入口
-                emit hideQrCodeTabRequested();
-                // 本地登录
-                /*if (lconf.isMessagePasscode) {
-                    // 显示验证方式
-                    emit showSmsVerificationRequested();
-                }*/
-                keepLoginTimer->stop();
-    #ifdef HAS_CDN
-                cdn.setMainCdn("");
-    #endif
-            }
+            // 未登录：隐藏扫码入口，回到本地登录（原这里还有一层必然为假的 isLogin
+            // 判断，loginSucceeded 永远不会被触发，已删除）
+            emit hideQrCodeTabRequested();
+            keepLoginTimer->stop();
+#ifdef HAS_CDN
+            cdn.setMainCdn("");
+#endif
         }
     } else {
         loginSuccess();
@@ -92,7 +84,7 @@ void NetHelper::onLogin()
     QUrl url = QStringLiteral(CHECK_LOGIN_PASSPORT_URL);
     ReqParam param;
 
-    LoginConf loginConf = LoginConf::instance();
+    LoginConf &loginConf = LoginConf::instance();
     if (loginConf.isUamLogin) {
         param.put(_("username"), AppConfig::instance().data().getUserLoginInfo().userName);
         param.put(_("appid"), _(PASSPORT_APPID));

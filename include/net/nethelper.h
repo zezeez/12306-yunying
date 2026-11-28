@@ -276,7 +276,8 @@ public:
     NetHelper(const NetHelper &) Q_DECL_EQ_DELETE;
     NetHelper &operator=(const NetHelper rhs) Q_DECL_EQ_DELETE;
     void getWithHandler(const QUrl &url, const NetworkAdapter::ReplyHandler &handler,
-                        QList<std::pair<QString, QString>> &headers, enum QUERYTYPE queryType);
+                        QList<std::pair<QString, QString>> &headers, enum QUERYTYPE queryType,
+                        int redirectCount = 0);
     bool isOrderFlow(app::OrderFlowState state) const;
     bool isCandidateFlow(app::CandidateFlowState state) const;
     app::OrderFlow orderFlow;

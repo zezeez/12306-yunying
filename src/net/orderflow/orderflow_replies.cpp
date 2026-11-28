@@ -16,12 +16,12 @@
 
 using namespace app;
 
-void OrderFlowImpl::queryDiffDateTicketReply(QNetworkReply *reply)
+void OrderFlowImpl::queryDiffDateTicketReply(QNetworkReply *reply, const QString &date)
 {
-    applyCandidateEvent(processDiffDateTicketReply(reply));
+    applyCandidateEvent(processDiffDateTicketReply(reply, date));
 }
 
-app::CandidateEvent OrderFlowImpl::processDiffDateTicketReply(QNetworkReply *reply)
+app::CandidateEvent OrderFlowImpl::processDiffDateTicketReply(QNetworkReply *reply, const QString &reqDate)
 {
     if (!isCandidateFlow(CandidateFlowWaitingDiffDate)) {
         return app::CandidateEvent::None;
@@ -39,17 +39,17 @@ app::CandidateEvent OrderFlowImpl::processDiffDateTicketReply(QNetworkReply *rep
         cleanupCandidateFailure();
         return app::CandidateEvent::Failed;
     }
-    QNetworkRequest req = reply->request();
-    QUrl url = req.url();
-    QString date;
+    // 请求时带了哪个日期，这里就用哪个日期，不再从 URL 反推
+    QString date = reqDate;
+    bool knownDate = false;
     for (auto &d : sd->candidateInfo.diffDateTrain) {
-        if (url.url().contains(d.date)) {
+        if (d.date == reqDate) {
             d.hasUpdate = true;
-            date = d.date;
+            knownDate = true;
             break;
         }
     }
-    if (date.isEmpty()) {
+    if (!knownDate || date.isEmpty()) {
         cleanupCandidateFailure();
         return app::CandidateEvent::Failed;
     }
@@ -785,9 +785,11 @@ app::CandidateEvent OrderFlowImpl::processGetCandidateQueueNumReply(QNetworkRepl
             QString seat_type_code = d[_("seat_type_code")].toString();
             QString train_code = d[_("station_train_code")].toString();
             QString train_date = d[_("train_date")].toString();
+            // 12306 偶尔不返回席别代码，取首字符会越界，这里退化成空
+            const QChar seatCode = seat_type_code.isEmpty() ? QChar() : seat_type_code[0];
             owner.logMessage(_("车次：%1, 乘车日期：%2, 席别：%3 %4")
                                 .arg(train_code, train_date,
-                                     seatTypeCodeToName(seat_type_code[0].toLatin1()),
+                                     seatCode.isNull() ? _("未知席别") : seatTypeCodeToName(seatCode.toLatin1()),
                                      queue_info));
         }
     }

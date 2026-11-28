@@ -30,7 +30,6 @@ constexpr const char *kEmailNotifySenderDomain = "email_notify/sender_domain";
 constexpr const char *kEmailNotifySenderMailDdress = "email_notify/sender_mail_ddress";
 constexpr const char *kGrabSettingAcceptNewTrain = "grab_setting/accept_new_train";
 constexpr const char *kGrabSettingAutoFrozenTrain = "grab_setting/auto_frozen_train";
-constexpr const char *kGrabSettingExtraStartHour = "grab_setting/extra_start_hour";
 constexpr const char *kGrabSettingFrozenSeconds = "grab_setting/frozen_seconds";
 constexpr const char *kGrabSettingGrabCustom = "grab_setting/grab_custom";
 constexpr const char *kGrabSettingGrabFixedTime = "grab_setting/grab_fixed_time";

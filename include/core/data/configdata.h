@@ -6,6 +6,10 @@
 class ConfigData
 {
 public:
+    // 启动时从 ConfigStore 装载一次，之后界面直接改这里的字段。
+    // 默认值只在 config_schema.cpp 里声明一次，这里不重复写死。
+    void loadFromStore();
+
     struct UserConfig &getUserConfig();
     struct UserLoginInfo &getUserLoginInfo();
     void setUserLoginName(QString name);

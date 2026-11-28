@@ -64,7 +64,7 @@ struct UserConfig {
     QString staFromCode;
     QString staToCode;
     QString tourDate;
-    bool showTicketPrice;
+    bool showTicketPrice = false;
 };
 
 #define MAX_ALPHA_NUM 26
@@ -100,8 +100,8 @@ struct SubmitTicketInfo {
     QString toTime;
     QString travelTime;
     QVector<QPair<QString, QChar>> submitSeatType;
-    bool isAsync;
-    bool submitSuccess;
+    bool isAsync = false;
+    bool submitSuccess = false;
     QString passengerTicketInfo;
     QString oldPassengerTicketInfo;
     QString repeatSubmitToken;
@@ -114,50 +114,50 @@ struct SubmitTicketInfo {
 };
 
 struct SeatTypePrioSetting {
-    bool strictSeatTypePrio;
-    bool sufficientSeatTypePrio;
-    bool priceLowSeatTypePrio;
-    bool priceHighSeatTypePrio;
-    bool priceLowSeatTypePrioWhensufficient;
+    bool strictSeatTypePrio = false;
+    bool sufficientSeatTypePrio = false;
+    bool priceLowSeatTypePrio = false;
+    bool priceHighSeatTypePrio = false;
+    bool priceLowSeatTypePrioWhensufficient = true;
 };
 
 struct TimeRange {
-    int beginHour;
-    int beginMinute;
-    int endHour;
-    int endMinute;
+    int beginHour = 8;
+    int beginMinute = 0;
+    int endHour = 12;
+    int endMinute = 0;
 };
 
 struct TrainPrioSetting {
-    bool strictTrainPrio;
-    bool strictStartTimePrio;
-    bool sufficientTicketPrio;
-    bool travelTimeShortPrio;
-    bool preferGPrio;
-    bool preferDPrio;
-    bool preferTimeRangePrio;
+    bool strictTrainPrio = false;
+    bool strictStartTimePrio = false;
+    bool sufficientTicketPrio = true;
+    bool travelTimeShortPrio = false;
+    bool preferGPrio = false;
+    bool preferDPrio = false;
+    bool preferTimeRangePrio = false;
     struct TimeRange timeRange;
 };
 
 struct TicketSetting {
-    bool partialSubmit;
+    bool partialSubmit = true;
 };
 
 struct CandidateSetting {
-    int selectedEndCandidateMinutes;
-    int endCandidateMinutes;
-    bool isCandidate;
-    bool prioCandidate;
-    bool onlyCandidate;
-    bool forceCandidate;
-    bool acceptNoSeat;
-    bool acceptNewTrain;
-    bool extraCandidateDateEn;
-    bool extraCandidateDate2En;
+    int selectedEndCandidateMinutes = 180;
+    int endCandidateMinutes = 0;
+    bool isCandidate = false;
+    bool prioCandidate = false;
+    bool onlyCandidate = false;
+    bool forceCandidate = false;
+    bool acceptNoSeat = false;
+    bool acceptNewTrain = false;
+    bool extraCandidateDateEn = false;
+    bool extraCandidateDate2En = false;
     QString extraCandidateDate;
     QString extraCandidateDate2;
-    int extraCandidateStartHour;
-    int extraCandidateEndHour;
+    int extraCandidateStartHour = 0;
+    int extraCandidateEndHour = 1;
 };
 
 struct CandidateTrainInfo
@@ -170,7 +170,7 @@ struct CandidateTrainInfo
 struct CandidateDateInfo {
     QVector<struct CandidateTrainInfo> train;
     QString date;
-    bool hasUpdate;
+    bool hasUpdate = false;
 };
 
 Q_DECLARE_METATYPE(CandidateDateInfo)
@@ -183,20 +183,20 @@ struct CandidateInfo {
 };
 
 struct EmailNofity {
-    bool notifyEmailEnable;
+    bool notifyEmailEnable = false;
     QString senderEmailAddress;
     QString authCode;
     QVector<QString> receiverEmailAddress;
     QString emailServer;
-    quint16 emailPort;
-    bool enableSsl;
-    bool keepAuthCode;
-    bool advanceMode;
+    quint16 emailPort = 465;
+    bool enableSsl = true;
+    bool keepAuthCode = true;
+    bool advanceMode = false;
 };
 
 struct WxNotify {
-    bool enable;
-    bool keepSendKey;
+    bool enable = false;
+    bool keepSendKey = true;
     QString sendKey;
 };
 
@@ -212,35 +212,35 @@ struct GrabTicketSetting {
     struct SeatTypePrioSetting seatTypePrio;
     struct TrainPrioSetting trainPrio;
     struct TicketSetting ticketSetting;
-    bool autoFrozenTrain;
-    bool fixedTimeGrab;
-    bool acceptNewTrain;
-    bool isStudent;
-    bool queryMidStation;
-    int frozenSeconds;
-    QString grabTicketDate;
-    int grabTicketHour;
-    int grabTicketMinute;
-    int grabTicketSecond;
-    enum GRABTICKETMODEE grabMode;
-    int grabIntervalSeconds;
-    int newTrainStartHour;
-    int newTrainEndHour;
+    bool autoFrozenTrain = true;
+    bool fixedTimeGrab = false;
+    bool acceptNewTrain = false;
+    bool isStudent = false;
+    bool queryMidStation = false;
+    int frozenSeconds = 120;
+    QString grabTicketDate = QStringLiteral("0");
+    int grabTicketHour = 0;
+    int grabTicketMinute = 0;
+    int grabTicketSecond = 0;
+    enum GRABTICKETMODEE grabMode = ESHORTINTERVAL;
+    int grabIntervalSeconds = 3;
+    int newTrainStartHour = 0;
+    int newTrainEndHour = 24;
 };
 
 struct GeneralSetting {
-    bool autoSyncServerTime;
-    bool playMusic;
-    bool stopAfterTime;
-    bool customMusic;
+    bool autoSyncServerTime = true;
+    bool playMusic = true;
+    bool stopAfterTime = true;
+    bool customMusic = false;
 #ifdef HAS_CDN
-    bool cdnEnable;
+    bool cdnEnable = false;
 #endif
     QString musicPath;
     QString customMusicPath;
-    QString timeServer;
-    int startTimeRange1;
-    int startTimeRange2;
+    QString timeServer = QStringLiteral("ntp1.nim.ac.cn");
+    int startTimeRange1 = 0;
+    int startTimeRange2 = 24;
 };
 
 enum PayMethodE {
@@ -260,8 +260,8 @@ enum PayMethodE {
 };
 
 struct PaySetting {
-    bool activePay;
-    enum PayMethodE payMethod;
+    bool activePay = false;
+    enum PayMethodE payMethod = EALIPAY;
 };
 
 QString seatTypeSubmtiCodeTransToDesc(QChar seatType);

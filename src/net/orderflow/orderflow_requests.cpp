@@ -30,7 +30,7 @@ void OrderFlowImpl::queryDiffDateTicket(const QString &date)
     QList<std::pair<QString, QString>> headers;
     headers.append(std::pair<QString, QString>("If-Modified-Since", "0"));
     headers.append(std::pair<QString, QString>("Cache-Control", "no-cache"));
-    owner.get2(url, [this](QNetworkReply *reply) { queryDiffDateTicketReply(reply); }, headers);
+    owner.get2(url, [this, date](QNetworkReply *reply) { queryDiffDateTicketReply(reply, date); }, headers);
 }
 
 bool OrderFlowImpl::requestCheckUser()
@@ -238,7 +238,7 @@ QString OrderFlowImpl::getCommitBedStr()
 
 bool OrderFlowImpl::confirmSingle()
 {
-    QUrl url(QStringLiteral(CONFIRMSINGLEFORQUEUE));
+    QUrl url(QStringLiteral(CONFIRMSINGLE));
     ReqParam param;
     SessionData *sd = &this->sessionData;
 
