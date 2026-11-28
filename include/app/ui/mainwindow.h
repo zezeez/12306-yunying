@@ -33,6 +33,7 @@
 #include "lib/qt-notify/notifymanager.h"
 
 class AppConfig;
+class ButtonDelegate;
 class ConfigData;
 class NetHelper;
 
@@ -66,7 +67,7 @@ private slots:
     void setUpTableView();
     void queryTicket();
     void swapStation();
-    void addTrainToSelected();
+    void addTrainToSelected(const QModelIndex &index);
     void rightMenuSelectTrain();
     void rightMenuSelectTrainAll();
     void rightMenuUnselectTrain();
@@ -181,6 +182,9 @@ public:
     LineChartView *latencyChart;
 
     Ntp ntp;  // Ntp网络时间同步
+
+    // 备注列（预订按钮）的绘制代理：单元格用样式画按钮，不再每行创建一个 QPushButton。
+    ButtonDelegate *m_remarkDelegate = nullptr;
 
     // 单例只在构造时取一次，之后一律走成员：调用点短了，替换成注入时也只改这两行。
     NetHelper *m_net;

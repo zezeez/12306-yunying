@@ -41,6 +41,7 @@
 #include <QScrollArea>
 #include <QAudioOutput>
 #include <QDesktopServices>
+#include "app/ui/widget/buttondelegate.h"
 #include "app/ui/widget/icondelegate.h"
 #include "version.h"
 #include "12306.h"
@@ -674,12 +675,14 @@ void MainWindow::setRemainTicketColor(QString &remain, QStandardItemModel *model
     }
 }
 
-void MainWindow::addTrainToSelected()
+void MainWindow::addTrainToSelected(const QModelIndex &index)
 {
-    QPushButton *button = dynamic_cast<QPushButton *>(sender());
-    //QStandardItemModel *itemModel = static_cast<QStandardItemModel *>(tableView->model());
-    //QStandardItem *item = itemModel->item(idx);
-    trainNoDialog->addSelectedTrain(core::trainLabel(button->property("trainCode").toString(), button->property("fromStationName").toString(), button->property("toStationName").toString()));
+    if (!index.isValid()) {
+        return;
+    }
+    trainNoDialog->addSelectedTrain(core::trainLabel(index.data(RemarkTrainCodeRole).toString(),
+                                                    index.data(RemarkFromStationRole).toString(),
+                                                    index.data(RemarkToStationRole).toString()));
 }
 
 bool MainWindow::canAddNewTrain(const QString &trainTime)
@@ -700,7 +703,6 @@ bool MainWindow::canAddNewTrain(const QString &trainTime)
 
 void MainWindow::updateTableView(QVector<QStringList> allTrain, QVariantMap stationMap)
 {
-    QPushButton *button;
     QStandardItemModel *model = static_cast<QStandardItemModel *>(tableView->model());
     QString curText;
     int trainListSize = allTrain.size();
@@ -908,12 +910,6 @@ void MainWindow::updateTableView(QVector<QStringList> allTrain, QVariantMap stat
             }
         }
 
-        button = dynamic_cast<QPushButton *>(tableView->indexWidget(model->index(itemIdx, EREMARKCOL)));
-        if (!button) {
-            button = new QPushButton;
-            connect(button, &QPushButton::clicked, this, &MainWindow::addTrainToSelected);
-            tableView->setIndexWidget(model->index(itemIdx, EREMARKCOL), button);
-        }
         curText = trainInfo[ETEXTINFO];
         if (curText != _("预订")) {
             if (curText.endsWith(_("<br/>"))) {
@@ -922,23 +918,19 @@ void MainWindow::updateTableView(QVector<QStringList> allTrain, QVariantMap stat
             if (curText.endsWith(_("起售"))) {
                 curText.remove(_("起售"));
             }
-            if (curText.length() > 4) {
-                button->setToolTip(curText);
-            }
         }
 
-        if (button->text() != curText) {
-            button->setText(curText);
+        // 备注列不在 view 里塞控件，只往 model 里写数据和角色，由 ButtonDelegate 画成按钮。
+        const QModelIndex remarkIndex = model->index(itemIdx, EREMARKCOL);
+        if (model->data(remarkIndex, Qt::DisplayRole).toString() != curText) {
+            model->setData(remarkIndex, curText, Qt::DisplayRole);
         }
-        if (grabTicketPbStatus || isTicketFlowBusy()) {
-            //button->setStyleSheet(QStringLiteral("QPushButton { background-color: #A9A9A9; color: #4F4F4F; }"));
-            button->setEnabled(false);
-        } else {
-            //button->setStyleSheet(QStringLiteral("QPushButton { color: #1C86EE; }"));
-            button->setProperty("fromStationName", fromStationName);
-            button->setProperty("toStationName", toStationName);
-            button->setProperty("trainCode", trainInfo[ESTATIONTRAINCODE]);
-        }
+        model->setData(remarkIndex, trainInfo[ESTATIONTRAINCODE], RemarkTrainCodeRole);
+        model->setData(remarkIndex, fromStationName, RemarkFromStationRole);
+        model->setData(remarkIndex, toStationName, RemarkToStationRole);
+        model->setData(remarkIndex, true, RemarkShowButtonRole);
+        model->setData(remarkIndex, Qt::AlignCenter, Qt::TextAlignmentRole);
+        model->setData(remarkIndex, curText.length() > 4 ? curText : QVariant(), Qt::ToolTipRole);
 
         // 席别余票分析，显示余票
         if (!grabTicketPbStatus && !isTicketFlowBusy()) {
@@ -1026,15 +1018,12 @@ void MainWindow::updateTableView(QVector<QStringList> allTrain, QVariantMap stat
             model->setData(model->index(itemIdx, k), Qt::AlignCenter, Qt::TextAlignmentRole);
             model->setData(model->index(itemIdx, k), black, Qt::ForegroundRole);
         }
-        QPushButton *button = dynamic_cast<QPushButton *>(tableView->indexWidget(model->index(itemIdx, EREMARKCOL)));
-        if (button) {
-            disconnect(button, &QPushButton::clicked, this, &MainWindow::addTrainToSelected);
-            tableView->setIndexWidget(model->index(itemIdx, EREMARKCOL), nullptr);
-        }
-
-        model->setData(model->index(itemIdx, EREMARKCOL), trainInfo[ETEXTINFO], Qt::DisplayRole);
-        model->setData(model->index(itemIdx, EREMARKCOL), Qt::AlignCenter, Qt::TextAlignmentRole);
-        model->setData(model->index(itemIdx, EREMARKCOL), trainInfo[ETEXTINFO], Qt::ToolTipRole);
+        // 无效车次：没有按钮，退回普通文字。
+        const QModelIndex remarkIndex = model->index(itemIdx, EREMARKCOL);
+        model->setData(remarkIndex, false, RemarkShowButtonRole);
+        model->setData(remarkIndex, trainInfo[ETEXTINFO], Qt::DisplayRole);
+        model->setData(remarkIndex, Qt::AlignCenter, Qt::TextAlignmentRole);
+        model->setData(remarkIndex, trainInfo[ETEXTINFO], Qt::ToolTipRole);
         itemIdx++;
     }
     model->blockSignals(false); // 恢复信号
@@ -1411,29 +1400,16 @@ void MainWindow::processStopStationReply(QVariantMap &data)
 
 void MainWindow::enterGrabTicketMode()
 {
-    QStandardItemModel *model = static_cast<QStandardItemModel *>(tableView->model());
-    int rowcount = model->rowCount();
-    QPushButton *pb;
-
-    for (int i = 0; i < rowcount; i++) {
-        pb = static_cast<QPushButton *>(tableView->indexWidget(model->index(i, EREMARKCOL)));
-        if (pb) {
-            pb->setEnabled(false);
-        }
+    // 整列一次性禁用，不再逐行找 widget。
+    if (m_remarkDelegate) {
+        m_remarkDelegate->setButtonsEnabled(false);
     }
 }
 
 void MainWindow::exitGrabTicketMode()
 {
-    QStandardItemModel *model = static_cast<QStandardItemModel *>(tableView->model());
-    int rowcount = model->rowCount();
-    QPushButton *pb;
-
-    for (int i = 0; i < rowcount; i++) {
-        pb = static_cast<QPushButton *>(tableView->indexWidget(model->index(i, EREMARKCOL)));
-        if (pb) {
-            pb->setEnabled(true);
-        }
+    if (m_remarkDelegate) {
+        m_remarkDelegate->setButtonsEnabled(true);
     }
 }
 
@@ -2004,6 +1980,11 @@ void MainWindow::setUpTableView()
     tableView->setModel(model);
     IconDelegate *iconDelegate = new IconDelegate(this);
     tableView->setItemDelegate(iconDelegate);
+    // 备注列的代理优先于全局代理，只覆盖这一列。
+    m_remarkDelegate = new ButtonDelegate(tableView, this);
+    tableView->setItemDelegateForColumn(EREMARKCOL, m_remarkDelegate);
+    tableView->viewport()->setMouseTracking(true);  // 让按钮的悬停态生效
+    connect(m_remarkDelegate, &ButtonDelegate::clicked, this, &MainWindow::addTrainToSelected);
     tableView->setWordWrap(false);
 }
 

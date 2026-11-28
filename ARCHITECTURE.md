@@ -148,6 +148,11 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
 - **日志只有一个出口：`core::LogBus`。** net 层与时间同步模块都调 `LogBus::post()`，
   界面只连一次 `LogBus::messageLogged` 到 `MainWindow::formatOutput`。新模块不要再声明自己的
   `logMessage` 信号，否则日志会散成多条通道、顺序和目的地都不可控。
+- **表格里不塞控件。** 需要按钮、图标就自定义 delegate 用 `QStyle` 画（`IconDelegate` 画
+  席别图标、`ButtonDelegate` 画“预订”按钮），数据放 model 的 role。表格会排序、会重置模型，
+  藏在单元格里的 `QWidget` 不会跟着走，还得靠 `sender()` + property 反查行；delegate 拿到的
+  是 `QModelIndex`，天然跟着数据走。整列的状态切换（比如抢票时禁用按钮）只改 delegate 上的
+  一个标志位，不要遍历所有行。
 - **配置键只有一处声明。** 所有 QSettings 键都写在 `include/core/data/config_keys.h` 的
   `core::kXxx` 常量里，并且在 `configFields()`（`src/core/data/config_schema.cpp`）里声明
   类型与默认值；读写统一走 `core::ConfigStore`，不要直接 `QSettings::setValue(_("..."))`。
@@ -217,4 +222,5 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   `orderflowimpl` 按职责拆成四个文件、日志统一到 `core::LogBus`、
   主窗口单例收敛为成员、补齐 `ReqParam`/`FlowContext` 单测与 `common.pri` 告警门槛、
   配置读写改为 `config_keys.h` + `configFields()` + `ConfigStore` 的 schema 模式
-  （79 个键、171 处调用点、新增 `tests/config`）。
+  （79 个键、171 处调用点、新增 `tests/config`）、
+  车次表的“预订”列改用 `ButtonDelegate` 画按钮，不再每行创建 `QPushButton`。

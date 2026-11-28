@@ -36,6 +36,7 @@ SOURCES += \
     ../chart/barchart.cpp \
     ../chart/linechart.cpp \
     ui/widget/bedwidget.cpp \
+    ui/widget/buttondelegate.cpp \
     ui/widget/customlabel.cpp \
     ui/widget/doublelistwidget.cpp \
     ui/widget/icondelegate.cpp \
@@ -60,6 +61,7 @@ HEADERS += \
     ../../include/app/ui/widget/bedwidget.h \
     ../../include/chart/barchart.h \
     ../../include/chart/linechart.h \
+    ../../include/app/ui/widget/buttondelegate.h \
     ../../include/app/ui/widget/customlabel.h \
     ../../include/app/ui/widget/doublelistwidget.h \
     ../../include/app/ui/widget/icondelegate.h \
