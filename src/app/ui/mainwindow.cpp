@@ -27,7 +27,7 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QCloseEvent>
-#include "analysis.h"
+#include "core/analysis/analysis.h"
 #include <QTableWidget>
 #include <QCheckBox>
 #include <QGroupBox>
@@ -1119,7 +1119,7 @@ void MainWindow::processQueryTicketReply(QVariantMap &data)
         }
         formatOutput(_("%1->%2(%3) 共查询到 %4 趟车次, 可预订 %5 趟车次").
                      arg(staFromName, staToName, tourDate).arg(allTrain.size()).arg(can_booking));
-        Analysis candidateAnalysis(candidateTrain);
+        Analysis candidateAnalysis(candidateTrain, buildSelectionContext());
         const QList<QString> &candidateSeatTypes = seatTypeDialog->getSelectedSeatType();
         const QSet<QString> &selectedTrains = trainNoDialog->getSelectedTrainSet();
         auto mayCandidate = [&](Analysis &analysis) {
@@ -1152,7 +1152,7 @@ void MainWindow::processQueryTicketReply(QVariantMap &data)
             }
 
             if (can_booking && !hasCandidate) {
-                Analysis ana(availableTrain);
+                Analysis ana(availableTrain, buildSelectionContext());
                 std::pair<QString, QString> ticketStr;
                 QVector<QPair<QString, QChar>> submitSeatType;
                 trainNoIdx = ana.analysisTrain(ticketStr, submitSeatType, stationMap);
@@ -2122,6 +2122,31 @@ void MainWindow::initStatusBars()
 void MainWindow::showStatusBarMessage(const QString &message)
 {
     statusBar()->showMessage(message);
+}
+
+core::SelectionContext MainWindow::buildSelectionContext()
+{
+    core::SelectionContext ctx;
+    ctx.seatTypes = seatTypeDialog->getSelectedSeatType();
+    ctx.selectedTrainSet = trainNoDialog->getSelectedTrainSet();
+    ctx.selectedTrainList = trainNoDialog->getSelectedTrainList();
+    ctx.passengers = passengerDialog->getSelectedPassenger();
+
+    const SessionData &sessionData = NetHelper::instance()->sessionData();
+    ctx.allPassengers = sessionData.passenger;
+    ctx.grabSetting = AppConfig::instance().data().grabSetting;
+    ctx.candidateSetting = AppConfig::instance().data().candidateSetting;
+    ctx.isTrainFrozen = [](const QString &trainLabel) {
+        return NetHelper::instance()->queryFrozenTrain(trainLabel);
+    };
+    ctx.log = [this](const QString &message) { formatOutput(message); };
+    ctx.addCandidateSeatType = [](QChar code) {
+        QVector<QChar> &codes = NetHelper::instance()->sessionData().candidateInfo.allSeatType;
+        if (!codes.contains(code)) {
+            codes.append(code);
+        }
+    };
+    return ctx;
 }
 
 void MainWindow::formatOutput(const QString &output)

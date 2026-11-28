@@ -2,6 +2,7 @@
 #define MAINWINDOW_H
 
 #include <QMainWindow>
+#include "core/analysis/selection_context.h"
 #include <QTableView>
 #include <QStandardItemModel>
 #include <QDialog>
@@ -112,6 +113,8 @@ public:
     void setMusicPath(const QString &path);
     void updateLoginButtonStatus(bool isLogin);
     void updateLatencyChart(int d);
+    // 把当前界面上的选择结果与配置快照打包给 core 的选择算法。
+    core::SelectionContext buildSelectionContext();
 #ifdef HAS_CDN
     void updateAvaliableCdnNum(int num);
     void getCdn();

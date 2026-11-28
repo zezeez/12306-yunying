@@ -1,36 +1,59 @@
-#include "include/analysis.h"
+#include "core/analysis/analysis.h"
+
+#include "core/analysis/selection_context.h"
+#include "core/domain/data_types.h"
+#include "core/domain/seat_codes.h"
+#include "core/domain/literals.h"
 #include "core/domain/train_description.h"
-#include "app/data/appdata.h"
-#include "12306.h"
-#include "mainwindow.h"
-#include "nethelper.h"
+#include "core/domain/train_fields.h"
 
-#ifdef __GNUC__
-#define TICKETIDX(idx) ({ Q_ASSERT(idx >= EGGNUM && idx < EYPEX); ((idx) - EGGNUM); })
-#else
-#define TICKETIDX(idx) ((idx) - EGGNUM)
-#endif
+#include <QStringList>
+#include <QVariantMap>
+#include <utility>
+
+// 车次信息表里“席别列”的下标 = 席位枚举 - EGGNUM。
+// 原先用 GCC statement-expression + Q_ASSERT 实现，MSVC 走另一分支且 release 无检查，
+// 现在改成 constexpr 函数，两种编译器语义一致。
+constexpr int seatColumnIndex(int fieldIndex) { return fieldIndex - int(EGGNUM); }
+
 #define TICKETSIZE (EYPEX - EGGNUM)
-#define _ QStringLiteral
 
-extern MainWindow *w;
+namespace core {
+bool timeInRange(const TrainPrioSetting &prio, int hour, int minute)
+{
+    const TimeRange &range = prio.timeRange;
+    if (hour < range.beginHour || hour > range.endHour) {
+        return false;
+    }
+    if (range.beginHour == range.endHour) {
+        return minute >= range.beginMinute && minute <= range.endMinute;
+    }
+    if (hour == range.beginHour) {
+        return minute >= range.beginMinute;
+    }
+    if (hour == range.endHour) {
+        return minute <= range.endMinute;
+    }
+    return true;
+}
+}  // namespace core
 
 int seatTypeNameToTicketIndex(const QList<QString> &seatTypeStrList, QVector<int> &seatType)
 {
     static const QMap<QString, int> seatTypeNameIndexMap = {
-        { _("商务座"), TICKETIDX(ESWZNUM) },
-        { _("特等座"), TICKETIDX(ETZNUM) },
-        { _("优选一等座"), TICKETIDX(EGGNUM) },
-        { _("一等座"), TICKETIDX(EZYNUM) },
-        { _("二等座"), TICKETIDX(EZENUM) },
-        { _("高级软卧"), TICKETIDX(EGRNUM) },
-        { _("软卧"), TICKETIDX(ERWNUM) },
-        { _("动卧"), TICKETIDX(ESRRBNUM) },
-        { _("硬卧"), TICKETIDX(EYWNUM) },
-        { _("软座"), TICKETIDX(ERZNUM) },
-        { _("硬座"), TICKETIDX(EYZNUM) },
-        { _("无座"), TICKETIDX(EWZNUM) },
-        { _("其他"), TICKETIDX(EQTNUM) }
+        { _("商务座"), seatColumnIndex(ESWZNUM) },
+        { _("特等座"), seatColumnIndex(ETZNUM) },
+        { _("优选一等座"), seatColumnIndex(EGGNUM) },
+        { _("一等座"), seatColumnIndex(EZYNUM) },
+        { _("二等座"), seatColumnIndex(EZENUM) },
+        { _("高级软卧"), seatColumnIndex(EGRNUM) },
+        { _("软卧"), seatColumnIndex(ERWNUM) },
+        { _("动卧"), seatColumnIndex(ESRRBNUM) },
+        { _("硬卧"), seatColumnIndex(EYWNUM) },
+        { _("软座"), seatColumnIndex(ERZNUM) },
+        { _("硬座"), seatColumnIndex(EYZNUM) },
+        { _("无座"), seatColumnIndex(EWZNUM) },
+        { _("其他"), seatColumnIndex(EQTNUM) }
     };
     QMap<QString, int>::ConstIterator it;
 
@@ -47,19 +70,19 @@ int seatTypeNameToTicketIndex(const QList<QString> &seatTypeStrList, QVector<int
 QString ticketIndexToSeatTypeName(int ticketIndex)
 {
     static const QMap<int, QString> seatTypeIndexNameMap = {
-        { TICKETIDX(ESWZNUM), _("商务座") },
-        { TICKETIDX(ETZNUM), _("特等座") },
-        { TICKETIDX(EGGNUM), _("优选一等座") },
-        { TICKETIDX(EZYNUM), _("一等座") },
-        { TICKETIDX(EZENUM), _("二等座") },
-        { TICKETIDX(EGRNUM), _("高级软卧") },
-        { TICKETIDX(ERWNUM), _("软卧") },
-        { TICKETIDX(ESRRBNUM), _("动卧") },
-        { TICKETIDX(EYWNUM),  _("硬卧") },
-        { TICKETIDX(ERZNUM), _("软座") },
-        { TICKETIDX(EYZNUM), _("硬座") },
-        { TICKETIDX(EWZNUM), _("无座") },
-        { TICKETIDX(EQTNUM), _("其他") }
+        { seatColumnIndex(ESWZNUM), _("商务座") },
+        { seatColumnIndex(ETZNUM), _("特等座") },
+        { seatColumnIndex(EGGNUM), _("优选一等座") },
+        { seatColumnIndex(EZYNUM), _("一等座") },
+        { seatColumnIndex(EZENUM), _("二等座") },
+        { seatColumnIndex(EGRNUM), _("高级软卧") },
+        { seatColumnIndex(ERWNUM), _("软卧") },
+        { seatColumnIndex(ESRRBNUM), _("动卧") },
+        { seatColumnIndex(EYWNUM),  _("硬卧") },
+        { seatColumnIndex(ERZNUM), _("软座") },
+        { seatColumnIndex(EYZNUM), _("硬座") },
+        { seatColumnIndex(EWZNUM), _("无座") },
+        { seatColumnIndex(EQTNUM), _("其他") }
     };
     QMap<int, QString>::ConstIterator it;
 
@@ -74,19 +97,19 @@ QString ticketIndexToSeatTypeName(int ticketIndex)
 QChar ticketIndexToCode(int ticketIndex)
 {
     static const QMap<int, QChar> ticketIndexCodeMap = {
-        { TICKETIDX(ESWZNUM), '9' },
-        {TICKETIDX(ETZNUM), 'P' },
-        { TICKETIDX(EGGNUM), 'D' },
-        { TICKETIDX(EZYNUM), 'M' },
-        { TICKETIDX(EZENUM), 'O' },
-        { TICKETIDX(EGRNUM), '6' },
-        { TICKETIDX(ERWNUM), '4' },
-        { TICKETIDX(ESRRBNUM), 'F' },
-        { TICKETIDX(EYWNUM), '3' },
-        { TICKETIDX(ERZNUM), '2' },
-        { TICKETIDX(EYZNUM), '1' },
-        { TICKETIDX(EWZNUM), 'W' },
-        { TICKETIDX(EQTNUM), 'H' }
+        { seatColumnIndex(ESWZNUM), '9' },
+        {seatColumnIndex(ETZNUM), 'P' },
+        { seatColumnIndex(EGGNUM), 'D' },
+        { seatColumnIndex(EZYNUM), 'M' },
+        { seatColumnIndex(EZENUM), 'O' },
+        { seatColumnIndex(EGRNUM), '6' },
+        { seatColumnIndex(ERWNUM), '4' },
+        { seatColumnIndex(ESRRBNUM), 'F' },
+        { seatColumnIndex(EYWNUM), '3' },
+        { seatColumnIndex(ERZNUM), '2' },
+        { seatColumnIndex(EYZNUM), '1' },
+        { seatColumnIndex(EWZNUM), 'W' },
+        { seatColumnIndex(EQTNUM), 'H' }
     };
     QMap<int, QChar>::ConstIterator it;
 
@@ -104,21 +127,21 @@ QChar seatTypeNoToCode(enum TrainInfoEnum seatTypeNo)
 
     Q_ASSERT(seatTypeNo >= EGGNUM && seatTypeNo < EYPEX);
 
-    seatTypeNocodeVec[TICKETIDX(ESWZNUM)] = SEATSHANGWU;
-    seatTypeNocodeVec[TICKETIDX(ETZNUM)] = SEATTEDENG;
-    seatTypeNocodeVec[TICKETIDX(EGGNUM)] = SEATYXYIDENG;
-    seatTypeNocodeVec[TICKETIDX(EZYNUM)] = SEATYIDENG;
-    seatTypeNocodeVec[TICKETIDX(EZENUM)] = SEATERDENG;
-    seatTypeNocodeVec[TICKETIDX(EGRNUM)] = SEATGAOJIDONGWUO;
-    seatTypeNocodeVec[TICKETIDX(ERWNUM)] = SEATRUANWUO;
-    seatTypeNocodeVec[TICKETIDX(ESRRBNUM)] = SEATDONGWUO;
-    seatTypeNocodeVec[TICKETIDX(EYWNUM)] = SEATYINGWUO;
-    seatTypeNocodeVec[TICKETIDX(ERZNUM)] = SEATRRUANZUO;
-    seatTypeNocodeVec[TICKETIDX(EYZNUM)] = SEATYINGZUO;
-    seatTypeNocodeVec[TICKETIDX(EWZNUM)] = SEATWUZUO1;
-    seatTypeNocodeVec[TICKETIDX(EQTNUM)] = SEATQITA;
+    seatTypeNocodeVec[seatColumnIndex(ESWZNUM)] = SEATSHANGWU;
+    seatTypeNocodeVec[seatColumnIndex(ETZNUM)] = SEATTEDENG;
+    seatTypeNocodeVec[seatColumnIndex(EGGNUM)] = SEATYXYIDENG;
+    seatTypeNocodeVec[seatColumnIndex(EZYNUM)] = SEATYIDENG;
+    seatTypeNocodeVec[seatColumnIndex(EZENUM)] = SEATERDENG;
+    seatTypeNocodeVec[seatColumnIndex(EGRNUM)] = SEATGAOJIDONGWUO;
+    seatTypeNocodeVec[seatColumnIndex(ERWNUM)] = SEATRUANWUO;
+    seatTypeNocodeVec[seatColumnIndex(ESRRBNUM)] = SEATDONGWUO;
+    seatTypeNocodeVec[seatColumnIndex(EYWNUM)] = SEATYINGWUO;
+    seatTypeNocodeVec[seatColumnIndex(ERZNUM)] = SEATRRUANZUO;
+    seatTypeNocodeVec[seatColumnIndex(EYZNUM)] = SEATYINGZUO;
+    seatTypeNocodeVec[seatColumnIndex(EWZNUM)] = SEATWUZUO1;
+    seatTypeNocodeVec[seatColumnIndex(EQTNUM)] = SEATQITA;
 
-    return seatTypeNocodeVec[TICKETIDX(seatTypeNo)];
+    return seatTypeNocodeVec[seatColumnIndex(seatTypeNo)];
 }
 
 QChar seatTypeNameToCode(const QString &seatTypeName)
@@ -169,9 +192,9 @@ QString seatTypeCodeToName(QChar code)
     return it != SeatTypeCodeNameMap.constEnd() ? it.value() : _("未知");
 }
 
-Analysis::Analysis(QVector<QStringList> &trainVec) : trainInfoVec(trainVec)
+Analysis::Analysis(const QVector<QStringList> &trainVec, const core::SelectionContext &selection)
+    : trainInfoVec(trainVec), m_sel(selection)
 {
-
 }
 
 Analysis::~Analysis()
@@ -179,9 +202,10 @@ Analysis::~Analysis()
 
 }
 
-void Analysis::setAnalysisTrain(QVector<QStringList> &trainVec)
+void Analysis::setAnalysisTrain(const QVector<QStringList> &trainVec)
 {
     trainInfoVec = trainVec;
+    trainTicketInfo.clear();
 }
 
 int Analysis::sufficientTicketPrioSelectTrain(const QVariantMap &stationMap)
@@ -189,16 +213,14 @@ int Analysis::sufficientTicketPrioSelectTrain(const QVariantMap &stationMap)
     int trainTicketNum, trainTicketNumMax, ticketMaxidx;
     QVector<int> selectSeatType;
     int selectSeatTypeSize = 0;
-    SessionData *sessionData = &NetHelper::instance()->sessionData();
-    const QList<QString> &selectedSeatTypeStrList = w->seatTypeDialog->getSelectedSeatType();
+    const QList<QString> &selectedSeatTypeStrList = m_sel.seatTypes;
     Q_ASSERT(selectedSeatTypeStrList.size() <= TICKETSIZE);
     selectSeatTypeSize = seatTypeNameToTicketIndex(selectedSeatTypeStrList, selectSeatType);
-    const QList<QString> &passengerList = w->passengerDialog->getSelectedPassenger();
-    const QSet<QString> &selectedTrainSet = w->trainNoDialog->getSelectedTrainSet();
+    const QList<QString> &passengerList = m_sel.passengers;
+    const QSet<QString> &selectedTrainSet = m_sel.selectedTrainSet;
     bool filterByCondition = false;
     bool subCondition = true;
     QString trainDesc;
-    NetHelper *nh = NetHelper::instance();
 
     trainTicketNumMax = 0;
     ticketMaxidx = -1;
@@ -212,30 +234,30 @@ again:
 
         trainDesc = core::trainLabel(trainList[ESTATIONTRAINCODE], stationMap.value(trainList[EFROMSTATIONTELECODE]).toString(), stationMap.value(trainList[ETOSTATIONTELECODE]).toString());
         // Currentlly frozened
-        if (nh->queryFrozenTrain(trainDesc)) {
+        if (m_sel.trainFrozen(trainDesc)) {
             continue;
         }
         if (!selectedTrainSet.contains(trainDesc))
             continue;
 
         if (subCondition) {
-            if (AppConfig::instance().data().grabSetting.trainPrio.preferGPrio &&
+            if (m_sel.grabSetting.trainPrio.preferGPrio &&
                 !trainList[ESTATIONTRAINCODE].isEmpty() &&
                 trainList[ESTATIONTRAINCODE][0] != 'G') {
                 filterByCondition = true;
                 continue;
             }
-            if (AppConfig::instance().data().grabSetting.trainPrio.preferDPrio &&
+            if (m_sel.grabSetting.trainPrio.preferDPrio &&
                 !trainList[ESTATIONTRAINCODE].isEmpty() &&
                 trainList[ESTATIONTRAINCODE][0] != 'D') {
                 filterByCondition = true;
                 continue;
             }
-            if (AppConfig::instance().data().grabSetting.trainPrio.preferTimeRangePrio) {
+            if (m_sel.grabSetting.trainPrio.preferTimeRangePrio) {
                 QStringList timeList = trainList[ESTARTTIME].split(":");
                 int trainHour = timeList.size() > 0 ? timeList[0].toInt() : 0;
                 int trainMinute = timeList.size() > 1 ? timeList[1].toInt() : 0;
-                if (!AppConfig::instance().data().isTimeInRange(trainHour, trainMinute)) {
+                if (!core::timeInRange(m_sel.grabSetting.trainPrio, trainHour, trainMinute)) {
                     filterByCondition = true;
                     continue;
                 }
@@ -256,7 +278,7 @@ again:
         subCondition = false;
         goto again;
     }
-    if (!AppConfig::instance().data().grabSetting.ticketSetting.partialSubmit) {
+    if (!m_sel.grabSetting.ticketSetting.partialSubmit) {
         return trainTicketNumMax >= passengerList.size() ? ticketMaxidx : -1;
     } else {
         return ticketMaxidx;
@@ -271,15 +293,14 @@ int Analysis::strictTrainPrioSelectTrain(const QVariantMap &stationMap)
     int partialTicketMax = 0;
     int partialTicketMaxIndex = -1;
     int j;
-    const QList<QString> selectedSeatTypeStrList = w->seatTypeDialog->getSelectedSeatType();
+    const QList<QString> selectedSeatTypeStrList = m_sel.seatTypes;
     Q_ASSERT(selectedSeatTypeStrList.size() <= TICKETSIZE);
     selectSeatTypeSize = seatTypeNameToTicketIndex(selectedSeatTypeStrList, selectSeatType);
-    const QList<QString> &selectedTrain = w->trainNoDialog->getSelectedTrainList();
-    const QList<QString> &passengerList = w->passengerDialog->getSelectedPassenger();
+    const QList<QString> &selectedTrain = m_sel.selectedTrainList;
+    const QList<QString> &passengerList = m_sel.passengers;
     QString s;
     QHash<QString, int> trainInfoHash;
-    NetHelper *nh = NetHelper::instance();
-    bool partial = AppConfig::instance().data().grabSetting.ticketSetting.partialSubmit;
+    bool partial = m_sel.grabSetting.ticketSetting.partialSubmit;
 
     for (j = 0; j < trainInfoVec.size(); j++) {
         const QStringList &trainInfo = trainInfoVec[j];
@@ -290,7 +311,7 @@ int Analysis::strictTrainPrioSelectTrain(const QVariantMap &stationMap)
     for (int i = 0; i < selectedTrain.size(); i++) {
         const QString &trainDesc = selectedTrain[i];
         // Currentlly frozened
-        if (nh->queryFrozenTrain(trainDesc)) {
+        if (m_sel.trainFrozen(trainDesc)) {
             continue;
         }
         j = trainInfoHash.value(trainDesc, -1);
@@ -326,18 +347,17 @@ int Analysis::strictTravelTimePrioSelectTrain(const QVariantMap &stationMap)
     int partialTicketMax = 0;
     int partialTicketMaxIdx = -1;
     int travelTimeShortestIdx = -1;
-    const QList<QString> &selectedSeatTypeStrList = w->seatTypeDialog->getSelectedSeatType();
+    const QList<QString> &selectedSeatTypeStrList = m_sel.seatTypes;
     Q_ASSERT(selectedSeatTypeStrList.size() <= TICKETSIZE);
     selectSeatTypeSize = seatTypeNameToTicketIndex(selectedSeatTypeStrList, selectSeatType);
-    const QSet<QString> &selectedTrainSet = w->trainNoDialog->getSelectedTrainSet();
-    const QList<QString> &passengerList = w->passengerDialog->getSelectedPassenger();
+    const QSet<QString> &selectedTrainSet = m_sel.selectedTrainSet;
+    const QList<QString> &passengerList = m_sel.passengers;
     int travelTimeHour;
     int travelTimeMinute;
     int travelTimeShortestHour = INT_MAX;
     int travelTimeShortestMinute = INT_MAX;
     QStringList travelTimeStrList;
-    NetHelper *nh = NetHelper::instance();
-    bool partial = AppConfig::instance().data().grabSetting.ticketSetting.partialSubmit;
+    bool partial = m_sel.grabSetting.ticketSetting.partialSubmit;
 
     for (int i = 0; i < trainInfoVec.size(); i++) {
         QStringList &trainList = trainInfoVec[i];
@@ -345,7 +365,7 @@ int Analysis::strictTravelTimePrioSelectTrain(const QVariantMap &stationMap)
             continue;
         QString trainDesc = core::trainLabel(trainList[ESTATIONTRAINCODE], stationMap.value(trainList[EFROMSTATIONTELECODE]).toString(), stationMap.value(trainList[ETOSTATIONTELECODE]).toString());
         // Currentlly frozened
-        if (nh->queryFrozenTrain(trainDesc)) {
+        if (m_sel.trainFrozen(trainDesc)) {
             continue;
         }
         if (!selectedTrainSet.contains(trainDesc))
@@ -389,8 +409,7 @@ int Analysis::strictStartTimePrioSelectTrain(const QVariantMap &stationMap, cons
     int partialTicketMaxIdx = -1;
     Q_ASSERT(selectedSeatTypeStrList.size() <= TICKETSIZE);
     selectSeatTypeSize = seatTypeNameToTicketIndex(selectedSeatTypeStrList, selectSeatType);
-    NetHelper *nh = NetHelper::instance();
-    bool partial = AppConfig::instance().data().grabSetting.ticketSetting.partialSubmit;
+    bool partial = m_sel.grabSetting.ticketSetting.partialSubmit;
 
     for (int i = 0; i < trainInfoVec.size(); i++) {
         QStringList &trainList = trainInfoVec[i];
@@ -398,7 +417,7 @@ int Analysis::strictStartTimePrioSelectTrain(const QVariantMap &stationMap, cons
             continue;
         QString trainDesc = core::trainLabel(trainList[ESTATIONTRAINCODE], stationMap.value(trainList[EFROMSTATIONTELECODE]).toString(), stationMap.value(trainList[ETOSTATIONTELECODE]).toString());
         // Currentlly frozened
-        if (nh->queryFrozenTrain(trainDesc)) {
+        if (m_sel.trainFrozen(trainDesc)) {
             continue;
         }
         if (trainCode.isEmpty()) {
@@ -454,7 +473,7 @@ void Analysis::initTrainTicketInfo()
         QVector<int> ticketVec;
         ticketVec.resize(TICKETSIZE);
         for (auto &seatTypeNum : trainSeatTypeDataNum) {
-            ticketVec[TICKETIDX(seatTypeNum)] = trainList[seatTypeNum] == QStringLiteral("有") ? 100 :
+            ticketVec[seatColumnIndex(seatTypeNum)] = trainList[seatTypeNum] == QStringLiteral("有") ? 100 :
                                                 !trainList[seatTypeNum].isEmpty() && trainList[seatTypeNum] != QStringLiteral("无") &&
                                                 trainList[seatTypeNum] != QStringLiteral("*") ?
                                                 trainList[seatTypeNum].toInt() : !trainList[seatTypeNum].isEmpty() &&
@@ -474,7 +493,7 @@ void Analysis::sufficientSeatTypePrioSelectSeatType(const QVector<int> &selectSe
     int selectSeatTypeSize = selectSeatType.size();
 
     if (!silent)
-        w->formatOutput(_("正在选择席别，使用规则：余票充足的席别优先提交"));
+        m_sel.logOutput(_("正在选择席别，使用规则：余票充足的席别优先提交"));
     for (int j = 0; j < selectSeatTypeSize; j++) {
         int ticketNum = trainTicketInfo[trainNoIdx][selectSeatType[j]];
         if (ticketNum > ticketSeatMax) {
@@ -487,7 +506,7 @@ void Analysis::sufficientSeatTypePrioSelectSeatType(const QVector<int> &selectSe
                                                            passengerSize : ticketSeatMax));
         trainTicketInfo[trainNoIdx][ticketSeatTypeMax] -= ticketSeatMax;
         if (!silent)
-            w->formatOutput(_("已选择席别%1, 余票%2").arg(ticketIndexToSeatTypeName(ticketSeatTypeMax),
+            m_sel.logOutput(_("已选择席别%1, 余票%2").arg(ticketIndexToSeatTypeName(ticketSeatTypeMax),
                                                           ticketSeatMax == 100 ?
                                                               _("充足") : _("%1张").arg(ticketSeatMax)));
     }
@@ -500,7 +519,7 @@ void Analysis::sufficientSeatTypePrioSelectSeatType(const QVector<int> &selectSe
                 seatVec.push_back(std::pair(selectSeatType[j], ticketNum > remain ?
                                                                    remain : ticketNum));
                 if (!silent)
-                    w->formatOutput(_("已选择席别%1, 余票%2").arg(ticketIndexToSeatTypeName(selectSeatType[j]),
+                    m_sel.logOutput(_("已选择席别%1, 余票%2").arg(ticketIndexToSeatTypeName(selectSeatType[j]),
                                                                   ticketNum == 100 ?
                                                                       _("充足") : _("%1张").arg(ticketNum)));
                 remain -= ticketNum;
@@ -512,7 +531,7 @@ void Analysis::sufficientSeatTypePrioSelectSeatType(const QVector<int> &selectSe
         // remain还大于0的话说明勾选了余票不足部分提交
         if (remain > 0) {
             if (!silent)
-                w->formatOutput(_("当前车次已选席别余票不足，已开启余票不足自动提交，继续提交..."));
+                m_sel.logOutput(_("当前车次已选席别余票不足，已开启余票不足自动提交，继续提交..."));
         }
     }
 }
@@ -531,7 +550,7 @@ void Analysis::strictPriceLowToHighSelectSeatType(const QVector<int> &selectSeat
                 seatVec.push_back(std::pair(priceLowToHigh[i], ticketNum > remain ?
                                                                    remain : ticketNum));
                 if (!silent)
-                    w->formatOutput(_("已选择席别%1, 余票%2").arg(ticketIndexToSeatTypeName(priceLowToHigh[i]),
+                    m_sel.logOutput(_("已选择席别%1, 余票%2").arg(ticketIndexToSeatTypeName(priceLowToHigh[i]),
                                                                   ticketNum == 100 ?
                                                                       _("充足") : _("%1张").arg(ticketNum)));
                 remain -= ticketNum;
@@ -544,7 +563,7 @@ void Analysis::strictPriceLowToHighSelectSeatType(const QVector<int> &selectSeat
     // remain还大于0的话说明勾选了余票不足部分提交
     if (remain > 0) {
         if (!silent)
-            w->formatOutput(_("当前车次已选席别余票不足，已开启余票不足自动提交，继续提交..."));
+            m_sel.logOutput(_("当前车次已选席别余票不足，已开启余票不足自动提交，继续提交..."));
     }
 }
 
@@ -552,7 +571,6 @@ QVector<std::pair<int, int>> Analysis::trainSelectSeatType(int trainNoIdx, bool 
                                                            const QList<QString> &selectedSeatTypeStrList,
                                                            int passengerCount, QStringList &messages)
 {
-    SessionData *sessionData = &NetHelper::instance()->sessionData();
     QVector<int> selectSeatType;
     int selectSeatTypeSize = 0;
     Q_ASSERT(selectedSeatTypeStrList.size() <= TICKETSIZE);
@@ -560,10 +578,10 @@ QVector<std::pair<int, int>> Analysis::trainSelectSeatType(int trainNoIdx, bool 
     QVector<std::pair<int, int>> seatVec;
 
     if (trainNoIdx < trainTicketInfo.size()) {
-        if (AppConfig::instance().data().grabSetting.seatTypePrio.sufficientSeatTypePrio) {
+        if (m_sel.grabSetting.seatTypePrio.sufficientSeatTypePrio) {
             sufficientSeatTypePrioSelectSeatType(selectSeatType, seatVec, trainNoIdx,
                                                  passengerCount, silent);
-        } else if (AppConfig::instance().data().grabSetting.seatTypePrio.strictSeatTypePrio) {
+        } else if (m_sel.grabSetting.seatTypePrio.strictSeatTypePrio) {
             int remain = passengerCount;
             if (!silent)
                 messages.append(_("正在选择席别，使用规则：按选中席别的顺序提交"));
@@ -587,7 +605,7 @@ QVector<std::pair<int, int>> Analysis::trainSelectSeatType(int trainNoIdx, bool 
                 if (!silent)
                     messages.append(_("当前车次已选席别余票不足，已开启余票不足自动提交，继续提交..."));
             }
-        } else if (AppConfig::instance().data().grabSetting.seatTypePrio.priceLowSeatTypePrioWhensufficient) {
+        } else if (m_sel.grabSetting.seatTypePrio.priceLowSeatTypePrioWhensufficient) {
             QStringList priceLowToHighStrList = { _("无座"), _("硬座"), _("二等座"),
                                                   _("一等座"), _("优选一等座"), _("软座"), _("硬卧"),
                                                   _("特等座"), _("商务座"), _("软卧"), _("高级软卧"),
@@ -616,7 +634,7 @@ QVector<std::pair<int, int>> Analysis::trainSelectSeatType(int trainNoIdx, bool 
                 sufficientSeatTypePrioSelectSeatType(selectSeatType, seatVec, trainNoIdx,
                                                      passengerCount, silent);
             }
-        } else if (AppConfig::instance().data().grabSetting.seatTypePrio.priceLowSeatTypePrio) {
+        } else if (m_sel.grabSetting.seatTypePrio.priceLowSeatTypePrio) {
             QStringList priceLowToHighStrList = { _("无座"), _("硬座"), _("二等座"),
                                                   _("一等座"), _("优选一等座"), _("软座"), _("硬卧"),
                                                   _("特等座"), _("商务座"), _("软卧"), _("高级软卧"),
@@ -628,7 +646,7 @@ QVector<std::pair<int, int>> Analysis::trainSelectSeatType(int trainNoIdx, bool 
             strictPriceLowToHighSelectSeatType(selectSeatType, priceLowToHigh, seatVec,
                                                trainNoIdx, passengerCount, silent);
         } else {
-            // AppConfig::instance().data().grabSetting.seatTypePrio.priceHighSeatTypePrio
+            // m_sel.grabSetting.seatTypePrio.priceHighSeatTypePrio
             QStringList priceHighToLowStrList = { _("动卧"),  _("高级软卧"), _("软卧"), _("商务座"), _("特等座"),
                                                  _("硬卧"), _("软座"), _("优选一等座"), _("一等座"), _("二等座"), _("硬座"), _("无座")};
             QVector<int> priceHighToLow;
@@ -645,11 +663,10 @@ QVector<std::pair<int, int>> Analysis::trainSelectSeatType(int trainNoIdx, bool 
 std::pair<QString, QString> Analysis::generateSubmitTicketInfo(int trainNoIdx, QVector<std::pair<int, int>> &seatVec,
                                                                QVector<QPair<QString, QChar>> &submitSeatType)
 {
-    const QStringList &passengerList = w->passengerDialog->getSelectedPassenger();
+    const QStringList &passengerList = m_sel.passengers;
     QString submitTicketStr, oldPassengerTicketStr;
     QString passType;
     int j, idx;
-    SessionData *sessionData = &NetHelper::instance()->sessionData();
 
     idx = 0;
     submitSeatType.clear();
@@ -661,37 +678,36 @@ std::pair<QString, QString> Analysis::generateSubmitTicketInfo(int trainNoIdx, Q
         int k;
         QChar code = ticketIndexToCode(seatVec[i].first);
         if (code == '0') {
-            qDebug() << "Unsupported seat type: " << seatVec[i].first;
-            w->formatOutput(_("不支持的席别类型：") + ticketIndexToSeatTypeName(seatVec[i].first));
+            m_sel.logOutput(_("不支持的席别类型：") + ticketIndexToSeatTypeName(seatVec[i].first));
             continue;
         }
         // 无座
         if (code == 'W') {
-            code = trainTicketInfo[trainNoIdx][TICKETIDX(EZENUM)] != -1 ? 'O' : '1';  // 二等座 : 硬座
+            code = trainTicketInfo[trainNoIdx][seatColumnIndex(EZENUM)] != -1 ? 'O' : '1';  // 二等座 : 硬座
         }
         for (k = 0; k < seatVec[i].second; k++) {
             if (idx >= passengerList.size())
                 break;
-            for (j = 0; j < sessionData->passenger.size(); j++) {
-                if (sessionData->passenger[j].passName == passengerList[idx])
+            for (j = 0; j < m_sel.allPassengers.size(); j++) {
+                if (m_sel.allPassengers[j].passName == passengerList[idx])
                     break;
             }
-            if (j >= sessionData->passenger.size()) {
+            if (j >= m_sel.allPassengers.size()) {
                 idx++;
                 continue;
             }
-            submitSeatType.append(QPair<QString, QChar>(sessionData->passenger[j].passName, code));
-            passType = AppConfig::instance().data().grabSetting.isStudent ? sessionData->passenger[j].passType :
-                           sessionData->passenger[j].passType == _("3") ? PASSENGERADULT : sessionData->passenger[j].passType;
+            submitSeatType.append(QPair<QString, QChar>(m_sel.allPassengers[j].passName, code));
+            passType = m_sel.grabSetting.isStudent ? m_sel.allPassengers[j].passType :
+                           m_sel.allPassengers[j].passType == _("3") ? _("1") : m_sel.allPassengers[j].passType;
             submitTicketStr.append(QStringLiteral("%1,0,%2,%3,%4,%5,%6,N,%7_").arg(code, passType,
-                                                                                   sessionData->passenger[j].passName.toUtf8().toPercentEncoding(),
-                                                                                   sessionData->passenger[j].passIdTypeCode,
-                                                                                   sessionData->passenger[j].passIdNo,
-                                                                                   sessionData->passenger[j].mobile,
-                                                                                   sessionData->passenger[j].allEncStr));
-            oldPassengerTicketStr.append(QStringLiteral("%1,%2,%3,%4_").arg(sessionData->passenger[j].passName.toUtf8().toPercentEncoding(),
-                                                                            sessionData->passenger[j].passIdTypeCode,
-                                                                            sessionData->passenger[j].passIdNo,
+                                                                                   m_sel.allPassengers[j].passName.toUtf8().toPercentEncoding(),
+                                                                                   m_sel.allPassengers[j].passIdTypeCode,
+                                                                                   m_sel.allPassengers[j].passIdNo,
+                                                                                   m_sel.allPassengers[j].mobile,
+                                                                                   m_sel.allPassengers[j].allEncStr));
+            oldPassengerTicketStr.append(QStringLiteral("%1,%2,%3,%4_").arg(m_sel.allPassengers[j].passName.toUtf8().toPercentEncoding(),
+                                                                            m_sel.allPassengers[j].passIdTypeCode,
+                                                                            m_sel.allPassengers[j].passIdNo,
                                                                             passType));
             idx++;
         }
@@ -700,33 +716,32 @@ std::pair<QString, QString> Analysis::generateSubmitTicketInfo(int trainNoIdx, Q
         submitTicketStr.truncate(submitTicketStr.length() - 1);
     submitTicketStr.replace(QStringLiteral(","), QStringLiteral("%2C"));
     oldPassengerTicketStr.replace(QStringLiteral(","), QStringLiteral("%2C"));
-    w->formatOutput(_("正在生成提交信息..."));
+    m_sel.logOutput(_("正在生成提交信息..."));
 
     return std::pair<QString, QString>(submitTicketStr, oldPassengerTicketStr);
 }
 
 int Analysis::analysisTrain(std::pair<QString, QString> &ticketStr, QVector<QPair<QString, QChar>> &submitSeatType, const QVariantMap &stationMap)
 {
-    SessionData *sessionData = &NetHelper::instance()->sessionData();
-    const QList<QString> &selectedSeatTypes = w->seatTypeDialog->getSelectedSeatType();
-    const QSet<QString> &selectedTrains = w->trainNoDialog->getSelectedTrainSet();
-    int passengerCount = w->passengerDialog->getSelectedPassenger().size();
+    const QList<QString> &selectedSeatTypes = m_sel.seatTypes;
+    const QSet<QString> &selectedTrains = m_sel.selectedTrainSet;
+    int passengerCount = m_sel.passengers.size();
     int trainNoIdx = -1;
     int methodDescIdx = 0;
 
     if (trainTicketInfo.isEmpty()) {
         initTrainTicketInfo();
     }
-    if (AppConfig::instance().data().grabSetting.trainPrio.sufficientTicketPrio) {
+    if (m_sel.grabSetting.trainPrio.sufficientTicketPrio) {
         trainNoIdx = sufficientTicketPrioSelectTrain(stationMap);
         methodDescIdx = 0;
-    } else if (AppConfig::instance().data().grabSetting.trainPrio.strictTrainPrio) {
+    } else if (m_sel.grabSetting.trainPrio.strictTrainPrio) {
         trainNoIdx = strictTrainPrioSelectTrain(stationMap);
         methodDescIdx = 1;
-    } else if (AppConfig::instance().data().grabSetting.trainPrio.travelTimeShortPrio) {
+    } else if (m_sel.grabSetting.trainPrio.travelTimeShortPrio) {
         trainNoIdx = strictTravelTimePrioSelectTrain(stationMap);
         methodDescIdx = 2;
-    } else if (AppConfig::instance().data().grabSetting.trainPrio.strictStartTimePrio) {
+    } else if (m_sel.grabSetting.trainPrio.strictStartTimePrio) {
         trainNoIdx = strictStartTimePrioSelectTrain(stationMap, QString(), selectedSeatTypes,
                                                     selectedTrains, passengerCount);
         methodDescIdx = 3;
@@ -738,10 +753,10 @@ int Analysis::analysisTrain(std::pair<QString, QString> &ticketStr, QVector<QPai
                                    _("检测到可预订的已选中车次，使用规则：按列车发车时间顺序提交")
         };
         QString startStation, endStation;
-        w->formatOutput(methodDesc[methodDescIdx]);
+        m_sel.logOutput(methodDesc[methodDescIdx]);
         startStation = stationMap.value(trainInfoVec[trainNoIdx][ESTARTSTATIONTELECODE]).toString();
         endStation = stationMap.value(trainInfoVec[trainNoIdx][EENDSTATIONTELECODE]).toString();
-        w->formatOutput(_("已选中车次%1 始发站：%2, 终点站：%3, 出发站：%4, 到达站：%5, 出发时间：%6, 到达时间：%7, 历时：%8")
+        m_sel.logOutput(_("已选中车次%1 始发站：%2, 终点站：%3, 出发站：%4, 到达站：%5, 出发时间：%6, 到达时间：%7, 历时：%8")
                         .arg(trainInfoVec[trainNoIdx][ESTATIONTRAINCODE],
                             startStation,
                             endStation,
@@ -755,7 +770,7 @@ int Analysis::analysisTrain(std::pair<QString, QString> &ticketStr, QVector<QPai
                                                                    selectedSeatTypes,
                                                                    passengerCount, messages);
         for (const QString &message : messages) {
-            w->formatOutput(message);
+            m_sel.logOutput(message);
         }
         ticketStr = generateSubmitTicketInfo(trainNoIdx, seatVec, submitSeatType);
     }
@@ -791,7 +806,6 @@ bool Analysis::mayCandidate(const QVariantMap &stationMap, const QString &date,
     int trainInfoVecSize = trainInfoVec.size();
     QVector<int> selectSeatType;
     int selectSeatTypeSize = seatTypeNameToTicketIndex(selectedSeatTypeList, selectSeatType);
-    SessionData *sessionData = &NetHelper::instance()->sessionData();
     struct CandidateDateInfo dInfo;
 
     if (trainTicketInfo.isEmpty()) {
@@ -812,13 +826,14 @@ bool Analysis::mayCandidate(const QVariantMap &stationMap, const QString &date,
         struct CandidateTrainInfo tInfo;
         for (j = 0; j < selectSeatTypeSize; j++) {
             // 其他 and 无座
-            if (selectSeatType[j] == TICKETIDX(EQTNUM) ||
-                selectSeatType[j] == TICKETIDX(EWZNUM)) {
+            if (selectSeatType[j] == seatColumnIndex(EQTNUM) ||
+                selectSeatType[j] == seatColumnIndex(EWZNUM)) {
                 continue;
             }
             if (trainTicketInfo[i][selectSeatType[j]] == 0 ||
-                (trainTicketInfo[i][selectSeatType[j]] != -1 && AppConfig::instance().data().candidateSetting.forceCandidate)) {
-                QChar code = seatTypeNameToCode(selectedSeatTypeList[j]);
+                (trainTicketInfo[i][selectSeatType[j]] != -1 && m_sel.candidateSetting.forceCandidate)) {
+                // 用列下标反查提交码，避免“未知席别名被跳过”后与名称列表错位
+                QChar code = ticketIndexToCode(selectSeatType[j]);
                 if (code != '0') {
                     if (trainList[ECANDIDATESEATLIMIT].contains(code)) {
                         messages.append(_("当前%1车次%2席别提交的候补订单较多，跳过...")
@@ -829,9 +844,7 @@ bool Analysis::mayCandidate(const QVariantMap &stationMap, const QString &date,
                     tInfo.trainCode = trainList[ESTATIONTRAINCODE];
                     tInfo.secretStr = trainList[ESECRETSTR];
                     tInfo.seatType.append(code);
-                    if (!sessionData->candidateInfo.allSeatType.contains(code)) {
-                        sessionData->candidateInfo.allSeatType.append(code);
-                    }
+                    m_sel.recordCandidateSeatType(code);
                 }
             }
         }

@@ -124,23 +124,6 @@
 #define TICKETQUERYCOMMON "00"
 #define TICKETQUERYSTUDENT "0X00"
 
-// 座位类别
-#define SEATYXYIDENG 'D'  // 优选一等座
-#define SEATYIDENG 'M'  // 一等座
-#define SEATERDENG 'O'  // 二等座
-#define SEATTEDENG 'P'  // 特等座
-#define SEATSHANGWU '9'  // 商务座
-#define SEATYINGZUO '1'  // 硬座
-#define SEATRRUANZUO '2' // 软座
-#define SEATYINGWUO '3'  // 硬卧
-#define SEATRUANWUO '4'  // 软卧
-#define SEATGAOJIDONGWUO 'A'  // 高级动卧
-#define SEATDONGWUO 'F'  // 动卧
-#define SEATYIDENGWUO 'I'  // 一等卧
-#define SEATERDEWUO 'J'  // 二等卧
-#define SEATWUZUO SEATERDENG
-#define SEATWUZUO1 'W'  // 无座
-#define SEATWUZUO2 "WZ"  // 无座
-#define SEATQITA 'H' // 其他
+#include "core/domain/seat_codes.h"
 
 #endif // H12306_H

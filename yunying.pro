@@ -48,7 +48,7 @@ SOURCES += \
     lib/dns/src/qs.cpp \
     lib/dns/src/rr.cpp \
     lib/ntp/src/ntp.cpp \
-    src/analysis.cpp \
+    src/core/analysis/analysis.cpp \
     src/bedwidget.cpp \
     src/cdn.cpp \
     src/chart/barchart.cpp \
@@ -85,6 +85,9 @@ HEADERS += \
     include/app/data/appdata.h \
     include/app/data/configdata.h \
     include/app/data/data_types.h \
+    include/core/domain/data_types.h \
+    include/core/domain/seat_codes.h \
+    include/core/analysis/selection_context.h \
     include/app/data/sessiondata.h \
     include/app/orderflow/impl/orderflowimpl.h \
     include/app/query/queryticket.h \
@@ -93,7 +96,7 @@ HEADERS += \
     include/core/net/request_params.h \
     include/core/domain/passenger.h \
     include/12306.h \
-    include/analysis.h \
+    include/core/analysis/analysis.h \
     include/bedwidget.h \
     include/cdn.h \
     include/chart/barchart.h \

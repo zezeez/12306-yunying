@@ -1,17 +1,19 @@
 #ifndef ANALYSIS_H
 #define ANALYSIS_H
-#include <QNetworkReply>
 #include <QVector>
 #include <QString>
 #include <QSet>
-#include "app/data/appdata.h"
+#include <QStringList>
+#include "core/analysis/selection_context.h"
+#include "core/domain/train_fields.h"
 
 class Analysis
 {
 public:
-    explicit Analysis(QVector<QStringList> &trainVec);
+    // trainVec 按值拷贝：原先保存引用，setAnalysisTrain 会改到调用方的容器。
+    explicit Analysis(const QVector<QStringList> &trainVec, const core::SelectionContext &selection);
     ~Analysis();
-    void setAnalysisTrain(QVector<QStringList> &trainVec);
+    void setAnalysisTrain(const QVector<QStringList> &trainVec);
     int sufficientTicketPrioSelectTrain(const QVariantMap &stationMap);
     int strictTrainPrioSelectTrain(const QVariantMap &stationMap);
     int strictTravelTimePrioSelectTrain(const QVariantMap &stationMap);
@@ -39,13 +41,13 @@ public:
                       struct CandidateDateInfo *candidateInfo = nullptr);
 
 private:
-    QVector<QStringList> &trainInfoVec;
+    QVector<QStringList> trainInfoVec;
     QVector<QVector<int>> trainTicketInfo;
+    core::SelectionContext m_sel;
 };
 
 int seatTypeNameToTicketIndex(const QList<QString> &seatTypeStrList, QVector<int> &seatType);
 QString ticketIndexToSeatTypeName(int ticketIndex);
-QChar ticketIndexToCommitCode(int ticketIndex);
 QChar seatTypeNoToCode(enum TrainInfoEnum seatTypeNo);
 QChar seatTypeNameToCode(const QString &seatTypeName);
 QString seatTypeCodeToName(QChar commitCode);

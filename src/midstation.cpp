@@ -1,6 +1,6 @@
 #include "midstation.h"
 #include "nethelper.h"
-#include "analysis.h"
+#include "core/analysis/analysis.h"
 #include "core/protocol/traininfoparser.h"
 #include "core/domain/literals.h"
 #include <QTime>
@@ -98,7 +98,14 @@ int MidStationQuery::queryReply(const QVariantMap &data, MidStationNotification 
     availableTrain = TrainInfoParser::parseList(resultList, parseOptions);
 
     if (!availableTrain.isEmpty()) {
-        Analysis ana(availableTrain);
+        core::SelectionContext selection;
+        selection.seatTypes = selectedSeatTypes;
+        selection.grabSetting = AppConfig::instance().data().grabSetting;
+        selection.candidateSetting = AppConfig::instance().data().candidateSetting;
+        selection.isTrainFrozen = [](const QString &trainLabel) {
+            return NetHelper::instance()->queryFrozenTrain(trainLabel);
+        };
+        Analysis ana(availableTrain, selection);
         QVector<std::pair<int, int>> seatVec;
         int trainNoIdx = ana.analysisOneTrain(seatVec, stationMap, currentTrainCode,
                                               selectedSeatTypes, passengerCount);

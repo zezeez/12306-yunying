@@ -2,7 +2,7 @@
 #include "core/domain/train_description.h"
 #include "app/data/appdata.h"
 #include "12306.h"
-#include "analysis.h"
+#include "core/analysis/analysis.h"
 #include "core/protocol/traininfoparser.h"
 
 #include <QDate>
@@ -277,7 +277,22 @@ app::CandidateFlowState OrderFlowImpl::processDiffDateTicketReply(QNetworkReply 
     dInfo.hasUpdate = true;
 
     if (!allTrain.isEmpty()) {
-        Analysis ana(allTrain);
+        core::SelectionContext selection;
+        selection.seatTypes = grabSelection.candidateSeatTypes;
+        selection.passengers = QStringList(sd->candidateInfo.passengers.cbegin(),
+                                            sd->candidateInfo.passengers.cend());
+        selection.grabSetting = configData.grabSetting;
+        selection.candidateSetting = configData.candidateSetting;
+        selection.isTrainFrozen = [this](const QString &trainLabel) {
+            return owner.queryFrozenTrain(trainLabel);
+        };
+        selection.log = [this](const QString &message) { owner.logMessage(message); };
+        selection.addCandidateSeatType = [this, sd](QChar code) {
+            if (!sd->candidateInfo.allSeatType.contains(code)) {
+                sd->candidateInfo.allSeatType.append(code);
+            }
+        };
+        Analysis ana(allTrain, selection);
         QStringList messages;
         ana.mayCandidate(stationMap, date, grabSelection.candidateSeatTypes,
                          grabSelection.candidateTrains, messages, &dInfo);
