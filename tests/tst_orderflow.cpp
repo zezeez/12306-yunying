@@ -17,6 +17,7 @@ private slots:
     void resetReturnsToIdle();
     void flowContextStoresTypedValues();
     void dispatchResultDistinguishesRejectionFromActionFailure();
+    void setActionRejectsStateWithoutFailedEdge();
     void terminalHandlerRunsOncePerFailure();
     void terminalHandlerCoversCancel();
 };
@@ -200,6 +201,22 @@ void OrderFlowTest::flowContextStoresTypedValues()
     QCOMPARE(ctx.sessionId, QStringLiteral("s-1"));
     QCOMPARE(ctx.token, QStringLiteral("t-1"));
     QVERIFY(ctx.values.isEmpty());
+}
+
+void OrderFlowTest::setActionRejectsStateWithoutFailedEdge()
+{
+    // Succeeded 没有 Failed 边：动作失败无处可落，注册时就必须拒绝，
+    // 否则运行期只会报一个 ActionFailed 而状态原地不动。
+    app::OrderFlow flow;
+    QVERIFY(!flow.setAction(app::OrderFlowSucceeded, app::OrderFlowCheckingUser,
+                            [](app::FlowContext &) { return false; }));
+    // 有 err 边的状态仍可正常注册。
+    QVERIFY(flow.setAction(app::OrderFlowIdle, app::OrderFlowCheckingUser,
+                           [](app::FlowContext &) { return true; }));
+
+    app::CandidateFlow candidateFlow;
+    QVERIFY(!candidateFlow.setAction(app::CandidateFlowSucceeded, app::CandidateFlowCheckingFace,
+                                     [](app::FlowContext &) { return false; }));
 }
 
 void OrderFlowTest::dispatchResultDistinguishesRejectionFromActionFailure()

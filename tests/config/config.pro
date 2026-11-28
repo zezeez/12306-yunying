@@ -1,7 +1,7 @@
 QT += core testlib
 QT -= gui
 
-CONFIG += console c++11 testcase
+CONFIG += console c++17 testcase
 CONFIG -= app_bundle
 
 TEMPLATE = app

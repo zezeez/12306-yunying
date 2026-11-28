@@ -53,7 +53,6 @@ MainWindow::MainWindow(QWidget *parent) :
     QMainWindow(parent),
     ui(new Ui::MainWindow),
     m_net(NetHelper::instance()),
-    m_appConfig(&AppConfig::instance()),
     m_config(&AppConfig::instance().data())
 {
     ui->setupUi(this);
@@ -1632,8 +1631,8 @@ void MainWindow::startOrStopGrabTicket()
             seatTypeDialog->getSelectedSeatType(),
             trainNoDialog->getSelectedTrainSet());
     }
-    // 上一轮的终态（Succeeded/Failed）不会自己回到 Idle，开始新一轮前复位。
-    m_net->orderFlowService()->resetFlows();
+    // 复位只在停止路径里做（stopTicketFlows 先派发 Cancelled，再 resetFlows），
+    // 这里不能提前复位，否则取消事件会被丢掉，终态清理也不会执行。
     grabTicketPbStatus = !grabTicketPbStatus;
     prepareGrabTicket(grabTicketPbStatus);
 }
@@ -1943,7 +1942,7 @@ void MainWindow::createRightMenu()
 void MainWindow::setUpTableView()
 {
     tableView = new QTableView;
-    QStandardItemModel *model = new QStandardItemModel;
+    QStandardItemModel *model = new QStandardItemModel(tableView);
     tableView->verticalHeader()->setDefaultSectionSize(20);
     tableView->resize(tableView->sizeHint());
     //QCheckBox *checkBoxAll = new QCheckBox;
@@ -1978,10 +1977,10 @@ void MainWindow::setUpTableView()
         }
     });
     tableView->setModel(model);
-    IconDelegate *iconDelegate = new IconDelegate(this);
+    IconDelegate *iconDelegate = new IconDelegate(tableView);
     tableView->setItemDelegate(iconDelegate);
     // 备注列的代理优先于全局代理，只覆盖这一列。
-    m_remarkDelegate = new ButtonDelegate(tableView, this);
+    m_remarkDelegate = new ButtonDelegate(tableView, tableView);
     tableView->setItemDelegateForColumn(EREMARKCOL, m_remarkDelegate);
     tableView->viewport()->setMouseTracking(true);  // 让按钮的悬停态生效
     connect(m_remarkDelegate, &ButtonDelegate::clicked, this, &MainWindow::addTrainToSelected);
@@ -2173,7 +2172,7 @@ void MainWindow::onlineHelp()
 MainWindow::~MainWindow()
 {
     delete ui;
-    delete tableView->itemDelegate();
+    // 模型与两个代理都以 tableView 为父对象，删表格时一起释放。
     delete tableView;
     delete stopMusicTimer;
 }

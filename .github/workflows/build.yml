@@ -23,13 +23,9 @@ jobs:
         target: 'desktop'
         modules: 'qtcharts qtmultimedia'
 
-    - name: Comment out HAS_CDN using Perl
-      shell: bash
-      run: perl -i -pe 's/^DEFINES \+= HAS_CDN/# DEFINES += HAS_CDN/' src/app/app.pro
-    
     - name: Print event
       run: |
-        echo "github.event: toJSON(github.event)"
+        echo 'github.event: ${{ toJSON(github.event) }}'
 
     # 仅在 Windows 上设置 MSVC 2019
     - name: Setup MSVC 2019 (Windows only)
@@ -77,9 +73,15 @@ jobs:
       if: runner.os == 'Linux'
       run: make
 
-    - name: Layer dependency check
+    - name: Layer dependency check (Windows)
+      if: runner.os == 'Windows'
       shell: bash
       run: python scripts/check_layers.py
+
+    - name: Layer dependency check (Unix)
+      if: runner.os != 'Windows'
+      shell: bash
+      run: python3 scripts/check_layers.py
 
     - name: Run unit tests on Windows
       if: runner.os == 'Windows'

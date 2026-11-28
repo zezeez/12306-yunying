@@ -327,11 +327,8 @@ void OrderFlowImpl::displayWaitTime()
     if (orderWaitTime <= 5) {
         owner.logMessage(_("12306系统正在处理中，请稍等..."));
         if (orderWaitTime <= 0) {
-            if (queryOrderTimer) {
-                queryOrderTimer->stop();
-                delete queryOrderTimer;
-                queryOrderTimer = nullptr;
-            }
+            // 等到了 0，轮询使命结束；后续由 handleWaitTimeout() 发结果查询。
+            stopAndDeleteOrderTimer();
             handleWaitTimeout();
         }
     } else if (orderWaitTime <= 30 * 60) {
@@ -398,35 +395,35 @@ bool OrderFlowImpl::requestOrderResult()
 bool OrderFlowImpl::chechFace()
 {
     const CandidateDateInfo dInfo = candidateContext.value<CandidateDateInfo>(_("candidateDate"));
-    if (dInfo.train.isEmpty() || dInfo.train[0].seatType.isEmpty()) {
+    // secretStr#席别代码|，每个 (车次, 席别) 一段；只取第一趟车会漏掉当天其它车的票。
+    QString secretList;
+    for (const CandidateTrainInfo &train : dInfo.train) {
+        if (train.secretStr.isEmpty() || train.seatType.isEmpty()) {
+            continue;
+        }
+        QString item = train.secretStr;
+        item.append('#');
+        item.append(train.seatType[0]);
+        item.append('|');
+        secretList.append(item.toUtf8().toPercentEncoding());
+    }
+    if (secretList.isEmpty()) {
+        owner.logMessage(_("没有可候补的车次席别"));
         return false;
     }
     QUrl url(_(CHECHFACE));
     ReqParam param;
-    QString secretList;
-    QString tmp;
-
-    // secretStr#席别代码|
-    if (!dInfo.train.isEmpty() && !dInfo.train[0].seatType.isEmpty()) {
-        tmp.append(dInfo.train[0].secretStr);
-        tmp.append('#');
-        tmp.append(dInfo.train[0].seatType[0]);
-        tmp.append('|');
-        secretList.append(tmp.toUtf8().toPercentEncoding());
-        tmp.clear();
-
-        SessionData *sd = &this->sessionData;
-        sd->candidateInfo.diffDateTrain.append(dInfo);
-        sd->candidateInfo.submitSecretStr = secretList;
-        param.put(_("secretList"), secretList);
-        param.put(_("_json_att"), _(""));
-        qDebug() << param.get();
-        QList<std::pair<QString, QString>> headers;
-        headers.append(std::pair<QString, QString>("If-Modified-Since", "0"));
-        headers.append(std::pair<QString, QString>("Cache-Control", "no-cache"));
-        owner.post(url, param, [this](QNetworkReply *reply) { checkFaceReply(reply); }, headers);
-        owner.netStatInc(NetHelper::ECANDIDATE);
-    }
+    SessionData *sd = &this->sessionData;
+    sd->candidateInfo.diffDateTrain.append(dInfo);
+    sd->candidateInfo.submitSecretStr = secretList;
+    param.put(_("secretList"), secretList);
+    param.put(_("_json_att"), _(""));
+    qDebug() << param.get();
+    QList<std::pair<QString, QString>> headers;
+    headers.append(std::pair<QString, QString>("If-Modified-Since", "0"));
+    headers.append(std::pair<QString, QString>("Cache-Control", "no-cache"));
+    owner.post(url, param, [this](QNetworkReply *reply) { checkFaceReply(reply); }, headers);
+    owner.netStatInc(NetHelper::ECANDIDATE);
     return true;
 }
 

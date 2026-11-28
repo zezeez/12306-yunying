@@ -885,9 +885,7 @@ app::CandidateEvent OrderFlowImpl::processCandidateQueryQueueReply(QNetworkReply
         if (flag) {
             if (status == 1) {
                 // htmlHref.lineUpPayConfirm
-                if (queryCandidateTimer) {
-                    queryCandidateTimer->stop();
-                }
+                stopAndDeleteCandidateTimer();
                 QString reserve_no = data[_("reserve_no")].toString();
                 if (!prepareCandidateSuccess(reserve_no)) {
                     return app::CandidateEvent::Failed;
@@ -928,9 +926,7 @@ app::CandidateEvent OrderFlowImpl::processCandidateQueryQueueReply(QNetworkReply
             owner.logMessage(!msg.isEmpty() ? msg : _("系统错误"));
             return app::CandidateEvent::Failed;
         }
-        if (queryCandidateTimer) {
-            queryCandidateTimer->stop();
-        }
+        stopAndDeleteCandidateTimer();
     }
     return event;
 }

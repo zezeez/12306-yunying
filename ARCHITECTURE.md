@@ -96,12 +96,31 @@ make -j8       # 或 Windows 下的 nmake / mingw32-make
 用 Qt Creator 打开顶层 `yunying.pro` 即可，不要单独打开子工程。
 
 所有子工程都 `include` 了根目录的 `common.pri`：在 GCC/Clang 下把
-`-Wunused-variable`、`-Wreturn-type`、`-Winit-self` 三类告警升为错误。这几类正是重构后
+`-Wunused-variable`、`-Wreturn-type`、`-Winit-self` 三类告警升为错误。
+
+所有子工程都声明 `CONFIG += c++17`。Qt 6 本身就要求 C++17，写 `c++11` 时在部分工具链上
+只是碰巧通过（取决于 `CONFIG` 顺序），升级编译器后可能被降级成 C++11 而编译失败。这几类正是重构后
 最容易留下的残渣（删了赋值忘了删局部变量、分支漏 return），所以不留到 review 阶段。
 
 **注意：所有 `.pro`/`.pri` 文件必须是纯 ASCII。** qmake 在 Windows 上按本地代码页读取工程文件，
 文件里出现中文注释会导致整份工程被解析为空（表现为 `undefined reference to qMain`、
 TARGET 回退成 `yunying.exe`、stderr 出现 `MultiByteToWideChar: Cannot convert multibyte text`）。
+
+### 发布流水线
+
+`.github/workflows/` 下三个工作流：
+
+- `build.yml`：推送/PR 时构建 + `make check` + 分层校验。分层校验在 Windows 用
+  `python`、其它平台用 `python3`。
+- `release.yml`：打过 tag 后出 Linux AppImage、Windows zip、macOS dmg 三个包，统一用
+  `action-gh-release` 往**同一个** release 里加资产（所以不需要、也不应该再有单独的
+  `create_release` job）。
+- `release-macos-arm64.yml`：同一 tag 下补一个 arm64 预发布包，同样用 `action-gh-release@v2`；
+  `action-gh-release` 是幂等的，两个工作流先后跑不会因为 release 已存在而失败。
+
+发布 job 必须带 `permissions: contents: write`，否则默认只读 token 会让上传返回 403。
+打包时打的是 `src/app/release/` 下的产物（SUBDIRS 工程的可执行文件不在仓库根），
+Windows 用 `windeployqt`、macOS 用 `macdeployqt`、Linux 用 `linuxdeploy --plugin qt`。
 
 改了 `.pro` 里的源文件列表或 `SOURCES`/`HEADERS` 之后，记得让 qmake 重新生成子工程 Makefile；
 旧的构建目录里残留的 Makefile 会继续引用已删除的文件（报 `No rule to make target ...`），
@@ -113,10 +132,20 @@ TARGET 回退成 `yunying.exe`、stderr 出现 `MultiByteToWideChar: Cannot conv
 make check
 ```
 
-会依次构建并运行 `tests/parser`（车次信息解析）、`tests/orderflow`（状态机事件与转移、
-`FlowContext` 读写）、`tests/description`（车次描述拼装）、`tests/requestparams`
-（表单体拼装与 `finish()` 截断）与 `tests/config`（配置 schema 唯一性、默认值、读写往返、
-未声明键被拒绝）。
+会依次构建并运行六套测试：
+
+- `tests/parser`：车次信息解析。
+- `tests/orderflow`：状态机事件与转移、`FlowContext` 读写、`DispatchResult` 语义、
+  终态钩子只跑一次、`setAction()` 拒绝没有 Failed 边的状态。
+- `tests/description`：车次描述拼装（含缺站时的回退）。
+- `tests/requestparams`：表单体拼装与 `finish()` 截断。
+- `tests/config`：配置 schema 唯一性与常量一致性、默认值、读写往返、未声明键被拒绝，
+  以及**完整性**——遍历 `configFields()` 的每个键，开启 `ConfigStore::setReadTrackingEnabled()`
+  后跑一遍 `ConfigData::loadFromStore()`，断言每个键都被读过（白名单只列界面自己负责的
+  `uiOwned` 键）。新增配置项忘了在 `loadFromStore()` 里读，这套测试会直接失败。
+- `tests/endpoints`：对 `src/net` 的源码做静态断言——`confirmSingle()` 必须用
+  `CONFIRMSINGLE`、`confirmSingleForQueue()` 必须用 `CONFIRMSINGLEFORQUEUE`、重定向次数有上限。
+  netlib 本身不参与单元测试（依赖 QtNetwork），这类「接错常量」的错只能靠源码级断言兜住。
 测试数据通过 `QFINDTESTDATA` 按源码位置查找，因此可在任意构建目录下运行。
 CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` 与分层校验。
 
@@ -161,7 +190,12 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   未声明的键写入会被拒绝、读取会返回 fallback 并打 qWarning——拼错键名会立刻暴露，而不是
   静默读到默认值（历史上 `candidate_setting/prio_candidate` 读成了 `only_candidate` 就是这样
   藏住的）。默认值只写在 schema 里；只有「当天日期」这类随运行时刻变化的键例外，由调用方在
-  读取时传 fallback。
+  读取时传 fallback。删除一个键时也要同时删三处（常量、schema、装载与写入点），
+  否则会留下「有 schema 默认值、但从来没被读」的死键。
+- **界面默认值不得硬写。** 控件的初值一律取自 `ConfigData`（它由 `loadFromStore()` 装好），
+  不要 `sbTime->setValue(24)` 这类构造时硬写——那会把用户上次保存的值覆盖掉。出发时间过滤
+  就是反例修复：`setting/departure_start_hour`、`setting/departure_end_hour` 两个键负责持久化，
+  设置页只负责显示与写回。
 - **终态清理只有一个出口：状态机的终态钩子。** `OrderFlow::setTerminalHandler()` /
   `CandidateFlow::setTerminalHandler()` 注册的清理函数在「进入 Failed 或 Cancelled」时被调用
   一次，负责停计时器、清 `candidateInfo`、记失败统计、复位 referer。reply 解析函数只返回
@@ -226,8 +260,12 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
 - `src/core/net/request_params.cpp` 的 `%1=%2&` 拼接没有统一做 percent-encoding；不少调用点
   自己先 `toPercentEncoding()` 了（`leftTicketStr` 等），统一编码会二次编码，所以暂时保持
   现状。用户名/消息里含 `&`、`+` 时仍可能构造出错误请求。
-- `OrderFlowImpl::chechFace()` 只用候选日期的第一趟车生成验证码请求，而 `confirmHB()` 会遍历
-  该日期的全部车次/席别；首选车无票时整条候补会被拦下。12306 的语义未确认，暂不改。
+- `InputCompleterData` 仍保留了值语义的 `operator=`，但它派生自 `QCompleter`，复制后模型与
+  内部状态并不等价；每个实例还会为车站补全构造 3 张 65536 项的数组。改成 `QSharedDataPointer`
+  或直接禁用拷贝需要重写 `StationCompleter` 的构造流程，暂缓。
+- `extern MainWindow *w` 仍出现在 6 个对话框实现里（`seattypedialog.cpp`、`trainnodialog.cpp`、
+  `settingdialog.cpp`、`seatdialog.cpp`、`passengerdialog.cpp`、`logindialog.cpp`），对话框直接
+  读写主窗口的控件。改成信号后主窗口连接是正确方向，但涉及每个对话框的构造与信号表，暂缓。
 - `lib/` 仍编在 app 工程里、没有独立的 qmake 目标；`lib/ntp` 已改为发信号/写 `LogBus`，
   不再 include `mainwindow.h`，`lib/dns`、`lib/smtp` 的 UI 依赖尚未清理。
 
@@ -281,3 +319,37 @@ dispatch() 结果枚举化：
   过一次），被拒绝的事件（`Rejected`）状态没动、也没有清理副作用。
 - 测试全部改为断言具体结果，并补了 `dispatchResultDistinguishesRejectionFromActionFailure()`
   覆盖「拒绝时状态与终态钩子都不动」和「动作失败时落到 Failed 且钩子跑一次」。
+
+代码审查第二轮（H1-H6 / M1-M6）：
+
+- **H1**：`startOrStopGrabTicket()` 不再在切换开关前调用 `resetFlows()`。那会让状态先回到
+  Idle，随后 `stopTicketFlows()` 看到 `isActive() == false` 不派发 `Cancelled`，取消路径的终态
+  钩子永远不跑（`candidateInfo.diffDateTrain` 不清，下一轮候补会走 `Resume` 分支卡住）。
+  现在只在停止路径里复位：先 `Cancelled`，再 `resetFlows()`。
+- **H2**：`checkReplyOk()` 处理 301/302 时复制原请求头（跳过 Cookie/Host/Content-Length/
+  Connection）重发，并直接 `return -1`，不再把 3xx 的 body 当业务 JSON 解析；原来同一个 handler
+  会收到两次回调（一次 3xx、一次重发结果），业务层会重复处理。
+- **H3**：出发时间过滤补 `setting/departure_start_hour` / `setting/departure_end_hour` 两个键，
+  `ConfigData::loadFromStore()` 装载（带 0..23 / start+1..24 的夹取），设置页初值取自
+  `ConfigData` 并在 `valueChanged` 里写回，不再构造时硬写 24。
+- **H4**：清掉三个死键：`email_notify/sender_domain`（无对应字段，发件地址另由 `sender_mail`
+  持久化）、`train/prefer_def`（界面单选状态，业务读 `preferGPrio/preferDPrio`）、
+  `grab_setting/grab_short_long` 与 `grab_setting/grab_long`（对应界面已下掉）。
+- **H5**：`setAction()` 拒绝给「没有 Failed 边、又不是终态」的状态挂动作，`enter()` 在
+  `targetOf(from, Failed) == from` 时只打 qWarning 并返回 `ActionFailed`，不再假装状态变了。
+- **H6**：`candidateEntry()` 的白名单补上 `CandidateFlowCancelled`（状态机里 Cancelled→Begin/
+  Resume 是合法边，白名单不能比状态机更严）；`dInfo.train[0].seatType` 的判断改成
+  `std::any_of` 遍历全部车次；`chechFace()` 改为遍历所有车次/席别拼 `secretList`。
+- **M1**：表格的 `QStandardItemModel`、`IconDelegate`、`ButtonDelegate` 都以 `tableView` 为父，
+  析构只 `delete tableView`，不再手工 `delete tableView->itemDelegate()`。
+- **M2**：订单/候补两个轮询计时器的所有删除点收敛到
+  `stopAndDeleteOrderTimer()` / `stopAndDeleteCandidateTimer()`。
+- **M5**：net 层里 `emit logMessage(...)` 的 `emit` 前缀全部去掉（`logMessage` 是普通方法，
+  `emit` 是空宏，留着会误导人以为可以 connect）；`Cdn::logMessage` 是真信号，保留。
+- **M6**：删掉主窗口里从未使用的 `m_appConfig` 成员。
+- 新增测试：`loaderCoversEverySchemaKey()`（schema 完整性，见「测试」一节）、
+  `setActionRejectsStateWithoutFailedEdge()`、`tests/endpoints`（端点常量与重定向上限的源码级断言）。
+- 9 个 `.pro` 的 `CONFIG += c++11` 统一改为 `c++17`；三个工作流的发布/打包步骤修复
+  （`windeloyqt` 拼写、`$env:VERSION` 不展开、缺少 `permissions: contents: write`、
+  引用不存在的 `yy.yuny.desktop`、重复的 `create_release`、`QMAKE_EXTRA_CONF` 不是 qmake 参数、
+  Qt 版本不一致），并用 PyYAML 校验过三个 YAML 仍可解析。

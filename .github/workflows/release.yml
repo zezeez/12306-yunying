@@ -7,30 +7,10 @@ on:
       - 'release-*' # 或 release- 开头的标签 (如 release-2023-10)
   workflow_dispatch:
 
-jobs:
-  create_release:
-    name: "🗃️️ Prepare release"
-    permissions:
-      contents: write # for actions/create-release to create a release
-    runs-on: ubuntu-latest
-    outputs:
-      upload_url: ${{ steps.create_release.outputs.upload_url }}
-      release_id: ${{ steps.create_release.outputs.id }}
-    steps:
-      - uses: actions/checkout@v4
-      - name: Create release
-        id: create_release
-        uses: actions/create-release@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tag_name: ${{ env.TAG }}
-          release_name: Release v${{ env.VERSION }}
-          body: ${{ env.RELEASE_TEXT }}
-          # we want other build systems to immediately use this release after we uploaded the source archive
-          draft: false
-          prerelease: false
+permissions:
+  contents: write
 
+jobs:
   build-and-publish-linux-appimage:
     runs-on: ubuntu-latest
     steps:
@@ -68,9 +48,6 @@ jobs:
           # sudo apt-get install libgl1-mesa-dev libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-xinerama0 libzstd-dev
           sudo apt install desktop-file-utils libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-xinerama0 libxcb-composite0 libxcb-cursor0 libxcb-damage0 libxcb-dpms0 libxcb-dri2-0 libxcb-dri3-0 libxcb-ewmh2 libxcb-glx0 libxcb-present0 libxcb-randr0 libxcb-record0 libxcb-render0 libxcb-res0 libxcb-screensaver0 libxcb-shape0 libxcb-shm0 libxcb-sync1 libxcb-util1 libxkbcommon-x11-0
       
-      - name: Comment out HAS_CDN using Perl
-        shell: bash
-        run: perl -i -pe 's/^DEFINES \+= HAS_CDN/# DEFINES += HAS_CDN/' yunying.pro
       - name: Build project
         run: |
             # 这里添加你的构建命令
@@ -93,14 +70,26 @@ jobs:
           chmod +x linuxdeploy-plugin-qt-x86_64.AppImage
       - name: "📦 Create AppImage"
         run: |
+          set -e
+          # SUBDIRS 工程的可执行文件落在 src/app，不再假设仓库根有 yuny。
+          mkdir -p AppDir/usr/bin
+          cp src/app/release/yuny AppDir/usr/bin/yuny
           cp images/yy.png yuny.png
-          ./linuxdeploy-x86_64.AppImage --appdir build -e yuny -i yuny.png -d yy.yuny.desktop --plugin qt
-          ./linuxdeploy-x86_64.AppImage --appdir build --output appimage
-          rm linuxdeploy-x86_64.AppImage
-          rm linuxdeploy-plugin-qt-x86_64.AppImage
+          cat > yuny.desktop <<'EOF'
+          [Desktop Entry]
+          Type=Application
+          Name=12306-yunying
+          Comment=12306 ticket assistant
+          Exec=yuny
+          Icon=yuny
+          Terminal=false
+          Categories=Utility;
+          EOF
+          ./linuxdeploy-x86_64.AppImage --appdir AppDir -e AppDir/usr/bin/yuny -i yuny.png -d yuny.desktop --plugin qt
+          ./linuxdeploy-x86_64.AppImage --appdir AppDir --output appimage
+          rm -f linuxdeploy-x86_64.AppImage linuxdeploy-plugin-qt-x86_64.AppImage
           ls -hal *.AppImage
-          find -iname "*.AppImage"
-          mv *.AppImage yuny-x86_64.AppImage || true
+          mv ./*.AppImage yuny-x86_64.AppImage
           sha256sum yuny-x86_64.AppImage > yuny-x86_64.AppImage.sha256sum
 
       - name: Publish release
@@ -144,9 +133,6 @@ jobs:
           target: 'desktop'
           modules: 'qtcharts qtmultimedia'
 
-      - name: Comment out HAS_CDN using Perl
-        shell: bash
-        run: perl -i -pe 's/^DEFINES \+= HAS_CDN/# DEFINES += HAS_CDN/' yunying.pro
       - name: Build project
         run: |
             # 这里添加你的构建命令
@@ -181,23 +167,15 @@ jobs:
           nmake
 
       - name: Package Project
+        shell: pwsh
         run: |
-          New-Item -Path "..\yuny_${{ steps.get_version.outputs.version }}" -ItemType 'Directory'
-          Copy-Item yuny.exe "..\yuny_${{ steps.get_version.outputs.version }}"
-          Set-Location "..\yuny_${{ steps.get_version.outputs.version }}"
-          Copy-Item ..\images\ticket.ico yuny.ico
-          windeloyqt yuny.exe
-          New-Item -Path "..\pkgTemp" -ItemType 'Directory'
-          Set-Location "..\pkgTemp"
-          curl -o 7z.exe https://github.com/ip7z/7zip/releases/download/25.00/7z2500-x64.exe
-          curl -o 7zip.7z https://github.com/ip7z/7zip/releases/download/25.00/7z2500-extra.7z
-          .\7z.exe -x 7zip.7z
-          Set-Location "..\yuny_${{ steps.get_version.outputs.version }}"
-          Copy-Item ..\pkgTemp\x64\7za.dll .
-          Copy-Item ..\pkgTemp\x64\7za.exe .
-          Copy-Item ..\pkgTemp\x64\7zxa.dll .
-          Set-Location ..
-          .\pkgTemp\7z.exe -tzip "..\yuny_${{ steps.get_version.outputs.version }}".zip "..\yuny_${{ steps.get_version.outputs.version }}"
+          $version = "${{ steps.get_version.outputs.version }}"
+          $pkg = "yuny-$version-win64"
+          New-Item -ItemType Directory -Path $pkg | Out-Null
+          Copy-Item "src\app\release\yuny.exe" $pkg
+          Copy-Item "images\ticket.ico" "$pkg\yuny.ico"
+          windeployqt --release --no-translations --icon yuny.ico "$pkg\yuny.exe"
+          Compress-Archive -Path "$pkg\*" -DestinationPath "$pkg.zip"
 
       - name: Publish release
         uses: softprops/action-gh-release@v1
@@ -208,7 +186,7 @@ jobs:
             Automated release created from tag ${{ github.ref }}
             Commit: ${{ github.sha }}
           files: |
-            "..\yuny_$env:VERSION".zip
+            yuny-${{ steps.get_version.outputs.version }}-win64.zip
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -244,9 +222,6 @@ jobs:
           target: 'desktop'
           modules: 'qtcharts qtmultimedia'
 
-      - name: Comment out HAS_CDN using Perl
-        shell: bash
-        run: perl -i -pe 's/^DEFINES \+= HAS_CDN/# DEFINES += HAS_CDN/' yunying.pro
       - name: Build project
         run: |
             # 这里添加你的构建命令
@@ -263,58 +238,16 @@ jobs:
 
       - name: Package Project
         run: |
-          APP=yuny
-          TEMPDIR=$APP
-          cp images/yy.png yuny.png
-
-          echo "Calling macdeployqt"
-          ${Qt6_DIR}/bin/macdeployqt ./$APP.app
-
-          mkdir -p $TEMPDIR
-          if [ "$?" -ne "0" ]; then
-            echo "Failed to create temporary folder"
-            exit 1
-          fi
-          
-          echo "Clean $TEMPDIR"
-          #Delete the contents of any previous builds
-          rm -Rf ./$TEMPDIR/*
-          if [ "$?" -ne "0" ]; then
-            echo "Failed to clean temporary folder"
-            exit 1
-          fi
-          
-          echo "Move application bundle"
-          #Move the application to the temporary directory
-          mv ./$APP.app ./$TEMPDIR
-          if [ "$?" -ne "0" ]; then
-            echo "Failed to move application bundle"
-            exit 1
-          fi
-          
-          echo "Create symbolic link"
-          #Create a symbolic link to the applications folder
-          ln -s /Applications ./$TEMPDIR/Applications
-          if [ "$?" -ne "0" ]; then
-            echo "Failed to create link to /Applications"
-            exit 1
-          fi
-          
-          echo "Create new disk image"
-          #Create the disk image
-          rm -f ./$APP.dmg
-          hdiutil create -srcfolder ./$TEMPDIR -ov -format UDBZ -fs HFS+ ./$APP.dmg
-          if [ "$?" -ne "0" ]; then
-            echo "Failed to create disk image"
-            exit 1
-          fi
-          
-          # delete the temporary directory
-          rm -Rf ./$TEMPDIR/*
-          if [ "$?" -ne "0" ]; then
-            echo "Failed to clean temporary folder"
-            exit 1
-          fi
+          set -e
+          APP_DIR=src/app/yuny.app
+          test -d "$APP_DIR"
+          "${Qt6_DIR}/bin/macdeployqt" "$APP_DIR"
+          rm -rf dmgroot
+          mkdir -p dmgroot
+          cp -R "$APP_DIR" dmgroot/
+          ln -s /Applications dmgroot/Applications
+          rm -f yuny.dmg
+          hdiutil create -srcfolder dmgroot -ov -format UDBZ -fs HFS+ yuny.dmg
 
       - name: Publish release
         uses: softprops/action-gh-release@v1

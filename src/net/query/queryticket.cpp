@@ -77,7 +77,7 @@ void QueryTicket::queryTicketReply(QNetworkReply *reply)
     if (!status) {
         QStringList messages = varMap[QStringLiteral("messages")].toStringList();
         if (!messages.isEmpty()) {
-            emit owner.logMessage(_("查询失败，原因: %1").arg(messages[0]));
+            owner.logMessage(_("查询失败，原因: %1").arg(messages[0]));
         }
         QString queryUri = varMap[_("c_url")].toString();
         int idx = queryUri.indexOf('?');
@@ -121,7 +121,7 @@ void QueryTicket::queryStationTicketReply(QNetworkReply *reply)
     if (!status) {
         QStringList messages = varMap[QStringLiteral("messages")].toStringList();
         if (!messages.isEmpty()) {
-            emit owner.logMessage(_("查询失败，原因: %1").arg(messages[0]));
+            owner.logMessage(_("查询失败，原因: %1").arg(messages[0]));
         }
         QString queryUri = varMap[_("c_url")].toString();
         int idx = queryUri.indexOf('?');

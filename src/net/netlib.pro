@@ -3,7 +3,7 @@
 QT += core network xml
 
 TEMPLATE = lib
-CONFIG += staticlib c++11
+CONFIG += staticlib c++17
 TARGET = netlib
 DEFINES += QT_DEPRECATED_WARNINGS
 

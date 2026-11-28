@@ -28,6 +28,11 @@ public:
     void remove(const QString &key);
     void sync();
 
+    // 测试用：打开后 value() 会记下读过的键，takeTrackedKeys() 取走并清空。
+    // 用来发现「schema 声明了键、loadFromStore() 却漏读」这种只有运行时才看得见的漂移。
+    static void setReadTrackingEnabled(bool enabled);
+    static QStringList takeTrackedKeys();
+
 private:
     mutable QSettings m_settings;
 };

@@ -92,6 +92,12 @@ DispatchResult OrderFlow::enter(OrderFlowState from, OrderFlowState to,
             qWarning() << "Order flow action failed" << static_cast<int>(from)
                        << "->" << static_cast<int>(to);
             const OrderFlowState failed = targetOf(from, OrderEvent::Failed);
+            if (failed == from) {
+                // Succeeded 这类状态没有 Failed 边，动作失败只能报告给调用方，状态不变。
+                qWarning() << "Order flow action failed but state has no Failed edge"
+                           << static_cast<int>(from);
+                return DispatchResult::ActionFailed;
+            }
             currentState = failed;
             notifyTerminal(from, failed);
             return DispatchResult::ActionFailed;
@@ -141,6 +147,14 @@ bool OrderFlow::setAction(OrderFlowState from, OrderFlowState to, const Action &
     }
     if (!edgeExists) {
         qWarning() << "Rejected order flow action on unknown edge"
+                   << static_cast<int>(from) << "->" << static_cast<int>(to);
+        return false;
+    }
+    // 动作失败要能落到 Failed；Succeeded 这类没有 Failed 边的状态只允许挂不会失败的动作，
+    // 否则运行期会出现「报了 ActionFailed 但状态原地不动」的假象。
+    if (from != OrderFlowFailed && from != OrderFlowCancelled &&
+        targetOf(from, OrderEvent::Failed) == from) {
+        qWarning() << "Rejected order flow action on a state without Failed edge"
                    << static_cast<int>(from) << "->" << static_cast<int>(to);
         return false;
     }
@@ -254,6 +268,11 @@ DispatchResult CandidateFlow::enter(CandidateFlowState from, CandidateFlowState 
             qWarning() << "Candidate flow action failed" << static_cast<int>(from)
                        << "->" << static_cast<int>(to);
             const CandidateFlowState failed = targetOf(from, CandidateEvent::Failed);
+            if (failed == from) {
+                qWarning() << "Candidate flow action failed but state has no Failed edge"
+                           << static_cast<int>(from);
+                return DispatchResult::ActionFailed;
+            }
             currentState = failed;
             notifyTerminal(from, failed);
             return DispatchResult::ActionFailed;
@@ -302,6 +321,12 @@ bool CandidateFlow::setAction(CandidateFlowState from, CandidateFlowState to,
     }
     if (!edgeExists) {
         qWarning() << "Rejected candidate flow action on unknown edge"
+                   << static_cast<int>(from) << "->" << static_cast<int>(to);
+        return false;
+    }
+    if (from != CandidateFlowFailed && from != CandidateFlowCancelled &&
+        targetOf(from, CandidateEvent::Failed) == from) {
+        qWarning() << "Rejected candidate flow action on a state without Failed edge"
                    << static_cast<int>(from) << "->" << static_cast<int>(to);
         return false;
     }

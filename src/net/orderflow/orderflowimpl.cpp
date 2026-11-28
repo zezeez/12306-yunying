@@ -175,6 +175,26 @@ bool OrderFlowImpl::isCandidateFlow(app::CandidateFlowState state) const
     return true;
 }
 
+void OrderFlowImpl::stopAndDeleteOrderTimer()
+{
+    if (!queryOrderTimer) {
+        return;
+    }
+    queryOrderTimer->stop();
+    delete queryOrderTimer;
+    queryOrderTimer = nullptr;
+}
+
+void OrderFlowImpl::stopAndDeleteCandidateTimer()
+{
+    if (!queryCandidateTimer) {
+        return;
+    }
+    queryCandidateTimer->stop();
+    delete queryCandidateTimer;
+    queryCandidateTimer = nullptr;
+}
+
 void OrderFlowImpl::stopTicketFlows()
 {
     if (orderFlow.isActive()) {
@@ -183,16 +203,8 @@ void OrderFlowImpl::stopTicketFlows()
     if (candidateFlow.isActive()) {
         applyCandidateEvent(app::CandidateEvent::Cancelled);
     }
-    if (queryOrderTimer) {
-        queryOrderTimer->stop();
-        delete queryOrderTimer;
-        queryOrderTimer = nullptr;
-    }
-    if (queryCandidateTimer) {
-        queryCandidateTimer->stop();
-        delete queryCandidateTimer;
-        queryCandidateTimer = nullptr;
-    }
+    stopAndDeleteOrderTimer();
+    stopAndDeleteCandidateTimer();
     // 取消只把活动状态带到 Cancelled，终态（Succeeded/Failed）不会自己回 Idle，
     // 所以停止任务后统一复位，下一轮抢票从干净状态开始。
     resetFlows();
@@ -215,11 +227,7 @@ void OrderFlowImpl::handleError()
 
 void OrderFlowImpl::onOrderFlowTerminal(app::OrderFlowState state)
 {
-    if (queryOrderTimer) {
-        queryOrderTimer->stop();
-        delete queryOrderTimer;
-        queryOrderTimer = nullptr;
-    }
+    stopAndDeleteOrderTimer();
     // 用户主动取消不是失败，只清理不计数。
     if (state == app::OrderFlowFailed) {
         owner.netStatInc(NetHelper::ESUBMITFAILED);
@@ -264,11 +272,7 @@ bool OrderFlowImpl::completeOrderSuccess()
 
 void OrderFlowImpl::onCandidateFlowTerminal(app::CandidateFlowState state)
 {
-    if (queryCandidateTimer) {
-        queryCandidateTimer->stop();
-        delete queryCandidateTimer;
-        queryCandidateTimer = nullptr;
-    }
+    stopAndDeleteCandidateTimer();
     SessionData *sd = &this->sessionData;
     sd->candidateInfo.diffDateTrain.clear();
     sd->candidateInfo.submitSecretStr.clear();
@@ -281,10 +285,12 @@ void OrderFlowImpl::onCandidateFlowTerminal(app::CandidateFlowState state)
 
 void OrderFlowImpl::candidateEntry(const struct CandidateDateInfo &dInfo)
 {
+    // Cancelled → Begin/Resume 在状态机表里是合法边，白名单不能比状态机更严。
     if (candidateFlow.state() != CandidateFlowIdle &&
         candidateFlow.state() != CandidateFlowFailed &&
         candidateFlow.state() != CandidateFlowSucceeded &&
-        candidateFlow.state() != CandidateFlowWaitingDiffDate) {
+        candidateFlow.state() != CandidateFlowWaitingDiffDate &&
+        candidateFlow.state() != CandidateFlowCancelled) {
         return;
     }
     SessionData *sd = &this->sessionData;
@@ -293,7 +299,12 @@ void OrderFlowImpl::candidateEntry(const struct CandidateDateInfo &dInfo)
     candidateContext.clear();
 
     if (sd->candidateInfo.diffDateTrain.isEmpty()) {
-        if (dInfo.train.isEmpty() || dInfo.train[0].seatType.isEmpty()) {
+        // 只要有一趟车有席别就能候补；第一趟没票不代表整条日期没戏。
+        const bool anySeatType = std::any_of(dInfo.train.begin(), dInfo.train.end(),
+                                             [](const CandidateTrainInfo &train) {
+                                                 return !train.seatType.isEmpty();
+                                             });
+        if (!anySeatType) {
             return;
         }
         candidateContext.setValue(_("candidateDate"), QVariant::fromValue(dInfo));

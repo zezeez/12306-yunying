@@ -124,15 +124,22 @@ void SettingDialog::commonSetting(QTabWidget *tab)
     QSpinBox *sbTime1 = new QSpinBox;
     sbTime1->setMinimum(1);
     sbTime1->setMaximum(24);
-    sbTime1->setValue(24);
+    // 初值来自已装载的配置，不能在这里硬写 24，否则每次打开设置页都会把用户的选择覆盖掉。
     ConfigData *configData = &AppConfig::instance().data();
-    configData->generalSetting.startTimeRange2 = 24;
+    const int departStart = qBound(0, configData->generalSetting.startTimeRange1, 23);
+    const int departEnd = qBound(departStart + 1, configData->generalSetting.startTimeRange2, 24);
+    sbTime->setValue(departStart);
+    sbTime1->setValue(departEnd);
+    configData->generalSetting.startTimeRange1 = departStart;
+    configData->generalSetting.startTimeRange2 = departEnd;
     connect(sbTime, &QSpinBox::valueChanged, this, [sbTime1](int value) {
         ConfigData *configData = &AppConfig::instance().data();
         configData->generalSetting.startTimeRange1 = value;
         if (value >= sbTime1->value()) {
             sbTime1->setValue(value + 1);
         }
+        core::ConfigStore setting;
+        setting.setValue(core::kSettingDepartureStartHour, value);
     });
     connect(sbTime1, &QSpinBox::valueChanged, this, [sbTime](int value) {
         ConfigData *configData = &AppConfig::instance().data();
@@ -140,6 +147,8 @@ void SettingDialog::commonSetting(QTabWidget *tab)
         if (value <= sbTime->value()) {
             sbTime->setValue(value - 1);
         }
+        core::ConfigStore setting;
+        setting.setValue(core::kSettingDepartureEndHour, value);
     });
     QLabel *label2 = new QLabel(tr("点"));
     hLayout = new QHBoxLayout;
@@ -1045,8 +1054,6 @@ void SettingDialog::notifySetting(QTabWidget *tab)
             int index = domainCB->currentIndex();
             Q_ASSERT(index < emailServer.size());
             configData->notifySetting.emailNotify.emailServer = emailServer[index];
-            setting.setValue(core::kEmailNotifySenderDomain,
-                             text);
         }
     });
     connect(senderLe, &QLineEdit::textChanged, this, [=] (QString text) {

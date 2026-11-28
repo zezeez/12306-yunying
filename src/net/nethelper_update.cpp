@@ -27,7 +27,7 @@ void NetHelper::checkUpdateReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
     if (replyIsOk(reply, varMap) < 0) {
-        emit logMessage(_("检查更新失败"));
+        logMessage(_("检查更新失败"));
         return;
     }
     //qDebug() << varMap;

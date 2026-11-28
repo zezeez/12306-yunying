@@ -38,7 +38,7 @@ void NetHelper::queryNoCompleteOrder()
     param.put(_("_json_att"), _(""));
 
     post(url, param, &NetHelper::queryNoCompleteOrderReply);
-    emit logMessage(_("正在查询待支付订单..."));
+    logMessage(_("正在查询待支付订单..."));
 }
 
 void NetHelper::queryNoCompleteOrderReply(QNetworkReply *reply)
@@ -63,7 +63,7 @@ void NetHelper::queryNoCompleteOrderReply(QNetworkReply *reply)
         }
         payNoCompleteOrder(sequenceNo, arriveTime);
     } else {
-        emit logMessage(_("当前没有待支付的订单"));
+        logMessage(_("当前没有待支付的订单"));
     }
 }
 
@@ -79,11 +79,11 @@ void NetHelper::payNoCompleteOrder(const QString &sequenceNo, const QString &arr
 
     ConfigData *configData = &AppConfig::instance().data();
     if (!configData->paySetting.activePay) {
-        emit logMessage(_("当前没有开启主动唤起支付，请先在'设置->支付设置'中开启主动唤起支付并选择支付方式"));
+        logMessage(_("当前没有开启主动唤起支付，请先在'设置->支付设置'中开启主动唤起支付并选择支付方式"));
         handlePayError();
         return;
     }
-    emit logMessage(_("正在支付订单号为%1的订单...").arg(sequenceNo));
+    logMessage(_("正在支付订单号为%1的订单...").arg(sequenceNo));
     post(url, param, &NetHelper::payNoCompleteOrderReply);
 }
 
@@ -105,7 +105,7 @@ void NetHelper::payNoCompleteOrderReply(QNetworkReply *reply)
     QString existError = data[_("existError")].toString();
     if (existError == _("Y")) {
         QString errorMsg = data[_("errorMsg")].toString();
-        emit logMessage(_("尝试支付时遇到错误：") + errorMsg);
+        logMessage(_("尝试支付时遇到错误：") + errorMsg);
         handlePayError();
         return;
     }
@@ -157,7 +157,7 @@ void NetHelper::payCheckNew()
     param.put(_("_json_att"), _(""));
 
     post(url, param, &NetHelper::payCheckNewReply);
-    emit logMessage(_("正在主动唤起支付..."));
+    logMessage(_("正在主动唤起支付..."));
 }
 
 void NetHelper::payCheckNewReply(QNetworkReply *reply)
@@ -182,7 +182,7 @@ void NetHelper::payGateway()
     QString epayUrl = payForm[_("epayurl")].toString();
     if (epayUrl.isEmpty()) {
         qDebug() << "epay url is empty";
-        emit logMessage(_("无法找到支付地址, 支付中止"));
+        logMessage(_("无法找到支付地址, 支付中止"));
         handlePayError();
         return;
     }
@@ -226,22 +226,22 @@ void NetHelper::payWebBusiness()
     byteData.replace('\n', "");
     delete [] data;
 
-    emit logMessage(_("正在打开支付页面..."));
+    logMessage(_("正在打开支付页面..."));
     QDomDocument doc("tranData");
     if (!doc.setContent(byteData)) {
-        emit logMessage(_("无法解析服务器返回的数据, 支付中止"));
+        logMessage(_("无法解析服务器返回的数据, 支付中止"));
         handlePayError();
         return;
     }
     QDomElement docElem = doc.documentElement();
     if (docElem.isNull()) {
-        emit logMessage(_("payForm为空, 支付中止"));
+        logMessage(_("payForm为空, 支付中止"));
         handlePayError();
         return;
     }
     QDomNodeList nodeList = docElem.elementsByTagName(_("orderTimeoutDate"));
     if (nodeList.isEmpty()) {
-        emit logMessage(_("无法找到支付截止时间, 支付中止"));
+        logMessage(_("无法找到支付截止时间, 支付中止"));
         handlePayError();
         return;
     }
@@ -290,7 +290,7 @@ void NetHelper::payWebBusinessReply(QNetworkReply *reply)
         if (b.startsWith("text/html")) {
             QByteArray data = varMap[_("data")].toByteArray();
             if (data.isEmpty()) {
-                emit logMessage(_("支付出错：服务器返回数据为空，请前往12306网站或12306手机APP完成支付"));
+                logMessage(_("支付出错：服务器返回数据为空，请前往12306网站或12306手机APP完成支付"));
                 handlePayError();
                 return;
             }
@@ -303,12 +303,12 @@ void NetHelper::payWebBusinessReply(QNetworkReply *reply)
                 if (ret > 0) {
                     emit paymentPageOpenRequested(QUrl::fromLocalFile(tempFile->fileName()));
                 } else {
-                    emit logMessage(_("无法写入数据到文件，请前往12306网站或12306手机APP完成支付"));
+                    logMessage(_("无法写入数据到文件，请前往12306网站或12306手机APP完成支付"));
                 }
 
                 tempFilesList.append(std::pair<QTemporaryFile *, int>(tempFile, 1000));
             } else {
-                emit logMessage(_("打开支付页面失败，请前往12306网站或12306手机APP完成支付"));
+                logMessage(_("打开支付页面失败，请前往12306网站或12306手机APP完成支付"));
                 delete tempFile;
             }
         }
@@ -328,7 +328,7 @@ void NetHelper::cqueryQueue()
 {
     ReqParam param;
     post(QUrl(_(CQUERYQUEUE)), param, &NetHelper::cqueryQueueReply);
-    emit logMessage(_("正在查询待支付候补订单..."));
+    logMessage(_("正在查询待支付候补订单..."));
 }
 
 void NetHelper::cqueryQueueReply(QNetworkReply *reply)
@@ -341,21 +341,21 @@ void NetHelper::cqueryQueueReply(QNetworkReply *reply)
     QVariantMap data = varMap[_("data")].toMap();
     bool flag = data[_("flag")].toBool();
     if (!flag) {
-        emit logMessage(_("当前没有待支付的候补订单"));
+        logMessage(_("当前没有待支付的候补订单"));
         return;
     }
     int status = data[_("status")].toInt();
     if (status != 1) {
-        emit logMessage(_("当前没有待支付的候补订单"));
+        logMessage(_("当前没有待支付的候补订单"));
         return;
     }
     QVariantMap order = data[_("order")].toMap();
     QString reserveNo = order[_("reserve_no")].toString();
     if (reserveNo.isEmpty()) {
-        emit logMessage(_("当前没有待支付的候补订单"));
+        logMessage(_("当前没有待支付的候补订单"));
         return;
     }
-    emit logMessage(_("查询到待支付的候补订单: ") + reserveNo);
+    logMessage(_("查询到待支付的候补订单: ") + reserveNo);
     cpayNoCompleteOrder(reserveNo);
 }
 
@@ -365,7 +365,7 @@ void NetHelper::cpayNoCompleteOrder(const QString &reserveNo)
     ReqParam param;
     ConfigData *configData = &AppConfig::instance().data();
     if (!configData->paySetting.activePay) {
-        emit logMessage(_("当前没有开启主动唤起支付，请先在'设置->支付设置'中开启主动唤起支付并选择支付方式"));
+        logMessage(_("当前没有开启主动唤起支付，请先在'设置->支付设置'中开启主动唤起支付并选择支付方式"));
         return;
     }
     param.put(_("reserve_no"), reserveNo);
@@ -387,10 +387,10 @@ void NetHelper::cpayNoCompleteOrderReply(QNetworkReply *reply)
             getMyPublicIp();
             cpayOrderInit();
         } else {
-            emit logMessage(_("候补订单支付失败: ") + data[_("msg")].toString());
+            logMessage(_("候补订单支付失败: ") + data[_("msg")].toString());
         }
     } else {
-        emit logMessage(_("候补订单支付失败，请手动支付"));
+        logMessage(_("候补订单支付失败，请手动支付"));
     }
 }
 
@@ -416,7 +416,7 @@ void NetHelper::cpayCheck()
     QUrl url(_(CPAYCHECK));
     ReqParam param;
     post(url, param, &NetHelper::cpayCheckReply);
-    emit logMessage(_("正在主动唤起支付..."));
+    logMessage(_("正在主动唤起支付..."));
 }
 
 void NetHelper::cpayCheckReply(QNetworkReply *reply)

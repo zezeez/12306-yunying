@@ -37,6 +37,11 @@ private:
     explicit OrderFlowImpl(NetHelper &owner);
 
     void configureOrderMachines();
+    // 两个轮询计时器没有 QObject 父亲（OrderFlowImpl 不是 QObject），
+    // 创建点在请求里、删除点散在停止与两个终态钩子里，统一走这两个方法，
+    // 免得再出现「谁负责删」的隐式约定。
+    void stopAndDeleteOrderTimer();
+    void stopAndDeleteCandidateTimer();
     app::DispatchResult applyOrderEvent(app::OrderEvent event);
     app::DispatchResult applyCandidateEvent(app::CandidateEvent event);
     bool isOrderFlow(app::OrderFlowState state) const;

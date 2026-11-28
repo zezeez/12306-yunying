@@ -27,6 +27,7 @@ private slots:
     void storedValueWinsOverDefault();
     void configDataLoadsPersistedValues();
     void configDataUsesSchemaDefaults();
+    void loaderCoversEverySchemaKey();
 
 private:
     QTemporaryDir m_dir;
@@ -39,6 +40,59 @@ void ConfigTest::initTestCase()
     QCoreApplication::setApplicationName(QStringLiteral("config-test"));
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, m_dir.path());
+}
+
+void ConfigTest::loaderCoversEverySchemaKey()
+{
+    // schema 里声明的每个键都必须被 ConfigData::loadFromStore() 读到，
+    // 否则就是「键存在、装载漏读」的漂移（历史上 kEmailNotifySenderDomain 就是这样失效的）。
+    // 只有界面自己持有、不进 ConfigData 的键例外。
+    const QSet<QString> uiOwned = {
+        QStringLiteral("cdn/main_cdn"),
+        QStringLiteral("login/keep_passwd"),
+        QStringLiteral("login/passwd"),
+        QStringLiteral("login/username"),
+        QStringLiteral("seat_type/selected_seat_type"),
+#ifndef HAS_CDN
+        // 没有 CDN 支持时这条设置在编译期就被裁掉了，不属于“漏读”。
+        QStringLiteral("setting/cdn_enable"),
+#endif
+    };
+
+    QSet<QString> declared;
+    for (const core::ConfigField &field : core::configFields()) {
+        declared.insert(QString::fromLatin1(field.key));
+    }
+
+    core::ConfigStore::takeTrackedKeys();
+    core::ConfigStore::setReadTrackingEnabled(true);
+    ConfigData data;
+    data.loadFromStore();
+    const QStringList trackedKeys = core::ConfigStore::takeTrackedKeys();
+    core::ConfigStore::setReadTrackingEnabled(false);
+
+    QSet<QString> read;
+    for (const QString &key : trackedKeys) {
+        read.insert(key);
+    }
+
+    QStringList missing;
+    for (const QString &key : declared) {
+        if (!uiOwned.contains(key) && !read.contains(key)) {
+            missing << key;
+        }
+    }
+    missing.sort();
+    QVERIFY2(missing.isEmpty(),
+             qPrintable(QStringLiteral("loadFromStore() 漏读: ") + missing.join(QStringLiteral(", "))));
+
+    QStringList undeclared;
+    for (const QString &key : read) {
+        if (!declared.contains(key)) {
+            undeclared << key;
+        }
+    }
+    QVERIFY(undeclared.isEmpty());
 }
 
 void ConfigTest::cleanup()

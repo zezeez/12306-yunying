@@ -333,12 +333,12 @@ int NetHelper::checkReplyOk(QNetworkReply *reply)
     enum QNetworkReply::NetworkError errorNo = reply->error();
 
     if (errorNo != QNetworkReply::NoError) {
-        emit logMessage(QStringLiteral("%1: 请求响应异常，错误号：%2，错误详情：%3")
+        logMessage(QStringLiteral("%1: 请求响应异常，错误号：%2，错误详情：%3")
                             .arg(reply->request().url().url()).arg(errorNo).arg(reply->errorString()));
         if (errorNo == QNetworkReply::HostNotFoundError ||
             errorNo == QNetworkReply::TimeoutError ||
             errorNo == QNetworkReply::UnknownNetworkError) {
-            emit logMessage(_("网络异常，请检查网络连接！"));
+            logMessage(_("网络异常，请检查网络连接！"));
             netStatInc(ENETERR);
         }
         caculateRTTDelay(reply, errorNo);
@@ -359,16 +359,33 @@ int NetHelper::checkReplyOk(QNetworkReply *reply)
             reply->attribute(QNetworkRequest::RedirectionTargetAttribute).toString();
         const int redirectCount = reply->request().attribute(kRedirectCountAttr).toInt();
         if (redirectCount >= kMaxRedirects) {
-            emit logMessage(_("重定向次数过多，已放弃请求：%1").arg(reply->request().url().url()));
+            logMessage(_("重定向次数过多，已放弃请求：%1").arg(reply->request().url().url()));
             netStatInc(EBADREPLY);
             return -1;
         }
         QUrl url(redirectionTargetUrl);
+        if (url.isRelative()) {
+            url = reply->request().url().resolved(url);
+        }
+        // 重发时原请求的 Referer/Cookie 等头必须带上，否则 12306 会当作未登录请求拒绝。
         QList<std::pair<QString, QString>> headers;
+        const QList<QByteArray> rawHeaders = reply->request().rawHeaderList();
+        for (const QByteArray &name : rawHeaders) {
+            if (name.compare("Cookie", Qt::CaseInsensitive) == 0 ||
+                name.compare("Host", Qt::CaseInsensitive) == 0 ||
+                name.compare("Content-Length", Qt::CaseInsensitive) == 0 ||
+                name.compare("Connection", Qt::CaseInsensitive) == 0) {
+                continue;
+            }
+            headers.append(qMakePair(QString::fromLatin1(name),
+                                     QString::fromLatin1(reply->request().rawHeader(name))));
+        }
         getWithHandler(url, networkAdapter.handlerFor(reply), headers, EQUERYDEFAULT, redirectCount + 1);
         qDebug() << "redirect to " << redirectionTargetUrl;
+        // 重发已在途：本响应到此为止，绝不能把 3xx 的 body 当业务 JSON 再解析一次。
+        return -1;
     } else if (statusCodeInt != 200) {
-        emit logMessage(QStringLiteral("请求(%1)服务器HTTP状态码返回错误(%2)").arg(reply->request().url().url()).arg(statusCodeInt));
+        logMessage(QStringLiteral("请求(%1)服务器HTTP状态码返回错误(%2)").arg(reply->request().url().url()).arg(statusCodeInt));
         qDebug() << QStringLiteral("请求(%1)服务器HTTP状态码返回错误(%2)").arg(reply->request().url().url()).arg(statusCodeInt);
         netStatInc(EBADREPLY);
         return -1;
@@ -391,19 +408,19 @@ int NetHelper::replyIsOk(QNetworkReply *reply, QVariantMap &varMap)
     if (contentType.startsWith("application/json")) {
         jsonDoc = QJsonDocument::fromJson(content, &error);
         if (error.error != QJsonParseError::NoError || jsonDoc.isNull()) {
-            emit logMessage(QStringLiteral("服务器返回数据JSON解析错误，错误位置：%1，错误码：%2，错误描述：%3")
+            logMessage(QStringLiteral("服务器返回数据JSON解析错误，错误位置：%1，错误码：%2，错误描述：%3")
                                 .arg(error.offset).arg(error.error).arg(error.errorString()));
             qDebug() << content;
             netStatInc(EBADREPLY);
             return -1;
         }
     } else {
-        //emit logMessage(QStringLiteral("服务器返回错误"));
+        //logMessage(QStringLiteral("服务器返回错误"));
         varMap.insert(_("data"), content);
         varMap.insert(_("Content-Type"), contentType);
         QString s = QString::fromUtf8(content);
         if (s.contains(_("网络可能存在问题，请您重试一下"))) {
-            emit logMessage(_("%1: 12306响应异常，可能此设备已暂时被限制访问").arg(reply->request().url().url()));
+            logMessage(_("%1: 12306响应异常，可能此设备已暂时被限制访问").arg(reply->request().url().url()));
             qDebug() << _("%1: 12306响应异常，可能此设备已暂时被限制访问").arg(reply->request().url().url());
         }
         netStatInc(EBADREPLY);
@@ -437,19 +454,19 @@ void NetHelper::getPassengerInfoReply(QNetworkReply *reply)
     //qDebug() << varMap;
     bool status = varMap[QStringLiteral("status")].toBool();
     if (!status) {
-        emit logMessage(_("获取乘车人失败，status为false"));
+        logMessage(_("获取乘车人失败，status为false"));
         return;
     }
     QVariantMap data = varMap[QStringLiteral("data")].toMap();
     if (data.isEmpty()) {
-        emit logMessage(_("获取乘车人失败，数据为空"));
+        logMessage(_("获取乘车人失败，数据为空"));
         return;
     }
     bool isExist = data[QStringLiteral("isExist")].toBool();
     if (!isExist) {
         QString exMsg = data[_("exMsg")].toString();
         if (!exMsg.isEmpty()) {
-            emit logMessage(_("获取乘车人失败，原因：%1").arg(exMsg));
+            logMessage(_("获取乘车人失败，原因：%1").arg(exMsg));
         }
         bool noLogin = data[_("noLogin")].toBool();
         if (noLogin) {
@@ -460,7 +477,7 @@ void NetHelper::getPassengerInfoReply(QNetworkReply *reply)
     }
     QVariantList list = data[QStringLiteral("normal_passengers")].toList();
     if (list.isEmpty()) {
-        emit logMessage(_("乘车人列表为空"));
+        logMessage(_("乘车人列表为空"));
         return;
     }
     //qDebug() << list;
@@ -614,7 +631,7 @@ void NetHelper::sendWxNotifyReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
     if (replyIsOk(reply, varMap) < 0) {
-        emit logMessage(_("消息发送失败：未知原因"));
+        logMessage(_("消息发送失败：未知原因"));
         return;
     }
 
@@ -631,7 +648,7 @@ void NetHelper::queryWxNotifyStatusReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
     if (replyIsOk(reply, varMap) < 0) {
-        emit logMessage(_("消息发送失败：未知原因"));
+        logMessage(_("消息发送失败：未知原因"));
         return;
     }
     emit wxNotifyStatusReceived(varMap);

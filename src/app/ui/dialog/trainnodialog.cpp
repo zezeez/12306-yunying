@@ -114,11 +114,20 @@ void TrainNoDialog::setUp()
 
     QVBoxLayout *vLayout5 = new QVBoxLayout;
 
+    // “默认优先”没有自己的存储：它等价于“既不优先 G 也不优先 D”。
     connect(defaultRb, &QRadioButton::toggled, this, [](bool checked) {
+        if (!checked) {
+            return;
+        }
+        ConfigData *configData = &AppConfig::instance().data();
+        configData->grabSetting.trainPrio.preferGPrio = false;
+        configData->grabSetting.trainPrio.preferDPrio = false;
         core::ConfigStore setting;
-        setting.setValue(core::kTrainPreferDef, checked);
+        setting.setValue(core::kTrainPreferG, false);
+        setting.setValue(core::kTrainPreferD, false);
     });
-    checked = setting.value(core::kTrainPreferDef, true).value<bool>();
+    checked = !AppConfig::instance().data().grabSetting.trainPrio.preferGPrio &&
+              !AppConfig::instance().data().grabSetting.trainPrio.preferDPrio;
     defaultRb->setChecked(checked);
     defaultRb->setFont(font);
     btnGroup2->addButton(defaultRb);

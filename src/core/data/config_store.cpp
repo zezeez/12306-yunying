@@ -9,6 +9,9 @@ namespace core {
 
 namespace {
 
+bool gTrackReads = false;
+QStringList gTrackedKeys;
+
 QVariant coerceToFieldType(const ConfigField &field, const QVariant &value)
 {
     switch (field.type) {
@@ -69,6 +72,9 @@ ConfigStore::ConfigStore() = default;
 
 QVariant ConfigStore::value(const QString &key, const QVariant &fallback) const
 {
+    if (gTrackReads) {
+        gTrackedKeys.append(key);
+    }
     const ConfigField *field = findConfigField(key);
     if (!field) {
         qWarning() << "config key" << key << "is not declared in configFields() -read ignored";
@@ -113,6 +119,22 @@ void ConfigStore::remove(const QString &key)
 void ConfigStore::sync()
 {
     m_settings.sync();
+}
+
+void ConfigStore::setReadTrackingEnabled(bool enabled)
+{
+    gTrackReads = enabled;
+    if (!enabled) {
+        gTrackedKeys.clear();
+    }
+}
+
+QStringList ConfigStore::takeTrackedKeys()
+{
+    QStringList keys = gTrackedKeys;
+    keys.removeDuplicates();
+    gTrackedKeys.clear();
+    return keys;
 }
 
 }

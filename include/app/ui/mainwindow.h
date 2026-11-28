@@ -188,7 +188,6 @@ public:
 
     // 单例只在构造时取一次，之后一律走成员：调用点短了，替换成注入时也只改这两行。
     NetHelper *m_net;
-    AppConfig *m_appConfig;
     ConfigData *m_config;
 
     UpgradeManager upgradeMng;  // 版本更新处理器

@@ -4,7 +4,7 @@
 QT += core
 
 TEMPLATE = lib
-CONFIG += staticlib c++11
+CONFIG += staticlib c++17
 CONFIG -= app_bundle
 
 TARGET = corelib

@@ -79,7 +79,10 @@ void ConfigData::loadFromStore()
         grabSetting.grabMode = EFIXEDTIME;
     } else if (store.value(core::kGrabSettingGrabRandom).toBool()) {
         grabSetting.grabMode = ERANDOM;
+    } else if (store.value(core::kGrabSettingGrabShort).toBool()) {
+        grabSetting.grabMode = ESHORTINTERVAL;
     } else {
+        // 长间隔/长短交叉两种模式界面已下掉，历史配置里残留的组合按默认模式处理。
         grabSetting.grabMode = ESHORTINTERVAL;
     }
 
@@ -142,6 +145,11 @@ void ConfigData::loadFromStore()
     generalSetting.timeServer = store.value(core::kSettingTimeServer).toString();
     generalSetting.musicPath = QStringLiteral("music/preset%1.mp3")
                                   .arg(store.value(core::kSettingMusicIndex).toInt());
+    // 出发时间过滤：0..23 与 (start+1)..24，越界值直接夹回合法区间。
+    generalSetting.startTimeRange1 = qBound(0, store.value(core::kSettingDepartureStartHour).toInt(), 23);
+    generalSetting.startTimeRange2 =
+        qBound(generalSetting.startTimeRange1 + 1,
+               store.value(core::kSettingDepartureEndHour).toInt(), 24);
 #ifdef HAS_CDN
     generalSetting.cdnEnable = store.value(core::kSettingCdnEnable).toBool();
 #endif

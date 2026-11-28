@@ -12,28 +12,28 @@ void NetHelper::getCdn()
 {
     QUrl url(_(GETCDNURL));
     anyGet(url, &NetHelper::getCdnReply);
-    emit logMessage(_("正在从服务器获取cdn..."));
+    logMessage(_("正在从服务器获取cdn..."));
 }
 
 void NetHelper::getCdnReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
     if (replyIsOk(reply, varMap) < 0) {
-        emit logMessage(_("获取cdn失败"));
+        logMessage(_("获取cdn失败"));
         return;
     }
     int status = varMap[_("status")].toInt();
     if (status) {
         QString msg = varMap[_("msg")].toString();
         if (!msg.isEmpty()) {
-            emit logMessage(_("获取cdn失败，描述：%1").arg(msg));
+            logMessage(_("获取cdn失败，描述：%1").arg(msg));
             return;
         }
     }
     QStringList cdnList = varMap[_("cdnList")].toStringList();
-    emit logMessage(_("从服务器获取到%1个cdn").arg(cdnList.size()));
+    logMessage(_("从服务器获取到%1个cdn").arg(cdnList.size()));
     if (!cdnList.isEmpty()) {
-        emit logMessage(_("正在进行cdn可用性测试..."));
+        logMessage(_("正在进行cdn可用性测试..."));
         cdn.clear();
         cdn.addCdns(cdnList);
         cdn.startTest();
