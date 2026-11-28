@@ -12,33 +12,49 @@ OrderFlow::OrderFlow()
         OrderFlowConfirming, OrderFlowWaitingQueue, OrderFlowCheckingResult,
         OrderFlowSucceeded, OrderFlowFailed, OrderFlowCancelled
     };
-    auto addTransition = [this](OrderFlowState from, OrderFlowState to) {
-        orderMachine[from][to] = [to] { return to; };
-    };
     for (OrderFlowState state : states) {
+        // 每个状态都有一条 err 边；还活着的状态都可以被取消。
         if (state != OrderFlowSucceeded) {
-            addTransition(state, OrderFlowFailed);
+            addTransition(state, OrderEvent::Failed, OrderFlowFailed);
         }
         if (state != OrderFlowIdle && state != OrderFlowSucceeded &&
             state != OrderFlowFailed && state != OrderFlowCancelled) {
-            addTransition(state, OrderFlowCancelled);
+            addTransition(state, OrderEvent::Cancelled, OrderFlowCancelled);
         }
     }
 
-    addTransition(OrderFlowIdle, OrderFlowCheckingUser);
-    addTransition(OrderFlowSucceeded, OrderFlowCheckingUser);
-    addTransition(OrderFlowFailed, OrderFlowCheckingUser);
-    addTransition(OrderFlowCancelled, OrderFlowCheckingUser);
-    addTransition(OrderFlowCheckingUser, OrderFlowSubmitting);
-    addTransition(OrderFlowSubmitting, OrderFlowInitializing);
-    addTransition(OrderFlowInitializing, OrderFlowCheckingOrder);
-    addTransition(OrderFlowCheckingOrder, OrderFlowCheckingQueue);
-    addTransition(OrderFlowCheckingOrder, OrderFlowConfirming);
-    addTransition(OrderFlowCheckingQueue, OrderFlowConfirming);
-    addTransition(OrderFlowConfirming, OrderFlowWaitingQueue);
-    addTransition(OrderFlowConfirming, OrderFlowSucceeded);
-    addTransition(OrderFlowWaitingQueue, OrderFlowCheckingResult);
-    addTransition(OrderFlowCheckingResult, OrderFlowSucceeded);
+    addTransition(OrderFlowIdle, OrderEvent::Begin, OrderFlowCheckingUser);
+    addTransition(OrderFlowSucceeded, OrderEvent::Begin, OrderFlowCheckingUser);
+    addTransition(OrderFlowFailed, OrderEvent::Begin, OrderFlowCheckingUser);
+    addTransition(OrderFlowCancelled, OrderEvent::Begin, OrderFlowCheckingUser);
+    addTransition(OrderFlowCheckingUser, OrderEvent::Succeeded, OrderFlowSubmitting);
+    addTransition(OrderFlowSubmitting, OrderEvent::Succeeded, OrderFlowInitializing);
+    addTransition(OrderFlowInitializing, OrderEvent::Succeeded, OrderFlowCheckingOrder);
+    addTransition(OrderFlowCheckingOrder, OrderEvent::Succeeded, OrderFlowCheckingQueue);
+    addTransition(OrderFlowCheckingOrder, OrderEvent::ReadyToConfirm, OrderFlowConfirming);
+    addTransition(OrderFlowCheckingQueue, OrderEvent::Succeeded, OrderFlowConfirming);
+    addTransition(OrderFlowConfirming, OrderEvent::Succeeded, OrderFlowWaitingQueue);
+    addTransition(OrderFlowConfirming, OrderEvent::Completed, OrderFlowSucceeded);
+    addTransition(OrderFlowWaitingQueue, OrderEvent::Succeeded, OrderFlowCheckingResult);
+    addTransition(OrderFlowCheckingResult, OrderEvent::Completed, OrderFlowSucceeded);
+}
+
+void OrderFlow::addTransition(OrderFlowState from, OrderEvent event, OrderFlowState to)
+{
+    transitions[from][event] = to;
+}
+
+OrderFlowState OrderFlow::targetOf(OrderFlowState from, OrderEvent event) const
+{
+    const auto state = transitions.find(from);
+    if (state == transitions.end()) {
+        return from;
+    }
+    const auto edge = state->second.find(event);
+    if (edge == state->second.end()) {
+        return from;
+    }
+    return edge->second;
 }
 
 OrderFlowState OrderFlow::state() const
@@ -46,48 +62,60 @@ OrderFlowState OrderFlow::state() const
     return currentState;
 }
 
-bool OrderFlow::transition(OrderFlowState next)
+bool OrderFlow::dispatch(OrderEvent event, FlowContext &context)
 {
-    // 一次转移分两步：先确认 previousState -> next 这条边存在，再由这条边的 handler
-    // 决定实际落点；落点必须同样是 previousState 出发的合法边，否则整次转移作废、
-    // currentState 保持不变。任何情况下都不在半途改动状态，避免回滚逻辑。
-    const OrderFlowState previousState = currentState;
-    const auto from = orderMachine.find(previousState);
-    if (from == orderMachine.end()) {
-        qWarning() << "Rejected order flow transition" << static_cast<int>(previousState)
-                   << "->" << static_cast<int>(next);
+    if (event == OrderEvent::None) {
         return false;
     }
-    const auto edge = from->second.find(next);
-    if (edge == from->second.end()) {
-        qWarning() << "Rejected order flow transition" << static_cast<int>(previousState)
-                   << "->" << static_cast<int>(next);
+    const OrderFlowState from = currentState;
+    const auto state = transitions.find(from);
+    if (state == transitions.end() || state->second.find(event) == state->second.end()) {
+        qWarning() << "Rejected order flow event" << static_cast<int>(event)
+                   << "in state" << static_cast<int>(from);
         return false;
     }
+    return enter(from, state->second.at(event), context);
+}
 
-    const OrderFlowState resolvedState = edge->second();
-    if (from->second.find(resolvedState) == from->second.end()) {
-        qWarning() << "Rejected order flow handler result" << static_cast<int>(previousState)
-                   << "->" << static_cast<int>(resolvedState);
-        return false;
+bool OrderFlow::enter(OrderFlowState from, OrderFlowState to, FlowContext &context)
+{
+    // 终态边不带动作；其余边（含 Self 边，如候补排队重试）先执行动作，动作失败改走 err 边。
+    if (to != OrderFlowFailed && to != OrderFlowCancelled) {
+        const auto action = actions.find(std::make_pair(from, to));
+        if (action != actions.end() && !action->second(context)) {
+            qWarning() << "Order flow action failed" << static_cast<int>(from)
+                       << "->" << static_cast<int>(to);
+            currentState = targetOf(from, OrderEvent::Failed);
+            return false;
+        }
     }
-
-    currentState = resolvedState;
+    currentState = to;
     return true;
 }
 
-bool OrderFlow::setTransitionHandler(OrderFlowState current, OrderFlowState next,
-                                    const TransitionHandler &handler)
+bool OrderFlow::setAction(OrderFlowState from, OrderFlowState to, const Action &action)
 {
-    std::map<OrderFlowState, std::map<OrderFlowState, TransitionHandler>>::iterator
-        transition = orderMachine.find(current);
-    if (!handler || transition == orderMachine.end() ||
-        transition->second.find(next) == transition->second.end()) {
-        qWarning() << "Rejected order flow handler registration"
-                   << static_cast<int>(current) << "->" << static_cast<int>(next);
+    if (!action) {
+        qWarning() << "Rejected empty order flow action" << static_cast<int>(from)
+                   << "->" << static_cast<int>(to);
         return false;
     }
-    transition->second[next] = handler;
+    bool edgeExists = false;
+    const auto state = transitions.find(from);
+    if (state != transitions.end()) {
+        for (const auto &edge : state->second) {
+            if (edge.second == to) {
+                edgeExists = true;
+                break;
+            }
+        }
+    }
+    if (!edgeExists) {
+        qWarning() << "Rejected order flow action on unknown edge"
+                   << static_cast<int>(from) << "->" << static_cast<int>(to);
+        return false;
+    }
+    actions[std::make_pair(from, to)] = action;
     return true;
 }
 
@@ -99,11 +127,6 @@ bool OrderFlow::isActive() const
            currentState != OrderFlowCancelled;
 }
 
-CandidateFlowState CandidateFlow::state() const
-{
-    return currentState;
-}
-
 CandidateFlow::CandidateFlow()
 {
     const CandidateFlowState states[] = {
@@ -113,82 +136,121 @@ CandidateFlow::CandidateFlow()
         CandidateFlowWaitingQueue, CandidateFlowSucceeded,
         CandidateFlowFailed, CandidateFlowCancelled
     };
-    auto addTransition = [this](CandidateFlowState from, CandidateFlowState to) {
-        candidateMachine[from][to] = [to] { return to; };
-    };
     for (CandidateFlowState state : states) {
         if (state != CandidateFlowSucceeded) {
-            addTransition(state, CandidateFlowFailed);
+            addTransition(state, CandidateEvent::Failed, CandidateFlowFailed);
         }
         if (state != CandidateFlowIdle && state != CandidateFlowSucceeded &&
             state != CandidateFlowFailed && state != CandidateFlowCancelled) {
-            addTransition(state, CandidateFlowCancelled);
+            addTransition(state, CandidateEvent::Cancelled, CandidateFlowCancelled);
         }
     }
 
-    addTransition(CandidateFlowIdle, CandidateFlowCheckingFace);
-    addTransition(CandidateFlowSucceeded, CandidateFlowCheckingFace);
-    addTransition(CandidateFlowFailed, CandidateFlowCheckingFace);
-    addTransition(CandidateFlowCancelled, CandidateFlowCheckingFace);
-    addTransition(CandidateFlowCheckingFace, CandidateFlowSubmitting);
-    addTransition(CandidateFlowCheckingFace, CandidateFlowSucceeded);
-    addTransition(CandidateFlowSubmitting, CandidateFlowInitializingPassengers);
-    addTransition(CandidateFlowInitializingPassengers, CandidateFlowCheckingQueue);
-    addTransition(CandidateFlowCheckingQueue, CandidateFlowWaitingDiffDate);
-    addTransition(CandidateFlowCheckingQueue, CandidateFlowConfirming);
-    addTransition(CandidateFlowWaitingDiffDate, CandidateFlowConfirming);
-    addTransition(CandidateFlowConfirming, CandidateFlowWaitingQueue);
-    addTransition(CandidateFlowWaitingQueue, CandidateFlowWaitingQueue);
-    addTransition(CandidateFlowWaitingQueue, CandidateFlowSucceeded);
+    addTransition(CandidateFlowIdle, CandidateEvent::Begin, CandidateFlowCheckingFace);
+    addTransition(CandidateFlowSucceeded, CandidateEvent::Begin, CandidateFlowCheckingFace);
+    addTransition(CandidateFlowFailed, CandidateEvent::Begin, CandidateFlowCheckingFace);
+    addTransition(CandidateFlowCancelled, CandidateEvent::Begin, CandidateFlowCheckingFace);
+    addTransition(CandidateFlowWaitingDiffDate, CandidateEvent::Begin, CandidateFlowCheckingFace);
+    addTransition(CandidateFlowIdle, CandidateEvent::Resume, CandidateFlowConfirming);
+    addTransition(CandidateFlowSucceeded, CandidateEvent::Resume, CandidateFlowConfirming);
+    addTransition(CandidateFlowFailed, CandidateEvent::Resume, CandidateFlowConfirming);
+    addTransition(CandidateFlowCancelled, CandidateEvent::Resume, CandidateFlowConfirming);
+    addTransition(CandidateFlowCheckingFace, CandidateEvent::Succeeded, CandidateFlowSubmitting);
+    addTransition(CandidateFlowCheckingFace, CandidateEvent::ExistingOrder, CandidateFlowSucceeded);
+    addTransition(CandidateFlowSubmitting, CandidateEvent::Succeeded,
+                  CandidateFlowInitializingPassengers);
+    addTransition(CandidateFlowInitializingPassengers, CandidateEvent::Succeeded,
+                  CandidateFlowCheckingQueue);
+    addTransition(CandidateFlowCheckingQueue, CandidateEvent::Succeeded, CandidateFlowConfirming);
+    addTransition(CandidateFlowCheckingQueue, CandidateEvent::DiffDateRequired,
+                  CandidateFlowWaitingDiffDate);
+    addTransition(CandidateFlowWaitingDiffDate, CandidateEvent::Succeeded,
+                  CandidateFlowConfirming);
+    addTransition(CandidateFlowConfirming, CandidateEvent::Succeeded,
+                  CandidateFlowWaitingQueue);
+    addTransition(CandidateFlowWaitingQueue, CandidateEvent::Retry, CandidateFlowWaitingQueue);
+    addTransition(CandidateFlowWaitingQueue, CandidateEvent::Completed, CandidateFlowSucceeded);
 }
 
-bool CandidateFlow::transition(CandidateFlowState next)
+void CandidateFlow::addTransition(CandidateFlowState from, CandidateEvent event,
+                                 CandidateFlowState to)
 {
-    const CandidateFlowState previousState = currentState;
-    std::map<CandidateFlowState, std::map<CandidateFlowState, TransitionHandler>>::const_iterator
-        current = candidateMachine.find(previousState);
-    if (current == candidateMachine.end() || current->second.find(next) == current->second.end()) {
-        qWarning() << "Rejected candidate flow transition"
-                   << static_cast<int>(previousState) << "->"
-                   << static_cast<int>(next);
-        return false;
-    }
+    transitions[from][event] = to;
+}
 
-    currentState = next;
-    const CandidateFlowState resolvedState = current->second.find(next)->second();
-    std::map<CandidateFlowState, std::map<CandidateFlowState, TransitionHandler>>::const_iterator
-        resolved = candidateMachine.find(previousState);
-    if (resolved == candidateMachine.end() ||
-        resolved->second.find(resolvedState) == resolved->second.end()) {
-        if (currentState == next) {
-            currentState = previousState;
-        }
-        qWarning() << "Rejected candidate flow handler result"
-                   << static_cast<int>(previousState) << "->"
-                   << static_cast<int>(resolvedState);
+CandidateFlowState CandidateFlow::targetOf(CandidateFlowState from, CandidateEvent event) const
+{
+    const auto state = transitions.find(from);
+    if (state == transitions.end()) {
+        return from;
+    }
+    const auto edge = state->second.find(event);
+    if (edge == state->second.end()) {
+        return from;
+    }
+    return edge->second;
+}
+
+CandidateFlowState CandidateFlow::state() const
+{
+    return currentState;
+}
+
+bool CandidateFlow::dispatch(CandidateEvent event, FlowContext &context)
+{
+    if (event == CandidateEvent::None) {
         return false;
     }
-    if (currentState == next) {
-        currentState = resolvedState;
+    const CandidateFlowState from = currentState;
+    const auto state = transitions.find(from);
+    if (state == transitions.end() || state->second.find(event) == state->second.end()) {
+        qWarning() << "Rejected candidate flow event" << static_cast<int>(event)
+                   << "in state" << static_cast<int>(from);
+        return false;
     }
+    return enter(from, state->second.at(event), context);
+}
+
+bool CandidateFlow::enter(CandidateFlowState from, CandidateFlowState to,
+                           FlowContext &context)
+{
+    if (to != CandidateFlowFailed && to != CandidateFlowCancelled) {
+        const auto action = actions.find(std::make_pair(from, to));
+        if (action != actions.end() && !action->second(context)) {
+            qWarning() << "Candidate flow action failed" << static_cast<int>(from)
+                       << "->" << static_cast<int>(to);
+            currentState = targetOf(from, CandidateEvent::Failed);
+            return false;
+        }
+    }
+    currentState = to;
     return true;
 }
 
-bool CandidateFlow::setTransitionHandler(CandidateFlowState current,
-                                        CandidateFlowState next,
-                                        const TransitionHandler &handler)
+bool CandidateFlow::setAction(CandidateFlowState from, CandidateFlowState to,
+                             const Action &action)
 {
-    std::map<CandidateFlowState,
-             std::map<CandidateFlowState, TransitionHandler>>::iterator
-        transition = candidateMachine.find(current);
-    if (!handler || transition == candidateMachine.end() ||
-        transition->second.find(next) == transition->second.end()) {
-        qWarning() << "Rejected candidate flow handler registration"
-                   << static_cast<int>(current) << "->"
-                   << static_cast<int>(next);
+    if (!action) {
+        qWarning() << "Rejected empty candidate flow action" << static_cast<int>(from)
+                   << "->" << static_cast<int>(to);
         return false;
     }
-    transition->second[next] = handler;
+    bool edgeExists = false;
+    const auto state = transitions.find(from);
+    if (state != transitions.end()) {
+        for (const auto &edge : state->second) {
+            if (edge.second == to) {
+                edgeExists = true;
+                break;
+            }
+        }
+    }
+    if (!edgeExists) {
+        qWarning() << "Rejected candidate flow action on unknown edge"
+                   << static_cast<int>(from) << "->" << static_cast<int>(to);
+        return false;
+    }
+    actions[std::make_pair(from, to)] = action;
     return true;
 }
 
@@ -200,4 +262,4 @@ bool CandidateFlow::isActive() const
            currentState != CandidateFlowCancelled;
 }
 
-}
+} // namespace app

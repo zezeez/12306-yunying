@@ -9,6 +9,7 @@
 #include <QIODevice>
 #include <QXmlStreamReader>
 #include <QXmlStreamWriter>
+#include <QMetaType>
 #include <QString>
 #include <QVariantMap>
 #include <QVector>
@@ -184,6 +185,8 @@ struct CandidateDateInfo {
     QString date;
     bool hasUpdate;
 };
+
+Q_DECLARE_METATYPE(CandidateDateInfo)
 
 struct CandidateInfo {
     QVector<struct CandidateDateInfo> diffDateTrain;

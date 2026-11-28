@@ -8,95 +8,143 @@ class OrderFlowTest : public QObject
 
 private slots:
     void acceptsOrderLifecycle();
-    void rejectsInvalidOrderTransition();
-    void orderHandlerSelectsNextState();
+    void rejectsEventWithoutEdge();
+    void takesBranchOnReadyToConfirm();
+    void actionFailureFallsBackToFailed();
+    void actionReadsAndWritesContext();
     void acceptsCandidateQueuePolling();
-    void candidateHandlerSelectsNextState();
+    void candidateRetryKeepsWaitingQueue();
 };
 
 void OrderFlowTest::acceptsOrderLifecycle()
 {
     app::OrderFlow flow;
+    app::FlowContext ctx;
 
-    QVERIFY(flow.transition(app::OrderFlowCheckingUser));
-    QVERIFY(flow.transition(app::OrderFlowSubmitting));
-    QVERIFY(flow.transition(app::OrderFlowInitializing));
-    QVERIFY(flow.transition(app::OrderFlowCheckingOrder));
-    QVERIFY(flow.transition(app::OrderFlowConfirming));
-    QVERIFY(flow.transition(app::OrderFlowSucceeded));
+    QVERIFY(flow.dispatch(app::OrderEvent::Begin, ctx));
+    QCOMPARE(flow.state(), app::OrderFlowCheckingUser);
+    QVERIFY(flow.dispatch(app::OrderEvent::Succeeded, ctx));
+    QCOMPARE(flow.state(), app::OrderFlowSubmitting);
+    QVERIFY(flow.dispatch(app::OrderEvent::Succeeded, ctx));
+    QCOMPARE(flow.state(), app::OrderFlowInitializing);
+    QVERIFY(flow.dispatch(app::OrderEvent::Succeeded, ctx));
+    QCOMPARE(flow.state(), app::OrderFlowCheckingOrder);
+    QVERIFY(flow.dispatch(app::OrderEvent::Succeeded, ctx));
+    QCOMPARE(flow.state(), app::OrderFlowCheckingQueue);
+    QVERIFY(flow.dispatch(app::OrderEvent::Succeeded, ctx));
+    QCOMPARE(flow.state(), app::OrderFlowConfirming);
+    QVERIFY(flow.dispatch(app::OrderEvent::Succeeded, ctx));
+    QCOMPARE(flow.state(), app::OrderFlowWaitingQueue);
+    QVERIFY(flow.dispatch(app::OrderEvent::Succeeded, ctx));
+    QCOMPARE(flow.state(), app::OrderFlowCheckingResult);
+    QVERIFY(flow.dispatch(app::OrderEvent::Completed, ctx));
     QCOMPARE(flow.state(), app::OrderFlowSucceeded);
     QVERIFY(!flow.isActive());
 }
 
-void OrderFlowTest::rejectsInvalidOrderTransition()
+void OrderFlowTest::rejectsEventWithoutEdge()
 {
     app::OrderFlow flow;
+    app::FlowContext ctx;
 
-    QVERIFY(!flow.transition(app::OrderFlowConfirming));
+    QVERIFY(!flow.dispatch(app::OrderEvent::ReadyToConfirm, ctx));
     QCOMPARE(flow.state(), app::OrderFlowIdle);
-    QVERIFY(!flow.isActive());
+    QVERIFY(!flow.dispatch(app::OrderEvent::None, ctx));
+    QCOMPARE(flow.state(), app::OrderFlowIdle);
 }
 
-void OrderFlowTest::orderHandlerSelectsNextState()
+void OrderFlowTest::takesBranchOnReadyToConfirm()
 {
     app::OrderFlow flow;
-    QVERIFY(flow.transition(app::OrderFlowCheckingUser));
-    QVERIFY(flow.transition(app::OrderFlowSubmitting));
-    QVERIFY(flow.transition(app::OrderFlowInitializing));
-    QVERIFY(flow.transition(app::OrderFlowCheckingOrder));
+    app::FlowContext ctx;
 
-    bool handled = false;
-    QVERIFY(flow.setTransitionHandler(
-        app::OrderFlowCheckingOrder, app::OrderFlowCheckingQueue,
-        [&handled] {
-            handled = true;
-            return app::OrderFlowConfirming;
-        }));
-    QVERIFY(flow.transition(app::OrderFlowCheckingQueue));
-    QVERIFY(handled);
-    QCOMPARE(flow.state(), app::OrderFlowConfirming);
+    QVERIFY(flow.dispatch(app::OrderEvent::Begin, ctx));
+    QVERIFY(flow.dispatch(app::OrderEvent::Succeeded, ctx));
+    QVERIFY(flow.dispatch(app::OrderEvent::Succeeded, ctx));
+    QVERIFY(flow.dispatch(app::OrderEvent::Succeeded, ctx));
+    QCOMPARE(flow.state(), app::OrderFlowCheckingOrder);
 
-    QVERIFY(flow.setTransitionHandler(
-        app::OrderFlowConfirming, app::OrderFlowWaitingQueue,
-        [] { return app::OrderFlowIdle; }));
-    QVERIFY(!flow.transition(app::OrderFlowWaitingQueue));
+    QVERIFY(flow.dispatch(app::OrderEvent::ReadyToConfirm, ctx));
     QCOMPARE(flow.state(), app::OrderFlowConfirming);
+}
+
+void OrderFlowTest::actionFailureFallsBackToFailed()
+{
+    app::OrderFlow flow;
+    app::FlowContext ctx;
+    QVERIFY(flow.dispatch(app::OrderEvent::Begin, ctx));
+
+    bool called = false;
+    QVERIFY(flow.setAction(app::OrderFlowCheckingUser, app::OrderFlowSubmitting,
+                           [&called](app::FlowContext &) {
+                               called = true;
+                               return false;
+                           }));
+    QVERIFY(!flow.dispatch(app::OrderEvent::Succeeded, ctx));
+    QVERIFY(called);
+    QCOMPARE(flow.state(), app::OrderFlowFailed);
+}
+
+void OrderFlowTest::actionReadsAndWritesContext()
+{
+    app::OrderFlow flow;
+    app::FlowContext ctx;
+
+    QVERIFY(flow.setAction(app::OrderFlowCheckingUser, app::OrderFlowSubmitting,
+                           [](app::FlowContext &context) {
+                               context.setValue(QStringLiteral("token"),
+                                                QStringLiteral("t-1"));
+                               return true;
+                           }));
+    QVERIFY(flow.dispatch(app::OrderEvent::Begin, ctx));
+    QVERIFY(flow.dispatch(app::OrderEvent::Succeeded, ctx));
+    QCOMPARE(ctx.value<QString>(QStringLiteral("token")), QStringLiteral("t-1"));
 }
 
 void OrderFlowTest::acceptsCandidateQueuePolling()
 {
     app::CandidateFlow flow;
+    app::FlowContext ctx;
 
-    QVERIFY(flow.transition(app::CandidateFlowCheckingFace));
-    QVERIFY(flow.transition(app::CandidateFlowSubmitting));
-    QVERIFY(flow.transition(app::CandidateFlowInitializingPassengers));
-    QVERIFY(flow.transition(app::CandidateFlowCheckingQueue));
-    QVERIFY(flow.transition(app::CandidateFlowConfirming));
-    QVERIFY(flow.transition(app::CandidateFlowWaitingQueue));
-    QVERIFY(flow.transition(app::CandidateFlowWaitingQueue));
-    QVERIFY(flow.transition(app::CandidateFlowSucceeded));
+    QVERIFY(flow.dispatch(app::CandidateEvent::Begin, ctx));
+    QVERIFY(flow.dispatch(app::CandidateEvent::Succeeded, ctx));
+    QVERIFY(flow.dispatch(app::CandidateEvent::Succeeded, ctx));
+    QVERIFY(flow.dispatch(app::CandidateEvent::Succeeded, ctx));
+    QCOMPARE(flow.state(), app::CandidateFlowCheckingQueue);
+    QVERIFY(flow.dispatch(app::CandidateEvent::DiffDateRequired, ctx));
+    QCOMPARE(flow.state(), app::CandidateFlowWaitingDiffDate);
+    QVERIFY(flow.dispatch(app::CandidateEvent::Succeeded, ctx));
+    QCOMPARE(flow.state(), app::CandidateFlowConfirming);
+    QVERIFY(flow.dispatch(app::CandidateEvent::Succeeded, ctx));
+    QCOMPARE(flow.state(), app::CandidateFlowWaitingQueue);
+    QVERIFY(flow.dispatch(app::CandidateEvent::Completed, ctx));
     QCOMPARE(flow.state(), app::CandidateFlowSucceeded);
     QVERIFY(!flow.isActive());
 }
 
-void OrderFlowTest::candidateHandlerSelectsNextState()
+void OrderFlowTest::candidateRetryKeepsWaitingQueue()
 {
     app::CandidateFlow flow;
-    QVERIFY(flow.transition(app::CandidateFlowCheckingFace));
-    QVERIFY(flow.transition(app::CandidateFlowSubmitting));
-    QVERIFY(flow.transition(app::CandidateFlowInitializingPassengers));
-    QVERIFY(flow.transition(app::CandidateFlowCheckingQueue));
+    app::FlowContext ctx;
 
-    bool handled = false;
-    QVERIFY(flow.setTransitionHandler(
-        app::CandidateFlowCheckingQueue, app::CandidateFlowWaitingDiffDate,
-        [&handled] {
-            handled = true;
-            return app::CandidateFlowConfirming;
-        }));
-    QVERIFY(flow.transition(app::CandidateFlowWaitingDiffDate));
-    QVERIFY(handled);
-    QCOMPARE(flow.state(), app::CandidateFlowConfirming);
+    QVERIFY(flow.dispatch(app::CandidateEvent::Begin, ctx));
+    QVERIFY(flow.dispatch(app::CandidateEvent::Succeeded, ctx));
+    QVERIFY(flow.dispatch(app::CandidateEvent::Succeeded, ctx));
+    QVERIFY(flow.dispatch(app::CandidateEvent::Succeeded, ctx));
+    QVERIFY(flow.dispatch(app::CandidateEvent::Succeeded, ctx));
+    QVERIFY(flow.dispatch(app::CandidateEvent::Succeeded, ctx));
+    QCOMPARE(flow.state(), app::CandidateFlowWaitingQueue);
+
+    int polls = 0;
+    QVERIFY(flow.setAction(app::CandidateFlowWaitingQueue, app::CandidateFlowWaitingQueue,
+                           [&polls](app::FlowContext &) {
+                               ++polls;
+                               return true;
+                           }));
+    QVERIFY(flow.dispatch(app::CandidateEvent::Retry, ctx));
+    QVERIFY(flow.dispatch(app::CandidateEvent::Retry, ctx));
+    QCOMPARE(polls, 2);
+    QCOMPARE(flow.state(), app::CandidateFlowWaitingQueue);
 }
 
 QTEST_APPLESS_MAIN(OrderFlowTest)

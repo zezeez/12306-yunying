@@ -42,66 +42,76 @@ OrderFlowImpl::OrderFlowImpl(NetHelper &owner)
 
 void OrderFlowImpl::configureOrderMachines()
 {
-    auto addOrderHandler = [this](app::OrderFlowState current,
-                                  app::OrderFlowState next,
-                                  const app::OrderFlow::TransitionHandler &handler) {
-        orderFlow.setTransitionHandler(current, next, handler);
+    // 状态机自己决定下一步；这里只给已有的边挂动作，动作只报告这一步成功或失败。
+    auto onOrder = [this](app::OrderFlowState from, app::OrderFlowState to,
+                          const app::OrderFlow::Action &action) {
+        orderFlow.setAction(from, to, action);
     };
-    auto addCandidateHandler = [this](app::CandidateFlowState current,
-                                      app::CandidateFlowState next,
-                                      const app::CandidateFlow::TransitionHandler &handler) {
-        candidateFlow.setTransitionHandler(current, next, handler);
+    auto onCandidate = [this](app::CandidateFlowState from, app::CandidateFlowState to,
+                              const app::CandidateFlow::Action &action) {
+        candidateFlow.setAction(from, to, action);
     };
 
     const app::OrderFlowState orderEntryStates[] = {
         OrderFlowIdle, OrderFlowSucceeded, OrderFlowFailed, OrderFlowCancelled
     };
     for (app::OrderFlowState state : orderEntryStates) {
-        addOrderHandler(state, OrderFlowCheckingUser,
-                        [this] { return requestCheckUser(); });
+        onOrder(state, OrderFlowCheckingUser,
+                [this](app::FlowContext &) { return requestCheckUser(); });
     }
-    addOrderHandler(OrderFlowCheckingUser, OrderFlowSubmitting,
-                    [this] { return submitOrderRequest(); });
-    addOrderHandler(OrderFlowSubmitting, OrderFlowInitializing,
-                    [this] { return initDc(); });
-    addOrderHandler(OrderFlowInitializing, OrderFlowCheckingOrder,
-                    [this] { return checkOrderInfo(); });
-    addOrderHandler(OrderFlowCheckingOrder, OrderFlowCheckingQueue,
-                    [this] { return getQueueCount(); });
-    addOrderHandler(OrderFlowCheckingOrder, OrderFlowConfirming,
-                    [this] { return confirmSingle(); });
-    addOrderHandler(OrderFlowCheckingQueue, OrderFlowConfirming,
-                    [this] { return confirmSingleForQueue(); });
-    addOrderHandler(OrderFlowConfirming, OrderFlowWaitingQueue,
-                    [this] { return startOrderWaitingQueue(); });
-    addOrderHandler(OrderFlowWaitingQueue, OrderFlowCheckingResult,
-                    [this] { return requestOrderResult(); });
-    addOrderHandler(OrderFlowConfirming, OrderFlowSucceeded,
-                    [this] { return completeOrderSuccess(); });
-    addOrderHandler(OrderFlowCheckingResult, OrderFlowSucceeded,
-                    [this] { return completeOrderSuccess(); });
+    onOrder(OrderFlowCheckingUser, OrderFlowSubmitting,
+            [this](app::FlowContext &) { return submitOrderRequest(); });
+    onOrder(OrderFlowSubmitting, OrderFlowInitializing,
+            [this](app::FlowContext &) { return initDc(); });
+    onOrder(OrderFlowInitializing, OrderFlowCheckingOrder,
+            [this](app::FlowContext &) { return checkOrderInfo(); });
+    onOrder(OrderFlowCheckingOrder, OrderFlowCheckingQueue,
+            [this](app::FlowContext &) { return getQueueCount(); });
+    onOrder(OrderFlowCheckingOrder, OrderFlowConfirming,
+            [this](app::FlowContext &) { return confirmSingle(); });
+    onOrder(OrderFlowCheckingQueue, OrderFlowConfirming,
+            [this](app::FlowContext &) { return confirmSingleForQueue(); });
+    onOrder(OrderFlowConfirming, OrderFlowWaitingQueue,
+            [this](app::FlowContext &) { return startOrderWaitingQueue(); });
+    onOrder(OrderFlowConfirming, OrderFlowSucceeded,
+            [this](app::FlowContext &) { return completeOrderSuccess(); });
+    onOrder(OrderFlowWaitingQueue, OrderFlowCheckingResult,
+            [this](app::FlowContext &) { return requestOrderResult(); });
+    onOrder(OrderFlowCheckingResult, OrderFlowSucceeded,
+            [this](app::FlowContext &) { return completeOrderSuccess(); });
 
-    addCandidateHandler(CandidateFlowCheckingFace, CandidateFlowSubmitting,
-                       [this] { return submitCandidateOrderRequest(); });
-    addCandidateHandler(CandidateFlowSubmitting,
-                       CandidateFlowInitializingPassengers,
-                       [this] { return passengerInitApi(); });
-    addCandidateHandler(CandidateFlowInitializingPassengers,
-                       CandidateFlowCheckingQueue,
-                       [this] { return getCandidateQueueNum(); });
-    addCandidateHandler(CandidateFlowCheckingQueue,
-                       CandidateFlowWaitingDiffDate,
-                       [this] { return startCandidateDiffDateQueries(); });
-    addCandidateHandler(CandidateFlowCheckingQueue, CandidateFlowConfirming,
-                       [this] { return confirmHB(); });
-    addCandidateHandler(CandidateFlowWaitingDiffDate, CandidateFlowConfirming,
-                       [this] { return confirmHB(); });
-    addCandidateHandler(CandidateFlowConfirming, CandidateFlowWaitingQueue,
-                       [this] { return requestCandidateQueue(); });
-    addCandidateHandler(CandidateFlowWaitingQueue, CandidateFlowWaitingQueue,
-                       [this] { return requestCandidateQueue(); });
-    addCandidateHandler(CandidateFlowCheckingFace, CandidateFlowSucceeded,
-                       [this] { return completeExistingCandidateSuccess(); });
+    const app::CandidateFlowState candidateEntryStates[] = {
+        CandidateFlowIdle, CandidateFlowSucceeded, CandidateFlowFailed,
+        CandidateFlowCancelled
+    };
+    onCandidate(CandidateFlowWaitingDiffDate, CandidateFlowCheckingFace,
+                [this](app::FlowContext &) { return chechFace(); });
+    for (app::CandidateFlowState state : candidateEntryStates) {
+        onCandidate(state, CandidateFlowCheckingFace,
+                    [this](app::FlowContext &) { return chechFace(); });
+        onCandidate(state, CandidateFlowConfirming,
+                    [this](app::FlowContext &) { return confirmHB(); });
+    }
+    onCandidate(CandidateFlowCheckingFace, CandidateFlowSubmitting,
+                [this](app::FlowContext &) { return submitCandidateOrderRequest(); });
+    onCandidate(CandidateFlowCheckingFace, CandidateFlowSucceeded,
+                [this](app::FlowContext &) { return completeExistingCandidateSuccess(); });
+    onCandidate(CandidateFlowSubmitting, CandidateFlowInitializingPassengers,
+                [this](app::FlowContext &) { return passengerInitApi(); });
+    onCandidate(CandidateFlowInitializingPassengers, CandidateFlowCheckingQueue,
+                [this](app::FlowContext &) { return getCandidateQueueNum(); });
+    onCandidate(CandidateFlowCheckingQueue, CandidateFlowConfirming,
+                [this](app::FlowContext &) { return confirmHB(); });
+    onCandidate(CandidateFlowCheckingQueue, CandidateFlowWaitingDiffDate,
+                [this](app::FlowContext &) { return startCandidateDiffDateQueries(); });
+    onCandidate(CandidateFlowWaitingDiffDate, CandidateFlowConfirming,
+                [this](app::FlowContext &) { return confirmHB(); });
+    onCandidate(CandidateFlowConfirming, CandidateFlowWaitingQueue,
+                [this](app::FlowContext &) { return requestCandidateQueue(); });
+    onCandidate(CandidateFlowWaitingQueue, CandidateFlowWaitingQueue,
+                [this](app::FlowContext &) { return requestCandidateQueue(); });
+    onCandidate(CandidateFlowWaitingQueue, CandidateFlowSucceeded,
+                [this](app::FlowContext &) { return completeCandidateSuccess(); });
 }
 
 void OrderFlowImpl::setSelectedPassengerNames(const QStringList &names)
@@ -126,28 +136,14 @@ void OrderFlowImpl::setSeatSelectionSnapshot(QChar seatType, const QString &seat
     grabSelection.bedCounts[2] = bedHigh;
 }
 
-bool OrderFlowImpl::advanceOrderFlow(app::OrderFlowState next)
+void OrderFlowImpl::applyOrderEvent(app::OrderEvent event)
 {
-    return orderFlow.transition(next);
+    orderFlow.dispatch(event, orderContext);
 }
 
-bool OrderFlowImpl::advanceCandidateFlow(app::CandidateFlowState next)
+void OrderFlowImpl::applyCandidateEvent(app::CandidateEvent event)
 {
-    return candidateFlow.transition(next);
-}
-
-void OrderFlowImpl::applyOrderFlowResult(app::OrderFlowState next)
-{
-    if (next != orderFlow.state()) {
-        advanceOrderFlow(next);
-    }
-}
-
-void OrderFlowImpl::applyCandidateFlowResult(app::CandidateFlowState next)
-{
-    if (next != candidateFlow.state()) {
-        advanceCandidateFlow(next);
-    }
+    candidateFlow.dispatch(event, candidateContext);
 }
 
 bool OrderFlowImpl::isOrderFlow(app::OrderFlowState state) const
@@ -175,10 +171,10 @@ bool OrderFlowImpl::isCandidateFlow(app::CandidateFlowState state) const
 void OrderFlowImpl::stopTicketFlows()
 {
     if (orderFlow.isActive()) {
-        advanceOrderFlow(OrderFlowCancelled);
+        applyOrderEvent(app::OrderEvent::Cancelled);
     }
     if (candidateFlow.isActive()) {
-        advanceCandidateFlow(CandidateFlowCancelled);
+        applyCandidateEvent(app::CandidateEvent::Cancelled);
     }
     if (queryOrderTimer) {
         queryOrderTimer->stop();
@@ -211,18 +207,18 @@ void OrderFlowImpl::queryDiffDateTicket(const QString &date)
 
 void OrderFlowImpl::queryDiffDateTicketReply(QNetworkReply *reply)
 {
-    applyCandidateFlowResult(processDiffDateTicketReply(reply));
+    applyCandidateEvent(processDiffDateTicketReply(reply));
 }
 
-app::CandidateFlowState OrderFlowImpl::processDiffDateTicketReply(QNetworkReply *reply)
+app::CandidateEvent OrderFlowImpl::processDiffDateTicketReply(QNetworkReply *reply)
 {
     if (!isCandidateFlow(CandidateFlowWaitingDiffDate)) {
-        return candidateFlow.state();
+        return app::CandidateEvent::None;
     }
     QVariantMap varMap;
     if (owner.replyIsOk(reply, varMap) < 0) {
         cleanupCandidateFailure();
-        return CandidateFlowFailed;
+        return app::CandidateEvent::Failed;
     }
     //qDebug() << varMap;
     SessionData *sd = &this->sessionData;
@@ -231,7 +227,7 @@ app::CandidateFlowState OrderFlowImpl::processDiffDateTicketReply(QNetworkReply 
     if (!status) {
         sd->candidateRunStatus = EGETDIFFDATEDATAFAILED;
         cleanupCandidateFailure();
-        return CandidateFlowFailed;
+        return app::CandidateEvent::Failed;
     }
     QNetworkRequest req = reply->request();
     QUrl url = req.url();
@@ -245,7 +241,7 @@ app::CandidateFlowState OrderFlowImpl::processDiffDateTicketReply(QNetworkReply 
     }
     if (date.isEmpty()) {
         cleanupCandidateFailure();
-        return CandidateFlowFailed;
+        return app::CandidateEvent::Failed;
     }
 
     QVariantMap stationMap = data[_("map")].toMap();
@@ -253,13 +249,13 @@ app::CandidateFlowState OrderFlowImpl::processDiffDateTicketReply(QNetworkReply 
     if (stationMap.isEmpty()) {
         sd->runStatus = EGETDIFFDATEDATAFAILED;
         cleanupCandidateFailure();
-        return CandidateFlowFailed;
+        return app::CandidateEvent::Failed;
     }
     QVariantList resultList = data[_("result")].toList();
     if (resultList.isEmpty()) {
         sd->runStatus = EGETDIFFDATEDATAFAILED;
         cleanupCandidateFailure();
-        return CandidateFlowFailed;
+        return app::CandidateEvent::Failed;
     }
     QVector<QStringList> allTrain;
     TrainInfoParseOptions parseOptions;
@@ -314,17 +310,21 @@ app::CandidateFlowState OrderFlowImpl::processDiffDateTicketReply(QNetworkReply 
     if (!foundDate) {
         owner.logMessage(_("候补日期信息不存在"));
         cleanupCandidateFailure();
-        return CandidateFlowFailed;
+        return app::CandidateEvent::Failed;
     }
-    return allDatesUpdated ? CandidateFlowConfirming : CandidateFlowWaitingDiffDate;
+    return allDatesUpdated ? app::CandidateEvent::Succeeded : app::CandidateEvent::None;
 }
 
 void OrderFlowImpl::checkUser()
 {
-    advanceOrderFlow(OrderFlowCheckingUser);
+    // 一轮下单开始：把这次流程的身份与令牌放进上下文，后面的动作都从这里取。
+    orderContext.clear();
+    orderContext.sessionId = sessionData.getUamtk();
+    orderContext.token = sessionData.submitTicketInfo.repeatSubmitToken;
+    applyOrderEvent(app::OrderEvent::Begin);
 }
 
-app::OrderFlowState OrderFlowImpl::requestCheckUser()
+bool OrderFlowImpl::requestCheckUser()
 {
     QUrl url(QStringLiteral(LOGINCHECKUSER));
     ReqParam param;
@@ -336,18 +336,18 @@ app::OrderFlowState OrderFlowImpl::requestCheckUser()
     owner.post(url, param, &NetHelper::checkUserReply, headers);
     owner.logMessage(_("正在校验登陆状态..."));
     qDebug() << __FUNCTION__;
-    return OrderFlowCheckingUser;
+    return true;
 }
 
 void OrderFlowImpl::checkUserReply(QNetworkReply *reply)
 {
-    applyOrderFlowResult(processCheckUserReply(reply));
+    applyOrderEvent(processCheckUserReply(reply));
 }
 
-app::OrderFlowState OrderFlowImpl::processCheckUserReply(QNetworkReply *reply)
+app::OrderEvent OrderFlowImpl::processCheckUserReply(QNetworkReply *reply)
 {
     if (!isOrderFlow(OrderFlowCheckingUser)) {
-        return orderFlow.state();
+        return app::OrderEvent::None;
     }
     QVariantMap varMap;
     qDebug() << __FUNCTION__;
@@ -362,7 +362,7 @@ app::OrderFlowState OrderFlowImpl::processCheckUserReply(QNetworkReply *reply)
                 owner.getLoginConf();
             }
         }
-        return OrderFlowFailed;
+        return app::OrderEvent::Failed;
     }
 
     //qDebug() << varMap;
@@ -370,7 +370,7 @@ app::OrderFlowState OrderFlowImpl::processCheckUserReply(QNetworkReply *reply)
     if (data.isEmpty()) {
         cleanupOrderFailure();
         qDebug() << "data is empty";
-        return OrderFlowFailed;
+        return app::OrderEvent::Failed;
     }
     bool flag = data[QStringLiteral("flag")].toBool();
     if (!flag) {
@@ -379,34 +379,34 @@ app::OrderFlowState OrderFlowImpl::processCheckUserReply(QNetworkReply *reply)
         owner.logMessage(_("当前登陆状态已失效，需要重新登陆"));
         owner.grabToggleRequested();
         qDebug() << "flag is false";
-        return OrderFlowFailed;
+        return app::OrderEvent::Failed;
     }
 
-    return OrderFlowSubmitting;
+    return app::OrderEvent::Succeeded;
 }
 
-app::OrderFlowState OrderFlowImpl::initDc()
+bool OrderFlowImpl::initDc()
 {
     QUrl url = QStringLiteral(INITDC);
     ReqParam param;
     owner.post(url, param, &NetHelper::initDcReply);
     qDebug() << __FUNCTION__;
-    return OrderFlowInitializing;
+    return true;
 }
 
 void OrderFlowImpl::initDcReply(QNetworkReply *reply)
 {
-    applyOrderFlowResult(processInitDcReply(reply));
+    applyOrderEvent(processInitDcReply(reply));
 }
 
-app::OrderFlowState OrderFlowImpl::processInitDcReply(QNetworkReply *reply)
+app::OrderEvent OrderFlowImpl::processInitDcReply(QNetworkReply *reply)
 {
     if (!isOrderFlow(OrderFlowInitializing)) {
-        return orderFlow.state();
+        return app::OrderEvent::None;
     }
     if (owner.checkReplyOk(reply) < 0) {
         cleanupOrderFailure();
-        return OrderFlowFailed;
+        return app::OrderEvent::Failed;
     }
     QString text = QString::fromUtf8(reply->readAll());
     //qDebug() << text;
@@ -467,14 +467,14 @@ app::OrderFlowState OrderFlowImpl::processInitDcReply(QNetworkReply *reply)
         sd->submitTicketInfo.leftTicketStr.isEmpty()) {
         owner.logMessage(_("下单失败，无法从服务器获取指定的参数！"));
         cleanupOrderFailure();
-        return OrderFlowFailed;
+        return app::OrderEvent::Failed;
     }
-    return OrderFlowCheckingOrder;
+    return app::OrderEvent::Succeeded;
 }
 
 void OrderFlowImpl::handleError()
 {
-    advanceOrderFlow(OrderFlowFailed);
+    applyOrderEvent(app::OrderEvent::Failed);
     cleanupOrderFailure();
 }
 
@@ -490,7 +490,7 @@ void OrderFlowImpl::cleanupOrderFailure()
     owner.resetRefererUrl();
 }
 
-app::OrderFlowState OrderFlowImpl::submitOrderRequest()
+bool OrderFlowImpl::submitOrderRequest()
 {
     QUrl url(QStringLiteral(SUBMITORDERREQUEST));
     ReqParam param;
@@ -514,24 +514,24 @@ app::OrderFlowState OrderFlowImpl::submitOrderRequest()
     //sd->setRunStatus(ESUBMITORDER);
     qDebug() << __FUNCTION__;
     owner.netStatInc(NetHelper::ESUBMIT);
-    return OrderFlowSubmitting;
+    return true;
 }
 
 void OrderFlowImpl::submitOrderRequestReply(QNetworkReply *reply)
 {
-    applyOrderFlowResult(processSubmitOrderRequestReply(reply));
+    applyOrderEvent(processSubmitOrderRequestReply(reply));
 }
 
-app::OrderFlowState OrderFlowImpl::processSubmitOrderRequestReply(QNetworkReply *reply)
+app::OrderEvent OrderFlowImpl::processSubmitOrderRequestReply(QNetworkReply *reply)
 {
     if (!isOrderFlow(OrderFlowSubmitting)) {
-        return orderFlow.state();
+        return app::OrderEvent::None;
     }
     QVariantMap varMap;
     qDebug() << __FUNCTION__;
     if (owner.replyIsOk(reply, varMap) < 0) {
         cleanupOrderFailure();
-        return OrderFlowFailed;
+        return app::OrderEvent::Failed;
     }
     //qDebug() << varMap;
     bool status = varMap[QStringLiteral("status")].toBool();
@@ -544,12 +544,12 @@ app::OrderFlowState OrderFlowImpl::processSubmitOrderRequestReply(QNetworkReply 
             owner.logMessage(QStringLiteral("提交订单失败! 错误描述：%1").arg(messages[0]));
         }
         cleanupOrderFailure();
-        return OrderFlowFailed;
+        return app::OrderEvent::Failed;
     }
-    return OrderFlowInitializing;
+    return app::OrderEvent::Succeeded;
 }
 
-app::OrderFlowState OrderFlowImpl::checkOrderInfo()
+bool OrderFlowImpl::checkOrderInfo()
 {
     QUrl url(QStringLiteral(CHECKORDERINFO));
     ReqParam param;
@@ -570,23 +570,23 @@ app::OrderFlowState OrderFlowImpl::checkOrderInfo()
     owner.logMessage(_("正在校验订单..."));
     //qDebug() << param.get();
     qDebug() << __FUNCTION__;
-    return OrderFlowCheckingOrder;
+    return true;
 }
 
 void OrderFlowImpl::checkOrderInfoReply(QNetworkReply *reply)
 {
-    applyOrderFlowResult(processCheckOrderInfoReply(reply));
+    applyOrderEvent(processCheckOrderInfoReply(reply));
 }
 
-app::OrderFlowState OrderFlowImpl::processCheckOrderInfoReply(QNetworkReply *reply)
+app::OrderEvent OrderFlowImpl::processCheckOrderInfoReply(QNetworkReply *reply)
 {
     if (!isOrderFlow(OrderFlowCheckingOrder)) {
-        return orderFlow.state();
+        return app::OrderEvent::None;
     }
     QVariantMap varMap;
     if (owner.replyIsOk(reply, varMap) < 0) {
         cleanupOrderFailure();
-        return OrderFlowFailed;
+        return app::OrderEvent::Failed;
     }
     //qDebug() << varMap;
     bool status = varMap[QStringLiteral("status")].toBool();
@@ -596,7 +596,7 @@ app::OrderFlowState OrderFlowImpl::processCheckOrderInfoReply(QNetworkReply *rep
             owner.logMessage(QStringLiteral("出票失败! 错误描述：%1").arg(messages[0]));
         }
         cleanupOrderFailure();
-        return OrderFlowFailed;
+        return app::OrderEvent::Failed;
     }
     QVariantMap data = varMap[QStringLiteral("data")].toMap();
     bool submitStatus = data[QStringLiteral("submitStatus")].toBool();
@@ -622,7 +622,7 @@ app::OrderFlowState OrderFlowImpl::processCheckOrderInfoReply(QNetworkReply *rep
             owner.getLoginConf();
         }
         cleanupOrderFailure();
-        return OrderFlowFailed;
+        return app::OrderEvent::Failed;
     }
     owner.logMessage(_("订单校验完成"));
     //int intervalTime = data[QStringLiteral("ifShowPassCodeTime")].toInt();
@@ -632,12 +632,12 @@ app::OrderFlowState OrderFlowImpl::processCheckOrderInfoReply(QNetworkReply *rep
     isCanChooseMid = data[QStringLiteral("isCanChooseMid")].toString() == "Y";
     SessionData *sd = &this->sessionData;
     if (sd->submitTicketInfo.isAsync) {
-        return OrderFlowCheckingQueue;
+        return app::OrderEvent::Succeeded;
     }
-    return OrderFlowConfirming;
+    return app::OrderEvent::ReadyToConfirm;
 }
 
-app::OrderFlowState OrderFlowImpl::getQueueCount()
+bool OrderFlowImpl::getQueueCount()
 {
     QUrl url(QStringLiteral(GETQUEUECOUNT));
     ReqParam param;
@@ -662,23 +662,23 @@ app::OrderFlowState OrderFlowImpl::getQueueCount()
     owner.post(url, param, &NetHelper::getQueueCountReply);
     owner.logMessage(_("正在获取实时余票及排队信息..."));
     qDebug() << __FUNCTION__;
-    return OrderFlowCheckingQueue;
+    return true;
 }
 
 void OrderFlowImpl::getQueueCountReply(QNetworkReply *reply)
 {
-    applyOrderFlowResult(processGetQueueCountReply(reply));
+    applyOrderEvent(processGetQueueCountReply(reply));
 }
 
-app::OrderFlowState OrderFlowImpl::processGetQueueCountReply(QNetworkReply *reply)
+app::OrderEvent OrderFlowImpl::processGetQueueCountReply(QNetworkReply *reply)
 {
     if (!isOrderFlow(OrderFlowCheckingQueue)) {
-        return orderFlow.state();
+        return app::OrderEvent::None;
     }
     QVariantMap varMap;
     if (owner.replyIsOk(reply, varMap) < 0) {
         cleanupOrderFailure();
-        return OrderFlowFailed;
+        return app::OrderEvent::Failed;
     }
     //qDebug() << varMap;
     bool status = varMap[QStringLiteral("status")].toBool();
@@ -688,7 +688,7 @@ app::OrderFlowState OrderFlowImpl::processGetQueueCountReply(QNetworkReply *repl
             owner.logMessage(QStringLiteral("出票失败! 错误描述：%1").arg(messages[0]));
         }
         cleanupOrderFailure();
-        return OrderFlowFailed;
+        return app::OrderEvent::Failed;
     }
     QVariantMap data = varMap[QStringLiteral("data")].toMap();
     bool isRelogin = data[QStringLiteral("isRelogin")].toBool();
@@ -697,7 +697,7 @@ app::OrderFlowState OrderFlowImpl::processGetQueueCountReply(QNetworkReply *repl
         owner.grabToggleRequested();
         owner.getLoginConf();
         cleanupOrderFailure();
-        return OrderFlowFailed;
+        return app::OrderEvent::Failed;
     }
     QStringList ticketList = data[_("ticket")].toString().split(',');
     QString disp;
@@ -740,13 +740,13 @@ app::OrderFlowState OrderFlowImpl::processGetQueueCountReply(QNetworkReply *repl
                                   .arg(sd->submitTicketInfo.trainCode)
                                   .arg(configData.grabSetting.frozenSeconds));
         cleanupOrderFailure();
-        return OrderFlowFailed;
+        return app::OrderEvent::Failed;
     }
     int countT = data[_("countT")].toInt();
     if (countT > 0) {
         owner.logMessage(_("目前排队人数%1人").arg(countT));
     }
-    return OrderFlowConfirming;
+    return app::OrderEvent::Succeeded;
 }
 
 QString OrderFlowImpl::getCommitSeatStr()
@@ -850,7 +850,7 @@ QString OrderFlowImpl::getCommitBedStr()
     return bedStr;
 }
 
-app::OrderFlowState OrderFlowImpl::confirmSingle()
+bool OrderFlowImpl::confirmSingle()
 {
     QUrl url(QStringLiteral(CONFIRMSINGLEFORQUEUE));
     ReqParam param;
@@ -875,24 +875,24 @@ app::OrderFlowState OrderFlowImpl::confirmSingle()
     owner.post(url, param, &NetHelper::confirmSingleReply);
     owner.logMessage(_("正在确认订单..."));
     qDebug() << __FUNCTION__;
-    return OrderFlowConfirming;
+    return true;
 }
 
 void OrderFlowImpl::confirmSingleReply(QNetworkReply *reply)
 {
-    applyOrderFlowResult(processConfirmSingleReply(reply));
+    applyOrderEvent(processConfirmSingleReply(reply));
 }
 
-app::OrderFlowState OrderFlowImpl::processConfirmSingleReply(QNetworkReply *reply)
+app::OrderEvent OrderFlowImpl::processConfirmSingleReply(QNetworkReply *reply)
 {
     if (!isOrderFlow(OrderFlowConfirming)) {
-        return orderFlow.state();
+        return app::OrderEvent::None;
     }
     QVariantMap varMap;
     SessionData *sd = &this->sessionData;
     if (owner.replyIsOk(reply, varMap) < 0) {
         cleanupOrderFailure();
-        return OrderFlowFailed;
+        return app::OrderEvent::Failed;
     }
     //qDebug() << varMap;
     bool status = varMap[_("status")].toBool();
@@ -902,7 +902,7 @@ app::OrderFlowState OrderFlowImpl::processConfirmSingleReply(QNetworkReply *repl
                                   .arg(sd->submitTicketInfo.trainCode)
                                   .arg(configData.grabSetting.frozenSeconds));
         cleanupOrderFailure();
-        return OrderFlowFailed;
+        return app::OrderEvent::Failed;
     }
     QVariantMap data = varMap[_("data")].toMap();
     bool submitStatus = data[_("submitStatus")].toBool();
@@ -916,14 +916,14 @@ app::OrderFlowState OrderFlowImpl::processConfirmSingleReply(QNetworkReply *repl
                                   .arg(sd->submitTicketInfo.trainCode)
                                   .arg(configData.grabSetting.frozenSeconds));
         cleanupOrderFailure();
-        return OrderFlowFailed;
+        return app::OrderEvent::Failed;
     }
     owner.logMessage(_("出票成功! 为避免订单超时取消，请您尽快完成支付"));
     //sessionData.submitTicketInfo.submitSuccess = true;
-    return OrderFlowSucceeded;
+    return app::OrderEvent::Completed;
 }
 
-app::OrderFlowState OrderFlowImpl::confirmSingleForQueue()
+bool OrderFlowImpl::confirmSingleForQueue()
 {
     QUrl url(QStringLiteral(CONFIRMSINGLEFORQUEUE));
     ReqParam param;
@@ -950,24 +950,24 @@ app::OrderFlowState OrderFlowImpl::confirmSingleForQueue()
     owner.logMessage(_("正在确认订单..."));
     //qDebug() << param.get();
     qDebug() << __FUNCTION__;
-    return OrderFlowConfirming;
+    return true;
 }
 
 void OrderFlowImpl::confirmSingleForQueueReply(QNetworkReply *reply)
 {
-    applyOrderFlowResult(processConfirmSingleForQueueReply(reply));
+    applyOrderEvent(processConfirmSingleForQueueReply(reply));
 }
 
-app::OrderFlowState OrderFlowImpl::processConfirmSingleForQueueReply(QNetworkReply *reply)
+app::OrderEvent OrderFlowImpl::processConfirmSingleForQueueReply(QNetworkReply *reply)
 {
     if (!isOrderFlow(OrderFlowConfirming)) {
-        return orderFlow.state();
+        return app::OrderEvent::None;
     }
     QVariantMap varMap;
     SessionData *sd = &this->sessionData;
     if (owner.replyIsOk(reply, varMap) < 0) {
         cleanupOrderFailure();
-        return OrderFlowFailed;
+        return app::OrderEvent::Failed;
     }
     //qDebug() << varMap;
     bool status = varMap[_("status")].toBool();
@@ -977,7 +977,7 @@ app::OrderFlowState OrderFlowImpl::processConfirmSingleForQueueReply(QNetworkRep
                                   .arg(sd->submitTicketInfo.trainCode)
                                   .arg(configData.grabSetting.frozenSeconds));
         cleanupOrderFailure();
-        return OrderFlowFailed;
+        return app::OrderEvent::Failed;
     }
     QVariantMap data = varMap[_("data")].toMap();
     bool submitStatus = data[_("submitStatus")].toBool();
@@ -988,19 +988,19 @@ app::OrderFlowState OrderFlowImpl::processConfirmSingleForQueueReply(QNetworkRep
                                   .arg(sd->submitTicketInfo.trainCode)
                                   .arg(configData.grabSetting.frozenSeconds));
         cleanupOrderFailure();
-        return OrderFlowFailed;
+        return app::OrderEvent::Failed;
     }
     bool isAsync = data[_("isAsync")].toBool();
     if (isAsync) {
-        return OrderFlowWaitingQueue;
+        return app::OrderEvent::Succeeded;
     } else {
         owner.logMessage(_("出票成功! 为避免订单超时取消，请您尽快完成支付"));
         //sessionData.submitTicketInfo.submitSuccess = true;
-        return OrderFlowSucceeded;
+        return app::OrderEvent::Completed;
     }
 }
 
-app::OrderFlowState OrderFlowImpl::startOrderWaitingQueue()
+bool OrderFlowImpl::startOrderWaitingQueue()
 {
     if (!queryOrderTimer) {
         queryOrderTimer = new QTimer;
@@ -1010,7 +1010,7 @@ app::OrderFlowState OrderFlowImpl::startOrderWaitingQueue()
         orderWaitTime = 1;
         nextRequestOrderStatusTime = 1;
     }
-    return OrderFlowWaitingQueue;
+    return true;
 }
 
 void OrderFlowImpl::displayWaitTime()
@@ -1038,7 +1038,7 @@ void OrderFlowImpl::displayWaitTime()
                 delete queryOrderTimer;
                 queryOrderTimer = nullptr;
             }
-            applyOrderFlowResult(resultOrderForDcQueue());
+            handleWaitTimeout();
         }
     } else if (orderWaitTime <= 30 * 60) {
         owner.logMessage(_("12306系统正在处理中，最新预估等待时间%1，请耐心等待...").arg(waitMinStr));
@@ -1084,15 +1084,15 @@ void OrderFlowImpl::queryOderWaitTimeReply(QNetworkReply *reply)
     }
 }
 
-app::OrderFlowState OrderFlowImpl::resultOrderForDcQueue()
+void OrderFlowImpl::handleWaitTimeout()
 {
     if (!isOrderFlow(OrderFlowWaitingQueue)) {
-        return orderFlow.state();
+        return;
     }
     SessionData *sd = &this->sessionData;
 
     if (orderWaitTime == -1 || orderWaitTime == -100) {
-        return OrderFlowCheckingResult;
+        applyOrderEvent(app::OrderEvent::Succeeded);
     } else if (orderWaitTime == -2){
         //int errorCode = waitOrderInfo[_("errorCode")].toInt();
         QString msg = waitOrderInfo[_("msg")].toString();
@@ -1104,44 +1104,44 @@ app::OrderFlowState OrderFlowImpl::resultOrderForDcQueue()
                                   .arg(sd->submitTicketInfo.trainCode)
                                   .arg(configData.grabSetting.frozenSeconds));
         cleanupOrderFailure();
-        return OrderFlowFailed;
+        applyOrderEvent(app::OrderEvent::Failed);
     } else if (orderWaitTime == -3) {
         owner.logMessage(_("哎呀,订票失败! 订单已撤销"));
         mayFrozenCurrentTrain(_("无法提交订单，把%1加入冻结列表%2秒")
                                   .arg(sd->submitTicketInfo.trainCode)
                                   .arg(configData.grabSetting.frozenSeconds));
         cleanupOrderFailure();
-        return OrderFlowFailed;
+        applyOrderEvent(app::OrderEvent::Failed);
     } else {
         // Redirect to BASEURL PUBLICNAME "view/train_order.html?type=1&random=" + new Date().getTime()
     }
-    return orderFlow.state();
+    return;
 }
 
-app::OrderFlowState OrderFlowImpl::requestOrderResult()
+bool OrderFlowImpl::requestOrderResult()
 {
     QUrl url(_(RESULTORDERFORDCQUEUE));
     ReqParam param;
     QString orderId = waitOrderInfo[_("orderId")].toString();
     param.put(_("orderSequence_no"), orderId);
     owner.post(url, param, &NetHelper::resultOrderForDcQueueReply);
-    return OrderFlowCheckingResult;
+    return true;
 }
 
 void OrderFlowImpl::resultOrderForDcQueueReply(QNetworkReply *reply)
 {
-    applyOrderFlowResult(processResultOrderForDcQueueReply(reply));
+    applyOrderEvent(processResultOrderForDcQueueReply(reply));
 }
 
-app::OrderFlowState OrderFlowImpl::processResultOrderForDcQueueReply(QNetworkReply *reply)
+app::OrderEvent OrderFlowImpl::processResultOrderForDcQueueReply(QNetworkReply *reply)
 {
     if (!isOrderFlow(OrderFlowCheckingResult)) {
-        return orderFlow.state();
+        return app::OrderEvent::None;
     }
     QVariantMap varMap;
     if (owner.replyIsOk(reply, varMap) < 0) {
         cleanupOrderFailure();
-        return OrderFlowFailed;
+        return app::OrderEvent::Failed;
     }
     //qDebug() << varMap;
     bool status = varMap[_("status")].toBool();
@@ -1160,19 +1160,19 @@ app::OrderFlowState OrderFlowImpl::processResultOrderForDcQueueReply(QNetworkRep
                                   .arg(sessionData.submitTicketInfo.trainCode)
                                   .arg(configData.grabSetting.frozenSeconds));
         cleanupOrderFailure();
-        return OrderFlowFailed;
+        return app::OrderEvent::Failed;
     }
     bool submitStatus = data[_("submitStatus")].toBool();
     if (!submitStatus) {
         owner.logMessage(_("出票失败"));
         cleanupOrderFailure();
-        return OrderFlowFailed;
+        return app::OrderEvent::Failed;
     }
     QString orderId = waitOrderInfo[_("orderId")].toString();
     owner.logMessage(_("出票成功! 订单号：%1, 为避免订单超时取消，请您尽快完成支付")
                         .arg(orderId));
     //sessionData.submitTicketInfo.submitSuccess = true;
-    return OrderFlowSucceeded;
+    return app::OrderEvent::Completed;
 }
 
 void OrderFlowImpl::mayFrozenCurrentTrain(const QString &dispMsg)
@@ -1186,7 +1186,7 @@ void OrderFlowImpl::mayFrozenCurrentTrain(const QString &dispMsg)
     }
 }
 
-app::OrderFlowState OrderFlowImpl::completeOrderSuccess()
+bool OrderFlowImpl::completeOrderSuccess()
 {
     //sessionData.runStatus = EIDLE;
     // 结束任务
@@ -1220,7 +1220,7 @@ app::OrderFlowState OrderFlowImpl::completeOrderSuccess()
     } else {
         owner.resetRefererUrl();
     }
-    return OrderFlowSucceeded;
+    return true;
 }
 
 void OrderFlowImpl::showCandidateWarn(const QString &face_check_code, bool is_show_qrcode)
@@ -1270,15 +1270,15 @@ void OrderFlowImpl::candidateEntry(const struct CandidateDateInfo &dInfo)
     }
     SessionData *sd = &this->sessionData;
 
+    // 每次进入候补流程都从干净的上下文开始，避免上一轮的 reserve_no 残留。
+    candidateContext.clear();
+
     if (sd->candidateInfo.diffDateTrain.isEmpty()) {
         if (dInfo.train.isEmpty() || dInfo.train[0].seatType.isEmpty()) {
             return;
         }
-        const app::CandidateFlowState currentState = candidateFlow.state();
-        candidateFlow.setTransitionHandler(
-            currentState, CandidateFlowCheckingFace,
-            [this, dInfo] { return chechFace(dInfo); });
-        advanceCandidateFlow(CandidateFlowCheckingFace);
+        candidateContext.setValue(_("candidateDate"), QVariant::fromValue(dInfo));
+        applyCandidateEvent(app::CandidateEvent::Begin);
     } else {
         for (auto &d : sd->candidateInfo.diffDateTrain) {
             if (d.date == dInfo.date) {
@@ -1289,14 +1289,15 @@ void OrderFlowImpl::candidateEntry(const struct CandidateDateInfo &dInfo)
                 }
             }
         }
-        advanceCandidateFlow(CandidateFlowConfirming);
+        applyCandidateEvent(app::CandidateEvent::Resume);
     }
 }
 
-app::CandidateFlowState OrderFlowImpl::chechFace(const struct CandidateDateInfo &dInfo)
+bool OrderFlowImpl::chechFace()
 {
+    const CandidateDateInfo dInfo = candidateContext.value<CandidateDateInfo>(_("candidateDate"));
     if (dInfo.train.isEmpty() || dInfo.train[0].seatType.isEmpty()) {
-        return CandidateFlowFailed;
+        return false;
     }
     QUrl url(_(CHECHFACE));
     ReqParam param;
@@ -1325,23 +1326,23 @@ app::CandidateFlowState OrderFlowImpl::chechFace(const struct CandidateDateInfo 
         owner.post(url, param, &NetHelper::checkFaceReply, headers);
         owner.netStatInc(NetHelper::ECANDIDATE);
     }
-    return CandidateFlowCheckingFace;
+    return true;
 }
 
 void OrderFlowImpl::checkFaceReply(QNetworkReply *reply)
 {
-    applyCandidateFlowResult(processCheckFaceReply(reply));
+    applyCandidateEvent(processCheckFaceReply(reply));
 }
 
-app::CandidateFlowState OrderFlowImpl::processCheckFaceReply(QNetworkReply *reply)
+app::CandidateEvent OrderFlowImpl::processCheckFaceReply(QNetworkReply *reply)
 {
     if (!isCandidateFlow(CandidateFlowCheckingFace)) {
-        return candidateFlow.state();
+        return app::CandidateEvent::None;
     }
     QVariantMap varMap;
     if (owner.replyIsOk(reply, varMap) < 0) {
         cleanupCandidateFailure();
-        return CandidateFlowFailed;
+        return app::CandidateEvent::Failed;
     }
     //qDebug() << varMap;
 
@@ -1354,17 +1355,17 @@ app::CandidateFlowState OrderFlowImpl::processCheckFaceReply(QNetworkReply *repl
         SessionData *sd = &this->sessionData;
         if (m.startsWith(_("目前您已有待支付的候补订单"))) {
             if (configData.candidateSetting.onlyCandidate) {
-                return CandidateFlowSucceeded;
+                return app::CandidateEvent::ExistingOrder;
             } else {
                 configData.candidateSetting.isCandidate = false;
                 owner.candidateDialogCloseRequested();
                 sd->setRunStatus(EGRABTICKET);
                 sd->candidateRunStatus = EIDLE;
-                return CandidateFlowFailed;
+                return app::CandidateEvent::Failed;
             }
         }
         cleanupCandidateFailure();
-        return CandidateFlowFailed;
+        return app::CandidateEvent::Failed;
     }
     QVariantMap data = varMap[_("data")].toMap();
     bool login_flag = data[_("login_flag")].toBool();
@@ -1378,9 +1379,9 @@ app::CandidateFlowState OrderFlowImpl::processCheckFaceReply(QNetworkReply *repl
             owner.logMessage(_("候补下单时遇到错误: 人证核验未通过"));
             QStringList messages = varMap[_("messages")].toStringList();
             qDebug() << messages;
-            return CandidateFlowFailed;
+            return app::CandidateEvent::Failed;
         } else {
-            return CandidateFlowSubmitting;
+            return app::CandidateEvent::Succeeded;
         }
     } else {
         cleanupCandidateFailure();
@@ -1390,12 +1391,12 @@ app::CandidateFlowState OrderFlowImpl::processCheckFaceReply(QNetworkReply *repl
         owner.getLoginConf();
         QStringList messages = varMap[_("messages")].toStringList();
         qDebug() << messages;
-        return CandidateFlowFailed;
+        return app::CandidateEvent::Failed;
     }
-    return candidateFlow.state();
+    return app::CandidateEvent::None;
 }
 
-app::CandidateFlowState OrderFlowImpl::submitCandidateOrderRequest()
+bool OrderFlowImpl::submitCandidateOrderRequest()
 {
     QUrl url(_(SUBMITCANDIDATEORDERQUEST));
     ReqParam param;
@@ -1403,62 +1404,62 @@ app::CandidateFlowState OrderFlowImpl::submitCandidateOrderRequest()
     param.put(_("secretList"), sessionData.candidateInfo.submitSecretStr);
     param.put(_("_json_att"), _(""));
     owner.post(url, param, &NetHelper::submitCandidateOrderRequestReply);
-    return CandidateFlowSubmitting;
+    return true;
 }
 
 void OrderFlowImpl::submitCandidateOrderRequestReply(QNetworkReply *reply)
 {
-    applyCandidateFlowResult(processSubmitCandidateOrderRequestReply(reply));
+    applyCandidateEvent(processSubmitCandidateOrderRequestReply(reply));
 }
 
-app::CandidateFlowState OrderFlowImpl::processSubmitCandidateOrderRequestReply(QNetworkReply *reply)
+app::CandidateEvent OrderFlowImpl::processSubmitCandidateOrderRequestReply(QNetworkReply *reply)
 {
     if (!isCandidateFlow(CandidateFlowSubmitting)) {
-        return candidateFlow.state();
+        return app::CandidateEvent::None;
     }
     QVariantMap varMap;
     if (owner.replyIsOk(reply, varMap) < 0) {
         cleanupCandidateFailure();
-        return CandidateFlowFailed;
+        return app::CandidateEvent::Failed;
     }
     //qDebug() << varMap;
 
     QVariantMap data = varMap[_("data")].toMap();
     bool flag = data[_("flag")].toBool();
     if (flag) {
-        return CandidateFlowInitializingPassengers;
+        return app::CandidateEvent::Succeeded;
     } else {
         QString face_check_code = data[_("face_check_code")].toString();
         bool is_show_qrcode = data[_("is_show_qrcode")].toBool();
         showCandidateWarn(face_check_code, is_show_qrcode);
         cleanupCandidateFailure();
-        return CandidateFlowFailed;
+        return app::CandidateEvent::Failed;
     }
 }
 
-app::CandidateFlowState OrderFlowImpl::passengerInitApi()
+bool OrderFlowImpl::passengerInitApi()
 {
     QUrl url(_(PASSENGERINITAPI));
     ReqParam param;
 
     owner.post(url, param, &NetHelper::passengerInitApiReply);
-    return CandidateFlowInitializingPassengers;
+    return true;
 }
 
 void OrderFlowImpl::passengerInitApiReply(QNetworkReply *reply)
 {
-    applyCandidateFlowResult(processPassengerInitApiReply(reply));
+    applyCandidateEvent(processPassengerInitApiReply(reply));
 }
 
-app::CandidateFlowState OrderFlowImpl::processPassengerInitApiReply(QNetworkReply *reply)
+app::CandidateEvent OrderFlowImpl::processPassengerInitApiReply(QNetworkReply *reply)
 {
     if (!isCandidateFlow(CandidateFlowInitializingPassengers)) {
-        return candidateFlow.state();
+        return app::CandidateEvent::None;
     }
     QVariantMap varMap;
     if (owner.replyIsOk(reply, varMap) < 0) {
         cleanupCandidateFailure();
-        return CandidateFlowFailed;
+        return app::CandidateEvent::Failed;
     }
     //qDebug() << varMap;
 
@@ -1468,7 +1469,7 @@ app::CandidateFlowState OrderFlowImpl::processPassengerInitApiReply(QNetworkRepl
     if (jzdhDiffSelect.isEmpty()) {
         owner.logMessage(_("服务器没有返回候补截止时间！"));
         cleanupCandidateFailure();
-        return CandidateFlowFailed;
+        return app::CandidateEvent::Failed;
     }
     int endCandidateMinutes = configData.candidateSetting.selectedEndCandidateMinutes;
     QVector<int> t(jzdhDiffSelect.size(), 0);
@@ -1511,37 +1512,37 @@ app::CandidateFlowState OrderFlowImpl::processPassengerInitApiReply(QNetworkRepl
         owner.logMessage(_("已选择最接近的可用候补截止时间: %1").arg(m[s]));
         configData.candidateSetting.selectedEndCandidateMinutes =
             jzdhDiffSelect[s].toInt();
-        return CandidateFlowCheckingQueue;
+        return app::CandidateEvent::Succeeded;
     } else {
         owner.logMessage(_("无可选截止时间，候补流程提前结束！"));
         cleanupCandidateFailure();
-        return CandidateFlowFailed;
+        return app::CandidateEvent::Failed;
     }
 }
 
-app::CandidateFlowState OrderFlowImpl::getCandidateQueueNum()
+bool OrderFlowImpl::getCandidateQueueNum()
 {
     QUrl url(_(CANDIDATEGETQUEUECOUNT));
     ReqParam param;
 
     owner.post(url, param, &NetHelper::getCandidateQueueNumReply);
-    return CandidateFlowCheckingQueue;
+    return true;
 }
 
 void OrderFlowImpl::getCandidateQueueNumReply(QNetworkReply *reply)
 {
-    applyCandidateFlowResult(processGetCandidateQueueNumReply(reply));
+    applyCandidateEvent(processGetCandidateQueueNumReply(reply));
 }
 
-app::CandidateFlowState OrderFlowImpl::processGetCandidateQueueNumReply(QNetworkReply *reply)
+app::CandidateEvent OrderFlowImpl::processGetCandidateQueueNumReply(QNetworkReply *reply)
 {
     if (!isCandidateFlow(CandidateFlowCheckingQueue)) {
-        return candidateFlow.state();
+        return app::CandidateEvent::None;
     }
     QVariantMap varMap;
     if (owner.replyIsOk(reply, varMap) < 0) {
         cleanupCandidateFailure();
-        return CandidateFlowFailed;
+        return app::CandidateEvent::Failed;
     }
     //qDebug() << varMap;
 
@@ -1580,7 +1581,7 @@ app::CandidateFlowState OrderFlowImpl::processGetCandidateQueueNumReply(QNetwork
         }
     }
     if (!hasExtraDate) {
-        return CandidateFlowConfirming;
+        return app::CandidateEvent::Succeeded;
     } else {
         pendingCandidateDates.clear();
         struct CandidateDateInfo dInfo;
@@ -1595,18 +1596,18 @@ app::CandidateFlowState OrderFlowImpl::processGetCandidateQueueNumReply(QNetwork
             sd->candidateInfo.diffDateTrain.append(dInfo);
             pendingCandidateDates.append(extraDate2);
         }
-        return CandidateFlowWaitingDiffDate;
+        return app::CandidateEvent::DiffDateRequired;
     }
 }
 
-app::CandidateFlowState OrderFlowImpl::startCandidateDiffDateQueries()
+bool OrderFlowImpl::startCandidateDiffDateQueries()
 {
     for (const QString &date : pendingCandidateDates) {
         queryDiffDateTicket(date);
     }
     pendingCandidateDates.clear();
     sessionData.candidateRunStatus = EWAITDIFFDATEDATA;
-    return CandidateFlowWaitingDiffDate;
+    return true;
 }
 
 QString OrderFlowImpl::generateCandidateTicketInfo()
@@ -1647,7 +1648,7 @@ QString OrderFlowImpl::generateCandidateTicketInfo()
     return secretList;
 }
 
-app::CandidateFlowState OrderFlowImpl::confirmHB()
+bool OrderFlowImpl::confirmHB()
 {
     QUrl url(_(CONFIRMHB));
     ReqParam param;
@@ -1764,23 +1765,23 @@ app::CandidateFlowState OrderFlowImpl::confirmHB()
     param.put(_("add_train_seat_type_code"), seatType);
     qDebug() << param.get();
     owner.post(url, param, &NetHelper::confirmHBReply);
-    return CandidateFlowConfirming;
+    return true;
 }
 
 void OrderFlowImpl::confirmHBReply(QNetworkReply *reply)
 {
-    applyCandidateFlowResult(processConfirmHBReply(reply));
+    applyCandidateEvent(processConfirmHBReply(reply));
 }
 
-app::CandidateFlowState OrderFlowImpl::processConfirmHBReply(QNetworkReply *reply)
+app::CandidateEvent OrderFlowImpl::processConfirmHBReply(QNetworkReply *reply)
 {
     if (!isCandidateFlow(CandidateFlowConfirming)) {
-        return candidateFlow.state();
+        return app::CandidateEvent::None;
     }
     QVariantMap varMap;
     if (owner.replyIsOk(reply, varMap) < 0) {
         cleanupCandidateFailure();
-        return CandidateFlowFailed;
+        return app::CandidateEvent::Failed;
     }
     qDebug() << __FUNCTION__;
     //qDebug() << varMap;
@@ -1792,13 +1793,13 @@ app::CandidateFlowState OrderFlowImpl::processConfirmHBReply(QNetworkReply *repl
             owner.logMessage(messages[0]);
         }
         cleanupCandidateFailure();
-        return CandidateFlowFailed;
+        return app::CandidateEvent::Failed;
     }
     QVariantMap data = varMap[_("data")].toMap();
     if (data.isEmpty()) {
         owner.logMessage(_("系统忙，请稍后再试！"));
         cleanupCandidateFailure();
-        return CandidateFlowFailed;
+        return app::CandidateEvent::Failed;
     }
     QString msg = data[_("msg")].toString();
     if (!msg.isEmpty()) {
@@ -1808,13 +1809,13 @@ app::CandidateFlowState OrderFlowImpl::processConfirmHBReply(QNetworkReply *repl
     bool flag = data[_("flag")].toBool();
     if (isAsync) {
         if (flag) {
-            return CandidateFlowWaitingQueue;
+            return app::CandidateEvent::Succeeded;
         } else {
             if (!msg.isEmpty()) {
                 owner.logMessage(msg);
             }
             cleanupCandidateFailure();
-            return CandidateFlowFailed;
+            return app::CandidateEvent::Failed;
         }
     } else {
         if (flag) {
@@ -1825,34 +1826,34 @@ app::CandidateFlowState OrderFlowImpl::processConfirmHBReply(QNetworkReply *repl
             }
         }
         cleanupCandidateFailure();
-        return CandidateFlowFailed;
+        return app::CandidateEvent::Failed;
     }
-    return candidateFlow.state();
+    return app::CandidateEvent::None;
 }
 
-app::CandidateFlowState OrderFlowImpl::requestCandidateQueue()
+bool OrderFlowImpl::requestCandidateQueue()
 {
     QUrl url(_(CANDIDATEQUERYQUEUE));
     ReqParam param;
 
     owner.post(url, param, &NetHelper::candidateQueryQueueReply);
-    return CandidateFlowWaitingQueue;
+    return true;
 }
 
 void OrderFlowImpl::candidateQueryQueueReply(QNetworkReply *reply)
 {
-    applyCandidateFlowResult(processCandidateQueryQueueReply(reply));
+    applyCandidateEvent(processCandidateQueryQueueReply(reply));
 }
 
-app::CandidateFlowState OrderFlowImpl::processCandidateQueryQueueReply(QNetworkReply *reply)
+app::CandidateEvent OrderFlowImpl::processCandidateQueryQueueReply(QNetworkReply *reply)
 {
     if (!isCandidateFlow(CandidateFlowWaitingQueue)) {
-        return candidateFlow.state();
+        return app::CandidateEvent::None;
     }
     QVariantMap varMap;
     if (owner.replyIsOk(reply, varMap) < 0) {
         cleanupCandidateFailure();
-        return CandidateFlowFailed;
+        return app::CandidateEvent::Failed;
     }
     qDebug() << __FUNCTION__;
     //qDebug() << varMap;
@@ -1861,7 +1862,7 @@ app::CandidateFlowState OrderFlowImpl::processCandidateQueryQueueReply(QNetworkR
     if (data.isEmpty()) {
         owner.logMessage(_("系统忙，请稍后再试！"));
         cleanupCandidateFailure();
-        return CandidateFlowFailed;
+        return app::CandidateEvent::Failed;
     }
     int status = data[_("status")].toInt();
     QString msg = data[_("msg")].toString();
@@ -1870,7 +1871,7 @@ app::CandidateFlowState OrderFlowImpl::processCandidateQueryQueueReply(QNetworkR
     }
     bool isAsync = data[_("isAsync")].toBool();
     bool flag = data[_("flag")].toBool();
-    app::CandidateFlowState nextState = candidateFlow.state();
+    app::CandidateEvent event = app::CandidateEvent::None;
     if (isAsync) {
         if (flag) {
             if (status == 1) {
@@ -1879,14 +1880,17 @@ app::CandidateFlowState OrderFlowImpl::processCandidateQueryQueueReply(QNetworkR
                     queryCandidateTimer->stop();
                 }
                 QString reserve_no = data[_("reserve_no")].toString();
-                nextState = prepareCandidateSuccess(reserve_no);
+                if (!prepareCandidateSuccess(reserve_no)) {
+                    return app::CandidateEvent::Failed;
+                }
+                event = app::CandidateEvent::Completed;
             } else if (status == -1) {
                 owner.logMessage(!msg.isEmpty() ? msg : _("排队失败！"));
                 cleanupCandidateFailure();
                 if (queryCandidateTimer) {
                     queryCandidateTimer->stop();
                 }
-                return CandidateFlowFailed;
+                return app::CandidateEvent::Failed;
             } else {
                 int waitTime = data[_("waitTime")].toInt();
                 int mins = waitTime / 60;
@@ -1897,7 +1901,7 @@ app::CandidateFlowState OrderFlowImpl::processCandidateQueryQueueReply(QNetworkR
                 if (!queryCandidateTimer) {
                     queryCandidateTimer = new QTimer;
                     QObject::connect(queryCandidateTimer, &QTimer::timeout, &owner, [=] {
-                        advanceCandidateFlow(CandidateFlowWaitingQueue);
+                        applyCandidateEvent(app::CandidateEvent::Retry);
                     });
                 }
                 queryCandidateTimer->setInterval(mins > 0 ? 10000 : 1000);
@@ -1909,26 +1913,29 @@ app::CandidateFlowState OrderFlowImpl::processCandidateQueryQueueReply(QNetworkR
             if (queryCandidateTimer) {
                 queryCandidateTimer->stop();
             }
-            return CandidateFlowFailed;
+            return app::CandidateEvent::Failed;
         }
     } else {
         if (flag) {
             // htmlHref.lineUpPayConfirm
             QString reserve_no = data[_("reserve_no")].toString();
-            nextState = prepareCandidateSuccess(reserve_no);
+            if (!prepareCandidateSuccess(reserve_no)) {
+                return app::CandidateEvent::Failed;
+            }
+            event = app::CandidateEvent::Completed;
         } else {
             owner.logMessage(!msg.isEmpty() ? msg : _("系统错误"));
             cleanupCandidateFailure();
             if (queryCandidateTimer) {
                 queryCandidateTimer->stop();
             }
-            return CandidateFlowFailed;
+            return app::CandidateEvent::Failed;
         }
         if (queryCandidateTimer) {
             queryCandidateTimer->stop();
         }
     }
-    return nextState;
+    return event;
 }
 
 void OrderFlowImpl::sendMail()
@@ -2038,24 +2045,26 @@ void OrderFlowImpl::sendCandidateMail()
     }
 }
 
-app::CandidateFlowState OrderFlowImpl::prepareCandidateSuccess(const QString &reserve_no)
+bool OrderFlowImpl::prepareCandidateSuccess(const QString &reserve_no)
 {
-    const app::CandidateFlowState currentState = candidateFlow.state();
-    candidateFlow.setTransitionHandler(
-        currentState, CandidateFlowSucceeded,
-        [this, reserve_no] { return completeCandidateSuccess(reserve_no); });
-    return CandidateFlowSucceeded;
+    // 成功信息先放进上下文，等 Completed 事件落到 Succeeded 时由边上的动作取用。
+    if (reserve_no.isEmpty()) {
+        return false;
+    }
+    candidateContext.setValue(_("reserve_no"), reserve_no);
+    return true;
 }
 
-app::CandidateFlowState OrderFlowImpl::completeExistingCandidateSuccess()
+bool OrderFlowImpl::completeExistingCandidateSuccess()
 {
     sessionData.lastRunSuccess = true;
     owner.grabToggleRequested();
-    return CandidateFlowSucceeded;
+    return true;
 }
 
-app::CandidateFlowState OrderFlowImpl::completeCandidateSuccess(const QString &reserve_no)
+bool OrderFlowImpl::completeCandidateSuccess()
 {
+    const QString reserve_no = candidateContext.value<QString>(_("reserve_no"));
     SessionData *sd = &this->sessionData;
     sd->candidateRunStatus = ESUBMITCANDIDATESUCCESS;
     QString msg;
@@ -2093,5 +2102,5 @@ app::CandidateFlowState OrderFlowImpl::completeCandidateSuccess(const QString &r
     } else {
         owner.resetRefererUrl();
     }
-    return CandidateFlowSucceeded;
+    return true;
 }

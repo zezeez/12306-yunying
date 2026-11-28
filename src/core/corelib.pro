@@ -21,6 +21,7 @@ SOURCES += \
 
 HEADERS += \
     ../../include/core/orderflow/orderflow.h \
+    ../../include/core/orderflow/flow_context.h \
     ../../include/core/domain/train_fields.h \
     ../../include/core/domain/train_description.h \
     ../../include/core/domain/literals.h \

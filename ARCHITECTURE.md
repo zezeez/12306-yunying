@@ -75,7 +75,8 @@ TARGET 回退成 `yunying.exe`、stderr 出现 `MultiByteToWideChar: Cannot conv
 make check
 ```
 
-会依次构建并运行 `tests/parser`（车次信息解析）与 `tests/orderflow`（状态机转移）。
+会依次构建并运行 `tests/parser`（车次信息解析）、`tests/orderflow`（状态机事件与转移）
+与 `tests/description`（车次描述拼装）。
 测试数据通过 `QFINDTESTDATA` 按源码位置查找，因此可在任意构建目录下运行。
 CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` 与分层校验。
 
@@ -86,7 +87,12 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   该字符串同时是「已选车次」配置、冻结车次表、车次索引表的 key，格式一改就会失配。
   历史格式 `"G1 (北京 上海"` 少了右括号，已统一为 `"G1 (北京 上海)"`；
   升级后用户本地保存的已选车次需要重新勾选一次。
-- **状态机转移只在 `core/orderflow` 里定义**：handler 只返回「下一状态」，由转移表判断合法性。
+- **状态机只认「事件」，不认「下一状态」**：实现函数（`OrderFlowImpl::processXxxReply`、
+  `requestXxx` 等）返回 `app::OrderEvent`/`app::CandidateEvent` 或 `bool`，绝不自己决定状态；
+  `core/orderflow` 用 `(from, event) -> to` 表算出下一状态，没有对应边就拒绝（`dispatch` 返回
+  false 并 qWarning），动作（发请求/收尾）返回 false 时走 `(from, Failed)` 的 err 边。
+  状态间数据只走 `app::FlowContext`（`orderContext`/`candidateContext`，`sessionId`/`token`/
+  `values`），实现类不再为了传值新增成员变量。
 - **core 不读全局单例**：`Analysis` 需要的一切都从 `core::SelectionContext` 传入，
   包括日志回调、冻结车次判定回调、候选席别记录回调。
 
@@ -98,9 +104,11 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
    约 160 个方法，实现分散在 6 个 .cpp（`nethelper.cpp`、`login.cpp`、`paymethod.cpp`、
    `queryticket.cpp`、`nethelper_update.cpp`、`nethelper_cdn.cpp`）。把它们拆成 core 接口再回注
    实现，成本高于收益；先让目录反映真实依赖，把纯逻辑（解析、选择、状态机）抽到 core。
-3. **`OrderFlow`/`CandidateFlow` 状态机在 core，I/O 在 app。** 状态转移表与 handler 注册表
-   位于 `include/core/orderflow/orderflow.h`/`src/core/orderflow/orderflow.cpp`，实际的网络
-   调用由 app 层的 `OrderFlowImpl` 注册进去。
+3. **`OrderFlow`/`CandidateFlow` 状态机在 core，I/O 在 app。** 状态转移表在
+   `include/core/orderflow/orderflow.h`/`src/core/orderflow/orderflow.cpp`，动作（真正的网络
+   调用）由 app 层 `OrderFlowImpl::configureOrderMachines()` 用 `setAction(from, to, action)`
+   注册；同一个 `to` 可有不同来源边（如 `CheckingOrder→Confirming` 是 `confirmSingle`，
+   `CheckingQueue→Confirming` 是 `confirmSingleForQueue`），因此动作挂边而非挂状态。
 4. **`Analysis` 去 UI 化。** 原先 `src/analysis.cpp` 里 `extern MainWindow *w` 直接操作界面与
    全局配置；现在输入是 `core::SelectionContext`（席别、已选车次、乘客、配置快照、回调），
    调用点只剩主窗口、中间站窗口与订单流程实现。

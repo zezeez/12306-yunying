@@ -90,24 +90,14 @@ void NetHelper::setSeatSelectionSnapshot(QChar seatType, const QString &seats,
     orderFlowImpl->setSeatSelectionSnapshot(seatType, seats, bedLow, bedMiddle, bedHigh);
 }
 
-bool NetHelper::advanceOrderFlow(app::OrderFlowState next)
+void NetHelper::applyOrderEvent(app::OrderEvent event)
 {
-    return orderFlowImpl->advanceOrderFlow(next);
+    orderFlowImpl->applyOrderEvent(event);
 }
 
-bool NetHelper::advanceCandidateFlow(app::CandidateFlowState next)
+void NetHelper::applyCandidateEvent(app::CandidateEvent event)
 {
-    return orderFlowImpl->advanceCandidateFlow(next);
-}
-
-void NetHelper::applyOrderFlowResult(app::OrderFlowState next)
-{
-    orderFlowImpl->applyOrderFlowResult(next);
-}
-
-void NetHelper::applyCandidateFlowResult(app::CandidateFlowState next)
-{
-    orderFlowImpl->applyCandidateFlowResult(next);
+    orderFlowImpl->applyCandidateEvent(event);
 }
 
 bool NetHelper::isOrderFlow(app::OrderFlowState state) const
@@ -135,7 +125,7 @@ void NetHelper::queryDiffDateTicketReply(QNetworkReply *reply)
     orderFlowImpl->queryDiffDateTicketReply(reply);
 }
 
-app::CandidateFlowState NetHelper::processDiffDateTicketReply(QNetworkReply *reply)
+app::CandidateEvent NetHelper::processDiffDateTicketReply(QNetworkReply *reply)
 {
     return orderFlowImpl->processDiffDateTicketReply(reply);
 }
@@ -145,7 +135,7 @@ void NetHelper::checkUser()
     orderFlowImpl->checkUser();
 }
 
-app::OrderFlowState NetHelper::requestCheckUser()
+bool NetHelper::requestCheckUser()
 {
     return orderFlowImpl->requestCheckUser();
 }
@@ -155,12 +145,12 @@ void NetHelper::checkUserReply(QNetworkReply *reply)
     orderFlowImpl->checkUserReply(reply);
 }
 
-app::OrderFlowState NetHelper::processCheckUserReply(QNetworkReply *reply)
+app::OrderEvent NetHelper::processCheckUserReply(QNetworkReply *reply)
 {
     return orderFlowImpl->processCheckUserReply(reply);
 }
 
-app::OrderFlowState NetHelper::initDc()
+bool NetHelper::initDc()
 {
     return orderFlowImpl->initDc();
 }
@@ -170,7 +160,7 @@ void NetHelper::initDcReply(QNetworkReply *reply)
     orderFlowImpl->initDcReply(reply);
 }
 
-app::OrderFlowState NetHelper::processInitDcReply(QNetworkReply *reply)
+app::OrderEvent NetHelper::processInitDcReply(QNetworkReply *reply)
 {
     return orderFlowImpl->processInitDcReply(reply);
 }
@@ -185,7 +175,7 @@ void NetHelper::cleanupOrderFailure()
     orderFlowImpl->cleanupOrderFailure();
 }
 
-app::OrderFlowState NetHelper::submitOrderRequest()
+bool NetHelper::submitOrderRequest()
 {
     return orderFlowImpl->submitOrderRequest();
 }
@@ -195,12 +185,12 @@ void NetHelper::submitOrderRequestReply(QNetworkReply *reply)
     orderFlowImpl->submitOrderRequestReply(reply);
 }
 
-app::OrderFlowState NetHelper::processSubmitOrderRequestReply(QNetworkReply *reply)
+app::OrderEvent NetHelper::processSubmitOrderRequestReply(QNetworkReply *reply)
 {
     return orderFlowImpl->processSubmitOrderRequestReply(reply);
 }
 
-app::OrderFlowState NetHelper::checkOrderInfo()
+bool NetHelper::checkOrderInfo()
 {
     return orderFlowImpl->checkOrderInfo();
 }
@@ -210,12 +200,12 @@ void NetHelper::checkOrderInfoReply(QNetworkReply *reply)
     orderFlowImpl->checkOrderInfoReply(reply);
 }
 
-app::OrderFlowState NetHelper::processCheckOrderInfoReply(QNetworkReply *reply)
+app::OrderEvent NetHelper::processCheckOrderInfoReply(QNetworkReply *reply)
 {
     return orderFlowImpl->processCheckOrderInfoReply(reply);
 }
 
-app::OrderFlowState NetHelper::getQueueCount()
+bool NetHelper::getQueueCount()
 {
     return orderFlowImpl->getQueueCount();
 }
@@ -225,7 +215,7 @@ void NetHelper::getQueueCountReply(QNetworkReply *reply)
     orderFlowImpl->getQueueCountReply(reply);
 }
 
-app::OrderFlowState NetHelper::processGetQueueCountReply(QNetworkReply *reply)
+app::OrderEvent NetHelper::processGetQueueCountReply(QNetworkReply *reply)
 {
     return orderFlowImpl->processGetQueueCountReply(reply);
 }
@@ -240,7 +230,7 @@ QString NetHelper::getCommitBedStr()
     return orderFlowImpl->getCommitBedStr();
 }
 
-app::OrderFlowState NetHelper::confirmSingle()
+bool NetHelper::confirmSingle()
 {
     return orderFlowImpl->confirmSingle();
 }
@@ -250,12 +240,12 @@ void NetHelper::confirmSingleReply(QNetworkReply *reply)
     orderFlowImpl->confirmSingleReply(reply);
 }
 
-app::OrderFlowState NetHelper::processConfirmSingleReply(QNetworkReply *reply)
+app::OrderEvent NetHelper::processConfirmSingleReply(QNetworkReply *reply)
 {
     return orderFlowImpl->processConfirmSingleReply(reply);
 }
 
-app::OrderFlowState NetHelper::confirmSingleForQueue()
+bool NetHelper::confirmSingleForQueue()
 {
     return orderFlowImpl->confirmSingleForQueue();
 }
@@ -265,12 +255,12 @@ void NetHelper::confirmSingleForQueueReply(QNetworkReply *reply)
     orderFlowImpl->confirmSingleForQueueReply(reply);
 }
 
-app::OrderFlowState NetHelper::processConfirmSingleForQueueReply(QNetworkReply *reply)
+app::OrderEvent NetHelper::processConfirmSingleForQueueReply(QNetworkReply *reply)
 {
     return orderFlowImpl->processConfirmSingleForQueueReply(reply);
 }
 
-app::OrderFlowState NetHelper::startOrderWaitingQueue()
+bool NetHelper::startOrderWaitingQueue()
 {
     return orderFlowImpl->startOrderWaitingQueue();
 }
@@ -290,12 +280,12 @@ void NetHelper::queryOderWaitTimeReply(QNetworkReply *reply)
     orderFlowImpl->queryOderWaitTimeReply(reply);
 }
 
-app::OrderFlowState NetHelper::resultOrderForDcQueue()
+void NetHelper::handleWaitTimeout()
 {
-    return orderFlowImpl->resultOrderForDcQueue();
+    orderFlowImpl->handleWaitTimeout();
 }
 
-app::OrderFlowState NetHelper::requestOrderResult()
+bool NetHelper::requestOrderResult()
 {
     return orderFlowImpl->requestOrderResult();
 }
@@ -305,7 +295,7 @@ void NetHelper::resultOrderForDcQueueReply(QNetworkReply *reply)
     orderFlowImpl->resultOrderForDcQueueReply(reply);
 }
 
-app::OrderFlowState NetHelper::processResultOrderForDcQueueReply(QNetworkReply *reply)
+app::OrderEvent NetHelper::processResultOrderForDcQueueReply(QNetworkReply *reply)
 {
     return orderFlowImpl->processResultOrderForDcQueueReply(reply);
 }
@@ -315,7 +305,7 @@ void NetHelper::mayFrozenCurrentTrain(const QString &dispMsg)
     orderFlowImpl->mayFrozenCurrentTrain(dispMsg);
 }
 
-app::OrderFlowState NetHelper::completeOrderSuccess()
+bool NetHelper::completeOrderSuccess()
 {
     return orderFlowImpl->completeOrderSuccess();
 }
@@ -335,9 +325,9 @@ void NetHelper::candidateEntry(const struct CandidateDateInfo &dInfo)
     orderFlowImpl->candidateEntry(dInfo);
 }
 
-app::CandidateFlowState NetHelper::chechFace(const struct CandidateDateInfo &dInfo)
+bool NetHelper::chechFace()
 {
-    return orderFlowImpl->chechFace(dInfo);
+    return orderFlowImpl->chechFace();
 }
 
 void NetHelper::checkFaceReply(QNetworkReply *reply)
@@ -345,12 +335,12 @@ void NetHelper::checkFaceReply(QNetworkReply *reply)
     orderFlowImpl->checkFaceReply(reply);
 }
 
-app::CandidateFlowState NetHelper::processCheckFaceReply(QNetworkReply *reply)
+app::CandidateEvent NetHelper::processCheckFaceReply(QNetworkReply *reply)
 {
     return orderFlowImpl->processCheckFaceReply(reply);
 }
 
-app::CandidateFlowState NetHelper::submitCandidateOrderRequest()
+bool NetHelper::submitCandidateOrderRequest()
 {
     return orderFlowImpl->submitCandidateOrderRequest();
 }
@@ -360,12 +350,12 @@ void NetHelper::submitCandidateOrderRequestReply(QNetworkReply *reply)
     orderFlowImpl->submitCandidateOrderRequestReply(reply);
 }
 
-app::CandidateFlowState NetHelper::processSubmitCandidateOrderRequestReply(QNetworkReply *reply)
+app::CandidateEvent NetHelper::processSubmitCandidateOrderRequestReply(QNetworkReply *reply)
 {
     return orderFlowImpl->processSubmitCandidateOrderRequestReply(reply);
 }
 
-app::CandidateFlowState NetHelper::passengerInitApi()
+bool NetHelper::passengerInitApi()
 {
     return orderFlowImpl->passengerInitApi();
 }
@@ -375,12 +365,12 @@ void NetHelper::passengerInitApiReply(QNetworkReply *reply)
     orderFlowImpl->passengerInitApiReply(reply);
 }
 
-app::CandidateFlowState NetHelper::processPassengerInitApiReply(QNetworkReply *reply)
+app::CandidateEvent NetHelper::processPassengerInitApiReply(QNetworkReply *reply)
 {
     return orderFlowImpl->processPassengerInitApiReply(reply);
 }
 
-app::CandidateFlowState NetHelper::getCandidateQueueNum()
+bool NetHelper::getCandidateQueueNum()
 {
     return orderFlowImpl->getCandidateQueueNum();
 }
@@ -390,12 +380,12 @@ void NetHelper::getCandidateQueueNumReply(QNetworkReply *reply)
     orderFlowImpl->getCandidateQueueNumReply(reply);
 }
 
-app::CandidateFlowState NetHelper::processGetCandidateQueueNumReply(QNetworkReply *reply)
+app::CandidateEvent NetHelper::processGetCandidateQueueNumReply(QNetworkReply *reply)
 {
     return orderFlowImpl->processGetCandidateQueueNumReply(reply);
 }
 
-app::CandidateFlowState NetHelper::startCandidateDiffDateQueries()
+bool NetHelper::startCandidateDiffDateQueries()
 {
     return orderFlowImpl->startCandidateDiffDateQueries();
 }
@@ -405,7 +395,7 @@ QString NetHelper::generateCandidateTicketInfo()
     return orderFlowImpl->generateCandidateTicketInfo();
 }
 
-app::CandidateFlowState NetHelper::confirmHB()
+bool NetHelper::confirmHB()
 {
     return orderFlowImpl->confirmHB();
 }
@@ -415,12 +405,12 @@ void NetHelper::confirmHBReply(QNetworkReply *reply)
     orderFlowImpl->confirmHBReply(reply);
 }
 
-app::CandidateFlowState NetHelper::processConfirmHBReply(QNetworkReply *reply)
+app::CandidateEvent NetHelper::processConfirmHBReply(QNetworkReply *reply)
 {
     return orderFlowImpl->processConfirmHBReply(reply);
 }
 
-app::CandidateFlowState NetHelper::requestCandidateQueue()
+bool NetHelper::requestCandidateQueue()
 {
     return orderFlowImpl->requestCandidateQueue();
 }
@@ -430,7 +420,7 @@ void NetHelper::candidateQueryQueueReply(QNetworkReply *reply)
     orderFlowImpl->candidateQueryQueueReply(reply);
 }
 
-app::CandidateFlowState NetHelper::processCandidateQueryQueueReply(QNetworkReply *reply)
+app::CandidateEvent NetHelper::processCandidateQueryQueueReply(QNetworkReply *reply)
 {
     return orderFlowImpl->processCandidateQueryQueueReply(reply);
 }
@@ -445,19 +435,19 @@ void NetHelper::sendCandidateMail()
     orderFlowImpl->sendCandidateMail();
 }
 
-app::CandidateFlowState NetHelper::prepareCandidateSuccess(const QString &reserve_no)
+bool NetHelper::prepareCandidateSuccess(const QString &reserve_no)
 {
     return orderFlowImpl->prepareCandidateSuccess(reserve_no);
 }
 
-app::CandidateFlowState NetHelper::completeExistingCandidateSuccess()
+bool NetHelper::completeExistingCandidateSuccess()
 {
     return orderFlowImpl->completeExistingCandidateSuccess();
 }
 
-app::CandidateFlowState NetHelper::completeCandidateSuccess(const QString &reserve_no)
+bool NetHelper::completeCandidateSuccess()
 {
-    return orderFlowImpl->completeCandidateSuccess(reserve_no);
+    return orderFlowImpl->completeCandidateSuccess();
 }
 
 NetHelper *NetHelper::instance()
