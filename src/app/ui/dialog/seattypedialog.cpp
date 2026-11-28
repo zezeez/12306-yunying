@@ -1,5 +1,5 @@
 #include "seattypedialog.h"
-#include "app/data/appdata.h"
+#include "core/data/appdata.h"
 #include "12306.h"
 #include <QWidget>
 #include <QListWidget>

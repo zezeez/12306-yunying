@@ -2,10 +2,12 @@
 TEMPLATE = subdirs
 CONFIG += ordered
 
-SUBDIRS = corelib app tests
+SUBDIRS = corelib netlib app tests
 
 corelib.file = src/core/corelib.pro
+netlib.file = src/net/netlib.pro
 app.file = src/app/app.pro
-app.depends = corelib
+netlib.depends = corelib
+app.depends = netlib
 tests.file = tests/tests.pro
 tests.depends = corelib

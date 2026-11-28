@@ -13,29 +13,20 @@ INCLUDEPATH += $$PWD/../../include $$PWD/../..
 
 CONFIG(debug, debug|release) {
     CORE_LIBDIR = $$OUT_PWD/../core/debug
+    NET_LIBDIR = $$OUT_PWD/../net/debug
 } else {
     CORE_LIBDIR = $$OUT_PWD/../core/release
+    NET_LIBDIR = $$OUT_PWD/../net/release
 }
 win32-msvc* {
-    LIBS += $$CORE_LIBDIR/corelib.lib
-    PRE_TARGETDEPS += $$CORE_LIBDIR/corelib.lib
+    LIBS += $$NET_LIBDIR/netlib.lib $$CORE_LIBDIR/corelib.lib
+    PRE_TARGETDEPS += $$NET_LIBDIR/netlib.lib $$CORE_LIBDIR/corelib.lib
 } else {
-    LIBS += -L$$CORE_LIBDIR -lcorelib
-    PRE_TARGETDEPS += $$CORE_LIBDIR/libcorelib.a
+    LIBS += -L$$NET_LIBDIR -lnetlib -L$$CORE_LIBDIR -lcorelib
+    PRE_TARGETDEPS += $$NET_LIBDIR/libnetlib.a $$CORE_LIBDIR/libcorelib.a
 }
 
 SOURCES += \
-    orderflow/impl/orderflowimpl.cpp \
-    login/login.cpp \
-    pay/paymethod.cpp \
-    query/queryticket.cpp \
-    data/configdata.cpp \
-    data/data_paths.cpp \
-    data/sessiondata.cpp \
-    data/cookieapi.cpp \
-    ../net/networkAdapter.cpp \
-    ../nethelper_cdn.cpp \
-    ../nethelper_update.cpp \
     ../../lib/base64/src/base64.cpp \
     ../../lib/dns/src/buffer.cpp \
     ../../lib/dns/src/message.cpp \
@@ -43,17 +34,13 @@ SOURCES += \
     ../../lib/dns/src/rr.cpp \
     ../../lib/ntp/src/ntp.cpp \
     ../bedwidget.cpp \
-    ../cdn.cpp \
     ../chart/barchart.cpp \
     ../chart/linechart.cpp \
     ui/widget/customlabel.cpp \
     ui/widget/doublelistwidget.cpp \
-    ../frozentrain.cpp \
-    ../loginconf.cpp \
     ui/dialog/logindialog.cpp \
     ../main.cpp \
     ui/mainwindow.cpp \
-    ../midstation.cpp \
     ui/dialog/passengerdialog.cpp \
     ui/dialog/seatdialog.cpp \
     ui/dialog/seattypedialog.cpp \
@@ -63,35 +50,20 @@ SOURCES += \
     ../sysutil.cpp \
     ui/dialog/trainnodialog.cpp \
     ../upgrademanager.cpp \
-    ../nethelper.cpp \
     ui/widget/completeredit.cpp \
     ../../lib/smtp/src/smtp.cpp \
     ../../lib/sm4/src/sm4.cpp
 
 HEADERS += \
-    ../../include/app/data/appconfig.h \
-    ../../include/app/data/appdata.h \
-    ../../include/app/data/configdata.h \
-    ../../include/app/data/data_types.h \
-    ../../include/app/data/sessiondata.h \
-    ../../include/app/orderflow/impl/orderflowimpl.h \
-    ../../include/app/query/queryticket.h \
-    ../../include/net/networkadapter.h \
     ../../include/12306.h \
     ../../include/bedwidget.h \
-    ../../include/cdn.h \
     ../../include/chart/barchart.h \
     ../../include/chart/linechart.h \
-    ../../include/cookieapi.h \
     ../../include/customlabel.h \
     ../../include/doublelistwidget.h \
-    ../../include/frozentrain.h \
     ../../include/icondelegate.h \
-    ../../include/loginconf.h \
     ../../include/logindialog.h \
     ../../include/mainwindow.h \
-    ../../include/midstation.h \
-    ../../include/nethelper.h \
     ../../include/passengerdialog.h \
     ../../include/seatdialog.h \
     ../../include/seattypedialog.h \

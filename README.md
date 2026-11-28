@@ -62,7 +62,7 @@ Qt Network 库不支持主动设置域名对应的 ip，而 `HAS_CDN` 分支使�
 #### 4. 构建并运行
 点击左下角的绿色三角形即自动构建并运行，完成后会弹出软件登陆界面及主界面
 
-顶层 `yunying.pro` 是 SUBDIRS 工程，会依次构建 corelib（纯逻辑静态库）、app（主程序）与 tests。
+顶层 `yunying.pro` 是 SUBDIRS 工程，会依次构建 corelib（纯逻辑静态库）、netlib（12306 协议与传输静态库）、app（主程序）与 tests。
 命令行构建与测试：
 
 ```

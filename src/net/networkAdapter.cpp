@@ -4,7 +4,7 @@
 #include <QNetworkCookie>
 #include <QNetworkCookieJar>
 
-#include <cookieapi.h>
+#include "net/cookieapi.h"
 #include <12306.h>
 
 NetworkAdapter::NetworkAdapter()

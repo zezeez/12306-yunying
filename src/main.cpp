@@ -5,7 +5,7 @@
 #include <QScreen>
 #include <QTimeZone>
 #include <sysutil.h>
-#include "nethelper.h"
+#include "net/nethelper.h"
 #include "version.h"
 
 #define _ QStringLiteral

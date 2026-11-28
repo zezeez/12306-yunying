@@ -4,7 +4,7 @@
 #include <QPainter>
 #include <QStyledItemDelegate>
 #include <QStyleOptionViewItem>
-#include "app/data/appdata.h"
+#include "core/data/appdata.h"
 
 #define _ QStringLiteral
 

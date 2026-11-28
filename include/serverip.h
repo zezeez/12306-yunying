@@ -8,6 +8,7 @@
 
 class ServerIp : public QObject
 {
+    Q_OBJECT
 public:
     ServerIp(QObject *parent = nullptr);
     ~ServerIp();
@@ -16,6 +17,8 @@ public:
     void socketStateChanged(QAbstractSocket::SocketState state);
     void dnsAnswer(const QString hostName);
     void recvDnsAnswer();
+signals:
+    void loginServerFound(const QString &ip, const QString &location);
 private:
     QUdpSocket *udp;
     QSet<QString> serverIp;

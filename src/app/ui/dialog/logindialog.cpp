@@ -1,8 +1,8 @@
 #include "logindialog.h"
 #include "core/domain/literals.h"
-#include "app/data/appdata.h"
+#include "core/data/appdata.h"
 #include "completeedit.h"
-#include "nethelper.h"
+#include "net/nethelper.h"
 #include "lib/sm4/include/sm4.h"
 #include "12306.h"
 #include <QWidget>
@@ -191,6 +191,7 @@ void LoginDialog::setUp()
     qrCodeRefreshTimer = nullptr;
     //show();
 #ifdef HAS_CDN
+    connect(&sip, &ServerIp::loginServerFound, this, &LoginDialog::addLoginServer);
     sip.dnsAnswer("kyfw.12306.cn");
 #endif
 

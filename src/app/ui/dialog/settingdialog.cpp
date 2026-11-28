@@ -1,5 +1,5 @@
 #include "settingdialog.h"
-#include "app/data/appdata.h"
+#include "core/data/appdata.h"
 #include <QWidget>
 #include <QListWidget>
 #include <QLabel>
@@ -19,7 +19,7 @@
 #include <QFileDialog>
 #include <QJsonDocument>
 #include "mainwindow.h"
-#include "nethelper.h"
+#include "net/nethelper.h"
 #include "lib/sm4/include/sm4.h"
 #include "12306.h"
 #include "completeedit.h"

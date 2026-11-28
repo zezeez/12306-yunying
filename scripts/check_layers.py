@@ -43,6 +43,11 @@ FORBIDDEN = {
 CORE_FORBIDDEN_IDENTS = ("NetHelper", "MainWindow", "AppConfig", "QWidget",
                          "QMessageBox", "extern MainWindow")
 
+# core/data is the shared data layer: it owns AppConfig/SessionData definitions,
+# so the identifier scan is skipped there. Everything else in core must not
+# touch those singletons.
+DATA_LAYER = ("include/core/data/", "src/core/data/")
+
 # Headers that are allowed although they live in another layer (shrink over time).
 GRANDFATHERED = set()
 
@@ -106,7 +111,7 @@ def main() -> int:
                         violations.append((rel, f"include '{header}' not available to core"))
                     continue
 
-            if layer == "core":
+            if layer == "core" and not rel.startswith(("include/core/data/", "src/core/data/")):
                 for ident in CORE_FORBIDDEN_IDENTS:
                     if re.search(r"\b" + re.escape(ident) + r"\b", text):
                         violations.append((rel, f"references '{ident}'"))

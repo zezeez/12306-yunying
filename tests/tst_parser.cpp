@@ -3,7 +3,7 @@
 #include <QTextStream>
 
 #include "core/protocol/traininfoparser.h"
-#include "app/data/data_types.h"
+#include "core/domain/data_types.h"
 
 class TrainInfoParserTest : public QObject
 {

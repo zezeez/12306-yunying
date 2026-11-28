@@ -8,7 +8,7 @@
 #include <QLabel>
 #include <QCheckBox>
 #include "lib/smtp/include/smtp.h"
-#include "app/data/appdata.h"
+#include "core/data/appdata.h"
 
 class SettingDialog : public QDialog
 {

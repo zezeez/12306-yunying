@@ -2,8 +2,8 @@
 #include "core/domain/literals.h"
 #include <QVBoxLayout>
 #include <QPushButton>
-#include "nethelper.h"
-#include "app/data/appdata.h"
+#include "net/nethelper.h"
+#include "core/data/appdata.h"
 
 SellTimeQueryDialog::SellTimeQueryDialog(QWidget *parent) :
     QDialog(parent)

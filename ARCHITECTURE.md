@@ -8,19 +8,22 @@
 代码按依赖方向分三层，箭头不可逆：
 
 ```
-corelib  (静态库)  ←  app (可执行文件)
-     ↑
-   tests
+corelib (静态库)  ←  netlib (静态库)  ←  app (可执行文件)
+                        ↑
+                      tests
 ```
 
 | 层 | 目录 | 内容 | 允许依赖 |
 | --- | --- | --- | --- |
-| core | `include/core/`、`src/core/` | 领域数据类型、协议解析、车次/席别选择算法、订单状态机 | 仅 QtCore 与 `include/core/`、`lib/` 中的纯 C++ 代码 |
-| app | `include/app/`、`src/app/`、`src/net/`、`src/nethelper*.cpp` 等 | 界面、网络访问、NetHelper、订单流程实现、内置第三方库 | core + QtGui/QtWidgets/QtNetwork 等 |
+| core | `include/core/`、`src/core/` | 领域数据类型、配置/会话数据、协议解析、车次/席别选择算法、订单状态机 | 仅 QtCore 与 `include/core/`、`lib/` 中的纯 C++ 代码 |
+| net | `include/net/`、`src/net/` | HTTP 传输、Cookie、12306 协议请求与响应处理、NetHelper、订单流程实现 | core + QtNetwork/QtXml |
+| app | `include/app/`、`src/app/` | 界面、内置第三方库、升级器 | core + net + QtWidgets/QtCharts 等 |
 | tests | `tests/` | 单元测试，链接 corelib | core + QtTest |
 
-core 层严禁出现 `NetHelper`、`MainWindow`、`AppConfig`、`QWidget`、`QMessageBox` 或
-`extern MainWindow *w` 这类符号，也不得 include `nethelper.h`、`mainwindow.h`、`cookieapi.h`。
+`core` 层严禁出现 `NetHelper`、`MainWindow`、`AppConfig`、`QWidget`、`QMessageBox` 或
+`extern MainWindow *w` 这类符号（`include/core/data/` 例外，它定义 `AppConfig`/`SessionData`），
+也不得 include `net/`、`app/`、`nethelper.h`、`mainwindow.h`、`cookieapi.h`。
+`net` 层不得 include `app/`、`mainwindow.h`；`app` 不得 include `app/ui/` 之外的下层内部头。
 违反时 `python scripts/check_layers.py` 会以非零状态码退出，CI 会失败。
 
 ### core 的内容
@@ -32,42 +35,66 @@ include/core/domain/     passenger.h        乘客数据结构
                          train_fields.h     TrainInfoEnum 字段下标
                          seat_codes.h       席别代码常量（SEATYXYIDENG 等）
                          train_description.h 车次描述格式化
+                         frozentrain.h      冻结车次表
+                         station_name_version.h 车站表版本号
                          literals.h         `_()` 字面量宏
+include/core/data/       appconfig.h        全局配置（QSettings 读写）
+                         configdata.h       抢票/候补参数结构
+                         sessiondata.h      会话状态与车站缓存
+                         appdata.h          会话数据聚合
+                         loginconf.h        登录配置（服务端下发）
 include/core/protocol/   traininfoparser.h  车次列表文本解析
 include/core/analysis/   analysis.h         车次/席别选择算法
                          selection_context.h 选择算法需要的全部外部输入
 include/core/net/        request_params.h   请求参数编码（纯字符串处理）
-include/core/orderflow/  orderflow.h        购票/候补状态机
+include/core/orderflow/  orderflow.h        购票/候补状态机（事件 → 状态）
+                         flow_context.h     状态间共享数据（sessionId/token/values）
+```
+
+### net 的内容
+
+```
+include/net/nethelper.h     NetHelper：唯一的网络门面（信号 + 协议方法）
+include/net/networkadapter.h  QNetworkAccessManager 封装，按 reply 分发回调
+include/net/cookieapi.h       12306 Cookie 落盘/恢复
+include/net/midstation.h      中间站查询（购票 + 候补两条流程）
+include/net/cdn.h             CDN 节点选择
+include/net/query/queryticket.h        余票查询
+include/net/orderflow/orderflowimpl.h  订单流程实现（状态机的动作注册处）
+src/net/*.cpp                 上述实现 + login.cpp + paymethod.cpp
 ```
 
 ### app 的内容
 
 ```
 src/app/ui/             主窗口与各对话框
-src/app/data/           配置、会话数据、路径
-src/app/login|pay|query/    登录、支付、余票查询（NetHelper 的实现体）
-src/app/orderflow/impl/ 订单流程实现（NetHelper 的成员函数体）
-src/net/, src/nethelper*.cpp  网络访问与 NetHelper 转发壳
+src/main.cpp            入口
+src/app/ui/*.cpp        界面逻辑
+src/sysutil.cpp         界面用的系统工具
+src/upgrademanager.cpp  升级包下载与校验（已知债务，见第 6 节）
 lib/                    内置库（base64、dns、ntp、smtp、sm4、qt-notify）
 ```
 
-`lib/` 与 NetHelper 都属于 app 层，原因见第 5 节。
-
 ## 2. 构建
 
-顶层 `yunying.pro` 是 SUBDIRS 工程，构建顺序固定为 corelib → app → tests：
+顶层 `yunying.pro` 是 SUBDIRS 工程，构建顺序固定为 corelib → netlib → app → tests：
 
 ```
 qmake          # 生成顶层 Makefile
 make -j8       # 或 Windows 下的 nmake / mingw32-make
 ```
 
-各子工程的入口：`src/core/corelib.pro`（静态库）、`src/app/app.pro`（主程序 `yuny`）、
-`tests/tests.pro`（测试）。用 Qt Creator 打开顶层 `yunying.pro` 即可，不要单独打开子工程。
+各子工程的入口：`src/core/corelib.pro`（静态库 `corelib`）、`src/net/netlib.pro`
+（静态库 `netlib`）、`src/app/app.pro`（主程序 `yuny`）、`tests/tests.pro`（测试）。
+用 Qt Creator 打开顶层 `yunying.pro` 即可，不要单独打开子工程。
 
 **注意：所有 `.pro`/`.pri` 文件必须是纯 ASCII。** qmake 在 Windows 上按本地代码页读取工程文件，
 文件里出现中文注释会导致整份工程被解析为空（表现为 `undefined reference to qMain`、
 TARGET 回退成 `yunying.exe`、stderr 出现 `MultiByteToWideChar: Cannot convert multibyte text`）。
+
+改了 `.pro` 里的源文件列表或 `SOURCES`/`HEADERS` 之后，记得让 qmake 重新生成子工程 Makefile；
+旧的构建目录里残留的 Makefile 会继续引用已删除的文件（报 `No rule to make target ...`），
+最省事的办法是换一个干净的构建目录。
 
 ## 3. 测试
 
@@ -95,40 +122,52 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   `values`），实现类不再为了传值新增成员变量。
 - **core 不读全局单例**：`Analysis` 需要的一切都从 `core::SelectionContext` 传入，
   包括日志回调、冻结车次判定回调、候选席别记录回调。
+- **网络只从 net 层出去**：`net` 以下的代码不构造 `QNetworkAccessManager`，也不拼
+  `QNetworkRequest`；`net` 以上的代码不直接发请求，只调 `NetHelper` 的方法与信号。
 
 ## 5. 关键决策
 
-1. **corelib 用 qmake SUBDIRS，不引入 CMake。** CI 已有 qmake 矩阵构建，换构建系统会同时
-   失去本机与 CI 的可验证性。
-2. **NetHelper 的实现留在 app 层，而不是给 core 造抽象接口。** `include/nethelper.h` 声明了
-   约 160 个方法，实现分散在 6 个 .cpp（`nethelper.cpp`、`login.cpp`、`paymethod.cpp`、
-   `queryticket.cpp`、`nethelper_update.cpp`、`nethelper_cdn.cpp`）。把它们拆成 core 接口再回注
-   实现，成本高于收益；先让目录反映真实依赖，把纯逻辑（解析、选择、状态机）抽到 core。
-3. **`OrderFlow`/`CandidateFlow` 状态机在 core，I/O 在 app。** 状态转移表在
+1. **四个 qmake 子工程，不引入 CMake。** CI 已有 qmake 矩阵构建，换构建系统会同时失去本机与
+   CI 的可验证性。拆出 `netlib` 是为了让「协议/传输」与「界面」在编译期就无法互相 include，
+   而不是靠约定。
+2. **NetHelper 与 NetworkAdapter 同级，都留在 net 层。** `NetHelper` 是 12306 协议的编排层
+   （登录、余票、订单、候补的请求与响应），`NetworkAdapter` 只负责把 `QNetworkRequest` 发出去
+   并按 reply 找回回调。把 `NetHelper` 的 160 个方法拆成 core 接口再回注实现，成本高于收益；
+   让两者同在 net 层，UI 只依赖 net 层对外暴露的门面。
+3. **`OrderFlow`/`CandidateFlow` 状态机在 core，动作注册在 net。** 状态转移表在
    `include/core/orderflow/orderflow.h`/`src/core/orderflow/orderflow.cpp`，动作（真正的网络
-   调用）由 app 层 `OrderFlowImpl::configureOrderMachines()` 用 `setAction(from, to, action)`
-   注册；同一个 `to` 可有不同来源边（如 `CheckingOrder→Confirming` 是 `confirmSingle`，
+   调用）由 `OrderFlowImpl::configureOrderMachines()` 用 `setAction(from, to, action)` 注册；
+   同一个 `to` 可有不同来源边（如 `CheckingOrder→Confirming` 是 `confirmSingle`，
    `CheckingQueue→Confirming` 是 `confirmSingleForQueue`），因此动作挂边而非挂状态。
 4. **`Analysis` 去 UI 化。** 原先 `src/analysis.cpp` 里 `extern MainWindow *w` 直接操作界面与
    全局配置；现在输入是 `core::SelectionContext`（席别、已选车次、乘客、配置快照、回调），
    调用点只剩主窗口、中间站窗口与订单流程实现。
 5. **`lib/` 归 app。** 内置的 ntp/dns/smtp 等库被就地改造成依赖 `mainwindow.h` 与
-   `NetHelper`（例如 `lib/ntp/src/ntp.cpp` 调 `w->formatOutput`），不能进 core。
+   `NetHelper`（例如 `lib/ntp/src/ntp.cpp` 调 `w->formatOutput`），不能进 core；
+   其中 `base64`/`sm4` 被 net 层使用，但由 app 一起编译链接即可。
+6. **共享数据层在 `core/data/`。** 配置、会话、车站缓存原先在 `include/app/data/`，
+   但 net 层的 `SessionData`/`AppConfig` 依赖它，只能下沉到 core；`check_layers.py` 对
+   `core/data` 放宽了 `AppConfig` 标识符检查（定义处），其它 core 文件仍禁止。
 
 ## 6. 已知债务
 
 - 更新链路仍未修：`include/version.h` 用明文 HTTP + 硬编码地址，`src/upgrademanager.cpp`
   下载压缩包后不做签名校验直接解压执行（用户已确认暂缓）。
-- `include/cookieapi.h` 明文保存全部 Cookie，且只在析构时落盘。
 - 登录密码用 SM4/ECB 与 `SM4_KEY_SECRET` 加密后存本地。该密钥是 12306 登录协议内置的公开
   密钥（前端 js 里同样明文），因此本地存储只是混淆，等价于明文；改成安全存储需要迁移
   已有配置，暂缓。
-- `NetHelper::instance()`/`AppConfig::instance()` 仍是全局单例，app 层到处引用；
-  进一步拆分需要先引入显式依赖注入。
-- `nethelper.cpp` 里仍保留大量纯转发函数（转发到 `OrderFlowImpl`）。
+- `NetHelper::instance()`/`AppConfig::instance()` 仍是全局单例，app 层到处引用（134 处信号
+  连接、84 处单例调用）；进一步拆分需要先引入显式依赖注入。
+- `NetHelper` 上仍有约 90 个纯转发方法（把 UI 的调用转给 `OrderFlowImpl`/`QueryTicket`），
+  下一步是把回调类型从 `void (NetHelper::*)(QNetworkReply*)` 换成 `std::function`，
+  再把这些壳删掉、由主窗口直接持有各服务对象。
+- `lib/ntp`、`lib/dns`、`lib/smtp` 仍直接引用 `mainwindow.h` 与 `w->formatOutput`，
+  它们要进 net/core 得先把日志改成回调注入。
 
 ## 7. 历史
 
 - `pre-layering-baseline`：分层改造前的基线。
 - 之后依次完成：缺陷修复与 MinGW 可编译、按真实依赖重排目录、车次描述统一、
-  主窗口状态成员化、`Analysis` 去 UI/单例、corelib/app/tests 拆分。
+  主窗口状态成员化、`Analysis` 去 UI/单例、corelib/app/tests 拆分、
+  状态机事件化（`OrderEvent`/`CandidateEvent` + `FlowContext`）、
+  `core/data` 下沉与 netlib 拆分（`corelib ← netlib ← app`）。

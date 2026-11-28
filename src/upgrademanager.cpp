@@ -1,6 +1,6 @@
 #include "upgrademanager.h"
 #include "core/domain/literals.h"
-#include "nethelper.h"
+#include "net/nethelper.h"
 #include <QFile>
 #include <QMessageBox>
 #include <QUrl>

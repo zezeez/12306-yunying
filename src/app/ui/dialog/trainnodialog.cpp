@@ -1,5 +1,5 @@
 #include "trainnodialog.h"
-#include "app/data/appdata.h"
+#include "core/data/appdata.h"
 #include <QWidget>
 #include <QListWidget>
 #include <QLabel>

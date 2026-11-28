@@ -1,6 +1,6 @@
 #include "passengerdialog.h"
 #include "core/domain/literals.h"
-#include "app/data/appdata.h"
+#include "core/data/appdata.h"
 #include <QWidget>
 #include <QListWidget>
 #include <QLabel>
@@ -11,7 +11,7 @@
 #include <QCheckBox>
 #include <QSettings>
 #include "mainwindow.h"
-#include "nethelper.h"
+#include "net/nethelper.h"
 
 extern MainWindow *w;
 

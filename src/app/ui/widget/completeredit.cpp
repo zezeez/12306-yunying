@@ -3,8 +3,8 @@
 #include <QKeyEvent>
 #include <QDebug>
 #include <QPainter>
-#include "app/data/appdata.h"
-#include "nethelper.h"
+#include "core/data/appdata.h"
+#include "net/nethelper.h"
 
 enum stationInfoEnum {
     ETHREEPINYINCODE = 0,

@@ -1,9 +1,9 @@
 #include "mainwindow.h"
 #include "core/domain/train_description.h"
 #include "ui_mainwindow.h"
-#include "app/data/appdata.h"
+#include "core/data/appdata.h"
 #include "completeedit.h"
-#include "nethelper.h"
+#include "net/nethelper.h"
 #include "logindialog.h"
 #include "core/protocol/traininfoparser.h"
 #include <QDebug>

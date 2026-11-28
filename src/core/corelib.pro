@@ -17,7 +17,12 @@ SOURCES += \
     net/request_params.cpp \
     domain/train_description.cpp \
     analysis/analysis.cpp \
-    protocol/traininfoparser.cpp
+    protocol/traininfoparser.cpp \
+    data/configdata.cpp \
+    data/data_paths.cpp \
+    data/sessiondata.cpp \
+    data/loginconf.cpp \
+    domain/frozentrain.cpp
 
 HEADERS += \
     ../../include/core/orderflow/orderflow.h \
@@ -32,4 +37,10 @@ HEADERS += \
     ../../include/core/net/request_params.h \
     ../../include/core/domain/passenger.h \
     ../../include/core/analysis/analysis.h \
-    ../../include/core/protocol/traininfoparser.h
+    ../../include/core/protocol/traininfoparser.h \
+    ../../include/core/data/appconfig.h \
+    ../../include/core/data/appdata.h \
+    ../../include/core/data/configdata.h \
+    ../../include/core/data/sessiondata.h \
+    ../../include/core/data/loginconf.h \
+    ../../include/core/domain/frozentrain.h

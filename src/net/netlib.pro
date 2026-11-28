@@ -1,0 +1,45 @@
+# transport + protocol layer: HTTP plumbing, cookies, 12306 request/response
+# handling. Depends on corelib only; nothing in here may touch UI classes.
+QT += core network xml
+
+TEMPLATE = lib
+CONFIG += staticlib c++11
+TARGET = netlib
+DEFINES += QT_DEPRECATED_WARNINGS
+
+INCLUDEPATH += $$PWD/../../include $$PWD/../..
+
+CONFIG(debug, debug|release) {
+    CORE_LIBDIR = $$OUT_PWD/../core/debug
+} else {
+    CORE_LIBDIR = $$OUT_PWD/../core/release
+}
+win32-msvc* {
+    LIBS += $$CORE_LIBDIR/corelib.lib
+    PRE_TARGETDEPS += $$CORE_LIBDIR/corelib.lib
+} else {
+    LIBS += -L$$CORE_LIBDIR -lcorelib
+    PRE_TARGETDEPS += $$CORE_LIBDIR/libcorelib.a
+}
+
+SOURCES += \
+    nethelper.cpp \
+    nethelper_update.cpp \
+    nethelper_cdn.cpp \
+    networkAdapter.cpp \
+    cookieapi.cpp \
+    midstation.cpp \
+    cdn.cpp \
+    login.cpp \
+    paymethod.cpp \
+    query/queryticket.cpp \
+    orderflow/orderflowimpl.cpp
+
+HEADERS += \
+    ../../include/net/nethelper.h \
+    ../../include/net/networkadapter.h \
+    ../../include/net/cookieapi.h \
+    ../../include/net/midstation.h \
+    ../../include/net/cdn.h \
+    ../../include/net/query/queryticket.h \
+    ../../include/net/orderflow/orderflowimpl.h

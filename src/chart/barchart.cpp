@@ -1,6 +1,6 @@
 #include "chart/barchart.h"
 #include <QVBoxLayout>
-#include "nethelper.h"
+#include "net/nethelper.h"
 
 #define _ QStringLiteral
 

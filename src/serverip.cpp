@@ -3,8 +3,7 @@
 #include "lib/dns/include/exception.h"
 #include "lib/dns/include/rr.h"
 #include "serverip.h"
-#include "nethelper.h"
-#include "mainwindow.h"
+#include "net/nethelper.h"
 #include <QString>
 #include <QStringList>
 #include <QHostAddress>
@@ -27,7 +26,6 @@ QStringList dnsServers = {
     "221.130.33.60",
     "210.2.4.8"
 };
-extern MainWindow *w;
 
 ServerIp::ServerIp(QObject *parent) : QObject(parent)
 {
@@ -115,7 +113,7 @@ void ServerIp::recvDnsAnswer()
                     NetHelper::instance()->cdn.addAvaliableCdn(h);
                     NetHelper::instance()->getIpLocation(h);
                     serverIp.insert(h);
-                    w->loginDialog->addLoginServer(h, h);
+                    emit loginServerFound(h, h);
                     qDebug() << "add ava host: " << h;
                 }
             }
