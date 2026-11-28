@@ -838,7 +838,7 @@ bool Analysis::mayCandidate(const QVariantMap &stationMap, const QString &date,
                     if (trainList[ECANDIDATESEATLIMIT].contains(code)) {
                         messages.append(_("当前%1车次%2席别提交的候补订单较多，跳过...")
                                             .arg(trainList[ESTATIONTRAINCODE],
-                                                 selectedSeatTypeList[j]));
+                                                 ticketIndexToSeatTypeName(selectSeatType[j])));
                         continue;
                     }
                     tInfo.trainCode = trainList[ESTATIONTRAINCODE];

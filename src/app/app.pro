@@ -32,6 +32,7 @@ SOURCES += \
     data/configdata.cpp \
     data/data_paths.cpp \
     data/sessiondata.cpp \
+    data/cookieapi.cpp \
     ../net/networkAdapter.cpp \
     ../nethelper_cdn.cpp \
     ../nethelper_update.cpp \
