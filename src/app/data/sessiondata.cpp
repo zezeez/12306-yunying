@@ -15,6 +15,11 @@ void SessionData::setStationCode(const QByteArray &name, const QByteArray &code)
     staCode.insert(QString::fromUtf8(name), QString::fromUtf8(code));
 }
 
+QString SessionData::stationNameFilePath() const
+{
+    return getAppDataPath() + "/station_name_" + stationVersion + ".txt";
+}
+
 PassengerInfo SessionData::setPassengerInfo(QVariantMap &map)
 {
     PassengerInfo pinfo;

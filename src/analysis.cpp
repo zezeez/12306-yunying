@@ -821,8 +821,8 @@ bool Analysis::mayCandidate(const QVariantMap &stationMap, const QString &date,
         struct CandidateTrainInfo tInfo;
         for (j = 0; j < selectSeatTypeSize; j++) {
             // 其他 and 无座
-            if (selectSeatType[j] == 2 ||
-                selectSeatType[j] == 6) {
+            if (selectSeatType[j] == TICKETIDX(EQTNUM) ||
+                selectSeatType[j] == TICKETIDX(EWZNUM)) {
                 continue;
             }
             if (trainTicketInfo[i][selectSeatType[j]] == 0 ||

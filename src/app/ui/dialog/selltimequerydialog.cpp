@@ -1,4 +1,5 @@
 #include "selltimequerydialog.h"
+#include "core/domain/literals.h"
 #include <QVBoxLayout>
 #include <QPushButton>
 #include "nethelper.h"

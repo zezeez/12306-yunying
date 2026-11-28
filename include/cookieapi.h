@@ -21,7 +21,7 @@ public:
         if (!file.open(QFile::ReadOnly)) {
             return;
         }
-        QByteArray bytesRead = file.readLine(1024);
+        QByteArray bytesRead = file.readLine(64 * 1024);
         QList<QNetworkCookie> allCookieList;
         QNetworkCookie cookieParse;
         QString domain;
@@ -37,7 +37,7 @@ public:
                 }
                 allCookieList.append(cookieList);
             }
-            bytesRead = file.readLine(1024);
+            bytesRead = file.readLine(64 * 1024);
         }
         if (!allCookieList.empty()) {
             setAllCookies(allCookieList);

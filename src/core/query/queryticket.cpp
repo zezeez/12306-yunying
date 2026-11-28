@@ -38,7 +38,7 @@ void QueryTicket::leftTicketInitReply(QNetworkReply *reply)
         }
     }
 
-    QFile f(STATIONNAMEFILE);
+    QFile f(sessionData.stationNameFilePath());
     if (!f.exists()) {
         owner.getStationNameTxt();
     } else {

@@ -624,8 +624,8 @@ void SettingDialog::candidateSetting(QTabWidget *tab)
         QSettings setting;
         setting.setValue(_("candidate_setting/prio_candidate"), checked);
     });
-    checked = setting.value(_("candidate_setting/only_candidate"), false).value<bool>();
-    onlyCandidateCB->setChecked(checked);
+    checked = setting.value(_("candidate_setting/prio_candidate"), false).value<bool>();
+    prioCandidateCB->setChecked(checked);
     QCheckBox *forceCandidateCB = new QCheckBox(tr("强制候补"));
     connect(forceCandidateCB, &QCheckBox::toggled, this, [] (bool checked) {
         AppConfig::instance().data().candidateSetting.forceCandidate = checked;
@@ -699,7 +699,7 @@ void SettingDialog::candidateSetting(QTabWidget *tab)
         AppConfig::instance().data().candidateSetting.extraCandidateDate = s;
         setting.setValue(_("candidate_setting/extra_date"), s);
     });
-    QString extra_date = setting.value(_("candidate_setting/extra_date"), curDate.toString(_("yyy-MM-dd"))).value<QString>();
+    QString extra_date = setting.value(_("candidate_setting/extra_date"), curDate.toString(_("yyyy-MM-dd"))).value<QString>();
     setDate = QDate::fromString(extra_date, _("yyyy-MM-dd"));
     if (!setDate.isValid() || setDate < curDate) {
         extraCandidateDate->setDate(curDate);
@@ -726,7 +726,7 @@ void SettingDialog::candidateSetting(QTabWidget *tab)
         AppConfig::instance().data().candidateSetting.extraCandidateDate2 = s;
         setting.setValue(_("candidate_setting/extra_date2"), s);
     });
-    extra_date = setting.value(_("candidate_setting/extra_date2"), curDate.toString(_("yyy-MM-dd"))).value<QString>();
+    extra_date = setting.value(_("candidate_setting/extra_date2"), curDate.toString(_("yyyy-MM-dd"))).value<QString>();
     setDate = QDate::fromString(extra_date, _("yyyy-MM-dd"));
     if (!setDate.isValid() || setDate < curDate) {
         extraCandidateDate2->setDate(curDate.addDays(1));

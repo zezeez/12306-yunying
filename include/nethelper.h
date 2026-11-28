@@ -11,6 +11,7 @@
 #include <QList>
 #include <QSet>
 #include <QStringList>
+#include <QTemporaryFile>
 #include <frozentrain.h>
 #ifdef HAS_CDN
 #include <cdn.h>

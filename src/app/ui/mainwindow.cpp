@@ -1471,16 +1471,16 @@ void MainWindow::enterGrabMode()
     enterGrabTicketMode();
 
     QDateTime cur = QDateTime::currentDateTime();
-    QDateTime end;
+    QDateTime end = cur;
     if (cur.time().hour() != 0) {
         if (cur.date().dayOfWeek() != 2) {
             end = cur.addDays(1);
             end.setTime(QTime(1, 0, 0));
         } else {
+            // 周二 23:30 之后进入维护窗口，本次抓票在维护开始前停下
             end.setTime(QTime(23, 30, 0));
         }
     } else {
-        end = cur;
         end.setTime(QTime(1, 0, 0));
     }
 
@@ -1641,6 +1641,7 @@ void MainWindow::startOrStopGrabTicket()
         }
         if (uc.staToName.isEmpty()) {
             formatOutput(_("请先填写到达站！"));
+            return;
         }
         const QStringList &selectedPassengerList = passengerDialog->getSelectedPassenger();
         if (selectedPassengerList.isEmpty()) {

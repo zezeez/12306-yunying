@@ -2,6 +2,7 @@
 #include "nethelper.h"
 #include "analysis.h"
 #include "core/protocol/traininfoparser.h"
+#include "core/domain/literals.h"
 #include <QTime>
 
 MidStation::MidStation()
@@ -214,8 +215,10 @@ int MidTrainQuery::queryReply(const QVariantMap &data)
             s = data3["station_name"].toString();
             stationVec.append(sessionData->getStaCode()->value(s));
         }
-        midStationQuery.initStations(trainCode, stationVec, currentTrain[2],
-                                     NetHelper::instance()->sessionData().getStaCode()->value(currentTrain[2]));
+        // MidStationQuery::initStations 需要 6 个参数，这里走 MidTrainQuery 自己的 4 参封装，
+        // 由封装把 initTrain 时缓存的 selectedSeatTypes/passengerCount 一起传下去。
+        initStations(trainCode, stationVec, currentTrain[2],
+                     NetHelper::instance()->sessionData().getStaCode()->value(currentTrain[2]));
     }
 
     return 0;

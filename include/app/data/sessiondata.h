@@ -22,6 +22,9 @@ public:
     void setRunStatus(enum RUNSTATUSE status);
     void recoverRunStatus();
 
+    // 车站名称缓存文件路径（原先是 12306.h 里依赖隐式局部变量 station_version 的宏）
+    QString stationNameFilePath() const;
+
     QHash<QString, QString> staCode;
     QString stationVersion;
     struct SubmitTicketInfo submitTicketInfo;

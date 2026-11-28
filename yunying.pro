@@ -145,9 +145,10 @@ DISTFILES += \
 
 RC_ICONS = images/ticket.ico
 
-#win32 {
-#    LIBS += -lUser32
-#}
+win32 {
+    # lib/ntp and lib/dns use htonl/ntohl; MinGW needs winsock linked explicitly.
+    LIBS += -lws2_32
+}
 
 unix:!macx {
     qml_debug {

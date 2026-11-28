@@ -59,7 +59,7 @@ private:
     QVector<QString> midStationVec;
     QQueue<QPair<QString, QString>> pendingQueryStationQue;
     QString midStation;
-    int midPos;
+    int midPos = -1;
     QString trainCode;
 };
 
@@ -116,8 +116,8 @@ private:
     QString midName;
     QList<QString> selectedSeatTypes;
     int passengerCount = 0;
-    bool pause;
-    bool complete;
+    bool pause = false;
+    bool complete = false;
 };
 
 class MidTrainQuery : public QObject
@@ -208,8 +208,8 @@ private:
     QMap<QString, QString> trainNoMap;
     QList<QString> selectedSeatTypes;
     int passengerCount = 0;
-    bool pause;
-    bool complete;
+    bool pause = false;
+    bool complete = false;
     QTimer t;
 };
 

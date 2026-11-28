@@ -14,6 +14,7 @@ class QNetworkCookieJar;
 
 class NetworkAdapter : public QObject
 {
+    Q_OBJECT
 public:
     typedef std::function<void(QNetworkReply *)> ReplyHandler;
 

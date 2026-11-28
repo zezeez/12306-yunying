@@ -1,4 +1,5 @@
 #include "logindialog.h"
+#include "core/domain/literals.h"
 #include "app/data/appdata.h"
 #include "completeedit.h"
 #include "nethelper.h"

@@ -873,13 +873,16 @@ void NetHelper::getStationNameTxt()
 
 void NetHelper::getStationNameTxtReply(QNetworkReply *reply)
 {
-    QString &station_version = sessionData_.stationVersion;
+    if (checkReplyOk(reply) < 0) {
+        return;
+    }
     QByteArray text = reply->readAll();
 
     if (!text.isEmpty()) {
         emit stationNamesReceived(text);
-        if (!QFile::exists(STATIONNAMEFILE)) {
-            saveStationNameFile(STATIONNAMEFILE, text);
+        const QString fileName = sessionData().stationNameFilePath();
+        if (!QFile::exists(fileName)) {
+            saveStationNameFile(fileName, text);
         }
     }
 }

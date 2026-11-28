@@ -1,4 +1,5 @@
 #include "passengerdialog.h"
+#include "core/domain/literals.h"
 #include "app/data/appdata.h"
 #include <QWidget>
 #include <QListWidget>

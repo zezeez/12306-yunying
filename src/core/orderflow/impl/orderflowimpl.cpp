@@ -470,7 +470,7 @@ void OrderFlowImpl::cleanupOrderFailure()
         queryOrderTimer = nullptr;
     }
     sessionData.recoverRunStatus();
-    owner.netStatInc(ESUBMITFAILED);
+    owner.netStatInc(NetHelper::ESUBMITFAILED);
     owner.resetRefererUrl();
 }
 
@@ -497,7 +497,7 @@ app::OrderFlowState OrderFlowImpl::submitOrderRequest()
     owner.logMessage(_("正在提交订单..."));
     //sd->setRunStatus(ESUBMITORDER);
     qDebug() << __FUNCTION__;
-    owner.netStatInc(ESUBMIT);
+    owner.netStatInc(NetHelper::ESUBMIT);
     return OrderFlowSubmitting;
 }
 
@@ -891,7 +891,7 @@ app::OrderFlowState OrderFlowImpl::processConfirmSingleReply(QNetworkReply *repl
     QVariantMap data = varMap[_("data")].toMap();
     bool submitStatus = data[_("submitStatus")].toBool();
     if (!submitStatus) {
-        QString errMsg = varMap[QStringLiteral("errMsg")].toString();
+        QString errMsg = data[QStringLiteral("errMsg")].toString();
         owner.logMessage(QStringLiteral("出票失败! 原因：%1").arg(errMsg));
         if (errMsg.startsWith(_("对不起，由于您取消次数过多，今日将不能继续受理您的订票请求"))) {
             owner.grabToggleRequested();
@@ -966,7 +966,7 @@ app::OrderFlowState OrderFlowImpl::processConfirmSingleForQueueReply(QNetworkRep
     QVariantMap data = varMap[_("data")].toMap();
     bool submitStatus = data[_("submitStatus")].toBool();
     if (!submitStatus) {
-        QString errMsg = varMap[QStringLiteral("errMsg")].toString();
+        QString errMsg = data[QStringLiteral("errMsg")].toString();
         owner.logMessage(QStringLiteral("出票失败! 原因：%1").arg(errMsg));
         mayFrozenCurrentTrain(_("无法提交订单，把%1加入冻结列表%2秒")
                                   .arg(sd->submitTicketInfo.trainCode)
@@ -989,7 +989,7 @@ app::OrderFlowState OrderFlowImpl::startOrderWaitingQueue()
     if (!queryOrderTimer) {
         queryOrderTimer = new QTimer;
         queryOrderTimer->setInterval(1000);
-        connect(queryOrderTimer, &QTimer::timeout, &owner, &NetHelper::displayWaitTime);
+        QObject::connect(queryOrderTimer, &QTimer::timeout, &owner, &NetHelper::displayWaitTime);
         queryOrderTimer->start();
         orderWaitTime = 1;
         nextRequestOrderStatusTime = 1;
@@ -1129,11 +1129,23 @@ app::OrderFlowState OrderFlowImpl::processResultOrderForDcQueueReply(QNetworkRep
     }
     //qDebug() << varMap;
     bool status = varMap[_("status")].toBool();
-    if (!status) {
-        owner.logMessage(_("出票成功"));
-        return OrderFlowSucceeded;
-    }
     QVariantMap data = varMap[_("data")].toMap();
+    if (!status) {
+        // status=false 表示本次没有取到有效订单结果。旧代码在这里直接按出票成功返回，
+        // 会把未确定的订单当成已出票；按失败处理并保留服务端原因，由抓票流程重试。
+        QString errMsg = data[QStringLiteral("errMsg")].toString();
+        if (errMsg.isEmpty()) {
+            errMsg = varMap[QStringLiteral("messages")].toString();
+        }
+        owner.logMessage(errMsg.isEmpty() ?
+                             _("出票失败! 未查询到订单结果，请尽快到12306官网确认订单状态") :
+                             _("出票失败! 原因：%1").arg(errMsg));
+        mayFrozenCurrentTrain(_("无法提交订单，把%1加入冻结列表%2秒")
+                                  .arg(sessionData.submitTicketInfo.trainCode)
+                                  .arg(configData.grabSetting.frozenSeconds));
+        cleanupOrderFailure();
+        return OrderFlowFailed;
+    }
     bool submitStatus = data[_("submitStatus")].toBool();
     if (!submitStatus) {
         owner.logMessage(_("出票失败"));
@@ -1167,12 +1179,21 @@ app::OrderFlowState OrderFlowImpl::completeOrderSuccess()
     SessionData *sd = &this->sessionData;
     sd->lastRunSuccess = true;
     sendMail();
+    QString seatDesc;
+    for (const auto &seat : sd->submitTicketInfo.submitSeatType) {
+        if (!seatDesc.isEmpty()) {
+            seatDesc.append(_("、"));
+        }
+        seatDesc.append(seatTypeCodeToName(seat.second));
+    }
+    if (seatDesc.isEmpty()) {
+        seatDesc = _("未知席别");
+    }
     owner.wxNotifyRequested(_("%1 %2 %3 %4 %5 %6 %7 %8 订单出票成功! 为避免订单超时取消，请您尽快完成支付")
                                        .arg(sd->submitTicketInfo.date, sd->submitTicketInfo.trainCode,
                                             sd->submitTicketInfo.fromStationName, sd->submitTicketInfo.toStationName,
                                             sd->submitTicketInfo.fromTime, sd->submitTicketInfo.toTime,
-                                            sd->submitTicketInfo.travelTime,
-                                            seatTypeCodeToName(sd->submitTicketInfo.submitSeatType[0].second)));
+                                            sd->submitTicketInfo.travelTime, seatDesc));
     owner.grabToggleRequested();
     if (configData.generalSetting.playMusic) {
         owner.musicToggleRequested();
@@ -1221,7 +1242,7 @@ void OrderFlowImpl::cleanupCandidateFailure()
     sd->candidateInfo.submitSecretStr.clear();
     sd->candidateInfo.allSeatType.clear();
     sd->recoverRunStatus();
-    owner.netStatInc(ECANDIDATEFAILED);
+    owner.netStatInc(NetHelper::ECANDIDATEFAILED);
     owner.resetRefererUrl();
 }
 
@@ -1288,7 +1309,7 @@ app::CandidateFlowState OrderFlowImpl::chechFace(const struct CandidateDateInfo 
         headers.append(std::pair<QString, QString>("If-Modified-Since", "0"));
         headers.append(std::pair<QString, QString>("Cache-Control", "no-cache"));
         owner.post(url, param, &NetHelper::checkFaceReply, headers);
-        owner.netStatInc(ECANDIDATE);
+        owner.netStatInc(NetHelper::ECANDIDATE);
     }
     return CandidateFlowCheckingFace;
 }
@@ -1607,7 +1628,7 @@ QString OrderFlowImpl::generateCandidateTicketInfo()
         }
         secretList.append(tmp.toUtf8().toPercentEncoding());
         tmp.clear();
-        sd->candidateInfo.passengers.append(sd->passenger[i].passName);
+        sd->candidateInfo.passengers.append(sd->passenger[k].passName);
     }
     return secretList;
 }
@@ -1861,7 +1882,7 @@ app::CandidateFlowState OrderFlowImpl::processCandidateQueryQueueReply(QNetworkR
                                                        _("%1秒").arg(secs)));
                 if (!queryCandidateTimer) {
                     queryCandidateTimer = new QTimer;
-                    connect(queryCandidateTimer, &QTimer::timeout, &owner, [=] {
+                    QObject::connect(queryCandidateTimer, &QTimer::timeout, &owner, [=] {
                         advanceCandidateFlow(CandidateFlowWaitingQueue);
                     });
                 }
@@ -1892,12 +1913,6 @@ app::CandidateFlowState OrderFlowImpl::processCandidateQueryQueueReply(QNetworkR
         if (queryCandidateTimer) {
             queryCandidateTimer->stop();
         }
-    }
-    if (nextState != CandidateFlowSucceeded) {
-        SessionData *sd = &this->sessionData;
-        sd->candidateInfo.diffDateTrain.clear();
-        sd->candidateInfo.submitSecretStr.clear();
-        sd->candidateInfo.allSeatType.clear();
     }
     return nextState;
 }
