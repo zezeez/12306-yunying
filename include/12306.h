@@ -13,6 +13,9 @@
 #define SLIDE_PASSPORT_URL PASSPORT_BASEURL "web/slide-passcode"
 #define CHECK_LOGIN_PASSPORT_URL PASSPORT_BASEURL "web/checkLoginVerify"
 #define SMS_VERIFICATION PASSPORT_BASEURL "web/getMessageCode"
+// 12306 登录协议内置的 SM4 密钥（前端 js 里也是明文），用于加密登录报文。
+// 本地"记住密码"复用同一把密钥，只是混淆而不是加密：能读到本机配置文件的人
+// 同样能解出明文，不要把它当作安全存储。
 #define SM4_KEY_SECRET "tiekeyuankp12306"
 #define APPKEY "FFFF0N000000000085DE"
 

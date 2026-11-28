@@ -112,7 +112,9 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
 - 更新链路仍未修：`include/version.h` 用明文 HTTP + 硬编码地址，`src/upgrademanager.cpp`
   下载压缩包后不做签名校验直接解压执行（用户已确认暂缓）。
 - `include/cookieapi.h` 明文保存全部 Cookie，且只在析构时落盘。
-- 登录密码用 SM4/ECB 与硬编码密钥加密后存本地，等价于明文。
+- 登录密码用 SM4/ECB 与 `SM4_KEY_SECRET` 加密后存本地。该密钥是 12306 登录协议内置的公开
+  密钥（前端 js 里同样明文），因此本地存储只是混淆，等价于明文；改成安全存储需要迁移
+  已有配置，暂缓。
 - `NetHelper::instance()`/`AppConfig::instance()` 仍是全局单例，app 层到处引用；
   进一步拆分需要先引入显式依赖注入。
 - `nethelper.cpp` 里仍保留大量纯转发函数（转发到 `OrderFlowImpl`）。

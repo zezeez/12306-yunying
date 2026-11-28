@@ -48,32 +48,31 @@ OrderFlowState OrderFlow::state() const
 
 bool OrderFlow::transition(OrderFlowState next)
 {
+    // 一次转移分两步：先确认 previousState -> next 这条边存在，再由这条边的 handler
+    // 决定实际落点；落点必须同样是 previousState 出发的合法边，否则整次转移作废、
+    // currentState 保持不变。任何情况下都不在半途改动状态，避免回滚逻辑。
     const OrderFlowState previousState = currentState;
-    std::map<OrderFlowState, std::map<OrderFlowState, TransitionHandler>>::const_iterator
-        current = orderMachine.find(previousState);
-    if (current == orderMachine.end() || current->second.find(next) == current->second.end()) {
-        qWarning() << "Rejected order flow transition"
-                   << static_cast<int>(previousState) << "->" << static_cast<int>(next);
+    const auto from = orderMachine.find(previousState);
+    if (from == orderMachine.end()) {
+        qWarning() << "Rejected order flow transition" << static_cast<int>(previousState)
+                   << "->" << static_cast<int>(next);
+        return false;
+    }
+    const auto edge = from->second.find(next);
+    if (edge == from->second.end()) {
+        qWarning() << "Rejected order flow transition" << static_cast<int>(previousState)
+                   << "->" << static_cast<int>(next);
         return false;
     }
 
-    currentState = next;
-    const OrderFlowState resolvedState = current->second.find(next)->second();
-    std::map<OrderFlowState, std::map<OrderFlowState, TransitionHandler>>::const_iterator
-        resolved = orderMachine.find(previousState);
-    if (resolved == orderMachine.end() ||
-        resolved->second.find(resolvedState) == resolved->second.end()) {
-        if (currentState == next) {
-            currentState = previousState;
-        }
-        qWarning() << "Rejected order flow handler result"
-                   << static_cast<int>(previousState) << "->"
-                   << static_cast<int>(resolvedState);
+    const OrderFlowState resolvedState = edge->second();
+    if (from->second.find(resolvedState) == from->second.end()) {
+        qWarning() << "Rejected order flow handler result" << static_cast<int>(previousState)
+                   << "->" << static_cast<int>(resolvedState);
         return false;
     }
-    if (currentState == next) {
-        currentState = resolvedState;
-    }
+
+    currentState = resolvedState;
     return true;
 }
 
