@@ -5,8 +5,8 @@
 #include <QVector>
 #include <QComboBox>
 #include <QLabel>
-#include "customlabel.h"
-#include "bedwidget.h"
+#include "app/ui/widget/customlabel.h"
+#include "app/ui/widget/bedwidget.h"
 
 class SeatDialog : public QDialog
 {

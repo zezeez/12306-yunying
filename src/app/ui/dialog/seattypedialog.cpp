@@ -1,4 +1,4 @@
-#include "seattypedialog.h"
+#include "app/ui/dialog/seattypedialog.h"
 #include "core/data/appdata.h"
 #include "12306.h"
 #include <QWidget>
@@ -9,7 +9,7 @@
 #include <QRadioButton>
 #include <QButtonGroup>
 #include <QTimer>
-#include "mainwindow.h"
+#include "app/ui/mainwindow.h"
 #include <QPainter>
 #include <QSettings>
 

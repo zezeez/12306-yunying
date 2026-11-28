@@ -7,7 +7,7 @@
 #include <QPushButton>
 #include <QSet>
 #include <QMap>
-#include "doublelistwidget.h"
+#include "app/ui/widget/doublelistwidget.h"
 
 class TrainNoDialog : public QDialog
 {

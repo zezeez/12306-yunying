@@ -1,4 +1,4 @@
-#include "upgrademanager.h"
+#include "app/upgrademanager.h"
 #include "core/domain/literals.h"
 #include "net/nethelper.h"
 #include <QFile>

@@ -1,5 +1,5 @@
-#include "sysutil.h"
-#include "mainwindow.h"
+#include "app/ui/sysutil.h"
+#include "app/ui/mainwindow.h"
 #include <QDateTime>
 #if defined(Q_OS_LINUX)
 #include <sys/time.h>

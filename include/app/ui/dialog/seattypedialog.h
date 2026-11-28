@@ -5,7 +5,7 @@
 #include <QMap>
 #include <QListWidget>
 #include <QPushButton>
-#include "doublelistwidget.h"
+#include "app/ui/widget/doublelistwidget.h"
 
 class SeatTypeDialog : public QDialog
 {

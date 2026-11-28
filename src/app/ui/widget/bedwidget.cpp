@@ -1,4 +1,4 @@
-#include "bedwidget.h"
+#include "app/ui/widget/bedwidget.h"
 #include <QLabel>
 #include <QHBoxLayout>
 #include <QVBoxLayout>

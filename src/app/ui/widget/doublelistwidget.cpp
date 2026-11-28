@@ -1,4 +1,4 @@
-#include "doublelistwidget.h"
+#include "app/ui/widget/doublelistwidget.h"
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 

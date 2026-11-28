@@ -3,7 +3,7 @@
 #include <QDialog>
 #include <QLabel>
 #include <QLineEdit>
-#include "completeedit.h"
+#include "app/ui/widget/completeedit.h"
 
 class SellTimeQueryDialog : public QDialog
 {

@@ -1,4 +1,4 @@
-#include "trainnodialog.h"
+#include "app/ui/dialog/trainnodialog.h"
 #include "core/data/appdata.h"
 #include <QWidget>
 #include <QListWidget>
@@ -11,7 +11,7 @@
 #include <QGroupBox>
 #include <QTimeEdit>
 #include <QSettings>
-#include "mainwindow.h"
+#include "app/ui/mainwindow.h"
 
 #define _ QStringLiteral
 

@@ -1,4 +1,4 @@
-#include "customlabel.h"
+#include "app/ui/widget/customlabel.h"
 #include <QKeyEvent>
 
 VarCodeLabel::VarCodeLabel(QWidget *parent) :

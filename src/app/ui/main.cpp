@@ -1,10 +1,10 @@
-#include "mainwindow.h"
+#include "app/ui/mainwindow.h"
 #include <QApplication>
 #include <QFile>
 #include <QSplashScreen>
 #include <QScreen>
 #include <QTimeZone>
-#include <sysutil.h>
+#include "app/ui/sysutil.h"
 #include "net/nethelper.h"
 #include "version.h"
 

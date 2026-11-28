@@ -18,18 +18,18 @@
 #include <QDateEdit>
 #include <QMediaPlayer>
 #include <QProgressDialog>
-#include "passengerdialog.h"
-#include "trainnodialog.h"
-#include "seattypedialog.h"
-#include "settingdialog.h"
-#include "logindialog.h"
-#include "seatdialog.h"
+#include "app/ui/dialog/passengerdialog.h"
+#include "app/ui/dialog/trainnodialog.h"
+#include "app/ui/dialog/seattypedialog.h"
+#include "app/ui/dialog/settingdialog.h"
+#include "app/ui/dialog/logindialog.h"
+#include "app/ui/dialog/seatdialog.h"
 #include "chart/barchart.h"
 #include "chart/linechart.h"
 #include "lib/ntp/include/ntp.h"
-#include "selltimequerydialog.h"
-#include "upgrademanager.h"
-#include "completeedit.h"
+#include "app/ui/dialog/selltimequerydialog.h"
+#include "app/upgrademanager.h"
+#include "app/ui/widget/completeedit.h"
 #include "lib/qt-notify/notifymanager.h"
 
 namespace Ui {

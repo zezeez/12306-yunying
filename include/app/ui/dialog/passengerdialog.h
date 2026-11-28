@@ -2,7 +2,7 @@
 #define PASSENGERDIALOG_H
 #include <QDialog>
 #include <QPushButton>
-#include "doublelistwidget.h"
+#include "app/ui/widget/doublelistwidget.h"
 
 class PassengerDialog : public QDialog
 {

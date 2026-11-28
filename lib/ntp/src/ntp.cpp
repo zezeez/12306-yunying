@@ -1,5 +1,5 @@
 #include "lib/ntp/include/ntp.h"
-#include "mainwindow.h"
+#include "app/ui/mainwindow.h"
 #include <QDateTime>
 #include <QCryptographicHash>
 #include <QtEndian>
@@ -17,7 +17,7 @@
 #define hton64 htobe64
 #define ntoh64 be64toh
 #endif
-#include "sysutil.h"
+#include "app/ui/sysutil.h"
 
 #define _ QStringLiteral
 

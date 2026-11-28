@@ -1,4 +1,4 @@
-#include "completeedit.h"
+#include "app/ui/widget/completeedit.h"
 #include <QAbstractItemView>
 #include <QKeyEvent>
 #include <QDebug>

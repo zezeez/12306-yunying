@@ -39,41 +39,41 @@ SOURCES += \
     ui/widget/customlabel.cpp \
     ui/widget/doublelistwidget.cpp \
     ui/dialog/logindialog.cpp \
-    ../main.cpp \
+    ui/main.cpp \
     ui/mainwindow.cpp \
     ui/dialog/passengerdialog.cpp \
     ui/dialog/seatdialog.cpp \
     ui/dialog/seattypedialog.cpp \
     ui/dialog/selltimequerydialog.cpp \
-    ../serverip.cpp \
+    serverip.cpp \
     ui/dialog/settingdialog.cpp \
-    ../sysutil.cpp \
+    ui/sysutil.cpp \
     ui/dialog/trainnodialog.cpp \
-    ../upgrademanager.cpp \
+    upgrademanager.cpp \
     ui/widget/completeredit.cpp \
     ../../lib/smtp/src/smtp.cpp \
     ../../lib/sm4/src/sm4.cpp
 
 HEADERS += \
     ../../include/12306.h \
-    ../../include/bedwidget.h \
+    ../../include/app/ui/widget/bedwidget.h \
     ../../include/chart/barchart.h \
     ../../include/chart/linechart.h \
-    ../../include/customlabel.h \
-    ../../include/doublelistwidget.h \
-    ../../include/icondelegate.h \
-    ../../include/logindialog.h \
-    ../../include/mainwindow.h \
-    ../../include/passengerdialog.h \
-    ../../include/seatdialog.h \
-    ../../include/seattypedialog.h \
-    ../../include/selltimequerydialog.h \
-    ../../include/serverip.h \
-    ../../include/settingdialog.h \
-    ../../include/sysutil.h \
-    ../../include/trainnodialog.h \
-    ../../include/upgrademanager.h \
-    ../../include/completeedit.h \
+    ../../include/app/ui/widget/customlabel.h \
+    ../../include/app/ui/widget/doublelistwidget.h \
+    ../../include/app/ui/widget/icondelegate.h \
+    ../../include/app/ui/dialog/logindialog.h \
+    ../../include/app/ui/mainwindow.h \
+    ../../include/app/ui/dialog/passengerdialog.h \
+    ../../include/app/ui/dialog/seatdialog.h \
+    ../../include/app/ui/dialog/seattypedialog.h \
+    ../../include/app/ui/dialog/selltimequerydialog.h \
+    ../../include/app/serverip.h \
+    ../../include/app/ui/dialog/settingdialog.h \
+    ../../include/app/ui/sysutil.h \
+    ../../include/app/ui/dialog/trainnodialog.h \
+    ../../include/app/upgrademanager.h \
+    ../../include/app/ui/widget/completeedit.h \
     ../../include/version.h \
     ../../lib/base64/include/base64.h \
     ../../lib/dns/include/buffer.h \

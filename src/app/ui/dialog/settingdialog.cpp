@@ -1,4 +1,4 @@
-#include "settingdialog.h"
+#include "app/ui/dialog/settingdialog.h"
 #include "core/data/appdata.h"
 #include <QWidget>
 #include <QListWidget>
@@ -18,11 +18,11 @@
 #include <QTimer>
 #include <QFileDialog>
 #include <QJsonDocument>
-#include "mainwindow.h"
+#include "app/ui/mainwindow.h"
 #include "net/nethelper.h"
 #include "lib/sm4/include/sm4.h"
 #include "12306.h"
-#include "completeedit.h"
+#include "app/ui/widget/completeedit.h"
 
 #define _ QStringLiteral
 

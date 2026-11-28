@@ -2,7 +2,7 @@
 #include "lib/dns/include/message.h"
 #include "lib/dns/include/exception.h"
 #include "lib/dns/include/rr.h"
-#include "serverip.h"
+#include "app/serverip.h"
 #include "net/nethelper.h"
 #include <QString>
 #include <QStringList>

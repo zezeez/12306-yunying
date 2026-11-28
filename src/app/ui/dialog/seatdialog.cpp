@@ -1,10 +1,10 @@
-#include "seatdialog.h"
+#include "app/ui/dialog/seatdialog.h"
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QPushButton>
 #include <QTabWidget>
-#include "mainwindow.h"
-#include "passengerdialog.h"
+#include "app/ui/mainwindow.h"
+#include "app/ui/dialog/passengerdialog.h"
 
 #define _ QStringLiteral
 #define SEATTYPEMAX 5

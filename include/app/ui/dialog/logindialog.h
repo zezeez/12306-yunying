@@ -6,9 +6,9 @@
 #include <QPushButton>
 #include <QLabel>
 #include <QComboBox>
-#include <customlabel.h>
+#include "app/ui/widget/customlabel.h"
 #include <QTabWidget>
-#include "serverip.h"
+#include "app/serverip.h"
 
 class LoginDialog : public QDialog
 {

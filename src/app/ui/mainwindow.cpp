@@ -1,11 +1,11 @@
-#include "mainwindow.h"
+#include "app/ui/mainwindow.h"
 #include "core/domain/train_description.h"
 #include "ui_mainwindow.h"
 #include "core/data/appdata.h"
-#include "completeedit.h"
+#include "app/ui/widget/completeedit.h"
 #include "net/nethelper.h"
 #include "net/orderflow/orderflowimpl.h"
-#include "logindialog.h"
+#include "app/ui/dialog/logindialog.h"
 #include "core/protocol/traininfoparser.h"
 #include <QDebug>
 #include <QCompleter>
@@ -38,7 +38,7 @@
 #include <QSettings>
 #include <QAudioOutput>
 #include <QDesktopServices>
-#include "icondelegate.h"
+#include "app/ui/widget/icondelegate.h"
 #include "version.h"
 #include "12306.h"
 

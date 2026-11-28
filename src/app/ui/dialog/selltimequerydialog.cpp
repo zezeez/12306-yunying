@@ -1,4 +1,4 @@
-#include "selltimequerydialog.h"
+#include "app/ui/dialog/selltimequerydialog.h"
 #include "core/domain/literals.h"
 #include <QVBoxLayout>
 #include <QPushButton>
