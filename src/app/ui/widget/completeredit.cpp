@@ -1,4 +1,5 @@
 #include "app/ui/widget/completeedit.h"
+#include "core/domain/literals.h"
 #include <QAbstractItemView>
 #include <QKeyEvent>
 #include <QDebug>
@@ -15,7 +16,6 @@ enum stationInfoEnum {
     ESTACURRENTCOUNT,
 };
 
-#define _ QStringLiteral
 
 #define STATIONL1COUNT 256
 #define STATIONL2COUNT 256

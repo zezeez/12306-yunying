@@ -1,4 +1,5 @@
 #include "app/ui/mainwindow.h"
+#include "core/domain/literals.h"
 #include <QApplication>
 #include <QFile>
 #include <QSplashScreen>
@@ -8,7 +9,6 @@
 #include "net/nethelper.h"
 #include "version.h"
 
-#define _ QStringLiteral
 
 MainWindow *w;
 

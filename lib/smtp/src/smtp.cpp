@@ -1,5 +1,6 @@
 #ifdef WIN32
 #include <WinSock2.h>
+#include "core/domain/literals.h"
 #endif
 #include "lib/smtp/include/smtp.h"
 #include <fstream>
@@ -7,7 +8,6 @@
 #include <iostream>
 #include <string.h>
 
-#define _ QStringLiteral
 
 
 template<typename T>

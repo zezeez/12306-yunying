@@ -33,7 +33,10 @@ SOURCES += \
     login.cpp \
     paymethod.cpp \
     query/queryticket.cpp \
-    orderflow/orderflowimpl.cpp
+    orderflow/orderflowimpl.cpp \
+    orderflow/orderflow_requests.cpp \
+    orderflow/orderflow_replies.cpp \
+    orderflow/orderflow_notify.cpp
 
 HEADERS += \
     ../../include/net/nethelper.h \

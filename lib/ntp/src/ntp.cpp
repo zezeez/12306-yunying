@@ -1,5 +1,5 @@
 #include "lib/ntp/include/ntp.h"
-#include "app/ui/mainwindow.h"
+#include "core/domain/literals.h"
 #include <QDateTime>
 #include <QCryptographicHash>
 #include <QtEndian>
@@ -17,11 +17,6 @@
 #define hton64 htobe64
 #define ntoh64 be64toh
 #endif
-#include "app/ui/sysutil.h"
-
-#define _ QStringLiteral
-
-extern MainWindow *w;
 
 Ntp::Ntp(QObject *parent) : QObject(parent)
 {
@@ -125,7 +120,7 @@ void Ntp::receive()
     p = reinterpret_cast<struct NtpPacket *>(reply.data());
     if (p->stratum == 0) {
         // See https://www.rfc-editor.org/rfc/rfc5905 7.4 The Kiss-o'-Death Packet
-        w->formatOutput(_("从服务器同步时间失败，服务器返回错误"));
+        emit logMessage(_("从服务器同步时间失败，服务器返回错误"));
         return;
     }
 
@@ -137,13 +132,13 @@ void Ntp::receive()
     QDateTime correctTime = QDateTime::fromMSecsSinceEpoch(sec * 1000 + msec);
     QDateTime sysTime = QDateTime::fromMSecsSinceEpoch(SECFROMNTPLL(cur) * 1000 + MSECFROMNTPLL(cur));
     qDebug() << "correct time: " << correctTime;
-    w->formatOutput(_("当前系统时间: %1，服务器时间: %2").arg(sysTime.toString(_("yyyy-MM-dd hh:mm:ss.zzz")),
+    emit logMessage(_("当前系统时间: %1，服务器时间: %2").arg(sysTime.toString(_("yyyy-MM-dd hh:mm:ss.zzz")),
                                                           correctTime.toString(_("yyyy-MM-dd hh:mm:ss.zzz"))));
     qDebug() << _("当前系统时间: %1，服务器时间: %2").arg(sysTime.toString(_("yyyy-MM-dd hh:mm:ss.zzz")),
                                                           correctTime.toString(_("yyyy-MM-dd hh:mm:ss.zzz")));
     if (qAbs(sysTime.msecsTo(correctTime)) > 10) {
-        w->formatOutput(_("正在更新系统时间..."));
-        SysUtil::setSysTime(correctTime);
+        emit logMessage(_("正在更新系统时间..."));
+        emit timeToSet(correctTime);
     }
     clearUdp();
 }

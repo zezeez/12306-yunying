@@ -1,7 +1,8 @@
 #ifndef NTP_H
 #define NTP_H
-#include <QUdpSocket>
+#include <QDateTime>
 #include <QObject>
+#include <QUdpSocket>
 
 #define JAN_1970        2208988800UL /* 1970 - 1900 in seconds */
 #define FRAC       4294967296.             /* 2^32 as a double */
@@ -56,6 +57,12 @@ public:
     void receive();
     void syncTime(const QString &server);
     void socketStateChanged(QAbstractSocket::SocketState state);
+
+signals:
+    // 时间同步模块不碰界面：日志与「要设置系统时间」都抛给宿主处理。
+    void logMessage(const QString &message);
+    void timeToSet(const QDateTime &correctTime);
+
 private:
     QString serverV4;
     quint64 org;

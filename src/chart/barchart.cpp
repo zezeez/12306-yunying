@@ -1,8 +1,8 @@
 #include "chart/barchart.h"
+#include "core/domain/literals.h"
 #include <QVBoxLayout>
 #include "net/nethelper.h"
 
-#define _ QStringLiteral
 
 BarChartView::BarChartView(QWidget *parent) : QDialog(parent)
 {

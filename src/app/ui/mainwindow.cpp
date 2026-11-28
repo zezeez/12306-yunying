@@ -1,4 +1,6 @@
 #include "app/ui/mainwindow.h"
+#include "app/ui/sysutil.h"
+#include "core/domain/literals.h"
 #include "core/domain/train_description.h"
 #include "ui_mainwindow.h"
 #include "core/data/appdata.h"
@@ -44,7 +46,6 @@
 
 using namespace Qt;
 
-#define _ QStringLiteral
 
 MainWindow::MainWindow(QWidget *parent) :
     QMainWindow(parent),
@@ -59,6 +60,11 @@ MainWindow::MainWindow(QWidget *parent) :
     hLayout = new QHBoxLayout;
     //hLayout->setMargin(10);
     hLayout->setSpacing(20);
+
+    connect(&ntp, &Ntp::logMessage, this, &MainWindow::formatOutput);
+    connect(&ntp, &Ntp::timeToSet, this, [this](const QDateTime &correctTime) {
+        SysUtil::setSysTime(correctTime);
+    });
 
     player = nullptr;
     stopMusicTimer = new QTimer;

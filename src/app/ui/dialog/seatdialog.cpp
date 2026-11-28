@@ -1,4 +1,5 @@
 #include "app/ui/dialog/seatdialog.h"
+#include "core/domain/literals.h"
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QPushButton>
@@ -6,7 +7,6 @@
 #include "app/ui/mainwindow.h"
 #include "app/ui/dialog/passengerdialog.h"
 
-#define _ QStringLiteral
 #define SEATTYPEMAX 5
 
 extern MainWindow *w;

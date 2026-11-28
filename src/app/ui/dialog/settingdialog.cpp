@@ -1,4 +1,5 @@
 #include "app/ui/dialog/settingdialog.h"
+#include "core/domain/literals.h"
 #include "core/data/appdata.h"
 #include <QWidget>
 #include <QListWidget>
@@ -24,7 +25,6 @@
 #include "12306.h"
 #include "app/ui/widget/completeedit.h"
 
-#define _ QStringLiteral
 
 extern MainWindow *w;
 

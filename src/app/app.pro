@@ -38,6 +38,7 @@ SOURCES += \
     ui/widget/bedwidget.cpp \
     ui/widget/customlabel.cpp \
     ui/widget/doublelistwidget.cpp \
+    ui/widget/icondelegate.cpp \
     ui/dialog/logindialog.cpp \
     ui/main.cpp \
     ui/mainwindow.cpp \

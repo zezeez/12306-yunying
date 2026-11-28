@@ -1,4 +1,5 @@
 #include "app/ui/dialog/seattypedialog.h"
+#include "core/domain/literals.h"
 #include "core/data/appdata.h"
 #include "12306.h"
 #include <QWidget>
@@ -13,7 +14,6 @@
 #include <QPainter>
 #include <QSettings>
 
-#define _ QStringLiteral
 
 extern MainWindow *w;
 

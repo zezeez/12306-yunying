@@ -1,11 +1,11 @@
 #include "net/nethelper.h"
+#include "core/domain/literals.h"
 #include "12306.h"
 
 #include <QNetworkReply>
 #include <QStringList>
 #include <QUrl>
 
-#define _ QStringLiteral
 
 #ifdef HAS_CDN
 void NetHelper::getCdn()

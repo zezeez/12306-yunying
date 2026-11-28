@@ -1,4 +1,5 @@
 #include "net/nethelper.h"
+#include "core/domain/literals.h"
 #include "net/orderflow/orderflowimpl.h"
 #include "net/query/queryticket.h"
 #include "core/data/appdata.h"
@@ -15,7 +16,6 @@
 using namespace app;
 
 #define REQUESTTIMEOUT 10000
-#define _ QStringLiteral
 
 NetHelper::NetHelper(QObject *parent) : QObject(parent),
     queryOrderTimer(nullptr),

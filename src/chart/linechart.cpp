@@ -1,8 +1,8 @@
 #include <QVBoxLayout>
+#include "core/domain/literals.h"
 #include <QLegendMarker>
 #include "chart/linechart.h"
 
-#define _ QStringLiteral
 
 LineChartView::LineChartView(QWidget *parent) : QDialog(parent)
 {

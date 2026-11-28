@@ -1,4 +1,5 @@
 #include "net/nethelper.h"
+#include "core/domain/literals.h"
 #include "net/orderflow/orderflowimpl.h"
 #include "core/data/appdata.h"
 #include "12306.h"
@@ -10,7 +11,6 @@
 
 using namespace app;
 
-#define _ QStringLiteral
 
 void NetHelper::initLoginCookie()
 {

@@ -1,4 +1,5 @@
 #include "net/nethelper.h"
+#include "core/domain/literals.h"
 #include "12306.h"
 #include "version.h"
 
@@ -6,7 +7,6 @@
 #include <QNetworkReply>
 #include <QUrl>
 
-#define _ QStringLiteral
 
 void NetHelper::checkUpdate()
 {

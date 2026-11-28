@@ -1,9 +1,9 @@
 #include "net/query/queryticket.h"
+#include "core/domain/literals.h"
 #include "12306.h"
 #include <QFile>
 #include <QUrl>
 
-#define _ QStringLiteral
 
 QueryTicket::QueryTicket(NetHelper &owner, SessionData &sessionData, ConfigData &configData)
     : owner(owner),

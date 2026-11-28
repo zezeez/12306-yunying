@@ -1,9 +1,9 @@
 #include "app/ui/widget/bedwidget.h"
+#include "core/domain/literals.h"
 #include <QLabel>
 #include <QHBoxLayout>
 #include <QVBoxLayout>
 
-#define _ QStringLiteral
 
 BedWidget::BedWidget(QWidget *widget): QWidget(widget)
 {

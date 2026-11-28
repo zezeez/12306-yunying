@@ -1,9 +1,9 @@
 #ifdef HAS_CDN
 #include "net/cdn.h"
+#include "core/domain/literals.h"
 #include "core/data/appdata.h"
 #include <QRandomGenerator>
 
-#define _ QStringLiteral
 
 Cdn::Cdn(QObject *parent) : QObject(parent)
 {

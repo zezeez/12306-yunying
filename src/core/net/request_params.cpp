@@ -1,6 +1,6 @@
 #include "core/net/request_params.h"
+#include "core/domain/literals.h"
 
-#define _ QStringLiteral
 
 void core::RequestParams::put(const QString &key, const QString &value)
 {

@@ -1,4 +1,5 @@
 #include "net/nethelper.h"
+#include "core/domain/literals.h"
 #include "core/data/appdata.h"
 #include "12306.h"
 #include "lib/base64/include/base64.h"
@@ -9,7 +10,6 @@
 
 using namespace app;
 
-#define _ QStringLiteral
 
 void NetHelper::getMyPublicIp()
 {

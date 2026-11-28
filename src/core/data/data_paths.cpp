@@ -1,10 +1,10 @@
 #include "core/domain/data_types.h"
+#include "core/domain/literals.h"
 
 #include <QDebug>
 #include <QDir>
 #include <QStandardPaths>
 
-#define _ QStringLiteral
 
 QString getAppDataPath()
 {

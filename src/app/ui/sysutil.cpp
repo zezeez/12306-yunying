@@ -1,4 +1,5 @@
 #include "app/ui/sysutil.h"
+#include "core/domain/literals.h"
 #include "app/ui/mainwindow.h"
 #include <QDateTime>
 #if defined(Q_OS_LINUX)
@@ -8,7 +9,6 @@
 #include <windows.h>
 #endif
 
-#define _ QStringLiteral
 
 extern MainWindow *w;
 
