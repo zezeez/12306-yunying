@@ -1,4 +1,4 @@
-#include "core/query/queryticket.h"
+#include "app/query/queryticket.h"
 #include "12306.h"
 #include <QFile>
 #include <QUrl>

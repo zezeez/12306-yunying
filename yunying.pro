@@ -30,10 +30,10 @@ INCLUDEPATH += include
 
 SOURCES += \
     src/core/orderflow/orderflow.cpp \
-    src/core/orderflow/impl/orderflowimpl.cpp \
-    src/core/login/login.cpp \
-    src/core/pay/paymethod.cpp \
-    src/core/query/queryticket.cpp \
+    src/app/orderflow/impl/orderflowimpl.cpp \
+    src/app/login/login.cpp \
+    src/app/pay/paymethod.cpp \
+    src/app/query/queryticket.cpp \
     src/app/data/configdata.cpp \
     src/app/data/data_paths.cpp \
     src/app/data/sessiondata.cpp \
@@ -76,14 +76,16 @@ SOURCES += \
     lib/sm4/src/sm4.cpp
 
 HEADERS += \
-    include/app/orderflow.h \
+    include/core/orderflow/orderflow.h \
+    include/core/domain/train_fields.h \
+    include/core/domain/literals.h \
     include/app/data/appconfig.h \
     include/app/data/appdata.h \
     include/app/data/configdata.h \
     include/app/data/data_types.h \
     include/app/data/sessiondata.h \
-    include/core/orderflow/impl/orderflowimpl.h \
-    include/core/query/queryticket.h \
+    include/app/orderflow/impl/orderflowimpl.h \
+    include/app/query/queryticket.h \
     include/net/networkadapter.h \
     include/core/domain/grabselection.h \
     include/core/net/request_params.h \

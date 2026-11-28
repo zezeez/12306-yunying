@@ -13,6 +13,7 @@
 #include <QVariantMap>
 #include <QVector>
 #include "core/domain/passenger.h"
+#include "core/domain/train_fields.h"
 
 enum TrainTableColumnEnum {
     ETRAINNOCOL = 0,
@@ -34,58 +35,6 @@ enum TrainTableColumnEnum {
     EOTHERCOL,
     EREMARKCOL,
     ETRAINTABLECOLUMNENDTOTAL
-};
-
-enum TrainInfoEnum {
-    ESECRETSTR = 0,
-    ETEXTINFO,
-    ETRAINNO,
-    ESTATIONTRAINCODE,
-    ESTARTSTATIONTELECODE,
-    EENDSTATIONTELECODE,
-    EFROMSTATIONTELECODE,
-    ETOSTATIONTELECODE,
-    ESTARTTIME,
-    EARRIVETIME,
-    ESPENDTIME,
-    ECANWEBBUY,
-    EYPINFO,
-    ESTARTTRAINDATE,
-    ETRAINSEATFEATURE,
-    ELOCATIONCODE,
-    EFROMSTATIONNO,
-    ETOSTATIONNO,
-    EISSUPPORTCARD,
-    ECONTROLLEDTRAINFLAG,
-    EGGNUM,  // GG: "D_优选一等座"
-    EGRNUM,  // GR: "6_高级软卧"
-    EQTNUM,  // QT: "H_其他"
-    ERWNUM,  // RW: "4_软卧"
-    ERZNUM,  // RZ: "2_软座"
-    ETZNUM,  // TZ: "P_特等座"
-    EWZNUM,  // WZ: "1_无座"
-    EYBNUM,  //
-    EYWNUM,  // YW: "3_硬卧"
-    EYZNUM,  // YZ: "1_硬座"
-    EZENUM,  // ZE: "O_二等座"
-    EZYNUM,  // ZY: "M_一等座"
-    ESWZNUM,  // SWZ: "9_商务座"
-    ESRRBNUM,  // SRRB: "F_动卧"
-    EYPEX,
-    ESEATTYPES,
-    EEXCHANGETRAINFLAG,
-    ECANDIDATETRAINFLAG,
-    ECANDIDATESEATLIMIT,
-    EYPINFONEW,
-    EDWFLAG = 46,
-    ESTOPCHECKTIME = 48,
-    ECOUNTRYFLAG,
-    ELOCALARRIVETIME,
-    ELOCALSTARTTIME,
-    EBEDLEVELINFO = 53,
-    ESEATDISCOUNTINFO,
-    ESALETIME,
-    ETRAININFOMAX
 };
 
 enum SHOWTRAINTYPE {

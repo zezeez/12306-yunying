@@ -1,0 +1,58 @@
+#ifndef CORE_DOMAIN_TRAIN_FIELDS_H
+#define CORE_DOMAIN_TRAIN_FIELDS_H
+
+// 余票查询返回的 "|" 分隔字段下标。
+// 纯数据定义，从 include/app/data/data_types.h 提出，供 core 层的解析/选择逻辑使用。
+enum TrainInfoEnum {
+    ESECRETSTR = 0,
+    ETEXTINFO,
+    ETRAINNO,
+    ESTATIONTRAINCODE,
+    ESTARTSTATIONTELECODE,
+    EENDSTATIONTELECODE,
+    EFROMSTATIONTELECODE,
+    ETOSTATIONTELECODE,
+    ESTARTTIME,
+    EARRIVETIME,
+    ESPENDTIME,
+    ECANWEBBUY,
+    EYPINFO,
+    ESTARTTRAINDATE,
+    ETRAINSEATFEATURE,
+    ELOCATIONCODE,
+    EFROMSTATIONNO,
+    ETOSTATIONNO,
+    EISSUPPORTCARD,
+    ECONTROLLEDTRAINFLAG,
+    EGGNUM,  // GG: "D_优选一等座"
+    EGRNUM,  // GR: "6_高级软卧"
+    EQTNUM,  // QT: "H_其他"
+    ERWNUM,  // RW: "4_软卧"
+    ERZNUM,  // RZ: "2_软座"
+    ETZNUM,  // TZ: "P_特等座"
+    EWZNUM,  // WZ: "1_无座"
+    EYBNUM,  //
+    EYWNUM,  // YW: "3_硬卧"
+    EYZNUM,  // YZ: "1_硬座"
+    EZENUM,  // ZE: "O_二等座"
+    EZYNUM,  // ZY: "M_一等座"
+    ESWZNUM,  // SWZ: "9_商务座"
+    ESRRBNUM,  // SRRB: "F_动卧"
+    EYPEX,
+    ESEATTYPES,
+    EEXCHANGETRAINFLAG,
+    ECANDIDATETRAINFLAG,
+    ECANDIDATESEATLIMIT,
+    EYPINFONEW,
+    EDWFLAG = 46,
+    ESTOPCHECKTIME = 48,
+    ECOUNTRYFLAG,
+    ELOCALARRIVETIME,
+    ELOCALSTARTTIME,
+    EBEDLEVELINFO = 53,
+    ESEATDISCOUNTINFO,
+    ESALETIME,
+    ETRAININFOMAX
+};
+
+#endif // CORE_DOMAIN_TRAIN_FIELDS_H

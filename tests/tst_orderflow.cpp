@@ -1,6 +1,6 @@
 #include <QtTest>
 
-#include "app/orderflow.h"
+#include "core/orderflow/orderflow.h"
 
 class OrderFlowTest : public QObject
 {

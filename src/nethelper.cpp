@@ -1,6 +1,6 @@
 #include "nethelper.h"
-#include "core/orderflow/impl/orderflowimpl.h"
-#include "core/query/queryticket.h"
+#include "app/orderflow/impl/orderflowimpl.h"
+#include "app/query/queryticket.h"
 #include "app/data/appdata.h"
 #include "12306.h"
 #include <QDebug>

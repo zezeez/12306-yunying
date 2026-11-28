@@ -1,6 +1,6 @@
 #include "core/protocol/traininfoparser.h"
 
-#include "app/data/appdata.h"
+#include "core/domain/train_fields.h"
 
 QStringList TrainInfoParser::parse(const QString &raw)
 {
