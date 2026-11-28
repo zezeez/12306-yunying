@@ -1,4 +1,6 @@
 #include "app/ui/mainwindow.h"
+#include "core/data/config_keys.h"
+#include "core/data/config_store.h"
 #include "app/ui/sysutil.h"
 #include "core/domain/literals.h"
 #include "core/domain/train_description.h"
@@ -37,7 +39,6 @@
 #include <QListWidget>
 #include <QRandomGenerator>
 #include <QScrollArea>
-#include <QSettings>
 #include <QAudioOutput>
 #include <QDesktopServices>
 #include "app/ui/widget/icondelegate.h"
@@ -548,8 +549,8 @@ void MainWindow::userStartStationChanged()
         reQueryMidOn = true;  // 重新查询中间车站
     }
 
-    QSettings setting;
-    setting.setValue(_("query_ticket/from_station_name"), staFromStation);
+    core::ConfigStore setting;
+    setting.setValue(core::kQueryTicketFromStationName, staFromStation);
 }
 
 void MainWindow::userEndStationChanged()
@@ -570,8 +571,8 @@ void MainWindow::userEndStationChanged()
         reQueryMidOn = true;  // 重新查询中间车站
     }
 
-    QSettings setting;
-    setting.setValue(_("query_ticket/to_station_name"), staToStation);
+    core::ConfigStore setting;
+    setting.setValue(core::kQueryTicketToStationName, staToStation);
 }
 
 void MainWindow::userTourDateChanged(const QDate &date)
@@ -579,8 +580,8 @@ void MainWindow::userTourDateChanged(const QDate &date)
     QString strDate = date.toString(QStringLiteral("yyyy-MM-dd"));
     (*m_config).getUserConfig().tourDate = strDate;
     trainNoDialog->clearUnSelectedTrain();
-    QSettings setting;
-    setting.setValue(_("query_ticket/tour_date"), strDate);
+    core::ConfigStore setting;
+    setting.setValue(core::kQueryTicketTourDate, strDate);
     reQueryMidOn = true;  // 重新查询中间车站
 }
 
@@ -604,9 +605,9 @@ void MainWindow::swapStation()
         return;
     }
     trainNoDialog->clearUnSelectedTrain();
-    QSettings setting;
-    setting.setValue(_("query_ticket/from_station_name"), uc.staFromName);
-    setting.setValue(_("query_ticket/to_station_name"), uc.staToName);
+    core::ConfigStore setting;
+    setting.setValue(core::kQueryTicketFromStationName, uc.staFromName);
+    setting.setValue(core::kQueryTicketToStationName, uc.staToName);
 }
 
 void MainWindow::syncTime()
@@ -2070,19 +2071,19 @@ void MainWindow::updateNetQualityStatus(int ms)
 void MainWindow::readSettings()
 {
     UserConfig &uc = (*m_config).getUserConfig();
-    QSettings setting;
-    QString text = setting.value(_("query_ticket/from_station_name"), _("")).value<QString>();
+    core::ConfigStore setting;
+    QString text = setting.value(core::kQueryTicketFromStationName, _("")).value<QString>();
 
     fromStationLe->setText(text);
     uc.staFromName = text;
     uc.staFromCode = m_net->sessionData().getStaCode()->value(text);
 
-    text = setting.value(_("query_ticket/to_station_name"), _("")).value<QString>();
+    text = setting.value(core::kQueryTicketToStationName, _("")).value<QString>();
     uc.staToName = text;
     uc.staToCode = m_net->sessionData().getStaCode()->value(text);
     toStationLe->setText(text);
 
-    text = setting.value(_("query_ticket/tour_date"), _("")).value<QString>();
+    text = setting.value(core::kQueryTicketTourDate, _("")).value<QString>();
     QDate curDate = QDate::currentDate();
     QDate setDate = QDate::fromString(text, _("yyyy-MM-dd"));
 

@@ -1,4 +1,6 @@
 #include "app/ui/dialog/logindialog.h"
+#include "core/data/config_keys.h"
+#include "core/data/config_store.h"
 #include "core/domain/literals.h"
 #include "core/data/appdata.h"
 #include "app/ui/widget/completeedit.h"
@@ -17,7 +19,6 @@
 #include <QPixmap>
 #include <QCheckBox>
 #include <QRect>
-#include <QSettings>
 #include <QMovie>
 #include <QHostInfo>
 #include <QComboBox>
@@ -36,7 +37,7 @@ LoginDialog::~LoginDialog()
 void LoginDialog::setUp()
 {
     tabWidget = new QTabWidget;
-    QSettings setting;
+    core::ConfigStore setting;
 
     QPixmap pixmap;
     pixmap.load(QStringLiteral(":/icon/images/yy.png"));
@@ -50,7 +51,7 @@ void LoginDialog::setUp()
     loginServerCb->setMaximumWidth(200);
     loginServerCb->addItem(_("默认"));
     connect(loginServerCb, &QComboBox::currentIndexChanged, this, &LoginDialog::setSeletedLoginServer);
-    QString server = setting.value(_("cdn/main_cdn"), _("")).value<QString>();
+    QString server = setting.value(core::kCdnMainCdn, _("")).value<QString>();
     NetHelper::instance()->cdn.setMainCdn(server);
 #endif
     userNameLa = new QLabel(tr("账号: "));
@@ -139,11 +140,11 @@ void LoginDialog::setUp()
     hLayout->addWidget(loginPb);
     hLayout->addStretch();
 
-    bool checked = setting.value(_("login/keep_passwd"), false).value<bool>();
+    bool checked = setting.value(core::kLoginKeepPasswd, false).value<bool>();
     if (checked) {
-        QString text = setting.value(_("login/username"), _("")).value<QString>();
+        QString text = setting.value(core::kLoginUsername, _("")).value<QString>();
         userNameLe->setText(text);
-        text = setting.value(_("login/passwd"), _("")).value<QString>();
+        text = setting.value(core::kLoginPasswd, _("")).value<QString>();
         if (!text.isEmpty()) {
             QString passwd = sm4_decrypt_ecb(text, SM4_KEY_SECRET);
             passwdLe->setText(passwd);
@@ -152,8 +153,8 @@ void LoginDialog::setUp()
     }
     keepPasswdCB->setChecked(checked);
     connect(keepPasswdCB, &QCheckBox::toggled, this, [] (bool checked) {
-        QSettings setting;
-        setting.setValue(_("login/keep_passwd"), checked);
+        core::ConfigStore setting;
+        setting.setValue(core::kLoginKeepPasswd, checked);
     });
 
     vLayout->addLayout(hLayout);
@@ -353,13 +354,13 @@ void LoginDialog::onLogin()
 
     QString userName = userNameLe->text().trimmed();
     QString passwd = passwdLe->text().trimmed();
-    QSettings setting;
+    core::ConfigStore setting;
     bool checked = keepPasswdCB->isChecked();
     if (checked) {
-        setting.setValue(_("login/username"), userName);
+        setting.setValue(core::kLoginUsername, userName);
         if (!passwd.isEmpty()) {
             QString crypt = sm4_encrypt_ecb(passwd, SM4_KEY_SECRET);
-            setting.setValue(_("login/passwd"), crypt);
+            setting.setValue(core::kLoginPasswd, crypt);
         }
     }
 
@@ -535,12 +536,12 @@ void LoginDialog::setSeletedLoginServer(int index)
     if (loginServerCb->itemData(index).isValid()) {
         QString ip = loginServerCb->itemData(index).toString();
         NetHelper::instance()->cdn.setMainCdn(ip);
-        QSettings setting;
-        setting.setValue(_("cdn/main_cdn"), ip);
+        core::ConfigStore setting;
+        setting.setValue(core::kCdnMainCdn, ip);
     } else {
         NetHelper::instance()->cdn.setMainCdn("");
-        QSettings setting;
-        setting.setValue(_("cdn/main_cdn"), "");
+        core::ConfigStore setting;
+        setting.setValue(core::kCdnMainCdn, "");
     }
 }
 #endif

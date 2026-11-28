@@ -1,4 +1,6 @@
 #include "app/ui/dialog/passengerdialog.h"
+#include "core/data/config_keys.h"
+#include "core/data/config_store.h"
 #include "core/domain/literals.h"
 #include "core/data/appdata.h"
 #include <QWidget>
@@ -9,7 +11,6 @@
 #include <QRadioButton>
 #include <QButtonGroup>
 #include <QCheckBox>
-#include <QSettings>
 #include "app/ui/mainwindow.h"
 #include "net/nethelper.h"
 
@@ -44,8 +45,8 @@ void PassengerDialog::setUp()
     connect(rb, &QRadioButton::toggled, this, [] (bool checked) {
         ConfigData *configData = &AppConfig::instance().data();
         configData->grabSetting.ticketSetting.partialSubmit = checked;
-        QSettings setting;
-        setting.setValue(_("ticket/partial_submit"), checked);
+        core::ConfigStore setting;
+        setting.setValue(core::kTicketPartialSubmit, checked);
     });
     btnGroup->addButton(rb);
     vLayout4->addWidget(rb);

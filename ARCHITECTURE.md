@@ -38,8 +38,11 @@ include/core/domain/     passenger.h        乘客数据结构
                          frozentrain.h      冻结车次表
                          station_name_version.h 车站表版本号
                          literals.h         `_()` 字面量宏
-include/core/data/       appconfig.h        全局配置（QSettings 读写）
-                         configdata.h       抢票/候补参数结构
+include/core/data/       appconfig.h        全局配置（单例，持有 ConfigData）
+                         config_keys.h      全部配置键的唯一声明处
+                         config_schema.h    配置键/类型/默认值的表 + ConfigField
+                         config_store.h     带校验的配置读写（ConfigStore）
+                         configdata.h       抢票/候补参数结构（内存视图）
                          sessiondata.h      会话状态与车站缓存
                          appdata.h          会话数据聚合
                          loginconf.h        登录配置（服务端下发）
@@ -111,8 +114,9 @@ make check
 ```
 
 会依次构建并运行 `tests/parser`（车次信息解析）、`tests/orderflow`（状态机事件与转移、
-`FlowContext` 读写）、`tests/description`（车次描述拼装）与 `tests/requestparams`
-（表单体拼装与 `finish()` 截断）。
+`FlowContext` 读写）、`tests/description`（车次描述拼装）、`tests/requestparams`
+（表单体拼装与 `finish()` 截断）与 `tests/config`（配置 schema 唯一性、默认值、读写往返、
+未声明键被拒绝）。
 测试数据通过 `QFINDTESTDATA` 按源码位置查找，因此可在任意构建目录下运行。
 CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` 与分层校验。
 
@@ -144,6 +148,13 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
 - **日志只有一个出口：`core::LogBus`。** net 层与时间同步模块都调 `LogBus::post()`，
   界面只连一次 `LogBus::messageLogged` 到 `MainWindow::formatOutput`。新模块不要再声明自己的
   `logMessage` 信号，否则日志会散成多条通道、顺序和目的地都不可控。
+- **配置键只有一处声明。** 所有 QSettings 键都写在 `include/core/data/config_keys.h` 的
+  `core::kXxx` 常量里，并且在 `configFields()`（`src/core/data/config_schema.cpp`）里声明
+  类型与默认值；读写统一走 `core::ConfigStore`，不要直接 `QSettings::setValue(_("..."))`。
+  未声明的键写入会被拒绝、读取会返回 fallback 并打 qWarning——拼错键名会立刻暴露，而不是
+  静默读到默认值（历史上 `candidate_setting/prio_candidate` 读成了 `only_candidate` 就是这样
+  藏住的）。默认值只写在 schema 里；只有「当天日期」这类随运行时刻变化的键例外，由调用方在
+  读取时传 fallback。
 - **传输层回调是 `std::function<void(QNetworkReply*)>`**：`post/get/get2/anyGet` 都收
   `NetHelper::ReplyHandler`，新代码直接传 lambda；旧式 `void (NetHelper::*)(QNetworkReply*)`
   仍可通过 `bindMember` 重载使用，但不要在新代码里用。
@@ -171,6 +182,11 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
 6. **共享数据层在 `core/data/`。** 配置、会话、车站缓存原先在 `include/app/data/`，
    但 net 层的 `SessionData`/`AppConfig` 依赖它，只能下沉到 core；`check_layers.py` 对
    `core/data` 放宽了 `AppConfig` 标识符检查（定义处），其它 core 文件仍禁止。
+7. **配置读写走 schema，而不是散落的字符串键。** 原先 79 个键分散在 6 个对话框/主窗口的
+   `QSettings` 调用里，键名靠手写、默认值写在各调用点、类型靠 `.value<T>()` 各自转换，
+   拼错键也不会报错（`candidate_setting/prio_candidate` 曾被读成 `only_candidate`）。
+   现在键在 `config_keys.h`、类型与默认值在 `configFields()`，`ConfigStore` 负责默认值回落、
+   类型校验与未声明键拒绝，`tests/config` 守住这条约定。
 
 ## 6. 已知债务
 
@@ -179,6 +195,9 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
 - 登录密码用 SM4/ECB 与 `SM4_KEY_SECRET` 加密后存本地。该密钥是 12306 登录协议内置的公开
   密钥（前端 js 里同样明文），因此本地存储只是混淆，等价于明文；改成安全存储需要迁移
   已有配置，暂缓。
+- `ConfigData` 仍是启动/保存时从 `ConfigStore` 拷贝出来的内存快照，界面各处直接改它的字段，
+  只有保存时才写回；也就是说「内存里的配置」与「落盘的配置」仍可能短暂不一致。要做成单一
+  数据源，得让界面绑定到可以发信号的配置对象，改动面较大，暂缓。
 - `NetHelper`/`AppConfig` 仍是全局单例。主窗口已改成构造时取一次、之后走
   `m_net`/`m_appConfig`/`m_config` 成员（文件内 0 处单例调用），但各对话框仍直接
   `NetHelper::instance()`；要彻底去掉单例得给每个对话框传入依赖。
@@ -196,4 +215,6 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   状态机事件化（`OrderEvent`/`CandidateEvent` + `FlowContext`）、
   `core/data` 下沉与 netlib 拆分（`corelib ← netlib ← app`）、
   `orderflowimpl` 按职责拆成四个文件、日志统一到 `core::LogBus`、
-  主窗口单例收敛为成员、补齐 `ReqParam`/`FlowContext` 单测与 `common.pri` 告警门槛。
+  主窗口单例收敛为成员、补齐 `ReqParam`/`FlowContext` 单测与 `common.pri` 告警门槛、
+  配置读写改为 `config_keys.h` + `configFields()` + `ConfigStore` 的 schema 模式
+  （79 个键、171 处调用点、新增 `tests/config`）。

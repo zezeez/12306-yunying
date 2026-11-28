@@ -1,4 +1,6 @@
 #include "app/ui/dialog/seattypedialog.h"
+#include "core/data/config_keys.h"
+#include "core/data/config_store.h"
 #include "core/domain/literals.h"
 #include "core/data/appdata.h"
 #include "12306.h"
@@ -12,7 +14,6 @@
 #include <QTimer>
 #include "app/ui/mainwindow.h"
 #include <QPainter>
-#include <QSettings>
 
 
 extern MainWindow *w;
@@ -54,8 +55,8 @@ void SeatTypeDialog::setUp()
     }
     dListWidget->setLeftCurrentRow(0);
 
-    QSettings setting;
-    QList<QString> selSeatTypeList = setting.value(_("seat_type/selected_seat_type")).toStringList();
+    core::ConfigStore setting;
+    QList<QString> selSeatTypeList = setting.value(core::kSeatTypeSelectedSeatType).toStringList();
     for (auto &seatType : selSeatTypeList) {
         dListWidget->moveLeftItemToRight(seatType, Qt::MatchExactly);
     }
@@ -112,10 +113,10 @@ void SeatTypeDialog::setUp()
     connect(rb, &QRadioButton::toggled, this, [&](bool checked) {
         ConfigData *configData = &AppConfig::instance().data();
         configData->grabSetting.seatTypePrio.strictSeatTypePrio = checked;
-        QSettings setting;
-        setting.setValue(_("seat_type/strict_seat_type"), checked);
+        core::ConfigStore setting;
+        setting.setValue(core::kSeatTypeStrictSeatType, checked);
     });
-    bool checked = setting.value(_("seat_type/strict_seat_type"), false).value<bool>();
+    bool checked = setting.value(core::kSeatTypeStrictSeatType, false).value<bool>();
     rb->setChecked(checked);
     btnGroup->addButton(rb);
     vLayout4->addWidget(rb);
@@ -123,10 +124,10 @@ void SeatTypeDialog::setUp()
     connect(rb, &QRadioButton::toggled, this, [&](bool checked) {
         ConfigData *configData = &AppConfig::instance().data();
         configData->grabSetting.seatTypePrio.sufficientSeatTypePrio = checked;
-        QSettings setting;
-        setting.setValue(_("seat_type/sufficient_seat_type"), checked);
+        core::ConfigStore setting;
+        setting.setValue(core::kSeatTypeSufficientSeatType, checked);
     });
-    checked = setting.value(_("seat_type/sufficient_seat_type"), false).value<bool>();
+    checked = setting.value(core::kSeatTypeSufficientSeatType, false).value<bool>();
     rb->setChecked(checked);
     btnGroup->addButton(rb);
     vLayout4->addWidget(rb);
@@ -134,10 +135,10 @@ void SeatTypeDialog::setUp()
     connect(rb, &QRadioButton::toggled, this, [&](bool checked) {
         ConfigData *configData = &AppConfig::instance().data();
         configData->grabSetting.seatTypePrio.priceLowSeatTypePrioWhensufficient = checked;
-        QSettings setting;
-        setting.setValue(_("seat_type/price_low_sufficient"), checked);
+        core::ConfigStore setting;
+        setting.setValue(core::kSeatTypePriceLowSufficient, checked);
     });
-    checked = setting.value(_("seat_type/price_low_sufficient"), true).value<bool>();
+    checked = setting.value(core::kSeatTypePriceLowSufficient, true).value<bool>();
     rb->setChecked(checked);
     btnGroup->addButton(rb);
     vLayout4->addWidget(rb);
@@ -146,10 +147,10 @@ void SeatTypeDialog::setUp()
     connect(rb, &QRadioButton::toggled, this, [&](bool checked) {
         ConfigData *configData = &AppConfig::instance().data();
         configData->grabSetting.seatTypePrio.priceLowSeatTypePrio = checked;
-        QSettings setting;
-        setting.setValue(_("seat_type/price_low_seat_type"), checked);
+        core::ConfigStore setting;
+        setting.setValue(core::kSeatTypePriceLowSeatType, checked);
     });
-    checked = setting.value(_("seat_type/price_low_seat_type"), false).value<bool>();
+    checked = setting.value(core::kSeatTypePriceLowSeatType, false).value<bool>();
     rb->setChecked(checked);
     btnGroup->addButton(rb);
     vLayout4->addWidget(rb);
@@ -157,10 +158,10 @@ void SeatTypeDialog::setUp()
     connect(rb, &QRadioButton::toggled, this, [&](bool checked) {
         ConfigData *configData = &AppConfig::instance().data();
         configData->grabSetting.seatTypePrio.priceHighSeatTypePrio = checked;
-        QSettings setting;
-        setting.setValue(_("seat_type/price_high_seat_type"), checked);
+        core::ConfigStore setting;
+        setting.setValue(core::kSeatTypePriceHighSeatType, checked);
     });
-    checked = setting.value(_("seat_type/price_high_seat_type"), false).value<bool>();
+    checked = setting.value(core::kSeatTypePriceHighSeatType, false).value<bool>();
     rb->setChecked(checked);
     btnGroup->addButton(rb);
     vLayout4->addWidget(rb);
@@ -184,8 +185,8 @@ void SeatTypeDialog::updateSelectedTips(int leftCount, int rightCount)
 {
     QString tips = tr("已选%1/%2").arg(rightCount).arg(leftCount + rightCount);
     w->selectedSeatTypeTipsLabel->setText(tips);
-    QSettings setting;
-    setting.setValue(_("seat_type/selected_seat_type"), getSelectedSeatType().toList());
+    core::ConfigStore setting;
+    setting.setValue(core::kSeatTypeSelectedSeatType, getSelectedSeatType().toList());
 }
 
 const QList<QString> &SeatTypeDialog::getSelectedSeatType() const

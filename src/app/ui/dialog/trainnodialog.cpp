@@ -1,4 +1,6 @@
 #include "app/ui/dialog/trainnodialog.h"
+#include "core/data/config_keys.h"
+#include "core/data/config_store.h"
 #include "core/domain/literals.h"
 #include "core/data/appdata.h"
 #include <QWidget>
@@ -11,7 +13,6 @@
 #include <QButtonGroup>
 #include <QGroupBox>
 #include <QTimeEdit>
-#include <QSettings>
 #include "app/ui/mainwindow.h"
 
 
@@ -47,11 +48,11 @@ void TrainNoDialog::setUp()
     connect(rb, &QRadioButton::toggled, this, [&](bool checked) {
         ConfigData *configData = &AppConfig::instance().data();
         configData->grabSetting.trainPrio.strictTrainPrio = checked;
-        QSettings setting;
-        setting.setValue(_("train/strict_train"), checked);
+        core::ConfigStore setting;
+        setting.setValue(core::kTrainStrictTrain, checked);
     });
-    QSettings setting;
-    bool checked = setting.value(_("train/strict_train"), false).value<bool>();
+    core::ConfigStore setting;
+    bool checked = setting.value(core::kTrainStrictTrain, false).value<bool>();
     rb->setChecked(checked);
     rb->setFont(font);
     btnGroup->addButton(rb);
@@ -61,10 +62,10 @@ void TrainNoDialog::setUp()
     connect(rb, &QRadioButton::toggled, this, [&](bool checked) {
         ConfigData *configData = &AppConfig::instance().data();
         configData->grabSetting.trainPrio.strictStartTimePrio = checked;
-        QSettings setting;
-        setting.setValue(_("train/strict_start_time"), checked);
+        core::ConfigStore setting;
+        setting.setValue(core::kTrainStrictStartTime, checked);
     });
-    checked = setting.value(_("train/strict_start_time"), false).value<bool>();
+    checked = setting.value(core::kTrainStrictStartTime, false).value<bool>();
     rb->setChecked(checked);
     rb->setFont(font);
     btnGroup->addButton(rb);
@@ -73,10 +74,10 @@ void TrainNoDialog::setUp()
     connect(rb, &QRadioButton::toggled, this, [&](bool checked) {
         ConfigData *configData = &AppConfig::instance().data();
         configData->grabSetting.trainPrio.travelTimeShortPrio = checked;
-        QSettings setting;
-        setting.setValue(_("train/travel_time_short"), checked);
+        core::ConfigStore setting;
+        setting.setValue(core::kTrainTravelTimeShort, checked);
     });
-    checked = setting.value(_("train/travel_time_short"), false).value<bool>();
+    checked = setting.value(core::kTrainTravelTimeShort, false).value<bool>();
     rb->setChecked(checked);
     rb->setFont(font);
     btnGroup->addButton(rb);
@@ -96,10 +97,10 @@ void TrainNoDialog::setUp()
         preferGRb->setEnabled(checked);
         preferDRb->setEnabled(checked);
         timeRangeRb->setEnabled(checked);
-        QSettings setting;
-        setting.setValue(_("train/sufficient_ticket"), checked);
+        core::ConfigStore setting;
+        setting.setValue(core::kTrainSufficientTicket, checked);
     });
-    checked = setting.value(_("train/sufficient_ticket"), true).value<bool>();
+    checked = setting.value(core::kTrainSufficientTicket, true).value<bool>();
     suffientRb->setChecked(checked);
     suffientRb->setFont(font);
     defaultRb->setEnabled(checked);
@@ -114,10 +115,10 @@ void TrainNoDialog::setUp()
     QVBoxLayout *vLayout5 = new QVBoxLayout;
 
     connect(defaultRb, &QRadioButton::toggled, this, [](bool checked) {
-        QSettings setting;
-        setting.setValue(_("train/prefer_def"), checked);
+        core::ConfigStore setting;
+        setting.setValue(core::kTrainPreferDef, checked);
     });
-    checked = setting.value(_("train/prefer_def"), true).value<bool>();
+    checked = setting.value(core::kTrainPreferDef, true).value<bool>();
     defaultRb->setChecked(checked);
     defaultRb->setFont(font);
     btnGroup2->addButton(defaultRb);
@@ -126,11 +127,11 @@ void TrainNoDialog::setUp()
     connect(preferGRb, &QRadioButton::toggled, this, [](bool checked) {
         ConfigData *configData = &AppConfig::instance().data();
         configData->grabSetting.trainPrio.preferGPrio = checked;
-        QSettings setting;
-        setting.setValue(_("train/prefer_g"), checked);
+        core::ConfigStore setting;
+        setting.setValue(core::kTrainPreferG, checked);
     });
 
-    checked = setting.value(_("train/prefer_g"), false).value<bool>();
+    checked = setting.value(core::kTrainPreferG, false).value<bool>();
     preferGRb->setChecked(checked);
     preferGRb->setFont(font);
 
@@ -140,10 +141,10 @@ void TrainNoDialog::setUp()
     connect(preferDRb, &QRadioButton::toggled, this, [](bool checked) {
         ConfigData *configData = &AppConfig::instance().data();
         configData->grabSetting.trainPrio.preferDPrio = checked;
-        QSettings setting;
-        setting.setValue(_("train/prefer_d"), checked);
+        core::ConfigStore setting;
+        setting.setValue(core::kTrainPreferD, checked);
     });
-    checked = setting.value(_("train/prefer_d"), false).value<bool>();
+    checked = setting.value(core::kTrainPreferD, false).value<bool>();
     preferDRb->setChecked(checked);
     preferDRb->setFont(font);
     btnGroup2->addButton(preferDRb);
@@ -152,10 +153,10 @@ void TrainNoDialog::setUp()
     connect(timeRangeRb, &QRadioButton::toggled, this, [](bool checked) {
         ConfigData *configData = &AppConfig::instance().data();
         configData->grabSetting.trainPrio.preferTimeRangePrio = checked;
-        QSettings setting;
-        setting.setValue(_("train/prefer_time_range"), checked);
+        core::ConfigStore setting;
+        setting.setValue(core::kTrainPreferTimeRange, checked);
     });
-    checked = setting.value(_("train/prefer_time_range"), false).value<bool>();
+    checked = setting.value(core::kTrainPreferTimeRange, false).value<bool>();
     timeRangeRb->setChecked(checked);
     timeRangeRb->setFont(font);
     btnGroup2->addButton(timeRangeRb);
@@ -173,31 +174,31 @@ void TrainNoDialog::setUp()
         ConfigData *configData = &AppConfig::instance().data();
         configData->grabSetting.trainPrio.timeRange.beginHour = time.hour();
         configData->grabSetting.trainPrio.timeRange.beginMinute = time.minute();
-        QSettings setting;
+        core::ConfigStore setting;
         if (time >= timeEdit2->time()) {
             timeEdit2->setTime(QTime(time.hour() + 1, timeEdit2->time().minute(),
                                      timeEdit2->time().second()));
-            setting.setValue(_("train/end_hour"), time.hour() + 1);
-            setting.setValue(_("train/end_minute"), timeEdit2->time().minute());
+            setting.setValue(core::kTrainEndHour, time.hour() + 1);
+            setting.setValue(core::kTrainEndMinute, timeEdit2->time().minute());
         }
-        setting.setValue(_("train/begin_hour"), time.hour());
-        setting.setValue(_("train/begin_minute"), time.minute());
+        setting.setValue(core::kTrainBeginHour, time.hour());
+        setting.setValue(core::kTrainBeginMinute, time.minute());
     });
 
     connect(timeEdit2, &QDateTimeEdit::timeChanged, this, [=] (QTime time) {
         ConfigData *configData = &AppConfig::instance().data();
         configData->grabSetting.trainPrio.timeRange.endHour = time.hour();
         configData->grabSetting.trainPrio.timeRange.endMinute = time.minute();
-        QSettings setting;
+        core::ConfigStore setting;
 
         if (time <= timeEdit1->time()) {
             timeEdit1->setTime(QTime(time.hour() - 1, timeEdit1->time().minute(),
                                      timeEdit1->time().second()));
-            setting.setValue(_("train/begin_hour"), time.hour() - 1);
-            setting.setValue(_("train/begin_minute"), timeEdit1->time().minute());
+            setting.setValue(core::kTrainBeginHour, time.hour() - 1);
+            setting.setValue(core::kTrainBeginMinute, timeEdit1->time().minute());
         }
-        setting.setValue(_("train/end_hour"), time.hour());
-        setting.setValue(_("train/end_minute"), time.minute());
+        setting.setValue(core::kTrainEndHour, time.hour());
+        setting.setValue(core::kTrainEndMinute, time.minute());
     });
     timeEdit1->setDisplayFormat(QStringLiteral("hh:mm"));
     timeEdit1->setTime(QTime(8, 0));
@@ -206,11 +207,11 @@ void TrainNoDialog::setUp()
     timeEdit2->setTime(QTime(12, 0));
     timeEdit2->setMaximumTime(QTime(23, 59, 0));
     timeEdit2->setMinimumTime(QTime(1, 0, 0));
-    int hour = setting.value(_("train/begin_hour"), 8).value<int>();
-    int minute = setting.value(_("train/begin_minute"), 0).value<int>();
+    int hour = setting.value(core::kTrainBeginHour, 8).value<int>();
+    int minute = setting.value(core::kTrainBeginMinute, 0).value<int>();
     timeEdit1->setTime(QTime(hour, minute));
-    hour = setting.value(_("train/end_hour"), 12).value<int>();
-    minute = setting.value(_("train/end_minute"), 0).value<int>();
+    hour = setting.value(core::kTrainEndHour, 12).value<int>();
+    minute = setting.value(core::kTrainEndMinute, 0).value<int>();
     timeEdit2->setTime(QTime(hour, minute));
 
     hLayout2->addWidget(timeEdit1);

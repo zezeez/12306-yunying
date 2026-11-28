@@ -2,4 +2,4 @@
 TEMPLATE = subdirs
 CONFIG += ordered
 
-SUBDIRS = parser orderflow description requestparams
+SUBDIRS = parser orderflow description requestparams config

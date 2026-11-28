@@ -19,6 +19,8 @@ SOURCES += \
     domain/train_description.cpp \
     analysis/analysis.cpp \
     protocol/traininfoparser.cpp \
+    data/config_schema.cpp \
+    data/config_store.cpp \
     data/configdata.cpp \
     data/data_paths.cpp \
     data/sessiondata.cpp \
@@ -42,6 +44,9 @@ HEADERS += \
     ../../include/core/protocol/traininfoparser.h \
     ../../include/core/data/appconfig.h \
     ../../include/core/data/appdata.h \
+    ../../include/core/data/config_keys.h \
+    ../../include/core/data/config_schema.h \
+    ../../include/core/data/config_store.h \
     ../../include/core/data/configdata.h \
     ../../include/core/data/sessiondata.h \
     ../../include/core/data/loginconf.h \
