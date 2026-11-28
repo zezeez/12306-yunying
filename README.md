@@ -55,17 +55,22 @@
 #### 2. 导入项目
 下载项目仓库代码，在QtCreator中`文件->打开文件或项目`打开项目中`yunying.pro`导入项目
 
-#### 3. 注释HAS_CDN
-由于Qt Network库不支持主动设置域名对应的ip，而是要走一遍域名解析流程，如果不注释HAS_CDN，会报无法解析setIpAddress符号错误，所以在编译之前请先注释`yunying.pro`文件中的宏`HAS_CDN`
-
-前面加上``#``号注释
-
-``# DEFINES += HAS_CDN``
-
-否则编译会出错
+#### 3. 关于 HAS_CDN
+Qt Network 库不支持主动设置域名对应的 ip，而 `HAS_CDN` 分支使用的是 Qt6 中已不存在的
+`QNetworkRequest::setIpAddress`，因此该宏默认保持注释状态（见 `src/app/app.pro`），无需手动修改。
 
 #### 4. 构建并运行
 点击左下角的绿色三角形即自动构建并运行，完成后会弹出软件登陆界面及主界面
+
+顶层 `yunying.pro` 是 SUBDIRS 工程，会依次构建 corelib（纯逻辑静态库）、app（主程序）与 tests。
+命令行构建与测试：
+
+```
+qmake && make -j8      # Windows 下用 nmake 或 mingw32-make
+make check             # 运行单元测试
+```
+
+模块划分与依赖规则见 [ARCHITECTURE.md](ARCHITECTURE.md)，可用 `python scripts/check_layers.py` 自查。
 
 ### 使用方法
 如需了解操作步骤、使用方法，参照 [使用教程](https://op9.top/help.html) 提供的使用教程

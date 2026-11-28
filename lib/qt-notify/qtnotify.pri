@@ -1,14 +1,12 @@
-
+# Paths are relative to this .pri file so the project can be included
+# from any subdirectory project (src/app/app.pro, legacy yunying.pro).
 HEADERS += \
-    lib/qt-notify/notify.h \
-    lib/qt-notify/notifymanager.h
+    $$PWD/notify.h \
+    $$PWD/notifymanager.h
 
 SOURCES += \
-    lib/qt-notify/notify.cpp \
-    lib/qt-notify/notifymanager.cpp
+    $$PWD/notify.cpp \
+    $$PWD/notifymanager.cpp
 
 RESOURCES += \
-    lib/qt-notify/res.qrc
-
-
-
+    $$PWD/res.qrc

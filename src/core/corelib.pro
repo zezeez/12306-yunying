@@ -1,0 +1,34 @@
+# corelib: pure logic library (domain, protocol parsing, order state machine,
+# train selection). No UI, no network singletons, no app-layer headers.
+# scripts/check_layers.py enforces that boundary.
+QT += core
+
+TEMPLATE = lib
+CONFIG += staticlib c++11
+CONFIG -= app_bundle
+
+TARGET = corelib
+DEFINES += QT_DEPRECATED_WARNINGS
+
+INCLUDEPATH += $$PWD/../../include $$PWD/../..
+
+SOURCES += \
+    orderflow/orderflow.cpp \
+    net/request_params.cpp \
+    domain/train_description.cpp \
+    analysis/analysis.cpp \
+    protocol/traininfoparser.cpp
+
+HEADERS += \
+    ../../include/core/orderflow/orderflow.h \
+    ../../include/core/domain/train_fields.h \
+    ../../include/core/domain/train_description.h \
+    ../../include/core/domain/literals.h \
+    ../../include/core/domain/data_types.h \
+    ../../include/core/domain/seat_codes.h \
+    ../../include/core/analysis/selection_context.h \
+    ../../include/core/domain/grabselection.h \
+    ../../include/core/net/request_params.h \
+    ../../include/core/domain/passenger.h \
+    ../../include/core/analysis/analysis.h \
+    ../../include/core/protocol/traininfoparser.h

@@ -25,7 +25,7 @@ jobs:
 
     - name: Comment out HAS_CDN using Perl
       shell: bash
-      run: perl -i -pe 's/^DEFINES \+= HAS_CDN/# DEFINES += HAS_CDN/' yunying.pro
+      run: perl -i -pe 's/^DEFINES \+= HAS_CDN/# DEFINES += HAS_CDN/' src/app/app.pro
     
     - name: Print event
       run: |
@@ -76,3 +76,19 @@ jobs:
     - name: Build on Linux
       if: runner.os == 'Linux'
       run: make
+
+    - name: Layer dependency check
+      shell: bash
+      run: python scripts/check_layers.py
+
+    - name: Run unit tests on Windows
+      if: runner.os == 'Windows'
+      run: nmake check
+
+    - name: Run unit tests on macOS
+      if: runner.os == 'macOS'
+      run: make check
+
+    - name: Run unit tests on Linux
+      if: runner.os == 'Linux'
+      run: make check

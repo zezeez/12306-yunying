@@ -20,7 +20,12 @@ private:
 
 QString TrainInfoParserTest::readFixture(const QString &name)
 {
-    QFile file(QStringLiteral("fixtures/%1").arg(name));
+    // QFINDTESTDATA 按测试源文件位置查找，不依赖构建目录下的当前工作目录。
+    const QString path = QFINDTESTDATA(QStringLiteral("fixtures/%1").arg(name));
+    if (path.isEmpty()) {
+        return QString();
+    }
+    QFile file(path);
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
         return QString();
     }
