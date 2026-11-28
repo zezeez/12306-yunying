@@ -1,0 +1,63 @@
+#include <QtTest/QtTest>
+
+#include "core/net/request_params.h"
+
+// RequestParams 是组装 12306 表单体的唯一入口：拼接顺序、结尾的 & 与 finish() 的
+// 截断直接决定请求能不能被服务器接受，所以单独测一遍。
+class RequestParamsTest : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void emptyByDefault();
+    void appendsPairsWithSeparator();
+    void finishTrimsTrailingSeparator();
+    void finishIsStableOnEmpty();
+    void keepsEmptyValues();
+};
+
+void RequestParamsTest::emptyByDefault()
+{
+    core::RequestParams params;
+    QVERIFY(params.isEmpty());
+    QVERIFY(params.get().isEmpty());
+}
+
+void RequestParamsTest::appendsPairsWithSeparator()
+{
+    core::RequestParams params;
+    params.put(QStringLiteral("a"), QStringLiteral("1"));
+    params.put(QStringLiteral("b"), QStringLiteral("2"));
+    QCOMPARE(params.get(), QStringLiteral("a=1&b=2&"));
+    QVERIFY(!params.isEmpty());
+}
+
+void RequestParamsTest::finishTrimsTrailingSeparator()
+{
+    core::RequestParams params;
+    params.put(QStringLiteral("a"), QStringLiteral("1"));
+    params.put(QStringLiteral("b"), QStringLiteral("2"));
+    params.finish();
+    QCOMPARE(params.get(), QStringLiteral("a=1&b=2"));
+    // finish() 只截断一个字符，重复调用不能把值吃掉。
+    params.finish();
+    QCOMPARE(params.get(), QStringLiteral("a=1&b="));
+}
+
+void RequestParamsTest::finishIsStableOnEmpty()
+{
+    core::RequestParams params;
+    params.finish();
+    QVERIFY(params.isEmpty());
+}
+
+void RequestParamsTest::keepsEmptyValues()
+{
+    core::RequestParams params;
+    params.put(QStringLiteral("empty"), QString());
+    QCOMPARE(params.get(), QStringLiteral("empty=&"));
+}
+
+QTEST_APPLESS_MAIN(RequestParamsTest)
+
+#include "tst_request_params.moc"

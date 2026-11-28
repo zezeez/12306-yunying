@@ -15,6 +15,7 @@ private slots:
     void acceptsCandidateQueuePolling();
     void candidateRetryKeepsWaitingQueue();
     void resetReturnsToIdle();
+    void flowContextStoresTypedValues();
 };
 
 void OrderFlowTest::acceptsOrderLifecycle()
@@ -173,6 +174,28 @@ void OrderFlowTest::resetReturnsToIdle()
     QVERIFY(candidate.dispatch(app::CandidateEvent::Begin, ctx));
     candidate.reset();
     QCOMPARE(candidate.state(), app::CandidateFlowIdle);
+}
+
+void OrderFlowTest::flowContextStoresTypedValues()
+{
+    app::FlowContext ctx;
+    QVERIFY(ctx.sessionId.isEmpty());
+    QVERIFY(ctx.value<QString>(QStringLiteral("reserve_no")).isEmpty());
+    QCOMPARE(ctx.value<int>(QStringLiteral("missing"), 42), 42);
+
+    ctx.sessionId = QStringLiteral("s-1");
+    ctx.token = QStringLiteral("t-1");
+    ctx.setValue(QStringLiteral("reserve_no"), QStringLiteral("E123"));
+    QCOMPARE(ctx.value<QString>(QStringLiteral("reserve_no")), QStringLiteral("E123"));
+
+    ctx.removeValue(QStringLiteral("reserve_no"));
+    QVERIFY(ctx.value<QString>(QStringLiteral("reserve_no")).isEmpty());
+
+    // clear() 只清 values：会话与令牌是这条流程的身份，跨状态必须保留。
+    ctx.clear();
+    QCOMPARE(ctx.sessionId, QStringLiteral("s-1"));
+    QCOMPARE(ctx.token, QStringLiteral("t-1"));
+    QVERIFY(ctx.values.isEmpty());
 }
 
 QTEST_APPLESS_MAIN(OrderFlowTest)

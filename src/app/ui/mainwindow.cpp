@@ -49,7 +49,10 @@ using namespace Qt;
 
 MainWindow::MainWindow(QWidget *parent) :
     QMainWindow(parent),
-    ui(new Ui::MainWindow)
+    ui(new Ui::MainWindow),
+    m_net(NetHelper::instance()),
+    m_appConfig(&(*m_appConfig)),
+    m_config(&(*m_config))
 {
     ui->setupUi(this);
 
@@ -61,7 +64,7 @@ MainWindow::MainWindow(QWidget *parent) :
     //hLayout->setMargin(10);
     hLayout->setSpacing(20);
 
-    connect(&ntp, &Ntp::logMessage, this, &MainWindow::formatOutput);
+    ntp.setLogBus(m_net->logBus());
     connect(&ntp, &Ntp::timeToSet, this, [this](const QDateTime &correctTime) {
         SysUtil::setSysTime(correctTime);
     });
@@ -145,7 +148,7 @@ MainWindow::MainWindow(QWidget *parent) :
     player = new QMediaPlayer;
     QAudioOutput *output = new QAudioOutput;
     player->setAudioOutput(output);
-    player->setSource(QUrl::fromLocalFile(AppConfig::instance().data().generalSetting.musicPath));
+    player->setSource(QUrl::fromLocalFile((*m_config).generalSetting.musicPath));
     player->setLoops(QMediaPlayer::Infinite);
     output->setVolume(60);
 
@@ -194,14 +197,15 @@ void MainWindow::setUp()
     seatTypeDialog->setUp();
     loginDialog->setUp();
     selltimeDialog->setup();
-    selltimeDialog->setQueryText(AppConfig::instance().data().userConfig.staFromName);
+    selltimeDialog->setQueryText((*m_config).userConfig.staFromName);
     syncSelectedPassengerSnapshot();
 }
 
 void MainWindow::connectNetHelperEvents()
 {
-    NetHelper *network = NetHelper::instance();
-    connect(network, &NetHelper::logMessage,
+    NetHelper *network = m_net;
+    // 日志只有一个来源：core::LogBus，net 层与时间同步模块都往它里面 post。
+    connect(network->logBus(), &core::LogBus::messageLogged,
             this, &MainWindow::formatOutput, Qt::QueuedConnection);
     connect(network, &NetHelper::messageBoxRequested, this,
             [this](int type, const QString &title, const QString &message) {
@@ -339,7 +343,7 @@ void MainWindow::syncSelectedPassengerSnapshot()
     for (const QString &name : passengerDialog->getSelectedPassenger()) {
         names.append(name);
     }
-    NetHelper::instance()->orderFlowService()->setSelectedPassengerNames(names);
+    m_net->orderFlowService()->setSelectedPassengerNames(names);
 }
 
 void MainWindow::updateLoginButtonStatus(bool isLogin)
@@ -476,12 +480,12 @@ void MainWindow::createUiComponent()
 
     action = new QAction(tr("&支付未支付的订单"), this);
     action->setStatusTip(tr("支付未支付的订单"));
-    connect(action, &QAction::triggered, NetHelper::instance(), &NetHelper::queryNoCompleteOrder);
+    connect(action, &QAction::triggered, m_net, &NetHelper::queryNoCompleteOrder);
     menu->addAction(action);
 
     action = new QAction(tr("&支付未支付的候补订单"), this);
     action->setStatusTip(tr("支付未支付的候补订单"));
-    connect(action, &QAction::triggered, NetHelper::instance(), &NetHelper::cqueryQueue);
+    connect(action, &QAction::triggered, m_net, &NetHelper::cqueryQueue);
     menu->addAction(action);
 
     menu = menuBar()->addMenu(tr("&显示"));
@@ -528,8 +532,8 @@ void MainWindow::createUiComponent()
 
 void MainWindow::userStartStationChanged()
 {
-    SessionData *sessionData = &NetHelper::instance()->sessionData();
-    struct UserConfig &uc = AppConfig::instance().data().getUserConfig();
+    SessionData *sessionData = &m_net->sessionData();
+    struct UserConfig &uc = (*m_config).getUserConfig();
     QString staFromStation = fromStationLe->text().trimmed();
 
     uc.staFromName = staFromStation;
@@ -550,8 +554,8 @@ void MainWindow::userStartStationChanged()
 
 void MainWindow::userEndStationChanged()
 {
-    SessionData *sessionData = &NetHelper::instance()->sessionData();
-    struct UserConfig &uc = AppConfig::instance().data().getUserConfig();
+    SessionData *sessionData = &m_net->sessionData();
+    struct UserConfig &uc = (*m_config).getUserConfig();
     QString staToStation = toStationLe->text().trimmed();
 
     uc.staToName = staToStation;
@@ -573,7 +577,7 @@ void MainWindow::userEndStationChanged()
 void MainWindow::userTourDateChanged(const QDate &date)
 {
     QString strDate = date.toString(QStringLiteral("yyyy-MM-dd"));
-    AppConfig::instance().data().getUserConfig().tourDate = strDate;
+    (*m_config).getUserConfig().tourDate = strDate;
     trainNoDialog->clearUnSelectedTrain();
     QSettings setting;
     setting.setValue(_("query_ticket/tour_date"), strDate);
@@ -583,8 +587,7 @@ void MainWindow::userTourDateChanged(const QDate &date)
 void MainWindow::swapStation()
 {
     QString tmp;
-    SessionData *sessionData = &NetHelper::instance()->sessionData();
-    UserConfig &uc = AppConfig::instance().data().getUserConfig();
+    UserConfig &uc = (*m_config).getUserConfig();
 
     tmp = fromStationLe->text();
     fromStationLe->setText(toStationLe->text());
@@ -608,9 +611,8 @@ void MainWindow::swapStation()
 
 void MainWindow::syncTime()
 {
-    SessionData *sessionData = &NetHelper::instance()->sessionData();
-    if (AppConfig::instance().data().generalSetting.autoSyncServerTime) {
-        ntp.syncTime(AppConfig::instance().data().generalSetting.timeServer);
+    if ((*m_config).generalSetting.autoSyncServerTime) {
+        ntp.syncTime((*m_config).generalSetting.timeServer);
     }
 }
 
@@ -636,7 +638,7 @@ void MainWindow::logout()
         if (clicked == QMessageBox::No)
             return;
     }
-    NetHelper::instance()->logout();
+    m_net->logout();
 }
 
 void MainWindow::logoutSuccess()
@@ -681,15 +683,14 @@ void MainWindow::addTrainToSelected()
 
 bool MainWindow::canAddNewTrain(const QString &trainTime)
 {
-    SessionData *sessionData = &NetHelper::instance()->sessionData();
-    if (!AppConfig::instance().data().grabSetting.acceptNewTrain) {
+    if (!(*m_config).grabSetting.acceptNewTrain) {
         return false;
     }
     QStringList hourMinStr = trainTime.split(':');
     if (!hourMinStr.isEmpty()) {
         int hour = hourMinStr[0].toInt();
-        if (hour >= AppConfig::instance().data().grabSetting.newTrainStartHour &&
-            hour <= AppConfig::instance().data().grabSetting.newTrainEndHour) {
+        if (hour >= (*m_config).grabSetting.newTrainStartHour &&
+            hour <= (*m_config).grabSetting.newTrainEndHour) {
             return true;
         }
     }
@@ -709,8 +710,7 @@ void MainWindow::updateTableView(QVector<QStringList> allTrain, QVariantMap stat
     QStringList timeStrList2;
     int spendDays, spendTime;
     int hour;
-    SessionData *sessionData = &NetHelper::instance()->sessionData();
-    UserConfig &uc = AppConfig::instance().data().getUserConfig();
+    UserConfig &uc = (*m_config).getUserConfig();
     QString staFromName = uc.staFromName;
     QString staToName = uc.staToName;
     QString tourDate = uc.tourDate;
@@ -778,13 +778,13 @@ void MainWindow::updateTableView(QVector<QStringList> allTrain, QVariantMap stat
                 }
             }
         }
-        if (AppConfig::instance().data().generalSetting.startTimeRange1 != 0 ||
-            AppConfig::instance().data().generalSetting.startTimeRange2 != 24) {
+        if ((*m_config).generalSetting.startTimeRange1 != 0 ||
+            (*m_config).generalSetting.startTimeRange2 != 24) {
             timeStrList = trainInfo[ESTARTTIME].split(':');
             if (!timeStrList.isEmpty()) {
                 hour = timeStrList[0].toInt();
-                if (hour < AppConfig::instance().data().generalSetting.startTimeRange1 ||
-                    hour >= AppConfig::instance().data().generalSetting.startTimeRange2) {
+                if (hour < (*m_config).generalSetting.startTimeRange1 ||
+                    hour >= (*m_config).generalSetting.startTimeRange2) {
                     useTrainListSize--;
                     continue;
                 }
@@ -1056,16 +1056,16 @@ void MainWindow::updateTableView(QVector<QStringList> allTrain, QVariantMap stat
 void MainWindow::processQueryTicketReply(QVariantMap &data)
 {
     QStandardItemModel *model = static_cast<QStandardItemModel *>(tableView->model());
-    SessionData *sessionData = &NetHelper::instance()->sessionData();
-    UserConfig &uc = AppConfig::instance().data().getUserConfig();
+    SessionData *sessionData = &m_net->sessionData();
+    UserConfig &uc = (*m_config).getUserConfig();
     QString staFromName = uc.staFromName;
     QString staToName = uc.staToName;
     QString tourDate = uc.tourDate;
     QVariantMap stationMap = data[_("map")].toMap();
 
     // 已经下单成功了，不处理后续返回的查询结果
-    if (NetHelper::instance()->orderFlowService()->orderState() == app::OrderFlowSucceeded ||
-        NetHelper::instance()->orderFlowService()->candidateState() == app::CandidateFlowSucceeded) {
+    if (m_net->orderFlowService()->orderState() == app::OrderFlowSucceeded ||
+        m_net->orderFlowService()->candidateState() == app::CandidateFlowSucceeded) {
         return;
     }
     if (stationMap.isEmpty()) {
@@ -1121,7 +1121,7 @@ void MainWindow::processQueryTicketReply(QVariantMap &data)
                 }
                 can_booking++;
             }
-            if (AppConfig::instance().data().candidateSetting.isCandidate) {
+            if ((*m_config).candidateSetting.isCandidate) {
                 candidateTrain.push_back(trainInfo);
             }
         }
@@ -1133,30 +1133,30 @@ void MainWindow::processQueryTicketReply(QVariantMap &data)
         auto mayCandidate = [&](Analysis &analysis) {
             QStringList messages;
             CandidateDateInfo candidateInfo;
-            bool result = analysis.mayCandidate(stationMap, AppConfig::instance().data().getUserConfig().tourDate,
+            bool result = analysis.mayCandidate(stationMap, (*m_config).getUserConfig().tourDate,
                                                 candidateSeatTypes, selectedTrains, messages,
                                                 &candidateInfo);
             for (const QString &message : messages) {
                 formatOutput(message);
             }
             if (result) {
-                NetHelper::instance()->orderFlowService()->candidateEntry(candidateInfo);
+                m_net->orderFlowService()->candidateEntry(candidateInfo);
             }
             return result;
         };
         int trainNoIdx = -1;
         bool hasCandidate = false;
 
-        if (AppConfig::instance().data().candidateSetting.isCandidate &&
-            AppConfig::instance().data().candidateSetting.onlyCandidate) {
-            if (NetHelper::instance()->orderFlowService()->candidateState() ==
+        if ((*m_config).candidateSetting.isCandidate &&
+            (*m_config).candidateSetting.onlyCandidate) {
+            if (m_net->orderFlowService()->candidateState() ==
                 app::CandidateFlowSucceeded) {
                 // 结束任务
                 startOrStopGrabTicket();
             }
             mayCandidate(candidateAnalysis);
         } else {
-            if (AppConfig::instance().data().candidateSetting.isCandidate && AppConfig::instance().data().candidateSetting.prioCandidate) {
+            if ((*m_config).candidateSetting.isCandidate && (*m_config).candidateSetting.prioCandidate) {
                 hasCandidate = mayCandidate(candidateAnalysis);
             }
 
@@ -1199,7 +1199,7 @@ void MainWindow::processQueryTicketReply(QVariantMap &data)
                                                    QChar() : submitSeatType.first().second;
                         const QString seats = submitSeatType.isEmpty() ?
                                                   QString() : seatDialog->getChoosedSeats(seatType);
-                        NetHelper *network = NetHelper::instance();
+                        NetHelper *network = m_net;
                         network->orderFlowService()->setSeatSelectionSnapshot(seatType, seats,
                                                           seatDialog->getChoosedBeds(BEDLOW),
                                                           seatDialog->getChoosedBeds(BEDMIDDLE),
@@ -1210,9 +1210,9 @@ void MainWindow::processQueryTicketReply(QVariantMap &data)
                         formatOutput(_("生成车票提交信息失败"));
                     }
                 } else {
-                    if (AppConfig::instance().data().grabSetting.queryMidStation && reQueryMidOn) {
+                    if ((*m_config).grabSetting.queryMidStation && reQueryMidOn) {
                         reQueryMidOn = false;
-                        NetHelper *nh = NetHelper::instance();
+                        NetHelper *nh = m_net;
                         if (!nh->midTrain.isEmpty()) {
                             nh->midTrain.clear();
                         }
@@ -1224,8 +1224,8 @@ void MainWindow::processQueryTicketReply(QVariantMap &data)
                     }
                 }
             }
-            if (AppConfig::instance().data().candidateSetting.isCandidate &&
-                !AppConfig::instance().data().candidateSetting.prioCandidate &&
+            if ((*m_config).candidateSetting.isCandidate &&
+                !(*m_config).candidateSetting.prioCandidate &&
                 trainNoIdx == -1) {
                 mayCandidate(candidateAnalysis);
             }
@@ -1238,8 +1238,8 @@ void MainWindow::processQueryTicketReply(QVariantMap &data)
 void MainWindow::setStationNameCompleter(const QByteArray &nameText)
 {
     InputCompleter *ic, *ic2, *ic3;
-    SessionData *sessionData = &NetHelper::instance()->sessionData();
-    UserConfig &uc = AppConfig::instance().data().getUserConfig();
+    SessionData *sessionData = &m_net->sessionData();
+    UserConfig &uc = (*m_config).getUserConfig();
 
     ic = new InputCompleter(this);
     ic->setStationData(nameText);
@@ -1290,8 +1290,7 @@ bool MainWindow::hasStationNameCompleter()
 
 void MainWindow::queryTicket()
 {
-    SessionData *sessionData = &NetHelper::instance()->sessionData();
-    UserConfig &uc = AppConfig::instance().data().getUserConfig();
+    UserConfig &uc = (*m_config).getUserConfig();
 
     if (uc.staFromCode.isEmpty()) {
         formatOutput(_("请先填写出发站！"));
@@ -1304,7 +1303,7 @@ void MainWindow::queryTicket()
 
     if (!uc.staFromCode.isEmpty() && !uc.staToCode.isEmpty()) {
         if (!isTicketFlowBusy()) {
-            NetHelper::instance()->queryTicket();
+            m_net->queryTicket();
         }
     } else {
         formatOutput(_("出发站或到达站的站点识别码为空！"));
@@ -1321,7 +1320,6 @@ void MainWindow::queryTrainStopStation()
         ETOSTATIONCOL
     };
     QList<QString> args;
-    SessionData *sessionData = &NetHelper::instance()->sessionData();
 
     if (!indexList.isEmpty()) {
         const QStandardItemModel *itemModel;
@@ -1336,9 +1334,9 @@ void MainWindow::queryTrainStopStation()
         }
 
         if (args.size() == columns.size()) {
-            if (!AppConfig::instance().data().getUserConfig().tourDate.isEmpty()) {
-                args.push_back(AppConfig::instance().data().getUserConfig().tourDate);
-                NetHelper::instance()->queryTrainStopStation(args, EQUERYSTOPSTATIONSHOW);
+            if (!(*m_config).getUserConfig().tourDate.isEmpty()) {
+                args.push_back((*m_config).getUserConfig().tourDate);
+                m_net->queryTrainStopStation(args, EQUERYSTOPSTATIONSHOW);
             }
         }
     }
@@ -1440,8 +1438,7 @@ void MainWindow::exitGrabTicketMode()
 
 void MainWindow::enterGrabMode()
 {
-    SessionData *sessionData = &NetHelper::instance()->sessionData();
-    UserConfig &uc = AppConfig::instance().data().getUserConfig();
+    UserConfig &uc = (*m_config).getUserConfig();
     grabTicketPbStatus = true;
     grabTicketPb->setText(tr("停止"));
     fromStationLe->setEnabled(false);
@@ -1487,8 +1484,7 @@ void MainWindow::enterGrabMode()
 
 void MainWindow::exitGrabMode()
 {
-    SessionData *sessionData = &NetHelper::instance()->sessionData();
-    NetHelper::instance()->orderFlowService()->stopTicketFlows();
+    m_net->orderFlowService()->stopTicketFlows();
     grabTicketPbStatus = false;
     grabTicketPb->setText(tr("开始"));
     fromStationLe->setEnabled(true);
@@ -1515,19 +1511,18 @@ void MainWindow::exitGrabMode()
 
 void MainWindow::prepareGrabTicket(bool status)
 {
-    SessionData *sessionData = &NetHelper::instance()->sessionData();
 
     if (status) {
-        if (AppConfig::instance().data().grabSetting.fixedTimeGrab) {
+        if ((*m_config).grabSetting.fixedTimeGrab) {
             QDateTime now = QDateTime::currentDateTime();
             QDateTime end(now);
-            QStringList dateList = AppConfig::instance().data().grabSetting.grabTicketDate.split('-');
+            QStringList dateList = (*m_config).grabSetting.grabTicketDate.split('-');
             if (dateList.size() > 1) {
                 end.setDate(QDate(now.date().year(), dateList[0].toInt(), dateList[1].toInt()));
             }
-            end.setTime(QTime(AppConfig::instance().data().grabSetting.grabTicketHour,
-                              AppConfig::instance().data().grabSetting.grabTicketMinute,
-                              AppConfig::instance().data().grabSetting.grabTicketSecond));
+            end.setTime(QTime((*m_config).grabSetting.grabTicketHour,
+                              (*m_config).grabSetting.grabTicketMinute,
+                              (*m_config).grabSetting.grabTicketSecond));
             qint64 secs = now.secsTo(end);
             if (secs > 0) {
                 fixedTimeGrabTimer->setInterval(secs * 1000);
@@ -1545,7 +1540,7 @@ void MainWindow::prepareGrabTicket(bool status)
             settingDialog->setQueryTicketMode(ESHORTINTERVAL)) {
             formatOutput(_("刷票模式已自动切换为默认模式"));
         }
-        NetHelper::instance()->getLoginConf();
+        m_net->getLoginConf();
     } else {
         if (fixedTimeGrabTimer->isActive()) {
             fixedTimeGrabTimer->stop();
@@ -1559,26 +1554,25 @@ void MainWindow::prepareGrabTicket(bool status)
 bool MainWindow::promptBeforeStartGrab()
 {
     QString prompt;
-    SessionData *sessionData = &NetHelper::instance()->sessionData();
     prompt += _("候补：");
-    if (AppConfig::instance().data().candidateSetting.isCandidate) {
+    if ((*m_config).candidateSetting.isCandidate) {
         prompt += _("<b>已启用</b><br>");
     } else {
         prompt += _("未启用<br>");
     }
     prompt += _("定时抢票：");
-    if (AppConfig::instance().data().grabSetting.fixedTimeGrab) {
-        prompt += _("<b>%1 %2:%3:%4</b><br><br>").arg(AppConfig::instance().data().grabSetting.grabTicketDate)
-                      .arg(AppConfig::instance().data().grabSetting.grabTicketHour, 2, 10, QLatin1Char('0'))
-                      .arg(AppConfig::instance().data().grabSetting.grabTicketMinute, 2, 10, QLatin1Char('0'))
-                      .arg(AppConfig::instance().data().grabSetting.grabTicketSecond, 2, 10, QLatin1Char('0'));
+    if ((*m_config).grabSetting.fixedTimeGrab) {
+        prompt += _("<b>%1 %2:%3:%4</b><br><br>").arg((*m_config).grabSetting.grabTicketDate)
+                      .arg((*m_config).grabSetting.grabTicketHour, 2, 10, QLatin1Char('0'))
+                      .arg((*m_config).grabSetting.grabTicketMinute, 2, 10, QLatin1Char('0'))
+                      .arg((*m_config).grabSetting.grabTicketSecond, 2, 10, QLatin1Char('0'));
     } else {
         prompt += _("未启用<br><br>");
     }
 
-    prompt += _("日期：%1<br>").arg(AppConfig::instance().data().userConfig.tourDate);
-    prompt += _("起始站：%1<br>").arg(AppConfig::instance().data().userConfig.staFromName);
-    prompt += _("到达站：%1<br><br>").arg(AppConfig::instance().data().userConfig.staToName);
+    prompt += _("日期：%1<br>").arg((*m_config).userConfig.tourDate);
+    prompt += _("起始站：%1<br>").arg((*m_config).userConfig.staFromName);
+    prompt += _("到达站：%1<br><br>").arg((*m_config).userConfig.staToName);
     prompt += _("乘车人：");
     const QList<QString> &passengers = passengerDialog->getSelectedPassenger();
     for (auto &p : passengers) {
@@ -1622,13 +1616,12 @@ bool MainWindow::promptBeforeStartGrab()
 
 bool MainWindow::isTicketFlowBusy() const
 {
-    return NetHelper::instance()->orderFlowService()->isBusy();
+    return m_net->orderFlowService()->isBusy();
 }
 
 void MainWindow::startOrStopGrabTicket()
 {
-    SessionData *sessionData = &NetHelper::instance()->sessionData();
-    UserConfig &uc = AppConfig::instance().data().getUserConfig();
+    UserConfig &uc = (*m_config).getUserConfig();
 
     if (!grabTicketPbStatus) {
         if (uc.staFromCode.isEmpty()) {
@@ -1658,19 +1651,18 @@ void MainWindow::startOrStopGrabTicket()
             return;
         }
         syncSelectedPassengerSnapshot();
-        NetHelper::instance()->orderFlowService()->setCandidateSelectionSnapshot(
+        m_net->orderFlowService()->setCandidateSelectionSnapshot(
             seatTypeDialog->getSelectedSeatType(),
             trainNoDialog->getSelectedTrainSet());
     }
     // 上一轮的终态（Succeeded/Failed）不会自己回到 Idle，开始新一轮前复位。
-    NetHelper::instance()->orderFlowService()->resetFlows();
+    m_net->orderFlowService()->resetFlows();
     grabTicketPbStatus = !grabTicketPbStatus;
     prepareGrabTicket(grabTicketPbStatus);
 }
 
 void MainWindow::doGrabTicket()
 {
-    SessionData *sessionData = &NetHelper::instance()->sessionData();
     if (grabTicketPbStatus) {
         if (settingDialog->isShortMode()) {
             grabTicketInterval = 3000;
@@ -1685,8 +1677,8 @@ void MainWindow::doGrabTicket()
             }
             grabTicketInterval = 1000;
         } else if (settingDialog->isCustomMode()) {
-            grabTicketInterval = AppConfig::instance().data().grabSetting.grabIntervalSeconds > 0 ?
-                AppConfig::instance().data().grabSetting.grabIntervalSeconds * 1000 : 1000;
+            grabTicketInterval = (*m_config).grabSetting.grabIntervalSeconds > 0 ?
+                (*m_config).grabSetting.grabIntervalSeconds * 1000 : 1000;
         } else {
             grabTicketInterval = 3000;
         }
@@ -1746,7 +1738,7 @@ void MainWindow::switchTableTicketShowType(bool showTicketPrice)
 
 void MainWindow::switchTicketShowType()
 {
-    UserConfig &uc = AppConfig::instance().data().getUserConfig();
+    UserConfig &uc = (*m_config).getUserConfig();
     uc.showTicketPrice = !uc.showTicketPrice;
     if (uc.showTicketPrice) {
         switchTicketShowTypePb->setText(tr("显示余票"));
@@ -1776,9 +1768,8 @@ void MainWindow::showMainWindow()
 
 void MainWindow::playMusic()
 {
-    SessionData *sessionData = &NetHelper::instance()->sessionData();
-    QString musicFile = AppConfig::instance().data().generalSetting.customMusic && !AppConfig::instance().data().generalSetting.customMusicPath.isEmpty()?
-                            AppConfig::instance().data().generalSetting.customMusicPath : AppConfig::instance().data().generalSetting.musicPath;
+    QString musicFile = (*m_config).generalSetting.customMusic && !(*m_config).generalSetting.customMusicPath.isEmpty()?
+                            (*m_config).generalSetting.customMusicPath : (*m_config).generalSetting.musicPath;
     if (player->source() != musicFile) {
         player->setSource(musicFile);
     }
@@ -1794,7 +1785,6 @@ void MainWindow::stopPlayMusic()
 
 void MainWindow::startOrStopPlayMusic()
 {
-    SessionData *sessionData = &NetHelper::instance()->sessionData();
 
     if (playingMusic) {
         stopPlayMusic();
@@ -1805,7 +1795,7 @@ void MainWindow::startOrStopPlayMusic()
     } else {
         playMusic();
         playMusicPb->setText(tr("停止音乐"));
-        if (AppConfig::instance().data().generalSetting.stopAfterTime &&
+        if ((*m_config).generalSetting.stopAfterTime &&
             !stopMusicTimer->isActive()) {
             stopMusicTimer->start(10 * 60 * 1000);
         }
@@ -1828,9 +1818,9 @@ void MainWindow::updateAvaliableCdnNum(int num)
 
 void MainWindow::getCdn()
 {
-    SessionData *sessionData = &NetHelper::instance()->sessionData();
-    if (AppConfig::instance().data().generalSetting.cdnEnable) {
-        NetHelper::instance()->getCdn();
+    SessionData *sessionData = &m_net->sessionData();
+    if ((*m_config).generalSetting.cdnEnable) {
+        m_net->getCdn();
     }
 }
 #endif
@@ -2079,17 +2069,17 @@ void MainWindow::updateNetQualityStatus(int ms)
 
 void MainWindow::readSettings()
 {
-    UserConfig &uc = AppConfig::instance().data().getUserConfig();
+    UserConfig &uc = (*m_config).getUserConfig();
     QSettings setting;
     QString text = setting.value(_("query_ticket/from_station_name"), _("")).value<QString>();
 
     fromStationLe->setText(text);
     uc.staFromName = text;
-    uc.staFromCode = NetHelper::instance()->sessionData().getStaCode()->value(text);
+    uc.staFromCode = m_net->sessionData().getStaCode()->value(text);
 
     text = setting.value(_("query_ticket/to_station_name"), _("")).value<QString>();
     uc.staToName = text;
-    uc.staToCode = NetHelper::instance()->sessionData().getStaCode()->value(text);
+    uc.staToCode = m_net->sessionData().getStaCode()->value(text);
     toStationLe->setText(text);
 
     text = setting.value(_("query_ticket/tour_date"), _("")).value<QString>();
@@ -2142,16 +2132,16 @@ core::SelectionContext MainWindow::buildSelectionContext()
     ctx.selectedTrainList = trainNoDialog->getSelectedTrainList();
     ctx.passengers = passengerDialog->getSelectedPassenger();
 
-    const SessionData &sessionData = NetHelper::instance()->sessionData();
+    const SessionData &sessionData = m_net->sessionData();
     ctx.allPassengers = sessionData.passenger;
-    ctx.grabSetting = AppConfig::instance().data().grabSetting;
-    ctx.candidateSetting = AppConfig::instance().data().candidateSetting;
-    ctx.isTrainFrozen = [](const QString &trainLabel) {
-        return NetHelper::instance()->queryFrozenTrain(trainLabel);
+    ctx.grabSetting = (*m_config).grabSetting;
+    ctx.candidateSetting = (*m_config).candidateSetting;
+    ctx.isTrainFrozen = [this](const QString &trainLabel) {
+        return m_net->queryFrozenTrain(trainLabel);
     };
     ctx.log = [this](const QString &message) { formatOutput(message); };
-    ctx.addCandidateSeatType = [](QChar code) {
-        QVector<QChar> &codes = NetHelper::instance()->sessionData().candidateInfo.allSeatType;
+    ctx.addCandidateSeatType = [this](QChar code) {
+        QVector<QChar> &codes = m_net->sessionData().candidateInfo.allSeatType;
         if (!codes.contains(code)) {
             codes.append(code);
         }
@@ -2167,7 +2157,6 @@ void MainWindow::formatOutput(const QString &output)
     textBuff += date.toString(_("yyyy-MM-dd hh:mm:ss.zzz"));
     textBuff += QStringLiteral(" ") + output;
     browser->append(textBuff);
-    SessionData *sessionData = &NetHelper::instance()->sessionData();
     if (isTicketFlowBusy()) {
         historyInfoBrower->append(textBuff);
     }

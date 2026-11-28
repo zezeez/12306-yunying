@@ -20,6 +20,7 @@
 #include "net/midstation.h"
 #include "core/orderflow/orderflow.h"
 #include "core/data/appdata.h"
+#include "core/log/log_bus.h"
 #include "core/domain/grabselection.h"
 #include "core/net/request_params.h"
 #include "net/networkadapter.h"
@@ -209,8 +210,11 @@ public:
     void getIpLocationReply(QNetworkReply *reply);
 #endif
 
-signals:
+    // 日志统一走 core::LogBus，这里只保留一个同名入口给内部调用点用。
     void logMessage(const QString &message);
+    core::LogBus *logBus();
+
+signals:
     void messageBoxRequested(int type, const QString &title, const QString &message);
     void statisticsUpdated(const QVector<int> &values);
     void delayUpdated(int milliseconds);
@@ -297,6 +301,7 @@ public:
     int nextRequestOrderStatusTime;
     QVariantMap waitOrderInfo;
     QMap<QNetworkReply *, qint64> rttMap;
+    core::LogBus m_logBus;
     QVector<int> rttSamples;
     FrozenTrain frozenTrain;
     QString queryLeftTicketUrl;

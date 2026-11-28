@@ -28,6 +28,18 @@ Ntp::~Ntp()
 
 }
 
+void Ntp::setLogBus(core::LogBus *bus)
+{
+    m_logBus = bus;
+}
+
+void Ntp::postMessage(const QString &message)
+{
+    if (m_logBus) {
+        m_logBus->post(message);
+    }
+}
+
 void Ntp::setupUdp()
 {
     if (!udp) {
@@ -120,7 +132,7 @@ void Ntp::receive()
     p = reinterpret_cast<struct NtpPacket *>(reply.data());
     if (p->stratum == 0) {
         // See https://www.rfc-editor.org/rfc/rfc5905 7.4 The Kiss-o'-Death Packet
-        emit logMessage(_("从服务器同步时间失败，服务器返回错误"));
+        postMessage(_("从服务器同步时间失败，服务器返回错误"));
         return;
     }
 
@@ -132,12 +144,12 @@ void Ntp::receive()
     QDateTime correctTime = QDateTime::fromMSecsSinceEpoch(sec * 1000 + msec);
     QDateTime sysTime = QDateTime::fromMSecsSinceEpoch(SECFROMNTPLL(cur) * 1000 + MSECFROMNTPLL(cur));
     qDebug() << "correct time: " << correctTime;
-    emit logMessage(_("当前系统时间: %1，服务器时间: %2").arg(sysTime.toString(_("yyyy-MM-dd hh:mm:ss.zzz")),
+    postMessage(_("当前系统时间: %1，服务器时间: %2").arg(sysTime.toString(_("yyyy-MM-dd hh:mm:ss.zzz")),
                                                           correctTime.toString(_("yyyy-MM-dd hh:mm:ss.zzz"))));
     qDebug() << _("当前系统时间: %1，服务器时间: %2").arg(sysTime.toString(_("yyyy-MM-dd hh:mm:ss.zzz")),
                                                           correctTime.toString(_("yyyy-MM-dd hh:mm:ss.zzz")));
     if (qAbs(sysTime.msecsTo(correctTime)) > 10) {
-        emit logMessage(_("正在更新系统时间..."));
+        postMessage(_("正在更新系统时间..."));
         emit timeToSet(correctTime);
     }
     clearUdp();

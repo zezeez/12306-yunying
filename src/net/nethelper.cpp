@@ -68,6 +68,16 @@ NetHelper::NetHelper(QObject *parent) : QObject(parent),
     queryTicketImpl = new QueryTicket(*this, sessionData_, AppConfig::instance().data());
 }
 
+void NetHelper::logMessage(const QString &message)
+{
+    m_logBus.post(message);
+}
+
+core::LogBus *NetHelper::logBus()
+{
+    return &m_logBus;
+}
+
 bool NetHelper::isOrderFlow(app::OrderFlowState state) const
 {
     return orderFlowImpl->isOrderFlow(state);

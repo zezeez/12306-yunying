@@ -24,3 +24,5 @@ win32-msvc* {
 
 SOURCES += \
     ../tst_train_description.cpp
+
+include(../../../common.pri)

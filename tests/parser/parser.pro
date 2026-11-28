@@ -24,3 +24,5 @@ win32-msvc* {
 
 SOURCES += \
     ../tst_parser.cpp
+
+include(../../../common.pri)

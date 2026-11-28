@@ -91,7 +91,6 @@ void NetHelper::onLogin()
 {
     QUrl url = QStringLiteral(CHECK_LOGIN_PASSPORT_URL);
     ReqParam param;
-    SessionData *sessionData = &NetHelper::instance()->sessionData();
 
     LoginConf loginConf = LoginConf::instance();
     if (loginConf.isUamLogin) {
@@ -107,7 +106,6 @@ void NetHelper::onSmsVerificationLogin(const QString &verification_code)
 {
     ReqParam param;
     QString encode_passwd;
-    SessionData *sessionData = &NetHelper::instance()->sessionData();
     param.put(_("sessionId"), _(""));
     param.put(_("sig"), _(""));
     param.put(_("if_check_slide_passcode_token"), _(""));
@@ -133,7 +131,6 @@ void NetHelper::onLoginUamReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
     ReqParam param;
-    SessionData *sessionData = &NetHelper::instance()->sessionData();
     QString encode_passwd;
     if (replyIsOk(reply, varMap) < 0)
         return;
@@ -207,7 +204,6 @@ void NetHelper::loginForUam(ReqParam &param)
 {
     ReqParam data;
     QUrl url = QStringLiteral(PASSPORT_LOGIN);
-    SessionData *sessionData = &NetHelper::instance()->sessionData();
     QString encode_passwd;
     QList<std::pair<QString, QString>> headers;
 
@@ -270,7 +266,6 @@ void NetHelper::loginForLocation()
 {
     ReqParam param;
     QString encode_passwd;
-    SessionData *sessionData = &NetHelper::instance()->sessionData();
     param.put(_("loginUserDTO.user_name"), AppConfig::instance().data().getUserLoginInfo().userName.toUtf8().toPercentEncoding());
     encode_passwd = sm4_encrypt_ecb(AppConfig::instance().data().getUserLoginInfo().passwd, SM4_KEY_SECRET);
     param.put(_("userDTO.password"), '@' + encode_passwd.toUtf8().toPercentEncoding());
@@ -398,7 +393,6 @@ void NetHelper::checkQrCodeReply(QNetworkReply *reply)
 void NetHelper::sendSmsRequest(const QString &idCardNumTail)
 {
     ReqParam param;
-    SessionData *sessionData = &NetHelper::instance()->sessionData();
     param.put(_("appid"), _(PASSPORT_APPID));
     param.put(_("username"), AppConfig::instance().data().getUserLoginInfo().userName);
     param.put(_("castNum"), idCardNumTail);

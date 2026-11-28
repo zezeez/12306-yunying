@@ -32,6 +32,10 @@
 #include "app/ui/widget/completeedit.h"
 #include "lib/qt-notify/notifymanager.h"
 
+class AppConfig;
+class ConfigData;
+class NetHelper;
+
 namespace Ui {
 class MainWindow;
 }
@@ -177,6 +181,11 @@ public:
     LineChartView *latencyChart;
 
     Ntp ntp;  // Ntp网络时间同步
+
+    // 单例只在构造时取一次，之后一律走成员：调用点短了，替换成注入时也只改这两行。
+    NetHelper *m_net;
+    AppConfig *m_appConfig;
+    ConfigData *m_config;
 
     UpgradeManager upgradeMng;  // 版本更新处理器
     NotifyManager *notifyMng; // 消息通知管理器

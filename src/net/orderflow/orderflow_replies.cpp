@@ -614,7 +614,6 @@ app::CandidateEvent OrderFlowImpl::processCheckFaceReply(QNetworkReply *reply)
         QString m = messages.isEmpty() ? _("status is false") : messages[0];
         owner.logMessage(_("候补下单时遇到错误: ") + m);
         //qDebug() << m;
-        SessionData *sd = &this->sessionData;
         if (m.startsWith(_("目前您已有待支付的候补订单"))) {
             if (configData.candidateSetting.onlyCandidate) {
                 return app::CandidateEvent::ExistingOrder;

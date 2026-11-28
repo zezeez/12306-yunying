@@ -40,6 +40,7 @@ class InputCompleterData
 public:
     InputCompleterData();
     InputCompleterData(const InputCompleterData &othre);
+    InputCompleterData &operator=(const InputCompleterData &other) = default;
     ~InputCompleterData();
     void addStationName(const QByteArray &staName, const QByteArray &staFullPinYin);
     void addStationFullPinYin(const QByteArray &staName,

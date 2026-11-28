@@ -3,6 +3,7 @@
 #include <QDateTime>
 #include <QObject>
 #include <QUdpSocket>
+#include "core/log/log_bus.h"
 
 #define JAN_1970        2208988800UL /* 1970 - 1900 in seconds */
 #define FRAC       4294967296.             /* 2^32 as a double */
@@ -58,12 +59,16 @@ public:
     void syncTime(const QString &server);
     void socketStateChanged(QAbstractSocket::SocketState state);
 
+    // 日志进共享通道（core::LogBus），「要设置系统时间」仍由宿主处理。
+    void setLogBus(core::LogBus *bus);
+
 signals:
-    // 时间同步模块不碰界面：日志与「要设置系统时间」都抛给宿主处理。
-    void logMessage(const QString &message);
     void timeToSet(const QDateTime &correctTime);
 
 private:
+    void postMessage(const QString &message);
+
+    core::LogBus *m_logBus = nullptr;
     QString serverV4;
     quint64 org;
     QUdpSocket *udp;

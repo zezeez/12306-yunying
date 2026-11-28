@@ -13,6 +13,7 @@ DEFINES += QT_DEPRECATED_WARNINGS
 INCLUDEPATH += $$PWD/../../include $$PWD/../..
 
 SOURCES += \
+    log/log_bus.cpp \
     orderflow/orderflow.cpp \
     net/request_params.cpp \
     domain/train_description.cpp \
@@ -25,6 +26,7 @@ SOURCES += \
     domain/frozentrain.cpp
 
 HEADERS += \
+    ../../include/core/log/log_bus.h \
     ../../include/core/orderflow/orderflow.h \
     ../../include/core/orderflow/flow_context.h \
     ../../include/core/domain/train_fields.h \
@@ -44,3 +46,5 @@ HEADERS += \
     ../../include/core/data/sessiondata.h \
     ../../include/core/data/loginconf.h \
     ../../include/core/domain/frozentrain.h
+
+include(../../common.pri)

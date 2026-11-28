@@ -113,3 +113,5 @@ unix:!macx {
 }
 
 include(../../lib/qt-notify/qtnotify.pri)
+
+include(../../common.pri)

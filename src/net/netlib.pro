@@ -46,3 +46,5 @@ HEADERS += \
     ../../include/net/cdn.h \
     ../../include/net/query/queryticket.h \
     ../../include/net/orderflow/orderflowimpl.h
+
+include(../../common.pri)

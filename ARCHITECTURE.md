@@ -47,6 +47,7 @@ include/core/protocol/   traininfoparser.h  车次列表文本解析
 include/core/analysis/   analysis.h         车次/席别选择算法
                          selection_context.h 选择算法需要的全部外部输入
 include/core/net/        request_params.h   请求参数编码（纯字符串处理）
+include/core/log/        log_bus.h          日志总线（唯一的 messageLogged 信号）
 include/core/orderflow/  orderflow.h        购票/候补状态机（事件 → 状态）
                          flow_context.h     状态间共享数据（sessionId/token/values）
 ```
@@ -62,16 +63,19 @@ include/net/cdn.h             CDN 节点选择
 include/net/query/queryticket.h        余票查询
 include/net/orderflow/orderflowimpl.h  订单流程实现（状态机的动作注册处）
 src/net/*.cpp                 上述实现 + login.cpp + paymethod.cpp
+src/net/orderflow/orderflow_requests.cpp  订单/候补的发请求与等待轮询
+src/net/orderflow/orderflow_replies.cpp   回调解析，产出状态机事件
+src/net/orderflow/orderflow_notify.cpp    邮件/微信/提示音等通知
 ```
 
 ### app 的内容
 
 ```
-src/app/ui/             主窗口与各对话框
-src/main.cpp            入口
-src/app/ui/*.cpp        界面逻辑
-src/sysutil.cpp         界面用的系统工具
-src/upgrademanager.cpp  升级包下载与校验（已知债务，见第 6 节）
+src/app/ui/             主窗口、各对话框与控件（ui/dialog、ui/widget）
+src/app/ui/main.cpp     入口
+src/app/ui/sysutil.cpp  界面用的系统工具（含改系统时间）
+src/app/serverip.cpp    登录服务器 IP 探测
+src/app/upgrademanager.cpp 升级包下载（已知债务，见第 6 节）
 lib/                    内置库（base64、dns、ntp、smtp、sm4、qt-notify）
 ```
 
@@ -88,6 +92,10 @@ make -j8       # 或 Windows 下的 nmake / mingw32-make
 （静态库 `netlib`）、`src/app/app.pro`（主程序 `yuny`）、`tests/tests.pro`（测试）。
 用 Qt Creator 打开顶层 `yunying.pro` 即可，不要单独打开子工程。
 
+所有子工程都 `include` 了根目录的 `common.pri`：在 GCC/Clang 下把
+`-Wunused-variable`、`-Wreturn-type`、`-Winit-self` 三类告警升为错误。这几类正是重构后
+最容易留下的残渣（删了赋值忘了删局部变量、分支漏 return），所以不留到 review 阶段。
+
 **注意：所有 `.pro`/`.pri` 文件必须是纯 ASCII。** qmake 在 Windows 上按本地代码页读取工程文件，
 文件里出现中文注释会导致整份工程被解析为空（表现为 `undefined reference to qMain`、
 TARGET 回退成 `yunying.exe`、stderr 出现 `MultiByteToWideChar: Cannot convert multibyte text`）。
@@ -102,8 +110,9 @@ TARGET 回退成 `yunying.exe`、stderr 出现 `MultiByteToWideChar: Cannot conv
 make check
 ```
 
-会依次构建并运行 `tests/parser`（车次信息解析）、`tests/orderflow`（状态机事件与转移）
-与 `tests/description`（车次描述拼装）。
+会依次构建并运行 `tests/parser`（车次信息解析）、`tests/orderflow`（状态机事件与转移、
+`FlowContext` 读写）、`tests/description`（车次描述拼装）与 `tests/requestparams`
+（表单体拼装与 `finish()` 截断）。
 测试数据通过 `QFINDTESTDATA` 按源码位置查找，因此可在任意构建目录下运行。
 CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` 与分层校验。
 
@@ -132,6 +141,9 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   `QNetworkRequest`；`net` 以上的代码不直接发请求，只调 `NetHelper` 的方法与信号。
 - **NetHelper 不再转发订单流程**：需要驱动购票/候补流程的地方（主窗口、登录流程）调
   `NetHelper::orderFlowService()->…`，不要为了「顺手」在 NetHelper 上再加一层同名转发方法。
+- **日志只有一个出口：`core::LogBus`。** net 层与时间同步模块都调 `LogBus::post()`，
+  界面只连一次 `LogBus::messageLogged` 到 `MainWindow::formatOutput`。新模块不要再声明自己的
+  `logMessage` 信号，否则日志会散成多条通道、顺序和目的地都不可控。
 - **传输层回调是 `std::function<void(QNetworkReply*)>`**：`post/get/get2/anyGet` 都收
   `NetHelper::ReplyHandler`，新代码直接传 lambda；旧式 `void (NetHelper::*)(QNetworkReply*)`
   仍可通过 `bindMember` 重载使用，但不要在新代码里用。
@@ -167,13 +179,14 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
 - 登录密码用 SM4/ECB 与 `SM4_KEY_SECRET` 加密后存本地。该密钥是 12306 登录协议内置的公开
   密钥（前端 js 里同样明文），因此本地存储只是混淆，等价于明文；改成安全存储需要迁移
   已有配置，暂缓。
-- `NetHelper::instance()`/`AppConfig::instance()` 仍是全局单例，app 层到处引用（134 处信号
-  连接、84 处单例调用）；进一步拆分需要先引入显式依赖注入。
+- `NetHelper`/`AppConfig` 仍是全局单例。主窗口已改成构造时取一次、之后走
+  `m_net`/`m_appConfig`/`m_config` 成员（文件内 0 处单例调用），但各对话框仍直接
+  `NetHelper::instance()`；要彻底去掉单例得给每个对话框传入依赖。
 - `OrderFlowImpl`/`QueryTicket` 目前仍由 `NetHelper` 持有与构造（`orderFlowService()`
   只是把指针借出去）。彻底解耦需要让主窗口持有服务对象、`NetHelper` 只接收已构造好的
   依赖，改动面涉及构造顺序与 100 多处信号连接，暂缓。
-- `lib/ntp`、`lib/dns`、`lib/smtp` 仍直接引用 `mainwindow.h` 与 `w->formatOutput`，
-  它们要进 net/core 得先把日志改成回调注入。
+- `lib/` 仍编在 app 工程里、没有独立的 qmake 目标；`lib/ntp` 已改为发信号/写 `LogBus`，
+  不再 include `mainwindow.h`，`lib/dns`、`lib/smtp` 的 UI 依赖尚未清理。
 
 ## 7. 历史
 
@@ -181,4 +194,6 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
 - 之后依次完成：缺陷修复与 MinGW 可编译、按真实依赖重排目录、车次描述统一、
   主窗口状态成员化、`Analysis` 去 UI/单例、corelib/app/tests 拆分、
   状态机事件化（`OrderEvent`/`CandidateEvent` + `FlowContext`）、
-  `core/data` 下沉与 netlib 拆分（`corelib ← netlib ← app`）。
+  `core/data` 下沉与 netlib 拆分（`corelib ← netlib ← app`）、
+  `orderflowimpl` 按职责拆成四个文件、日志统一到 `core::LogBus`、
+  主窗口单例收敛为成员、补齐 `ReqParam`/`FlowContext` 单测与 `common.pri` 告警门槛。
