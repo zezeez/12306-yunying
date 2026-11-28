@@ -37,8 +37,8 @@ private:
     explicit OrderFlowImpl(NetHelper &owner);
 
     void configureOrderMachines();
-    void applyOrderEvent(app::OrderEvent event);
-    void applyCandidateEvent(app::CandidateEvent event);
+    app::DispatchResult applyOrderEvent(app::OrderEvent event);
+    app::DispatchResult applyCandidateEvent(app::CandidateEvent event);
     bool isOrderFlow(app::OrderFlowState state) const;
     bool isCandidateFlow(app::CandidateFlowState state) const;
     void queryDiffDateTicket(const QString &date);

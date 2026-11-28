@@ -129,8 +129,10 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   升级后用户本地保存的已选车次需要重新勾选一次。
 - **状态机只认「事件」，不认「下一状态」**：实现函数（`OrderFlowImpl::processXxxReply`、
   `requestXxx` 等）返回 `app::OrderEvent`/`app::CandidateEvent` 或 `bool`，绝不自己决定状态；
-  `core/orderflow` 用 `(from, event) -> to` 表算出下一状态，没有对应边就拒绝（`dispatch` 返回
-  false 并 qWarning），动作（发请求/收尾）返回 false 时走 `(from, Failed)` 的 err 边。
+  `core/orderflow` 用 `(from, event) -> to` 表算出下一状态。`dispatch()` 返回
+  `app::DispatchResult`：`Rejected` 表示当前状态没有这条边（状态没动），`Accepted` 表示已推进，
+  `ActionFailed` 表示边上的动作（发请求/收尾）返回 false、状态已走 `(from, Failed)` 的 err 边
+  并跑过终态钩子。调用方靠它区分「事件被忽略」和「这一步真失败了、已经收过尾」。
   状态间数据只走 `app::FlowContext`（`orderContext`/`candidateContext`，`sessionId`/`token`/
   `values`），实现类不再为了传值新增成员变量。
 - **运行状态只有一个来源：状态机。** `SessionData` 不再有 `runStatus`/`lastRunStatus`/
@@ -221,8 +223,6 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
 - `OrderFlowImpl`/`QueryTicket` 目前仍由 `NetHelper` 持有与构造（`orderFlowService()`
   只是把指针借出去）。彻底解耦需要让主窗口持有服务对象、`NetHelper` 只接收已构造好的
   依赖，改动面涉及构造顺序与 100 多处信号连接，暂缓。
-- `dispatch()` 只有 bool，上层分不清「没有这条边」和「动作失败并已跳 Failed」；要区分得改
-  返回值类型，会波及所有调用点与测试，暂缓。
 - `src/core/net/request_params.cpp` 的 `%1=%2&` 拼接没有统一做 percent-encoding；不少调用点
   自己先 `toPercentEncoding()` 了（`leftTicketStr` 等），统一编码会二次编码，所以暂时保持
   现状。用户名/消息里含 `&`、`+` 时仍可能构造出错误请求。
@@ -256,8 +256,8 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   由 `queryDiffDateTicket(date)` 的 lambda 显式传给解析函数；HTTP 302 重定向上限 5 次
   （计数存在 `QNetworkRequest` 属性里）；`login.cpp` 里必然为假的 `isLogin` 嵌套判断删除；
   `LoginConf` 的五个 bool 加类内初始化器，`onLogin()` 不再拷贝单例。
-- 未改的 P1/P2（理由见「已知债务」）：终态清理集中化、`dispatch()` 结果枚举化、
-  `chechFace()` 只取首趟车、`ReqParam` 统一 percent-encoding。
+- 未改的 P1/P2（理由见「已知债务」）：`chechFace()` 只取首趟车、`ReqParam` 统一
+  percent-encoding。
 
 终态清理集中化：
 
@@ -270,3 +270,14 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
 - 取消（`Cancelled`）也走同一个钩子，但不计失败统计。补了两个用例：
   `terminalHandlerRunsOncePerFailure()`（重复 Failed 不重复清理、新一轮会再清理）与
   `terminalHandlerCoversCancel()`（取消触发、取消后的 Failed 不再触发、Succeeded 不触发）。
+
+dispatch() 结果枚举化：
+
+- `dispatch()` 由 `bool` 改为返回 `app::DispatchResult`（`Rejected` / `Accepted` /
+  `ActionFailed`），`enter()` 同步改返回类型；`OrderFlowImpl::applyOrderEvent()`/
+  `applyCandidateEvent()` 把结果透传出来。
+- 以前 `false` 既可能是「没有这条边」也可能是「动作失败并已跳 Failed」，调用方无法区分，
+  于是只能一律当忽略处理。现在动作失败的那条路径能明确报出去（`ActionFailed`，终态钩子已跑
+  过一次），被拒绝的事件（`Rejected`）状态没动、也没有清理副作用。
+- 测试全部改为断言具体结果，并补了 `dispatchResultDistinguishesRejectionFromActionFailure()`
+  覆盖「拒绝时状态与终态钩子都不动」和「动作失败时落到 Failed 且钩子跑一次」。

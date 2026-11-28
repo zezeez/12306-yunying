@@ -67,22 +67,23 @@ void OrderFlow::reset()
     currentState = OrderFlowIdle;
 }
 
-bool OrderFlow::dispatch(OrderEvent event, FlowContext &context)
+DispatchResult OrderFlow::dispatch(OrderEvent event, FlowContext &context)
 {
     if (event == OrderEvent::None) {
-        return false;
+        return DispatchResult::Rejected;
     }
     const OrderFlowState from = currentState;
     const auto state = transitions.find(from);
     if (state == transitions.end() || state->second.find(event) == state->second.end()) {
         qWarning() << "Rejected order flow event" << static_cast<int>(event)
                    << "in state" << static_cast<int>(from);
-        return false;
+        return DispatchResult::Rejected;
     }
     return enter(from, state->second.at(event), context);
 }
 
-bool OrderFlow::enter(OrderFlowState from, OrderFlowState to, FlowContext &context)
+DispatchResult OrderFlow::enter(OrderFlowState from, OrderFlowState to,
+                                FlowContext &context)
 {
     // 终态边不带动作；其余边（含 Self 边，如候补排队重试）先执行动作，动作失败改走 err 边。
     if (to != OrderFlowFailed && to != OrderFlowCancelled) {
@@ -93,12 +94,12 @@ bool OrderFlow::enter(OrderFlowState from, OrderFlowState to, FlowContext &conte
             const OrderFlowState failed = targetOf(from, OrderEvent::Failed);
             currentState = failed;
             notifyTerminal(from, failed);
-            return false;
+            return DispatchResult::ActionFailed;
         }
     }
     currentState = to;
     notifyTerminal(from, to);
-    return true;
+    return DispatchResult::Accepted;
 }
 
 void OrderFlow::setTerminalHandler(const TerminalHandler &handler)
@@ -229,23 +230,23 @@ void CandidateFlow::reset()
     currentState = CandidateFlowIdle;
 }
 
-bool CandidateFlow::dispatch(CandidateEvent event, FlowContext &context)
+DispatchResult CandidateFlow::dispatch(CandidateEvent event, FlowContext &context)
 {
     if (event == CandidateEvent::None) {
-        return false;
+        return DispatchResult::Rejected;
     }
     const CandidateFlowState from = currentState;
     const auto state = transitions.find(from);
     if (state == transitions.end() || state->second.find(event) == state->second.end()) {
         qWarning() << "Rejected candidate flow event" << static_cast<int>(event)
                    << "in state" << static_cast<int>(from);
-        return false;
+        return DispatchResult::Rejected;
     }
     return enter(from, state->second.at(event), context);
 }
 
-bool CandidateFlow::enter(CandidateFlowState from, CandidateFlowState to,
-                           FlowContext &context)
+DispatchResult CandidateFlow::enter(CandidateFlowState from, CandidateFlowState to,
+                                    FlowContext &context)
 {
     if (to != CandidateFlowFailed && to != CandidateFlowCancelled) {
         const auto action = actions.find(std::make_pair(from, to));
@@ -255,12 +256,12 @@ bool CandidateFlow::enter(CandidateFlowState from, CandidateFlowState to,
             const CandidateFlowState failed = targetOf(from, CandidateEvent::Failed);
             currentState = failed;
             notifyTerminal(from, failed);
-            return false;
+            return DispatchResult::ActionFailed;
         }
     }
     currentState = to;
     notifyTerminal(from, to);
-    return true;
+    return DispatchResult::Accepted;
 }
 
 void CandidateFlow::setTerminalHandler(const TerminalHandler &handler)

@@ -143,14 +143,14 @@ void OrderFlowImpl::setSeatSelectionSnapshot(QChar seatType, const QString &seat
     grabSelection.bedCounts[2] = bedHigh;
 }
 
-void OrderFlowImpl::applyOrderEvent(app::OrderEvent event)
+app::DispatchResult OrderFlowImpl::applyOrderEvent(app::OrderEvent event)
 {
-    orderFlow.dispatch(event, orderContext);
+    return orderFlow.dispatch(event, orderContext);
 }
 
-void OrderFlowImpl::applyCandidateEvent(app::CandidateEvent event)
+app::DispatchResult OrderFlowImpl::applyCandidateEvent(app::CandidateEvent event)
 {
-    candidateFlow.dispatch(event, candidateContext);
+    return candidateFlow.dispatch(event, candidateContext);
 }
 
 bool OrderFlowImpl::isOrderFlow(app::OrderFlowState state) const

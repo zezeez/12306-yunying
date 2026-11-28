@@ -24,6 +24,14 @@ enum OrderFlowState {
     OrderFlowCancelled
 };
 
+// dispatch() 的结果。调用方靠它区分「当前状态没有这条边」和「边上的动作失败、
+// 状态已经落到 Failed」：前者状态没动，后者终态钩子已经跑过，不要重复收尾。
+enum class DispatchResult {
+    Rejected,     // 没有这条边（或事件是 None），状态未变
+    Accepted,     // 状态已推进到目标
+    ActionFailed  // 动作返回 false，状态已落到 Failed
+};
+
 enum CandidateFlowState {
     CandidateFlowIdle,
     CandidateFlowCheckingFace,
@@ -86,7 +94,7 @@ public:
     void reset();
 
     // 状态推进的唯一入口。事件决定落点，调用方不再传状态。
-    bool dispatch(OrderEvent event, FlowContext &context);
+    DispatchResult dispatch(OrderEvent event, FlowContext &context);
 
     // 给转移表里已有的 (from, to) 边挂动作。
     bool setAction(OrderFlowState from, OrderFlowState to, const Action &action);
@@ -97,7 +105,7 @@ public:
 private:
     void addTransition(OrderFlowState from, OrderEvent event, OrderFlowState to);
     OrderFlowState targetOf(OrderFlowState from, OrderEvent event) const;
-    bool enter(OrderFlowState from, OrderFlowState to, FlowContext &context);
+    DispatchResult enter(OrderFlowState from, OrderFlowState to, FlowContext &context);
     void notifyTerminal(OrderFlowState from, OrderFlowState to);
 
     std::map<OrderFlowState, std::map<OrderEvent, OrderFlowState>> transitions;
@@ -121,7 +129,7 @@ public:
     // 同 OrderFlow::reset()。
     void reset();
 
-    bool dispatch(CandidateEvent event, FlowContext &context);
+    DispatchResult dispatch(CandidateEvent event, FlowContext &context);
 
     bool setAction(CandidateFlowState from, CandidateFlowState to, const Action &action);
 
@@ -131,7 +139,7 @@ public:
 private:
     void addTransition(CandidateFlowState from, CandidateEvent event, CandidateFlowState to);
     CandidateFlowState targetOf(CandidateFlowState from, CandidateEvent event) const;
-    bool enter(CandidateFlowState from, CandidateFlowState to, FlowContext &context);
+    DispatchResult enter(CandidateFlowState from, CandidateFlowState to, FlowContext &context);
     void notifyTerminal(CandidateFlowState from, CandidateFlowState to);
 
     std::map<CandidateFlowState, std::map<CandidateEvent, CandidateFlowState>> transitions;
