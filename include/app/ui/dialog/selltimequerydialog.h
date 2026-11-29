@@ -5,11 +5,13 @@
 #include <QLineEdit>
 #include "app/ui/widget/completeedit.h"
 
+class NetHelper;
+
 class SellTimeQueryDialog : public QDialog
 {
     Q_OBJECT
 public:
-    SellTimeQueryDialog(QWidget *parent = nullptr);
+    explicit SellTimeQueryDialog(NetHelper *nh, QWidget *parent = nullptr);
     ~SellTimeQueryDialog();
     void setup();
     QString getInputStaCode();
@@ -23,6 +25,7 @@ public:
     void setCompleter(InputCompleter *ic);
 
 private:
+    NetHelper *nh = nullptr;
     QLabel *msgLabel;
     QLabel *dispLabel;
     CompleteEdit *queryStaLe;

@@ -4,6 +4,7 @@
 #include "lib/dns/include/rr.h"
 #include "app/serverip.h"
 #include "net/nethelper.h"
+#include "net/supportclient.h"
 #include <QString>
 #include <QStringList>
 #include <QHostAddress>
@@ -110,8 +111,8 @@ void ServerIp::recvDnsAnswer()
             if ((*it)->getType() == dns::RDATA_A) {
                 QString h = QString::fromStdString((*it)->asString());
                 if (!serverIp.contains(h)) {
-                    NetHelper::instance()->cdn.addAvaliableCdn(h);
-                    NetHelper::instance()->getIpLocation(h);
+                    owner->cdn.addAvaliableCdn(h);
+                    owner->support()->getIpLocation(h);
                     serverIp.insert(h);
                     emit loginServerFound(h, h);
                     qDebug() << "add ava host: " << h;

@@ -64,7 +64,7 @@ void EndpointTest::confirmSingleForQueueUsesQueueEndpoint()
 void EndpointTest::redirectsAreCapped()
 {
     // 重定向必须封顶，否则被 302 循环拖死（也曾经把 302 的 body 当业务 JSON 解析）。
-    const QString source = readSource(QStringLiteral("../src/net/nethelper.cpp"));
+    const QString source = readSource(QStringLiteral("../src/net/httptransport.cpp"));
     QVERIFY(!source.isEmpty());
     QVERIFY(source.contains(QStringLiteral("kMaxRedirects")));
     QVERIFY(source.contains(QStringLiteral("redirectCount >= kMaxRedirects")));

@@ -10,11 +10,14 @@
 #include "lib/smtp/include/smtp.h"
 #include "core/data/appdata.h"
 
+class NetHelper;
+
 class SettingDialog : public QDialog
 {
     Q_OBJECT
 public:
-    SettingDialog(QWidget *parent = nullptr);
+    explicit SettingDialog(NetHelper *nh, QWidget *parent = nullptr);
+    NetHelper *nh = nullptr;
     ~SettingDialog();
     void commonSetting(QTabWidget *tab);
     void grabTicketSetting(QTabWidget *tab);

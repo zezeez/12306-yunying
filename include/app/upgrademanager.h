@@ -8,11 +8,13 @@ struct FileSizeFmt {
     QString sizeUnit;
 };
 
+class NetHelper;
+
 class UpgradeManager : public QObject
 {
     Q_OBJECT
 public:
-    UpgradeManager(QObject *parent = nullptr);
+    explicit UpgradeManager(NetHelper *nh, QObject *parent = nullptr);
     ~UpgradeManager();
     QString fileNameFromUrl(const QString &url);
     struct FileSizeFmt fileSizeToHumanNice(qint64 size);
@@ -29,6 +31,7 @@ public:
     void downloadProgressInit(qint64 receivedBytes, qint64 lastTime);
 
 private:
+    NetHelper *nh = nullptr;
     QProgressDialog *updatePd;
     QString downloadFileName;
     QString newVersion;

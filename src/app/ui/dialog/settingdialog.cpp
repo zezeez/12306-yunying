@@ -23,6 +23,7 @@
 #include <QJsonDocument>
 #include "app/ui/mainwindow.h"
 #include "net/nethelper.h"
+#include "net/supportclient.h"
 #include "lib/sm4/include/sm4.h"
 #include "12306.h"
 #include "app/ui/widget/completeedit.h"
@@ -30,8 +31,8 @@
 
 extern MainWindow *w;
 
-SettingDialog::SettingDialog(QWidget *parent) :
-    QDialog(parent)
+SettingDialog::SettingDialog(NetHelper *nh, QWidget *parent) :
+    QDialog(parent), nh(nh)
 {
     trainTypeShowVec.resize(128);
 }
@@ -311,9 +312,8 @@ void SettingDialog::commonSetting(QTabWidget *tab)
         configData->generalSetting.cdnEnable = checked;
         core::ConfigStore setting;
         setting.setValue(core::kSettingCdnEnable, checked);
-        NetHelper *nh = NetHelper::instance();
         if (checked && nh->cdn.getCurCdn().isEmpty()) {
-            nh->getCdn();
+            nh->support()->getCdn();
         }
     });
     configData->generalSetting.cdnEnable = checked;
@@ -1261,7 +1261,7 @@ void SettingDialog::sendWxNotify(const QString &msg)
     ConfigData *configData = &AppConfig::instance().data();
     if (configData->notifySetting.wxNotify.enable &&
         !configData->notifySetting.wxNotify.sendKey.isEmpty()) {
-        NetHelper::instance()->sendWxNotify(configData->notifySetting.wxNotify.sendKey, msg);
+        nh->support()->sendWxNotify(configData->notifySetting.wxNotify.sendKey, msg);
     }
 }
 
@@ -1298,7 +1298,7 @@ void SettingDialog::sendWxNotifyReply(QVariantMap &varMap)
 
 void SettingDialog::queryWxNotifyStatus()
 {
-    NetHelper::instance()->queryWxNotifyStatus(notifyPushId, notifyReadKey);
+    nh->support()->queryWxNotifyStatus(notifyPushId, notifyReadKey);
 }
 
 void SettingDialog::queryWxNotifyStatusReply(QVariantMap &varMap)

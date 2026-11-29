@@ -30,7 +30,7 @@ void OrderFlowImpl::queryDiffDateTicket(const QString &date)
     QList<std::pair<QString, QString>> headers;
     headers.append(std::pair<QString, QString>("If-Modified-Since", "0"));
     headers.append(std::pair<QString, QString>("Cache-Control", "no-cache"));
-    owner.get2(url, [this, date](QNetworkReply *reply) { queryDiffDateTicketReply(reply, date); }, headers);
+    owner.http().get2(url, [this, date](QNetworkReply *reply) { queryDiffDateTicketReply(reply, date); }, headers);
 }
 
 bool OrderFlowImpl::requestCheckUser()
@@ -42,7 +42,7 @@ bool OrderFlowImpl::requestCheckUser()
     QList<std::pair<QString, QString>> headers;
     headers.append(std::pair<QString, QString>("If-Modified-Since", "0"));
     headers.append(std::pair<QString, QString>("Cache-Control", "no-cache"));
-    owner.post(url, param, [this](QNetworkReply *reply) { checkUserReply(reply); }, headers);
+    owner.http().post(url, param, [this](QNetworkReply *reply) { checkUserReply(reply); }, headers);
     owner.logMessage(_("正在校验登陆状态..."));
     qDebug() << __FUNCTION__;
     return true;
@@ -52,7 +52,7 @@ bool OrderFlowImpl::initDc()
 {
     QUrl url = QStringLiteral(INITDC);
     ReqParam param;
-    owner.post(url, param, [this](QNetworkReply *reply) { initDcReply(reply); });
+    owner.http().post(url, param, [this](QNetworkReply *reply) { initDcReply(reply); });
     qDebug() << __FUNCTION__;
     return true;
 }
@@ -76,10 +76,10 @@ bool OrderFlowImpl::submitOrderRequest()
 
     //sessionData.submitTicketInfo.repeatSubmitToken = _("");
 
-    owner.post(url, param, [this](QNetworkReply *reply) { submitOrderRequestReply(reply); });
+    owner.http().post(url, param, [this](QNetworkReply *reply) { submitOrderRequestReply(reply); });
     owner.logMessage(_("正在提交订单..."));
     qDebug() << __FUNCTION__;
-    owner.netStatInc(NetHelper::ESUBMIT);
+    owner.netStatInc(ESUBMIT);
     return true;
 }
 
@@ -100,7 +100,7 @@ bool OrderFlowImpl::checkOrderInfo()
     param.put(_("_json_att"), _(""));
     param.put(_("REPEAT_SUBMIT_TOKEN"), sd->submitTicketInfo.repeatSubmitToken);
 
-    owner.post(url, param, [this](QNetworkReply *reply) { checkOrderInfoReply(reply); });
+    owner.http().post(url, param, [this](QNetworkReply *reply) { checkOrderInfoReply(reply); });
     owner.logMessage(_("正在校验订单..."));
     //qDebug() << param.get();
     qDebug() << __FUNCTION__;
@@ -129,7 +129,7 @@ bool OrderFlowImpl::getQueueCount()
     param.put(_("_json_att"), _(""));
     param.put(_("REPEAT_SUBMIT_TOKEN"), sd->submitTicketInfo.repeatSubmitToken);
 
-    owner.post(url, param, [this](QNetworkReply *reply) { getQueueCountReply(reply); });
+    owner.http().post(url, param, [this](QNetworkReply *reply) { getQueueCountReply(reply); });
     owner.logMessage(_("正在获取实时余票及排队信息..."));
     qDebug() << __FUNCTION__;
     return true;
@@ -258,7 +258,7 @@ bool OrderFlowImpl::confirmSingle()
     param.put(_("_json_att"), _(""));
     param.put(_("REPEAT_SUBMIT_TOKEN"), sd->submitTicketInfo.repeatSubmitToken);
 
-    owner.post(url, param, [this](QNetworkReply *reply) { confirmSingleReply(reply); });
+    owner.http().post(url, param, [this](QNetworkReply *reply) { confirmSingleReply(reply); });
     owner.logMessage(_("正在确认订单..."));
     qDebug() << __FUNCTION__;
     return true;
@@ -287,7 +287,7 @@ bool OrderFlowImpl::confirmSingleForQueue()
     param.put(_("_json_att"), _(""));
     param.put(_("REPEAT_SUBMIT_TOKEN"), sd->submitTicketInfo.repeatSubmitToken);
 
-    owner.post(url, param, [this](QNetworkReply *reply) { confirmSingleForQueueReply(reply); });
+    owner.http().post(url, param, [this](QNetworkReply *reply) { confirmSingleForQueueReply(reply); });
     owner.logMessage(_("正在确认订单..."));
     //qDebug() << param.get();
     qDebug() << __FUNCTION__;
@@ -346,7 +346,7 @@ void OrderFlowImpl::queryOderWaitTime()
     QUrl url(_(QUERYORDERWAITTIME"?random=%1&tourFlag=dc&_json_att=&REPEAT_SUBMIT_TOKEN=%2")
                  .arg(QDateTime::currentMSecsSinceEpoch()/1000)
                  .arg(sessionData.submitTicketInfo.repeatSubmitToken));
-    owner.get(url, [this](QNetworkReply *reply) { queryOderWaitTimeReply(reply); });
+    owner.http().get(url, [this](QNetworkReply *reply) { queryOderWaitTimeReply(reply); });
     qDebug() << __FUNCTION__;
 }
 
@@ -364,7 +364,7 @@ void OrderFlowImpl::handleWaitTimeout()
         QString msg = waitOrderInfo[_("msg")].toString();
         owner.logMessage(_("订票失败! 原因：%1").arg(msg));
         if (msg.startsWith(_("对不起，由于您取消次数过多，今日将不能继续受理您的订票请求"))) {
-            owner.grabToggleRequested();
+            owner.events()->grabToggleRequested();
         }
         mayFrozenCurrentTrain(_("无法提交订单，把%1加入冻结列表%2秒")
                                   .arg(sd->submitTicketInfo.trainCode)
@@ -388,7 +388,7 @@ bool OrderFlowImpl::requestOrderResult()
     ReqParam param;
     QString orderId = waitOrderInfo[_("orderId")].toString();
     param.put(_("orderSequence_no"), orderId);
-    owner.post(url, param, [this](QNetworkReply *reply) { resultOrderForDcQueueReply(reply); });
+    owner.http().post(url, param, [this](QNetworkReply *reply) { resultOrderForDcQueueReply(reply); });
     return true;
 }
 
@@ -422,8 +422,8 @@ bool OrderFlowImpl::chechFace()
     QList<std::pair<QString, QString>> headers;
     headers.append(std::pair<QString, QString>("If-Modified-Since", "0"));
     headers.append(std::pair<QString, QString>("Cache-Control", "no-cache"));
-    owner.post(url, param, [this](QNetworkReply *reply) { checkFaceReply(reply); }, headers);
-    owner.netStatInc(NetHelper::ECANDIDATE);
+    owner.http().post(url, param, [this](QNetworkReply *reply) { checkFaceReply(reply); }, headers);
+    owner.netStatInc(ECANDIDATE);
     return true;
 }
 
@@ -434,7 +434,7 @@ bool OrderFlowImpl::submitCandidateOrderRequest()
 
     param.put(_("secretList"), sessionData.candidateInfo.submitSecretStr);
     param.put(_("_json_att"), _(""));
-    owner.post(url, param, [this](QNetworkReply *reply) { submitCandidateOrderRequestReply(reply); });
+    owner.http().post(url, param, [this](QNetworkReply *reply) { submitCandidateOrderRequestReply(reply); });
     return true;
 }
 
@@ -443,7 +443,7 @@ bool OrderFlowImpl::passengerInitApi()
     QUrl url(_(PASSENGERINITAPI));
     ReqParam param;
 
-    owner.post(url, param, [this](QNetworkReply *reply) { passengerInitApiReply(reply); });
+    owner.http().post(url, param, [this](QNetworkReply *reply) { passengerInitApiReply(reply); });
     return true;
 }
 
@@ -452,7 +452,7 @@ bool OrderFlowImpl::getCandidateQueueNum()
     QUrl url(_(CANDIDATEGETQUEUECOUNT));
     ReqParam param;
 
-    owner.post(url, param, [this](QNetworkReply *reply) { getCandidateQueueNumReply(reply); });
+    owner.http().post(url, param, [this](QNetworkReply *reply) { getCandidateQueueNumReply(reply); });
     return true;
 }
 
@@ -619,7 +619,7 @@ bool OrderFlowImpl::confirmHB()
     // 增开列车座位
     param.put(_("add_train_seat_type_code"), seatType);
     qDebug() << param.get();
-    owner.post(url, param, [this](QNetworkReply *reply) { confirmHBReply(reply); });
+    owner.http().post(url, param, [this](QNetworkReply *reply) { confirmHBReply(reply); });
     return true;
 }
 
@@ -628,6 +628,6 @@ bool OrderFlowImpl::requestCandidateQueue()
     QUrl url(_(CANDIDATEQUERYQUEUE));
     ReqParam param;
 
-    owner.post(url, param, [this](QNetworkReply *reply) { candidateQueryQueueReply(reply); });
+    owner.http().post(url, param, [this](QNetworkReply *reply) { candidateQueryQueueReply(reply); });
     return true;
 }

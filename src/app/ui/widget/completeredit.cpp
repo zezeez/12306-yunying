@@ -123,7 +123,8 @@ void InputCompleter::setStationData(const QByteArray &nameText)
     int nameTextSize = nameText.size();
     int sectionIndex = 0;
     QByteArray staName, staCode, staSimplePinYin, staFullPinYin;
-    SessionData *sessionData = &NetHelper::instance()->sessionData();
+    if (!sessionData)
+        return;
 
     i = 0;
     while (i < nameTextSize && nameText[i] != '@') {
@@ -302,6 +303,13 @@ CompleteEdit::~CompleteEdit()
 {
 }
 
+void CompleteEdit::setSessionData(SessionData *sd)
+{
+    pendingSessionData = sd;
+    if (c)
+        c->setSessionData(sd);
+}
+
 void CompleteEdit::setCompleter(InputCompleter *completer)
 {
     if (c) {
@@ -310,6 +318,8 @@ void CompleteEdit::setCompleter(InputCompleter *completer)
     }
 
     c = completer;
+    if (c && pendingSessionData)
+        c->setSessionData(pendingSessionData);
 
     if (!c)
         return;

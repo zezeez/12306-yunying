@@ -63,6 +63,8 @@ public:
     QVector<QSharedDataPointer<stationData>> stationSimplePinYinData;
 };
 
+class SessionData;
+
 class InputCompleter : public QCompleter
 {
     Q_OBJECT
@@ -78,6 +80,7 @@ public:
 
     void update(const QByteArray &word);
     void setStationData(const QByteArray &nameText);
+    void setSessionData(SessionData *sd) { sessionData = sd; }
 
     inline QString word()
     {
@@ -85,6 +88,7 @@ public:
     }
 
 private:
+    SessionData *sessionData = nullptr;
     InputCompleterData d;
     QStack<QVector<QPair<QByteArray, QString>>> keyWordStack;
     QStringListModel m_model;
@@ -101,6 +105,7 @@ public:
     ~CompleteEdit();
 
     void setCompleter(InputCompleter *c);
+    void setSessionData(SessionData *sd);
     InputCompleter *completer() const;
     void aa(const QString &);
 
@@ -112,6 +117,7 @@ private slots:
     void insertCompletion(const QString &completion);
 
 private:
+    SessionData *pendingSessionData = nullptr;
     InputCompleter *c;
 };
 

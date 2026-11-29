@@ -1,3 +1,4 @@
+#include "net/supportclient.h"
 #include "net/nethelper.h"
 #include "core/domain/literals.h"
 #include "12306.h"
@@ -8,7 +9,7 @@
 #include <QUrl>
 
 
-void NetHelper::checkUpdate()
+void SupportClient::checkUpdate()
 {
     QString platform;
 #if defined(Q_OS_WIN)
@@ -20,34 +21,34 @@ void NetHelper::checkUpdate()
 #endif
     QUrl url(_(CHECKUPDATEURL "?ver=%1&platform=%2")
                  .arg(THISVERSION, platform));
-    anyGet(url, &NetHelper::checkUpdateReply);
+    owner.http().anyGet(url, [this](QNetworkReply *reply_) { checkUpdateReply(reply_); });
 }
 
-void NetHelper::checkUpdateReply(QNetworkReply *reply)
+void SupportClient::checkUpdateReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
-    if (replyIsOk(reply, varMap) < 0) {
-        logMessage(_("检查更新失败"));
+    if (owner.http().replyIsOk(reply, varMap) < 0) {
+        owner.logMessage(_("检查更新失败"));
         return;
     }
     //qDebug() << varMap;
     emit updateInfoReceived(varMap);
 }
 
-void NetHelper::downloadFile(const QString &fileUrl)
+void SupportClient::downloadFile(const QString &fileUrl)
 {
     QUrl url(fileUrl);
-    downloadReply = anyGet(url, &NetHelper::downloadFileReply);
+    downloadReply = owner.http().anyGet(url, [this](QNetworkReply *reply_) { downloadFileReply(reply_); });
     if (downloadReply) {
         connect(downloadReply, &QNetworkReply::downloadProgress,
-                this, &NetHelper::downloadProgress);
+                this, &SupportClient::downloadProgress);
         emit downloadProgressInitialized(0, QDateTime::currentSecsSinceEpoch());
     }
 }
 
-void NetHelper::downloadFileReply(QNetworkReply *reply)
+void SupportClient::downloadFileReply(QNetworkReply *reply)
 {
-    if (checkReplyOk(reply)) {
+    if (owner.http().checkReplyOk(reply)) {
         emit downloadFailed(reply->url());
         return;
     }
@@ -55,12 +56,12 @@ void NetHelper::downloadFileReply(QNetworkReply *reply)
     emit downloadFinished(reply->url(), reply->readAll());
 }
 
-void NetHelper::downloadProgress(qint64 bytesReceived, qint64 bytesTotal)
+void SupportClient::downloadProgress(qint64 bytesReceived, qint64 bytesTotal)
 {
     emit downloadProgressUpdated(bytesReceived, bytesTotal);
 }
 
-void NetHelper::cancelDownload()
+void SupportClient::cancelDownload()
 {
     if (downloadReply) {
         downloadReply->abort();

@@ -1,5 +1,6 @@
 #include "net/midstation.h"
 #include "net/nethelper.h"
+#include "net/query/queryticket.h"
 #include "core/analysis/analysis.h"
 #include "core/protocol/traininfoparser.h"
 #include "core/domain/literals.h"
@@ -74,7 +75,7 @@ int MidStationQuery::query()
     if (sta.first.isEmpty() || sta.second.isEmpty()) {
         return 0;
     }
-    NetHelper::instance()->queryStationTicket(sta.first, sta.second);
+    owner->query()->queryStationTicket(sta.first, sta.second);
     currentStation = sta;
     return 0;
 }
@@ -102,8 +103,8 @@ int MidStationQuery::queryReply(const QVariantMap &data, MidStationNotification 
         selection.seatTypes = selectedSeatTypes;
         selection.grabSetting = AppConfig::instance().data().grabSetting;
         selection.candidateSetting = AppConfig::instance().data().candidateSetting;
-        selection.isTrainFrozen = [](const QString &trainLabel) {
-            return NetHelper::instance()->queryFrozenTrain(trainLabel);
+        selection.isTrainFrozen = [this](const QString &trainLabel) {
+            return owner->query()->queryFrozenTrain(trainLabel);
         };
         Analysis ana(availableTrain, selection);
         QVector<std::pair<int, int>> seatVec;
@@ -185,7 +186,7 @@ int MidTrainQuery::initTrain(const QList<QString> &selectedTrains,
 
 int MidTrainQuery::query(QStringList trainInfo)
 {
-    SessionData *sessionData = &NetHelper::instance()->sessionData();
+    SessionData *sessionData = &owner->sessionData();
 
     if (trainInfo.size() < 3) {
         return -1;
@@ -196,7 +197,7 @@ int MidTrainQuery::query(QStringList trainInfo)
     trainInfo[1] = sessionData->getStaCode()->value(trainInfo[1]);
     trainInfo[2] = sessionData->getStaCode()->value(trainInfo[2]);
     trainInfo.push_back(AppConfig::instance().data().getUserConfig().tourDate);
-    NetHelper::instance()->queryTrainStopStation(trainInfo, EQUERYSTOPSTATIONANALYSIS);
+    owner->query()->queryTrainStopStation(trainInfo, EQUERYSTOPSTATIONANALYSIS);
     return 0;
 }
 
@@ -210,7 +211,7 @@ int MidTrainQuery::queryReply(const QVariantMap &data)
         QString trainCode;
         QVariantList data2 = data1[_("data")].toList();
         QVector<QString> stationVec;
-        SessionData *sessionData = &NetHelper::instance()->sessionData();
+        SessionData *sessionData = &owner->sessionData();
 
         for (int i = 0; i < data2.length(); i++) {
             QVariantMap data3 = data2[i].toMap();
@@ -225,7 +226,7 @@ int MidTrainQuery::queryReply(const QVariantMap &data)
         // MidStationQuery::initStations 需要 6 个参数，这里走 MidTrainQuery 自己的 4 参封装，
         // 由封装把 initTrain 时缓存的 selectedSeatTypes/passengerCount 一起传下去。
         initStations(trainCode, stationVec, currentTrain[2],
-                     NetHelper::instance()->sessionData().getStaCode()->value(currentTrain[2]));
+                     owner->sessionData().getStaCode()->value(currentTrain[2]));
     }
 
     return 0;

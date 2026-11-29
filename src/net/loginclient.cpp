@@ -1,4 +1,7 @@
+#include "net/loginclient.h"
+#include "net/payclient.h"
 #include "net/nethelper.h"
+#include "net/query/queryticket.h"
 #include "core/domain/literals.h"
 #include "net/orderflow/orderflowimpl.h"
 #include "core/data/appdata.h"
@@ -11,34 +14,39 @@
 
 using namespace app;
 
+LoginClient::LoginClient(NetHelper &owner)
+    : QObject(&owner), owner(owner)
+{
+}
 
-void NetHelper::initLoginCookie()
+
+void LoginClient::initLoginCookie()
 {
     QUrl url = QStringLiteral(INITLOGINCOOKIE);
 
-    get(url, &NetHelper::initLoginCookieReply);
+    owner.http().get(url, [this](QNetworkReply *reply_) { initLoginCookieReply(reply_); });
 }
 
-void NetHelper::initLoginCookieReply(QNetworkReply *reply)
+void LoginClient::initLoginCookieReply(QNetworkReply *reply)
 {
-    if (checkReplyOk(reply) < 0)
+    if (owner.http().checkReplyOk(reply) < 0)
         return;
 }
 
-void NetHelper::getLoginConf()
+void LoginClient::getLoginConf()
 {
     ReqParam param;
     QUrl url = QStringLiteral(LOGINCONFURL);
 
-    post(url, param, &NetHelper::getLoginConfReply);
+    owner.http().post(url, param, [this](QNetworkReply *reply_) { getLoginConfReply(reply_); });
 }
 
-void NetHelper::getLoginConfReply(QNetworkReply *reply)
+void LoginClient::getLoginConfReply(QNetworkReply *reply)
 {
     LoginConf &lconf = LoginConf::instance();
     QVariantMap response;
 
-    if (replyIsOk(reply, response) < 0 )
+    if (owner.http().replyIsOk(reply, response) < 0 )
         return;
 
     QVariantMap dataMap = response[_("data")].toMap();
@@ -58,7 +66,7 @@ void NetHelper::getLoginConfReply(QNetworkReply *reply)
     lconf.isMessagePasscode =  value.length() == 0 || value == _("Y") ? true : false;
     value = dataMap[_("queryUrl")].toString();
     if (!value.isEmpty()) {
-        queryLeftTicketUrl = _(BASEURL PUBLICNAME) + '/' + value;
+        owner.queryLeftTicketUrl = _(BASEURL PUBLICNAME) + '/' + value;
         qDebug() << "new left ticket query url: " << value;
     }
 
@@ -69,9 +77,9 @@ void NetHelper::getLoginConfReply(QNetworkReply *reply)
             // 未登录：隐藏扫码入口，回到本地登录（原这里还有一层必然为假的 isLogin
             // 判断，loginSucceeded 永远不会被触发，已删除）
             emit hideQrCodeTabRequested();
-            keepLoginTimer->stop();
+            owner.keepLoginTimer->stop();
 #ifdef HAS_CDN
-            cdn.setMainCdn("");
+            owner.cdn.setMainCdn("");
 #endif
         }
     } else {
@@ -79,7 +87,7 @@ void NetHelper::getLoginConfReply(QNetworkReply *reply)
     }
 }
 
-void NetHelper::onLogin()
+void LoginClient::onLogin()
 {
     QUrl url = QStringLiteral(CHECK_LOGIN_PASSPORT_URL);
     ReqParam param;
@@ -88,13 +96,13 @@ void NetHelper::onLogin()
     if (loginConf.isUamLogin) {
         param.put(_("username"), AppConfig::instance().data().getUserLoginInfo().userName);
         param.put(_("appid"), _(PASSPORT_APPID));
-        post(url, param, &NetHelper::onLoginUamReply);
+        owner.http().post(url, param, [this](QNetworkReply *reply_) { onLoginUamReply(reply_); });
     } else {
         loginForLocation();
     }
 }
 
-void NetHelper::onSmsVerificationLogin(const QString &verification_code)
+void LoginClient::onSmsVerificationLogin(const QString &verification_code)
 {
     ReqParam param;
     QString encode_passwd;
@@ -119,12 +127,12 @@ void NetHelper::onSmsVerificationLogin(const QString &verification_code)
     }
 }
 
-void NetHelper::onLoginUamReply(QNetworkReply *reply)
+void LoginClient::onLoginUamReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
     ReqParam param;
     QString encode_passwd;
-    if (replyIsOk(reply, varMap) < 0)
+    if (owner.http().replyIsOk(reply, varMap) < 0)
         return;
     int result_code = varMap[_("result_code")].toInt();
     if (result_code)
@@ -155,28 +163,28 @@ void NetHelper::onLoginUamReply(QNetworkReply *reply)
     }
 }
 
-void NetHelper::isUamLogin()
+void LoginClient::isUamLogin()
 {
     ReqParam data;
     QUrl url(QStringLiteral(PASSPORT_APPTK_STATIC));
 
     data.put(_("appid"), _(PASSPORT_APPID));
-    post(url, data, &NetHelper::isUamLoginReply);
+    owner.http().post(url, data, [this](QNetworkReply *reply_) { isUamLoginReply(reply_); });
 }
 
-void NetHelper::isUamLoginReply(QNetworkReply *reply)
+void LoginClient::isUamLoginReply(QNetworkReply *reply)
 {
     QVariantMap response;
 
-    if (replyIsOk(reply, response) < 0)
+    if (owner.http().replyIsOk(reply, response) < 0)
         return;
 
     int result_code = response[_("result_code")].toInt();
     if (result_code == 0) {
         passportUamtk();
     } else {
-        emit loginExpired();
-        keepLoginTimer->stop();
+        owner.events()->loginExpired();
+        owner.keepLoginTimer->stop();
         LoginConf &lconf = LoginConf::instance();
         if (lconf.isSweepLogin) {
             // 显示扫码登录入口
@@ -187,12 +195,12 @@ void NetHelper::isUamLoginReply(QNetworkReply *reply)
             emit hideQrCodeTabRequested();
         }
 #ifdef HAS_CDN
-        cdn.setMainCdn("");
+        owner.cdn.setMainCdn("");
 #endif
     }
 }
 
-void NetHelper::loginForUam(ReqParam &param)
+void LoginClient::loginForUam(ReqParam &param)
 {
     ReqParam data;
     QUrl url = QStringLiteral(PASSPORT_LOGIN);
@@ -207,17 +215,17 @@ void NetHelper::loginForUam(ReqParam &param)
         data.put(_("password"), '@' + encode_passwd.toUtf8().toPercentEncoding());
         data.put(_("appid"), _(PASSPORT_APPID));
         data.put(_("answer"), _(""));
-        post(url, data, &NetHelper::loginForUamReply, headers);
+        owner.http().post(url, data, [this](QNetworkReply *reply_) { loginForUamReply(reply_); }, headers);
     } else {
-        post(url, param, &NetHelper::loginForUamReply, headers);
+        owner.http().post(url, param, [this](QNetworkReply *reply_) { loginForUamReply(reply_); }, headers);
     }
 }
 
-void NetHelper::loginForUamReply(QNetworkReply *reply)
+void LoginClient::loginForUamReply(QNetworkReply *reply)
 {
     QVariantMap response;
 
-    if (replyIsOk(reply, response) < 0)
+    if (owner.http().replyIsOk(reply, response) < 0)
         return;
 
     QString message = QStringLiteral("您的密码很久没有修改了，为降低安全风险，请您<a href=") + BASEURL + PUBLICNAME +
@@ -235,11 +243,11 @@ void NetHelper::loginForUamReply(QNetworkReply *reply)
     case 97:
         break;
     case 101:
-        emit messageBoxRequested(WarningMessage, _("Warning"), message);
+        owner.events()->messageBoxRequested(WarningMessage, _("Warning"), message);
         break;
     default:
         message = response[_("result_message")].toString();
-        emit messageBoxRequested(WarningMessage, _("Warning"), message);
+        owner.events()->messageBoxRequested(WarningMessage, _("Warning"), message);
         break;
     }
     if (message.startsWith(_("用户名或密码错误"))) {
@@ -248,13 +256,13 @@ void NetHelper::loginForUamReply(QNetworkReply *reply)
     }
 }
 
-void NetHelper::loginForLocationPasscode(ReqParam &param)
+void LoginClient::loginForLocationPasscode(ReqParam &param)
 {
     QUrl url = QStringLiteral(LOGINAYSNSUGGEST);
-    post(url, param, &NetHelper::loginForLocationPasscodeReply);
+    owner.http().post(url, param, [this](QNetworkReply *reply_) { loginForLocationPasscodeReply(reply_); });
 }
 
-void NetHelper::loginForLocation()
+void LoginClient::loginForLocation()
 {
     ReqParam param;
     QString encode_passwd;
@@ -262,14 +270,14 @@ void NetHelper::loginForLocation()
     encode_passwd = sm4_encrypt_ecb(AppConfig::instance().data().getUserLoginInfo().passwd, SM4_KEY_SECRET);
     param.put(_("userDTO.password"), '@' + encode_passwd.toUtf8().toPercentEncoding());
     QUrl url = QStringLiteral(LOGINAYSNSUGGEST);
-    post(url, param, &NetHelper::loginForLocationPasscodeReply);
+    owner.http().post(url, param, [this](QNetworkReply *reply_) { loginForLocationPasscodeReply(reply_); });
 }
 
-void NetHelper::loginForLocationPasscodeReply(QNetworkReply *reply)
+void LoginClient::loginForLocationPasscodeReply(QNetworkReply *reply)
 {
     QVariantMap response;
 
-    if (replyIsOk(reply, response) < 0)
+    if (owner.http().replyIsOk(reply, response) < 0)
         return;
 
     QVariantMap data = response[_("data")].toMap();
@@ -278,69 +286,69 @@ void NetHelper::loginForLocationPasscodeReply(QNetworkReply *reply)
     if (loginCheck == "Y") {
         emit mainWindowShowRequested();
     } else if (!messages.isEmpty()) {
-        emit messageBoxRequested(WarningMessage, _("Warning"), messages[0]);
+        owner.events()->messageBoxRequested(WarningMessage, _("Warning"), messages[0]);
     } else {
         QString msg = data[_("message")].toString();
         if (!msg.isEmpty()) {
-            emit messageBoxRequested(WarningMessage, _("Warning"), msg);
+            owner.events()->messageBoxRequested(WarningMessage, _("Warning"), msg);
         }
     }
 }
 
-void NetHelper::loginIndex()
+void LoginClient::loginIndex()
 {
     QUrl url(QStringLiteral(USERLOGIN));
-    get(url, &NetHelper::ignoreReply);
+    owner.http().get(url, [this](QNetworkReply *reply_) { owner.http().ignoreReply(reply_); });
 }
 
-void NetHelper::keepLogin()
+void LoginClient::keepLogin()
 {
     initMy12306Api();
 }
 
-void NetHelper::loginSuccess()
+void LoginClient::loginSuccess()
 {
-    //emit statusMessageRequested(_("当前用户：%1").arg(AppConfig::instance().data().getUserLoginInfo().account));
+    //owner.events()->statusMessageRequested(_("当前用户：%1").arg(AppConfig::instance().data().getUserLoginInfo().account));
     emit loginSucceeded();
     initMy12306Api();
-    if (!keepLoginTimer->isActive()) {
-        keepLoginTimer->start();
+    if (!owner.keepLoginTimer->isActive()) {
+        owner.keepLoginTimer->start();
     }
-    getPassengerInfo();
-    getMyPublicIp();
-    leftTicketInit();
+    owner.query()->getPassengerInfo();
+    owner.pay()->getMyPublicIp();
+    owner.query()->leftTicketInit();
 }
 
-void NetHelper::logout()
+void LoginClient::logout()
 {
     QUrl url(_(LOGOUT));
-    get(url, &NetHelper::logoutReply);
+    owner.http().get(url, [this](QNetworkReply *reply_) { logoutReply(reply_); });
 }
 
-void NetHelper::logoutReply(QNetworkReply *reply)
+void LoginClient::logoutReply(QNetworkReply *reply)
 {
-    if (checkReplyOk(reply) < 0)
+    if (owner.http().checkReplyOk(reply) < 0)
         return;
     emit logoutSucceeded();
 #ifdef HAS_CDN
-    cdn.setMainCdn("");
+    owner.cdn.setMainCdn("");
 #endif
 }
 
-void NetHelper::createQrCode()
+void LoginClient::createQrCode()
 {
     ReqParam data;
     QUrl url = QStringLiteral(QR64);
 
     data.put(_("appid"), _(PASSPORT_APPID));
-    post(url, data, &NetHelper::createQrCodeReply);
+    owner.http().post(url, data, [this](QNetworkReply *reply_) { createQrCodeReply(reply_); });
     emit showLoadingQrCodeRequested();
 }
 
-void NetHelper::createQrCodeReply(QNetworkReply *reply)
+void LoginClient::createQrCodeReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
-    if (replyIsOk(reply, varMap) < 0) {
+    if (owner.http().replyIsOk(reply, varMap) < 0) {
         enum QNetworkReply::NetworkError errorNo = reply->error();
 
         if (errorNo != QNetworkReply::NoError) {
@@ -361,7 +369,7 @@ void NetHelper::createQrCodeReply(QNetworkReply *reply)
     emit loadedQrCodeReceived(varMap);
 }
 
-void NetHelper::checkQrCode(const QString &uuid)
+void LoginClient::checkQrCode(const QString &uuid)
 {
     QUrl url = QStringLiteral(CHECKQR);
     ReqParam param;
@@ -369,33 +377,33 @@ void NetHelper::checkQrCode(const QString &uuid)
     param.put(("RAIL_EXPIRATION"), _(""));
     param.put(_("uuid"), uuid);
     param.put(_("appid"), _(PASSPORT_APPID));
-    post(url, param, &NetHelper::checkQrCodeReply);
+    owner.http().post(url, param, [this](QNetworkReply *reply_) { checkQrCodeReply(reply_); });
 }
 
-void NetHelper::checkQrCodeReply(QNetworkReply *reply)
+void LoginClient::checkQrCodeReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
-    if (replyIsOk(reply, varMap) < 0)
+    if (owner.http().replyIsOk(reply, varMap) < 0)
         return;
 
     int result_code = varMap[_("result_code")].toInt();
     emit qrCodeStatusChanged(result_code);
 }
 
-void NetHelper::sendSmsRequest(const QString &idCardNumTail)
+void LoginClient::sendSmsRequest(const QString &idCardNumTail)
 {
     ReqParam param;
     param.put(_("appid"), _(PASSPORT_APPID));
     param.put(_("username"), AppConfig::instance().data().getUserLoginInfo().userName);
     param.put(_("castNum"), idCardNumTail);
     QUrl url = QStringLiteral(SMS_VERIFICATION);
-    post(url, param, &NetHelper::sendSmsRequestReply);
+    owner.http().post(url, param, [this](QNetworkReply *reply_) { sendSmsRequestReply(reply_); });
 }
 
-void NetHelper::sendSmsRequestReply(QNetworkReply *reply)
+void LoginClient::sendSmsRequestReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
-    if (replyIsOk(reply, varMap) < 0)
+    if (owner.http().replyIsOk(reply, varMap) < 0)
         return;
     QString message;
     int result_code = varMap[_("result_code")].toInt();
@@ -412,45 +420,45 @@ void NetHelper::sendSmsRequestReply(QNetworkReply *reply)
     }
 }
 
-void NetHelper::passportUamtk()
+void LoginClient::passportUamtk()
 {
     QUrl url(QStringLiteral(PASSPORT_UAMTK));
     ReqParam param;
     param.put(_("appid"), _(PASSPORT_APPID));
 
-    post(url, param, &NetHelper::passportUamtkReply);
+    owner.http().post(url, param, [this](QNetworkReply *reply_) { passportUamtkReply(reply_); });
 }
 
-void NetHelper::passportUamtkReply(QNetworkReply *reply)
+void LoginClient::passportUamtkReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
-    if (replyIsOk(reply, varMap) < 0)
+    if (owner.http().replyIsOk(reply, varMap) < 0)
         return;
     //qDebug() << varMap;
     QString message = varMap[_("result_message")].toString();
     if (varMap[_("result_code")].toInt() == 0) {
         QString apptk = varMap[_("newapptk")].toString();
         if (!apptk.isEmpty())
-            NetHelper::instance()->sessionData().setApptk(apptk);
+            owner.sessionData().setApptk(apptk);
         passportUamtkClient(apptk);
     }  else if (!message.isEmpty()) {
-        emit messageBoxRequested(WarningMessage, _("Warning"), message);
+        owner.events()->messageBoxRequested(WarningMessage, _("Warning"), message);
     }
 }
 
-void NetHelper::passportUamtkClient(const QString &apptk)
+void LoginClient::passportUamtkClient(const QString &apptk)
 {
     QUrl url(_(UAMAUTHCLIENT));
     ReqParam param;
     param.put(_("tk"), apptk);
 
-    post(url, param, &NetHelper::passportUamtkClientReply);
+    owner.http().post(url, param, [this](QNetworkReply *reply_) { passportUamtkClientReply(reply_); });
 }
 
-void NetHelper::passportUamtkClientReply(QNetworkReply *reply)
+void LoginClient::passportUamtkClientReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
-    if (replyIsOk(reply, varMap) < 0)
+    if (owner.http().replyIsOk(reply, varMap) < 0)
         return;
     //qDebug() << varMap;
     QString message = varMap[_("result_message")].toString();
@@ -461,33 +469,33 @@ void NetHelper::passportUamtkClientReply(QNetworkReply *reply)
         //loginSuccess();
         getLoginConf();
     }  else if (!message.isEmpty()) {
-        emit messageBoxRequested(WarningMessage, _("Warning"), message);
+        owner.events()->messageBoxRequested(WarningMessage, _("Warning"), message);
     }
 }
 
-void NetHelper::initMy12306Api()
+void LoginClient::initMy12306Api()
 {
     QUrl url = QStringLiteral(INITMY12306API);
     ReqParam param;
-    post(url, param, &NetHelper::initMy12306ApiReply);
+    owner.http().post(url, param, [this](QNetworkReply *reply_) { initMy12306ApiReply(reply_); });
     qDebug() << __FUNCTION__;
 }
 
-void NetHelper::initMy12306ApiReply(QNetworkReply *reply)
+void LoginClient::initMy12306ApiReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
-    if (replyIsOk(reply, varMap) < 0) {
+    if (owner.http().replyIsOk(reply, varMap) < 0) {
         QByteArray b = varMap[_("data")].toByteArray();
         if (!b.isEmpty()) {
             QString s = QString::fromUtf8(b);
             if (s.contains(_("/otn/login/init"))) {
-                logMessage(_("当前登陆状态已失效，需要重新登陆"));
+                owner.logMessage(_("当前登陆状态已失效，需要重新登陆"));
                 // 有流程在跑就先中止再回登录流程；orderFlow 是否在跑看状态机，不再看 runStatus。
-                if (orderFlowImpl && orderFlowImpl->isBusy()) {
-                    if (orderFlowImpl->orderState() != app::OrderFlowIdle) {
-                        orderFlowImpl->handleError();
+                if (owner.orderFlowService() && owner.orderFlowService()->isBusy()) {
+                    if (owner.orderFlowService()->orderState() != app::OrderFlowIdle) {
+                        owner.orderFlowService()->handleError();
                     }
-                    emit grabToggleRequested();
+                    owner.events()->grabToggleRequested();
                 }
                 getLoginConf();
             }

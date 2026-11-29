@@ -3,15 +3,17 @@
 #include <QVBoxLayout>
 #include <QPushButton>
 #include "net/nethelper.h"
+#include "net/query/queryticket.h"
 #include "core/data/appdata.h"
 
-SellTimeQueryDialog::SellTimeQueryDialog(QWidget *parent) :
+SellTimeQueryDialog::SellTimeQueryDialog(NetHelper *nh, QWidget *parent) :
     QDialog(parent)
 {
     QVBoxLayout *vlayout = new QVBoxLayout;
     QHBoxLayout *hlayout = new QHBoxLayout;
     QLabel *la = new QLabel(tr("起售车站: "));
     queryStaLe = new CompleteEdit(this);
+    queryStaLe->setSessionData(&nh->sessionData());
     QPushButton *pb = new QPushButton(tr("查询"));
     msgLabel = new QLabel;
     msgLabel->setStyleSheet(_("color: red"));
@@ -47,7 +49,7 @@ QString SellTimeQueryDialog::getInputStaCode()
         msgLabel->setText(_("请先输入起售车站"));
         return staCode;
     }
-    SessionData *sessionData = &NetHelper::instance()->sessionData();
+    SessionData *sessionData = &nh->sessionData();
     staCode = sessionData->getStaCode()->value(staName);
     if (staCode.isEmpty()) {
         msgLabel->setText(_("该站点不存在，请更换站点后再试"));
@@ -65,7 +67,7 @@ void SellTimeQueryDialog::queryScName()
     if (staCode.isEmpty()) {
         return;
     }
-    NetHelper::instance()->queryScName(staCode);
+    nh->query()->queryScName(staCode);
 }
 
 void SellTimeQueryDialog::queryScNameReply(QVariantMap &varMap)
@@ -87,7 +89,7 @@ void SellTimeQueryDialog::queryScNameReply(QVariantMap &varMap)
 
 void SellTimeQueryDialog::queryAllCacheSaleTime()
 {
-    NetHelper::instance()->queryAllCacheSaleTime();
+    nh->query()->queryAllCacheSaleTime();
 }
 
 void SellTimeQueryDialog::queryAllCacheSaleTimeReply(QVariantMap &varMap)
@@ -140,7 +142,7 @@ void SellTimeQueryDialog::queryLcTime()
     } else {
         date = QDate::currentDate().toString(_("yyyyMMdd"));
     }
-    NetHelper::instance()->queryLcTime(staCode, date);
+    nh->query()->queryLcTime(staCode, date);
 }
 
 void SellTimeQueryDialog::queryLcTimeReply(QVariantMap &varMap)

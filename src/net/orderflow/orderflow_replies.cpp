@@ -1,4 +1,6 @@
 #include "net/orderflow/orderflowimpl.h"
+#include "net/query/queryticket.h"
+#include "net/loginclient.h"
 #include "core/domain/literals.h"
 #include "core/domain/train_description.h"
 #include "core/data/appdata.h"
@@ -27,7 +29,7 @@ app::CandidateEvent OrderFlowImpl::processDiffDateTicketReply(QNetworkReply *rep
         return app::CandidateEvent::None;
     }
     QVariantMap varMap;
-    if (owner.replyIsOk(reply, varMap) < 0) {
+    if (owner.http().replyIsOk(reply, varMap) < 0) {
         return app::CandidateEvent::Failed;
     }
     //qDebug() << varMap;
@@ -83,7 +85,7 @@ app::CandidateEvent OrderFlowImpl::processDiffDateTicketReply(QNetworkReply *rep
         selection.grabSetting = configData.grabSetting;
         selection.candidateSetting = configData.candidateSetting;
         selection.isTrainFrozen = [this](const QString &trainLabel) {
-            return owner.queryFrozenTrain(trainLabel);
+            return owner.query()->queryFrozenTrain(trainLabel);
         };
         selection.log = [this](const QString &message) { owner.logMessage(message); };
         selection.addCandidateSeatType = [this, sd](QChar code) {
@@ -129,14 +131,14 @@ app::OrderEvent OrderFlowImpl::processCheckUserReply(QNetworkReply *reply)
     }
     QVariantMap varMap;
     qDebug() << __FUNCTION__;
-    if (owner.replyIsOk(reply, varMap) < 0) {
+    if (owner.http().replyIsOk(reply, varMap) < 0) {
         QByteArray b = varMap[_("data")].toByteArray();
         if (!b.isEmpty()) {
             QString s = QString::fromUtf8(b);
             if (s.contains(_("/otn/login/init"))) {
                 owner.logMessage(_("当前登陆状态已失效，需要重新登陆"));
-                owner.grabToggleRequested();
-                owner.getLoginConf();
+                owner.events()->grabToggleRequested();
+                owner.login()->getLoginConf();
             }
         }
         return app::OrderEvent::Failed;
@@ -150,9 +152,9 @@ app::OrderEvent OrderFlowImpl::processCheckUserReply(QNetworkReply *reply)
     }
     bool flag = data[QStringLiteral("flag")].toBool();
     if (!flag) {
-        owner.getLoginConf();
+        owner.login()->getLoginConf();
         owner.logMessage(_("当前登陆状态已失效，需要重新登陆"));
-        owner.grabToggleRequested();
+        owner.events()->grabToggleRequested();
         qDebug() << "flag is false";
         return app::OrderEvent::Failed;
     }
@@ -170,7 +172,7 @@ app::OrderEvent OrderFlowImpl::processInitDcReply(QNetworkReply *reply)
     if (!isOrderFlow(OrderFlowInitializing)) {
         return app::OrderEvent::None;
     }
-    if (owner.checkReplyOk(reply) < 0) {
+    if (owner.http().checkReplyOk(reply) < 0) {
         return app::OrderEvent::Failed;
     }
     QString text = QString::fromUtf8(reply->readAll());
@@ -248,7 +250,7 @@ app::OrderEvent OrderFlowImpl::processSubmitOrderRequestReply(QNetworkReply *rep
     }
     QVariantMap varMap;
     qDebug() << __FUNCTION__;
-    if (owner.replyIsOk(reply, varMap) < 0) {
+    if (owner.http().replyIsOk(reply, varMap) < 0) {
         return app::OrderEvent::Failed;
     }
     //qDebug() << varMap;
@@ -277,7 +279,7 @@ app::OrderEvent OrderFlowImpl::processCheckOrderInfoReply(QNetworkReply *reply)
         return app::OrderEvent::None;
     }
     QVariantMap varMap;
-    if (owner.replyIsOk(reply, varMap) < 0) {
+    if (owner.http().replyIsOk(reply, varMap) < 0) {
         return app::OrderEvent::Failed;
     }
     //qDebug() << varMap;
@@ -309,8 +311,8 @@ app::OrderEvent OrderFlowImpl::processCheckOrderInfoReply(QNetworkReply *reply)
         } else {
             // redirect to BASEURL PUBLICNAME + "view/index.html?random=" + new Date().getTime()
             owner.logMessage(_("当前登陆状态已失效，需要重新登陆"));
-            owner.grabToggleRequested();
-            owner.getLoginConf();
+            owner.events()->grabToggleRequested();
+            owner.login()->getLoginConf();
         }
         return app::OrderEvent::Failed;
     }
@@ -338,7 +340,7 @@ app::OrderEvent OrderFlowImpl::processGetQueueCountReply(QNetworkReply *reply)
         return app::OrderEvent::None;
     }
     QVariantMap varMap;
-    if (owner.replyIsOk(reply, varMap) < 0) {
+    if (owner.http().replyIsOk(reply, varMap) < 0) {
         return app::OrderEvent::Failed;
     }
     //qDebug() << varMap;
@@ -354,8 +356,8 @@ app::OrderEvent OrderFlowImpl::processGetQueueCountReply(QNetworkReply *reply)
     bool isRelogin = data[QStringLiteral("isRelogin")].toBool();
     if (isRelogin) {
         owner.logMessage(_("当前登陆状态已失效，需要重新登陆"));
-        owner.grabToggleRequested();
-        owner.getLoginConf();
+        owner.events()->grabToggleRequested();
+        owner.login()->getLoginConf();
         return app::OrderEvent::Failed;
     }
     QStringList ticketList = data[_("ticket")].toString().split(',');
@@ -419,7 +421,7 @@ app::OrderEvent OrderFlowImpl::processConfirmSingleReply(QNetworkReply *reply)
     }
     QVariantMap varMap;
     SessionData *sd = &this->sessionData;
-    if (owner.replyIsOk(reply, varMap) < 0) {
+    if (owner.http().replyIsOk(reply, varMap) < 0) {
         return app::OrderEvent::Failed;
     }
     //qDebug() << varMap;
@@ -437,7 +439,7 @@ app::OrderEvent OrderFlowImpl::processConfirmSingleReply(QNetworkReply *reply)
         QString errMsg = data[QStringLiteral("errMsg")].toString();
         owner.logMessage(QStringLiteral("出票失败! 原因：%1").arg(errMsg));
         if (errMsg.startsWith(_("对不起，由于您取消次数过多，今日将不能继续受理您的订票请求"))) {
-            owner.grabToggleRequested();
+            owner.events()->grabToggleRequested();
         }
         mayFrozenCurrentTrain(_("无法提交订单，把%1加入冻结列表%2秒")
                                   .arg(sd->submitTicketInfo.trainCode)
@@ -461,7 +463,7 @@ app::OrderEvent OrderFlowImpl::processConfirmSingleForQueueReply(QNetworkReply *
     }
     QVariantMap varMap;
     SessionData *sd = &this->sessionData;
-    if (owner.replyIsOk(reply, varMap) < 0) {
+    if (owner.http().replyIsOk(reply, varMap) < 0) {
         return app::OrderEvent::Failed;
     }
     //qDebug() << varMap;
@@ -499,7 +501,7 @@ void OrderFlowImpl::queryOderWaitTimeReply(QNetworkReply *reply)
         return;
     }
     QVariantMap varMap;
-    if (owner.replyIsOk(reply, varMap) < 0)
+    if (owner.http().replyIsOk(reply, varMap) < 0)
         return;
     //qDebug() << varMap;
     waitOrderInfo = varMap[_("data")].toMap();
@@ -529,7 +531,7 @@ app::OrderEvent OrderFlowImpl::processResultOrderForDcQueueReply(QNetworkReply *
         return app::OrderEvent::None;
     }
     QVariantMap varMap;
-    if (owner.replyIsOk(reply, varMap) < 0) {
+    if (owner.http().replyIsOk(reply, varMap) < 0) {
         return app::OrderEvent::Failed;
     }
     //qDebug() << varMap;
@@ -573,7 +575,7 @@ app::CandidateEvent OrderFlowImpl::processCheckFaceReply(QNetworkReply *reply)
         return app::CandidateEvent::None;
     }
     QVariantMap varMap;
-    if (owner.replyIsOk(reply, varMap) < 0) {
+    if (owner.http().replyIsOk(reply, varMap) < 0) {
         return app::CandidateEvent::Failed;
     }
     //qDebug() << varMap;
@@ -589,7 +591,7 @@ app::CandidateEvent OrderFlowImpl::processCheckFaceReply(QNetworkReply *reply)
                 return app::CandidateEvent::ExistingOrder;
             } else {
                 configData.candidateSetting.isCandidate = false;
-                owner.candidateDialogCloseRequested();
+                owner.events()->candidateDialogCloseRequested();
                 return app::CandidateEvent::Failed;
             }
         }
@@ -613,8 +615,8 @@ app::CandidateEvent OrderFlowImpl::processCheckFaceReply(QNetworkReply *reply)
     } else {
         qDebug() << "login flag is false";
         owner.logMessage(_("候补下单时遇到错误: 用户未登陆"));
-        owner.grabToggleRequested();
-        owner.getLoginConf();
+        owner.events()->grabToggleRequested();
+        owner.login()->getLoginConf();
         QStringList messages = varMap[_("messages")].toStringList();
         qDebug() << messages;
         return app::CandidateEvent::Failed;
@@ -633,7 +635,7 @@ app::CandidateEvent OrderFlowImpl::processSubmitCandidateOrderRequestReply(QNetw
         return app::CandidateEvent::None;
     }
     QVariantMap varMap;
-    if (owner.replyIsOk(reply, varMap) < 0) {
+    if (owner.http().replyIsOk(reply, varMap) < 0) {
         return app::CandidateEvent::Failed;
     }
     //qDebug() << varMap;
@@ -661,7 +663,7 @@ app::CandidateEvent OrderFlowImpl::processPassengerInitApiReply(QNetworkReply *r
         return app::CandidateEvent::None;
     }
     QVariantMap varMap;
-    if (owner.replyIsOk(reply, varMap) < 0) {
+    if (owner.http().replyIsOk(reply, varMap) < 0) {
         return app::CandidateEvent::Failed;
     }
     //qDebug() << varMap;
@@ -732,7 +734,7 @@ app::CandidateEvent OrderFlowImpl::processGetCandidateQueueNumReply(QNetworkRepl
         return app::CandidateEvent::None;
     }
     QVariantMap varMap;
-    if (owner.replyIsOk(reply, varMap) < 0) {
+    if (owner.http().replyIsOk(reply, varMap) < 0) {
         return app::CandidateEvent::Failed;
     }
     //qDebug() << varMap;
@@ -804,7 +806,7 @@ app::CandidateEvent OrderFlowImpl::processConfirmHBReply(QNetworkReply *reply)
         return app::CandidateEvent::None;
     }
     QVariantMap varMap;
-    if (owner.replyIsOk(reply, varMap) < 0) {
+    if (owner.http().replyIsOk(reply, varMap) < 0) {
         return app::CandidateEvent::Failed;
     }
     qDebug() << __FUNCTION__;
@@ -862,7 +864,7 @@ app::CandidateEvent OrderFlowImpl::processCandidateQueryQueueReply(QNetworkReply
         return app::CandidateEvent::None;
     }
     QVariantMap varMap;
-    if (owner.replyIsOk(reply, varMap) < 0) {
+    if (owner.http().replyIsOk(reply, varMap) < 0) {
         return app::CandidateEvent::Failed;
     }
     qDebug() << __FUNCTION__;

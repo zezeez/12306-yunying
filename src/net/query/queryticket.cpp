@@ -1,4 +1,6 @@
 #include "net/query/queryticket.h"
+#include "net/orderflow/orderflowimpl.h"
+#include "net/supportclient.h"
 #include "core/domain/literals.h"
 #include "12306.h"
 #include <QFile>
@@ -6,7 +8,8 @@
 
 
 QueryTicket::QueryTicket(NetHelper &owner, SessionData &sessionData, ConfigData &configData)
-    : owner(owner),
+    : QObject(&owner),
+      owner(owner),
       sessionData(sessionData),
       configData(configData)
 {
@@ -15,7 +18,7 @@ QueryTicket::QueryTicket(NetHelper &owner, SessionData &sessionData, ConfigData 
 void QueryTicket::leftTicketInit()
 {
     QUrl url(_(LEFTTICKETINIT));
-    owner.get2(url, &NetHelper::leftTicketInitReply);
+    owner.http().get2(url, [this](QNetworkReply *reply_) { leftTicketInitReply(reply_); });
 }
 
 void QueryTicket::leftTicketInitReply(QNetworkReply *reply)
@@ -26,7 +29,7 @@ void QueryTicket::leftTicketInitReply(QNetworkReply *reply)
     QString r;
     int pos, pos2;
 
-    owner.replyIsOk(reply, varMap);
+    owner.http().replyIsOk(reply, varMap);
     r = varMap[_("data")].toString();
     if (!r.isEmpty()) {
         pos = r.indexOf(k);
@@ -40,10 +43,10 @@ void QueryTicket::leftTicketInitReply(QNetworkReply *reply)
 
     QFile f(sessionData.stationNameFilePath());
     if (!f.exists()) {
-        owner.getStationNameTxt();
+        owner.support()->getStationNameTxt();
     } else {
         if (f.open(QFile::ReadOnly)) {
-            emit owner.stationNamesReceived(f.readAll());
+            emit owner.events()->stationNamesReceived(f.readAll());
             f.close();
         }
     }
@@ -62,13 +65,13 @@ void QueryTicket::queryTicket()
     QList<std::pair<QString, QString>> headers;
     headers.append(std::pair<QString, QString>("If-Modified-Since", "0"));
     headers.append(std::pair<QString, QString>("Cache-Control", "no-cache"));
-    owner.get2(url, &NetHelper::queryTicketReply, headers);
+    owner.http().get2(url, [this](QNetworkReply *reply_) { queryTicketReply(reply_); }, headers);
 }
 
 void QueryTicket::queryTicketReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
-    if (owner.replyIsOk(reply, varMap) < 0) {
+    if (owner.http().replyIsOk(reply, varMap) < 0) {
         return;
     }
     //qDebug() << varMap;
@@ -88,7 +91,7 @@ void QueryTicket::queryTicketReply(QNetworkReply *reply)
         return;
     }
     QVariantMap data = varMap[QStringLiteral("data")].toMap();
-    emit owner.ticketDataReceived(data);
+    emit emit ticketDataReceived(data);
 }
 
 void QueryTicket::queryStationTicket(const QString &staFromCode, const QString &staToCode)
@@ -107,13 +110,13 @@ void QueryTicket::queryStationTicket(const QString &staFromCode, const QString &
     QList<std::pair<QString, QString>> headers;
     headers.append(std::pair<QString, QString>("If-Modified-Since", "0"));
     headers.append(std::pair<QString, QString>("Cache-Control", "no-cache"));
-    owner.get2(url, &NetHelper::queryStationTicketReply, headers);
+    owner.http().get2(url, [this](QNetworkReply *reply_) { queryStationTicketReply(reply_); }, headers);
 }
 
 void QueryTicket::queryStationTicketReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
-    if (owner.replyIsOk(reply, varMap) < 0) {
+    if (owner.http().replyIsOk(reply, varMap) < 0) {
         return;
     }
 
@@ -136,7 +139,7 @@ void QueryTicket::queryStationTicketReply(QNetworkReply *reply)
     MidStationNotification notification;
     owner.midTrain.queryMidStationReply(data, notification);
     if (!notification.message.isEmpty()) {
-        emit owner.midStationNotificationRequested(notification.title, notification.message,
+        emit owner.events()->midStationNotificationRequested(notification.title, notification.message,
                                                    notification.icon, notification.url);
     }
 }
@@ -151,13 +154,13 @@ void QueryTicket::queryTrainStopStation(const QList<QString> &args, enum QUERYTY
     argsStr = _("?train_no=%1&from_station_telecode=%2&to_station_telecode=%3&depart_date=%4")
                .arg(args[0], args[1], args[2], args[3]);
     url.setUrl(_(QEURYTRAINSTOPSTATION) + argsStr);
-    owner.get(url, &NetHelper::queryTrainStopStationReply, queryType);
+    owner.http().get(url, [this](QNetworkReply *reply_) { queryTrainStopStationReply(reply_); }, queryType);
 }
 
 void QueryTicket::queryTrainStopStationReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
-    if (owner.replyIsOk(reply, varMap) < 0)
+    if (owner.http().replyIsOk(reply, varMap) < 0)
         return;
     //qDebug() << varMap;
 
@@ -165,46 +168,149 @@ void QueryTicket::queryTrainStopStationReply(QNetworkReply *reply)
     if (queryType == EQUERYSTOPSTATIONANALYSIS) {
         owner.midTrain.queryReply(varMap);
     } else {
-        emit owner.stopStationDataReceived(varMap);
+        emit emit stopStationDataReceived(varMap);
     }
 }
 
-void NetHelper::leftTicketInit()
+// ---- 以下从 NetHelper 迁入：乘车人、起售、临客时刻、冻结车次 ----
+void QueryTicket::getPassengerInfo()
 {
-    queryTicketImpl->leftTicketInit();
+    QUrl url(QStringLiteral(GETPASSENGERINFODTOS));
+    ReqParam param;
+    param.put(_("_json_att"), _(""));
+
+    owner.http().post(url, param, [this](QNetworkReply *reply_) { getPassengerInfoReply(reply_); });
 }
 
-void NetHelper::leftTicketInitReply(QNetworkReply *reply)
+void QueryTicket::getPassengerInfoReply(QNetworkReply *reply)
 {
-    queryTicketImpl->leftTicketInitReply(reply);
+    QVariantMap varMap;
+    if (owner.http().replyIsOk(reply, varMap) < 0)
+        return;
+    //qDebug() << varMap;
+    bool status = varMap[QStringLiteral("status")].toBool();
+    if (!status) {
+        owner.logMessage(_("获取乘车人失败，status为false"));
+        return;
+    }
+    QVariantMap data = varMap[QStringLiteral("data")].toMap();
+    if (data.isEmpty()) {
+        owner.logMessage(_("获取乘车人失败，数据为空"));
+        return;
+    }
+    bool isExist = data[QStringLiteral("isExist")].toBool();
+    if (!isExist) {
+        QString exMsg = data[_("exMsg")].toString();
+        if (!exMsg.isEmpty()) {
+            owner.logMessage(_("获取乘车人失败，原因：%1").arg(exMsg));
+        }
+        bool noLogin = data[_("noLogin")].toBool();
+        if (noLogin) {
+            emit passengerDialogHideRequested();
+            owner.events()->loginExpired();
+        }
+        return;
+    }
+    QVariantList list = data[QStringLiteral("normal_passengers")].toList();
+    if (list.isEmpty()) {
+        owner.logMessage(_("乘车人列表为空"));
+        return;
+    }
+    //qDebug() << list;
+
+    const QStringList selectedPassengers = owner.orderFlowService()->grabSelectionNames();
+    sessionData.passenger.clear();
+    QStringList selectedPassengerItems;
+    QStringList unselectedPassengerItems;
+
+    foreach (auto i, list) {
+        QVariantMap map = i.toMap();
+        PassengerInfo pinfo;
+
+        pinfo = sessionData.setPassengerInfo(map);
+        sessionData.passenger.push_back(pinfo);
+
+        if (selectedPassengers.contains(pinfo.passName)) {
+            selectedPassengerItems.append(pinfo.passName + '(' + pinfo.passTypeName + ')');
+        } else {
+            unselectedPassengerItems.append(pinfo.passName + '(' + pinfo.passTypeName + ')');
+        }
+    }
+    sessionData.djPassenger.clear();
+    list = data[_("dj_passengers")].toList();
+    if (!list.isEmpty()) {
+        foreach (auto i, list) {
+            QVariantMap map = i.toMap();
+            PassengerInfo pinfo;
+
+            pinfo = sessionData.setPassengerInfo(map);
+            sessionData.djPassenger.push_back(pinfo);
+            if (selectedPassengers.contains(pinfo.passName)) {
+                selectedPassengerItems.append(pinfo.passName + '(' + pinfo.passTypeName + ')');
+            } else {
+                unselectedPassengerItems.append(pinfo.passName + '(' + pinfo.passTypeName + ')');
+            }
+        }
+    }
+    emit passengerListsUpdated(selectedPassengerItems, unselectedPassengerItems);
+    QString message = data[QStringLiteral("notify_for_gat")].toString();
+    if (!message.isEmpty()) {
+        owner.events()->messageBoxRequested(InformationMessage, _("温馨提示"), message);
+    }
 }
 
-void NetHelper::queryTicket()
+bool QueryTicket::queryFrozenTrain(const QString &trainDesc)
 {
-    queryTicketImpl->queryTicket();
+    return owner.frozenTrain.queryTrainIsFrozen(trainDesc);
 }
 
-void NetHelper::queryTicketReply(QNetworkReply *reply)
+void QueryTicket::queryScName(const QString &staCode)
 {
-    queryTicketImpl->queryTicketReply(reply);
+    QUrl url(_(QUERYSCNAME));
+    ReqParam param;
+    param.put(_("station_telecode"), staCode);
+    owner.http().post(url, param, [this](QNetworkReply *reply_) { queryScNameReply(reply_); });
 }
 
-void NetHelper::queryStationTicket(const QString &staFromCode, const QString &staToCode)
+void QueryTicket::queryScNameReply(QNetworkReply *reply)
 {
-    queryTicketImpl->queryStationTicket(staFromCode, staToCode);
+    QVariantMap varMap;
+    if (owner.http().replyIsOk(reply, varMap) < 0) {
+        return;
+    }
+    emit saleTimeDataReceived(varMap);
 }
 
-void NetHelper::queryStationTicketReply(QNetworkReply *reply)
+void QueryTicket::queryAllCacheSaleTime()
 {
-    queryTicketImpl->queryStationTicketReply(reply);
+    QUrl url(_(QUERYALLCACHESALETIME));
+    ReqParam param;
+    owner.http().post(url, param, [this](QNetworkReply *reply_) { queryAllCacheSaleTimeReply(reply_); });
 }
 
-void NetHelper::queryTrainStopStation(const QList<QString> &args, enum QUERYTYPE queryType)
+void QueryTicket::queryAllCacheSaleTimeReply(QNetworkReply *reply)
 {
-    queryTicketImpl->queryTrainStopStation(args, queryType);
+    QVariantMap varMap;
+    if (owner.http().replyIsOk(reply, varMap) < 0) {
+        return;
+    }
+    emit allSaleTimeDataReceived(varMap);
 }
 
-void NetHelper::queryTrainStopStationReply(QNetworkReply *reply)
+void QueryTicket::queryLcTime(const QString &staCode, const QString &date)
 {
-    queryTicketImpl->queryTrainStopStationReply(reply);
+    QUrl url(_(QUERYLCTIME));
+    ReqParam param;
+    param.put(_("from_station_telecode"), staCode);
+    param.put(_("trainDate"), date);
+    owner.http().post(url, param, [this](QNetworkReply *reply_) { queryLcTimeReply(reply_); });
+}
+
+void QueryTicket::queryLcTimeReply(QNetworkReply *reply)
+{
+    QVariantMap varMap;
+    if (owner.http().replyIsOk(reply, varMap) < 0) {
+        return;
+    }
+    emit lcTimeDataReceived(varMap);
 }

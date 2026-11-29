@@ -1,4 +1,5 @@
 #include "net/orderflow/orderflowimpl.h"
+#include "net/payclient.h"
 #include "core/domain/literals.h"
 #include "core/domain/train_description.h"
 #include "core/data/appdata.h"
@@ -21,23 +22,26 @@ OrderFlowImpl::OrderFlowImpl(NetHelper &owner)
     : owner(owner),
       sessionData(owner.sessionData()),
       configData(AppConfig::instance().data()),
-      orderFlow(owner.orderFlow),
-      candidateFlow(owner.candidateFlow),
-      grabSelection(owner.grabSelection),
-      pendingCandidateDates(owner.pendingCandidateDates),
-      queryOrderTimer(owner.queryOrderTimer),
-      queryCandidateTimer(owner.queryCandidateTimer),
-      orderWaitTime(owner.orderWaitTime),
-      nextRequestOrderStatusTime(owner.nextRequestOrderStatusTime),
-      waitOrderInfo(owner.waitOrderInfo),
       frozenTrain(owner.frozenTrain),
-      queryLeftTicketUrl(owner.queryLeftTicketUrl),
-      chooseSeat(owner.chooseSeat),
-      canChooseSeats(owner.canChooseSeats),
-      canChooseBeds(owner.canChooseBeds),
-      isCanChooseMid(owner.isCanChooseMid)
+      queryLeftTicketUrl(owner.queryLeftTicketUrl)
 {
     configureOrderMachines();
+}
+
+OrderFlowImpl::~OrderFlowImpl()
+{
+    // 两个计时器由本对象创建，也由本对象销毁；此前它们挂在 NetHelper 上，
+    // 创建点在流程实现里、销毁点在 NetHelper 析构里，是一处隐式的跨类约定。
+    if (queryOrderTimer) {
+        queryOrderTimer->stop();
+        delete queryOrderTimer;
+        queryOrderTimer = nullptr;
+    }
+    if (queryCandidateTimer) {
+        queryCandidateTimer->stop();
+        delete queryCandidateTimer;
+        queryCandidateTimer = nullptr;
+    }
 }
 
 void OrderFlowImpl::configureOrderMachines()
@@ -230,9 +234,9 @@ void OrderFlowImpl::onOrderFlowTerminal(app::OrderFlowState state)
     stopAndDeleteOrderTimer();
     // 用户主动取消不是失败，只清理不计数。
     if (state == app::OrderFlowFailed) {
-        owner.netStatInc(NetHelper::ESUBMITFAILED);
+        owner.netStatInc(ESUBMITFAILED);
     }
-    owner.resetRefererUrl();
+    owner.http().resetRefererUrl();
 }
 
 bool OrderFlowImpl::completeOrderSuccess()
@@ -250,22 +254,22 @@ bool OrderFlowImpl::completeOrderSuccess()
     if (seatDesc.isEmpty()) {
         seatDesc = _("未知席别");
     }
-    owner.wxNotifyRequested(_("%1 %2 %3 %4 %5 %6 %7 %8 订单出票成功! 为避免订单超时取消，请您尽快完成支付")
+    owner.events()->wxNotifyRequested(_("%1 %2 %3 %4 %5 %6 %7 %8 订单出票成功! 为避免订单超时取消，请您尽快完成支付")
                                        .arg(sd->submitTicketInfo.date, sd->submitTicketInfo.trainCode,
                                             sd->submitTicketInfo.fromStationName, sd->submitTicketInfo.toStationName,
                                             sd->submitTicketInfo.fromTime, sd->submitTicketInfo.toTime,
                                             sd->submitTicketInfo.travelTime, seatDesc));
-    owner.grabToggleRequested();
+    owner.events()->grabToggleRequested();
     if (configData.generalSetting.playMusic) {
-        owner.musicToggleRequested();
+        owner.events()->musicToggleRequested();
     }
 
     // 调用支付
     if (configData.paySetting.activePay) {
-        owner.getMyPublicIp();
-        owner.payCheckNew();
+        owner.pay()->getMyPublicIp();
+        owner.pay()->payCheckNew();
     } else {
-        owner.resetRefererUrl();
+        owner.http().resetRefererUrl();
     }
     return true;
 }
@@ -278,9 +282,9 @@ void OrderFlowImpl::onCandidateFlowTerminal(app::CandidateFlowState state)
     sd->candidateInfo.submitSecretStr.clear();
     sd->candidateInfo.allSeatType.clear();
     if (state == app::CandidateFlowFailed) {
-        owner.netStatInc(NetHelper::ECANDIDATEFAILED);
+        owner.netStatInc(ECANDIDATEFAILED);
     }
-    owner.resetRefererUrl();
+    owner.http().resetRefererUrl();
 }
 
 void OrderFlowImpl::candidateEntry(const struct CandidateDateInfo &dInfo)
@@ -335,7 +339,7 @@ bool OrderFlowImpl::prepareCandidateSuccess(const QString &reserve_no)
 
 bool OrderFlowImpl::completeExistingCandidateSuccess()
 {
-    owner.grabToggleRequested();
+    owner.events()->grabToggleRequested();
     return true;
 }
 
@@ -357,23 +361,23 @@ bool OrderFlowImpl::completeCandidateSuccess()
     sd->candidateInfo.diffDateTrain.clear();
     sd->candidateInfo.submitSecretStr.clear();
     sd->candidateInfo.allSeatType.clear();
-    owner.wxNotifyRequested(msg);
+    owner.events()->wxNotifyRequested(msg);
 
     if (configData.candidateSetting.onlyCandidate) {
-        owner.grabToggleRequested();
+        owner.events()->grabToggleRequested();
         if (configData.generalSetting.playMusic) {
-            owner.musicToggleRequested();
+            owner.events()->musicToggleRequested();
         }
     } else {
         configData.candidateSetting.isCandidate = false;
-        owner.candidateDialogCloseRequested();
+        owner.events()->candidateDialogCloseRequested();
     }
     // 支付
     if (configData.paySetting.activePay) {
-        owner.getMyPublicIp();
-        owner.cpayOrderInit();
+        owner.pay()->getMyPublicIp();
+        owner.pay()->cpayOrderInit();
     } else {
-        owner.resetRefererUrl();
+        owner.http().resetRefererUrl();
     }
     return true;
 }

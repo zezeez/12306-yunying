@@ -8,6 +8,11 @@
 #include "core/data/appdata.h"
 #include "app/ui/widget/completeedit.h"
 #include "net/nethelper.h"
+#include "net/payclient.h"
+#include "net/query/queryticket.h"
+#include "net/netevents.h"
+#include "net/loginclient.h"
+#include "net/supportclient.h"
 #include "net/orderflow/orderflowimpl.h"
 #include "app/ui/dialog/logindialog.h"
 #include "core/protocol/traininfoparser.h"
@@ -49,10 +54,11 @@
 using namespace Qt;
 
 
-MainWindow::MainWindow(QWidget *parent) :
+MainWindow::MainWindow(NetHelper *nh, QWidget *parent) :
     QMainWindow(parent),
     ui(new Ui::MainWindow),
-    m_net(NetHelper::instance()),
+    m_net(nh),
+    upgradeMng(nh),
     m_config(&AppConfig::instance().data())
 {
     ui->setupUi(this);
@@ -79,6 +85,7 @@ MainWindow::MainWindow(QWidget *parent) :
     hLayout->addWidget(label = new QLabel(tr("出发站: ")));
     label->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     hLayout->addWidget(fromStationLe = new CompleteEdit);
+    fromStationLe->setSessionData(&m_net->sessionData());
     fromStationLe->setPlaceholderText(_("简拼/全拼/汉字"));
     fromStationLe->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Maximum);
     fromStationLe->setMaximumWidth(120);
@@ -91,6 +98,7 @@ MainWindow::MainWindow(QWidget *parent) :
     hLayout->addWidget(label = new QLabel(tr("到达站: ")));
     label->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     hLayout->addWidget(toStationLe = new CompleteEdit);
+    toStationLe->setSessionData(&m_net->sessionData());
     toStationLe->setPlaceholderText(_("简拼/全拼/汉字"));
     toStationLe->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Maximum);
     toStationLe->setMaximumWidth(120);
@@ -126,12 +134,12 @@ MainWindow::MainWindow(QWidget *parent) :
     hLayout2->addWidget(tableView);
     vLayout->addLayout(hLayout2);
 
-    passengerDialog = new PassengerDialog(this);
+    passengerDialog = new PassengerDialog(m_net, this);
     trainNoDialog = new TrainNoDialog(this);
     seatTypeDialog = new SeatTypeDialog(this);
     seatDialog = new SeatDialog(this);
-    loginDialog = new LoginDialog;
-    selltimeDialog = new SellTimeQueryDialog(this);
+    loginDialog = new LoginDialog(m_net);
+    selltimeDialog = new SellTimeQueryDialog(m_net, this);
 
     doGrabTicketTimer = new QTimer;
     connect(doGrabTicketTimer, &QTimer::timeout, this, &MainWindow::doGrabTicket);
@@ -208,75 +216,75 @@ void MainWindow::connectNetHelperEvents()
     // 日志只有一个来源：core::LogBus，net 层与时间同步模块都往它里面 post。
     connect(network->logBus(), &core::LogBus::messageLogged,
             this, &MainWindow::formatOutput, Qt::QueuedConnection);
-    connect(network, &NetHelper::messageBoxRequested, this,
+    connect(network->events(), &NetEvents::messageBoxRequested, this,
             [this](int type, const QString &title, const QString &message) {
-        if (type == NetHelper::WarningMessage) {
+        if (type == WarningMessage) {
             QMessageBox::warning(loginDialog, title, message, QMessageBox::Ok);
-        } else if (type == NetHelper::InformationMessage) {
+        } else if (type == InformationMessage) {
             QMessageBox::information(loginDialog, title, message, QMessageBox::Ok);
         }
     }, Qt::QueuedConnection);
-    connect(network, &NetHelper::statisticsUpdated, this, [this](const QVector<int> &values) {
+    connect(network->events(), &NetEvents::statisticsUpdated, this, [this](const QVector<int> &values) {
         QVector<int> copy = values;
         statChart->update(copy);
     }, Qt::QueuedConnection);
-    connect(network, &NetHelper::delayUpdated,
+    connect(network->events(), &NetEvents::delayUpdated,
             delayChart, &LineChartView::update, Qt::QueuedConnection);
-    connect(network, &NetHelper::networkQualityUpdated,
+    connect(network->events(), &NetEvents::networkQualityUpdated,
             this, &MainWindow::updateNetQualityStatus, Qt::QueuedConnection);
-    connect(network, &NetHelper::loginSucceeded,
+    connect((network)->login(), &LoginClient::loginSucceeded,
             this, &MainWindow::uamLogined, Qt::QueuedConnection);
-    connect(network, &NetHelper::loginExpired,
+    connect(network->events(), &NetEvents::loginExpired,
             this, &MainWindow::uamNotLogined, Qt::QueuedConnection);
-    connect(network, &NetHelper::logoutSucceeded,
+    connect((network)->login(), &LoginClient::logoutSucceeded,
             this, &MainWindow::logoutSuccess, Qt::QueuedConnection);
-    connect(network, &NetHelper::hideQrCodeTabRequested,
+    connect((network)->login(), &LoginClient::hideQrCodeTabRequested,
             loginDialog, &LoginDialog::hideQrCodeTab, Qt::QueuedConnection);
-    connect(network, &NetHelper::showQrCodeTabRequested,
+    connect((network)->login(), &LoginClient::showQrCodeTabRequested,
             loginDialog, &LoginDialog::showQrCodeTab, Qt::QueuedConnection);
-    connect(network, &NetHelper::showSmsVerificationRequested,
+    connect((network)->login(), &LoginClient::showSmsVerificationRequested,
             loginDialog, &LoginDialog::showSmsVerification, Qt::QueuedConnection);
-    connect(network, &NetHelper::hideSmsVerificationRequested,
+    connect((network)->login(), &LoginClient::hideSmsVerificationRequested,
             loginDialog, &LoginDialog::hideSmsVerification, Qt::QueuedConnection);
-    connect(network, &NetHelper::hideUserNamePasswordRequested,
+    connect((network)->login(), &LoginClient::hideUserNamePasswordRequested,
             loginDialog, &LoginDialog::hideUserNamePasswd, Qt::QueuedConnection);
-    connect(network, &NetHelper::showUserNamePasswordRequested,
+    connect((network)->login(), &LoginClient::showUserNamePasswordRequested,
             loginDialog, &LoginDialog::showUserNamePasswd, Qt::QueuedConnection);
-    connect(network, &NetHelper::showLoadingQrCodeRequested,
+    connect((network)->login(), &LoginClient::showLoadingQrCodeRequested,
             loginDialog, &LoginDialog::showLoadingQrCode, Qt::QueuedConnection);
-    connect(network, &NetHelper::loadedQrCodeReceived,
+    connect((network)->login(), &LoginClient::loadedQrCodeReceived,
             loginDialog, &LoginDialog::showLoadedQrCode, Qt::QueuedConnection);
-    connect(network, &NetHelper::qrCodeStatusChanged,
+    connect((network)->login(), &LoginClient::qrCodeStatusChanged,
             loginDialog, &LoginDialog::updateQrCodeStatus, Qt::QueuedConnection);
-    connect(network, &NetHelper::loginReminderChanged, this, [this](const QString &message) {
+    connect((network)->login(), &LoginClient::loginReminderChanged, this, [this](const QString &message) {
         loginDialog->remindLabel2->setText(message);
     }, Qt::QueuedConnection);
 #ifdef HAS_CDN
-    connect(network, &NetHelper::loginServerLocationChanged,
+    connect(network->events(), &NetEvents::loginServerLocationChanged,
             loginDialog, &LoginDialog::setLoginServerLocation, Qt::QueuedConnection);
-    connect(network, &NetHelper::cdnAvailabilityUpdated,
+    connect(network->events(), &NetEvents::cdnAvailabilityUpdated,
             this, &MainWindow::updateAvaliableCdnNum, Qt::QueuedConnection);
 #endif
-    connect(network, &NetHelper::mainWindowShowRequested,
+    connect((network)->login(), &LoginClient::mainWindowShowRequested,
             this, &MainWindow::showMainWindow, Qt::QueuedConnection);
-    connect(network, &NetHelper::statusMessageRequested,
+    connect(network->events(), &NetEvents::statusMessageRequested,
             this, &MainWindow::showStatusBarMessage, Qt::QueuedConnection);
-    connect(network, &NetHelper::stationNamesReceived, this, [this](const QByteArray &data) {
+    connect(network->events(), &NetEvents::stationNamesReceived, this, [this](const QByteArray &data) {
         if (!hasStationNameCompleter()) {
             setStationNameCompleter(data);
         }
     }, Qt::QueuedConnection);
-    connect(network, &NetHelper::ticketDataReceived, this, [this](const QVariantMap &data) {
+    connect((network)->query(), &QueryTicket::ticketDataReceived, this, [this](const QVariantMap &data) {
         QVariantMap copy = data;
         processQueryTicketReply(copy);
     }, Qt::QueuedConnection);
-    connect(network, &NetHelper::stopStationDataReceived, this, [this](const QVariantMap &data) {
+    connect((network)->query(), &QueryTicket::stopStationDataReceived, this, [this](const QVariantMap &data) {
         QVariantMap copy = data;
         processStopStationReply(copy);
     }, Qt::QueuedConnection);
-    connect(network, &NetHelper::passengerDialogHideRequested,
+    connect((network)->query(), &QueryTicket::passengerDialogHideRequested,
             passengerDialog, &PassengerDialog::hide, Qt::QueuedConnection);
-    connect(network, &NetHelper::passengerListsUpdated, this,
+    connect((network)->query(), &QueryTicket::passengerListsUpdated, this,
             [this](const QStringList &selected, const QStringList &unselected) {
         passengerDialog->clearPassenger();
         for (const QString &passenger : selected) {
@@ -287,54 +295,54 @@ void MainWindow::connectNetHelperEvents()
         }
         syncSelectedPassengerSnapshot();
     }, Qt::QueuedConnection);
-    connect(network, &NetHelper::grabToggleRequested,
+    connect(network->events(), &NetEvents::grabToggleRequested,
             this, &MainWindow::startOrStopGrabTicket, Qt::QueuedConnection);
-    connect(network, &NetHelper::musicToggleRequested,
+    connect(network->events(), &NetEvents::musicToggleRequested,
             this, &MainWindow::startOrStopPlayMusic, Qt::QueuedConnection);
-    connect(network, &NetHelper::mailRequested,
+    connect(network->events(), &NetEvents::mailRequested,
             settingDialog, &SettingDialog::sendMail, Qt::QueuedConnection);
-    connect(network, &NetHelper::wxNotifyRequested,
+    connect(network->events(), &NetEvents::wxNotifyRequested,
             settingDialog, &SettingDialog::sendWxNotify, Qt::QueuedConnection);
-    connect(network, &NetHelper::paymentPageOpenRequested, this, [this](const QUrl &url) {
+    connect((network)->pay(), &PayClient::paymentPageOpenRequested, this, [this](const QUrl &url) {
         if (QDesktopServices::openUrl(url)) {
             formatOutput(_("已在浏览器中打开支付页面，请在浏览器中完成支付"));
         } else {
             formatOutput(_("打开支付页面失败，请前往12306网站或12306手机APP完成支付"));
         }
     }, Qt::QueuedConnection);
-    connect(network, &NetHelper::midStationNotificationRequested,
+    connect(network->events(), &NetEvents::midStationNotificationRequested,
             notifyMng, &NotifyManager::notify, Qt::QueuedConnection);
-    connect(network, &NetHelper::wxNotifyReplyReceived, this, [this](const QVariantMap &data) {
+    connect((network)->support(), &SupportClient::wxNotifyReplyReceived, this, [this](const QVariantMap &data) {
         QVariantMap copy = data;
         settingDialog->sendWxNotifyReply(copy);
     }, Qt::QueuedConnection);
-    connect(network, &NetHelper::wxNotifyStatusReceived, this, [this](const QVariantMap &data) {
+    connect((network)->support(), &SupportClient::wxNotifyStatusReceived, this, [this](const QVariantMap &data) {
         QVariantMap copy = data;
         settingDialog->queryWxNotifyStatusReply(copy);
     }, Qt::QueuedConnection);
-    connect(network, &NetHelper::candidateDialogCloseRequested,
+    connect(network->events(), &NetEvents::candidateDialogCloseRequested,
             settingDialog, &SettingDialog::closeCandidate, Qt::QueuedConnection);
-    connect(network, &NetHelper::saleTimeDataReceived, this, [this](const QVariantMap &data) {
+    connect((network)->query(), &QueryTicket::saleTimeDataReceived, this, [this](const QVariantMap &data) {
         QVariantMap copy = data;
         selltimeDialog->queryScNameReply(copy);
     }, Qt::QueuedConnection);
-    connect(network, &NetHelper::allSaleTimeDataReceived, this, [this](const QVariantMap &data) {
+    connect((network)->query(), &QueryTicket::allSaleTimeDataReceived, this, [this](const QVariantMap &data) {
         QVariantMap copy = data;
         selltimeDialog->queryAllCacheSaleTimeReply(copy);
     }, Qt::QueuedConnection);
-    connect(network, &NetHelper::lcTimeDataReceived, this, [this](const QVariantMap &data) {
+    connect((network)->query(), &QueryTicket::lcTimeDataReceived, this, [this](const QVariantMap &data) {
         QVariantMap copy = data;
         selltimeDialog->queryLcTimeReply(copy);
     }, Qt::QueuedConnection);
-    connect(network, &NetHelper::updateInfoReceived,
+    connect((network)->support(), &SupportClient::updateInfoReceived,
             this, &MainWindow::checkUpdateReply, Qt::QueuedConnection);
-    connect(network, &NetHelper::downloadProgressInitialized,
+    connect((network)->support(), &SupportClient::downloadProgressInitialized,
             &upgradeMng, &UpgradeManager::downloadProgressInit, Qt::QueuedConnection);
-    connect(network, &NetHelper::downloadFailed,
+    connect((network)->support(), &SupportClient::downloadFailed,
             &upgradeMng, &UpgradeManager::downloadFailed, Qt::QueuedConnection);
-    connect(network, &NetHelper::downloadFinished,
+    connect((network)->support(), &SupportClient::downloadFinished,
             &upgradeMng, &UpgradeManager::downloadFinished, Qt::QueuedConnection);
-    connect(network, &NetHelper::downloadProgressUpdated,
+    connect((network)->support(), &SupportClient::downloadProgressUpdated,
             &upgradeMng, &UpgradeManager::downloadProgress, Qt::QueuedConnection);
 }
 
@@ -419,7 +427,7 @@ void MainWindow::createDockWidget()
     connect(loginButton, &QPushButton::pressed, this, &MainWindow::showLoginDialog);
     rightLayout->addWidget(loginButton);
 
-    settingDialog = new SettingDialog(this);
+    settingDialog = new SettingDialog(m_net, this);
     settingDialog->setUp();
     pb = new QPushButton(tr("设置"));
     connect(pb, &QPushButton::clicked, settingDialog, &SettingDialog::show);
@@ -481,12 +489,12 @@ void MainWindow::createUiComponent()
 
     action = new QAction(tr("&支付未支付的订单"), this);
     action->setStatusTip(tr("支付未支付的订单"));
-    connect(action, &QAction::triggered, m_net, &NetHelper::queryNoCompleteOrder);
+    connect(action, &QAction::triggered, m_net, [this]() { m_net->pay()->queryNoCompleteOrder(); });
     menu->addAction(action);
 
     action = new QAction(tr("&支付未支付的候补订单"), this);
     action->setStatusTip(tr("支付未支付的候补订单"));
-    connect(action, &QAction::triggered, m_net, &NetHelper::cqueryQueue);
+    connect(action, &QAction::triggered, m_net, [this]() { m_net->pay()->cqueryQueue(); });
     menu->addAction(action);
 
     menu = menuBar()->addMenu(tr("&显示"));
@@ -639,7 +647,7 @@ void MainWindow::logout()
         if (clicked == QMessageBox::No)
             return;
     }
-    m_net->logout();
+    m_net->login()->logout();
 }
 
 void MainWindow::logoutSuccess()
@@ -1202,14 +1210,15 @@ void MainWindow::processQueryTicketReply(QVariantMap &data)
                     if ((*m_config).grabSetting.queryMidStation && reQueryMidOn) {
                         reQueryMidOn = false;
                         NetHelper *nh = m_net;
-                        if (!nh->midTrain.isEmpty()) {
-                            nh->midTrain.clear();
+                        MidTrainQuery &midTrain = nh->midStationQuery();
+                        if (!midTrain.isEmpty()) {
+                            midTrain.clear();
                         }
-                        nh->midTrain.initTrain(trainNoDialog->getSelectedTrainList(),
-                                                trainNoDialog->getTrainNoMap(),
-                                                seatTypeDialog->getSelectedSeatType(),
-                                                passengerDialog->getSelectedPassenger().size());
-                        nh->midTrain.start();
+                        midTrain.initTrain(trainNoDialog->getSelectedTrainList(),
+                                           trainNoDialog->getTrainNoMap(),
+                                           seatTypeDialog->getSelectedSeatType(),
+                                           passengerDialog->getSelectedPassenger().size());
+                        midTrain.start();
                     }
                 }
             }
@@ -1292,7 +1301,7 @@ void MainWindow::queryTicket()
 
     if (!uc.staFromCode.isEmpty() && !uc.staToCode.isEmpty()) {
         if (!isTicketFlowBusy()) {
-            m_net->queryTicket();
+            m_net->query()->queryTicket();
         }
     } else {
         formatOutput(_("出发站或到达站的站点识别码为空！"));
@@ -1325,7 +1334,7 @@ void MainWindow::queryTrainStopStation()
         if (args.size() == columns.size()) {
             if (!(*m_config).getUserConfig().tourDate.isEmpty()) {
                 args.push_back((*m_config).getUserConfig().tourDate);
-                m_net->queryTrainStopStation(args, EQUERYSTOPSTATIONSHOW);
+                m_net->query()->queryTrainStopStation(args, EQUERYSTOPSTATIONSHOW);
             }
         }
     }
@@ -1516,7 +1525,7 @@ void MainWindow::prepareGrabTicket(bool status)
             settingDialog->setQueryTicketMode(ESHORTINTERVAL)) {
             formatOutput(_("刷票模式已自动切换为默认模式"));
         }
-        m_net->getLoginConf();
+        m_net->login()->getLoginConf();
     } else {
         if (fixedTimeGrabTimer->isActive()) {
             fixedTimeGrabTimer->stop();
@@ -1796,7 +1805,7 @@ void MainWindow::getCdn()
 {
     SessionData *sessionData = &m_net->sessionData();
     if ((*m_config).generalSetting.cdnEnable) {
-        m_net->getCdn();
+        m_net->support()->getCdn();
     }
 }
 #endif
@@ -2118,7 +2127,7 @@ core::SelectionContext MainWindow::buildSelectionContext()
     ctx.grabSetting = (*m_config).grabSetting;
     ctx.candidateSetting = (*m_config).candidateSetting;
     ctx.isTrainFrozen = [this](const QString &trainLabel) {
-        return m_net->queryFrozenTrain(trainLabel);
+        return m_net->query()->queryFrozenTrain(trainLabel);
     };
     ctx.log = [this](const QString &message) { formatOutput(message); };
     ctx.addCandidateSeatType = [this](QChar code) {

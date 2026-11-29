@@ -4,11 +4,14 @@
 #include <QPushButton>
 #include "app/ui/widget/doublelistwidget.h"
 
+class NetHelper;
+
 class PassengerDialog : public QDialog
 {
     Q_OBJECT
 public:
-    PassengerDialog(QWidget *parent = nullptr);
+    NetHelper *nh = nullptr;
+    explicit PassengerDialog(NetHelper *nh, QWidget *parent = nullptr);
     ~PassengerDialog();
     void setUp();
     void refreshPassengerInfo();

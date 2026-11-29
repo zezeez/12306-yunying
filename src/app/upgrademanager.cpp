@@ -1,12 +1,13 @@
 #include "app/upgrademanager.h"
 #include "core/domain/literals.h"
 #include "net/nethelper.h"
+#include "net/supportclient.h"
 #include <QFile>
 #include <QMessageBox>
 #include <QUrl>
 #include <QProcess>
 
-UpgradeManager::UpgradeManager(QObject *parent) : QObject(parent)
+UpgradeManager::UpgradeManager(NetHelper *nh, QObject *parent) : QObject(parent), nh(nh)
 {
     updatePd = nullptr;
 }
@@ -79,13 +80,13 @@ void UpgradeManager::prepareUpgrade()
         connect(updatePd, &QProgressDialog::canceled, this, &UpgradeManager::cancelUpgrade);
         downloadFileName = fileNameFromUrl(upgradeUrl);
         updatePd->setLabelText(_("正在下载更新文件%1").arg(downloadFileName));
-        NetHelper::instance()->downloadFile(upgradeUrl);
+        nh->support()->downloadFile(upgradeUrl);
     }
 }
 
 void UpgradeManager::cancelUpgrade()
 {
-    NetHelper::instance()->cancelDownload();
+    nh->support()->cancelDownload();
 }
 
 void UpgradeManager::downloadProgress(qint64 bytesReceived, qint64 bytesTotal)

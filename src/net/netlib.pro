@@ -23,15 +23,18 @@ win32-msvc* {
 }
 
 SOURCES += \
+    httptransport.cpp \
+    netevents.cpp \
     nethelper.cpp \
-    nethelper_update.cpp \
-    nethelper_cdn.cpp \
+    supportclient_update.cpp \
+    supportclient_cdn.cpp \
+    supportclient_misc.cpp \
     networkAdapter.cpp \
     cookieapi.cpp \
     midstation.cpp \
     cdn.cpp \
-    login.cpp \
-    paymethod.cpp \
+    loginclient.cpp \
+    payclient.cpp \
     query/queryticket.cpp \
     orderflow/orderflowimpl.cpp \
     orderflow/orderflow_requests.cpp \
@@ -39,7 +42,14 @@ SOURCES += \
     orderflow/orderflow_notify.cpp
 
 HEADERS += \
+    ../../include/net/httptransport.h \
+    ../../include/net/querytype.h \
+    ../../include/net/nettypes.h \
+    ../../include/net/netevents.h \
     ../../include/net/nethelper.h \
+    ../../include/net/loginclient.h \
+    ../../include/net/payclient.h \
+    ../../include/net/supportclient.h \
     ../../include/net/networkadapter.h \
     ../../include/net/cookieapi.h \
     ../../include/net/midstation.h \

@@ -13,10 +13,11 @@
 #include <QCheckBox>
 #include "app/ui/mainwindow.h"
 #include "net/nethelper.h"
+#include "net/query/queryticket.h"
 
 extern MainWindow *w;
 
-PassengerDialog::PassengerDialog(QWidget *parent) :
+PassengerDialog::PassengerDialog(NetHelper *nh, QWidget *parent) :
     QDialog(parent)
 {
     dListWidget = new DoubleListWidget;
@@ -90,7 +91,7 @@ void PassengerDialog::setUp()
 
 void PassengerDialog::refreshPassengerInfo()
 {
-    NetHelper::instance()->getPassengerInfo();
+    nh->query()->getPassengerInfo();
 }
 
 void PassengerDialog::updateSelectedTips(int leftCount, int rightCount)

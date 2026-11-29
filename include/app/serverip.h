@@ -6,10 +6,13 @@
 #include <QSet>
 #include <QTimer>
 
+class NetHelper;
+
 class ServerIp : public QObject
 {
     Q_OBJECT
 public:
+    void setOwner(NetHelper *o) { owner = o; }
     ServerIp(QObject *parent = nullptr);
     ~ServerIp();
     void setupUdp();
@@ -20,6 +23,7 @@ public:
 signals:
     void loginServerFound(const QString &ip, const QString &location);
 private:
+    NetHelper *owner = nullptr;
     QUdpSocket *udp;
     QSet<QString> serverIp;
     QTimer recycleTimer;

@@ -8,6 +8,8 @@ class OrderFlowImpl
     friend class NetHelper;
 
 public:
+    explicit OrderFlowImpl(NetHelper &owner);
+    ~OrderFlowImpl();
     // 界面直接驱动的入口：选人/选席别、启动购票、候选进队、停止流程。
     // 其余方法（请求、回调、状态迁移）只给状态机动作和 reply 回调用。
     void setSelectedPassengerNames(const QStringList &names);
@@ -17,10 +19,15 @@ public:
                                   int bedLow, int bedMiddle, int bedHigh);
     void stopTicketFlows();
     void checkUser();
+    // 登录失效时由会话域调用：把正在跑的订单流拉回 Idle。
+    void handleError();
     void candidateEntry(const struct CandidateDateInfo &dInfo);
 
     // 状态机状态对外可查：原先 SessionData 里的 runStatus/candidateRunStatus
     // 是同一份信息的手工副本，现在统一从这里读。
+    // 已勾选的乘车人名：乘车人列表回调要靠它把「已选/未选」分组。
+    QStringList grabSelectionNames() const { return grabSelection.passengerNames; }
+
     app::OrderFlowState orderState() const { return orderFlow.state(); }
     app::CandidateFlowState candidateState() const { return candidateFlow.state(); }
     bool isBusy() const { return orderFlow.isActive() || candidateFlow.isActive(); }
@@ -34,7 +41,6 @@ public:
     }
 
 private:
-    explicit OrderFlowImpl(NetHelper &owner);
 
     void configureOrderMachines();
     // 两个轮询计时器没有 QObject 父亲（OrderFlowImpl 不是 QObject），
@@ -55,7 +61,6 @@ private:
     bool initDc();
     void initDcReply(QNetworkReply *reply);
     app::OrderEvent processInitDcReply(QNetworkReply *reply);
-    void handleError();
     // 终态清理钩子：状态机进入 Failed/Cancelled 时统一调用，
     // 各 reply 处理函数不再自己清理。
     void onOrderFlowTerminal(app::OrderFlowState state);
@@ -117,21 +122,25 @@ private:
     NetHelper &owner;
     SessionData &sessionData;
     ConfigData &configData;
-    app::OrderFlow &orderFlow;
-    app::CandidateFlow &candidateFlow;
-    GrabSelection &grabSelection;
-    QStringList &pendingCandidateDates;
-    QTimer *&queryOrderTimer;
-    QTimer *&queryCandidateTimer;
-    int &orderWaitTime;
-    int &nextRequestOrderStatusTime;
-    QVariantMap &waitOrderInfo;
+    // 跨域协议状态仍由 NetHelper 拥有：登录与查票都会改写 queryLeftTicketUrl，
+    // 冻结车次在查票与下单两侧共用。
     FrozenTrain &frozenTrain;
     QString &queryLeftTicketUrl;
-    QString &chooseSeat;
-    bool &canChooseSeats;
-    bool &canChooseBeds;
-    bool &isCanChooseMid;
+    // 以下状态由本对象自持。原先它们全是 NetHelper 的成员，构造时按引用借过来，
+    // 结果是「谁初始化、谁清理」只能靠约定；现在生命周期跟着流程实现走。
+    app::OrderFlow orderFlow;
+    app::CandidateFlow candidateFlow;
+    GrabSelection grabSelection;
+    QStringList pendingCandidateDates;
+    QTimer *queryOrderTimer = nullptr;
+    QTimer *queryCandidateTimer = nullptr;
+    int orderWaitTime = 0;
+    int nextRequestOrderStatusTime = 0;
+    QVariantMap waitOrderInfo;
+    QString chooseSeat;
+    bool canChooseSeats = false;
+    bool canChooseBeds = false;
+    bool isCanChooseMid = false;
     // 一次流程的数据都放在上下文里，按 sessionId/token 索引，动作之间不再用成员传值。
     app::FlowContext orderContext;
     app::FlowContext candidateContext;

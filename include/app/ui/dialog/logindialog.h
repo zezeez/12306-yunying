@@ -10,11 +10,13 @@
 #include <QTabWidget>
 #include "app/serverip.h"
 
+class NetHelper;
+
 class LoginDialog : public QDialog
 {
     Q_OBJECT
 public:
-    LoginDialog(QWidget *parent = nullptr);
+    explicit LoginDialog(NetHelper *nh, QWidget *parent = nullptr);
     ~LoginDialog();
     void setUp();
     void tabIndexChanged(int index);
@@ -68,6 +70,8 @@ public:
     QPushButton *loginPb;
     QTimer *qrCodeRefreshTimer;
     QString qrCodeUuid;
+    // 组装点注入，不再从单例取。
+    NetHelper *nh = nullptr;
 #ifdef HAS_CDN
     ServerIp sip;
 #endif

@@ -1,0 +1,11 @@
+#ifndef NET_QUERYTYPE_H
+#define NET_QUERYTYPE_H
+
+// 请求语义标记：跟随 request 属性一起传下去，决定非 200 响应怎么解释。
+enum QUERYTYPE {
+    EQUERYDEFAULT,
+    EQUERYSTOPSTATIONSHOW,
+    EQUERYSTOPSTATIONANALYSIS,
+};
+
+#endif // NET_QUERYTYPE_H

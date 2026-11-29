@@ -8,6 +8,8 @@
 #include <QStringList>
 #include <QMap>
 
+class NetHelper;
+
 struct MidStationNotification {
     QString title;
     QString message;
@@ -67,6 +69,7 @@ class MidStationQuery
 {
 public:
     explicit MidStationQuery();
+    void setOwner(NetHelper *o) { owner = o; }
     ~MidStationQuery();
     int initStations(const QString &trainCode, const QVector<QString> &stations,
                      const QString &midName, const QString &midCode,
@@ -110,6 +113,7 @@ public:
         complete = false;
     }
 private:
+    NetHelper *owner = nullptr;
     MidStation midStation;
     QPair<QString, QString> currentStation;
     QString currentTrainCode;
@@ -125,6 +129,8 @@ class MidTrainQuery : public QObject
     Q_OBJECT
 public:
     explicit MidTrainQuery();
+    // 由 NetHelper 在构造时注入，替代内部的 NetHelper::instance() 取用。
+    void setOwner(NetHelper *o) { owner = o; midStationQuery.setOwner(o); }
     ~MidTrainQuery();
     int initTrain(const QList<QString> &selectedTrains,
                   const QMap<QString, QString> &trainNoMap,
@@ -202,6 +208,7 @@ public:
         t.setInterval(v);
     }
 private:
+    NetHelper *owner = nullptr;
     MidStationQuery midStationQuery;
     QQueue<QStringList> pendingTrain;
     QStringList currentTrain;

@@ -7,6 +7,9 @@
 #include <QTimeZone>
 #include "app/ui/sysutil.h"
 #include "net/nethelper.h"
+#include "net/query/queryticket.h"
+#include "net/loginclient.h"
+#include "net/supportclient.h"
 #include "version.h"
 
 
@@ -36,7 +39,8 @@ int main(int argc, char *argv[])
     QCoreApplication::setOrganizationDomain(_("op9.top"));
     QCoreApplication::setApplicationName(_("云映"));
 
-    w = new MainWindow;
+    NetHelper nh;
+    w = new MainWindow(&nh);
     w->setUp();
     w->setWindowTitle(QObject::tr("云映 ") + QObject::tr(THISVERSION));
     w->setWindowIcon(QIcon(_(":/icon/images/ticket.ico")));
@@ -52,11 +56,10 @@ int main(int argc, char *argv[])
     splash->finish(w);
     delete splash;
 
-    NetHelper *nh = NetHelper::instance();
-    nh->initLoginCookie();
-    nh->getLoginConf();
-    nh->checkUpdate();
-    nh->leftTicketInit();
+    nh.login()->initLoginCookie();
+    nh.login()->getLoginConf();
+    nh.support()->checkUpdate();
+    nh.query()->leftTicketInit();
 #ifdef HAS_CDN
     w->getCdn();
 #endif

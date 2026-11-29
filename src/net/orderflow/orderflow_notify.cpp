@@ -88,7 +88,7 @@ void OrderFlowImpl::sendMail()
             "如您未使用<a href=\"https://www.op9.top\">云映程序</a>进行过相关配置或未授权他人使用此邮箱，请忽略本邮件。</p>"
             "</body>"
             "</html>";
-        owner.mailRequested(mailContent);
+        owner.events()->mailRequested(mailContent);
     }
 }
 
@@ -151,6 +151,6 @@ void OrderFlowImpl::sendCandidateMail()
                        "如您未使用<a href=\"https://www.op9.top\">云映程序</a>进行过相关配置或未授权他人使用此邮箱，请忽略本邮件。</p>"
                        "</body>"
                        "</html>";
-        owner.mailRequested(mailContent);
+        owner.events()->mailRequested(mailContent);
     }
 }

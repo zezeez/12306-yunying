@@ -5,6 +5,7 @@
 #include "core/data/appdata.h"
 #include "app/ui/widget/completeedit.h"
 #include "net/nethelper.h"
+#include "net/loginclient.h"
 #include "lib/sm4/include/sm4.h"
 #include "12306.h"
 #include <QWidget>
@@ -24,9 +25,13 @@
 #include <QComboBox>
 #include "version.h"
 
-LoginDialog::LoginDialog(QWidget *parent) :
-    QDialog(parent)
+LoginDialog::LoginDialog(NetHelper *nh, QWidget *parent) :
+    QDialog(parent),
+    nh(nh)
 {
+#ifdef HAS_CDN
+    sip.setOwner(nh);
+#endif
     setWindowIcon(QIcon(_(":/icon/images/ticket.ico")));
 }
 
@@ -52,7 +57,7 @@ void LoginDialog::setUp()
     loginServerCb->addItem(_("默认"));
     connect(loginServerCb, &QComboBox::currentIndexChanged, this, &LoginDialog::setSeletedLoginServer);
     QString server = setting.value(core::kCdnMainCdn, _("")).value<QString>();
-    NetHelper::instance()->cdn.setMainCdn(server);
+    nh->cdn().setMainCdn(server);
 #endif
     userNameLa = new QLabel(tr("账号: "));
     userNameLe = new QLineEdit;
@@ -185,8 +190,8 @@ void LoginDialog::setUp()
     resize(QSize(300, 300));
     connect(tabWidget, &QTabWidget::currentChanged, this, &LoginDialog::tabIndexChanged);
     connect(qrCodeLabel, &ClickLabel::clicked, this, &LoginDialog::qrCodeLabelClicked);
-    //NetHelper::instance()->initLoginCookie();
-    //NetHelper::instance()->getLoginConf();
+    //NetHelper::instance()->login()->initLoginCookie();
+    //NetHelper::instance()->login()->getLoginConf();
 
     qrCodeRefreshTimer = nullptr;
     //show();
@@ -203,13 +208,13 @@ void LoginDialog::tabIndexChanged(int index)
     QPixmap pixmap = qrCodeLabel->pixmap();
 
     if (index == 1 && pixmap.isNull()) {
-        NetHelper::instance()->createQrCode();
+        nh->login()->createQrCode();
     }
 }
 
 void LoginDialog::qrCodeLabelClicked()
 {
-    NetHelper::instance()->createQrCode();
+    nh->login()->createQrCode();
 }
 
 void LoginDialog::selectQrCodeTab()
@@ -270,7 +275,7 @@ void LoginDialog::smsRefreshLimit()
     smsPb->setText(QStringLiteral("60"));
     timer->start();
     smsLe->setFocus();
-    NetHelper::instance()->sendSmsRequest(idCardNumLe->text().trimmed());
+    nh->login()->sendSmsRequest(idCardNumLe->text().trimmed());
 }
 
 void LoginDialog::idCardNumLeTextChanged(const QString &text)
@@ -364,7 +369,7 @@ void LoginDialog::onLogin()
         }
     }
 
-    NetHelper::instance()->onLogin();
+    nh->login()->onLogin();
 }
 
 void LoginDialog::onSmsVerificationLogin()
@@ -383,7 +388,7 @@ void LoginDialog::onSmsVerificationLogin()
         return;
     }
     remindLabel2->setText(tr(""));
-    NetHelper::instance()->onSmsVerificationLogin(verification_code);
+    nh->login()->onSmsVerificationLogin(verification_code);
 }
 
 bool LoginDialog::verifyInput()
@@ -415,13 +420,13 @@ void LoginDialog::reset()
         hideSmsVerification();
         showUserNamePasswd();
     } else {
-        NetHelper::instance()->createQrCode();
+        nh->login()->createQrCode();
     }
 }
 
 void LoginDialog::qrCodeRefreshTimeout()
 {
-    NetHelper::instance()->checkQrCode(qrCodeUuid);
+    nh->login()->checkQrCode(qrCodeUuid);
 }
 
 void LoginDialog::showLoadingQrCode()
@@ -488,8 +493,8 @@ void LoginDialog::updateQrCodeStatus(int status)
         tipsLabel->setText(tr("已扫码，请在12306 APP上点击确认"));
         break;
     case 2:
-        NetHelper::instance()->loginIndex();
-        NetHelper::instance()->passportUamtk();
+        nh->login()->loginIndex();
+        nh->login()->passportUamtk();
         qrCodeRefreshTimer->stop();
         break;
     case 3:
@@ -535,11 +540,11 @@ void LoginDialog::setSeletedLoginServer(int index)
 {
     if (loginServerCb->itemData(index).isValid()) {
         QString ip = loginServerCb->itemData(index).toString();
-        NetHelper::instance()->cdn.setMainCdn(ip);
+        nh->cdn().setMainCdn(ip);
         core::ConfigStore setting;
         setting.setValue(core::kCdnMainCdn, ip);
     } else {
-        NetHelper::instance()->cdn.setMainCdn("");
+        nh->cdn().setMainCdn("");
         core::ConfigStore setting;
         setting.setValue(core::kCdnMainCdn, "");
     }
