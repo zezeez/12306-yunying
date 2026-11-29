@@ -176,7 +176,7 @@ const QList<QListWidgetItem *>DoubleListWidget::findRightItem(const QString &tex
     return itemList;
 }
 
-void DoubleListWidget::moveLeftItemToRight(const QString &text, enum Qt::MatchFlag flag)
+bool DoubleListWidget::moveLeftItemToRight(const QString &text, enum Qt::MatchFlag flag)
 {
     QListWidgetItem *item;
     QList<QListWidgetItem *> itemList = leftListWidget->findItems(text, flag);
@@ -187,10 +187,14 @@ void DoubleListWidget::moveLeftItemToRight(const QString &text, enum Qt::MatchFl
         rightListString.append(item->text());
         updateMoveEnable();
         emit listCountChanged(leftListWidget->count(), rightListWidget->count());
+        return true;
     }
+
+    // 没找到不算错误：调用方还要再用别的匹配串试一次。
+    return false;
 }
 
-void DoubleListWidget::moveRightItemToLeft(const QString &text, enum Qt::MatchFlag flag)
+bool DoubleListWidget::moveRightItemToLeft(const QString &text, enum Qt::MatchFlag flag)
 {
     QListWidgetItem *item;
     QList<QListWidgetItem *> itemList = rightListWidget->findItems(text, flag);
@@ -201,7 +205,10 @@ void DoubleListWidget::moveRightItemToLeft(const QString &text, enum Qt::MatchFl
         leftListString.append(item->text());
         updateMoveEnable();
         emit listCountChanged(leftListWidget->count(), rightListWidget->count());
+        return true;
     }
+
+    return false;
 }
 
 void DoubleListWidget::moveCurrentLeftItemToRight()

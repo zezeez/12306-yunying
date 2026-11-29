@@ -1,5 +1,6 @@
 #ifndef SELLTIMEQUERYDIALOG_H
 #define SELLTIMEQUERYDIALOG_H
+#include <functional>
 #include <QDialog>
 #include <QLabel>
 #include <QLineEdit>
@@ -23,9 +24,12 @@ public:
     void queryLcTimeReply(QVariantMap &varMap);
     void setQueryText(const QString &text);
     void setCompleter(InputCompleter *ic);
+    // 站名→站码在界面侧解析，不再跨线程读网络层的会话表。
+    void setStationCodeResolver(std::function<QString(const QString &)> resolver);
 
 private:
     NetHelper *nh = nullptr;
+    std::function<QString(const QString &)> stationCodeResolver;
     QLabel *msgLabel;
     QLabel *dispLabel;
     CompleteEdit *queryStaLe;

@@ -313,7 +313,8 @@ void SettingDialog::commonSetting(QTabWidget *tab)
         core::ConfigStore setting;
         setting.setValue(core::kSettingCdnEnable, checked);
         if (checked && nh->cdn.getCurCdn().isEmpty()) {
-            nh->support()->getCdn();
+            NetHelper *net = nh;
+            net->post([net]() { net->support()->getCdn(); });
         }
     });
     configData->generalSetting.cdnEnable = checked;
@@ -1261,7 +1262,9 @@ void SettingDialog::sendWxNotify(const QString &msg)
     ConfigData *configData = &AppConfig::instance().data();
     if (configData->notifySetting.wxNotify.enable &&
         !configData->notifySetting.wxNotify.sendKey.isEmpty()) {
-        nh->support()->sendWxNotify(configData->notifySetting.wxNotify.sendKey, msg);
+        const QString wxKey = configData->notifySetting.wxNotify.sendKey;
+        NetHelper *net = nh;
+        net->post([net, wxKey, msg]() { net->support()->sendWxNotify(wxKey, msg); });
     }
 }
 
@@ -1298,7 +1301,10 @@ void SettingDialog::sendWxNotifyReply(QVariantMap &varMap)
 
 void SettingDialog::queryWxNotifyStatus()
 {
-    nh->support()->queryWxNotifyStatus(notifyPushId, notifyReadKey);
+    const QString pushId = notifyPushId;
+    const QString readKey = notifyReadKey;
+    NetHelper *net = nh;
+    net->post([net, pushId, readKey]() { net->support()->queryWxNotifyStatus(pushId, readKey); });
 }
 
 void SettingDialog::queryWxNotifyStatusReply(QVariantMap &varMap)

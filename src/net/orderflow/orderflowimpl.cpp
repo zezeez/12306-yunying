@@ -381,3 +381,16 @@ bool OrderFlowImpl::completeCandidateSuccess()
     }
     return true;
 }
+
+const QVector<QChar> &OrderFlowImpl::allSeatTypes() const
+{
+    return sessionData.candidateInfo.allSeatType;
+}
+
+void OrderFlowImpl::addCandidateSeatType(QChar code)
+{
+    QVector<QChar> &codes = sessionData.candidateInfo.allSeatType;
+    if (!codes.contains(code)) {
+        codes.append(code);
+    }
+}

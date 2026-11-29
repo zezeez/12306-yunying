@@ -2,6 +2,7 @@
 #define CORE_DOMAIN_PASSENGER_H
 
 #include <QString>
+#include <QMetaType>
 
 namespace core {
 
@@ -28,5 +29,7 @@ struct Passenger
 }
 
 using PassengerInfo = core::Passenger;
+
+Q_DECLARE_METATYPE(core::Passenger)
 
 #endif // CORE_DOMAIN_PASSENGER_H

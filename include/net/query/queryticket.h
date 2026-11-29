@@ -3,6 +3,8 @@
 
 #include <QObject>
 #include "net/nethelper.h"
+#include "core/domain/station_directory.h"
+#include "core/domain/data_types.h"
 
 // 查票域：余票查询、车站票、经停站、乘车人、起售/临客时刻、冻结车次。
 // 只有 NetHelper 需要构造它；对外入口都是 public，界面经 NetHelper::query() 调用。
@@ -18,6 +20,11 @@ public:
     void queryTrainStopStation(const QList<QString> &args, enum QUERYTYPE queryType);
     // 乘车人列表：登录后、下单前各拉一次。
     void getPassengerInfo();
+    // 车站目录由界面解析后交给这里落库；界面只按名字查码，不再持有 SessionData。
+    void installStationDirectory(const StationDirectory &dir);
+    QString stationCode(const QString &stationName) const;
+    // 乘车人列表的只读视图（P2 起改为快照推送）。
+    const QVector<PassengerInfo> &passengers() const;
     // 起售时间：单站 / 全量缓存。
     void queryScName(const QString &staCode);
     void queryAllCacheSaleTime();
@@ -45,6 +52,8 @@ signals:
     void ticketDataReceived(const QVariantMap &data);
     void stopStationDataReceived(const QVariantMap &data);
     void passengerDialogHideRequested();
+    // 乘车人全量快照：界面据此拼选择上下文，不再读 SessionData。
+    void passengersSnapshotReady(const QVector<PassengerInfo> &passengers);
     void passengerListsUpdated(const QStringList &selected,
                                const QStringList &unselected);
     void saleTimeDataReceived(const QVariantMap &data);

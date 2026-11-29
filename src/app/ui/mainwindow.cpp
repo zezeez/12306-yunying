@@ -3,6 +3,8 @@
 #include "core/data/config_store.h"
 #include "app/ui/sysutil.h"
 #include "core/domain/literals.h"
+#include "core/domain/submit_draft.h"
+#include "core/domain/station_directory.h"
 #include "core/domain/train_description.h"
 #include "ui_mainwindow.h"
 #include "core/data/appdata.h"
@@ -85,7 +87,6 @@ MainWindow::MainWindow(NetHelper *nh, QWidget *parent) :
     hLayout->addWidget(label = new QLabel(tr("出发站: ")));
     label->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     hLayout->addWidget(fromStationLe = new CompleteEdit);
-    fromStationLe->setSessionData(&m_net->sessionData());
     fromStationLe->setPlaceholderText(_("简拼/全拼/汉字"));
     fromStationLe->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Maximum);
     fromStationLe->setMaximumWidth(120);
@@ -98,7 +99,6 @@ MainWindow::MainWindow(NetHelper *nh, QWidget *parent) :
     hLayout->addWidget(label = new QLabel(tr("到达站: ")));
     label->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     hLayout->addWidget(toStationLe = new CompleteEdit);
-    toStationLe->setSessionData(&m_net->sessionData());
     toStationLe->setPlaceholderText(_("简拼/全拼/汉字"));
     toStationLe->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Maximum);
     toStationLe->setMaximumWidth(120);
@@ -140,6 +140,9 @@ MainWindow::MainWindow(NetHelper *nh, QWidget *parent) :
     seatDialog = new SeatDialog(this);
     loginDialog = new LoginDialog(m_net);
     selltimeDialog = new SellTimeQueryDialog(m_net, this);
+    selltimeDialog->setStationCodeResolver([this](const QString &name) {
+        return m_stationDir.codeByName.value(name);
+    });
 
     doGrabTicketTimer = new QTimer;
     connect(doGrabTicketTimer, &QTimer::timeout, this, &MainWindow::doGrabTicket);
@@ -284,6 +287,17 @@ void MainWindow::connectNetHelperEvents()
     }, Qt::QueuedConnection);
     connect((network)->query(), &QueryTicket::passengerDialogHideRequested,
             passengerDialog, &PassengerDialog::hide, Qt::QueuedConnection);
+    connect((network)->events(), &NetEvents::frozenTrainChanged, this,
+            [this](const QString &trainDesc, bool frozen) {
+                if (frozen) {
+                    m_frozenTrains.insert(trainDesc);
+                } else {
+                    m_frozenTrains.remove(trainDesc);
+                }
+            });
+    connect((network)->query(), &QueryTicket::passengersSnapshotReady, this,
+            [this](const QVector<PassengerInfo> &passengers) { m_passengers = passengers; },
+            Qt::QueuedConnection);
     connect((network)->query(), &QueryTicket::passengerListsUpdated, this,
             [this](const QStringList &selected, const QStringList &unselected) {
         passengerDialog->clearPassenger();
@@ -352,7 +366,8 @@ void MainWindow::syncSelectedPassengerSnapshot()
     for (const QString &name : passengerDialog->getSelectedPassenger()) {
         names.append(name);
     }
-    m_net->orderFlowService()->setSelectedPassengerNames(names);
+    NetHelper *net = m_net;
+    net->post([net, names]() { net->orderFlowService()->setSelectedPassengerNames(names); });
 }
 
 void MainWindow::updateLoginButtonStatus(bool isLogin)
@@ -541,12 +556,11 @@ void MainWindow::createUiComponent()
 
 void MainWindow::userStartStationChanged()
 {
-    SessionData *sessionData = &m_net->sessionData();
     struct UserConfig &uc = (*m_config).getUserConfig();
     QString staFromStation = fromStationLe->text().trimmed();
 
     uc.staFromName = staFromStation;
-    uc.staFromCode = sessionData->getStaCode()->value(staFromStation);
+    uc.staFromCode = m_stationDir.codeByName.value(staFromStation);
     if (uc.staFromCode.isEmpty()) {
         formatOutput(_("抱歉，未找到出发站名称为'%1'的站点代码，请检查出发站的站点名称是否正确").arg(uc.staFromName));
         return;
@@ -563,12 +577,11 @@ void MainWindow::userStartStationChanged()
 
 void MainWindow::userEndStationChanged()
 {
-    SessionData *sessionData = &m_net->sessionData();
     struct UserConfig &uc = (*m_config).getUserConfig();
     QString staToStation = toStationLe->text().trimmed();
 
     uc.staToName = staToStation;
-    uc.staToCode = sessionData->getStaCode()->value(staToStation);
+    uc.staToCode = m_stationDir.codeByName.value(staToStation);
     if (uc.staToCode.isEmpty()) {
         formatOutput(_("抱歉，未找到到达站名称为'%1'的站点代码，请检查到达站的站点名称是否正确").arg(uc.staToName));
         return;
@@ -647,7 +660,8 @@ void MainWindow::logout()
         if (clicked == QMessageBox::No)
             return;
     }
-    m_net->login()->logout();
+    NetHelper *net = m_net;
+    net->post([net]() { net->login()->logout(); });
 }
 
 void MainWindow::logoutSuccess()
@@ -1053,7 +1067,6 @@ void MainWindow::updateTableView(QVector<QStringList> allTrain, QVariantMap stat
 void MainWindow::processQueryTicketReply(QVariantMap &data)
 {
     QStandardItemModel *model = static_cast<QStandardItemModel *>(tableView->model());
-    SessionData *sessionData = &m_net->sessionData();
     UserConfig &uc = (*m_config).getUserConfig();
     QString staFromName = uc.staFromName;
     QString staToName = uc.staToName;
@@ -1137,7 +1150,8 @@ void MainWindow::processQueryTicketReply(QVariantMap &data)
                 formatOutput(message);
             }
             if (result) {
-                m_net->orderFlowService()->candidateEntry(candidateInfo);
+                NetHelper *net = m_net;
+                net->post([net, candidateInfo]() { net->orderFlowService()->candidateEntry(candidateInfo); });
             }
             return result;
         };
@@ -1163,46 +1177,54 @@ void MainWindow::processQueryTicketReply(QVariantMap &data)
                 QVector<QPair<QString, QChar>> submitSeatType;
                 trainNoIdx = ana.analysisTrain(ticketStr, submitSeatType, stationMap);
                 if (trainNoIdx != -1) {
+                    SubmitTicketDraft draft;
                     if (!ticketStr.first.isEmpty() && !ticketStr.second.isEmpty()) {
-                        sessionData->submitTicketInfo.trainCode = availableTrain[trainNoIdx][ESTATIONTRAINCODE];
-                        sessionData->submitTicketInfo.trainNo = availableTrain[trainNoIdx][ETRAINNO];
-                        sessionData->submitTicketInfo.secretStr = availableTrain[trainNoIdx][ESECRETSTR];
-                        sessionData->submitTicketInfo.ypDetailInfo = availableTrain[trainNoIdx][EYPINFO];
-                        sessionData->submitTicketInfo.date = tourDate;
-                        sessionData->submitTicketInfo.startSTationName = stationMap.value(availableTrain[trainNoIdx]
+                        draft.trainCode = availableTrain[trainNoIdx][ESTATIONTRAINCODE];
+                        draft.trainNo = availableTrain[trainNoIdx][ETRAINNO];
+                        draft.secretStr = availableTrain[trainNoIdx][ESECRETSTR];
+                        draft.ypDetailInfo = availableTrain[trainNoIdx][EYPINFO];
+                        draft.date = tourDate;
+                        draft.startSTationName = stationMap.value(availableTrain[trainNoIdx]
                                                                                                [ESTARTSTATIONTELECODE])
                                                                     .toString();
-                        sessionData->submitTicketInfo.endStationName = stationMap.value(availableTrain[trainNoIdx]
+                        draft.endStationName = stationMap.value(availableTrain[trainNoIdx]
                                                                                              [EENDSTATIONTELECODE])
                                                                   .toString();
-                        sessionData->submitTicketInfo.fromStationCode = availableTrain[trainNoIdx][EFROMSTATIONTELECODE];
-                        sessionData->submitTicketInfo.fromStationName = stationMap.value(availableTrain[trainNoIdx]
+                        draft.fromStationCode = availableTrain[trainNoIdx][EFROMSTATIONTELECODE];
+                        draft.fromStationName = stationMap.value(availableTrain[trainNoIdx]
                                                                                               [EFROMSTATIONTELECODE])
                                                                    .toString();
-                        sessionData->submitTicketInfo.toStationCode = availableTrain[trainNoIdx][ETOSTATIONTELECODE];
-                        sessionData->submitTicketInfo.toStationName = stationMap.value(availableTrain[trainNoIdx]
+                        draft.toStationCode = availableTrain[trainNoIdx][ETOSTATIONTELECODE];
+                        draft.toStationName = stationMap.value(availableTrain[trainNoIdx]
                                                                                             [ETOSTATIONTELECODE])
                                                                  .toString();
-                        sessionData->submitTicketInfo.fromTime = availableTrain[trainNoIdx][ESTARTTIME];
-                        sessionData->submitTicketInfo.toTime = availableTrain[trainNoIdx][EARRIVETIME];
-                        sessionData->submitTicketInfo.travelTime = availableTrain[trainNoIdx][ESPENDTIME];
-                        sessionData->submitTicketInfo.submitSeatType = submitSeatType;
-                        sessionData->submitTicketInfo.passengerTicketInfo = ticketStr.first;
-                        sessionData->submitTicketInfo.oldPassengerTicketInfo = ticketStr.second;
-                        sessionData->submitTicketInfo.bedLevelInfo = availableTrain[trainNoIdx][EBEDLEVELINFO];
-                        sessionData->submitTicketInfo.seatDiscountInfo = availableTrain[trainNoIdx][ESEATDISCOUNTINFO];
+                        draft.fromTime = availableTrain[trainNoIdx][ESTARTTIME];
+                        draft.toTime = availableTrain[trainNoIdx][EARRIVETIME];
+                        draft.travelTime = availableTrain[trainNoIdx][ESPENDTIME];
+                        draft.submitSeatType = submitSeatType;
+                        draft.passengerTicketInfo = ticketStr.first;
+                        draft.oldPassengerTicketInfo = ticketStr.second;
+                        draft.bedLevelInfo = availableTrain[trainNoIdx][EBEDLEVELINFO];
+                        draft.seatDiscountInfo = availableTrain[trainNoIdx][ESEATDISCOUNTINFO];
+                        NetHelper *net = m_net;
+                        net->post([net, draft]() { net->orderFlowService()->prepareSubmit(draft); });
+
                         syncSelectedPassengerSnapshot();
                         const QChar seatType = submitSeatType.isEmpty() ?
                                                    QChar() : submitSeatType.first().second;
                         const QString seats = submitSeatType.isEmpty() ?
                                                   QString() : seatDialog->getChoosedSeats(seatType);
                         NetHelper *network = m_net;
-                        network->orderFlowService()->setSeatSelectionSnapshot(seatType, seats,
-                                                          seatDialog->getChoosedBeds(BEDLOW),
-                                                          seatDialog->getChoosedBeds(BEDMIDDLE),
-                                                          seatDialog->getChoosedBeds(BEDHIGH));
+                        // 床铺选择必须在界面线程读出来，再整体投递到网络线程。
+                        const int bedLow = seatDialog->getChoosedBeds(BEDLOW);
+                        const int bedMiddle = seatDialog->getChoosedBeds(BEDMIDDLE);
+                        const int bedHigh = seatDialog->getChoosedBeds(BEDHIGH);
+                        network->post([network, seatType, seats, bedLow, bedMiddle, bedHigh]() {
+                            network->orderFlowService()->setSeatSelectionSnapshot(seatType, seats, bedLow,
+                                                                                  bedMiddle, bedHigh);
+                        });
                         // 提交订单入口
-                        network->orderFlowService()->checkUser();
+                        network->post([network]() { network->orderFlowService()->checkUser(); });
                     } else {
                         formatOutput(_("生成车票提交信息失败"));
                     }
@@ -1210,15 +1232,21 @@ void MainWindow::processQueryTicketReply(QVariantMap &data)
                     if ((*m_config).grabSetting.queryMidStation && reQueryMidOn) {
                         reQueryMidOn = false;
                         NetHelper *nh = m_net;
-                        MidTrainQuery &midTrain = nh->midStationQuery();
-                        if (!midTrain.isEmpty()) {
-                            midTrain.clear();
-                        }
-                        midTrain.initTrain(trainNoDialog->getSelectedTrainList(),
-                                           trainNoDialog->getTrainNoMap(),
-                                           seatTypeDialog->getSelectedSeatType(),
-                                           passengerDialog->getSelectedPassenger().size());
-                        midTrain.start();
+                        // 经停查询的状态与定时器都在网络线程，先把界面上的参数取成值再投递，
+                        // 避免在界面线程直接调用 MidTrainQuery（定时器跨线程启动会失败）。
+                        const QList<QString> selectedTrainList = trainNoDialog->getSelectedTrainList();
+                        const QMap<QString, QString> trainNoMap = trainNoDialog->getTrainNoMap();
+                        const QList<QString> selectedSeatType = seatTypeDialog->getSelectedSeatType();
+                        const int passengerCount = passengerDialog->getSelectedPassenger().size();
+                        nh->post([nh, selectedTrainList, trainNoMap, selectedSeatType, passengerCount]() {
+                            MidTrainQuery &midTrain = nh->midStationQuery();
+                            if (!midTrain.isEmpty()) {
+                                midTrain.clear();
+                            }
+                            midTrain.initTrain(selectedTrainList, trainNoMap, selectedSeatType,
+                                               passengerCount);
+                            midTrain.start();
+                        });
                     }
                 }
             }
@@ -1236,11 +1264,19 @@ void MainWindow::processQueryTicketReply(QVariantMap &data)
 void MainWindow::setStationNameCompleter(const QByteArray &nameText)
 {
     InputCompleter *ic, *ic2, *ic3;
-    SessionData *sessionData = &m_net->sessionData();
     UserConfig &uc = (*m_config).getUserConfig();
+    const StationDirectory dir = parseStationDirectory(nameText);
+
+    if (dir.isEmpty()) {
+        qWarning("setStationNameCompleter: 车站目录为空，站点补全不会生效");
+        return;
+    }
+    m_stationDir = dir;
+    NetHelper *net = m_net;
+    net->post([net, dir]() { net->query()->installStationDirectory(dir); });
 
     ic = new InputCompleter(this);
-    ic->setStationData(nameText);
+    ic->setStationData(dir);
     ic->setCaseSensitivity((Qt::CaseInsensitive));
     fromStationLe->setCompleter(ic);
     ic->popup()->setStyleSheet("background-color: #F5F5F5;\
@@ -1251,7 +1287,7 @@ void MainWindow::setStationNameCompleter(const QByteArray &nameText)
                                min-width: 8px;\
                                font: 13px \"Arial\";");
     if (!uc.staFromName.isEmpty() && uc.staFromCode.isEmpty()) {
-        uc.staFromCode = sessionData->getStaCode()->value(uc.staFromName);
+        uc.staFromCode = m_stationDir.codeByName.value(uc.staFromName);
     }
 
     ic2 = new InputCompleter(ic);
@@ -1266,7 +1302,7 @@ void MainWindow::setStationNameCompleter(const QByteArray &nameText)
                                min-width: 8px;\
                                font: 13px \"Arial\";");
     if (!uc.staToName.isEmpty() && uc.staToCode.isEmpty()) {
-        uc.staToCode = sessionData->getStaCode()->value(uc.staToName);
+        uc.staToCode = m_stationDir.codeByName.value(uc.staToName);
     }
     ic3 = new InputCompleter(ic);
     *ic3 = *ic;
@@ -1301,7 +1337,8 @@ void MainWindow::queryTicket()
 
     if (!uc.staFromCode.isEmpty() && !uc.staToCode.isEmpty()) {
         if (!isTicketFlowBusy()) {
-            m_net->query()->queryTicket();
+            NetHelper *net = m_net;
+            net->post([net]() { net->query()->queryTicket(); });
         }
     } else {
         formatOutput(_("出发站或到达站的站点识别码为空！"));
@@ -1334,7 +1371,8 @@ void MainWindow::queryTrainStopStation()
         if (args.size() == columns.size()) {
             if (!(*m_config).getUserConfig().tourDate.isEmpty()) {
                 args.push_back((*m_config).getUserConfig().tourDate);
-                m_net->query()->queryTrainStopStation(args, EQUERYSTOPSTATIONSHOW);
+                NetHelper *net = m_net;
+                net->post([net, args]() { net->query()->queryTrainStopStation(args, EQUERYSTOPSTATIONSHOW); });
             }
         }
     }
@@ -1469,7 +1507,8 @@ void MainWindow::enterGrabMode()
 
 void MainWindow::exitGrabMode()
 {
-    m_net->orderFlowService()->stopTicketFlows();
+    NetHelper *net = m_net;
+    net->post([net]() { net->orderFlowService()->stopTicketFlows(); });
     grabTicketPbStatus = false;
     grabTicketPb->setText(tr("开始"));
     fromStationLe->setEnabled(true);
@@ -1525,7 +1564,8 @@ void MainWindow::prepareGrabTicket(bool status)
             settingDialog->setQueryTicketMode(ESHORTINTERVAL)) {
             formatOutput(_("刷票模式已自动切换为默认模式"));
         }
-        m_net->login()->getLoginConf();
+        NetHelper *net = m_net;
+        net->post([net]() { net->login()->getLoginConf(); });
     } else {
         if (fixedTimeGrabTimer->isActive()) {
             fixedTimeGrabTimer->stop();
@@ -1636,9 +1676,12 @@ void MainWindow::startOrStopGrabTicket()
             return;
         }
         syncSelectedPassengerSnapshot();
-        m_net->orderFlowService()->setCandidateSelectionSnapshot(
-            seatTypeDialog->getSelectedSeatType(),
-            trainNoDialog->getSelectedTrainSet());
+        const QList<QString> candidateSeats = seatTypeDialog->getSelectedSeatType();
+        const QSet<QString> candidateTrains = trainNoDialog->getSelectedTrainSet();
+        NetHelper *net = m_net;
+        net->post([net, candidateSeats, candidateTrains]() {
+            net->orderFlowService()->setCandidateSelectionSnapshot(candidateSeats, candidateTrains);
+        });
     }
     // 复位只在停止路径里做（stopTicketFlows 先派发 Cancelled，再 resetFlows），
     // 这里不能提前复位，否则取消事件会被丢掉，终态清理也不会执行。
@@ -1803,9 +1846,9 @@ void MainWindow::updateAvaliableCdnNum(int num)
 
 void MainWindow::getCdn()
 {
-    SessionData *sessionData = &m_net->sessionData();
     if ((*m_config).generalSetting.cdnEnable) {
-        m_net->support()->getCdn();
+        NetHelper *net = m_net;
+        net->post([net]() { net->support()->getCdn(); });
     }
 }
 #endif
@@ -2065,11 +2108,11 @@ void MainWindow::readSettings()
 
     fromStationLe->setText(text);
     uc.staFromName = text;
-    uc.staFromCode = m_net->sessionData().getStaCode()->value(text);
+    uc.staFromCode = m_stationDir.codeByName.value(text);
 
     text = setting.value(core::kQueryTicketToStationName, _("")).value<QString>();
     uc.staToName = text;
-    uc.staToCode = m_net->sessionData().getStaCode()->value(text);
+    uc.staToCode = m_stationDir.codeByName.value(text);
     toStationLe->setText(text);
 
     text = setting.value(core::kQueryTicketTourDate, _("")).value<QString>();
@@ -2122,19 +2165,16 @@ core::SelectionContext MainWindow::buildSelectionContext()
     ctx.selectedTrainList = trainNoDialog->getSelectedTrainList();
     ctx.passengers = passengerDialog->getSelectedPassenger();
 
-    const SessionData &sessionData = m_net->sessionData();
-    ctx.allPassengers = sessionData.passenger;
+    ctx.allPassengers = m_passengers;
     ctx.grabSetting = (*m_config).grabSetting;
     ctx.candidateSetting = (*m_config).candidateSetting;
     ctx.isTrainFrozen = [this](const QString &trainLabel) {
-        return m_net->query()->queryFrozenTrain(trainLabel);
+        return m_frozenTrains.contains(trainLabel);
     };
     ctx.log = [this](const QString &message) { formatOutput(message); };
     ctx.addCandidateSeatType = [this](QChar code) {
-        QVector<QChar> &codes = m_net->sessionData().candidateInfo.allSeatType;
-        if (!codes.contains(code)) {
-            codes.append(code);
-        }
+        NetHelper *net = m_net;
+        net->post([net, code]() { net->orderFlowService()->addCandidateSeatType(code); });
     };
     return ctx;
 }

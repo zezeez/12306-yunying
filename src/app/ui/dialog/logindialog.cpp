@@ -208,13 +208,15 @@ void LoginDialog::tabIndexChanged(int index)
     QPixmap pixmap = qrCodeLabel->pixmap();
 
     if (index == 1 && pixmap.isNull()) {
-        nh->login()->createQrCode();
+        NetHelper *net = nh;
+        net->post([net]() { net->login()->createQrCode(); });
     }
 }
 
 void LoginDialog::qrCodeLabelClicked()
 {
-    nh->login()->createQrCode();
+    NetHelper *net = nh;
+    net->post([net]() { net->login()->createQrCode(); });
 }
 
 void LoginDialog::selectQrCodeTab()
@@ -275,7 +277,9 @@ void LoginDialog::smsRefreshLimit()
     smsPb->setText(QStringLiteral("60"));
     timer->start();
     smsLe->setFocus();
-    nh->login()->sendSmsRequest(idCardNumLe->text().trimmed());
+    const QString smsIdCard = idCardNumLe->text().trimmed();
+    NetHelper *net = nh;
+    net->post([net, smsIdCard]() { net->login()->sendSmsRequest(smsIdCard); });
 }
 
 void LoginDialog::idCardNumLeTextChanged(const QString &text)
@@ -369,7 +373,8 @@ void LoginDialog::onLogin()
         }
     }
 
-    nh->login()->onLogin();
+    NetHelper *net = nh;
+    net->post([net]() { net->login()->onLogin(); });
 }
 
 void LoginDialog::onSmsVerificationLogin()
@@ -388,7 +393,9 @@ void LoginDialog::onSmsVerificationLogin()
         return;
     }
     remindLabel2->setText(tr(""));
-    nh->login()->onSmsVerificationLogin(verification_code);
+    const QString smsCode = verification_code;
+    NetHelper *net = nh;
+    net->post([net, smsCode]() { net->login()->onSmsVerificationLogin(smsCode); });
 }
 
 bool LoginDialog::verifyInput()
@@ -420,13 +427,16 @@ void LoginDialog::reset()
         hideSmsVerification();
         showUserNamePasswd();
     } else {
-        nh->login()->createQrCode();
+        NetHelper *net = nh;
+        net->post([net]() { net->login()->createQrCode(); });
     }
 }
 
 void LoginDialog::qrCodeRefreshTimeout()
 {
-    nh->login()->checkQrCode(qrCodeUuid);
+    const QString uuid = qrCodeUuid;
+    NetHelper *net = nh;
+    net->post([net, uuid]() { net->login()->checkQrCode(uuid); });
 }
 
 void LoginDialog::showLoadingQrCode()
@@ -492,11 +502,15 @@ void LoginDialog::updateQrCodeStatus(int status)
         qrCodeLabel->setPixmap(pixMap);
         tipsLabel->setText(tr("已扫码，请在12306 APP上点击确认"));
         break;
-    case 2:
-        nh->login()->loginIndex();
-        nh->login()->passportUamtk();
+    case 2: {
+        NetHelper *net = nh;
+        net->post([net]() {
+            net->login()->loginIndex();
+            net->login()->passportUamtk();
+        });
         qrCodeRefreshTimer->stop();
         break;
+    }
     case 3:
         pixMap.load(QStringLiteral(":/icon/images/qrcode_invalid.png"));
         qrCodeLabel->setPixmap(pixMap);

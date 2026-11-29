@@ -4,6 +4,7 @@
 #include "core/orderflow/flow_context.h"
 
 #include <functional>
+#include <atomic>
 #include <map>
 #include <utility>
 
@@ -111,7 +112,7 @@ private:
     std::map<OrderFlowState, std::map<OrderEvent, OrderFlowState>> transitions;
     std::map<std::pair<OrderFlowState, OrderFlowState>, Action> actions;
     TerminalHandler terminalHandler;
-    OrderFlowState currentState = OrderFlowIdle;
+    std::atomic<int> currentState {OrderFlowIdle};
 };
 
 // 候补状态机，结构同 OrderFlow。
@@ -145,7 +146,7 @@ private:
     std::map<CandidateFlowState, std::map<CandidateEvent, CandidateFlowState>> transitions;
     std::map<std::pair<CandidateFlowState, CandidateFlowState>, Action> actions;
     TerminalHandler terminalHandler;
-    CandidateFlowState currentState = CandidateFlowIdle;
+    std::atomic<int> currentState {CandidateFlowIdle};
 };
 
 } // namespace app

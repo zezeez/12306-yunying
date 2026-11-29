@@ -1,6 +1,7 @@
 #include "net/orderflow/orderflowimpl.h"
 #include "core/domain/literals.h"
 #include "core/domain/train_description.h"
+#include "core/domain/submit_draft.h"
 #include "core/data/appdata.h"
 #include "12306.h"
 #include "core/analysis/analysis.h"
@@ -123,7 +124,9 @@ bool OrderFlowImpl::getQueueCount()
                                  sd->submitTicketInfo.submitSeatType[0].second : _(""));
     param.put(_("fromStationTelecode"), sd->submitTicketInfo.fromStationCode);
     param.put(_("toStationTelecode"), sd->submitTicketInfo.toStationCode);
-    param.put(_("leftTicket"), sd->submitTicketInfo.ypDetailInfo);
+    // 网页这边交给浏览器编码一次，服务端解出来是原始 ypInfoDetail；客户端裸拼接不编码，
+    // 于是必须自己补这一次百分号编码，否则服务端拿到的是未解码的 %3D 字面量。
+    param.put(_("leftTicket"), sd->submitTicketInfo.ypDetailInfo.toUtf8().toPercentEncoding());
     param.put(_("purpose_codes"), sd->submitTicketInfo.purposeCodes);
     param.put(_("train_location"), sd->submitTicketInfo.trainLocation);
     param.put(_("_json_att"), _(""));
@@ -244,6 +247,8 @@ bool OrderFlowImpl::confirmSingle()
 
     param.put(_("passengerTicketStr"), sd->submitTicketInfo.passengerTicketInfo);
     param.put(_("oldPassengerStr"), sd->submitTicketInfo.oldPassengerTicketInfo);
+    // 网页这个字段始终存在，没有图形验证码时就是空串；缺字段与空值在服务端不是一回事。
+    param.put(_("randCode"), _(""));
     param.put(_("purpose_codes"), sd->submitTicketInfo.purposeCodes);
     param.put(_("key_check_isChange"), sd->submitTicketInfo.keyCheckIsChange);
     param.put(_("leftTicketStr"), sd->submitTicketInfo.leftTicketStr.toUtf8().toPercentEncoding());
@@ -264,6 +269,31 @@ bool OrderFlowImpl::confirmSingle()
     return true;
 }
 
+void OrderFlowImpl::prepareSubmit(const SubmitTicketDraft &draft)
+{
+    SubmitTicketInfo &info = sessionData.submitTicketInfo;
+
+    info.trainCode = draft.trainCode;
+    info.trainNo = draft.trainNo;
+    info.secretStr = draft.secretStr;
+    info.ypDetailInfo = draft.ypDetailInfo;
+    info.date = draft.date;
+    info.startSTationName = draft.startSTationName;
+    info.endStationName = draft.endStationName;
+    info.fromStationCode = draft.fromStationCode;
+    info.fromStationName = draft.fromStationName;
+    info.toStationCode = draft.toStationCode;
+    info.toStationName = draft.toStationName;
+    info.fromTime = draft.fromTime;
+    info.toTime = draft.toTime;
+    info.travelTime = draft.travelTime;
+    info.submitSeatType = draft.submitSeatType;
+    info.passengerTicketInfo = draft.passengerTicketInfo;
+    info.oldPassengerTicketInfo = draft.oldPassengerTicketInfo;
+    info.bedLevelInfo = draft.bedLevelInfo;
+    info.seatDiscountInfo = draft.seatDiscountInfo;
+}
+
 bool OrderFlowImpl::confirmSingleForQueue()
 {
     QUrl url(QStringLiteral(CONFIRMSINGLEFORQUEUE));
@@ -272,6 +302,8 @@ bool OrderFlowImpl::confirmSingleForQueue()
 
     param.put(_("passengerTicketStr"), sd->submitTicketInfo.passengerTicketInfo);
     param.put(_("oldPassengerStr"), sd->submitTicketInfo.oldPassengerTicketInfo);
+    // 网页这个字段始终存在，没有图形验证码时就是空串；缺字段与空值在服务端不是一回事。
+    param.put(_("randCode"), _(""));
     param.put(_("purpose_codes"), sd->submitTicketInfo.purposeCodes);
     param.put(_("key_check_isChange"), sd->submitTicketInfo.keyCheckIsChange);
     param.put(_("leftTicketStr"), sd->submitTicketInfo.leftTicketStr.toUtf8().toPercentEncoding());

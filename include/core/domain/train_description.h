@@ -14,6 +14,11 @@ QString trainLabel(const QString &trainCode, const QString &fromStation, const Q
 QString trainLabelWithTime(const QString &trainCode, const QString &fromStation, const QString &toStation,
                            const QString &startTime, const QString &arriveTime, const QString &spendTime);
 
+// 拿短标签去"已选车次"列表里做前缀匹配时用的串："G1 (北京南 上海虹桥 "。
+// 列表项是 trainLabelWithTime，短标签少了时刻却多一个右括号，
+// 直接 startsWith 永远落空（预订按钮点了没反应就是这个原因）。
+QString trainLabelMatchPrefix(const QString &trainLabel);
+
 } // namespace core
 
 #endif // CORE_DOMAIN_TRAIN_DESCRIPTION_H

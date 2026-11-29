@@ -80,13 +80,16 @@ void UpgradeManager::prepareUpgrade()
         connect(updatePd, &QProgressDialog::canceled, this, &UpgradeManager::cancelUpgrade);
         downloadFileName = fileNameFromUrl(upgradeUrl);
         updatePd->setLabelText(_("正在下载更新文件%1").arg(downloadFileName));
-        nh->support()->downloadFile(upgradeUrl);
+        NetHelper *net = nh;
+        const QString url = upgradeUrl;
+        net->post([net, url]() { net->support()->downloadFile(url); });
     }
 }
 
 void UpgradeManager::cancelUpgrade()
 {
-    nh->support()->cancelDownload();
+    NetHelper *net = nh;
+    net->post([net]() { net->support()->cancelDownload(); });
 }
 
 void UpgradeManager::downloadProgress(qint64 bytesReceived, qint64 bytesTotal)

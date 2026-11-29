@@ -8,6 +8,7 @@
 #include "core/data/appdata.h"
 #include "12306.h"
 #include <QTimer>
+#include <QThread>
 
 using namespace app;
 
@@ -31,7 +32,17 @@ NetHelper::NetHelper(QObject *parent) : QObject(parent), http_(*this)
     loginClient = new LoginClient(*this);
     payClient = new PayClient(*this);
     supportClient = new SupportClient(*this);
+    connect(&frozenTrain, &FrozenTrain::frozenChanged, events_, &NetEvents::frozenTrainChanged);
     midTrain.setOwner(this);
+}
+
+void NetHelper::post(std::function<void()> fn)
+{
+    if (QThread::currentThread() == thread()) {
+        fn();
+        return;
+    }
+    QMetaObject::invokeMethod(this, std::move(fn), Qt::QueuedConnection);
 }
 
 void NetHelper::logMessage(const QString &message)

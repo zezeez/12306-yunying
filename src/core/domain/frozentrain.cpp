@@ -16,6 +16,7 @@ FrozenTrain::~FrozenTrain()
 void FrozenTrain::addFrozenTrain(const QString &trainDesc, int seconds)
 {
     frozenTrain.insert(trainDesc, seconds);
+    emit frozenChanged(trainDesc, true);
     if (!frozenTimer.isActive()) {
         frozenTimer.start();
     }
@@ -24,6 +25,7 @@ void FrozenTrain::addFrozenTrain(const QString &trainDesc, int seconds)
 void FrozenTrain::removeFrozenTrain(const QString &trainDesc)
 {
     frozenTrain.remove(trainDesc);
+    emit frozenChanged(trainDesc, false);
     if (frozenTrain.isEmpty() && frozenTimer.isActive()) {
         frozenTimer.stop();
     }
@@ -46,6 +48,7 @@ void FrozenTrain::detectFrozenTimeout()
         it.value() = remainSeconds;
         if (remainSeconds <= 0) {
             qDebug() << "remove " << it.key() << " because timeout";
+            emit frozenChanged(it.key(), false);
             it = frozenTrain.erase(it);
         } else {
             it++;

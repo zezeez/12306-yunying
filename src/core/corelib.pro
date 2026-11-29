@@ -17,6 +17,7 @@ SOURCES += \
     orderflow/orderflow.cpp \
     net/request_params.cpp \
     domain/train_description.cpp \
+    domain/station_directory.cpp \
     analysis/analysis.cpp \
     protocol/traininfoparser.cpp \
     data/candidate_end_minutes.cpp \
@@ -34,8 +35,10 @@ HEADERS += \
     ../../include/core/orderflow/flow_context.h \
     ../../include/core/domain/train_fields.h \
     ../../include/core/domain/train_description.h \
+    ../../include/core/domain/station_directory.h \
     ../../include/core/domain/literals.h \
     ../../include/core/domain/data_types.h \
+    ../../include/core/domain/submit_draft.h \
     ../../include/core/domain/seat_codes.h \
     ../../include/core/analysis/selection_context.h \
     ../../include/core/domain/grabselection.h \

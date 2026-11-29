@@ -3,6 +3,8 @@
 
 #include <QMainWindow>
 #include "core/analysis/selection_context.h"
+#include "core/domain/station_directory.h"
+#include "core/domain/passenger.h"
 #include <QTableView>
 #include <QStandardItemModel>
 #include <QDialog>
@@ -188,6 +190,10 @@ public:
 
     // 单例只在构造时取一次，之后一律走成员：调用点短了，替换成注入时也只改这两行。
     NetHelper *m_net;
+    // 会话快照：乘车人由网络层推送、车站目录由站点数据解析，UI 不再读 SessionData。
+    QVector<PassengerInfo> m_passengers;
+    StationDirectory m_stationDir;
+    QSet<QString> m_frozenTrains;
     ConfigData *m_config;
 
     UpgradeManager upgradeMng;  // 版本更新处理器

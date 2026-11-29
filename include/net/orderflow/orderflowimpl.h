@@ -19,6 +19,12 @@ public:
                                   int bedLow, int bedMiddle, int bedHigh);
     void stopTicketFlows();
     void checkUser();
+    // 界面选好车次后的交接点：把一份纯数据交给订单流，界面不再碰 SessionData。
+    void prepareSubmit(const struct SubmitTicketDraft &draft);
+    // 候选座别：界面拼选择上下文时读这一份，不碰 SessionData。
+    const QVector<QChar> &allSeatTypes() const;
+    // 分析过程中发现的新座别：由订单流追加到候选信息，界面只发请求。
+    void addCandidateSeatType(QChar code);
     // 登录失效时由会话域调用：把正在跑的订单流拉回 Idle。
     void handleError();
     void candidateEntry(const struct CandidateDateInfo &dInfo);

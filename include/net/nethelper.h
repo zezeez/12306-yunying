@@ -2,6 +2,7 @@
 #define NETHELPER_H
 
 #include <QObject>
+#include <functional>
 #include <QMap>
 #include <QHash>
 #include <QtNetwork/QNetworkRequest>
@@ -78,6 +79,8 @@ public:
 #endif
     // 跨域事件总线（消息框、统计、连接质量、登录失效、各类提醒）。
     NetEvents *events() const { return events_; }
+    // 把一次网络域操作投递到 NetHelper 所在线程；当前线程已是网络线程时直接执行。
+    void post(std::function<void()> fn);
     // 车站监控（中间站提醒）：界面只通过这个入口配置与启停，不再直接摸数据成员。
     MidTrainQuery &midStationQuery() { return midTrain; }
 

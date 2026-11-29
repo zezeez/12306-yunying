@@ -59,7 +59,7 @@ OrderFlowState OrderFlow::targetOf(OrderFlowState from, OrderEvent event) const
 
 OrderFlowState OrderFlow::state() const
 {
-    return currentState;
+    return static_cast<OrderFlowState>(currentState.load());
 }
 
 void OrderFlow::reset()
@@ -72,7 +72,7 @@ DispatchResult OrderFlow::dispatch(OrderEvent event, FlowContext &context)
     if (event == OrderEvent::None) {
         return DispatchResult::Rejected;
     }
-    const OrderFlowState from = currentState;
+    const OrderFlowState from = static_cast<OrderFlowState>(currentState.load());
     const auto state = transitions.find(from);
     if (state == transitions.end() || state->second.find(event) == state->second.end()) {
         qWarning() << "Rejected order flow event" << static_cast<int>(event)
@@ -164,10 +164,10 @@ bool OrderFlow::setAction(OrderFlowState from, OrderFlowState to, const Action &
 
 bool OrderFlow::isActive() const
 {
-    return currentState != OrderFlowIdle &&
-           currentState != OrderFlowSucceeded &&
-           currentState != OrderFlowFailed &&
-           currentState != OrderFlowCancelled;
+    return currentState.load() != OrderFlowIdle &&
+           currentState.load() != OrderFlowSucceeded &&
+           currentState.load() != OrderFlowFailed &&
+           currentState.load() != OrderFlowCancelled;
 }
 
 CandidateFlow::CandidateFlow()
@@ -236,7 +236,7 @@ CandidateFlowState CandidateFlow::targetOf(CandidateFlowState from, CandidateEve
 
 CandidateFlowState CandidateFlow::state() const
 {
-    return currentState;
+    return static_cast<CandidateFlowState>(currentState.load());
 }
 
 void CandidateFlow::reset()
@@ -249,7 +249,7 @@ DispatchResult CandidateFlow::dispatch(CandidateEvent event, FlowContext &contex
     if (event == CandidateEvent::None) {
         return DispatchResult::Rejected;
     }
-    const CandidateFlowState from = currentState;
+    const CandidateFlowState from = static_cast<CandidateFlowState>(currentState.load());
     const auto state = transitions.find(from);
     if (state == transitions.end() || state->second.find(event) == state->second.end()) {
         qWarning() << "Rejected candidate flow event" << static_cast<int>(event)

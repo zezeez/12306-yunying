@@ -23,8 +23,8 @@ public:
     void delRightItem(QListWidgetItem *item);
     const QList<QListWidgetItem *>findLeftItem(const QString &text, enum Qt::MatchFlag flag);
     const QList<QListWidgetItem *>findRightItem(const QString &text, enum Qt::MatchFlag flag);
-    void moveLeftItemToRight(const QString &text, enum Qt::MatchFlag flag);
-    void moveRightItemToLeft(const QString &text, enum Qt::MatchFlag flag);
+    bool moveLeftItemToRight(const QString &text, enum Qt::MatchFlag flag);
+    bool moveRightItemToLeft(const QString &text, enum Qt::MatchFlag flag);
     void moveCurrentLeftItemToRight();
     void moveCurrentLeftItemToRightAll();
     void moveCurrentRightItemToLeft();

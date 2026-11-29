@@ -1,6 +1,7 @@
 #include "app/ui/dialog/trainnodialog.h"
 #include "core/data/config_keys.h"
 #include "core/data/config_store.h"
+#include "core/domain/train_description.h"
 #include "core/domain/literals.h"
 #include "core/data/appdata.h"
 #include <QWidget>
@@ -289,7 +290,12 @@ void TrainNoDialog::addTrainFinish()
 void TrainNoDialog::addSelectedTrain(const QString &trainInfo)
 {
     if (!trainInfo.isEmpty()) {
-        dListWidget->moveLeftItemToRight(trainInfo + ' ', Qt::MatchStartsWith);
+        // 列表项放的是 trainLabelWithTime（带时刻、末尾括号），而这里收到的是 trainLabel
+        // （不带时刻、括号紧跟站名）。先按原样匹配一次，落空再用去括号前缀匹配，
+        // 否则点"预订"不会报错也不会移动任何一条。
+        if (!dListWidget->moveLeftItemToRight(trainInfo + ' ', Qt::MatchStartsWith)) {
+            dListWidget->moveLeftItemToRight(core::trainLabelMatchPrefix(trainInfo), Qt::MatchStartsWith);
+        }
         selectedTrainSet.insert(trainInfo);
     }
 }
@@ -297,7 +303,9 @@ void TrainNoDialog::addSelectedTrain(const QString &trainInfo)
 void TrainNoDialog::removeSelectedTrain(const QString &trainInfo)
 {
     if (!trainInfo.isEmpty()) {
-        dListWidget->moveRightItemToLeft(trainInfo + ' ', Qt::MatchStartsWith);
+        if (!dListWidget->moveRightItemToLeft(trainInfo + ' ', Qt::MatchStartsWith)) {
+            dListWidget->moveRightItemToLeft(core::trainLabelMatchPrefix(trainInfo), Qt::MatchStartsWith);
+        }
         selectedTrainSet.remove(trainInfo);
     }
 }

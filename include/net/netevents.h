@@ -37,6 +37,8 @@ signals:
     void midStationNotificationRequested(const QString &title, const QString &message,
                                          const QString &icon, const QString &url);
     void candidateDialogCloseRequested();
+    // 冻结车次集合变化：界面据此维护本地集合，不再跨线程读 FrozenTrain。
+    void frozenTrainChanged(const QString &trainDesc, bool frozen);
 #ifdef HAS_CDN
     void cdnAvailabilityUpdated(int count);
 #endif

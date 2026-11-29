@@ -1,0 +1,90 @@
+#include "core/domain/station_directory.h"
+
+namespace {
+// 与线上文本的分段顺序一致：@站名|电报码|全拼|简拼@
+enum StationFieldIndex {
+    ETHREEPINYINCODE = 0,
+    ESTANAME,
+    ESTACODE,
+    EFULLSTAPINYIN,
+    ESIMPLESTAPINYIN,
+    ESTACURRENTCOUNT,
+};
+} // namespace
+
+StationDirectory parseStationDirectory(const QByteArray &nameText)
+{
+    StationDirectory dir;
+
+    int i = 0;
+    const int nameTextSize = nameText.size();
+
+    while (i < nameTextSize && nameText[i] != '@')
+        ++i;
+    if (i == nameTextSize)
+        return dir;
+    ++i;
+
+    QByteArray staName, staCode, staSimplePinYin, staFullPinYin;
+    int sectionIndex = 0;
+
+    for (; i < nameTextSize;) {
+        int j = i + 1;
+        while (j < nameTextSize && nameText[j] != '|' && nameText[j] != '@')
+            ++j;
+
+        if (j < nameTextSize) {
+            if (j > i + 1) {
+                switch (sectionIndex) {
+                case ESTANAME:
+                    staName = nameText.sliced(i + 1, j - (i + 1));
+                    break;
+                case ESTACODE:
+                    staCode = nameText.sliced(i + 1, j - (i + 1));
+                    break;
+                case EFULLSTAPINYIN:
+                    staFullPinYin = nameText.sliced(i + 1, j - (i + 1));
+                    break;
+                case ESIMPLESTAPINYIN:
+                    staSimplePinYin = nameText.sliced(i + 1, j - (i + 1));
+                    break;
+                default:
+                    break;
+                }
+            }
+            sectionIndex++;
+            if (nameText[j] == '@') {
+                if (!staName.isEmpty() && !staCode.isEmpty() && !staFullPinYin.isEmpty() &&
+                    !staSimplePinYin.isEmpty()) {
+                    StationEntry entry;
+                    entry.name = staName;
+                    entry.code = staCode;
+                    entry.fullPinYin = staFullPinYin;
+                    entry.simplePinYin = staSimplePinYin;
+                    dir.codeByName.insert(QString::fromUtf8(staName), QString::fromUtf8(staCode));
+                    dir.entries.append(entry);
+                }
+                sectionIndex = 0;
+                staName.clear();
+                staCode.clear();
+                staFullPinYin.clear();
+                staSimplePinYin.clear();
+            }
+        }
+        i = j;
+    }
+
+    // 文本末尾没有闭合的 '@' 时，最后一段仍可能是完整记录
+    if (!staName.isEmpty() && !staCode.isEmpty() && !staFullPinYin.isEmpty() &&
+        !staSimplePinYin.isEmpty()) {
+        StationEntry entry;
+        entry.name = staName;
+        entry.code = staCode;
+        entry.fullPinYin = staFullPinYin;
+        entry.simplePinYin = staSimplePinYin;
+        dir.codeByName.insert(QString::fromUtf8(staName), QString::fromUtf8(staCode));
+        dir.entries.append(entry);
+    }
+
+    return dir;
+}

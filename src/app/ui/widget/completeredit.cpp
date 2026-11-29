@@ -1,5 +1,6 @@
 #include "app/ui/widget/completeedit.h"
 #include "core/domain/literals.h"
+#include "core/domain/station_directory.h"
 #include <QAbstractItemView>
 #include <QKeyEvent>
 #include <QDebug>
@@ -117,72 +118,16 @@ InputCompleter &InputCompleter::operator=(const InputCompleter &other)
     return *this;
 }
 
-void InputCompleter::setStationData(const QByteArray &nameText)
+void InputCompleter::setStationData(const StationDirectory &dir)
 {
-    int i, j;
-    int nameTextSize = nameText.size();
-    int sectionIndex = 0;
-    QByteArray staName, staCode, staSimplePinYin, staFullPinYin;
-    if (!sessionData)
-        return;
+    d = InputCompleterData();
 
-    i = 0;
-    while (i < nameTextSize && nameText[i] != '@') {
-        ++i;
-    }
-    if (i == nameTextSize)
-        return;
-    // skip '@' char
-    ++i;
-    for (; i < nameTextSize; i = j) {
-        for (j = i + 1; j < nameTextSize && nameText[j] != '|' && nameText[j] != '@'; j++) {
-
-        }
-        if (j < nameTextSize) {
-            if (j > i + 1) {
-                switch (sectionIndex) {
-                case ESTANAME:
-                    staName = nameText.sliced(i + 1, j - (i + 1));
-                    break;
-                case ESTACODE:
-                    staCode = nameText.sliced(i + 1, j - (i + 1));
-                    break;
-                case EFULLSTAPINYIN:
-                    staFullPinYin = nameText.sliced(i + 1, j - (i + 1));
-                    break;
-                case ESIMPLESTAPINYIN:
-                    staSimplePinYin = nameText.sliced(i + 1, j - (i + 1));
-                    break;
-                default:
-                    break;
-                }
-            }
-            sectionIndex++;
-            if (nameText[j] == '@') {
-                if (!staName.isEmpty() && !staCode.isEmpty() &&
-                    !staFullPinYin.isEmpty() && !staSimplePinYin.isEmpty() &&
-                    !staCode.isEmpty()) {
-                    d.addStationName(staName, staFullPinYin);
-                    d.addStationFullPinYin(staName, staFullPinYin);
-                    d.addStationSimplePinYin(staName, staSimplePinYin, staFullPinYin);
-                    sessionData->setStationCode(staName, staCode);
-                }
-                sectionIndex = 0;
-                staName.clear();
-                staFullPinYin.clear();
-                staSimplePinYin.clear();
-            }
-        }
-    }
-    if (!staName.isEmpty() && !staCode.isEmpty() &&
-        !staFullPinYin.isEmpty() && !staSimplePinYin.isEmpty()) {
-        d.addStationName(staName, staFullPinYin);
-        d.addStationFullPinYin(staName, staFullPinYin);
-        d.addStationSimplePinYin(staName, staSimplePinYin, staFullPinYin);
-        sessionData->setStationCode(staName, staCode);
+    for (const StationEntry &station : dir.entries) {
+        d.addStationName(station.name, station.fullPinYin);
+        d.addStationFullPinYin(station.name, station.fullPinYin);
+        d.addStationSimplePinYin(station.name, station.simplePinYin, station.fullPinYin);
     }
 }
-
 
 
 void InputCompleter::metaFilter(const QByteArray &word,
@@ -303,13 +248,6 @@ CompleteEdit::~CompleteEdit()
 {
 }
 
-void CompleteEdit::setSessionData(SessionData *sd)
-{
-    pendingSessionData = sd;
-    if (c)
-        c->setSessionData(sd);
-}
-
 void CompleteEdit::setCompleter(InputCompleter *completer)
 {
     if (c) {
@@ -318,8 +256,6 @@ void CompleteEdit::setCompleter(InputCompleter *completer)
     }
 
     c = completer;
-    if (c && pendingSessionData)
-        c->setSessionData(pendingSessionData);
 
     if (!c)
         return;

@@ -15,6 +15,9 @@ public:
     void removeFrozenTrain(const QString &trainDesc);
     bool queryTrainIsFrozen(const QString &trainDesc);
     void detectFrozenTimeout();
+
+signals:
+    void frozenChanged(const QString &trainDesc, bool frozen);
 private:
     QMap<QString, int> frozenTrain;
     QTimer frozenTimer;

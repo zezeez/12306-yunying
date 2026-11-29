@@ -91,7 +91,8 @@ void PassengerDialog::setUp()
 
 void PassengerDialog::refreshPassengerInfo()
 {
-    nh->query()->getPassengerInfo();
+    NetHelper *net = nh;
+    net->post([net]() { net->query()->getPassengerInfo(); });
 }
 
 void PassengerDialog::updateSelectedTips(int leftCount, int rightCount)

@@ -13,7 +13,6 @@ SellTimeQueryDialog::SellTimeQueryDialog(NetHelper *nh, QWidget *parent) :
     QHBoxLayout *hlayout = new QHBoxLayout;
     QLabel *la = new QLabel(tr("起售车站: "));
     queryStaLe = new CompleteEdit(this);
-    queryStaLe->setSessionData(&nh->sessionData());
     QPushButton *pb = new QPushButton(tr("查询"));
     msgLabel = new QLabel;
     msgLabel->setStyleSheet(_("color: red"));
@@ -41,6 +40,11 @@ void SellTimeQueryDialog::setup()
 
 }
 
+void SellTimeQueryDialog::setStationCodeResolver(std::function<QString(const QString &)> resolver)
+{
+    stationCodeResolver = std::move(resolver);
+}
+
 QString SellTimeQueryDialog::getInputStaCode()
 {
     QString staCode;
@@ -49,8 +53,7 @@ QString SellTimeQueryDialog::getInputStaCode()
         msgLabel->setText(_("请先输入起售车站"));
         return staCode;
     }
-    SessionData *sessionData = &nh->sessionData();
-    staCode = sessionData->getStaCode()->value(staName);
+    staCode = stationCodeResolver ? stationCodeResolver(staName) : QString();
     if (staCode.isEmpty()) {
         msgLabel->setText(_("该站点不存在，请更换站点后再试"));
         return staCode;
@@ -67,7 +70,9 @@ void SellTimeQueryDialog::queryScName()
     if (staCode.isEmpty()) {
         return;
     }
-    nh->query()->queryScName(staCode);
+    const QString code = staCode;
+    NetHelper *net = nh;
+    net->post([net, code]() { net->query()->queryScName(code); });
 }
 
 void SellTimeQueryDialog::queryScNameReply(QVariantMap &varMap)
@@ -89,7 +94,8 @@ void SellTimeQueryDialog::queryScNameReply(QVariantMap &varMap)
 
 void SellTimeQueryDialog::queryAllCacheSaleTime()
 {
-    nh->query()->queryAllCacheSaleTime();
+    NetHelper *net = nh;
+    net->post([net]() { net->query()->queryAllCacheSaleTime(); });
 }
 
 void SellTimeQueryDialog::queryAllCacheSaleTimeReply(QVariantMap &varMap)
@@ -142,7 +148,9 @@ void SellTimeQueryDialog::queryLcTime()
     } else {
         date = QDate::currentDate().toString(_("yyyyMMdd"));
     }
-    nh->query()->queryLcTime(staCode, date);
+    const QString code = staCode;
+    NetHelper *net = nh;
+    net->post([net, code, date]() { net->query()->queryLcTime(code, date); });
 }
 
 void SellTimeQueryDialog::queryLcTimeReply(QVariantMap &varMap)

@@ -178,6 +178,10 @@ void QueryTicket::getPassengerInfo()
     QUrl url(QStringLiteral(GETPASSENGERINFODTOS));
     ReqParam param;
     param.put(_("_json_att"), _(""));
+    // 与网页一致：拿到下单 token 后，取乘车人要带它；未下单前网页不带这个字段。
+    if (!sessionData.submitTicketInfo.repeatSubmitToken.isEmpty()) {
+        param.put(_("REPEAT_SUBMIT_TOKEN"), sessionData.submitTicketInfo.repeatSubmitToken);
+    }
 
     owner.http().post(url, param, [this](QNetworkReply *reply_) { getPassengerInfoReply(reply_); });
 }
@@ -252,6 +256,7 @@ void QueryTicket::getPassengerInfoReply(QNetworkReply *reply)
             }
         }
     }
+    emit passengersSnapshotReady(sessionData.passenger);
     emit passengerListsUpdated(selectedPassengerItems, unselectedPassengerItems);
     QString message = data[QStringLiteral("notify_for_gat")].toString();
     if (!message.isEmpty()) {
@@ -313,4 +318,21 @@ void QueryTicket::queryLcTimeReply(QNetworkReply *reply)
         return;
     }
     emit lcTimeDataReceived(varMap);
+}
+
+void QueryTicket::installStationDirectory(const StationDirectory &dir)
+{
+    for (const StationEntry &entry : dir.entries) {
+        sessionData.setStationCode(entry.name, entry.code);
+    }
+}
+
+QString QueryTicket::stationCode(const QString &stationName) const
+{
+    return sessionData.staCode.value(stationName);
+}
+
+const QVector<PassengerInfo> &QueryTicket::passengers() const
+{
+    return sessionData.passenger;
 }
