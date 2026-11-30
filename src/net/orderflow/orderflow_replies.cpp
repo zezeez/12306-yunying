@@ -197,7 +197,8 @@ app::OrderEvent OrderFlowImpl::processInitDcReply(QNetworkReply *reply)
         if (tokenEndPos != -1) {
             sd->submitTicketInfo.repeatSubmitToken = text.sliced(tokenPos + tokenRemaind.length(),
                                                                  tokenEndPos - (tokenPos + tokenRemaind.length()));
-            qDebug() << sd->submitTicketInfo.repeatSubmitToken;
+            // token 可以重放提交，不进日志。
+            qDebug() << "repeatSubmitToken received, length" << sd->submitTicketInfo.repeatSubmitToken.size();
         }
     }
 

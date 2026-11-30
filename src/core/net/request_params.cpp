@@ -27,6 +27,17 @@ void core::RequestParams::finish()
     }
 }
 
+QStringList core::RequestParams::keys() const
+{
+    QStringList result;
+    const QStringList pairs = data.split(QLatin1Char('&'), Qt::SkipEmptyParts);
+    for (const QString &pair : pairs) {
+        const int eq = pair.indexOf(QLatin1Char('='));
+        result.append(eq >= 0 ? pair.left(eq) : pair);
+    }
+    return result;
+}
+
 bool core::RequestParams::isEmpty() const
 {
     return data.isEmpty();

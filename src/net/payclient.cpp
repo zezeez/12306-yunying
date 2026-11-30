@@ -201,10 +201,9 @@ void PayClient::payGateway()
     param.put(_("appId"), payForm[_("appId")].toString());
     param.put(_("transType"), payForm[_("transType")].toString());
 
-    qDebug() << __FUNCTION__;
+    qDebug() << __FUNCTION__ << _("请求参数：") << param.keys();
 
     owner.http().anyPost(QUrl(epayUrl), param, [this](QNetworkReply *reply_) { payGatewayReply(reply_); });
-    qDebug() << param.get();
 }
 
 void PayClient::payGatewayReply(QNetworkReply *reply)

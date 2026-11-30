@@ -350,7 +350,9 @@ int HttpTransport::replyIsOk(QNetworkReply *reply, QVariantMap &varMap)
         if (error.error != QJsonParseError::NoError || jsonDoc.isNull()) {
             owner.logMessage(QStringLiteral("服务器返回数据JSON解析错误，错误位置：%1，错误码：%2，错误描述：%3")
                                 .arg(error.offset).arg(error.error).arg(error.errorString()));
-            qDebug() << content;
+            // 响应体里可能带 passenger_id_no 这类证件号，只记长度，不落原文。
+            qDebug() << QStringLiteral("JSON 解析失败的响应体 %1 字节，已省略")
+                            .arg(content.size());
             owner.netStatInc(EBADREPLY);
             return -1;
         }

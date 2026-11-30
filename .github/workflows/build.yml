@@ -83,6 +83,16 @@ jobs:
       shell: bash
       run: python3 scripts/check_layers.py
 
+    - name: Sensitive log check (Windows)
+      if: runner.os == 'Windows'
+      shell: bash
+      run: python scripts/check_redaction.py
+
+    - name: Sensitive log check (Unix)
+      if: runner.os != 'Windows'
+      shell: bash
+      run: python3 scripts/check_redaction.py
+
     - name: Run unit tests on Windows
       if: runner.os == 'Windows'
       run: nmake check

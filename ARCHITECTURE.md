@@ -825,3 +825,19 @@ FlowContext 键常量化与 P2 清理：
 - 新增 `tests/sm4`（29 个用例）。本机 MinGW 13.1 不带 ASan 运行时，未能在 sanitizer 下跑；
   用例覆盖了报告里列出的四类非法输入。
 - 验证：构建零告警，8 个套件 127 个用例全绿，`yuny.exe` 启动正常。
+
+第二十批：日志里不再出现证件号
+
+- 审查发现两处泄露：`orderflow_requests.cpp` 的候补确认在 `qDebug() << param.get()`
+  里打印整串请求体（含 `passengerInfo` 的证件号），`httptransport.cpp` 在 JSON 解析失败时
+  打印整个响应体（取乘车人接口的响应带 `passenger_id_no`）。release 构建同样输出到 stderr。
+- `RequestParams` 新增 `keys()`：按 `put()` 顺序返回参数名。请求日志统一改成
+  `qDebug() << __FUNCTION__ << "请求参数：" << param.keys()`，只暴露参数名不暴露值。
+  改了候补确认、人脸核验、支付网关三处；`tests/request_params` 加两个用例覆盖 `keys()`
+  在 `finish()` 前后的行为。
+- JSON 解析失败时只记录字节数，不再落原文；`repeatSubmitToken` 只记录长度（该 token 可以
+  重放提交）；设置页两处微信通知返回的 `varMap` 改成 `varMap.keys()`。
+- 新增 `scripts/check_redaction.py`：扫描 `src/`、`lib/` 下的 `qDebug()` 语句，出现
+  `param.get()`、`content`、`varMap` 这类整体转储就失败。已接入 `build.yml`（Windows/Unix
+  两个分支），当前 129 个用例、153 个文件通过。
+- 验证：构建零告警，8 个套件 129 个用例全绿，`yuny.exe` 启动正常。

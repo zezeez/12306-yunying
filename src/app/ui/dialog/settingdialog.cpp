@@ -1312,7 +1312,7 @@ void SettingDialog::sendWxNotify(const QString &msg)
 
 void SettingDialog::sendWxNotifyReply(QVariantMap &varMap)
 {
-    qDebug() << varMap;
+    qDebug() << "wx notify reply keys" << varMap.keys();
     QVariantMap data = varMap[_("data")].toMap();
     int errNum = data[_("errno")].toInt();
     if (errNum != 0) {
@@ -1351,7 +1351,7 @@ void SettingDialog::queryWxNotifyStatus()
 
 void SettingDialog::queryWxNotifyStatusReply(QVariantMap &varMap)
 {
-    qDebug() << varMap;
+    qDebug() << "wx notify status keys" << varMap.keys();
     QVariantMap data = varMap[_("data")].toMap();
     int errNum = data[_("errno")].toInt();
     if (errNum != 0) {
