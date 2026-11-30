@@ -348,8 +348,11 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   选中项快照、支付页打开、冻结车次等。
   第八批把表格视图收进 `app::TrainTableController`（`include/app/ui/widget/traintablecontroller.h`）：
   `QTableView`/`QStandardItemModel`、备注按钮代理、右键菜单、余票/票价切换、增开列车时间判定
-  都在控制器里，主窗口只把 `view()` 放进布局，`MainWindow` 降到 875 行。剩余的是登录/更新/窗口
-  编排本身，以及把查询结果从 `QVariantMap` 改成协议类型。
+  都在控制器里，主窗口只把 `view()` 放进布局，`MainWindow` 降到 875 行。第十批把版本更新
+  （`app::UpdateFlow`）、停靠站查询（`app::StopStationFlow`）与登录态（`app::SessionFlow`）
+  各自收进一个流程对象：登录页改为 `SessionFlow` 持有，`UpgradeManager` 不再挂在主窗口上；
+  `MainWindow` 到 649 行。剩余的是窗口/菜单编排本身，以及把查询结果从 `QVariantMap`
+  改成协议类型。
 - `lib/` 仍编在 app 工程里、没有独立的 qmake 目标；`lib/ntp` 已改为发信号/写 `LogBus`，
   不再 include `mainwindow.h`，`lib/dns`、`lib/smtp` 的 UI 依赖尚未清理。
 
@@ -640,3 +643,20 @@ FlowContext 键常量化与 P2 清理：
   增开列车时间判定；`MainWindow` 1066 → 875 行，删除 10 个控件成员与 10 个成员函数。
 - `.pro` 里的中文注释改为英文：Windows 版 qmake 无法解析含非 ASCII 的 UTF-8 工程文件，
   会把工程当空工程处理；改完后 Windows 可直接 `qmake` 仓库，不再需要转 GBK。
+
+流程对象化（第十批：UpdateFlow / StopStationFlow / SessionFlow）：
+
+- 新增 `app::UpdateFlow`（`include/app/ui/widget/updateflow.h`）：持有 `UpgradeManager`，
+  解析 `/support` 的 `status/verInfo`、拼版本说明对话框、用户确认后准备下载；主窗口只连
+  `SupportClient::updateInfoReceived` 一条线，`UpgradeManager` 成员与两个成员函数随之删除。
+- 新增 `app::StopStationFlow`（`include/app/ui/widget/stopstationflow.h`）：从表格选中行取
+  车次/出发/到达（`UserRole` 三字码）与出行日期，异步请求后把结果排成弹窗表格；主窗口只保留
+  “右键菜单 → `querySelected()`”与“结果 → `show()`”两条连线，`queryStopStionArgs` 成员删除。
+- 新增 `app::SessionFlow`（`include/app/ui/widget/sessionflow.h`）：持有 `LoginDialog`，
+  接管登录成功/失效/注销与 `mainWindowShowRequested`，登录按钮状态与状态栏文案改用
+  `loginStateChanged(bool)` / `statusMessage(QString)` 信号；“抢票中注销要确认”通过注入的
+  判定函数判断，流程本身不认识抓票控制器。
+- `MainWindow` 875 → 649 行，删除 8 个成员函数与 `loginDialog`、`UpgradeManager` 两个成员；
+  `connectNetHelperEvents()` 里登录相关 4 条连接一起下沉，主窗口只剩跨组件编排。
+- 验证：本机 Qt 6.6.2 + MinGW 构建零告警，7 个套件 97 个用例全绿，`yuny.exe` 启动正常。
+

@@ -4,6 +4,9 @@
 #include "app/ui/widget/querypresenter.h"
 #include "app/ui/widget/selectionpanel.h"
 #include "app/ui/widget/traintablecontroller.h"
+#include "app/ui/widget/updateflow.h"
+#include "app/ui/widget/stopstationflow.h"
+#include "app/ui/widget/sessionflow.h"
 #include "app/ui/widget/grabcontroller.h"
 #include "app/ui/widget/musiccontroller.h"
 #include "app/ui/dialog/passengerdialog.h"
@@ -78,8 +81,7 @@ MainWindow::MainWindow(NetHelper *nh, QWidget *parent) :
     QMainWindow(parent),
     ui(new Ui::MainWindow),
     m_net(nh),
-    m_config(&AppConfig::instance().data()),
-    upgradeMng(nh)
+    m_config(&AppConfig::instance().data())
 {
     ui->setupUi(this);
 
@@ -112,8 +114,9 @@ MainWindow::MainWindow(NetHelper *nh, QWidget *parent) :
     // 表格视图、模型、代理与右键菜单都归 TrainTableController，主窗口只摆放视图。
     m_selection = new SelectionPanel(m_net, this, this);
     m_table = new app::TrainTableController(m_selection, m_config, this);
+    m_stopStations = new app::StopStationFlow(m_net, m_config, m_table, this, this);
     connect(m_table, &app::TrainTableController::stopStationRequested,
-            this, &MainWindow::queryTrainStopStation);
+            m_stopStations, &app::StopStationFlow::querySelected);
     QHBoxLayout *hLayout2 = new QHBoxLayout;
     hLayout2->setSpacing(10);
     hLayout2->addWidget(m_table->view());
@@ -136,8 +139,6 @@ MainWindow::MainWindow(NetHelper *nh, QWidget *parent) :
                     updateTableView(allTrain, stationMap);
                 });
             });
-    // 以主窗口为父对象，关闭主窗口时一起销毁；此前无父对象，析构里也不删，属于泄漏。
-    loginDialog = new LoginDialog(m_net, this);
     selltimeDialog = new SellTimeQueryDialog(m_net, this);
     selltimeDialog->setStationCodeResolver([this](const QString &name) {
         return m_stationDir.codeByName.value(name);
@@ -154,9 +155,19 @@ MainWindow::MainWindow(NetHelper *nh, QWidget *parent) :
 
     m_presenter->setRequeryMidStation(true);
 
+    m_update = new app::UpdateFlow(m_net, this, this);
+    // 登录态与登录页切换：网络信号、二维码/账密页、登录/注销后的界面切换都在这里。
+    m_session = new app::SessionFlow(m_net, this, this);
+    m_session->setGrabActiveChecker([this]() { return m_grab != nullptr && m_grab->isGrabbing(); });
+    connect(m_session, &app::SessionFlow::loginStateChanged, this, [this](bool isLogin) {
+        m_statusPanel->setLoginState(isLogin);
+    });
+    connect(m_session, &app::SessionFlow::statusMessage, this, [this](const QString &message) {
+        statusBar()->showMessage(message);
+    });
     m_statusPanel = new StatusBarPanel(statusBar(), this);
-    connect(m_statusPanel, &StatusBarPanel::loginRequested, this, &MainWindow::showLoginDialog);
-    connect(m_statusPanel, &StatusBarPanel::logoutRequested, this, &MainWindow::logout);
+    connect(m_statusPanel, &StatusBarPanel::loginRequested, m_session, &app::SessionFlow::showLogin);
+    connect(m_statusPanel, &StatusBarPanel::logoutRequested, m_session, &app::SessionFlow::logout);
 
     createDockWidget();
 
@@ -222,7 +233,7 @@ void MainWindow::connectDialogSignals()
 void MainWindow::setUp()
 {
     m_selection->setUp();
-    loginDialog->setUp();
+    m_session->setUp();
     selltimeDialog->setup();
     selltimeDialog->setQueryText((*m_config).userConfig.staFromName);
 }
@@ -232,10 +243,8 @@ void MainWindow::connectNetHelperEvents()
     NetHelper *network = m_net;
     // 各组件自己的网络信号各自接线，主窗口只保留跨组件编排所需的连接。
     m_logDock->wireLogBus(network->logBus());
-    loginDialog->wireNetEvents();
     selltimeDialog->wireNetEvents();
     settingDialog->wireNetEvents();
-    upgradeMng.wireNetEvents();
     connect(network->events(), &NetEvents::statisticsUpdated, this, [this](const QVector<int> &values) {
         QVector<int> copy = values;
         statChart->update(copy);
@@ -244,18 +253,10 @@ void MainWindow::connectNetHelperEvents()
             delayChart, &LineChartView::update, Qt::QueuedConnection);
     connect(network->events(), &NetEvents::networkQualityUpdated,
             this, &MainWindow::updateNetQualityStatus, Qt::QueuedConnection);
-    connect((network)->login(), &LoginClient::loginSucceeded,
-            this, &MainWindow::uamLogined, Qt::QueuedConnection);
-    connect(network->events(), &NetEvents::loginExpired,
-            this, &MainWindow::uamNotLogined, Qt::QueuedConnection);
-    connect((network)->login(), &LoginClient::logoutSucceeded,
-            this, &MainWindow::logoutSuccess, Qt::QueuedConnection);
 #ifdef HAS_CDN
     connect(network->events(), &NetEvents::cdnAvailabilityUpdated,
             this, &MainWindow::updateAvaliableCdnNum, Qt::QueuedConnection);
 #endif
-    connect((network)->login(), &LoginClient::mainWindowShowRequested,
-            this, &MainWindow::showMainWindow, Qt::QueuedConnection);
     connect(network->events(), &NetEvents::statusMessageRequested,
             this, &MainWindow::showStatusBarMessage, Qt::QueuedConnection);
     connect(network->events(), &NetEvents::stationNamesReceived, this, [this](const QByteArray &data) {
@@ -265,10 +266,8 @@ void MainWindow::connectNetHelperEvents()
     }, Qt::QueuedConnection);
     connect((network)->query(), &QueryTicket::ticketDataReceived, m_presenter,
             &app::QueryPresenter::onTicketData, Qt::QueuedConnection);
-    connect((network)->query(), &QueryTicket::stopStationDataReceived, this, [this](const QVariantMap &data) {
-        QVariantMap copy = data;
-        processStopStationReply(copy);
-    }, Qt::QueuedConnection);
+    connect((network)->query(), &QueryTicket::stopStationDataReceived,
+            m_stopStations, &app::StopStationFlow::show, Qt::QueuedConnection);
     connect((network)->events(), &NetEvents::frozenTrainChanged, this,
             [this](const QString &trainDesc, bool frozen) {
                 if (frozen) {
@@ -304,12 +303,7 @@ void MainWindow::connectNetHelperEvents()
     connect(network->events(), &NetEvents::midStationNotificationRequested,
             notifyMng, &NotifyManager::notify, Qt::QueuedConnection);
     connect((network)->support(), &SupportClient::updateInfoReceived,
-            this, &MainWindow::checkUpdateReply, Qt::QueuedConnection);
-}
-
-void MainWindow::updateLoginButtonStatus(bool isLogin)
-{
-    m_statusPanel->setLoginState(isLogin);
+            m_update, &app::UpdateFlow::showUpdateInfo, Qt::QueuedConnection);
 }
 
 void MainWindow::updateLatencyChart(int d)
@@ -436,37 +430,9 @@ void MainWindow::syncTime()
     }
 }
 
-void MainWindow::uamLogined()
-{
-    statusBar()->showMessage(QStringLiteral("当前状态：已登陆"));
-    showMainWindow();
-    updateLoginButtonStatus(true);
-}
 
-void MainWindow::uamNotLogined()
-{
-    statusBar()->showMessage(QStringLiteral("当前状态：未登陆"));
-    showLoginDialog();
-    updateLoginButtonStatus(false);
-}
 
-void MainWindow::logout()
-{
-    if (m_grab->isGrabbing()) {
-        QMessageBox::StandardButton clicked = QMessageBox::warning(this, tr("确认注销吗？"),
-            _("当前正处于抢票模式，注销后将无法抢票！"), QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
-        if (clicked == QMessageBox::No)
-            return;
-    }
-    NetHelper *net = m_net;
-    net->post([net]() { net->login()->logout(); });
-}
 
-void MainWindow::logoutSuccess()
-{
-    showLoginDialog();
-    updateLoginButtonStatus(false);
-}
 
 
 void MainWindow::updateTableView(QVector<QStringList> allTrain, QVariantMap stationMap)
@@ -558,105 +524,6 @@ void MainWindow::queryTicket()
     }
 }
 
-void MainWindow::queryTrainStopStation()
-{
-    QItemSelectionModel *modelSelection = m_table->view()->selectionModel();
-    QModelIndexList indexList= modelSelection->selectedRows();
-    QList<int> columns = {
-        ETRAINNOCOL,
-        EFROMSTATIONCOL,
-        ETOSTATIONCOL
-    };
-    QList<QString> args;
-
-    if (!indexList.isEmpty()) {
-        const QStandardItemModel *itemModel;
-        const QStandardItem *item;
-        for (auto &col : columns) {
-            itemModel = dynamic_cast<const QStandardItemModel *>(indexList[0].model());
-            item = dynamic_cast<const QStandardItem *>(itemModel->item(indexList[0].row(), col));
-            QString data = item->data(Qt::UserRole).toString();
-            if (!data.isEmpty()) {
-                args.push_back(data);
-            }
-        }
-
-        if (args.size() == columns.size()) {
-            if (!(*m_config).getUserConfig().tourDate.isEmpty()) {
-                args.push_back((*m_config).getUserConfig().tourDate);
-                NetHelper *net = m_net;
-                net->post([net, args]() { net->query()->queryTrainStopStation(args, EQUERYSTOPSTATIONSHOW); });
-            }
-        }
-    }
-}
-
-void MainWindow::processStopStationReply(QVariantMap &data)
-{
-    QVariantMap data1 = data[_("data")].toMap();
-    if (!data.isEmpty()) {
-        QStringList headers = {
-            _("站序"),
-            _("站名"),
-            _("到站时间"),
-            _("出站时间"),
-            _("停靠时间")
-        };
-        QStringList columnsData = {
-                               _("station_no"),
-            _("station_name"),
-            _("arrive_time"),
-            _("start_time"),
-            _("stopover_time")
-        };
-        QString disp;
-        QVariantList data2 = data1[_("data")].toList();
-        QTableWidget *tw = new QTableWidget(data2.length(), headers.size());
-        tw->setHorizontalHeaderLabels(headers);
-        tw->setSelectionMode(QAbstractItemView::NoSelection);
-        tw->setEditTriggers(QAbstractItemView::NoEditTriggers);
-
-        for (int i = 0; i < data2.length(); i++) {
-            QVariantMap data3 = data2[i].toMap();
-            QString s;
-            if (i == 0) {
-                s = data3[_("station_train_code")].toString();
-                disp += s + _("  ");
-                s = data3[_("start_station_name")].toString();
-                disp += s + _("->");
-                s = data3[_("end_station_name")].toString();
-                disp += s + _("  ");
-                s = data3[_("train_class_name")].toString();
-                disp += s.isEmpty() ? _("  ") : s + _("  ");
-                s = data3[_("service_type")].toString();
-                disp += s == '0' ? _("无空调") : _("有空调");
-            }
-            int j = 0;
-            for (auto &column : columnsData) {
-                s = data3[column].toString();
-                QTableWidgetItem *item = new QTableWidgetItem(s);
-                item->setToolTip(s);
-                tw->setItem(i, j, item);
-                j++;
-            }
-        }
-        QDialog m(this);
-        QLabel l(disp);
-        QVBoxLayout vlayout;
-        if (tw->rowCount()) {
-            tw->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
-            //tw->resizeColumnsToContents();
-            vlayout.addWidget(&l);
-            vlayout.addWidget(tw);
-            m.setLayout(&vlayout);
-            m.setWindowTitle(_("停靠站信息"));
-            m.resize(350, 250);
-            m.exec();
-        }
-        delete tw;
-    }
-}
-
 bool MainWindow::isTicketFlowBusy() const
 {
     return m_net->orderFlowService()->isBusy();
@@ -672,23 +539,8 @@ void MainWindow::switchTicketShowType()
     }
 }
 
-void MainWindow::resetLoginDialog()
-{
-    loginDialog->reset();
-}
 
-void MainWindow::showLoginDialog()
-{
-    resetLoginDialog();
-    //hide();
-    loginDialog->show();
-}
 
-void MainWindow::showMainWindow()
-{
-    loginDialog->hide();
-    //show();
-}
 
 #ifdef HAS_CDN
 void MainWindow::updateAvaliableCdnNum(int num)
@@ -704,84 +556,6 @@ void MainWindow::getCdn()
     }
 }
 #endif
-
-void MainWindow::checkUpdateReply(const QVariantMap &varMap)
-{
-    // status = 0 不需要更新
-    // status = 1 需要更新
-    // status = 2 错误
-    int status = varMap[_("status")].toInt();
-    QString msg;
-    //QString url;
-    QVariantMap verInfo;
-    //QMessageBox::StandardButton button;
-    QLabel *msgLabel;
-    QScrollArea *scrollArea;
-    QDialog dialog;
-    QVBoxLayout vlayout;
-    QHBoxLayout hlayout;
-    QPushButton yes(tr("是")), no(tr("否"));
-
-    switch (status) {
-    case 0:
-        break;
-    case 1:
-        verInfo = varMap[_("verInfo")].toMap();
-        upgradeMng.setNewVersion(verInfo[_("version")].toString());
-        upgradeMng.setUpgradeUrl(verInfo[_("downloadUrl")].toString());
-        msg += _("新版本可用，是否更新？\n");
-        msg += _("新版本：\n") + verInfo[_("version")].toString() + _("\n");
-        msg += _("当前版本：\n") + _(THISVERSION) + _("\n\n");
-        msg += _("更新日志：\n") + verInfo[_("changeLog")].toString() + _("\n");
-        msgLabel = new QLabel;
-        msgLabel->setText(msg);
-        msgLabel->setMargin(10);
-        scrollArea = new QScrollArea;
-        scrollArea->setWidget(msgLabel);
-        vlayout.addWidget(scrollArea);
-        connect(&yes, &QPushButton::clicked, this, [&dialog, this]() {
-            dialog.close();
-            confirmUpdate();
-        });
-        connect(&no, &QPushButton::clicked, &dialog, [&dialog]() {
-            dialog.close();
-        });
-        hlayout.addStretch();
-        hlayout.addWidget(&yes);
-        hlayout.addWidget(&no);
-        hlayout.addStretch();
-        vlayout.addLayout(&hlayout);
-        dialog.setLayout(&vlayout);
-        dialog.setStyleSheet("QDialog { background-color: #EEE9E9; }"
-                             "QLabel { background-color: #F5F5F5; } "
-                             "QScrollArea { background-color: #F5F5F5; }");
-        dialog.resize(300, 300);
-        dialog.exec();
-
-        // msgLabel would be destroyed when destroying scrollArea
-        delete scrollArea;
-
-        /*button = QMessageBox::information(this, _("版本更新"), msg, QMessageBox::Yes | QMessageBox::No);
-        if (button == QMessageBox::Yes) {
-            url = verInfo[_("downloadUrl")].toString();
-            QDesktopServices::openUrl(QUrl(url));
-        }*/
-        break;
-    case 2:
-        msg = varMap[_("msg")].toString();
-        if (!msg.isEmpty()) {
-             QMessageBox::warning(this, _("更新失败"), msg);
-        }
-        break;
-    default:
-        break;
-    }
-}
-
-void MainWindow::confirmUpdate()
-{
-    upgradeMng.prepareUpgrade();
-}
 
 void MainWindow::resizeEvent(QResizeEvent *event)
 {

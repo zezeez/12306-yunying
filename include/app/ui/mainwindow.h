@@ -20,12 +20,10 @@
 #include <QDateEdit>
 #include <QProgressDialog>
 #include "app/ui/dialog/settingdialog.h"
-#include "app/ui/dialog/logindialog.h"
 #include "chart/barchart.h"
 #include "chart/linechart.h"
 #include "lib/ntp/include/ntp.h"
 #include "app/ui/dialog/selltimequerydialog.h"
-#include "app/upgrademanager.h"
 #include "app/ui/widget/completeedit.h"
 #include "lib/qt-notify/notifymanager.h"
 
@@ -44,6 +42,9 @@ class QueryPanel;
 class TrainTableWidget;
 class QueryPresenter;
 class TrainTableController;
+class UpdateFlow;
+class StopStationFlow;
+class SessionFlow;
 }
 
 namespace Ui {
@@ -76,15 +77,9 @@ public:
     void createDockWidget();
     void restoreQueryConditionUi();
     void syncTime();
-    void uamLogined();
-    void uamNotLogined();
-    void logout();
-    void logoutSuccess();
     void showStatusBarMessage(const QString &message);
     void formatOutput(const QString &output);
     void formatWithColorOutput(const QString &output, QColor color);
-    void queryTrainStopStation();
-    void processStopStationReply(QVariantMap &data);
     void setStationNameCompleter(const QByteArray &nameText);
     bool hasStationNameCompleter();
     void updateNetQualityStatus(int ms);
@@ -92,13 +87,9 @@ public:
     bool isTicketFlowBusy() const;
     void switchTableTicketShowType(bool showType);
     void switchTicketShowType();
-    void resetLoginDialog();
-    void showLoginDialog();
-    void showMainWindow();
     void connectNetHelperEvents();
     // 对话框只发"我选了什么"的信号，文案与标签由主窗口合成：打断对话框→主窗口的反向依赖。
     void connectDialogSignals();
-    void updateLoginButtonStatus(bool isLogin);
     void updateLatencyChart(int d);
     // 把当前界面上的选择结果与配置快照打包给 core 的选择算法。
     core::SelectionContext buildSelectionContext();
@@ -106,9 +97,7 @@ public:
     void updateAvaliableCdnNum(int num);
     void getCdn();
 #endif
-    // update
-    void checkUpdateReply(const QVariantMap &varMap);
-    void confirmUpdate();
+    // update：版本解析与下载准备都在 app::UpdateFlow。
 
 private:
     Ui::MainWindow *ui;
@@ -120,13 +109,11 @@ private:
     app::QueryPanel *m_query = nullptr;
 
 public:
-    LoginDialog *loginDialog;
     SettingDialog *settingDialog;
     SellTimeQueryDialog *selltimeDialog;
 
     QPushButton *grabTicketPb;
     QPushButton *playMusicPb;
-    QVector<QString> queryStopStionArgs;
 
     BarChartView *statChart;
     LineChartView *delayChart;
@@ -149,7 +136,9 @@ public:
     QSet<QString> m_frozenTrains;
     ConfigData *m_config;
 
-    UpgradeManager upgradeMng;  // 版本更新处理器
+    app::UpdateFlow *m_update = nullptr;  // 版本更新处理器
+    app::StopStationFlow *m_stopStations = nullptr;  // 停靠站查询与弹窗
+    app::SessionFlow *m_session = nullptr;           // 登录态与登录页切换
     NotifyManager *notifyMng; // 消息通知管理器
 
     // 以下状态原先写在函数内的 static 变量里：跨实例共享、无法重置、单测不可控。

@@ -49,6 +49,9 @@ SOURCES += \
     ui/widget/statusbarpanel.cpp \
     ui/widget/traintablewidget.cpp \
     ui/widget/traintablecontroller.cpp \
+    ui/widget/updateflow.cpp \
+    ui/widget/stopstationflow.cpp \
+    ui/widget/sessionflow.cpp \
     ui/dialog/logindialog.cpp \
     ui/main.cpp \
     ui/mainwindow.cpp \
@@ -84,6 +87,9 @@ HEADERS += \
     ../../include/app/ui/widget/statusbarpanel.h \
     ../../include/app/ui/widget/traintablewidget.h \
     ../../include/app/ui/widget/traintablecontroller.h \
+    ../../include/app/ui/widget/updateflow.h \
+    ../../include/app/ui/widget/stopstationflow.h \
+    ../../include/app/ui/widget/sessionflow.h \
     ../../include/app/ui/dialog/logindialog.h \
     ../../include/app/ui/mainwindow.h \
     ../../include/app/ui/selectionmodel.h \
