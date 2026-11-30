@@ -1,0 +1,50 @@
+#ifndef NET_IQUERYSERVICE_H
+#define NET_IQUERYSERVICE_H
+
+#include <QList>
+#include <QObject>
+#include <QString>
+#include <QVariantMap>
+#include <QVector>
+
+#include "core/domain/data_types.h"
+#include "net/querytype.h"
+#include "core/domain/station_directory.h"
+#include "core/protocol/ticketqueryresult.h"
+
+// 查票域对界面的唯一接口：余票/车站票/经停站/乘车人/起售时间/临客时刻的入口，
+// 以及查询结果、乘车人快照等回调信号。
+//
+// 界面只认识这个类，不认识 QueryTicket；QueryTicket 继承它并 emit 这些信号。
+class IQueryService : public QObject
+{
+    Q_OBJECT
+public:
+    using QObject::QObject;
+    ~IQueryService() override = default;
+
+    virtual void leftTicketInit() = 0;
+    virtual void queryTicket() = 0;
+    virtual void queryStationTicket(const QString &staFromCode, const QString &staToCode) = 0;
+    virtual void queryTrainStopStation(const QList<QString> &args, enum QUERYTYPE queryType) = 0;
+    virtual void getPassengerInfo() = 0;
+    virtual void installStationDirectory(const StationDirectory &dir) = 0;
+    virtual QString stationCode(const QString &stationName) const = 0;
+    virtual const QVector<PassengerInfo> &passengers() const = 0;
+    virtual void queryScName(const QString &staCode) = 0;
+    virtual void queryAllCacheSaleTime() = 0;
+    virtual void queryLcTime(const QString &staCode, const QString &date) = 0;
+    virtual bool queryFrozenTrain(const QString &trainDesc) = 0;
+
+signals:
+    void ticketQueryResultReceived(const core::TicketQueryResult &result);
+    void stopStationDataReceived(const QVariantMap &data);
+    void passengerDialogHideRequested();
+    void passengersSnapshotReady(const QVector<PassengerInfo> &passengers);
+    void passengerListsUpdated(const QStringList &selected, const QStringList &unselected);
+    void saleTimeDataReceived(const QVariantMap &data);
+    void allSaleTimeDataReceived(const QVariantMap &data);
+    void lcTimeDataReceived(const QVariantMap &data);
+};
+
+#endif // NET_IQUERYSERVICE_H

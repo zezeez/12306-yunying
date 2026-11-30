@@ -22,6 +22,11 @@ ILoginService *NetHelper::login() const
     return loginClient;
 }
 
+IQueryService *NetHelper::query() const
+{
+    return queryTicketImpl;
+}
+
 // 支撑域与支付域的实现对象在这里保住具体类型，界面只看到接口。
 ISupportService *NetHelper::support() const
 {

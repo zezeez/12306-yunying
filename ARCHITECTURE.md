@@ -68,6 +68,7 @@ include/net/orderflow/iorderflowservice.h 订单/候补对界面的唯一接口�
 include/net/isupportservice.h          支撑域接口（更新/下载/CDN/微信/IP 归属，含信号）
 include/net/ipayservice.h              支付域接口（未完成订单、候补排队、打开支付页）
 include/net/iloginservice.h            登录域接口（扫码/短信/UAM 入口 + 登录态与二维码信号）
+include/net/iqueryservice.h            查票域接口（余票/经停站/乘车人/起售时间 + 结果信号）
 include/net/orderflow/orderflowimpl.h  订单流程实现（状态机的动作注册处，仅 net 内部使用）
 src/net/*.cpp                 上述实现 + loginclient.cpp + payclient.cpp
 src/net/orderflow/orderflow_requests.cpp  订单/候补的发请求与等待轮询
@@ -322,8 +323,9 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
 - `OrderFlowImpl`/`QueryTicket` 目前仍由 `NetHelper` 持有与构造（`orderFlowService()`
   只是把指针借出去）。彻底解耦需要让主窗口持有服务对象、`NetHelper` 只接收已构造好的
   依赖，改动面涉及构造顺序与 100 多处信号连接，暂缓。
-- 界面仍直接 include `net/query/queryticket.h` 6 处（查询域的信号最多，按
-  `ILoginService` 同样的办法做接口，留给后续批次）。
+- 界面层已不再 include 任何 net 实现头：订单流、支撑域、支付域、登录域、查票域都只经
+  `I*Service` 接口（`check_layers.py` 的 `ui` 禁忌就是这五个实现头的清单）。net 内的
+  互相调用（`MidStation` 调 `QueryTicket`、登录成功后拉乘车人与余票）保持不变。
 - `src/core/net/request_params.cpp` 的 `%1=%2&` 拼接没有统一做 percent-encoding；不少调用点
   自己先 `toPercentEncoding()` 了（`leftTicketStr` 等），统一编码会二次编码，所以暂时保持
   现状。用户名/消息里含 `&`、`+` 时仍可能构造出错误请求。
@@ -751,6 +753,21 @@ FlowContext 键常量化与 P2 清理：
   `sessionflow.cpp`、`logindialog.cpp`）改 include 接口头，`&LoginClient::` 全部换
   `&ILoginService::`；`mainwindow.cpp` 里那行早已不用的 include 顺手删掉。
 - `check_layers.py` 的 `ui` 禁忌再加 `net/loginclient.h`，151 个文件通过。
+- 验证：构建零告警，7 个套件 98 个用例全绿，`yuny.exe` 启动正常。
+
+第十七批：查票域接口化
+
+- 新增 `include/net/iqueryservice.h`：`IQueryService` 收 12 个入口（余票、车站票、经停站、
+  乘车人、车站目录、起售时间、临客时刻、冻结车次）与 8 条信号；`QueryTicket` 改为继承，
+  方法标 `override`，信号块删除。构造函数改成 `: IQueryService(&owner)`。
+- `NetHelper::query()` 返回接口指针，`queryTicketImpl` 成员也换接口类型；net 内部
+  （`loginclient.cpp` 登录成功拉乘车人/余票、`midstation.cpp` 车站票与经停站、
+  `orderflow_replies.cpp` 冻结车次）经由 `owner.query()` 调用，方法都在接口里，无需改。
+- 接口头要 `#include "net/querytype.h"`：`enum QUERYTYPE` 的完整定义在那儿，
+  前置声明对 `enum X` 形参不够（编译器报 "use of enum without previous declaration"）。
+- app 侧 6 个文件改 include 接口头，`&QueryTicket::` 换 `&IQueryService::`，
+  `selltimequerydialog.cpp` 的局部变量改 `IQueryService *query`。
+- `check_layers.py` 的 `ui` 禁忌补齐第五个实现头 `net/query/queryticket.h`，152 个文件通过。
 - 验证：构建零告警，7 个套件 98 个用例全绿，`yuny.exe` 启动正常。
 
 第十五批：支撑域与支付域接口化

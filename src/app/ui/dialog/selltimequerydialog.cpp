@@ -3,7 +3,7 @@
 #include <QVBoxLayout>
 #include <QPushButton>
 #include "net/nethelper.h"
-#include "net/query/queryticket.h"
+#include "net/iqueryservice.h"
 #include "core/data/appdata.h"
 
 SellTimeQueryDialog::SellTimeQueryDialog(NetHelper *nh, ConfigData *config, QWidget *parent) :
@@ -203,16 +203,16 @@ void SellTimeQueryDialog::setCompleter(InputCompleter *ic)
 // 起售时间、缓存起售时间与临客查询的返回都在本对话框内消化。
 void SellTimeQueryDialog::wireNetEvents()
 {
-    QueryTicket *query = nh->query();
-    connect(query, &QueryTicket::saleTimeDataReceived, this, [this](const QVariantMap &data) {
+    IQueryService *query = nh->query();
+    connect(query, &IQueryService::saleTimeDataReceived, this, [this](const QVariantMap &data) {
         QVariantMap copy = data;
         queryScNameReply(copy);
     }, Qt::QueuedConnection);
-    connect(query, &QueryTicket::allSaleTimeDataReceived, this, [this](const QVariantMap &data) {
+    connect(query, &IQueryService::allSaleTimeDataReceived, this, [this](const QVariantMap &data) {
         QVariantMap copy = data;
         queryAllCacheSaleTimeReply(copy);
     }, Qt::QueuedConnection);
-    connect(query, &QueryTicket::lcTimeDataReceived, this, [this](const QVariantMap &data) {
+    connect(query, &IQueryService::lcTimeDataReceived, this, [this](const QVariantMap &data) {
         QVariantMap copy = data;
         queryLcTimeReply(copy);
     }, Qt::QueuedConnection);

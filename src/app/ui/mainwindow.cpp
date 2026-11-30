@@ -25,7 +25,7 @@
 #include "app/ui/widget/completeedit.h"
 #include "net/nethelper.h"
 #include "net/ipayservice.h"
-#include "net/query/queryticket.h"
+#include "net/iqueryservice.h"
 #include "net/netevents.h"
 #include "net/iloginservice.h"
 #include "net/isupportservice.h"
@@ -269,9 +269,9 @@ void MainWindow::connectNetHelperEvents()
             setStationNameCompleter(data);
         }
     }, Qt::QueuedConnection);
-    connect((network)->query(), &QueryTicket::ticketQueryResultReceived, m_presenter,
+    connect((network)->query(), &IQueryService::ticketQueryResultReceived, m_presenter,
             &app::QueryPresenter::onTicketData, Qt::QueuedConnection);
-    connect((network)->query(), &QueryTicket::stopStationDataReceived,
+    connect((network)->query(), &IQueryService::stopStationDataReceived,
             m_stopStations, &app::StopStationFlow::show, Qt::QueuedConnection);
     connect((network)->events(), &NetEvents::frozenTrainChanged, this,
             [this](const QString &trainDesc, bool frozen) {
@@ -281,10 +281,10 @@ void MainWindow::connectNetHelperEvents()
                     m_frozenTrains.remove(trainDesc);
                 }
             }, Qt::QueuedConnection);
-    connect((network)->query(), &QueryTicket::passengersSnapshotReady, this,
+    connect((network)->query(), &IQueryService::passengersSnapshotReady, this,
             [this](const QVector<PassengerInfo> &passengers) { m_passengers = passengers; },
             Qt::QueuedConnection);
-    connect((network)->query(), &QueryTicket::passengerListsUpdated, this,
+    connect((network)->query(), &IQueryService::passengerListsUpdated, this,
             [this](const QStringList &selected, const QStringList &unselected) {
         m_selection->passengerDialog()->clearPassenger();
         for (const QString &passenger : selected) {

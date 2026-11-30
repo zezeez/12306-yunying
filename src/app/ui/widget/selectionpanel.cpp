@@ -12,7 +12,7 @@
 #include "app/ui/dialog/trainnodialog.h"
 #include "app/ui/selectionmodel.h"
 #include "net/nethelper.h"
-#include "net/query/queryticket.h"
+#include "net/iqueryservice.h"
 #include "net/orderflow/iorderflowservice.h"
 
 SelectionPanel::SelectionPanel(NetHelper *net, ConfigData *config, QWidget *dialogParent, QObject *parent)
@@ -26,7 +26,7 @@ SelectionPanel::SelectionPanel(NetHelper *net, ConfigData *config, QWidget *dial
     m_seatDialog = new SeatDialog(dialogParent);
 
     // 查询逻辑要求收起乘车人窗口时，由选择区自己处理，主窗口不必转发。
-    connect(m_net->query(), &QueryTicket::passengerDialogHideRequested,
+    connect(m_net->query(), &IQueryService::passengerDialogHideRequested,
             m_passengerDialog, &PassengerDialog::hide, Qt::QueuedConnection);
 
     // 标签由选择区自己维护；“已选座位”还要知道乘客人数，因此由这里合成。

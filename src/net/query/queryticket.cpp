@@ -8,7 +8,7 @@
 
 
 QueryTicket::QueryTicket(NetHelper &owner, SessionData &sessionData)
-    : QObject(&owner),
+    : IQueryService(&owner),
       owner(owner),
       sessionData(sessionData)
 {

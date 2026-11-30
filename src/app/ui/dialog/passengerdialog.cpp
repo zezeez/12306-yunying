@@ -13,7 +13,7 @@
 #include <QButtonGroup>
 #include <QCheckBox>
 #include "net/nethelper.h"
-#include "net/query/queryticket.h"
+#include "net/iqueryservice.h"
 
 PassengerDialog::PassengerDialog(NetHelper *nh, SelectionModel *selection, ConfigData *config, QWidget *parent) :
     QDialog(parent)

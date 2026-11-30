@@ -5,7 +5,7 @@
 #include "core/domain/data_types.h"
 #include "core/domain/literals.h"
 #include "net/nethelper.h"
-#include "net/query/queryticket.h"
+#include "net/iqueryservice.h"
 
 #include <QDialog>
 #include <QHeaderView>

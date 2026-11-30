@@ -38,6 +38,7 @@ class IOrderFlowService;
 class QueryTicket;
 class LoginClient;
 class ILoginService;
+class IQueryService;
 class PayClient;
 class SupportClient;
 class ISupportService;
@@ -77,7 +78,7 @@ public:
     // 支付域同样以接口对外，支付表单与网关不给界面看。
     IPayService *pay() const;
     // 查票域：余票、车站票、经停、乘车人、起售/临客时刻都在 QueryTicket 里。
-    QueryTicket *query() const { return queryTicketImpl; }
+    IQueryService *query() const;
     // 传输层（请求发送、重定向、RTT 统计）单独成类，NetHelper 只是持有它。
     HttpTransport &http() { return http_; }
 #ifdef HAS_CDN
@@ -106,7 +107,7 @@ private:
     HttpTransport http_;
     SessionData sessionData_;
     OrderFlowImpl *orderFlowImpl = nullptr;
-    QueryTicket *queryTicketImpl = nullptr;
+    IQueryService *queryTicketImpl = nullptr;
     ILoginService *loginClient = nullptr;
     PayClient *payClient = nullptr;
     SupportClient *supportClient = nullptr;
