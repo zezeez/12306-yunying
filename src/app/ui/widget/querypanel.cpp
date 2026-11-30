@@ -1,5 +1,6 @@
 #include "app/ui/widget/querypanel.h"
 
+#include <QAbstractItemView>
 #include <QDateEdit>
 #include <QHBoxLayout>
 #include <QIcon>

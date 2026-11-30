@@ -14,7 +14,6 @@
 #include "net/nethelper.h"
 #include "net/query/queryticket.h"
 #include "net/orderflow/orderflowimpl.h"
-#include "net/query/queryticket.h"
 
 SelectionPanel::SelectionPanel(NetHelper *net, QWidget *dialogParent, QObject *parent)
     : QObject(parent)

@@ -62,6 +62,8 @@
 #include "core/analysis/train_row.h"
 #include <QTimer>
 #include <QStandardItemModel>
+#include <QMenu>
+#include <QAction>
 #include "app/ui/widget/icondelegate.h"
 #include "app/ui/widget/logdock.h"
 #include "app/ui/widget/statusbarpanel.h"
