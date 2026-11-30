@@ -10,10 +10,10 @@
 
 namespace app {
 
-SessionFlow::SessionFlow(NetHelper *net, QWidget *dialogParent, QObject *parent)
+SessionFlow::SessionFlow(NetHelper *net, ConfigData *config, QWidget *dialogParent, QObject *parent)
     : QObject(parent), m_net(net), m_dialogParent(dialogParent)
 {
-    m_dialog = new LoginDialog(net, dialogParent);
+    m_dialog = new LoginDialog(net, config, dialogParent);
     m_dialog->wireNetEvents();
 
     connect(net->login(), &LoginClient::loginSucceeded,

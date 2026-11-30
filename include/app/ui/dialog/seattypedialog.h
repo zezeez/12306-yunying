@@ -8,12 +8,13 @@
 #include "app/ui/widget/doublelistwidget.h"
 
 class SelectionModel;
+class ConfigData;
 
 class SeatTypeDialog : public QDialog
 {
     Q_OBJECT
 public:
-    SeatTypeDialog(SelectionModel *selection, QWidget *parent = nullptr);
+    SeatTypeDialog(SelectionModel *selection, ConfigData *config, QWidget *parent = nullptr);
     ~SeatTypeDialog();
     void setUp();
     void updateSelectedTips(int leftCount, int rightCount);
@@ -38,6 +39,9 @@ private:
     void syncSelection();
 
     SelectionModel *m_selection = nullptr;
+
+    // 配置由调用方注入，对话框不再自取全局单例。
+    ConfigData *m_config = nullptr;
 };
 
 #endif // SEATTYPEDIALOG_H

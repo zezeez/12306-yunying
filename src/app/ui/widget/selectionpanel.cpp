@@ -15,14 +15,14 @@
 #include "net/query/queryticket.h"
 #include "net/orderflow/iorderflowservice.h"
 
-SelectionPanel::SelectionPanel(NetHelper *net, QWidget *dialogParent, QObject *parent)
+SelectionPanel::SelectionPanel(NetHelper *net, ConfigData *config, QWidget *dialogParent, QObject *parent)
     : QObject(parent)
     , m_net(net)
 {
     m_selectionModel = new SelectionModel(this);
-    m_passengerDialog = new PassengerDialog(m_net, m_selectionModel, dialogParent);
-    m_trainNoDialog = new TrainNoDialog(m_selectionModel, dialogParent);
-    m_seatTypeDialog = new SeatTypeDialog(m_selectionModel, dialogParent);
+    m_passengerDialog = new PassengerDialog(m_net, m_selectionModel, config, dialogParent);
+    m_trainNoDialog = new TrainNoDialog(m_selectionModel, config, dialogParent);
+    m_seatTypeDialog = new SeatTypeDialog(m_selectionModel, config, dialogParent);
     m_seatDialog = new SeatDialog(dialogParent);
 
     // 查询逻辑要求收起乘车人窗口时，由选择区自己处理，主窗口不必转发。

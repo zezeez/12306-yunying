@@ -26,9 +26,10 @@
 #include <QComboBox>
 #include "version.h"
 
-LoginDialog::LoginDialog(NetHelper *nh, QWidget *parent) :
+LoginDialog::LoginDialog(NetHelper *nh, ConfigData *config, QWidget *parent) :
     QDialog(parent),
-    nh(nh)
+    nh(nh),
+    m_config(config)
 {
 #ifdef HAS_CDN
     sip.setOwner(nh);
@@ -85,7 +86,7 @@ void LoginDialog::setUp()
     fLayout->setFormAlignment(Qt::AlignHCenter);
     fLayout->setSpacing(15);
 
-    //ConfigData *configData = &AppConfig::instance().data();
+    //ConfigData *configData = m_config;
     userNameLe->setPlaceholderText(tr("12306用户名/邮箱/手机号"));
     userNameLe->setFocus();
     //userNameLe->setText(loginInfo.account);
@@ -416,7 +417,7 @@ bool LoginDialog::verifyInput()
         return false;
     }
     remindLabel1->setText(tr(""));
-    ConfigData *configData = &AppConfig::instance().data();
+    ConfigData *configData = m_config;
     configData->setUserLoginName(userName);
     configData->setUserLoginPaswd(passwd);
     return true;

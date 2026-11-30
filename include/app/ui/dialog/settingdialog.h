@@ -11,12 +11,13 @@
 #include "core/data/appdata.h"
 
 class NetHelper;
+class ConfigData;
 
 class SettingDialog : public QDialog
 {
     Q_OBJECT
 public:
-    explicit SettingDialog(NetHelper *nh, QWidget *parent = nullptr);
+    explicit SettingDialog(NetHelper *nh, ConfigData *config, QWidget *parent = nullptr);
     NetHelper *nh = nullptr;
     ~SettingDialog();
     // 邮件/微信通知/候补结束这几类网络事件由设置页自己订阅。
@@ -70,6 +71,9 @@ public:
     QCheckBox *cdnCb;
 #endif
     QCheckBox *candidateCB;
+
+    // 配置由主窗口注入：设置页读写的是同一份 ConfigData，不再自己取单例。
+    ConfigData *m_config = nullptr;
 };
 
 #endif // SETTINGDIALOG_H

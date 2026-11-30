@@ -11,12 +11,13 @@
 #include "app/serverip.h"
 
 class NetHelper;
+class ConfigData;
 
 class LoginDialog : public QDialog
 {
     Q_OBJECT
 public:
-    explicit LoginDialog(NetHelper *nh, QWidget *parent = nullptr);
+    explicit LoginDialog(NetHelper *nh, ConfigData *config, QWidget *parent = nullptr);
     ~LoginDialog();
     void setUp();
     // 登录客户端与界面之间的信号在本对话框内接线。
@@ -77,6 +78,9 @@ public:
 #ifdef HAS_CDN
     ServerIp sip;
 #endif
+
+    // 配置由调用方注入，对话框不再自取全局单例。
+    ConfigData *m_config = nullptr;
 };
 
 #endif // LOGINDIALOG_H

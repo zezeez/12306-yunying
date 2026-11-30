@@ -7,6 +7,7 @@
 #include <functional>
 
 class NetHelper;
+class ConfigData;
 class QWidget;
 class LoginDialog;
 
@@ -19,7 +20,7 @@ class SessionFlow : public QObject
     Q_OBJECT
 
 public:
-    SessionFlow(NetHelper *net, QWidget *dialogParent, QObject *parent = nullptr);
+    SessionFlow(NetHelper *net, ConfigData *config, QWidget *dialogParent, QObject *parent = nullptr);
     // 抢票中注销要先确认；判定函数由主窗口注入，流程本身不认识抓票控制器。
     void setGrabActiveChecker(std::function<bool()> checker);
 

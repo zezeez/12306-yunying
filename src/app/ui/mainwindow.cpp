@@ -112,7 +112,7 @@ MainWindow::MainWindow(NetHelper *nh, QWidget *parent) :
     QVBoxLayout *vLayout = new QVBoxLayout;
     vLayout->addWidget(m_query->widget());
     // 表格视图、模型、代理与右键菜单都归 TrainTableController，主窗口只摆放视图。
-    m_selection = new SelectionPanel(m_net, this, this);
+    m_selection = new SelectionPanel(m_net, m_config, this, this);
     m_table = new app::TrainTableController(m_selection, m_config, this);
     m_table->setShowTypesProvider([this]() {
         return settingDialog != nullptr ? settingDialog->trainTypeShowVec : QVector<bool>();
@@ -144,7 +144,7 @@ MainWindow::MainWindow(NetHelper *nh, QWidget *parent) :
                 QTimer::singleShot(0, m_table,
                                    [this, queryResult]() { m_table->present(queryResult); });
             });
-    selltimeDialog = new SellTimeQueryDialog(m_net, this);
+    selltimeDialog = new SellTimeQueryDialog(m_net, m_config, this);
     selltimeDialog->setStationCodeResolver([this](const QString &name) {
         return m_stationDir.codeByName.value(name);
     });
@@ -162,7 +162,7 @@ MainWindow::MainWindow(NetHelper *nh, QWidget *parent) :
 
     m_update = new app::UpdateFlow(m_net, this, this);
     // 登录态与登录页切换：网络信号、二维码/账密页、登录/注销后的界面切换都在这里。
-    m_session = new app::SessionFlow(m_net, this, this);
+    m_session = new app::SessionFlow(m_net, m_config, this, this);
     m_session->setGrabActiveChecker([this]() { return m_grab != nullptr && m_grab->isGrabbing(); });
     connect(m_session, &app::SessionFlow::loginStateChanged, this, [this](bool isLogin) {
         m_statusPanel->setLoginState(isLogin);
@@ -338,7 +338,7 @@ void MainWindow::createDockWidget()
     rightLayout->addWidget(pb);
     rightLayout->addWidget(m_statusPanel->loginButton());
 
-    settingDialog = new SettingDialog(m_net, this);
+    settingDialog = new SettingDialog(m_net, m_config, this);
     settingDialog->setUp();
     pb = new QPushButton(tr("设置"));
     connect(pb, &QPushButton::clicked, settingDialog, &SettingDialog::show);

@@ -15,10 +15,11 @@
 #include <QTimer>
 #include <QPainter>
 
-SeatTypeDialog::SeatTypeDialog(SelectionModel *selection, QWidget *parent) :
+SeatTypeDialog::SeatTypeDialog(SelectionModel *selection, ConfigData *config, QWidget *parent) :
     QDialog(parent)
 {
     m_selection = selection;
+    m_config = config;
     dListWidget = new DoubleListWidget;
 }
 
@@ -110,7 +111,7 @@ void SeatTypeDialog::setUp()
     QButtonGroup *btnGroup = new QButtonGroup;
     QRadioButton *rb = new QRadioButton(tr("按选中席别的顺序提交"));
     connect(rb, &QRadioButton::toggled, this, [&](bool checked) {
-        ConfigData *configData = &AppConfig::instance().data();
+        ConfigData *configData = m_config;
         configData->grabSetting.seatTypePrio.strictSeatTypePrio = checked;
         core::ConfigStore setting;
         setting.setValue(core::kSeatTypeStrictSeatType, checked);
@@ -121,7 +122,7 @@ void SeatTypeDialog::setUp()
     vLayout4->addWidget(rb);
     rb = new QRadioButton(tr("余票充足的席别优先提交"));
     connect(rb, &QRadioButton::toggled, this, [&](bool checked) {
-        ConfigData *configData = &AppConfig::instance().data();
+        ConfigData *configData = m_config;
         configData->grabSetting.seatTypePrio.sufficientSeatTypePrio = checked;
         core::ConfigStore setting;
         setting.setValue(core::kSeatTypeSufficientSeatType, checked);
@@ -132,7 +133,7 @@ void SeatTypeDialog::setUp()
     vLayout4->addWidget(rb);
     rb = new QRadioButton(tr("余票充足时价格低的席别优先提交"));
     connect(rb, &QRadioButton::toggled, this, [&](bool checked) {
-        ConfigData *configData = &AppConfig::instance().data();
+        ConfigData *configData = m_config;
         configData->grabSetting.seatTypePrio.priceLowSeatTypePrioWhensufficient = checked;
         core::ConfigStore setting;
         setting.setValue(core::kSeatTypePriceLowSufficient, checked);
@@ -144,7 +145,7 @@ void SeatTypeDialog::setUp()
     //rb->setChecked(true);
     rb = new QRadioButton(tr("价格低的席别优先提交"));
     connect(rb, &QRadioButton::toggled, this, [&](bool checked) {
-        ConfigData *configData = &AppConfig::instance().data();
+        ConfigData *configData = m_config;
         configData->grabSetting.seatTypePrio.priceLowSeatTypePrio = checked;
         core::ConfigStore setting;
         setting.setValue(core::kSeatTypePriceLowSeatType, checked);
@@ -155,7 +156,7 @@ void SeatTypeDialog::setUp()
     vLayout4->addWidget(rb);
     rb = new QRadioButton(tr("价格高的席别优先提交"));
     connect(rb, &QRadioButton::toggled, this, [&](bool checked) {
-        ConfigData *configData = &AppConfig::instance().data();
+        ConfigData *configData = m_config;
         configData->grabSetting.seatTypePrio.priceHighSeatTypePrio = checked;
         core::ConfigStore setting;
         setting.setValue(core::kSeatTypePriceHighSeatType, checked);

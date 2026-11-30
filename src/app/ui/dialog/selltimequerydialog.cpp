@@ -6,9 +6,10 @@
 #include "net/query/queryticket.h"
 #include "core/data/appdata.h"
 
-SellTimeQueryDialog::SellTimeQueryDialog(NetHelper *nh, QWidget *parent) :
+SellTimeQueryDialog::SellTimeQueryDialog(NetHelper *nh, ConfigData *config, QWidget *parent) :
     QDialog(parent)
 {
+    m_config = config;
     // 参数 nh 遮蔽了成员 nh，构造函数体里必须显式保存，否则对话框内所有网络调用都是空指针。
     this->nh = nh;
     QVBoxLayout *vlayout = new QVBoxLayout;
@@ -144,7 +145,7 @@ void SellTimeQueryDialog::queryLcTime()
         return;
     }
 
-    QString date = AppConfig::instance().data().userConfig.tourDate;
+    QString date = (*m_config).userConfig.tourDate;
     if (!date.isEmpty()) {
         date.remove('-');
     } else {

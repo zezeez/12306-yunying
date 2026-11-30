@@ -30,8 +30,8 @@
 #include "app/ui/widget/customlabel.h"
 
 
-SettingDialog::SettingDialog(NetHelper *nh, QWidget *parent) :
-    QDialog(parent), nh(nh)
+SettingDialog::SettingDialog(NetHelper *nh, ConfigData *config, QWidget *parent) :
+    QDialog(parent), nh(nh), m_config(config)
 {
     trainTypeShowVec.resize(128);
 }
@@ -161,15 +161,15 @@ void SettingDialog::commonSetting(QTabWidget *tab)
     sbTime1->setMinimum(1);
     sbTime1->setMaximum(24);
     // 初值来自已装载的配置，不能在这里硬写 24，否则每次打开设置页都会把用户的选择覆盖掉。
-    ConfigData *configData = &AppConfig::instance().data();
+    ConfigData *configData = m_config;
     const int departStart = qBound(0, configData->generalSetting.startTimeRange1, 23);
     const int departEnd = qBound(departStart + 1, configData->generalSetting.startTimeRange2, 24);
     sbTime->setValue(departStart);
     sbTime1->setValue(departEnd);
     configData->generalSetting.startTimeRange1 = departStart;
     configData->generalSetting.startTimeRange2 = departEnd;
-    connect(sbTime, &QSpinBox::valueChanged, this, [sbTime1](int value) {
-        ConfigData *configData = &AppConfig::instance().data();
+    connect(sbTime, &QSpinBox::valueChanged, this, [this, sbTime1](int value) {
+        ConfigData *configData = m_config;
         configData->generalSetting.startTimeRange1 = value;
         if (value >= sbTime1->value()) {
             sbTime1->setValue(value + 1);
@@ -177,8 +177,8 @@ void SettingDialog::commonSetting(QTabWidget *tab)
         core::ConfigStore setting;
         setting.setValue(core::kSettingDepartureStartHour, value);
     });
-    connect(sbTime1, &QSpinBox::valueChanged, this, [sbTime](int value) {
-        ConfigData *configData = &AppConfig::instance().data();
+    connect(sbTime1, &QSpinBox::valueChanged, this, [this, sbTime](int value) {
+        ConfigData *configData = m_config;
         configData->generalSetting.startTimeRange2 = value;
         if (value <= sbTime->value()) {
             sbTime->setValue(value - 1);
@@ -205,7 +205,7 @@ void SettingDialog::commonSetting(QTabWidget *tab)
     core::ConfigStore setting;
     QCheckBox *cb = new QCheckBox(tr("同步服务器时间"));
     connect(cb, &QCheckBox::toggled, this, [=] (bool checked) {
-        ConfigData *configData = &AppConfig::instance().data();
+        ConfigData *configData = m_config;
         configData->generalSetting.autoSyncServerTime = checked;
         core::ConfigStore setting;
         setting.setValue(core::kSettingAutoSyncServerTime, checked);
@@ -232,7 +232,7 @@ void SettingDialog::commonSetting(QTabWidget *tab)
     timeServerCb->setCurrentText(text);
     configData->generalSetting.timeServer = text;
     connect(timeServerCb, &QComboBox::currentTextChanged, this, [this](QString text) {
-        ConfigData *configData = &AppConfig::instance().data();
+        ConfigData *configData = m_config;
         configData->generalSetting.timeServer = text;
         core::ConfigStore setting;
         setting.setValue(core::kSettingTimeServer, text);
@@ -265,8 +265,8 @@ void SettingDialog::commonSetting(QTabWidget *tab)
         _("预设10")
     };
     musicListCb->addItems(musicList);
-    connect(musicListCb, &QComboBox::currentIndexChanged, this, [] (int index) {
-        ConfigData *configData = &AppConfig::instance().data();
+    connect(musicListCb, &QComboBox::currentIndexChanged, this, [this] (int index) {
+        ConfigData *configData = m_config;
         configData->generalSetting.musicPath = _("music/preset%1.mp3").arg(index);
         core::ConfigStore setting;
         setting.setValue(core::kSettingMusicIndex, index);
@@ -276,14 +276,14 @@ void SettingDialog::commonSetting(QTabWidget *tab)
     QLineEdit *customLe = new QLineEdit;
     QPushButton *customPb = new QPushButton(tr("选择..."));
     QCheckBox *stopPlayCB = new QCheckBox(tr("10分钟后停止播放"));
-    connect(stopPlayCB, &QCheckBox::toggled, this, [] (bool checked) {
-        ConfigData *configData = &AppConfig::instance().data();
+    connect(stopPlayCB, &QCheckBox::toggled, this, [this] (bool checked) {
+        ConfigData *configData = m_config;
         configData->generalSetting.stopAfterTime = checked;
         core::ConfigStore setting;
         setting.setValue(core::kSettingStopAfterTime, checked);
     });
     connect(promptMusicCb, &QCheckBox::toggled, this, [=] (bool checked) {
-        ConfigData *configData = &AppConfig::instance().data();
+        ConfigData *configData = m_config;
         configData->generalSetting.playMusic = checked;
         musicListCb->setEnabled(checked);
         stopPlayCB->setEnabled(checked);
@@ -308,14 +308,14 @@ void SettingDialog::commonSetting(QTabWidget *tab)
     vLayout->addLayout(hlayout);
 
     connect(customCb, &QCheckBox::toggled, this, [=] (bool checked) {
-        ConfigData *configData = &AppConfig::instance().data();
+        ConfigData *configData = m_config;
         configData->generalSetting.customMusic = checked;
         customPb->setEnabled(checked && promptMusicCb->isChecked());
         core::ConfigStore setting;
         setting.setValue(core::kSettingCustomMusic, checked);
     });
     connect(customPb, &QPushButton::clicked, this, [=] () {
-        ConfigData *configData = &AppConfig::instance().data();
+        ConfigData *configData = m_config;
         QString fileName = QFileDialog::getOpenFileName(this,
                                                 tr("打开文件"), "./", tr("*.mp3 *.wav"));
         customLe->setText(fileName);
@@ -343,7 +343,7 @@ void SettingDialog::commonSetting(QTabWidget *tab)
     checked = setting.value(core::kSettingCdnEnable, false).value<bool>();
     cdnCb->setChecked(checked);
     connect(cdnCb, &QCheckBox::toggled, this, [=] (bool checked) {
-        ConfigData *configData = &AppConfig::instance().data();
+        ConfigData *configData = m_config;
         configData->generalSetting.cdnEnable = checked;
         core::ConfigStore setting;
         setting.setValue(core::kSettingCdnEnable, checked);
@@ -370,7 +370,7 @@ void SettingDialog::grabTicketSetting(QTabWidget *tab)
     //QVBoxLayout *vLayout = new QVBoxLayout;
     core::ConfigStore setting;
     QStringList dates;
-    ConfigData *configData = &AppConfig::instance().data();
+    ConfigData *configData = m_config;
     //QGridLayout *gLayout = new QGridLayout;
     QCheckBox *grabTicketCB = new QCheckBox(tr("定时抢票"));
     QComboBox *cbox = new QComboBox;
@@ -380,8 +380,8 @@ void SettingDialog::grabTicketSetting(QTabWidget *tab)
     }
     cbox->addItems(dates);
     QString text = setting.value(core::kGrabSettingGrabTicketDate, 0).value<QString>();
-    connect(cbox, &QComboBox::currentTextChanged, this, [] (QString text) {
-        ConfigData *configData = &AppConfig::instance().data();
+    connect(cbox, &QComboBox::currentTextChanged, this, [this] (QString text) {
+        ConfigData *configData = m_config;
         configData->grabSetting.grabTicketDate = text;
         core::ConfigStore setting;
         setting.setValue(core::kGrabSettingGrabTicketDate, text);
@@ -391,12 +391,12 @@ void SettingDialog::grabTicketSetting(QTabWidget *tab)
     connect(grabTicketCB, &QCheckBox::toggled, this, [=] (bool checked) {
         timeEdit->setEnabled(checked);
         cbox->setEnabled(checked);
-        AppConfig::instance().data().grabSetting.fixedTimeGrab = checked;
+        (*m_config).grabSetting.fixedTimeGrab = checked;
         core::ConfigStore setting;
         setting.setValue(core::kGrabSettingGrabFixedTime, checked);
     });
     connect(timeEdit, &QTimeEdit::timeChanged, this, [=] (QTime time) {
-        ConfigData *configData = &AppConfig::instance().data();
+        ConfigData *configData = m_config;
         configData->grabSetting.grabTicketHour = time.hour();
         configData->grabSetting.grabTicketMinute = time.minute();
         configData->grabSetting.grabTicketSecond = time.second();
@@ -438,16 +438,16 @@ void SettingDialog::grabTicketSetting(QTabWidget *tab)
     QSpinBox *sbox = new QSpinBox;
     sbox->setMinimum(30);
     sbox->setMaximum(3600);
-    connect(sbox, &QSpinBox::valueChanged, this, [] (int value) {
-        AppConfig::instance().data().grabSetting.frozenSeconds = value;
+    connect(sbox, &QSpinBox::valueChanged, this, [this] (int value) {
+        (*m_config).grabSetting.frozenSeconds = value;
         core::ConfigStore setting;
         setting.setValue(core::kGrabSettingFrozenSeconds, value);
     });
     int secs = setting.value(core::kGrabSettingFrozenSeconds, 120).value<int>();
     sbox->setValue(secs);
     sbox->setEnabled(checked);
-    connect(cb, &QCheckBox::toggled, this, [sbox] (bool checked) {
-        AppConfig::instance().data().grabSetting.autoFrozenTrain = checked;
+    connect(cb, &QCheckBox::toggled, this, [this, sbox] (bool checked) {
+        (*m_config).grabSetting.autoFrozenTrain = checked;
         core::ConfigStore setting;
         setting.setValue(core::kGrabSettingAutoFrozenTrain, checked);
         sbox->setEnabled(checked);
@@ -465,8 +465,8 @@ void SettingDialog::grabTicketSetting(QTabWidget *tab)
 
     cb = new QCheckBox(tr("无票时自动查询沿途车站"));
     cb->setToolTip(tr("中间车站有票时则提示"));
-    connect(cb, &QCheckBox::toggled, this, [] (bool checked) {
-        AppConfig::instance().data().grabSetting.queryMidStation = checked;
+    connect(cb, &QCheckBox::toggled, this, [this] (bool checked) {
+        (*m_config).grabSetting.queryMidStation = checked;
         core::ConfigStore setting;
         setting.setValue(core::kGrabSettingQueryMidStation, checked);
     });
@@ -479,8 +479,8 @@ void SettingDialog::grabTicketSetting(QTabWidget *tab)
     hlayout = new QHBoxLayout;
     cb = new QCheckBox(tr("学生票"));
     cb->setToolTip(tr("如果乘车人是学生，则购买学生票"));
-    connect(cb, &QCheckBox::toggled, this, [] (bool checked) {
-        AppConfig::instance().data().grabSetting.isStudent = checked;
+    connect(cb, &QCheckBox::toggled, this, [this] (bool checked) {
+        (*m_config).grabSetting.isStudent = checked;
         core::ConfigStore setting;
         setting.setValue(core::kGrabSettingIsStudent, checked);
     });
@@ -498,8 +498,8 @@ void SettingDialog::grabTicketSetting(QTabWidget *tab)
     QGroupBox *gbox = new QGroupBox(tr("刷票模式"));
     vlayout1 = new QVBoxLayout;
     shortRb = new QRadioButton(tr("默认模式(3秒)"));
-    connect(shortRb, &QRadioButton::toggled, this, [] (bool checked) {
-        ConfigData *configData = &AppConfig::instance().data();
+    connect(shortRb, &QRadioButton::toggled, this, [this] (bool checked) {
+        ConfigData *configData = m_config;
         configData->grabSetting.grabMode = ESHORTINTERVAL;
         core::ConfigStore setting;
         setting.setValue(core::kGrabSettingGrabShort, checked);
@@ -511,7 +511,7 @@ void SettingDialog::grabTicketSetting(QTabWidget *tab)
 
     /*rb = new QRadioButton(tr("长间隔模式(30秒)"));
     connect(rb, &QRadioButton::toggled, this, [] (bool checked) {
-        ConfigData *configData = &AppConfig::instance().data();
+        ConfigData *configData = m_config;
         configData->grabSetting.grabMode = ELONGINTERVAL;
         core::ConfigStore setting;
         setting.setValue(core::kGrabSettingGrabLong, checked);
@@ -521,7 +521,7 @@ void SettingDialog::grabTicketSetting(QTabWidget *tab)
     vlayout1->addWidget(rb);
     rb = new QRadioButton(tr("长短交叉模式(5次短间隔+1次长间隔)"));
     connect(rb, &QRadioButton::toggled, this, [] (bool checked) {
-        ConfigData *configData = &AppConfig::instance().data();
+        ConfigData *configData = m_config;
         configData->grabSetting.grabMode = ESHORTANDLONG;
         core::ConfigStore setting;
         setting.setValue(core::kGrabSettingGrabShortLong, checked);
@@ -530,8 +530,8 @@ void SettingDialog::grabTicketSetting(QTabWidget *tab)
     rb->setChecked(checked);
     vlayout1->addWidget(rb);*/
     randomRb = new QRadioButton(tr("随机模式(2-6之间随机)"));
-    connect(randomRb, &QRadioButton::toggled, this, [] (bool checked) {
-        ConfigData *configData = &AppConfig::instance().data();
+    connect(randomRb, &QRadioButton::toggled, this, [this] (bool checked) {
+        ConfigData *configData = m_config;
         configData->grabSetting.grabMode = ERANDOM;
         core::ConfigStore setting;
         setting.setValue(core::kGrabSettingGrabRandom, checked);
@@ -542,8 +542,8 @@ void SettingDialog::grabTicketSetting(QTabWidget *tab)
     btnGroup->addButton(randomRb);
 
     fixTimeRb = new QRadioButton(tr("定时抢票模式(间隔1秒超过15秒之后切换默认模式)"));
-    connect(fixTimeRb, &QRadioButton::toggled, this, [] (bool checked) {
-        ConfigData *configData = &AppConfig::instance().data();
+    connect(fixTimeRb, &QRadioButton::toggled, this, [this] (bool checked) {
+        ConfigData *configData = m_config;
         configData->grabSetting.grabMode = EFIXEDTIME;
         core::ConfigStore setting;
         setting.setValue(core::kGrabSettingGrabFixedTime, checked);
@@ -555,8 +555,8 @@ void SettingDialog::grabTicketSetting(QTabWidget *tab)
 
     sbox = new QSpinBox;
     customRb = new QRadioButton(tr("自定义(秒)"));
-    connect(customRb, &QRadioButton::toggled, this, [sbox] (bool checked) {
-        ConfigData *configData = &AppConfig::instance().data();
+    connect(customRb, &QRadioButton::toggled, this, [this, sbox] (bool checked) {
+        ConfigData *configData = m_config;
         configData->grabSetting.grabMode = ECUSTOM;
         core::ConfigStore setting;
         setting.setValue(core::kGrabSettingGrabCustom, checked);
@@ -569,8 +569,8 @@ void SettingDialog::grabTicketSetting(QTabWidget *tab)
 
     sbox->setMinimum(1);
     sbox->setMaximum(3600);
-    connect(sbox, &QSpinBox::valueChanged, this, [] (int value) {
-        ConfigData *configData = &AppConfig::instance().data();
+    connect(sbox, &QSpinBox::valueChanged, this, [this] (int value) {
+        ConfigData *configData = m_config;
         configData->grabSetting.grabIntervalSeconds = value;
         core::ConfigStore setting;
         setting.setValue(core::kGrabSettingGrabSeconds, value);
@@ -595,9 +595,9 @@ void SettingDialog::grabTicketSetting(QTabWidget *tab)
     sbox2->setMinimum(1);
     sbox2->setMaximum(24);
     QLabel *label2 = new QLabel(tr("点"));
-    connect(sbox1, &QSpinBox::valueChanged, this, [sbox2] (int value) {
+    connect(sbox1, &QSpinBox::valueChanged, this, [this, sbox2] (int value) {
         core::ConfigStore setting;
-        ConfigData *configData = &AppConfig::instance().data();
+        ConfigData *configData = m_config;
         if (value >= configData->grabSetting.newTrainEndHour) {
             sbox2->setValue(value + 1);
             setting.setValue(core::kGrabSettingNewTrainEndHour, value + 1);
@@ -607,9 +607,9 @@ void SettingDialog::grabTicketSetting(QTabWidget *tab)
     });
     int hour = setting.value(core::kGrabSettingNewTrainStartHour, 0).value<int>();
     sbox1->setValue(hour);
-    connect(sbox2, &QSpinBox::valueChanged, this, [sbox1] (int value) {
+    connect(sbox2, &QSpinBox::valueChanged, this, [this, sbox1] (int value) {
         core::ConfigStore setting;
-        ConfigData *configData = &AppConfig::instance().data();
+        ConfigData *configData = m_config;
         if (value <= configData->grabSetting.newTrainStartHour) {
             sbox1->setValue(value - 1);
             setting.setValue(core::kGrabSettingNewTrainStartHour, value - 1);
@@ -623,7 +623,7 @@ void SettingDialog::grabTicketSetting(QTabWidget *tab)
     connect(acceptNewTrainCB, &QCheckBox::toggled, this, [=] (bool checked) {
         // 抢票流程读的是 grabSetting.acceptNewTrain，候选流程读 candidateSetting，
         // 两个开关分别持久化到各自的键。
-        AppConfig::instance().data().grabSetting.acceptNewTrain = checked;
+        (*m_config).grabSetting.acceptNewTrain = checked;
         sbox1->setEnabled(checked);
         sbox2->setEnabled(checked);
         core::ConfigStore setting;
@@ -661,23 +661,23 @@ void SettingDialog::candidateSetting(QTabWidget *tab)
 
     QCheckBox *onlyCandidateCB = new QCheckBox(tr("只候补不购票"));
     connect(onlyCandidateCB, &QCheckBox::toggled, this, [=] (bool checked) {
-        AppConfig::instance().data().candidateSetting.onlyCandidate = checked;
+        (*m_config).candidateSetting.onlyCandidate = checked;
         core::ConfigStore setting;
         setting.setValue(core::kCandidateSettingOnlyCandidate, checked);
     });
     bool checked = setting.value(core::kCandidateSettingOnlyCandidate, false).value<bool>();
     onlyCandidateCB->setChecked(checked);
     QCheckBox *prioCandidateCB = new QCheckBox(tr("优先候补"));
-    connect(prioCandidateCB, &QCheckBox::toggled, this, [] (bool checked) {
-        AppConfig::instance().data().candidateSetting.prioCandidate = checked;
+    connect(prioCandidateCB, &QCheckBox::toggled, this, [this] (bool checked) {
+        (*m_config).candidateSetting.prioCandidate = checked;
         core::ConfigStore setting;
         setting.setValue(core::kCandidateSettingPrioCandidate, checked);
     });
     checked = setting.value(core::kCandidateSettingPrioCandidate, false).value<bool>();
     prioCandidateCB->setChecked(checked);
     QCheckBox *forceCandidateCB = new QCheckBox(tr("强制候补"));
-    connect(forceCandidateCB, &QCheckBox::toggled, this, [] (bool checked) {
-        AppConfig::instance().data().candidateSetting.forceCandidate = checked;
+    connect(forceCandidateCB, &QCheckBox::toggled, this, [this] (bool checked) {
+        (*m_config).candidateSetting.forceCandidate = checked;
         core::ConfigStore setting;
         setting.setValue(core::kCandidateSettingForceCandidate, checked);
     });
@@ -685,8 +685,8 @@ void SettingDialog::candidateSetting(QTabWidget *tab)
     forceCandidateCB->setChecked(checked);
     forceCandidateCB->setToolTip(tr("即使有票也强制提交候补，可能导致订单失败，谨慎使用"));
     QCheckBox *noSeatCB = new QCheckBox(tr("接受无座"));
-    connect(noSeatCB, &QCheckBox::toggled, this, [] (bool checked) {
-        AppConfig::instance().data().candidateSetting.acceptNoSeat = checked;
+    connect(noSeatCB, &QCheckBox::toggled, this, [this] (bool checked) {
+        (*m_config).candidateSetting.acceptNoSeat = checked;
         core::ConfigStore setting;
         setting.setValue(core::kCandidateSettingAcceptNoSeat, checked);
     });
@@ -702,9 +702,9 @@ void SettingDialog::candidateSetting(QTabWidget *tab)
     sbox2->setMinimum(1);
     sbox2->setMaximum(24);
     QLabel *label2 = new QLabel(tr("点"));
-    connect(sbox1, &QSpinBox::valueChanged, this, [sbox2] (int value) {
+    connect(sbox1, &QSpinBox::valueChanged, this, [this, sbox2] (int value) {
         core::ConfigStore setting;
-        ConfigData *configData = &AppConfig::instance().data();
+        ConfigData *configData = m_config;
         if (value >= configData->candidateSetting.extraCandidateEndHour) {
             sbox2->setValue(value + 1);
             setting.setValue(core::kCandidateSettingExtraEndHour, value + 1);
@@ -713,9 +713,9 @@ void SettingDialog::candidateSetting(QTabWidget *tab)
         setting.setValue(core::kCandidateSettingExtraStartHour, value);
     });
 
-    connect(sbox2, &QSpinBox::valueChanged, this, [sbox1] (int value) {
+    connect(sbox2, &QSpinBox::valueChanged, this, [this, sbox1] (int value) {
         core::ConfigStore setting;
-        ConfigData *configData = &AppConfig::instance().data();
+        ConfigData *configData = m_config;
         if (value <= configData->candidateSetting.extraCandidateStartHour) {
             sbox1->setValue(value - 1);
             setting.setValue(core::kCandidateSettingExtraStartHour, value - 1);
@@ -729,7 +729,7 @@ void SettingDialog::candidateSetting(QTabWidget *tab)
     sbox1->setValue(hour);
 
     connect(acceptNewTrainCB, &QCheckBox::toggled, this, [=] (bool checked) {
-        AppConfig::instance().data().candidateSetting.acceptNewTrain = checked;
+        (*m_config).candidateSetting.acceptNewTrain = checked;
         sbox1->setEnabled(checked && candidateCB->isChecked());
         sbox2->setEnabled(checked && candidateCB->isChecked());
         core::ConfigStore setting;
@@ -742,10 +742,10 @@ void SettingDialog::candidateSetting(QTabWidget *tab)
     QDate setDate;
     extraCandidateDate->setDisplayFormat(_("yyyy-MM-dd"));
     extraCandidateDate->setDateRange(curDate, curDate.addDays(14));
-    connect(extraCandidateDate, &QDateEdit::dateChanged, this, [] (QDate date) {
+    connect(extraCandidateDate, &QDateEdit::dateChanged, this, [this] (QDate date) {
         core::ConfigStore setting;
         QString s = date.toString(_("yyyy-MM-dd"));
-        AppConfig::instance().data().candidateSetting.extraCandidateDate = s;
+        (*m_config).candidateSetting.extraCandidateDate = s;
         setting.setValue(core::kCandidateSettingExtraDate, s);
     });
     QString extra_date = setting.value(core::kCandidateSettingExtraDate, curDate.toString(_("yyyy-MM-dd"))).value<QString>();
@@ -759,7 +759,7 @@ void SettingDialog::candidateSetting(QTabWidget *tab)
     connect(extraCandidateDateCB, &QCheckBox::toggled, this, [=] (bool checked) {
         core::ConfigStore setting;
         extraCandidateDate->setEnabled(checked && candidateCB->isChecked());
-        AppConfig::instance().data().candidateSetting.extraCandidateDateEn = checked;
+        (*m_config).candidateSetting.extraCandidateDateEn = checked;
         setting.setValue(core::kCandidateSettingExtraDateEn, checked);
     });
     checked = setting.value(core::kCandidateSettingExtraDateEn, false).value<bool>();
@@ -769,10 +769,10 @@ void SettingDialog::candidateSetting(QTabWidget *tab)
     QDateEdit *extraCandidateDate2 = new QDateEdit;
     extraCandidateDate2->setDisplayFormat(_("yyyy-MM-dd"));
     extraCandidateDate2->setDateRange(curDate, curDate.addDays(14));
-    connect(extraCandidateDate2, &QDateEdit::dateChanged, this, [] (QDate date) {
+    connect(extraCandidateDate2, &QDateEdit::dateChanged, this, [this] (QDate date) {
         core::ConfigStore setting;
         QString s = date.toString(_("yyyy-MM-dd"));
-        AppConfig::instance().data().candidateSetting.extraCandidateDate2 = s;
+        (*m_config).candidateSetting.extraCandidateDate2 = s;
         setting.setValue(core::kCandidateSettingExtraDate2, s);
     });
     extra_date = setting.value(core::kCandidateSettingExtraDate2, curDate.toString(_("yyyy-MM-dd"))).value<QString>();
@@ -786,7 +786,7 @@ void SettingDialog::candidateSetting(QTabWidget *tab)
     connect(extraCandidateDateCB2, &QCheckBox::toggled, this, [=] (bool checked) {
         core::ConfigStore setting;
         extraCandidateDate2->setEnabled(checked && candidateCB->isChecked());
-        AppConfig::instance().data().candidateSetting.extraCandidateDate2En = checked;
+        (*m_config).candidateSetting.extraCandidateDate2En = checked;
         setting.setValue(core::kCandidateSettingExtraDate2En, checked);
     });
     checked = setting.value(core::kCandidateSettingExtraDate2En, false).value<bool>();
@@ -795,7 +795,7 @@ void SettingDialog::candidateSetting(QTabWidget *tab)
     //extraCandidateDate2->setEnabled(false);
     connect(candidateCB, &QCheckBox::toggled, this, [=] (bool checked) {
         core::ConfigStore setting;
-        AppConfig::instance().data().candidateSetting.isCandidate = checked;
+        (*m_config).candidateSetting.isCandidate = checked;
         onlyCandidateCB->setEnabled(checked);
         prioCandidateCB->setEnabled(checked);
         forceCandidateCB->setEnabled(checked);
@@ -875,8 +875,8 @@ void SettingDialog::candidateSetting(QTabWidget *tab)
         _("开车前7天")
     };
     candidateTimeCB->addItems(candidateEndTimeText);
-    connect(candidateTimeCB, &QComboBox::currentIndexChanged, this, [] (int index) {
-        ConfigData *configData = &AppConfig::instance().data();
+    connect(candidateTimeCB, &QComboBox::currentIndexChanged, this, [this] (int index) {
+        ConfigData *configData = m_config;
         const QList<int> &minutesList = core::candidateEndMinutes();
         Q_ASSERT(index < minutesList.size());
         configData->candidateSetting.selectedEndCandidateMinutes = minutesList[index];
@@ -907,7 +907,7 @@ void SettingDialog::log(const QString &message)
 
 void SettingDialog::sendMailWork(const QString &mailMsg)
 {
-    ConfigData *configData = &AppConfig::instance().data();
+    ConfigData *configData = m_config;
     if (!smtpEmail) {
         smtpEmail = new SimpleSmtpEmail;
         smtpEmail->setHost(configData->notifySetting.emailNotify.emailServer);
@@ -970,7 +970,7 @@ void SettingDialog::sendMailWork(const QString &mailMsg)
 
 void SettingDialog::sendMail(const QString &mailMsg)
 {
-    ConfigData *configData = &AppConfig::instance().data();
+    ConfigData *configData = m_config;
     if (!configData->notifySetting.emailNotify.notifyEmailEnable) {
         return;
     }
@@ -995,7 +995,7 @@ void SettingDialog::sendMail(const QString &mailMsg)
 
 void SettingDialog::sendTestMail()
 {
-    ConfigData *configData = &AppConfig::instance().data();
+    ConfigData *configData = m_config;
     if (!configData->notifySetting.emailNotify.notifyEmailEnable) {
         emailTestMsgLa->setText(_("邮件通知未启用，请先启用"));
         return;
@@ -1041,7 +1041,7 @@ void SettingDialog::notifySetting(QTabWidget *tab)
     smtpEmail = nullptr;
     QCheckBox *notifyEmailCB = new QCheckBox(tr("启用邮件通知"));
     connect(notifyEmailCB, &QCheckBox::toggled, this, [=] (bool checked) {
-        AppConfig::instance().data().notifySetting.emailNotify.notifyEmailEnable = checked;
+        (*m_config).notifySetting.emailNotify.notifyEmailEnable = checked;
         core::ConfigStore setting;
         setting.setValue(core::kEmailNotifyEmailNotifyEn, checked);
     });
@@ -1069,8 +1069,8 @@ void SettingDialog::notifySetting(QTabWidget *tab)
     recevierLe->setToolTip(_("收件人可以填发件人自己"));
     QComboBox *domainCB = new QComboBox;
     domainCB->addItems(domailName);
-    connect(domainCB, &QComboBox::currentTextChanged, this, [domainCB] (QString text) {
-        ConfigData *configData = &AppConfig::instance().data();
+    connect(domainCB, &QComboBox::currentTextChanged, this, [this, domainCB] (QString text) {
+        ConfigData *configData = m_config;
         core::ConfigStore setting;
         QStringList emailServer = {
             _("smtp.163.com"),
@@ -1100,7 +1100,7 @@ void SettingDialog::notifySetting(QTabWidget *tab)
         }
     });
     connect(senderLe, &QLineEdit::textChanged, this, [=] (QString text) {
-        ConfigData *configData = &AppConfig::instance().data();
+        ConfigData *configData = m_config;
         QString addr = text.trimmed();
         QString domain = domainCB->currentText();
         if (!configData->notifySetting.emailNotify.advanceMode) {
@@ -1128,8 +1128,8 @@ void SettingDialog::notifySetting(QTabWidget *tab)
         }
     });
 
-    connect(authCodeLe, &QLineEdit::textChanged, this, [] (QString text) {
-        ConfigData *configData = &AppConfig::instance().data();
+    connect(authCodeLe, &QLineEdit::textChanged, this, [this] (QString text) {
+        ConfigData *configData = m_config;
         configData->notifySetting.emailNotify.authCode = text.trimmed();
         if (configData->notifySetting.emailNotify.keepAuthCode && !text.isEmpty()) {
             core::ConfigStore setting;
@@ -1146,8 +1146,8 @@ void SettingDialog::notifySetting(QTabWidget *tab)
     }
     authCodeLe->setPlaceholderText(_("授权码"));
     authCodeLe->setEchoMode(QLineEdit::Password);
-    connect(recevierLe, &QLineEdit::textChanged, this, [] (QString text) {
-        ConfigData *configData = &AppConfig::instance().data();
+    connect(recevierLe, &QLineEdit::textChanged, this, [this] (QString text) {
+        ConfigData *configData = m_config;
         QStringList address = text.split(',');
         configData->notifySetting.emailNotify.receiverEmailAddress.clear();
         for (auto &addr : address) {
@@ -1182,8 +1182,8 @@ void SettingDialog::notifySetting(QTabWidget *tab)
     emailTestMsgLa->setStyleSheet(_("color: red"));
     vlayout->addWidget(emailTestMsgLa);
 
-    connect(domainLe, &QLineEdit::textChanged, this, [] (QString text) {
-        ConfigData *configData = &AppConfig::instance().data();
+    connect(domainLe, &QLineEdit::textChanged, this, [this] (QString text) {
+        ConfigData *configData = m_config;
         configData->notifySetting.emailNotify.emailServer = text;
         core::ConfigStore setting;
         setting.setValue(core::kEmailNotifyEmailServer,
@@ -1203,8 +1203,8 @@ void SettingDialog::notifySetting(QTabWidget *tab)
     hlayout->addWidget(smtpPortLa);
     QCheckBox *useSsl = new QCheckBox(tr("ssl加密发送"));
     QSpinBox *portSb = new QSpinBox;
-    connect(portSb, &QSpinBox::valueChanged, this, [] (int value) {
-        ConfigData *configData = &AppConfig::instance().data();
+    connect(portSb, &QSpinBox::valueChanged, this, [this] (int value) {
+        ConfigData *configData = m_config;
         configData->notifySetting.emailNotify.emailPort = value;
         core::ConfigStore setting;
         setting.setValue(core::kEmailNotifyEmailPort,
@@ -1243,7 +1243,7 @@ void SettingDialog::notifySetting(QTabWidget *tab)
         }
         core::ConfigStore setting;
         setting.setValue(core::kEmailNotifyAdvanceMode, checked);
-        ConfigData *configData = &AppConfig::instance().data();
+        ConfigData *configData = m_config;
         configData->notifySetting.emailNotify.advanceMode = checked;
     });
     checked = setting.value(core::kEmailNotifyAdvanceMode,
@@ -1252,8 +1252,8 @@ void SettingDialog::notifySetting(QTabWidget *tab)
     easyRb->setChecked(!checked);
     senderLe->setPlaceholderText(checked ? tr("需要@xxx后缀") : tr("不需要@xxx后缀"));
 
-    connect(useSsl, &QCheckBox::toggled, this, [advanceRb] (bool checked) {
-        ConfigData *configData = &AppConfig::instance().data();
+    connect(useSsl, &QCheckBox::toggled, this, [this, advanceRb] (bool checked) {
+        ConfigData *configData = m_config;
         configData->notifySetting.emailNotify.enableSsl = checked;
         core::ConfigStore setting;
         setting.setValue(core::kEmailNotifyEmailEnableSsl,
@@ -1266,8 +1266,8 @@ void SettingDialog::notifySetting(QTabWidget *tab)
                             true).value<bool>();
     useSsl->setChecked(checked);
     vlayout->addWidget(useSsl);
-    connect(keepAuthCodeCB, &QCheckBox::toggled, this, [] (bool checked) {
-        ConfigData *configData = &AppConfig::instance().data();
+    connect(keepAuthCodeCB, &QCheckBox::toggled, this, [this] (bool checked) {
+        ConfigData *configData = m_config;
         configData->notifySetting.emailNotify.keepAuthCode = checked;
         core::ConfigStore setting;
         setting.setValue(core::kEmailNotifyKeepAuthCode,
@@ -1301,7 +1301,7 @@ void SettingDialog::notifySetting(QTabWidget *tab)
 
 void SettingDialog::sendWxNotify(const QString &msg)
 {
-    ConfigData *configData = &AppConfig::instance().data();
+    ConfigData *configData = m_config;
     if (configData->notifySetting.wxNotify.enable &&
         !configData->notifySetting.wxNotify.sendKey.isEmpty()) {
         const QString wxKey = configData->notifySetting.wxNotify.sendKey;
@@ -1402,8 +1402,8 @@ void SettingDialog::wxNotifySetting(QTabWidget *tab)
     linkla->setOpenExternalLinks(true);
     QCheckBox *keepSendKeyCb = new QCheckBox(tr("记住SendKey"));
     QLineEdit *sendKeyLe = new QLineEdit;
-    connect(sendKeyLe, &QLineEdit::textChanged, this, [sendKeyLe] () {
-        ConfigData *configData = &AppConfig::instance().data();
+    connect(sendKeyLe, &QLineEdit::textChanged, this, [this, sendKeyLe] () {
+        ConfigData *configData = m_config;
         configData->notifySetting.wxNotify.sendKey = sendKeyLe->text().trimmed();
         if (configData->notifySetting.wxNotify.keepSendKey) {
             core::ConfigStore setting;
@@ -1418,8 +1418,8 @@ void SettingDialog::wxNotifySetting(QTabWidget *tab)
     hlayout->addWidget(sendKeyLe);
     hlayout->addStretch();
 
-    connect(keepSendKeyCb, &QCheckBox::toggled, this, [] (bool checked) {
-        ConfigData *configData = &AppConfig::instance().data();
+    connect(keepSendKeyCb, &QCheckBox::toggled, this, [this] (bool checked) {
+        ConfigData *configData = m_config;
         configData->notifySetting.wxNotify.keepSendKey = checked;
         core::ConfigStore setting;
         setting.setValue(core::kWxNotifyKeepSendKey, checked);
@@ -1445,7 +1445,7 @@ void SettingDialog::wxNotifySetting(QTabWidget *tab)
         wxNotifyLabel->clear();
     });
     connect(enableCB, &QCheckBox::toggled, this, [=] (bool checked) {
-        ConfigData *configData = &AppConfig::instance().data();
+        ConfigData *configData = m_config;
         configData->notifySetting.wxNotify.enable = checked;
         core::ConfigStore setting;
         setting.setValue(core::kWxNotifyEnable, checked);
@@ -1487,8 +1487,8 @@ void SettingDialog::paySetting(QTabWidget *tab)
     QVBoxLayout *vlayout = new QVBoxLayout;
     MultiAreaLabel *mlabel = new MultiAreaLabel(this, 12);
     QCheckBox *activePayCB = new QCheckBox(_("主动唤起支付（非自动支付，仅打开支付页面，仍需手动支付）"));
-    connect(activePayCB, &QCheckBox::toggled, this, [mlabel](bool checked) {
-        ConfigData *configData = &AppConfig::instance().data();
+    connect(activePayCB, &QCheckBox::toggled, this, [this, mlabel](bool checked) {
+        ConfigData *configData = m_config;
         configData->paySetting.activePay = checked;
         core::ConfigStore setting;
         setting.setValue(core::kPaySettingActivePay, checked);
@@ -1514,13 +1514,13 @@ void SettingDialog::paySetting(QTabWidget *tab)
                             ":/icon/images/bank_wk.png"
     };
     mlabel->setAreasPixmap(bankFiles);
-    connect(mlabel, &MultiAreaLabel::clicked, this, [mlabel]() {
+    connect(mlabel, &MultiAreaLabel::clicked, this, [this, mlabel]() {
         int areaSel = mlabel->areaSelected();
         if (areaSel < EPAYMETHODMAX) {
             core::ConfigStore setting;
             setting.setValue(core::kPaySettingPayMethod, areaSel);
         }
-        ConfigData *configData = &AppConfig::instance().data();
+        ConfigData *configData = m_config;
         if (areaSel < EPAYMETHODMAX) {
             configData->paySetting.payMethod = (enum PayMethodE)areaSel;
         }
@@ -1533,7 +1533,7 @@ void SettingDialog::paySetting(QTabWidget *tab)
     }
     int payMethod = setting.value(core::kPaySettingPayMethod, 0).value<int>();
     mlabel->setAreaSelected(payMethod);
-    ConfigData *configData = &AppConfig::instance().data();
+    ConfigData *configData = m_config;
     if (payMethod < EPAYMETHODMAX) {
         configData->paySetting.payMethod = (enum PayMethodE)payMethod;
     }

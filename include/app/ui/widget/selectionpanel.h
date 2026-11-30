@@ -7,6 +7,7 @@
 #include <QStringList>
 
 class NetHelper;
+class ConfigData;
 class QLabel;
 class QWidget;
 
@@ -23,7 +24,7 @@ class SelectionPanel : public QObject
 {
     Q_OBJECT
 public:
-    explicit SelectionPanel(NetHelper *net, QWidget *dialogParent, QObject *parent = nullptr);
+    explicit SelectionPanel(NetHelper *net, ConfigData *config, QWidget *dialogParent, QObject *parent = nullptr);
 
     QWidget *widget() const { return m_widget; }
     SelectionModel *selection() const;

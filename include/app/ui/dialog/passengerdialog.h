@@ -6,13 +6,14 @@
 
 class NetHelper;
 class SelectionModel;
+class ConfigData;
 
 class PassengerDialog : public QDialog
 {
     Q_OBJECT
 public:
     NetHelper *nh = nullptr;
-    explicit PassengerDialog(NetHelper *nh, SelectionModel *selection, QWidget *parent = nullptr);
+    explicit PassengerDialog(NetHelper *nh, SelectionModel *selection, ConfigData *config, QWidget *parent = nullptr);
     ~PassengerDialog();
     void setUp();
     void refreshPassengerInfo();
@@ -41,6 +42,9 @@ private:
     void syncSelection();
 
     SelectionModel *m_selection = nullptr;
+
+    // 配置由调用方注入，对话框不再自取全局单例。
+    ConfigData *m_config = nullptr;
 };
 
 #endif // PASSENGERDIALOG_H

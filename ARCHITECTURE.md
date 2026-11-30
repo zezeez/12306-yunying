@@ -309,9 +309,12 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   只有保存时才写回；也就是说「内存里的配置」与「落盘的配置」仍可能短暂不一致。跨线程那一半
   已经收口（网络线程只读 `AppConfig::snapshot()` 发布的不可变快照，见第 4 节），剩下的
   「界面内单一数据源」需要让界面绑定到可以发信号的配置对象，改动面较大，暂缓。
-- `NetHelper`/`AppConfig` 仍是全局单例。主窗口已改成构造时取一次、之后走
-  `m_net`/`m_appConfig`/`m_config` 成员（文件内 0 处单例调用），但各对话框仍直接
-  `NetHelper::instance()`；要彻底去掉单例得给每个对话框传入依赖。
+- `NetHelper`/`AppConfig` 仍是全局单例，但只出现在组合根：`main.cpp` 创建并
+  `publish()`，`MainWindow` 构造时取一次 `m_config`，之后通过构造参数交给
+  `SettingDialog`/`TrainNoDialog`/`SeatTypeDialog`/`PassengerDialog`/`LoginDialog`/
+  `SellTimeQueryDialog`、`SelectionPanel` 与 `SessionFlow`。`src/app` 里
+  `AppConfig::instance()` 只剩 `main.cpp:51` 与 `mainwindow.cpp:84` 两处，
+  `NetHelper::instance()` 只剩注释。彻底去掉单例需要引入配置服务定位器，暂缓。
 - `OrderFlowImpl`/`QueryTicket` 目前仍由 `NetHelper` 持有与构造（`orderFlowService()`
   只是把指针借出去）。彻底解耦需要让主窗口持有服务对象、`NetHelper` 只接收已构造好的
   依赖，改动面涉及构造顺序与 100 多处信号连接，暂缓。
@@ -371,7 +374,7 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   （选人/选席快照、启动、停止、状态查询），`OrderFlowImpl` 实现它，
   `NetHelper::orderFlowService()` 返回接口指针；app 侧 4 个文件改 include 接口头，
   `check_layers.py` 也新增「ui 不得 include `net/orderflow/orderflowimpl.h`」的规则。
-  剩余的是窗口/菜单编排本身、`NetHelper` 其余域的门禁与单例收敛。
+  剩余的是窗口/菜单编排本身、`NetHelper` 其余域的门禁与协议类型化。
 - `lib/` 仍编在 app 工程里、没有独立的 qmake 目标；`lib/ntp` 已改为发信号/写 `LogBus`，
   不再 include `mainwindow.h`，`lib/dns`、`lib/smtp` 的 UI 依赖尚未清理。
 
@@ -712,3 +715,18 @@ FlowContext 键常量化与 P2 清理：
   `tags` 过滤器（GitHub 只对 `push` 支持 `branches`/`tags`），原写法不会触发，标签发布会
   静默失效；三个 `softprops/action-gh-release@v1` 一并升到 `@v2`，与 mac 工作流一致。
 - 验证：构建零告警，7 个套件 98 个用例全绿，`yuny.exe` 启动正常。
+
+第十四批：配置由调用方注入
+
+- 6 个对话框的构造函数多一个 `ConfigData *config` 参数，设置页/车次/席别/乘车人/登录/
+  起售查询从此读写调用方给的那份配置，不再每个回调里 `AppConfig::instance()`。原先
+  `SettingDialog` 一个文件就有 62 处、`TrainNoDialog` 12 处。
+- 依赖沿调用链传递：`MainWindow`（`m_config`）→ `SelectionPanel` → 三个选择对话框；
+  `MainWindow` → `SessionFlow` → `LoginDialog`；`MainWindow` → `SettingDialog` /
+  `SellTimeQueryDialog`。`SelectionPanel` 与 `SessionFlow` 因此也各多一个 `config` 参数。
+- 回调里的 `m_config` 需要 `this` 捕获：原来无捕获的 lambda 有多处，编译期会逐个报
+  "`this` was not captured"，改成 `[this]` / `[this, widget]`；连接上下文本来就是
+  `this`，对话框析构时 Qt 会断开，不存在悬空。
+- 结果：`src/app` 内 `AppConfig::instance()` 由 87 处降到 2 处，且都在组合根
+  （`main.cpp:51`、`mainwindow.cpp:84`）。验证：构建零告警，7 个套件 98 个用例全绿，
+  `yuny.exe` 启动正常，`check_layers.py` 148 个文件通过。
