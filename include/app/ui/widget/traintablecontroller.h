@@ -1,0 +1,63 @@
+#ifndef APP_UI_WIDGET_TRAINTABLECONTROLLER_H
+#define APP_UI_WIDGET_TRAINTABLECONTROLLER_H
+
+#include <QObject>
+
+class QTableView;
+class QStandardItemModel;
+class QMenu;
+class ButtonDelegate;
+class ConfigData;
+class SelectionPanel;
+class QModelIndex;
+
+namespace core {
+struct TrainRowResult;
+}
+
+namespace app {
+
+class TrainTableWidget;
+
+// 车次表格：视图、模型、两个代理、右键菜单和“余票/票价”两种显示模式都在这里。
+// 主窗口只负责把表格放进布局，业务侧只说要渲染哪些行。
+class TrainTableController : public QObject
+{
+    Q_OBJECT
+
+public:
+    TrainTableController(SelectionPanel *selection, ConfigData *config, QObject *parent = nullptr);
+    ~TrainTableController() override;
+
+    QTableView *view() const;
+    // 渲染一行批数据（余票、价格、备注按钮、车型图标）。
+    void showRows(const core::TrainRowResult &result);
+    void clearRows();
+    // 抢票期间禁用备注按钮与右键菜单，结束后恢复。
+    void setFlowActive(bool active);
+    // 按“余票/票价”模式重写全部席别单元格。
+    void applyShowType(bool showPrice);
+    // 增开列车是否落在允许的时间窗内。
+    bool canAddNewTrain(const QString &trainTime) const;
+
+signals:
+    void stopStationRequested();
+
+private:
+    void createRightMenu();
+    void selectRows(bool add);
+    void addTrainFromRemark(const QModelIndex &index);
+
+    QTableView *m_view = nullptr;
+    QStandardItemModel *m_model = nullptr;
+    QMenu *m_rightMenu = nullptr;
+    ButtonDelegate *m_remarkDelegate = nullptr;
+    TrainTableWidget *m_writer = nullptr;
+
+    SelectionPanel *m_selection = nullptr;
+    ConfigData *m_config = nullptr;
+};
+
+} // namespace app
+
+#endif // APP_UI_WIDGET_TRAINTABLECONTROLLER_H

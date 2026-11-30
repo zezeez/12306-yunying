@@ -13,7 +13,9 @@ OrderFlow::OrderFlow()
         OrderFlowSucceeded, OrderFlowFailed, OrderFlowCancelled
     };
     for (OrderFlowState state : states) {
-        // 每个状态都有一条 err 边；还活着的状态都可以被取消。
+        // 每个状态都有一条 err 边（Succeeded 除外，成功不能转失败）。
+        // 终态即使保留了这条边，dispatch() 也会把迟到的 Failed 直接拒掉，
+        // 这样从 Failed/Cancelled 重新 Begin 时动作仍然能挂在入边上。
         if (state != OrderFlowSucceeded) {
             addTransition(state, OrderEvent::Failed, OrderFlowFailed);
         }
@@ -73,6 +75,14 @@ DispatchResult OrderFlow::dispatch(OrderEvent event, FlowContext &context)
         return DispatchResult::Rejected;
     }
     const OrderFlowState from = static_cast<OrderFlowState>(currentState.load());
+    // 终态（失败/取消）已经收过尾，迟到的错误回调不再推进状态，
+    // 以免同一轮清理被触发第二次。
+    if (event == OrderEvent::Failed &&
+        (from == OrderFlowFailed || from == OrderFlowCancelled)) {
+        qWarning() << "Ignored order flow Failed event in terminal state"
+                   << static_cast<int>(from);
+        return DispatchResult::Rejected;
+    }
     const auto state = transitions.find(from);
     if (state == transitions.end() || state->second.find(event) == state->second.end()) {
         qWarning() << "Rejected order flow event" << static_cast<int>(event)
@@ -152,7 +162,11 @@ bool OrderFlow::setAction(OrderFlowState from, OrderFlowState to, const Action &
     }
     // 动作失败要能落到 Failed；Succeeded 这类没有 Failed 边的状态只允许挂不会失败的动作，
     // 否则运行期会出现「报了 ActionFailed 但状态原地不动」的假象。
-    if (from != OrderFlowFailed && from != OrderFlowCancelled &&
+    // 例外：Succeeded 的入边是“开新一轮”，动作失败时留在 Succeeded，
+    // 调用方拿到 ActionFailed 即可，不能让这条边因为护栏而丢掉动作。
+    const bool isReentryFromSucceeded =
+        from == OrderFlowSucceeded && to == OrderFlowCheckingUser;
+    if (!isReentryFromSucceeded && from != OrderFlowFailed && from != OrderFlowCancelled &&
         targetOf(from, OrderEvent::Failed) == from) {
         qWarning() << "Rejected order flow action on a state without Failed edge"
                    << static_cast<int>(from) << "->" << static_cast<int>(to);
@@ -181,6 +195,7 @@ CandidateFlow::CandidateFlow()
         CandidateFlowFailed, CandidateFlowCancelled
     };
     for (CandidateFlowState state : states) {
+        // 与 OrderFlow 一致：边保留，终态的迟到 Failed 由 dispatch() 拒绝。
         if (state != CandidateFlowSucceeded) {
             addTransition(state, CandidateEvent::Failed, CandidateFlowFailed);
         }
@@ -251,6 +266,12 @@ DispatchResult CandidateFlow::dispatch(CandidateEvent event, FlowContext &contex
         return DispatchResult::Rejected;
     }
     const CandidateFlowState from = static_cast<CandidateFlowState>(currentState.load());
+    if (event == CandidateEvent::Failed &&
+        (from == CandidateFlowFailed || from == CandidateFlowCancelled)) {
+        qWarning() << "Ignored candidate flow Failed event in terminal state"
+                   << static_cast<int>(from);
+        return DispatchResult::Rejected;
+    }
     const auto state = transitions.find(from);
     if (state == transitions.end() || state->second.find(event) == state->second.end()) {
         qWarning() << "Rejected candidate flow event" << static_cast<int>(event)
@@ -325,8 +346,13 @@ bool CandidateFlow::setAction(CandidateFlowState from, CandidateFlowState to,
                    << static_cast<int>(from) << "->" << static_cast<int>(to);
         return false;
     }
-    if (from != CandidateFlowFailed && from != CandidateFlowCancelled &&
-        targetOf(from, CandidateEvent::Failed) == from) {
+    // Succeeded 的入边同理：开新一轮时动作失败留在 Succeeded，
+    // 由调用方根据 ActionFailed 处理，不能因为“没有 Failed 出边”把动作丢掉。
+    const bool isReentryFromSucceeded =
+        from == CandidateFlowSucceeded &&
+        (to == CandidateFlowCheckingFace || to == CandidateFlowConfirming);
+    if (!isReentryFromSucceeded && from != CandidateFlowFailed &&
+        from != CandidateFlowCancelled && targetOf(from, CandidateEvent::Failed) == from) {
         qWarning() << "Rejected candidate flow action on a state without Failed edge"
                    << static_cast<int>(from) << "->" << static_cast<int>(to);
         return false;

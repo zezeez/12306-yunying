@@ -17,7 +17,7 @@ private slots:
     void resetReturnsToIdle();
     void flowContextStoresTypedValues();
     void dispatchResultDistinguishesRejectionFromActionFailure();
-    void setActionRejectsStateWithoutFailedEdge();
+    void setActionGuardAllowsTerminalReentry();
     void terminalHandlerRunsOncePerFailure();
     void terminalHandlerCoversCancel();
 };
@@ -203,20 +203,36 @@ void OrderFlowTest::flowContextStoresTypedValues()
     QVERIFY(ctx.values.isEmpty());
 }
 
-void OrderFlowTest::setActionRejectsStateWithoutFailedEdge()
+void OrderFlowTest::setActionGuardAllowsTerminalReentry()
 {
-    // Succeeded 没有 Failed 边：动作失败无处可落，注册时就必须拒绝，
-    // 否则运行期只会报一个 ActionFailed 而状态原地不动。
+    // Succeeded 没有 Failed 边，但它的入边是“开新一轮”：动作失败时状态留在
+    // Succeeded，调用方拿到 ActionFailed 即可，所以这条边允许挂动作。
     app::OrderFlow flow;
-    QVERIFY(!flow.setAction(app::OrderFlowSucceeded, app::OrderFlowCheckingUser,
-                            [](app::FlowContext &) { return false; }));
+    QVERIFY(flow.setAction(app::OrderFlowSucceeded, app::OrderFlowCheckingUser,
+                           [](app::FlowContext &) { return false; }));
+
+    // 运行期验证同一语义：先把流程推到 Succeeded，再 Begin 一次，
+    // 动作失败不推进状态，也不会报成 Accepted。
+    app::FlowContext ctx;
+    QCOMPARE(flow.dispatch(app::OrderEvent::Begin, ctx), app::DispatchResult::Accepted);
+    for (int step = 0; step < 7; ++step) {
+        QCOMPARE(flow.dispatch(app::OrderEvent::Succeeded, ctx), app::DispatchResult::Accepted);
+    }
+    QCOMPARE(flow.dispatch(app::OrderEvent::Completed, ctx), app::DispatchResult::Accepted);
+    QCOMPARE(flow.state(), app::OrderFlowSucceeded);
+    QCOMPARE(flow.dispatch(app::OrderEvent::Begin, ctx), app::DispatchResult::ActionFailed);
+    QCOMPARE(flow.state(), app::OrderFlowSucceeded);
+
+    // 从 Succeeded 出发的普通边不存在，注册仍然被拒绝。
+    QVERIFY(!flow.setAction(app::OrderFlowSucceeded, app::OrderFlowSubmitting,
+                            [](app::FlowContext &) { return true; }));
     // 有 err 边的状态仍可正常注册。
     QVERIFY(flow.setAction(app::OrderFlowIdle, app::OrderFlowCheckingUser,
                            [](app::FlowContext &) { return true; }));
 
     app::CandidateFlow candidateFlow;
-    QVERIFY(!candidateFlow.setAction(app::CandidateFlowSucceeded, app::CandidateFlowCheckingFace,
-                                     [](app::FlowContext &) { return false; }));
+    QVERIFY(candidateFlow.setAction(app::CandidateFlowSucceeded, app::CandidateFlowCheckingFace,
+                                    [](app::FlowContext &) { return false; }));
 }
 
 void OrderFlowTest::dispatchResultDistinguishesRejectionFromActionFailure()

@@ -3,6 +3,7 @@
 #include "app/ui/widget/querypanel.h"
 #include "app/ui/widget/querypresenter.h"
 #include "app/ui/widget/selectionpanel.h"
+#include "app/ui/widget/traintablecontroller.h"
 #include "app/ui/widget/grabcontroller.h"
 #include "app/ui/widget/musiccontroller.h"
 #include "app/ui/dialog/passengerdialog.h"
@@ -77,8 +78,8 @@ MainWindow::MainWindow(NetHelper *nh, QWidget *parent) :
     QMainWindow(parent),
     ui(new Ui::MainWindow),
     m_net(nh),
-    upgradeMng(nh),
-    m_config(&AppConfig::instance().data())
+    m_config(&AppConfig::instance().data()),
+    upgradeMng(nh)
 {
     ui->setupUi(this);
 
@@ -108,13 +109,15 @@ MainWindow::MainWindow(NetHelper *nh, QWidget *parent) :
     grabTicketPb->setText(tr("开始"));
     QVBoxLayout *vLayout = new QVBoxLayout;
     vLayout->addWidget(m_query->widget());
-    setUpTableView();
+    // 表格视图、模型、代理与右键菜单都归 TrainTableController，主窗口只摆放视图。
+    m_selection = new SelectionPanel(m_net, this, this);
+    m_table = new app::TrainTableController(m_selection, m_config, this);
+    connect(m_table, &app::TrainTableController::stopStationRequested,
+            this, &MainWindow::queryTrainStopStation);
     QHBoxLayout *hLayout2 = new QHBoxLayout;
     hLayout2->setSpacing(10);
-    hLayout2->addWidget(tableView);
+    hLayout2->addWidget(m_table->view());
     vLayout->addLayout(hLayout2);
-
-    m_selection = new SelectionPanel(m_net, this, this);
 
     // 查询结果分派器：解析/分析/提交草稿都在这里，窗口只接收“该渲染什么”。
     m_presenter = new app::QueryPresenter(m_net, m_config, m_selection->selection(),
@@ -122,11 +125,10 @@ MainWindow::MainWindow(NetHelper *nh, QWidget *parent) :
     m_presenter->setGrabStateChecker([this]() { return m_grab != nullptr && m_grab->isGrabbing(); });
     m_presenter->setGrabStopRequest([this]() { if (m_grab != nullptr) { m_grab->toggle(); } });
     m_presenter->setContextBuilder([this]() { return buildSelectionContext(); });
-    m_presenter->setTrainAutoAddFilter([this](const QString &startTime) { return canAddNewTrain(startTime); });
+    m_presenter->setTrainAutoAddFilter([this](const QString &startTime) { return m_table->canAddNewTrain(startTime); });
     connect(m_presenter, &app::QueryPresenter::logMessage, this, &MainWindow::formatOutput);
     connect(m_presenter, &app::QueryPresenter::clearRowsRequested, this, [this]() {
-        QStandardItemModel *model = static_cast<QStandardItemModel *>(tableView->model());
-        model->removeRows(0, model->rowCount());
+        m_table->clearRows();
     });
     connect(m_presenter, &app::QueryPresenter::rowsReady, this,
             [this](const QVector<QStringList> &allTrain, const QVariantMap &stationMap) {
@@ -170,19 +172,15 @@ MainWindow::MainWindow(NetHelper *nh, QWidget *parent) :
     connect(m_grab, &app::GrabController::grabStateChanged, this, [this](bool active) {
         grabTicketPb->setText(active ? tr("停止") : tr("开始"));
         m_query->setFlowBusy(active);
-        if (m_remarkDelegate) {
-            m_remarkDelegate->setButtonsEnabled(!active);
-        }
+        m_table->setFlowActive(active);
         if (active) {
             m_selection->passengerDialog()->enterGrabTicketMode();
             m_selection->seatTypeDialog()->enterGrabTicketMode();
             m_selection->trainNoDialog()->enterGrabTicketMode();
-            tableView->setContextMenuPolicy(Qt::NoContextMenu);
         } else {
             m_selection->passengerDialog()->exitGrabTicketMode();
             m_selection->seatTypeDialog()->exitGrabTicketMode();
             m_selection->trainNoDialog()->exitGrabTicketMode();
-            tableView->setContextMenuPolicy(Qt::CustomContextMenu);
         }
     });
     connect(m_grab, &app::GrabController::pendingStateChanged, this, [this](bool pending) {
@@ -471,43 +469,8 @@ void MainWindow::logoutSuccess()
 }
 
 
-void MainWindow::setRemainTicketColor(QString &remain, QStandardItemModel *model, const QModelIndex &index, bool canCandidate)
-{
-    // 颜色规则和表格行写入共用一份实现，避免切换余票/票价时两套逻辑走偏。
-    app::TrainTableWidget::applySeatColor(remain, model, index, canCandidate);
-}
-
-void MainWindow::addTrainToSelected(const QModelIndex &index)
-{
-    if (!index.isValid()) {
-        return;
-    }
-    m_selection->trainNoDialog()->addSelectedTrain(core::trainLabel(index.data(RemarkTrainCodeRole).toString(),
-                                                    index.data(RemarkFromStationRole).toString(),
-                                                    index.data(RemarkToStationRole).toString()));
-}
-
-bool MainWindow::canAddNewTrain(const QString &trainTime)
-{
-    if (!(*m_config).grabSetting.acceptNewTrain) {
-        return false;
-    }
-    QStringList hourMinStr = trainTime.split(':');
-    if (!hourMinStr.isEmpty()) {
-        int hour = hourMinStr[0].toInt();
-        if (hour >= (*m_config).grabSetting.newTrainStartHour &&
-            hour <= (*m_config).grabSetting.newTrainEndHour) {
-            return true;
-        }
-    }
-    return false;
-}
-
 void MainWindow::updateTableView(QVector<QStringList> allTrain, QVariantMap stationMap)
 {
-    if (m_trains == nullptr) {
-        return;
-    }
     UserConfig &uc = (*m_config).getUserConfig();
 
     core::TrainFilter filter;
@@ -519,7 +482,7 @@ void MainWindow::updateTableView(QVector<QStringList> allTrain, QVariantMap stat
     filter.flowBusy = isTicketFlowBusy();
 
     const core::TrainRowResult result = core::TrainRowBuilder::build(allTrain, stationMap, filter);
-    m_trains->showRows(result);
+    m_table->showRows(result);
 
     // "已选车次"下拉列表和表格同一批数据；抢票中不碰它，避免拖慢抢票。
     for (const core::TrainRow &row : result.rows) {
@@ -597,7 +560,7 @@ void MainWindow::queryTicket()
 
 void MainWindow::queryTrainStopStation()
 {
-    QItemSelectionModel *modelSelection = tableView->selectionModel();
+    QItemSelectionModel *modelSelection = m_table->view()->selectionModel();
     QModelIndexList indexList= modelSelection->selectedRows();
     QList<int> columns = {
         ETRAINNOCOL,
@@ -699,57 +662,14 @@ bool MainWindow::isTicketFlowBusy() const
     return m_net->orderFlowService()->isBusy();
 }
 
-void MainWindow::switchTableTicketShowType(bool showTicketPrice)
-{
-    QStandardItemModel *model = static_cast<QStandardItemModel *>(tableView->model());
-    int rowCount = model->rowCount();
-    QVariant data;
-    QString text;
-    QModelIndex index;
-    int role;
-    int type;
-    const QBrush orange = QBrush(QColor(238, 118, 33));
-    const QBrush black = QBrush(QColor(00, 00, 00));
-
-    if (showTicketPrice) {
-        role = Qt::ToolTipRole;
-    } else {
-        role = Qt::WhatsThisRole;
-    }
-
-    for (int i = 0; i < rowCount; i++) {
-        for (int j = ESPECIALSEATCOL; j < EREMARKCOL; j++) {
-            index = model->index(i, j);
-            data = index.data(role);
-
-            if (data.isValid()) {
-                text = data.toString();
-                if (text != '0' && text != _("--")) {
-                    model->setData(index, text, Qt::DisplayRole);
-                    if (showTicketPrice) {
-                        model->setData(index, orange, Qt::ForegroundRole);
-                    } else {
-                        type = index.data(Qt::UserRole).toInt();
-                        setRemainTicketColor(text, model, index, CANCANDIDATE(type));
-                    }
-                } else {
-                    model->setData(index, "--", Qt::DisplayRole);
-                    model->setData(index, black, Qt::ForegroundRole);
-                }
-            } else {
-                model->setData(index, "--", Qt::DisplayRole);
-                model->setData(index, black, Qt::ForegroundRole);
-            }
-        }
-    }
-}
-
 void MainWindow::switchTicketShowType()
 {
     UserConfig &uc = (*m_config).getUserConfig();
     uc.showTicketPrice = !uc.showTicketPrice;
     m_query->setShowPriceLabel(uc.showTicketPrice);
-    switchTableTicketShowType(uc.showTicketPrice);
+    if (m_table != nullptr) {
+        m_table->applyShowType(uc.showTicketPrice);
+    }
 }
 
 void MainWindow::resetLoginDialog()
@@ -863,115 +783,6 @@ void MainWindow::confirmUpdate()
     upgradeMng.prepareUpgrade();
 }
 
-void MainWindow::rightMenuSelectTrain()
-{
-    QItemSelectionModel *modelSelection = tableView->selectionModel();
-    QModelIndexList indexList= modelSelection->selectedRows();
-
-    foreach (QModelIndex index, indexList) {
-        const QStandardItemModel *itemModel = dynamic_cast<const QStandardItemModel *>(index.model());
-        const QStandardItem *item = dynamic_cast<const QStandardItem *>(itemModel->item(index.row(), 0));
-        const QStandardItem *item1 = dynamic_cast<const QStandardItem *>(itemModel->item(index.row(), 1));
-        const QStandardItem *item2 = dynamic_cast<const QStandardItem *>(itemModel->item(index.row(), 2));
-        m_selection->trainNoDialog()->addSelectedTrain(core::trainLabel(item->text(), item1->text(), item2->text()));
-    }
-}
-
-void MainWindow::rightMenuUnselectTrain()
-{
-    QItemSelectionModel *modelSelection = tableView->selectionModel();
-    QModelIndexList indexList= modelSelection->selectedRows();
-
-    foreach (QModelIndex index, indexList) {
-        const QStandardItemModel *itemModel = dynamic_cast<const QStandardItemModel *>(index.model());
-        const QStandardItem *item = dynamic_cast<const QStandardItem *>(itemModel->item(index.row(), 0));
-        const QStandardItem *item1 = dynamic_cast<const QStandardItem *>(itemModel->item(index.row(), 1));
-        const QStandardItem *item2 = dynamic_cast<const QStandardItem *>(itemModel->item(index.row(), 2));
-        m_selection->trainNoDialog()->removeSelectedTrain(core::trainLabel(item->text(), item1->text(), item2->text()));
-    }
-}
-
-void MainWindow::rightMenuSelectTrainAll()
-{
-    m_selection->trainNoDialog()->addSelectedTrainAll();
-}
-
-void MainWindow::rightMenuUnselectTrainAll()
-{
-    m_selection->trainNoDialog()->clearSelectedTrain();
-}
-
-void MainWindow::createRightMenu()
-{
-    rightMenu = new QMenu;
-    QAction *select = new QAction("选中车次",this);
-    QAction *unSelect = new QAction("取消选中车次",this);
-    QAction *selectAll = new QAction("选中所有车次",this);
-    QAction *unSelectAll = new QAction("取消选中所有车次",this);
-    QAction *showStopStation = new QAction("显示停靠站信息",this);
-
-    connect(select, &QAction::triggered, this, &MainWindow::rightMenuSelectTrain);
-    connect(unSelect, &QAction::triggered, this, &MainWindow::rightMenuUnselectTrain);
-    connect(selectAll, &QAction::triggered, this, &MainWindow::rightMenuSelectTrainAll);
-    connect(unSelectAll, &QAction::triggered, this, &MainWindow::rightMenuUnselectTrainAll);
-    connect(showStopStation, &QAction::triggered, this, &MainWindow::queryTrainStopStation);
-
-    rightMenu->addAction(select);
-    rightMenu->addAction(unSelect);
-    rightMenu->addAction(selectAll);
-    rightMenu->addAction(unSelectAll);
-    rightMenu->addAction(showStopStation);
-}
-
-void MainWindow::setUpTableView()
-{
-    tableView = new QTableView;
-    QStandardItemModel *model = new QStandardItemModel(tableView);
-    tableView->verticalHeader()->setDefaultSectionSize(20);
-    tableView->resize(tableView->sizeHint());
-    //QCheckBox *checkBoxAll = new QCheckBox;
-    //tableView->setCornerWidget(checkBoxAll);
-    //tableView->setCornerButtonEnabled(true);
-    const QStringList trainTableColumnDesc = { "车次", "出发站", "到达站", "出发时间",
-                                               "到达时间", "用时", "商务/特等", "优一等座",
-                                               "一等座", "二等座", "高级软卧", "软卧/动卧",
-                                               "硬卧", "软座", "硬座", "无座",
-                                               "其他", "备注"
-    };
-    Q_ASSERT(trainTableColumnDesc.size() == ETRAINTABLECOLUMNENDTOTAL);
-    /*model->setColumnCount(ETRAINTABLECOLUMNENDTOTAL);
-    for (size_t i = 0; i < ETRAINTABLECOLUMNENDTOTAL - 1; ++i) {
-        model->setHeaderData(i, Qt::Horizontal, trainTableColumnDesc[i], Qt::DisplayRole);
-    }
-    model->setHeaderData(ETRAINTABLECOLUMNENDTOTAL - 1, Qt::Horizontal,
-                         trainTableColumnDesc[ETRAINTABLECOLUMNENDTOTAL - 1], Qt::EditRole);*/
-    model->setHorizontalHeaderLabels(trainTableColumnDesc);
-
-    tableView->setSelectionBehavior(QAbstractItemView::SelectRows);
-    tableView->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    tableView->setSortingEnabled(true);
-    tableView->verticalHeader()->hide();
-    tableView->setContextMenuPolicy(Qt::CustomContextMenu);  //少这句，右键没有任何反应的。
-    //列宽随窗口大小改变而改变，每列平均分配，充满整个表，但是此时列宽不能拖动进行改变
-    tableView->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
-    createRightMenu();  //创建一个右键菜单
-    connect(tableView, &QTableView::customContextMenuRequested, this, [&] {
-        if (tableView->model()->rowCount()) {
-            rightMenu->exec(QCursor::pos());
-        }
-    });
-    tableView->setModel(model);
-    m_trains = new app::TrainTableWidget(tableView, this);
-    IconDelegate *iconDelegate = new IconDelegate(tableView);
-    tableView->setItemDelegate(iconDelegate);
-    // 备注列的代理优先于全局代理，只覆盖这一列。
-    m_remarkDelegate = new ButtonDelegate(tableView, tableView);
-    tableView->setItemDelegateForColumn(EREMARKCOL, m_remarkDelegate);
-    tableView->viewport()->setMouseTracking(true);  // 让按钮的悬停态生效
-    connect(m_remarkDelegate, &ButtonDelegate::clicked, this, &MainWindow::addTrainToSelected);
-    tableView->setWordWrap(false);
-}
-
 void MainWindow::resizeEvent(QResizeEvent *event)
 {
     QMainWindow::resizeEvent(event);
@@ -1061,6 +872,4 @@ void MainWindow::onlineHelp()
 MainWindow::~MainWindow()
 {
     delete ui;
-    // 模型与两个代理都以 tableView 为父对象，删表格时一起释放。
-    delete tableView;
 }

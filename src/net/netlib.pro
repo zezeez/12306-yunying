@@ -5,10 +5,10 @@ QT += core network xml
 TEMPLATE = lib
 CONFIG += staticlib c++17
 
-# 单配置构建（Linux/macOS 及 Qt 官方 mkspec）不会自动分出 debug/release
-# 子目录，所以这里显式把库放进 $(OUT_PWD)/debug|release，与 netlib/app/tests
-# 里 $(OUT_PWD)/../core/debug|release 的查找路径一致。Windows 的
-# debug_and_release 由 qmake 自己分目录，保持原样。
+# Single-config builds (Linux/macOS and official Qt mkspecs) do not split
+# debug/release automatically, so put the library under $(OUT_PWD)/debug|release
+# to match the core/debug|release lookup paths used by netlib/app/tests.
+# Windows debug_and_release keeps qmake's own layout.
 !contains(CONFIG, debug_and_release) {
     CONFIG(debug, debug|release): DESTDIR = $$OUT_PWD/debug
     else: DESTDIR = $$OUT_PWD/release

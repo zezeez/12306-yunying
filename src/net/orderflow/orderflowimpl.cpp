@@ -264,10 +264,13 @@ void OrderFlowImpl::checkUser()
 
 void OrderFlowImpl::handleError()
 {
-    // 清理由状态机的终态钩子统一做，这里只负责把状态推到 Failed。
+    // 清理由状态机的终态钩子统一做，这里只负责把还活着的流程推到 Failed。
     // 两个流程各自持有状态：登录失效时如果只推订单流，候补流会停在排队/确认中间态，
     // 之后的回调继续按旧状态推进，界面上看起来“候补还在跑”。
-    applyOrderEvent(app::OrderEvent::Failed);
+    // 已经在终态的一侧不再派发，避免迟到的错误把同一轮清理做第二遍。
+    if (orderFlow.isActive()) {
+        applyOrderEvent(app::OrderEvent::Failed);
+    }
     if (candidateFlow.isActive()) {
         applyCandidateEvent(app::CandidateEvent::Failed);
     }

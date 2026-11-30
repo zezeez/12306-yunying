@@ -18,6 +18,8 @@
 PassengerDialog::PassengerDialog(NetHelper *nh, SelectionModel *selection, QWidget *parent) :
     QDialog(parent)
 {
+    // 参数 nh 遮蔽成员 nh，显式保存，否则“查询乘车人”的 post 会拿着空指针调用。
+    this->nh = nh;
     m_selection = selection;
     dListWidget = new DoubleListWidget;
 }

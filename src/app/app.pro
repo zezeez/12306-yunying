@@ -48,6 +48,7 @@ SOURCES += \
     ui/widget/selectionpanel.cpp \
     ui/widget/statusbarpanel.cpp \
     ui/widget/traintablewidget.cpp \
+    ui/widget/traintablecontroller.cpp \
     ui/dialog/logindialog.cpp \
     ui/main.cpp \
     ui/mainwindow.cpp \
@@ -82,6 +83,7 @@ HEADERS += \
     ../../include/app/ui/widget/selectionpanel.h \
     ../../include/app/ui/widget/statusbarpanel.h \
     ../../include/app/ui/widget/traintablewidget.h \
+    ../../include/app/ui/widget/traintablecontroller.h \
     ../../include/app/ui/dialog/logindialog.h \
     ../../include/app/ui/mainwindow.h \
     ../../include/app/ui/selectionmodel.h \

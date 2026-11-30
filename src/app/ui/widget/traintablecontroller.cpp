@@ -1,0 +1,212 @@
+#include "app/ui/widget/traintablecontroller.h"
+
+#include "app/ui/widget/buttondelegate.h"
+#include "app/ui/widget/icondelegate.h"
+#include "app/ui/widget/selectionpanel.h"
+#include "app/ui/widget/traintablewidget.h"
+#include "app/ui/dialog/trainnodialog.h"
+#include "core/analysis/train_row.h"
+#include "core/data/configdata.h"
+#include "core/domain/data_types.h"
+#include "core/domain/literals.h"
+#include "core/domain/train_description.h"
+
+#include <QAction>
+#include <QBrush>
+#include <QColor>
+#include <QCursor>
+#include <QHeaderView>
+#include <QItemSelectionModel>
+#include <QMenu>
+#include <QStandardItem>
+#include <QStandardItemModel>
+#include <QTableView>
+#include <QTimer>
+
+namespace app {
+
+TrainTableController::TrainTableController(SelectionPanel *selection, ConfigData *config, QObject *parent)
+    : QObject(parent), m_selection(selection), m_config(config)
+{
+    m_view = new QTableView;
+    m_model = new QStandardItemModel(m_view);
+    m_view->verticalHeader()->setDefaultSectionSize(20);
+    m_view->resize(m_view->sizeHint());
+
+    const QStringList trainTableColumnDesc = { "车次", "出发站", "到达站", "出发时间",
+                                               "到达时间", "用时", "商务/特等", "优一等座",
+                                               "一等座", "二等座", "高级软卧", "软卧/动卧",
+                                               "硬卧", "软座", "硬座", "无座",
+                                               "其他", "备注" };
+    Q_ASSERT(trainTableColumnDesc.size() == ETRAINTABLECOLUMNENDTOTAL);
+    m_model->setHorizontalHeaderLabels(trainTableColumnDesc);
+
+    m_view->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_view->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_view->setSortingEnabled(true);
+    m_view->verticalHeader()->hide();
+    m_view->setContextMenuPolicy(Qt::CustomContextMenu);
+    m_view->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+
+    createRightMenu();
+    connect(m_view, &QTableView::customContextMenuRequested, this, [this]() {
+        if (m_model->rowCount()) {
+            m_rightMenu->exec(QCursor::pos());
+        }
+    });
+
+    m_view->setModel(m_model);
+    // 行数据翻译与角色写入仍由 TrainTableWidget 负责，这里只持有它。
+    m_writer = new TrainTableWidget(m_view, this);
+
+    IconDelegate *iconDelegate = new IconDelegate(m_view);
+    m_view->setItemDelegate(iconDelegate);
+    // 备注列的代理优先于全局代理，只覆盖这一列。
+    m_remarkDelegate = new ButtonDelegate(m_view, m_view);
+    m_view->setItemDelegateForColumn(EREMARKCOL, m_remarkDelegate);
+    m_view->viewport()->setMouseTracking(true); // 让按钮的悬停态生效
+    connect(m_remarkDelegate, &ButtonDelegate::clicked, this, &TrainTableController::addTrainFromRemark);
+    m_view->setWordWrap(false);
+}
+
+TrainTableController::~TrainTableController()
+{
+    // 视图没有父对象（由布局接管），销毁时手动释放；
+    // 模型与两个代理都以它或控制器为父，会跟着一起回收。
+    delete m_view;
+}
+
+QTableView *TrainTableController::view() const
+{
+    return m_view;
+}
+
+void TrainTableController::showRows(const core::TrainRowResult &result)
+{
+    // 表格行数据与角色写入都交给 TrainTableWidget；这里只做转发，
+    // 保证“渲染入口”只有一个。
+    m_writer->showRows(result);
+}
+
+void TrainTableController::clearRows()
+{
+    m_model->removeRows(0, m_model->rowCount());
+}
+
+void TrainTableController::setFlowActive(bool active)
+{
+    if (m_remarkDelegate != nullptr) {
+        m_remarkDelegate->setButtonsEnabled(!active);
+    }
+    m_view->setContextMenuPolicy(active ? Qt::NoContextMenu : Qt::CustomContextMenu);
+}
+
+bool TrainTableController::canAddNewTrain(const QString &trainTime) const
+{
+    if (m_config == nullptr || !m_config->grabSetting.acceptNewTrain) {
+        return false;
+    }
+    const QStringList hourMinStr = trainTime.split(':');
+    if (!hourMinStr.isEmpty()) {
+        const int hour = hourMinStr[0].toInt();
+        if (hour >= m_config->grabSetting.newTrainStartHour &&
+            hour <= m_config->grabSetting.newTrainEndHour) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void TrainTableController::applyShowType(bool showPrice)
+{
+    const int rowCount = m_model->rowCount();
+    const QBrush orange = QBrush(QColor(238, 118, 33));
+    const QBrush black = QBrush(QColor(0, 0, 0));
+    // 价格写在 ToolTip、余票写在 WhatsThis：两个角色互为备份，
+    // 切换显示模式时不需要重新查询。
+    const int role = showPrice ? Qt::ToolTipRole : Qt::WhatsThisRole;
+
+    for (int i = 0; i < rowCount; i++) {
+        for (int j = ESPECIALSEATCOL; j < EREMARKCOL; j++) {
+            const QModelIndex index = m_model->index(i, j);
+            const QVariant data = index.data(role);
+            if (data.isValid()) {
+                const QString text = data.toString();
+                if (text != '0' && text != _("--")) {
+                    m_model->setData(index, text, Qt::DisplayRole);
+                    if (showPrice) {
+                        m_model->setData(index, orange, Qt::ForegroundRole);
+                    } else {
+                        const int type = index.data(Qt::UserRole).toInt();
+                        TrainTableWidget::applySeatColor(text, m_model, index, CANCANDIDATE(type));
+                    }
+                } else {
+                    m_model->setData(index, "--", Qt::DisplayRole);
+                    m_model->setData(index, black, Qt::ForegroundRole);
+                }
+            } else {
+                m_model->setData(index, "--", Qt::DisplayRole);
+                m_model->setData(index, black, Qt::ForegroundRole);
+            }
+        }
+    }
+}
+
+void TrainTableController::createRightMenu()
+{
+    m_rightMenu = new QMenu;
+    QAction *select = new QAction(tr("选中车次"), this);
+    QAction *unSelect = new QAction(tr("取消选中车次"), this);
+    QAction *selectAll = new QAction(tr("选中所有车次"), this);
+    QAction *unSelectAll = new QAction(tr("取消选中所有车次"), this);
+    QAction *showStopStation = new QAction(tr("显示停靠站信息"), this);
+
+    connect(select, &QAction::triggered, this, [this]() { selectRows(true); });
+    connect(unSelect, &QAction::triggered, this, [this]() { selectRows(false); });
+    connect(selectAll, &QAction::triggered, this, [this]() {
+        m_selection->trainNoDialog()->addSelectedTrainAll();
+    });
+    connect(unSelectAll, &QAction::triggered, this, [this]() {
+        m_selection->trainNoDialog()->clearSelectedTrain();
+    });
+    connect(showStopStation, &QAction::triggered, this, &TrainTableController::stopStationRequested);
+
+    m_rightMenu->addAction(select);
+    m_rightMenu->addAction(unSelect);
+    m_rightMenu->addAction(selectAll);
+    m_rightMenu->addAction(unSelectAll);
+    m_rightMenu->addAction(showStopStation);
+}
+
+void TrainTableController::selectRows(bool add)
+{
+    const QModelIndexList indexList = m_view->selectionModel()->selectedRows();
+    for (const QModelIndex &index : indexList) {
+        const QStandardItemModel *itemModel = static_cast<const QStandardItemModel *>(index.model());
+        const QStandardItem *item = itemModel->item(index.row(), 0);
+        const QStandardItem *item1 = itemModel->item(index.row(), 1);
+        const QStandardItem *item2 = itemModel->item(index.row(), 2);
+        if (item == nullptr || item1 == nullptr || item2 == nullptr) {
+            continue;
+        }
+        const QString label = core::trainLabel(item->text(), item1->text(), item2->text());
+        if (add) {
+            m_selection->trainNoDialog()->addSelectedTrain(label);
+        } else {
+            m_selection->trainNoDialog()->removeSelectedTrain(label);
+        }
+    }
+}
+
+void TrainTableController::addTrainFromRemark(const QModelIndex &index)
+{
+    if (!index.isValid()) {
+        return;
+    }
+    m_selection->trainNoDialog()->addSelectedTrain(
+        core::trainLabel(index.data(RemarkTrainCodeRole).toString(),
+                         index.data(RemarkFromStationRole).toString(),
+                         index.data(RemarkToStationRole).toString()));
+}
+
+} // namespace app

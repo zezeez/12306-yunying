@@ -346,6 +346,10 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   `UpgradeManager::wireNetEvents()`（升级包下载进度）、`LogDock::wireLogBus()`（日志总线）。
   主窗口的连接由 45 条降到 20 条，只保留跨组件编排：登录成功/失效后的界面切换、查询结果、
   选中项快照、支付页打开、冻结车次等。
+  第八批把表格视图收进 `app::TrainTableController`（`include/app/ui/widget/traintablecontroller.h`）：
+  `QTableView`/`QStandardItemModel`、备注按钮代理、右键菜单、余票/票价切换、增开列车时间判定
+  都在控制器里，主窗口只把 `view()` 放进布局，`MainWindow` 降到 875 行。剩余的是登录/更新/窗口
+  编排本身，以及把查询结果从 `QVariantMap` 改成协议类型。
 - `lib/` 仍编在 app 工程里、没有独立的 qmake 目标；`lib/ntp` 已改为发信号/写 `LogBus`，
   不再 include `mainwindow.h`，`lib/dns`、`lib/smtp` 的 UI 依赖尚未清理。
 
@@ -619,4 +623,20 @@ FlowContext 键常量化与 P2 清理：
   修掉「同一趟车被重复加入」的隐患。
 - 文档同步：`src/net` 文件清单改为 `loginclient.cpp`/`payclient.cpp`，core 占比 42%→37%。
 
+本机构建与表格视图（第九批：TrainTableController）：
 
+- 本机装好 Qt 6.6.2（`mingw_64`）+ MinGW 13.1 后首次跑通完整构建与全部测试：7 个测试套件、
+  97 个用例全绿，`yuny.exe` 启动冒烟不再崩溃。
+- 修掉两个真实崩溃：`SellTimeQueryDialog`/`PassengerDialog` 的构造参数 `nh` 遮蔽同名成员，
+  构造函数体从未把 `nh` 存进成员，所有网络调用都是空指针；新增的 `wireNetEvents()` 在启动时
+  立刻触发，暴露了这个原有缺陷。
+- 状态机语义收口：`dispatch()` 在终态再收到 `Failed` 时返回 `Rejected` 并告警（此前返回
+  `Accepted`，测试与实现各说各话）；`setAction()` 的护栏放行「成功后重新开始」的入边
+  （`Succeeded → CheckingUser/CheckingFace/Confirming`），动作失败返回 `ActionFailed` 且状态留在
+  `Succeeded`。
+- 测试修正：`timeInRange` 跨零点用例改为钉住「不支持跨零点」；提交串用例改为按 `_` 拆旅客、
+  再按 `%2C` 拆字段；订单流程两处终态用例按新语义断言；新增 `setActionGuardAllowsTerminalReentry`。
+- 表格：新增 `app::TrainTableController` 接管视图、模型、两个代理、右键菜单、余票/票价切换与
+  增开列车时间判定；`MainWindow` 1066 → 875 行，删除 10 个控件成员与 10 个成员函数。
+- `.pro` 里的中文注释改为英文：Windows 版 qmake 无法解析含非 ASCII 的 UTF-8 工程文件，
+  会把工程当空工程处理；改完后 Windows 可直接 `qmake` 仓库，不再需要转 GBK。

@@ -9,6 +9,8 @@
 SellTimeQueryDialog::SellTimeQueryDialog(NetHelper *nh, QWidget *parent) :
     QDialog(parent)
 {
+    // 参数 nh 遮蔽了成员 nh，构造函数体里必须显式保存，否则对话框内所有网络调用都是空指针。
+    this->nh = nh;
     QVBoxLayout *vlayout = new QVBoxLayout;
     QHBoxLayout *hlayout = new QHBoxLayout;
     QLabel *la = new QLabel(tr("起售车站: "));

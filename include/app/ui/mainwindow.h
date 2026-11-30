@@ -30,7 +30,6 @@
 #include "lib/qt-notify/notifymanager.h"
 
 class AppConfig;
-class ButtonDelegate;
 class ConfigData;
 class NetHelper;
 class SelectionModel;
@@ -44,6 +43,7 @@ class MusicController;
 class QueryPanel;
 class TrainTableWidget;
 class QueryPresenter;
+class TrainTableController;
 }
 
 namespace Ui {
@@ -57,7 +57,6 @@ class MainWindow : public QMainWindow
 public:
     explicit MainWindow(NetHelper *nh, QWidget *parent = nullptr);
     ~MainWindow();
-    void setRemainTicketColor(QString &remain, QStandardItemModel *model, const QModelIndex &index, bool canCandidate);
     void setUp();
 
 public slots:
@@ -70,18 +69,11 @@ protected:
 private slots:
     void about();
     void onlineHelp();
-    void setUpTableView();
     void queryTicket();
-    void addTrainToSelected(const QModelIndex &index);
-    void rightMenuSelectTrain();
-    void rightMenuSelectTrainAll();
-    void rightMenuUnselectTrain();
-    void rightMenuUnselectTrainAll();
 
 public:
     void createUiComponent();
     void createDockWidget();
-    void createRightMenu();
     void restoreQueryConditionUi();
     void syncTime();
     void uamLogined();
@@ -91,7 +83,6 @@ public:
     void showStatusBarMessage(const QString &message);
     void formatOutput(const QString &output);
     void formatWithColorOutput(const QString &output, QColor color);
-    bool canAddNewTrain(const QString &trainTime);
     void queryTrainStopStation();
     void processStopStationReply(QVariantMap &data);
     void setStationNameCompleter(const QByteArray &nameText);
@@ -121,8 +112,8 @@ public:
 
 private:
     Ui::MainWindow *ui;
-    QTableView *tableView;
-    QMenu *rightMenu;
+    // 车次表格（视图/模型/代理/右键菜单）统一由控制器持有，主窗口只摆放它的视图。
+    app::TrainTableController *m_table = nullptr;
     // 选择区（四个对话框、tips 标签、SelectionModel 与推送联动）统一由它持有。
     SelectionPanel *m_selection = nullptr;
     // 查询条件行：站名解析、条件写回配置、清空已选车次的联动都在面板内部。
@@ -143,8 +134,6 @@ public:
     Ntp ntp;  // Ntp网络时间同步
 
     // 备注列（预订按钮）的绘制代理：单元格用样式画按钮，不再每行创建一个 QPushButton。
-    ButtonDelegate *m_remarkDelegate = nullptr;
-    app::TrainTableWidget *m_trains = nullptr;
     app::QueryPresenter *m_presenter = nullptr;
 
     // 单例只在构造时取一次，之后一律走成员：调用点短了，替换成注入时也只改这两行。

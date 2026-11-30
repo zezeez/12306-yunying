@@ -27,6 +27,7 @@
 #include "lib/sm4/include/sm4.h"
 #include "12306.h"
 #include "app/ui/widget/completeedit.h"
+#include "app/ui/widget/customlabel.h"
 
 
 SettingDialog::SettingDialog(NetHelper *nh, QWidget *parent) :

@@ -162,7 +162,18 @@ QString joined(const QStringList &messages)
 
 QStringList submitFields(const QString &ticketStr)
 {
-    return ticketStr.split(QStringLiteral("%2C"));
+    // 提交串的协议：一名旅客内部字段用 %2C（编码后的逗号）分隔，
+    // 旅客之间用 "_" 分隔，所以先按 "_" 拆记录，再把每条记录按 %2C 拆字段。
+    QStringList fields;
+    const QStringList records = ticketStr.split(QStringLiteral("_"));
+    for (const QString &record : records) {
+        // oldPassengerStr 每条记录末尾都带 "_"，split 后最后会多出一个空记录。
+        if (record.isEmpty()) {
+            continue;
+        }
+        fields.append(record.split(QStringLiteral("%2C")));
+    }
+    return fields;
 }
 
 QStringList readFixtureRecord(const QString &name)
@@ -316,16 +327,16 @@ void AnalysisTest::timeInRangeSameHourUsesMinuteBounds()
     QVERIFY(!core::timeInRange(reversed, 10, 50));
 }
 
-// analysis.cpp:25-26 —— 首尾判断是线性的（hour < begin || hour > end），
-// 所以 22:00-01:00 这种跨零点区间不被支持：23:00 与 00:30 都会被拒绝，
-// 只有 endHour 那一小时（01:00 之前）会漏进来。这里把现状钉住。
+// analysis.cpp:25-27 —— 首尾判断是线性的（hour < beginHour || hour > endHour），
+// 所以 22:00-01:00 这种跨零点区间完全不可用：hour=1 在第一步就因为 1 < 22 被拒绝，
+// 00:30、23:00 同理。这里把现状钉住（界面也不允许 start > end）。
 void AnalysisTest::timeInRangeDoesNotWrapAcrossMidnight()
 {
     const TrainPrioSetting prio = timeRangePrio(22, 0, 1, 0);
     QVERIFY(!core::timeInRange(prio, 21, 59));
     QVERIFY(!core::timeInRange(prio, 23, 0));
     QVERIFY(!core::timeInRange(prio, 0, 30));
-    QVERIFY(core::timeInRange(prio, 1, 0));
+    QVERIFY(!core::timeInRange(prio, 1, 0));
     QVERIFY(!core::timeInRange(prio, 1, 1));
 }
 

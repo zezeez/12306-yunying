@@ -145,7 +145,7 @@ void TrainTableWidget::writeRow(int rowIndex, const core::TrainRow &row)
         index = m_model->index(rowIndex, cell.column);
         if (cell.hasText && shownText(index) != cell.text) {
             int type = 0;
-            SETCANDIDATE(type, cell.candidateAllowed);
+            SETCANCANDIDATE(type, cell.candidateAllowed);
             if (cell.column == EOTHERCOL) {
                 // 车次类型位只写在"其他"列：表头筛选和切换余票/票价都读这一列的位。
                 SETFUXING(type, row.fuxing);
