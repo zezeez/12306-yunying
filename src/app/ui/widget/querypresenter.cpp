@@ -93,10 +93,10 @@ void QueryPresenter::onTicketData(const QVariantMap &data)
         int canBooking = 0;
         QVector<QStringList> availableTrain;
         QVector<QStringList> candidateTrain;
-        // 增开列车的标签沿用旧实现的取法（这两个名字在旧代码里就是空的），
-        // 行为保持一致，避免改变“是否已加入”的判断结果。
-        const QString fromStationName;
-        const QString toStationName;
+        // 增开列车的标签必须和表格/下拉列表里的写法一致，否则 hasTrain()
+        // 永远落空，同一趟车会被重复加入。站名取当前查询条件。
+        const QString fromStationName = uc.staFromName;
+        const QString toStationName = uc.staToName;
 
         for (QStringList &trainInfo : allTrain) {
             if (trainInfo[ESECRETSTR].isEmpty()) {

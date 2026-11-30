@@ -39,22 +39,25 @@ const QVector<QPair<int, TrainInfoEnum>> &seatColumns()
 // 票价字符串里的席别字母 -> 表格列。未登记的字母返回 0，调用方按"其他"处理。
 int priceColumn(QChar code)
 {
-    static QHash<QChar, int> map;
-    if (map.isEmpty()) {
-        map[QLatin1Char(SEATSHANGWU)] = ESPECIALSEATCOL;
-        map[QLatin1Char(SEATTEDENG)] = ESPECIALSEATCOL;
-        map[QLatin1Char(SEATYXYIDENG)] = EPRIFIRSTPRISEATCOL;
-        map[QLatin1Char(SEATYIDENG)] = EFIRSTPRISEATCOL;
-        map[QLatin1Char(SEATERDENG)] = ESECONDPRISEATCOL;
-        map[QLatin1Char(SEATGAOJIDONGWUO)] = EADVSOFTCROUCHCOL;
-        map[QLatin1Char(SEATRUANWUO)] = ESOFTCROUCHCOL;
-        map[QLatin1Char(SEATDONGWUO)] = EADVSOFTCROUCHCOL;
-        map[QLatin1Char(SEATYIDENGWUO)] = ESOFTCROUCHCOL;
-        map[QLatin1Char(SEATERDEWUO)] = EHARDCROUCHCOL;
-        map[QLatin1Char(SEATYINGWUO)] = EHARDCROUCHCOL;
-        map[QLatin1Char(SEATRRUANZUO)] = ESOFTSEATCOL;
-        map[QLatin1Char(SEATYINGZUO)] = EHARDSEATCOL;
-    }
+    // 静态初始化一次（C++11 起由编译器保证线程安全），不再用函数内 mutable map，
+    // 否则 corelib 被网络线程调用时就是一个数据竞争。
+    static const QHash<QChar, int> map = [] {
+        QHash<QChar, int> m;
+        m[QLatin1Char(SEATSHANGWU)] = ESPECIALSEATCOL;
+        m[QLatin1Char(SEATTEDENG)] = ESPECIALSEATCOL;
+        m[QLatin1Char(SEATYXYIDENG)] = EPRIFIRSTPRISEATCOL;
+        m[QLatin1Char(SEATYIDENG)] = EFIRSTPRISEATCOL;
+        m[QLatin1Char(SEATERDENG)] = ESECONDPRISEATCOL;
+        m[QLatin1Char(SEATGAOJIDONGWUO)] = EADVSOFTCROUCHCOL;
+        m[QLatin1Char(SEATRUANWUO)] = ESOFTCROUCHCOL;
+        m[QLatin1Char(SEATDONGWUO)] = EADVSOFTCROUCHCOL;
+        m[QLatin1Char(SEATYIDENGWUO)] = ESOFTCROUCHCOL;
+        m[QLatin1Char(SEATERDEWUO)] = EHARDCROUCHCOL;
+        m[QLatin1Char(SEATYINGWUO)] = EHARDCROUCHCOL;
+        m[QLatin1Char(SEATRRUANZUO)] = ESOFTSEATCOL;
+        m[QLatin1Char(SEATYINGZUO)] = EHARDSEATCOL;
+        return m;
+    }();
     return map.value(code, 0);
 }
 

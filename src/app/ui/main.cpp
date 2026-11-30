@@ -72,7 +72,7 @@ int main(int argc, char *argv[])
 
     splash->showMessage(QObject::tr("加载完成"),
                         Qt::AlignBottom | Qt::AlignLeft, Qt::white);
-    splash->finish(w);
+    splash->finish(mainWindow);
     delete splash;
 
     nh->post([nh]() {

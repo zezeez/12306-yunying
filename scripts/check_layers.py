@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 """Layering gate for the yunying tree.
 
-Enforces the dependency direction the refactor is heading for:
+Enforces the dependency direction the refactor settled on:
 
-    core  <-  app  <-  app/ui
-      ^
-     net (transport only)
+    corelib  <--  netlib  <--  app
+
+corelib must stay free of QtWidgets/QtNetwork (only the QtCore headers in
+QT_CORE_HEADERS are allowed) and of app/net identifiers; netlib must not reach
+into the UI; app/ui must not include mainwindow.h; tests may only use core.
+
+注释和字符串字面量在扫描前会被剥掉，避免"注释里提了一句 MainWindow"就判违规。
 
 Run:  python scripts/check_layers.py [--root DIR]
 Exit code 0 = clean, 1 = violations found.
@@ -17,11 +21,24 @@ import argparse
 import os
 import re
 import sys
-from pathlib import PurePosixPath
 
 INCLUDE_RE = re.compile(r'^\s*#\s*include\s*[<"]([^">]+)[">]', re.MULTILINE)
 
-QT_ALLOWED_IN_CORE = ("Q", "Qt")
+# core 只允许这些 Qt 头（都在 QtCore 里）。不在表里的 Q*/Qt* 一律视为跨模块依赖，
+# 这样 QWidget、QtNetwork、QtGui 都会被抓到，而不是只防字面量 "QWidget"。
+QT_CORE_HEADERS = frozenset({
+    "QAtomicInt", "QAtomicInteger", "QByteArray", "QChar", "QDateTime",
+    "QDebug", "QDir", "QElapsedTimer", "QFile", "QFileInfo", "QHash",
+    "QIODevice", "QJsonArray", "QJsonDocument", "QJsonObject", "QJsonValue",
+    "QList", "QMap", "QMetaType", "QMutex", "QMutexLocker", "QMultiHash",
+    "QObject", "QPair", "QPointer", "QRandomGenerator", "QReadLocker",
+    "QReadWriteLock", "QRegularExpression", "QScopedPointer", "QSet",
+    "QSettings", "QSharedPointer", "QStandardPaths", "QString", "QStringList",
+    "QTextStream", "QThread", "QTime", "QTimer", "QUrl", "QUrlQuery",
+    "QVariant", "QVariantList", "QVariantMap", "QVector", "QWriteLocker",
+    "QXmlStreamReader", "QXmlStreamWriter",
+})
+
 STD_HEADERS = {
     "algorithm", "array", "atomic", "bitset", "cassert", "cctype", "cerrno",
     "chrono", "climits", "cmath", "cstddef", "cstdint", "cstdio", "cstdlib",
@@ -34,14 +51,16 @@ STD_HEADERS = {
 
 # Directories a layer must never reach into.
 FORBIDDEN = {
-    "core": ("app/", "nethelper.h", "mainwindow.h", "net/", "cookieapi.h"),
+    "core": ("app/", "net/", "mainwindow.h", "nethelper.h", "cookieapi.h"),
+    "net": ("app/", "mainwindow.h"),
+    "ui": ("app/ui/mainwindow.h",),
     "app": ("app/ui/", "mainwindow.h"),
-    "net": ("app/", "mainwindow.h", "nethelper.h"),
+    "tests": ("app/", "net/"),
 }
 
 # Identifiers that must not leak into the pure core.
 CORE_FORBIDDEN_IDENTS = ("NetHelper", "MainWindow", "AppConfig", "QWidget",
-                         "QMessageBox", "extern MainWindow")
+                         "QMessageBox")
 
 # core/data is the shared data layer: it owns AppConfig/SessionData definitions,
 # so the identifier scan is skipped there. Everything else in core must not
@@ -50,6 +69,10 @@ DATA_LAYER = ("include/core/data/", "src/core/data/")
 
 # Headers that are allowed although they live in another layer (shrink over time).
 GRANDFATHERED = set()
+
+# mainwindow.h 只能被它自己的实现和程序入口包含：其它 UI 文件要拿数据就走信号/注入。
+MAINWINDOW_HEADER = "app/ui/mainwindow.h"
+MAINWINDOW_INCLUDERS = {"src/app/ui/mainwindow.cpp", "src/app/ui/main.cpp"}
 
 
 def layer_of(path: str) -> str | None:
@@ -62,7 +85,71 @@ def layer_of(path: str) -> str | None:
         return "ui"
     if p.startswith("src/app/") or p.startswith("include/app/"):
         return "app"
+    if p.startswith("tests/"):
+        return "tests"
     return None
+
+
+def strip_code(text: str, drop_literals: bool) -> str:
+    """去掉注释；drop_literals 为真时连字符串/字符字面量一起丢掉。
+
+    保留换行，保证 INCLUDE_RE 仍按行工作。
+    """
+    out: list[str] = []
+    i, n = 0, len(text)
+    in_line = in_block = False
+    quote = ""
+    while i < n:
+        c = text[i]
+        nxt = text[i + 1] if i + 1 < n else ""
+        if in_line:
+            if c == "\n":
+                in_line = False
+                out.append(c)
+            i += 1
+            continue
+        if in_block:
+            if c == "*" and nxt == "/":
+                in_block = False
+                i += 2
+                continue
+            if c == "\n":
+                out.append(c)
+            i += 1
+            continue
+        if quote:
+            if c == "\\":
+                if not drop_literals:
+                    out.append(text[i:i + 2])
+                i += 2
+                continue
+            if c == quote:
+                quote = ""
+                if not drop_literals:
+                    out.append(c)
+                i += 1
+                continue
+            if not drop_literals:
+                out.append(c)
+            i += 1
+            continue
+        if c == "/" and nxt == "/":
+            in_line = True
+            i += 2
+            continue
+        if c == "/" and nxt == "*":
+            in_block = True
+            i += 2
+            continue
+        if c in ('"', "'"):
+            quote = c
+            if not drop_literals:
+                out.append(c)
+            i += 1
+            continue
+        out.append(c)
+        i += 1
+    return "".join(out)
 
 
 def is_qt(header: str) -> bool:
@@ -96,14 +183,24 @@ def main() -> int:
                 violations.append((rel, f"unreadable: {exc}"))
                 continue
 
-            for header in INCLUDE_RE.findall(text):
+            # include 行去掉注释后再读；字符串里出现的 #include 不算。
+            no_comments = strip_code(text, drop_literals=False)
+            for header in INCLUDE_RE.findall(no_comments):
                 if header in GRANDFATHERED:
+                    continue
+                if header == MAINWINDOW_HEADER:
+                    if rel not in MAINWINDOW_INCLUDERS:
+                        violations.append(
+                            (rel, f"include '{header}' couples a widget to MainWindow"))
                     continue
                 if header.startswith(FORBIDDEN.get(layer, ())):
                     violations.append((rel, f"include '{header}' crosses layer boundary"))
                     continue
+                if layer == "core" and is_qt(header) and header not in QT_CORE_HEADERS:
+                    violations.append((rel, f"include '{header}' is not a QtCore header"))
+                    continue
                 if layer == "core":
-                    if is_qt(header) or header in STD_HEADERS:
+                    if header in QT_CORE_HEADERS or header in STD_HEADERS:
                         continue
                     if header.startswith(("core/", "lib/")):
                         continue
@@ -111,9 +208,10 @@ def main() -> int:
                         violations.append((rel, f"include '{header}' not available to core"))
                     continue
 
-            if layer == "core" and not rel.startswith(("include/core/data/", "src/core/data/")):
+            if layer == "core" and not rel.startswith(DATA_LAYER):
+                code = strip_code(text, drop_literals=True)
                 for ident in CORE_FORBIDDEN_IDENTS:
-                    if re.search(r"\b" + re.escape(ident) + r"\b", text):
+                    if re.search(r"\b" + re.escape(ident) + r"\b", code):
                         violations.append((rel, f"references '{ident}'"))
 
     if violations:
@@ -127,7 +225,7 @@ def main() -> int:
                 print(f"      - {msg}")
         return 1
 
-    print(f"OK: {scanned} files respect the core <- app <- ui layering")
+    print(f"OK: {scanned} files respect the corelib <- netlib <- app layering")
     return 0
 
 

@@ -90,8 +90,6 @@ public:
     void logoutSuccess();
     void showStatusBarMessage(const QString &message);
     void formatOutput(const QString &output);
-    void commonSetting(QTabWidget *tab);
-    void grabTicketSetting(QTabWidget *tab);
     void formatWithColorOutput(const QString &output, QColor color);
     bool canAddNewTrain(const QString &trainTime);
     void queryTrainStopStation();

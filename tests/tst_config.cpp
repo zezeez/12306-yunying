@@ -1,6 +1,7 @@
 #include <QtTest/QtTest>
 
 #include <QSettings>
+#include <QSet>
 #include <QTemporaryDir>
 
 #include "core/data/config_keys.h"
@@ -22,6 +23,7 @@ private slots:
     void schemaKeysMatchDeclaredConstants();
     void everyFieldHasDefaultOrIsDynamic();
     void storeRoundTripsEachType();
+    void nonNumericIntIsIgnored();
     void unknownKeyReadReturnsFallback();
     void unknownKeyWriteIsRefused();
     void storedValueWinsOverDefault();
@@ -118,13 +120,39 @@ void ConfigTest::schemaKeysAreUnique()
 
 void ConfigTest::schemaKeysMatchDeclaredConstants()
 {
-    // config_keys.h 里的常量必须都在 schema 里，schema 里的键必须都能被 findConfigField 找到。
+    // 常量是编译期的，运行期拿不到名字表，所以这里必须手写全量清单；关键是双向：
+    // 每个常量都要有 schema 条目，schema 里的每个键也都要有对应常量。漏写一个常量
+    // 会让数量对不上，把漂移钉死在测试里。
     const QList<QByteArray> declared = {
-        core::kLoginUsername, core::kGrabSettingGrabFixedTime, core::kSeatTypeSelectedSeatType,
-        core::kSettingTimeServer, core::kWxNotifySendKey,
+        core::kCandidateSettingAcceptNewTrain, core::kCandidateSettingAcceptNoSeat, core::kCandidateSettingCandidateTicket, core::kCandidateSettingEndCandidateIndex,
+        core::kCandidateSettingExtraDate, core::kCandidateSettingExtraDate2, core::kCandidateSettingExtraDate2En, core::kCandidateSettingExtraDateEn,
+        core::kCandidateSettingExtraEndHour, core::kCandidateSettingExtraStartHour, core::kCandidateSettingForceCandidate, core::kCandidateSettingOnlyCandidate,
+        core::kCandidateSettingPrioCandidate, core::kCdnMainCdn, core::kEmailNotifyAdvanceMode, core::kEmailNotifyAuthCode,
+        core::kEmailNotifyEmailEnableSsl, core::kEmailNotifyEmailNotifyEn, core::kEmailNotifyEmailPort, core::kEmailNotifyEmailServer,
+        core::kEmailNotifyKeepAuthCode, core::kEmailNotifyReceiverMailAddress, core::kEmailNotifySenderMailDdress, core::kGrabSettingAcceptNewTrain,
+        core::kGrabSettingAutoFrozenTrain, core::kGrabSettingFrozenSeconds, core::kGrabSettingGrabCustom, core::kGrabSettingGrabFixedTime,
+        core::kGrabSettingGrabRandom, core::kGrabSettingGrabSeconds, core::kGrabSettingGrabShort, core::kGrabSettingGrabTicketDate,
+        core::kGrabSettingGrabTicketTime, core::kGrabSettingIsStudent, core::kGrabSettingNewTrainEndHour, core::kGrabSettingNewTrainStartHour,
+        core::kGrabSettingQueryMidStation, core::kLoginKeepPasswd, core::kLoginPasswd, core::kLoginUsername,
+        core::kPaySettingActivePay, core::kPaySettingPayMethod, core::kQueryTicketFromStationName, core::kQueryTicketToStationName,
+        core::kQueryTicketTourDate, core::kSeatTypePriceHighSeatType, core::kSeatTypePriceLowSeatType, core::kSeatTypePriceLowSufficient,
+        core::kSeatTypeSelectedSeatType, core::kSeatTypeStrictSeatType, core::kSeatTypeSufficientSeatType, core::kSettingAutoSyncServerTime,
+        core::kSettingCdnEnable, core::kSettingDepartureEndHour, core::kSettingDepartureStartHour, core::kSettingCustomMusic,
+        core::kSettingCustomMusicPath, core::kSettingMusicIndex, core::kSettingPlayMusic, core::kSettingStopAfterTime,
+        core::kSettingTimeServer, core::kTicketPartialSubmit, core::kTrainBeginHour, core::kTrainBeginMinute,
+        core::kTrainEndHour, core::kTrainEndMinute, core::kTrainPreferD, core::kTrainPreferG,
+        core::kTrainPreferTimeRange, core::kTrainStrictStartTime, core::kTrainStrictTrain, core::kTrainSufficientTicket,
+        core::kTrainTravelTimeShort, core::kWxNotifyEnable, core::kWxNotifyKeepSendKey, core::kWxNotifySendKey,
     };
+    QCOMPARE(declared.size(), int(core::configFields().size()));
+    QSet<QString> declaredKeys;
     for (const QByteArray &key : declared) {
         QVERIFY2(core::findConfigField(QString::fromLatin1(key)) != nullptr, key.constData());
+        declaredKeys.insert(QString::fromLatin1(key));
+    }
+    QCOMPARE(declaredKeys.size(), declared.size());
+    for (const core::ConfigField &field : core::configFields()) {
+        QVERIFY2(declaredKeys.contains(QString::fromLatin1(field.key)), field.key);
     }
 }
 
@@ -161,6 +189,16 @@ void ConfigTest::storeRoundTripsEachType()
     QCOMPARE(store.value(core::kSettingTimeServer).toString(), QStringLiteral("ntp.example.com"));
     QCOMPARE(store.value(core::kSeatTypeSelectedSeatType).toStringList(),
              (QStringList{QStringLiteral("硬卧"), QStringLiteral("软卧")}));
+}
+
+void ConfigTest::nonNumericIntIsIgnored()
+{
+    // 坏配置不能被吞成 0：写入 "abc" 应当被拒绝，读取回退到默认值。
+    core::ConfigStore store;
+    store.setValue(core::kGrabSettingFrozenSeconds, QStringLiteral("abc"));
+    store.sync();
+    QVERIFY(!store.contains(core::kGrabSettingFrozenSeconds));
+    QCOMPARE(store.value(core::kGrabSettingFrozenSeconds).toInt(), 120);
 }
 
 void ConfigTest::unknownKeyReadReturnsFallback()

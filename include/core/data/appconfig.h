@@ -1,5 +1,5 @@
-#ifndef APP_DATA_APPCONFIG_H
-#define APP_DATA_APPCONFIG_H
+#ifndef CORE_DATA_APPCONFIG_H
+#define CORE_DATA_APPCONFIG_H
 
 #include "core/data/configdata.h"
 
@@ -75,4 +75,4 @@ private:
     ConfigSnapshot publishedSnapshot;
 };
 
-#endif // APP_DATA_APPCONFIG_H
+#endif // CORE_DATA_APPCONFIG_H

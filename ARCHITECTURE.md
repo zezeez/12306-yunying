@@ -65,7 +65,7 @@ include/net/midstation.h      中间站查询（购票 + 候补两条流程）
 include/net/cdn.h             CDN 节点选择
 include/net/query/queryticket.h        余票查询
 include/net/orderflow/orderflowimpl.h  订单流程实现（状态机的动作注册处）
-src/net/*.cpp                 上述实现 + login.cpp + paymethod.cpp
+src/net/*.cpp                 上述实现 + loginclient.cpp + payclient.cpp
 src/net/orderflow/orderflow_requests.cpp  订单/候补的发请求与等待轮询
 src/net/orderflow/orderflow_replies.cpp   回调解析，产出状态机事件
 src/net/orderflow/orderflow_notify.cpp    邮件/微信/提示音等通知
@@ -143,7 +143,7 @@ make check
   以及**完整性**——遍历 `configFields()` 的每个键，开启 `ConfigStore::setReadTrackingEnabled()`
   后跑一遍 `ConfigData::loadFromStore()`，断言每个键都被读过（白名单只列界面自己负责的
   `uiOwned` 键）。新增配置项忘了在 `loadFromStore()` 里读，这套测试会直接失败。
-- `tests/analysis`：车次/席别选择算法（`src/core/analysis/analysis.cpp`，占 core 源码 42%）。
+- `tests/analysis`：车次/席别选择算法（`src/core/analysis/analysis.cpp`，约占 core 源码 37%）。
   43 个用例覆盖 `timeInRange` 边界、席别名/列号/提交码映射、五种席别优先级规则与它们的
   先后顺序、车次选择（余票充足 / 按选中顺序 / 历时最短 / 发车时间）加 `preferG`/`preferD`/
   时间段回退、`partialSubmit` 开与关、冻结车次回调、学生票票种转换、无座提交码回退、
@@ -580,3 +580,26 @@ FlowContext 键常量化与 P2 清理：
   否则改革后 X 车次会被这条规则误杀。
 - 测试：`tests/analysis` 新增 `trainPrefixMappingFollowsNewNumbering`（11 个字头的分类、
   未识别字头落 O、X/G 算高速、D/Z 不算），用例总数 42 → 43。
+
+可构建性与门禁加固（第八批：交付前自检）：
+
+- 修掉 `src/app/ui/main.cpp` 里 `splash->finish(w)` 引用已删除全局变量的问题（改为局部
+  `mainWindow`）。这是交付快照唯一的编译阻断点。
+- `corelib.pro`/`netlib.pro` 在单配置构建（Linux/macOS 官方 mkspec、无
+  `debug_and_release`）下显式设 `DESTDIR = $$OUT_PWD/debug|release`，与 netlib/app/tests
+  里 `$$OUT_PWD/../core/debug|release` 的查找路径对齐；Windows 多配置仍交给 qmake 分目录。
+- 重写 `scripts/check_layers.py`：扫描前剥离注释与字符串字面量（`train_row` 注释里提到
+  `MainWindow` 不再误报）；core 层改为 QtCore 头白名单，`QWidget`/`QtNetwork` 这类跨模块
+  依赖直接报错；新增「`mainwindow.h` 只能被它自己的实现与程序入口包含」规则；tests 也纳入
+  扫描（只允许依赖 core）。当前 136 个文件通过。
+- `tests/config` 的常量一致性用例从手选 5 个键改成全量 76 个、双向校验（常量↔schema）；
+  新增 `nonNumericIntIsIgnored`，钉住「非数字字符串不再静默变成 0」。
+- `ConfigStore` 的 int 强转用 `toInt(&ok)` 区分空串与非法串，非法串告警并回退默认值。
+- `train_row.cpp` 的售价列映射由函数内 mutable `QHash` 改为静态初始化，去掉潜在数据竞争。
+- 删除残留的 0 字节文件 `[netlib` 与 `images/splash.jpeg.bak`；`appconfig.h` 守卫改为
+  `CORE_DATA_APPCONFIG_H`；删掉 `MainWindow` 里两个只有声明没有定义的死函数。
+- `QueryPresenter` 自动添加增开列车时改用当前查询站名拼键，和下拉列表的键保持一致，
+  修掉「同一趟车被重复加入」的隐患。
+- 文档同步：`src/net` 文件清单改为 `loginclient.cpp`/`payclient.cpp`，core 占比 42%→37%。
+
+

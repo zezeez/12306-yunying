@@ -33,9 +33,22 @@ QVariant coerceToFieldType(const ConfigField &field, const QVariant &value)
         if (value.typeId() == QMetaType::Int) {
             return value;
         }
-        if (value.typeId() == QMetaType::QString && !value.toInt()) {
-            // 空串按 0 处理，不算错。
-            return 0;
+        if (value.typeId() == QMetaType::QString) {
+            const QString text = value.toString();
+            if (text.isEmpty()) {
+                // 空串按 0 处理，不算错。
+                return 0;
+            }
+            bool ok = false;
+            const int parsed = text.toInt(&ok);
+            if (ok) {
+                return parsed;
+            }
+            // "abc".toInt() 也是 0，旧实现会把坏配置静默当成 0；这里交给外层
+            // 忽略这次读取并回退默认值。
+            qWarning() << "config" << field.key << "expects int, got non-numeric string"
+                       << text << "-ignored";
+            return QVariant();
         }
         if (value.canConvert<int>()) {
             qWarning() << "config" << field.key << "expects int, got" << value.typeName()
