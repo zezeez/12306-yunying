@@ -65,6 +65,8 @@ include/net/midstation.h      中间站查询（购票 + 候补两条流程）
 include/net/cdn.h             CDN 节点选择
 include/net/query/queryticket.h        余票查询
 include/net/orderflow/iorderflowservice.h 订单/候补对界面的唯一接口（状态查询 + 选人/选席/启动）
+include/net/isupportservice.h          支撑域接口（更新/下载/CDN/微信/IP 归属，含信号）
+include/net/ipayservice.h              支付域接口（未完成订单、候补排队、打开支付页）
 include/net/orderflow/orderflowimpl.h  订单流程实现（状态机的动作注册处，仅 net 内部使用）
 src/net/*.cpp                 上述实现 + loginclient.cpp + payclient.cpp
 src/net/orderflow/orderflow_requests.cpp  订单/候补的发请求与等待轮询
@@ -319,6 +321,9 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
 - `OrderFlowImpl`/`QueryTicket` 目前仍由 `NetHelper` 持有与构造（`orderFlowService()`
   只是把指针借出去）。彻底解耦需要让主窗口持有服务对象、`NetHelper` 只接收已构造好的
   依赖，改动面涉及构造顺序与 100 多处信号连接，暂缓。
+- 界面仍直接 include 两个域的实现在头文件里：`net/loginclient.h` 5 处、
+  `net/query/queryticket.h` 6 处（核对方法面与 10 多条信号后，按 `ISupportService`/
+  `IPayService` 同样的办法做接口，留给后续批次）。
 - `src/core/net/request_params.cpp` 的 `%1=%2&` 拼接没有统一做 percent-encoding；不少调用点
   自己先 `toPercentEncoding()` 了（`leftTicketStr` 等），统一编码会二次编码，所以暂时保持
   现状。用户名/消息里含 `&`、`+` 时仍可能构造出错误请求。
@@ -731,3 +736,20 @@ FlowContext 键常量化与 P2 清理：
 - 结果：`src/app` 内 `AppConfig::instance()` 由 87 处降到 2 处，都在 `main.cpp`
   （第 51 行 `publish()`、第 69 行取 `ConfigData*` 交给主窗口）。验证：构建零告警，7 个套件 98 个用例全绿，
   `yuny.exe` 启动正常，`check_layers.py` 148 个文件通过。
+
+第十五批：支撑域与支付域接口化
+
+- 新增 `include/net/isupportservice.h` 与 `include/net/ipayservice.h`：`ISupportService`
+  与 `IPayService` 都是带 `Q_OBJECT` 的抽象基类，只放界面真正用到的入口与信号。`SupportClient`
+  与 `PayClient` 改为继承它们，实现方法标 `override`；信号声明移到接口，实现类直接 `emit`
+  继承来的信号，界面因此不必为了 `connect` 而 include 实现头。
+- `NetHelper::support()` / `NetHelper::pay()` 的返回类型改成接口指针，实现放进
+  `src/net/nethelper.cpp`（头文件只前置声明）。net 内部需要具体类型的地方（登录后取公网 IP、
+  支付页临时文件登记、车站名落盘）改用 friend 可见的 `supportClient` / `payClient` 成员，
+  不再绕道接口。
+- 未启用 CDN 的构建（`app.pro` 里 `HAS_CDN` 注释掉）原先靠“这两个方法没人调用”侥幸链接
+  通过；变成虚函数后 vtable 强制引用它们，`supportclient_cdn.cpp` 补了 `#else` 空实现。
+- app 侧 6 个文件的 include 从 `net/supportclient.h` / `net/payclient.h` 换成接口头，
+  `&SupportClient::xxx` / `&PayClient::xxx` 的信号指针同步改成接口类。
+- `check_layers.py` 的 `ui` 禁忌加入这两个实现头，当前 150 个文件通过。
+- 验证：构建零告警，7 个套件 98 个用例全绿，`yuny.exe` 启动正常。

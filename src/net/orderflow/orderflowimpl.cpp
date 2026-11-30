@@ -313,8 +313,8 @@ bool OrderFlowImpl::completeOrderSuccess()
 
     // 调用支付
     if (config()->paySetting.activePay) {
-        owner.pay()->getMyPublicIp();
-        owner.pay()->payCheckNew();
+        owner.payClient->getMyPublicIp();
+        owner.payClient->payCheckNew();
     } else {
         owner.http().resetRefererUrl();
     }
@@ -421,8 +421,8 @@ bool OrderFlowImpl::completeCandidateSuccess()
     }
     // 支付
     if (config()->paySetting.activePay) {
-        owner.pay()->getMyPublicIp();
-        owner.pay()->cpayOrderInit();
+        owner.payClient->getMyPublicIp();
+        owner.payClient->cpayOrderInit();
     } else {
         owner.http().resetRefererUrl();
     }

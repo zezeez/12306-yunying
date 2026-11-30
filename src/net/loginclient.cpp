@@ -320,7 +320,7 @@ void LoginClient::loginSuccess()
         owner.keepLoginTimer->start();
     }
     owner.query()->getPassengerInfo();
-    owner.pay()->getMyPublicIp();
+    owner.payClient->getMyPublicIp();
     owner.query()->leftTicketInit();
 }
 

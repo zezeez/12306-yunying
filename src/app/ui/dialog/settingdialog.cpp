@@ -22,7 +22,7 @@
 #include <QFileDialog>
 #include <QJsonDocument>
 #include "net/nethelper.h"
-#include "net/supportclient.h"
+#include "net/isupportservice.h"
 #include "net/netevents.h"
 #include "lib/sm4/include/sm4.h"
 #include "12306.h"
@@ -1616,12 +1616,12 @@ void SettingDialog::wireNetEvents()
     connect(nh->events(), &NetEvents::candidateDialogCloseRequested, this,
             &SettingDialog::closeCandidate, Qt::QueuedConnection);
 
-    SupportClient *support = nh->support();
-    connect(support, &SupportClient::wxNotifyReplyReceived, this, [this](const QVariantMap &data) {
+    ISupportService *support = nh->support();
+    connect(support, &ISupportService::wxNotifyReplyReceived, this, [this](const QVariantMap &data) {
         QVariantMap copy = data;
         sendWxNotifyReply(copy);
     }, Qt::QueuedConnection);
-    connect(support, &SupportClient::wxNotifyStatusReceived, this, [this](const QVariantMap &data) {
+    connect(support, &ISupportService::wxNotifyStatusReceived, this, [this](const QVariantMap &data) {
         QVariantMap copy = data;
         queryWxNotifyStatusReply(copy);
     }, Qt::QueuedConnection);

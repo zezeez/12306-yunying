@@ -1,6 +1,7 @@
 #ifndef NET_SUPPORTCLIENT_H
 #define NET_SUPPORTCLIENT_H
 
+#include "net/isupportservice.h"
 #include <QObject>
 #include <QString>
 #include <QPointer>
@@ -14,7 +15,7 @@ class NetHelper;
 
 // 支撑域：检查更新、下载、CDN 与 IP 归属、微信通知、车站名文件。
 // 只通过 NetHelper &owner 借用传输与信号，不持有协议状态。
-class SupportClient : public QObject
+class SupportClient : public ISupportService
 {
     Q_OBJECT
 public:
@@ -30,23 +31,23 @@ public:
     void saveStationNameFile(const QString &fileName, const QByteArray &text);
 
     // 微信通知
-    void sendWxNotify(const QString &sendKey, const QString &msg);
+    void sendWxNotify(const QString &sendKey, const QString &msg) override;
     void sendWxNotifyReply(QNetworkReply *reply);
-    void queryWxNotifyStatus(const QString &pushId, const QString &readKey);
+    void queryWxNotifyStatus(const QString &pushId, const QString &readKey) override;
     void queryWxNotifyStatusReply(QNetworkReply *reply);
 
     // 检查更新与下载
-    void checkUpdate();
+    void checkUpdate() override;
     void checkUpdateReply(QNetworkReply *reply);
-    void downloadFile(const QString &fileUrl);
+    void downloadFile(const QString &fileUrl) override;
     void downloadFileReply(QNetworkReply *reply);
     void downloadProgress(qint64 bytesReceived, qint64 bytesTotal);
-    void cancelDownload();
+    void cancelDownload() override;
 
     // CDN 与 IP 归属
-    void getCdn();
+    void getCdn() override;
     void getCdnReply(QNetworkReply *reply);
-    void getIpLocation(const QString &ip);
+    void getIpLocation(const QString &ip) override;
     void getIpLocationReply(QNetworkReply *reply);
 
 private:
@@ -54,14 +55,6 @@ private:
     QPointer<QNetworkReply> downloadReply;
     QList<std::pair<QTemporaryFile *, int>> tempFilesList;
 
-signals:
-    void wxNotifyReplyReceived(const QVariantMap &data);
-    void wxNotifyStatusReceived(const QVariantMap &data);
-    void updateInfoReceived(const QVariantMap &data);
-    void downloadProgressInitialized(qint64 receivedBytes, qint64 lastTime);
-    void downloadFailed(const QUrl &url);
-    void downloadFinished(const QUrl &url, const QByteArray &contents);
-    void downloadProgressUpdated(qint64 bytesReceived, qint64 bytesTotal);
 };
 
 #endif // NET_SUPPORTCLIENT_H

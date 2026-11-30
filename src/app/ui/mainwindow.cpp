@@ -24,11 +24,11 @@
 #include "core/data/appdata.h"
 #include "app/ui/widget/completeedit.h"
 #include "net/nethelper.h"
-#include "net/payclient.h"
+#include "net/ipayservice.h"
 #include "net/query/queryticket.h"
 #include "net/netevents.h"
 #include "net/loginclient.h"
-#include "net/supportclient.h"
+#include "net/isupportservice.h"
 #include "net/orderflow/iorderflowservice.h"
 #include "app/ui/dialog/logindialog.h"
 #include "core/protocol/traininfoparser.h"
@@ -298,7 +298,7 @@ void MainWindow::connectNetHelperEvents()
             m_grab, &app::GrabController::toggle, Qt::QueuedConnection);
     connect(network->events(), &NetEvents::musicToggleRequested,
             m_music, &app::MusicController::toggle, Qt::QueuedConnection);
-    connect((network)->pay(), &PayClient::paymentPageOpenRequested, this, [this](const QUrl &url) {
+    connect((network)->pay(), &IPayService::paymentPageOpenRequested, this, [this](const QUrl &url) {
         if (QDesktopServices::openUrl(url)) {
             formatOutput(_("已在浏览器中打开支付页面，请在浏览器中完成支付"));
         } else {
@@ -307,7 +307,7 @@ void MainWindow::connectNetHelperEvents()
     }, Qt::QueuedConnection);
     connect(network->events(), &NetEvents::midStationNotificationRequested,
             notifyMng, &NotifyManager::notify, Qt::QueuedConnection);
-    connect((network)->support(), &SupportClient::updateInfoReceived,
+    connect((network)->support(), &ISupportService::updateInfoReceived,
             m_update, &app::UpdateFlow::showUpdateInfo, Qt::QueuedConnection);
 }
 

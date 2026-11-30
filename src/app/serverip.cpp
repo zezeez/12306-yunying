@@ -4,7 +4,7 @@
 #include "lib/dns/include/rr.h"
 #include "app/serverip.h"
 #include "net/nethelper.h"
-#include "net/supportclient.h"
+#include "net/isupportservice.h"
 #include <QString>
 #include <QStringList>
 #include <QHostAddress>

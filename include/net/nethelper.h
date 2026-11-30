@@ -39,6 +39,8 @@ class QueryTicket;
 class LoginClient;
 class PayClient;
 class SupportClient;
+class ISupportService;
+class IPayService;
 
 class NetHelper : public QObject
 {
@@ -67,11 +69,12 @@ public:
     // 订单/候补服务。NetHelper 只负责传输与协议，具体流程在 OrderFlowImpl 里，
     // 需要直接驱动流程的地方（主窗口、登录流程）从这里取，不再经过一层转发方法。
     IOrderFlowService *orderFlowService() const;
-    // 支撑域（更新/下载/CDN/微信/车站名）由 SupportClient 实现，界面直接从这里取。
-    SupportClient *support() const { return supportClient; }
+    // 支撑域（更新/下载/CDN/微信/车站名）由 SupportClient 实现，界面只拿到接口。
+    ISupportService *support() const;
     // 登录域与支付域同理：实现全在 LoginClient / PayClient，NetHelper 不再转发。
     LoginClient *login() const { return loginClient; }
-    PayClient *pay() const { return payClient; }
+    // 支付域同样以接口对外，支付表单与网关不给界面看。
+    IPayService *pay() const;
     // 查票域：余票、车站票、经停、乘车人、起售/临客时刻都在 QueryTicket 里。
     QueryTicket *query() const { return queryTicketImpl; }
     // 传输层（请求发送、重定向、RTT 统计）单独成类，NetHelper 只是持有它。

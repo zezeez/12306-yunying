@@ -16,7 +16,7 @@
 #include "net/nethelper.h"
 #include "net/query/queryticket.h"
 #include "net/loginclient.h"
-#include "net/supportclient.h"
+#include "net/isupportservice.h"
 #include "version.h"
 
 

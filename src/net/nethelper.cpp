@@ -17,6 +17,17 @@ IOrderFlowService *NetHelper::orderFlowService() const
     return orderFlowImpl;
 }
 
+// 支撑域与支付域的实现对象在这里保住具体类型，界面只看到接口。
+ISupportService *NetHelper::support() const
+{
+    return supportClient;
+}
+
+IPayService *NetHelper::pay() const
+{
+    return payClient;
+}
+
 NetHelper::NetHelper(core::LogBus &logBus, QObject *parent)
     : QObject(parent), http_(*this), m_logBus(logBus)
 {

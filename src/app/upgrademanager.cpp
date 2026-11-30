@@ -1,7 +1,7 @@
 #include "app/upgrademanager.h"
 #include "core/domain/literals.h"
 #include "net/nethelper.h"
-#include "net/supportclient.h"
+#include "net/isupportservice.h"
 #include <QFile>
 #include <QMessageBox>
 #include <QUrl>
@@ -235,13 +235,13 @@ void UpgradeManager::downloadProgressInit(qint64 receivedBytes, qint64 lastTime)
 // 升级包下载的进度/失败/完成直接由升级管理器订阅，主窗口不再转发。
 void UpgradeManager::wireNetEvents()
 {
-    SupportClient *support = nh->support();
-    connect(support, &SupportClient::downloadProgressInitialized, this,
+    ISupportService *support = nh->support();
+    connect(support, &ISupportService::downloadProgressInitialized, this,
             &UpgradeManager::downloadProgressInit, Qt::QueuedConnection);
-    connect(support, &SupportClient::downloadFailed, this,
+    connect(support, &ISupportService::downloadFailed, this,
             &UpgradeManager::downloadFailed, Qt::QueuedConnection);
-    connect(support, &SupportClient::downloadFinished, this,
+    connect(support, &ISupportService::downloadFinished, this,
             &UpgradeManager::downloadFinished, Qt::QueuedConnection);
-    connect(support, &SupportClient::downloadProgressUpdated, this,
+    connect(support, &ISupportService::downloadProgressUpdated, this,
             &UpgradeManager::downloadProgress, Qt::QueuedConnection);
 }

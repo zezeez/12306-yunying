@@ -93,6 +93,6 @@ void SupportClient::queryWxNotifyStatusReply(QNetworkReply *reply)
 }
 
 SupportClient::SupportClient(NetHelper &owner)
-    : QObject(&owner), owner(owner)
+    : ISupportService(&owner), owner(owner)
 {
 }

@@ -65,4 +65,13 @@ void SupportClient::getIpLocationReply(QNetworkReply *reply)
         owner.events()->loginServerLocationChanged(ip, _("%1-%2-%3").arg(countryName, region, city));
     }
 }
+#else
+// 接口要求这两个入口始终存在；未启用 CDN 的构建里它们是空实现。
+void SupportClient::getCdn()
+{
+}
+
+void SupportClient::getIpLocation(const QString &)
+{
+}
 #endif

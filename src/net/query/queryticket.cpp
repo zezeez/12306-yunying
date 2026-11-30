@@ -51,7 +51,7 @@ void QueryTicket::leftTicketInitReply(QNetworkReply *reply)
 
     QFile f(sessionData.stationNameFilePath());
     if (!f.exists()) {
-        owner.support()->getStationNameTxt();
+        owner.supportClient->getStationNameTxt();
     } else {
         if (f.open(QFile::ReadOnly)) {
             emit owner.events()->stationNamesReceived(f.readAll());

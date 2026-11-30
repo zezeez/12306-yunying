@@ -1,6 +1,6 @@
 #include "app/ui/widget/updateflow.h"
 
-#include "net/supportclient.h"
+#include "net/isupportservice.h"
 #include "core/domain/literals.h"
 #include "version.h"
 

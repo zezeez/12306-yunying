@@ -13,7 +13,7 @@
 using namespace app;
 
 PayClient::PayClient(NetHelper &owner)
-    : QObject(&owner), owner(owner)
+    : IPayService(&owner), owner(owner)
 {
 }
 
@@ -313,7 +313,7 @@ void PayClient::payWebBusinessReply(QNetworkReply *reply)
                     owner.logMessage(_("无法写入数据到文件，请前往12306网站或12306手机APP完成支付"));
                 }
 
-                owner.support()->addTempFile(tempFile, 1000);
+                owner.supportClient->addTempFile(tempFile, 1000);
             } else {
                 owner.logMessage(_("打开支付页面失败，请前往12306网站或12306手机APP完成支付"));
                 delete tempFile;

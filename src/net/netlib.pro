@@ -58,6 +58,8 @@ HEADERS += \
     ../../include/net/nethelper.h \
     ../../include/net/loginclient.h \
     ../../include/net/payclient.h \
+    ../../include/net/isupportservice.h \
+    ../../include/net/ipayservice.h \
     ../../include/net/supportclient.h \
     ../../include/net/networkadapter.h \
     ../../include/net/cookieapi.h \

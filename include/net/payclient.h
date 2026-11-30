@@ -1,6 +1,7 @@
 #ifndef NET_PAYCLIENT_H
 #define NET_PAYCLIENT_H
 
+#include "net/ipayservice.h"
 #include <QObject>
 #include <QString>
 #include <QVariantMap>
@@ -10,7 +11,7 @@ class NetHelper;
 
 // 支付域：未完成订单查询与续付、支付页初始化、支付网关/网页收银台、
 // 以及候补（cxxx）对应的排队与支付检查。纯协议层，不碰 UI。
-class PayClient : public QObject
+class PayClient : public IPayService
 {
     Q_OBJECT
 public:
@@ -18,7 +19,7 @@ public:
 
     void getMyPublicIp();
     void getMyPublicIpReply(QNetworkReply *reply);
-    void queryNoCompleteOrder();
+    void queryNoCompleteOrder() override;
     void queryNoCompleteOrderReply(QNetworkReply *reply);
     void payNoCompleteOrder(const QString &sequenceNo, const QString &arriveTime);
     void payNoCompleteOrderReply(QNetworkReply *reply);
@@ -31,7 +32,7 @@ public:
     void payWebBusiness();
     void payWebBusinessReply(QNetworkReply *reply);
     void handlePayError();
-    void cqueryQueue();
+    void cqueryQueue() override;
     void cqueryQueueReply(QNetworkReply *reply);
     void cpayNoCompleteOrder(const QString &reserveNo);
     void cpayNoCompleteOrderReply(QNetworkReply *reply);
@@ -47,8 +48,6 @@ private:
     QString publicIp;
     QVariantMap payForm;
 
-signals:
-    void paymentPageOpenRequested(const QUrl &url);
 };
 
 #endif // NET_PAYCLIENT_H

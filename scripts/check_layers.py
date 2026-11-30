@@ -54,9 +54,10 @@ STD_HEADERS = {
 FORBIDDEN = {
     "core": ("app/", "net/", "mainwindow.h", "nethelper.h", "cookieapi.h"),
     "net": ("app/", "mainwindow.h"),
-    # 订单/候补只经 IOrderFlowService 交互：实现头会把 NetHelper、状态机与
-    # 请求/回调细节带进界面层。
-    "ui": ("app/ui/mainwindow.h", "net/orderflow/orderflowimpl.h"),
+    # 界面与几个域都只经接口交互：实现头会把 NetHelper、QNetworkReply、支付表单
+    # 与请求/回调细节带进界面层。
+    "ui": ("app/ui/mainwindow.h", "net/orderflow/orderflowimpl.h",
+           "net/supportclient.h", "net/payclient.h"),
     "app": ("app/ui/", "mainwindow.h"),
     "tests": ("app/", "net/"),
 }
