@@ -1,9 +1,11 @@
 name: Release Pipeline
 
 on:
-  create:
+  # 推送 tag 时发布。create 事件没有 tags 过滤器（GitHub 只对 push 支持 branches/tags），
+  # 原来的写法永远不会触发，标签发布会静默失效。
+  push:
     tags:
-      - 'v*'       # 匹配 v 开头的标签 (如 v1.0.0)
+      - 'v*'        # 匹配 v 开头的标签 (如 v1.0.0)
       - 'release-*' # 或 release- 开头的标签 (如 release-2023-10)
   workflow_dispatch:
 
@@ -93,7 +95,7 @@ jobs:
           sha256sum yuny-x86_64.AppImage > yuny-x86_64.AppImage.sha256sum
 
       - name: Publish release
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref }}
           name: Release ${{ steps.get_version.outputs.version }}
@@ -178,7 +180,7 @@ jobs:
           Compress-Archive -Path "$pkg\*" -DestinationPath "$pkg.zip"
 
       - name: Publish release
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref }}
           name: Release ${{ steps.get_version.outputs.version }}
@@ -250,7 +252,7 @@ jobs:
           hdiutil create -srcfolder dmgroot -ov -format UDBZ -fs HFS+ yuny.dmg
 
       - name: Publish release
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref }}
           name: Release ${{ steps.get_version.outputs.version }}
