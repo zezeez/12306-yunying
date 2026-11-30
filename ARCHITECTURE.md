@@ -312,9 +312,10 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
 - `NetHelper`/`AppConfig` 仍是全局单例，但只出现在组合根：`main.cpp` 创建并
   `publish()`，`MainWindow` 构造时取一次 `m_config`，之后通过构造参数交给
   `SettingDialog`/`TrainNoDialog`/`SeatTypeDialog`/`PassengerDialog`/`LoginDialog`/
-  `SellTimeQueryDialog`、`SelectionPanel` 与 `SessionFlow`。`src/app` 里
-  `AppConfig::instance()` 只剩 `main.cpp:51` 与 `mainwindow.cpp:84` 两处，
-  `NetHelper::instance()` 只剩注释。彻底去掉单例需要引入配置服务定位器，暂缓。
+  `SellTimeQueryDialog`、`SelectionPanel` 与 `SessionFlow`（`MainWindow` 自己也从构造函数
+  拿 `ConfigData *`）。`src/app` 里 `AppConfig::instance()` 只剩 `main.cpp:51` 与
+  `main.cpp:69` 两处，都在组合根；`NetHelper::instance()` 只剩注释。彻底去掉单例需要
+  引入配置服务定位器，暂缓。
 - `OrderFlowImpl`/`QueryTicket` 目前仍由 `NetHelper` 持有与构造（`orderFlowService()`
   只是把指针借出去）。彻底解耦需要让主窗口持有服务对象、`NetHelper` 只接收已构造好的
   依赖，改动面涉及构造顺序与 100 多处信号连接，暂缓。
@@ -727,6 +728,6 @@ FlowContext 键常量化与 P2 清理：
 - 回调里的 `m_config` 需要 `this` 捕获：原来无捕获的 lambda 有多处，编译期会逐个报
   "`this` was not captured"，改成 `[this]` / `[this, widget]`；连接上下文本来就是
   `this`，对话框析构时 Qt 会断开，不存在悬空。
-- 结果：`src/app` 内 `AppConfig::instance()` 由 87 处降到 2 处，且都在组合根
-  （`main.cpp:51`、`mainwindow.cpp:84`）。验证：构建零告警，7 个套件 98 个用例全绿，
+- 结果：`src/app` 内 `AppConfig::instance()` 由 87 处降到 2 处，都在 `main.cpp`
+  （第 51 行 `publish()`、第 69 行取 `ConfigData*` 交给主窗口）。验证：构建零告警，7 个套件 98 个用例全绿，
   `yuny.exe` 启动正常，`check_layers.py` 148 个文件通过。

@@ -57,7 +57,8 @@ class MainWindow : public QMainWindow
     Q_OBJECT
 
 public:
-    explicit MainWindow(NetHelper *nh, QWidget *parent = nullptr);
+    // 配置由 main() 取一次传进来，窗口与它的子组件共用同一份 ConfigData。
+    explicit MainWindow(NetHelper *nh, ConfigData *config, QWidget *parent = nullptr);
     ~MainWindow();
     void setUp();
 

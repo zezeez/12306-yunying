@@ -1,109 +1,109 @@
-#include "app/ui/mainwindow.h"
-#include "core/domain/literals.h"
-#include <QApplication>
-#include <QThread>
-#include <QFile>
-#include <QDir>
-#include <QStandardPaths>
-#include <QTextStream>
-#include <QDateTime>
-#include <QSplashScreen>
-#include <QScreen>
-#include <QTimeZone>
-#include "app/ui/sysutil.h"
-#include "core/data/appdata.h"
-#include "core/log/log_bus.h"
-#include "net/nethelper.h"
-#include "net/query/queryticket.h"
-#include "net/loginclient.h"
-#include "net/supportclient.h"
-#include "version.h"
-
-
-int main(int argc, char *argv[])
-{
-    QApplication a(argc, argv);
-
-    // 跨线程投递乘车人快照需要元类型支持。
-
-    QFile qss(QStringLiteral(":/res/main.qss"));
-    if (qss.open(QFile::ReadOnly)) {
-        a.setStyleSheet(qss.readAll());
-        qss.close();
-    }
-
-    QSplashScreen *splash = new QSplashScreen;
-    splash->setPixmap(QPixmap(QStringLiteral(":/icon/images/splash.jpeg")));
-    splash->show();
-
-    splash->showMessage(QObject::tr("正在加载资源..."),
-                        Qt::AlignBottom | Qt::AlignLeft, Qt::white);
-
-    splash->showMessage(QObject::tr("正在加载站点数据..."),
-                        Qt::AlignBottom | Qt::AlignLeft, Qt::white);
-
-    QCoreApplication::setOrganizationName(_("yuny"));
-    QCoreApplication::setOrganizationDomain(_("op9.top"));
-    QCoreApplication::setApplicationName(_("云映"));
-
-    // 配置在界面线程构造并发布首份快照：网络线程只读快照，
-    // 避免 AppConfig 的首次构造与读盘发生在网络线程。
-    AppConfig::instance().publish();
-
-    // 日志总线在界面线程创建：网络线程只往里投递文本，界面直接读，
-    // 任何一侧析构它都不会发生在“别人的线程”里。
-    core::LogBus logBus;
-
-    // 网络栈整体在工作线程内构造：QNetworkAccessManager、CookieJar、各项 QTimer
-    // 的线程亲和性都取构造线程，构造完再 moveToThread 会让它们留在界面线程。
-    QThread netThread;
-    netThread.setObjectName(QStringLiteral("net"));
-    // 上下文对象同样属于网络线程：构造与 delete 都在网络线程里做，
-    // 不再出现“网络线程创建、界面线程析构”的亲和性违例。
-    QObject *netContext = new QObject;
-    netContext->moveToThread(&netThread);
-    netThread.start();
-    NetHelper *nh = nullptr;
-    QMetaObject::invokeMethod(netContext, [&nh, &logBus]() { nh = new NetHelper(logBus); },
-                              Qt::BlockingQueuedConnection);
-    MainWindow *mainWindow = new MainWindow(nh);
-    mainWindow->setUp();
-    mainWindow->setWindowTitle(QObject::tr("云映 ") + QObject::tr(THISVERSION));
-    mainWindow->setWindowIcon(QIcon(_(":/icon/images/ticket.ico")));
-
-    QList<QScreen *> screen = QGuiApplication::screens();
-    if (!screen.isEmpty()) {
-        QRect rect = screen[0]->geometry();
-        mainWindow->move((rect.width() - mainWindow->width()) / 2, (rect.height() - mainWindow->height()) / 2);
-    }
-
-    splash->showMessage(QObject::tr("加载完成"),
-                        Qt::AlignBottom | Qt::AlignLeft, Qt::white);
-    splash->finish(mainWindow);
-    delete splash;
-
-    nh->post([nh]() {
-        nh->login()->initLoginCookie();
-        nh->login()->getLoginConf();
-        nh->support()->checkUpdate();
-        nh->query()->leftTicketInit();
-    });
-#ifdef HAS_CDN
-    mainWindow->getCdn();
-#endif
-    mainWindow->syncTime();
-    mainWindow->show();
-
-    const int rc = a.exec();
-
-    // 先收界面对象：组件的定时器与连接都引用 m_net，等 NetHelper 删掉再析构它们
-    // 就会留下悬空指针（进程反正要退出，但“靠退出掩盖”不该是设计）。
-    delete mainWindow;
-    QMetaObject::invokeMethod(netContext, [nh]() { delete nh; }, Qt::BlockingQueuedConnection);
-    // 上下文对象也在它自己的线程里删：事件循环还在跑，删完再 quit。
-    QMetaObject::invokeMethod(netContext, [netContext]() { delete netContext; },
-                              Qt::BlockingQueuedConnection);
-    netThread.quit();
-    netThread.wait();
-    return rc;
-}
+#include "app/ui/mainwindow.h"
+#include "core/domain/literals.h"
+#include <QApplication>
+#include <QThread>
+#include <QFile>
+#include <QDir>
+#include <QStandardPaths>
+#include <QTextStream>
+#include <QDateTime>
+#include <QSplashScreen>
+#include <QScreen>
+#include <QTimeZone>
+#include "app/ui/sysutil.h"
+#include "core/data/appdata.h"
+#include "core/log/log_bus.h"
+#include "net/nethelper.h"
+#include "net/query/queryticket.h"
+#include "net/loginclient.h"
+#include "net/supportclient.h"
+#include "version.h"
+
+
+int main(int argc, char *argv[])
+{
+    QApplication a(argc, argv);
+
+    // 跨线程投递乘车人快照需要元类型支持。
+
+    QFile qss(QStringLiteral(":/res/main.qss"));
+    if (qss.open(QFile::ReadOnly)) {
+        a.setStyleSheet(qss.readAll());
+        qss.close();
+    }
+
+    QSplashScreen *splash = new QSplashScreen;
+    splash->setPixmap(QPixmap(QStringLiteral(":/icon/images/splash.jpeg")));
+    splash->show();
+
+    splash->showMessage(QObject::tr("正在加载资源..."),
+                        Qt::AlignBottom | Qt::AlignLeft, Qt::white);
+
+    splash->showMessage(QObject::tr("正在加载站点数据..."),
+                        Qt::AlignBottom | Qt::AlignLeft, Qt::white);
+
+    QCoreApplication::setOrganizationName(_("yuny"));
+    QCoreApplication::setOrganizationDomain(_("op9.top"));
+    QCoreApplication::setApplicationName(_("云映"));
+
+    // 配置在界面线程构造并发布首份快照：网络线程只读快照，
+    // 避免 AppConfig 的首次构造与读盘发生在网络线程。
+    AppConfig::instance().publish();
+
+    // 日志总线在界面线程创建：网络线程只往里投递文本，界面直接读，
+    // 任何一侧析构它都不会发生在“别人的线程”里。
+    core::LogBus logBus;
+
+    // 网络栈整体在工作线程内构造：QNetworkAccessManager、CookieJar、各项 QTimer
+    // 的线程亲和性都取构造线程，构造完再 moveToThread 会让它们留在界面线程。
+    QThread netThread;
+    netThread.setObjectName(QStringLiteral("net"));
+    // 上下文对象同样属于网络线程：构造与 delete 都在网络线程里做，
+    // 不再出现“网络线程创建、界面线程析构”的亲和性违例。
+    QObject *netContext = new QObject;
+    netContext->moveToThread(&netThread);
+    netThread.start();
+    NetHelper *nh = nullptr;
+    QMetaObject::invokeMethod(netContext, [&nh, &logBus]() { nh = new NetHelper(logBus); },
+                              Qt::BlockingQueuedConnection);
+    MainWindow *mainWindow = new MainWindow(nh, &AppConfig::instance().data());
+    mainWindow->setUp();
+    mainWindow->setWindowTitle(QObject::tr("云映 ") + QObject::tr(THISVERSION));
+    mainWindow->setWindowIcon(QIcon(_(":/icon/images/ticket.ico")));
+
+    QList<QScreen *> screen = QGuiApplication::screens();
+    if (!screen.isEmpty()) {
+        QRect rect = screen[0]->geometry();
+        mainWindow->move((rect.width() - mainWindow->width()) / 2, (rect.height() - mainWindow->height()) / 2);
+    }
+
+    splash->showMessage(QObject::tr("加载完成"),
+                        Qt::AlignBottom | Qt::AlignLeft, Qt::white);
+    splash->finish(mainWindow);
+    delete splash;
+
+    nh->post([nh]() {
+        nh->login()->initLoginCookie();
+        nh->login()->getLoginConf();
+        nh->support()->checkUpdate();
+        nh->query()->leftTicketInit();
+    });
+#ifdef HAS_CDN
+    mainWindow->getCdn();
+#endif
+    mainWindow->syncTime();
+    mainWindow->show();
+
+    const int rc = a.exec();
+
+    // 先收界面对象：组件的定时器与连接都引用 m_net，等 NetHelper 删掉再析构它们
+    // 就会留下悬空指针（进程反正要退出，但“靠退出掩盖”不该是设计）。
+    delete mainWindow;
+    QMetaObject::invokeMethod(netContext, [nh]() { delete nh; }, Qt::BlockingQueuedConnection);
+    // 上下文对象也在它自己的线程里删：事件循环还在跑，删完再 quit。
+    QMetaObject::invokeMethod(netContext, [netContext]() { delete netContext; },
+                              Qt::BlockingQueuedConnection);
+    netThread.quit();
+    netThread.wait();
+    return rc;
+}

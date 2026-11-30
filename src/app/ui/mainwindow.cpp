@@ -77,11 +77,11 @@
 using namespace Qt;
 
 
-MainWindow::MainWindow(NetHelper *nh, QWidget *parent) :
+MainWindow::MainWindow(NetHelper *nh, ConfigData *config, QWidget *parent) :
     QMainWindow(parent),
     ui(new Ui::MainWindow),
     m_net(nh),
-    m_config(&AppConfig::instance().data())
+    m_config(config)
 {
     ui->setupUi(this);
 
