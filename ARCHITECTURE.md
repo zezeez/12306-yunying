@@ -351,8 +351,14 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   都在控制器里，主窗口只把 `view()` 放进布局，`MainWindow` 降到 875 行。第十批把版本更新
   （`app::UpdateFlow`）、停靠站查询（`app::StopStationFlow`）与登录态（`app::SessionFlow`）
   各自收进一个流程对象：登录页改为 `SessionFlow` 持有，`UpgradeManager` 不再挂在主窗口上；
-  `MainWindow` 到 649 行。剩余的是窗口/菜单编排本身，以及把查询结果从 `QVariantMap`
-  改成协议类型。
+  `MainWindow` 到 649 行。第十一批把查询结果从 `QVariantMap` 换成协议类型：
+  `core::TicketQueryResult`（`include/core/protocol/ticketqueryresult.h`）只有 `stationMap`
+  （`core::StationCodeMap`，三字码 → 站名）与 `trains`（`TrainInfoParser` 按 `ETRAININFOMAX`
+  解析好的行）两个字段，解析在 net 层 `QueryTicket` 收到响应时做一次；
+  `ticketQueryResultReceived` 发这个结构，`QueryPresenter`、`MainWindow::updateTableView`、
+  `TrainRowBuilder`、`Analysis` 全部改用 `core::StationCodeMap`，界面侧不再出现
+  `"map"`/`"result"` 字符串键。`QueryTicket` 构造函数注册了该结构的元类型，跨线程排队连接
+  不会静默丢结果。剩余的是窗口/菜单编排本身、`NetHelper` 门禁与单例收敛。
 - `lib/` 仍编在 app 工程里、没有独立的 qmake 目标；`lib/ntp` 已改为发信号/写 `LogBus`，
   不再 include `mainwindow.h`，`lib/dns`、`lib/smtp` 的 UI 依赖尚未清理。
 
@@ -660,3 +666,11 @@ FlowContext 键常量化与 P2 清理：
   `connectNetHelperEvents()` 里登录相关 4 条连接一起下沉，主窗口只剩跨组件编排。
 - 验证：本机 Qt 6.6.2 + MinGW 构建零告警，7 个套件 97 个用例全绿，`yuny.exe` 启动正常。
 
+- 第十一批：查询结果改为协议类型。新增 `core::StationCodeMap`（`stationcodemap.h`，含
+  `VariantMap` 转换）与 `core::TicketQueryResult`（`ticketqueryresult.h/.cpp`，`parse()` 负责
+  `"map"`/`"result"` 的解包与 `TrainInfoParser` 解析）；`QueryTicket::ticketDataReceived`
+  改成 `ticketQueryResultReceived(const core::TicketQueryResult&)`，`tests/tst_parser.cpp`
+  新增 `parsesQueryEnvelope` 用例（覆盖缺 `map`/缺 `result` 的空结果分支）。`Analysis`、
+  `TrainRowBuilder`、`QueryPresenter`、`MidStationQuery`、候补刷新与 `MainWindow` 的站名表
+  都换成 `StationCodeMap`，一路上的 `.value(...).toString()` 随之消失。
+- 验证：7 个套件 98 个用例全绿，构建零告警，`yuny.exe` 启动正常，`check_layers` 147 文件通过。

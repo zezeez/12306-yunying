@@ -30,6 +30,7 @@ SOURCES += \
     analysis/analysis.cpp \
     analysis/train_row.cpp \
     protocol/traininfoparser.cpp \
+    protocol/ticketqueryresult.cpp \
     data/candidate_end_minutes.cpp \
     data/config_schema.cpp \
     data/config_store.cpp \
@@ -58,6 +59,8 @@ HEADERS += \
     ../../include/core/analysis/analysis.h \
     ../../include/core/analysis/train_row.h \
     ../../include/core/protocol/traininfoparser.h \
+    ../../include/core/protocol/ticketqueryresult.h \
+    ../../include/core/protocol/stationcodemap.h \
     ../../include/core/data/appconfig.h \
     ../../include/core/data/appdata.h \
     ../../include/core/data/config_keys.h \

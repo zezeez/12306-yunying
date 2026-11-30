@@ -15,6 +15,7 @@ QueryTicket::QueryTicket(NetHelper &owner, SessionData &sessionData)
     // 排队连接需要这个类型：注册放在构造函数里，任何入口（含测试工具）
     // 只要创建了 QueryTicket 就不会静默丢信号。
     qRegisterMetaType<QVector<PassengerInfo>>("QVector<PassengerInfo>");
+    qRegisterMetaType<core::TicketQueryResult>("core::TicketQueryResult");
 }
 
 AppConfig::ConfigSnapshot QueryTicket::config() const
@@ -98,8 +99,8 @@ void QueryTicket::queryTicketReply(QNetworkReply *reply)
         }
         return;
     }
-    QVariantMap data = varMap[QStringLiteral("data")].toMap();
-    emit emit ticketDataReceived(data);
+    const QVariantMap data = varMap[QStringLiteral("data")].toMap();
+    emit emit ticketQueryResultReceived(core::TicketQueryResult::parse(data));
 }
 
 void QueryTicket::queryStationTicket(const QString &staFromCode, const QString &staToCode)

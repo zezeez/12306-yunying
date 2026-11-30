@@ -62,20 +62,20 @@ void QueryPresenter::requestGrabStop()
     }
 }
 
-void QueryPresenter::onTicketData(const QVariantMap &data)
+void QueryPresenter::onTicketData(const core::TicketQueryResult &result)
 {
     UserConfig &uc = (*m_config).getUserConfig();
     const QString staFromName = uc.staFromName;
     const QString staToName = uc.staToName;
     const QString tourDate = uc.tourDate;
-    const QVariantMap stationMap = data[_("map")].toMap();
+    const core::StationCodeMap &stationMap = result.stationMap;
 
     // 已经下单成功了，不处理后续返回的查询结果
     if (m_net->orderFlowService()->orderState() == OrderFlowSucceeded ||
         m_net->orderFlowService()->candidateState() == CandidateFlowSucceeded) {
         return;
     }
-    const QVariantList resultList = data[_("result")].toList();
+    const QVector<QStringList> &resultList = result.trains;
     if (stationMap.isEmpty() || resultList.isEmpty()) {
         emit logMessage(_("%1->%2(%3) 共查询到 0 趟车次, 可预订 0 趟车次")
                             .arg(staFromName, staToName, tourDate));
@@ -83,10 +83,7 @@ void QueryPresenter::onTicketData(const QVariantMap &data)
         return;
     }
 
-    TrainInfoParseOptions parseOptions;
-    parseOptions.minimumFields = ETRAININFOMAX;
-    parseOptions.requireTrainCode = true;
-    QVector<QStringList> allTrain = TrainInfoParser::parseList(resultList, parseOptions);
+    QVector<QStringList> allTrain = resultList;
 
     // 抢票模式先分析车票再渲染，防止渲染浪费时间
     if (isGrabbing()) {
@@ -175,12 +172,12 @@ void QueryPresenter::onTicketData(const QVariantMap &data)
                         draft.secretStr = row[ESECRETSTR];
                         draft.ypDetailInfo = row[EYPINFO];
                         draft.date = tourDate;
-                        draft.startSTationName = stationMap.value(row[ESTARTSTATIONTELECODE]).toString();
-                        draft.endStationName = stationMap.value(row[EENDSTATIONTELECODE]).toString();
+                        draft.startSTationName = stationMap.value(row[ESTARTSTATIONTELECODE]);
+                        draft.endStationName = stationMap.value(row[EENDSTATIONTELECODE]);
                         draft.fromStationCode = row[EFROMSTATIONTELECODE];
-                        draft.fromStationName = stationMap.value(row[EFROMSTATIONTELECODE]).toString();
+                        draft.fromStationName = stationMap.value(row[EFROMSTATIONTELECODE]);
                         draft.toStationCode = row[ETOSTATIONTELECODE];
-                        draft.toStationName = stationMap.value(row[ETOSTATIONTELECODE]).toString();
+                        draft.toStationName = stationMap.value(row[ETOSTATIONTELECODE]);
                         draft.fromTime = row[ESTARTTIME];
                         draft.toTime = row[EARRIVETIME];
                         draft.travelTime = row[ESPENDTIME];
@@ -238,5 +235,5 @@ void QueryPresenter::onTicketData(const QVariantMap &data)
         }
     }
 
-    emit rowsReady(allTrain, stationMap);
+    emit rowsReady(result);
 }

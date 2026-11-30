@@ -3,6 +3,7 @@
 
 #include <QObject>
 #include "core/data/appconfig.h"
+#include "core/protocol/ticketqueryresult.h"
 #include "net/nethelper.h"
 #include "core/domain/station_directory.h"
 #include "core/domain/data_types.h"
@@ -52,7 +53,7 @@ private:
     AppConfig::ConfigSnapshot config() const;
 
 signals:
-    void ticketDataReceived(const QVariantMap &data);
+    void ticketQueryResultReceived(const core::TicketQueryResult &result);
     void stopStationDataReceived(const QVariantMap &data);
     void passengerDialogHideRequested();
     // 乘车人全量快照：界面据此拼选择上下文，不再读 SessionData。

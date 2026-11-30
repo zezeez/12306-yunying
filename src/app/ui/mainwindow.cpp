@@ -134,10 +134,8 @@ MainWindow::MainWindow(NetHelper *nh, QWidget *parent) :
         m_table->clearRows();
     });
     connect(m_presenter, &app::QueryPresenter::rowsReady, this,
-            [this](const QVector<QStringList> &allTrain, const QVariantMap &stationMap) {
-                QTimer::singleShot(0, this, [this, allTrain, stationMap]() {
-                    updateTableView(allTrain, stationMap);
-                });
+            [this](const core::TicketQueryResult &queryResult) {
+                QTimer::singleShot(0, this, [this, queryResult]() { updateTableView(queryResult); });
             });
     selltimeDialog = new SellTimeQueryDialog(m_net, this);
     selltimeDialog->setStationCodeResolver([this](const QString &name) {
@@ -264,7 +262,7 @@ void MainWindow::connectNetHelperEvents()
             setStationNameCompleter(data);
         }
     }, Qt::QueuedConnection);
-    connect((network)->query(), &QueryTicket::ticketDataReceived, m_presenter,
+    connect((network)->query(), &QueryTicket::ticketQueryResultReceived, m_presenter,
             &app::QueryPresenter::onTicketData, Qt::QueuedConnection);
     connect((network)->query(), &QueryTicket::stopStationDataReceived,
             m_stopStations, &app::StopStationFlow::show, Qt::QueuedConnection);
@@ -435,7 +433,7 @@ void MainWindow::syncTime()
 
 
 
-void MainWindow::updateTableView(QVector<QStringList> allTrain, QVariantMap stationMap)
+void MainWindow::updateTableView(const core::TicketQueryResult &queryResult)
 {
     UserConfig &uc = (*m_config).getUserConfig();
 
@@ -447,7 +445,8 @@ void MainWindow::updateTableView(QVector<QStringList> allTrain, QVariantMap stat
     filter.grabMode = m_grab->isGrabbing();
     filter.flowBusy = isTicketFlowBusy();
 
-    const core::TrainRowResult result = core::TrainRowBuilder::build(allTrain, stationMap, filter);
+    const core::TrainRowResult result =
+        core::TrainRowBuilder::build(queryResult.trains, queryResult.stationMap, filter);
     m_table->showRows(result);
 
     // "已选车次"下拉列表和表格同一批数据；抢票中不碰它，避免拖慢抢票。

@@ -89,9 +89,9 @@ void markCandidateTrain(QStringList &train)
     train[ECANDIDATETRAINFLAG] = QStringLiteral("1");
 }
 
-QVariantMap stationMap()
+core::StationCodeMap stationMap()
 {
-    QVariantMap map;
+    core::StationCodeMap map;
     map.insert(QStringLiteral("BJP"), QStringLiteral("北京南"));
     map.insert(QStringLiteral("SHH"), QStringLiteral("上海虹桥"));
     return map;

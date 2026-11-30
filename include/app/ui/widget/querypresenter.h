@@ -12,6 +12,7 @@
 #include <functional>
 
 #include "core/analysis/selection_context.h"
+#include "core/protocol/ticketqueryresult.h"
 
 class ConfigData;
 class NetHelper;
@@ -46,11 +47,11 @@ public:
     void setRequeryMidStation(bool requery);
 
 public slots:
-    void onTicketData(const QVariantMap &data);
+    void onTicketData(const core::TicketQueryResult &result);
 
 signals:
     // 渲染留给界面：主窗口收到后自行调度 updateTableView()。
-    void rowsReady(const QVector<QStringList> &allTrain, const QVariantMap &stationMap);
+    void rowsReady(const core::TicketQueryResult &result);
     void clearRowsRequested();
     void logMessage(const QString &message);
 

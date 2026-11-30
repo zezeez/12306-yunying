@@ -201,7 +201,7 @@ QString remarkOf(const QStringList &trainInfo)
     return text;
 }
 
-TrainRow rowFromTrain(const QStringList &trainInfo, const QVariantMap &stationMap,
+TrainRow rowFromTrain(const QStringList &trainInfo, const core::StationCodeMap &stationMap,
                       const TrainFilter &filter)
 {
     TrainRow row;
@@ -210,8 +210,8 @@ TrainRow rowFromTrain(const QStringList &trainInfo, const QVariantMap &stationMa
     row.trainNo = trainInfo[ETRAINNO];
     row.fromStationCode = trainInfo[EFROMSTATIONTELECODE];
     row.toStationCode = trainInfo[ETOSTATIONTELECODE];
-    row.fromStationName = stationMap.value(row.fromStationCode).toString();
-    row.toStationName = stationMap.value(row.toStationCode).toString();
+    row.fromStationName = stationMap.value(row.fromStationCode);
+    row.toStationName = stationMap.value(row.toStationCode);
     row.fromIsStart = row.fromStationCode == trainInfo[ESTARTSTATIONTELECODE];
     row.toIsEnd = row.toStationCode == trainInfo[EENDSTATIONTELECODE];
     row.startTime = trainInfo[ESTARTTIME];
@@ -235,7 +235,7 @@ TrainRow rowFromTrain(const QStringList &trainInfo, const QVariantMap &stationMa
 } // namespace
 
 TrainRowResult TrainRowBuilder::build(const QVector<QStringList> &trains,
-                                      const QVariantMap &stationMap,
+                                      const core::StationCodeMap &stationMap,
                                       const TrainFilter &filter)
 {
     TrainRowResult result;
@@ -290,8 +290,8 @@ TrainRowResult TrainRowBuilder::build(const QVector<QStringList> &trains,
             row.trainCode = trainInfo[ESTATIONTRAINCODE].isEmpty()
                                 ? _("--")
                                 : trainInfo[ESTATIONTRAINCODE];
-            row.fromStationName = stationMap.value(trainInfo[EFROMSTATIONTELECODE]).toString();
-            row.toStationName = stationMap.value(trainInfo[ETOSTATIONTELECODE]).toString();
+            row.fromStationName = stationMap.value(trainInfo[EFROMSTATIONTELECODE]);
+            row.toStationName = stationMap.value(trainInfo[ETOSTATIONTELECODE]);
             row.remark = trainInfo[ETEXTINFO];
             row.remarkShowsButton = false;
             row.invalid = true;

@@ -2,6 +2,7 @@
 #include <QFile>
 #include <QTextStream>
 
+#include "core/protocol/ticketqueryresult.h"
 #include "core/protocol/traininfoparser.h"
 #include "core/domain/data_types.h"
 
@@ -13,6 +14,7 @@ private slots:
     void parsesFixture();
     void rejectsShortRecord();
     void filtersByOptions();
+    void parsesQueryEnvelope();
 
 private:
     static QString readFixture(const QString &name);
@@ -63,6 +65,29 @@ void TrainInfoParserTest::filtersByOptions()
 
     fields[ECANWEBBUY].clear();
     QVERIFY(!TrainInfoParser::isValid(fields, options));
+}
+
+void TrainInfoParserTest::parsesQueryEnvelope()
+{
+    QVariantMap payload;
+    QVariantMap stations;
+    stations.insert(QStringLiteral("BJP"), QStringLiteral("北京南"));
+    payload.insert(QStringLiteral("map"), stations);
+    QVariantList rawList;
+    rawList << readFixture("ticket_normal.txt");
+    payload.insert(QStringLiteral("result"), rawList);
+
+    const core::TicketQueryResult result = core::TicketQueryResult::parse(payload);
+    QCOMPARE(result.stationMap.size(), 1);
+    QCOMPARE(result.stationMap.value(QStringLiteral("BJP")), QStringLiteral("北京南"));
+    QCOMPARE(result.trains.size(), 1);
+    QCOMPARE(result.trains.first()[ESTATIONTRAINCODE], QStringLiteral("G101"));
+
+    // 缺 map 或缺 result 时整体视为空结果，不再往下解析。
+    QVERIFY(core::TicketQueryResult::parse(QVariantMap()).isEmpty());
+    QVariantMap noStations;
+    noStations.insert(QStringLiteral("result"), rawList);
+    QVERIFY(core::TicketQueryResult::parse(noStations).isEmpty());
 }
 
 QTEST_APPLESS_MAIN(TrainInfoParserTest)

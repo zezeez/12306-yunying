@@ -3,6 +3,7 @@
 
 #include <QMainWindow>
 #include "core/analysis/selection_context.h"
+#include "core/protocol/ticketqueryresult.h"
 #include "core/domain/station_directory.h"
 #include "core/domain/passenger.h"
 #include <QTableView>
@@ -61,7 +62,7 @@ public:
     void setUp();
 
 public slots:
-    void updateTableView(QVector<QStringList> allTrain, QVariantMap stationMap);
+    void updateTableView(const core::TicketQueryResult &queryResult);
 
 protected:
     void resizeEvent(QResizeEvent *event);

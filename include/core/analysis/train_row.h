@@ -3,7 +3,7 @@
 
 #include <QString>
 #include <QStringList>
-#include <QVariantMap>
+#include "core/protocol/stationcodemap.h"
 #include <QVector>
 
 namespace core {
@@ -83,7 +83,7 @@ struct TrainRowResult {
 class TrainRowBuilder {
 public:
     static TrainRowResult build(const QVector<QStringList> &trains,
-                                const QVariantMap &stationMap,
+                                const core::StationCodeMap &stationMap,
                                 const TrainFilter &filter);
 };
 

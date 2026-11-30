@@ -9,7 +9,6 @@
 #include "core/domain/train_prefix.h"
 
 #include <QStringList>
-#include <QVariantMap>
 #include <utility>
 
 // 车次信息表里“席别列”的下标 = 席位枚举 - EGGNUM。
@@ -209,7 +208,7 @@ void Analysis::setAnalysisTrain(const QVector<QStringList> &trainVec)
     trainTicketInfo.clear();
 }
 
-int Analysis::sufficientTicketPrioSelectTrain(const QVariantMap &stationMap)
+int Analysis::sufficientTicketPrioSelectTrain(const core::StationCodeMap &stationMap)
 {
     int trainTicketNum, trainTicketNumMax, ticketMaxidx;
     QVector<int> selectSeatType;
@@ -233,7 +232,7 @@ again:
         if (trainList.empty() || ticketInfo.empty())
             continue;
 
-        trainDesc = core::trainLabel(trainList[ESTATIONTRAINCODE], stationMap.value(trainList[EFROMSTATIONTELECODE]).toString(), stationMap.value(trainList[ETOSTATIONTELECODE]).toString());
+        trainDesc = core::trainLabel(trainList[ESTATIONTRAINCODE], stationMap.value(trainList[EFROMSTATIONTELECODE]), stationMap.value(trainList[ETOSTATIONTELECODE]));
         // Currentlly frozened
         if (m_sel.trainFrozen(trainDesc)) {
             continue;
@@ -286,7 +285,7 @@ again:
     }
 }
 
-int Analysis::strictTrainPrioSelectTrain(const QVariantMap &stationMap)
+int Analysis::strictTrainPrioSelectTrain(const core::StationCodeMap &stationMap)
 {
     int trainTicketNum;
     QVector<int> selectSeatType;
@@ -305,7 +304,7 @@ int Analysis::strictTrainPrioSelectTrain(const QVariantMap &stationMap)
 
     for (j = 0; j < trainInfoVec.size(); j++) {
         const QStringList &trainInfo = trainInfoVec[j];
-        s = core::trainLabel(trainInfo[ESTATIONTRAINCODE], stationMap.value(trainInfo[EFROMSTATIONTELECODE]).toString(), stationMap.value(trainInfo[ETOSTATIONTELECODE]).toString());
+        s = core::trainLabel(trainInfo[ESTATIONTRAINCODE], stationMap.value(trainInfo[EFROMSTATIONTELECODE]), stationMap.value(trainInfo[ETOSTATIONTELECODE]));
         trainInfoHash.insert(s, j);
     }
 
@@ -340,7 +339,7 @@ int Analysis::strictTrainPrioSelectTrain(const QVariantMap &stationMap)
     return partialTicketMaxIndex;
 }
 
-int Analysis::strictTravelTimePrioSelectTrain(const QVariantMap &stationMap)
+int Analysis::strictTravelTimePrioSelectTrain(const core::StationCodeMap &stationMap)
 {
     int trainTicketNum;
     QVector<int> selectSeatType;
@@ -364,7 +363,7 @@ int Analysis::strictTravelTimePrioSelectTrain(const QVariantMap &stationMap)
         QStringList &trainList = trainInfoVec[i];
         if (trainList.empty() || trainTicketInfo[i].empty())
             continue;
-        QString trainDesc = core::trainLabel(trainList[ESTATIONTRAINCODE], stationMap.value(trainList[EFROMSTATIONTELECODE]).toString(), stationMap.value(trainList[ETOSTATIONTELECODE]).toString());
+        QString trainDesc = core::trainLabel(trainList[ESTATIONTRAINCODE], stationMap.value(trainList[EFROMSTATIONTELECODE]), stationMap.value(trainList[ETOSTATIONTELECODE]));
         // Currentlly frozened
         if (m_sel.trainFrozen(trainDesc)) {
             continue;
@@ -399,7 +398,7 @@ int Analysis::strictTravelTimePrioSelectTrain(const QVariantMap &stationMap)
     return travelTimeShortestIdx != -1 ? travelTimeShortestIdx : partialTicketMaxIdx;
 }
 
-int Analysis::strictStartTimePrioSelectTrain(const QVariantMap &stationMap, const QString &trainCode,
+int Analysis::strictStartTimePrioSelectTrain(const core::StationCodeMap &stationMap, const QString &trainCode,
                                              const QList<QString> &selectedSeatTypeStrList,
                                              const QSet<QString> &selectedTrainSet, int passengerCount)
 {
@@ -416,7 +415,7 @@ int Analysis::strictStartTimePrioSelectTrain(const QVariantMap &stationMap, cons
         QStringList &trainList = trainInfoVec[i];
         if (trainList.empty() || trainTicketInfo[i].empty())
             continue;
-        QString trainDesc = core::trainLabel(trainList[ESTATIONTRAINCODE], stationMap.value(trainList[EFROMSTATIONTELECODE]).toString(), stationMap.value(trainList[ETOSTATIONTELECODE]).toString());
+        QString trainDesc = core::trainLabel(trainList[ESTATIONTRAINCODE], stationMap.value(trainList[EFROMSTATIONTELECODE]), stationMap.value(trainList[ETOSTATIONTELECODE]));
         // Currentlly frozened
         if (m_sel.trainFrozen(trainDesc)) {
             continue;
@@ -722,7 +721,7 @@ std::pair<QString, QString> Analysis::generateSubmitTicketInfo(int trainNoIdx, Q
     return std::pair<QString, QString>(submitTicketStr, oldPassengerTicketStr);
 }
 
-int Analysis::analysisTrain(std::pair<QString, QString> &ticketStr, QVector<QPair<QString, QChar>> &submitSeatType, const QVariantMap &stationMap)
+int Analysis::analysisTrain(std::pair<QString, QString> &ticketStr, QVector<QPair<QString, QChar>> &submitSeatType, const core::StationCodeMap &stationMap)
 {
     const QList<QString> &selectedSeatTypes = m_sel.seatTypes;
     const QSet<QString> &selectedTrains = m_sel.selectedTrainSet;
@@ -755,14 +754,14 @@ int Analysis::analysisTrain(std::pair<QString, QString> &ticketStr, QVector<QPai
         };
         QString startStation, endStation;
         m_sel.logOutput(methodDesc[methodDescIdx]);
-        startStation = stationMap.value(trainInfoVec[trainNoIdx][ESTARTSTATIONTELECODE]).toString();
-        endStation = stationMap.value(trainInfoVec[trainNoIdx][EENDSTATIONTELECODE]).toString();
+        startStation = stationMap.value(trainInfoVec[trainNoIdx][ESTARTSTATIONTELECODE]);
+        endStation = stationMap.value(trainInfoVec[trainNoIdx][EENDSTATIONTELECODE]);
         m_sel.logOutput(_("已选中车次%1 始发站：%2, 终点站：%3, 出发站：%4, 到达站：%5, 出发时间：%6, 到达时间：%7, 历时：%8")
                         .arg(trainInfoVec[trainNoIdx][ESTATIONTRAINCODE],
                             startStation,
                             endStation,
-                            stationMap.value(trainInfoVec[trainNoIdx][EFROMSTATIONTELECODE]).toString(),
-                            stationMap.value(trainInfoVec[trainNoIdx][ETOSTATIONTELECODE]).toString(),
+                            stationMap.value(trainInfoVec[trainNoIdx][EFROMSTATIONTELECODE]),
+                            stationMap.value(trainInfoVec[trainNoIdx][ETOSTATIONTELECODE]),
                             trainInfoVec[trainNoIdx][ESTARTTIME],
                             trainInfoVec[trainNoIdx][EARRIVETIME],
                             trainInfoVec[trainNoIdx][ESPENDTIME]));
@@ -778,7 +777,7 @@ int Analysis::analysisTrain(std::pair<QString, QString> &ticketStr, QVector<QPai
     return trainNoIdx;
 }
 
-int Analysis::analysisOneTrain(QVector<std::pair<int, int>> &seatVec, const QVariantMap &stationMap,
+int Analysis::analysisOneTrain(QVector<std::pair<int, int>> &seatVec, const core::StationCodeMap &stationMap,
                                const QString &trainCode, const QList<QString> &selectedSeatTypes,
                                int passengerCount)
 {
@@ -797,7 +796,7 @@ int Analysis::analysisOneTrain(QVector<std::pair<int, int>> &seatVec, const QVar
     return trainNoIdx;
 }
 
-bool Analysis::mayCandidate(const QVariantMap &stationMap, const QString &date,
+bool Analysis::mayCandidate(const core::StationCodeMap &stationMap, const QString &date,
                             const QList<QString> &selectedSeatTypeList,
                             const QSet<QString> &selectedTrainSet, QStringList &messages,
                             struct CandidateDateInfo *candidateInfo)
@@ -820,7 +819,7 @@ bool Analysis::mayCandidate(const QVariantMap &stationMap, const QString &date,
         if (trainList[ECANDIDATETRAINFLAG] != _("1")) {
             continue;
         }
-        QString trainDesc = core::trainLabel(trainList[ESTATIONTRAINCODE], stationMap.value(trainList[EFROMSTATIONTELECODE]).toString(), stationMap.value(trainList[ETOSTATIONTELECODE]).toString());
+        QString trainDesc = core::trainLabel(trainList[ESTATIONTRAINCODE], stationMap.value(trainList[EFROMSTATIONTELECODE]), stationMap.value(trainList[ETOSTATIONTELECODE]));
         if (!selectedTrainSet.contains(trainDesc)) {
             continue;
         }

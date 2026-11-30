@@ -53,7 +53,7 @@ app::CandidateEvent OrderFlowImpl::processDiffDateTicketReply(QNetworkReply *rep
         return app::CandidateEvent::Failed;
     }
 
-    QVariantMap stationMap = data[_("map")].toMap();
+    const core::StationCodeMap stationMap = core::stationCodeMapFromVariantMap(data[_("map")].toMap());
 
     if (stationMap.isEmpty()) {
         return app::CandidateEvent::Failed;

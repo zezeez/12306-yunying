@@ -85,7 +85,7 @@ int MidStationQuery::queryReply(const QVariantMap &data, MidStationNotification 
     QVariantList resultList = data[_("result")].toList();
     int resultListSize = resultList.size();
     QVector<QStringList> availableTrain;
-    QVariantMap stationMap = data[_("map")].toMap();
+    const core::StationCodeMap stationMap = core::stationCodeMapFromVariantMap(data[_("map")].toMap());
 
     if (resultListSize == 0) {
         return -1;
@@ -118,8 +118,8 @@ int MidStationQuery::queryReply(const QVariantMap &data, MidStationNotification 
             int pos, n;
 
             msg = _("列车 <font color=\"#ff0000\">%1 %2-%3</font> 尚有").arg(availableTrain[trainNoIdx][ESTATIONTRAINCODE],
-                                              stationMap.value(availableTrain[trainNoIdx][EFROMSTATIONTELECODE]).toString(),
-                                              stationMap.value(availableTrain[trainNoIdx][ETOSTATIONTELECODE]).toString());
+                                              stationMap.value(availableTrain[trainNoIdx][EFROMSTATIONTELECODE]),
+                                              stationMap.value(availableTrain[trainNoIdx][ETOSTATIONTELECODE]));
             for (i = 0; i < seatVec.size(); i++) {
                 QString ticketStr = availableTrain[trainNoIdx][seatVec[i].first + EGGNUM];
                 msg.append(_("%1余票<font color=\"#ff0000\">%2</font>，").arg(ticketIndexToSeatTypeName(seatVec[i].first),

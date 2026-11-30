@@ -3,6 +3,8 @@
 #include <QVector>
 #include <QString>
 #include <QSet>
+#include "core/protocol/stationcodemap.h"
+
 #include <QStringList>
 #include "core/analysis/selection_context.h"
 #include "core/domain/train_fields.h"
@@ -14,10 +16,10 @@ public:
     explicit Analysis(const QVector<QStringList> &trainVec, const core::SelectionContext &selection);
     ~Analysis();
     void setAnalysisTrain(const QVector<QStringList> &trainVec);
-    int sufficientTicketPrioSelectTrain(const QVariantMap &stationMap);
-    int strictTrainPrioSelectTrain(const QVariantMap &stationMap);
-    int strictTravelTimePrioSelectTrain(const QVariantMap &stationMap);
-    int strictStartTimePrioSelectTrain(const QVariantMap &stationMap, const QString &trainCode,
+    int sufficientTicketPrioSelectTrain(const core::StationCodeMap &stationMap);
+    int strictTrainPrioSelectTrain(const core::StationCodeMap &stationMap);
+    int strictTravelTimePrioSelectTrain(const core::StationCodeMap &stationMap);
+    int strictStartTimePrioSelectTrain(const core::StationCodeMap &stationMap, const QString &trainCode,
                                        const QList<QString> &selectedSeatTypes,
                                        const QSet<QString> &selectedTrains, int passengerCount);
     QVector<std::pair<int, int>> trainSelectSeatType(int trainNoIdx, bool silent,
@@ -31,11 +33,11 @@ public:
     void strictPriceLowToHighSelectSeatType(const QVector<int> &selectSeatType, QVector<int> priceLowToHigh,
                                                       QVector<std::pair<int, int>> &seatVec, int trainNoIdx,
                                                       int passengerSize, bool silent = false);
-    int analysisOneTrain(QVector<std::pair<int, int>> &seatVec, const QVariantMap &stationMap,
+    int analysisOneTrain(QVector<std::pair<int, int>> &seatVec, const core::StationCodeMap &stationMap,
                          const QString &trainCode, const QList<QString> &selectedSeatTypes,
                          int passengerCount);
-    int analysisTrain(std::pair<QString, QString> &ticketStr, QVector<QPair<QString, QChar>> &submitSeatType, const QVariantMap &stationMap);
-    bool mayCandidate(const QVariantMap &stationMap, const QString &date,
+    int analysisTrain(std::pair<QString, QString> &ticketStr, QVector<QPair<QString, QChar>> &submitSeatType, const core::StationCodeMap &stationMap);
+    bool mayCandidate(const core::StationCodeMap &stationMap, const QString &date,
                       const QList<QString> &selectedSeatTypes,
                       const QSet<QString> &selectedTrains, QStringList &messages,
                       struct CandidateDateInfo *candidateInfo = nullptr);
