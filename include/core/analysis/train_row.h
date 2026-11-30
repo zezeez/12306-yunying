@@ -54,7 +54,7 @@ struct TrainRow {
 };
 
 struct TrainFilter {
-    QVector<bool> showTypes;  // settingDialog->trainTypeShowVec，按车次首字母索引
+    QVector<bool> showTypes;  // 主窗口注入的车型显隐向量，按车次首字母索引
     int startHour = 0;        // 出发时间过滤 [startHour, endHour)
     int endHour = 24;
     bool showPrice = false;   // uc.showTicketPrice
@@ -78,8 +78,9 @@ struct TrainRowResult {
 };
 
 // 把 12306 的余票响应行翻译成"表格行"。
-// 这段逻辑以前埋在 MainWindow::updateTableView 里（约 340 行），
-// 一半是纯数据处理、一半是 QStandardItemModel 写入；拆开后前者可单测。
+// 这段逻辑以前埋在 MainWindow::updateTableView 里（约 340 行），现在入口是
+// TrainTableController::present()。一半是纯数据处理、一半是 QStandardItemModel
+// 写入；拆开后前者可单测。
 class TrainRowBuilder {
 public:
     static TrainRowResult build(const QVector<QStringList> &trains,

@@ -358,7 +358,14 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   `ticketQueryResultReceived` 发这个结构，`QueryPresenter`、`MainWindow::updateTableView`、
   `TrainRowBuilder`、`Analysis` 全部改用 `core::StationCodeMap`，界面侧不再出现
   `"map"`/`"result"` 字符串键。`QueryTicket` 构造函数注册了该结构的元类型，跨线程排队连接
-  不会静默丢结果。剩余的是窗口/菜单编排本身、`NetHelper` 门禁与单例收敛。
+  不会静默丢结果。第十二批把「查询结果渲染」整段搬进表格控制器：
+  `app::TrainTableController::present(const core::TicketQueryResult&)` 负责过滤条件组装
+  （出行时段、车型显隐、票价/余票模式、抢票中跳过耗时统计）、调 `TrainRowBuilder`、
+  写表格、同步「已选车次」并发出 `logMessage()` 汇总；车型显隐与抢票状态由主窗口用
+  `setShowTypesProvider()` / `setGrabActiveChecker()` 注入，控制器不认识设置页或抓票控制器。
+  `MainWindow::updateTableView` 与 47 行渲染逻辑一起删除，主窗口只留一条
+  「`rowsReady` → `present()`」的延迟调度。`MainWindow` 到 609 行。
+  剩余的是窗口/菜单编排本身、`NetHelper` 门禁与单例收敛。
 - `lib/` 仍编在 app 工程里、没有独立的 qmake 目标；`lib/ntp` 已改为发信号/写 `LogBus`，
   不再 include `mainwindow.h`，`lib/dns`、`lib/smtp` 的 UI 依赖尚未清理。
 
@@ -674,3 +681,15 @@ FlowContext 键常量化与 P2 清理：
   `TrainRowBuilder`、`QueryPresenter`、`MidStationQuery`、候补刷新与 `MainWindow` 的站名表
   都换成 `StationCodeMap`，一路上的 `.value(...).toString()` 随之消失。
 - 验证：7 个套件 98 个用例全绿，构建零告警，`yuny.exe` 启动正常，`check_layers` 147 文件通过。
+
+第十二批：查询结果渲染归表格控制器
+
+- 新增 `app::TrainTableController::present()`：从 `MainWindow::updateTableView` 整段搬来的
+  渲染流程——按配置组装 `core::TrainFilter`、调 `core::TrainRowBuilder::build()`、写表格行、
+  把可预订车次写进「已选车次」下拉列表，并按 `ComputeExtras` 决定是否输出汇总日志。
+- 依赖改成注入：`setShowTypesProvider(std::function<QVector<bool>()>)` 取设置页的车型显隐，
+  `setGrabActiveChecker(std::function<bool()>)` 取抢票状态，`setFlowActive()` 记住流程是否在跑；
+  `logMessage(QString)` 信号由主窗口接到日志区。控制器不再反向依赖 `SettingDialog`/`GrabController`。
+- `MainWindow` 删除 `updateTableView()`（47 行）与对应声明，行数 649 → 609；
+  `QueryPresenter::rowsReady` 改为在事件循环里转给 `m_table->present()`。
+- 验证：构建零告警，7 个套件 98 个用例全绿，`yuny.exe` 启动正常，`check_layers` 147 文件通过。

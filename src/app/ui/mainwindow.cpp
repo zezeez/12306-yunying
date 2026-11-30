@@ -114,6 +114,11 @@ MainWindow::MainWindow(NetHelper *nh, QWidget *parent) :
     // 表格视图、模型、代理与右键菜单都归 TrainTableController，主窗口只摆放视图。
     m_selection = new SelectionPanel(m_net, this, this);
     m_table = new app::TrainTableController(m_selection, m_config, this);
+    m_table->setShowTypesProvider([this]() {
+        return settingDialog != nullptr ? settingDialog->trainTypeShowVec : QVector<bool>();
+    });
+    m_table->setGrabActiveChecker([this]() { return m_grab != nullptr && m_grab->isGrabbing(); });
+    connect(m_table, &app::TrainTableController::logMessage, this, &MainWindow::formatOutput);
     m_stopStations = new app::StopStationFlow(m_net, m_config, m_table, this, this);
     connect(m_table, &app::TrainTableController::stopStationRequested,
             m_stopStations, &app::StopStationFlow::querySelected);
@@ -135,7 +140,9 @@ MainWindow::MainWindow(NetHelper *nh, QWidget *parent) :
     });
     connect(m_presenter, &app::QueryPresenter::rowsReady, this,
             [this](const core::TicketQueryResult &queryResult) {
-                QTimer::singleShot(0, this, [this, queryResult]() { updateTableView(queryResult); });
+                // 让出一次事件循环：先更新查询计数，再渲染整张表。
+                QTimer::singleShot(0, m_table,
+                                   [this, queryResult]() { m_table->present(queryResult); });
             });
     selltimeDialog = new SellTimeQueryDialog(m_net, this);
     selltimeDialog->setStationCodeResolver([this](const QString &name) {
@@ -432,52 +439,6 @@ void MainWindow::syncTime()
 
 
 
-
-void MainWindow::updateTableView(const core::TicketQueryResult &queryResult)
-{
-    UserConfig &uc = (*m_config).getUserConfig();
-
-    core::TrainFilter filter;
-    filter.showTypes = settingDialog->trainTypeShowVec;
-    filter.startHour = (*m_config).generalSetting.startTimeRange1;
-    filter.endHour = (*m_config).generalSetting.startTimeRange2;
-    filter.showPrice = uc.showTicketPrice;
-    filter.grabMode = m_grab->isGrabbing();
-    filter.flowBusy = isTicketFlowBusy();
-
-    const core::TrainRowResult result =
-        core::TrainRowBuilder::build(queryResult.trains, queryResult.stationMap, filter);
-    m_table->showRows(result);
-
-    // "已选车次"下拉列表和表格同一批数据；抢票中不碰它，避免拖慢抢票。
-    for (const core::TrainRow &row : result.rows) {
-        if (row.listable) {
-            m_selection->trainNoDialog()->addTrain(
-                core::trainLabelWithTime(row.trainCode, row.fromStationName, row.toStationName,
-                                         row.startTime, row.arriveTime, row.duration),
-                row.trainNo);
-        }
-    }
-    m_selection->trainNoDialog()->addTrainFinish();
-
-    if (filter.computeExtras()) {
-        const QString staFromName = uc.staFromName;
-        const QString staToName = uc.staToName;
-        const QString tourDate = uc.tourDate;
-        if (result.shownCount == result.totalCount) {
-            formatOutput(_("%1->%2(%3) 共查询到 %4 趟车次, 可预订 %5 趟车次")
-                             .arg(staFromName, staToName, tourDate)
-                             .arg(result.totalCount)
-                             .arg(result.bookableCount));
-        } else {
-            formatOutput(_("%1->%2(%3) 共查询到 %4 趟车次, 已过滤 %5 趟车次, 可预订 %6 趟车次")
-                             .arg(staFromName, staToName, tourDate)
-                             .arg(result.totalCount)
-                             .arg(result.totalCount - result.shownCount)
-                             .arg(result.bookableCount));
-        }
-    }
-}
 
 // 处理查询余票返回结果
 void MainWindow::setStationNameCompleter(const QByteArray &nameText)

@@ -50,7 +50,7 @@ public slots:
     void onTicketData(const core::TicketQueryResult &result);
 
 signals:
-    // 渲染留给界面：主窗口收到后自行调度 updateTableView()。
+    // 渲染留给界面：主窗口把结果交给 TrainTableController::present()。
     void rowsReady(const core::TicketQueryResult &result);
     void clearRowsRequested();
     void logMessage(const QString &message);

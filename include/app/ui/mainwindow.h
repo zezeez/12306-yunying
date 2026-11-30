@@ -62,7 +62,6 @@ public:
     void setUp();
 
 public slots:
-    void updateTableView(const core::TicketQueryResult &queryResult);
 
 protected:
     void resizeEvent(QResizeEvent *event);

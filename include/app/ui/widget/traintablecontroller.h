@@ -2,6 +2,9 @@
 #define APP_UI_WIDGET_TRAINTABLECONTROLLER_H
 
 #include <QObject>
+#include <QVector>
+
+#include <functional>
 
 class QTableView;
 class QStandardItemModel;
@@ -12,6 +15,7 @@ class SelectionPanel;
 class QModelIndex;
 
 namespace core {
+struct TicketQueryResult;
 struct TrainRowResult;
 }
 
@@ -35,13 +39,20 @@ public:
     void clearRows();
     // 抢票期间禁用备注按钮与右键菜单，结束后恢复。
     void setFlowActive(bool active);
+    // 渲染一批查询结果：过滤、写表格、同步“已选车次”、汇总日志。
+    // 抢票中或已有流程在跑时只写表格行，跳过耗时的统计。
+    void present(const core::TicketQueryResult &queryResult);
     // 按“余票/票价”模式重写全部席别单元格。
     void applyShowType(bool showPrice);
+    // 车型显隐与抢票状态由主窗口注入，控制器不反向依赖对话框对象。
+    void setShowTypesProvider(std::function<QVector<bool>()> provider);
+    void setGrabActiveChecker(std::function<bool()> checker);
     // 增开列车是否落在允许的时间窗内。
     bool canAddNewTrain(const QString &trainTime) const;
 
 signals:
     void stopStationRequested();
+    void logMessage(const QString &message);
 
 private:
     void createRightMenu();
@@ -56,6 +67,10 @@ private:
 
     SelectionPanel *m_selection = nullptr;
     ConfigData *m_config = nullptr;
+
+    bool m_flowActive = false;
+    std::function<QVector<bool>()> m_showTypes;
+    std::function<bool()> m_grabActive;
 };
 
 } // namespace app

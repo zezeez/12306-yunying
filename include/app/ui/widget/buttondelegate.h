@@ -4,7 +4,7 @@
 #include <QPersistentModelIndex>
 #include <QStyledItemDelegate>
 
-// 备注/预订列用到的数据角色。统一放在这里，模型侧（MainWindow::updateTableView）
+// 备注/预订列用到的数据角色。统一放在这里，模型侧（TrainTableController::showRows）
 // 和代理侧都用同一份定义，避免各处手写 Qt::UserRole + N。
 enum RemarkCellRole {
     RemarkTrainCodeRole = Qt::UserRole + 100,

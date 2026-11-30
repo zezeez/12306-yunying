@@ -6,6 +6,8 @@
 #include "app/ui/widget/traintablewidget.h"
 #include "app/ui/dialog/trainnodialog.h"
 #include "core/analysis/train_row.h"
+#include "core/domain/train_description.h"
+#include "core/protocol/ticketqueryresult.h"
 #include "core/data/configdata.h"
 #include "core/domain/data_types.h"
 #include "core/domain/literals.h"
@@ -95,6 +97,7 @@ void TrainTableController::clearRows()
 
 void TrainTableController::setFlowActive(bool active)
 {
+    m_flowActive = active;
     if (m_remarkDelegate != nullptr) {
         m_remarkDelegate->setButtonsEnabled(!active);
     }
@@ -115,6 +118,66 @@ bool TrainTableController::canAddNewTrain(const QString &trainTime) const
         }
     }
     return false;
+}
+
+void TrainTableController::present(const core::TicketQueryResult &queryResult)
+{
+    if (m_config == nullptr) {
+        return;
+    }
+    const UserConfig &uc = (*m_config).getUserConfig();
+
+    core::TrainFilter filter;
+    filter.showTypes = m_showTypes ? m_showTypes() : QVector<bool>();
+    filter.startHour = (*m_config).generalSetting.startTimeRange1;
+    filter.endHour = (*m_config).generalSetting.startTimeRange2;
+    filter.showPrice = uc.showTicketPrice;
+    filter.grabMode = m_grabActive ? m_grabActive() : false;
+    filter.flowBusy = m_flowActive;
+
+    const core::TrainRowResult result =
+        core::TrainRowBuilder::build(queryResult.trains, queryResult.stationMap, filter);
+    showRows(result);
+
+    // “已选车次”下拉列表和表格同一批数据；抢票中不碰它，避免拖慢抢票。
+    TrainNoDialog *trainNoDialog = m_selection != nullptr ? m_selection->trainNoDialog() : nullptr;
+    if (trainNoDialog != nullptr) {
+        for (const core::TrainRow &row : result.rows) {
+            if (row.listable) {
+                trainNoDialog->addTrain(
+                    core::trainLabelWithTime(row.trainCode, row.fromStationName, row.toStationName,
+                                             row.startTime, row.arriveTime, row.duration),
+                    row.trainNo);
+            }
+        }
+        trainNoDialog->addTrainFinish();
+    }
+
+    if (!filter.computeExtras()) {
+        return;
+    }
+    if (result.shownCount == result.totalCount) {
+        emit logMessage(_("%1->%2(%3) 共查询到 %4 趟车次, 可预订 %5 趟车次")
+                            .arg(uc.staFromName, uc.staToName, uc.tourDate)
+                            .arg(result.totalCount)
+                            .arg(result.bookableCount));
+    } else {
+        emit logMessage(_("%1->%2(%3) 共查询到 %4 趟车次, 已过滤 %5 趟车次, 可预订 %6 趟车次")
+                            .arg(uc.staFromName, uc.staToName, uc.tourDate)
+                            .arg(result.totalCount)
+                            .arg(result.totalCount - result.shownCount)
+                            .arg(result.bookableCount));
+    }
+}
+
+void TrainTableController::setShowTypesProvider(std::function<QVector<bool>()> provider)
+{
+    m_showTypes = std::move(provider);
+}
+
+void TrainTableController::setGrabActiveChecker(std::function<bool()> checker)
+{
+    m_grabActive = std::move(checker);
 }
 
 void TrainTableController::applyShowType(bool showPrice)
