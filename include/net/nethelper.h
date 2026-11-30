@@ -37,6 +37,7 @@ class OrderFlowImpl;
 class IOrderFlowService;
 class QueryTicket;
 class LoginClient;
+class ILoginService;
 class PayClient;
 class SupportClient;
 class ISupportService;
@@ -72,7 +73,7 @@ public:
     // 支撑域（更新/下载/CDN/微信/车站名）由 SupportClient 实现，界面只拿到接口。
     ISupportService *support() const;
     // 登录域与支付域同理：实现全在 LoginClient / PayClient，NetHelper 不再转发。
-    LoginClient *login() const { return loginClient; }
+    ILoginService *login() const;
     // 支付域同样以接口对外，支付表单与网关不给界面看。
     IPayService *pay() const;
     // 查票域：余票、车站票、经停、乘车人、起售/临客时刻都在 QueryTicket 里。
@@ -106,7 +107,7 @@ private:
     SessionData sessionData_;
     OrderFlowImpl *orderFlowImpl = nullptr;
     QueryTicket *queryTicketImpl = nullptr;
-    LoginClient *loginClient = nullptr;
+    ILoginService *loginClient = nullptr;
     PayClient *payClient = nullptr;
     SupportClient *supportClient = nullptr;
     NetEvents *events_ = nullptr;

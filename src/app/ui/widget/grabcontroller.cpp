@@ -18,7 +18,7 @@
 #include "core/domain/literals.h"
 #include "core/domain/data_types.h"
 #include "net/nethelper.h"
-#include "net/loginclient.h"
+#include "net/iloginservice.h"
 #include "net/orderflow/iorderflowservice.h"
 
 namespace app {

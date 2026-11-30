@@ -2,7 +2,7 @@
 
 #include "app/ui/dialog/logindialog.h"
 #include "core/domain/literals.h"
-#include "net/loginclient.h"
+#include "net/iloginservice.h"
 #include "net/nethelper.h"
 #include "net/netevents.h"
 
@@ -16,13 +16,13 @@ SessionFlow::SessionFlow(NetHelper *net, ConfigData *config, QWidget *dialogPare
     m_dialog = new LoginDialog(net, config, dialogParent);
     m_dialog->wireNetEvents();
 
-    connect(net->login(), &LoginClient::loginSucceeded,
+    connect(net->login(), &ILoginService::loginSucceeded,
             this, &SessionFlow::onLoginSucceeded, Qt::QueuedConnection);
     connect(net->events(), &NetEvents::loginExpired,
             this, &SessionFlow::onLoginExpired, Qt::QueuedConnection);
-    connect(net->login(), &LoginClient::logoutSucceeded,
+    connect(net->login(), &ILoginService::logoutSucceeded,
             this, &SessionFlow::onLogoutSucceeded, Qt::QueuedConnection);
-    connect(net->login(), &LoginClient::mainWindowShowRequested,
+    connect(net->login(), &ILoginService::mainWindowShowRequested,
             this, &SessionFlow::showMainWindow, Qt::QueuedConnection);
 }
 

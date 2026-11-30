@@ -5,7 +5,7 @@
 #include "core/data/appdata.h"
 #include "app/ui/widget/completeedit.h"
 #include "net/nethelper.h"
-#include "net/loginclient.h"
+#include "net/iloginservice.h"
 #include "net/netevents.h"
 #include "lib/sm4/include/sm4.h"
 #include "12306.h"
@@ -572,17 +572,17 @@ void LoginDialog::setSeletedLoginServer(int index)
 // 二维码/短信/账号密码三种登录方式各自的控件。
 void LoginDialog::wireNetEvents()
 {
-    LoginClient *client = nh->login();
-    connect(client, &LoginClient::hideQrCodeTabRequested, this, &LoginDialog::hideQrCodeTab, Qt::QueuedConnection);
-    connect(client, &LoginClient::showQrCodeTabRequested, this, &LoginDialog::showQrCodeTab, Qt::QueuedConnection);
-    connect(client, &LoginClient::showSmsVerificationRequested, this, &LoginDialog::showSmsVerification, Qt::QueuedConnection);
-    connect(client, &LoginClient::hideSmsVerificationRequested, this, &LoginDialog::hideSmsVerification, Qt::QueuedConnection);
-    connect(client, &LoginClient::hideUserNamePasswordRequested, this, &LoginDialog::hideUserNamePasswd, Qt::QueuedConnection);
-    connect(client, &LoginClient::showUserNamePasswordRequested, this, &LoginDialog::showUserNamePasswd, Qt::QueuedConnection);
-    connect(client, &LoginClient::showLoadingQrCodeRequested, this, &LoginDialog::showLoadingQrCode, Qt::QueuedConnection);
-    connect(client, &LoginClient::loadedQrCodeReceived, this, &LoginDialog::showLoadedQrCode, Qt::QueuedConnection);
-    connect(client, &LoginClient::qrCodeStatusChanged, this, &LoginDialog::updateQrCodeStatus, Qt::QueuedConnection);
-    connect(client, &LoginClient::loginReminderChanged, this, [this](const QString &message) {
+    ILoginService *client = nh->login();
+    connect(client, &ILoginService::hideQrCodeTabRequested, this, &LoginDialog::hideQrCodeTab, Qt::QueuedConnection);
+    connect(client, &ILoginService::showQrCodeTabRequested, this, &LoginDialog::showQrCodeTab, Qt::QueuedConnection);
+    connect(client, &ILoginService::showSmsVerificationRequested, this, &LoginDialog::showSmsVerification, Qt::QueuedConnection);
+    connect(client, &ILoginService::hideSmsVerificationRequested, this, &LoginDialog::hideSmsVerification, Qt::QueuedConnection);
+    connect(client, &ILoginService::hideUserNamePasswordRequested, this, &LoginDialog::hideUserNamePasswd, Qt::QueuedConnection);
+    connect(client, &ILoginService::showUserNamePasswordRequested, this, &LoginDialog::showUserNamePasswd, Qt::QueuedConnection);
+    connect(client, &ILoginService::showLoadingQrCodeRequested, this, &LoginDialog::showLoadingQrCode, Qt::QueuedConnection);
+    connect(client, &ILoginService::loadedQrCodeReceived, this, &LoginDialog::showLoadedQrCode, Qt::QueuedConnection);
+    connect(client, &ILoginService::qrCodeStatusChanged, this, &LoginDialog::updateQrCodeStatus, Qt::QueuedConnection);
+    connect(client, &ILoginService::loginReminderChanged, this, [this](const QString &message) {
         remindLabel2->setText(message);
     }, Qt::QueuedConnection);
     connect(nh->events(), &NetEvents::messageBoxRequested, this,

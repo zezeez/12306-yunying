@@ -15,7 +15,7 @@
 #include "core/log/log_bus.h"
 #include "net/nethelper.h"
 #include "net/query/queryticket.h"
-#include "net/loginclient.h"
+#include "net/iloginservice.h"
 #include "net/isupportservice.h"
 #include "version.h"
 

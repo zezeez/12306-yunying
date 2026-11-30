@@ -27,7 +27,7 @@
 #include "net/ipayservice.h"
 #include "net/query/queryticket.h"
 #include "net/netevents.h"
-#include "net/loginclient.h"
+#include "net/iloginservice.h"
 #include "net/isupportservice.h"
 #include "net/orderflow/iorderflowservice.h"
 #include "app/ui/dialog/logindialog.h"

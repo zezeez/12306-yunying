@@ -59,6 +59,7 @@ HEADERS += \
     ../../include/net/loginclient.h \
     ../../include/net/payclient.h \
     ../../include/net/isupportservice.h \
+    ../../include/net/iloginservice.h \
     ../../include/net/ipayservice.h \
     ../../include/net/supportclient.h \
     ../../include/net/networkadapter.h \

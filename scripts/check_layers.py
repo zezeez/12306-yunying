@@ -57,7 +57,7 @@ FORBIDDEN = {
     # 界面与几个域都只经接口交互：实现头会把 NetHelper、QNetworkReply、支付表单
     # 与请求/回调细节带进界面层。
     "ui": ("app/ui/mainwindow.h", "net/orderflow/orderflowimpl.h",
-           "net/supportclient.h", "net/payclient.h"),
+           "net/supportclient.h", "net/payclient.h", "net/loginclient.h"),
     "app": ("app/ui/", "mainwindow.h"),
     "tests": ("app/", "net/"),
 }

@@ -15,7 +15,7 @@
 using namespace app;
 
 LoginClient::LoginClient(NetHelper &owner)
-    : QObject(&owner), owner(owner)
+    : ILoginService(&owner), owner(owner)
 {
 }
 

@@ -17,6 +17,11 @@ IOrderFlowService *NetHelper::orderFlowService() const
     return orderFlowImpl;
 }
 
+ILoginService *NetHelper::login() const
+{
+    return loginClient;
+}
+
 // 支撑域与支付域的实现对象在这里保住具体类型，界面只看到接口。
 ISupportService *NetHelper::support() const
 {
@@ -42,7 +47,7 @@ NetHelper::NetHelper(core::LogBus &logBus, QObject *parent)
     queryLeftTicketUrl = _(QUERYTICKETBASEURL);
 
     keepLoginTimer = new QTimer;
-    connect(keepLoginTimer, &QTimer::timeout, this, [this]() { loginClient->keepLogin(); });
+    connect(keepLoginTimer, &QTimer::timeout, this, [this]() { static_cast<LoginClient *>(loginClient)->keepLogin(); });
     keepLoginTimer->setInterval(5 * 60 * 1000);
     orderFlowImpl = new OrderFlowImpl(*this);
     queryTicketImpl = new QueryTicket(*this, sessionData_);
