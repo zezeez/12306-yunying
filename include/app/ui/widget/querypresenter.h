@@ -17,10 +17,9 @@ class ConfigData;
 class NetHelper;
 class SeatDialog;
 class TrainNoDialog;
+class SelectionModel;
 
 namespace app {
-
-class SelectionModel;
 
 // 查询结果的分派器：把「解析 → 抢票分析 → 提交草稿 → 经停补查」从窗口里挪出来。
 // 它不碰任何控件，只发信号；界面线程读到的控件状态由外部以回调注入，
