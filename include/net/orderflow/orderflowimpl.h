@@ -4,6 +4,7 @@
 #include "core/data/appconfig.h"
 #include "net/nethelper.h"
 #include "net/orderflow/iorderflowservice.h"
+#include "core/domain/grabselection.h"
 
 class OrderFlowImpl : public IOrderFlowService
 {

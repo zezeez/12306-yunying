@@ -72,6 +72,18 @@ CORE_FORBIDDEN_IDENTS = ("NetHelper", "MainWindow", "AppConfig", "QWidget",
 # touch those singletons.
 DATA_LAYER = ("include/core/data/", "src/core/data/")
 
+# 界面层能从 net 包含的头只有这些：门面、事件总线与五个域接口。任何实现头都要
+# 先抽接口再加进这里，不能靠"反正编得过"绕过。
+UI_NET_ALLOWED = frozenset({
+    "net/nethelper.h",
+    "net/netevents.h",
+    "net/orderflow/iorderflowservice.h",
+    "net/isupportservice.h",
+    "net/ipayservice.h",
+    "net/iloginservice.h",
+    "net/iqueryservice.h",
+})
+
 # Headers that are allowed although they live in another layer (shrink over time).
 GRANDFATHERED = set()
 
@@ -197,6 +209,10 @@ def main() -> int:
                     if rel not in MAINWINDOW_INCLUDERS:
                         violations.append(
                             (rel, f"include '{header}' couples a widget to MainWindow"))
+                    continue
+                if layer == "ui" and header.startswith("net/") and header not in UI_NET_ALLOWED:
+                    violations.append(
+                        (rel, f"include '{header}': ui may only use net interfaces"))
                     continue
                 if header.startswith(FORBIDDEN.get(layer, ())):
                     violations.append((rel, f"include '{header}' crosses layer boundary"))

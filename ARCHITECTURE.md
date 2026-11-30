@@ -755,6 +755,20 @@ FlowContext 键常量化与 P2 清理：
 - `check_layers.py` 的 `ui` 禁忌再加 `net/loginclient.h`，151 个文件通过。
 - 验证：构建零告警，7 个套件 98 个用例全绿，`yuny.exe` 启动正常。
 
+第十八批：界面可达的网络头收窄
+
+- `NetHelper` 头文件去掉不再需要的传递包含：`QMap`、`QHash`、`QPointer`、`QSet`、
+  `QTemporaryFile`、`QNetworkRequest`、`net/networkadapter.h`、`core/domain/grabselection.h`。
+  其中 `orderflowimpl.h` 一直在蹭 `grabselection.h` 的传递包含，改为自己显式包含——顺带
+  把一处隐藏依赖变成了明依赖。
+- 删掉 `NetHelper::isOrderFlow()` / `isCandidateFlow()` 两个包装：只有 net 内部（状态机
+  回调）用得到，走 `OrderFlowImpl` 自己的同名方法即可。
+- `check_layers.py` 增加界面层白名单：`ui` 能 include 的 net 头只有 `nethelper.h`、
+  `netevents.h` 与五个 `I*Service`；新增实现头必须先抽接口。当前 152 个文件通过。
+- 验证：构建零告警，7 个套件 98 个用例全绿，`yuny.exe` 启动正常。
+- 仍留着的传递包含：`nethelper.h` 为了持有 `HttpTransport`/`MidTrainQuery`/`SessionData`
+  这些值成员，还得包含对应实现头；要彻底断开得把这些成员改成指针或 pimpl，暂时不动。
+
 第十七批：查票域接口化
 
 - 新增 `include/net/iqueryservice.h`：`IQueryService` 收 12 个入口（余票、车站票、经停站、

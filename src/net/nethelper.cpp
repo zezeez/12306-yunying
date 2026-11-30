@@ -86,15 +86,6 @@ core::LogBus *NetHelper::logBus()
     return &m_logBus;
 }
 
-bool NetHelper::isOrderFlow(app::OrderFlowState state) const
-{
-    return orderFlowImpl->isOrderFlow(state);
-}
-
-bool NetHelper::isCandidateFlow(app::CandidateFlowState state) const
-{
-    return orderFlowImpl->isCandidateFlow(state);
-}
 
 
 

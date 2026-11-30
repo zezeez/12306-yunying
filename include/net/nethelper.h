@@ -3,16 +3,10 @@
 
 #include <QObject>
 #include <functional>
-#include <QMap>
-#include <QHash>
-#include <QtNetwork/QNetworkRequest>
 #include <QtNetwork/QNetworkReply>
 #include <QTimer>
-#include <QPointer>
 #include <QList>
-#include <QSet>
 #include <QStringList>
-#include <QTemporaryFile>
 #include <core/domain/frozentrain.h>
 #ifdef HAS_CDN
 #include <net/cdn.h>
@@ -21,9 +15,7 @@
 #include "core/orderflow/orderflow.h"
 #include "core/data/appdata.h"
 #include "core/log/log_bus.h"
-#include "core/domain/grabselection.h"
 #include "core/net/request_params.h"
-#include "net/networkadapter.h"
 #include "net/httptransport.h"
 #include "net/nettypes.h"
 #include "net/netevents.h"
@@ -91,8 +83,6 @@ public:
     // 车站监控（中间站提醒）：界面只通过这个入口配置与启停，不再直接摸数据成员。
     MidTrainQuery &midStationQuery() { return midTrain; }
 
-    bool isOrderFlow(app::OrderFlowState state) const;
-    bool isCandidateFlow(app::CandidateFlowState state) const;
 
     SessionData &sessionData()
     {
