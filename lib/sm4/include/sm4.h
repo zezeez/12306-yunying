@@ -15,6 +15,7 @@
 //# include <openssl/opensslconf.h>
 //# include <openssl/e_os2.h>
 #include <stdint.h>
+#include <QByteArray>
 #include <QString>
 
 # define SM4_ENCRYPT     1
@@ -29,5 +30,12 @@ typedef struct SM4_KEY_st {
 
 const QString sm4_encrypt_ecb(const QString &plain, const QString &key_str);
 const QString sm4_decrypt_ecb(const QString &crypt, const QString &key_str);
+
+// Raw single-block helpers, used by the known-answer tests (GB/T 32907).  They are
+// the ECB primitive without the padding/base64 layer: plain/crypt must be a
+// multiple of SM4_BLOCK_SIZE long and key exactly SM4_BLOCK_SIZE bytes, otherwise
+// an empty QByteArray comes back.  The application itself does not need them.
+QByteArray sm4_encrypt_ecb_blocks(const QByteArray &plain, const QByteArray &key);
+QByteArray sm4_decrypt_ecb_blocks(const QByteArray &crypt, const QByteArray &key);
 
 #endif

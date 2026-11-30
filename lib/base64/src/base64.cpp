@@ -6,7 +6,9 @@ char *encode_base64(const uint8_t *in, size_t len)
     size_t tail = len % 3;
     size_t count = len - tail;
     uint32_t en;
-    char *out = new char[len << 1];
+    // 4 output chars per 3 input bytes, plus the terminator: `len << 1` was too small
+    // for len = 1, 2 and 4 (wrote 5, 5 and 9 bytes into 2, 4 and 8).
+    char *out = new char[4 * ((len + 2) / 3) + 1];
     size_t out_len = 0;
     for (size_t i = 0; i < count; i += 3, out_len += 4) {
         en = ((in[i] << 16) & 0xff0000) + ((in[i + 1] << 8) & 0xff00) + (in[i + 2] & 0xff);

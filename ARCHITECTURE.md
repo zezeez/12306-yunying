@@ -137,7 +137,7 @@ Windows 用 `windeployqt`、macOS 用 `macdeployqt`、Linux 用 `linuxdeploy --p
 make check
 ```
 
-会依次构建并运行七套测试：
+会依次构建并运行八套测试：
 
 - `tests/parser`：车次信息解析。
 - `tests/orderflow`：状态机事件与转移、`FlowContext` 读写、`DispatchResult` 语义、
@@ -155,6 +155,10 @@ make check
   提交串字段格式、`mayCandidate` 的收集与 `ECANDIDATESEATLIMIT` 限流。夹具复用
   `tests/fixtures/ticket_normal.txt`（真实 56 字段记录）。测试不碰 GUI 与网络：全部输入经
   `core::SelectionContext` 注入，日志用回调收集。
+- `tests/sm4`：加密层。GB/T 32907 标准向量（单块与一百万轮）、字符串往返（空串、1/15/16/17/
+  100/1000 字节、UTF-8 中文）、短密钥补零与长密钥截断、非法密文被拒绝（"AAAA"、"===="、
+  非 16 字节倍数、padding 越界），以及 base64 对 1/2/3/4/5 字节输入的编解码往返。
+  SM4 与 base64 在 `lib/` 不在 corelib 里，这套测试直接编译这两个 cpp。
 - `tests/endpoints`：对 `src/net` 的源码做静态断言——`confirmSingle()` 必须用
   `CONFIRMSINGLE`、`confirmSingleForQueue()` 必须用 `CONFIRMSINGLEFORQUEUE`、重定向次数有上限。
   netlib 本身不参与单元测试（依赖 QtNetwork），这类「接错常量」的错只能靠源码级断言兜住。
@@ -800,3 +804,24 @@ FlowContext 键常量化与 P2 清理：
   `&SupportClient::xxx` / `&PayClient::xxx` 的信号指针同步改成接口类。
 - `check_layers.py` 的 `ui` 禁忌加入这两个实现头，当前 150 个文件通过。
 - 验证：构建零告警，7 个套件 98 个用例全绿，`yuny.exe` 启动正常。
+
+第十九批：SM4 与 base64 的越界修复
+
+- `sm4_decrypt_ecb()` 先校验密文长度：`olen == 0` 或不是 `SM4_BLOCK_SIZE` 的倍数直接返回空串。
+  原来按 16 字节块循环时不看 `olen`，`decode_base64("AAAA")` 得到 3 字节后会越界读 13 字节、
+  越界写 12 字节。输出缓冲同时改成按 `olen + 1` 分配的 `QByteArray`。
+- `pad_to_origin_size()` 换成 `unpad_to_origin_size()`：检查 `size > 0`、块对齐、`1 <= pad_len <= 16`
+  且 `pad_len <= size`，不合法返回 false。原来的 `size - pad_len` 在 `pad_len > size` 时会无符号
+  回绕成巨大的 `size_t`，随后 `out[ori_len] = 0` 写进越界地址——用错密钥或密文损坏时概率很高。
+- `key_to_raw()` 改成填充固定 16 字节数组：短密钥补零、长密钥截断。原来 `new uint8_t[key_size]`
+  只 `memset(key, 0, sizeof(*key))` 一个字节，而 `sm4_set_key()` 恒定读 16 字节。
+- `encode_base64()` 的分配从 `len << 1` 改成 `4 * ((len + 2) / 3) + 1`：len 为 1/2/4 时原分配
+  都比实际写入少 1 字节。
+- 顺带修正编码方向：加密改用 `plain.toUtf8()`、解密用 `QString::fromUtf8(data, len)`。原实现
+  加密逐 `QChar::toLatin1()`、解密却用 `QString((const char *)out)`（按 UTF-8 解释并以 NUL
+  截断），非 ASCII 口令必然乱码；纯 ASCII 口令的密文两种写法字节一致，旧配置仍可解。
+- `sm4.h` 增加 `sm4_encrypt_ecb_blocks()` / `sm4_decrypt_ecb_blocks()` 两个裸块接口，只为
+  已知答案测试服务（应用不用）；`pad_to_*`、`key_to_raw` 收成文件内 `static`。
+- 新增 `tests/sm4`（29 个用例）。本机 MinGW 13.1 不带 ASan 运行时，未能在 sanitizer 下跑；
+  用例覆盖了报告里列出的四类非法输入。
+- 验证：构建零告警，8 个套件 127 个用例全绿，`yuny.exe` 启动正常。

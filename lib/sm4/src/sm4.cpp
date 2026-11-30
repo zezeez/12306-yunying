@@ -4,6 +4,9 @@
 #include <QString>
 #include <QDebug>
 
+#include <algorithm>
+#include <cstring>
+
 static const uint8_t SM4_S[256] = {
     0xD6, 0x90, 0xE9, 0xFE, 0xCC, 0xE1, 0x3D, 0xB7, 0x16, 0xB6, 0x14, 0xC2,
     0x28, 0xFB, 0x2C, 0x05, 0x2B, 0x67, 0x9A, 0x76, 0x2A, 0xBE, 0x04, 0xC3,
@@ -123,40 +126,52 @@ int sm4_set_key(const uint8_t *key, SM4_KEY *ks)
     return 1;
 }
 
-uint8_t *pad_to_sm4_block_size(const QString &plain, size_t *pad_size)
+static size_t pad_length_for(size_t len)
 {
-    size_t len = plain.length();
-    size_t pad = SM4_BLOCK_SIZE - (len & (SM4_BLOCK_SIZE - 1));
+    // PKCS#7: always 1..16 bytes of padding, so even an empty input yields one block.
+    return SM4_BLOCK_SIZE - (len & (SM4_BLOCK_SIZE - 1));
+}
+
+static uint8_t *pad_to_sm4_block_size(const QString &plain, size_t *pad_size)
+{
+    const QByteArray utf8 = plain.toUtf8();
+    const size_t len = static_cast<size_t>(utf8.size());
+    const size_t pad = pad_length_for(len);
     uint8_t *buf = new uint8_t[len + pad];
-    QString::const_iterator it;
-    size_t i;
-    for (i = 0, it = plain.cbegin(); it != plain.cend(); ++it, ++i) {
-        buf[i] = it->toLatin1();
+    if (len > 0) {
+        std::memcpy(buf, utf8.constData(), len);
     }
-    memset(&buf[len], (uint8_t)pad, pad);
-    /*for (i = 0; i < pad; i++) {
-        buf[i + len] = pad;
-    }*/
+    std::memset(buf + len, static_cast<uint8_t>(pad), pad);
     *pad_size = len + pad;
     return buf;
 }
 
-size_t pad_to_origin_size(const uint8_t *buf, size_t size)
+// PKCS#7 removal with the length checks the old `size - pad_len` lacked: a wrong key
+// or a corrupted value gives an arbitrary last byte, and the unsigned subtraction
+// then wrapped to a huge size_t and wrote a 0 into random memory.
+static bool unpad_to_origin_size(const uint8_t *buf, size_t size, size_t *origin_size)
 {
-    uint8_t pad_len = buf[size - 1];
-    return size - pad_len;
+    if (size == 0 || (size % SM4_BLOCK_SIZE) != 0) {
+        return false;
+    }
+    const uint8_t pad_len = buf[size - 1];
+    if (pad_len == 0 || pad_len > SM4_BLOCK_SIZE || pad_len > size) {
+        return false;
+    }
+    *origin_size = size - pad_len;
+    return true;
 }
 
-uint8_t *key_to_raw(const QString &key_str)
+// Always fills a full 16-byte key: short strings are zero padded, long ones truncated.
+// The old version allocated `key_str.length()` bytes (0 for an empty key) and then let
+// sm4_set_key read all 16 bytes.
+static void key_to_raw(const QString &key_str, uint8_t key[SM4_BLOCK_SIZE])
 {
-    size_t key_size = key_str.length() > SM4_BLOCK_SIZE ? SM4_BLOCK_SIZE : key_str.length();
-    uint8_t *key = new uint8_t[key_size];
-    size_t i;
-    memset(key, 0, sizeof(*key));
-    for (i = 0; i < key_size; ++i) {
-        key[i] = key_str[i].toLatin1();
+    std::memset(key, 0, SM4_BLOCK_SIZE);
+    const int n = static_cast<int>(std::min<qsizetype>(key_str.size(), SM4_BLOCK_SIZE));
+    for (int i = 0; i < n; ++i) {
+        key[i] = static_cast<uint8_t>(key_str[i].toLatin1());
     }
-    return key;
 }
 
 void sm4_encrypt_ecb_block(const uint8_t *in, uint8_t *out, SM4_KEY *key)
@@ -203,48 +218,89 @@ const QString sm4_encrypt_ecb(const QString &plain, const QString &key_str)
 {
     size_t pad_size = 0;
     uint8_t *buf = pad_to_sm4_block_size(plain, &pad_size);
-    uint8_t *key_raw = key_to_raw(key_str);
+    uint8_t raw_key[SM4_BLOCK_SIZE];
+    key_to_raw(key_str, raw_key);
     SM4_KEY key;
-    sm4_set_key(key_raw, &key);
-    uint8_t *out = new uint8_t[pad_size];
+    sm4_set_key(raw_key, &key);
 
+    QByteArray out(static_cast<int>(pad_size), Qt::Uninitialized);
     for (size_t round = 0; round < pad_size; round += SM4_BLOCK_SIZE) {
-        sm4_encrypt_ecb_block(buf + round, out + round, &key);
+        sm4_encrypt_ecb_block(buf + round,
+                              reinterpret_cast<uint8_t *>(out.data()) + round, &key);
     }
     delete [] buf;
-    delete [] key_raw;
 
-    const char *out_base64 = encode_base64(out, pad_size);
-    QString s(out_base64);
-    delete [] out_base64;
-    delete [] out;
-    return s;
+    char *encoded = encode_base64(reinterpret_cast<const uint8_t *>(out.constData()), pad_size);
+    const QString result = QString::fromLatin1(encoded);
+    delete [] encoded;
+    return result;
 }
 
 const QString sm4_decrypt_ecb(const QString &crypt, const QString &key_str)
 {
-    size_t olen;
-    std::string s = crypt.toStdString();
-    uint8_t *crypt_text = decode_base64(s.c_str(), s.size(), &olen);
+    const QByteArray input = crypt.toLatin1();
+    size_t olen = 0;
+    uint8_t *crypt_text = decode_base64(input.constData(), static_cast<size_t>(input.size()), &olen);
     if (!crypt_text) {
-        qDebug() << "invalid base64 text: " << crypt;
-        return "";
+        qDebug() << "sm4: invalid base64 text";
+        return QString();
     }
-    uint8_t *key_raw = key_to_raw(key_str);
+    // A block cipher only accepts whole blocks.  Anything else means the value never
+    // was our ciphertext: hand-edited config, a plain-text password, a truncated file.
+    if (olen == 0 || (olen % SM4_BLOCK_SIZE) != 0) {
+        qDebug() << "sm4: ciphertext length" << olen << "is not a multiple of" << SM4_BLOCK_SIZE;
+        delete [] crypt_text;
+        return QString();
+    }
+
+    uint8_t raw_key[SM4_BLOCK_SIZE];
+    key_to_raw(key_str, raw_key);
     SM4_KEY key;
-    sm4_set_key(key_raw, &key);
-    uint8_t *out = new uint8_t[olen + 1];
+    sm4_set_key(raw_key, &key);
 
+    QByteArray out(static_cast<int>(olen + 1), Qt::Uninitialized);
+    uint8_t *out_data = reinterpret_cast<uint8_t *>(out.data());
     for (size_t round = 0; round < olen; round += SM4_BLOCK_SIZE) {
-        sm4_decrypt_ecb_block(crypt_text + round, out + round, &key);
+        sm4_decrypt_ecb_block(crypt_text + round, out_data + round, &key);
     }
-
-    delete [] key_raw;
     delete [] crypt_text;
 
-    size_t ori_len = pad_to_origin_size(out, olen);
-    out[ori_len] = 0;
-    QString plain((const char *)out);
-    delete [] out;
-    return plain;
+    size_t origin_size = 0;
+    if (!unpad_to_origin_size(out_data, olen, &origin_size)) {
+        qDebug() << "sm4: invalid padding, refusing to decode";
+        return QString();
+    }
+    // Encryption writes UTF-8 (same byte stream as `plain.toUtf8()`), so decoding must
+    // be UTF-8 as well; the old `QString((const char *)out)` stopped at the first NUL.
+    return QString::fromUtf8(reinterpret_cast<const char *>(out_data), static_cast<int>(origin_size));
+}
+
+QByteArray sm4_encrypt_ecb_blocks(const QByteArray &plain, const QByteArray &key)
+{
+    if (key.size() != SM4_BLOCK_SIZE || plain.isEmpty() || (plain.size() % SM4_BLOCK_SIZE) != 0) {
+        return QByteArray();
+    }
+    SM4_KEY schedule;
+    sm4_set_key(reinterpret_cast<const uint8_t *>(key.constData()), &schedule);
+    QByteArray out(plain.size(), Qt::Uninitialized);
+    for (int round = 0; round < plain.size(); round += SM4_BLOCK_SIZE) {
+        sm4_encrypt_ecb_block(reinterpret_cast<const uint8_t *>(plain.constData()) + round,
+                              reinterpret_cast<uint8_t *>(out.data()) + round, &schedule);
+    }
+    return out;
+}
+
+QByteArray sm4_decrypt_ecb_blocks(const QByteArray &crypt, const QByteArray &key)
+{
+    if (key.size() != SM4_BLOCK_SIZE || crypt.isEmpty() || (crypt.size() % SM4_BLOCK_SIZE) != 0) {
+        return QByteArray();
+    }
+    SM4_KEY schedule;
+    sm4_set_key(reinterpret_cast<const uint8_t *>(key.constData()), &schedule);
+    QByteArray out(crypt.size(), Qt::Uninitialized);
+    for (int round = 0; round < crypt.size(); round += SM4_BLOCK_SIZE) {
+        sm4_decrypt_ecb_block(reinterpret_cast<const uint8_t *>(crypt.constData()) + round,
+                              reinterpret_cast<uint8_t *>(out.data()) + round, &schedule);
+    }
+    return out;
 }
