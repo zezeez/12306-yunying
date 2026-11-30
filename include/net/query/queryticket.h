@@ -2,6 +2,7 @@
 #define NET_QUERY_QUERYTICKET_H
 
 #include <QObject>
+#include "core/data/appconfig.h"
 #include "net/nethelper.h"
 #include "core/domain/station_directory.h"
 #include "core/domain/data_types.h"
@@ -47,7 +48,8 @@ private:
     NetHelper &owner;
     SessionData &sessionData;
     // 配置只读：查票读的是当前已发布的快照，不持有界面线程的活对象。
-    const ConfigData &config() const;
+    // 返回 shared_ptr 而不是引用：连续两次取快照可能拿到不同对象，引用会悬空。
+    AppConfig::ConfigSnapshot config() const;
 
 signals:
     void ticketDataReceived(const QVariantMap &data);

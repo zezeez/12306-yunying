@@ -1,6 +1,7 @@
 #ifndef NET_ORDERFLOW_ORDERFLOWIMPL_H
 #define NET_ORDERFLOW_ORDERFLOWIMPL_H
 
+#include "core/data/appconfig.h"
 #include "net/nethelper.h"
 
 class OrderFlowImpl
@@ -132,7 +133,8 @@ private:
     NetHelper &owner;
     SessionData &sessionData;
     // 配置只读：网络线程不碰界面线程的活配置对象，每次读取取当前已发布的快照。
-    const ConfigData &config() const;
+    // 返回 shared_ptr 而不是引用：连续两次取快照可能拿到不同对象，引用会悬空。
+    AppConfig::ConfigSnapshot config() const;
     // 候补截止时间：服务端只提供有限的档位，流程里会被修正到最接近的一档。
     // 这个是运行期状态，改在流程内保存，不再回写用户配置。
     int candidateEndMinutes() const;

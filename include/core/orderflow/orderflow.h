@@ -90,6 +90,7 @@ public:
     OrderFlow();
 
     OrderFlowState state() const;
+    // 可任意线程调用：只对 std::atomic 状态做一次 load 后比较。
     bool isActive() const;
 
     // 把状态机拉回 Idle。这不是业务事件，是「任务已停止」后的复位，
@@ -127,6 +128,7 @@ public:
     CandidateFlow();
 
     CandidateFlowState state() const;
+    // 可任意线程调用：只对 std::atomic 状态做一次 load 后比较。
     bool isActive() const;
 
     // 同 OrderFlow::reset()。

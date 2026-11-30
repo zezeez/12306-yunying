@@ -94,7 +94,7 @@ void LoginClient::onLogin()
 
     LoginConf &loginConf = LoginConf::instance();
     if (loginConf.isUamLogin) {
-        param.put(_("username"), AppConfig::instance().snapshotRef().getUserLoginInfo().userName);
+        param.put(_("username"), AppConfig::instance().snapshot()->getUserLoginInfo().userName);
         param.put(_("appid"), _(PASSPORT_APPID));
         owner.http().post(url, param, [this](QNetworkReply *reply_) { onLoginUamReply(reply_); });
     } else {
@@ -106,14 +106,16 @@ void LoginClient::onSmsVerificationLogin(const QString &verification_code)
 {
     ReqParam param;
     QString encode_passwd;
+    // 用户名和密码必须来自同一份配置快照，否则会拼出「新用户名 + 旧密码」的报文。
+    const AppConfig::ConfigSnapshot cfg = AppConfig::instance().snapshot();
     param.put(_("sessionId"), _(""));
     param.put(_("sig"), _(""));
     param.put(_("if_check_slide_passcode_token"), _(""));
     param.put(_("scene"), _(""));
     param.put(_("checkMode"), "0");
     param.put(_("randCode"), verification_code);
-    param.put(_("username"), AppConfig::instance().snapshotRef().getUserLoginInfo().userName.toUtf8().toPercentEncoding());
-    encode_passwd = sm4_encrypt_ecb(AppConfig::instance().snapshotRef().getUserLoginInfo().passwd, SM4_KEY_SECRET);
+    param.put(_("username"), cfg->getUserLoginInfo().userName.toUtf8().toPercentEncoding());
+    encode_passwd = sm4_encrypt_ecb(cfg->getUserLoginInfo().passwd, SM4_KEY_SECRET);
     param.put(_("password"), '@' + encode_passwd.toUtf8().toPercentEncoding());
     param.put(_("appid"), _(PASSPORT_APPID));
 
@@ -132,6 +134,7 @@ void LoginClient::onLoginUamReply(QNetworkReply *reply)
     QVariantMap varMap;
     ReqParam param;
     QString encode_passwd;
+    const AppConfig::ConfigSnapshot cfg = AppConfig::instance().snapshot();
     if (owner.http().replyIsOk(reply, varMap) < 0)
         return;
     int result_code = varMap[_("result_code")].toInt();
@@ -147,8 +150,8 @@ void LoginClient::onLoginUamReply(QNetworkReply *reply)
         param.put(_("if_check_slide_passcode_token"), _(""));
         param.put(_("scene"), _(""));
         param.put(_("randCode"), _(""));
-        param.put(_("username"), AppConfig::instance().snapshotRef().getUserLoginInfo().userName.toUtf8().toPercentEncoding());
-        encode_passwd = sm4_encrypt_ecb(AppConfig::instance().snapshotRef().getUserLoginInfo().passwd, SM4_KEY_SECRET);
+        param.put(_("username"), cfg->getUserLoginInfo().userName.toUtf8().toPercentEncoding());
+        encode_passwd = sm4_encrypt_ecb(cfg->getUserLoginInfo().passwd, SM4_KEY_SECRET);
         param.put(_("password"), '@' + encode_passwd.toUtf8().toPercentEncoding());
         param.put(_("appid"), _(PASSPORT_APPID));
         loginForUam(param);
@@ -210,8 +213,9 @@ void LoginClient::loginForUam(ReqParam &param)
     headers.push_back(std::pair("isPasswordCopy", _("")));
     headers.push_back(std::pair("appFlag", _("")));
     if (param.isEmpty()) {
-        data.put(_("username"), AppConfig::instance().snapshotRef().getUserLoginInfo().userName.toUtf8().toPercentEncoding());
-        encode_passwd = sm4_encrypt_ecb(AppConfig::instance().snapshotRef().getUserLoginInfo().passwd, SM4_KEY_SECRET);
+        const AppConfig::ConfigSnapshot cfg = AppConfig::instance().snapshot();
+        data.put(_("username"), cfg->getUserLoginInfo().userName.toUtf8().toPercentEncoding());
+        encode_passwd = sm4_encrypt_ecb(cfg->getUserLoginInfo().passwd, SM4_KEY_SECRET);
         data.put(_("password"), '@' + encode_passwd.toUtf8().toPercentEncoding());
         data.put(_("appid"), _(PASSPORT_APPID));
         data.put(_("answer"), _(""));
@@ -266,8 +270,9 @@ void LoginClient::loginForLocation()
 {
     ReqParam param;
     QString encode_passwd;
-    param.put(_("loginUserDTO.user_name"), AppConfig::instance().snapshotRef().getUserLoginInfo().userName.toUtf8().toPercentEncoding());
-    encode_passwd = sm4_encrypt_ecb(AppConfig::instance().snapshotRef().getUserLoginInfo().passwd, SM4_KEY_SECRET);
+    const AppConfig::ConfigSnapshot cfg = AppConfig::instance().snapshot();
+    param.put(_("loginUserDTO.user_name"), cfg->getUserLoginInfo().userName.toUtf8().toPercentEncoding());
+    encode_passwd = sm4_encrypt_ecb(cfg->getUserLoginInfo().passwd, SM4_KEY_SECRET);
     param.put(_("userDTO.password"), '@' + encode_passwd.toUtf8().toPercentEncoding());
     QUrl url = QStringLiteral(LOGINAYSNSUGGEST);
     owner.http().post(url, param, [this](QNetworkReply *reply_) { loginForLocationPasscodeReply(reply_); });
@@ -308,7 +313,7 @@ void LoginClient::keepLogin()
 
 void LoginClient::loginSuccess()
 {
-    //owner.events()->statusMessageRequested(_("当前用户：%1").arg(AppConfig::instance().snapshotRef().getUserLoginInfo().account));
+    //owner.events()->statusMessageRequested(_("当前用户：%1").arg(AppConfig::instance().snapshot()->getUserLoginInfo().account));
     emit loginSucceeded();
     initMy12306Api();
     if (!owner.keepLoginTimer->isActive()) {
@@ -394,7 +399,7 @@ void LoginClient::sendSmsRequest(const QString &idCardNumTail)
 {
     ReqParam param;
     param.put(_("appid"), _(PASSPORT_APPID));
-    param.put(_("username"), AppConfig::instance().snapshotRef().getUserLoginInfo().userName);
+    param.put(_("username"), AppConfig::instance().snapshot()->getUserLoginInfo().userName);
     param.put(_("castNum"), idCardNumTail);
     QUrl url = QStringLiteral(SMS_VERIFICATION);
     owner.http().post(url, param, [this](QNetworkReply *reply_) { sendSmsRequestReply(reply_); });

@@ -27,7 +27,7 @@ INCLUDE_RE = re.compile(r'^\s*#\s*include\s*[<"]([^">]+)[">]', re.MULTILINE)
 # core 只允许这些 Qt 头（都在 QtCore 里）。不在表里的 Q*/Qt* 一律视为跨模块依赖，
 # 这样 QWidget、QtNetwork、QtGui 都会被抓到，而不是只防字面量 "QWidget"。
 QT_CORE_HEADERS = frozenset({
-    "QAtomicInt", "QAtomicInteger", "QByteArray", "QChar", "QDateTime",
+    "QAtomicInt", "QAtomicInteger", "QByteArray", "QChar", "QCoreApplication", "QDateTime",
     "QDebug", "QDir", "QElapsedTimer", "QFile", "QFileInfo", "QHash",
     "QIODevice", "QJsonArray", "QJsonDocument", "QJsonObject", "QJsonValue",
     "QList", "QMap", "QMetaType", "QMutex", "QMutexLocker", "QMultiHash",

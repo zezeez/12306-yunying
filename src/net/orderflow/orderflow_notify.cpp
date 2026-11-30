@@ -20,10 +20,10 @@ void OrderFlowImpl::mayFrozenCurrentTrain(const QString &dispMsg)
 {
     SessionData *sd = &this->sessionData;
 
-    if (config().grabSetting.autoFrozenTrain) {
+    if (config()->grabSetting.autoFrozenTrain) {
         owner.logMessage(dispMsg);
         frozenTrain.addFrozenTrain(core::trainLabel(sd->submitTicketInfo.trainCode, sd->submitTicketInfo.fromStationName, sd->submitTicketInfo.toStationName),
-                                   config().grabSetting.frozenSeconds);
+                                   config()->grabSetting.frozenSeconds);
     }
 }
 
@@ -51,7 +51,7 @@ void OrderFlowImpl::showCandidateWarn(const QString &face_check_code, bool is_sh
 void OrderFlowImpl::sendMail()
 {
     SessionData *sd = &this->sessionData;
-    if (config().notifySetting.emailNotify.notifyEmailEnable) {
+    if (config()->notifySetting.emailNotify.notifyEmailEnable) {
         QString mailTemplate = "<html>"
                                "<head>"
                                "<meta charset=\"UTF-8\">"
@@ -95,7 +95,7 @@ void OrderFlowImpl::sendMail()
 void OrderFlowImpl::sendCandidateMail()
 {
     SessionData *sd = &this->sessionData;
-    if (config().notifySetting.emailNotify.notifyEmailEnable) {
+    if (config()->notifySetting.emailNotify.notifyEmailEnable) {
         QString mailTemplate = "<html>"
                                "<head>"
                                "<meta charset=\"UTF-8\">"

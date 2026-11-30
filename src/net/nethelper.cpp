@@ -12,7 +12,8 @@
 
 using namespace app;
 
-NetHelper::NetHelper(QObject *parent) : QObject(parent), http_(*this)
+NetHelper::NetHelper(core::LogBus &logBus, QObject *parent)
+    : QObject(parent), http_(*this), m_logBus(logBus)
 {
     events_ = new NetEvents(this);
 
@@ -39,6 +40,7 @@ NetHelper::NetHelper(QObject *parent) : QObject(parent), http_(*this)
 void NetHelper::post(std::function<void()> fn)
 {
     if (QThread::currentThread() == thread()) {
+        // 已经在网络线程：调用方就是网络侧任务，配置快照与它读的是同一份，无需再发布。
         fn();
         return;
     }

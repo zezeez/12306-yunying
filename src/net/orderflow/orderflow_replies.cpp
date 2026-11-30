@@ -68,7 +68,7 @@ app::CandidateEvent OrderFlowImpl::processDiffDateTicketReply(QNetworkReply *rep
     parseOptions.requireSecret = true;
     parseOptions.requireTrainCode = true;
     for (const QStringList &trainInfo : TrainInfoParser::parseList(resultList, parseOptions)) {
-        if (config().candidateSetting.isCandidate) {
+        if (config()->candidateSetting.isCandidate) {
             allTrain.push_back(trainInfo);
         }
     }
@@ -82,8 +82,9 @@ app::CandidateEvent OrderFlowImpl::processDiffDateTicketReply(QNetworkReply *rep
         selection.seatTypes = grabSelection.candidateSeatTypes;
         selection.passengers = QStringList(sd->candidateInfo.passengers.cbegin(),
                                             sd->candidateInfo.passengers.cend());
-        selection.grabSetting = config().grabSetting;
-        selection.candidateSetting = config().candidateSetting;
+        const AppConfig::ConfigSnapshot cfg = config();
+        selection.grabSetting = cfg->grabSetting;
+        selection.candidateSetting = cfg->candidateSetting;
         selection.isTrainFrozen = [this](const QString &trainLabel) {
             return owner.query()->queryFrozenTrain(trainLabel);
         };
@@ -385,7 +386,7 @@ app::OrderEvent OrderFlowImpl::processGetQueueCountReply(QNetworkReply *reply)
                 mayFrozenCurrentTrain(_("实时余票为%1张，该车次余票不足，把%2加入冻结列表%3秒")
                                           .arg(totalRemain)
                                           .arg(sd->submitTicketInfo.trainCode)
-                                          .arg(config().grabSetting.frozenSeconds));
+                                          .arg(config()->grabSetting.frozenSeconds));
             }
         } else {
             disp.append(_(", 无座余票%1").arg(ticketList[1]));
@@ -399,7 +400,7 @@ app::OrderEvent OrderFlowImpl::processGetQueueCountReply(QNetworkReply *reply)
         owner.logMessage(_("目前排队人数已经超过余票张数, 无法下单！"));
         mayFrozenCurrentTrain(_("无法提交订单，该车次余票不足，把%1加入冻结列表%2秒")
                                   .arg(sd->submitTicketInfo.trainCode)
-                                  .arg(config().grabSetting.frozenSeconds));
+                                  .arg(config()->grabSetting.frozenSeconds));
         return app::OrderEvent::Failed;
     }
     int countT = data[_("countT")].toInt();
@@ -430,7 +431,7 @@ app::OrderEvent OrderFlowImpl::processConfirmSingleReply(QNetworkReply *reply)
         owner.logMessage(_("出票失败! 无法预订本次车票"));
         mayFrozenCurrentTrain(_("无法提交订单，未知错误，把%1加入冻结列表%2秒")
                                   .arg(sd->submitTicketInfo.trainCode)
-                                  .arg(config().grabSetting.frozenSeconds));
+                                  .arg(config()->grabSetting.frozenSeconds));
         return app::OrderEvent::Failed;
     }
     QVariantMap data = varMap[_("data")].toMap();
@@ -443,7 +444,7 @@ app::OrderEvent OrderFlowImpl::processConfirmSingleReply(QNetworkReply *reply)
         }
         mayFrozenCurrentTrain(_("无法提交订单，把%1加入冻结列表%2秒")
                                   .arg(sd->submitTicketInfo.trainCode)
-                                  .arg(config().grabSetting.frozenSeconds));
+                                  .arg(config()->grabSetting.frozenSeconds));
         return app::OrderEvent::Failed;
     }
     owner.logMessage(_("出票成功! 为避免订单超时取消，请您尽快完成支付"));
@@ -472,7 +473,7 @@ app::OrderEvent OrderFlowImpl::processConfirmSingleForQueueReply(QNetworkReply *
         owner.logMessage(_("出票失败! 无法预订本次车票"));
         mayFrozenCurrentTrain(_("无法提交订单，未知错误，把%1加入冻结列表%2秒")
                                   .arg(sd->submitTicketInfo.trainCode)
-                                  .arg(config().grabSetting.frozenSeconds));
+                                  .arg(config()->grabSetting.frozenSeconds));
         return app::OrderEvent::Failed;
     }
     QVariantMap data = varMap[_("data")].toMap();
@@ -482,7 +483,7 @@ app::OrderEvent OrderFlowImpl::processConfirmSingleForQueueReply(QNetworkReply *
         owner.logMessage(QStringLiteral("出票失败! 原因：%1").arg(errMsg));
         mayFrozenCurrentTrain(_("无法提交订单，把%1加入冻结列表%2秒")
                                   .arg(sd->submitTicketInfo.trainCode)
-                                  .arg(config().grabSetting.frozenSeconds));
+                                  .arg(config()->grabSetting.frozenSeconds));
         return app::OrderEvent::Failed;
     }
     bool isAsync = data[_("isAsync")].toBool();
@@ -549,7 +550,7 @@ app::OrderEvent OrderFlowImpl::processResultOrderForDcQueueReply(QNetworkReply *
                              _("出票失败! 原因：%1").arg(errMsg));
         mayFrozenCurrentTrain(_("无法提交订单，把%1加入冻结列表%2秒")
                                   .arg(sessionData.submitTicketInfo.trainCode)
-                                  .arg(config().grabSetting.frozenSeconds));
+                                  .arg(config()->grabSetting.frozenSeconds));
         return app::OrderEvent::Failed;
     }
     bool submitStatus = data[_("submitStatus")].toBool();
@@ -587,7 +588,7 @@ app::CandidateEvent OrderFlowImpl::processCheckFaceReply(QNetworkReply *reply)
         owner.logMessage(_("候补下单时遇到错误: ") + m);
         //qDebug() << m;
         if (m.startsWith(_("目前您已有待支付的候补订单"))) {
-            if (config().candidateSetting.onlyCandidate) {
+            if (config()->candidateSetting.onlyCandidate) {
                 return app::CandidateEvent::ExistingOrder;
             } else {
                 // 退出候补模式牵动勾选项与用户配置，统一交给界面线程的
@@ -763,17 +764,20 @@ app::CandidateEvent OrderFlowImpl::processGetCandidateQueueNumReply(QNetworkRepl
     QString extraDate;
     QString extraDate2;
     bool hasExtraDate = false;
-    QString curDate = config().getUserConfig().tourDate;
-    if (config().candidateSetting.extraCandidateDateEn) {
-        if (config().candidateSetting.extraCandidateDate != curDate) {
-            extraDate = config().candidateSetting.extraCandidateDate;
+    // 这里要读 5 个字段，必须基于同一份快照：每次 config() 都可能拿到不同版本，
+    // 拼出来的两个额外日期会自相矛盾（旧实现还因为引用失效存在 use-after-free）。
+    const AppConfig::ConfigSnapshot cfg = config();
+    QString curDate = cfg->getUserConfig().tourDate;
+    if (cfg->candidateSetting.extraCandidateDateEn) {
+        if (cfg->candidateSetting.extraCandidateDate != curDate) {
+            extraDate = cfg->candidateSetting.extraCandidateDate;
             hasExtraDate = true;
         }
     }
-    if (config().candidateSetting.extraCandidateDate2En) {
-        if (config().candidateSetting.extraCandidateDate2 != curDate &&
-            config().candidateSetting.extraCandidateDate2 != config().candidateSetting.extraCandidateDate) {
-            extraDate2 = config().candidateSetting.extraCandidateDate2;
+    if (cfg->candidateSetting.extraCandidateDate2En) {
+        if (cfg->candidateSetting.extraCandidateDate2 != curDate &&
+            cfg->candidateSetting.extraCandidateDate2 != cfg->candidateSetting.extraCandidateDate) {
+            extraDate2 = cfg->candidateSetting.extraCandidateDate2;
             hasExtraDate = true;
         }
     }

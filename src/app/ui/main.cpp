@@ -12,6 +12,7 @@
 #include <QTimeZone>
 #include "app/ui/sysutil.h"
 #include "core/data/appdata.h"
+#include "core/log/log_bus.h"
 #include "net/nethelper.h"
 #include "net/query/queryticket.h"
 #include "net/loginclient.h"
@@ -24,7 +25,6 @@ int main(int argc, char *argv[])
     QApplication a(argc, argv);
 
     // 跨线程投递乘车人快照需要元类型支持。
-    qRegisterMetaType<QVector<PassengerInfo>>("QVector<PassengerInfo>");
 
     QFile qss(QStringLiteral(":/res/main.qss"));
     if (qss.open(QFile::ReadOnly)) {
@@ -50,15 +50,22 @@ int main(int argc, char *argv[])
     // 避免 AppConfig 的首次构造与读盘发生在网络线程。
     AppConfig::instance().publish();
 
+    // 日志总线在界面线程创建：网络线程只往里投递文本，界面直接读，
+    // 任何一侧析构它都不会发生在“别人的线程”里。
+    core::LogBus logBus;
+
     // 网络栈整体在工作线程内构造：QNetworkAccessManager、CookieJar、各项 QTimer
     // 的线程亲和性都取构造线程，构造完再 moveToThread 会让它们留在界面线程。
     QThread netThread;
     netThread.setObjectName(QStringLiteral("net"));
-    QObject netContext;
-    netContext.moveToThread(&netThread);
+    // 上下文对象同样属于网络线程：构造与 delete 都在网络线程里做，
+    // 不再出现“网络线程创建、界面线程析构”的亲和性违例。
+    QObject *netContext = new QObject;
+    netContext->moveToThread(&netThread);
     netThread.start();
     NetHelper *nh = nullptr;
-    QMetaObject::invokeMethod(&netContext, [&nh]() { nh = new NetHelper; }, Qt::BlockingQueuedConnection);
+    QMetaObject::invokeMethod(netContext, [&nh, &logBus]() { nh = new NetHelper(logBus); },
+                              Qt::BlockingQueuedConnection);
     MainWindow *mainWindow = new MainWindow(nh);
     mainWindow->setUp();
     mainWindow->setWindowTitle(QObject::tr("云映 ") + QObject::tr(THISVERSION));
@@ -88,7 +95,14 @@ int main(int argc, char *argv[])
     mainWindow->show();
 
     const int rc = a.exec();
-    QMetaObject::invokeMethod(&netContext, [nh]() { delete nh; }, Qt::BlockingQueuedConnection);
+
+    // 先收界面对象：组件的定时器与连接都引用 m_net，等 NetHelper 删掉再析构它们
+    // 就会留下悬空指针（进程反正要退出，但“靠退出掩盖”不该是设计）。
+    delete mainWindow;
+    QMetaObject::invokeMethod(netContext, [nh]() { delete nh; }, Qt::BlockingQueuedConnection);
+    // 上下文对象也在它自己的线程里删：事件循环还在跑，删完再 quit。
+    QMetaObject::invokeMethod(netContext, [netContext]() { delete netContext; },
+                              Qt::BlockingQueuedConnection);
     netThread.quit();
     netThread.wait();
     return rc;

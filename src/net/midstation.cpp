@@ -101,8 +101,9 @@ int MidStationQuery::queryReply(const QVariantMap &data, MidStationNotification 
     if (!availableTrain.isEmpty()) {
         core::SelectionContext selection;
         selection.seatTypes = selectedSeatTypes;
-        selection.grabSetting = AppConfig::instance().snapshotRef().grabSetting;
-        selection.candidateSetting = AppConfig::instance().snapshotRef().candidateSetting;
+        const AppConfig::ConfigSnapshot cfg = AppConfig::instance().snapshot();
+        selection.grabSetting = cfg->grabSetting;
+        selection.candidateSetting = cfg->candidateSetting;
         selection.isTrainFrozen = [this](const QString &trainLabel) {
             return owner->query()->queryFrozenTrain(trainLabel);
         };
@@ -196,7 +197,7 @@ int MidTrainQuery::query(QStringList trainInfo)
     // stationName to stationCode
     trainInfo[1] = sessionData->getStaCode()->value(trainInfo[1]);
     trainInfo[2] = sessionData->getStaCode()->value(trainInfo[2]);
-    trainInfo.push_back(AppConfig::instance().snapshotRef().getUserConfig().tourDate);
+    trainInfo.push_back(AppConfig::instance().snapshot()->getUserConfig().tourDate);
     owner->query()->queryTrainStopStation(trainInfo, EQUERYSTOPSTATIONANALYSIS);
     return 0;
 }

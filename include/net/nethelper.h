@@ -58,7 +58,8 @@ private:
     friend class HttpTransport;
 
 public:
-    explicit NetHelper(QObject *parent = nullptr);
+    // 日志总线由界面线程创建、界面线程持有：NetHelper 只存引用，绝不跨线程析构。
+    explicit NetHelper(core::LogBus &logBus, QObject *parent = nullptr);
     NetHelper(const NetHelper &) Q_DECL_EQ_DELETE;
     NetHelper &operator=(const NetHelper rhs) Q_DECL_EQ_DELETE;
 
@@ -106,7 +107,7 @@ private:
     SupportClient *supportClient = nullptr;
     NetEvents *events_ = nullptr;
 
-    core::LogBus m_logBus;
+    core::LogBus &m_logBus;
     // 查票与下单两侧共用的协议状态：queryLeftTicketUrl 由 login/conf 与查询响应改写。
     FrozenTrain frozenTrain;
     QString queryLeftTicketUrl;

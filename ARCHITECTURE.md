@@ -176,10 +176,21 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   （`ConfigSnapshot = std::shared_ptr<const ConfigData>`）。`post()` 在入队前调用
   `AppConfig::publish()`，把活配置深拷贝成新快照，所以网络任务开始处理时至少能看到「提交那一刻」
   的配置；任务运行中界面继续改设置只会改活对象，与正在读快照的网络线程不再共享内存。
-  网络侧读取用 `AppConfig::snapshotRef()`：
-  它返回线程本地缓存持有的快照内容，引用只保证到本线程下一次取快照为止，不要存成成员或
-  跨调用保存；每次调用都可能取到不同快照（每次 `post()` 都会发布一份新的），需要多字段
-  一致时先把值拷出来，或直接用 `AppConfig::snapshot()` 拿 `shared_ptr` 自己持有。
+  网络侧只用 `AppConfig::snapshot()`，它返回 `shared_ptr`，**拿到引用不代表安全**：
+  每次调用都可能返回不同对象，两次 `snapshot()` 之间上一份就可能被释放。需要连续读多个
+  字段时，先取一份 `ConfigSnapshot` 自己持有（`const ConfigSnapshot cfg = config();`
+  然后 `cfg->...`），不要让两次调用拼一个表达式——旧实现里 `snapshotRef()` 返回引用，
+  恰好存在「第一次调用返回的引用在第二次调用时被析构」的 use-after-free 窗口，已删除。
+- **日志总线归界面线程**：`core::LogBus` 在 `main()` 里创建，`NetHelper` 只持有引用；
+  网络线程往 `LogBus::post()` 投递文本（走排队连接），界面线程直接读。这样任何一侧
+  析构它都不会发生在“别人的线程”里。
+- **网络线程的上下文对象也归网络线程**：`main()` 里的 `netContext` 是堆对象，
+  在网络线程里构造与 `delete`（退出时先 `quit()`/`wait()`，再 `moveToThread` 回界面线程
+  析构），不再出现“网络线程创建、界面线程析构”的亲和性违例；`MainWindow` 也不再泄漏，
+  在删 `NetHelper` 之前先析构，避免组件的定时器/连接在 `m_net` 悬空后被触发。
+- **状态查询只读原子量**：`isActive()`/`state()` 允许任意线程调用，但实现必须是单次
+  `load()` 后比较（多次 `load()` 之间状态可能迁移），且只读 `std::atomic` 成员。
+  给这些函数加字段前先想清楚：UI 线程会并发调用它们。
 - **网络 → 界面**只走信号：`NetEvents` 的跨域事件与各客户端自己的 `Q_OBJECT` 信号，
   连接方式为 `Qt::QueuedConnection`（同线程的直连除外）。网络线程**不写配置**：需要改用户
   可见状态时发信号，由界面线程落地。例如退出候补模式由 `candidateDialogCloseRequested` 触发
@@ -436,8 +447,14 @@ dispatch() 结果枚举化：
 
 UI 去外部耦合与配置线程边界（本轮）：
 
-- 配置跨线程：`AppConfig` 增加不可变快照（`snapshot()` / `snapshotRef()` / `publish()`），
+- 配置跨线程：`AppConfig` 增加不可变快照（`snapshot()` / `publish()`），
   网络线程只读快照，界面写入在 `NetHelper::post()` 入队时冻结，详情见「线程模型」。
+  后续去掉了返回引用的 `snapshotRef()`：它每次调用都换掉线程本地缓存，同一表达式
+  调两次就可能在两次调用之间把上一份快照析构掉（`orderflow_replies.cpp` 的额外候补
+  日期比较正是这种写法），现在一律由调用方持一份 `ConfigSnapshot`。
+- 线程边界收尾：`core::LogBus` 改由界面线程持有，`NetHelper` 只存引用；`main.cpp`
+  的 `netContext` 改为网络线程内构造/析构；`isActive()` 改为单次 `load()`；
+  `QVector<PassengerInfo>` 的元类型注册移进 `QueryTicket` 构造函数。
   网络线程不再写配置：候补截止时间回填改为 `OrderFlowImpl` 内的运行期覆盖，登录账号
   不再回写 `account`。
 - 状态机返回值：`dispatch()` 标 `[[nodiscard]]`，`OrderFlowImpl` 的两个 `apply*Event()`

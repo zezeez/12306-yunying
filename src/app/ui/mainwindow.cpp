@@ -276,7 +276,7 @@ void MainWindow::connectNetHelperEvents()
                 } else {
                     m_frozenTrains.remove(trainDesc);
                 }
-            });
+            }, Qt::QueuedConnection);
     connect((network)->query(), &QueryTicket::passengersSnapshotReady, this,
             [this](const QVector<PassengerInfo> &passengers) { m_passengers = passengers; },
             Qt::QueuedConnection);
@@ -381,12 +381,12 @@ void MainWindow::createUiComponent()
 
     action = new QAction(tr("&支付未支付的订单"), this);
     action->setStatusTip(tr("支付未支付的订单"));
-    connect(action, &QAction::triggered, m_net, [this]() { m_net->pay()->queryNoCompleteOrder(); });
+    connect(action, &QAction::triggered, m_net, [net = m_net]() { net->pay()->queryNoCompleteOrder(); });
     menu->addAction(action);
 
     action = new QAction(tr("&支付未支付的候补订单"), this);
     action->setStatusTip(tr("支付未支付的候补订单"));
-    connect(action, &QAction::triggered, m_net, [this]() { m_net->pay()->cqueryQueue(); });
+    connect(action, &QAction::triggered, m_net, [net = m_net]() { net->pay()->cqueryQueue(); });
     menu->addAction(action);
 
     menu = menuBar()->addMenu(tr("&显示"));

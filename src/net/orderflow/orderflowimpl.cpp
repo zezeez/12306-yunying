@@ -27,9 +27,9 @@ OrderFlowImpl::OrderFlowImpl(NetHelper &owner)
     configureOrderMachines();
 }
 
-const ConfigData &OrderFlowImpl::config() const
+AppConfig::ConfigSnapshot OrderFlowImpl::config() const
 {
-    return AppConfig::instance().snapshotRef();
+    return AppConfig::instance().snapshot();
 }
 
 int OrderFlowImpl::candidateEndMinutes() const
@@ -37,7 +37,7 @@ int OrderFlowImpl::candidateEndMinutes() const
     // 流程内被服务端修正过的档位优先；没有修正时用用户配置。
     return candidateEndMinutesOverride >= 0
                ? candidateEndMinutesOverride
-               : config().candidateSetting.selectedEndCandidateMinutes;
+               : config()->candidateSetting.selectedEndCandidateMinutes;
 }
 
 OrderFlowImpl::~OrderFlowImpl()
@@ -304,12 +304,12 @@ bool OrderFlowImpl::completeOrderSuccess()
                                             sd->submitTicketInfo.fromTime, sd->submitTicketInfo.toTime,
                                             sd->submitTicketInfo.travelTime, seatDesc));
     owner.events()->grabToggleRequested();
-    if (config().generalSetting.playMusic) {
+    if (config()->generalSetting.playMusic) {
         owner.events()->musicToggleRequested();
     }
 
     // 调用支付
-    if (config().paySetting.activePay) {
+    if (config()->paySetting.activePay) {
         owner.pay()->getMyPublicIp();
         owner.pay()->payCheckNew();
     } else {
@@ -392,7 +392,7 @@ bool OrderFlowImpl::completeCandidateSuccess()
     const QString reserve_no = candidateContext.value<QString>(flowkeys::kReserveNo);
     SessionData *sd = &this->sessionData;
     QString msg;
-    if (config().paySetting.activePay) {
+    if (config()->paySetting.activePay) {
         msg = _("候补订单提交成功，候补订单号：%1").arg(reserve_no);
     } else {
         msg = _("候补订单提交成功，候补订单号：%1，为避免订单超时取消，请您尽快完成支付").arg(reserve_no);
@@ -407,9 +407,9 @@ bool OrderFlowImpl::completeCandidateSuccess()
     sd->candidateInfo.allSeatType.clear();
     owner.events()->wxNotifyRequested(msg);
 
-    if (config().candidateSetting.onlyCandidate) {
+    if (config()->candidateSetting.onlyCandidate) {
         owner.events()->grabToggleRequested();
-        if (config().generalSetting.playMusic) {
+        if (config()->generalSetting.playMusic) {
             owner.events()->musicToggleRequested();
         }
     } else {
@@ -417,7 +417,7 @@ bool OrderFlowImpl::completeCandidateSuccess()
         owner.events()->candidateDialogCloseRequested();
     }
     // 支付
-    if (config().paySetting.activePay) {
+    if (config()->paySetting.activePay) {
         owner.pay()->getMyPublicIp();
         owner.pay()->cpayOrderInit();
     } else {

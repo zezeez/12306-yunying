@@ -3,7 +3,9 @@
 
 #include "core/data/configdata.h"
 
+#include <QCoreApplication>
 #include <QReadWriteLock>
+#include <QThread>
 
 #include <memory>
 
@@ -15,6 +17,9 @@
 // 界面一边赋值、网络线程一边读取，读到的是半更新状态甚至已释放的底层数据。
 // 因此跨线程可见的配置一律以 ConfigSnapshot 传递：界面每次投递任务前发布一份新快照，
 // 网络侧只读快照，界面随后怎么改活对象都不会影响已发布的这份。
+//
+// 注意：不要把 snapshot() 返回的引用存起来长期使用。每次调用都可能拿到新对象，
+// 需要连续读多个字段时请自己持有一份 ConfigSnapshot，再通过它的 operator-> 访问。
 class AppConfig
 {
 public:
@@ -39,23 +44,18 @@ public:
         return publishedSnapshot;
     }
 
-    // 只读便捷入口：返回本线程最近一次取到的快照内容。
-    // 引用在本线程下一次调用 snapshotRef() 之前一直有效，因此可以安全地连续读取
-    // 多个字段（如 config().a && config().b）；注意生命周期只到下次取快照为止，
-    // 不要把引用存进成员或跨调用保存。
-    const ConfigData &snapshotRef() const
-    {
-        thread_local ConfigSnapshot cached;
-        cached = snapshot();
-        return *cached;
-    }
-
     // 仅界面线程调用：把活配置深拷贝成新快照发布。
     // NetHelper::post() 在跨线程投递任务前会先调用它，所以网络线程一旦开始处理任务，
     // 至少能看到"投递那一刻"的配置；此后界面若再改并投递新任务，网络侧下一次读取
     // 会取到更新的一份快照（仍是不可变对象，所以任何时候都不会读到半更新状态）。
+    //
+    // 深拷贝会读 configData 的所有字段，必须与界面线程的写入互斥，所以这里把
+    // "只在界面线程调用"从注释升级成断言；没有 QCoreApplication 的场景（单测里
+    // 直接构造 AppConfig）不做限制。
     void publish()
     {
+        Q_ASSERT(QCoreApplication::instance() == nullptr ||
+                 QThread::currentThread() == QCoreApplication::instance()->thread());
         ConfigSnapshot next = std::make_shared<const ConfigData>(configData);
         {
             QWriteLocker locker(&snapshotLock);

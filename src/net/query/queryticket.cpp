@@ -12,11 +12,14 @@ QueryTicket::QueryTicket(NetHelper &owner, SessionData &sessionData)
       owner(owner),
       sessionData(sessionData)
 {
+    // 排队连接需要这个类型：注册放在构造函数里，任何入口（含测试工具）
+    // 只要创建了 QueryTicket 就不会静默丢信号。
+    qRegisterMetaType<QVector<PassengerInfo>>("QVector<PassengerInfo>");
 }
 
-const ConfigData &QueryTicket::config() const
+AppConfig::ConfigSnapshot QueryTicket::config() const
 {
-    return AppConfig::instance().snapshotRef();
+    return AppConfig::instance().snapshot();
 }
 
 void QueryTicket::leftTicketInit()
@@ -59,8 +62,8 @@ void QueryTicket::leftTicketInitReply(QNetworkReply *reply)
 void QueryTicket::queryTicket()
 {
     QUrl url;
-    // 拷贝一份：snapshotRef 的引用只保证到下次取快照，不能长期持有。
-    const UserConfig uc = config().getUserConfig();
+    // 拷贝一份：快照对象在离开作用域后就没人持有了，配置值要随请求一起存活。
+    const UserConfig uc = config()->getUserConfig();
     QString args;
 
     args = _("?leftTicketDTO.train_date=%1&leftTicketDTO.from_station=%2&leftTicketDTO.to_station=%3&purpose_codes=ADULT")
@@ -102,8 +105,8 @@ void QueryTicket::queryTicketReply(QNetworkReply *reply)
 void QueryTicket::queryStationTicket(const QString &staFromCode, const QString &staToCode)
 {
     QUrl url;
-    // 拷贝一份：snapshotRef 的引用只保证到下次取快照，不能长期持有。
-    const UserConfig uc = config().getUserConfig();
+    // 拷贝一份：快照对象在离开作用域后就没人持有了，配置值要随请求一起存活。
+    const UserConfig uc = config()->getUserConfig();
     QString args;
 
     if (staFromCode == staToCode) {

@@ -2,6 +2,8 @@
 #define LOGINCONF_H
 
 
+// 登录态缓存：只在网络线程写（登录/退出流程），界面要显示登录状态请看
+// LoginClient 的信号，不要直接读这里——这是一个无锁全局对象。
 class LoginConf
 {
 public:

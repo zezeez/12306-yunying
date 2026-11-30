@@ -20,8 +20,8 @@ using namespace app;
 void OrderFlowImpl::queryDiffDateTicket(const QString &date)
 {
     QUrl url;
-    // 拷贝一份：snapshotRef 的引用只保证到下次取快照，不能长期持有。
-    const UserConfig uc = config().getUserConfig();
+    // 拷贝一份：快照对象在离开作用域后就没人持有了，配置值要随请求一起存活。
+    const UserConfig uc = config()->getUserConfig();
     QString args;
 
     args = _("?leftTicketDTO.train_date=%1"
@@ -95,7 +95,7 @@ bool OrderFlowImpl::checkOrderInfo()
     param.put(_("passengerTicketStr"), sd->submitTicketInfo.passengerTicketInfo);
     param.put(_("oldPassengerStr"), sd->submitTicketInfo.oldPassengerTicketInfo);
     param.put(_("tour_flag"), _("dc"));
-    param.put(_("whatsSelect"), sd->whatsSelect(true, config().grabSetting) ? "1" : "0");
+    param.put(_("whatsSelect"), sd->whatsSelect(true, config()->grabSetting) ? "1" : "0");
     param.put(_("sessionId"), _(""));
     param.put(_("sig"), _(""));
     param.put(_("scene"), _("nc_login"));
@@ -258,7 +258,7 @@ bool OrderFlowImpl::confirmSingle()
     param.put(_("seatDetailType"), getCommitBedStr());
     param.put(_("is_jy"), _("N"));
     param.put(_("is_cj"), _("N"));
-    param.put(_("whatsSelect"), sd->whatsSelect(true, config().grabSetting) ? _("1") : _("0"));
+    param.put(_("whatsSelect"), sd->whatsSelect(true, config()->grabSetting) ? _("1") : _("0"));
     param.put(_("roomType"), _("00"));
     param.put(_("dwAll"), _("N"));
     param.put(_("_json_att"), _(""));
@@ -314,7 +314,7 @@ bool OrderFlowImpl::confirmSingleForQueue()
     param.put(_("is_jy"), _("N"));
     param.put(_("is_cj"), _("Y"));
     param.put(_("encryptedData"), _(""));
-    param.put(_("whatsSelect"), sd->whatsSelect(true, config().grabSetting) ? _("1") : _("0"));
+    param.put(_("whatsSelect"), sd->whatsSelect(true, config()->grabSetting) ? _("1") : _("0"));
     param.put(_("roomType"), _("00"));
     param.put(_("dwAll"), _("N"));
     param.put(_("_json_att"), _(""));
@@ -401,13 +401,13 @@ void OrderFlowImpl::handleWaitTimeout()
         }
         mayFrozenCurrentTrain(_("无法提交订单，把%1加入冻结列表%2秒")
                                   .arg(sd->submitTicketInfo.trainCode)
-                                  .arg(config().grabSetting.frozenSeconds));
+                                  .arg(config()->grabSetting.frozenSeconds));
         applyOrderEvent(app::OrderEvent::Failed);
     } else if (orderWaitTime == -3) {
         owner.logMessage(_("哎呀,订票失败! 订单已撤销"));
         mayFrozenCurrentTrain(_("无法提交订单，把%1加入冻结列表%2秒")
                                   .arg(sd->submitTicketInfo.trainCode)
-                                  .arg(config().grabSetting.frozenSeconds));
+                                  .arg(config()->grabSetting.frozenSeconds));
         applyOrderEvent(app::OrderEvent::Failed);
     } else {
         // Redirect to BASEURL PUBLICNAME "view/train_order.html?type=1&random=" + new Date().getTime()
@@ -515,7 +515,7 @@ QString OrderFlowImpl::generateCandidateTicketInfo()
             }
         }
         if (k < sd->passenger.size()) {
-            passType = config().grabSetting.isStudent ? sd->passenger[k].passType :
+            passType = config()->grabSetting.isStudent ? sd->passenger[k].passType :
                            sd->passenger[k].passType == _("3") ? PASSENGERADULT : sd->passenger[k].passType;
             tmp.append(passType + '#');
             tmp.append(sd->passenger[k].passName.toUtf8().toPercentEncoding());
@@ -550,7 +550,7 @@ bool OrderFlowImpl::confirmHB()
     param.put(_("sig"), _(""));
     param.put(_("scene"), _("nc_login"));
     param.put(_("encryptedData"), _(""));
-    param.put(_("if_receive_wseat"), config().candidateSetting.acceptNoSeat ? _("Y") : _("N"));
+    param.put(_("if_receive_wseat"), config()->candidateSetting.acceptNoSeat ? _("Y") : _("N"));
     param.put(_("realize_limit_time_diff"), QString::number(candidateEndMinutes()));
     int i, j, k;
     int count = 0;
@@ -634,12 +634,12 @@ bool OrderFlowImpl::confirmHB()
         !sd->candidateInfo.diffDateTrain[0].train.isEmpty()) {
         seatType.append(sd->candidateInfo.diffDateTrain[0].train[0].seatType);
     }
-    if (config().candidateSetting.acceptNewTrain) {
+    if (config()->candidateSetting.acceptNewTrain) {
         std::sort(v.begin(), v.end());
         for (auto &d : v) {
             acceptTrainDate.append(_("%1#").arg(d));
-            acceptTrainTime.append(_("%1%2#").arg(config().candidateSetting.extraCandidateStartHour, 2, 10, QChar('0'))
-                                             .arg(config().candidateSetting.extraCandidateEndHour, 2, 10, QChar('0')));
+            acceptTrainTime.append(_("%1%2#").arg(config()->candidateSetting.extraCandidateStartHour, 2, 10, QChar('0'))
+                                             .arg(config()->candidateSetting.extraCandidateEndHour, 2, 10, QChar('0')));
         }
     }
     // 备选日期的列车
@@ -647,7 +647,7 @@ bool OrderFlowImpl::confirmHB()
     // 增开列车
     param.put(_("tmp_train_date"), acceptTrainDate.toUtf8().toPercentEncoding());
     param.put(_("tmp_train_time"), acceptTrainTime.toUtf8().toPercentEncoding());
-    param.put(_("add_train_flag"), config().candidateSetting.acceptNewTrain && !v.isEmpty() ? "Y" : _("N"));
+    param.put(_("add_train_flag"), config()->candidateSetting.acceptNewTrain && !v.isEmpty() ? "Y" : _("N"));
     // 增开列车座位
     param.put(_("add_train_seat_type_code"), seatType);
     qDebug() << param.get();

@@ -164,10 +164,11 @@ bool OrderFlow::setAction(OrderFlowState from, OrderFlowState to, const Action &
 
 bool OrderFlow::isActive() const
 {
-    return currentState.load() != OrderFlowIdle &&
-           currentState.load() != OrderFlowSucceeded &&
-           currentState.load() != OrderFlowFailed &&
-           currentState.load() != OrderFlowCancelled;
+    // 只 load 一次：多次 load 之间状态可能已经迁移，会得到“既不在 A 也不在 B”的
+    // 瞬时混合结论。这个函数允许从任意线程调用，它只读一个原子量。
+    const int state = currentState.load(std::memory_order_acquire);
+    return state != OrderFlowIdle && state != OrderFlowSucceeded &&
+           state != OrderFlowFailed && state != OrderFlowCancelled;
 }
 
 CandidateFlow::CandidateFlow()
@@ -336,10 +337,10 @@ bool CandidateFlow::setAction(CandidateFlowState from, CandidateFlowState to,
 
 bool CandidateFlow::isActive() const
 {
-    return currentState != CandidateFlowIdle &&
-           currentState != CandidateFlowSucceeded &&
-           currentState != CandidateFlowFailed &&
-           currentState != CandidateFlowCancelled;
+    // 同 OrderFlow::isActive()：单次 load，任意线程可调。
+    const int state = currentState.load(std::memory_order_acquire);
+    return state != CandidateFlowIdle && state != CandidateFlowSucceeded &&
+           state != CandidateFlowFailed && state != CandidateFlowCancelled;
 }
 
 } // namespace app
