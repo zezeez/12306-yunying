@@ -16,6 +16,8 @@ class UpgradeManager : public QObject
 public:
     explicit UpgradeManager(NetHelper *nh, QObject *parent = nullptr);
     ~UpgradeManager();
+    // 升级包的下载进度/失败/完成事件由升级管理器自己订阅。
+    void wireNetEvents();
     QString fileNameFromUrl(const QString &url);
     struct FileSizeFmt fileSizeToHumanNice(qint64 size);
     void setNewVersion(const QString &newVer);

@@ -6,6 +6,7 @@
 #include "app/ui/widget/completeedit.h"
 #include "net/nethelper.h"
 #include "net/loginclient.h"
+#include "net/netevents.h"
 #include "lib/sm4/include/sm4.h"
 #include "12306.h"
 #include <QWidget>
@@ -565,3 +566,34 @@ void LoginDialog::setSeletedLoginServer(int index)
 }
 #endif
 
+
+// 登录流程与界面之间的信号在这里接线：以前散在主窗口里，主窗口因此需要知道
+// 二维码/短信/账号密码三种登录方式各自的控件。
+void LoginDialog::wireNetEvents()
+{
+    LoginClient *client = nh->login();
+    connect(client, &LoginClient::hideQrCodeTabRequested, this, &LoginDialog::hideQrCodeTab, Qt::QueuedConnection);
+    connect(client, &LoginClient::showQrCodeTabRequested, this, &LoginDialog::showQrCodeTab, Qt::QueuedConnection);
+    connect(client, &LoginClient::showSmsVerificationRequested, this, &LoginDialog::showSmsVerification, Qt::QueuedConnection);
+    connect(client, &LoginClient::hideSmsVerificationRequested, this, &LoginDialog::hideSmsVerification, Qt::QueuedConnection);
+    connect(client, &LoginClient::hideUserNamePasswordRequested, this, &LoginDialog::hideUserNamePasswd, Qt::QueuedConnection);
+    connect(client, &LoginClient::showUserNamePasswordRequested, this, &LoginDialog::showUserNamePasswd, Qt::QueuedConnection);
+    connect(client, &LoginClient::showLoadingQrCodeRequested, this, &LoginDialog::showLoadingQrCode, Qt::QueuedConnection);
+    connect(client, &LoginClient::loadedQrCodeReceived, this, &LoginDialog::showLoadedQrCode, Qt::QueuedConnection);
+    connect(client, &LoginClient::qrCodeStatusChanged, this, &LoginDialog::updateQrCodeStatus, Qt::QueuedConnection);
+    connect(client, &LoginClient::loginReminderChanged, this, [this](const QString &message) {
+        remindLabel2->setText(message);
+    }, Qt::QueuedConnection);
+    connect(nh->events(), &NetEvents::messageBoxRequested, this,
+            [this](int type, const QString &title, const QString &message) {
+        if (type == WarningMessage) {
+            QMessageBox::warning(this, title, message, QMessageBox::Ok);
+        } else if (type == InformationMessage) {
+            QMessageBox::information(this, title, message, QMessageBox::Ok);
+        }
+    }, Qt::QueuedConnection);
+#ifdef HAS_CDN
+    connect(nh->events(), &NetEvents::loginServerLocationChanged, this,
+            &LoginDialog::setLoginServerLocation, Qt::QueuedConnection);
+#endif
+}

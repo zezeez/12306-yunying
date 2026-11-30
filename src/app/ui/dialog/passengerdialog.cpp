@@ -2,6 +2,7 @@
 #include "core/data/config_keys.h"
 #include "core/data/config_store.h"
 #include "core/domain/literals.h"
+#include "app/ui/selectionmodel.h"
 #include "core/data/appdata.h"
 #include <QWidget>
 #include <QListWidget>
@@ -11,15 +12,13 @@
 #include <QRadioButton>
 #include <QButtonGroup>
 #include <QCheckBox>
-#include "app/ui/mainwindow.h"
 #include "net/nethelper.h"
 #include "net/query/queryticket.h"
 
-extern MainWindow *w;
-
-PassengerDialog::PassengerDialog(NetHelper *nh, QWidget *parent) :
+PassengerDialog::PassengerDialog(NetHelper *nh, SelectionModel *selection, QWidget *parent) :
     QDialog(parent)
 {
+    m_selection = selection;
     dListWidget = new DoubleListWidget;
 }
 
@@ -87,6 +86,7 @@ void PassengerDialog::setUp()
 
     setLayout(outvLayout);
     setWindowTitle(tr("选择乘车人"));
+    syncSelection();
 }
 
 void PassengerDialog::refreshPassengerInfo()
@@ -98,19 +98,21 @@ void PassengerDialog::refreshPassengerInfo()
 void PassengerDialog::updateSelectedTips(int leftCount, int rightCount)
 {
     QString tips = tr("已选%1/%2").arg(rightCount).arg(leftCount + rightCount);
-    w->selectedPassengerTipsLabel->setText(tips);
+    emit selectedTipsChanged(tips);
+    syncSelection();
 }
 
-const QList<QString> &PassengerDialog::getSelectedPassenger() const
+void PassengerDialog::syncSelection()
 {
-    static QList<QString> passengerList;
-    const QStringList &slist = dListWidget->rightListContent();
-    passengerList.clear();
-    passengerList.resize(slist.size());
-    for (int i = 0; i < slist.size(); i++) {
-        passengerList[i] = slist[i].split('(')[0];
+    if (!m_selection) {
+        return;
     }
-    return passengerList;
+    QStringList names;
+    const QStringList &slist = dListWidget->rightListContent();
+    for (const QString &item : slist) {
+        names.append(item.split('(')[0]);
+    }
+    m_selection->setPassengers(names);
 }
 
 void PassengerDialog::addSelectedPassenger(const QString &passengerName)

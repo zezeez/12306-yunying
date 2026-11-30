@@ -7,12 +7,16 @@
 #include <QUrl>
 
 
-QueryTicket::QueryTicket(NetHelper &owner, SessionData &sessionData, ConfigData &configData)
+QueryTicket::QueryTicket(NetHelper &owner, SessionData &sessionData)
     : QObject(&owner),
       owner(owner),
-      sessionData(sessionData),
-      configData(configData)
+      sessionData(sessionData)
 {
+}
+
+const ConfigData &QueryTicket::config() const
+{
+    return AppConfig::instance().snapshotRef();
 }
 
 void QueryTicket::leftTicketInit()
@@ -55,7 +59,8 @@ void QueryTicket::leftTicketInitReply(QNetworkReply *reply)
 void QueryTicket::queryTicket()
 {
     QUrl url;
-    UserConfig &uc = configData.getUserConfig();
+    // 拷贝一份：snapshotRef 的引用只保证到下次取快照，不能长期持有。
+    const UserConfig uc = config().getUserConfig();
     QString args;
 
     args = _("?leftTicketDTO.train_date=%1&leftTicketDTO.from_station=%2&leftTicketDTO.to_station=%3&purpose_codes=ADULT")
@@ -97,7 +102,8 @@ void QueryTicket::queryTicketReply(QNetworkReply *reply)
 void QueryTicket::queryStationTicket(const QString &staFromCode, const QString &staToCode)
 {
     QUrl url;
-    UserConfig &uc = configData.getUserConfig();
+    // 拷贝一份：snapshotRef 的引用只保证到下次取快照，不能长期持有。
+    const UserConfig uc = config().getUserConfig();
     QString args;
 
     if (staFromCode == staToCode) {

@@ -1,5 +1,5 @@
-# Desktop client: all app-layer code (UI, network, order flow implementations
-# and the bundled helper libraries). Links against corelib.
+# Desktop client: all app-layer code (UI, order flow implementations and the
+# bundled helper libraries). Links against netlib, which in turn links corelib.
 QT += core gui network multimedia charts xml
 greaterThan(QT_MAJOR_VERSION, 4): QT += widgets
 
@@ -40,9 +40,18 @@ SOURCES += \
     ui/widget/customlabel.cpp \
     ui/widget/doublelistwidget.cpp \
     ui/widget/icondelegate.cpp \
+    ui/widget/logdock.cpp \
+    ui/widget/querypanel.cpp \
+    ui/widget/querypresenter.cpp \
+    ui/widget/grabcontroller.cpp \
+    ui/widget/musiccontroller.cpp \
+    ui/widget/selectionpanel.cpp \
+    ui/widget/statusbarpanel.cpp \
+    ui/widget/traintablewidget.cpp \
     ui/dialog/logindialog.cpp \
     ui/main.cpp \
     ui/mainwindow.cpp \
+    ui/selectionmodel.cpp \
     ui/dialog/passengerdialog.cpp \
     ui/dialog/seatdialog.cpp \
     ui/dialog/seattypedialog.cpp \
@@ -65,8 +74,17 @@ HEADERS += \
     ../../include/app/ui/widget/customlabel.h \
     ../../include/app/ui/widget/doublelistwidget.h \
     ../../include/app/ui/widget/icondelegate.h \
+    ../../include/app/ui/widget/logdock.h \
+    ../../include/app/ui/widget/querypanel.h \
+    ../../include/app/ui/widget/querypresenter.h \
+    ../../include/app/ui/widget/grabcontroller.h \
+    ../../include/app/ui/widget/musiccontroller.h \
+    ../../include/app/ui/widget/selectionpanel.h \
+    ../../include/app/ui/widget/statusbarpanel.h \
+    ../../include/app/ui/widget/traintablewidget.h \
     ../../include/app/ui/dialog/logindialog.h \
     ../../include/app/ui/mainwindow.h \
+    ../../include/app/ui/selectionmodel.h \
     ../../include/app/ui/dialog/passengerdialog.h \
     ../../include/app/ui/dialog/seatdialog.h \
     ../../include/app/ui/dialog/seattypedialog.h \

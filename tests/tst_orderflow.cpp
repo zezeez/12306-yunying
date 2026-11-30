@@ -99,13 +99,13 @@ void OrderFlowTest::actionReadsAndWritesContext()
 
     QVERIFY(flow.setAction(app::OrderFlowCheckingUser, app::OrderFlowSubmitting,
                            [](app::FlowContext &context) {
-                               context.setValue(QStringLiteral("token"),
+                               context.setValue(app::flowkeys::kToken,
                                                 QStringLiteral("t-1"));
                                return true;
                            }));
     QCOMPARE(flow.dispatch(app::OrderEvent::Begin, ctx), app::DispatchResult::Accepted);
     QCOMPARE(flow.dispatch(app::OrderEvent::Succeeded, ctx), app::DispatchResult::Accepted);
-    QCOMPARE(ctx.value<QString>(QStringLiteral("token")), QStringLiteral("t-1"));
+    QCOMPARE(ctx.value<QString>(app::flowkeys::kToken), QStringLiteral("t-1"));
 }
 
 void OrderFlowTest::acceptsCandidateQueuePolling()
@@ -185,16 +185,16 @@ void OrderFlowTest::flowContextStoresTypedValues()
 {
     app::FlowContext ctx;
     QVERIFY(ctx.sessionId.isEmpty());
-    QVERIFY(ctx.value<QString>(QStringLiteral("reserve_no")).isEmpty());
+    QVERIFY(ctx.value<QString>(app::flowkeys::kReserveNo).isEmpty());
     QCOMPARE(ctx.value<int>(QStringLiteral("missing"), 42), 42);
 
     ctx.sessionId = QStringLiteral("s-1");
     ctx.token = QStringLiteral("t-1");
-    ctx.setValue(QStringLiteral("reserve_no"), QStringLiteral("E123"));
-    QCOMPARE(ctx.value<QString>(QStringLiteral("reserve_no")), QStringLiteral("E123"));
+    ctx.setValue(app::flowkeys::kReserveNo, QStringLiteral("E123"));
+    QCOMPARE(ctx.value<QString>(app::flowkeys::kReserveNo), QStringLiteral("E123"));
 
-    ctx.removeValue(QStringLiteral("reserve_no"));
-    QVERIFY(ctx.value<QString>(QStringLiteral("reserve_no")).isEmpty());
+    ctx.removeValue(app::flowkeys::kReserveNo);
+    QVERIFY(ctx.value<QString>(app::flowkeys::kReserveNo).isEmpty());
 
     // clear() 只清 values：会话与令牌是这条流程的身份，跨状态必须保留。
     ctx.clear();
@@ -258,7 +258,8 @@ void OrderFlowTest::terminalHandlerRunsOncePerFailure()
     QCOMPARE(terminals, QList<app::OrderFlowState>{app::OrderFlowFailed});
 
     // 失败后迟到的回调再发 Failed 不应重复清理（否则统计会翻倍）。
-    flow.dispatch(app::OrderEvent::Failed, ctx);
+    // 终态没有 Failed 出边，dispatch 返回 Rejected 而不是 Accepted。
+    QCOMPARE(flow.dispatch(app::OrderEvent::Failed, ctx), app::DispatchResult::Rejected);
     QCOMPARE(terminals.size(), 1);
 
     // 新的一轮失败要再清理一次。
@@ -281,7 +282,7 @@ void OrderFlowTest::terminalHandlerCoversCancel()
     QCOMPARE(terminals, QList<app::CandidateFlowState>{app::CandidateFlowCancelled});
 
     // 取消之后到达的失败事件不再清理。
-    flow.dispatch(app::CandidateEvent::Failed, ctx);
+    QCOMPARE(flow.dispatch(app::CandidateEvent::Failed, ctx), app::DispatchResult::Rejected);
     QCOMPARE(terminals.size(), 1);
 
     // 成功的终态不触发清理钩子。

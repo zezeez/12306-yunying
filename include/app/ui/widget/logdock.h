@@ -1,0 +1,46 @@
+#ifndef APP_UI_WIDGET_LOGDOCK_H
+#define APP_UI_WIDGET_LOGDOCK_H
+
+#include <QColor>
+#include <QWidget>
+#include <functional>
+
+namespace core { class LogBus; }
+
+class QDialog;
+class QTextBrowser;
+class LineChartView;
+
+// 日志区：运行日志、历史提交、时延曲线。
+// 只负责「把文本显示出来」，不知道购票/候补流程，也不反向依赖主窗口；
+// 是否需要同时写入历史记录由外部注入的谓词决定。
+class LogDock : public QWidget
+{
+    Q_OBJECT
+
+public:
+    explicit LogDock(QWidget *parent = nullptr);
+
+    // 带时间戳追加一条运行日志。
+    void appendLog(const QString &text);
+    // 带颜色追加（用于需要强调的提示）。
+    void appendColorLog(const QString &text, const QColor &color);
+
+    void updateLatency(int d);
+    void showHistoryDialog();
+
+    // 直接订阅日志总线（网络层与时间同步都往它里面 post），主窗口不再中转。
+    void wireLogBus(core::LogBus *bus);
+
+    // 抢票/候补流程运行期间，日志同时留一份到「历史提交」。
+    void setFlowBusyChecker(std::function<bool()> checker);
+
+private:
+    QTextBrowser *m_browser = nullptr;
+    QTextBrowser *m_historyBrowser = nullptr;
+    QDialog *m_historyDialog = nullptr;
+    LineChartView *m_latencyChart = nullptr;
+    std::function<bool()> m_isFlowBusy;
+};
+
+#endif // APP_UI_WIDGET_LOGDOCK_H

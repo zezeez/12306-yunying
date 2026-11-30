@@ -84,7 +84,7 @@ void PayClient::payNoCompleteOrder(const QString &sequenceNo, const QString &arr
     param.put(_("pay_flag"), _("pay"));
     param.put(_("arrive_time_str"), arriveTime.toUtf8().toPercentEncoding());
 
-    ConfigData *configData = &AppConfig::instance().data();
+    const AppConfig::ConfigSnapshot configData = AppConfig::instance().snapshot();
     if (!configData->paySetting.activePay) {
         owner.logMessage(_("当前没有开启主动唤起支付，请先在'设置->支付设置'中开启主动唤起支付并选择支付方式"));
         handlePayError();
@@ -270,7 +270,7 @@ void PayClient::payWebBusiness()
         _("00011001"),  // 中铁银通卡
         _("00000000")  // VISA国际卡
     };
-    ConfigData *configData = &AppConfig::instance().data();
+    const AppConfig::ConfigSnapshot configData = AppConfig::instance().snapshot();
     int payMethod = configData->paySetting.payMethod < bankId.size() ? configData->paySetting.payMethod : 0;
 
     param.put(_("tranData"), payForm[_("tranData")].toByteArray().toPercentEncoding());
@@ -370,7 +370,7 @@ void PayClient::cpayNoCompleteOrder(const QString &reserveNo)
 {
     QUrl url(_(CPAYNOCOMPLETEORDER));
     ReqParam param;
-    ConfigData *configData = &AppConfig::instance().data();
+    const AppConfig::ConfigSnapshot configData = AppConfig::instance().snapshot();
     if (!configData->paySetting.activePay) {
         owner.logMessage(_("当前没有开启主动唤起支付，请先在'设置->支付设置'中开启主动唤起支付并选择支付方式"));
         return;

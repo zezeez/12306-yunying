@@ -27,6 +27,8 @@ enum OrderFlowState {
 
 // dispatch() 的结果。调用方靠它区分「当前状态没有这条边」和「边上的动作失败、
 // 状态已经落到 Failed」：前者状态没动，后者终态钩子已经跑过，不要重复收尾。
+// 返回值带 [[nodiscard]]：丢弃它等于把「事件被忽略」和「动作失败」一起吞掉，
+// 生产代码统一经 OrderFlowImpl::applyOrderEvent/applyCandidateEvent 收口并记录。
 enum class DispatchResult {
     Rejected,     // 没有这条边（或事件是 None），状态未变
     Accepted,     // 状态已推进到目标
@@ -95,7 +97,7 @@ public:
     void reset();
 
     // 状态推进的唯一入口。事件决定落点，调用方不再传状态。
-    DispatchResult dispatch(OrderEvent event, FlowContext &context);
+    [[nodiscard]] DispatchResult dispatch(OrderEvent event, FlowContext &context);
 
     // 给转移表里已有的 (from, to) 边挂动作。
     bool setAction(OrderFlowState from, OrderFlowState to, const Action &action);
@@ -130,7 +132,7 @@ public:
     // 同 OrderFlow::reset()。
     void reset();
 
-    DispatchResult dispatch(CandidateEvent event, FlowContext &context);
+    [[nodiscard]] DispatchResult dispatch(CandidateEvent event, FlowContext &context);
 
     bool setAction(CandidateFlowState from, CandidateFlowState to, const Action &action);
 

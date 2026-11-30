@@ -68,7 +68,7 @@ app::CandidateEvent OrderFlowImpl::processDiffDateTicketReply(QNetworkReply *rep
     parseOptions.requireSecret = true;
     parseOptions.requireTrainCode = true;
     for (const QStringList &trainInfo : TrainInfoParser::parseList(resultList, parseOptions)) {
-        if (configData.candidateSetting.isCandidate) {
+        if (config().candidateSetting.isCandidate) {
             allTrain.push_back(trainInfo);
         }
     }
@@ -82,8 +82,8 @@ app::CandidateEvent OrderFlowImpl::processDiffDateTicketReply(QNetworkReply *rep
         selection.seatTypes = grabSelection.candidateSeatTypes;
         selection.passengers = QStringList(sd->candidateInfo.passengers.cbegin(),
                                             sd->candidateInfo.passengers.cend());
-        selection.grabSetting = configData.grabSetting;
-        selection.candidateSetting = configData.candidateSetting;
+        selection.grabSetting = config().grabSetting;
+        selection.candidateSetting = config().candidateSetting;
         selection.isTrainFrozen = [this](const QString &trainLabel) {
             return owner.query()->queryFrozenTrain(trainLabel);
         };
@@ -385,7 +385,7 @@ app::OrderEvent OrderFlowImpl::processGetQueueCountReply(QNetworkReply *reply)
                 mayFrozenCurrentTrain(_("实时余票为%1张，该车次余票不足，把%2加入冻结列表%3秒")
                                           .arg(totalRemain)
                                           .arg(sd->submitTicketInfo.trainCode)
-                                          .arg(configData.grabSetting.frozenSeconds));
+                                          .arg(config().grabSetting.frozenSeconds));
             }
         } else {
             disp.append(_(", 无座余票%1").arg(ticketList[1]));
@@ -399,7 +399,7 @@ app::OrderEvent OrderFlowImpl::processGetQueueCountReply(QNetworkReply *reply)
         owner.logMessage(_("目前排队人数已经超过余票张数, 无法下单！"));
         mayFrozenCurrentTrain(_("无法提交订单，该车次余票不足，把%1加入冻结列表%2秒")
                                   .arg(sd->submitTicketInfo.trainCode)
-                                  .arg(configData.grabSetting.frozenSeconds));
+                                  .arg(config().grabSetting.frozenSeconds));
         return app::OrderEvent::Failed;
     }
     int countT = data[_("countT")].toInt();
@@ -430,7 +430,7 @@ app::OrderEvent OrderFlowImpl::processConfirmSingleReply(QNetworkReply *reply)
         owner.logMessage(_("出票失败! 无法预订本次车票"));
         mayFrozenCurrentTrain(_("无法提交订单，未知错误，把%1加入冻结列表%2秒")
                                   .arg(sd->submitTicketInfo.trainCode)
-                                  .arg(configData.grabSetting.frozenSeconds));
+                                  .arg(config().grabSetting.frozenSeconds));
         return app::OrderEvent::Failed;
     }
     QVariantMap data = varMap[_("data")].toMap();
@@ -443,7 +443,7 @@ app::OrderEvent OrderFlowImpl::processConfirmSingleReply(QNetworkReply *reply)
         }
         mayFrozenCurrentTrain(_("无法提交订单，把%1加入冻结列表%2秒")
                                   .arg(sd->submitTicketInfo.trainCode)
-                                  .arg(configData.grabSetting.frozenSeconds));
+                                  .arg(config().grabSetting.frozenSeconds));
         return app::OrderEvent::Failed;
     }
     owner.logMessage(_("出票成功! 为避免订单超时取消，请您尽快完成支付"));
@@ -472,7 +472,7 @@ app::OrderEvent OrderFlowImpl::processConfirmSingleForQueueReply(QNetworkReply *
         owner.logMessage(_("出票失败! 无法预订本次车票"));
         mayFrozenCurrentTrain(_("无法提交订单，未知错误，把%1加入冻结列表%2秒")
                                   .arg(sd->submitTicketInfo.trainCode)
-                                  .arg(configData.grabSetting.frozenSeconds));
+                                  .arg(config().grabSetting.frozenSeconds));
         return app::OrderEvent::Failed;
     }
     QVariantMap data = varMap[_("data")].toMap();
@@ -482,7 +482,7 @@ app::OrderEvent OrderFlowImpl::processConfirmSingleForQueueReply(QNetworkReply *
         owner.logMessage(QStringLiteral("出票失败! 原因：%1").arg(errMsg));
         mayFrozenCurrentTrain(_("无法提交订单，把%1加入冻结列表%2秒")
                                   .arg(sd->submitTicketInfo.trainCode)
-                                  .arg(configData.grabSetting.frozenSeconds));
+                                  .arg(config().grabSetting.frozenSeconds));
         return app::OrderEvent::Failed;
     }
     bool isAsync = data[_("isAsync")].toBool();
@@ -549,7 +549,7 @@ app::OrderEvent OrderFlowImpl::processResultOrderForDcQueueReply(QNetworkReply *
                              _("出票失败! 原因：%1").arg(errMsg));
         mayFrozenCurrentTrain(_("无法提交订单，把%1加入冻结列表%2秒")
                                   .arg(sessionData.submitTicketInfo.trainCode)
-                                  .arg(configData.grabSetting.frozenSeconds));
+                                  .arg(config().grabSetting.frozenSeconds));
         return app::OrderEvent::Failed;
     }
     bool submitStatus = data[_("submitStatus")].toBool();
@@ -587,10 +587,11 @@ app::CandidateEvent OrderFlowImpl::processCheckFaceReply(QNetworkReply *reply)
         owner.logMessage(_("候补下单时遇到错误: ") + m);
         //qDebug() << m;
         if (m.startsWith(_("目前您已有待支付的候补订单"))) {
-            if (configData.candidateSetting.onlyCandidate) {
+            if (config().candidateSetting.onlyCandidate) {
                 return app::CandidateEvent::ExistingOrder;
             } else {
-                configData.candidateSetting.isCandidate = false;
+                // 退出候补模式牵动勾选项与用户配置，统一交给界面线程的
+                // closeCandidate 处理，网络线程不再直接写配置。
                 owner.events()->candidateDialogCloseRequested();
                 return app::CandidateEvent::Failed;
             }
@@ -675,7 +676,7 @@ app::CandidateEvent OrderFlowImpl::processPassengerInitApiReply(QNetworkReply *r
         owner.logMessage(_("服务器没有返回候补截止时间！"));
         return app::CandidateEvent::Failed;
     }
-    int endCandidateMinutes = configData.candidateSetting.selectedEndCandidateMinutes;
+    int endCandidateMinutes = candidateEndMinutes();
     QVector<int> t(jzdhDiffSelect.size(), 0);
     QVector<QString> m;
     QString disp = _("可选的候补截止时间为：");
@@ -714,8 +715,9 @@ app::CandidateEvent OrderFlowImpl::processPassengerInitApiReply(QNetworkReply *r
     if (s != -1) {
         m[s].truncate(m[s].length() - 1);
         owner.logMessage(_("已选择最接近的可用候补截止时间: %1").arg(m[s]));
-        configData.candidateSetting.selectedEndCandidateMinutes =
-            jzdhDiffSelect[s].toInt();
+        // 修正结果只落在本流程里，用户配置保持原样：原来的写法是网络线程
+        // 直接改 config，属于跨线程写。
+        candidateEndMinutesOverride = jzdhDiffSelect[s].toInt();
         return app::CandidateEvent::Succeeded;
     } else {
         owner.logMessage(_("无可选截止时间，候补流程提前结束！"));
@@ -761,17 +763,17 @@ app::CandidateEvent OrderFlowImpl::processGetCandidateQueueNumReply(QNetworkRepl
     QString extraDate;
     QString extraDate2;
     bool hasExtraDate = false;
-    QString curDate = configData.getUserConfig().tourDate;
-    if (configData.candidateSetting.extraCandidateDateEn) {
-        if (configData.candidateSetting.extraCandidateDate != curDate) {
-            extraDate = configData.candidateSetting.extraCandidateDate;
+    QString curDate = config().getUserConfig().tourDate;
+    if (config().candidateSetting.extraCandidateDateEn) {
+        if (config().candidateSetting.extraCandidateDate != curDate) {
+            extraDate = config().candidateSetting.extraCandidateDate;
             hasExtraDate = true;
         }
     }
-    if (configData.candidateSetting.extraCandidateDate2En) {
-        if (configData.candidateSetting.extraCandidateDate2 != curDate &&
-            configData.candidateSetting.extraCandidateDate2 != configData.candidateSetting.extraCandidateDate) {
-            extraDate2 = configData.candidateSetting.extraCandidateDate2;
+    if (config().candidateSetting.extraCandidateDate2En) {
+        if (config().candidateSetting.extraCandidateDate2 != curDate &&
+            config().candidateSetting.extraCandidateDate2 != config().candidateSetting.extraCandidateDate) {
+            extraDate2 = config().candidateSetting.extraCandidateDate2;
             hasExtraDate = true;
         }
     }

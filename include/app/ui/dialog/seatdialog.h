@@ -16,10 +16,16 @@ public:
     ~SeatDialog();
     void showSeatType(int index);
     void updateSelectedTips();
+    // 当前已选座位数（各席别取最大值）。乘客数不归本对话框管。
+    int selectedSeatCount() const;
     void clearSelectedSeats();
     void clearSelectedBeds();
     QString getChoosedSeats(QChar seatType);
     int getChoosedBeds(enum BedPosition pos);
+
+signals:
+    // 已选座数变化：主窗口据此拼"已选 x/乘客数"并写标签。
+    void seatSelectionChanged();
 
 private:
     QVector<QPair<QChar, QVector<int>>> seatsVec;

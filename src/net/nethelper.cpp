@@ -28,7 +28,7 @@ NetHelper::NetHelper(QObject *parent) : QObject(parent), http_(*this)
     connect(keepLoginTimer, &QTimer::timeout, this, [this]() { loginClient->keepLogin(); });
     keepLoginTimer->setInterval(5 * 60 * 1000);
     orderFlowImpl = new OrderFlowImpl(*this);
-    queryTicketImpl = new QueryTicket(*this, sessionData_, AppConfig::instance().data());
+    queryTicketImpl = new QueryTicket(*this, sessionData_);
     loginClient = new LoginClient(*this);
     payClient = new PayClient(*this);
     supportClient = new SupportClient(*this);
@@ -42,6 +42,9 @@ void NetHelper::post(std::function<void()> fn)
         fn();
         return;
     }
+    // 投递前发布一份新快照：界面线程在此把活配置深拷贝成不可变对象，网络线程只读快照。
+    // 之后界面改的是活对象，两边不再共享同一份数据，跨线程读写同一对象的竞争消失。
+    AppConfig::instance().publish();
     QMetaObject::invokeMethod(this, std::move(fn), Qt::QueuedConnection);
 }
 

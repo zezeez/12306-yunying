@@ -11,14 +11,13 @@
 #include <QScreen>
 #include <QTimeZone>
 #include "app/ui/sysutil.h"
+#include "core/data/appdata.h"
 #include "net/nethelper.h"
 #include "net/query/queryticket.h"
 #include "net/loginclient.h"
 #include "net/supportclient.h"
 #include "version.h"
 
-
-MainWindow *w;
 
 int main(int argc, char *argv[])
 {
@@ -47,6 +46,10 @@ int main(int argc, char *argv[])
     QCoreApplication::setOrganizationDomain(_("op9.top"));
     QCoreApplication::setApplicationName(_("云映"));
 
+    // 配置在界面线程构造并发布首份快照：网络线程只读快照，
+    // 避免 AppConfig 的首次构造与读盘发生在网络线程。
+    AppConfig::instance().publish();
+
     // 网络栈整体在工作线程内构造：QNetworkAccessManager、CookieJar、各项 QTimer
     // 的线程亲和性都取构造线程，构造完再 moveToThread 会让它们留在界面线程。
     QThread netThread;
@@ -56,14 +59,15 @@ int main(int argc, char *argv[])
     netThread.start();
     NetHelper *nh = nullptr;
     QMetaObject::invokeMethod(&netContext, [&nh]() { nh = new NetHelper; }, Qt::BlockingQueuedConnection);
-    w = new MainWindow(nh);    w->setUp();
-    w->setWindowTitle(QObject::tr("云映 ") + QObject::tr(THISVERSION));
-    w->setWindowIcon(QIcon(_(":/icon/images/ticket.ico")));
+    MainWindow *mainWindow = new MainWindow(nh);
+    mainWindow->setUp();
+    mainWindow->setWindowTitle(QObject::tr("云映 ") + QObject::tr(THISVERSION));
+    mainWindow->setWindowIcon(QIcon(_(":/icon/images/ticket.ico")));
 
     QList<QScreen *> screen = QGuiApplication::screens();
     if (!screen.isEmpty()) {
         QRect rect = screen[0]->geometry();
-        w->move((rect.width() - w->width()) / 2, (rect.height() - w->height()) / 2);
+        mainWindow->move((rect.width() - mainWindow->width()) / 2, (rect.height() - mainWindow->height()) / 2);
     }
 
     splash->showMessage(QObject::tr("加载完成"),
@@ -78,10 +82,10 @@ int main(int argc, char *argv[])
         nh->query()->leftTicketInit();
     });
 #ifdef HAS_CDN
-    w->getCdn();
+    mainWindow->getCdn();
 #endif
-    w->syncTime();
-    w->show();
+    mainWindow->syncTime();
+    mainWindow->show();
 
     const int rc = a.exec();
     QMetaObject::invokeMethod(&netContext, [nh]() { delete nh; }, Qt::BlockingQueuedConnection);

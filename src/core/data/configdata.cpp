@@ -11,7 +11,17 @@ struct UserConfig &ConfigData::getUserConfig()
     return userConfig;
 }
 
+const struct UserConfig &ConfigData::getUserConfig() const
+{
+    return userConfig;
+}
+
 struct UserLoginInfo &ConfigData::getUserLoginInfo()
+{
+    return loginInfo;
+}
+
+const struct UserLoginInfo &ConfigData::getUserLoginInfo() const
 {
     return loginInfo;
 }
@@ -31,25 +41,9 @@ struct GrabTicketSetting &ConfigData::getGrabTicketSetting()
     return grabSetting;
 }
 
-bool ConfigData::isTimeInRange(int hour, int minute) const
+const struct GrabTicketSetting &ConfigData::getGrabTicketSetting() const
 {
-    int beginHour = grabSetting.trainPrio.timeRange.beginHour;
-    int endHour = grabSetting.trainPrio.timeRange.endHour;
-    if (hour >= beginHour && hour <= endHour) {
-        int beginMinute = grabSetting.trainPrio.timeRange.beginMinute;
-        int endMinute = grabSetting.trainPrio.timeRange.endMinute;
-        if (hour == beginHour && hour == endHour) {
-            return minute >= beginMinute && minute <= endMinute;
-        } else if (hour == beginHour) {
-            return minute >= beginMinute;
-        } else if (hour == endHour) {
-            return minute <= endMinute;
-        } else {
-            return true;
-        }
-    } else {
-        return false;
-    }
+    return grabSetting;
 }
 
 void ConfigData::loadFromStore()

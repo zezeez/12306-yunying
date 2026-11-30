@@ -21,11 +21,23 @@ using namespace app;
 OrderFlowImpl::OrderFlowImpl(NetHelper &owner)
     : owner(owner),
       sessionData(owner.sessionData()),
-      configData(AppConfig::instance().data()),
       frozenTrain(owner.frozenTrain),
       queryLeftTicketUrl(owner.queryLeftTicketUrl)
 {
     configureOrderMachines();
+}
+
+const ConfigData &OrderFlowImpl::config() const
+{
+    return AppConfig::instance().snapshotRef();
+}
+
+int OrderFlowImpl::candidateEndMinutes() const
+{
+    // 流程内被服务端修正过的档位优先；没有修正时用用户配置。
+    return candidateEndMinutesOverride >= 0
+               ? candidateEndMinutesOverride
+               : config().candidateSetting.selectedEndCandidateMinutes;
 }
 
 OrderFlowImpl::~OrderFlowImpl()
@@ -149,12 +161,39 @@ void OrderFlowImpl::setSeatSelectionSnapshot(QChar seatType, const QString &seat
 
 app::DispatchResult OrderFlowImpl::applyOrderEvent(app::OrderEvent event)
 {
-    return orderFlow.dispatch(event, orderContext);
+    const app::DispatchResult result = orderFlow.dispatch(event, orderContext);
+    reportDispatchResult(_("购票"), static_cast<int>(event),
+                         event == app::OrderEvent::None, result);
+    return result;
 }
 
 app::DispatchResult OrderFlowImpl::applyCandidateEvent(app::CandidateEvent event)
 {
-    return candidateFlow.dispatch(event, candidateContext);
+    const app::DispatchResult result = candidateFlow.dispatch(event, candidateContext);
+    reportDispatchResult(_("候补"), static_cast<int>(event),
+                         event == app::CandidateEvent::None, result);
+    return result;
+}
+
+// 状态机把「事件没对应转移」和「边上的动作失败」都表达成返回值，但网络层原先 25 处
+// 调用全部丢弃它，于是被拒绝的事件只剩 core 里一条 qWarning。这里统一消费：
+// - Accepted：正常推进，不记日志；
+// - None 事件：本步不推进状态，dispatch 必然 Rejected，属正常，不记日志；
+// - Rejected：当前状态没有这条边。典型来源是迟到的回调（上一轮流程已结束）或界面
+//   重复触发，记一条日志便于和「请求真的失败」区分；
+// - ActionFailed：动作返回 false，状态机已按 err 边收尾（终态钩子已跑）；若该状态
+//   本来就没有 Failed 边，则状态未动。两种情况都不要在这里重复清理。
+void OrderFlowImpl::reportDispatchResult(const QString &domain, int event, bool isNone,
+                                         app::DispatchResult result)
+{
+    if (result == app::DispatchResult::Accepted || isNone) {
+        return;
+    }
+    if (result == app::DispatchResult::Rejected) {
+        owner.logMessage(_("%1流程忽略了事件 %2：当前状态没有对应转移").arg(domain).arg(event));
+        return;
+    }
+    owner.logMessage(_("%1流程的事件 %2 执行动作失败，已按失败处理").arg(domain).arg(event));
 }
 
 bool OrderFlowImpl::isOrderFlow(app::OrderFlowState state) const
@@ -226,7 +265,12 @@ void OrderFlowImpl::checkUser()
 void OrderFlowImpl::handleError()
 {
     // 清理由状态机的终态钩子统一做，这里只负责把状态推到 Failed。
+    // 两个流程各自持有状态：登录失效时如果只推订单流，候补流会停在排队/确认中间态，
+    // 之后的回调继续按旧状态推进，界面上看起来“候补还在跑”。
     applyOrderEvent(app::OrderEvent::Failed);
+    if (candidateFlow.isActive()) {
+        applyCandidateEvent(app::CandidateEvent::Failed);
+    }
 }
 
 void OrderFlowImpl::onOrderFlowTerminal(app::OrderFlowState state)
@@ -260,12 +304,12 @@ bool OrderFlowImpl::completeOrderSuccess()
                                             sd->submitTicketInfo.fromTime, sd->submitTicketInfo.toTime,
                                             sd->submitTicketInfo.travelTime, seatDesc));
     owner.events()->grabToggleRequested();
-    if (configData.generalSetting.playMusic) {
+    if (config().generalSetting.playMusic) {
         owner.events()->musicToggleRequested();
     }
 
     // 调用支付
-    if (configData.paySetting.activePay) {
+    if (config().paySetting.activePay) {
         owner.pay()->getMyPublicIp();
         owner.pay()->payCheckNew();
     } else {
@@ -311,7 +355,7 @@ void OrderFlowImpl::candidateEntry(const struct CandidateDateInfo &dInfo)
         if (!anySeatType) {
             return;
         }
-        candidateContext.setValue(_("candidateDate"), QVariant::fromValue(dInfo));
+        candidateContext.setValue(flowkeys::kCandidateDate, QVariant::fromValue(dInfo));
         applyCandidateEvent(app::CandidateEvent::Begin);
     } else {
         for (auto &d : sd->candidateInfo.diffDateTrain) {
@@ -333,7 +377,7 @@ bool OrderFlowImpl::prepareCandidateSuccess(const QString &reserve_no)
     if (reserve_no.isEmpty()) {
         return false;
     }
-    candidateContext.setValue(_("reserve_no"), reserve_no);
+    candidateContext.setValue(flowkeys::kReserveNo, reserve_no);
     return true;
 }
 
@@ -345,10 +389,10 @@ bool OrderFlowImpl::completeExistingCandidateSuccess()
 
 bool OrderFlowImpl::completeCandidateSuccess()
 {
-    const QString reserve_no = candidateContext.value<QString>(_("reserve_no"));
+    const QString reserve_no = candidateContext.value<QString>(flowkeys::kReserveNo);
     SessionData *sd = &this->sessionData;
     QString msg;
-    if (configData.paySetting.activePay) {
+    if (config().paySetting.activePay) {
         msg = _("候补订单提交成功，候补订单号：%1").arg(reserve_no);
     } else {
         msg = _("候补订单提交成功，候补订单号：%1，为避免订单超时取消，请您尽快完成支付").arg(reserve_no);
@@ -363,17 +407,17 @@ bool OrderFlowImpl::completeCandidateSuccess()
     sd->candidateInfo.allSeatType.clear();
     owner.events()->wxNotifyRequested(msg);
 
-    if (configData.candidateSetting.onlyCandidate) {
+    if (config().candidateSetting.onlyCandidate) {
         owner.events()->grabToggleRequested();
-        if (configData.generalSetting.playMusic) {
+        if (config().generalSetting.playMusic) {
             owner.events()->musicToggleRequested();
         }
     } else {
-        configData.candidateSetting.isCandidate = false;
+        // 与 replies 里同理：退出候补模式的界面状态归界面线程。
         owner.events()->candidateDialogCloseRequested();
     }
     // 支付
-    if (configData.paySetting.activePay) {
+    if (config().paySetting.activePay) {
         owner.pay()->getMyPublicIp();
         owner.pay()->cpayOrderInit();
     } else {

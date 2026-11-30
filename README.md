@@ -4,7 +4,7 @@
 
 ![](https://img.shields.io/badge/GPL-v3-blue.svg)
 ![](https://img.shields.io/badge/Qt-6.0.0-blue.svg)
-![](https://img.shields.io/badge/C++-11-deeppink.svg)
+![](https://img.shields.io/badge/C++-17-deeppink.svg)
 ![](https://img.shields.io/badge/12306-App-red.svg)
 
 ![](https://img.shields.io/badge/-Windows-blue?logo=windows)

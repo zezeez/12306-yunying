@@ -1,0 +1,63 @@
+#ifndef APP_UI_SELECTIONPANEL_H
+#define APP_UI_SELECTIONPANEL_H
+
+#include <QObject>
+#include <QList>
+#include <QSet>
+#include <QStringList>
+
+class NetHelper;
+class QLabel;
+class QWidget;
+
+class SelectionModel;
+class PassengerDialog;
+class TrainNoDialog;
+class SeatTypeDialog;
+class SeatDialog;
+
+// 乘车人/车次/席别/座位这一个“选择区”的容器：
+// 四个对话框、四个「已选 x/y」标签、选择结果与“变化后推给网络线程”的联动都归它。
+// 主窗口只负责把它放进布局，不再持有这些控件。
+class SelectionPanel : public QObject
+{
+    Q_OBJECT
+public:
+    explicit SelectionPanel(NetHelper *net, QWidget *dialogParent, QObject *parent = nullptr);
+
+    QWidget *widget() const { return m_widget; }
+    SelectionModel *selection() const;
+
+    // 只读选择结果：布局与查询/抢票逻辑从这里取，不再反向问对话框。
+    const QStringList &passengers() const;
+    const QList<QString> &seatTypes() const;
+    const QList<QString> &trainList() const;
+    const QSet<QString> &trainSet() const;
+
+    PassengerDialog *passengerDialog() const;
+    TrainNoDialog *trainNoDialog() const;
+    SeatTypeDialog *seatTypeDialog() const;
+    SeatDialog *seatDialog() const;
+
+    void setUp();
+
+private slots:
+    void refreshSeatTips();
+    void pushSelectedPassengersToNet();
+
+private:
+    NetHelper *m_net;
+    QWidget *m_widget = nullptr;
+    SelectionModel *m_selectionModel = nullptr;
+    PassengerDialog *m_passengerDialog = nullptr;
+    TrainNoDialog *m_trainNoDialog = nullptr;
+    SeatTypeDialog *m_seatTypeDialog = nullptr;
+    SeatDialog *m_seatDialog = nullptr;
+    QLabel *m_passengerTips = nullptr;
+    QLabel *m_trainTips = nullptr;
+    QLabel *m_seatTypeTips = nullptr;
+    QLabel *m_seatTips = nullptr;
+    bool m_passengerPushPending = false;
+};
+
+#endif // APP_UI_SELECTIONPANEL_H

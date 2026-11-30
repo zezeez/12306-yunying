@@ -5,6 +5,8 @@
 void core::RequestParams::put(const QString &key, const QString &value)
 {
     data.append(_("%1=%2&").arg(key, value));
+    // 追加新参数后需要重新收尾。
+    finished = false;
 }
 
 const QString &core::RequestParams::get() const
@@ -14,8 +16,14 @@ const QString &core::RequestParams::get() const
 
 void core::RequestParams::finish()
 {
-    if (data.length()) {
-        data.truncate(data.length() - 1);
+    // 幂等：重复调用只截掉一次分隔符。旧实现每次无条件砍一个字符，
+    // 第二次调用会把最后一个参数的值吃掉（a=1&b=2 → a=1&b=）。
+    if (finished) {
+        return;
+    }
+    finished = true;
+    if (data.endsWith(QLatin1Char('&'))) {
+        data.chop(1);
     }
 }
 

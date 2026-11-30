@@ -21,15 +21,13 @@
 #include <QTimer>
 #include <QFileDialog>
 #include <QJsonDocument>
-#include "app/ui/mainwindow.h"
 #include "net/nethelper.h"
 #include "net/supportclient.h"
+#include "net/netevents.h"
 #include "lib/sm4/include/sm4.h"
 #include "12306.h"
 #include "app/ui/widget/completeedit.h"
 
-
-extern MainWindow *w;
 
 SettingDialog::SettingDialog(NetHelper *nh, QWidget *parent) :
     QDialog(parent), nh(nh)
@@ -54,12 +52,33 @@ void SettingDialog::commonSetting(QTabWidget *tab)
     QCheckBox *cbGTrain = new QCheckBox(tr("G-高铁"));
     QCheckBox *cbDTrain = new QCheckBox(tr("D-动车"));
     QCheckBox *cbCTrain = new QCheckBox(tr("C-城际"));
-    QCheckBox *cbZTrain = new QCheckBox(tr("Z-直达"));
+    QCheckBox *cbZTrain = new QCheckBox(tr("Z-直快"));
     QCheckBox *cbTTrain = new QCheckBox(tr("T-特快"));
-    QCheckBox *cbKTrain = new QCheckBox(tr("K-普快"));
+    QCheckBox *cbKTrain = new QCheckBox(tr("K-快速"));
     QCheckBox *cbOTrain = new QCheckBox(tr("其他"));
+    // 新版车次编排新增的字头：X（350 以上）、S（市郊）、N（140 快速）、V（120 普速）、Y（旅游）。
+    QCheckBox *cbXTrain = new QCheckBox(tr("X-新时速"));
+    QCheckBox *cbSTrain = new QCheckBox(tr("S-市郊"));
+    QCheckBox *cbNTrain = new QCheckBox(tr("N-快速"));
+    QCheckBox *cbVTrain = new QCheckBox(tr("V-普速"));
+    QCheckBox *cbYTrain = new QCheckBox(tr("Y-旅游"));
     connect(cbOTrain, &QCheckBox::stateChanged, this, [=](int state) {
         trainTypeShowVec['O'] = state;
+    });
+    connect(cbXTrain, &QCheckBox::stateChanged, this, [=](int state) {
+        trainTypeShowVec['X'] = state;
+    });
+    connect(cbSTrain, &QCheckBox::stateChanged, this, [=](int state) {
+        trainTypeShowVec['S'] = state;
+    });
+    connect(cbNTrain, &QCheckBox::stateChanged, this, [=](int state) {
+        trainTypeShowVec['N'] = state;
+    });
+    connect(cbVTrain, &QCheckBox::stateChanged, this, [=](int state) {
+        trainTypeShowVec['V'] = state;
+    });
+    connect(cbYTrain, &QCheckBox::stateChanged, this, [=](int state) {
+        trainTypeShowVec['Y'] = state;
     });
     connect(cbKTrain, &QCheckBox::stateChanged, this, [=](int state) {
         trainTypeShowVec['K'] = state;
@@ -99,6 +118,11 @@ void SettingDialog::commonSetting(QTabWidget *tab)
         cbTTrain->setChecked(state);
         cbKTrain->setChecked(state);
         cbOTrain->setChecked(state);
+        cbXTrain->setChecked(state);
+        cbSTrain->setChecked(state);
+        cbNTrain->setChecked(state);
+        cbVTrain->setChecked(state);
+        cbYTrain->setChecked(state);
     });
     cbAll->setChecked(true);
     hLayout->addWidget(cbAll);
@@ -115,8 +139,18 @@ void SettingDialog::commonSetting(QTabWidget *tab)
     hLayout->setSpacing(10);
     //hLayout->setMargin(5);
     hLayout->addStretch(1);
-
     vlayout1->addLayout(hLayout);
+
+    // 新增字头单独一行，避免十几个复选框挤在同一行。
+    QHBoxLayout *hLayout2 = new QHBoxLayout;
+    hLayout2->addWidget(cbXTrain);
+    hLayout2->addWidget(cbSTrain);
+    hLayout2->addWidget(cbNTrain);
+    hLayout2->addWidget(cbVTrain);
+    hLayout2->addWidget(cbYTrain);
+    hLayout2->setSpacing(10);
+    hLayout2->addStretch(1);
+    vlayout1->addLayout(hLayout2);
     QLabel *label = new QLabel(tr("出发时间: "));
     QSpinBox *sbTime = new QSpinBox;
     sbTime->setMinimum(0);
@@ -196,12 +230,12 @@ void SettingDialog::commonSetting(QTabWidget *tab)
     QString text = setting.value(core::kSettingTimeServer, _("ntp1.nim.ac.cn")).value<QString>();
     timeServerCb->setCurrentText(text);
     configData->generalSetting.timeServer = text;
-    connect(timeServerCb, &QComboBox::currentTextChanged, this, [](QString text) {
+    connect(timeServerCb, &QComboBox::currentTextChanged, this, [this](QString text) {
         ConfigData *configData = &AppConfig::instance().data();
         configData->generalSetting.timeServer = text;
         core::ConfigStore setting;
         setting.setValue(core::kSettingTimeServer, text);
-        w->syncTime();
+        emit timeSyncRequested();
     });
 
     QGroupBox *groupBox = new QGroupBox;
@@ -863,6 +897,13 @@ void SettingDialog::candidateSetting(QTabWidget *tab)
     tab->addTab(widget, tr("候补设置"));
 }
 
+void SettingDialog::log(const QString &message)
+{
+    if (nh) {
+        nh->logBus()->post(message);
+    }
+}
+
 void SettingDialog::sendMailWork(const QString &mailMsg)
 {
     ConfigData *configData = &AppConfig::instance().data();
@@ -874,11 +915,11 @@ void SettingDialog::sendMailWork(const QString &mailMsg)
         connect(smtpEmail, &SmtpEmail::mailStateNotify, this, [this] (enum MAILSTATE state, QString error, QString errorDetail) {
             if (state == EMAILSUCCESS) {
                 emailTestMsgLa->setText(_("邮件通知发送成功"));
-                w->formatOutput(_("邮件通知发送成功"));
+                log(_("邮件通知发送成功"));
             } else {
                 emailTestMsgLa->setText(_("邮件通知发送失败，错误详情%1").arg(error));
                 if (!errorDetail.isEmpty()) {
-                    w->formatOutput(errorDetail);
+                    log(errorDetail);
                 }
             }
 
@@ -933,19 +974,19 @@ void SettingDialog::sendMail(const QString &mailMsg)
         return;
     }
     if (configData->notifySetting.emailNotify.senderEmailAddress.isEmpty()) {
-        w->formatOutput(_("发件人未填写，请先填写发件人"));
+        log(_("发件人未填写，请先填写发件人"));
         return;
     }
     if (configData->notifySetting.emailNotify.authCode.isEmpty()) {
-        w->formatOutput(_("授权码未填写，请先填写授权码"));
+        log(_("授权码未填写，请先填写授权码"));
         return;
     }
     if (configData->notifySetting.emailNotify.receiverEmailAddress.isEmpty()) {
-        w->formatOutput(_("收件人未填写，请先填写收件人"));
+        log(_("收件人未填写，请先填写收件人"));
         return;
     }
     if (configData->notifySetting.emailNotify.emailServer.isEmpty()) {
-        w->formatOutput(_("smtp域名未填写，请先填写smtp域名"));
+        log(_("smtp域名未填写，请先填写smtp域名"));
         return;
     }
     sendMailWork(mailMsg);
@@ -1275,7 +1316,7 @@ void SettingDialog::sendWxNotifyReply(QVariantMap &varMap)
     int errNum = data[_("errno")].toInt();
     if (errNum != 0) {
         QString errStr = data[_("error")].toString();
-        w->formatOutput(_("消息发送失败：") + errStr);
+        log(_("消息发送失败：") + errStr);
         wxNotifyLabel->setText(_("消息发送失败：") + errStr);
         return;
     }
@@ -1314,7 +1355,7 @@ void SettingDialog::queryWxNotifyStatusReply(QVariantMap &varMap)
     int errNum = data[_("errno")].toInt();
     if (errNum != 0) {
         QString errStr = data[_("error")].toString();
-        w->formatOutput(_("消息发送失败：") + errStr);
+        log(_("消息发送失败：") + errStr);
         wxNotifyLabel->setText(_("消息发送失败：") + errStr);
         return;
     }
@@ -1323,7 +1364,7 @@ void SettingDialog::queryWxNotifyStatusReply(QVariantMap &varMap)
         QJsonParseError error;
         QJsonDocument doc = QJsonDocument::fromJson(wxStatus, &error);
         if (error.error != QJsonParseError::NoError || doc.isNull()) {
-            w->formatOutput(_("无法获取发送状态：无效数据"));
+            log(_("无法获取发送状态：无效数据"));
             wxNotifyLabel->setText(_("无法获取发送状态：无效数据"));
             return;
         } else {
@@ -1332,14 +1373,14 @@ void SettingDialog::queryWxNotifyStatusReply(QVariantMap &varMap)
             if (errCode != 0) {
                 QString errMsg = wxData[_("errmsg")].toString();
                 if (!errMsg.isEmpty()) {
-                    w->formatOutput(errMsg);
+                    log(errMsg);
                     wxNotifyLabel->setText(errMsg);
                 } else {
-                    w->formatOutput(_("无法获取发送状态：未知错误"));
+                    log(_("无法获取发送状态：未知错误"));
                     wxNotifyLabel->setText(_("无法获取发送状态：未知错误"));
                 }
             } else {
-                w->formatOutput(_("微信通知消息发送成功"));
+                log(_("微信通知消息发送成功"));
                 wxNotifyLabel->setText(_("微信通知消息发送成功"));
             }
         }
@@ -1564,4 +1605,23 @@ bool SettingDialog::setQueryTicketMode(enum GRABTICKETMODEE mode)
         break;
     }
     return true;
+}
+
+// 邮件/微信通知与候补结束这几类与设置页相关的网络事件由设置页自己订阅。
+void SettingDialog::wireNetEvents()
+{
+    connect(nh->events(), &NetEvents::mailRequested, this, &SettingDialog::sendMail, Qt::QueuedConnection);
+    connect(nh->events(), &NetEvents::wxNotifyRequested, this, &SettingDialog::sendWxNotify, Qt::QueuedConnection);
+    connect(nh->events(), &NetEvents::candidateDialogCloseRequested, this,
+            &SettingDialog::closeCandidate, Qt::QueuedConnection);
+
+    SupportClient *support = nh->support();
+    connect(support, &SupportClient::wxNotifyReplyReceived, this, [this](const QVariantMap &data) {
+        QVariantMap copy = data;
+        sendWxNotifyReply(copy);
+    }, Qt::QueuedConnection);
+    connect(support, &SupportClient::wxNotifyStatusReceived, this, [this](const QVariantMap &data) {
+        QVariantMap copy = data;
+        queryWxNotifyStatusReply(copy);
+    }, Qt::QueuedConnection);
 }

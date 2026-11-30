@@ -196,3 +196,21 @@ void SellTimeQueryDialog::setCompleter(InputCompleter *ic)
 {
     queryStaLe->setCompleter(ic);
 }
+
+// 起售时间、缓存起售时间与临客查询的返回都在本对话框内消化。
+void SellTimeQueryDialog::wireNetEvents()
+{
+    QueryTicket *query = nh->query();
+    connect(query, &QueryTicket::saleTimeDataReceived, this, [this](const QVariantMap &data) {
+        QVariantMap copy = data;
+        queryScNameReply(copy);
+    }, Qt::QueuedConnection);
+    connect(query, &QueryTicket::allSaleTimeDataReceived, this, [this](const QVariantMap &data) {
+        QVariantMap copy = data;
+        queryAllCacheSaleTimeReply(copy);
+    }, Qt::QueuedConnection);
+    connect(query, &QueryTicket::lcTimeDataReceived, this, [this](const QVariantMap &data) {
+        QVariantMap copy = data;
+        queryLcTimeReply(copy);
+    }, Qt::QueuedConnection);
+}

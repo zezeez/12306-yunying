@@ -4,6 +4,7 @@
 #include "core/domain/literals.h"
 #include "core/data/appdata.h"
 #include "12306.h"
+#include "app/ui/selectionmodel.h"
 #include <QWidget>
 #include <QListWidget>
 #include <QLabel>
@@ -12,15 +13,12 @@
 #include <QRadioButton>
 #include <QButtonGroup>
 #include <QTimer>
-#include "app/ui/mainwindow.h"
 #include <QPainter>
 
-
-extern MainWindow *w;
-
-SeatTypeDialog::SeatTypeDialog(QWidget *parent) :
+SeatTypeDialog::SeatTypeDialog(SelectionModel *selection, QWidget *parent) :
     QDialog(parent)
 {
+    m_selection = selection;
     dListWidget = new DoubleListWidget;
 }
 
@@ -62,9 +60,10 @@ void SeatTypeDialog::setUp()
     }
     QString tips = tr("已选%1/%2").arg(dListWidget->rightListCount())
                                  .arg(dListWidget->leftListCount() + dListWidget->rightListCount());
-    w->selectedSeatTypeTipsLabel->setText(tips);
+    emit selectedTipsChanged(tips);
 
     connect(dListWidget, &DoubleListWidget::listCountChanged, this, &SeatTypeDialog::updateSelectedTips);
+    syncSelection();
 
 #if 0
     QImage *image = new QImage(32, 32, QImage::Format_RGB32);
@@ -184,22 +183,24 @@ void SeatTypeDialog::setUp()
 void SeatTypeDialog::updateSelectedTips(int leftCount, int rightCount)
 {
     QString tips = tr("已选%1/%2").arg(rightCount).arg(leftCount + rightCount);
-    w->selectedSeatTypeTipsLabel->setText(tips);
-    core::ConfigStore setting;
-    setting.setValue(core::kSeatTypeSelectedSeatType, getSelectedSeatType().toList());
+    emit selectedTipsChanged(tips);
+    syncSelection();
+    if (m_selection) {
+        core::ConfigStore setting;
+        setting.setValue(core::kSeatTypeSelectedSeatType, m_selection->seatTypes().toList());
+    }
 }
 
-const QList<QString> &SeatTypeDialog::getSelectedSeatType() const
+void SeatTypeDialog::syncSelection()
 {
-    static QList<QString> seatTypeList;
-    const QStringList &slist = dListWidget->rightListContent();
-    seatTypeList.clear();
-    seatTypeList.resize(slist.size());
-    for (int i = 0; i < slist.size(); i++) {
-        seatTypeList[i] = slist[i];
+    if (!m_selection) {
+        return;
     }
-
-    return seatTypeList;
+    QList<QString> types;
+    for (const QString &item : dListWidget->rightListContent()) {
+        types.append(item);
+    }
+    m_selection->setSeatTypes(types);
 }
 
 void SeatTypeDialog::enterGrabTicketMode()

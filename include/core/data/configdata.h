@@ -12,10 +12,13 @@ public:
 
     struct UserConfig &getUserConfig();
     struct UserLoginInfo &getUserLoginInfo();
+    // 只读重载：网络线程拿到的是 const 快照，只能走这两个版本。
+    const struct UserConfig &getUserConfig() const;
+    const struct UserLoginInfo &getUserLoginInfo() const;
     void setUserLoginName(QString name);
     void setUserLoginPaswd(QString passwd);
     struct GrabTicketSetting &getGrabTicketSetting();
-    bool isTimeInRange(int hour, int minute) const;
+    const struct GrabTicketSetting &getGrabTicketSetting() const;
 
     struct UserConfig userConfig;
     struct UserLoginInfo loginInfo;

@@ -15,6 +15,8 @@ public:
     explicit SellTimeQueryDialog(NetHelper *nh, QWidget *parent = nullptr);
     ~SellTimeQueryDialog();
     void setup();
+    // 起售时间/缓存/临客查询的返回在本对话框内接线。
+    void wireNetEvents();
     QString getInputStaCode();
     void queryScName();
     void queryScNameReply(QVariantMap &varMap);

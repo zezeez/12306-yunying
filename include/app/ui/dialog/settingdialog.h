@@ -19,6 +19,8 @@ public:
     explicit SettingDialog(NetHelper *nh, QWidget *parent = nullptr);
     NetHelper *nh = nullptr;
     ~SettingDialog();
+    // 邮件/微信通知/候补结束这几类网络事件由设置页自己订阅。
+    void wireNetEvents();
     void commonSetting(QTabWidget *tab);
     void grabTicketSetting(QTabWidget *tab);
     void setUp();
@@ -41,6 +43,12 @@ public:
     void queryWxNotifyStatus();
     void queryWxNotifyStatusReply(QVariantMap &varMap);
     void paySetting(QTabWidget *tab);
+    // 日志走 LogBus，与 net 层同一条通道，不再经 MainWindow 转发。
+    void log(const QString &message);
+
+signals:
+    // 时间服务器变更后请求主窗口重新对时（应用级动作，不归设置页做）。
+    void timeSyncRequested();
 
 public:
     QVector<bool> trainTypeShowVec;

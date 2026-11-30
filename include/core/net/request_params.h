@@ -15,6 +15,7 @@ public:
 
 private:
     QString data;
+    bool finished = false;
 };
 
 }

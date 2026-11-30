@@ -1,5 +1,5 @@
-#ifndef CORE_ORDERFLOW_IMPL_ORDERFLOWIMPL_H
-#define CORE_ORDERFLOW_IMPL_ORDERFLOWIMPL_H
+#ifndef NET_ORDERFLOW_ORDERFLOWIMPL_H
+#define NET_ORDERFLOW_ORDERFLOWIMPL_H
 
 #include "net/nethelper.h"
 
@@ -25,7 +25,7 @@ public:
     const QVector<QChar> &allSeatTypes() const;
     // 分析过程中发现的新座别：由订单流追加到候选信息，界面只发请求。
     void addCandidateSeatType(QChar code);
-    // 登录失效时由会话域调用：把正在跑的订单流拉回 Idle。
+    // 登录失效时由会话域调用：把正在跑的两个流程（订单/候补）都推到 Failed。
     void handleError();
     void candidateEntry(const struct CandidateDateInfo &dInfo);
 
@@ -54,8 +54,12 @@ private:
     // 免得再出现「谁负责删」的隐式约定。
     void stopAndDeleteOrderTimer();
     void stopAndDeleteCandidateTimer();
+    // 状态推进的唯一出口：dispatch 的返回值在这里被消费（见 reportDispatchResult），
+    // 调用方不需要（也不应该）再各自判断 DispatchResult。
     app::DispatchResult applyOrderEvent(app::OrderEvent event);
     app::DispatchResult applyCandidateEvent(app::CandidateEvent event);
+    void reportDispatchResult(const QString &domain, int event, bool isNone,
+                              app::DispatchResult result);
     bool isOrderFlow(app::OrderFlowState state) const;
     bool isCandidateFlow(app::CandidateFlowState state) const;
     void queryDiffDateTicket(const QString &date);
@@ -127,7 +131,11 @@ private:
 
     NetHelper &owner;
     SessionData &sessionData;
-    ConfigData &configData;
+    // 配置只读：网络线程不碰界面线程的活配置对象，每次读取取当前已发布的快照。
+    const ConfigData &config() const;
+    // 候补截止时间：服务端只提供有限的档位，流程里会被修正到最接近的一档。
+    // 这个是运行期状态，改在流程内保存，不再回写用户配置。
+    int candidateEndMinutes() const;
     // 跨域协议状态仍由 NetHelper 拥有：登录与查票都会改写 queryLeftTicketUrl，
     // 冻结车次在查票与下单两侧共用。
     FrozenTrain &frozenTrain;
@@ -141,6 +149,8 @@ private:
     QTimer *queryOrderTimer = nullptr;
     QTimer *queryCandidateTimer = nullptr;
     int orderWaitTime = 0;
+    // 服务端候补截止时间档位的就近修正结果；-1 表示沿用用户配置。
+    int candidateEndMinutesOverride = -1;
     int nextRequestOrderStatusTime = 0;
     QVariantMap waitOrderInfo;
     QString chooseSeat;
@@ -152,4 +162,4 @@ private:
     app::FlowContext candidateContext;
 };
 
-#endif // CORE_ORDERFLOW_IMPL_ORDERFLOWIMPL_H
+#endif // NET_ORDERFLOW_ORDERFLOWIMPL_H

@@ -4,6 +4,7 @@
 #include "core/domain/train_description.h"
 #include "core/domain/literals.h"
 #include "core/data/appdata.h"
+#include "app/ui/selectionmodel.h"
 #include <QWidget>
 #include <QListWidget>
 #include <QLabel>
@@ -14,14 +15,10 @@
 #include <QButtonGroup>
 #include <QGroupBox>
 #include <QTimeEdit>
-#include "app/ui/mainwindow.h"
-
-
-extern MainWindow *w;
-
-TrainNoDialog::TrainNoDialog(QWidget *parent) :
+TrainNoDialog::TrainNoDialog(SelectionModel *selection, QWidget *parent) :
     QDialog(parent)
 {
+    m_selection = selection;
     dListWidget = new DoubleListWidget;
 }
 
@@ -252,20 +249,15 @@ void TrainNoDialog::setUp()
 
     setLayout(outvLayout);
     setWindowTitle(tr("选择车次"));
+    syncSelection();
 }
 
 void TrainNoDialog::updateSelectedTips(int leftCount, int rightCount)
 {
     QString tips = tr("已选%1/%2").arg(rightCount).arg(leftCount + rightCount);
-    QStringList part;
 
-    w->selectedTrainTipsLabel->setText(tips);
-    selectedTrainSet.clear();
-    const QStringList &trainList = dListWidget->rightListContent();
-    for (const QString &train : trainList) {
-        part = train.split(' ');
-        selectedTrainSet.insert(part[0] + ' ' + part[1] + ' ' + part[2]);
-    }
+    emit selectedTipsChanged(tips);
+    syncSelection();
 }
 
 bool TrainNoDialog::hasTrain(const QString &trainInfo)
@@ -296,7 +288,6 @@ void TrainNoDialog::addSelectedTrain(const QString &trainInfo)
         if (!dListWidget->moveLeftItemToRight(trainInfo + ' ', Qt::MatchStartsWith)) {
             dListWidget->moveLeftItemToRight(core::trainLabelMatchPrefix(trainInfo), Qt::MatchStartsWith);
         }
-        selectedTrainSet.insert(trainInfo);
     }
 }
 
@@ -306,7 +297,6 @@ void TrainNoDialog::removeSelectedTrain(const QString &trainInfo)
         if (!dListWidget->moveRightItemToLeft(trainInfo + ' ', Qt::MatchStartsWith)) {
             dListWidget->moveRightItemToLeft(core::trainLabelMatchPrefix(trainInfo), Qt::MatchStartsWith);
         }
-        selectedTrainSet.remove(trainInfo);
     }
 }
 
@@ -327,32 +317,24 @@ void TrainNoDialog::clearUnSelectedTrain()
     trainNoMap.clear();
 }
 
-const QList<QString> &TrainNoDialog::getSelectedTrainList() const
+void TrainNoDialog::syncSelection()
 {
-    static QList<QString> trainNoList;
-    const QStringList &slist = dListWidget->rightListContent();
-    trainNoList.clear();
-    trainNoList.resize(slist.size());
-    int idx = 0;
-    for (int i = 0; i < slist.size(); i++) {
-        const QString &s = slist[i];
-        int j, k;
-        for (j = 0, k = 0; j < s.size(); j++) {
-            if (s[j] == ' ')
-                k++;
-            if (k == 3)
-                break;
-        }
-        if (j < s.size()) {
-            trainNoList[idx++] = s.first(j);
-        }
+    if (!m_selection) {
+        return;
     }
-    return trainNoList;
-}
-
-const QSet<QString> &TrainNoDialog::getSelectedTrainSet() const
-{
-    return selectedTrainSet;
+    // 列表项是带时刻的完整描述，选择模型只存前三个字段（车次、始发、终到）。
+    QList<QString> list;
+    QSet<QString> set;
+    for (const QString &item : dListWidget->rightListContent()) {
+        const QStringList part = item.split(' ');
+        if (part.size() < 3) {
+            continue;
+        }
+        const QString label = part[0] + ' ' + part[1] + ' ' + part[2];
+        list.append(label);
+        set.insert(label);
+    }
+    m_selection->setTrains(list, set);
 }
 
 const QSet<QString> &TrainNoDialog::getAllTrainSet() const

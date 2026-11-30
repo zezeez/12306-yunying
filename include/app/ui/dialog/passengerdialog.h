@@ -5,19 +5,18 @@
 #include "app/ui/widget/doublelistwidget.h"
 
 class NetHelper;
+class SelectionModel;
 
 class PassengerDialog : public QDialog
 {
     Q_OBJECT
 public:
     NetHelper *nh = nullptr;
-    explicit PassengerDialog(NetHelper *nh, QWidget *parent = nullptr);
+    explicit PassengerDialog(NetHelper *nh, SelectionModel *selection, QWidget *parent = nullptr);
     ~PassengerDialog();
     void setUp();
     void refreshPassengerInfo();
     void updateSelectedTips(int leftCount, int rightCount);
-    const QList<QString> &getSelectedPassenger() const;
-    void setSelectedPassenger();
     void setUnselectedPassenger();
     void addSelectedPassenger(const QString &passengerName);
     void addUnSelectedPassenger(const QString &passengerName);
@@ -29,9 +28,19 @@ public:
     void enterGrabTicketMode();
     void exitGrabTicketMode();
 
+signals:
+    // 选中变化只报"显示什么"，标签由主窗口写：对话框不再反向依赖 MainWindow。
+    void selectedTipsChanged(const QString &tips);
+
 public:
     DoubleListWidget *dListWidget;
     QPushButton *refreshPassengerPb;
+
+private:
+    // 列表变化时把结果写进选择模型；主窗口不再反向查询本对话框。
+    void syncSelection();
+
+    SelectionModel *m_selection = nullptr;
 };
 
 #endif // PASSENGERDIALOG_H

@@ -19,6 +19,8 @@ public:
     explicit LoginDialog(NetHelper *nh, QWidget *parent = nullptr);
     ~LoginDialog();
     void setUp();
+    // 登录客户端与界面之间的信号在本对话框内接线。
+    void wireNetEvents();
     void tabIndexChanged(int index);
     void qrCodeLabelClicked();
     void selectQrCodeTab();

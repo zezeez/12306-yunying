@@ -106,7 +106,7 @@ void Cdn::readyRead()
 
 void Cdn::addCdn(const QString &cdn)
 {
-    ConfigData *configData = &AppConfig::instance().data();
+    const AppConfig::ConfigSnapshot configData = AppConfig::instance().snapshot();
     if (configData->generalSetting.cdnEnable) {
         allCdn.append(cdn);
     }
@@ -114,7 +114,7 @@ void Cdn::addCdn(const QString &cdn)
 
 void Cdn::addCdns(const QStringList &cdnList)
 {
-    ConfigData *configData = &AppConfig::instance().data();
+    const AppConfig::ConfigSnapshot configData = AppConfig::instance().snapshot();
     if (configData->generalSetting.cdnEnable) {
         allCdn.append(cdnList);
     }
@@ -122,7 +122,7 @@ void Cdn::addCdns(const QStringList &cdnList)
 
 void Cdn::addAvaliableCdn(const QString &cdn)
 {
-    ConfigData *configData = &AppConfig::instance().data();
+    const AppConfig::ConfigSnapshot configData = AppConfig::instance().snapshot();
     if (configData->generalSetting.cdnEnable && !avaliableCdn.contains(cdn)) {
         avaliableCdn.append(cdn);
         emit availableCdnCountChanged(avaliableCdn.size());
@@ -161,7 +161,7 @@ void Cdn::startTest()
 
 void Cdn::setMainCdn(const QString &cdn)
 {
-    ConfigData *configData = &AppConfig::instance().data();
+    const AppConfig::ConfigSnapshot configData = AppConfig::instance().snapshot();
     if (configData->generalSetting.cdnEnable) {
         mainCdn = cdn;
         qDebug() << "main cdn: " << cdn;
@@ -175,7 +175,7 @@ void Cdn::removeMainCdn()
 
 QString Cdn::getMainCdn()
 {
-    ConfigData *configData = &AppConfig::instance().data();
+    const AppConfig::ConfigSnapshot configData = AppConfig::instance().snapshot();
     if (!configData->generalSetting.cdnEnable) {
         return "";
     }
@@ -184,7 +184,7 @@ QString Cdn::getMainCdn()
 
 QString Cdn::getNextCdn()
 {
-    ConfigData *configData = &AppConfig::instance().data();
+    const AppConfig::ConfigSnapshot configData = AppConfig::instance().snapshot();
     if (avaliableCdn.isEmpty() || !configData->generalSetting.cdnEnable) {
         return "";
     }
@@ -194,7 +194,7 @@ QString Cdn::getNextCdn()
 
 QString Cdn::getCurCdn()
 {
-    ConfigData *configData = &AppConfig::instance().data();
+    const AppConfig::ConfigSnapshot configData = AppConfig::instance().snapshot();
     if (avaliableCdn.isEmpty() || !configData->generalSetting.cdnEnable) {
         return "";
     }
@@ -203,7 +203,7 @@ QString Cdn::getCurCdn()
 
 QString Cdn::getRandomCdn()
 {
-    ConfigData *configData = &AppConfig::instance().data();
+    const AppConfig::ConfigSnapshot configData = AppConfig::instance().snapshot();
     if (avaliableCdn.isEmpty() || !configData->generalSetting.cdnEnable) {
         return "";
     }

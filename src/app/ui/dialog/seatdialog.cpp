@@ -4,12 +4,10 @@
 #include <QHBoxLayout>
 #include <QPushButton>
 #include <QTabWidget>
-#include "app/ui/mainwindow.h"
-#include "app/ui/dialog/passengerdialog.h"
-
+#include <QPixmap>
+#include <QLabel>
+#include <QComboBox>
 #define SEATTYPEMAX 5
-
-extern MainWindow *w;
 
 SeatDialog::SeatDialog(QWidget *parent) :
     QDialog(parent)
@@ -268,7 +266,7 @@ void SeatDialog::showSeatType(int index)
     }
 }
 
-void SeatDialog::updateSelectedTips()
+int SeatDialog::selectedSeatCount() const
 {
     int max = 0, t = 0;
     for (int i = 0; i < SEATTYPEMAX; i ++) {
@@ -278,8 +276,13 @@ void SeatDialog::updateSelectedTips()
         }
         max = t > max ? t : max;
     }
-    QString tips = tr("已选%1/%2").arg(max).arg(w->passengerDialog->getSelectedPassenger().size());
-    w->selectedSeatTipsLabel->setText(tips);
+    return max;
+}
+
+void SeatDialog::updateSelectedTips()
+{
+    // 只报告"选了几座"；"占乘客总数的几分之几"由 SelectionPanel::refreshSeatTips() 合成。
+    emit seatSelectionChanged();
 }
 
 void SeatDialog::clearSelectedSeats()
@@ -294,8 +297,7 @@ void SeatDialog::clearSelectedSeats()
     for (int i = 10; i < 50; i++) {
         seatSelected[i] = false;
     }
-    QString tips = tr("已选0/%1").arg(w->passengerDialog->getSelectedPassenger().size());
-    w->selectedSeatTipsLabel->setText(tips);
+    emit seatSelectionChanged();
 }
 
 void SeatDialog::clearSelectedBeds()

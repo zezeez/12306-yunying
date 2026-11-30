@@ -1,5 +1,5 @@
-#ifndef CORE_QUERY_QUERYTICKET_H
-#define CORE_QUERY_QUERYTICKET_H
+#ifndef NET_QUERY_QUERYTICKET_H
+#define NET_QUERY_QUERYTICKET_H
 
 #include <QObject>
 #include "net/nethelper.h"
@@ -33,7 +33,7 @@ public:
     bool queryFrozenTrain(const QString &trainDesc);
 
 private:
-    QueryTicket(NetHelper &owner, SessionData &sessionData, ConfigData &configData);
+    QueryTicket(NetHelper &owner, SessionData &sessionData);
 
     void leftTicketInitReply(QNetworkReply *reply);
     void queryTicketReply(QNetworkReply *reply);
@@ -46,7 +46,8 @@ private:
 
     NetHelper &owner;
     SessionData &sessionData;
-    ConfigData &configData;
+    // 配置只读：查票读的是当前已发布的快照，不持有界面线程的活对象。
+    const ConfigData &config() const;
 
 signals:
     void ticketDataReceived(const QVariantMap &data);
@@ -61,4 +62,4 @@ signals:
     void lcTimeDataReceived(const QVariantMap &data);
 };
 
-#endif // CORE_QUERY_QUERYTICKET_H
+#endif // NET_QUERY_QUERYTICKET_H

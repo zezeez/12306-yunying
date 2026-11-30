@@ -78,7 +78,7 @@ src/app/ui/             主窗口、各对话框与控件（ui/dialog、ui/widge
 src/app/ui/main.cpp     入口
 src/app/ui/sysutil.cpp  界面用的系统工具（含改系统时间）
 src/app/serverip.cpp    登录服务器 IP 探测
-src/app/upgrademanager.cpp 升级包下载（已知债务，见第 6 节）
+src/app/upgrademanager.cpp 升级包下载（已知债务，见第 7 节）
 lib/                    内置库（base64、dns、ntp、smtp、sm4、qt-notify）
 ```
 
@@ -132,7 +132,7 @@ Windows 用 `windeployqt`、macOS 用 `macdeployqt`、Linux 用 `linuxdeploy --p
 make check
 ```
 
-会依次构建并运行六套测试：
+会依次构建并运行七套测试：
 
 - `tests/parser`：车次信息解析。
 - `tests/orderflow`：状态机事件与转移、`FlowContext` 读写、`DispatchResult` 语义、
@@ -143,13 +143,58 @@ make check
   以及**完整性**——遍历 `configFields()` 的每个键，开启 `ConfigStore::setReadTrackingEnabled()`
   后跑一遍 `ConfigData::loadFromStore()`，断言每个键都被读过（白名单只列界面自己负责的
   `uiOwned` 键）。新增配置项忘了在 `loadFromStore()` 里读，这套测试会直接失败。
+- `tests/analysis`：车次/席别选择算法（`src/core/analysis/analysis.cpp`，占 core 源码 42%）。
+  43 个用例覆盖 `timeInRange` 边界、席别名/列号/提交码映射、五种席别优先级规则与它们的
+  先后顺序、车次选择（余票充足 / 按选中顺序 / 历时最短 / 发车时间）加 `preferG`/`preferD`/
+  时间段回退、`partialSubmit` 开与关、冻结车次回调、学生票票种转换、无座提交码回退、
+  提交串字段格式、`mayCandidate` 的收集与 `ECANDIDATESEATLIMIT` 限流。夹具复用
+  `tests/fixtures/ticket_normal.txt`（真实 56 字段记录）。测试不碰 GUI 与网络：全部输入经
+  `core::SelectionContext` 注入，日志用回调收集。
 - `tests/endpoints`：对 `src/net` 的源码做静态断言——`confirmSingle()` 必须用
   `CONFIRMSINGLE`、`confirmSingleForQueue()` 必须用 `CONFIRMSINGLEFORQUEUE`、重定向次数有上限。
   netlib 本身不参与单元测试（依赖 QtNetwork），这类「接错常量」的错只能靠源码级断言兜住。
 测试数据通过 `QFINDTESTDATA` 按源码位置查找，因此可在任意构建目录下运行。
 CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` 与分层校验。
 
-## 4. 不变量
+## 4. 线程模型
+
+进程里有两个线程，边界是硬性的：
+
+- **界面线程**：`QApplication`、全部 widget、`MainWindow`/`SettingDialog`，以及
+  `AppConfig::data()` 这个可写的「活配置」。只有这个线程读写活配置。
+- **网络线程**：`NetHelper` 和它持有的 `HttpTransport`、`OrderFlowImpl`、`QueryTicket`、
+  `LoginClient`、`PayClient`、`SupportClient`、`MidTrainQuery` 及各自的 `QTimer`。
+  `main.cpp` 里创建 `netThread`，整个网络栈在**该线程内构造**——`QNetworkAccessManager`、
+  `CookieJar`、`QTimer` 的线程亲和性都取构造线程，先构造再 `moveToThread` 会让它们留在界面线程。
+
+跨越这条边界的规则：
+
+- **界面 → 网络**只走 `NetHelper::post()`：它把闭包用 `Qt::QueuedConnection` 投递到网络线程
+  （当前已在网络线程时直接执行）。界面线程不要直接调用网络对象的方法。
+- **配置**：`ConfigData` 的字段是裸 `QString`/`QVector`，没有锁，也不做原子替换，因此网络线程
+  **从不**读 `AppConfig::data()`，只读 `AppConfig::snapshot()` 发布的不可变快照
+  （`ConfigSnapshot = std::shared_ptr<const ConfigData>`）。`post()` 在入队前调用
+  `AppConfig::publish()`，把活配置深拷贝成新快照，所以网络任务开始处理时至少能看到「提交那一刻」
+  的配置；任务运行中界面继续改设置只会改活对象，与正在读快照的网络线程不再共享内存。
+  网络侧读取用 `AppConfig::snapshotRef()`：
+  它返回线程本地缓存持有的快照内容，引用只保证到本线程下一次取快照为止，不要存成成员或
+  跨调用保存；每次调用都可能取到不同快照（每次 `post()` 都会发布一份新的），需要多字段
+  一致时先把值拷出来，或直接用 `AppConfig::snapshot()` 拿 `shared_ptr` 自己持有。
+- **网络 → 界面**只走信号：`NetEvents` 的跨域事件与各客户端自己的 `Q_OBJECT` 信号，
+  连接方式为 `Qt::QueuedConnection`（同线程的直连除外）。网络线程**不写配置**：需要改用户
+  可见状态时发信号，由界面线程落地。例如退出候补模式由 `candidateDialogCloseRequested` 触发
+  `SettingDialog::closeCandidate`，勾选项与 `ConfigData` 的修改都发生在界面线程。
+- **运行期状态归网络线程**：例如服务端只提供有限的候补截止时间档位，`OrderFlowImpl` 会就近
+  修正到最接近的一档，修正结果只存在流程内（`candidateEndMinutesOverride`），不回写用户配置。
+- **状态机的原子量**（`std::atomic<int> currentState`）只服务于界面侧的只读查询
+  （`isTicketFlowBusy()` 等）；转移表本身只在网络线程内执行，没有第二个写者。
+- 新增跨线程数据时二选一：传不可变快照（值拷贝或 `shared_ptr<const>`），或发信号。
+  把 `ConfigData`/`SessionData` 的引用交给另一线程是禁止的。
+
+`main.cpp` 在创建网络线程之前先 `AppConfig::instance().publish()`，让配置的首次构造、
+读盘与首份快照都发生在界面线程。
+
+## 5. 不变量
 
 - **车次描述只有一种拼法**：`core::trainLabel(code, from, to)` 与
   `core::trainLabelWithTime(code, from, to, start, arrive, spend)`，不要就地手拼。
@@ -212,7 +257,7 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   `NetHelper::ReplyHandler`，新代码直接传 lambda；旧式 `void (NetHelper::*)(QNetworkReply*)`
   仍可通过 `bindMember` 重载使用，但不要在新代码里用。
 
-## 5. 关键决策
+## 6. 关键决策
 
 1. **四个 qmake 子工程，不引入 CMake。** CI 已有 qmake 矩阵构建，换构建系统会同时失去本机与
    CI 的可验证性。拆出 `netlib` 是为了让「协议/传输」与「界面」在编译期就无法互相 include，
@@ -235,13 +280,13 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
 6. **共享数据层在 `core/data/`。** 配置、会话、车站缓存原先在 `include/app/data/`，
    但 net 层的 `SessionData`/`AppConfig` 依赖它，只能下沉到 core；`check_layers.py` 对
    `core/data` 放宽了 `AppConfig` 标识符检查（定义处），其它 core 文件仍禁止。
-7. **配置读写走 schema，而不是散落的字符串键。** 原先 79 个键分散在 6 个对话框/主窗口的
+7. **配置读写走 schema，而不是散落的字符串键。** 原先 76 个键分散在 6 个对话框/主窗口的
    `QSettings` 调用里，键名靠手写、默认值写在各调用点、类型靠 `.value<T>()` 各自转换，
    拼错键也不会报错（`candidate_setting/prio_candidate` 曾被读成 `only_candidate`）。
    现在键在 `config_keys.h`、类型与默认值在 `configFields()`，`ConfigStore` 负责默认值回落、
    类型校验与未声明键拒绝，`tests/config` 守住这条约定。
 
-## 6. 已知债务
+## 7. 已知债务
 
 - 更新链路仍未修：`include/version.h` 用明文 HTTP + 硬编码地址，`src/upgrademanager.cpp`
   下载压缩包后不做签名校验直接解压执行（用户已确认暂缓）。
@@ -249,8 +294,9 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   密钥（前端 js 里同样明文），因此本地存储只是混淆，等价于明文；改成安全存储需要迁移
   已有配置，暂缓。
 - `ConfigData` 仍是启动/保存时从 `ConfigStore` 拷贝出来的内存快照，界面各处直接改它的字段，
-  只有保存时才写回；也就是说「内存里的配置」与「落盘的配置」仍可能短暂不一致。要做成单一
-  数据源，得让界面绑定到可以发信号的配置对象，改动面较大，暂缓。
+  只有保存时才写回；也就是说「内存里的配置」与「落盘的配置」仍可能短暂不一致。跨线程那一半
+  已经收口（网络线程只读 `AppConfig::snapshot()` 发布的不可变快照，见第 4 节），剩下的
+  「界面内单一数据源」需要让界面绑定到可以发信号的配置对象，改动面较大，暂缓。
 - `NetHelper`/`AppConfig` 仍是全局单例。主窗口已改成构造时取一次、之后走
   `m_net`/`m_appConfig`/`m_config` 成员（文件内 0 处单例调用），但各对话框仍直接
   `NetHelper::instance()`；要彻底去掉单例得给每个对话框传入依赖。
@@ -263,13 +309,36 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
 - `InputCompleterData` 仍保留了值语义的 `operator=`，但它派生自 `QCompleter`，复制后模型与
   内部状态并不等价；每个实例还会为车站补全构造 3 张 65536 项的数组。改成 `QSharedDataPointer`
   或直接禁用拷贝需要重写 `StationCompleter` 的构造流程，暂缓。
-- `extern MainWindow *w` 仍出现在 6 个对话框实现里（`seattypedialog.cpp`、`trainnodialog.cpp`、
-  `settingdialog.cpp`、`seatdialog.cpp`、`passengerdialog.cpp`、`logindialog.cpp`），对话框直接
-  读写主窗口的控件。改成信号后主窗口连接是正确方向，但涉及每个对话框的构造与信号表，暂缓。
+- `extern MainWindow *w` 已从 5 个对话框与 `sysutil` 中移除：选中摘要改成
+  `selectedTipsChanged` / `seatSelectionChanged` 信号由主窗口连接，设置页日志走 `LogBus`，
+  对时走 `timeSyncRequested`，系统时间工具改为注入 `core::LogBus *`。
+  乘车人/席别/车次的当前选择已收敛到 `app::SelectionModel`：对话框在列表变化时写入模型，
+  主窗口、选车算法与网络快照都只读它，`getSelectedPassenger()` 一类的反向查询与
+  `syncSelectedPassengerSnapshot()` 均已删除。残留：`selected*TipsLabel` 仍是 `MainWindow`
+  的 public 成员。
+- `MainWindow` 仍是 god class：查询栏、表格、抢票控制都还挂在它身上。拆分按
+  「先叶子后中心」推进：第一批已拆出日志区（`app::LogDock`）与状态栏区
+  （`app::StatusBarPanel`），第二批拆出选择区（`app::SelectionPanel`，四个对话框、
+  四个 tips 标签与 `SelectionModel` 归它所有），主窗口保留同名委托方法以稳定调用点；
+  第三批把表格行的数据翻译下沉为 `core::TrainRowBuilder`、Qt 角色写入收进
+  `app::TrainTableWidget`；第四批把查询条件行（出发站/到达站/换站/日期/查询/票价切换）
+  与站名解析、条件写回配置收进 `app::QueryPanel`；第五批把抓票状态机（定时抢票、
+  四种刷票模式的轮询间隔、维护窗口避让）与提示音播放收进 `app::GrabController` /
+  `app::MusicController`，主窗口只保留按钮与“状态变化后怎么显示”的接线。
+  第六批把查询结果的解析、抢票分析、提交草稿拼装、经停补查收进 `app::QueryPresenter`
+  （`include/app/ui/widget/querypresenter.h`），窗口只接收 `rowsReady()` / `clearRowsRequested()`
+  / `logMessage()`；它不碰控件，抢票状态、选中项与 `SelectionContext` 都由回调注入。
+  第七批把 `connectNetHelperEvents()` 里与单个组件强相关的连接下沉给组件自己：
+  `LoginDialog::wireNetEvents()`（二维码/短信/账号密码各页切换、登录提示、消息框）、
+  `SellTimeQueryDialog::wireNetEvents()`（起售时间/缓存起售时间/临客）、
+  `SettingDialog::wireNetEvents()`（邮件、微信通知、候补结束）、
+  `UpgradeManager::wireNetEvents()`（升级包下载进度）、`LogDock::wireLogBus()`（日志总线）。
+  主窗口的连接由 45 条降到 20 条，只保留跨组件编排：登录成功/失效后的界面切换、查询结果、
+  选中项快照、支付页打开、冻结车次等。
 - `lib/` 仍编在 app 工程里、没有独立的 qmake 目标；`lib/ntp` 已改为发信号/写 `LogBus`，
   不再 include `mainwindow.h`，`lib/dns`、`lib/smtp` 的 UI 依赖尚未清理。
 
-## 7. 历史
+## 8. 历史
 
 - `pre-layering-baseline`：分层改造前的基线。
 - 之后依次完成：缺陷修复与 MinGW 可编译、按真实依赖重排目录、车次描述统一、
@@ -279,7 +348,7 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   `orderflowimpl` 按职责拆成四个文件、日志统一到 `core::LogBus`、
   主窗口单例收敛为成员、补齐 `ReqParam`/`FlowContext` 单测与 `common.pri` 告警门槛、
   配置读写改为 `config_keys.h` + `configFields()` + `ConfigStore` 的 schema 模式
-  （79 个键、171 处调用点、新增 `tests/config`）、
+  （76 个键、171 处调用点、新增 `tests/config`）、
   车次表的“预订”列改用 `ButtonDelegate` 画按钮，不再每行创建 `QPushButton`。
 
 代码审查（m03009）后的修复批次：
@@ -320,6 +389,17 @@ dispatch() 结果枚举化：
 - 测试全部改为断言具体结果，并补了 `dispatchResultDistinguishesRejectionFromActionFailure()`
   覆盖「拒绝时状态与终态钩子都不动」和「动作失败时落到 Failed 且钩子跑一次」。
 
+第三轮补上「谁来消费返回值」这一环：
+
+- `dispatch()` 加 `[[nodiscard]]`，`OrderFlowImpl::applyOrderEvent()`/`applyCandidateEvent()`
+  是唯一收口点，经 `reportDispatchResult()` 把 `Rejected`（迟到的回调、界面重复触发）和
+  `ActionFailed` 写进 `core::LogBus`；事件为 `None` 时不记日志，因为「本步不推进状态」是正常
+  返回，不是错误。
+- 此前 25 处调用（`orderflow_replies.cpp` 16、`orderflow_requests.cpp` 3、
+  `orderflowimpl.cpp` 6）全部丢弃返回值，被拒绝的事件只剩 core 里一条 `qWarning`，
+  界面上完全看不见。`tests/tst_orderflow.cpp` 里两处「迟到的 Failed 不应重复清理」也从
+  丢弃返回值改成断言 `Rejected`，正好锁住这条语义。
+
 代码审查第二轮（H1-H6 / M1-M6）：
 
 - **H1**：`startOrStopGrabTicket()` 不再在切换开关前调用 `resetFlows()`。那会让状态先回到
@@ -353,3 +433,150 @@ dispatch() 结果枚举化：
   （`windeloyqt` 拼写、`$env:VERSION` 不展开、缺少 `permissions: contents: write`、
   引用不存在的 `yy.yuny.desktop`、重复的 `create_release`、`QMAKE_EXTRA_CONF` 不是 qmake 参数、
   Qt 版本不一致），并用 PyYAML 校验过三个 YAML 仍可解析。
+
+UI 去外部耦合与配置线程边界（本轮）：
+
+- 配置跨线程：`AppConfig` 增加不可变快照（`snapshot()` / `snapshotRef()` / `publish()`），
+  网络线程只读快照，界面写入在 `NetHelper::post()` 入队时冻结，详情见「线程模型」。
+  网络线程不再写配置：候补截止时间回填改为 `OrderFlowImpl` 内的运行期覆盖，登录账号
+  不再回写 `account`。
+- 状态机返回值：`dispatch()` 标 `[[nodiscard]]`，`OrderFlowImpl` 的两个 `apply*Event()`
+  是唯一收口点，`Rejected` / `ActionFailed` 现在都会进日志。
+- 新增 `tests/analysis`（42 个用例，覆盖选车、余票、席别优先级、学生票、冻结车次、
+  候补分支），测试套数由六套变七套。
+- 界面层去除 `extern MainWindow *w`：三个列表对话框改发 `selectedTipsChanged`，
+  `SeatDialog` 只报 `seatSelectionChanged` 并暴露 `selectedSeatCount()`，座位标签由
+  `MainWindow::refreshSeatTips()` 合成（顺带修好乘客数变化不刷新座位标签）；设置页日志
+  走 `LogBus`、对时走 `timeSyncRequested`；`SysUtil::setSysTime` 注入 `core::LogBus *`。
+
+选择模型抽取：
+
+- 新增 `app::SelectionModel`（`include/app/ui/selectionmodel.h`、`src/app/ui/selectionmodel.cpp`），
+  持有乘客、席别、车次列表与车次集合；setter 内容不变时直接返回，不发信号。
+- 三个列表对话框改为在 `syncSelection()` 里写入模型，删除 `getSelectedPassenger()` /
+  `getSelectedSeatType()` / `getSelectedTrainList()` / `getSelectedTrainSet()` 与它们的成员缓存。
+- `MainWindow` 改为 `SelectionModel` 的唯一读取方，`buildSelectionContext()` 与抢票/经停/提交
+  前的取值全部换成模型 getter；原 `syncSelectedPassengerSnapshot()` 换成
+  `pushSelectedPassengersToNet()`，用 `QTimer::singleShot(0)` 合并同一事件循环内的多次变化，
+  避免登录刷新时逐条 post。
+
+FlowContext 键常量化与 P2 清理：
+
+- `include/core/orderflow/flow_context.h` 新增 `app::flowkeys` 命名空间，
+  `candidateDate` / `reserve_no` / `token` 三个键集中为 `inline constexpr char[]`；
+  `orderflowimpl.cpp`、`orderflow_requests.cpp` 与 `tests/tst_orderflow.cpp` 不再写字面量，
+  拼错键名从「运行时静默拿到空 QVariant」变成编译期报错。
+- `RequestParams::finish()` 改为幂等（`finished` 标志 + 只截尾随 `&`），`put()` 追加参数后
+  重置；`tst_request_params.cpp` 的断言由「第二次调用把 `a=1&b=2` 吃成 `a=1&b=`」改为
+  `a=1&b=2`，不再把缺陷写成预期。
+- 删除 `ConfigData::isTimeInRange()`（与 `core::timeInRange()` 重复且无调用方）；
+  `MainWindow::readSettings()` 改名 `restoreQueryConditionUi()`，只回填控件、解析站名三字码
+  与校验日期，不再重读一遍 `ConfigStore`（`ConfigData::loadFromStore()` 已装载）。
+- 文档与守卫同步：README 徽章 C++-11 → C++-17；`app.pro` 头注释改为链接 `netlib`；
+  `orderflowimpl.h` / `queryticket.h` 的 include guard 前缀 `CORE_` → `NET_`。
+
+界面组件化（第一批：LogDock / StatusBarPanel）：
+
+- 新增 `app::LogDock`（`include/app/ui/widget/logdock.h`）：运行日志、历史提交窗口、时延曲线
+  归它所有；`MainWindow::formatOutput()` / `formatWithColorOutput()` 变成一行委托，
+  「抢票期间同时写历史」用注入的谓词判断，LogDock 不再认识购票流程。
+- 新增 `app::StatusBarPanel`：登录按钮、CDN 指示、下一轮请求进度、网络质量图标与档位缓存
+  归它所有；按钮只发 `loginRequested` / `logoutRequested`，登录还是注销由主窗口决定。
+  原先 `updateLoginButtonStatus()` 靠 `disconnect(SIGNAL(pressed()))` 反复重连，现在只连一次。
+- `MainWindow` 由 2254 行降到 2149 行，删掉 `createHistoryInfoDialog()`、`initStatusBars()`
+  与 8 个控件成员；`app.pro` 登记两个新源文件。
+
+界面组件化（第二批：SelectionPanel）：
+
+- 新增 `SelectionPanel`（`include/app/ui/widget/selectionpanel.h`）：持有四个选择对话框、
+  四个「已选 x/y」标签与 `SelectionModel`；tips 联动、座位人数合成、乘客名单防抖推送
+  （`QTimer::singleShot(0)` 合并）、「收起乘车人窗口」的跨线程转接都由它完成，
+  主窗口不再持有这些控件，`connectDialogSignals()` 只剩「设置页发对时意图」一条连接。
+- 选择结果统一经 `SelectionPanel::passengers()/seatTypes()/trainList()/trainSet()` 或
+  `selection()` 读取，`buildSelectionContext()` 不再反向问对话框。
+- `MainWindow` 再减 65 行（2149 → 2084），删除 4 个对话框指针、4 个标签指针、
+  `m_selectionModel` 与 `pushSelectedPassengersToNet()`；`app.pro` 登记新文件。
+
+表格行构建（第三批：TrainRowBuilder）：
+
+- `MainWindow::updateTableView` 原先约 340 行，一半是数据翻译、一半是
+  `QStandardItemModel` 写入。数据那一半下沉为 `core::TrainRowBuilder`
+  （`include/core/analysis/train_row.h`）：车次类型过滤、出发时间窗、跨天历时、
+  席别候补判定、票价解析都返回纯数据（`TrainRow` / `TrainSeatCell`），不依赖
+  QtWidgets，可单测。
+- Qt 那一半收进 `app::TrainTableWidget`：保留“值没变就不 setData”的批量刷新优化，
+  以及 `ToolTip`（票价）/ `WhatsThis`（余票文本）/ `UserRole`（座位码位）三个角色的约定，
+  `switchTableTicketShowType()` 的来回切换语义不变；余票颜色规则只留一份实现。
+- `updateTableView` 从约 340 行降到约 60 行；顺带修掉“过滤后表格尾部残留空行”
+  （行数按实际显示行设置）。
+- 保持现状的已知怪癖：商务座列“为空则跳过”的原判断拿列号与字段号比较，恒不成立，
+  该列始终写入（空值显示 `--`）；重构未顺手改变表格长相。
+- `tests/analysis` 增加 6 个 `TrainRowBuilder` 用例（类型过滤、时间窗、跨天、候补位、
+  票价与显示模式、无效车次与备注裁剪），用例总数 36 → 42。
+
+查询条件行（第四批：QueryPanel）：
+
+- 新增 `app::QueryPanel`（`include/app/ui/widget/querypanel.h`）：出发站、到达站、换站、
+  日期、查询、余票/票价切换这一行控件由它自建；站名到三字码的解析、条件写回
+  `ConfigStore`、以及“条件变了要清空已选车次”的判定都在面板内部完成，主窗口只接
+  `queryRequested()` / `selectionChanged()` / `logMessage()` 三个信号。
+- 站名补全器改为 `QueryPanel::installCompleters()` 注入（`createCompleter()` 同时给
+  起售查询对话框复用），补全弹窗样式只留一份；`MainWindow::setStationNameCompleter()`
+  只剩“解析目录 → 投递给网络线程 → 交给面板”三件事。
+- `MainWindow` 由 1775 行降到 1596 行：删掉 6 个查询控件成员、4 个站名/日期处理槽与
+  `swapStation()`，抓票模式用 `setFlowBusy()` 一行禁用/恢复整行，票价切换文案走
+  `setShowPriceLabel()`；`app.pro` 登记新文件。
+
+抢票控制与提示音（第五批：GrabController / MusicController）：
+
+- 新增 `app::GrabController`（`include/app/ui/widget/grabcontroller.h`）：`toggle()` 是唯一入口，
+  内部持有原来的四个定时器（查询、定时抢票、进度条、维护窗口避让）与刷票模式判定；
+  开始前的校验、确认框、候补选择快照照旧，但只发 `grabStateChanged()` / `pendingStateChanged()`
+  / `queryDue()` / `logMessage()` / `progress*()` 信号，不再直接改按钮和面板。
+- 新增 `app::MusicController`：播放器、循环方式、自定义音乐与“播放 10 分钟后自动停止”收进
+  一个对象，界面只按 `playingChanged()` 改按钮文案；退出时由 QObject 父子关系回收。
+- 顺带清掉两处隐式耦合：`NetEvents::grabToggleRequested/musicToggleRequested` 直接连到控制器；
+  `processQueryTicketReply` 里“候补成功即结束任务”由 `m_grab->toggle()` 触发，语义不变。
+- `MainWindow` 由 1596 行降到 1298 行（头文件 195 → 173 行）：删掉 4 个定时器成员、
+  `player`/`stopMusicTimer`、`grabTicketPbStatus`/`playingMusic` 等 9 个状态成员和 12 个成员函数。
+
+查询结果分派（第六批：QueryPresenter）：
+
+- 新增 `app::QueryPresenter`：`onTicketData()` 承接原 `processQueryTicketReply()` 的全部逻辑
+  （站点表/结果列表为空时的清表与提示、抢票模式下的候补与提交分析、`SubmitTicketDraft` 拼装、
+  座位/床铺快照投递、经停补查），只发 `rowsReady()` / `clearRowsRequested()` / `logMessage()`。
+- 界面相关的读操作一律注入：`setGrabStateChecker()`（是否抢票中）、`setGrabStopRequest()`
+  （候补成功即停）、`setContextBuilder()`（`SelectionContext`）、`setTrainAutoAddFilter()`
+  （增开列车是否自动加入）；`TrainNoDialog` / `SeatDialog` / `SelectionModel` 以指针传入，
+  但只用于取快照值再 `post()` 到网络线程。
+- 顺带去掉字符串反射：原来 `QMetaObject::invokeMethod(this, "updateTableView", ...)` 改为
+  `rowsReady` 信号 + `QTimer::singleShot(0, ...)`，渲染仍在处理完分派之后。
+- `MainWindow` 删掉 `processQueryTicketReply()` 与 `reQueryMidOn` 成员（后者移入 presenter），
+  查询结果连接直接指向 `QueryPresenter::onTicketData`；`MainWindow` 1123 行、头文件 173 行。
+
+连接接线下沉（第七批：组件自接线）：
+
+- `connectNetHelperEvents()` 从 45 条连接收到 20 条。登录对话框订阅 `LoginClient` 的九个
+  界面信号与 `NetEvents::messageBoxRequested`（`messageBoxRequested` 全工程只有这一个消费者），
+  起售查询对话框订阅三个 `QueryTicket` 时间数据信号，设置页订阅邮件/微信/候补结束，
+  升级管理器订阅四个下载信号，日志区订阅 `core::LogBus`。
+- 删掉这 13 段连接后，`MainWindow` 里不再出现二维码、短信、微信通知、升级包流程的控件细节。
+  行为上有一处可见变化：网络层发来的消息框以前以主窗口为父，现在以登录对话框为父；
+  登录过期等提示可能出现在主窗口之上、登录对话框之下的层级，功能不受影响。
+- `MainWindow` 由 1125 行降到 1063 行（头文件 173 行）。剩下的连接都是“多组件联动”，
+  拆出去反而会让组件互相引用，按路线图到此为止。
+
+车次字头分类（新版车次编排适配）：
+
+- 国铁集团新版《列车车次编排规定》把动车组字头从 G/D/C 扩到 X/G/T/K/D/C/S，普速侧保留
+  Z/N/V/Y。原先「读首字母」的逻辑散在两处：表格筛选（`src/core/analysis/train_row.cpp`）
+  与「G/D 优先」（`src/core/analysis/analysis.cpp`），设置页还硬编码了下拉式复选框列表。
+- 新增 `include/core/domain/train_prefix.h`：`core::TrainCategory` 枚举 + `trainCategoryOf()`、
+  `trainFilterKey()`、`isHighSpeed()`。三个函数都是 header-only 的 constexpr 分支，
+  core 与界面共用同一张表；以后调整字头只改这一处。
+- 筛选：每个字头独立成组（`trainFilterKey` 返回字头本身），未识别字头仍落「其他」，
+  设置页新增 X/S/N/V/Y 五个复选框（第二行），「全选」一并联动。
+- 优先级：「G 字头优先」改为 `core::isHighSpeed()`，X 与 G 同属 350 km/h 及以上，
+  否则改革后 X 车次会被这条规则误杀。
+- 测试：`tests/analysis` 新增 `trainPrefixMappingFollowsNewNumbering`（11 个字头的分类、
+  未识别字头落 O、X/G 算高速、D/Z 不算），用例总数 42 → 43。

@@ -7,15 +7,16 @@
 #include <QPushButton>
 #include "app/ui/widget/doublelistwidget.h"
 
+class SelectionModel;
+
 class SeatTypeDialog : public QDialog
 {
     Q_OBJECT
 public:
-    SeatTypeDialog(QWidget *parent = nullptr);
+    SeatTypeDialog(SelectionModel *selection, QWidget *parent = nullptr);
     ~SeatTypeDialog();
     void setUp();
     void updateSelectedTips(int leftCount, int rightCount);
-    const QList<QString> &getSelectedSeatType() const;
     void setSelectedSeatType();
     void setUnselectedSeatType();
     void clearSelectedSeatType();
@@ -25,8 +26,18 @@ public:
     void enterGrabTicketMode();
     void exitGrabTicketMode();
 
+signals:
+    // 选中变化只报"显示什么"，标签由主窗口写：对话框不再反向依赖 MainWindow。
+    void selectedTipsChanged(const QString &tips);
+
 public:
     DoubleListWidget *dListWidget;
+
+private:
+    // 列表变化时把结果写进选择模型；主窗口不再反向查询本对话框。
+    void syncSelection();
+
+    SelectionModel *m_selection = nullptr;
 };
 
 #endif // SEATTYPEDIALOG_H

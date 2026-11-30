@@ -1,0 +1,46 @@
+#ifndef APP_UI_WIDGET_TRAINTABLEWIDGET_H
+#define APP_UI_WIDGET_TRAINTABLEWIDGET_H
+
+#include <QObject>
+
+#include "core/analysis/train_row.h"
+
+class QModelIndex;
+class QStandardItemModel;
+class QTableView;
+
+namespace app {
+
+// 把 core::TrainRow 写进 QStandardItemModel。
+//
+// 视图（QTableView）的所有权暂时还在 MainWindow：它还要装代理、右键菜单、选择模型，
+// 一次性搬走收益不大、风险不小（阶段 4b 再考虑换成 QAbstractTableModel）。
+// 这个类只负责"行 → 单元格"的映射，包括：
+//   * 什么时候写、什么时候跳过（值没变就不 setData，批量刷新靠这个扛住性能）
+//   * 颜色、对齐、ToolTip/WhatsThis/UserRole 这些 Qt 角色的约定
+// 其中 ToolTip 存票价、WhatsThis 存余票文本，是 switchTableTicketShowType() 来回切换的依据，
+// 不能随意改动。
+class TrainTableWidget : public QObject
+{
+    Q_OBJECT
+public:
+    explicit TrainTableWidget(QTableView *view, QObject *parent = nullptr);
+
+    void showRows(const core::TrainRowResult &result);
+
+    // 余票文本 → 颜色。switchTableTicketShowType() 从"票价"切回"余票"时也要用它重刷颜色，
+    // 所以暴露成静态函数。
+    static void applySeatColor(const QString &remain, QStandardItemModel *model,
+                               const QModelIndex &index, bool canCandidate);
+
+private:
+    void writeRow(int rowIndex, const core::TrainRow &row);
+    void writeInvalidRow(int rowIndex, const core::TrainRow &row);
+
+    QTableView *m_view = nullptr;
+    QStandardItemModel *m_model = nullptr;
+};
+
+} // namespace app
+
+#endif // APP_UI_WIDGET_TRAINTABLEWIDGET_H

@@ -1,6 +1,6 @@
 #include "app/ui/sysutil.h"
 #include "core/domain/literals.h"
-#include "app/ui/mainwindow.h"
+#include "core/log/log_bus.h"
 #include <QDateTime>
 #if defined(Q_OS_LINUX)
 #include <sys/time.h>
@@ -10,7 +10,16 @@
 #endif
 
 
-extern MainWindow *w;
+namespace {
+
+void reportTimeResult(core::LogBus *logBus, const QString &message)
+{
+    if (logBus) {
+        logBus->post(message);
+    }
+}
+
+}
 
 SysUtil::SysUtil()
 {
@@ -22,7 +31,7 @@ SysUtil::~SysUtil()
 
 }
 
-int SysUtil::setSysTime(const QDateTime &newTime)
+int SysUtil::setSysTime(const QDateTime &newTime, core::LogBus *logBus)
 {
     int ret = 0;
 
@@ -41,9 +50,9 @@ int SysUtil::setSysTime(const QDateTime &newTime)
     ret = SetLocalTime(&st);
     if (ret == 0) {
         qDebug() << "set systime error: " << GetLastError();
-        w->formatOutput("更新系统时间失败，可能是没有足够的权限");
+        reportTimeResult(logBus, "更新系统时间失败，可能是没有足够的权限");
     } else {
-        w->formatOutput("更新系统时间成功");
+        reportTimeResult(logBus, "更新系统时间成功");
     }
 #else
     std::tm time_tm = { };
@@ -66,14 +75,14 @@ int SysUtil::setSysTime(const QDateTime &newTime)
     ret = clock_settime(CLOCK_REALTIME, &ts);
     if (ret < 0) {
         if (errno == EPERM) {
-            w->formatOutput(_("更新系统时间失败，原因：没有足够的权限"));
+            reportTimeResult(logBus, _("更新系统时间失败，原因：没有足够的权限"));
         } else if (errno == EINVAL) {
-            w->formatOutput(_("更新系统时间失败，原因：参数错误"));
+            reportTimeResult(logBus, _("更新系统时间失败，原因：参数错误"));
         } else {
-            w->formatOutput(_("更新系统时间失败，原因：") + strerror(errno));
+            reportTimeResult(logBus, _("更新系统时间失败，原因：") + strerror(errno));
         }
     } else {
-        w->formatOutput("更新系统时间成功");
+        reportTimeResult(logBus, "更新系统时间成功");
     }
 #endif
     return ret;

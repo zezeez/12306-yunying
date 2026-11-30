@@ -1,4 +1,14 @@
 #include "app/ui/mainwindow.h"
+#include "app/ui/selectionmodel.h"
+#include "app/ui/widget/querypanel.h"
+#include "app/ui/widget/querypresenter.h"
+#include "app/ui/widget/selectionpanel.h"
+#include "app/ui/widget/grabcontroller.h"
+#include "app/ui/widget/musiccontroller.h"
+#include "app/ui/dialog/passengerdialog.h"
+#include "app/ui/dialog/trainnodialog.h"
+#include "app/ui/dialog/seattypedialog.h"
+#include "app/ui/dialog/seatdialog.h"
 #include "core/data/config_keys.h"
 #include "core/data/config_store.h"
 #include "app/ui/sysutil.h"
@@ -46,10 +56,15 @@
 #include <QListWidget>
 #include <QRandomGenerator>
 #include <QScrollArea>
-#include <QAudioOutput>
 #include <QDesktopServices>
 #include "app/ui/widget/buttondelegate.h"
+#include "app/ui/widget/traintablewidget.h"
+#include "core/analysis/train_row.h"
+#include <QTimer>
+#include <QStandardItemModel>
 #include "app/ui/widget/icondelegate.h"
+#include "app/ui/widget/logdock.h"
+#include "app/ui/widget/statusbarpanel.h"
 #include "version.h"
 #include "12306.h"
 
@@ -65,104 +80,64 @@ MainWindow::MainWindow(NetHelper *nh, QWidget *parent) :
 {
     ui->setupUi(this);
 
-    QHBoxLayout *hLayout;
-    QLabel *label;
-
     QWidget *widget = new QWidget(this);
-    hLayout = new QHBoxLayout;
-    //hLayout->setMargin(10);
-    hLayout->setSpacing(20);
 
     ntp.setLogBus(m_net->logBus());
     connect(&ntp, &Ntp::timeToSet, this, [this](const QDateTime &correctTime) {
-        SysUtil::setSysTime(correctTime);
+        SysUtil::setSysTime(correctTime, m_net->logBus());
     });
 
-    player = nullptr;
-    stopMusicTimer = new QTimer;
-    connect(stopMusicTimer, &QTimer::timeout, this, [=] () {
-        startOrStopPlayMusic();
+    // 查询条件行自建控件；条件变化只在面板内部判定，主窗口只负责清空已选车次。
+    m_query = new app::QueryPanel(m_config, &m_stationDir, this);
+    connect(m_query, &app::QueryPanel::queryRequested, this, &MainWindow::queryTicket);
+    connect(m_query, &app::QueryPanel::logMessage, this, &MainWindow::formatOutput);
+    connect(m_query, &app::QueryPanel::showTypeToggled, this, &MainWindow::switchTicketShowType);
+    connect(m_query, &app::QueryPanel::selectionChanged, this, [this]() {
+        m_selection->trainNoDialog()->clearUnSelectedTrain();
+        if (m_presenter != nullptr) {
+            m_presenter->setRequeryMidStation(true);
+        }
     });
 
-    hLayout->addWidget(label = new QLabel(tr("出发站: ")));
-    label->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
-    hLayout->addWidget(fromStationLe = new CompleteEdit);
-    fromStationLe->setPlaceholderText(_("简拼/全拼/汉字"));
-    fromStationLe->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Maximum);
-    fromStationLe->setMaximumWidth(120);
-    connect(fromStationLe, &CompleteEdit::editingFinished, this, &MainWindow::userStartStationChanged);
-
-    hLayout->addWidget(swapStationPb = new QPushButton);
-    swapStationPb->setIcon(QIcon(QStringLiteral(":/icon/images/swap.png")));
-    connect(swapStationPb, &QPushButton::clicked, this, &MainWindow::swapStation);
-
-    hLayout->addWidget(label = new QLabel(tr("到达站: ")));
-    label->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
-    hLayout->addWidget(toStationLe = new CompleteEdit);
-    toStationLe->setPlaceholderText(_("简拼/全拼/汉字"));
-    toStationLe->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Maximum);
-    toStationLe->setMaximumWidth(120);
-    connect(toStationLe, &CompleteEdit::editingFinished, this, &MainWindow::userEndStationChanged);
-
-    hLayout->addWidget(new QLabel(tr("日期: ")));
-    hLayout->addWidget(tourDateDe = new QDateEdit);
-    tourDateDe->setMinimumWidth(105);
-
-    tourDateDe->setCalendarPopup(true);
-    connect(tourDateDe, &QDateEdit::dateChanged, this, &MainWindow::userTourDateChanged);
-    hLayout->addStretch();
-
-    hLayout->addWidget(queryTicketPb = new QPushButton);
-    queryTicketPb->setText(tr("查询"));
-    connect(queryTicketPb, &QPushButton::clicked, this, &MainWindow::queryTicket);
-    hLayout->addWidget(switchTicketShowTypePb = new QPushButton);
-    switchTicketShowTypePb->setText(tr("显示票价"));
-    connect(switchTicketShowTypePb, &QPushButton::clicked, this, &MainWindow::switchTicketShowType);
-    hLayout->addWidget(playMusicPb = new QPushButton);
+    // 这两个按钮不属于查询条件，等抓票控制器拆出来再随它迁移。
+    m_query->appendWidget(playMusicPb = new QPushButton);
     playMusicPb->setText(tr("试听音乐"));
-    connect(playMusicPb, &QPushButton::clicked, this, &MainWindow::startOrStopPlayMusic);
-
-    hLayout->addWidget(grabTicketPb = new QPushButton);
+    m_query->appendWidget(grabTicketPb = new QPushButton);
     grabTicketPb->setText(tr("开始"));
-    connect(grabTicketPb, &QPushButton::clicked, this, &MainWindow::startOrStopGrabTicket);
-
     QVBoxLayout *vLayout = new QVBoxLayout;
-    vLayout->addLayout(hLayout);
+    vLayout->addWidget(m_query->widget());
     setUpTableView();
     QHBoxLayout *hLayout2 = new QHBoxLayout;
     hLayout2->setSpacing(10);
     hLayout2->addWidget(tableView);
     vLayout->addLayout(hLayout2);
 
-    passengerDialog = new PassengerDialog(m_net, this);
-    trainNoDialog = new TrainNoDialog(this);
-    seatTypeDialog = new SeatTypeDialog(this);
-    seatDialog = new SeatDialog(this);
-    loginDialog = new LoginDialog(m_net);
+    m_selection = new SelectionPanel(m_net, this, this);
+
+    // 查询结果分派器：解析/分析/提交草稿都在这里，窗口只接收“该渲染什么”。
+    m_presenter = new app::QueryPresenter(m_net, m_config, m_selection->selection(),
+                                          m_selection->trainNoDialog(), m_selection->seatDialog(), this);
+    m_presenter->setGrabStateChecker([this]() { return m_grab != nullptr && m_grab->isGrabbing(); });
+    m_presenter->setGrabStopRequest([this]() { if (m_grab != nullptr) { m_grab->toggle(); } });
+    m_presenter->setContextBuilder([this]() { return buildSelectionContext(); });
+    m_presenter->setTrainAutoAddFilter([this](const QString &startTime) { return canAddNewTrain(startTime); });
+    connect(m_presenter, &app::QueryPresenter::logMessage, this, &MainWindow::formatOutput);
+    connect(m_presenter, &app::QueryPresenter::clearRowsRequested, this, [this]() {
+        QStandardItemModel *model = static_cast<QStandardItemModel *>(tableView->model());
+        model->removeRows(0, model->rowCount());
+    });
+    connect(m_presenter, &app::QueryPresenter::rowsReady, this,
+            [this](const QVector<QStringList> &allTrain, const QVariantMap &stationMap) {
+                QTimer::singleShot(0, this, [this, allTrain, stationMap]() {
+                    updateTableView(allTrain, stationMap);
+                });
+            });
+    // 以主窗口为父对象，关闭主窗口时一起销毁；此前无父对象，析构里也不删，属于泄漏。
+    loginDialog = new LoginDialog(m_net, this);
     selltimeDialog = new SellTimeQueryDialog(m_net, this);
     selltimeDialog->setStationCodeResolver([this](const QString &name) {
         return m_stationDir.codeByName.value(name);
     });
-
-    doGrabTicketTimer = new QTimer;
-    connect(doGrabTicketTimer, &QTimer::timeout, this, &MainWindow::doGrabTicket);
-    fixedTimeGrabTimer = new QTimer;
-    connect(fixedTimeGrabTimer, &QTimer::timeout, this, [this]() {
-        fixedTimeGrabTimer->stop();
-        enterGrabMode();
-    });
-    updateProgressBarTimer = new QTimer;
-    connect(updateProgressBarTimer, &QTimer::timeout, this, [=] {
-        int incrVal = grabTicketInterval >> 3;
-        nextRequestProgress->setValue(nextRequestProgress->value() + incrVal);
-    });
-
-    player = new QMediaPlayer;
-    QAudioOutput *output = new QAudioOutput;
-    player->setAudioOutput(output);
-    player->setSource(QUrl::fromLocalFile((*m_config).generalSetting.musicPath));
-    player->setLoops(QMediaPlayer::Infinite);
-    output->setVolume(60);
 
     statChart = new BarChartView(this);
     delayChart = new LineChartView(this);
@@ -170,63 +145,97 @@ MainWindow::MainWindow(NetHelper *nh, QWidget *parent) :
     delayChart->setXSeriesTitle(_("过去/小时"));
     delayChart->setYSeriesTitle(_("ms"));
 
-    skipMaintenanceTimer = new QTimer;
-    connect(skipMaintenanceTimer, &QTimer::timeout, this, [this] () {
-        startOrStopGrabTicket();
-        skipMaintenanceTimer->setInterval(60 * 60 * 4 * 1000);
-        skipMaintenanceTimer->start();
-    });
-
     notifyMng = new NotifyManager(this);
     notifyMng->setCloseMode(ECLOSEMANUAL);
 
-    reQueryMidOn = true;
+    m_presenter->setRequeryMidStation(true);
+
+    m_statusPanel = new StatusBarPanel(statusBar(), this);
+    connect(m_statusPanel, &StatusBarPanel::loginRequested, this, &MainWindow::showLoginDialog);
+    connect(m_statusPanel, &StatusBarPanel::logoutRequested, this, &MainWindow::logout);
 
     createDockWidget();
+
+    m_music = new app::MusicController(m_config, this);
+    connect(m_music, &app::MusicController::playingChanged, this, [this](bool playing) {
+        playMusicPb->setText(playing ? tr("停止音乐") : tr("试听音乐"));
+    });
+    connect(playMusicPb, &QPushButton::clicked, m_music, &app::MusicController::toggle);
+
+    // 抢票状态机与界面解耦：控制器只发信号，按钮文案/面板禁用/进度条都在这里接线。
+    m_grab = new app::GrabController(m_net, m_config, m_selection->selection(), settingDialog, this, this);
+    connect(grabTicketPb, &QPushButton::clicked, m_grab, &app::GrabController::toggle);
+    connect(m_grab, &app::GrabController::grabStateChanged, this, [this](bool active) {
+        grabTicketPb->setText(active ? tr("停止") : tr("开始"));
+        m_query->setFlowBusy(active);
+        if (m_remarkDelegate) {
+            m_remarkDelegate->setButtonsEnabled(!active);
+        }
+        if (active) {
+            m_selection->passengerDialog()->enterGrabTicketMode();
+            m_selection->seatTypeDialog()->enterGrabTicketMode();
+            m_selection->trainNoDialog()->enterGrabTicketMode();
+            tableView->setContextMenuPolicy(Qt::NoContextMenu);
+        } else {
+            m_selection->passengerDialog()->exitGrabTicketMode();
+            m_selection->seatTypeDialog()->exitGrabTicketMode();
+            m_selection->trainNoDialog()->exitGrabTicketMode();
+            tableView->setContextMenuPolicy(Qt::CustomContextMenu);
+        }
+    });
+    connect(m_grab, &app::GrabController::pendingStateChanged, this, [this](bool pending) {
+        grabTicketPb->setText(pending ? tr("停止") : tr("开始"));
+    });
+    connect(m_grab, &app::GrabController::queryDue, this, &MainWindow::queryTicket);
+    connect(m_grab, &app::GrabController::logMessage, this, &MainWindow::formatOutput);
+    connect(m_grab, &app::GrabController::switchPriceDisplayRequested, this, [this]() {
+        switchTicketShowType();
+    });
+    connect(m_grab, &app::GrabController::progressMaximumChanged,
+            m_statusPanel, &StatusBarPanel::setProgressMaximum);
+    connect(m_grab, &app::GrabController::progressResetRequested,
+            m_statusPanel, &StatusBarPanel::resetProgress);
+    connect(m_grab, &app::GrabController::progressStepRequested,
+            m_statusPanel, &StatusBarPanel::advanceProgress);
 
     widget->setLayout(vLayout);
     setCentralWidget(widget);
 
-    createHistoryInfoDialog();
-
     createUiComponent();
 
-    readSettings();
-
-    setTabOrder(fromStationLe, toStationLe);
+    restoreQueryConditionUi();
 
     statusBar()->showMessage(QStringLiteral("准备就绪"));
     resize(QSize(1200, 800));
     connectNetHelperEvents();
+    connectDialogSignals();
+}
+
+void MainWindow::connectDialogSignals()
+{
+    // 选择区内部的互相联动（tips 标签、座位人数、推乘客名单）已移进 SelectionPanel。
+
+    // 对时是应用级动作：设置页只发信号，由主窗口执行。
+    connect(settingDialog, &SettingDialog::timeSyncRequested, this, &MainWindow::syncTime);
 }
 
 void MainWindow::setUp()
 {
-    passengerDialog->setUp();
-    connect(passengerDialog->dListWidget, &DoubleListWidget::listCountChanged,
-            this, &MainWindow::syncSelectedPassengerSnapshot);
-    trainNoDialog->setUp();
-    seatTypeDialog->setUp();
+    m_selection->setUp();
     loginDialog->setUp();
     selltimeDialog->setup();
     selltimeDialog->setQueryText((*m_config).userConfig.staFromName);
-    syncSelectedPassengerSnapshot();
 }
 
 void MainWindow::connectNetHelperEvents()
 {
     NetHelper *network = m_net;
-    // 日志只有一个来源：core::LogBus，net 层与时间同步模块都往它里面 post。
-    connect(network->logBus(), &core::LogBus::messageLogged,
-            this, &MainWindow::formatOutput, Qt::QueuedConnection);
-    connect(network->events(), &NetEvents::messageBoxRequested, this,
-            [this](int type, const QString &title, const QString &message) {
-        if (type == WarningMessage) {
-            QMessageBox::warning(loginDialog, title, message, QMessageBox::Ok);
-        } else if (type == InformationMessage) {
-            QMessageBox::information(loginDialog, title, message, QMessageBox::Ok);
-        }
-    }, Qt::QueuedConnection);
+    // 各组件自己的网络信号各自接线，主窗口只保留跨组件编排所需的连接。
+    m_logDock->wireLogBus(network->logBus());
+    loginDialog->wireNetEvents();
+    selltimeDialog->wireNetEvents();
+    settingDialog->wireNetEvents();
+    upgradeMng.wireNetEvents();
     connect(network->events(), &NetEvents::statisticsUpdated, this, [this](const QVector<int> &values) {
         QVector<int> copy = values;
         statChart->update(copy);
@@ -241,30 +250,7 @@ void MainWindow::connectNetHelperEvents()
             this, &MainWindow::uamNotLogined, Qt::QueuedConnection);
     connect((network)->login(), &LoginClient::logoutSucceeded,
             this, &MainWindow::logoutSuccess, Qt::QueuedConnection);
-    connect((network)->login(), &LoginClient::hideQrCodeTabRequested,
-            loginDialog, &LoginDialog::hideQrCodeTab, Qt::QueuedConnection);
-    connect((network)->login(), &LoginClient::showQrCodeTabRequested,
-            loginDialog, &LoginDialog::showQrCodeTab, Qt::QueuedConnection);
-    connect((network)->login(), &LoginClient::showSmsVerificationRequested,
-            loginDialog, &LoginDialog::showSmsVerification, Qt::QueuedConnection);
-    connect((network)->login(), &LoginClient::hideSmsVerificationRequested,
-            loginDialog, &LoginDialog::hideSmsVerification, Qt::QueuedConnection);
-    connect((network)->login(), &LoginClient::hideUserNamePasswordRequested,
-            loginDialog, &LoginDialog::hideUserNamePasswd, Qt::QueuedConnection);
-    connect((network)->login(), &LoginClient::showUserNamePasswordRequested,
-            loginDialog, &LoginDialog::showUserNamePasswd, Qt::QueuedConnection);
-    connect((network)->login(), &LoginClient::showLoadingQrCodeRequested,
-            loginDialog, &LoginDialog::showLoadingQrCode, Qt::QueuedConnection);
-    connect((network)->login(), &LoginClient::loadedQrCodeReceived,
-            loginDialog, &LoginDialog::showLoadedQrCode, Qt::QueuedConnection);
-    connect((network)->login(), &LoginClient::qrCodeStatusChanged,
-            loginDialog, &LoginDialog::updateQrCodeStatus, Qt::QueuedConnection);
-    connect((network)->login(), &LoginClient::loginReminderChanged, this, [this](const QString &message) {
-        loginDialog->remindLabel2->setText(message);
-    }, Qt::QueuedConnection);
 #ifdef HAS_CDN
-    connect(network->events(), &NetEvents::loginServerLocationChanged,
-            loginDialog, &LoginDialog::setLoginServerLocation, Qt::QueuedConnection);
     connect(network->events(), &NetEvents::cdnAvailabilityUpdated,
             this, &MainWindow::updateAvaliableCdnNum, Qt::QueuedConnection);
 #endif
@@ -277,16 +263,12 @@ void MainWindow::connectNetHelperEvents()
             setStationNameCompleter(data);
         }
     }, Qt::QueuedConnection);
-    connect((network)->query(), &QueryTicket::ticketDataReceived, this, [this](const QVariantMap &data) {
-        QVariantMap copy = data;
-        processQueryTicketReply(copy);
-    }, Qt::QueuedConnection);
+    connect((network)->query(), &QueryTicket::ticketDataReceived, m_presenter,
+            &app::QueryPresenter::onTicketData, Qt::QueuedConnection);
     connect((network)->query(), &QueryTicket::stopStationDataReceived, this, [this](const QVariantMap &data) {
         QVariantMap copy = data;
         processStopStationReply(copy);
     }, Qt::QueuedConnection);
-    connect((network)->query(), &QueryTicket::passengerDialogHideRequested,
-            passengerDialog, &PassengerDialog::hide, Qt::QueuedConnection);
     connect((network)->events(), &NetEvents::frozenTrainChanged, this,
             [this](const QString &trainDesc, bool frozen) {
                 if (frozen) {
@@ -300,23 +282,18 @@ void MainWindow::connectNetHelperEvents()
             Qt::QueuedConnection);
     connect((network)->query(), &QueryTicket::passengerListsUpdated, this,
             [this](const QStringList &selected, const QStringList &unselected) {
-        passengerDialog->clearPassenger();
+        m_selection->passengerDialog()->clearPassenger();
         for (const QString &passenger : selected) {
-            passengerDialog->addSelectedPassenger(passenger);
+            m_selection->passengerDialog()->addSelectedPassenger(passenger);
         }
         for (const QString &passenger : unselected) {
-            passengerDialog->addUnSelectedPassenger(passenger);
+            m_selection->passengerDialog()->addUnSelectedPassenger(passenger);
         }
-        syncSelectedPassengerSnapshot();
     }, Qt::QueuedConnection);
     connect(network->events(), &NetEvents::grabToggleRequested,
-            this, &MainWindow::startOrStopGrabTicket, Qt::QueuedConnection);
+            m_grab, &app::GrabController::toggle, Qt::QueuedConnection);
     connect(network->events(), &NetEvents::musicToggleRequested,
-            this, &MainWindow::startOrStopPlayMusic, Qt::QueuedConnection);
-    connect(network->events(), &NetEvents::mailRequested,
-            settingDialog, &SettingDialog::sendMail, Qt::QueuedConnection);
-    connect(network->events(), &NetEvents::wxNotifyRequested,
-            settingDialog, &SettingDialog::sendWxNotify, Qt::QueuedConnection);
+            m_music, &app::MusicController::toggle, Qt::QueuedConnection);
     connect((network)->pay(), &PayClient::paymentPageOpenRequested, this, [this](const QUrl &url) {
         if (QDesktopServices::openUrl(url)) {
             formatOutput(_("已在浏览器中打开支付页面，请在浏览器中完成支付"));
@@ -326,66 +303,18 @@ void MainWindow::connectNetHelperEvents()
     }, Qt::QueuedConnection);
     connect(network->events(), &NetEvents::midStationNotificationRequested,
             notifyMng, &NotifyManager::notify, Qt::QueuedConnection);
-    connect((network)->support(), &SupportClient::wxNotifyReplyReceived, this, [this](const QVariantMap &data) {
-        QVariantMap copy = data;
-        settingDialog->sendWxNotifyReply(copy);
-    }, Qt::QueuedConnection);
-    connect((network)->support(), &SupportClient::wxNotifyStatusReceived, this, [this](const QVariantMap &data) {
-        QVariantMap copy = data;
-        settingDialog->queryWxNotifyStatusReply(copy);
-    }, Qt::QueuedConnection);
-    connect(network->events(), &NetEvents::candidateDialogCloseRequested,
-            settingDialog, &SettingDialog::closeCandidate, Qt::QueuedConnection);
-    connect((network)->query(), &QueryTicket::saleTimeDataReceived, this, [this](const QVariantMap &data) {
-        QVariantMap copy = data;
-        selltimeDialog->queryScNameReply(copy);
-    }, Qt::QueuedConnection);
-    connect((network)->query(), &QueryTicket::allSaleTimeDataReceived, this, [this](const QVariantMap &data) {
-        QVariantMap copy = data;
-        selltimeDialog->queryAllCacheSaleTimeReply(copy);
-    }, Qt::QueuedConnection);
-    connect((network)->query(), &QueryTicket::lcTimeDataReceived, this, [this](const QVariantMap &data) {
-        QVariantMap copy = data;
-        selltimeDialog->queryLcTimeReply(copy);
-    }, Qt::QueuedConnection);
     connect((network)->support(), &SupportClient::updateInfoReceived,
             this, &MainWindow::checkUpdateReply, Qt::QueuedConnection);
-    connect((network)->support(), &SupportClient::downloadProgressInitialized,
-            &upgradeMng, &UpgradeManager::downloadProgressInit, Qt::QueuedConnection);
-    connect((network)->support(), &SupportClient::downloadFailed,
-            &upgradeMng, &UpgradeManager::downloadFailed, Qt::QueuedConnection);
-    connect((network)->support(), &SupportClient::downloadFinished,
-            &upgradeMng, &UpgradeManager::downloadFinished, Qt::QueuedConnection);
-    connect((network)->support(), &SupportClient::downloadProgressUpdated,
-            &upgradeMng, &UpgradeManager::downloadProgress, Qt::QueuedConnection);
-}
-
-void MainWindow::syncSelectedPassengerSnapshot()
-{
-    QStringList names;
-    for (const QString &name : passengerDialog->getSelectedPassenger()) {
-        names.append(name);
-    }
-    NetHelper *net = m_net;
-    net->post([net, names]() { net->orderFlowService()->setSelectedPassengerNames(names); });
 }
 
 void MainWindow::updateLoginButtonStatus(bool isLogin)
 {
-    loginButton->disconnect(SIGNAL(pressed()));
-
-    if (isLogin) {
-        connect(loginButton, &QPushButton::pressed, this, &MainWindow::logout);
-        loginButton->setText(_("点我注销"));
-    } else {
-        connect(loginButton, &QPushButton::pressed, this, &MainWindow::showLoginDialog);
-        loginButton->setText(_("点我登陆"));
-    }
+    m_statusPanel->setLoginState(isLogin);
 }
 
 void MainWindow::updateLatencyChart(int d)
 {
-    latencyChart->update(d);
+    m_logDock->updateLatency(d);
 }
 
 void MainWindow::createDockWidget()
@@ -398,49 +327,17 @@ void MainWindow::createDockWidget()
     addDockWidget(Qt::BottomDockWidgetArea, dock);
     dock->resize(dock->sizeHint());
 
-    browser = new QTextBrowser;
-    browser->document()->setMaximumBlockCount(5000);  // 长时间挂机时限制日志行数
-    browser->setTextColor(QColor(0, 139, 139));
-    browser->setOpenExternalLinks(true);
+    m_logDock = new LogDock;
+    m_logDock->setFlowBusyChecker([this]() { return isTicketFlowBusy(); });
 
-    latencyChart = new LineChartView;
-    latencyChart->legendHide();
-
-    //browser->setMinimumSize(QSize(200, 80));
     QHBoxLayout *layout = new QHBoxLayout;
-    QGridLayout *gLayout = new QGridLayout;
     QPushButton *pb = new QPushButton;
-    selectedPassengerTipsLabel = new QLabel(tr("已选0/0"));
-    pb->setText(tr("选择乘车人"));
-    connect(pb, &QPushButton::clicked, passengerDialog, &PassengerDialog::show);
-    gLayout->addWidget(pb, 0, 0, 1, 1);
-    gLayout->addWidget(selectedPassengerTipsLabel, 0, 1, 1, 1);
-    pb = new QPushButton;
-    selectedTrainTipsLabel = new QLabel(tr("已选0/0"));
-    pb->setText(tr("选择车次"));
-    connect(pb, &QPushButton::clicked, trainNoDialog, &TrainNoDialog::show);
-    gLayout->addWidget(pb, 1, 0, 1, 1);
-    gLayout->addWidget(selectedTrainTipsLabel, 1, 1, 1, 1);
-    pb = new QPushButton;
-    selectedSeatTypeTipsLabel = new QLabel(tr("已选0/0"));
-    pb->setText(tr("选择席别"));
-    connect(pb, &QPushButton::clicked, seatTypeDialog, &SeatTypeDialog::show);
-    gLayout->addWidget(pb, 2, 0, 1, 1);
-    gLayout->addWidget(selectedSeatTypeTipsLabel, 2, 1, 1, 1);
-    pb = new QPushButton;
-    selectedSeatTipsLabel = new QLabel(tr("已选0/0"));
-    pb->setText(tr("选座/铺"));
-    connect(pb, &QPushButton::clicked, seatDialog, &SeatDialog::show);
-    gLayout->addWidget(pb, 3, 0, 1, 1);
-    gLayout->addWidget(selectedSeatTipsLabel, 3, 1, 1, 1);
 
     QVBoxLayout *rightLayout = new QVBoxLayout;
     pb = new QPushButton(tr("起售查询"));
     connect(pb, &QPushButton::clicked, selltimeDialog, &SellTimeQueryDialog::show);
     rightLayout->addWidget(pb);
-    loginButton = new QPushButton(tr("点我登陆"));
-    connect(loginButton, &QPushButton::pressed, this, &MainWindow::showLoginDialog);
-    rightLayout->addWidget(loginButton);
+    rightLayout->addWidget(m_statusPanel->loginButton());
 
     settingDialog = new SettingDialog(m_net, this);
     settingDialog->setUp();
@@ -448,31 +345,11 @@ void MainWindow::createDockWidget()
     connect(pb, &QPushButton::clicked, settingDialog, &SettingDialog::show);
     rightLayout->addWidget(pb);
 
-    layout->addLayout(gLayout);
-    layout->addWidget(browser);
-    layout->addWidget(latencyChart);
+    layout->addWidget(m_selection->widget());
+    layout->addWidget(m_logDock);
     layout->addLayout(rightLayout);
     widget->setLayout(layout);
     dock->setWidget(widget);
-}
-
-void MainWindow::createHistoryInfoDialog()
-{
-    historyInfoDialog = new QDialog(this);
-    historyInfoBrower = new QTextBrowser;
-    historyInfoBrower->document()->setMaximumBlockCount(5000);
-    historyInfoBrower->setTextColor(QColor(0, 139, 139));
-    historyInfoBrower->setOpenExternalLinks(true);
-    QVBoxLayout *vlayout = new QVBoxLayout;
-    vlayout->addWidget(historyInfoBrower);
-    QHBoxLayout *hlayout = new QHBoxLayout;
-    QPushButton *pb = new QPushButton(tr("清空"));
-    connect(pb, &QPushButton::clicked, historyInfoBrower, &QTextBrowser::clear);
-    hlayout->addStretch();
-    hlayout->addWidget(pb);
-    hlayout->addStretch();
-    vlayout->addLayout(hlayout);
-    historyInfoDialog->setLayout(vlayout);
 }
 
 void MainWindow::createUiComponent()
@@ -516,7 +393,7 @@ void MainWindow::createUiComponent()
 
     action = new QAction(tr("&历史提交..."), this);
     action->setStatusTip(tr("查看历史提交记录"));
-    connect(action, &QAction::triggered, historyInfoDialog, &QDialog::show);
+    connect(action, &QAction::triggered, m_logDock, &LogDock::showHistoryDialog);
     menu->addAction(action);
 
     action = new QAction(tr("&设置..."), this);
@@ -550,85 +427,6 @@ void MainWindow::createUiComponent()
     action->setStatusTip(tr("显示Qt版本信息"));
     connect(action, &QAction::triggered, qApp, &QApplication::aboutQt);
     menu->addAction(action);
-
-    initStatusBars();
-}
-
-void MainWindow::userStartStationChanged()
-{
-    struct UserConfig &uc = (*m_config).getUserConfig();
-    QString staFromStation = fromStationLe->text().trimmed();
-
-    uc.staFromName = staFromStation;
-    uc.staFromCode = m_stationDir.codeByName.value(staFromStation);
-    if (uc.staFromCode.isEmpty()) {
-        formatOutput(_("抱歉，未找到出发站名称为'%1'的站点代码，请检查出发站的站点名称是否正确").arg(uc.staFromName));
-        return;
-    }
-    if (uc.staFromCode != lastStaFromCode) {
-        trainNoDialog->clearUnSelectedTrain();
-        lastStaFromCode = uc.staFromCode;
-        reQueryMidOn = true;  // 重新查询中间车站
-    }
-
-    core::ConfigStore setting;
-    setting.setValue(core::kQueryTicketFromStationName, staFromStation);
-}
-
-void MainWindow::userEndStationChanged()
-{
-    struct UserConfig &uc = (*m_config).getUserConfig();
-    QString staToStation = toStationLe->text().trimmed();
-
-    uc.staToName = staToStation;
-    uc.staToCode = m_stationDir.codeByName.value(staToStation);
-    if (uc.staToCode.isEmpty()) {
-        formatOutput(_("抱歉，未找到到达站名称为'%1'的站点代码，请检查到达站的站点名称是否正确").arg(uc.staToName));
-        return;
-    }
-    if (uc.staToCode != lastStaToCode) {
-        trainNoDialog->clearUnSelectedTrain();
-        lastStaToCode = uc.staToCode;
-        reQueryMidOn = true;  // 重新查询中间车站
-    }
-
-    core::ConfigStore setting;
-    setting.setValue(core::kQueryTicketToStationName, staToStation);
-}
-
-void MainWindow::userTourDateChanged(const QDate &date)
-{
-    QString strDate = date.toString(QStringLiteral("yyyy-MM-dd"));
-    (*m_config).getUserConfig().tourDate = strDate;
-    trainNoDialog->clearUnSelectedTrain();
-    core::ConfigStore setting;
-    setting.setValue(core::kQueryTicketTourDate, strDate);
-    reQueryMidOn = true;  // 重新查询中间车站
-}
-
-void MainWindow::swapStation()
-{
-    QString tmp;
-    UserConfig &uc = (*m_config).getUserConfig();
-
-    tmp = fromStationLe->text();
-    fromStationLe->setText(toStationLe->text());
-    toStationLe->setText(tmp);
-
-    uc.staFromName.swap(uc.staToName);
-    uc.staFromCode.swap(uc.staToCode);
-    if (uc.staFromCode.isEmpty()) {
-        formatOutput(_("抱歉，未找到出发站名称为'%1'的站点代码，请检查出发站的站点名称是否正确").arg(uc.staFromName));
-        return;
-    }
-    if (uc.staToCode.isEmpty()) {
-        formatOutput(_("抱歉，未找到到达站名称为'%1'的站点代码，请检查到达站的站点名称是否正确").arg(uc.staToName));
-        return;
-    }
-    trainNoDialog->clearUnSelectedTrain();
-    core::ConfigStore setting;
-    setting.setValue(core::kQueryTicketFromStationName, uc.staFromName);
-    setting.setValue(core::kQueryTicketToStationName, uc.staToName);
 }
 
 void MainWindow::syncTime()
@@ -654,7 +452,7 @@ void MainWindow::uamNotLogined()
 
 void MainWindow::logout()
 {
-    if (grabTicketPbStatus) {
+    if (m_grab->isGrabbing()) {
         QMessageBox::StandardButton clicked = QMessageBox::warning(this, tr("确认注销吗？"),
             _("当前正处于抢票模式，注销后将无法抢票！"), QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
         if (clicked == QMessageBox::No)
@@ -673,27 +471,8 @@ void MainWindow::logoutSuccess()
 
 void MainWindow::setRemainTicketColor(QString &remain, QStandardItemModel *model, const QModelIndex &index, bool canCandidate)
 {
-    const static QBrush green = QBrush(QColor(144, 238, 144));
-    const static QBrush gray = QBrush(QColor(190, 190, 190));
-    const static QBrush orange = QBrush(QColor(238, 154, 73));
-    const static QBrush black = QBrush(QColor(00, 00, 00));
-
-    if (remain.isEmpty())
-        return;
-
-    if (!remain.compare(QStringLiteral("有"))) {
-        model->setData(index, green, Qt::ForegroundRole);
-    } else if (!remain.compare(QStringLiteral("无"))) {
-        model->setData(index, gray, Qt::ForegroundRole);
-    } else if (!remain.compare(_("--"))) {
-        model->setData(index, black, Qt::ForegroundRole);
-    } else {
-        if (!canCandidate && !remain.compare(_("候补"))) {
-            model->setData(index, gray, Qt::ForegroundRole);
-        } else {
-            model->setData(index, orange, Qt::ForegroundRole);
-        }
-    }
+    // 颜色规则和表格行写入共用一份实现，避免切换余票/票价时两套逻辑走偏。
+    app::TrainTableWidget::applySeatColor(remain, model, index, canCandidate);
 }
 
 void MainWindow::addTrainToSelected(const QModelIndex &index)
@@ -701,7 +480,7 @@ void MainWindow::addTrainToSelected(const QModelIndex &index)
     if (!index.isValid()) {
         return;
     }
-    trainNoDialog->addSelectedTrain(core::trainLabel(index.data(RemarkTrainCodeRole).toString(),
+    m_selection->trainNoDialog()->addSelectedTrain(core::trainLabel(index.data(RemarkTrainCodeRole).toString(),
                                                     index.data(RemarkFromStationRole).toString(),
                                                     index.data(RemarkToStationRole).toString()));
 }
@@ -724,549 +503,56 @@ bool MainWindow::canAddNewTrain(const QString &trainTime)
 
 void MainWindow::updateTableView(QVector<QStringList> allTrain, QVariantMap stationMap)
 {
-    QStandardItemModel *model = static_cast<QStandardItemModel *>(tableView->model());
-    QString curText;
-    int trainListSize = allTrain.size();
-    int can_booking = 0;
-    int i, itemIdx;
-    int useTrainListSize = trainListSize;
-    QStringList timeStrList;
-    QStringList timeStrList2;
-    int spendDays, spendTime;
-    int hour;
+    if (m_trains == nullptr) {
+        return;
+    }
     UserConfig &uc = (*m_config).getUserConfig();
-    QString staFromName = uc.staFromName;
-    QString staToName = uc.staToName;
-    QString tourDate = uc.tourDate;
 
-    itemIdx = 0;
-    const QBrush blue = QBrush(QColor(99, 184, 255));
-    const QBrush violetRed = QBrush(QColor(205, 104, 137));
-    const QBrush slateGray = QBrush(QColor(122, 139, 139));
-    const QBrush orange = QBrush(QColor(238, 118, 33));
-    QVector<int> tableSeatIndexVec(128, 0);
-    QVector<QStringList> invalidTrain;
-    QString fromStationName, toStationName;
-    const QVector<QPair<int, enum TrainInfoEnum>> tableSeatTypeData = {
-        QPair<int, enum TrainInfoEnum>(ESPECIALSEATCOL, ETZNUM),
-        QPair<int, enum TrainInfoEnum>(ESPECIALSEATCOL, ESWZNUM),
-        QPair<int, enum TrainInfoEnum>(EPRIFIRSTPRISEATCOL, EGGNUM),
-        QPair<int, enum TrainInfoEnum>(EFIRSTPRISEATCOL, EZYNUM),
-        QPair<int, enum TrainInfoEnum>(ESECONDPRISEATCOL, EZENUM),
-        QPair<int, enum TrainInfoEnum>(EADVSOFTCROUCHCOL, EGRNUM),
-        QPair<int, enum TrainInfoEnum>(ESOFTCROUCHCOL, ERWNUM),
-        QPair<int, enum TrainInfoEnum>(EHARDCROUCHCOL, EYWNUM),
-        QPair<int, enum TrainInfoEnum>(ESOFTSEATCOL, ERZNUM),
-        QPair<int, enum TrainInfoEnum>(EHARDSEATCOL, EYZNUM),
-        QPair<int, enum TrainInfoEnum>(ENOSEATCOL, EWZNUM),
-        QPair<int, enum TrainInfoEnum>(EOTHERCOL, EQTNUM)
-    };
+    core::TrainFilter filter;
+    filter.showTypes = settingDialog->trainTypeShowVec;
+    filter.startHour = (*m_config).generalSetting.startTimeRange1;
+    filter.endHour = (*m_config).generalSetting.startTimeRange2;
+    filter.showPrice = uc.showTicketPrice;
+    filter.grabMode = m_grab->isGrabbing();
+    filter.flowBusy = isTicketFlowBusy();
 
-    tableSeatIndexVec[SEATSHANGWU] = ESPECIALSEATCOL;
-    tableSeatIndexVec[SEATTEDENG] = ESPECIALSEATCOL;
-    tableSeatIndexVec[SEATYXYIDENG] = EPRIFIRSTPRISEATCOL;
-    tableSeatIndexVec[SEATYIDENG] = EFIRSTPRISEATCOL;
-    tableSeatIndexVec[SEATERDENG] = ESECONDPRISEATCOL;
-    tableSeatIndexVec[SEATGAOJIDONGWUO] = EADVSOFTCROUCHCOL;
-    tableSeatIndexVec[SEATRUANWUO] = ESOFTCROUCHCOL;
-    tableSeatIndexVec[SEATDONGWUO] = EADVSOFTCROUCHCOL;
-    tableSeatIndexVec[SEATYIDENGWUO] = ESOFTCROUCHCOL;
-    tableSeatIndexVec[SEATERDEWUO] = EHARDCROUCHCOL;
-    tableSeatIndexVec[SEATYINGWUO] = EHARDCROUCHCOL;
-    tableSeatIndexVec[SEATRRUANZUO] = ESOFTSEATCOL;
-    tableSeatIndexVec[SEATYINGZUO] = EHARDSEATCOL;
+    const core::TrainRowResult result = core::TrainRowBuilder::build(allTrain, stationMap, filter);
+    m_trains->showRows(result);
 
-    model->setRowCount(allTrain.size());
-
-    // tableview批量更新性能优化
-    tableView->setUpdatesEnabled(false);  // 关闭更新渲染
-    model->blockSignals(true); // 阻止数据变化信号
-    // 开始显示到tableview
-    for (i = 0; i < allTrain.size(); i++) {
-        QStringList &trainInfo = allTrain[i];
-        QStringList dwFlag = trainInfo[EDWFLAG].split('#');
-        bool isFunXing = dwFlag.length() > 1 && dwFlag[1] == '1';  // 复兴号
-        bool isZiNeng = !dwFlag.isEmpty() && dwFlag[0] == '5';  // 智能列车
-        bool isDongGan = dwFlag.length() > 5 && dwFlag[5] == 'D';  // 动感号
-
-        char trainCodePrefix = trainInfo[ESTATIONTRAINCODE][0].toLatin1();
-        if ((settingDialog->trainTypeShowVec['5'] && isZiNeng) ||
-            (settingDialog->trainTypeShowVec['1'] && isFunXing) ||
-            (settingDialog->trainTypeShowVec['d'] && isDongGan)) {
-
-        } else {
-            if (settingDialog->trainTypeShowVec[trainCodePrefix] == false) {
-                if (settingDialog->trainTypeShowVec['O'] == false) {
-                    useTrainListSize--;
-                    continue;
-                }
-            }
+    // "已选车次"下拉列表和表格同一批数据；抢票中不碰它，避免拖慢抢票。
+    for (const core::TrainRow &row : result.rows) {
+        if (row.listable) {
+            m_selection->trainNoDialog()->addTrain(
+                core::trainLabelWithTime(row.trainCode, row.fromStationName, row.toStationName,
+                                         row.startTime, row.arriveTime, row.duration),
+                row.trainNo);
         }
-        if ((*m_config).generalSetting.startTimeRange1 != 0 ||
-            (*m_config).generalSetting.startTimeRange2 != 24) {
-            timeStrList = trainInfo[ESTARTTIME].split(':');
-            if (!timeStrList.isEmpty()) {
-                hour = timeStrList[0].toInt();
-                if (hour < (*m_config).generalSetting.startTimeRange1 ||
-                    hour >= (*m_config).generalSetting.startTimeRange2) {
-                    useTrainListSize--;
-                    continue;
-                }
-            }
-        }
-
-        fromStationName = stationMap.value(trainInfo[EFROMSTATIONTELECODE]).toString();
-        toStationName = stationMap.value(trainInfo[ETOSTATIONTELECODE]).toString();
-
-        if (!grabTicketPbStatus) {
-            if (trainInfo[ECANWEBBUY] == _("Y")) {
-                can_booking++;
-            }
-        }
-        if ((trainInfo[ECONTROLLEDTRAINFLAG] == _("1") || trainInfo[ECONTROLLEDTRAINFLAG] == _("2"))) {
-            invalidTrain.push_back(trainInfo);
-            //useTrainListSize--;
-            continue;
-        }
-
-        curText = trainInfo[ESTATIONTRAINCODE].isEmpty() ?
-                      "--" : trainInfo[ESTATIONTRAINCODE];
-        if (model->data(model->index(itemIdx, ETRAINNOCOL), Qt::DisplayRole).value<QString>() != curText) {
-            model->setData(model->index(itemIdx, ETRAINNOCOL), curText, Qt::DisplayRole);
-            model->setData(model->index(itemIdx, ETRAINNOCOL), curText, Qt::ToolTipRole);
-            model->setData(model->index(itemIdx, ETRAINNOCOL), blue, Qt::ForegroundRole);
-            model->setData(model->index(itemIdx, ETRAINNOCOL), trainInfo[ETRAINNO], Qt::UserRole);
-            model->setData(model->index(itemIdx, ETRAINNOCOL), Qt::AlignCenter, Qt::TextAlignmentRole);
-        }
-
-        if (model->data(model->index(itemIdx, EFROMSTATIONCOL), Qt::DisplayRole).value<QString>() != fromStationName) {
-            model->setData(model->index(itemIdx, EFROMSTATIONCOL), fromStationName, Qt::DisplayRole);
-            model->setData(model->index(itemIdx, EFROMSTATIONCOL), fromStationName, Qt::ToolTipRole);
-            model->setData(model->index(itemIdx, EFROMSTATIONCOL),
-                           trainInfo[EFROMSTATIONTELECODE] == trainInfo[ESTARTSTATIONTELECODE], Qt::DecorationRole);
-            model->setData(model->index(itemIdx, EFROMSTATIONCOL), trainInfo[EFROMSTATIONTELECODE], Qt::UserRole);
-        }
-
-        if (model->data(model->index(itemIdx, ETOSTATIONCOL), Qt::DisplayRole).value<QString>() != toStationName) {
-            model->setData(model->index(itemIdx, ETOSTATIONCOL), toStationName, Qt::DisplayRole);
-            model->setData(model->index(itemIdx, ETOSTATIONCOL), toStationName, Qt::ToolTipRole);
-            model->setData(model->index(itemIdx, ETOSTATIONCOL),
-                           trainInfo[ETOSTATIONTELECODE] == trainInfo[EENDSTATIONTELECODE], Qt::DecorationRole);
-            model->setData(model->index(itemIdx, ETOSTATIONCOL), trainInfo[ETOSTATIONTELECODE], Qt::UserRole);
-        }
-
-
-        if (model->data(model->index(itemIdx, ESTARTTIMECOL), Qt::DisplayRole).value<QString>() != trainInfo[ESTARTTIME]) {
-            model->setData(model->index(itemIdx, ESTARTTIMECOL), trainInfo[ESTARTTIME], Qt::DisplayRole);
-            model->setData(model->index(itemIdx, ESTARTTIMECOL), violetRed, Qt::ForegroundRole);
-            model->setData(model->index(itemIdx, ESTARTTIMECOL), Qt::AlignCenter, Qt::TextAlignmentRole);
-        }
-
-        if (model->data(model->index(itemIdx, EARRIVETIMECOL), Qt::DisplayRole).value<QString>() != trainInfo[EARRIVETIME]) {
-            model->setData(model->index(itemIdx, EARRIVETIMECOL), trainInfo[EARRIVETIME], Qt::DisplayRole);
-            model->setData(model->index(itemIdx, EARRIVETIMECOL), violetRed, Qt::ForegroundRole);
-            model->setData(model->index(itemIdx, EARRIVETIMECOL), Qt::AlignCenter, Qt::TextAlignmentRole);
-        }
-
-
-        if (!grabTicketPbStatus && !isTicketFlowBusy()) {
-            timeStrList = trainInfo[ESTARTTIME].split(':');
-            timeStrList2 = trainInfo[ESPENDTIME].split(':');
-            spendDays = 0;
-            if (timeStrList.size() > 1 && timeStrList2.size() > 1) {
-                spendTime = timeStrList[0].toInt() + timeStrList2[0].toInt();
-                if (timeStrList[1].toInt() + timeStrList2[1].toInt() > 59) {
-                    spendTime++;
-                }
-                while (spendTime - 24 >= 0) {
-                    spendTime -= 24;
-                    spendDays++;
-                }
-            }
-            model->setData(model->index(itemIdx, EARRIVETIMECOL), spendDays, Qt::UserRole);
-        }
-
-        if (model->data(model->index(itemIdx, EUSEDTIMECOL), Qt::DisplayRole).value<QString>() != trainInfo[ESPENDTIME]) {
-            model->setData(model->index(itemIdx, EUSEDTIMECOL), trainInfo[ESPENDTIME], Qt::DisplayRole);
-            model->setData(model->index(itemIdx, EUSEDTIMECOL), slateGray, Qt::ForegroundRole);
-            model->setData(model->index(itemIdx, EUSEDTIMECOL), Qt::AlignCenter, Qt::TextAlignmentRole);
-        }
-
-        for (auto &seatTypeData : tableSeatTypeData) {
-            bool canCandidate = false;
-            curText = trainInfo[seatTypeData.second].isEmpty() ? _("--") :
-                          trainInfo[seatTypeData.second];
-            if (seatTypeData.first == ESWZNUM) {
-                if (trainInfo[seatTypeData.second].isEmpty() ||
-                    trainInfo[seatTypeData.second] == _("无") ||
-                    trainInfo[seatTypeData.second] == _("0")) {
-                    continue;
-                }
-            }
-            if (!trainInfo[ESECRETSTR].isEmpty() && trainInfo[ECANDIDATETRAINFLAG] == _("1") &&
-                curText == _("无")) {
-                if (seatTypeData.second != EWZNUM && seatTypeData.second != EQTNUM) {
-                    curText = _("候补");
-                    QChar c = seatTypeNoToCode(seatTypeData.second);
-                    if (c != '0' && !trainInfo[ECANDIDATESEATLIMIT].contains(c)) {
-                        canCandidate = true;
-                    }
-                }
-            }
-            int type = 0;
-            if (model->data(model->index(itemIdx, seatTypeData.first), Qt::DisplayRole).value<QString>() != curText) {
-
-                SETCANCANDIDATE(type, canCandidate);
-                model->setData(model->index(itemIdx, seatTypeData.first), curText, Qt::DisplayRole);
-                setRemainTicketColor(curText, model, model->index(itemIdx, seatTypeData.first), canCandidate);
-                model->setData(model->index(itemIdx, seatTypeData.first), curText, Qt::WhatsThisRole);
-                model->setData(model->index(itemIdx, seatTypeData.first), Qt::AlignCenter, Qt::TextAlignmentRole);
-
-                if (seatTypeData.first == EOTHERCOL) {
-                    SETFUXING(type, isFunXing);
-                    SETZINENG(type, isZiNeng);
-                    SETDONGGAN(type, isDongGan);
-                }
-                model->setData(model->index(itemIdx, seatTypeData.first), type, Qt::UserRole);
-            }
-        }
-
-        curText = trainInfo[ETEXTINFO];
-        if (curText != _("预订")) {
-            if (curText.endsWith(_("<br/>"))) {
-                curText.remove(_("<br/>"));
-            }
-            if (curText.endsWith(_("起售"))) {
-                curText.remove(_("起售"));
-            }
-        }
-
-        // 备注列不在 view 里塞控件，只往 model 里写数据和角色，由 ButtonDelegate 画成按钮。
-        const QModelIndex remarkIndex = model->index(itemIdx, EREMARKCOL);
-        if (model->data(remarkIndex, Qt::DisplayRole).toString() != curText) {
-            model->setData(remarkIndex, curText, Qt::DisplayRole);
-        }
-        model->setData(remarkIndex, trainInfo[ESTATIONTRAINCODE], RemarkTrainCodeRole);
-        model->setData(remarkIndex, fromStationName, RemarkFromStationRole);
-        model->setData(remarkIndex, toStationName, RemarkToStationRole);
-        model->setData(remarkIndex, true, RemarkShowButtonRole);
-        model->setData(remarkIndex, Qt::AlignCenter, Qt::TextAlignmentRole);
-        model->setData(remarkIndex, curText.length() > 4 ? curText : QVariant(), Qt::ToolTipRole);
-
-        // 席别余票分析，显示余票
-        if (!grabTicketPbStatus && !isTicketFlowBusy()) {
-            QString &ypInfoNew = trainInfo[EYPINFONEW];
-            int ypInfoNewSize = ypInfoNew.size();
-            int col;
-
-            for (int j = 0; j < ypInfoNewSize; j += 10) {
-                if (j + 10 > ypInfoNewSize) {
-                    break;
-                }
-                int price = ypInfoNew.sliced(j + 1, 5).toInt();
-                float price2 = price / 10.0;
-                int dd = ypInfoNew.sliced(j + 6, 4).toInt();
-                char t = ypInfoNew[j].toLatin1();
-                //QMap<char, QStandardItem *>::ConstIterator it =
-                //tableSeatTypeItemsMap.constFind(t);
-                col = tableSeatIndexVec[t];
-                if (col) {
-                    if (model->data(model->index(itemIdx, col), Qt::DisplayRole).value<QString>() != _("__")) {
-                        model->setData(model->index(itemIdx, col), price2, Qt::ToolTipRole);
-                        if (uc.showTicketPrice) {
-                            model->setData(model->index(itemIdx, col), price2, Qt::DisplayRole);
-                            model->setData(model->index(itemIdx, col), orange, Qt::ForegroundRole);
-                        }
-                    }
-                } else {
-                    // 其他
-                    if (dd < 3000) {
-                        if (model->data(model->index(itemIdx, EOTHERCOL), Qt::DisplayRole).value<QString>() != _("__")) {
-                            model->setData(model->index(itemIdx, EOTHERCOL), price2, Qt::ToolTipRole);
-                            if (uc.showTicketPrice) {
-                                model->setData(model->index(itemIdx, EOTHERCOL), price2, Qt::DisplayRole);
-                                model->setData(model->index(itemIdx, EOTHERCOL), orange, Qt::ForegroundRole);
-                            }
-                        }
-                    }
-                }
-                // 无座
-                if (dd >= 3000) {
-                    if (model->data(model->index(itemIdx, ENOSEATCOL), Qt::DisplayRole).value<QString>() != _("__")) {
-                        model->setData(model->index(itemIdx, ENOSEATCOL), price2, Qt::ToolTipRole);
-                        if (uc.showTicketPrice) {
-                            model->setData(model->index(itemIdx, ENOSEATCOL), price2, Qt::DisplayRole);
-                            model->setData(model->index(itemIdx, ENOSEATCOL), orange, Qt::ForegroundRole);
-                        }
-                    }
-                }
-            }
-
-            trainNoDialog->addTrain(core::trainLabelWithTime(trainInfo[ESTATIONTRAINCODE], fromStationName, toStationName, trainInfo[ESTARTTIME], trainInfo[EARRIVETIME], trainInfo[ESPENDTIME]), trainInfo[ETRAINNO]);
-        }
-
-        itemIdx++;
     }
-    trainNoDialog->addTrainFinish();
-    // 列车运行图调整的列车
-    int invalidTrainSize = invalidTrain.size();
-    const QBrush black = QBrush(QColor(00, 00, 00));
+    m_selection->trainNoDialog()->addTrainFinish();
 
-    for (i = 0; i < invalidTrainSize; i++) {
-        QStringList &trainInfo = invalidTrain[i];
-        QString curText = trainInfo[ESTATIONTRAINCODE].isEmpty() ?
-                              "--" : trainInfo[ESTATIONTRAINCODE];
-        if (model->data(model->index(itemIdx, ETRAINNOCOL), Qt::DisplayRole).value<QString>() != curText) {
-            model->setData(model->index(itemIdx, ETRAINNOCOL), curText, Qt::DisplayRole);
-            model->setData(model->index(itemIdx, ETRAINNOCOL), Qt::AlignCenter, Qt::TextAlignmentRole);
-            model->setData(model->index(itemIdx, ETRAINNOCOL), curText, Qt::ToolTipRole);
-        }
-
-        fromStationName = stationMap.value(trainInfo[EFROMSTATIONTELECODE]).toString();
-        if (model->data(model->index(itemIdx, EFROMSTATIONCOL), Qt::DisplayRole).value<QString>() != fromStationName) {
-            model->setData(model->index(itemIdx, EFROMSTATIONCOL), fromStationName, Qt::DisplayRole);
-            model->setData(model->index(itemIdx, EFROMSTATIONCOL), fromStationName, Qt::ToolTipRole);
-        }
-
-        toStationName = stationMap.value(trainInfo[ETOSTATIONTELECODE]).toString();
-        if (model->data(model->index(itemIdx, ETOSTATIONCOL), Qt::DisplayRole).value<QString>() != toStationName) {
-            model->setData(model->index(itemIdx, ETOSTATIONCOL), toStationName, Qt::DisplayRole);
-            model->setData(model->index(itemIdx, ETOSTATIONCOL), toStationName, Qt::ToolTipRole);
-        }
-
-        for (int k = ESTARTTIMECOL; k < EREMARKCOL; k++) {
-            model->setData(model->index(itemIdx, k), _("--"), Qt::DisplayRole);
-            model->setData(model->index(itemIdx, k), Qt::AlignCenter, Qt::TextAlignmentRole);
-            model->setData(model->index(itemIdx, k), black, Qt::ForegroundRole);
-        }
-        // 无效车次：没有按钮，退回普通文字。
-        const QModelIndex remarkIndex = model->index(itemIdx, EREMARKCOL);
-        model->setData(remarkIndex, false, RemarkShowButtonRole);
-        model->setData(remarkIndex, trainInfo[ETEXTINFO], Qt::DisplayRole);
-        model->setData(remarkIndex, Qt::AlignCenter, Qt::TextAlignmentRole);
-        model->setData(remarkIndex, trainInfo[ETEXTINFO], Qt::ToolTipRole);
-        itemIdx++;
-    }
-    model->blockSignals(false); // 恢复信号
-    tableView->setUpdatesEnabled(true);
-    //tableView->viewport()->update();  // 触发一次重绘
-
-    if (!grabTicketPbStatus && !isTicketFlowBusy()) {
-        if (useTrainListSize == trainListSize) {
-            formatOutput(_("%1->%2(%3) 共查询到 %4 趟车次, 可预订 %5 趟车次").
-                         arg(staFromName, staToName, tourDate).arg(trainListSize).arg(can_booking));
+    if (filter.computeExtras()) {
+        const QString staFromName = uc.staFromName;
+        const QString staToName = uc.staToName;
+        const QString tourDate = uc.tourDate;
+        if (result.shownCount == result.totalCount) {
+            formatOutput(_("%1->%2(%3) 共查询到 %4 趟车次, 可预订 %5 趟车次")
+                             .arg(staFromName, staToName, tourDate)
+                             .arg(result.totalCount)
+                             .arg(result.bookableCount));
         } else {
-            formatOutput(_("%1->%2(%3) 共查询到 %4 趟车次, 已过滤 %5 趟车次, 可预订 %6 趟车次").
-                         arg(staFromName, staToName, tourDate).arg(trainListSize)
-                             .arg(trainListSize - useTrainListSize).arg(can_booking));
+            formatOutput(_("%1->%2(%3) 共查询到 %4 趟车次, 已过滤 %5 趟车次, 可预订 %6 趟车次")
+                             .arg(staFromName, staToName, tourDate)
+                             .arg(result.totalCount)
+                             .arg(result.totalCount - result.shownCount)
+                             .arg(result.bookableCount));
         }
     }
 }
 
 // 处理查询余票返回结果
-void MainWindow::processQueryTicketReply(QVariantMap &data)
-{
-    QStandardItemModel *model = static_cast<QStandardItemModel *>(tableView->model());
-    UserConfig &uc = (*m_config).getUserConfig();
-    QString staFromName = uc.staFromName;
-    QString staToName = uc.staToName;
-    QString tourDate = uc.tourDate;
-    QVariantMap stationMap = data[_("map")].toMap();
-
-    // 已经下单成功了，不处理后续返回的查询结果
-    if (m_net->orderFlowService()->orderState() == app::OrderFlowSucceeded ||
-        m_net->orderFlowService()->candidateState() == app::CandidateFlowSucceeded) {
-        return;
-    }
-    if (stationMap.isEmpty()) {
-        //formatOutput(_("查询失败，返回站点信息为空"));
-        formatOutput(_("%1->%2(%3) 共查询到 0 趟车次, 可预订 0 趟车次")
-                         .arg(staFromName, staToName, tourDate));
-        model->removeRows(0, model->rowCount());
-        return;
-    }
-    QVariantList resultList = data[_("result")].toList();
-    if (resultList.isEmpty()) {
-        //formatOutput(_("查询失败，返回结果为空"));
-        formatOutput(_("%1->%2(%3) 共查询到 0 趟车次, 可预订 0 趟车次")
-                         .arg(staFromName, staToName, tourDate));
-        model->removeRows(0, model->rowCount());
-        return;
-    }
-
-    int can_booking = 0;
-    int i;
-
-    QVector<QStringList> allTrain;
-    QVector<QStringList> availableTrain;
-    QVector<QStringList> candidateTrain;
-    QString fromStationName, toStationName;
-
-    TrainInfoParseOptions parseOptions;
-    parseOptions.minimumFields = ETRAININFOMAX;
-    parseOptions.requireTrainCode = true;
-    allTrain = TrainInfoParser::parseList(resultList, parseOptions);
-
-    // 抢票模式先分析车票再渲染，防止渲染浪费时间
-    if (grabTicketPbStatus) {
-        for (i = 0; i < allTrain.size(); i++) {
-            QStringList &trainInfo = allTrain[i];
-
-            if (trainInfo[ESECRETSTR].isEmpty()) {
-                continue;
-            }
-
-            if (trainInfo[ECANWEBBUY] == _("Y")) {
-                if (grabTicketPbStatus) {
-                    availableTrain.push_back(trainInfo);
-                    // 增开列车
-                    QString trainDesc = core::trainLabelWithTime(trainInfo[ESTATIONTRAINCODE], fromStationName, toStationName, trainInfo[ESTARTTIME], trainInfo[EARRIVETIME], trainInfo[ESPENDTIME]);
-                    if (!trainNoDialog->hasTrain(trainDesc)) {
-                        if (canAddNewTrain(trainInfo[ESTARTTIME])) {
-                            // 选了接受增开列车，自动加到已选列表
-                            trainNoDialog->addTrain(trainDesc, trainInfo[ETRAINNO]);
-                            trainNoDialog->addSelectedTrain(core::trainLabel(trainInfo[ESTATIONTRAINCODE], fromStationName, toStationName));
-                        }
-                    }
-                }
-                can_booking++;
-            }
-            if ((*m_config).candidateSetting.isCandidate) {
-                candidateTrain.push_back(trainInfo);
-            }
-        }
-        formatOutput(_("%1->%2(%3) 共查询到 %4 趟车次, 可预订 %5 趟车次").
-                     arg(staFromName, staToName, tourDate).arg(allTrain.size()).arg(can_booking));
-        Analysis candidateAnalysis(candidateTrain, buildSelectionContext());
-        const QList<QString> &candidateSeatTypes = seatTypeDialog->getSelectedSeatType();
-        const QSet<QString> &selectedTrains = trainNoDialog->getSelectedTrainSet();
-        auto mayCandidate = [&](Analysis &analysis) {
-            QStringList messages;
-            CandidateDateInfo candidateInfo;
-            bool result = analysis.mayCandidate(stationMap, (*m_config).getUserConfig().tourDate,
-                                                candidateSeatTypes, selectedTrains, messages,
-                                                &candidateInfo);
-            for (const QString &message : messages) {
-                formatOutput(message);
-            }
-            if (result) {
-                NetHelper *net = m_net;
-                net->post([net, candidateInfo]() { net->orderFlowService()->candidateEntry(candidateInfo); });
-            }
-            return result;
-        };
-        int trainNoIdx = -1;
-        bool hasCandidate = false;
-
-        if ((*m_config).candidateSetting.isCandidate &&
-            (*m_config).candidateSetting.onlyCandidate) {
-            if (m_net->orderFlowService()->candidateState() ==
-                app::CandidateFlowSucceeded) {
-                // 结束任务
-                startOrStopGrabTicket();
-            }
-            mayCandidate(candidateAnalysis);
-        } else {
-            if ((*m_config).candidateSetting.isCandidate && (*m_config).candidateSetting.prioCandidate) {
-                hasCandidate = mayCandidate(candidateAnalysis);
-            }
-
-            if (can_booking && !hasCandidate) {
-                Analysis ana(availableTrain, buildSelectionContext());
-                std::pair<QString, QString> ticketStr;
-                QVector<QPair<QString, QChar>> submitSeatType;
-                trainNoIdx = ana.analysisTrain(ticketStr, submitSeatType, stationMap);
-                if (trainNoIdx != -1) {
-                    SubmitTicketDraft draft;
-                    if (!ticketStr.first.isEmpty() && !ticketStr.second.isEmpty()) {
-                        draft.trainCode = availableTrain[trainNoIdx][ESTATIONTRAINCODE];
-                        draft.trainNo = availableTrain[trainNoIdx][ETRAINNO];
-                        draft.secretStr = availableTrain[trainNoIdx][ESECRETSTR];
-                        draft.ypDetailInfo = availableTrain[trainNoIdx][EYPINFO];
-                        draft.date = tourDate;
-                        draft.startSTationName = stationMap.value(availableTrain[trainNoIdx]
-                                                                                               [ESTARTSTATIONTELECODE])
-                                                                    .toString();
-                        draft.endStationName = stationMap.value(availableTrain[trainNoIdx]
-                                                                                             [EENDSTATIONTELECODE])
-                                                                  .toString();
-                        draft.fromStationCode = availableTrain[trainNoIdx][EFROMSTATIONTELECODE];
-                        draft.fromStationName = stationMap.value(availableTrain[trainNoIdx]
-                                                                                              [EFROMSTATIONTELECODE])
-                                                                   .toString();
-                        draft.toStationCode = availableTrain[trainNoIdx][ETOSTATIONTELECODE];
-                        draft.toStationName = stationMap.value(availableTrain[trainNoIdx]
-                                                                                            [ETOSTATIONTELECODE])
-                                                                 .toString();
-                        draft.fromTime = availableTrain[trainNoIdx][ESTARTTIME];
-                        draft.toTime = availableTrain[trainNoIdx][EARRIVETIME];
-                        draft.travelTime = availableTrain[trainNoIdx][ESPENDTIME];
-                        draft.submitSeatType = submitSeatType;
-                        draft.passengerTicketInfo = ticketStr.first;
-                        draft.oldPassengerTicketInfo = ticketStr.second;
-                        draft.bedLevelInfo = availableTrain[trainNoIdx][EBEDLEVELINFO];
-                        draft.seatDiscountInfo = availableTrain[trainNoIdx][ESEATDISCOUNTINFO];
-                        NetHelper *net = m_net;
-                        net->post([net, draft]() { net->orderFlowService()->prepareSubmit(draft); });
-
-                        syncSelectedPassengerSnapshot();
-                        const QChar seatType = submitSeatType.isEmpty() ?
-                                                   QChar() : submitSeatType.first().second;
-                        const QString seats = submitSeatType.isEmpty() ?
-                                                  QString() : seatDialog->getChoosedSeats(seatType);
-                        NetHelper *network = m_net;
-                        // 床铺选择必须在界面线程读出来，再整体投递到网络线程。
-                        const int bedLow = seatDialog->getChoosedBeds(BEDLOW);
-                        const int bedMiddle = seatDialog->getChoosedBeds(BEDMIDDLE);
-                        const int bedHigh = seatDialog->getChoosedBeds(BEDHIGH);
-                        network->post([network, seatType, seats, bedLow, bedMiddle, bedHigh]() {
-                            network->orderFlowService()->setSeatSelectionSnapshot(seatType, seats, bedLow,
-                                                                                  bedMiddle, bedHigh);
-                        });
-                        // 提交订单入口
-                        network->post([network]() { network->orderFlowService()->checkUser(); });
-                    } else {
-                        formatOutput(_("生成车票提交信息失败"));
-                    }
-                } else {
-                    if ((*m_config).grabSetting.queryMidStation && reQueryMidOn) {
-                        reQueryMidOn = false;
-                        NetHelper *nh = m_net;
-                        // 经停查询的状态与定时器都在网络线程，先把界面上的参数取成值再投递，
-                        // 避免在界面线程直接调用 MidTrainQuery（定时器跨线程启动会失败）。
-                        const QList<QString> selectedTrainList = trainNoDialog->getSelectedTrainList();
-                        const QMap<QString, QString> trainNoMap = trainNoDialog->getTrainNoMap();
-                        const QList<QString> selectedSeatType = seatTypeDialog->getSelectedSeatType();
-                        const int passengerCount = passengerDialog->getSelectedPassenger().size();
-                        nh->post([nh, selectedTrainList, trainNoMap, selectedSeatType, passengerCount]() {
-                            MidTrainQuery &midTrain = nh->midStationQuery();
-                            if (!midTrain.isEmpty()) {
-                                midTrain.clear();
-                            }
-                            midTrain.initTrain(selectedTrainList, trainNoMap, selectedSeatType,
-                                               passengerCount);
-                            midTrain.start();
-                        });
-                    }
-                }
-            }
-            if ((*m_config).candidateSetting.isCandidate &&
-                !(*m_config).candidateSetting.prioCandidate &&
-                trainNoIdx == -1) {
-                mayCandidate(candidateAnalysis);
-            }
-        }
-    }
-
-    QMetaObject::invokeMethod(this, "updateTableView", Qt::QueuedConnection, Q_ARG(QVector<QStringList>, allTrain), Q_ARG(QVariantMap, stationMap));
-}
-
 void MainWindow::setStationNameCompleter(const QByteArray &nameText)
 {
-    InputCompleter *ic, *ic2, *ic3;
-    UserConfig &uc = (*m_config).getUserConfig();
     const StationDirectory dir = parseStationDirectory(nameText);
-
     if (dir.isEmpty()) {
         qWarning("setStationNameCompleter: 车站目录为空，站点补全不会生效");
         return;
@@ -1275,51 +561,13 @@ void MainWindow::setStationNameCompleter(const QByteArray &nameText)
     NetHelper *net = m_net;
     net->post([net, dir]() { net->query()->installStationDirectory(dir); });
 
-    ic = new InputCompleter(this);
-    ic->setStationData(dir);
-    ic->setCaseSensitivity((Qt::CaseInsensitive));
-    fromStationLe->setCompleter(ic);
-    ic->popup()->setStyleSheet("background-color: #F5F5F5;\
-                               color: #000000;\
-                               border: 1px solid #BEBEBE;\
-                               border-radius: 5px;\
-                               padding: 2px 2px 2px 2px;\
-                               min-width: 8px;\
-                               font: 13px \"Arial\";");
-    if (!uc.staFromName.isEmpty() && uc.staFromCode.isEmpty()) {
-        uc.staFromCode = m_stationDir.codeByName.value(uc.staFromName);
-    }
-
-    ic2 = new InputCompleter(ic);
-    *ic2 = *ic;
-    ic2->setCaseSensitivity((Qt::CaseInsensitive));
-    toStationLe->setCompleter(ic2);
-    ic2->popup()->setStyleSheet("background-color: #F5F5F5;\
-                               color: #000000;\
-                               border: 1px solid #BEBEBE;\
-                               border-radius: 5px;\
-                               padding: 2px 2px 2px 2px;\
-                               min-width: 8px;\
-                               font: 13px \"Arial\";");
-    if (!uc.staToName.isEmpty() && uc.staToCode.isEmpty()) {
-        uc.staToCode = m_stationDir.codeByName.value(uc.staToName);
-    }
-    ic3 = new InputCompleter(ic);
-    *ic3 = *ic;
-    ic3->setCaseSensitivity((Qt::CaseInsensitive));
-    selltimeDialog->setCompleter(ic3);
-    ic3->popup()->setStyleSheet("background-color: #F5F5F5;\
-                                color: #000000;\
-                                border: 1px solid #BEBEBE;\
-                                border-radius: 5px;\
-                                padding: 2px 2px 2px 2px;\
-                                min-width: 8px;\
-                                font: 13px \"Arial\";");
+    m_query->installCompleters(m_stationDir);
+    selltimeDialog->setCompleter(app::QueryPanel::createCompleter(m_stationDir, selltimeDialog));
 }
 
 bool MainWindow::hasStationNameCompleter()
 {
-    return fromStationLe->completer() != nullptr && toStationLe->completer() != nullptr;
+    return m_query->hasCompleter();
 }
 
 void MainWindow::queryTicket()
@@ -1444,279 +692,9 @@ void MainWindow::processStopStationReply(QVariantMap &data)
     }
 }
 
-void MainWindow::enterGrabTicketMode()
-{
-    // 整列一次性禁用，不再逐行找 widget。
-    if (m_remarkDelegate) {
-        m_remarkDelegate->setButtonsEnabled(false);
-    }
-}
-
-void MainWindow::exitGrabTicketMode()
-{
-    if (m_remarkDelegate) {
-        m_remarkDelegate->setButtonsEnabled(true);
-    }
-}
-
-void MainWindow::enterGrabMode()
-{
-    UserConfig &uc = (*m_config).getUserConfig();
-    grabTicketPbStatus = true;
-    grabTicketPb->setText(tr("停止"));
-    fromStationLe->setEnabled(false);
-    toStationLe->setEnabled(false);
-    swapStationPb->setEnabled(false);
-    tourDateDe->setEnabled(false);
-
-    doGrabTicketTimer->setInterval(1000);
-    doGrabTicketTimer->start();
-    updateProgressBarTimer->start(100);
-    grabTicketInterval = 1000;
-    if (uc.showTicketPrice) {
-        switchTicketShowType();
-    }
-    queryTicketPb->setEnabled(false);
-    switchTicketShowTypePb->setEnabled(false);
-    passengerDialog->enterGrabTicketMode();
-    seatTypeDialog->enterGrabTicketMode();
-    trainNoDialog->enterGrabTicketMode();
-    tableView->setContextMenuPolicy(Qt::NoContextMenu);
-    enterGrabTicketMode();
-
-    QDateTime cur = QDateTime::currentDateTime();
-    QDateTime end = cur;
-    if (cur.time().hour() != 0) {
-        if (cur.date().dayOfWeek() != 2) {
-            end = cur.addDays(1);
-            end.setTime(QTime(1, 0, 0));
-        } else {
-            // 周二 23:30 之后进入维护窗口，本次抓票在维护开始前停下
-            end.setTime(QTime(23, 30, 0));
-        }
-    } else {
-        end.setTime(QTime(1, 0, 0));
-    }
-
-    qint64 interval = cur.secsTo(end);
-    if (interval > 0) {
-        skipMaintenanceTimer->setInterval(interval * 1000);
-        skipMaintenanceTimer->start();
-    }
-}
-
-void MainWindow::exitGrabMode()
-{
-    NetHelper *net = m_net;
-    net->post([net]() { net->orderFlowService()->stopTicketFlows(); });
-    grabTicketPbStatus = false;
-    grabTicketPb->setText(tr("开始"));
-    fromStationLe->setEnabled(true);
-    toStationLe->setEnabled(true);
-    swapStationPb->setEnabled(true);
-    tourDateDe->setEnabled(true);
-
-    doGrabTicketTimer->stop();
-    updateProgressBarTimer->stop();
-    grabTicketInterval = 0;
-
-    queryTicketPb->setEnabled(true);
-    switchTicketShowTypePb->setEnabled(true);
-    passengerDialog->exitGrabTicketMode();
-    seatTypeDialog->exitGrabTicketMode();
-    trainNoDialog->exitGrabTicketMode();
-    tableView->setContextMenuPolicy(Qt::CustomContextMenu);
-    exitGrabTicketMode();
-
-    if (skipMaintenanceTimer->isActive()) {
-        skipMaintenanceTimer->stop();
-    }
-}
-
-void MainWindow::prepareGrabTicket(bool status)
-{
-
-    if (status) {
-        if ((*m_config).grabSetting.fixedTimeGrab) {
-            QDateTime now = QDateTime::currentDateTime();
-            QDateTime end(now);
-            QStringList dateList = (*m_config).grabSetting.grabTicketDate.split('-');
-            if (dateList.size() > 1) {
-                end.setDate(QDate(now.date().year(), dateList[0].toInt(), dateList[1].toInt()));
-            }
-            end.setTime(QTime((*m_config).grabSetting.grabTicketHour,
-                              (*m_config).grabSetting.grabTicketMinute,
-                              (*m_config).grabSetting.grabTicketSecond));
-            qint64 secs = now.secsTo(end);
-            if (secs > 0) {
-                fixedTimeGrabTimer->setInterval(secs * 1000);
-                fixedTimeGrabTimer->start();
-                formatOutput(_("定时抢票模式，已设置定时抢票时间为%1").arg(end.toString(_("yyyy-MM-dd hh:mm:ss"))));
-                if (settingDialog->setQueryTicketMode(EFIXEDTIME)) {
-                    formatOutput(_("刷票模式已自动切换为定时抢票模式"));
-                }
-                grabTicketPb->setText(tr("停止"));
-                return;
-            }
-        }
-        enterGrabMode();
-        if (settingDialog->isFixedTimeMode() &&
-            settingDialog->setQueryTicketMode(ESHORTINTERVAL)) {
-            formatOutput(_("刷票模式已自动切换为默认模式"));
-        }
-        NetHelper *net = m_net;
-        net->post([net]() { net->login()->getLoginConf(); });
-    } else {
-        if (fixedTimeGrabTimer->isActive()) {
-            fixedTimeGrabTimer->stop();
-            grabTicketPb->setText(tr("开始"));
-            return;
-        }
-        exitGrabMode();
-    }
-}
-
-bool MainWindow::promptBeforeStartGrab()
-{
-    QString prompt;
-    prompt += _("候补：");
-    if ((*m_config).candidateSetting.isCandidate) {
-        prompt += _("<b>已启用</b><br>");
-    } else {
-        prompt += _("未启用<br>");
-    }
-    prompt += _("定时抢票：");
-    if ((*m_config).grabSetting.fixedTimeGrab) {
-        prompt += _("<b>%1 %2:%3:%4</b><br><br>").arg((*m_config).grabSetting.grabTicketDate)
-                      .arg((*m_config).grabSetting.grabTicketHour, 2, 10, QLatin1Char('0'))
-                      .arg((*m_config).grabSetting.grabTicketMinute, 2, 10, QLatin1Char('0'))
-                      .arg((*m_config).grabSetting.grabTicketSecond, 2, 10, QLatin1Char('0'));
-    } else {
-        prompt += _("未启用<br><br>");
-    }
-
-    prompt += _("日期：%1<br>").arg((*m_config).userConfig.tourDate);
-    prompt += _("起始站：%1<br>").arg((*m_config).userConfig.staFromName);
-    prompt += _("到达站：%1<br><br>").arg((*m_config).userConfig.staToName);
-    prompt += _("乘车人：");
-    const QList<QString> &passengers = passengerDialog->getSelectedPassenger();
-    for (auto &p : passengers) {
-        prompt += p + _("、");
-    }
-    prompt.truncate(prompt.length() - 1);
-
-    prompt += _("<br>席别：");
-    const QList<QString> &seatType = seatTypeDialog->getSelectedSeatType();
-    for (auto &s : seatType) {
-        prompt += s + _("、");
-    }
-    prompt.truncate(prompt.length() - 1);
-
-    prompt += _("<br>车次：");
-    const QList<QString> &train = trainNoDialog->getSelectedTrainList();
-    int count = qMin(train.size(), 50);
-    for (int i = 0; i < count; i++) {
-        QString s = train[i];
-        prompt += s.remove('(') + _("、");
-    }
-    if (count < train.size()) {
-        prompt += _("...(更多已隐藏)");
-    }
-    prompt.truncate(prompt.length() - 1);
-    prompt += _("<br>");
-
-    /*QLabel la;
-    la.setText(prompt);
-    QDialog dialog;
-    QVBoxLayout vlayout;
-    vlayout.addWidget(&la);
-    dialog.setLayout(&vlayout);
-    return dialog.exec();*/
-    QMessageBox msg;
-    msg.setTextFormat(Qt::RichText);
-    QMessageBox::StandardButton clicked = msg.information(this, tr("确认信息"), prompt,
-                                            QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
-    return clicked == QMessageBox::Yes;
-}
-
 bool MainWindow::isTicketFlowBusy() const
 {
     return m_net->orderFlowService()->isBusy();
-}
-
-void MainWindow::startOrStopGrabTicket()
-{
-    UserConfig &uc = (*m_config).getUserConfig();
-
-    if (!grabTicketPbStatus) {
-        if (uc.staFromCode.isEmpty()) {
-            formatOutput(_("请先填写出发站！"));
-            return;
-        }
-        if (uc.staToName.isEmpty()) {
-            formatOutput(_("请先填写到达站！"));
-            return;
-        }
-        const QStringList &selectedPassengerList = passengerDialog->getSelectedPassenger();
-        if (selectedPassengerList.isEmpty()) {
-            formatOutput(_("请先选择乘车人！"));
-            return;
-        }
-        const QStringList &selectedTrainList = trainNoDialog->getSelectedTrainList();
-        if (selectedTrainList.isEmpty()) {
-            formatOutput(_("请先选择车次！"));
-            return;
-        }
-        const QStringList &selectedSeatTypeList = seatTypeDialog->getSelectedSeatType();
-        if (selectedSeatTypeList.isEmpty()) {
-            formatOutput(_("请先选择席别！"));
-            return;
-        }
-        if (!promptBeforeStartGrab()) {
-            return;
-        }
-        syncSelectedPassengerSnapshot();
-        const QList<QString> candidateSeats = seatTypeDialog->getSelectedSeatType();
-        const QSet<QString> candidateTrains = trainNoDialog->getSelectedTrainSet();
-        NetHelper *net = m_net;
-        net->post([net, candidateSeats, candidateTrains]() {
-            net->orderFlowService()->setCandidateSelectionSnapshot(candidateSeats, candidateTrains);
-        });
-    }
-    // 复位只在停止路径里做（stopTicketFlows 先派发 Cancelled，再 resetFlows），
-    // 这里不能提前复位，否则取消事件会被丢掉，终态清理也不会执行。
-    grabTicketPbStatus = !grabTicketPbStatus;
-    prepareGrabTicket(grabTicketPbStatus);
-}
-
-void MainWindow::doGrabTicket()
-{
-    if (grabTicketPbStatus) {
-        if (settingDialog->isShortMode()) {
-            grabTicketInterval = 3000;
-        } else if (settingDialog->isRandomMode()) {
-            std::uniform_int_distribution<int> dist(2000, 6000);
-            grabTicketInterval = dist(*QRandomGenerator::global());
-        } else if (settingDialog->isFixedTimeMode()) {
-            fixedModeEnterTimes++;
-            if (fixedModeEnterTimes >= 15) {
-                settingDialog->setQueryTicketMode(ESHORTINTERVAL);
-                fixedModeEnterTimes = 0;
-            }
-            grabTicketInterval = 1000;
-        } else if (settingDialog->isCustomMode()) {
-            grabTicketInterval = (*m_config).grabSetting.grabIntervalSeconds > 0 ?
-                (*m_config).grabSetting.grabIntervalSeconds * 1000 : 1000;
-        } else {
-            grabTicketInterval = 3000;
-        }
-
-        doGrabTicketTimer->setInterval(grabTicketInterval);
-        updateProgressBarTimer->setInterval(grabTicketInterval >> 3);
-        nextRequestProgress->setRange(0, grabTicketInterval);
-        nextRequestProgress->reset();
-        queryTicket();
-    }
 }
 
 void MainWindow::switchTableTicketShowType(bool showTicketPrice)
@@ -1768,11 +746,7 @@ void MainWindow::switchTicketShowType()
 {
     UserConfig &uc = (*m_config).getUserConfig();
     uc.showTicketPrice = !uc.showTicketPrice;
-    if (uc.showTicketPrice) {
-        switchTicketShowTypePb->setText(tr("显示余票"));
-    } else {
-        switchTicketShowTypePb->setText(tr("显示票价"));
-    }
+    m_query->setShowPriceLabel(uc.showTicketPrice);
     switchTableTicketShowType(uc.showTicketPrice);
 }
 
@@ -1794,54 +768,10 @@ void MainWindow::showMainWindow()
     //show();
 }
 
-void MainWindow::playMusic()
-{
-    QString musicFile = (*m_config).generalSetting.customMusic && !(*m_config).generalSetting.customMusicPath.isEmpty()?
-                            (*m_config).generalSetting.customMusicPath : (*m_config).generalSetting.musicPath;
-    if (player->source() != musicFile) {
-        player->setSource(musicFile);
-    }
-    player->play();
-}
-
-void MainWindow::stopPlayMusic()
-{
-    if (player) {
-        player->stop();
-    }
-}
-
-void MainWindow::startOrStopPlayMusic()
-{
-
-    if (playingMusic) {
-        stopPlayMusic();
-        playMusicPb->setText(tr("试听音乐"));
-        if (stopMusicTimer->isActive()) {
-            stopMusicTimer->stop();
-        }
-    } else {
-        playMusic();
-        playMusicPb->setText(tr("停止音乐"));
-        if ((*m_config).generalSetting.stopAfterTime &&
-            !stopMusicTimer->isActive()) {
-            stopMusicTimer->start(10 * 60 * 1000);
-        }
-    }
-    playingMusic = !playingMusic;
-}
-
-void MainWindow::setMusicPath(const QString &path)
-{
-    if (player) {
-        player->setSource(path);
-    }
-}
-
 #ifdef HAS_CDN
 void MainWindow::updateAvaliableCdnNum(int num)
 {
-    cdnIndicatorLabel->setText(_("CDN: %1 ").arg(num));
+    m_statusPanel->setCdnCount(num);
 }
 
 void MainWindow::getCdn()
@@ -1941,7 +871,7 @@ void MainWindow::rightMenuSelectTrain()
         const QStandardItem *item = dynamic_cast<const QStandardItem *>(itemModel->item(index.row(), 0));
         const QStandardItem *item1 = dynamic_cast<const QStandardItem *>(itemModel->item(index.row(), 1));
         const QStandardItem *item2 = dynamic_cast<const QStandardItem *>(itemModel->item(index.row(), 2));
-        trainNoDialog->addSelectedTrain(core::trainLabel(item->text(), item1->text(), item2->text()));
+        m_selection->trainNoDialog()->addSelectedTrain(core::trainLabel(item->text(), item1->text(), item2->text()));
     }
 }
 
@@ -1955,18 +885,18 @@ void MainWindow::rightMenuUnselectTrain()
         const QStandardItem *item = dynamic_cast<const QStandardItem *>(itemModel->item(index.row(), 0));
         const QStandardItem *item1 = dynamic_cast<const QStandardItem *>(itemModel->item(index.row(), 1));
         const QStandardItem *item2 = dynamic_cast<const QStandardItem *>(itemModel->item(index.row(), 2));
-        trainNoDialog->removeSelectedTrain(core::trainLabel(item->text(), item1->text(), item2->text()));
+        m_selection->trainNoDialog()->removeSelectedTrain(core::trainLabel(item->text(), item1->text(), item2->text()));
     }
 }
 
 void MainWindow::rightMenuSelectTrainAll()
 {
-    trainNoDialog->addSelectedTrainAll();
+    m_selection->trainNoDialog()->addSelectedTrainAll();
 }
 
 void MainWindow::rightMenuUnselectTrainAll()
 {
-    trainNoDialog->clearSelectedTrain();
+    m_selection->trainNoDialog()->clearSelectedTrain();
 }
 
 void MainWindow::createRightMenu()
@@ -2029,6 +959,7 @@ void MainWindow::setUpTableView()
         }
     });
     tableView->setModel(model);
+    m_trains = new app::TrainTableWidget(tableView, this);
     IconDelegate *iconDelegate = new IconDelegate(tableView);
     tableView->setItemDelegate(iconDelegate);
     // 备注列的代理优先于全局代理，只覆盖这一列。
@@ -2062,108 +993,29 @@ void MainWindow::closeEvent(QCloseEvent *event)
 
 void MainWindow::updateNetQualityStatus(int ms)
 {
-    // 只按“档位”变化重绘图标；档位始终写回成员，避免同一档位反复 load PNG。
-    // 资源里只有 perfect/good/bad 三张图，500-1000ms 档沿用 good 图但文案标为“差”。
-    int status = 0;
-    QString icon;
-    QString desc;
-
-    if (ms == -1) {
-        status = 4;
-        icon = _(":/icon/images/bad.png");
-        desc = tr("中断");
-    } else {
-        if (ms < 100) {
-            status = 0;
-            icon = _(":/icon/images/perfect.png");
-            desc = _("%1ms 非常好").arg(ms);
-        } else if (ms < 500) {
-            status = 1;
-            icon = _(":/icon/images/good.png");
-            desc = _("%1ms 良好").arg(ms);
-        } else if (ms < 1000) {
-            status = 2;
-            icon = _(":/icon/images/good.png");
-            desc = _("%1ms 差").arg(ms);
-        } else {
-            status = 3;
-            icon = _(":/icon/images/bad.png");
-            desc = _("%1ms 非常差").arg(ms);
-        }
+    m_statusPanel->setNetQuality(ms);
+    if (ms != -1) {
         updateLatencyChart(ms);
     }
-
-    netQualityIndicateDescLabel->setText(desc);
-    if (status != lastNetQualityStatus) {
-        lastNetQualityStatus = status;
-        netQualityIndicateLabel->setPixmap(QPixmap(icon));
-    }
 }
 
-void MainWindow::readSettings()
+void MainWindow::restoreQueryConditionUi()
 {
-    UserConfig &uc = (*m_config).getUserConfig();
-    core::ConfigStore setting;
-    QString text = setting.value(core::kQueryTicketFromStationName, _("")).value<QString>();
-
-    fromStationLe->setText(text);
-    uc.staFromName = text;
-    uc.staFromCode = m_stationDir.codeByName.value(text);
-
-    text = setting.value(core::kQueryTicketToStationName, _("")).value<QString>();
-    uc.staToName = text;
-    uc.staToCode = m_stationDir.codeByName.value(text);
-    toStationLe->setText(text);
-
-    text = setting.value(core::kQueryTicketTourDate, _("")).value<QString>();
-    QDate curDate = QDate::currentDate();
-    QDate setDate = QDate::fromString(text, _("yyyy-MM-dd"));
-
-    if (!setDate.isValid() || setDate < curDate) {
-        tourDateDe->setDate(curDate);
-    } else {
-        tourDateDe->setDate(setDate);
-    }
-    tourDateDe->setDateRange(curDate, curDate.addDays(14));
-}
-
-void MainWindow::initStatusBars()
-{
-    QPixmap pixmap;
-
-#ifdef HAS_CDN
-    cdnIndicatorLabel = new QLabel;
-    cdnIndicatorLabel->setText(_("CDN: 0 "));
-    statusBar()->addPermanentWidget(cdnIndicatorLabel);
-#endif
-
-    nextRequestProgress = new QProgressBar;
-    nextRequestProgress->setMaximumSize(100, 20);
-    statusBar()->addPermanentWidget(nextRequestProgress);
-
-    netQualityIndicateLabel = new QLabel;
-    pixmap.load(_(":/icon/images/perfect.png"));
-    netQualityIndicateLabel->setPixmap(pixmap);
-    statusBar()->addPermanentWidget(netQualityIndicateLabel);
-
-    netQualityIndicateDescLabel = new QLabel;
-    netQualityIndicateDescLabel->setText(_("非常好"));
-    statusBar()->addPermanentWidget(netQualityIndicateDescLabel);
-
+    m_query->restoreFromConfig();
 }
 
 void MainWindow::showStatusBarMessage(const QString &message)
 {
-    statusBar()->showMessage(message);
+    m_statusPanel->showMessage(message);
 }
 
 core::SelectionContext MainWindow::buildSelectionContext()
 {
     core::SelectionContext ctx;
-    ctx.seatTypes = seatTypeDialog->getSelectedSeatType();
-    ctx.selectedTrainSet = trainNoDialog->getSelectedTrainSet();
-    ctx.selectedTrainList = trainNoDialog->getSelectedTrainList();
-    ctx.passengers = passengerDialog->getSelectedPassenger();
+    ctx.seatTypes = m_selection->selection()->seatTypes();
+    ctx.selectedTrainSet = m_selection->selection()->trainSet();
+    ctx.selectedTrainList = m_selection->selection()->trainList();
+    ctx.passengers = m_selection->selection()->passengers();
 
     ctx.allPassengers = m_passengers;
     ctx.grabSetting = (*m_config).grabSetting;
@@ -2181,26 +1033,12 @@ core::SelectionContext MainWindow::buildSelectionContext()
 
 void MainWindow::formatOutput(const QString &output)
 {
-    QString textBuff;
-    QDateTime date = QDateTime::currentDateTime();
-    //textBuff += date.toString(Qt::ISODate);
-    textBuff += date.toString(_("yyyy-MM-dd hh:mm:ss.zzz"));
-    textBuff += QStringLiteral(" ") + output;
-    browser->append(textBuff);
-    if (isTicketFlowBusy()) {
-        historyInfoBrower->append(textBuff);
-    }
+    m_logDock->appendLog(output);
 }
 
 void MainWindow::formatWithColorOutput(const QString &output, const QColor color)
 {
-    QString textBuff;
-    QDateTime date = QDateTime::currentDateTime();
-    textBuff += date.toString(Qt::ISODate);
-    textBuff += QStringLiteral(" ") + output;
-    browser->setTextColor(color);
-    browser->append(textBuff);
-    browser->setTextColor(QColor(0, 0, 0));
+    m_logDock->appendColorLog(output, color);
 }
 
 void MainWindow::about()
@@ -2223,5 +1061,4 @@ MainWindow::~MainWindow()
     delete ui;
     // 模型与两个代理都以 tableView 为父对象，删表格时一起释放。
     delete tableView;
-    delete stopMusicTimer;
 }

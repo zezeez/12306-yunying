@@ -6,6 +6,7 @@
 #include "core/domain/literals.h"
 #include "core/domain/train_description.h"
 #include "core/domain/train_fields.h"
+#include "core/domain/train_prefix.h"
 
 #include <QStringList>
 #include <QVariantMap>
@@ -243,7 +244,7 @@ again:
         if (subCondition) {
             if (m_sel.grabSetting.trainPrio.preferGPrio &&
                 !trainList[ESTATIONTRAINCODE].isEmpty() &&
-                trainList[ESTATIONTRAINCODE][0] != 'G') {
+                !core::isHighSpeed(trainList[ESTATIONTRAINCODE].at(0))) {
                 filterByCondition = true;
                 continue;
             }

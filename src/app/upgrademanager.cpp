@@ -231,3 +231,17 @@ void UpgradeManager::downloadProgressInit(qint64 receivedBytes, qint64 lastTime)
     lastSizeInSec.decimal = 0;
     lastSizeInSec.sizeUnit = _("B");
 }
+
+// 升级包下载的进度/失败/完成直接由升级管理器订阅，主窗口不再转发。
+void UpgradeManager::wireNetEvents()
+{
+    SupportClient *support = nh->support();
+    connect(support, &SupportClient::downloadProgressInitialized, this,
+            &UpgradeManager::downloadProgressInit, Qt::QueuedConnection);
+    connect(support, &SupportClient::downloadFailed, this,
+            &UpgradeManager::downloadFailed, Qt::QueuedConnection);
+    connect(support, &SupportClient::downloadFinished, this,
+            &UpgradeManager::downloadFinished, Qt::QueuedConnection);
+    connect(support, &SupportClient::downloadProgressUpdated, this,
+            &UpgradeManager::downloadProgress, Qt::QueuedConnection);
+}

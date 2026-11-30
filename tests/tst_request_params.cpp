@@ -39,9 +39,9 @@ void RequestParamsTest::finishTrimsTrailingSeparator()
     params.put(QStringLiteral("b"), QStringLiteral("2"));
     params.finish();
     QCOMPARE(params.get(), QStringLiteral("a=1&b=2"));
-    // finish() 只截断一个字符，重复调用不能把值吃掉。
+    // finish() 幂等：重复调用不能继续截断，把最后一个值吃掉。
     params.finish();
-    QCOMPARE(params.get(), QStringLiteral("a=1&b="));
+    QCOMPARE(params.get(), QStringLiteral("a=1&b=2"));
 }
 
 void RequestParamsTest::finishIsStableOnEmpty()
