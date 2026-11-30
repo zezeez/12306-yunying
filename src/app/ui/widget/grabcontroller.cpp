@@ -19,7 +19,7 @@
 #include "core/domain/data_types.h"
 #include "net/nethelper.h"
 #include "net/loginclient.h"
-#include "net/orderflow/orderflowimpl.h"
+#include "net/orderflow/iorderflowservice.h"
 
 namespace app {
 

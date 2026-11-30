@@ -7,7 +7,8 @@ Enforces the dependency direction the refactor settled on:
 
 corelib must stay free of QtWidgets/QtNetwork (only the QtCore headers in
 QT_CORE_HEADERS are allowed) and of app/net identifiers; netlib must not reach
-into the UI; app/ui must not include mainwindow.h; tests may only use core.
+into the UI; app/ui must not include mainwindow.h nor the order-flow implementation header
+(it talks to IOrderFlowService instead); tests may only use core.
 
 注释和字符串字面量在扫描前会被剥掉，避免"注释里提了一句 MainWindow"就判违规。
 
@@ -53,7 +54,9 @@ STD_HEADERS = {
 FORBIDDEN = {
     "core": ("app/", "net/", "mainwindow.h", "nethelper.h", "cookieapi.h"),
     "net": ("app/", "mainwindow.h"),
-    "ui": ("app/ui/mainwindow.h",),
+    # 订单/候补只经 IOrderFlowService 交互：实现头会把 NetHelper、状态机与
+    # 请求/回调细节带进界面层。
+    "ui": ("app/ui/mainwindow.h", "net/orderflow/orderflowimpl.h"),
     "app": ("app/ui/", "mainwindow.h"),
     "tests": ("app/", "net/"),
 }

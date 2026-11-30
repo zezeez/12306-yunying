@@ -12,6 +12,11 @@
 
 using namespace app;
 
+IOrderFlowService *NetHelper::orderFlowService() const
+{
+    return orderFlowImpl;
+}
+
 NetHelper::NetHelper(core::LogBus &logBus, QObject *parent)
     : QObject(parent), http_(*this), m_logBus(logBus)
 {

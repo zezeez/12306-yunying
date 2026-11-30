@@ -232,7 +232,7 @@ void QueryTicket::getPassengerInfoReply(QNetworkReply *reply)
     }
     //qDebug() << list;
 
-    const QStringList selectedPassengers = owner.orderFlowService()->grabSelectionNames();
+    const QStringList selectedPassengers = owner.orderFlowImpl->grabSelectionNames();
     sessionData.passenger.clear();
     QStringList selectedPassengerItems;
     QStringList unselectedPassengerItems;

@@ -3,8 +3,9 @@
 
 #include "core/data/appconfig.h"
 #include "net/nethelper.h"
+#include "net/orderflow/iorderflowservice.h"
 
-class OrderFlowImpl
+class OrderFlowImpl : public IOrderFlowService
 {
     friend class NetHelper;
 
@@ -13,31 +14,31 @@ public:
     ~OrderFlowImpl();
     // 界面直接驱动的入口：选人/选席别、启动购票、候选进队、停止流程。
     // 其余方法（请求、回调、状态迁移）只给状态机动作和 reply 回调用。
-    void setSelectedPassengerNames(const QStringList &names);
+    void setSelectedPassengerNames(const QStringList &names) override;
     void setCandidateSelectionSnapshot(const QList<QString> &seatTypes,
-                                       const QSet<QString> &selectedTrains);
+                                       const QSet<QString> &selectedTrains) override;
     void setSeatSelectionSnapshot(QChar seatType, const QString &seats,
-                                  int bedLow, int bedMiddle, int bedHigh);
-    void stopTicketFlows();
-    void checkUser();
+                                  int bedLow, int bedMiddle, int bedHigh) override;
+    void stopTicketFlows() override;
+    void checkUser() override;
     // 界面选好车次后的交接点：把一份纯数据交给订单流，界面不再碰 SessionData。
-    void prepareSubmit(const struct SubmitTicketDraft &draft);
+    void prepareSubmit(const struct SubmitTicketDraft &draft) override;
     // 候选座别：界面拼选择上下文时读这一份，不碰 SessionData。
     const QVector<QChar> &allSeatTypes() const;
     // 分析过程中发现的新座别：由订单流追加到候选信息，界面只发请求。
-    void addCandidateSeatType(QChar code);
+    void addCandidateSeatType(QChar code) override;
     // 登录失效时由会话域调用：把正在跑的两个流程（订单/候补）都推到 Failed。
     void handleError();
-    void candidateEntry(const struct CandidateDateInfo &dInfo);
+    void candidateEntry(const struct CandidateDateInfo &dInfo) override;
 
     // 状态机状态对外可查：原先 SessionData 里的 runStatus/candidateRunStatus
     // 是同一份信息的手工副本，现在统一从这里读。
     // 已勾选的乘车人名：乘车人列表回调要靠它把「已选/未选」分组。
     QStringList grabSelectionNames() const { return grabSelection.passengerNames; }
 
-    app::OrderFlowState orderState() const { return orderFlow.state(); }
-    app::CandidateFlowState candidateState() const { return candidateFlow.state(); }
-    bool isBusy() const { return orderFlow.isActive() || candidateFlow.isActive(); }
+    app::OrderFlowState orderState() const override { return orderFlow.state(); }
+    app::CandidateFlowState candidateState() const override { return candidateFlow.state(); }
+    bool isBusy() const override { return orderFlow.isActive() || candidateFlow.isActive(); }
 
     // 每次开始新一轮任务前把两个状态机拉回 Idle：上一轮的 Succeeded/Failed
     // 是终态，不会自己离开，留着会让「已经成功过」的判断一直成立。

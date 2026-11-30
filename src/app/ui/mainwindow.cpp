@@ -29,7 +29,7 @@
 #include "net/netevents.h"
 #include "net/loginclient.h"
 #include "net/supportclient.h"
-#include "net/orderflow/orderflowimpl.h"
+#include "net/orderflow/iorderflowservice.h"
 #include "app/ui/dialog/logindialog.h"
 #include "core/protocol/traininfoparser.h"
 #include <QDebug>

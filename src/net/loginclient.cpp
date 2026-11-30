@@ -498,9 +498,9 @@ void LoginClient::initMy12306ApiReply(QNetworkReply *reply)
             if (s.contains(_("/otn/login/init"))) {
                 owner.logMessage(_("当前登陆状态已失效，需要重新登陆"));
                 // 有流程在跑就先中止再回登录流程；orderFlow 是否在跑看状态机，不再看 runStatus。
-                if (owner.orderFlowService() && owner.orderFlowService()->isBusy()) {
-                    if (owner.orderFlowService()->orderState() != app::OrderFlowIdle) {
-                        owner.orderFlowService()->handleError();
+                if (owner.orderFlowImpl != nullptr && owner.orderFlowImpl->isBusy()) {
+                    if (owner.orderFlowImpl->orderState() != app::OrderFlowIdle) {
+                        owner.orderFlowImpl->handleError();
                     }
                     owner.events()->grabToggleRequested();
                 }

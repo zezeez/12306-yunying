@@ -34,6 +34,7 @@ class QNetworkReply;
 using ReqParam = core::RequestParams;
 
 class OrderFlowImpl;
+class IOrderFlowService;
 class QueryTicket;
 class LoginClient;
 class PayClient;
@@ -65,7 +66,7 @@ public:
 
     // 订单/候补服务。NetHelper 只负责传输与协议，具体流程在 OrderFlowImpl 里，
     // 需要直接驱动流程的地方（主窗口、登录流程）从这里取，不再经过一层转发方法。
-    OrderFlowImpl *orderFlowService() const { return orderFlowImpl; }
+    IOrderFlowService *orderFlowService() const;
     // 支撑域（更新/下载/CDN/微信/车站名）由 SupportClient 实现，界面直接从这里取。
     SupportClient *support() const { return supportClient; }
     // 登录域与支付域同理：实现全在 LoginClient / PayClient，NetHelper 不再转发。

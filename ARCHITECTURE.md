@@ -64,7 +64,8 @@ include/net/cookieapi.h       12306 Cookie 落盘/恢复
 include/net/midstation.h      中间站查询（购票 + 候补两条流程）
 include/net/cdn.h             CDN 节点选择
 include/net/query/queryticket.h        余票查询
-include/net/orderflow/orderflowimpl.h  订单流程实现（状态机的动作注册处）
+include/net/orderflow/iorderflowservice.h 订单/候补对界面的唯一接口（状态查询 + 选人/选席/启动）
+include/net/orderflow/orderflowimpl.h  订单流程实现（状态机的动作注册处，仅 net 内部使用）
 src/net/*.cpp                 上述实现 + loginclient.cpp + payclient.cpp
 src/net/orderflow/orderflow_requests.cpp  订单/候补的发请求与等待轮询
 src/net/orderflow/orderflow_replies.cpp   回调解析，产出状态机事件
@@ -365,7 +366,12 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   `setShowTypesProvider()` / `setGrabActiveChecker()` 注入，控制器不认识设置页或抓票控制器。
   `MainWindow::updateTableView` 与 47 行渲染逻辑一起删除，主窗口只留一条
   「`rowsReady` → `present()`」的延迟调度。`MainWindow` 到 609 行。
-  剩余的是窗口/菜单编排本身、`NetHelper` 门禁与单例收敛。
+  第十二批之后，界面与订单/候补的耦合再收一层：新增 `IOrderFlowService`
+  （`include/net/orderflow/iorderflowservice.h`），只暴露界面真正驱动的 11 个入口
+  （选人/选席快照、启动、停止、状态查询），`OrderFlowImpl` 实现它，
+  `NetHelper::orderFlowService()` 返回接口指针；app 侧 4 个文件改 include 接口头，
+  `check_layers.py` 也新增「ui 不得 include `net/orderflow/orderflowimpl.h`」的规则。
+  剩余的是窗口/菜单编排本身、`NetHelper` 其余域的门禁与单例收敛。
 - `lib/` 仍编在 app 工程里、没有独立的 qmake 目标；`lib/ntp` 已改为发信号/写 `LogBus`，
   不再 include `mainwindow.h`，`lib/dns`、`lib/smtp` 的 UI 依赖尚未清理。
 
@@ -693,3 +699,16 @@ FlowContext 键常量化与 P2 清理：
 - `MainWindow` 删除 `updateTableView()`（47 行）与对应声明，行数 649 → 609；
   `QueryPresenter::rowsReady` 改为在事件循环里转给 `m_table->present()`。
 - 验证：构建零告警，7 个套件 98 个用例全绿，`yuny.exe` 启动正常，`check_layers` 147 文件通过。
+
+订单流接口与发布流水线（第十三批）
+
+- 新增 `IOrderFlowService`（`include/net/orderflow/iorderflowservice.h`）：`OrderFlowImpl`
+  改为继承它，11 个界面入口标 `override`；`NetHelper::orderFlowService()` 返回接口指针，
+  net 内部需要实现细节的地方（登录失效推终态、提交时读已选乘车人）改用 friend 能看到的
+  `orderFlowImpl`。app 侧 `mainwindow.cpp`、`querypresenter.cpp`、`grabcontroller.cpp`、
+  `selectionpanel.cpp` 改 include 接口头，再也没有界面文件认识 `OrderFlowImpl`。
+- `check_layers.py` 的 `ui` 层禁忌再加上 `net/orderflow/orderflowimpl.h`，当前 148 个文件通过。
+- `release.yml` 的触发器从 `on: create: tags:` 改成 `on: push: tags:`：`create` 事件没有
+  `tags` 过滤器（GitHub 只对 `push` 支持 `branches`/`tags`），原写法不会触发，标签发布会
+  静默失效；三个 `softprops/action-gh-release@v1` 一并升到 `@v2`，与 mac 工作流一致。
+- 验证：构建零告警，7 个套件 98 个用例全绿，`yuny.exe` 启动正常。

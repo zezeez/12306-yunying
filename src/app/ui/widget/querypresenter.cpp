@@ -12,7 +12,7 @@
 #include "core/domain/train_description.h"
 #include "core/protocol/traininfoparser.h"
 #include "net/nethelper.h"
-#include "net/orderflow/orderflowimpl.h"
+#include "net/orderflow/iorderflowservice.h"
 
 #include <QPair>
 

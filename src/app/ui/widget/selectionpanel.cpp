@@ -13,7 +13,7 @@
 #include "app/ui/selectionmodel.h"
 #include "net/nethelper.h"
 #include "net/query/queryticket.h"
-#include "net/orderflow/orderflowimpl.h"
+#include "net/orderflow/iorderflowservice.h"
 
 SelectionPanel::SelectionPanel(NetHelper *net, QWidget *dialogParent, QObject *parent)
     : QObject(parent)

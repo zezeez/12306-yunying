@@ -1,0 +1,43 @@
+#ifndef NET_ORDERFLOW_IORDERFLOWSERVICE_H
+#define NET_ORDERFLOW_IORDERFLOWSERVICE_H
+
+#include "core/domain/data_types.h"
+#include "core/domain/submit_draft.h"
+#include "core/orderflow/orderflow.h"
+
+#include <QChar>
+#include <QList>
+#include <QSet>
+#include <QString>
+
+// 界面驱动的订单/候补入口。
+//
+// app 层只依赖这个接口：它不包含 nethelper.h、appconfig.h，也不暴露状态机、
+// 请求构造与 reply 回调。实现（OrderFlowImpl）留在 net 层，NetHelper 只把
+// 接口指针借出去，app 便无法误用实现细节，`check_layers.py` 也可以据此
+// 禁止 app 直接 include `net/orderflow/orderflowimpl.h`。
+class IOrderFlowService
+{
+public:
+    virtual ~IOrderFlowService() = default;
+
+    // 选人/选席别快照。只写数据，真正的流程由 prepareSubmit/checkUser 等推进。
+    virtual void setSelectedPassengerNames(const QStringList &names) = 0;
+    virtual void setCandidateSelectionSnapshot(const QList<QString> &seatTypes,
+                                               const QSet<QString> &selectedTrains) = 0;
+    virtual void setSeatSelectionSnapshot(QChar seatType, const QString &seats,
+                                          int bedLow, int bedMiddle, int bedHigh) = 0;
+    virtual void stopTicketFlows() = 0;
+    virtual void checkUser() = 0;
+    // 界面选好车次后的交接点：把一份纯数据交给订单流，界面不再碰 SessionData。
+    virtual void prepareSubmit(const SubmitTicketDraft &draft) = 0;
+    virtual void addCandidateSeatType(QChar code) = 0;
+    virtual void candidateEntry(const CandidateDateInfo &dInfo) = 0;
+
+    // 状态查询：两个状态机都是原子量，界面线程可以直接读。
+    virtual app::OrderFlowState orderState() const = 0;
+    virtual app::CandidateFlowState candidateState() const = 0;
+    virtual bool isBusy() const = 0;
+};
+
+#endif // NET_ORDERFLOW_IORDERFLOWSERVICE_H
