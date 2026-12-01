@@ -485,6 +485,12 @@ QVector<std::pair<int, int>> Analysis::trainSelectSeatType(int trainNoIdx, bool 
     QVector<std::pair<int, int>> seatVec;
 
     if (trainNoIdx >= 0 && trainNoIdx < trainTicketInfo.size()) {
+        QStringList priceLowToHighStrList = { _("无座"), _("硬座"), _("二等座"),
+                                             _("一等座"), _("优选一等座"), _("软座"), _("硬卧"),
+                                             _("特等座"), _("商务座"), _("软卧"), _("高级软卧"),
+                                             _("动卧") };
+        QVector<int> priceLowToHigh;
+
         if (m_sel.grabSetting.seatTypePrio.sufficientSeatTypePrio) {
             sufficientSeatTypePrioSelectSeatType(selectSeatType, seatVec, trainNoIdx,
                                                  passengerCount, silent);
@@ -513,11 +519,6 @@ QVector<std::pair<int, int>> Analysis::trainSelectSeatType(int trainNoIdx, bool 
                     messages.append(_("当前车次已选席别余票不足，已开启余票不足自动提交，继续提交..."));
             }
         } else if (m_sel.grabSetting.seatTypePrio.priceLowSeatTypePrioWhensufficient) {
-            QStringList priceLowToHighStrList = { _("无座"), _("硬座"), _("二等座"),
-                                                  _("一等座"), _("优选一等座"), _("软座"), _("硬卧"),
-                                                  _("特等座"), _("商务座"), _("软卧"), _("高级软卧"),
-                                                  _("动卧") };
-            QVector<int> priceLowToHigh;
             int priceLowToHighSize;
             int i;
             priceLowToHighSize = seatTypeNameToTicketIndex(priceLowToHighStrList, priceLowToHigh);
@@ -542,11 +543,7 @@ QVector<std::pair<int, int>> Analysis::trainSelectSeatType(int trainNoIdx, bool 
                                                      passengerCount, silent);
             }
         } else if (m_sel.grabSetting.seatTypePrio.priceLowSeatTypePrio) {
-            QStringList priceLowToHighStrList = { _("无座"), _("硬座"), _("二等座"),
-                                                  _("一等座"), _("优选一等座"), _("软座"), _("硬卧"),
-                                                  _("特等座"), _("商务座"), _("软卧"), _("高级软卧"),
-                                                  _("动卧") };
-            QVector<int> priceLowToHigh;
+
             seatTypeNameToTicketIndex(priceLowToHighStrList, priceLowToHigh);
             if (!silent)
                 messages.append(_("正在选择席别，使用规则：价格低的席别优先提交"));
@@ -757,9 +754,11 @@ bool Analysis::mayCandidate(const core::StationCodeMap &stationMap, const QStrin
                 }
             }
         }
-        dInfo.train.append(tInfo);
-        dInfo.date = date;
-        dInfo.hasUpdate = true;
+        if (!tInfo.seatType.isEmpty()) {
+            dInfo.train.append(tInfo);
+            dInfo.date = date;
+            dInfo.hasUpdate = true;
+        }
     }
     if (!dInfo.train.isEmpty()) {
         if (candidateInfo) {

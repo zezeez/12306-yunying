@@ -120,10 +120,10 @@ void LoginClient::onSmsVerificationLogin(const QString &verification_code)
     QString encode_passwd;
     // 用户名和密码必须来自同一份配置快照，否则会拼出「新用户名 + 旧密码」的报文。
     const AppConfig::ConfigSnapshot cfg = AppConfig::instance().snapshot();
-    param.put(_("sessionId"), _(""));
-    param.put(_("sig"), _(""));
-    param.put(_("if_check_slide_passcode_token"), _(""));
-    param.put(_("scene"), _(""));
+    param.put(_("sessionId"), QLatin1String(""));
+    param.put(_("sig"), QLatin1String(""));
+    param.put(_("if_check_slide_passcode_token"), QLatin1String(""));
+    param.put(_("scene"), QLatin1String(""));
     param.put(_("checkMode"), "0");
     param.put(_("randCode"), verification_code);
     param.put(_("username"), core::Encoded(cfg->getUserLoginInfo().userName.toUtf8().toPercentEncoding()));
@@ -157,11 +157,11 @@ void LoginClient::onLoginUamReply(QNetworkReply *reply)
     case 0:
     case 1:
     case 2:
-        param.put(_("sessionId"), _(""));
-        param.put(_("sig"), _(""));
-        param.put(_("if_check_slide_passcode_token"), _(""));
-        param.put(_("scene"), _(""));
-        param.put(_("randCode"), _(""));
+        param.put(_("sessionId"), QLatin1String(""));
+        param.put(_("sig"), QLatin1String(""));
+        param.put(_("if_check_slide_passcode_token"), QLatin1String(""));
+        param.put(_("scene"), QLatin1String(""));
+        param.put(_("randCode"), QLatin1String(""));
         param.put(_("username"), core::Encoded(cfg->getUserLoginInfo().userName.toUtf8().toPercentEncoding()));
         encode_passwd = sm4_encrypt_ecb(cfg->getUserLoginInfo().passwd, SM4_KEY_SECRET);
         param.put(_("password"), core::Encoded('@' + encode_passwd.toUtf8().toPercentEncoding()));
@@ -219,15 +219,15 @@ void LoginClient::loginForUam(ReqParam &param)
     QString encode_passwd;
     QList<std::pair<QString, QString>> headers;
 
-    headers.push_back(std::pair("isPasswordCopy", _("")));
-    headers.push_back(std::pair("appFlag", _("")));
+    headers.push_back(std::pair("isPasswordCopy", QLatin1String("")));
+    headers.push_back(std::pair("appFlag", QLatin1String("")));
     if (param.isEmpty()) {
         const AppConfig::ConfigSnapshot cfg = AppConfig::instance().snapshot();
         data.put(_("username"), core::Encoded(cfg->getUserLoginInfo().userName.toUtf8().toPercentEncoding()));
         encode_passwd = sm4_encrypt_ecb(cfg->getUserLoginInfo().passwd, SM4_KEY_SECRET);
         data.put(_("password"), core::Encoded('@' + encode_passwd.toUtf8().toPercentEncoding()));
         data.put(_("appid"), _(PASSPORT_APPID));
-        data.put(_("answer"), _(""));
+        data.put(_("answer"), QLatin1String(""));
         http().post(url, data, [this](QNetworkReply *reply_) { loginForUamReply(reply_); }, headers);
     } else {
         http().post(url, param, [this](QNetworkReply *reply_) { loginForUamReply(reply_); }, headers);
@@ -394,8 +394,8 @@ void LoginClient::checkQrCode(const QString &uuid)
 {
     QUrl url = QStringLiteral(CHECKQR);
     ReqParam param;
-    param.put(_("RAIL_DEVICEID"), _(""));
-    param.put(("RAIL_EXPIRATION"), _(""));
+    param.put(_("RAIL_DEVICEID"), QLatin1String(""));
+    param.put(("RAIL_EXPIRATION"), QLatin1String(""));
     param.put(_("uuid"), uuid);
     param.put(_("appid"), _(PASSPORT_APPID));
     http().post(url, param, [this](QNetworkReply *reply_) { checkQrCodeReply(reply_); });

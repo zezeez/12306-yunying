@@ -43,7 +43,7 @@ bool OrderFlowImpl::requestCheckUser()
 {
     QUrl url(QStringLiteral(LOGINCHECKUSER));
     ReqParam param;
-    param.put(_("_json_att"), _(""));
+    param.put(_("_json_att"), QLatin1String(""));
 
     QList<std::pair<QString, QString>> headers;
     headers.append(std::pair<QString, QString>("If-Modified-Since", "0"));
@@ -77,9 +77,9 @@ bool OrderFlowImpl::submitOrderRequest()
     param.put(_("query_to_station_name"), sd->submitTicketInfo.toStationName);
     param.put(_("bed_level_info"), core::Encoded(sd->submitTicketInfo.bedLevelInfo));
     param.put(_("seat_discount_info"), core::Encoded(sd->submitTicketInfo.seatDiscountInfo));
-    param.put(_("undefined"), _(""));
+    param.put(_("undefined"), QLatin1String(""));
 
-    //sessionData.submitTicketInfo.repeatSubmitToken = _("");
+    //sessionData.submitTicketInfo.repeatSubmitToken = QLatin1String("");
 
     http().post(url, param, orderReply([this](QNetworkReply *reply) { submitOrderRequestReply(reply); }));
     logMessage(_("正在提交订单..."));
@@ -99,15 +99,15 @@ bool OrderFlowImpl::checkOrderInfo()
     param.put(_("oldPassengerStr"), core::Encoded(sd->submitTicketInfo.oldPassengerTicketInfo));
     param.put(_("tour_flag"), _("dc"));
     param.put(_("whatsSelect"), sd->whatsSelect(true, config()->grabSetting) ? "1" : "0");
-    param.put(_("sessionId"), _(""));
-    param.put(_("sig"), _(""));
+    param.put(_("sessionId"), QLatin1String(""));
+    param.put(_("sig"), QLatin1String(""));
     param.put(_("scene"), _("nc_login"));
-    param.put(_("_json_att"), _(""));
+    param.put(_("_json_att"), QLatin1String(""));
     param.put(_("REPEAT_SUBMIT_TOKEN"), sd->submitTicketInfo.repeatSubmitToken);
 
     http().post(url, param, orderReply([this](QNetworkReply *reply) { checkOrderInfoReply(reply); }));
     logMessage(_("正在校验订单..."));
-    //qDebug() << param.get();
+
     qDebug() << __FUNCTION__;
     return true;
 }
@@ -125,7 +125,7 @@ bool OrderFlowImpl::getQueueCount()
     param.put(_("train_no"), sd->submitTicketInfo.trainNo);
     param.put(_("stationTrainCode"), sd->submitTicketInfo.trainCode);
     param.put(_("seatType"), !sd->submitTicketInfo.submitSeatType.isEmpty() ?
-                                 sd->submitTicketInfo.submitSeatType[0].second : _(""));
+                                 sd->submitTicketInfo.submitSeatType[0].second : QString(""));
     param.put(_("fromStationTelecode"), sd->submitTicketInfo.fromStationCode);
     param.put(_("toStationTelecode"), sd->submitTicketInfo.toStationCode);
     // 网页这边交给浏览器编码一次，服务端解出来是原始 ypInfoDetail；客户端裸拼接不编码，
@@ -133,7 +133,7 @@ bool OrderFlowImpl::getQueueCount()
     param.put(_("leftTicket"), core::Encoded(sd->submitTicketInfo.ypDetailInfo.toUtf8().toPercentEncoding()));
     param.put(_("purpose_codes"), sd->submitTicketInfo.purposeCodes);
     param.put(_("train_location"), sd->submitTicketInfo.trainLocation);
-    param.put(_("_json_att"), _(""));
+    param.put(_("_json_att"), QLatin1String(""));
     param.put(_("REPEAT_SUBMIT_TOKEN"), sd->submitTicketInfo.repeatSubmitToken);
 
     http().post(url, param, orderReply([this](QNetworkReply *reply) { getQueueCountReply(reply); }));
@@ -252,7 +252,7 @@ bool OrderFlowImpl::confirmSingle()
     param.put(_("passengerTicketStr"), core::Encoded(sd->submitTicketInfo.passengerTicketInfo));
     param.put(_("oldPassengerStr"), core::Encoded(sd->submitTicketInfo.oldPassengerTicketInfo));
     // 网页这个字段始终存在，没有图形验证码时就是空串；缺字段与空值在服务端不是一回事。
-    param.put(_("randCode"), _(""));
+    param.put(_("randCode"), QLatin1String(""));
     param.put(_("purpose_codes"), sd->submitTicketInfo.purposeCodes);
     param.put(_("key_check_isChange"), sd->submitTicketInfo.keyCheckIsChange);
     param.put(_("leftTicketStr"), core::Encoded(sd->submitTicketInfo.leftTicketStr.toUtf8().toPercentEncoding()));
@@ -264,7 +264,7 @@ bool OrderFlowImpl::confirmSingle()
     param.put(_("whatsSelect"), sd->whatsSelect(true, config()->grabSetting) ? _("1") : _("0"));
     param.put(_("roomType"), _("00"));
     param.put(_("dwAll"), _("N"));
-    param.put(_("_json_att"), _(""));
+    param.put(_("_json_att"), QLatin1String(""));
     param.put(_("REPEAT_SUBMIT_TOKEN"), sd->submitTicketInfo.repeatSubmitToken);
 
     http().post(url, param, orderReply([this](QNetworkReply *reply) { confirmSingleReply(reply); }));
@@ -307,7 +307,7 @@ bool OrderFlowImpl::confirmSingleForQueue()
     param.put(_("passengerTicketStr"), core::Encoded(sd->submitTicketInfo.passengerTicketInfo));
     param.put(_("oldPassengerStr"), core::Encoded(sd->submitTicketInfo.oldPassengerTicketInfo));
     // 网页这个字段始终存在，没有图形验证码时就是空串；缺字段与空值在服务端不是一回事。
-    param.put(_("randCode"), _(""));
+    param.put(_("randCode"), QLatin1String(""));
     param.put(_("purpose_codes"), sd->submitTicketInfo.purposeCodes);
     param.put(_("key_check_isChange"), sd->submitTicketInfo.keyCheckIsChange);
     param.put(_("leftTicketStr"), core::Encoded(sd->submitTicketInfo.leftTicketStr.toUtf8().toPercentEncoding()));
@@ -316,11 +316,11 @@ bool OrderFlowImpl::confirmSingleForQueue()
     param.put(_("seatDetailType"), getCommitBedStr());
     param.put(_("is_jy"), _("N"));
     param.put(_("is_cj"), _("Y"));
-    param.put(_("encryptedData"), _(""));
+    param.put(_("encryptedData"), QLatin1String(""));
     param.put(_("whatsSelect"), sd->whatsSelect(true, config()->grabSetting) ? _("1") : _("0"));
     param.put(_("roomType"), _("00"));
     param.put(_("dwAll"), _("N"));
-    param.put(_("_json_att"), _(""));
+    param.put(_("_json_att"), QLatin1String(""));
     param.put(_("REPEAT_SUBMIT_TOKEN"), sd->submitTicketInfo.repeatSubmitToken);
 
     http().post(url, param, orderReply([this](QNetworkReply *reply) { confirmSingleForQueueReply(reply); }));
@@ -453,7 +453,7 @@ bool OrderFlowImpl::chechFace()
     sd->candidateInfo.diffDateTrain.append(dInfo);
     sd->candidateInfo.submitSecretStr = secretList;
     param.put(_("secretList"), core::Encoded(secretList));
-    param.put(_("_json_att"), _(""));
+    param.put(_("_json_att"), QLatin1String(""));
     qDebug() << __FUNCTION__ << _("请求参数：") << param.keys();
     QList<std::pair<QString, QString>> headers;
     headers.append(std::pair<QString, QString>("If-Modified-Since", "0"));
@@ -469,7 +469,7 @@ bool OrderFlowImpl::submitCandidateOrderRequest()
     ReqParam param;
 
     param.put(_("secretList"), core::Encoded(sessionData.candidateInfo.submitSecretStr));
-    param.put(_("_json_att"), _(""));
+    param.put(_("_json_att"), QLatin1String(""));
     http().post(url, param, orderReply([this](QNetworkReply *reply) { submitCandidateOrderRequestReply(reply); }));
     return true;
 }
@@ -546,13 +546,13 @@ bool OrderFlowImpl::confirmHB()
     SessionData *sd = &this->sessionData;
 
     param.put(_("passengerInfo"), core::Encoded(generateCandidateTicketInfo()));
-    param.put(_("jzParam"), _(""));
-    param.put(_("hbTrain"), _(""));
-    param.put(_("lkParam"), _(""));
-    param.put(_("sessionId"), _(""));
-    param.put(_("sig"), _(""));
+    param.put(_("jzParam"), QLatin1String(""));
+    param.put(_("hbTrain"), QLatin1String(""));
+    param.put(_("lkParam"), QLatin1String(""));
+    param.put(_("sessionId"), QLatin1String(""));
+    param.put(_("sig"), QLatin1String(""));
     param.put(_("scene"), _("nc_login"));
-    param.put(_("encryptedData"), _(""));
+    param.put(_("encryptedData"), QLatin1String(""));
     param.put(_("if_receive_wseat"), config()->candidateSetting.acceptNoSeat ? _("Y") : _("N"));
     param.put(_("realize_limit_time_diff"), QString::number(candidateEndMinutes()));
     int i, j, k;

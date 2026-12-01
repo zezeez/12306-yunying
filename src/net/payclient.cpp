@@ -59,7 +59,7 @@ void PayClient::queryNoCompleteOrder()
     QUrl url(_(QUERYNOCOMPLETEORDER));
     ReqParam param;
 
-    param.put(_("_json_att"), _(""));
+    param.put(_("_json_att"), QLatin1String(""));
 
     http().post(url, param, [this](QNetworkReply *reply_) { queryNoCompleteOrderReply(reply_); });
     logMessage(_("正在查询待支付订单..."));
@@ -141,7 +141,7 @@ void PayClient::payOrderInit()
     QUrl url(_(PAYORDERINIT));
     ReqParam param;
 
-    param.put(_("_json_att"), _(""));
+    param.put(_("_json_att"), QLatin1String(""));
     param.put(_("REPEAT_SUBMIT_TOKEN"), m_session.submitTicketInfo.repeatSubmitToken);
 
     http().post(url, param, [this](QNetworkReply *reply_) { payOrderInitReply(reply_); });
@@ -166,22 +166,22 @@ void PayClient::payCheckNew()
     QUrl url(_(PAYCHECKNEW));
     ReqParam param;
 
-    param.put(_("batch_nos"), _(""));
-    param.put(_("coach_nos"), _(""));
-    param.put(_("seat_nos"), _(""));
-    param.put(_("passenger_id_types"), _(""));
-    param.put(_("passenger_id_nos"), _(""));
-    param.put(_("passenger_names"), _(""));
-    param.put(_("allEncStr"), _(""));
-    param.put(_("insure_price_all"), _(""));
-    param.put(_("insure_types"), _(""));
+    param.put(_("batch_nos"), QLatin1String(""));
+    param.put(_("coach_nos"), QLatin1String(""));
+    param.put(_("seat_nos"), QLatin1String(""));
+    param.put(_("passenger_id_types"), QLatin1String(""));
+    param.put(_("passenger_id_nos"), QLatin1String(""));
+    param.put(_("passenger_names"), QLatin1String(""));
+    param.put(_("allEncStr"), QLatin1String(""));
+    param.put(_("insure_price_all"), QLatin1String(""));
+    param.put(_("insure_types"), QLatin1String(""));
     param.put(_("if_buy_insure_only"), _("N"));
-    param.put(_("ins_selected_time"), _(""));
-    param.put(_("ins_clause_time"), _(""));
-    param.put(_("ins_notice_time"), _(""));
-    param.put(_("hasBoughtIns"), _(""));
-    param.put(_("ins_id"), _(""));
-    param.put(_("_json_att"), _(""));
+    param.put(_("ins_selected_time"), QLatin1String(""));
+    param.put(_("ins_clause_time"), QLatin1String(""));
+    param.put(_("ins_notice_time"), QLatin1String(""));
+    param.put(_("hasBoughtIns"), QLatin1String(""));
+    param.put(_("ins_id"), QLatin1String(""));
+    param.put(_("_json_att"), QLatin1String(""));
 
     http().post(url, param, [this](QNetworkReply *reply_) { payCheckNewReply(reply_); });
     logMessage(_("正在主动唤起支付..."));
@@ -213,7 +213,7 @@ void PayClient::payGateway()
         handlePayError();
         return;
     }
-    param.put(_("_json_att"), _(""));
+    param.put(_("_json_att"), QLatin1String(""));
     param.put(_("interfaceName"), core::Encoded(payForm[_("interfaceName")].toByteArray().toPercentEncoding()));
     param.put(_("interfaceVersion"), core::Encoded(payForm[_("interfaceVersion")].toByteArray().toPercentEncoding()));
     param.put(_("tranData"), core::Encoded(payForm[_("tranData")].toByteArray().toPercentEncoding()));
