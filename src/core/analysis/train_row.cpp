@@ -2,9 +2,10 @@
 #include "core/domain/train_prefix.h"
 
 #include "core/analysis/analysis.h"
+#include "core/domain/seat_type_catalog.h"
+#include "core/protocol/train_row_fields.h"
 #include "core/domain/data_types.h"
 #include "core/domain/literals.h"
-#include "core/domain/seat_codes.h"
 #include "core/domain/train_fields.h"
 
 #include <QChar>
@@ -15,51 +16,8 @@ namespace core {
 
 namespace {
 
-// 席别列的顺序就是表格里的列顺序；同一列可能出现两次（特等座/商务座）。
-// 顺序必须和 MainWindow 里表的列顺序一致，否则值会写到错误的格子里。
-const QVector<QPair<int, TrainInfoEnum>> &seatColumns()
-{
-    static const QVector<QPair<int, TrainInfoEnum>> table = {
-        {ESPECIALSEATCOL, ETZNUM},
-        {ESPECIALSEATCOL, ESWZNUM},
-        {EPRIFIRSTPRISEATCOL, EGGNUM},
-        {EFIRSTPRISEATCOL, EZYNUM},
-        {ESECONDPRISEATCOL, EZENUM},
-        {EADVSOFTCROUCHCOL, EGRNUM},
-        {ESOFTCROUCHCOL, ERWNUM},
-        {EHARDCROUCHCOL, EYWNUM},
-        {ESOFTSEATCOL, ERZNUM},
-        {EHARDSEATCOL, EYZNUM},
-        {ENOSEATCOL, EWZNUM},
-        {EOTHERCOL, EQTNUM}
-    };
-    return table;
-}
-
-// 票价字符串里的席别字母 -> 表格列。未登记的字母返回 0，调用方按"其他"处理。
-int priceColumn(QChar code)
-{
-    // 静态初始化一次（C++11 起由编译器保证线程安全），不再用函数内 mutable map，
-    // 否则 corelib 被网络线程调用时就是一个数据竞争。
-    static const QHash<QChar, int> map = [] {
-        QHash<QChar, int> m;
-        m[QLatin1Char(SEATSHANGWU)] = ESPECIALSEATCOL;
-        m[QLatin1Char(SEATTEDENG)] = ESPECIALSEATCOL;
-        m[QLatin1Char(SEATYXYIDENG)] = EPRIFIRSTPRISEATCOL;
-        m[QLatin1Char(SEATYIDENG)] = EFIRSTPRISEATCOL;
-        m[QLatin1Char(SEATERDENG)] = ESECONDPRISEATCOL;
-        m[QLatin1Char(SEATGAOJIDONGWUO)] = EADVSOFTCROUCHCOL;
-        m[QLatin1Char(SEATRUANWUO)] = ESOFTCROUCHCOL;
-        m[QLatin1Char(SEATDONGWUO)] = EADVSOFTCROUCHCOL;
-        m[QLatin1Char(SEATYIDENGWUO)] = ESOFTCROUCHCOL;
-        m[QLatin1Char(SEATERDEWUO)] = EHARDCROUCHCOL;
-        m[QLatin1Char(SEATYINGWUO)] = EHARDCROUCHCOL;
-        m[QLatin1Char(SEATRRUANZUO)] = ESOFTSEATCOL;
-        m[QLatin1Char(SEATYINGZUO)] = EHARDSEATCOL;
-        return m;
-    }();
-    return map.value(code, 0);
-}
+// 席别列顺序、票价字母到列的映射、席别提交码都来自 core::SeatTypeCatalog，
+// 本文件不再维护平行表。
 
 SeatAvailability availabilityOf(const QString &text)
 {
@@ -100,7 +58,7 @@ TrainSeatCell *ensureCellForColumn(TrainRow &row, int column)
 }
 
 // 跨天天数：到达时刻 = 出发时刻 + 历时，跨过一个 24 点就算一天。
-int spendDaysOf(const QStringList &trainInfo)
+int spendDaysOf(const core::TrainRowFields &trainInfo)
 {
     const QStringList start = trainInfo[ESTARTTIME].split(':');
     const QStringList duration = trainInfo[ESPENDTIME].split(':');
@@ -119,13 +77,13 @@ int spendDaysOf(const QStringList &trainInfo)
     return days;
 }
 
-void buildSeatCells(TrainRow &row, const QStringList &trainInfo)
+void buildSeatCells(TrainRow &row, const core::TrainRowFields &trainInfo)
 {
     const QString secret = trainInfo[ESECRETSTR];
     const bool candidateTrain = trainInfo[ECANDIDATETRAINFLAG] == _("1");
     const QString candidateLimit = trainInfo[ECANDIDATESEATLIMIT];
 
-    for (const auto &seatTypeData : seatColumns()) {
+    for (const auto &seatTypeData : core::SeatTypeCatalog::displayColumns()) {
         const int column = seatTypeData.first;
         const TrainInfoEnum field = seatTypeData.second;
 
@@ -139,7 +97,7 @@ void buildSeatCells(TrainRow &row, const QStringList &trainInfo)
         if (!secret.isEmpty() && candidateTrain && text == _("无")
             && field != EWZNUM && field != EQTNUM) {
             text = _("候补");
-            const QChar code = seatTypeNoToCode(field);
+            const QChar code = core::SeatTypeCatalog::submitCodeOfField(int(field));
             if (code != QLatin1Char('0') && !candidateLimit.contains(code)) {
                 canCandidate = true;
             }
@@ -163,7 +121,7 @@ void applyPrices(TrainRow &row, const QString &priceInfo, bool showPrice)
         const QChar code = priceInfo.at(j);
         const double price = priceInfo.sliced(j + 1, 5).toInt() / 10.0;
         const int remaining = priceInfo.sliced(j + 6, 4).toInt();
-        const int column = priceColumn(code);
+        const int column = core::SeatTypeCatalog::tableColumnOfPriceCode(code);
 
         if (column != 0) {
             TrainSeatCell *cell = ensureCellForColumn(row, column);
@@ -186,7 +144,7 @@ void applyPrices(TrainRow &row, const QString &priceInfo, bool showPrice)
     }
 }
 
-QString remarkOf(const QStringList &trainInfo)
+QString remarkOf(const core::TrainRowFields &trainInfo)
 {
     QString text = trainInfo[ETEXTINFO];
     if (text == _("预订")) {
@@ -201,7 +159,7 @@ QString remarkOf(const QStringList &trainInfo)
     return text;
 }
 
-TrainRow rowFromTrain(const QStringList &trainInfo, const core::StationCodeMap &stationMap,
+TrainRow rowFromTrain(const core::TrainRowFields &trainInfo, const core::StationCodeMap &stationMap,
                       const TrainFilter &filter)
 {
     TrainRow row;
@@ -242,13 +200,15 @@ TrainRowResult TrainRowBuilder::build(const QVector<QStringList> &trains,
     result.totalCount = trains.size();
     result.shownCount = trains.size();
 
-    for (const QStringList &trainInfo : trains) {
+    for (const QStringList &rawTrain : trains) {
         // 字段不全的响应直接跳过，宁可少一行也不读越界。
-        if (trainInfo.size() < ETRAININFOMAX) {
+        // TrainRowFields 的 operator[] 另有边界检查，这里是"整行可用"的契约。
+        const core::TrainRowFields trainInfo(rawTrain);
+        if (!trainInfo.satisfies(int(ETRAININFOMAX))) {
             continue;
         }
 
-        const QStringList typeFlags = trainInfo[EDWFLAG].split('#');
+        const QStringList typeFlags = trainInfo[EDWFLAG].split(QLatin1Char('#'));
         const bool isFunXing = typeFlags.size() > 1 && typeFlags.at(1) == _("1");
         const bool isZiNeng = !typeFlags.isEmpty() && typeFlags.first() == _("5");
         const bool isDongGan = typeFlags.size() > 5 && typeFlags.at(5) == _("D");

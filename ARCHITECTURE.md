@@ -142,7 +142,7 @@ make check
 - `tests/orderflow`：状态机事件与转移、`FlowContext` 读写、`DispatchResult` 语义、
   终态钩子只跑一次、`setAction()` 拒绝没有 Failed 边的状态。
 - `tests/description`：车次描述拼装（含缺站时的回退）。
-- `tests/requestparams`：表单体拼装与 `finish()` 截断。
+- `tests/requestparams`：表单体拼装、`Encoded`/Raw 语义与一次成型序列化。
 - `tests/config`：配置 schema 唯一性与常量一致性、默认值、读写往返、未声明键被拒绝，
   以及**完整性**——遍历 `configFields()` 的每个键，开启 `ConfigStore::setReadTrackingEnabled()`
   后跑一遍 `ConfigData::loadFromStore()`，断言每个键都被读过（白名单只列界面自己负责的
@@ -526,9 +526,10 @@ FlowContext 键常量化与 P2 清理：
   `candidateDate` / `reserve_no` / `token` 三个键集中为 `inline constexpr char[]`；
   `orderflowimpl.cpp`、`orderflow_requests.cpp` 与 `tests/tst_orderflow.cpp` 不再写字面量，
   拼错键名从「运行时静默拿到空 QVariant」变成编译期报错。
-- `RequestParams::finish()` 改为幂等（`finished` 标志 + 只截尾随 `&`），`put()` 追加参数后
-  重置；`tst_request_params.cpp` 的断言由「第二次调用把 `a=1&b=2` 吃成 `a=1&b=`」改为
-  `a=1&b=2`，不再把缺陷写成预期。
+- `RequestParams` 删掉 `finish()`/`get()` 的中间态：`toString()`/`toUtf8()` 一次成型
+  （不带尾随 `&`），编码状态由 `core::Encoded` 显式标注，`put()` 默认按原样进入表单体；
+  `tst_request_params.cpp` 覆盖「已编码值不被二次编码」「结构串分隔符原样输出」
+  「重复序列化不修改参数表」等 10 个用例，不再把旧缺陷写成预期。
 - 删除 `ConfigData::isTimeInRange()`（与 `core::timeInRange()` 重复且无调用方）；
   `MainWindow::readSettings()` 改名 `restoreQueryConditionUi()`，只回填控件、解析站名三字码
   与校验日期，不再重读一遍 `ConfigStore`（`ConfigData::loadFromStore()` 已装载）。
@@ -837,7 +838,7 @@ FlowContext 键常量化与 P2 清理：
 - `RequestParams` 新增 `keys()`：按 `put()` 顺序返回参数名。请求日志统一改成
   `qDebug() << __FUNCTION__ << "请求参数：" << param.keys()`，只暴露参数名不暴露值。
   改了候补确认、人脸核验、支付网关三处；`tests/request_params` 加两个用例覆盖 `keys()`
-  在 `finish()` 前后的行为。
+  在序列化前后的行为。
 - JSON 解析失败时只记录字节数，不再落原文；`repeatSubmitToken` 只记录长度（该 token 可以
   重放提交）；设置页两处微信通知返回的 `varMap` 改成 `varMap.keys()`。
 - 新增 `scripts/check_redaction.py`：扫描 `src/`、`lib/` 下的 `qDebug()` 语句，出现

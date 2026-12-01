@@ -1,44 +1,59 @@
 #include "core/net/request_params.h"
-#include "core/domain/literals.h"
-
 
 void core::RequestParams::put(const QString &key, const QString &value)
 {
-    data.append(_("%1=%2&").arg(key, value));
-    // 追加新参数后需要重新收尾。
-    finished = false;
+    pairs.append(Pair{key, value, false});
 }
 
-const QString &core::RequestParams::get() const
+void core::RequestParams::put(const QString &key, const Encoded &value)
 {
-    return data;
+    pairs.append(Pair{key, value.value, true});
 }
 
-void core::RequestParams::finish()
+QString core::RequestParams::toString() const
 {
-    // 幂等：重复调用只截掉一次分隔符。旧实现每次无条件砍一个字符，
-    // 第二次调用会把最后一个参数的值吃掉（a=1&b=2 → a=1&b=）。
-    if (finished) {
-        return;
+    // 一次拼装出最终结果：长度按已知片段数预估，避免反复 realloc。
+    QString result;
+    result.reserve(pairs.size() * 16);
+    bool first = true;
+    for (const Pair &pair : pairs) {
+        if (!first) {
+            result.append(QLatin1Char('&'));
+        }
+        first = false;
+        result.append(pair.key);
+        result.append(QLatin1Char('='));
+        result.append(pair.value);
     }
-    finished = true;
-    if (data.endsWith(QLatin1Char('&'))) {
-        data.chop(1);
-    }
+    return result;
+}
+
+QByteArray core::RequestParams::toUtf8() const
+{
+    return toString().toUtf8();
+}
+
+QString core::RequestParams::get() const
+{
+    return toString();
 }
 
 QStringList core::RequestParams::keys() const
 {
     QStringList result;
-    const QStringList pairs = data.split(QLatin1Char('&'), Qt::SkipEmptyParts);
-    for (const QString &pair : pairs) {
-        const int eq = pair.indexOf(QLatin1Char('='));
-        result.append(eq >= 0 ? pair.left(eq) : pair);
+    result.reserve(pairs.size());
+    for (const Pair &pair : pairs) {
+        result.append(pair.key);
     }
     return result;
 }
 
+int core::RequestParams::count() const
+{
+    return pairs.size();
+}
+
 bool core::RequestParams::isEmpty() const
 {
-    return data.isEmpty();
+    return pairs.isEmpty();
 }

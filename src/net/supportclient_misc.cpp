@@ -1,6 +1,7 @@
 #include "net/supportclient.h"
 #include "net/nethelper.h"
 #include "core/domain/literals.h"
+#include "core/net/request_params.h"
 #include "12306.h"
 
 SupportClient::~SupportClient()
@@ -60,9 +61,9 @@ void SupportClient::sendWxNotify(const QString &sendKey, const QString &msg)
 {
     QUrl url(_("https://sctapi.ftqq.com/") + sendKey + _(".send"));
     ReqParam param;
-    param.put(_("title"), _("云映状态通知").toUtf8().toPercentEncoding());
-    param.put(_("desp"), msg.toUtf8().toPercentEncoding());
-    param.put(_("short"), _("您有一条需要关注的消息").toUtf8().toPercentEncoding());
+    param.put(_("title"), core::Encoded(_("云映状态通知").toUtf8().toPercentEncoding()));
+    param.put(_("desp"), core::Encoded(msg.toUtf8().toPercentEncoding()));
+    param.put(_("short"), core::Encoded(_("您有一条需要关注的消息").toUtf8().toPercentEncoding()));
     owner.http().anyPost(url, param, [this](QNetworkReply *reply_) { sendWxNotifyReply(reply_); });
 }
 

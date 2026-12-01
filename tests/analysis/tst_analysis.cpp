@@ -17,6 +17,7 @@
 #include "core/domain/passenger.h"
 #include "core/domain/train_description.h"
 #include "core/domain/train_fields.h"
+#include "core/domain/seat_type_catalog.h"
 #include "core/domain/train_prefix.h"
 
 // 车次/席别选择算法（src/core/analysis/analysis.cpp）此前完全没有测试：
@@ -207,6 +208,7 @@ class AnalysisTest : public QObject
 
 private slots:
     void seatNameMappingMatchesColumnLayout();
+    void seatCatalogIsConsistent();
     void timeInRangeHonoursBothBoundaries();
     void timeInRangeSameHourUsesMinuteBounds();
     void timeInRangeDoesNotWrapAcrossMidnight();
@@ -294,6 +296,48 @@ void AnalysisTest::seatNameMappingMatchesColumnLayout()
     QCOMPARE(seatTypeNoToCode(EZENUM), QChar('O'));
     QCOMPARE(seatTypeNoToCode(EWZNUM), QChar('W'));
     QCOMPARE(seatTypeNoToCode(EGGNUM), QChar('D'));
+}
+
+// SeatTypeCatalog 是席别映射的唯一事实来源。名字、提交码、票价字母、表格列、
+// 余票矩阵列号必须两两一致——上一版这些映射散在五张 QMap 和一个 seat_codes.h 里，
+// 「改一处漏一处」、「高级软卧提交码写成 'A'」都是这么来的。
+void AnalysisTest::seatCatalogIsConsistent()
+{
+    for (const core::SeatTypeInfo &info : core::SeatTypeCatalog::all()) {
+        const int field = int(info.field);
+        if (info.name.isEmpty()) {
+            QVERIFY(info.submitCode.isNull());  // EYBNUM 是无名占位列
+            continue;
+        }
+        QCOMPARE(core::SeatTypeCatalog::byName(info.name), &info);
+        QCOMPARE(core::SeatTypeCatalog::byField(field), &info);
+        QVERIFY(!info.submitCode.isNull());
+        QCOMPARE(core::SeatTypeCatalog::bySubmitCode(info.submitCode), &info);
+        QCOMPARE(seatTypeNameToCode(info.name), info.submitCode);
+        QCOMPARE(seatTypeNoToCode(TrainInfoEnum(field)), info.submitCode);
+        QCOMPARE(seatTypeCodeToName(info.submitCode), info.name);
+        QVERIFY(!info.priceCode.isNull());
+        QCOMPARE(core::SeatTypeCatalog::byPriceCode(info.priceCode), &info);
+        QCOMPARE(core::SeatTypeCatalog::tableColumnOfPriceCode(info.priceCode),
+                 info.tableColumn);
+        QCOMPARE(core::SeatTypeCatalog::ticketIndex(field), field - int(EGGNUM));
+        QCOMPARE(core::SeatTypeCatalog::nameOfTicketIndex(field - int(EGGNUM)), info.name);
+    }
+
+    // 高级软卧的提交码必须是 '6'：历史实现写成了 'A'（高级动卧），
+    // 与 ticketIndexToCode 的 '6' 冲突，用户会被下成别的席别。
+    QCOMPARE(seatTypeNoToCode(EGRNUM), QChar('6'));
+    QCOMPARE(ticketIndexToCode(seatColumn(EGRNUM)), QChar('6'));
+    QCOMPARE(core::SeatTypeCatalog::ticketColumnCount(), int(EYPEX) - int(EGGNUM));
+
+    // 表格里占列的席别必须是唯一且有序的（特等座/商务座同列是唯一的重复）。
+    const auto &columns = core::SeatTypeCatalog::displayColumns();
+    QCOMPARE(columns.size(), 12);
+    QCOMPARE(columns.first().first, ESPECIALSEATCOL);
+    QCOMPARE(columns.first().second, ETZNUM);
+    QCOMPARE(columns.at(1).second, ESWZNUM);
+    QCOMPARE(columns.last().first, EOTHERCOL);
+    QCOMPARE(columns.last().second, EQTNUM);
 }
 
 // analysis.cpp:22-38 —— 起始分钟/结束分钟都是闭区间，跨小时时中间整点直接放行。

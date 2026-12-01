@@ -63,8 +63,7 @@ void HttpTransport::post(const QUrl &url, ReqParam &param, const ReplyHandler &r
     for (it = headers.cbegin(); it != headers.cend(); ++it) {
         request.setRawHeader(it->first.toUtf8(), it->second.toUtf8());
     }
-    param.finish();
-    const QByteArray body = param.get().toUtf8();
+    const QByteArray body = param.toUtf8();
     QNetworkReply *reply = networkAdapter.post(
         request, body,
         rcb);
@@ -90,8 +89,7 @@ void HttpTransport::anyPost(const QUrl &url, ReqParam &param, const ReplyHandler
     request.setTransferTimeout(REQUESTTIMEOUT);
     request.setHeader(QNetworkRequest::ContentTypeHeader, _("application/x-www-form-urlencoded; charset=UTF-8"));
     request.setRawHeader("User-Agent", USERAGENT);
-    param.finish();
-    const QByteArray body = param.get().toUtf8();
+    const QByteArray body = param.toUtf8();
     QNetworkReply *reply = networkAdapter.post(
         request, body,
         rcb);

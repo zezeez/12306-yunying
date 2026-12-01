@@ -2,7 +2,7 @@
 
 #include "core/analysis/selection_context.h"
 #include "core/domain/data_types.h"
-#include "core/domain/seat_codes.h"
+#include "core/domain/seat_type_catalog.h"
 #include "core/domain/literals.h"
 #include "core/domain/train_description.h"
 #include "core/domain/train_fields.h"
@@ -12,12 +12,9 @@
 #include <QStringList>
 #include <utility>
 
-// 车次信息表里“席别列”的下标 = 席位枚举 - EGGNUM。
-// 原先用 GCC statement-expression + Q_ASSERT 实现，MSVC 走另一分支且 release 无检查，
-// 现在改成 constexpr 函数，两种编译器语义一致。
-constexpr int seatColumnIndex(int fieldIndex) { return fieldIndex - int(EGGNUM); }
-
-#define TICKETSIZE (EYPEX - EGGNUM)
+// 余票矩阵的列数来自席别表；列号由 core::SeatTypeCatalog::ticketIndex() 统一换算，
+// 不再在本文件里按“枚举值 - EGGNUM”现算。
+constexpr int TICKETSIZE = core::SeatTypeCatalog::kTicketColumns;
 
 namespace core {
 bool timeInRange(const TrainPrioSetting &prio, int hour, int minute)
@@ -41,27 +38,11 @@ bool timeInRange(const TrainPrioSetting &prio, int hour, int minute)
 
 int seatTypeNameToTicketIndex(const QList<QString> &seatTypeStrList, QVector<int> &seatType)
 {
-    static const QMap<QString, int> seatTypeNameIndexMap = {
-        { _("商务座"), seatColumnIndex(ESWZNUM) },
-        { _("特等座"), seatColumnIndex(ETZNUM) },
-        { _("优选一等座"), seatColumnIndex(EGGNUM) },
-        { _("一等座"), seatColumnIndex(EZYNUM) },
-        { _("二等座"), seatColumnIndex(EZENUM) },
-        { _("高级软卧"), seatColumnIndex(EGRNUM) },
-        { _("软卧"), seatColumnIndex(ERWNUM) },
-        { _("动卧"), seatColumnIndex(ESRRBNUM) },
-        { _("硬卧"), seatColumnIndex(EYWNUM) },
-        { _("软座"), seatColumnIndex(ERZNUM) },
-        { _("硬座"), seatColumnIndex(EYZNUM) },
-        { _("无座"), seatColumnIndex(EWZNUM) },
-        { _("其他"), seatColumnIndex(EQTNUM) }
-    };
-    QMap<QString, int>::ConstIterator it;
-
+    // 名字 → 余票矩阵列号。表在 core::SeatTypeCatalog 里，这里不再维护第二份。
     for (const QString &s : seatTypeStrList) {
-        it = seatTypeNameIndexMap.constFind(s);
-        if (it != seatTypeNameIndexMap.constEnd()) {
-            seatType.append(it.value());
+        const core::SeatTypeInfo *info = core::SeatTypeCatalog::byName(s);
+        if (info) {
+            seatType.append(core::SeatTypeCatalog::ticketIndex(int(info->field)));
         }
     }
 
@@ -70,128 +51,32 @@ int seatTypeNameToTicketIndex(const QList<QString> &seatTypeStrList, QVector<int
 
 QString ticketIndexToSeatTypeName(int ticketIndex)
 {
-    static const QMap<int, QString> seatTypeIndexNameMap = {
-        { seatColumnIndex(ESWZNUM), _("商务座") },
-        { seatColumnIndex(ETZNUM), _("特等座") },
-        { seatColumnIndex(EGGNUM), _("优选一等座") },
-        { seatColumnIndex(EZYNUM), _("一等座") },
-        { seatColumnIndex(EZENUM), _("二等座") },
-        { seatColumnIndex(EGRNUM), _("高级软卧") },
-        { seatColumnIndex(ERWNUM), _("软卧") },
-        { seatColumnIndex(ESRRBNUM), _("动卧") },
-        { seatColumnIndex(EYWNUM),  _("硬卧") },
-        { seatColumnIndex(ERZNUM), _("软座") },
-        { seatColumnIndex(EYZNUM), _("硬座") },
-        { seatColumnIndex(EWZNUM), _("无座") },
-        { seatColumnIndex(EQTNUM), _("其他") }
-    };
-    QMap<int, QString>::ConstIterator it;
-
-    it = seatTypeIndexNameMap.constFind(ticketIndex);
-    if (it != seatTypeIndexNameMap.constEnd()) {
-        return it.value();
-    }
-
-    return _("未知");
+    return core::SeatTypeCatalog::nameOfTicketIndex(ticketIndex);
 }
 
 QChar ticketIndexToCode(int ticketIndex)
 {
-    static const QMap<int, QChar> ticketIndexCodeMap = {
-        { seatColumnIndex(ESWZNUM), '9' },
-        {seatColumnIndex(ETZNUM), 'P' },
-        { seatColumnIndex(EGGNUM), 'D' },
-        { seatColumnIndex(EZYNUM), 'M' },
-        { seatColumnIndex(EZENUM), 'O' },
-        { seatColumnIndex(EGRNUM), '6' },
-        { seatColumnIndex(ERWNUM), '4' },
-        { seatColumnIndex(ESRRBNUM), 'F' },
-        { seatColumnIndex(EYWNUM), '3' },
-        { seatColumnIndex(ERZNUM), '2' },
-        { seatColumnIndex(EYZNUM), '1' },
-        { seatColumnIndex(EWZNUM), 'W' },
-        { seatColumnIndex(EQTNUM), 'H' }
-    };
-    QMap<int, QChar>::ConstIterator it;
-
-    it = ticketIndexCodeMap.constFind(ticketIndex);
-    if (it != ticketIndexCodeMap.constEnd()) {
-        return it.value();
-    }
-
-    return '0';
+    const core::SeatTypeInfo *info = core::SeatTypeCatalog::byTicketIndex(ticketIndex);
+    return info ? info->submitCode : QChar('0');
 }
 
 QChar seatTypeNoToCode(enum TrainInfoEnum seatTypeNo)
 {
-    QVector<char> seatTypeNocodeVec(EYPEX, 0);
-
-    Q_ASSERT(seatTypeNo >= EGGNUM && seatTypeNo < EYPEX);
-
-    seatTypeNocodeVec[seatColumnIndex(ESWZNUM)] = SEATSHANGWU;
-    seatTypeNocodeVec[seatColumnIndex(ETZNUM)] = SEATTEDENG;
-    seatTypeNocodeVec[seatColumnIndex(EGGNUM)] = SEATYXYIDENG;
-    seatTypeNocodeVec[seatColumnIndex(EZYNUM)] = SEATYIDENG;
-    seatTypeNocodeVec[seatColumnIndex(EZENUM)] = SEATERDENG;
-    seatTypeNocodeVec[seatColumnIndex(EGRNUM)] = SEATGAOJIDONGWUO;
-    seatTypeNocodeVec[seatColumnIndex(ERWNUM)] = SEATRUANWUO;
-    seatTypeNocodeVec[seatColumnIndex(ESRRBNUM)] = SEATDONGWUO;
-    seatTypeNocodeVec[seatColumnIndex(EYWNUM)] = SEATYINGWUO;
-    seatTypeNocodeVec[seatColumnIndex(ERZNUM)] = SEATRRUANZUO;
-    seatTypeNocodeVec[seatColumnIndex(EYZNUM)] = SEATYINGZUO;
-    seatTypeNocodeVec[seatColumnIndex(EWZNUM)] = SEATWUZUO1;
-    seatTypeNocodeVec[seatColumnIndex(EQTNUM)] = SEATQITA;
-
-    return seatTypeNocodeVec[seatColumnIndex(seatTypeNo)];
+    // 提交订单时的席别代码。历史实现是 14 个手写 if，其中「高级软卧」写成了
+    // 'A'（高级动卧），与 ticketIndexToCode 的 '6' 冲突；现在统一取自席别表。
+    return core::SeatTypeCatalog::submitCodeOfField(int(seatTypeNo));
 }
 
 QChar seatTypeNameToCode(const QString &seatTypeName)
 {
-    static const QMap<QString, QChar> seatTypeNameCodeMap = {
-        { _("商务座"), '9' },
-        { _("特等座"), 'P' },
-        { _("优选一等座"), 'D' },
-        { _("一等座"), 'M' },
-        { _("二等座"), 'O' },
-        { _("高级软卧"), '6' },
-        { _("软卧"), '4' },
-        { _("动卧"), 'F' },
-        { _("硬卧"), '3' },
-        { _("软座"), '2' },
-        { _("硬座"), '1' },
-        { _("无座"), 'W' },
-        { _("其他"), 'H' },
-    };
-    QMap<QString, QChar>::ConstIterator it;
-
-    it = seatTypeNameCodeMap.constFind(seatTypeName);
-
-    return it != seatTypeNameCodeMap.constEnd() ? it.value() : '0';
+    return core::SeatTypeCatalog::submitCodeOfName(seatTypeName);
 }
 
 QString seatTypeCodeToName(QChar code)
 {
-    static const QMap<QChar, QString> SeatTypeCodeNameMap = {
-        { '9', _("商务座") },
-        { 'P', _("特等座"), },
-        { 'D', _("优选一等座") },
-        { 'M', _("一等座") },
-        { 'O', _("二等座") },
-        { '6', _("高级软卧") },
-        { '4', _("软卧") },
-        { 'F', _("动卧") },
-        { '3', _("硬卧") },
-        { '2', _("软座") },
-        { '1', _("硬座") },
-        { 'W', _("无座") },
-        { 'H', _("其他") },
-    };
-    QMap<QChar, QString>::ConstIterator it;
-
-    it = SeatTypeCodeNameMap.constFind(code);
-
-    return it != SeatTypeCodeNameMap.constEnd() ? it.value() : _("未知");
+    return core::SeatTypeCatalog::nameOfSubmitCode(code);
 }
+
 
 Analysis::Analysis(const QVector<QStringList> &trainVec, const core::SelectionContext &selection)
     : trainInfoVec(core::trainRowsFromLists(trainVec)), m_sel(selection)
@@ -474,7 +359,7 @@ void Analysis::initTrainTicketInfo()
         QVector<int> ticketVec;
         ticketVec.resize(TICKETSIZE);
         for (auto &seatTypeNum : trainSeatTypeDataNum) {
-            ticketVec[seatColumnIndex(seatTypeNum)] = trainList[seatTypeNum] == QStringLiteral("有") ? 100 :
+            ticketVec[core::SeatTypeCatalog::ticketIndex(seatTypeNum)] = trainList[seatTypeNum] == QStringLiteral("有") ? 100 :
                                                 !trainList[seatTypeNum].isEmpty() && trainList[seatTypeNum] != QStringLiteral("无") &&
                                                 trainList[seatTypeNum] != QStringLiteral("*") ?
                                                 trainList[seatTypeNum].toInt() : !trainList[seatTypeNum].isEmpty() &&
@@ -684,7 +569,7 @@ std::pair<QString, QString> Analysis::generateSubmitTicketInfo(int trainNoIdx, Q
         }
         // 无座
         if (code == 'W') {
-            code = trainTicketInfo[trainNoIdx][seatColumnIndex(EZENUM)] != -1 ? 'O' : '1';  // 二等座 : 硬座
+            code = trainTicketInfo[trainNoIdx][core::SeatTypeCatalog::ticketIndex(EZENUM)] != -1 ? 'O' : '1';  // 二等座 : 硬座
         }
         for (k = 0; k < seatVec[i].second; k++) {
             if (idx >= passengerList.size())
@@ -834,8 +719,8 @@ bool Analysis::mayCandidate(const core::StationCodeMap &stationMap, const QStrin
         struct CandidateTrainInfo tInfo;
         for (j = 0; j < selectSeatTypeSize; j++) {
             // 其他 and 无座
-            if (selectSeatType[j] == seatColumnIndex(EQTNUM) ||
-                selectSeatType[j] == seatColumnIndex(EWZNUM)) {
+            if (selectSeatType[j] == core::SeatTypeCatalog::ticketIndex(EQTNUM) ||
+                selectSeatType[j] == core::SeatTypeCatalog::ticketIndex(EWZNUM)) {
                 continue;
             }
             if (trainTicketInfo[i][selectSeatType[j]] == 0 ||

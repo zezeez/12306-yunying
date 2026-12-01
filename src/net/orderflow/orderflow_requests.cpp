@@ -7,6 +7,7 @@
 #include "12306.h"
 #include "core/analysis/analysis.h"
 #include "core/protocol/traininfoparser.h"
+#include "core/net/request_params.h"
 
 #include <QDate>
 #include <QDateTime>
@@ -76,7 +77,6 @@ bool OrderFlowImpl::submitOrderRequest()
     param.put(_("bed_level_info"), sd->submitTicketInfo.bedLevelInfo);
     param.put(_("seat_discount_info"), sd->submitTicketInfo.seatDiscountInfo);
     param.put(_("undefined"), _(""));
-    param.finish();
 
     //sessionData.submitTicketInfo.repeatSubmitToken = _("");
 
@@ -129,7 +129,7 @@ bool OrderFlowImpl::getQueueCount()
     param.put(_("toStationTelecode"), sd->submitTicketInfo.toStationCode);
     // 网页这边交给浏览器编码一次，服务端解出来是原始 ypInfoDetail；客户端裸拼接不编码，
     // 于是必须自己补这一次百分号编码，否则服务端拿到的是未解码的 %3D 字面量。
-    param.put(_("leftTicket"), sd->submitTicketInfo.ypDetailInfo.toUtf8().toPercentEncoding());
+    param.put(_("leftTicket"), core::Encoded(sd->submitTicketInfo.ypDetailInfo.toUtf8().toPercentEncoding()));
     param.put(_("purpose_codes"), sd->submitTicketInfo.purposeCodes);
     param.put(_("train_location"), sd->submitTicketInfo.trainLocation);
     param.put(_("_json_att"), _(""));
@@ -254,7 +254,7 @@ bool OrderFlowImpl::confirmSingle()
     param.put(_("randCode"), _(""));
     param.put(_("purpose_codes"), sd->submitTicketInfo.purposeCodes);
     param.put(_("key_check_isChange"), sd->submitTicketInfo.keyCheckIsChange);
-    param.put(_("leftTicketStr"), sd->submitTicketInfo.leftTicketStr.toUtf8().toPercentEncoding());
+    param.put(_("leftTicketStr"), core::Encoded(sd->submitTicketInfo.leftTicketStr.toUtf8().toPercentEncoding()));
     param.put(_("train_location"), sd->submitTicketInfo.trainLocation);
     param.put(_("choose_seats"), getCommitSeatStr());
     param.put(_("seatDetailType"), getCommitBedStr());
@@ -309,7 +309,7 @@ bool OrderFlowImpl::confirmSingleForQueue()
     param.put(_("randCode"), _(""));
     param.put(_("purpose_codes"), sd->submitTicketInfo.purposeCodes);
     param.put(_("key_check_isChange"), sd->submitTicketInfo.keyCheckIsChange);
-    param.put(_("leftTicketStr"), sd->submitTicketInfo.leftTicketStr.toUtf8().toPercentEncoding());
+    param.put(_("leftTicketStr"), core::Encoded(sd->submitTicketInfo.leftTicketStr.toUtf8().toPercentEncoding()));
     param.put(_("train_location"), sd->submitTicketInfo.trainLocation);
     param.put(_("choose_seats"), getCommitSeatStr());
     param.put(_("seatDetailType"), getCommitBedStr());
@@ -645,10 +645,10 @@ bool OrderFlowImpl::confirmHB()
         }
     }
     // 备选日期的列车
-    param.put(_("plans"), plans.toUtf8().toPercentEncoding());
+    param.put(_("plans"), core::Encoded(plans.toUtf8().toPercentEncoding()));
     // 增开列车
-    param.put(_("tmp_train_date"), acceptTrainDate.toUtf8().toPercentEncoding());
-    param.put(_("tmp_train_time"), acceptTrainTime.toUtf8().toPercentEncoding());
+    param.put(_("tmp_train_date"), core::Encoded(acceptTrainDate.toUtf8().toPercentEncoding()));
+    param.put(_("tmp_train_time"), core::Encoded(acceptTrainTime.toUtf8().toPercentEncoding()));
     param.put(_("add_train_flag"), config()->candidateSetting.acceptNewTrain && !v.isEmpty() ? "Y" : _("N"));
     // 增开列车座位
     param.put(_("add_train_seat_type_code"), seatType);

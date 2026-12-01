@@ -127,6 +127,5 @@
 #define TICKETQUERYCOMMON "00"
 #define TICKETQUERYSTUDENT "0X00"
 
-#include "core/domain/seat_codes.h"
 
 #endif // H12306_H

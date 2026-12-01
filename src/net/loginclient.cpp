@@ -8,6 +8,7 @@
 #include "core/data/sessiondata.h"
 #include "12306.h"
 #include "core/data/loginconf.h"
+#include "core/net/request_params.h"
 #include "lib/sm4/include/sm4.h"
 
 #include <QDebug>
@@ -119,9 +120,9 @@ void LoginClient::onSmsVerificationLogin(const QString &verification_code)
     param.put(_("scene"), _(""));
     param.put(_("checkMode"), "0");
     param.put(_("randCode"), verification_code);
-    param.put(_("username"), cfg->getUserLoginInfo().userName.toUtf8().toPercentEncoding());
+    param.put(_("username"), core::Encoded(cfg->getUserLoginInfo().userName.toUtf8().toPercentEncoding()));
     encode_passwd = sm4_encrypt_ecb(cfg->getUserLoginInfo().passwd, SM4_KEY_SECRET);
-    param.put(_("password"), '@' + encode_passwd.toUtf8().toPercentEncoding());
+    param.put(_("password"), core::Encoded('@' + encode_passwd.toUtf8().toPercentEncoding()));
     param.put(_("appid"), _(PASSPORT_APPID));
 
     LoginConf &loginConf = LoginConf::instance();
@@ -155,9 +156,9 @@ void LoginClient::onLoginUamReply(QNetworkReply *reply)
         param.put(_("if_check_slide_passcode_token"), _(""));
         param.put(_("scene"), _(""));
         param.put(_("randCode"), _(""));
-        param.put(_("username"), cfg->getUserLoginInfo().userName.toUtf8().toPercentEncoding());
+        param.put(_("username"), core::Encoded(cfg->getUserLoginInfo().userName.toUtf8().toPercentEncoding()));
         encode_passwd = sm4_encrypt_ecb(cfg->getUserLoginInfo().passwd, SM4_KEY_SECRET);
-        param.put(_("password"), '@' + encode_passwd.toUtf8().toPercentEncoding());
+        param.put(_("password"), core::Encoded('@' + encode_passwd.toUtf8().toPercentEncoding()));
         param.put(_("appid"), _(PASSPORT_APPID));
         loginForUam(param);
         break;
@@ -216,9 +217,9 @@ void LoginClient::loginForUam(ReqParam &param)
     headers.push_back(std::pair("appFlag", _("")));
     if (param.isEmpty()) {
         const AppConfig::ConfigSnapshot cfg = AppConfig::instance().snapshot();
-        data.put(_("username"), cfg->getUserLoginInfo().userName.toUtf8().toPercentEncoding());
+        data.put(_("username"), core::Encoded(cfg->getUserLoginInfo().userName.toUtf8().toPercentEncoding()));
         encode_passwd = sm4_encrypt_ecb(cfg->getUserLoginInfo().passwd, SM4_KEY_SECRET);
-        data.put(_("password"), '@' + encode_passwd.toUtf8().toPercentEncoding());
+        data.put(_("password"), core::Encoded('@' + encode_passwd.toUtf8().toPercentEncoding()));
         data.put(_("appid"), _(PASSPORT_APPID));
         data.put(_("answer"), _(""));
         owner.http().post(url, data, [this](QNetworkReply *reply_) { loginForUamReply(reply_); }, headers);
@@ -273,9 +274,9 @@ void LoginClient::loginForLocation()
     ReqParam param;
     QString encode_passwd;
     const AppConfig::ConfigSnapshot cfg = AppConfig::instance().snapshot();
-    param.put(_("loginUserDTO.user_name"), cfg->getUserLoginInfo().userName.toUtf8().toPercentEncoding());
+    param.put(_("loginUserDTO.user_name"), core::Encoded(cfg->getUserLoginInfo().userName.toUtf8().toPercentEncoding()));
     encode_passwd = sm4_encrypt_ecb(cfg->getUserLoginInfo().passwd, SM4_KEY_SECRET);
-    param.put(_("userDTO.password"), '@' + encode_passwd.toUtf8().toPercentEncoding());
+    param.put(_("userDTO.password"), core::Encoded('@' + encode_passwd.toUtf8().toPercentEncoding()));
     QUrl url = QStringLiteral(LOGINAYSNSUGGEST);
     owner.http().post(url, param, [this](QNetworkReply *reply_) { loginForLocationPasscodeReply(reply_); });
 }

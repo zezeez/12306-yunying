@@ -27,6 +27,7 @@ SOURCES += \
     net/request_params.cpp \
     domain/train_description.cpp \
     domain/station_directory.cpp \
+    domain/seat_type_catalog.cpp \
     analysis/analysis.cpp \
     analysis/train_row.cpp \
     protocol/traininfoparser.cpp \
@@ -51,7 +52,6 @@ HEADERS += \
     ../../include/core/domain/literals.h \
     ../../include/core/domain/data_types.h \
     ../../include/core/domain/submit_draft.h \
-    ../../include/core/domain/seat_codes.h \
     ../../include/core/analysis/selection_context.h \
     ../../include/core/domain/grabselection.h \
     ../../include/core/net/request_params.h \
@@ -59,6 +59,7 @@ HEADERS += \
     ../../include/core/analysis/analysis.h \
     ../../include/core/analysis/train_row.h \
     ../../include/core/protocol/traininfoparser.h \
+    ../../include/core/domain/seat_type_catalog.h \
     ../../include/core/protocol/train_row_fields.h \
     ../../include/core/protocol/ticketqueryresult.h \
     ../../include/core/protocol/stationcodemap.h \

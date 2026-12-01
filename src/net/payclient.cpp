@@ -6,6 +6,7 @@
 #include "core/data/sessiondata.h"
 #include "12306.h"
 #include "lib/base64/include/base64.h"
+#include "core/net/request_params.h"
 
 #include <QDebug>
 #include <QDomDocument>
@@ -93,7 +94,7 @@ void PayClient::payNoCompleteOrder(const QString &sequenceNo, const QString &arr
     qDebug() << "sequence no: " << sequenceNo << " arrive time: " << arriveTime;
     param.put(_("sequence_no"), sequenceNo);
     param.put(_("pay_flag"), _("pay"));
-    param.put(_("arrive_time_str"), arriveTime.toUtf8().toPercentEncoding());
+    param.put(_("arrive_time_str"), core::Encoded(arriveTime.toUtf8().toPercentEncoding()));
 
     const AppConfig::ConfigSnapshot configData = AppConfig::instance().snapshot();
     if (!configData->paySetting.activePay) {
@@ -208,10 +209,10 @@ void PayClient::payGateway()
         return;
     }
     param.put(_("_json_att"), _(""));
-    param.put(_("interfaceName"), payForm[_("interfaceName")].toByteArray().toPercentEncoding());
-    param.put(_("interfaceVersion"), payForm[_("interfaceVersion")].toByteArray().toPercentEncoding());
-    param.put(_("tranData"), payForm[_("tranData")].toByteArray().toPercentEncoding());
-    param.put(_("merSignMsg"), payForm[_("merSignMsg")].toByteArray().toPercentEncoding());
+    param.put(_("interfaceName"), core::Encoded(payForm[_("interfaceName")].toByteArray().toPercentEncoding()));
+    param.put(_("interfaceVersion"), core::Encoded(payForm[_("interfaceVersion")].toByteArray().toPercentEncoding()));
+    param.put(_("tranData"), core::Encoded(payForm[_("tranData")].toByteArray().toPercentEncoding()));
+    param.put(_("merSignMsg"), core::Encoded(payForm[_("merSignMsg")].toByteArray().toPercentEncoding()));
     param.put(_("appId"), payForm[_("appId")].toString());
     param.put(_("transType"), payForm[_("transType")].toString());
 
@@ -287,12 +288,12 @@ void PayClient::payWebBusiness()
     const AppConfig::ConfigSnapshot configData = AppConfig::instance().snapshot();
     int payMethod = configData->paySetting.payMethod < bankId.size() ? configData->paySetting.payMethod : 0;
 
-    param.put(_("tranData"), payForm[_("tranData")].toByteArray().toPercentEncoding());
+    param.put(_("tranData"), core::Encoded(payForm[_("tranData")].toByteArray().toPercentEncoding()));
     param.put(_("transType"), payForm[_("transType")].toString());
     param.put(_("channelId"), _("1"));
     param.put(_("appId"), payForm[_("appId")].toString());
-    param.put(_("merSignMsg"), payForm[_("merSignMsg")].toByteArray().toPercentEncoding());
-    param.put(_("merCustomIp"), publicIp.toUtf8().toPercentEncoding());
+    param.put(_("merSignMsg"), core::Encoded(payForm[_("merSignMsg")].toByteArray().toPercentEncoding()));
+    param.put(_("merCustomIp"), core::Encoded(publicIp.toUtf8().toPercentEncoding()));
     param.put(_("orderTimeoutDate"), e.text());
     param.put(_("paymentType"), _("0"));
     param.put(_("bankId"), bankId[payMethod]);
