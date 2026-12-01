@@ -5,6 +5,8 @@
 #include "12306.h"
 #include <QFile>
 #include <QUrl>
+#include "net/httptransport.h"
+#include "net/midstation.h"
 
 
 QueryTicket::QueryTicket(NetHelper &owner, SessionData &sessionData)
@@ -157,7 +159,7 @@ void QueryTicket::queryStationTicketReply(QNetworkReply *reply)
     QVariantMap data = varMap[QStringLiteral("data")].toMap();
     data["requestUrl"] = reply->request().url();
     MidStationNotification notification;
-    owner.midTrain.queryMidStationReply(data, notification);
+    owner.midStationQuery().queryMidStationReply(data, notification);
     if (!notification.message.isEmpty()) {
         emit owner.events()->midStationNotificationRequested(notification.title, notification.message,
                                                    notification.icon, notification.url);
@@ -186,7 +188,7 @@ void QueryTicket::queryTrainStopStationReply(QNetworkReply *reply)
 
     enum QUERYTYPE queryType = static_cast<enum QUERYTYPE>(reply->request().attribute(QNetworkRequest::User).toInt());
     if (queryType == EQUERYSTOPSTATIONANALYSIS) {
-        owner.midTrain.queryReply(varMap);
+        owner.midStationQuery().queryReply(varMap);
     } else {
         emit emit stopStationDataReceived(varMap);
     }

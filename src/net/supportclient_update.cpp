@@ -7,6 +7,7 @@
 #include <QDateTime>
 #include <QNetworkReply>
 #include <QUrl>
+#include "net/httptransport.h"
 
 
 void SupportClient::checkUpdate()

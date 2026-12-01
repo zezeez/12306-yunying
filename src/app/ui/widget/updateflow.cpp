@@ -44,6 +44,8 @@ void UpdateFlow::showUpdateInfo(const QVariantMap &varMap)
         verInfo = varMap[_("verInfo")].toMap();
         m_upgrade.setNewVersion(verInfo[_("version")].toString());
         m_upgrade.setUpgradeUrl(verInfo[_("downloadUrl")].toString());
+        // 新协议字段：包内容 SHA-256。服务端没给就留空，由 UpgradeManager 决定策略。
+        m_upgrade.setExpectedSha256(verInfo[_("sha256")].toString());
         msg += _("新版本可用，是否更新？\n");
         msg += _("新版本：\n") + verInfo[_("version")].toString() + _("\n");
         msg += _("当前版本：\n") + _(THISVERSION) + _("\n\n");

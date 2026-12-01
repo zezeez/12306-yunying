@@ -5,7 +5,8 @@
 #include <QKeyEvent>
 #include <QDebug>
 #include <QPainter>
-#include "core/data/appdata.h"
+#include "core/data/appconfig.h"
+#include "core/data/sessiondata.h"
 #include "net/nethelper.h"
 
 enum stationInfoEnum {

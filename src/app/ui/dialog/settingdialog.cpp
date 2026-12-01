@@ -3,7 +3,8 @@
 #include "core/data/config_keys.h"
 #include "core/data/config_store.h"
 #include "core/domain/literals.h"
-#include "core/data/appdata.h"
+#include "core/data/appconfig.h"
+#include "core/data/sessiondata.h"
 #include <QWidget>
 #include <QListWidget>
 #include <QLabel>

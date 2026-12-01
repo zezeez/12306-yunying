@@ -217,13 +217,8 @@ void QueryPresenter::onTicketData(const core::TicketQueryResult &result)
                     const QList<QString> selectedSeatType = m_selection->seatTypes();
                     const int passengerCount = m_selection->passengers().size();
                     nh->post([nh, selectedTrainList, trainNoMap, selectedSeatType, passengerCount]() {
-                        MidTrainQuery &midTrain = nh->midStationQuery();
-                        if (!midTrain.isEmpty()) {
-                            midTrain.clear();
-                        }
-                        midTrain.initTrain(selectedTrainList, trainNoMap, selectedSeatType,
-                                           passengerCount);
-                        midTrain.start();
+                        nh->restartMidStationQuery(selectedTrainList, trainNoMap,
+                                                   selectedSeatType, passengerCount);
                     });
                 }
             }

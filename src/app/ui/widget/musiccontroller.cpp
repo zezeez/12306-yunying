@@ -5,7 +5,8 @@
 #include <QTimer>
 #include <QUrl>
 
-#include "core/data/appdata.h"
+#include "core/data/appconfig.h"
+#include "core/data/sessiondata.h"
 
 namespace app {
 

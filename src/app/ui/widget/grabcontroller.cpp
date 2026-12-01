@@ -14,7 +14,8 @@
 
 #include "app/ui/dialog/settingdialog.h"
 #include "app/ui/selectionmodel.h"
-#include "core/data/appdata.h"
+#include "core/data/appconfig.h"
+#include "core/data/sessiondata.h"
 #include "core/domain/literals.h"
 #include "core/domain/data_types.h"
 #include "net/nethelper.h"

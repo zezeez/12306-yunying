@@ -132,7 +132,7 @@ public:
     void disconnect();
     void readyRead();
     void socketError();
-    void sslError();
+    void sslError(const QList<QSslError> &errors);
     void socketEncrypted();
     void socketStateChanged(QAbstractSocket::SocketState state);
 

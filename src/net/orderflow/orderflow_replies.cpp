@@ -3,7 +3,8 @@
 #include "net/loginclient.h"
 #include "core/domain/literals.h"
 #include "core/domain/train_description.h"
-#include "core/data/appdata.h"
+#include "core/data/appconfig.h"
+#include "core/data/sessiondata.h"
 #include "12306.h"
 #include "core/analysis/analysis.h"
 #include "core/protocol/train_row_fields.h"
@@ -16,6 +17,7 @@
 
 #include <algorithm>
 #include <climits>
+#include "net/httptransport.h"
 
 using namespace core::orderflow;
 

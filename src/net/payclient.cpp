@@ -2,7 +2,8 @@
 #include "net/supportclient.h"
 #include "net/nethelper.h"
 #include "core/domain/literals.h"
-#include "core/data/appdata.h"
+#include "core/data/appconfig.h"
+#include "core/data/sessiondata.h"
 #include "12306.h"
 #include "lib/base64/include/base64.h"
 
@@ -10,6 +11,7 @@
 #include <QDomDocument>
 #include <QNetworkReply>
 #include <QTemporaryFile>
+#include "net/httptransport.h"
 
 using namespace core::orderflow;
 

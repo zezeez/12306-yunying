@@ -19,6 +19,7 @@ void SupportClient::addTempFile(QTemporaryFile *file, int timeoutMs)
 #include <QFile>
 #include <QNetworkReply>
 #include <QUrl>
+#include "net/httptransport.h"
 
 void SupportClient::getStationNameTxt()
 {

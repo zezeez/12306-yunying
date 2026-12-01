@@ -2,6 +2,10 @@
 #include "core/domain/literals.h"
 #include "net/nethelper.h"
 #include "net/isupportservice.h"
+#include <QCryptographicHash>
+#include <QCoreApplication>
+#include <QDebug>
+#include <QDir>
 #include <QFile>
 #include <QMessageBox>
 #include <QUrl>
@@ -70,6 +74,11 @@ void UpgradeManager::setUpgradeUrl(const QString &url)
     upgradeUrl = url;
 }
 
+void UpgradeManager::setExpectedSha256(const QString &hash)
+{
+    expectedSha256 = hash.trimmed();
+}
+
 void UpgradeManager::prepareUpgrade()
 {
     if (upgradeUrl.isEmpty() || newVersion.isEmpty())
@@ -94,6 +103,10 @@ void UpgradeManager::cancelUpgrade()
 
 void UpgradeManager::downloadProgress(qint64 bytesReceived, qint64 bytesTotal)
 {
+    // 取消/失败之后仍可能收到排队的进度信号：对话框已经删掉了，不能再解引用。
+    if (!updatePd) {
+        return;
+    }
     qint64 currentSecs = QDateTime::currentSecsSinceEpoch();
     qint64 secs = currentSecs - lastDownloadTime;
     qint64 recvBytesInSecs = bytesReceived - lastBytesReceived;
@@ -142,27 +155,82 @@ void UpgradeManager::downloadFailed(const QUrl &url)
     QMessageBox::warning(nullptr, tr("更新失败"), tr("更新文件下载失败，请前往 <a href=%1>%2</a> 手动下载更新文件.").arg(url.url(), url.url()));
 }
 
+bool UpgradeManager::isTrustedUpdateUrl(const QUrl &url) const
+{
+    if (!url.isValid() || url.host().isEmpty()) {
+        return false;
+    }
+    const QString scheme = url.scheme().toLower();
+    if (scheme == _("https")) {
+        return true;
+    }
+    // 更新服务本身还没上 HTTPS，这里只放行写死的那台主机；
+    // 其余明文地址一律拒绝，避免更新包被中间人替换。
+    return scheme == _("http") && url.host() == _(CHECKUPDATEHOST);
+}
+
 void UpgradeManager::downloadFinished(const QUrl &url, const QByteArray &fileContent)
 {
-    QFile file;
-    QString fileName;
-
-    fileName = _("../") + fileNameFromUrl(url.url());
-    file.setFileName(fileName);
-    if (file.open(QIODevice::WriteOnly)) {
-        file.write(fileContent);
-        file.close();
-        doUpgrade(fileName);
-    } else {
-        QMessageBox::warning(nullptr, tr("更新失败"), tr("%1: 无法打开文件写入").arg(fileName));
+    if (fileContent.isEmpty()) {
+        QMessageBox::warning(nullptr, tr("更新失败"), tr("更新包内容为空，已取消安装。"));
+        return;
     }
+    if (!isTrustedUpdateUrl(url)) {
+        qWarning() << "refuse update from untrusted url:" << url.url();
+        QMessageBox::warning(nullptr, tr("更新失败"),
+                             tr("更新地址不受信任，已拒绝安装：%1").arg(url.url()));
+        return;
+    }
+
+    const QByteArray digest =
+        QCryptographicHash::hash(fileContent, QCryptographicHash::Sha256).toHex();
+    if (!expectedSha256.isEmpty()) {
+        if (digest.compare(expectedSha256.toLatin1(), Qt::CaseInsensitive) != 0) {
+            qWarning() << "update package sha256 mismatch, expected" << expectedSha256
+                       << "actual" << digest;
+            QMessageBox::warning(nullptr, tr("更新失败"),
+                                 tr("更新包校验失败（SHA-256 不匹配），已拒绝安装。"));
+            return;
+        }
+    } else if (url.scheme().compare(_("https"), Qt::CaseInsensitive) == 0) {
+        // 缺少校验值但走的是 HTTPS：放行并留痕，等升级服务补上 sha256 字段。
+        qWarning() << "update package has no sha256 field; accepted over https only";
+    } else {
+        qWarning() << "refuse plain-http update package without sha256";
+        QMessageBox::warning(nullptr, tr("更新失败"),
+                             tr("更新包缺少校验值且不是 HTTPS，已拒绝安装。"));
+        return;
+    }
+
+    // 先落到系统临时目录：校验通过才动安装目录。
+    QDir tmp(QDir::tempPath() + _("/yuny_update"));
+    if (!tmp.exists() && !tmp.mkpath(_("."))) {
+        QMessageBox::warning(nullptr, tr("更新失败"), tr("无法创建临时目录：%1").arg(tmp.path()));
+        return;
+    }
+    const QString fileName = tmp.filePath(fileNameFromUrl(url.url()));
+    QFile file(fileName);
+    if (!file.open(QIODevice::WriteOnly)) {
+        QMessageBox::warning(nullptr, tr("更新失败"), tr("%1: 无法打开文件写入").arg(fileName));
+        return;
+    }
+    if (file.write(fileContent) != fileContent.size()) {
+        file.close();
+        QFile::remove(fileName);
+        QMessageBox::warning(nullptr, tr("更新失败"), tr("%1: 更新包写入不完整").arg(fileName));
+        return;
+    }
+    file.close();
+    doUpgrade(fileName);
 }
 
 int UpgradeManager::startProcess(const QString &file)
 {
     QProcess *p = new QProcess;
     connect(p, &QProcess::started, this, []() {
-        exit(0);
+        // 走正常退出路径（main 里会保存配置、关停网络线程），
+        // 直接用 exit(0) 会跳过所有清理。
+        QCoreApplication::exit(0);
     });
     connect(p, &QProcess::errorOccurred, this, [p](QProcess::ProcessError error) {
         QMessageBox::warning(nullptr, tr("更新失败"), tr("无法启动目标进程: %1").arg(error));
@@ -174,33 +242,71 @@ int UpgradeManager::startProcess(const QString &file)
     return 0;
 }
 
+void UpgradeManager::copyDirRecursively(const QString &from, const QString &to)
+{
+    QDir src(from);
+    if (!QDir().mkpath(to)) {
+        return;
+    }
+    const QFileInfoList entries = src.entryInfoList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot);
+    for (const QFileInfo &entry : entries) {
+        const QString dst = to + QLatin1Char('/') + entry.fileName();
+        if (entry.isDir()) {
+            copyDirRecursively(entry.absoluteFilePath(), dst);
+        } else {
+            QFile::copy(entry.absoluteFilePath(), dst);
+        }
+    }
+}
+
 void UpgradeManager::doUpgrade(const QString &fileName)
 {
     updatePd->setLabelText(_("正在解压文件%1").arg(fileName));
+    // 7za 由发布包随程序一起分发，按可执行文件所在目录找，不依赖当前工作目录。
+    const QDir appDir(QCoreApplication::applicationDirPath());
 #ifdef Q_OS_WIN
-    if (!QFile::exists(_("./7za.exe"))) {
-        QMessageBox::warning(nullptr, tr("更新失败"), tr("缺少./7za.exe文件"));
+    const QString sevenZip = appDir.filePath(_("7za.exe"));
 #else
-    if (!QFile::exists(_("./7za"))) {
-        QMessageBox::warning(nullptr, tr("更新失败"), tr("缺少./7za文件"));
+    const QString sevenZip = appDir.filePath(_("7za"));
 #endif
+    if (!QFile::exists(sevenZip)) {
+        upgradeFinished();
+        QMessageBox::warning(nullptr, tr("更新失败"), tr("缺少解压工具：%1").arg(sevenZip));
         return;
     }
 
-    QString command = _("./7za");
-    int ret = QProcess::execute(command, {_("x"), _("-y"), _("-o.."), fileName});
+    // 解压到临时暂存目录，全部成功后再替换安装目录，避免半截更新。
+    QDir tmp(QDir::tempPath() + _("/yuny_update"));
+    const QString staging = tmp.filePath(_("staged_") + newVersion);
+    QDir(staging).removeRecursively();
+    if (!QDir().mkpath(staging)) {
+        upgradeFinished();
+        QMessageBox::warning(nullptr, tr("更新失败"), tr("无法创建暂存目录：%1").arg(staging));
+        return;
+    }
+    const QString installRoot = QDir::cleanPath(appDir.absolutePath() + _("/.."));
+    int ret = QProcess::execute(sevenZip, {_("x"), _("-y"), _("-o") + staging, fileName});
     if (ret != 0) {
         upgradeFinished();
+        QDir(staging).removeRecursively();
         QMessageBox::warning(nullptr, tr("更新失败"), tr("%1: 解压文件失败").arg(fileName));
         return;
+    }
+
+    const QString targetDir = installRoot + _("/yuny_") + newVersion;
+    QDir(targetDir).removeRecursively();
+    if (!QDir().rename(staging, targetDir)) {
+        // 跨卷 rename 会失败：退化成逐文件拷贝。
+        copyDirRecursively(staging, targetDir);
+        QDir(staging).removeRecursively();
     }
 
     upgradeFinished();
 
 #ifdef Q_OS_WIN
-    command = _("../yuny_%1/yuny.exe").arg(newVersion);
+    const QString command = targetDir + _("/yuny.exe");
 #else
-    command = _("../yuny_%1/yuny").arg(newVersion);
+    const QString command = targetDir + _("/yuny");
 #endif
     if (!QFile::exists(command)) {
         QMessageBox::warning(nullptr, tr("更新失败"), tr("%1: 文件不存在").arg(command));

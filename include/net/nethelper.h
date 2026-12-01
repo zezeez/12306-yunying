@@ -7,13 +7,13 @@
 #include <QTimer>
 #include <QList>
 #include <QStringList>
+#include <memory>
 #include <core/domain/frozentrain.h>
-#include "net/midstation.h"
 #include "core/orderflow/orderflow.h"
-#include "core/data/appdata.h"
+#include "core/data/appconfig.h"
+#include "core/data/sessiondata.h"
 #include "core/log/log_bus.h"
 #include "core/net/request_params.h"
-#include "net/httptransport.h"
 #include "net/nettypes.h"
 #include "net/netevents.h"
 #include "net/querytype.h"
@@ -25,6 +25,8 @@ using ReqParam = core::RequestParams;
 class OrderFlowImpl;
 class IOrderFlowService;
 class QueryTicket;
+class HttpTransport;
+class MidTrainQuery;
 class LoginClient;
 class ILoginService;
 class IQueryService;
@@ -46,6 +48,8 @@ public:
 private:
     friend class OrderFlowImpl;
     friend class QueryTicket;
+class HttpTransport;
+class MidTrainQuery;
     friend class LoginClient;
     friend class PayClient;
     friend class SupportClient;
@@ -69,7 +73,7 @@ public:
     // 查票域：余票、车站票、经停、乘车人、起售/临客时刻都在 QueryTicket 里。
     IQueryService *query() const;
     // 传输层（请求发送、重定向、RTT 统计）单独成类，NetHelper 只是持有它。
-    HttpTransport &http() { return http_; }
+    HttpTransport &http() { return *http_; }
     // 跨域事件总线（消息框、统计、连接质量、登录失效、各类提醒）。
     NetEvents *events() const { return events_; }
     // 把一次网络域操作投递到 NetHelper 所在线程；当前线程已是网络线程时直接执行。
@@ -77,8 +81,13 @@ public:
     // 关停：停定时器 → 取消在途请求 → 按协议对象 → 事件总线的顺序销毁。
     // 幂等；析构函数会兜底调用一次。
     void shutdown();
-    // 车站监控（中间站提醒）：界面只通过这个入口配置与启停，不再直接摸数据成员。
-    MidTrainQuery &midStationQuery() { return midTrain; }
+    // 车站监控（中间站提醒）的唯一入口：界面传值、这里在网络线程里装配并启动，
+    // 不再把 MidTrainQuery 对象本身暴露给界面（它含有定时器与可变队列）。
+    void restartMidStationQuery(const QList<QString> &selectedTrainList,
+                                const QMap<QString, QString> &trainNoMap,
+                                const QList<QString> &selectedSeatType,
+                                int passengerCount);
+    MidTrainQuery &midStationQuery() { return *midTrain; }
 
 
     SessionData &sessionData()
@@ -91,7 +100,9 @@ private:
     // 这些成员此前是 public，界面与协议实现都能直接改写它们；现在按域收回，
     // 谁拥有状态就由谁负责初始化与清理。订单/候补流程自己的状态（状态机、计时器、
     // 排队等待信息、选择快照）已经搬进 OrderFlowImpl，这里不再保留。
-    HttpTransport http_;
+    // 只前置声明、用指针持有：nethelper.h 是界面唯一可见的 net 头，
+    // 把传输层/中间站查询的实现头传递包含进来，界面就等于拿到了它们的接口。
+    std::unique_ptr<HttpTransport> http_;
     SessionData sessionData_;
     OrderFlowImpl *orderFlowImpl = nullptr;
     IQueryService *queryTicketImpl = nullptr;
@@ -108,7 +119,7 @@ private:
     bool m_shutdown = false;
 
 
-    MidTrainQuery midTrain;
+    std::unique_ptr<MidTrainQuery> midTrain;
 };
 
 #endif // NETHELPER_H

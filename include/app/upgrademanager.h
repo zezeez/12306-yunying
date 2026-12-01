@@ -22,6 +22,8 @@ public:
     struct FileSizeFmt fileSizeToHumanNice(qint64 size);
     void setNewVersion(const QString &newVer);
     void setUpgradeUrl(const QString &url);
+    // 服务端返回的包 SHA-256（十六进制）。有值时必须匹配，否则拒绝安装。
+    void setExpectedSha256(const QString &hash);
     void prepareUpgrade();
     void cancelUpgrade();
     void downloadProgress(qint64 bytesReceived, qint64 bytesTotal);
@@ -33,11 +35,17 @@ public:
     void downloadProgressInit(qint64 receivedBytes, qint64 lastTime);
 
 private:
+    // 更新包只允许来自可信主机：明文 HTTP 只接受自家的更新服务，
+    // 其它地址必须是 HTTPS，且校验值不匹配一定拒绝。
+    bool isTrustedUpdateUrl(const QUrl &url) const;
+    void copyDirRecursively(const QString &from, const QString &to);
+
     NetHelper *nh = nullptr;
-    QProgressDialog *updatePd;
+    QProgressDialog *updatePd = nullptr;
     QString downloadFileName;
     QString newVersion;
     QString upgradeUrl;
+    QString expectedSha256;
     qint64 lastDownloadTime;
     qint64 lastBytesReceived;
     struct FileSizeFmt lastSizeInSec;

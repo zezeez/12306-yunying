@@ -1,5 +1,6 @@
 #include "app/ui/widget/icondelegate.h"
-#include "core/data/appdata.h"
+#include "core/data/appconfig.h"
+#include "core/data/sessiondata.h"
 #include "core/domain/literals.h"
 
 #include <QPainter>

@@ -5,7 +5,10 @@
 #include "core/domain/literals.h"
 #include "net/orderflow/orderflowimpl.h"
 #include "net/query/queryticket.h"
-#include "core/data/appdata.h"
+#include "net/httptransport.h"
+#include "net/midstation.h"
+#include "core/data/appconfig.h"
+#include "core/data/sessiondata.h"
 #include "12306.h"
 #include <QTimer>
 #include <QThread>
@@ -39,7 +42,7 @@ IPayService *NetHelper::pay() const
 }
 
 NetHelper::NetHelper(core::LogBus &logBus, QObject *parent)
-    : QObject(parent), http_(*this), m_logBus(logBus)
+    : QObject(parent), http_(new HttpTransport(*this)), m_logBus(logBus)
 {
     events_ = new NetEvents(this);
 
@@ -55,7 +58,8 @@ NetHelper::NetHelper(core::LogBus &logBus, QObject *parent)
     payClient = new PayClient(*this);
     supportClient = new SupportClient(*this);
     connect(&frozenTrain, &FrozenTrain::frozenChanged, events_, &NetEvents::frozenTrainChanged);
-    midTrain.setOwner(this);
+    midTrain.reset(new MidTrainQuery);
+    midTrain->setOwner(this);
 }
 
 void NetHelper::post(std::function<void()> fn)
@@ -69,6 +73,23 @@ void NetHelper::post(std::function<void()> fn)
     // 之后界面改的是活对象，两边不再共享同一份数据，跨线程读写同一对象的竞争消失。
     AppConfig::instance().publish();
     QMetaObject::invokeMethod(this, std::move(fn), Qt::QueuedConnection);
+}
+
+void NetHelper::restartMidStationQuery(const QList<QString> &selectedTrainList,
+                                      const QMap<QString, QString> &trainNoMap,
+                                      const QList<QString> &selectedSeatType,
+                                      int passengerCount)
+{
+    // 必须在网络线程执行：MidTrainQuery 内部有定时器，跨线程启动会失败。
+    Q_ASSERT(QThread::currentThread() == thread());
+    if (!midTrain) {
+        return;
+    }
+    if (!midTrain->isEmpty()) {
+        midTrain->clear();
+    }
+    midTrain->initTrain(selectedTrainList, trainNoMap, selectedSeatType, passengerCount);
+    midTrain->start();
 }
 
 void NetHelper::logMessage(const QString &message)
@@ -95,10 +116,14 @@ void NetHelper::shutdown()
     if (keepLoginTimer) {
         keepLoginTimer->stop();
     }
-    midTrain.stop();
+    if (midTrain) {
+        midTrain->stop();
+    }
 
     // 2) 取消在途请求：之后的 finished 不会再回调协议对象。
-    http_.abortAll();
+    if (http_) {
+        http_->abortAll();
+    }
 
     // 3) 再按“消费者 → 生产者”的顺序销毁协议对象。
     //    这里显式 delete 而不是依赖 QObject 父子析构：父子析构发生在
@@ -117,6 +142,10 @@ void NetHelper::shutdown()
     events_ = nullptr;
     delete keepLoginTimer;
     keepLoginTimer = nullptr;
+
+    // 4) 传输层与中间站查询最后销毁：它们的回调都捕获了上面的协议对象。
+    http_.reset();
+    midTrain.reset();
 }
 
 NetHelper::~NetHelper()

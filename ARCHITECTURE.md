@@ -62,10 +62,9 @@ include/net/nethelper.h     NetHelper：唯一的网络门面（信号 + 协议�
 include/net/networkadapter.h  QNetworkAccessManager 封装，按 reply 分发回调
 include/net/cookieapi.h       12306 Cookie 落盘/恢复
 include/net/midstation.h      中间站查询（购票 + 候补两条流程）
-include/net/cdn.h             CDN 节点选择
 include/net/query/queryticket.h        余票查询
 include/net/orderflow/iorderflowservice.h 订单/候补对界面的唯一接口（状态查询 + 选人/选席/启动）
-include/net/isupportservice.h          支撑域接口（更新/下载/CDN/微信/IP 归属，含信号）
+include/net/isupportservice.h          支撑域接口（更新/下载/微信/IP 归属/中间站开关，含信号）
 include/net/ipayservice.h              支付域接口（未完成订单、候补排队、打开支付页）
 include/net/iloginservice.h            登录域接口（扫码/短信/UAM 入口 + 登录态与二维码信号）
 include/net/iqueryservice.h            查票域接口（余票/经停站/乘车人/起售时间 + 结果信号）
@@ -282,10 +281,13 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
 1. **四个 qmake 子工程，不引入 CMake。** CI 已有 qmake 矩阵构建，换构建系统会同时失去本机与
    CI 的可验证性。拆出 `netlib` 是为了让「协议/传输」与「界面」在编译期就无法互相 include，
    而不是靠约定。
-2. **NetHelper 与 NetworkAdapter 同级，都留在 net 层。** `NetHelper` 是 12306 协议的编排层
-   （登录、余票、订单、候补的请求与响应），`NetworkAdapter` 只负责把 `QNetworkRequest` 发出去
-   并按 reply 找回回调。把 `NetHelper` 的 160 个方法拆成 core 接口再回注实现，成本高于收益；
-   让两者同在 net 层，UI 只依赖 net 层对外暴露的门面。
+2. **NetHelper 是组合根 + 线程调度器，不是协议门面。** 协议编排已经下沉到
+   `LoginClient` / `QueryTicket` / `PayClient` / `SupportClient` / `OrderFlowImpl`，
+   `include/net/nethelper.h` 现在只剩组合根职责：构造各域实现、`post()` 把界面命令投递到
+   网络线程并发布配置快照、`shutdown()` 按「停定时器 → 取消在途请求 → 删协议对象 →
+   销毁传输层」的顺序关停。界面只依赖五个 `I*Service` 接口 + `NetEvents`；
+   `http()` / `sessionData()` / `midStationQuery()` 是为 net 内部与兼容保留的入口，
+   头文件已改成前置声明 + `std::unique_ptr`，界面不会再通过它在传递包含里拿到实现头。
 3. **`OrderFlow`/`CandidateFlow` 状态机在 core，动作注册在 net。** 状态转移表在
    `include/core/orderflow/orderflow.h`/`src/core/orderflow/orderflow.cpp`，动作（真正的网络
    调用）由 `OrderFlowImpl::configureOrderMachines()` 用 `setAction(from, to, action)` 注册；
@@ -538,7 +540,7 @@ FlowContext 键常量化与 P2 清理：
 - 新增 `app::LogDock`（`include/app/ui/widget/logdock.h`）：运行日志、历史提交窗口、时延曲线
   归它所有；`MainWindow::formatOutput()` / `formatWithColorOutput()` 变成一行委托，
   「抢票期间同时写历史」用注入的谓词判断，LogDock 不再认识购票流程。
-- 新增 `app::StatusBarPanel`：登录按钮、CDN 指示、下一轮请求进度、网络质量图标与档位缓存
+- 新增 `app::StatusBarPanel`：登录按钮、下一轮请求进度、网络质量图标与档位缓存
   归它所有；按钮只发 `loginRequested` / `logoutRequested`，登录还是注销由主窗口决定。
   原先 `updateLoginButtonStatus()` 靠 `disconnect(SIGNAL(pressed()))` 反复重连，现在只连一次。
 - `MainWindow` 由 2254 行降到 2149 行，删掉 `createHistoryInfoDialog()`、`initStatusBars()`
@@ -798,11 +800,12 @@ FlowContext 键常量化与 P2 清理：
   `src/net/nethelper.cpp`（头文件只前置声明）。net 内部需要具体类型的地方（登录后取公网 IP、
   支付页临时文件登记、车站名落盘）改用 friend 可见的 `supportClient` / `payClient` 成员，
   不再绕道接口。
-- 未启用 CDN 的构建（`app.pro` 里 `HAS_CDN` 注释掉）原先靠“这两个方法没人调用”侥幸链接
-  通过；变成虚函数后 vtable 强制引用它们，`supportclient_cdn.cpp` 补了 `#else` 空实现。
+- `HAS_CDN` 分支已整体删除：它依赖 Qt6 已移除的 `QNetworkRequest::setIpAddress`，且默认关闭，
+  只会在启用时把界面线程直接接到网络线程的 `Cdn` 对象上（数据竞争）。`lib/dns` 随之不再
+  被 app 使用，`supportclient_cdn.cpp` / `cdn.cpp` / `serverip.cpp` 一并删除。
 - app 侧 6 个文件的 include 从 `net/supportclient.h` / `net/payclient.h` 换成接口头，
   `&SupportClient::xxx` / `&PayClient::xxx` 的信号指针同步改成接口类。
-- `check_layers.py` 的 `ui` 禁忌加入这两个实现头，当前 150 个文件通过。
+- `check_layers.py` 的 `ui` 禁忌加入这两个实现头（脚本会打印实际扫描文件数）。
 - 验证：构建零告警，7 个套件 98 个用例全绿，`yuny.exe` 启动正常。
 
 第十九批：SM4 与 base64 的越界修复
@@ -841,3 +844,64 @@ FlowContext 键常量化与 P2 清理：
   `param.get()`、`content`、`varMap` 这类整体转储就失败。已接入 `build.yml`（Windows/Unix
   两个分支），当前 129 个用例、153 个文件通过。
 - 验证：构建零告警，8 个套件 129 个用例全绿，`yuny.exe` 启动正常。
+
+第二十一批：按四份架构评审逐条改造（进行中）
+
+> 说明：这一批是在一台**没有 C++ 工具链**的机器上做的（无 qmake/MSVC/MinGW/Qt），
+> 因此所有改动只经过静态门禁（`scripts/check_layers.py`、`scripts/check_redaction.py`
+> 与 `scripts/selftest_redaction.py`）和逐行复核，**没有编译、没有跑测试**。
+> 合入前必须在有 Qt 6.6 的环境里重新构建并跑 8 个套件。
+
+已完成的改造：
+
+- **协议字段安全**：新增 `core::TrainRowFields`（越界访问退化为告警 + 空串，`satisfies(n)`
+  供消费者声明最低字段数）。`TrainInfoParseOptions` 增加 `requiredFields`，解析器按
+  `max(minimumFields, requiredFields)` 校验；候补解析改为要求 39 个字段（原先把下限写成
+  `ESEATTYPES`=35，而 `Analysis::mayCandidate()` 要读下标 37/38）。
+  `Analysis` 内部容器换成 `QVector<core::TrainRowFields>`，`mayCandidate()` 入口再加一次
+  `satisfies(kTrainRowSeatFields)` 兜底。
+- **表格视图所有权**：`TrainTableController` 自持 `m_viewHost` 容器并把 `QTableView` 放进去，
+  不再在析构里 `delete` 已 reparent 的视图（原先与 `central widget` 双重释放）；右键菜单挂到容器上。
+- **配置写入单一落点**：`ConfigStore::setValue()` 落盘后回调
+  `AppConfig::notifyStoreWrite()`，由它 `loadFromStore() + publish()`；界面侧 90 余处
+  「改活字段 + 另写一份 ConfigStore」因此不再产生内存/落盘漂移。线程规则：非 GUI 线程写盘
+  只告警、不重建快照（快照只由界面线程发布）。
+- **配置冻结粒度**：`core::orderflow::FlowContext` 新增 `config`（`shared_ptr<const ConfigData>`），
+  订单/候补流程在 `Begin`/`Resume` 冻结一份，全程通过 `OrderFlowImpl::config()` 读取，
+  不再每步 `AppConfig::instance().snapshot()`。
+- **命名空间归位**：`core/orderflow/*` 从 `namespace app` 迁到 `core::orderflow`，
+  net 侧统一 `using namespace core::orderflow`。
+- **状态机返回值**：`DispatchResult` 拆成 `ActionFailedTerminated`（已落到失败终态）与
+  `ActionFailedNoTerminalEdge`（动作失败但该状态没有失败出口，状态未变），调用方分别记日志。
+- **传输层**：301/302 由 `HttpTransport` 内部按**原方法原 body** 重放（上限 5 次），
+  不再用 GET 重放 POST、也不再把「已重发」当成业务失败；QR 登录重试改成 1s/2s/3s 退避且最多 3 次；
+  支付初始化/网关失败后不再继续下一步。
+- **单一会话**：删除第二个 `QNetworkAccessManager`，匿名请求改为「不发 Cookie 头」的同一 manager；
+  新增 `abortAllReplies()` 支撑关停。
+- **关停顺序**：`NetHelper::shutdown()` 固定为「停定时器 → 取消在途 → 删协议对象 → 释放传输层/中间站」，
+  析构兜底调用，幂等。
+- **请求代次**：`OrderFlowImpl` 增加 `m_flowEpoch`，所有订单/候补回包经 `orderReply()` 包装，
+  上一轮的迟到回包被丢弃；候选/校验用户入口各自推进代次。余票轮询加单飞标记，慢网络下不叠加请求。
+- **Cookie 落盘**：改为 2s 去抖 + `QSaveFile` 原子替换 + 0600 权限，落盘失败告警。
+- **更新链**：下载地址只接受 https（或写死的更新服务主机，`CHECKUPDATEHOST`）；服务端可返回
+  `sha256`，有值必须匹配，明文 HTTP 无校验值一律拒绝；包先解到临时目录再整目录替换；
+  `exit(0)` 改为 `QCoreApplication::exit(0)`；7za 从程序目录查找。
+- **SMTP**：整段会话 `qDebug() << data`（含 AUTH PLAIN 的 base64 凭据）改为只记响应码与长度；
+  关闭 SSL 时直接失败（不再明文发凭据，也不再静默吞 `sslErrors`）；socket 挂到对象树。
+- **门禁**：`check_redaction.py` 重写为「语句级」扫描，覆盖 qDebug/qInfo/qWarning/qCritical、
+  `std::cerr/cout`、`.noquote()`/`.toUtf8()`/多行流式表达式，并扫 `.h`；新增
+  `scripts/selftest_redaction.py`（15 个正反用例）证明门禁本身有效。
+  `check_layers.py` 增加**传递 include 闭包**检查（门面头透传实现头会失败）、把 `src/chart`
+  纳入分层、给 app 层加上 net 限制。
+- **构建**：`common.pri` 统一 GCC/Clang `-Wall -Wextra`、MSVC `/W4`（`/WX` 待告警清零后再开），
+  release 定义 `QT_NO_DEBUG_OUTPUT`；8 个测试工程收敛到 `tests/testcase.pri`，
+  并修正 7 个工程写错的 `common.pri` 相对路径（原先它们根本没吃到统一编译选项）。
+- **门面收窄**：`nethelper.h` 不再 include `httptransport.h`/`midstation.h`，两个成员改成
+  `std::unique_ptr` + 前置声明；中间站查询给界面一个 `restartMidStationQuery(...)` 值语义入口。
+  删除 `HAS_CDN` 整条分支（`cdn.*`、`serverip.*`、`supportclient_cdn.cpp`、`lib/dns` 不再进 app）。
+- **删除空壳头**：`core/data/appdata.h` 只是 include 两个配置头，已删除并改为直接包含。
+
+尚未完成（见 `REFACTOR_PLAN.md`）：`HttpResult` 错误模型（S4）、net 内部跨域协调器（S7/S8）、
+orderflow 按用例拆分与动作表带 event（S9/S10）、`NetEvents` 拆分（S16）、系统凭据库与
+「取消记住即删密文」（安全 P0 2）、`MainWindow`/`SettingDialog` 巨型类拆分、net 层单测、
+发布产物与签名。

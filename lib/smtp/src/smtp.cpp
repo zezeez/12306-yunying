@@ -1,7 +1,7 @@
 #ifdef WIN32
 #include <WinSock2.h>
-#include "core/domain/literals.h"
 #endif
+#include "core/domain/literals.h"
 #include "lib/smtp/include/smtp.h"
 #include <fstream>
 #include <sstream>
@@ -485,7 +485,7 @@ bool SmtpEmail::mailSuccess()
 SimpleSmtpEmail::SimpleSmtpEmail (QObject *parent) :
     SmtpEmail(parent)
 {
-    sslSocket = new QSslSocket;
+    sslSocket = new QSslSocket(this);
     connect(sslSocket, &QSslSocket::stateChanged,
             this, &SimpleSmtpEmail::socketStateChanged);
     connect(sslSocket, &QSslSocket::encrypted,
@@ -529,11 +529,15 @@ int SimpleSmtpEmail::sendEmail(const std::string& from, const std::string& passw
 
 void SimpleSmtpEmail::connectToHost()
 {
-    if (ssl) {
-        sslSocket->connectToHostEncrypted(host, port);
-    } else {
-        sslSocket->connectToHost(host, port);
+    // 明文 SMTP + AUTH PLAIN 等于把授权码交给中间人：关闭 SSL 时直接失败，
+    // 而不是“能发就发”。
+    if (!ssl) {
+        emit mailStateNotify(EMAILFAILED, _("SMTP 未启用 TLS"),
+                             _("出于安全考虑，邮件通知必须使用 SSL/TLS 连接（465/587 端口），"
+                               "请在设置里勾选“使用 SSL”。"));
+        return;
     }
+    sslSocket->connectToHostEncrypted(host, port);
 }
 
 void SimpleSmtpEmail::setHost(const QString &host)
@@ -563,7 +567,9 @@ void SimpleSmtpEmail::readyRead()
     QByteArray data = sslSocket->readAll();
     status = smtpProtocolRun(data.toStdString(), error);
 
-    qDebug() << data;
+    // 只记响应码与长度：整段会话里含 AUTH 的 base64 凭据和正文，
+    // 原来 qDebug() << data 会把凭据写进日志。
+    qDebug() << "smtp: server reply" << data.size() << "bytes, code" << data.left(3);
     if (!status.second.empty()) {
         sslSocket->write(QByteArray::fromStdString(status.second));
     }
@@ -592,9 +598,18 @@ void SimpleSmtpEmail::socketError()
 
 }
 
-void SimpleSmtpEmail::sslError()
+void SimpleSmtpEmail::sslError(const QList<QSslError> &errors)
 {
-
+    // 证书校验失败必须当作发送失败：静默吞掉会让邮件“看似发送成功”。
+    QStringList details;
+    for (const QSslError &error : errors) {
+        details.append(error.errorString());
+    }
+    const QString message = details.join(_("；"));
+    qWarning() << "smtp ssl errors:" << message;
+    emit mailStateNotify(EMAILFAILED, message,
+                         _("邮件服务器证书校验失败：%1").arg(message));
+    sslSocket->abort();
 }
 
 void SimpleSmtpEmail::socketEncrypted()

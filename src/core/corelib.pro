@@ -63,7 +63,6 @@ HEADERS += \
     ../../include/core/protocol/ticketqueryresult.h \
     ../../include/core/protocol/stationcodemap.h \
     ../../include/core/data/appconfig.h \
-    ../../include/core/data/appdata.h \
     ../../include/core/data/config_keys.h \
     ../../include/core/data/candidate_end_minutes.h \
     ../../include/core/data/config_schema.h \

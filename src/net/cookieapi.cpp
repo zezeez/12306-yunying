@@ -7,7 +7,8 @@
 #include <QSaveFile>
 #include <QTimer>
 
-#include "core/data/appdata.h"
+#include "core/data/appconfig.h"
+#include "core/data/sessiondata.h"
 #include "core/domain/literals.h"
 
 namespace {

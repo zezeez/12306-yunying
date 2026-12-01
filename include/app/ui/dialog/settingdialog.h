@@ -8,7 +8,8 @@
 #include <QLabel>
 #include <QCheckBox>
 #include "lib/smtp/include/smtp.h"
-#include "core/data/appdata.h"
+#include "core/data/appconfig.h"
+#include "core/data/sessiondata.h"
 
 class NetHelper;
 class ConfigData;

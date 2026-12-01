@@ -1,12 +1,25 @@
 #!/usr/bin/env python3
-"""Reject qDebug() statements that would dump request bodies or raw responses.
+"""Reject log statements that would dump request/response payloads.
 
-12306 payloads carry passenger_id_no (证件号) and session tokens.  Two leaks were
-already found in review: `qDebug() << param.get()` in the candidate/submit flow and
-`qDebug() << content` when a JSON response fails to parse.  Both printed to stderr,
-which release builds keep.  This gate fails the build if such a statement comes back.
+12306 payloads carry passenger_id_no (证件号), session tokens and SMTP AUTH
+credentials.  Historical leaks: `qDebug() << param.get()`, `qDebug() << content`
+on JSON parse failure, and the whole SMTP session (`qDebug() << data`) which
+contains the base64 AUTH PLAIN exchange.
 
-Allowed instead: log the param names (`param.keys()`) or the byte count.
+The review of the redaction gate found it only matched three exact
+`qDebug() <<` shapes, only scanned `.cpp`, only looked at one line at a time and
+ignored `qInfo/qWarning/qCritical`, `.noquote()`, `.toUtf8()` and `std::cerr`.
+This version:
+
+* scans `.cpp` and `.h`;
+* covers qDebug/qInfo/qWarning/qCritical/qFatal, std::cerr and std::cout;
+* joins statements so multi-line stream expressions are checked as one unit;
+* sees through `.noquote()`, `.toUtf8()`, `.toStdString()`, `QString::fromUtf8(...)`;
+* flags a value expression that is a known payload carrier.
+
+Escape hatch: end the statement with `// redaction-gate: allow - <reason>` when
+the logged value is provably not sensitive (for example a byte count that
+happens to be stored in a variable called `data`).
 """
 
 import re
@@ -15,24 +28,126 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SKIP_DIRS = {"build", ".git", "tests", "fixtures"}
-
-# Anything after `<<` that is the whole request/response text.
-SINKS = re.compile(r"qDebug\(\)\s*<<\s*(?:param\.get\(\)|content\s*;|varMap\s*;)")
 SCAN_DIRS = ("src", "lib")
+SUFFIXES = {".cpp", ".h"}
+
+# Statements that write to a log sink.
+SINKS = re.compile(
+    r"\b(?:qDebug|qInfo|qWarning|qCritical|qFatal)\s*\(|"
+    r"\bstd::(?:cerr|cout|clog)\b|\bQTextStream\s*\(\s*stderr\s*\)"
+)
+
+# Value expressions that are (or carry) whole payloads.  Matched after the
+# stream extraction operator, so `param.keys()` / `param.size()` stay allowed.
+SENSITIVE = re.compile(
+    r"(?:\bparam(?:s)?\b|\bvarMap\b|\bcontent\b|\bbody\b|\brequestBody\b|"
+    r"\bresponseBody\b|\bpayload\b|\brawData\b|\brawReply\b|\breadAll\s*\()"
+)
+# `<< data` is a payload in the SMTP session reader; `data.size()` is not.
+BARE_DATA = re.compile(r"(?:^|<<)\s*data\s*(?=(?:<<|;|$|\)))")
+
+ALLOW_MARKER = "redaction-gate: allow"
 
 
-def strip_comment(line: str) -> str:
-    # Good enough: a sink never sits inside a string literal, so trimming at the
-    # first `//` cannot hide a violation.
-    return line.split("//", 1)[0]
+def strip_comments(text: str) -> str:
+    """Remove // and /* */ comments, keeping string literals intact."""
+    out = []
+    i, size = 0, len(text)
+    while i < size:
+        ch = text[i]
+        if ch in "\"'":
+            quote = ch
+            out.append(ch)
+            i += 1
+            while i < size:
+                out.append(text[i])
+                if text[i] == "\\":
+                    if i + 1 < size:
+                        out.append(text[i + 1])
+                        i += 2
+                        continue
+                elif text[i] == quote:
+                    i += 1
+                    break
+                i += 1
+            continue
+        if text.startswith("//", i):
+            end = text.find("\n", i)
+            i = size if end < 0 else end
+            continue
+        if text.startswith("/*", i):
+            end = text.find("*/", i + 2)
+            i = size if end < 0 else end + 2
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def statements(code: str):
+    """Split on top-level semicolons so multi-line streams become one unit."""
+    # Only paren/bracket nesting matters: a function body's braces must not stop
+    # the split, otherwise every statement inside a function is skipped.
+    depth = 0
+    start = 0
+    for index, ch in enumerate(code):
+        if ch in "([":
+            depth += 1
+        elif ch in ")]":
+            depth = max(0, depth - 1)
+        elif ch == ";" and depth == 0:
+            yield start, code[start:index]
+            start = index + 1
+
+
+def line_of(code: str, offset: int) -> int:
+    return code.count("\n", 0, offset) + 1
+
+
+SAFE_ACCESSOR = re.compile(
+    r"^\s*[\w]+\.(?:size|length|count|keys|isEmpty)\s*\(\s*\)\s*$"
+)
+
+
+def is_sensitive(expr: str) -> bool:
+    # String literals are labels, not payloads: `"empty body"` must stay allowed.
+    without_strings = re.sub(r'"(?:[^"\\]|\\.)*"', '""', expr)
+    # Drop decorations that do not change what is printed.
+    normalized = re.sub(r"\.(?:noquote|toUtf8|toStdString|toLatin1|trimmed|simplified)\s*\(\s*\)",
+                        "", without_strings)
+    normalized = re.sub(r"QString::from(?:Utf8|Local8Bit|Latin1)\s*\(", "(", normalized)
+    # `param.keys()` / `content.size()` / `.arg(content.size())` print names and
+    # counts, never the payload: erase those accessors before looking for carriers.
+    if SAFE_ACCESSOR.match(normalized):
+        return False
+    # `QString(...).arg(content.size())` still only prints a number, so drop it
+    # before the generic accessor removal below eats the inner `.size()`.
+    normalized = re.sub(r"\.arg\(\s*[^()]*\.(?:size|length|count)\s*\(\s*\)\s*\)", "", normalized)
+    normalized = re.sub(r"\.(?:size|length|count|keys|isEmpty)\s*\(\s*\)", "", normalized)
+    if SENSITIVE.search(normalized):
+        return True
+    return bool(BARE_DATA.search(normalized))
 
 
 def scan(path: Path):
+    raw = path.read_text(encoding="utf-8", errors="replace")
+    code = strip_comments(raw)
     hits = []
-    for number, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
-        code = strip_comment(line)
-        if "qDebug()" in code and SINKS.search(code):
-            hits.append((number, line.strip()))
+    for offset, statement in statements(code):
+        if not SINKS.search(statement):
+            continue
+        if ALLOW_MARKER in raw:
+            marker_line = line_of(code, offset)
+            # Only honour the marker when it sits on this statement's own text.
+            tail = raw.splitlines()[marker_line - 1: marker_line + statement.count("\n")]
+            if any(ALLOW_MARKER in line for line in tail):
+                continue
+        for match in re.finditer(r"<<", statement):
+            rest = statement[match.end():]
+            expr = rest.split("<<", 1)[0]
+            if is_sensitive(expr):
+                hits.append((line_of(code, offset), " ".join(statement.split())[:200]))
+                break
     return hits
 
 
@@ -40,19 +155,20 @@ def main(argv):
     targets = [Path(arg) for arg in argv[1:]]
     if not targets:
         targets = [p for base in SCAN_DIRS
-                   for p in (ROOT / base).rglob("*.cpp")
-                   if not (set(p.parts) & SKIP_DIRS)]
+                   for p in (ROOT / base).rglob("*")
+                   if p.suffix in SUFFIXES and not (set(p.parts) & SKIP_DIRS)]
     violations = []
     for path in sorted(targets):
         for number, text in scan(path):
             violations.append(f"{path}:{number}: {text}")
     if violations:
-        print("Sensitive request/response data would be written to stderr:")
+        print("Sensitive request/response data would be written to a log sink:")
         for line in violations:
             print("  " + line)
-        print("\nLog param names or byte counts instead; see ARCHITECTURE.md.")
+        print("\nLog param names, a byte count or a redacted field list instead;")
+        print("or justify with `// redaction-gate: allow - <reason>`.")
         return 1
-    print("OK: no request/response bodies go through qDebug()")
+    print(f"OK: no request/response payloads go through log sinks ({len(targets)} files)")
     return 0
 
 

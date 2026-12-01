@@ -4,7 +4,8 @@
 #include <QPushButton>
 #include "net/nethelper.h"
 #include "net/iqueryservice.h"
-#include "core/data/appdata.h"
+#include "core/data/appconfig.h"
+#include "core/data/sessiondata.h"
 
 SellTimeQueryDialog::SellTimeQueryDialog(NetHelper *nh, ConfigData *config, QWidget *parent) :
     QDialog(parent)

@@ -24,7 +24,8 @@
 
 #include "app/ui/sysutil.h"
 
-#include "core/data/appdata.h"
+#include "core/data/appconfig.h"
+#include "core/data/sessiondata.h"
 
 #include "core/log/log_bus.h"
 

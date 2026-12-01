@@ -82,6 +82,10 @@ UI_NET_ALLOWED = frozenset({
     "net/ipayservice.h",
     "net/iloginservice.h",
     "net/iqueryservice.h",
+    # 纯枚举头：界面要表达“查询哪一类数据”“消息框用什么语气”，它们不含任何
+    # 实现或可变状态，传递包含是安全的。
+    "net/querytype.h",
+    "net/nettypes.h",
 })
 
 # Headers that are allowed although they live in another layer (shrink over time).
@@ -100,6 +104,9 @@ def layer_of(path: str) -> str | None:
         return "net"
     if p.startswith("src/app/ui/") or p.startswith("include/app/ui/"):
         return "ui"
+    # chart 以前不在分层里，是事实上的法外区域；它编进 app，同样只能看接口。
+    if p.startswith("src/chart/") or p.startswith("include/chart/"):
+        return "app"
     if p.startswith("src/app/") or p.startswith("include/app/"):
         return "app"
     if p.startswith("tests/"):
@@ -174,6 +181,69 @@ def is_qt(header: str) -> bool:
     return head.startswith("Q") or header.startswith("Qt")
 
 
+def resolve_index(root: str) -> dict[str, str]:
+    """Map an #include spelling to the repo-relative header it resolves to."""
+    index: dict[str, str] = {}
+    for base in ("include", "lib", "src"):
+        for dirpath, dirnames, filenames in os.walk(os.path.join(root, base)):
+            dirnames[:] = [d for d in dirnames if d not in (".git", "build")]
+            for name in filenames:
+                if not name.endswith((".h", ".hpp")):
+                    continue
+                rel = os.path.relpath(os.path.join(dirpath, name), root).replace("\\", "/")
+                index[rel] = rel
+                if rel.startswith("include/"):
+                    index[rel[len("include/"):]] = rel
+    return index
+
+
+def header_layer_violation(layer: str, header: str, resolved: str | None) -> str | None:
+    """Same rules as the direct-include scan, reused for transitive edges."""
+    if header in GRANDFATHERED:
+        return None
+    if header == MAINWINDOW_HEADER:
+        return None  # direct use of mainwindow.h is checked separately
+    if layer in ("ui", "app") and header.startswith("net/") and header not in UI_NET_ALLOWED:
+        return f"reaches '{header}': ui may only use net interfaces"
+    if header.startswith(FORBIDDEN.get(layer, ())):
+        return f"reaches '{header}' across the layer boundary"
+    if layer == "core" and is_qt(header) and header not in QT_CORE_HEADERS:
+        return f"reaches '{header}', which is not a QtCore header"
+    return None
+
+
+def transitive_violations(root: str, includes: dict[str, list[str]]) -> list[tuple[str, str]]:
+    """Follow includes through the tree: a header that leaks app/net types into a
+    lower layer is a violation even when the direct include looks innocent."""
+    index = resolve_index(root)
+    findings: list[tuple[str, str]] = []
+    for rel, headers in sorted(includes.items()):
+        layer = layer_of(rel)
+        if layer is None:
+            continue
+        # (header spelling, resolved path, chain so far)
+        stack = [(h, index.get(h), [h]) for h in headers]
+        seen: set[str] = set()
+        while stack:
+            header, resolved, chain = stack.pop()
+            if resolved is None or header.startswith("Q") or header.startswith("Qt"):
+                continue
+            if resolved in seen:
+                continue
+            seen.add(resolved)
+            # Only judge headers in a layer above the includer; Qt/std/core headers
+            # reached from app are fine, so the rule set handles it.
+            problem = header_layer_violation(layer, header, resolved)
+            if problem:
+                findings.append((rel, " -> ".join(chain) + f" ({problem})"))
+                continue
+            if len(chain) >= 12:
+                continue
+            for sub in includes.get(resolved, []):
+                stack.append((sub, index.get(sub), chain + [sub]))
+    return findings
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default=".")
@@ -181,6 +251,7 @@ def main() -> int:
     root = os.path.abspath(args.root)
 
     violations: list[tuple[str, str]] = []
+    includes: dict[str, list[str]] = {}
     scanned = 0
 
     for dirpath, dirnames, filenames in os.walk(root):
@@ -202,7 +273,9 @@ def main() -> int:
 
             # include 行去掉注释后再读；字符串里出现的 #include 不算。
             no_comments = strip_code(text, drop_literals=False)
-            for header in INCLUDE_RE.findall(no_comments):
+            found_headers = INCLUDE_RE.findall(no_comments)
+            includes[rel] = found_headers
+            for header in found_headers:
                 if header in GRANDFATHERED:
                     continue
                 if header == MAINWINDOW_HEADER:
@@ -210,7 +283,7 @@ def main() -> int:
                         violations.append(
                             (rel, f"include '{header}' couples a widget to MainWindow"))
                     continue
-                if layer == "ui" and header.startswith("net/") and header not in UI_NET_ALLOWED:
+                if layer in ("ui", "app") and header.startswith("net/") and header not in UI_NET_ALLOWED:
                     violations.append(
                         (rel, f"include '{header}': ui may only use net interfaces"))
                     continue
@@ -234,6 +307,10 @@ def main() -> int:
                 for ident in CORE_FORBIDDEN_IDENTS:
                     if re.search(r"\b" + re.escape(ident) + r"\b", code):
                         violations.append((rel, f"references '{ident}'"))
+
+    # 传递闭包：直接 include 看起来合规，但门面头把实现头一起带进来时，
+    # 界面层实际上仍然拿得到 net 的实现类型（评审第 4 条）。
+    violations.extend(transitive_violations(root, includes))
 
     if violations:
         print(f"LAYER VIOLATIONS ({len(violations)}) across {scanned} files\n")
