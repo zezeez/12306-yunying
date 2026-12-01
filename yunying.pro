@@ -10,4 +10,4 @@ app.file = src/app/app.pro
 netlib.depends = corelib
 app.depends = netlib
 tests.file = tests/tests.pro
-tests.depends = corelib
+tests.depends = corelib netlib

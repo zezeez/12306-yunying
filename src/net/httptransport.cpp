@@ -1,4 +1,5 @@
 #include "net/httptransport.h"
+#include "core/net/http_reply.h"
 #include "net/nethelper.h"
 #include "core/domain/literals.h"
 #include "12306.h"
@@ -327,9 +328,7 @@ int HttpTransport::checkReplyOk(QNetworkReply *reply)
     if (errorNo != QNetworkReply::NoError) {
         owner.logMessage(QStringLiteral("%1: 请求响应异常，错误号：%2，错误详情：%3")
                             .arg(reply->request().url().url()).arg(errorNo).arg(reply->errorString()));
-        if (errorNo == QNetworkReply::HostNotFoundError ||
-            errorNo == QNetworkReply::TimeoutError ||
-            errorNo == QNetworkReply::UnknownNetworkError) {
+        if (core::isRetryableTransportError(int(errorNo))) {
             owner.logMessage(_("网络异常，请检查网络连接！"));
             owner.netStatInc(ENETERR);
         }
@@ -344,20 +343,19 @@ int HttpTransport::checkReplyOk(QNetworkReply *reply)
         reply->attribute(QNetworkRequest::HttpStatusCodeAttribute);
 
     int statusCodeInt = statusCode.toInt();
-    if (statusCodeInt == 301 || statusCodeInt == 302)
+    if (core::isRedirectStatus(statusCodeInt))
     {
         // The target URL if it was a redirect:
-        QString redirectionTargetUrl =
+        const QString redirectionTargetUrl =
             reply->attribute(QNetworkRequest::RedirectionTargetAttribute).toString();
         const int redirectCount = reply->request().attribute(kRedirectCountAttr).toInt();
-        if (redirectCount >= kMaxRedirects) {
-            owner.logMessage(_("重定向次数过多，已放弃请求：%1").arg(reply->request().url().url()));
+        const QUrl url = core::resolveRedirectUrl(reply->request().url(), redirectionTargetUrl);
+        if (redirectCount >= kMaxRedirects || url.isEmpty()) {
+            owner.logMessage(_("重定向次数过多或缺少跳转地址，已放弃请求：%1").arg(reply->request().url().url()));
+            qWarning() << "redirect abandoned" << core::replyKindName(core::ReplyKind::RedirectLimit)
+                       << redirectionTargetUrl;
             owner.netStatInc(EBADREPLY);
             return -1;
-        }
-        QUrl url(redirectionTargetUrl);
-        if (url.isRelative()) {
-            url = reply->request().url().resolved(url);
         }
         // 用发起时的原始方法重放：POST 的 body 必须原样带走，
         // 头部沿用原请求（Cookie 由 setHeader 重新取当前会话），
@@ -390,7 +388,7 @@ int HttpTransport::replyIsOk(QNetworkReply *reply, QVariantMap &varMap)
 
     QByteArray contentType = reply->rawHeader(_("Content-Type").toLatin1());
 
-    if (contentType.startsWith("application/json")) {
+    if (core::isJsonContentType(contentType)) {
         jsonDoc = QJsonDocument::fromJson(content, &error);
         if (error.error != QJsonParseError::NoError || jsonDoc.isNull()) {
             owner.logMessage(QStringLiteral("服务器返回数据JSON解析错误，错误位置：%1，错误码：%2，错误描述：%3")

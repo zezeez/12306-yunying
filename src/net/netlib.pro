@@ -16,7 +16,8 @@ CONFIG += staticlib c++17
 TARGET = netlib
 DEFINES += QT_DEPRECATED_WARNINGS
 
-INCLUDEPATH += $$PWD/../../include $$PWD/../..
+INCLUDEPATH += $$PWD/../../include $$PWD/../.. \
+               $$PWD/../../lib/base64/include $$PWD/../../lib/sm4/include
 
 CONFIG(debug, debug|release) {
     CORE_LIBDIR = $$OUT_PWD/../core/debug
@@ -32,6 +33,8 @@ win32-msvc* {
 }
 
 SOURCES += \
+    ../../lib/base64/src/base64.cpp \
+    ../../lib/sm4/src/sm4.cpp \
     httptransport.cpp \
     netevents.cpp \
     nethelper.cpp \

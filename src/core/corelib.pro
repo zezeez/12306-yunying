@@ -25,6 +25,7 @@ SOURCES += \
     log/log_bus.cpp \
     orderflow/orderflow.cpp \
     net/request_params.cpp \
+    net/http_reply.cpp \
     domain/train_description.cpp \
     domain/station_directory.cpp \
     domain/seat_type_catalog.cpp \
@@ -56,6 +57,7 @@ HEADERS += \
     ../../include/core/analysis/selection_context.h \
     ../../include/core/domain/grabselection.h \
     ../../include/core/net/request_params.h \
+    ../../include/core/net/http_reply.h \
     ../../include/core/domain/passenger.h \
     ../../include/core/analysis/analysis.h \
     ../../include/core/analysis/train_row.h \

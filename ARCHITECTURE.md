@@ -867,9 +867,9 @@ FlowContext 键常量化与 P2 清理：
 - 验证：构建零告警，8 个套件 129 个用例全绿，`yuny.exe` 启动正常。
 
 > 关于用例数：上表 129 是第 19 批当时的快照；第二十一批在 `tst_analysis` 新增 3 个
-> （席别表一致性、选席幂等 + 隐式初始化、空过滤器语义），`tst_request_params` 重写为
-> 12 个，当前合计 **135**。HTTP 传输层（重定向重放、Cookie 合并）仍缺自动化用例，
-> 需要先做 transport seam（见第二十一批末尾的遗留项）。
+> （席别表一致性、选席幂等 + 隐式初始化、空过滤器语义），`tst_request_params` 重写为 12 个；
+> 第二十二批又加了 `tests/net` 的 43 个（响应分类、重定向解析、`NetHelper` 关停顺序），
+> 当前合计 **178**。HTTP 传输层的 Cookie 合并落盘与更新链校验仍缺自动化用例。
 
 第二十一批：按四份架构评审逐条改造（进行中）
 
@@ -877,7 +877,7 @@ FlowContext 键常量化与 P2 清理：
 > MinGW 13.1** 做了真实构建。首次编译暴露 5 处问题（重复成员声明、前置声明写进类体
 > 变成嵌套类型、枚举未加 `core::orderflow::` 限定、缺 `#include "version.h"`、
 > 删 HAS_CDN 时遗留的 `getIpLocation` 链接错误），已全部修掉（提交 `77ffaa3`）。
-> 现状：`yuny.exe` release 构建成功，8 个测试套件 **135 个用例全通过**，debug 构建
+> 现状：`yuny.exe` release 构建成功，9 个测试套件 **178 个用例全通过**，debug 构建
 > （Q_ASSERT 生效）同样全通过，`-Wall -Wextra` 下**零告警**，`-platform offscreen`
 > 冒烟运行 12 秒无崩溃。一键脚本：`scripts/build.sh`。
 
@@ -931,6 +931,31 @@ FlowContext 键常量化与 P2 清理：
 - **删除空壳头**：`core/data/appdata.h` 只是 include 两个配置头，已删除并改为直接包含。
 
 尚未完成（见 `REFACTOR_PLAN.md`）：`HttpResult` 错误模型（S4）、net 内部跨域协调器（S7/S8）、
-orderflow 按用例拆分与动作表带 event（S9/S10）、`NetEvents` 拆分（S16）、系统凭据库与
-「取消记住即删密文」（安全 P0 2）、`MainWindow`/`SettingDialog` 巨型类拆分、net 层单测、
-发布产物与签名。
+orderflow 按用例拆分与动作表带 event（S9/S10）、`NetEvents` 拆分（S16）、
+`MainWindow`/`SettingDialog` 巨型类拆分、发布产物与签名。
+（凭据保护与 net 层单测已在此后追平，见文末第二十二批。）
+
+第二十二批：netlib 自包含 + 传输层判定抽成纯函数 + 第一套 net 层单元测试
+
+> 目标：结束"net 层 4800 行完全没有自动化覆盖、只能靠真实 12306 回归"的状态
+> （评审 P1 5 与 S12），并把 S2/S4 里"靠 int 返回值猜语义"的判定挪进可测的纯函数。
+
+- **netlib 自包含**：`src/net/netlib.pro` 自己编译 `lib/sm4`、`lib/base64` 并加它们的
+  include 路径；`src/app/app.pro` 不再顺手补这两个对象。此前 `netlib` 单独链接必然
+  出现未解析符号，所以连"加一个 net 测试"都做不到。
+- **新增 `core::ReplyKind`**（`include/core/net/http_reply.h`）：把
+  `isRetryableTransportError()`、`isRedirectStatus()`、`isJsonContentType()`、
+  `resolveRedirectUrl()`、`classifyReply()` 做成无状态纯函数，`HttpTransport` 改为调用它们。
+  `replyIsOk()` 的 JSON 判定从只认 `application/json` 前缀放宽到兼容
+  `...; charset=utf-8` 与 `application/vnd.api+json`。
+- **`tests/net` 套件（43 个用例）**：覆盖响应分类矩阵、重定向地址解析（绝对/绝对路径/
+  相对路径/空白）、Content-Type 识别、`replyKindName` 稳定性，以及 `NetHelper` 的
+  **重复 `shutdown()` 幂等** 和 **关停后 `post()` 不再执行**——后者是 S6 那个"析构顺序
+  靠未声明行为才能工作"的直接回归测试。
+- **`tests/tests.pro` / `yunying.pro`**：新增 `net` 子工程，`tests.depends = corelib netlib`；
+  `tests/testcase.pri` 增加 `NET_TESTS` 开关（静态库顺序：netlib 在 corelib 之前）。
+- **`scripts/check_layers.py`**：tests 层从"只许 core"放宽为"core + net，仍禁 app"。
+- 踩到一个 qmake 坑并写进注释：**裸 `NET_TESTS { ... }` 形式的作用域在 qmake 6.8 里会被
+  静默跳过**（变量明明有值、块就是不执行），必须写 `contains(NET_TESTS, 1) { ... }`。
+  全仓库扫过一遍，其余 `.pro/.pri` 里只有 `win32-msvc*`、`*-g++*`、`msvc`、`CONFIG(...)`
+  这类合法作用域，没有同样的隐患。

@@ -8,7 +8,7 @@ Enforces the dependency direction the refactor settled on:
 corelib must stay free of QtWidgets/QtNetwork (only the QtCore headers in
 QT_CORE_HEADERS are allowed) and of app/net identifiers; netlib must not reach
 into the UI; app/ui must not include mainwindow.h nor the order-flow implementation header
-(it talks to IOrderFlowService instead); tests may only use core.
+(it talks to IOrderFlowService instead); tests may use core and net, never app.
 
 注释和字符串字面量在扫描前会被剥掉，避免"注释里提了一句 MainWindow"就判违规。
 
@@ -60,7 +60,9 @@ FORBIDDEN = {
            "net/supportclient.h", "net/payclient.h", "net/loginclient.h",
            "net/query/queryticket.h"),
     "app": ("app/ui/", "mainwindow.h"),
-    "tests": ("app/", "net/"),
+    # tests 可以链接 netlib（tests/net 套件就是为它准备的），但仍然不许碰 app：
+    # 界面层没有可注入的依赖，测试只能靠真实窗口，那就不算测试。
+    "tests": ("app/", "mainwindow.h"),
 }
 
 # Identifiers that must not leak into the pure core.

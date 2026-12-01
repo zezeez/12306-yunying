@@ -27,7 +27,6 @@ win32-msvc* {
 
 SOURCES += \
     secret_store.cpp \
-    ../../lib/base64/src/base64.cpp \
     ../../lib/ntp/src/ntp.cpp \
     ../chart/barchart.cpp \
     ../chart/linechart.cpp \
@@ -62,7 +61,6 @@ SOURCES += \
     upgrademanager.cpp \
     ui/widget/completeredit.cpp \
     ../../lib/smtp/src/smtp.cpp \
-    ../../lib/sm4/src/sm4.cpp
 
 HEADERS += \
     ../../include/app/secret_store.h \

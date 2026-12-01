@@ -10,6 +10,7 @@
 #include "core/data/appconfig.h"
 #include "core/data/sessiondata.h"
 #include "12306.h"
+#include <QDebug>
 #include <QTimer>
 #include <QThread>
 
@@ -64,6 +65,11 @@ NetHelper::NetHelper(core::LogBus &logBus, QObject *parent)
 
 void NetHelper::post(std::function<void()> fn)
 {
+    if (m_shutdown) {
+        // 关停之后协议对象已经 delete：排队进来的工作单元只会踩空指针。
+        qWarning() << "post() after shutdown ignored";
+        return;
+    }
     if (QThread::currentThread() == thread()) {
         // 已经在网络线程：调用方就是网络侧任务，配置快照与它读的是同一份，无需再发布。
         fn();
