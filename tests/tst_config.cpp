@@ -50,15 +50,10 @@ void ConfigTest::loaderCoversEverySchemaKey()
     // 否则就是「键存在、装载漏读」的漂移（历史上 kEmailNotifySenderDomain 就是这样失效的）。
     // 只有界面自己持有、不进 ConfigData 的键例外。
     const QSet<QString> uiOwned = {
-        QStringLiteral("cdn/main_cdn"),
         QStringLiteral("login/keep_passwd"),
         QStringLiteral("login/passwd"),
         QStringLiteral("login/username"),
         QStringLiteral("seat_type/selected_seat_type"),
-#ifndef HAS_CDN
-        // 没有 CDN 支持时这条设置在编译期就被裁掉了，不属于“漏读”。
-        QStringLiteral("setting/cdn_enable"),
-#endif
     };
 
     QSet<QString> declared;
@@ -127,7 +122,7 @@ void ConfigTest::schemaKeysMatchDeclaredConstants()
         core::kCandidateSettingAcceptNewTrain, core::kCandidateSettingAcceptNoSeat, core::kCandidateSettingCandidateTicket, core::kCandidateSettingEndCandidateIndex,
         core::kCandidateSettingExtraDate, core::kCandidateSettingExtraDate2, core::kCandidateSettingExtraDate2En, core::kCandidateSettingExtraDateEn,
         core::kCandidateSettingExtraEndHour, core::kCandidateSettingExtraStartHour, core::kCandidateSettingForceCandidate, core::kCandidateSettingOnlyCandidate,
-        core::kCandidateSettingPrioCandidate, core::kCdnMainCdn, core::kEmailNotifyAdvanceMode, core::kEmailNotifyAuthCode,
+        core::kCandidateSettingPrioCandidate, core::kEmailNotifyAdvanceMode, core::kEmailNotifyAuthCode,
         core::kEmailNotifyEmailEnableSsl, core::kEmailNotifyEmailNotifyEn, core::kEmailNotifyEmailPort, core::kEmailNotifyEmailServer,
         core::kEmailNotifyKeepAuthCode, core::kEmailNotifyReceiverMailAddress, core::kEmailNotifySenderMailDdress, core::kGrabSettingAcceptNewTrain,
         core::kGrabSettingAutoFrozenTrain, core::kGrabSettingFrozenSeconds, core::kGrabSettingGrabCustom, core::kGrabSettingGrabFixedTime,
@@ -137,7 +132,7 @@ void ConfigTest::schemaKeysMatchDeclaredConstants()
         core::kPaySettingActivePay, core::kPaySettingPayMethod, core::kQueryTicketFromStationName, core::kQueryTicketToStationName,
         core::kQueryTicketTourDate, core::kSeatTypePriceHighSeatType, core::kSeatTypePriceLowSeatType, core::kSeatTypePriceLowSufficient,
         core::kSeatTypeSelectedSeatType, core::kSeatTypeStrictSeatType, core::kSeatTypeSufficientSeatType, core::kSettingAutoSyncServerTime,
-        core::kSettingCdnEnable, core::kSettingDepartureEndHour, core::kSettingDepartureStartHour, core::kSettingCustomMusic,
+        core::kSettingDepartureEndHour, core::kSettingDepartureStartHour, core::kSettingCustomMusic,
         core::kSettingCustomMusicPath, core::kSettingMusicIndex, core::kSettingPlayMusic, core::kSettingStopAfterTime,
         core::kSettingTimeServer, core::kTicketPartialSubmit, core::kTrainBeginHour, core::kTrainBeginMinute,
         core::kTrainEndHour, core::kTrainEndMinute, core::kTrainPreferD, core::kTrainPreferG,

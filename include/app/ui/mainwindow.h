@@ -94,10 +94,6 @@ public:
     void updateLatencyChart(int d);
     // 把当前界面上的选择结果与配置快照打包给 core 的选择算法。
     core::SelectionContext buildSelectionContext();
-#ifdef HAS_CDN
-    void updateAvaliableCdnNum(int num);
-    void getCdn();
-#endif
     // update：版本解析与下载准备都在 app::UpdateFlow。
 
 private:

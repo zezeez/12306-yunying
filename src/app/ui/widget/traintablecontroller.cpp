@@ -24,13 +24,20 @@
 #include <QStandardItemModel>
 #include <QTableView>
 #include <QTimer>
+#include <QVBoxLayout>
+#include <QWidget>
 
 namespace app {
 
 TrainTableController::TrainTableController(SelectionPanel *selection, ConfigData *config, QObject *parent)
     : QObject(parent), m_selection(selection), m_config(config)
 {
-    m_view = new QTableView;
+    // 容器由控制器持有并交给布局；视图是容器的子对象，析构由 Qt 父子树负责。
+    m_viewHost = new QWidget;
+    QVBoxLayout *viewLayout = new QVBoxLayout(m_viewHost);
+    viewLayout->setContentsMargins(0, 0, 0, 0);
+    m_view = new QTableView(m_viewHost);
+    viewLayout->addWidget(m_view);
     m_model = new QStandardItemModel(m_view);
     m_view->verticalHeader()->setDefaultSectionSize(20);
     m_view->resize(m_view->sizeHint());
@@ -71,11 +78,11 @@ TrainTableController::TrainTableController(SelectionPanel *selection, ConfigData
     m_view->setWordWrap(false);
 }
 
-TrainTableController::~TrainTableController()
+TrainTableController::~TrainTableController() = default;
+
+QWidget *TrainTableController::viewHost() const
 {
-    // 视图没有父对象（由布局接管），销毁时手动释放；
-    // 模型与两个代理都以它或控制器为父，会跟着一起回收。
-    delete m_view;
+    return m_viewHost;
 }
 
 QTableView *TrainTableController::view() const
@@ -217,7 +224,8 @@ void TrainTableController::applyShowType(bool showPrice)
 
 void TrainTableController::createRightMenu()
 {
-    m_rightMenu = new QMenu;
+    // 菜单挂在控制器下，析构时随 QObject 父子树回收，不再泄漏。
+    m_rightMenu = new QMenu(viewHost());
     QAction *select = new QAction(tr("选中车次"), this);
     QAction *unSelect = new QAction(tr("取消选中车次"), this);
     QAction *selectAll = new QAction(tr("选中所有车次"), this);

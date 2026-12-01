@@ -78,9 +78,6 @@ void LoginClient::getLoginConfReply(QNetworkReply *reply)
             // 判断，loginSucceeded 永远不会被触发，已删除）
             emit hideQrCodeTabRequested();
             owner.keepLoginTimer->stop();
-#ifdef HAS_CDN
-            owner.cdn.setMainCdn("");
-#endif
         }
     } else {
         loginSuccess();
@@ -197,9 +194,6 @@ void LoginClient::isUamLoginReply(QNetworkReply *reply)
             // 隐藏扫码登录入口
             emit hideQrCodeTabRequested();
         }
-#ifdef HAS_CDN
-        owner.cdn.setMainCdn("");
-#endif
     }
 }
 
@@ -335,9 +329,6 @@ void LoginClient::logoutReply(QNetworkReply *reply)
     if (owner.http().checkReplyOk(reply) < 0)
         return;
     emit logoutSucceeded();
-#ifdef HAS_CDN
-    owner.cdn.setMainCdn("");
-#endif
 }
 
 void LoginClient::createQrCode()

@@ -67,9 +67,6 @@ public:
     QString notifyReadKey;
     QTimer *notifyStatusTimer;
 
-#ifdef HAS_CDN
-    QCheckBox *cdnCb;
-#endif
     QCheckBox *candidateCB;
 
     // 配置由主窗口注入：设置页读写的是同一份 ConfigData，不再自己取单例。

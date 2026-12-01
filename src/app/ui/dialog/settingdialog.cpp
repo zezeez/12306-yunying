@@ -338,23 +338,6 @@ void SettingDialog::commonSetting(QTabWidget *tab)
     vLayout->addLayout(hlayout);
     vLayout->addWidget(stopPlayCB);
 
-#ifdef HAS_CDN
-    cdnCb = new QCheckBox(tr("启用CDN"));
-    checked = setting.value(core::kSettingCdnEnable, false).value<bool>();
-    cdnCb->setChecked(checked);
-    connect(cdnCb, &QCheckBox::toggled, this, [=] (bool checked) {
-        ConfigData *configData = m_config;
-        configData->generalSetting.cdnEnable = checked;
-        core::ConfigStore setting;
-        setting.setValue(core::kSettingCdnEnable, checked);
-        if (checked && nh->cdn.getCurCdn().isEmpty()) {
-            NetHelper *net = nh;
-            net->post([net]() { net->support()->getCdn(); });
-        }
-    });
-    configData->generalSetting.cdnEnable = checked;
-    vLayout->addWidget(cdnCb);
-#endif
 
     vLayout->addStretch();
 

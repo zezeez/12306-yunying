@@ -39,9 +39,6 @@ signals:
     void candidateDialogCloseRequested();
     // 冻结车次集合变化：界面据此维护本地集合，不再跨线程读 FrozenTrain。
     void frozenTrainChanged(const QString &trainDesc, bool frozen);
-#ifdef HAS_CDN
-    void cdnAvailabilityUpdated(int count);
-#endif
 
 private:
     QVector<int> sample_;

@@ -6,6 +6,7 @@
 #include "core/data/appdata.h"
 #include "12306.h"
 #include "core/analysis/analysis.h"
+#include "core/protocol/train_row_fields.h"
 #include "core/protocol/traininfoparser.h"
 
 #include <QDate>
@@ -63,8 +64,11 @@ app::CandidateEvent OrderFlowImpl::processDiffDateTicketReply(QNetworkReply *rep
         return app::CandidateEvent::Failed;
     }
     QVector<QStringList> allTrain;
+    // 候补行后续要读 ECANDIDATETRAINFLAG(37) / ECANDIDATESEATLIMIT(38)，
+    // 行长度下限必须由消费者需求（kTrainRowSeatFields = 39）推导，不能只按席位字段（35）放行。
     TrainInfoParseOptions parseOptions;
-    parseOptions.minimumFields = ESEATTYPES;
+    parseOptions.requiredFields = core::kTrainRowSeatFields;
+    parseOptions.minimumFields = core::kTrainRowSeatFields;
     parseOptions.requireSecret = true;
     parseOptions.requireTrainCode = true;
     for (const QStringList &trainInfo : TrainInfoParser::parseList(resultList, parseOptions)) {

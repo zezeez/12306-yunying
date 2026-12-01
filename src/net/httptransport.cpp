@@ -58,17 +58,6 @@ void HttpTransport::post(const QUrl &url, ReqParam &param, const ReplyHandler &r
     QNetworkRequest request;
     request.setUrl(url);
     request.setTransferTimeout(REQUESTTIMEOUT);
-#ifdef HAS_CDN
-    if (url.host() == _("kyfw.12306.cn")) {
-        QString mainCdn = owner.cdn.getMainCdn();
-        if (!mainCdn.isEmpty()) {
-            request.setIpAddress(mainCdn);
-            //qDebug() << "main cdn: " << mainCdn;
-        }
-    }
-
-    request.setPeerVerifyName(url.host());
-#endif
     this->setHeader(url, request);
     QList<std::pair<QString, QString>>::const_iterator it;
     for (it = headers.cbegin(); it != headers.cend(); ++it) {
@@ -121,16 +110,6 @@ void HttpTransport::getWithHandler(const QUrl &url,
     request.setTransferTimeout(REQUESTTIMEOUT);
     request.setAttribute(QNetworkRequest::User, queryType);
     request.setAttribute(kRedirectCountAttr, redirectCount);
-#ifdef HAS_CDN
-    if (url.host() == _("kyfw.12306.cn")) {
-        QString mainCdn = owner.cdn.getMainCdn();
-        if (!mainCdn.isEmpty()) {
-            request.setIpAddress(mainCdn);
-        }
-    }
-    request.setPeerVerifyName(url.host());
-    //qDebug() << request.ipAddress();
-#endif
     this->setHeader(url, request);
     QList<std::pair<QString, QString>>::const_iterator it;
     for (it = headers.cbegin(); it != headers.cend(); ++it) {
@@ -158,24 +137,6 @@ void HttpTransport::get2(const QUrl &url, const ReplyHandler &rcb, QList<std::pa
     QNetworkRequest request;
     request.setUrl(url);
     request.setTransferTimeout(REQUESTTIMEOUT);
-#ifdef HAS_CDN
-    static int reqCount;
-    if (reqCount++ < 16) {
-        request.setIpAddress(owner.cdn.getCurCdn());
-    } else {
-        QString cur = owner.cdn.getCurCdn();
-        QString next = owner.cdn.getNextCdn();
-        if (!next.isEmpty()) {
-            request.setIpAddress(next);
-            if (cur != next) {
-                networkAdapter.clearSecondaryConnectionCache();
-            }
-        }
-        reqCount = 0;
-    }
-    request.setPeerVerifyName(url.host());
-    //qDebug() << request.ipAddress();
-#endif
     this->setHeader2(url, request);
     QList<std::pair<QString, QString>>::const_iterator it;
     for (it = headers.cbegin(); it != headers.cend(); ++it) {

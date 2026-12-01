@@ -13,7 +13,7 @@ class QNetworkReply;
 class QByteArray;
 class NetHelper;
 
-// 支撑域：检查更新、下载、CDN 与 IP 归属、微信通知、车站名文件。
+// 支撑域：检查更新、下载、IP 归属、微信通知、车站名文件。
 // 只通过 NetHelper &owner 借用传输与信号，不持有协议状态。
 class SupportClient : public ISupportService
 {
@@ -44,9 +44,7 @@ public:
     void downloadProgress(qint64 bytesReceived, qint64 bytesTotal);
     void cancelDownload() override;
 
-    // CDN 与 IP 归属
-    void getCdn() override;
-    void getCdnReply(QNetworkReply *reply);
+    // IP 归属（CDN 探测已随 HAS_CDN 一并移除）
     void getIpLocation(const QString &ip) override;
     void getIpLocationReply(QNetworkReply *reply);
 

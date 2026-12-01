@@ -233,9 +233,6 @@ struct GeneralSetting {
     bool playMusic = true;
     bool stopAfterTime = true;
     bool customMusic = false;
-#ifdef HAS_CDN
-    bool cdnEnable = false;
-#endif
     QString musicPath;
     QString customMusicPath;
     QString timeServer = QStringLiteral("ntp1.nim.ac.cn");

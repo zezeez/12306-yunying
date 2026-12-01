@@ -8,9 +8,6 @@
 #include <QList>
 #include <QStringList>
 #include <core/domain/frozentrain.h>
-#ifdef HAS_CDN
-#include <net/cdn.h>
-#endif
 #include "net/midstation.h"
 #include "core/orderflow/orderflow.h"
 #include "core/data/appdata.h"
@@ -63,7 +60,7 @@ public:
     // 订单/候补服务。NetHelper 只负责传输与协议，具体流程在 OrderFlowImpl 里，
     // 需要直接驱动流程的地方（主窗口、登录流程）从这里取，不再经过一层转发方法。
     IOrderFlowService *orderFlowService() const;
-    // 支撑域（更新/下载/CDN/微信/车站名）由 SupportClient 实现，界面只拿到接口。
+    // 支撑域（更新/下载/IP 归属/微信/车站名）由 SupportClient 实现，界面只拿到接口。
     ISupportService *support() const;
     // 登录域与支付域同理：实现全在 LoginClient / PayClient，NetHelper 不再转发。
     ILoginService *login() const;
@@ -73,9 +70,6 @@ public:
     IQueryService *query() const;
     // 传输层（请求发送、重定向、RTT 统计）单独成类，NetHelper 只是持有它。
     HttpTransport &http() { return http_; }
-#ifdef HAS_CDN
-    Cdn &cdn() { return cdn; }
-#endif
     // 跨域事件总线（消息框、统计、连接质量、登录失效、各类提醒）。
     NetEvents *events() const { return events_; }
     // 把一次网络域操作投递到 NetHelper 所在线程；当前线程已是网络线程时直接执行。
@@ -107,11 +101,7 @@ private:
     // 查票与下单两侧共用的协议状态：queryLeftTicketUrl 由 login/conf 与查询响应改写。
     FrozenTrain frozenTrain;
     QString queryLeftTicketUrl;
-    QVector<QString> cdnList;
     QTimer *keepLoginTimer;
-#ifdef HAS_CDN
-    Cdn cdn;
-#endif
 
 
     MidTrainQuery midTrain;

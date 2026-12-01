@@ -8,6 +8,7 @@
 #include "core/domain/train_fields.h"
 #include "core/domain/train_prefix.h"
 
+#include <QDebug>
 #include <QStringList>
 #include <utility>
 
@@ -193,7 +194,7 @@ QString seatTypeCodeToName(QChar code)
 }
 
 Analysis::Analysis(const QVector<QStringList> &trainVec, const core::SelectionContext &selection)
-    : trainInfoVec(trainVec), m_sel(selection)
+    : trainInfoVec(core::trainRowsFromLists(trainVec)), m_sel(selection)
 {
 }
 
@@ -204,7 +205,7 @@ Analysis::~Analysis()
 
 void Analysis::setAnalysisTrain(const QVector<QStringList> &trainVec)
 {
-    trainInfoVec = trainVec;
+    trainInfoVec = core::trainRowsFromLists(trainVec);
     trainTicketInfo.clear();
 }
 
@@ -227,7 +228,7 @@ int Analysis::sufficientTicketPrioSelectTrain(const core::StationCodeMap &statio
 
 again:
     for (int i = 0; i < trainInfoVec.size(); i++) {
-        QStringList &trainList = trainInfoVec[i];
+        const core::TrainRowFields &trainList = trainInfoVec[i];
         QVector<int> &ticketInfo = trainTicketInfo[i];
         if (trainList.empty() || ticketInfo.empty())
             continue;
@@ -303,7 +304,7 @@ int Analysis::strictTrainPrioSelectTrain(const core::StationCodeMap &stationMap)
     bool partial = m_sel.grabSetting.ticketSetting.partialSubmit;
 
     for (j = 0; j < trainInfoVec.size(); j++) {
-        const QStringList &trainInfo = trainInfoVec[j];
+        const core::TrainRowFields &trainInfo = trainInfoVec[j];
         s = core::trainLabel(trainInfo[ESTATIONTRAINCODE], stationMap.value(trainInfo[EFROMSTATIONTELECODE]), stationMap.value(trainInfo[ETOSTATIONTELECODE]));
         trainInfoHash.insert(s, j);
     }
@@ -360,7 +361,7 @@ int Analysis::strictTravelTimePrioSelectTrain(const core::StationCodeMap &statio
     bool partial = m_sel.grabSetting.ticketSetting.partialSubmit;
 
     for (int i = 0; i < trainInfoVec.size(); i++) {
-        QStringList &trainList = trainInfoVec[i];
+        const core::TrainRowFields &trainList = trainInfoVec[i];
         if (trainList.empty() || trainTicketInfo[i].empty())
             continue;
         QString trainDesc = core::trainLabel(trainList[ESTATIONTRAINCODE], stationMap.value(trainList[EFROMSTATIONTELECODE]), stationMap.value(trainList[ETOSTATIONTELECODE]));
@@ -412,7 +413,7 @@ int Analysis::strictStartTimePrioSelectTrain(const core::StationCodeMap &station
     bool partial = m_sel.grabSetting.ticketSetting.partialSubmit;
 
     for (int i = 0; i < trainInfoVec.size(); i++) {
-        QStringList &trainList = trainInfoVec[i];
+        const core::TrainRowFields &trainList = trainInfoVec[i];
         if (trainList.empty() || trainTicketInfo[i].empty())
             continue;
         QString trainDesc = core::trainLabel(trainList[ESTATIONTRAINCODE], stationMap.value(trainList[EFROMSTATIONTELECODE]), stationMap.value(trainList[ETOSTATIONTELECODE]));
@@ -469,7 +470,7 @@ void Analysis::initTrainTicketInfo()
                                          EQTNUM
     };
     for (int i = 0; i < trainInfoVec.size(); i++) {
-        QStringList &trainList = trainInfoVec[i];
+        const core::TrainRowFields &trainList = trainInfoVec[i];
         QVector<int> ticketVec;
         ticketVec.resize(TICKETSIZE);
         for (auto &seatTypeNum : trainSeatTypeDataNum) {
@@ -812,7 +813,14 @@ bool Analysis::mayCandidate(const core::StationCodeMap &stationMap, const QStrin
         initTrainTicketInfo();
     }
     for (i = 0; i < trainInfoVecSize; i++) {
-        QStringList &trainList = trainInfoVec[i];
+        const core::TrainRowFields &trainList = trainInfoVec[i];
+        // 防御性契约：调用方绕过解析器直接塞行时，宁可整行跳过，
+        // 也不要按越界下标去判断「是不是候补车次」。
+        if (!trainList.satisfies(core::kTrainRowSeatFields)) {
+            qWarning() << "skip candidate row: needs" << core::kTrainRowSeatFields
+                       << "fields, got" << trainList.size();
+            continue;
+        }
         if (trainList[ESECRETSTR].isEmpty()) {
             continue;
         }

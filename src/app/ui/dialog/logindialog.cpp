@@ -31,9 +31,6 @@ LoginDialog::LoginDialog(NetHelper *nh, ConfigData *config, QWidget *parent) :
     nh(nh),
     m_config(config)
 {
-#ifdef HAS_CDN
-    sip.setOwner(nh);
-#endif
     setWindowIcon(QIcon(_(":/icon/images/ticket.ico")));
 }
 
@@ -52,15 +49,6 @@ void LoginDialog::setUp()
     logoLabel->setPixmap(pixmap);
     logoLabel->setAlignment(Qt::AlignCenter);
 
-#ifdef HAS_CDN
-    loginServerLa = new QLabel(tr("服务器: "));
-    loginServerCb = new QComboBox;
-    loginServerCb->setMaximumWidth(200);
-    loginServerCb->addItem(_("默认"));
-    connect(loginServerCb, &QComboBox::currentIndexChanged, this, &LoginDialog::setSeletedLoginServer);
-    QString server = setting.value(core::kCdnMainCdn, _("")).value<QString>();
-    nh->cdn().setMainCdn(server);
-#endif
     userNameLa = new QLabel(tr("账号: "));
     userNameLe = new QLineEdit;
     passwdLa = new QLabel(tr("密码: "));
@@ -77,9 +65,6 @@ void LoginDialog::setUp()
 
     QFormLayout *fLayout = new QFormLayout;
     fLayout->addRow(logoLabel);
-#ifdef HAS_CDN
-    fLayout->addRow(loginServerLa, loginServerCb);
-#endif
     fLayout->addRow(userNameLa, userNameLe);
     fLayout->addRow(passwdLa, passwdLe);
     fLayout->addRow(remindLabel1);
@@ -197,10 +182,6 @@ void LoginDialog::setUp()
 
     qrCodeRefreshTimer = nullptr;
     //show();
-#ifdef HAS_CDN
-    connect(&sip, &ServerIp::loginServerFound, this, &LoginDialog::addLoginServer);
-    sip.dnsAnswer("kyfw.12306.cn");
-#endif
 
     setWindowTitle(tr("云映 ") + tr(THISVERSION));
 }
@@ -328,10 +309,6 @@ void LoginDialog::hideUserNamePasswd()
 {
     //logoLabel->hide();
 
-#ifdef HAS_CDN
-    loginServerLa->hide();
-    loginServerCb->hide();
-#endif
     userNameLa->hide();
     userNameLe->hide();
     passwdLa->hide();
@@ -345,10 +322,6 @@ void LoginDialog::showUserNamePasswd()
 {
     //logoLabel->show();
 
-#ifdef HAS_CDN
-    loginServerLa->show();
-    loginServerCb->show();
-#endif
     userNameLa->show();
     userNameLe->show();
     passwdLa->show();
@@ -534,38 +507,6 @@ void LoginDialog::updateQrCodeStatus(int status)
     }
 }
 
-#ifdef HAS_CDN
-void LoginDialog::addLoginServer(const QString &ip, const QString &location)
-{
-    loginServerCb->addItem(location, ip);
-}
-
-void LoginDialog::setLoginServerLocation(const QString &ip, const QString &location)
-{
-    for (int i = 1; i < loginServerCb->count(); i++) {
-        QString serverIp = loginServerCb->itemData(i).toString();
-        if (serverIp == ip) {
-            loginServerCb->setItemText(i, location);
-            loginServerCb->setItemData(i, location, Qt::ToolTipRole);
-            break;
-        }
-    }
-}
-
-void LoginDialog::setSeletedLoginServer(int index)
-{
-    if (loginServerCb->itemData(index).isValid()) {
-        QString ip = loginServerCb->itemData(index).toString();
-        nh->cdn().setMainCdn(ip);
-        core::ConfigStore setting;
-        setting.setValue(core::kCdnMainCdn, ip);
-    } else {
-        nh->cdn().setMainCdn("");
-        core::ConfigStore setting;
-        setting.setValue(core::kCdnMainCdn, "");
-    }
-}
-#endif
 
 
 // 登录流程与界面之间的信号在这里接线：以前散在主窗口里，主窗口因此需要知道
@@ -593,8 +534,4 @@ void LoginDialog::wireNetEvents()
             QMessageBox::information(this, title, message, QMessageBox::Ok);
         }
     }, Qt::QueuedConnection);
-#ifdef HAS_CDN
-    connect(nh->events(), &NetEvents::loginServerLocationChanged, this,
-            &LoginDialog::setLoginServerLocation, Qt::QueuedConnection);
-#endif
 }

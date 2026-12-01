@@ -43,11 +43,6 @@ NetHelper::NetHelper(core::LogBus &logBus, QObject *parent)
 {
     events_ = new NetEvents(this);
 
-#ifdef HAS_CDN
-    connect(&cdn, &Cdn::logMessage, this, &NetHelper::logMessage);
-    connect(&cdn, &Cdn::availableCdnCountChanged,
-            events_, &NetEvents::cdnAvailabilityUpdated);
-#endif
 
     queryLeftTicketUrl = _(QUERYTICKETBASEURL);
 

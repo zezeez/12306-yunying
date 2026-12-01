@@ -9,7 +9,7 @@ class QProgressBar;
 class QPushButton;
 class QStatusBar;
 
-// 状态栏区域：登录按钮、CDN 指示、下一轮请求进度、网络质量。
+// 状态栏区域：登录按钮、下一轮请求进度、网络质量。
 // 只负责渲染，不发起登录/注销；按钮按下时发信号，由主窗口决定做什么。
 class StatusBarPanel : public QObject
 {
@@ -22,7 +22,6 @@ public:
     QPushButton *loginButton() const { return m_loginButton; }
 
     void setLoginState(bool isLogin);
-    void setCdnCount(int num);
     // ms == -1 表示网络中断。
     void setNetQuality(int ms);
     void showMessage(const QString &message);
@@ -38,7 +37,6 @@ signals:
 private:
     QStatusBar *m_bar = nullptr;
     QPushButton *m_loginButton = nullptr;
-    QLabel *m_cdnLabel = nullptr;
     QProgressBar *m_progress = nullptr;
     QLabel *m_qualityLabel = nullptr;
     QLabel *m_qualityDescLabel = nullptr;

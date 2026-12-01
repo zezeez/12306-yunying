@@ -10,7 +10,7 @@ QStringList TrainInfoParser::parse(const QString &raw)
 bool TrainInfoParser::isValid(const QStringList &trainInfo,
                               const TrainInfoParseOptions &options)
 {
-    if (trainInfo.size() < options.minimumFields) {
+    if (trainInfo.size() < options.effectiveFieldCount()) {
         return false;
     }
     if (options.requireSecret && trainInfo[ESECRETSTR].isEmpty()) {

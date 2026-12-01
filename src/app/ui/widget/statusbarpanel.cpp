@@ -21,11 +21,6 @@ StatusBarPanel::StatusBarPanel(QStatusBar *bar, QObject *parent)
         }
     });
 
-#ifdef HAS_CDN
-    m_cdnLabel = new QLabel;
-    m_cdnLabel->setText(_("CDN: 0 "));
-    m_bar->addPermanentWidget(m_cdnLabel);
-#endif
 
     m_progress = new QProgressBar;
     m_progress->setMaximumSize(100, 20);
@@ -44,13 +39,6 @@ void StatusBarPanel::setLoginState(bool isLogin)
 {
     m_loggedIn = isLogin;
     m_loginButton->setText(isLogin ? _("点我注销") : _("点我登陆"));
-}
-
-void StatusBarPanel::setCdnCount(int num)
-{
-    if (m_cdnLabel) {
-        m_cdnLabel->setText(_("CDN: %1 ").arg(num));
-    }
 }
 
 void StatusBarPanel::setNetQuality(int ms)

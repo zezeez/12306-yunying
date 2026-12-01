@@ -6,7 +6,7 @@
 #include <QUrl>
 #include <QVariantMap>
 
-// 支撑域的界面入口：检查更新、CDN 与 IP 归属、微信通知、文件下载。
+// 支撑域的界面入口：检查更新、IP 归属、微信通知、文件下载。
 //
 // app 层只依赖这个接口：QNetworkReply、临时文件登记、车站名落盘等传输细节
 // 仍留在实现（SupportClient）里。信号定义在接口上，实现类直接 emit 继承来的
@@ -19,7 +19,6 @@ public:
     ~ISupportService() override = default;
 
     virtual void checkUpdate() = 0;
-    virtual void getCdn() = 0;
     virtual void downloadFile(const QString &fileUrl) = 0;
     virtual void cancelDownload() = 0;
     virtual void sendWxNotify(const QString &sendKey, const QString &msg) = 0;

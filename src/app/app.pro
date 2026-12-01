@@ -7,7 +7,6 @@ TEMPLATE = app
 TARGET = yuny
 CONFIG += c++17
 DEFINES += QT_DEPRECATED_WARNINGS
-#DEFINES += HAS_CDN
 
 INCLUDEPATH += $$PWD/../../include $$PWD/../..
 
@@ -28,10 +27,6 @@ win32-msvc* {
 
 SOURCES += \
     ../../lib/base64/src/base64.cpp \
-    ../../lib/dns/src/buffer.cpp \
-    ../../lib/dns/src/message.cpp \
-    ../../lib/dns/src/qs.cpp \
-    ../../lib/dns/src/rr.cpp \
     ../../lib/ntp/src/ntp.cpp \
     ../chart/barchart.cpp \
     ../chart/linechart.cpp \
@@ -60,7 +55,6 @@ SOURCES += \
     ui/dialog/seatdialog.cpp \
     ui/dialog/seattypedialog.cpp \
     ui/dialog/selltimequerydialog.cpp \
-    serverip.cpp \
     ui/dialog/settingdialog.cpp \
     ui/sysutil.cpp \
     ui/dialog/trainnodialog.cpp \
@@ -97,7 +91,6 @@ HEADERS += \
     ../../include/app/ui/dialog/seatdialog.h \
     ../../include/app/ui/dialog/seattypedialog.h \
     ../../include/app/ui/dialog/selltimequerydialog.h \
-    ../../include/app/serverip.h \
     ../../include/app/ui/dialog/settingdialog.h \
     ../../include/app/ui/sysutil.h \
     ../../include/app/ui/dialog/trainnodialog.h \
@@ -105,12 +98,6 @@ HEADERS += \
     ../../include/app/ui/widget/completeedit.h \
     ../../include/version.h \
     ../../lib/base64/include/base64.h \
-    ../../lib/dns/include/buffer.h \
-    ../../lib/dns/include/dns.h \
-    ../../lib/dns/include/exception.h \
-    ../../lib/dns/include/message.h \
-    ../../lib/dns/include/qs.h \
-    ../../lib/dns/include/rr.h \
     ../../lib/ntp/include/ntp.h \
     ../../lib/smtp/include/smtp.h \
     ../../lib/sm4/include/sm4.h

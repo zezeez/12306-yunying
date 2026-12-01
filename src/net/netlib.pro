@@ -36,12 +36,10 @@ SOURCES += \
     netevents.cpp \
     nethelper.cpp \
     supportclient_update.cpp \
-    supportclient_cdn.cpp \
     supportclient_misc.cpp \
     networkAdapter.cpp \
     cookieapi.cpp \
     midstation.cpp \
-    cdn.cpp \
     loginclient.cpp \
     payclient.cpp \
     query/queryticket.cpp \
@@ -66,7 +64,6 @@ HEADERS += \
     ../../include/net/networkadapter.h \
     ../../include/net/cookieapi.h \
     ../../include/net/midstation.h \
-    ../../include/net/cdn.h \
     ../../include/net/query/queryticket.h \
     ../../include/net/orderflow/orderflowimpl.h
 

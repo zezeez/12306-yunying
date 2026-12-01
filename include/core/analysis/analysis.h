@@ -8,6 +8,7 @@
 #include <QStringList>
 #include "core/analysis/selection_context.h"
 #include "core/domain/train_fields.h"
+#include "core/protocol/train_row_fields.h"
 
 class Analysis
 {
@@ -43,7 +44,8 @@ public:
                       struct CandidateDateInfo *candidateInfo = nullptr);
 
 private:
-    QVector<QStringList> trainInfoVec;
+    // 行是强类型：越界访问返回空串，不再落到 QStringList::operator[] 的未定义行为。
+    QVector<core::TrainRowFields> trainInfoVec;
     QVector<QVector<int>> trainTicketInfo;
     core::SelectionContext m_sel;
 };

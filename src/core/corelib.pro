@@ -59,6 +59,7 @@ HEADERS += \
     ../../include/core/analysis/analysis.h \
     ../../include/core/analysis/train_row.h \
     ../../include/core/protocol/traininfoparser.h \
+    ../../include/core/protocol/train_row_fields.h \
     ../../include/core/protocol/ticketqueryresult.h \
     ../../include/core/protocol/stationcodemap.h \
     ../../include/core/data/appconfig.h \

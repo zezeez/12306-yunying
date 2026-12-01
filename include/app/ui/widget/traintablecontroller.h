@@ -7,6 +7,7 @@
 #include <functional>
 
 class QTableView;
+class QWidget;
 class QStandardItemModel;
 class QMenu;
 class ButtonDelegate;
@@ -33,6 +34,9 @@ public:
     TrainTableController(SelectionPanel *selection, ConfigData *config, QObject *parent = nullptr);
     ~TrainTableController() override;
 
+    // 视图放在控制器自持的容器里：布局接管的是容器，视图的所有权始终属于 Qt 父子树，
+    // 控制器不再手动 delete 已入布局的 widget（那会造成二次释放）。
+    QWidget *viewHost() const;
     QTableView *view() const;
     // 渲染一行批数据（余票、价格、备注按钮、车型图标）。
     void showRows(const core::TrainRowResult &result);
@@ -59,6 +63,7 @@ private:
     void selectRows(bool add);
     void addTrainFromRemark(const QModelIndex &index);
 
+    QWidget *m_viewHost = nullptr;
     QTableView *m_view = nullptr;
     QStandardItemModel *m_model = nullptr;
     QMenu *m_rightMenu = nullptr;

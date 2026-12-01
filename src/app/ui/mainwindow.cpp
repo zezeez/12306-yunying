@@ -124,7 +124,7 @@ MainWindow::MainWindow(NetHelper *nh, ConfigData *config, QWidget *parent) :
             m_stopStations, &app::StopStationFlow::querySelected);
     QHBoxLayout *hLayout2 = new QHBoxLayout;
     hLayout2->setSpacing(10);
-    hLayout2->addWidget(m_table->view());
+    hLayout2->addWidget(m_table->viewHost());
     vLayout->addLayout(hLayout2);
 
     // 查询结果分派器：解析/分析/提交草稿都在这里，窗口只接收“该渲染什么”。
@@ -258,10 +258,6 @@ void MainWindow::connectNetHelperEvents()
             delayChart, &LineChartView::update, Qt::QueuedConnection);
     connect(network->events(), &NetEvents::networkQualityUpdated,
             this, &MainWindow::updateNetQualityStatus, Qt::QueuedConnection);
-#ifdef HAS_CDN
-    connect(network->events(), &NetEvents::cdnAvailabilityUpdated,
-            this, &MainWindow::updateAvaliableCdnNum, Qt::QueuedConnection);
-#endif
     connect(network->events(), &NetEvents::statusMessageRequested,
             this, &MainWindow::showStatusBarMessage, Qt::QueuedConnection);
     connect(network->events(), &NetEvents::stationNamesReceived, this, [this](const QByteArray &data) {
@@ -502,20 +498,6 @@ void MainWindow::switchTicketShowType()
 
 
 
-#ifdef HAS_CDN
-void MainWindow::updateAvaliableCdnNum(int num)
-{
-    m_statusPanel->setCdnCount(num);
-}
-
-void MainWindow::getCdn()
-{
-    if ((*m_config).generalSetting.cdnEnable) {
-        NetHelper *net = m_net;
-        net->post([net]() { net->support()->getCdn(); });
-    }
-}
-#endif
 
 void MainWindow::resizeEvent(QResizeEvent *event)
 {

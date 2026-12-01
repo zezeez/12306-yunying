@@ -8,7 +8,6 @@
 #include <QComboBox>
 #include "app/ui/widget/customlabel.h"
 #include <QTabWidget>
-#include "app/serverip.h"
 
 class NetHelper;
 class ConfigData;
@@ -42,11 +41,6 @@ public:
     void showLoadedQrCode(const QVariantMap &varMap);
     void updateQrCodeStatus(int status);
 
-#ifdef HAS_CDN
-    void addLoginServer(const QString &ip, const QString &location);
-    void setLoginServerLocation(const QString &ip, const QString &location);
-    void setSeletedLoginServer(int index);
-#endif
 
 public Q_SLOTS:
     void idCardNumLeTextChanged(const QString &text);
@@ -54,10 +48,6 @@ public:
     QTabWidget *tabWidget;
     QWidget *qrCodeWidget;
     QLabel *logoLabel;
-#ifdef HAS_CDN
-    QLabel *loginServerLa;
-    QComboBox *loginServerCb;
-#endif
     QLabel *userNameLa;
     QLineEdit *userNameLe;
     QLabel *passwdLa;
@@ -75,9 +65,6 @@ public:
     QString qrCodeUuid;
     // 组装点注入，不再从单例取。
     NetHelper *nh = nullptr;
-#ifdef HAS_CDN
-    ServerIp sip;
-#endif
 
     // 配置由调用方注入，对话框不再自取全局单例。
     ConfigData *m_config = nullptr;

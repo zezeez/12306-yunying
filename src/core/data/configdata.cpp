@@ -144,9 +144,6 @@ void ConfigData::loadFromStore()
     generalSetting.startTimeRange2 =
         qBound(generalSetting.startTimeRange1 + 1,
                store.value(core::kSettingDepartureEndHour).toInt(), 24);
-#ifdef HAS_CDN
-    generalSetting.cdnEnable = store.value(core::kSettingCdnEnable).toBool();
-#endif
 
     // 通知设置
     notifySetting.emailNotify.notifyEmailEnable = store.value(core::kEmailNotifyEmailNotifyEn).toBool();
