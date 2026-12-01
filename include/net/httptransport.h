@@ -58,7 +58,6 @@ private:
         QByteArray body;
         QList<std::pair<QString, QString>> headers;
         bool anonymous = false;   // 不带 Cookie 的匿名请求（含 anyGet/anyPost）
-        bool anonymous = false;
         QUERYTYPE queryType = EQUERYDEFAULT;
         int redirectCount = 0;
     };

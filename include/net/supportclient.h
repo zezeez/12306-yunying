@@ -45,8 +45,6 @@ public:
     void cancelDownload() override;
 
     // IP 归属（CDN 探测已随 HAS_CDN 一并移除）
-    void getIpLocation(const QString &ip) override;
-    void getIpLocationReply(QNetworkReply *reply);
 
 private:
     NetHelper &owner;

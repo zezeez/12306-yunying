@@ -27,7 +27,6 @@ signals:
     void delayUpdated(int milliseconds);
     void networkQualityUpdated(int milliseconds);
     void loginExpired();
-    void loginServerLocationChanged(const QString &ip, const QString &location);
     void statusMessageRequested(const QString &message);
     void stationNamesReceived(const QByteArray &data);
     void grabToggleRequested();

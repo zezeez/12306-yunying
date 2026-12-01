@@ -1,5 +1,6 @@
 #include "app/upgrademanager.h"
 #include "core/domain/literals.h"
+#include "version.h"
 #include "net/nethelper.h"
 #include "net/isupportservice.h"
 #include <QCryptographicHash>
@@ -166,7 +167,7 @@ bool UpgradeManager::isTrustedUpdateUrl(const QUrl &url) const
     }
     // 更新服务本身还没上 HTTPS，这里只放行写死的那台主机；
     // 其余明文地址一律拒绝，避免更新包被中间人替换。
-    return scheme == _("http") && url.host() == _(CHECKUPDATEHOST);
+    return scheme == QLatin1String("http") && url.host() == QLatin1String(CHECKUPDATEHOST);
 }
 
 void UpgradeManager::downloadFinished(const QUrl &url, const QByteArray &fileContent)

@@ -329,7 +329,7 @@ void AnalysisTest::seatCatalogIsConsistent()
     // 高级软卧的提交码必须是 '6'：历史实现写成了 'A'（高级动卧），
     // 与 ticketIndexToCode 的 '6' 冲突，用户会被下成别的席别。
     QCOMPARE(seatTypeNoToCode(EGRNUM), QChar('6'));
-    QCOMPARE(ticketIndexToCode(seatColumn(EGRNUM)), QChar('6'));
+    QCOMPARE(core::SeatTypeCatalog::byTicketIndex(seatColumn(EGRNUM))->submitCode, QChar('6'));
     QCOMPARE(core::SeatTypeCatalog::ticketColumnCount(), int(EYPEX) - int(EGGNUM));
 
     // 表格里占列的席别必须是唯一且有序的（特等座/商务座同列是唯一的重复）。

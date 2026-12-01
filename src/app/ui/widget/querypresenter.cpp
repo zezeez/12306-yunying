@@ -71,8 +71,8 @@ void QueryPresenter::onTicketData(const core::TicketQueryResult &result)
     const core::StationCodeMap &stationMap = result.stationMap;
 
     // 已经下单成功了，不处理后续返回的查询结果
-    if (m_net->orderFlowService()->orderState() == OrderFlowSucceeded ||
-        m_net->orderFlowService()->candidateState() == CandidateFlowSucceeded) {
+    if (m_net->orderFlowService()->orderState() == core::orderflow::OrderFlowSucceeded ||
+        m_net->orderFlowService()->candidateState() == core::orderflow::CandidateFlowSucceeded) {
         return;
     }
     const QVector<QStringList> &resultList = result.trains;
@@ -148,7 +148,7 @@ void QueryPresenter::onTicketData(const core::TicketQueryResult &result)
         int trainNoIdx = -1;
         bool hasCandidate = false;
         if ((*m_config).candidateSetting.isCandidate && (*m_config).candidateSetting.onlyCandidate) {
-            if (m_net->orderFlowService()->candidateState() == CandidateFlowSucceeded) {
+            if (m_net->orderFlowService()->candidateState() == core::orderflow::CandidateFlowSucceeded) {
                 // 结束任务
                 requestGrabStop();
             }

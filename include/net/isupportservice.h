@@ -23,7 +23,6 @@ public:
     virtual void cancelDownload() = 0;
     virtual void sendWxNotify(const QString &sendKey, const QString &msg) = 0;
     virtual void queryWxNotifyStatus(const QString &pushId, const QString &readKey) = 0;
-    virtual void getIpLocation(const QString &ip) = 0;
 
 signals:
     void wxNotifyReplyReceived(const QVariantMap &data);

@@ -48,8 +48,6 @@ public:
 private:
     friend class OrderFlowImpl;
     friend class QueryTicket;
-class HttpTransport;
-class MidTrainQuery;
     friend class LoginClient;
     friend class PayClient;
     friend class SupportClient;
