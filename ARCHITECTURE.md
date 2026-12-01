@@ -866,12 +866,20 @@ FlowContext 键常量化与 P2 清理：
   两个分支），当前 129 个用例、153 个文件通过。
 - 验证：构建零告警，8 个套件 129 个用例全绿，`yuny.exe` 启动正常。
 
+> 关于用例数：上表 129 是第 19 批当时的快照；第二十一批在 `tst_analysis` 新增 3 个
+> （席别表一致性、选席幂等 + 隐式初始化、空过滤器语义），`tst_request_params` 重写为
+> 12 个，当前合计 **135**。HTTP 传输层（重定向重放、Cookie 合并）仍缺自动化用例，
+> 需要先做 transport seam（见第二十一批末尾的遗留项）。
+
 第二十一批：按四份架构评审逐条改造（进行中）
 
-> 说明：这一批是在一台**没有 C++ 工具链**的机器上做的（无 qmake/MSVC/MinGW/Qt），
-> 因此所有改动只经过静态门禁（`scripts/check_layers.py`、`scripts/check_redaction.py`
-> 与 `scripts/selftest_redaction.py`）和逐行复核，**没有编译、没有跑测试**。
-> 合入前必须在有 Qt 6.6 的环境里重新构建并跑 8 个套件。
+> 验证状态：改动先在只有静态门禁的机器上写了一版，随后装入 **Qt 6.8.3 (mingw_64) +
+> MinGW 13.1** 做了真实构建。首次编译暴露 5 处问题（重复成员声明、前置声明写进类体
+> 变成嵌套类型、枚举未加 `core::orderflow::` 限定、缺 `#include "version.h"`、
+> 删 HAS_CDN 时遗留的 `getIpLocation` 链接错误），已全部修掉（提交 `77ffaa3`）。
+> 现状：`yuny.exe` release 构建成功，8 个测试套件 **135 个用例全通过**，debug 构建
+> （Q_ASSERT 生效）同样全通过，`-Wall -Wextra` 下**零告警**，`-platform offscreen`
+> 冒烟运行 12 秒无崩溃。一键脚本：`scripts/build.sh`。
 
 已完成的改造：
 

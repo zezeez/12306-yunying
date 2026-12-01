@@ -62,9 +62,19 @@
 命令行构建与测试：
 
 ```
-qmake && make -j8      # Windows 下用 nmake 或 mingw32-make
-make check             # 运行单元测试
+# 本机验证过的组合：Qt 6.8.3 (mingw_64) + MinGW 13.1
+# 一条命令：release 构建 + 8 个测试套件 + 4 个静态门禁
+scripts/build.sh
+
+# 或者手工：
+qmake yunying.pro CONFIG+=release CONFIG-=debug_and_release && mingw32-make -j8
 ```
+
+`scripts/build.sh` 默认使用 `C:/Qt/6.8.3/mingw_64` 与 `C:/Qt/Tools/mingw1310_64`，
+可用 `QT_DIR` / `MINGW_DIR` 覆盖；`CONFIG=debug` 构建带 `Q_ASSERT` 的版本，
+`SKIP_BUILD=1` 只跑门禁。脚本对任何编译告警也会失败——这份代码的基线是零告警。
+
+CI（`.github/workflows/build.yml`）仍固定 Qt 6.6.2 + MSVC 2019，两套工具链都应保持可构建。
 
 模块划分与依赖规则见 [ARCHITECTURE.md](ARCHITECTURE.md)，可用 `python scripts/check_layers.py` 自查。
 

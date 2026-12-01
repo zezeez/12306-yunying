@@ -108,9 +108,11 @@
 
 ## 进度更新
 
-下面按"批次 → 状态 → 对应提交"记录实际落地情况。**本仓库在这台机器上没有 C++ 工具链**
-（无 qmake / cl / g++ / Qt），所有改动只过了静态门禁与逐行复核，合入前必须在 Qt 6.6
-环境重新构建并运行 8 个测试套件。
+下面按"批次 → 状态 → 对应提交"记录实际落地情况。
+
+构建与测试环境（已在本机装好并跑通）：**Qt 6.8.3 (mingw_64) + MinGW 13.1 + GCC 13.1**，
+`qmake CONFIG+=release` 全量构建 `yuny.exe` 通过，8 个测试套件 135 个用例全绿，
+debug 构建（Q_ASSERT 生效）同样全绿，编译告警为 0。一键脚本见 `scripts/build.sh`。
 
 | 批次 | 状态 | 提交 | 说明 |
 | --- | --- | --- | --- |
@@ -121,36 +123,54 @@
 | 5 领域类型 | 部分 | 8050ad2 | `RequestParams` 去掉 `finish()` 中间态 + `Encoded` 强类型；**未做** bool 策略改 enum、`StationDirectory` 方向强类型、`data_types.h` 拆分、`SessionData` 拆分 |
 | 6 网络层 | 部分 | 7329cc5 / 7ca4165 / b27285e | 重定向按原 method/body 重放、单 CookieJar、`shutdown()` 顺序、`m_flowEpoch`、Cookie 去抖 + `QSaveFile`、QR 退避、`nethelper.h` 前置声明 + `unique_ptr`、HAS_CDN 全删；**未做** `HttpResult` 错误模型、跨域协调器、NetEvents 拆分、transport seam |
 | 7 安全 | 部分 | b27285e / 178862a 后 | 更新链 HTTPS/sha256/暂存目录/`QCoreApplication::exit`、SMTP 强制 TLS、日志不再输出邮件会话原文、脱敏门禁重写 + 自测、Cookie 0600；新增 `app::SecretStore`（DPAPI 包裹 SM4，兼容旧格式）、取消"记住"即删密文；**未做** 更新包签名、非 Windows 的 Keychain/libsecret |
-| 8 构建与测试 | 部分 | b27285e | `common.pri` 统一 `-Wall -Wextra` / `/W4`、release 关 `qDebug`、`tests/testcase.pri` 收敛 7 个测试工程（原 include 路径是坏的）、`check_headers.py` 新增；**未做** netlib 自包含与 net 单测、CI 固定 Qt/ASan 选项 |
+| 8 构建与测试 | 部分 | b27285e / 77ffaa3 | `common.pri` 统一 `-Wall -Wextra` / `/W4`、release 关 `qDebug`、`tests/testcase.pri` 收敛 7 个测试工程（原 include 路径是坏的）、`check_headers.py` 新增；在 Qt 6.8.3+MinGW 13.1 下全量构建并跑通 8 套件 135 用例（debug 亦通过）、告警清零；**未做** netlib 自包含与 net 单测、CI 固定 Qt/ASan 选项、`/WX` |
 | 9 UI | 部分 | f0fa68e / b27285e | `TrainTableController` 视图所有权修复、`appdata.h` 删除、经停查询改走 `restartMidStationQuery` 命令；**未做** `SelectionService`、`GrabState`、SettingDialog 拆分、`NetEventRouter` |
 | 10 文档 | 部分 | b27285e / 8050ad2 / 178862a 后 | `ARCHITECTURE.md` 的 HAS_CDN、NetHelper 定位、`finish()`、RequestParams 段落同步；新增 `.clang-format`/`.clang-tidy`、`networkAdapter.cpp` 改名；**未做** 指标自动生成、全量格式化 |
 
 ### 门禁现状
 
 ```
-python scripts/check_layers.py      -> OK: 155 files respect the corelib <- netlib <- app layering
-python scripts/check_redaction.py   -> OK: no request/response payloads go through log sinks (88 files)
+python scripts/check_layers.py      -> OK: 157 files respect the corelib <- netlib <- app layering
+python scripts/check_redaction.py   -> OK: no request/response payloads go through log sinks (89 files)
 python scripts/selftest_redaction.py-> OK: redaction gate self-test passed (15 cases)
-python scripts/check_headers.py     -> OK: 149 files respect core/domain/net header invariants
+python scripts/check_headers.py     -> OK: 151 files respect core/domain/net header invariants
 ```
 
-### 已知无法在本机验证的部分
+### 本机验证记录（Qt 6.8.3 + MinGW 13.1）
 
-- 所有 `.cpp` 都**没有编译过**：`SeatTypeCatalog`、`TrainTypeFilter`、`TrainRowFields`、
-  `HttpTransport::replayRedirect`、`NetHelper::shutdown` 等新代码只做了类型层面的人工复核。
-  最容易出问题的点是 Qt API 的细节（如 `QSaveFile::commit` 的错误处理、`QSet<QChar>` 的
-  头 `QSet`/`QChar` 引入），需要在有 Qt 的机器上编一次。
-- `tests/analysis/tst_analysis.cpp` 新增的 `seatCatalogIsConsistent`、
-  `seatSelectionIsIdempotentAndInitIsImplicit`、`trainTypeFilterEmptyMeansShowEverything`
-  三个用例尚未运行。
+首次真实编译暴露并修掉了 5 个问题（提交 `77ffaa3`），说明"只靠 grep 复核"确实不够：
+
+1. `httptransport.h` 的 `RedirectSource` 里 `anonymous` 重复声明（重命名时旧行没删）
+2. `nethelper.h` 把两个前置声明写进了类体 → 变成嵌套类型，`nethelper.cpp` 全篇
+   `invalid use of incomplete type`
+3. `querypresenter.cpp` 三个状态枚举未随 namespace 迁移加 `core::orderflow::` 限定
+4. `upgrademanager.cpp` 缺 `#include "version.h"`
+5. 删 HAS_CDN 时连带删了 `getIpLocation` 实现但接口还在 → 链接失败；该入口已无调用方，
+   从 `ISupportService`/`SupportClient`/`NetEvents` 一并移除
+
+另外把 16 处已弃用的 `QCheckBox::stateChanged(int)` 改成 `toggled(bool)`（Qt 6.7 起弃用），
+现在 `-Wall -Wextra` 下**零告警**。
+
+```
+release: yuny.exe 构建成功
+tests  : analysis 48 / config 13 / description 7 / endpoints 5 / orderflow 15 / parser 6
+         requestparams 12 / sm4 29  →  135 passed, 0 failed
+debug  : 同样 135 passed（Q_ASSERT 生效，无断言触发）
+smoke  : yuny.exe -platform offscreen 启动后持续运行 12s 未崩溃、无错误输出
+```
 
 ---
 
 ## 验证方式（本机无 C++ 工具链）
 
-本机没有 qmake/cl/g++/Qt，无法编译。所有改动按以下方式静态验证：
+一条命令跑完全部检查：
 
-1. `python scripts/check_layers.py`、`python scripts/check_redaction.py`、新增 `check_headers.py` 全部通过
-2. 每个改动点用 `grep` 确认调用方已同步修改（无残留旧符号）
-3. `scripts/check_headers.py`（本次新增）：core 不得出现 `namespace app`、domain 不得 include QtWidgets/QtNetwork、net 不得 include QtWidgets
-4. `git diff` 逐批自审，保证每批可独立回滚
+```bash
+scripts/build.sh              # release 构建 + 8 个测试套件 + 4 个静态门禁
+CONFIG=debug scripts/build.sh # debug 构建（Q_ASSERT 生效）
+SKIP_BUILD=1 scripts/build.sh # 只跑门禁（几秒钟）
+```
+
+工具链路径默认取 `C:/Qt/6.8.3/mingw_64` 与 `C:/Qt/Tools/mingw1310_64`，
+可用 `QT_DIR` / `MINGW_DIR` 环境变量覆盖。脚本对"出现任何 warning"也会失败——
+这份代码现在的基线是零告警，新增告警视为回归。

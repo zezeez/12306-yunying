@@ -47,4 +47,5 @@ config.xml
 
 # 本地构建目录与安装日志（qmake 影子构建产物，不入库）
 /build/
+/build-*/
 aqtinstall.log

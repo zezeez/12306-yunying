@@ -64,67 +64,67 @@ void SettingDialog::commonSetting(QTabWidget *tab)
     QCheckBox *cbNTrain = new QCheckBox(tr("N-快速"));
     QCheckBox *cbVTrain = new QCheckBox(tr("V-普速"));
     QCheckBox *cbYTrain = new QCheckBox(tr("Y-旅游"));
-    connect(cbOTrain, &QCheckBox::stateChanged, this, [=](int state) {
-        trainTypeShowVec['O'] = state;
+    connect(cbOTrain, &QCheckBox::toggled, this, [=](bool checked) {
+        trainTypeShowVec['O'] = checked ? 1 : 0;
     });
-    connect(cbXTrain, &QCheckBox::stateChanged, this, [=](int state) {
-        trainTypeShowVec['X'] = state;
+    connect(cbXTrain, &QCheckBox::toggled, this, [=](bool checked) {
+        trainTypeShowVec['X'] = checked ? 1 : 0;
     });
-    connect(cbSTrain, &QCheckBox::stateChanged, this, [=](int state) {
-        trainTypeShowVec['S'] = state;
+    connect(cbSTrain, &QCheckBox::toggled, this, [=](bool checked) {
+        trainTypeShowVec['S'] = checked ? 1 : 0;
     });
-    connect(cbNTrain, &QCheckBox::stateChanged, this, [=](int state) {
-        trainTypeShowVec['N'] = state;
+    connect(cbNTrain, &QCheckBox::toggled, this, [=](bool checked) {
+        trainTypeShowVec['N'] = checked ? 1 : 0;
     });
-    connect(cbVTrain, &QCheckBox::stateChanged, this, [=](int state) {
-        trainTypeShowVec['V'] = state;
+    connect(cbVTrain, &QCheckBox::toggled, this, [=](bool checked) {
+        trainTypeShowVec['V'] = checked ? 1 : 0;
     });
-    connect(cbYTrain, &QCheckBox::stateChanged, this, [=](int state) {
-        trainTypeShowVec['Y'] = state;
+    connect(cbYTrain, &QCheckBox::toggled, this, [=](bool checked) {
+        trainTypeShowVec['Y'] = checked ? 1 : 0;
     });
-    connect(cbKTrain, &QCheckBox::stateChanged, this, [=](int state) {
-        trainTypeShowVec['K'] = state;
+    connect(cbKTrain, &QCheckBox::toggled, this, [=](bool checked) {
+        trainTypeShowVec['K'] = checked ? 1 : 0;
     });
-    connect(cbTTrain, &QCheckBox::stateChanged, this, [=](int state) {
-        trainTypeShowVec['T'] = state;
+    connect(cbTTrain, &QCheckBox::toggled, this, [=](bool checked) {
+        trainTypeShowVec['T'] = checked ? 1 : 0;
     });
-    connect(cbZTrain, &QCheckBox::stateChanged, this, [=](int state) {
-        trainTypeShowVec['Z'] = state;
+    connect(cbZTrain, &QCheckBox::toggled, this, [=](bool checked) {
+        trainTypeShowVec['Z'] = checked ? 1 : 0;
     });
-    connect(cbCTrain, &QCheckBox::stateChanged, this, [=](int state) {
-        trainTypeShowVec['C'] = state;
+    connect(cbCTrain, &QCheckBox::toggled, this, [=](bool checked) {
+        trainTypeShowVec['C'] = checked ? 1 : 0;
     });
-    connect(cbDTrain, &QCheckBox::stateChanged, this, [=](int state) {
-        trainTypeShowVec['D'] = state;
+    connect(cbDTrain, &QCheckBox::toggled, this, [=](bool checked) {
+        trainTypeShowVec['D'] = checked ? 1 : 0;
     });
-    connect(cbGTrain, &QCheckBox::stateChanged, this, [=](int state) {
-        trainTypeShowVec['G'] = state;
+    connect(cbGTrain, &QCheckBox::toggled, this, [=](bool checked) {
+        trainTypeShowVec['G'] = checked ? 1 : 0;
     });
-    connect(cbZiNengTrain, &QCheckBox::stateChanged, this, [=](int state) {
-        trainTypeShowVec['5'] = state;
+    connect(cbZiNengTrain, &QCheckBox::toggled, this, [=](bool checked) {
+        trainTypeShowVec['5'] = checked ? 1 : 0;
     });
-    connect(cbFuxingTrain, &QCheckBox::stateChanged, this, [=](int state) {
-        trainTypeShowVec['1'] = state;
+    connect(cbFuxingTrain, &QCheckBox::toggled, this, [=](bool checked) {
+        trainTypeShowVec['1'] = checked ? 1 : 0;
     });
-    connect(cbDongGanTrain, &QCheckBox::stateChanged, this, [=](int state) {
-        trainTypeShowVec['d'] = state;
+    connect(cbDongGanTrain, &QCheckBox::toggled, this, [=](bool checked) {
+        trainTypeShowVec['d'] = checked ? 1 : 0;
     });
-    connect(cbAll, &QCheckBox::stateChanged, this, [=](int state) {
-        cbFuxingTrain->setChecked(state);
-        cbZiNengTrain->setChecked(state);
-        cbDongGanTrain->setChecked(state);
-        cbGTrain->setChecked(state);
-        cbDTrain->setChecked(state);
-        cbCTrain->setChecked(state);
-        cbZTrain->setChecked(state);
-        cbTTrain->setChecked(state);
-        cbKTrain->setChecked(state);
-        cbOTrain->setChecked(state);
-        cbXTrain->setChecked(state);
-        cbSTrain->setChecked(state);
-        cbNTrain->setChecked(state);
-        cbVTrain->setChecked(state);
-        cbYTrain->setChecked(state);
+    connect(cbAll, &QCheckBox::toggled, this, [=](bool checked) {
+        cbFuxingTrain->setChecked(checked);
+        cbZiNengTrain->setChecked(checked);
+        cbDongGanTrain->setChecked(checked);
+        cbGTrain->setChecked(checked);
+        cbDTrain->setChecked(checked);
+        cbCTrain->setChecked(checked);
+        cbZTrain->setChecked(checked);
+        cbTTrain->setChecked(checked);
+        cbKTrain->setChecked(checked);
+        cbOTrain->setChecked(checked);
+        cbXTrain->setChecked(checked);
+        cbSTrain->setChecked(checked);
+        cbNTrain->setChecked(checked);
+        cbVTrain->setChecked(checked);
+        cbYTrain->setChecked(checked);
     });
     cbAll->setChecked(true);
     hLayout->addWidget(cbAll);
