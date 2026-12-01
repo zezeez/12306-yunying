@@ -42,6 +42,8 @@ public:
     void getWithHandler(const QUrl &url, const NetworkAdapter::ReplyHandler &handler,
                         QList<std::pair<QString, QString>> &headers, enum QUERYTYPE queryType,
                         int redirectCount = 0);
+    // 关停：取消全部在途请求，此后 finished 不再回调协议层。
+    void abortAll();
     void resetRefererUrl();
     void ignoreReply(QNetworkReply *reply);
     int caculateRTTDelay(QNetworkReply *reply, enum QNetworkReply::NetworkError errorNo);
@@ -49,9 +51,24 @@ public:
     int replyIsOk(QNetworkReply *reply, QVariantMap &varMap);
 
 private:
+    // 重定向需要按原方法重放：把发起请求时的 method/body/头部记下来，
+    // 否则 302 之后的 POST（登录、下单）会被降级成 GET 并丢掉 body。
+    struct RedirectSource {
+        bool isPost = false;
+        QByteArray body;
+        QList<std::pair<QString, QString>> headers;
+        bool anonymous = false;   // 不带 Cookie 的匿名请求（含 anyGet/anyPost）
+        bool anonymous = false;
+        QUERYTYPE queryType = EQUERYDEFAULT;
+        int redirectCount = 0;
+    };
+    void rememberRequest(QNetworkReply *reply, const RedirectSource &source);
+    void replayRedirect(QNetworkReply *reply, const QUrl &url, const RedirectSource &source);
+
     NetHelper &owner;
     NetworkAdapter networkAdapter;
     QMap<QNetworkReply *, qint64> rttMap;
+    QMap<QNetworkReply *, RedirectSource> redirectSources;
     QVector<int> rttSamples;
     QUrl refererUrl;
     QTimer *rttDelayTimer = nullptr;

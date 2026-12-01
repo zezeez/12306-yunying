@@ -15,7 +15,7 @@
 #include <algorithm>
 #include <climits>
 
-using namespace app;
+using namespace core::orderflow;
 
 
 OrderFlowImpl::OrderFlowImpl(NetHelper &owner)
@@ -29,6 +29,14 @@ OrderFlowImpl::OrderFlowImpl(NetHelper &owner)
 
 AppConfig::ConfigSnapshot OrderFlowImpl::config() const
 {
+    // 一轮流程只冻结一次配置（见 apply*Event 里的 startingRound）：流程内的每个步骤
+    // 都读同一份快照，用户中途改设置不会让后半段换成新值。只有流程还没开始时才回落
+    // 到实时配置。
+    const core::orderflow::FlowContext &ctx =
+        candidateFlow.isActive() ? candidateContext : orderContext;
+    if (ctx.config) {
+        return ctx.config;
+    }
     return AppConfig::instance().snapshot();
 }
 
@@ -61,80 +69,80 @@ void OrderFlowImpl::configureOrderMachines()
     // 两个流程的失败/取消清理都挂在这里：进入终态时状态机调用一次，
     // 各 reply 处理函数只负责返回 Failed 事件。
     orderFlow.setTerminalHandler(
-        [this](app::OrderFlowState state) { onOrderFlowTerminal(state); });
+        [this](core::orderflow::OrderFlowState state) { onOrderFlowTerminal(state); });
     candidateFlow.setTerminalHandler(
-        [this](app::CandidateFlowState state) { onCandidateFlowTerminal(state); });
+        [this](core::orderflow::CandidateFlowState state) { onCandidateFlowTerminal(state); });
 
     // 状态机自己决定下一步；这里只给已有的边挂动作，动作只报告这一步成功或失败。
-    auto onOrder = [this](app::OrderFlowState from, app::OrderFlowState to,
-                          const app::OrderFlow::Action &action) {
+    auto onOrder = [this](core::orderflow::OrderFlowState from, core::orderflow::OrderFlowState to,
+                          const core::orderflow::OrderFlow::Action &action) {
         orderFlow.setAction(from, to, action);
     };
-    auto onCandidate = [this](app::CandidateFlowState from, app::CandidateFlowState to,
-                              const app::CandidateFlow::Action &action) {
+    auto onCandidate = [this](core::orderflow::CandidateFlowState from, core::orderflow::CandidateFlowState to,
+                              const core::orderflow::CandidateFlow::Action &action) {
         candidateFlow.setAction(from, to, action);
     };
 
-    const app::OrderFlowState orderEntryStates[] = {
+    const core::orderflow::OrderFlowState orderEntryStates[] = {
         OrderFlowIdle, OrderFlowSucceeded, OrderFlowFailed, OrderFlowCancelled
     };
-    for (app::OrderFlowState state : orderEntryStates) {
+    for (core::orderflow::OrderFlowState state : orderEntryStates) {
         onOrder(state, OrderFlowCheckingUser,
-                [this](app::FlowContext &) { return requestCheckUser(); });
+                [this](core::orderflow::FlowContext &) { return requestCheckUser(); });
     }
     onOrder(OrderFlowCheckingUser, OrderFlowSubmitting,
-            [this](app::FlowContext &) { return submitOrderRequest(); });
+            [this](core::orderflow::FlowContext &) { return submitOrderRequest(); });
     onOrder(OrderFlowSubmitting, OrderFlowInitializing,
-            [this](app::FlowContext &) { return initDc(); });
+            [this](core::orderflow::FlowContext &) { return initDc(); });
     onOrder(OrderFlowInitializing, OrderFlowCheckingOrder,
-            [this](app::FlowContext &) { return checkOrderInfo(); });
+            [this](core::orderflow::FlowContext &) { return checkOrderInfo(); });
     onOrder(OrderFlowCheckingOrder, OrderFlowCheckingQueue,
-            [this](app::FlowContext &) { return getQueueCount(); });
+            [this](core::orderflow::FlowContext &) { return getQueueCount(); });
     onOrder(OrderFlowCheckingOrder, OrderFlowConfirming,
-            [this](app::FlowContext &) { return confirmSingle(); });
+            [this](core::orderflow::FlowContext &) { return confirmSingle(); });
     onOrder(OrderFlowCheckingQueue, OrderFlowConfirming,
-            [this](app::FlowContext &) { return confirmSingleForQueue(); });
+            [this](core::orderflow::FlowContext &) { return confirmSingleForQueue(); });
     onOrder(OrderFlowConfirming, OrderFlowWaitingQueue,
-            [this](app::FlowContext &) { return startOrderWaitingQueue(); });
+            [this](core::orderflow::FlowContext &) { return startOrderWaitingQueue(); });
     onOrder(OrderFlowConfirming, OrderFlowSucceeded,
-            [this](app::FlowContext &) { return completeOrderSuccess(); });
+            [this](core::orderflow::FlowContext &) { return completeOrderSuccess(); });
     onOrder(OrderFlowWaitingQueue, OrderFlowCheckingResult,
-            [this](app::FlowContext &) { return requestOrderResult(); });
+            [this](core::orderflow::FlowContext &) { return requestOrderResult(); });
     onOrder(OrderFlowCheckingResult, OrderFlowSucceeded,
-            [this](app::FlowContext &) { return completeOrderSuccess(); });
+            [this](core::orderflow::FlowContext &) { return completeOrderSuccess(); });
 
-    const app::CandidateFlowState candidateEntryStates[] = {
+    const core::orderflow::CandidateFlowState candidateEntryStates[] = {
         CandidateFlowIdle, CandidateFlowSucceeded, CandidateFlowFailed,
         CandidateFlowCancelled
     };
     onCandidate(CandidateFlowWaitingDiffDate, CandidateFlowCheckingFace,
-                [this](app::FlowContext &) { return chechFace(); });
-    for (app::CandidateFlowState state : candidateEntryStates) {
+                [this](core::orderflow::FlowContext &) { return chechFace(); });
+    for (core::orderflow::CandidateFlowState state : candidateEntryStates) {
         onCandidate(state, CandidateFlowCheckingFace,
-                    [this](app::FlowContext &) { return chechFace(); });
+                    [this](core::orderflow::FlowContext &) { return chechFace(); });
         onCandidate(state, CandidateFlowConfirming,
-                    [this](app::FlowContext &) { return confirmHB(); });
+                    [this](core::orderflow::FlowContext &) { return confirmHB(); });
     }
     onCandidate(CandidateFlowCheckingFace, CandidateFlowSubmitting,
-                [this](app::FlowContext &) { return submitCandidateOrderRequest(); });
+                [this](core::orderflow::FlowContext &) { return submitCandidateOrderRequest(); });
     onCandidate(CandidateFlowCheckingFace, CandidateFlowSucceeded,
-                [this](app::FlowContext &) { return completeExistingCandidateSuccess(); });
+                [this](core::orderflow::FlowContext &) { return completeExistingCandidateSuccess(); });
     onCandidate(CandidateFlowSubmitting, CandidateFlowInitializingPassengers,
-                [this](app::FlowContext &) { return passengerInitApi(); });
+                [this](core::orderflow::FlowContext &) { return passengerInitApi(); });
     onCandidate(CandidateFlowInitializingPassengers, CandidateFlowCheckingQueue,
-                [this](app::FlowContext &) { return getCandidateQueueNum(); });
+                [this](core::orderflow::FlowContext &) { return getCandidateQueueNum(); });
     onCandidate(CandidateFlowCheckingQueue, CandidateFlowConfirming,
-                [this](app::FlowContext &) { return confirmHB(); });
+                [this](core::orderflow::FlowContext &) { return confirmHB(); });
     onCandidate(CandidateFlowCheckingQueue, CandidateFlowWaitingDiffDate,
-                [this](app::FlowContext &) { return startCandidateDiffDateQueries(); });
+                [this](core::orderflow::FlowContext &) { return startCandidateDiffDateQueries(); });
     onCandidate(CandidateFlowWaitingDiffDate, CandidateFlowConfirming,
-                [this](app::FlowContext &) { return confirmHB(); });
+                [this](core::orderflow::FlowContext &) { return confirmHB(); });
     onCandidate(CandidateFlowConfirming, CandidateFlowWaitingQueue,
-                [this](app::FlowContext &) { return requestCandidateQueue(); });
+                [this](core::orderflow::FlowContext &) { return requestCandidateQueue(); });
     onCandidate(CandidateFlowWaitingQueue, CandidateFlowWaitingQueue,
-                [this](app::FlowContext &) { return requestCandidateQueue(); });
+                [this](core::orderflow::FlowContext &) { return requestCandidateQueue(); });
     onCandidate(CandidateFlowWaitingQueue, CandidateFlowSucceeded,
-                [this](app::FlowContext &) { return completeCandidateSuccess(); });
+                [this](core::orderflow::FlowContext &) { return completeCandidateSuccess(); });
 }
 
 void OrderFlowImpl::setSelectedPassengerNames(const QStringList &names)
@@ -159,19 +167,28 @@ void OrderFlowImpl::setSeatSelectionSnapshot(QChar seatType, const QString &seat
     grabSelection.bedCounts[2] = bedHigh;
 }
 
-app::DispatchResult OrderFlowImpl::applyOrderEvent(app::OrderEvent event)
+core::orderflow::DispatchResult OrderFlowImpl::applyOrderEvent(core::orderflow::OrderEvent event)
 {
-    const app::DispatchResult result = orderFlow.dispatch(event, orderContext);
+    if (event == core::orderflow::OrderEvent::Begin && !orderFlow.isActive()) {
+        orderContext.config = AppConfig::instance().snapshot();
+    }
+    const core::orderflow::DispatchResult result = orderFlow.dispatch(event, orderContext);
     reportDispatchResult(_("购票"), static_cast<int>(event),
-                         event == app::OrderEvent::None, result);
+                         event == core::orderflow::OrderEvent::None, result);
     return result;
 }
 
-app::DispatchResult OrderFlowImpl::applyCandidateEvent(app::CandidateEvent event)
+core::orderflow::DispatchResult OrderFlowImpl::applyCandidateEvent(core::orderflow::CandidateEvent event)
 {
-    const app::DispatchResult result = candidateFlow.dispatch(event, candidateContext);
+    // Begin 与 Resume 都是“开一轮候补”，同样在派发前冻结配置。
+    if ((event == core::orderflow::CandidateEvent::Begin
+         || event == core::orderflow::CandidateEvent::Resume)
+        && !candidateFlow.isActive()) {
+        candidateContext.config = AppConfig::instance().snapshot();
+    }
+    const core::orderflow::DispatchResult result = candidateFlow.dispatch(event, candidateContext);
     reportDispatchResult(_("候补"), static_cast<int>(event),
-                         event == app::CandidateEvent::None, result);
+                         event == core::orderflow::CandidateEvent::None, result);
     return result;
 }
 
@@ -181,22 +198,28 @@ app::DispatchResult OrderFlowImpl::applyCandidateEvent(app::CandidateEvent event
 // - None 事件：本步不推进状态，dispatch 必然 Rejected，属正常，不记日志；
 // - Rejected：当前状态没有这条边。典型来源是迟到的回调（上一轮流程已结束）或界面
 //   重复触发，记一条日志便于和「请求真的失败」区分；
-// - ActionFailed：动作返回 false，状态机已按 err 边收尾（终态钩子已跑）；若该状态
-//   本来就没有 Failed 边，则状态未动。两种情况都不要在这里重复清理。
+// - ActionFailedTerminated：动作返回 false，状态机已按 err 边收尾，终态钩子已跑；
+// - ActionFailedNoTerminalEdge：动作返回 false，但该状态没有 Failed 边，状态未动、
+//   终态钩子没跑，这里要显式提示“流程没被收尾”，让调用方/用户看到差异。
 void OrderFlowImpl::reportDispatchResult(const QString &domain, int event, bool isNone,
-                                         app::DispatchResult result)
+                                         core::orderflow::DispatchResult result)
 {
-    if (result == app::DispatchResult::Accepted || isNone) {
+    if (result == core::orderflow::DispatchResult::Accepted || isNone) {
         return;
     }
-    if (result == app::DispatchResult::Rejected) {
+    if (result == core::orderflow::DispatchResult::Rejected) {
         owner.logMessage(_("%1流程忽略了事件 %2：当前状态没有对应转移").arg(domain).arg(event));
         return;
     }
-    owner.logMessage(_("%1流程的事件 %2 执行动作失败，已按失败处理").arg(domain).arg(event));
+    if (result == core::orderflow::DispatchResult::ActionFailedTerminated) {
+        owner.logMessage(_("%1流程的事件 %2 执行动作失败，流程已按失败收尾").arg(domain).arg(event));
+    } else {
+        owner.logMessage(_("%1流程的事件 %2 执行动作失败，当前状态没有失败出口，流程状态未变")
+                             .arg(domain).arg(event));
+    }
 }
 
-bool OrderFlowImpl::isOrderFlow(app::OrderFlowState state) const
+bool OrderFlowImpl::isOrderFlow(core::orderflow::OrderFlowState state) const
 {
     if (orderFlow.state() != state) {
         qWarning() << "Ignored order callback in state"
@@ -207,7 +230,7 @@ bool OrderFlowImpl::isOrderFlow(app::OrderFlowState state) const
     return true;
 }
 
-bool OrderFlowImpl::isCandidateFlow(app::CandidateFlowState state) const
+bool OrderFlowImpl::isCandidateFlow(core::orderflow::CandidateFlowState state) const
 {
     if (candidateFlow.state() != state) {
         qWarning() << "Ignored candidate callback in state"
@@ -241,10 +264,10 @@ void OrderFlowImpl::stopAndDeleteCandidateTimer()
 void OrderFlowImpl::stopTicketFlows()
 {
     if (orderFlow.isActive()) {
-        applyOrderEvent(app::OrderEvent::Cancelled);
+        applyOrderEvent(core::orderflow::OrderEvent::Cancelled);
     }
     if (candidateFlow.isActive()) {
-        applyCandidateEvent(app::CandidateEvent::Cancelled);
+        applyCandidateEvent(core::orderflow::CandidateEvent::Cancelled);
     }
     stopAndDeleteOrderTimer();
     stopAndDeleteCandidateTimer();
@@ -259,7 +282,7 @@ void OrderFlowImpl::checkUser()
     orderContext.clear();
     orderContext.sessionId = sessionData.getUamtk();
     orderContext.token = sessionData.submitTicketInfo.repeatSubmitToken;
-    applyOrderEvent(app::OrderEvent::Begin);
+    applyOrderEvent(core::orderflow::OrderEvent::Begin);
 }
 
 void OrderFlowImpl::handleError()
@@ -269,18 +292,18 @@ void OrderFlowImpl::handleError()
     // 之后的回调继续按旧状态推进，界面上看起来“候补还在跑”。
     // 已经在终态的一侧不再派发，避免迟到的错误把同一轮清理做第二遍。
     if (orderFlow.isActive()) {
-        applyOrderEvent(app::OrderEvent::Failed);
+        applyOrderEvent(core::orderflow::OrderEvent::Failed);
     }
     if (candidateFlow.isActive()) {
-        applyCandidateEvent(app::CandidateEvent::Failed);
+        applyCandidateEvent(core::orderflow::CandidateEvent::Failed);
     }
 }
 
-void OrderFlowImpl::onOrderFlowTerminal(app::OrderFlowState state)
+void OrderFlowImpl::onOrderFlowTerminal(core::orderflow::OrderFlowState state)
 {
     stopAndDeleteOrderTimer();
     // 用户主动取消不是失败，只清理不计数。
-    if (state == app::OrderFlowFailed) {
+    if (state == core::orderflow::OrderFlowFailed) {
         owner.netStatInc(ESUBMITFAILED);
     }
     owner.http().resetRefererUrl();
@@ -321,14 +344,14 @@ bool OrderFlowImpl::completeOrderSuccess()
     return true;
 }
 
-void OrderFlowImpl::onCandidateFlowTerminal(app::CandidateFlowState state)
+void OrderFlowImpl::onCandidateFlowTerminal(core::orderflow::CandidateFlowState state)
 {
     stopAndDeleteCandidateTimer();
     SessionData *sd = &this->sessionData;
     sd->candidateInfo.diffDateTrain.clear();
     sd->candidateInfo.submitSecretStr.clear();
     sd->candidateInfo.allSeatType.clear();
-    if (state == app::CandidateFlowFailed) {
+    if (state == core::orderflow::CandidateFlowFailed) {
         owner.netStatInc(ECANDIDATEFAILED);
     }
     owner.http().resetRefererUrl();
@@ -359,7 +382,7 @@ void OrderFlowImpl::candidateEntry(const struct CandidateDateInfo &dInfo)
             return;
         }
         candidateContext.setValue(flowkeys::kCandidateDate, QVariant::fromValue(dInfo));
-        applyCandidateEvent(app::CandidateEvent::Begin);
+        applyCandidateEvent(core::orderflow::CandidateEvent::Begin);
     } else {
         for (auto &d : sd->candidateInfo.diffDateTrain) {
             if (d.date == dInfo.date) {
@@ -370,7 +393,7 @@ void OrderFlowImpl::candidateEntry(const struct CandidateDateInfo &dInfo)
                 }
             }
         }
-        applyCandidateEvent(app::CandidateEvent::Resume);
+        applyCandidateEvent(core::orderflow::CandidateEvent::Resume);
     }
 }
 

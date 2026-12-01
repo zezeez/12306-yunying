@@ -56,6 +56,8 @@ public:
 
 private:
     NetHelper &owner;
+    // 扫码取码失败后的退避重试计数：不设上限会在 302/5xx 时形成请求风暴。
+    int m_qrCodeRetry = 0;
 };
 
 #endif // NET_LOGINCLIENT_H

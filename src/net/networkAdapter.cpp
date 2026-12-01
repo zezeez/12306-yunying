@@ -8,19 +8,17 @@
 #include <12306.h>
 
 NetworkAdapter::NetworkAdapter()
-    : primaryManager(new QNetworkAccessManager(this)),
-      secondaryManager(new QNetworkAccessManager(this))
+    : manager(new QNetworkAccessManager(this))
 {
-    primaryManager->setCookieJar(new CookieAPI);
-    secondaryManager->setCookieJar(new QNetworkCookieJar);
-    connect(primaryManager, &QNetworkAccessManager::finished,
-            this, &NetworkAdapter::finish);
-    connect(secondaryManager, &QNetworkAccessManager::finished,
+    // 只保留一套连接与 CookieJar：之前按 get2/anyGet 走次 Jar 的写法会让
+    // 查询与下单落在两个会话里，重启后次 Jar 丢失，登录态难以解释。
+    manager->setCookieJar(new CookieAPI);
+    connect(manager, &QNetworkAccessManager::finished,
             this, &NetworkAdapter::finish);
 }
 
 void NetworkAdapter::setHeaders(QNetworkRequest &request, const QUrl &url,
-                                const QUrl &referer, bool useSecondaryCookieJar) const
+                                const QUrl &referer, bool anonymous) const
 {
     request.setHeader(QNetworkRequest::ContentTypeHeader,
                       QStringLiteral("application/x-www-form-urlencoded; charset=UTF-8"));
@@ -29,9 +27,10 @@ void NetworkAdapter::setHeaders(QNetworkRequest &request, const QUrl &url,
                                     referer.host()).toLatin1());
     request.setRawHeader("Referer", referer.url().toLatin1());
 
-    const QNetworkCookieJar *cookieJar = useSecondaryCookieJar ?
-                                             secondaryManager->cookieJar() :
-                                             primaryManager->cookieJar();
+    if (anonymous) {
+        return;
+    }
+    const QNetworkCookieJar *cookieJar = manager->cookieJar();
     const QList<QNetworkCookie> cookies = cookieJar->cookiesForUrl(url);
     QByteArray cookieHeader;
     for (const QNetworkCookie &cookie : cookies) {
@@ -45,16 +44,16 @@ void NetworkAdapter::setHeaders(QNetworkRequest &request, const QUrl &url,
 }
 
 QNetworkReply *NetworkAdapter::get(const QNetworkRequest &request,
-                                   const ReplyHandler &handler, bool useSecondary)
+                                   const ReplyHandler &handler, bool anonymous)
 {
-    QNetworkAccessManager *manager = useSecondary ? secondaryManager : primaryManager;
+    Q_UNUSED(anonymous);
     return track(manager->get(request), handler);
 }
 
 QNetworkReply *NetworkAdapter::post(const QNetworkRequest &request,
                                     const QByteArray &body, const ReplyHandler &handler)
 {
-    return track(primaryManager->post(request, body), handler);
+    return track(manager->post(request, body), handler);
 }
 
 NetworkAdapter::ReplyHandler NetworkAdapter::handlerFor(QNetworkReply *reply) const
@@ -62,9 +61,9 @@ NetworkAdapter::ReplyHandler NetworkAdapter::handlerFor(QNetworkReply *reply) co
     return handlers.value(reply);
 }
 
-void NetworkAdapter::clearSecondaryConnectionCache()
+void NetworkAdapter::clearConnectionCache()
 {
-    secondaryManager->clearConnectionCache();
+    manager->clearConnectionCache();
 }
 
 QNetworkReply *NetworkAdapter::track(QNetworkReply *reply, const ReplyHandler &handler)
@@ -77,9 +76,28 @@ QNetworkReply *NetworkAdapter::track(QNetworkReply *reply, const ReplyHandler &h
 void NetworkAdapter::finish(QNetworkReply *reply)
 {
     const ReplyHandler handler = handlers.value(reply);
+    handlers.remove(reply);
+    if (m_shuttingDown) {
+        // 关停中：只清理，不回调协议对象（它们可能已经被销毁）。
+        reply->deleteLater();
+        return;
+    }
     if (handler) {
         handler(reply);
     }
-    handlers.remove(reply);
     reply->deleteLater();
+}
+
+void NetworkAdapter::abortAllReplies()
+{
+    m_shuttingDown = true;
+    const QList<QNetworkReply *> replies = handlers.keys();
+    for (QNetworkReply *reply : replies) {
+        if (!reply) {
+            continue;
+        }
+        reply->abort();
+        reply->deleteLater();
+    }
+    handlers.clear();
 }

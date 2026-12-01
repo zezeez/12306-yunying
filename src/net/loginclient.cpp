@@ -10,9 +10,15 @@
 #include "lib/sm4/include/sm4.h"
 
 #include <QDebug>
+#include <QTimer>
 #include <QUrl>
 
-using namespace app;
+using namespace core::orderflow;
+
+namespace {
+// 扫码取码失败的最多重试次数；配合 1s 递增退避，避免无上限地立刻重发。
+constexpr int kMaxQrCodeRetries = 3;
+}
 
 LoginClient::LoginClient(NetHelper &owner)
     : ILoginService(&owner), owner(owner)
@@ -348,11 +354,21 @@ void LoginClient::createQrCodeReply(QNetworkReply *reply)
         enum QNetworkReply::NetworkError errorNo = reply->error();
 
         if (errorNo != QNetworkReply::NoError) {
-            if (errorNo != QNetworkReply::HostNotFoundError &&
-                errorNo != QNetworkReply::TimeoutError) {
-                createQrCode();
+            // 断网/超时重试也没用，直接交给 UI 提示。
+            if (errorNo == QNetworkReply::HostNotFoundError ||
+                errorNo == QNetworkReply::TimeoutError) {
+                return;
             }
-            return;
+            // 其它错误（含 302 已由传输层重放、5xx）限次退避重试，
+            // 立刻重发会形成请求风暴。
+            if (m_qrCodeRetry >= kMaxQrCodeRetries) {
+                owner.logMessage(QStringLiteral("获取登录二维码失败，已重试 %1 次，"
+                                                "请稍后再试")
+                                     .arg(kMaxQrCodeRetries));
+                return;
+            }
+            ++m_qrCodeRetry;
+            QTimer::singleShot(1000 * m_qrCodeRetry, this, [this]() { createQrCode(); });
         }
         return;
     }
@@ -362,6 +378,7 @@ void LoginClient::createQrCodeReply(QNetworkReply *reply)
         return;
     }
 
+    m_qrCodeRetry = 0;
     emit loadedQrCodeReceived(varMap);
 }
 
@@ -490,7 +507,7 @@ void LoginClient::initMy12306ApiReply(QNetworkReply *reply)
                 owner.logMessage(_("当前登陆状态已失效，需要重新登陆"));
                 // 有流程在跑就先中止再回登录流程；orderFlow 是否在跑看状态机，不再看 runStatus。
                 if (owner.orderFlowImpl != nullptr && owner.orderFlowImpl->isBusy()) {
-                    if (owner.orderFlowImpl->orderState() != app::OrderFlowIdle) {
+                    if (owner.orderFlowImpl->orderState() != core::orderflow::OrderFlowIdle) {
                         owner.orderFlowImpl->handleError();
                     }
                     owner.events()->grabToggleRequested();

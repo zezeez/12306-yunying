@@ -4,6 +4,7 @@
 #include "core/data/configdata.h"
 
 #include <QCoreApplication>
+#include <QDebug>
 #include <QReadWriteLock>
 #include <QThread>
 
@@ -44,6 +45,30 @@ public:
         return publishedSnapshot;
     }
 
+    // 配置写入的唯一落点：ConfigStore::setValue() 落盘后会回调这里，
+    // 把内存活对象按 schema 重新装载并发布新快照。界面侧因此不需要再手工
+    // "改 data() 字段 + 另写一份 ConfigStore" —— 那种双写正是内存/落盘漂移的来源。
+    void reloadFromStore()
+    {
+        configData.loadFromStore();
+        publish();
+    }
+
+    // ConfigStore 写盘后的回调入口。没有实例（单测直接构造 ConfigStore）时是空操作。
+    static void notifyStoreWrite()
+    {
+        if (s_instance == nullptr) {
+            return;
+        }
+        if (QCoreApplication::instance() != nullptr
+            && QThread::currentThread() != QCoreApplication::instance()->thread()) {
+            // 非界面线程写配置不会重建快照：快照只由界面线程发布。
+            qWarning("config written from a non-GUI thread; snapshot not republished");
+            return;
+        }
+        s_instance->reloadFromStore();
+    }
+
     // 仅界面线程调用：把活配置深拷贝成新快照发布。
     // NetHelper::post() 在跨线程投递任务前会先调用它，所以网络线程一旦开始处理任务，
     // 至少能看到"投递那一刻"的配置；此后界面若再改并投递新任务，网络侧下一次读取
@@ -66,13 +91,17 @@ public:
 private:
     AppConfig()
     {
+        s_instance = this;
         configData.loadFromStore();
         publishedSnapshot = std::make_shared<const ConfigData>(configData);
     }
 
+    static AppConfig *s_instance;
     ConfigData configData;
     mutable QReadWriteLock snapshotLock;
     ConfigSnapshot publishedSnapshot;
 };
+
+inline AppConfig *AppConfig::s_instance = nullptr;
 
 #endif // CORE_DATA_APPCONFIG_H

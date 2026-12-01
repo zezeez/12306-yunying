@@ -35,8 +35,8 @@ public:
     virtual void candidateEntry(const CandidateDateInfo &dInfo) = 0;
 
     // 状态查询：两个状态机都是原子量，界面线程可以直接读。
-    virtual app::OrderFlowState orderState() const = 0;
-    virtual app::CandidateFlowState candidateState() const = 0;
+    virtual core::orderflow::OrderFlowState orderState() const = 0;
+    virtual core::orderflow::CandidateFlowState candidateState() const = 0;
     virtual bool isBusy() const = 0;
 };
 

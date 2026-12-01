@@ -64,9 +64,15 @@ void HttpTransport::post(const QUrl &url, ReqParam &param, const ReplyHandler &r
         request.setRawHeader(it->first.toUtf8(), it->second.toUtf8());
     }
     param.finish();
+    const QByteArray body = param.get().toUtf8();
     QNetworkReply *reply = networkAdapter.post(
-        request, param.get().toUtf8(),
+        request, body,
         rcb);
+    RedirectSource source;
+    source.isPost = true;
+    source.body = body;
+    source.headers = headers;
+    rememberRequest(reply, source);
     QDateTime time = QDateTime::currentDateTime();
     rttMap.insert(reply, time.toMSecsSinceEpoch());
 }
@@ -85,9 +91,15 @@ void HttpTransport::anyPost(const QUrl &url, ReqParam &param, const ReplyHandler
     request.setHeader(QNetworkRequest::ContentTypeHeader, _("application/x-www-form-urlencoded; charset=UTF-8"));
     request.setRawHeader("User-Agent", USERAGENT);
     param.finish();
+    const QByteArray body = param.get().toUtf8();
     QNetworkReply *reply = networkAdapter.post(
-        request, param.get().toUtf8(),
+        request, body,
         rcb);
+    RedirectSource source;
+    source.isPost = true;
+    source.body = body;
+    source.anonymous = true;
+    rememberRequest(reply, source);
     QDateTime time = QDateTime::currentDateTime();
     rttMap.insert(reply, time.toMSecsSinceEpoch());
 }
@@ -116,6 +128,11 @@ void HttpTransport::getWithHandler(const QUrl &url,
         request.setRawHeader(it->first.toLatin1(), it->second.toLatin1());
     }
     QNetworkReply *reply = networkAdapter.get(request, handler);
+    RedirectSource source;
+    source.headers = headers;
+    source.queryType = queryType;
+    source.redirectCount = redirectCount;
+    rememberRequest(reply, source);
     QDateTime time = QDateTime::currentDateTime();
     rttMap.insert(reply, time.toMSecsSinceEpoch());
 }
@@ -145,6 +162,10 @@ void HttpTransport::get2(const QUrl &url, const ReplyHandler &rcb, QList<std::pa
     QNetworkReply *reply = networkAdapter.get(
         request, rcb,
         true);
+    RedirectSource source;
+    source.headers = headers;
+    source.anonymous = true;
+    rememberRequest(reply, source);
     QDateTime time = QDateTime::currentDateTime();
     rttMap.insert(reply, time.toMSecsSinceEpoch());
 }
@@ -163,9 +184,13 @@ QNetworkReply *HttpTransport::anyGet(const QUrl &url, const ReplyHandler &rcb)
     request.setRawHeader("upgrade-insecure-", "1");
     request.setHeader(QNetworkRequest::ContentTypeHeader, _("application/x-www-form-urlencoded; charset=UTF-8"));
     request.setRawHeader("User-Agent", USERAGENT);
-    return networkAdapter.get(
+    QNetworkReply *reply = networkAdapter.get(
         request, rcb,
         true);
+    RedirectSource source;
+    source.anonymous = true;
+    rememberRequest(reply, source);
+    return reply;
 }
 
 QNetworkReply *HttpTransport::anyGet(const QUrl &url, const ReplyHandler &rcb,
@@ -180,9 +205,77 @@ QNetworkReply *HttpTransport::anyGet(const QUrl &url, const ReplyHandler &rcb,
         request.setRawHeader(it->first.toLatin1(), it->second.toLatin1());
     }
     request.setRawHeader("User-Agent", USERAGENT);
-    return networkAdapter.get(
+    QNetworkReply *reply = networkAdapter.get(
         request, rcb,
         true);
+    RedirectSource source;
+    source.headers = headers;
+    source.anonymous = true;
+    rememberRequest(reply, source);
+    return reply;
+}
+
+void HttpTransport::rememberRequest(QNetworkReply *reply, const RedirectSource &source)
+{
+    if (!reply) {
+        return;
+    }
+    // 少数 handler 不会走到 checkReplyOk，表项可能残留；超过上限时整体清理一次。
+    if (redirectSources.size() > 1024) {
+        redirectSources.clear();
+    }
+    redirectSources.insert(reply, source);
+}
+
+void HttpTransport::replayRedirect(QNetworkReply *reply, const QUrl &url,
+                                   const RedirectSource &source)
+{
+    redirectSources.remove(reply);
+    const NetworkAdapter::ReplyHandler handler = networkAdapter.handlerFor(reply);
+    if (!handler) {
+        return;
+    }
+
+    QNetworkRequest request;
+    request.setUrl(url);
+    request.setTransferTimeout(REQUESTTIMEOUT);
+    request.setAttribute(QNetworkRequest::User, source.queryType);
+    request.setAttribute(kRedirectCountAttr, source.redirectCount + 1);
+    if (source.anonymous && source.isPost) {
+        // anyPost 从来不带头部（连 Referer 都没有），重放保持一致。
+        request.setHeader(QNetworkRequest::ContentTypeHeader,
+                          _("application/x-www-form-urlencoded; charset=UTF-8"));
+        request.setRawHeader("User-Agent", USERAGENT);
+    } else if (source.anonymous) {
+        setHeader2(url, request);
+    } else {
+        setHeader(url, request);
+    }
+    for (const std::pair<QString, QString> &header : source.headers) {
+        request.setRawHeader(header.first.toLatin1(), header.second.toLatin1());
+    }
+
+    QNetworkReply *next = nullptr;
+    if (source.isPost) {
+        next = networkAdapter.post(request, source.body, handler);
+    } else {
+        next = networkAdapter.get(request, handler, source.anonymous);
+    }
+
+    RedirectSource nextSource = source;
+    nextSource.redirectCount = source.redirectCount + 1;
+    rememberRequest(next, nextSource);
+    rttMap.insert(next, QDateTime::currentDateTime().toMSecsSinceEpoch());
+}
+
+void HttpTransport::abortAll()
+{
+    if (rttDelayTimer) {
+        rttDelayTimer->stop();
+    }
+    networkAdapter.abortAllReplies();
+    rttMap.clear();
+    redirectSources.clear();
 }
 
 void HttpTransport::resetRefererUrl()
@@ -268,22 +361,15 @@ int HttpTransport::checkReplyOk(QNetworkReply *reply)
         if (url.isRelative()) {
             url = reply->request().url().resolved(url);
         }
-        // 重发时原请求的 Referer/Cookie 等头必须带上，否则 12306 会当作未登录请求拒绝。
-        QList<std::pair<QString, QString>> headers;
-        const QList<QByteArray> rawHeaders = reply->request().rawHeaderList();
-        for (const QByteArray &name : rawHeaders) {
-            if (name.compare("Cookie", Qt::CaseInsensitive) == 0 ||
-                name.compare("Host", Qt::CaseInsensitive) == 0 ||
-                name.compare("Content-Length", Qt::CaseInsensitive) == 0 ||
-                name.compare("Connection", Qt::CaseInsensitive) == 0) {
-                continue;
-            }
-            headers.append(qMakePair(QString::fromLatin1(name),
-                                     QString::fromLatin1(reply->request().rawHeader(name))));
-        }
-        getWithHandler(url, networkAdapter.handlerFor(reply), headers, EQUERYDEFAULT, redirectCount + 1);
-        qDebug() << "redirect to " << redirectionTargetUrl;
-        // 重发已在途：本响应到此为止，绝不能把 3xx 的 body 当业务 JSON 再解析一次。
+        // 用发起时的原始方法重放：POST 的 body 必须原样带走，
+        // 头部沿用原请求（Cookie 由 setHeader 重新取当前会话），
+        // 否则 302 之后订单/登录请求会被降级成 GET。
+        const RedirectSource source = redirectSources.value(reply);
+        replayRedirect(reply, url, source);
+        qDebug() << "redirect to " << redirectionTargetUrl
+                 << (source.isPost ? "(POST preserved)" : "(GET)");
+        // 重放已在途：本响应到此为止，绝不能把 3xx 的 body 当业务 JSON 再解析一次。
+        // 这是“传输层已接管”而非“业务失败”，调用方会再收到一次最终响应。
         return -1;
     } else if (statusCodeInt != 200) {
         owner.logMessage(QStringLiteral("请求(%1)服务器HTTP状态码返回错误(%2)").arg(reply->request().url().url()).arg(statusCodeInt));

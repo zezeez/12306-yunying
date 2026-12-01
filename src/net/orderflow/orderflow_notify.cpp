@@ -14,7 +14,7 @@
 #include <algorithm>
 #include <climits>
 
-using namespace app;
+using namespace core::orderflow;
 
 void OrderFlowImpl::mayFrozenCurrentTrain(const QString &dispMsg)
 {

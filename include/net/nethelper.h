@@ -74,6 +74,9 @@ public:
     NetEvents *events() const { return events_; }
     // 把一次网络域操作投递到 NetHelper 所在线程；当前线程已是网络线程时直接执行。
     void post(std::function<void()> fn);
+    // 关停：停定时器 → 取消在途请求 → 按协议对象 → 事件总线的顺序销毁。
+    // 幂等；析构函数会兜底调用一次。
+    void shutdown();
     // 车站监控（中间站提醒）：界面只通过这个入口配置与启停，不再直接摸数据成员。
     MidTrainQuery &midStationQuery() { return midTrain; }
 
@@ -102,6 +105,7 @@ private:
     FrozenTrain frozenTrain;
     QString queryLeftTicketUrl;
     QTimer *keepLoginTimer;
+    bool m_shutdown = false;
 
 
     MidTrainQuery midTrain;

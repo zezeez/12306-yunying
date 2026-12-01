@@ -8,7 +8,7 @@
 #include <map>
 #include <utility>
 
-namespace app {
+namespace core::orderflow {
 
 enum OrderFlowState {
     OrderFlowIdle,
@@ -25,14 +25,18 @@ enum OrderFlowState {
     OrderFlowCancelled
 };
 
-// dispatch() 的结果。调用方靠它区分「当前状态没有这条边」和「边上的动作失败、
-// 状态已经落到 Failed」：前者状态没动，后者终态钩子已经跑过，不要重复收尾。
+// dispatch() 的结果。调用方靠它区分三种情况：没有这条边、正常推进、动作失败。
+// 动作失败还要再分两种，因为「是否已经收尾」决定了调用方能不能重复清理：
+//   ActionFailedTerminated     动作失败，状态已落到 Failed/Cancelled，终态钩子跑过了；
+//   ActionFailedNoTerminalEdge 动作失败，但该状态没有 Failed 边（如从 Succeeded 开新一轮），
+//                              状态原地不动、钩子没跑，调用方不能当成已收尾。
 // 返回值带 [[nodiscard]]：丢弃它等于把「事件被忽略」和「动作失败」一起吞掉，
 // 生产代码统一经 OrderFlowImpl::applyOrderEvent/applyCandidateEvent 收口并记录。
 enum class DispatchResult {
-    Rejected,     // 没有这条边（或事件是 None），状态未变
-    Accepted,     // 状态已推进到目标
-    ActionFailed  // 动作返回 false，状态已落到 Failed
+    Rejected,                  // 没有这条边（或事件是 None），状态未变
+    Accepted,                  // 状态已推进到目标
+    ActionFailedTerminated,    // 动作返回 false，状态已落到 Failed，终态钩子已跑
+    ActionFailedNoTerminalEdge // 动作返回 false，但该状态没有 Failed 边，状态未变
 };
 
 enum CandidateFlowState {
@@ -153,6 +157,6 @@ private:
     std::atomic<int> currentState {CandidateFlowIdle};
 };
 
-} // namespace app
+} // namespace core::orderflow
 
 #endif // CORE_ORDERFLOW_ORDERFLOW_H

@@ -24,177 +24,177 @@ private slots:
 
 void OrderFlowTest::acceptsOrderLifecycle()
 {
-    app::OrderFlow flow;
-    app::FlowContext ctx;
+    core::orderflow::OrderFlow flow;
+    core::orderflow::FlowContext ctx;
 
-    QCOMPARE(flow.dispatch(app::OrderEvent::Begin, ctx), app::DispatchResult::Accepted);
-    QCOMPARE(flow.state(), app::OrderFlowCheckingUser);
-    QCOMPARE(flow.dispatch(app::OrderEvent::Succeeded, ctx), app::DispatchResult::Accepted);
-    QCOMPARE(flow.state(), app::OrderFlowSubmitting);
-    QCOMPARE(flow.dispatch(app::OrderEvent::Succeeded, ctx), app::DispatchResult::Accepted);
-    QCOMPARE(flow.state(), app::OrderFlowInitializing);
-    QCOMPARE(flow.dispatch(app::OrderEvent::Succeeded, ctx), app::DispatchResult::Accepted);
-    QCOMPARE(flow.state(), app::OrderFlowCheckingOrder);
-    QCOMPARE(flow.dispatch(app::OrderEvent::Succeeded, ctx), app::DispatchResult::Accepted);
-    QCOMPARE(flow.state(), app::OrderFlowCheckingQueue);
-    QCOMPARE(flow.dispatch(app::OrderEvent::Succeeded, ctx), app::DispatchResult::Accepted);
-    QCOMPARE(flow.state(), app::OrderFlowConfirming);
-    QCOMPARE(flow.dispatch(app::OrderEvent::Succeeded, ctx), app::DispatchResult::Accepted);
-    QCOMPARE(flow.state(), app::OrderFlowWaitingQueue);
-    QCOMPARE(flow.dispatch(app::OrderEvent::Succeeded, ctx), app::DispatchResult::Accepted);
-    QCOMPARE(flow.state(), app::OrderFlowCheckingResult);
-    QCOMPARE(flow.dispatch(app::OrderEvent::Completed, ctx), app::DispatchResult::Accepted);
-    QCOMPARE(flow.state(), app::OrderFlowSucceeded);
+    QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Begin, ctx), core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(flow.state(), core::orderflow::OrderFlowCheckingUser);
+    QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Succeeded, ctx), core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(flow.state(), core::orderflow::OrderFlowSubmitting);
+    QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Succeeded, ctx), core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(flow.state(), core::orderflow::OrderFlowInitializing);
+    QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Succeeded, ctx), core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(flow.state(), core::orderflow::OrderFlowCheckingOrder);
+    QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Succeeded, ctx), core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(flow.state(), core::orderflow::OrderFlowCheckingQueue);
+    QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Succeeded, ctx), core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(flow.state(), core::orderflow::OrderFlowConfirming);
+    QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Succeeded, ctx), core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(flow.state(), core::orderflow::OrderFlowWaitingQueue);
+    QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Succeeded, ctx), core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(flow.state(), core::orderflow::OrderFlowCheckingResult);
+    QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Completed, ctx), core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(flow.state(), core::orderflow::OrderFlowSucceeded);
     QVERIFY(!flow.isActive());
 }
 
 void OrderFlowTest::rejectsEventWithoutEdge()
 {
-    app::OrderFlow flow;
-    app::FlowContext ctx;
+    core::orderflow::OrderFlow flow;
+    core::orderflow::FlowContext ctx;
 
-    QCOMPARE(flow.dispatch(app::OrderEvent::ReadyToConfirm, ctx), app::DispatchResult::Rejected);
-    QCOMPARE(flow.state(), app::OrderFlowIdle);
-    QCOMPARE(flow.dispatch(app::OrderEvent::None, ctx), app::DispatchResult::Rejected);
-    QCOMPARE(flow.state(), app::OrderFlowIdle);
+    QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::ReadyToConfirm, ctx), core::orderflow::DispatchResult::Rejected);
+    QCOMPARE(flow.state(), core::orderflow::OrderFlowIdle);
+    QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::None, ctx), core::orderflow::DispatchResult::Rejected);
+    QCOMPARE(flow.state(), core::orderflow::OrderFlowIdle);
 }
 
 void OrderFlowTest::takesBranchOnReadyToConfirm()
 {
-    app::OrderFlow flow;
-    app::FlowContext ctx;
+    core::orderflow::OrderFlow flow;
+    core::orderflow::FlowContext ctx;
 
-    QCOMPARE(flow.dispatch(app::OrderEvent::Begin, ctx), app::DispatchResult::Accepted);
-    QCOMPARE(flow.dispatch(app::OrderEvent::Succeeded, ctx), app::DispatchResult::Accepted);
-    QCOMPARE(flow.dispatch(app::OrderEvent::Succeeded, ctx), app::DispatchResult::Accepted);
-    QCOMPARE(flow.dispatch(app::OrderEvent::Succeeded, ctx), app::DispatchResult::Accepted);
-    QCOMPARE(flow.state(), app::OrderFlowCheckingOrder);
+    QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Begin, ctx), core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Succeeded, ctx), core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Succeeded, ctx), core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Succeeded, ctx), core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(flow.state(), core::orderflow::OrderFlowCheckingOrder);
 
-    QCOMPARE(flow.dispatch(app::OrderEvent::ReadyToConfirm, ctx), app::DispatchResult::Accepted);
-    QCOMPARE(flow.state(), app::OrderFlowConfirming);
+    QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::ReadyToConfirm, ctx), core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(flow.state(), core::orderflow::OrderFlowConfirming);
 }
 
 void OrderFlowTest::actionFailureFallsBackToFailed()
 {
-    app::OrderFlow flow;
-    app::FlowContext ctx;
-    QCOMPARE(flow.dispatch(app::OrderEvent::Begin, ctx), app::DispatchResult::Accepted);
+    core::orderflow::OrderFlow flow;
+    core::orderflow::FlowContext ctx;
+    QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Begin, ctx), core::orderflow::DispatchResult::Accepted);
 
     bool called = false;
-    QVERIFY(flow.setAction(app::OrderFlowCheckingUser, app::OrderFlowSubmitting,
-                           [&called](app::FlowContext &) {
+    QVERIFY(flow.setAction(core::orderflow::OrderFlowCheckingUser, core::orderflow::OrderFlowSubmitting,
+                           [&called](core::orderflow::FlowContext &) {
                                called = true;
                                return false;
                            }));
-    QCOMPARE(flow.dispatch(app::OrderEvent::Succeeded, ctx),
-             app::DispatchResult::ActionFailed);
+    QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Succeeded, ctx),
+             core::orderflow::DispatchResult::ActionFailedTerminated);
     QVERIFY(called);
-    QCOMPARE(flow.state(), app::OrderFlowFailed);
+    QCOMPARE(flow.state(), core::orderflow::OrderFlowFailed);
 }
 
 void OrderFlowTest::actionReadsAndWritesContext()
 {
-    app::OrderFlow flow;
-    app::FlowContext ctx;
+    core::orderflow::OrderFlow flow;
+    core::orderflow::FlowContext ctx;
 
-    QVERIFY(flow.setAction(app::OrderFlowCheckingUser, app::OrderFlowSubmitting,
-                           [](app::FlowContext &context) {
-                               context.setValue(app::flowkeys::kToken,
+    QVERIFY(flow.setAction(core::orderflow::OrderFlowCheckingUser, core::orderflow::OrderFlowSubmitting,
+                           [](core::orderflow::FlowContext &context) {
+                               context.setValue(core::orderflow::flowkeys::kToken,
                                                 QStringLiteral("t-1"));
                                return true;
                            }));
-    QCOMPARE(flow.dispatch(app::OrderEvent::Begin, ctx), app::DispatchResult::Accepted);
-    QCOMPARE(flow.dispatch(app::OrderEvent::Succeeded, ctx), app::DispatchResult::Accepted);
-    QCOMPARE(ctx.value<QString>(app::flowkeys::kToken), QStringLiteral("t-1"));
+    QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Begin, ctx), core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Succeeded, ctx), core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(ctx.value<QString>(core::orderflow::flowkeys::kToken), QStringLiteral("t-1"));
 }
 
 void OrderFlowTest::acceptsCandidateQueuePolling()
 {
-    app::CandidateFlow flow;
-    app::FlowContext ctx;
+    core::orderflow::CandidateFlow flow;
+    core::orderflow::FlowContext ctx;
 
-    QCOMPARE(flow.dispatch(app::CandidateEvent::Begin, ctx), app::DispatchResult::Accepted);
-    QCOMPARE(flow.dispatch(app::CandidateEvent::Succeeded, ctx), app::DispatchResult::Accepted);
-    QCOMPARE(flow.dispatch(app::CandidateEvent::Succeeded, ctx), app::DispatchResult::Accepted);
-    QCOMPARE(flow.dispatch(app::CandidateEvent::Succeeded, ctx), app::DispatchResult::Accepted);
-    QCOMPARE(flow.state(), app::CandidateFlowCheckingQueue);
-    QCOMPARE(flow.dispatch(app::CandidateEvent::DiffDateRequired, ctx), app::DispatchResult::Accepted);
-    QCOMPARE(flow.state(), app::CandidateFlowWaitingDiffDate);
-    QCOMPARE(flow.dispatch(app::CandidateEvent::Succeeded, ctx), app::DispatchResult::Accepted);
-    QCOMPARE(flow.state(), app::CandidateFlowConfirming);
-    QCOMPARE(flow.dispatch(app::CandidateEvent::Succeeded, ctx), app::DispatchResult::Accepted);
-    QCOMPARE(flow.state(), app::CandidateFlowWaitingQueue);
-    QCOMPARE(flow.dispatch(app::CandidateEvent::Completed, ctx), app::DispatchResult::Accepted);
-    QCOMPARE(flow.state(), app::CandidateFlowSucceeded);
+    QCOMPARE(flow.dispatch(core::orderflow::CandidateEvent::Begin, ctx), core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(flow.dispatch(core::orderflow::CandidateEvent::Succeeded, ctx), core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(flow.dispatch(core::orderflow::CandidateEvent::Succeeded, ctx), core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(flow.dispatch(core::orderflow::CandidateEvent::Succeeded, ctx), core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(flow.state(), core::orderflow::CandidateFlowCheckingQueue);
+    QCOMPARE(flow.dispatch(core::orderflow::CandidateEvent::DiffDateRequired, ctx), core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(flow.state(), core::orderflow::CandidateFlowWaitingDiffDate);
+    QCOMPARE(flow.dispatch(core::orderflow::CandidateEvent::Succeeded, ctx), core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(flow.state(), core::orderflow::CandidateFlowConfirming);
+    QCOMPARE(flow.dispatch(core::orderflow::CandidateEvent::Succeeded, ctx), core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(flow.state(), core::orderflow::CandidateFlowWaitingQueue);
+    QCOMPARE(flow.dispatch(core::orderflow::CandidateEvent::Completed, ctx), core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(flow.state(), core::orderflow::CandidateFlowSucceeded);
     QVERIFY(!flow.isActive());
 }
 
 void OrderFlowTest::candidateRetryKeepsWaitingQueue()
 {
-    app::CandidateFlow flow;
-    app::FlowContext ctx;
+    core::orderflow::CandidateFlow flow;
+    core::orderflow::FlowContext ctx;
 
-    QCOMPARE(flow.dispatch(app::CandidateEvent::Begin, ctx), app::DispatchResult::Accepted);
-    QCOMPARE(flow.dispatch(app::CandidateEvent::Succeeded, ctx), app::DispatchResult::Accepted);
-    QCOMPARE(flow.dispatch(app::CandidateEvent::Succeeded, ctx), app::DispatchResult::Accepted);
-    QCOMPARE(flow.dispatch(app::CandidateEvent::Succeeded, ctx), app::DispatchResult::Accepted);
-    QCOMPARE(flow.dispatch(app::CandidateEvent::Succeeded, ctx), app::DispatchResult::Accepted);
-    QCOMPARE(flow.dispatch(app::CandidateEvent::Succeeded, ctx), app::DispatchResult::Accepted);
-    QCOMPARE(flow.state(), app::CandidateFlowWaitingQueue);
+    QCOMPARE(flow.dispatch(core::orderflow::CandidateEvent::Begin, ctx), core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(flow.dispatch(core::orderflow::CandidateEvent::Succeeded, ctx), core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(flow.dispatch(core::orderflow::CandidateEvent::Succeeded, ctx), core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(flow.dispatch(core::orderflow::CandidateEvent::Succeeded, ctx), core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(flow.dispatch(core::orderflow::CandidateEvent::Succeeded, ctx), core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(flow.dispatch(core::orderflow::CandidateEvent::Succeeded, ctx), core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(flow.state(), core::orderflow::CandidateFlowWaitingQueue);
 
     int polls = 0;
-    QVERIFY(flow.setAction(app::CandidateFlowWaitingQueue, app::CandidateFlowWaitingQueue,
-                           [&polls](app::FlowContext &) {
+    QVERIFY(flow.setAction(core::orderflow::CandidateFlowWaitingQueue, core::orderflow::CandidateFlowWaitingQueue,
+                           [&polls](core::orderflow::FlowContext &) {
                                ++polls;
                                return true;
                            }));
-    QCOMPARE(flow.dispatch(app::CandidateEvent::Retry, ctx), app::DispatchResult::Accepted);
-    QCOMPARE(flow.dispatch(app::CandidateEvent::Retry, ctx), app::DispatchResult::Accepted);
+    QCOMPARE(flow.dispatch(core::orderflow::CandidateEvent::Retry, ctx), core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(flow.dispatch(core::orderflow::CandidateEvent::Retry, ctx), core::orderflow::DispatchResult::Accepted);
     QCOMPARE(polls, 2);
-    QCOMPARE(flow.state(), app::CandidateFlowWaitingQueue);
+    QCOMPARE(flow.state(), core::orderflow::CandidateFlowWaitingQueue);
 }
 
 void OrderFlowTest::resetReturnsToIdle()
 {
-    app::OrderFlow flow;
-    app::CandidateFlow candidate;
-    app::FlowContext ctx;
+    core::orderflow::OrderFlow flow;
+    core::orderflow::CandidateFlow candidate;
+    core::orderflow::FlowContext ctx;
 
-    QCOMPARE(flow.dispatch(app::OrderEvent::Begin, ctx), app::DispatchResult::Accepted);
+    QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Begin, ctx), core::orderflow::DispatchResult::Accepted);
     for (int step = 0; step < 7; ++step) {
-        QCOMPARE(flow.dispatch(app::OrderEvent::Succeeded, ctx), app::DispatchResult::Accepted);
+        QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Succeeded, ctx), core::orderflow::DispatchResult::Accepted);
     }
-    QCOMPARE(flow.state(), app::OrderFlowCheckingResult);
-    QCOMPARE(flow.dispatch(app::OrderEvent::Completed, ctx), app::DispatchResult::Accepted);
-    QCOMPARE(flow.state(), app::OrderFlowSucceeded);
+    QCOMPARE(flow.state(), core::orderflow::OrderFlowCheckingResult);
+    QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Completed, ctx), core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(flow.state(), core::orderflow::OrderFlowSucceeded);
     QVERIFY(!flow.isActive());
 
     // 停止任务后复位：终态的 Succeeded 不能自己回到 Idle，必须靠 reset()。
     flow.reset();
-    QCOMPARE(flow.state(), app::OrderFlowIdle);
+    QCOMPARE(flow.state(), core::orderflow::OrderFlowIdle);
     QVERIFY(!flow.isActive());
-    QCOMPARE(flow.dispatch(app::OrderEvent::Begin, ctx), app::DispatchResult::Accepted);
-    QCOMPARE(flow.state(), app::OrderFlowCheckingUser);
+    QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Begin, ctx), core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(flow.state(), core::orderflow::OrderFlowCheckingUser);
 
-    QCOMPARE(candidate.dispatch(app::CandidateEvent::Begin, ctx), app::DispatchResult::Accepted);
+    QCOMPARE(candidate.dispatch(core::orderflow::CandidateEvent::Begin, ctx), core::orderflow::DispatchResult::Accepted);
     candidate.reset();
-    QCOMPARE(candidate.state(), app::CandidateFlowIdle);
+    QCOMPARE(candidate.state(), core::orderflow::CandidateFlowIdle);
 }
 
 void OrderFlowTest::flowContextStoresTypedValues()
 {
-    app::FlowContext ctx;
+    core::orderflow::FlowContext ctx;
     QVERIFY(ctx.sessionId.isEmpty());
-    QVERIFY(ctx.value<QString>(app::flowkeys::kReserveNo).isEmpty());
+    QVERIFY(ctx.value<QString>(core::orderflow::flowkeys::kReserveNo).isEmpty());
     QCOMPARE(ctx.value<int>(QStringLiteral("missing"), 42), 42);
 
     ctx.sessionId = QStringLiteral("s-1");
     ctx.token = QStringLiteral("t-1");
-    ctx.setValue(app::flowkeys::kReserveNo, QStringLiteral("E123"));
-    QCOMPARE(ctx.value<QString>(app::flowkeys::kReserveNo), QStringLiteral("E123"));
+    ctx.setValue(core::orderflow::flowkeys::kReserveNo, QStringLiteral("E123"));
+    QCOMPARE(ctx.value<QString>(core::orderflow::flowkeys::kReserveNo), QStringLiteral("E123"));
 
-    ctx.removeValue(app::flowkeys::kReserveNo);
-    QVERIFY(ctx.value<QString>(app::flowkeys::kReserveNo).isEmpty());
+    ctx.removeValue(core::orderflow::flowkeys::kReserveNo);
+    QVERIFY(ctx.value<QString>(core::orderflow::flowkeys::kReserveNo).isEmpty());
 
     // clear() 只清 values：会话与令牌是这条流程的身份，跨状态必须保留。
     ctx.clear();
@@ -206,113 +206,115 @@ void OrderFlowTest::flowContextStoresTypedValues()
 void OrderFlowTest::setActionGuardAllowsTerminalReentry()
 {
     // Succeeded 没有 Failed 边，但它的入边是“开新一轮”：动作失败时状态留在
-    // Succeeded，调用方拿到 ActionFailed 即可，所以这条边允许挂动作。
-    app::OrderFlow flow;
-    QVERIFY(flow.setAction(app::OrderFlowSucceeded, app::OrderFlowCheckingUser,
-                           [](app::FlowContext &) { return false; }));
+    // Succeeded，返回值必须是 ActionFailedNoTerminalEdge（不能谎称已收尾），
+    // 所以这条边允许挂动作。
+    core::orderflow::OrderFlow flow;
+    QVERIFY(flow.setAction(core::orderflow::OrderFlowSucceeded, core::orderflow::OrderFlowCheckingUser,
+                           [](core::orderflow::FlowContext &) { return false; }));
 
     // 运行期验证同一语义：先把流程推到 Succeeded，再 Begin 一次，
     // 动作失败不推进状态，也不会报成 Accepted。
-    app::FlowContext ctx;
-    QCOMPARE(flow.dispatch(app::OrderEvent::Begin, ctx), app::DispatchResult::Accepted);
+    core::orderflow::FlowContext ctx;
+    QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Begin, ctx), core::orderflow::DispatchResult::Accepted);
     for (int step = 0; step < 7; ++step) {
-        QCOMPARE(flow.dispatch(app::OrderEvent::Succeeded, ctx), app::DispatchResult::Accepted);
+        QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Succeeded, ctx), core::orderflow::DispatchResult::Accepted);
     }
-    QCOMPARE(flow.dispatch(app::OrderEvent::Completed, ctx), app::DispatchResult::Accepted);
-    QCOMPARE(flow.state(), app::OrderFlowSucceeded);
-    QCOMPARE(flow.dispatch(app::OrderEvent::Begin, ctx), app::DispatchResult::ActionFailed);
-    QCOMPARE(flow.state(), app::OrderFlowSucceeded);
+    QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Completed, ctx), core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(flow.state(), core::orderflow::OrderFlowSucceeded);
+    QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Begin, ctx),
+             core::orderflow::DispatchResult::ActionFailedNoTerminalEdge);
+    QCOMPARE(flow.state(), core::orderflow::OrderFlowSucceeded);
 
     // 从 Succeeded 出发的普通边不存在，注册仍然被拒绝。
-    QVERIFY(!flow.setAction(app::OrderFlowSucceeded, app::OrderFlowSubmitting,
-                            [](app::FlowContext &) { return true; }));
+    QVERIFY(!flow.setAction(core::orderflow::OrderFlowSucceeded, core::orderflow::OrderFlowSubmitting,
+                            [](core::orderflow::FlowContext &) { return true; }));
     // 有 err 边的状态仍可正常注册。
-    QVERIFY(flow.setAction(app::OrderFlowIdle, app::OrderFlowCheckingUser,
-                           [](app::FlowContext &) { return true; }));
+    QVERIFY(flow.setAction(core::orderflow::OrderFlowIdle, core::orderflow::OrderFlowCheckingUser,
+                           [](core::orderflow::FlowContext &) { return true; }));
 
-    app::CandidateFlow candidateFlow;
-    QVERIFY(candidateFlow.setAction(app::CandidateFlowSucceeded, app::CandidateFlowCheckingFace,
-                                    [](app::FlowContext &) { return false; }));
+    core::orderflow::CandidateFlow candidateFlow;
+    QVERIFY(candidateFlow.setAction(core::orderflow::CandidateFlowSucceeded, core::orderflow::CandidateFlowCheckingFace,
+                                    [](core::orderflow::FlowContext &) { return false; }));
 }
 
 void OrderFlowTest::dispatchResultDistinguishesRejectionFromActionFailure()
 {
-    app::OrderFlow flow;
-    app::FlowContext ctx;
+    core::orderflow::OrderFlow flow;
+    core::orderflow::FlowContext ctx;
     int terminals = 0;
-    flow.setTerminalHandler([&terminals](app::OrderFlowState) { ++terminals; });
+    flow.setTerminalHandler([&terminals](core::orderflow::OrderFlowState) { ++terminals; });
 
     // 没有这条边：状态不动，终态钩子也不跑。
-    QCOMPARE(flow.dispatch(app::OrderEvent::Completed, ctx), app::DispatchResult::Rejected);
-    QCOMPARE(flow.state(), app::OrderFlowIdle);
+    QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Completed, ctx), core::orderflow::DispatchResult::Rejected);
+    QCOMPARE(flow.state(), core::orderflow::OrderFlowIdle);
     QCOMPARE(terminals, 0);
 
     // 动作失败：状态已经落到 Failed、终态钩子跑过一次，调用方可以据此换提示。
     bool called = false;
-    QVERIFY(flow.setAction(app::OrderFlowIdle, app::OrderFlowCheckingUser,
-                           [&called](app::FlowContext &) {
+    QVERIFY(flow.setAction(core::orderflow::OrderFlowIdle, core::orderflow::OrderFlowCheckingUser,
+                           [&called](core::orderflow::FlowContext &) {
                                called = true;
                                return false;
                            }));
-    QCOMPARE(flow.dispatch(app::OrderEvent::Begin, ctx), app::DispatchResult::ActionFailed);
-    QCOMPARE(flow.state(), app::OrderFlowFailed);
+    QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Begin, ctx), core::orderflow::DispatchResult::ActionFailedTerminated);
+    QCOMPARE(flow.state(), core::orderflow::OrderFlowFailed);
     QCOMPARE(terminals, 1);
     QVERIFY(called);
 }
 
 void OrderFlowTest::terminalHandlerRunsOncePerFailure()
 {
-    app::OrderFlow flow;
-    app::FlowContext ctx;
-    QList<app::OrderFlowState> terminals;
-    flow.setTerminalHandler([&terminals](app::OrderFlowState state) { terminals.append(state); });
+    core::orderflow::OrderFlow flow;
+    core::orderflow::FlowContext ctx;
+    QList<core::orderflow::OrderFlowState> terminals;
+    flow.setTerminalHandler([&terminals](core::orderflow::OrderFlowState state) { terminals.append(state); });
 
-    QCOMPARE(flow.dispatch(app::OrderEvent::Begin, ctx), app::DispatchResult::Accepted);
-    QCOMPARE(flow.state(), app::OrderFlowCheckingUser);
-    QCOMPARE(flow.dispatch(app::OrderEvent::Failed, ctx), app::DispatchResult::Accepted);
-    QCOMPARE(flow.state(), app::OrderFlowFailed);
-    QCOMPARE(terminals, QList<app::OrderFlowState>{app::OrderFlowFailed});
+    QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Begin, ctx), core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(flow.state(), core::orderflow::OrderFlowCheckingUser);
+    QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Failed, ctx), core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(flow.state(), core::orderflow::OrderFlowFailed);
+    QCOMPARE(terminals, QList<core::orderflow::OrderFlowState>{core::orderflow::OrderFlowFailed});
 
     // 失败后迟到的回调再发 Failed 不应重复清理（否则统计会翻倍）。
     // 终态没有 Failed 出边，dispatch 返回 Rejected 而不是 Accepted。
-    QCOMPARE(flow.dispatch(app::OrderEvent::Failed, ctx), app::DispatchResult::Rejected);
+    QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Failed, ctx), core::orderflow::DispatchResult::Rejected);
     QCOMPARE(terminals.size(), 1);
 
     // 新的一轮失败要再清理一次。
-    QCOMPARE(flow.dispatch(app::OrderEvent::Begin, ctx), app::DispatchResult::Accepted);
-    QCOMPARE(flow.dispatch(app::OrderEvent::Failed, ctx), app::DispatchResult::Accepted);
+    QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Begin, ctx), core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Failed, ctx), core::orderflow::DispatchResult::Accepted);
     QCOMPARE(terminals.size(), 2);
 }
 
 void OrderFlowTest::terminalHandlerCoversCancel()
 {
-    app::CandidateFlow flow;
-    app::FlowContext ctx;
-    QList<app::CandidateFlowState> terminals;
+    core::orderflow::CandidateFlow flow;
+    core::orderflow::FlowContext ctx;
+    QList<core::orderflow::CandidateFlowState> terminals;
     flow.setTerminalHandler(
-        [&terminals](app::CandidateFlowState state) { terminals.append(state); });
+        [&terminals](core::orderflow::CandidateFlowState state) { terminals.append(state); });
 
-    QCOMPARE(flow.dispatch(app::CandidateEvent::Begin, ctx), app::DispatchResult::Accepted);
-    QCOMPARE(flow.dispatch(app::CandidateEvent::Cancelled, ctx), app::DispatchResult::Accepted);
-    QCOMPARE(flow.state(), app::CandidateFlowCancelled);
-    QCOMPARE(terminals, QList<app::CandidateFlowState>{app::CandidateFlowCancelled});
+    QCOMPARE(flow.dispatch(core::orderflow::CandidateEvent::Begin, ctx), core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(flow.dispatch(core::orderflow::CandidateEvent::Cancelled, ctx), core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(flow.state(), core::orderflow::CandidateFlowCancelled);
+    QCOMPARE(terminals, QList<core::orderflow::CandidateFlowState>{core::orderflow::CandidateFlowCancelled});
 
     // 取消之后到达的失败事件不再清理。
-    QCOMPARE(flow.dispatch(app::CandidateEvent::Failed, ctx), app::DispatchResult::Rejected);
+    QCOMPARE(flow.dispatch(core::orderflow::CandidateEvent::Failed, ctx), core::orderflow::DispatchResult::Rejected);
     QCOMPARE(terminals.size(), 1);
 
     // 成功的终态不触发清理钩子。
-    app::OrderFlow order;
-    QList<app::OrderFlowState> orderTerminals;
-    order.setTerminalHandler([&orderTerminals](app::OrderFlowState state) {
+    core::orderflow::OrderFlow order;
+    QList<core::orderflow::OrderFlowState> orderTerminals;
+    order.setTerminalHandler([&orderTerminals](core::orderflow::OrderFlowState state) {
         orderTerminals.append(state);
     });
-    QCOMPARE(order.dispatch(app::OrderEvent::Begin, ctx), app::DispatchResult::Accepted);
+    QCOMPARE(order.dispatch(core::orderflow::OrderEvent::Begin, ctx), core::orderflow::DispatchResult::Accepted);
     for (int step = 0; step < 7; ++step) {
-        QCOMPARE(order.dispatch(app::OrderEvent::Succeeded, ctx), app::DispatchResult::Accepted);
+        QCOMPARE(order.dispatch(core::orderflow::OrderEvent::Succeeded, ctx), core::orderflow::DispatchResult::Accepted);
     }
-    QCOMPARE(order.dispatch(app::OrderEvent::Completed, ctx), app::DispatchResult::Accepted);
-    QCOMPARE(order.state(), app::OrderFlowSucceeded);
+    QCOMPARE(order.dispatch(core::orderflow::OrderEvent::Completed, ctx), core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(order.state(), core::orderflow::OrderFlowSucceeded);
     QVERIFY(orderTerminals.isEmpty());
 }
 

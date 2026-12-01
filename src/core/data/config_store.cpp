@@ -2,6 +2,7 @@
 
 #include <QDebug>
 
+#include "core/data/appconfig.h"
 #include "core/data/config_keys.h"
 #include "core/domain/literals.h"
 
@@ -117,6 +118,9 @@ void ConfigStore::setValue(const QString &key, const QVariant &value)
         return;
     }
     m_settings.setValue(key, coerced);
+    // 让内存活配置立刻跟上：写入只经过这里，界面就不再需要双写。
+    m_settings.sync();
+    AppConfig::notifyStoreWrite();
 }
 
 bool ConfigStore::contains(const QString &key) const

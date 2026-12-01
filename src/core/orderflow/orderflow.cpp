@@ -2,7 +2,7 @@
 
 #include <QDebug>
 
-namespace app {
+namespace core::orderflow {
 
 OrderFlow::OrderFlow()
 {
@@ -106,11 +106,11 @@ DispatchResult OrderFlow::enter(OrderFlowState from, OrderFlowState to,
                 // Succeeded 这类状态没有 Failed 边，动作失败只能报告给调用方，状态不变。
                 qWarning() << "Order flow action failed but state has no Failed edge"
                            << static_cast<int>(from);
-                return DispatchResult::ActionFailed;
+                return DispatchResult::ActionFailedNoTerminalEdge;
             }
             currentState = failed;
             notifyTerminal(from, failed);
-            return DispatchResult::ActionFailed;
+            return DispatchResult::ActionFailedTerminated;
         }
     }
     currentState = to;
@@ -161,9 +161,9 @@ bool OrderFlow::setAction(OrderFlowState from, OrderFlowState to, const Action &
         return false;
     }
     // 动作失败要能落到 Failed；Succeeded 这类没有 Failed 边的状态只允许挂不会失败的动作，
-    // 否则运行期会出现「报了 ActionFailed 但状态原地不动」的假象。
+    // 否则运行期会出现「报了动作失败但状态原地不动」的假象。
     // 例外：Succeeded 的入边是“开新一轮”，动作失败时留在 Succeeded，
-    // 调用方拿到 ActionFailed 即可，不能让这条边因为护栏而丢掉动作。
+    // 调用方拿到 ActionFailedNoTerminalEdge 即可，不能让这条边因为护栏而丢掉动作。
     const bool isReentryFromSucceeded =
         from == OrderFlowSucceeded && to == OrderFlowCheckingUser;
     if (!isReentryFromSucceeded && from != OrderFlowFailed && from != OrderFlowCancelled &&
@@ -293,11 +293,11 @@ DispatchResult CandidateFlow::enter(CandidateFlowState from, CandidateFlowState 
             if (failed == from) {
                 qWarning() << "Candidate flow action failed but state has no Failed edge"
                            << static_cast<int>(from);
-                return DispatchResult::ActionFailed;
+                return DispatchResult::ActionFailedNoTerminalEdge;
             }
             currentState = failed;
             notifyTerminal(from, failed);
-            return DispatchResult::ActionFailed;
+            return DispatchResult::ActionFailedTerminated;
         }
     }
     currentState = to;
@@ -369,4 +369,4 @@ bool CandidateFlow::isActive() const
            state != CandidateFlowFailed && state != CandidateFlowCancelled;
 }
 
-} // namespace app
+} // namespace core::orderflow

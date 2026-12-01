@@ -15,7 +15,7 @@
 #include <algorithm>
 #include <climits>
 
-using namespace app;
+using namespace core::orderflow;
 
 void OrderFlowImpl::queryDiffDateTicket(const QString &date)
 {
@@ -391,7 +391,7 @@ void OrderFlowImpl::handleWaitTimeout()
     SessionData *sd = &this->sessionData;
 
     if (orderWaitTime == -1 || orderWaitTime == -100) {
-        applyOrderEvent(app::OrderEvent::Succeeded);
+        applyOrderEvent(core::orderflow::OrderEvent::Succeeded);
     } else if (orderWaitTime == -2){
         //int errorCode = waitOrderInfo[_("errorCode")].toInt();
         QString msg = waitOrderInfo[_("msg")].toString();
@@ -402,13 +402,13 @@ void OrderFlowImpl::handleWaitTimeout()
         mayFrozenCurrentTrain(_("无法提交订单，把%1加入冻结列表%2秒")
                                   .arg(sd->submitTicketInfo.trainCode)
                                   .arg(config()->grabSetting.frozenSeconds));
-        applyOrderEvent(app::OrderEvent::Failed);
+        applyOrderEvent(core::orderflow::OrderEvent::Failed);
     } else if (orderWaitTime == -3) {
         owner.logMessage(_("哎呀,订票失败! 订单已撤销"));
         mayFrozenCurrentTrain(_("无法提交订单，把%1加入冻结列表%2秒")
                                   .arg(sd->submitTicketInfo.trainCode)
                                   .arg(config()->grabSetting.frozenSeconds));
-        applyOrderEvent(app::OrderEvent::Failed);
+        applyOrderEvent(core::orderflow::OrderEvent::Failed);
     } else {
         // Redirect to BASEURL PUBLICNAME "view/train_order.html?type=1&random=" + new Date().getTime()
     }

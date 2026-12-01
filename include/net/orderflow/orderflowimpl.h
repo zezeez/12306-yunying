@@ -37,8 +37,8 @@ public:
     // 已勾选的乘车人名：乘车人列表回调要靠它把「已选/未选」分组。
     QStringList grabSelectionNames() const { return grabSelection.passengerNames; }
 
-    app::OrderFlowState orderState() const override { return orderFlow.state(); }
-    app::CandidateFlowState candidateState() const override { return candidateFlow.state(); }
+    core::orderflow::OrderFlowState orderState() const override { return orderFlow.state(); }
+    core::orderflow::CandidateFlowState candidateState() const override { return candidateFlow.state(); }
     bool isBusy() const override { return orderFlow.isActive() || candidateFlow.isActive(); }
 
     // 每次开始新一轮任务前把两个状态机拉回 Idle：上一轮的 Succeeded/Failed
@@ -59,41 +59,41 @@ private:
     void stopAndDeleteCandidateTimer();
     // 状态推进的唯一出口：dispatch 的返回值在这里被消费（见 reportDispatchResult），
     // 调用方不需要（也不应该）再各自判断 DispatchResult。
-    app::DispatchResult applyOrderEvent(app::OrderEvent event);
-    app::DispatchResult applyCandidateEvent(app::CandidateEvent event);
+    core::orderflow::DispatchResult applyOrderEvent(core::orderflow::OrderEvent event);
+    core::orderflow::DispatchResult applyCandidateEvent(core::orderflow::CandidateEvent event);
     void reportDispatchResult(const QString &domain, int event, bool isNone,
-                              app::DispatchResult result);
-    bool isOrderFlow(app::OrderFlowState state) const;
-    bool isCandidateFlow(app::CandidateFlowState state) const;
+                              core::orderflow::DispatchResult result);
+    bool isOrderFlow(core::orderflow::OrderFlowState state) const;
+    bool isCandidateFlow(core::orderflow::CandidateFlowState state) const;
     void queryDiffDateTicket(const QString &date);
     void queryDiffDateTicketReply(QNetworkReply *reply, const QString &date);
-    app::CandidateEvent processDiffDateTicketReply(QNetworkReply *reply, const QString &date);
+    core::orderflow::CandidateEvent processDiffDateTicketReply(QNetworkReply *reply, const QString &date);
     bool requestCheckUser();
     void checkUserReply(QNetworkReply *reply);
-    app::OrderEvent processCheckUserReply(QNetworkReply *reply);
+    core::orderflow::OrderEvent processCheckUserReply(QNetworkReply *reply);
     bool initDc();
     void initDcReply(QNetworkReply *reply);
-    app::OrderEvent processInitDcReply(QNetworkReply *reply);
+    core::orderflow::OrderEvent processInitDcReply(QNetworkReply *reply);
     // 终态清理钩子：状态机进入 Failed/Cancelled 时统一调用，
     // 各 reply 处理函数不再自己清理。
-    void onOrderFlowTerminal(app::OrderFlowState state);
+    void onOrderFlowTerminal(core::orderflow::OrderFlowState state);
     bool submitOrderRequest();
     void submitOrderRequestReply(QNetworkReply *reply);
-    app::OrderEvent processSubmitOrderRequestReply(QNetworkReply *reply);
+    core::orderflow::OrderEvent processSubmitOrderRequestReply(QNetworkReply *reply);
     bool checkOrderInfo();
     void checkOrderInfoReply(QNetworkReply *reply);
-    app::OrderEvent processCheckOrderInfoReply(QNetworkReply *reply);
+    core::orderflow::OrderEvent processCheckOrderInfoReply(QNetworkReply *reply);
     bool getQueueCount();
     void getQueueCountReply(QNetworkReply *reply);
-    app::OrderEvent processGetQueueCountReply(QNetworkReply *reply);
+    core::orderflow::OrderEvent processGetQueueCountReply(QNetworkReply *reply);
     QString getCommitSeatStr();
     QString getCommitBedStr();
     bool confirmSingle();
     void confirmSingleReply(QNetworkReply *reply);
-    app::OrderEvent processConfirmSingleReply(QNetworkReply *reply);
+    core::orderflow::OrderEvent processConfirmSingleReply(QNetworkReply *reply);
     bool confirmSingleForQueue();
     void confirmSingleForQueueReply(QNetworkReply *reply);
-    app::OrderEvent processConfirmSingleForQueueReply(QNetworkReply *reply);
+    core::orderflow::OrderEvent processConfirmSingleForQueueReply(QNetworkReply *reply);
     bool startOrderWaitingQueue();
     void displayWaitTime();
     void queryOderWaitTime();
@@ -101,31 +101,31 @@ private:
     void handleWaitTimeout();
     bool requestOrderResult();
     void resultOrderForDcQueueReply(QNetworkReply *reply);
-    app::OrderEvent processResultOrderForDcQueueReply(QNetworkReply *reply);
+    core::orderflow::OrderEvent processResultOrderForDcQueueReply(QNetworkReply *reply);
     void mayFrozenCurrentTrain(const QString &dispMsg);
     bool completeOrderSuccess();
     void showCandidateWarn(const QString &face_check_code, bool is_show_qrcode);
-    void onCandidateFlowTerminal(app::CandidateFlowState state);
+    void onCandidateFlowTerminal(core::orderflow::CandidateFlowState state);
     bool chechFace();
     void checkFaceReply(QNetworkReply *reply);
-    app::CandidateEvent processCheckFaceReply(QNetworkReply *reply);
+    core::orderflow::CandidateEvent processCheckFaceReply(QNetworkReply *reply);
     bool submitCandidateOrderRequest();
     void submitCandidateOrderRequestReply(QNetworkReply *reply);
-    app::CandidateEvent processSubmitCandidateOrderRequestReply(QNetworkReply *reply);
+    core::orderflow::CandidateEvent processSubmitCandidateOrderRequestReply(QNetworkReply *reply);
     bool passengerInitApi();
     void passengerInitApiReply(QNetworkReply *reply);
-    app::CandidateEvent processPassengerInitApiReply(QNetworkReply *reply);
+    core::orderflow::CandidateEvent processPassengerInitApiReply(QNetworkReply *reply);
     bool getCandidateQueueNum();
     void getCandidateQueueNumReply(QNetworkReply *reply);
-    app::CandidateEvent processGetCandidateQueueNumReply(QNetworkReply *reply);
+    core::orderflow::CandidateEvent processGetCandidateQueueNumReply(QNetworkReply *reply);
     bool startCandidateDiffDateQueries();
     QString generateCandidateTicketInfo();
     bool confirmHB();
     void confirmHBReply(QNetworkReply *reply);
-    app::CandidateEvent processConfirmHBReply(QNetworkReply *reply);
+    core::orderflow::CandidateEvent processConfirmHBReply(QNetworkReply *reply);
     bool requestCandidateQueue();
     void candidateQueryQueueReply(QNetworkReply *reply);
-    app::CandidateEvent processCandidateQueryQueueReply(QNetworkReply *reply);
+    core::orderflow::CandidateEvent processCandidateQueryQueueReply(QNetworkReply *reply);
     void sendMail();
     void sendCandidateMail();
     bool completeExistingCandidateSuccess();
@@ -146,8 +146,8 @@ private:
     QString &queryLeftTicketUrl;
     // 以下状态由本对象自持。原先它们全是 NetHelper 的成员，构造时按引用借过来，
     // 结果是「谁初始化、谁清理」只能靠约定；现在生命周期跟着流程实现走。
-    app::OrderFlow orderFlow;
-    app::CandidateFlow candidateFlow;
+    core::orderflow::OrderFlow orderFlow;
+    core::orderflow::CandidateFlow candidateFlow;
     GrabSelection grabSelection;
     QStringList pendingCandidateDates;
     QTimer *queryOrderTimer = nullptr;
@@ -162,8 +162,8 @@ private:
     bool canChooseBeds = false;
     bool isCanChooseMid = false;
     // 一次流程的数据都放在上下文里，按 sessionId/token 索引，动作之间不再用成员传值。
-    app::FlowContext orderContext;
-    app::FlowContext candidateContext;
+    core::orderflow::FlowContext orderContext;
+    core::orderflow::FlowContext candidateContext;
 };
 
 #endif // NET_ORDERFLOW_ORDERFLOWIMPL_H

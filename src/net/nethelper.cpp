@@ -10,7 +10,7 @@
 #include <QTimer>
 #include <QThread>
 
-using namespace app;
+using namespace core::orderflow;
 
 IOrderFlowService *NetHelper::orderFlowService() const
 {
@@ -84,9 +84,42 @@ core::LogBus *NetHelper::logBus()
 
 
 
+void NetHelper::shutdown()
+{
+    if (m_shutdown) {
+        return;
+    }
+    m_shutdown = true;
+
+    // 1) 先停外部驱动源：保活定时器、中间站定时器。
+    if (keepLoginTimer) {
+        keepLoginTimer->stop();
+    }
+    midTrain.stop();
+
+    // 2) 取消在途请求：之后的 finished 不会再回调协议对象。
+    http_.abortAll();
+
+    // 3) 再按“消费者 → 生产者”的顺序销毁协议对象。
+    //    这里显式 delete 而不是依赖 QObject 父子析构：父子析构发生在
+    //    http_ 之后，lambda 捕获的 this 已经是悬空的。
+    delete queryTicketImpl;
+    queryTicketImpl = nullptr;
+    delete orderFlowImpl;
+    orderFlowImpl = nullptr;
+    delete loginClient;
+    loginClient = nullptr;
+    delete payClient;
+    payClient = nullptr;
+    delete supportClient;
+    supportClient = nullptr;
+    delete events_;
+    events_ = nullptr;
+    delete keepLoginTimer;
+    keepLoginTimer = nullptr;
+}
+
 NetHelper::~NetHelper()
 {
-    delete queryTicketImpl;
-    delete orderFlowImpl;
-    delete keepLoginTimer;
+    shutdown();
 }

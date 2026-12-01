@@ -8,9 +8,10 @@
 
 #include <QDebug>
 #include <QDomDocument>
+#include <QNetworkReply>
 #include <QTemporaryFile>
 
-using namespace app;
+using namespace core::orderflow;
 
 PayClient::PayClient(NetHelper &owner)
     : IPayService(&owner), owner(owner)
@@ -29,11 +30,19 @@ void PayClient::getMyPublicIp()
 
 void PayClient::getMyPublicIpReply(QNetworkReply *reply)
 {
-    QVariantMap varMap;
-    if (owner.http().replyIsOk(reply, varMap) < 0) {
-        publicIp = varMap[_("data")].toString();
+    // ifconfig.me 返回的是 text/plain，不是 JSON：不能走 replyIsOk()
+    // （它会把非 JSON 响应当成错误，又把 body 塞进 varMap["data"]），
+    // 否则网络失败时会把上一次取到的公网 IP 覆盖成空串。
+    if (reply->error() != QNetworkReply::NoError) {
+        qWarning() << "get public ip failed:" << reply->errorString();
+        return;
     }
-
+    const QString ip = QString::fromUtf8(reply->readAll()).trimmed();
+    if (ip.isEmpty()) {
+        qWarning() << "get public ip failed: empty body";
+        return;
+    }
+    publicIp = ip;
     qDebug() << "public ip: " << publicIp;
 }
 
@@ -134,8 +143,11 @@ void PayClient::payOrderInitReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
     if (owner.http().replyIsOk(reply, varMap) < 0) {
-        //QByteArray b = varMap[_("data")].toByteArray();
-        //qDebug() << QString::fromUtf8(b);
+        // 支付初始化失败就不要再往下走：继续调用会让后续步骤拿到空 token，
+        // 表现为“支付静默失败”。
+        owner.logMessage(_("支付初始化失败，已停止本次支付流程。"));
+        handlePayError();
+        return;
     }
     getMyPublicIp();
     payCheckNew();
@@ -210,8 +222,9 @@ void PayClient::payGatewayReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
     if (owner.http().replyIsOk(reply, varMap) < 0) {
-        //QByteArray b = varMap[_("data")].toByteArray();
-        //qDebug() << QString::fromUtf8(b);
+        owner.logMessage(_("支付网关返回异常，已停止本次支付流程。"));
+        handlePayError();
+        return;
     }
 
     payWebBusiness();

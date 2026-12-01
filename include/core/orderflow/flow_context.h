@@ -1,10 +1,14 @@
 #ifndef CORE_ORDERFLOW_FLOW_CONTEXT_H
 #define CORE_ORDERFLOW_FLOW_CONTEXT_H
 
+#include "core/data/configdata.h"
+
+#include <memory>
+
 #include <QString>
 #include <QVariantMap>
 
-namespace app {
+namespace core::orderflow {
 
 // values 里用到的键。集中定义后，拼错键名会在编译期报错，
 // 而不是运行时静默取到默认构造的 QVariant（比如空 reserve_no 请求）。
@@ -25,6 +29,10 @@ struct FlowContext {
     QString sessionId;
     QString token;
     QVariantMap values;
+    // 流程开始那一刻冻结的配置快照。同一轮流程内的所有步骤都读这一份，
+    // 用户在流程中途改设置不会让「前半段按旧配置、后半段按新配置」。
+    // 为空表示流程还没开始（或没有快照可用），此时才回落到实时配置。
+    std::shared_ptr<const ConfigData> config;
 
     template <typename T>
     T value(const QString &key, const T &fallback = T()) const
@@ -46,9 +54,10 @@ struct FlowContext {
     void clear()
     {
         values.clear();
+        config.reset();
     }
 };
 
-} // namespace app
+} // namespace core::orderflow
 
 #endif // CORE_ORDERFLOW_FLOW_CONTEXT_H
