@@ -1,6 +1,5 @@
 #include "net/httptransport.h"
 #include "core/net/http_reply.h"
-#include "net/nethelper.h"
 #include "core/domain/literals.h"
 #include "12306.h"
 #include <QDebug>
@@ -17,11 +16,13 @@ constexpr QNetworkRequest::Attribute kRedirectCountAttr =
     static_cast<QNetworkRequest::Attribute>(QNetworkRequest::User + 1);
 }
 
-HttpTransport::HttpTransport(NetHelper &owner) : owner(owner)
+HttpTransport::HttpTransport(NetEvents &events, core::LogBus &log)
+    : net::EventClient(events, log)
 {
     refererUrl.setUrl(_("https://kyfw.12306.cn/otn/resources/login.html"));
     rttDelayTimer = new QTimer;
-    QObject::connect(rttDelayTimer, &QTimer::timeout, &owner, [this, &owner]() {
+    // 定时器挂在事件总线上（它本来就是网络线程里的 QObject），不依赖组合根对象当上下文。
+    QObject::connect(rttDelayTimer, &QTimer::timeout, &events, [this]() {
         if (rttSamples.isEmpty()) {
             return;
         }
@@ -30,7 +31,7 @@ HttpTransport::HttpTransport(NetHelper &owner) : owner(owner)
             total += d;
         }
         total /= rttSamples.size();
-        owner.events()->delayUpdated(total);
+        this->events().delayUpdated(total);
         rttSamples.clear();
     });
     rttDelayTimer->setInterval(30 * 60 * 1000);
@@ -290,7 +291,7 @@ int HttpTransport::caculateRTTDelay(QNetworkReply *reply, enum QNetworkReply::Ne
         return -1;
     }
     if (errorNo != QNetworkReply::NoError) {
-        owner.events()->networkQualityUpdated(-1);
+        events().networkQualityUpdated(-1);
         //rttSamples.clear();
         return -1;
     }
@@ -298,7 +299,7 @@ int HttpTransport::caculateRTTDelay(QNetworkReply *reply, enum QNetworkReply::Ne
         QDateTime time = QDateTime::currentDateTime();
         int rttDelay = time.toMSecsSinceEpoch() - sample;
         rttSamples.append(rttDelay);
-        owner.events()->networkQualityUpdated(rttDelay);
+        events().networkQualityUpdated(rttDelay);
         return rttDelay;
     }
     /*int size = rttSamples.size();
@@ -314,10 +315,10 @@ int HttpTransport::caculateRTTDelay(QNetworkReply *reply, enum QNetworkReply::Ne
         }
         rttDelay /= caculSize;
         rttDelay >>= 1;
-        owner.events()->networkQualityUpdated(rttDelay);
+        events().networkQualityUpdated(rttDelay);
         rttSamples.clear();
     }*/
-    //owner.events()->networkQualityUpdated(rttDelay);
+    //events().networkQualityUpdated(rttDelay);
     return 0;
 }
 
@@ -326,11 +327,11 @@ int HttpTransport::checkReplyOk(QNetworkReply *reply)
     enum QNetworkReply::NetworkError errorNo = reply->error();
 
     if (errorNo != QNetworkReply::NoError) {
-        owner.logMessage(QStringLiteral("%1: 请求响应异常，错误号：%2，错误详情：%3")
+        logMessage(QStringLiteral("%1: 请求响应异常，错误号：%2，错误详情：%3")
                             .arg(reply->request().url().url()).arg(errorNo).arg(reply->errorString()));
         if (core::isRetryableTransportError(int(errorNo))) {
-            owner.logMessage(_("网络异常，请检查网络连接！"));
-            owner.netStatInc(ENETERR);
+            logMessage(_("网络异常，请检查网络连接！"));
+            netStatInc(ENETERR);
         }
         caculateRTTDelay(reply, errorNo);
         qDebug() << QStringLiteral("%1: 请求响应异常，错误号：%2，错误详情：%3")
@@ -351,10 +352,10 @@ int HttpTransport::checkReplyOk(QNetworkReply *reply)
         const int redirectCount = reply->request().attribute(kRedirectCountAttr).toInt();
         const QUrl url = core::resolveRedirectUrl(reply->request().url(), redirectionTargetUrl);
         if (redirectCount >= kMaxRedirects || url.isEmpty()) {
-            owner.logMessage(_("重定向次数过多或缺少跳转地址，已放弃请求：%1").arg(reply->request().url().url()));
+            logMessage(_("重定向次数过多或缺少跳转地址，已放弃请求：%1").arg(reply->request().url().url()));
             qWarning() << "redirect abandoned" << core::replyKindName(core::ReplyKind::RedirectLimit)
                        << redirectionTargetUrl;
-            owner.netStatInc(EBADREPLY);
+            netStatInc(EBADREPLY);
             return -1;
         }
         // 用发起时的原始方法重放：POST 的 body 必须原样带走，
@@ -368,9 +369,9 @@ int HttpTransport::checkReplyOk(QNetworkReply *reply)
         // 这是“传输层已接管”而非“业务失败”，调用方会再收到一次最终响应。
         return -1;
     } else if (statusCodeInt != 200) {
-        owner.logMessage(QStringLiteral("请求(%1)服务器HTTP状态码返回错误(%2)").arg(reply->request().url().url()).arg(statusCodeInt));
+        logMessage(QStringLiteral("请求(%1)服务器HTTP状态码返回错误(%2)").arg(reply->request().url().url()).arg(statusCodeInt));
         qDebug() << QStringLiteral("请求(%1)服务器HTTP状态码返回错误(%2)").arg(reply->request().url().url()).arg(statusCodeInt);
-        owner.netStatInc(EBADREPLY);
+        netStatInc(EBADREPLY);
         return -1;
     }
 
@@ -391,24 +392,24 @@ int HttpTransport::replyIsOk(QNetworkReply *reply, QVariantMap &varMap)
     if (core::isJsonContentType(contentType)) {
         jsonDoc = QJsonDocument::fromJson(content, &error);
         if (error.error != QJsonParseError::NoError || jsonDoc.isNull()) {
-            owner.logMessage(QStringLiteral("服务器返回数据JSON解析错误，错误位置：%1，错误码：%2，错误描述：%3")
+            logMessage(QStringLiteral("服务器返回数据JSON解析错误，错误位置：%1，错误码：%2，错误描述：%3")
                                 .arg(error.offset).arg(error.error).arg(error.errorString()));
             // 响应体里可能带 passenger_id_no 这类证件号，只记长度，不落原文。
             qDebug() << QStringLiteral("JSON 解析失败的响应体 %1 字节，已省略")
                             .arg(content.size());
-            owner.netStatInc(EBADREPLY);
+            netStatInc(EBADREPLY);
             return -1;
         }
     } else {
-        //owner.logMessage(QStringLiteral("服务器返回错误"));
+        //logMessage(QStringLiteral("服务器返回错误"));
         varMap.insert(_("data"), content);
         varMap.insert(_("Content-Type"), contentType);
         QString s = QString::fromUtf8(content);
         if (s.contains(_("网络可能存在问题，请您重试一下"))) {
-            owner.logMessage(_("%1: 12306响应异常，可能此设备已暂时被限制访问").arg(reply->request().url().url()));
+            logMessage(_("%1: 12306响应异常，可能此设备已暂时被限制访问").arg(reply->request().url().url()));
             qDebug() << _("%1: 12306响应异常，可能此设备已暂时被限制访问").arg(reply->request().url().url());
         }
-        owner.netStatInc(EBADREPLY);
+        netStatInc(EBADREPLY);
         return -1;
     }
 

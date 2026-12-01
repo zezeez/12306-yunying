@@ -5,7 +5,9 @@
 #include <QString>
 
 class ConfigData;
-class NetHelper;
+namespace net { class NetworkExecutor; }
+class ILoginService;
+class IOrderFlowService;
 class QTimer;
 class QWidget;
 class SettingDialog;
@@ -22,7 +24,7 @@ class GrabController : public QObject
 {
     Q_OBJECT
 public:
-    GrabController(NetHelper *net, ConfigData *config, SelectionModel *selection,
+    GrabController(net::NetworkExecutor *executor, ILoginService *login, IOrderFlowService *orderFlow, ConfigData *config, SelectionModel *selection,
                    SettingDialog *settings, QWidget *dialogParent,
                    QObject *parent = nullptr);
 
@@ -54,7 +56,11 @@ private:
     void scheduleMaintenanceGuard();
     QString grabPromptHtml() const;
 
-    NetHelper *m_net = nullptr;
+    net::NetworkExecutor *m_executor = nullptr;
+
+    ILoginService *m_login = nullptr;
+
+    IOrderFlowService *m_orderFlow = nullptr;
     ConfigData *m_config = nullptr;
     SelectionModel *m_selection = nullptr;
     SettingDialog *m_settings = nullptr;

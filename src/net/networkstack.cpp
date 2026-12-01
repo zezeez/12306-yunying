@@ -1,0 +1,188 @@
+#include "net/networkstack.h"
+
+#include "net/httptransport.h"
+#include "net/iloginservice.h"
+#include "net/ipayservice.h"
+#include "net/iqueryservice.h"
+#include "net/isupportservice.h"
+#include "net/loginclient.h"
+#include "net/midstation.h"
+#include "net/networkexecutor.h"
+#include "net/queryprotocolstate.h"
+#include "net/netevents.h"
+#include "net/orderflow/orderflowimpl.h"
+#include "net/payclient.h"
+#include "net/query/queryticket.h"
+#include "net/supportclient.h"
+#include "net/tempfileregistry.h"
+
+#include "core/data/sessiondata.h"
+#include "core/domain/literals.h"
+#include "core/log/log_bus.h"
+#include "12306.h"
+
+#include <QDebug>
+#include <QThread>
+
+namespace net {
+
+NetworkStack::NetworkStack(core::LogBus &logBus, QObject *parent)
+    : QObject(parent)
+    , m_logBus(logBus)
+{
+    // 构造顺序即依赖顺序：状态 → 传输 → 查票 → 支撑 → 支付 → 登录 → 订单流。
+    // OrderFlowImpl 依赖 login/query/pay 三个接口，所以必须最后建。
+    m_executor.reset(new NetworkExecutor(this));
+    m_state.reset(new QueryProtocolState(_(QUERYTICKETBASEURL)));
+    m_session.reset(new SessionData);
+    m_tempFiles.reset(new TempFileRegistry);
+    m_events = new NetEvents(this);
+
+    m_http.reset(new HttpTransport(*m_events, m_logBus));
+
+    // 查票域需要两个兄弟域的动作，用回调注入而不是反向指针：
+    // 「拉车站名文件」属于支撑域，「取当前选中的乘车人姓名」属于订单流的选择快照。
+    m_query.reset(new QueryTicket(
+        *m_http, *m_events, m_logBus, *m_session, *m_state,
+        [this]() {
+            if (m_support) {
+                m_support->getStationNameTxt();
+            }
+        },
+        [this]() -> QStringList {
+            return m_orderFlow ? m_orderFlow->grabSelectionNames() : QStringList();
+        }));
+
+    m_support.reset(new SupportClient(*m_http, *m_events, m_logBus, *m_session));
+    m_pay.reset(new PayClient(*m_http, *m_events, m_logBus, *m_session, *m_tempFiles));
+    m_login.reset(new LoginClient(*m_http, *m_events, m_logBus, *m_session, *m_state));
+    m_orderFlow.reset(new OrderFlowImpl(*m_http, *m_events, m_logBus, *m_session, *m_state,
+                                        *m_login, *m_query, *m_pay));
+    m_midTrain.reset(new MidTrainQuery(*m_http, *m_events, m_logBus, *m_session, *m_state));
+
+    // 经停查询的执行者就位后再把入口交给查票域。
+    m_query->setMidStationRestarter([this](const QList<QString> &selectedTrainList,
+                                           const QMap<QString, QString> &trainNoMap,
+                                           const QList<QString> &selectedSeatType,
+                                           int passengerCount) {
+        restartMidStationQuery(selectedTrainList, trainNoMap, selectedSeatType, passengerCount);
+    });
+
+    connect(&m_state->frozenTrain, &FrozenTrain::frozenChanged, m_events, &NetEvents::frozenTrainChanged);
+
+    wireDomainCollaboration();
+}
+
+NetworkStack::~NetworkStack()
+{
+    shutdown();
+}
+
+IOrderFlowService *NetworkStack::orderFlowService() const
+{
+    return m_orderFlow.get();
+}
+
+IQueryService *NetworkStack::query() const
+{
+    return m_query.get();
+}
+
+ILoginService *NetworkStack::login() const
+{
+    return m_login.get();
+}
+
+IPayService *NetworkStack::pay() const
+{
+    return m_pay.get();
+}
+
+ISupportService *NetworkStack::support() const
+{
+    return m_support.get();
+}
+
+void NetworkStack::wireDomainCollaboration()
+{
+    // 登录成功 → 拉乘车人、取公网 IP、初始化余票接口。
+    // 过去这三步写在 LoginClient::loginSuccess() 里，登录域因此认识查票域和支付域。
+    connect(m_login.get(), &ILoginService::loginSucceeded, this, [this]() {
+        m_query->getPassengerInfo();
+        m_pay->getMyPublicIp();
+        m_query->leftTicketInit();
+    });
+
+    // 登录态失效 → 若有流程在跑就先按失败收尾，并请界面停止抓票，然后回登录流程。
+    // 顺序与原来写在 LoginClient 里的等价；换成组合根接线后登录域不再持有订单流。
+    connect(m_login.get(), &ILoginService::loginStateLost, this, [this]() {
+        if (m_orderFlow && m_orderFlow->isBusy()) {
+            if (m_orderFlow->orderState() != core::orderflow::OrderFlowIdle) {
+                m_orderFlow->handleError();
+            }
+            m_events->grabToggleRequested();
+        }
+        m_login->getLoginConf();
+    });
+}
+
+void NetworkStack::restartMidStationQuery(const QList<QString> &selectedTrainList,
+                                          const QMap<QString, QString> &trainNoMap,
+                                          const QList<QString> &selectedSeatType,
+                                          int passengerCount)
+{
+    // 必须在网络线程执行：MidTrainQuery 内部有定时器，跨线程启动会失败。
+    Q_ASSERT(QThread::currentThread() == thread());
+    if (!m_midTrain) {
+        return;
+    }
+    if (!m_midTrain->isEmpty()) {
+        m_midTrain->clear();
+    }
+    m_midTrain->initTrain(selectedTrainList, trainNoMap, selectedSeatType, passengerCount);
+    m_midTrain->start();
+}
+
+void NetworkStack::shutdown()
+{
+    if (m_shutdown) {
+        return;
+    }
+    m_shutdown = true;
+    if (m_executor) {
+        m_executor->markShutdown();
+    }
+
+    // 1) 先停外部驱动源：中转查询定时器（登录保活定时器现在归 LoginClient 自己）。
+    if (m_midTrain) {
+        m_midTrain->stop();
+    }
+
+    // 2) 取消在途请求：之后的 finished 不会再回调协议对象。
+    if (m_http) {
+        m_http->abortAll();
+    }
+
+    // 3) 按「消费者 → 生产者」的顺序销毁协议对象。
+    //    显式 reset 而不是依赖 QObject 父子析构：父子析构发生在传输层之后，
+    //    lambda 捕获的 this 已经是悬空的。
+    m_query.reset();
+    m_orderFlow.reset();
+    m_login.reset();
+    m_pay.reset();
+    m_support.reset();
+
+    // 4) 传输层与中间站查询最后销毁：它们的回调都捕获了上面的协议对象。
+    m_midTrain.reset();
+    m_http.reset();
+    m_tempFiles.reset();
+    m_session.reset();
+    m_state.reset();
+    if (m_events) {
+        delete m_events;
+        m_events = nullptr;
+    }
+    m_executor.reset();
+}
+
+} // namespace net

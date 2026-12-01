@@ -12,8 +12,8 @@
 
 // 界面驱动的订单/候补入口。
 //
-// app 层只依赖这个接口：它不包含 nethelper.h、appconfig.h，也不暴露状态机、
-// 请求构造与 reply 回调。实现（OrderFlowImpl）留在 net 层，NetHelper 只把
+// app 层只依赖这个接口：它不包含 net 层实现头、appconfig.h，也不暴露状态机、
+// 请求构造与 reply 回调。实现（OrderFlowImpl）留在 net 层，NetworkStack 只把
 // 接口指针借出去，app 便无法误用实现细节，`check_layers.py` 也可以据此
 // 禁止 app 直接 include `net/orderflow/orderflowimpl.h`。
 class IOrderFlowService

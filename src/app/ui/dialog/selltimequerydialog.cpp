@@ -1,18 +1,20 @@
 #include "app/ui/dialog/selltimequerydialog.h"
+#include <QDate>
 #include "core/domain/literals.h"
 #include <QVBoxLayout>
 #include <QPushButton>
-#include "net/nethelper.h"
+#include "net/networkexecutor.h"
+#include "net/iqueryservice.h"
 #include "net/iqueryservice.h"
 #include "core/data/appconfig.h"
 #include "core/data/sessiondata.h"
 
-SellTimeQueryDialog::SellTimeQueryDialog(NetHelper *nh, ConfigData *config, QWidget *parent) :
-    QDialog(parent)
+SellTimeQueryDialog::SellTimeQueryDialog(net::NetworkExecutor *executor, IQueryService *query, ConfigData *config, QWidget *parent)
+    : QDialog(parent)
+    , m_executor(executor)
+    , m_query(query)
 {
     m_config = config;
-    // 参数 nh 遮蔽了成员 nh，构造函数体里必须显式保存，否则对话框内所有网络调用都是空指针。
-    this->nh = nh;
     QVBoxLayout *vlayout = new QVBoxLayout;
     QHBoxLayout *hlayout = new QHBoxLayout;
     QLabel *la = new QLabel(tr("起售车站: "));
@@ -75,8 +77,7 @@ void SellTimeQueryDialog::queryScName()
         return;
     }
     const QString code = staCode;
-    NetHelper *net = nh;
-    net->post([net, code]() { net->query()->queryScName(code); });
+    m_executor->post([query = m_query, code]() { query->queryScName(code); });
 }
 
 void SellTimeQueryDialog::queryScNameReply(QVariantMap &varMap)
@@ -98,8 +99,7 @@ void SellTimeQueryDialog::queryScNameReply(QVariantMap &varMap)
 
 void SellTimeQueryDialog::queryAllCacheSaleTime()
 {
-    NetHelper *net = nh;
-    net->post([net]() { net->query()->queryAllCacheSaleTime(); });
+    m_executor->post([query = m_query]() { query->queryAllCacheSaleTime(); });
 }
 
 void SellTimeQueryDialog::queryAllCacheSaleTimeReply(QVariantMap &varMap)
@@ -153,8 +153,7 @@ void SellTimeQueryDialog::queryLcTime()
         date = QDate::currentDate().toString(_("yyyyMMdd"));
     }
     const QString code = staCode;
-    NetHelper *net = nh;
-    net->post([net, code, date]() { net->query()->queryLcTime(code, date); });
+    m_executor->post([query = m_query, code, date]() { query->queryLcTime(code, date); });
 }
 
 void SellTimeQueryDialog::queryLcTimeReply(QVariantMap &varMap)
@@ -204,7 +203,7 @@ void SellTimeQueryDialog::setCompleter(InputCompleter *ic)
 // 起售时间、缓存起售时间与临客查询的返回都在本对话框内消化。
 void SellTimeQueryDialog::wireNetEvents()
 {
-    IQueryService *query = nh->query();
+    IQueryService *query = m_query;
     connect(query, &IQueryService::saleTimeDataReceived, this, [this](const QVariantMap &data) {
         QVariantMap copy = data;
         queryScNameReply(copy);

@@ -24,7 +24,7 @@ class QTimer;
 //   ConfigStore::setValue() → ConfigData::setValue() 更新活对象 → touch() 安排提交
 //   → 300ms 后 commitNow()：整份模型 saveToStore() 落盘 + publish() 发布一次快照。
 // 提交是去抖的：连续改 N 个设置项只落一次盘、只发布一次快照；而在两次提交之间，
-// 快照仍可能落后于活对象，所以 NetHelper::post() 投递任务前会主动 publish() 一次。
+// 快照仍可能落后于活对象，所以 NetworkExecutor::post() 投递任务前会主动 publish() 一次。
 class AppConfig
 {
 public:
@@ -52,7 +52,7 @@ public:
     }
 
     // 仅界面线程调用：把活配置深拷贝成新快照发布。
-    // NetHelper::post() 在跨线程投递任务前会先调用它，所以网络线程一旦开始处理任务，
+    // NetworkExecutor::post() 在跨线程投递任务前会先调用它，所以网络线程一旦开始处理任务，
     // 至少能看到"投递那一刻"的配置。
     void publish();
 

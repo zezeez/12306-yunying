@@ -11,15 +11,21 @@
 #include "core/data/appconfig.h"
 #include "core/data/sessiondata.h"
 
-class NetHelper;
+namespace net { class NetworkExecutor; }
+class NetEvents;
+namespace core { class LogBus; }
+class ISupportService;
 class ConfigData;
 
 class SettingDialog : public QDialog
 {
     Q_OBJECT
 public:
-    explicit SettingDialog(NetHelper *nh, ConfigData *config, QWidget *parent = nullptr);
-    NetHelper *nh = nullptr;
+    explicit SettingDialog(net::NetworkExecutor *executor, NetEvents *events, core::LogBus *logBus, ISupportService *support, ConfigData *config, QWidget *parent = nullptr);
+    net::NetworkExecutor *m_executor = nullptr;
+    NetEvents *m_events = nullptr;
+    core::LogBus *m_logBus = nullptr;
+    ISupportService *m_support = nullptr;
     ~SettingDialog();
     // 邮件/微信通知/候补结束这几类网络事件由设置页自己订阅。
     void wireNetEvents();

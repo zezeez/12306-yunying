@@ -11,7 +11,9 @@
 #include "core/domain/submit_draft.h"
 #include "core/domain/train_description.h"
 #include "core/protocol/traininfoparser.h"
-#include "net/nethelper.h"
+#include "net/networkexecutor.h"
+#include "net/iqueryservice.h"
+#include "net/orderflow/iorderflowservice.h"
 #include "net/orderflow/iorderflowservice.h"
 
 #include <QPair>
@@ -20,10 +22,18 @@
 
 using namespace app;
 
-QueryPresenter::QueryPresenter(NetHelper *net, ConfigData *config, SelectionModel *selection,
+QueryPresenter::QueryPresenter(net::NetworkExecutor *executor, IQueryService *query, IOrderFlowService *orderFlow, ConfigData *config, SelectionModel *selection,
                                TrainNoDialog *trainNoDialog, SeatDialog *seatDialog, QObject *parent)
-    : QObject(parent), m_net(net), m_config(config), m_selection(selection),
-      m_trainNoDialog(trainNoDialog), m_seatDialog(seatDialog) {}
+    : QObject(parent)
+    , m_executor(executor)
+    , m_query(query)
+    , m_orderFlow(orderFlow)
+    , m_config(config)
+    , m_selection(selection)
+    , m_trainNoDialog(trainNoDialog)
+    , m_seatDialog(seatDialog)
+{
+}
 
 void QueryPresenter::setGrabStateChecker(GrabStateChecker checker)
 {
@@ -71,8 +81,8 @@ void QueryPresenter::onTicketData(const core::TicketQueryResult &result)
     const core::StationCodeMap &stationMap = result.stationMap;
 
     // 已经下单成功了，不处理后续返回的查询结果
-    if (m_net->orderFlowService()->orderState() == core::orderflow::OrderFlowSucceeded ||
-        m_net->orderFlowService()->candidateState() == core::orderflow::CandidateFlowSucceeded) {
+    if (m_orderFlow->orderState() == core::orderflow::OrderFlowSucceeded ||
+        m_orderFlow->candidateState() == core::orderflow::CandidateFlowSucceeded) {
         return;
     }
     const QVector<QStringList> &resultList = result.trains;
@@ -139,8 +149,7 @@ void QueryPresenter::onTicketData(const core::TicketQueryResult &result)
                 emit logMessage(message);
             }
             if (result) {
-                NetHelper *net = m_net;
-                net->post([net, candidateInfo]() { net->orderFlowService()->candidateEntry(candidateInfo); });
+                m_executor->post([orderFlow = m_orderFlow, candidateInfo]() { orderFlow->candidateEntry(candidateInfo); });
             }
             return result;
         };
@@ -148,7 +157,7 @@ void QueryPresenter::onTicketData(const core::TicketQueryResult &result)
         int trainNoIdx = -1;
         bool hasCandidate = false;
         if ((*m_config).candidateSetting.isCandidate && (*m_config).candidateSetting.onlyCandidate) {
-            if (m_net->orderFlowService()->candidateState() == core::orderflow::CandidateFlowSucceeded) {
+            if (m_orderFlow->candidateState() == core::orderflow::CandidateFlowSucceeded) {
                 // 结束任务
                 requestGrabStop();
             }
@@ -186,38 +195,35 @@ void QueryPresenter::onTicketData(const core::TicketQueryResult &result)
                         draft.oldPassengerTicketInfo = ticketStr.second;
                         draft.bedLevelInfo = row[EBEDLEVELINFO];
                         draft.seatDiscountInfo = row[ESEATDISCOUNTINFO];
-                        NetHelper *net = m_net;
-                        net->post([net, draft]() { net->orderFlowService()->prepareSubmit(draft); });
+                        m_executor->post([orderFlow = m_orderFlow, draft]() { orderFlow->prepareSubmit(draft); });
 
                         const QChar seatType = submitSeatType.isEmpty() ? QChar() : submitSeatType.first().second;
                         const QString seats = submitSeatType.isEmpty()
                                                   ? QString()
                                                   : m_seatDialog->getChoosedSeats(seatType);
-                        NetHelper *network = m_net;
                         // 床铺选择必须在界面线程读出来，再整体投递到网络线程。
                         const int bedLow = m_seatDialog->getChoosedBeds(BEDLOW);
                         const int bedMiddle = m_seatDialog->getChoosedBeds(BEDMIDDLE);
                         const int bedHigh = m_seatDialog->getChoosedBeds(BEDHIGH);
-                        network->post([network, seatType, seats, bedLow, bedMiddle, bedHigh]() {
-                            network->orderFlowService()->setSeatSelectionSnapshot(seatType, seats, bedLow,
+                        m_executor->post([orderFlow = m_orderFlow, seatType, seats, bedLow, bedMiddle, bedHigh]() {
+                            orderFlow->setSeatSelectionSnapshot(seatType, seats, bedLow,
                                                                                   bedMiddle, bedHigh);
                         });
                         // 提交订单入口
-                        network->post([network]() { network->orderFlowService()->checkUser(); });
+                        m_executor->post([orderFlow = m_orderFlow]() { orderFlow->checkUser(); });
                     } else {
                         emit logMessage(_("生成车票提交信息失败"));
                     }
                 } else if ((*m_config).grabSetting.queryMidStation && m_requeryMidStation) {
                     m_requeryMidStation = false;
-                    NetHelper *nh = m_net;
                     // 经停查询的状态与定时器都在网络线程，先把界面上的参数取成值再投递，
                     // 避免在界面线程直接调用 MidTrainQuery（定时器跨线程启动会失败）。
                     const QList<QString> selectedTrainList = m_selection->trainList();
                     const QMap<QString, QString> trainNoMap = m_trainNoDialog->getTrainNoMap();
                     const QList<QString> selectedSeatType = m_selection->seatTypes();
                     const int passengerCount = m_selection->passengers().size();
-                    nh->post([nh, selectedTrainList, trainNoMap, selectedSeatType, passengerCount]() {
-                        nh->restartMidStationQuery(selectedTrainList, trainNoMap,
+                    m_executor->post([query = m_query, selectedTrainList, trainNoMap, selectedSeatType, passengerCount]() {
+                        query->restartMidStationQuery(selectedTrainList, trainNoMap,
                                                    selectedSeatType, passengerCount);
                     });
                 }

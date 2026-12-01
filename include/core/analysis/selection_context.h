@@ -22,7 +22,7 @@ namespace core {
 //
 // 线程约束：结构本身没有线程语义，只能在其构造线程里使用。它携带的
 // std::function（isTrainFrozen / formatOutput）可能捕获界面对象，
-// 因此不要把它塞进 NetHelper::post() 的闭包发给网络线程。
+// 因此不要把它塞进 NetworkExecutor::post() 的闭包发给网络线程。
 struct SelectionContext
 {
     // 用户已选的席别名称（顺序即界面顺序）

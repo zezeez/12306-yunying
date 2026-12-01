@@ -6,7 +6,8 @@
 
 #include "app/upgrademanager.h"
 
-class NetHelper;
+namespace net { class NetworkExecutor; }
+class ISupportService;
 class QWidget;
 
 namespace app {
@@ -18,14 +19,15 @@ class UpdateFlow : public QObject
     Q_OBJECT
 
 public:
-    UpdateFlow(NetHelper *net, QWidget *dialogParent, QObject *parent = nullptr);
+    UpdateFlow(net::NetworkExecutor *executor, ISupportService *support, QWidget *dialogParent, QObject *parent = nullptr);
     // 用户点过“更新”之后的下载准备（也供菜单/自动流程调用）。
     void confirm();
     // /support 更新信息到达（由主窗口把 SupportClient 的信号接到这里）。
     void showUpdateInfo(const QVariantMap &varMap);
 
 private:
-    NetHelper *m_net = nullptr;
+    net::NetworkExecutor *m_executor = nullptr;
+    ISupportService *m_support = nullptr;
     QWidget *m_dialogParent = nullptr;
     UpgradeManager m_upgrade;
 };

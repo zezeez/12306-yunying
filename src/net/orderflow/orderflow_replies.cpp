@@ -33,7 +33,7 @@ core::orderflow::CandidateEvent OrderFlowImpl::processDiffDateTicketReply(QNetwo
         return core::orderflow::CandidateEvent::None;
     }
     QVariantMap varMap;
-    if (owner.http().replyIsOk(reply, varMap) < 0) {
+    if (http().replyIsOk(reply, varMap) < 0) {
         return core::orderflow::CandidateEvent::Failed;
     }
     //qDebug() << varMap;
@@ -65,7 +65,7 @@ core::orderflow::CandidateEvent OrderFlowImpl::processDiffDateTicketReply(QNetwo
         return core::orderflow::CandidateEvent::Failed;
     }
     if (verdict == core::orderflow::DiffDateVerdict::Malformed) {
-        owner.logMessage(_("候补查询结果缺少车站映射，无法解析"));
+        logMessage(_("候补查询结果缺少车站映射，无法解析"));
         return core::orderflow::CandidateEvent::Failed;
     }
 
@@ -84,7 +84,7 @@ core::orderflow::CandidateEvent OrderFlowImpl::processDiffDateTicketReply(QNetwo
             }
         }
     } else {
-        owner.logMessage(_("候补日期 %1 没有可候补车次").arg(date));
+        logMessage(_("候补日期 %1 没有可候补车次").arg(date));
     }
 
     struct CandidateDateInfo dInfo;
@@ -109,9 +109,9 @@ core::orderflow::CandidateEvent OrderFlowImpl::processDiffDateTicketReply(QNetwo
         selection.grabSetting = cfg->grabSetting;
         selection.candidateSetting = cfg->candidateSetting;
         selection.isTrainFrozen = [this](const QString &trainLabel) {
-            return owner.query()->queryFrozenTrain(trainLabel);
+            return m_query.queryFrozenTrain(trainLabel);
         };
-        selection.log = [this](const QString &message) { owner.logMessage(message); };
+        selection.log = [this](const QString &message) { logMessage(message); };
         selection.addCandidateSeatType = [this, sd](QChar code) {
             if (!sd->candidateInfo.allSeatType.contains(code)) {
                 sd->candidateInfo.allSeatType.append(code);
@@ -122,7 +122,7 @@ core::orderflow::CandidateEvent OrderFlowImpl::processDiffDateTicketReply(QNetwo
         ana.mayCandidate(stationMap, date, grabSelection.candidateSeatTypes,
                          grabSelection.candidateTrains, messages, &dInfo);
         for (const QString &message : messages) {
-            owner.logMessage(message);
+            logMessage(message);
         }
     }
     bool foundDate = false;
@@ -137,7 +137,7 @@ core::orderflow::CandidateEvent OrderFlowImpl::processDiffDateTicketReply(QNetwo
         }
     }
     if (!foundDate) {
-        owner.logMessage(_("候补日期信息不存在"));
+        logMessage(_("候补日期信息不存在"));
         return core::orderflow::CandidateEvent::Failed;
     }
     return allDatesUpdated ? core::orderflow::CandidateEvent::Succeeded : core::orderflow::CandidateEvent::None;
@@ -155,14 +155,14 @@ core::orderflow::OrderEvent OrderFlowImpl::processCheckUserReply(QNetworkReply *
     }
     QVariantMap varMap;
     qDebug() << __FUNCTION__;
-    if (owner.http().replyIsOk(reply, varMap) < 0) {
+    if (http().replyIsOk(reply, varMap) < 0) {
         QByteArray b = varMap[_("data")].toByteArray();
         if (!b.isEmpty()) {
             QString s = QString::fromUtf8(b);
             if (s.contains(_("/otn/login/init"))) {
-                owner.logMessage(_("当前登陆状态已失效，需要重新登陆"));
-                owner.events()->grabToggleRequested();
-                owner.login()->getLoginConf();
+                logMessage(_("当前登陆状态已失效，需要重新登陆"));
+                events().grabToggleRequested();
+                m_login.getLoginConf();
             }
         }
         return core::orderflow::OrderEvent::Failed;
@@ -176,9 +176,9 @@ core::orderflow::OrderEvent OrderFlowImpl::processCheckUserReply(QNetworkReply *
     }
     bool flag = data[QStringLiteral("flag")].toBool();
     if (!flag) {
-        owner.login()->getLoginConf();
-        owner.logMessage(_("当前登陆状态已失效，需要重新登陆"));
-        owner.events()->grabToggleRequested();
+        m_login.getLoginConf();
+        logMessage(_("当前登陆状态已失效，需要重新登陆"));
+        events().grabToggleRequested();
         qDebug() << "flag is false";
         return core::orderflow::OrderEvent::Failed;
     }
@@ -196,7 +196,7 @@ core::orderflow::OrderEvent OrderFlowImpl::processInitDcReply(QNetworkReply *rep
     if (!isOrderFlow(OrderFlowInitializing)) {
         return core::orderflow::OrderEvent::None;
     }
-    if (owner.http().checkReplyOk(reply) < 0) {
+    if (http().checkReplyOk(reply) < 0) {
         return core::orderflow::OrderEvent::Failed;
     }
     QString text = QString::fromUtf8(reply->readAll());
@@ -257,7 +257,7 @@ core::orderflow::OrderEvent OrderFlowImpl::processInitDcReply(QNetworkReply *rep
         sd->submitTicketInfo.purposeCodes.isEmpty() ||
         sd->submitTicketInfo.trainLocation.isEmpty() ||
         sd->submitTicketInfo.leftTicketStr.isEmpty()) {
-        owner.logMessage(_("下单失败，无法从服务器获取指定的参数！"));
+        logMessage(_("下单失败，无法从服务器获取指定的参数！"));
         return core::orderflow::OrderEvent::Failed;
     }
     return core::orderflow::OrderEvent::Succeeded;
@@ -275,7 +275,7 @@ core::orderflow::OrderEvent OrderFlowImpl::processSubmitOrderRequestReply(QNetwo
     }
     QVariantMap varMap;
     qDebug() << __FUNCTION__;
-    if (owner.http().replyIsOk(reply, varMap) < 0) {
+    if (http().replyIsOk(reply, varMap) < 0) {
         return core::orderflow::OrderEvent::Failed;
     }
     //qDebug() << varMap;
@@ -286,7 +286,7 @@ core::orderflow::OrderEvent OrderFlowImpl::processSubmitOrderRequestReply(QNetwo
             if (messages[0].contains(_("\"../view/train_order.html\""))) {
                 messages[0].replace(_(".."), _("https://kyfw.12306.cn/otn"));
             }
-            owner.logMessage(QStringLiteral("提交订单失败! 错误描述：%1").arg(messages[0]));
+            logMessage(QStringLiteral("提交订单失败! 错误描述：%1").arg(messages[0]));
         }
         return core::orderflow::OrderEvent::Failed;
     }
@@ -304,7 +304,7 @@ core::orderflow::OrderEvent OrderFlowImpl::processCheckOrderInfoReply(QNetworkRe
         return core::orderflow::OrderEvent::None;
     }
     QVariantMap varMap;
-    if (owner.http().replyIsOk(reply, varMap) < 0) {
+    if (http().replyIsOk(reply, varMap) < 0) {
         return core::orderflow::OrderEvent::Failed;
     }
     //qDebug() << varMap;
@@ -312,7 +312,7 @@ core::orderflow::OrderEvent OrderFlowImpl::processCheckOrderInfoReply(QNetworkRe
     if (!status) {
         QStringList messages = varMap[QStringLiteral("messages")].toStringList();
         if (!messages.isEmpty()) {
-            owner.logMessage(QStringLiteral("出票失败! 错误描述：%1").arg(messages[0]));
+            logMessage(QStringLiteral("出票失败! 错误描述：%1").arg(messages[0]));
         }
         return core::orderflow::OrderEvent::Failed;
     }
@@ -324,24 +324,24 @@ core::orderflow::OrderEvent OrderFlowImpl::processCheckOrderInfoReply(QNetworkRe
             bool isNoActive = data[QStringLiteral("isNoActive")].toBool();
             QString errMsg = data[QStringLiteral("errMsg")].toString();
             if (isNoActive) {
-                owner.logMessage(errMsg);
+                logMessage(errMsg);
             } else {
                 bool checkSeatNum = data[QStringLiteral("checkSeatNum")].toBool();
                 if (checkSeatNum) {
-                    owner.logMessage(QString(QStringLiteral("很抱歉，无法提交您的订单! 原因： %1")).arg(errMsg));
+                    logMessage(QString(QStringLiteral("很抱歉，无法提交您的订单! 原因： %1")).arg(errMsg));
                 } else {
-                    owner.logMessage(QString(QStringLiteral("出票失败! 原因： %1")).arg(errMsg));
+                    logMessage(QString(QStringLiteral("出票失败! 原因： %1")).arg(errMsg));
                 }
             }
         } else {
             // redirect to BASEURL PUBLICNAME + "view/index.html?random=" + new Date().getTime()
-            owner.logMessage(_("当前登陆状态已失效，需要重新登陆"));
-            owner.events()->grabToggleRequested();
-            owner.login()->getLoginConf();
+            logMessage(_("当前登陆状态已失效，需要重新登陆"));
+            events().grabToggleRequested();
+            m_login.getLoginConf();
         }
         return core::orderflow::OrderEvent::Failed;
     }
-    owner.logMessage(_("订单校验完成"));
+    logMessage(_("订单校验完成"));
     //int intervalTime = data[QStringLiteral("ifShowPassCodeTime")].toInt();
     canChooseSeats = data[QStringLiteral("canChooseSeats")].toString() == "Y";
     chooseSeat = data[QStringLiteral("choose_Seats")].toString();
@@ -365,7 +365,7 @@ core::orderflow::OrderEvent OrderFlowImpl::processGetQueueCountReply(QNetworkRep
         return core::orderflow::OrderEvent::None;
     }
     QVariantMap varMap;
-    if (owner.http().replyIsOk(reply, varMap) < 0) {
+    if (http().replyIsOk(reply, varMap) < 0) {
         return core::orderflow::OrderEvent::Failed;
     }
     //qDebug() << varMap;
@@ -373,16 +373,16 @@ core::orderflow::OrderEvent OrderFlowImpl::processGetQueueCountReply(QNetworkRep
     if (!status) {
         QStringList messages = varMap[QStringLiteral("messages")].toStringList();
         if (!messages.isEmpty()) {
-            owner.logMessage(QStringLiteral("出票失败! 错误描述：%1").arg(messages[0]));
+            logMessage(QStringLiteral("出票失败! 错误描述：%1").arg(messages[0]));
         }
         return core::orderflow::OrderEvent::Failed;
     }
     QVariantMap data = varMap[QStringLiteral("data")].toMap();
     bool isRelogin = data[QStringLiteral("isRelogin")].toBool();
     if (isRelogin) {
-        owner.logMessage(_("当前登陆状态已失效，需要重新登陆"));
-        owner.events()->grabToggleRequested();
-        owner.login()->getLoginConf();
+        logMessage(_("当前登陆状态已失效，需要重新登陆"));
+        events().grabToggleRequested();
+        m_login.getLoginConf();
         return core::orderflow::OrderEvent::Failed;
     }
     QStringList ticketList = data[_("ticket")].toString().split(',');
@@ -417,11 +417,11 @@ core::orderflow::OrderEvent OrderFlowImpl::processGetQueueCountReply(QNetworkRep
         }
     }
     if (!disp.isEmpty()) {
-        owner.logMessage(disp);
+        logMessage(disp);
     }
     QString op_2 = data[_("op_2")].toString();
     if (op_2 == "true") {
-        owner.logMessage(_("目前排队人数已经超过余票张数, 无法下单！"));
+        logMessage(_("目前排队人数已经超过余票张数, 无法下单！"));
         mayFrozenCurrentTrain(_("无法提交订单，该车次余票不足，把%1加入冻结列表%2秒")
                                   .arg(sd->submitTicketInfo.trainCode)
                                   .arg(config()->grabSetting.frozenSeconds));
@@ -429,7 +429,7 @@ core::orderflow::OrderEvent OrderFlowImpl::processGetQueueCountReply(QNetworkRep
     }
     int countT = data[_("countT")].toInt();
     if (countT > 0) {
-        owner.logMessage(_("目前排队人数%1人").arg(countT));
+        logMessage(_("目前排队人数%1人").arg(countT));
     }
     return core::orderflow::OrderEvent::Succeeded;
 }
@@ -446,13 +446,13 @@ core::orderflow::OrderEvent OrderFlowImpl::processConfirmSingleReply(QNetworkRep
     }
     QVariantMap varMap;
     SessionData *sd = &this->sessionData;
-    if (owner.http().replyIsOk(reply, varMap) < 0) {
+    if (http().replyIsOk(reply, varMap) < 0) {
         return core::orderflow::OrderEvent::Failed;
     }
     //qDebug() << varMap;
     bool status = varMap[_("status")].toBool();
     if (!status) {
-        owner.logMessage(_("出票失败! 无法预订本次车票"));
+        logMessage(_("出票失败! 无法预订本次车票"));
         mayFrozenCurrentTrain(_("无法提交订单，未知错误，把%1加入冻结列表%2秒")
                                   .arg(sd->submitTicketInfo.trainCode)
                                   .arg(config()->grabSetting.frozenSeconds));
@@ -462,16 +462,16 @@ core::orderflow::OrderEvent OrderFlowImpl::processConfirmSingleReply(QNetworkRep
     bool submitStatus = data[_("submitStatus")].toBool();
     if (!submitStatus) {
         QString errMsg = data[QStringLiteral("errMsg")].toString();
-        owner.logMessage(QStringLiteral("出票失败! 原因：%1").arg(errMsg));
+        logMessage(QStringLiteral("出票失败! 原因：%1").arg(errMsg));
         if (errMsg.startsWith(_("对不起，由于您取消次数过多，今日将不能继续受理您的订票请求"))) {
-            owner.events()->grabToggleRequested();
+            events().grabToggleRequested();
         }
         mayFrozenCurrentTrain(_("无法提交订单，把%1加入冻结列表%2秒")
                                   .arg(sd->submitTicketInfo.trainCode)
                                   .arg(config()->grabSetting.frozenSeconds));
         return core::orderflow::OrderEvent::Failed;
     }
-    owner.logMessage(_("出票成功! 为避免订单超时取消，请您尽快完成支付"));
+    logMessage(_("出票成功! 为避免订单超时取消，请您尽快完成支付"));
     //sessionData.submitTicketInfo.submitSuccess = true;
     return core::orderflow::OrderEvent::Completed;
 }
@@ -488,13 +488,13 @@ core::orderflow::OrderEvent OrderFlowImpl::processConfirmSingleForQueueReply(QNe
     }
     QVariantMap varMap;
     SessionData *sd = &this->sessionData;
-    if (owner.http().replyIsOk(reply, varMap) < 0) {
+    if (http().replyIsOk(reply, varMap) < 0) {
         return core::orderflow::OrderEvent::Failed;
     }
     //qDebug() << varMap;
     bool status = varMap[_("status")].toBool();
     if (!status) {
-        owner.logMessage(_("出票失败! 无法预订本次车票"));
+        logMessage(_("出票失败! 无法预订本次车票"));
         mayFrozenCurrentTrain(_("无法提交订单，未知错误，把%1加入冻结列表%2秒")
                                   .arg(sd->submitTicketInfo.trainCode)
                                   .arg(config()->grabSetting.frozenSeconds));
@@ -504,7 +504,7 @@ core::orderflow::OrderEvent OrderFlowImpl::processConfirmSingleForQueueReply(QNe
     bool submitStatus = data[_("submitStatus")].toBool();
     if (!submitStatus) {
         QString errMsg = data[QStringLiteral("errMsg")].toString();
-        owner.logMessage(QStringLiteral("出票失败! 原因：%1").arg(errMsg));
+        logMessage(QStringLiteral("出票失败! 原因：%1").arg(errMsg));
         mayFrozenCurrentTrain(_("无法提交订单，把%1加入冻结列表%2秒")
                                   .arg(sd->submitTicketInfo.trainCode)
                                   .arg(config()->grabSetting.frozenSeconds));
@@ -514,7 +514,7 @@ core::orderflow::OrderEvent OrderFlowImpl::processConfirmSingleForQueueReply(QNe
     if (isAsync) {
         return core::orderflow::OrderEvent::Succeeded;
     } else {
-        owner.logMessage(_("出票成功! 为避免订单超时取消，请您尽快完成支付"));
+        logMessage(_("出票成功! 为避免订单超时取消，请您尽快完成支付"));
         //sessionData.submitTicketInfo.submitSuccess = true;
         return core::orderflow::OrderEvent::Completed;
     }
@@ -526,7 +526,7 @@ void OrderFlowImpl::queryOderWaitTimeReply(QNetworkReply *reply)
         return;
     }
     QVariantMap varMap;
-    if (owner.http().replyIsOk(reply, varMap) < 0)
+    if (http().replyIsOk(reply, varMap) < 0)
         return;
     //qDebug() << varMap;
     waitOrderInfo = varMap[_("data")].toMap();
@@ -556,7 +556,7 @@ core::orderflow::OrderEvent OrderFlowImpl::processResultOrderForDcQueueReply(QNe
         return core::orderflow::OrderEvent::None;
     }
     QVariantMap varMap;
-    if (owner.http().replyIsOk(reply, varMap) < 0) {
+    if (http().replyIsOk(reply, varMap) < 0) {
         return core::orderflow::OrderEvent::Failed;
     }
     //qDebug() << varMap;
@@ -569,7 +569,7 @@ core::orderflow::OrderEvent OrderFlowImpl::processResultOrderForDcQueueReply(QNe
         if (errMsg.isEmpty()) {
             errMsg = varMap[QStringLiteral("messages")].toString();
         }
-        owner.logMessage(errMsg.isEmpty() ?
+        logMessage(errMsg.isEmpty() ?
                              _("出票失败! 未查询到订单结果，请尽快到12306官网确认订单状态") :
                              _("出票失败! 原因：%1").arg(errMsg));
         mayFrozenCurrentTrain(_("无法提交订单，把%1加入冻结列表%2秒")
@@ -579,11 +579,11 @@ core::orderflow::OrderEvent OrderFlowImpl::processResultOrderForDcQueueReply(QNe
     }
     bool submitStatus = data[_("submitStatus")].toBool();
     if (!submitStatus) {
-        owner.logMessage(_("出票失败"));
+        logMessage(_("出票失败"));
         return core::orderflow::OrderEvent::Failed;
     }
     QString orderId = waitOrderInfo[_("orderId")].toString();
-    owner.logMessage(_("出票成功! 订单号：%1, 为避免订单超时取消，请您尽快完成支付")
+    logMessage(_("出票成功! 订单号：%1, 为避免订单超时取消，请您尽快完成支付")
                         .arg(orderId));
     //sessionData.submitTicketInfo.submitSuccess = true;
     return core::orderflow::OrderEvent::Completed;
@@ -600,7 +600,7 @@ core::orderflow::CandidateEvent OrderFlowImpl::processCheckFaceReply(QNetworkRep
         return core::orderflow::CandidateEvent::None;
     }
     QVariantMap varMap;
-    if (owner.http().replyIsOk(reply, varMap) < 0) {
+    if (http().replyIsOk(reply, varMap) < 0) {
         return core::orderflow::CandidateEvent::Failed;
     }
     //qDebug() << varMap;
@@ -609,7 +609,7 @@ core::orderflow::CandidateEvent OrderFlowImpl::processCheckFaceReply(QNetworkRep
     if (!status) {
         QStringList messages = varMap[_("messages")].toStringList();
         QString m = messages.isEmpty() ? _("status is false") : messages[0];
-        owner.logMessage(_("候补下单时遇到错误: ") + m);
+        logMessage(_("候补下单时遇到错误: ") + m);
         //qDebug() << m;
         if (m.startsWith(_("目前您已有待支付的候补订单"))) {
             if (config()->candidateSetting.onlyCandidate) {
@@ -617,7 +617,7 @@ core::orderflow::CandidateEvent OrderFlowImpl::processCheckFaceReply(QNetworkRep
             } else {
                 // 退出候补模式牵动勾选项与用户配置，统一交给界面线程的
                 // closeCandidate 处理，网络线程不再直接写配置。
-                owner.events()->candidateDialogCloseRequested();
+                events().candidateDialogCloseRequested();
                 return core::orderflow::CandidateEvent::Failed;
             }
         }
@@ -631,7 +631,7 @@ core::orderflow::CandidateEvent OrderFlowImpl::processCheckFaceReply(QNetworkRep
         if (face_flag == false) {
             bool is_show_qrcode = data[_("is_show_qrcode")].toBool();
             showCandidateWarn(face_check_code, is_show_qrcode);
-            owner.logMessage(_("候补下单时遇到错误: 人证核验未通过"));
+            logMessage(_("候补下单时遇到错误: 人证核验未通过"));
             QStringList messages = varMap[_("messages")].toStringList();
             qDebug() << "candidate reply messages:" << int(messages.size()) << "items";
             return core::orderflow::CandidateEvent::Failed;
@@ -640,9 +640,9 @@ core::orderflow::CandidateEvent OrderFlowImpl::processCheckFaceReply(QNetworkRep
         }
     } else {
         qDebug() << "login flag is false";
-        owner.logMessage(_("候补下单时遇到错误: 用户未登陆"));
-        owner.events()->grabToggleRequested();
-        owner.login()->getLoginConf();
+        logMessage(_("候补下单时遇到错误: 用户未登陆"));
+        events().grabToggleRequested();
+        m_login.getLoginConf();
         QStringList messages = varMap[_("messages")].toStringList();
         qDebug() << "candidate reply messages:" << int(messages.size()) << "items";
         return core::orderflow::CandidateEvent::Failed;
@@ -661,7 +661,7 @@ core::orderflow::CandidateEvent OrderFlowImpl::processSubmitCandidateOrderReques
         return core::orderflow::CandidateEvent::None;
     }
     QVariantMap varMap;
-    if (owner.http().replyIsOk(reply, varMap) < 0) {
+    if (http().replyIsOk(reply, varMap) < 0) {
         return core::orderflow::CandidateEvent::Failed;
     }
     //qDebug() << varMap;
@@ -689,7 +689,7 @@ core::orderflow::CandidateEvent OrderFlowImpl::processPassengerInitApiReply(QNet
         return core::orderflow::CandidateEvent::None;
     }
     QVariantMap varMap;
-    if (owner.http().replyIsOk(reply, varMap) < 0) {
+    if (http().replyIsOk(reply, varMap) < 0) {
         return core::orderflow::CandidateEvent::Failed;
     }
     //qDebug() << varMap;
@@ -698,7 +698,7 @@ core::orderflow::CandidateEvent OrderFlowImpl::processPassengerInitApiReply(QNet
     QList<QVariant> jzdhDiffSelect = data[_("jzdhDiffSelect")].toList();
     int endTime;
     if (jzdhDiffSelect.isEmpty()) {
-        owner.logMessage(_("服务器没有返回候补截止时间！"));
+        logMessage(_("服务器没有返回候补截止时间！"));
         return core::orderflow::CandidateEvent::Failed;
     }
     int endCandidateMinutes = candidateEndMinutes();
@@ -727,7 +727,7 @@ core::orderflow::CandidateEvent OrderFlowImpl::processPassengerInitApiReply(QNet
     }
     if (!dispTime.isEmpty()) {
         dispTime.truncate(dispTime.length() - 1);
-        owner.logMessage(disp + dispTime);
+        logMessage(disp + dispTime);
     }
     int min = INT_MAX;
     int s = -1;
@@ -739,13 +739,13 @@ core::orderflow::CandidateEvent OrderFlowImpl::processPassengerInitApiReply(QNet
     }
     if (s != -1) {
         m[s].truncate(m[s].length() - 1);
-        owner.logMessage(_("已选择最接近的可用候补截止时间: %1").arg(m[s]));
+        logMessage(_("已选择最接近的可用候补截止时间: %1").arg(m[s]));
         // 修正结果只落在本流程里，用户配置保持原样：原来的写法是网络线程
         // 直接改 config，属于跨线程写。
         candidateEndMinutesOverride = jzdhDiffSelect[s].toInt();
         return core::orderflow::CandidateEvent::Succeeded;
     } else {
-        owner.logMessage(_("无可选截止时间，候补流程提前结束！"));
+        logMessage(_("无可选截止时间，候补流程提前结束！"));
         return core::orderflow::CandidateEvent::Failed;
     }
 }
@@ -761,7 +761,7 @@ core::orderflow::CandidateEvent OrderFlowImpl::processGetCandidateQueueNumReply(
         return core::orderflow::CandidateEvent::None;
     }
     QVariantMap varMap;
-    if (owner.http().replyIsOk(reply, varMap) < 0) {
+    if (http().replyIsOk(reply, varMap) < 0) {
         return core::orderflow::CandidateEvent::Failed;
     }
     //qDebug() << varMap;
@@ -777,7 +777,7 @@ core::orderflow::CandidateEvent OrderFlowImpl::processGetCandidateQueueNumReply(
             QString train_date = d[_("train_date")].toString();
             // 12306 偶尔不返回席别代码，取首字符会越界，这里退化成空
             const QChar seatCode = seat_type_code.isEmpty() ? QChar() : seat_type_code[0];
-            owner.logMessage(_("车次：%1, 乘车日期：%2, 席别：%3 %4")
+            logMessage(_("车次：%1, 乘车日期：%2, 席别：%3 %4")
                                 .arg(train_code, train_date,
                                      seatCode.isNull() ? _("未知席别") : seatTypeCodeToName(seatCode.toLatin1()),
                                      queue_info));
@@ -836,7 +836,7 @@ core::orderflow::CandidateEvent OrderFlowImpl::processConfirmHBReply(QNetworkRep
         return core::orderflow::CandidateEvent::None;
     }
     QVariantMap varMap;
-    if (owner.http().replyIsOk(reply, varMap) < 0) {
+    if (http().replyIsOk(reply, varMap) < 0) {
         return core::orderflow::CandidateEvent::Failed;
     }
     qDebug() << __FUNCTION__;
@@ -846,18 +846,18 @@ core::orderflow::CandidateEvent OrderFlowImpl::processConfirmHBReply(QNetworkRep
     if (!status) {
         QStringList messages = varMap[_("messages")].toStringList();
         if (!messages.isEmpty()) {
-            owner.logMessage(messages[0]);
+            logMessage(messages[0]);
         }
         return core::orderflow::CandidateEvent::Failed;
     }
     QVariantMap data = varMap[_("data")].toMap();
     if (data.isEmpty()) {
-        owner.logMessage(_("系统忙，请稍后再试！"));
+        logMessage(_("系统忙，请稍后再试！"));
         return core::orderflow::CandidateEvent::Failed;
     }
     QString msg = data[_("msg")].toString();
     if (!msg.isEmpty()) {
-        owner.logMessage(msg);
+        logMessage(msg);
     }
     bool isAsync = data[_("isAsync")].toBool();
     bool flag = data[_("flag")].toBool();
@@ -866,16 +866,16 @@ core::orderflow::CandidateEvent OrderFlowImpl::processConfirmHBReply(QNetworkRep
             return core::orderflow::CandidateEvent::Succeeded;
         } else {
             if (!msg.isEmpty()) {
-                owner.logMessage(msg);
+                logMessage(msg);
             }
             return core::orderflow::CandidateEvent::Failed;
         }
     } else {
         if (flag) {
             if (!msg.isEmpty()) {
-                owner.logMessage(msg);
+                logMessage(msg);
             } else {
-                owner.logMessage(_("系统错误"));
+                logMessage(_("系统错误"));
             }
         }
         return core::orderflow::CandidateEvent::Failed;
@@ -894,7 +894,7 @@ core::orderflow::CandidateEvent OrderFlowImpl::processCandidateQueryQueueReply(Q
         return core::orderflow::CandidateEvent::None;
     }
     QVariantMap varMap;
-    if (owner.http().replyIsOk(reply, varMap) < 0) {
+    if (http().replyIsOk(reply, varMap) < 0) {
         return core::orderflow::CandidateEvent::Failed;
     }
     qDebug() << __FUNCTION__;
@@ -902,13 +902,13 @@ core::orderflow::CandidateEvent OrderFlowImpl::processCandidateQueryQueueReply(Q
 
     QVariantMap data = varMap[_("data")].toMap();
     if (data.isEmpty()) {
-        owner.logMessage(_("系统忙，请稍后再试！"));
+        logMessage(_("系统忙，请稍后再试！"));
         return core::orderflow::CandidateEvent::Failed;
     }
     int status = data[_("status")].toInt();
     QString msg = data[_("msg")].toString();
     if (!msg.isEmpty()) {
-        owner.logMessage(msg);
+        logMessage(msg);
     }
     bool isAsync = data[_("isAsync")].toBool();
     bool flag = data[_("flag")].toBool();
@@ -924,18 +924,18 @@ core::orderflow::CandidateEvent OrderFlowImpl::processCandidateQueryQueueReply(Q
                 }
                 event = core::orderflow::CandidateEvent::Completed;
             } else if (status == -1) {
-                owner.logMessage(!msg.isEmpty() ? msg : _("排队失败！"));
+                logMessage(!msg.isEmpty() ? msg : _("排队失败！"));
                 return core::orderflow::CandidateEvent::Failed;
             } else {
                 int waitTime = data[_("waitTime")].toInt();
                 int mins = waitTime / 60;
                 int secs = waitTime % 60;
-                owner.logMessage(_("12306系统正在处理中，预计等待时间%1").arg(mins > 0 ?
+                logMessage(_("12306系统正在处理中，预计等待时间%1").arg(mins > 0 ?
                                                        _("%1分%2秒").arg(mins).arg(secs) :
                                                        _("%1秒").arg(secs)));
                 if (!queryCandidateTimer) {
                     queryCandidateTimer = new QTimer;
-                    QObject::connect(queryCandidateTimer, &QTimer::timeout, &owner, [=] {
+                    QObject::connect(queryCandidateTimer, &QTimer::timeout, this, [=] {
                         applyCandidateEvent(core::orderflow::CandidateEvent::Retry);
                     });
                 }
@@ -943,7 +943,7 @@ core::orderflow::CandidateEvent OrderFlowImpl::processCandidateQueryQueueReply(Q
                 queryCandidateTimer->start();
             }
         } else {
-            owner.logMessage(!msg.isEmpty() ? msg : _("系统错误"));
+            logMessage(!msg.isEmpty() ? msg : _("系统错误"));
             return core::orderflow::CandidateEvent::Failed;
         }
     } else {
@@ -955,7 +955,7 @@ core::orderflow::CandidateEvent OrderFlowImpl::processCandidateQueryQueueReply(Q
             }
             event = core::orderflow::CandidateEvent::Completed;
         } else {
-            owner.logMessage(!msg.isEmpty() ? msg : _("系统错误"));
+            logMessage(!msg.isEmpty() ? msg : _("系统错误"));
             return core::orderflow::CandidateEvent::Failed;
         }
         stopAndDeleteCandidateTimer();

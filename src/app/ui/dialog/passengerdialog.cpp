@@ -13,15 +13,15 @@
 #include <QRadioButton>
 #include <QButtonGroup>
 #include <QCheckBox>
-#include "net/nethelper.h"
+#include "net/networkexecutor.h"
 #include "net/iqueryservice.h"
 
-PassengerDialog::PassengerDialog(NetHelper *nh, SelectionModel *selection, ConfigData *config, QWidget *parent) :
-    QDialog(parent)
+PassengerDialog::PassengerDialog(net::NetworkExecutor *executor, IQueryService *query, SelectionModel *selection, ConfigData *config, QWidget *parent) :
+    QDialog(parent)
+    , m_executor(executor)
+    , m_query(query)
 {
     m_config = config;
-    // 参数 nh 遮蔽成员 nh，显式保存，否则“查询乘车人”的 post 会拿着空指针调用。
-    this->nh = nh;
     m_selection = selection;
     dListWidget = new DoubleListWidget;
 }
@@ -95,8 +95,7 @@ void PassengerDialog::setUp()
 
 void PassengerDialog::refreshPassengerInfo()
 {
-    NetHelper *net = nh;
-    net->post([net]() { net->query()->getPassengerInfo(); });
+    m_executor->post([query = m_query]() { query->getPassengerInfo(); });
 }
 
 void PassengerDialog::updateSelectedTips(int leftCount, int rightCount)

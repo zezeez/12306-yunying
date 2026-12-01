@@ -26,7 +26,7 @@ win32-msvc* {
 }
 
 SOURCES += \
-    secret_store.cpp \
+    ../utils/secret_store.cpp \
     ../../lib/ntp/src/ntp.cpp \
     ../chart/barchart.cpp \
     ../chart/linechart.cpp \
@@ -56,14 +56,14 @@ SOURCES += \
     ui/dialog/seattypedialog.cpp \
     ui/dialog/selltimequerydialog.cpp \
     ui/dialog/settingdialog.cpp \
-    ui/sysutil.cpp \
+    ../utils/sysutil.cpp \
     ui/dialog/trainnodialog.cpp \
     upgrademanager.cpp \
     ui/widget/completeredit.cpp \
     ../../lib/smtp/src/smtp.cpp \
 
 HEADERS += \
-    ../../include/app/secret_store.h \
+    ../../include/utils/secret_store.h \
     ../../include/12306.h \
     ../../include/app/ui/widget/bedwidget.h \
     ../../include/chart/barchart.h \
@@ -92,7 +92,7 @@ HEADERS += \
     ../../include/app/ui/dialog/seattypedialog.h \
     ../../include/app/ui/dialog/selltimequerydialog.h \
     ../../include/app/ui/dialog/settingdialog.h \
-    ../../include/app/ui/sysutil.h \
+    ../../include/utils/sysutil.h \
     ../../include/app/ui/dialog/trainnodialog.h \
     ../../include/app/upgrademanager.h \
     ../../include/app/ui/widget/completeedit.h \

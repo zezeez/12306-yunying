@@ -2,24 +2,31 @@
 #define NET_QUERY_QUERYTICKET_H
 
 #include <QObject>
+#include <QMap>
+#include <functional>
+
 #include "core/data/appconfig.h"
 #include "core/protocol/ticketqueryresult.h"
-#include "net/nethelper.h"
 #include "net/iqueryservice.h"
+#include "net/protocolclient.h"
+
+class SessionData;
+class QNetworkReply;
+namespace net { class NetworkStack; class QueryProtocolState; }
 #include "core/domain/station_directory.h"
 #include "core/domain/data_types.h"
 
-// 查票域：余票查询、车站票、经停站、乘车人、起售/临客时刻、冻结车次。
-// 只有 NetHelper 需要构造它；对外入口都是 public，界面经 NetHelper::query() 调用。
-class QueryTicket : public IQueryService
+// 查票域：余票查询、经停站、乘车人、起售/临客时刻、冻结车次。
+// 依赖在构造时注入；对外入口都在 IQueryService 上，界面只认识接口。
+// 需要兄弟域的两处动作（拉车站名文件、取当前选中的乘车人姓名）用回调注入，
+// 查票域不再伸手去拿订单流或支撑域的具体对象。
+class QueryTicket : public IQueryService, public net::ProtocolClient
 {
     Q_OBJECT
-    friend class NetHelper;
 
 public:
     void leftTicketInit() override;
     void queryTicket() override;
-    void queryStationTicket(const QString &staFromCode, const QString &staToCode) override;
     void queryTrainStopStation(const QList<QString> &args, enum QUERYTYPE queryType) override;
     // 乘车人列表：登录后、下单前各拉一次。
     void getPassengerInfo() override;
@@ -34,21 +41,43 @@ public:
     // 临客时刻。
     void queryLcTime(const QString &staCode, const QString &date) override;
     bool queryFrozenTrain(const QString &trainDesc) override;
+    void restartMidStationQuery(const QList<QString> &selectedTrainList,
+                                const QMap<QString, QString> &trainNoMap,
+                                const QList<QString> &selectedSeatType,
+                                int passengerCount) override;
+
+    // 组合根专用：把「谁真正执行经停查询」接进来（见 NetworkStack）。
+    void setMidStationRestarter(std::function<void(const QList<QString> &, const QMap<QString, QString> &,
+                                                   const QList<QString> &, int)> restarter)
+    {
+        m_restartMidStation = std::move(restarter);
+    }
 
 private:
-    QueryTicket(NetHelper &owner, SessionData &sessionData);
+    friend class net::NetworkStack;
+
+    QueryTicket(HttpTransport &http, NetEvents &events, core::LogBus &log,
+                SessionData &sessionData, net::QueryProtocolState &state,
+                std::function<void()> requestStationNames,
+                std::function<QStringList()> selectionNames);
 
     void leftTicketInitReply(QNetworkReply *reply);
     void queryTicketReply(QNetworkReply *reply);
-    void queryStationTicketReply(QNetworkReply *reply);
     void queryTrainStopStationReply(QNetworkReply *reply);
     void getPassengerInfoReply(QNetworkReply *reply);
     void queryScNameReply(QNetworkReply *reply);
     void queryAllCacheSaleTimeReply(QNetworkReply *reply);
     void queryLcTimeReply(QNetworkReply *reply);
 
-    NetHelper &owner;
     SessionData &sessionData;
+    net::QueryProtocolState &m_state;
+    // 「让支撑域去拉车站名文件」与「取当前选中的乘车人姓名」：注入的动作，
+    // 而不是对兄弟域对象的反向引用。
+    std::function<void()> m_requestStationNames;
+    std::function<QStringList()> m_selectionNames;
+    // 重启经停查询的实际执行者（MidTrainQuery），由组合根注入。
+    std::function<void(const QList<QString> &, const QMap<QString, QString> &,
+                       const QList<QString> &, int)> m_restartMidStation;
     // 配置只读：查票读的是当前已发布的快照，不持有界面线程的活对象。
     // 返回 shared_ptr 而不是引用：连续两次取快照可能拿到不同对象，引用会悬空。
     AppConfig::ConfigSnapshot config() const;

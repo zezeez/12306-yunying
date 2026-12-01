@@ -14,8 +14,12 @@
 
 namespace app {
 
-UpdateFlow::UpdateFlow(NetHelper *net, QWidget *dialogParent, QObject *parent)
-    : QObject(parent), m_net(net), m_dialogParent(dialogParent), m_upgrade(net)
+UpdateFlow::UpdateFlow(net::NetworkExecutor *executor, ISupportService *support, QWidget *dialogParent, QObject *parent)
+    : QObject(parent)
+    , m_executor(executor)
+    , m_support(support)
+    , m_dialogParent(dialogParent)
+    , m_upgrade(executor, support)
 {
     m_upgrade.wireNetEvents();
 }

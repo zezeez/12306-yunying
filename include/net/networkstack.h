@@ -1,0 +1,100 @@
+#ifndef NET_NETWORKSTACK_H
+#define NET_NETWORKSTACK_H
+
+#include <QList>
+#include <QMap>
+#include <QObject>
+#include <QString>
+#include <functional>
+#include <memory>
+
+namespace core { class LogBus; }
+
+class ILoginService;
+class IOrderFlowService;
+class IPayService;
+class IQueryService;
+class ISupportService;
+class LoginClient;
+class MidTrainQuery;
+class NetEvents;
+class OrderFlowImpl;
+class PayClient;
+class QueryTicket;
+class SessionData;
+class SupportClient;
+
+// 传输层与六个协议域客户端都在全局命名空间（它们只是以 net::EventClient /
+// net::ProtocolClient 为基类），所以这两组前置声明必须分开放：放错命名空间
+// 会让 unique_ptr 指向一个永远不完整的同名类型。
+class HttpTransport;
+
+namespace net {
+
+class NetworkExecutor;
+class QueryProtocolState;
+class TempFileRegistry;
+
+// 网络层组合根：把传输、事件、会话、协议状态与六个协议域按依赖顺序组装起来，
+// 接好域间协作，并负责关停顺序。
+//
+// 这里取代了原来的 NetHelper：NetHelper 同时是组合根、线程调度器、会话/协议状态
+// 持有者、域服务门面，四件事混在一个类里，任何一个域类都能顺着 `owner` 摸到其它
+// 域的具体实现。现在：
+//   - 只有本类认识具体实现，对外只给接口指针；
+//   - 域类之间通过接口或注入的回调协作，不认识彼此；
+//   - 网络线程的投递统一走 executor();
+//   - 必须在本对象所属的线程（网络线程）里构造。
+class NetworkStack : public QObject
+{
+    Q_OBJECT
+public:
+    explicit NetworkStack(core::LogBus &logBus, QObject *parent = nullptr);
+    ~NetworkStack() override;
+
+    NetworkStack(const NetworkStack &) = delete;
+    NetworkStack &operator=(const NetworkStack &) = delete;
+
+    // 界面 → 网络线程的命令投递入口（内部会先发布一份配置快照）。
+    NetworkExecutor *executor() const { return m_executor.get(); }
+
+    NetEvents *events() const { return m_events; }
+    core::LogBus *logBus() const { return &m_logBus; }
+    IOrderFlowService *orderFlowService() const;
+    IQueryService *query() const;
+    ILoginService *login() const;
+    IPayService *pay() const;
+    ISupportService *support() const;
+
+    // 经停/中间站查询的重启入口：查票域只声明接口，实际执行者是 MidTrainQuery。
+    void restartMidStationQuery(const QList<QString> &selectedTrainList,
+                                const QMap<QString, QString> &trainNoMap,
+                                const QList<QString> &selectedSeatType,
+                                int passengerCount);
+
+    // 幂等：停定时器 → 取消在途请求 → 按「消费者 → 生产者」顺序销毁协议对象 →
+    // 最后销毁传输层与中间站查询。顺序有测试守着（tests/net/tst_net.cpp）。
+    void shutdown();
+
+private:
+    void wireDomainCollaboration();
+
+    core::LogBus &m_logBus;
+    std::unique_ptr<NetworkExecutor> m_executor;
+    NetEvents *m_events = nullptr;
+    std::unique_ptr<QueryProtocolState> m_state;
+    std::unique_ptr<SessionData> m_session;
+    std::unique_ptr<TempFileRegistry> m_tempFiles;
+    std::unique_ptr<HttpTransport> m_http;
+    std::unique_ptr<QueryTicket> m_query;
+    std::unique_ptr<SupportClient> m_support;
+    std::unique_ptr<PayClient> m_pay;
+    std::unique_ptr<LoginClient> m_login;
+    std::unique_ptr<OrderFlowImpl> m_orderFlow;
+    std::unique_ptr<MidTrainQuery> m_midTrain;
+    bool m_shutdown = false;
+};
+
+} // namespace net
+
+#endif // NET_NETWORKSTACK_H

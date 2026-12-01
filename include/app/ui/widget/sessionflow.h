@@ -6,7 +6,9 @@
 
 #include <functional>
 
-class NetHelper;
+namespace net { class NetworkExecutor; }
+class NetEvents;
+class ILoginService;
 class ConfigData;
 class QWidget;
 class LoginDialog;
@@ -20,7 +22,7 @@ class SessionFlow : public QObject
     Q_OBJECT
 
 public:
-    SessionFlow(NetHelper *net, ConfigData *config, QWidget *dialogParent, QObject *parent = nullptr);
+    SessionFlow(net::NetworkExecutor *executor, NetEvents *events, ILoginService *login, ConfigData *config, QWidget *dialogParent, QObject *parent = nullptr);
     // 抢票中注销要先确认；判定函数由主窗口注入，流程本身不认识抓票控制器。
     void setGrabActiveChecker(std::function<bool()> checker);
 
@@ -42,7 +44,11 @@ private:
     void onLogoutSucceeded();
     void showMainWindow();
 
-    NetHelper *m_net = nullptr;
+    net::NetworkExecutor *m_executor = nullptr;
+
+    NetEvents *m_events = nullptr;
+
+    ILoginService *m_login = nullptr;
     QWidget *m_dialogParent = nullptr;
     LoginDialog *m_dialog = nullptr;
     std::function<bool()> m_grabActive;

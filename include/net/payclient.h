@@ -2,20 +2,24 @@
 #define NET_PAYCLIENT_H
 
 #include "net/ipayservice.h"
+#include "net/protocolclient.h"
 #include <QObject>
 #include <QString>
 #include <QVariantMap>
 
 class QNetworkReply;
-class NetHelper;
+class SessionData;
+
+namespace net { class TempFileRegistry; }
 
 // 支付域：未完成订单查询与续付、支付页初始化、支付网关/网页收银台、
 // 以及候补（cxxx）对应的排队与支付检查。纯协议层，不碰 UI。
-class PayClient : public IPayService
+class PayClient : public IPayService, public net::ProtocolClient
 {
     Q_OBJECT
 public:
-    explicit PayClient(NetHelper &owner);
+    PayClient(HttpTransport &http, NetEvents &events, core::LogBus &log,
+              SessionData &session, net::TempFileRegistry &tempFiles);
 
     void getMyPublicIp();
     void getMyPublicIpReply(QNetworkReply *reply);
@@ -42,7 +46,8 @@ public:
     void cpayCheckReply(QNetworkReply *reply);
 
 private:
-    NetHelper &owner;
+    SessionData &m_session;
+    net::TempFileRegistry &m_tempFiles;
 
     // 支付页表单与市网 IP：只在支付域内使用，随本类下沉。
     QString publicIp;

@@ -4,7 +4,8 @@
 #include <QObject>
 #include <QVariantMap>
 
-class NetHelper;
+namespace net { class NetworkExecutor; }
+class IQueryService;
 class ConfigData;
 class QWidget;
 
@@ -19,7 +20,7 @@ class StopStationFlow : public QObject
     Q_OBJECT
 
 public:
-    StopStationFlow(NetHelper *net, ConfigData *config, TrainTableController *table,
+    StopStationFlow(net::NetworkExecutor *executor, IQueryService *query, ConfigData *config, TrainTableController *table,
                     QWidget *dialogParent, QObject *parent = nullptr);
 
 public slots:
@@ -27,7 +28,8 @@ public slots:
     void show(const QVariantMap &data);
 
 private:
-    NetHelper *m_net = nullptr;
+    net::NetworkExecutor *m_executor = nullptr;
+    IQueryService *m_query = nullptr;
     ConfigData *m_config = nullptr;
     TrainTableController *m_table = nullptr;
     QWidget *m_dialogParent = nullptr;

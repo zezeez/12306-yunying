@@ -7,7 +7,6 @@
 #include <QPainter>
 #include "core/data/appconfig.h"
 #include "core/data/sessiondata.h"
-#include "net/nethelper.h"
 
 enum stationInfoEnum {
     ETHREEPINYINCODE = 0,

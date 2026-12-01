@@ -1,6 +1,7 @@
 #include "net/payclient.h"
-#include "net/supportclient.h"
-#include "net/nethelper.h"
+#include "core/orderflow/orderflow.h"
+#include "net/httptransport.h"
+#include "net/tempfileregistry.h"
 #include "core/domain/literals.h"
 #include "core/data/appconfig.h"
 #include "core/data/sessiondata.h"
@@ -16,8 +17,12 @@
 
 using namespace core::orderflow;
 
-PayClient::PayClient(NetHelper &owner)
-    : IPayService(&owner), owner(owner)
+PayClient::PayClient(HttpTransport &http, NetEvents &events, core::LogBus &log,
+                     SessionData &session, net::TempFileRegistry &tempFiles)
+    : IPayService()
+    , net::ProtocolClient(http, events, log)
+    , m_session(session)
+    , m_tempFiles(tempFiles)
 {
 }
 
@@ -28,7 +33,7 @@ void PayClient::getMyPublicIp()
     QList<std::pair<QString, QString>> headers;
 
     headers.append(std::pair<QString, QString>(_("upgrade-insecure-"), _("1")));
-    owner.http().anyGet(url, [this](QNetworkReply *reply_) { getMyPublicIpReply(reply_); }, headers);
+    http().anyGet(url, [this](QNetworkReply *reply_) { getMyPublicIpReply(reply_); }, headers);
 }
 
 void PayClient::getMyPublicIpReply(QNetworkReply *reply)
@@ -56,14 +61,14 @@ void PayClient::queryNoCompleteOrder()
 
     param.put(_("_json_att"), _(""));
 
-    owner.http().post(url, param, [this](QNetworkReply *reply_) { queryNoCompleteOrderReply(reply_); });
-    owner.logMessage(_("正在查询待支付订单..."));
+    http().post(url, param, [this](QNetworkReply *reply_) { queryNoCompleteOrderReply(reply_); });
+    logMessage(_("正在查询待支付订单..."));
 }
 
 void PayClient::queryNoCompleteOrderReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
-    if (owner.http().replyIsOk(reply, varMap) < 0) {
+    if (http().replyIsOk(reply, varMap) < 0) {
         handlePayError();
         return;
     }
@@ -82,7 +87,7 @@ void PayClient::queryNoCompleteOrderReply(QNetworkReply *reply)
         }
         payNoCompleteOrder(sequenceNo, arriveTime);
     } else {
-        owner.logMessage(_("当前没有待支付的订单"));
+        logMessage(_("当前没有待支付的订单"));
     }
 }
 
@@ -98,18 +103,18 @@ void PayClient::payNoCompleteOrder(const QString &sequenceNo, const QString &arr
 
     const AppConfig::ConfigSnapshot configData = AppConfig::instance().snapshot();
     if (!configData->paySetting.activePay) {
-        owner.logMessage(_("当前没有开启主动唤起支付，请先在'设置->支付设置'中开启主动唤起支付并选择支付方式"));
+        logMessage(_("当前没有开启主动唤起支付，请先在'设置->支付设置'中开启主动唤起支付并选择支付方式"));
         handlePayError();
         return;
     }
-    owner.logMessage(_("正在支付订单号为%1的订单...").arg(sequenceNo));
-    owner.http().post(url, param, [this](QNetworkReply *reply_) { payNoCompleteOrderReply(reply_); });
+    logMessage(_("正在支付订单号为%1的订单...").arg(sequenceNo));
+    http().post(url, param, [this](QNetworkReply *reply_) { payNoCompleteOrderReply(reply_); });
 }
 
 void PayClient::payNoCompleteOrderReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
-    if (owner.http().replyIsOk(reply, varMap) < 0) {
+    if (http().replyIsOk(reply, varMap) < 0) {
         handlePayError();
         return;
     }
@@ -124,7 +129,7 @@ void PayClient::payNoCompleteOrderReply(QNetworkReply *reply)
     QString existError = data[_("existError")].toString();
     if (existError == _("Y")) {
         QString errorMsg = data[_("errorMsg")].toString();
-        owner.logMessage(_("尝试支付时遇到错误：") + errorMsg);
+        logMessage(_("尝试支付时遇到错误：") + errorMsg);
         handlePayError();
         return;
     }
@@ -137,18 +142,18 @@ void PayClient::payOrderInit()
     ReqParam param;
 
     param.put(_("_json_att"), _(""));
-    param.put(_("REPEAT_SUBMIT_TOKEN"), owner.sessionData().submitTicketInfo.repeatSubmitToken);
+    param.put(_("REPEAT_SUBMIT_TOKEN"), m_session.submitTicketInfo.repeatSubmitToken);
 
-    owner.http().post(url, param, [this](QNetworkReply *reply_) { payOrderInitReply(reply_); });
+    http().post(url, param, [this](QNetworkReply *reply_) { payOrderInitReply(reply_); });
 }
 
 void PayClient::payOrderInitReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
-    if (owner.http().replyIsOk(reply, varMap) < 0) {
+    if (http().replyIsOk(reply, varMap) < 0) {
         // 支付初始化失败就不要再往下走：继续调用会让后续步骤拿到空 token，
         // 表现为“支付静默失败”。
-        owner.logMessage(_("支付初始化失败，已停止本次支付流程。"));
+        logMessage(_("支付初始化失败，已停止本次支付流程。"));
         handlePayError();
         return;
     }
@@ -178,14 +183,14 @@ void PayClient::payCheckNew()
     param.put(_("ins_id"), _(""));
     param.put(_("_json_att"), _(""));
 
-    owner.http().post(url, param, [this](QNetworkReply *reply_) { payCheckNewReply(reply_); });
-    owner.logMessage(_("正在主动唤起支付..."));
+    http().post(url, param, [this](QNetworkReply *reply_) { payCheckNewReply(reply_); });
+    logMessage(_("正在主动唤起支付..."));
 }
 
 void PayClient::payCheckNewReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
-    if (owner.http().replyIsOk(reply, varMap) < 0) {
+    if (http().replyIsOk(reply, varMap) < 0) {
         handlePayError();
         return;
     }
@@ -204,7 +209,7 @@ void PayClient::payGateway()
     QString epayUrl = payForm[_("epayurl")].toString();
     if (epayUrl.isEmpty()) {
         qDebug() << "epay url is empty";
-        owner.logMessage(_("无法找到支付地址, 支付中止"));
+        logMessage(_("无法找到支付地址, 支付中止"));
         handlePayError();
         return;
     }
@@ -218,14 +223,14 @@ void PayClient::payGateway()
 
     qDebug() << __FUNCTION__ << _("请求参数：") << param.keys();
 
-    owner.http().anyPost(QUrl(epayUrl), param, [this](QNetworkReply *reply_) { payGatewayReply(reply_); });
+    http().anyPost(QUrl(epayUrl), param, [this](QNetworkReply *reply_) { payGatewayReply(reply_); });
 }
 
 void PayClient::payGatewayReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
-    if (owner.http().replyIsOk(reply, varMap) < 0) {
-        owner.logMessage(_("支付网关返回异常，已停止本次支付流程。"));
+    if (http().replyIsOk(reply, varMap) < 0) {
+        logMessage(_("支付网关返回异常，已停止本次支付流程。"));
         handlePayError();
         return;
     }
@@ -248,22 +253,22 @@ void PayClient::payWebBusiness()
     byteData.replace('\n', "");
     delete [] data;
 
-    owner.logMessage(_("正在打开支付页面..."));
+    logMessage(_("正在打开支付页面..."));
     QDomDocument doc("tranData");
     if (!doc.setContent(byteData)) {
-        owner.logMessage(_("无法解析服务器返回的数据, 支付中止"));
+        logMessage(_("无法解析服务器返回的数据, 支付中止"));
         handlePayError();
         return;
     }
     QDomElement docElem = doc.documentElement();
     if (docElem.isNull()) {
-        owner.logMessage(_("支付表单为空, 支付中止"));
+        logMessage(_("支付表单为空, 支付中止"));
         handlePayError();
         return;
     }
     QDomNodeList nodeList = docElem.elementsByTagName(_("orderTimeoutDate"));
     if (nodeList.isEmpty()) {
-        owner.logMessage(_("无法找到支付截止时间, 支付中止"));
+        logMessage(_("无法找到支付截止时间, 支付中止"));
         handlePayError();
         return;
     }
@@ -300,19 +305,19 @@ void PayClient::payWebBusiness()
     param.put(_("businessType"), _("1"));
     qDebug() << __FUNCTION__;
 
-    owner.http().anyPost(url, param, [this](QNetworkReply *reply_) { payWebBusinessReply(reply_); });
+    http().anyPost(url, param, [this](QNetworkReply *reply_) { payWebBusinessReply(reply_); });
     //qDebug() << param.get();
 }
 
 void PayClient::payWebBusinessReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
-    if (owner.http().replyIsOk(reply, varMap) < 0) {
+    if (http().replyIsOk(reply, varMap) < 0) {
         QByteArray b = varMap[_("Content-Type")].toByteArray();
         if (b.startsWith("text/html")) {
             QByteArray data = varMap[_("data")].toByteArray();
             if (data.isEmpty()) {
-                owner.logMessage(_("支付出错：服务器返回数据为空，请前往12306网站或12306手机APP完成支付"));
+                logMessage(_("支付出错：服务器返回数据为空，请前往12306网站或12306手机APP完成支付"));
                 handlePayError();
                 return;
             }
@@ -325,59 +330,59 @@ void PayClient::payWebBusinessReply(QNetworkReply *reply)
                 if (ret > 0) {
                     emit paymentPageOpenRequested(QUrl::fromLocalFile(tempFile->fileName()));
                 } else {
-                    owner.logMessage(_("无法写入数据到文件，请前往12306网站或12306手机APP完成支付"));
+                    logMessage(_("无法写入数据到文件，请前往12306网站或12306手机APP完成支付"));
                 }
 
-                owner.supportClient->addTempFile(tempFile, 1000);
+                m_tempFiles.add(tempFile, 1000);
             } else {
-                owner.logMessage(_("打开支付页面失败，请前往12306网站或12306手机APP完成支付"));
+                logMessage(_("打开支付页面失败，请前往12306网站或12306手机APP完成支付"));
                 delete tempFile;
             }
         }
-        owner.http().resetRefererUrl();
+        http().resetRefererUrl();
         return;
     }
-    owner.http().resetRefererUrl();
+    http().resetRefererUrl();
     //qDebug() << varMap;
 }
 
 void PayClient::handlePayError()
 {
-    owner.http().resetRefererUrl();
+    http().resetRefererUrl();
 }
 
 void PayClient::cqueryQueue()
 {
     ReqParam param;
-    owner.http().post(QUrl(_(CQUERYQUEUE)), param, [this](QNetworkReply *reply_) { cqueryQueueReply(reply_); });
-    owner.logMessage(_("正在查询待支付候补订单..."));
+    http().post(QUrl(_(CQUERYQUEUE)), param, [this](QNetworkReply *reply_) { cqueryQueueReply(reply_); });
+    logMessage(_("正在查询待支付候补订单..."));
 }
 
 void PayClient::cqueryQueueReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
-    if (owner.http().replyIsOk(reply, varMap) < 0) {
+    if (http().replyIsOk(reply, varMap) < 0) {
         return;
     }
 
     QVariantMap data = varMap[_("data")].toMap();
     bool flag = data[_("flag")].toBool();
     if (!flag) {
-        owner.logMessage(_("当前没有待支付的候补订单"));
+        logMessage(_("当前没有待支付的候补订单"));
         return;
     }
     int status = data[_("status")].toInt();
     if (status != 1) {
-        owner.logMessage(_("当前没有待支付的候补订单"));
+        logMessage(_("当前没有待支付的候补订单"));
         return;
     }
     QVariantMap order = data[_("order")].toMap();
     QString reserveNo = order[_("reserve_no")].toString();
     if (reserveNo.isEmpty()) {
-        owner.logMessage(_("当前没有待支付的候补订单"));
+        logMessage(_("当前没有待支付的候补订单"));
         return;
     }
-    owner.logMessage(_("查询到待支付的候补订单: ") + reserveNo);
+    logMessage(_("查询到待支付的候补订单: ") + reserveNo);
     cpayNoCompleteOrder(reserveNo);
 }
 
@@ -387,17 +392,17 @@ void PayClient::cpayNoCompleteOrder(const QString &reserveNo)
     ReqParam param;
     const AppConfig::ConfigSnapshot configData = AppConfig::instance().snapshot();
     if (!configData->paySetting.activePay) {
-        owner.logMessage(_("当前没有开启主动唤起支付，请先在'设置->支付设置'中开启主动唤起支付并选择支付方式"));
+        logMessage(_("当前没有开启主动唤起支付，请先在'设置->支付设置'中开启主动唤起支付并选择支付方式"));
         return;
     }
     param.put(_("reserve_no"), reserveNo);
-    owner.http().post(url, param, [this](QNetworkReply *reply_) { cpayNoCompleteOrderReply(reply_); });
+    http().post(url, param, [this](QNetworkReply *reply_) { cpayNoCompleteOrderReply(reply_); });
 }
 
 void PayClient::cpayNoCompleteOrderReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
-    if (owner.http().replyIsOk(reply, varMap) < 0) {
+    if (http().replyIsOk(reply, varMap) < 0) {
         return;
     }
     //qDebug() << varMap;
@@ -409,10 +414,10 @@ void PayClient::cpayNoCompleteOrderReply(QNetworkReply *reply)
             getMyPublicIp();
             cpayOrderInit();
         } else {
-            owner.logMessage(_("候补订单支付失败: ") + data[_("msg")].toString());
+            logMessage(_("候补订单支付失败: ") + data[_("msg")].toString());
         }
     } else {
-        owner.logMessage(_("候补订单支付失败，请手动支付"));
+        logMessage(_("候补订单支付失败，请手动支付"));
     }
 }
 
@@ -420,13 +425,13 @@ void PayClient::cpayOrderInit()
 {
     QUrl url(_(CPAYORDERINIT));
     ReqParam param;
-    owner.http().post(url, param, [this](QNetworkReply *reply_) { cpayOrderInitReply(reply_); });
+    http().post(url, param, [this](QNetworkReply *reply_) { cpayOrderInitReply(reply_); });
 }
 
 void PayClient::cpayOrderInitReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
-    if (owner.http().replyIsOk(reply, varMap) < 0) {
+    if (http().replyIsOk(reply, varMap) < 0) {
         return;
     }
     //qDebug() << varMap;
@@ -437,14 +442,14 @@ void PayClient::cpayCheck()
 {
     QUrl url(_(CPAYCHECK));
     ReqParam param;
-    owner.http().post(url, param, [this](QNetworkReply *reply_) { cpayCheckReply(reply_); });
-    owner.logMessage(_("正在主动唤起支付..."));
+    http().post(url, param, [this](QNetworkReply *reply_) { cpayCheckReply(reply_); });
+    logMessage(_("正在主动唤起支付..."));
 }
 
 void PayClient::cpayCheckReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
-    if (owner.http().replyIsOk(reply, varMap) < 0) {
+    if (http().replyIsOk(reply, varMap) < 0) {
         return;
     }
     //qDebug() << varMap;

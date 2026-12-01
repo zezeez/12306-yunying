@@ -8,7 +8,11 @@
 #include <QStringList>
 #include <QMap>
 
-class NetHelper;
+#include "net/protocolclient.h"
+
+class QNetworkReply;
+class SessionData;
+namespace net { class QueryProtocolState; }
 
 struct MidStationNotification {
     QString title;
@@ -17,6 +21,13 @@ struct MidStationNotification {
     QString url;
 };
 
+class MidTrainQuery;
+
+// 中间站的「站票」查询：从起点到中途站逐站查余票，命中就发一条通知。
+//
+// 以前它通过 owner->query()->queryStationTicket() 让查票域替它发请求，查票域收
+// 到回包再回调它的 queryMidStationReply()，两个域因此互为回调。现在它自己持有
+// 传输层、自己发请求、自己处理回包，环就断了。
 class MidStation
 {
 public:
@@ -58,6 +69,7 @@ public:
     }
 
 private:
+
     QVector<QString> midStationVec;
     QQueue<QPair<QString, QString>> pendingQueryStationQue;
     QString midStation;
@@ -65,12 +77,16 @@ private:
     QString trainCode;
 };
 
-class MidStationQuery
+// 站票查询曾经靠 owner->query()->queryStationTicket() 让查票域代发请求，
+// 收包再由查票域回调回来，两个域互相回调。现在它继承 net::ProtocolClient，
+// 自己持有传输层/事件/日志，查询环因此断开。
+class MidStationQuery : public net::ProtocolClient
 {
 public:
-    explicit MidStationQuery();
-    void setOwner(NetHelper *o) { owner = o; }
+    MidStationQuery(MidTrainQuery *host, HttpTransport &http, NetEvents &events,
+                    core::LogBus &log);
     ~MidStationQuery();
+
     int initStations(const QString &trainCode, const QVector<QString> &stations,
                      const QString &midName, const QString &midCode,
                      const QList<QString> &selectedSeatTypes, int passengerCount)
@@ -112,8 +128,11 @@ public:
         currentTrainCode.clear();
         complete = false;
     }
+
 private:
-    NetHelper *owner = nullptr;
+    void queryStationTicketReply(QNetworkReply *reply);
+
+    MidTrainQuery *owner = nullptr;
     MidStation midStation;
     QPair<QString, QString> currentStation;
     QString currentTrainCode;
@@ -124,13 +143,12 @@ private:
     bool complete = false;
 };
 
-class MidTrainQuery : public QObject
+class MidTrainQuery : public QObject, public net::ProtocolClient
 {
     Q_OBJECT
 public:
-    explicit MidTrainQuery();
-    // 由 NetHelper 在构造时注入，替代内部的 NetHelper::instance() 取用。
-    void setOwner(NetHelper *o) { owner = o; midStationQuery.setOwner(o); }
+    MidTrainQuery(HttpTransport &http, NetEvents &events, core::LogBus &log,
+                  SessionData &session, net::QueryProtocolState &state);
     ~MidTrainQuery();
     int initTrain(const QList<QString> &selectedTrains,
                   const QMap<QString, QString> &trainNoMap,
@@ -207,8 +225,15 @@ public:
     {
         t.setInterval(v);
     }
+
+    SessionData &session() const { return m_session; }
+    net::QueryProtocolState &protocolState() const { return m_state; }
+
 private:
-    NetHelper *owner = nullptr;
+    void queryTrainStopStationReply(QNetworkReply *reply);
+
+    SessionData &m_session;
+    net::QueryProtocolState &m_state;
     MidStationQuery midStationQuery;
     QQueue<QStringList> pendingTrain;
     QStringList currentTrain;

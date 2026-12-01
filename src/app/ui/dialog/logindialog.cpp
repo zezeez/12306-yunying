@@ -5,10 +5,12 @@
 #include "core/data/appconfig.h"
 #include "core/data/sessiondata.h"
 #include "app/ui/widget/completeedit.h"
-#include "net/nethelper.h"
+#include "net/networkexecutor.h"
+#include "net/netevents.h"
+#include "net/iloginservice.h"
 #include "net/iloginservice.h"
 #include "net/netevents.h"
-#include "app/secret_store.h"
+#include "utils/secret_store.h"
 #include "12306.h"
 #include <QWidget>
 #include <QTabWidget>
@@ -27,9 +29,9 @@
 #include <QComboBox>
 #include "version.h"
 
-LoginDialog::LoginDialog(NetHelper *nh, ConfigData *config, QWidget *parent) :
+LoginDialog::LoginDialog(net::NetworkExecutor *executor, NetEvents *events, ILoginService *login, ConfigData *config, QWidget *parent) :
     QDialog(parent),
-    nh(nh),
+    m_executor(executor), m_events(events), m_login(login),
     m_config(config)
 {
     setWindowIcon(QIcon(_(":/icon/images/ticket.ico")));
@@ -159,7 +161,6 @@ void LoginDialog::setUp()
     vLayout->addLayout(hLayout);
     vLayout->setAlignment(Qt::AlignHCenter);
 
-    //NetHelper *nHelper = NetHelper::instance();
     //nHelper->getVarificationImage();
 
     QWidget *widget = new QWidget;
@@ -184,8 +185,6 @@ void LoginDialog::setUp()
     resize(QSize(300, 300));
     connect(tabWidget, &QTabWidget::currentChanged, this, &LoginDialog::tabIndexChanged);
     connect(qrCodeLabel, &ClickLabel::clicked, this, &LoginDialog::qrCodeLabelClicked);
-    //NetHelper::instance()->login()->initLoginCookie();
-    //NetHelper::instance()->login()->getLoginConf();
 
     qrCodeRefreshTimer = nullptr;
     //show();
@@ -198,15 +197,13 @@ void LoginDialog::tabIndexChanged(int index)
     QPixmap pixmap = qrCodeLabel->pixmap();
 
     if (index == 1 && pixmap.isNull()) {
-        NetHelper *net = nh;
-        net->post([net]() { net->login()->createQrCode(); });
+        m_executor->post([login = m_login]() { login->createQrCode(); });
     }
 }
 
 void LoginDialog::qrCodeLabelClicked()
 {
-    NetHelper *net = nh;
-    net->post([net]() { net->login()->createQrCode(); });
+    m_executor->post([login = m_login]() { login->createQrCode(); });
 }
 
 void LoginDialog::selectQrCodeTab()
@@ -268,8 +265,7 @@ void LoginDialog::smsRefreshLimit()
     timer->start();
     smsLe->setFocus();
     const QString smsIdCard = idCardNumLe->text().trimmed();
-    NetHelper *net = nh;
-    net->post([net, smsIdCard]() { net->login()->sendSmsRequest(smsIdCard); });
+    m_executor->post([login = m_login, smsIdCard]() { login->sendSmsRequest(smsIdCard); });
 }
 
 void LoginDialog::idCardNumLeTextChanged(const QString &text)
@@ -358,9 +354,7 @@ void LoginDialog::onLogin()
         setting.remove(core::kLoginPasswd);
         setting.remove(core::kLoginUsername);
     }
-
-    NetHelper *net = nh;
-    net->post([net]() { net->login()->onLogin(); });
+    m_executor->post([login = m_login]() { login->onLogin(); });
 }
 
 void LoginDialog::onSmsVerificationLogin()
@@ -380,8 +374,7 @@ void LoginDialog::onSmsVerificationLogin()
     }
     remindLabel2->setText(tr(""));
     const QString smsCode = verification_code;
-    NetHelper *net = nh;
-    net->post([net, smsCode]() { net->login()->onSmsVerificationLogin(smsCode); });
+    m_executor->post([login = m_login, smsCode]() { login->onSmsVerificationLogin(smsCode); });
 }
 
 bool LoginDialog::verifyInput()
@@ -413,16 +406,14 @@ void LoginDialog::reset()
         hideSmsVerification();
         showUserNamePasswd();
     } else {
-        NetHelper *net = nh;
-        net->post([net]() { net->login()->createQrCode(); });
+        m_executor->post([login = m_login]() { login->createQrCode(); });
     }
 }
 
 void LoginDialog::qrCodeRefreshTimeout()
 {
     const QString uuid = qrCodeUuid;
-    NetHelper *net = nh;
-    net->post([net, uuid]() { net->login()->checkQrCode(uuid); });
+    m_executor->post([login = m_login, uuid]() { login->checkQrCode(uuid); });
 }
 
 void LoginDialog::showLoadingQrCode()
@@ -489,10 +480,9 @@ void LoginDialog::updateQrCodeStatus(int status)
         tipsLabel->setText(tr("已扫码，请在12306 APP上点击确认"));
         break;
     case 2: {
-        NetHelper *net = nh;
-        net->post([net]() {
-            net->login()->loginIndex();
-            net->login()->passportUamtk();
+        m_executor->post([login = m_login]() {
+            login->loginIndex();
+            login->passportUamtk();
         });
         qrCodeRefreshTimer->stop();
         break;
@@ -524,7 +514,7 @@ void LoginDialog::updateQrCodeStatus(int status)
 // 二维码/短信/账号密码三种登录方式各自的控件。
 void LoginDialog::wireNetEvents()
 {
-    ILoginService *client = nh->login();
+    ILoginService *client = m_login;
     connect(client, &ILoginService::hideQrCodeTabRequested, this, &LoginDialog::hideQrCodeTab, Qt::QueuedConnection);
     connect(client, &ILoginService::showQrCodeTabRequested, this, &LoginDialog::showQrCodeTab, Qt::QueuedConnection);
     connect(client, &ILoginService::showSmsVerificationRequested, this, &LoginDialog::showSmsVerification, Qt::QueuedConnection);
@@ -537,7 +527,7 @@ void LoginDialog::wireNetEvents()
     connect(client, &ILoginService::loginReminderChanged, this, [this](const QString &message) {
         remindLabel2->setText(message);
     }, Qt::QueuedConnection);
-    connect(nh->events(), &NetEvents::messageBoxRequested, this,
+    connect(m_events, &NetEvents::messageBoxRequested, this,
             [this](int type, const QString &title, const QString &message) {
         if (type == WarningMessage) {
             QMessageBox::warning(this, title, message, QMessageBox::Ok);

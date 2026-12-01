@@ -1,5 +1,5 @@
 #include "net/supportclient.h"
-#include "net/nethelper.h"
+#include "net/httptransport.h"
 #include "core/domain/literals.h"
 #include "12306.h"
 #include "version.h"
@@ -22,14 +22,14 @@ void SupportClient::checkUpdate()
 #endif
     QUrl url(_(CHECKUPDATEURL "?ver=%1&platform=%2")
                  .arg(THISVERSION, platform));
-    owner.http().anyGet(url, [this](QNetworkReply *reply_) { checkUpdateReply(reply_); });
+    http().anyGet(url, [this](QNetworkReply *reply_) { checkUpdateReply(reply_); });
 }
 
 void SupportClient::checkUpdateReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
-    if (owner.http().replyIsOk(reply, varMap) < 0) {
-        owner.logMessage(_("检查更新失败"));
+    if (http().replyIsOk(reply, varMap) < 0) {
+        logMessage(_("检查更新失败"));
         return;
     }
     //qDebug() << varMap;
@@ -39,7 +39,7 @@ void SupportClient::checkUpdateReply(QNetworkReply *reply)
 void SupportClient::downloadFile(const QString &fileUrl)
 {
     QUrl url(fileUrl);
-    downloadReply = owner.http().anyGet(url, [this](QNetworkReply *reply_) { downloadFileReply(reply_); });
+    downloadReply = http().anyGet(url, [this](QNetworkReply *reply_) { downloadFileReply(reply_); });
     if (downloadReply) {
         connect(downloadReply, &QNetworkReply::downloadProgress,
                 this, &SupportClient::downloadProgress);
@@ -49,7 +49,7 @@ void SupportClient::downloadFile(const QString &fileUrl)
 
 void SupportClient::downloadFileReply(QNetworkReply *reply)
 {
-    if (owner.http().checkReplyOk(reply)) {
+    if (http().checkReplyOk(reply)) {
         emit downloadFailed(reply->url());
         return;
     }

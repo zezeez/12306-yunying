@@ -4,7 +4,8 @@
 #include <QPushButton>
 #include "app/ui/widget/doublelistwidget.h"
 
-class NetHelper;
+namespace net { class NetworkExecutor; }
+class IQueryService;
 class SelectionModel;
 class ConfigData;
 
@@ -12,8 +13,8 @@ class PassengerDialog : public QDialog
 {
     Q_OBJECT
 public:
-    NetHelper *nh = nullptr;
-    explicit PassengerDialog(NetHelper *nh, SelectionModel *selection, ConfigData *config, QWidget *parent = nullptr);
+    explicit PassengerDialog(net::NetworkExecutor *executor, IQueryService *query, SelectionModel *selection,
+                            ConfigData *config, QWidget *parent = nullptr);
     ~PassengerDialog();
     void setUp();
     void refreshPassengerInfo();
@@ -41,6 +42,8 @@ private:
     // 列表变化时把结果写进选择模型；主窗口不再反向查询本对话框。
     void syncSelection();
 
+    net::NetworkExecutor *m_executor = nullptr;
+    IQueryService *m_query = nullptr;
     SelectionModel *m_selection = nullptr;
 
     // 配置由调用方注入，对话框不再自取全局单例。

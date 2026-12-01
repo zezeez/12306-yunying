@@ -6,14 +6,15 @@
 #include <QLineEdit>
 #include "app/ui/widget/completeedit.h"
 
-class NetHelper;
+namespace net { class NetworkExecutor; }
+class IQueryService;
 class ConfigData;
 
 class SellTimeQueryDialog : public QDialog
 {
     Q_OBJECT
 public:
-    explicit SellTimeQueryDialog(NetHelper *nh, ConfigData *config, QWidget *parent = nullptr);
+    explicit SellTimeQueryDialog(net::NetworkExecutor *executor, IQueryService *query, ConfigData *config, QWidget *parent = nullptr);
     ~SellTimeQueryDialog();
     void setup();
     // 起售时间/缓存/临客查询的返回在本对话框内接线。
@@ -31,7 +32,8 @@ public:
     void setStationCodeResolver(std::function<QString(const QString &)> resolver);
 
 private:
-    NetHelper *nh = nullptr;
+    net::NetworkExecutor *m_executor = nullptr;
+    IQueryService *m_query = nullptr;
     std::function<QString(const QString &)> stationCodeResolver;
     QLabel *msgLabel;
     QLabel *dispLabel;

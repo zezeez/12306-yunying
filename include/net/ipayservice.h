@@ -18,6 +18,12 @@ public:
     virtual void queryNoCompleteOrder() = 0;
     virtual void cqueryQueue() = 0;
 
+    // 订单流需要的支付动作：抢票成功后取公网 IP 并进入支付检查，候补成功后走
+    // 候补支付初始化。界面不直接调用它们，但订单流只认接口，所以必须在这里声明。
+    virtual void getMyPublicIp() = 0;
+    virtual void payCheckNew() = 0;
+    virtual void cpayOrderInit() = 0;
+
 signals:
     void paymentPageOpenRequested(const QUrl &url);
 };

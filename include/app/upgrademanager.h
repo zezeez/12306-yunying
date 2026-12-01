@@ -8,13 +8,14 @@ struct FileSizeFmt {
     QString sizeUnit;
 };
 
-class NetHelper;
+namespace net { class NetworkExecutor; }
+class ISupportService;
 
 class UpgradeManager : public QObject
 {
     Q_OBJECT
 public:
-    explicit UpgradeManager(NetHelper *nh, QObject *parent = nullptr);
+    explicit UpgradeManager(net::NetworkExecutor *executor, ISupportService *support, QObject *parent = nullptr);
     ~UpgradeManager();
     // 升级包的下载进度/失败/完成事件由升级管理器自己订阅。
     void wireNetEvents();
@@ -40,7 +41,9 @@ private:
     bool isTrustedUpdateUrl(const QUrl &url) const;
     void copyDirRecursively(const QString &from, const QString &to);
 
-    NetHelper *nh = nullptr;
+    net::NetworkExecutor *m_executor = nullptr;
+
+    ISupportService *m_support = nullptr;
     QProgressDialog *updatePd = nullptr;
     QString downloadFileName;
     QString newVersion;

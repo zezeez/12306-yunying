@@ -25,7 +25,6 @@ public:
 
     virtual void leftTicketInit() = 0;
     virtual void queryTicket() = 0;
-    virtual void queryStationTicket(const QString &staFromCode, const QString &staToCode) = 0;
     virtual void queryTrainStopStation(const QList<QString> &args, enum QUERYTYPE queryType) = 0;
     virtual void getPassengerInfo() = 0;
     virtual void installStationDirectory(const StationDirectory &dir) = 0;
@@ -35,6 +34,12 @@ public:
     virtual void queryAllCacheSaleTime() = 0;
     virtual void queryLcTime(const QString &staCode, const QString &date) = 0;
     virtual bool queryFrozenTrain(const QString &trainDesc) = 0;
+    // 经停/中间站查询的重启入口：界面只表达「用这组选择重新开始」，
+    // 具体由谁执行（MidTrainQuery）由组合根接线，查票域不认识它。
+    virtual void restartMidStationQuery(const QList<QString> &selectedTrainList,
+                                        const QMap<QString, QString> &trainNoMap,
+                                        const QList<QString> &selectedSeatType,
+                                        int passengerCount) = 0;
 
 signals:
     void ticketQueryResultReceived(const core::TicketQueryResult &result);

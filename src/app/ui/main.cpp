@@ -1,4 +1,4 @@
-#include "app/secret_store.h"
+#include "utils/secret_store.h"
 #include "app/ui/mainwindow.h"
 
 #include "core/domain/literals.h"
@@ -23,14 +23,15 @@
 
 #include <QTimeZone>
 
-#include "app/ui/sysutil.h"
+#include "utils/sysutil.h"
 
 #include "core/data/appconfig.h"
 #include "core/data/sessiondata.h"
 
 #include "core/log/log_bus.h"
 
-#include "net/nethelper.h"
+#include "net/networkexecutor.h"
+#include "net/networkstack.h"
 
 #include "net/iqueryservice.h"
 
@@ -134,13 +135,18 @@ int main(int argc, char *argv[])
 
     netThread.start();
 
-    NetHelper *nh = nullptr;
 
-    QMetaObject::invokeMethod(netContext, [&nh, &logBus]() { nh = new NetHelper(logBus); },
+    net::NetworkStack *stack = nullptr;
+    QMetaObject::invokeMethod(netContext, [&stack, &logBus]() { stack = new net::NetworkStack(logBus); },
 
                               Qt::BlockingQueuedConnection);
 
-    MainWindow *mainWindow = new MainWindow(nh, &AppConfig::instance().data());
+    // 界面只拿「投递命令 + 事件总线 + 日志总线 + 五个域接口」，不再有一个能构造整个
+    // 网络栈的门面对象；组合根（NetworkStack）只存在于网络线程里。
+    MainWindow *mainWindow = new MainWindow(stack->executor(), stack->events(), stack->logBus(),
+                                            stack->support(), stack->login(), stack->pay(),
+                                            stack->query(), stack->orderFlowService(),
+                                            &AppConfig::instance().data());
 
     mainWindow->setUp();
 
@@ -172,16 +178,11 @@ int main(int argc, char *argv[])
 
 
 
-    nh->post([nh]() {
-
-        nh->login()->initLoginCookie();
-
-        nh->login()->getLoginConf();
-
-        nh->support()->checkUpdate();
-
-        nh->query()->leftTicketInit();
-
+    stack->executor()->post([stack]() {
+        stack->login()->initLoginCookie();
+        stack->login()->getLoginConf();
+        stack->support()->checkUpdate();
+        stack->query()->leftTicketInit();
     });
 
 
@@ -195,13 +196,12 @@ int main(int argc, char *argv[])
 
 
 
-    // 先收界面对象：组件的定时器与连接都引用 m_net，等 NetHelper 删掉再析构它们
-
-    // 就会留下悬空指针（进程反正要退出，但“靠退出掩盖”不该是设计）。
+    // 先收界面对象：组件的定时器与连接还引用着域接口指针，等网络栈删掉再析构
+    // 它们就会留下悬空指针（进程反正要退出，但“靠退出掩盖”不该是设计）。
 
     delete mainWindow;
 
-    QMetaObject::invokeMethod(netContext, [nh]() { delete nh; }, Qt::BlockingQueuedConnection);
+    QMetaObject::invokeMethod(netContext, [stack]() { delete stack; }, Qt::BlockingQueuedConnection);
 
     // 上下文对象也在它自己的线程里删：事件循环还在跑，删完再 quit。
 

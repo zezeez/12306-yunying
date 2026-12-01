@@ -41,6 +41,9 @@ signals:
     void qrCodeStatusChanged(int status);
     void loginReminderChanged(const QString &message);
     void mainWindowShowRequested();
+    // 登录态失效（initMy12306Api 返回 /otn/login/init）：只是事实，要不要中止
+    // 正在跑的订单流、要不要停抓票，由组合根统一决定。
+    void loginStateLost();
 };
 
 #endif // NET_ILOGINSERVICE_H

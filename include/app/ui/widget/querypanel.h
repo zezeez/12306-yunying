@@ -21,7 +21,7 @@ namespace app {
 //
 // 站名到三字码的解析、条件写回配置、以及"条件变了要清空已选车次"的判定都收在这里，
 // 主窗口只接 queryRequested() 去发网络请求。补全器由 installCompleters() 注入，
-// 面板本身不认识 NetHelper。
+// 面板本身不认识网络层：日志与命令都由主窗口转发。
 class QueryPanel : public QObject
 {
     Q_OBJECT

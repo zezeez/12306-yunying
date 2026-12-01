@@ -37,7 +37,9 @@ SOURCES += \
     ../../lib/sm4/src/sm4.cpp \
     httptransport.cpp \
     netevents.cpp \
-    nethelper.cpp \
+    networkexecutor.cpp \
+    networkstack.cpp \
+    tempfileregistry.cpp \
     supportclient_update.cpp \
     supportclient_misc.cpp \
     networkadapter.cpp \
@@ -56,7 +58,11 @@ HEADERS += \
     ../../include/net/querytype.h \
     ../../include/net/nettypes.h \
     ../../include/net/netevents.h \
-    ../../include/net/nethelper.h \
+    ../../include/net/networkexecutor.h \
+    ../../include/net/networkstack.h \
+    ../../include/net/protocolclient.h \
+    ../../include/net/queryprotocolstate.h \
+    ../../include/net/tempfileregistry.h \
     ../../include/net/loginclient.h \
     ../../include/net/payclient.h \
     ../../include/net/isupportservice.h \

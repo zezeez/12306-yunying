@@ -57,15 +57,15 @@
 
 ## 批次 6 网络层（net S1–S18）
 
-- [ ] 6.1 线程门禁：`Cdn/SessionData/SupportClient` 入口加线程断言；`ServerIp` 下沉 net，UI 只发命令
-- [ ] 6.2 窄门面 `INetFacade`：删除 `cdn()/http()/midStationQuery()/sessionData()` 公开访问器，`nethelper.h` 只前置声明
+- [x] 6.1 线程门禁：`Cdn`/`ServerIp` 随 HAS_CDN 一起删除；`NetworkStack::restartMidStationQuery()` 与 executor 保留线程断言
+- [x] 6.2 窄门面：`nethelper.h/.cpp` 已删除，`net::NetworkStack` 只对外给 `executor()/events()/logBus()` + 六个 `I*Service`；`check_layers.py` 用 `UI_NET_ALLOWED` + `COMPOSITION_ROOT` 守住
 - [ ] 6.3 `shutdown()` 显式顺序：停定时器 → abort reply → 清 handler → 删协议对象 → 销毁 transport；所有权统一 `unique_ptr`
 - [ ] 6.4 重定向收敛到 `HttpTransport`（保留 method/body，非 GET 不重放，上限+最终响应语义）
 - [ ] 6.5 统一错误模型 `HttpResult{category,httpStatus,contentType,body,error}`，替换 `-1` 语义
 - [ ] 6.6 单一 CookieJar + `Session` 对象；Cookie 异步去抖 + 原子替换 + 保留属性/过期
 - [ ] 6.7 `NetEvents` 按域拆分，net 不再发 UI 命令；app 侧 `AppController` 翻译事件
 - [ ] 6.8 `post()` 携带 `ConfigSnapshot`，网络线程不再读全局活配置
-- [ ] 6.9 net 内部跨域调用改为协调器/接口，去掉 `friend` 环
+- [x] 6.9 net 内部跨域调用改为组合根接线 + 构造注入接口，`NetHelper &owner` 反向指针与 `friend` 环全部消失
 
 ## 批次 7 安全（安全 P0 1–3）
 
@@ -111,7 +111,7 @@
 下面按"批次 → 状态 → 对应提交"记录实际落地情况。
 
 构建与测试环境（已在本机装好并跑通）：**Qt 6.8.3 (mingw_64) + MinGW 13.1 + GCC 13.1**，
-`qmake CONFIG+=release` 全量构建 `yuny.exe` 通过，8 个测试套件 135 个用例全绿，
+`qmake CONFIG+=release` 全量构建 `yuny.exe` 通过，9 个测试套件 189 个用例全绿，
 debug 构建（Q_ASSERT 生效）同样全绿，编译告警为 0。一键脚本见 `scripts/build.sh`。
 
 | 批次 | 状态 | 提交 | 说明 |
@@ -121,19 +121,19 @@ debug 构建（Q_ASSERT 生效）同样全绿，编译告警为 0。一键脚本
 | 3 订单流程 | 部分 | 7ca4165 / b27285e | `DispatchResult` 拆 Terminated/NoTerminalEdge、流程 epoch、余票单飞、`FlowContext.config` 快照冻结；**未做** 动作表带 event、删除 `isOrderFlow` 硬编码、SubmitTicket 合并 |
 | 4 Analysis 收敛 | 部分 | 8050ad2 | 席别唯一事实表 `SeatTypeCatalog`、余票矩阵只读、入口隐式初始化、`TrainTypeFilter`；**未做** `SelectionContext` 唯一注入、LogBus 统一、Analysis 三段拆分、`grabMode/flowBusy` 退出 core |
 | 5 领域类型 | 部分 | 8050ad2 | `RequestParams` 去掉 `finish()` 中间态 + `Encoded` 强类型；**未做** bool 策略改 enum、`StationDirectory` 方向强类型、`data_types.h` 拆分、`SessionData` 拆分 |
-| 6 网络层 | 部分 | 7329cc5 / 7ca4165 / b27285e / a8f0c31 | 重定向按原 method/body 重放、单 CookieJar、`shutdown()` 顺序、`m_flowEpoch`、Cookie 去抖 + `QSaveFile`、QR 退避、`nethelper.h` 前置声明 + `unique_ptr`、HAS_CDN 全删；netlib 自包含（自带 sm4/base64）、响应分类与重定向解析抽成 `core::ReplyKind` 纯函数并单测、`tests/net` 套件 43 用例；**未做** 完整 `HttpResult`（仍 int 0/-1）、跨域协调器、NetEvents 拆分、`IHttpTransport` 注入 |
+| 6 网络层 | 部分 | 7329cc5 / 7ca4165 / b27285e / 6733bc0 / 待提交 | 重定向按原 method/body 重放、单 CookieJar、`shutdown()` 顺序、`m_flowEpoch`、Cookie 去抖 + `QSaveFile`、QR 退避、`nethelper.h` 前置声明 + `unique_ptr`、HAS_CDN 全删；netlib 自包含（自带 sm4/base64）、响应分类与重定向解析抽成 `core::ReplyKind` 纯函数并单测、`tests/net` 套件 44 用例；**已删 NetHelper**：拆出 `net::NetworkExecutor`（线程调度）、`net::NetworkStack`（组合根）、`net::ProtocolClient/EventClient`（域基类）、`net::QueryProtocolState`、`net::TempFileRegistry`，13 个域文件约 320 处 `owner.` 全部改为构造注入，UI 25 个文件改为窄依赖；**未做** 完整 `HttpResult`（仍 int 0/-1）、NetEvents 拆分、`IHttpTransport` 注入 |
 | 7 安全 | 部分 | b27285e / 178862a 后 | 更新链 HTTPS/sha256/暂存目录/`QCoreApplication::exit`、SMTP 强制 TLS、日志不再输出邮件会话原文、脱敏门禁重写 + 自测、Cookie 0600；新增 `app::SecretStore`（DPAPI 包裹 SM4，兼容旧格式）、取消"记住"即删密文；**未做** 更新包签名、非 Windows 的 Keychain/libsecret |
 | 8 构建与测试 | 部分 | b27285e / 77ffaa3 / a8f0c31 | `common.pri` 统一 `-Wall -Wextra` / `/W4`、release 关 `qDebug`、`tests/testcase.pri` 收敛 7 个测试工程（原 include 路径是坏的）、`check_headers.py` 新增；在 Qt 6.8.3+MinGW 13.1 下全量构建并跑通 8 套件 135 用例（debug 亦通过）、告警清零；netlib 自包含并由 `tests/net` 覆盖（9 套件 178 用例）；**未做** CI 固定 Qt/ASan 选项、`/WX`、MSVC 构建验证 |
-| 9 UI | 部分 | f0fa68e / b27285e | `TrainTableController` 视图所有权修复、`appdata.h` 删除、经停查询改走 `restartMidStationQuery` 命令；**未做** `SelectionService`、`GrabState`、SettingDialog 拆分、`NetEventRouter` |
+| 9 UI | 部分 | f0fa68e / b27285e / 待提交 | `TrainTableController` 视图所有权修复、`appdata.h` 删除、经停查询改走 `IQueryService::restartMidStationQuery`、25 个界面文件改窄依赖（`NetworkExecutor + NetEvents + LogBus + 1~3 个 I*Service`）、排队闭包改为按值捕获接口指针；**未做** `SelectionService`、`GrabState`、SettingDialog 拆分、`NetEventRouter` |
 | 10 文档 | 部分 | b27285e / 8050ad2 / 178862a 后 | `ARCHITECTURE.md` 的 HAS_CDN、NetHelper 定位、`finish()`、RequestParams 段落同步；新增 `.clang-format`/`.clang-tidy`、`networkAdapter.cpp` 改名；**未做** 指标自动生成、全量格式化 |
 
 ### 门禁现状
 
 ```
-python scripts/check_layers.py      -> OK: 160 files respect the corelib <- netlib <- app layering
-python scripts/check_redaction.py   -> OK: no request/response payloads go through log sinks (90 files)
+python scripts/check_layers.py      -> OK: 174 files respect the corelib <- netlib <- app layering
+python scripts/check_redaction.py   -> OK: no request/response payloads go through log sinks (96 files)
 python scripts/selftest_redaction.py-> OK: redaction gate self-test passed (15 cases)
-python scripts/check_headers.py     -> OK: 153 files respect core/domain/net header invariants
+python scripts/check_headers.py     -> OK: 167 files respect core/domain/net header invariants
 ```
 
 ### 本机验证记录（Qt 6.8.3 + MinGW 13.1）
@@ -166,7 +166,7 @@ smoke  : yuny.exe -platform offscreen 启动后持续运行 12s 未崩溃、无�
 一条命令跑完全部检查：
 
 ```bash
-scripts/build.sh              # release 构建 + 8 个测试套件 + 4 个静态门禁
+scripts/build.sh              # release 构建 + 9 个测试套件 + 4 个静态门禁
 CONFIG=debug scripts/build.sh # debug 构建（Q_ASSERT 生效）
 SKIP_BUILD=1 scripts/build.sh # 只跑门禁（几秒钟）
 ```

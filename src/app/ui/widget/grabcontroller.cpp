@@ -18,16 +18,20 @@
 #include "core/data/sessiondata.h"
 #include "core/domain/literals.h"
 #include "core/domain/data_types.h"
-#include "net/nethelper.h"
+#include "net/networkexecutor.h"
+#include "net/iloginservice.h"
+#include "net/orderflow/iorderflowservice.h"
 #include "net/iloginservice.h"
 #include "net/orderflow/iorderflowservice.h"
 
 namespace app {
 
-GrabController::GrabController(NetHelper *net, ConfigData *config, SelectionModel *selection,
+GrabController::GrabController(net::NetworkExecutor *executor, ILoginService *login, IOrderFlowService *orderFlow, ConfigData *config, SelectionModel *selection,
                                SettingDialog *settings, QWidget *dialogParent, QObject *parent)
     : QObject(parent)
-    , m_net(net)
+    , m_executor(executor)
+    , m_login(login)
+    , m_orderFlow(orderFlow)
     , m_config(config)
     , m_selection(selection)
     , m_settings(settings)
@@ -89,9 +93,8 @@ void GrabController::toggle()
         }
         const QList<QString> candidateSeats = m_selection->seatTypes();
         const QSet<QString> candidateTrains = m_selection->trainSet();
-        NetHelper *net = m_net;
-        net->post([net, candidateSeats, candidateTrains]() {
-            net->orderFlowService()->setCandidateSelectionSnapshot(candidateSeats, candidateTrains);
+        m_executor->post([orderFlow = m_orderFlow, candidateSeats, candidateTrains]() {
+            orderFlow->setCandidateSelectionSnapshot(candidateSeats, candidateTrains);
         });
     }
     // 复位只在停止路径里做（stopTicketFlows 先派发 Cancelled，再 resetFlows），
@@ -128,8 +131,7 @@ void GrabController::prepareGrabTicket(bool status)
         if (m_settings->isFixedTimeMode() && m_settings->setQueryTicketMode(ESHORTINTERVAL)) {
             emit logMessage(_("刷票模式已自动切换为默认模式"));
         }
-        NetHelper *net = m_net;
-        net->post([net]() { net->login()->getLoginConf(); });
+        m_executor->post([login = m_login]() { login->getLoginConf(); });
     } else {
         if (m_fixedTimer->isActive()) {
             m_fixedTimer->stop();
@@ -160,8 +162,7 @@ void GrabController::enterGrabMode()
 
 void GrabController::exitGrabMode()
 {
-    NetHelper *net = m_net;
-    net->post([net]() { net->orderFlowService()->stopTicketFlows(); });
+    m_executor->post([orderFlow = m_orderFlow]() { orderFlow->stopTicketFlows(); });
 
     m_grabbing = false;
     m_queryTimer->stop();

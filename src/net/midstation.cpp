@@ -1,10 +1,15 @@
 #include "net/midstation.h"
-#include "net/nethelper.h"
-#include "net/query/queryticket.h"
+#include "net/httptransport.h"
+#include "net/queryprotocolstate.h"
 #include "core/analysis/analysis.h"
+#include "core/data/appconfig.h"
+#include "core/data/sessiondata.h"
 #include "core/protocol/traininfoparser.h"
 #include "core/domain/literals.h"
+#include "12306.h"
+#include <QNetworkReply>
 #include <QTime>
+#include <QUrl>
 
 MidStation::MidStation()
 {
@@ -54,30 +59,71 @@ int MidStation::initStations(const QString &trainCode, const QVector<QString> &s
     return 0;
 }
 
-MidStationQuery::MidStationQuery()
+MidStationQuery::MidStationQuery(MidTrainQuery *host, HttpTransport &http,
+                                 NetEvents &events, core::LogBus &log)
+    : net::ProtocolClient(http, events, log)
+    , owner(host)
 {
-
 }
 
-MidStationQuery::~MidStationQuery()
-{
-
-}
+MidStationQuery::~MidStationQuery() = default;
 
 int MidStationQuery::query()
 {
     QPair<QString, QString> sta;
 
-    if (pause) {
+    if (pause || owner == nullptr) {
         return -1;
     }
     sta = midStation.nextStation();
     if (sta.first.isEmpty() || sta.second.isEmpty()) {
         return 0;
     }
-    owner->query()->queryStationTicket(sta.first, sta.second);
     currentStation = sta;
+
+    // 自己发车站票请求：不再借查票域的接口，也就不存在「查票回包再回调中间站」的环。
+    const UserConfig uc = AppConfig::instance().snapshot()->getUserConfig();
+    const QString args = _("?leftTicketDTO.train_date=%1&leftTicketDTO.from_station=%2&leftTicketDTO.to_station=%3&purpose_codes=ADULT")
+                             .arg(uc.tourDate, sta.first, sta.second);
+    QUrl url(owner->protocolState().leftTicketUrl + args);
+    QList<std::pair<QString, QString>> headers;
+    headers.append(std::pair<QString, QString>("If-Modified-Since", "0"));
+    headers.append(std::pair<QString, QString>("Cache-Control", "no-cache"));
+    MidStationQuery *self = this;
+    http().get2(url, [self](QNetworkReply *reply_) { self->queryStationTicketReply(reply_); }, headers);
     return 0;
+}
+
+void MidStationQuery::queryStationTicketReply(QNetworkReply *reply)
+{
+    QVariantMap varMap;
+    if (http().replyIsOk(reply, varMap) < 0) {
+        return;
+    }
+
+    if (!varMap[QStringLiteral("status")].toBool()) {
+        const QStringList messages = varMap[QStringLiteral("messages")].toStringList();
+        if (!messages.isEmpty()) {
+            logMessage(_("查询失败，原因: %1").arg(messages[0]));
+        }
+        // 服务端会通过 c_url 给出下一次该用的余票接口地址，跟着更新。
+        const QString queryUri = varMap[_("c_url")].toString();
+        const int idx = queryUri.indexOf('?');
+        if (idx != -1) {
+            owner->protocolState().leftTicketUrl = _(BASEURL PUBLICNAME) + '/' + queryUri.first(idx);
+        }
+        return;
+    }
+
+    QVariantMap data = varMap[QStringLiteral("data")].toMap();
+    data["requestUrl"] = reply->request().url();
+
+    MidStationNotification notification;
+    queryReply(data, notification);
+    if (!notification.message.isEmpty()) {
+        events().midStationNotificationRequested(notification.title, notification.message,
+                                                        notification.icon, notification.url);
+    }
 }
 
 int MidStationQuery::queryReply(const QVariantMap &data, MidStationNotification &notification)
@@ -105,7 +151,7 @@ int MidStationQuery::queryReply(const QVariantMap &data, MidStationNotification 
         selection.grabSetting = cfg->grabSetting;
         selection.candidateSetting = cfg->candidateSetting;
         selection.isTrainFrozen = [this](const QString &trainLabel) {
-            return owner->query()->queryFrozenTrain(trainLabel);
+            return owner->protocolState().frozenTrain.queryTrainIsFrozen(trainLabel);
         };
         Analysis ana(availableTrain, selection);
         QVector<std::pair<int, int>> seatVec;
@@ -151,7 +197,12 @@ int MidStationQuery::queryReply(const QVariantMap &data, MidStationNotification 
     return 0;
 }
 
-MidTrainQuery::MidTrainQuery()
+MidTrainQuery::MidTrainQuery(HttpTransport &http, NetEvents &events, core::LogBus &log,
+                             SessionData &session, net::QueryProtocolState &state)
+    : net::ProtocolClient(http, events, log)
+    , m_session(session)
+    , m_state(state)
+    , midStationQuery(this, http, events, log)
 {
     t.setInterval(5000);
     connect(&t, &QTimer::timeout, this, &MidTrainQuery::queryTimeout);
@@ -187,19 +238,31 @@ int MidTrainQuery::initTrain(const QList<QString> &selectedTrains,
 
 int MidTrainQuery::query(QStringList trainInfo)
 {
-    SessionData *sessionData = &owner->sessionData();
-
     if (trainInfo.size() < 3) {
         return -1;
     }
 
     trainInfo[0] = trainNoMap.value(trainInfo[0]);
     // stationName to stationCode
-    trainInfo[1] = sessionData->getStaCode()->value(trainInfo[1]);
-    trainInfo[2] = sessionData->getStaCode()->value(trainInfo[2]);
+    trainInfo[1] = m_session.getStaCode()->value(trainInfo[1]);
+    trainInfo[2] = m_session.getStaCode()->value(trainInfo[2]);
     trainInfo.push_back(AppConfig::instance().snapshot()->getUserConfig().tourDate);
-    owner->query()->queryTrainStopStation(trainInfo, EQUERYSTOPSTATIONANALYSIS);
+
+    const QString argsStr = _("?train_no=%1&from_station_telecode=%2&to_station_telecode=%3&depart_date=%4")
+                                .arg(trainInfo[0], trainInfo[1], trainInfo[2], trainInfo[3]);
+    QUrl url(_(QEURYTRAINSTOPSTATION) + argsStr);
+    http().get(url, [this](QNetworkReply *reply_) { queryTrainStopStationReply(reply_); },
+              EQUERYSTOPSTATIONANALYSIS);
     return 0;
+}
+
+void MidTrainQuery::queryTrainStopStationReply(QNetworkReply *reply)
+{
+    QVariantMap varMap;
+    if (http().replyIsOk(reply, varMap) < 0) {
+        return;
+    }
+    queryReply(varMap);
 }
 
 int MidTrainQuery::queryReply(const QVariantMap &data)
@@ -212,7 +275,7 @@ int MidTrainQuery::queryReply(const QVariantMap &data)
         QString trainCode;
         QVariantList data2 = data1[_("data")].toList();
         QVector<QString> stationVec;
-        SessionData *sessionData = &owner->sessionData();
+        SessionData *sessionData = &m_session;
 
         for (int i = 0; i < data2.length(); i++) {
             QVariantMap data3 = data2[i].toMap();
@@ -227,7 +290,7 @@ int MidTrainQuery::queryReply(const QVariantMap &data)
         // MidStationQuery::initStations 需要 6 个参数，这里走 MidTrainQuery 自己的 4 参封装，
         // 由封装把 initTrain 时缓存的 selectedSeatTypes/passengerCount 一起传下去。
         initStations(trainCode, stationVec, currentTrain[2],
-                     owner->sessionData().getStaCode()->value(currentTrain[2]));
+                     m_session.getStaCode()->value(currentTrain[2]));
     }
 
     return 0;

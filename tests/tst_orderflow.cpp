@@ -13,6 +13,7 @@ private slots:
     void takesBranchOnReadyToConfirm();
     void actionFailureFallsBackToFailed();
     void actionReadsAndWritesContext();
+    void actionIsKeyedByTriggeringEvent();
     void acceptsCandidateQueuePolling();
     void candidateRetryKeepsWaitingQueue();
     void resetReturnsToIdle();
@@ -121,6 +122,43 @@ void OrderFlowTest::actionReadsAndWritesContext()
     QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Begin, ctx), core::orderflow::DispatchResult::Accepted);
     QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Succeeded, ctx), core::orderflow::DispatchResult::Accepted);
     QCOMPARE(ctx.value<QString>(core::orderflow::flowkeys::kToken), QStringLiteral("t-1"));
+}
+
+void OrderFlowTest::actionIsKeyedByTriggeringEvent()
+{
+    using namespace core::orderflow;
+    OrderFlow flow;
+    FlowContext ctx;
+
+    int beginRuns = 0;
+    int succeededRuns = 0;
+    QVERIFY(flow.setAction(OrderFlowIdle, OrderEvent::Begin, OrderFlowCheckingUser,
+                           [&beginRuns](FlowContext &) { ++beginRuns; return true; }));
+    QVERIFY(flow.setAction(OrderFlowCheckingUser, OrderEvent::Succeeded, OrderFlowSubmitting,
+                           [&succeededRuns](FlowContext &) { ++succeededRuns; return true; }));
+
+    // 动作按 (from, event) 查找：Begin 只跑 Begin 的动作，Succeeded 只跑 Succeeded 的。
+    QCOMPARE(flow.dispatch(OrderEvent::Begin, ctx), DispatchResult::Accepted);
+    QCOMPARE(beginRuns, 1);
+    QCOMPARE(succeededRuns, 0);
+    QCOMPARE(flow.dispatch(OrderEvent::Succeeded, ctx), DispatchResult::Accepted);
+    QCOMPARE(beginRuns, 1);
+    QCOMPARE(succeededRuns, 1);
+
+    // 事件与目标状态对不上时必须拒绝，而不是悄悄挂到别的边上。
+    QVERIFY(!flow.setAction(OrderFlowIdle, OrderEvent::Succeeded, OrderFlowCheckingUser,
+                            [](FlowContext &) { return true; }));
+    // 便捷重载仅在 from 到 to 唯一可达时成立；根本不存在的边一律拒绝。
+    QVERIFY(!flow.setAction(OrderFlowIdle, OrderFlowSubmitting, [](FlowContext &) { return true; }));
+
+    CandidateFlow candidate;
+    FlowContext candidateContext;
+    int confirmRuns = 0;
+    QVERIFY(candidate.setAction(CandidateFlowIdle, CandidateEvent::Resume, CandidateFlowConfirming,
+                                [&confirmRuns](FlowContext &) { ++confirmRuns; return true; }));
+    QCOMPARE(candidate.dispatch(CandidateEvent::Resume, candidateContext), DispatchResult::Accepted);
+    QCOMPARE(confirmRuns, 1);
+    QCOMPARE(candidate.state(), CandidateFlowConfirming);
 }
 
 void OrderFlowTest::acceptsCandidateQueuePolling()

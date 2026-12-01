@@ -6,7 +6,9 @@
 #include <QSet>
 #include <QStringList>
 
-class NetHelper;
+namespace net { class NetworkExecutor; }
+class IQueryService;
+class IOrderFlowService;
 class ConfigData;
 class QLabel;
 class QWidget;
@@ -24,7 +26,7 @@ class SelectionPanel : public QObject
 {
     Q_OBJECT
 public:
-    explicit SelectionPanel(NetHelper *net, ConfigData *config, QWidget *dialogParent, QObject *parent = nullptr);
+    explicit SelectionPanel(net::NetworkExecutor *executor, IQueryService *query, IOrderFlowService *orderFlow, ConfigData *config, QWidget *dialogParent, QObject *parent = nullptr);
 
     QWidget *widget() const { return m_widget; }
     SelectionModel *selection() const;
@@ -47,7 +49,9 @@ private slots:
     void pushSelectedPassengersToNet();
 
 private:
-    NetHelper *m_net;
+    net::NetworkExecutor *m_executor = nullptr;
+    IQueryService *m_query = nullptr;
+    IOrderFlowService *m_orderFlow = nullptr;
     QWidget *m_widget = nullptr;
     SelectionModel *m_selectionModel = nullptr;
     PassengerDialog *m_passengerDialog = nullptr;

@@ -3,26 +3,32 @@
 #include "app/ui/dialog/logindialog.h"
 #include "core/domain/literals.h"
 #include "net/iloginservice.h"
-#include "net/nethelper.h"
+#include "net/networkexecutor.h"
+#include "net/netevents.h"
+#include "net/iloginservice.h"
 #include "net/netevents.h"
 
 #include <QMessageBox>
 
 namespace app {
 
-SessionFlow::SessionFlow(NetHelper *net, ConfigData *config, QWidget *dialogParent, QObject *parent)
-    : QObject(parent), m_net(net), m_dialogParent(dialogParent)
+SessionFlow::SessionFlow(net::NetworkExecutor *executor, NetEvents *events, ILoginService *login, ConfigData *config, QWidget *dialogParent, QObject *parent)
+    : QObject(parent)
+    , m_executor(executor)
+    , m_events(events)
+    , m_login(login)
+    , m_dialogParent(dialogParent)
 {
-    m_dialog = new LoginDialog(net, config, dialogParent);
+    m_dialog = new LoginDialog(m_executor, m_events, m_login, config, dialogParent);
     m_dialog->wireNetEvents();
 
-    connect(net->login(), &ILoginService::loginSucceeded,
+    connect(m_login, &ILoginService::loginSucceeded,
             this, &SessionFlow::onLoginSucceeded, Qt::QueuedConnection);
-    connect(net->events(), &NetEvents::loginExpired,
+    connect(m_events, &NetEvents::loginExpired,
             this, &SessionFlow::onLoginExpired, Qt::QueuedConnection);
-    connect(net->login(), &ILoginService::logoutSucceeded,
+    connect(m_login, &ILoginService::logoutSucceeded,
             this, &SessionFlow::onLogoutSucceeded, Qt::QueuedConnection);
-    connect(net->login(), &ILoginService::mainWindowShowRequested,
+    connect(m_login, &ILoginService::mainWindowShowRequested,
             this, &SessionFlow::showMainWindow, Qt::QueuedConnection);
 }
 
@@ -77,8 +83,7 @@ void SessionFlow::logout()
             return;
         }
     }
-    NetHelper *net = m_net;
-    net->post([net]() { net->login()->logout(); });
+    m_executor->post([login = m_login]() { login->logout(); });
 }
 
 void SessionFlow::onLogoutSucceeded()

@@ -11,22 +11,26 @@
 #include "app/ui/dialog/seattypedialog.h"
 #include "app/ui/dialog/trainnodialog.h"
 #include "app/ui/selectionmodel.h"
-#include "net/nethelper.h"
+#include "net/networkexecutor.h"
+#include "net/iqueryservice.h"
+#include "net/orderflow/iorderflowservice.h"
 #include "net/iqueryservice.h"
 #include "net/orderflow/iorderflowservice.h"
 
-SelectionPanel::SelectionPanel(NetHelper *net, ConfigData *config, QWidget *dialogParent, QObject *parent)
+SelectionPanel::SelectionPanel(net::NetworkExecutor *executor, IQueryService *query, IOrderFlowService *orderFlow, ConfigData *config, QWidget *dialogParent, QObject *parent)
     : QObject(parent)
-    , m_net(net)
+    , m_executor(executor)
+    , m_query(query)
+    , m_orderFlow(orderFlow)
 {
     m_selectionModel = new SelectionModel(this);
-    m_passengerDialog = new PassengerDialog(m_net, m_selectionModel, config, dialogParent);
+    m_passengerDialog = new PassengerDialog(m_executor, m_query, m_selectionModel, config, dialogParent);
     m_trainNoDialog = new TrainNoDialog(m_selectionModel, config, dialogParent);
     m_seatTypeDialog = new SeatTypeDialog(m_selectionModel, config, dialogParent);
     m_seatDialog = new SeatDialog(dialogParent);
 
     // 查询逻辑要求收起乘车人窗口时，由选择区自己处理，主窗口不必转发。
-    connect(m_net->query(), &IQueryService::passengerDialogHideRequested,
+    connect(m_query, &IQueryService::passengerDialogHideRequested,
             m_passengerDialog, &PassengerDialog::hide, Qt::QueuedConnection);
 
     // 标签由选择区自己维护；“已选座位”还要知道乘客人数，因此由这里合成。
@@ -141,7 +145,6 @@ void SelectionPanel::pushSelectedPassengersToNet()
     QTimer::singleShot(0, this, [this]() {
         m_passengerPushPending = false;
         const QStringList names = m_selectionModel->passengers();
-        NetHelper *net = m_net;
-        net->post([net, names]() { net->orderFlowService()->setSelectedPassengerNames(names); });
+        m_executor->post([orderFlow = m_orderFlow, names]() { orderFlow->setSelectedPassengerNames(names); });
     });
 }

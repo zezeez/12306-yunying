@@ -1,4 +1,4 @@
-#include "app/secret_store.h"
+#include "utils/secret_store.h"
 #include "core/data/secret_codec.h"
 
 #include <QByteArray>

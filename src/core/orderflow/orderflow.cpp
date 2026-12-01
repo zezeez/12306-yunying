@@ -2,6 +2,8 @@
 
 #include <QDebug>
 
+#include <vector>
+
 namespace core::orderflow {
 
 OrderFlow::OrderFlow()
@@ -89,18 +91,19 @@ DispatchResult OrderFlow::dispatch(OrderEvent event, FlowContext &context)
                    << "in state" << static_cast<int>(from);
         return DispatchResult::Rejected;
     }
-    return enter(from, state->second.at(event), context);
+    return enter(from, event, state->second.at(event), context);
 }
 
-DispatchResult OrderFlow::enter(OrderFlowState from, OrderFlowState to,
+DispatchResult OrderFlow::enter(OrderFlowState from, OrderEvent event, OrderFlowState to,
                                 FlowContext &context)
 {
     // 终态边不带动作；其余边（含 Self 边，如候补排队重试）先执行动作，动作失败改走 err 边。
+    // 动作以 (from, event) 为键：同一个目标状态可由不同事件到达，按状态对查会串用实现。
     if (to != OrderFlowFailed && to != OrderFlowCancelled) {
-        const auto action = actions.find(std::make_pair(from, to));
+        const auto action = actions.find(std::make_pair(from, event));
         if (action != actions.end() && !action->second(context)) {
             qWarning() << "Order flow action failed" << static_cast<int>(from)
-                       << "->" << static_cast<int>(to);
+                       << "-" << static_cast<int>(event) << "-> " << static_cast<int>(to);
             const OrderFlowState failed = targetOf(from, OrderEvent::Failed);
             if (failed == from) {
                 // Succeeded 这类状态没有 Failed 边，动作失败只能报告给调用方，状态不变。
@@ -138,28 +141,8 @@ void OrderFlow::notifyTerminal(OrderFlowState from, OrderFlowState to)
     }
 }
 
-bool OrderFlow::setAction(OrderFlowState from, OrderFlowState to, const Action &action)
+bool OrderFlow::canAttachAction(OrderFlowState from, OrderFlowState to) const
 {
-    if (!action) {
-        qWarning() << "Rejected empty order flow action" << static_cast<int>(from)
-                   << "->" << static_cast<int>(to);
-        return false;
-    }
-    bool edgeExists = false;
-    const auto state = transitions.find(from);
-    if (state != transitions.end()) {
-        for (const auto &edge : state->second) {
-            if (edge.second == to) {
-                edgeExists = true;
-                break;
-            }
-        }
-    }
-    if (!edgeExists) {
-        qWarning() << "Rejected order flow action on unknown edge"
-                   << static_cast<int>(from) << "->" << static_cast<int>(to);
-        return false;
-    }
     // 动作失败要能落到 Failed；Succeeded 这类没有 Failed 边的状态只允许挂不会失败的动作，
     // 否则运行期会出现「报了动作失败但状态原地不动」的假象。
     // 例外：Succeeded 的入边是“开新一轮”，动作失败时留在 Succeeded，
@@ -172,8 +155,57 @@ bool OrderFlow::setAction(OrderFlowState from, OrderFlowState to, const Action &
                    << static_cast<int>(from) << "->" << static_cast<int>(to);
         return false;
     }
-    actions[std::make_pair(from, to)] = action;
     return true;
+}
+
+bool OrderFlow::setAction(OrderFlowState from, OrderEvent event, OrderFlowState to,
+                          const Action &action)
+{
+    if (!action) {
+        qWarning() << "Rejected empty order flow action" << static_cast<int>(from)
+                   << "-" << static_cast<int>(event) << "-> " << static_cast<int>(to);
+        return false;
+    }
+    const auto state = transitions.find(from);
+    if (state == transitions.end() || state->second.find(event) == state->second.end() ||
+        state->second.at(event) != to) {
+        qWarning() << "Rejected order flow action on unknown edge"
+                   << static_cast<int>(from) << "-" << static_cast<int>(event)
+                   << "-> " << static_cast<int>(to);
+        return false;
+    }
+    if (!canAttachAction(from, to)) {
+        return false;
+    }
+    actions[std::make_pair(from, event)] = action;
+    return true;
+}
+
+bool OrderFlow::setAction(OrderFlowState from, OrderFlowState to, const Action &action)
+{
+    // 找出 from 上所有能到达 to 的事件。只有唯一一个时才能确定动作挂在哪条边上；
+    // 多个事件共享同一个目标时这里拒绝，逼调用方用带事件的重载写明语义。
+    std::vector<OrderEvent> events;
+    const auto state = transitions.find(from);
+    if (state != transitions.end()) {
+        for (const auto &edge : state->second) {
+            if (edge.second == to) {
+                events.push_back(edge.first);
+            }
+        }
+    }
+    if (events.empty()) {
+        qWarning() << "Rejected order flow action on unknown edge"
+                   << static_cast<int>(from) << "->" << static_cast<int>(to);
+        return false;
+    }
+    if (events.size() > 1) {
+        qWarning() << "Rejected order flow action on ambiguous edge"
+                   << static_cast<int>(from) << "->" << static_cast<int>(to)
+                   << "-" << int(events.size()) << "events reach it; name the event explicitly";
+        return false;
+    }
+    return setAction(from, events.front(), to, action);
 }
 
 bool OrderFlow::isActive() const
@@ -278,17 +310,17 @@ DispatchResult CandidateFlow::dispatch(CandidateEvent event, FlowContext &contex
                    << "in state" << static_cast<int>(from);
         return DispatchResult::Rejected;
     }
-    return enter(from, state->second.at(event), context);
+    return enter(from, event, state->second.at(event), context);
 }
 
-DispatchResult CandidateFlow::enter(CandidateFlowState from, CandidateFlowState to,
-                                    FlowContext &context)
+DispatchResult CandidateFlow::enter(CandidateFlowState from, CandidateEvent event,
+                                    CandidateFlowState to, FlowContext &context)
 {
     if (to != CandidateFlowFailed && to != CandidateFlowCancelled) {
-        const auto action = actions.find(std::make_pair(from, to));
+        const auto action = actions.find(std::make_pair(from, event));
         if (action != actions.end() && !action->second(context)) {
             qWarning() << "Candidate flow action failed" << static_cast<int>(from)
-                       << "->" << static_cast<int>(to);
+                       << "-" << static_cast<int>(event) << "-> " << static_cast<int>(to);
             const CandidateFlowState failed = targetOf(from, CandidateEvent::Failed);
             if (failed == from) {
                 qWarning() << "Candidate flow action failed but state has no Failed edge"
@@ -323,29 +355,8 @@ void CandidateFlow::notifyTerminal(CandidateFlowState from, CandidateFlowState t
     }
 }
 
-bool CandidateFlow::setAction(CandidateFlowState from, CandidateFlowState to,
-                             const Action &action)
+bool CandidateFlow::canAttachAction(CandidateFlowState from, CandidateFlowState to) const
 {
-    if (!action) {
-        qWarning() << "Rejected empty candidate flow action" << static_cast<int>(from)
-                   << "->" << static_cast<int>(to);
-        return false;
-    }
-    bool edgeExists = false;
-    const auto state = transitions.find(from);
-    if (state != transitions.end()) {
-        for (const auto &edge : state->second) {
-            if (edge.second == to) {
-                edgeExists = true;
-                break;
-            }
-        }
-    }
-    if (!edgeExists) {
-        qWarning() << "Rejected candidate flow action on unknown edge"
-                   << static_cast<int>(from) << "->" << static_cast<int>(to);
-        return false;
-    }
     // Succeeded 的入边同理：开新一轮时动作失败留在 Succeeded，
     // 由调用方根据 ActionFailed 处理，不能因为“没有 Failed 出边”把动作丢掉。
     const bool isReentryFromSucceeded =
@@ -357,8 +368,57 @@ bool CandidateFlow::setAction(CandidateFlowState from, CandidateFlowState to,
                    << static_cast<int>(from) << "->" << static_cast<int>(to);
         return false;
     }
-    actions[std::make_pair(from, to)] = action;
     return true;
+}
+
+bool CandidateFlow::setAction(CandidateFlowState from, CandidateEvent event,
+                              CandidateFlowState to, const Action &action)
+{
+    if (!action) {
+        qWarning() << "Rejected empty candidate flow action" << static_cast<int>(from)
+                   << "-" << static_cast<int>(event) << "-> " << static_cast<int>(to);
+        return false;
+    }
+    const auto state = transitions.find(from);
+    if (state == transitions.end() || state->second.find(event) == state->second.end() ||
+        state->second.at(event) != to) {
+        qWarning() << "Rejected candidate flow action on unknown edge"
+                   << static_cast<int>(from) << "-" << static_cast<int>(event)
+                   << "-> " << static_cast<int>(to);
+        return false;
+    }
+    if (!canAttachAction(from, to)) {
+        return false;
+    }
+    actions[std::make_pair(from, event)] = action;
+    return true;
+}
+
+bool CandidateFlow::setAction(CandidateFlowState from, CandidateFlowState to,
+                              const Action &action)
+{
+    // 同 OrderFlow::setAction：目标状态有多个入事件时拒绝，逼调用方写明事件。
+    std::vector<CandidateEvent> events;
+    const auto state = transitions.find(from);
+    if (state != transitions.end()) {
+        for (const auto &edge : state->second) {
+            if (edge.second == to) {
+                events.push_back(edge.first);
+            }
+        }
+    }
+    if (events.empty()) {
+        qWarning() << "Rejected candidate flow action on unknown edge"
+                   << static_cast<int>(from) << "->" << static_cast<int>(to);
+        return false;
+    }
+    if (events.size() > 1) {
+        qWarning() << "Rejected candidate flow action on ambiguous edge"
+                   << static_cast<int>(from) << "->" << static_cast<int>(to)
+                   << "-" << int(events.size()) << "events reach it; name the event explicitly";
+        return false;
+    }
+    return setAction(from, events.front(), to, action);
 }
 
 bool CandidateFlow::isActive() const

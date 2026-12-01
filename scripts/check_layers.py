@@ -60,6 +60,8 @@ FORBIDDEN = {
            "net/supportclient.h", "net/payclient.h", "net/loginclient.h",
            "net/query/queryticket.h"),
     "app": ("app/ui/", "mainwindow.h"),
+    # 工具箱只依赖 core：能用它的地方都应该能把它摘下来单独编。
+    "utils": ("app/", "net/", "mainwindow.h"),
     # tests 可以链接 netlib（tests/net 套件就是为它准备的），但仍然不许碰 app：
     # 界面层没有可注入的依赖，测试只能靠真实窗口，那就不算测试。
     "tests": ("app/", "mainwindow.h"),
@@ -77,7 +79,9 @@ DATA_LAYER = ("include/core/data/", "src/core/data/")
 # 界面层能从 net 包含的头只有这些：门面、事件总线与五个域接口。任何实现头都要
 # 先抽接口再加进这里，不能靠"反正编得过"绕过。
 UI_NET_ALLOWED = frozenset({
-    "net/nethelper.h",
+    # 线程调度器：界面只用到 post()/markShutdown()，它是"界面 → 网络"的唯一通道，
+    # 必须允许界面包含。
+    "net/networkexecutor.h",
     "net/netevents.h",
     "net/orderflow/iorderflowservice.h",
     "net/isupportservice.h",
@@ -92,6 +96,10 @@ UI_NET_ALLOWED = frozenset({
 
 # Headers that are allowed although they live in another layer (shrink over time).
 GRANDFATHERED = set()
+
+# 组合根：整个程序里只有它认识 net 的全部具体类型（NetworkStack 与六个域客户端），
+# 也只有它负责按依赖顺序构造网络线程里的对象图。允许它包含任何 net 头。
+COMPOSITION_ROOT = frozenset({"src/app/ui/main.cpp"})
 
 # mainwindow.h 只能被它自己的实现和程序入口包含：其它 UI 文件要拿数据就走信号/注入。
 MAINWINDOW_HEADER = "app/ui/mainwindow.h"
@@ -109,6 +117,10 @@ def layer_of(path: str) -> str | None:
     # chart 以前不在分层里，是事实上的法外区域；它编进 app，同样只能看接口。
     if p.startswith("src/chart/") or p.startswith("include/chart/"):
         return "app"
+    # utils 也编进 app：SysUtil 是时间/进程小工具，secret_store 是凭据编解码。
+    # 它们是“工具箱”：依赖必须是单向的——不许回头依赖界面或网络。
+    if p.startswith("src/utils/") or p.startswith("include/utils/"):
+        return "utils"
     if p.startswith("src/app/") or p.startswith("include/app/"):
         return "app"
     if p.startswith("tests/"):
@@ -221,7 +233,7 @@ def transitive_violations(root: str, includes: dict[str, list[str]]) -> list[tup
     findings: list[tuple[str, str]] = []
     for rel, headers in sorted(includes.items()):
         layer = layer_of(rel)
-        if layer is None:
+        if layer is None or rel in COMPOSITION_ROOT:
             continue
         # (header spelling, resolved path, chain so far)
         stack = [(h, index.get(h), [h]) for h in headers]
@@ -277,7 +289,7 @@ def main() -> int:
             no_comments = strip_code(text, drop_literals=False)
             found_headers = INCLUDE_RE.findall(no_comments)
             includes[rel] = found_headers
-            for header in found_headers:
+            for header in (() if rel in COMPOSITION_ROOT else found_headers):
                 if header in GRANDFATHERED:
                     continue
                 if header == MAINWINDOW_HEADER:

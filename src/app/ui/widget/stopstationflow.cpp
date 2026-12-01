@@ -4,7 +4,8 @@
 #include "core/data/configdata.h"
 #include "core/domain/data_types.h"
 #include "core/domain/literals.h"
-#include "net/nethelper.h"
+#include "net/networkexecutor.h"
+#include "net/iqueryservice.h"
 #include "net/iqueryservice.h"
 
 #include <QDialog>
@@ -19,9 +20,14 @@
 
 namespace app {
 
-StopStationFlow::StopStationFlow(NetHelper *net, ConfigData *config, TrainTableController *table,
+StopStationFlow::StopStationFlow(net::NetworkExecutor *executor, IQueryService *query, ConfigData *config, TrainTableController *table,
                                  QWidget *dialogParent, QObject *parent)
-    : QObject(parent), m_net(net), m_config(config), m_table(table), m_dialogParent(dialogParent)
+    : QObject(parent)
+    , m_executor(executor)
+    , m_query(query)
+    , m_config(config)
+    , m_table(table)
+    , m_dialogParent(dialogParent)
 {
 }
 
@@ -51,8 +57,7 @@ void StopStationFlow::querySelected()
         if (args.size() == columns.size()) {
             if (!(*m_config).getUserConfig().tourDate.isEmpty()) {
                 args.push_back((*m_config).getUserConfig().tourDate);
-                NetHelper *net = m_net;
-                net->post([net, args]() { net->query()->queryTrainStopStation(args, EQUERYSTOPSTATIONSHOW); });
+                m_executor->post([query = m_query, args]() { query->queryTrainStopStation(args, EQUERYSTOPSTATIONSHOW); });
             }
         }
     }

@@ -3,6 +3,7 @@
 
 #include <QObject>
 #include <QString>
+class QNetworkReply;
 #include <QUrl>
 #include <QVariantMap>
 

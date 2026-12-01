@@ -104,7 +104,15 @@ public:
     // 状态推进的唯一入口。事件决定落点，调用方不再传状态。
     [[nodiscard]] DispatchResult dispatch(OrderEvent event, FlowContext &context);
 
-    // 给转移表里已有的 (from, to) 边挂动作。
+    // 给转移表里已有的 (from, event) 边挂动作。
+    // 动作以「触发事件」为键，而不是只用 (from, to)：同一个目标状态可能由不同事件到达
+    // （例如 Idle 的 Begin 与 Succeeded 的重入 Begin 都落到 CheckingUser），
+    // 只按状态对挂动作会把两种语义混成一份实现。
+    bool setAction(OrderFlowState from, OrderEvent event, OrderFlowState to, const Action &action);
+
+    // 便捷重载：from 到 to 在转移表里只由唯一一个事件触发时，等价于显式传入该事件；
+    // 有多个事件都能到达同一个 to 时拒绝注册（有歧义就不能替调用方猜），
+    // 这样漏写事件的注册会在启动期而不是运行期暴露。
     bool setAction(OrderFlowState from, OrderFlowState to, const Action &action);
 
     // 终态清理钩子：失败与取消都从这里出去，各处理函数不再自己做清理。
@@ -113,11 +121,14 @@ public:
 private:
     void addTransition(OrderFlowState from, OrderEvent event, OrderFlowState to);
     OrderFlowState targetOf(OrderFlowState from, OrderEvent event) const;
-    DispatchResult enter(OrderFlowState from, OrderFlowState to, FlowContext &context);
+    DispatchResult enter(OrderFlowState from, OrderEvent event, OrderFlowState to,
+                         FlowContext &context);
     void notifyTerminal(OrderFlowState from, OrderFlowState to);
+    // 把 from 经 event 到 to 的边挂上动作前的全部校验，返回是否允许注册。
+    bool canAttachAction(OrderFlowState from, OrderFlowState to) const;
 
     std::map<OrderFlowState, std::map<OrderEvent, OrderFlowState>> transitions;
-    std::map<std::pair<OrderFlowState, OrderFlowState>, Action> actions;
+    std::map<std::pair<OrderFlowState, OrderEvent>, Action> actions;
     TerminalHandler terminalHandler;
     std::atomic<int> currentState {OrderFlowIdle};
 };
@@ -140,6 +151,10 @@ public:
 
     [[nodiscard]] DispatchResult dispatch(CandidateEvent event, FlowContext &context);
 
+    // 同 OrderFlow::setAction：动作以触发事件为键。
+    bool setAction(CandidateFlowState from, CandidateEvent event, CandidateFlowState to,
+                   const Action &action);
+    // 便捷重载：from 到 to 只有唯一事件可达时等价于显式版本，否则拒绝注册。
     bool setAction(CandidateFlowState from, CandidateFlowState to, const Action &action);
 
     // 同 OrderFlow::setTerminalHandler()。
@@ -148,11 +163,13 @@ public:
 private:
     void addTransition(CandidateFlowState from, CandidateEvent event, CandidateFlowState to);
     CandidateFlowState targetOf(CandidateFlowState from, CandidateEvent event) const;
-    DispatchResult enter(CandidateFlowState from, CandidateFlowState to, FlowContext &context);
+    DispatchResult enter(CandidateFlowState from, CandidateEvent event, CandidateFlowState to,
+                         FlowContext &context);
     void notifyTerminal(CandidateFlowState from, CandidateFlowState to);
+    bool canAttachAction(CandidateFlowState from, CandidateFlowState to) const;
 
     std::map<CandidateFlowState, std::map<CandidateEvent, CandidateFlowState>> transitions;
-    std::map<std::pair<CandidateFlowState, CandidateFlowState>, Action> actions;
+    std::map<std::pair<CandidateFlowState, CandidateEvent>, Action> actions;
     TerminalHandler terminalHandler;
     std::atomic<int> currentState {CandidateFlowIdle};
 };

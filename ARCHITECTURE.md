@@ -16,14 +16,15 @@ corelib (静态库)  ←  netlib (静态库)  ←  app (可执行文件)
 | 层 | 目录 | 内容 | 允许依赖 |
 | --- | --- | --- | --- |
 | core | `include/core/`、`src/core/` | 领域数据类型、配置/会话数据、协议解析、车次/席别选择算法、订单状态机 | 仅 QtCore 与 `include/core/`、`lib/` 中的纯 C++ 代码 |
-| net | `include/net/`、`src/net/` | HTTP 传输、Cookie、12306 协议请求与响应处理、NetHelper、订单流程实现 | core + QtNetwork/QtXml |
+| net | `include/net/`、`src/net/` | HTTP 传输、Cookie、12306 协议请求与响应处理、NetworkStack（组合根）、订单流程实现 | core + QtNetwork/QtXml |
 | app | `include/app/`、`src/app/` | 界面、内置第三方库、升级器 | core + net + QtWidgets/QtCharts 等 |
+| utils | `include/utils/`、`src/utils/` | 系统小工具（SysUtil）、凭据编解码（SecretStore），编进 app | 仅 core |
 | tests | `tests/` | 单元测试，链接 corelib | core + QtTest |
 
-`core` 层严禁出现 `NetHelper`、`MainWindow`、`AppConfig`、`QWidget`、`QMessageBox` 或
+`core` 层严禁出现 `NetworkStack`、`MainWindow`、`AppConfig`、`QWidget`、`QMessageBox` 或
 `extern MainWindow *w` 这类符号（`include/core/data/` 例外，它定义 `AppConfig`/`SessionData`），
-也不得 include `net/`、`app/`、`nethelper.h`、`mainwindow.h`、`cookieapi.h`。
-`net` 层不得 include `app/`、`mainwindow.h`；`app` 不得 include `app/ui/` 之外的下层内部头。
+也不得 include `net/`、`app/`、`networkstack.h`、`mainwindow.h`、`cookieapi.h`。
+`net` 层不得 include `app/`、`mainwindow.h`；`app` 不得 include `app/ui/` 之外的下层内部头。`utils` 层是“工具箱”：只能依赖 core，不得回头依赖 `app/`、`net/`，这样它才能被任何一层摘下来单独复用。
 违反时 `python scripts/check_layers.py` 会以非零状态码退出，CI 会失败。
 
 ### core 的内容
@@ -58,7 +59,9 @@ include/core/orderflow/  orderflow.h        购票/候补状态机（事件 → 
 ### net 的内容
 
 ```
-include/net/nethelper.h     NetHelper：唯一的网络门面（信号 + 协议方法）
+include/net/networkstack.h    组合根：按依赖顺序构造网络对象图 + shutdown 顺序
+include/net/networkexecutor.h 线程调度：post() 投递 + 发布配置快照 + 关停门闩
+include/net/protocolclient.h  域类基类：只注入 HTTP / 事件总线 / 日志三样
 include/net/networkadapter.h  QNetworkAccessManager 封装，按 reply 分发回调
 include/net/cookieapi.h       12306 Cookie 落盘/恢复
 include/net/midstation.h      中间站查询（购票 + 候补两条流程）
@@ -80,8 +83,9 @@ src/net/orderflow/orderflow_notify.cpp    邮件/微信/提示音等通知
 ```
 src/app/ui/             主窗口、各对话框与控件（ui/dialog、ui/widget）
 src/app/ui/main.cpp     入口
-src/app/ui/sysutil.cpp  界面用的系统工具（含改系统时间）
-src/app/serverip.cpp    登录服务器 IP 探测
+src/utils/sysutil.cpp   系统工具（含改系统时间），编进 app
+src/utils/secret_store.cpp 凭据编解码（DPAPI 外壳），编进 app
+
 src/app/upgrademanager.cpp 升级包下载（已知债务，见第 7 节）
 lib/                    内置库（base64、dns、ntp、smtp、sm4、qt-notify）
 ```
@@ -170,14 +174,14 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
 
 - **界面线程**：`QApplication`、全部 widget、`MainWindow`/`SettingDialog`，以及
   `AppConfig::data()` 这个可写的「活配置」。只有这个线程读写活配置。
-- **网络线程**：`NetHelper` 和它持有的 `HttpTransport`、`OrderFlowImpl`、`QueryTicket`、
+- **网络线程**：`net::NetworkStack` 和它持有的 `HttpTransport`、`OrderFlowImpl`、`QueryTicket`、
   `LoginClient`、`PayClient`、`SupportClient`、`MidTrainQuery` 及各自的 `QTimer`。
   `main.cpp` 里创建 `netThread`，整个网络栈在**该线程内构造**——`QNetworkAccessManager`、
   `CookieJar`、`QTimer` 的线程亲和性都取构造线程，先构造再 `moveToThread` 会让它们留在界面线程。
 
 跨越这条边界的规则：
 
-- **界面 → 网络**只走 `NetHelper::post()`：它把闭包用 `Qt::QueuedConnection` 投递到网络线程
+- **界面 → 网络**只走 `NetworkExecutor::post()`：它把闭包用 `Qt::QueuedConnection` 投递到网络线程
   （当前已在网络线程时直接执行）。界面线程不要直接调用网络对象的方法。
 - **配置**：`ConfigData` 的字段是裸 `QString`/`QVector`，没有锁，也不做原子替换，因此网络线程
   **从不**读 `AppConfig::data()`，只读 `AppConfig::snapshot()` 发布的不可变快照
@@ -189,13 +193,13 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   字段时，先取一份 `ConfigSnapshot` 自己持有（`const ConfigSnapshot cfg = config();`
   然后 `cfg->...`），不要让两次调用拼一个表达式——旧实现里 `snapshotRef()` 返回引用，
   恰好存在「第一次调用返回的引用在第二次调用时被析构」的 use-after-free 窗口，已删除。
-- **日志总线归界面线程**：`core::LogBus` 在 `main()` 里创建，`NetHelper` 只持有引用；
+- **日志总线归界面线程**：`core::LogBus` 在 `main()` 里创建，`HttpTransport` 只持有引用；
   网络线程往 `LogBus::post()` 投递文本（走排队连接），界面线程直接读。这样任何一侧
   析构它都不会发生在“别人的线程”里。
 - **网络线程的上下文对象也归网络线程**：`main()` 里的 `netContext` 是堆对象，
   在网络线程里构造与 `delete`（退出时先 `quit()`/`wait()`，再 `moveToThread` 回界面线程
   析构），不再出现“网络线程创建、界面线程析构”的亲和性违例；`MainWindow` 也不再泄漏，
-  在删 `NetHelper` 之前先析构，避免组件的定时器/连接在 `m_net` 悬空后被触发。
+  在删 `NetworkStack` 之前先析构，避免组件的定时器/连接在域接口悬空后被触发。
 - **状态查询只读原子量**：`isActive()`/`state()` 允许任意线程调用，但实现必须是单次
   `load()` 后比较（多次 `load()` 之间状态可能迁移），且只读 `std::atomic` 成员。
   给这些函数加字段前先想清楚：UI 线程会并发调用它们。
@@ -237,9 +241,10 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
 - **core 不读全局单例**：`Analysis` 需要的一切都从 `core::SelectionContext` 传入，
   包括日志回调、冻结车次判定回调、候选席别记录回调。
 - **网络只从 net 层出去**：`net` 以下的代码不构造 `QNetworkAccessManager`，也不拼
-  `QNetworkRequest`；`net` 以上的代码不直接发请求，只调 `NetHelper` 的方法与信号。
-- **NetHelper 不再转发订单流程**：需要驱动购票/候补流程的地方（主窗口、登录流程）调
-  `NetHelper::orderFlowService()->…`，不要为了「顺手」在 NetHelper 上再加一层同名转发方法。
+  `QNetworkRequest`；`net` 以上的代码不直接发请求，只调 `NetworkExecutor::post()` 与各域接口的信号。
+- **组合根不转发域方法**：需要驱动购票/候补流程的地方（主窗口、登录流程）只拿
+  `IOrderFlowService *`（`main.cpp` 里从 `NetworkStack::orderFlowService()` 取一次），
+  不要在组合根上再加一层同名转发方法。
 - **日志只有一个出口：`core::LogBus`。** net 层与时间同步模块都调 `LogBus::post()`，
   界面只连一次 `LogBus::messageLogged` 到 `MainWindow::formatOutput`。新模块不要再声明自己的
   `logMessage` 信号，否则日志会散成多条通道、顺序和目的地都不可控。
@@ -273,21 +278,25 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   时长、时间窗、邮件端口等也都是确定的默认值。新增配置项要同时改三处：`config_keys.h` 的
   常量、`config_schema.cpp` 的类型与默认值、`configdata.cpp` 的装载（以及保存端）。
 - **传输层回调是 `std::function<void(QNetworkReply*)>`**：`post/get/get2/anyGet` 都收
-  `NetHelper::ReplyHandler`，新代码直接传 lambda；旧式 `void (NetHelper::*)(QNetworkReply*)`
-  仍可通过 `bindMember` 重载使用，但不要在新代码里用。
+  `HttpTransport::ReplyHandler`，一律直接传 lambda（旧式的成员函数指针重载已删除）。
 
 ## 6. 关键决策
 
 1. **四个 qmake 子工程，不引入 CMake。** CI 已有 qmake 矩阵构建，换构建系统会同时失去本机与
    CI 的可验证性。拆出 `netlib` 是为了让「协议/传输」与「界面」在编译期就无法互相 include，
    而不是靠约定。
-2. **NetHelper 是组合根 + 线程调度器，不是协议门面。** 协议编排已经下沉到
-   `LoginClient` / `QueryTicket` / `PayClient` / `SupportClient` / `OrderFlowImpl`，
-   `include/net/nethelper.h` 现在只剩组合根职责：构造各域实现、`post()` 把界面命令投递到
-   网络线程并发布配置快照、`shutdown()` 按「停定时器 → 取消在途请求 → 删协议对象 →
-   销毁传输层」的顺序关停。界面只依赖五个 `I*Service` 接口 + `NetEvents`；
-   `http()` / `sessionData()` / `midStationQuery()` 是为 net 内部与兼容保留的入口，
-   头文件已改成前置声明 + `std::unique_ptr`，界面不会再通过它在传递包含里拿到实现头。
+2. **组合根与线程调度已经分家，没有"网络门面"这个东西了。**
+   `net::NetworkStack`（`include/net/networkstack.h`）只做组合根：按依赖顺序
+   （状态 → 传输 → 查票 → 支撑 → 支付 → 登录 → 订单流 → 中间站）构造对象图、
+   在 `wireDomainCollaboration()` 里用信号接好域间协作、「停定时器 → 取消在途请求 →
+   删协议对象 → 销毁传输层」的 `shutdown()` 顺序，对外只给 `I*Service` 指针。
+   `net::NetworkExecutor`（`include/net/networkexecutor.h`）只做线程调度：
+   `post()` 投递闭包、投递前 `AppConfig::publish()`、关停门闩。
+   协议编排在 `LoginClient` / `QueryTicket` / `PayClient` / `SupportClient` / `OrderFlowImpl`，
+   它们经 `net::EventClient` / `net::ProtocolClient` 只拿到「HTTP + 事件总线 + 日志」三样，
+   彼此靠接口或注入的回调协作，不再有 `owner.` 反向指针。
+   界面只依赖 `NetworkExecutor` + `NetEvents` + 用到的几个 `I*Service`，
+   `check_layers.py` 的 `UI_NET_ALLOWED` 就是这份清单。
 3. **`OrderFlow`/`CandidateFlow` 状态机在 core，动作注册在 net。** 状态转移表在
    `include/core/orderflow/orderflow.h`/`src/core/orderflow/orderflow.cpp`，动作（真正的网络
    调用）由 `OrderFlowImpl::configureOrderMachines()` 用 `setAction(from, to, action)` 注册；
@@ -297,7 +306,7 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
    全局配置；现在输入是 `core::SelectionContext`（席别、已选车次、乘客、配置快照、回调），
    调用点只剩主窗口、中间站窗口与订单流程实现。
 5. **`lib/` 归 app。** 内置的 ntp/dns/smtp 等库被就地改造成依赖 `mainwindow.h` 与
-   `NetHelper`（例如 `lib/ntp/src/ntp.cpp` 调 `w->formatOutput`），不能进 core；
+   界面对象（例如 `lib/ntp/src/ntp.cpp` 调 `w->formatOutput`），不能进 core；
    其中 `base64`/`sm4` 被 net 层使用，但由 app 一起编译链接即可。
 6. **共享数据层在 `core/data/`。** 配置、会话、车站缓存原先在 `include/app/data/`，
    但 net 层的 `SessionData`/`AppConfig` 依赖它，只能下沉到 core；`check_layers.py` 对
@@ -319,16 +328,15 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   只有保存时才写回；也就是说「内存里的配置」与「落盘的配置」仍可能短暂不一致。跨线程那一半
   已经收口（网络线程只读 `AppConfig::snapshot()` 发布的不可变快照，见第 4 节），剩下的
   「界面内单一数据源」需要让界面绑定到可以发信号的配置对象，改动面较大，暂缓。
-- `NetHelper`/`AppConfig` 仍是全局单例，但只出现在组合根：`main.cpp` 创建并
+- `AppConfig` 仍是全局单例，但只出现在组合根：`main.cpp` 创建并
   `publish()`，`MainWindow` 构造时取一次 `m_config`，之后通过构造参数交给
   `SettingDialog`/`TrainNoDialog`/`SeatTypeDialog`/`PassengerDialog`/`LoginDialog`/
   `SellTimeQueryDialog`、`SelectionPanel` 与 `SessionFlow`（`MainWindow` 自己也从构造函数
   拿 `ConfigData *`）。`src/app` 里 `AppConfig::instance()` 只剩 `main.cpp:51` 与
-  `main.cpp:69` 两处，都在组合根；`NetHelper::instance()` 只剩注释。彻底去掉单例需要
-  引入配置服务定位器，暂缓。
-- `OrderFlowImpl`/`QueryTicket` 目前仍由 `NetHelper` 持有与构造（`orderFlowService()`
-  只是把指针借出去）。彻底解耦需要让主窗口持有服务对象、`NetHelper` 只接收已构造好的
-  依赖，改动面涉及构造顺序与 100 多处信号连接，暂缓。
+  `main.cpp:69` 两处，都在组合根。彻底去掉单例需要引入配置服务定位器，暂缓。
+- ~~`OrderFlowImpl`/`QueryTicket` 由 `NetHelper` 持有与构造~~：已解决。两者都由
+  `net::NetworkStack` 按依赖顺序构造，域类之间只通过 `ILoginService`/`IQueryService`/
+  `IPayService` 与注入的回调协作。
 - 界面层已不再 include 任何 net 实现头：订单流、支撑域、支付域、登录域、查票域都只经
   `I*Service` 接口（`check_layers.py` 的 `ui` 禁忌就是这五个实现头的清单）。net 内的
   互相调用（`MidStation` 调 `QueryTicket`、登录成功后拉乘车人与余票）保持不变。
@@ -357,7 +365,7 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   第六批把查询结果的解析、抢票分析、提交草稿拼装、经停补查收进 `app::QueryPresenter`
   （`include/app/ui/widget/querypresenter.h`），窗口只接收 `rowsReady()` / `clearRowsRequested()`
   / `logMessage()`；它不碰控件，抢票状态、选中项与 `SelectionContext` 都由回调注入。
-  第七批把 `connectNetHelperEvents()` 里与单个组件强相关的连接下沉给组件自己：
+  第七批把 `connectNetEvents()` 里与单个组件强相关的连接下沉给组件自己：
   `LoginDialog::wireNetEvents()`（二维码/短信/账号密码各页切换、登录提示、消息框）、
   `SellTimeQueryDialog::wireNetEvents()`（起售时间/缓存起售时间/临客）、
   `SettingDialog::wireNetEvents()`（邮件、微信通知、候补结束）、
@@ -386,9 +394,9 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   第十二批之后，界面与订单/候补的耦合再收一层：新增 `IOrderFlowService`
   （`include/net/orderflow/iorderflowservice.h`），只暴露界面真正驱动的 11 个入口
   （选人/选席快照、启动、停止、状态查询），`OrderFlowImpl` 实现它，
-  `NetHelper::orderFlowService()` 返回接口指针；app 侧 4 个文件改 include 接口头，
+  `NetworkStack::orderFlowService()` 返回接口指针；app 侧 4 个文件改 include 接口头，
   `check_layers.py` 也新增「ui 不得 include `net/orderflow/orderflowimpl.h`」的规则。
-  剩余的是窗口/菜单编排本身、`NetHelper` 其余域的门禁与协议类型化。
+  剩余的是窗口/菜单编排本身、其余域的门禁与协议类型化。
 - `lib/` 仍编在 app 工程里、没有独立的 qmake 目标；`lib/ntp` 已改为发信号/写 `LogBus`，
   不再 include `mainwindow.h`，`lib/dns`、`lib/smtp` 的 UI 依赖尚未清理。
 
@@ -491,11 +499,11 @@ dispatch() 结果枚举化：
 UI 去外部耦合与配置线程边界（本轮）：
 
 - 配置跨线程：`AppConfig` 增加不可变快照（`snapshot()` / `publish()`），
-  网络线程只读快照，界面写入在 `NetHelper::post()` 入队时冻结，详情见「线程模型」。
+  网络线程只读快照，界面写入在 `NetworkExecutor::post()` 入队时冻结，详情见「线程模型」。
   后续去掉了返回引用的 `snapshotRef()`：它每次调用都换掉线程本地缓存，同一表达式
   调两次就可能在两次调用之间把上一份快照析构掉（`orderflow_replies.cpp` 的额外候补
   日期比较正是这种写法），现在一律由调用方持一份 `ConfigSnapshot`。
-- 线程边界收尾：`core::LogBus` 改由界面线程持有，`NetHelper` 只存引用；`main.cpp`
+- 线程边界收尾：`core::LogBus` 改由界面线程持有，`HttpTransport` 只存引用；`main.cpp`
   的 `netContext` 改为网络线程内构造/析构；`isActive()` 改为单次 `load()`；
   `QVector<PassengerInfo>` 的元类型注册移进 `QueryTicket` 构造函数。
   网络线程不再写配置：候补截止时间回填改为 `OrderFlowImpl` 内的运行期覆盖，登录账号
@@ -543,7 +551,7 @@ FlowContext 键常量化与 P2 清理：
   空集合 = 全部显示。旧实现空向量时 `typeShown()` 恒为 false，设置页尚未构造
   （provider 返回空向量）会把表格过滤成空表——把"界面未初始化"变成业务结果。
   `grabMode`/`flowBusy` 两个界面瞬时状态暂时保留并在头注释里标注为已知债务。
-- 新增 `app::SecretStore`（`include/app/secret_store.h`）：本地密码/邮箱授权码不再只做
+- 新增 `app::SecretStore`（`include/utils/secret_store.h`）：本地密码/邮箱授权码不再只做
   "公开密钥 SM4"，写入时在 SM4 之上再套 Windows DPAPI（绑定当前用户，需链接 `crypt32`），
   落盘格式 `dpapi:v1:<base64>`；旧的无前缀 SM4 格式仍可读，下次保存自动升级。
   读取失败（换用户/换机器）按"没有保存过"处理，不吐乱码。
@@ -870,8 +878,9 @@ FlowContext 键常量化与 P2 清理：
 
 > 关于用例数：上表 129 是第 19 批当时的快照；第二十一批在 `tst_analysis` 新增 3 个
 > （席别表一致性、选席幂等 + 隐式初始化、空过滤器语义），`tst_request_params` 重写为 12 个；
-> 第二十二批又加了 `tests/net` 的 43 个（响应分类、重定向解析、`NetHelper` 关停顺序），
-> 当前合计 **178**。HTTP 传输层的 Cookie 合并落盘与更新链校验仍缺自动化用例。
+> 第二十二批又加了 `tests/net` 的 43 个（响应分类、重定向解析、关停顺序）；
+> 第二十四批把其中两个改名为 `networkStack*` 并新增 1 个，合计 **189** 个用例、9 个套件。
+> HTTP 传输层的 Cookie 合并落盘与更新链校验仍缺自动化用例。
 
 第二十一批：按四份架构评审逐条改造（进行中）
 
@@ -913,7 +922,7 @@ FlowContext 键常量化与 P2 清理：
   支付初始化/网关失败后不再继续下一步。
 - **单一会话**：删除第二个 `QNetworkAccessManager`，匿名请求改为「不发 Cookie 头」的同一 manager；
   新增 `abortAllReplies()` 支撑关停。
-- **关停顺序**：`NetHelper::shutdown()` 固定为「停定时器 → 取消在途 → 删协议对象 → 释放传输层/中间站」，
+- **关停顺序**：`NetworkStack::shutdown()` 固定为「停定时器 → 取消在途 → 删协议对象 → 释放传输层/中间站」，
   析构兜底调用，幂等。
 - **请求代次**：`OrderFlowImpl` 增加 `m_flowEpoch`，所有订单/候补回包经 `orderReply()` 包装，
   上一轮的迟到回包被丢弃；候选/校验用户入口各自推进代次。余票轮询加单飞标记，慢网络下不叠加请求。
@@ -955,7 +964,7 @@ orderflow 按用例拆分与动作表带 event（S9/S10）、`NetEvents` 拆分�
   `replyIsOk()` 的 JSON 判定从只认 `application/json` 前缀放宽到兼容
   `...; charset=utf-8` 与 `application/vnd.api+json`。
 - **`tests/net` 套件（43 个用例）**：覆盖响应分类矩阵、重定向地址解析（绝对/绝对路径/
-  相对路径/空白）、Content-Type 识别、`replyKindName` 稳定性，以及 `NetHelper` 的
+  相对路径/空白）、Content-Type 识别、`replyKindName` 稳定性，以及 `NetworkStack` 的
   **重复 `shutdown()` 幂等** 和 **关停后 `post()` 不再执行**——后者是 S6 那个"析构顺序
   靠未声明行为才能工作"的直接回归测试。
 - **`tests/tests.pro` / `yunying.pro`**：新增 `net` 子工程，`tests.depends = corelib netlib`；
@@ -998,3 +1007,44 @@ orderflow 按用例拆分与动作表带 event（S9/S10）、`NetEvents` 拆分�
 仍未做（见 REFACTOR_PLAN.md）：`AppConfig::data()` 目前仍是公有可变引用（只加了断言），
 彻底关掉需要把 `MainWindow` 等处的 `m_config->field = x` 全部改成带信号的 setter；
 `schema` 的默认值与 `data_types.h` 类内初始化器仍是两份（运行时以 schema 为准）。
+
+### 第二十四批：拆掉 NetHelper（组合根 / 线程调度 / 域门面三件事分家）
+
+评审指出 `NetHelper` 同时扮演组合根、线程调度器、生命周期编排、共享协议状态与域门面五种角色，
+net 内部 13 个文件持 `NetHelper &owner`、约 320 处调用，域类之间靠 `owner` 互相摸到对方的实现。
+按"先拆职责、再删类"的顺序做了五步：
+
+1. **拆出线程调度**：新增 `net::NetworkExecutor`（`include/net/networkexecutor.h`），
+   `post()` 原样搬过去（含 `m_shutdown` 门闩与跨线程前 `AppConfig::publish()`）。
+2. **域类改构造注入**：新增 `net::EventClient`/`net::ProtocolClient` 两个非 QObject 基类，
+   只注入「HTTP + `NetEvents` + `LogBus`」；`LoginClient` 多拿 `SessionData` 与
+   `net::QueryProtocolState`（`leftTicketUrl` + `FrozenTrain`，从 NetHelper 抽出），
+   `PayClient` 多拿 `net::TempFileRegistry`（切断 `PayClient → SupportClient::addTempFile`），
+   `OrderFlowImpl` 改拿 `ILoginService& / IQueryService& / IPayService&` 三个现成接口。
+   登录保活定时器从 NetHelper 的成员搬进 `LoginClient`（唯一使用者就是它）。
+3. **切断跨域环**：`MidStationQuery`/`MidTrainQuery` 直接持有 `HttpTransport&` 自己发请求，
+   `QueryTicket` 不再回调 `owner.midStationQuery()`；`QueryTicket` 需要"拉车站名"与
+   "取已选乘车人"时改为组合根注入的两个 `std::function`。
+   `LoginClient` 不再认识查票/支付/订单流：登录成功后的「拉乘车人 / 取公网 IP / 初始化余票」
+   与登录失效后的「流程收尾 + 停抓票」都搬到 `NetworkStack::wireDomainCollaboration()`。
+4. **组合根 `net::NetworkStack`**：按依赖顺序构造对象图（`query → support → pay → login →
+   orderFlow → midTrain`），域间协作在构造末尾接线；`shutdown()` 保持原有四段顺序
+   （停定时器 → `abortAll()` → 删协议对象 → 释放传输层/中间站），`tests/net` 覆盖幂等。
+5. **删除 `include/net/nethelper.h` / `src/net/nethelper.cpp`**，并把 `restartMidStationQuery()`
+   按职责挪到 `IQueryService`（它本来就是查票域的动作）。
+
+界面侧：25 个文件不再拿 `NetHelper*`，改按实际用途接收 `NetworkExecutor* + NetEvents* +
+LogBus* + 1~3 个 `I*Service`。排队闭包一律**按值捕获接口指针**
+（`[login = m_login]() { login->...; }`），不再捕获界面对象的 `this`——否则界面析构后
+排队单元会在网络线程里踩悬空指针。
+
+纪律（写进门禁与文档）：
+- `check_layers.py` 的 `UI_NET_ALLOWED` 增加 `net/networkexecutor.h`，并新增
+  `COMPOSITION_ROOT = {"src/app/ui/main.cpp"}`：只有组合根允许包含 net 的全部具体类型。
+  原 `net/nethelper.h` 条目随文件删除。
+- 所有带 `QTimer`/`QNetworkAccessManager` 的对象仍然只在网络线程构造（`main.cpp` 用
+  `BlockingQueuedConnection` 在网络线程里 `new NetworkStack`），`shutdown()` 的四段顺序不变。
+
+验证：`scripts/build.sh` 全量重建 0 error / 0 warning，9 个套件 **189** 个用例全绿；
+四个静态门禁 174 / 96 / 167 文件 + 15 个自测用例全过；
+`yuny.exe -platform offscreen` 跑 10 秒无崩溃。

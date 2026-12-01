@@ -9,20 +9,20 @@
 #include <QtNetwork/QNetworkRequest>
 #include <QtNetwork/QNetworkReply>
 #include "core/net/request_params.h"
+#include "net/protocolclient.h"
 #include "net/networkadapter.h"
 #include "net/querytype.h"
 
-class NetHelper;
 class QTimer;
 
-// 传输层：发请求、跟重定向、量 RTT。不含任何业务语义，域类通过 owner.http() 使用它。
-class HttpTransport
+// 传输层：发请求、跟重定向、量 RTT。不含任何业务语义，域类通过构造注入使用它。
+class HttpTransport : public net::EventClient
 {
 public:
     typedef std::function<void(QNetworkReply *)> ReplyHandler;
     using ReqParam = core::RequestParams;
 
-    explicit HttpTransport(NetHelper &owner);
+    HttpTransport(NetEvents &events, core::LogBus &log);
     ~HttpTransport();
 
     void setHeader(const QUrl &url, QNetworkRequest &request);
@@ -64,7 +64,6 @@ private:
     void rememberRequest(QNetworkReply *reply, const RedirectSource &source);
     void replayRedirect(QNetworkReply *reply, const QUrl &url, const RedirectSource &source);
 
-    NetHelper &owner;
     NetworkAdapter networkAdapter;
     QMap<QNetworkReply *, qint64> rttMap;
     QMap<QNetworkReply *, RedirectSource> redirectSources;
@@ -72,5 +71,8 @@ private:
     QUrl refererUrl;
     QTimer *rttDelayTimer = nullptr;
 };
+
+// 兼容别名：协议层各实现直接用 ReqParam 构造表单参数，避免每处都写 HttpTransport::ReqParam。
+using ReqParam = HttpTransport::ReqParam;
 
 #endif // NET_HTTPTRANSPORT_H

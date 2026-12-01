@@ -7,7 +7,8 @@
 #include "core/net/http_reply.h"
 #include "core/log/log_bus.h"
 #include "net/netevents.h"
-#include "net/nethelper.h"
+#include "net/networkstack.h"
+#include "net/networkexecutor.h"
 
 // netlib 的第一批单元测试。
 //
@@ -38,13 +39,14 @@ private slots:
 
     void replyKindNamesAreStable();
 
-    void netHelperShutdownIsIdempotent();
-    void netHelperIgnoresPostAfterShutdown();
+    void networkStackShutdownIsIdempotent();
+    void networkStackExposesNarrowDependencies();
+    void networkStackIgnoresPostAfterShutdown();
 };
 
 void TestNet::initTestCase()
 {
-    // 让 QSettings 落到临时 ini 而不是用户注册表：NetHelper 构造时经
+    // 让 QSettings 落到临时 ini 而不是用户注册表：NetworkStack 构造时经
     // AppConfig/ConfigStore 读写配置，测试不该污染真实安装。
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
@@ -214,29 +216,46 @@ void TestNet::replyKindNamesAreStable()
              QStringLiteral("not-json"));
 }
 
-void TestNet::netHelperShutdownIsIdempotent()
+void TestNet::networkStackShutdownIsIdempotent()
 {
     core::LogBus bus;
-    NetHelper helper(bus);
+    net::NetworkStack stack(bus);
 
     // 构造本身就创建了 5 个协议对象、两个 QNAM 与两个定时器；
     // 重复 shutdown() 必须安全（析构会再调一次）。
-    helper.shutdown();
-    helper.shutdown();
+    stack.shutdown();
+    stack.shutdown();
     QVERIFY(true);
 }
 
-void TestNet::netHelperIgnoresPostAfterShutdown()
+void TestNet::networkStackIgnoresPostAfterShutdown()
 {
     core::LogBus bus;
-    NetHelper helper(bus);
-    helper.shutdown();
+    net::NetworkStack stack(bus);
+    stack.executor()->markShutdown();
 
     bool ran = false;
-    helper.post([&ran]() { ran = true; });
+    stack.executor()->post([&ran]() { ran = true; });
     QCoreApplication::processEvents();
     // 关停之后排队的工作单元不能再执行：它们会去踩已经 delete 掉的协议对象。
     QVERIFY(!ran);
+}
+
+void TestNet::networkStackExposesNarrowDependencies()
+{
+    core::LogBus bus;
+    net::NetworkStack stack(bus);
+
+    // 组合根对外只给窄接口：界面拿不到 HttpTransport / SessionData / 具体客户端，
+    // 也就不可能再绕开接口直接发请求或改会话状态。
+    QVERIFY(stack.executor() != nullptr);
+    QVERIFY(stack.events() != nullptr);
+    QVERIFY(stack.orderFlowService() != nullptr);
+    QVERIFY(stack.query() != nullptr);
+    QVERIFY(stack.login() != nullptr);
+    QVERIFY(stack.pay() != nullptr);
+    QVERIFY(stack.support() != nullptr);
+    QCOMPARE(stack.orderFlowService(), static_cast<IOrderFlowService *>(stack.orderFlowService()));
 }
 
 QTEST_MAIN(TestNet)

@@ -1,7 +1,8 @@
 #include "app/upgrademanager.h"
 #include "core/domain/literals.h"
 #include "version.h"
-#include "net/nethelper.h"
+#include "net/networkexecutor.h"
+#include "net/isupportservice.h"
 #include "net/isupportservice.h"
 #include <QCryptographicHash>
 #include <QCoreApplication>
@@ -12,7 +13,7 @@
 #include <QUrl>
 #include <QProcess>
 
-UpgradeManager::UpgradeManager(NetHelper *nh, QObject *parent) : QObject(parent), nh(nh)
+UpgradeManager::UpgradeManager(net::NetworkExecutor *executor, ISupportService *support, QObject *parent) : QObject(parent), m_executor(executor), m_support(support)
 {
     updatePd = nullptr;
 }
@@ -90,16 +91,14 @@ void UpgradeManager::prepareUpgrade()
         connect(updatePd, &QProgressDialog::canceled, this, &UpgradeManager::cancelUpgrade);
         downloadFileName = fileNameFromUrl(upgradeUrl);
         updatePd->setLabelText(_("正在下载更新文件%1").arg(downloadFileName));
-        NetHelper *net = nh;
         const QString url = upgradeUrl;
-        net->post([net, url]() { net->support()->downloadFile(url); });
+        m_executor->post([support = m_support, url]() { support->downloadFile(url); });
     }
 }
 
 void UpgradeManager::cancelUpgrade()
 {
-    NetHelper *net = nh;
-    net->post([net]() { net->support()->cancelDownload(); });
+    m_executor->post([support = m_support]() { support->cancelDownload(); });
 }
 
 void UpgradeManager::downloadProgress(qint64 bytesReceived, qint64 bytesTotal)
@@ -342,7 +341,7 @@ void UpgradeManager::downloadProgressInit(qint64 receivedBytes, qint64 lastTime)
 // 升级包下载的进度/失败/完成直接由升级管理器订阅，主窗口不再转发。
 void UpgradeManager::wireNetEvents()
 {
-    ISupportService *support = nh->support();
+    ISupportService *support = m_support;
     connect(support, &ISupportService::downloadProgressInitialized, this,
             &UpgradeManager::downloadProgressInit, Qt::QueuedConnection);
     connect(support, &ISupportService::downloadFailed, this,

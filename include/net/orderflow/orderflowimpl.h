@@ -2,16 +2,24 @@
 #define NET_ORDERFLOW_ORDERFLOWIMPL_H
 
 #include "core/data/appconfig.h"
-#include "net/nethelper.h"
 #include "net/orderflow/iorderflowservice.h"
+#include "net/protocolclient.h"
+class QNetworkReply;
 #include "core/domain/grabselection.h"
 
-class OrderFlowImpl : public IOrderFlowService
-{
-    friend class NetHelper;
+class SessionData;
+class ILoginService;
+class IQueryService;
+class IPayService;
+namespace net { class QueryProtocolState; }
 
+class OrderFlowImpl : public QObject, public IOrderFlowService,
+                     public net::ProtocolClient
+{
 public:
-    explicit OrderFlowImpl(NetHelper &owner);
+    OrderFlowImpl(HttpTransport &http, NetEvents &events, core::LogBus &log,
+                  SessionData &session, net::QueryProtocolState &state,
+                  ILoginService &login, IQueryService &query, IPayService &pay);
     ~OrderFlowImpl();
     // 界面直接驱动的入口：选人/选席别、启动购票、候选进队、停止流程。
     // 其余方法（请求、回调、状态迁移）只给状态机动作和 reply 回调用。
@@ -140,7 +148,6 @@ private:
     bool completeCandidateSuccess();
     bool prepareCandidateSuccess(const QString &reserve_no);
 
-    NetHelper &owner;
     SessionData &sessionData;
     // 配置只读：网络线程不碰界面线程的活配置对象，每次读取取当前已发布的快照。
     // 返回 shared_ptr 而不是引用：连续两次取快照可能拿到不同对象，引用会悬空。
@@ -148,10 +155,14 @@ private:
     // 候补截止时间：服务端只提供有限的档位，流程里会被修正到最接近的一档。
     // 这个是运行期状态，改在流程内保存，不再回写用户配置。
     int candidateEndMinutes() const;
-    // 跨域协议状态仍由 NetHelper 拥有：登录与查票都会改写 queryLeftTicketUrl，
+    // 跨域协议状态由组合根持有并把引用注入进来：登录与查票都会改写 leftTicketUrl，
     // 冻结车次在查票与下单两侧共用。
-    FrozenTrain &frozenTrain;
-    QString &queryLeftTicketUrl;
+    net::QueryProtocolState &m_state;
+    // 兄弟域只经由接口协作：登录态失效要回登录流程、支付要在下单成功后启动、
+    // 冻结车次查询问查票域。三者都不认识对方的具体实现。
+    ILoginService &m_login;
+    IQueryService &m_query;
+    IPayService &m_pay;
     // 以下状态由本对象自持。原先它们全是 NetHelper 的成员，构造时按引用借过来，
     // 结果是「谁初始化、谁清理」只能靠约定；现在生命周期跟着流程实现走。
     core::orderflow::OrderFlow orderFlow;

@@ -15,7 +15,9 @@
 #include "core/protocol/ticketqueryresult.h"
 
 class ConfigData;
-class NetHelper;
+namespace net { class NetworkExecutor; }
+class IQueryService;
+class IOrderFlowService;
 class SeatDialog;
 class TrainNoDialog;
 class SelectionModel;
@@ -34,7 +36,7 @@ public:
     using ContextBuilder = std::function<core::SelectionContext()>;
     using TrainAutoAddFilter = std::function<bool(const QString &startTime)>;
 
-    explicit QueryPresenter(NetHelper *net, ConfigData *config, SelectionModel *selection,
+    explicit QueryPresenter(net::NetworkExecutor *executor, IQueryService *query, IOrderFlowService *orderFlow, ConfigData *config, SelectionModel *selection,
                             TrainNoDialog *trainNoDialog, SeatDialog *seatDialog,
                             QObject *parent = nullptr);
 
@@ -59,7 +61,11 @@ private:
     bool isGrabbing() const;
     void requestGrabStop();
 
-    NetHelper *m_net;
+    net::NetworkExecutor *m_executor = nullptr;
+
+    IQueryService *m_query = nullptr;
+
+    IOrderFlowService *m_orderFlow = nullptr;
     ConfigData *m_config;
     SelectionModel *m_selection;
     TrainNoDialog *m_trainNoDialog;

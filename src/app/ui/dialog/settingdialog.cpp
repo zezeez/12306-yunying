@@ -24,17 +24,25 @@
 #include <QTimer>
 #include <QFileDialog>
 #include <QJsonDocument>
-#include "net/nethelper.h"
+#include "net/networkexecutor.h"
+#include "net/netevents.h"
+#include "core/log/log_bus.h"
+#include "net/isupportservice.h"
 #include "net/isupportservice.h"
 #include "net/netevents.h"
-#include "app/secret_store.h"
+#include "utils/secret_store.h"
 #include "12306.h"
 #include "app/ui/widget/completeedit.h"
 #include "app/ui/widget/customlabel.h"
 
 
-SettingDialog::SettingDialog(NetHelper *nh, ConfigData *config, QWidget *parent) :
-    QDialog(parent), nh(nh), m_config(config)
+SettingDialog::SettingDialog(net::NetworkExecutor *executor, NetEvents *events, core::LogBus *logBus, ISupportService *support, ConfigData *config, QWidget *parent)
+    : QDialog(parent)
+    , m_executor(executor)
+    , m_events(events)
+    , m_logBus(logBus)
+    , m_support(support)
+    , m_config(config)
 {
     trainTypeShowVec.resize(128);
 }
@@ -886,8 +894,8 @@ void SettingDialog::candidateSetting(QTabWidget *tab)
 
 void SettingDialog::log(const QString &message)
 {
-    if (nh) {
-        nh->logBus()->post(message);
+    if (m_logBus) {
+        m_logBus->post(message);
     }
 }
 
@@ -1371,8 +1379,7 @@ void SettingDialog::sendWxNotify(const QString &msg)
     if (configData->notifySetting.wxNotify.enable &&
         !configData->notifySetting.wxNotify.sendKey.isEmpty()) {
         const QString wxKey = configData->notifySetting.wxNotify.sendKey;
-        NetHelper *net = nh;
-        net->post([net, wxKey, msg]() { net->support()->sendWxNotify(wxKey, msg); });
+        m_executor->post([support = m_support, wxKey, msg]() { support->sendWxNotify(wxKey, msg); });
     }
 }
 
@@ -1411,8 +1418,7 @@ void SettingDialog::queryWxNotifyStatus()
 {
     const QString pushId = notifyPushId;
     const QString readKey = notifyReadKey;
-    NetHelper *net = nh;
-    net->post([net, pushId, readKey]() { net->support()->queryWxNotifyStatus(pushId, readKey); });
+    m_executor->post([support = m_support, pushId, readKey]() { support->queryWxNotifyStatus(pushId, readKey); });
 }
 
 void SettingDialog::queryWxNotifyStatusReply(QVariantMap &varMap)
@@ -1677,12 +1683,12 @@ bool SettingDialog::setQueryTicketMode(enum GRABTICKETMODEE mode)
 // 邮件/微信通知与候补结束这几类与设置页相关的网络事件由设置页自己订阅。
 void SettingDialog::wireNetEvents()
 {
-    connect(nh->events(), &NetEvents::mailRequested, this, &SettingDialog::sendMail, Qt::QueuedConnection);
-    connect(nh->events(), &NetEvents::wxNotifyRequested, this, &SettingDialog::sendWxNotify, Qt::QueuedConnection);
-    connect(nh->events(), &NetEvents::candidateDialogCloseRequested, this,
+    connect(m_events, &NetEvents::mailRequested, this, &SettingDialog::sendMail, Qt::QueuedConnection);
+    connect(m_events, &NetEvents::wxNotifyRequested, this, &SettingDialog::sendWxNotify, Qt::QueuedConnection);
+    connect(m_events, &NetEvents::candidateDialogCloseRequested, this,
             &SettingDialog::closeCandidate, Qt::QueuedConnection);
 
-    ISupportService *support = nh->support();
+    ISupportService *support = m_support;
     connect(support, &ISupportService::wxNotifyReplyReceived, this, [this](const QVariantMap &data) {
         QVariantMap copy = data;
         sendWxNotifyReply(copy);

@@ -1,6 +1,7 @@
 #include "net/orderflow/orderflowimpl.h"
 #include "core/domain/literals.h"
 #include "core/domain/train_description.h"
+#include "net/queryprotocolstate.h"
 #include "core/data/appconfig.h"
 #include "core/data/sessiondata.h"
 #include "12306.h"
@@ -22,8 +23,8 @@ void OrderFlowImpl::mayFrozenCurrentTrain(const QString &dispMsg)
     SessionData *sd = &this->sessionData;
 
     if (config()->grabSetting.autoFrozenTrain) {
-        owner.logMessage(dispMsg);
-        frozenTrain.addFrozenTrain(core::trainLabel(sd->submitTicketInfo.trainCode, sd->submitTicketInfo.fromStationName, sd->submitTicketInfo.toStationName),
+        logMessage(dispMsg);
+        m_state.frozenTrain.addFrozenTrain(core::trainLabel(sd->submitTicketInfo.trainCode, sd->submitTicketInfo.fromStationName, sd->submitTicketInfo.toStationName),
                                    config()->grabSetting.frozenSeconds);
     }
 }
@@ -32,20 +33,20 @@ void OrderFlowImpl::showCandidateWarn(const QString &face_check_code, bool is_sh
 {
     if (face_check_code == _("01") ||
         face_check_code == _("11")) {
-        owner.logMessage(_("证件信息正在审核中，请您耐心等待，审核通过后可继续完成候补操作"));
+        logMessage(_("证件信息正在审核中，请您耐心等待，审核通过后可继续完成候补操作"));
     } else if (face_check_code == _("03") ||
                face_check_code == _("13")) {
-        owner.logMessage(_("证件信息审核失败，请检查所填写的身份信息内容与原证件是否一致"));
+        logMessage(_("证件信息审核失败，请检查所填写的身份信息内容与原证件是否一致"));
     } else if (face_check_code == _("04") ||
                face_check_code == _("14")) {
 
         if (!is_show_qrcode) {
-            owner.logMessage(_("通过人证一致性核验的用户及激活的“铁路畅行”会员可以提交候补需求，"
+            logMessage(_("通过人证一致性核验的用户及激活的“铁路畅行”会员可以提交候补需求，"
                               "请您按照操作说明在铁路12306app上完成人证核验"));
         }
     } else if (face_check_code == _("02") ||
                face_check_code == _("12")) {
-        owner.logMessage(_("系统忙，请稍后再试！"));
+        logMessage(_("系统忙，请稍后再试！"));
     }
 }
 
@@ -89,7 +90,7 @@ void OrderFlowImpl::sendMail()
             "如您未使用<a href=\"https://www.op9.top\">云映程序</a>进行过相关配置或未授权他人使用此邮箱，请忽略本邮件。</p>"
             "</body>"
             "</html>";
-        owner.events()->mailRequested(mailContent);
+        events().mailRequested(mailContent);
     }
 }
 
@@ -152,6 +153,6 @@ void OrderFlowImpl::sendCandidateMail()
                        "如您未使用<a href=\"https://www.op9.top\">云映程序</a>进行过相关配置或未授权他人使用此邮箱，请忽略本邮件。</p>"
                        "</body>"
                        "</html>";
-        owner.events()->mailRequested(mailContent);
+        events().mailRequested(mailContent);
     }
 }
