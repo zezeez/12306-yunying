@@ -241,6 +241,19 @@ bool OrderFlowImpl::isCandidateFlow(core::orderflow::CandidateFlowState state) c
     return true;
 }
 
+std::function<void(QNetworkReply *)> OrderFlowImpl::orderReply(std::function<void(QNetworkReply *)> handler)
+{
+    const quint64 epoch = m_flowEpoch;
+    return [this, epoch, handler](QNetworkReply *reply) {
+        if (epoch != m_flowEpoch) {
+            // 上一轮已停止/已重开：这一份回包属于过期流程，丢弃比误推进安全。
+            qInfo() << "drop stale order reply from previous flow";
+            return;
+        }
+        handler(reply);
+    };
+}
+
 void OrderFlowImpl::stopAndDeleteOrderTimer()
 {
     if (!queryOrderTimer) {
@@ -279,6 +292,8 @@ void OrderFlowImpl::stopTicketFlows()
 void OrderFlowImpl::checkUser()
 {
     // 一轮下单开始：把这次流程的身份与令牌放进上下文，后面的动作都从这里取。
+    // 换代次，让上一轮（可能以 Succeeded 结束、没有经过 resetFlows）的迟到回包失效。
+    ++m_flowEpoch;
     orderContext.clear();
     orderContext.sessionId = sessionData.getUamtk();
     orderContext.token = sessionData.submitTicketInfo.repeatSubmitToken;
@@ -369,6 +384,8 @@ void OrderFlowImpl::candidateEntry(const struct CandidateDateInfo &dInfo)
     }
     SessionData *sd = &this->sessionData;
 
+    // 新一轮候补同样换代次：上一轮排队查询的迟到回包不能推进本轮。
+    ++m_flowEpoch;
     // 每次进入候补流程都从干净的上下文开始，避免上一轮的 reserve_no 残留。
     candidateContext.clear();
 

@@ -62,6 +62,13 @@ void QueryTicket::leftTicketInitReply(QNetworkReply *reply)
 
 void QueryTicket::queryTicket()
 {
+    // 单飞：轮询间隔可能短于一次慢请求，叠加的请求会让旧结果覆盖新结果，
+    // 也容易被 12306 限流。上一轮没回来就跳过这一拍。
+    if (m_ticketQueryInFlight) {
+        return;
+    }
+    m_ticketQueryInFlight = true;
+
     QUrl url;
     // 拷贝一份：快照对象在离开作用域后就没人持有了，配置值要随请求一起存活。
     const UserConfig uc = config()->getUserConfig();
@@ -79,6 +86,9 @@ void QueryTicket::queryTicket()
 
 void QueryTicket::queryTicketReply(QNetworkReply *reply)
 {
+    // 无论成功失败都要放开单飞标记，否则一次网络错误会让轮询永久停摆。
+    m_ticketQueryInFlight = false;
+
     QVariantMap varMap;
     if (owner.http().replyIsOk(reply, varMap) < 0) {
         return;

@@ -47,10 +47,18 @@ public:
     {
         orderFlow.reset();
         candidateFlow.reset();
+        // 新一轮任务换一个代次：上一轮还在飞的请求回来时会被 orderReply() 丢弃，
+        // 否则迟到的回包会推进新一轮的状态机。
+        ++m_flowEpoch;
     }
 
-private:
+    // 包裹订单/候补回包：捕获发起时的代次，停止或重开后旧回包直接丢弃。
+    std::function<void(QNetworkReply *)> orderReply(std::function<void(QNetworkReply *)> handler);
 
+    // 当前抢票/候补任务代次：resetFlows() 自增，回包在 orderReply() 里比对。
+    quint64 m_flowEpoch = 0;
+
+private:
     void configureOrderMachines();
     // 两个轮询计时器没有 QObject 父亲（OrderFlowImpl 不是 QObject），
     // 创建点在请求里、删除点散在停止与两个终态钩子里，统一走这两个方法，

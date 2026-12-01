@@ -52,6 +52,10 @@ private:
     // 配置只读：查票读的是当前已发布的快照，不持有界面线程的活对象。
     // 返回 shared_ptr 而不是引用：连续两次取快照可能拿到不同对象，引用会悬空。
     AppConfig::ConfigSnapshot config() const;
+
+    // 余票轮询的单飞标记：上一次查询没回来之前不再发新请求。
+    // 抓票定时器的间隔可能短于一次慢请求，旧结果乱序回来会覆盖新结果。
+    bool m_ticketQueryInFlight = false;
 };
 
 #endif // NET_QUERY_QUERYTICKET_H
