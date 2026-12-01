@@ -196,7 +196,7 @@ QStringList readFixtureRecord(const QString &name)
 core::TrainFilter showAllTypes()
 {
     core::TrainFilter filter;
-    filter.showTypes.fill(true, 128);
+    filter.types = core::TrainTypeFilter::all();
     return filter;
 }
 
@@ -209,6 +209,7 @@ class AnalysisTest : public QObject
 private slots:
     void seatNameMappingMatchesColumnLayout();
     void seatCatalogIsConsistent();
+    void seatSelectionIsIdempotentAndInitIsImplicit();
     void timeInRangeHonoursBothBoundaries();
     void timeInRangeSameHourUsesMinuteBounds();
     void timeInRangeDoesNotWrapAcrossMidnight();
@@ -238,6 +239,7 @@ private slots:
     void analysisTrainReturnsMinusOneWhenNothingIsBookable();
 
     void trainRowFiltersByTrainType();
+    void trainTypeFilterEmptyMeansShowEverything();
     void trainRowHonoursStartHourWindow();
     void trainRowComputesCrossDayDays();
     void trainRowMarksCandidateSeats();
@@ -338,6 +340,57 @@ void AnalysisTest::seatCatalogIsConsistent()
     QCOMPARE(columns.at(1).second, ESWZNUM);
     QCOMPARE(columns.last().first, EOTHERCOL);
     QCOMPARE(columns.last().second, EQTNUM);
+}
+
+// 旧实现的 trainSelectSeatType 会就地扣减 trainTicketInfo，同一份解析结果第二次调用
+// 会选到不同席别；而且必须先手工调 initTrainTicketInfo，忘调就拿空结果。
+// 现在矩阵只读、初始化在入口隐式完成。
+void AnalysisTest::seatSelectionIsIdempotentAndInitIsImplicit()
+{
+    QStringList train = makeTrain(QStringLiteral("G1"));
+    setSeat(train, EZENUM, QStringLiteral("1"));
+    setSeat(train, EZYNUM, QStringLiteral("5"));
+
+    core::SelectionContext ctx;
+    ctx.seatTypes = QStringList{QStringLiteral("二等座"), QStringLiteral("一等座")};
+    configureSeatPrio(ctx, true, false, false, false, false);
+
+    const QVector<QStringList> trains = {train};
+    Analysis ana(trains, ctx);
+    // 故意不调 initTrainTicketInfo()：入口必须自己保证矩阵就绪。
+    QStringList messages;
+    const QVector<std::pair<int, int>> first =
+        ana.trainSelectSeatType(0, true, ctx.seatTypes, 3, messages);
+    QCOMPARE(int(first.size()), 1);
+    QCOMPARE(first[0].first, seatColumn(EZYNUM));
+    QCOMPARE(first[0].second, 3);
+
+    // 第二次结果必须与第一次完全一致（不再"消耗"余票）。
+    QStringList again;
+    const QVector<std::pair<int, int>> second =
+        ana.trainSelectSeatType(0, true, ctx.seatTypes, 3, again);
+    QCOMPARE(int(second.size()), int(first.size()));
+    for (int i = 0; i < int(first.size()); ++i) {
+        QCOMPARE(second[i].first, first[i].first);
+        QCOMPARE(second[i].second, first[i].second);
+    }
+
+    // 显式初始化与隐式初始化必须得到同一答案。
+    Analysis explicitInit(trains, ctx);
+    explicitInit.initTrainTicketInfo();
+    QStringList explicitMessages;
+    const QVector<std::pair<int, int>> explicitSeats =
+        explicitInit.trainSelectSeatType(0, true, ctx.seatTypes, 3, explicitMessages);
+    QCOMPARE(int(explicitSeats.size()), int(first.size()));
+    for (int i = 0; i < int(first.size()); ++i) {
+        QCOMPARE(explicitSeats[i].first, first[i].first);
+        QCOMPARE(explicitSeats[i].second, first[i].second);
+    }
+
+    // 越界索引不再踩矩阵（旧实现会直接 operator[] 越界）。
+    QStringList outOfRange;
+    QVERIFY(ana.trainSelectSeatType(99, true, ctx.seatTypes, 1, outOfRange).isEmpty());
+    QVERIFY(ana.trainSelectSeatType(-1, true, ctx.seatTypes, 1, outOfRange).isEmpty());
 }
 
 // analysis.cpp:22-38 —— 起始分钟/结束分钟都是闭区间，跨小时时中间整点直接放行。
@@ -1692,8 +1745,7 @@ void AnalysisTest::existingFixtureRecordIsSelectable()
 void AnalysisTest::trainRowFiltersByTrainType()
 {
     core::TrainFilter filter;
-    filter.showTypes.resize(128);
-    filter.showTypes['G'] = true;
+    filter.types = core::TrainTypeFilter::only({QChar('G')});
 
     const QVector<QStringList> trains = {makeTrain(QStringLiteral("G1")),
                                          makeTrain(QStringLiteral("D2"))};
@@ -1706,6 +1758,55 @@ void AnalysisTest::trainRowFiltersByTrainType()
     QCOMPARE(result.rows.at(0).trainCode, QStringLiteral("G1"));
     // ECANWEBBUY 为 "Y"，空闲时要把可预订数报出来。
     QCOMPARE(result.bookableCount, 1);
+}
+
+// 旧实现的 TrainFilter::showTypes 是 256 长 bool 向量：空向量时 typeShown() 恒为 false，
+// 所有车次被过滤掉。UI 侧 provider 没接线（返回空向量）就会得到空表格——把"界面没初始化"
+// 变成了业务结果。空过滤器必须表示"全部显示"。
+void AnalysisTest::trainTypeFilterEmptyMeansShowEverything()
+{
+    const QVector<QStringList> trains = {makeTrain(QStringLiteral("G1")),
+                                         makeTrain(QStringLiteral("D2")),
+                                         makeTrain(QStringLiteral("K3"))};
+
+    core::TrainFilter filter;  // 默认构造 = 没有过滤器
+    QVERIFY(filter.types.showsEverything());
+    const core::TrainRowResult all =
+        core::TrainRowBuilder::build(trains, stationMap(), filter);
+    QCOMPARE(all.totalCount, 3);
+    QCOMPARE(all.shownCount, 3);
+    QCOMPARE(all.rows.size(), 3);
+
+    // UI 侧布尔向量为空同样表示"全部显示"，而不是"全部隐藏"。
+    core::TrainFilter fromEmpty;
+    fromEmpty.types = core::TrainTypeFilter::fromVisibilityVector(QVector<bool>());
+    QVERIFY(fromEmpty.types.showsEverything());
+    QCOMPARE(core::TrainRowBuilder::build(trains, stationMap(), fromEmpty).shownCount, 3);
+
+    // 全 true 的向量（主窗口的正常值）也等同于全部显示。
+    QVector<bool> visible(128, true);
+    core::TrainFilter fromAllTrue;
+    fromAllTrue.types = core::TrainTypeFilter::fromVisibilityVector(visible);
+    QVERIFY(fromAllTrue.types.showsEverything());
+
+    // 只勾 G：其余车型都被隐藏，K/D 不再出现。
+    QVector<bool> onlyG(128, false);
+    onlyG['G'] = true;
+    core::TrainFilter onlyGat;
+    onlyGat.types = core::TrainTypeFilter::fromVisibilityVector(onlyG);
+    QVERIFY(!onlyGat.types.isVisible(QChar('D')));
+    QVERIFY(onlyGat.types.isVisible(QChar('G')));
+    const core::TrainRowResult filtered =
+        core::TrainRowBuilder::build(trains, stationMap(), onlyGat);
+    QCOMPARE(filtered.shownCount, 1);
+    QCOMPARE(filtered.rows.at(0).trainCode, QStringLiteral("G1"));
+
+    // setVisible 可逆：隐藏后再放出来回到"全部显示"。
+    core::TrainTypeFilter toggled = core::TrainTypeFilter::all();
+    toggled.setVisible(QChar('K'), false);
+    QVERIFY(!toggled.isVisible(QChar('K')));
+    toggled.setVisible(QChar('K'), true);
+    QVERIFY(toggled.showsEverything());
 }
 
 void AnalysisTest::trainRowHonoursStartHourWindow()

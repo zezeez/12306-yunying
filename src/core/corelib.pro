@@ -28,6 +28,7 @@ SOURCES += \
     domain/train_description.cpp \
     domain/station_directory.cpp \
     domain/seat_type_catalog.cpp \
+    domain/train_type_filter.cpp \
     analysis/analysis.cpp \
     analysis/train_row.cpp \
     protocol/traininfoparser.cpp \
@@ -60,6 +61,7 @@ HEADERS += \
     ../../include/core/analysis/train_row.h \
     ../../include/core/protocol/traininfoparser.h \
     ../../include/core/domain/seat_type_catalog.h \
+    ../../include/core/domain/train_type_filter.h \
     ../../include/core/protocol/train_row_fields.h \
     ../../include/core/protocol/ticketqueryresult.h \
     ../../include/core/protocol/stationcodemap.h \

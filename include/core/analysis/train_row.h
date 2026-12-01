@@ -3,6 +3,7 @@
 
 #include <QString>
 #include <QStringList>
+#include "core/domain/train_type_filter.h"
 #include "core/protocol/stationcodemap.h"
 #include <QVector>
 
@@ -54,16 +55,23 @@ struct TrainRow {
 };
 
 struct TrainFilter {
-    QVector<bool> showTypes;  // 主窗口注入的车型显隐向量，按车次首字母索引
+    // 车型显隐：空过滤器 = 全部显示（旧版是 256 长 bool 向量，空向量等于全部隐藏，
+    // 设置页还没构造时表格会全空）。
+    core::TrainTypeFilter types;
     int startHour = 0;        // 出发时间过滤 [startHour, endHour)
     int endHour = 24;
     bool showPrice = false;   // uc.showTicketPrice
+    // 以下两个是"抢票中/有流程在跑"的界面瞬时状态。core 用它们决定是否计算
+    // 跨天历时、票价、汇总日志这些额外项（抢票中做这些会拖慢抢票）。
+    // 它们确实是 UI 策略泄漏进 core 的已知债务：正确做法是 app 侧传一个
+    // "本次展示需要哪些附加事实"的请求，而不是把抢票状态塞进数据转换。见
+    // REFACTOR_PLAN.md 第 3 批。
     bool grabMode = false;    // m_grab->isGrabbing()：抢票中
     bool flowBusy = false;    // isTicketFlowBusy()：有流程在跑
 
     bool typeShown(int code) const
     {
-        return code >= 0 && code < showTypes.size() && showTypes.at(code);
+        return code >= 0 && types.isVisible(QChar(ushort(code)));
     }
     // 跨天历时、票价、加入已选车次、汇总日志只在空闲时做，抢票中做这些会拖慢抢票。
     bool computeExtras() const { return !grabMode && !flowBusy; }

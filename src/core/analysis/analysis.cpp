@@ -96,6 +96,7 @@ void Analysis::setAnalysisTrain(const QVector<QStringList> &trainVec)
 
 int Analysis::sufficientTicketPrioSelectTrain(const core::StationCodeMap &stationMap)
 {
+    ensureTicketInfo();
     int trainTicketNum, trainTicketNumMax, ticketMaxidx;
     QVector<int> selectSeatType;
     int selectSeatTypeSize = 0;
@@ -173,6 +174,7 @@ again:
 
 int Analysis::strictTrainPrioSelectTrain(const core::StationCodeMap &stationMap)
 {
+    ensureTicketInfo();
     int trainTicketNum;
     QVector<int> selectSeatType;
     int selectSeatTypeSize = 0;
@@ -227,6 +229,7 @@ int Analysis::strictTrainPrioSelectTrain(const core::StationCodeMap &stationMap)
 
 int Analysis::strictTravelTimePrioSelectTrain(const core::StationCodeMap &stationMap)
 {
+    ensureTicketInfo();
     int trainTicketNum;
     QVector<int> selectSeatType;
     int selectSeatTypeSize = 0;
@@ -288,6 +291,7 @@ int Analysis::strictStartTimePrioSelectTrain(const core::StationCodeMap &station
                                              const QList<QString> &selectedSeatTypeStrList,
                                              const QSet<QString> &selectedTrainSet, int passengerCount)
 {
+    ensureTicketInfo();
     int trainTicketNum;
     QVector<int> selectSeatType;
     int selectSeatTypeSize = 0;
@@ -338,6 +342,7 @@ int Analysis::strictStartTimePrioSelectTrain(const core::StationCodeMap &station
 
 void Analysis::initTrainTicketInfo()
 {
+    trainTicketInfo.clear();
     trainTicketInfo.resize(trainInfoVec.size());
     QVector<int> trainSeatTypeDataNum = {
                                          ESWZNUM,
@@ -370,18 +375,30 @@ void Analysis::initTrainTicketInfo()
     }
 }
 
+void Analysis::ensureTicketInfo()
+{
+    if (trainTicketInfo.size() != trainInfoVec.size())
+        initTrainTicketInfo();
+}
+
 void Analysis::sufficientSeatTypePrioSelectSeatType(const QVector<int> &selectSeatType,
                                                   QVector<std::pair<int, int>> &seatVec, int trainNoIdx,
                                                   int passengerSize, bool silent)
 {
+    ensureTicketInfo();
+    if (trainNoIdx < 0 || trainNoIdx >= trainTicketInfo.size())
+        return;
     int ticketSeatMax = 0;
     int ticketSeatTypeMax = 0;
     int selectSeatTypeSize = selectSeatType.size();
+    // 余票矩阵是只读输入：本次选择在本地预算上扣减，同一份解析结果重复调用
+    // 得到相同答案（旧实现直接改 trainTicketInfo，第二次调用会选到别的席别）。
+    QVector<int> budget = trainTicketInfo[trainNoIdx];
 
     if (!silent)
         m_sel.logOutput(_("正在选择席别，使用规则：余票充足的席别优先提交"));
     for (int j = 0; j < selectSeatTypeSize; j++) {
-        int ticketNum = trainTicketInfo[trainNoIdx][selectSeatType[j]];
+        int ticketNum = budget[selectSeatType[j]];
         if (ticketNum > ticketSeatMax) {
             ticketSeatMax = ticketNum;
             ticketSeatTypeMax = selectSeatType[j];
@@ -390,7 +407,7 @@ void Analysis::sufficientSeatTypePrioSelectSeatType(const QVector<int> &selectSe
     if (ticketSeatMax) {
         seatVec.push_back(std::pair(ticketSeatTypeMax, ticketSeatMax > passengerSize ?
                                                            passengerSize : ticketSeatMax));
-        trainTicketInfo[trainNoIdx][ticketSeatTypeMax] -= ticketSeatMax;
+        budget[ticketSeatTypeMax] -= ticketSeatMax;
         if (!silent)
             m_sel.logOutput(_("已选择席别%1, 余票%2").arg(ticketIndexToSeatTypeName(ticketSeatTypeMax),
                                                           ticketSeatMax == 100 ?
@@ -400,7 +417,7 @@ void Analysis::sufficientSeatTypePrioSelectSeatType(const QVector<int> &selectSe
     if (ticketSeatMax < passengerSize) {
         int remain = passengerSize - ticketSeatMax;
         for (int j = 0; j < selectSeatTypeSize; j++) {
-            int ticketNum = trainTicketInfo[trainNoIdx][selectSeatType[j]];
+            int ticketNum = budget[selectSeatType[j]];
             if (ticketNum > 0) {
                 seatVec.push_back(std::pair(selectSeatType[j], ticketNum > remain ?
                                                                    remain : ticketNum));
@@ -426,6 +443,9 @@ void Analysis::strictPriceLowToHighSelectSeatType(const QVector<int> &selectSeat
                                                   QVector<std::pair<int, int>> &seatVec, int trainNoIdx,
                                                   int passengerSize, bool silent)
 {
+    ensureTicketInfo();
+    if (trainNoIdx < 0 || trainNoIdx >= trainTicketInfo.size())
+        return;
     int priceLowToHighSize = priceLowToHigh.size();
     int remain = passengerSize;
     int i;
@@ -457,13 +477,14 @@ QVector<std::pair<int, int>> Analysis::trainSelectSeatType(int trainNoIdx, bool 
                                                            const QList<QString> &selectedSeatTypeStrList,
                                                            int passengerCount, QStringList &messages)
 {
+    ensureTicketInfo();
     QVector<int> selectSeatType;
     int selectSeatTypeSize = 0;
     Q_ASSERT(selectedSeatTypeStrList.size() <= TICKETSIZE);
     selectSeatTypeSize = seatTypeNameToTicketIndex(selectedSeatTypeStrList, selectSeatType);
     QVector<std::pair<int, int>> seatVec;
 
-    if (trainNoIdx < trainTicketInfo.size()) {
+    if (trainNoIdx >= 0 && trainNoIdx < trainTicketInfo.size()) {
         if (m_sel.grabSetting.seatTypePrio.sufficientSeatTypePrio) {
             sufficientSeatTypePrioSelectSeatType(selectSeatType, seatVec, trainNoIdx,
                                                  passengerCount, silent);
@@ -549,6 +570,7 @@ QVector<std::pair<int, int>> Analysis::trainSelectSeatType(int trainNoIdx, bool 
 std::pair<QString, QString> Analysis::generateSubmitTicketInfo(int trainNoIdx, QVector<std::pair<int, int>> &seatVec,
                                                                QVector<QPair<QString, QChar>> &submitSeatType)
 {
+    ensureTicketInfo();
     const QStringList &passengerList = m_sel.passengers;
     QString submitTicketStr, oldPassengerTicketStr;
     QString passType;
@@ -609,15 +631,13 @@ std::pair<QString, QString> Analysis::generateSubmitTicketInfo(int trainNoIdx, Q
 
 int Analysis::analysisTrain(std::pair<QString, QString> &ticketStr, QVector<QPair<QString, QChar>> &submitSeatType, const core::StationCodeMap &stationMap)
 {
+    ensureTicketInfo();
     const QList<QString> &selectedSeatTypes = m_sel.seatTypes;
     const QSet<QString> &selectedTrains = m_sel.selectedTrainSet;
     int passengerCount = m_sel.passengers.size();
     int trainNoIdx = -1;
     int methodDescIdx = 0;
 
-    if (trainTicketInfo.isEmpty()) {
-        initTrainTicketInfo();
-    }
     if (m_sel.grabSetting.trainPrio.sufficientTicketPrio) {
         trainNoIdx = sufficientTicketPrioSelectTrain(stationMap);
         methodDescIdx = 0;
@@ -667,11 +687,9 @@ int Analysis::analysisOneTrain(QVector<std::pair<int, int>> &seatVec, const core
                                const QString &trainCode, const QList<QString> &selectedSeatTypes,
                                int passengerCount)
 {
+    ensureTicketInfo();
     int trainNoIdx = -1;
 
-    if (trainTicketInfo.isEmpty()) {
-        initTrainTicketInfo();
-    }
     trainNoIdx = strictStartTimePrioSelectTrain(stationMap, trainCode, selectedSeatTypes,
                                                 QSet<QString>(), passengerCount);
     if (trainNoIdx != -1) {
@@ -687,6 +705,7 @@ bool Analysis::mayCandidate(const core::StationCodeMap &stationMap, const QStrin
                             const QSet<QString> &selectedTrainSet, QStringList &messages,
                             struct CandidateDateInfo *candidateInfo)
 {
+    ensureTicketInfo();
     bool ret = false;
     int i, j;
     int trainInfoVecSize = trainInfoVec.size();
@@ -694,9 +713,6 @@ bool Analysis::mayCandidate(const core::StationCodeMap &stationMap, const QStrin
     int selectSeatTypeSize = seatTypeNameToTicketIndex(selectedSeatTypeList, selectSeatType);
     struct CandidateDateInfo dInfo;
 
-    if (trainTicketInfo.isEmpty()) {
-        initTrainTicketInfo();
-    }
     for (i = 0; i < trainInfoVecSize; i++) {
         const core::TrainRowFields &trainList = trainInfoVec[i];
         // 防御性契约：调用方绕过解析器直接塞行时，宁可整行跳过，

@@ -103,6 +103,47 @@
 - [ ] 10.3 命名/文件布局统一（`networkAdapter.*` → `networkadapter.*` 等），常量按域集中，弹窗上移 UI
 - [ ] 10.4 引入 `.clang-format` / `.clang-tidy` 与命名规则
 
+
+---
+
+## 进度更新
+
+下面按"批次 → 状态 → 对应提交"记录实际落地情况。**本仓库在这台机器上没有 C++ 工具链**
+（无 qmake / cl / g++ / Qt），所有改动只过了静态门禁与逐行复核，合入前必须在 Qt 6.6
+环境重新构建并运行 8 个测试套件。
+
+| 批次 | 状态 | 提交 | 说明 |
+| --- | --- | --- | --- |
+| 1 协议字段安全 | 已完成 | f0fa68e | `TrainRowFields` 强类型 + `requiredFields` + 候补行 37/38 越界修复 |
+| 2 配置单一入口 | 部分 | f0fa68e / 8050ad2 | `ConfigStore::setValue()` 写盘后自动 `reload+publish`，内存与落盘不再漂移；**未做** `ConfigService`、schema 驱动装载、登录键纳入模型 |
+| 3 订单流程 | 部分 | 7ca4165 / b27285e | `DispatchResult` 拆 Terminated/NoTerminalEdge、流程 epoch、余票单飞、`FlowContext.config` 快照冻结；**未做** 动作表带 event、删除 `isOrderFlow` 硬编码、SubmitTicket 合并 |
+| 4 Analysis 收敛 | 部分 | 8050ad2 | 席别唯一事实表 `SeatTypeCatalog`、余票矩阵只读、入口隐式初始化、`TrainTypeFilter`；**未做** `SelectionContext` 唯一注入、LogBus 统一、Analysis 三段拆分、`grabMode/flowBusy` 退出 core |
+| 5 领域类型 | 部分 | 8050ad2 | `RequestParams` 去掉 `finish()` 中间态 + `Encoded` 强类型；**未做** bool 策略改 enum、`StationDirectory` 方向强类型、`data_types.h` 拆分、`SessionData` 拆分 |
+| 6 网络层 | 部分 | 7329cc5 / 7ca4165 / b27285e | 重定向按原 method/body 重放、单 CookieJar、`shutdown()` 顺序、`m_flowEpoch`、Cookie 去抖 + `QSaveFile`、QR 退避、`nethelper.h` 前置声明 + `unique_ptr`、HAS_CDN 全删；**未做** `HttpResult` 错误模型、跨域协调器、NetEvents 拆分、transport seam |
+| 7 安全 | 部分 | b27285e | 更新链 HTTPS/sha256/暂存目录/`QCoreApplication::exit`、SMTP 强制 TLS、日志不再输出邮件会话原文、脱敏门禁重写 + 自测、Cookie 0600；**未做** 系统凭据库（DPAPI/Keychain）、取消"记住"即删密文、更新包签名 |
+| 8 构建与测试 | 部分 | b27285e | `common.pri` 统一 `-Wall -Wextra` / `/W4`、release 关 `qDebug`、`tests/testcase.pri` 收敛 7 个测试工程（原 include 路径是坏的）、`check_headers.py` 新增；**未做** netlib 自包含与 net 单测、CI 固定 Qt/ASan 选项 |
+| 9 UI | 部分 | f0fa68e / b27285e | `TrainTableController` 视图所有权修复、`appdata.h` 删除、经停查询改走 `restartMidStationQuery` 命令；**未做** `SelectionService`、`GrabState`、SettingDialog 拆分、`NetEventRouter` |
+| 10 文档 | 部分 | b27285e / 8050ad2 | `ARCHITECTURE.md` 的 HAS_CDN、NetHelper 定位、`finish()`、RequestParams 段落同步；**未做** 指标自动生成、`clang-format`/`clang-tidy`、`networkAdapter.*` 改名 |
+
+### 门禁现状
+
+```
+python scripts/check_layers.py      -> OK: 155 files respect the corelib <- netlib <- app layering
+python scripts/check_redaction.py   -> OK: no request/response payloads go through log sinks (88 files)
+python scripts/selftest_redaction.py-> OK: redaction gate self-test passed (15 cases)
+python scripts/check_headers.py     -> OK: 149 files respect core/domain/net header invariants
+```
+
+### 已知无法在本机验证的部分
+
+- 所有 `.cpp` 都**没有编译过**：`SeatTypeCatalog`、`TrainTypeFilter`、`TrainRowFields`、
+  `HttpTransport::replayRedirect`、`NetHelper::shutdown` 等新代码只做了类型层面的人工复核。
+  最容易出问题的点是 Qt API 的细节（如 `QSaveFile::commit` 的错误处理、`QSet<QChar>` 的
+  头 `QSet`/`QChar` 引入），需要在有 Qt 的机器上编一次。
+- `tests/analysis/tst_analysis.cpp` 新增的 `seatCatalogIsConsistent`、
+  `seatSelectionIsIdempotentAndInitIsImplicit`、`trainTypeFilterEmptyMeansShowEverything`
+  三个用例尚未运行。
+
 ---
 
 ## 验证方式（本机无 C++ 工具链）
@@ -111,5 +152,5 @@
 
 1. `python scripts/check_layers.py`、`python scripts/check_redaction.py`、新增 `check_headers.py` 全部通过
 2. 每个改动点用 `grep` 确认调用方已同步修改（无残留旧符号）
-3. 头文件/源文件括号与 include 自检脚本（`scripts/check_syntax.py`，本批次新增）
+3. `scripts/check_headers.py`（本次新增）：core 不得出现 `namespace app`、domain 不得 include QtWidgets/QtNetwork、net 不得 include QtWidgets
 4. `git diff` 逐批自审，保证每批可独立回滚

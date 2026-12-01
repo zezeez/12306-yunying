@@ -135,7 +135,9 @@ void TrainTableController::present(const core::TicketQueryResult &queryResult)
     const UserConfig &uc = (*m_config).getUserConfig();
 
     core::TrainFilter filter;
-    filter.showTypes = m_showTypes ? m_showTypes() : QVector<bool>();
+    // 空向量 = 全部显示；provider 没接线时不再把表格过滤成空表。
+    filter.types = core::TrainTypeFilter::fromVisibilityVector(m_showTypes ? m_showTypes()
+                                                                       : QVector<bool>());
     filter.startHour = (*m_config).generalSetting.startTimeRange1;
     filter.endHour = (*m_config).generalSetting.startTimeRange2;
     filter.showPrice = uc.showTicketPrice;

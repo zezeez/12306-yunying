@@ -28,6 +28,9 @@ public:
                                                      int passengerCount, QStringList &messages);
     std::pair<QString, QString> generateSubmitTicketInfo(int trainNoIdx, QVector<std::pair<int, int>> &seatVec, QVector<QPair<QString, QChar>> &submitSeatType);
     void initTrainTicketInfo();
+    // 余票矩阵是懒加载缓存：每个公开入口先确保它与车次列表一致，
+    // 调用方不再需要记得手动初始化。
+    void ensureTicketInfo();
     void sufficientSeatTypePrioSelectSeatType(const QVector<int> &selectSeatType,
                                                         QVector<std::pair<int, int>> &seatVec, int trainNoIdx,
                                                         int passengerSize, bool silent = false);

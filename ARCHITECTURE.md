@@ -533,6 +533,17 @@ FlowContext 键常量化与 P2 清理：
 - 删除 `ConfigData::isTimeInRange()`（与 `core::timeInRange()` 重复且无调用方）；
   `MainWindow::readSettings()` 改名 `restoreQueryConditionUi()`，只回填控件、解析站名三字码
   与校验日期，不再重读一遍 `ConfigStore`（`ConfigData::loadFromStore()` 已装载）。
+- `Analysis` 的余票矩阵改成只读：`trainSelectSeatType` 在本地 `budget` 上扣减，
+  同一份解析结果重复调用得到相同答案（旧实现直接改 `trainTicketInfo[...] -= take`，
+  第二次调用会选到别的席别）；`ensureTicketInfo()` 在每个公开入口隐式完成初始化，
+  调用方/测试不再需要记得先调 `initTrainTicketInfo()`，`trainNoIdx` 同时加了上下界检查。
+- `TrainFilter::showTypes`（256 长 `QVector<bool>`）换成 `core::TrainTypeFilter`：
+  空集合 = 全部显示。旧实现空向量时 `typeShown()` 恒为 false，设置页尚未构造
+  （provider 返回空向量）会把表格过滤成空表——把"界面未初始化"变成业务结果。
+  `grabMode`/`flowBusy` 两个界面瞬时状态暂时保留并在头注释里标注为已知债务。
+- 新增 `scripts/check_headers.py`：core 不得写 `namespace app`、`core/domain` 不得
+  include QtWidgets/QtNetwork、net 不得 include QtWidgets。`REFACTOR_PLAN.md` 增加
+  进度表（批次 → 状态 → 提交），并明确记录"本机无 C++ 工具链、未编译未跑测试"。
 - 文档与守卫同步：README 徽章 C++-11 → C++-17；`app.pro` 头注释改为链接 `netlib`；
   `orderflowimpl.h` / `queryticket.h` 的 include guard 前缀 `CORE_` → `NET_`。
 
