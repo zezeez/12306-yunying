@@ -117,7 +117,7 @@ debug 构建（Q_ASSERT 生效）同样全绿，编译告警为 0。一键脚本
 | 批次 | 状态 | 提交 | 说明 |
 | --- | --- | --- | --- |
 | 1 协议字段安全 | 已完成 | f0fa68e | `TrainRowFields` 强类型 + `requiredFields` + 候补行 37/38 越界修复 |
-| 2 配置单一入口 | 部分 | f0fa68e / 8050ad2 | `ConfigStore::setValue()` 写盘后自动 `reload+publish`，内存与落盘不再漂移；**未做** `ConfigService`、schema 驱动装载、登录键纳入模型 |
+| 2 配置单一入口 | 完成 | f0fa68e / 8050ad2 / cb7180a | 绑定表（74 键）驱动装载与保存，schema↔绑定由测试强制；登录键进模型；秘密字段加密下沉到 `ConfigStore`；写入改为「同步模型 + 300ms 去抖提交」，退出 `commitNow()`，默认值不落盘。**仍未做**：`data()` 仍是公有可变引用（仅加断言） |
 | 3 订单流程 | 部分 | 7ca4165 / b27285e | `DispatchResult` 拆 Terminated/NoTerminalEdge、流程 epoch、余票单飞、`FlowContext.config` 快照冻结；**未做** 动作表带 event、删除 `isOrderFlow` 硬编码、SubmitTicket 合并 |
 | 4 Analysis 收敛 | 部分 | 8050ad2 | 席别唯一事实表 `SeatTypeCatalog`、余票矩阵只读、入口隐式初始化、`TrainTypeFilter`；**未做** `SelectionContext` 唯一注入、LogBus 统一、Analysis 三段拆分、`grabMode/flowBusy` 退出 core |
 | 5 领域类型 | 部分 | 8050ad2 | `RequestParams` 去掉 `finish()` 中间态 + `Encoded` 强类型；**未做** bool 策略改 enum、`StationDirectory` 方向强类型、`data_types.h` 拆分、`SessionData` 拆分 |
