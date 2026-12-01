@@ -77,7 +77,8 @@ public:
     void createUiComponent();
     void createDockWidget();
     void restoreQueryConditionUi();
-    void syncTime();
+    void syncTime();          // 自动路径：受“同步服务器时间”开关控制
+    void manualSyncTime();    // 用户显式点击“立即同步时间”：忽略开关
     void showStatusBarMessage(const QString &message);
     void formatOutput(const QString &output);
     void formatWithColorOutput(const QString &output, QColor color);

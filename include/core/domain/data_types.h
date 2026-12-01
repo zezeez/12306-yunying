@@ -82,6 +82,8 @@ struct UserLoginInfo {
     QString account;
     QString passwd;
     QString userName;
+    // 是否记住密码：与密码一起由 ConfigData 持有，取消勾选时要连密文一起清掉。
+    bool keepPasswd = false;
 };
 
 struct SubmitTicketInfo {

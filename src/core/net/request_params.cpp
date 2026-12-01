@@ -1,13 +1,19 @@
 #include "core/net/request_params.h"
 
+QString core::RequestParams::encodeValue(const QString &value)
+{
+    // 只在 put() 这一处编码，序列化时不再有任何判断。
+    return QString::fromLatin1(value.toUtf8().toPercentEncoding().constData());
+}
+
 void core::RequestParams::put(const QString &key, const QString &value)
 {
-    pairs.append(Pair{key, value, false});
+    pairs.append(Pair{key, encodeValue(value)});
 }
 
 void core::RequestParams::put(const QString &key, const Encoded &value)
 {
-    pairs.append(Pair{key, value.value, true});
+    pairs.append(Pair{key, value.value});
 }
 
 QString core::RequestParams::toString() const

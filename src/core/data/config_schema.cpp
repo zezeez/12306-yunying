@@ -29,7 +29,7 @@ const QList<ConfigField> &configFields()
         { kEmailNotifyEmailPort, ConfigValueType::Int, QVariant(465) },
         { kEmailNotifyEmailServer, ConfigValueType::String, QVariant(QString::fromLatin1("")) },
         { kEmailNotifyKeepAuthCode, ConfigValueType::Bool, QVariant(true) },
-        { kEmailNotifyReceiverMailAddress, ConfigValueType::String, QVariant(QString::fromLatin1("")) },
+        { kEmailNotifyReceiverMailAddress, ConfigValueType::StringList, QVariant(QStringList()) },
         { kEmailNotifySenderMailDdress, ConfigValueType::String, QVariant(QString::fromLatin1("")) },
         { kGrabSettingAcceptNewTrain, ConfigValueType::Bool, QVariant(false) },
         { kGrabSettingAutoFrozenTrain, ConfigValueType::Bool, QVariant(true) },

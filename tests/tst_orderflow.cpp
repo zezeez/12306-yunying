@@ -1,5 +1,6 @@
 #include <QtTest>
 
+#include "core/orderflow/candidate_reply.h"
 #include "core/orderflow/orderflow.h"
 
 class OrderFlowTest : public QObject
@@ -20,7 +21,21 @@ private slots:
     void setActionGuardAllowsTerminalReentry();
     void terminalHandlerRunsOncePerFailure();
     void terminalHandlerCoversCancel();
+    void diffDateReplyTreatsEmptyResultAsNoTrains();
 };
+
+// 候补跨日期查询：某个日期没有任何候补车次时服务端仍返回 status=true，只是
+// data.result 为空。这里返回 Failed 会把整轮候补打进失败终态，其他日期也一起结束。
+void OrderFlowTest::diffDateReplyTreatsEmptyResultAsNoTrains()
+{
+    using core::orderflow::DiffDateVerdict;
+    QCOMPARE(core::orderflow::judgeDiffDateReply(false, true, true), DiffDateVerdict::ServerFailed);
+    QCOMPARE(core::orderflow::judgeDiffDateReply(false, false, false), DiffDateVerdict::ServerFailed);
+    QCOMPARE(core::orderflow::judgeDiffDateReply(true, false, false), DiffDateVerdict::NoTrains);
+    QCOMPARE(core::orderflow::judgeDiffDateReply(true, false, true), DiffDateVerdict::NoTrains);
+    QCOMPARE(core::orderflow::judgeDiffDateReply(true, true, false), DiffDateVerdict::Malformed);
+    QCOMPARE(core::orderflow::judgeDiffDateReply(true, true, true), DiffDateVerdict::HasTrains);
+}
 
 void OrderFlowTest::acceptsOrderLifecycle()
 {

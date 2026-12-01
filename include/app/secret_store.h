@@ -30,6 +30,10 @@ public:
 
     // 该字符串是否是平台保护过的格式（用于判断是否需要重新保存升级）。
     static bool isPlatformProtected(const QString &stored);
+
+    // 把实现装进 core::setSecretCodec()，让 core 的配置装载能解出明文。
+    // 必须在任何 ConfigData::loadFromStore() 之前调用（main() 一开始就调）。
+    static void install();
 };
 
 } // namespace app

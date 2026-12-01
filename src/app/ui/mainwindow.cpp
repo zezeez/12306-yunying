@@ -372,7 +372,7 @@ void MainWindow::createUiComponent()
 
     action = new QAction(tr("&立即同步时间"), this);
     action->setStatusTip(tr("立即从指定的时间服务器同步时间"));
-    connect(action, &QAction::triggered, this, &MainWindow::syncTime);
+    connect(action, &QAction::triggered, this, &MainWindow::manualSyncTime);
     menu->addAction(action);
 
     action = new QAction(tr("&支付未支付的订单"), this);
@@ -432,9 +432,16 @@ void MainWindow::syncTime()
     }
 }
 
-
-
-
+void MainWindow::manualSyncTime()
+{
+    // 手动同步是用户的明确意图，不受“同步服务器时间”开关影响。
+    const QString server = (*m_config).generalSetting.timeServer;
+    if (server.isEmpty()) {
+        formatOutput(tr("未配置时间服务器，无法同步时间"));
+        return;
+    }
+    ntp.syncTime(server);
+}
 
 
 // 处理查询余票返回结果

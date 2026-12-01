@@ -74,8 +74,8 @@ bool OrderFlowImpl::submitOrderRequest()
     param.put(_("purpose_codes"), _("ADULT"));
     param.put(_("query_from_station_name"), sd->submitTicketInfo.fromStationName);
     param.put(_("query_to_station_name"), sd->submitTicketInfo.toStationName);
-    param.put(_("bed_level_info"), sd->submitTicketInfo.bedLevelInfo);
-    param.put(_("seat_discount_info"), sd->submitTicketInfo.seatDiscountInfo);
+    param.put(_("bed_level_info"), core::Encoded(sd->submitTicketInfo.bedLevelInfo));
+    param.put(_("seat_discount_info"), core::Encoded(sd->submitTicketInfo.seatDiscountInfo));
     param.put(_("undefined"), _(""));
 
     //sessionData.submitTicketInfo.repeatSubmitToken = _("");
@@ -94,8 +94,8 @@ bool OrderFlowImpl::checkOrderInfo()
     SessionData *sd = &this->sessionData;
     param.put(_("cancel_flag"), _("2"));
     param.put(_("bed_level_order_num"), _("000000000000000000000000000000"));
-    param.put(_("passengerTicketStr"), sd->submitTicketInfo.passengerTicketInfo);
-    param.put(_("oldPassengerStr"), sd->submitTicketInfo.oldPassengerTicketInfo);
+    param.put(_("passengerTicketStr"), core::Encoded(sd->submitTicketInfo.passengerTicketInfo));
+    param.put(_("oldPassengerStr"), core::Encoded(sd->submitTicketInfo.oldPassengerTicketInfo));
     param.put(_("tour_flag"), _("dc"));
     param.put(_("whatsSelect"), sd->whatsSelect(true, config()->grabSetting) ? "1" : "0");
     param.put(_("sessionId"), _(""));
@@ -248,8 +248,8 @@ bool OrderFlowImpl::confirmSingle()
     ReqParam param;
     SessionData *sd = &this->sessionData;
 
-    param.put(_("passengerTicketStr"), sd->submitTicketInfo.passengerTicketInfo);
-    param.put(_("oldPassengerStr"), sd->submitTicketInfo.oldPassengerTicketInfo);
+    param.put(_("passengerTicketStr"), core::Encoded(sd->submitTicketInfo.passengerTicketInfo));
+    param.put(_("oldPassengerStr"), core::Encoded(sd->submitTicketInfo.oldPassengerTicketInfo));
     // 网页这个字段始终存在，没有图形验证码时就是空串；缺字段与空值在服务端不是一回事。
     param.put(_("randCode"), _(""));
     param.put(_("purpose_codes"), sd->submitTicketInfo.purposeCodes);
@@ -303,8 +303,8 @@ bool OrderFlowImpl::confirmSingleForQueue()
     ReqParam param;
     SessionData *sd = &this->sessionData;
 
-    param.put(_("passengerTicketStr"), sd->submitTicketInfo.passengerTicketInfo);
-    param.put(_("oldPassengerStr"), sd->submitTicketInfo.oldPassengerTicketInfo);
+    param.put(_("passengerTicketStr"), core::Encoded(sd->submitTicketInfo.passengerTicketInfo));
+    param.put(_("oldPassengerStr"), core::Encoded(sd->submitTicketInfo.oldPassengerTicketInfo));
     // 网页这个字段始终存在，没有图形验证码时就是空串；缺字段与空值在服务端不是一回事。
     param.put(_("randCode"), _(""));
     param.put(_("purpose_codes"), sd->submitTicketInfo.purposeCodes);
@@ -451,7 +451,7 @@ bool OrderFlowImpl::chechFace()
     SessionData *sd = &this->sessionData;
     sd->candidateInfo.diffDateTrain.append(dInfo);
     sd->candidateInfo.submitSecretStr = secretList;
-    param.put(_("secretList"), secretList);
+    param.put(_("secretList"), core::Encoded(secretList));
     param.put(_("_json_att"), _(""));
     qDebug() << __FUNCTION__ << _("请求参数：") << param.keys();
     QList<std::pair<QString, QString>> headers;
@@ -467,7 +467,7 @@ bool OrderFlowImpl::submitCandidateOrderRequest()
     QUrl url(_(SUBMITCANDIDATEORDERQUEST));
     ReqParam param;
 
-    param.put(_("secretList"), sessionData.candidateInfo.submitSecretStr);
+    param.put(_("secretList"), core::Encoded(sessionData.candidateInfo.submitSecretStr));
     param.put(_("_json_att"), _(""));
     owner.http().post(url, param, orderReply([this](QNetworkReply *reply) { submitCandidateOrderRequestReply(reply); }));
     return true;
@@ -544,7 +544,7 @@ bool OrderFlowImpl::confirmHB()
     ReqParam param;
     SessionData *sd = &this->sessionData;
 
-    param.put(_("passengerInfo"), generateCandidateTicketInfo());
+    param.put(_("passengerInfo"), core::Encoded(generateCandidateTicketInfo()));
     param.put(_("jzParam"), _(""));
     param.put(_("hbTrain"), _(""));
     param.put(_("lkParam"), _(""));

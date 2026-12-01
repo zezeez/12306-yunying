@@ -1,4 +1,5 @@
 #include "app/secret_store.h"
+#include "core/data/secret_codec.h"
 
 #include <QByteArray>
 #include <QDebug>
@@ -112,6 +113,32 @@ QString SecretStore::unprotect(const QString &stored)
 bool SecretStore::isPlatformProtected(const QString &stored)
 {
     return stored.startsWith(QString::fromLatin1(kPlatformPrefix));
+}
+
+namespace
+{
+
+// core 只认接口，具体实现（DPAPI + SM4）留在 app 层，避免 core 反向依赖 app。
+class SecretCodecAdapter : public core::SecretCodec
+{
+public:
+    QString protect(const QString &plain) const override
+    {
+        return SecretStore::protect(plain);
+    }
+
+    QString unprotect(const QString &stored) const override
+    {
+        return SecretStore::unprotect(stored);
+    }
+};
+
+} // namespace
+
+void SecretStore::install()
+{
+    static SecretCodecAdapter adapter;
+    core::setSecretCodec(&adapter);
 }
 
 } // namespace app

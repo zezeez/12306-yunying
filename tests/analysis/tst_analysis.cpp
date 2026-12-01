@@ -17,6 +17,7 @@
 #include "core/domain/passenger.h"
 #include "core/domain/train_description.h"
 #include "core/domain/train_fields.h"
+#include "core/domain/email_address.h"
 #include "core/domain/seat_type_catalog.h"
 #include "core/domain/train_prefix.h"
 
@@ -209,6 +210,7 @@ class AnalysisTest : public QObject
 private slots:
     void seatNameMappingMatchesColumnLayout();
     void seatCatalogIsConsistent();
+    void emailAddressNormalization();
     void seatSelectionIsIdempotentAndInitIsImplicit();
     void timeInRangeHonoursBothBoundaries();
     void timeInRangeSameHourUsesMinuteBounds();
@@ -303,6 +305,47 @@ void AnalysisTest::seatNameMappingMatchesColumnLayout()
 // SeatTypeCatalog 是席别映射的唯一事实来源。名字、提交码、票价字母、表格列、
 // 余票矩阵列号必须两两一致——上一版这些映射散在五张 QMap 和一个 seat_codes.h 里，
 // 「改一处漏一处」、「高级软卧提交码写成 'A'」都是这么来的。
+// 发件人地址只有一种规范表示：完整地址 local@domain（core/domain/email_address.*）。
+// 设置页的简易模式只填本地部分、域名来自下拉框，历史上内存与磁盘分别存了
+// "foo@163.com" 和 "foo"，互相覆盖后发件人变成 foo、被 SMTP 拒绝；再打开一次又
+// 会拼成 foo@163.com@163.com。这里锁住归一化规则本身。
+void AnalysisTest::emailAddressNormalization()
+{
+    QCOMPARE(core::normalizeEmailAddress("foo"), QString("foo"));
+    QCOMPARE(core::normalizeEmailAddress("foo@163.com"), QString("foo@163.com"));
+    QCOMPARE(core::normalizeEmailAddress("  foo@163.com  "), QString("foo@163.com"));
+    // 重复拼接的域名要被压掉一次，而不是原样保留
+    QCOMPARE(core::normalizeEmailAddress("foo@163.com@163.com"), QString("foo@163.com"));
+    QCOMPARE(core::normalizeEmailAddress("foo@163.com@126.com"), QString("foo@163.com"));
+    QCOMPARE(core::normalizeEmailAddress("foo@"), QString("foo"));
+    QCOMPARE(core::normalizeEmailAddress(""), QString(""));
+
+    core::EmailAddressParts parts = core::splitEmailAddress("foo@163.com@163.com");
+    QCOMPARE(parts.local, QString("foo"));
+    QCOMPARE(parts.domain, QString("@163.com"));
+    QVERIFY(parts.hasDomain());
+
+    parts = core::splitEmailAddress("foo");
+    QCOMPARE(parts.local, QString("foo"));
+    QVERIFY(!parts.hasDomain());
+
+    // 域名带不带 '@' 都要拼成同一个结果
+    QCOMPARE(core::composeEmailAddress("foo", "@163.com"), QString("foo@163.com"));
+    QCOMPARE(core::composeEmailAddress("foo", "163.com"), QString("foo@163.com"));
+    QCOMPARE(core::composeEmailAddress("foo", "@"), QString("foo"));
+    QCOMPARE(core::composeEmailAddress("foo", ""), QString("foo"));
+    // 本地部分混进完整地址时只保留第一个 '@' 之前的部分，避免再叠一层
+    QCOMPARE(core::composeEmailAddress("foo@163.com", "@163.com"), QString("foo@163.com"));
+    QCOMPARE(core::composeEmailAddress("", "@163.com"), QString("@163.com"));
+
+    // 归一化必须是幂等的：否则「打开设置页」本身就会改动用户配置
+    const QStringList samples = {"foo", "foo@163.com", "foo@163.com@163.com", "foo@"};
+    for (const QString &sample : samples) {
+        const QString once = core::normalizeEmailAddress(sample);
+        QCOMPARE(core::normalizeEmailAddress(once), once);
+    }
+}
+
 void AnalysisTest::seatCatalogIsConsistent()
 {
     for (const core::SeatTypeInfo &info : core::SeatTypeCatalog::all()) {

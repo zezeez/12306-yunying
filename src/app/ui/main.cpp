@@ -1,3 +1,4 @@
+#include "app/secret_store.h"
 #include "app/ui/mainwindow.h"
 
 #include "core/domain/literals.h"
@@ -98,6 +99,10 @@ int main(int argc, char *argv[])
     // 配置在界面线程构造并发布首份快照：网络线程只读快照，
 
     // 避免 AppConfig 的首次构造与读盘发生在网络线程。
+
+    // 秘密编解码必须先于配置装载安装好：ConfigData::loadFromStore() 要用它把
+    // 邮箱授权码等密文解成明文（core 只认接口，具体实现在 app 层）。
+    app::SecretStore::install();
 
     AppConfig::instance().publish();
 
@@ -207,6 +212,10 @@ int main(int argc, char *argv[])
     netThread.quit();
 
     netThread.wait();
+
+    // 配置最后一次落盘：去抖提交可能还没触发，退出前把完整模型写一遍，
+    // 保证"界面点过的每一项"都等于磁盘上的值。
+    AppConfig::instance().commitNow();
 
     return rc;
 

@@ -104,8 +104,6 @@ void DoubleListWidget::addLeftItem(QListWidgetItem *item)
 {
     leftListWidget->addItem(item);
     leftListWidget->setCurrentItem(item);
-    toRightButton->setEnabled(true);
-    toRightButtonAll->setEnabled(true);
     leftListString.append(item->text());
     updateMoveEnable();
     emit listCountChanged(leftListWidget->count(), rightListWidget->count());
@@ -135,7 +133,7 @@ void DoubleListWidget::addRightItem(const QString &text,  enum Qt::MatchFlag fla
 
 void DoubleListWidget::delRightItem(const QString &text, enum Qt::MatchFlag flag)
 {
-    QList<QListWidgetItem *> itemList = leftListWidget->findItems(text, flag);
+    QList<QListWidgetItem *> itemList = rightListWidget->findItems(text, flag);
     if (itemList.isEmpty()) {
         return;
     }
@@ -146,8 +144,6 @@ void DoubleListWidget::addRightItem(QListWidgetItem *item)
 {
     rightListWidget->addItem(item);
     rightListWidget->setCurrentItem(item);
-    toLeftButton->setEnabled(true);
-    toLeftButtonAll->setEnabled(true);
     rightListString.append(item->text());
     updateMoveEnable();
     emit listCountChanged(leftListWidget->count(), rightListWidget->count());
@@ -396,7 +392,7 @@ size_t DoubleListWidget::rightListCount() const
 
 bool DoubleListWidget::disableEdit() const
 {
-    return isEdit;
+    return !isEdit;
 }
 
 void DoubleListWidget::setDisableEdit()
@@ -477,10 +473,12 @@ const QStringList &DoubleListWidget::rightListContent() const
 
 void DoubleListWidget::updateMoveEnable()
 {
-    toLeftButton->setEnabled(rightListWidget->count() != 0);
-    toLeftButtonAll->setEnabled(rightListWidget->count() != 0);
-    toRightButton->setEnabled(leftListWidget->count() != 0);
-    toRightButtonAll->setEnabled(leftListWidget->count() != 0);
+    if (isEdit) {
+        toLeftButton->setEnabled(rightListWidget->count() != 0);
+        toLeftButtonAll->setEnabled(rightListWidget->count() != 0);
+        toRightButton->setEnabled(leftListWidget->count() != 0);
+        toRightButtonAll->setEnabled(leftListWidget->count() != 0);
+    }
 }
 
 void DoubleListWidget::setLeftCurrentRow(int row)
@@ -490,5 +488,5 @@ void DoubleListWidget::setLeftCurrentRow(int row)
 
 void DoubleListWidget::setRightCurrentRow(int row)
 {
-    leftListWidget->setCurrentRow(row);
+    rightListWidget->setCurrentRow(row);
 }

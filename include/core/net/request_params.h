@@ -10,30 +10,35 @@ namespace core {
 
 // 表单参数值的"编码状态"标注。
 //
-// 12306 的表单体是 `application/x-www-form-urlencoded`，但字段的编码责任分散在
-// 协议调用点上：有的字段（用户名、口令、支付报文、公告文案）是调用方先做百分号
-// 编码再塞进来的，有的是结构串（passengerTicketStr、leftTicketStr、plans）本身
-// 就带 ',' '_' '@' 这类在该协议里有语法含义的字符，不能再编码一次。
+// 12306 的表单体是 `application/x-www-form-urlencoded`，值的编码责任必须在某处
+// 收口。这里收在 put() 上：普通值由构建器做百分号编码，只有那些**已经编码过**
+// 或**含协议分隔符**的结构串才用 Encoded 绕过编码。
 //
-// 用两个不可互换的类型把这件事变成显式声明：
-//   * 直接传 QString        = Raw，按原样进入表单体；
-//   * 包一层 Encoded        = 调用方已经做过百分号编码，序列化时原样输出。
-// 这样"这个值到底编码过没有"在调用点上看得见，误标只会把 '%23' 变成 '%2523'
-// 或反过来，评审时一眼能发现，而不是靠记性。
+//   * put(key, QString)      —— 普通值（站名、用户名、日期、token、订单号）。
+//                               构建器负责百分号编码；含 '&' '=' ' ' '+' 的值
+//                               不会再破坏表单体。
+//   * put(key, Encoded(str)) —— 原样输出。仅用于两种情况：
+//                               (a) 调用方已经做过百分号编码；
+//                               (b) passengerTicketStr / secretList / plans 这类
+//                                   结构串——它们用 ',' '_' '#' '|' 分隔字段，
+//                                   整体再编码会把这些分隔符变成 %2C/%5F/%23，
+//                                   服务端解出来就对不上了。
+//
+// 误用 Encoded 会把未编码的中文原名直接写进表单体，误用普通 put() 会把结构串的
+// 分隔符编码掉；两种错都在评审时看得见，而不是靠记性。
 struct Encoded
 {
     QString value;
-    explicit Encoded(const QString &encoded) : value(encoded) {}
+    explicit Encoded(const QString &alreadyEncoded) : value(alreadyEncoded) {}
 };
 
 class RequestParams
 {
 public:
-    // 按原样进入表单体（Raw）。值的百分号编码由调用方负责；结构串（含协议分隔符）
-    // 必须走这条路径。
+    // 普通值：构建器编码后进入表单体。
     void put(const QString &key, const QString &value);
 
-    // 调用方已经做过百分号编码（Encoded）。
+    // 已编码值/结构串：原样进入表单体。
     void put(const QString &key, const Encoded &value);
 
     // 完整、已收尾的表单体：不含尾随 '&'，每次调用重新拼装，不存在"忘了 finish()"
@@ -52,12 +57,14 @@ public:
     int count() const;
     bool isEmpty() const;
 
+    // 把一个普通值转成表单体里的写法。Encoded 路径不走这里。
+    static QString encodeValue(const QString &value);
+
 private:
     struct Pair
     {
         QString key;
-        QString value;
-        bool encoded;
+        QString value; // 已经是表单体里的最终写法
     };
 
     QVector<Pair> pairs;

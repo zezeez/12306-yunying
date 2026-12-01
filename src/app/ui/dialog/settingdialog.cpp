@@ -5,6 +5,7 @@
 #include "core/domain/literals.h"
 #include "core/data/appconfig.h"
 #include "core/data/sessiondata.h"
+#include "core/domain/email_address.h"
 #include <QWidget>
 #include <QListWidget>
 #include <QLabel>
@@ -12,6 +13,7 @@
 #include <QPushButton>
 #include <QTabWidget>
 #include <QCheckBox>
+#include <QSignalBlocker>
 #include <QGroupBox>
 #include <QTimeEdit>
 #include <QComboBox>
@@ -1053,72 +1055,93 @@ void SettingDialog::notifySetting(QTabWidget *tab)
     recevierLe->setToolTip(_("收件人可以填发件人自己"));
     QComboBox *domainCB = new QComboBox;
     domainCB->addItems(domailName);
-    connect(domainCB, &QComboBox::currentTextChanged, this, [this, domainCB] (QString text) {
-        ConfigData *configData = m_config;
+    // 发件人地址只保留一种规范表示：完整地址 local@domain（见 core/domain/email_address.h）。
+    // 简易模式下输入框显示本地部分、域名由下拉框提供，编辑后再拼回完整地址；高级模式
+    // 下输入框直接是完整地址。两条路径写进 ConfigData 与 QSettings 的都是同一个完整
+    // 地址，避免"内存一个值、磁盘另一个值"互相覆盖（旧实现在简易模式下把 foo@163.com
+    // 写进内存、把 foo 写进磁盘，setValue 触发重载后内存又被改回 foo，sendMail() 于是
+    // 拿 foo 当发件人；若上次是下拉框写的，重启后还会拼成 foo@163.com@163.com）。
+    const QStringList emailServer = {
+        _("smtp.163.com"),
+        _("smtp.126.com"),
+        _("smtp.qq.com"),
+        _("smtp.outlook.com"),
+        _("smtp.sina.com"),
+        _("smtp.gmail.com"),
+        _("smtp.mail.yahoo.com"),
+        _("smtp.139.com"),
+        _("smtp.189.cn"),
+        _("smtp.wo.cn"),
+        _("smtp.88.com")
+    };
+    auto storeSender = [this] (const QString &full) {
+        m_config->notifySetting.emailNotify.senderEmailAddress = full;
         core::ConfigStore setting;
-        QStringList emailServer = {
-            _("smtp.163.com"),
-            _("smtp.126.com"),
-            _("smtp.qq.com"),
-            _("smtp.outlook.com"),
-            _("smtp.sina.com"),
-            _("smtp.gmail.com"),
-            _("smtp.mail.yahoo.com"),
-            _("smtp.139.com"),
-            _("smtp.189.cn"),
-            _("smtp.wo.cn"),
-            _("smtp.88.com")
-        };
-        QStringList addr = configData->notifySetting.emailNotify.senderEmailAddress.split('@');
-        if (!addr.isEmpty()) {
-            configData->notifySetting.emailNotify.senderEmailAddress = addr[0] + text;
-
-            setting.setValue(core::kEmailNotifySenderMailDdress,
-                             configData->notifySetting.emailNotify.senderEmailAddress);
+        setting.setValue(core::kEmailNotifySenderMailDdress, full);
+    };
+    auto smtpServerForDomain = [domailName, emailServer] (const QString &domain) {
+        const int index = domailName.indexOf(domain);
+        if (index >= 0 && index < emailServer.size()) {
+            return emailServer[index];
         }
-
-        if (!configData->notifySetting.emailNotify.advanceMode) {
-            int index = domainCB->currentIndex();
-            Q_ASSERT(index < emailServer.size());
-            configData->notifySetting.emailNotify.emailServer = emailServer[index];
+        if (domain == _("@yahoo.com")) {
+            return _("smtp.mail.yahoo.com");
+        }
+        QString suffix = domain;
+        if (suffix.startsWith(QLatin1Char('@'))) {
+            suffix = suffix.mid(1);
+        }
+        return suffix.isEmpty() ? QString() : _("smtp.") + suffix;
+    };
+    connect(domainCB, &QComboBox::currentTextChanged, this, [=] (const QString &text) {
+        ConfigData *configData = m_config;
+        if (configData->notifySetting.emailNotify.advanceMode) {
+            return;     // 高级模式的域名填在输入框里，下拉框不参与
+        }
+        const core::EmailAddressParts parts = core::splitEmailAddress(
+            configData->notifySetting.emailNotify.senderEmailAddress);
+        if (!parts.local.isEmpty()) {
+            storeSender(core::composeEmailAddress(parts.local, text));
+        }
+        const QString server = smtpServerForDomain(text);
+        if (!server.isEmpty()) {
+            configData->notifySetting.emailNotify.emailServer = server;
+            core::ConfigStore setting;
+            setting.setValue(core::kEmailNotifyEmailServer, server);
+            domainLe->setText(server);
         }
     });
-    connect(senderLe, &QLineEdit::textChanged, this, [=] (QString text) {
+    connect(senderLe, &QLineEdit::textChanged, this, [=] (const QString &text) {
         ConfigData *configData = m_config;
-        QString addr = text.trimmed();
-        QString domain = domainCB->currentText();
-        if (!configData->notifySetting.emailNotify.advanceMode) {
-            configData->notifySetting.emailNotify.senderEmailAddress =
-                addr + domain;
-        } else {
-            configData->notifySetting.emailNotify.senderEmailAddress =
-                addr;
+        const QString trimmed = text.trimmed();
+        const bool easy = !configData->notifySetting.emailNotify.advanceMode;
+        const core::EmailAddressParts parts = core::splitEmailAddress(trimmed);
+        // 简易模式下即使把完整地址粘进来，也先拆出本地部分再拼，避免出现 a@b.com@b.com。
+        const QString full = easy
+            ? core::composeEmailAddress(parts.local, domainCB->currentText())
+            : core::normalizeEmailAddress(trimmed);
+        storeSender(full);
+        if (easy && text != parts.local) {
+            const QSignalBlocker blocker(senderLe);
+            senderLe->setText(parts.local);
         }
-
-        core::ConfigStore setting;
-        setting.setValue(core::kEmailNotifySenderMailDdress,
-                         text);
-        if (domain != _("@yahoo.com")) {
-            text = _("smtp") + domain.replace('@', '.');
-        } else {
-            text = _("smtp.mail.yahoo.com");
-        }
-
-        if (!configData->notifySetting.emailNotify.advanceMode) {
-            setting.setValue(core::kEmailNotifyEmailServer,
-                             text);
-            configData->notifySetting.emailNotify.emailServer = text;
-            domainLe->setText(text);
+        if (easy) {
+            const QString server = smtpServerForDomain(domainCB->currentText());
+            if (!server.isEmpty()) {
+                configData->notifySetting.emailNotify.emailServer = server;
+                core::ConfigStore setting;
+                setting.setValue(core::kEmailNotifyEmailServer, server);
+                domainLe->setText(server);
+            }
         }
     });
-
     connect(authCodeLe, &QLineEdit::textChanged, this, [this] (QString text) {
         ConfigData *configData = m_config;
         configData->notifySetting.emailNotify.authCode = text.trimmed();
         if (configData->notifySetting.emailNotify.keepAuthCode && !text.isEmpty()) {
             core::ConfigStore setting;
             setting.setValue(core::kEmailNotifyAuthCode,
-                             app::SecretStore::protect(text));
+                             text);
         } else if (!configData->notifySetting.emailNotify.keepAuthCode) {
             // 取消"记住授权码"时立刻删掉已落盘的密文（旧实现只改布尔值）。
             core::ConfigStore setting;
@@ -1134,19 +1157,24 @@ void SettingDialog::notifySetting(QTabWidget *tab)
     authCodeLe->setEchoMode(QLineEdit::Password);
     connect(recevierLe, &QLineEdit::textChanged, this, [this] (QString text) {
         ConfigData *configData = m_config;
-        QStringList address = text.split(',');
-        configData->notifySetting.emailNotify.receiverEmailAddress.clear();
-        for (auto &addr : address) {
-            configData->notifySetting.emailNotify.receiverEmailAddress
-                .push_back(addr.trimmed());
+        // 收件人在 schema 里是 StringList，写进去的必须是列表；同时丢掉空项，
+        // 免得用户多打一个逗号就出现一个空收件人。
+        QStringList receivers;
+        const QStringList address = text.split(QLatin1Char(','));
+        for (const QString &addr : address) {
+            const QString trimmed = addr.trimmed();
+            if (!trimmed.isEmpty()) {
+                receivers.append(trimmed);
+            }
         }
+        configData->notifySetting.emailNotify.receiverEmailAddress = receivers;
         core::ConfigStore setting;
-        setting.setValue(core::kEmailNotifyReceiverMailAddress,
-                         configData->notifySetting.emailNotify.receiverEmailAddress);
+        setting.setValue(core::kEmailNotifyReceiverMailAddress, receivers);
     });
-    text = setting.value(core::kEmailNotifyReceiverMailAddress,
-                                 _("")).value<QString>();
-    recevierLe->setText(text);
+    // 从已经装载好的模型取（而不是再从 store 读一次原始类型），编辑框里显示
+    // 逗号分隔的字符串。
+    recevierLe->setText(
+        m_config->notifySetting.emailNotify.receiverEmailAddress.join(QLatin1Char(',')));
 
     QLabel *label = new QLabel(tr("发件人"));
     hlayout->addWidget(label);
@@ -1231,6 +1259,22 @@ void SettingDialog::notifySetting(QTabWidget *tab)
         setting.setValue(core::kEmailNotifyAdvanceMode, checked);
         ConfigData *configData = m_config;
         configData->notifySetting.emailNotify.advanceMode = checked;
+        // 切换模式后输入框语义变了（简易模式=本地部分，高级模式=完整地址），同步一次
+        // 显示；ConfigData 里始终是完整地址，这里只是换一种展示方式。
+        const core::EmailAddressParts parts = core::splitEmailAddress(
+            configData->notifySetting.emailNotify.senderEmailAddress);
+        if (!checked) {
+            const int domainIndex = domailName.indexOf(parts.domain);
+            if (domainIndex >= 0) {
+                const QSignalBlocker domainBlocker(domainCB);
+                domainCB->setCurrentIndex(domainIndex);
+            }
+        }
+        {
+            const QSignalBlocker senderBlocker(senderLe);
+            senderLe->setText(checked ? core::composeEmailAddress(parts.local, parts.domain)
+                                      : parts.local);
+        }
     });
     checked = setting.value(core::kEmailNotifyAdvanceMode,
                                false).value<bool>();
@@ -1269,7 +1313,40 @@ void SettingDialog::notifySetting(QTabWidget *tab)
 
     text = setting.value(core::kEmailNotifySenderMailDdress,
                                  _("")).value<QString>();
-    senderLe->setText(text);
+    {
+        // 载入时把历史值归一化成完整地址：老版本的简易模式可能只存了本地部分，
+        // 那样 sendMail() 会拿 foo 当发件人、被 SMTP 拒绝。归一化后立刻写回。
+        const bool easy = !advanceRb->isChecked();
+        const core::EmailAddressParts parts = core::splitEmailAddress(text);
+        if (parts.hasDomain()) {
+            const int domainIndex = domailName.indexOf(parts.domain);
+            if (domainIndex >= 0) {
+                const QSignalBlocker domainBlocker(domainCB);
+                domainCB->setCurrentIndex(domainIndex);
+            }
+        }
+        QString domain = parts.domain;
+        if (domain.isEmpty() && easy) {
+            domain = domainCB->currentText();
+        }
+        const QString full = core::composeEmailAddress(parts.local, domain);
+        {
+            const QSignalBlocker senderBlocker(senderLe);
+            senderLe->setText(easy ? parts.local : full);
+        }
+        if (!full.isEmpty() && full != text.trimmed()) {
+            storeSender(full);
+        }
+        if (easy && m_config->notifySetting.emailNotify.emailServer.isEmpty()) {
+            const QString server = smtpServerForDomain(domain);
+            if (!server.isEmpty()) {
+                m_config->notifySetting.emailNotify.emailServer = server;
+                core::ConfigStore serverSetting;
+                serverSetting.setValue(core::kEmailNotifyEmailServer, server);
+                domainLe->setText(server);
+            }
+        }
+    }
     QHBoxLayout *hlayout1 = new QHBoxLayout;
     QPushButton *testMail = new QPushButton(tr("测试发送"));
     connect(testMail, &QPushButton::clicked, this, &SettingDialog::sendTestMail);

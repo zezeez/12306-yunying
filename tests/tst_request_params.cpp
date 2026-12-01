@@ -2,10 +2,11 @@
 
 #include "core/net/request_params.h"
 
-// RequestParams 是组装 12306 表单体的唯一入口。这里固定三件事：
+// RequestParams 是组装 12306 表单体的唯一入口。这里固定四件事：
 //   1. 拼接顺序与分隔符；
 //   2. 序列化一次成型（没有尾随 '&'，也不需要调用方记得 finish()）；
-//   3. Encoded 值原样输出，Raw 值不二次编码。
+//   3. 普通值在 put() 时完成百分号编码（站名里的 '&' '=' ' ' 不会破坏表单体）；
+//   4. Encoded 值原样输出（已编码的、或含协议分隔符的结构串不能二次编码）。
 class RequestParamsTest : public QObject
 {
     Q_OBJECT
@@ -19,7 +20,9 @@ private slots:
     void keysOnlyExposesNames();
     void keysSurviveSerialization();
     void encodedValueIsNotReEncoded();
-    void rawValueKeepsProtocolSeparators();
+    void rawValueIsPercentEncoded();
+    void rawValueEscapesReservedCharacters();
+    void encodedValueKeepsProtocolSeparators();
     void repeatedSerializationDoesNotMutate();
 };
 
@@ -70,7 +73,7 @@ void RequestParamsTest::keysOnlyExposesNames()
 {
     core::RequestParams params;
     params.put(QStringLiteral("passengerInfo"),
-               QStringLiteral("1%23%E5%BC%A0%E4%B8%89%231%23110101199001011234"));
+               core::Encoded(QStringLiteral("1%23%E5%BC%A0%E4%B8%89%231%23110101199001011234")));
     params.put(QStringLiteral("_json_att"), QString());
     QCOMPARE(params.keys(), (QStringList{QStringLiteral("passengerInfo"), QStringLiteral("_json_att")}));
 }
@@ -94,13 +97,30 @@ void RequestParamsTest::encodedValueIsNotReEncoded()
     QCOMPARE(params.toString(), QStringLiteral("username=%E5%BC%A0%E4%B8%89%23%2B"));
 }
 
+// 普通值（站名、用户名、日期）由构建器编码：以前这些值原样塞进表单体，
+// 含 '&' '=' ' ' 时会把后面的参数整个吞掉。
+void RequestParamsTest::rawValueIsPercentEncoded()
+{
+    core::RequestParams params;
+    params.put(QStringLiteral("query_from_station_name"), QStringLiteral("北京南"));
+    QCOMPARE(params.toString(),
+             QStringLiteral("query_from_station_name=%E5%8C%97%E4%BA%AC%E5%8D%97"));
+}
+
+void RequestParamsTest::rawValueEscapesReservedCharacters()
+{
+    core::RequestParams params;
+    params.put(QStringLiteral("q"), QStringLiteral("a&b=c d+e"));
+    QCOMPARE(params.toString(), QStringLiteral("q=a%26b%3Dc%20d%2Be"));
+}
+
 // 结构串（passengerTicketStr / leftTicketStr / plans）里的 ',' '_' '@' 在
-// 12306 的表单协议里有语法含义，Raw 路径必须原样输出。
-void RequestParamsTest::rawValueKeepsProtocolSeparators()
+// 12306 的表单协议里有语法含义，必须走 Encoded 原样输出。
+void RequestParamsTest::encodedValueKeepsProtocolSeparators()
 {
     core::RequestParams params;
     const QString ticket = QStringLiteral("1,0,1,%E5%BC%A0%E4%B8%89,1,110101199001011234,张三_");
-    params.put(QStringLiteral("passengerTicketStr"), ticket);
+    params.put(QStringLiteral("passengerTicketStr"), core::Encoded(ticket));
     QCOMPARE(params.toString(),
              QStringLiteral("passengerTicketStr=1,0,1,%E5%BC%A0%E4%B8%89,1,110101199001011234,张三_"));
 }

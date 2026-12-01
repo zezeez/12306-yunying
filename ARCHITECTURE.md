@@ -527,9 +527,11 @@ FlowContext 键常量化与 P2 清理：
   `orderflowimpl.cpp`、`orderflow_requests.cpp` 与 `tests/tst_orderflow.cpp` 不再写字面量，
   拼错键名从「运行时静默拿到空 QVariant」变成编译期报错。
 - `RequestParams` 删掉 `finish()`/`get()` 的中间态：`toString()`/`toUtf8()` 一次成型
-  （不带尾随 `&`），编码状态由 `core::Encoded` 显式标注，`put()` 默认按原样进入表单体；
-  `tst_request_params.cpp` 覆盖「已编码值不被二次编码」「结构串分隔符原样输出」
-  「重复序列化不修改参数表」等 10 个用例，不再把旧缺陷写成预期。
+  （不带尾随 `&`）。**编码在 `put()` 收口**：`put(key, QString)` 由构建器做百分号编码
+  （站名里的 `&`/`=`/空格 不再破坏表单体），`put(key, Encoded)` 原样输出，只用于调用方
+  已编码的值和 `passengerTicketStr`/`secretList`/`plans` 这类含 `,` `_` `#` `|` 分隔符的
+  结构串。`tst_request_params.cpp` 覆盖「普通值被编码」「保留字符被转义」「已编码值不被
+  二次编码」「结构串分隔符原样输出」「重复序列化不修改参数表」等 12 个用例。
 - 删除 `ConfigData::isTimeInRange()`（与 `core::timeInRange()` 重复且无调用方）；
   `MainWindow::readSettings()` 改名 `restoreQueryConditionUi()`，只回填控件、解析站名三字码
   与校验日期，不再重读一遍 `ConfigStore`（`ConfigData::loadFromStore()` 已装载）。
@@ -891,10 +893,14 @@ FlowContext 键常量化与 P2 清理：
   `satisfies(kTrainRowSeatFields)` 兜底。
 - **表格视图所有权**：`TrainTableController` 自持 `m_viewHost` 容器并把 `QTableView` 放进去，
   不再在析构里 `delete` 已 reparent 的视图（原先与 `central widget` 双重释放）；右键菜单挂到容器上。
-- **配置写入单一落点**：`ConfigStore::setValue()` 落盘后回调
-  `AppConfig::notifyStoreWrite()`，由它 `loadFromStore() + publish()`；界面侧 90 余处
-  「改活字段 + 另写一份 ConfigStore」因此不再产生内存/落盘漂移。线程规则：非 GUI 线程写盘
-  只告警、不重建快照（快照只由界面线程发布）。
+- **配置写入单一落点（第二十三批重做）**：`ConfigStore::setValue()` 是唯一写入入口——
+  按 schema 强制类型 → 秘密字段加密落盘 → 写入 QSettings → 通过 `ConfigData::setValue()`
+  同步内存模型 → `AppConfig::touch()` 安排一次去抖提交（300ms 内多次写入只落一次盘、
+  只发布一次快照）。旧实现"每次写入都整份 `loadFromStore()` + `publish()`"已删除：
+  批量改 N 项不再产生 N 次全量 IO 与 N 次跨线程通知。`AppConfig::commitNow()`
+  （退出时调用）把整份模型写回磁盘，且等于 schema 默认值的项不落盘，所以"取消记住密码"
+  删掉的键不会被退出时的提交又写回来。线程规则：非 GUI 线程写配置只告警、不动模型、
+  不重建快照（快照只由界面线程发布）。
 - **配置冻结粒度**：`core::orderflow::FlowContext` 新增 `config`（`shared_ptr<const ConfigData>`），
   订单/候补流程在 `Begin`/`Resume` 冻结一份，全程通过 `OrderFlowImpl::config()` 读取，
   不再每步 `AppConfig::instance().snapshot()`。
@@ -959,3 +965,36 @@ orderflow 按用例拆分与动作表带 event（S9/S10）、`NetEvents` 拆分�
   静默跳过**（变量明明有值、块就是不执行），必须写 `contains(NET_TESTS, 1) { ... }`。
   全仓库扫过一遍，其余 `.pro/.pri` 里只有 `win32-msvc*`、`*-g++*`、`msvc`、`CONFIG(...)`
   这类合法作用域，没有同样的隐患。
+
+### 第二十三批：配置系统收敛为「单一模型 + 单一写入入口」
+
+针对评审「配置系统：双数据源 + 隐藏副作用（高）」，做了四件事：
+
+1. **键 ↔ 成员只有一张表**。新增 `core::ConfigBinding`（`include/core/data/config_bindings.h`、
+   `src/core/data/config_bindings.cpp`）：每个键声明 `get(ConfigData)→QVariant`、
+   `set(ConfigData, QVariant)`、是否秘密字段。`ConfigData::loadFromStore()` 与新增的
+   `saveToStore()` 都只遍历这张表，`configdata.cpp` 里那 70 行手写映射消失了。
+   schema（键/类型/默认值）与绑定表（键 → 成员）必须覆盖同一组键，
+   `tests/tst_config.cpp::everySchemaKeyHasABinding()` 把漏项变成测试失败，
+   所以「schema 加了键、loader 忘了读」不会再等到用户重启才暴露。
+2. **补上从未装载的键**。`kLoginUsername` / `kLoginPasswd` / `kLoginKeepPasswd` 现在进
+   `UserLoginInfo`（新增 `keepPasswd` 字段），`kSeatTypeSelectedSeatType` 明确划为
+   「界面自有状态」，在绑定表里以空 get/set 登记、测试里显式豁免——两条路都是显式的，
+   不再是「schema 里有、loader 里没有」的静默缺口。
+3. **秘密字段加密下沉到持久化层**。`ConfigStore::setValue()` 按绑定表的 `secret` 标记
+   调用 `core::protectSecret()` 后写盘，`loadFromStore()` 反向解密；模型与调用方看到的
+   永远是明文。界面侧原先手工 `SecretStore::protect()` 的两处调用已删除（否则会二次加密）。
+4. **`AppConfig` 不再伪装成线程安全单例**。`data()` 增加了「仅界面线程」断言，
+   `publish()` 保留同样的断言；新增 `instanceExists()` 供 `ConfigStore` 判断
+   「要不要同步内存模型」（单测里没有 AppConfig 时退化为纯持久化）。
+   `AppConfig::noteExternalWrite()` 是 `ConfigStore` 写入后的唯一回调，
+   声明为公开但注释标明「只给 ConfigStore 用」，不再是藏在实现里的全局副作用。
+
+配套测试（`tests/tst_config.cpp`，新增 4 例）：`everySchemaKeyHasABinding`、
+`perKeyWriteUpdatesLiveModelButNotSnapshot`（写一项：模型立即变、快照等提交才变）、
+`saveToStoreRoundTripsThroughLoad`（整份模型 → 磁盘 → 再装载，含派生字段往返）、
+`secretFieldsAreEncryptedOnDisk`（磁盘是密文、模型是明文，用一个可逆的假 `SecretCodec` 验证）。
+
+仍未做（见 REFACTOR_PLAN.md）：`AppConfig::data()` 目前仍是公有可变引用（只加了断言），
+彻底关掉需要把 `MainWindow` 等处的 `m_config->field = x` 全部改成带信号的 setter；
+`schema` 的默认值与 `data_types.h` 类内初始化器仍是两份（运行时以 schema 为准）。

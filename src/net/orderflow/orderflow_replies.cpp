@@ -7,6 +7,7 @@
 #include "core/data/sessiondata.h"
 #include "12306.h"
 #include "core/analysis/analysis.h"
+#include "core/orderflow/candidate_reply.h"
 #include "core/protocol/train_row_fields.h"
 #include "core/protocol/traininfoparser.h"
 
@@ -38,10 +39,7 @@ core::orderflow::CandidateEvent OrderFlowImpl::processDiffDateTicketReply(QNetwo
     //qDebug() << varMap;
     SessionData *sd = &this->sessionData;
     QVariantMap data = varMap[QStringLiteral("data")].toMap();
-    bool status = varMap[QStringLiteral("status")].toBool();
-    if (!status) {
-        return core::orderflow::CandidateEvent::Failed;
-    }
+    const bool status = varMap[QStringLiteral("status")].toBool();
     // 请求时带了哪个日期，这里就用哪个日期，不再从 URL 反推
     QString date = reqDate;
     bool knownDate = false;
@@ -56,32 +54,51 @@ core::orderflow::CandidateEvent OrderFlowImpl::processDiffDateTicketReply(QNetwo
         return core::orderflow::CandidateEvent::Failed;
     }
 
+    const QVariantList resultList = data[_("result")].toList();
     const core::StationCodeMap stationMap = core::stationCodeMapFromVariantMap(data[_("map")].toMap());
 
-    if (stationMap.isEmpty()) {
+    // 空结果（该日期没有候补车次）是正常业务状态：记为「本日期已更新、无新增」，
+    // 继续走下面的收尾逻辑，而不是把整轮候补判成失败。
+    const core::orderflow::DiffDateVerdict verdict =
+        core::orderflow::judgeDiffDateReply(status, !resultList.isEmpty(), !stationMap.isEmpty());
+    if (verdict == core::orderflow::DiffDateVerdict::ServerFailed) {
         return core::orderflow::CandidateEvent::Failed;
     }
-    QVariantList resultList = data[_("result")].toList();
-    if (resultList.isEmpty()) {
+    if (verdict == core::orderflow::DiffDateVerdict::Malformed) {
+        owner.logMessage(_("候补查询结果缺少车站映射，无法解析"));
         return core::orderflow::CandidateEvent::Failed;
     }
+
     QVector<QStringList> allTrain;
-    // 候补行后续要读 ECANDIDATETRAINFLAG(37) / ECANDIDATESEATLIMIT(38)，
-    // 行长度下限必须由消费者需求（kTrainRowSeatFields = 39）推导，不能只按席位字段（35）放行。
-    TrainInfoParseOptions parseOptions;
-    parseOptions.requiredFields = core::kTrainRowSeatFields;
-    parseOptions.minimumFields = core::kTrainRowSeatFields;
-    parseOptions.requireSecret = true;
-    parseOptions.requireTrainCode = true;
-    for (const QStringList &trainInfo : TrainInfoParser::parseList(resultList, parseOptions)) {
-        if (config()->candidateSetting.isCandidate) {
-            allTrain.push_back(trainInfo);
+    if (verdict == core::orderflow::DiffDateVerdict::HasTrains) {
+        // 候补行后续要读 ECANDIDATETRAINFLAG(37) / ECANDIDATESEATLIMIT(38)，
+        // 行长度下限必须由消费者需求（kTrainRowSeatFields = 39）推导，不能只按席位字段（35）放行。
+        TrainInfoParseOptions parseOptions;
+        parseOptions.requiredFields = core::kTrainRowSeatFields;
+        parseOptions.minimumFields = core::kTrainRowSeatFields;
+        parseOptions.requireSecret = true;
+        parseOptions.requireTrainCode = true;
+        for (const QStringList &trainInfo : TrainInfoParser::parseList(resultList, parseOptions)) {
+            if (config()->candidateSetting.isCandidate) {
+                allTrain.push_back(trainInfo);
+            }
         }
+    } else {
+        owner.logMessage(_("候补日期 %1 没有可候补车次").arg(date));
     }
 
     struct CandidateDateInfo dInfo;
     dInfo.date = date;
     dInfo.hasUpdate = true;
+    if (verdict == core::orderflow::DiffDateVerdict::NoTrains) {
+        // 空结果只表示「这一轮没查到车」，不要把上一轮该日期已经收集到的车次清掉。
+        for (const auto &existing : sd->candidateInfo.diffDateTrain) {
+            if (existing.date == date) {
+                dInfo.train = existing.train;
+                break;
+            }
+        }
+    }
 
     if (!allTrain.isEmpty()) {
         core::SelectionContext selection;
@@ -616,7 +633,7 @@ core::orderflow::CandidateEvent OrderFlowImpl::processCheckFaceReply(QNetworkRep
             showCandidateWarn(face_check_code, is_show_qrcode);
             owner.logMessage(_("候补下单时遇到错误: 人证核验未通过"));
             QStringList messages = varMap[_("messages")].toStringList();
-            qDebug() << messages;
+            qDebug() << "candidate reply messages:" << int(messages.size()) << "items";
             return core::orderflow::CandidateEvent::Failed;
         } else {
             return core::orderflow::CandidateEvent::Succeeded;
@@ -627,7 +644,7 @@ core::orderflow::CandidateEvent OrderFlowImpl::processCheckFaceReply(QNetworkRep
         owner.events()->grabToggleRequested();
         owner.login()->getLoginConf();
         QStringList messages = varMap[_("messages")].toStringList();
-        qDebug() << messages;
+        qDebug() << "candidate reply messages:" << int(messages.size()) << "items";
         return core::orderflow::CandidateEvent::Failed;
     }
     return core::orderflow::CandidateEvent::None;

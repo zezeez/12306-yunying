@@ -3,12 +3,34 @@
 
 #include "core/domain/data_types.h"
 
+#include <QVariant>
+
+// 配置的唯一内存模型。
+//
+// 三条纪律（对应架构评审"配置系统：双数据源 + 隐藏副作用"的结论）：
+//  1. 键 ↔ 成员的映射只在 config_bindings.cpp 里写一次；schema 声明键/类型/默认值，
+//     装载与保存都遍历同一张表，不再手写两份映射。
+//  2. 写磁盘只发生在 ConfigData::saveToStore() 里，而且只有 AppConfig::commitNow()
+//     调用它；界面侧通过 ConfigStore::setValue() 写一项时，ConfigStore 负责
+//     "写盘 + 同步本模型 + 去抖提交快照"，不需要再手工双写。
+//  3. 派生字段（grabMode、出发时间区间）只在 refreshDerived() 里算，装载和单键写入
+//     都会经过它，不会出现"装载时推导、运行时却是旧值"。
 class ConfigData
 {
 public:
-    // 启动时从 ConfigStore 装载一次，之后界面直接改这里的字段。
-    // 默认值只在 config_schema.cpp 里声明一次，这里不重复写死。
+    // 启动时从 ConfigStore 装载一次。
     void loadFromStore();
+
+    // 把整个模型按绑定表写回 ConfigStore。只由 AppConfig::commitNow() 调用，
+    // 因此磁盘上的内容永远等于某个时刻的完整模型，而不是零散更新的叠加。
+    void saveToStore() const;
+
+    // 由 ConfigStore::setValue() 转调：把单个键写进模型（不落盘）。
+    // 返回 false 表示该键不归模型所有（界面自有状态或历史键）。
+    bool setValue(const QString &key, const QVariant &value);
+
+    // 读取模型里的一个键（界面初始化用），键不归模型所有时返回无效 QVariant。
+    QVariant value(const QString &key) const;
 
     struct UserConfig &getUserConfig();
     struct UserLoginInfo &getUserLoginInfo();
@@ -27,6 +49,10 @@ public:
     struct CandidateSetting candidateSetting;
     struct NotifySetting notifySetting;
     struct PaySetting paySetting;
+
+private:
+    // 由 grabMode 的历史布尔与区间边界推导出规范值。装载与单键写入都要经过它。
+    void refreshDerived();
 };
 
 #endif // APP_DATA_CONFIGDATA_H

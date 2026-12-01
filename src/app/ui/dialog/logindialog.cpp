@@ -350,7 +350,9 @@ void LoginDialog::onLogin()
     if (checked) {
         setting.setValue(core::kLoginUsername, userName);
         if (!passwd.isEmpty()) {
-            setting.setValue(core::kLoginPasswd, app::SecretStore::protect(passwd));
+            // 加密由 ConfigStore 负责（它按绑定表判断哪些键是秘密字段），
+            // 这里传明文，避免"界面加密一次、持久化层再加密一次"。
+            setting.setValue(core::kLoginPasswd, passwd);
         }
     } else {
         setting.remove(core::kLoginPasswd);

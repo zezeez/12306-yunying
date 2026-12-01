@@ -1,10 +1,13 @@
 #include "core/data/configdata.h"
 
 #include "core/data/candidate_end_minutes.h"
+#include "core/data/config_bindings.h"
 #include "core/data/config_keys.h"
+#include "core/data/config_schema.h"
 #include "core/data/config_store.h"
+#include "core/data/secret_codec.h"
 
-#include <QTime>
+#include <QDebug>
 
 struct UserConfig &ConfigData::getUserConfig()
 {
@@ -48,126 +51,86 @@ const struct GrabTicketSetting &ConfigData::getGrabTicketSetting() const
 
 void ConfigData::loadFromStore()
 {
-    core::ConfigStore store;
+    // 装载只遍历绑定表：schema 声明键/类型/默认值，绑定表声明键 → 成员。
+    // 两边只要有一边漏项，tests/tst_config.cpp 的覆盖断言就会失败，
+    // 不再出现"schema 里有键、loader 忘了读、重启后静默丢状态"的漂移。
+    // syncModel 关掉：这一遍是在用磁盘值覆盖模型，不能让 ConfigStore 反过来同步模型。
+    core::ConfigStore store(/*syncModel=*/false);
+    for (const core::ConfigBinding &binding : core::configBindings()) {
+        const QVariant stored = store.value(QLatin1String(binding.key));
+        if (binding.set == nullptr) {
+            continue;
+        }
+        // 秘密字段磁盘上是密文，模型里一律明文。
+        binding.set(*this, binding.secret ? QVariant(core::unprotectSecret(stored.toString())) : stored);
+    }
+    refreshDerived();
+}
 
-    // 查询条件
-    userConfig.staFromName = store.value(core::kQueryTicketFromStationName).toString();
-    userConfig.staToName = store.value(core::kQueryTicketToStationName).toString();
-    userConfig.tourDate = store.value(core::kQueryTicketTourDate).toString();
+void ConfigData::saveToStore() const
+{
+    core::ConfigStore store(/*syncModel=*/false);
+    for (const core::ConfigBinding &binding : core::configBindings()) {
+        if (binding.get == nullptr) {
+            continue;
+        }
+        const QString key = QLatin1String(binding.key);
+        const QVariant modelValue = binding.get(*this);
+        const core::ConfigField *field = core::findConfigField(key);
+        // 等于 schema 默认值的项不落盘：磁盘上只留"用户改过"的东西，
+        // 这样"取消记住密码"删掉的键不会被退出时的整份提交又写回来。
+        if (field != nullptr && field->defaultValue.isValid() && modelValue == field->defaultValue) {
+            store.remove(key);
+            continue;
+        }
+        // 秘密字段由持久化层负责加密（ConfigStore::setValue），模型里只有明文。
+        store.setValue(key, modelValue);
+    }
+}
 
-    // 抢票设置
-    grabSetting.autoFrozenTrain = store.value(core::kGrabSettingAutoFrozenTrain).toBool();
-    grabSetting.fixedTimeGrab = store.value(core::kGrabSettingGrabFixedTime).toBool();
-    grabSetting.acceptNewTrain = store.value(core::kGrabSettingAcceptNewTrain).toBool();
-    grabSetting.isStudent = store.value(core::kGrabSettingIsStudent).toBool();
-    grabSetting.queryMidStation = store.value(core::kGrabSettingQueryMidStation).toBool();
-    grabSetting.frozenSeconds = store.value(core::kGrabSettingFrozenSeconds).toInt();
-    grabSetting.grabTicketDate = store.value(core::kGrabSettingGrabTicketDate).toString();
-    grabSetting.grabIntervalSeconds = store.value(core::kGrabSettingGrabSeconds).toInt();
-    grabSetting.newTrainStartHour = store.value(core::kGrabSettingNewTrainStartHour).toInt();
-    grabSetting.newTrainEndHour = store.value(core::kGrabSettingNewTrainEndHour).toInt();
+bool ConfigData::setValue(const QString &key, const QVariant &value)
+{
+    const core::ConfigBinding *binding = core::findConfigBinding(key);
+    if (binding == nullptr || binding->set == nullptr) {
+        return false;
+    }
+    binding->set(*this, value);
+    refreshDerived();
+    return true;
+}
 
-    if (store.value(core::kGrabSettingGrabCustom).toBool()) {
+QVariant ConfigData::value(const QString &key) const
+{
+    const core::ConfigBinding *binding = core::findConfigBinding(key);
+    if (binding == nullptr || binding->get == nullptr) {
+        return QVariant();
+    }
+    return binding->get(*this);
+}
+
+void ConfigData::refreshDerived()
+{
+    // grabMode 是唯一的模式真相；三个历史布尔（custom/random/short）只用来还原它。
+    core::ConfigStore store(/*syncModel=*/false);
+    const bool custom = store.value(core::kGrabSettingGrabCustom).toBool();
+    const bool random = store.value(core::kGrabSettingGrabRandom).toBool();
+    if (custom) {
         grabSetting.grabMode = ECUSTOM;
     } else if (grabSetting.fixedTimeGrab) {
         grabSetting.grabMode = EFIXEDTIME;
-    } else if (store.value(core::kGrabSettingGrabRandom).toBool()) {
+    } else if (random) {
         grabSetting.grabMode = ERANDOM;
-    } else if (store.value(core::kGrabSettingGrabShort).toBool()) {
-        grabSetting.grabMode = ESHORTINTERVAL;
     } else {
-        // 长间隔/长短交叉两种模式界面已下掉，历史配置里残留的组合按默认模式处理。
+        // 短间隔与"四种模式全关"都落到默认模式：长间隔/长短交叉界面已下掉。
         grabSetting.grabMode = ESHORTINTERVAL;
     }
 
-    const QString timeText = store.value(core::kGrabSettingGrabTicketTime).toString();
-    // 旧版本用 "hh:mm:ss"（12 小时制）写盘，这里两种格式都接受。
-    QTime grabTime = QTime::fromString(timeText, QStringLiteral("HH:mm:ss"));
-    if (!grabTime.isValid()) {
-        grabTime = QTime::fromString(timeText, QStringLiteral("hh:mm:ss"));
-    }
-    if (grabTime.isValid()) {
-        grabSetting.grabTicketHour = grabTime.hour();
-        grabSetting.grabTicketMinute = grabTime.minute();
-        grabSetting.grabTicketSecond = grabTime.second();
+    if (grabSetting.grabIntervalSeconds < 1) {
+        grabSetting.grabIntervalSeconds = 1;
     }
 
-    grabSetting.seatTypePrio.strictSeatTypePrio = store.value(core::kSeatTypeStrictSeatType).toBool();
-    grabSetting.seatTypePrio.sufficientSeatTypePrio = store.value(core::kSeatTypeSufficientSeatType).toBool();
-    grabSetting.seatTypePrio.priceLowSeatTypePrio = store.value(core::kSeatTypePriceLowSeatType).toBool();
-    grabSetting.seatTypePrio.priceHighSeatTypePrio = store.value(core::kSeatTypePriceHighSeatType).toBool();
-    grabSetting.seatTypePrio.priceLowSeatTypePrioWhensufficient = store.value(core::kSeatTypePriceLowSufficient).toBool();
-
-    grabSetting.trainPrio.strictTrainPrio = store.value(core::kTrainStrictTrain).toBool();
-    grabSetting.trainPrio.strictStartTimePrio = store.value(core::kTrainStrictStartTime).toBool();
-    grabSetting.trainPrio.sufficientTicketPrio = store.value(core::kTrainSufficientTicket).toBool();
-    grabSetting.trainPrio.travelTimeShortPrio = store.value(core::kTrainTravelTimeShort).toBool();
-    grabSetting.trainPrio.preferGPrio = store.value(core::kTrainPreferG).toBool();
-    grabSetting.trainPrio.preferDPrio = store.value(core::kTrainPreferD).toBool();
-    grabSetting.trainPrio.preferTimeRangePrio = store.value(core::kTrainPreferTimeRange).toBool();
-    grabSetting.trainPrio.timeRange.beginHour = store.value(core::kTrainBeginHour).toInt();
-    grabSetting.trainPrio.timeRange.beginMinute = store.value(core::kTrainBeginMinute).toInt();
-    grabSetting.trainPrio.timeRange.endHour = store.value(core::kTrainEndHour).toInt();
-    grabSetting.trainPrio.timeRange.endMinute = store.value(core::kTrainEndMinute).toInt();
-
-    grabSetting.ticketSetting.partialSubmit = store.value(core::kTicketPartialSubmit).toBool();
-
-    // 候补设置
-    const int endIndex = store.value(core::kCandidateSettingEndCandidateIndex).toInt();
-    if (endIndex >= 0 && endIndex < core::candidateEndMinutes().size()) {
-        candidateSetting.selectedEndCandidateMinutes = core::candidateEndMinutes().at(endIndex);
-    }
-    candidateSetting.isCandidate = store.value(core::kCandidateSettingCandidateTicket).toBool();
-    candidateSetting.prioCandidate = store.value(core::kCandidateSettingPrioCandidate).toBool();
-    candidateSetting.onlyCandidate = store.value(core::kCandidateSettingOnlyCandidate).toBool();
-    candidateSetting.forceCandidate = store.value(core::kCandidateSettingForceCandidate).toBool();
-    candidateSetting.acceptNoSeat = store.value(core::kCandidateSettingAcceptNoSeat).toBool();
-    candidateSetting.acceptNewTrain = store.value(core::kCandidateSettingAcceptNewTrain).toBool();
-    candidateSetting.extraCandidateDateEn = store.value(core::kCandidateSettingExtraDateEn).toBool();
-    candidateSetting.extraCandidateDate2En = store.value(core::kCandidateSettingExtraDate2En).toBool();
-    candidateSetting.extraCandidateDate = store.value(core::kCandidateSettingExtraDate).toString();
-    candidateSetting.extraCandidateDate2 = store.value(core::kCandidateSettingExtraDate2).toString();
-    candidateSetting.extraCandidateStartHour = store.value(core::kCandidateSettingExtraStartHour).toInt();
-    candidateSetting.extraCandidateEndHour = store.value(core::kCandidateSettingExtraEndHour).toInt();
-
-    // 通用设置
-    generalSetting.autoSyncServerTime = store.value(core::kSettingAutoSyncServerTime).toBool();
-    generalSetting.playMusic = store.value(core::kSettingPlayMusic).toBool();
-    generalSetting.stopAfterTime = store.value(core::kSettingStopAfterTime).toBool();
-    generalSetting.customMusic = store.value(core::kSettingCustomMusic).toBool();
-    generalSetting.customMusicPath = store.value(core::kSettingCustomMusicPath).toString();
-    generalSetting.timeServer = store.value(core::kSettingTimeServer).toString();
-    generalSetting.musicPath = QStringLiteral("music/preset%1.mp3")
-                                  .arg(store.value(core::kSettingMusicIndex).toInt());
     // 出发时间过滤：0..23 与 (start+1)..24，越界值直接夹回合法区间。
-    generalSetting.startTimeRange1 = qBound(0, store.value(core::kSettingDepartureStartHour).toInt(), 23);
+    generalSetting.startTimeRange1 = qBound(0, generalSetting.startTimeRange1, 23);
     generalSetting.startTimeRange2 =
-        qBound(generalSetting.startTimeRange1 + 1,
-               store.value(core::kSettingDepartureEndHour).toInt(), 24);
-
-    // 通知设置
-    notifySetting.emailNotify.notifyEmailEnable = store.value(core::kEmailNotifyEmailNotifyEn).toBool();
-    notifySetting.emailNotify.senderEmailAddress = store.value(core::kEmailNotifySenderMailDdress).toString();
-    notifySetting.emailNotify.authCode = store.value(core::kEmailNotifyAuthCode).toString();
-    notifySetting.emailNotify.emailServer = store.value(core::kEmailNotifyEmailServer).toString();
-    notifySetting.emailNotify.emailPort = static_cast<quint16>(store.value(core::kEmailNotifyEmailPort).toInt());
-    notifySetting.emailNotify.enableSsl = store.value(core::kEmailNotifyEmailEnableSsl).toBool();
-    notifySetting.emailNotify.keepAuthCode = store.value(core::kEmailNotifyKeepAuthCode).toBool();
-    notifySetting.emailNotify.advanceMode = store.value(core::kEmailNotifyAdvanceMode).toBool();
-    notifySetting.emailNotify.receiverEmailAddress.clear();
-    const QString receivers = store.value(core::kEmailNotifyReceiverMailAddress).toString();
-    for (const QString &addr : receivers.split(QLatin1Char(','))) {
-        const QString trimmed = addr.trimmed();
-        if (!trimmed.isEmpty()) {
-            notifySetting.emailNotify.receiverEmailAddress.append(trimmed);
-        }
-    }
-
-    notifySetting.wxNotify.enable = store.value(core::kWxNotifyEnable).toBool();
-    notifySetting.wxNotify.keepSendKey = store.value(core::kWxNotifyKeepSendKey).toBool();
-    notifySetting.wxNotify.sendKey = store.value(core::kWxNotifySendKey).toString();
-
-    // 支付设置
-    paySetting.activePay = store.value(core::kPaySettingActivePay).toBool();
-    paySetting.payMethod = static_cast<enum PayMethodE>(store.value(core::kPaySettingPayMethod).toInt());
+        qBound(generalSetting.startTimeRange1 + 1, generalSetting.startTimeRange2, 24);
 }

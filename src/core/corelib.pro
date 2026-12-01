@@ -28,6 +28,8 @@ SOURCES += \
     net/http_reply.cpp \
     domain/train_description.cpp \
     domain/station_directory.cpp \
+    data/secret_codec.cpp \
+    domain/email_address.cpp \
     domain/seat_type_catalog.cpp \
     domain/train_type_filter.cpp \
     analysis/analysis.cpp \
@@ -37,6 +39,8 @@ SOURCES += \
     data/candidate_end_minutes.cpp \
     data/config_schema.cpp \
     data/config_store.cpp \
+    data/config_bindings.cpp \
+    data/appconfig.cpp \
     data/configdata.cpp \
     data/data_paths.cpp \
     data/sessiondata.cpp \
@@ -47,6 +51,7 @@ HEADERS += \
     ../../include/core/log/log_bus.h \
     ../../include/core/orderflow/orderflow.h \
     ../../include/core/orderflow/flow_context.h \
+    ../../include/core/orderflow/candidate_reply.h \
     ../../include/core/domain/train_fields.h \
     ../../include/core/domain/train_prefix.h \
     ../../include/core/domain/train_description.h \
@@ -62,6 +67,8 @@ HEADERS += \
     ../../include/core/analysis/analysis.h \
     ../../include/core/analysis/train_row.h \
     ../../include/core/protocol/traininfoparser.h \
+    ../../include/core/data/secret_codec.h \
+    ../../include/core/domain/email_address.h \
     ../../include/core/domain/seat_type_catalog.h \
     ../../include/core/domain/train_type_filter.h \
     ../../include/core/protocol/train_row_fields.h \
@@ -73,6 +80,7 @@ HEADERS += \
     ../../include/core/data/config_schema.h \
     ../../include/core/data/config_store.h \
     ../../include/core/data/configdata.h \
+    ../../include/core/data/config_bindings.h \
     ../../include/core/data/sessiondata.h \
     ../../include/core/data/loginconf.h \
     ../../include/core/domain/frozentrain.h
