@@ -37,7 +37,7 @@ SOURCES += \
     nethelper.cpp \
     supportclient_update.cpp \
     supportclient_misc.cpp \
-    networkAdapter.cpp \
+    networkadapter.cpp \
     cookieapi.cpp \
     midstation.cpp \
     loginclient.cpp \

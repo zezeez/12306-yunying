@@ -120,10 +120,10 @@
 | 4 Analysis 收敛 | 部分 | 8050ad2 | 席别唯一事实表 `SeatTypeCatalog`、余票矩阵只读、入口隐式初始化、`TrainTypeFilter`；**未做** `SelectionContext` 唯一注入、LogBus 统一、Analysis 三段拆分、`grabMode/flowBusy` 退出 core |
 | 5 领域类型 | 部分 | 8050ad2 | `RequestParams` 去掉 `finish()` 中间态 + `Encoded` 强类型；**未做** bool 策略改 enum、`StationDirectory` 方向强类型、`data_types.h` 拆分、`SessionData` 拆分 |
 | 6 网络层 | 部分 | 7329cc5 / 7ca4165 / b27285e | 重定向按原 method/body 重放、单 CookieJar、`shutdown()` 顺序、`m_flowEpoch`、Cookie 去抖 + `QSaveFile`、QR 退避、`nethelper.h` 前置声明 + `unique_ptr`、HAS_CDN 全删；**未做** `HttpResult` 错误模型、跨域协调器、NetEvents 拆分、transport seam |
-| 7 安全 | 部分 | b27285e | 更新链 HTTPS/sha256/暂存目录/`QCoreApplication::exit`、SMTP 强制 TLS、日志不再输出邮件会话原文、脱敏门禁重写 + 自测、Cookie 0600；**未做** 系统凭据库（DPAPI/Keychain）、取消"记住"即删密文、更新包签名 |
+| 7 安全 | 部分 | b27285e / 178862a 后 | 更新链 HTTPS/sha256/暂存目录/`QCoreApplication::exit`、SMTP 强制 TLS、日志不再输出邮件会话原文、脱敏门禁重写 + 自测、Cookie 0600；新增 `app::SecretStore`（DPAPI 包裹 SM4，兼容旧格式）、取消"记住"即删密文；**未做** 更新包签名、非 Windows 的 Keychain/libsecret |
 | 8 构建与测试 | 部分 | b27285e | `common.pri` 统一 `-Wall -Wextra` / `/W4`、release 关 `qDebug`、`tests/testcase.pri` 收敛 7 个测试工程（原 include 路径是坏的）、`check_headers.py` 新增；**未做** netlib 自包含与 net 单测、CI 固定 Qt/ASan 选项 |
 | 9 UI | 部分 | f0fa68e / b27285e | `TrainTableController` 视图所有权修复、`appdata.h` 删除、经停查询改走 `restartMidStationQuery` 命令；**未做** `SelectionService`、`GrabState`、SettingDialog 拆分、`NetEventRouter` |
-| 10 文档 | 部分 | b27285e / 8050ad2 | `ARCHITECTURE.md` 的 HAS_CDN、NetHelper 定位、`finish()`、RequestParams 段落同步；**未做** 指标自动生成、`clang-format`/`clang-tidy`、`networkAdapter.*` 改名 |
+| 10 文档 | 部分 | b27285e / 8050ad2 / 178862a 后 | `ARCHITECTURE.md` 的 HAS_CDN、NetHelper 定位、`finish()`、RequestParams 段落同步；新增 `.clang-format`/`.clang-tidy`、`networkAdapter.cpp` 改名；**未做** 指标自动生成、全量格式化 |
 
 ### 门禁现状
 

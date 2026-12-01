@@ -541,6 +541,15 @@ FlowContext 键常量化与 P2 清理：
   空集合 = 全部显示。旧实现空向量时 `typeShown()` 恒为 false，设置页尚未构造
   （provider 返回空向量）会把表格过滤成空表——把"界面未初始化"变成业务结果。
   `grabMode`/`flowBusy` 两个界面瞬时状态暂时保留并在头注释里标注为已知债务。
+- 新增 `app::SecretStore`（`include/app/secret_store.h`）：本地密码/邮箱授权码不再只做
+  "公开密钥 SM4"，写入时在 SM4 之上再套 Windows DPAPI（绑定当前用户，需链接 `crypt32`），
+  落盘格式 `dpapi:v1:<base64>`；旧的无前缀 SM4 格式仍可读，下次保存自动升级。
+  读取失败（换用户/换机器）按"没有保存过"处理，不吐乱码。
+- 取消"记住密码"/"记住授权码"时立刻 `ConfigStore::remove()` 删掉已落盘的密文
+  （旧实现只把布尔值改成 false，密文一直留在 QSettings 里）。
+- `src/net/networkAdapter.cpp` → `networkadapter.cpp`（同层其它文件都是全小写）；
+  新增 `.clang-format`（Allman、4 空格、120 列、指针靠类型）与 `.clang-tidy`
+  （只开 bugprone/performance/modernize/analyzer 等不会与现有风格冲突的检查）。
 - 新增 `scripts/check_headers.py`：core 不得写 `namespace app`、`core/domain` 不得
   include QtWidgets/QtNetwork、net 不得 include QtWidgets。`REFACTOR_PLAN.md` 增加
   进度表（批次 → 状态 → 提交），并明确记录"本机无 C++ 工具链、未编译未跑测试"。

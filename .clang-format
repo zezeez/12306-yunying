@@ -1,0 +1,18 @@
+# 统一格式：4 空格缩进、单行上限 120、指针靠类型（Qt 风格）。
+# 说明：仓库历史上有 CRLF 文件，这里只声明"如何格式化新代码"，
+# 不做一次性全量重排（避免与未合并分支产生冲突）。
+BasedOnStyle: LLVM
+Language: Cpp
+Standard: c++17
+IndentWidth: 4
+TabWidth: 4
+UseTab: Never
+ColumnLimit: 120
+AccessModifierOffset: -4
+AlignAfterOpenBracket: Align
+BreakBeforeBraces: Allman
+AllowShortFunctionsOnASingleLine: Empty
+AllowShortIfStatementsOnASingleLine: false
+PointerAlignment: Left
+SortIncludes: false
+IncludeBlocks: Preserve

@@ -25,7 +25,7 @@
 #include "net/nethelper.h"
 #include "net/isupportservice.h"
 #include "net/netevents.h"
-#include "lib/sm4/include/sm4.h"
+#include "app/secret_store.h"
 #include "12306.h"
 #include "app/ui/widget/completeedit.h"
 #include "app/ui/widget/customlabel.h"
@@ -1117,16 +1117,18 @@ void SettingDialog::notifySetting(QTabWidget *tab)
         configData->notifySetting.emailNotify.authCode = text.trimmed();
         if (configData->notifySetting.emailNotify.keepAuthCode && !text.isEmpty()) {
             core::ConfigStore setting;
-            QString crypt = sm4_encrypt_ecb(text, SM4_KEY_SECRET);
             setting.setValue(core::kEmailNotifyAuthCode,
-                             crypt);
+                             app::SecretStore::protect(text));
+        } else if (!configData->notifySetting.emailNotify.keepAuthCode) {
+            // 取消"记住授权码"时立刻删掉已落盘的密文（旧实现只改布尔值）。
+            core::ConfigStore setting;
+            setting.remove(core::kEmailNotifyAuthCode);
         }
     });
     QString text = setting.value(core::kEmailNotifyAuthCode,
                                  _("")).value<QString>();
     if (!text.isEmpty()) {
-        QString plain = sm4_decrypt_ecb(text, SM4_KEY_SECRET);
-        authCodeLe->setText(plain);
+        authCodeLe->setText(app::SecretStore::unprotect(text));
     }
     authCodeLe->setPlaceholderText(_("授权码"));
     authCodeLe->setEchoMode(QLineEdit::Password);
@@ -1256,6 +1258,9 @@ void SettingDialog::notifySetting(QTabWidget *tab)
         core::ConfigStore setting;
         setting.setValue(core::kEmailNotifyKeepAuthCode,
                          checked);
+        if (!checked) {
+            setting.remove(core::kEmailNotifyAuthCode);
+        }
     });
     checked = setting.value(core::kEmailNotifyKeepAuthCode,
                             true).value<bool>();

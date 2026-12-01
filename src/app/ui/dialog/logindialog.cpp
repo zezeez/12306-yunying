@@ -8,7 +8,7 @@
 #include "net/nethelper.h"
 #include "net/iloginservice.h"
 #include "net/netevents.h"
-#include "lib/sm4/include/sm4.h"
+#include "app/secret_store.h"
 #include "12306.h"
 #include <QWidget>
 #include <QTabWidget>
@@ -139,8 +139,8 @@ void LoginDialog::setUp()
         userNameLe->setText(text);
         text = setting.value(core::kLoginPasswd, _("")).value<QString>();
         if (!text.isEmpty()) {
-            QString passwd = sm4_decrypt_ecb(text, SM4_KEY_SECRET);
-            passwdLe->setText(passwd);
+            // 旧格式（纯 SM4）也能读；读到后控件里就是明文，下次保存自动升级格式。
+            passwdLe->setText(app::SecretStore::unprotect(text));
         }
         loginPb->setFocus();
     }
@@ -148,6 +148,12 @@ void LoginDialog::setUp()
     connect(keepPasswdCB, &QCheckBox::toggled, this, [] (bool checked) {
         core::ConfigStore setting;
         setting.setValue(core::kLoginKeepPasswd, checked);
+        if (!checked) {
+            // 取消勾选必须真的把已落盘的密文删掉：旧实现只改布尔值，
+            // 密码一直躺在 QSettings 里，用户以为"不再记住"了。
+            setting.remove(core::kLoginPasswd);
+            setting.remove(core::kLoginUsername);
+        }
     });
 
     vLayout->addLayout(hLayout);
@@ -344,9 +350,11 @@ void LoginDialog::onLogin()
     if (checked) {
         setting.setValue(core::kLoginUsername, userName);
         if (!passwd.isEmpty()) {
-            QString crypt = sm4_encrypt_ecb(passwd, SM4_KEY_SECRET);
-            setting.setValue(core::kLoginPasswd, crypt);
+            setting.setValue(core::kLoginPasswd, app::SecretStore::protect(passwd));
         }
+    } else {
+        setting.remove(core::kLoginPasswd);
+        setting.remove(core::kLoginUsername);
     }
 
     NetHelper *net = nh;

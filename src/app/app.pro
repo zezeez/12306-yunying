@@ -26,6 +26,7 @@ win32-msvc* {
 }
 
 SOURCES += \
+    secret_store.cpp \
     ../../lib/base64/src/base64.cpp \
     ../../lib/ntp/src/ntp.cpp \
     ../chart/barchart.cpp \
@@ -64,6 +65,7 @@ SOURCES += \
     ../../lib/sm4/src/sm4.cpp
 
 HEADERS += \
+    ../../include/app/secret_store.h \
     ../../include/12306.h \
     ../../include/app/ui/widget/bedwidget.h \
     ../../include/chart/barchart.h \
@@ -130,3 +132,6 @@ unix:!macx {
 include(../../lib/qt-notify/qtnotify.pri)
 
 include(../../common.pri)
+
+# SecretStore 用 DPAPI 保护本地密码/授权码（Windows 上需要 crypt32）
+win32: LIBS += -lcrypt32
