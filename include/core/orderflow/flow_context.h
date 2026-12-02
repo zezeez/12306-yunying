@@ -2,6 +2,7 @@
 #define CORE_ORDERFLOW_FLOW_CONTEXT_H
 
 #include "core/data/configdata.h"
+#include "core/orderflow/submit_command.h"
 
 #include <memory>
 
@@ -33,6 +34,10 @@ struct FlowContext {
     // 用户在流程中途改设置不会让「前半段按旧配置、后半段按新配置」。
     // 为空表示流程还没开始（或没有快照可用），此时才回落到实时配置。
     std::shared_ptr<const ConfigData> config;
+    // 本轮订单流程的提交草稿快照：查询结果到达时冻结一次，之后所有订单请求只读它。
+    // 查询结果再回来只会生成新命令，不能改这一份，更不能覆盖 SessionData 里的共享草稿。
+    // 为空表示没有订单在跑（例如只有候补流程），订单请求侧会读到空的默认草稿。
+    std::shared_ptr<const SubmitCommand> submitCommand;
 
     template <typename T>
     T value(const QString &key, const T &fallback = T()) const
@@ -55,6 +60,7 @@ struct FlowContext {
     {
         values.clear();
         config.reset();
+        submitCommand.reset();
     }
 };
 

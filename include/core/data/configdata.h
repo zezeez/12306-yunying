@@ -13,8 +13,9 @@
 //  2. 写磁盘只发生在 ConfigData::saveToStore() 里，而且只有 AppConfig::commitNow()
 //     调用它；界面侧通过 ConfigStore::setValue() 写一项时，ConfigStore 负责
 //     "写盘 + 同步本模型 + 去抖提交快照"，不需要再手工双写。
-//  3. 派生字段（grabMode、出发时间区间）只在 refreshDerived() 里算，装载和单键写入
-//     都会经过它，不会出现"装载时推导、运行时却是旧值"。
+//  3. 派生校验（抓票间隔下限、出发时间区间）只在 refreshDerived() 里做，且是纯内存
+//     操作，不再读磁盘。grabMode 由 grab_mode 键直接装载；只有旧版本没有该键时，
+//     loadFromStore() 才用历史布尔推导一次。单键写入因此不产生隐藏 I/O。
 class ConfigData
 {
 public:
@@ -51,7 +52,7 @@ public:
     struct PaySetting paySetting;
 
 private:
-    // 由 grabMode 的历史布尔与区间边界推导出规范值。装载与单键写入都要经过它。
+    // 把间隔与时间区间夹回合法区间。纯内存操作，不读 QSettings。
     void refreshDerived();
 };
 

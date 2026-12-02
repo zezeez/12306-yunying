@@ -63,8 +63,11 @@ public:
     QLabel *remindLabel1;
     QLabel *remindLabel2;
     QPushButton *loginPb;
-    QTimer *qrCodeRefreshTimer;
+    QTimer *qrCodeRefreshTimer = nullptr;
     QString qrCodeUuid;
+    // 短信倒计时按实例持有：挂对话框父树回收，计数不再用函数内 static 跨实例共享。
+    QTimer *smsCountdownTimer = nullptr;
+    int smsCountdown = 0;
     // 组装点注入，不再从单例取。
     net::NetworkExecutor *m_executor = nullptr;
     NetEvents *m_events = nullptr;

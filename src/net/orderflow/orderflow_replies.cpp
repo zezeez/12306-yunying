@@ -388,9 +388,8 @@ core::orderflow::OrderEvent OrderFlowImpl::processGetQueueCountReply(QNetworkRep
     QStringList ticketList = data[_("ticket")].toString().split(',');
     QString disp;
     bool ok;
-    SessionData *sd = &this->sessionData;
-    QChar c = !sd->submitTicketInfo.submitSeatType.isEmpty() ?
-                  sd->submitTicketInfo.submitSeatType[0].second : QChar('0');
+    QChar c = !orderDraft().submitSeatType.isEmpty() ?
+                  orderDraft().submitSeatType[0].second : QChar('0');
     int totalRemain = 0;
     int remain = ticketList[0].toInt(&ok);
     if (ok) {
@@ -409,7 +408,7 @@ core::orderflow::OrderEvent OrderFlowImpl::processGetQueueCountReply(QNetworkRep
             if (totalRemain <= 0) {
                 mayFrozenCurrentTrain(_("实时余票为%1张，该车次余票不足，把%2加入冻结列表%3秒")
                                           .arg(totalRemain)
-                                          .arg(sd->submitTicketInfo.trainCode)
+                                          .arg(orderDraft().trainCode)
                                           .arg(config()->grabSetting.frozenSeconds));
             }
         } else {
@@ -423,7 +422,7 @@ core::orderflow::OrderEvent OrderFlowImpl::processGetQueueCountReply(QNetworkRep
     if (op_2 == "true") {
         logMessage(_("目前排队人数已经超过余票张数, 无法下单！"));
         mayFrozenCurrentTrain(_("无法提交订单，该车次余票不足，把%1加入冻结列表%2秒")
-                                  .arg(sd->submitTicketInfo.trainCode)
+                                  .arg(orderDraft().trainCode)
                                   .arg(config()->grabSetting.frozenSeconds));
         return core::orderflow::OrderEvent::Failed;
     }
@@ -445,7 +444,6 @@ core::orderflow::OrderEvent OrderFlowImpl::processConfirmSingleReply(QNetworkRep
         return core::orderflow::OrderEvent::None;
     }
     QVariantMap varMap;
-    SessionData *sd = &this->sessionData;
     if (http().replyIsOk(reply, varMap) < 0) {
         return core::orderflow::OrderEvent::Failed;
     }
@@ -454,7 +452,7 @@ core::orderflow::OrderEvent OrderFlowImpl::processConfirmSingleReply(QNetworkRep
     if (!status) {
         logMessage(_("出票失败! 无法预订本次车票"));
         mayFrozenCurrentTrain(_("无法提交订单，未知错误，把%1加入冻结列表%2秒")
-                                  .arg(sd->submitTicketInfo.trainCode)
+                                  .arg(orderDraft().trainCode)
                                   .arg(config()->grabSetting.frozenSeconds));
         return core::orderflow::OrderEvent::Failed;
     }
@@ -467,7 +465,7 @@ core::orderflow::OrderEvent OrderFlowImpl::processConfirmSingleReply(QNetworkRep
             events().grabToggleRequested();
         }
         mayFrozenCurrentTrain(_("无法提交订单，把%1加入冻结列表%2秒")
-                                  .arg(sd->submitTicketInfo.trainCode)
+                                  .arg(orderDraft().trainCode)
                                   .arg(config()->grabSetting.frozenSeconds));
         return core::orderflow::OrderEvent::Failed;
     }
@@ -487,7 +485,6 @@ core::orderflow::OrderEvent OrderFlowImpl::processConfirmSingleForQueueReply(QNe
         return core::orderflow::OrderEvent::None;
     }
     QVariantMap varMap;
-    SessionData *sd = &this->sessionData;
     if (http().replyIsOk(reply, varMap) < 0) {
         return core::orderflow::OrderEvent::Failed;
     }
@@ -496,7 +493,7 @@ core::orderflow::OrderEvent OrderFlowImpl::processConfirmSingleForQueueReply(QNe
     if (!status) {
         logMessage(_("出票失败! 无法预订本次车票"));
         mayFrozenCurrentTrain(_("无法提交订单，未知错误，把%1加入冻结列表%2秒")
-                                  .arg(sd->submitTicketInfo.trainCode)
+                                  .arg(orderDraft().trainCode)
                                   .arg(config()->grabSetting.frozenSeconds));
         return core::orderflow::OrderEvent::Failed;
     }
@@ -506,7 +503,7 @@ core::orderflow::OrderEvent OrderFlowImpl::processConfirmSingleForQueueReply(QNe
         QString errMsg = data[QStringLiteral("errMsg")].toString();
         logMessage(QStringLiteral("出票失败! 原因：%1").arg(errMsg));
         mayFrozenCurrentTrain(_("无法提交订单，把%1加入冻结列表%2秒")
-                                  .arg(sd->submitTicketInfo.trainCode)
+                                  .arg(orderDraft().trainCode)
                                   .arg(config()->grabSetting.frozenSeconds));
         return core::orderflow::OrderEvent::Failed;
     }
@@ -573,7 +570,7 @@ core::orderflow::OrderEvent OrderFlowImpl::processResultOrderForDcQueueReply(QNe
                              _("出票失败! 未查询到订单结果，请尽快到12306官网确认订单状态") :
                              _("出票失败! 原因：%1").arg(errMsg));
         mayFrozenCurrentTrain(_("无法提交订单，把%1加入冻结列表%2秒")
-                                  .arg(sessionData.submitTicketInfo.trainCode)
+                                  .arg(orderDraft().trainCode)
                                   .arg(config()->grabSetting.frozenSeconds));
         return core::orderflow::OrderEvent::Failed;
     }

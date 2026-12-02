@@ -195,8 +195,6 @@ void QueryPresenter::onTicketData(const core::TicketQueryResult &result)
                         draft.oldPassengerTicketInfo = ticketStr.second;
                         draft.bedLevelInfo = row[EBEDLEVELINFO];
                         draft.seatDiscountInfo = row[ESEATDISCOUNTINFO];
-                        m_executor->post([orderFlow = m_orderFlow, draft]() { orderFlow->prepareSubmit(draft); });
-
                         const QChar seatType = submitSeatType.isEmpty() ? QChar() : submitSeatType.first().second;
                         const QString seats = submitSeatType.isEmpty()
                                                   ? QString()
@@ -205,12 +203,14 @@ void QueryPresenter::onTicketData(const core::TicketQueryResult &result)
                         const int bedLow = m_seatDialog->getChoosedBeds(BEDLOW);
                         const int bedMiddle = m_seatDialog->getChoosedBeds(BEDMIDDLE);
                         const int bedHigh = m_seatDialog->getChoosedBeds(BEDHIGH);
-                        m_executor->post([orderFlow = m_orderFlow, seatType, seats, bedLow, bedMiddle, bedHigh]() {
-                            orderFlow->setSeatSelectionSnapshot(seatType, seats, bedLow,
-                                                                                  bedMiddle, bedHigh);
+                        // 「填草稿 → 存选座 → 启动下单」原来分三个 lambda 投递，中间会被
+                        // 1-3 秒后的下一份查询回包插进来覆盖草稿、二次启动流程并卡死状态机。
+                        // 现在合成一条命令：在网络线程一次完成 busy 检查与快照冻结。
+                        m_executor->post([orderFlow = m_orderFlow, draft, seatType, seats,
+                                          bedLow, bedMiddle, bedHigh]() {
+                            orderFlow->submitFromQuery(draft, seatType, seats,
+                                                       bedLow, bedMiddle, bedHigh);
                         });
-                        // 提交订单入口
-                        m_executor->post([orderFlow = m_orderFlow]() { orderFlow->checkUser(); });
                     } else {
                         emit logMessage(_("生成车票提交信息失败"));
                     }

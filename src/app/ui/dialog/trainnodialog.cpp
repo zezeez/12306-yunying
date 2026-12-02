@@ -30,6 +30,9 @@ TrainNoDialog::~TrainNoDialog()
 
 void TrainNoDialog::setUp()
 {
+    // 初始化阶段只回填控件，不把控件初值写回磁盘。
+    core::ConfigStore::ConfigWriteGuard writeGuard;
+
     QFont font;
 
     dListWidget->setMinimumWidth(300);
@@ -46,8 +49,6 @@ void TrainNoDialog::setUp()
     QRadioButton *rb = new QRadioButton(tr("按选中车次的顺序提交"));
     rb->setFont(font);
     connect(rb, &QRadioButton::toggled, this, [&](bool checked) {
-        ConfigData *configData = m_config;
-        configData->grabSetting.trainPrio.strictTrainPrio = checked;
         core::ConfigStore setting;
         setting.setValue(core::kTrainStrictTrain, checked);
     });
@@ -60,8 +61,6 @@ void TrainNoDialog::setUp()
     rb = new QRadioButton(tr("按列车发车时间顺序提交"));
     rb->setFont(font);
     connect(rb, &QRadioButton::toggled, this, [&](bool checked) {
-        ConfigData *configData = m_config;
-        configData->grabSetting.trainPrio.strictStartTimePrio = checked;
         core::ConfigStore setting;
         setting.setValue(core::kTrainStrictStartTime, checked);
     });
@@ -72,8 +71,6 @@ void TrainNoDialog::setUp()
     vLayout4->addWidget(rb);
     rb = new QRadioButton(tr("行程时间短的车次优先提交"));
     connect(rb, &QRadioButton::toggled, this, [&](bool checked) {
-        ConfigData *configData = m_config;
-        configData->grabSetting.trainPrio.travelTimeShortPrio = checked;
         core::ConfigStore setting;
         setting.setValue(core::kTrainTravelTimeShort, checked);
     });
@@ -91,8 +88,6 @@ void TrainNoDialog::setUp()
     QButtonGroup *btnGroup2 = new QButtonGroup;
 
     connect(suffientRb, &QRadioButton::toggled, this, [=](bool checked) {
-        ConfigData *configData = m_config;
-        configData->grabSetting.trainPrio.sufficientTicketPrio = checked;
         defaultRb->setEnabled(checked);
         preferGRb->setEnabled(checked);
         preferDRb->setEnabled(checked);
@@ -119,9 +114,6 @@ void TrainNoDialog::setUp()
         if (!checked) {
             return;
         }
-        ConfigData *configData = m_config;
-        configData->grabSetting.trainPrio.preferGPrio = false;
-        configData->grabSetting.trainPrio.preferDPrio = false;
         core::ConfigStore setting;
         setting.setValue(core::kTrainPreferG, false);
         setting.setValue(core::kTrainPreferD, false);
@@ -134,8 +126,6 @@ void TrainNoDialog::setUp()
     vLayout5->addWidget(defaultRb);
 
     connect(preferGRb, &QRadioButton::toggled, this, [this](bool checked) {
-        ConfigData *configData = m_config;
-        configData->grabSetting.trainPrio.preferGPrio = checked;
         core::ConfigStore setting;
         setting.setValue(core::kTrainPreferG, checked);
     });
@@ -148,8 +138,6 @@ void TrainNoDialog::setUp()
     vLayout5->addWidget(preferGRb);
 
     connect(preferDRb, &QRadioButton::toggled, this, [this](bool checked) {
-        ConfigData *configData = m_config;
-        configData->grabSetting.trainPrio.preferDPrio = checked;
         core::ConfigStore setting;
         setting.setValue(core::kTrainPreferD, checked);
     });
@@ -160,8 +148,6 @@ void TrainNoDialog::setUp()
     vLayout5->addWidget(preferDRb);
 
     connect(timeRangeRb, &QRadioButton::toggled, this, [this](bool checked) {
-        ConfigData *configData = m_config;
-        configData->grabSetting.trainPrio.preferTimeRangePrio = checked;
         core::ConfigStore setting;
         setting.setValue(core::kTrainPreferTimeRange, checked);
     });
@@ -180,9 +166,6 @@ void TrainNoDialog::setUp()
     QTimeEdit *timeEdit1 = new QTimeEdit;
     QTimeEdit *timeEdit2 = new QTimeEdit;
     connect(timeEdit1, &QDateTimeEdit::timeChanged, this, [=] (QTime time) {
-        ConfigData *configData = m_config;
-        configData->grabSetting.trainPrio.timeRange.beginHour = time.hour();
-        configData->grabSetting.trainPrio.timeRange.beginMinute = time.minute();
         core::ConfigStore setting;
         if (time >= timeEdit2->time()) {
             timeEdit2->setTime(QTime(time.hour() + 1, timeEdit2->time().minute(),
@@ -195,9 +178,6 @@ void TrainNoDialog::setUp()
     });
 
     connect(timeEdit2, &QDateTimeEdit::timeChanged, this, [=] (QTime time) {
-        ConfigData *configData = m_config;
-        configData->grabSetting.trainPrio.timeRange.endHour = time.hour();
-        configData->grabSetting.trainPrio.timeRange.endMinute = time.minute();
         core::ConfigStore setting;
 
         if (time <= timeEdit1->time()) {

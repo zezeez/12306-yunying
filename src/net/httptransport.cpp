@@ -45,14 +45,16 @@ HttpTransport::~HttpTransport()
 
 void HttpTransport::setHeader(const QUrl &url, QNetworkRequest &request)
 {
+    // Referer 取"当前页面基准"，不随每次请求改写共享状态。原先这里
+    // refererUrl = url 会把上一个 API 地址写进 Referer：并发请求交错时，
+    // A 的基准会被 B 覆盖，重放又改一次，Referer 变成不可预测的上一个请求。
+    // 12306 的 XHR Referer 本就应是页面（login/index），由 resetRefererUrl 显式推进。
     networkAdapter.setHeaders(request, url, refererUrl);
-    refererUrl = url;
 }
 
 void HttpTransport::setHeader2(const QUrl &url, QNetworkRequest &request)
 {
     networkAdapter.setHeaders(request, url, refererUrl, true);
-    refererUrl = url;
 }
 
 void HttpTransport::post(const QUrl &url, ReqParam &param, const ReplyHandler &rcb, QList<std::pair<QString, QString>> &headers)
@@ -60,22 +62,25 @@ void HttpTransport::post(const QUrl &url, ReqParam &param, const ReplyHandler &r
     QNetworkRequest request;
     request.setUrl(url);
     request.setTransferTimeout(REQUESTTIMEOUT);
+    // 关闭 QNAM 的自动跟随：它对 POST 的 301/302/303 会降级成 GET 并丢掉 body，
+    // 且不受我们的重放次数上限约束。所有 3xx 统一由 replayAware 按原方法重放。
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                         QNetworkRequest::ManualRedirectPolicy);
     this->setHeader(url, request);
     QList<std::pair<QString, QString>>::const_iterator it;
     for (it = headers.cbegin(); it != headers.cend(); ++it) {
         request.setRawHeader(it->first.toUtf8(), it->second.toUtf8());
     }
     const QByteArray body = param.toUtf8();
-    QNetworkReply *reply = networkAdapter.post(
-        request, body,
-        rcb);
     RedirectSource source;
     source.isPost = true;
     source.body = body;
     source.headers = headers;
-    rememberRequest(reply, source);
-    QDateTime time = QDateTime::currentDateTime();
-    rttMap.insert(reply, time.toMSecsSinceEpoch());
+    source.handler = rcb;
+    // 用重放感知层包住业务 handler：3xx 在传输层同步重放并吞掉本次回调，
+    // business 只会看到最终响应（或超限时的失败），不会重复处理。
+    QNetworkReply *reply = networkAdapter.post(request, body, replayAware(rcb, source));
+    startRttClock(reply);
 }
 
 void HttpTransport::post(const QUrl &url, ReqParam &param, const ReplyHandler &rcb)
@@ -89,19 +94,20 @@ void HttpTransport::anyPost(const QUrl &url, ReqParam &param, const ReplyHandler
     QNetworkRequest request;
     request.setUrl(url);
     request.setTransferTimeout(REQUESTTIMEOUT);
+    // 关闭 QNAM 的自动跟随：它对 POST 的 301/302/303 会降级成 GET 并丢掉 body，
+    // 且不受我们的重放次数上限约束。所有 3xx 统一由 replayAware 按原方法重放。
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                         QNetworkRequest::ManualRedirectPolicy);
     request.setHeader(QNetworkRequest::ContentTypeHeader, _("application/x-www-form-urlencoded; charset=UTF-8"));
     request.setRawHeader("User-Agent", USERAGENT);
     const QByteArray body = param.toUtf8();
-    QNetworkReply *reply = networkAdapter.post(
-        request, body,
-        rcb);
     RedirectSource source;
     source.isPost = true;
     source.body = body;
     source.anonymous = true;
-    rememberRequest(reply, source);
-    QDateTime time = QDateTime::currentDateTime();
-    rttMap.insert(reply, time.toMSecsSinceEpoch());
+    source.handler = rcb;
+    QNetworkReply *reply = networkAdapter.post(request, body, replayAware(rcb, source), true);
+    startRttClock(reply);
 }
 
 void HttpTransport::get(const QUrl &url, const ReplyHandler &rcb, QList<std::pair<QString, QString>> &headers, enum QUERYTYPE queryType)
@@ -120,6 +126,10 @@ void HttpTransport::getWithHandler(const QUrl &url,
     QNetworkRequest request;
     request.setUrl(url);
     request.setTransferTimeout(REQUESTTIMEOUT);
+    // 关闭 QNAM 的自动跟随：它对 POST 的 301/302/303 会降级成 GET 并丢掉 body，
+    // 且不受我们的重放次数上限约束。所有 3xx 统一由 replayAware 按原方法重放。
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                         QNetworkRequest::ManualRedirectPolicy);
     request.setAttribute(QNetworkRequest::User, queryType);
     request.setAttribute(kRedirectCountAttr, redirectCount);
     this->setHeader(url, request);
@@ -127,14 +137,13 @@ void HttpTransport::getWithHandler(const QUrl &url,
     for (it = headers.cbegin(); it != headers.cend(); ++it) {
         request.setRawHeader(it->first.toLatin1(), it->second.toLatin1());
     }
-    QNetworkReply *reply = networkAdapter.get(request, handler);
     RedirectSource source;
     source.headers = headers;
     source.queryType = queryType;
     source.redirectCount = redirectCount;
-    rememberRequest(reply, source);
-    QDateTime time = QDateTime::currentDateTime();
-    rttMap.insert(reply, time.toMSecsSinceEpoch());
+    source.handler = handler;
+    QNetworkReply *reply = networkAdapter.get(request, replayAware(handler, source));
+    startRttClock(reply);
 }
 
 void HttpTransport::get(const QUrl &url, const ReplyHandler &rcb)
@@ -154,20 +163,21 @@ void HttpTransport::get2(const QUrl &url, const ReplyHandler &rcb, QList<std::pa
     QNetworkRequest request;
     request.setUrl(url);
     request.setTransferTimeout(REQUESTTIMEOUT);
+    // 关闭 QNAM 的自动跟随：它对 POST 的 301/302/303 会降级成 GET 并丢掉 body，
+    // 且不受我们的重放次数上限约束。所有 3xx 统一由 replayAware 按原方法重放。
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                         QNetworkRequest::ManualRedirectPolicy);
     this->setHeader2(url, request);
     QList<std::pair<QString, QString>>::const_iterator it;
     for (it = headers.cbegin(); it != headers.cend(); ++it) {
         request.setRawHeader(it->first.toLatin1(), it->second.toLatin1());
     }
-    QNetworkReply *reply = networkAdapter.get(
-        request, rcb,
-        true);
     RedirectSource source;
     source.headers = headers;
     source.anonymous = true;
-    rememberRequest(reply, source);
-    QDateTime time = QDateTime::currentDateTime();
-    rttMap.insert(reply, time.toMSecsSinceEpoch());
+    source.handler = rcb;
+    QNetworkReply *reply = networkAdapter.get(request, replayAware(rcb, source), true);
+    startRttClock(reply);
 }
 
 void HttpTransport::get2(const QUrl &url, const ReplyHandler &rcb)
@@ -181,15 +191,18 @@ QNetworkReply *HttpTransport::anyGet(const QUrl &url, const ReplyHandler &rcb)
     QNetworkRequest request;
     request.setUrl(url);
     request.setTransferTimeout(REQUESTTIMEOUT);
+    // 关闭 QNAM 的自动跟随：它对 POST 的 301/302/303 会降级成 GET 并丢掉 body，
+    // 且不受我们的重放次数上限约束。所有 3xx 统一由 replayAware 按原方法重放。
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                         QNetworkRequest::ManualRedirectPolicy);
     request.setRawHeader("upgrade-insecure-", "1");
     request.setHeader(QNetworkRequest::ContentTypeHeader, _("application/x-www-form-urlencoded; charset=UTF-8"));
     request.setRawHeader("User-Agent", USERAGENT);
-    QNetworkReply *reply = networkAdapter.get(
-        request, rcb,
-        true);
     RedirectSource source;
     source.anonymous = true;
-    rememberRequest(reply, source);
+    source.handler = rcb;
+    QNetworkReply *reply = networkAdapter.get(request, replayAware(rcb, source), true);
+    // anyGet 是匿名查询（公网 IP 等），不进 RTT 样本；状态表条目由 replayAware 统一收口。
     return reply;
 }
 
@@ -199,46 +212,84 @@ QNetworkReply *HttpTransport::anyGet(const QUrl &url, const ReplyHandler &rcb,
     QNetworkRequest request;
     request.setUrl(url);
     request.setTransferTimeout(REQUESTTIMEOUT);
+    // 关闭 QNAM 的自动跟随：它对 POST 的 301/302/303 会降级成 GET 并丢掉 body，
+    // 且不受我们的重放次数上限约束。所有 3xx 统一由 replayAware 按原方法重放。
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                         QNetworkRequest::ManualRedirectPolicy);
     request.setHeader(QNetworkRequest::ContentTypeHeader, _("application/x-www-form-urlencoded; charset=UTF-8"));
     QList<std::pair<QString, QString>>::const_iterator it;
     for (it = headers.cbegin(); it != headers.cend(); ++it) {
         request.setRawHeader(it->first.toLatin1(), it->second.toLatin1());
     }
     request.setRawHeader("User-Agent", USERAGENT);
-    QNetworkReply *reply = networkAdapter.get(
-        request, rcb,
-        true);
     RedirectSource source;
     source.headers = headers;
     source.anonymous = true;
-    rememberRequest(reply, source);
+    source.handler = rcb;
+    QNetworkReply *reply = networkAdapter.get(request, replayAware(rcb, source), true);
     return reply;
 }
 
-void HttpTransport::rememberRequest(QNetworkReply *reply, const RedirectSource &source)
+void HttpTransport::startRttClock(QNetworkReply *reply)
 {
     if (!reply) {
         return;
     }
-    // 少数 handler 不会走到 checkReplyOk，表项可能残留；超过上限时整体清理一次。
-    if (redirectSources.size() > 1024) {
-        redirectSources.clear();
-    }
-    redirectSources.insert(reply, source);
+    rttMap.insert(reply, QDateTime::currentDateTime().toMSecsSinceEpoch());
 }
 
-void HttpTransport::replayRedirect(QNetworkReply *reply, const QUrl &url,
-                                   const RedirectSource &source)
+NetworkAdapter::ReplyHandler HttpTransport::replayAware(
+    const NetworkAdapter::ReplyHandler &business, const RedirectSource &source)
 {
-    redirectSources.remove(reply);
-    const NetworkAdapter::ReplyHandler handler = networkAdapter.handlerFor(reply);
-    if (!handler) {
-        return;
+    return [this, business, source](QNetworkReply *reply) {
+        // 只识别"可重放的 3xx"，其余一律交回业务层由其 checkResult 处理，
+        // 避免重复计算 RTT 或重复打印错误日志。
+        // 3xx 在传输层就地同步重放并吞掉本次回调，业务 handler 只看最终响应，
+        // 既不会把 3xx 当失败，也不会重复处理。
+        if (reply->error() == QNetworkReply::NoError &&
+            core::isRedirectStatus(reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt())) {
+            const QString target =
+                reply->attribute(QNetworkRequest::RedirectionTargetAttribute).toString();
+            const int count = reply->request().attribute(kRedirectCountAttr).toInt();
+            const QUrl url = core::resolveRedirectUrl(reply->request().url(), target);
+            if (count < kMaxRedirects && !url.isEmpty()) {
+                // 3xx 本身不进 RTT 样本（最终响应会以新 reply 重新计时）。
+                rttMap.remove(reply);
+                replayRedirect(url, source);
+                return;
+            }
+            // 超限/无目标不在这里记日志：交回业务层的 checkResult 统一报 Failed。
+        }
+        if (business) {
+            business(reply);
+        }
+        // 统一在这里收口 RTT 计时：无论业务 handler 是否调用 replyIsOk/checkResult
+        // （payclient 的公网 IP 回调等只认 error 的 handler 就不调），这份回包的
+        // rttMap 条目都必须结束，否则会一直常驻到 abortAll。
+        // 必须放在 business 之后：checkResult→caculateRTTDelay 要读 rttMap.value(reply)。
+        rttMap.remove(reply);
+    };
+}
+
+bool HttpTransport::replayRedirect(const QUrl &url, const RedirectSource &source)
+{
+    // 关键修复：handler 从发起时存下的 source 取，而不是回查 NetworkAdapter 的表。
+    // finish() 在回调前就删了表项，handlerFor(reply) 必然为空——这就是旧实现
+    // 「重放代码存在但从未发出请求」的根因。
+    const NetworkAdapter::ReplyHandler business = source.handler;
+    if (!business || url.isEmpty()) {
+        qWarning() << "redirect replay skipped: no handler or empty target"
+                   << core::replyKindName(core::ReplyKind::RedirectLimit);
+        return false;
     }
 
     QNetworkRequest request;
     request.setUrl(url);
     request.setTransferTimeout(REQUESTTIMEOUT);
+    // 关闭 QNAM 的自动跟随：它对 POST 的 301/302/303 会降级成 GET 并丢掉 body，
+    // 且不受我们的重放次数上限约束。所有 3xx 统一由 replayAware 按原方法重放。
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                         QNetworkRequest::ManualRedirectPolicy);
     request.setAttribute(QNetworkRequest::User, source.queryType);
     request.setAttribute(kRedirectCountAttr, source.redirectCount + 1);
     if (source.anonymous && source.isPost) {
@@ -255,17 +306,23 @@ void HttpTransport::replayRedirect(QNetworkReply *reply, const QUrl &url,
         request.setRawHeader(header.first.toLatin1(), header.second.toLatin1());
     }
 
-    QNetworkReply *next = nullptr;
-    if (source.isPost) {
-        next = networkAdapter.post(request, source.body, handler);
-    } else {
-        next = networkAdapter.get(request, handler, source.anonymous);
-    }
-
     RedirectSource nextSource = source;
     nextSource.redirectCount = source.redirectCount + 1;
-    rememberRequest(next, nextSource);
-    rttMap.insert(next, QDateTime::currentDateTime().toMSecsSinceEpoch());
+    // 重放请求同样套一层 replayAware：支持 302→302 链式跳转，且最终响应仍回原 handler。
+    QNetworkReply *next = nullptr;
+    if (source.isPost) {
+        // 匿名 anyPost 重放也要保持匿名，否则跳转后会被 QNAM 补上 Cookie。
+        next = networkAdapter.post(request, source.body, replayAware(business, nextSource),
+                                   source.anonymous);
+    } else {
+        next = networkAdapter.get(request, replayAware(business, nextSource), source.anonymous);
+    }
+    startRttClock(next);
+    // 只记 host+path：URL 的 query 可能带 token/票号，不落原文。
+    qDebug() << "redirect replayed"
+             << url.toString(QUrl::RemoveQuery | QUrl::RemoveUserInfo)
+             << (source.isPost ? "(POST preserved)" : "(GET)");
+    return true;
 }
 
 void HttpTransport::abortAll()
@@ -275,7 +332,11 @@ void HttpTransport::abortAll()
     }
     networkAdapter.abortAllReplies();
     rttMap.clear();
-    redirectSources.clear();
+}
+
+int HttpTransport::pendingRttCount() const
+{
+    return rttMap.size();
 }
 
 void HttpTransport::resetRefererUrl()
@@ -322,7 +383,7 @@ int HttpTransport::caculateRTTDelay(QNetworkReply *reply, enum QNetworkReply::Ne
     return 0;
 }
 
-int HttpTransport::checkReplyOk(QNetworkReply *reply)
+ReplyCheck HttpTransport::checkResult(QNetworkReply *reply)
 {
     enum QNetworkReply::NetworkError errorNo = reply->error();
 
@@ -336,51 +397,54 @@ int HttpTransport::checkReplyOk(QNetworkReply *reply)
         caculateRTTDelay(reply, errorNo);
         qDebug() << QStringLiteral("%1: 请求响应异常，错误号：%2，错误详情：%3")
                             .arg(reply->request().url().url()).arg(errorNo).arg(reply->errorString());
-        return -1;
+        return ReplyCheck::Failed;
     }
     caculateRTTDelay(reply, errorNo);
 
-    QVariant statusCode =
-        reply->attribute(QNetworkRequest::HttpStatusCodeAttribute);
-
-    int statusCodeInt = statusCode.toInt();
-    if (core::isRedirectStatus(statusCodeInt))
-    {
-        // The target URL if it was a redirect:
-        const QString redirectionTargetUrl =
+    const int statusCodeInt =
+        reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    if (core::isRedirectStatus(statusCodeInt)) {
+        // 这里只做分类：真正的重放统一由 replayAware 执行（它能拿到发起时的业务
+        // handler）。超限/无目标才是真失败，交回业务层；可跳转的返回 Redirected，
+        // replayAware 会同步重放并吞掉本次回调。
+        const QString target =
             reply->attribute(QNetworkRequest::RedirectionTargetAttribute).toString();
         const int redirectCount = reply->request().attribute(kRedirectCountAttr).toInt();
-        const QUrl url = core::resolveRedirectUrl(reply->request().url(), redirectionTargetUrl);
+        const QUrl url = core::resolveRedirectUrl(reply->request().url(), target);
         if (redirectCount >= kMaxRedirects || url.isEmpty()) {
             logMessage(_("重定向次数过多或缺少跳转地址，已放弃请求：%1").arg(reply->request().url().url()));
             qWarning() << "redirect abandoned" << core::replyKindName(core::ReplyKind::RedirectLimit)
-                       << redirectionTargetUrl;
+                       << target;
             netStatInc(EBADREPLY);
-            return -1;
+            return ReplyCheck::Failed;
         }
-        // 用发起时的原始方法重放：POST 的 body 必须原样带走，
-        // 头部沿用原请求（Cookie 由 setHeader 重新取当前会话），
-        // 否则 302 之后订单/登录请求会被降级成 GET。
-        const RedirectSource source = redirectSources.value(reply);
-        replayRedirect(reply, url, source);
-        qDebug() << "redirect to " << redirectionTargetUrl
-                 << (source.isPost ? "(POST preserved)" : "(GET)");
-        // 重放已在途：本响应到此为止，绝不能把 3xx 的 body 当业务 JSON 再解析一次。
-        // 这是“传输层已接管”而非“业务失败”，调用方会再收到一次最终响应。
-        return -1;
-    } else if (statusCodeInt != 200) {
+        return ReplyCheck::Redirected;
+    }
+    if (statusCodeInt != 200) {
         logMessage(QStringLiteral("请求(%1)服务器HTTP状态码返回错误(%2)").arg(reply->request().url().url()).arg(statusCodeInt));
         qDebug() << QStringLiteral("请求(%1)服务器HTTP状态码返回错误(%2)").arg(reply->request().url().url()).arg(statusCodeInt);
         netStatInc(EBADREPLY);
-        return -1;
+        return ReplyCheck::Failed;
     }
 
-    return 0;
+    return ReplyCheck::Ok;
+}
+
+int HttpTransport::checkReplyOk(QNetworkReply *reply)
+{
+    // 兼容包装：只暴露 0/-1。正常路径下 3xx 已被 replayAware 吞掉，业务层收不到
+    // Redirected；这里归一为 -1，兜住任何绕过 replayAware 的调用点，维持
+    // "非零即失败" 的历史契约（如 supportclient_update.cpp 的 if (checkReplyOk(...))）。
+    const ReplyCheck check = checkResult(reply);
+    return check == ReplyCheck::Redirected ? -1 : int(check);
 }
 
 int HttpTransport::replyIsOk(QNetworkReply *reply, QVariantMap &varMap)
 {
-    if (checkReplyOk(reply) < 0)
+    // Ok 才解析 body；Failed(-1) 走原失败分支。Redirected 归一为 -1：
+    // 它代表"本次响应不算数"，绝不能把 3xx 的 HTML body 当业务 JSON 解析。
+    const ReplyCheck check = checkResult(reply);
+    if (check != ReplyCheck::Ok)
         return -1;
 
     QJsonParseError error;

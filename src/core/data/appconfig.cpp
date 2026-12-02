@@ -82,7 +82,7 @@ void AppConfig::commitNow()
     publish();
 }
 
-bool AppConfig::noteExternalWrite(const QString &key, const QVariant &value)
+bool AppConfig::noteExternalWrite(const QString &key, const QVariant &value, bool scheduleCommit)
 {
     if (s_instance == nullptr) {
         return false;
@@ -90,9 +90,16 @@ bool AppConfig::noteExternalWrite(const QString &key, const QVariant &value)
     if (!onGuiThread()) {
         // 配置只由界面线程修改；网络线程误写时不动模型、也不重建快照。
         qWarning() << "config key" << key << "written from a non-GUI thread -model not updated";
-        return true;
+        // 返回 false 让 ConfigStore 走立即 sync，至少不会假装"模型已同步"。
+        return false;
     }
-    s_instance->configData.setValue(key, value);
-    s_instance->touch();
+    // 只有模型确实持有该键并完成赋值，才算"已处理"。历史模式布尔、界面自有键
+    // 等 set 为空的键返回 false，ConfigStore 会直接落盘。
+    if (!s_instance->configData.setValue(key, value)) {
+        return false;
+    }
+    if (scheduleCommit) {
+        s_instance->touch();
+    }
     return true;
 }

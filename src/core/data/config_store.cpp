@@ -14,6 +14,10 @@ namespace {
 
 bool gTrackReads = false;
 QStringList gTrackedKeys;
+// ConfigWriteGuard 的嵌套计数：同一界面初始化块里可能套多个 guard。
+thread_local int gSuspendedWrites = 0;
+// guard 期间被抑制的写入（见 config_store.h 的 SuppressedWrite）：诊断用，不重放。
+thread_local QList<ConfigStore::SuppressedWrite> gSuppressedWrites;
 
 QVariant coerceToFieldType(const ConfigField &field, const QVariant &value)
 {
@@ -102,6 +106,16 @@ ConfigStore::ConfigStore(bool syncModel)
 {
 }
 
+ConfigStore::ConfigWriteGuard::ConfigWriteGuard()
+{
+    ++gSuspendedWrites;
+}
+
+ConfigStore::ConfigWriteGuard::~ConfigWriteGuard()
+{
+    --gSuspendedWrites;
+}
+
 QVariant ConfigStore::value(const QString &key, const QVariant &fallback) const
 {
     if (gTrackReads) {
@@ -112,10 +126,38 @@ QVariant ConfigStore::value(const QString &key, const QVariant &fallback) const
         qWarning() << "config key" << key << "is not declared in configFields() -read ignored";
         return fallback;
     }
+    if (m_syncModel && gSuspendedWrites > 0 && AppConfig::instanceExists()) {
+        // 初始化期间回填控件应以活模型为准：磁盘上可能有尚未提交的旧值，
+        // 从磁盘读出来再写回模型会把用户刚改的设置覆盖掉。
+        // 模型不持有的键（例如界面自管的已选席别）仍回落到磁盘。
+        // 活模型里秘密字段一律是明文，这里直接返回，不能再解一次。
+        const QVariant fromModel = AppConfig::instance().data().value(key);
+        if (fromModel.isValid()) {
+            return fromModel;
+        }
+    }
     if (m_settings.contains(key)) {
-        const QVariant coerced = coerceToFieldType(*field, m_settings.value(key));
-        if (coerced.isValid()) {
-            return coerced;
+        QVariant stored = m_settings.value(key);
+        const ConfigBinding *binding = findConfigBinding(key);
+        if (binding != nullptr && binding->secret) {
+            // 秘密字段：磁盘上只有密文，编解码只在持久化层做这一次。
+            // value() 对外永远返回模型明文，调用方不需要（也不应该）自己解密。
+            const auto decoded = decodeSecret(stored.toString());
+            if (!decoded.ok) {
+                // 解密失败必须显式报错并回落默认值：不能把密文/乱码静默当成
+                // "没设置密码"或"密码错误"交给调用方，更不能让旧密文被写回去。
+                qWarning() << "config secret" << key
+                           << "failed to decode - falling back to default";
+                stored = QVariant(); // 作废这一份，落到下面的 default/fallback
+            } else {
+                stored = QVariant(decoded.value);
+            }
+        }
+        if (stored.isValid()) {
+            const QVariant coerced = coerceToFieldType(*field, stored);
+            if (coerced.isValid()) {
+                return coerced;
+            }
         }
     }
     if (field->defaultValue.isValid()) {
@@ -133,6 +175,23 @@ void ConfigStore::setValue(const QString &key, const QVariant &value)
     }
     const QVariant coerced = coerceToFieldType(*field, value);
     if (!coerced.isValid()) {
+        return;
+    }
+    if (m_syncModel && gSuspendedWrites > 0) {
+        // 两条策略在这里显式分开，不再把 noteExternalWrite 的返回值当耳旁风：
+        //   落盘策略 = 抑制（guard 的硬约束，任何键都不写磁盘、不安排提交）
+        //   模型策略 = 只有模型持有（有 setter）的键才同步；UI 自管的键无处同步
+        const ConfigBinding *binding = findConfigBinding(key);
+        if (binding != nullptr && binding->set != nullptr) {
+            AppConfig::noteExternalWrite(key, coerced, /*scheduleCommit=*/false);
+        } else {
+            // 既不落盘、又没有模型可同步 → 这次写入会彻底消失。
+            // 静默吞掉正是要修的行为：显式告警并收集，让调用方/测试能看见。
+            qWarning() << "config key" << key
+                       << "is not model-owned - write suppressed inside ConfigWriteGuard";
+            gSuppressedWrites.append(ConfigStore::SuppressedWrite{
+                key, ConfigStore::SuppressedWrite::Op::Set });
+        }
         return;
     }
     const ConfigBinding *binding = findConfigBinding(key);
@@ -157,6 +216,15 @@ bool ConfigStore::contains(const QString &key) const
 
 void ConfigStore::remove(const QString &key)
 {
+    // 删除没法只"同步模型不落盘"：模型退回默认值后，下次 commit 会把默认值写回磁盘，
+    // 等于删除失败。所以 guard 下完整跳过，但不再静默——显式告警并收集供诊断。
+    if (m_syncModel && gSuspendedWrites > 0) {
+        qWarning() << "config key" << key
+                   << "remove suppressed inside ConfigWriteGuard";
+        gSuppressedWrites.append(ConfigStore::SuppressedWrite{
+            key, ConfigStore::SuppressedWrite::Op::Remove });
+        return;
+    }
     m_settings.remove(key);
     if (!m_syncModel) {
         return;
@@ -188,6 +256,13 @@ QStringList ConfigStore::takeTrackedKeys()
     keys.removeDuplicates();
     gTrackedKeys.clear();
     return keys;
+}
+
+QList<ConfigStore::SuppressedWrite> ConfigStore::takeSuppressedWrites()
+{
+    QList<SuppressedWrite> writes = gSuppressedWrites;
+    gSuppressedWrites.clear();
+    return writes;
 }
 
 }

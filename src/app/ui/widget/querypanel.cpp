@@ -6,6 +6,7 @@
 #include <QIcon>
 #include <QLabel>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QWidget>
 
 #include "app/ui/widget/completeedit.h"
@@ -134,7 +135,17 @@ void QueryPanel::restoreFromConfig()
 
     const QDate curDate = QDate::currentDate();
     const QDate setDate = QDate::fromString(uc.tourDate, dateStorageFormat());
-    m_dateDe->setDate(!setDate.isValid() || setDate < curDate ? curDate : setDate);
+    const QDate effectiveDate = (!setDate.isValid() || setDate < curDate) ? curDate : setDate;
+    {
+        // 回填控件不应触发 dateChanged 再写一遍磁盘；只有历史日期被夹到今天时，
+        // 才在下面明确走一次 ConfigStore，让模型/磁盘一起改正。
+        const QSignalBlocker blocker(m_dateDe);
+        m_dateDe->setDate(effectiveDate);
+    }
+    if (effectiveDate != setDate) {
+        core::ConfigStore setting;
+        setting.setValue(core::kQueryTicketTourDate, effectiveDate.toString(dateStorageFormat()));
+    }
     m_dateDe->setDateRange(curDate, curDate.addDays(14));
 }
 
@@ -157,50 +168,46 @@ void QueryPanel::onFromEdited()
 {
     UserConfig &uc = m_config->getUserConfig();
     const QString name = m_fromLe->text().trimmed();
-    uc.staFromName = name;
     uc.staFromCode = m_directory->codeByName.value(name);
     if (uc.staFromCode.isEmpty()) {
         emit logMessage(_("抱歉，未找到出发站名称为'%1'的站点代码，请检查出发站的站点名称是否正确")
                             .arg(uc.staFromName));
         return;
     }
+    // 站名只走 ConfigStore 单一入口（经绑定表同步模型），不再手工双写模型。
+    // 放在 emit 之前，保证订阅者看到的模型已是最新值。
+    core::ConfigStore setting;
+    setting.setValue(core::kQueryTicketFromStationName, name);
     if (uc.staFromCode != m_lastFromCode) {
         m_lastFromCode = uc.staFromCode;
         emit selectionChanged();
     }
-
-    core::ConfigStore setting;
-    setting.setValue(core::kQueryTicketFromStationName, name);
 }
 
 void QueryPanel::onToEdited()
 {
     UserConfig &uc = m_config->getUserConfig();
     const QString name = m_toLe->text().trimmed();
-    uc.staToName = name;
     uc.staToCode = m_directory->codeByName.value(name);
     if (uc.staToCode.isEmpty()) {
         emit logMessage(_("抱歉，未找到到达站名称为'%1'的站点代码，请检查到达站的站点名称是否正确")
                             .arg(uc.staToName));
         return;
     }
+    core::ConfigStore setting;
+    setting.setValue(core::kQueryTicketToStationName, name);
     if (uc.staToCode != m_lastToCode) {
         m_lastToCode = uc.staToCode;
         emit selectionChanged();
     }
-
-    core::ConfigStore setting;
-    setting.setValue(core::kQueryTicketToStationName, name);
 }
 
 void QueryPanel::onDateChanged(const QDate &date)
 {
     const QString text = date.toString(dateStorageFormat());
-    m_config->getUserConfig().tourDate = text;
-    emit selectionChanged();
-
     core::ConfigStore setting;
     setting.setValue(core::kQueryTicketTourDate, text);
+    emit selectionChanged();
 }
 
 void QueryPanel::onSwapClicked()
@@ -211,7 +218,14 @@ void QueryPanel::onSwapClicked()
     m_fromLe->setText(m_toLe->text());
     m_toLe->setText(from);
 
-    uc.staFromName.swap(uc.staToName);
+    // 站名经 ConfigStore 单一入口交换（绑定表同步模型），用局部变量保存交换前的
+    // 值，避免直接 swap 模型成员。
+    const QString fromName = uc.staToName;
+    const QString toName = uc.staFromName;
+    core::ConfigStore setting;
+    setting.setValue(core::kQueryTicketFromStationName, fromName);
+    setting.setValue(core::kQueryTicketToStationName, toName);
+
     uc.staFromCode.swap(uc.staToCode);
     if (uc.staFromCode.isEmpty()) {
         emit logMessage(_("抱歉，未找到出发站名称为'%1'的站点代码，请检查出发站的站点名称是否正确")
@@ -226,10 +240,6 @@ void QueryPanel::onSwapClicked()
     m_lastFromCode = uc.staFromCode;
     m_lastToCode = uc.staToCode;
     emit selectionChanged();
-
-    core::ConfigStore setting;
-    setting.setValue(core::kQueryTicketFromStationName, uc.staFromName);
-    setting.setValue(core::kQueryTicketToStationName, uc.staToName);
 }
 
 } // namespace app

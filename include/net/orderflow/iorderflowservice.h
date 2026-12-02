@@ -21,16 +21,18 @@ class IOrderFlowService
 public:
     virtual ~IOrderFlowService() = default;
 
-    // 选人/选席别快照。只写数据，真正的流程由 prepareSubmit/checkUser 等推进。
+    // 选人/选候补车次快照：抢票开始前设置，属于"选择"输入，不是提交命令。
     virtual void setSelectedPassengerNames(const QStringList &names) = 0;
     virtual void setCandidateSelectionSnapshot(const QList<QString> &seatTypes,
                                                const QSet<QString> &selectedTrains) = 0;
-    virtual void setSeatSelectionSnapshot(QChar seatType, const QString &seats,
-                                          int bedLow, int bedMiddle, int bedHigh) = 0;
     virtual void stopTicketFlows() = 0;
-    virtual void checkUser() = 0;
-    // 界面选好车次后的交接点：把一份纯数据交给订单流，界面不再碰 SessionData。
-    virtual void prepareSubmit(const SubmitTicketDraft &draft) = 0;
+    // 「查询结果 → 选择 → 提交」的唯一命令，只在网络线程执行：
+    // 先原子检查 isBusy()，忙时整条丢弃（不会覆盖在途流程的草稿）；
+    // 闲时把草稿与选座快照冻结成一份，再开订单流程。所有订单请求只读这份快照。
+    // 原来的 prepareSubmit / setSeatSelectionSnapshot / checkUser 三个独立入口已并入此处，
+    // 不能再从界面分三步投递——那三步之间会插进下一份查询回包。
+    virtual void submitFromQuery(const SubmitTicketDraft &draft, QChar seatType,
+                                 const QString &seats, int bedLow, int bedMiddle, int bedHigh) = 0;
     virtual void addCandidateSeatType(QChar code) = 0;
     virtual void candidateEntry(const CandidateDateInfo &dInfo) = 0;
 

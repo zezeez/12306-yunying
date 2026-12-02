@@ -1,6 +1,7 @@
 #ifndef CORE_DATA_CONFIG_STORE_H
 #define CORE_DATA_CONFIG_STORE_H
 
+#include <QList>
 #include <QSettings>
 #include <QString>
 #include <QStringList>
@@ -10,11 +11,28 @@
 
 namespace core {
 
+// 初始化例外：界面在构建控件时会给控件赋初值，这些信号不应反过来写配置。
+// 在这类代码块里构造 ConfigWriteGuard，期间把两条策略明确分开：
+//   落盘策略 = 抑制：任何 setValue/remove 都不写磁盘、不安排去抖提交。
+//   模型策略 = 尽力：只有模型持有（binding.set 非空）的键才同步内存模型；
+//             UI 自管、没有 setter 的键无从同步，又因抑制落盘会彻底消失，
+//             因此会 qWarning 显式报告，并用 takeSuppressedWrites() 收集诊断。
+//             正常初始化不会写这类键，告警只代表真实的契约违规。
+// remove 在 guard 下完整跳过（删除无法只同步模型：默认值随后会被 commit 写回，
+// 等于删除失败），同样告警+收集，不再静默丢弃。
+// 只影响 syncModel=true 的 ConfigStore，装载/保存（syncModel=false）不受影响。
+//
 // 带 schema 的配置访问器 —— 也是配置的**唯一写入入口**。
 //
 // 落盘格式仍然是 QSettings（ini/注册表随平台），但键必须先在 configFields() 里声明：
 // 写未声明的键会被拒绝并打警告，读未声明的键返回 fallback，类型不符则按声明的类型转换
 // 后告警。这样拼错键名不再是「静默读到默认值」，而是一条能看见的警告。
+//
+// 秘密字段的编解码只发生在这一层，且只有一条规则：
+//   value()  永远返回明文（从磁盘读时内部 decode，guard 期从活模型读本就是明文）
+//   setValue 永远接收明文，内部 encode 后落盘；模型里存的一律是明文
+// 调用方不需要（也不应该）自己调 SecretStore::unprotect：那会让"记得解"和
+// "忘了解"两种代码拿到不同表示。解不开的密文会显式告警并回落默认值。
 //
 // 写入契约（这是显式约定，不再是藏在实现里的副作用）：
 //   setValue(key, value)
@@ -35,6 +53,17 @@ class ConfigStore
 public:
     explicit ConfigStore(bool syncModel = true);
 
+    // 初始化保护：构造期间不把控件信号触发的写入落到磁盘。
+    // 只影响 syncModel=true 的 ConfigStore，装载/保存不受影响。
+    class ConfigWriteGuard
+    {
+    public:
+        ConfigWriteGuard();
+        ~ConfigWriteGuard();
+        ConfigWriteGuard(const ConfigWriteGuard &) = delete;
+        ConfigWriteGuard &operator=(const ConfigWriteGuard &) = delete;
+    };
+
     // 读：已写入的值优先，其次是 schema 默认值，最后是 fallback。
     QVariant value(const QString &key, const QVariant &fallback = QVariant()) const;
 
@@ -47,6 +76,16 @@ public:
     // 用来发现「schema 声明了键、loadFromStore() 却漏读」这种只有运行时才看得见的漂移。
     static void setReadTrackingEnabled(bool enabled);
     static QStringList takeTrackedKeys();
+
+    // guard 期间被抑制的写入：既不落盘、又无处同步模型的 setValue/remove 会被记录。
+    // 只用于诊断/断言，guard 结束后不重放——这些值多来自控件初始化，重放会覆盖磁盘现值。
+    struct SuppressedWrite
+    {
+        enum class Op { Set, Remove };
+        QString key;
+        Op op = Op::Set;
+    };
+    static QList<SuppressedWrite> takeSuppressedWrites();
 
 private:
     mutable QSettings m_settings;

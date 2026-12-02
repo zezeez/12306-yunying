@@ -37,8 +37,9 @@ namespace {
     }
 
 // 抓票间隔的三个历史布尔（grab/custom、grab/random、grab/short）已不再对应独立字段：
-// 模型里只有 grabMode 一份真相，保存时由 grabMode 反推，装载时被 ConfigData::refreshDerived()
-// 用来还原 grabMode。set 为空指针，表示"装载阶段不写模型"。
+// 模型里只有 grabMode 一份真相（由 grab_mode 键直接装载）。保存时仍由 grabMode 反推这三个
+// 布尔写盘，供旧版本读取；装载时 set 为空指针，不写模型——旧配置的迁移由
+// ConfigData::loadFromStore() 在缺少 grab_mode 键时统一做一次。
 #define CFG_MODE_FLAG(key, modeValue)                                                              \
     {                                                                                              \
         key, [](const ConfigData &d) -> QVariant { return QVariant(d.grabSetting.grabMode == modeValue); }, \
@@ -136,6 +137,7 @@ const QList<ConfigBinding> &configBindings()
         CFG_INT(kGrabSettingFrozenSeconds, grabSetting.frozenSeconds),
         CFG_MODE_FLAG(kGrabSettingGrabCustom, ECUSTOM),
         CFG_BOOL(kGrabSettingGrabFixedTime, grabSetting.fixedTimeGrab),
+        CFG_INT(kGrabSettingGrabMode, grabSetting.grabMode),
         CFG_MODE_FLAG(kGrabSettingGrabRandom, ERANDOM),
         CFG_INT(kGrabSettingGrabSeconds, grabSetting.grabIntervalSeconds),
         CFG_MODE_FLAG(kGrabSettingGrabShort, ESHORTINTERVAL),

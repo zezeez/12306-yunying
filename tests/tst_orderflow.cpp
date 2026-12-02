@@ -1,7 +1,11 @@
 #include <QtTest>
 
 #include "core/orderflow/candidate_reply.h"
+#include "core/orderflow/flow_epoch.h"
 #include "core/orderflow/orderflow.h"
+#include "core/orderflow/submit_command.h"
+
+#include <memory>
 
 class OrderFlowTest : public QObject
 {
@@ -23,6 +27,14 @@ private slots:
     void terminalHandlerRunsOncePerFailure();
     void terminalHandlerCoversCancel();
     void diffDateReplyTreatsEmptyResultAsNoTrains();
+    void submitCommandFrozenWhenIdle();
+    void submitCommandDroppedWhenBusy();
+    void secondBeginWhileCheckingUserIsRejected();
+    void flowContextClearsSubmitCommand();
+    void flowEpochsAreIndependent();
+    void candidateStartKeepsOrderRepliesValid();
+    void candidateStartDropsOwnStaleReplies();
+    void stopAllInvalidatesBothEpochs();
 };
 
 // 候补跨日期查询：某个日期没有任何候补车次时服务端仍返回 status=true，只是
@@ -249,7 +261,8 @@ void OrderFlowTest::flowContextStoresTypedValues()
     ctx.removeValue(core::orderflow::flowkeys::kReserveNo);
     QVERIFY(ctx.value<QString>(core::orderflow::flowkeys::kReserveNo).isEmpty());
 
-    // clear() 只清 values：会话与令牌是这条流程的身份，跨状态必须保留。
+    // clear() 清本轮载荷（values / config / submitCommand）：
+    // 会话与令牌是这条流程的身份，跨状态必须保留。
     ctx.clear();
     QCOMPARE(ctx.sessionId, QStringLiteral("s-1"));
     QCOMPARE(ctx.token, QStringLiteral("t-1"));
@@ -369,6 +382,128 @@ void OrderFlowTest::terminalHandlerCoversCancel()
     QCOMPARE(order.dispatch(core::orderflow::OrderEvent::Completed, ctx), core::orderflow::DispatchResult::Accepted);
     QCOMPARE(order.state(), core::orderflow::OrderFlowSucceeded);
     QVERIFY(orderTerminals.isEmpty());
+}
+
+// 「查询结果 → 提交」命令：空闲时冻结一份快照，之后源文件被改写也影响不到它。
+void OrderFlowTest::submitCommandFrozenWhenIdle()
+{
+    SubmitTicketDraft draft;
+    draft.trainCode = QStringLiteral("G1");
+    draft.passengerTicketInfo = QStringLiteral("ticket-1");
+    draft.submitSeatType.append(qMakePair(QStringLiteral("张"), QChar('9')));
+
+    const auto command = core::orderflow::freezeSubmitCommand(
+        []() { return false; }, draft, QChar('9'), QStringLiteral("01A"), 1, 2, 3);
+    QVERIFY(command.has_value());
+    QCOMPARE(command->draft.trainCode, QStringLiteral("G1"));
+    QCOMPARE(command->seats, QStringLiteral("01A"));
+    QCOMPARE(command->bedLow, 1);
+    QCOMPARE(command->bedMiddle, 2);
+    QCOMPARE(command->bedHigh, 3);
+
+    // 模拟下一份查询回包把共享草稿改掉：冻结的快照必须保持原值。
+    draft.trainCode = QStringLiteral("G2");
+    draft.passengerTicketInfo.clear();
+    QCOMPARE(command->draft.trainCode, QStringLiteral("G1"));
+    QCOMPARE(command->draft.passengerTicketInfo, QStringLiteral("ticket-1"));
+}
+
+// 流程在跑时整条命令丢弃：既不冻结新草稿，也不产生第二次 Begin。
+void OrderFlowTest::submitCommandDroppedWhenBusy()
+{
+    SubmitTicketDraft draft;
+    draft.trainCode = QStringLiteral("G1");
+    const auto command = core::orderflow::freezeSubmitCommand(
+        []() { return true; }, draft, QChar(), QString(), 0, 0, 0);
+    QVERIFY(!command.has_value());
+}
+
+// 复现失效场景的根因：CheckingUser 没有 Begin 边，第二次提交会被状态机拒绝。
+// 命令层必须在派发前挡住它，而不是等状态机拒绝后把流程卡死。
+void OrderFlowTest::secondBeginWhileCheckingUserIsRejected()
+{
+    core::orderflow::OrderFlow flow;
+    core::orderflow::FlowContext ctx;
+
+    QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Begin, ctx),
+             core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(flow.state(), core::orderflow::OrderFlowCheckingUser);
+    QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Begin, ctx),
+             core::orderflow::DispatchResult::Rejected);
+    QCOMPARE(flow.state(), core::orderflow::OrderFlowCheckingUser);
+    QVERIFY(flow.isActive());
+}
+
+void OrderFlowTest::flowContextClearsSubmitCommand()
+{
+    core::orderflow::FlowContext ctx;
+    ctx.sessionId = QStringLiteral("s-1");
+    core::orderflow::SubmitCommand command;
+    command.draft.trainCode = QStringLiteral("G1");
+    ctx.submitCommand = std::make_shared<const core::orderflow::SubmitCommand>(command);
+    QVERIFY(ctx.submitCommand != nullptr);
+
+    ctx.clear();
+    QVERIFY(ctx.submitCommand == nullptr);
+    // 身份属于流程本身，clear 只清本轮载荷，不把它抹掉。
+    QCOMPARE(ctx.sessionId, QStringLiteral("s-1"));
+}
+
+// 两条流程各持一个 generation：订单启动只推进订单代次，候补启动只推进候补代次。
+void OrderFlowTest::flowEpochsAreIndependent()
+{
+    core::orderflow::FlowEpochs epochs;
+    const auto order0 = epochs.order();
+    const auto candidate0 = epochs.candidate();
+
+    const auto order1 = epochs.beginOrder();
+    QVERIFY(order1 != order0);
+    QCOMPARE(epochs.candidate(), candidate0);
+    QVERIFY(epochs.isOrderCurrent(order1));
+    QVERIFY(!epochs.isOrderCurrent(order0));
+
+    const auto candidate1 = epochs.beginCandidate();
+    QVERIFY(candidate1 != candidate0);
+    QCOMPARE(epochs.order(), order1);
+    QVERIFY(epochs.isCandidateCurrent(candidate1));
+    QVERIFY(!epochs.isCandidateCurrent(candidate0));
+}
+
+// 复现已知项 3.5 的失效场景：订单在途轮询回包已捕获代次，此时迟到的查询结果
+// 触发候选入口（推进候补代次）。订单回包必须仍然有效，不能被误判为过期。
+void OrderFlowTest::candidateStartKeepsOrderRepliesValid()
+{
+    core::orderflow::FlowEpochs epochs;
+    // 订单流程启动，WaitingConfirm 的轮询回包在发出时捕获订单代次。
+    const auto inFlightOrder = epochs.beginOrder();
+    // 迟到的查询结果进入候补流程，只推进候补代次。
+    epochs.beginCandidate();
+    QVERIFY(epochs.isOrderCurrent(inFlightOrder));
+}
+
+// 候补换代次仍要作废候补自己的迟到回包，否则上一轮排队查询会推进本轮状态机。
+void OrderFlowTest::candidateStartDropsOwnStaleReplies()
+{
+    core::orderflow::FlowEpochs epochs;
+    const auto staleCandidate = epochs.beginCandidate();
+    epochs.beginCandidate();
+    QVERIFY(!epochs.isCandidateCurrent(staleCandidate));
+    QVERIFY(epochs.isCandidateCurrent(epochs.candidate()));
+}
+
+// 「取消全部」是唯一同时作废两条流程在途回包的显式动作。
+void OrderFlowTest::stopAllInvalidatesBothEpochs()
+{
+    core::orderflow::FlowEpochs epochs;
+    const auto order = epochs.beginOrder();
+    const auto candidate = epochs.beginCandidate();
+
+    epochs.stopAll();
+    QVERIFY(!epochs.isOrderCurrent(order));
+    QVERIFY(!epochs.isCandidateCurrent(candidate));
+    // 换代次之后当前值仍然自洽，新一轮请求可以正常捕获。
+    QVERIFY(epochs.isOrderCurrent(epochs.order()));
+    QVERIFY(epochs.isCandidateCurrent(epochs.candidate()));
 }
 
 QTEST_APPLESS_MAIN(OrderFlowTest)

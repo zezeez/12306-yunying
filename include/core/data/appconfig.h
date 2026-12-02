@@ -63,8 +63,12 @@ public:
     void commitNow();
 
     // ConfigStore::setValue() 的唯一回调（core::ConfigStore 调用，不对外发布 API）：
-    // 同步模型并安排提交。返回 true 表示已处理（调用方无需再 sync 落盘）。
-    static bool noteExternalWrite(const QString &key, const QVariant &value);
+    // 同步模型，并在 scheduleCommit 为 true 时安排一次去抖提交。只有模型确实持有
+    // 该键并完成赋值时才返回 true；返回 false 时调用方必须自行立即 sync。
+    // 界面初始化期间传 false：模型要跟上控件初值，但不能安排提交，否则打开设置页
+    // 就会写盘。
+    static bool noteExternalWrite(const QString &key, const QVariant &value,
+                                  bool scheduleCommit = true);
 
 private:
     AppConfig();

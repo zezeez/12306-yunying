@@ -31,6 +31,9 @@ constexpr const char *kGrabSettingAutoFrozenTrain = "grab_setting/auto_frozen_tr
 constexpr const char *kGrabSettingFrozenSeconds = "grab_setting/frozen_seconds";
 constexpr const char *kGrabSettingGrabCustom = "grab_setting/grab_custom";
 constexpr const char *kGrabSettingGrabFixedTime = "grab_setting/grab_fixed_time";
+// 刷票模式的唯一真相：直接存 enum GRABTICKETMODEE。旧版本只有 grab_custom/random/short
+// 三个布尔，loadFromStore() 仅在缺少本键时用它们迁移一次。
+constexpr const char *kGrabSettingGrabMode = "grab_setting/grab_mode";
 constexpr const char *kGrabSettingGrabRandom = "grab_setting/grab_random";
 constexpr const char *kGrabSettingGrabSeconds = "grab_setting/grab_seconds";
 constexpr const char *kGrabSettingGrabShort = "grab_setting/grab_short";

@@ -5,7 +5,6 @@
 #include "core/data/config_keys.h"
 #include "core/data/config_schema.h"
 #include "core/data/config_store.h"
-#include "core/data/secret_codec.h"
 
 #include <QDebug>
 
@@ -56,14 +55,45 @@ void ConfigData::loadFromStore()
     // 不再出现"schema 里有键、loader 忘了读、重启后静默丢状态"的漂移。
     // syncModel 关掉：这一遍是在用磁盘值覆盖模型，不能让 ConfigStore 反过来同步模型。
     core::ConfigStore store(/*syncModel=*/false);
+
+    const QString grabModeKey = QLatin1String(core::kGrabSettingGrabMode);
+    const bool hasGrabMode = store.contains(grabModeKey);
+    bool legacyCustom = false;
+    bool legacyRandom = false;
+
     for (const core::ConfigBinding &binding : core::configBindings()) {
-        const QVariant stored = store.value(QLatin1String(binding.key));
+        const QString key = QLatin1String(binding.key);
+        const QVariant stored = store.value(key);
+
+        // 旧版本只把模式写成三个布尔，没有 grab_mode。先把要用的两个留下来，
+        // 等整张表读完再统一推导，避免被绑定表的遍历顺序影响。
+        if (key == QLatin1String(core::kGrabSettingGrabCustom)) {
+            legacyCustom = stored.toBool();
+        } else if (key == QLatin1String(core::kGrabSettingGrabRandom)) {
+            legacyRandom = stored.toBool();
+        }
+
         if (binding.set == nullptr) {
             continue;
         }
-        // 秘密字段磁盘上是密文，模型里一律明文。
-        binding.set(*this, binding.secret ? QVariant(core::unprotectSecret(stored.toString())) : stored);
+        // store.value() 已在持久化层把秘密字段解码成明文，这里直接装载即可。
+        binding.set(*this, stored);
     }
+
+    // 只有新键不存在时才走旧数据迁移。注意 grab_fixed_time 现在只表示
+    // "定时抢票（按时刻触发）"的复选框，不再参与模式推导——这两个功能曾经
+    // 共用一个键，正是模式被反复改写的根源。
+    if (!hasGrabMode) {
+        if (legacyCustom) {
+            grabSetting.grabMode = ECUSTOM;
+        } else if (legacyRandom) {
+            grabSetting.grabMode = ERANDOM;
+        } else {
+            // 短间隔与已下线的长间隔/长短交叉都回落到默认模式。
+            grabSetting.grabMode = ESHORTINTERVAL;
+        }
+    }
+
     refreshDerived();
 }
 
@@ -110,18 +140,13 @@ QVariant ConfigData::value(const QString &key) const
 
 void ConfigData::refreshDerived()
 {
-    // grabMode 是唯一的模式真相；三个历史布尔（custom/random/short）只用来还原它。
-    core::ConfigStore store(/*syncModel=*/false);
-    const bool custom = store.value(core::kGrabSettingGrabCustom).toBool();
-    const bool random = store.value(core::kGrabSettingGrabRandom).toBool();
-    if (custom) {
-        grabSetting.grabMode = ECUSTOM;
-    } else if (grabSetting.fixedTimeGrab) {
-        grabSetting.grabMode = EFIXEDTIME;
-    } else if (random) {
-        grabSetting.grabMode = ERANDOM;
-    } else {
-        // 短间隔与"四种模式全关"都落到默认模式：长间隔/长短交叉界面已下掉。
+    // 这里只做"把模型夹回合法区间"，不再读磁盘。grabMode 由 grab_mode 键
+    // 直接装载；旧版本没有该键时，loadFromStore() 会用已经读到的历史布尔推导一次。
+    // 单键写入不再反向读取 QSettings，模型更新因此是纯内存操作，不会产生隐藏 I/O。
+
+    // 已下线的长间隔/长短交叉不再有界面入口：读到旧值或手改值都回落到默认模式。
+    if (grabSetting.grabMode != ESHORTINTERVAL && grabSetting.grabMode != ERANDOM &&
+        grabSetting.grabMode != EFIXEDTIME && grabSetting.grabMode != ECUSTOM) {
         grabSetting.grabMode = ESHORTINTERVAL;
     }
 

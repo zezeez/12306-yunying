@@ -32,6 +32,9 @@ PassengerDialog::~PassengerDialog()
 
 void PassengerDialog::setUp()
 {
+    // 初始化阶段只回填控件，不把控件初值写回磁盘。
+    core::ConfigStore::ConfigWriteGuard writeGuard;
+
     dListWidget->setListMinimumWidth(100);
     dListWidget->setLeftTitle(tr("未选中的乘车人："));
     dListWidget->setRightTitle(tr("已选中的乘车人："));
@@ -46,8 +49,6 @@ void PassengerDialog::setUp()
     vLayout4->addWidget(label);
     QRadioButton *rbPartial = new QRadioButton(QStringLiteral("部分提交(按选中乘车人的顺序)"));
     connect(rbPartial, &QRadioButton::toggled, this, [this] (bool checked) {
-        ConfigData *configData = m_config;
-        configData->grabSetting.ticketSetting.partialSubmit = checked;
         core::ConfigStore setting;
         setting.setValue(core::kTicketPartialSubmit, checked);
     });
@@ -57,19 +58,15 @@ void PassengerDialog::setUp()
     btnGroup->addButton(rbNoSubmit);
     vLayout4->addWidget(rbNoSubmit);
 
-    // 记住上次的选择：原来这里无条件 setChecked(true)，重启即回落成“部分提交”。
+    // 记住上次的选择：原来这里无条件 setChecked(true)，重启即回落成"部分提交"。
     {
+        // guard 期间 value() 以活模型为准；setChecked 触发的写入只同步模型、不落盘。
         core::ConfigStore setting;
         const bool partial = setting.value(core::kTicketPartialSubmit, true).value<bool>();
-        (*m_config).grabSetting.ticketSetting.partialSubmit = partial;
         (partial ? rbPartial : rbNoSubmit)->setChecked(true);
     }
 #if 0
     QCheckBox *chkBox = new QCheckBox(QStringLiteral("余票无座时不提交"));
-    connect(chkBox, &QCheckBox::clicked, this, [&](bool checked) {
-        ConfigData *configData = m_config;
-        configData->grabSetting.ticketSetting.noSubmitNoSeat = checked;
-    });
     vLayout4->addWidget(chkBox);
 #endif
 

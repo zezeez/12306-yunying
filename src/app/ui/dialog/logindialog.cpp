@@ -10,7 +10,6 @@
 #include "net/iloginservice.h"
 #include "net/iloginservice.h"
 #include "net/netevents.h"
-#include "utils/secret_store.h"
 #include "12306.h"
 #include <QWidget>
 #include <QTabWidget>
@@ -141,8 +140,9 @@ void LoginDialog::setUp()
         userNameLe->setText(text);
         text = setting.value(core::kLoginPasswd, _("")).value<QString>();
         if (!text.isEmpty()) {
-            // 旧格式（纯 SM4）也能读；读到后控件里就是明文，下次保存自动升级格式。
-            passwdLe->setText(app::SecretStore::unprotect(text));
+            // value() 在持久化层已经解码：拿到的就是明文，直接回填控件。
+            // 旧格式（纯 SM4）的兼容与升级也由那一层统一处理，这里不再解密。
+            passwdLe->setText(text);
         }
         loginPb->setFocus();
     }
@@ -246,23 +246,32 @@ void LoginDialog::selectPasswordTab()
 void LoginDialog::smsRefreshLimit()
 {
     smsPb->setDisabled(true);
-    QTimer *timer = new QTimer;
-    timer->setInterval(1000);
-    connect(timer, &QTimer::timeout, this, [=]() {
-        static int count = 60;
-        if (--count == 0) {
-            if (idCardNumLe->text().trimmed().length() == 4)
+    // 每次点击重建一份倒计时：先回收上一轮，避免多个 timer 并发改写按钮文案；
+    // 计数改为成员，彻底去掉函数内 static（那会让所有对话框实例共享同一倒计时）。
+    if (smsCountdownTimer) {
+        smsCountdownTimer->stop();
+        smsCountdownTimer->deleteLater();
+        smsCountdownTimer = nullptr;
+    }
+    smsCountdown = 60;
+    // 挂到对话框父树：销毁时自动回收，不再只靠"倒计时走完"这一条路径释放。
+    smsCountdownTimer = new QTimer(this);
+    smsCountdownTimer->setInterval(1000);
+    connect(smsCountdownTimer, &QTimer::timeout, this, [this]() {
+        if (--smsCountdown <= 0) {
+            if (idCardNumLe->text().trimmed().length() == 4) {
                 smsPb->setEnabled(true);
+            }
             smsPb->setText(tr("获取验证码"));
-            timer->stop();
-            delete timer;
-            count = 60;
+            smsCountdownTimer->stop();
+            smsCountdownTimer->deleteLater();
+            smsCountdownTimer = nullptr;
         } else {
-            smsPb->setText(QString::number(count));
+            smsPb->setText(QString::number(smsCountdown));
         }
     });
     smsPb->setText(QStringLiteral("60"));
-    timer->start();
+    smsCountdownTimer->start();
     smsLe->setFocus();
     const QString smsIdCard = idCardNumLe->text().trimmed();
     m_executor->post([login = m_login, smsIdCard]() { login->sendSmsRequest(smsIdCard); });
@@ -454,7 +463,7 @@ void LoginDialog::showLoadedQrCode(const QVariantMap &varMap)
     tipsLabel->setText(tr("打开12306手机APP扫描二维码"));
     qrCodeUuid = varMap[_("uuid")].toString();
     if (!qrCodeRefreshTimer) {
-        qrCodeRefreshTimer = new QTimer;
+        qrCodeRefreshTimer = new QTimer(this);
         connect(qrCodeRefreshTimer, &QTimer::timeout, this, &LoginDialog::qrCodeRefreshTimeout);
         qrCodeRefreshTimer->setInterval(1000);
     }

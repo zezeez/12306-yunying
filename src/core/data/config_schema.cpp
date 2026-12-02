@@ -1,6 +1,7 @@
 #include "core/data/config_schema.h"
 
 #include "core/data/config_keys.h"
+#include "core/domain/data_types.h"
 #include "core/domain/literals.h"
 
 namespace core {
@@ -36,6 +37,7 @@ const QList<ConfigField> &configFields()
         { kGrabSettingFrozenSeconds, ConfigValueType::Int, QVariant(120) },
         { kGrabSettingGrabCustom, ConfigValueType::Bool, QVariant(false) },
         { kGrabSettingGrabFixedTime, ConfigValueType::Bool, QVariant(false) },
+        { kGrabSettingGrabMode, ConfigValueType::Int, QVariant(int(ESHORTINTERVAL)) },
         { kGrabSettingGrabRandom, ConfigValueType::Bool, QVariant(false) },
         { kGrabSettingGrabSeconds, ConfigValueType::Int, QVariant(3) },
         { kGrabSettingGrabShort, ConfigValueType::Bool, QVariant(true) },

@@ -43,22 +43,33 @@ void NetworkAdapter::setHeaders(QNetworkRequest &request, const QUrl &url,
     }
 }
 
+QNetworkRequest NetworkAdapter::applyAnonymity(const QNetworkRequest &request,
+                                               bool anonymous) const
+{
+    if (!anonymous) {
+        return request;
+    }
+    // 仅"不拼手动 Cookie 头"还不够：QNAM 默认 CookieLoadControlAttribute=Automatic，
+    // 会照常从共享 CookieJar 取 Cookie 补到请求上，于是 get2/anyGet/anyPost 名义匿名、
+    // 实则带上了登录会话。显式切到 Manual 才是真正的匿名开关；CookieJar 本身仍是
+    // 一套，Set-Cookie 照常接收，会话状态不按传输方法分裂。
+    QNetworkRequest adjusted = request;
+    adjusted.setAttribute(QNetworkRequest::CookieLoadControlAttribute,
+                          QNetworkRequest::Manual);
+    return adjusted;
+}
+
 QNetworkReply *NetworkAdapter::get(const QNetworkRequest &request,
                                    const ReplyHandler &handler, bool anonymous)
 {
-    Q_UNUSED(anonymous);
-    return track(manager->get(request), handler);
+    return track(manager->get(applyAnonymity(request, anonymous)), handler);
 }
 
 QNetworkReply *NetworkAdapter::post(const QNetworkRequest &request,
-                                    const QByteArray &body, const ReplyHandler &handler)
+                                    const QByteArray &body, const ReplyHandler &handler,
+                                    bool anonymous)
 {
-    return track(manager->post(request, body), handler);
-}
-
-NetworkAdapter::ReplyHandler NetworkAdapter::handlerFor(QNetworkReply *reply) const
-{
-    return handlers.value(reply);
+    return track(manager->post(applyAnonymity(request, anonymous), body), handler);
 }
 
 void NetworkAdapter::clearConnectionCache()

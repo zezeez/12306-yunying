@@ -61,8 +61,9 @@ signals:
 public:
     QVector<bool> trainTypeShowVec;
     QLabel *emailTestMsgLa;
-    QTimer *emailTestTimer;
-    SimpleSmtpEmail *smtpEmail;
+    // 异步对象一律挂在对话框父树下：对话框销毁时自动回收，不再依赖回调兜底。
+    QTimer *emailTestTimer = nullptr;
+    SimpleSmtpEmail *smtpEmail = nullptr;
 
     QRadioButton *shortRb;
     QRadioButton *randomRb;
@@ -72,7 +73,7 @@ public:
     QLabel *wxNotifyLabel;
     QString notifyPushId;
     QString notifyReadKey;
-    QTimer *notifyStatusTimer;
+    QTimer *notifyStatusTimer = nullptr;
 
     QCheckBox *candidateCB;
 

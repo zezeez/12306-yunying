@@ -21,7 +21,9 @@ class TestSecretCodec : public core::SecretCodec
 public:
     QString protect(const QString &plain) const override
     {
-        return QStringLiteral("enc:") + plain;
+        // 与真实 SecretStore 对齐：空明文不产生密文，避免 decode() 把
+        // "enc:"（非空输入解出空串）误判成解密失败。
+        return plain.isEmpty() ? QString() : QStringLiteral("enc:") + plain;
     }
 
     QString unprotect(const QString &stored) const override
@@ -34,6 +36,33 @@ public:
 };
 
 TestSecretCodec g_testSecretCodec;
+
+// 解密失败的实现：磁盘上有密文却解不出明文（换机器/DPAPI 损坏/数据损坏）。
+// 用来验证 value() 在解不开时显式报错并回落默认值，而不是把密文或乱码交给调用方。
+class FailingSecretCodec : public core::SecretCodec
+{
+public:
+    QString protect(const QString &plain) const override
+    {
+        return QStringLiteral("enc:") + plain;
+    }
+    QString unprotect(const QString &) const override
+    {
+        return QString();
+    }
+};
+
+FailingSecretCodec g_failingSecretCodec;
+
+// 临时替换 codec，作用域结束自动恢复——即使断言失败提前返回也不会污染后续用例。
+struct ScopedCodec {
+    explicit ScopedCodec(const core::SecretCodec *next) : previous(core::secretCodec())
+    {
+        core::setSecretCodec(next);
+    }
+    ~ScopedCodec() { core::setSecretCodec(previous); }
+    const core::SecretCodec *previous;
+};
 
 }
 
@@ -64,6 +93,13 @@ private slots:
     void perKeyWriteUpdatesLiveModelButNotSnapshot();
     void saveToStoreRoundTripsThroughLoad();
     void secretFieldsAreEncryptedOnDisk();
+    void secretReadBackEqualsPlaintext();
+    void failedSecretDecodeReportsExplicitError();
+    void grabModeMigrationAndSingleTruth();
+    void writeGuardPrefersLiveModel();
+    void writeGuardDoesNotWriteDisk();
+    void writeGuardReportsUiOwnedWrite();
+    void writeGuardReportsSuppressedRemove();
 
 private:
     QTemporaryDir m_dir;
@@ -164,7 +200,7 @@ void ConfigTest::schemaKeysMatchDeclaredConstants()
         core::kEmailNotifyEmailEnableSsl, core::kEmailNotifyEmailNotifyEn, core::kEmailNotifyEmailPort, core::kEmailNotifyEmailServer,
         core::kEmailNotifyKeepAuthCode, core::kEmailNotifyReceiverMailAddress, core::kEmailNotifySenderMailDdress, core::kGrabSettingAcceptNewTrain,
         core::kGrabSettingAutoFrozenTrain, core::kGrabSettingFrozenSeconds, core::kGrabSettingGrabCustom, core::kGrabSettingGrabFixedTime,
-        core::kGrabSettingGrabRandom, core::kGrabSettingGrabSeconds, core::kGrabSettingGrabShort, core::kGrabSettingGrabTicketDate,
+        core::kGrabSettingGrabMode, core::kGrabSettingGrabRandom, core::kGrabSettingGrabSeconds, core::kGrabSettingGrabShort, core::kGrabSettingGrabTicketDate,
         core::kGrabSettingGrabTicketTime, core::kGrabSettingIsStudent, core::kGrabSettingNewTrainEndHour, core::kGrabSettingNewTrainStartHour,
         core::kGrabSettingQueryMidStation, core::kLoginKeepPasswd, core::kLoginPasswd, core::kLoginUsername,
         core::kPaySettingActivePay, core::kPaySettingPayMethod, core::kQueryTicketFromStationName, core::kQueryTicketToStationName,
@@ -441,6 +477,192 @@ void ConfigTest::secretFieldsAreEncryptedOnDisk()
     data.loadFromStore();
     QCOMPARE(data.loginInfo.passwd, QStringLiteral("hunter2"));
     QCOMPARE(data.notifySetting.emailNotify.authCode, QStringLiteral("auth-code"));
+}
+
+// 秘密字段只有一种对外表示：写入明文，value() 读出的就是明文。
+// guard 外（磁盘解码）与 guard 内（活模型直返）必须拿到同一份，
+// 且不会被二次解密——用中文明文让"误解密成乱码"无处遁形。
+void ConfigTest::secretReadBackEqualsPlaintext()
+{
+    const QString plain = QStringLiteral("明文口令-hunter2");
+    {
+        core::ConfigStore store;
+        store.setValue(core::kLoginPasswd, plain);
+        store.sync();
+    }
+
+    // 磁盘上确实是密文。
+    QSettings raw;
+    QVERIFY(raw.value(QString::fromLatin1(core::kLoginPasswd)).toString() != plain);
+
+    core::ConfigStore store;
+    // guard 外：从磁盘读，持久化层内部解码，调用方拿到明文。
+    QCOMPARE(store.value(core::kLoginPasswd).toString(), plain);
+    // guard 内：从活模型读，本就是明文，绝不能被再解一次。
+    {
+        core::ConfigStore::ConfigWriteGuard guard;
+        QCOMPARE(store.value(core::kLoginPasswd).toString(), plain);
+    }
+    // 两条路径归一：不再有"一个明文、一个密文"的三种表示。
+    QCOMPARE(store.value(core::kLoginPasswd).toString(), plain);
+
+    // ConfigData::loadFromStore() 走同一条 value() 路径，装载结果也是明文。
+    ConfigData data;
+    data.loadFromStore();
+    QCOMPARE(data.loginInfo.passwd, plain);
+}
+
+// 解密失败必须显式报错并回落默认值：不能把密文/乱码静默当成"没设置密码"。
+void ConfigTest::failedSecretDecodeReportsExplicitError()
+{
+    {
+        core::ConfigStore store;
+        store.setValue(core::kLoginPasswd, QStringLiteral("will-not-decode"));
+        store.sync();
+    }
+
+    // 换成解不开的实现：模拟换机器、DPAPI 损坏或数据被改坏。
+    ScopedCodec codec(&g_failingSecretCodec);
+
+    // ignoreMessage 同时断言"确实报了错"和"错误文本明确指向这个键"。
+    QTest::ignoreMessage(QtWarningMsg,
+                         "config secret login/passwd failed to decode - falling back to default");
+
+    core::ConfigStore store;
+    // 解不开时回落到 schema 默认值（空串），而不是密文或乱码。
+    QCOMPARE(store.value(core::kLoginPasswd).toString(), QString());
+}
+
+// grab_mode 是模式的唯一真相：新键存在时直接采用，不受历史布尔干扰；
+// 只有旧配置（没有 grab_mode）才从历史布尔迁移一次。
+void ConfigTest::grabModeMigrationAndSingleTruth()
+{
+    core::ConfigStore store;
+    // 新键与历史布尔冲突：新键必须胜出。
+    store.setValue(core::kGrabSettingGrabMode, int(ECUSTOM));
+    store.setValue(core::kGrabSettingGrabCustom, false);
+    store.setValue(core::kGrabSettingGrabRandom, true);
+    store.sync();
+    ConfigData data;
+    data.loadFromStore();
+    QCOMPARE(data.grabSetting.grabMode, ECUSTOM);
+
+    // 旧配置只有历史布尔：random=true 迁移为 ERANDOM。
+    store.remove(core::kGrabSettingGrabMode);
+    store.setValue(core::kGrabSettingGrabCustom, false);
+    store.setValue(core::kGrabSettingGrabRandom, true);
+    store.sync();
+    ConfigData legacy;
+    legacy.loadFromStore();
+    QCOMPARE(legacy.grabSetting.grabMode, ERANDOM);
+
+    // 单键写 grab_mode 立即更新模型，不需要经过磁盘反推。
+    legacy.setValue(QString::fromLatin1(core::kGrabSettingGrabMode), int(EFIXEDTIME));
+    QCOMPARE(legacy.grabSetting.grabMode, EFIXEDTIME);
+}
+
+// 初始化保护：guard 期间 value() 以活模型为准，避免磁盘上尚未提交的旧值
+// 覆盖用户刚改的设置。
+void ConfigTest::writeGuardPrefersLiveModel()
+{
+    AppConfig &appConfig = AppConfig::instance();
+    appConfig.commitNow();
+    const int before = appConfig.snapshot()->getGrabTicketSetting().frozenSeconds;
+
+    // 只改活模型，不提交（模拟用户刚改完、磁盘还是旧值）。
+    appConfig.data().getGrabTicketSetting().frozenSeconds = before + 7;
+    {
+        core::ConfigStore::ConfigWriteGuard guard;
+        core::ConfigStore store;
+        QCOMPARE(store.value(core::kGrabSettingFrozenSeconds).toInt(), before + 7);
+    }
+    // 恢复模型，避免污染后续用例。
+    appConfig.data().getGrabTicketSetting().frozenSeconds = before;
+}
+
+// 初始化保护：guard 期间 setValue 只同步模型、不落盘。
+void ConfigTest::writeGuardDoesNotWriteDisk()
+{
+    AppConfig &appConfig = AppConfig::instance();
+    appConfig.commitNow();
+    const int before = appConfig.snapshot()->getGrabTicketSetting().frozenSeconds;
+
+    {
+        core::ConfigStore::ConfigWriteGuard guard;
+        core::ConfigStore store;
+        store.setValue(core::kGrabSettingFrozenSeconds, before + 99);
+        QCOMPARE(appConfig.data().getGrabTicketSetting().frozenSeconds, before + 99);
+        // 磁盘上仍是旧值（或不存在，回落默认值）。
+        QSettings raw;
+        const QVariant onDisk = raw.value(QString::fromLatin1(core::kGrabSettingFrozenSeconds));
+        QVERIFY(!onDisk.isValid() || onDisk.toInt() != before + 99);
+    }
+    // 恢复模型。
+    appConfig.data().getGrabTicketSetting().frozenSeconds = before;
+}
+
+// UI 自管、没有 binding.set 的键在 guard 下既不能同步模型也不能落盘。
+// 不能静默吞掉：必须显式告警，并留下可供断言的诊断记录。
+void ConfigTest::writeGuardReportsUiOwnedWrite()
+{
+    const QString key = QString::fromLatin1(core::kSeatTypeSelectedSeatType);
+    const QStringList keep = { QStringLiteral("keep-me") };
+    const QStringList attempt = { QStringLiteral("must-not-replace") };
+
+    core::ConfigStore::takeSuppressedWrites();  // 清掉前面用例的残留
+    {
+        core::ConfigStore store;
+        store.setValue(core::kSeatTypeSelectedSeatType, keep);
+        store.sync();
+    }
+
+    {
+        core::ConfigStore::ConfigWriteGuard guard;
+        core::ConfigStore store;
+        QTest::ignoreMessage(QtWarningMsg,
+            "config key seat_type/selected_seat_type is not model-owned - "
+            "write suppressed inside ConfigWriteGuard");
+        store.setValue(core::kSeatTypeSelectedSeatType, attempt);
+    }
+
+    const QList<core::ConfigStore::SuppressedWrite> suppressed =
+        core::ConfigStore::takeSuppressedWrites();
+    QCOMPARE(suppressed.size(), 1);
+    QCOMPARE(suppressed.first().key, key);
+    QCOMPARE(suppressed.first().op, core::ConfigStore::SuppressedWrite::Op::Set);
+
+    // 磁盘保留原值，既没被 guard 期间的写入覆盖，也没被静默删掉。
+    QSettings raw;
+    QCOMPARE(raw.value(key).toStringList(), keep);
+}
+
+// guard 下的 remove 同样不能静默忽略：完整跳过，但要显式告警并收集诊断。
+void ConfigTest::writeGuardReportsSuppressedRemove()
+{
+    const QString key = QString::fromLatin1(core::kSeatTypeSelectedSeatType);
+    core::ConfigStore::takeSuppressedWrites();
+    {
+        core::ConfigStore store;
+        store.setValue(core::kSeatTypeSelectedSeatType, QStringList{ QStringLiteral("keep-me") });
+        store.sync();
+    }
+
+    {
+        core::ConfigStore::ConfigWriteGuard guard;
+        core::ConfigStore store;
+        QTest::ignoreMessage(QtWarningMsg,
+            "config key seat_type/selected_seat_type remove suppressed inside ConfigWriteGuard");
+        store.remove(core::kSeatTypeSelectedSeatType);
+    }
+
+    const QList<core::ConfigStore::SuppressedWrite> suppressed =
+        core::ConfigStore::takeSuppressedWrites();
+    QCOMPARE(suppressed.size(), 1);
+    QCOMPARE(suppressed.first().key, key);
+    QCOMPARE(suppressed.first().op, core::ConfigStore::SuppressedWrite::Op::Remove);
+
+    QSettings raw;
+    QVERIFY(raw.contains(key));
 }
 
 QTEST_GUILESS_MAIN(ConfigTest)

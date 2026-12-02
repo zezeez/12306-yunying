@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <climits>
+#include <memory>
 
 using namespace core::orderflow;
 
@@ -190,14 +191,17 @@ void OrderFlowImpl::setCandidateSelectionSnapshot(const QList<QString> &seatType
     grabSelection.candidateTrains = selectedTrains;
 }
 
-void OrderFlowImpl::setSeatSelectionSnapshot(QChar seatType, const QString &seats,
-                                         int bedLow, int bedMiddle, int bedHigh)
+const core::orderflow::SubmitCommand &OrderFlowImpl::orderCommand() const
 {
-    grabSelection.selectedSeatType = seatType;
-    grabSelection.selectedSeats = seats;
-    grabSelection.bedCounts[0] = bedLow;
-    grabSelection.bedCounts[1] = bedMiddle;
-    grabSelection.bedCounts[2] = bedHigh;
+    // 没有快照时返回空对象：候选流程或订单尚未启动时订单请求不会被调用，
+    // 这里只保证不会读到上一轮流程遗留的共享草稿。
+    static const core::orderflow::SubmitCommand empty;
+    return orderContext.submitCommand ? *orderContext.submitCommand : empty;
+}
+
+const SubmitTicketDraft &OrderFlowImpl::orderDraft() const
+{
+    return orderCommand().draft;
 }
 
 core::orderflow::DispatchResult OrderFlowImpl::applyOrderEvent(core::orderflow::OrderEvent event)
@@ -276,11 +280,26 @@ bool OrderFlowImpl::isCandidateFlow(core::orderflow::CandidateFlowState state) c
 
 std::function<void(QNetworkReply *)> OrderFlowImpl::orderReply(std::function<void(QNetworkReply *)> handler)
 {
-    const quint64 epoch = m_flowEpoch;
+    const auto epoch = m_epochs.order();
     return [this, epoch, handler](QNetworkReply *reply) {
-        if (epoch != m_flowEpoch) {
-            // 上一轮已停止/已重开：这一份回包属于过期流程，丢弃比误推进安全。
+        if (!m_epochs.isOrderCurrent(epoch)) {
+            // 订单这一轮已停止/已重开：这份回包属于过期流程，丢弃比误推进安全。
+            // 候补流程换代次不会影响这里——两条流程各看各的代次。
             qInfo() << "drop stale order reply from previous flow";
+            return;
+        }
+        handler(reply);
+    };
+}
+
+std::function<void(QNetworkReply *)> OrderFlowImpl::candidateReply(std::function<void(QNetworkReply *)> handler)
+{
+    const auto epoch = m_epochs.candidate();
+    return [this, epoch, handler](QNetworkReply *reply) {
+        if (!m_epochs.isCandidateCurrent(epoch)) {
+            // 候补这一轮已停止/已重开：迟到回包不能推进新一轮候补，
+            // 更不能像以前那样连带把在途订单回包一起作废。
+            qInfo() << "drop stale candidate reply from previous flow";
             return;
         }
         handler(reply);
@@ -309,6 +328,11 @@ void OrderFlowImpl::stopAndDeleteCandidateTimer()
 
 void OrderFlowImpl::stopTicketFlows()
 {
+    stopAll();
+}
+
+void OrderFlowImpl::stopAll()
+{
     if (orderFlow.isActive()) {
         applyOrderEvent(core::orderflow::OrderEvent::Cancelled);
     }
@@ -320,16 +344,37 @@ void OrderFlowImpl::stopTicketFlows()
     // 取消只把活动状态带到 Cancelled，终态（Succeeded/Failed）不会自己回 Idle，
     // 所以停止任务后统一复位，下一轮抢票从干净状态开始。
     resetFlows();
+    // 「取消全部」是唯一会同时作废两条流程在途回包的地方：单条流程的启动
+    // 只推进自己的代次，不能靠代次间接取消对方。整个停止在同一次调用里同步
+    // 完成，期间没有回包能插进来。
+    m_epochs.stopAll();
 }
 
-void OrderFlowImpl::checkUser()
+void OrderFlowImpl::submitFromQuery(const SubmitTicketDraft &draft, QChar seatType,
+                                    const QString &seats, int bedLow, int bedMiddle, int bedHigh)
 {
-    // 一轮下单开始：把这次流程的身份与令牌放进上下文，后面的动作都从这里取。
-    // 换代次，让上一轮（可能以 Succeeded 结束、没有经过 resetFlows）的迟到回包失效。
-    ++m_flowEpoch;
+    // 本方法只在网络线程执行（界面通过 NetworkExecutor::post 投递）。检查 isBusy 与
+    // 冻结快照在同一次调用里完成，期间没有别的命令能插进来：这正是修复的核心。
+    // 界面线程上的 isBusy() 只是预筛，不能作为并发判断依据。
+    const auto command = core::orderflow::freezeSubmitCommand(
+        [this]() { return isBusy(); }, draft, seatType, seats, bedLow, bedMiddle, bedHigh);
+    if (!command) {
+        // 订单/候补正在跑：整条丢弃。既不覆盖在途草稿，也不再派发第二次 Begin
+        // （CheckingUser 没有 Begin 边，第二次 Begin 会被状态机拒绝并让流程卡死）。
+        logMessage(_("订单流程进行中，本次查询结果不提交"));
+        return;
+    }
+
+    // 一轮下单开始：身份与令牌放进上下文，后面的动作都从这里取。
+    // 只推进订单代次，让上一轮（可能以 Succeeded 结束、没经过 stopAll）的迟到回包
+    // 失效；候补流程的在途请求不受影响。
+    m_epochs.beginOrder();
     orderContext.clear();
     orderContext.sessionId = sessionData.getUamtk();
     orderContext.token = sessionData.submitTicketInfo.repeatSubmitToken;
+    // 冻结：提交请求只读这一份，查询结果再回来也改不到它。
+    orderContext.submitCommand =
+        std::make_shared<const core::orderflow::SubmitCommand>(*command);
     applyOrderEvent(core::orderflow::OrderEvent::Begin);
 }
 
@@ -360,10 +405,9 @@ void OrderFlowImpl::onOrderFlowTerminal(core::orderflow::OrderFlowState state)
 bool OrderFlowImpl::completeOrderSuccess()
 {
     // 结束任务
-    SessionData *sd = &this->sessionData;
     sendMail();
     QString seatDesc;
-    for (const auto &seat : sd->submitTicketInfo.submitSeatType) {
+    for (const auto &seat : orderDraft().submitSeatType) {
         if (!seatDesc.isEmpty()) {
             seatDesc.append(_("、"));
         }
@@ -373,10 +417,10 @@ bool OrderFlowImpl::completeOrderSuccess()
         seatDesc = _("未知席别");
     }
     events().wxNotifyRequested(_("%1 %2 %3 %4 %5 %6 %7 %8 订单出票成功! 为避免订单超时取消，请您尽快完成支付")
-                                       .arg(sd->submitTicketInfo.date, sd->submitTicketInfo.trainCode,
-                                            sd->submitTicketInfo.fromStationName, sd->submitTicketInfo.toStationName,
-                                            sd->submitTicketInfo.fromTime, sd->submitTicketInfo.toTime,
-                                            sd->submitTicketInfo.travelTime, seatDesc));
+                                       .arg(orderDraft().date, orderDraft().trainCode,
+                                            orderDraft().fromStationName, orderDraft().toStationName,
+                                            orderDraft().fromTime, orderDraft().toTime,
+                                            orderDraft().travelTime, seatDesc));
     events().grabToggleRequested();
     if (config()->generalSetting.playMusic) {
         events().musicToggleRequested();
@@ -407,6 +451,13 @@ void OrderFlowImpl::onCandidateFlowTerminal(core::orderflow::CandidateFlowState 
 
 void OrderFlowImpl::candidateEntry(const struct CandidateDateInfo &dInfo)
 {
+    // 候选入口同样由查询结果驱动，也只在网络线程执行。订单流程在跑时整条丢弃：
+    // 即便不丢弃，这里也只推进候补自己的代次，不会再像单一 m_flowEpoch 那样把
+    // 在途订单回包全部作废。候选流程自身的 WaitingDiffDate 重试不受影响。
+    if (orderFlow.isActive()) {
+        logMessage(_("订单流程进行中，本次查询结果不进入候补"));
+        return;
+    }
     // Cancelled → Begin/Resume 在状态机表里是合法边，白名单不能比状态机更严。
     if (candidateFlow.state() != CandidateFlowIdle &&
         candidateFlow.state() != CandidateFlowFailed &&
@@ -417,8 +468,9 @@ void OrderFlowImpl::candidateEntry(const struct CandidateDateInfo &dInfo)
     }
     SessionData *sd = &this->sessionData;
 
-    // 新一轮候补同样换代次：上一轮排队查询的迟到回包不能推进本轮。
-    ++m_flowEpoch;
+    // 只推进候补代次：上一轮排队查询的迟到回包不能推进本轮；订单代次不动，
+    // 在途订单的轮询回包照常受理。这才是两条流程各自一个 generation 的模型。
+    m_epochs.beginCandidate();
     // 每次进入候补流程都从干净的上下文开始，避免上一轮的 reserve_no 残留。
     candidateContext.clear();
 

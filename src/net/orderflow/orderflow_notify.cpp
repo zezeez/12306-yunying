@@ -20,11 +20,10 @@ using namespace core::orderflow;
 
 void OrderFlowImpl::mayFrozenCurrentTrain(const QString &dispMsg)
 {
-    SessionData *sd = &this->sessionData;
 
     if (config()->grabSetting.autoFrozenTrain) {
         logMessage(dispMsg);
-        m_state.frozenTrain.addFrozenTrain(core::trainLabel(sd->submitTicketInfo.trainCode, sd->submitTicketInfo.fromStationName, sd->submitTicketInfo.toStationName),
+        m_state.frozenTrain.addFrozenTrain(core::trainLabel(orderDraft().trainCode, orderDraft().fromStationName, orderDraft().toStationName),
                                    config()->grabSetting.frozenSeconds);
     }
 }
@@ -52,7 +51,6 @@ void OrderFlowImpl::showCandidateWarn(const QString &face_check_code, bool is_sh
 
 void OrderFlowImpl::sendMail()
 {
-    SessionData *sd = &this->sessionData;
     if (config()->notifySetting.emailNotify.notifyEmailEnable) {
         QString mailTemplate = "<html>"
                                "<head>"
@@ -68,21 +66,21 @@ void OrderFlowImpl::sendMail()
                                "</tr>";
         QString mailContent;
         QDateTime now = QDateTime::currentDateTime();
-        mailContent += mailTemplate.arg(sd->submitTicketInfo.trainCode);
-        for (int i = 0; i < sd->submitTicketInfo.submitSeatType.size(); i++) {
+        mailContent += mailTemplate.arg(orderDraft().trainCode);
+        for (int i = 0; i < orderDraft().submitSeatType.size(); i++) {
             mailContent += _("<tr>");
-            mailContent += _("<td>%1</td>").arg(sd->submitTicketInfo.submitSeatType[i].first);
+            mailContent += _("<td>%1</td>").arg(orderDraft().submitSeatType[i].first);
             mailContent += _("<td>%1</td>").arg(now.toString(_("yyyy-MM-dd hh:mm:ss")));
-            mailContent += _("<td>%1</td>").arg(sd->submitTicketInfo.date);
-            mailContent += _("<td>%1</td>").arg(sd->submitTicketInfo.trainCode);
-            mailContent += _("<td>%1</td>").arg(seatTypeCodeToName(sd->submitTicketInfo.submitSeatType[i].second));
-            mailContent += _("<td>%1</td>").arg(sd->submitTicketInfo.startSTationName);
-            mailContent += _("<td>%1</td>").arg(sd->submitTicketInfo.endStationName);
-            mailContent += _("<td>%1</td>").arg(sd->submitTicketInfo.fromStationName);
-            mailContent += _("<td>%1</td>").arg(sd->submitTicketInfo.toStationName);
-            mailContent += _("<td>%1</td>").arg(sd->submitTicketInfo.fromTime);
-            mailContent += _("<td>%1</td>").arg(sd->submitTicketInfo.toTime);
-            mailContent += _("<td>%1</td>").arg(sd->submitTicketInfo.travelTime);
+            mailContent += _("<td>%1</td>").arg(orderDraft().date);
+            mailContent += _("<td>%1</td>").arg(orderDraft().trainCode);
+            mailContent += _("<td>%1</td>").arg(seatTypeCodeToName(orderDraft().submitSeatType[i].second));
+            mailContent += _("<td>%1</td>").arg(orderDraft().startSTationName);
+            mailContent += _("<td>%1</td>").arg(orderDraft().endStationName);
+            mailContent += _("<td>%1</td>").arg(orderDraft().fromStationName);
+            mailContent += _("<td>%1</td>").arg(orderDraft().toStationName);
+            mailContent += _("<td>%1</td>").arg(orderDraft().fromTime);
+            mailContent += _("<td>%1</td>").arg(orderDraft().toTime);
+            mailContent += _("<td>%1</td>").arg(orderDraft().travelTime);
             mailContent += _("</tr>");
         }
         mailContent += "</table>"

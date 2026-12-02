@@ -200,6 +200,12 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   在网络线程里构造与 `delete`（退出时先 `quit()`/`wait()`，再 `moveToThread` 回界面线程
   析构），不再出现“网络线程创建、界面线程析构”的亲和性违例；`MainWindow` 也不再泄漏，
   在删 `NetworkStack` 之前先析构，避免组件的定时器/连接在域接口悬空后被触发。
+- **对话框的异步对象挂父树**：`SettingDialog` 的 `SimpleSmtpEmail`/`emailTestTimer`/
+  `notifyStatusTimer` 与 `LoginDialog` 的 `qrCodeRefreshTimer`/`smsCountdownTimer` 一律
+  `new Xxx(this)`，信号槽 receiver 也是对话框本身。这样对话框析构后回调自动断开、
+  子对象由 QObject 父树兜底回收，不必依赖"回调里清理"这条唯一路径（回调一旦断开，
+  无父对象就会连同还在跑的定时器一起泄漏）。倒计时状态用成员而非函数内 `static`，
+  否则所有对话框实例共享同一计数。
 - **状态查询只读原子量**：`isActive()`/`state()` 允许任意线程调用，但实现必须是单次
   `load()` 后比较（多次 `load()` 之间状态可能迁移），且只读 `std::atomic` 成员。
   给这些函数加字段前先想清楚：UI 线程会并发调用它们。
@@ -921,11 +927,23 @@ FlowContext 键常量化与 P2 清理：
   不再用 GET 重放 POST、也不再把「已重发」当成业务失败；QR 登录重试改成 1s/2s/3s 退避且最多 3 次；
   支付初始化/网关失败后不再继续下一步。
 - **单一会话**：删除第二个 `QNetworkAccessManager`，匿名请求改为「不发 Cookie 头」的同一 manager；
-  新增 `abortAllReplies()` 支撑关停。
+  新增 `abortAllReplies()` 支撑关停。匿名是真的匿名：`NetworkAdapter::get/post` 对
+  `anonymous=true` 显式设 `CookieLoadControlAttribute=Manual`——只靠 `setHeaders` 不拼手动
+  Cookie 头不够，QNAM 默认仍会从共享 CookieJar 自动补上；anyGet/anyPost 及其重放都传该开关。
+- **传输层状态表**：删掉只写不读的 `redirectSources`（重放所需的 method/body/headers/handler
+  全由 `replayAware` 的 lambda 按值捕获，不用按 reply 存表），彻底消除「1024 条整体 clear 误伤
+  在途请求重放源、乘客信息长期滞留」。RTT 计时项在 `replayAware` 业务回调之后统一收口，
+  绕过 `replyIsOk` 的 handler（如公网 IP 回调）也不再让 `rttMap` 条目常驻。`setHeader` 不再把
+  上一个 API 地址写回共享 `refererUrl`——Referer 只取页面基准，由 `resetRefererUrl()` 显式推进。
 - **关停顺序**：`NetworkStack::shutdown()` 固定为「停定时器 → 取消在途 → 删协议对象 → 释放传输层/中间站」，
   析构兜底调用，幂等。
-- **请求代次**：`OrderFlowImpl` 增加 `m_flowEpoch`，所有订单/候补回包经 `orderReply()` 包装，
-  上一轮的迟到回包被丢弃；候选/校验用户入口各自推进代次。余票轮询加单飞标记，慢网络下不叠加请求。
+- **请求代次**：订单与候补是两条独立状态机，`core::orderflow::FlowEpochs` 各持一个 generation。
+  订单请求经 `orderReply()`、候补请求（含跨日期查票）经 `candidateReply()` 包装，各自捕获发起时
+  本流程的代次；只有该流程自己的启动命令推进自己的代次——`submitFromQuery()` 推进订单，
+  `candidateEntry()` 推进候补，互不误伤。一条迟到的查询结果进入候补流程时，在途订单的轮询回包
+  照常受理（原先单一 `m_flowEpoch` 会让候补入口把订单回包全部作废）。「取消全部」是唯一同时
+  作废两条流程在途回包的显式动作：`stopTicketFlows()` → `stopAll()`。余票轮询加单飞标记，
+  慢网络下不叠加请求。
 - **Cookie 落盘**：改为 2s 去抖 + `QSaveFile` 原子替换 + 0600 权限，落盘失败告警。
 - **更新链**：下载地址只接受 https（或写死的更新服务主机，`CHECKUPDATEHOST`）；服务端可返回
   `sha256`，有值必须匹配，明文 HTTP 无校验值一律拒绝；包先解到临时目录再整目录替换；
@@ -990,14 +1008,27 @@ orderflow 按用例拆分与动作表带 event（S9/S10）、`NetEvents` 拆分�
    `UserLoginInfo`（新增 `keepPasswd` 字段），`kSeatTypeSelectedSeatType` 明确划为
    「界面自有状态」，在绑定表里以空 get/set 登记、测试里显式豁免——两条路都是显式的，
    不再是「schema 里有、loader 里没有」的静默缺口。
-3. **秘密字段加密下沉到持久化层**。`ConfigStore::setValue()` 按绑定表的 `secret` 标记
-   调用 `core::protectSecret()` 后写盘，`loadFromStore()` 反向解密；模型与调用方看到的
-   永远是明文。界面侧原先手工 `SecretStore::protect()` 的两处调用已删除（否则会二次加密）。
+3. **秘密字段编解码只放持久化层**。`ConfigStore::setValue()` 按绑定表的 `secret` 标记
+   调用 `core::protectSecret()` 后写盘，`value()` 读盘时调用 `core::decodeSecret()` 解码；
+   两条路径都不对调用方可见，模型与调用方看到的永远是明文。原先读取端有两处手动解密
+   （`ConfigData::loadFromStore()` 与 `LoginDialog` 回填密码框）——它们是「读到了密文」的
+   直接证据，且 guard 期从活模型读本就是明文、再解一次会变乱码；两处均已删除。
+   `SecretCodec::decode()` 带显式错误：磁盘有密文却解出空串时（换机器/数据损坏），
+   `value()` 告警并回落默认值，不把密文或乱码交给调用方。对外不再暴露
+   `unprotectSecret()`，避免新代码「记得解/忘了解」两种表示。
 4. **`AppConfig` 不再伪装成线程安全单例**。`data()` 增加了「仅界面线程」断言，
    `publish()` 保留同样的断言；新增 `instanceExists()` 供 `ConfigStore` 判断
    「要不要同步内存模型」（单测里没有 AppConfig 时退化为纯持久化）。
    `AppConfig::noteExternalWrite()` 是 `ConfigStore` 写入后的唯一回调，
    声明为公开但注释标明「只给 ConfigStore 用」，不再是藏在实现里的全局副作用。
+5. **`ConfigWriteGuard` 的两条策略拆开**。原先 guard 下 `setValue()` 忽略
+   `noteExternalWrite()` 的返回值：模型持有的键同步了，UI 自管的键（`binding.set`
+   为空）则连模型带磁盘一起静默丢弃，`remove()` 更是整个忽略——同一调用在 guard
+   内外行为完全不同，注释承诺的「同步模型、跳过磁盘」只对一半键成立。现在明确为
+   「抑制落盘」是硬约束、「同步模型」只对有 setter 的键成立；无处可去的写入
+   `qWarning` 显式报告并由 `takeSuppressedWrites()` 收集诊断（只记录不重放——
+   控件初值重放会覆盖磁盘现值，正是 guard 要防的）。`remove()` 同理告警+收集：
+   删除无法只同步模型（默认值随后会被 commit 写回），guard 下完整跳过但不再静默。
 
 配套测试（`tests/tst_config.cpp`，新增 4 例）：`everySchemaKeyHasABinding`、
 `perKeyWriteUpdatesLiveModelButNotSnapshot`（写一项：模型立即变、快照等提交才变）、

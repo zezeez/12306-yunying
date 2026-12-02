@@ -2,6 +2,8 @@
 #define NET_ORDERFLOW_ORDERFLOWIMPL_H
 
 #include "core/data/appconfig.h"
+#include "core/orderflow/flow_epoch.h"
+#include "core/orderflow/submit_command.h"
 #include "net/orderflow/iorderflowservice.h"
 #include "net/protocolclient.h"
 class QNetworkReply;
@@ -21,17 +23,14 @@ public:
                   SessionData &session, net::QueryProtocolState &state,
                   ILoginService &login, IQueryService &query, IPayService &pay);
     ~OrderFlowImpl();
-    // 界面直接驱动的入口：选人/选席别、启动购票、候选进队、停止流程。
+    // 界面直接驱动的入口：选人/选候补车次、一条命令启动购票、候选进队、停止流程。
     // 其余方法（请求、回调、状态迁移）只给状态机动作和 reply 回调用。
     void setSelectedPassengerNames(const QStringList &names) override;
     void setCandidateSelectionSnapshot(const QList<QString> &seatTypes,
                                        const QSet<QString> &selectedTrains) override;
-    void setSeatSelectionSnapshot(QChar seatType, const QString &seats,
-                                  int bedLow, int bedMiddle, int bedHigh) override;
     void stopTicketFlows() override;
-    void checkUser() override;
-    // 界面选好车次后的交接点：把一份纯数据交给订单流，界面不再碰 SessionData。
-    void prepareSubmit(const struct SubmitTicketDraft &draft) override;
+    void submitFromQuery(const SubmitTicketDraft &draft, QChar seatType,
+                         const QString &seats, int bedLow, int bedMiddle, int bedHigh) override;
     // 候选座别：界面拼选择上下文时读这一份，不碰 SessionData。
     const QVector<QChar> &allSeatTypes() const;
     // 分析过程中发现的新座别：由订单流追加到候选信息，界面只发请求。
@@ -49,24 +48,28 @@ public:
     core::orderflow::CandidateFlowState candidateState() const override { return candidateFlow.state(); }
     bool isBusy() const override { return orderFlow.isActive() || candidateFlow.isActive(); }
 
-    // 每次开始新一轮任务前把两个状态机拉回 Idle：上一轮的 Succeeded/Failed
-    // 是终态，不会自己离开，留着会让「已经成功过」的判断一直成立。
+    // 把两个状态机拉回 Idle：上一轮的 Succeeded/Failed 是终态，不会自己离开，
+    // 留着会让「已经成功过」的判断一直成立。这里只复位状态，不碰代次——代次由
+    // 各流程自己的启动命令推进，「停止全部」走 stopAll()。
     void resetFlows()
     {
         orderFlow.reset();
         candidateFlow.reset();
-        // 新一轮任务换一个代次：上一轮还在飞的请求回来时会被 orderReply() 丢弃，
-        // 否则迟到的回包会推进新一轮的状态机。
-        ++m_flowEpoch;
     }
 
-    // 包裹订单/候补回包：捕获发起时的代次，停止或重开后旧回包直接丢弃。
+    // 包裹回包：各自捕获发起时本流程的代次，停止或本流程重开后旧回包直接丢弃。
+    // 两条流程的代次独立：候补换代次不会误伤在途订单的轮询回包。
     std::function<void(QNetworkReply *)> orderReply(std::function<void(QNetworkReply *)> handler);
-
-    // 当前抢票/候补任务代次：resetFlows() 自增，回包在 orderReply() 里比对。
-    quint64 m_flowEpoch = 0;
+    std::function<void(QNetworkReply *)> candidateReply(std::function<void(QNetworkReply *)> handler);
 
 private:
+    // 显式停止全部：两条流程各派发 Cancelled、停各自的计时器、复位状态机并
+    // 同时作废两边的在途回包。只有「取消全部」走这里，单条流程的启动不碰对方。
+    void stopAll();
+
+    // 订单/候补各自的代次，见 core::orderflow::FlowEpochs。
+    core::orderflow::FlowEpochs m_epochs;
+
     void configureOrderMachines();
     // 两个轮询计时器没有 QObject 父亲（OrderFlowImpl 不是 QObject），
     // 创建点在请求里、删除点散在停止与两个终态钩子里，统一走这两个方法，
@@ -147,6 +150,11 @@ private:
     bool completeExistingCandidateSuccess();
     bool completeCandidateSuccess();
     bool prepareCandidateSuccess(const QString &reserve_no);
+
+    // 本轮订单命令的只读快照。所有订单请求都经这两个访问器读草稿/选座，
+    // 不再读 SessionData 里那份可被后续查询回包覆盖的共享 SubmitTicketInfo。
+    const core::orderflow::SubmitCommand &orderCommand() const;
+    const SubmitTicketDraft &orderDraft() const;
 
     SessionData &sessionData;
     // 配置只读：网络线程不碰界面线程的活配置对象，每次读取取当前已发布的快照。
