@@ -24,6 +24,7 @@ INCLUDEPATH += $$PWD/../../include $$PWD/../..
 SOURCES += \
     log/log_bus.cpp \
     orderflow/orderflow.cpp \
+    orderflow/flow_strategy.cpp \
     net/request_params.cpp \
     net/http_reply.cpp \
     domain/train_description.cpp \
@@ -53,6 +54,7 @@ HEADERS += \
     ../../include/core/orderflow/flow_context.h \
     ../../include/core/orderflow/candidate_reply.h \
     ../../include/core/orderflow/flow_epoch.h \
+    ../../include/core/orderflow/flow_strategy.h \
     ../../include/core/orderflow/submit_command.h \
     ../../include/core/domain/train_fields.h \
     ../../include/core/domain/train_prefix.h \

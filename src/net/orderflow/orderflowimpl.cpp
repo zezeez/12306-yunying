@@ -32,8 +32,16 @@ OrderFlowImpl::OrderFlowImpl(HttpTransport &http, NetEvents &events, core::LogBu
       m_state(state),
       m_login(login),
       m_query(query),
-      m_pay(pay)
+      m_pay(pay),
+      m_orderStrategy(QStringLiteral("购票"), this),
+      m_candidateStrategy(QStringLiteral("候补"), this)
 {
+    // 状态读取器由状态机提供：策略对象只做比较与告警，调用点不再写死
+    // isOrderFlow(...) / isCandidateFlow(...) 两套硬编码守卫。
+    m_orderStrategy.setStateProvider(
+        [this]() { return static_cast<int>(orderFlow.state()); });
+    m_candidateStrategy.setStateProvider(
+        [this]() { return static_cast<int>(candidateFlow.state()); });
     configureOrderMachines();
 }
 
@@ -60,18 +68,9 @@ int OrderFlowImpl::candidateEndMinutes() const
 
 OrderFlowImpl::~OrderFlowImpl()
 {
-    // 两个计时器由本对象创建，也由本对象销毁：它们的创建点与销毁点都留在流程
-    // 实现里，不再是一处「创建在流程、销毁在组合根」的隐式跨类约定。
-    if (queryOrderTimer) {
-        queryOrderTimer->stop();
-        delete queryOrderTimer;
-        queryOrderTimer = nullptr;
-    }
-    if (queryCandidateTimer) {
-        queryCandidateTimer->stop();
-        delete queryCandidateTimer;
-        queryCandidateTimer = nullptr;
-    }
+    m_orderStrategy.stopRetry();
+    m_candidateStrategy.stopRetry();
+    // 轮询与重试计时器由各自的 FlowStrategy 在析构时收口。
 }
 
 void OrderFlowImpl::configureOrderMachines()
@@ -139,6 +138,21 @@ void OrderFlowImpl::configureOrderMachines()
     onOrder(OrderFlowCheckingResult, OrderEvent::Completed, OrderFlowSucceeded,
             [this](core::orderflow::FlowContext &) { return completeOrderSuccess(); });
 
+    // 瞬时失败的自环动作：只重发当前步骤，不改变状态。Submitting/Confirming 没有
+    // Retry 边——那两步已经把数据写到服务端，超时重发可能重复下单。
+    onOrder(OrderFlowCheckingUser, OrderEvent::Retry, OrderFlowCheckingUser,
+            [this](core::orderflow::FlowContext &) { return requestCheckUser(); });
+    onOrder(OrderFlowInitializing, OrderEvent::Retry, OrderFlowInitializing,
+            [this](core::orderflow::FlowContext &) { return initDc(); });
+    onOrder(OrderFlowCheckingOrder, OrderEvent::Retry, OrderFlowCheckingOrder,
+            [this](core::orderflow::FlowContext &) { return checkOrderInfo(); });
+    onOrder(OrderFlowCheckingQueue, OrderEvent::Retry, OrderFlowCheckingQueue,
+            [this](core::orderflow::FlowContext &) { return getQueueCount(); });
+    onOrder(OrderFlowWaitingQueue, OrderEvent::Retry, OrderFlowWaitingQueue,
+            [this](core::orderflow::FlowContext &) { return queryOderWaitTime(); });
+    onOrder(OrderFlowCheckingResult, OrderEvent::Retry, OrderFlowCheckingResult,
+            [this](core::orderflow::FlowContext &) { return requestOrderResult(); });
+
     // 候补：四个入口状态用 Begin 进校验、用 Resume 直接进确认；
     // WaitingDiffDate 再开一轮用 Begin 回到校验（它是唯一既非入口也非终态、
     // 又能重新 Begin 的状态）。
@@ -177,6 +191,16 @@ void OrderFlowImpl::configureOrderMachines()
                 [this](core::orderflow::FlowContext &) { return requestCandidateQueue(); });
     onCandidate(CandidateFlowWaitingQueue, CandidateEvent::Completed, CandidateFlowSucceeded,
                 [this](core::orderflow::FlowContext &) { return completeCandidateSuccess(); });
+
+    // 候补的瞬时失败自环：WaitingQueue 的 Retry 已有排队轮询动作，这里补上其余
+    // 只读步骤；Submitting/Confirming/WaitingDiffDate 保持不可重试。
+    onCandidate(CandidateFlowCheckingFace, CandidateEvent::Retry, CandidateFlowCheckingFace,
+                [this](core::orderflow::FlowContext &) { return chechFace(); });
+    onCandidate(CandidateFlowInitializingPassengers, CandidateEvent::Retry,
+                CandidateFlowInitializingPassengers,
+                [this](core::orderflow::FlowContext &) { return passengerInitApi(); });
+    onCandidate(CandidateFlowCheckingQueue, CandidateEvent::Retry, CandidateFlowCheckingQueue,
+                [this](core::orderflow::FlowContext &) { return getCandidateQueueNum(); });
 }
 
 void OrderFlowImpl::setSelectedPassengerNames(const QStringList &names)
@@ -256,74 +280,91 @@ void OrderFlowImpl::reportDispatchResult(const QString &domain, int event, bool 
     }
 }
 
-bool OrderFlowImpl::isOrderFlow(core::orderflow::OrderFlowState state) const
+OrderFlowImpl::CheckDecision OrderFlowImpl::classifyCheckFailure(
+    core::orderflow::FlowStrategy &strategy, core::orderflow::FlowContext &context,
+    const core::ReplyResult &check, const char *stageKey, bool retryable,
+    const QString &stageName, std::function<void()> retryAction)
 {
-    if (orderFlow.state() != state) {
-        qWarning() << "Ignored order callback in state"
-                   << static_cast<int>(orderFlow.state()) << "expected"
-                   << static_cast<int>(state);
-        return false;
+    if (check.isOk()) {
+        return CheckDecision::Proceed;
     }
-    return true;
+    const QString category = QString::fromLatin1(core::failureCategoryName(check.category));
+    logMessage(_("%1步骤[%2]失败：%3 / %4%5")
+                   .arg(strategy.domain(), stageName,
+                        QString::fromLatin1(core::replyKindName(check.kind)),
+                        category,
+                        check.detail.isEmpty() ? QString() : _("（%1）").arg(check.detail)));
+
+    // 重定向只是"本次响应不算数"，不是失败；最终响应会回到同一个 handler。
+    if (check.isRedirect()) {
+        return CheckDecision::Defer;
+    }
+    if (!check.isRetryable()) {
+        return CheckDecision::Fail;
+    }
+    if (!retryable) {
+        // 提交/确认/整批重查已经把数据写到服务端：超时可能是"请求成功但回包丢了"，
+        // 盲目重发会重复下单，只能终止并提示去官网核对。能否重试由状态机的
+        // Retry 出边决定，不再是调用点传进来的布尔参数。
+        logMessage(_("%1步骤[%2]有副作用，瞬时失败后不自动重试，请到12306核对订单状态")
+                       .arg(strategy.domain(), stageName));
+        return CheckDecision::Fail;
+    }
+    if (!strategy.consumeRetryBudget(context, stageKey)) {
+        logMessage(_("%1步骤[%2]瞬时失败已重试 %3 次，停止本轮流程")
+                       .arg(strategy.domain(), stageName)
+                       .arg(strategy.retryPolicy().maxAttempts));
+        return CheckDecision::Fail;
+    }
+    const int attempt = strategy.currentAttempt(context, stageKey);
+    strategy.scheduleRetry(strategy.retryPolicy().delayMs(attempt), std::move(retryAction));
+    return CheckDecision::Defer;
 }
 
-bool OrderFlowImpl::isCandidateFlow(core::orderflow::CandidateFlowState state) const
+std::optional<core::orderflow::OrderEvent> OrderFlowImpl::handleOrderCheck(
+    const core::ReplyResult &check, const char *stageKey, const QString &stageName)
 {
-    if (candidateFlow.state() != state) {
-        qWarning() << "Ignored candidate callback in state"
-                   << static_cast<int>(candidateFlow.state()) << "expected"
-                   << static_cast<int>(state);
-        return false;
+    const CheckDecision decision = classifyCheckFailure(
+        m_orderStrategy, orderContext, check, stageKey, orderFlow.canRetry(), stageName,
+        [this]() { applyOrderEvent(core::orderflow::OrderEvent::Retry); });
+    switch (decision) {
+    case CheckDecision::Proceed:
+        return std::nullopt;
+    case CheckDecision::Defer:
+        return core::orderflow::OrderEvent::None;
+    case CheckDecision::Fail:
+        return core::orderflow::OrderEvent::Failed;
     }
-    return true;
+    return core::orderflow::OrderEvent::Failed;
+}
+
+std::optional<core::orderflow::CandidateEvent> OrderFlowImpl::handleCandidateCheck(
+    const core::ReplyResult &check, const char *stageKey, const QString &stageName)
+{
+    const CheckDecision decision = classifyCheckFailure(
+        m_candidateStrategy, candidateContext, check, stageKey, candidateFlow.canRetry(),
+        stageName,
+        [this]() { applyCandidateEvent(core::orderflow::CandidateEvent::Retry); });
+    switch (decision) {
+    case CheckDecision::Proceed:
+        return std::nullopt;
+    case CheckDecision::Defer:
+        return core::orderflow::CandidateEvent::None;
+    case CheckDecision::Fail:
+        return core::orderflow::CandidateEvent::Failed;
+    }
+    return core::orderflow::CandidateEvent::Failed;
 }
 
 std::function<void(QNetworkReply *)> OrderFlowImpl::orderReply(std::function<void(QNetworkReply *)> handler)
 {
-    const auto epoch = m_epochs.order();
-    return [this, epoch, handler](QNetworkReply *reply) {
-        if (!m_epochs.isOrderCurrent(epoch)) {
-            // 订单这一轮已停止/已重开：这份回包属于过期流程，丢弃比误推进安全。
-            // 候补流程换代次不会影响这里——两条流程各看各的代次。
-            qInfo() << "drop stale order reply from previous flow";
-            return;
-        }
-        handler(reply);
-    };
+    // 代次与丢弃逻辑都属于订单自己的策略对象；候补换代次不会误伤这里。
+    return m_orderStrategy.wrapReply<QNetworkReply>(std::move(handler));
 }
 
 std::function<void(QNetworkReply *)> OrderFlowImpl::candidateReply(std::function<void(QNetworkReply *)> handler)
 {
-    const auto epoch = m_epochs.candidate();
-    return [this, epoch, handler](QNetworkReply *reply) {
-        if (!m_epochs.isCandidateCurrent(epoch)) {
-            // 候补这一轮已停止/已重开：迟到回包不能推进新一轮候补，
-            // 更不能像以前那样连带把在途订单回包一起作废。
-            qInfo() << "drop stale candidate reply from previous flow";
-            return;
-        }
-        handler(reply);
-    };
-}
-
-void OrderFlowImpl::stopAndDeleteOrderTimer()
-{
-    if (!queryOrderTimer) {
-        return;
-    }
-    queryOrderTimer->stop();
-    delete queryOrderTimer;
-    queryOrderTimer = nullptr;
-}
-
-void OrderFlowImpl::stopAndDeleteCandidateTimer()
-{
-    if (!queryCandidateTimer) {
-        return;
-    }
-    queryCandidateTimer->stop();
-    delete queryCandidateTimer;
-    queryCandidateTimer = nullptr;
+    return m_candidateStrategy.wrapReply<QNetworkReply>(std::move(handler));
 }
 
 void OrderFlowImpl::stopTicketFlows()
@@ -339,15 +380,19 @@ void OrderFlowImpl::stopAll()
     if (candidateFlow.isActive()) {
         applyCandidateEvent(core::orderflow::CandidateEvent::Cancelled);
     }
-    stopAndDeleteOrderTimer();
-    stopAndDeleteCandidateTimer();
+    m_orderStrategy.stopPollTimer();
+    m_candidateStrategy.stopPollTimer();
+    m_orderStrategy.stopRetry();
+    m_candidateStrategy.stopRetry();
     // 取消只把活动状态带到 Cancelled，终态（Succeeded/Failed）不会自己回 Idle，
     // 所以停止任务后统一复位，下一轮抢票从干净状态开始。
     resetFlows();
     // 「取消全部」是唯一会同时作废两条流程在途回包的地方：单条流程的启动
     // 只推进自己的代次，不能靠代次间接取消对方。整个停止在同一次调用里同步
     // 完成，期间没有回包能插进来。
-    m_epochs.stopAll();
+    // 停止全部：依次作废两条流程各自的代次，不再有共享容器。
+    m_orderStrategy.invalidateEpoch();
+    m_candidateStrategy.invalidateEpoch();
 }
 
 void OrderFlowImpl::submitFromQuery(const SubmitTicketDraft &draft, QChar seatType,
@@ -368,10 +413,12 @@ void OrderFlowImpl::submitFromQuery(const SubmitTicketDraft &draft, QChar seatTy
     // 一轮下单开始：身份与令牌放进上下文，后面的动作都从这里取。
     // 只推进订单代次，让上一轮（可能以 Succeeded 结束、没经过 stopAll）的迟到回包
     // 失效；候补流程的在途请求不受影响。
-    m_epochs.beginOrder();
+    m_orderStrategy.beginEpoch();
     orderContext.clear();
     orderContext.sessionId = sessionData.getUamtk();
-    orderContext.token = sessionData.submitTicketInfo.repeatSubmitToken;
+    // 令牌不再从共享 SessionData 取：它是本轮 initDc 回包的产物，写进
+    // orderContext.submitRuntime，下一轮 Begin 的 clear() 会整体作废。
+    orderContext.token.clear();
     // 冻结：提交请求只读这一份，查询结果再回来也改不到它。
     orderContext.submitCommand =
         std::make_shared<const core::orderflow::SubmitCommand>(*command);
@@ -394,7 +441,8 @@ void OrderFlowImpl::handleError()
 
 void OrderFlowImpl::onOrderFlowTerminal(core::orderflow::OrderFlowState state)
 {
-    stopAndDeleteOrderTimer();
+    m_orderStrategy.stopPollTimer();
+    m_orderStrategy.stopRetry();
     // 用户主动取消不是失败，只清理不计数。
     if (state == core::orderflow::OrderFlowFailed) {
         netStatInc(ESUBMITFAILED);
@@ -438,11 +486,9 @@ bool OrderFlowImpl::completeOrderSuccess()
 
 void OrderFlowImpl::onCandidateFlowTerminal(core::orderflow::CandidateFlowState state)
 {
-    stopAndDeleteCandidateTimer();
-    SessionData *sd = &this->sessionData;
-    sd->candidateInfo.diffDateTrain.clear();
-    sd->candidateInfo.submitSecretStr.clear();
-    sd->candidateInfo.allSeatType.clear();
+    m_candidateStrategy.stopPollTimer();
+    m_candidateStrategy.stopRetry();
+    candidateContext.clearCandidate();
     if (state == core::orderflow::CandidateFlowFailed) {
         netStatInc(ECANDIDATEFAILED);
     }
@@ -458,23 +504,20 @@ void OrderFlowImpl::candidateEntry(const struct CandidateDateInfo &dInfo)
         logMessage(_("订单流程进行中，本次查询结果不进入候补"));
         return;
     }
-    // Cancelled → Begin/Resume 在状态机表里是合法边，白名单不能比状态机更严。
-    if (candidateFlow.state() != CandidateFlowIdle &&
-        candidateFlow.state() != CandidateFlowFailed &&
-        candidateFlow.state() != CandidateFlowSucceeded &&
-        candidateFlow.state() != CandidateFlowWaitingDiffDate &&
-        candidateFlow.state() != CandidateFlowCancelled) {
+    // 入口白名单交给状态机自己：转移表里有 Begin 或 Resume 出边的状态才允许进入。
+    // 表增删边时这里自动跟随，不再有一份手工维护的状态列表（WaitingDiffDate
+    // 只有 Begin、四个入口态两条边都有，用「或」正好覆盖）。
+    if (!candidateFlow.canBegin() && !candidateFlow.canResume()) {
         return;
     }
-    SessionData *sd = &this->sessionData;
 
     // 只推进候补代次：上一轮排队查询的迟到回包不能推进本轮；订单代次不动，
     // 在途订单的轮询回包照常受理。这才是两条流程各自一个 generation 的模型。
-    m_epochs.beginCandidate();
+    m_candidateStrategy.beginEpoch();
     // 每次进入候补流程都从干净的上下文开始，避免上一轮的 reserve_no 残留。
     candidateContext.clear();
 
-    if (sd->candidateInfo.diffDateTrain.isEmpty()) {
+    if (candidateContext.candidateInfo.diffDateTrain.isEmpty()) {
         // 只要有一趟车有席别就能候补；第一趟没票不代表整条日期没戏。
         const bool anySeatType = std::any_of(dInfo.train.begin(), dInfo.train.end(),
                                              [](const CandidateTrainInfo &train) {
@@ -486,7 +529,7 @@ void OrderFlowImpl::candidateEntry(const struct CandidateDateInfo &dInfo)
         candidateContext.setValue(flowkeys::kCandidateDate, QVariant::fromValue(dInfo));
         applyCandidateEvent(core::orderflow::CandidateEvent::Begin);
     } else {
-        for (auto &d : sd->candidateInfo.diffDateTrain) {
+        for (auto &d : candidateContext.candidateInfo.diffDateTrain) {
             if (d.date == dInfo.date) {
                 d = dInfo;
             } else {
@@ -518,7 +561,6 @@ bool OrderFlowImpl::completeExistingCandidateSuccess()
 bool OrderFlowImpl::completeCandidateSuccess()
 {
     const QString reserve_no = candidateContext.value<QString>(flowkeys::kReserveNo);
-    SessionData *sd = &this->sessionData;
     QString msg;
     if (config()->paySetting.activePay) {
         msg = _("候补订单提交成功，候补订单号：%1").arg(reserve_no);
@@ -530,9 +572,7 @@ bool OrderFlowImpl::completeCandidateSuccess()
     // htmlHref.lineUpPayConfirm
     // 结束任务
     sendCandidateMail();
-    sd->candidateInfo.diffDateTrain.clear();
-    sd->candidateInfo.submitSecretStr.clear();
-    sd->candidateInfo.allSeatType.clear();
+    candidateContext.clearCandidate();
     events().wxNotifyRequested(msg);
 
     if (config()->candidateSetting.onlyCandidate) {
@@ -556,12 +596,12 @@ bool OrderFlowImpl::completeCandidateSuccess()
 
 const QVector<QChar> &OrderFlowImpl::allSeatTypes() const
 {
-    return sessionData.candidateInfo.allSeatType;
+    return candidateContext.candidateInfo.allSeatType;
 }
 
 void OrderFlowImpl::addCandidateSeatType(QChar code)
 {
-    QVector<QChar> &codes = sessionData.candidateInfo.allSeatType;
+    QVector<QChar> &codes = candidateContext.candidateInfo.allSeatType;
     if (!codes.contains(code)) {
         codes.append(code);
     }

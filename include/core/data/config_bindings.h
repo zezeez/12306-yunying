@@ -30,5 +30,12 @@ const QList<ConfigBinding> &configBindings();
 
 const ConfigBinding *findConfigBinding(const QString &key);
 
+// 把「声明的默认值」归一化成 binding.get() 的表示空间再比较。
+// 有些绑定不是原样存取成员，而是把多个成员拼成一个值（grab_ticket_time 的
+// HH:mm:ss、music_index 的文件名、候选结束分钟的下标）。直接拿 schema 默认值
+// 和 modelValue 比，会把这些键永远判成「改过」而反复落盘。这里用一个临时模型
+// 走一遍 set→get，得到与 getter 同构的默认值；没有 setter 的键（历史布尔）原样返回。
+QVariant normalizedDefaultOf(const ConfigBinding &binding, const QVariant &declaredDefault);
+
 }
 #endif // CORE_DATA_CONFIG_BINDINGS_H

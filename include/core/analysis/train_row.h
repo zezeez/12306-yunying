@@ -60,7 +60,7 @@ struct TrainFilter {
     core::TrainTypeFilter types;
     int startHour = 0;        // 出发时间过滤 [startHour, endHour)
     int endHour = 24;
-    bool showPrice = false;   // uc.showTicketPrice
+    bool showPrice = false;   // MainWindow 的界面显示状态，经控制器注入
     // 以下两个是"抢票中/有流程在跑"的界面瞬时状态。core 用它们决定是否计算
     // 跨天历时、票价、汇总日志这些额外项（抢票中做这些会拖慢抢票）。
     // 它们确实是 UI 策略泄漏进 core 的已知债务：正确做法是 app 侧传一个

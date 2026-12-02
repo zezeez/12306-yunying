@@ -348,21 +348,9 @@ void LoginDialog::onLogin()
     if (verifyInput() == false)
         return;
 
-    QString userName = userNameLe->text().trimmed();
-    QString passwd = passwdLe->text().trimmed();
-    core::ConfigStore setting;
-    bool checked = keepPasswdCB->isChecked();
-    if (checked) {
-        setting.setValue(core::kLoginUsername, userName);
-        if (!passwd.isEmpty()) {
-            // 加密由 ConfigStore 负责（它按绑定表判断哪些键是秘密字段），
-            // 这里传明文，避免"界面加密一次、持久化层再加密一次"。
-            setting.setValue(core::kLoginPasswd, passwd);
-        }
-    } else {
-        setting.remove(core::kLoginPasswd);
-        setting.remove(core::kLoginUsername);
-    }
+    // 凭据已由 verifyInput() 经 ConfigStore 单一入口写入（秘密字段在那里加密）。
+    // "记住密码"只决定 saveToStore() 是否把它们留在磁盘上：这里不能再 remove()，
+    // 否则会在 post() 发布快照前把模型里的凭据清掉，网络层拿到空账号密码。
     m_executor->post([login = m_login]() { login->onLogin(); });
 }
 
@@ -403,9 +391,12 @@ bool LoginDialog::verifyInput()
         return false;
     }
     remindLabel1->setText(tr(""));
-    ConfigData *configData = m_config;
-    configData->setUserLoginName(userName);
-    configData->setUserLoginPaswd(passwd);
+    // 凭据必须经 ConfigStore 单一入口：秘密字段在那里加密，模型同步与快照发布
+    // 也都在同一处完成。未勾选"记住密码"时 saveToStore() 会在整份提交时清掉
+    // 磁盘上的键，但模型里仍保留本次登录要用的明文。
+    core::ConfigStore setting;
+    setting.setValue(core::kLoginUsername, userName);
+    setting.setValue(core::kLoginPasswd, passwd);
     return true;
 }
 

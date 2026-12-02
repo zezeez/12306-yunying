@@ -79,7 +79,7 @@ bool OrderFlowImpl::submitOrderRequest()
     param.put(_("seat_discount_info"), core::Encoded(orderDraft().seatDiscountInfo));
     param.put(_("undefined"), QLatin1String(""));
 
-    //sessionData.submitTicketInfo.repeatSubmitToken = QLatin1String("");
+    //orderContext.submitRuntime.repeatSubmitToken = QLatin1String("");
 
     http().post(url, param, orderReply([this](QNetworkReply *reply) { submitOrderRequestReply(reply); }));
     logMessage(_("正在提交订单..."));
@@ -103,7 +103,7 @@ bool OrderFlowImpl::checkOrderInfo()
     param.put(_("sig"), QLatin1String(""));
     param.put(_("scene"), _("nc_login"));
     param.put(_("_json_att"), QLatin1String(""));
-    param.put(_("REPEAT_SUBMIT_TOKEN"), sd->submitTicketInfo.repeatSubmitToken);
+    param.put(_("REPEAT_SUBMIT_TOKEN"), orderContext.submitRuntime.repeatSubmitToken);
 
     http().post(url, param, orderReply([this](QNetworkReply *reply) { checkOrderInfoReply(reply); }));
     logMessage(_("正在校验订单..."));
@@ -116,7 +116,6 @@ bool OrderFlowImpl::getQueueCount()
 {
     QUrl url(QStringLiteral(GETQUEUECOUNT));
     ReqParam param;
-    SessionData *sd = &this->sessionData;
     // "ddd MMM dd yyyy 00:00:00 GMT+0800 (中国标准时间)"
     QString dateStr = QDate::fromString(orderDraft().date, _("yyyy-MM-dd"))
                           .toString(_("ddd+MMM+dd+yyyy"));
@@ -131,10 +130,10 @@ bool OrderFlowImpl::getQueueCount()
     // 网页这边交给浏览器编码一次，服务端解出来是原始 ypInfoDetail；客户端裸拼接不编码，
     // 于是必须自己补这一次百分号编码，否则服务端拿到的是未解码的 %3D 字面量。
     param.put(_("leftTicket"), core::Encoded(orderDraft().ypDetailInfo.toUtf8().toPercentEncoding()));
-    param.put(_("purpose_codes"), sd->submitTicketInfo.purposeCodes);
-    param.put(_("train_location"), sd->submitTicketInfo.trainLocation);
+    param.put(_("purpose_codes"), orderContext.submitRuntime.purposeCodes);
+    param.put(_("train_location"), orderContext.submitRuntime.trainLocation);
     param.put(_("_json_att"), QLatin1String(""));
-    param.put(_("REPEAT_SUBMIT_TOKEN"), sd->submitTicketInfo.repeatSubmitToken);
+    param.put(_("REPEAT_SUBMIT_TOKEN"), orderContext.submitRuntime.repeatSubmitToken);
 
     http().post(url, param, orderReply([this](QNetworkReply *reply) { getQueueCountReply(reply); }));
     logMessage(_("正在获取实时余票及排队信息..."));
@@ -252,10 +251,10 @@ bool OrderFlowImpl::confirmSingle()
     param.put(_("oldPassengerStr"), core::Encoded(orderDraft().oldPassengerTicketInfo));
     // 网页这个字段始终存在，没有图形验证码时就是空串；缺字段与空值在服务端不是一回事。
     param.put(_("randCode"), QLatin1String(""));
-    param.put(_("purpose_codes"), sd->submitTicketInfo.purposeCodes);
-    param.put(_("key_check_isChange"), sd->submitTicketInfo.keyCheckIsChange);
-    param.put(_("leftTicketStr"), core::Encoded(sd->submitTicketInfo.leftTicketStr.toUtf8().toPercentEncoding()));
-    param.put(_("train_location"), sd->submitTicketInfo.trainLocation);
+    param.put(_("purpose_codes"), orderContext.submitRuntime.purposeCodes);
+    param.put(_("key_check_isChange"), orderContext.submitRuntime.keyCheckIsChange);
+    param.put(_("leftTicketStr"), core::Encoded(orderContext.submitRuntime.leftTicketStr.toUtf8().toPercentEncoding()));
+    param.put(_("train_location"), orderContext.submitRuntime.trainLocation);
     param.put(_("choose_seats"), getCommitSeatStr());
     param.put(_("seatDetailType"), getCommitBedStr());
     param.put(_("is_jy"), _("N"));
@@ -264,7 +263,7 @@ bool OrderFlowImpl::confirmSingle()
     param.put(_("roomType"), _("00"));
     param.put(_("dwAll"), _("N"));
     param.put(_("_json_att"), QLatin1String(""));
-    param.put(_("REPEAT_SUBMIT_TOKEN"), sd->submitTicketInfo.repeatSubmitToken);
+    param.put(_("REPEAT_SUBMIT_TOKEN"), orderContext.submitRuntime.repeatSubmitToken);
 
     http().post(url, param, orderReply([this](QNetworkReply *reply) { confirmSingleReply(reply); }));
     logMessage(_("正在确认订单..."));
@@ -282,10 +281,10 @@ bool OrderFlowImpl::confirmSingleForQueue()
     param.put(_("oldPassengerStr"), core::Encoded(orderDraft().oldPassengerTicketInfo));
     // 网页这个字段始终存在，没有图形验证码时就是空串；缺字段与空值在服务端不是一回事。
     param.put(_("randCode"), QLatin1String(""));
-    param.put(_("purpose_codes"), sd->submitTicketInfo.purposeCodes);
-    param.put(_("key_check_isChange"), sd->submitTicketInfo.keyCheckIsChange);
-    param.put(_("leftTicketStr"), core::Encoded(sd->submitTicketInfo.leftTicketStr.toUtf8().toPercentEncoding()));
-    param.put(_("train_location"), sd->submitTicketInfo.trainLocation);
+    param.put(_("purpose_codes"), orderContext.submitRuntime.purposeCodes);
+    param.put(_("key_check_isChange"), orderContext.submitRuntime.keyCheckIsChange);
+    param.put(_("leftTicketStr"), core::Encoded(orderContext.submitRuntime.leftTicketStr.toUtf8().toPercentEncoding()));
+    param.put(_("train_location"), orderContext.submitRuntime.trainLocation);
     param.put(_("choose_seats"), getCommitSeatStr());
     param.put(_("seatDetailType"), getCommitBedStr());
     param.put(_("is_jy"), _("N"));
@@ -295,7 +294,7 @@ bool OrderFlowImpl::confirmSingleForQueue()
     param.put(_("roomType"), _("00"));
     param.put(_("dwAll"), _("N"));
     param.put(_("_json_att"), QLatin1String(""));
-    param.put(_("REPEAT_SUBMIT_TOKEN"), sd->submitTicketInfo.repeatSubmitToken);
+    param.put(_("REPEAT_SUBMIT_TOKEN"), orderContext.submitRuntime.repeatSubmitToken);
 
     http().post(url, param, orderReply([this](QNetworkReply *reply) { confirmSingleForQueueReply(reply); }));
     logMessage(_("正在确认订单..."));
@@ -306,11 +305,8 @@ bool OrderFlowImpl::confirmSingleForQueue()
 
 bool OrderFlowImpl::startOrderWaitingQueue()
 {
-    if (!queryOrderTimer) {
-        queryOrderTimer = new QTimer;
-        queryOrderTimer->setInterval(1000);
-        QObject::connect(queryOrderTimer, &QTimer::timeout, this, [this]() { displayWaitTime(); });
-        queryOrderTimer->start();
+    if (!m_orderStrategy.hasPollTimer()) {
+        m_orderStrategy.startPollTimer(1000, [this]() { displayWaitTime(); });
         orderWaitTime = 1;
         nextRequestOrderStatusTime = 1;
     }
@@ -319,7 +315,7 @@ bool OrderFlowImpl::startOrderWaitingQueue()
 
 void OrderFlowImpl::displayWaitTime()
 {
-    if (!isOrderFlow(OrderFlowWaitingQueue)) {
+    if (!m_orderStrategy.expect(OrderFlowWaitingQueue, "waitingQueue")) {
         return;
     }
     if (orderWaitTime == nextRequestOrderStatusTime) {
@@ -338,7 +334,7 @@ void OrderFlowImpl::displayWaitTime()
         logMessage(_("12306系统正在处理中，请稍等..."));
         if (orderWaitTime <= 0) {
             // 等到了 0，轮询使命结束；后续由 handleWaitTimeout() 发结果查询。
-            stopAndDeleteOrderTimer();
+            m_orderStrategy.stopPollTimer();
             handleWaitTimeout();
         }
     } else if (orderWaitTime <= 30 * 60) {
@@ -350,19 +346,19 @@ void OrderFlowImpl::displayWaitTime()
 
 void OrderFlowImpl::queryOderWaitTime()
 {
-    if (!isOrderFlow(OrderFlowWaitingQueue)) {
+    if (!m_orderStrategy.expect(OrderFlowWaitingQueue, "waitingQueue")) {
         return;
     }
     QUrl url(_(QUERYORDERWAITTIME"?random=%1&tourFlag=dc&_json_att=&REPEAT_SUBMIT_TOKEN=%2")
                  .arg(QDateTime::currentMSecsSinceEpoch()/1000)
-                 .arg(sessionData.submitTicketInfo.repeatSubmitToken));
+                 .arg(orderContext.submitRuntime.repeatSubmitToken));
     http().get(url, orderReply([this](QNetworkReply *reply) { queryOderWaitTimeReply(reply); }));
     qDebug() << __FUNCTION__;
 }
 
 void OrderFlowImpl::handleWaitTimeout()
 {
-    if (!isOrderFlow(OrderFlowWaitingQueue)) {
+    if (!m_orderStrategy.expect(OrderFlowWaitingQueue, "waitingQueue")) {
         return;
     }
 
@@ -422,9 +418,19 @@ bool OrderFlowImpl::chechFace()
     }
     QUrl url(_(CHECHFACE));
     ReqParam param;
-    SessionData *sd = &this->sessionData;
-    sd->candidateInfo.diffDateTrain.append(dInfo);
-    sd->candidateInfo.submitSecretStr = secretList;
+    // 这条请求可能因瞬时错误重发：同一日期只保留一份，避免重试把候选日期叠成多份。
+    bool replaced = false;
+    for (CandidateDateInfo &existing : candidateContext.candidateInfo.diffDateTrain) {
+        if (existing.date == dInfo.date) {
+            existing = dInfo;
+            replaced = true;
+            break;
+        }
+    }
+    if (!replaced) {
+        candidateContext.candidateInfo.diffDateTrain.append(dInfo);
+    }
+    candidateContext.candidateInfo.submitSecretStr = secretList;
     param.put(_("secretList"), core::Encoded(secretList));
     param.put(_("_json_att"), QLatin1String(""));
     qDebug() << __FUNCTION__ << _("请求参数：") << param.keys();
@@ -441,7 +447,7 @@ bool OrderFlowImpl::submitCandidateOrderRequest()
     QUrl url(_(SUBMITCANDIDATEORDERQUEST));
     ReqParam param;
 
-    param.put(_("secretList"), core::Encoded(sessionData.candidateInfo.submitSecretStr));
+    param.put(_("secretList"), core::Encoded(candidateContext.candidateInfo.submitSecretStr));
     param.put(_("_json_att"), QLatin1String(""));
     http().post(url, param, candidateReply([this](QNetworkReply *reply) { submitCandidateOrderRequestReply(reply); }));
     return true;
@@ -482,7 +488,7 @@ QString OrderFlowImpl::generateCandidateTicketInfo()
     QString secretList;
     QString tmp, passType;
 
-    sd->candidateInfo.passengers.clear();
+    candidateContext.candidateInfo.passengers.clear();
     for (i = 0; i < selectedPassengerList.size(); i++) {
         // 票类型#姓名#证件类型#证件号#EncStr#0;
         for (k = 0; k < sd->passenger.size(); k++) {
@@ -507,7 +513,7 @@ QString OrderFlowImpl::generateCandidateTicketInfo()
         }
         secretList.append(tmp.toUtf8().toPercentEncoding());
         tmp.clear();
-        sd->candidateInfo.passengers.append(sd->passenger[k].passName);
+        candidateContext.candidateInfo.passengers.append(sd->passenger[k].passName);
     }
     return secretList;
 }
@@ -516,7 +522,6 @@ bool OrderFlowImpl::confirmHB()
 {
     QUrl url(_(CONFIRMHB));
     ReqParam param;
-    SessionData *sd = &this->sessionData;
 
     param.put(_("passengerInfo"), core::Encoded(generateCandidateTicketInfo()));
     param.put(_("jzParam"), QLatin1String(""));
@@ -542,15 +547,15 @@ bool OrderFlowImpl::confirmHB()
     QSet<QChar> seatCode;
     int totalTrain = 0;
     int totalSeat = 0;
-    for (i = 0; i < sd->candidateInfo.diffDateTrain.size(); i++) {
-        struct CandidateDateInfo &trainDate = sd->candidateInfo.diffDateTrain[i];
+    for (i = 0; i < candidateContext.candidateInfo.diffDateTrain.size(); i++) {
+        struct CandidateDateInfo &trainDate = candidateContext.candidateInfo.diffDateTrain[i];
         dispDate += trainDate.date + ',';
     }
     if (!dispDate.isEmpty()) {
         dispDate.truncate(dispDate.size() - 1);
     }
-    if (!sd->candidateInfo.diffDateTrain.isEmpty()) {
-        struct CandidateDateInfo &trainDate = sd->candidateInfo.diffDateTrain[0];
+    if (!candidateContext.candidateInfo.diffDateTrain.isEmpty()) {
+        struct CandidateDateInfo &trainDate = candidateContext.candidateInfo.diffDateTrain[0];
         for (j = 0; j < trainDate.train.size(); j++) {
             if (j < 5) {
                 dispTrain += trainDate.train[j].trainCode + ',';
@@ -582,8 +587,8 @@ bool OrderFlowImpl::confirmHB()
                         .arg(dispSeat)
                         .arg(totalSeat));
 
-    for (i = 0; i < sd->candidateInfo.diffDateTrain.size(); i++) {
-        struct CandidateDateInfo &trainDate = sd->candidateInfo.diffDateTrain[i];
+    for (i = 0; i < candidateContext.candidateInfo.diffDateTrain.size(); i++) {
+        struct CandidateDateInfo &trainDate = candidateContext.candidateInfo.diffDateTrain[i];
         for (j = 0; j < trainDate.train.size(); j++) {
             for (k = 0; k < trainDate.train[j].seatType.size(); k++) {
                 // 第0个是前面已经提交过的
@@ -606,9 +611,9 @@ bool OrderFlowImpl::confirmHB()
         }
     }
 
-    if (!sd->candidateInfo.diffDateTrain.isEmpty() &&
-        !sd->candidateInfo.diffDateTrain[0].train.isEmpty()) {
-        seatType.append(sd->candidateInfo.diffDateTrain[0].train[0].seatType);
+    if (!candidateContext.candidateInfo.diffDateTrain.isEmpty() &&
+        !candidateContext.candidateInfo.diffDateTrain[0].train.isEmpty()) {
+        seatType.append(candidateContext.candidateInfo.diffDateTrain[0].train[0].seatType);
     }
     if (config()->candidateSetting.acceptNewTrain) {
         std::sort(v.begin(), v.end());

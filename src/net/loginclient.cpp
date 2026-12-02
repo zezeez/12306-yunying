@@ -44,7 +44,8 @@ void LoginClient::initLoginCookie()
 
 void LoginClient::initLoginCookieReply(QNetworkReply *reply)
 {
-    if (http().checkReplyOk(reply) < 0)
+    const core::ReplyResult replyCheck = http().checkReplyOk(reply);
+    if (!replyCheck.isOk())
         return;
 }
 
@@ -61,7 +62,9 @@ void LoginClient::getLoginConfReply(QNetworkReply *reply)
     LoginConf &lconf = LoginConf::instance();
     QVariantMap response;
 
-    if (http().replyIsOk(reply, response) < 0 )
+    const core::ReplyResult replyCheck = http().replyIsOk(reply, response);
+
+    if (!replyCheck.isOk())
         return;
 
     QVariantMap dataMap = response[_("data")].toMap();
@@ -147,7 +150,8 @@ void LoginClient::onLoginUamReply(QNetworkReply *reply)
     ReqParam param;
     QString encode_passwd;
     const AppConfig::ConfigSnapshot cfg = AppConfig::instance().snapshot();
-    if (http().replyIsOk(reply, varMap) < 0)
+    const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
+    if (!replyCheck.isOk())
         return;
     int result_code = varMap[_("result_code")].toInt();
     if (result_code)
@@ -191,7 +195,9 @@ void LoginClient::isUamLoginReply(QNetworkReply *reply)
 {
     QVariantMap response;
 
-    if (http().replyIsOk(reply, response) < 0)
+    const core::ReplyResult replyCheck = http().replyIsOk(reply, response);
+
+    if (!replyCheck.isOk())
         return;
 
     int result_code = response[_("result_code")].toInt();
@@ -238,7 +244,9 @@ void LoginClient::loginForUamReply(QNetworkReply *reply)
 {
     QVariantMap response;
 
-    if (http().replyIsOk(reply, response) < 0)
+    const core::ReplyResult replyCheck = http().replyIsOk(reply, response);
+
+    if (!replyCheck.isOk())
         return;
 
     QString message = QStringLiteral("您的密码很久没有修改了，为降低安全风险，请您<a href=") + BASEURL + PUBLICNAME +
@@ -291,7 +299,9 @@ void LoginClient::loginForLocationPasscodeReply(QNetworkReply *reply)
 {
     QVariantMap response;
 
-    if (http().replyIsOk(reply, response) < 0)
+    const core::ReplyResult replyCheck = http().replyIsOk(reply, response);
+
+    if (!replyCheck.isOk())
         return;
 
     QVariantMap data = response[_("data")].toMap();
@@ -340,7 +350,8 @@ void LoginClient::logout()
 
 void LoginClient::logoutReply(QNetworkReply *reply)
 {
-    if (http().checkReplyOk(reply) < 0)
+    const core::ReplyResult replyCheck = http().checkReplyOk(reply);
+    if (!replyCheck.isOk())
         return;
     emit logoutSucceeded();
 }
@@ -358,7 +369,8 @@ void LoginClient::createQrCode()
 void LoginClient::createQrCodeReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
-    if (http().replyIsOk(reply, varMap) < 0) {
+    const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
+    if (!replyCheck.isOk()) {
         enum QNetworkReply::NetworkError errorNo = reply->error();
 
         if (errorNo != QNetworkReply::NoError) {
@@ -404,7 +416,8 @@ void LoginClient::checkQrCode(const QString &uuid)
 void LoginClient::checkQrCodeReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
-    if (http().replyIsOk(reply, varMap) < 0)
+    const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
+    if (!replyCheck.isOk())
         return;
 
     int result_code = varMap[_("result_code")].toInt();
@@ -424,7 +437,8 @@ void LoginClient::sendSmsRequest(const QString &idCardNumTail)
 void LoginClient::sendSmsRequestReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
-    if (http().replyIsOk(reply, varMap) < 0)
+    const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
+    if (!replyCheck.isOk())
         return;
     QString message;
     int result_code = varMap[_("result_code")].toInt();
@@ -453,7 +467,8 @@ void LoginClient::passportUamtk()
 void LoginClient::passportUamtkReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
-    if (http().replyIsOk(reply, varMap) < 0)
+    const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
+    if (!replyCheck.isOk())
         return;
     //qDebug() << varMap;
     QString message = varMap[_("result_message")].toString();
@@ -479,7 +494,8 @@ void LoginClient::passportUamtkClient(const QString &apptk)
 void LoginClient::passportUamtkClientReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
-    if (http().replyIsOk(reply, varMap) < 0)
+    const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
+    if (!replyCheck.isOk())
         return;
     //qDebug() << varMap;
     QString message = varMap[_("result_message")].toString();
@@ -507,7 +523,8 @@ void LoginClient::initMy12306Api()
 void LoginClient::initMy12306ApiReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
-    if (http().replyIsOk(reply, varMap) < 0) {
+    const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
+    if (!replyCheck.isOk()) {
         QByteArray b = varMap[_("data")].toByteArray();
         if (!b.isEmpty()) {
             QString s = QString::fromUtf8(b);

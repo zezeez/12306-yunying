@@ -49,22 +49,27 @@ enum SHOWTRAINTYPE {
     EOTRAIN
 };
 
+// 刷票的「轮询节奏」策略，与「按时刻触发」的 grab_fixed_time 完全无关。
+// 数值即落盘格式，不能重排：4 是历史值 EFIXEDTIME（旧名字同时被误读成
+// “按时刻抢票”，因此改名），5 是自定义秒数。
 enum GRABTICKETMODEE {
-    ESHORTINTERVAL,
-    ELONGINTERVAL,
-    ESHORTANDLONG,
-    ERANDOM,
-    EFIXEDTIME,
-    ECUSTOM
+    ESHORTINTERVAL = 0,
+    ELONGINTERVAL = 1,   // 历史值，已下线；仅用于旧配置兼容
+    ESHORTANDLONG = 2,   // 历史值，已下线；仅用于旧配置兼容
+    ERANDOM = 3,
+    EFASTINTERVAL = 4,   // 1 秒轮询；连续 15 次后本轮回落到默认间隔，不改配置
+    ECUSTOM = 5
 };
 
 struct UserConfig {
     QString staFromName;
     QString staToName;
+    // 三字码由站名 + 站点目录推导，属于运行期派生状态；经 ConfigData::setStationCodes()
+    // 写入，没有配置键也不落盘。
     QString staFromCode;
     QString staToCode;
     QString tourDate;
-    bool showTicketPrice = false;
+    // 余票/票价显示是界面状态，不属于配置模型：由 MainWindow 持有并注入控制器。
 };
 
 #define MAX_ALPHA_NUM 26
@@ -86,34 +91,10 @@ struct UserLoginInfo {
     bool keepPasswd = false;
 };
 
-struct SubmitTicketInfo {
-    QString trainCode;
-    QString trainNo;
-    QString secretStr;
-    QString ypDetailInfo;
-    QString date;
-    QString startSTationName;
-    QString fromStationName;
-    QString fromStationCode;
-    QString toStationName;
-    QString toStationCode;
-    QString endStationName;
-    QString fromTime;
-    QString toTime;
-    QString travelTime;
-    QVector<QPair<QString, QChar>> submitSeatType;
-    bool isAsync = false;
-    bool submitSuccess = false;
-    QString passengerTicketInfo;
-    QString oldPassengerTicketInfo;
-    QString repeatSubmitToken;
-    QString leftTicketStr;
-    QString purposeCodes;
-    QString trainLocation;
-    QString keyCheckIsChange;
-    QString bedLevelInfo;
-    QString seatDiscountInfo;
-};
+// SubmitTicketInfo 已删除：它的"草稿"部分由 core/domain/submit_draft.h 的
+// SubmitTicketDraft 承载并冻结进 SubmitCommand，"运行期令牌"部分由
+// core/orderflow/submit_command.h 的 SubmitRuntime 承载，二者都归流程上下文所有。
+// 不要再引入一份同时被订单/候补/支付/查票读写的提交结构。
 
 struct SeatTypePrioSetting {
     bool strictSeatTypePrio = false;

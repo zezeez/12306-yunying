@@ -133,9 +133,10 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetEvents *events, core::
     m_selection = new SelectionPanel(m_executor, m_queryService, m_orderFlow, m_config, this, this);
     m_table = new app::TrainTableController(m_selection, m_config, this);
     m_table->setShowTypesProvider([this]() {
-        return settingDialog != nullptr ? settingDialog->trainTypeShowVec : QVector<bool>();
+        return settingDialog != nullptr ? settingDialog->visibleTrainTypes() : QVector<bool>();
     });
     m_table->setGrabActiveChecker([this]() { return m_grab != nullptr && m_grab->isGrabbing(); });
+    m_table->setShowPriceProvider([this]() { return m_showTicketPrice; });
     connect(m_table, &app::TrainTableController::logMessage, this, &MainWindow::formatOutput);
     m_stopStations = new app::StopStationFlow(m_executor, m_queryService, m_config, m_table, this, this);
     connect(m_table, &app::TrainTableController::stopStationRequested,
@@ -146,12 +147,18 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetEvents *events, core::
     vLayout->addLayout(hLayout2);
 
     // 查询结果分派器：解析/分析/提交草稿都在这里，窗口只接收“该渲染什么”。
-    m_presenter = new app::QueryPresenter(m_executor, m_queryService, m_orderFlow, m_config, m_selection->selection(),
-                                          m_selection->trainNoDialog(), m_selection->seatDialog(), this);
+    m_presenter = new app::QueryPresenter(m_executor, m_queryService, m_orderFlow, m_config, m_selection->selection(), this);
     m_presenter->setGrabStateChecker([this]() { return m_grab != nullptr && m_grab->isGrabbing(); });
     m_presenter->setGrabStopRequest([this]() { if (m_grab != nullptr) { m_grab->toggle(); } });
     m_presenter->setContextBuilder([this]() { return buildSelectionContext(); });
     m_presenter->setTrainAutoAddFilter([this](const QString &startTime) { return m_table->canAddNewTrain(startTime); });
+    // 控件读写留在 SelectionPanel：presenter 只拿到这四个窄回调。
+    m_presenter->setTrainExistsChecker([this](const QString &desc) { return m_selection->hasTrain(desc); });
+    m_presenter->setTrainAutoAdder([this](const QString &desc, const QString &no, const QString &label) {
+        m_selection->autoAddTrain(desc, no, label);
+    });
+    m_presenter->setSeatChoiceReader([this](QChar seatType) { return m_selection->seatChoice(seatType); });
+    m_presenter->setTrainNoMapReader([this]() { return m_selection->trainNoMap(); });
     connect(m_presenter, &app::QueryPresenter::logMessage, this, &MainWindow::formatOutput);
     connect(m_presenter, &app::QueryPresenter::clearRowsRequested, this, [this]() {
         m_table->clearRows();
@@ -202,7 +209,8 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetEvents *events, core::
 
     // 抢票状态机与界面解耦：控制器只发信号，按钮文案/面板禁用/进度条都在这里接线。
     m_grab = new app::GrabController(m_executor, m_loginService, m_orderFlow, m_config,
-                                     m_selection->selection(), settingDialog, this, this);
+                                     m_selection->selection(), this, this);
+    m_grab->setShowPriceProvider([this]() { return m_showTicketPrice; });
     connect(grabTicketPb, &QPushButton::clicked, m_grab, &app::GrabController::toggle);
     connect(m_grab, &app::GrabController::grabStateChanged, this, [this](bool active) {
         grabTicketPb->setText(active ? tr("停止") : tr("开始"));
@@ -485,7 +493,7 @@ bool MainWindow::hasStationNameCompleter()
 
 void MainWindow::queryTicket()
 {
-    UserConfig &uc = (*m_config).getUserConfig();
+    const UserConfig &uc = (*m_config).getUserConfig();
 
     if (uc.staFromCode.isEmpty()) {
         formatOutput(_("请先填写出发站！"));
@@ -512,11 +520,12 @@ bool MainWindow::isTicketFlowBusy() const
 
 void MainWindow::switchTicketShowType()
 {
-    UserConfig &uc = (*m_config).getUserConfig();
-    uc.showTicketPrice = !uc.showTicketPrice;
-    m_query->setShowPriceLabel(uc.showTicketPrice);
+    // 显示模式不进配置模型：没有键的"配置"既不会被 saveToStore 持久化，
+    // 又会让快照携带界面状态，是双份真相。这里只改窗口自己的状态。
+    m_showTicketPrice = !m_showTicketPrice;
+    m_query->setShowPriceLabel(m_showTicketPrice);
     if (m_table != nullptr) {
-        m_table->applyShowType(uc.showTicketPrice);
+        m_table->applyShowType(m_showTicketPrice);
     }
 }
 

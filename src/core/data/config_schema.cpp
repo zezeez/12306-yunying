@@ -4,6 +4,8 @@
 #include "core/domain/data_types.h"
 #include "core/domain/literals.h"
 
+#include <QDateTime>
+
 namespace core {
 
 const QList<ConfigField> &configFields()
@@ -98,6 +100,21 @@ const ConfigField *findConfigField(const QString &key)
         }
     }
     return nullptr;
+}
+
+QVariant effectiveDefaultValue(const ConfigField &field)
+{
+    if (field.defaultValue.isValid()) {
+        return field.defaultValue;
+    }
+    // 目前只有两个候补额外日期是动态默认（当天）。集中在这里计算，
+    // 不让 value()/saveToStore()/remove() 各自拼一份 "yyyy-MM-dd"。
+    const QString key = QLatin1String(field.key);
+    if (key == QLatin1String(kCandidateSettingExtraDate) ||
+        key == QLatin1String(kCandidateSettingExtraDate2)) {
+        return QVariant(QDateTime::currentDateTime().toString(_("yyyy-MM-dd")));
+    }
+    return QVariant();
 }
 
 QString configTypeName(ConfigValueType type)

@@ -2,6 +2,7 @@
 
 #include "core/orderflow/candidate_reply.h"
 #include "core/orderflow/flow_epoch.h"
+#include "core/orderflow/flow_strategy.h"
 #include "core/orderflow/orderflow.h"
 #include "core/orderflow/submit_command.h"
 
@@ -35,6 +36,17 @@ private slots:
     void candidateStartKeepsOrderRepliesValid();
     void candidateStartDropsOwnStaleReplies();
     void stopAllInvalidatesBothEpochs();
+    void stateMachineDerivesEntryAndRetryEdges();
+    void strategyOwnsRetryBudget();
+    void strategyExpectReadsStateMachine();
+    void strategyDropsStaleReplies();
+    void retryDelayGrowsAndCaps();
+    void orderRetryKeepsCurrentState();
+    void candidateRetryKeepsCurrentState();
+    void submitAndConfirmHaveNoRetryEdge();
+    void flowContextOwnsPerRoundScratch();
+    void flowContextClearReplacesSubmitRuntimeButKeepsCandidate();
+    void submitRuntimeRequiresCompleteTokens();
 };
 
 // 候补跨日期查询：某个日期没有任何候补车次时服务端仍返回 status=true，只是
@@ -449,61 +461,273 @@ void OrderFlowTest::flowContextClearsSubmitCommand()
     QCOMPARE(ctx.sessionId, QStringLiteral("s-1"));
 }
 
-// 两条流程各持一个 generation：订单启动只推进订单代次，候补启动只推进候补代次。
+// 每条流程各持一个 FlowEpoch 实例：订单启动不推进候补的代次。
 void OrderFlowTest::flowEpochsAreIndependent()
 {
-    core::orderflow::FlowEpochs epochs;
-    const auto order0 = epochs.order();
-    const auto candidate0 = epochs.candidate();
+    core::orderflow::FlowEpoch orderEpoch;
+    core::orderflow::FlowEpoch candidateEpoch;
+    const auto order0 = orderEpoch.value();
+    const auto candidate0 = candidateEpoch.value();
 
-    const auto order1 = epochs.beginOrder();
+    const auto order1 = orderEpoch.begin();
     QVERIFY(order1 != order0);
-    QCOMPARE(epochs.candidate(), candidate0);
-    QVERIFY(epochs.isOrderCurrent(order1));
-    QVERIFY(!epochs.isOrderCurrent(order0));
+    QCOMPARE(candidateEpoch.value(), candidate0);
+    QVERIFY(orderEpoch.isCurrent(order1));
+    QVERIFY(!orderEpoch.isCurrent(order0));
 
-    const auto candidate1 = epochs.beginCandidate();
+    const auto candidate1 = candidateEpoch.begin();
     QVERIFY(candidate1 != candidate0);
-    QCOMPARE(epochs.order(), order1);
-    QVERIFY(epochs.isCandidateCurrent(candidate1));
-    QVERIFY(!epochs.isCandidateCurrent(candidate0));
+    QCOMPARE(orderEpoch.value(), order1);
+    QVERIFY(candidateEpoch.isCurrent(candidate1));
+    QVERIFY(!candidateEpoch.isCurrent(candidate0));
 }
 
 // 复现已知项 3.5 的失效场景：订单在途轮询回包已捕获代次，此时迟到的查询结果
 // 触发候选入口（推进候补代次）。订单回包必须仍然有效，不能被误判为过期。
 void OrderFlowTest::candidateStartKeepsOrderRepliesValid()
 {
-    core::orderflow::FlowEpochs epochs;
-    // 订单流程启动，WaitingConfirm 的轮询回包在发出时捕获订单代次。
-    const auto inFlightOrder = epochs.beginOrder();
-    // 迟到的查询结果进入候补流程，只推进候补代次。
-    epochs.beginCandidate();
-    QVERIFY(epochs.isOrderCurrent(inFlightOrder));
+    core::orderflow::FlowEpoch orderEpoch;
+    core::orderflow::FlowEpoch candidateEpoch;
+    const auto inFlightOrder = orderEpoch.begin();
+    candidateEpoch.begin();
+    QVERIFY(orderEpoch.isCurrent(inFlightOrder));
 }
 
 // 候补换代次仍要作废候补自己的迟到回包，否则上一轮排队查询会推进本轮状态机。
 void OrderFlowTest::candidateStartDropsOwnStaleReplies()
 {
-    core::orderflow::FlowEpochs epochs;
-    const auto staleCandidate = epochs.beginCandidate();
-    epochs.beginCandidate();
-    QVERIFY(!epochs.isCandidateCurrent(staleCandidate));
-    QVERIFY(epochs.isCandidateCurrent(epochs.candidate()));
+    core::orderflow::FlowEpoch candidateEpoch;
+    const auto staleCandidate = candidateEpoch.begin();
+    candidateEpoch.begin();
+    QVERIFY(!candidateEpoch.isCurrent(staleCandidate));
+    QVERIFY(candidateEpoch.isCurrent(candidateEpoch.value()));
 }
 
 // 「取消全部」是唯一同时作废两条流程在途回包的显式动作。
 void OrderFlowTest::stopAllInvalidatesBothEpochs()
 {
-    core::orderflow::FlowEpochs epochs;
-    const auto order = epochs.beginOrder();
-    const auto candidate = epochs.beginCandidate();
+    core::orderflow::FlowEpoch orderEpoch;
+    core::orderflow::FlowEpoch candidateEpoch;
+    const auto order = orderEpoch.begin();
+    const auto candidate = candidateEpoch.begin();
 
-    epochs.stopAll();
-    QVERIFY(!epochs.isOrderCurrent(order));
-    QVERIFY(!epochs.isCandidateCurrent(candidate));
-    // 换代次之后当前值仍然自洽，新一轮请求可以正常捕获。
-    QVERIFY(epochs.isOrderCurrent(epochs.order()));
-    QVERIFY(epochs.isCandidateCurrent(epochs.candidate()));
+    orderEpoch.invalidate();
+    candidateEpoch.invalidate();
+    QVERIFY(!orderEpoch.isCurrent(order));
+    QVERIFY(!candidateEpoch.isCurrent(candidate));
+    QVERIFY(orderEpoch.isCurrent(orderEpoch.value()));
+    QVERIFY(candidateEpoch.isCurrent(candidateEpoch.value()));
+}
+
+// 入口与重试能力由状态机转移表推导，调用方不再维护白名单。
+void OrderFlowTest::stateMachineDerivesEntryAndRetryEdges()
+{
+    using namespace core::orderflow;
+    FlowContext ctx;
+    OrderFlow order;
+    QVERIFY(order.canBegin());
+    QVERIFY(!order.canRetry());
+    order.dispatch(OrderEvent::Begin, ctx);
+    QCOMPARE(order.state(), OrderFlowCheckingUser);
+    QVERIFY(!order.canBegin());
+    QVERIFY(order.canRetry());
+
+    CandidateFlow candidate;
+    QVERIFY(candidate.canBegin());
+    QVERIFY(candidate.canResume());
+    QVERIFY(!candidate.canRetry());
+    candidate.dispatch(CandidateEvent::Begin, ctx);
+    QCOMPARE(candidate.state(), CandidateFlowCheckingFace);
+    QVERIFY(!candidate.canBegin());
+    QVERIFY(!candidate.canResume());
+    QVERIFY(candidate.canRetry());
+}
+
+// 重试预算与退避参数属于策略对象，两条流程可以各自配置、互不影响。
+void OrderFlowTest::strategyOwnsRetryBudget()
+{
+    using namespace core::orderflow;
+    FlowStrategy order(QStringLiteral("order"));
+    FlowStrategy candidate(QStringLiteral("candidate"));
+    FlowContext orderCtx;
+    FlowContext candidateCtx;
+
+    QVERIFY(order.consumeRetryBudget(orderCtx, "step"));
+    QVERIFY(order.consumeRetryBudget(orderCtx, "step"));
+    QCOMPARE(order.currentAttempt(orderCtx, "step"), 2);
+    QCOMPARE(candidate.currentAttempt(candidateCtx, "step"), 0);
+    QVERIFY(order.consumeRetryBudget(orderCtx, "step"));
+    QVERIFY(!order.consumeRetryBudget(orderCtx, "step"));
+    QVERIFY(candidate.consumeRetryBudget(candidateCtx, "step"));
+
+    candidate.retryPolicy().maxAttempts = 1;
+    FlowContext fresh;
+    QVERIFY(candidate.consumeRetryBudget(fresh, "x"));
+    QVERIFY(!candidate.consumeRetryBudget(fresh, "x"));
+
+    RetryPolicy custom;
+    custom.baseDelayMs = 100;
+    custom.maxDelayMs = 500;
+    QCOMPARE(custom.delayMs(1), 100);
+    QCOMPARE(custom.delayMs(2), 200);
+    QCOMPARE(custom.delayMs(10), 500);
+}
+
+// 回包守卫从注入的状态机读取实际状态，而不是调用方传进来的布尔。
+void OrderFlowTest::strategyExpectReadsStateMachine()
+{
+    using namespace core::orderflow;
+    FlowStrategy strategy(QStringLiteral("order"));
+    OrderFlow flow;
+    FlowContext ctx;
+    strategy.setStateProvider([&flow]() { return static_cast<int>(flow.state()); });
+
+    QVERIFY(strategy.expect(OrderFlowIdle, "idle"));
+    flow.dispatch(OrderEvent::Begin, ctx);
+    QVERIFY(strategy.expect(OrderFlowCheckingUser, "checkUser"));
+    QVERIFY(!strategy.expect(OrderFlowIdle, "idle"));
+}
+
+// 回包包装捕获策略对象自己的代次，换代次后旧回包被丢弃。
+void OrderFlowTest::strategyDropsStaleReplies()
+{
+    using namespace core::orderflow;
+    FlowStrategy strategy(QStringLiteral("order"));
+    int calls = 0;
+    auto handler = strategy.wrapReply<int>([&calls](int *value) { calls += *value; });
+    int one = 1;
+    int ten = 10;
+    handler(&one);
+    QCOMPARE(calls, 1);
+    strategy.beginEpoch();
+    handler(&ten);
+    QCOMPARE(calls, 1);
+}
+
+void OrderFlowTest::retryDelayGrowsAndCaps()
+{
+    using namespace core::orderflow;
+    QCOMPARE(flowretry::delayMs(1), flowretry::kBaseDelayMs);
+    QCOMPARE(flowretry::delayMs(2), flowretry::kBaseDelayMs * 2);
+    QCOMPARE(flowretry::delayMs(3), flowretry::kBaseDelayMs * 4);
+    QCOMPARE(flowretry::delayMs(100), flowretry::kMaxDelayMs);
+}
+
+// 瞬时失败的重试必须留在原步骤：状态不变，动作每次都重新发该步请求。
+void OrderFlowTest::orderRetryKeepsCurrentState()
+{
+    using namespace core::orderflow;
+    OrderFlow flow;
+    FlowContext ctx;
+    int attempts = 0;
+    QVERIFY(flow.setAction(OrderFlowCheckingUser, OrderEvent::Retry, OrderFlowCheckingUser,
+                           [&attempts](FlowContext &) { ++attempts; return true; }));
+    QCOMPARE(flow.dispatch(OrderEvent::Begin, ctx), DispatchResult::Accepted);
+
+    for (int i = 1; i <= 3; ++i) {
+        QCOMPARE(flow.dispatch(OrderEvent::Retry, ctx), DispatchResult::Accepted);
+        QCOMPARE(flow.state(), OrderFlowCheckingUser);
+        QCOMPARE(attempts, i);
+    }
+}
+
+void OrderFlowTest::candidateRetryKeepsCurrentState()
+{
+    using namespace core::orderflow;
+    CandidateFlow flow;
+    FlowContext ctx;
+    int attempts = 0;
+    QVERIFY(flow.setAction(CandidateFlowCheckingQueue, CandidateEvent::Retry,
+                           CandidateFlowCheckingQueue,
+                           [&attempts](FlowContext &) { ++attempts; return true; }));
+    QCOMPARE(flow.dispatch(CandidateEvent::Begin, ctx), DispatchResult::Accepted);
+    QCOMPARE(flow.dispatch(CandidateEvent::Succeeded, ctx), DispatchResult::Accepted);
+    QCOMPARE(flow.dispatch(CandidateEvent::Succeeded, ctx), DispatchResult::Accepted);
+    QCOMPARE(flow.dispatch(CandidateEvent::Succeeded, ctx), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), CandidateFlowCheckingQueue);
+
+    QCOMPARE(flow.dispatch(CandidateEvent::Retry, ctx), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), CandidateFlowCheckingQueue);
+    QCOMPARE(attempts, 1);
+}
+
+// 提交/确认已经写了服务端状态，超时重发可能重复下单：状态机根本不提供 Retry 边。
+void OrderFlowTest::submitAndConfirmHaveNoRetryEdge()
+{
+    using namespace core::orderflow;
+    OrderFlow flow;
+    FlowContext ctx;
+    QCOMPARE(flow.dispatch(OrderEvent::Begin, ctx), DispatchResult::Accepted);
+    QCOMPARE(flow.dispatch(OrderEvent::Succeeded, ctx), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), OrderFlowSubmitting);
+
+    QCOMPARE(flow.dispatch(OrderEvent::Retry, ctx), DispatchResult::Rejected);
+    QCOMPARE(flow.state(), OrderFlowSubmitting);
+
+    QCOMPARE(flow.dispatch(OrderEvent::Succeeded, ctx), DispatchResult::Accepted);
+    QCOMPARE(flow.dispatch(OrderEvent::Succeeded, ctx), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), OrderFlowCheckingOrder);
+    QCOMPARE(flow.dispatch(OrderEvent::ReadyToConfirm, ctx), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), OrderFlowConfirming);
+    QCOMPARE(flow.dispatch(OrderEvent::Retry, ctx), DispatchResult::Rejected);
+    QCOMPARE(flow.state(), OrderFlowConfirming);
+}
+
+// 每轮流程的暂存数据必须归 FlowContext，而不是跨流程共享的 SessionData：
+// 订单 token 与候补累积数据分别放在各自上下文，互不覆盖。
+void OrderFlowTest::flowContextOwnsPerRoundScratch()
+{
+    using namespace core::orderflow;
+    FlowContext order;
+    FlowContext candidate;
+
+    order.submitRuntime.repeatSubmitToken = QStringLiteral("order-token");
+    order.submitRuntime.purposeCodes = QStringLiteral("ADULT");
+    candidate.candidateInfo.diffDateTrain.append(CandidateDateInfo{});
+
+    QCOMPARE(order.submitRuntime.repeatSubmitToken, QStringLiteral("order-token"));
+    QVERIFY(candidate.submitRuntime.repeatSubmitToken.isEmpty());
+    QCOMPARE(candidate.candidateInfo.diffDateTrain.size(), 1);
+    QVERIFY(order.candidateInfo.diffDateTrain.isEmpty());
+}
+
+// clear() 是订单 Begin 的整体替换：token 与提交命令一起作废；
+// 但候补的 diffDateTrain 跨多次 candidateEntry 累积，clear() 不能动它——
+// candidateEntry() 正是在 clear() 之后读它决定 Begin / Resume。
+void OrderFlowTest::flowContextClearReplacesSubmitRuntimeButKeepsCandidate()
+{
+    using namespace core::orderflow;
+    FlowContext ctx;
+    ctx.submitRuntime.repeatSubmitToken = QStringLiteral("stale");
+    ctx.submitRuntime.purposeCodes = QStringLiteral("ADULT");
+    ctx.submitCommand = std::make_shared<const SubmitCommand>();
+    ctx.candidateInfo.diffDateTrain.append(CandidateDateInfo{});
+
+    ctx.clear();
+    QVERIFY(ctx.submitRuntime.repeatSubmitToken.isEmpty());
+    QVERIFY(ctx.submitRuntime.purposeCodes.isEmpty());
+    QVERIFY(!ctx.submitCommand);
+    QCOMPARE(ctx.candidateInfo.diffDateTrain.size(), 1);
+
+    // 候补进终态时显式整轮丢弃，不清会污染下一轮 Resume 判定。
+    ctx.clearCandidate();
+    QVERIFY(ctx.candidateInfo.diffDateTrain.isEmpty());
+}
+
+void OrderFlowTest::submitRuntimeRequiresCompleteTokens()
+{
+    using namespace core::orderflow;
+    SubmitRuntime rt;
+    QVERIFY(!rt.hasRequiredTokens());
+    rt.repeatSubmitToken = QStringLiteral("t");
+    QVERIFY(!rt.hasRequiredTokens());
+    rt.purposeCodes = QStringLiteral("ADULT");
+    rt.trainLocation = QStringLiteral("loc");
+    QVERIFY(!rt.hasRequiredTokens());
+    rt.leftTicketStr = QStringLiteral("left");
+    QVERIFY(rt.hasRequiredTokens());
+    // key_check_isChange / isAsync 可缺省；缺任意一个必需 token 都不能放行。
+    QVERIFY(rt.hasRequiredTokens());
 }
 
 QTEST_APPLESS_MAIN(OrderFlowTest)

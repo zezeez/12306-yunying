@@ -7,8 +7,10 @@
 #include <QRadioButton>
 #include <QLabel>
 #include <QCheckBox>
+#include <QVector>
 #include "lib/smtp/include/smtp.h"
 #include "core/data/appconfig.h"
+#include "core/data/config_store.h"
 #include "core/data/sessiondata.h"
 
 namespace net { class NetworkExecutor; }
@@ -41,11 +43,6 @@ public:
     void sendTestMail();
     void notifySetting(QTabWidget *tab);
     void wxNotifySetting(QTabWidget *tab);
-    bool isShortMode();
-    bool isRandomMode();
-    bool isFixedTimeMode();
-    bool isCustomMode();
-    bool setQueryTicketMode(enum GRABTICKETMODEE mode);
     void sendWxNotify(const QString &msg);
     void sendWxNotifyReply(QVariantMap &varMap);
     void queryWxNotifyStatus();
@@ -53,13 +50,14 @@ public:
     void paySetting(QTabWidget *tab);
     // 日志走 LogBus，与 net 层同一条通道，不再经 MainWindow 转发。
     void log(const QString &message);
+    // 车次类型显隐以只读快照交给表格，控件状态不再被外部反向读取。
+    QVector<bool> visibleTrainTypes() const;
 
 signals:
     // 时间服务器变更后请求主窗口重新对时（应用级动作，不归设置页做）。
     void timeSyncRequested();
 
 public:
-    QVector<bool> trainTypeShowVec;
     QLabel *emailTestMsgLa;
     // 异步对象一律挂在对话框父树下：对话框销毁时自动回收，不再依赖回调兜底。
     QTimer *emailTestTimer = nullptr;
@@ -67,7 +65,7 @@ public:
 
     QRadioButton *shortRb;
     QRadioButton *randomRb;
-    QRadioButton *fixTimeRb;
+    QRadioButton *fastIntervalRb;
     QRadioButton *customRb;
 
     QLabel *wxNotifyLabel;
@@ -79,6 +77,13 @@ public:
 
     // 配置由主窗口注入：设置页读写的是同一份 ConfigData，不再自己取单例。
     ConfigData *m_config = nullptr;
+
+    // 配置写入仍只有 ConfigStore 一个入口；整个设置页共用这一个实例，
+    // 避免在几十个槽里反复构造 QSettings（同一个键被不同实例读写时容易读到旧值）。
+    core::ConfigStore m_settings;
+
+    QVector<bool> m_trainTypeShowVec;
+    void setTrainTypeVisible(char code, bool visible);
 };
 
 #endif // SETTINGDIALOG_H

@@ -3,6 +3,7 @@
 #include <QTimer>
 
 AppConfig *AppConfig::s_instance = nullptr;
+std::atomic<int> AppConfig::s_writeSuspends{0};
 
 namespace {
 
@@ -53,6 +54,28 @@ bool AppConfig::instanceExists()
     return s_instance != nullptr;
 }
 
+bool AppConfig::isGuiThread()
+{
+    return onGuiThread();
+}
+
+void AppConfig::beginWriteSuspend()
+{
+    s_writeSuspends.fetch_add(1, std::memory_order_relaxed);
+}
+
+void AppConfig::endWriteSuspend()
+{
+    // 计数由 guard 的构造/析构配对维护；这里不做下溢断言，
+    // 因为异常路径下 guard 可能未构造成功就析构。
+    s_writeSuspends.fetch_sub(1, std::memory_order_relaxed);
+}
+
+bool AppConfig::isWriteSuspended()
+{
+    return s_writeSuspends.load(std::memory_order_relaxed) > 0;
+}
+
 void AppConfig::publish()
 {
     Q_ASSERT(onGuiThread());
@@ -88,9 +111,9 @@ bool AppConfig::noteExternalWrite(const QString &key, const QVariant &value, boo
         return false;
     }
     if (!onGuiThread()) {
-        // 配置只由界面线程修改；网络线程误写时不动模型、也不重建快照。
+        // 第二道防线：ConfigStore::setValue() 已在写盘前拒绝非 GUI 写入，
+        // 正常路径不会走到这里。保留检查是为了防止有人绕过 store 直接调本函数。
         qWarning() << "config key" << key << "written from a non-GUI thread -model not updated";
-        // 返回 false 让 ConfigStore 走立即 sync，至少不会假装"模型已同步"。
         return false;
     }
     // 只有模型确实持有该键并完成赋值，才算"已处理"。历史模式布尔、界面自有键

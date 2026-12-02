@@ -1,10 +1,13 @@
 #ifndef APP_UI_SELECTIONPANEL_H
 #define APP_UI_SELECTIONPANEL_H
 
+#include <QMap>
 #include <QObject>
 #include <QList>
 #include <QSet>
 #include <QStringList>
+
+#include "app/ui/selection_io.h"
 
 namespace net { class NetworkExecutor; }
 class IQueryService;
@@ -41,6 +44,13 @@ public:
     TrainNoDialog *trainNoDialog() const;
     SeatTypeDialog *seatTypeDialog() const;
     SeatDialog *seatDialog() const;
+
+    // presenter/表格只通过下面四个窄接口读写选择区，不直接抓对话框指针。
+    bool hasTrain(const QString &trainDesc) const;
+    void autoAddTrain(const QString &trainDesc, const QString &trainNo,
+                      const QString &selectedLabel);
+    app::SeatChoice seatChoice(QChar seatType) const;
+    QMap<QString, QString> trainNoMap() const;
 
     void setUp();
 

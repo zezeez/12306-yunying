@@ -54,11 +54,17 @@ NetworkStack::NetworkStack(core::LogBus &logBus, QObject *parent)
         }));
 
     m_support.reset(new SupportClient(*m_http, *m_events, m_logBus, *m_session));
-    m_pay.reset(new PayClient(*m_http, *m_events, m_logBus, *m_session, *m_tempFiles));
+    m_pay.reset(new PayClient(*m_http, *m_events, m_logBus, *m_tempFiles));
     m_login.reset(new LoginClient(*m_http, *m_events, m_logBus, *m_session, *m_state));
     m_orderFlow.reset(new OrderFlowImpl(*m_http, *m_events, m_logBus, *m_session, *m_state,
                                         *m_login, *m_query, *m_pay));
     m_midTrain.reset(new MidTrainQuery(*m_http, *m_events, m_logBus, *m_session, *m_state));
+
+    // 令牌的单向通道：订单流是唯一生产者，查票/支付是消费者。
+    // 用弱连接读订单流的本轮令牌，查票域不再直接持有 SessionData 的提交暂存。
+    m_query->setSubmitTokenProvider([this]() -> QString {
+        return m_orderFlow ? m_orderFlow->orderRuntime().repeatSubmitToken : QString();
+    });
 
     // 经停查询的执行者就位后再把入口交给查票域。
     m_query->setMidStationRestarter([this](const QList<QString> &selectedTrainList,

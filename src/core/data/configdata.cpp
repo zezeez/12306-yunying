@@ -8,19 +8,9 @@
 
 #include <QDebug>
 
-struct UserConfig &ConfigData::getUserConfig()
-{
-    return userConfig;
-}
-
 const struct UserConfig &ConfigData::getUserConfig() const
 {
     return userConfig;
-}
-
-struct UserLoginInfo &ConfigData::getUserLoginInfo()
-{
-    return loginInfo;
 }
 
 const struct UserLoginInfo &ConfigData::getUserLoginInfo() const
@@ -28,24 +18,17 @@ const struct UserLoginInfo &ConfigData::getUserLoginInfo() const
     return loginInfo;
 }
 
-void ConfigData::setUserLoginName(QString name)
-{
-    loginInfo.userName = name;
-}
-
-void ConfigData::setUserLoginPaswd(QString passwd)
-{
-    loginInfo.passwd = passwd;
-}
-
-struct GrabTicketSetting &ConfigData::getGrabTicketSetting()
-{
-    return grabSetting;
-}
-
 const struct GrabTicketSetting &ConfigData::getGrabTicketSetting() const
 {
     return grabSetting;
+}
+
+void ConfigData::setStationCodes(const QString &fromCode, const QString &toCode)
+{
+    // 三字码由站名 + 站点目录推导，没有配置键；这里只更新内存快照，
+    // 不触发 ConfigStore/AppConfig，避免把派生状态伪装成持久化键。
+    userConfig.staFromCode = fromCode;
+    userConfig.staToCode = toCode;
 }
 
 void ConfigData::loadFromStore()
@@ -105,17 +88,36 @@ void ConfigData::saveToStore() const
             continue;
         }
         const QString key = QLatin1String(binding.key);
+        // 未勾选"记住密码"时，用户名/密码只用于本次登录的内存快照，绝不回写磁盘。
+        // 否则界面经 ConfigStore 写入的凭据会在 300ms 后的整份提交里又被写回去，
+        // 让"取消记住密码"形同虚设。
+        if (!loginInfo.keepPasswd &&
+            (key == QLatin1String(core::kLoginPasswd) ||
+             key == QLatin1String(core::kLoginUsername))) {
+            store.remove(key);
+            continue;
+        }
         const QVariant modelValue = binding.get(*this);
         const core::ConfigField *field = core::findConfigField(key);
-        // 等于 schema 默认值的项不落盘：磁盘上只留"用户改过"的东西，
+        // 等于有效默认值的项不落盘：磁盘上只留"用户改过"的东西，
         // 这样"取消记住密码"删掉的键不会被退出时的整份提交又写回来。
-        if (field != nullptr && field->defaultValue.isValid() && modelValue == field->defaultValue) {
+        // 两处归一化都不可省：effectiveDefaultValue 处理动态默认（候补日期默认当天），
+        // normalizedDefaultOf 把静态默认搬进 getter 的表示空间（grab_ticket_time 的
+        // "" 会变成 "00:00:00"），否则这两类键永远被判成"改过"而反复落盘。
+        QVariant defaultValue;
+        if (field != nullptr) {
+            defaultValue = core::normalizedDefaultOf(binding, core::effectiveDefaultValue(*field));
+        }
+        if (defaultValue.isValid() && modelValue == defaultValue) {
             store.remove(key);
             continue;
         }
         // 秘密字段由持久化层负责加密（ConfigStore::setValue），模型里只有明文。
         store.setValue(key, modelValue);
     }
+    // 全量搬运的 Store 不逐键 sync（见 config_store.cpp）。这里统一刷一次：
+    // 一次 commitNow() 只有这一次显式落盘，而不是每个键一次 + 每个 Store 析构再一次。
+    store.sync();
 }
 
 bool ConfigData::setValue(const QString &key, const QVariant &value)
@@ -146,7 +148,7 @@ void ConfigData::refreshDerived()
 
     // 已下线的长间隔/长短交叉不再有界面入口：读到旧值或手改值都回落到默认模式。
     if (grabSetting.grabMode != ESHORTINTERVAL && grabSetting.grabMode != ERANDOM &&
-        grabSetting.grabMode != EFIXEDTIME && grabSetting.grabMode != ECUSTOM) {
+        grabSetting.grabMode != EFASTINTERVAL && grabSetting.grabMode != ECUSTOM) {
         grabSetting.grabMode = ESHORTINTERVAL;
     }
 

@@ -8,26 +8,13 @@
 #include <functional>
 #include <QtNetwork/QNetworkRequest>
 #include <QtNetwork/QNetworkReply>
+#include "core/net/http_reply.h"
 #include "core/net/request_params.h"
 #include "net/protocolclient.h"
 #include "net/networkadapter.h"
 #include "net/querytype.h"
 
 class QTimer;
-
-// 一次响应检查的三态结论。用带符号整数编码，兼容历史调用点的 `if (... < 0)`：
-//   Ok          ( 0) —— 正常响应，业务层可以解析 body；
-//   Failed      (-1) —— 真失败（网络错误/HTTP 状态错误/解析失败/重定向超限）；
-//   Redirected  (+1) —— 3xx 已由传输层同步重放接管，本次回调不算数，
-//                        调用方应静默 return，最终响应会再次进入同一个 handler。
-// +1 不落进 `< 0`，所以任何未显式识别它的旧调用点都不会误报 Failed；
-// 新调用点用 `checkResult(reply) != ReplyCheck::Ok` 统一判断。
-enum class ReplyCheck : int
-{
-    Failed = -1,
-    Ok = 0,
-    Redirected = 1,
-};
 
 // 传输层：发请求、跟重定向、量 RTT。不含任何业务语义，域类通过构造注入使用它。
 class HttpTransport : public net::EventClient
@@ -66,14 +53,14 @@ public:
     // 用来证明绕过 replyIsOk 的 handler（如公网 IP 回调）也不会让条目常驻。
     int pendingRttCount() const;
 
-    // 三态响应检查。调用方统一用 checkResult()（Ok 之外一律静默结束），
-    // 但保留 int 形式以兼容既有 `if (checkReplyOk(reply) < 0)` 调用点。
-    ReplyCheck checkResult(QNetworkReply *reply);
-    // 兼容旧调用点：只暴露 0/-1（"非零即失败"语义不因三态引入而改变）。
-    // 3xx 已被 replayAware 在传输层吞掉，业务层拿不到 Redirected。
-    int checkReplyOk(QNetworkReply *reply);
-    // replyIsOk 只在 Ok 时填充 varMap；非 Ok（含 Redirected）返回 -1 且不解析 body。
-    int replyIsOk(QNetworkReply *reply, QVariantMap &varMap);
+    // 统一的响应结论：kind 区分 Ok / 可重放重定向 / 各类失败，category 区分
+    // 瞬时错误、会话失效、业务拒绝、协议错误与致命错误。调用方一律用
+    // result.isOk()/isRedirect()/isRetryable() 判断，不再用 int 猜语义。
+    core::ReplyResult checkResult(QNetworkReply *reply);
+    // 只需要"这次响应能不能继续"时的快捷入口；语义与 checkResult 完全一致。
+    core::ReplyResult checkReplyOk(QNetworkReply *reply);
+    // 只在传输层 Ok 时解析 JSON 并填充 varMap；非 Ok/Redirect 不解析 body。
+    core::ReplyResult replyIsOk(QNetworkReply *reply, QVariantMap &varMap);
 
 private:
     // 重定向需要按原方法重放：把发起请求时的 method/body/头部记下来，

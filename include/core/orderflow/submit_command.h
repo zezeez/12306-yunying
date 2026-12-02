@@ -23,6 +23,28 @@ struct SubmitCommand {
     int bedHigh = 0;
 };
 
+// 一轮下单的服务端运行期凭据。由 initDc 回包产生，后续 checkOrderInfo /
+// getQueueCount / confirm* / queryOrderWaitTime 只读它；与 SubmitCommand 一起
+// 构成「一次订单轮次」的完整数据：command 是界面冻结的输入，runtime 是本轮
+// 服务端给出的 token，二者都归 orderContext 所有，Begin 时整体替换。
+// 以前这些字段放在 SessionData::submitTicketInfo 里，被订单/候补/支付/查票
+// 四个域同时读写；现在只在本流程内流转，跨域要 token 走显式传递。
+struct SubmitRuntime {
+    QString repeatSubmitToken;
+    QString purposeCodes;
+    QString trainLocation;
+    QString keyCheckIsChange;
+    QString leftTicketStr;
+    bool isAsync = false;
+    bool submitSuccess = false;
+
+    bool hasRequiredTokens() const
+    {
+        return !repeatSubmitToken.isEmpty() && !purposeCodes.isEmpty() &&
+               !trainLocation.isEmpty() && !leftTicketStr.isEmpty();
+    }
+};
+
 // 在网络线程执行命令时调用：先判断 isBusy()，忙时整条命令丢弃（nullopt），
 // 闲时把入参收进一份快照返回。检查与冻结发生在同一次调用里，期间没有其它命令
 // 能插进来，所以「流程在跑」与「草稿被换掉」不可能同时成立。

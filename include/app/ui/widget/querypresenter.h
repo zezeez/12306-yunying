@@ -11,6 +11,7 @@
 
 #include <functional>
 
+#include "app/ui/selection_io.h"
 #include "core/analysis/selection_context.h"
 #include "core/protocol/ticketqueryresult.h"
 
@@ -18,15 +19,13 @@ class ConfigData;
 namespace net { class NetworkExecutor; }
 class IQueryService;
 class IOrderFlowService;
-class SeatDialog;
-class TrainNoDialog;
 class SelectionModel;
 
 namespace app {
 
 // 查询结果的分派器：把「解析 → 抢票分析 → 提交草稿 → 经停补查」从窗口里挪出来。
-// 它不碰任何控件，只发信号；界面线程读到的控件状态由外部以回调注入，
-// 这样它既不依赖 MainWindow，也不在界面线程之外碰界面对象。
+// 它不碰任何控件：界面侧的文本、选座和车次列表都由宿主注入窄回调，presenter
+// 只处理数据并发信号。这样它既不依赖 MainWindow，也不持对话框裸指针。
 class QueryPresenter : public QObject {
     Q_OBJECT
 
@@ -35,15 +34,25 @@ public:
     using GrabStopRequest = std::function<void()>;
     using ContextBuilder = std::function<core::SelectionContext()>;
     using TrainAutoAddFilter = std::function<bool(const QString &startTime)>;
+    using TrainExistsChecker = std::function<bool(const QString &trainDesc)>;
+    using TrainAutoAdder = std::function<void(const QString &trainDesc, const QString &trainNo,
+                                              const QString &selectedLabel)>;
+    using SeatChoiceReader = std::function<SeatChoice(QChar seatType)>;
+    using TrainNoMapReader = std::function<QMap<QString, QString>()>;
 
     explicit QueryPresenter(net::NetworkExecutor *executor, IQueryService *query, IOrderFlowService *orderFlow, ConfigData *config, SelectionModel *selection,
-                            TrainNoDialog *trainNoDialog, SeatDialog *seatDialog,
                             QObject *parent = nullptr);
 
     void setGrabStateChecker(GrabStateChecker checker);
     void setGrabStopRequest(GrabStopRequest request);
     void setContextBuilder(ContextBuilder builder);
     void setTrainAutoAddFilter(TrainAutoAddFilter filter);
+
+    // 以下四项由 SelectionPanel 提供：presenter 只拿值/发指令，不知道对话框的存在。
+    void setTrainExistsChecker(TrainExistsChecker checker);
+    void setTrainAutoAdder(TrainAutoAdder adder);
+    void setSeatChoiceReader(SeatChoiceReader reader);
+    void setTrainNoMapReader(TrainNoMapReader reader);
 
     // 出发站/到达站/日期变化后，下一轮查询需要重新查一次经停站。
     void setRequeryMidStation(bool requery);
@@ -66,15 +75,17 @@ private:
     IQueryService *m_query = nullptr;
 
     IOrderFlowService *m_orderFlow = nullptr;
-    ConfigData *m_config;
-    SelectionModel *m_selection;
-    TrainNoDialog *m_trainNoDialog;
-    SeatDialog *m_seatDialog;
+    ConfigData *m_config = nullptr;
+    SelectionModel *m_selection = nullptr;
 
     GrabStateChecker m_grabStateChecker;
     GrabStopRequest m_grabStopRequest;
     ContextBuilder m_contextBuilder;
     TrainAutoAddFilter m_trainAutoAddFilter;
+    TrainExistsChecker m_trainExists;
+    TrainAutoAdder m_trainAutoAdder;
+    SeatChoiceReader m_seatChoiceReader;
+    TrainNoMapReader m_trainNoMapReader;
 
     bool m_requeryMidStation = true;
 };

@@ -1029,8 +1029,31 @@ orderflow 按用例拆分与动作表带 event（S9/S10）、`NetEvents` 拆分�
    `qWarning` 显式报告并由 `takeSuppressedWrites()` 收集诊断（只记录不重放——
    控件初值重放会覆盖磁盘现值，正是 guard 要防的）。`remove()` 同理告警+收集：
    删除无法只同步模型（默认值随后会被 commit 写回），guard 下完整跳过但不再静默。
+6. **非 GUI 写入在写盘前拒绝 + 抑制状态全局化**。原先 `setValue()` 先写 QSettings，
+   `noteExternalWrite()` 才因非 GUI 线程返回 false——模型没同步，下次整份提交会用模型
+   覆盖磁盘，写入静默丢失（当前无网络线程写配置的调用方，属潜伏）。现在 `setValue()`/
+   `remove()` 在写盘**之前**检查线程并显式拒绝告警，`noteExternalWrite()` 的同名检查
+   降为第二道防线。guard 的抑制计数从 `ConfigStore` 的 `thread_local` 移入 `AppConfig`
+   的静态原子量：活模型是全局单例，抑制状态必须对所有线程一致可见，否则「主线程持有
+   guard、工作线程写配置」会出现一半被抑制一半落盘。
+7. **去抖注释与实现对齐**。旧注释称「300ms 内多次写入只落一次盘」，失实：每次
+   `setValue()` 都写 QSettings 并 `sync()`；`saveToStore()` 里每个键经 `setValue()`
+   再各刷一次，栈上 `ConfigStore` 析构又刷一次。去抖真正省的是「整份模型重写 + 快照
+   发布」：300ms 内 N 次写入只触发一次 `commitNow()`。现在 `syncModel=false` 的搬运
+   路径不逐键 sync，由 `saveToStore()` 末尾统一 `sync()` 一次，注释同步改正。
+8. **默认值比较按 getter 表示空间归一化**。`saveToStore()` 的"等于默认值就删"对两类键失效：
+   `grab_ticket_time` 的 schema 默认是 `""`、getter 却恒格式化成 `HH:mm:ss`（全 0 时是
+   `00:00:00`），两者永不等，于是每次提交都把默认时刻写盘；候补额外日期的默认值是
+   "当天日期"这类运行期值，schema 里声明成无效 QVariant，模型里的当天值也永远比不中，
+   导致 `contains()` 恒为 true、依赖"没配置过"的兜底分支被永久遮蔽。现在
+   `effectiveDefaultValue()` 集中给出静态/动态有效默认，`normalizedDefaultOf()` 把默认值
+   经 `binding.set→get` 搬进 getter 的表示空间；`saveToStore()`/`value()`/`remove()` 三处
+   共用这两步，磁盘只留真正改过的键。
 
-配套测试（`tests/tst_config.cpp`，新增 4 例）：`everySchemaKeyHasABinding`、
+配套测试（`tests/tst_config.cpp`）：`bindingGetSetRoundTrips`（绑定表逐键 `set(get(x)) == x`）、
+`defaultsAreNormalizedToGetterSpace`（schema 默认值归一化后等于全新模型的 getter 值）、
+`dynamicDefaultKeysAreNotPersisted`（动态默认键与派生默认值键不落盘、改过才落盘）；
+以及这一批既有的 `everySchemaKeyHasABinding`（schema 与绑定表覆盖同一组键）、
 `perKeyWriteUpdatesLiveModelButNotSnapshot`（写一项：模型立即变、快照等提交才变）、
 `saveToStoreRoundTripsThroughLoad`（整份模型 → 磁盘 → 再装载，含派生字段往返）、
 `secretFieldsAreEncryptedOnDisk`（磁盘是密文、模型是明文，用一个可逆的假 `SecretCodec` 验证）。
@@ -1079,3 +1102,194 @@ LogBus* + 1~3 个 `I*Service`。排队闭包一律**按值捕获接口指针**
 验证：`scripts/build.sh` 全量重建 0 error / 0 warning，9 个套件 **189** 个用例全绿；
 四个静态门禁 174 / 96 / 167 文件 + 15 个自测用例全过；
 `yuny.exe -platform offscreen` 跑 10 秒无崩溃。
+
+
+### 第二十四批：统一响应结果类型 + 瞬时失败有界重试
+
+针对评审第 10 条「错误模型仍是 int 0/-1，所有失败都是终态」，与第 1 条的三态修复合并收口：
+
+- **结果类型取代 int**：`core::ReplyResult`（`include/core/net/http_reply.h`）同时携带
+  `ReplyKind`（发生了什么）与 `FailureCategory`（该怎么处理）。`Ok` / `Redirect` /
+  `Transient` / `SessionExpired` / `BusinessRejected` / `Protocol` / `Fatal` 都是显式值；
+  `HttpTransport::checkResult()`、`checkReplyOk()`、`replyIsOk()` 全部返回该类型，约 40 处
+  调用点从 `== -1` / `< 0` 改成 `isOk()`，不再靠整数符号猜语义。
+- **重定向与失败彻底分开**：`Redirect` 的 `category=None`，`isFailure()` 为假；
+  `RedirectLimit`（超限/无 Location）才是 `Protocol` 失败。第 1 条引入的同步重放因此
+  不会被调用方重新归类成另一种不可分辨的失败。
+- **分类依据集中在纯函数**：DNS/超时/断连 → `Transient`，429/500/502/503/504 → `Transient`，
+  其它 4xx、证书/取消 → `Fatal`，非 JSON/解析失败/重定向超限/缺字段 → `Protocol`。
+  业务层的 `status=false` 用 `withCategory()` 覆盖成会话失效、系统忙或业务拒绝，
+  `kind` 同步标成 `BusinessError`，日志里能看到「哪一步 / 什么类型」而不是只有一行失败。
+- **有界重试**：订单/候补状态机新增 `Retry` 自环，只对只读步骤开放。瞬时失败经
+  `handleOrderCheck()` / `handleCandidateCheck()` 分流：先按步骤计数（每步最多 3 次，
+  400/800/1600ms 退避、封顶 4000ms），再派发 `Retry` 重发该步请求；计数耗尽或类别不可重试
+  才进 `Failed`。重试计时器带流程代次与步骤状态双重校验，换代次/进入终态/取消全部时撤销。
+- **提交与确认不重试**：`Submitting` / `Confirming` 没有 `Retry` 边——超时可能是"请求已到
+  服务端但回包丢了"，盲目重发会重复下单。这类步骤遇到瞬时失败会明确记日志并终止，
+  提示去 12306 核对订单状态，属于刻意的保守策略。
+- **候补排队只留一套计时器**：排队轮询的 `Retry` 在瞬时失败时先停原计时器，再由退避重试
+  接管；成功回包按服务端 waitTime 重新起轮询，避免两套定时器并发查同一状态。
+- **测试**：`tests/net` 增加结果分类矩阵、业务覆盖、真实 QNAM 的 503 可重试断言；
+  `tests/orderflow` 增加退避曲线、`Retry` 自环保持状态、提交/确认无 `Retry` 边等用例。
+
+
+### 第二十五批：Cookie 持久化改为完整快照触发 + 全属性往返
+
+针对评审第 11 条（已知项 6.6 的一部分）：
+
+- **变更检测不再数数量**：`CookieAPI::setCookiesFromUrl()` 旧实现只比较 `allCookies().size()`，
+  服务端同名同数量刷新 token（值变、expiry 变、Secure/HttpOnly 变）永远不写盘，崩溃后
+  恢复出旧 token。现在所有会改动 Cookie 集合的虚方法（`setCookiesFromUrl` /
+  `insertCookie` / `updateCookie` / `deleteCookie` / `deleteCookiesFromUrl`）统一走
+  `snapshot()`：把完整序列化结果作为前后快照，内容不同才触发去抖写盘；没变化不写盘。
+- **属性完整落盘**：`save()` 从 `NameAndValueOnly + path` 改为写
+  `QNetworkCookie::toRawForm(Full)`，expires / path / secure / HttpOnly / sameSite 都进文件；
+  Domain 仍由 `domain=` 分组行承载（Cookie 自身那份被清掉，避免重复写）。`load()` 改用
+  `parseCookies()` 还原这些属性，只在解析出的 Cookie 没带 Domain 时套用分组行。
+- **兼容旧文件**：旧版 `domain=` + `name=value; path=...` 行继续可读；读回时缺的属性为空，
+  下次保存自动升级为完整格式。行尾处理兼容无换行与 CRLF。
+- **保留正确部分**：写入仍走 `QSaveFile` 临时文件 + rename，权限仍是仅属主可读写；
+  去抖 2000ms 不变，析构兜底写一次不变。
+- **可测性**：新增带 `cacheDir` 的构造重载，`tests/net` 用临时目录做三组断言：同名同数量
+  刷新后值/expiry/Secure/HttpOnly/path/domain 完整往返；无变化时不覆盖文件；旧格式可读。
+  测试把去抖计时器压到 0，走的是真实的 `scheduleSave()` 路径而非直接调 `save()`。
+
+
+### 第二十六批：配置模型收为只读 + 写入门禁
+
+针对评审第 14 条（已知 2.1/2.5），H6 只建立了"约定式"单一写入口，这里把它收紧成契约：
+
+- **对外只读**：`ConfigData` 去掉 `getUserConfig()` / `getUserLoginInfo()` /
+  `getGrabTicketSetting()` 的非 const 重载，也不再提供 `setUserLoginName()` /
+  `setUserLoginPaswd()`。界面拿到的永远是 const 引用；要改持久化键只能走
+  `ConfigStore::setValue()` → `ConfigData::setValue()`（绑定表）。
+- **运行期派生量显式化**：站点三字码由站名 + 站点目录推导，没有配置键。新增
+  `ConfigData::setStationCodes()` 作为唯一入口；`QueryPanel` 原来直接写
+  `staFromCode`/`staToCode` 的五处全部改掉，交换与回填都在局部变量里算好再一次性设置。
+- **界面状态离开配置模型**：`showTicketPrice` 从 `UserConfig` 移到 `MainWindow` 的
+  `m_showTicketPrice`，通过 `setShowPriceProvider()` 注入 `GrabController` 和
+  `TrainTableController`。没有键的状态不再混进快照，也不再被误当成持久化配置。
+- **登录凭据**：`LoginDialog::verifyInput()` 改走 `ConfigStore`（秘密字段在那里加密）。
+  `onLogin()` 不再 `remove()` 凭据——那会在 `post()` 发布快照前把模型清空；"记住密码"
+  改为由 `ConfigData::saveToStore()` 统一判断：未勾选时两个键不落盘，勾选时照常落盘。
+- **机器门禁**：新增 `scripts/check_config_writes.py` 并接入 `build.sh`。它扫描
+  `src/`/`include/`（模型与绑定表所在的 `core/data` 除外），禁止非 const 配置结构引用、
+  经 getter 或公开成员的写入、以及直写派生三字码；脚本自带 selftest 防漏报/误报。
+  这条门禁取代"评审时自觉"，让新出现的直写在 CI 阶段就失败。
+- **测试**：`tst_config.cpp` 用 `static_assert` 锁住三个访问器的 const 返回类型，
+  并验证三字码无绑定键、未勾选记住密码时凭据不落盘而勾选后落盘为密文。
+
+
+### 第二十七批：SessionData 拆分——每轮暂存归流程上下文
+
+针对评审第 15 条（已知 3.4/3.6），也是第 2 条的结构性根因：
+
+- **Draft / Info 合并且归流程所有**：删除 `SessionData::submitTicketInfo`（`SubmitTicketInfo`
+  结构一并删掉）。它的"草稿"半边本就是 `SubmitTicketDraft` → `SubmitCommand`，
+  "运行期令牌"半边新建 `core::orderflow::SubmitRuntime`（`repeatSubmitToken` /
+  `purposeCodes` / `trainLocation` / `keyCheckIsChange` / `leftTicketStr` / `isAsync`）。
+  两者都挂在 `orderContext`：命令在 `submitFromQuery` 冻结，令牌在 `initDcReply` 产生，
+  下一轮 `clear()` 一次性作废，不再有"提交流程整体覆盖共享结构体"的窗口。
+- **候补暂存也搬出共享对象**：`CandidateInfo` 从 `SessionData` 移到 `candidateContext`。
+  `FlowContext::clear()` 故意不清它——`candidateEntry()` 正是靠 `diffDateTrain` 是否有值
+  来决定 Begin 还是 Resume；新增 `clearCandidate()` 供候补终态/成功时显式整轮丢弃。
+- **跨域要 token 走显式注入**：订单流是令牌唯一生产者。`initDcReply` 校验令牌齐全后调
+  `IPayService::setSubmitToken()` 交给支付域，`PayClient` 从此只读自己的副本——构造不再
+  注入 `SessionData`，include 也删掉。查票域要带 token 取乘车人则由组合根注入
+  `QueryTicket::setSubmitTokenProvider()`，运行时读订单流当前令牌。两个消费者都不再翻
+  共享暂存区，令牌换代也不再需要"记得同步多个字段"。
+- **SessionData 收窄**：只保留真正跨会话/跨流程的共享数据——车站码表、乘车人名册、
+  apptk/uamtk 登录令牌。订单/候补/支付/查票同时读写一个大对象的结构性问题消失。
+- **机器门禁**：新增 `scripts/check_session_scratch.py` 并接入 `build.sh`，禁止
+  `SessionData` 再声明每轮暂存字段，也禁止生产代码经 SessionData 接收器读这些字段
+  （含 selftest 防漏报/误报）。
+- **测试**：`tst_orderflow` 验证两个上下文的暂存互不影响、`clear()` 只换订单暂存而保留
+  候补累积、`clearCandidate()` 显式清空、`SubmitRuntime::hasRequiredTokens()` 的完整语义；
+  `tst_net` 验证 `IPayService::setSubmitToken()` 注入契约。
+
+
+### 第二十八批：订单/候补各持一份流程策略对象
+
+针对评审 3.3（第 16 条）：两条流程以前靠布尔参数分流——net 回调里写死
+`isOrderFlow(State)` / `isCandidateFlow(State)`，候补入口另有一份状态白名单，
+代次、重试预算、重试计时器、轮询计时器在 `OrderFlowImpl` 里各写两遍。改动：
+
+- **一条流程一个 `core::orderflow::FlowStrategy`**：代次（`FlowEpoch`）、
+  `RetryPolicy` 与重试预算、重试/轮询计时器、回包包装、期望状态校验全部收进
+  一个对象。订单与候补各持一个实例，彼此的代次与预算互不影响；`stopAll()`
+  只是依次作废两个策略对象的代次，不再有 `FlowEpochs` 双槽容器。
+- **状态由状态机判定**：`FlowStrategy` 的状态读取器注入自两个状态机，
+  `expect(expected, stage)` 负责比较与告警。回包函数只声明自己处理哪一步，
+  不再有 `isOrderFlow` / `isCandidateFlow` 两套硬编码实现。入口与可重试性
+  改由转移表推导（`canBegin` / `canResume` / `canRetry`），候补入口的白名单
+  和「这一步能不能重试」的 Optional 参数一并删除。
+- **失败分流合一**：`classifyCheckFailure()` 统一做日志分类、重定向放行、
+  瞬时失败判定、预算消费与重试排期；两个薄适配层只负责把决策映射成各自
+  状态机的事件。重试超时后还会比对「排期时的状态」与「触发时的状态」，
+  状态被其它回包推进过就丢弃，保留旧实现的保护语义。
+- **计时器归策略对象**：轮询与重试计时器由策略对象创建、改间隔、停止，
+  `OrderFlowImpl` 不再有成对的 `queryOrderTimer` / `queryCandidateTimer`
+  与四个 `stopAndDelete*` 方法。
+- **机器门禁**：新增 `scripts/check_flow_strategy.py` 并接入 `build.sh`，
+  禁止旧的硬编码形态回潮，并强制 `handle*Check` 只带三个参数（含 selftest）。
+- **测试**：`tst_orderflow` 验证两条代次独立、状态机推导入口/重试边、
+  策略对象自带预算与独立参数、`expect` 从状态机读实际状态、换代次后旧回包被丢弃。
+
+
+### 第二十九批：UI 边界与注释对齐（第 17 条）
+
+针对评审 9.5/9.6 的新增证据：presenter 的「不碰控件」注释与实现不符、设置页
+把车型显隐公开给主窗口反向读取、主窗口成员大面积 public，形成
+「对话框 ↔ 主窗口 ↔ presenter」三向直连。改动：
+
+- **presenter 真正不碰控件**：`QueryPresenter` 删除 `TrainNoDialog` /
+  `SeatDialog` 前置声明、头文件与裸指针成员，构造函数不再接收对话框；
+  新增四个窄回调（`setTrainExistsChecker` / `setTrainAutoAdder` /
+  `setSeatChoiceReader` / `setTrainNoMapReader`）。`addTrain` /
+  `addSelectedTrain` / `getChoosedSeats` / `getChoosedBeds` /
+  `getTrainNoMap` 全部移到 `SelectionPanel` 的同名窄接口里，控件操作只发生在
+  拥有对话框的对象中；座位/床铺读成 `app::SeatChoice` 值快照后再投递网络线程。
+  注释与实现现在一致，不再是「声称纯逻辑、实际写控件」。
+- **设置页收敛存储入口**：`SettingDialog` 的 62 个局部 `ConfigStore` 实例改为
+  唯一成员 `m_settings`，所有槽通过 `core::ConfigStore &setting = m_settings`
+  写入；写入仍只走 `ConfigStore::setValue()`，不再每次构造 `QSettings`。
+- **车型显隐封装**：`trainTypeShowVec` 由 public 字段改为 private
+  `m_trainTypeShowVec` + `setTrainTypeVisible()` 写入口 + `visibleTrainTypes()`
+  只读快照；MainWindow 从 `settingDialog->trainTypeShowVec` 改为调用访问器。
+- **主窗口成员收口**：`MainWindow` 的成员块（原 116-158 行）全部移入
+  `private`，外部只能经原有窄方法交互；构造接线仍在窗口内部完成。
+- **机器门禁**：新增 `scripts/check_ui_boundary.py` 并接入 `build.sh`，含 selftest：
+  禁止 presenter 再出现对话框类型/控件调用、强制四个回调存在与注释一致；
+  禁止旧 `trainTypeShowVec` 直写与局部 `ConfigStore`；检查 MainWindow 成员
+  必须在 private 区。
+- **仍属后续**：`SettingDialog` 的约 80 个 `connect` 与 1600 行体量未拆成
+  `SettingsView` / `NotificationService` / `GrabModePolicy`（完整 9.6 仍待做）；
+  本批只修掉被评审点名的边界穿透与注释失实。
+
+
+### 第三十批：轮询节奏与按时刻触发彻底分离（第 18 条）
+
+针对评审 9.4 / H5 残留：`EFIXEDTIME` 一个枚举值同时承担「1 秒轮询、15 次后
+回落」和「按时刻触发」两种语义；设置页把它标成“定时抢票模式”，
+`GrabController` 又在启动抢票时读单选按钮并反向 `setQueryTicketMode()` 改用户
+设置（还落盘）。改动：
+
+- **枚举改名而不改值**：`EFIXEDTIME` → `EFASTINTERVAL`，显式固定数值 4（旧配置
+  原样兼容），注释写明它只描述轮询节奏；`ECUSTOM = 5` 保持。两个历史值
+  `ELONGINTERVAL` / `ESHORTANDLONG` 也固定数值，仅供旧配置读取。
+- **控制器只读配置模型**：`GrabController` 不再接收 `SettingDialog*`，不再调用
+  `setQueryTicketMode()` / `is*Mode()`，轮询节奏只从
+  `ConfigData::grabSetting.grabMode` 读取；构造函数与 MainWindow 接线同步收紧。
+  这样“用户选的模式”只有用户能改，控制器没有改写入口。
+- **15 次回落改为运行期状态**：`m_fastIntervalRounds` /
+  `m_fastIntervalFallbackNotified` 只影响本次抢票的间隔（前 15 次 1 秒，之后
+  本轮 3 秒），开始/结束时复位，并只提示一次；不再写 `grab_mode`。
+- **定时排队不碰模式**：`fixedTimeGrab` 命中未来时刻时只启动定时器并提示
+  “刷票模式保持不变”；即时启动分支删除“自动切换为默认模式”的回写。
+- **设置页去掉改写接口**：删除 `isShortMode/isRandomMode/isFixedTimeMode/
+  isCustomMode/setQueryTicketMode` 五个不再有调用方的方法，单选按钮改名
+  `fastIntervalRb`，文案改为“高频模式(间隔1秒，连续15次后本轮按默认间隔)”。
+- **测试与门禁**：`tst_config` 增加“旧值 4 = EFASTINTERVAL 且不等于
+  fixedTimeGrab”“勾选定时触发也不改 grab_mode”两条隔离断言；新增
+  `scripts/check_grab_mode.py` 并接入 `build.sh`，禁止旧符号回潮、禁止
+  GrabController 写配置或依赖 SettingDialog。

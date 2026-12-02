@@ -1,25 +1,40 @@
 #include "net/cookieapi.h"
 
-#include <QByteArray>
 #include <QDebug>
-#include <QDir>
 #include <QFile>
 #include <QSaveFile>
 #include <QTimer>
 
 #include "core/data/appconfig.h"
 #include "core/data/sessiondata.h"
+#include "core/domain/data_types.h"
 #include "core/domain/literals.h"
 
 namespace {
 // 单行上限：Cookie 头再长也不会超过这个量级，用它挡住异常文件把内存读爆。
 constexpr qint64 kMaxCookieLine = 64 * 1024;
-const QString kCookieFilePath = QStringLiteral("/cookies");
+const QString kCookieFileName = QStringLiteral("/cookies");
 // Cookie 变化后合并落盘的延迟：连发请求时只会写一次盘。
 constexpr int kCookieSaveDelayMs = 2000;
+
+// 去掉行尾换行；最后一行可能没有换行符。
+void chompNewline(QByteArray &line)
+{
+    if (line.endsWith('\n')) {
+        line.chop(1);
+    }
+    if (line.endsWith('\r')) {
+        line.chop(1);
+    }
+}
 }  // namespace
 
-CookieAPI::CookieAPI(QObject *parent) : QNetworkCookieJar(parent)
+CookieAPI::CookieAPI(QObject *parent) : CookieAPI(getAppCachePath(), parent)
+{
+}
+
+CookieAPI::CookieAPI(const QString &cacheDir, QObject *parent)
+    : QNetworkCookieJar(parent), m_cacheDir(cacheDir)
 {
     load();
     m_saveTimer = new QTimer(this);
@@ -36,37 +51,77 @@ CookieAPI::~CookieAPI()
     save();
 }
 
-void CookieAPI::scheduleSave()
+QByteArray CookieAPI::serialize(const QList<QNetworkCookie> &cookieList)
+{
+    QByteArray content;
+    QString savedDomain;
+    bool hasDomainLine = false;
+    for (const QNetworkCookie &cookie : cookieList) {
+        const QString domain = cookie.domain();
+        if (!hasDomainLine || domain != savedDomain) {
+            content.append(_("domain=%1\n").arg(domain).toUtf8());
+            savedDomain = domain;
+            hasDomainLine = true;
+        }
+        // Full 形式带 expires / path / secure / httponly / sameSite。Domain 由
+        // 上面的分组行承载，这里清掉：避免同一份信息写两遍，也让没带 Domain
+        // 属性的 Cookie 在读回时能套用分组行。
+        QNetworkCookie withoutDomain = cookie;
+        withoutDomain.setDomain(QString());
+        content.append(withoutDomain.toRawForm(QNetworkCookie::Full));
+        content.append('\n');
+    }
+    return content;
+}
+
+QByteArray CookieAPI::snapshot() const
+{
+    return serialize(allCookies());
+}
+
+void CookieAPI::scheduleSave() const
 {
     if (m_saveTimer) {
+        // 合并落盘：延迟窗口内的多次变更只写一次，析构时再兜底写一次。
         m_saveTimer->start();
     } else {
         save();
     }
 }
 
+void CookieAPI::saveIfChanged(const QByteArray &before) const
+{
+    if (snapshot() != before) {
+        scheduleSave();
+    }
+}
+
 void CookieAPI::load()
 {
-    QFile file(getAppCachePath() + kCookieFilePath);
+    QFile file(m_cacheDir + kCookieFileName);
     if (!file.open(QFile::ReadOnly)) {
         return;
     }
 
     QList<QNetworkCookie> allCookieList;
-    QNetworkCookie cookieParse;
     QString domain;
     QByteArray line = file.readLine(kMaxCookieLine);
     while (!line.isEmpty()) {
-        line.truncate(line.length() - 1);  // 去掉行尾换行
-        const QString text = QString::fromUtf8(line);
-        if (text.startsWith(_("domain="))) {
-            domain = text.sliced(7);
-        } else if (!line.isEmpty()) {
-            QList<QNetworkCookie> cookieList = cookieParse.parseCookies(line);
-            for (auto &cookie : cookieList) {
-                cookie.setDomain(domain);
+        chompNewline(line);
+        if (!line.isEmpty()) {
+            const QString text = QString::fromUtf8(line);
+            if (text.startsWith(_("domain="))) {
+                domain = text.sliced(7);
+            } else {
+                const QList<QNetworkCookie> parsed = QNetworkCookie::parseCookies(line);
+                for (QNetworkCookie cookie : parsed) {
+                    // 新版文件已在 Cookie 原始行里写了 Domain；旧版只有分组行。
+                    if (cookie.domain().isEmpty()) {
+                        cookie.setDomain(domain);
+                    }
+                    allCookieList.append(cookie);
+                }
             }
-            allCookieList.append(cookieList);
         }
         line = file.readLine(kMaxCookieLine);
     }
@@ -79,7 +134,7 @@ void CookieAPI::load()
 
 void CookieAPI::save() const
 {
-    const QString path = getAppCachePath() + kCookieFilePath;
+    const QString path = m_cacheDir + kCookieFileName;
     // QSaveFile 写入临时文件后 rename，进程被杀不会留下半截文件导致登录态丢失。
     QSaveFile file(path);
     if (!file.open(QFile::WriteOnly)) {
@@ -88,18 +143,8 @@ void CookieAPI::save() const
     }
     file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
 
-    QByteArray header;
-    QString savedDomain;
-    const QList<QNetworkCookie> cookieList = allCookies();
-    for (const auto &cookie : cookieList) {
-        const QString domain = cookie.domain();
-        if (domain != savedDomain) {
-            header.append(_("domain=%1\n").arg(domain).toUtf8());
-            savedDomain = domain;
-        }
-        header.append(_("%1; path=%2\n").arg(cookie.toRawForm(QNetworkCookie::NameAndValueOnly), cookie.path()).toUtf8());
-    }
-    if (!header.isEmpty() && file.write(header) != header.size()) {
+    const QByteArray content = serialize(allCookies());
+    if (!content.isEmpty() && file.write(content) != content.size()) {
         qWarning() << "write cookie file failed:" << path << file.errorString();
         file.cancelWriting();
         return;
@@ -111,11 +156,40 @@ void CookieAPI::save() const
 
 bool CookieAPI::setCookiesFromUrl(const QList<QNetworkCookie> &cookieList, const QUrl &url)
 {
-    const int before = allCookies().size();
+    const QByteArray before = snapshot();
     const bool accepted = QNetworkCookieJar::setCookiesFromUrl(cookieList, url);
-    if (accepted && allCookies().size() != before) {
-        // 合并落盘：延迟窗口内的多次变更只写一次，析构时再兜底写一次。
-        scheduleSave();
-    }
+    saveIfChanged(before);
+    return accepted;
+}
+
+bool CookieAPI::insertCookie(const QNetworkCookie &cookie)
+{
+    const QByteArray before = snapshot();
+    const bool accepted = QNetworkCookieJar::insertCookie(cookie);
+    saveIfChanged(before);
+    return accepted;
+}
+
+bool CookieAPI::updateCookie(const QNetworkCookie &cookie)
+{
+    const QByteArray before = snapshot();
+    const bool accepted = QNetworkCookieJar::updateCookie(cookie);
+    saveIfChanged(before);
+    return accepted;
+}
+
+bool CookieAPI::deleteCookie(const QNetworkCookie &cookie)
+{
+    const QByteArray before = snapshot();
+    const bool accepted = QNetworkCookieJar::deleteCookie(cookie);
+    saveIfChanged(before);
+    return accepted;
+}
+
+bool CookieAPI::deleteCookiesFromUrl(const QUrl &url)
+{
+    const QByteArray before = snapshot();
+    const bool accepted = QNetworkCookieJar::deleteCookiesFromUrl(url);
+    saveIfChanged(before);
     return accepted;
 }

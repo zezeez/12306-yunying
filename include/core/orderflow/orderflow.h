@@ -62,6 +62,7 @@ enum class OrderEvent {
     Succeeded,       // 当前状态的主流程成功
     ReadyToConfirm,  // 余票充足，跳过排队直接确认
     Completed,       // 下单已完成
+    Retry,           // 瞬时失败后的有界重试：留在当前步骤，由动作重发该步请求
     Failed,          // 失败，走 err 边
     Cancelled        // 用户取消
 };
@@ -78,6 +79,32 @@ enum class CandidateEvent {
     Completed,         // 候补提交完成
     Failed,            // 失败，走 err 边
     Cancelled          // 用户取消
+};
+
+// 瞬时失败的重试策略。纯函数，便于单测；阶段自己的计数放在 FlowContext 里，
+// 提交/确认这类有副作用的步骤不使用它（超时后盲目重发可能重复下单）。
+namespace flowretry {
+
+inline constexpr int kMaxAttempts = 3;
+inline constexpr int kBaseDelayMs = 400;
+inline constexpr int kMaxDelayMs = 4000;
+
+// 第 attempt 次重试（从 1 开始）的退避间隔：400/800/1600…封顶 4000ms。
+int delayMs(int attempt);
+
+} // namespace flowretry
+
+// 每条流程一份的重试策略。以前订单与候补共用 flowretry 的全局常量，
+// 「能不能重试」还靠调用点传一个 Optional<State> 来表达；现在策略随流程对象走，
+// 能力由状态机的 Retry 出边决定，调用点不再传流程状态。
+struct RetryPolicy {
+    int maxAttempts = flowretry::kMaxAttempts;
+    int baseDelayMs = flowretry::kBaseDelayMs;
+    int maxDelayMs = flowretry::kMaxDelayMs;
+
+    bool canAttempt(int attempt) const { return attempt > 0 && attempt <= maxAttempts; }
+    // 第 attempt 次重试的退避间隔，用本策略自己的参数计算。
+    int delayMs(int attempt) const;
 };
 
 // 下单状态机：转移表由构造函数固定，运行期只允许给已有边挂动作，不能再改结构。
@@ -100,6 +127,11 @@ public:
     // 把状态机拉回 Idle。这不是业务事件，是「任务已停止」后的复位，
     // 让上一轮的 Succeeded/Failed 不会影响下一轮判断。
     void reset();
+
+    // 当前状态能否接受 Begin/Retry。由转移表推导，调用方不再维护一份
+    // 「哪些状态是入口」「哪些步骤可重试」的硬编码白名单。
+    bool canBegin() const;
+    bool canRetry() const;
 
     // 状态推进的唯一入口。事件决定落点，调用方不再传状态。
     [[nodiscard]] DispatchResult dispatch(OrderEvent event, FlowContext &context);
@@ -148,6 +180,12 @@ public:
 
     // 同 OrderFlow::reset()。
     void reset();
+
+    // 同 OrderFlow::canBegin()/canRetry()：入口与重试能力都由转移表推导。
+    // 候补的 Begin/Resume 两条入口分别查询，避免调用方再写一份状态白名单。
+    bool canBegin() const;
+    bool canResume() const;
+    bool canRetry() const;
 
     [[nodiscard]] DispatchResult dispatch(CandidateEvent event, FlowContext &context);
 

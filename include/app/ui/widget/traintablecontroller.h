@@ -5,6 +5,7 @@
 #include <QVector>
 
 #include <functional>
+#include <utility>
 
 class QTableView;
 class QWidget;
@@ -51,6 +52,8 @@ public:
     // 车型显隐与抢票状态由主窗口注入，控制器不反向依赖对话框对象。
     void setShowTypesProvider(std::function<QVector<bool>()> provider);
     void setGrabActiveChecker(std::function<bool()> checker);
+    // 余票/票价显示由主窗口持有，不再从配置模型读取。
+    void setShowPriceProvider(std::function<bool()> provider) { m_showPriceProvider = std::move(provider); }
     // 增开列车是否落在允许的时间窗内。
     bool canAddNewTrain(const QString &trainTime) const;
 
@@ -76,6 +79,7 @@ private:
     bool m_flowActive = false;
     std::function<QVector<bool>()> m_showTypes;
     std::function<bool()> m_grabActive;
+    std::function<bool()> m_showPriceProvider;
 };
 
 } // namespace app

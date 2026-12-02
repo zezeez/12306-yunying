@@ -8,6 +8,7 @@
 #include <QReadWriteLock>
 #include <QThread>
 
+#include <atomic>
 #include <memory>
 
 class QTimer;
@@ -21,10 +22,14 @@ class QTimer;
 // 因此跨线程可见的配置一律以 ConfigSnapshot 传递。
 //
 // 写入路径（与 core::ConfigStore 的契约配套）：
-//   ConfigStore::setValue() → ConfigData::setValue() 更新活对象 → touch() 安排提交
-//   → 300ms 后 commitNow()：整份模型 saveToStore() 落盘 + publish() 发布一次快照。
-// 提交是去抖的：连续改 N 个设置项只落一次盘、只发布一次快照；而在两次提交之间，
-// 快照仍可能落后于活对象，所以 NetworkExecutor::post() 投递任务前会主动 publish() 一次。
+//   ConfigStore::setValue() → 写 QSettings → ConfigData::setValue() 更新活对象
+//   → touch() 安排提交 → 300ms 后 commitNow()：整份模型 saveToStore() + publish() 一次快照。
+// 「去抖」的准确含义是：300ms 内 N 次 setValue 只触发一次 commitNow()/一次 publish()
+// （即一次 saveToStore 循环、末尾一次显式 sync）；但这 N 次 setValue 各自都会立即写
+// QSettings 并 sync —— QSettings 的写入是逐次落盘的，去抖省的是「整份模型重写 +
+// 快照发布」，不是「磁盘写入次数」。commitNow() 的 saveToStore() 末尾统一 sync 一次，
+// 不再让每个栈上 ConfigStore 析构各自刷盘。
+// 两次提交之间快照仍可能落后于活对象，所以 NetworkExecutor::post() 投递前会主动 publish()。
 class AppConfig
 {
 public:
@@ -35,6 +40,16 @@ public:
     // 未构造时返回 false。ConfigStore 用它判断"要不要同步内存模型"：
     // 单测里只构造 ConfigStore、没有 AppConfig，就退化成纯持久化行为。
     static bool instanceExists();
+
+    // 任意线程可用：当前是否界面线程。QCoreApplication 未建立时（纯单测）按界面线程处理。
+    static bool isGuiThread();
+
+    // 写入抑制：原来放在 ConfigStore 的 thread_local 里，但活模型是全局单例，
+    // 抑制状态必须与它同生命周期、对所有线程可见，否则「某线程持有 guard、另一线程
+    // 写配置」会出现一半被抑制一半落盘。计数化支持嵌套 guard。
+    static void beginWriteSuspend();
+    static void endWriteSuspend();
+    static bool isWriteSuspended();
 
     // 仅界面线程使用：读取或修改活配置。非界面线程调用是编程错误。
     ConfigData &data()
@@ -78,6 +93,8 @@ private:
     AppConfig &operator=(const AppConfig &) = delete;
 
     static AppConfig *s_instance;
+    // 独立于实例存在：guard 可能在 AppConfig 构造前（loadFromStore）就生效。
+    static std::atomic<int> s_writeSuspends;
 
     ConfigData configData;
     mutable QReadWriteLock snapshotLock;

@@ -53,6 +53,13 @@ public:
         m_restartMidStation = std::move(restarter);
     }
 
+    // 取乘车人时要不要带 REPEAT_SUBMIT_TOKEN：由组合根注入"当前下单令牌"的读取器。
+    // 查票域不再翻 SessionData 里那份会被下一轮回包整体覆盖的提交暂存。
+    void setSubmitTokenProvider(std::function<QString()> provider)
+    {
+        m_submitTokenProvider = std::move(provider);
+    }
+
 private:
     friend class net::NetworkStack;
 
@@ -78,6 +85,8 @@ private:
     // 重启经停查询的实际执行者（MidTrainQuery），由组合根注入。
     std::function<void(const QList<QString> &, const QMap<QString, QString> &,
                        const QList<QString> &, int)> m_restartMidStation;
+    // 当前下单令牌的读取器（由订单流提供），未接线时取乘车人不带该字段。
+    std::function<QString()> m_submitTokenProvider;
     // 配置只读：查票读的是当前已发布的快照，不持有界面线程的活对象。
     // 返回 shared_ptr 而不是引用：连续两次取快照可能拿到不同对象，引用会悬空。
     AppConfig::ConfigSnapshot config() const;

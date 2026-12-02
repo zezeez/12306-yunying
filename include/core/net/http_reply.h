@@ -21,6 +21,7 @@ enum class ReplyKind {
     HttpStatusError,  // 非 2xx/非 3xx
     NotJson,          // 2xx 但 Content-Type 不是 JSON（多为 HTML 错误页）
     MalformedJson,    // 2xx + JSON Content-Type，但内容解析失败
+    BusinessError,    // HTTP/JSON 都正常，但业务字段明确拒绝（由业务层标记）
 };
 
 // 判定所需的事实，从 QNetworkReply 上取，不持有 reply 本身。
@@ -50,6 +51,56 @@ ReplyKind classifyReply(const ReplyFacts &facts);
 
 // 给日志用的稳定短名，避免各处自己拼字符串。
 const char *replyKindName(ReplyKind kind);
+
+// 一次检查的结论：kind 回答"发生了什么"，category 回答"该不该重试/是不是终态"。
+// 传输层只填网络/HTTP/解析事实；业务层可用 withCategory() 覆盖成会话失效或业务拒绝，
+// 不再让所有失败都挤在同一个 -1 里。Redirect 是"本次响应不算数"，既不是成功也不是失败。
+enum class FailureCategory {
+    None,             // Ok / Redirect
+    Transient,        // 超时、DNS、429/5xx、服务端"系统忙"：重试有意义
+    SessionExpired,   // isRelogin/login_flag=false：要重新登录，不是网络抖动
+    BusinessRejected, // 无票、人证未通过、业务规则拒绝：本轮重试无意义
+    Protocol,         // 非 JSON、JSON 损坏、重定向超限、缺字段
+    Fatal             // 取消、证书错误、4xx（除 429）等明确不可重试的传输错误
+};
+
+struct ReplyResult {
+    ReplyKind kind = ReplyKind::Ok;
+    FailureCategory category = FailureCategory::None;
+    int networkError = 0;
+    int httpStatus = 0;
+    // 给日志用的短说明；绝不写响应体、token、证件号。
+    QString detail;
+
+    bool isOk() const
+    {
+        return kind == ReplyKind::Ok && category == FailureCategory::None;
+    }
+    bool isRedirect() const { return kind == ReplyKind::Redirect; }
+    bool isFailure() const { return !isOk() && !isRedirect(); }
+    bool isRetryable() const { return category == FailureCategory::Transient; }
+
+    // 业务层把"status=false"翻译成明确的类别，同时保留原始分类信息在 detail 里。
+    ReplyResult withCategory(FailureCategory next, const QString &message) const
+    {
+        ReplyResult out = *this;
+        out.category = next;
+        if (!message.isEmpty()) {
+            out.detail = message;
+        }
+        return out;
+    }
+};
+
+// 5xx/429 是可重试的服务端状态；其它 4xx 与 501/505 不是。
+bool isRetryableHttpStatus(int httpStatus);
+
+// 由 kind + 网络错误码 + HTTP 状态码构造完整结论（含 category）。
+ReplyResult makeReplyResult(ReplyKind kind, int networkError, int httpStatus,
+                            const QString &detail = QString());
+
+// 给日志/测试用的稳定短名。
+const char *failureCategoryName(FailureCategory category);
 
 } // namespace core
 

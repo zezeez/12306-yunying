@@ -105,6 +105,7 @@ public:
     // update：版本解析与下载准备都在 app::UpdateFlow。
 
 private:
+    // 组件与依赖只由窗口自己接线；外部只能通过上面的窄方法与之交互。
     Ui::MainWindow *ui;
     // 车次表格（视图/模型/代理/右键菜单）统一由控制器持有，主窗口只摆放它的视图。
     app::TrainTableController *m_table = nullptr;
@@ -113,7 +114,6 @@ private:
     // 查询条件行：站名解析、条件写回配置、清空已选车次的联动都在面板内部。
     app::QueryPanel *m_query = nullptr;
 
-public:
     SettingDialog *settingDialog;
     SellTimeQueryDialog *selltimeDialog;
 
@@ -156,6 +156,8 @@ public:
     // 以下状态原先写在函数内的 static 变量里：跨实例共享、无法重置、单测不可控。
     QString lastStaFromCode;      // 上次生效的出发站电报码，用于判断是否清空已选车次
     QString lastStaToCode;        // 上次生效的到达站电报码
+    // 余票/票价是纯界面显示状态：不从配置模型读写，由本窗口持有并注入各控制器。
+    bool m_showTicketPrice = false;
 };
 
 #endif // MAINWINDOW_H

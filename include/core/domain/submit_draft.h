@@ -7,7 +7,8 @@
 #include <QVector>
 
 // 一次"选好车次、准备下单"的结果。UI 只负责把这一份值收集齐，
-// 交给网络层填 SessionData::submitTicketInfo，UI 不再直接持有会话对象。
+// 网络线程把它冻结进 SubmitCommand 归 orderContext 所有；UI 不再持有会话对象，
+// 也不再有跨流程可写的 SubmitTicketInfo 大对象。
 struct SubmitTicketDraft {
     QString trainCode;
     QString trainNo;

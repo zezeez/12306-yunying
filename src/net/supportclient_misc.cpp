@@ -19,7 +19,8 @@ void SupportClient::getStationNameTxt()
 
 void SupportClient::getStationNameTxtReply(QNetworkReply *reply)
 {
-    if (http().checkReplyOk(reply) < 0) {
+    const core::ReplyResult replyCheck = http().checkReplyOk(reply);
+    if (!replyCheck.isOk()) {
         return;
     }
     QByteArray text = reply->readAll();
@@ -58,7 +59,8 @@ void SupportClient::sendWxNotify(const QString &sendKey, const QString &msg)
 void SupportClient::sendWxNotifyReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
-    if (http().replyIsOk(reply, varMap) < 0) {
+    const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
+    if (!replyCheck.isOk()) {
         logMessage(_("消息发送失败：未知原因"));
         return;
     }
@@ -75,7 +77,8 @@ void SupportClient::queryWxNotifyStatus(const QString &pushId, const QString &re
 void SupportClient::queryWxNotifyStatusReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
-    if (http().replyIsOk(reply, varMap) < 0) {
+    const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
+    if (!replyCheck.isOk()) {
         logMessage(_("消息发送失败：未知原因"));
         return;
     }

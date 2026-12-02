@@ -3,6 +3,7 @@
 
 #include <QObject>
 #include <QUrl>
+#include <QString>
 
 // 支付域的界面入口：未完成订单查询与候补排队。
 //
@@ -23,6 +24,12 @@ public:
     virtual void getMyPublicIp() = 0;
     virtual void payCheckNew() = 0;
     virtual void cpayOrderInit() = 0;
+
+    // 订单流的 initDc 回包拿到重复提交令牌后显式交给支付域。
+    // 以前支付域直接读 SessionData::submitTicketInfo.repeatSubmitToken，
+    // 而那份数据会被下一轮查询回包整体覆盖；现在令牌有明确的生产者与消费者，
+    // 不经共享可变大对象中转。新一轮下单会再注入一次，天然完成换代。
+    virtual void setSubmitToken(const QString &token) = 0;
 
 signals:
     void paymentPageOpenRequested(const QUrl &url);

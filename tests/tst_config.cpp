@@ -1,8 +1,13 @@
 #include <QtTest/QtTest>
 
+#include <QDateTime>
 #include <QSettings>
 #include <QSet>
 #include <QTemporaryDir>
+#include <QThread>
+
+#include <type_traits>
+#include <utility>
 
 #include "core/data/appconfig.h"
 #include "core/data/config_bindings.h"
@@ -100,6 +105,14 @@ private slots:
     void writeGuardDoesNotWriteDisk();
     void writeGuardReportsUiOwnedWrite();
     void writeGuardReportsSuppressedRemove();
+    void nonGuiThreadWriteIsRefused();
+    void writeSuspendIsVisibleAcrossThreads();
+    void bindingGetSetRoundTrips();
+    void defaultsAreNormalizedToGetterSpace();
+    void dynamicDefaultKeysAreNotPersisted();
+    void configDataIsReadOnlyFromOutside();
+    void stationCodesAreRuntimeDerivedOnly();
+    void credentialsAreNotPersistedWithoutKeepFlag();
 
 private:
     QTemporaryDir m_dir;
@@ -425,7 +438,7 @@ void ConfigTest::saveToStoreRoundTripsThroughLoad()
     ConfigData saved;
     saved.grabSetting.frozenSeconds = 314;
     saved.grabSetting.fixedTimeGrab = true;
-    saved.grabSetting.grabMode = EFIXEDTIME;
+    saved.grabSetting.grabMode = EFASTINTERVAL;
     saved.grabSetting.grabTicketHour = 9;
     saved.grabSetting.grabTicketMinute = 5;
     saved.grabSetting.grabTicketSecond = 7;
@@ -443,7 +456,7 @@ void ConfigTest::saveToStoreRoundTripsThroughLoad()
     ConfigData loaded;
     loaded.loadFromStore();
     QCOMPARE(loaded.grabSetting.frozenSeconds, 314);
-    QCOMPARE(loaded.grabSetting.grabMode, EFIXEDTIME);
+    QCOMPARE(loaded.grabSetting.grabMode, EFASTINTERVAL);
     QCOMPARE(loaded.grabSetting.grabTicketHour, 9);
     QCOMPARE(loaded.grabSetting.grabTicketMinute, 5);
     QCOMPARE(loaded.grabSetting.grabTicketSecond, 7);
@@ -557,8 +570,26 @@ void ConfigTest::grabModeMigrationAndSingleTruth()
     QCOMPARE(legacy.grabSetting.grabMode, ERANDOM);
 
     // 单键写 grab_mode 立即更新模型，不需要经过磁盘反推。
-    legacy.setValue(QString::fromLatin1(core::kGrabSettingGrabMode), int(EFIXEDTIME));
-    QCOMPARE(legacy.grabSetting.grabMode, EFIXEDTIME);
+    legacy.setValue(QString::fromLatin1(core::kGrabSettingGrabMode), int(EFASTINTERVAL));
+    QCOMPARE(legacy.grabSetting.grabMode, EFASTINTERVAL);
+
+    // 旧值 4 继续代表“高频轮询”，它不能被解释成“按时刻触发”。
+    store.setValue(QString::fromLatin1(core::kGrabSettingGrabMode), 4);
+    store.setValue(QString::fromLatin1(core::kGrabSettingGrabFixedTime), false);
+    store.sync();
+    ConfigData fast;
+    fast.loadFromStore();
+    QCOMPARE(fast.grabSetting.grabMode, EFASTINTERVAL);
+    QVERIFY(!fast.grabSetting.fixedTimeGrab);
+
+    // 反过来，勾选了按时刻触发也不能改动刷票模式。
+    store.setValue(QString::fromLatin1(core::kGrabSettingGrabMode), int(ESHORTINTERVAL));
+    store.setValue(QString::fromLatin1(core::kGrabSettingGrabFixedTime), true);
+    store.sync();
+    ConfigData scheduled;
+    scheduled.loadFromStore();
+    QCOMPARE(scheduled.grabSetting.grabMode, ESHORTINTERVAL);
+    QVERIFY(scheduled.grabSetting.fixedTimeGrab);
 }
 
 // 初始化保护：guard 期间 value() 以活模型为准，避免磁盘上尚未提交的旧值
@@ -570,14 +601,15 @@ void ConfigTest::writeGuardPrefersLiveModel()
     const int before = appConfig.snapshot()->getGrabTicketSetting().frozenSeconds;
 
     // 只改活模型，不提交（模拟用户刚改完、磁盘还是旧值）。
-    appConfig.data().getGrabTicketSetting().frozenSeconds = before + 7;
+    // 模型改值走 setValue()，不再靠非 const 字段访问器。
+    appConfig.data().setValue(QString::fromLatin1(core::kGrabSettingFrozenSeconds), before + 7);
     {
         core::ConfigStore::ConfigWriteGuard guard;
         core::ConfigStore store;
         QCOMPARE(store.value(core::kGrabSettingFrozenSeconds).toInt(), before + 7);
     }
     // 恢复模型，避免污染后续用例。
-    appConfig.data().getGrabTicketSetting().frozenSeconds = before;
+    appConfig.data().setValue(QString::fromLatin1(core::kGrabSettingFrozenSeconds), before);
 }
 
 // 初始化保护：guard 期间 setValue 只同步模型、不落盘。
@@ -598,7 +630,7 @@ void ConfigTest::writeGuardDoesNotWriteDisk()
         QVERIFY(!onDisk.isValid() || onDisk.toInt() != before + 99);
     }
     // 恢复模型。
-    appConfig.data().getGrabTicketSetting().frozenSeconds = before;
+    appConfig.data().setValue(QString::fromLatin1(core::kGrabSettingFrozenSeconds), before);
 }
 
 // UI 自管、没有 binding.set 的键在 guard 下既不能同步模型也不能落盘。
@@ -663,6 +695,218 @@ void ConfigTest::writeGuardReportsSuppressedRemove()
 
     QSettings raw;
     QVERIFY(raw.contains(key));
+}
+
+// 非 GUI 线程写配置必须在写盘前就被拒绝：旧实现先写 QSettings、noteExternalWrite
+// 再因线程返回 false，模型没同步 → 下次整份提交把磁盘覆盖回去，写入静默丢失。
+void ConfigTest::nonGuiThreadWriteIsRefused()
+{
+    AppConfig &appConfig = AppConfig::instance();
+    appConfig.commitNow();
+    const QString key = QString::fromLatin1(core::kGrabSettingFrozenSeconds);
+    const int before = appConfig.snapshot()->getGrabTicketSetting().frozenSeconds;
+
+    {
+        core::ConfigStore store;
+        store.setValue(core::kGrabSettingFrozenSeconds, before);
+        store.sync();
+    }
+
+    QTest::ignoreMessage(QtWarningMsg,
+        "config key grab_setting/frozen_seconds written from a non-GUI thread - "
+        "write refused (nothing changed)");
+    bool workerDone = false;
+    QThread *worker = QThread::create([&]() {
+        core::ConfigStore store;
+        store.setValue(core::kGrabSettingFrozenSeconds, before + 42);
+        workerDone = true;
+    });
+    worker->start();
+    QVERIFY(worker->wait(3000));
+    delete worker;
+    QVERIFY(workerDone);
+
+    // 模型与磁盘都保持原值——工作线程的写入既没落盘也没进模型。
+    QCOMPARE(appConfig.snapshot()->getGrabTicketSetting().frozenSeconds, before);
+    QSettings raw;
+    QCOMPARE(raw.value(key).toInt(), before);
+}
+
+// 抑制状态必须挂在 AppConfig（全局、跨线程可见），而不是 ConfigStore 的 thread_local：
+// 否则主线程持有 guard 时工作线程看不到，就会在错误的一侧落盘。
+void ConfigTest::writeSuspendIsVisibleAcrossThreads()
+{
+    QVERIFY(!AppConfig::isWriteSuspended());
+    {
+        core::ConfigStore::ConfigWriteGuard guard;
+        QVERIFY(AppConfig::isWriteSuspended());
+
+        bool seenSuspended = false;
+        QThread *worker = QThread::create([&]() {
+            seenSuspended = AppConfig::isWriteSuspended();
+        });
+        worker->start();
+        QVERIFY(worker->wait(3000));
+        delete worker;
+        QVERIFY(seenSuspended);  // thread_local 实现下这里会是 false
+    }
+    QVERIFY(!AppConfig::isWriteSuspended());
+}
+
+// 绑定表的 get/set 必须互逆：把 get 出来的值原样喂回 set，再 get 一次，
+// 表示空间不能漂移。这条守住 grab_ticket_time 的 "HH:mm:ss"、music_index 的
+// 文件名下标、候补分钟下标等派生键——它们不是简单的成员直读直写。
+void ConfigTest::bindingGetSetRoundTrips()
+{
+    ConfigData src;
+    src.grabSetting.grabTicketHour = 9;
+    src.grabSetting.grabTicketMinute = 5;
+    src.grabSetting.grabTicketSecond = 7;
+    src.grabSetting.grabMode = EFASTINTERVAL;
+    src.generalSetting.musicPath = QStringLiteral("music/preset3.mp3");
+    src.candidateSetting.selectedEndCandidateMinutes = 120; // minutesList 下标 2
+    src.notifySetting.emailNotify.emailPort = 587;
+    src.paySetting.payMethod = EWXPAY;
+    src.notifySetting.emailNotify.receiverEmailAddress =
+        QVector<QString>{QStringLiteral("a@x.com"), QStringLiteral("b@x.com")};
+
+    int checked = 0;
+    for (const core::ConfigBinding &binding : core::configBindings()) {
+        if (binding.get == nullptr || binding.set == nullptr) {
+            continue;
+        }
+        const QString key = QLatin1String(binding.key);
+        const QVariant original = binding.get(src);
+        QVERIFY2(original.isValid(), qPrintable(key));
+
+        ConfigData probe;
+        binding.set(probe, original);
+        const QVariant roundTripped = binding.get(probe);
+        QVERIFY2(roundTripped.isValid(), qPrintable(key));
+        QVERIFY2(roundTripped == original,
+                 qPrintable(key + QStringLiteral(": ") + original.toString() +
+                            QStringLiteral(" -> ") + roundTripped.toString()));
+        ++checked;
+    }
+    QVERIFY(checked > 60); // 绑定表大部分键都必须参与，防止空跑
+}
+
+// schema 默认值经归一化后必须和全新模型的 getter 值一致。
+// grab_ticket_time 的 "" 若不归一化就永远不等于 "00:00:00"，导致反复落盘。
+void ConfigTest::defaultsAreNormalizedToGetterSpace()
+{
+    const ConfigData fresh;
+    for (const core::ConfigField &field : core::configFields()) {
+        const QString key = QLatin1String(field.key);
+        if (!field.defaultValue.isValid()) {
+            continue; // 动态默认键单独测
+        }
+        const core::ConfigBinding *binding = core::findConfigBinding(key);
+        QVERIFY2(binding != nullptr, qPrintable(key));
+        if (binding->get == nullptr) {
+            continue; // 界面自管的键（已选席别）没有 getter，不参与模型往返
+        }
+
+        const QVariant declared = core::effectiveDefaultValue(field);
+        const QVariant normalized = core::normalizedDefaultOf(*binding, declared);
+        QVERIFY2(normalized.isValid(), qPrintable(key));
+        QVERIFY2(normalized == binding->get(fresh),
+                 qPrintable(key + QStringLiteral(": schema=") + declared.toString() +
+                            QStringLiteral(" normalized=") + normalized.toString() +
+                            QStringLiteral(" fresh=") + binding->get(fresh).toString()));
+    }
+}
+
+// 动态默认键（候补额外日期）和派生默认值键都不得因"默认值"被写盘，
+// 这样 contains()/fallback 的"没配置过"分支才不会被永久遮蔽。
+void ConfigTest::dynamicDefaultKeysAreNotPersisted()
+{
+    const QString today = QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd"));
+
+    ConfigData data;
+    data.candidateSetting.extraCandidateDate = today;
+    data.candidateSetting.extraCandidateDate2 = today;
+    // grab_ticket_time 保持全新模型的 0:0:0，getter 给出 "00:00:00"
+    QCOMPARE(data.grabSetting.grabTicketHour, 0);
+    data.saveToStore();
+
+    QSettings raw;
+    QVERIFY(!raw.contains(QLatin1String(core::kCandidateSettingExtraDate)));
+    QVERIFY(!raw.contains(QLatin1String(core::kCandidateSettingExtraDate2)));
+    QVERIFY(!raw.contains(QLatin1String(core::kGrabSettingGrabTicketTime)));
+
+    core::ConfigStore store;
+    QVERIFY(!store.contains(core::kCandidateSettingExtraDate));
+    // value() 未命中时要回落到运行时的动态默认，而不是无效 QVariant
+    QCOMPARE(store.value(core::kCandidateSettingExtraDate).toString(), today);
+
+    // 真正改过的日期必须落盘，且 contains() 为真
+    const QString picked = QStringLiteral("2030-01-01");
+    data.candidateSetting.extraCandidateDate = picked;
+    data.saveToStore();
+    QVERIFY(store.contains(core::kCandidateSettingExtraDate));
+    QCOMPARE(store.value(core::kCandidateSettingExtraDate).toString(), picked);
+}
+
+// 模型对外部只读是编译期契约：一旦有人恢复非 const 访问器，这里先失败，
+// 不必等运行时的静态门禁。
+void ConfigTest::configDataIsReadOnlyFromOutside()
+{
+    static_assert(std::is_same_v<decltype(std::declval<ConfigData &>().getUserConfig()),
+                                 const UserConfig &>);
+    static_assert(std::is_same_v<decltype(std::declval<ConfigData &>().getUserLoginInfo()),
+                                 const UserLoginInfo &>);
+    static_assert(std::is_same_v<decltype(std::declval<ConfigData &>().getGrabTicketSetting()),
+                                 const GrabTicketSetting &>);
+    QVERIFY(true);
+}
+
+// 三字码是站名 + 站点目录推导出来的运行期状态：有显式入口，但没有配置键。
+void ConfigTest::stationCodesAreRuntimeDerivedOnly()
+{
+    ConfigData data;
+    data.setStationCodes(QStringLiteral("VNP"), QStringLiteral("BJP"));
+    QCOMPARE(data.getUserConfig().staFromCode, QStringLiteral("VNP"));
+    QCOMPARE(data.getUserConfig().staToCode, QStringLiteral("BJP"));
+
+    const QString fakeKey = QStringLiteral("query_ticket/from_station_code");
+    QVERIFY(core::findConfigBinding(fakeKey) == nullptr);
+    QVERIFY(!data.value(fakeKey).isValid());
+
+    data.saveToStore();
+    QSettings raw;
+    QVERIFY(!raw.contains(fakeKey));
+}
+
+// 未勾选"记住密码"时，凭据仍留在模型里供本次登录使用，但整份提交不能落盘。
+void ConfigTest::credentialsAreNotPersistedWithoutKeepFlag()
+{
+    QSettings raw;
+    raw.remove(QString::fromLatin1(core::kLoginUsername));
+    raw.remove(QString::fromLatin1(core::kLoginPasswd));
+
+    ConfigData data;
+    data.setValue(QString::fromLatin1(core::kLoginKeepPasswd), false);
+    data.setValue(QString::fromLatin1(core::kLoginUsername), QStringLiteral("someone"));
+    data.setValue(QString::fromLatin1(core::kLoginPasswd), QStringLiteral("a-secret"));
+    QCOMPARE(data.getUserLoginInfo().userName, QStringLiteral("someone"));
+    QCOMPARE(data.getUserLoginInfo().passwd, QStringLiteral("a-secret"));
+
+    data.saveToStore();
+    raw.sync();
+    QVERIFY(!raw.contains(QString::fromLatin1(core::kLoginUsername)) ||
+            raw.value(QString::fromLatin1(core::kLoginUsername)).toString().isEmpty());
+    QVERIFY(!raw.contains(QString::fromLatin1(core::kLoginPasswd)) ||
+            raw.value(QString::fromLatin1(core::kLoginPasswd)).toString().isEmpty());
+
+    // 勾选后必须落盘，且磁盘上是密文（测试 codec 的 enc: 前缀）。
+    data.setValue(QString::fromLatin1(core::kLoginKeepPasswd), true);
+    data.saveToStore();
+    raw.sync();
+    QCOMPARE(raw.value(QString::fromLatin1(core::kLoginUsername)).toString(),
+             QStringLiteral("someone"));
+    QCOMPARE(raw.value(QString::fromLatin1(core::kLoginPasswd)).toString(),
+             QStringLiteral("enc:a-secret"));
 }
 
 QTEST_GUILESS_MAIN(ConfigTest)

@@ -8,7 +8,6 @@
 #include <QVariantMap>
 
 class QNetworkReply;
-class SessionData;
 
 namespace net { class TempFileRegistry; }
 
@@ -19,7 +18,7 @@ class PayClient : public IPayService, public net::ProtocolClient
     Q_OBJECT
 public:
     PayClient(HttpTransport &http, NetEvents &events, core::LogBus &log,
-              SessionData &session, net::TempFileRegistry &tempFiles);
+              net::TempFileRegistry &tempFiles);
 
     void getMyPublicIp();
     void getMyPublicIpReply(QNetworkReply *reply);
@@ -45,9 +44,13 @@ public:
     void cpayCheck();
     void cpayCheckReply(QNetworkReply *reply);
 
+    // IPayService：由订单流在拿到 initDc 令牌后显式注入。
+    void setSubmitToken(const QString &token) override;
+
 private:
-    SessionData &m_session;
     net::TempFileRegistry &m_tempFiles;
+    // 本轮下单的服务端令牌副本。只在支付域内使用，不再读 SessionData 大对象。
+    QString m_submitToken;
 
     // 支付页表单与市网 IP：只在支付域内使用，随本类下沉。
     QString publicIp;

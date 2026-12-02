@@ -4,7 +4,6 @@
 #include "net/tempfileregistry.h"
 #include "core/domain/literals.h"
 #include "core/data/appconfig.h"
-#include "core/data/sessiondata.h"
 #include "12306.h"
 #include "lib/base64/include/base64.h"
 #include "core/net/request_params.h"
@@ -18,12 +17,16 @@
 using namespace core::orderflow;
 
 PayClient::PayClient(HttpTransport &http, NetEvents &events, core::LogBus &log,
-                     SessionData &session, net::TempFileRegistry &tempFiles)
+                     net::TempFileRegistry &tempFiles)
     : IPayService()
     , net::ProtocolClient(http, events, log)
-    , m_session(session)
     , m_tempFiles(tempFiles)
 {
+}
+
+void PayClient::setSubmitToken(const QString &token)
+{
+    m_submitToken = token;
 }
 
 
@@ -68,7 +71,8 @@ void PayClient::queryNoCompleteOrder()
 void PayClient::queryNoCompleteOrderReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
-    if (http().replyIsOk(reply, varMap) < 0) {
+    const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
+    if (!replyCheck.isOk()) {
         handlePayError();
         return;
     }
@@ -114,7 +118,8 @@ void PayClient::payNoCompleteOrder(const QString &sequenceNo, const QString &arr
 void PayClient::payNoCompleteOrderReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
-    if (http().replyIsOk(reply, varMap) < 0) {
+    const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
+    if (!replyCheck.isOk()) {
         handlePayError();
         return;
     }
@@ -142,7 +147,7 @@ void PayClient::payOrderInit()
     ReqParam param;
 
     param.put(_("_json_att"), QLatin1String(""));
-    param.put(_("REPEAT_SUBMIT_TOKEN"), m_session.submitTicketInfo.repeatSubmitToken);
+    param.put(_("REPEAT_SUBMIT_TOKEN"), m_submitToken);
 
     http().post(url, param, [this](QNetworkReply *reply_) { payOrderInitReply(reply_); });
 }
@@ -150,7 +155,8 @@ void PayClient::payOrderInit()
 void PayClient::payOrderInitReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
-    if (http().replyIsOk(reply, varMap) < 0) {
+    const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
+    if (!replyCheck.isOk()) {
         // 支付初始化失败就不要再往下走：继续调用会让后续步骤拿到空 token，
         // 表现为“支付静默失败”。
         logMessage(_("支付初始化失败，已停止本次支付流程。"));
@@ -190,7 +196,8 @@ void PayClient::payCheckNew()
 void PayClient::payCheckNewReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
-    if (http().replyIsOk(reply, varMap) < 0) {
+    const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
+    if (!replyCheck.isOk()) {
         handlePayError();
         return;
     }
@@ -229,7 +236,8 @@ void PayClient::payGateway()
 void PayClient::payGatewayReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
-    if (http().replyIsOk(reply, varMap) < 0) {
+    const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
+    if (!replyCheck.isOk()) {
         logMessage(_("支付网关返回异常，已停止本次支付流程。"));
         handlePayError();
         return;
@@ -312,7 +320,8 @@ void PayClient::payWebBusiness()
 void PayClient::payWebBusinessReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
-    if (http().replyIsOk(reply, varMap) < 0) {
+    const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
+    if (!replyCheck.isOk()) {
         QByteArray b = varMap[_("Content-Type")].toByteArray();
         if (b.startsWith("text/html")) {
             QByteArray data = varMap[_("data")].toByteArray();
@@ -361,7 +370,8 @@ void PayClient::cqueryQueue()
 void PayClient::cqueryQueueReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
-    if (http().replyIsOk(reply, varMap) < 0) {
+    const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
+    if (!replyCheck.isOk()) {
         return;
     }
 
@@ -402,7 +412,8 @@ void PayClient::cpayNoCompleteOrder(const QString &reserveNo)
 void PayClient::cpayNoCompleteOrderReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
-    if (http().replyIsOk(reply, varMap) < 0) {
+    const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
+    if (!replyCheck.isOk()) {
         return;
     }
     //qDebug() << varMap;
@@ -431,7 +442,8 @@ void PayClient::cpayOrderInit()
 void PayClient::cpayOrderInitReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
-    if (http().replyIsOk(reply, varMap) < 0) {
+    const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
+    if (!replyCheck.isOk()) {
         return;
     }
     //qDebug() << varMap;
@@ -449,7 +461,8 @@ void PayClient::cpayCheck()
 void PayClient::cpayCheckReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
-    if (http().replyIsOk(reply, varMap) < 0) {
+    const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
+    if (!replyCheck.isOk()) {
         return;
     }
     //qDebug() << varMap;

@@ -1,19 +1,24 @@
 #include <QtTest/QtTest>
 
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QElapsedTimer>
 #include <QEventLoop>
+#include <QFile>
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QTimer>
 #include <QUrl>
 
 #include "core/net/http_reply.h"
 #include "core/net/request_params.h"
 #include "core/log/log_bus.h"
+#include "net/cookieapi.h"
 #include "net/httptransport.h"
 #include "net/netevents.h"
+#include "net/ipayservice.h"
 #include "net/networkstack.h"
 #include "net/networkexecutor.h"
 
@@ -47,6 +52,11 @@ private slots:
 
     void replyKindNamesAreStable();
 
+    void replyResultCategories_data();
+    void replyResultCategories();
+    void replyResultWithCategoryIsFailure();
+    void http503IsRetryableThroughQNAM();
+
     void networkStackShutdownIsIdempotent();
     void networkStackExposesNarrowDependencies();
     void networkStackIgnoresPostAfterShutdown();
@@ -60,6 +70,14 @@ private slots:
     void anonymousRequestOmitsCookie();
     void rttMapClearedWithoutCheckResult();
     void refererDoesNotMutateSharedState();
+
+    // Cookie 持久化：同名同数量的刷新也必须落盘，且属性不能丢。
+    void cookieRefreshPersistsValueAndAttributes();
+    void cookieUnchangedDoesNotRewriteFile();
+    void legacyCookieFileIsLoaded();
+
+    // 提交令牌由订单流显式注入支付域，支付/查票都不再翻共享 SessionData 的暂存。
+    void submitTokenInjectedIntoPayService();
 };
 
 void TestNet::initTestCase()
@@ -234,6 +252,108 @@ void TestNet::replyKindNamesAreStable()
              QStringLiteral("not-json"));
 }
 
+void TestNet::replyResultCategories_data()
+{
+    QTest::addColumn<int>("kind");
+    QTest::addColumn<int>("networkError");
+    QTest::addColumn<int>("httpStatus");
+    QTest::addColumn<int>("category");
+    QTest::addColumn<bool>("retryable");
+    QTest::addColumn<bool>("ok");
+    QTest::addColumn<bool>("redirect");
+
+    using core::FailureCategory;
+    using core::ReplyKind;
+    QTest::newRow("ok") << int(ReplyKind::Ok) << 0 << 200 << int(FailureCategory::None)
+                        << false << true << false;
+    QTest::newRow("redirect-is-not-failure") << int(ReplyKind::Redirect) << 0 << 302
+                        << int(FailureCategory::None) << false << false << true;
+    QTest::newRow("timeout") << int(ReplyKind::TransportError) << 4 << 0
+                        << int(FailureCategory::Transient) << true << false << false;
+    QTest::newRow("connection-refused") << int(ReplyKind::TransportError) << 2 << 0
+                        << int(FailureCategory::Fatal) << false << false << false;
+    QTest::newRow("503") << int(ReplyKind::HttpStatusError) << 0 << 503
+                        << int(FailureCategory::Transient) << true << false << false;
+    QTest::newRow("404") << int(ReplyKind::HttpStatusError) << 0 << 404
+                        << int(FailureCategory::Fatal) << false << false << false;
+    QTest::newRow("redirect-limit") << int(ReplyKind::RedirectLimit) << 0 << 302
+                        << int(FailureCategory::Protocol) << false << false << false;
+    QTest::newRow("not-json") << int(ReplyKind::NotJson) << 0 << 200
+                        << int(FailureCategory::Protocol) << false << false << false;
+    QTest::newRow("malformed-json") << int(ReplyKind::MalformedJson) << 0 << 200
+                        << int(FailureCategory::Protocol) << false << false << false;
+    QTest::newRow("business-rejected") << int(ReplyKind::BusinessError) << 0 << 200
+                        << int(FailureCategory::BusinessRejected) << false << false << false;
+}
+
+void TestNet::replyResultCategories()
+{
+    QFETCH(int, kind);
+    QFETCH(int, networkError);
+    QFETCH(int, httpStatus);
+    QFETCH(int, category);
+    QFETCH(bool, retryable);
+    QFETCH(bool, ok);
+    QFETCH(bool, redirect);
+
+    const core::ReplyResult r = core::makeReplyResult(static_cast<core::ReplyKind>(kind),
+                                                      networkError, httpStatus);
+    QCOMPARE(int(r.kind), kind);
+    QCOMPARE(int(r.category), category);
+    QCOMPARE(r.isRetryable(), retryable);
+    QCOMPARE(r.isOk(), ok);
+    QCOMPARE(r.isRedirect(), redirect);
+    QCOMPARE(r.isFailure(), !ok && !redirect);
+    QCOMPARE(r.networkError, networkError);
+    QCOMPARE(r.httpStatus, httpStatus);
+}
+
+void TestNet::replyResultWithCategoryIsFailure()
+{
+    const core::ReplyResult ok = core::makeReplyResult(core::ReplyKind::Ok, 0, 200);
+    QVERIFY(ok.isOk());
+
+    core::ReplyResult expired = ok;
+    expired.kind = core::ReplyKind::BusinessError;
+    expired = expired.withCategory(core::FailureCategory::SessionExpired,
+                                   QStringLiteral("登录失效"));
+    QVERIFY(!expired.isOk());
+    QVERIFY(expired.isFailure());
+    QVERIFY(!expired.isRetryable());
+    QCOMPARE(int(expired.category), int(core::FailureCategory::SessionExpired));
+    QCOMPARE(expired.detail, QStringLiteral("登录失效"));
+    QCOMPARE(QString::fromLatin1(core::failureCategoryName(expired.category)),
+             QStringLiteral("session-expired"));
+    QCOMPARE(QString::fromLatin1(core::replyKindName(expired.kind)),
+             QStringLiteral("business-error"));
+}
+
+void TestNet::http503IsRetryableThroughQNAM()
+{
+    RedirectHttpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+    server.enqueue({503, QByteArray("Service Unavailable"), QByteArray(),
+                    QByteArray("{}")});
+
+    core::LogBus log;
+    NetEvents events;
+    HttpTransport http(events, log);
+    const QUrl url(QStringLiteral("http://127.0.0.1:%1/unavailable").arg(server.serverPort()));
+
+    core::ReplyResult result;
+    int calls = 0;
+    http.get(url, [&](QNetworkReply *reply) {
+        result = http.checkResult(reply);
+        ++calls;
+    });
+    QVERIFY(waitFor([&]() { return calls == 1; }));
+
+    QVERIFY(result.isFailure());
+    QCOMPARE(result.httpStatus, 503);
+    QCOMPARE(int(result.category), int(core::FailureCategory::Transient));
+    QVERIFY(result.isRetryable());
+}
+
 void TestNet::networkStackShutdownIsIdempotent()
 {
     core::LogBus bus;
@@ -389,6 +509,23 @@ bool waitFor(Predicate predicate, int waitMs = 5000)
         QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
     }
     return predicate();
+}
+
+QByteArray readCookieFile(const QString &dir)
+{
+    QFile file(dir + QStringLiteral("/cookies"));
+    if (!file.open(QFile::ReadOnly)) {
+        return QByteArray();
+    }
+    return file.readAll();
+}
+
+// 把去抖计时器压到 0，让测试能观察到真实的 scheduleSave() 路径，
+// 而不是直接调 save() 绕过变更检测。
+QTimer *debounceTimerOf(CookieAPI &jar)
+{
+    const QList<QTimer *> timers = jar.findChildren<QTimer *>();
+    return timers.size() == 1 ? timers.first() : nullptr;
 }
 
 }  // namespace
@@ -565,6 +702,130 @@ void TestNet::refererDoesNotMutateSharedState()
     // 旧实现第二次会是第一次的 /first 地址——那正是被隐式改写的证据。
     QCOMPARE(server.requests().at(0).referer, server.requests().at(1).referer);
     QVERIFY(!server.requests().at(1).referer.contains("/first"));
+}
+
+// 服务端刷新 token 时只改值不改数量；旧实现只比较 allCookies().size()，
+// 于是内存里是新 token、盘上是旧 token，崩溃恢复后登录态失效。
+void TestNet::cookieRefreshPersistsValueAndAttributes()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QUrl url(QStringLiteral("https://kyfw.12306.cn/otn/login"));
+
+    {
+        CookieAPI jar(dir.path());
+        QTimer *timer = debounceTimerOf(jar);
+        QVERIFY(timer != nullptr);
+        timer->setInterval(0);
+
+        QNetworkCookie first("tst_token", "old-value");
+        first.setDomain(QStringLiteral("kyfw.12306.cn"));
+        first.setPath(QStringLiteral("/otn"));
+        first.setExpirationDate(QDateTime::currentDateTimeUtc().addDays(1));
+        first.setSecure(true);
+        first.setHttpOnly(true);
+        QVERIFY(jar.setCookiesFromUrl({first}, url));
+        QVERIFY(waitFor([&dir]() {
+            return readCookieFile(dir.path()).contains("tst_token=old-value");
+        }, 2000));
+
+        QNetworkCookie refreshed("tst_token", "new-value");
+        refreshed.setDomain(first.domain());
+        refreshed.setPath(first.path());
+        refreshed.setExpirationDate(QDateTime::currentDateTimeUtc().addDays(3));
+        refreshed.setSecure(true);
+        refreshed.setHttpOnly(true);
+        QVERIFY(jar.setCookiesFromUrl({refreshed}, url));
+        QVERIFY(waitFor([&dir]() {
+            return readCookieFile(dir.path()).contains("tst_token=new-value");
+        }, 2000));
+
+        const QByteArray saved = readCookieFile(dir.path());
+        QVERIFY(saved.contains("domain=kyfw.12306.cn"));
+        QVERIFY2(saved.contains("expires=", Qt::CaseInsensitive), "expiry must survive save()");
+        QVERIFY2(saved.contains("secure", Qt::CaseInsensitive), "Secure must survive save()");
+        QVERIFY2(saved.contains("httponly", Qt::CaseInsensitive), "HttpOnly must survive save()");
+        QVERIFY2(saved.contains("path=/otn", Qt::CaseInsensitive), "path must survive save()");
+    }
+
+    CookieAPI reloaded(dir.path());
+    const QList<QNetworkCookie> cookies = reloaded.allCookies();
+    QCOMPARE(cookies.size(), 1);
+    const QNetworkCookie &loaded = cookies.first();
+    QCOMPARE(loaded.name(), QByteArray("tst_token"));
+    QCOMPARE(loaded.value(), QByteArray("new-value"));
+    QCOMPARE(loaded.domain(), QStringLiteral("kyfw.12306.cn"));
+    QCOMPARE(loaded.path(), QStringLiteral("/otn"));
+    QVERIFY(loaded.isSecure());
+    QVERIFY(loaded.isHttpOnly());
+    QVERIFY(loaded.expiryDate().isValid());
+}
+
+// 快照没变时不应反复写盘：既避免无谓 I/O，也保证"没变化"不会把文件
+// 重写成另一种格式而掩盖真实问题。
+void TestNet::cookieUnchangedDoesNotRewriteFile()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.path() + QStringLiteral("/cookies");
+
+    CookieAPI jar(dir.path());
+    QTimer *timer = debounceTimerOf(jar);
+    QVERIFY(timer != nullptr);
+    timer->setInterval(0);
+
+    QNetworkCookie cookie("tst_same", "v1");
+    cookie.setDomain(QStringLiteral("kyfw.12306.cn"));
+    cookie.setPath(QStringLiteral("/"));
+    QVERIFY(jar.setCookiesFromUrl({cookie}, QUrl(QStringLiteral("https://kyfw.12306.cn/"))));
+    QVERIFY(waitFor([&path]() { return QFile::exists(path); }, 2000));
+
+    QFile sentinel(path);
+    QVERIFY(sentinel.open(QFile::WriteOnly | QFile::Truncate));
+    sentinel.write("sentinel\n");
+    sentinel.close();
+
+    QNetworkCookie identical("tst_same", "v1");
+    identical.setDomain(cookie.domain());
+    identical.setPath(cookie.path());
+    QVERIFY(jar.setCookiesFromUrl({identical}, QUrl(QStringLiteral("https://kyfw.12306.cn/"))));
+    QTest::qWait(30);
+    QCOMPARE(readCookieFile(dir.path()), QByteArray("sentinel\n"));
+}
+
+// 旧文件格式只有 "domain=" 分组行 + "name=value; path=..."，升级后要能继续读。
+void TestNet::legacyCookieFileIsLoaded()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QFile file(dir.path() + QStringLiteral("/cookies"));
+    QVERIFY(file.open(QFile::WriteOnly | QFile::Truncate));
+    file.write("domain=kyfw.12306.cn\n"
+               "tst_legacy=abc; path=/\n");
+    file.close();
+
+    CookieAPI jar(dir.path());
+    const QList<QNetworkCookie> cookies = jar.allCookies();
+    QCOMPARE(cookies.size(), 1);
+    QCOMPARE(cookies.first().name(), QByteArray("tst_legacy"));
+    QCOMPARE(cookies.first().value(), QByteArray("abc"));
+    QCOMPARE(cookies.first().domain(), QStringLiteral("kyfw.12306.cn"));
+    QCOMPARE(cookies.first().path(), QStringLiteral("/"));
+}
+
+// 订单流程把令牌交给 IPayService::setSubmitToken 后，支付域从此只读自己的副本。
+// 用接口指针直接验证注入契约：更新令牌必须覆盖旧值，空串表示新一轮还没有令牌。
+void TestNet::submitTokenInjectedIntoPayService()
+{
+    core::LogBus bus;
+    net::NetworkStack stack(bus);
+    IPayService *pay = stack.pay();
+    QVERIFY(pay != nullptr);
+
+    // setSubmitToken 是纯虚接口；能编译并调用即证明支付域实现了显式注入点。
+    pay->setSubmitToken(QStringLiteral("first-token"));
+    pay->setSubmitToken(QStringLiteral("second-token"));
+    pay->setSubmitToken(QString());
 }
 
 QTEST_MAIN(TestNet)

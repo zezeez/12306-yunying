@@ -97,7 +97,8 @@ int MidStationQuery::query()
 void MidStationQuery::queryStationTicketReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
-    if (http().replyIsOk(reply, varMap) < 0) {
+    const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
+    if (!replyCheck.isOk()) {
         return;
     }
 
@@ -259,7 +260,8 @@ int MidTrainQuery::query(QStringList trainInfo)
 void MidTrainQuery::queryTrainStopStationReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
-    if (http().replyIsOk(reply, varMap) < 0) {
+    const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
+    if (!replyCheck.isOk()) {
         return;
     }
     queryReply(varMap);

@@ -105,12 +105,14 @@ void QueryPanel::installCompleters(const StationDirectory &dir)
     m_toLe->setCompleter(createCompleter(dir, m_toLe));
 
     // 目录来得比配置晚：站名有、三字码还空着的，这里补齐。
-    UserConfig &uc = m_config->getUserConfig();
-    if (!uc.staFromName.isEmpty() && uc.staFromCode.isEmpty()) {
-        uc.staFromCode = dir.codeByName.value(uc.staFromName);
-    }
-    if (!uc.staToName.isEmpty() && uc.staToCode.isEmpty()) {
-        uc.staToCode = dir.codeByName.value(uc.staToName);
+    // 三字码是没有配置键的派生状态，走显式入口而不是直接写模型字段。
+    const UserConfig &uc = m_config->getUserConfig();
+    const QString fromCode = (!uc.staFromName.isEmpty() && uc.staFromCode.isEmpty())
+        ? dir.codeByName.value(uc.staFromName) : uc.staFromCode;
+    const QString toCode = (!uc.staToName.isEmpty() && uc.staToCode.isEmpty())
+        ? dir.codeByName.value(uc.staToName) : uc.staToCode;
+    if (fromCode != uc.staFromCode || toCode != uc.staToCode) {
+        m_config->setStationCodes(fromCode, toCode);
     }
 }
 
@@ -123,15 +125,14 @@ void QueryPanel::restoreFromConfig()
 {
     // 配置由 ConfigData::loadFromStore() 装载，这里只回填控件，
     // 并补上 loadFromStore 不做的事：站名→三字码解析与日期合法性校验。
-    UserConfig &uc = m_config->getUserConfig();
+    const UserConfig &uc = m_config->getUserConfig();
 
     m_fromLe->setText(uc.staFromName);
-    uc.staFromCode = m_directory->codeByName.value(uc.staFromName);
-
     m_toLe->setText(uc.staToName);
-    uc.staToCode = m_directory->codeByName.value(uc.staToName);
-    m_lastFromCode = uc.staFromCode;
-    m_lastToCode = uc.staToCode;
+    m_config->setStationCodes(m_directory->codeByName.value(uc.staFromName),
+                              m_directory->codeByName.value(uc.staToName));
+    m_lastFromCode = m_config->getUserConfig().staFromCode;
+    m_lastToCode = m_config->getUserConfig().staToCode;
 
     const QDate curDate = QDate::currentDate();
     const QDate setDate = QDate::fromString(uc.tourDate, dateStorageFormat());
@@ -166,38 +167,40 @@ void QueryPanel::setShowPriceLabel(bool showPrice)
 
 void QueryPanel::onFromEdited()
 {
-    UserConfig &uc = m_config->getUserConfig();
+    const UserConfig &uc = m_config->getUserConfig();
     const QString name = m_fromLe->text().trimmed();
-    uc.staFromCode = m_directory->codeByName.value(name);
-    if (uc.staFromCode.isEmpty()) {
+    const QString code = m_directory->codeByName.value(name);
+    if (code.isEmpty()) {
         emit logMessage(_("抱歉，未找到出发站名称为'%1'的站点代码，请检查出发站的站点名称是否正确")
                             .arg(uc.staFromName));
         return;
     }
     // 站名只走 ConfigStore 单一入口（经绑定表同步模型），不再手工双写模型。
     // 放在 emit 之前，保证订阅者看到的模型已是最新值。
+    m_config->setStationCodes(code, uc.staToCode);
     core::ConfigStore setting;
     setting.setValue(core::kQueryTicketFromStationName, name);
-    if (uc.staFromCode != m_lastFromCode) {
-        m_lastFromCode = uc.staFromCode;
+    if (code != m_lastFromCode) {
+        m_lastFromCode = code;
         emit selectionChanged();
     }
 }
 
 void QueryPanel::onToEdited()
 {
-    UserConfig &uc = m_config->getUserConfig();
+    const UserConfig &uc = m_config->getUserConfig();
     const QString name = m_toLe->text().trimmed();
-    uc.staToCode = m_directory->codeByName.value(name);
-    if (uc.staToCode.isEmpty()) {
+    const QString code = m_directory->codeByName.value(name);
+    if (code.isEmpty()) {
         emit logMessage(_("抱歉，未找到到达站名称为'%1'的站点代码，请检查到达站的站点名称是否正确")
                             .arg(uc.staToName));
         return;
     }
+    m_config->setStationCodes(uc.staFromCode, code);
     core::ConfigStore setting;
     setting.setValue(core::kQueryTicketToStationName, name);
-    if (uc.staToCode != m_lastToCode) {
-        m_lastToCode = uc.staToCode;
+    if (code != m_lastToCode) {
+        m_lastToCode = code;
         emit selectionChanged();
     }
 }
@@ -212,7 +215,7 @@ void QueryPanel::onDateChanged(const QDate &date)
 
 void QueryPanel::onSwapClicked()
 {
-    UserConfig &uc = m_config->getUserConfig();
+    const UserConfig &uc = m_config->getUserConfig();
 
     const QString from = m_fromLe->text();
     m_fromLe->setText(m_toLe->text());
@@ -226,19 +229,22 @@ void QueryPanel::onSwapClicked()
     setting.setValue(core::kQueryTicketFromStationName, fromName);
     setting.setValue(core::kQueryTicketToStationName, toName);
 
-    uc.staFromCode.swap(uc.staToCode);
-    if (uc.staFromCode.isEmpty()) {
+    // 三字码同样在局部变量里交换，再一次性交给显式入口。
+    const QString fromCode = uc.staToCode;
+    const QString toCode = uc.staFromCode;
+    m_config->setStationCodes(fromCode, toCode);
+    if (fromCode.isEmpty()) {
         emit logMessage(_("抱歉，未找到出发站名称为'%1'的站点代码，请检查出发站的站点名称是否正确")
                             .arg(uc.staFromName));
         return;
     }
-    if (uc.staToCode.isEmpty()) {
+    if (toCode.isEmpty()) {
         emit logMessage(_("抱歉，未找到到达站名称为'%1'的站点代码，请检查到达站的站点名称是否正确")
                             .arg(uc.staToName));
         return;
     }
-    m_lastFromCode = uc.staFromCode;
-    m_lastToCode = uc.staToCode;
+    m_lastFromCode = fromCode;
+    m_lastToCode = toCode;
     emit selectionChanged();
 }
 

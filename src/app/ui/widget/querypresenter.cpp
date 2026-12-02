@@ -1,8 +1,6 @@
 #include "app/ui/widget/querypresenter.h"
 
 #include "app/ui/selectionmodel.h"
-#include "app/ui/dialog/seatdialog.h"
-#include "app/ui/dialog/trainnodialog.h"
 #include "core/analysis/analysis.h"
 #include "core/data/configdata.h"
 #include "core/domain/data_types.h"
@@ -14,7 +12,6 @@
 #include "net/networkexecutor.h"
 #include "net/iqueryservice.h"
 #include "net/orderflow/iorderflowservice.h"
-#include "net/orderflow/iorderflowservice.h"
 
 #include <QPair>
 
@@ -23,15 +20,13 @@
 using namespace app;
 
 QueryPresenter::QueryPresenter(net::NetworkExecutor *executor, IQueryService *query, IOrderFlowService *orderFlow, ConfigData *config, SelectionModel *selection,
-                               TrainNoDialog *trainNoDialog, SeatDialog *seatDialog, QObject *parent)
+                               QObject *parent)
     : QObject(parent)
     , m_executor(executor)
     , m_query(query)
     , m_orderFlow(orderFlow)
     , m_config(config)
     , m_selection(selection)
-    , m_trainNoDialog(trainNoDialog)
-    , m_seatDialog(seatDialog)
 {
 }
 
@@ -55,6 +50,26 @@ void QueryPresenter::setTrainAutoAddFilter(TrainAutoAddFilter filter)
     m_trainAutoAddFilter = std::move(filter);
 }
 
+void QueryPresenter::setTrainExistsChecker(TrainExistsChecker checker)
+{
+    m_trainExists = std::move(checker);
+}
+
+void QueryPresenter::setTrainAutoAdder(TrainAutoAdder adder)
+{
+    m_trainAutoAdder = std::move(adder);
+}
+
+void QueryPresenter::setSeatChoiceReader(SeatChoiceReader reader)
+{
+    m_seatChoiceReader = std::move(reader);
+}
+
+void QueryPresenter::setTrainNoMapReader(TrainNoMapReader reader)
+{
+    m_trainNoMapReader = std::move(reader);
+}
+
 void QueryPresenter::setRequeryMidStation(bool requery)
 {
     m_requeryMidStation = requery;
@@ -74,7 +89,7 @@ void QueryPresenter::requestGrabStop()
 
 void QueryPresenter::onTicketData(const core::TicketQueryResult &result)
 {
-    UserConfig &uc = (*m_config).getUserConfig();
+    const UserConfig &uc = (*m_config).getUserConfig();
     const QString staFromName = uc.staFromName;
     const QString staToName = uc.staToName;
     const QString tourDate = uc.tourDate;
@@ -112,16 +127,16 @@ void QueryPresenter::onTicketData(const core::TicketQueryResult &result)
 
             if (trainInfo[ECANWEBBUY] == _("Y")) {
                 availableTrain.push_back(trainInfo);
-                if (m_trainAutoAddFilter && m_trainNoDialog) {
+                if (m_trainAutoAddFilter && m_trainExists && m_trainAutoAdder) {
                     const QString trainDesc = core::trainLabelWithTime(
                         trainInfo[ESTATIONTRAINCODE], fromStationName, toStationName,
                         trainInfo[ESTARTTIME], trainInfo[EARRIVETIME], trainInfo[ESPENDTIME]);
-                    if (!m_trainNoDialog->hasTrain(trainDesc) &&
+                    if (!m_trainExists(trainDesc) &&
                         m_trainAutoAddFilter(trainInfo[ESTARTTIME])) {
-                        // 选了接受增开列车，自动加到已选列表
-                        m_trainNoDialog->addTrain(trainDesc, trainInfo[ETRAINNO]);
-                        m_trainNoDialog->addSelectedTrain(core::trainLabel(
-                            trainInfo[ESTATIONTRAINCODE], fromStationName, toStationName));
+                        // 选了接受增开列车：只描述意图，控件操作由 SelectionPanel 完成。
+                        m_trainAutoAdder(trainDesc, trainInfo[ETRAINNO],
+                                         core::trainLabel(trainInfo[ESTATIONTRAINCODE],
+                                                          fromStationName, toStationName));
                     }
                 }
                 canBooking++;
@@ -196,13 +211,14 @@ void QueryPresenter::onTicketData(const core::TicketQueryResult &result)
                         draft.bedLevelInfo = row[EBEDLEVELINFO];
                         draft.seatDiscountInfo = row[ESEATDISCOUNTINFO];
                         const QChar seatType = submitSeatType.isEmpty() ? QChar() : submitSeatType.first().second;
-                        const QString seats = submitSeatType.isEmpty()
-                                                  ? QString()
-                                                  : m_seatDialog->getChoosedSeats(seatType);
-                        // 床铺选择必须在界面线程读出来，再整体投递到网络线程。
-                        const int bedLow = m_seatDialog->getChoosedBeds(BEDLOW);
-                        const int bedMiddle = m_seatDialog->getChoosedBeds(BEDMIDDLE);
-                        const int bedHigh = m_seatDialog->getChoosedBeds(BEDHIGH);
+                        // 座位/床铺必须在界面线程读成值，再整体投递到网络线程。
+                        const app::SeatChoice choice = m_seatChoiceReader
+                                                            ? m_seatChoiceReader(seatType)
+                                                            : app::SeatChoice();
+                        const QString seats = submitSeatType.isEmpty() ? QString() : choice.seats;
+                        const int bedLow = choice.bedLow;
+                        const int bedMiddle = choice.bedMiddle;
+                        const int bedHigh = choice.bedHigh;
                         // 「填草稿 → 存选座 → 启动下单」原来分三个 lambda 投递，中间会被
                         // 1-3 秒后的下一份查询回包插进来覆盖草稿、二次启动流程并卡死状态机。
                         // 现在合成一条命令：在网络线程一次完成 busy 检查与快照冻结。
@@ -219,7 +235,9 @@ void QueryPresenter::onTicketData(const core::TicketQueryResult &result)
                     // 经停查询的状态与定时器都在网络线程，先把界面上的参数取成值再投递，
                     // 避免在界面线程直接调用 MidTrainQuery（定时器跨线程启动会失败）。
                     const QList<QString> selectedTrainList = m_selection->trainList();
-                    const QMap<QString, QString> trainNoMap = m_trainNoDialog->getTrainNoMap();
+                    const QMap<QString, QString> trainNoMap = m_trainNoMapReader
+                                                                  ? m_trainNoMapReader()
+                                                                  : QMap<QString, QString>();
                     const QList<QString> selectedSeatType = m_selection->seatTypes();
                     const int passengerCount = m_selection->passengers().size();
                     m_executor->post([query = m_query, selectedTrainList, trainNoMap, selectedSeatType, passengerCount]() {

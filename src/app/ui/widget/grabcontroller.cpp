@@ -12,7 +12,6 @@
 #include <algorithm>
 #include <random>
 
-#include "app/ui/dialog/settingdialog.h"
 #include "app/ui/selectionmodel.h"
 #include "core/data/appconfig.h"
 #include "core/data/sessiondata.h"
@@ -27,14 +26,13 @@
 namespace app {
 
 GrabController::GrabController(net::NetworkExecutor *executor, ILoginService *login, IOrderFlowService *orderFlow, ConfigData *config, SelectionModel *selection,
-                               SettingDialog *settings, QWidget *dialogParent, QObject *parent)
+                               QWidget *dialogParent, QObject *parent)
     : QObject(parent)
     , m_executor(executor)
     , m_login(login)
     , m_orderFlow(orderFlow)
     , m_config(config)
     , m_selection(selection)
-    , m_settings(settings)
     , m_dialogParent(dialogParent)
 {
     m_queryTimer = new QTimer(this);
@@ -65,7 +63,7 @@ GrabController::GrabController(net::NetworkExecutor *executor, ILoginService *lo
 
 void GrabController::toggle()
 {
-    UserConfig &uc = (*m_config).getUserConfig();
+    const UserConfig &uc = (*m_config).getUserConfig();
 
     if (!m_grabbing) {
         if (uc.staFromCode.isEmpty()) {
@@ -119,18 +117,15 @@ void GrabController::prepareGrabTicket(bool status)
             qint64 secs = now.secsTo(end);
             if (secs > 0) {
                 m_fixedTimer->start(int(secs * 1000));
-                emit logMessage(_("定时抢票模式，已设置定时抢票时间为%1").arg(end.toString(_("yyyy-MM-dd hh:mm:ss"))));
-                if (m_settings->setQueryTicketMode(EFIXEDTIME)) {
-                    emit logMessage(_("刷票模式已自动切换为定时抢票模式"));
-                }
+                // 按时刻触发是 fixedTimeGrab 这一件事，不碰 grab_mode：
+                // 用户选的轮询节奏与本次排队时间互不覆盖。
+                emit logMessage(_("定时抢票已排队，触发时间%1；刷票模式保持不变")
+                                    .arg(end.toString(_("yyyy-MM-dd hh:mm:ss"))));
                 emit pendingStateChanged(true);
                 return;
             }
         }
         enterGrabMode();
-        if (m_settings->isFixedTimeMode() && m_settings->setQueryTicketMode(ESHORTINTERVAL)) {
-            emit logMessage(_("刷票模式已自动切换为默认模式"));
-        }
         m_executor->post([login = m_login]() { login->getLoginConf(); });
     } else {
         if (m_fixedTimer->isActive()) {
@@ -144,15 +139,16 @@ void GrabController::prepareGrabTicket(bool status)
 
 void GrabController::enterGrabMode()
 {
-    UserConfig &uc = (*m_config).getUserConfig();
     m_grabbing = true;
+    m_fastIntervalRounds = 0;
+    m_fastIntervalFallbackNotified = false;
 
     m_queryTimer->setInterval(1000);
     m_queryTimer->start();
     m_progressTimer->start(100);
     m_interval = 1000;
 
-    if (uc.showTicketPrice) {
+    if (m_showPriceProvider && m_showPriceProvider()) {
         emit switchPriceDisplayRequested();
     }
 
@@ -168,6 +164,8 @@ void GrabController::exitGrabMode()
     m_queryTimer->stop();
     m_progressTimer->stop();
     m_interval = 0;
+    m_fastIntervalRounds = 0;
+    m_fastIntervalFallbackNotified = false;
     if (m_skipMaintenanceTimer->isActive()) {
         m_skipMaintenanceTimer->stop();
     }
@@ -204,24 +202,35 @@ void GrabController::doGrabTicket()
         return;
     }
 
-    if (m_settings->isShortMode()) {
-        m_interval = 3000;
-    } else if (m_settings->isRandomMode()) {
+    // 节奏只从配置模型读取；旧实现读单选按钮还会反过来 setQueryTicketMode()
+    // 改用户设置。这里所有分支都只读 grab_mode。
+    switch ((*m_config).grabSetting.grabMode) {
+    case ERANDOM: {
         std::uniform_int_distribution<int> dist(2000, 6000);
         m_interval = dist(*QRandomGenerator::global());
-    } else if (m_settings->isFixedTimeMode()) {
-        ++m_fixedModeEntries;
-        if (m_fixedModeEntries >= 15) {
-            m_settings->setQueryTicketMode(ESHORTINTERVAL);
-            m_fixedModeEntries = 0;
+        break;
+    }
+    case EFASTINTERVAL:
+        // 前 15 次 1 秒，之后本轮回落到 3 秒；计数是运行期状态，
+        // 不写回 grab_mode，下次开始抢票仍按用户选的高频模式跑。
+        if (m_fastIntervalRounds <= 15) {
+            ++m_fastIntervalRounds;
         }
-        m_interval = 1000;
-    } else if (m_settings->isCustomMode()) {
+        m_interval = m_fastIntervalRounds > 15 ? 3000 : 1000;
+        if (m_fastIntervalRounds > 15 && !m_fastIntervalFallbackNotified) {
+            m_fastIntervalFallbackNotified = true;
+            emit logMessage(_("高频模式已连续轮询15次，本轮改按默认间隔（刷票模式未改动）"));
+        }
+        break;
+    case ECUSTOM:
         m_interval = (*m_config).grabSetting.grabIntervalSeconds > 0
                          ? (*m_config).grabSetting.grabIntervalSeconds * 1000
                          : 1000;
-    } else {
+        break;
+    case ESHORTINTERVAL:
+    default:
         m_interval = 3000;
+        break;
     }
 
     m_queryTimer->setInterval(m_interval);

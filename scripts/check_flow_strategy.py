@@ -1,0 +1,214 @@
+#!/usr/bin/env python3
+"""把「订单/候补两条流程各一份策略对象」这条边界固定下来。
+
+评审第 16 条（已知 3.3）：两条流程曾靠布尔参数分流，epoch、清理、重试预算与
+计时器在 OrderFlowImpl 里各写两遍；net 回调还用 isOrderFlow(State) 硬编码
+期望状态，候补入口另有一份手写的状态白名单。修复后：
+
+  * 每条流程一个 core::orderflow::FlowStrategy（代次/重试/状态校验/回包包装）；
+  * 每条流程一个 FlowEpoch，不再有 FlowEpochs 双槽容器；
+  * 期望状态由回包函数声明、由策略对象读取状态机比对；
+  * 入口与可重试性由状态机的转移表推导（canBegin/canResume/canRetry）；
+  * 重试计时器归策略对象，不在实现类中成对声明。
+
+本门禁扫描 src/include 并禁止这些旧形态回潮；注释与字符串字面量先剥掉，
+避免说明文字触发误报。
+
+Run:  python scripts/check_flow_strategy.py [--root DIR]
+Exit code 0 = clean, 1 = violations found.
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+from pathlib import Path
+
+FORBIDDEN = re.compile(
+    r"\b(?:isOrderFlow|isCandidateFlow|FlowEpochs|m_epochs|beginOrder|beginCandidate|"
+    r"isOrderCurrent|isCandidateCurrent|orderRetryTimer|candidateRetryTimer|"
+    r"queryOrderTimer|queryCandidateTimer|stopAndDeleteOrderTimer|"
+    r"stopAndDeleteCandidateTimer|stopAndDeleteOrderRetryTimer|"
+    r"stopAndDeleteCandidateRetryTimer|stopAndDeleteRetryTimers)\s*\("
+    r"|\b(?:FlowEpochs|m_epochs|orderRetryTimer|candidateRetryTimer|"
+    r"queryOrderTimer|queryCandidateTimer)\b"
+    r"|candidateFlow\s*\.\s*state\s*\(\s*\)\s*!=\s*CandidateFlow"
+)
+HANDLE_CHECK = re.compile(r"\bhandle(?:Order|Candidate)Check\s*\(")
+
+
+def strip_code(text: str) -> str:
+    out: list[str] = []
+    i, n = 0, len(text)
+    in_line = in_block = False
+    quote = ""
+    while i < n:
+        c = text[i]
+        nxt = text[i + 1] if i + 1 < n else ""
+        if in_line:
+            if c == "\n":
+                in_line = False
+                out.append(c)
+            i += 1
+            continue
+        if in_block:
+            if c == "*" and nxt == "/":
+                in_block = False
+                i += 2
+                continue
+            if c == "\n":
+                out.append(c)
+            i += 1
+            continue
+        if quote:
+            if c == "\\":
+                i += 2
+                continue
+            if c == quote:
+                quote = ""
+            i += 1
+            continue
+        if c == "/" and nxt == "/":
+            in_line = True
+            i += 2
+            continue
+        if c == "/" and nxt == "*":
+            in_block = True
+            i += 2
+            continue
+        if c in ('"', "'"):
+            quote = c
+            i += 1
+            continue
+        out.append(c)
+        i += 1
+    return "".join(out)
+
+
+def top_level_arg_count(code: str, open_pos: int) -> int:
+    """数出 call(...) 的顶层实参个数；空参数算 0。"""
+    depth = 0
+    i = open_pos
+    while i < len(code):
+        c = code[i]
+        if c == "(":
+            depth += 1
+        elif c == ")":
+            depth -= 1
+            if depth == 0:
+                inner = code[open_pos + 1:i]
+                if not inner.strip():
+                    return 0
+                count, inner_depth, quote = 1, 0, ""
+                j = 0
+                while j < len(inner):
+                    ch = inner[j]
+                    if quote:
+                        if ch == "\\":
+                            j += 2
+                            continue
+                        if ch == quote:
+                            quote = ""
+                    elif ch in ('"', "'"):
+                        quote = ch
+                    elif ch in "([{":
+                        inner_depth += 1
+                    elif ch in ")]}":
+                        inner_depth -= 1
+                    elif ch == "," and inner_depth == 0:
+                        count += 1
+                    j += 1
+                return count
+        i += 1
+    return -1
+
+
+def check_text(text: str) -> list[tuple[int, str, str]]:
+    findings: list[tuple[int, str, str]] = []
+    code = strip_code(text)
+    for lineno, line in enumerate(code.splitlines(), 1):
+        if FORBIDDEN.search(line):
+            findings.append((lineno, "legacy per-flow hardcode", line.strip()))
+    for match in HANDLE_CHECK.finditer(code):
+        open_pos = match.end() - 1
+        count = top_level_arg_count(code, open_pos)
+        if count != 3:
+            lineno = code[: match.start()].count("\n") + 1
+            findings.append((lineno, f"handle*Check must take 3 args, got {count}",
+                             match.group(0).strip()))
+    return findings
+
+
+def selftest() -> bool:
+    bad = [
+        "if (!isOrderFlow(OrderFlowCheckingUser)) return;",
+        "core::orderflow::FlowEpochs m_epochs;",
+        "QTimer *orderRetryTimer = nullptr;",
+        "QTimer *queryCandidateTimer = nullptr;",
+        "stopAndDeleteRetryTimers();",
+        "stopAndDeleteOrderTimer();",
+        "if (candidateFlow.state() != CandidateFlowIdle) return;",
+        'handleOrderCheck(check, flowkeys::kRetryCheckUser, std::nullopt, _("step"));',
+    ]
+    good = [
+        'if (!m_orderStrategy.expect(OrderFlowCheckingUser, "checkUser")) return;',
+        "core::orderflow::FlowStrategy m_candidateStrategy;",
+        "m_orderStrategy.stopRetry();",
+        "m_candidateStrategy.stopPollTimer();",
+        "if (!candidateFlow.canBegin() && !candidateFlow.canResume()) return;",
+        'handleCandidateCheck(check, flowkeys::kRetryCheckFace, _("step"));',
+        "// isOrderFlow 已删除。",
+    ]
+    ok = True
+    for snippet in bad:
+        if not check_text(snippet):
+            print(f"SELFTEST: missed legacy hardcode: {snippet}")
+            ok = False
+    for snippet in good:
+        if check_text(snippet):
+            print(f"SELFTEST: false positive: {snippet}")
+            ok = False
+    return ok
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--root", default=".")
+    args = ap.parse_args()
+    root = Path(args.root).resolve()
+
+    if not selftest():
+        return 1
+
+    header = (root / "include/net/orderflow/orderflowimpl.h").read_text(encoding="utf-8")
+    for member in ("FlowStrategy m_orderStrategy", "FlowStrategy m_candidateStrategy"):
+        if member not in header:
+            print(f"FAIL: orderflowimpl.h must declare '{member}'")
+            return 1
+
+    violations: list[tuple[str, int, str, str]] = []
+    scanned = 0
+    for base in ("src", "include"):
+        for path in sorted((root / base).rglob("*")):
+            if path.suffix not in (".cpp", ".h", ".hpp"):
+                continue
+            rel = path.relative_to(root).as_posix()
+            scanned += 1
+            for lineno, kind, line in check_text(
+                path.read_text(encoding="utf-8", errors="replace")
+            ):
+                violations.append((rel, lineno, kind, line))
+
+    if violations:
+        print(f"FLOW STRATEGY VIOLATIONS ({len(violations)}) across {scanned} files\n")
+        for rel, lineno, kind, line in violations:
+            print(f"  {rel}:{lineno} [{kind}] {line}")
+        return 1
+
+    print(f"OK: {scanned} files keep per-flow strategy objects and state-machine edges")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

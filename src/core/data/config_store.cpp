@@ -14,9 +14,8 @@ namespace {
 
 bool gTrackReads = false;
 QStringList gTrackedKeys;
-// ConfigWriteGuard 的嵌套计数：同一界面初始化块里可能套多个 guard。
-thread_local int gSuspendedWrites = 0;
 // guard 期间被抑制的写入（见 config_store.h 的 SuppressedWrite）：诊断用，不重放。
+// 抑制计数本身已移入 AppConfig（全局，与活模型同生命周期），不再用 thread_local。
 thread_local QList<ConfigStore::SuppressedWrite> gSuppressedWrites;
 
 QVariant coerceToFieldType(const ConfigField &field, const QVariant &value)
@@ -108,12 +107,12 @@ ConfigStore::ConfigStore(bool syncModel)
 
 ConfigStore::ConfigWriteGuard::ConfigWriteGuard()
 {
-    ++gSuspendedWrites;
+    AppConfig::beginWriteSuspend();
 }
 
 ConfigStore::ConfigWriteGuard::~ConfigWriteGuard()
 {
-    --gSuspendedWrites;
+    AppConfig::endWriteSuspend();
 }
 
 QVariant ConfigStore::value(const QString &key, const QVariant &fallback) const
@@ -126,7 +125,7 @@ QVariant ConfigStore::value(const QString &key, const QVariant &fallback) const
         qWarning() << "config key" << key << "is not declared in configFields() -read ignored";
         return fallback;
     }
-    if (m_syncModel && gSuspendedWrites > 0 && AppConfig::instanceExists()) {
+    if (m_syncModel && AppConfig::isWriteSuspended() && AppConfig::instanceExists()) {
         // 初始化期间回填控件应以活模型为准：磁盘上可能有尚未提交的旧值，
         // 从磁盘读出来再写回模型会把用户刚改的设置覆盖掉。
         // 模型不持有的键（例如界面自管的已选席别）仍回落到磁盘。
@@ -160,8 +159,9 @@ QVariant ConfigStore::value(const QString &key, const QVariant &fallback) const
             }
         }
     }
-    if (field->defaultValue.isValid()) {
-        return field->defaultValue;
+    const QVariant effectiveDefault = effectiveDefaultValue(*field);
+    if (effectiveDefault.isValid()) {
+        return effectiveDefault;
     }
     return fallback;
 }
@@ -177,7 +177,16 @@ void ConfigStore::setValue(const QString &key, const QVariant &value)
     if (!coerced.isValid()) {
         return;
     }
-    if (m_syncModel && gSuspendedWrites > 0) {
+    // 必须在写盘前拦截：旧实现先写 QSettings，noteExternalWrite() 再因非 GUI 线程
+    // 返回 false，模型没跟上 → 下次 saveToStore() 用模型覆盖磁盘 → 写入静默丢失。
+    // 显式拒绝把"看似成功、实则丢失"变成明确失败。syncModel=false 是
+    // loadFromStore/saveToStore 的内部全量搬运，由 AppConfig 在正确线程调用，不走这里。
+    if (m_syncModel && !AppConfig::isGuiThread()) {
+        qWarning() << "config key" << key
+                   << "written from a non-GUI thread - write refused (nothing changed)";
+        return;
+    }
+    if (m_syncModel && AppConfig::isWriteSuspended()) {
         // 两条策略在这里显式分开，不再把 noteExternalWrite 的返回值当耳旁风：
         //   落盘策略 = 抑制（guard 的硬约束，任何键都不写磁盘、不安排提交）
         //   模型策略 = 只有模型持有（有 setter）的键才同步；UI 自管的键无处同步
@@ -205,8 +214,13 @@ void ConfigStore::setValue(const QString &key, const QVariant &value)
     if (m_syncModel && AppConfig::noteExternalWrite(key, coerced)) {
         return;
     }
-    // 没有 AppConfig（单测直接构造 ConfigStore）时立刻落盘，省得调用方还要 sync()。
-    m_settings.sync();
+    // syncModel=false 是全量搬运（ConfigData::saveToStore），由调用方在循环末尾
+    // 统一 sync 一次；这里逐键 sync 会让一次整份提交变成 N 次磁盘刷新。
+    if (m_syncModel) {
+        // 有 AppConfig 且模型同步成功时上面已 return（交给去抖提交）；
+        // 走到这里的是单测直构 Store 或 UI 自有键，立即落盘省得调用方再 sync。
+        m_settings.sync();
+    }
 }
 
 bool ConfigStore::contains(const QString &key) const
@@ -216,9 +230,15 @@ bool ConfigStore::contains(const QString &key) const
 
 void ConfigStore::remove(const QString &key)
 {
+    // 同 setValue：线程检查优先，非 GUI 写入在任何情况下都不该发生。
+    if (m_syncModel && !AppConfig::isGuiThread()) {
+        qWarning() << "config key" << key
+                   << "removed from a non-GUI thread - remove refused (nothing changed)";
+        return;
+    }
     // 删除没法只"同步模型不落盘"：模型退回默认值后，下次 commit 会把默认值写回磁盘，
     // 等于删除失败。所以 guard 下完整跳过，但不再静默——显式告警并收集供诊断。
-    if (m_syncModel && gSuspendedWrites > 0) {
+    if (m_syncModel && AppConfig::isWriteSuspended()) {
         qWarning() << "config key" << key
                    << "remove suppressed inside ConfigWriteGuard";
         gSuppressedWrites.append(ConfigStore::SuppressedWrite{
@@ -233,7 +253,14 @@ void ConfigStore::remove(const QString &key)
     // 否则退出时的整份提交会把刚删掉的秘密又写回磁盘。
     const ConfigField *field = findConfigField(key);
     if (field != nullptr) {
-        AppConfig::noteExternalWrite(key, field->defaultValue);
+        // 同步模型时同样要归一化：动态默认键（候补日期）的 schema 默认值是无效
+        // QVariant，直接写回会让模型变成空串；派生键（grab_ticket_time）的 ""
+        // 也解不出时间。两者都要先搬到 getter 的表示空间再喂回 setter。
+        const ConfigBinding *binding = findConfigBinding(key);
+        const QVariant resetTo = binding != nullptr
+            ? normalizedDefaultOf(*binding, effectiveDefaultValue(*field))
+            : effectiveDefaultValue(*field);
+        AppConfig::noteExternalWrite(key, resetTo);
     }
 }
 

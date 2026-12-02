@@ -33,7 +33,7 @@
 
 - [ ] 3.1 `DispatchResult` 拆分：`ActionFailedTerminated` / `ActionFailedNoTerminalEdge`（含 from/to/terminalRan）
 - [ ] 3.2 动作注册键改为 `(event, from)`，`setAction` 校验事件存在；补"遍历所有非终态转移都有动作"的测试
-- [ ] 3.3 删除 net 回调里的 `isOrderFlow(...)` 硬编码与候补入口白名单，改由状态机判定
+- [x] 3.3 删除 net 回调里的 `isOrderFlow(...)` 硬编码与候补入口白名单，改由状态机判定（第二十八批）
 - [ ] 3.4 `FlowContext` 承载全部跨状态数据（选座/排队/回包/冻结快照），删除 `OrderFlowImpl` 的隐式成员与未使用的 `sessionId/token/kToken`
 - [ ] 3.5 流程 generation/epoch：停止即作废在途回包；中间站/周期查询单飞
 - [ ] 3.6 `SubmitTicketDraft` 与 `SubmitTicketInfo` 合并为组合关系，每轮 Begin 整体替换
@@ -88,9 +88,9 @@
 - [ ] 9.1 `TrainTableController` 用容器 widget 持有 view，去掉 `delete m_view` 与 `QMenu` 泄漏
 - [ ] 9.2 `SelectionService`：唯一写入口 + 不可变快照 + `changed` 信号；`TrainNoDialog` 只渲染；座位进快照
 - [ ] 9.3 车次 label 统一 `core::trainLabel/trainLabelWithTime`；换站/换日期清空右侧选择并发信号
-- [ ] 9.4 `GrabState` 状态机（Idle/Pending/Grabbing/Stopping），停止等到收尾；`grabMode` 键拆分；radio 只看 `checked`
-- [ ] 9.5 `MainWindow` 成员收为 private、删死成员、组件构造注入；菜单动作不再以 `m_net` 为 context
-- [ ] 9.6 `SettingDialog` 拆 `SettingsView` / `ConfigService` / `NotificationService` / `GrabModePolicy`
+- [ ] 9.4 `GrabState` 状态机（Idle/Pending/Grabbing/Stopping），停止等到收尾；`grabMode` 与按时刻触发已拆开、控制器不再读 radio（第三十批）；状态机与停止收尾仍待做
+- [ ] 9.5 `MainWindow` 成员收为 private（第二十九批已做）、删死成员、组件构造注入；菜单动作不再以 `m_net` 为 context（后两项仍待做）
+- [ ] 9.6 `SettingDialog` 拆 `SettingsView` / `ConfigService` / `NotificationService` / `GrabModePolicy`（presenter 控件调用、单一 ConfigStore、车型显隐封装已做，见第二十九批；整页拆分仍待做）
 - [ ] 9.7 登录/起售/停靠站/更新流程改为 DTO + Flow 对象，UI 不解析 JSON
 - [ ] 9.8 `NetEventRouter` 统一订阅生命周期；`NotificationService` 独立于设置页
 - [ ] 9.9 定时器/对话框/Notify 所有权（parent/成员/`QPointer`），异步回调用 `QPointer`
@@ -118,7 +118,7 @@ debug 构建（Q_ASSERT 生效）同样全绿，编译告警为 0。一键脚本
 | --- | --- | --- | --- |
 | 1 协议字段安全 | 已完成 | f0fa68e | `TrainRowFields` 强类型 + `requiredFields` + 候补行 37/38 越界修复 |
 | 2 配置单一入口 | 完成 | f0fa68e / 8050ad2 / cb7180a | 绑定表（74 键）驱动装载与保存，schema↔绑定由测试强制；登录键进模型；秘密字段加密下沉到 `ConfigStore`；写入改为「同步模型 + 300ms 去抖提交」，退出 `commitNow()`，默认值不落盘。**仍未做**：`data()` 仍是公有可变引用（仅加断言） |
-| 3 订单流程 | 部分 | 7ca4165 / b27285e | `DispatchResult` 拆 Terminated/NoTerminalEdge、流程 epoch、余票单飞、`FlowContext.config` 快照冻结；**未做** 动作表带 event、删除 `isOrderFlow` 硬编码、SubmitTicket 合并 |
+| 3 订单流程 | 部分 | 7ca4165 / b27285e | `DispatchResult` 拆 Terminated/NoTerminalEdge、流程 epoch、余票单飞、`FlowContext.config` 快照冻结；动作表带 event、删除 `isOrderFlow` 硬编码已做；**未做** SubmitTicket 合并（详见第二十八批） |
 | 4 Analysis 收敛 | 部分 | 8050ad2 | 席别唯一事实表 `SeatTypeCatalog`、余票矩阵只读、入口隐式初始化、`TrainTypeFilter`；**未做** `SelectionContext` 唯一注入、LogBus 统一、Analysis 三段拆分、`grabMode/flowBusy` 退出 core |
 | 5 领域类型 | 部分 | 8050ad2 | `RequestParams` 去掉 `finish()` 中间态 + `Encoded` 强类型；**未做** bool 策略改 enum、`StationDirectory` 方向强类型、`data_types.h` 拆分、`SessionData` 拆分 |
 | 6 网络层 | 部分 | 7329cc5 / 7ca4165 / b27285e / 6733bc0 / 待提交 | 重定向按原 method/body 重放、单 CookieJar、`shutdown()` 顺序、`m_flowEpoch`、Cookie 去抖 + `QSaveFile`、QR 退避、`nethelper.h` 前置声明 + `unique_ptr`、HAS_CDN 全删；netlib 自包含（自带 sm4/base64）、响应分类与重定向解析抽成 `core::ReplyKind` 纯函数并单测、`tests/net` 套件 44 用例；**已删 NetHelper**：拆出 `net::NetworkExecutor`（线程调度）、`net::NetworkStack`（组合根）、`net::ProtocolClient/EventClient`（域基类）、`net::QueryProtocolState`、`net::TempFileRegistry`，13 个域文件约 320 处 `owner.` 全部改为构造注入，UI 25 个文件改为窄依赖；**未做** 完整 `HttpResult`（仍 int 0/-1）、NetEvents 拆分、`IHttpTransport` 注入 |

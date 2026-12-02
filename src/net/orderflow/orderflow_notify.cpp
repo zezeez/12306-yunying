@@ -94,7 +94,6 @@ void OrderFlowImpl::sendMail()
 
 void OrderFlowImpl::sendCandidateMail()
 {
-    SessionData *sd = &this->sessionData;
     if (config()->notifySetting.emailNotify.notifyEmailEnable) {
         QString mailTemplate = "<html>"
                                "<head>"
@@ -111,13 +110,13 @@ void OrderFlowImpl::sendCandidateMail()
         QDateTime now = QDateTime::currentDateTime();
         mailContent += mailTemplate;
         QString text;
-        for (int i = 0; i < sd->candidateInfo.passengers.size(); i++) {
+        for (int i = 0; i < candidateContext.candidateInfo.passengers.size(); i++) {
             mailContent += _("<tr>");
-            mailContent += _("<td>%1</td>").arg(sd->candidateInfo.passengers[i]);
+            mailContent += _("<td>%1</td>").arg(candidateContext.candidateInfo.passengers[i]);
             mailContent += _("<td>%1</td>").arg(now.toString(_("yyyy-MM-dd hh:mm:ss")));
             mailContent += _("<td>");
 
-            for (auto &trainDate : sd->candidateInfo.diffDateTrain) {
+            for (auto &trainDate : candidateContext.candidateInfo.diffDateTrain) {
                 text += trainDate.date + ("、");
             }
             if (!text.isEmpty()) {
@@ -125,7 +124,7 @@ void OrderFlowImpl::sendCandidateMail()
             }
             mailContent += _("</td>");
             text.clear();
-            for (auto &trainAtDate : sd->candidateInfo.diffDateTrain) {
+            for (auto &trainAtDate : candidateContext.candidateInfo.diffDateTrain) {
                 for (auto &train : trainAtDate.train) {
                     if (!text.contains(train.trainCode))
                         text += train.trainCode + _("、");
@@ -136,7 +135,7 @@ void OrderFlowImpl::sendCandidateMail()
             }
             mailContent += _("<td>%1</td>").arg(text);
             text.clear();
-            for (auto &seatType : sd->candidateInfo.allSeatType) {
+            for (auto &seatType : candidateContext.candidateInfo.allSeatType) {
                 text += seatTypeCodeToName(seatType) + _("、");
             }
             if (!text.isEmpty()) {

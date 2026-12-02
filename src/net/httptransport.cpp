@@ -383,21 +383,28 @@ int HttpTransport::caculateRTTDelay(QNetworkReply *reply, enum QNetworkReply::Ne
     return 0;
 }
 
-ReplyCheck HttpTransport::checkResult(QNetworkReply *reply)
+core::ReplyResult HttpTransport::checkResult(QNetworkReply *reply)
 {
     enum QNetworkReply::NetworkError errorNo = reply->error();
+    // URL 的 query 可能带 token/票号，日志与结果 detail 都只记 host+path。
+    const QString url = reply->request().url().toString(QUrl::RemoveQuery | QUrl::RemoveUserInfo);
 
     if (errorNo != QNetworkReply::NoError) {
-        logMessage(QStringLiteral("%1: 请求响应异常，错误号：%2，错误详情：%3")
-                            .arg(reply->request().url().url()).arg(errorNo).arg(reply->errorString()));
+        const QString detail = QStringLiteral("%1: 请求响应异常，错误号：%2，错误详情：%3")
+                                   .arg(url).arg(errorNo).arg(reply->errorString());
+        logMessage(detail);
         if (core::isRetryableTransportError(int(errorNo))) {
             logMessage(_("网络异常，请检查网络连接！"));
             netStatInc(ENETERR);
         }
         caculateRTTDelay(reply, errorNo);
-        qDebug() << QStringLiteral("%1: 请求响应异常，错误号：%2，错误详情：%3")
-                            .arg(reply->request().url().url()).arg(errorNo).arg(reply->errorString());
-        return ReplyCheck::Failed;
+        qDebug() << detail;
+        core::ReplyResult result = core::makeReplyResult(
+            core::ReplyKind::TransportError, int(errorNo), 0, detail);
+        logMessage(_("响应分类：%1 / %2")
+                       .arg(core::replyKindName(result.kind),
+                            core::failureCategoryName(result.category)));
+        return result;
     }
     caculateRTTDelay(reply, errorNo);
 
@@ -405,84 +412,101 @@ ReplyCheck HttpTransport::checkResult(QNetworkReply *reply)
         reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     if (core::isRedirectStatus(statusCodeInt)) {
         // 这里只做分类：真正的重放统一由 replayAware 执行（它能拿到发起时的业务
-        // handler）。超限/无目标才是真失败，交回业务层；可跳转的返回 Redirected，
+        // handler）。超限/无目标才是真失败，交回业务层；可跳转的返回 Redirect，
         // replayAware 会同步重放并吞掉本次回调。
         const QString target =
             reply->attribute(QNetworkRequest::RedirectionTargetAttribute).toString();
         const int redirectCount = reply->request().attribute(kRedirectCountAttr).toInt();
-        const QUrl url = core::resolveRedirectUrl(reply->request().url(), target);
-        if (redirectCount >= kMaxRedirects || url.isEmpty()) {
-            logMessage(_("重定向次数过多或缺少跳转地址，已放弃请求：%1").arg(reply->request().url().url()));
+        const QUrl targetUrl = core::resolveRedirectUrl(reply->request().url(), target);
+        if (redirectCount >= kMaxRedirects || targetUrl.isEmpty()) {
+            const QString detail =
+                _("重定向次数过多或缺少跳转地址，已放弃请求：%1").arg(url);
+            logMessage(detail);
             qWarning() << "redirect abandoned" << core::replyKindName(core::ReplyKind::RedirectLimit)
                        << target;
             netStatInc(EBADREPLY);
-            return ReplyCheck::Failed;
+            return core::makeReplyResult(core::ReplyKind::RedirectLimit, 0,
+                                         statusCodeInt, detail);
         }
-        return ReplyCheck::Redirected;
+        // Redirect 不是失败：最终响应会再次进入同一个 handler。
+        return core::makeReplyResult(core::ReplyKind::Redirect, 0, statusCodeInt);
     }
     if (statusCodeInt != 200) {
-        logMessage(QStringLiteral("请求(%1)服务器HTTP状态码返回错误(%2)").arg(reply->request().url().url()).arg(statusCodeInt));
-        qDebug() << QStringLiteral("请求(%1)服务器HTTP状态码返回错误(%2)").arg(reply->request().url().url()).arg(statusCodeInt);
+        const QString detail = QStringLiteral("请求(%1)服务器HTTP状态码返回错误(%2)")
+                                   .arg(url).arg(statusCodeInt);
+        logMessage(detail);
+        qDebug() << detail;
         netStatInc(EBADREPLY);
-        return ReplyCheck::Failed;
+        core::ReplyResult result = core::makeReplyResult(
+            core::ReplyKind::HttpStatusError, 0, statusCodeInt, detail);
+        logMessage(_("响应分类：%1 / %2")
+                       .arg(core::replyKindName(result.kind),
+                            core::failureCategoryName(result.category)));
+        return result;
     }
 
-    return ReplyCheck::Ok;
+    return core::makeReplyResult(core::ReplyKind::Ok, 0, statusCodeInt);
 }
 
-int HttpTransport::checkReplyOk(QNetworkReply *reply)
+core::ReplyResult HttpTransport::checkReplyOk(QNetworkReply *reply)
 {
-    // 兼容包装：只暴露 0/-1。正常路径下 3xx 已被 replayAware 吞掉，业务层收不到
-    // Redirected；这里归一为 -1，兜住任何绕过 replayAware 的调用点，维持
-    // "非零即失败" 的历史契约（如 supportclient_update.cpp 的 if (checkReplyOk(...))）。
-    const ReplyCheck check = checkResult(reply);
-    return check == ReplyCheck::Redirected ? -1 : int(check);
+    return checkResult(reply);
 }
 
-int HttpTransport::replyIsOk(QNetworkReply *reply, QVariantMap &varMap)
+core::ReplyResult HttpTransport::replyIsOk(QNetworkReply *reply, QVariantMap &varMap)
 {
-    // Ok 才解析 body；Failed(-1) 走原失败分支。Redirected 归一为 -1：
-    // 它代表"本次响应不算数"，绝不能把 3xx 的 HTML body 当业务 JSON 解析。
-    const ReplyCheck check = checkResult(reply);
-    if (check != ReplyCheck::Ok)
-        return -1;
+    // 只解析传输层 Ok 的 body；Redirect 代表"本次响应不算数"，绝不能把 3xx 的
+    // HTML body 当业务 JSON 解析。
+    const core::ReplyResult check = checkResult(reply);
+    if (!check.isOk()) {
+        return check;
+    }
 
     QJsonParseError error;
-    QByteArray content = reply->readAll();
-    QJsonDocument jsonDoc;
+    const QByteArray content = reply->readAll();
+    const QByteArray contentType = reply->rawHeader(_("Content-Type").toLatin1());
 
-    QByteArray contentType = reply->rawHeader(_("Content-Type").toLatin1());
-
-    if (core::isJsonContentType(contentType)) {
-        jsonDoc = QJsonDocument::fromJson(content, &error);
-        if (error.error != QJsonParseError::NoError || jsonDoc.isNull()) {
-            logMessage(QStringLiteral("服务器返回数据JSON解析错误，错误位置：%1，错误码：%2，错误描述：%3")
-                                .arg(error.offset).arg(error.error).arg(error.errorString()));
-            // 响应体里可能带 passenger_id_no 这类证件号，只记长度，不落原文。
-            qDebug() << QStringLiteral("JSON 解析失败的响应体 %1 字节，已省略")
-                            .arg(content.size());
-            netStatInc(EBADREPLY);
-            return -1;
-        }
-    } else {
-        //logMessage(QStringLiteral("服务器返回错误"));
+    if (!core::isJsonContentType(contentType)) {
+        // 保留 varMap 的非 JSON 载荷：checkUserReply 要靠它识别登录页 HTML。
         varMap.insert(_("data"), content);
         varMap.insert(_("Content-Type"), contentType);
-        QString s = QString::fromUtf8(content);
-        if (s.contains(_("网络可能存在问题，请您重试一下"))) {
-            logMessage(_("%1: 12306响应异常，可能此设备已暂时被限制访问").arg(reply->request().url().url()));
-            qDebug() << _("%1: 12306响应异常，可能此设备已暂时被限制访问").arg(reply->request().url().url());
-        }
+        const QString url = reply->request().url().toString(QUrl::RemoveQuery | QUrl::RemoveUserInfo);
+        const QString throttle = _("网络可能存在问题，请您重试一下");
+        const bool limited = QString::fromUtf8(content).contains(throttle);
+        const QString detail = limited
+                                   ? _("%1: 12306响应异常，可能此设备已暂时被限制访问").arg(url)
+                                   : QStringLiteral("非 JSON 响应：%1，Content-Type=%2")
+                                         .arg(url, QString::fromUtf8(contentType));
+        logMessage(detail);
         netStatInc(EBADREPLY);
-        return -1;
+        core::ReplyResult result = core::makeReplyResult(
+            core::ReplyKind::NotJson, 0, check.httpStatus, detail);
+        if (limited) {
+            // 12306 的限流提示是瞬时状态，允许流程退避重试。
+            result = result.withCategory(core::FailureCategory::Transient, detail);
+        }
+        return result;
+    }
+
+    const QJsonDocument jsonDoc = QJsonDocument::fromJson(content, &error);
+    if (error.error != QJsonParseError::NoError || jsonDoc.isNull()) {
+        const QString detail = QStringLiteral("服务器返回数据JSON解析错误，错误位置：%1，错误码：%2，错误描述：%3")
+                                   .arg(error.offset).arg(error.error).arg(error.errorString());
+        logMessage(detail);
+        // 响应体里可能带 passenger_id_no 这类证件号，只记长度，不落原文。
+        qDebug() << QStringLiteral("JSON 解析失败的响应体 %1 字节，已省略")
+                        .arg(content.size());
+        netStatInc(EBADREPLY);
+        return core::makeReplyResult(core::ReplyKind::MalformedJson, 0,
+                                     check.httpStatus, detail);
     }
 
     varMap = jsonDoc.toVariant().toMap();
-    return 0;
+    return check;
 }
 
 // Only care about Set-Cookie header
 void HttpTransport::ignoreReply(QNetworkReply *reply)
 {
-    checkReplyOk(reply);
+    (void)checkReplyOk(reply);
 }

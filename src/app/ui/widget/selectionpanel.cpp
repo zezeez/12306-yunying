@@ -10,6 +10,7 @@
 #include "app/ui/dialog/seatdialog.h"
 #include "app/ui/dialog/seattypedialog.h"
 #include "app/ui/dialog/trainnodialog.h"
+#include "app/ui/widget/bedwidget.h"
 #include "app/ui/selectionmodel.h"
 #include "net/networkexecutor.h"
 #include "net/iqueryservice.h"
@@ -117,6 +118,40 @@ SeatTypeDialog *SelectionPanel::seatTypeDialog() const
 SeatDialog *SelectionPanel::seatDialog() const
 {
     return m_seatDialog;
+}
+
+bool SelectionPanel::hasTrain(const QString &trainDesc) const
+{
+    return m_trainNoDialog != nullptr && m_trainNoDialog->hasTrain(trainDesc);
+}
+
+void SelectionPanel::autoAddTrain(const QString &trainDesc, const QString &trainNo,
+                                  const QString &selectedLabel)
+{
+    if (m_trainNoDialog == nullptr) {
+        return;
+    }
+    m_trainNoDialog->addTrain(trainDesc, trainNo);
+    m_trainNoDialog->addSelectedTrain(selectedLabel);
+}
+
+app::SeatChoice SelectionPanel::seatChoice(QChar seatType) const
+{
+    app::SeatChoice choice;
+    if (m_seatDialog == nullptr) {
+        return choice;
+    }
+    choice.seats = m_seatDialog->getChoosedSeats(seatType);
+    choice.bedLow = m_seatDialog->getChoosedBeds(BEDLOW);
+    choice.bedMiddle = m_seatDialog->getChoosedBeds(BEDMIDDLE);
+    choice.bedHigh = m_seatDialog->getChoosedBeds(BEDHIGH);
+    return choice;
+}
+
+QMap<QString, QString> SelectionPanel::trainNoMap() const
+{
+    return m_trainNoDialog != nullptr ? m_trainNoDialog->getTrainNoMap()
+                                      : QMap<QString, QString>();
 }
 
 void SelectionPanel::setUp()

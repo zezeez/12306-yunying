@@ -241,6 +241,18 @@ const ConfigBinding *findConfigBinding(const QString &key)
     return nullptr;
 }
 
+QVariant normalizedDefaultOf(const ConfigBinding &binding, const QVariant &declaredDefault)
+{
+    if (!declaredDefault.isValid() || binding.set == nullptr || binding.get == nullptr) {
+        return declaredDefault;
+    }
+    // 在临时模型上走一遍 set→get：抓票时刻的 "" 会变成 "00:00:00"，
+    // 音乐下标、候补分钟下标等派生键也会回到 getter 的表示，可直接与 modelValue 比较。
+    ConfigData probe;
+    binding.set(probe, declaredDefault);
+    return binding.get(probe);
+}
+
 #undef CFG_BOOL
 #undef CFG_INT
 #undef CFG_STR

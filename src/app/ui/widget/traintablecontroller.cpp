@@ -140,7 +140,7 @@ void TrainTableController::present(const core::TicketQueryResult &queryResult)
                                                                        : QVector<bool>());
     filter.startHour = (*m_config).generalSetting.startTimeRange1;
     filter.endHour = (*m_config).generalSetting.startTimeRange2;
-    filter.showPrice = uc.showTicketPrice;
+    filter.showPrice = m_showPriceProvider ? m_showPriceProvider() : false;
     filter.grabMode = m_grabActive ? m_grabActive() : false;
     filter.flowBusy = m_flowActive;
 

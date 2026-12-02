@@ -36,11 +36,15 @@ namespace core {
 //
 // 写入契约（这是显式约定，不再是藏在实现里的副作用）：
 //   setValue(key, value)
-//     ├─ 按 schema 强制类型
+//     ├─ 按 schema 强制类型；非 GUI 线程在写盘前直接拒绝（见下）
 //     ├─ 秘密字段（登录密码、邮箱授权码）在这里加密后落盘，模型里永远只有明文
-//     ├─ 写入 QSettings
+//     ├─ 写入 QSettings 并 sync（每次 setValue 都落盘，这是单次写入的即时持久化）
 //     └─ 若键由 ConfigData 持有：同步更新内存模型，并安排一次去抖提交
-//        （AppConfig::touch()，默认 300ms 内多次写入只落一次盘、只发布一次快照）
+//        （AppConfig::touch()，300ms 内多次写入只触发一次 commitNow：
+//          一次整份 saveToStore + 一次快照发布；不保证"只写一次磁盘"）
+//
+// 非 GUI 线程禁止写配置：QSettings 写了而模型没同步，下次整份提交会用模型覆盖磁盘，
+// 写入会静默丢失。这里在写盘前显式拒绝并告警，而不是写完再返回 false。
 //
 // 因此界面侧不需要"改 ConfigData 字段 + 另写一份 ConfigStore"的双写：
 // 只调用本类即可，模型与磁盘在同一处更新。批量修改不会触发 N 次全量重载，

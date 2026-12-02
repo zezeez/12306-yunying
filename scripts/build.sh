@@ -69,7 +69,7 @@ if [ "${SKIP_GATES:-0}" != "1" ]; then
         echo "no usable python; set PYTHON=/path/to/python" >&2
         exit 1
     fi
-    for script in check_layers.py check_redaction.py check_headers.py selftest_redaction.py; do
+    for script in check_layers.py check_redaction.py check_headers.py check_config_writes.py check_session_scratch.py check_flow_strategy.py check_ui_boundary.py check_grab_mode.py selftest_redaction.py; do
         if "${PY}" "${ROOT}/scripts/${script}"; then :; else fail=1; fi
     done
 fi

@@ -28,7 +28,8 @@ void SupportClient::checkUpdate()
 void SupportClient::checkUpdateReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
-    if (http().replyIsOk(reply, varMap) < 0) {
+    const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
+    if (!replyCheck.isOk()) {
         logMessage(_("检查更新失败"));
         return;
     }
@@ -49,7 +50,8 @@ void SupportClient::downloadFile(const QString &fileUrl)
 
 void SupportClient::downloadFileReply(QNetworkReply *reply)
 {
-    if (http().checkReplyOk(reply)) {
+    const core::ReplyResult replyCheck = http().checkReplyOk(reply);
+    if (!replyCheck.isOk()) {
         emit downloadFailed(reply->url());
         return;
     }

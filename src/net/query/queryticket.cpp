@@ -100,7 +100,8 @@ void QueryTicket::queryTicketReply(QNetworkReply *reply)
     m_ticketQueryInFlight = false;
 
     QVariantMap varMap;
-    if (http().replyIsOk(reply, varMap) < 0) {
+    const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
+    if (!replyCheck.isOk()) {
         return;
     }
     //qDebug() << varMap;
@@ -139,7 +140,8 @@ void QueryTicket::queryTrainStopStation(const QList<QString> &args, enum QUERYTY
 void QueryTicket::queryTrainStopStationReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
-    if (http().replyIsOk(reply, varMap) < 0)
+    const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
+    if (!replyCheck.isOk())
         return;
     //qDebug() << varMap;
 
@@ -157,8 +159,12 @@ void QueryTicket::getPassengerInfo()
     ReqParam param;
     param.put(_("_json_att"), _(""));
     // 与网页一致：拿到下单 token 后，取乘车人要带它；未下单前网页不带这个字段。
-    if (!sessionData.submitTicketInfo.repeatSubmitToken.isEmpty()) {
-        param.put(_("REPEAT_SUBMIT_TOKEN"), sessionData.submitTicketInfo.repeatSubmitToken);
+    // 令牌从订单流显式注入，不读共享暂存区。
+    if (m_submitTokenProvider) {
+        const QString token = m_submitTokenProvider();
+        if (!token.isEmpty()) {
+            param.put(_("REPEAT_SUBMIT_TOKEN"), token);
+        }
     }
 
     http().post(url, param, [this](QNetworkReply *reply_) { getPassengerInfoReply(reply_); });
@@ -167,7 +173,8 @@ void QueryTicket::getPassengerInfo()
 void QueryTicket::getPassengerInfoReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
-    if (http().replyIsOk(reply, varMap) < 0)
+    const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
+    if (!replyCheck.isOk())
         return;
     //qDebug() << varMap;
     bool status = varMap[QStringLiteral("status")].toBool();
@@ -268,7 +275,8 @@ void QueryTicket::queryScName(const QString &staCode)
 void QueryTicket::queryScNameReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
-    if (http().replyIsOk(reply, varMap) < 0) {
+    const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
+    if (!replyCheck.isOk()) {
         return;
     }
     emit saleTimeDataReceived(varMap);
@@ -284,7 +292,8 @@ void QueryTicket::queryAllCacheSaleTime()
 void QueryTicket::queryAllCacheSaleTimeReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
-    if (http().replyIsOk(reply, varMap) < 0) {
+    const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
+    if (!replyCheck.isOk()) {
         return;
     }
     emit allSaleTimeDataReceived(varMap);
@@ -302,7 +311,8 @@ void QueryTicket::queryLcTime(const QString &staCode, const QString &date)
 void QueryTicket::queryLcTimeReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
-    if (http().replyIsOk(reply, varMap) < 0) {
+    const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
+    if (!replyCheck.isOk()) {
         return;
     }
     emit lcTimeDataReceived(varMap);

@@ -6,6 +6,39 @@
 
 namespace core::orderflow {
 
+namespace flowretry {
+
+int delayMs(int attempt)
+{
+    if (attempt <= 1) {
+        return kBaseDelayMs;
+    }
+    // 二分退避，避免瞬时故障下的重试风暴；上限保证用户不会无限等待。
+    const int shifted = attempt - 1;
+    if (shifted >= 32 / 2) {
+        return kMaxDelayMs;
+    }
+    const long long delay = static_cast<long long>(kBaseDelayMs) << shifted;
+    return delay >= kMaxDelayMs ? kMaxDelayMs : static_cast<int>(delay);
+}
+
+} // namespace flowretry
+
+int RetryPolicy::delayMs(int attempt) const
+{
+    if (attempt <= 1 || baseDelayMs <= 0) {
+        return baseDelayMs;
+    }
+    // 二分退避；上限保证用户不会无限等待。移位前先按 maxDelayMs 收口，
+    // 避免大 attempt 造成溢出。
+    const int shift = attempt - 1;
+    if (shift >= 31) {
+        return maxDelayMs;
+    }
+    const long long target = static_cast<long long>(baseDelayMs) << shift;
+    return target >= maxDelayMs ? maxDelayMs : static_cast<int>(target);
+}
+
 OrderFlow::OrderFlow()
 {
     const OrderFlowState states[] = {
@@ -25,6 +58,16 @@ OrderFlow::OrderFlow()
             state != OrderFlowFailed && state != OrderFlowCancelled) {
             addTransition(state, OrderEvent::Cancelled, OrderFlowCancelled);
         }
+    }
+
+    // 瞬时失败的自环：只给"重发请求没有额外副作用"的步骤开 Retry 边。
+    // Submitting/Confirming 已经把数据写到服务端，超时不能盲目重发，因此没有这条边。
+    const OrderFlowState retryableStates[] = {
+        OrderFlowCheckingUser, OrderFlowInitializing, OrderFlowCheckingOrder,
+        OrderFlowCheckingQueue, OrderFlowWaitingQueue, OrderFlowCheckingResult
+    };
+    for (OrderFlowState state : retryableStates) {
+        addTransition(state, OrderEvent::Retry, state);
     }
 
     addTransition(OrderFlowIdle, OrderEvent::Begin, OrderFlowCheckingUser);
@@ -217,6 +260,29 @@ bool OrderFlow::isActive() const
            state != OrderFlowFailed && state != OrderFlowCancelled;
 }
 
+namespace {
+
+template <typename State, typename Event>
+bool hasEdge(const std::map<State, std::map<Event, State>> &transitions, State state, Event event)
+{
+    const auto row = transitions.find(state);
+    return row != transitions.end() && row->second.find(event) != row->second.end();
+}
+
+} // namespace
+
+bool OrderFlow::canBegin() const
+{
+    const auto state = static_cast<OrderFlowState>(currentState.load(std::memory_order_acquire));
+    return hasEdge(transitions, state, OrderEvent::Begin);
+}
+
+bool OrderFlow::canRetry() const
+{
+    const auto state = static_cast<OrderFlowState>(currentState.load(std::memory_order_acquire));
+    return hasEdge(transitions, state, OrderEvent::Retry);
+}
+
 CandidateFlow::CandidateFlow()
 {
     const CandidateFlowState states[] = {
@@ -235,6 +301,16 @@ CandidateFlow::CandidateFlow()
             state != CandidateFlowFailed && state != CandidateFlowCancelled) {
             addTransition(state, CandidateEvent::Cancelled, CandidateFlowCancelled);
         }
+    }
+
+    // 候补的自环：WaitingQueue 的排队轮询本来就走 Retry（见下方转移），其余只读
+    // 步骤也允许瞬时错误退避重试；Submitting/Confirming/WaitingDiffDate 不开这条边。
+    const CandidateFlowState retryableStates[] = {
+        CandidateFlowCheckingFace, CandidateFlowInitializingPassengers,
+        CandidateFlowCheckingQueue
+    };
+    for (CandidateFlowState state : retryableStates) {
+        addTransition(state, CandidateEvent::Retry, state);
     }
 
     addTransition(CandidateFlowIdle, CandidateEvent::Begin, CandidateFlowCheckingFace);
@@ -427,6 +503,24 @@ bool CandidateFlow::isActive() const
     const int state = currentState.load(std::memory_order_acquire);
     return state != CandidateFlowIdle && state != CandidateFlowSucceeded &&
            state != CandidateFlowFailed && state != CandidateFlowCancelled;
+}
+
+bool CandidateFlow::canBegin() const
+{
+    const auto state = static_cast<CandidateFlowState>(currentState.load(std::memory_order_acquire));
+    return hasEdge(transitions, state, CandidateEvent::Begin);
+}
+
+bool CandidateFlow::canResume() const
+{
+    const auto state = static_cast<CandidateFlowState>(currentState.load(std::memory_order_acquire));
+    return hasEdge(transitions, state, CandidateEvent::Resume);
+}
+
+bool CandidateFlow::canRetry() const
+{
+    const auto state = static_cast<CandidateFlowState>(currentState.load(std::memory_order_acquire));
+    return hasEdge(transitions, state, CandidateEvent::Retry);
 }
 
 } // namespace core::orderflow

@@ -4,13 +4,15 @@
 #include <QObject>
 #include <QString>
 
+#include <functional>
+#include <utility>
+
 class ConfigData;
 namespace net { class NetworkExecutor; }
 class ILoginService;
 class IOrderFlowService;
 class QTimer;
 class QWidget;
-class SettingDialog;
 class SelectionModel;
 
 namespace app {
@@ -24,11 +26,14 @@ class GrabController : public QObject
 {
     Q_OBJECT
 public:
+    // 轮询节奏只读 ConfigData::grabSetting.grabMode；不接收设置对话框，
+    // 因此没有“替用户改模式”的通道。
     GrabController(net::NetworkExecutor *executor, ILoginService *login, IOrderFlowService *orderFlow, ConfigData *config, SelectionModel *selection,
-                   SettingDialog *settings, QWidget *dialogParent,
-                   QObject *parent = nullptr);
+                   QWidget *dialogParent, QObject *parent = nullptr);
 
     bool isGrabbing() const { return m_grabbing; }
+    // 余票/票价是界面状态，不再从配置模型读取；由主窗口注入当前值。
+    void setShowPriceProvider(std::function<bool()> provider) { m_showPriceProvider = std::move(provider); }
 
 public slots:
     void toggle();
@@ -63,7 +68,6 @@ private:
     IOrderFlowService *m_orderFlow = nullptr;
     ConfigData *m_config = nullptr;
     SelectionModel *m_selection = nullptr;
-    SettingDialog *m_settings = nullptr;
     QWidget *m_dialogParent = nullptr;
 
     QTimer *m_queryTimer = nullptr;
@@ -73,7 +77,10 @@ private:
 
     bool m_grabbing = false;
     int m_interval = 0;
-    int m_fixedModeEntries = 0;
+    // 高频模式的本轮计数：只影响本次抢票的轮询间隔，绝不写回用户配置。
+    int m_fastIntervalRounds = 0;
+    bool m_fastIntervalFallbackNotified = false;
+    std::function<bool()> m_showPriceProvider;
 };
 
 } // namespace app

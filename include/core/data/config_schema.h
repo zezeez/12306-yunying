@@ -30,6 +30,11 @@ const QList<ConfigField> &configFields();
 const ConfigField *findConfigField(const QString &key);
 QString configTypeName(ConfigValueType type);
 
+// 该键的"有效默认值"。静态默认键返回 field.defaultValue；动态默认键
+// （候补额外日期：默认当天）返回运行时算出的值，不再让调用方各自拼一遍。
+// 无效 QVariant 表示该键确实没有默认值。
+QVariant effectiveDefaultValue(const ConfigField &field);
+
 }
 
 #endif // CORE_DATA_CONFIG_SCHEMA_H

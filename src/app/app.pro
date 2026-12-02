@@ -87,6 +87,7 @@ HEADERS += \
     ../../include/app/ui/dialog/logindialog.h \
     ../../include/app/ui/mainwindow.h \
     ../../include/app/ui/selectionmodel.h \
+    ../../include/app/ui/selection_io.h \
     ../../include/app/ui/dialog/passengerdialog.h \
     ../../include/app/ui/dialog/seatdialog.h \
     ../../include/app/ui/dialog/seattypedialog.h \
