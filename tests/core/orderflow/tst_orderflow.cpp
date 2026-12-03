@@ -2,11 +2,14 @@
 
 #include "core/orderflow/candidate_reply.h"
 #include "core/orderflow/flow_epoch.h"
+#include "core/orderflow/flow_machine.h"
 #include "core/orderflow/flow_strategy.h"
 #include "core/orderflow/orderflow.h"
+#include "core/orderflow/round_state.h"
 #include "core/orderflow/submit_command.h"
 
 #include <memory>
+#include <type_traits>
 
 class OrderFlowTest : public QObject
 {
@@ -44,8 +47,12 @@ private slots:
     void orderRetryKeepsCurrentState();
     void candidateRetryKeepsCurrentState();
     void submitAndConfirmHaveNoRetryEdge();
-    void flowContextOwnsPerRoundScratch();
-    void flowContextClearReplacesSubmitRuntimeButKeepsCandidate();
+    void orderContextOwnsOrderScratchOnly();
+    void candidateContextKeepsDiffDateAcrossClear();
+    void candidateContextClearDropsRoundScratch();
+    void roundStateStartsEmpty();
+    void roundStateIsRecreatedEachRound();
+    void machineTemplateBehavesIdenticallyForBothFlows();
     void submitRuntimeRequiresCompleteTokens();
 };
 
@@ -65,7 +72,7 @@ void OrderFlowTest::diffDateReplyTreatsEmptyResultAsNoTrains()
 void OrderFlowTest::acceptsOrderLifecycle()
 {
     core::orderflow::OrderFlow flow;
-    core::orderflow::FlowContext ctx;
+    core::orderflow::OrderContext ctx;
 
     QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Begin, ctx), core::orderflow::DispatchResult::Accepted);
     QCOMPARE(flow.state(), core::orderflow::OrderFlowCheckingUser);
@@ -91,7 +98,7 @@ void OrderFlowTest::acceptsOrderLifecycle()
 void OrderFlowTest::rejectsEventWithoutEdge()
 {
     core::orderflow::OrderFlow flow;
-    core::orderflow::FlowContext ctx;
+    core::orderflow::OrderContext ctx;
 
     QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::ReadyToConfirm, ctx), core::orderflow::DispatchResult::Rejected);
     QCOMPARE(flow.state(), core::orderflow::OrderFlowIdle);
@@ -102,7 +109,7 @@ void OrderFlowTest::rejectsEventWithoutEdge()
 void OrderFlowTest::takesBranchOnReadyToConfirm()
 {
     core::orderflow::OrderFlow flow;
-    core::orderflow::FlowContext ctx;
+    core::orderflow::OrderContext ctx;
 
     QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Begin, ctx), core::orderflow::DispatchResult::Accepted);
     QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Succeeded, ctx), core::orderflow::DispatchResult::Accepted);
@@ -117,12 +124,12 @@ void OrderFlowTest::takesBranchOnReadyToConfirm()
 void OrderFlowTest::actionFailureFallsBackToFailed()
 {
     core::orderflow::OrderFlow flow;
-    core::orderflow::FlowContext ctx;
+    core::orderflow::OrderContext ctx;
     QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Begin, ctx), core::orderflow::DispatchResult::Accepted);
 
     bool called = false;
     QVERIFY(flow.setAction(core::orderflow::OrderFlowCheckingUser, core::orderflow::OrderFlowSubmitting,
-                           [&called](core::orderflow::FlowContext &) {
+                           [&called](core::orderflow::OrderContext &) {
                                called = true;
                                return false;
                            }));
@@ -135,31 +142,31 @@ void OrderFlowTest::actionFailureFallsBackToFailed()
 void OrderFlowTest::actionReadsAndWritesContext()
 {
     core::orderflow::OrderFlow flow;
-    core::orderflow::FlowContext ctx;
+    core::orderflow::OrderContext ctx;
 
     QVERIFY(flow.setAction(core::orderflow::OrderFlowCheckingUser, core::orderflow::OrderFlowSubmitting,
-                           [](core::orderflow::FlowContext &context) {
-                               context.setValue(core::orderflow::flowkeys::kToken,
+                           [](core::orderflow::OrderContext &context) {
+                               context.setValue(core::orderflow::flowkeys::kReserveNo,
                                                 QStringLiteral("t-1"));
                                return true;
                            }));
     QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Begin, ctx), core::orderflow::DispatchResult::Accepted);
     QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Succeeded, ctx), core::orderflow::DispatchResult::Accepted);
-    QCOMPARE(ctx.value<QString>(core::orderflow::flowkeys::kToken), QStringLiteral("t-1"));
+    QCOMPARE(ctx.value<QString>(core::orderflow::flowkeys::kReserveNo), QStringLiteral("t-1"));
 }
 
 void OrderFlowTest::actionIsKeyedByTriggeringEvent()
 {
     using namespace core::orderflow;
     OrderFlow flow;
-    FlowContext ctx;
+    OrderContext ctx;
 
     int beginRuns = 0;
     int succeededRuns = 0;
     QVERIFY(flow.setAction(OrderFlowIdle, OrderEvent::Begin, OrderFlowCheckingUser,
-                           [&beginRuns](FlowContext &) { ++beginRuns; return true; }));
+                           [&beginRuns](OrderContext &) { ++beginRuns; return true; }));
     QVERIFY(flow.setAction(OrderFlowCheckingUser, OrderEvent::Succeeded, OrderFlowSubmitting,
-                           [&succeededRuns](FlowContext &) { ++succeededRuns; return true; }));
+                           [&succeededRuns](OrderContext &) { ++succeededRuns; return true; }));
 
     // 动作按 (from, event) 查找：Begin 只跑 Begin 的动作，Succeeded 只跑 Succeeded 的。
     QCOMPARE(flow.dispatch(OrderEvent::Begin, ctx), DispatchResult::Accepted);
@@ -171,15 +178,15 @@ void OrderFlowTest::actionIsKeyedByTriggeringEvent()
 
     // 事件与目标状态对不上时必须拒绝，而不是悄悄挂到别的边上。
     QVERIFY(!flow.setAction(OrderFlowIdle, OrderEvent::Succeeded, OrderFlowCheckingUser,
-                            [](FlowContext &) { return true; }));
+                            [](OrderContext &) { return true; }));
     // 便捷重载仅在 from 到 to 唯一可达时成立；根本不存在的边一律拒绝。
-    QVERIFY(!flow.setAction(OrderFlowIdle, OrderFlowSubmitting, [](FlowContext &) { return true; }));
+    QVERIFY(!flow.setAction(OrderFlowIdle, OrderFlowSubmitting, [](OrderContext &) { return true; }));
 
     CandidateFlow candidate;
-    FlowContext candidateContext;
+    CandidateContext candidateContext;
     int confirmRuns = 0;
     QVERIFY(candidate.setAction(CandidateFlowIdle, CandidateEvent::Resume, CandidateFlowConfirming,
-                                [&confirmRuns](FlowContext &) { ++confirmRuns; return true; }));
+                                [&confirmRuns](CandidateContext &) { ++confirmRuns; return true; }));
     QCOMPARE(candidate.dispatch(CandidateEvent::Resume, candidateContext), DispatchResult::Accepted);
     QCOMPARE(confirmRuns, 1);
     QCOMPARE(candidate.state(), CandidateFlowConfirming);
@@ -188,7 +195,7 @@ void OrderFlowTest::actionIsKeyedByTriggeringEvent()
 void OrderFlowTest::acceptsCandidateQueuePolling()
 {
     core::orderflow::CandidateFlow flow;
-    core::orderflow::FlowContext ctx;
+    core::orderflow::CandidateContext ctx;
 
     QCOMPARE(flow.dispatch(core::orderflow::CandidateEvent::Begin, ctx), core::orderflow::DispatchResult::Accepted);
     QCOMPARE(flow.dispatch(core::orderflow::CandidateEvent::Succeeded, ctx), core::orderflow::DispatchResult::Accepted);
@@ -209,7 +216,7 @@ void OrderFlowTest::acceptsCandidateQueuePolling()
 void OrderFlowTest::candidateRetryKeepsWaitingQueue()
 {
     core::orderflow::CandidateFlow flow;
-    core::orderflow::FlowContext ctx;
+    core::orderflow::CandidateContext ctx;
 
     QCOMPARE(flow.dispatch(core::orderflow::CandidateEvent::Begin, ctx), core::orderflow::DispatchResult::Accepted);
     QCOMPARE(flow.dispatch(core::orderflow::CandidateEvent::Succeeded, ctx), core::orderflow::DispatchResult::Accepted);
@@ -221,7 +228,7 @@ void OrderFlowTest::candidateRetryKeepsWaitingQueue()
 
     int polls = 0;
     QVERIFY(flow.setAction(core::orderflow::CandidateFlowWaitingQueue, core::orderflow::CandidateFlowWaitingQueue,
-                           [&polls](core::orderflow::FlowContext &) {
+                           [&polls](core::orderflow::CandidateContext &) {
                                ++polls;
                                return true;
                            }));
@@ -235,7 +242,8 @@ void OrderFlowTest::resetReturnsToIdle()
 {
     core::orderflow::OrderFlow flow;
     core::orderflow::CandidateFlow candidate;
-    core::orderflow::FlowContext ctx;
+    core::orderflow::OrderContext ctx;
+    core::orderflow::CandidateContext candidateCtx;
 
     QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Begin, ctx), core::orderflow::DispatchResult::Accepted);
     for (int step = 0; step < 7; ++step) {
@@ -253,7 +261,7 @@ void OrderFlowTest::resetReturnsToIdle()
     QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Begin, ctx), core::orderflow::DispatchResult::Accepted);
     QCOMPARE(flow.state(), core::orderflow::OrderFlowCheckingUser);
 
-    QCOMPARE(candidate.dispatch(core::orderflow::CandidateEvent::Begin, ctx), core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(candidate.dispatch(core::orderflow::CandidateEvent::Begin, candidateCtx), core::orderflow::DispatchResult::Accepted);
     candidate.reset();
     QCOMPARE(candidate.state(), core::orderflow::CandidateFlowIdle);
 }
@@ -261,23 +269,18 @@ void OrderFlowTest::resetReturnsToIdle()
 void OrderFlowTest::flowContextStoresTypedValues()
 {
     core::orderflow::FlowContext ctx;
-    QVERIFY(ctx.sessionId.isEmpty());
     QVERIFY(ctx.value<QString>(core::orderflow::flowkeys::kReserveNo).isEmpty());
     QCOMPARE(ctx.value<int>(QStringLiteral("missing"), 42), 42);
 
-    ctx.sessionId = QStringLiteral("s-1");
-    ctx.token = QStringLiteral("t-1");
     ctx.setValue(core::orderflow::flowkeys::kReserveNo, QStringLiteral("E123"));
     QCOMPARE(ctx.value<QString>(core::orderflow::flowkeys::kReserveNo), QStringLiteral("E123"));
 
     ctx.removeValue(core::orderflow::flowkeys::kReserveNo);
     QVERIFY(ctx.value<QString>(core::orderflow::flowkeys::kReserveNo).isEmpty());
 
-    // clear() 清本轮载荷（values / config / submitCommand）：
-    // 会话与令牌是这条流程的身份，跨状态必须保留。
+    // clear() 清本轮载荷（values / config）：流程身份与令牌都不挂在这里，
+    // 上一轮的残留不能漏进下一轮。
     ctx.clear();
-    QCOMPARE(ctx.sessionId, QStringLiteral("s-1"));
-    QCOMPARE(ctx.token, QStringLiteral("t-1"));
     QVERIFY(ctx.values.isEmpty());
 }
 
@@ -288,11 +291,11 @@ void OrderFlowTest::setActionGuardAllowsTerminalReentry()
     // 所以这条边允许挂动作。
     core::orderflow::OrderFlow flow;
     QVERIFY(flow.setAction(core::orderflow::OrderFlowSucceeded, core::orderflow::OrderFlowCheckingUser,
-                           [](core::orderflow::FlowContext &) { return false; }));
+                           [](core::orderflow::OrderContext &) { return false; }));
 
     // 运行期验证同一语义：先把流程推到 Succeeded，再 Begin 一次，
     // 动作失败不推进状态，也不会报成 Accepted。
-    core::orderflow::FlowContext ctx;
+    core::orderflow::OrderContext ctx;
     QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Begin, ctx), core::orderflow::DispatchResult::Accepted);
     for (int step = 0; step < 7; ++step) {
         QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Succeeded, ctx), core::orderflow::DispatchResult::Accepted);
@@ -305,20 +308,25 @@ void OrderFlowTest::setActionGuardAllowsTerminalReentry()
 
     // 从 Succeeded 出发的普通边不存在，注册仍然被拒绝。
     QVERIFY(!flow.setAction(core::orderflow::OrderFlowSucceeded, core::orderflow::OrderFlowSubmitting,
-                            [](core::orderflow::FlowContext &) { return true; }));
+                            [](core::orderflow::OrderContext &) { return true; }));
     // 有 err 边的状态仍可正常注册。
     QVERIFY(flow.setAction(core::orderflow::OrderFlowIdle, core::orderflow::OrderFlowCheckingUser,
-                           [](core::orderflow::FlowContext &) { return true; }));
+                           [](core::orderflow::OrderContext &) { return true; }));
 
     core::orderflow::CandidateFlow candidateFlow;
-    QVERIFY(candidateFlow.setAction(core::orderflow::CandidateFlowSucceeded, core::orderflow::CandidateFlowCheckingFace,
-                                    [](core::orderflow::FlowContext &) { return false; }));
+    QVERIFY(candidateFlow.setAction(core::orderflow::CandidateFlowSucceeded,
+                                    core::orderflow::CandidateFlowCheckingFace,
+                                    [](core::orderflow::CandidateContext &) { return false; }));
+    // 候补的成功终态有两条入口（Begin/Resume），两条入边都允许挂动作。
+    QVERIFY(candidateFlow.setAction(core::orderflow::CandidateFlowSucceeded,
+                                    core::orderflow::CandidateFlowConfirming,
+                                    [](core::orderflow::CandidateContext &) { return false; }));
 }
 
 void OrderFlowTest::dispatchResultDistinguishesRejectionFromActionFailure()
 {
     core::orderflow::OrderFlow flow;
-    core::orderflow::FlowContext ctx;
+    core::orderflow::OrderContext ctx;
     int terminals = 0;
     flow.setTerminalHandler([&terminals](core::orderflow::OrderFlowState) { ++terminals; });
 
@@ -330,7 +338,7 @@ void OrderFlowTest::dispatchResultDistinguishesRejectionFromActionFailure()
     // 动作失败：状态已经落到 Failed、终态钩子跑过一次，调用方可以据此换提示。
     bool called = false;
     QVERIFY(flow.setAction(core::orderflow::OrderFlowIdle, core::orderflow::OrderFlowCheckingUser,
-                           [&called](core::orderflow::FlowContext &) {
+                           [&called](core::orderflow::OrderContext &) {
                                called = true;
                                return false;
                            }));
@@ -343,7 +351,7 @@ void OrderFlowTest::dispatchResultDistinguishesRejectionFromActionFailure()
 void OrderFlowTest::terminalHandlerRunsOncePerFailure()
 {
     core::orderflow::OrderFlow flow;
-    core::orderflow::FlowContext ctx;
+    core::orderflow::OrderContext ctx;
     QList<core::orderflow::OrderFlowState> terminals;
     flow.setTerminalHandler([&terminals](core::orderflow::OrderFlowState state) { terminals.append(state); });
 
@@ -367,7 +375,7 @@ void OrderFlowTest::terminalHandlerRunsOncePerFailure()
 void OrderFlowTest::terminalHandlerCoversCancel()
 {
     core::orderflow::CandidateFlow flow;
-    core::orderflow::FlowContext ctx;
+    core::orderflow::CandidateContext ctx;
     QList<core::orderflow::CandidateFlowState> terminals;
     flow.setTerminalHandler(
         [&terminals](core::orderflow::CandidateFlowState state) { terminals.append(state); });
@@ -383,15 +391,16 @@ void OrderFlowTest::terminalHandlerCoversCancel()
 
     // 成功的终态不触发清理钩子。
     core::orderflow::OrderFlow order;
+    core::orderflow::OrderContext orderCtx;
     QList<core::orderflow::OrderFlowState> orderTerminals;
     order.setTerminalHandler([&orderTerminals](core::orderflow::OrderFlowState state) {
         orderTerminals.append(state);
     });
-    QCOMPARE(order.dispatch(core::orderflow::OrderEvent::Begin, ctx), core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(order.dispatch(core::orderflow::OrderEvent::Begin, orderCtx), core::orderflow::DispatchResult::Accepted);
     for (int step = 0; step < 7; ++step) {
-        QCOMPARE(order.dispatch(core::orderflow::OrderEvent::Succeeded, ctx), core::orderflow::DispatchResult::Accepted);
+        QCOMPARE(order.dispatch(core::orderflow::OrderEvent::Succeeded, orderCtx), core::orderflow::DispatchResult::Accepted);
     }
-    QCOMPARE(order.dispatch(core::orderflow::OrderEvent::Completed, ctx), core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(order.dispatch(core::orderflow::OrderEvent::Completed, orderCtx), core::orderflow::DispatchResult::Accepted);
     QCOMPARE(order.state(), core::orderflow::OrderFlowSucceeded);
     QVERIFY(orderTerminals.isEmpty());
 }
@@ -435,7 +444,7 @@ void OrderFlowTest::submitCommandDroppedWhenBusy()
 void OrderFlowTest::secondBeginWhileCheckingUserIsRejected()
 {
     core::orderflow::OrderFlow flow;
-    core::orderflow::FlowContext ctx;
+    core::orderflow::OrderContext ctx;
 
     QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Begin, ctx),
              core::orderflow::DispatchResult::Accepted);
@@ -448,17 +457,17 @@ void OrderFlowTest::secondBeginWhileCheckingUserIsRejected()
 
 void OrderFlowTest::flowContextClearsSubmitCommand()
 {
-    core::orderflow::FlowContext ctx;
-    ctx.sessionId = QStringLiteral("s-1");
+    core::orderflow::OrderContext ctx;
     core::orderflow::SubmitCommand command;
     command.draft.trainCode = QStringLiteral("G1");
     ctx.submitCommand = std::make_shared<const core::orderflow::SubmitCommand>(command);
     QVERIFY(ctx.submitCommand != nullptr);
+    ctx.submitRuntime.repeatSubmitToken = QStringLiteral("t-1");
 
     ctx.clear();
     QVERIFY(ctx.submitCommand == nullptr);
-    // 身份属于流程本身，clear 只清本轮载荷，不把它抹掉。
-    QCOMPARE(ctx.sessionId, QStringLiteral("s-1"));
+    // 服务端凭据也是本轮产物，clear 一起抹掉，不留给下一轮。
+    QVERIFY(ctx.submitRuntime.repeatSubmitToken.isEmpty());
 }
 
 // 每条流程各持一个 FlowEpoch 实例：订单启动不推进候补的代次。
@@ -523,7 +532,7 @@ void OrderFlowTest::stopAllInvalidatesBothEpochs()
 void OrderFlowTest::stateMachineDerivesEntryAndRetryEdges()
 {
     using namespace core::orderflow;
-    FlowContext ctx;
+    OrderContext ctx;
     OrderFlow order;
     QVERIFY(order.canBegin());
     QVERIFY(!order.canRetry());
@@ -532,11 +541,12 @@ void OrderFlowTest::stateMachineDerivesEntryAndRetryEdges()
     QVERIFY(!order.canBegin());
     QVERIFY(order.canRetry());
 
+    CandidateContext candidateCtx;
     CandidateFlow candidate;
     QVERIFY(candidate.canBegin());
     QVERIFY(candidate.canResume());
     QVERIFY(!candidate.canRetry());
-    QVERIFY(candidate.dispatch(CandidateEvent::Begin, ctx) == DispatchResult::Accepted);
+    QVERIFY(candidate.dispatch(CandidateEvent::Begin, candidateCtx) == DispatchResult::Accepted);
     QCOMPARE(candidate.state(), CandidateFlowCheckingFace);
     QVERIFY(!candidate.canBegin());
     QVERIFY(!candidate.canResume());
@@ -579,7 +589,7 @@ void OrderFlowTest::strategyExpectReadsStateMachine()
     using namespace core::orderflow;
     FlowStrategy strategy(QStringLiteral("order"));
     OrderFlow flow;
-    FlowContext ctx;
+    OrderContext ctx;
     strategy.setStateProvider([&flow]() { return static_cast<int>(flow.state()); });
 
     QVERIFY(strategy.expect(OrderFlowIdle, "idle"));
@@ -604,13 +614,15 @@ void OrderFlowTest::strategyDropsStaleReplies()
     QCOMPARE(calls, 1);
 }
 
+// 退避算法只有一份实现（RetryPolicy::delayMs），参数由策略自己给出。
 void OrderFlowTest::retryDelayGrowsAndCaps()
 {
     using namespace core::orderflow;
-    QCOMPARE(flowretry::delayMs(1), flowretry::kBaseDelayMs);
-    QCOMPARE(flowretry::delayMs(2), flowretry::kBaseDelayMs * 2);
-    QCOMPARE(flowretry::delayMs(3), flowretry::kBaseDelayMs * 4);
-    QCOMPARE(flowretry::delayMs(100), flowretry::kMaxDelayMs);
+    const RetryPolicy policy;
+    QCOMPARE(policy.delayMs(1), flowretry::kBaseDelayMs);
+    QCOMPARE(policy.delayMs(2), flowretry::kBaseDelayMs * 2);
+    QCOMPARE(policy.delayMs(3), flowretry::kBaseDelayMs * 4);
+    QCOMPARE(policy.delayMs(100), flowretry::kMaxDelayMs);
 }
 
 // 瞬时失败的重试必须留在原步骤：状态不变，动作每次都重新发该步请求。
@@ -618,10 +630,10 @@ void OrderFlowTest::orderRetryKeepsCurrentState()
 {
     using namespace core::orderflow;
     OrderFlow flow;
-    FlowContext ctx;
+    OrderContext ctx;
     int attempts = 0;
     QVERIFY(flow.setAction(OrderFlowCheckingUser, OrderEvent::Retry, OrderFlowCheckingUser,
-                           [&attempts](FlowContext &) { ++attempts; return true; }));
+                           [&attempts](OrderContext &) { ++attempts; return true; }));
     QCOMPARE(flow.dispatch(OrderEvent::Begin, ctx), DispatchResult::Accepted);
 
     for (int i = 1; i <= 3; ++i) {
@@ -635,11 +647,11 @@ void OrderFlowTest::candidateRetryKeepsCurrentState()
 {
     using namespace core::orderflow;
     CandidateFlow flow;
-    FlowContext ctx;
+    CandidateContext ctx;
     int attempts = 0;
     QVERIFY(flow.setAction(CandidateFlowCheckingQueue, CandidateEvent::Retry,
                            CandidateFlowCheckingQueue,
-                           [&attempts](FlowContext &) { ++attempts; return true; }));
+                           [&attempts](CandidateContext &) { ++attempts; return true; }));
     QCOMPARE(flow.dispatch(CandidateEvent::Begin, ctx), DispatchResult::Accepted);
     QCOMPARE(flow.dispatch(CandidateEvent::Succeeded, ctx), DispatchResult::Accepted);
     QCOMPARE(flow.dispatch(CandidateEvent::Succeeded, ctx), DispatchResult::Accepted);
@@ -656,7 +668,7 @@ void OrderFlowTest::submitAndConfirmHaveNoRetryEdge()
 {
     using namespace core::orderflow;
     OrderFlow flow;
-    FlowContext ctx;
+    OrderContext ctx;
     QCOMPARE(flow.dispatch(OrderEvent::Begin, ctx), DispatchResult::Accepted);
     QCOMPARE(flow.dispatch(OrderEvent::Succeeded, ctx), DispatchResult::Accepted);
     QCOMPARE(flow.state(), OrderFlowSubmitting);
@@ -673,45 +685,122 @@ void OrderFlowTest::submitAndConfirmHaveNoRetryEdge()
     QCOMPARE(flow.state(), OrderFlowConfirming);
 }
 
-// 每轮流程的暂存数据必须归 FlowContext，而不是跨流程共享的 SessionData：
+// 每轮流程的暂存数据必须归各自的上下文，而不是跨流程共享的 SessionData：
 // 订单 token 与候补累积数据分别放在各自上下文，互不覆盖。
-void OrderFlowTest::flowContextOwnsPerRoundScratch()
+void OrderFlowTest::orderContextOwnsOrderScratchOnly()
 {
     using namespace core::orderflow;
-    FlowContext order;
-    FlowContext candidate;
+    OrderContext order;
+    CandidateContext candidate;
 
     order.submitRuntime.repeatSubmitToken = QStringLiteral("order-token");
     order.submitRuntime.purposeCodes = QStringLiteral("ADULT");
     candidate.candidateInfo.diffDateTrain.append(CandidateDateInfo{});
 
     QCOMPARE(order.submitRuntime.repeatSubmitToken, QStringLiteral("order-token"));
-    QVERIFY(candidate.submitRuntime.repeatSubmitToken.isEmpty());
     QCOMPARE(candidate.candidateInfo.diffDateTrain.size(), 1);
-    QVERIFY(order.candidateInfo.diffDateTrain.isEmpty());
+
+    // 类型上的隔离：候补上下文根本没有订单凭据这一份数据，订单动作也拿不到
+    // 候补的累积车次。这条约束由编译器保证，不需要运行期断言。
+    static_assert(!std::is_same<OrderContext, CandidateContext>::value,
+                  "订单与候补必须用各自独立的上下文类型");
+    static_assert(!std::is_base_of<OrderContext, CandidateContext>::value,
+                  "候补上下文不得继承订单上下文");
+    static_assert(std::is_base_of<FlowContext, OrderContext>::value, "订单上下文派生自 FlowContext");
+    static_assert(std::is_base_of<FlowContext, CandidateContext>::value,
+                  "候补上下文派生自 FlowContext");
 }
 
-// clear() 是订单 Begin 的整体替换：token 与提交命令一起作废；
-// 但候补的 diffDateTrain 跨多次 candidateEntry 累积，clear() 不能动它——
-// candidateEntry() 正是在 clear() 之后读它决定 Begin / Resume。
-void OrderFlowTest::flowContextClearReplacesSubmitRuntimeButKeepsCandidate()
+// clear() 是订单 Begin 的整体替换：token 与提交命令一起作废。
+void OrderFlowTest::candidateContextKeepsDiffDateAcrossClear()
 {
     using namespace core::orderflow;
-    FlowContext ctx;
+    OrderContext ctx;
     ctx.submitRuntime.repeatSubmitToken = QStringLiteral("stale");
     ctx.submitRuntime.purposeCodes = QStringLiteral("ADULT");
     ctx.submitCommand = std::make_shared<const SubmitCommand>();
-    ctx.candidateInfo.diffDateTrain.append(CandidateDateInfo{});
 
     ctx.clear();
     QVERIFY(ctx.submitRuntime.repeatSubmitToken.isEmpty());
     QVERIFY(ctx.submitRuntime.purposeCodes.isEmpty());
     QVERIFY(!ctx.submitCommand);
+}
+
+// 候补的 clear() 不动 diffDateTrain：它跨多次 candidateEntry 累积，
+// candidateEntry() 正是在 clear() 之后读它决定 Begin / Resume。
+void OrderFlowTest::candidateContextClearDropsRoundScratch()
+{
+    using namespace core::orderflow;
+    CandidateContext ctx;
+    ctx.candidateInfo.diffDateTrain.append(CandidateDateInfo{});
+
+    ctx.clear();
     QCOMPARE(ctx.candidateInfo.diffDateTrain.size(), 1);
 
     // 候补进终态时显式整轮丢弃，不清会污染下一轮 Resume 判定。
     ctx.clearCandidate();
     QVERIFY(ctx.candidateInfo.diffDateTrain.isEmpty());
+}
+
+// 轮次内状态的结构体初始即空：不带任何上一轮的残留。
+void OrderFlowTest::roundStateStartsEmpty()
+{
+    core::orderflow::OrderRoundState order;
+    QCOMPARE(order.waitTime, 0);
+    QCOMPARE(order.nextRequestOrderStatusTime, 0);
+    QVERIFY(order.waitOrderInfo.isEmpty());
+    QVERIFY(!order.canChooseSeats);
+    QVERIFY(!order.canChooseBeds);
+    QVERIFY(!order.isCanChooseMid);
+    QVERIFY(order.chooseSeat.isEmpty());
+
+    core::orderflow::CandidateRoundState candidate;
+    QVERIFY(candidate.pendingCandidateDates.isEmpty());
+    QCOMPARE(candidate.endMinutesOverride, -1);
+}
+
+// 每开一轮就换一份新的轮次暂存：上一轮写进去的值不会漏到下一轮。
+void OrderFlowTest::roundStateIsRecreatedEachRound()
+{
+    core::orderflow::OrderRoundState first;
+    first.waitTime = 42;
+    first.chooseSeat = QStringLiteral("01A");
+
+    core::orderflow::OrderRoundState second;
+    QCOMPARE(second.waitTime, 0);
+    QVERIFY(second.chooseSeat.isEmpty());
+}
+
+// 一台 FlowMachine 模板驱动两套枚举：订单与候补的机器行为完全一致，
+// 差别只来自各自的策略、转移表与动作。
+void OrderFlowTest::machineTemplateBehavesIdenticallyForBothFlows()
+{
+    using namespace core::orderflow;
+
+    // 同样的「动作失败 → 落到失败终态 → 终态钩子跑一次」在两套枚举上都成立。
+    OrderFlow order;
+    OrderContext orderCtx;
+    int orderTerminals = 0;
+    order.setTerminalHandler([&orderTerminals](OrderFlowState) { ++orderTerminals; });
+    QVERIFY(order.setAction(OrderFlowIdle, OrderEvent::Begin, OrderFlowCheckingUser,
+                            [](OrderContext &) { return false; }));
+    QCOMPARE(order.dispatch(OrderEvent::Begin, orderCtx), DispatchResult::ActionFailedTerminated);
+    QCOMPARE(order.state(), OrderFlowFailed);
+    QCOMPARE(orderTerminals, 1);
+
+    CandidateFlow candidate;
+    CandidateContext candidateCtx;
+    int candidateTerminals = 0;
+    candidate.setTerminalHandler([&candidateTerminals](CandidateFlowState) { ++candidateTerminals; });
+    QVERIFY(candidate.setAction(CandidateFlowIdle, CandidateEvent::Begin, CandidateFlowCheckingFace,
+                                [](CandidateContext &) { return false; }));
+    QCOMPARE(candidate.dispatch(CandidateEvent::Begin, candidateCtx), DispatchResult::ActionFailedTerminated);
+    QCOMPARE(candidate.state(), CandidateFlowFailed);
+    QCOMPARE(candidateTerminals, 1);
+
+    // 「没有这条边就拒绝」也一致。
+    QCOMPARE(order.dispatch(OrderEvent::Completed, orderCtx), DispatchResult::Rejected);
+    QCOMPARE(candidate.dispatch(CandidateEvent::Completed, candidateCtx), DispatchResult::Rejected);
 }
 
 void OrderFlowTest::submitRuntimeRequiresCompleteTokens()

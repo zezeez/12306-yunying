@@ -51,8 +51,10 @@ include/core/analysis/   analysis.h         车次/席别选择算法
                          selection_context.h 选择算法需要的全部外部输入
 include/core/net/        request_params.h   请求参数编码（纯字符串处理）
 include/core/log/        log_bus.h          日志总线（唯一的 messageLogged 信号）
-include/core/orderflow/  orderflow.h        购票/候补状态机（事件 → 状态）
-                         flow_context.h     状态间共享数据（sessionId/token/values）
+include/core/orderflow/  orderflow.h        购票/候补状态机（策略 + 转移表，机器行为来自 FlowMachine）
+                         flow_machine.h    通用状态机模板（template<State,Event,Context>）
+                         flow_context.h    流程上下文基类 + OrderContext / CandidateContext
+                         round_state.h     轮次内暂存（随 Begin 创建、随终态销毁）
 ```
 
 ### net 的内容
@@ -70,11 +72,15 @@ include/net/contracts/isupportservice.h          支撑域接口（更新/下载
 include/net/contracts/ipayservice.h              支付域接口（未完成订单、候补排队、打开支付页）
 include/net/contracts/iloginservice.h            登录域接口（扫码/短信/UAM 入口 + 登录态与二维码信号）
 include/net/contracts/iqueryservice.h            查票域接口（余票/经停站/乘车人/起售时间 + 结果信号）
-include/net/orderflow/orderflowimpl.h  订单流程实现（状态机的动作注册处，仅 net 内部使用）
+include/net/orderflow/orderflowimpl.h  订单/候补门面：命令分派 + 事实事件转译（仅 net 内部使用）
+include/net/orderflow/flowcontroller.h  两条流程共用的底座（协议三件套 + 兄弟域依赖 + 失败分流）
+include/net/orderflow/orderflowcontroller.h    订单这一条流程（状态机/策略/上下文/轮次/请求回包）
+include/net/orderflow/candidateflowcontroller.h 候补这一条流程（同上，互不认识对方）
 src/net/*.cpp                 上述实现 + login/loginclient.cpp + pay/payclient.cpp
-src/net/orderflow/orderflow_requests.cpp  订单/候补的发请求与等待轮询
-src/net/orderflow/orderflow_replies.cpp   回调解析，产出状态机事件
-src/net/orderflow/orderflow_notify.cpp    邮件/微信/提示音等通知
+src/net/orderflow/orderflowcontroller_requests.cpp    订单的发请求与等待轮询
+src/net/orderflow/orderflowcontroller_replies.cpp     订单的回调解析，产出状态机事件
+src/net/orderflow/candidateflowcontroller_requests.cpp 候补的发请求与等待轮询
+src/net/orderflow/candidateflowcontroller_replies.cpp  候补的回调解析，产出状态机事件
 ```
 
 ### app 的内容
@@ -174,7 +180,7 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
 
 - **界面线程**：`QApplication`、全部 widget、`MainWindow`/`SettingDialog`，以及
   `AppConfig::data()` 这个可写的「活配置」。只有这个线程读写活配置。
-- **网络线程**：`net::NetworkStack` 和它持有的 `HttpTransport`、`OrderFlowImpl`、`QueryTicket`、
+- **网络线程**：`net::NetworkStack` 和它持有的 `HttpTransport`、`OrderFlowService`、`QueryTicket`、
   `LoginClient`、`PayClient`、`SupportClient`、`MidTrainQuery` 及各自的 `QTimer`。
   `main.cpp` 里创建 `netThread`，整个网络栈在**该线程内构造**——`QNetworkAccessManager`、
   `CookieJar`、`QTimer` 的线程亲和性都取构造线程，先构造再 `moveToThread` 会让它们留在界面线程。
@@ -214,8 +220,9 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   网络线程**不写配置、不发 UI 命令**：`AppController` 把事实翻译成幂等动作，例如
   候补结束由 `candidateFinished` 触发 `AppController` 请求关闭候补视图，勾选项与
   `ConfigData` 的修改都发生在界面线程。
-- **运行期状态归网络线程**：例如服务端只提供有限的候补截止时间档位，`OrderFlowImpl` 会就近
-  修正到最接近的一档，修正结果只存在流程内（`candidateEndMinutesOverride`），不回写用户配置。
+- **运行期状态归网络线程**：例如服务端只提供有限的候补截止时间档位，`CandidateFlowController` 会就近
+  修正到最接近的一档，修正结果只存在本轮候补的轮次暂存里（`CandidateRoundState::endMinutesOverride`），
+  不回写用户配置，下一轮候补也不会继承它。
 - **状态机的原子量**（`std::atomic<int> currentState`）只服务于界面侧的只读查询
   （`isTicketFlowBusy()` 等）；转移表本身只在网络线程内执行，没有第二个写者。
 - 新增跨线程数据时二选一：传不可变快照（值拷贝或 `shared_ptr<const>`），或发信号。
@@ -231,20 +238,33 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   该字符串同时是「已选车次」配置、冻结车次表、车次索引表的 key，格式一改就会失配。
   历史格式 `"G1 (北京 上海"` 少了右括号，已统一为 `"G1 (北京 上海)"`；
   升级后用户本地保存的已选车次需要重新勾选一次。
-- **状态机只认「事件」，不认「下一状态」**：实现函数（`OrderFlowImpl::processXxxReply`、
-  `requestXxx` 等）返回 `app::OrderEvent`/`app::CandidateEvent` 或 `bool`，绝不自己决定状态；
+- **状态机只认「事件」，不认「下一状态」**：实现函数（`OrderFlowController::processXxxReply`、
+  `requestXxx` 等）返回 `core::OrderEvent`/`core::CandidateEvent` 或 `bool`，绝不自己决定状态；
   `core/orderflow` 用 `(from, event) -> to` 表算出下一状态。`dispatch()` 返回
-  `app::DispatchResult`：`Rejected` 表示当前状态没有这条边（状态没动），`Accepted` 表示已推进，
-  `ActionFailed` 表示边上的动作（发请求/收尾）返回 false、状态已走 `(from, Failed)` 的 err 边
-  并跑过终态钩子。调用方靠它区分「事件被忽略」和「这一步真失败了、已经收过尾」。
-  状态间数据只走 `app::FlowContext`（`orderContext`/`candidateContext`，`sessionId`/`token`/
-  `values`），实现类不再为了传值新增成员变量。
+  `core::DispatchResult`：`Rejected` 表示当前状态没有这条边（状态没动），`Accepted` 表示已推进，
+  `ActionFailedTerminated` 表示边上的动作（发请求/收尾）返回 false、状态已走 `(from, Failed)` 的
+  err 边并跑过终态钩子，`ActionFailedNoTerminalEdge` 表示动作失败但该状态没有失败出口。
+  调用方靠它区分「事件被忽略」和「这一步真失败了、已经收过尾」。
+  状态间数据只走 `core::FlowContext` 的两个派生类（`OrderContext`/`CandidateContext`），
+  实现类不再为了传值新增成员变量；跨状态共享的只有 `values` 与冻结的 `config`，
+  流程身份归登录域、令牌归各自流程的凭据位。
+- **订单与候补是两个互不认识的对象。** `OrderFlowController` 与 `CandidateFlowController`
+  各自持有状态机、策略、上下文与轮次暂存；门面 `OrderFlowService` 只做命令分派与事实事件
+  转译，不持有任何一轮的状态（`check_flow_strategy.py` 守着这条边界）。
+  上下文按类型分开也意味着：订单动作拿不到候补的累积车次，候补动作拿不到订单的令牌；
+  `config()` 读的是**本流程**冻结的那份快照，不再因为「另一条流程在跑」而改读别人的配置。
+- **中间站查询只有一个执行者，传输层只有一个请求入口。** `MidTrainQuery` 对外只有
+  `start(selection)` / `stop()` / `isComplete()`，共享的 `QueryProtocolState&` 由组合根
+  显式注入，没有 owner 反向指针，也不把 `session()` / `protocolState()` 暴露出去。
+  `HttpTransport` 只暴露 `send(HttpRequest, Handler)`：请求形态由 `HttpRequest` 值描述，
+  重定向 / Referer / RTT / 响应分类分别交给 `RedirectReplayer` / `RefererPolicy` /
+  `RttTracker` / `ReplyClassifier`（`tst_endpoints` 源码断言守住边界）。
 - **运行状态只有一个来源：状态机。** `SessionData` 不再有 `runStatus`/`lastRunStatus`/
   `candidateRunStatus`/`lastRunSuccess` 这类手工副本（原先四处赋值互相覆盖，导致「已成功」判断
-  和真实流程不同步）。要判断流程是否在跑用 `OrderFlowImpl::isBusy()`，判断是否已成功用
+  和真实流程不同步）。要判断流程是否在跑用 `OrderFlowService::isBusy()`，判断是否已成功用
   `orderState()/candidateState()`；「是否处于抢票模式」仍看主窗口的 `grabTicketPbStatus`（那是
-  UI 开关，不是流程状态）。终态（Succeeded/Failed）不会自己回到 Idle，开始新一轮任务前调
-  `OrderFlowImpl::resetFlows()`，停止任务时 `stopTicketFlows()` 内部也会复位。
+  UI 开关，不是流程状态）。终态（Succeeded/Failed）不会自己回到 Idle，停止任务时
+  `stopTicketFlows()` 内部会先派发 `Cancelled` 再复位两个状态机。
 - **core 不读全局单例**：`Analysis` 需要的一切都从 `core::SelectionContext` 传入，
   包括日志回调、冻结车次判定回调、候选席别记录回调。
 - **网络只从 net 层出去**：`net` 以下的代码不构造 `QNetworkAccessManager`，也不拼
@@ -299,14 +319,17 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
    删协议对象 → 销毁传输层」的 `shutdown()` 顺序，对外只给 `I*Service` 指针。
    `net::NetworkExecutor`（`include/net/transport/networkexecutor.h`）只做线程调度：
    `post()` 投递闭包、投递前 `AppConfig::publish()`、关停门闩。
-   协议编排在 `LoginClient` / `QueryTicket` / `PayClient` / `SupportClient` / `OrderFlowImpl`，
+   协议编排在 `LoginClient` / `QueryTicket` / `PayClient` / `SupportClient` / `OrderFlowService`，
    它们经 `net::EventClient` / `net::ProtocolClient` 只拿到「HTTP + 指标 + 日志」三样，
    彼此靠接口或注入的回调协作，不再有 `owner.` 反向指针。
    界面只依赖 `NetworkExecutor` + `NetMetrics` + 用到的几个 `I*Service`，
    `check_layers.py` 的 `UI_NET_ALLOWED` 就是这份清单。
 3. **`OrderFlow`/`CandidateFlow` 状态机在 core，动作注册在 net。** 状态转移表在
-   `include/core/orderflow/orderflow.h`/`src/core/orderflow/orderflow.cpp`，动作（真正的网络
-   调用）由 `OrderFlowImpl::configureOrderMachines()` 用 `setAction(from, to, action)` 注册；
+   `include/core/orderflow/orderflow.h`/`src/core/orderflow/orderflow.cpp`，机器行为（动作失败
+   怎么走、终态钩子什么时候跑、迟到的 `Failed` 怎么拒）由 `include/core/orderflow/flow_machine.h`
+   的 `FlowMachine<State, Event, Context>` 模板统一实现；动作（真正的网络调用）由
+   `OrderFlowController::configureMachine()` / `CandidateFlowController::configureMachine()`
+   用 `setAction(from, event, to, action)` 注册；
    同一个 `to` 可有不同来源边（如 `CheckingOrder→Confirming` 是 `confirmSingle`，
    `CheckingQueue→Confirming` 是 `confirmSingleForQueue`），因此动作挂边而非挂状态。
 4. **`Analysis` 去 UI 化。** 原先 `src/analysis.cpp` 里 `extern MainWindow *w` 直接操作界面与
@@ -400,7 +423,7 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   「`rowsReady` → `present()`」的延迟调度。`MainWindow` 到 609 行。
   第十二批之后，界面与订单/候补的耦合再收一层：新增 `IOrderFlowService`
   （`include/net/contracts/iorderflowservice.h`），只暴露界面真正驱动的 11 个入口
-  （选人/选席快照、启动、停止、状态查询），`OrderFlowImpl` 实现它，
+  （选人/选席快照、启动、停止、状态查询），`OrderFlowService` 实现它，
   `NetworkStack::orderFlowService()` 返回接口指针；app 侧 4 个文件改 include 接口头，
   `check_layers.py` 也新增「ui 不得 include `net/orderflow/orderflowimpl.h`」的规则。
   剩余的是窗口/菜单编排本身、其余域的门禁与协议类型化。
@@ -1423,3 +1446,82 @@ Qt 6.9.3 + MinGW 13.1 全量构建零警告，9 套件 244 用例与 9 项静态
   退出阶段的端到端观察仍需一次「启动后关闭主窗口」的 smoke，本环境无 GUI 会话未自动执行。
 
 全量构建零警告，9 套件 248 用例与 10 项静态门禁全通过。
+
+## 第三十五批：订单/候补拆成两个流程控制器 + 通用状态机模板
+
+- **问题一（上帝对象）**：`OrderFlowImpl` 同时实现订单与候补的全部逻辑，约 50 个
+  请求/回包/处理方法分散在三个 cpp（合计 2400 余行）。更糟的是它同时持有两条流程的
+  「轮次内状态」——排队等待秒数、查询等待时间正文、选座/选铺能力、待轮询的备选日期、
+  候补截止时间的就近修正档位——而文件里的注释却写着「每轮的草稿、token、候补暂存都归
+  两个 FlowContext 所有」。注释与实现直接矛盾。
+  更隐蔽的是 `config()`：它在候补激活时会自动改读候补上下文的配置快照，于是「订单流程
+  读到的配置」取决于「候补在不在跑」，两条流程无法独立推理。
+- **问题二（复制粘贴的状态机）**：`OrderFlow` 与 `CandidateFlow` 是两份逐字复制的实现：
+  `addTransition`/`reset`/`dispatch`/`enter`/`setTerminalHandler`/`notifyTerminal`/
+  `canAttachAction`/`setAction`/`isActive`/`canBegin`/`canRetry` 成对出现，逻辑一致，
+  只换了枚举类型；`flowretry::delayMs` 与 `RetryPolicy::delayMs` 还重复实现了同一套退避算法。
+- **改法一（拆对象）**：
+  - `OrderFlowController` / `CandidateFlowController` 各自持有状态机、策略、上下文与轮次
+    暂存，互相不认识；共用的底座 `FlowController` 只提供协议三件套（传输/日志/指标）、
+    兄弟域依赖（会话/协议状态/登录/查票/支付）与失败分流。
+  - 门面 `OrderFlowService`（原 `OrderFlowImpl`）只做三件事：把界面命令分派给对应控制器、
+    把控制器的事实事件转成域信号、执行「取消全部」这类必须同时作用于两条流程的动作。
+    它不再持有任何一轮的状态。
+  - `core::orderflow::FlowContext` 变成基类，派生 `OrderContext`（草稿快照 + 服务端凭据）
+    与 `CandidateContext`（跨日期车次/旅客/候选席别）。类型上就分开了：订单动作拿不到
+    候补的累积数据，反之亦然。`config()` 改为读「本流程」冻结的快照。
+  - 新增 `core::orderflow::round_state.h`：`OrderRoundState` / `CandidateRoundState`
+    承载全部轮次内状态，随 Begin/Resume 创建、随终态销毁。读取路径拿不到活跃轮次时只会
+    读到空值，不会把上一轮的残留当成这一轮的。
+- **改法二（去复制）**：`include/core/orderflow/flow_machine.h` 提供
+  `template <typename State, typename Event, typename Context> class FlowMachine`。
+  机器行为（动作失败改走失败边、终态钩子何时跑一次、迟到的 `Failed` 如何被拒、
+  「没有失败出边的状态」能不能挂动作）只此一份实现，由 `FlowPolicy` 描述各自的终态、
+  失败/取消/重入/重试事件。`OrderFlow` / `CandidateFlow` 退化成「策略 + 转移表」两份薄壳。
+  退避算法只保留 `RetryPolicy::delayMs` 一份，`flowretry` 退化为纯常量。
+- **取舍**：`FlowMachine` 用模板而不是表驱动的一份实现，是因为两套枚举的类型不同，
+  表驱动需要把枚举降级成整数再到处转型；模板让「动作拿到哪种上下文」也变成类型的一部分。
+  代价是 `flow_machine.h` 只能进头文件（不能单独编成 .cpp），接受。
+- **顺带清掉的死代码**：`FlowContext::sessionId`（只写不读）、`FlowContext::token`
+  （只被 clear）、`flowkeys::kToken`（生产代码从不使用）确认无引用后删除。流程身份归登录域，
+  令牌归各自流程的凭据位（`OrderContext::submitRuntime` / `CandidateContext::candidateInfo`），
+  不再挂在两流程共用的基类上蒙混「跨状态共享」。
+- **防回流**：`check_flow_strategy.py` 增加断言——两个控制器各自必须声明
+  `FlowStrategy` / 状态机 / 上下文；门面 `orderflowimpl.h` 不得再出现
+  `OrderFlow`/`CandidateFlow`/`FlowContext`/`RoundState` 成员。
+  `check_mirror.py` 的白名单换成新的四个拆分实现文件。
+- **验证边界**：全量构建零警告，9 套件 253 用例与 10 项静态门禁全通过；
+  新增用例覆盖 FlowMachine 模板在两套枚举上的行为一致、上下文类型隔离、轮次暂存的生命周期。
+
+
+### 第三十六批：中间站查询去三层包装 + 传输层请求值化（P1 问题 5、6）
+
+- **问题 5（MidStation 三层包装）**：原实现是 `MidTrainQuery → MidStationQuery → MidStation`
+  三层，每层都重复 `init/start/stop/clear/isEmpty/complete/pause` 与
+  `selectedSeatTypes/passengerCount`；`MidStationQuery` 为了拿 `leftTicketUrl`/`frozenTrain`
+  持有 `MidTrainQuery *owner` 反向指针，而 `MidTrainQuery` 又公开 `session()`/`protocolState()`
+  把共享状态所有权暴露给任意调用方——注释说"环已经断了"，`owner->protocolState()`
+  却仍是一条隐式依赖。
+- **改法**：三层合成一个类 `MidTrainQuery`，车次队列、车站队列与选座参数各只有一份；
+  `QueryProtocolState&` 与 `SessionData&` 由组合根构造注入，`_leftTicketUrl` / `frozenTrain`
+  直接读注入的引用。对外只暴露 `start(MidStationSelection)` / `stop()` / `isComplete()`：
+  旧版 `clear()` + `initTrain()` + `start()` 三步收进一次调用，调用方不再判断残留。
+  `NetworkStack::restartMidStationQuery()` 只负责把界面选择打包成值并投递。
+- **问题 6（HttpTransport 混装）**：原文件 517 行，`post×2 / get×3 / get2×2 / anyGet×2 /
+  anyPost` 共 9 个入口，重定向捕获、Referer 规则、RTT 样本与 ReplyResult 判定全挤在一起。
+- **改法**：新增值类型 `net::http::HttpRequest { method, url, headers, body,
+  redirectPolicy, anonymous, referer, rtt }`，命名工厂 `get/post/query/anonymousGet/
+  anonymousPost` 复刻旧重载的语义；`HttpTransport` 只留 `send(const HttpRequest&, Handler)`
+  一个入口，57 个调用点全部改成显式值构造。四项横切关注点拆成四个策略对象：
+  `RedirectReplayer`（按原方法重放，handler 随请求走，超限交回分类层）、
+  `RefererPolicy`（页面基准只读、显式 `reset()` 推进）、
+  `RttTracker`（计时项注册/收口/样本汇总）、
+  `ReplyClassifier`（传输错误 / 重定向 / HTTP 状态 / JSON 解析的唯一分类）。
+- **取舍**：`RedirectReplayer` 不直接持有 `NetworkAdapter`，而是由 `HttpTransport` 注入
+  一个回指 `send()` 的 resender。这样重定向重放仍走唯一入口，不会在策略对象里长出
+  第二套请求构造逻辑；代价是构造后必须调一次 `setResender()`，可由类型保证的顺序成本接受。
+- **防回流**：`tst_endpoints` 新增两条源码断言——`midstation.h` 不得出现 owner 成员 /
+  `session()` / `protocolState()` 且对外只有三个方法；`httptransport.h` 不得出现旧重载，
+  四个策略对象必须在场。`tst_net` 新增工厂语义用例，锁住匿名 / Referer / RTT 的
+  旧重载语义不被悄悄改掉。
+- **验证边界**：全量构建零警告，9 套件 256 用例与 10 项静态门禁全通过。

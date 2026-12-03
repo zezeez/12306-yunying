@@ -10,11 +10,13 @@
 #include <QUrl>
 #include "net/transport/httptransport.h"
 
+using net::http::HttpRequest;
+
 void SupportClient::getStationNameTxt()
 {
     QUrl url(_(STATIONNAMEURL STATIONNAMEVERSION));
 
-    http().get(url, [this](QNetworkReply *reply_) { getStationNameTxtReply(reply_); });
+    http().send(HttpRequest::get(url), [this](QNetworkReply *reply_) { getStationNameTxtReply(reply_); });
 }
 
 void SupportClient::getStationNameTxtReply(QNetworkReply *reply)
@@ -53,7 +55,7 @@ void SupportClient::sendWxNotify(const QString &sendKey, const QString &msg)
     param.put(_("title"), core::Encoded(_("云映状态通知").toUtf8().toPercentEncoding()));
     param.put(_("desp"), core::Encoded(msg.toUtf8().toPercentEncoding()));
     param.put(_("short"), core::Encoded(_("您有一条需要关注的消息").toUtf8().toPercentEncoding()));
-    http().anyPost(url, param, [this](QNetworkReply *reply_) { sendWxNotifyReply(reply_); });
+    http().send(HttpRequest::anonymousPost(url, param), [this](QNetworkReply *reply_) { sendWxNotifyReply(reply_); });
 }
 
 void SupportClient::sendWxNotifyReply(QNetworkReply *reply)
@@ -71,7 +73,7 @@ void SupportClient::sendWxNotifyReply(QNetworkReply *reply)
 void SupportClient::queryWxNotifyStatus(const QString &pushId, const QString &readKey)
 {
     QUrl url(_("https://sctapi.ftqq.com/push?id=") + pushId + _("&readkey=") + readKey);
-    http().anyGet(url, [this](QNetworkReply *reply_) { queryWxNotifyStatusReply(reply_); });
+    http().send(HttpRequest::anonymousGet(url), [this](QNetworkReply *reply_) { queryWxNotifyStatusReply(reply_); });
 }
 
 void SupportClient::queryWxNotifyStatusReply(QNetworkReply *reply)

@@ -16,6 +16,8 @@
 #include <QUrl>
 #include "net/transport/httptransport.h"
 
+using net::http::HttpRequest;
+
 using namespace core::orderflow;
 
 namespace {
@@ -40,7 +42,7 @@ void LoginClient::initLoginCookie()
 {
     QUrl url = QStringLiteral(INITLOGINCOOKIE);
 
-    http().get(url, [this](QNetworkReply *reply_) { initLoginCookieReply(reply_); });
+    http().send(HttpRequest::get(url), [this](QNetworkReply *reply_) { initLoginCookieReply(reply_); });
 }
 
 void LoginClient::initLoginCookieReply(QNetworkReply *reply)
@@ -55,7 +57,7 @@ void LoginClient::getLoginConf()
     ReqParam param;
     QUrl url = QStringLiteral(LOGINCONFURL);
 
-    http().post(url, param, [this](QNetworkReply *reply_) { getLoginConfReply(reply_); });
+    http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { getLoginConfReply(reply_); });
 }
 
 void LoginClient::getLoginConfReply(QNetworkReply *reply)
@@ -112,7 +114,7 @@ void LoginClient::onLogin()
     if (loginConf.isUamLogin) {
         param.put(_("username"), AppConfig::instance().snapshot()->getUserLoginInfo().userName);
         param.put(_("appid"), _(PASSPORT_APPID));
-        http().post(url, param, [this](QNetworkReply *reply_) { onLoginUamReply(reply_); });
+        http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { onLoginUamReply(reply_); });
     } else {
         loginForLocation();
     }
@@ -189,7 +191,7 @@ void LoginClient::isUamLogin()
     QUrl url(QStringLiteral(PASSPORT_APPTK_STATIC));
 
     data.put(_("appid"), _(PASSPORT_APPID));
-    http().post(url, data, [this](QNetworkReply *reply_) { isUamLoginReply(reply_); });
+    http().send(HttpRequest::post(url, data), [this](QNetworkReply *reply_) { isUamLoginReply(reply_); });
 }
 
 void LoginClient::isUamLoginReply(QNetworkReply *reply)
@@ -235,9 +237,9 @@ void LoginClient::loginForUam(ReqParam &param)
         data.put(_("password"), core::Encoded('@' + encode_passwd.toUtf8().toPercentEncoding()));
         data.put(_("appid"), _(PASSPORT_APPID));
         data.put(_("answer"), QLatin1String(""));
-        http().post(url, data, [this](QNetworkReply *reply_) { loginForUamReply(reply_); }, headers);
+        http().send(HttpRequest::post(url, data, headers), [this](QNetworkReply *reply_) { loginForUamReply(reply_); });
     } else {
-        http().post(url, param, [this](QNetworkReply *reply_) { loginForUamReply(reply_); }, headers);
+        http().send(HttpRequest::post(url, param, headers), [this](QNetworkReply *reply_) { loginForUamReply(reply_); });
     }
 }
 
@@ -281,7 +283,7 @@ void LoginClient::loginForUamReply(QNetworkReply *reply)
 void LoginClient::loginForLocationPasscode(ReqParam &param)
 {
     QUrl url = QStringLiteral(LOGINAYSNSUGGEST);
-    http().post(url, param, [this](QNetworkReply *reply_) { loginForLocationPasscodeReply(reply_); });
+    http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { loginForLocationPasscodeReply(reply_); });
 }
 
 void LoginClient::loginForLocation()
@@ -293,7 +295,7 @@ void LoginClient::loginForLocation()
     encode_passwd = sm4_encrypt_ecb(cfg->getUserLoginInfo().passwd, SM4_KEY_SECRET);
     param.put(_("userDTO.password"), core::Encoded('@' + encode_passwd.toUtf8().toPercentEncoding()));
     QUrl url = QStringLiteral(LOGINAYSNSUGGEST);
-    http().post(url, param, [this](QNetworkReply *reply_) { loginForLocationPasscodeReply(reply_); });
+    http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { loginForLocationPasscodeReply(reply_); });
 }
 
 void LoginClient::loginForLocationPasscodeReply(QNetworkReply *reply)
@@ -323,7 +325,7 @@ void LoginClient::loginForLocationPasscodeReply(QNetworkReply *reply)
 void LoginClient::loginIndex()
 {
     QUrl url(QStringLiteral(USERLOGIN));
-    http().get(url, [this](QNetworkReply *reply_) { http().ignoreReply(reply_); });
+    http().send(HttpRequest::get(url), [this](QNetworkReply *reply_) { http().ignoreReply(reply_); });
 }
 
 void LoginClient::keepLogin()
@@ -345,7 +347,7 @@ void LoginClient::loginSuccess()
 void LoginClient::logout()
 {
     QUrl url(_(LOGOUT));
-    http().get(url, [this](QNetworkReply *reply_) { logoutReply(reply_); });
+    http().send(HttpRequest::get(url), [this](QNetworkReply *reply_) { logoutReply(reply_); });
 }
 
 void LoginClient::logoutReply(QNetworkReply *reply)
@@ -362,7 +364,7 @@ void LoginClient::createQrCode()
     QUrl url = QStringLiteral(QR64);
 
     data.put(_("appid"), _(PASSPORT_APPID));
-    http().post(url, data, [this](QNetworkReply *reply_) { createQrCodeReply(reply_); });
+    http().send(HttpRequest::post(url, data), [this](QNetworkReply *reply_) { createQrCodeReply(reply_); });
     emit showLoadingQrCodeRequested();
 }
 
@@ -410,7 +412,7 @@ void LoginClient::checkQrCode(const QString &uuid)
     param.put(("RAIL_EXPIRATION"), QLatin1String(""));
     param.put(_("uuid"), uuid);
     param.put(_("appid"), _(PASSPORT_APPID));
-    http().post(url, param, [this](QNetworkReply *reply_) { checkQrCodeReply(reply_); });
+    http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { checkQrCodeReply(reply_); });
 }
 
 void LoginClient::checkQrCodeReply(QNetworkReply *reply)
@@ -431,7 +433,7 @@ void LoginClient::sendSmsRequest(const QString &idCardNumTail)
     param.put(_("username"), AppConfig::instance().snapshot()->getUserLoginInfo().userName);
     param.put(_("castNum"), idCardNumTail);
     QUrl url = QStringLiteral(SMS_VERIFICATION);
-    http().post(url, param, [this](QNetworkReply *reply_) { sendSmsRequestReply(reply_); });
+    http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { sendSmsRequestReply(reply_); });
 }
 
 void LoginClient::sendSmsRequestReply(QNetworkReply *reply)
@@ -461,7 +463,7 @@ void LoginClient::passportUamtk()
     ReqParam param;
     param.put(_("appid"), _(PASSPORT_APPID));
 
-    http().post(url, param, [this](QNetworkReply *reply_) { passportUamtkReply(reply_); });
+    http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { passportUamtkReply(reply_); });
 }
 
 void LoginClient::passportUamtkReply(QNetworkReply *reply)
@@ -488,7 +490,7 @@ void LoginClient::passportUamtkClient(const QString &apptk)
     ReqParam param;
     param.put(_("tk"), apptk);
 
-    http().post(url, param, [this](QNetworkReply *reply_) { passportUamtkClientReply(reply_); });
+    http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { passportUamtkClientReply(reply_); });
 }
 
 void LoginClient::passportUamtkClientReply(QNetworkReply *reply)
@@ -516,7 +518,7 @@ void LoginClient::initMy12306Api()
 {
     QUrl url = QStringLiteral(INITMY12306API);
     ReqParam param;
-    http().post(url, param, [this](QNetworkReply *reply_) { initMy12306ApiReply(reply_); });
+    http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { initMy12306ApiReply(reply_); });
     qDebug() << __FUNCTION__;
 }
 

@@ -21,6 +21,8 @@
 #include "core/log/log_bus.h"
 #include "net/transport/cookieapi.h"
 #include "net/transport/httptransport.h"
+
+using net::http::HttpRequest;
 #include "net/common/netmetrics.h"
 #include "net/contracts/ipayservice.h"
 #include "net/networkstack.h"
@@ -76,6 +78,9 @@ private slots:
     void anonymousRequestOmitsCookie();
     void rttMapClearedWithoutCheckResult();
     void refererDoesNotMutateSharedState();
+
+    // HttpRequest 是唯一的请求描述：各工厂必须复刻旧重载的匿名/Referer/RTT 语义。
+    void requestFactoriesPreserveLegacySemantics();
 
     // Cookie 持久化：同名同数量的刷新也必须落盘，且属性不能丢。
     void cookieRefreshPersistsValueAndAttributes();
@@ -586,7 +591,7 @@ void TestNet::http503IsRetryableThroughQNAM()
 
     core::ReplyResult result;
     int calls = 0;
-    http.get(url, [&](QNetworkReply *reply) {
+    http.send(HttpRequest::get(url), [&](QNetworkReply *reply) {
         result = http.checkResult(reply);
         ++calls;
     });
@@ -622,7 +627,7 @@ void TestNet::postRedirectReplaysWithMethodAndBody()
     int finalStatus = -1;
     int finalError = -1;
     QString finalPath;
-    http.post(url, param, [&](QNetworkReply *reply) {
+    http.send(HttpRequest::post(url, param), [&](QNetworkReply *reply) {
         ++handlerCalls;
         finalError = int(reply->error());
         finalStatus = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
@@ -666,7 +671,7 @@ void TestNet::getRedirectChainReachesFinalHandler()
     int handlerCalls = 0;
     QByteArray finalPath;
     int finalStatus = -1;
-    http.get(url, [&](QNetworkReply *reply) {
+    http.send(HttpRequest::get(url), [&](QNetworkReply *reply) {
         ++handlerCalls;
         finalStatus = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         finalPath = reply->request().url().path().toUtf8();
@@ -704,11 +709,11 @@ void TestNet::anonymousRequestOmitsCookie()
 
     const QUrl url(QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
     int calls = 0;
-    http.get(url, [&](QNetworkReply *) { ++calls; });
+    http.send(HttpRequest::get(url), [&](QNetworkReply *) { ++calls; });
     QVERIFY(waitFor([&]() { return calls >= 1; }));
 
     QList<std::pair<QString, QString>> headers;
-    http.get2(url, [&](QNetworkReply *) { ++calls; }, headers);
+    http.send(HttpRequest::query(url, headers), [&](QNetworkReply *) { ++calls; });
     QVERIFY(waitFor([&]() { return calls >= 2; }));
 
     QCOMPARE(server.requests().size(), 2);
@@ -734,7 +739,7 @@ void TestNet::rttMapClearedWithoutCheckResult()
     const QUrl url(QStringLiteral("http://127.0.0.1:%1/ip").arg(server.serverPort()));
 
     bool called = false;
-    http.anyGet(url, [&](QNetworkReply *reply) {
+    http.send(HttpRequest::anonymousGet(url), [&](QNetworkReply *reply) {
         // 故意不调用 replyIsOk/checkResult，模拟 getMyPublicIpReply。
         called = reply->error() == QNetworkReply::NoError;
     });
@@ -760,9 +765,9 @@ void TestNet::refererDoesNotMutateSharedState()
     const QUrl second(QStringLiteral("http://127.0.0.1:%1/second").arg(server.serverPort()));
 
     int calls = 0;
-    http.get(first, [&](QNetworkReply *) { ++calls; });
+    http.send(HttpRequest::get(first), [&](QNetworkReply *) { ++calls; });
     QVERIFY(waitFor([&]() { return calls >= 1; }));
-    http.get(second, [&](QNetworkReply *) { ++calls; });
+    http.send(HttpRequest::get(second), [&](QNetworkReply *) { ++calls; });
     QVERIFY(waitFor([&]() { return calls >= 2; }));
 
     QCOMPARE(server.requests().size(), 2);
@@ -770,6 +775,48 @@ void TestNet::refererDoesNotMutateSharedState()
     // 旧实现第二次会是第一次的 /first 地址——那正是被隐式改写的证据。
     QCOMPARE(server.requests().at(0).referer, server.requests().at(1).referer);
     QVERIFY(!server.requests().at(1).referer.contains("/first"));
+}
+
+void TestNet::requestFactoriesPreserveLegacySemantics()
+{
+    using namespace net::http;
+    const QUrl url(QStringLiteral("http://127.0.0.1/x"));
+
+    // 普通 get/post：带页面 Referer、计入 RTT、非匿名。
+    const HttpRequest plain = HttpRequest::get(url, EQUERYSTOPSTATIONANALYSIS);
+    QCOMPARE(int(plain.method), int(Method::Get));
+    QCOMPARE(plain.url, url);
+    QCOMPARE(int(plain.redirectPolicy.queryType), int(EQUERYSTOPSTATIONANALYSIS));
+    QVERIFY(!plain.anonymous);
+    QCOMPARE(int(plain.referer), int(RefererMode::Page));
+    QCOMPARE(int(plain.rtt), int(RttMode::Sample));
+
+    core::RequestParams param;
+    param.put(QStringLiteral("a"), QStringLiteral("b"));
+    const HttpRequest posted = HttpRequest::post(url, param);
+    QCOMPARE(int(posted.method), int(Method::Post));
+    QCOMPARE(posted.body, param.toUtf8());
+
+    // 余票查询（原 get2）：匿名但保留页面 Referer，且计入 RTT。
+    const HttpRequest query = HttpRequest::query(url);
+    QVERIFY(query.anonymous);
+    QCOMPARE(int(query.referer), int(RefererMode::Page));
+    QCOMPARE(int(query.rtt), int(RttMode::Sample));
+
+    // 裸匿名请求（原 anyGet）：无 Referer、不进 RTT 样本。
+    const HttpRequest anonymous = HttpRequest::anonymousGet(url);
+    QVERIFY(anonymous.anonymous);
+    QCOMPARE(int(anonymous.referer), int(RefererMode::None));
+    QCOMPARE(int(anonymous.rtt), int(RttMode::Skip));
+    QVERIFY(!anonymous.headers.isEmpty());
+
+    // 裸匿名 POST（原 anyPost）：无 Referer，但仍计入 RTT。
+    const HttpRequest anonymousPost = HttpRequest::anonymousPost(url, param);
+    QCOMPARE(int(anonymousPost.method), int(Method::Post));
+    QVERIFY(anonymousPost.anonymous);
+    QCOMPARE(int(anonymousPost.referer), int(RefererMode::None));
+    QCOMPARE(int(anonymousPost.rtt), int(RttMode::Sample));
+    QCOMPARE(anonymousPost.body, param.toUtf8());
 }
 
 // 服务端刷新 token 时只改值不改数量；旧实现只比较 allCookies().size()，

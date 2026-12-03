@@ -8,6 +8,8 @@
 #include <QUrl>
 #include <QNetworkReply>
 
+using net::http::HttpRequest;
+
 
 QueryTicket::QueryTicket(HttpTransport &http, NetMetrics &metrics, core::LogBus &log,
                          SessionData &sessionData, net::QueryProtocolState &state,
@@ -36,7 +38,7 @@ AppConfig::ConfigSnapshot QueryTicket::config() const
 void QueryTicket::leftTicketInit()
 {
     QUrl url(_(LEFTTICKETINIT));
-    http().get2(url, [this](QNetworkReply *reply_) { leftTicketInitReply(reply_); });
+    http().send(HttpRequest::query(url), [this](QNetworkReply *reply_) { leftTicketInitReply(reply_); });
 }
 
 void QueryTicket::leftTicketInitReply(QNetworkReply *reply)
@@ -95,7 +97,7 @@ void QueryTicket::queryTicket()
     QList<std::pair<QString, QString>> headers;
     headers.append(std::pair<QString, QString>("If-Modified-Since", "0"));
     headers.append(std::pair<QString, QString>("Cache-Control", "no-cache"));
-    http().get2(url, [this](QNetworkReply *reply_) { queryTicketReply(reply_); }, headers);
+    http().send(HttpRequest::query(url, headers), [this](QNetworkReply *reply_) { queryTicketReply(reply_); });
 }
 
 void QueryTicket::queryTicketReply(QNetworkReply *reply)
@@ -138,7 +140,7 @@ void QueryTicket::queryTrainStopStation(const QList<QString> &args, enum QUERYTY
     argsStr = _("?train_no=%1&from_station_telecode=%2&to_station_telecode=%3&depart_date=%4")
                .arg(args[0], args[1], args[2], args[3]);
     url.setUrl(_(QEURYTRAINSTOPSTATION) + argsStr);
-    http().get(url, [this](QNetworkReply *reply_) { queryTrainStopStationReply(reply_); }, queryType);
+    http().send(HttpRequest::get(url, queryType), [this](QNetworkReply *reply_) { queryTrainStopStationReply(reply_); });
 }
 
 void QueryTicket::queryTrainStopStationReply(QNetworkReply *reply)
@@ -171,7 +173,7 @@ void QueryTicket::getPassengerInfo()
         }
     }
 
-    http().post(url, param, [this](QNetworkReply *reply_) { getPassengerInfoReply(reply_); });
+    http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { getPassengerInfoReply(reply_); });
 }
 
 void QueryTicket::getPassengerInfoReply(QNetworkReply *reply)
@@ -273,7 +275,7 @@ void QueryTicket::queryScName(const QString &staCode)
     QUrl url(_(QUERYSCNAME));
     ReqParam param;
     param.put(_("station_telecode"), staCode);
-    http().post(url, param, [this](QNetworkReply *reply_) { queryScNameReply(reply_); });
+    http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { queryScNameReply(reply_); });
 }
 
 void QueryTicket::queryScNameReply(QNetworkReply *reply)
@@ -290,7 +292,7 @@ void QueryTicket::queryAllCacheSaleTime()
 {
     QUrl url(_(QUERYALLCACHESALETIME));
     ReqParam param;
-    http().post(url, param, [this](QNetworkReply *reply_) { queryAllCacheSaleTimeReply(reply_); });
+    http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { queryAllCacheSaleTimeReply(reply_); });
 }
 
 void QueryTicket::queryAllCacheSaleTimeReply(QNetworkReply *reply)
@@ -309,7 +311,7 @@ void QueryTicket::queryLcTime(const QString &staCode, const QString &date)
     ReqParam param;
     param.put(_("from_station_telecode"), staCode);
     param.put(_("trainDate"), date);
-    http().post(url, param, [this](QNetworkReply *reply_) { queryLcTimeReply(reply_); });
+    http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { queryLcTimeReply(reply_); });
 }
 
 void QueryTicket::queryLcTimeReply(QNetworkReply *reply)

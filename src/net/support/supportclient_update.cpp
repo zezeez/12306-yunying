@@ -9,6 +9,8 @@
 #include <QUrl>
 #include "net/transport/httptransport.h"
 
+using net::http::HttpRequest;
+
 
 void SupportClient::checkUpdate()
 {
@@ -22,7 +24,7 @@ void SupportClient::checkUpdate()
 #endif
     QUrl url(_(CHECKUPDATEURL "?ver=%1&platform=%2")
                  .arg(THISVERSION, platform));
-    http().anyGet(url, [this](QNetworkReply *reply_) { checkUpdateReply(reply_); });
+    http().send(HttpRequest::anonymousGet(url), [this](QNetworkReply *reply_) { checkUpdateReply(reply_); });
 }
 
 void SupportClient::checkUpdateReply(QNetworkReply *reply)
@@ -40,7 +42,7 @@ void SupportClient::checkUpdateReply(QNetworkReply *reply)
 void SupportClient::downloadFile(const QString &fileUrl)
 {
     QUrl url(fileUrl);
-    downloadReply = http().anyGet(url, [this](QNetworkReply *reply_) { downloadFileReply(reply_); });
+    downloadReply = http().send(HttpRequest::anonymousGet(url), [this](QNetworkReply *reply_) { downloadFileReply(reply_); });
     if (downloadReply) {
         connect(downloadReply, &QNetworkReply::downloadProgress,
                 this, &SupportClient::downloadProgress);

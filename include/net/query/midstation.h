@@ -1,12 +1,13 @@
 #ifndef MIDSTATION_H
 #define MIDSTATION_H
-#include <QVector>
-#include <QString>
-#include <QQueue>
-#include <QTimer>
-#include <QObject>
-#include <QStringList>
+
 #include <QMap>
+#include <QObject>
+#include <QQueue>
+#include <QString>
+#include <QStringList>
+#include <QTimer>
+#include <QVector>
 
 #include <functional>
 
@@ -23,234 +24,80 @@ struct MidStationNotification {
     QString url;
 };
 
-class MidTrainQuery;
-
-// 中间站的「站票」查询：从起点到中途站逐站查余票，命中就发一条通知。
-//
-// 以前它通过 owner->query()->queryStationTicket() 让查票域替它发请求，查票域收
-// 到回包再回调它的 queryMidStationReply()，两个域因此互为回调。现在它自己持有
-// 传输层、自己发请求、自己处理回包，环就断了。
-class MidStation
-{
-public:
-    explicit MidStation();
-    ~MidStation();
-
-    int initStations(const QString &trainCode, const QVector<QString> &stations, const QString &mid);
-    QPair<QString, QString> nextStation()
-    {
-        if (pendingQueryStationQue.isEmpty()) {
-            return QPair<QString, QString>
-                (QPair<QString, QString>(QString(), QString()));
-        }
-
-        return QPair<QString, QString>
-            (pendingQueryStationQue.dequeue());
-    }
-    const QVector<QString> &stationsCode() const
-    {
-        return midStationVec;
-    }
-    QString midCode() const
-    {
-        return midStation;
-    }
-    int midCodePos() const
-    {
-        return this->midPos;
-    }
-    bool isEmpty() const
-    {
-        return pendingQueryStationQue.isEmpty();
-    }
-    void clear()
-    {
-        midStationVec.clear();
-        pendingQueryStationQue.clear();
-        trainCode.clear();
-    }
-
-private:
-
-    QVector<QString> midStationVec;
-    QQueue<QPair<QString, QString>> pendingQueryStationQue;
-    QString midStation;
-    int midPos = -1;
-    QString trainCode;
-};
-
-// 站票查询曾经靠 owner->query()->queryStationTicket() 让查票域代发请求，
-// 收包再由查票域回调回来，两个域互相回调。现在它继承 net::ProtocolClient，
-// 自己持有传输层/事件/日志，查询环因此断开。
-class MidStationQuery : public net::ProtocolClient
-{
-public:
-    MidStationQuery(MidTrainQuery *host, HttpTransport &http, NetMetrics &metrics,
-                    core::LogBus &log,
-                    std::function<void(const QString &, const QString &,
-                                       const QString &, const QString &)> publishNotification);
-    ~MidStationQuery();
-
-    int initStations(const QString &trainCode, const QVector<QString> &stations,
-                     const QString &midName, const QString &midCode,
-                     const QList<QString> &selectedSeatTypes, int passengerCount)
-    {
-        this->midName = midName;
-        currentTrainCode = trainCode;
-        this->selectedSeatTypes = selectedSeatTypes;
-        this->passengerCount = passengerCount;
-        return midStation.initStations(trainCode, stations, midCode);
-    }
-    int query();
-    int queryReply(const QVariantMap &data, MidStationNotification &notification);
-    void start()
-    {
-        pause = false;
-        query();
-    }
-    void stop()
-    {
-        pause = true;
-    }
-    bool isStart() const
-    {
-        return !pause;
-    }
-    bool isComplete() const
-    {
-        return complete;
-    }
-    bool isEmpty() const
-    {
-        return midStation.isEmpty();
-    }
-    void clear()
-    {
-        midStation.clear();
-        currentStation.first.clear();
-        currentStation.second.clear();
-        currentTrainCode.clear();
-        complete = false;
-    }
-
-private:
-    void queryStationTicketReply(QNetworkReply *reply);
-
-    MidTrainQuery *owner = nullptr;
-    std::function<void(const QString &, const QString &,
-                       const QString &, const QString &)> m_publishNotification;
-    MidStation midStation;
-    QPair<QString, QString> currentStation;
-    QString currentTrainCode;
-    QString midName;
-    QList<QString> selectedSeatTypes;
+// 一次中间站查询的输入。组合根把界面选择打包成这个值传给执行者，
+// 执行者不反过来认识界面或查票域。
+struct MidStationSelection {
+    QList<QString> trains;
+    QMap<QString, QString> trainNoMap;
+    QList<QString> seatTypes;
     int passengerCount = 0;
-    bool pause = false;
-    bool complete = false;
 };
 
+// 中间站（站票）查询的唯一执行者。
+//
+// 以前这里有三层包装：MidTrainQuery → MidStationQuery → MidStation，每层都带一份
+// init/start/stop/clear/isEmpty/complete/pause 与 selectedSeatTypes/passengerCount；
+// MidStationQuery 靠 MidTrainQuery* owner 反向指针拿 leftTicketUrl / frozenTrain，
+// 而 MidTrainQuery 又公开 session()/protocolState() 把共享状态的所有权暴露出去。
+//
+// 现在三层合成一个类：共享状态用引用显式注入，轮次数据只有一份，
+// 对外只有 start / stop / isComplete 三个方法。
 class MidTrainQuery : public QObject, public net::ProtocolClient
 {
     Q_OBJECT
 public:
+    using PublishNotification = std::function<void(const QString &, const QString &,
+                                                   const QString &, const QString &)>;
+
     MidTrainQuery(HttpTransport &http, NetMetrics &metrics, core::LogBus &log,
                   SessionData &session, net::QueryProtocolState &state,
-                  std::function<void(const QString &, const QString &,
-                                     const QString &, const QString &)> publishNotification);
-    ~MidTrainQuery();
-    int initTrain(const QList<QString> &selectedTrains,
-                  const QMap<QString, QString> &trainNoMap,
-                  const QList<QString> &selectedSeatTypes, int passengerCount);
-    int initStations(const QString &trainCode, const QVector<QString> &stations,
-                     const QString &midName, const QString &midCode)
-    {
-        return midStationQuery.initStations(trainCode, stations, midName, midCode,
-                                            selectedSeatTypes, passengerCount);
-    }
-    void queryTimeout()
-    {
-        if (midStationQuery.isComplete()) {
-            complete = true;
-            t.stop();
-            return;
-        }
-        if (!midStationQuery.isEmpty()) {
-            midStationQuery.query();
-            return;
-        }
+                  PublishNotification publishNotification);
+    ~MidTrainQuery() override;
 
-        if (pendingTrain.isEmpty()) {
-            complete = true;
-            t.stop();
-            return;
-        }
-        complete = false;
-        currentTrain = pendingTrain.dequeue();
-        query(currentTrain);
-    }
-    int query(QStringList trainInfo);
-    int queryReply(const QVariantMap &data);
-    int queryMidStationReply(const QVariantMap &data, MidStationNotification &notification)
-    {
-        return midStationQuery.queryReply(data, notification);
-    }
-    void start()
-    {
-        pause = false;
-        t.start();
-    }
-    void stop()
-    {
-        pause = true;
-        t.stop();
-    }
-    bool isStart() const
-    {
-        return !pause;
-    }
-    bool isComplete() const
-    {
-        return complete;
-    }
-    bool isEmpty() const
-    {
-        if (!pendingTrain.isEmpty()) {
-            return false;
-        }
-        return midStationQuery.isEmpty();
-    }
-    void clear()
-    {
-        midStationQuery.clear();
-        pendingTrain.clear();
-        currentTrain.clear();
-        trainNoMap.clear();
-        selectedSeatTypes.clear();
-        passengerCount = 0;
-        complete = false;
-    }
-    void setInterval(int v)
-    {
-        t.setInterval(v);
-    }
-
-    SessionData &session() const { return m_session; }
-    net::QueryProtocolState &protocolState() const { return m_state; }
+    // 配置并启动：旧版的 clear() / initTrain() / start() 三步收进一次调用，
+    // 调用方不再需要判断「上一轮有没有残留」。
+    void start(const MidStationSelection &selection);
+    void stop();
+    bool isComplete() const { return m_complete; }
 
 private:
+    void queryTimeout();
+    int queryTrain(const QStringList &trainInfo);
     void queryTrainStopStationReply(QNetworkReply *reply);
+    int onStopStationReply(const QVariantMap &data);
+
+    int initStations(const QString &trainCode, const QVector<QString> &stations,
+                     const QString &midName, const QString &midCode);
+    void queryStationTicket();
+    void queryStationTicketReply(QNetworkReply *reply);
+    int onStationTicketReply(const QVariantMap &data, MidStationNotification &notification);
+
+    // 一轮开始的整体替换：车次队列、车站队列与完成标记一起归零。
+    void reset();
 
     SessionData &m_session;
     net::QueryProtocolState &m_state;
-    MidStationQuery midStationQuery;
-    QQueue<QStringList> pendingTrain;
-    QStringList currentTrain;
-    QMap<QString, QString> trainNoMap;
-    QList<QString> selectedSeatTypes;
-    int passengerCount = 0;
-    bool pause = false;
-    bool complete = false;
-    QTimer t;
+    PublishNotification m_publishNotification;
+
+    // 车次层
+    QQueue<QStringList> m_pendingTrains;
+    QStringList m_currentTrain;
+    QMap<QString, QString> m_trainNoMap;
+    QList<QString> m_seatTypes;
+    int m_passengerCount = 0;
+
+    // 车站层（原 MidStation 的全部状态）
+    QVector<QString> m_stations;
+    QQueue<QPair<QString, QString>> m_pendingStations;
+    QString m_midStation;
+    QString m_midName;
+    int m_midPos = -1;
+    QString m_currentTrainCode;
+    QPair<QString, QString> m_currentStation;
+
+    bool m_pause = false;
+    bool m_complete = false;
+    QTimer m_timer;
 };
 
 #endif // MIDSTATION_H

@@ -36,6 +36,10 @@ SOURCES += \
     ../../lib/base64/src/base64.cpp \
     ../../lib/sm4/src/sm4.cpp \
     transport/httptransport.cpp \
+    transport/referer_policy.cpp \
+    transport/rtt_tracker.cpp \
+    transport/redirect_replayer.cpp \
+    transport/reply_classifier.cpp \
     common/netmetrics.cpp \
     transport/networkexecutor.cpp \
     networkstack.cpp \
@@ -48,13 +52,22 @@ SOURCES += \
     login/loginclient.cpp \
     pay/payclient.cpp \
     query/queryticket.cpp \
-    orderflow/orderflowimpl.cpp \
-    orderflow/orderflow_requests.cpp \
-    orderflow/orderflow_replies.cpp \
-    orderflow/orderflow_notify.cpp
+    orderflow/flowcontroller.cpp \
+    orderflow/orderflowcontroller.cpp \
+    orderflow/orderflowcontroller_requests.cpp \
+    orderflow/orderflowcontroller_replies.cpp \
+    orderflow/candidateflowcontroller.cpp \
+    orderflow/candidateflowcontroller_requests.cpp \
+    orderflow/candidateflowcontroller_replies.cpp \
+    orderflow/orderflowimpl.cpp
 
 HEADERS += \
     ../../include/net/transport/httptransport.h \
+    ../../include/net/transport/http_request.h \
+    ../../include/net/transport/referer_policy.h \
+    ../../include/net/transport/rtt_tracker.h \
+    ../../include/net/transport/redirect_replayer.h \
+    ../../include/net/transport/reply_classifier.h \
     ../../include/net/common/querytype.h \
     ../../include/net/common/endpoints.h \
     ../../include/net/common/nettypes.h \
@@ -76,6 +89,9 @@ HEADERS += \
     ../../include/net/query/midstation.h \
     ../../include/net/query/queryticket.h \
     ../../include/net/contracts/iorderflowservice.h \
+    ../../include/net/orderflow/flowcontroller.h \
+    ../../include/net/orderflow/orderflowcontroller.h \
+    ../../include/net/orderflow/candidateflowcontroller.h \
     ../../include/net/orderflow/orderflowimpl.h
 
 include(../../common.pri)

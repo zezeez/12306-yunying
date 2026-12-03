@@ -18,7 +18,7 @@ class ISupportService;
 class LoginClient;
 class MidTrainQuery;
 class NetMetrics;
-class OrderFlowImpl;
+class OrderFlowService;
 class PayClient;
 class QueryTicket;
 class SessionData;
@@ -90,7 +90,7 @@ private:
     std::unique_ptr<SupportClient> m_support;
     std::unique_ptr<PayClient> m_pay;
     std::unique_ptr<LoginClient> m_login;
-    std::unique_ptr<OrderFlowImpl> m_orderFlow;
+    std::unique_ptr<OrderFlowService> m_orderFlow;
     std::unique_ptr<MidTrainQuery> m_midTrain;
     bool m_shutdown = false;
 };

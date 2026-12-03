@@ -52,6 +52,8 @@ HEADERS += \
     ../../include/core/log/log_bus.h \
     ../../include/core/orderflow/orderflow.h \
     ../../include/core/orderflow/flow_context.h \
+    ../../include/core/orderflow/flow_machine.h \
+    ../../include/core/orderflow/round_state.h \
     ../../include/core/orderflow/candidate_reply.h \
     ../../include/core/orderflow/flow_epoch.h \
     ../../include/core/orderflow/flow_strategy.h \

@@ -21,9 +21,11 @@ ALLOWED = frozenset({
     "app/main.cpp",
     "net/support/supportclient_update.cpp",
     "net/support/supportclient_misc.cpp",
-    "net/orderflow/orderflow_requests.cpp",
-    "net/orderflow/orderflow_replies.cpp",
-    "net/orderflow/orderflow_notify.cpp",
+    # 一个控制器按职责拆成多个 .cpp：订单与候补各一份「发请求」与「收回包」。
+    "net/orderflow/orderflowcontroller_requests.cpp",
+    "net/orderflow/orderflowcontroller_replies.cpp",
+    "net/orderflow/candidateflowcontroller_requests.cpp",
+    "net/orderflow/candidateflowcontroller_replies.cpp",
 })
 
 

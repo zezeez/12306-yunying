@@ -15,6 +15,8 @@
 #include <QTemporaryFile>
 #include "net/transport/httptransport.h"
 
+using net::http::HttpRequest;
+
 using namespace core::orderflow;
 
 PayClient::PayClient(HttpTransport &http, NetMetrics &metrics, core::LogBus &log,
@@ -37,7 +39,7 @@ void PayClient::getMyPublicIp()
     QList<std::pair<QString, QString>> headers;
 
     headers.append(std::pair<QString, QString>(_("upgrade-insecure-"), _("1")));
-    http().anyGet(url, [this](QNetworkReply *reply_) { getMyPublicIpReply(reply_); }, headers);
+    http().send(HttpRequest::anonymousGet(url, headers), [this](QNetworkReply *reply_) { getMyPublicIpReply(reply_); });
 }
 
 void PayClient::getMyPublicIpReply(QNetworkReply *reply)
@@ -65,7 +67,7 @@ void PayClient::queryNoCompleteOrder()
 
     param.put(_("_json_att"), QLatin1String(""));
 
-    http().post(url, param, [this](QNetworkReply *reply_) { queryNoCompleteOrderReply(reply_); });
+    http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { queryNoCompleteOrderReply(reply_); });
     logMessage(_("正在查询待支付订单..."));
 }
 
@@ -113,7 +115,7 @@ void PayClient::payNoCompleteOrder(const QString &sequenceNo, const QString &arr
         return;
     }
     logMessage(_("正在支付订单号为%1的订单...").arg(sequenceNo));
-    http().post(url, param, [this](QNetworkReply *reply_) { payNoCompleteOrderReply(reply_); });
+    http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { payNoCompleteOrderReply(reply_); });
 }
 
 void PayClient::payNoCompleteOrderReply(QNetworkReply *reply)
@@ -150,7 +152,7 @@ void PayClient::payOrderInit()
     param.put(_("_json_att"), QLatin1String(""));
     param.put(_("REPEAT_SUBMIT_TOKEN"), m_submitToken);
 
-    http().post(url, param, [this](QNetworkReply *reply_) { payOrderInitReply(reply_); });
+    http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { payOrderInitReply(reply_); });
 }
 
 void PayClient::payOrderInitReply(QNetworkReply *reply)
@@ -190,7 +192,7 @@ void PayClient::payCheckNew()
     param.put(_("ins_id"), QLatin1String(""));
     param.put(_("_json_att"), QLatin1String(""));
 
-    http().post(url, param, [this](QNetworkReply *reply_) { payCheckNewReply(reply_); });
+    http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { payCheckNewReply(reply_); });
     logMessage(_("正在主动唤起支付..."));
 }
 
@@ -231,7 +233,7 @@ void PayClient::payGateway()
 
     qDebug() << __FUNCTION__ << _("请求参数：") << param.keys();
 
-    http().anyPost(QUrl(epayUrl), param, [this](QNetworkReply *reply_) { payGatewayReply(reply_); });
+    http().send(HttpRequest::anonymousPost(QUrl(epayUrl), param), [this](QNetworkReply *reply_) { payGatewayReply(reply_); });
 }
 
 void PayClient::payGatewayReply(QNetworkReply *reply)
@@ -314,7 +316,7 @@ void PayClient::payWebBusiness()
     param.put(_("businessType"), _("1"));
     qDebug() << __FUNCTION__;
 
-    http().anyPost(url, param, [this](QNetworkReply *reply_) { payWebBusinessReply(reply_); });
+    http().send(HttpRequest::anonymousPost(url, param), [this](QNetworkReply *reply_) { payWebBusinessReply(reply_); });
     //qDebug() << param.get();
 }
 
@@ -364,7 +366,7 @@ void PayClient::handlePayError()
 void PayClient::cqueryQueue()
 {
     ReqParam param;
-    http().post(QUrl(_(CQUERYQUEUE)), param, [this](QNetworkReply *reply_) { cqueryQueueReply(reply_); });
+    http().send(HttpRequest::post(QUrl(_(CQUERYQUEUE)), param), [this](QNetworkReply *reply_) { cqueryQueueReply(reply_); });
     logMessage(_("正在查询待支付候补订单..."));
 }
 
@@ -407,7 +409,7 @@ void PayClient::cpayNoCompleteOrder(const QString &reserveNo)
         return;
     }
     param.put(_("reserve_no"), reserveNo);
-    http().post(url, param, [this](QNetworkReply *reply_) { cpayNoCompleteOrderReply(reply_); });
+    http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { cpayNoCompleteOrderReply(reply_); });
 }
 
 void PayClient::cpayNoCompleteOrderReply(QNetworkReply *reply)
@@ -437,7 +439,7 @@ void PayClient::cpayOrderInit()
 {
     QUrl url(_(CPAYORDERINIT));
     ReqParam param;
-    http().post(url, param, [this](QNetworkReply *reply_) { cpayOrderInitReply(reply_); });
+    http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { cpayOrderInitReply(reply_); });
 }
 
 void PayClient::cpayOrderInitReply(QNetworkReply *reply)
@@ -455,7 +457,7 @@ void PayClient::cpayCheck()
 {
     QUrl url(_(CPAYCHECK));
     ReqParam param;
-    http().post(url, param, [this](QNetworkReply *reply_) { cpayCheckReply(reply_); });
+    http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { cpayCheckReply(reply_); });
     logMessage(_("正在主动唤起支付..."));
 }
 

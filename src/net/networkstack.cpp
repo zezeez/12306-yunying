@@ -32,7 +32,7 @@ NetworkStack::NetworkStack(core::LogBus &logBus, QObject *parent)
     , m_logBus(logBus)
 {
     // 构造顺序即依赖顺序：状态 → 指标 → 传输 → 查票 → 支撑 → 支付 → 登录 → 订单流。
-    // OrderFlowImpl 依赖 login/query/pay 三个接口，所以必须最后建。
+    // 订单流门面依赖 login/query/pay 三个接口，所以必须最后建。
     m_executor.reset(new NetworkExecutor(this));
     // 跨线程投递前的准备由组合根装配：界面线程发命令时按版本把活配置发布成只读快照。
     // 调度器只认一个 std::function，不认识 AppConfig；钩子只在调用方（界面）线程执行，
@@ -67,8 +67,8 @@ NetworkStack::NetworkStack(core::LogBus &logBus, QObject *parent)
     m_support.reset(new SupportClient(*m_http, *m_metrics, m_logBus, *m_session));
     m_pay.reset(new PayClient(*m_http, *m_metrics, m_logBus, *m_tempFiles));
     m_login.reset(new LoginClient(*m_http, *m_metrics, m_logBus, *m_session, *m_state));
-    m_orderFlow.reset(new OrderFlowImpl(*m_http, *m_metrics, m_logBus, *m_session, *m_state,
-                                        *m_login, *m_query, *m_pay));
+    m_orderFlow.reset(new OrderFlowService(*m_http, *m_metrics, m_logBus, *m_session, *m_state,
+                                           *m_login, *m_query, *m_pay));
     m_midTrain.reset(new MidTrainQuery(
         *m_http, *m_metrics, m_logBus, *m_session, *m_state,
         [this](const QString &title, const QString &message,
@@ -160,11 +160,13 @@ void NetworkStack::restartMidStationQuery(const QList<QString> &selectedTrainLis
     if (!m_midTrain) {
         return;
     }
-    if (!m_midTrain->isEmpty()) {
-        m_midTrain->clear();
-    }
-    m_midTrain->initTrain(selectedTrainList, trainNoMap, selectedSeatType, passengerCount);
-    m_midTrain->start();
+    MidStationSelection selection;
+    selection.trains = selectedTrainList;
+    selection.trainNoMap = trainNoMap;
+    selection.seatTypes = selectedSeatType;
+    selection.passengerCount = passengerCount;
+    // 配置、清上一轮、启动收进一次调用；调用方不再需要判断残留。
+    m_midTrain->start(selection);
 }
 
 void NetworkStack::shutdown()

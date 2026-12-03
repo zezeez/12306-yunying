@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-"""把「订单/候补两条流程各一份策略对象」这条边界固定下来。
+"""把「订单/候补两条流程各一份控制器与策略对象」这条边界固定下来。
 
 评审第 16 条（已知 3.3）：两条流程曾靠布尔参数分流，epoch、清理、重试预算与
 计时器在 OrderFlowImpl 里各写两遍；net 回调还用 isOrderFlow(State) 硬编码
 期望状态，候补入口另有一份手写的状态白名单。修复后：
 
+  * 订单与候补拆成 OrderFlowController / CandidateFlowController 两个控制器，
+    共用 FlowController 底座（协议三件套 + 兄弟域依赖 + 失败分流）；
+  * 门面 OrderFlowService 只做命令分派与事实事件转译，不再持有任何一轮的状态；
   * 每条流程一个 core::orderflow::FlowStrategy（代次/重试/状态校验/回包包装）；
   * 每条流程一个 FlowEpoch，不再有 FlowEpochs 双槽容器；
   * 期望状态由回包函数声明、由策略对象读取状态机比对；
@@ -181,10 +184,29 @@ def main() -> int:
     if not selftest():
         return 1
 
-    header = (root / "include/net/orderflow/orderflowimpl.h").read_text(encoding="utf-8")
-    for member in ("FlowStrategy m_orderStrategy", "FlowStrategy m_candidateStrategy"):
+    header = (root / "include/net/orderflow/orderflowcontroller.h").read_text(encoding="utf-8")
+    for member in ("FlowStrategy m_strategy", "core::orderflow::OrderFlow m_flow",
+                   "core::orderflow::OrderContext m_context"):
         if member not in header:
-            print(f"FAIL: orderflowimpl.h must declare '{member}'")
+            print(f"FAIL: orderflowcontroller.h must declare '{member}'")
+            return 1
+
+    candidate_header = (root / "include/net/orderflow/candidateflowcontroller.h").read_text(encoding="utf-8")
+    for member in ("FlowStrategy m_strategy", "core::orderflow::CandidateFlow m_flow",
+                   "core::orderflow::CandidateContext m_context"):
+        if member not in candidate_header:
+            print(f"FAIL: candidateflowcontroller.h must declare '{member}'")
+            return 1
+
+    # 门面不得再持有两条流程的状态机/上下文/轮次暂存：
+    # 订单与候补已经拆成两个控制器，门面只做命令分派与事实事件转译。
+    facade = (root / "include/net/orderflow/orderflowimpl.h").read_text(encoding="utf-8")
+    for forbidden in ("OrderFlow orderFlow", "CandidateFlow candidateFlow",
+                      "FlowContext orderContext", "FlowContext candidateContext",
+                      "OrderRoundState", "CandidateRoundState"):
+        if forbidden in facade:
+            print(f"FAIL: orderflowimpl.h must not own '{forbidden}' "
+                  f"(per-flow state belongs to its own controller)")
             return 1
 
     violations: list[tuple[str, int, str, str]] = []

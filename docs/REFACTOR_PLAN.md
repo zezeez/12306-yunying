@@ -34,7 +34,7 @@
 - [ ] 3.1 `DispatchResult` 拆分：`ActionFailedTerminated` / `ActionFailedNoTerminalEdge`（含 from/to/terminalRan）
 - [ ] 3.2 动作注册键改为 `(event, from)`，`setAction` 校验事件存在；补"遍历所有非终态转移都有动作"的测试
 - [x] 3.3 删除 net 回调里的 `isOrderFlow(...)` 硬编码与候补入口白名单，改由状态机判定（第二十八批）
-- [ ] 3.4 `FlowContext` 承载全部跨状态数据（选座/排队/回包/冻结快照），删除 `OrderFlowImpl` 的隐式成员与未使用的 `sessionId/token/kToken`
+- [x] 3.4 `FlowContext` 承载全部跨状态数据（选座/排队/回包/冻结快照），删除 `OrderFlowImpl` 的隐式成员与未使用的 `sessionId/token/kToken`（第三十五批：`OrderRoundState`/`CandidateRoundState` 承载轮次暂存，`FlowContext::sessionId/token` 与 `flowkeys::kToken` 确认为死代码后删除）
 - [ ] 3.5 流程 generation/epoch：停止即作废在途回包；中间站/周期查询单飞
 - [ ] 3.6 `SubmitTicketDraft` 与 `SubmitTicketInfo` 合并为组合关系，每轮 Begin 整体替换
 
@@ -74,6 +74,10 @@
 - [x] 6.11 `main.cpp` 不再「在以 `netContext` 为接收者的回调里 `delete netContext`」：
       改接 `QThread::finished → QObject::deleteLater`，统一为「停线程后再销毁」，
       `check_layers.py` 加护栏禁止该模式回流（见第三十四批）
+- [x] 6.12 `MidTrainQuery → MidStationQuery → MidStation` 三层合成一个类；删 owner 反向指针，
+      `QueryProtocolState&` 构造注入；对外只剩 `start/stop/isComplete`（第三十六批）
+- [x] 6.13 `HttpTransport` 的 9 个请求重载收敛为 `HttpRequest` 值类型 + `send()` 单入口；
+      重定向 / Referer / RTT / 响应分类拆成四个策略对象（第三十六批）
 
 ## 批次 7 安全（安全 P0 1–3）
 
