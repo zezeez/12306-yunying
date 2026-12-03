@@ -4,27 +4,24 @@
 #include "core/domain/literals.h"
 #include "net/iloginservice.h"
 #include "net/networkexecutor.h"
-#include "net/netevents.h"
 #include "net/iloginservice.h"
-#include "net/netevents.h"
 
 #include <QMessageBox>
 
 namespace app {
 
-SessionFlow::SessionFlow(net::NetworkExecutor *executor, NetEvents *events, ILoginService *login, ConfigData *config, QWidget *dialogParent, QObject *parent)
+SessionFlow::SessionFlow(net::NetworkExecutor *executor, ILoginService *login, ConfigData *config, QWidget *dialogParent, QObject *parent)
     : QObject(parent)
     , m_executor(executor)
-    , m_events(events)
     , m_login(login)
     , m_dialogParent(dialogParent)
 {
-    m_dialog = new LoginDialog(m_executor, m_events, m_login, config, dialogParent);
-    m_dialog->wireNetEvents();
+    m_dialog = new LoginDialog(m_executor, m_login, config, dialogParent);
+    m_dialog->wireServiceEvents();
 
     connect(m_login, &ILoginService::loginSucceeded,
             this, &SessionFlow::onLoginSucceeded, Qt::QueuedConnection);
-    connect(m_events, &NetEvents::loginExpired,
+    connect(m_login, &ILoginService::loginStateLost,
             this, &SessionFlow::onLoginExpired, Qt::QueuedConnection);
     connect(m_login, &ILoginService::logoutSucceeded,
             this, &SessionFlow::onLogoutSucceeded, Qt::QueuedConnection);

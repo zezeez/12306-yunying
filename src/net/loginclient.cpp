@@ -22,10 +22,10 @@ namespace {
 constexpr int kMaxQrCodeRetries = 3;
 }
 
-LoginClient::LoginClient(HttpTransport &http, NetEvents &events, core::LogBus &log,
+LoginClient::LoginClient(HttpTransport &http, NetMetrics &metrics, core::LogBus &log,
                          SessionData &session, net::QueryProtocolState &state)
     : ILoginService()
-    , net::ProtocolClient(http, events, log)
+    , net::ProtocolClient(http, metrics, log)
     , m_session(session)
     , m_state(state)
 {
@@ -204,7 +204,7 @@ void LoginClient::isUamLoginReply(QNetworkReply *reply)
     if (result_code == 0) {
         passportUamtk();
     } else {
-        events().loginExpired();
+        emit loginStateLost();
         m_keepLoginTimer.stop();
         LoginConf &lconf = LoginConf::instance();
         if (lconf.isSweepLogin) {
@@ -264,11 +264,11 @@ void LoginClient::loginForUamReply(QNetworkReply *reply)
     case 97:
         break;
     case 101:
-        events().messageBoxRequested(WarningMessage, _("Warning"), message);
+        emit loginMessage(message);
         break;
     default:
         message = response[_("result_message")].toString();
-        events().messageBoxRequested(WarningMessage, _("Warning"), message);
+        emit loginMessage(message);
         break;
     }
     if (message.startsWith(_("用户名或密码错误"))) {
@@ -310,11 +310,11 @@ void LoginClient::loginForLocationPasscodeReply(QNetworkReply *reply)
     if (loginCheck == "Y") {
         emit mainWindowShowRequested();
     } else if (!messages.isEmpty()) {
-        events().messageBoxRequested(WarningMessage, _("Warning"), messages[0]);
+        emit loginMessage(messages[0]);
     } else {
         QString msg = data[_("message")].toString();
         if (!msg.isEmpty()) {
-            events().messageBoxRequested(WarningMessage, _("Warning"), msg);
+            emit loginMessage(msg);
         }
     }
 }
@@ -332,7 +332,6 @@ void LoginClient::keepLogin()
 
 void LoginClient::loginSuccess()
 {
-    //events().statusMessageRequested(_("当前用户：%1").arg(AppConfig::instance().snapshot()->getUserLoginInfo().account));
     emit loginSucceeded();
     initMy12306Api();
     if (!m_keepLoginTimer.isActive()) {
@@ -478,7 +477,7 @@ void LoginClient::passportUamtkReply(QNetworkReply *reply)
             m_session.setApptk(apptk);
         passportUamtkClient(apptk);
     }  else if (!message.isEmpty()) {
-        events().messageBoxRequested(WarningMessage, _("Warning"), message);
+        emit loginMessage(message);
     }
 }
 
@@ -508,7 +507,7 @@ void LoginClient::passportUamtkClientReply(QNetworkReply *reply)
         //loginSuccess();
         getLoginConf();
     }  else if (!message.isEmpty()) {
-        events().messageBoxRequested(WarningMessage, _("Warning"), message);
+        emit loginMessage(message);
     }
 }
 

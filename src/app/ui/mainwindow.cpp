@@ -24,19 +24,15 @@
 #include "core/data/appconfig.h"
 #include "core/data/sessiondata.h"
 #include "app/ui/widget/completeedit.h"
+#include "app/ui/appcontroller.h"
+#include "app/ui/notificationservice.h"
 #include "net/networkexecutor.h"
-#include "net/netevents.h"
+#include "net/netmetrics.h"
 #include "core/log/log_bus.h"
 #include "net/isupportservice.h"
 #include "net/iloginservice.h"
 #include "net/ipayservice.h"
 #include "net/iqueryservice.h"
-#include "net/orderflow/iorderflowservice.h"
-#include "net/ipayservice.h"
-#include "net/iqueryservice.h"
-#include "net/netevents.h"
-#include "net/iloginservice.h"
-#include "net/isupportservice.h"
 #include "net/orderflow/iorderflowservice.h"
 #include "app/ui/dialog/logindialog.h"
 #include "core/protocol/traininfoparser.h"
@@ -85,14 +81,14 @@
 using namespace Qt;
 
 
-MainWindow::MainWindow(net::NetworkExecutor *executor, NetEvents *events, core::LogBus *logBus,
+MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core::LogBus *logBus,
                        ISupportService *support, ILoginService *login, IPayService *pay,
                        IQueryService *query, IOrderFlowService *orderFlow, ConfigData *config,
                        QWidget *parent)
     : QMainWindow(parent)
     , ui(new Ui::MainWindow)
     , m_executor(executor)
-    , m_events(events)
+    , m_metrics(metrics)
     , m_logBus(logBus)
     , m_supportService(support)
     , m_loginService(login)
@@ -187,7 +183,7 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetEvents *events, core::
 
     m_update = new app::UpdateFlow(m_executor, m_supportService, this, this);
     // 登录态与登录页切换：网络信号、二维码/账密页、登录/注销后的界面切换都在这里。
-    m_session = new app::SessionFlow(m_executor, m_events, m_loginService, m_config, this, this);
+    m_session = new app::SessionFlow(m_executor, m_loginService, m_config, this, this);
     m_session->setGrabActiveChecker([this]() { return m_grab != nullptr && m_grab->isGrabbing(); });
     connect(m_session, &app::SessionFlow::loginStateChanged, this, [this](bool isLogin) {
         m_statusPanel->setLoginState(isLogin);
@@ -241,6 +237,17 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetEvents *events, core::
     connect(m_grab, &app::GrabController::progressStepRequested,
             m_statusPanel, &StatusBarPanel::advanceProgress);
 
+    // 通知投递不挂在对话框上；AppController 把网络事实翻译成上述幂等动作。
+    m_notifications = new app::NotificationService(
+        m_executor, m_supportService, m_config, m_logBus, this);
+    connect(m_supportService, &ISupportService::wxNotifyReplyReceived,
+            m_notifications, &app::NotificationService::onWxNotifyReply, Qt::QueuedConnection);
+    connect(m_supportService, &ISupportService::wxNotifyStatusReceived,
+            m_notifications, &app::NotificationService::onWxNotifyStatus, Qt::QueuedConnection);
+    m_appController = new app::AppController(
+        m_loginService, m_queryService, m_orderFlow, m_supportService,
+        m_grab, m_music, m_notifications, m_config, this);
+
     widget->setLayout(vLayout);
     setCentralWidget(widget);
 
@@ -250,7 +257,7 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetEvents *events, core::
 
     statusBar()->showMessage(QStringLiteral("准备就绪"));
     resize(QSize(1200, 800));
-    connectNetEvents();
+    connectServiceEvents();
     connectDialogSignals();
 }
 
@@ -270,23 +277,24 @@ void MainWindow::setUp()
     selltimeDialog->setQueryText((*m_config).userConfig.staFromName);
 }
 
-void MainWindow::connectNetEvents()
+void MainWindow::connectServiceEvents()
 {
     // 各组件自己的网络信号各自接线，主窗口只保留跨组件编排所需的连接。
     m_logDock->wireLogBus(m_logBus);
-    selltimeDialog->wireNetEvents();
-    settingDialog->wireNetEvents();
-    connect(m_events, &NetEvents::statisticsUpdated, this, [this](const QVector<int> &values) {
+    selltimeDialog->wireServiceEvents();
+    settingDialog->wireServiceEvents();
+    connect(m_metrics, &NetMetrics::statisticsUpdated, this, [this](const QVector<int> &values) {
         QVector<int> copy = values;
         statChart->update(copy);
     }, Qt::QueuedConnection);
-    connect(m_events, &NetEvents::delayUpdated,
+    connect(m_metrics, &NetMetrics::delayUpdated,
             delayChart, &LineChartView::update, Qt::QueuedConnection);
-    connect(m_events, &NetEvents::networkQualityUpdated,
+    connect(m_metrics, &NetMetrics::networkQualityUpdated,
             this, &MainWindow::updateNetQualityStatus, Qt::QueuedConnection);
-    connect(m_events, &NetEvents::statusMessageRequested,
-            this, &MainWindow::showStatusBarMessage, Qt::QueuedConnection);
-    connect(m_events, &NetEvents::stationNamesReceived, this, [this](const QByteArray &data) {
+    connect(m_queryService, &IQueryService::infoMessage, this, [this](const QString &message) {
+        QMessageBox::information(this, tr("温馨提示"), message, QMessageBox::Ok);
+    }, Qt::QueuedConnection);
+    connect(m_supportService, &ISupportService::stationNamesReceived, this, [this](const QByteArray &data) {
         if (!hasStationNameCompleter()) {
             setStationNameCompleter(data);
         }
@@ -295,7 +303,7 @@ void MainWindow::connectNetEvents()
             &app::QueryPresenter::onTicketData, Qt::QueuedConnection);
     connect(m_queryService, &IQueryService::stopStationDataReceived,
             m_stopStations, &app::StopStationFlow::show, Qt::QueuedConnection);
-    connect(m_events, &NetEvents::frozenTrainChanged, this,
+    connect(m_queryService, &IQueryService::frozenTrainChanged, this,
             [this](const QString &trainDesc, bool frozen) {
                 if (frozen) {
                     m_frozenTrains.insert(trainDesc);
@@ -316,10 +324,6 @@ void MainWindow::connectNetEvents()
             m_selection->passengerDialog()->addUnSelectedPassenger(passenger);
         }
     }, Qt::QueuedConnection);
-    connect(m_events, &NetEvents::grabToggleRequested,
-            m_grab, &app::GrabController::toggle, Qt::QueuedConnection);
-    connect(m_events, &NetEvents::musicToggleRequested,
-            m_music, &app::MusicController::toggle, Qt::QueuedConnection);
     connect(m_payService, &IPayService::paymentPageOpenRequested, this, [this](const QUrl &url) {
         if (QDesktopServices::openUrl(url)) {
             formatOutput(_("已在浏览器中打开支付页面，请在浏览器中完成支付"));
@@ -327,10 +331,12 @@ void MainWindow::connectNetEvents()
             formatOutput(_("打开支付页面失败，请前往12306网站或12306手机APP完成支付"));
         }
     }, Qt::QueuedConnection);
-    connect(m_events, &NetEvents::midStationNotificationRequested,
+    connect(m_supportService, &ISupportService::midStationNotificationRequested,
             notifyMng, &NotifyManager::notify, Qt::QueuedConnection);
     connect(m_supportService, &ISupportService::updateInfoReceived,
             m_update, &app::UpdateFlow::showUpdateInfo, Qt::QueuedConnection);
+    connect(m_appController, &app::AppController::closeCandidateViewRequested,
+            settingDialog, &SettingDialog::closeCandidate, Qt::QueuedConnection);
 }
 
 void MainWindow::updateLatencyChart(int d)
@@ -360,7 +366,7 @@ void MainWindow::createDockWidget()
     rightLayout->addWidget(pb);
     rightLayout->addWidget(m_statusPanel->loginButton());
 
-    settingDialog = new SettingDialog(m_executor, m_events, m_logBus, m_supportService, m_config, this);
+    settingDialog = new SettingDialog(m_executor, m_notifications, m_logBus, m_supportService, m_config, this);
     settingDialog->setUp();
     pb = new QPushButton(tr("设置"));
     connect(pb, &QPushButton::clicked, settingDialog, &SettingDialog::show);

@@ -82,7 +82,7 @@ UI_NET_ALLOWED = frozenset({
     # 线程调度器：界面只用到 post()/markShutdown()，它是"界面 → 网络"的唯一通道，
     # 必须允许界面包含。
     "net/networkexecutor.h",
-    "net/netevents.h",
+    "net/netmetrics.h",
     "net/orderflow/iorderflowservice.h",
     "net/isupportservice.h",
     "net/ipayservice.h",

@@ -82,9 +82,9 @@ int main(int argc, char *argv[])
     QMetaObject::invokeMethod(netContext, [&stack, &logBus]() { stack = new net::NetworkStack(logBus); },
                               Qt::BlockingQueuedConnection);
 
-    // 界面只拿「投递命令 + 事件总线 + 日志总线 + 五个域接口」，不再有一个能构造整个
+    // 界面只拿「投递命令 + 指标快照 + 日志总线 + 五个域接口」，不再有一个能构造整个
     // 网络栈的门面对象；组合根（NetworkStack）只存在于网络线程里。
-    MainWindow *mainWindow = new MainWindow(stack->executor(), stack->events(), stack->logBus(),
+    MainWindow *mainWindow = new MainWindow(stack->executor(), stack->metrics(), stack->logBus(),
                                             stack->support(), stack->login(), stack->pay(),
                                             stack->query(), stack->orderFlowService(),
                                             &AppConfig::instance().data());

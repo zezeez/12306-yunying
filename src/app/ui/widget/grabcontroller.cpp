@@ -101,6 +101,22 @@ void GrabController::toggle()
     prepareGrabTicket(m_grabbing);
 }
 
+void GrabController::stopGrab()
+{
+    if (!m_grabbing) {
+        return;
+    }
+    m_grabbing = false;
+    prepareGrabTicket(false);
+}
+
+void GrabController::startGrab()
+{
+    if (!m_grabbing) {
+        toggle();
+    }
+}
+
 void GrabController::prepareGrabTicket(bool status)
 {
     if (status) {

@@ -24,21 +24,19 @@
 #include <QTimer>
 #include <QFileDialog>
 #include <QJsonDocument>
+#include "app/ui/notificationservice.h"
 #include "net/networkexecutor.h"
-#include "net/netevents.h"
 #include "core/log/log_bus.h"
 #include "net/isupportservice.h"
-#include "net/isupportservice.h"
-#include "net/netevents.h"
 #include "12306.h"
 #include "app/ui/widget/completeedit.h"
 #include "app/ui/widget/customlabel.h"
 
 
-SettingDialog::SettingDialog(net::NetworkExecutor *executor, NetEvents *events, core::LogBus *logBus, ISupportService *support, ConfigData *config, QWidget *parent)
+SettingDialog::SettingDialog(net::NetworkExecutor *executor, app::NotificationService *notifications, core::LogBus *logBus, ISupportService *support, ConfigData *config, QWidget *parent)
     : QDialog(parent)
     , m_executor(executor)
-    , m_events(events)
+    , m_notifications(notifications)
     , m_logBus(logBus)
     , m_support(support)
     , m_config(config)
@@ -855,119 +853,9 @@ void SettingDialog::log(const QString &message)
     }
 }
 
-void SettingDialog::sendMailWork(const QString &mailMsg)
-{
-    ConfigData *configData = m_config;
-    if (!smtpEmail) {
-        // 挂到对话框父树：正常完成走回调即时回收，对话框先销毁时由父树兜底，
-        // 不再出现"连接断开、对象却继续存活"的泄漏。
-        smtpEmail = new SimpleSmtpEmail(this);
-        smtpEmail->setHost(configData->notifySetting.emailNotify.emailServer);
-        smtpEmail->setPort(configData->notifySetting.emailNotify.emailPort);
-        smtpEmail->setSsl(configData->notifySetting.emailNotify.enableSsl);
-        connect(smtpEmail, &SmtpEmail::mailStateNotify, this, [this] (enum MAILSTATE state, QString error, QString errorDetail) {
-            if (state == EMAILSUCCESS) {
-                emailTestMsgLa->setText(_("邮件通知发送成功"));
-                log(_("邮件通知发送成功"));
-            } else {
-                emailTestMsgLa->setText(_("邮件通知发送失败，错误详情%1").arg(error));
-                if (!errorDetail.isEmpty()) {
-                    log(errorDetail);
-                }
-            }
-
-            if (emailTestTimer) {
-                emailTestTimer->stop();
-                emailTestTimer->deleteLater();
-                emailTestTimer = nullptr;
-            }
-            smtpEmail->deleteLater();
-            smtpEmail = nullptr;
-        });
-    }
-    if (!emailTestTimer) {
-        emailTestTimer = new QTimer(this);
-        emailTestTimer->setInterval(15 * 1000);
-        connect(emailTestTimer, &QTimer::timeout, this, [this] () {
-            emailTestMsgLa->setText(_("邮件通知发送失败，请求超时"));
-            if (smtpEmail) {
-                smtpEmail->disconnect();
-                smtpEmail->deleteLater();
-                smtpEmail = nullptr;
-            }
-            emailTestTimer->stop();
-            emailTestTimer->deleteLater();
-            emailTestTimer = nullptr;
-        });
-        emailTestTimer->start();
-    }
-    emailTestMsgLa->clear();
-
-    std::vector<std::string> cclist;
-    std::vector<std::string> recevier;
-    for (auto &rcv : configData->notifySetting.emailNotify.receiverEmailAddress) {
-        recevier.push_back(rcv.toStdString());
-    }
-    smtpEmail->sendEmail(configData->notifySetting.emailNotify.senderEmailAddress.toStdString(),
-                         configData->notifySetting.emailNotify.authCode.toStdString(),
-                         recevier,
-                         _("云映状态通知").toStdString(),
-                         mailMsg.toStdString(),
-                         cclist,
-                         cclist);
-}
-
-void SettingDialog::sendMail(const QString &mailMsg)
-{
-    ConfigData *configData = m_config;
-    if (!configData->notifySetting.emailNotify.notifyEmailEnable) {
-        return;
-    }
-    if (configData->notifySetting.emailNotify.senderEmailAddress.isEmpty()) {
-        log(_("发件人未填写，请先填写发件人"));
-        return;
-    }
-    if (configData->notifySetting.emailNotify.authCode.isEmpty()) {
-        log(_("授权码未填写，请先填写授权码"));
-        return;
-    }
-    if (configData->notifySetting.emailNotify.receiverEmailAddress.isEmpty()) {
-        log(_("收件人未填写，请先填写收件人"));
-        return;
-    }
-    if (configData->notifySetting.emailNotify.emailServer.isEmpty()) {
-        log(_("smtp域名未填写，请先填写smtp域名"));
-        return;
-    }
-    sendMailWork(mailMsg);
-}
-
 void SettingDialog::sendTestMail()
 {
-    ConfigData *configData = m_config;
-    if (!configData->notifySetting.emailNotify.notifyEmailEnable) {
-        emailTestMsgLa->setText(_("邮件通知未启用，请先启用"));
-        return;
-    }
-    if (configData->notifySetting.emailNotify.senderEmailAddress.isEmpty()) {
-        emailTestMsgLa->setText(_("发件人未填写，请先填写发件人"));
-        return;
-    }
-    if (configData->notifySetting.emailNotify.authCode.isEmpty()) {
-        emailTestMsgLa->setText(_("授权码未填写，请先填写授权码"));
-        return;
-    }
-    if (configData->notifySetting.emailNotify.receiverEmailAddress.isEmpty()) {
-        emailTestMsgLa->setText(_("收件人未填写，请先填写收件人"));
-        return;
-    }
-    if (configData->notifySetting.emailNotify.emailServer.isEmpty()) {
-        emailTestMsgLa->setText(_("smtp域名未填写，请先填写smtp域名"));
-        return;
-    }
-    QString mailMsg = _("这是一条来自云映的测试通知消息，如果您收到此消息，说明您已成功配置。"
-                        "若您未进行过相关操作可能是别人误填了您的邮箱地址，请忽略本消息");
-    sendMailWork(mailMsg);
+    m_notifications->sendTestMail();
 }
 
 void SettingDialog::notifySetting(QTabWidget *tab)
@@ -986,8 +874,6 @@ void SettingDialog::notifySetting(QTabWidget *tab)
         _("@wo.cn"),
         _("@88.com")
     };
-    emailTestTimer = nullptr;
-    smtpEmail = nullptr;
     QCheckBox *notifyEmailCB = new QCheckBox(tr("启用邮件通知"));
     connect(notifyEmailCB, &QCheckBox::toggled, this, [=] (bool checked) {
         core::ConfigStore &setting = m_settings;
@@ -1310,93 +1196,6 @@ void SettingDialog::notifySetting(QTabWidget *tab)
     tab->addTab(widget, tr("邮件通知"));
 }
 
-void SettingDialog::sendWxNotify(const QString &msg)
-{
-    ConfigData *configData = m_config;
-    if (configData->notifySetting.wxNotify.enable &&
-        !configData->notifySetting.wxNotify.sendKey.isEmpty()) {
-        const QString wxKey = configData->notifySetting.wxNotify.sendKey;
-        m_executor->post([support = m_support, wxKey, msg]() { support->sendWxNotify(wxKey, msg); });
-    }
-}
-
-void SettingDialog::sendWxNotifyReply(QVariantMap &varMap)
-{
-    qDebug() << "wx notify reply keys" << varMap.keys();
-    QVariantMap data = varMap[_("data")].toMap();
-    int errNum = data[_("errno")].toInt();
-    if (errNum != 0) {
-        QString errStr = data[_("error")].toString();
-        log(_("消息发送失败：") + errStr);
-        wxNotifyLabel->setText(_("消息发送失败：") + errStr);
-        return;
-    }
-    notifyPushId = data[_("pushid")].toString();
-    notifyReadKey = data[_("readkey")].toString();
-    if (!notifyStatusTimer) {
-        notifyStatusTimer = new QTimer(this);
-        notifyStatusTimer->setInterval(3000);
-        connect(notifyStatusTimer, &QTimer::timeout, this, [this] () {
-            queryWxNotifyStatus();
-            notifyStatusTimer->stop();
-            notifyStatusTimer->deleteLater();
-            notifyStatusTimer = nullptr;
-        });
-        notifyStatusTimer->start();
-    } else {
-        if (!notifyStatusTimer->isActive()) {
-            notifyStatusTimer->setInterval(3000);
-            notifyStatusTimer->start();
-        }
-    }
-}
-
-void SettingDialog::queryWxNotifyStatus()
-{
-    const QString pushId = notifyPushId;
-    const QString readKey = notifyReadKey;
-    m_executor->post([support = m_support, pushId, readKey]() { support->queryWxNotifyStatus(pushId, readKey); });
-}
-
-void SettingDialog::queryWxNotifyStatusReply(QVariantMap &varMap)
-{
-    qDebug() << "wx notify status keys" << varMap.keys();
-    QVariantMap data = varMap[_("data")].toMap();
-    int errNum = data[_("errno")].toInt();
-    if (errNum != 0) {
-        QString errStr = data[_("error")].toString();
-        log(_("消息发送失败：") + errStr);
-        wxNotifyLabel->setText(_("消息发送失败：") + errStr);
-        return;
-    }
-    QByteArray wxStatus = data[_("wxstatus")].toByteArray();
-    if (!wxStatus.isEmpty()) {
-        QJsonParseError error;
-        QJsonDocument doc = QJsonDocument::fromJson(wxStatus, &error);
-        if (error.error != QJsonParseError::NoError || doc.isNull()) {
-            log(_("无法获取发送状态：无效数据"));
-            wxNotifyLabel->setText(_("无法获取发送状态：无效数据"));
-            return;
-        } else {
-            QVariantMap wxData = doc.toVariant().toMap();
-            int errCode = wxData[_("errcode")].toInt();
-            if (errCode != 0) {
-                QString errMsg = wxData[_("errmsg")].toString();
-                if (!errMsg.isEmpty()) {
-                    log(errMsg);
-                    wxNotifyLabel->setText(errMsg);
-                } else {
-                    log(_("无法获取发送状态：未知错误"));
-                    wxNotifyLabel->setText(_("无法获取发送状态：未知错误"));
-                }
-            } else {
-                log(_("微信通知消息发送成功"));
-                wxNotifyLabel->setText(_("微信通知消息发送成功"));
-            }
-        }
-    }
-}
-
 void SettingDialog::wxNotifySetting(QTabWidget *tab)
 {
     QCheckBox *enableCB = new QCheckBox(tr("启用"));
@@ -1441,11 +1240,10 @@ void SettingDialog::wxNotifySetting(QTabWidget *tab)
     vlayout->addLayout(hlayout);
     wxNotifyLabel = new QLabel;
     wxNotifyLabel->setStyleSheet(_("color: red"));
-    notifyStatusTimer = nullptr;
     QPushButton *testPb = new QPushButton(tr("测试"));
     connect(testPb, &QPushButton::clicked, this, [this] () {
         QString msg = _("云映测试消息，收到此消息说明通知配置成功");
-        sendWxNotify(msg);
+        m_notifications->sendWxNotify(msg);
         wxNotifyLabel->clear();
     });
     connect(enableCB, &QCheckBox::toggled, this, [=] (bool checked) {
@@ -1560,21 +1358,11 @@ void SettingDialog::setUp()
     //dialog->exec();
 }
 
-// 邮件/微信通知与候补结束这几类与设置页相关的网络事件由设置页自己订阅。
-void SettingDialog::wireNetEvents()
+// 设置页只展示通知服务的状态，投递本身不挂在对话框生命周期上。
+void SettingDialog::wireServiceEvents()
 {
-    connect(m_events, &NetEvents::mailRequested, this, &SettingDialog::sendMail, Qt::QueuedConnection);
-    connect(m_events, &NetEvents::wxNotifyRequested, this, &SettingDialog::sendWxNotify, Qt::QueuedConnection);
-    connect(m_events, &NetEvents::candidateDialogCloseRequested, this,
-            &SettingDialog::closeCandidate, Qt::QueuedConnection);
-
-    ISupportService *support = m_support;
-    connect(support, &ISupportService::wxNotifyReplyReceived, this, [this](const QVariantMap &data) {
-        QVariantMap copy = data;
-        sendWxNotifyReply(copy);
-    }, Qt::QueuedConnection);
-    connect(support, &ISupportService::wxNotifyStatusReceived, this, [this](const QVariantMap &data) {
-        QVariantMap copy = data;
-        queryWxNotifyStatusReply(copy);
-    }, Qt::QueuedConnection);
+    connect(m_notifications, &app::NotificationService::mailStatus,
+            emailTestMsgLa, &QLabel::setText, Qt::QueuedConnection);
+    connect(m_notifications, &app::NotificationService::wxNotifyStatus,
+            wxNotifyLabel, &QLabel::setText, Qt::QueuedConnection);
 }

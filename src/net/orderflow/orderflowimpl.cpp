@@ -24,10 +24,10 @@
 using namespace core::orderflow;
 
 
-OrderFlowImpl::OrderFlowImpl(HttpTransport &http, NetEvents &events, core::LogBus &log,
+OrderFlowImpl::OrderFlowImpl(HttpTransport &http, NetMetrics &metrics, core::LogBus &log,
                              SessionData &session, net::QueryProtocolState &state,
                              ILoginService &login, IQueryService &query, IPayService &pay)
-    : net::ProtocolClient(http, events, log),
+    : net::ProtocolClient(http, metrics, log),
       sessionData(session),
       m_state(state),
       m_login(login),
@@ -467,15 +467,14 @@ bool OrderFlowImpl::completeOrderSuccess()
     if (seatDesc.isEmpty()) {
         seatDesc = _("未知席别");
     }
-    events().wxNotifyRequested(_("%1 %2 %3 %4 %5 %6 %7 %8 订单出票成功! 为避免订单超时取消，请您尽快完成支付")
-                                       .arg(orderDraft().date, orderDraft().trainCode,
-                                            orderDraft().fromStationName, orderDraft().toStationName,
-                                            orderDraft().fromTime, orderDraft().toTime,
-                                            orderDraft().travelTime, seatDesc));
-    events().grabToggleRequested();
-    if (config()->generalSetting.playMusic) {
-        events().musicToggleRequested();
-    }
+    const QString message = _("%1 %2 %3 %4 %5 %6 %7 %8 订单出票成功! 为避免订单超时取消，请您尽快完成支付")
+                                .arg(orderDraft().date, orderDraft().trainCode,
+                                     orderDraft().fromStationName, orderDraft().toStationName,
+                                     orderDraft().fromTime, orderDraft().toTime,
+                                     orderDraft().travelTime, seatDesc);
+    emit wxNotifyReady(message);
+    // 事实：订单成功。停抓票/放音乐由 app 层翻译成幂等动作。
+    emit orderSucceeded(message);
 
     // 调用支付
     if (config()->paySetting.activePay) {
@@ -557,7 +556,7 @@ bool OrderFlowImpl::prepareCandidateSuccess(const QString &reserve_no)
 
 bool OrderFlowImpl::completeExistingCandidateSuccess()
 {
-    events().grabToggleRequested();
+    emit candidateFinished(true, QString(), true);
     return true;
 }
 
@@ -576,17 +575,8 @@ bool OrderFlowImpl::completeCandidateSuccess()
     // 结束任务
     sendCandidateMail();
     candidateContext.clearCandidate();
-    events().wxNotifyRequested(msg);
-
-    if (config()->candidateSetting.onlyCandidate) {
-        events().grabToggleRequested();
-        if (config()->generalSetting.playMusic) {
-            events().musicToggleRequested();
-        }
-    } else {
-        // 与 replies 里同理：退出候补模式的界面状态归界面线程。
-        events().candidateDialogCloseRequested();
-    }
+    emit wxNotifyReady(msg);
+    emit candidateFinished(true, msg, config()->candidateSetting.onlyCandidate);
     // 支付
     if (config()->paySetting.activePay) {
         m_pay.getMyPublicIp();

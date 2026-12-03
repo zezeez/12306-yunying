@@ -17,7 +17,7 @@ class IQueryService;
 class ISupportService;
 class LoginClient;
 class MidTrainQuery;
-class NetEvents;
+class NetMetrics;
 class OrderFlowImpl;
 class PayClient;
 class QueryTicket;
@@ -58,7 +58,7 @@ public:
     // 界面 → 网络线程的命令投递入口（内部会先发布一份配置快照）。
     NetworkExecutor *executor() const { return m_executor.get(); }
 
-    NetEvents *events() const { return m_events; }
+    NetMetrics *metrics() const { return m_metrics.get(); }
     core::LogBus *logBus() const { return &m_logBus; }
     IOrderFlowService *orderFlowService() const;
     IQueryService *query() const;
@@ -81,7 +81,7 @@ private:
 
     core::LogBus &m_logBus;
     std::unique_ptr<NetworkExecutor> m_executor;
-    NetEvents *m_events = nullptr;
+    std::unique_ptr<NetMetrics> m_metrics;
     std::unique_ptr<QueryProtocolState> m_state;
     std::unique_ptr<SessionData> m_session;
     std::unique_ptr<TempFileRegistry> m_tempFiles;

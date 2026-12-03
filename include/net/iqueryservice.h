@@ -50,6 +50,11 @@ signals:
     void saleTimeDataReceived(const QVariantMap &data);
     void allSaleTimeDataReceived(const QVariantMap &data);
     void lcTimeDataReceived(const QVariantMap &data);
+    // 查票过程发现登录态已失效：事实，是否停抓票由 app 层决定。
+    void sessionExpired();
+    // 服务端下发的提示文本，界面自行决定展示方式。
+    void infoMessage(const QString &message);
+    void frozenTrainChanged(const QString &trainDesc, bool frozen);
 };
 
 #endif // NET_IQUERYSERVICE_H

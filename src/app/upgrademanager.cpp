@@ -339,7 +339,7 @@ void UpgradeManager::downloadProgressInit(qint64 receivedBytes, qint64 lastTime)
 }
 
 // 升级包下载的进度/失败/完成直接由升级管理器订阅，主窗口不再转发。
-void UpgradeManager::wireNetEvents()
+void UpgradeManager::wireServiceEvents()
 {
     ISupportService *support = m_support;
     connect(support, &ISupportService::downloadProgressInitialized, this,

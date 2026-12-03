@@ -16,13 +16,13 @@ constexpr QNetworkRequest::Attribute kRedirectCountAttr =
     static_cast<QNetworkRequest::Attribute>(QNetworkRequest::User + 1);
 }
 
-HttpTransport::HttpTransport(NetEvents &events, core::LogBus &log)
-    : net::EventClient(events, log)
+HttpTransport::HttpTransport(NetMetrics &metrics, core::LogBus &log)
+    : net::EventClient(metrics, log)
 {
     refererUrl.setUrl(_("https://kyfw.12306.cn/otn/resources/login.html"));
     rttDelayTimer = new QTimer;
-    // 定时器挂在事件总线上（它本来就是网络线程里的 QObject），不依赖组合根对象当上下文。
-    QObject::connect(rttDelayTimer, &QTimer::timeout, &events, [this]() {
+    // 定时器挂在指标对象上（它本来就是网络线程里的 QObject），不依赖组合根对象当上下文。
+    QObject::connect(rttDelayTimer, &QTimer::timeout, &metrics, [this]() {
         if (rttSamples.isEmpty()) {
             return;
         }
@@ -31,7 +31,7 @@ HttpTransport::HttpTransport(NetEvents &events, core::LogBus &log)
             total += d;
         }
         total /= rttSamples.size();
-        this->events().delayUpdated(total);
+        this->metrics().delayUpdated(total);
         rttSamples.clear();
     });
     rttDelayTimer->setInterval(30 * 60 * 1000);
@@ -352,7 +352,7 @@ int HttpTransport::caculateRTTDelay(QNetworkReply *reply, enum QNetworkReply::Ne
         return -1;
     }
     if (errorNo != QNetworkReply::NoError) {
-        events().networkQualityUpdated(-1);
+        metrics().networkQualityUpdated(-1);
         //rttSamples.clear();
         return -1;
     }
@@ -360,7 +360,7 @@ int HttpTransport::caculateRTTDelay(QNetworkReply *reply, enum QNetworkReply::Ne
         QDateTime time = QDateTime::currentDateTime();
         int rttDelay = time.toMSecsSinceEpoch() - sample;
         rttSamples.append(rttDelay);
-        events().networkQualityUpdated(rttDelay);
+        metrics().networkQualityUpdated(rttDelay);
         return rttDelay;
     }
     /*int size = rttSamples.size();
@@ -376,10 +376,10 @@ int HttpTransport::caculateRTTDelay(QNetworkReply *reply, enum QNetworkReply::Ne
         }
         rttDelay /= caculSize;
         rttDelay >>= 1;
-        events().networkQualityUpdated(rttDelay);
+        metrics().networkQualityUpdated(rttDelay);
         rttSamples.clear();
     }*/
-    //events().networkQualityUpdated(rttDelay);
+    //metrics().networkQualityUpdated(rttDelay);
     return 0;
 }
 

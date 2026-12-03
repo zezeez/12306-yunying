@@ -30,6 +30,8 @@ SOURCES += \
     ../../lib/ntp/src/ntp.cpp \
     ../chart/barchart.cpp \
     ../chart/linechart.cpp \
+    ui/appcontroller.cpp \
+    ui/notificationservice.cpp \
     ui/widget/bedwidget.cpp \
     ui/widget/buttondelegate.cpp \
     ui/widget/customlabel.cpp \
@@ -65,6 +67,8 @@ SOURCES += \
 HEADERS += \
     ../../include/utils/secret_store.h \
     ../../include/12306.h \
+    ../../include/app/ui/appcontroller.h \
+    ../../include/app/ui/notificationservice.h \
     ../../include/app/ui/widget/bedwidget.h \
     ../../include/chart/barchart.h \
     ../../include/chart/linechart.h \

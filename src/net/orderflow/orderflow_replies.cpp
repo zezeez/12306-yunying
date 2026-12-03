@@ -194,7 +194,7 @@ core::orderflow::OrderEvent OrderFlowImpl::processCheckUserReply(QNetworkReply *
         const QByteArray b = varMap[_("data")].toByteArray();
         if (!b.isEmpty() && QString::fromUtf8(b).contains(_("/otn/login/init"))) {
             logMessage(_("当前登陆状态已失效，需要重新登陆"));
-            events().grabToggleRequested();
+            emit orderFailed(_("登录态失效"));
             m_login.getLoginConf();
             failure = failure.withCategory(core::FailureCategory::SessionExpired,
                                            _("服务端返回登录页"));
@@ -213,7 +213,7 @@ core::orderflow::OrderEvent OrderFlowImpl::processCheckUserReply(QNetworkReply *
     if (!flag) {
         m_login.getLoginConf();
         logMessage(_("当前登陆状态已失效，需要重新登陆"));
-        events().grabToggleRequested();
+        emit orderFailed(_("登录态失效"));
         qDebug() << "flag is false";
         const auto decision = handleOrderCheck(businessResult(replyCheck, core::FailureCategory::SessionExpired,
                            _("服务端未确认登录态")), flowkeys::kRetryCheckUser, _("校验登录状态"));
@@ -380,7 +380,7 @@ core::orderflow::OrderEvent OrderFlowImpl::processCheckOrderInfoReply(QNetworkRe
         } else {
             // redirect to BASEURL PUBLICNAME + "view/index.html?random=" + new Date().getTime()
             logMessage(_("当前登陆状态已失效，需要重新登陆"));
-            events().grabToggleRequested();
+            emit orderFailed(_("登录态失效"));
             m_login.getLoginConf();
         }
         const QString reason = data[QStringLiteral("errMsg")].toString();
@@ -430,7 +430,7 @@ core::orderflow::OrderEvent OrderFlowImpl::processGetQueueCountReply(QNetworkRep
     bool isRelogin = data[QStringLiteral("isRelogin")].toBool();
     if (isRelogin) {
         logMessage(_("当前登陆状态已失效，需要重新登陆"));
-        events().grabToggleRequested();
+        emit orderFailed(_("登录态失效"));
         m_login.getLoginConf();
         const auto decision = handleOrderCheck(businessResult(replyCheck, core::FailureCategory::SessionExpired, _("登录态失效")), flowkeys::kRetryQueueCount, _("查询实时余票"));
         return decision.value_or(core::orderflow::OrderEvent::Failed);    }
@@ -514,7 +514,7 @@ core::orderflow::OrderEvent OrderFlowImpl::processConfirmSingleReply(QNetworkRep
         QString errMsg = data[QStringLiteral("errMsg")].toString();
         logMessage(QStringLiteral("出票失败! 原因：%1").arg(errMsg));
         if (errMsg.startsWith(_("对不起，由于您取消次数过多，今日将不能继续受理您的订票请求"))) {
-            events().grabToggleRequested();
+            emit orderFailed(errMsg);
         }
         mayFrozenCurrentTrain(_("无法提交订单，把%1加入冻结列表%2秒")
                                   .arg(orderDraft().trainCode)
@@ -679,7 +679,7 @@ core::orderflow::CandidateEvent OrderFlowImpl::processCheckFaceReply(QNetworkRep
             } else {
                 // 退出候补模式牵动勾选项与用户配置，统一交给界面线程的
                 // closeCandidate 处理，网络线程不再直接写配置。
-                events().candidateDialogCloseRequested();
+                emit candidateFinished(false, m, false);
         const auto decision = handleCandidateCheck(businessResult(replyCheck, core::FailureCategory::BusinessRejected, _("已有待支付候补订单")), flowkeys::kRetryCheckFace, _("候补人证核验"));
         return decision.value_or(core::orderflow::CandidateEvent::Failed);            }
         }
@@ -704,7 +704,7 @@ core::orderflow::CandidateEvent OrderFlowImpl::processCheckFaceReply(QNetworkRep
     } else {
         qDebug() << "login flag is false";
         logMessage(_("候补下单时遇到错误: 用户未登陆"));
-        events().grabToggleRequested();
+        emit candidateFinished(false, _("用户未登陆"), config()->candidateSetting.onlyCandidate);
         m_login.getLoginConf();
         QStringList messages = varMap[_("messages")].toStringList();
         qDebug() << "candidate reply messages:" << int(messages.size()) << "items";

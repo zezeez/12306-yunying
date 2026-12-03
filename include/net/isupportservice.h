@@ -1,6 +1,7 @@
 #ifndef NET_ISUPPORTSERVICE_H
 #define NET_ISUPPORTSERVICE_H
 
+#include <QByteArray>
 #include <QObject>
 #include <QString>
 class QNetworkReply;
@@ -33,6 +34,11 @@ signals:
     void downloadFailed(const QUrl &url);
     void downloadFinished(const QUrl &url, const QByteArray &contents);
     void downloadProgressUpdated(qint64 bytesReceived, qint64 bytesTotal);
+    // 车站名文件正文（已落盘或刚下载），界面据此装 completer。
+    void stationNamesReceived(const QByteArray &data);
+    // 经停查询的提醒正文，由 app 层决定怎么呈现。
+    void midStationNotificationRequested(const QString &title, const QString &message,
+                                         const QString &icon, const QString &url);
 };
 
 #endif // NET_ISUPPORTSERVICE_H

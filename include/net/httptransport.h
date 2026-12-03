@@ -23,7 +23,7 @@ public:
     typedef std::function<void(QNetworkReply *)> ReplyHandler;
     using ReqParam = core::RequestParams;
 
-    HttpTransport(NetEvents &events, core::LogBus &log);
+    HttpTransport(NetMetrics &metrics, core::LogBus &log);
     ~HttpTransport();
 
     void setHeader(const QUrl &url, QNetworkRequest &request);

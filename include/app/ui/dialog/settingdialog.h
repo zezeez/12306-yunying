@@ -8,14 +8,13 @@
 #include <QLabel>
 #include <QCheckBox>
 #include <QVector>
-#include "lib/smtp/include/smtp.h"
 #include "core/data/appconfig.h"
 #include "core/data/config_store.h"
 #include "core/data/sessiondata.h"
 
 namespace net { class NetworkExecutor; }
-class NetEvents;
 namespace core { class LogBus; }
+namespace app { class NotificationService; }
 class ISupportService;
 class ConfigData;
 
@@ -23,14 +22,14 @@ class SettingDialog : public QDialog
 {
     Q_OBJECT
 public:
-    explicit SettingDialog(net::NetworkExecutor *executor, NetEvents *events, core::LogBus *logBus, ISupportService *support, ConfigData *config, QWidget *parent = nullptr);
+    explicit SettingDialog(net::NetworkExecutor *executor, app::NotificationService *notifications, core::LogBus *logBus, ISupportService *support, ConfigData *config, QWidget *parent = nullptr);
     net::NetworkExecutor *m_executor = nullptr;
-    NetEvents *m_events = nullptr;
+    app::NotificationService *m_notifications = nullptr;
     core::LogBus *m_logBus = nullptr;
     ISupportService *m_support = nullptr;
     ~SettingDialog();
     // 邮件/微信通知/候补结束这几类网络事件由设置页自己订阅。
-    void wireNetEvents();
+    void wireServiceEvents();
     void commonSetting(QTabWidget *tab);
     void grabTicketSetting(QTabWidget *tab);
     void setUp();
@@ -38,15 +37,9 @@ public:
     void setUnselectedTrainNo();
     void closeCandidate();
     void candidateSetting(QTabWidget *tab);
-    void sendMailWork(const QString &mailMsg);
-    void sendMail(const QString &mailMsg);
     void sendTestMail();
     void notifySetting(QTabWidget *tab);
     void wxNotifySetting(QTabWidget *tab);
-    void sendWxNotify(const QString &msg);
-    void sendWxNotifyReply(QVariantMap &varMap);
-    void queryWxNotifyStatus();
-    void queryWxNotifyStatusReply(QVariantMap &varMap);
     void paySetting(QTabWidget *tab);
     // 日志走 LogBus，与 net 层同一条通道，不再经 MainWindow 转发。
     void log(const QString &message);
@@ -59,9 +52,6 @@ signals:
 
 public:
     QLabel *emailTestMsgLa;
-    // 异步对象一律挂在对话框父树下：对话框销毁时自动回收，不再依赖回调兜底。
-    QTimer *emailTestTimer = nullptr;
-    SimpleSmtpEmail *smtpEmail = nullptr;
 
     QRadioButton *shortRb;
     QRadioButton *randomRb;
@@ -69,9 +59,6 @@ public:
     QRadioButton *customRb;
 
     QLabel *wxNotifyLabel;
-    QString notifyPushId;
-    QString notifyReadKey;
-    QTimer *notifyStatusTimer = nullptr;
 
     QCheckBox *candidateCB;
 

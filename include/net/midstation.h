@@ -8,6 +8,8 @@
 #include <QStringList>
 #include <QMap>
 
+#include <functional>
+
 #include "net/protocolclient.h"
 
 class QNetworkReply;
@@ -83,8 +85,10 @@ private:
 class MidStationQuery : public net::ProtocolClient
 {
 public:
-    MidStationQuery(MidTrainQuery *host, HttpTransport &http, NetEvents &events,
-                    core::LogBus &log);
+    MidStationQuery(MidTrainQuery *host, HttpTransport &http, NetMetrics &metrics,
+                    core::LogBus &log,
+                    std::function<void(const QString &, const QString &,
+                                       const QString &, const QString &)> publishNotification);
     ~MidStationQuery();
 
     int initStations(const QString &trainCode, const QVector<QString> &stations,
@@ -133,6 +137,8 @@ private:
     void queryStationTicketReply(QNetworkReply *reply);
 
     MidTrainQuery *owner = nullptr;
+    std::function<void(const QString &, const QString &,
+                       const QString &, const QString &)> m_publishNotification;
     MidStation midStation;
     QPair<QString, QString> currentStation;
     QString currentTrainCode;
@@ -147,8 +153,10 @@ class MidTrainQuery : public QObject, public net::ProtocolClient
 {
     Q_OBJECT
 public:
-    MidTrainQuery(HttpTransport &http, NetEvents &events, core::LogBus &log,
-                  SessionData &session, net::QueryProtocolState &state);
+    MidTrainQuery(HttpTransport &http, NetMetrics &metrics, core::LogBus &log,
+                  SessionData &session, net::QueryProtocolState &state,
+                  std::function<void(const QString &, const QString &,
+                                     const QString &, const QString &)> publishNotification);
     ~MidTrainQuery();
     int initTrain(const QList<QString> &selectedTrains,
                   const QMap<QString, QString> &trainNoMap,

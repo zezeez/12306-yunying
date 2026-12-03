@@ -52,6 +52,32 @@ void MusicController::toggle()
     emit playingChanged(m_playing);
 }
 
+void MusicController::playMusic()
+{
+    if (m_playing) {
+        return;
+    }
+    if (m_stopTimer->isActive()) {
+        m_stopTimer->stop();
+    }
+    play();
+    m_playing = true;
+    if ((*m_config).generalSetting.stopAfterTime) {
+        m_stopTimer->start(10 * 60 * 1000);
+    }
+    emit playingChanged(m_playing);
+}
+
+void MusicController::stopMusic()
+{
+    if (!m_playing) {
+        return;
+    }
+    stop();
+    m_playing = false;
+    emit playingChanged(m_playing);
+}
+
 void MusicController::play()
 {
     QString musicFile = (*m_config).generalSetting.customMusic

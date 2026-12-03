@@ -21,7 +21,7 @@ UpdateFlow::UpdateFlow(net::NetworkExecutor *executor, ISupportService *support,
     , m_dialogParent(dialogParent)
     , m_upgrade(executor, support)
 {
-    m_upgrade.wireNetEvents();
+    m_upgrade.wireServiceEvents();
 }
 
 void UpdateFlow::showUpdateInfo(const QVariantMap &varMap)

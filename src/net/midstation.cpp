@@ -60,9 +60,12 @@ int MidStation::initStations(const QString &trainCode, const QVector<QString> &s
 }
 
 MidStationQuery::MidStationQuery(MidTrainQuery *host, HttpTransport &http,
-                                 NetEvents &events, core::LogBus &log)
-    : net::ProtocolClient(http, events, log)
+                                 NetMetrics &metrics, core::LogBus &log,
+                                 std::function<void(const QString &, const QString &,
+                                                    const QString &, const QString &)> publishNotification)
+    : net::ProtocolClient(http, metrics, log)
     , owner(host)
+    , m_publishNotification(std::move(publishNotification))
 {
 }
 
@@ -122,8 +125,10 @@ void MidStationQuery::queryStationTicketReply(QNetworkReply *reply)
     MidStationNotification notification;
     queryReply(data, notification);
     if (!notification.message.isEmpty()) {
-        events().midStationNotificationRequested(notification.title, notification.message,
-                                                        notification.icon, notification.url);
+        if (m_publishNotification) {
+            m_publishNotification(notification.title, notification.message,
+                                  notification.icon, notification.url);
+        }
     }
 }
 
@@ -198,12 +203,14 @@ int MidStationQuery::queryReply(const QVariantMap &data, MidStationNotification 
     return 0;
 }
 
-MidTrainQuery::MidTrainQuery(HttpTransport &http, NetEvents &events, core::LogBus &log,
-                             SessionData &session, net::QueryProtocolState &state)
-    : net::ProtocolClient(http, events, log)
+MidTrainQuery::MidTrainQuery(HttpTransport &http, NetMetrics &metrics, core::LogBus &log,
+                             SessionData &session, net::QueryProtocolState &state,
+                             std::function<void(const QString &, const QString &,
+                                                const QString &, const QString &)> publishNotification)
+    : net::ProtocolClient(http, metrics, log)
     , m_session(session)
     , m_state(state)
-    , midStationQuery(this, http, events, log)
+    , midStationQuery(this, http, metrics, log, std::move(publishNotification))
 {
     t.setInterval(5000);
     connect(&t, &QTimer::timeout, this, &MidTrainQuery::queryTimeout);

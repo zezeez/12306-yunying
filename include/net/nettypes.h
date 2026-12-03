@@ -13,10 +13,4 @@ enum NETHELPERSTAT {
     ENETHELPERSTATMAX,
 };
 
-// 弹窗语气。
-enum UiMessageType {
-    WarningMessage,
-    InformationMessage
-};
-
 #endif // NET_NETTYPES_H

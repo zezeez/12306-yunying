@@ -36,7 +36,7 @@ SOURCES += \
     ../../lib/base64/src/base64.cpp \
     ../../lib/sm4/src/sm4.cpp \
     httptransport.cpp \
-    netevents.cpp \
+    netmetrics.cpp \
     networkexecutor.cpp \
     networkstack.cpp \
     tempfileregistry.cpp \
@@ -57,7 +57,7 @@ HEADERS += \
     ../../include/net/httptransport.h \
     ../../include/net/querytype.h \
     ../../include/net/nettypes.h \
-    ../../include/net/netevents.h \
+    ../../include/net/netmetrics.h \
     ../../include/net/networkexecutor.h \
     ../../include/net/networkstack.h \
     ../../include/net/protocolclient.h \
@@ -74,6 +74,7 @@ HEADERS += \
     ../../include/net/cookieapi.h \
     ../../include/net/midstation.h \
     ../../include/net/query/queryticket.h \
+    ../../include/net/orderflow/iorderflowservice.h \
     ../../include/net/orderflow/orderflowimpl.h
 
 include(../../common.pri)

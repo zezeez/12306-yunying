@@ -37,6 +37,10 @@ public:
 
 public slots:
     void toggle();
+    // 幂等入口：网络侧的成功/失效事件只表达“该停止了”，不能靠 toggle
+    // 去猜界面当前状态（QueuedConnection 排队期间用户可能已经手动切换）。
+    void stopGrab();
+    void startGrab();
 
 signals:
     // 真正进入/退出抓票：界面据此禁用查询行、禁用备注按钮、切换表格右键菜单。

@@ -16,10 +16,10 @@
 
 using namespace core::orderflow;
 
-PayClient::PayClient(HttpTransport &http, NetEvents &events, core::LogBus &log,
+PayClient::PayClient(HttpTransport &http, NetMetrics &metrics, core::LogBus &log,
                      net::TempFileRegistry &tempFiles)
     : IPayService()
-    , net::ProtocolClient(http, events, log)
+    , net::ProtocolClient(http, metrics, log)
     , m_tempFiles(tempFiles)
 {
 }

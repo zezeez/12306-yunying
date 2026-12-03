@@ -17,14 +17,14 @@ namespace net { class QueryProtocolState; }
 // 登录域：login/conf 探测、UAM 统一认证、扫码登录、短信验证码、cookie 保活、
 // 登录后的个人接口初始化。
 //
-// 只做协议与状态判断，不碰 UI：所有提示一律通过 NetEvents 的信号发出去，
-// 由 app 层决定怎么展示。依赖（传输层、事件总线、日志、会话、协议状态）在构造时
+// 只做协议与状态判断，不碰 UI：所有提示一律通过 ILoginService 的信号发出去，
+// 由 app 层决定怎么展示。依赖（传输层、指标、日志、会话、协议状态）在构造时
 // 注入，登录域不认识查票、支付、订单流这些兄弟域。
 class LoginClient : public ILoginService, public net::ProtocolClient
 {
     Q_OBJECT
 public:
-    LoginClient(HttpTransport &http, NetEvents &events, core::LogBus &log,
+    LoginClient(HttpTransport &http, NetMetrics &metrics, core::LogBus &log,
                 SessionData &session, net::QueryProtocolState &state);
 
     void initLoginCookie() override;

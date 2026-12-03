@@ -19,7 +19,7 @@
 #include "core/log/log_bus.h"
 #include "net/cookieapi.h"
 #include "net/httptransport.h"
-#include "net/netevents.h"
+#include "net/netmetrics.h"
 #include "net/ipayservice.h"
 #include "net/networkstack.h"
 #include "net/networkexecutor.h"
@@ -363,7 +363,7 @@ void TestNet::networkStackExposesNarrowDependencies()
     // 组合根对外只给窄接口：界面拿不到 HttpTransport / SessionData / 具体客户端，
     // 也就不可能再绕开接口直接发请求或改会话状态。
     QVERIFY(stack.executor() != nullptr);
-    QVERIFY(stack.events() != nullptr);
+    QVERIFY(stack.metrics() != nullptr);
     QVERIFY(stack.orderFlowService() != nullptr);
     QVERIFY(stack.query() != nullptr);
     QVERIFY(stack.login() != nullptr);
@@ -530,8 +530,8 @@ void TestNet::http503IsRetryableThroughQNAM()
                     QByteArray("{}"), QByteArray()});
 
     core::LogBus log;
-    NetEvents events;
-    HttpTransport http(events, log);
+    NetMetrics metrics;
+    HttpTransport http(metrics, log);
     const QUrl url(QStringLiteral("http://127.0.0.1:%1/unavailable").arg(server.serverPort()));
 
     core::ReplyResult result;
@@ -559,8 +559,8 @@ void TestNet::postRedirectReplaysWithMethodAndBody()
                     QByteArray("{\"status\":true,\"data\":{\"ok\":1}}")});
 
     core::LogBus log;
-    NetEvents events;
-    HttpTransport http(events, log);
+    NetMetrics metrics;
+    HttpTransport http(metrics, log);
 
     const QUrl url(QStringLiteral("http://127.0.0.1:%1/login").arg(server.serverPort()));
     core::RequestParams param;
@@ -609,8 +609,8 @@ void TestNet::getRedirectChainReachesFinalHandler()
                     QByteArray("{\"status\":true}")});
 
     core::LogBus log;
-    NetEvents events;
-    HttpTransport http(events, log);
+    NetMetrics metrics;
+    HttpTransport http(metrics, log);
 
     const QUrl url(QStringLiteral("http://127.0.0.1:%1/a").arg(server.serverPort()));
     int handlerCalls = 0;
@@ -649,8 +649,8 @@ void TestNet::anonymousRequestOmitsCookie()
                     QByteArray("{\"status\":true}")});
 
     core::LogBus log;
-    NetEvents events;
-    HttpTransport http(events, log);
+    NetMetrics metrics;
+    HttpTransport http(metrics, log);
 
     const QUrl url(QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
     int calls = 0;
@@ -679,8 +679,8 @@ void TestNet::rttMapClearedWithoutCheckResult()
     server.enqueue({200, QByteArray("OK"), QByteArray(), QByteArray("1.2.3.4")});
 
     core::LogBus log;
-    NetEvents events;
-    HttpTransport http(events, log);
+    NetMetrics metrics;
+    HttpTransport http(metrics, log);
     const QUrl url(QStringLiteral("http://127.0.0.1:%1/ip").arg(server.serverPort()));
 
     bool called = false;
@@ -704,8 +704,8 @@ void TestNet::refererDoesNotMutateSharedState()
     server.enqueue({200, QByteArray("OK"), QByteArray(), QByteArray("{}")});
 
     core::LogBus log;
-    NetEvents events;
-    HttpTransport http(events, log);
+    NetMetrics metrics;
+    HttpTransport http(metrics, log);
     const QUrl first(QStringLiteral("http://127.0.0.1:%1/first").arg(server.serverPort()));
     const QUrl second(QStringLiteral("http://127.0.0.1:%1/second").arg(server.serverPort()));
 

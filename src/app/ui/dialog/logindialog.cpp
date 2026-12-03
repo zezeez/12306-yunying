@@ -6,10 +6,7 @@
 #include "core/data/sessiondata.h"
 #include "app/ui/widget/completeedit.h"
 #include "net/networkexecutor.h"
-#include "net/netevents.h"
 #include "net/iloginservice.h"
-#include "net/iloginservice.h"
-#include "net/netevents.h"
 #include "12306.h"
 #include <QWidget>
 #include <QTabWidget>
@@ -28,9 +25,9 @@
 #include <QComboBox>
 #include "version.h"
 
-LoginDialog::LoginDialog(net::NetworkExecutor *executor, NetEvents *events, ILoginService *login, ConfigData *config, QWidget *parent) :
+LoginDialog::LoginDialog(net::NetworkExecutor *executor, ILoginService *login, ConfigData *config, QWidget *parent) :
     QDialog(parent),
-    m_executor(executor), m_events(events), m_login(login),
+    m_executor(executor), m_login(login),
     m_config(config)
 {
     setWindowIcon(QIcon(_(":/icon/images/ticket.ico")));
@@ -512,7 +509,7 @@ void LoginDialog::updateQrCodeStatus(int status)
 
 // 登录流程与界面之间的信号在这里接线：以前散在主窗口里，主窗口因此需要知道
 // 二维码/短信/账号密码三种登录方式各自的控件。
-void LoginDialog::wireNetEvents()
+void LoginDialog::wireServiceEvents()
 {
     ILoginService *client = m_login;
     connect(client, &ILoginService::hideQrCodeTabRequested, this, &LoginDialog::hideQrCodeTab, Qt::QueuedConnection);
@@ -527,12 +524,7 @@ void LoginDialog::wireNetEvents()
     connect(client, &ILoginService::loginReminderChanged, this, [this](const QString &message) {
         remindLabel2->setText(message);
     }, Qt::QueuedConnection);
-    connect(m_events, &NetEvents::messageBoxRequested, this,
-            [this](int type, const QString &title, const QString &message) {
-        if (type == WarningMessage) {
-            QMessageBox::warning(this, title, message, QMessageBox::Ok);
-        } else if (type == InformationMessage) {
-            QMessageBox::information(this, title, message, QMessageBox::Ok);
-        }
+    connect(client, &ILoginService::loginMessage, this, [this](const QString &message) {
+        QMessageBox::warning(this, tr("Warning"), message, QMessageBox::Ok);
     }, Qt::QueuedConnection);
 }

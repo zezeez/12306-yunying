@@ -18,11 +18,10 @@ class IQueryService;
 class IPayService;
 namespace net { class QueryProtocolState; }
 
-class OrderFlowImpl : public QObject, public IOrderFlowService,
-                     public net::ProtocolClient
+class OrderFlowImpl : public IOrderFlowService, public net::ProtocolClient
 {
 public:
-    OrderFlowImpl(HttpTransport &http, NetEvents &events, core::LogBus &log,
+    OrderFlowImpl(HttpTransport &http, NetMetrics &metrics, core::LogBus &log,
                   SessionData &session, net::QueryProtocolState &state,
                   ILoginService &login, IQueryService &query, IPayService &pay);
     ~OrderFlowImpl();

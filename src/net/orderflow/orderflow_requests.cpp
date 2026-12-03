@@ -369,7 +369,7 @@ void OrderFlowImpl::handleWaitTimeout()
         QString msg = waitOrderInfo[_("msg")].toString();
         logMessage(_("订票失败! 原因：%1").arg(msg));
         if (msg.startsWith(_("对不起，由于您取消次数过多，今日将不能继续受理您的订票请求"))) {
-            events().grabToggleRequested();
+            emit orderFailed(msg);
         }
         mayFrozenCurrentTrain(_("无法提交订单，把%1加入冻结列表%2秒")
                                   .arg(orderDraft().trainCode)

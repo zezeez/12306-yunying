@@ -1,14 +1,14 @@
-#include "net/netevents.h"
+#include "net/netmetrics.h"
+
 #include <QTimer>
 
-NetEvents::NetEvents(QObject *parent) : QObject(parent)
+NetMetrics::NetMetrics(QObject *parent) : QObject(parent)
 {
     sample_.fill(0, ENETHELPERSTATMAX);
     snapshot_.resize(2);
     snapshot_[0].fill(0, ENETHELPERSTATMAX);
     snapshot_[1].fill(0, ENETHELPERSTATMAX);
 
-    // 每小时广播一次「与上一个小时的差值」，界面用它画收发统计。
     snapTimer = new QTimer(this);
     connect(snapTimer, &QTimer::timeout, this, [this]() {
         snapshot_[1] = snapshot_[0];
@@ -24,11 +24,9 @@ NetEvents::NetEvents(QObject *parent) : QObject(parent)
     snapTimer->start();
 }
 
-NetEvents::~NetEvents()
-{
-}
+NetMetrics::~NetMetrics() = default;
 
-void NetEvents::inc(enum NETHELPERSTAT stat)
+void NetMetrics::inc(NETHELPERSTAT stat)
 {
     Q_ASSERT(stat < ENETHELPERSTATMAX);
     sample_[stat]++;

@@ -31,8 +31,9 @@
 class AppConfig;
 class ConfigData;
 namespace net { class NetworkExecutor; }
-class NetEvents;
+class NetMetrics;
 namespace core { class LogBus; }
+namespace app { class AppController; class NotificationService; }
 class ISupportService;
 class ILoginService;
 class IPayService;
@@ -65,7 +66,7 @@ class MainWindow : public QMainWindow
 
 public:
     // 配置由 main() 取一次传进来，窗口与它的子组件共用同一份 ConfigData。
-    explicit MainWindow(net::NetworkExecutor *executor, NetEvents *events, core::LogBus *logBus, ISupportService *support, ILoginService *login, IPayService *pay, IQueryService *query, IOrderFlowService *orderFlow, ConfigData *config, QWidget *parent = nullptr);
+    explicit MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core::LogBus *logBus, ISupportService *support, ILoginService *login, IPayService *pay, IQueryService *query, IOrderFlowService *orderFlow, ConfigData *config, QWidget *parent = nullptr);
     ~MainWindow();
     void setUp();
 
@@ -96,7 +97,7 @@ public:
     bool isTicketFlowBusy() const;
     void switchTableTicketShowType(bool showType);
     void switchTicketShowType();
-    void connectNetEvents();
+    void connectServiceEvents();
     // 对话框只发"我选了什么"的信号，文案与标签由主窗口合成：打断对话框→主窗口的反向依赖。
     void connectDialogSignals();
     void updateLatencyChart(int d);
@@ -130,7 +131,7 @@ private:
 
     // 单例只在构造时取一次，之后一律走成员：调用点短了，替换成注入时也只改这两行。
     net::NetworkExecutor *m_executor = nullptr;
-    NetEvents *m_events = nullptr;
+    NetMetrics *m_metrics = nullptr;
     core::LogBus *m_logBus = nullptr;
     ISupportService *m_supportService = nullptr;
     ILoginService *m_loginService = nullptr;
@@ -138,6 +139,8 @@ private:
     IQueryService *m_queryService = nullptr;
     IOrderFlowService *m_orderFlow = nullptr;
     LogDock *m_logDock = nullptr;
+    app::NotificationService *m_notifications = nullptr;
+    app::AppController *m_appController = nullptr;
     StatusBarPanel *m_statusPanel = nullptr;
     app::GrabController *m_grab = nullptr;
     app::MusicController *m_music = nullptr;

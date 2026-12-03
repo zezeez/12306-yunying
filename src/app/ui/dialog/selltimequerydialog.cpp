@@ -201,7 +201,7 @@ void SellTimeQueryDialog::setCompleter(InputCompleter *ic)
 }
 
 // 起售时间、缓存起售时间与临客查询的返回都在本对话框内消化。
-void SellTimeQueryDialog::wireNetEvents()
+void SellTimeQueryDialog::wireServiceEvents()
 {
     IQueryService *query = m_query;
     connect(query, &IQueryService::saleTimeDataReceived, this, [this](const QVariantMap &data) {

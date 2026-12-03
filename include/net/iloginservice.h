@@ -42,8 +42,10 @@ signals:
     void loginReminderChanged(const QString &message);
     void mainWindowShowRequested();
     // 登录态失效（initMy12306Api 返回 /otn/login/init）：只是事实，要不要中止
-    // 正在跑的订单流、要不要停抓票，由组合根统一决定。
+    // 正在跑的订单流、要不要停抓票，由 app 层统一决定。
     void loginStateLost();
+    // 服务端返回的登录提示：只带文本，弹窗样式与标题由界面决定。
+    void loginMessage(const QString &message);
 };
 
 #endif // NET_ILOGINSERVICE_H

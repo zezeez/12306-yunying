@@ -20,8 +20,13 @@ class SupportClient : public ISupportService, public net::ProtocolClient
 {
     Q_OBJECT
 public:
-    SupportClient(HttpTransport &http, NetEvents &events, core::LogBus &log,
+    SupportClient(HttpTransport &http, NetMetrics &metrics, core::LogBus &log,
                   SessionData &session);
+
+    // 由组合根转交的事实发布入口：查票/经停域只给数据，不反过来持有支撑域。
+    void publishStationNames(const QByteArray &data);
+    void publishNotification(const QString &title, const QString &message,
+                             const QString &icon, const QString &url);
 
     // 车站名
     void getStationNameTxt();

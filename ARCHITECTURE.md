@@ -209,10 +209,11 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
 - **状态查询只读原子量**：`isActive()`/`state()` 允许任意线程调用，但实现必须是单次
   `load()` 后比较（多次 `load()` 之间状态可能迁移），且只读 `std::atomic` 成员。
   给这些函数加字段前先想清楚：UI 线程会并发调用它们。
-- **网络 → 界面**只走信号：`NetEvents` 的跨域事件与各客户端自己的 `Q_OBJECT` 信号，
-  连接方式为 `Qt::QueuedConnection`（同线程的直连除外）。网络线程**不写配置**：需要改用户
-  可见状态时发信号，由界面线程落地。例如退出候补模式由 `candidateDialogCloseRequested` 触发
-  `SettingDialog::closeCandidate`，勾选项与 `ConfigData` 的修改都发生在界面线程。
+- **网络 → 界面**只走信号：各 `I*Service` 上的事实信号（订单成功/失败、登录失效、
+  候补结束、消息文本等），连接方式为 `Qt::QueuedConnection`（同线程的直连除外）。
+  网络线程**不写配置、不发 UI 命令**：`AppController` 把事实翻译成幂等动作，例如
+  候补结束由 `candidateFinished` 触发 `AppController` 请求关闭候补视图，勾选项与
+  `ConfigData` 的修改都发生在界面线程。
 - **运行期状态归网络线程**：例如服务端只提供有限的候补截止时间档位，`OrderFlowImpl` 会就近
   修正到最接近的一档，修正结果只存在流程内（`candidateEndMinutesOverride`），不回写用户配置。
 - **状态机的原子量**（`std::atomic<int> currentState`）只服务于界面侧的只读查询
@@ -299,9 +300,9 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
    `net::NetworkExecutor`（`include/net/networkexecutor.h`）只做线程调度：
    `post()` 投递闭包、投递前 `AppConfig::publish()`、关停门闩。
    协议编排在 `LoginClient` / `QueryTicket` / `PayClient` / `SupportClient` / `OrderFlowImpl`，
-   它们经 `net::EventClient` / `net::ProtocolClient` 只拿到「HTTP + 事件总线 + 日志」三样，
+   它们经 `net::EventClient` / `net::ProtocolClient` 只拿到「HTTP + 指标 + 日志」三样，
    彼此靠接口或注入的回调协作，不再有 `owner.` 反向指针。
-   界面只依赖 `NetworkExecutor` + `NetEvents` + 用到的几个 `I*Service`，
+   界面只依赖 `NetworkExecutor` + `NetMetrics` + 用到的几个 `I*Service`，
    `check_layers.py` 的 `UI_NET_ALLOWED` 就是这份清单。
 3. **`OrderFlow`/`CandidateFlow` 状态机在 core，动作注册在 net。** 状态转移表在
    `include/core/orderflow/orderflow.h`/`src/core/orderflow/orderflow.cpp`，动作（真正的网络
@@ -1293,3 +1294,35 @@ LogBus* + 1~3 个 `I*Service`。排队闭包一律**按值捕获接口指针**
   fixedTimeGrab”“勾选定时触发也不改 grab_mode”两条隔离断言；新增
   `scripts/check_grab_mode.py` 并接入 `build.sh`，禁止旧符号回潮、禁止
   GrabController 写配置或依赖 SettingDialog。
+
+
+### 第三十一批：`NetEvents` 拆分（S16 / 6.7）
+
+`NetEvents` 名义上是网络事件总线，实际混着三类职责：14 个信号里 8 个是
+“请界面做某事”的 UI 命令，3 个是网络度量，且整个 `.cpp` 只有计数快照与
+小时差值的 `QTimer`。更严重的是 `grabToggleRequested/musicToggleRequested`
+以 toggle 语义跨线程投递：排队期间用户手动停止后，订单成功的 toggle 会再
+把它翻回开始；订单成功与登录失效同轮各发一次则连续翻转两次。
+
+改动分四层：
+
+- **指标独立**：`NetMetrics` 接手 `inc()`、`sample_/snapshot_`、小时快照定时器，
+  以及 `statisticsUpdated/delayUpdated/networkQualityUpdated`。UI 只通过
+  `QueuedConnection` 收值拷贝，不跨线程读 `sample_`。`ProtocolClient` 的注入从
+  “HTTP + 事件总线 + 日志”变成“HTTP + 指标 + 日志”，`netStatInc()` 走指标对象。
+- **事实回到各服务接口**：`ILoginService` 加 `loginMessage/loginStateLost`，
+  `IQueryService` 加 `sessionExpired/infoMessage/frozenTrainChanged`，
+  `ISupportService` 加 `stationNamesReceived/midStationNotificationRequested`；
+  `IOrderFlowService` 改为 `QObject` 并声明 `orderSucceeded/orderFailed/
+  candidateFinished/mailReady/wxNotifyReady`。`UiMessageType` 与
+  “Warning/温馨提示”文案移出 net，弹窗样式由界面决定。
+- **app 层翻译**：`AppController` 位于 `app/ui`（分层门禁禁止 `app/` 直接依赖
+  `app/ui/`），把事实翻译成 `GrabController::stopGrab()`、
+  `MusicController::playMusic()` 等**幂等**动作；两个控制器新增 public 幂等槽，
+  原来的 toggle 仍只服务于用户点击。跨线程排队导致的反向翻转由此消失。
+- **通知脱离对话框**：`NotificationService` 拥有 SMTP 发送、超时定时器与微信
+  状态回执；`SettingDialog` 只编辑配置并展示状态，订单通知不再取决于设置页
+  是否存活。
+
+`netevents.h/.cpp` 已删除，构建清单、分层白名单与文档同步更新。
+Qt 6.9.3 + MinGW 13.1 全量构建零警告，9 套件 244 用例与 9 项静态门禁全通过。

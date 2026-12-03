@@ -9,7 +9,7 @@
 #include "net/midstation.h"
 #include "net/networkexecutor.h"
 #include "net/queryprotocolstate.h"
-#include "net/netevents.h"
+#include "net/netmetrics.h"
 #include "net/orderflow/orderflowimpl.h"
 #include "net/payclient.h"
 #include "net/query/queryticket.h"
@@ -30,35 +30,48 @@ NetworkStack::NetworkStack(core::LogBus &logBus, QObject *parent)
     : QObject(parent)
     , m_logBus(logBus)
 {
-    // 构造顺序即依赖顺序：状态 → 传输 → 查票 → 支撑 → 支付 → 登录 → 订单流。
+    // 构造顺序即依赖顺序：状态 → 指标 → 传输 → 查票 → 支撑 → 支付 → 登录 → 订单流。
     // OrderFlowImpl 依赖 login/query/pay 三个接口，所以必须最后建。
     m_executor.reset(new NetworkExecutor(this));
     m_state.reset(new QueryProtocolState(_(QUERYTICKETBASEURL)));
     m_session.reset(new SessionData);
     m_tempFiles.reset(new TempFileRegistry);
-    m_events = new NetEvents(this);
+    m_metrics.reset(new NetMetrics(this));
 
-    m_http.reset(new HttpTransport(*m_events, m_logBus));
+    m_http.reset(new HttpTransport(*m_metrics, m_logBus));
 
     // 查票域需要两个兄弟域的动作，用回调注入而不是反向指针：
-    // 「拉车站名文件」属于支撑域，「取当前选中的乘车人姓名」属于订单流的选择快照。
+    // 「拉车站名文件」「发布车站名正文」属于支撑域，「取当前选中的乘车人姓名」
+    // 属于订单流的选择快照。
     m_query.reset(new QueryTicket(
-        *m_http, *m_events, m_logBus, *m_session, *m_state,
+        *m_http, *m_metrics, m_logBus, *m_session, *m_state,
         [this]() {
             if (m_support) {
                 m_support->getStationNameTxt();
+            }
+        },
+        [this](const QByteArray &data) {
+            if (m_support) {
+                m_support->publishStationNames(data);
             }
         },
         [this]() -> QStringList {
             return m_orderFlow ? m_orderFlow->grabSelectionNames() : QStringList();
         }));
 
-    m_support.reset(new SupportClient(*m_http, *m_events, m_logBus, *m_session));
-    m_pay.reset(new PayClient(*m_http, *m_events, m_logBus, *m_tempFiles));
-    m_login.reset(new LoginClient(*m_http, *m_events, m_logBus, *m_session, *m_state));
-    m_orderFlow.reset(new OrderFlowImpl(*m_http, *m_events, m_logBus, *m_session, *m_state,
+    m_support.reset(new SupportClient(*m_http, *m_metrics, m_logBus, *m_session));
+    m_pay.reset(new PayClient(*m_http, *m_metrics, m_logBus, *m_tempFiles));
+    m_login.reset(new LoginClient(*m_http, *m_metrics, m_logBus, *m_session, *m_state));
+    m_orderFlow.reset(new OrderFlowImpl(*m_http, *m_metrics, m_logBus, *m_session, *m_state,
                                         *m_login, *m_query, *m_pay));
-    m_midTrain.reset(new MidTrainQuery(*m_http, *m_events, m_logBus, *m_session, *m_state));
+    m_midTrain.reset(new MidTrainQuery(
+        *m_http, *m_metrics, m_logBus, *m_session, *m_state,
+        [this](const QString &title, const QString &message,
+               const QString &icon, const QString &url) {
+            if (m_support) {
+                m_support->publishNotification(title, message, icon, url);
+            }
+        }));
 
     // 令牌的单向通道：订单流是唯一生产者，查票/支付是消费者。
     // 用弱连接读订单流的本轮令牌，查票域不再直接持有 SessionData 的提交暂存。
@@ -74,7 +87,8 @@ NetworkStack::NetworkStack(core::LogBus &logBus, QObject *parent)
         restartMidStationQuery(selectedTrainList, trainNoMap, selectedSeatType, passengerCount);
     });
 
-    connect(&m_state->frozenTrain, &FrozenTrain::frozenChanged, m_events, &NetEvents::frozenTrainChanged);
+    connect(&m_state->frozenTrain, &FrozenTrain::frozenChanged, m_query.get(),
+            &IQueryService::frozenTrainChanged);
 
     wireDomainCollaboration();
 }
@@ -119,14 +133,13 @@ void NetworkStack::wireDomainCollaboration()
         m_query->leftTicketInit();
     });
 
-    // 登录态失效 → 若有流程在跑就先按失败收尾，并请界面停止抓票，然后回登录流程。
-    // 顺序与原来写在 LoginClient 里的等价；换成组合根接线后登录域不再持有订单流。
+    // 登录态失效 → 若有流程在跑就先按失败收尾，然后回登录流程。
+    // 停抓票由 app 层监听 loginStateLost 自行做幂等停止，网络层不再指挥界面。
     connect(m_login.get(), &ILoginService::loginStateLost, this, [this]() {
         if (m_orderFlow && m_orderFlow->isBusy()) {
             if (m_orderFlow->orderState() != core::orderflow::OrderFlowIdle) {
                 m_orderFlow->handleError();
             }
-            m_events->grabToggleRequested();
         }
         m_login->getLoginConf();
     });
@@ -184,10 +197,7 @@ void NetworkStack::shutdown()
     m_tempFiles.reset();
     m_session.reset();
     m_state.reset();
-    if (m_events) {
-        delete m_events;
-        m_events = nullptr;
-    }
+    m_metrics.reset();
     m_executor.reset();
 }
 

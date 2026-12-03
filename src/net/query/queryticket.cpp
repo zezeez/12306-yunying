@@ -9,15 +9,17 @@
 #include <QNetworkReply>
 
 
-QueryTicket::QueryTicket(HttpTransport &http, NetEvents &events, core::LogBus &log,
+QueryTicket::QueryTicket(HttpTransport &http, NetMetrics &metrics, core::LogBus &log,
                          SessionData &sessionData, net::QueryProtocolState &state,
                          std::function<void()> requestStationNames,
+                         std::function<void(const QByteArray &)> publishStationNames,
                          std::function<QStringList()> selectionNames)
     : IQueryService(),
-      net::ProtocolClient(http, events, log),
+      net::ProtocolClient(http, metrics, log),
       sessionData(sessionData),
       m_state(state),
       m_requestStationNames(std::move(requestStationNames)),
+      m_publishStationNames(std::move(publishStationNames)),
       m_selectionNames(std::move(selectionNames))
 {
     // 排队连接需要这个类型：注册放在构造函数里，任何入口（含测试工具）
@@ -64,7 +66,9 @@ void QueryTicket::leftTicketInitReply(QNetworkReply *reply)
         }
     } else {
         if (f.open(QFile::ReadOnly)) {
-            emit events().stationNamesReceived(f.readAll());
+            if (m_publishStationNames) {
+                m_publishStationNames(f.readAll());
+            }
             f.close();
         }
     }
@@ -196,7 +200,7 @@ void QueryTicket::getPassengerInfoReply(QNetworkReply *reply)
         bool noLogin = data[_("noLogin")].toBool();
         if (noLogin) {
             emit passengerDialogHideRequested();
-            events().loginExpired();
+            emit sessionExpired();
         }
         return;
     }
@@ -245,7 +249,7 @@ void QueryTicket::getPassengerInfoReply(QNetworkReply *reply)
     emit passengerListsUpdated(selectedPassengerItems, unselectedPassengerItems);
     QString message = data[QStringLiteral("notify_for_gat")].toString();
     if (!message.isEmpty()) {
-        events().messageBoxRequested(InformationMessage, _("温馨提示"), message);
+        emit infoMessage(message);
     }
 }
 

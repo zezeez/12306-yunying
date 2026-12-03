@@ -27,6 +27,9 @@ public:
 public slots:
     // 播放中则停止，否则开始播放（并视配置启动 10 分钟自动停止）。
     void toggle();
+    // 幂等入口：成功通知只表达“该播放了”，不依赖排队时的当前状态。
+    void playMusic();
+    void stopMusic();
 
 signals:
     void playingChanged(bool playing);

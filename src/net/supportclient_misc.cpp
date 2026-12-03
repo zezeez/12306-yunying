@@ -26,7 +26,7 @@ void SupportClient::getStationNameTxtReply(QNetworkReply *reply)
     QByteArray text = reply->readAll();
 
     if (!text.isEmpty()) {
-        events().stationNamesReceived(text);
+        emit stationNamesReceived(text);
         const QString fileName = m_session.stationNameFilePath();
         if (!QFile::exists(fileName)) {
             saveStationNameFile(fileName, text);
@@ -85,10 +85,21 @@ void SupportClient::queryWxNotifyStatusReply(QNetworkReply *reply)
     emit wxNotifyStatusReceived(varMap);
 }
 
-SupportClient::SupportClient(HttpTransport &http, NetEvents &events, core::LogBus &log,
+SupportClient::SupportClient(HttpTransport &http, NetMetrics &metrics, core::LogBus &log,
                              SessionData &session)
     : ISupportService()
-    , net::ProtocolClient(http, events, log)
+    , net::ProtocolClient(http, metrics, log)
     , m_session(session)
 {
+}
+
+void SupportClient::publishStationNames(const QByteArray &data)
+{
+    emit stationNamesReceived(data);
+}
+
+void SupportClient::publishNotification(const QString &title, const QString &message,
+                                        const QString &icon, const QString &url)
+{
+    emit midStationNotificationRequested(title, message, icon, url);
 }

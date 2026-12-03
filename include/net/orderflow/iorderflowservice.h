@@ -7,6 +7,7 @@
 
 #include <QChar>
 #include <QList>
+#include <QObject>
 #include <QSet>
 #include <QString>
 
@@ -16,10 +17,14 @@
 // 请求构造与 reply 回调。实现（OrderFlowImpl）留在 net 层，NetworkStack 只把
 // 接口指针借出去，app 便无法误用实现细节，`check_layers.py` 也可以据此
 // 禁止 app 直接 include `net/orderflow/orderflowimpl.h`。
-class IOrderFlowService
+// 订单/候补域是事实事件的生产者；停抓票、放音乐、关候补视图这些动作
+// 由 app 层根据这些事实决定，net 不持有界面控制器。
+class IOrderFlowService : public QObject
 {
+    Q_OBJECT
 public:
-    virtual ~IOrderFlowService() = default;
+    using QObject::QObject;
+    ~IOrderFlowService() override = default;
 
     // 选人/选候补车次快照：抢票开始前设置，属于"选择"输入，不是提交命令。
     virtual void setSelectedPassengerNames(const QStringList &names) = 0;
@@ -40,6 +45,15 @@ public:
     virtual core::orderflow::OrderFlowState orderState() const = 0;
     virtual core::orderflow::CandidateFlowState candidateState() const = 0;
     virtual bool isBusy() const = 0;
+
+signals:
+    // 事实事件：只声明“发生了什么”，界面动作由 AppController 翻译。
+    void orderSucceeded(const QString &message);
+    void orderFailed(const QString &message);
+    void candidateFinished(bool succeeded, const QString &message, bool onlyCandidate);
+    // 通知正文已就绪，投递渠道由 app 层 NotificationService 决定。
+    void mailReady(const QString &content);
+    void wxNotifyReady(const QString &content);
 };
 
 #endif // NET_ORDERFLOW_IORDERFLOWSERVICE_H

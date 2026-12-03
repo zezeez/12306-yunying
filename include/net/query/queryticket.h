@@ -63,9 +63,10 @@ public:
 private:
     friend class net::NetworkStack;
 
-    QueryTicket(HttpTransport &http, NetEvents &events, core::LogBus &log,
+    QueryTicket(HttpTransport &http, NetMetrics &metrics, core::LogBus &log,
                 SessionData &sessionData, net::QueryProtocolState &state,
                 std::function<void()> requestStationNames,
+                std::function<void(const QByteArray &)> publishStationNames,
                 std::function<QStringList()> selectionNames);
 
     void leftTicketInitReply(QNetworkReply *reply);
@@ -81,6 +82,7 @@ private:
     // 「让支撑域去拉车站名文件」与「取当前选中的乘车人姓名」：注入的动作，
     // 而不是对兄弟域对象的反向引用。
     std::function<void()> m_requestStationNames;
+    std::function<void(const QByteArray &)> m_publishStationNames;
     std::function<QStringList()> m_selectionNames;
     // 重启经停查询的实际执行者（MidTrainQuery），由组合根注入。
     std::function<void(const QList<QString> &, const QMap<QString, QString> &,

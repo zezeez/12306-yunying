@@ -17,7 +17,7 @@ class PayClient : public IPayService, public net::ProtocolClient
 {
     Q_OBJECT
 public:
-    PayClient(HttpTransport &http, NetEvents &events, core::LogBus &log,
+    PayClient(HttpTransport &http, NetMetrics &metrics, core::LogBus &log,
               net::TempFileRegistry &tempFiles);
 
     void getMyPublicIp();
