@@ -12,10 +12,11 @@ using namespace core::orderflow;
 
 OrderFlowService::OrderFlowService(HttpTransport &http, NetMetrics &metrics, core::LogBus &log,
                                    SessionData &session, net::QueryProtocolState &state,
-                                   ILoginService &login, IQueryService &query, IPayService &pay)
+                                   ILoginService &login, IQueryService &query, IPayService &pay,
+                                   net::PresentationMessages messages)
     : m_log(log),
       m_order(http, metrics, log, session, state, login, query, pay),
-      m_candidate(http, metrics, log, session, state, login, query, pay)
+      m_candidate(http, metrics, log, session, state, login, query, pay, std::move(messages))
 {
     // 事实事件由控制器产生，门面只做转译：界面只认 IOrderFlowService 上的信号，
     // 不认识两个控制器。

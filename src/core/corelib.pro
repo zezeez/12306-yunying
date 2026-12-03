@@ -72,6 +72,7 @@ HEADERS += \
     ../../include/core/domain/passenger.h \
     ../../include/core/domain/passenger_type.h \
     ../../include/core/selection/analysis.h \
+    ../../include/core/selection/analysis_result.h \
     ../../include/core/selection/train_row.h \
     ../../include/core/protocol/traininfoparser.h \
     ../../include/core/config/secret_codec.h \

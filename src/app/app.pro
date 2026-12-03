@@ -40,6 +40,7 @@ SOURCES += \
     views/widgets/logdock.cpp \
     views/widgets/querypanel.cpp \
     presentation/querypresenter.cpp \
+    presentation/analysismessages.cpp \
     presentation/grabcontroller.cpp \
     presentation/musiccontroller.cpp \
     views/widgets/selectionpanel.cpp \
@@ -79,6 +80,7 @@ HEADERS += \
     ../../include/app/views/widgets/logdock.h \
     ../../include/app/views/widgets/querypanel.h \
     ../../include/app/presentation/querypresenter.h \
+    ../../include/app/presentation/analysismessages.h \
     ../../include/app/presentation/grabcontroller.h \
     ../../include/app/presentation/musiccontroller.h \
     ../../include/app/views/widgets/selectionpanel.h \

@@ -16,6 +16,7 @@
 #include <QDebug>
 
 #include <climits>
+#include "core/domain/seat_type_catalog.h"
 
 using namespace core::orderflow;
 
@@ -109,18 +110,25 @@ CandidateEvent CandidateFlowController::processDiffDateTicketReply(QNetworkReply
         selection.isTrainFrozen = [this](const QString &trainLabel) {
             return m_query.queryFrozenTrain(trainLabel);
         };
-        selection.log = [this](const QString &message) { logMessage(message); };
         selection.addCandidateSeatType = [this](QChar code) {
             if (!m_context.candidateInfo.allSeatType.contains(code)) {
                 m_context.candidateInfo.allSeatType.append(code);
             }
         };
-        Analysis ana(allTrain, selection);
-        QStringList messages;
-        ana.mayCandidate(stationMap, date, m_selection.candidateSeatTypes,
-                         m_selection.candidateTrains, messages, &dInfo);
-        for (const QString &message : messages) {
-            logMessage(message);
+        // 分析层只产出事实；措辞由 app 层拼（m_messages.candidateMessages）。
+        core::analysis::SelectionSnapshot snapshot;
+        snapshot.trains = core::trainRowsFromLists(allTrain);
+        snapshot.context = selection;
+        snapshot.stationMap = stationMap;
+        const core::analysis::CandidateResult candidateResult = core::analysis::analyzeCandidate(
+            snapshot, date, m_selection.candidateSeatTypes, m_selection.candidateTrains);
+        if (m_messages.candidateMessages) {
+            for (const QString &message : m_messages.candidateMessages(candidateResult)) {
+                logMessage(message);
+            }
+        }
+        if (candidateResult.hasCandidate) {
+            dInfo = candidateResult.candidateInfo;
         }
     }
     bool foundDate = false;
@@ -347,10 +355,11 @@ CandidateEvent CandidateFlowController::processGetCandidateQueueNumReply(QNetwor
             QString train_date = d[_("train_date")].toString();
             // 12306 偶尔不返回席别代码，取首字符会越界，这里退化成空
             const QChar seatCode = seat_type_code.isEmpty() ? QChar() : seat_type_code[0];
+            const QString seatName = seatCode.isNull()
+                                          ? _("未知席别")
+                                          : core::SeatTypeCatalog::nameOfSubmitCode(seatCode.toLatin1());
             logMessage(_("车次：%1, 乘车日期：%2, 席别：%3 %4")
-                                .arg(train_code, train_date,
-                                     seatCode.isNull() ? _("未知席别") : seatTypeCodeToName(seatCode.toLatin1()),
-                                     queue_info));
+                                .arg(train_code, train_date, seatName, queue_info));
         }
     }
     // 额外的候补日期

@@ -8,6 +8,8 @@
 #include <functional>
 #include <memory>
 
+#include "net/common/presentationmessages.h"
+
 namespace core { class LogBus; }
 
 class ILoginService;
@@ -49,7 +51,10 @@ class NetworkStack : public QObject
 {
     Q_OBJECT
 public:
-    explicit NetworkStack(core::LogBus &logBus, QObject *parent = nullptr);
+    // messages 是展示层文案：由组合根（app/main.cpp）注入。
+    // net 层只描述事实（选了哪趟车、哪个席别、余票多少），措辞在 app。
+    explicit NetworkStack(core::LogBus &logBus, net::PresentationMessages messages = {},
+                          QObject *parent = nullptr);
     ~NetworkStack() override;
 
     NetworkStack(const NetworkStack &) = delete;
@@ -80,6 +85,7 @@ private:
     void wireDomainCollaboration();
 
     core::LogBus &m_logBus;
+    net::PresentationMessages m_messages;
     std::unique_ptr<NetworkExecutor> m_executor;
     std::unique_ptr<NetMetrics> m_metrics;
     std::unique_ptr<QueryProtocolState> m_state;

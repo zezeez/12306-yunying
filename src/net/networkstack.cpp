@@ -27,9 +27,11 @@
 
 namespace net {
 
-NetworkStack::NetworkStack(core::LogBus &logBus, QObject *parent)
+NetworkStack::NetworkStack(core::LogBus &logBus, net::PresentationMessages messages,
+                           QObject *parent)
     : QObject(parent)
     , m_logBus(logBus)
+    , m_messages(std::move(messages))
 {
     // 构造顺序即依赖顺序：状态 → 指标 → 传输 → 查票 → 支撑 → 支付 → 登录 → 订单流。
     // 订单流门面依赖 login/query/pay 三个接口，所以必须最后建。
@@ -68,7 +70,7 @@ NetworkStack::NetworkStack(core::LogBus &logBus, QObject *parent)
     m_pay.reset(new PayClient(*m_http, *m_metrics, m_logBus, *m_tempFiles));
     m_login.reset(new LoginClient(*m_http, *m_metrics, m_logBus, *m_session, *m_state));
     m_orderFlow.reset(new OrderFlowService(*m_http, *m_metrics, m_logBus, *m_session, *m_state,
-                                           *m_login, *m_query, *m_pay));
+                                           *m_login, *m_query, *m_pay, m_messages));
     m_midTrain.reset(new MidTrainQuery(
         *m_http, *m_metrics, m_logBus, *m_session, *m_state,
         [this](const QString &title, const QString &message,
@@ -76,7 +78,8 @@ NetworkStack::NetworkStack(core::LogBus &logBus, QObject *parent)
             if (m_support) {
                 m_support->publishNotification(title, message, icon, url);
             }
-        }));
+        },
+        m_messages.midStationMessage));
 
     // 令牌的单向通道：订单流是唯一生产者，查票/支付是消费者。
     // 用弱连接读订单流的本轮令牌，查票域不再直接持有 SessionData 的提交暂存。

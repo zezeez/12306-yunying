@@ -159,6 +159,33 @@ QChar SeatTypeCatalog::submitCodeOfName(const QString &name)
     return row ? row->submitCode : QChar('0');
 }
 
+std::optional<int> SeatTypeCatalog::ticketIndexOfName(const QString &name)
+{
+    const SeatTypeInfo *row = byName(name);
+    if (!row) {
+        return std::nullopt;
+    }
+    return ticketIndex(int(row->field));
+}
+
+QVector<int> SeatTypeCatalog::ticketIndexesOfNames(const QList<QString> &names)
+{
+    QVector<int> indexes;
+    indexes.reserve(names.size());
+    for (const QString &name : names) {
+        if (std::optional<int> index = ticketIndexOfName(name)) {
+            indexes.append(*index);
+        }
+    }
+    return indexes;
+}
+
+QChar SeatTypeCatalog::submitCodeOfTicketIndex(int ticketIndex)
+{
+    const SeatTypeInfo *row = byTicketIndex(ticketIndex);
+    return row ? row->submitCode : QChar('0');
+}
+
 std::optional<core::PriceBucket> SeatTypeCatalog::bucketOfPriceCode(QChar code)
 {
     if (const SeatTypeInfo *row = byPriceCode(code)) {

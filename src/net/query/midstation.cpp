@@ -16,11 +16,12 @@ using net::http::HttpRequest;
 
 MidTrainQuery::MidTrainQuery(HttpTransport &http, NetMetrics &metrics, core::LogBus &log,
                              SessionData &session, net::QueryProtocolState &state,
-                             PublishNotification publishNotification)
+                             PublishNotification publishNotification, FormatNotice formatNotice)
     : net::ProtocolClient(http, metrics, log)
     , m_session(session)
     , m_state(state)
     , m_publishNotification(std::move(publishNotification))
+    , m_formatNotice(std::move(formatNotice))
 {
     m_timer.setInterval(5000);
     connect(&m_timer, &QTimer::timeout, this, &MidTrainQuery::queryTimeout);
@@ -264,22 +265,23 @@ int MidTrainQuery::onStationTicketReply(const QVariantMap &data,
         selection.isTrainFrozen = [this](const QString &trainLabel) {
             return m_state.frozenTrain.queryTrainIsFrozen(trainLabel);
         };
-        Analysis ana(availableTrain, selection);
-        QVector<std::pair<int, int>> seatVec;
-        int trainNoIdx = ana.analysisOneTrain(seatVec, stationMap, m_currentTrainCode,
-                                              m_seatTypes, m_passengerCount);
-        if (trainNoIdx != -1) {
+        // 分析层只产出事实；通知正文由 app 层拼（app::midStationMessage）。
+        core::analysis::SelectionSnapshot snapshot;
+        snapshot.trains = core::trainRowsFromLists(availableTrain);
+        snapshot.context = selection;
+        snapshot.stationMap = stationMap;
+        const core::analysis::AnalysisResult analysisResult = core::analysis::analyzeSingleTrain(
+            snapshot, m_currentTrainCode, m_seatTypes, m_passengerCount);
+        if (analysisResult.hasSelectedTrain()) {
             m_complete = true;
-            QString msg;
-            msg = _("列车 <font color=\"#ff0000\">%1 %2-%3</font> 尚有")
-                      .arg(availableTrain[trainNoIdx][ESTATIONTRAINCODE],
-                           stationMap.value(availableTrain[trainNoIdx][EFROMSTATIONTELECODE]),
-                           stationMap.value(availableTrain[trainNoIdx][ETOSTATIONTELECODE]));
-            for (int i = 0; i < seatVec.size(); i++) {
-                QString ticketStr = availableTrain[trainNoIdx][seatVec[i].first + EGGNUM];
-                msg.append(_("%1余票<font color=\"#ff0000\">%2</font>，")
-                               .arg(ticketIndexToSeatTypeName(seatVec[i].first),
-                                    ticketStr == _("有") ? _("充足") : ticketStr + _("张")));
+            net::MidStationNotice notice;
+            notice.trainCode = availableTrain[analysisResult.train.index][ESTATIONTRAINCODE];
+            notice.fromStation =
+                stationMap.value(availableTrain[analysisResult.train.index][EFROMSTATIONTELECODE]);
+            notice.toStation =
+                stationMap.value(availableTrain[analysisResult.train.index][ETOSTATIONTELECODE]);
+            for (const core::analysis::SeatPick &pick : analysisResult.seatPicks) {
+                notice.seats.append(qMakePair(pick.name, pick.ticketCount));
             }
             int pos = 0;
             for (int i = 0; i < m_stations.size(); i++) {
@@ -288,15 +290,10 @@ int MidTrainQuery::onStationTicketReply(const QVariantMap &data,
                     break;
                 }
             }
-            const int n = m_midPos - pos;
-            if (n < 0) {
-                msg.append(_("比到达站 %1 <font color=\"#ff0000\">多买 %2 站</font>，").arg(m_midName).arg(n));
-            } else {
-                msg.append(_("比到达站 %1 需<font color=\"#ff0000\">补票 %2 站</font>，").arg(m_midName).arg(n));
-            }
-            msg.append(_("余票信息实时变化，请以查询为准"));
+            notice.midStation = m_midName;
+            notice.extraStations = m_midPos - pos;
             notification.title = QTime::currentTime().toString("hh:mm:ss");
-            notification.message = msg;
+            notification.message = m_formatNotice ? m_formatNotice(notice) : QString();
             notification.icon = "://img/train_icon.png";
             notification.url = data.value("requestUrl").toString();
         }

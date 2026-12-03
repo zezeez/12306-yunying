@@ -93,6 +93,9 @@ UI_NET_ALLOWED = frozenset({
     # 传递包含是安全的。
     "net/common/querytype.h",
     "net/common/nettypes.h",
+    # 展示层文案的注入契约：只有两个 std::function 与一个纯数据载荷，
+    # 不含任何实现或可变状态。措辞由 app 层提供（见 app/main.cpp 组合根）。
+    "net/common/presentationmessages.h",
 })
 
 # Headers that are allowed although they live in another layer (shrink over time).
@@ -134,6 +137,38 @@ RETIRED_HEADERS = (
     "include/core/domain/data_types.h",
     "include/core/domain/app_constants.h",
 )
+
+# core 层允许出现的中文：只有协议数据本身。
+#
+# 席别名、余票状态标记、订票状态词都是 12306 接口里的取值，不是给用户看的
+# 句子；调试日志里的字段名（"忽略回调"之类）也是给开发者看的。除此之外，
+# core 里出现中文就意味着界面文案漏到了算法层——措辞属于 app 层。
+CORE_CJK_ALLOWED = frozenset({
+    # 席别名
+    "商务座", "特等座", "优选一等座", "一等座", "二等座", "高级软卧", "软卧", "硬卧",
+    "软座", "硬座", "无座", "动卧", "其他", "未知",
+    # 余票状态
+    "有", "无",
+    # 订票状态
+    "候补", "预订", "起售",
+    # 调试日志的字段名
+    "忽略回调", "当前状态", "期望",
+})
+
+# 全局作用域的 class Analysis 与它那批自由函数是旧实现的形状：算法结果散在
+# 出参和类成员里，措辞写死在 core 里。现在算法在 core::analysis 命名空间下，
+# 输入是不可变快照、输出是显式结果对象；这些名字复活就意味着又退回去了。
+GLOBAL_ANALYSIS_CLASS_RE = re.compile(r"^\s*(?:class|struct)\s+Analysis\s*[:{;]", re.MULTILINE)
+RETIRED_GLOBAL_SYMBOLS = (
+    "analysisTrain", "analysisOneTrain", "mayCandidate", "trainSelectSeatType",
+    "generateSubmitTicketInfo", "seatTypeNameToTicketIndex", "ticketIndexToSeatTypeName",
+    "seatTypeNoToCode", "seatTypeNameToCode", "seatTypeCodeToName",
+)
+
+# core 里的 goto：旧的车次挑选用 goto again 回跳重跑一轮（条件太紧时去掉条件
+# 再来一次）。跳转会打断作用域规则，编译器也管不住变量状态；同样的语义用
+# 两轮循环写清楚。
+CORE_GOTO_RE = re.compile(r"^\s*goto\s+\w+\s*;", re.MULTILINE)
 
 # 请求值类型头只需要 User-Agent 一个常量，不该把整张端点表拖进来
 # （那会让"构造一个 GET 请求"依赖上全部协议地址与密钥）。
@@ -178,6 +213,65 @@ def core_layout_findings(root: str) -> list[tuple[str, str]]:
                     findings.append((rel, "core must not know table columns; use core::PriceBucket"))
                 if CORE_UI_STATE_RE.search(code):
                     findings.append((rel, "core must not know interface state; use TrainRowRequest flags"))
+    return findings
+
+
+CJK_RE = re.compile(r"[㐀-鿿]")
+STRING_LITERAL_RE = re.compile(r'"((?:[^"\\]|\\.)*)"')
+
+
+def core_wording_findings(root: str) -> list[tuple[str, str]]:
+    """core 层不得产出面向用户的中文文案。
+
+    core 里剩下的中文只能是协议取值（席别名、余票状态、订票状态）与调试
+    日志的字段名；句子级别的措辞属于 app 层——算法只给事实，措辞由
+    app::analysisMessages / app::candidateMessages 翻译。
+    """
+    findings: list[tuple[str, str]] = []
+    for base in ("include/core", "src/core"):
+        top = os.path.join(root, base)
+        for dirpath, dirnames, filenames in os.walk(top):
+            dirnames[:] = [d for d in dirnames if d not in (".git", "build")]
+            for name in sorted(filenames):
+                if not name.endswith((".cpp", ".h", ".hpp")):
+                    continue
+                full = os.path.join(dirpath, name)
+                rel = os.path.relpath(full, root).replace("\\", "/")
+                with open(full, encoding="utf-8", errors="replace") as fh:
+                    text = fh.read()
+                code = strip_code(text, drop_literals=False)
+                for literal in STRING_LITERAL_RE.findall(code):
+                    if not CJK_RE.search(literal):
+                        continue
+                    if literal in CORE_CJK_ALLOWED:
+                        continue
+                    findings.append((rel, f"core must not carry user-facing wording: \"{literal[:40]}\""))
+    return findings
+
+
+def analysis_shape_findings(root: str) -> list[tuple[str, str]]:
+    """守住 core::analysis 的新形状：不许复活全局 Analysis 类与它的自由函数，
+    也不许在 core 里用 goto 表达控制流。"""
+    findings: list[tuple[str, str]] = []
+    for base in ("include/core", "src/core"):
+        top = os.path.join(root, base)
+        for dirpath, dirnames, filenames in os.walk(top):
+            dirnames[:] = [d for d in dirnames if d not in (".git", "build")]
+            for name in sorted(filenames):
+                if not name.endswith((".cpp", ".h", ".hpp")):
+                    continue
+                full = os.path.join(dirpath, name)
+                rel = os.path.relpath(full, root).replace("\\", "/")
+                with open(full, encoding="utf-8", errors="replace") as fh:
+                    code = strip_code(fh.read(), drop_literals=True)
+                if GLOBAL_ANALYSIS_CLASS_RE.search(code):
+                    findings.append((rel, "global class Analysis is retired; use core::analysis "
+                                          "free functions over SelectionSnapshot"))
+                for symbol in RETIRED_GLOBAL_SYMBOLS:
+                    if re.search(r"\b" + re.escape(symbol) + r"\s*\(", code):
+                        findings.append((rel, f"'{symbol}' is retired; use the core::analysis API"))
+                if CORE_GOTO_RE.search(code):
+                    findings.append((rel, "core must not use goto; express the retry as a loop"))
     return findings
 
 
@@ -439,6 +533,8 @@ def main() -> int:
     violations.extend(contract_guards(root))
     violations.extend(retired_header_findings(root))
     violations.extend(core_layout_findings(root))
+    violations.extend(core_wording_findings(root))
+    violations.extend(analysis_shape_findings(root))
 
     if violations:
         print(f"LAYER VIOLATIONS ({len(violations)}) across {scanned} files\n")

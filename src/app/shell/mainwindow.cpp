@@ -591,7 +591,8 @@ core::SelectionContext MainWindow::buildSelectionContext()
     ctx.isTrainFrozen = [this](const QString &trainLabel) {
         return m_frozenTrains.contains(trainLabel);
     };
-    ctx.log = [this](const QString &message) { formatOutput(message); };
+    // 注意这里没有"日志输出"回调：分析层只产出事实，措辞由 app 层翻译
+    // （app::analysisMessages），core 不再往界面写中文。
     ctx.addCandidateSeatType = [this](QChar code) {
         m_executor->post([orderFlow = m_orderFlow, code]() { orderFlow->addCandidateSeatType(code); });
     };

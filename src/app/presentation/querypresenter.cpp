@@ -1,6 +1,7 @@
 #include "app/presentation/querypresenter.h"
 
 #include "app/state/selectionmodel.h"
+#include "app/presentation/analysismessages.h"
 #include "core/selection/analysis.h"
 #include "core/config/configdata.h"
 #include "core/domain/user_config.h"
@@ -9,6 +10,7 @@
 #include "core/domain/literals.h"
 #include "core/domain/submit_draft.h"
 #include "core/domain/train_description.h"
+#include "core/protocol/train_row_fields.h"
 #include "core/protocol/traininfoparser.h"
 #include "net/transport/networkexecutor.h"
 #include "net/contracts/iqueryservice.h"
@@ -152,22 +154,33 @@ void QueryPresenter::onTicketData(const core::TicketQueryResult &result)
                             .arg(allTrain.size())
                             .arg(canBooking));
 
-        Analysis candidateAnalysis(candidateTrain, m_contextBuilder ? m_contextBuilder() : core::SelectionContext());
+        // 分析层只产出事实：选中的车次、余票、席别、提交串与失败原因。
+        // 措辞由 app 层翻译（app::analysisMessages），core 里不再有中文文案。
+        const core::SelectionContext selectionContext =
+            m_contextBuilder ? m_contextBuilder() : core::SelectionContext();
+
+        core::analysis::SelectionSnapshot candidateSnapshot;
+        candidateSnapshot.trains = core::trainRowsFromLists(candidateTrain);
+        candidateSnapshot.context = selectionContext;
+        candidateSnapshot.stationMap = stationMap;
+
         const QList<QString> &candidateSeatTypes = m_selection->seatTypes();
         const QSet<QString> &selectedTrains = m_selection->trainSet();
-        auto mayCandidate = [&](Analysis &analysis) {
-            QStringList messages;
-            CandidateDateInfo candidateInfo;
-            const bool result = analysis.mayCandidate(stationMap, (*m_config).getUserConfig().tourDate,
-                                                      candidateSeatTypes, selectedTrains, messages,
-                                                      &candidateInfo);
-            for (const QString &message : messages) {
+        auto mayCandidate = [&]() {
+            const core::analysis::CandidateResult candidateResult =
+                core::analysis::analyzeCandidate(candidateSnapshot,
+                                                 (*m_config).getUserConfig().tourDate,
+                                                 candidateSeatTypes, selectedTrains);
+            for (const QString &message : app::candidateMessages(candidateResult)) {
                 emit logMessage(message);
             }
-            if (result) {
-                m_executor->post([orderFlow = m_orderFlow, candidateInfo]() { orderFlow->candidateEntry(candidateInfo); });
+            if (candidateResult.hasCandidate) {
+                m_executor->post([orderFlow = m_orderFlow,
+                                  info = candidateResult.candidateInfo]() {
+                    orderFlow->candidateEntry(info);
+                });
             }
-            return result;
+            return candidateResult.hasCandidate;
         };
 
         int trainNoIdx = -1;
@@ -177,19 +190,26 @@ void QueryPresenter::onTicketData(const core::TicketQueryResult &result)
                 // 结束任务
                 requestGrabStop();
             }
-            mayCandidate(candidateAnalysis);
+            mayCandidate();
         } else {
             if ((*m_config).candidateSetting.isCandidate && (*m_config).candidateSetting.prioCandidate) {
-                hasCandidate = mayCandidate(candidateAnalysis);
+                hasCandidate = mayCandidate();
             }
 
             if (canBooking && !hasCandidate) {
-                Analysis ana(availableTrain, m_contextBuilder ? m_contextBuilder() : core::SelectionContext());
-                std::pair<QString, QString> ticketStr;
-                QVector<QPair<QString, QChar>> submitSeatType;
-                trainNoIdx = ana.analysisTrain(ticketStr, submitSeatType, stationMap);
+                core::analysis::SelectionSnapshot snapshot;
+                snapshot.trains = core::trainRowsFromLists(availableTrain);
+                snapshot.context = selectionContext;
+                snapshot.stationMap = stationMap;
+
+                const core::analysis::AnalysisResult analysisResult = core::analysis::analyze(snapshot);
+                for (const QString &message : app::analysisMessages(analysisResult)) {
+                    emit logMessage(message);
+                }
+                trainNoIdx = analysisResult.hasSelectedTrain() ? analysisResult.train.index : -1;
                 if (trainNoIdx != -1) {
-                    if (!ticketStr.first.isEmpty() && !ticketStr.second.isEmpty()) {
+                    const core::analysis::SubmitInfo &submit = analysisResult.submit;
+                    if (!submit.submitTicketInfo.isEmpty() && !submit.oldPassengerTicketInfo.isEmpty()) {
                         const QStringList &row = availableTrain[trainNoIdx];
                         SubmitTicketDraft draft;
                         draft.trainCode = row[ESTATIONTRAINCODE];
@@ -206,17 +226,17 @@ void QueryPresenter::onTicketData(const core::TicketQueryResult &result)
                         draft.fromTime = row[ESTARTTIME];
                         draft.toTime = row[EARRIVETIME];
                         draft.travelTime = row[ESPENDTIME];
-                        draft.submitSeatType = submitSeatType;
-                        draft.passengerTicketInfo = ticketStr.first;
-                        draft.oldPassengerTicketInfo = ticketStr.second;
+                        draft.submitSeatType = submit.seatTypes;
+                        draft.passengerTicketInfo = submit.submitTicketInfo;
+                        draft.oldPassengerTicketInfo = submit.oldPassengerTicketInfo;
                         draft.bedLevelInfo = row[EBEDLEVELINFO];
                         draft.seatDiscountInfo = row[ESEATDISCOUNTINFO];
-                        const QChar seatType = submitSeatType.isEmpty() ? QChar() : submitSeatType.first().second;
+                        const QChar seatType = submit.seatTypes.isEmpty() ? QChar() : submit.seatTypes.first().second;
                         // 座位/床铺必须在界面线程读成值，再整体投递到网络线程。
                         const app::SeatChoice choice = m_seatChoiceReader
                                                             ? m_seatChoiceReader(seatType)
                                                             : app::SeatChoice();
-                        const QString seats = submitSeatType.isEmpty() ? QString() : choice.seats;
+                        const QString seats = submit.seatTypes.isEmpty() ? QString() : choice.seats;
                         const int bedLow = choice.bedLow;
                         const int bedMiddle = choice.bedMiddle;
                         const int bedHigh = choice.bedHigh;
@@ -250,7 +270,7 @@ void QueryPresenter::onTicketData(const core::TicketQueryResult &result)
             if ((*m_config).candidateSetting.isCandidate &&
                 !(*m_config).candidateSetting.prioCandidate &&
                 trainNoIdx == -1) {
-                mayCandidate(candidateAnalysis);
+                mayCandidate();
             }
         }
     }

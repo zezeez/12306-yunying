@@ -14,6 +14,7 @@
 #include <QDebug>
 
 #include <algorithm>
+#include "core/domain/seat_type_catalog.h"
 
 using net::http::HttpRequest;
 
@@ -216,7 +217,7 @@ bool CandidateFlowController::confirmHB()
         if (!trainDate.train.isEmpty()) {
             for (k = 0; k < trainDate.train[0].seatType.size(); k++) {
                 if (k < 3) {
-                    dispSeat += seatTypeCodeToName(trainDate.train[0].seatType[k]) + ',';
+                    dispSeat += core::SeatTypeCatalog::nameOfSubmitCode(trainDate.train[0].seatType[k]) + ',';
                 }
                 if (!seatCode.contains(trainDate.train[0].seatType[k])) {
                     seatCode.insert(trainDate.train[0].seatType[k]);

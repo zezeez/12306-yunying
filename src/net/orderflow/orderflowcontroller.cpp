@@ -14,6 +14,7 @@
 
 #include <QDateTime>
 #include <QDebug>
+#include "core/domain/seat_type_catalog.h"
 
 using namespace core::orderflow;
 
@@ -245,7 +246,7 @@ bool OrderFlowController::completeOrderSuccess()
         if (!seatDesc.isEmpty()) {
             seatDesc.append(_("、"));
         }
-        seatDesc.append(seatTypeCodeToName(seat.second));
+        seatDesc.append(core::SeatTypeCatalog::nameOfSubmitCode(seat.second));
     }
     if (seatDesc.isEmpty()) {
         seatDesc = _("未知席别");
@@ -306,7 +307,8 @@ void OrderFlowController::sendMail()
             mailContent += _("<td>%1</td>").arg(now.toString(_("yyyy-MM-dd hh:mm:ss")));
             mailContent += _("<td>%1</td>").arg(orderDraft().date);
             mailContent += _("<td>%1</td>").arg(orderDraft().trainCode);
-            mailContent += _("<td>%1</td>").arg(seatTypeCodeToName(orderDraft().submitSeatType[i].second));
+            mailContent += _("<td>%1</td>").arg(
+                core::SeatTypeCatalog::nameOfSubmitCode(orderDraft().submitSeatType[i].second));
             mailContent += _("<td>%1</td>").arg(orderDraft().startSTationName);
             mailContent += _("<td>%1</td>").arg(orderDraft().endStationName);
             mailContent += _("<td>%1</td>").arg(orderDraft().fromStationName);

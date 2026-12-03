@@ -12,6 +12,7 @@
 #include <functional>
 
 #include "net/common/protocolclient.h"
+#include "net/common/presentationmessages.h"
 
 class QNetworkReply;
 class SessionData;
@@ -48,10 +49,14 @@ class MidTrainQuery : public QObject, public net::ProtocolClient
 public:
     using PublishNotification = std::function<void(const QString &, const QString &,
                                                    const QString &, const QString &)>;
+    // 通知正文的措辞由 app 层注入：net 只描述查到了什么（net::MidStationNotice），
+    // 句子与 HTML 标记由 app 拼（app::midStationMessage）。
+    using FormatNotice = std::function<QString(const net::MidStationNotice &)>;
 
     MidTrainQuery(HttpTransport &http, NetMetrics &metrics, core::LogBus &log,
                   SessionData &session, net::QueryProtocolState &state,
-                  PublishNotification publishNotification);
+                  PublishNotification publishNotification,
+                  FormatNotice formatNotice = {});
     ~MidTrainQuery() override;
 
     // 配置并启动：旧版的 clear() / initTrain() / start() 三步收进一次调用，
@@ -78,6 +83,7 @@ private:
     SessionData &m_session;
     net::QueryProtocolState &m_state;
     PublishNotification m_publishNotification;
+    FormatNotice m_formatNotice;
 
     // 车次层
     QQueue<QStringList> m_pendingTrains;

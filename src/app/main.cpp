@@ -1,5 +1,6 @@
 #include "app/platform/secret_store.h"
 #include "app/shell/mainwindow.h"
+#include "app/presentation/analysismessages.h"
 
 #include "core/domain/literals.h"
 
@@ -85,8 +86,19 @@ int main(int argc, char *argv[])
     netThread.start();
 
     net::NetworkStack *stack = nullptr;
-    QMetaObject::invokeMethod(netContext, [&stack, &logBus]() { stack = new net::NetworkStack(logBus); },
-                              Qt::BlockingQueuedConnection);
+    // 展示层文案在这一层接上：net 只产出事实（选了哪趟车、哪个席别、余票多少），
+    // 句子与 HTML 标记由 app 的 analysismessages 拼。
+    net::PresentationMessages messages;
+    messages.midStationMessage = [](const net::MidStationNotice &notice) {
+        return app::midStationMessage(notice);
+    };
+    messages.candidateMessages = [](const core::analysis::CandidateResult &result) {
+        return app::candidateMessages(result);
+    };
+    QMetaObject::invokeMethod(
+        netContext,
+        [&stack, &logBus, messages]() { stack = new net::NetworkStack(logBus, messages); },
+        Qt::BlockingQueuedConnection);
 
     // 界面只拿「投递命令 + 指标快照 + 日志总线 + 五个域接口」，不再有一个能构造整个
     // 网络栈的门面对象；组合根（NetworkStack）只存在于网络线程里。

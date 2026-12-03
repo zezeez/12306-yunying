@@ -5,6 +5,7 @@
 #include "core/domain/grabselection.h"
 #include "core/orderflow/orderflow.h"
 #include "core/orderflow/round_state.h"
+#include "net/common/presentationmessages.h"
 #include "net/orderflow/flowcontroller.h"
 
 #include <functional>
@@ -23,7 +24,8 @@ class CandidateFlowController : public FlowController
 public:
     CandidateFlowController(HttpTransport &http, NetMetrics &metrics, core::LogBus &log,
                             SessionData &session, net::QueryProtocolState &state,
-                            ILoginService &login, IQueryService &query, IPayService &pay);
+                            ILoginService &login, IQueryService &query, IPayService &pay,
+                            net::PresentationMessages messages = {});
     ~CandidateFlowController() override;
 
     // 状态机状态对外可查：原先 SessionData 里的 candidateRunStatus 是同一份信息的
@@ -119,6 +121,8 @@ private:
     std::unique_ptr<core::orderflow::CandidateRoundState> m_round;
     // 界面投递的选择快照（乘车人、候补席别与车次）。
     GrabSelection m_selection;
+    // 展示层文案（由 app 注入）：分析层只给事实，措辞在这里拼。
+    net::PresentationMessages m_messages;
 };
 
 #endif // NET_ORDERFLOW_CANDIDATEFLOWCONTROLLER_H

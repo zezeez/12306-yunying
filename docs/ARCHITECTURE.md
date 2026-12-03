@@ -54,7 +54,8 @@ include/core/data/       appconfig.h        全局配置（单例，持有 Confi
                          appdata.h          会话数据聚合
                          loginconf.h        登录配置（服务端下发）
 include/core/protocol/   traininfoparser.h  车次列表文本解析
-include/core/analysis/   analysis.h         车次/席别选择算法
+include/core/selection/  analysis.h         车次/席别选择算法（core::analysis 自由函数）
+                         analysis_result.h 算法的输出类型（车次/余票矩阵/席别/提交串/失败原因/事实）
                          selection_context.h 选择算法需要的全部外部输入
 include/core/net/        request_params.h   请求参数编码（纯字符串处理）
 include/core/log/        log_bus.h          日志总线（唯一的 messageLogged 信号）
@@ -164,13 +165,14 @@ make check
   以及**完整性**——遍历 `configFields()` 的每个键，开启 `ConfigStore::setReadTrackingEnabled()`
   后跑一遍 `ConfigData::loadFromStore()`，断言每个键都被读过（白名单只列界面自己负责的
   `uiOwned` 键）。新增配置项忘了在 `loadFromStore()` 里读，这套测试会直接失败。
-- `tests/analysis`：车次/席别选择算法（`src/core/selection/analysis.cpp`，约占 core 源码 37%）。
-  43 个用例覆盖 `timeInRange` 边界、席别名/列号/提交码映射、五种席别优先级规则与它们的
+- `tests/analysis`：车次/席别选择算法（`src/core/selection/analysis.cpp`）。
+  50 个用例覆盖 `timeInRange` 边界、席别名/列号/提交码映射、五种席别优先级规则与它们的
   先后顺序、车次选择（余票充足 / 按选中顺序 / 历时最短 / 发车时间）加 `preferG`/`preferD`/
   时间段回退、`partialSubmit` 开与关、冻结车次回调、学生票票种转换、无座提交码回退、
   提交串字段格式、`mayCandidate` 的收集与 `ECANDIDATESEATLIMIT` 限流。夹具复用
   `tests/fixtures/ticket_normal.txt`（真实 56 字段记录）。测试不碰 GUI 与网络：全部输入经
-  `core::SelectionContext` 注入，日志用回调收集。
+  `core::SelectionSnapshot` 注入，断言针对结构化事实（选了哪条规则、取了几张票、
+  余票够不够），不比对界面文案。
 - `tests/sm4`：加密层。GB/T 32907 标准向量（单块与一百万轮）、字符串往返（空串、1/15/16/17/
   100/1000 字节、UTF-8 中文）、短密钥补零与长密钥截断、非法密文被拒绝（"AAAA"、"===="、
   非 16 字节倍数、padding 越界），以及 base64 对 1/2/3/4/5 字节输入的编解码往返。
@@ -272,8 +274,15 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   `orderState()/candidateState()`；「是否处于抢票模式」仍看主窗口的 `grabTicketPbStatus`（那是
   UI 开关，不是流程状态）。终态（Succeeded/Failed）不会自己回到 Idle，停止任务时
   `stopTicketFlows()` 内部会先派发 `Cancelled` 再复位两个状态机。
-- **core 不读全局单例**：`Analysis` 需要的一切都从 `core::SelectionContext` 传入，
-  包括日志回调、冻结车次判定回调、候选席别记录回调。
+- **core 不读全局单例**：`core::analysis` 需要的一切都从 `core::SelectionContext` 传入，
+  包括冻结车次判定回调、候选席别记录回调。算法只返回结果，不回调界面、不写日志。
+- **算法只给事实，措辞在 app 层**：`core::analysis` 产出的是结构化结果
+  （`AnalysisResult`：车次、余票矩阵、席别分配、提交串、失败原因，外加一串
+  `AnalysisEvent` 事实），不产出任何面向用户的中文句子。措辞集中在
+  `app/presentation/analysismessages.cpp`（`analysisMessages` / `candidateMessages` /
+  `midStationMessage`），由组合根 `app/main.cpp` 通过 `net::PresentationMessages` 注入 net 层。
+  改一句提示文案不该动 core，core 也不该知道提示长什么样。
+  `check_layers.py` 会拦下 core 里出现的中文字面量（协议取值除外）。
 - **网络只从 net 层出去**：`net` 以下的代码不构造 `QNetworkAccessManager`，也不拼
   `QNetworkRequest`；`net` 以上的代码不直接发请求，只调 `NetworkExecutor::post()` 与各域接口的信号。
 - **组合根不转发域方法**：需要驱动购票/候补流程的地方（主窗口、登录流程）只拿
@@ -1578,3 +1587,41 @@ Qt 6.9.3 + MinGW 13.1 全量构建零警告，9 套件 244 用例与 9 项静态
   `tst_endpoints` 新增两条源码断言，`tst_analysis` 新增一条用例锁住
   `wantExtras`/`wantBookableCount` 的语义。
 - **验证边界**：全量构建零警告，9 套件 259 用例与 10 项静态门禁全通过。
+
+### 第三十八批：Analysis 收敛为 core::analysis 自由函数（P2 问题 9）
+
+- **问题 9（全局类 + 出参 + goto）**：`class Analysis` 是全局作用域的类（`analysis.h:13`），
+  不是 `core::` 命名空间的一部分；`analysisTrain(std::pair<QString,QString> &ticketStr, ...)`、
+  `analysisOneTrain(QVector<...> &seatVec, ...)`、`mayCandidate(..., QStringList &messages, ...)`
+  三个入口把"算出来的结果"（提交串、席别向量）和"给用户看的句子"（消息串）塞进同一个调用。
+  余票矩阵是类的私有成员，调用方得记得 `initTrainTicketInfo()`；四个车次挑选方法与两个席别
+  挑选方法各自复制了一遍骨架；770 行的 cpp 里还有一处 `goto again;`——条件太紧时跳回
+  去掉条件重跑一轮。措辞（"正在选择席别，使用规则：…"）直接写死在 core 里，
+  `SelectionContext::log` 回调是它唯一的出口。
+- **改法**：`class Analysis` 与 5 个全局自由函数全部删除，改为 `core::analysis` 命名空间下的
+  自由函数，输入是不可变的 `SelectionSnapshot`（车次行 + `SelectionContext` + 车站表），
+  输出是显式的 `AnalysisResult`——车次、余票矩阵、席别分配、提交串、失败原因
+  （`FailureReason`）、实际采用的规则，外加一串结构化事实 `AnalysisEvent`
+  （采用了哪条规则 / 选了哪趟车 / 取了哪个席别几张 / 余票是否不足 / 席别有没有提交码）。
+  四条车次规则合并为 `selectTrainByRule(..., TrainRule rule, ...)` 一份实现，
+  五条席别规则合并为 `selectSeatTypesWith(...)` 一个 `switch`；`goto again` 换成
+  "带条件跑一轮，条件太紧再去掉条件跑一轮"的两轮循环，语义逐位一致。
+- **措辞下沉到 app**：core 里的 11 处中文文案全部删除，`SelectionContext::log` 回调与
+  `logOutput()` 一并消失。措辞集中在新文件 `app/presentation/analysismessages.cpp`
+  （`analysisMessages` / `candidateMessages` / `midStationMessage`）。net 层需要文案时
+  走 `net::PresentationMessages`——两个 `std::function` 与一个纯数据载荷
+  （`net/common/presentationmessages.h`），由组合根 `app/main.cpp` 接到 app 的实现上。
+  中间站通知从"net 层自己拼 HTML"改成"net 层给结构化载荷 `net::MidStationNotice`，
+  app 层拼正文"。
+- **取舍**：`analyzeSingleTrain()` 原有一个 `quiet` 参数，用来压制"要不要打扰用户"的日志；
+  日志通道搬到 app 层之后，core 已经不需要知道结果会不会被显示，这个参数没有存在意义，
+  连同 `selectSeatTypesWith` 里的分支一起去掉——事实一律产出，要不要说由 app 决定。
+  `SubmitInfo` 因此补上 `unsupportedSeatTypes`：原来"席别没有提交码"这条事实只存在于
+  消息串里，现在也进了结果对象。
+- **防回流**：`check_layers.py` 新增三条护栏——core 全树不得出现全局 `class Analysis`
+  与那批退役的自由函数名；core 里不得出现 `goto`；core 里的中文字面量只允许协议取值
+  （席别名、"有/无"、"候补/预订/起售"）与调试日志字段名，其余一律视为措辞漏回算法层。
+  `tst_analysis` 全部断言改为针对结构化事实（`usedTrainRule` / `usedSeatRule` /
+  `countEvents` / `pickedSeat`），不再比对中文句子。
+- **验证边界**：全量构建零警告，9 套件 259 用例与 10 项静态门禁全通过
+  （`tst_analysis` 50 用例，其余 8 套件 209 用例）。

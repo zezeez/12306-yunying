@@ -12,6 +12,7 @@
 #include <utility>
 
 #include "core/selection/analysis.h"
+#include "core/selection/analysis_result.h"
 #include "core/selection/train_row.h"
 #include "core/selection/selection_context.h"
 #include "core/domain/grab_setting.h"
@@ -22,12 +23,22 @@
 #include "core/domain/email_address.h"
 #include "core/domain/seat_type_catalog.h"
 #include "core/domain/train_prefix.h"
+#include "core/protocol/train_row_fields.h"
 
 // 车次/席别选择算法（src/core/selection/analysis.cpp）此前完全没有测试：
 // 它决定「提交哪趟车、哪个席别、几张票、生成什么订单串」，
 // 选错只会表现为抢票失败或下错单，类型系统一点忙也帮不上。
+//
+// 算法现在是一组 core::analysis 下的自由函数：输入是不可变的 SelectionSnapshot，
+// 输出是显式的 AnalysisResult / CandidateResult。算法只产出事实——
+// 用了哪条规则、选了哪个席别、余票多少、为什么失败——
+// 「余票充足的车次优先提交」这类句子由 app 层翻译，core 一概不管。
+// 因此这里的断言也针对事实，而不是中文文案。
 // 本文件只使用 corelib 暴露的类型与回调，不碰 GUI / 网络。
 namespace {
+
+using core::analysis::AnalysisEvent;
+using core::analysis::SeatPick;
 
 // 与 analysis.cpp 的 seatColumnIndex 同构：车次信息表里的席位列 = 枚举值 - EGGNUM。
 int seatColumn(TrainInfoEnum seat)
@@ -101,6 +112,18 @@ core::StationCodeMap stationMap()
     return map;
 }
 
+// 算法的新输入快照：车次行 + 选择上下文 + 车站表。
+core::analysis::SelectionSnapshot snapshotOf(const QVector<QStringList> &trains,
+                                             const core::SelectionContext &ctx,
+                                             const core::StationCodeMap &map = stationMap())
+{
+    core::analysis::SelectionSnapshot snapshot;
+    snapshot.trains = core::trainRowsFromLists(trains);
+    snapshot.context = ctx;
+    snapshot.stationMap = map;
+    return snapshot;
+}
+
 core::Passenger makePassenger(const QString &name, const QString &passType,
                               const QString &idNo, const QString &mobile,
                               const QString &encoded)
@@ -159,9 +182,65 @@ TrainPrioSetting timeRangePrio(int beginHour, int beginMinute, int endHour, int 
     return prio;
 }
 
-QString joined(const QStringList &messages)
+// ——————————————————————————————————————————————————————————————
+// 事实断言：算法给的是结构化事件，不是中文句子。
+// ——————————————————————————————————————————————————————————————
+
+int countEvents(const QVector<AnalysisEvent> &events, AnalysisEvent::Kind kind)
 {
-    return messages.join(QStringLiteral("\n"));
+    int count = 0;
+    for (const AnalysisEvent &event : events) {
+        if (event.kind == kind) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+const AnalysisEvent *findEvent(const QVector<AnalysisEvent> &events, AnalysisEvent::Kind kind)
+{
+    for (const AnalysisEvent &event : events) {
+        if (event.kind == kind) {
+            return &event;
+        }
+    }
+    return nullptr;
+}
+
+// 某条规则是否被采用（车次规则 / 席别规则）。
+bool usedTrainRule(const QVector<AnalysisEvent> &events, core::analysis::TrainRule rule)
+{
+    for (const AnalysisEvent &event : events) {
+        if (event.kind == AnalysisEvent::Kind::TrainRuleApplied && event.trainRule == rule) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool usedSeatRule(const QVector<AnalysisEvent> &events, core::analysis::SeatRule rule)
+{
+    for (const AnalysisEvent &event : events) {
+        if (event.kind == AnalysisEvent::Kind::SeatRuleApplied && event.seatRule == rule) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// 是否取用了某个席别的票；ticketCount >= 0 时同时校验余票数。
+bool pickedSeat(const QVector<SeatPick> &picks, const QString &name, int ticketCount = -1)
+{
+    for (const SeatPick &pick : picks) {
+        if (pick.name != name) {
+            continue;
+        }
+        if (ticketCount >= 0 && pick.ticketCount != ticketCount) {
+            return false;
+        }
+        return true;
+    }
+    return false;
 }
 
 QStringList submitFields(const QString &ticketStr)
@@ -266,46 +345,53 @@ private slots:
     void existingFixtureRecordIsSelectable();
 };
 
-// analysis.cpp:41-193 —— 席别名 <-> 车次表列号 <-> 提交码 的映射。
+// 席别名 <-> 余票矩阵列号 <-> 提交码 的映射。以前这些函数是 analysis.cpp 里的
+// 全局自由函数，现在是 SeatTypeCatalog 上的查询——映射只有一份事实来源。
 void AnalysisTest::seatNameMappingMatchesColumnLayout()
 {
     const QList<QString> names = {QStringLiteral("二等座"), QStringLiteral("一等座"),
                                   QStringLiteral("商务座"), QStringLiteral("无座"),
                                   QStringLiteral("其他")};
-    QVector<int> indices;
-    QCOMPARE(seatTypeNameToTicketIndex(names, indices), 5);
+    const QVector<int> indices = core::SeatTypeCatalog::ticketIndexesOfNames(names);
     QCOMPARE(int(indices.size()), 5);
     QCOMPARE(indices[0], seatColumn(EZENUM));
     QCOMPARE(indices[1], seatColumn(EZYNUM));
     QCOMPARE(indices[2], seatColumn(ESWZNUM));
     QCOMPARE(indices[3], seatColumn(EWZNUM));
     QCOMPARE(indices[4], seatColumn(EQTNUM));
-    // 列号本身也是对外契约（seatVec 里返回的就是它）。
+    // 列号本身也是对外契约（席别分配里返回的就是它）。
     QCOMPARE(seatColumn(EQTNUM), 2);
     QCOMPARE(seatColumn(EZENUM), 10);
     QCOMPARE(seatColumn(ESWZNUM), 12);
 
-    QCOMPARE(ticketIndexToSeatTypeName(seatColumn(EGGNUM)), QStringLiteral("优选一等座"));
-    QCOMPARE(ticketIndexToSeatTypeName(seatColumn(ESRRBNUM)), QStringLiteral("动卧"));
-    QCOMPARE(ticketIndexToSeatTypeName(int(EYPEX) - int(EGGNUM)), QStringLiteral("未知"));
+    QCOMPARE(core::SeatTypeCatalog::nameOfTicketIndex(seatColumn(EGGNUM)),
+             QStringLiteral("优选一等座"));
+    QCOMPARE(core::SeatTypeCatalog::nameOfTicketIndex(seatColumn(ESRRBNUM)),
+             QStringLiteral("动卧"));
+    QCOMPARE(core::SeatTypeCatalog::nameOfTicketIndex(int(EYPEX) - int(EGGNUM)),
+             QStringLiteral("未知"));
 
     // 未知席别名被跳过，不能把后面的席别顶到错误的位置上。
-    QVector<int> mixedIndices;
-    const QList<QString> mixed = {QStringLiteral("不存在"), QStringLiteral("二等座")};
-    QCOMPARE(seatTypeNameToTicketIndex(mixed, mixedIndices), 1);
+    const QVector<int> mixedIndices = core::SeatTypeCatalog::ticketIndexesOfNames(
+        {QStringLiteral("不存在"), QStringLiteral("二等座")});
     QCOMPARE(int(mixedIndices.size()), 1);
     QCOMPARE(mixedIndices[0], seatColumn(EZENUM));
 
-    QCOMPARE(seatTypeNameToCode(QStringLiteral("动卧")), QChar('F'));
-    QCOMPARE(seatTypeNameToCode(QStringLiteral("不存在")), QChar('0'));
-    QCOMPARE(seatTypeCodeToName(QChar('F')), QStringLiteral("动卧"));
-    QCOMPARE(seatTypeCodeToName(QChar('Z')), QStringLiteral("未知"));
-    QCOMPARE(seatTypeNoToCode(EZENUM), QChar('O'));
-    QCOMPARE(seatTypeNoToCode(EWZNUM), QChar('W'));
-    QCOMPARE(seatTypeNoToCode(EGGNUM), QChar('D'));
+    QCOMPARE(core::SeatTypeCatalog::submitCodeOfName(QStringLiteral("动卧")), QChar('F'));
+    QCOMPARE(core::SeatTypeCatalog::submitCodeOfName(QStringLiteral("不存在")), QChar('0'));
+    QCOMPARE(core::SeatTypeCatalog::nameOfSubmitCode(QChar('F')), QStringLiteral("动卧"));
+    QCOMPARE(core::SeatTypeCatalog::nameOfSubmitCode(QChar('Z')), QStringLiteral("未知"));
+    QCOMPARE(core::SeatTypeCatalog::submitCodeOfField(EZENUM), QChar('O'));
+    QCOMPARE(core::SeatTypeCatalog::submitCodeOfField(EWZNUM), QChar('W'));
+    QCOMPARE(core::SeatTypeCatalog::submitCodeOfField(EGGNUM), QChar('D'));
+
+    // 席别名 → 列号 的可选版本：未登记返回空，而不是一个假的列号。
+    QVERIFY(!core::SeatTypeCatalog::ticketIndexOfName(QStringLiteral("不存在")).has_value());
+    QCOMPARE(core::SeatTypeCatalog::ticketIndexOfName(QStringLiteral("二等座")),
+             std::optional<int>(seatColumn(EZENUM)));
 }
 
-// SeatTypeCatalog 是席别映射的唯一事实来源。名字、提交码、票价字母、表格列、
+// SeatTypeCatalog 是席别映射的唯一事实来源。名字、提交码、票价字母、价格档位、
 // 余票矩阵列号必须两两一致——上一版这些映射散在五张 QMap 和一个 seat_codes.h 里，
 // 「改一处漏一处」、「高级软卧提交码写成 'A'」都是这么来的。
 // 发件人地址只有一种规范表示：完整地址 local@domain（core/domain/email_address.*）。
@@ -361,9 +447,11 @@ void AnalysisTest::seatCatalogIsConsistent()
         QCOMPARE(core::SeatTypeCatalog::byField(field), &info);
         QVERIFY(!info.submitCode.isNull());
         QCOMPARE(core::SeatTypeCatalog::bySubmitCode(info.submitCode), &info);
-        QCOMPARE(seatTypeNameToCode(info.name), info.submitCode);
-        QCOMPARE(seatTypeNoToCode(TrainInfoEnum(field)), info.submitCode);
-        QCOMPARE(seatTypeCodeToName(info.submitCode), info.name);
+        QCOMPARE(core::SeatTypeCatalog::submitCodeOfName(info.name), info.submitCode);
+        QCOMPARE(core::SeatTypeCatalog::submitCodeOfField(field), info.submitCode);
+        QCOMPARE(core::SeatTypeCatalog::nameOfSubmitCode(info.submitCode), info.name);
+        QCOMPARE(core::SeatTypeCatalog::submitCodeOfTicketIndex(field - int(EGGNUM)),
+                 info.submitCode);
         QVERIFY(!info.priceCode.isNull());
         QCOMPARE(core::SeatTypeCatalog::byPriceCode(info.priceCode), &info);
         const auto bucket = core::SeatTypeCatalog::bucketOfPriceCode(info.priceCode);
@@ -375,7 +463,7 @@ void AnalysisTest::seatCatalogIsConsistent()
 
     // 高级软卧的提交码必须是 '6'：历史实现写成了 'A'（高级动卧），
     // 与 ticketIndexToCode 的 '6' 冲突，用户会被下成别的席别。
-    QCOMPARE(seatTypeNoToCode(EGRNUM), QChar('6'));
+    QCOMPARE(core::SeatTypeCatalog::submitCodeOfField(EGRNUM), QChar('6'));
     QCOMPARE(core::SeatTypeCatalog::byTicketIndex(seatColumn(EGRNUM))->submitCode, QChar('6'));
     QCOMPARE(core::SeatTypeCatalog::ticketColumnCount(), int(EYPEX) - int(EGGNUM));
 
@@ -390,7 +478,7 @@ void AnalysisTest::seatCatalogIsConsistent()
     QCOMPARE(columns.last().second, EQTNUM);
 }
 
-// 旧实现的 trainSelectSeatType 会就地扣减 trainTicketInfo，同一份解析结果第二次调用
+// 旧实现的 trainSelectSeatType 会就地扣减余票矩阵，同一份解析结果第二次调用
 // 会选到不同席别；而且必须先手工调 initTrainTicketInfo，忘调就拿空结果。
 // 现在矩阵只读、初始化在入口隐式完成。
 void AnalysisTest::seatSelectionIsIdempotentAndInitIsImplicit()
@@ -404,44 +492,29 @@ void AnalysisTest::seatSelectionIsIdempotentAndInitIsImplicit()
     configureSeatPrio(ctx, true, false, false, false, false);
 
     const QVector<QStringList> trains = {train};
-    Analysis ana(trains, ctx);
-    // 故意不调 initTrainTicketInfo()：入口必须自己保证矩阵就绪。
-    QStringList messages;
-    const QVector<std::pair<int, int>> first =
-        ana.trainSelectSeatType(0, true, ctx.seatTypes, 3, messages);
-    QCOMPARE(int(first.size()), 1);
-    QCOMPARE(first[0].first, seatColumn(EZYNUM));
-    QCOMPARE(first[0].second, 3);
+    const core::analysis::SelectionSnapshot snapshot = snapshotOf(trains, ctx);
+    // 不需要任何显式初始化：入口自己保证矩阵就绪。
+    const core::analysis::SeatSelection first =
+        core::analysis::selectSeatTypes(snapshot, 0, 3, ctx.seatTypes);
+    QCOMPARE(int(first.picks.size()), 1);
+    QCOMPARE(first.picks[0].column, seatColumn(EZYNUM));
+    QCOMPARE(first.picks[0].taken, 3);
 
     // 第二次结果必须与第一次完全一致（不再"消耗"余票）。
-    QStringList again;
-    const QVector<std::pair<int, int>> second =
-        ana.trainSelectSeatType(0, true, ctx.seatTypes, 3, again);
-    QCOMPARE(int(second.size()), int(first.size()));
-    for (int i = 0; i < int(first.size()); ++i) {
-        QCOMPARE(second[i].first, first[i].first);
-        QCOMPARE(second[i].second, first[i].second);
-    }
-
-    // 显式初始化与隐式初始化必须得到同一答案。
-    Analysis explicitInit(trains, ctx);
-    explicitInit.initTrainTicketInfo();
-    QStringList explicitMessages;
-    const QVector<std::pair<int, int>> explicitSeats =
-        explicitInit.trainSelectSeatType(0, true, ctx.seatTypes, 3, explicitMessages);
-    QCOMPARE(int(explicitSeats.size()), int(first.size()));
-    for (int i = 0; i < int(first.size()); ++i) {
-        QCOMPARE(explicitSeats[i].first, first[i].first);
-        QCOMPARE(explicitSeats[i].second, first[i].second);
+    const core::analysis::SeatSelection second =
+        core::analysis::selectSeatTypes(snapshot, 0, 3, ctx.seatTypes);
+    QCOMPARE(int(second.picks.size()), int(first.picks.size()));
+    for (int i = 0; i < int(first.picks.size()); ++i) {
+        QCOMPARE(second.picks[i].column, first.picks[i].column);
+        QCOMPARE(second.picks[i].taken, first.picks[i].taken);
     }
 
     // 越界索引不再踩矩阵（旧实现会直接 operator[] 越界）。
-    QStringList outOfRange;
-    QVERIFY(ana.trainSelectSeatType(99, true, ctx.seatTypes, 1, outOfRange).isEmpty());
-    QVERIFY(ana.trainSelectSeatType(-1, true, ctx.seatTypes, 1, outOfRange).isEmpty());
+    QVERIFY(core::analysis::selectSeatTypes(snapshot, 99, 1, ctx.seatTypes).picks.isEmpty());
+    QVERIFY(core::analysis::selectSeatTypes(snapshot, -1, 1, ctx.seatTypes).picks.isEmpty());
 }
 
-// analysis.cpp:22-38 —— 起始分钟/结束分钟都是闭区间，跨小时时中间整点直接放行。
+// analysis.cpp —— 起始分钟/结束分钟都是闭区间，跨小时时中间整点直接放行。
 void AnalysisTest::timeInRangeHonoursBothBoundaries()
 {
     const TrainPrioSetting prio = timeRangePrio(8, 30, 12, 15);
@@ -456,7 +529,7 @@ void AnalysisTest::timeInRangeHonoursBothBoundaries()
     QVERIFY(!core::timeInRange(prio, 13, 0));
 }
 
-// analysis.cpp:28-30 —— 起止在同一小时时只看分钟。
+// analysis.cpp —— 起止在同一小时时只看分钟。
 void AnalysisTest::timeInRangeSameHourUsesMinuteBounds()
 {
     const TrainPrioSetting prio = timeRangePrio(10, 0, 10, 30);
@@ -472,7 +545,7 @@ void AnalysisTest::timeInRangeSameHourUsesMinuteBounds()
     QVERIFY(!core::timeInRange(reversed, 10, 50));
 }
 
-// analysis.cpp:25-27 —— 首尾判断是线性的（hour < beginHour || hour > endHour），
+// analysis.cpp —— 首尾判断是线性的（hour < beginHour || hour > endHour），
 // 所以 22:00-01:00 这种跨零点区间完全不可用：hour=1 在第一步就因为 1 < 22 被拒绝，
 // 00:30、23:00 同理。这里把现状钉住（界面也不允许 start > end）。
 void AnalysisTest::timeInRangeDoesNotWrapAcrossMidnight()
@@ -485,7 +558,7 @@ void AnalysisTest::timeInRangeDoesNotWrapAcrossMidnight()
     QVERIFY(!core::timeInRange(prio, 1, 1));
 }
 
-// analysis.cpp:584-607 —— 按用户勾选顺序取席别，够人数就停。
+// 按用户勾选顺序取席别，够人数就停。
 void AnalysisTest::strictSeatTypePrioFollowsSelectionOrder()
 {
     QStringList train = makeTrain(QStringLiteral("G1"));
@@ -498,34 +571,25 @@ void AnalysisTest::strictSeatTypePrioFollowsSelectionOrder()
     configureSeatPrio(ctx, false, true, false, false, false);
 
     const QVector<QStringList> trains = {train};
-    Analysis ana(trains, ctx);
-    ana.initTrainTicketInfo();
+    const core::analysis::SelectionSnapshot snapshot = snapshotOf(trains, ctx);
+    const core::analysis::SeatSelection selection =
+        core::analysis::selectSeatTypes(snapshot, 0, 3, ctx.seatTypes);
 
-    QStringList messages;
-    const QVector<std::pair<int, int>> seatVec =
-        ana.trainSelectSeatType(0, false, ctx.seatTypes, 3, messages);
-
-    QCOMPARE(int(seatVec.size()), 2);
-    QCOMPARE(seatVec[0].first, seatColumn(EZENUM));
-    QCOMPARE(seatVec[0].second, 1);
-    QCOMPARE(seatVec[1].first, seatColumn(EZYNUM));
-    QCOMPARE(seatVec[1].second, 2);
-    QVERIFY(joined(messages).contains(QStringLiteral("按选中席别的顺序提交")));
-    QVERIFY(joined(messages).contains(QStringLiteral("余票5张")));
-    QVERIFY(!joined(messages).contains(QStringLiteral("余票不足")));
-
-    // silent 只影响日志，不影响选择结果。
-    Analysis quiet(trains, ctx);
-    quiet.initTrainTicketInfo();
-    QStringList quietMessages;
-    const QVector<std::pair<int, int>> quietSeatVec =
-        quiet.trainSelectSeatType(0, true, ctx.seatTypes, 3, quietMessages);
-    QVERIFY(quietMessages.isEmpty());
-    QCOMPARE(int(quietSeatVec.size()), 2);
-    QCOMPARE(quietSeatVec[1].second, 2);
+    QCOMPARE(int(selection.picks.size()), 2);
+    QCOMPARE(selection.picks[0].column, seatColumn(EZENUM));
+    QCOMPARE(selection.picks[0].taken, 1);
+    QCOMPARE(selection.picks[1].column, seatColumn(EZYNUM));
+    QCOMPARE(selection.picks[1].taken, 2);
+    // 事实：采用了"按勾选顺序"这条规则。
+    QVERIFY(usedSeatRule(selection.events, core::analysis::SeatRule::SelectedOrder));
+    // 事实：取到二等座 1 张、一等座 5 张。
+    QVERIFY(pickedSeat(selection.picks, QStringLiteral("二等座"), 1));
+    QVERIFY(pickedSeat(selection.picks, QStringLiteral("一等座"), 5));
+    // 事实：票够，不会有"余票不足"事件。
+    QCOMPARE(countEvents(selection.events, AnalysisEvent::Kind::SeatTakesInsufficient), 0);
 }
 
-// analysis.cpp:603-607 —— 所有席别加起来也不够时保留已选部分并给出提示（余票不足提交）。
+// 所有席别加起来也不够时保留已选部分并给出提示（余票不足提交）。
 void AnalysisTest::strictSeatTypePrioReportsInsufficientTickets()
 {
     QStringList train = makeTrain(QStringLiteral("G1"));
@@ -537,19 +601,16 @@ void AnalysisTest::strictSeatTypePrioReportsInsufficientTickets()
     configureSeatPrio(ctx, false, true, false, false, false);
 
     const QVector<QStringList> trains = {train};
-    Analysis ana(trains, ctx);
-    ana.initTrainTicketInfo();
+    const core::analysis::SelectionSnapshot snapshot = snapshotOf(trains, ctx);
+    const core::analysis::SeatSelection selection =
+        core::analysis::selectSeatTypes(snapshot, 0, 5, ctx.seatTypes);
 
-    QStringList messages;
-    const QVector<std::pair<int, int>> seatVec =
-        ana.trainSelectSeatType(0, false, ctx.seatTypes, 5, messages);
-
-    QCOMPARE(int(seatVec.size()), 2);
-    QCOMPARE(seatVec[0].second + seatVec[1].second, 2);
-    QVERIFY(joined(messages).contains(QStringLiteral("余票不足")));
+    QCOMPARE(int(selection.picks.size()), 2);
+    QCOMPARE(selection.picks[0].taken + selection.picks[1].taken, 2);
+    QCOMPARE(countEvents(selection.events, AnalysisEvent::Kind::SeatTakesInsufficient), 1);
 }
 
-// analysis.cpp:487-537 —— 先取余票最多的席别，剩余人数再按勾选顺序补第二个席别。
+// 先取余票最多的席别，剩余人数再按勾选顺序补第二个席别。
 void AnalysisTest::sufficientSeatTypePrioPicksLargestThenFills()
 {
     {
@@ -562,23 +623,17 @@ void AnalysisTest::sufficientSeatTypePrioPicksLargestThenFills()
         ctx.seatTypes = QStringList{QStringLiteral("二等座"), QStringLiteral("一等座"),
                                     QStringLiteral("商务座")};
         configureSeatPrio(ctx, true, false, false, false, false);
-        QStringList logs;
-        ctx.log = [&logs](const QString &message) { logs.append(message); };
 
         const QVector<QStringList> trains = {train};
-        Analysis ana(trains, ctx);
-        ana.initTrainTicketInfo();
+        const core::analysis::SelectionSnapshot snapshot = snapshotOf(trains, ctx);
+        const core::analysis::SeatSelection selection =
+            core::analysis::selectSeatTypes(snapshot, 0, 5, ctx.seatTypes);
 
-        QStringList messages;
-        const QVector<std::pair<int, int>> seatVec =
-            ana.trainSelectSeatType(0, false, ctx.seatTypes, 5, messages);
-
-        QCOMPARE(int(seatVec.size()), 1);
-        QCOMPARE(seatVec[0].first, seatColumn(ESWZNUM));
-        QCOMPARE(seatVec[0].second, 5);
-        QVERIFY(messages.isEmpty());
-        QVERIFY(joined(logs).contains(QStringLiteral("余票充足的席别优先提交")));
-        QVERIFY(joined(logs).contains(QStringLiteral("已选择席别商务座")));
+        QCOMPARE(int(selection.picks.size()), 1);
+        QCOMPARE(selection.picks[0].column, seatColumn(ESWZNUM));
+        QCOMPARE(selection.picks[0].taken, 5);
+        QVERIFY(usedSeatRule(selection.events, core::analysis::SeatRule::SufficientFirst));
+        QVERIFY(pickedSeat(selection.picks, QStringLiteral("商务座"), 9));
     }
     {
         QStringList train = makeTrain(QStringLiteral("G2"));
@@ -590,23 +645,20 @@ void AnalysisTest::sufficientSeatTypePrioPicksLargestThenFills()
         configureSeatPrio(ctx, true, false, false, false, false);
 
         const QVector<QStringList> trains = {train};
-        Analysis ana(trains, ctx);
-        ana.initTrainTicketInfo();
-
-        QStringList messages;
-        const QVector<std::pair<int, int>> seatVec =
-            ana.trainSelectSeatType(0, true, ctx.seatTypes, 5, messages);
+        const core::analysis::SelectionSnapshot snapshot = snapshotOf(trains, ctx);
+        const core::analysis::SeatSelection selection =
+            core::analysis::selectSeatTypes(snapshot, 0, 5, ctx.seatTypes);
 
         // 一等座 4 张全拿，再补 1 张二等座。
-        QCOMPARE(int(seatVec.size()), 2);
-        QCOMPARE(seatVec[0].first, seatColumn(EZYNUM));
-        QCOMPARE(seatVec[0].second, 4);
-        QCOMPARE(seatVec[1].first, seatColumn(EZENUM));
-        QCOMPARE(seatVec[1].second, 1);
+        QCOMPARE(int(selection.picks.size()), 2);
+        QCOMPARE(selection.picks[0].column, seatColumn(EZYNUM));
+        QCOMPARE(selection.picks[0].taken, 4);
+        QCOMPARE(selection.picks[1].column, seatColumn(EZENUM));
+        QCOMPARE(selection.picks[1].taken, 1);
     }
 }
 
-// analysis.cpp:637-647 —— 价格从低到高（无座、硬座、二等座、一等座……）。
+// 价格从低到高（无座、硬座、二等座、一等座……）。
 void AnalysisTest::priceLowSeatTypePrioOrdersByPrice()
 {
     QStringList train = makeTrain(QStringLiteral("G1"));
@@ -621,22 +673,19 @@ void AnalysisTest::priceLowSeatTypePrioOrdersByPrice()
     configureSeatPrio(ctx, false, false, true, false, false);
 
     const QVector<QStringList> trains = {train};
-    Analysis ana(trains, ctx);
-    ana.initTrainTicketInfo();
+    const core::analysis::SelectionSnapshot snapshot = snapshotOf(trains, ctx);
+    const core::analysis::SeatSelection selection =
+        core::analysis::selectSeatTypes(snapshot, 0, 3, ctx.seatTypes);
 
-    QStringList messages;
-    const QVector<std::pair<int, int>> seatVec =
-        ana.trainSelectSeatType(0, false, ctx.seatTypes, 3, messages);
-
-    QCOMPARE(int(seatVec.size()), 2);
-    QCOMPARE(seatVec[0].first, seatColumn(EZENUM));
-    QCOMPARE(seatVec[0].second, 1);
-    QCOMPARE(seatVec[1].first, seatColumn(EZYNUM));
-    QCOMPARE(seatVec[1].second, 2);
-    QVERIFY(joined(messages).contains(QStringLiteral("价格低的席别优先提交")));
+    QCOMPARE(int(selection.picks.size()), 2);
+    QCOMPARE(selection.picks[0].column, seatColumn(EZENUM));
+    QCOMPARE(selection.picks[0].taken, 1);
+    QCOMPARE(selection.picks[1].column, seatColumn(EZYNUM));
+    QCOMPARE(selection.picks[1].taken, 2);
+    QVERIFY(usedSeatRule(selection.events, core::analysis::SeatRule::CheapestFirst));
 }
 
-// analysis.cpp:648-658 —— 价格从高到低（动卧、高级软卧、软卧、商务座……）。
+// 价格从高到低（动卧、高级软卧、软卧、商务座……）。
 void AnalysisTest::priceHighSeatTypePrioOrdersByPrice()
 {
     QStringList train = makeTrain(QStringLiteral("G1"));
@@ -650,20 +699,17 @@ void AnalysisTest::priceHighSeatTypePrioOrdersByPrice()
     configureSeatPrio(ctx, false, false, false, true, false);
 
     const QVector<QStringList> trains = {train};
-    Analysis ana(trains, ctx);
-    ana.initTrainTicketInfo();
+    const core::analysis::SelectionSnapshot snapshot = snapshotOf(trains, ctx);
+    const core::analysis::SeatSelection selection =
+        core::analysis::selectSeatTypes(snapshot, 0, 3, ctx.seatTypes);
 
-    QStringList messages;
-    const QVector<std::pair<int, int>> seatVec =
-        ana.trainSelectSeatType(0, false, ctx.seatTypes, 3, messages);
-
-    QCOMPARE(int(seatVec.size()), 1);
-    QCOMPARE(seatVec[0].first, seatColumn(ESWZNUM));
-    QCOMPARE(seatVec[0].second, 3);
-    QVERIFY(joined(messages).contains(QStringLiteral("价格高的席别优先提交")));
+    QCOMPARE(int(selection.picks.size()), 1);
+    QCOMPARE(selection.picks[0].column, seatColumn(ESWZNUM));
+    QCOMPARE(selection.picks[0].taken, 3);
+    QVERIFY(usedSeatRule(selection.events, core::analysis::SeatRule::MostExpensiveFirst));
 }
 
-// analysis.cpp:608-636 —— “余票充足”= 显示为“有”(100)，此时按人数一次提交。
+// “余票充足”= 显示为“有”(100)，此时按人数一次提交。
 void AnalysisTest::priceLowWhenSufficientSubmitsWholePassengerCount()
 {
     QStringList train = makeTrain(QStringLiteral("G1"));
@@ -675,21 +721,19 @@ void AnalysisTest::priceLowWhenSufficientSubmitsWholePassengerCount()
     configureSeatPrio(ctx, false, false, false, false, true);
 
     const QVector<QStringList> trains = {train};
-    Analysis ana(trains, ctx);
-    ana.initTrainTicketInfo();
+    const core::analysis::SelectionSnapshot snapshot = snapshotOf(trains, ctx);
+    const core::analysis::SeatSelection selection =
+        core::analysis::selectSeatTypes(snapshot, 0, 5, ctx.seatTypes);
 
-    QStringList messages;
-    const QVector<std::pair<int, int>> seatVec =
-        ana.trainSelectSeatType(0, false, ctx.seatTypes, 5, messages);
-
-    QCOMPARE(int(seatVec.size()), 1);
-    QCOMPARE(seatVec[0].first, seatColumn(EZENUM));
-    QCOMPARE(seatVec[0].second, 5);
-    QVERIFY(joined(messages).contains(QStringLiteral("余票充足时价格低的席别优先提交")));
-    QVERIFY(joined(messages).contains(QStringLiteral("余票充足")));
+    QCOMPARE(int(selection.picks.size()), 1);
+    QCOMPARE(selection.picks[0].column, seatColumn(EZENUM));
+    QCOMPARE(selection.picks[0].taken, 5);
+    QVERIFY(usedSeatRule(selection.events, core::analysis::SeatRule::CheapestWhenSufficient));
+    // 余票 100 = "有"（充足）。
+    QVERIFY(pickedSeat(selection.picks, QStringLiteral("二等座"), 100));
 }
 
-// analysis.cpp:633-636 —— 没有“有”的席别时退回“余票最多的席别优先”。
+// 没有“有”的席别时退回“余票最多的席别优先”。
 void AnalysisTest::priceLowWhenSufficientFallsBackToSufficient()
 {
     QStringList train = makeTrain(QStringLiteral("G1"));
@@ -699,25 +743,21 @@ void AnalysisTest::priceLowWhenSufficientFallsBackToSufficient()
     core::SelectionContext ctx;
     ctx.seatTypes = QStringList{QStringLiteral("二等座"), QStringLiteral("一等座")};
     configureSeatPrio(ctx, false, false, false, false, true);
-    QStringList logs;
-    ctx.log = [&logs](const QString &message) { logs.append(message); };
 
     const QVector<QStringList> trains = {train};
-    Analysis ana(trains, ctx);
-    ana.initTrainTicketInfo();
+    const core::analysis::SelectionSnapshot snapshot = snapshotOf(trains, ctx);
+    const core::analysis::SeatSelection selection =
+        core::analysis::selectSeatTypes(snapshot, 0, 3, ctx.seatTypes);
 
-    QStringList messages;
-    const QVector<std::pair<int, int>> seatVec =
-        ana.trainSelectSeatType(0, false, ctx.seatTypes, 3, messages);
-
-    QCOMPARE(int(seatVec.size()), 1);
-    QCOMPARE(seatVec[0].first, seatColumn(EZYNUM));
-    QCOMPARE(seatVec[0].second, 3);
-    QVERIFY(joined(messages).contains(QStringLiteral("余票充足时价格低的席别优先提交")));
-    QVERIFY(joined(logs).contains(QStringLiteral("余票充足的席别优先提交")));
+    QCOMPARE(int(selection.picks.size()), 1);
+    QCOMPARE(selection.picks[0].column, seatColumn(EZYNUM));
+    QCOMPARE(selection.picks[0].taken, 3);
+    // 事实：先声明"余票充足时价格低优先"，退回时再声明一次"余票充足优先"。
+    QVERIFY(usedSeatRule(selection.events, core::analysis::SeatRule::CheapestWhenSufficient));
+    QVERIFY(usedSeatRule(selection.events, core::analysis::SeatRule::SufficientFirst));
 }
 
-// analysis.cpp:581-658 —— 规则判定顺序：余票充足 > 按勾选顺序 > 价格。
+// 规则判定顺序：余票充足 > 按勾选顺序 > 价格。
 // 两个开关同时打开时，靠前的规则说了算。
 void AnalysisTest::seatPriorityChainPrefersEarlierRule()
 {
@@ -730,33 +770,30 @@ void AnalysisTest::seatPriorityChainPrefersEarlierRule()
     configureSeatPrio(ctx, true, true, false, false, false);
 
     const QVector<QStringList> trains = {train};
-    Analysis ana(trains, ctx);
-    ana.initTrainTicketInfo();
-
-    QStringList messages;
-    const QVector<std::pair<int, int>> seatVec =
-        ana.trainSelectSeatType(0, true, ctx.seatTypes, 3, messages);
+    const core::analysis::SelectionSnapshot snapshot = snapshotOf(trains, ctx);
+    const core::analysis::SeatSelection selection =
+        core::analysis::selectSeatTypes(snapshot, 0, 3, ctx.seatTypes);
 
     // 余票充足优先会选余票多的一等座；若按勾选顺序则会先拿二等座。
-    QCOMPARE(int(seatVec.size()), 1);
-    QCOMPARE(seatVec[0].first, seatColumn(EZYNUM));
-    QCOMPARE(seatVec[0].second, 3);
+    QCOMPARE(int(selection.picks.size()), 1);
+    QCOMPARE(selection.picks[0].column, seatColumn(EZYNUM));
+    QCOMPARE(selection.picks[0].taken, 3);
+    QVERIFY(usedSeatRule(selection.events, core::analysis::SeatRule::SufficientFirst));
+    QVERIFY(!usedSeatRule(selection.events, core::analysis::SeatRule::SelectedOrder));
 
     // 只开“按勾选顺序 + 价格低”：勾选顺序优先，选二等座。
     core::SelectionContext strictCtx;
     strictCtx.seatTypes = ctx.seatTypes;
     configureSeatPrio(strictCtx, false, true, true, false, false);
-    Analysis strictAna(trains, strictCtx);
-    strictAna.initTrainTicketInfo();
-    QStringList strictMessages;
-    const QVector<std::pair<int, int>> strictVec =
-        strictAna.trainSelectSeatType(0, true, strictCtx.seatTypes, 3, strictMessages);
-    QCOMPARE(int(strictVec.size()), 2);
-    QCOMPARE(strictVec[0].first, seatColumn(EZENUM));
-    QCOMPARE(strictVec[0].second, 1);
+    const core::analysis::SelectionSnapshot strictSnapshot = snapshotOf(trains, strictCtx);
+    const core::analysis::SeatSelection strictSelection =
+        core::analysis::selectSeatTypes(strictSnapshot, 0, 3, strictCtx.seatTypes);
+    QCOMPARE(int(strictSelection.picks.size()), 2);
+    QCOMPARE(strictSelection.picks[0].column, seatColumn(EZENUM));
+    QCOMPARE(strictSelection.picks[0].taken, 1);
 }
 
-// analysis.cpp:211-286 —— 在“已选车次”里挑余票总数最多的那趟。
+// 在“已选车次”里挑余票总数最多的那趟。
 void AnalysisTest::sufficientTicketPrioSelectsTrainWithMostTickets()
 {
     QStringList g1 = makeTrain(QStringLiteral("G1"));
@@ -777,9 +814,7 @@ void AnalysisTest::sufficientTicketPrioSelectsTrainWithMostTickets()
         core::SelectionContext threePassengers = ctx;
         threePassengers.passengers = QStringList{QStringLiteral("a"), QStringLiteral("b"),
                                                  QStringLiteral("c")};
-        Analysis ana(trains, threePassengers);
-        ana.initTrainTicketInfo();
-        QCOMPARE(ana.sufficientTicketPrioSelectTrain(stationMap()), 1);
+        QCOMPARE(core::analysis::selectTrain(snapshotOf(trains, threePassengers)).index, 1);
     }
     {
         // 10 人，partialSubmit=false：最多 5 张票也凑不齐，必须明确返回 -1。
@@ -790,9 +825,10 @@ void AnalysisTest::sufficientTicketPrioSelectsTrainWithMostTickets()
         }
         tenPassengers.passengers = names;
         tenPassengers.grabSetting.ticketSetting.partialSubmit = false;
-        Analysis strictAna(trains, tenPassengers);
-        strictAna.initTrainTicketInfo();
-        QCOMPARE(strictAna.sufficientTicketPrioSelectTrain(stationMap()), -1);
+        const core::analysis::TrainSelection selection =
+            core::analysis::selectTrain(snapshotOf(trains, tenPassengers));
+        QCOMPARE(selection.index, -1);
+        QCOMPARE(selection.failure, core::analysis::FailureReason::NotEnoughTicket);
     }
     {
         // 同样的 10 人，partialSubmit=true 时退回“票最多的车次”。
@@ -803,22 +839,18 @@ void AnalysisTest::sufficientTicketPrioSelectsTrainWithMostTickets()
         }
         tenPassengersPartial.passengers = names;
         tenPassengersPartial.grabSetting.ticketSetting.partialSubmit = true;
-        Analysis partialAna(trains, tenPassengersPartial);
-        partialAna.initTrainTicketInfo();
-        QCOMPARE(partialAna.sufficientTicketPrioSelectTrain(stationMap()), 1);
+        QCOMPARE(core::analysis::selectTrain(snapshotOf(trains, tenPassengersPartial)).index, 1);
     }
     {
         // 未勾选的车次再多的票也不参与。
         core::SelectionContext onlyD3 = ctx;
         onlyD3.passengers = QStringList{QStringLiteral("a")};
         onlyD3.selectedTrainSet = labelSet(QStringList{QStringLiteral("D3")});
-        Analysis d3Ana(trains, onlyD3);
-        d3Ana.initTrainTicketInfo();
-        QCOMPARE(d3Ana.sufficientTicketPrioSelectTrain(stationMap()), 2);
+        QCOMPARE(core::analysis::selectTrain(snapshotOf(trains, onlyD3)).index, 2);
     }
 }
 
-// analysis.cpp:243-280 —— preferG 先只放行 G 字头，没有 G 时整轮重来（goto again）。
+// preferG 先只放行 G 字头，没有 G 时整轮重来（不带条件再来一轮）。
 void AnalysisTest::sufficientTicketPrioPrefersGAndFallsBack()
 {
     QStringList g1 = makeTrain(QStringLiteral("G1"));
@@ -833,15 +865,11 @@ void AnalysisTest::sufficientTicketPrioPrefersGAndFallsBack()
     ctx.selectedTrainSet = labelSet(QStringList{QStringLiteral("G1"), QStringLiteral("D2")});
     configureTrainPrio(ctx, true, false, false, false);
 
-    Analysis plain(trains, ctx);
-    plain.initTrainTicketInfo();
-    QCOMPARE(plain.sufficientTicketPrioSelectTrain(stationMap()), 1);
+    QCOMPARE(core::analysis::selectTrain(snapshotOf(trains, ctx)).index, 1);
 
     core::SelectionContext preferG = ctx;
     preferG.grabSetting.trainPrio.preferGPrio = true;
-    Analysis gAna(trains, preferG);
-    gAna.initTrainTicketInfo();
-    QCOMPARE(gAna.sufficientTicketPrioSelectTrain(stationMap()), 0);
+    QCOMPARE(core::analysis::selectTrain(snapshotOf(trains, preferG)).index, 0);
 
     // 没有 G 字头时第二轮不再过滤，选票最多的那趟。
     QStringList d3 = makeTrain(QStringLiteral("D3"));
@@ -851,9 +879,7 @@ void AnalysisTest::sufficientTicketPrioPrefersGAndFallsBack()
     const QVector<QStringList> noGTrains = {d3, c4};
     core::SelectionContext noG = preferG;
     noG.selectedTrainSet = labelSet(QStringList{QStringLiteral("D3"), QStringLiteral("C4")});
-    Analysis noGAna(noGTrains, noG);
-    noGAna.initTrainTicketInfo();
-    QCOMPARE(noGAna.sufficientTicketPrioSelectTrain(stationMap()), 0);
+    QCOMPARE(core::analysis::selectTrain(snapshotOf(noGTrains, noG)).index, 0);
 
     // 有 G 但票不够时不会“退而求其次”去别的车型：partialSubmit=false 返回 -1。
     QStringList g5 = makeTrain(QStringLiteral("G5"));
@@ -866,12 +892,10 @@ void AnalysisTest::sufficientTicketPrioPrefersGAndFallsBack()
                                     QStringLiteral("c")};
     shortG.selectedTrainSet = labelSet(QStringList{QStringLiteral("G5"), QStringLiteral("D6")});
     shortG.grabSetting.ticketSetting.partialSubmit = false;
-    Analysis shortAna(mixed, shortG);
-    shortAna.initTrainTicketInfo();
-    QCOMPARE(shortAna.sufficientTicketPrioSelectTrain(stationMap()), -1);
+    QCOMPARE(core::analysis::selectTrain(snapshotOf(mixed, shortG)).index, -1);
 }
 
-// analysis.cpp:250-255 —— preferD 只放行 D 字头。
+// preferD 只放行 D 字头。
 void AnalysisTest::sufficientTicketPrioPrefersD()
 {
     QStringList g1 = makeTrain(QStringLiteral("G1"));
@@ -886,17 +910,13 @@ void AnalysisTest::sufficientTicketPrioPrefersD()
     ctx.selectedTrainSet = labelSet(QStringList{QStringLiteral("G1"), QStringLiteral("D2")});
     configureTrainPrio(ctx, true, false, false, false);
 
-    Analysis plain(trains, ctx);
-    plain.initTrainTicketInfo();
-    QCOMPARE(plain.sufficientTicketPrioSelectTrain(stationMap()), 0);
+    QCOMPARE(core::analysis::selectTrain(snapshotOf(trains, ctx)).index, 0);
 
     ctx.grabSetting.trainPrio.preferDPrio = true;
-    Analysis preferD(trains, ctx);
-    preferD.initTrainTicketInfo();
-    QCOMPARE(preferD.sufficientTicketPrioSelectTrain(stationMap()), 1);
+    QCOMPARE(core::analysis::selectTrain(snapshotOf(trains, ctx)).index, 1);
 }
 
-// analysis.cpp:735-748 —— 车次规则也是链式优先级，余票充足规则排最前。
+// 车次规则也是链式优先级，余票充足规则排最前。
 void AnalysisTest::sufficientTicketPrioOutranksStrictTrainPrio()
 {
     QStringList g1 = makeTrain(QStringLiteral("G1"));
@@ -914,18 +934,19 @@ void AnalysisTest::sufficientTicketPrioOutranksStrictTrainPrio()
     ctx.grabSetting.ticketSetting.partialSubmit = false;
     configureTrainPrio(ctx, true, true, false, false);
 
-    std::pair<QString, QString> ticketStr;
-    QVector<QPair<QString, QChar>> submitSeatType;
-    Analysis both(trains, ctx);
-    QCOMPARE(both.analysisTrain(ticketStr, submitSeatType, stationMap()), 0);
+    const core::analysis::AnalysisResult both = core::analysis::analyze(snapshotOf(trains, ctx));
+    QCOMPARE(both.train.index, 0);
+    QVERIFY(usedTrainRule(both.events, core::analysis::TrainRule::SufficientTicket));
 
     // 关掉余票充足规则后按勾选顺序：G2 虽然票少但排第一且够 3 人。
     ctx.grabSetting.trainPrio.sufficientTicketPrio = false;
-    Analysis strictOnly(trains, ctx);
-    QCOMPARE(strictOnly.analysisTrain(ticketStr, submitSeatType, stationMap()), 1);
+    const core::analysis::AnalysisResult strictOnly =
+        core::analysis::analyze(snapshotOf(trains, ctx));
+    QCOMPARE(strictOnly.train.index, 1);
+    QVERIFY(usedTrainRule(strictOnly.events, core::analysis::TrainRule::SelectedOrder));
 }
 
-// analysis.cpp:288-340 —— 按 selectedTrainList 顺序，第一趟票够的就走；
+// 按 selectedTrainList 顺序，第一趟票够的就走；
 // partialSubmit 打开时票不够也挑票最多的一趟。
 void AnalysisTest::strictTrainPrioFollowsSelectionOrderAndPartialSubmit()
 {
@@ -948,16 +969,12 @@ void AnalysisTest::strictTrainPrioFollowsSelectionOrderAndPartialSubmit()
 
     {
         ctx.selectedTrainList = labelList(QStringList{QStringLiteral("G2"), QStringLiteral("G1")});
-        Analysis ana(trains, ctx);
-        ana.initTrainTicketInfo();
-        QCOMPARE(ana.strictTrainPrioSelectTrain(stationMap()), 1);
+        QCOMPARE(core::analysis::selectTrain(snapshotOf(trains, ctx)).index, 1);
     }
     {
         // G1 排第一但只有 1 张票，继续看 G2。
         ctx.selectedTrainList = labelList(QStringList{QStringLiteral("G1"), QStringLiteral("G2")});
-        Analysis ana(trains, ctx);
-        ana.initTrainTicketInfo();
-        QCOMPARE(ana.strictTrainPrioSelectTrain(stationMap()), 1);
+        QCOMPARE(core::analysis::selectTrain(snapshotOf(trains, ctx)).index, 1);
     }
     {
         // 10 人时谁都凑不齐：partialSubmit=false 返回 -1。
@@ -967,19 +984,15 @@ void AnalysisTest::strictTrainPrioFollowsSelectionOrderAndPartialSubmit()
                                      QStringLiteral("g"), QStringLiteral("h"),
                                      QStringLiteral("i"), QStringLiteral("j")};
         ctx.selectedTrainList = labelList(QStringList{QStringLiteral("G2"), QStringLiteral("G1")});
-        Analysis ana(trains, ctx);
-        ana.initTrainTicketInfo();
-        QCOMPARE(ana.strictTrainPrioSelectTrain(stationMap()), -1);
+        QCOMPARE(core::analysis::selectTrain(snapshotOf(trains, ctx)).index, -1);
 
         // 同样的输入打开 partialSubmit：挑票最多的 G2。
         ctx.grabSetting.ticketSetting.partialSubmit = true;
-        Analysis partialAna(trains, ctx);
-        partialAna.initTrainTicketInfo();
-        QCOMPARE(partialAna.strictTrainPrioSelectTrain(stationMap()), 1);
+        QCOMPARE(core::analysis::selectTrain(snapshotOf(trains, ctx)).index, 1);
     }
 }
 
-// analysis.cpp:313-316 —— 冻结车次直接跳过，回调收到的是 trainLabel。
+// 冻结车次直接跳过，回调收到的是 trainLabel。
 void AnalysisTest::strictTrainPrioSkipsFrozenTrain()
 {
     QStringList g1 = makeTrain(QStringLiteral("G1"));
@@ -1003,9 +1016,7 @@ void AnalysisTest::strictTrainPrioSkipsFrozenTrain()
         return trainLabel == labelFor(QStringLiteral("G2"));
     };
 
-    Analysis ana(trains, ctx);
-    ana.initTrainTicketInfo();
-    QCOMPARE(ana.strictTrainPrioSelectTrain(stationMap()), 0);
+    QCOMPARE(core::analysis::selectTrain(snapshotOf(trains, ctx)).index, 0);
     QVERIFY(frozenCalls.contains(labelFor(QStringLiteral("G2"))));
     QVERIFY(frozenCalls.contains(labelFor(QStringLiteral("G1"))));
 
@@ -1014,12 +1025,10 @@ void AnalysisTest::strictTrainPrioSkipsFrozenTrain()
     frozenOnly.selectedTrainSet = labelSet(QStringList{QStringLiteral("G2")});
     frozenOnly.selectedTrainList = labelList(QStringList{QStringLiteral("G2")});
     frozenOnly.passengers = QStringList{QStringLiteral("a")};
-    Analysis frozenAna(trains, frozenOnly);
-    frozenAna.initTrainTicketInfo();
-    QCOMPARE(frozenAna.strictTrainPrioSelectTrain(stationMap()), -1);
+    QCOMPARE(core::analysis::selectTrain(snapshotOf(trains, frozenOnly)).index, -1);
 }
 
-// analysis.cpp:342-399 —— 票够的车次里选历时最短的；都不够时按 partialSubmit 回退。
+// 票够的车次里选历时最短的；都不够时按 partialSubmit 回退。
 void AnalysisTest::travelTimeShortPrioSelectsShortestEligible()
 {
     QStringList g1 = makeTrain(QStringLiteral("G1"), QStringLiteral("08:00"),
@@ -1043,9 +1052,7 @@ void AnalysisTest::travelTimeShortPrioSelectsShortestEligible()
     ctx.grabSetting.ticketSetting.partialSubmit = false;
 
     {
-        Analysis ana(trains, ctx);
-        ana.initTrainTicketInfo();
-        QCOMPARE(ana.strictTravelTimePrioSelectTrain(stationMap()), 1);
+        QCOMPARE(core::analysis::selectTrain(snapshotOf(trains, ctx)).index, 1);
     }
     {
         // 冻结最短的那趟，退到第二短的 G1。
@@ -1053,9 +1060,7 @@ void AnalysisTest::travelTimeShortPrioSelectsShortestEligible()
         frozen.isTrainFrozen = [](const QString &trainLabel) {
             return trainLabel == labelFor(QStringLiteral("G2"));
         };
-        Analysis ana(trains, frozen);
-        ana.initTrainTicketInfo();
-        QCOMPARE(ana.strictTravelTimePrioSelectTrain(stationMap()), 0);
+        QCOMPARE(core::analysis::selectTrain(snapshotOf(trains, frozen)).index, 0);
     }
     {
         // 10 人时没人够票：partialSubmit 关 -> -1，开 -> 票最多的 G1。
@@ -1065,19 +1070,15 @@ void AnalysisTest::travelTimeShortPrioSelectsShortestEligible()
         }
         core::SelectionContext tenStrict = ctx;
         tenStrict.passengers = ten;
-        Analysis strictAna(trains, tenStrict);
-        strictAna.initTrainTicketInfo();
-        QCOMPARE(strictAna.strictTravelTimePrioSelectTrain(stationMap()), -1);
+        QCOMPARE(core::analysis::selectTrain(snapshotOf(trains, tenStrict)).index, -1);
 
         core::SelectionContext tenPartial = tenStrict;
         tenPartial.grabSetting.ticketSetting.partialSubmit = true;
-        Analysis partialAna(trains, tenPartial);
-        partialAna.initTrainTicketInfo();
-        QCOMPARE(partialAna.strictTravelTimePrioSelectTrain(stationMap()), 0);
+        QCOMPARE(core::analysis::selectTrain(snapshotOf(trains, tenPartial)).index, 0);
     }
 }
 
-// analysis.cpp:401-451 —— 指定车次号时按车次号过滤，否则按已选车次集合。
+// 指定车次号时按车次号过滤，否则按已选车次集合。
 void AnalysisTest::strictStartTimePrioFiltersByCodeOrSelection()
 {
     QStringList g1 = makeTrain(QStringLiteral("G1"), QStringLiteral("08:00"));
@@ -1096,15 +1097,15 @@ void AnalysisTest::strictStartTimePrioFiltersByCodeOrSelection()
     configureTrainPrio(ctx, false, false, false, true);
     ctx.grabSetting.ticketSetting.partialSubmit = false;
 
-    Analysis ana(trains, ctx);
-    ana.initTrainTicketInfo();
-    QCOMPARE(ana.strictStartTimePrioSelectTrain(stationMap(), QString(),
-                                                ctx.seatTypes, ctx.selectedTrainSet, 3), 1);
+    const core::analysis::SelectionSnapshot snapshot = snapshotOf(trains, ctx);
+    const auto byDeparture = [&snapshot](const QString &trainCode) {
+        return core::analysis::selectTrain(snapshot, trainCode,
+                                           core::analysis::TrainRule::EarliestDeparture);
+    };
+    QCOMPARE(byDeparture(QString()).index, 1);
     // 指定 G3：即使它没被勾选、票最多，也按车次号命中。
-    QCOMPARE(ana.strictStartTimePrioSelectTrain(stationMap(), QStringLiteral("G3"),
-                                                ctx.seatTypes, ctx.selectedTrainSet, 3), 2);
-    QCOMPARE(ana.strictStartTimePrioSelectTrain(stationMap(), QStringLiteral("G9"),
-                                                ctx.seatTypes, ctx.selectedTrainSet, 3), -1);
+    QCOMPARE(byDeparture(QStringLiteral("G3")).index, 2);
+    QCOMPARE(byDeparture(QStringLiteral("G9")).index, -1);
 
     // 10 人：partialSubmit 关 -> -1；开 -> 已选车里票最多的 G2。
     core::SelectionContext tenStrict = ctx;
@@ -1113,29 +1114,32 @@ void AnalysisTest::strictStartTimePrioFiltersByCodeOrSelection()
         ten.append(QStringLiteral("p%1").arg(i));
     }
     tenStrict.passengers = ten;
-    Analysis strictAna(trains, tenStrict);
-    strictAna.initTrainTicketInfo();
-    QCOMPARE(strictAna.strictStartTimePrioSelectTrain(stationMap(), QString(),
-                                                      ctx.seatTypes, ctx.selectedTrainSet, 10), -1);
+    const core::analysis::SelectionSnapshot tenSnapshot = snapshotOf(trains, tenStrict);
+    QCOMPARE(core::analysis::selectTrain(tenSnapshot, QString(),
+                                         core::analysis::TrainRule::EarliestDeparture)
+                 .index,
+             -1);
 
     tenStrict.grabSetting.ticketSetting.partialSubmit = true;
-    Analysis partialAna(trains, tenStrict);
-    partialAna.initTrainTicketInfo();
-    QCOMPARE(partialAna.strictStartTimePrioSelectTrain(stationMap(), QString(),
-                                                       ctx.seatTypes, ctx.selectedTrainSet, 10), 1);
+    const core::analysis::SelectionSnapshot partialSnapshot = snapshotOf(trains, tenStrict);
+    QCOMPARE(core::analysis::selectTrain(partialSnapshot, QString(),
+                                         core::analysis::TrainRule::EarliestDeparture)
+                 .index,
+             1);
 
     // 冻结 G2 后，已选车里没有够票的。
     core::SelectionContext frozen = ctx;
     frozen.isTrainFrozen = [](const QString &trainLabel) {
         return trainLabel == labelFor(QStringLiteral("G2"));
     };
-    Analysis frozenAna(trains, frozen);
-    frozenAna.initTrainTicketInfo();
-    QCOMPARE(frozenAna.strictStartTimePrioSelectTrain(stationMap(), QString(),
-                                                      ctx.seatTypes, ctx.selectedTrainSet, 3), -1);
+    const core::analysis::SelectionSnapshot frozenSnapshot = snapshotOf(trains, frozen);
+    QCOMPARE(core::analysis::selectTrain(frozenSnapshot, QString(),
+                                         core::analysis::TrainRule::EarliestDeparture)
+                 .index,
+             -1);
 }
 
-// analysis.cpp:256-264 —— 优先时间段过滤：边界包含、按 ESTARTTIME 的 HH:MM 解析。
+// 优先时间段过滤：边界包含、按 ESTARTTIME 的 HH:MM 解析。
 void AnalysisTest::preferTimeRangePrioKeepsTrainsInsideWindow()
 {
     QStringList k1 = makeTrain(QStringLiteral("K1"), QStringLiteral("08:29"));
@@ -1159,13 +1163,11 @@ void AnalysisTest::preferTimeRangePrioKeepsTrainsInsideWindow()
     configureRange(ctx, 8, 30, 12, 15);
     ctx.grabSetting.ticketSetting.partialSubmit = false;
 
-    Analysis ana(trains, ctx);
-    ana.initTrainTicketInfo();
     // 08:29 / 12:16 票更多但都在窗口外；窗口内先命中的是 08:30。
-    QCOMPARE(ana.sufficientTicketPrioSelectTrain(stationMap()), 1);
+    QCOMPARE(core::analysis::selectTrain(snapshotOf(trains, ctx)).index, 1);
 }
 
-// analysis.cpp:277-280 —— 窗口内没有车时整轮重来，不会直接判无票。
+// 窗口内没有车时整轮重来，不会直接判无票。
 void AnalysisTest::preferTimeRangePrioFallsBackWhenWindowIsEmpty()
 {
     QStringList g1 = makeTrain(QStringLiteral("G1"), QStringLiteral("05:00"));
@@ -1183,12 +1185,10 @@ void AnalysisTest::preferTimeRangePrioFallsBackWhenWindowIsEmpty()
     configureRange(ctx, 12, 0, 13, 0);
     ctx.grabSetting.ticketSetting.partialSubmit = false;
 
-    Analysis ana(trains, ctx);
-    ana.initTrainTicketInfo();
-    QCOMPARE(ana.sufficientTicketPrioSelectTrain(stationMap()), 0);
+    QCOMPARE(core::analysis::selectTrain(snapshotOf(trains, ctx)).index, 0);
 }
 
-// analysis.cpp:780-797 —— 中转查询用的“就这一趟车”入口，同样受 partialSubmit 影响。
+// 中转查询用的“就这一趟车”入口，同样受 partialSubmit 影响。
 void AnalysisTest::analysisOneTrainHonoursPartialSubmit()
 {
     QStringList g1 = makeTrain(QStringLiteral("G1"));
@@ -1204,42 +1204,40 @@ void AnalysisTest::analysisOneTrainHonoursPartialSubmit()
     configureSeatPrio(ctx, false, false, false, false, true);
 
     {
-        Analysis ana(trains, ctx);
-        QVector<std::pair<int, int>> seatVec;
-        QCOMPARE(ana.analysisOneTrain(seatVec, stationMap(), QStringLiteral("G5"),
-                                      ctx.seatTypes, 2), 1);
-        QCOMPARE(int(seatVec.size()), 1);
-        QCOMPARE(seatVec[0].first, seatColumn(EZENUM));
-        QCOMPARE(seatVec[0].second, 2);
+        const core::analysis::AnalysisResult result = core::analysis::analyzeSingleTrain(
+            snapshotOf(trains, ctx), QStringLiteral("G5"), ctx.seatTypes, 2);
+        QCOMPARE(result.train.index, 1);
+        QCOMPARE(int(result.seatPicks.size()), 1);
+        QCOMPARE(result.seatPicks[0].column, seatColumn(EZENUM));
+        QCOMPARE(result.seatPicks[0].taken, 2);
     }
     {
-        // partialSubmit=false 且人数超过余票：不选车，也就没有 seatVec。
+        // partialSubmit=false 且人数超过余票：不选车，也就没有席别。
         core::SelectionContext strict = ctx;
         strict.grabSetting.ticketSetting.partialSubmit = false;
-        Analysis ana(trains, strict);
-        QVector<std::pair<int, int>> seatVec;
-        QCOMPARE(ana.analysisOneTrain(seatVec, stationMap(), QStringLiteral("G5"),
-                                      strict.seatTypes, 3), -1);
-        QVERIFY(seatVec.isEmpty());
+        const core::analysis::AnalysisResult result = core::analysis::analyzeSingleTrain(
+            snapshotOf(trains, strict), QStringLiteral("G5"), strict.seatTypes, 3);
+        QCOMPARE(result.train.index, -1);
+        QVERIFY(result.seatPicks.isEmpty());
     }
     {
         // 默认 partialSubmit=true：票不够也返回车次，交给上层决定。
-        Analysis ana(trains, ctx);
-        QVector<std::pair<int, int>> seatVec;
-        QCOMPARE(ana.analysisOneTrain(seatVec, stationMap(), QStringLiteral("G5"),
-                                      ctx.seatTypes, 3), 1);
+        const core::analysis::AnalysisResult result = core::analysis::analyzeSingleTrain(
+            snapshotOf(trains, ctx), QStringLiteral("G5"), ctx.seatTypes, 3);
+        QCOMPARE(result.train.index, 1);
     }
     {
-        Analysis ana(trains, ctx);
-        QVector<std::pair<int, int>> seatVec;
-        QCOMPARE(ana.analysisOneTrain(seatVec, stationMap(), QStringLiteral("G9"),
-                                      ctx.seatTypes, 1), -1);
-        QCOMPARE(ana.analysisOneTrain(seatVec, stationMap(), QStringLiteral("G1"),
-                                      ctx.seatTypes, 1), -1);
+        const core::analysis::SelectionSnapshot snapshot = snapshotOf(trains, ctx);
+        QCOMPARE(core::analysis::analyzeSingleTrain(snapshot, QStringLiteral("G9"), ctx.seatTypes, 1)
+                     .train.index,
+                 -1);
+        QCOMPARE(core::analysis::analyzeSingleTrain(snapshot, QStringLiteral("G1"), ctx.seatTypes, 1)
+                     .train.index,
+                 -1);
     }
 }
 
-// analysis.cpp:724-778 —— 车次选择 + 席别选择 + 提交串生成 的整条通路。
+// 车次选择 + 席别选择 + 提交串生成 的整条通路。
 void AnalysisTest::analysisTrainEndToEndUsesStrictTrainPrio()
 {
     QStringList g1 = makeTrain(QStringLiteral("G1"), QStringLiteral("08:00"),
@@ -1264,31 +1262,32 @@ void AnalysisTest::analysisTrainEndToEndUsesStrictTrainPrio()
     ctx.selectedTrainList = labelList(QStringList{QStringLiteral("G2"), QStringLiteral("G1")});
     configureTrainPrio(ctx, false, true, false, false);
     ctx.grabSetting.ticketSetting.partialSubmit = false;
-    QStringList logs;
-    ctx.log = [&logs](const QString &message) { logs.append(message); };
 
-    Analysis ana(trains, ctx);
-    std::pair<QString, QString> ticketStr;
-    QVector<QPair<QString, QChar>> submitSeatType;
-    QCOMPARE(ana.analysisTrain(ticketStr, submitSeatType, stationMap()), 1);
+    const core::analysis::AnalysisResult result =
+        core::analysis::analyze(snapshotOf(trains, ctx));
+    QCOMPARE(result.train.index, 1);
 
+    const QVector<QPair<QString, QChar>> &submitSeatType = result.submit.seatTypes;
     QCOMPARE(int(submitSeatType.size()), 2);
     QCOMPARE(submitSeatType[0].first, QStringLiteral("张三"));
     QCOMPARE(submitSeatType[0].second, QChar('O'));
     QCOMPARE(submitSeatType[1].first, QStringLiteral("李四"));
     QCOMPARE(submitSeatType[1].second, QChar('O'));
-    QVERIFY(!ticketStr.first.isEmpty());
-    QVERIFY(!ticketStr.second.isEmpty());
+    QVERIFY(!result.submit.submitTicketInfo.isEmpty());
+    QVERIFY(!result.submit.oldPassengerTicketInfo.isEmpty());
 
-    const QString logText = joined(logs);
-    QVERIFY(logText.contains(QStringLiteral("按选中车次的顺序提交")));
-    QVERIFY(logText.contains(QStringLiteral("已选中车次G2")));
-    QVERIFY(logText.contains(QStringLiteral("正在生成提交信息")));
-    // 票够时不会出现“余票不足提交”的提示。
-    QVERIFY(!logText.contains(QStringLiteral("余票不足")));
+    // 事实：按勾选顺序选的车次、选中的车次号、提交串已生成。
+    QVERIFY(usedTrainRule(result.events, core::analysis::TrainRule::SelectedOrder));
+    const AnalysisEvent *trainEvent =
+        findEvent(result.events, AnalysisEvent::Kind::TrainSelected);
+    QVERIFY(trainEvent);
+    QCOMPARE(trainEvent->trainCode, QStringLiteral("G2"));
+    QCOMPARE(countEvents(result.events, AnalysisEvent::Kind::SubmitInfoGenerated), 1);
+    // 票够时不会出现"余票不足提交"的事实。
+    QCOMPARE(countEvents(result.events, AnalysisEvent::Kind::SeatTakesInsufficient), 0);
 }
 
-// analysis.cpp:749-777 —— 没有可订车次时返回 -1，不写 ticketStr、不打“已选中”日志。
+// 没有可订车次时返回 -1，不写提交串、不产生任何事实。
 void AnalysisTest::analysisTrainReturnsMinusOneWhenNothingIsBookable()
 {
     QStringList g1 = makeTrain(QStringLiteral("G1"));
@@ -1304,20 +1303,19 @@ void AnalysisTest::analysisTrainReturnsMinusOneWhenNothingIsBookable()
     ctx.selectedTrainList = labelList(QStringList{QStringLiteral("G1"), QStringLiteral("G2")});
     configureTrainPrio(ctx, false, true, false, false);
     ctx.grabSetting.ticketSetting.partialSubmit = false;
-    QStringList logs;
-    ctx.log = [&logs](const QString &message) { logs.append(message); };
 
-    Analysis ana(trains, ctx);
-    std::pair<QString, QString> ticketStr;
-    QVector<QPair<QString, QChar>> submitSeatType;
-    QCOMPARE(ana.analysisTrain(ticketStr, submitSeatType, stationMap()), -1);
-    QVERIFY(ticketStr.first.isEmpty());
-    QVERIFY(ticketStr.second.isEmpty());
-    QVERIFY(submitSeatType.isEmpty());
-    QVERIFY(logs.isEmpty());
+    const core::analysis::AnalysisResult result =
+        core::analysis::analyze(snapshotOf(trains, ctx));
+    QCOMPARE(result.train.index, -1);
+    QVERIFY(!result.hasSelectedTrain());
+    QVERIFY(result.submit.submitTicketInfo.isEmpty());
+    QVERIFY(result.submit.oldPassengerTicketInfo.isEmpty());
+    QVERIFY(result.submit.seatTypes.isEmpty());
+    QVERIFY(result.events.isEmpty());
+    QCOMPARE(result.failure, core::analysis::FailureReason::NotEnoughTicket);
 }
 
-// analysis.cpp:735-748 + trainFrozen —— 冻结车次不参与，也不产生“已选中”日志。
+// 冻结车次不参与，也不产生"已选中"的事实。
 void AnalysisTest::analysisTrainSkipsFrozenTrains()
 {
     QStringList g1 = makeTrain(QStringLiteral("G1"));
@@ -1337,19 +1335,17 @@ void AnalysisTest::analysisTrainSkipsFrozenTrains()
         ++frozenCalls;
         return trainLabel == labelFor(QStringLiteral("G1"));
     };
-    QStringList logs;
-    ctx.log = [&logs](const QString &message) { logs.append(message); };
 
-    Analysis ana(trains, ctx);
-    std::pair<QString, QString> ticketStr;
-    QVector<QPair<QString, QChar>> submitSeatType;
-    QCOMPARE(ana.analysisTrain(ticketStr, submitSeatType, stationMap()), -1);
+    const core::analysis::AnalysisResult result =
+        core::analysis::analyze(snapshotOf(trains, ctx));
+    QCOMPARE(result.train.index, -1);
     QCOMPARE(frozenCalls, 1);
-    QVERIFY(ticketStr.first.isEmpty());
-    QVERIFY(logs.isEmpty());
+    QVERIFY(result.submit.submitTicketInfo.isEmpty());
+    QVERIFY(result.events.isEmpty());
 }
 
-// analysis.cpp:205-209 —— 换一批车次后必须重算余票表，不能沿用上一批的缓存。
+// 换一批车次后必须重算余票表，不能沿用上一批的缓存。
+// 现在快照是不可变值：换车次就是换一份快照，不存在"忘了刷新"的可能。
 void AnalysisTest::setAnalysisTrainReplacesTicketData()
 {
     QStringList g1 = makeTrain(QStringLiteral("G1"));
@@ -1365,22 +1361,22 @@ void AnalysisTest::setAnalysisTrainReplacesTicketData()
     ctx.selectedTrainList = labelList(QStringList{QStringLiteral("G1"), QStringLiteral("G2")});
     configureTrainPrio(ctx, false, true, false, false);
     ctx.grabSetting.ticketSetting.partialSubmit = false;
-    QStringList logs;
-    ctx.log = [&logs](const QString &message) { logs.append(message); };
 
     const QVector<QStringList> firstTrains = {g1};
-    Analysis ana(firstTrains, ctx);
-    std::pair<QString, QString> ticketStr;
-    QVector<QPair<QString, QChar>> submitSeatType;
-    QCOMPARE(ana.analysisTrain(ticketStr, submitSeatType, stationMap()), -1);
+    const core::analysis::AnalysisResult first =
+        core::analysis::analyze(snapshotOf(firstTrains, ctx));
+    QCOMPARE(first.train.index, -1);
 
     const QVector<QStringList> secondTrains = {g2};
-    ana.setAnalysisTrain(secondTrains);
-    QCOMPARE(ana.analysisTrain(ticketStr, submitSeatType, stationMap()), 0);
-    QVERIFY(joined(logs).contains(QStringLiteral("已选中车次G2")));
+    const core::analysis::AnalysisResult second =
+        core::analysis::analyze(snapshotOf(secondTrains, ctx));
+    QCOMPARE(second.train.index, 0);
+    const AnalysisEvent *trainEvent = findEvent(second.events, AnalysisEvent::Kind::TrainSelected);
+    QVERIFY(trainEvent);
+    QCOMPARE(trainEvent->trainCode, QStringLiteral("G2"));
 }
 
-// analysis.cpp:663-722 + 700-701 —— 学生票开关决定提交串里的票种：
+// 学生票开关决定提交串里的票种：
 // isStudent=true 原样保留 "3"（学生票），否则 "3" 被降级成 "1"（成人票）。
 void AnalysisTest::generateSubmitTicketKeepsStudentPassengerType()
 {
@@ -1401,43 +1397,41 @@ void AnalysisTest::generateSubmitTicketKeepsStudentPassengerType()
     ctx.grabSetting.isStudent = true;
 
     const QVector<QStringList> trains = {train};
-    Analysis ana(trains, ctx);
-    ana.initTrainTicketInfo();
-    QStringList messages;
-    QVector<std::pair<int, int>> seatVec =
-        ana.trainSelectSeatType(0, true, ctx.seatTypes, 2, messages);
-    QCOMPARE(int(seatVec.size()), 1);
+    const core::analysis::SelectionSnapshot snapshot = snapshotOf(trains, ctx);
+    const core::analysis::SeatSelection selection =
+        core::analysis::selectSeatTypes(snapshot, 0, 2, ctx.seatTypes);
+    QCOMPARE(int(selection.picks.size()), 1);
 
-    QVector<QPair<QString, QChar>> submitSeatType;
-    const std::pair<QString, QString> ticketStr =
-        ana.generateSubmitTicketInfo(0, seatVec, submitSeatType);
+    const core::analysis::SubmitInfo submit =
+        core::analysis::buildSubmitInfo(snapshot, 0, selection.picks);
 
-    QCOMPARE(int(submitSeatType.size()), 2);
-    QCOMPARE(submitSeatType[0].first, QStringLiteral("张三"));
-    QCOMPARE(submitSeatType[0].second, QChar('O'));
+    QCOMPARE(int(submit.seatTypes.size()), 2);
+    QCOMPARE(submit.seatTypes[0].first, QStringLiteral("张三"));
+    QCOMPARE(submit.seatTypes[0].second, QChar('O'));
 
     // 每名旅客 9 个字段（以 %2C 代替逗号分隔），第 3 个字段是票种。
-    const QStringList submit = submitFields(ticketStr.first);
-    QCOMPARE(int(submit.size()), 18);
-    QCOMPARE(submit[0], QStringLiteral("O"));
-    QCOMPARE(submit[1], QStringLiteral("0"));
-    QCOMPARE(submit[2], QStringLiteral("3"));
-    QCOMPARE(submit[3], QString::fromLatin1(QStringLiteral("张三").toUtf8().toPercentEncoding()));
-    QCOMPARE(submit[4], QStringLiteral("1"));
-    QCOMPARE(submit[5], QStringLiteral("110101199001011234"));
-    QCOMPARE(submit[6], QStringLiteral("13800000000"));
-    QCOMPARE(submit[7], QStringLiteral("N"));
-    QCOMPARE(submit[8], QStringLiteral("enc-zhang"));
-    QCOMPARE(submit[11], QStringLiteral("1"));
+    const QStringList fields = submitFields(submit.submitTicketInfo);
+    QCOMPARE(int(fields.size()), 18);
+    QCOMPARE(fields[0], QStringLiteral("O"));
+    QCOMPARE(fields[1], QStringLiteral("0"));
+    QCOMPARE(fields[2], QStringLiteral("3"));
+    QCOMPARE(fields[3],
+             QString::fromLatin1(QStringLiteral("张三").toUtf8().toPercentEncoding()));
+    QCOMPARE(fields[4], QStringLiteral("1"));
+    QCOMPARE(fields[5], QStringLiteral("110101199001011234"));
+    QCOMPARE(fields[6], QStringLiteral("13800000000"));
+    QCOMPARE(fields[7], QStringLiteral("N"));
+    QCOMPARE(fields[8], QStringLiteral("enc-zhang"));
+    QCOMPARE(fields[11], QStringLiteral("1"));
 
     // 老版本乘客串每名旅客 4 个字段：姓名、证件类型、证件号、票种。
-    const QStringList oldPassenger = submitFields(ticketStr.second);
+    const QStringList oldPassenger = submitFields(submit.oldPassengerTicketInfo);
     QCOMPARE(int(oldPassenger.size()), 8);
     QCOMPARE(oldPassenger[3], QStringLiteral("3"));
     QCOMPARE(oldPassenger[7], QStringLiteral("1"));
 }
 
-// analysis.cpp:700-701 —— 非学生模式下 "3" 必须写成 "1"，否则 12306 拒单。
+// 非学生模式下 "3" 必须写成 "1"，否则 12306 拒单。
 void AnalysisTest::generateSubmitTicketConvertsChildPassengerType()
 {
     QStringList train = makeTrain(QStringLiteral("G1"));
@@ -1457,29 +1451,25 @@ void AnalysisTest::generateSubmitTicketConvertsChildPassengerType()
     ctx.grabSetting.isStudent = false;
 
     const QVector<QStringList> trains = {train};
-    Analysis ana(trains, ctx);
-    ana.initTrainTicketInfo();
-    QStringList messages;
-    const QVector<std::pair<int, int>> seatVec =
-        ana.trainSelectSeatType(0, true, ctx.seatTypes, 2, messages);
+    const core::analysis::SelectionSnapshot snapshot = snapshotOf(trains, ctx);
+    const core::analysis::SeatSelection selection =
+        core::analysis::selectSeatTypes(snapshot, 0, 2, ctx.seatTypes);
 
-    QVector<std::pair<int, int>> mutableSeats = seatVec;
-    QVector<QPair<QString, QChar>> submitSeatType;
-    const std::pair<QString, QString> ticketStr =
-        ana.generateSubmitTicketInfo(0, mutableSeats, submitSeatType);
+    const core::analysis::SubmitInfo submit =
+        core::analysis::buildSubmitInfo(snapshot, 0, selection.picks);
 
-    const QStringList submit = submitFields(ticketStr.first);
-    QCOMPARE(int(submit.size()), 18);
-    QCOMPARE(submit[2], QStringLiteral("1"));
-    QCOMPARE(submit[11], QStringLiteral("1"));
+    const QStringList fields = submitFields(submit.submitTicketInfo);
+    QCOMPARE(int(fields.size()), 18);
+    QCOMPARE(fields[2], QStringLiteral("1"));
+    QCOMPARE(fields[11], QStringLiteral("1"));
 
-    const QStringList oldPassenger = submitFields(ticketStr.second);
+    const QStringList oldPassenger = submitFields(submit.oldPassengerTicketInfo);
     QCOMPARE(int(oldPassenger.size()), 8);
     QCOMPARE(oldPassenger[3], QStringLiteral("1"));
     QCOMPARE(oldPassenger[7], QStringLiteral("1"));
 }
 
-// analysis.cpp:684-687 —— 无座的提交码要换成二等座（O）或硬座（1），
+// 无座的提交码要换成二等座（O）或硬座（1），
 // 取决于这趟车到底有没有二等座车厢（余票表里该列不是 -1）。
 void AnalysisTest::noSeatSubmitCodeFallsBackToSecondClassOrHardSeat()
 {
@@ -1498,18 +1488,16 @@ void AnalysisTest::noSeatSubmitCodeFallsBackToSecondClassOrHardSeat()
         configureSeatPrio(ctx, false, true, false, false, false);
 
         const QVector<QStringList> trains = {train};
-        Analysis ana(trains, ctx);
-        ana.initTrainTicketInfo();
-        QStringList messages;
-        QVector<std::pair<int, int>> seatVec =
-            ana.trainSelectSeatType(0, true, ctx.seatTypes, 1, messages);
-        QCOMPARE(int(seatVec.size()), 1);
-        QCOMPARE(seatVec[0].first, seatColumn(EWZNUM));
+        const core::analysis::SelectionSnapshot snapshot = snapshotOf(trains, ctx);
+        const core::analysis::SeatSelection selection =
+            core::analysis::selectSeatTypes(snapshot, 0, 1, ctx.seatTypes);
+        QCOMPARE(int(selection.picks.size()), 1);
+        QCOMPARE(selection.picks[0].column, seatColumn(EWZNUM));
 
-        QVector<QPair<QString, QChar>> submitSeatType;
-        ana.generateSubmitTicketInfo(0, seatVec, submitSeatType);
-        QCOMPARE(int(submitSeatType.size()), 1);
-        QCOMPARE(submitSeatType[0].second, QChar('O'));
+        const core::analysis::SubmitInfo submit =
+            core::analysis::buildSubmitInfo(snapshot, 0, selection.picks);
+        QCOMPARE(int(submit.seatTypes.size()), 1);
+        QCOMPARE(submit.seatTypes[0].second, QChar('O'));
     }
     {
         QStringList train = makeTrain(QStringLiteral("K1"));
@@ -1525,21 +1513,19 @@ void AnalysisTest::noSeatSubmitCodeFallsBackToSecondClassOrHardSeat()
         configureSeatPrio(ctx, false, true, false, false, false);
 
         const QVector<QStringList> trains = {train};
-        Analysis ana(trains, ctx);
-        ana.initTrainTicketInfo();
-        QStringList messages;
-        QVector<std::pair<int, int>> seatVec =
-            ana.trainSelectSeatType(0, true, ctx.seatTypes, 1, messages);
-        QCOMPARE(int(seatVec.size()), 1);
+        const core::analysis::SelectionSnapshot snapshot = snapshotOf(trains, ctx);
+        const core::analysis::SeatSelection selection =
+            core::analysis::selectSeatTypes(snapshot, 0, 1, ctx.seatTypes);
+        QCOMPARE(int(selection.picks.size()), 1);
 
-        QVector<QPair<QString, QChar>> submitSeatType;
-        ana.generateSubmitTicketInfo(0, seatVec, submitSeatType);
-        QCOMPARE(int(submitSeatType.size()), 1);
-        QCOMPARE(submitSeatType[0].second, QChar('1'));
+        const core::analysis::SubmitInfo submit =
+            core::analysis::buildSubmitInfo(snapshot, 0, selection.picks);
+        QCOMPARE(int(submit.seatTypes.size()), 1);
+        QCOMPARE(submit.seatTypes[0].second, QChar('1'));
     }
 }
 
-// analysis.cpp:453-485 + 833-834 —— “无”(0) 与 “*”(-1) 在候补判定里含义不同：
+// “无”(0) 与 “*”(-1) 在候补判定里含义不同：
 // 卖光可以候补，这趟车没有该席别则不能。
 void AnalysisTest::ticketTextMappingDistinguishesSoldOutFromUnavailable()
 {
@@ -1557,16 +1543,13 @@ void AnalysisTest::ticketTextMappingDistinguishesSoldOutFromUnavailable()
     ctx.addCandidateSeatType = [&recorded](QChar code) { recorded.append(code); };
 
     const QVector<QStringList> trains = {soldOut, unavailable};
-    Analysis ana(trains, ctx);
-    ana.initTrainTicketInfo();
-
     const QString date = QStringLiteral("2026-12-01");
-    CandidateDateInfo info;
-    QStringList messages;
-    QVERIFY(ana.mayCandidate(stationMap(), date, ctx.seatTypes, ctx.selectedTrainSet,
-                             messages, &info));
+    const core::analysis::CandidateResult result = core::analysis::analyzeCandidate(
+        snapshotOf(trains, ctx), date, ctx.seatTypes, ctx.selectedTrainSet);
+    QVERIFY(result.hasCandidate);
 
     // 只有“无”产生了席别码，因此只有 G1 进入候选结构；G2 的“*”被跳过。
+    const CandidateDateInfo &info = result.candidateInfo;
     QCOMPARE(int(info.train.size()), 1);
     QCOMPARE(info.date, date);
     QVERIFY(info.hasUpdate);
@@ -1575,10 +1558,10 @@ void AnalysisTest::ticketTextMappingDistinguishesSoldOutFromUnavailable()
     QCOMPARE(info.train[0].seatType[0], QChar('O'));
     QCOMPARE(int(recorded.size()), 1);
     QCOMPARE(recorded[0], QChar('O'));
-    QVERIFY(messages.isEmpty());
+    QVERIFY(result.events.isEmpty());
 }
 
-// analysis.cpp:799-862 —— 候补席别收集：跳过“其他”“无座”，其余 0 张票即候选。
+// 候补席别收集：跳过“其他”“无座”，其余 0 张票即候选。
 void AnalysisTest::mayCandidateCollectsSeatCodes()
 {
     QStringList g1 = makeTrain(QStringLiteral("G1"));
@@ -1598,13 +1581,11 @@ void AnalysisTest::mayCandidateCollectsSeatCodes()
     QVector<QChar> recorded;
     ctx.addCandidateSeatType = [&recorded](QChar code) { recorded.append(code); };
 
-    Analysis ana(trains, ctx);
-    ana.initTrainTicketInfo();
-
-    CandidateDateInfo info;
-    QStringList messages;
-    QVERIFY(ana.mayCandidate(stationMap(), QStringLiteral("2026-12-01"), ctx.seatTypes,
-                             ctx.selectedTrainSet, messages, &info));
+    const core::analysis::CandidateResult result = core::analysis::analyzeCandidate(
+        snapshotOf(trains, ctx), QStringLiteral("2026-12-01"), ctx.seatTypes,
+        ctx.selectedTrainSet);
+    QVERIFY(result.hasCandidate);
+    const CandidateDateInfo &info = result.candidateInfo;
     QCOMPARE(int(info.train.size()), 1);
     QCOMPARE(info.train[0].trainCode, QStringLiteral("G1"));
     QCOMPARE(info.train[0].secretStr, QStringLiteral("secret-G1"));
@@ -1612,27 +1593,25 @@ void AnalysisTest::mayCandidateCollectsSeatCodes()
     QCOMPARE(info.train[0].seatType[0], QChar('O'));
     QCOMPARE(int(recorded.size()), 1);
     QCOMPARE(recorded[0], QChar('O'));
-    QVERIFY(messages.isEmpty());
+    QVERIFY(result.events.isEmpty());
 
     // forceCandidate：只要该席别存在（!= -1）就纳入候选，哪怕还有票。
     core::SelectionContext forced = ctx;
     forced.candidateSetting.forceCandidate = true;
     QVector<QChar> forcedCodes;
     forced.addCandidateSeatType = [&forcedCodes](QChar code) { forcedCodes.append(code); };
-    Analysis forcedAna(trains, forced);
-    forcedAna.initTrainTicketInfo();
-    CandidateDateInfo forcedInfo;
-    QStringList forcedMessages;
-    QVERIFY(forcedAna.mayCandidate(stationMap(), QStringLiteral("2026-12-01"), forced.seatTypes,
-                                   forced.selectedTrainSet, forcedMessages, &forcedInfo));
-    QCOMPARE(int(forcedInfo.train.size()), 1);
-    QCOMPARE(int(forcedInfo.train[0].seatType.size()), 2);
-    QCOMPARE(forcedInfo.train[0].seatType[0], QChar('O'));
-    QCOMPARE(forcedInfo.train[0].seatType[1], QChar('M'));
+    const core::analysis::CandidateResult forcedResult = core::analysis::analyzeCandidate(
+        snapshotOf(trains, forced), QStringLiteral("2026-12-01"), forced.seatTypes,
+        forced.selectedTrainSet);
+    QVERIFY(forcedResult.hasCandidate);
+    QCOMPARE(int(forcedResult.candidateInfo.train.size()), 1);
+    QCOMPARE(int(forcedResult.candidateInfo.train[0].seatType.size()), 2);
+    QCOMPARE(forcedResult.candidateInfo.train[0].seatType[0], QChar('O'));
+    QCOMPARE(forcedResult.candidateInfo.train[0].seatType[1], QChar('M'));
     QCOMPARE(int(forcedCodes.size()), 2);
 }
 
-// analysis.cpp:838-843 —— ECANDIDATESEATLIMIT 命中的席别被跳过并提示。
+// ECANDIDATESEATLIMIT 命中的席别被跳过并产生一条事实。
 void AnalysisTest::mayCandidateHonoursForceCandidateAndSeatLimit()
 {
     QStringList g1 = makeTrain(QStringLiteral("G1"));
@@ -1649,22 +1628,23 @@ void AnalysisTest::mayCandidateHonoursForceCandidateAndSeatLimit()
     QVector<QChar> recorded;
     ctx.addCandidateSeatType = [&recorded](QChar code) { recorded.append(code); };
 
-    Analysis ana(trains, ctx);
-    ana.initTrainTicketInfo();
-
-    CandidateDateInfo info;
-    QStringList messages;
     // 两个席别都被限流跳过：没有可提交项，返回 false，候选结构为空。
-    QVERIFY(!ana.mayCandidate(stationMap(), QStringLiteral("2026-12-01"), ctx.seatTypes,
-                              ctx.selectedTrainSet, messages, &info));
-    QCOMPARE(int(messages.size()), 2);
-    QVERIFY(joined(messages).contains(QStringLiteral("提交的候补订单较多")));
-    QVERIFY(joined(messages).contains(QStringLiteral("当前G1车次二等座")));
-    QVERIFY(info.train.isEmpty());
+    const core::analysis::CandidateResult result = core::analysis::analyzeCandidate(
+        snapshotOf(trains, ctx), QStringLiteral("2026-12-01"), ctx.seatTypes,
+        ctx.selectedTrainSet);
+    QVERIFY(!result.hasCandidate);
+    QCOMPARE(int(result.events.size()), 2);
+    QCOMPARE(countEvents(result.events, AnalysisEvent::Kind::CandidateSeatSkipped), 2);
+    const AnalysisEvent *skipped =
+        findEvent(result.events, AnalysisEvent::Kind::CandidateSeatSkipped);
+    QVERIFY(skipped);
+    QCOMPARE(skipped->trainCode, QStringLiteral("G1"));
+    QCOMPARE(skipped->seatName, QStringLiteral("二等座"));
+    QVERIFY(result.candidateInfo.train.isEmpty());
     QVERIFY(recorded.isEmpty());
 }
 
-// analysis.cpp:814-826 —— 没 secret、非候选车、未被勾选的车次都不进入候选结构。
+// 没 secret、非候选车、未被勾选的车次都不进入候选结构。
 void AnalysisTest::mayCandidateSkipsTrainsThatAreNotEligible()
 {
     QStringList eligible = makeTrain(QStringLiteral("G1"));
@@ -1689,17 +1669,14 @@ void AnalysisTest::mayCandidateSkipsTrainsThatAreNotEligible()
     ctx.seatTypes = QStringList{QStringLiteral("二等座")};
     ctx.selectedTrainSet = labelSet(QStringList{QStringLiteral("G1"), QStringLiteral("G2"),
                                                 QStringLiteral("G4")});
-    Analysis ana(trains, ctx);
-    ana.initTrainTicketInfo();
-
-    CandidateDateInfo info;
-    QStringList messages;
-    QVERIFY(ana.mayCandidate(stationMap(), QStringLiteral("2026-12-01"), ctx.seatTypes,
-                             ctx.selectedTrainSet, messages, &info));
-    QCOMPARE(int(info.train.size()), 1);
-    QCOMPARE(info.train[0].trainCode, QStringLiteral("G1"));
-    QCOMPARE(int(info.train[0].seatType.size()), 1);
-    QVERIFY(messages.isEmpty());
+    const core::analysis::CandidateResult result = core::analysis::analyzeCandidate(
+        snapshotOf(trains, ctx), QStringLiteral("2026-12-01"), ctx.seatTypes,
+        ctx.selectedTrainSet);
+    QVERIFY(result.hasCandidate);
+    QCOMPARE(int(result.candidateInfo.train.size()), 1);
+    QCOMPARE(result.candidateInfo.train[0].trainCode, QStringLiteral("G1"));
+    QCOMPARE(int(result.candidateInfo.train[0].seatType.size()), 1);
+    QVERIFY(result.events.isEmpty());
 }
 
 // 空车次 / 空席别：不能越界，返回值必须是“没有可提交项”。
@@ -1711,48 +1688,48 @@ void AnalysisTest::emptyInputIsSafe()
     ctx.passengers = QStringList{QStringLiteral("张三")};
     configureTrainPrio(ctx, true, false, false, false);
     configureSeatPrio(ctx, false, true, false, false, false);
-    QStringList logs;
-    ctx.log = [&logs](const QString &message) { logs.append(message); };
 
-    Analysis ana(noTrains, ctx);
-    std::pair<QString, QString> ticketStr;
-    QVector<QPair<QString, QChar>> submitSeatType;
-    QCOMPARE(ana.analysisTrain(ticketStr, submitSeatType, stationMap()), -1);
-    QVERIFY(ticketStr.first.isEmpty());
-    QVERIFY(ticketStr.second.isEmpty());
-    QVERIFY(submitSeatType.isEmpty());
-    QVERIFY(logs.isEmpty());
+    const core::analysis::SelectionSnapshot snapshot = snapshotOf(noTrains, ctx);
+    const core::analysis::AnalysisResult result = core::analysis::analyze(snapshot);
+    QCOMPARE(result.train.index, -1);
+    QVERIFY(result.submit.submitTicketInfo.isEmpty());
+    QVERIFY(result.submit.oldPassengerTicketInfo.isEmpty());
+    QVERIFY(result.submit.seatTypes.isEmpty());
+    QVERIFY(result.events.isEmpty());
 
-    ana.initTrainTicketInfo();
-    QCOMPARE(ana.sufficientTicketPrioSelectTrain(stationMap()), -1);
-    QCOMPARE(ana.strictTrainPrioSelectTrain(stationMap()), -1);
-    QCOMPARE(ana.strictTravelTimePrioSelectTrain(stationMap()), -1);
-    QCOMPARE(ana.strictStartTimePrioSelectTrain(stationMap(), QString(), ctx.seatTypes,
-                                                ctx.selectedTrainSet, 1), -1);
+    // 四条车次规则在空输入下都必须安全返回 -1。
+    using core::analysis::TrainRule;
+    QCOMPARE(core::analysis::selectTrain(snapshot, QString(), TrainRule::SufficientTicket).index,
+             -1);
+    QCOMPARE(core::analysis::selectTrain(snapshot, QString(), TrainRule::SelectedOrder).index, -1);
+    QCOMPARE(core::analysis::selectTrain(snapshot, QString(), TrainRule::ShortestTravel).index, -1);
+    QCOMPARE(core::analysis::selectTrain(snapshot, QString(), TrainRule::EarliestDeparture).index,
+             -1);
 
-    QStringList messages;
-    QVERIFY(ana.trainSelectSeatType(0, true, ctx.seatTypes, 1, messages).isEmpty());
-    QVERIFY(!ana.mayCandidate(stationMap(), QStringLiteral("2026-12-01"), ctx.seatTypes,
-                              ctx.selectedTrainSet, messages, nullptr));
+    QVERIFY(core::analysis::selectSeatTypes(snapshot, 0, 1, ctx.seatTypes).picks.isEmpty());
+    QVERIFY(!core::analysis::analyzeCandidate(snapshot, QStringLiteral("2026-12-01"),
+                                               ctx.seatTypes, ctx.selectedTrainSet)
+                 .hasCandidate);
 
-    QVector<std::pair<int, int>> seatVec;
-    QCOMPARE(ana.analysisOneTrain(seatVec, stationMap(), QStringLiteral("G1"),
-                                  ctx.seatTypes, 1), -1);
-    QVERIFY(seatVec.isEmpty());
+    const core::analysis::AnalysisResult single =
+        core::analysis::analyzeSingleTrain(snapshot, QStringLiteral("G1"), ctx.seatTypes, 1);
+    QCOMPARE(single.train.index, -1);
+    QVERIFY(single.seatPicks.isEmpty());
 
-    // 有车次但一个席别都没勾：没有可提交的席位，同样返回 -1。
+    // 有车次但一个席别都没勾：没有可提交的席位，同样没有可提交项。
     QStringList train = makeTrain(QStringLiteral("G1"));
     setSeat(train, EZENUM, QStringLiteral("5"));
     core::SelectionContext noSeats;
     noSeats.passengers = QStringList{QStringLiteral("张三")};
     configureTrainPrio(noSeats, true, false, false, false);
     const QVector<QStringList> oneTrain = {train};
-    Analysis noSeatAna(oneTrain, noSeats);
-    QCOMPARE(noSeatAna.analysisTrain(ticketStr, submitSeatType, stationMap()), -1);
+    const core::analysis::AnalysisResult noSeatResult =
+        core::analysis::analyze(snapshotOf(oneTrain, noSeats));
+    QCOMPARE(noSeatResult.train.index, -1);
 }
 
 // 复用 tests/fixtures/ticket_normal.txt（56 字段的真实形状记录）跑一遍完整通路，
-// 防止 initTrainTicketInfo 的列下标与真实数据格式脱节时只能靠线上抢票才发现。
+// 防止余票矩阵的列下标与真实数据格式脱节时只能靠线上抢票才发现。
 void AnalysisTest::existingFixtureRecordIsSelectable()
 {
     const QStringList record = readFixtureRecord(QStringLiteral("ticket_normal.txt"));
@@ -1778,14 +1755,13 @@ void AnalysisTest::existingFixtureRecordIsSelectable()
     configureTrainPrio(ctx, true, false, false, false);
 
     const QVector<QStringList> trains = {record};
-    Analysis ana(trains, ctx);
-    std::pair<QString, QString> ticketStr;
-    QVector<QPair<QString, QChar>> submitSeatType;
-    QCOMPARE(ana.analysisTrain(ticketStr, submitSeatType, stationMap()), 0);
-    QCOMPARE(int(submitSeatType.size()), 1);
-    QCOMPARE(submitSeatType[0].first, QStringLiteral("张三"));
-    QVERIFY(!ticketStr.first.isEmpty());
-    QVERIFY(!ticketStr.second.isEmpty());
+    const core::analysis::AnalysisResult result =
+        core::analysis::analyze(snapshotOf(trains, ctx));
+    QCOMPARE(result.train.index, 0);
+    QCOMPARE(int(result.submit.seatTypes.size()), 1);
+    QCOMPARE(result.submit.seatTypes[0].first, QStringLiteral("张三"));
+    QVERIFY(!result.submit.submitTicketInfo.isEmpty());
+    QVERIFY(!result.submit.oldPassengerTicketInfo.isEmpty());
 }
 
 void AnalysisTest::trainRowFiltersByTrainType()

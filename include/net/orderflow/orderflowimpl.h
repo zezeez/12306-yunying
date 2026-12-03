@@ -7,6 +7,7 @@
 #include "core/orderflow/orderflow.h"
 #include "core/orderflow/submit_command.h"
 #include "net/contracts/iorderflowservice.h"
+#include "net/common/presentationmessages.h"
 #include "net/orderflow/candidateflowcontroller.h"
 #include "net/orderflow/orderflowcontroller.h"
 
@@ -25,7 +26,8 @@ class OrderFlowService : public IOrderFlowService
 public:
     OrderFlowService(HttpTransport &http, NetMetrics &metrics, core::LogBus &log,
                      SessionData &session, net::QueryProtocolState &state,
-                     ILoginService &login, IQueryService &query, IPayService &pay);
+                     ILoginService &login, IQueryService &query, IPayService &pay,
+                     net::PresentationMessages messages = {});
     ~OrderFlowService() override;
 
     // 界面直接驱动的入口：选人/选候补车次、一条命令启动购票、候选进队、停止流程。

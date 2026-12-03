@@ -11,6 +11,7 @@
 #include "net/transport/httptransport.h"
 
 #include <QDebug>
+#include "core/domain/seat_type_catalog.h"
 
 using namespace core::orderflow;
 
@@ -289,11 +290,11 @@ OrderEvent OrderFlowController::processGetQueueCountReply(QNetworkReply *reply)
     int totalRemain = 0;
     int remain = ticketList[0].toInt(&ok);
     if (ok) {
-        disp.append(_("本次列车%1余票%2张").arg(seatTypeCodeToName(c))
+        disp.append(_("本次列车%1余票%2张").arg(core::SeatTypeCatalog::nameOfSubmitCode(c))
                         .arg(remain));
         totalRemain = remain;
     } else {
-        disp.append(_("本次列车%1余票%2").arg(seatTypeCodeToName(c),
+        disp.append(_("本次列车%1余票%2").arg(core::SeatTypeCatalog::nameOfSubmitCode(c),
                         ticketList[0]));
     }
     if (ticketList.length() > 1) {

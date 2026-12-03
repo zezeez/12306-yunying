@@ -20,8 +20,12 @@ namespace core {
 // 导致纯业务逻辑无法脱离 GUI 与网络栈单独测试。现在由调用方把当时
 // 的选择结果与配置快照拷进来，core 不再反向依赖 app。
 //
+// 注意这里没有任何"给用户看的消息"通道：算法只产出事实（core::analysis
+// 里的 AnalysisResult 与 AnalysisEvent），措辞由 app 层翻译。过去的
+// log 回调正是把措辞写死在 core 的入口，已经删除。
+//
 // 线程约束：结构本身没有线程语义，只能在其构造线程里使用。它携带的
-// std::function（isTrainFrozen / formatOutput）可能捕获界面对象，
+// std::function（isTrainFrozen）可能捕获界面对象，
 // 因此不要把它塞进 NetworkExecutor::post() 的闭包发给网络线程。
 struct SelectionContext
 {
@@ -40,21 +44,12 @@ struct SelectionContext
 
     // 冻结车次判断（由 app 层注入，内部查 SessionData 的冻结表）
     std::function<bool(const QString &trainLabel)> isTrainFrozen;
-    // 日志输出（界面写到主窗口日志窗口，测试可收集到列表）
-    std::function<void(const QString &)> log;
     // 候选订单涉及的席别代码，由 app 层写进 SessionData::candidateInfo::allSeatType
     std::function<void(QChar)> addCandidateSeatType;
 
     bool trainFrozen(const QString &trainLabel) const
     {
         return isTrainFrozen && isTrainFrozen(trainLabel);
-    }
-
-    void logOutput(const QString &message) const
-    {
-        if (log) {
-            log(message);
-        }
     }
 
     void recordCandidateSeatType(QChar code) const

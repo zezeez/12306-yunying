@@ -73,6 +73,7 @@ HEADERS += \
     ../../include/net/common/useragent.h \
     ../../include/net/common/nettypes.h \
     ../../include/net/common/netmetrics.h \
+    ../../include/net/common/presentationmessages.h \
     ../../include/net/transport/networkexecutor.h \
     ../../include/net/networkstack.h \
     ../../include/net/common/protocolclient.h \

@@ -2,6 +2,7 @@
 #define CORE_DOMAIN_SEAT_TYPE_CATALOG_H
 
 #include <QChar>
+#include <QList>
 #include <QPair>
 #include <QString>
 #include <QVector>
@@ -62,6 +63,12 @@ public:
     static QString nameOfSubmitCode(QChar code);
     static QChar submitCodeOfField(int fieldIndex);
     static QChar submitCodeOfName(const QString &name);
+    // 席别名 → 余票矩阵列号；未登记返回空（调用方按"跳过该席别"处理）。
+    static std::optional<int> ticketIndexOfName(const QString &name);
+    // 一批席别名 → 余票矩阵列号；未登记的直接跳过，不会把后面的席别顶错位。
+    static QVector<int> ticketIndexesOfNames(const QList<QString> &names);
+    // 余票矩阵列号 → 提交码；该列没有登记席别时返回 '0'（调用方按"不支持"处理）。
+    static QChar submitCodeOfTicketIndex(int ticketIndex);
     // 票价字母 → 价格档位；未登记返回空（调用方按"其他"处理）。
     static std::optional<core::PriceBucket> bucketOfPriceCode(QChar code);
 

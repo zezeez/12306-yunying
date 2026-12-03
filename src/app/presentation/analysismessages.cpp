@@ -1,0 +1,129 @@
+#include "app/presentation/analysismessages.h"
+
+#include "core/domain/literals.h"
+
+namespace app {
+
+namespace {
+
+using core::analysis::AnalysisEvent;
+using core::analysis::SeatRule;
+using core::analysis::TrainRule;
+
+QString trainRuleText(TrainRule rule)
+{
+    switch (rule) {
+    case TrainRule::SufficientTicket:
+        return _("余票充足的车次优先提交");
+    case TrainRule::SelectedOrder:
+        return _("按选中车次的顺序提交");
+    case TrainRule::ShortestTravel:
+        return _("行程时间短的车次优先提交");
+    case TrainRule::EarliestDeparture:
+        return _("按列车发车时间顺序提交");
+    }
+    return QString();
+}
+
+QString seatRuleText(SeatRule rule)
+{
+    switch (rule) {
+    case SeatRule::SufficientFirst:
+        return _("余票充足的席别优先提交");
+    case SeatRule::SelectedOrder:
+        return _("按选中席别的顺序提交");
+    case SeatRule::CheapestWhenSufficient:
+        return _("余票充足时价格低的席别优先提交");
+    case SeatRule::CheapestFirst:
+        return _("价格低的席别优先提交");
+    case SeatRule::MostExpensiveFirst:
+        return _("价格高的席别优先提交");
+    }
+    return QString();
+}
+
+QString ticketText(int ticketCount)
+{
+    return ticketCount == 100 ? _("充足") : _("%1张").arg(ticketCount);
+}
+
+}  // namespace
+
+QStringList analysisMessages(const core::analysis::AnalysisResult &result)
+{
+    QStringList messages;
+    for (const AnalysisEvent &event : result.events) {
+        switch (event.kind) {
+        case AnalysisEvent::Kind::TrainRuleApplied:
+            messages.append(_("检测到可预订的已选中车次，使用规则：%1")
+                                .arg(trainRuleText(event.trainRule)));
+            break;
+        case AnalysisEvent::Kind::TrainSelected: {
+            const core::analysis::SelectedTrain &train = result.train;
+            messages.append(
+                _("已选中车次%1 始发站：%2, 终点站：%3, 出发站：%4, 到达站：%5, 出发时间：%6, 到达时间：%7, 历时：%8")
+                    .arg(train.row[ESTATIONTRAINCODE], train.startStation, train.endStation,
+                         train.fromStation, train.toStation, train.row[ESTARTTIME],
+                         train.row[EARRIVETIME], train.row[ESPENDTIME]));
+            break;
+        }
+        case AnalysisEvent::Kind::SeatRuleApplied:
+            messages.append(_("正在选择席别，使用规则：%1").arg(seatRuleText(event.seatRule)));
+            break;
+        case AnalysisEvent::Kind::SeatPicked:
+            messages.append(_("已选择席别%1, 余票%2")
+                                .arg(event.seatName, ticketText(event.ticketCount)));
+            break;
+        case AnalysisEvent::Kind::SeatTakesInsufficient:
+            messages.append(
+                _("当前车次已选席别余票不足，已开启余票不足自动提交，继续提交..."));
+            break;
+        case AnalysisEvent::Kind::SeatTypeUnsupported:
+            messages.append(_("不支持的席别类型：") + event.seatName);
+            break;
+        case AnalysisEvent::Kind::SubmitInfoGenerated:
+            messages.append(_("正在生成提交信息..."));
+            break;
+        case AnalysisEvent::Kind::CandidateSeatSkipped:
+            messages.append(_("当前%1车次%2席别提交的候补订单较多，跳过...")
+                                .arg(event.trainCode, event.seatName));
+            break;
+        }
+    }
+    return messages;
+}
+
+QStringList candidateMessages(const core::analysis::CandidateResult &result)
+{
+    QStringList messages;
+    for (const AnalysisEvent &event : result.events) {
+        if (event.kind == AnalysisEvent::Kind::CandidateSeatSkipped) {
+            messages.append(_("当前%1车次%2席别提交的候补订单较多，跳过...")
+                                .arg(event.trainCode, event.seatName));
+        }
+    }
+    return messages;
+}
+
+QString midStationMessage(const net::MidStationNotice &notice)
+{
+    QString message = _("列车 <font color=\"#ff0000\">%1 %2-%3</font> 尚有")
+                          .arg(notice.trainCode, notice.fromStation, notice.toStation);
+    for (const QPair<QString, int> &seat : notice.seats) {
+        message.append(_("%1余票<font color=\"#ff0000\">%2</font>，")
+                           .arg(seat.first, ticketText(seat.second)));
+    }
+    if (notice.extraStations < 0) {
+        message.append(_("比到达站 %1 <font color=\"#ff0000\">多买 %2 站</font>，")
+                           .arg(notice.midStation)
+                           .arg(notice.extraStations));
+    } else {
+        message.append(_("比到达站 %1 需<font color=\"#ff0000\">补票 %2 站</font>，")
+                           .arg(notice.midStation)
+                           .arg(notice.extraStations));
+    }
+    message.append(_("余票信息实时变化，请以查询为准"));
+    return message;
+}
+
+}  // namespace app

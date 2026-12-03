@@ -46,6 +46,11 @@
 - [ ] 4.4 日志统一走 `core::LogBus`，删除 `SelectionContext::log` 回调与组件 `logMessage` 信号
 - [x] 4.5 `TrainRowBuilder` 只输出事实，过滤/展示策略回到 app；`showTypes` 改强类型 `TrainTypeFilter`（第三十七批：`TrainFilter` → `TrainRowRequest`，`grabMode`/`flowBusy` 换成 `wantExtras`/`wantBookableCount`）
 - [ ] 4.6 `Analysis` 拆为 `SeatTypeCatalog` / `TrainSelector` / `SubmitInfoFormatter`
+- [x] 4.7 全局 `class Analysis` 与 5 个自由函数删除，改为 `core::analysis` 命名空间下的自由函数：
+      输入不可变 `SelectionSnapshot`，输出显式 `AnalysisResult`（车次/余票矩阵/席别/提交串/
+      `FailureReason`/结构化事实 `AnalysisEvent`）；四条车次规则与五条席别规则各自合并成一份实现；
+      `goto again` 换成两轮循环；core 里的中文措辞与 `SelectionContext::log` 通道删除，
+      措辞集中到 `app/presentation/analysismessages.cpp`，经组合根注入 net（第三十八批）
 
 ## 批次 5 领域类型（core 问题 9、13、17、19、20）
 
@@ -134,7 +139,7 @@ debug 构建（Q_ASSERT 生效）同样全绿，编译告警为 0。一键脚本
 | 1 协议字段安全 | 已完成 | f0fa68e | `TrainRowFields` 强类型 + `requiredFields` + 候补行 37/38 越界修复 |
 | 2 配置单一入口 | 完成 | f0fa68e / 8050ad2 / cb7180a | 绑定表（74 键）驱动装载与保存，schema↔绑定由测试强制；登录键进模型；秘密字段加密下沉到 `ConfigStore`；写入改为「同步模型 + 300ms 去抖提交」，退出 `commitNow()`，默认值不落盘。**仍未做**：`data()` 仍是公有可变引用（仅加断言） |
 | 3 订单流程 | 部分 | 7ca4165 / b27285e | `DispatchResult` 拆 Terminated/NoTerminalEdge、流程 epoch、余票单飞、`FlowContext.config` 快照冻结；动作表带 event、删除 `isOrderFlow` 硬编码已做；**未做** SubmitTicket 合并（详见第二十八批） |
-| 4 Analysis 收敛 | 部分 | 8050ad2 | 席别唯一事实表 `SeatTypeCatalog`、余票矩阵只读、入口隐式初始化、`TrainTypeFilter`；**已做** `grabMode/flowBusy` 退出 core（第三十七批：改 `TrainRowRequest` 的两个显式开关，表格列布局移到 app）；**未做** `SelectionContext` 唯一注入、LogBus 统一、Analysis 三段拆分 |
+| 4 Analysis 收敛 | 部分 | 8050ad2 / ecfcfee / 078f1da / 待提交 | 席别唯一事实表 `SeatTypeCatalog`、余票矩阵只读、入口隐式初始化、`TrainTypeFilter`；**已做** `grabMode/flowBusy` 退出 core（第三十七批：改 `TrainRowRequest` 的两个显式开关，表格列布局移到 app）；**第三十八批**：`class Analysis` 与全局自由函数删除，改 `core::analysis` 自由函数 + 不可变 `SelectionSnapshot` 输入 + 显式 `AnalysisResult` 输出；四条车次规则、五条席别规则各自合并；`goto again` 消除；core 中文措辞与 `SelectionContext::log` 删除，措辞下沉 app 并经组合根注入 net；**未做** `SelectionContext` 唯一注入、LogBus 统一、Analysis 三段拆分 |
 | 5 领域类型 | 部分 | 8050ad2 | `RequestParams` 去掉 `finish()` 中间态 + `Encoded` 强类型；**已做** `data_types.h` 按领域拆成 7 个头、表格列与位标志移出 core、协议枚举宏改领域枚举（第三十七批）；**未做** bool 策略改 enum、`StationDirectory` 方向强类型、`SessionData` 拆分 |
 | 6 网络层 | 部分 | 7329cc5 / 7ca4165 / b27285e / 6733bc0 / 待提交 | 重定向按原 method/body 重放、单 CookieJar、`shutdown()` 顺序、`m_flowEpoch`、Cookie 去抖 + `QSaveFile`、QR 退避、`nethelper.h` 前置声明 + `unique_ptr`、HAS_CDN 全删；netlib 自包含（自带 sm4/base64）、响应分类与重定向解析抽成 `core::ReplyKind` 纯函数并单测、`tests/net` 套件 44 用例；**已删 NetHelper**：拆出 `net::NetworkExecutor`（线程调度）、`net::NetworkStack`（组合根）、`net::ProtocolClient/EventClient`（域基类）、`net::QueryProtocolState`、`net::TempFileRegistry`，13 个域文件约 320 处 `owner.` 全部改为构造注入，UI 25 个文件改为窄依赖；**已完成** `NetEvents` 拆分：指标独立为 `NetMetrics`，单域事实事件回到各 `I*Service`，app 侧 `AppController` 翻译成幂等动作，通知投递抽成 `NotificationService`；**未做** 完整 `HttpResult`（仍 int 0/-1）、`IHttpTransport` 注入 |
 | 7 安全 | 部分 | b27285e / 178862a 后 | 更新链 HTTPS/sha256/暂存目录/`QCoreApplication::exit`、SMTP 强制 TLS、日志不再输出邮件会话原文、脱敏门禁重写 + 自测、Cookie 0600；新增 `app::SecretStore`（DPAPI 包裹 SM4，兼容旧格式）、取消"记住"即删密文；**未做** 更新包签名、非 Windows 的 Keychain/libsecret |
@@ -145,11 +150,15 @@ debug 构建（Q_ASSERT 生效）同样全绿，编译告警为 0。一键脚本
 ### 门禁现状
 
 ```
-python scripts/check_layers.py      -> OK: 174 files respect the corelib <- netlib <- app layering
-python scripts/check_redaction.py   -> OK: no request/response payloads go through log sinks (96 files)
+python scripts/check_layers.py      -> OK: 218 files respect the corelib <- netlib <- app layering
+python scripts/check_redaction.py   -> OK: no request/response payloads go through log sinks (109 files)
 python scripts/selftest_redaction.py-> OK: redaction gate self-test passed (15 cases)
-python scripts/check_headers.py     -> OK: 167 files respect core/domain/net header invariants
+python scripts/check_headers.py     -> OK: 210 files respect core/domain/net header invariants
 ```
+
+`check_layers.py` 第三十八批新增三条护栏：core 全树不得出现全局 `class Analysis` 与那批
+退役的自由函数名；core 里不得出现 `goto`；core 里的中文字面量只允许协议取值
+（席别名、"有/无"、"候补/预订/起售"）与调试日志字段名，其余一律视为界面措辞漏回算法层。
 
 ### 本机验证记录（Qt 6.8.3 + MinGW 13.1）
 

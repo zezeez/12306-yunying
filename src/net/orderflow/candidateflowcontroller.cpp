@@ -16,15 +16,18 @@
 #include <QDebug>
 
 #include <algorithm>
+#include "core/domain/seat_type_catalog.h"
 
 using namespace core::orderflow;
 
 CandidateFlowController::CandidateFlowController(HttpTransport &http, NetMetrics &metrics,
                                                  core::LogBus &log, SessionData &session,
                                                  net::QueryProtocolState &state, ILoginService &login,
-                                                 IQueryService &query, IPayService &pay)
+                                                 IQueryService &query, IPayService &pay,
+                                                 net::PresentationMessages messages)
     : FlowController(http, metrics, log, session, state, login, query, pay),
-      m_strategy(QStringLiteral("候补"), this)
+      m_strategy(QStringLiteral("候补"), this),
+      m_messages(std::move(messages))
 {
     // 状态读取器由状态机提供：策略对象只做比较与告警，调用点不再写死
     // isCandidateFlow(...) 这种硬编码守卫。
@@ -393,7 +396,7 @@ void CandidateFlowController::sendCandidateMail()
             mailContent += _("<td>%1</td>").arg(text);
             text.clear();
             for (auto &seatType : m_context.candidateInfo.allSeatType) {
-                text += seatTypeCodeToName(seatType) + _("、");
+                text += core::SeatTypeCatalog::nameOfSubmitCode(seatType) + _("、");
             }
             if (!text.isEmpty()) {
                 text.truncate(text.length() - 1);
