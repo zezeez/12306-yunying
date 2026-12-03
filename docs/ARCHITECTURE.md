@@ -1354,3 +1354,72 @@ Qt 6.9.3 + MinGW 13.1 全量构建零警告，9 套件 244 用例与 9 项静态
 `namespace core/net/app` 的引用点，与目录镜像没有编译依赖，单独一批处理。
 
 全量构建零警告，9 套件 244 用例与 10 项静态门禁全通过。
+
+## 第三十三批：关停门闩原子化 + 配置快照按版本发布
+
+`NetworkExecutor` 原来有三个隐含契约：关停标志靠时序、投递前隐式发布配置、每次投递
+全量深拷贝配置。这一批把它们分别变成类型保证、显式装配和按需拷贝。
+
+- **数据竞争**：`m_shutdown` 是裸 bool，`post()` 在界面线程读、`markShutdown()` 在网络线程
+  写（`NetworkStack` 的析构由 `main()` 用 `BlockingQueuedConnection` 投递），是标准的 C++ UB；
+  此前只靠「先删 MainWindow、再 shutdown」的时序约定避开。改为 `std::atomic<bool>`
+  （acquire/release），并删掉零调用点的 `isShutdown()`。门闩检查做两遍：第一次挡住关停后
+  才发起的命令，第二次在**网络线程执行已排队任务前**，挡住「检查通过但排队期间才关停」
+  的窗口——atomic 消除的是 UB，单次检查仍会让已排队任务碰上正在析构的协议对象。
+- **解耦**：`post()` 不再 include `core/config/appconfig.h`，也不再直接调 `publish()`。
+  新增 `setBeforePostHook(std::function<void()>)`，由组合根 `NetworkStack` 在构造期注入
+  `AppConfig::ensureFresh()`；钩子只在跨线程投递前、调用方（界面）线程执行，同线程直接
+  执行与关停后丢弃都不调用。30 个 `post()` 调用点零改动。这样调度器只认一个
+  `std::function`，不再隐式依赖「调用方必须在界面线程」——`publish()` 的
+  `Q_ASSERT(onGuiThread())` 在 release 下会消失，而它深拷贝活对象那一步本身无锁
+  （`QWriteLocker` 只保护快照指针的 swap），从错误线程调用就是真实竞争。
+  另外 `publish()/ensureFresh()` 在断言之外补了运行期拒绝：release 下从非界面线程
+  调用只告警并返回，不会无锁读活对象，也不读非原子的版本计数。
+- **按版本 COW**：`AppConfig` 加 `std::atomic<quint64> m_revision` 与 `ensureFresh()`：
+  版本未变就直接复用已发布的 `shared_ptr<const ConfigData>`（快照不可变，共享安全），
+  变过才 `publish()` 深拷贝。两个活对象写入口都必须标记版本——
+  `noteExternalWrite()`（经 `ConfigStore::setValue`）与 `ConfigData::setStationCodes()`
+  （站点三字码是没有配置键的运行期派生量，最容易漏，漏了网络线程会一直读旧码）。
+  构造末尾把已发布版本对齐到当前 revision，避免第一次调用白拷一次。
+- **防回流**：`check_layers.py` 新增 `contract_guards()`：调度器两个文件不得出现
+  `AppConfig/ConfigData/ensureFresh/publish`，`configdata.cpp` 必须保留 `noteModelMutation()`。
+- **取舍**：没有采用「把发布移到 presenter/controller 命令边界」——30 个 `post()`
+  分散在 dialogs/widgets/flows/services/shell，搬迁要改全部调用点，且只是把深拷贝换个
+  位置、次数不变，还把「发命令前必须刷新快照」变成易漏的人工约定。计划 6.8 的
+  「`post()` 携带 `ConfigSnapshot`，网络线程不读全局活配置」也没做，网络线程仍读
+  `AppConfig::snapshot()`，该项保持未完成。
+- 测试：`tst_config` 加 2 例（未变时复用同一 shared_ptr、两类写入口都触发刷新），
+  `tst_net` 加 1 例（钩子只在跨线程边界触发、关停后不触发）。
+
+全量构建零警告，9 套件 247 用例与 10 项静态门禁全通过。
+
+## 第三十四批：网络线程上下文对象的销毁顺序
+
+- **问题**：`main.cpp` 原来用
+  `QMetaObject::invokeMethod(netContext, [netContext]() { delete netContext; }, Qt::BlockingQueuedConnection)`
+  收尾。lambda 在网络线程执行，但 `invokeMethod` 在回调返回后仍持有并访问接收者；
+  「以自己为接收者的回调里 delete 自己」是 Qt 明确不建议的模式，轻则调试器报错、
+  重则访问已释放内存。`delete stack` 不同——它删的是另一个对象，接收者全程存活。
+- **改法**：上下文对象改由
+  `QObject::connect(&netThread, &QThread::finished, netContext, &QObject::deleteLater)`
+  释放。`finished` 在事件循环停止后从关联线程发出，Qt 在线程收尾阶段仍会处理
+  `DeferredDelete`（官方文档明确推荐用这个组合释放线程内对象），因此对象
+  **在所属线程、且一定在停线程之后**才销毁，也不再需要一次额外的 `invokeMethod`。
+- **顺序统一**：`delete mainWindow` → 网络线程内 `delete stack`（它拥有
+  `QNetworkAccessManager` / `CookieJar` / `QTimer`，受线程亲和性约束必须在所属线程析构）
+  → `netThread.quit()/wait()` → 上下文对象随线程收尾自动释放。主线程不再 `delete`
+  任何属于网络线程的对象，`quit()` 之前也不再有「删完再停」的反向动作。
+- **取舍**：未采用「栈对象 + `wait()` 后随作用域析构」——那样析构时对象的亲和性
+  仍指向已停止的 `netThread`，本质仍是跨线程析构（对这个无 timer、无 pending
+  events 的纯 QObject 通常不出事，但不严谨）；也没在 `quit()` 前把亲和性移回主线程，
+  因为 `moveToThread()` 只能从当前所属线程调用，又要再绕一层 `invokeMethod`。
+  `delete stack` 同样没有挪到 `wait()` 之后：它必须在网络线程内析构。
+- **防回流**：`check_layers.py::contract_guards()` 增加两条——`main.cpp` 不得出现
+  `delete netContext` / `delete this`，且必须保留 `&QThread::finished` 与 `deleteLater`
+  的接线。全仓排查后，自删模式只有这一处。
+- **验证边界**：改动位于程序入口的正常关停路径，`tests/` 不链接 app 目标，
+  无法直接测 `main()`；改在 `tst_net` 守住它所依赖的 Qt 语义——
+  `QThread::finished → deleteLater` 会在 `wait()` 返回前、于所属线程销毁对象。
+  退出阶段的端到端观察仍需一次「启动后关闭主窗口」的 smoke，本环境无 GUI 会话未自动执行。
+
+全量构建零警告，9 套件 248 用例与 10 项静态门禁全通过。

@@ -5,10 +5,12 @@
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
+#include <QPointer>
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QThread>
 #include <QTimer>
 #include <QUrl>
 
@@ -62,6 +64,8 @@ private slots:
     void networkStackShutdownIsIdempotent();
     void networkStackExposesNarrowDependencies();
     void networkStackIgnoresPostAfterShutdown();
+    void executorHookRunsOnCallingThreadBeforeQueueing();
+    void threadFinishedDeletesContextInOwningThread();
 
     // 真正走 QNAM 的重定向测试：本地 HTTP 服务对 POST /login 回 302，
     // 验证传输层按原方法重放、body 保留、业务 handler 只收到最终响应。
@@ -353,6 +357,52 @@ void TestNet::networkStackIgnoresPostAfterShutdown()
     QCoreApplication::processEvents();
     // 关停之后排队的工作单元不能再执行：它们会去踩已经 delete 掉的协议对象。
     QVERIFY(!ran);
+}
+
+void TestNet::executorHookRunsOnCallingThreadBeforeQueueing()
+{
+    QThread worker;
+    worker.start();
+
+    // 调度器属于 worker 线程，从测试线程 post 才会走"跨线程投递"分支。
+    // 钩子只在调用方线程执行，所以计数器不需要加锁。
+    net::NetworkExecutor *executor = new net::NetworkExecutor;
+    executor->moveToThread(&worker);
+
+    int hookCalls = 0;
+    executor->setBeforePostHook([&hookCalls]() { ++hookCalls; });
+    executor->post([]() {});
+    QCOMPARE(hookCalls, 1);
+
+    // 关停后连钩子都不该走：任务在检查门闩时就被丢弃。
+    executor->markShutdown();
+    executor->post([]() {});
+    QCOMPARE(hookCalls, 1);
+
+    // 在对象所属线程销毁，避免跨线程析构 QObject 的告警。
+    QMetaObject::invokeMethod(executor, &QObject::deleteLater, Qt::BlockingQueuedConnection);
+    worker.quit();
+    worker.wait();
+}
+
+// main.cpp 用「QThread::finished -> deleteLater」释放网络线程上下文对象：
+// 这里守住它所依赖的 Qt 语义——finished 在事件循环停止后仍会处理 DeferredDelete，
+// 因此对象在所属线程、且一定在 wait() 返回前就已销毁（不是跨线程 delete）。
+void TestNet::threadFinishedDeletesContextInOwningThread()
+{
+    QThread worker;
+    worker.start();
+
+    QObject *context = new QObject;
+    context->moveToThread(&worker);
+    QObject::connect(&worker, &QThread::finished, context, &QObject::deleteLater);
+    QPointer<QObject> guard(context);
+    QVERIFY(!guard.isNull());
+
+    worker.quit();
+    worker.wait();
+    QVERIFY2(guard.isNull(), "context must be freed during QThread::finished, "
+                             "not left for a cross-thread delete");
 }
 
 void TestNet::networkStackExposesNarrowDependencies()

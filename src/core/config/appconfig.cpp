@@ -23,6 +23,9 @@ AppConfig::AppConfig()
     s_instance = this;
     configData.loadFromStore();
     publishedSnapshot = std::make_shared<const ConfigData>(configData);
+    // loadFromStore() 可能经过会标记版本的入口，这里把已发布版本对齐到当前值，
+    // 否则第一次 ensureFresh() 会白做一次深拷贝。
+    m_publishedRevision = m_revision.load(std::memory_order_relaxed);
 
     // 去抖提交用的单次定时器。没有 QCoreApplication（单测直接构造）时不建：
     // 那种场景下 commitNow() 会走同步路径。
@@ -79,11 +82,43 @@ bool AppConfig::isWriteSuspended()
 void AppConfig::publish()
 {
     Q_ASSERT(onGuiThread());
+    if (!onGuiThread()) {
+        // release 下 Q_ASSERT 消失，绝不能在这儿无锁深拷贝只有界面线程可写的活对象：
+        // QWriteLocker 只保护快照指针的 swap，保护不了 configData 本身。
+        qWarning() << "AppConfig::publish() refused from a non-GUI thread";
+        return;
+    }
     ConfigSnapshot next = std::make_shared<const ConfigData>(configData);
     {
         QWriteLocker locker(&snapshotLock);
         publishedSnapshot.swap(next);
     }
+    m_publishedRevision = m_revision.load(std::memory_order_relaxed);
+}
+
+void AppConfig::ensureFresh()
+{
+    Q_ASSERT(onGuiThread());
+    if (!onGuiThread()) {
+        // 版本计数是非原子的普通成员，非界面线程连读都不能读。
+        qWarning() << "AppConfig::ensureFresh() refused from a non-GUI thread";
+        return;
+    }
+    // 活对象与这两个版本计数都只由界面线程触碰，比较与发布之间不会被插入写入，
+    // 因此「版本相同 → 快照一定就是活对象」这个推断成立。
+    if (m_publishedRevision == m_revision.load(std::memory_order_relaxed)) {
+        return;
+    }
+    publish();
+}
+
+void AppConfig::noteModelMutation()
+{
+    if (s_instance == nullptr) {
+        // 单测里可能只构造 ConfigData 夹具，没有 AppConfig 单例。
+        return;
+    }
+    s_instance->m_revision.fetch_add(1, std::memory_order_relaxed);
 }
 
 void AppConfig::touch()
@@ -121,6 +156,8 @@ bool AppConfig::noteExternalWrite(const QString &key, const QVariant &value, boo
     if (!s_instance->configData.setValue(key, value)) {
         return false;
     }
+    // 活对象已变：打版本标记，让下一次跨线程投递前的 ensureFresh() 重新发布快照。
+    s_instance->m_revision.fetch_add(1, std::memory_order_relaxed);
     if (scheduleCommit) {
         s_instance->touch();
     }

@@ -106,6 +106,15 @@ COMPOSITION_ROOT = frozenset({"src/app/main.cpp"})
 MAINWINDOW_HEADER = "app/shell/mainwindow.h"
 MAINWINDOW_INCLUDERS = {"src/app/shell/mainwindow.cpp", "src/app/main.cpp"}
 
+# 架构契约护栏：不是"禁止跨层 include"，而是"别把已经拆开的东西再粘回去"。
+# 调度器是纯投递设施，配置刷新必须由组合根通过 beforePost 钩子注入；
+# 活模型的每个写入口都必须标记版本号，否则 COW 快照会静默停在旧值。
+EXECUTOR_FILES = frozenset({
+    "include/net/transport/networkexecutor.h",
+    "src/net/transport/networkexecutor.cpp",
+})
+EXECUTOR_FORBIDDEN_IDENTS = ("AppConfig", "ConfigData", "ensureFresh", "publish")
+
 
 def layer_of(path: str) -> str | None:
     p = path.replace("\\", "/")
@@ -255,6 +264,46 @@ def transitive_violations(root: str, includes: dict[str, list[str]]) -> list[tup
     return findings
 
 
+def contract_guards(root: str) -> list[tuple[str, str]]:
+    """防止三条已建立的边界回流：调度器不认配置、活模型改写必标版本、
+    组合根不在回调里删除自己的接收者。"""
+    findings: list[tuple[str, str]] = []
+    for rel in sorted(EXECUTOR_FILES):
+        full = os.path.join(root, rel)
+        if not os.path.isfile(full):
+            findings.append((rel, "scheduler source missing"))
+            continue
+        with open(full, encoding="utf-8", errors="replace") as fh:
+            code = strip_code(fh.read(), drop_literals=True)
+        for ident in EXECUTOR_FORBIDDEN_IDENTS:
+            if re.search(r"\b" + re.escape(ident) + r"\b", code):
+                findings.append((rel, f"references '{ident}': config refresh belongs to "
+                                      "the composition-root beforePost hook"))
+
+    derived = "src/core/config/configdata.cpp"
+    full = os.path.join(root, derived)
+    if os.path.isfile(full):
+        with open(full, encoding="utf-8", errors="replace") as fh:
+            code = strip_code(fh.read(), drop_literals=True)
+        if "noteModelMutation" not in code:
+            findings.append((derived, "setStationCodes() must bump the AppConfig revision"))
+
+    # 组合根的收尾顺序：netContext 是 invokeMethod 的接收者，不能在以它为接收者
+    # 的回调里 delete 自己；统一交给 QThread::finished → deleteLater。
+    main_cpp = "src/app/main.cpp"
+    full = os.path.join(root, main_cpp)
+    if os.path.isfile(full):
+        with open(full, encoding="utf-8", errors="replace") as fh:
+            code = strip_code(fh.read(), drop_literals=True)
+        if re.search(r"\bdelete\s+(?:netContext|this)\b", code):
+            findings.append((main_cpp, "never delete the invokeMethod receiver inside its own "
+                                      "callback; use QThread::finished -> deleteLater"))
+        if "&QThread::finished" not in code or "deleteLater" not in code:
+            findings.append((main_cpp, "network-thread context must be freed via "
+                                      "QThread::finished -> deleteLater"))
+    return findings
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default=".")
@@ -322,6 +371,7 @@ def main() -> int:
     # 传递闭包：直接 include 看起来合规，但门面头把实现头一起带进来时，
     # 界面层实际上仍然拿得到 net 的实现类型（评审第 4 条）。
     violations.extend(transitive_violations(root, includes))
+    violations.extend(contract_guards(root))
 
     if violations:
         print(f"LAYER VIOLATIONS ({len(violations)}) across {scanned} files\n")

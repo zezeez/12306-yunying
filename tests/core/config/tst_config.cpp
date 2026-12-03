@@ -96,6 +96,8 @@ private slots:
     void loaderCoversEverySchemaKey();
     void everySchemaKeyHasABinding();
     void perKeyWriteUpdatesLiveModelButNotSnapshot();
+    void ensureFreshReusesSnapshotWhenUnchanged();
+    void ensureFreshRefreshesAfterLiveModelWrites();
     void saveToStoreRoundTripsThroughLoad();
     void secretFieldsAreEncryptedOnDisk();
     void secretReadBackEqualsPlaintext();
@@ -429,6 +431,56 @@ void ConfigTest::perKeyWriteUpdatesLiveModelButNotSnapshot()
 
     appConfig.commitNow();
     QCOMPARE(appConfig.snapshot()->getGrabTicketSetting().frozenSeconds, 777);
+}
+
+// 跨线程投递前的 ensureFresh() 是版本号 COW：活配置没变时复用同一份不可变快照，
+// 不再每次投递都深拷贝整份 ConfigData（7 个结构）。
+void ConfigTest::ensureFreshReusesSnapshotWhenUnchanged()
+{
+    AppConfig &appConfig = AppConfig::instance();
+    appConfig.commitNow();  // 对齐版本计数与已发布快照
+    const AppConfig::ConfigSnapshot before = appConfig.snapshot();
+
+    appConfig.ensureFresh();
+    QVERIFY2(appConfig.snapshot().get() == before.get(),
+             "unchanged config must reuse the published shared_ptr");
+    appConfig.ensureFresh();
+    QVERIFY2(appConfig.snapshot().get() == before.get(),
+             "repeated ensureFresh() must stay copy-free");
+}
+
+// 活对象有两类写入口：经 ConfigStore 的持久化键，以及 setStationCodes() 这种
+// 没有配置键的运行期派生量。后者最容易漏标版本——漏了网络线程就一直读旧三字码。
+void ConfigTest::ensureFreshRefreshesAfterLiveModelWrites()
+{
+    AppConfig &appConfig = AppConfig::instance();
+    appConfig.commitNow();
+    const AppConfig::ConfigSnapshot before = appConfig.snapshot();
+
+    core::ConfigStore store;
+    store.setValue(core::kGrabSettingFrozenSeconds, 4242);
+    appConfig.ensureFresh();
+    QVERIFY(appConfig.snapshot().get() != before.get());
+    QCOMPARE(appConfig.snapshot()->getGrabTicketSetting().frozenSeconds, 4242);
+
+    const AppConfig::ConfigSnapshot afterStoreWrite = appConfig.snapshot();
+    appConfig.data().setStationCodes(QStringLiteral("VNP"), QStringLiteral("BJP"));
+    appConfig.ensureFresh();
+    QVERIFY2(appConfig.snapshot().get() != afterStoreWrite.get(),
+             "runtime-derived station codes must invalidate the snapshot");
+    QCOMPARE(appConfig.snapshot()->getUserConfig().staFromCode, QStringLiteral("VNP"));
+    QCOMPARE(appConfig.snapshot()->getUserConfig().staToCode, QStringLiteral("BJP"));
+
+    const AppConfig::ConfigSnapshot afterDerived = appConfig.snapshot();
+    appConfig.ensureFresh();
+    QVERIFY(appConfig.snapshot().get() == afterDerived.get());
+
+    // AppConfig 是跨用例共享的单例：复原活模型，避免污染后面的用例。
+    store.setValue(core::kGrabSettingFrozenSeconds,
+                   before->getGrabTicketSetting().frozenSeconds);
+    appConfig.data().setStationCodes(before->getUserConfig().staFromCode,
+                                     before->getUserConfig().staToCode);
+    appConfig.commitNow();
 }
 
 // 单向"装载"之外还要有反向"保存"：整份模型写盘后再装载，值必须原样回来，

@@ -3,6 +3,7 @@
 
 #include <QObject>
 
+#include <atomic>
 #include <functional>
 
 namespace net {
@@ -10,24 +11,31 @@ namespace net {
 // 网络线程的调度器：把一次网络域操作投递到它所在的线程。
 //
 // 它只做两件事：投递（含"已在网络线程就直接执行"）与关停门闩（关停后拒绝新任务）。
-// 跨线程读配置的安全边界也在这里：投递前先让界面线程把活配置发布成不可变快照，
-// 网络线程只读快照。此前这三件事混在 NetHelper::post() 里，界面因此必须持有
-// 整个 NetHelper 才能发命令；拆出来之后，界面只需要这一个对象。
+// 跨线程投递前调用方需要做的准备工作（例如把活配置发布成只读快照）由组合根通过
+// setBeforePostHook() 注入，调度器本身不认识任何配置类型——通用调度器不该隐式
+// 依赖"调用方必须在界面线程"和"某个全局单例"这两件事。
+// 界面只需要持有这一个对象就能发命令，不必再持有整个 NetHelper。
 class NetworkExecutor : public QObject
 {
     Q_OBJECT
 public:
     explicit NetworkExecutor(QObject *parent = nullptr);
 
+    // 组合根在网络栈构造期装配，之后不再修改（构造通过 BlockingQueuedConnection
+    // 完成后才交给界面线程，因此这里没有并发读写）。
+    // 钩子只在"跨线程投递前、调用方所在线程"执行；已经在网络线程时不会调用。
+    // 传入空 std::function 可关闭钩子。
+    void setBeforePostHook(std::function<void()> hook);
+
     // 当前线程已是本对象所在线程时直接执行，否则排队投递。
     void post(std::function<void()> fn);
 
     // 关停门闩：之后投递进来的任务全部丢弃并告警（协议对象可能已经析构）。
     void markShutdown();
-    bool isShutdown() const { return m_shutdown; }
 
 private:
-    bool m_shutdown = false;
+    std::function<void()> m_beforePostHook;
+    std::atomic<bool> m_shutdown{false};
 };
 
 } // namespace net

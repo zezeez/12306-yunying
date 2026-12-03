@@ -29,7 +29,8 @@ class QTimer;
 // QSettings 并 sync —— QSettings 的写入是逐次落盘的，去抖省的是「整份模型重写 +
 // 快照发布」，不是「磁盘写入次数」。commitNow() 的 saveToStore() 末尾统一 sync 一次，
 // 不再让每个栈上 ConfigStore 析构各自刷盘。
-// 两次提交之间快照仍可能落后于活对象，所以 NetworkExecutor::post() 投递前会主动 publish()。
+// 两次提交之间快照仍可能落后于活对象，所以跨线程投递命令前会调 ensureFresh()：
+// 它按版本号判断，活对象没变就直接复用已发布的 shared_ptr（COW），不产生深拷贝。
 class AppConfig
 {
 public:
@@ -66,10 +67,18 @@ public:
         return publishedSnapshot;
     }
 
-    // 仅界面线程调用：把活配置深拷贝成新快照发布。
-    // NetworkExecutor::post() 在跨线程投递任务前会先调用它，所以网络线程一旦开始处理任务，
-    // 至少能看到"投递那一刻"的配置。
+    // 仅界面线程调用：把活配置深拷贝成新快照发布（无条件）。
     void publish();
+
+    // 仅界面线程调用：确保快照反映当前活对象。版本号未变时直接返回，
+    // 复用已有的 shared_ptr<const ConfigData>；变过才 publish() 一次。
+    // 跨线程投递命令的边界用它，避免每次投递都全量深拷贝整份配置模型。
+    void ensureFresh();
+
+    // 活模型被改写时打一个版本标记。仅界面线程调用；AppConfig 尚未构造时
+    // （单测直接构造 ConfigData 夹具）是安全的空操作。
+    // 凡绕过 ConfigStore 直接改活对象的入口都必须调它，否则 COW 会误判"配置没变"。
+    static void noteModelMutation();
 
     // 安排一次去抖提交：300ms 内的多次调用只触发一次 saveToStore()+publish()。
     void touch();
@@ -100,6 +109,12 @@ private:
     mutable QReadWriteLock snapshotLock;
     ConfigSnapshot publishedSnapshot;
     QTimer *commitTimer;
+
+    // 版本号 COW：活对象每被改写一次 revision 自增；publishedRevision 记录
+    // 已发布快照对应的版本。两者都只在界面线程比较/推进，revision 用原子量
+    // 是为了让"活对象写入口"的标记动作本身不依赖调用顺序的可见性。
+    std::atomic<quint64> m_revision{0};
+    quint64 m_publishedRevision = 0;
 };
 
 #endif // CORE_DATA_APPCONFIG_H

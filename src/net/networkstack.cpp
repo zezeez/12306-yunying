@@ -16,6 +16,7 @@
 #include "net/support/supportclient.h"
 #include "net/transport/tempfileregistry.h"
 
+#include "core/config/appconfig.h"
 #include "core/session/sessiondata.h"
 #include "core/domain/literals.h"
 #include "core/log/log_bus.h"
@@ -33,6 +34,10 @@ NetworkStack::NetworkStack(core::LogBus &logBus, QObject *parent)
     // 构造顺序即依赖顺序：状态 → 指标 → 传输 → 查票 → 支撑 → 支付 → 登录 → 订单流。
     // OrderFlowImpl 依赖 login/query/pay 三个接口，所以必须最后建。
     m_executor.reset(new NetworkExecutor(this));
+    // 跨线程投递前的准备由组合根装配：界面线程发命令时按版本把活配置发布成只读快照。
+    // 调度器只认一个 std::function，不认识 AppConfig；钩子只在调用方（界面）线程执行，
+    // 恰好满足"活配置只能由界面线程读写"的约束。AppConfig 单例已在 main() 的界面线程构造。
+    m_executor->setBeforePostHook([]() { AppConfig::instance().ensureFresh(); });
     m_state.reset(new QueryProtocolState(_(QUERYTICKETBASEURL)));
     m_session.reset(new SessionData);
     m_tempFiles.reset(new TempFileRegistry);

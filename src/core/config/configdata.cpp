@@ -1,5 +1,6 @@
 #include "core/config/configdata.h"
 
+#include "core/config/appconfig.h"
 #include "core/config/candidate_end_minutes.h"
 #include "core/config/config_bindings.h"
 #include "core/config/config_keys.h"
@@ -25,10 +26,12 @@ const struct GrabTicketSetting &ConfigData::getGrabTicketSetting() const
 
 void ConfigData::setStationCodes(const QString &fromCode, const QString &toCode)
 {
-    // 三字码由站名 + 站点目录推导，没有配置键；这里只更新内存快照，
-    // 不触发 ConfigStore/AppConfig，避免把派生状态伪装成持久化键。
+    // 三字码由站名 + 站点目录推导，没有配置键；这里只更新内存模型，
+    // 不触发 ConfigStore，避免把派生状态伪装成持久化键。
+    // 但活模型确实变了：必须标记版本，否则 AppConfig 的 COW 快照会一直停在旧三字码。
     userConfig.staFromCode = fromCode;
     userConfig.staToCode = toCode;
+    AppConfig::noteModelMutation();
 }
 
 void ConfigData::loadFromStore()

@@ -4,6 +4,7 @@
 #include "core/domain/literals.h"
 
 #include <QApplication>
+#include <QObject>
 #include <QThread>
 #include <QFile>
 #include <QDir>
@@ -72,10 +73,15 @@ int main(int argc, char *argv[])
     QThread netThread;
     netThread.setObjectName(QStringLiteral("net"));
 
-    // 上下文对象同样属于网络线程：构造与 delete 都在网络线程里做，
-    // 不再出现“网络线程创建、界面线程析构”的亲和性违例。
+    // 上下文对象同样属于网络线程，但它只充当 invokeMethod 的接收者，
+    // 绝不能作为"以自己为接收者的回调里 delete 自己"的目标：invokeMethod 在
+    // 回调返回后仍要访问接收者，Qt 明确不推荐这种 delete-this 模式。
+    // 销毁交给 QThread::finished：该信号在事件循环停止后从本线程发出，
+    // Qt 在线程收尾阶段仍会处理 DeferredDelete，于是对象在所属线程、
+    // 且一定在停线程之后才释放。
     QObject *netContext = new QObject;
     netContext->moveToThread(&netThread);
+    QObject::connect(&netThread, &QThread::finished, netContext, &QObject::deleteLater);
     netThread.start();
 
     net::NetworkStack *stack = nullptr;
@@ -118,11 +124,14 @@ int main(int argc, char *argv[])
     // 先收界面对象：组件的定时器与连接还引用着域接口指针，等网络栈删掉再析构
     // 它们就会留下悬空指针（进程反正要退出，但“靠退出掩盖”不该是设计）。
     delete mainWindow;
+
+    // NetworkStack 拥有 QNetworkAccessManager / CookieJar / QTimer，必须在它的
+    // 所属线程里析构。接收者 netContext 在整个调用期间存活，回调返回后才随
+    // 线程收尾释放——删的是另一个对象，不是接收者自己。
     QMetaObject::invokeMethod(netContext, [stack]() { delete stack; }, Qt::BlockingQueuedConnection);
 
-    // 上下文对象也在它自己的线程里删：事件循环还在跑，删完再 quit。
-    QMetaObject::invokeMethod(netContext, [netContext]() { delete netContext; },
-                              Qt::BlockingQueuedConnection);
+    // 统一顺序：先停事件循环、等线程结束；上下文对象由 finished → deleteLater
+    // 在该线程的收尾阶段自行释放。主线程不再 delete 任何属于网络线程的对象。
     netThread.quit();
     netThread.wait();
 

@@ -65,7 +65,15 @@
 - [ ] 6.6 单一 CookieJar + `Session` 对象；Cookie 异步去抖 + 原子替换 + 保留属性/过期
 - [x] 6.7 `NetEvents` 按域拆分，net 不再发 UI 命令；app 侧 `AppController` 翻译事件（见第三十一批）
 - [ ] 6.8 `post()` 携带 `ConfigSnapshot`，网络线程不再读全局活配置
+      （第三十三批未采用此形状：改为组合根注入 beforePost 钩子 + 版本号 COW 快照，
+      网络线程仍读 `AppConfig::snapshot()`，但发布不再由调度器负责、也不再每次深拷贝）
 - [x] 6.9 net 内部跨域调用改为组合根接线 + 构造注入接口，`NetHelper &owner` 反向指针与 `friend` 环全部消失
+- [x] 6.10 `NetworkExecutor::m_shutdown` 改 `std::atomic<bool>`（门闩在投递前与网络线程执行前各查一次）；
+      删零调用点的 `isShutdown()`；配置发布从调度器移出为组合根注入的 `beforePost` 钩子，
+      `AppConfig::ensureFresh()` 按版本号 COW 避免每次投递深拷贝；`check_layers.py` 加防回流护栏（见第三十三批）
+- [x] 6.11 `main.cpp` 不再「在以 `netContext` 为接收者的回调里 `delete netContext`」：
+      改接 `QThread::finished → QObject::deleteLater`，统一为「停线程后再销毁」，
+      `check_layers.py` 加护栏禁止该模式回流（见第三十四批）
 
 ## 批次 7 安全（安全 P0 1–3）
 
