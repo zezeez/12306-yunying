@@ -12,6 +12,7 @@
 #include <QMessageBox>
 #include <QUrl>
 #include <QProcess>
+#include <QIODevice>
 
 UpgradeManager::UpgradeManager(net::NetworkExecutor *executor, ISupportService *support, QObject *parent) : QObject(parent), m_executor(executor), m_support(support)
 {

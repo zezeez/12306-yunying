@@ -4,13 +4,13 @@
 #include "core/selection/analysis.h"
 #include "core/domain/seat_type_catalog.h"
 #include "core/protocol/train_row_fields.h"
-#include "core/domain/data_types.h"
 #include "core/domain/literals.h"
 #include "core/domain/train_fields.h"
 
 #include <QChar>
 #include <QHash>
 #include <QPair>
+#include <optional>
 
 namespace core {
 
@@ -36,23 +36,23 @@ SeatAvailability availabilityOf(const QString &text)
     return SeatAvailability::Other;
 }
 
-TrainSeatCell *lastCellForColumn(TrainRow &row, int column)
+TrainSeatCell *lastCellForBucket(TrainRow &row, core::PriceBucket bucket)
 {
     for (int i = row.seats.size() - 1; i >= 0; --i) {
-        if (row.seats.at(i).column == column) {
+        if (row.seats.at(i).bucket == bucket) {
             return &row.seats[i];
         }
     }
     return nullptr;
 }
 
-TrainSeatCell *ensureCellForColumn(TrainRow &row, int column)
+TrainSeatCell *ensureCellForBucket(TrainRow &row, core::PriceBucket bucket)
 {
-    if (TrainSeatCell *cell = lastCellForColumn(row, column)) {
+    if (TrainSeatCell *cell = lastCellForBucket(row, bucket)) {
         return cell;
     }
     TrainSeatCell cell;
-    cell.column = column;
+    cell.bucket = bucket;
     row.seats.append(cell);
     return &row.seats.last();
 }
@@ -83,8 +83,8 @@ void buildSeatCells(TrainRow &row, const core::TrainRowFields &trainInfo)
     const bool candidateTrain = trainInfo[ECANDIDATETRAINFLAG] == _("1");
     const QString candidateLimit = trainInfo[ECANDIDATESEATLIMIT];
 
-    for (const auto &seatTypeData : core::SeatTypeCatalog::displayColumns()) {
-        const int column = seatTypeData.first;
+    for (const auto &seatTypeData : core::SeatTypeCatalog::displayBuckets()) {
+        const core::PriceBucket bucket = seatTypeData.first;
         const TrainInfoEnum field = seatTypeData.second;
 
         // 原件这里写的是 if (列号 == ESWZNUM)，列号与字段号永远不相等，
@@ -104,7 +104,7 @@ void buildSeatCells(TrainRow &row, const core::TrainRowFields &trainInfo)
         }
 
         TrainSeatCell cell;
-        cell.column = column;
+        cell.bucket = bucket;
         cell.text = text;
         cell.state = availabilityOf(text);
         cell.candidateAllowed = canCandidate;
@@ -121,22 +121,23 @@ void applyPrices(TrainRow &row, const QString &priceInfo, bool showPrice)
         const QChar code = priceInfo.at(j);
         const double price = priceInfo.sliced(j + 1, 5).toInt() / 10.0;
         const int remaining = priceInfo.sliced(j + 6, 4).toInt();
-        const int column = core::SeatTypeCatalog::tableColumnOfPriceCode(code);
+        const std::optional<core::PriceBucket> bucket =
+            core::SeatTypeCatalog::bucketOfPriceCode(code);
 
-        if (column != 0) {
-            TrainSeatCell *cell = ensureCellForColumn(row, column);
+        if (bucket.has_value()) {
+            TrainSeatCell *cell = ensureCellForBucket(row, *bucket);
             cell->hasPrice = true;
             cell->price = price;
             cell->showPrice = showPrice;
         } else if (remaining < 3000) {
-            TrainSeatCell *cell = ensureCellForColumn(row, EOTHERCOL);
+            TrainSeatCell *cell = ensureCellForBucket(row, core::PriceBucket::Other);
             cell->hasPrice = true;
             cell->price = price;
             cell->showPrice = showPrice;
         }
 
         if (remaining >= 3000) {
-            TrainSeatCell *cell = ensureCellForColumn(row, ENOSEATCOL);
+            TrainSeatCell *cell = ensureCellForBucket(row, core::PriceBucket::NoSeat);
             cell->hasPrice = true;
             cell->price = price;
             cell->showPrice = showPrice;
@@ -160,7 +161,7 @@ QString remarkOf(const core::TrainRowFields &trainInfo)
 }
 
 TrainRow rowFromTrain(const core::TrainRowFields &trainInfo, const core::StationCodeMap &stationMap,
-                      const TrainFilter &filter)
+                      const TrainRowRequest &request)
 {
     TrainRow row;
     row.trainCode = trainInfo[ESTATIONTRAINCODE].isEmpty() ? _("--")
@@ -176,16 +177,16 @@ TrainRow rowFromTrain(const core::TrainRowFields &trainInfo, const core::Station
     row.arriveTime = trainInfo[EARRIVETIME];
     row.duration = trainInfo[ESPENDTIME];
     row.remark = remarkOf(trainInfo);
-    row.spendDays = filter.computeExtras() ? spendDaysOf(trainInfo) : -1;
+    row.spendDays = request.wantExtras ? spendDaysOf(trainInfo) : -1;
     const QStringList typeFlags = trainInfo[EDWFLAG].split('#');
     row.fuxing = typeFlags.size() > 1 && typeFlags.at(1) == _("1");
     row.zineng = !typeFlags.isEmpty() && typeFlags.first() == _("5");
     row.donggan = typeFlags.size() > 5 && typeFlags.at(5) == _("D");
-    row.listable = filter.computeExtras();
+    row.listable = request.wantExtras;
 
     buildSeatCells(row, trainInfo);
-    if (filter.computeExtras()) {
-        applyPrices(row, trainInfo[EYPINFONEW], filter.showPrice);
+    if (request.wantExtras) {
+        applyPrices(row, trainInfo[EYPINFONEW], request.showPrice);
     }
     return row;
 }
@@ -194,7 +195,7 @@ TrainRow rowFromTrain(const core::TrainRowFields &trainInfo, const core::Station
 
 TrainRowResult TrainRowBuilder::build(const QVector<QStringList> &trains,
                                       const core::StationCodeMap &stationMap,
-                                      const TrainFilter &filter)
+                                      const TrainRowRequest &request)
 {
     TrainRowResult result;
     result.totalCount = trains.size();
@@ -219,27 +220,27 @@ TrainRowResult TrainRowBuilder::build(const QVector<QStringList> &trains,
                                      ? QChar()
                                      : core::trainFilterKey(trainInfo[ESTATIONTRAINCODE].at(0));
         const int prefix = prefixChar.isNull() ? 0 : prefixChar.toLatin1();
-        const bool matchedSpecial = (filter.typeShown('5') && isZiNeng)
-                                    || (filter.typeShown('1') && isFunXing)
-                                    || (filter.typeShown('d') && isDongGan);
-        if (!matchedSpecial && !filter.typeShown(prefix) && !filter.typeShown('O')) {
+        const bool matchedSpecial = (request.typeShown('5') && isZiNeng)
+                                    || (request.typeShown('1') && isFunXing)
+                                    || (request.typeShown('d') && isDongGan);
+        if (!matchedSpecial && !request.typeShown(prefix) && !request.typeShown('O')) {
             --result.shownCount;
             continue;
         }
 
         // 出发时间过滤，[startHour, endHour)。
-        if (filter.startHour != 0 || filter.endHour != 24) {
+        if (request.startHour != 0 || request.endHour != 24) {
             const QStringList timeParts = trainInfo[ESTARTTIME].split(':');
             if (!timeParts.isEmpty()) {
                 const int hour = timeParts.at(0).toInt();
-                if (hour < filter.startHour || hour >= filter.endHour) {
+                if (hour < request.startHour || hour >= request.endHour) {
                     --result.shownCount;
                     continue;
                 }
             }
         }
 
-        if (!filter.grabMode && trainInfo[ECANWEBBUY] == _("Y")) {
+        if (request.wantBookableCount && trainInfo[ECANWEBBUY] == _("Y")) {
             ++result.bookableCount;
         }
 
@@ -259,7 +260,7 @@ TrainRowResult TrainRowBuilder::build(const QVector<QStringList> &trains,
             continue;
         }
 
-        result.rows.append(rowFromTrain(trainInfo, stationMap, filter));
+        result.rows.append(rowFromTrain(trainInfo, stationMap, request));
     }
 
     return result;

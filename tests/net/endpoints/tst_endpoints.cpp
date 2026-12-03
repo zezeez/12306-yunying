@@ -1,6 +1,7 @@
 #include <QtTest/QtTest>
 
 #include <QFile>
+#include <QIODevice>
 
 // 端点常量选错（confirmSingle 用了排队接口）这类错误类型系统拦不住，
 // 只会在真实下单时才暴露。这组用例直接读源码，断言请求函数里发的是哪个端点。
@@ -15,6 +16,8 @@ private slots:
     void redirectsAreCapped();
     void midStationHasNoOwnerBackPointer();
     void httpTransportHasSingleSendEntry();
+    void coreHasNoTableLayoutOrGodHeader();
+    void protocolConstantsStayOutOfUi();
 
 private:
     static QString readSource(const QString &relativePath);
@@ -132,6 +135,76 @@ void EndpointTest::httpTransportHasSingleSendEntry()
     QVERIFY(request.contains(QStringLiteral("RedirectPolicy redirectPolicy")));
     QVERIFY(request.contains(QStringLiteral("RefererMode referer")));
     QVERIFY(request.contains(QStringLiteral("RttMode rtt")));
+}
+
+// P2 问题 7：core 不得知道自己的数据在表格里排第几列，也不得知道界面此刻在不在抢票。
+// data_types.h 这个 god header 拆掉后不许复活。
+void EndpointTest::coreHasNoTableLayoutOrGodHeader()
+{
+    // 拆掉的头不许回来。
+    for (const QString &retired : {QStringLiteral("../../../include/core/domain/data_types.h"),
+                                   QStringLiteral("../../../include/core/domain/app_constants.h")}) {
+        const QString path = QFINDTESTDATA(retired);
+        QVERIFY2(path.isEmpty(), qPrintable(QStringLiteral("已退役的头又回来了: %1").arg(retired)));
+    }
+
+    // core 的行模型只说"哪个价格档位"，不知道"第几列"。
+    const QString row = readSource(QStringLiteral("../../../include/core/selection/train_row.h"));
+    QVERIFY(!row.isEmpty());
+    QVERIFY(row.contains(QStringLiteral("core::PriceBucket bucket")));
+    QVERIFY(!row.contains(QStringLiteral("TrainTableColumnEnum")));
+    QVERIFY(!row.contains(QStringLiteral("int column")));
+    // 界面瞬时状态也不许再进 core：改成显式的"这次要不要"。
+    // 只匹配字段声明形式，免得注释里提到旧名字就误报。
+    QVERIFY(!row.contains(QStringLiteral("bool grabMode")));
+    QVERIFY(!row.contains(QStringLiteral("bool flowBusy")));
+    QVERIFY(!row.contains(QStringLiteral("computeExtras")));
+    QVERIFY(row.contains(QStringLiteral("bool wantExtras")));
+    QVERIFY(row.contains(QStringLiteral("bool wantBookableCount")));
+
+    // 列枚举搬到 app 层，且 core 不再包含它。
+    const QString columns = readSource(QStringLiteral("../../../include/app/views/traintablecolumn.h"));
+    QVERIFY(!columns.isEmpty());
+    QVERIFY(columns.contains(QStringLiteral("enum TrainTableColumnEnum")));
+    QVERIFY(columns.contains(QStringLiteral("int columnOfPriceBucket(core::PriceBucket bucket)")));
+}
+
+// P2 问题 8：协议常量（端点、密钥）不得漏进界面层与请求值类型头。
+void EndpointTest::protocolConstantsStayOutOfUi()
+{
+    // 请求值类型头只需要 User-Agent，不该把整张端点表拖进来。
+    const QString request = readSource(QStringLiteral("../../../include/net/transport/http_request.h"));
+    QVERIFY(!request.isEmpty());
+    QVERIFY(!request.contains(QStringLiteral("net/common/endpoints.h")));
+    QVERIFY(request.contains(QStringLiteral("net/common/useragent.h")));
+
+    // 端点表里不该再留着无人引用的枚举值宏：证件类型、票类别、乘客类别。
+    // 只匹配宏定义本身（注释里提到旧名字不算）。
+    const QString endpoints = readSource(QStringLiteral("../../../include/net/common/endpoints.h"));
+    QVERIFY(!endpoints.isEmpty());
+    for (const QString &macro : {QStringLiteral("#define CARDTWO"), QStringLiteral("#define CARDONE"),
+                                QStringLiteral("#define CARDPASSPORD"), QStringLiteral("#define TICKETADULT"),
+                                QStringLiteral("#define PASSENGERADULT")}) {
+        QVERIFY2(!endpoints.contains(macro),
+                 qPrintable(QStringLiteral("协议枚举宏已改为领域枚举，不该留在端点头: %1").arg(macro)));
+    }
+
+    // 界面层不得直接包含协议端点表。
+    for (const QString &uiFile :
+         {QStringLiteral("../../../src/app/shell/mainwindow.cpp"),
+          QStringLiteral("../../../src/app/views/dialogs/logindialog.cpp"),
+          QStringLiteral("../../../src/app/views/dialogs/seattypedialog.cpp"),
+          QStringLiteral("../../../src/app/views/dialogs/settingdialog.cpp")}) {
+        const QString source = readSource(uiFile);
+        QVERIFY(!source.isEmpty());
+        QVERIFY2(!source.contains(QStringLiteral("net/common/endpoints.h")),
+                 qPrintable(QStringLiteral("界面层直接包含了协议端点表: %1").arg(uiFile)));
+    }
+
+    // SM4 密钥归 core/protocol：网络层与平台层共用一份，core/domain 不再背着它。
+    const QString sm4 = readSource(QStringLiteral("../../../include/core/protocol/sm4key.h"));
+    QVERIFY(!sm4.isEmpty());
+    QVERIFY(sm4.contains(QStringLiteral("SM4_KEY_SECRET")));
 }
 
 QTEST_GUILESS_MAIN(EndpointTest)

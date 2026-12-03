@@ -63,20 +63,27 @@ HEADERS += \
     ../../include/core/domain/train_description.h \
     ../../include/core/domain/station_directory.h \
     ../../include/core/domain/literals.h \
-    ../../include/core/domain/app_constants.h \
-    ../../include/core/domain/data_types.h \
     ../../include/core/domain/submit_draft.h \
     ../../include/core/selection/selection_context.h \
     ../../include/core/domain/grabselection.h \
     ../../include/core/protocol/request_params.h \
     ../../include/core/protocol/http_reply.h \
+    ../../include/core/protocol/sm4key.h \
     ../../include/core/domain/passenger.h \
+    ../../include/core/domain/passenger_type.h \
     ../../include/core/selection/analysis.h \
     ../../include/core/selection/train_row.h \
     ../../include/core/protocol/traininfoparser.h \
     ../../include/core/config/secret_codec.h \
     ../../include/core/domain/email_address.h \
     ../../include/core/domain/seat_type_catalog.h \
+    ../../include/core/domain/price_bucket.h \
+    ../../include/core/domain/user_config.h \
+    ../../include/core/domain/grab_setting.h \
+    ../../include/core/domain/candidate_info.h \
+    ../../include/core/domain/notify_setting.h \
+    ../../include/core/domain/pay_setting.h \
+    ../../include/core/domain/general_setting.h \
     ../../include/core/domain/train_type_filter.h \
     ../../include/core/protocol/train_row_fields.h \
     ../../include/core/protocol/ticketqueryresult.h \

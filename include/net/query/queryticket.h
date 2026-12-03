@@ -6,6 +6,7 @@
 #include <functional>
 
 #include "core/config/appconfig.h"
+#include "core/domain/passenger.h"
 #include "core/protocol/ticketqueryresult.h"
 #include "net/contracts/iqueryservice.h"
 #include "net/common/protocolclient.h"
@@ -14,7 +15,6 @@ class SessionData;
 class QNetworkReply;
 namespace net { class NetworkStack; class QueryProtocolState; }
 #include "core/domain/station_directory.h"
-#include "core/domain/data_types.h"
 
 // 查票域：余票查询、经停站、乘车人、起售/临客时刻、冻结车次。
 // 依赖在构造时注入；对外入口都在 IQueryService 上，界面只认识接口。

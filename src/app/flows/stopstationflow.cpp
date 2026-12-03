@@ -2,7 +2,8 @@
 
 #include "app/presentation/traintablecontroller.h"
 #include "core/config/configdata.h"
-#include "core/domain/data_types.h"
+#include "core/domain/user_config.h"
+#include "app/views/traintablecolumn.h"
 #include "core/domain/literals.h"
 #include "net/transport/networkexecutor.h"
 #include "net/contracts/iqueryservice.h"

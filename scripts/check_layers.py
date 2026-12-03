@@ -115,6 +115,71 @@ EXECUTOR_FILES = frozenset({
 })
 EXECUTOR_FORBIDDEN_IDENTS = ("AppConfig", "ConfigData", "ensureFresh", "publish")
 
+# core 不得知道自己的数据在表格里排第几列，也不得知道界面此刻在不在抢票。
+#
+# 过去 core/domain/data_types.h 里住着 TrainTableColumnEnum，core/selection/train_row.h
+# 的 TrainSeatCell 直接带 int column，TrainFilter 还带着 grabMode/flowBusy 两个界面
+# 瞬时状态。编译器当然拦不住"core 里出现一个列号"，但它会让 core 的解析与选择
+# 逻辑绑死在一张表格布局上：表格增删一列就要动 core，改 core 就要动表格。
+#
+# 现在 core 只说"这一格是哪个价格档位"（core::PriceBucket），表格列由 app 层翻译。
+CORE_TABLE_LAYOUT_RE = re.compile(r"\b(?:TrainTableColumnEnum|ETRAINTABLECOLUMNENDTOTAL)\b"
+                                  r"|\bE[A-Z]+COL\b")
+# flowBusy / computeExtras 是界面策略的残留名；grabMode 不在此列——
+# 轮询节奏是抢票策略（GRABTICKETMODEE），本来就属于 core 的领域概念。
+CORE_UI_STATE_RE = re.compile(r"\b(?:flowBusy|computeExtras)\b")
+
+# 这些头曾经存在过，现在被拆掉了；复活就意味着 god header 又回来了。
+RETIRED_HEADERS = (
+    "include/core/domain/data_types.h",
+    "include/core/domain/app_constants.h",
+)
+
+# 请求值类型头只需要 User-Agent 一个常量，不该把整张端点表拖进来
+# （那会让"构造一个 GET 请求"依赖上全部协议地址与密钥）。
+NARROW_INCLUDE_RULES = {
+    "include/net/transport/http_request.h": ("net/common/endpoints.h",),
+}
+
+
+def retired_header_findings(root: str) -> list[tuple[str, str]]:
+    findings: list[tuple[str, str]] = []
+    for rel in RETIRED_HEADERS:
+        if os.path.exists(os.path.join(root, rel)):
+            findings.append((rel, "retired god header must not come back"))
+    for rel, forbidden in NARROW_INCLUDE_RULES.items():
+        full = os.path.join(root, rel)
+        if not os.path.isfile(full):
+            findings.append((rel, "missing source"))
+            continue
+        with open(full, encoding="utf-8", errors="replace") as fh:
+            code = strip_code(fh.read(), drop_literals=False)
+        for header in INCLUDE_RE.findall(code):
+            if header in forbidden:
+                findings.append((rel, f"must not include '{header}'"))
+    return findings
+
+
+def core_layout_findings(root: str) -> list[tuple[str, str]]:
+    """core 层不得出现表格列布局或界面瞬时状态。"""
+    findings: list[tuple[str, str]] = []
+    for base in ("include/core", "src/core"):
+        top = os.path.join(root, base)
+        for dirpath, dirnames, filenames in os.walk(top):
+            dirnames[:] = [d for d in dirnames if d not in (".git", "build")]
+            for name in sorted(filenames):
+                if not name.endswith((".cpp", ".h", ".hpp")):
+                    continue
+                full = os.path.join(dirpath, name)
+                rel = os.path.relpath(full, root).replace("\\", "/")
+                with open(full, encoding="utf-8", errors="replace") as fh:
+                    code = strip_code(fh.read(), drop_literals=True)
+                if CORE_TABLE_LAYOUT_RE.search(code):
+                    findings.append((rel, "core must not know table columns; use core::PriceBucket"))
+                if CORE_UI_STATE_RE.search(code):
+                    findings.append((rel, "core must not know interface state; use TrainRowRequest flags"))
+    return findings
+
 
 def layer_of(path: str) -> str | None:
     p = path.replace("\\", "/")
@@ -372,6 +437,8 @@ def main() -> int:
     # 界面层实际上仍然拿得到 net 的实现类型（评审第 4 条）。
     violations.extend(transitive_violations(root, includes))
     violations.extend(contract_guards(root))
+    violations.extend(retired_header_findings(root))
+    violations.extend(core_layout_findings(root))
 
     if violations:
         print(f"LAYER VIOLATIONS ({len(violations)}) across {scanned} files\n")

@@ -6,6 +6,9 @@
 #include <QString>
 #include <QVector>
 
+#include <optional>
+
+#include "core/domain/price_bucket.h"
 #include "core/domain/train_fields.h"
 
 namespace core {
@@ -16,13 +19,16 @@ namespace core {
 //   * name        中文显示名；
 //   * submitCode  提交订单时的席别代码（passengerTicketStr 里的那个字母）；
 //   * priceCode   票价串 yp_info 里的席别字母；
-//   * tableColumn 车次表格里的列。
+//   * bucket      价格档位——余票与票价最终落在哪一档（core::PriceBucket）。
 //
-// 这四件事原先散在 seat_codes.h（提交码宏）、analysis.cpp（五张 QMap）、
+// 这几件事原先散在 seat_codes.h（提交码宏）、analysis.cpp（五张 QMap）、
 // train_row.cpp（票价字母→列、列→字段）里，同一个概念有多个真值来源：
 // 比如「无座」同时有 'O'(SEATWUZUO 宏，其实是二等座)、'W'、'WZ' 三种写法，
 // 「高级软卧」的提交码在 analysis 里是 '6'、在 seat_codes.h 里却是 'A'（高级动卧）。
 // 现在只有这一张表，其余映射都由它派生。
+//
+// 注意 bucket 是领域档位，不是表格列号：core 不知道表格怎么排，
+// 表格列由 app/views/traintablecolumn.h 把 bucket 翻译成列。
 struct SeatTypeInfo
 {
     TrainInfoEnum field;
@@ -30,7 +36,7 @@ struct SeatTypeInfo
     QString name;
     QChar submitCode;
     QChar priceCode;  // 票价格里出现的字母；0 表示票价格里不会出现
-    int tableColumn;
+    core::PriceBucket bucket;
     int displayRank;  // 表格里占一列的席别按它排序；< 0 表示不单独占列
 };
 
@@ -56,12 +62,12 @@ public:
     static QString nameOfSubmitCode(QChar code);
     static QChar submitCodeOfField(int fieldIndex);
     static QChar submitCodeOfName(const QString &name);
-    // 票价字母 → 表格列；未登记返回 0，调用方按“其他”处理（保持原有取值语义）。
-    static int tableColumnOfPriceCode(QChar code);
+    // 票价字母 → 价格档位；未登记返回空（调用方按"其他"处理）。
+    static std::optional<core::PriceBucket> bucketOfPriceCode(QChar code);
 
-    // 表格里实际占列的席别（按 displayRank 排序），元素为 (列号, 字段)。
-    // 与旧的 train_row 内建表逐项一致：特等座/商务座同列，动卧不单独占列。
-    static const QVector<QPair<int, TrainInfoEnum>> &displayColumns();
+    // 表格里实际占列的席别（按 displayRank 排序），元素为 (档位, 字段)。
+    // 与旧的 train_row 内建表逐项一致：特等座/商务座同档，动卧不单独占列。
+    static const QVector<QPair<core::PriceBucket, TrainInfoEnum>> &displayBuckets();
 };
 
 }  // namespace core

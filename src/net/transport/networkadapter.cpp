@@ -6,6 +6,7 @@
 
 #include "net/transport/cookieapi.h"
 #include "net/common/endpoints.h"
+#include "net/common/useragent.h"
 
 NetworkAdapter::NetworkAdapter()
     : manager(new QNetworkAccessManager(this))

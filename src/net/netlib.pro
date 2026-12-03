@@ -70,6 +70,7 @@ HEADERS += \
     ../../include/net/transport/reply_classifier.h \
     ../../include/net/common/querytype.h \
     ../../include/net/common/endpoints.h \
+    ../../include/net/common/useragent.h \
     ../../include/net/common/nettypes.h \
     ../../include/net/common/netmetrics.h \
     ../../include/net/transport/networkexecutor.h \

@@ -134,9 +134,9 @@ def main() -> int:
             return ""
         return path.read_text(encoding="utf-8", errors="replace")
 
-    types = strip_code(read("include/core/domain/data_types.h"))
+    types = strip_code(read("include/core/domain/grab_setting.h"))
     if "EFASTINTERVAL = 4" not in types or "ECUSTOM = 5" not in types:
-        violations.append("data_types.h must pin EFASTINTERVAL=4 / ECUSTOM=5 for old configs")
+        violations.append("grab_setting.h must pin EFASTINTERVAL=4 / ECUSTOM=5 for old configs")
 
     ctl_h = strip_code(read("include/app/presentation/grabcontroller.h"))
     ctl_c = strip_code(read("src/app/presentation/grabcontroller.cpp"))

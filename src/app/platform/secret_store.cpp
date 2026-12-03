@@ -4,7 +4,7 @@
 #include <QByteArray>
 #include <QDebug>
 
-#include "core/domain/app_constants.h"
+#include "core/protocol/sm4key.h"
 #include "lib/sm4/include/sm4.h"
 
 #ifdef Q_OS_WIN

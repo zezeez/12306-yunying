@@ -1,7 +1,7 @@
 #include "app/views/widgets/traintablewidget.h"
 
 #include "app/views/delegates/buttondelegate.h"
-#include "core/domain/data_types.h"
+#include "app/views/traintablecolumn.h"
 #include "core/domain/literals.h"
 
 #include <QBrush>
@@ -142,11 +142,11 @@ void TrainTableWidget::writeRow(int rowIndex, const core::TrainRow &row)
 
     // 席别
     for (const core::TrainSeatCell &cell : row.seats) {
-        index = m_model->index(rowIndex, cell.column);
+        index = m_model->index(rowIndex, columnOfPriceBucket(cell.bucket));
         if (cell.hasText && shownText(index) != cell.text) {
             int type = 0;
             SETCANCANDIDATE(type, cell.candidateAllowed);
-            if (cell.column == EOTHERCOL) {
+            if (cell.bucket == core::PriceBucket::Other) {
                 // 车次类型位只写在"其他"列：表头筛选和切换余票/票价都读这一列的位。
                 SETFUXING(type, row.fuxing);
                 SETZINENG(type, row.zineng);

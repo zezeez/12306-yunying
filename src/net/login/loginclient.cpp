@@ -2,7 +2,7 @@
 #include "net/transport/httptransport.h"
 #include "net/query/queryprotocolstate.h"
 #include "core/domain/literals.h"
-#include "core/domain/app_constants.h"
+#include "core/protocol/sm4key.h"
 #include "core/config/appconfig.h"
 #include "core/session/sessiondata.h"
 #include "net/common/endpoints.h"

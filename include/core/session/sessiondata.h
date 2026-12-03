@@ -1,8 +1,12 @@
 #ifndef APP_DATA_SESSIONDATA_H
 #define APP_DATA_SESSIONDATA_H
 
-#include "core/domain/data_types.h"
+#include "core/domain/grab_setting.h"
 #include <QByteArray>
+#include <QHash>
+#include <QString>
+#include <QVariantMap>
+#include <QVector>
 
 class SessionData
 {

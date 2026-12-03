@@ -2,7 +2,7 @@
 #define CORE_ORDERFLOW_FLOW_CONTEXT_H
 
 #include "core/config/configdata.h"
-#include "core/domain/data_types.h"
+#include "core/domain/candidate_info.h"
 #include "core/orderflow/submit_command.h"
 
 #include <memory>

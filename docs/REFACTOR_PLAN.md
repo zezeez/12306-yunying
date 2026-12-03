@@ -44,14 +44,14 @@
 - [ ] 4.2 `Analysis` 构造时完成校验与解析，选席别只读；库存扣减移到独立分配器
 - [ ] 4.3 `SelectionContext` 唯一输入：删除重复参数，构造函数强制注入，不允许空上下文
 - [ ] 4.4 日志统一走 `core::LogBus`，删除 `SelectionContext::log` 回调与组件 `logMessage` 信号
-- [ ] 4.5 `TrainRowBuilder` 只输出事实，过滤/展示策略回到 app；`showTypes` 改强类型 `TrainTypeFilter`
+- [x] 4.5 `TrainRowBuilder` 只输出事实，过滤/展示策略回到 app；`showTypes` 改强类型 `TrainTypeFilter`（第三十七批：`TrainFilter` → `TrainRowRequest`，`grabMode`/`flowBusy` 换成 `wantExtras`/`wantBookableCount`）
 - [ ] 4.6 `Analysis` 拆为 `SeatTypeCatalog` / `TrainSelector` / `SubmitInfoFormatter`
 
 ## 批次 5 领域类型（core 问题 9、13、17、19、20）
 
 - [ ] 5.1 抢票模式/优先级改为 `enum class` + 策略对象，装载时校验互斥；删除 `fixedTimeGrab`、`endCandidateMinutes`、重复 `acceptNewTrain`
 - [ ] 5.2 `StationDirectory` 提供两个具名方向方法（`nameByCode`/`codeByName`），删除无方向别名与裸指针 getter
-- [ ] 5.3 `data_types.h` 拆分：`config_types.h` / `notify_types.h` / `protocol_types.h`；位标志改 `enum class` + `QFlags`；删死声明；路径函数移到 `data` 命名头
+- [x] 5.3 `data_types.h` 拆分：`user_config.h` / `grab_setting.h` / `candidate_info.h` / `notify_setting.h` / `pay_setting.h` / `general_setting.h` / `passenger_type.h`；表格列枚举与位标志移出 core（进 `app/views/traintablecolumn.h`）；死声明删除；路径函数移到 `data` 命名头（第三十七批）
 - [ ] 5.4 `SessionData` 拆分 `SessionTokens` / `PassengerRoster` / `OrderScratch`；`AppData` 删除或成为真正组合根；`FrozenTrain` 拆纯表 + 定时器服务
 - [ ] 5.5 `RequestParams` 合并 `finish()` 进 `toString()`，构建器内统一 percent-encoding；移到 `core/protocol`
 
@@ -78,6 +78,9 @@
       `QueryProtocolState&` 构造注入；对外只剩 `start/stop/isComplete`（第三十六批）
 - [x] 6.13 `HttpTransport` 的 9 个请求重载收敛为 `HttpRequest` 值类型 + `send()` 单入口；
       重定向 / Referer / RTT / 响应分类拆成四个策略对象（第三十六批）
+- [x] 6.14 协议常量归位：`SM4_KEY_SECRET` 移入 `core/protocol/sm4key.h`、`USERAGENT` 移入
+      `net/common/useragent.h`；端点表里无人引用的证件/票类/乘客类枚举宏删除，
+      `PASSENGERADULT` 改 `core::PassengerType` 强类型枚举（第三十七批）
 
 ## 批次 7 安全（安全 P0 1–3）
 
@@ -131,8 +134,8 @@ debug 构建（Q_ASSERT 生效）同样全绿，编译告警为 0。一键脚本
 | 1 协议字段安全 | 已完成 | f0fa68e | `TrainRowFields` 强类型 + `requiredFields` + 候补行 37/38 越界修复 |
 | 2 配置单一入口 | 完成 | f0fa68e / 8050ad2 / cb7180a | 绑定表（74 键）驱动装载与保存，schema↔绑定由测试强制；登录键进模型；秘密字段加密下沉到 `ConfigStore`；写入改为「同步模型 + 300ms 去抖提交」，退出 `commitNow()`，默认值不落盘。**仍未做**：`data()` 仍是公有可变引用（仅加断言） |
 | 3 订单流程 | 部分 | 7ca4165 / b27285e | `DispatchResult` 拆 Terminated/NoTerminalEdge、流程 epoch、余票单飞、`FlowContext.config` 快照冻结；动作表带 event、删除 `isOrderFlow` 硬编码已做；**未做** SubmitTicket 合并（详见第二十八批） |
-| 4 Analysis 收敛 | 部分 | 8050ad2 | 席别唯一事实表 `SeatTypeCatalog`、余票矩阵只读、入口隐式初始化、`TrainTypeFilter`；**未做** `SelectionContext` 唯一注入、LogBus 统一、Analysis 三段拆分、`grabMode/flowBusy` 退出 core |
-| 5 领域类型 | 部分 | 8050ad2 | `RequestParams` 去掉 `finish()` 中间态 + `Encoded` 强类型；**未做** bool 策略改 enum、`StationDirectory` 方向强类型、`data_types.h` 拆分、`SessionData` 拆分 |
+| 4 Analysis 收敛 | 部分 | 8050ad2 | 席别唯一事实表 `SeatTypeCatalog`、余票矩阵只读、入口隐式初始化、`TrainTypeFilter`；**已做** `grabMode/flowBusy` 退出 core（第三十七批：改 `TrainRowRequest` 的两个显式开关，表格列布局移到 app）；**未做** `SelectionContext` 唯一注入、LogBus 统一、Analysis 三段拆分 |
+| 5 领域类型 | 部分 | 8050ad2 | `RequestParams` 去掉 `finish()` 中间态 + `Encoded` 强类型；**已做** `data_types.h` 按领域拆成 7 个头、表格列与位标志移出 core、协议枚举宏改领域枚举（第三十七批）；**未做** bool 策略改 enum、`StationDirectory` 方向强类型、`SessionData` 拆分 |
 | 6 网络层 | 部分 | 7329cc5 / 7ca4165 / b27285e / 6733bc0 / 待提交 | 重定向按原 method/body 重放、单 CookieJar、`shutdown()` 顺序、`m_flowEpoch`、Cookie 去抖 + `QSaveFile`、QR 退避、`nethelper.h` 前置声明 + `unique_ptr`、HAS_CDN 全删；netlib 自包含（自带 sm4/base64）、响应分类与重定向解析抽成 `core::ReplyKind` 纯函数并单测、`tests/net` 套件 44 用例；**已删 NetHelper**：拆出 `net::NetworkExecutor`（线程调度）、`net::NetworkStack`（组合根）、`net::ProtocolClient/EventClient`（域基类）、`net::QueryProtocolState`、`net::TempFileRegistry`，13 个域文件约 320 处 `owner.` 全部改为构造注入，UI 25 个文件改为窄依赖；**已完成** `NetEvents` 拆分：指标独立为 `NetMetrics`，单域事实事件回到各 `I*Service`，app 侧 `AppController` 翻译成幂等动作，通知投递抽成 `NotificationService`；**未做** 完整 `HttpResult`（仍 int 0/-1）、`IHttpTransport` 注入 |
 | 7 安全 | 部分 | b27285e / 178862a 后 | 更新链 HTTPS/sha256/暂存目录/`QCoreApplication::exit`、SMTP 强制 TLS、日志不再输出邮件会话原文、脱敏门禁重写 + 自测、Cookie 0600；新增 `app::SecretStore`（DPAPI 包裹 SM4，兼容旧格式）、取消"记住"即删密文；**未做** 更新包签名、非 Windows 的 Keychain/libsecret |
 | 8 构建与测试 | 部分 | b27285e / 77ffaa3 / a8f0c31 | `common.pri` 统一 `-Wall -Wextra` / `/W4`、release 关 `qDebug`、`tests/testcase.pri` 收敛 7 个测试工程（原 include 路径是坏的）、`check_headers.py` 新增；在 Qt 6.8.3+MinGW 13.1 下全量构建并跑通 8 套件 135 用例（debug 亦通过）、告警清零；netlib 自包含并由 `tests/net` 覆盖（9 套件 178 用例）；**未做** CI 固定 Qt/ASan 选项、`/WX`、MSVC 构建验证 |

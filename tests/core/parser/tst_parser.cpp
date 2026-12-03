@@ -1,10 +1,10 @@
 #include <QtTest>
 #include <QFile>
 #include <QTextStream>
+#include <QIODevice>
 
 #include "core/protocol/ticketqueryresult.h"
 #include "core/protocol/traininfoparser.h"
-#include "core/domain/data_types.h"
 
 class TrainInfoParserTest : public QObject
 {

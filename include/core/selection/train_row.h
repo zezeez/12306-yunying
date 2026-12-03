@@ -3,15 +3,18 @@
 
 #include <QString>
 #include <QStringList>
+#include <QVector>
+
+#include "core/domain/price_bucket.h"
 #include "core/domain/train_type_filter.h"
 #include "core/protocol/stationcodemap.h"
-#include <QVector>
 
 namespace core {
 
 // 一个席别单元格在表格里要显示成什么样。
 // 这里只描述"事实"（文本、有没有票、能不能候补、票价多少），
-// 具体用哪个颜色画由 app 层决定，core 不依赖 QBrush / QtWidgets。
+// 具体用哪个颜色画、放在第几列由 app 层决定，
+// core 不依赖 QBrush / QtWidgets，也不知道表格有第几列。
 enum class SeatAvailability {
     Dash,      // "--"，该席别不存在或没有数据
     Available, // "有"
@@ -21,10 +24,11 @@ enum class SeatAvailability {
 };
 
 struct TrainSeatCell {
-    int column = 0;                             // TrainTableColumnEnum
+    // 这一格属于哪个价格档位；表格把它翻译成列号。
+    core::PriceBucket bucket = core::PriceBucket::Other;
     QString text;                               // DisplayRole 要写的余票文本
     SeatAvailability state = SeatAvailability::Dash;
-    bool candidateAllowed = false;              // CANCANDIDATE 位
+    bool candidateAllowed = false;              // 该席别此刻可否候补
     bool hasText = false;                       // false 表示这一列只有票价（不覆盖显示文本）
     bool hasPrice = false;
     double price = 0.0;
@@ -54,27 +58,28 @@ struct TrainRow {
     QVector<TrainSeatCell> seats;
 };
 
-struct TrainFilter {
+// 一次查票的请求：既要哪些车次，也要哪些附加事实。
+//
+// 过去这里塞着 grabMode / flowBusy 两个界面瞬时状态，让 core 知道
+// "界面上是不是在抢票"。现在改成 app 层显式声明本次需要什么：
+//   wantExtras        —— 要不要算跨天历时、票价、加入已选车次这些额外项；
+//                        抢票中不做这些（会拖慢抢票），由 app 层决定置 false。
+//   wantBookableCount —— 要不要统计可预订车次数；抢票中不需要这个汇总。
+// core 不再认识"抢票中"这个概念，只认识"这次要不要"。
+struct TrainRowRequest {
     // 车型显隐：空过滤器 = 全部显示（旧版是 256 长 bool 向量，空向量等于全部隐藏，
     // 设置页还没构造时表格会全空）。
     core::TrainTypeFilter types;
     int startHour = 0;        // 出发时间过滤 [startHour, endHour)
     int endHour = 24;
     bool showPrice = false;   // MainWindow 的界面显示状态，经控制器注入
-    // 以下两个是"抢票中/有流程在跑"的界面瞬时状态。core 用它们决定是否计算
-    // 跨天历时、票价、汇总日志这些额外项（抢票中做这些会拖慢抢票）。
-    // 它们确实是 UI 策略泄漏进 core 的已知债务：正确做法是 app 侧传一个
-    // "本次展示需要哪些附加事实"的请求，而不是把抢票状态塞进数据转换。见
-    // docs/REFACTOR_PLAN.md 第 3 批。
-    bool grabMode = false;    // m_grab->isGrabbing()：抢票中
-    bool flowBusy = false;    // isTicketFlowBusy()：有流程在跑
+    bool wantExtras = true;      // 是否计算跨天历时/票价/加入已选车次
+    bool wantBookableCount = true; // 是否统计可预订车次数
 
     bool typeShown(int code) const
     {
         return code >= 0 && types.isVisible(QChar(ushort(code)));
     }
-    // 跨天历时、票价、加入已选车次、汇总日志只在空闲时做，抢票中做这些会拖慢抢票。
-    bool computeExtras() const { return !grabMode && !flowBusy; }
 };
 
 struct TrainRowResult {
@@ -93,7 +98,7 @@ class TrainRowBuilder {
 public:
     static TrainRowResult build(const QVector<QStringList> &trains,
                                 const core::StationCodeMap &stationMap,
-                                const TrainFilter &filter);
+                                const TrainRowRequest &request);
 };
 
 } // namespace core

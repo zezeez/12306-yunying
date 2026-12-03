@@ -1,7 +1,7 @@
 #ifndef NET_ORDERFLOW_IORDERFLOWSERVICE_H
 #define NET_ORDERFLOW_IORDERFLOWSERVICE_H
 
-#include "core/domain/data_types.h"
+#include "core/domain/candidate_info.h"
 #include "core/domain/submit_draft.h"
 #include "core/orderflow/orderflow.h"
 

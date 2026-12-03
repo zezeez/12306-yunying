@@ -26,8 +26,9 @@
 #include "core/domain/station_name_version.h"
 
 #define QUERYTICKETBASEURL BASEURL PUBLICNAME "/leftTicket/queryE"
-//#define USERAGENT "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/92.0.4515.107 Safari/537.36"
-#define USERAGENT "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+
+// USERAGENT 在 net/common/useragent.h：请求构造头只需要这一个常量，
+// 不该为此把整张端点表拖进来。
 
 #define LEFTTICKETINIT BASEURL PUBLICNAME "/leftTicket/init"
 #define QEURYTRAINSTOPSTATION BASEURL PUBLICNAME "/czxx/queryByTrainNo"
@@ -96,30 +97,11 @@
 #define QUERYLCTIME BASEURL "/index/otn/index12306/queryLCtime"
 
 // 票类别
-#define TICKETADULT "1"  // 成人
-#define TICKETCHILD "2"  // 儿童
-#define TICKETSTUDENT "3"  // 学生
-#define TICKETDISABILITY "4"  // 残军
-
-#define TICKETADULTNAME "成人票"
-#define TICKETCHILDNAME "孩票"
-#define TICKETSTUDENTNAME "学生票"
-#define TICKETDISABILITYNAME "伤残军人票"
-
-// 乘客类别
-#define PASSENGERADULT "1"  // 成人
-#define PASSENGERCHILD "2"  // 儿童
-#define PASSENGERSTUDENT "3"  // 学生
-#define PASSENGERDISABILITY "4"  // 残军
-
-// 证件类别
-#define CARDTWO "1"  // 二代身份证
-#define CARDONE "2"  // 一代身份证
-#define CARDTMP "3"  // 临时身份证
-#define CARDPASSPORD "B"  // 护照
-#define CARDWORK "H"  // 工作居留证
-#define CARDHONGKONGMACAU "C"  // 港澳身份证
-#define CARDTAIWAN "G" // 台湾身份证
+//
+// 过去这里还有一整套枚举值宏（TICKETADULT / PASSENGERADULT / CARDTWO …），
+// 它们从未被任何代码引用，却是"协议常量泄漏到界面"的典型样本：一旦有界面
+// 代码想用，第一个念头就是 include 本头，于是 URL 与密钥一起进了界面。
+// 现在删掉：需要时按领域定义强类型枚举，不要再从协议头里捡字符串常量。
 
 #define TICKETQUERYCOMMON "00"
 #define TICKETQUERYSTUDENT "0X00"

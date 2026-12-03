@@ -1,7 +1,5 @@
 #include "core/domain/seat_type_catalog.h"
 
-#include "core/domain/data_types.h"
-
 #include <algorithm>
 
 namespace core {
@@ -12,39 +10,39 @@ namespace {
 const QVector<SeatTypeInfo> &table()
 {
     static const QVector<SeatTypeInfo> rows = {
-        // field, key, name, submitCode, priceCode, tableColumn, displayRank
+        // field, key, name, submitCode, priceCode, bucket, displayRank
         {ESWZNUM, "business", QStringLiteral("商务座"), QChar('9'), QChar('9'),
-         ESPECIALSEATCOL, 1},
+         core::PriceBucket::SpecialSeat, 1},
         {ETZNUM, "special", QStringLiteral("特等座"), QChar('P'), QChar('P'),
-         ESPECIALSEATCOL, 0},
+         core::PriceBucket::SpecialSeat, 0},
         {EGGNUM, "premium_first", QStringLiteral("优选一等座"), QChar('D'), QChar('D'),
-         EPRIFIRSTPRISEATCOL, 2},
+         core::PriceBucket::PremiumFirst, 2},
         {EZYNUM, "first", QStringLiteral("一等座"), QChar('M'), QChar('M'),
-         EFIRSTPRISEATCOL, 3},
+         core::PriceBucket::First, 3},
         {EZENUM, "second", QStringLiteral("二等座"), QChar('O'), QChar('O'),
-         ESECONDPRISEATCOL, 4},
+         core::PriceBucket::Second, 4},
         {EGRNUM, "deluxe_soft_sleeper", QStringLiteral("高级软卧"), QChar('6'), QChar('6'),
-         EADVSOFTCROUCHCOL, 5},
+         core::PriceBucket::DeluxeSoftSleeper, 5},
         {ERWNUM, "soft_sleeper", QStringLiteral("软卧"), QChar('4'), QChar('4'),
-         ESOFTCROUCHCOL, 6},
+         core::PriceBucket::SoftSleeper, 6},
         {EYWNUM, "hard_sleeper", QStringLiteral("硬卧"), QChar('3'), QChar('3'),
-         EHARDCROUCHCOL, 7},
+         core::PriceBucket::HardSleeper, 7},
         {ERZNUM, "soft_seat", QStringLiteral("软座"), QChar('2'), QChar('2'),
-         ESOFTSEATCOL, 8},
+         core::PriceBucket::SoftSeat, 8},
         {EYZNUM, "hard_seat", QStringLiteral("硬座"), QChar('1'), QChar('1'),
-         EHARDSEATCOL, 9},
+         core::PriceBucket::HardSeat, 9},
         {EWZNUM, "no_seat", QStringLiteral("无座"), QChar('W'), QChar('W'),
-         ENOSEATCOL, 10},
+         core::PriceBucket::NoSeat, 10},
         {EQTNUM, "other", QStringLiteral("其他"), QChar('H'), QChar('H'),
-         EOTHERCOL, 11},
-        // 动卧没有独立列：票价落在“高级软卧”列，余票也不单独显示，
+         core::PriceBucket::Other, 11},
+        // 动卧没有独立列：票价落在“高级软卧”档，余票也不单独显示，
         // 但提交订单时必须用 'F'，所以它必须留在表里。
         {ESRRBNUM, "sleeper", QStringLiteral("动卧"), QChar('F'), QChar('F'),
-         EADVSOFTCROUCHCOL, -1},
+         core::PriceBucket::DeluxeSoftSleeper, -1},
         // 车次信息表里 EYBNUM 这一列没有任何界面/协议含义，保留占位以免
         // 余票矩阵的列号整体平移。
         {EYBNUM, "reserved_yb", QString(), QChar(0), QChar(0),
-         EADVSOFTCROUCHCOL, -1},
+         core::PriceBucket::DeluxeSoftSleeper, -1},
     };
     return rows;
 }
@@ -161,28 +159,28 @@ QChar SeatTypeCatalog::submitCodeOfName(const QString &name)
     return row ? row->submitCode : QChar('0');
 }
 
-int SeatTypeCatalog::tableColumnOfPriceCode(QChar code)
+std::optional<core::PriceBucket> SeatTypeCatalog::bucketOfPriceCode(QChar code)
 {
     if (const SeatTypeInfo *row = byPriceCode(code)) {
-        return row->tableColumn;
+        return row->bucket;
     }
     // 票价串里还会出现没有独立余票字段的卧铺代码（高级动卧/一等卧/二等卧），
-    // 它们只影响票价落在哪一列，所以留在这里而不是塞进席别表。
+    // 它们只影响票价落在哪一档，所以留在这里而不是塞进席别表。
     switch (code.unicode()) {
     case 'A':  // 高级动卧
-        return EADVSOFTCROUCHCOL;
+        return core::PriceBucket::DeluxeSoftSleeper;
     case 'I':  // 一等卧
-        return ESOFTCROUCHCOL;
+        return core::PriceBucket::SoftSleeper;
     case 'J':  // 二等卧
-        return EHARDCROUCHCOL;
+        return core::PriceBucket::HardSleeper;
     default:
-        return 0;
+        return std::nullopt;
     }
 }
 
-const QVector<QPair<int, TrainInfoEnum>> &SeatTypeCatalog::displayColumns()
+const QVector<QPair<core::PriceBucket, TrainInfoEnum>> &SeatTypeCatalog::displayBuckets()
 {
-    static const QVector<QPair<int, TrainInfoEnum>> columns = [] {
+    static const QVector<QPair<core::PriceBucket, TrainInfoEnum>> columns = [] {
         QVector<QPair<int, SeatTypeInfo>> ranked;
         for (const SeatTypeInfo &row : table()) {
             if (row.displayRank >= 0) {
@@ -193,10 +191,10 @@ const QVector<QPair<int, TrainInfoEnum>> &SeatTypeCatalog::displayColumns()
                   [](const QPair<int, SeatTypeInfo> &lhs, const QPair<int, SeatTypeInfo> &rhs) {
                       return lhs.first < rhs.first;
                   });
-        QVector<QPair<int, TrainInfoEnum>> result;
+        QVector<QPair<core::PriceBucket, TrainInfoEnum>> result;
         result.reserve(ranked.size());
         for (const QPair<int, SeatTypeInfo> &item : ranked) {
-            result.append({item.second.tableColumn, item.second.field});
+            result.append({item.second.bucket, item.second.field});
         }
         return result;
     }();

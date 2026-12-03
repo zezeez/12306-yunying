@@ -1,7 +1,11 @@
 #ifndef APP_DATA_CONFIGDATA_H
 #define APP_DATA_CONFIGDATA_H
 
-#include "core/domain/data_types.h"
+#include "core/domain/user_config.h"
+#include "core/domain/grab_setting.h"
+#include "core/domain/notify_setting.h"
+#include "core/domain/pay_setting.h"
+#include "core/domain/general_setting.h"
 
 #include <QString>
 #include <QVariant>

@@ -30,8 +30,15 @@ corelib (静态库)  ←  netlib (静态库)  ←  app (可执行文件)
 
 ```
 include/core/domain/     passenger.h        乘客数据结构
+                         passenger_type.h   票类型枚举（成人/儿童/学生/残军）
                          grabselection.h    抢票输入（席别/车次/乘客）的选择结果
-                         data_types.h       车次信息字段与席位常量
+                         user_config.h      查询意图与登录身份
+                         grab_setting.h     抢票策略（席别/车次/候补/轮询节奏）
+                         candidate_info.h   候补乘车人与车次信息
+                         notify_setting.h   邮件与微信通知
+                         pay_setting.h      支付方式与开关
+                         general_setting.h  通用偏好（音乐/时间同步/时间区间）
+                         price_bucket.h     价格档位（core 只说档位，不说第几列）
                          train_fields.h     TrainInfoEnum 字段下标
                          seat_codes.h       席别代码常量（SEATYXYIDENG 等）
                          train_description.h 车次描述格式化
@@ -351,7 +358,8 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
 
 - 更新链路仍未修：`include/version.h` 用明文 HTTP + 硬编码地址，`src/services/upgrademanager.cpp`
   下载压缩包后不做签名校验直接解压执行（用户已确认暂缓）。
-- 登录密码用 SM4/ECB 与 `SM4_KEY_SECRET` 加密后存本地。该密钥是 12306 登录协议内置的公开
+- 登录密码用 SM4/ECB 与 `SM4_KEY_SECRET`（`core/protocol/sm4key.h`）加密后存本地。该密钥是
+  12306 登录协议内置的公开
   密钥（前端 js 里同样明文），因此本地存储只是混淆，等价于明文；改成安全存储需要迁移
   已有配置，暂缓。
 - `ConfigData` 仍是启动/保存时从 `ConfigStore` 拷贝出来的内存快照，界面各处直接改它的字段，
@@ -1084,7 +1092,7 @@ orderflow 按用例拆分与动作表带 event（S9/S10）、`NetEvents` 拆分�
 
 仍未做（见 REFACTOR_PLAN.md）：`AppConfig::data()` 目前仍是公有可变引用（只加了断言），
 彻底关掉需要把 `MainWindow` 等处的 `m_config->field = x` 全部改成带信号的 setter；
-`schema` 的默认值与 `data_types.h` 类内初始化器仍是两份（运行时以 schema 为准）。
+`schema` 的默认值与各领域头（`user_config.h` / `grab_setting.h` / …）的类内初始化器仍是两份（运行时以 schema 为准）。
 
 ### 第二十四批：拆掉 NetHelper（组合根 / 线程调度 / 域门面三件事分家）
 
@@ -1369,7 +1377,8 @@ Qt 6.9.3 + MinGW 13.1 全量构建零警告，9 套件 244 用例与 9 项静态
   net 按 `transport/common/contracts` + 六个协议域分目录，`networkstack.*` 留根。
   `UI_NET_ALLOWED`、`DATA_LAYER`、`COMPOSITION_ROOT`、`MAINWINDOW_HEADER` 及四个门禁脚本的硬编码路径同步。
 - **收尾**：`12306.h` 拆两半——83 个协议端点常量进 `net/common/endpoints.h`，
-  `SM4_KEY_SECRET` 进 `core/domain/app_constants.h`；4 个 UI 文件对它零命中，直接删死 include。
+  `SM4_KEY_SECRET` 进 `core/protocol/sm4key.h`（第三十七批从 `core/domain/app_constants.h`
+  移过来的：它是协议密钥，不是 domain 概念）；4 个 UI 文件对它零命中，直接删死 include。
   新增第 10 项镜像门禁。`build.sh` 的测试扫描改为按源码套件映射（每个套件必须恰好 1 个 exe），
   并在源码比 exe 新时强制重建，避免清理被安全策略拦下后用陈旧二进制报通过。
 
@@ -1525,3 +1534,47 @@ Qt 6.9.3 + MinGW 13.1 全量构建零警告，9 套件 244 用例与 9 项静态
   四个策略对象必须在场。`tst_net` 新增工厂语义用例，锁住匿名 / Referer / RTT 的
   旧重载语义不被悄悄改掉。
 - **验证边界**：全量构建零警告，9 套件 256 用例与 10 项静态门禁全通过。
+
+### 第三十七批：core 去表格/界面概念 + 协议常量归位（P2 问题 7、8）
+
+- **问题 7（core 混入表格/UI 概念）**：`core/domain/data_types.h` 是 252 行的 god header——
+  表格列枚举、位宏、用户配置、登录信息、席别优先级、候补、邮件/微信通知、支付设置全在
+  一处，被 22 个文件包含；改一处就触发大范围重编译。`core/selection/train_row.h` 的
+  `TrainSeatCell` 直接带 `int column`（注释写着「TrainTableColumnEnum」），`TrainFilter`
+  还带着 `grabMode`/`flowBusy` 两个界面瞬时状态——core 因此知道"界面此刻在不在抢票"。
+- **改法**：`data_types.h` 拆成 7 个按领域命名的头：`user_config.h`（查询意图与登录身份）、
+  `grab_setting.h`（抢票策略与轮询节奏）、`candidate_info.h`（候补乘车人与车次）、
+  `notify_setting.h`（邮件/微信）、`pay_setting.h`（支付方式）、`general_setting.h`（通用偏好）、
+  `passenger_type.h`（票类型枚举）。20 个包含点全部改成细粒度直引，不再经过聚合头；
+  顺带把过去靠 `data_types.h` 传递 Qt 头的 4 个文件补上直接 include。
+- **表格布局移出 core**：新增 `core/domain/price_bucket.h` 的 `core::PriceBucket`——
+  「这一格是哪个价格档位」是领域事实（「二等座的票和无座的票不是一档」是票价串本身的语义），
+  「表格第几列」是展示决策。`SeatTypeInfo::tableColumn` 换成 `bucket`，
+  `TrainSeatCell::column` 换成 `bucket`，`displayColumns()` 换成 `displayBuckets()`，
+  `tableColumnOfPriceCode()` 换成 `bucketOfPriceCode()`（返回 `std::optional`，区分
+  「未登记」与「其他档」）。列枚举与位宏整体搬进新的 app 层头
+  `app/views/traintablecolumn.h`，由 `columnOfPriceBucket()` 负责档位→列的翻译。
+- **界面状态移出 core**：`TrainFilter` 改名 `TrainRowRequest`，`grabMode`/`flowBusy` 两个
+  界面瞬时状态换成两个显式开关 `wantExtras`（要不要算跨天历时/票价/加入已选车次）与
+  `wantBookableCount`（要不要统计可预订车次）。app 层在
+  `TrainTableController::present()` 里做翻译：`wantExtras = !grabbing && !flowBusy`、
+  `wantBookableCount = !grabbing`——语义与旧实现逐位一致，但 core 不再认识"抢票中"。
+- **问题 8（协议常量泄漏）**：`12306.h` 已在更早的批次拆成 `net/common/endpoints.h`
+  与 `core/domain/app_constants.h`，UI 不再直接包含。本批把残余的两处漏光堵上：
+  `SM4_KEY_SECRET` 从 `core/domain/app_constants.h` 移到 `core/protocol/sm4key.h`
+  （它是协议密钥，不是 domain 概念；网络层与平台层共用一份，core/domain 不再背着它）；
+  `USERAGENT` 从端点表拆到 `net/common/useragent.h`，
+  `net/transport/http_request.h` 因此不必再拖进整张端点表。
+  端点表里 30 个无人引用的枚举值宏（证件类型 `CARD*`、票类别 `TICKET*`、
+  乘客类别 `PASSENGER*`）删除：`PASSENGERADULT` 改为 `core::PassengerType` 强类型枚举
+  （`core/domain/passenger_type.h`），其余本就无人引用。
+- **取舍**：`PriceBucket` 与旧表格列是一一对应的 11 档，而席别是 12 种——
+  商务座与特等座同档（与旧实现一致：两格写同一列，后者覆盖前者）。
+  这层"同档"关系由领域语义决定，不是表格排布的偶然，因此放 core 成立；
+  若将来表格要把商务/特等拆成两列，只需改 app 层映射，core 不动。
+- **防回流**：`check_layers.py` 增加三条护栏——`data_types.h` 与
+  `core/domain/app_constants.h` 不得复活；`http_request.h` 不得包含端点表；
+  core 全树不得出现表格列常量（`E*COL`）与界面状态名（`flowBusy`/`computeExtras`）。
+  `tst_endpoints` 新增两条源码断言，`tst_analysis` 新增一条用例锁住
+  `wantExtras`/`wantBookableCount` 的语义。
+- **验证边界**：全量构建零警告，9 套件 259 用例与 10 项静态门禁全通过。

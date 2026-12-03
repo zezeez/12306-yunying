@@ -9,7 +9,7 @@
 #include <QStringList>
 #include <QVector>
 
-#include "core/domain/data_types.h"
+#include "core/domain/grab_setting.h"
 #include "core/domain/passenger.h"
 
 namespace core {

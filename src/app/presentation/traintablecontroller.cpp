@@ -2,6 +2,7 @@
 
 #include "app/views/delegates/buttondelegate.h"
 #include "app/views/delegates/icondelegate.h"
+#include "app/views/traintablecolumn.h"
 #include "app/views/widgets/selectionpanel.h"
 #include "app/views/widgets/traintablewidget.h"
 #include "app/views/dialogs/trainnodialog.h"
@@ -9,7 +10,6 @@
 #include "core/domain/train_description.h"
 #include "core/protocol/ticketqueryresult.h"
 #include "core/config/configdata.h"
-#include "core/domain/data_types.h"
 #include "core/domain/literals.h"
 #include "core/domain/train_description.h"
 
@@ -134,18 +134,21 @@ void TrainTableController::present(const core::TicketQueryResult &queryResult)
     }
     const UserConfig &uc = (*m_config).getUserConfig();
 
-    core::TrainFilter filter;
+    core::TrainRowRequest request;
     // 空向量 = 全部显示；provider 没接线时不再把表格过滤成空表。
-    filter.types = core::TrainTypeFilter::fromVisibilityVector(m_showTypes ? m_showTypes()
-                                                                       : QVector<bool>());
-    filter.startHour = (*m_config).generalSetting.startTimeRange1;
-    filter.endHour = (*m_config).generalSetting.startTimeRange2;
-    filter.showPrice = m_showPriceProvider ? m_showPriceProvider() : false;
-    filter.grabMode = m_grabActive ? m_grabActive() : false;
-    filter.flowBusy = m_flowActive;
+    request.types = core::TrainTypeFilter::fromVisibilityVector(m_showTypes ? m_showTypes()
+                                                                         : QVector<bool>());
+    request.startHour = (*m_config).generalSetting.startTimeRange1;
+    request.endHour = (*m_config).generalSetting.startTimeRange2;
+    request.showPrice = m_showPriceProvider ? m_showPriceProvider() : false;
+    // 抢票中不做跨天历时、票价与"已选车次"下拉的计算（会拖慢抢票），
+    // 也不需要可预订车次的汇总；这些判断属于界面策略，core 只认"这次要不要"。
+    const bool grabbing = m_grabActive ? m_grabActive() : false;
+    request.wantExtras = !grabbing && !m_flowActive;
+    request.wantBookableCount = !grabbing;
 
     const core::TrainRowResult result =
-        core::TrainRowBuilder::build(queryResult.trains, queryResult.stationMap, filter);
+        core::TrainRowBuilder::build(queryResult.trains, queryResult.stationMap, request);
     showRows(result);
 
     // “已选车次”下拉列表和表格同一批数据；抢票中不碰它，避免拖慢抢票。
@@ -162,7 +165,7 @@ void TrainTableController::present(const core::TicketQueryResult &queryResult)
         trainNoDialog->addTrainFinish();
     }
 
-    if (!filter.computeExtras()) {
+    if (!request.wantExtras) {
         return;
     }
     if (result.shownCount == result.totalCount) {

@@ -7,13 +7,15 @@
 #include <QTextStream>
 #include <QVariantMap>
 #include <QVector>
+#include <QIODevice>
 
 #include <utility>
 
 #include "core/selection/analysis.h"
 #include "core/selection/train_row.h"
 #include "core/selection/selection_context.h"
-#include "core/domain/data_types.h"
+#include "core/domain/grab_setting.h"
+#include "core/domain/candidate_info.h"
 #include "core/domain/passenger.h"
 #include "core/domain/train_description.h"
 #include "core/domain/train_fields.h"
@@ -194,9 +196,9 @@ QStringList readFixtureRecord(const QString &name)
     return stream.readLine().split(QLatin1Char('|'));
 }
 
-core::TrainFilter showAllTypes()
+core::TrainRowRequest showAllTypes()
 {
-    core::TrainFilter filter;
+    core::TrainRowRequest filter;
     filter.types = core::TrainTypeFilter::all();
     return filter;
 }
@@ -246,6 +248,7 @@ private slots:
     void trainRowComputesCrossDayDays();
     void trainRowMarksCandidateSeats();
     void trainRowParsesPriceAndKeepsDisplayMode();
+    void trainRowRequestControlsExtrasAndBookableCount();
     void trainRowSeparatesInvalidTrainsAndStripsRemark();
     void analysisTrainSkipsFrozenTrains();
     void setAnalysisTrainReplacesTicketData();
@@ -363,8 +366,9 @@ void AnalysisTest::seatCatalogIsConsistent()
         QCOMPARE(seatTypeCodeToName(info.submitCode), info.name);
         QVERIFY(!info.priceCode.isNull());
         QCOMPARE(core::SeatTypeCatalog::byPriceCode(info.priceCode), &info);
-        QCOMPARE(core::SeatTypeCatalog::tableColumnOfPriceCode(info.priceCode),
-                 info.tableColumn);
+        const auto bucket = core::SeatTypeCatalog::bucketOfPriceCode(info.priceCode);
+        QVERIFY(bucket.has_value());
+        QCOMPARE(*bucket, info.bucket);
         QCOMPARE(core::SeatTypeCatalog::ticketIndex(field), field - int(EGGNUM));
         QCOMPARE(core::SeatTypeCatalog::nameOfTicketIndex(field - int(EGGNUM)), info.name);
     }
@@ -375,13 +379,14 @@ void AnalysisTest::seatCatalogIsConsistent()
     QCOMPARE(core::SeatTypeCatalog::byTicketIndex(seatColumn(EGRNUM))->submitCode, QChar('6'));
     QCOMPARE(core::SeatTypeCatalog::ticketColumnCount(), int(EYPEX) - int(EGGNUM));
 
-    // 表格里占列的席别必须是唯一且有序的（特等座/商务座同列是唯一的重复）。
-    const auto &columns = core::SeatTypeCatalog::displayColumns();
+    // 占列的席别必须按 displayRank 有序，且档位不重复
+    // （特等座/商务座同档是唯一的重复）。
+    const auto &columns = core::SeatTypeCatalog::displayBuckets();
     QCOMPARE(columns.size(), 12);
-    QCOMPARE(columns.first().first, ESPECIALSEATCOL);
+    QCOMPARE(columns.first().first, core::PriceBucket::SpecialSeat);
     QCOMPARE(columns.first().second, ETZNUM);
     QCOMPARE(columns.at(1).second, ESWZNUM);
-    QCOMPARE(columns.last().first, EOTHERCOL);
+    QCOMPARE(columns.last().first, core::PriceBucket::Other);
     QCOMPARE(columns.last().second, EQTNUM);
 }
 
@@ -1785,7 +1790,7 @@ void AnalysisTest::existingFixtureRecordIsSelectable()
 
 void AnalysisTest::trainRowFiltersByTrainType()
 {
-    core::TrainFilter filter;
+    core::TrainRowRequest filter;
     filter.types = core::TrainTypeFilter::only({QChar('G')});
 
     const QVector<QStringList> trains = {makeTrain(QStringLiteral("G1")),
@@ -1810,7 +1815,7 @@ void AnalysisTest::trainTypeFilterEmptyMeansShowEverything()
                                          makeTrain(QStringLiteral("D2")),
                                          makeTrain(QStringLiteral("K3"))};
 
-    core::TrainFilter filter;  // 默认构造 = 没有过滤器
+    core::TrainRowRequest filter;  // 默认构造 = 没有过滤器
     QVERIFY(filter.types.showsEverything());
     const core::TrainRowResult all =
         core::TrainRowBuilder::build(trains, stationMap(), filter);
@@ -1819,21 +1824,21 @@ void AnalysisTest::trainTypeFilterEmptyMeansShowEverything()
     QCOMPARE(all.rows.size(), 3);
 
     // UI 侧布尔向量为空同样表示"全部显示"，而不是"全部隐藏"。
-    core::TrainFilter fromEmpty;
+    core::TrainRowRequest fromEmpty;
     fromEmpty.types = core::TrainTypeFilter::fromVisibilityVector(QVector<bool>());
     QVERIFY(fromEmpty.types.showsEverything());
     QCOMPARE(core::TrainRowBuilder::build(trains, stationMap(), fromEmpty).shownCount, 3);
 
     // 全 true 的向量（主窗口的正常值）也等同于全部显示。
     QVector<bool> visible(128, true);
-    core::TrainFilter fromAllTrue;
+    core::TrainRowRequest fromAllTrue;
     fromAllTrue.types = core::TrainTypeFilter::fromVisibilityVector(visible);
     QVERIFY(fromAllTrue.types.showsEverything());
 
     // 只勾 G：其余车型都被隐藏，K/D 不再出现。
     QVector<bool> onlyG(128, false);
     onlyG['G'] = true;
-    core::TrainFilter onlyGat;
+    core::TrainRowRequest onlyGat;
     onlyGat.types = core::TrainTypeFilter::fromVisibilityVector(onlyG);
     QVERIFY(!onlyGat.types.isVisible(QChar('D')));
     QVERIFY(onlyGat.types.isVisible(QChar('G')));
@@ -1852,7 +1857,7 @@ void AnalysisTest::trainTypeFilterEmptyMeansShowEverything()
 
 void AnalysisTest::trainRowHonoursStartHourWindow()
 {
-    core::TrainFilter filter = showAllTypes();
+    core::TrainRowRequest filter = showAllTypes();
     filter.startHour = 9;
     filter.endHour = 12;
 
@@ -1868,7 +1873,7 @@ void AnalysisTest::trainRowHonoursStartHourWindow()
 
 void AnalysisTest::trainRowComputesCrossDayDays()
 {
-    core::TrainFilter filter = showAllTypes();
+    core::TrainRowRequest filter = showAllTypes();
 
     const QVector<QStringList> trains = {makeTrain(QStringLiteral("G1"),
                                                    QStringLiteral("22:00"),
@@ -1884,7 +1889,7 @@ void AnalysisTest::trainRowComputesCrossDayDays()
 
 void AnalysisTest::trainRowMarksCandidateSeats()
 {
-    core::TrainFilter filter = showAllTypes();
+    core::TrainRowRequest filter = showAllTypes();
     QStringList train = makeTrain(QStringLiteral("G1"));
     markCandidateTrain(train);
     setSeat(train, EGGNUM, QStringLiteral("无"));
@@ -1896,7 +1901,7 @@ void AnalysisTest::trainRowMarksCandidateSeats()
 
     bool found = false;
     for (const core::TrainSeatCell &cell : result.rows.at(0).seats) {
-        if (cell.column != EPRIFIRSTPRISEATCOL) {
+        if (cell.bucket != core::PriceBucket::PremiumFirst) {
             continue;
         }
         found = true;
@@ -1909,7 +1914,7 @@ void AnalysisTest::trainRowMarksCandidateSeats()
 
 void AnalysisTest::trainRowParsesPriceAndKeepsDisplayMode()
 {
-    core::TrainFilter filter = showAllTypes();
+    core::TrainRowRequest filter = showAllTypes();
     filter.showPrice = true;
 
     QStringList train = makeTrain(QStringLiteral("G1"));
@@ -1923,7 +1928,7 @@ void AnalysisTest::trainRowParsesPriceAndKeepsDisplayMode()
 
     bool found = false;
     for (const core::TrainSeatCell &cell : result.rows.at(0).seats) {
-        if (cell.column != EFIRSTPRISEATCOL) {
+        if (cell.bucket != core::PriceBucket::First) {
             continue;
         }
         found = true;
@@ -1934,9 +1939,59 @@ void AnalysisTest::trainRowParsesPriceAndKeepsDisplayMode()
     QVERIFY(found);
 }
 
+// core 不再知道"界面是不是在抢票"，只认"这次要不要算附加事实、要不要统计可预订数"。
+// app 层把 grabMode/flowBusy 翻译成这两个开关：抢票中不算跨天历时与票价（会拖慢抢票），
+// 也不汇总可预订车次；但仍然统计可预订数以外的统计都不做。
+void AnalysisTest::trainRowRequestControlsExtrasAndBookableCount()
+{
+    QStringList train = makeTrain(QStringLiteral("G1"));
+    // 票价串：'M'(一等座) + 12000 角 + 0500 余票。
+    train[EYPINFONEW] = QStringLiteral("M012000500");
+    const QVector<QStringList> trains = {train};
+
+    // 默认：全都要。
+    core::TrainRowRequest full = showAllTypes();
+    QVERIFY(full.wantExtras);
+    QVERIFY(full.wantBookableCount);
+    const core::TrainRowResult fullResult =
+        core::TrainRowBuilder::build(trains, stationMap(), full);
+    QCOMPARE(fullResult.bookableCount, 1);
+    QVERIFY(fullResult.rows.at(0).spendDays >= 0);
+    QVERIFY(fullResult.rows.at(0).listable);
+    bool hasPrice = false;
+    for (const core::TrainSeatCell &cell : fullResult.rows.at(0).seats) {
+        if (cell.hasPrice) {
+            hasPrice = true;
+        }
+    }
+    QVERIFY(hasPrice);
+
+    // 不要附加事实：跨天历时不算、不进"已选车次"、不算票价。
+    core::TrainRowRequest lean = showAllTypes();
+    lean.wantExtras = false;
+    const core::TrainRowResult leanResult =
+        core::TrainRowBuilder::build(trains, stationMap(), lean);
+    QCOMPARE(leanResult.rows.at(0).spendDays, -1);
+    QVERIFY(!leanResult.rows.at(0).listable);
+    for (const core::TrainSeatCell &cell : leanResult.rows.at(0).seats) {
+        QVERIFY(!cell.hasPrice);
+    }
+    // 不要附加事实不等于不要可预订数：那是两个独立的开关。
+    QCOMPARE(leanResult.bookableCount, 1);
+
+    // 只要可预订数：汇总仍然算，但附加事实一律不做。
+    core::TrainRowRequest countOnly = showAllTypes();
+    countOnly.wantExtras = false;
+    countOnly.wantBookableCount = false;
+    const core::TrainRowResult countOnlyResult =
+        core::TrainRowBuilder::build(trains, stationMap(), countOnly);
+    QCOMPARE(countOnlyResult.bookableCount, 0);
+    QCOMPARE(countOnlyResult.rows.at(0).spendDays, -1);
+}
+
 void AnalysisTest::trainRowSeparatesInvalidTrainsAndStripsRemark()
 {
-    core::TrainFilter filter = showAllTypes();
+    core::TrainRowRequest filter = showAllTypes();
 
     QStringList normal = makeTrain(QStringLiteral("G1"));
     normal[ETEXTINFO] = QStringLiteral("08:00起售");

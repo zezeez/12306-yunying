@@ -1,4 +1,5 @@
 #include "app/views/delegates/icondelegate.h"
+#include "app/views/traintablecolumn.h"
 #include "core/config/appconfig.h"
 #include "core/session/sessiondata.h"
 #include "core/domain/literals.h"

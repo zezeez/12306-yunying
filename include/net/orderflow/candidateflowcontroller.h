@@ -1,7 +1,7 @@
 #ifndef NET_ORDERFLOW_CANDIDATEFLOWCONTROLLER_H
 #define NET_ORDERFLOW_CANDIDATEFLOWCONTROLLER_H
 
-#include "core/domain/data_types.h"
+#include "core/domain/candidate_info.h"
 #include "core/domain/grabselection.h"
 #include "core/orderflow/orderflow.h"
 #include "core/orderflow/round_state.h"

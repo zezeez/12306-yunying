@@ -1,7 +1,8 @@
 #include "core/selection/analysis.h"
 
 #include "core/selection/selection_context.h"
-#include "core/domain/data_types.h"
+#include "core/domain/grab_setting.h"
+#include "core/domain/candidate_info.h"
 #include "core/domain/seat_type_catalog.h"
 #include "core/domain/literals.h"
 #include "core/domain/train_description.h"

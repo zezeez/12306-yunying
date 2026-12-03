@@ -7,8 +7,8 @@
 #include <QVariantMap>
 #include <QVector>
 
-#include "core/domain/data_types.h"
 #include "net/common/querytype.h"
+#include "core/domain/passenger.h"
 #include "core/domain/station_directory.h"
 #include "core/protocol/ticketqueryresult.h"
 

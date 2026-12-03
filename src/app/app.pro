@@ -45,6 +45,7 @@ SOURCES += \
     views/widgets/selectionpanel.cpp \
     views/widgets/statusbarpanel.cpp \
     views/widgets/traintablewidget.cpp \
+    views/traintablecolumn.cpp \
     presentation/traintablecontroller.cpp \
     flows/updateflow.cpp \
     flows/stopstationflow.cpp \
@@ -83,6 +84,7 @@ HEADERS += \
     ../../include/app/views/widgets/selectionpanel.h \
     ../../include/app/views/widgets/statusbarpanel.h \
     ../../include/app/views/widgets/traintablewidget.h \
+    ../../include/app/views/traintablecolumn.h \
     ../../include/app/presentation/traintablecontroller.h \
     ../../include/app/flows/updateflow.h \
     ../../include/app/flows/stopstationflow.h \

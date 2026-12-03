@@ -2,7 +2,7 @@
 #define NET_HTTP_REQUEST_H
 
 #include "core/protocol/request_params.h"
-#include "net/common/endpoints.h"
+#include "net/common/useragent.h"
 #include "net/common/querytype.h"
 
 #include <QByteArray>

@@ -1,7 +1,9 @@
 #include "core/config/config_schema.h"
 
 #include "core/config/config_keys.h"
-#include "core/domain/data_types.h"
+#include "core/domain/grab_setting.h"
+#include "core/domain/notify_setting.h"
+#include "core/domain/pay_setting.h"
 #include "core/domain/literals.h"
 
 #include <QDateTime>
