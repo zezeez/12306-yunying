@@ -6,7 +6,7 @@ H6 之后 ConfigStore::setValue() 是约定的唯一写入口，但"约定"挡�
 模型被改了、磁盘和快照的时机却由调用方自己负责。本门禁把这件事变成机器
 可检的违规：
 
-  * src/core/data/ 是模型与绑定表的所在地，唯一允许直接写字段的地方；
+  * src/core/config/ 与 src/core/session/ 是模型与绑定表的所在地，唯一允许直接写字段的地方；
   * tests/ 可以构造用于断言的 ConfigData 夹具，不参与扫描；
   * 其余生产代码必须走 ConfigStore::setValue()，真正没有配置键的运行期
     派生量走 ConfigData 上的显式方法（如 setStationCodes()）。
@@ -168,7 +168,8 @@ def main() -> int:
             if path.suffix not in (".cpp", ".h", ".hpp"):
                 continue
             rel = path.relative_to(root).as_posix()
-            if rel.startswith("src/core/data/") or rel.startswith("include/core/data/"):
+            if rel.startswith(("src/core/config/", "src/core/session/",
+                               "include/core/config/", "include/core/session/")):
                 continue  # 模型与绑定表本身
             scanned += 1
             for lineno, kind, line in check_text(path.read_text(encoding="utf-8", errors="replace")):

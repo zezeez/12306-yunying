@@ -2,12 +2,12 @@
 #include "core/domain/literals.h"
 #include "core/domain/train_description.h"
 #include "core/domain/submit_draft.h"
-#include "core/data/appconfig.h"
-#include "core/data/sessiondata.h"
-#include "12306.h"
-#include "core/analysis/analysis.h"
+#include "core/config/appconfig.h"
+#include "core/session/sessiondata.h"
+#include "net/common/endpoints.h"
+#include "core/selection/analysis.h"
 #include "core/protocol/traininfoparser.h"
-#include "core/net/request_params.h"
+#include "core/protocol/request_params.h"
 
 #include <QDate>
 #include <QDateTime>
@@ -16,8 +16,8 @@
 
 #include <algorithm>
 #include <climits>
-#include "net/queryprotocolstate.h"
-#include "net/httptransport.h"
+#include "net/query/queryprotocolstate.h"
+#include "net/transport/httptransport.h"
 
 using namespace core::orderflow;
 

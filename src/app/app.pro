@@ -26,81 +26,80 @@ win32-msvc* {
 }
 
 SOURCES += \
-    ../utils/secret_store.cpp \
+    platform/secret_store.cpp \
     ../../lib/ntp/src/ntp.cpp \
-    ../chart/barchart.cpp \
-    ../chart/linechart.cpp \
-    ui/appcontroller.cpp \
-    ui/notificationservice.cpp \
-    ui/widget/bedwidget.cpp \
-    ui/widget/buttondelegate.cpp \
-    ui/widget/customlabel.cpp \
-    ui/widget/doublelistwidget.cpp \
-    ui/widget/icondelegate.cpp \
-    ui/widget/logdock.cpp \
-    ui/widget/querypanel.cpp \
-    ui/widget/querypresenter.cpp \
-    ui/widget/grabcontroller.cpp \
-    ui/widget/musiccontroller.cpp \
-    ui/widget/selectionpanel.cpp \
-    ui/widget/statusbarpanel.cpp \
-    ui/widget/traintablewidget.cpp \
-    ui/widget/traintablecontroller.cpp \
-    ui/widget/updateflow.cpp \
-    ui/widget/stopstationflow.cpp \
-    ui/widget/sessionflow.cpp \
-    ui/dialog/logindialog.cpp \
-    ui/main.cpp \
-    ui/mainwindow.cpp \
-    ui/selectionmodel.cpp \
-    ui/dialog/passengerdialog.cpp \
-    ui/dialog/seatdialog.cpp \
-    ui/dialog/seattypedialog.cpp \
-    ui/dialog/selltimequerydialog.cpp \
-    ui/dialog/settingdialog.cpp \
-    ../utils/sysutil.cpp \
-    ui/dialog/trainnodialog.cpp \
-    upgrademanager.cpp \
-    ui/widget/completeredit.cpp \
+    charts/barchart.cpp \
+    charts/linechart.cpp \
+    shell/appcontroller.cpp \
+    services/notificationservice.cpp \
+    views/widgets/bedwidget.cpp \
+    views/delegates/buttondelegate.cpp \
+    views/widgets/customlabel.cpp \
+    views/widgets/doublelistwidget.cpp \
+    views/delegates/icondelegate.cpp \
+    views/widgets/logdock.cpp \
+    views/widgets/querypanel.cpp \
+    presentation/querypresenter.cpp \
+    presentation/grabcontroller.cpp \
+    presentation/musiccontroller.cpp \
+    views/widgets/selectionpanel.cpp \
+    views/widgets/statusbarpanel.cpp \
+    views/widgets/traintablewidget.cpp \
+    presentation/traintablecontroller.cpp \
+    flows/updateflow.cpp \
+    flows/stopstationflow.cpp \
+    flows/sessionflow.cpp \
+    views/dialogs/logindialog.cpp \
+    main.cpp \
+    shell/mainwindow.cpp \
+    state/selectionmodel.cpp \
+    views/dialogs/passengerdialog.cpp \
+    views/dialogs/seatdialog.cpp \
+    views/dialogs/seattypedialog.cpp \
+    views/dialogs/selltimequerydialog.cpp \
+    views/dialogs/settingdialog.cpp \
+    platform/sysutil.cpp \
+    views/dialogs/trainnodialog.cpp \
+    services/upgrademanager.cpp \
+    views/widgets/completeredit.cpp \
     ../../lib/smtp/src/smtp.cpp \
 
 HEADERS += \
-    ../../include/utils/secret_store.h \
-    ../../include/12306.h \
-    ../../include/app/ui/appcontroller.h \
-    ../../include/app/ui/notificationservice.h \
-    ../../include/app/ui/widget/bedwidget.h \
-    ../../include/chart/barchart.h \
-    ../../include/chart/linechart.h \
-    ../../include/app/ui/widget/buttondelegate.h \
-    ../../include/app/ui/widget/customlabel.h \
-    ../../include/app/ui/widget/doublelistwidget.h \
-    ../../include/app/ui/widget/icondelegate.h \
-    ../../include/app/ui/widget/logdock.h \
-    ../../include/app/ui/widget/querypanel.h \
-    ../../include/app/ui/widget/querypresenter.h \
-    ../../include/app/ui/widget/grabcontroller.h \
-    ../../include/app/ui/widget/musiccontroller.h \
-    ../../include/app/ui/widget/selectionpanel.h \
-    ../../include/app/ui/widget/statusbarpanel.h \
-    ../../include/app/ui/widget/traintablewidget.h \
-    ../../include/app/ui/widget/traintablecontroller.h \
-    ../../include/app/ui/widget/updateflow.h \
-    ../../include/app/ui/widget/stopstationflow.h \
-    ../../include/app/ui/widget/sessionflow.h \
-    ../../include/app/ui/dialog/logindialog.h \
-    ../../include/app/ui/mainwindow.h \
-    ../../include/app/ui/selectionmodel.h \
-    ../../include/app/ui/selection_io.h \
-    ../../include/app/ui/dialog/passengerdialog.h \
-    ../../include/app/ui/dialog/seatdialog.h \
-    ../../include/app/ui/dialog/seattypedialog.h \
-    ../../include/app/ui/dialog/selltimequerydialog.h \
-    ../../include/app/ui/dialog/settingdialog.h \
-    ../../include/utils/sysutil.h \
-    ../../include/app/ui/dialog/trainnodialog.h \
-    ../../include/app/upgrademanager.h \
-    ../../include/app/ui/widget/completeedit.h \
+    ../../include/app/platform/secret_store.h \
+    ../../include/app/shell/appcontroller.h \
+    ../../include/app/services/notificationservice.h \
+    ../../include/app/views/widgets/bedwidget.h \
+    ../../include/app/charts/barchart.h \
+    ../../include/app/charts/linechart.h \
+    ../../include/app/views/delegates/buttondelegate.h \
+    ../../include/app/views/widgets/customlabel.h \
+    ../../include/app/views/widgets/doublelistwidget.h \
+    ../../include/app/views/delegates/icondelegate.h \
+    ../../include/app/views/widgets/logdock.h \
+    ../../include/app/views/widgets/querypanel.h \
+    ../../include/app/presentation/querypresenter.h \
+    ../../include/app/presentation/grabcontroller.h \
+    ../../include/app/presentation/musiccontroller.h \
+    ../../include/app/views/widgets/selectionpanel.h \
+    ../../include/app/views/widgets/statusbarpanel.h \
+    ../../include/app/views/widgets/traintablewidget.h \
+    ../../include/app/presentation/traintablecontroller.h \
+    ../../include/app/flows/updateflow.h \
+    ../../include/app/flows/stopstationflow.h \
+    ../../include/app/flows/sessionflow.h \
+    ../../include/app/views/dialogs/logindialog.h \
+    ../../include/app/shell/mainwindow.h \
+    ../../include/app/state/selectionmodel.h \
+    ../../include/app/state/selection_io.h \
+    ../../include/app/views/dialogs/passengerdialog.h \
+    ../../include/app/views/dialogs/seatdialog.h \
+    ../../include/app/views/dialogs/seattypedialog.h \
+    ../../include/app/views/dialogs/selltimequerydialog.h \
+    ../../include/app/views/dialogs/settingdialog.h \
+    ../../include/app/platform/sysutil.h \
+    ../../include/app/views/dialogs/trainnodialog.h \
+    ../../include/app/services/upgrademanager.h \
+    ../../include/app/views/widgets/completeredit.h \
     ../../include/version.h \
     ../../lib/base64/include/base64.h \
     ../../lib/ntp/include/ntp.h \
@@ -108,17 +107,17 @@ HEADERS += \
     ../../lib/sm4/include/sm4.h
 
 FORMS += \
-    ../../mainwindow.ui
+    ../../resources/ui/mainwindow.ui
 
 RESOURCES += \
-    ../../resource.qrc
+    ../../resources/resources.qrc
 
 DISTFILES += \
     ../../LICENSE \
     ../../README.md \
-    ../../main.qss
+    ../../resources/qss/main.qss
 
-RC_ICONS = ../../images/ticket.ico
+RC_ICONS = ../../resources/images/ticket.ico
 
 win32 {
     # lib/ntp and lib/dns use htonl/ntohl; MinGW needs winsock linked explicitly.

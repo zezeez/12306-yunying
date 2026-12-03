@@ -49,3 +49,7 @@ config.xml
 /build/
 /build-*/
 aqtinstall.log
+
+# 本地 Agent 工作数据（项目相关，不入库）
+/.workbuddy/
+__pycache__/

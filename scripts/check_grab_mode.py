@@ -138,8 +138,8 @@ def main() -> int:
     if "EFASTINTERVAL = 4" not in types or "ECUSTOM = 5" not in types:
         violations.append("data_types.h must pin EFASTINTERVAL=4 / ECUSTOM=5 for old configs")
 
-    ctl_h = strip_code(read("include/app/ui/widget/grabcontroller.h"))
-    ctl_c = strip_code(read("src/app/ui/widget/grabcontroller.cpp"))
+    ctl_h = strip_code(read("include/app/presentation/grabcontroller.h"))
+    ctl_c = strip_code(read("src/app/presentation/grabcontroller.cpp"))
     if "SettingDialog" in ctl_h or "SettingDialog" in ctl_c:
         violations.append("GrabController must not depend on SettingDialog")
     if "setValue(" in ctl_c or "kGrabSettingGrabMode" in ctl_c:
@@ -149,15 +149,15 @@ def main() -> int:
     if "m_fastIntervalRounds" not in ctl_c or "m_fastIntervalFallbackNotified" not in ctl_c:
         violations.append("high-frequency fallback must be runtime-only state")
 
-    main_c = strip_code(read("src/app/ui/mainwindow.cpp"))
+    main_c = strip_code(read("src/app/shell/mainwindow.cpp"))
     pos = main_c.find("new app::GrabController(")
     if pos < 0:
         violations.append("MainWindow must construct GrabController")
     elif "settingDialog" in main_c[pos:pos + 300]:
         violations.append("MainWindow must not inject SettingDialog into GrabController")
 
-    set_h = read("include/app/ui/dialog/settingdialog.h")
-    set_c = read("src/app/ui/dialog/settingdialog.cpp")
+    set_h = read("include/app/views/dialogs/settingdialog.h")
+    set_c = read("src/app/views/dialogs/settingdialog.cpp")
     if "fastIntervalRb" not in set_h or "fastIntervalRb" not in set_c:
         violations.append("SettingDialog radio must be named fastIntervalRb")
     if "高频模式" not in set_c or "定时抢票模式(间隔1秒" in set_c:

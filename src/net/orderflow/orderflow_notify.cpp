@@ -1,11 +1,11 @@
 #include "net/orderflow/orderflowimpl.h"
 #include "core/domain/literals.h"
 #include "core/domain/train_description.h"
-#include "net/queryprotocolstate.h"
-#include "core/data/appconfig.h"
-#include "core/data/sessiondata.h"
-#include "12306.h"
-#include "core/analysis/analysis.h"
+#include "net/query/queryprotocolstate.h"
+#include "core/config/appconfig.h"
+#include "core/session/sessiondata.h"
+#include "net/common/endpoints.h"
+#include "core/selection/analysis.h"
 #include "core/protocol/traininfoparser.h"
 
 #include <QDate>

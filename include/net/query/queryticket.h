@@ -5,10 +5,10 @@
 #include <QMap>
 #include <functional>
 
-#include "core/data/appconfig.h"
+#include "core/config/appconfig.h"
 #include "core/protocol/ticketqueryresult.h"
-#include "net/iqueryservice.h"
-#include "net/protocolclient.h"
+#include "net/contracts/iqueryservice.h"
+#include "net/common/protocolclient.h"
 
 class SessionData;
 class QNetworkReply;

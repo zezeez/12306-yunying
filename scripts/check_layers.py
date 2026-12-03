@@ -7,7 +7,7 @@ Enforces the dependency direction the refactor settled on:
 
 corelib must stay free of QtWidgets/QtNetwork (only the QtCore headers in
 QT_CORE_HEADERS are allowed) and of app/net identifiers; netlib must not reach
-into the UI; app/ui must not include mainwindow.h nor the order-flow implementation header
+into the UI; app/views must not include mainwindow.h nor the order-flow implementation header
 (it talks to IOrderFlowService instead); tests may use core and net, never app.
 
 注释和字符串字面量在扫描前会被剥掉，避免"注释里提了一句 MainWindow"就判违规。
@@ -56,12 +56,12 @@ FORBIDDEN = {
     "net": ("app/", "mainwindow.h"),
     # 界面与几个域都只经接口交互：实现头会把 NetHelper、QNetworkReply、支付表单
     # 与请求/回调细节带进界面层。
-    "ui": ("app/ui/mainwindow.h", "net/orderflow/orderflowimpl.h",
-           "net/supportclient.h", "net/payclient.h", "net/loginclient.h",
+    "ui": ("app/shell/mainwindow.h", "net/orderflow/orderflowimpl.h",
+           "net/support/supportclient.h", "net/pay/payclient.h", "net/login/loginclient.h",
            "net/query/queryticket.h"),
-    "app": ("app/ui/", "mainwindow.h"),
+    "app": ("app/views/", "mainwindow.h"),
     # 工具箱只依赖 core：能用它的地方都应该能把它摘下来单独编。
-    "utils": ("app/", "net/", "mainwindow.h"),
+    "utils": ("app/views/", "app/shell/", "net/", "mainwindow.h"),
     # tests 可以链接 netlib（tests/net 套件就是为它准备的），但仍然不许碰 app：
     # 界面层没有可注入的依赖，测试只能靠真实窗口，那就不算测试。
     "tests": ("app/", "mainwindow.h"),
@@ -71,27 +71,28 @@ FORBIDDEN = {
 CORE_FORBIDDEN_IDENTS = ("NetHelper", "MainWindow", "AppConfig", "QWidget",
                          "QMessageBox")
 
-# core/data is the shared data layer: it owns AppConfig/SessionData definitions,
+# core/config + core/session own AppConfig/SessionData definitions,
 # so the identifier scan is skipped there. Everything else in core must not
 # touch those singletons.
-DATA_LAYER = ("include/core/data/", "src/core/data/")
+DATA_LAYER = ("include/core/config/", "src/core/config/",
+              "include/core/session/", "src/core/session/")
 
-# 界面层能从 net 包含的头只有这些：门面、事件总线与五个域接口。任何实现头都要
+# 界面层能从 net 包含的头只有这些：线程调度器、指标快照与五个域契约。任何实现头都要
 # 先抽接口再加进这里，不能靠"反正编得过"绕过。
 UI_NET_ALLOWED = frozenset({
     # 线程调度器：界面只用到 post()/markShutdown()，它是"界面 → 网络"的唯一通道，
     # 必须允许界面包含。
-    "net/networkexecutor.h",
-    "net/netmetrics.h",
-    "net/orderflow/iorderflowservice.h",
-    "net/isupportservice.h",
-    "net/ipayservice.h",
-    "net/iloginservice.h",
-    "net/iqueryservice.h",
-    # 纯枚举头：界面要表达“查询哪一类数据”“消息框用什么语气”，它们不含任何
-    # 实现或可变状态，传递包含是安全的。
-    "net/querytype.h",
-    "net/nettypes.h",
+    "net/transport/networkexecutor.h",
+    "net/common/netmetrics.h",
+    "net/contracts/iorderflowservice.h",
+    "net/contracts/isupportservice.h",
+    "net/contracts/ipayservice.h",
+    "net/contracts/iloginservice.h",
+    "net/contracts/iqueryservice.h",
+    # 纯枚举/值类型头：不含任何实现或可变状态，
+    # 传递包含是安全的。
+    "net/common/querytype.h",
+    "net/common/nettypes.h",
 })
 
 # Headers that are allowed although they live in another layer (shrink over time).
@@ -99,11 +100,11 @@ GRANDFATHERED = set()
 
 # 组合根：整个程序里只有它认识 net 的全部具体类型（NetworkStack 与六个域客户端），
 # 也只有它负责按依赖顺序构造网络线程里的对象图。允许它包含任何 net 头。
-COMPOSITION_ROOT = frozenset({"src/app/ui/main.cpp"})
+COMPOSITION_ROOT = frozenset({"src/app/main.cpp"})
 
 # mainwindow.h 只能被它自己的实现和程序入口包含：其它 UI 文件要拿数据就走信号/注入。
-MAINWINDOW_HEADER = "app/ui/mainwindow.h"
-MAINWINDOW_INCLUDERS = {"src/app/ui/mainwindow.cpp", "src/app/ui/main.cpp"}
+MAINWINDOW_HEADER = "app/shell/mainwindow.h"
+MAINWINDOW_INCLUDERS = {"src/app/shell/mainwindow.cpp", "src/app/main.cpp"}
 
 
 def layer_of(path: str) -> str | None:
@@ -112,17 +113,13 @@ def layer_of(path: str) -> str | None:
         return "core"
     if p.startswith("src/net/") or p.startswith("include/net/"):
         return "net"
-    if p.startswith("src/app/ui/") or p.startswith("include/app/ui/"):
-        return "ui"
-    # chart 以前不在分层里，是事实上的法外区域；它编进 app，同样只能看接口。
-    if p.startswith("src/chart/") or p.startswith("include/chart/"):
-        return "app"
-    # utils 也编进 app：SysUtil 是时间/进程小工具，secret_store 是凭据编解码。
-    # 它们是“工具箱”：依赖必须是单向的——不许回头依赖界面或网络。
-    if p.startswith("src/utils/") or p.startswith("include/utils/"):
+    # platform/ 只依赖 core：不许回头依赖界面或网络。
+    if p.startswith("src/app/platform/") or p.startswith("include/app/platform/"):
         return "utils"
+    # app 的其余部分（shell/state/presentation/flows/views/services/charts）
+    # 都编进同一个可执行目标，统一按界面层约束。
     if p.startswith("src/app/") or p.startswith("include/app/"):
-        return "app"
+        return "ui"
     if p.startswith("tests/"):
         return "tests"
     return None

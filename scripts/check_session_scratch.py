@@ -7,7 +7,7 @@ submitTicketInfo 被提交流程整体覆盖，是第 2 条「查询结果落进
 把这条边界固定下来，防止有人为了省事再往 SessionData 加一份共享暂存：
 
   * SessionData 不得再出现 submitTicketInfo / candidateInfo / 提交令牌字段；
-  * 除 core/data 的 SessionData 定义外，生产代码不得经 SessionData 访问
+  * 除 core/session 的 SessionData 定义外，生产代码不得经 SessionData 访问
     submitTicketInfo / candidateInfo / repeatSubmitToken 等提交暂存；
   * PayClient / QueryTicket 不得再持有 SessionData 并要求它提供提交令牌，
     令牌必须经 IPayService::setSubmitToken / setSubmitTokenProvider 显式注入。
@@ -175,7 +175,7 @@ def main() -> int:
             if path.suffix not in (".cpp", ".h", ".hpp"):
                 continue
             rel = path.relative_to(root).as_posix()
-            in_session_header = rel == "include/core/data/sessiondata.h"
+            in_session_header = rel == "include/core/session/sessiondata.h"
             scanned += 1
             for lineno, kind, line in check_text(
                 path.read_text(encoding="utf-8", errors="replace"),

@@ -1,9 +1,9 @@
 #include "net/query/queryticket.h"
-#include "net/httptransport.h"
-#include "net/queryprotocolstate.h"
-#include "core/data/sessiondata.h"
+#include "net/transport/httptransport.h"
+#include "net/query/queryprotocolstate.h"
+#include "core/session/sessiondata.h"
 #include "core/domain/literals.h"
-#include "12306.h"
+#include "net/common/endpoints.h"
 #include <QFile>
 #include <QUrl>
 #include <QNetworkReply>

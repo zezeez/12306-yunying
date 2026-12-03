@@ -2,4 +2,5 @@
 TEMPLATE = subdirs
 CONFIG += ordered
 
-SUBDIRS = parser orderflow description requestparams config endpoints analysis sm4 net
+SUBDIRS = core/parser core/orderflow core/description core/requestparams \
+          core/config core/analysis core/sm4 net/net net/endpoints

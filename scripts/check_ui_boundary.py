@@ -32,7 +32,7 @@ PRESENTER_FORBIDDEN = re.compile(
 )
 OLD_TRAIN_TYPES = re.compile(r"\btrainTypeShowVec\s*\[")
 LOCAL_STORE = re.compile(r"\bcore::ConfigStore\s+(?:setting|serverSetting)\s*;")
-DIALOG_INCLUDE = re.compile(r'#\s*include\s*[<"]app/ui/dialog/')
+DIALOG_INCLUDE = re.compile(r'#\s*include\s*[<"]app/views/dialogs/')
 
 PRESENTER_CALLBACKS = (
     "setTrainExistsChecker",
@@ -172,7 +172,7 @@ def check_mainwindow(raw: str, is_header: bool) -> list[str]:
 def selftest() -> bool:
     ok = True
     bad_presenter = [
-        '#include "app/ui/dialog/trainnodialog.h"',
+        '#include "app/views/dialogs/trainnodialog.h"',
         "m_trainNoDialog->addTrain(desc, no);",
         "m_seatDialog->getChoosedBeds(BEDLOW);",
         "TrainNoDialog *dialog = nullptr;",
@@ -223,12 +223,12 @@ def main() -> int:
         return 1
 
     targets = (
-        ("include/app/ui/widget/querypresenter.h", lambda t: check_presenter(t, True)),
-        ("src/app/ui/widget/querypresenter.cpp", lambda t: check_presenter(t)),
-        ("include/app/ui/dialog/settingdialog.h", lambda t: check_settings(t, True)),
-        ("src/app/ui/dialog/settingdialog.cpp", lambda t: check_settings(t, False)),
-        ("include/app/ui/mainwindow.h", lambda t: check_mainwindow(t, True)),
-        ("src/app/ui/mainwindow.cpp", lambda t: check_mainwindow(t, False)),
+        ("include/app/presentation/querypresenter.h", lambda t: check_presenter(t, True)),
+        ("src/app/presentation/querypresenter.cpp", lambda t: check_presenter(t)),
+        ("include/app/views/dialogs/settingdialog.h", lambda t: check_settings(t, True)),
+        ("src/app/views/dialogs/settingdialog.cpp", lambda t: check_settings(t, False)),
+        ("include/app/shell/mainwindow.h", lambda t: check_mainwindow(t, True)),
+        ("src/app/shell/mainwindow.cpp", lambda t: check_mainwindow(t, False)),
     )
     violations: list[str] = []
     for rel, check in targets:

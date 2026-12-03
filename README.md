@@ -1,4 +1,4 @@
-# ![](images/ticket.ico) 云映12306客户端
+# ![](resources/images/ticket.ico) 云映12306客户端
 
 *由Qt构建的 12306 GUI购票工具*
 
@@ -76,7 +76,7 @@ qmake yunying.pro CONFIG+=release CONFIG-=debug_and_release && mingw32-make -j8
 
 CI（`.github/workflows/build.yml`）仍固定 Qt 6.6.2 + MSVC 2019，两套工具链都应保持可构建。
 
-模块划分与依赖规则见 [ARCHITECTURE.md](ARCHITECTURE.md)，可用 `python scripts/check_layers.py` 自查。
+模块划分与依赖规则见 [ARCHITECTURE.md](docs/ARCHITECTURE.md)，可用 `python scripts/check_layers.py` 自查。
 
 ### 使用方法
 如需了解操作步骤、使用方法，参照 [使用教程](https://op9.top/help.html) 提供的使用教程

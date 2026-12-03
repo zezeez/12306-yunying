@@ -26,9 +26,9 @@ INCLUDEPATH += $$PWD/../include
 contains(NET_TESTS, 1) {
     QT += network xml
     CONFIG(debug, debug|release) {
-        NET_LIBDIR = $$OUT_PWD/../../src/net/debug
+        NET_LIBDIR = $$OUT_PWD/../../../src/net/debug
     } else {
-        NET_LIBDIR = $$OUT_PWD/../../src/net/release
+        NET_LIBDIR = $$OUT_PWD/../../../src/net/release
     }
     win32-msvc* {
         LIBS += $$NET_LIBDIR/netlib.lib
@@ -40,9 +40,9 @@ contains(NET_TESTS, 1) {
 }
 
 CONFIG(debug, debug|release) {
-    CORE_LIBDIR = $$OUT_PWD/../../src/core/debug
+    CORE_LIBDIR = $$OUT_PWD/../../../src/core/debug
 } else {
-    CORE_LIBDIR = $$OUT_PWD/../../src/core/release
+    CORE_LIBDIR = $$OUT_PWD/../../../src/core/release
 }
 win32-msvc* {
     LIBS += $$CORE_LIBDIR/corelib.lib

@@ -1,12 +1,12 @@
 #ifndef NET_ORDERFLOW_ORDERFLOWIMPL_H
 #define NET_ORDERFLOW_ORDERFLOWIMPL_H
 
-#include "core/data/appconfig.h"
-#include "core/net/http_reply.h"
+#include "core/config/appconfig.h"
+#include "core/protocol/http_reply.h"
 #include "core/orderflow/flow_strategy.h"
 #include "core/orderflow/submit_command.h"
-#include "net/orderflow/iorderflowservice.h"
-#include "net/protocolclient.h"
+#include "net/contracts/iorderflowservice.h"
+#include "net/common/protocolclient.h"
 class QNetworkReply;
 #include "core/domain/grabselection.h"
 

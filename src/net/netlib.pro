@@ -35,18 +35,18 @@ win32-msvc* {
 SOURCES += \
     ../../lib/base64/src/base64.cpp \
     ../../lib/sm4/src/sm4.cpp \
-    httptransport.cpp \
-    netmetrics.cpp \
-    networkexecutor.cpp \
+    transport/httptransport.cpp \
+    common/netmetrics.cpp \
+    transport/networkexecutor.cpp \
     networkstack.cpp \
-    tempfileregistry.cpp \
-    supportclient_update.cpp \
-    supportclient_misc.cpp \
-    networkadapter.cpp \
-    cookieapi.cpp \
-    midstation.cpp \
-    loginclient.cpp \
-    payclient.cpp \
+    transport/tempfileregistry.cpp \
+    support/supportclient_update.cpp \
+    support/supportclient_misc.cpp \
+    transport/networkadapter.cpp \
+    transport/cookieapi.cpp \
+    query/midstation.cpp \
+    login/loginclient.cpp \
+    pay/payclient.cpp \
     query/queryticket.cpp \
     orderflow/orderflowimpl.cpp \
     orderflow/orderflow_requests.cpp \
@@ -54,27 +54,28 @@ SOURCES += \
     orderflow/orderflow_notify.cpp
 
 HEADERS += \
-    ../../include/net/httptransport.h \
-    ../../include/net/querytype.h \
-    ../../include/net/nettypes.h \
-    ../../include/net/netmetrics.h \
-    ../../include/net/networkexecutor.h \
+    ../../include/net/transport/httptransport.h \
+    ../../include/net/common/querytype.h \
+    ../../include/net/common/endpoints.h \
+    ../../include/net/common/nettypes.h \
+    ../../include/net/common/netmetrics.h \
+    ../../include/net/transport/networkexecutor.h \
     ../../include/net/networkstack.h \
-    ../../include/net/protocolclient.h \
-    ../../include/net/queryprotocolstate.h \
-    ../../include/net/tempfileregistry.h \
-    ../../include/net/loginclient.h \
-    ../../include/net/payclient.h \
-    ../../include/net/isupportservice.h \
-    ../../include/net/iloginservice.h \
-    ../../include/net/iqueryservice.h \
-    ../../include/net/ipayservice.h \
-    ../../include/net/supportclient.h \
-    ../../include/net/networkadapter.h \
-    ../../include/net/cookieapi.h \
-    ../../include/net/midstation.h \
+    ../../include/net/common/protocolclient.h \
+    ../../include/net/query/queryprotocolstate.h \
+    ../../include/net/transport/tempfileregistry.h \
+    ../../include/net/login/loginclient.h \
+    ../../include/net/pay/payclient.h \
+    ../../include/net/contracts/isupportservice.h \
+    ../../include/net/contracts/iloginservice.h \
+    ../../include/net/contracts/iqueryservice.h \
+    ../../include/net/contracts/ipayservice.h \
+    ../../include/net/support/supportclient.h \
+    ../../include/net/transport/networkadapter.h \
+    ../../include/net/transport/cookieapi.h \
+    ../../include/net/query/midstation.h \
     ../../include/net/query/queryticket.h \
-    ../../include/net/orderflow/iorderflowservice.h \
+    ../../include/net/contracts/iorderflowservice.h \
     ../../include/net/orderflow/orderflowimpl.h
 
 include(../../common.pri)

@@ -1,7 +1,7 @@
 #ifndef CORE_ORDERFLOW_FLOW_CONTEXT_H
 #define CORE_ORDERFLOW_FLOW_CONTEXT_H
 
-#include "core/data/configdata.h"
+#include "core/config/configdata.h"
 #include "core/domain/data_types.h"
 #include "core/orderflow/submit_command.h"
 

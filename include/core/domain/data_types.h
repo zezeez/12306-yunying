@@ -246,7 +246,5 @@ struct PaySetting {
 
 QString seatTypeSubmtiCodeTransToDesc(QChar seatType);
 QChar seatTypeEnumTransToSubmitCode(enum TrainInfoEnum seatType);
-QString getAppDataPath();
-QString getAppCachePath();
 
 #endif // CORE_DOMAIN_DATA_TYPES_H

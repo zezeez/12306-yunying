@@ -51,7 +51,33 @@ if [ "${SKIP_BUILD:-0}" != "1" ]; then
     grep -q "error:" "${ROOT}/${BUILD_DIR}/build.log" && fail=1
 
     step "单元测试"
-    for exe in "${ROOT}/${BUILD_DIR}"/tests/*/tst_*.exe; do
+    # 套件按 core/net 分组后是两层；构建目录里可能残留旧结构的 exe（本机
+    # 清理整个 build 目录会被安全策略拦下）。因此不按构建目录 glob，而是以
+    # 源码树的套件 .pro 为准逐一映射，每个套件必须恰好有一个 exe。
+    mapfile -t suite_dirs < <(find "${ROOT}/tests" -mindepth 2 -name '*.pro' -printf '%h\n' \
+        | sed "s#^${ROOT}/tests/##" | sort)
+    if [ "${#suite_dirs[@]}" -eq 0 ]; then
+        echo "没有找到任何测试套件，测试环节判定失败"
+        fail=1
+    fi
+    for suite in "${suite_dirs[@]}"; do
+        exe_dir="${ROOT}/${BUILD_DIR}/tests/${suite}"
+        mapfile -t exes < <(find "${exe_dir}" -maxdepth 1 -type f -name 'tst_*.exe' 2>/dev/null)
+        if [ "${#exes[@]}" -ne 1 ]; then
+            printf '%-32s %s\n' "${suite}" "可执行文件数量异常：${#exes[@]}"
+            fail=1
+            continue
+        fi
+        exe="${exes[0]}"
+        # 清理整个 build 目录被本机安全策略拦下时，增量构建可能留下旧 exe；
+        # 源码比 exe 新就强制重建该套件，绝不用陈旧二进制报通过。
+        if [ -n "$(find "${ROOT}/tests/${suite}" -maxdepth 1 -name '*.cpp' -newer "${exe}" -print -quit)" ]; then
+            (cd "${exe_dir}" && mingw32-make -B >/dev/null 2>&1) || {
+                printf '%-32s %s\n' "${suite}" "源码较新但重建失败"
+                fail=1
+                continue
+            }
+        fi
         name="$(basename "$exe")"
         # Qt 6 在 Windows 下不一定把 QtTest 结果写到 stdout，显式落到文件再读。
         log="${name%.exe}.log"
@@ -72,7 +98,7 @@ if [ "${SKIP_GATES:-0}" != "1" ]; then
         echo "no usable python; set PYTHON=/path/to/python" >&2
         exit 1
     fi
-    for script in check_layers.py check_redaction.py check_headers.py check_config_writes.py check_session_scratch.py check_flow_strategy.py check_ui_boundary.py check_grab_mode.py selftest_redaction.py; do
+    for script in check_layers.py check_mirror.py check_redaction.py check_headers.py check_config_writes.py check_session_scratch.py check_flow_strategy.py check_ui_boundary.py check_grab_mode.py selftest_redaction.py; do
         if "${PY}" "${ROOT}/scripts/${script}"; then :; else fail=1; fi
     done
 fi

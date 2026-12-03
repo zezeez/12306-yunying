@@ -1,0 +1,58 @@
+#ifndef COOKIEAPI_H
+#define COOKIEAPI_H
+
+#include <QByteArray>
+#include <QList>
+#include <QNetworkCookie>
+#include <QNetworkCookieJar>
+#include <QString>
+#include <QUrl>
+
+class QTimer;
+
+// 会话 Cookie 的持久化。
+//
+// 存储格式：每行一条 Cookie，域由前一行 "domain=" 分组行承载：
+//   domain=kyfw.12306.cn
+//   tst_token=abc; expires=...; path=/; secure; httponly
+// 完整属性（expires / path / secure / httponly / sameSite）写在 Cookie 原始行里，
+// 读回时用 QNetworkCookie::parseCookies() 还原；分组行只在 Cookie 自己没有
+// Domain 属性时兜底，并继续兼容旧版的 "name=value; path=..." 文件。
+// 该文件是明文，仅用于本机免登录；不要把它当作安全存储（见 docs/ARCHITECTURE.md 已知债务）。
+class CookieAPI : public QNetworkCookieJar
+{
+    Q_OBJECT
+public:
+    explicit CookieAPI(QObject *parent = nullptr);
+    // 隔离测试用：指定持久化目录，文件名仍固定为 /cookies。
+    explicit CookieAPI(const QString &cacheDir, QObject *parent = nullptr);
+    ~CookieAPI() override;
+
+    // 把当前 Cookie 原子写入缓存目录（临时文件 + rename），失败时记警告。
+    void save() const;
+
+    // 任何会改变 Cookie 集合的操作都重新取完整快照；只有快照真的变了才去抖落盘。
+    // 只比较数量会让"同名同数量、值/过期时间/属性刷新"永远不落盘。
+    bool setCookiesFromUrl(const QList<QNetworkCookie> &cookieList, const QUrl &url) override;
+    bool insertCookie(const QNetworkCookie &cookie) override;
+    bool updateCookie(const QNetworkCookie &cookie) override;
+    bool deleteCookie(const QNetworkCookie &cookie) override;
+    // Qt 6 移除了 QNetworkCookieJar::deleteCookiesFromUrl()，这里用 cookiesForUrl()
+    // + deleteCookie() 保持同样的按 URL 清理语义和落盘钩子。
+    bool deleteCookiesFromUrl(const QUrl &url);
+
+private:
+    void load();
+    void scheduleSave() const;
+    void saveIfChanged(const QByteArray &before) const;
+    static QByteArray serialize(const QList<QNetworkCookie> &cookieList);
+    QByteArray snapshot() const;
+
+    QString m_cacheDir;
+    QTimer *m_saveTimer = nullptr;
+    // Qt 6 的 setCookiesFromUrl() 会回调 insertCookie/deleteCookie 虚方法，
+    // 期间要跳过子钩子，避免一次逻辑变更触发多次落盘。
+    bool m_suppressNestedHooks = false;
+};
+
+#endif // COOKIEAPI_H
