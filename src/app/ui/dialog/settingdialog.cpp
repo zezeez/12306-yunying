@@ -1036,7 +1036,7 @@ void SettingDialog::notifySetting(QTabWidget *tab)
         _("smtp.wo.cn"),
         _("smtp.88.com")
     };
-    auto storeSender = [] (const QString &full) {
+    auto storeSender = [this] (const QString &full) {
         core::ConfigStore &setting = m_settings;
         setting.setValue(core::kEmailNotifySenderMailDdress, full);
     };

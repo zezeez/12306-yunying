@@ -37,7 +37,9 @@ public:
     bool insertCookie(const QNetworkCookie &cookie) override;
     bool updateCookie(const QNetworkCookie &cookie) override;
     bool deleteCookie(const QNetworkCookie &cookie) override;
-    bool deleteCookiesFromUrl(const QUrl &url) override;
+    // Qt 6 移除了 QNetworkCookieJar::deleteCookiesFromUrl()，这里用 cookiesForUrl()
+    // + deleteCookie() 保持同样的按 URL 清理语义和落盘钩子。
+    bool deleteCookiesFromUrl(const QUrl &url);
 
 private:
     void load();
@@ -48,6 +50,9 @@ private:
 
     QString m_cacheDir;
     QTimer *m_saveTimer = nullptr;
+    // Qt 6 的 setCookiesFromUrl() 会回调 insertCookie/deleteCookie 虚方法，
+    // 期间要跳过子钩子，避免一次逻辑变更触发多次落盘。
+    bool m_suppressNestedHooks = false;
 };
 
 #endif // COOKIEAPI_H

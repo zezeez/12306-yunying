@@ -57,7 +57,12 @@ QByteArray CookieAPI::serialize(const QList<QNetworkCookie> &cookieList)
     QString savedDomain;
     bool hasDomainLine = false;
     for (const QNetworkCookie &cookie : cookieList) {
-        const QString domain = cookie.domain();
+        // Qt 6 会把域名规范化成带前导点（".kyfw.12306.cn"）；落盘格式保持不带点，
+        // 避免跨 Qt 版本产生无意义的快照差异，也兼容旧文件。
+        QString domain = cookie.domain();
+        if (domain.startsWith(QLatin1Char('.'))) {
+            domain.remove(0, 1);
+        }
         if (!hasDomainLine || domain != savedDomain) {
             content.append(_("domain=%1\n").arg(domain).toUtf8());
             savedDomain = domain;
@@ -157,13 +162,18 @@ void CookieAPI::save() const
 bool CookieAPI::setCookiesFromUrl(const QList<QNetworkCookie> &cookieList, const QUrl &url)
 {
     const QByteArray before = snapshot();
+    m_suppressNestedHooks = true;
     const bool accepted = QNetworkCookieJar::setCookiesFromUrl(cookieList, url);
+    m_suppressNestedHooks = false;
     saveIfChanged(before);
     return accepted;
 }
 
 bool CookieAPI::insertCookie(const QNetworkCookie &cookie)
 {
+    if (m_suppressNestedHooks) {
+        return QNetworkCookieJar::insertCookie(cookie);
+    }
     const QByteArray before = snapshot();
     const bool accepted = QNetworkCookieJar::insertCookie(cookie);
     saveIfChanged(before);
@@ -172,6 +182,9 @@ bool CookieAPI::insertCookie(const QNetworkCookie &cookie)
 
 bool CookieAPI::updateCookie(const QNetworkCookie &cookie)
 {
+    if (m_suppressNestedHooks) {
+        return QNetworkCookieJar::updateCookie(cookie);
+    }
     const QByteArray before = snapshot();
     const bool accepted = QNetworkCookieJar::updateCookie(cookie);
     saveIfChanged(before);
@@ -180,6 +193,9 @@ bool CookieAPI::updateCookie(const QNetworkCookie &cookie)
 
 bool CookieAPI::deleteCookie(const QNetworkCookie &cookie)
 {
+    if (m_suppressNestedHooks) {
+        return QNetworkCookieJar::deleteCookie(cookie);
+    }
     const QByteArray before = snapshot();
     const bool accepted = QNetworkCookieJar::deleteCookie(cookie);
     saveIfChanged(before);
@@ -189,7 +205,12 @@ bool CookieAPI::deleteCookie(const QNetworkCookie &cookie)
 bool CookieAPI::deleteCookiesFromUrl(const QUrl &url)
 {
     const QByteArray before = snapshot();
-    const bool accepted = QNetworkCookieJar::deleteCookiesFromUrl(url);
+    const QList<QNetworkCookie> matches = cookiesForUrl(url);
+    bool accepted = false;
+    for (const QNetworkCookie &cookie : matches) {
+        // 直接走基类删除，落盘由本函数统一做一次，避免每个 cookie 都触发一次快照比较。
+        accepted = QNetworkCookieJar::deleteCookie(cookie) || accepted;
+    }
     saveIfChanged(before);
     return accepted;
 }

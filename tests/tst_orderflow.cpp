@@ -527,7 +527,7 @@ void OrderFlowTest::stateMachineDerivesEntryAndRetryEdges()
     OrderFlow order;
     QVERIFY(order.canBegin());
     QVERIFY(!order.canRetry());
-    order.dispatch(OrderEvent::Begin, ctx);
+    QVERIFY(order.dispatch(OrderEvent::Begin, ctx) == DispatchResult::Accepted);
     QCOMPARE(order.state(), OrderFlowCheckingUser);
     QVERIFY(!order.canBegin());
     QVERIFY(order.canRetry());
@@ -536,7 +536,7 @@ void OrderFlowTest::stateMachineDerivesEntryAndRetryEdges()
     QVERIFY(candidate.canBegin());
     QVERIFY(candidate.canResume());
     QVERIFY(!candidate.canRetry());
-    candidate.dispatch(CandidateEvent::Begin, ctx);
+    QVERIFY(candidate.dispatch(CandidateEvent::Begin, ctx) == DispatchResult::Accepted);
     QCOMPARE(candidate.state(), CandidateFlowCheckingFace);
     QVERIFY(!candidate.canBegin());
     QVERIFY(!candidate.canResume());
@@ -583,7 +583,7 @@ void OrderFlowTest::strategyExpectReadsStateMachine()
     strategy.setStateProvider([&flow]() { return static_cast<int>(flow.state()); });
 
     QVERIFY(strategy.expect(OrderFlowIdle, "idle"));
-    flow.dispatch(OrderEvent::Begin, ctx);
+    QVERIFY(flow.dispatch(OrderEvent::Begin, ctx) == DispatchResult::Accepted);
     QVERIFY(strategy.expect(OrderFlowCheckingUser, "checkUser"));
     QVERIFY(!strategy.expect(OrderFlowIdle, "idle"));
 }

@@ -137,7 +137,12 @@ const QList<ConfigBinding> &configBindings()
         CFG_INT(kGrabSettingFrozenSeconds, grabSetting.frozenSeconds),
         CFG_MODE_FLAG(kGrabSettingGrabCustom, ECUSTOM),
         CFG_BOOL(kGrabSettingGrabFixedTime, grabSetting.fixedTimeGrab),
-        CFG_INT(kGrabSettingGrabMode, grabSetting.grabMode),
+        { kGrabSettingGrabMode,
+          [](const ConfigData &d) -> QVariant { return QVariant(int(d.grabSetting.grabMode)); },
+          [](ConfigData &d, const QVariant &v) {
+              d.grabSetting.grabMode = static_cast<GRABTICKETMODEE>(v.toInt());
+          },
+          false },
         CFG_MODE_FLAG(kGrabSettingGrabRandom, ERANDOM),
         CFG_INT(kGrabSettingGrabSeconds, grabSetting.grabIntervalSeconds),
         CFG_MODE_FLAG(kGrabSettingGrabShort, ESHORTINTERVAL),

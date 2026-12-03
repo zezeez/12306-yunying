@@ -1561,14 +1561,13 @@ void AnalysisTest::ticketTextMappingDistinguishesSoldOutFromUnavailable()
     QVERIFY(ana.mayCandidate(stationMap(), date, ctx.seatTypes, ctx.selectedTrainSet,
                              messages, &info));
 
-    // 两趟车都进入了候选结构（dInfo.train 按车次无条件 append），
-    // 但只有“无”产生了席别码。
-    QCOMPARE(int(info.train.size()), 2);
+    // 只有“无”产生了席别码，因此只有 G1 进入候选结构；G2 的“*”被跳过。
+    QCOMPARE(int(info.train.size()), 1);
     QCOMPARE(info.date, date);
     QVERIFY(info.hasUpdate);
+    QCOMPARE(info.train[0].trainCode, QStringLiteral("G1"));
     QCOMPARE(int(info.train[0].seatType.size()), 1);
     QCOMPARE(info.train[0].seatType[0], QChar('O'));
-    QVERIFY(info.train[1].seatType.isEmpty());
     QCOMPARE(int(recorded.size()), 1);
     QCOMPARE(recorded[0], QChar('O'));
     QVERIFY(messages.isEmpty());
@@ -1650,14 +1649,13 @@ void AnalysisTest::mayCandidateHonoursForceCandidateAndSeatLimit()
 
     CandidateDateInfo info;
     QStringList messages;
-    QVERIFY(ana.mayCandidate(stationMap(), QStringLiteral("2026-12-01"), ctx.seatTypes,
-                             ctx.selectedTrainSet, messages, &info));
+    // 两个席别都被限流跳过：没有可提交项，返回 false，候选结构为空。
+    QVERIFY(!ana.mayCandidate(stationMap(), QStringLiteral("2026-12-01"), ctx.seatTypes,
+                              ctx.selectedTrainSet, messages, &info));
     QCOMPARE(int(messages.size()), 2);
     QVERIFY(joined(messages).contains(QStringLiteral("提交的候补订单较多")));
     QVERIFY(joined(messages).contains(QStringLiteral("当前G1车次二等座")));
-    // 两个席别都被限流跳过：车次结构仍会入列，但没有任何席别码。
-    QCOMPARE(int(info.train.size()), 1);
-    QVERIFY(info.train[0].seatType.isEmpty());
+    QVERIFY(info.train.isEmpty());
     QVERIFY(recorded.isEmpty());
 }
 

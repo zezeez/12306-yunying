@@ -1,6 +1,7 @@
 #include "net/orderflow/orderflowimpl.h"
 #include "net/query/queryticket.h"
 #include "net/loginclient.h"
+#include "net/ipayservice.h"
 #include "core/domain/literals.h"
 #include "core/domain/train_description.h"
 #include "core/data/appconfig.h"

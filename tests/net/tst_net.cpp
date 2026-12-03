@@ -12,6 +12,8 @@
 #include <QTimer>
 #include <QUrl>
 
+#include <utility>
+
 #include "core/net/http_reply.h"
 #include "core/net/request_params.h"
 #include "core/log/log_bus.h"
@@ -328,32 +330,6 @@ void TestNet::replyResultWithCategoryIsFailure()
              QStringLiteral("business-error"));
 }
 
-void TestNet::http503IsRetryableThroughQNAM()
-{
-    RedirectHttpServer server;
-    QVERIFY(server.listen(QHostAddress::LocalHost, 0));
-    server.enqueue({503, QByteArray("Service Unavailable"), QByteArray(),
-                    QByteArray("{}")});
-
-    core::LogBus log;
-    NetEvents events;
-    HttpTransport http(events, log);
-    const QUrl url(QStringLiteral("http://127.0.0.1:%1/unavailable").arg(server.serverPort()));
-
-    core::ReplyResult result;
-    int calls = 0;
-    http.get(url, [&](QNetworkReply *reply) {
-        result = http.checkResult(reply);
-        ++calls;
-    });
-    QVERIFY(waitFor([&]() { return calls == 1; }));
-
-    QVERIFY(result.isFailure());
-    QCOMPARE(result.httpStatus, 503);
-    QCOMPARE(int(result.category), int(core::FailureCategory::Transient));
-    QVERIFY(result.isRetryable());
-}
-
 void TestNet::networkStackShutdownIsIdempotent()
 {
     core::LogBus bus;
@@ -407,6 +383,13 @@ struct StubResponse
     QByteArray location;   // 非空时作为 3xx 的 Location
     QByteArray body;
     QByteArray setCookie;  // 非空时下发 Set-Cookie，用于验证匿名请求的 Cookie 行为
+
+    StubResponse() = default;
+    StubResponse(int code, QByteArray reason_, QByteArray location_, QByteArray body_,
+                 QByteArray setCookie_ = QByteArray())
+        : status(code), reason(std::move(reason_)), location(std::move(location_)),
+          body(std::move(body_)), setCookie(std::move(setCookie_))
+    {}
 };
 
 class RedirectHttpServer : public QTcpServer
@@ -440,7 +423,11 @@ protected:
                 return;
             }
             const QByteArray head = m_pending.left(headerEnd);
-            const QList<QByteArray> lines = head.split('\r\n');
+            // Qt 6 的 QByteArray::split() 只接受单个分隔符；按 \n 切掉行尾 \r。
+            QList<QByteArray> lines = head.split('\n');
+            for (QByteArray &line : lines) {
+                line = line.trimmed();
+            }
             if (lines.isEmpty()) {
                 return;
             }
@@ -451,12 +438,17 @@ protected:
             int contentLength = 0;
             QByteArray cookieHeader;
             QByteArray refererHeader;
-            for (const QByteArray &line : lines) {
-                if (line.startsWith("Content-Length:", Qt::CaseInsensitive)) {
+            // Qt 6 的 QByteArray::startsWith() 不再带 CaseSensitivity 参数。
+            const QByteArray lowerHead = head.toLower();
+            const QList<QByteArray> lowerLines = lowerHead.split('\n');
+            for (qsizetype i = 0; i < lowerLines.size(); ++i) {
+                const QByteArray &lower = lowerLines.at(i);
+                const QByteArray &line = lines.at(i);
+                if (lower.startsWith("content-length:")) {
                     contentLength = line.mid(15).trimmed().toInt();
-                } else if (line.startsWith("Cookie:", Qt::CaseInsensitive)) {
+                } else if (lower.startsWith("cookie:")) {
                     cookieHeader = line.mid(line.indexOf(':') + 1).trimmed();
-                } else if (line.startsWith("Referer:", Qt::CaseInsensitive)) {
+                } else if (lower.startsWith("referer:")) {
                     refererHeader = line.mid(line.indexOf(':') + 1).trimmed();
                 }
             }
@@ -529,6 +521,32 @@ QTimer *debounceTimerOf(CookieAPI &jar)
 }
 
 }  // namespace
+
+void TestNet::http503IsRetryableThroughQNAM()
+{
+    RedirectHttpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+    server.enqueue({503, QByteArray("Service Unavailable"), QByteArray(),
+                    QByteArray("{}"), QByteArray()});
+
+    core::LogBus log;
+    NetEvents events;
+    HttpTransport http(events, log);
+    const QUrl url(QStringLiteral("http://127.0.0.1:%1/unavailable").arg(server.serverPort()));
+
+    core::ReplyResult result;
+    int calls = 0;
+    http.get(url, [&](QNetworkReply *reply) {
+        result = http.checkResult(reply);
+        ++calls;
+    });
+    QVERIFY(waitFor([&]() { return calls == 1; }));
+
+    QVERIFY(result.isFailure());
+    QCOMPARE(result.httpStatus, 503);
+    QCOMPARE(int(result.category), int(core::FailureCategory::Transient));
+    QVERIFY(result.isRetryable());
+}
 
 void TestNet::postRedirectReplaysWithMethodAndBody()
 {
@@ -741,15 +759,17 @@ void TestNet::cookieRefreshPersistsValueAndAttributes()
         }, 2000));
 
         const QByteArray saved = readCookieFile(dir.path());
-        QVERIFY(saved.contains("domain=kyfw.12306.cn"));
-        QVERIFY2(saved.contains("expires=", Qt::CaseInsensitive), "expiry must survive save()");
-        QVERIFY2(saved.contains("secure", Qt::CaseInsensitive), "Secure must survive save()");
-        QVERIFY2(saved.contains("httponly", Qt::CaseInsensitive), "HttpOnly must survive save()");
-        QVERIFY2(saved.contains("path=/otn", Qt::CaseInsensitive), "path must survive save()");
+        const QByteArray savedLower = saved.toLower();
+        QVERIFY(savedLower.contains("domain=kyfw.12306.cn"));
+        QVERIFY2(savedLower.contains("expires="), "expiry must survive save()");
+        QVERIFY2(savedLower.contains("secure"), "Secure must survive save()");
+        QVERIFY2(savedLower.contains("httponly"), "HttpOnly must survive save()");
+        QVERIFY2(savedLower.contains("path=/otn"), "path must survive save()");
     }
 
     CookieAPI reloaded(dir.path());
-    const QList<QNetworkCookie> cookies = reloaded.allCookies();
+    // allCookies() 在 Qt 6 里是 protected，测试改用公开的 cookiesForUrl()。
+    const QList<QNetworkCookie> cookies = reloaded.cookiesForUrl(url);
     QCOMPARE(cookies.size(), 1);
     const QNetworkCookie &loaded = cookies.first();
     QCOMPARE(loaded.name(), QByteArray("tst_token"));
@@ -758,7 +778,7 @@ void TestNet::cookieRefreshPersistsValueAndAttributes()
     QCOMPARE(loaded.path(), QStringLiteral("/otn"));
     QVERIFY(loaded.isSecure());
     QVERIFY(loaded.isHttpOnly());
-    QVERIFY(loaded.expiryDate().isValid());
+    QVERIFY(loaded.expirationDate().isValid());
 }
 
 // 快照没变时不应反复写盘：既避免无谓 I/O，也保证"没变化"不会把文件
@@ -805,7 +825,8 @@ void TestNet::legacyCookieFileIsLoaded()
     file.close();
 
     CookieAPI jar(dir.path());
-    const QList<QNetworkCookie> cookies = jar.allCookies();
+    const QList<QNetworkCookie> cookies =
+        jar.cookiesForUrl(QUrl(QStringLiteral("https://kyfw.12306.cn/")));
     QCOMPARE(cookies.size(), 1);
     QCOMPARE(cookies.first().name(), QByteArray("tst_legacy"));
     QCOMPARE(cookies.first().value(), QByteArray("abc"));

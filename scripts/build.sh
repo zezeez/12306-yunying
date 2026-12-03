@@ -53,7 +53,10 @@ if [ "${SKIP_BUILD:-0}" != "1" ]; then
     step "单元测试"
     for exe in "${ROOT}/${BUILD_DIR}"/tests/*/tst_*.exe; do
         name="$(basename "$exe")"
-        out="$(cd "$(dirname "$exe")" && "./${name}" 2>&1)"
+        # Qt 6 在 Windows 下不一定把 QtTest 结果写到 stdout，显式落到文件再读。
+        log="${name%.exe}.log"
+        (cd "$(dirname "$exe")" && "./${name}" -o "${log},txt" >/dev/null 2>&1)
+        out="$(cat "$(dirname "$exe")/${log}" 2>/dev/null || true)"
         totals="$(printf '%s\n' "$out" | grep -E "^Totals:" | tail -1)"
         printf '%-32s %s\n' "$name" "${totals:-无 Totals 输出}"
         printf '%s\n' "$out" | grep -qE "^(FAIL!|QFATAL)" && fail=1

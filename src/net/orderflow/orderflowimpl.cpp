@@ -149,7 +149,10 @@ void OrderFlowImpl::configureOrderMachines()
     onOrder(OrderFlowCheckingQueue, OrderEvent::Retry, OrderFlowCheckingQueue,
             [this](core::orderflow::FlowContext &) { return getQueueCount(); });
     onOrder(OrderFlowWaitingQueue, OrderEvent::Retry, OrderFlowWaitingQueue,
-            [this](core::orderflow::FlowContext &) { return queryOderWaitTime(); });
+            [this](core::orderflow::FlowContext &) {
+                queryOderWaitTime();
+                return true;
+            });
     onOrder(OrderFlowCheckingResult, OrderEvent::Retry, OrderFlowCheckingResult,
             [this](core::orderflow::FlowContext &) { return requestOrderResult(); });
 

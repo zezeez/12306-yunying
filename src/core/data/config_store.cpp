@@ -145,7 +145,7 @@ QVariant ConfigStore::value(const QString &key, const QVariant &fallback) const
             if (!decoded.ok) {
                 // 解密失败必须显式报错并回落默认值：不能把密文/乱码静默当成
                 // "没设置密码"或"密码错误"交给调用方，更不能让旧密文被写回去。
-                qWarning() << "config secret" << key
+                qWarning().noquote() << "config secret" << key
                            << "failed to decode - falling back to default";
                 stored = QVariant(); // 作废这一份，落到下面的 default/fallback
             } else {
@@ -182,7 +182,7 @@ void ConfigStore::setValue(const QString &key, const QVariant &value)
     // 显式拒绝把"看似成功、实则丢失"变成明确失败。syncModel=false 是
     // loadFromStore/saveToStore 的内部全量搬运，由 AppConfig 在正确线程调用，不走这里。
     if (m_syncModel && !AppConfig::isGuiThread()) {
-        qWarning() << "config key" << key
+        qWarning().noquote() << "config key" << key
                    << "written from a non-GUI thread - write refused (nothing changed)";
         return;
     }
@@ -196,7 +196,7 @@ void ConfigStore::setValue(const QString &key, const QVariant &value)
         } else {
             // 既不落盘、又没有模型可同步 → 这次写入会彻底消失。
             // 静默吞掉正是要修的行为：显式告警并收集，让调用方/测试能看见。
-            qWarning() << "config key" << key
+            qWarning().noquote() << "config key" << key
                        << "is not model-owned - write suppressed inside ConfigWriteGuard";
             gSuppressedWrites.append(ConfigStore::SuppressedWrite{
                 key, ConfigStore::SuppressedWrite::Op::Set });
@@ -239,7 +239,7 @@ void ConfigStore::remove(const QString &key)
     // 删除没法只"同步模型不落盘"：模型退回默认值后，下次 commit 会把默认值写回磁盘，
     // 等于删除失败。所以 guard 下完整跳过，但不再静默——显式告警并收集供诊断。
     if (m_syncModel && AppConfig::isWriteSuspended()) {
-        qWarning() << "config key" << key
+        qWarning().noquote() << "config key" << key
                    << "remove suppressed inside ConfigWriteGuard";
         gSuppressedWrites.append(ConfigStore::SuppressedWrite{
             key, ConfigStore::SuppressedWrite::Op::Remove });

@@ -388,8 +388,15 @@ core::ReplyResult HttpTransport::checkResult(QNetworkReply *reply)
     enum QNetworkReply::NetworkError errorNo = reply->error();
     // URL 的 query 可能带 token/票号，日志与结果 detail 都只记 host+path。
     const QString url = reply->request().url().toString(QUrl::RemoveQuery | QUrl::RemoveUserInfo);
+    const int statusCodeInt =
+        reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    // Qt 6 把 HTTP 4xx/5xx 映射成 QNetworkReply 的 content/server 错误码；
+    // 这类回包仍应按 HTTP 状态码分类，不能当传输错误丢掉 httpStatus。
+    const bool httpStatusError =
+        statusCodeInt >= 400 && errorNo >= QNetworkReply::ContentAccessDenied &&
+        errorNo <= QNetworkReply::UnknownServerError;
 
-    if (errorNo != QNetworkReply::NoError) {
+    if (errorNo != QNetworkReply::NoError && !httpStatusError) {
         const QString detail = QStringLiteral("%1: 请求响应异常，错误号：%2，错误详情：%3")
                                    .arg(url).arg(errorNo).arg(reply->errorString());
         logMessage(detail);
@@ -408,8 +415,6 @@ core::ReplyResult HttpTransport::checkResult(QNetworkReply *reply)
     }
     caculateRTTDelay(reply, errorNo);
 
-    const int statusCodeInt =
-        reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     if (core::isRedirectStatus(statusCodeInt)) {
         // 这里只做分类：真正的重放统一由 replayAware 执行（它能拿到发起时的业务
         // handler）。超限/无目标才是真失败，交回业务层；可跳转的返回 Redirect，
