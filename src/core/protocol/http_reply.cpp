@@ -9,6 +9,14 @@ bool isRetryableTransportError(int networkError)
     return networkError == 3 || networkError == 4 || networkError == 1;
 }
 
+bool isHttpStatusErrorCode(int networkError)
+{
+    // Qt 把 4xx/5xx 映射到 201..499 段（content 201-299 / protocol 301-399 /
+    // server 401-499）的错误码。这类错误码表示"服务器回了包，只是状态码
+    // 不成功"，不是网络故障，因此要按 HTTP 状态码分类而不是当成传输错误。
+    return networkError >= 201 && networkError <= 499;
+}
+
 bool isRedirectStatus(int httpStatus)
 {
     return httpStatus >= 300 && httpStatus < 400 && httpStatus != 304;
@@ -37,22 +45,37 @@ QUrl resolveRedirectUrl(const QUrl &requestUrl, const QString &location)
 
 ReplyKind classifyReply(const ReplyFacts &facts)
 {
-    if (facts.networkError != 0)
+    // 传输错误优先，但 4xx/5xx 是例外：Qt 把它们映射成 201..499 段的错误码，
+    // 那表示"服务器回了包、只是状态码不成功"，要按状态码分类而不是当成断网。
+    // 不做这个区分，404 会被报成"网络异常，请检查网络连接"，误导用户。
+    const bool statusError = facts.httpStatus >= 400
+                             && isHttpStatusErrorCode(facts.networkError);
+    if (facts.networkError != 0 && !statusError) {
         return ReplyKind::TransportError;
+    }
 
     if (isRedirectStatus(facts.httpStatus)) {
-        if (!facts.hasRedirectTarget)
+        // 没有跳转目标：跟下去没有意义。
+        if (!facts.hasRedirectTarget) {
             return ReplyKind::RedirectLimit;
+        }
+        // 超过跟随上限：同样放弃（重放方也按这个上限判断）。
+        if (facts.maxRedirects > 0 && facts.redirectCount >= facts.maxRedirects) {
+            return ReplyKind::RedirectLimit;
+        }
         return ReplyKind::Redirect;
     }
 
-    if (facts.httpStatus < 200 || facts.httpStatus >= 300)
+    if (facts.httpStatus < 200 || facts.httpStatus >= 300) {
         return ReplyKind::HttpStatusError;
-
-    if (!isJsonContentType(facts.contentType))
-        return ReplyKind::NotJson;
+    }
 
     return ReplyKind::Ok;
+}
+
+ReplyKind classifyContentType(const QByteArray &contentType)
+{
+    return isJsonContentType(contentType) ? ReplyKind::Ok : ReplyKind::NotJson;
 }
 
 const char *replyKindName(ReplyKind kind)

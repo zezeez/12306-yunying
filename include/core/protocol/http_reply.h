@@ -25,16 +25,28 @@ enum class ReplyKind {
 };
 
 // 判定所需的事实，从 QNetworkReply 上取，不持有 reply 本身。
+//
+// 这里只放**传输层**事实：网络错误码、HTTP 状态码、重定向。
+// 响应体是不是 JSON 不在这里判定 —— 那属于解析阶段，用
+// isJsonContentType() 单独判（ReplyClassifier::parseJson 负责）。
 struct ReplyFacts {
     int networkError = 0;  // QNetworkReply::NetworkError 的整数值
     int httpStatus = 0;
-    QByteArray contentType;
+    // 3xx 的 Location 解析后是否得到一个可用目标。
     bool hasRedirectTarget = false;
+    // 已经跟随过的重定向次数与上限（上限 0 表示不限）。
+    int redirectCount = 0;
+    int maxRedirects = 0;
 };
 
 // 是不是"重试有意义"的传输错误。12306 侧主要关心 DNS 与超时；
 // 4xx/5xx 由协议层按业务处理，不在这里重试。
 bool isRetryableTransportError(int networkError);
+
+// Qt 把 4xx/5xx 映射成 content/server 段错误码（201..499）：
+// 这类回包**不是**网络故障，它带着 HTTP 状态码，要按状态码分类。
+// 判定时与 httpStatus >= 400 一起看，只有两者同时成立才算状态错误。
+bool isHttpStatusErrorCode(int networkError);
 
 bool isRedirectStatus(int httpStatus);
 
@@ -47,7 +59,15 @@ QUrl resolveRedirectUrl(const QUrl &requestUrl, const QString &location);
 
 // 综合判定。`facts.hasRedirectTarget` 为假时，3xx 视为 RedirectLimit
 // （服务端让跳转却没给目标，跟随下去没有意义）。
+//
+// 这是**传输层**判定：回答"响应有没有正常到达、是不是 3xx、状态码是否可接受"。
+// 响应体是不是 JSON 由 classifyContentType() 在解析阶段单独判。
 ReplyKind classifyReply(const ReplyFacts &facts);
+
+// 解析阶段的第一次判定：响应体是不是 JSON。
+// 分成两段是因为"响应到达"与"内容可解析"是两件事：
+// 合并成一个判定会让 404 的 HTML 错误页被报成 NotJson，而不是 HttpStatusError。
+ReplyKind classifyContentType(const QByteArray &contentType);
 
 // 给日志用的稳定短名，避免各处自己拼字符串。
 const char *replyKindName(ReplyKind kind);

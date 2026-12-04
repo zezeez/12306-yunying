@@ -53,7 +53,8 @@ SOURCES += \
     session/sessiondata.cpp \
     session/loginconf.cpp \
     domain/frozentrain.cpp \
-    update/update_manifest.cpp
+    update/update_manifest.cpp \
+    update/update_install.cpp
 
 HEADERS += \
     ../../include/core/log/log_bus.h \
@@ -72,6 +73,7 @@ HEADERS += \
     ../../include/core/domain/clock_skew.h \
     ../../include/core/domain/station_directory.h \
     ../../include/core/domain/literals.h \
+    ../../include/core/domain/login_stage.h \
     ../../include/core/domain/submit_draft.h \
     ../../include/core/selection/selection_context.h \
     ../../include/core/domain/grabselection.h \
@@ -104,6 +106,11 @@ HEADERS += \
     ../../include/core/protocol/train_row_fields.h \
     ../../include/core/protocol/ticketqueryresult.h \
     ../../include/core/protocol/stationcodemap.h \
+    ../../include/core/protocol/qrcode.h \
+    ../../include/core/protocol/saletime.h \
+    ../../include/core/protocol/stopstation.h \
+    ../../include/core/protocol/updateinfo.h \
+    ../../include/core/protocol/wxnotify.h \
     ../../include/core/config/appconfig.h \
     ../../include/core/config/config_keys.h \
     ../../include/core/config/candidate_end_minutes.h \
@@ -115,6 +122,7 @@ HEADERS += \
     ../../include/core/session/sessiondata.h \
     ../../include/core/session/loginconf.h \
     ../../include/core/domain/frozentrain.h \
-    ../../include/core/update/update_manifest.h
+    ../../include/core/update/update_manifest.h \
+    ../../include/core/update/update_install.h
 
 include(../../common.pri)

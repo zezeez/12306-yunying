@@ -79,16 +79,23 @@ void EndpointTest::candidateConfirmUsesCandidateEndpoint()
 void EndpointTest::redirectsAreCapped()
 {
     // 重定向必须封顶，否则被 302 循环拖死（也曾经把 302 的 body 当业务 JSON 解析）。
-    // 上限与判定从 HttpTransport 拆到了请求值类型 / 重放策略 / 响应分类里，
-    // 三个文件各自守住一段，缺一不可。
+    // 上限值在请求值类型里，跟随判定在重放策略里，"是否已超限"的判定在 core
+    // （分类规则只有一份，生产路径与单测锁同一个函数）。三个位置缺一不可。
     const QString policy = readSource(QStringLiteral("../../../include/net/transport/http_request.h"));
     QVERIFY(policy.contains(QStringLiteral("kMaxRedirects = 5")));
 
     const QString replayer = readSource(QStringLiteral("../../../src/net/transport/redirect_replayer.cpp"));
     QVERIFY(replayer.contains(QStringLiteral("count < kMaxRedirects")));
 
+    // 超限判定归 core::classifyReply：传输层只负责把事实采上来，
+    // 不再自己判一次（两处各判一次必然会分叉）。
+    const QString core = readSource(QStringLiteral("../../../src/core/protocol/http_reply.cpp"));
+    QVERIFY(core.contains(QStringLiteral("facts.redirectCount >= facts.maxRedirects")));
+
+    // 传输层不得再有第二份超限判定。
     const QString classifier = readSource(QStringLiteral("../../../src/net/transport/reply_classifier.cpp"));
-    QVERIFY(classifier.contains(QStringLiteral("redirectCount >= kMaxRedirects")));
+    QVERIFY2(!classifier.contains(QStringLiteral("redirectCount >= kMaxRedirects")),
+             "超限判定出现了第二份：应只在 core::classifyReply 里");
 }
 
 // 中间站查询从三层包装合成一个类：没有 owner 反向指针，也不把共享状态的

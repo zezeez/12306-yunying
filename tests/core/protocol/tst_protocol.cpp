@@ -1,0 +1,306 @@
+#include <QtTest>
+
+#include "core/protocol/qrcode.h"
+#include "core/protocol/saletime.h"
+#include "core/protocol/stopstation.h"
+#include "core/protocol/updateinfo.h"
+#include "core/protocol/wxnotify.h"
+#include "core/protocol/http_reply.h"
+
+// 协议回包 → core 值类型，以及传输层响应分类。
+//
+// 这些键名以前散在界面与流程里（"image"/"uuid"、"data"→"data"、
+// "station_telecode"…），解析搬进 core 之后，键名就成了 core 的责任：
+// 写错一个键，界面只会安静地拿到空值。这类错误只有测试能发现。
+//
+// 响应分类也归这一套：判定函数 core::classifyReply 的本体就在 core，
+// 它的行为锁在这里（net 套件另有一份历史用例）。重定向必须封顶，
+// 否则被 302 循环拖死（也曾经把 302 的 body 当业务 JSON 解析）。
+class ProtocolPayloadTest : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void parsesQrCodePayload();
+    void parsesStopStationTable();
+    void parsesStopStationTableWithoutExtras();
+    void parsesSaleTimeStations();
+    void parsesSaleTimeCatalog();
+    void parsesRelayTimeList();
+    void parsesWxNotifyReply();
+    void parsesWxNotifyStatus();
+    void parsesWxNotifyStatusWithBrokenJson();
+    void parsesUpdateInfo();
+
+    void capsRedirectAtMaxFollows();
+    void keepsRedirectingBelowCap();
+    void treatsRedirectWithoutTargetAsLimit();
+    void treatsUnlimitedRedirectsAsNeverCapped();
+    void separatesStatusErrorFromTransportError();
+    void treatsNonJsonBodyAsNotJson();
+};
+
+void ProtocolPayloadTest::capsRedirectAtMaxFollows()
+{
+    // 已跟随次数达到上限：这次的 3xx 不再重放，直接判定为超限。
+    core::ReplyFacts facts;
+    facts.httpStatus = 302;
+    facts.hasRedirectTarget = true;
+    facts.redirectCount = 5;
+    facts.maxRedirects = 5;
+    QCOMPARE(core::classifyReply(facts), core::ReplyKind::RedirectLimit);
+}
+
+void ProtocolPayloadTest::keepsRedirectingBelowCap()
+{
+    // 还没到上限：本次响应只是"不算数"，由重放方接着跟。
+    core::ReplyFacts facts;
+    facts.httpStatus = 302;
+    facts.hasRedirectTarget = true;
+    facts.redirectCount = 4;
+    facts.maxRedirects = 5;
+    QCOMPARE(core::classifyReply(facts), core::ReplyKind::Redirect);
+}
+
+void ProtocolPayloadTest::treatsRedirectWithoutTargetAsLimit()
+{
+    // 服务端让跳转却没给 Location：跟下去没有意义，同样按超限处理。
+    core::ReplyFacts facts;
+    facts.httpStatus = 302;
+    facts.hasRedirectTarget = false;
+    facts.redirectCount = 0;
+    facts.maxRedirects = 5;
+    QCOMPARE(core::classifyReply(facts), core::ReplyKind::RedirectLimit);
+}
+
+void ProtocolPayloadTest::treatsUnlimitedRedirectsAsNeverCapped()
+{
+    // 上限 0 表示不限：即使已经跟了很多次也不判定为超限。
+    core::ReplyFacts facts;
+    facts.httpStatus = 302;
+    facts.hasRedirectTarget = true;
+    facts.redirectCount = 99;
+    facts.maxRedirects = 0;
+    QCOMPARE(core::classifyReply(facts), core::ReplyKind::Redirect);
+}
+
+void ProtocolPayloadTest::separatesStatusErrorFromTransportError()
+{
+    // 4xx 自带 HTTP 状态码：是"服务器明确拒绝"，不是"网络异常"。
+    core::ReplyFacts facts;
+    facts.httpStatus = 404;
+    facts.networkError = 404;
+    QCOMPARE(core::classifyReply(facts), core::ReplyKind::HttpStatusError);
+
+    // 真正断连：没有状态码，属于传输错误。
+    core::ReplyFacts broken;
+    broken.networkError = 99;
+    QCOMPARE(core::classifyReply(broken), core::ReplyKind::TransportError);
+}
+
+void ProtocolPayloadTest::treatsNonJsonBodyAsNotJson()
+{
+    // 内容类型判定与"响应是否到达"分开：HTML 错误页是 NotJson。
+    QCOMPARE(core::classifyContentType(QByteArray("text/html")), core::ReplyKind::NotJson);
+    QCOMPARE(core::classifyContentType(QByteArray("application/json; charset=utf-8")),
+             core::ReplyKind::Ok);
+}
+
+void ProtocolPayloadTest::parsesQrCodePayload()
+{
+    // "hello" 的 base64
+    const QVariantMap payload{
+        {QStringLiteral("image"), QByteArray("aGVsbG8=")},
+        {QStringLiteral("uuid"), QStringLiteral("uuid-1")}
+    };
+    const core::QrCodePayload parsed = core::QrCodePayload::parse(payload);
+    QCOMPARE(parsed.uuid, QStringLiteral("uuid-1"));
+    QCOMPARE(parsed.image, QByteArray("hello"));
+    QVERIFY(!parsed.isEmpty());
+}
+
+void ProtocolPayloadTest::parsesStopStationTable()
+{
+    const QVariantMap firstRow{
+        {QStringLiteral("station_no"), QStringLiteral("1")},
+        {QStringLiteral("station_name"), QStringLiteral("北京南")},
+        {QStringLiteral("arrive_time"), QStringLiteral("10:00")},
+        {QStringLiteral("start_time"), QStringLiteral("10:05")},
+        {QStringLiteral("stopover_time"), QStringLiteral("5")},
+        {QStringLiteral("station_train_code"), QStringLiteral("G1")},
+        {QStringLiteral("start_station_name"), QStringLiteral("北京南")},
+        {QStringLiteral("end_station_name"), QStringLiteral("上海虹桥")},
+        {QStringLiteral("train_class_name"), QStringLiteral("高速动车")},
+        {QStringLiteral("service_type"), QStringLiteral("1")}
+    };
+    const QVariantMap secondRow{
+        {QStringLiteral("station_no"), QStringLiteral("2")},
+        {QStringLiteral("station_name"), QStringLiteral("上海虹桥")},
+        {QStringLiteral("arrive_time"), QStringLiteral("14:00")},
+        {QStringLiteral("start_time"), QStringLiteral("14:05")},
+        {QStringLiteral("stopover_time"), QStringLiteral("5")}
+    };
+    const QVariantMap payload{
+        {QStringLiteral("data"),
+         QVariantMap{{QStringLiteral("data"), QVariantList{firstRow, secondRow}}}}
+    };
+
+    const core::StopStationTable table = core::StopStationTable::parse(payload);
+    QCOMPARE(table.rows.size(), 2);
+    QCOMPARE(table.trainCode, QStringLiteral("G1"));
+    QCOMPARE(table.startStationName, QStringLiteral("北京南"));
+    QCOMPARE(table.endStationName, QStringLiteral("上海虹桥"));
+    QCOMPARE(table.trainClassName, QStringLiteral("高速动车"));
+    QVERIFY(table.airConditioned);
+    QCOMPARE(table.rows.at(0).stationNo, QStringLiteral("1"));
+    QCOMPARE(table.rows.at(0).stationName, QStringLiteral("北京南"));
+    QCOMPARE(table.rows.at(0).arriveTime, QStringLiteral("10:00"));
+    QCOMPARE(table.rows.at(0).startTime, QStringLiteral("10:05"));
+    QCOMPARE(table.rows.at(0).stopoverTime, QStringLiteral("5"));
+    QCOMPARE(table.rows.at(1).stationName, QStringLiteral("上海虹桥"));
+}
+
+void ProtocolPayloadTest::parsesStopStationTableWithoutExtras()
+{
+    // 首行没有车次信息时：表格仍要能解出来，摘要字段留空。
+    const QVariantMap payload{
+        {QStringLiteral("data"),
+         QVariantMap{{QStringLiteral("data"),
+                      QVariantList{QVariantMap{{QStringLiteral("station_name"),
+                                               QStringLiteral("北京南")}}}}}}
+    };
+    const core::StopStationTable table = core::StopStationTable::parse(payload);
+    QCOMPARE(table.rows.size(), 1);
+    QVERIFY(table.trainCode.isEmpty());
+    QVERIFY(table.airConditioned);
+}
+
+void ProtocolPayloadTest::parsesSaleTimeStations()
+{
+    const QVariantMap payload{
+        {QStringLiteral("data"),
+         QStringList{QStringLiteral("VNP,北京南"), QStringLiteral("SHH,上海虹桥"),
+                     QStringLiteral("bad-item")}}
+    };
+    const core::SaleTimeStations stations = core::SaleTimeStations::parse(payload);
+    QCOMPARE(stations.codeToName.size(), 2);
+    QCOMPARE(stations.codeToName.value(QStringLiteral("VNP")), QStringLiteral("北京南"));
+    QCOMPARE(stations.codeToName.value(QStringLiteral("SHH")), QStringLiteral("上海虹桥"));
+}
+
+void ProtocolPayloadTest::parsesSaleTimeCatalog()
+{
+    const QVariantMap payload{
+        {QStringLiteral("status"), true},
+        {QStringLiteral("data"),
+         QVariantList{QVariantMap{{QStringLiteral("station_telecode"), QStringLiteral("VNP")},
+                                  {QStringLiteral("sale_time"), QStringLiteral("1230")}},
+                      QVariantMap{{QStringLiteral("station_telecode"), QStringLiteral("SHH")},
+                                  {QStringLiteral("sale_time"), QStringLiteral("1400")}}}}
+    };
+    const core::SaleTimeCatalog catalog = core::SaleTimeCatalog::parse(payload);
+    QVERIFY(catalog.ok);
+    QCOMPARE(catalog.saleTimeByStationCode.value(QStringLiteral("VNP")), QStringLiteral("1230"));
+    QCOMPARE(catalog.saleTimeByStationCode.value(QStringLiteral("SHH")), QStringLiteral("1400"));
+}
+
+void ProtocolPayloadTest::parsesRelayTimeList()
+{
+    const QVariantMap payload{
+        {QStringLiteral("data"),
+         QVariantList{QVariantMap{{QStringLiteral("from_station_telecode"), QStringLiteral("VNP")},
+                                  {QStringLiteral("to_station_telecode"), QStringLiteral("SHH")},
+                                  {QStringLiteral("relay_time"), 90}}}}
+    };
+    const core::RelayTimeList relays = core::RelayTimeList::parse(payload);
+    QCOMPARE(relays.entries.size(), 1);
+    QCOMPARE(relays.entries.at(0).fromStationCode, QStringLiteral("VNP"));
+    QCOMPARE(relays.entries.at(0).toStationCode, QStringLiteral("SHH"));
+    QCOMPARE(relays.entries.at(0).relayMinutes, 90);
+}
+
+void ProtocolPayloadTest::parsesWxNotifyReply()
+{
+    const QVariantMap payload{
+        {QStringLiteral("data"),
+         QVariantMap{{QStringLiteral("errno"), 0},
+                     {QStringLiteral("error"), QStringLiteral("")},
+                     {QStringLiteral("pushid"), QStringLiteral("push-1")},
+                     {QStringLiteral("readkey"), QStringLiteral("read-1")}}}
+    };
+    const core::WxNotifyReply reply = core::WxNotifyReply::parse(payload);
+    QCOMPARE(reply.errorCode, 0);
+    QVERIFY(reply.errorText.isEmpty());
+    QCOMPARE(reply.pushId, QStringLiteral("push-1"));
+    QCOMPARE(reply.readKey, QStringLiteral("read-1"));
+}
+
+void ProtocolPayloadTest::parsesWxNotifyStatus()
+{
+    const QVariantMap payload{
+        {QStringLiteral("data"),
+         QVariantMap{{QStringLiteral("errno"), 0},
+                     {QStringLiteral("error"), QStringLiteral("")},
+                     {QStringLiteral("wxstatus"),
+                      QByteArray(R"({"errcode":0,"errmsg":"ok"})")}}}
+    };
+    const core::WxNotifyStatus status = core::WxNotifyStatus::parse(payload);
+    QCOMPARE(status.errorCode, 0);
+    QVERIFY(status.hasStatus);
+    QVERIFY(status.statusParsed);
+    QCOMPARE(status.statusCode, 0);
+    QCOMPARE(status.statusText, QStringLiteral("ok"));
+}
+
+void ProtocolPayloadTest::parsesWxNotifyStatusWithBrokenJson()
+{
+    // wxstatus 不是合法 JSON：状态"不可读"，但不能当成失败。
+    const QVariantMap payload{
+        {QStringLiteral("data"),
+         QVariantMap{{QStringLiteral("errno"), 0},
+                     {QStringLiteral("wxstatus"), QByteArray("not-json")}}}
+    };
+    const core::WxNotifyStatus status = core::WxNotifyStatus::parse(payload);
+    QCOMPARE(status.errorCode, 0);
+    QVERIFY(status.hasStatus);
+    QVERIFY(!status.statusParsed);
+
+    // 没有 wxstatus 字段：状态未知。
+    const core::WxNotifyStatus empty =
+        core::WxNotifyStatus::parse(QVariantMap{{QStringLiteral("data"), QVariantMap{}}});
+    QVERIFY(!empty.hasStatus);
+}
+
+void ProtocolPayloadTest::parsesUpdateInfo()
+{
+    const QVariantMap payload{
+        {QStringLiteral("status"), 1},
+        {QStringLiteral("verInfo"),
+         QVariantMap{{QStringLiteral("version"), QStringLiteral("6.12.2")},
+                     {QStringLiteral("downloadUrl"), QStringLiteral("https://example.com/update.7z")},
+                     {QStringLiteral("sha256"), QStringLiteral("abc123")},
+                     {QStringLiteral("changeLog"), QStringLiteral("fixes")}}}
+    };
+    const core::UpdateInfo info = core::UpdateInfo::parse(payload);
+    QVERIFY(info.hasUpdate());
+    QVERIFY(!info.hasError());
+    QCOMPARE(info.version, QStringLiteral("6.12.2"));
+    QCOMPARE(info.downloadUrl, QStringLiteral("https://example.com/update.7z"));
+    QCOMPARE(info.sha256, QStringLiteral("abc123"));
+    QCOMPARE(info.changeLog, QStringLiteral("fixes"));
+
+    const core::UpdateInfo failed =
+        core::UpdateInfo::parse(QVariantMap{{QStringLiteral("status"), 2},
+                                             {QStringLiteral("msg"), QStringLiteral("boom")}});
+    QVERIFY(failed.hasError());
+    QCOMPARE(failed.errorText, QStringLiteral("boom"));
+
+    const core::UpdateInfo upToDate =
+        core::UpdateInfo::parse(QVariantMap{{QStringLiteral("status"), 0}});
+    QVERIFY(!upToDate.hasUpdate());
+    QVERIFY(!upToDate.hasError());
+}
+
+QTEST_APPLESS_MAIN(ProtocolPayloadTest)
+
+#include "tst_protocol.moc"
