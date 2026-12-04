@@ -4,7 +4,6 @@
 #include "core/domain/literals.h"
 #include "core/domain/train_description.h"
 #include "core/protocol/request_params.h"
-#include "core/session/sessiondata.h"
 #include "net/common/endpoints.h"
 #include "net/transport/httptransport.h"
 
@@ -66,13 +65,12 @@ bool OrderFlowController::checkOrderInfo()
 {
     QUrl url(QStringLiteral(CHECKORDERINFO));
     ReqParam param;
-    SessionData *sd = &this->sessionData;
     param.put(_("cancel_flag"), _("2"));
     param.put(_("bed_level_order_num"), _("000000000000000000000000000000"));
     param.put(_("passengerTicketStr"), core::Encoded(orderDraft().passengerTicketInfo));
     param.put(_("oldPassengerStr"), core::Encoded(orderDraft().oldPassengerTicketInfo));
     param.put(_("tour_flag"), _("dc"));
-    param.put(_("whatsSelect"), sd->whatsSelect(true, config()->grabSetting) ? "1" : "0");
+    param.put(_("whatsSelect"), orderCommand().whatsSelect() ? "1" : "0");
     param.put(_("sessionId"), QLatin1String(""));
     param.put(_("sig"), QLatin1String(""));
     param.put(_("scene"), _("nc_login"));
@@ -221,7 +219,6 @@ bool OrderFlowController::confirmSingle()
 {
     QUrl url(QStringLiteral(CONFIRMSINGLE));
     ReqParam param;
-    SessionData *sd = &this->sessionData;
 
     param.put(_("passengerTicketStr"), core::Encoded(orderDraft().passengerTicketInfo));
     param.put(_("oldPassengerStr"), core::Encoded(orderDraft().oldPassengerTicketInfo));
@@ -236,7 +233,7 @@ bool OrderFlowController::confirmSingle()
     param.put(_("seatDetailType"), getCommitBedStr());
     param.put(_("is_jy"), _("N"));
     param.put(_("is_cj"), _("N"));
-    param.put(_("whatsSelect"), sd->whatsSelect(true, config()->grabSetting) ? _("1") : _("0"));
+    param.put(_("whatsSelect"), orderCommand().whatsSelect() ? _("1") : _("0"));
     param.put(_("roomType"), _("00"));
     param.put(_("dwAll"), _("N"));
     param.put(_("_json_att"), QLatin1String(""));
@@ -252,7 +249,6 @@ bool OrderFlowController::confirmSingleForQueue()
 {
     QUrl url(QStringLiteral(CONFIRMSINGLEFORQUEUE));
     ReqParam param;
-    SessionData *sd = &this->sessionData;
 
     param.put(_("passengerTicketStr"), core::Encoded(orderDraft().passengerTicketInfo));
     param.put(_("oldPassengerStr"), core::Encoded(orderDraft().oldPassengerTicketInfo));
@@ -268,7 +264,7 @@ bool OrderFlowController::confirmSingleForQueue()
     param.put(_("is_jy"), _("N"));
     param.put(_("is_cj"), _("Y"));
     param.put(_("encryptedData"), QLatin1String(""));
-    param.put(_("whatsSelect"), sd->whatsSelect(true, config()->grabSetting) ? _("1") : _("0"));
+    param.put(_("whatsSelect"), orderCommand().whatsSelect() ? _("1") : _("0"));
     param.put(_("roomType"), _("00"));
     param.put(_("dwAll"), _("N"));
     param.put(_("_json_att"), QLatin1String(""));

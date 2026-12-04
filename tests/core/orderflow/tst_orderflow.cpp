@@ -36,6 +36,7 @@ private slots:
     void diffDateReplyTreatsEmptyResultAsNoTrains();
     void submitCommandFrozenWhenIdle();
     void submitCommandDroppedWhenBusy();
+    void whatsSelectFollowsRoundSelection();
     void secondBeginWhileCheckingUserIsRejected();
     void flowContextClearsSubmitCommand();
     void flowEpochsAreIndependent();
@@ -520,6 +521,22 @@ void OrderFlowTest::submitCommandDroppedWhenBusy()
     const auto command = core::orderflow::freezeSubmitCommand(
         []() { return true; }, draft, QChar(), QString(), 0, 0, 0);
     QVERIFY(!command.has_value());
+}
+
+// whatsSelect（12306 的「本轮选了乘车人」标记）必须反映本轮真实选择。
+//
+// 以前这个值读 GrabTicketSetting 里两个从不写入的死字段，于是"账号里有
+// 受让人"时恒为 false，下单参数与真实选择无关。现在由本轮冻结的命令回答：
+// 提交串里有乘车人才算选了乘车人；命令被冻结后也不会被下一份回包改掉。
+void OrderFlowTest::whatsSelectFollowsRoundSelection()
+{
+    core::orderflow::SubmitCommand empty;
+    QVERIFY(!empty.whatsSelect());
+
+    core::orderflow::SubmitCommand command;
+    command.draft.submitSeatType.append(qMakePair(QStringLiteral("张三"), QChar('O')));
+    command.draft.submitSeatType.append(qMakePair(QStringLiteral("李四"), QChar('O')));
+    QVERIFY(command.whatsSelect());
 }
 
 // 复现失效场景的根因：CheckingUser 没有 Begin 边，第二次提交会被状态机拒绝。

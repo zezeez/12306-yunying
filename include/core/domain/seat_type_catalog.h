@@ -5,6 +5,7 @@
 #include <QList>
 #include <QPair>
 #include <QString>
+#include <QStringList>
 #include <QVector>
 
 #include <optional>
@@ -28,6 +29,12 @@ namespace core {
 // 「高级软卧」的提交码在 analysis 里是 '6'、在 seat_codes.h 里却是 'A'（高级动卧）。
 // 现在只有这一张表，其余映射都由它派生。
 //
+// 三个次序也在这张表里，因为它们同样是"关于席别的事实"：
+//   * displayRank 表格里占一列的席别按它排序（< 0 表示不单独占列）；
+//   * selectRank  席别选择对话框里的次序（< 0 表示不列入选择）——
+//     这个次序就是提交优先级，改动它等于改提交策略；
+//   * priceRank   价格由低到高的次序（< 0 表示不参与价格排序，如「其他」）。
+//
 // 注意 bucket 是领域档位，不是表格列号：core 不知道表格怎么排，
 // 表格列由 app/views/traintablecolumn.h 把 bucket 翻译成列。
 struct SeatTypeInfo
@@ -39,6 +46,8 @@ struct SeatTypeInfo
     QChar priceCode;  // 票价格里出现的字母；0 表示票价格里不会出现
     core::PriceBucket bucket;
     int displayRank;  // 表格里占一列的席别按它排序；< 0 表示不单独占列
+    int selectRank;   // 选择对话框里的次序；< 0 表示不列入选择
+    int priceRank;    // 价格由低到高的次序；< 0 表示不参与价格排序
 };
 
 class SeatTypeCatalog
@@ -75,6 +84,27 @@ public:
     // 表格里实际占列的席别（按 displayRank 排序），元素为 (档位, 字段)。
     // 与旧的 train_row 内建表逐项一致：特等座/商务座同档，动卧不单独占列。
     static const QVector<QPair<core::PriceBucket, TrainInfoEnum>> &displayBuckets();
+
+    // 席别选择对话框里的名单（按 selectRank 排序）。
+    //
+    // 以前这个名单硬编码在 app/views/dialogs/seattypedialog.cpp 里，与本表
+    // 各写一份：它漏了「软座」——软座在表格和算法里都支持，用户却在界面上
+    // 勾不到。名单必须从这张表派生，否则漂移会再次发生。
+    static QStringList selectableSeatNames();
+
+    // 登记了显示名的席别字段（余票矩阵要读的列），按字段顺序返回。
+    //
+    // 注意 EYBNUM 不在其中：那一列在车次信息表里没有界面/协议含义，历史实现
+    // 也一直没有读它，余票矩阵的该列保持 0。改动这里会改变候补判定
+    // （0 = 售罄可候补，-1 = 未知不可候补）。
+    static QVector<int> namedFields();
+
+    // 价格由低到高 / 由高到低的余票矩阵列号。
+    //
+    // 价格顺序过去在 analysis.cpp 里抄了三份（两份便宜优先、一份贵优先），
+    // 其中贵优先那份恰好是便宜优先的逆序。三份都从这里的 priceRank 派生。
+    static QVector<int> priceOrderIndexes();
+    static QVector<int> expensiveOrderIndexes();
 };
 
 }  // namespace core

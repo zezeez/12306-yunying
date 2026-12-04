@@ -3,6 +3,7 @@
 #include "core/config/config_store.h"
 #include "core/domain/literals.h"
 #include "core/config/appconfig.h"
+#include "core/domain/seat_type_catalog.h"
 #include "core/session/sessiondata.h"
 #include "app/state/selectionmodel.h"
 #include <QWidget>
@@ -38,22 +39,12 @@ void SeatTypeDialog::setUp()
     dListWidget->setLeftTitle(tr("未选中席别："));
     dListWidget->setRightTitle(tr("已选中席别："));
 
-    QList<QString> seatTypeList = {
-        QStringLiteral("优选一等座"),
-        QStringLiteral("一等座"),
-        QStringLiteral("二等座"),
-        QStringLiteral("商务座"),
-        QStringLiteral("特等座"),
-        QStringLiteral("高级软卧"),
-        QStringLiteral("软卧"),
-        QStringLiteral("动卧"),
-        QStringLiteral("硬卧"),
-        QStringLiteral("硬座"),
-        QStringLiteral("无座"),
-        QStringLiteral("其他"),
-    };
+    // 席别名单来自 core::SeatTypeCatalog（唯一事实表），不再在界面里另抄一份。
+    // 以前这里硬编码 12 项，漏掉了「软座」：软座在表格和算法里都支持，
+    // 用户却在界面上勾不到——两份名单漂移已经发生过一次。
+    const QStringList seatTypeList = core::SeatTypeCatalog::selectableSeatNames();
 
-    for (auto &seatType : seatTypeList) {
+    for (const QString &seatType : seatTypeList) {
         dListWidget->addLeftItem(seatType, Qt::MatchExactly);
     }
     dListWidget->setLeftCurrentRow(0);

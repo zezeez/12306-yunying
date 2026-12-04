@@ -4,11 +4,15 @@
 #include <QString>
 #include <QVector>
 
-#include "core/domain/passenger.h"
-
 // 抢票策略：席别优先级、车次优先级、候补策略与轮询节奏。
 //
 // 全部是"用户想要什么"，与界面状态无关，也与协议无关。
+//
+// 这里只放**配置**。运行时才会产生的"本轮选了谁、选了哪个席别"不属于配置：
+// 它随每一轮订单/候补变化，由各自的上下文冻结（见 core/orderflow/flow_context.h）。
+// 以前这里挂着 selectedPassenger / selectedDjPassenger / seatTypeCode 三个字段，
+// 全仓从来没人写它们，whatsSelect() 却照着读——于是"账号里有受让人"时
+// 判断恒为 false，下单参数不反映真实选择。
 
 // 刷票的「轮询节奏」策略，与「按时刻触发」的 grab_fixed_time 完全无关。
 // 数值即落盘格式，不能重排：4 是历史值 EFIXEDTIME（旧名字同时被误读成
@@ -70,9 +74,6 @@ struct CandidateSetting {
 };
 
 struct GrabTicketSetting {
-    QVector<PassengerInfo> selectedPassenger;  //  选中的旅客信息
-    QVector<PassengerInfo> selectedDjPassenger;  // 选中的受让人旅客信息
-    QVector<QChar> seatTypeCode;
     struct SeatTypePrioSetting seatTypePrio;
     struct TrainPrioSetting trainPrio;
     struct TicketSetting ticketSetting;

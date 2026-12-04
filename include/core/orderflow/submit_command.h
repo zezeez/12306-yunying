@@ -21,6 +21,17 @@ struct SubmitCommand {
     int bedLow = 0;
     int bedMiddle = 0;
     int bedHigh = 0;
+
+    // 本轮是否"选了乘车人"——12306 下单请求里的 whatsSelect 参数。
+    //
+    // 这个值以前来自 GrabTicketSetting 里的 selectedPassenger /
+    // selectedDjPassenger 两个死字段：它们全仓从来没人写，whatsSelect() 却
+    // 照着读，于是"账号里有受让人"时判断恒为 false，下单参数不反映真实选择。
+    //
+    // 现在由本轮冻结的命令自己回答：提交串里有乘车人，才算选了乘车人。
+    // 命令是界面投递、网络线程一次冻结的，所以这个值和本轮其余事实同源，
+    // 不会被下一份查询回包改掉。
+    bool whatsSelect() const { return !draft.submitSeatType.isEmpty(); }
 };
 
 // 一轮下单的服务端运行期凭据。由 initDc 回包产生，后续 checkOrderInfo /

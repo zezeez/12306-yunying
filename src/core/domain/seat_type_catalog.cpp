@@ -7,44 +7,72 @@ namespace core {
 namespace {
 
 // 唯一的事实表。顺序无关（查询都走查找），但请保持字段分组可读。
+//
+// 末尾三列是三种次序（表格列序、选择对话框次序、价格次序）：
+//   * displayRank —— 表格里占一列的席别按它排序；
+//   * selectRank  —— 选择对话框里的次序，也就是提交优先级；
+//   * priceRank   —— 价格由低到高。
+// 三份名单（席别选择、余票字段、价格顺序）都从这里派生，不再各写一份。
 const QVector<SeatTypeInfo> &table()
 {
     static const QVector<SeatTypeInfo> rows = {
-        // field, key, name, submitCode, priceCode, bucket, displayRank
+        // field, key, name, submitCode, priceCode, bucket, displayRank, selectRank, priceRank
         {ESWZNUM, "business", QStringLiteral("商务座"), QChar('9'), QChar('9'),
-         core::PriceBucket::SpecialSeat, 1},
+         core::PriceBucket::SpecialSeat, 1, 3, 8},
         {ETZNUM, "special", QStringLiteral("特等座"), QChar('P'), QChar('P'),
-         core::PriceBucket::SpecialSeat, 0},
+         core::PriceBucket::SpecialSeat, 0, 4, 7},
         {EGGNUM, "premium_first", QStringLiteral("优选一等座"), QChar('D'), QChar('D'),
-         core::PriceBucket::PremiumFirst, 2},
+         core::PriceBucket::PremiumFirst, 2, 0, 4},
         {EZYNUM, "first", QStringLiteral("一等座"), QChar('M'), QChar('M'),
-         core::PriceBucket::First, 3},
+         core::PriceBucket::First, 3, 1, 3},
         {EZENUM, "second", QStringLiteral("二等座"), QChar('O'), QChar('O'),
-         core::PriceBucket::Second, 4},
+         core::PriceBucket::Second, 4, 2, 2},
         {EGRNUM, "deluxe_soft_sleeper", QStringLiteral("高级软卧"), QChar('6'), QChar('6'),
-         core::PriceBucket::DeluxeSoftSleeper, 5},
+         core::PriceBucket::DeluxeSoftSleeper, 5, 5, 10},
         {ERWNUM, "soft_sleeper", QStringLiteral("软卧"), QChar('4'), QChar('4'),
-         core::PriceBucket::SoftSleeper, 6},
+         core::PriceBucket::SoftSleeper, 6, 6, 9},
         {EYWNUM, "hard_sleeper", QStringLiteral("硬卧"), QChar('3'), QChar('3'),
-         core::PriceBucket::HardSleeper, 7},
+         core::PriceBucket::HardSleeper, 7, 8, 6},
         {ERZNUM, "soft_seat", QStringLiteral("软座"), QChar('2'), QChar('2'),
-         core::PriceBucket::SoftSeat, 8},
+         core::PriceBucket::SoftSeat, 8, 9, 5},
         {EYZNUM, "hard_seat", QStringLiteral("硬座"), QChar('1'), QChar('1'),
-         core::PriceBucket::HardSeat, 9},
+         core::PriceBucket::HardSeat, 9, 10, 1},
         {EWZNUM, "no_seat", QStringLiteral("无座"), QChar('W'), QChar('W'),
-         core::PriceBucket::NoSeat, 10},
+         core::PriceBucket::NoSeat, 10, 11, 0},
         {EQTNUM, "other", QStringLiteral("其他"), QChar('H'), QChar('H'),
-         core::PriceBucket::Other, 11},
+         core::PriceBucket::Other, 11, 12, -1},
         // 动卧没有独立列：票价落在“高级软卧”档，余票也不单独显示，
         // 但提交订单时必须用 'F'，所以它必须留在表里。
         {ESRRBNUM, "sleeper", QStringLiteral("动卧"), QChar('F'), QChar('F'),
-         core::PriceBucket::DeluxeSoftSleeper, -1},
+         core::PriceBucket::DeluxeSoftSleeper, -1, 7, 11},
         // 车次信息表里 EYBNUM 这一列没有任何界面/协议含义，保留占位以免
         // 余票矩阵的列号整体平移。
         {EYBNUM, "reserved_yb", QString(), QChar(0), QChar(0),
-         core::PriceBucket::DeluxeSoftSleeper, -1},
+         core::PriceBucket::DeluxeSoftSleeper, -1, -1, -1},
     };
     return rows;
+}
+
+// 按某一列次序排好的行（次序 < 0 的行不参与）。
+QVector<SeatTypeInfo> rankedBy(int SeatTypeInfo::*rank)
+{
+    QVector<QPair<int, SeatTypeInfo>> ranked;
+    for (const SeatTypeInfo &row : table()) {
+        const int value = row.*rank;
+        if (value >= 0) {
+            ranked.append({value, row});
+        }
+    }
+    std::sort(ranked.begin(), ranked.end(),
+              [](const QPair<int, SeatTypeInfo> &lhs, const QPair<int, SeatTypeInfo> &rhs) {
+                  return lhs.first < rhs.first;
+              });
+    QVector<SeatTypeInfo> result;
+    result.reserve(ranked.size());
+    for (const QPair<int, SeatTypeInfo> &item : ranked) {
+        result.append(item.second);
+    }
+    return result;
 }
 
 }  // namespace
@@ -208,24 +236,62 @@ std::optional<core::PriceBucket> SeatTypeCatalog::bucketOfPriceCode(QChar code)
 const QVector<QPair<core::PriceBucket, TrainInfoEnum>> &SeatTypeCatalog::displayBuckets()
 {
     static const QVector<QPair<core::PriceBucket, TrainInfoEnum>> columns = [] {
-        QVector<QPair<int, SeatTypeInfo>> ranked;
-        for (const SeatTypeInfo &row : table()) {
-            if (row.displayRank >= 0) {
-                ranked.append({row.displayRank, row});
-            }
-        }
-        std::sort(ranked.begin(), ranked.end(),
-                  [](const QPair<int, SeatTypeInfo> &lhs, const QPair<int, SeatTypeInfo> &rhs) {
-                      return lhs.first < rhs.first;
-                  });
         QVector<QPair<core::PriceBucket, TrainInfoEnum>> result;
-        result.reserve(ranked.size());
-        for (const QPair<int, SeatTypeInfo> &item : ranked) {
-            result.append({item.second.bucket, item.second.field});
+        for (const SeatTypeInfo &row : rankedBy(&SeatTypeInfo::displayRank)) {
+            result.append({row.bucket, row.field});
         }
         return result;
     }();
     return columns;
+}
+
+QStringList SeatTypeCatalog::selectableSeatNames()
+{
+    static const QStringList names = [] {
+        QStringList result;
+        for (const SeatTypeInfo &row : rankedBy(&SeatTypeInfo::selectRank)) {
+            result.append(row.name);
+        }
+        return result;
+    }();
+    return names;
+}
+
+QVector<int> SeatTypeCatalog::namedFields()
+{
+    static const QVector<int> fields = [] {
+        QVector<int> result;
+        for (const SeatTypeInfo &row : table()) {
+            if (!row.name.isEmpty()) {
+                result.append(int(row.field));
+            }
+        }
+        return result;
+    }();
+    return fields;
+}
+
+QVector<int> SeatTypeCatalog::priceOrderIndexes()
+{
+    static const QVector<int> indexes = [] {
+        QVector<int> result;
+        for (const SeatTypeInfo &row : rankedBy(&SeatTypeInfo::priceRank)) {
+            result.append(ticketIndex(int(row.field)));
+        }
+        return result;
+    }();
+    return indexes;
+}
+
+QVector<int> SeatTypeCatalog::expensiveOrderIndexes()
+{
+    static const QVector<int> indexes = [] {
+        QVector<int> result = priceOrderIndexes();
+        // 价格高的优先，就是价格低的优先的逆序：两份顺序只从 priceRank 派生。
+        std::reverse(result.begin(), result.end());
+        return result;
+    }();
+    return indexes;
 }
 
 }  // namespace core

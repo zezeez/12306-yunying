@@ -292,6 +292,7 @@ class AnalysisTest : public QObject
 private slots:
     void seatNameMappingMatchesColumnLayout();
     void seatCatalogIsConsistent();
+    void seatCatalogDerivesSelectableNamesAndPriceOrder();
     void emailAddressNormalization();
     void seatSelectionIsIdempotentAndInitIsImplicit();
     void timeInRangeHonoursBothBoundaries();
@@ -390,6 +391,58 @@ void AnalysisTest::seatNameMappingMatchesColumnLayout()
     QVERIFY(!core::SeatTypeCatalog::ticketIndexOfName(QStringLiteral("不存在")).has_value());
     QCOMPARE(core::SeatTypeCatalog::ticketIndexOfName(QStringLiteral("二等座")),
              std::optional<int>(seatColumn(EZENUM)));
+}
+
+// 三份名单（席别选择、余票字段、价格顺序）必须从同一张事实表派生。
+//
+// 以前它们各写一份：选择对话框硬编码 12 项（漏了「软座」，用户在界面上
+// 勾不到），analysis.cpp 自建 13 个余票字段，价格顺序抄了三份（两份便宜
+// 优先 + 一份贵优先）。这里锁住"派生出来的结果就是历史上那份"，任何一份
+// 名单单独改动都会在这里露出来。
+void AnalysisTest::seatCatalogDerivesSelectableNamesAndPriceOrder()
+{
+    // 1) 选择对话框的名单：13 项，「软座」在里面，次序 = 提交优先级。
+    const QStringList selectable = core::SeatTypeCatalog::selectableSeatNames();
+    const QStringList expectedSelect = {
+        QStringLiteral("优选一等座"), QStringLiteral("一等座"),   QStringLiteral("二等座"),
+        QStringLiteral("商务座"),   QStringLiteral("特等座"),   QStringLiteral("高级软卧"),
+        QStringLiteral("软卧"),     QStringLiteral("动卧"),     QStringLiteral("硬卧"),
+        QStringLiteral("软座"),     QStringLiteral("硬座"),     QStringLiteral("无座"),
+        QStringLiteral("其他")};
+    QCOMPARE(selectable, expectedSelect);
+    QVERIFY(selectable.contains(QStringLiteral("软座")));
+
+    // 2) 余票矩阵读的字段：有显示名的席别，13 个；EYBNUM 不在其中。
+    const QVector<int> fields = core::SeatTypeCatalog::namedFields();
+    QCOMPARE(int(fields.size()), 13);
+    QVERIFY(!fields.contains(int(EYBNUM)));
+    QVERIFY(fields.contains(int(ERZNUM)));   // 软座
+    QVERIFY(fields.contains(int(ESRRBNUM))); // 动卧
+
+    // 3) 价格顺序：由低到高 12 项，「其他」不参与。
+    const QVector<int> cheap = core::SeatTypeCatalog::priceOrderIndexes();
+    const QVector<int> expensive = core::SeatTypeCatalog::expensiveOrderIndexes();
+    QCOMPARE(int(cheap.size()), 12);
+    QCOMPARE(int(expensive.size()), 12);
+    const QVector<int> expectedCheap = {
+        seatColumn(EWZNUM),  // 无座
+        seatColumn(EYZNUM),  // 硬座
+        seatColumn(EZENUM),  // 二等座
+        seatColumn(EZYNUM),  // 一等座
+        seatColumn(EGGNUM),  // 优选一等座
+        seatColumn(ERZNUM),  // 软座
+        seatColumn(EYWNUM),  // 硬卧
+        seatColumn(ETZNUM),  // 特等座
+        seatColumn(ESWZNUM), // 商务座
+        seatColumn(ERWNUM),  // 软卧
+        seatColumn(EGRNUM),  // 高级软卧
+        seatColumn(ESRRBNUM) // 动卧
+    };
+    QCOMPARE(cheap, expectedCheap);
+    // 贵优先就是便宜优先的逆序——两份顺序同源，不再各抄一遍。
+    for (int i = 0; i < cheap.size(); ++i) {
+        QCOMPARE(expensive[cheap.size() - 1 - i], cheap[i]);
+    }
 }
 
 // SeatTypeCatalog 是席别映射的唯一事实来源。名字、提交码、票价字母、价格档位、

@@ -36,15 +36,12 @@ constexpr int kTicketColumns = core::SeatTypeCatalog::kTicketColumns;
 
 // 余票矩阵里登记的席别字段。
 //
-// 注意 EYBNUM 不在其中：那一列在车次信息表里没有界面/协议含义，历史实现
-// 也一直没有读它，余票矩阵的该列保持 0。改动这里会改变候补判定
-// （0 = 售罄可候补，-1 = 未知不可候补）。
+// 字段清单来自 core::SeatTypeCatalog（唯一事实表）：有显示名的席别才登记，
+// EYBNUM 那一列在车次信息表里没有界面/协议含义，历史实现也一直没有读它，
+// 余票矩阵的该列保持 0。改动这里会改变候补判定（0 = 售罄可候补，-1 = 未知不可候补）。
 const QVector<int> &seatFields()
 {
-    static const QVector<int> fields = {
-        ESWZNUM, ETZNUM, EGGNUM, EZYNUM, EZENUM, EGRNUM, ERWNUM,
-        ESRRBNUM, EYWNUM, ERZNUM, EYZNUM, EWZNUM, EQTNUM
-    };
+    static const QVector<int> fields = core::SeatTypeCatalog::namedFields();
     return fields;
 }
 
@@ -368,12 +365,6 @@ SeatRule seatRuleOf(const SeatTypePrioSetting &prio)
     return SeatRule::MostExpensiveFirst;
 }
 
-// 价格由低到高 / 由高到低的席别顺序。
-QVector<int> priceOrderedColumns(const QList<QString> &names)
-{
-    return core::SeatTypeCatalog::ticketIndexesOfNames(names);
-}
-
 void appendSeatPick(SeatSelection &selection, QVector<AnalysisEvent> &events, int column,
                     int ticketCount, int taken)
 {
@@ -535,11 +526,8 @@ void selectSeatTypesWith(const SelectionSnapshot &snapshot, const QVector<QVecto
         pickByOrder(matrix, trainIndex, columns, passengerCount, selection, events);
         break;
     case SeatRule::CheapestWhenSufficient: {
-        const QVector<int> cheapFirst = priceOrderedColumns(
-            {QStringLiteral("无座"), QStringLiteral("硬座"), QStringLiteral("二等座"),
-             QStringLiteral("一等座"), QStringLiteral("优选一等座"), QStringLiteral("软座"),
-             QStringLiteral("硬卧"), QStringLiteral("特等座"), QStringLiteral("商务座"),
-             QStringLiteral("软卧"), QStringLiteral("高级软卧"), QStringLiteral("动卧")});
+        // 价格顺序来自 core::SeatTypeCatalog 的 priceRank，不再在这里抄一份。
+        const QVector<int> cheapFirst = core::SeatTypeCatalog::priceOrderIndexes();
         bool hit = false;
         for (int column : cheapFirst) {
             if (!columns.contains(column)) {
@@ -564,20 +552,12 @@ void selectSeatTypesWith(const SelectionSnapshot &snapshot, const QVector<QVecto
         break;
     }
     case SeatRule::CheapestFirst: {
-        const QVector<int> cheapFirst = priceOrderedColumns(
-            {QStringLiteral("无座"), QStringLiteral("硬座"), QStringLiteral("二等座"),
-             QStringLiteral("一等座"), QStringLiteral("优选一等座"), QStringLiteral("软座"),
-             QStringLiteral("硬卧"), QStringLiteral("特等座"), QStringLiteral("商务座"),
-             QStringLiteral("软卧"), QStringLiteral("高级软卧"), QStringLiteral("动卧")});
+        const QVector<int> cheapFirst = core::SeatTypeCatalog::priceOrderIndexes();
         pickByPriceOrder(matrix, trainIndex, columns, cheapFirst, passengerCount, selection, events);
         break;
     }
     case SeatRule::MostExpensiveFirst: {
-        const QVector<int> expensiveFirst = priceOrderedColumns(
-            {QStringLiteral("动卧"), QStringLiteral("高级软卧"), QStringLiteral("软卧"),
-             QStringLiteral("商务座"), QStringLiteral("特等座"), QStringLiteral("硬卧"),
-             QStringLiteral("软座"), QStringLiteral("优选一等座"), QStringLiteral("一等座"),
-             QStringLiteral("二等座"), QStringLiteral("硬座"), QStringLiteral("无座")});
+        const QVector<int> expensiveFirst = core::SeatTypeCatalog::expensiveOrderIndexes();
         pickByPriceOrder(matrix, trainIndex, columns, expensiveFirst, passengerCount, selection,
                          events);
         break;

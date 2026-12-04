@@ -1,7 +1,7 @@
 #ifndef APP_DATA_SESSIONDATA_H
 #define APP_DATA_SESSIONDATA_H
 
-#include "core/domain/grab_setting.h"
+#include "core/domain/passenger.h"
 #include <QByteArray>
 #include <QHash>
 #include <QString>
@@ -15,7 +15,6 @@ public:
 
     void setStationCode(const QByteArray &staName, const QByteArray &staCode);
     PassengerInfo setPassengerInfo(QVariantMap &map);
-    bool whatsSelect(bool onlyNormal, const GrabTicketSetting &grabSetting) const;
 
     QHash<QString, QString> *getStaCode();
     QString getApptk() const;

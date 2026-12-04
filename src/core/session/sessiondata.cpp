@@ -35,17 +35,6 @@ PassengerInfo SessionData::setPassengerInfo(QVariantMap &map)
     return pinfo;
 }
 
-bool SessionData::whatsSelect(bool onlyNormal, const GrabTicketSetting &grabSetting) const
-{
-    if (onlyNormal) {
-        if (djPassenger.isEmpty()) {
-            return true;
-        }
-        return !grabSetting.selectedPassenger.isEmpty();
-    }
-    return !grabSetting.selectedDjPassenger.isEmpty();
-}
-
 QHash<QString, QString> *SessionData::getStaCode()
 {
     return &staCode;
