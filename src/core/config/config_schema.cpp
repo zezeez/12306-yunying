@@ -65,7 +65,7 @@ const QList<ConfigField> &configFields()
         { kSeatTypeSelectedSeatType, ConfigValueType::StringList, QVariant(QStringList()) },
         { kSeatTypeStrictSeatType, ConfigValueType::Bool, QVariant(false) },
         { kSeatTypeSufficientSeatType, ConfigValueType::Bool, QVariant(false) },
-        { kSettingAutoSyncServerTime, ConfigValueType::Bool, QVariant(true) },
+        { kSettingAutoSyncServerTime, ConfigValueType::Bool, QVariant(false) },
         { kSettingDepartureEndHour, ConfigValueType::Int, QVariant(24) },
         { kSettingDepartureStartHour, ConfigValueType::Int, QVariant(0) },
         { kSettingCustomMusic, ConfigValueType::Bool, QVariant(false) },

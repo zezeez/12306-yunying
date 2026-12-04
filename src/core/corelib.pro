@@ -27,6 +27,7 @@ SOURCES += \
     orderflow/flow_strategy.cpp \
     protocol/request_params.cpp \
     protocol/http_reply.cpp \
+    protocol/ntp_protocol.cpp \
     domain/train_description.cpp \
     domain/train_identify_key.cpp \
     domain/station_directory.cpp \
@@ -68,6 +69,7 @@ HEADERS += \
     ../../include/core/domain/train_prefix.h \
     ../../include/core/domain/train_description.h \
     ../../include/core/domain/train_identify_key.h \
+    ../../include/core/domain/clock_skew.h \
     ../../include/core/domain/station_directory.h \
     ../../include/core/domain/literals.h \
     ../../include/core/domain/submit_draft.h \
@@ -75,6 +77,7 @@ HEADERS += \
     ../../include/core/domain/grabselection.h \
     ../../include/core/protocol/request_params.h \
     ../../include/core/protocol/http_reply.h \
+    ../../include/core/protocol/ntp_protocol.h \
     ../../include/core/protocol/sm4key.h \
     ../../include/core/domain/passenger.h \
     ../../include/core/domain/passenger_type.h \

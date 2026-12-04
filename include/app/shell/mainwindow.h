@@ -56,6 +56,7 @@ class UpdateFlow;
 class StopStationFlow;
 class SessionFlow;
 class FlowView;
+class SystemClock;
 }
 
 namespace Ui {
@@ -127,6 +128,8 @@ private:
     LineChartView *delayChart;
 
     Ntp ntp;  // Ntp网络时间同步
+    // 系统时钟写入的唯一入口：偏差上限与审计日志都收在这里，窗口不再直接改钟。
+    app::SystemClock *m_systemClock = nullptr;
 
     // 备注列（预订按钮）的绘制代理：单元格用样式画按钮，不再每行创建一个 QPushButton。
     app::QueryPresenter *m_presenter = nullptr;

@@ -3,4 +3,5 @@ TEMPLATE = subdirs
 CONFIG += ordered
 
 SUBDIRS = core/parser core/orderflow core/description core/requestparams \
-          core/config core/analysis core/sm4 core/update net/net net/endpoints app
+          core/config core/analysis core/sm4 core/update core/clock \
+          net/net net/endpoints app

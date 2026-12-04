@@ -5,6 +5,8 @@
 #if defined(Q_OS_LINUX)
 #include <sys/time.h>
 #include <unistd.h>
+#include <cerrno>
+#include <cstring>
 #elif defined(Q_OS_WIN)
 #include <windows.h>
 #endif
@@ -31,10 +33,8 @@ SysUtil::~SysUtil()
 
 }
 
-int SysUtil::setSysTime(const QDateTime &newTime, core::LogBus *logBus)
+bool SysUtil::setSysTime(const QDateTime &newTime, core::LogBus *logBus)
 {
-    int ret = 0;
-
 #if defined(Q_OS_WIN)
     SYSTEMTIME st;
 
@@ -47,13 +47,13 @@ int SysUtil::setSysTime(const QDateTime &newTime, core::LogBus *logBus)
     st.wMinute = newTime.time().minute();
     st.wSecond = newTime.time().second();
     st.wMilliseconds = newTime.time().msec();
-    ret = SetLocalTime(&st);
-    if (ret == 0) {
+    // SetLocalTime 成功返回非 0。
+    if (SetLocalTime(&st) == 0) {
         qDebug() << "set systime error: " << GetLastError();
-        reportTimeResult(logBus, "更新系统时间失败，可能是没有足够的权限");
-    } else {
-        reportTimeResult(logBus, "更新系统时间成功");
+        reportTimeResult(logBus, _("更新系统时间失败，可能是没有足够的权限"));
+        return false;
     }
+    return true;
 #else
     std::tm time_tm = { };
     time_tm.tm_year = newTime.date().year() - 1900;  // 年份从1900开始
@@ -72,8 +72,8 @@ int SysUtil::setSysTime(const QDateTime &newTime, core::LogBus *logBus)
     ts.tv_sec = now;
     ts.tv_nsec = newTime.time().msec() / 1e6;
 
-    ret = clock_settime(CLOCK_REALTIME, &ts);
-    if (ret < 0) {
+    // clock_settime 成功返回 0。
+    if (clock_settime(CLOCK_REALTIME, &ts) < 0) {
         if (errno == EPERM) {
             reportTimeResult(logBus, _("更新系统时间失败，原因：没有足够的权限"));
         } else if (errno == EINVAL) {
@@ -81,9 +81,8 @@ int SysUtil::setSysTime(const QDateTime &newTime, core::LogBus *logBus)
         } else {
             reportTimeResult(logBus, _("更新系统时间失败，原因：") + strerror(errno));
         }
-    } else {
-        reportTimeResult(logBus, "更新系统时间成功");
+        return false;
     }
+    return true;
 #endif
-    return ret;
 }

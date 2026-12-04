@@ -1,50 +1,26 @@
 #ifndef NTP_H
 #define NTP_H
+
 #include <QDateTime>
 #include <QObject>
+#include <QTimer>
 #include <QUdpSocket>
+
+#include <cstdint>
+
+#include "core/domain/clock_skew.h"
 #include "core/log/log_bus.h"
 
-#define JAN_1970        2208988800UL /* 1970 - 1900 in seconds */
-#define FRAC       4294967296.             /* 2^32 as a double */
-#define TONTPLL(s, ms)  ((quint64)(((s) + JAN_1970) << 32) + (quint64)((ms) / 1e3 * FRAC))
-#define SECFROMNTPLL(n) ((((quint64)(n) >> 32)) - JAN_1970)
-#define MSECFROMNTPLL(n) ((((quint64)(n) & 0xffffffff) * 1000) >> 32)
 #define NTPPORT 123
 
-#pragma pack(push, 1)
-
-struct NtpPacket {
-    // See rfc5905
-    unsigned char mode;
-    /*
-     * +--------+-----------------------------------------------------+
-        | Value  | Meaning                                             |
-        +--------+-----------------------------------------------------+
-        | 0      | unspecified or invalid                              |
-        | 1      | primary server (e.g., equipped with a GPS receiver) |
-        | 2-15   | secondary server (via NTP)                          |
-        | 16     | unsynchronized                                      |
-        | 17-255 | reserved                                            |
-        +--------+-----------------------------------------------------+
-    */
-    quint8 stratum;  // Stratum (stratum): 8-bit integer representing the stratum
-    qint8 poll;  // Poll: 8-bit signed integer representing the maximum interval between successive messages, in log2 seconds.
-    qint8 presicion;  // Precision: 8-bit signed integer representing the precision of the system clock, in log2 seconds.
-    quint32 rootDelay;  // Root Delay (rootdelay): Total round-trip delay to the reference clock, in NTP short format.
-    quint32 rootDisp;  // Root Dispersion (rootdisp): Total dispersion to the reference clock, in NTP short format.
-    quint32 refId;  //  Reference ID (refid): 32-bit code identifying the particular server or reference clock.
-    quint64 refTimestamp;  // Reference Timestamp: Time when the system clock was last set or corrected, in NTP timestamp format.
-    quint64 org;  // Origin Timestamp (org): Time at the client when the request departed for the server, in NTP timestamp format.
-    quint64 rec;  // Receive Timestamp (rec): Time at the server when the request arrived from the client, in NTP timestamp format.
-    quint64 xmt;  // Transmit Timestamp (xmt): Time at the server when the request arrived from the client, in NTP timestamp format.
-    quint32 keyId;  //  Key Identifier (keyid): 32-bit unsigned integer used by the client and server to designate a secret 128-bit MD5 key.
-    quint8 digest[16];  // Message Digest (digest): 128-bit MD5 hash computed over the key followed by the NTP packet header and extensions fields
-                             // (but not the Key Identifier or Message Digest fields).
-};
-
-#pragma pack(pop)
-
+// NTP 客户端。
+//
+// 这里只做"发一个请求、收一个应答、把应答交给上层判定"三件事：
+//   * 报文格式与应答校验都在 core::protocol（可单测）；
+//   * 系统时钟的写入不在这里——只有 app::SystemClock 能写，且写前必过
+//     core::evaluateClockSkew 的偏差上限；
+//   * 用的是 connectToHost 的连接式 UDP：内核只接受来自该对端的包，
+//     攻击者无法把别的地址的应答塞进来。
 class Ntp : public QObject
 {
     Q_OBJECT
@@ -62,15 +38,25 @@ public:
     // 日志进共享通道（core::LogBus），「要设置系统时间」仍由宿主处理。
     void setLogBus(core::LogBus *bus);
 
+    // 本次请求的同步场景：自动（开机触发）还是手动（用户点的）。
+    // 场景决定偏差上限——自动路径的回拨窗口比手动路径小得多。
+    void setSyncMode(core::ClockSyncMode mode) { m_syncMode = mode; }
+
 signals:
-    void timeToSet(const QDateTime &correctTime);
+    // 应答通过校验后发出：服务端时间 + 本次请求的场景。
+    void timeToSet(const QDateTime &correctTime, core::ClockSyncMode mode);
 
 private:
     void postMessage(const QString &message);
 
     core::LogBus *m_logBus = nullptr;
     QString serverV4;
-    quint64 org;
-    QUdpSocket *udp;
+    // 本次请求发出时的发送时刻（NTP 单位）；服务端必须原样回填到 origin。
+    std::int64_t m_requestOriginNtp = 0;
+    // 场景在"发请求那一刻"绑定下来：即使期间用户改了模式，本次应答也按原场景判定。
+    core::ClockSyncMode m_syncMode = core::ClockSyncMode::Automatic;
+    core::ClockSyncMode m_pendingMode = core::ClockSyncMode::Automatic;
+    QUdpSocket *udp = nullptr;
+    QTimer *m_timeout = nullptr;
 };
 #endif // NTP_H

@@ -32,6 +32,7 @@ SOURCES += \
     charts/linechart.cpp \
     shell/appcontroller.cpp \
     services/notificationservice.cpp \
+    services/systemclock.cpp \
     views/widgets/bedwidget.cpp \
     views/delegates/buttondelegate.cpp \
     views/widgets/customlabel.cpp \
@@ -71,6 +72,7 @@ HEADERS += \
     ../../include/app/platform/secret_store.h \
     ../../include/app/shell/appcontroller.h \
     ../../include/app/services/notificationservice.h \
+    ../../include/app/services/systemclock.h \
     ../../include/app/services/iupgradecontroller.h \
     ../../include/app/views/widgets/bedwidget.h \
     ../../include/app/charts/barchart.h \

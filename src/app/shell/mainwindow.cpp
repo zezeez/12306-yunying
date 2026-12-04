@@ -9,6 +9,7 @@
 #include "app/flows/sessionflow.h"
 #include "app/views/flowview.h"
 #include "app/services/upgrademanager.h"
+#include "app/services/systemclock.h"
 #include "app/presentation/grabcontroller.h"
 #include "app/presentation/musiccontroller.h"
 #include "app/views/dialogs/passengerdialog.h"
@@ -17,7 +18,6 @@
 #include "app/views/dialogs/seatdialog.h"
 #include "core/config/config_keys.h"
 #include "core/config/config_store.h"
-#include "app/platform/sysutil.h"
 #include "core/domain/literals.h"
 #include "core/domain/submit_draft.h"
 #include "core/domain/station_directory.h"
@@ -105,9 +105,15 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     QWidget *widget = new QWidget(this);
 
     ntp.setLogBus(m_logBus);
-    connect(&ntp, &Ntp::timeToSet, this, [this](const QDateTime &correctTime) {
-        SysUtil::setSysTime(correctTime, m_logBus);
-    });
+    // 改钟只走 app::SystemClock：偏差上限与审计日志都在那里判定，
+    // 窗口不再收到应答就直接写系统时钟。
+    m_systemClock = new app::SystemClock(m_logBus, this);
+    connect(&ntp, &Ntp::timeToSet, this,
+            [this](const QDateTime &correctTime, core::ClockSyncMode mode) {
+                if (m_systemClock->applyServerTime(correctTime, mode)) {
+                    showStatusBarMessage(tr("系统时间已校准"));
+                }
+            });
 
     // 查询条件行自建控件；条件变化只在面板内部判定，主窗口只负责清空已选车次。
     m_query = new app::QueryPanel(m_config, &m_stationDir, this);
@@ -483,6 +489,8 @@ void MainWindow::createUiComponent()
 void MainWindow::syncTime()
 {
     if ((*m_config).generalSetting.autoSyncServerTime) {
+        // 自动路径：偏差上限更严（回拨窗口只有 5 分钟），且场景在发请求时就定下来。
+        ntp.setSyncMode(core::ClockSyncMode::Automatic);
         ntp.syncTime((*m_config).generalSetting.timeServer);
     }
 }
@@ -495,6 +503,8 @@ void MainWindow::manualSyncTime()
         formatOutput(tr("未配置时间服务器，无法同步时间"));
         return;
     }
+    // 手动路径：用户本人发起，回拨窗口放宽到 1 小时（仍然封顶）。
+    ntp.setSyncMode(core::ClockSyncMode::Manual);
     ntp.syncTime(server);
 }
 
@@ -597,6 +607,10 @@ void MainWindow::restoreQueryConditionUi()
 
 void MainWindow::showStatusBarMessage(const QString &message)
 {
+    // 状态栏面板在构造函数里创建；这里再挡一道，避免调用顺序变化时解引用空指针。
+    if (!m_statusPanel) {
+        return;
+    }
     m_statusPanel->showMessage(message);
 }
 

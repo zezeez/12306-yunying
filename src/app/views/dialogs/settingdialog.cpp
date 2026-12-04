@@ -222,7 +222,7 @@ void SettingDialog::commonSetting(QTabWidget *tab)
         core::ConfigStore &setting = m_settings;
         setting.setValue(core::kSettingAutoSyncServerTime, checked);
     });
-    bool checked = setting.value(core::kSettingAutoSyncServerTime, true).value<bool>();
+    bool checked = setting.value(core::kSettingAutoSyncServerTime, false).value<bool>();
     cb->setChecked(checked);
     QComboBox *timeServerCb = new QComboBox;
     QStringList timeServerList = {
