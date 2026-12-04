@@ -5,7 +5,6 @@
 #include "lib/smtp/include/smtp.h"
 #include <fstream>
 #include <sstream>
-#include <iostream>
 #include <string.h>
 
 
@@ -208,6 +207,18 @@ std::string base64Encode(char const* origSigned, size_t origLength)
     return s;
 }
 
+void SmtpEmail::setDiagnosticSink(std::function<void(const QString &)> sink)
+{
+    m_diagnosticSink = std::move(sink);
+}
+
+void SmtpEmail::reportDiagnostic(const QString &message) const
+{
+    if (m_diagnosticSink) {
+        m_diagnosticSink(message);
+    }
+}
+
 std::string SmtpEmail::getEmailBody()
 {
     //设定邮件的发送者名称、接收者名称、邮件主题，邮件内容。
@@ -263,8 +274,8 @@ std::string SmtpEmail::getEmailBody()
         std::string strContext = getFileContents(item.c_str());
         if(strContext.empty())
         {
-            std::cerr << "请检查传入的文件路径是否正确,此路径文件添加到附件失败，不发送此文件:" << std::endl;
-            std::cerr << item << std::endl;
+            reportDiagnostic(
+                QStringLiteral("附件读取失败，已跳过该附件：%1").arg(QString::fromStdString(item)));
         }
         else
         {
@@ -521,9 +532,15 @@ int SimpleSmtpEmail::sendEmail(const std::string& from, const std::string& passw
                                const std::vector<std::string>& ccList)
 {
     SmtpEmail::sendEmail(from, passwd, vecTo, subject, strMessage, attachment, ccList);
-    if (!host.isEmpty() && port) {
-        connectToHost();
+    // 服务器没配好时必须立刻失败：否则调用方只能干等到超时，
+    // 而且永远不知道是地址还是端口不对。
+    if (host.isEmpty() || port == 0) {
+        sessionFinished = true;
+        emit mailStateNotify(EMAILFAILED, _("SMTP 服务器地址无效"),
+                             _("邮件服务器地址或端口未配置正确，无法发送。"));
+        return 0;
     }
+    connectToHost();
     return 0;
 }
 
@@ -532,6 +549,7 @@ void SimpleSmtpEmail::connectToHost()
     // 明文 SMTP + AUTH PLAIN 等于把授权码交给中间人：关闭 SSL 时直接失败，
     // 而不是“能发就发”。
     if (!ssl) {
+        sessionFinished = true;
         emit mailStateNotify(EMAILFAILED, _("SMTP 未启用 TLS"),
                              _("出于安全考虑，邮件通知必须使用 SSL/TLS 连接（465/587 端口），"
                                "请在设置里勾选“使用 SSL”。"));
@@ -567,9 +585,6 @@ void SimpleSmtpEmail::readyRead()
     QByteArray data = sslSocket->readAll();
     status = smtpProtocolRun(data.toStdString(), error);
 
-    // 只记响应码与长度：整段会话里含 AUTH 的 base64 凭据和正文，
-    // 原来 qDebug() << data 会把凭据写进日志。
-    qDebug() << "smtp: server reply" << data.size() << "bytes, code" << data.left(3);
     if (!status.second.empty()) {
         sslSocket->write(QByteArray::fromStdString(status.second));
     }
@@ -580,6 +595,7 @@ void SimpleSmtpEmail::readyRead()
         if (errIndex > 4) {
             errDetail = data.sliced(4, errIndex - 4);
         }
+        sessionFinished = true;
         emit mailStateNotify(EMAILFAILED, QString::fromStdString(error),
                              _("邮件发送失败，错误详情: %1, 错误描述：%2")
                                  .arg(errDetail, QString::fromStdString(error)));
@@ -587,6 +603,8 @@ void SimpleSmtpEmail::readyRead()
         if (status.first == EEND) {
             bool success = mailSuccess();
             if (success) {
+                // 会话有了结论：之后服务器断开不再被当成失败。
+                sessionFinished = true;
                 emit mailStateNotify(EMAILSUCCESS, "", "");
             }
         }
@@ -595,18 +613,32 @@ void SimpleSmtpEmail::readyRead()
 
 void SimpleSmtpEmail::socketError()
 {
-
+    // 连接失败/中断必须说出来：这里原来是空的，错误被完全吞掉——
+    // 用户只能等到超时，还不知道原因。
+    //
+    // 服务器正常收完信后会断开，那属于"会话结束"，不是失败：
+    // 会话一旦有了结论就不再重复报告。
+    if (sessionFinished) {
+        return;
+    }
+    sessionFinished = true;
+    const QString message = sslSocket->errorString();
+    emit mailStateNotify(EMAILFAILED, message,
+                         _("邮件服务器连接失败：%1").arg(message));
 }
 
 void SimpleSmtpEmail::sslError(const QList<QSslError> &errors)
 {
     // 证书校验失败必须当作发送失败：静默吞掉会让邮件“看似发送成功”。
+    if (sessionFinished) {
+        return;
+    }
+    sessionFinished = true;
     QStringList details;
     for (const QSslError &error : errors) {
         details.append(error.errorString());
     }
     const QString message = details.join(_("；"));
-    qWarning() << "smtp ssl errors:" << message;
     emit mailStateNotify(EMAILFAILED, message,
                          _("邮件服务器证书校验失败：%1").arg(message));
     sslSocket->abort();

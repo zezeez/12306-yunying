@@ -3,12 +3,11 @@
 #include "core/config/appconfig.h"
 #include "core/domain/literals.h"
 #include "core/log/log_bus.h"
+#include "lib/smtp/include/smtp.h"
 #include "net/contracts/iloginservice.h"
 #include "net/contracts/isupportservice.h"
 #include "net/transport/networkexecutor.h"
 
-#include <QJsonDocument>
-#include <QJsonParseError>
 #include <QTimer>
 
 namespace app {
@@ -23,6 +22,31 @@ NotificationService::NotificationService(net::NetworkExecutor *executor,
     , m_config(config)
     , m_log(log)
 {
+    // 一次发送结束（每次发送只结束一次）：结论交给界面层，措辞也在这一层。
+    connect(&m_mailRequests, &MailRequestRegistry::mailFinished, this,
+            [this](quint64, bool success, const QString &error, const QString &errorDetail) {
+                if (success) {
+                    emit mailStatus(_("邮件通知发送成功"));
+                } else {
+                    // error 是给机器看的码（如 SMTP 的 "535"），errorDetail 才是
+                    // 给人看的话（如"登录失败"）。给用户的提示以人话为主，
+                    // 机器码只在有码没话时单独报，或作为补充附在后面。
+                    QString reason;
+                    if (!errorDetail.isEmpty()) {
+                        reason = error.isEmpty()
+                                     ? errorDetail
+                                     : QStringLiteral("%1（错误码：%2）").arg(errorDetail, error);
+                    } else {
+                        reason = error;
+                    }
+                    emit mailStatus(_("邮件通知发送失败，错误详情%1").arg(reason));
+                }
+                if (!errorDetail.isEmpty()) {
+                    // 显式走 this->：成员 log() 与日志总线类型同名，不加限定
+                    // 会被解析成别处的 log，编译期只报 "not captured"。
+                    this->log(errorDetail);
+                }
+            });
 }
 
 NotificationService::~NotificationService() = default;
@@ -59,58 +83,50 @@ void NotificationService::sendTestMail()
                "若您未进行过相关操作可能是别人误填了您的邮箱地址，请忽略本消息"));
 }
 
+SimpleSmtpEmail *NotificationService::createSmtpSession()
+{
+    auto *smtp = new SimpleSmtpEmail(this);
+    // 库的诊断（附件读不到等）接到同一条日志出口：不再只写 stderr。
+    smtp->setDiagnosticSink([this](const QString &message) { log(message); });
+    smtp->setHost(m_config->notifySetting.emailNotify.emailServer);
+    smtp->setPort(m_config->notifySetting.emailNotify.emailPort);
+    smtp->setSsl(m_config->notifySetting.emailNotify.enableSsl);
+    return smtp;
+}
+
 void NotificationService::sendMailWork(const QString &content)
 {
-    if (!m_smtp) {
-        m_smtp = new SimpleSmtpEmail(this);
-        m_smtp->setHost(m_config->notifySetting.emailNotify.emailServer);
-        m_smtp->setPort(m_config->notifySetting.emailNotify.emailPort);
-        m_smtp->setSsl(m_config->notifySetting.emailNotify.enableSsl);
-        connect(m_smtp, &SmtpEmail::mailStateNotify, this,
-                [this](enum MAILSTATE state, QString error, QString errorDetail) {
-                    if (state == EMAILSUCCESS) {
-                        emit mailStatus(_("邮件通知发送成功"));
-                    } else {
-                        emit mailStatus(_("邮件通知发送失败，错误详情%1").arg(error));
-                    }
-                    if (!errorDetail.isEmpty()) {
-                        log(errorDetail);
-                    }
-                    if (m_mailTimer) {
-                        m_mailTimer->stop();
-                        m_mailTimer->deleteLater();
-                        m_mailTimer = nullptr;
-                    }
-                    m_smtp->deleteLater();
-                    m_smtp = nullptr;
-                });
+    // 每次发送一个独立的 SMTP 会话：会话是有状态的协议机，
+    // 两个发送共用一个，等于让第二封走进第一封的半截协议里。
+    SimpleSmtpEmail *smtp = createSmtpSession();
+    if (!smtp) {
+        emit mailStatus(_("邮件通知发送失败，SMTP 会话不可用"));
+        return;
     }
-    if (!m_mailTimer) {
-        m_mailTimer = new QTimer(this);
-        m_mailTimer->setInterval(15 * 1000);
-        connect(m_mailTimer, &QTimer::timeout, this, [this]() {
-            emit mailStatus(_("邮件通知发送失败，请求超时"));
-            if (m_smtp) {
-                m_smtp->disconnect();
-                m_smtp->deleteLater();
-                m_smtp = nullptr;
-            }
-            m_mailTimer->stop();
-            m_mailTimer->deleteLater();
-            m_mailTimer = nullptr;
-        });
-        m_mailTimer->start();
+
+    // 登记这次发送：它有自己的请求号、自己的定时器。
+    const quint64 requestId = m_mailRequests.begin(smtp, app::kMailTimeoutMs);
+    if (requestId == 0) {
+        smtp->deleteLater();
+        emit mailStatus(_("邮件通知发送失败，SMTP 会话不可用"));
+        return;
     }
+
+    // 完成与超时都汇到同一个终止入口：它按请求号找这一次发送，只生效一次。
+    connect(smtp, &SmtpEmail::mailStateNotify, this,
+            [this, requestId](MAILSTATE state, QString error, QString errorDetail) {
+                m_mailRequests.finish(requestId, state == EMAILSUCCESS, error, errorDetail);
+            });
 
     std::vector<std::string> cclist;
     std::vector<std::string> receivers;
     for (const QString &address : m_config->notifySetting.emailNotify.receiverEmailAddress) {
         receivers.push_back(address.toStdString());
     }
-    m_smtp->sendEmail(m_config->notifySetting.emailNotify.senderEmailAddress.toStdString(),
-                      m_config->notifySetting.emailNotify.authCode.toStdString(),
-                      receivers, _("云映状态通知").toStdString(),
-                      content.toStdString(), cclist, cclist);
+    smtp->sendEmail(m_config->notifySetting.emailNotify.senderEmailAddress.toStdString(),
+                    m_config->notifySetting.emailNotify.authCode.toStdString(),
+                    receivers, _("云映状态通知").toStdString(),
+                    content.toStdString(), cclist, cclist);
 }
 
 void NotificationService::sendWxNotify(const QString &message)
@@ -125,18 +141,16 @@ void NotificationService::sendWxNotify(const QString &message)
     });
 }
 
-void NotificationService::onWxNotifyReply(const QVariantMap &data)
+void NotificationService::onWxNotifyReply(const core::WxNotifyReply &reply)
 {
-    QVariantMap body = data[_("data")].toMap();
-    const int errNum = body[_("errno")].toInt();
-    if (errNum != 0) {
-        const QString message = _("消息发送失败：") + body[_("error")].toString();
+    if (reply.errorCode != 0) {
+        const QString message = _("消息发送失败：") + reply.errorText;
         log(message);
         emit wxNotifyStatus(message);
         return;
     }
-    const QString pushId = body[_("pushid")].toString();
-    const QString readKey = body[_("readkey")].toString();
+    const QString pushId = reply.pushId;
+    const QString readKey = reply.readKey;
     QTimer::singleShot(3000, this, [this, pushId, readKey]() {
         m_executor->post([support = m_support, pushId, readKey]() {
             support->queryWxNotifyStatus(pushId, readKey);
@@ -144,34 +158,28 @@ void NotificationService::onWxNotifyReply(const QVariantMap &data)
     });
 }
 
-void NotificationService::onWxNotifyStatus(const QVariantMap &data)
+void NotificationService::onWxNotifyStatus(const core::WxNotifyStatus &status)
 {
-    QVariantMap body = data[_("data")].toMap();
-    const int errNum = body[_("errno")].toInt();
-    if (errNum != 0) {
-        const QString message = _("消息发送失败：") + body[_("error")].toString();
+    if (status.errorCode != 0) {
+        const QString message = _("消息发送失败：") + status.errorText;
         log(message);
         emit wxNotifyStatus(message);
         return;
     }
-    const QByteArray wxStatus = body[_("wxstatus")].toByteArray();
-    if (wxStatus.isEmpty()) {
+    if (!status.hasStatus) {
+        // 服务端没给状态内容：状态未知，不当成失败。
         return;
     }
-    QJsonParseError error;
-    const QJsonDocument doc = QJsonDocument::fromJson(wxStatus, &error);
-    if (error.error != QJsonParseError::NoError || doc.isNull()) {
+    if (!status.statusParsed) {
         const QString message = _("无法获取发送状态：无效数据");
         log(message);
         emit wxNotifyStatus(message);
         return;
     }
-    const QVariantMap wxData = doc.toVariant().toMap();
-    if (wxData[_("errcode")].toInt() != 0) {
-        const QString message = wxData[_("errmsg")].toString();
-        if (!message.isEmpty()) {
-            log(message);
-            emit wxNotifyStatus(message);
+    if (status.statusCode != 0) {
+        if (!status.statusText.isEmpty()) {
+            log(status.statusText);
+            emit wxNotifyStatus(status.statusText);
         } else {
             const QString fallback = _("无法获取发送状态：未知错误");
             log(fallback);

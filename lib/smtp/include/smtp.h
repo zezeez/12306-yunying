@@ -101,6 +101,15 @@ public:
 
     std::string getEmailBody();
     bool mailSuccess();
+    // 诊断回调：宿主（app 层）注入日志出口，库本身不直接写 stderr。
+    //
+    // 附件读不到、编码异常这类事必须让用户看得见——原先只写 std::cerr，
+    // release 下界面日志栏里什么都没有，附件被悄悄丢掉也没人知道。
+    // 回调可为空：没有宿主关心诊断时，消息直接丢弃。
+    void setDiagnosticSink(std::function<void(const QString &)> sink);
+    // 报一条诊断（不改变会话结论）。
+    void reportDiagnostic(const QString &message) const;
+
 Q_SIGNALS:
     void mailStateNotify(enum MAILSTATE, QString error, QString errorDetail);
 
@@ -112,6 +121,8 @@ private:
 #define EXITCODE "221"
     std::map<std::string, std::string> okCode;
     std::map<std::string, std::string> errCode;
+    // 诊断出口：宿主注入的日志回调。
+    std::function<void(const QString &)> m_diagnosticSink;
 };
 
 class SimpleSmtpEmail : public SmtpEmail
@@ -141,5 +152,10 @@ private:
     qint16 port;
     bool ssl;
     QSslSocket *sslSocket;
+    // 会话是否已经有了结论。
+    //
+    // 一次会话只能有一个结论：成功之后服务器断开、失败之后又来一次 TLS 错误，
+    // 都不该再报第二次——否则同一个发送会收到"成功"和"失败"两条互相矛盾的回执。
+    bool sessionFinished = false;
 };
 

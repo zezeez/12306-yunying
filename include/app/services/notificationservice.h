@@ -3,12 +3,12 @@
 
 #include <QObject>
 #include <QString>
-#include <QVariantMap>
 
-#include "lib/smtp/include/smtp.h"
+#include "app/services/mailrequestregistry.h"
+#include "core/protocol/wxnotify.h"
 
 class ConfigData;
-class QTimer;
+class SimpleSmtpEmail;
 namespace core { class LogBus; }
 namespace net { class NetworkExecutor; }
 class ISupportService;
@@ -32,12 +32,20 @@ public slots:
     void sendMail(const QString &content);
     void sendTestMail();
     void sendWxNotify(const QString &message);
-    void onWxNotifyReply(const QVariantMap &data);
-    void onWxNotifyStatus(const QVariantMap &data);
+    // 微信通知的回执与状态：载荷已经是 core 里的值类型，本层不再解协议 JSON。
+    void onWxNotifyReply(const core::WxNotifyReply &reply);
+    void onWxNotifyStatus(const core::WxNotifyStatus &status);
 
 signals:
     void mailStatus(const QString &message);
     void wxNotifyStatus(const QString &message);
+
+protected:
+    // 创建一个独立的 SMTP 会话。
+    //
+    // 每次发送一个自己的会话：会话是有状态的协议机，两个发送共用一个，
+    // 等于让第二封走进第一封的半截协议里。测试用它换掉真实的会话。
+    virtual SimpleSmtpEmail *createSmtpSession();
 
 private:
     void sendMailWork(const QString &content);
@@ -48,8 +56,8 @@ private:
     ConfigData *m_config = nullptr;
     core::LogBus *m_log = nullptr;
 
-    SimpleSmtpEmail *m_smtp = nullptr;
-    QTimer *m_mailTimer = nullptr;
+    // 在途的邮件发送：每次发送一件独立的事，完成与超时各走同一条终止路径。
+    app::MailRequestRegistry m_mailRequests;
 };
 
 } // namespace app
