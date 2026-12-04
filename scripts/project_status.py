@@ -105,6 +105,22 @@ def git_revision(root: Path) -> str:
         return "未知"
 
 
+# 「生成时的提交」这一行是溯源信息，不是代码现状。
+#
+# 它必须参与比对吗？不能——否则会死锁：清单里记着生成时的 HEAD，
+# 把这份清单提交进去又改变了 HEAD，下一次校验必然判定"过期"，
+# 于是永远提交不了一份能让门禁通过的清单。
+#
+# 代码现状（套件数、门禁数、被盯住文件的行数、契约声明数）才是
+# 门禁要守的东西；提交号只是"这份清单是什么时候生成的"。
+REVISION_LINE = re.compile(r"^生成时的提交：.*$", re.MULTILINE)
+
+
+def comparable(text: str) -> str:
+    """比对用的正文：去掉溯源行。"""
+    return REVISION_LINE.sub("", text)
+
+
 def build_status(root: Path) -> str:
     suites = list_test_suites(root)
     lines: list[str] = []
@@ -118,7 +134,6 @@ def build_status(root: Path) -> str:
     lines.append("")
     lines.append(f"生成时的提交：`{git_revision(root)}`")
     lines.append("")
-
     lines.append("## 测试")
     lines.append("")
     lines.append(f"- 测试套件数：**{len(suites)}**")
@@ -174,7 +189,7 @@ def main() -> int:
             print(f"缺少 {target}：请运行 python scripts/project_status.py --write")
             return 1
         current = target.read_text(encoding="utf-8")
-        if current != content:
+        if comparable(current) != comparable(content):
             print(f"{target} 与代码现状不符：")
             print("请运行 python scripts/project_status.py --write 更新它。")
             return 1
