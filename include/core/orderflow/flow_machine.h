@@ -68,9 +68,12 @@ public:
     // 边上的动作：进入目标状态前执行，通过 context 读写本次流程的数据；
     // 返回 false 表示这一步失败，状态机改走失败边。
     using Action = std::function<bool(Context &)>;
-    // 进入终态（Failed/Cancelled）时调用一次，用来统一清理计时器、上下文与统计。
-    // 已经处在终态时再来的 Failed 事件不会重复触发。
-    using TerminalHandler = std::function<void(State)>;
+    // 进入终态（Failed/Cancelled）时调用一次，用来统一清理计时器、上下文与统计，
+    // 并把「为什么失败」一起交出去。已经处在终态时再来的 Failed 事件不会重复触发。
+    //
+    // 失败类别取自上下文：失败判定处写进去，终态钩子读走。钩子因此是失败事实
+    // 的唯一出口——回包解析函数只返回事件，不再各自 emit 失败信号。
+    using TerminalHandler = std::function<void(State, core::FailureCategory)>;
 
     explicit FlowMachine(FlowPolicy<State, Event> policy)
         : m_policy(std::move(policy))
@@ -229,16 +232,16 @@ private:
                     return DispatchResult::ActionFailedNoTerminalEdge;
                 }
                 m_currentState = failed;
-                notifyTerminal(from, failed);
+                notifyTerminal(from, failed, context);
                 return DispatchResult::ActionFailedTerminated;
             }
         }
         m_currentState = to;
-        notifyTerminal(from, to);
+        notifyTerminal(from, to, context);
         return DispatchResult::Accepted;
     }
 
-    void notifyTerminal(State from, State to)
+    void notifyTerminal(State from, State to, Context &context)
     {
         if (to != m_policy.failedState && to != m_policy.cancelledState) {
             return;
@@ -249,7 +252,12 @@ private:
             return;
         }
         if (m_terminalHandler) {
-            m_terminalHandler(to);
+            // 失败类别由失败判定处写进上下文：钩子读走它，失败的事实只有这一个出口。
+            // 取消不是失败：终态事实里不带类别，界面不会把用户主动停止当成失败。
+            const core::FailureCategory category =
+                (to == m_policy.cancelledState) ? core::FailureCategory::None
+                                                 : context.failureCategory;
+            m_terminalHandler(to, category);
         }
     }
 

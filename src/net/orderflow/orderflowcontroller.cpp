@@ -42,7 +42,9 @@ void OrderFlowController::configureMachine()
     // 失败/取消清理挂在这里：进入终态时状态机调用一次，
     // 各 reply 处理函数只负责返回 Failed 事件。
     m_flow.setTerminalHandler(
-        [this](core::orderflow::OrderFlowState state) { onTerminal(state); });
+        [this](core::orderflow::OrderFlowState state, core::FailureCategory category) {
+            onTerminal(state, category);
+        });
 
     // 状态机自己决定下一步；这里只给已有的边挂动作，动作只报告这一步成功或失败。
     // 注册时同时写出触发事件：同一个目标状态可能由不同事件到达（Idle 的 Begin 与
@@ -124,6 +126,7 @@ void OrderFlowController::cancel()
     if (!m_flow.isActive()) {
         return;
     }
+    // 取消不是失败：状态机在终态钩子里把类别按「取消」处理，这里不用再清一遍。
     applyEvent(core::orderflow::OrderEvent::Cancelled);
 }
 
@@ -134,6 +137,8 @@ void OrderFlowController::failIfActive()
     if (!m_flow.isActive()) {
         return;
     }
+    // 这条路径的来源是登录态失效，失败原因写清楚，界面拿到的终态事实才有用。
+    recordFailure(m_context, core::FailureCategory::SessionExpired, _("登录态失效"));
     applyEvent(core::orderflow::OrderEvent::Failed);
 }
 
@@ -224,15 +229,32 @@ std::function<void(QNetworkReply *)> OrderFlowController::reply(
     return m_strategy.wrapReply<QNetworkReply>(std::move(handler));
 }
 
-void OrderFlowController::onTerminal(core::orderflow::OrderFlowState state)
+void OrderFlowController::onTerminal(core::orderflow::OrderFlowState state,
+                                     core::FailureCategory category)
 {
     m_strategy.stopPollTimer();
     m_strategy.stopRetry();
     // 用户主动取消不是失败，只清理不计数。
-    if (state == core::orderflow::OrderFlowFailed) {
+    const bool failed = (state == core::orderflow::OrderFlowFailed);
+    if (failed) {
         netStatInc(ESUBMITFAILED);
     }
     http().resetRefererUrl();
+
+    // 终态事实只在这里产生一次：解析函数只返回事件，不再各自 emit 失败。
+    // 以前失败信号散落在各个回包解析里，其中两处甚至发生在「决定要不要
+    // 重试」之前——界面先收到失败，流程却还在跑。
+    core::orderflow::FlowTermination termination;
+    termination.kind = core::orderflow::FlowKind::Order;
+    termination.outcome = failed ? core::orderflow::FlowOutcome::Failed
+                                 : core::orderflow::FlowOutcome::Cancelled;
+    termination.category = failed ? category : core::FailureCategory::None;
+    termination.detail = failed ? m_context.failureDetail : QString();
+    if (failed && termination.detail.isEmpty()) {
+        termination.detail = _("购票失败");
+    }
+    emit flowTerminated(termination);
+
     // 轮次内状态随终态销毁：下一轮读到的是一份全新的空暂存。
     endRound();
 }

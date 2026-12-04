@@ -58,6 +58,14 @@ protected:
                                             core::FailureCategory category,
                                             const QString &message);
 
+    // 记录本轮失败的事实：类别 + 给用户看的短说明。
+    //
+    // 失败事实只有终态钩子这一个出口，解析函数只返回事件；这条记录就是两者
+    // 之间唯一的通道。类别缺省时按 Fatal 处理：说不清原因时，宁可让界面知道
+    // 「这一轮彻底结束了」，也不要让它以为还能重试。
+    static void recordFailure(core::orderflow::FlowContext &context,
+                              core::FailureCategory category, const QString &detail);
+
     // 状态推进的唯一出口：dispatch 的返回值在这里被消费（见 reportDispatchResult），
     // 调用方不需要（也不应该）再各自判断 DispatchResult。
     void reportDispatchResult(const QString &domain, int event, bool isNone,

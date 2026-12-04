@@ -33,9 +33,26 @@ AppController::AppController(ILoginService *login, IQueryService *query,
     connect(m_query, &IQueryService::sessionExpired, this, [this]() {
         m_grab->stopGrab();
     });
-    connect(m_orderFlow, &IOrderFlowService::orderFailed, this, [this](const QString &) {
-        m_grab->stopGrab();
-    });
+    // 终态事实是唯一的失败入口：订单或候补走到失败终态时各发一次，
+    // 失败原因（会话失效/瞬时/业务拒绝/协议错误）由 net 层带出来。
+    // 以前失败信号散落在各个回包解析里，候补侧更是完全没有，
+    // 于是人证核验未通过、排队超过余票、重试预算耗尽这些路径
+    // 都不通知界面，界面继续抓票。
+    connect(m_orderFlow, &IOrderFlowService::flowTerminated, this,
+            [this](const core::orderflow::FlowTermination &termination) {
+                if (termination.outcome != core::orderflow::FlowOutcome::Failed) {
+                    return;
+                }
+                if (termination.kind == core::orderflow::FlowKind::Order) {
+                    m_grab->stopGrab();
+                    return;
+                }
+                // 候补失败：只有「只候补不购票」模式下才停抓票。
+                // 两种模式并存时候补失败后订单流程还要继续，界面只关候补视图。
+                if (m_config->candidateSetting.onlyCandidate) {
+                    m_grab->stopGrab();
+                }
+            });
     connect(m_orderFlow, &IOrderFlowService::orderSucceeded, this, [this](const QString &) {
         m_grab->stopGrab();
         if (m_config->generalSetting.playMusic) {

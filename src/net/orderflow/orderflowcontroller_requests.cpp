@@ -347,18 +347,18 @@ void OrderFlowController::handleWaitTimeout()
         //int errorCode = waitOrderInfo[_("errorCode")].toInt();
         QString msg = state.waitOrderInfo[_("msg")].toString();
         logMessage(_("订票失败! 原因：%1").arg(msg));
-        if (msg.startsWith(_("对不起，由于您取消次数过多，今日将不能继续受理您的订票请求"))) {
-            emit orderFailed(msg);
-        }
         mayFrozenCurrentTrain(_("无法提交订单，把%1加入冻结列表%2秒")
                                   .arg(orderDraft().trainCode)
                                   .arg(config()->grabSetting.frozenSeconds));
+        recordFailure(m_context, core::FailureCategory::BusinessRejected,
+                      msg.isEmpty() ? _("订票失败") : msg);
         applyEvent(core::orderflow::OrderEvent::Failed);
     } else if (state.waitTime == -3) {
         logMessage(_("哎呀,订票失败! 订单已撤销"));
         mayFrozenCurrentTrain(_("无法提交订单，把%1加入冻结列表%2秒")
                                   .arg(orderDraft().trainCode)
                                   .arg(config()->grabSetting.frozenSeconds));
+        recordFailure(m_context, core::FailureCategory::BusinessRejected, _("订单已撤销"));
         applyEvent(core::orderflow::OrderEvent::Failed);
     } else {
         // Redirect to BASEURL PUBLICNAME "view/train_order.html?type=1&random=" + new Date().getTime()

@@ -52,6 +52,7 @@ FlowController::CheckDecision FlowController::classifyCheckFailure(
         return CheckDecision::Defer;
     }
     if (!check.isRetryable()) {
+        recordFailure(context, check.category, check.detail);
         return CheckDecision::Fail;
     }
     if (!retryable) {
@@ -60,12 +61,14 @@ FlowController::CheckDecision FlowController::classifyCheckFailure(
         // Retry 出边决定，不再是调用点传进来的布尔参数。
         logMessage(_("%1步骤[%2]有副作用，瞬时失败后不自动重试，请到12306核对订单状态")
                        .arg(strategy.domain(), stageName));
+        recordFailure(context, check.category, check.detail);
         return CheckDecision::Fail;
     }
     if (!strategy.consumeRetryBudget(context, stageKey)) {
         logMessage(_("%1步骤[%2]瞬时失败已重试 %3 次，停止本轮流程")
                        .arg(strategy.domain(), stageName)
                        .arg(strategy.retryPolicy().maxAttempts));
+        recordFailure(context, check.category, check.detail);
         return CheckDecision::Fail;
     }
     const int attempt = strategy.currentAttempt(context, stageKey);
@@ -96,6 +99,15 @@ core::ReplyResult FlowController::businessReply(const core::ReplyResult &check,
     core::ReplyResult base = check;
     base.kind = core::ReplyKind::BusinessError;
     return base.withCategory(category, message);
+}
+
+void FlowController::recordFailure(core::orderflow::FlowContext &context,
+                                   core::FailureCategory category, const QString &detail)
+{
+    context.failureCategory = (category == core::FailureCategory::None)
+                                  ? core::FailureCategory::Fatal
+                                  : category;
+    context.failureDetail = detail;
 }
 
 // 状态机把「事件没对应转移」和「边上的动作失败」都表达成返回值，但调用点原先

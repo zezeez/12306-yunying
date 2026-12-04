@@ -33,10 +33,9 @@ OrderEvent OrderFlowController::processCheckUserReply(QNetworkReply *reply)
         const QByteArray b = varMap[_("data")].toByteArray();
         if (!b.isEmpty() && QString::fromUtf8(b).contains(_("/otn/login/init"))) {
             logMessage(_("当前登陆状态已失效，需要重新登陆"));
-            emit orderFailed(_("登录态失效"));
             m_login.getLoginConf();
             failure = failure.withCategory(core::FailureCategory::SessionExpired,
-                                           _("服务端返回登录页"));
+                                           _("登录态失效"));
         }
         const auto decision = handleOrderCheck(failure, flowkeys::kRetryCheckUser, _("校验登录状态"));
         return decision.value_or(core::orderflow::OrderEvent::Failed);
@@ -44,17 +43,15 @@ OrderEvent OrderFlowController::processCheckUserReply(QNetworkReply *reply)
 
     QVariantMap data = varMap[QStringLiteral("data")].toMap();
     if (data.isEmpty()) {
-        qDebug() << "data is empty";
+        recordFailure(m_context, core::FailureCategory::Protocol, _("登录校验返回为空"));
         return core::orderflow::OrderEvent::Failed;
     }
     bool flag = data[QStringLiteral("flag")].toBool();
     if (!flag) {
         m_login.getLoginConf();
         logMessage(_("当前登陆状态已失效，需要重新登陆"));
-        emit orderFailed(_("登录态失效"));
-        qDebug() << "flag is false";
         const auto decision = handleOrderCheck(businessReply(replyCheck,
-                           core::FailureCategory::SessionExpired, _("服务端未确认登录态")),
+                           core::FailureCategory::SessionExpired, _("登录态失效")),
                            flowkeys::kRetryCheckUser, _("校验登录状态"));
         return decision.value_or(core::orderflow::OrderEvent::Failed);
     }
@@ -222,7 +219,6 @@ OrderEvent OrderFlowController::processCheckOrderInfoReply(QNetworkReply *reply)
         } else {
             // redirect to BASEURL PUBLICNAME + "view/index.html?random=" + new Date().getTime()
             logMessage(_("当前登陆状态已失效，需要重新登陆"));
-            emit orderFailed(_("登录态失效"));
             m_login.getLoginConf();
         }
         const QString reason = data[QStringLiteral("errMsg")].toString();
@@ -275,7 +271,6 @@ OrderEvent OrderFlowController::processGetQueueCountReply(QNetworkReply *reply)
     bool isRelogin = data[QStringLiteral("isRelogin")].toBool();
     if (isRelogin) {
         logMessage(_("当前登陆状态已失效，需要重新登陆"));
-        emit orderFailed(_("登录态失效"));
         m_login.getLoginConf();
         const auto decision = handleOrderCheck(businessReply(replyCheck,
             core::FailureCategory::SessionExpired, _("登录态失效")),
@@ -365,9 +360,6 @@ OrderEvent OrderFlowController::processConfirmSingleReply(QNetworkReply *reply)
     if (!submitStatus) {
         QString errMsg = data[QStringLiteral("errMsg")].toString();
         logMessage(QStringLiteral("出票失败! 原因：%1").arg(errMsg));
-        if (errMsg.startsWith(_("对不起，由于您取消次数过多，今日将不能继续受理您的订票请求"))) {
-            emit orderFailed(errMsg);
-        }
         mayFrozenCurrentTrain(_("无法提交订单，把%1加入冻结列表%2秒")
                                   .arg(orderDraft().trainCode)
                                   .arg(config()->grabSetting.frozenSeconds));

@@ -30,6 +30,9 @@ private slots:
     void setActionGuardAllowsTerminalReentry();
     void terminalHandlerRunsOncePerFailure();
     void terminalHandlerCoversCancel();
+    void terminalHandlerCarriesFailureCategory();
+    void flowContextClearsFailureFacts();
+    void candidateContextFreezesSelection();
     void diffDateReplyTreatsEmptyResultAsNoTrains();
     void submitCommandFrozenWhenIdle();
     void submitCommandDroppedWhenBusy();
@@ -330,7 +333,9 @@ void OrderFlowTest::dispatchResultDistinguishesRejectionFromActionFailure()
     core::orderflow::OrderFlow flow;
     core::orderflow::OrderContext ctx;
     int terminals = 0;
-    flow.setTerminalHandler([&terminals](core::orderflow::OrderFlowState) { ++terminals; });
+    flow.setTerminalHandler([&terminals](core::orderflow::OrderFlowState, core::FailureCategory) {
+        ++terminals;
+    });
 
     // 没有这条边：状态不动，终态钩子也不跑。
     QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Completed, ctx), core::orderflow::DispatchResult::Rejected);
@@ -355,7 +360,9 @@ void OrderFlowTest::terminalHandlerRunsOncePerFailure()
     core::orderflow::OrderFlow flow;
     core::orderflow::OrderContext ctx;
     QList<core::orderflow::OrderFlowState> terminals;
-    flow.setTerminalHandler([&terminals](core::orderflow::OrderFlowState state) { terminals.append(state); });
+    flow.setTerminalHandler([&terminals](core::orderflow::OrderFlowState state, core::FailureCategory) {
+        terminals.append(state);
+    });
 
     QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Begin, ctx), core::orderflow::DispatchResult::Accepted);
     QCOMPARE(flow.state(), core::orderflow::OrderFlowCheckingUser);
@@ -380,7 +387,9 @@ void OrderFlowTest::terminalHandlerCoversCancel()
     core::orderflow::CandidateContext ctx;
     QList<core::orderflow::CandidateFlowState> terminals;
     flow.setTerminalHandler(
-        [&terminals](core::orderflow::CandidateFlowState state) { terminals.append(state); });
+        [&terminals](core::orderflow::CandidateFlowState state, core::FailureCategory) {
+            terminals.append(state);
+        });
 
     QCOMPARE(flow.dispatch(core::orderflow::CandidateEvent::Begin, ctx), core::orderflow::DispatchResult::Accepted);
     QCOMPARE(flow.dispatch(core::orderflow::CandidateEvent::Cancelled, ctx), core::orderflow::DispatchResult::Accepted);
@@ -395,7 +404,7 @@ void OrderFlowTest::terminalHandlerCoversCancel()
     core::orderflow::OrderFlow order;
     core::orderflow::OrderContext orderCtx;
     QList<core::orderflow::OrderFlowState> orderTerminals;
-    order.setTerminalHandler([&orderTerminals](core::orderflow::OrderFlowState state) {
+    order.setTerminalHandler([&orderTerminals](core::orderflow::OrderFlowState state, core::FailureCategory) {
         orderTerminals.append(state);
     });
     QCOMPARE(order.dispatch(core::orderflow::OrderEvent::Begin, orderCtx), core::orderflow::DispatchResult::Accepted);
@@ -405,6 +414,78 @@ void OrderFlowTest::terminalHandlerCoversCancel()
     QCOMPARE(order.dispatch(core::orderflow::OrderEvent::Completed, orderCtx), core::orderflow::DispatchResult::Accepted);
     QCOMPARE(order.state(), core::orderflow::OrderFlowSucceeded);
     QVERIFY(orderTerminals.isEmpty());
+}
+
+// 终态钩子必须把「为什么失败」一起带出去：失败事实只有这一个出口，
+// 界面据此判断停不停抓票，不再靠解析失败文案。
+void OrderFlowTest::terminalHandlerCarriesFailureCategory()
+{
+    using namespace core::orderflow;
+    OrderFlow flow;
+    OrderContext ctx;
+    QList<core::FailureCategory> categories;
+    flow.setTerminalHandler([&categories](OrderFlowState, core::FailureCategory category) {
+        categories.append(category);
+    });
+
+    ctx.failureCategory = core::FailureCategory::BusinessRejected;
+    ctx.failureDetail = QStringLiteral("排队人数超过余票");
+    QCOMPARE(flow.dispatch(OrderEvent::Begin, ctx), DispatchResult::Accepted);
+    QCOMPARE(flow.dispatch(OrderEvent::Failed, ctx), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), OrderFlowFailed);
+    QCOMPARE(categories.size(), 1);
+    QCOMPARE(categories.first(), core::FailureCategory::BusinessRejected);
+
+    // 取消不是失败：类别必须是 None，界面不会把用户主动停止当成失败。
+    CandidateFlow candidate;
+    CandidateContext candidateCtx;
+    QList<core::FailureCategory> candidateCategories;
+    candidate.setTerminalHandler(
+        [&candidateCategories](CandidateFlowState, core::FailureCategory category) {
+            candidateCategories.append(category);
+        });
+    candidateCtx.failureCategory = core::FailureCategory::Transient;
+    QCOMPARE(candidate.dispatch(CandidateEvent::Begin, candidateCtx), DispatchResult::Accepted);
+    QCOMPARE(candidate.dispatch(CandidateEvent::Cancelled, candidateCtx), DispatchResult::Accepted);
+    QCOMPARE(candidateCategories.size(), 1);
+    QCOMPARE(candidateCategories.first(), core::FailureCategory::None);
+}
+
+// 失败事实属于「上一轮」：clear() 必须一起抹掉，
+// 否则下一轮的终态会把上一轮的失败类别当成自己的原因报出去。
+void OrderFlowTest::flowContextClearsFailureFacts()
+{
+    using namespace core::orderflow;
+    OrderContext ctx;
+    ctx.failureCategory = core::FailureCategory::SessionExpired;
+    ctx.failureDetail = QStringLiteral("登录态失效");
+
+    ctx.clear();
+    QCOMPARE(ctx.failureCategory, core::FailureCategory::None);
+    QVERIFY(ctx.failureDetail.isEmpty());
+}
+
+// 候补的选择快照冻结在上下文里：流程期间只读这一份，
+// 界面再改选择也不影响本轮；结束一轮时整份丢弃。
+void OrderFlowTest::candidateContextFreezesSelection()
+{
+    using namespace core::orderflow;
+    CandidateContext ctx;
+    ctx.selection.passengerNames = QStringList{QStringLiteral("乘客甲")};
+    ctx.selection.candidateSeatTypes = QStringList{QStringLiteral("二等座")};
+    ctx.selection.candidateTrains.insert(core::TrainIdentifyKey(
+        QStringLiteral("G1"), QStringLiteral("北京南"), QStringLiteral("上海虹桥")));
+
+    // clear() 不动选择：它随这一轮候补从头到尾有效。
+    ctx.clear();
+    QCOMPARE(ctx.selection.passengerNames.size(), 1);
+    QCOMPARE(ctx.selection.candidateSeatTypes.size(), 1);
+    QCOMPARE(ctx.selection.candidateTrains.size(), 1);
+
+    ctx.clearCandidate();
+    QVERIFY(ctx.selection.passengerNames.isEmpty());
+    QVERIFY(ctx.selection.candidateSeatTypes.isEmpty());
+    QVERIFY(ctx.selection.candidateTrains.isEmpty());
 }
 
 // 「查询结果 → 提交」命令：空闲时冻结一份快照，之后源文件被改写也影响不到它。
@@ -783,7 +864,9 @@ void OrderFlowTest::machineTemplateBehavesIdenticallyForBothFlows()
     OrderFlow order;
     OrderContext orderCtx;
     int orderTerminals = 0;
-    order.setTerminalHandler([&orderTerminals](OrderFlowState) { ++orderTerminals; });
+    order.setTerminalHandler([&orderTerminals](OrderFlowState, core::FailureCategory) {
+        ++orderTerminals;
+    });
     QVERIFY(order.setAction(OrderFlowIdle, OrderEvent::Begin, OrderFlowCheckingUser,
                             [](OrderContext &) { return false; }));
     QCOMPARE(order.dispatch(OrderEvent::Begin, orderCtx), DispatchResult::ActionFailedTerminated);
@@ -793,7 +876,9 @@ void OrderFlowTest::machineTemplateBehavesIdenticallyForBothFlows()
     CandidateFlow candidate;
     CandidateContext candidateCtx;
     int candidateTerminals = 0;
-    candidate.setTerminalHandler([&candidateTerminals](CandidateFlowState) { ++candidateTerminals; });
+    candidate.setTerminalHandler([&candidateTerminals](CandidateFlowState, core::FailureCategory) {
+        ++candidateTerminals;
+    });
     QVERIFY(candidate.setAction(CandidateFlowIdle, CandidateEvent::Begin, CandidateFlowCheckingFace,
                                 [](CandidateContext &) { return false; }));
     QCOMPARE(candidate.dispatch(CandidateEvent::Begin, candidateCtx), DispatchResult::ActionFailedTerminated);
@@ -867,7 +952,7 @@ void OrderFlowTest::waitingQueueCanReachTerminalState()
     OrderContext ctx;
     OrderFlow flow;
     int terminalCount = 0;
-    flow.setTerminalHandler([&terminalCount](OrderFlowState) { ++terminalCount; });
+    flow.setTerminalHandler([&terminalCount](OrderFlowState, core::FailureCategory) { ++terminalCount; });
 
     QCOMPARE(flow.dispatch(OrderEvent::Begin, ctx), DispatchResult::Accepted);
     for (int step = 0; step < 6; ++step) {

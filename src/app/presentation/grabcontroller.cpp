@@ -43,6 +43,11 @@ GrabController::GrabController(net::NetworkExecutor *executor, ILoginService *lo
     m_fixedTimer->setSingleShot(true);
     connect(m_fixedTimer, &QTimer::timeout, this, [this]() {
         m_fixedTimer->stop();
+        if (m_state != GrabState::Pending) {
+            return;
+        }
+        // 排队到点：进入真正的抓票状态。
+        emit pendingStateChanged(false);
         enterGrabMode();
     });
 
@@ -54,7 +59,10 @@ GrabController::GrabController(net::NetworkExecutor *executor, ILoginService *lo
     m_skipMaintenanceTimer = new QTimer(this);
     m_skipMaintenanceTimer->setSingleShot(true);
     connect(m_skipMaintenanceTimer, &QTimer::timeout, this, [this]() {
-        toggle();
+        // 维护窗口只做维护：停掉这一轮并把避让计时重新挂上。
+        // 旧实现在这里调 toggle()，后台 tick 因此获得了「从停止翻成启动」的
+        // 能力：第一次触发是停止，4 小时后再次触发就变成了启动。
+        stop();
         // 12306 每日 23:30 后维护，避开后按 4 小时重新计时。
         m_skipMaintenanceTimer->setInterval(60 * 60 * 4 * 1000);
         m_skipMaintenanceTimer->start();
@@ -63,18 +71,25 @@ GrabController::GrabController(net::NetworkExecutor *executor, ILoginService *lo
 
 void GrabController::toggle()
 {
-    const UserConfig &uc = (*m_config).getUserConfig();
+    // 界面入口只有一个语义：空闲就开始，否则就是停。
+    // 启动与停止各自幂等，后台回调只调 stop()/start()，不会反向翻转状态。
+    if (m_state == GrabState::Idle) {
+        start();
+    } else {
+        stop();
+    }
+}
 
-    if (m_grabbing) {
-        // 复位只在停止路径里做（stopTicketFlows 先派发 Cancelled，再 resetFlows），
-        // 这里不能提前复位，否则取消事件会被丢掉，终态清理也不会执行。
-        m_grabbing = false;
-        prepareGrabTicket(false);
+void GrabController::start()
+{
+    // 幂等：已经在跑（或已排队）就不再重复触发确认框。
+    if (m_state != GrabState::Idle) {
         return;
     }
     if (m_startConfirmationPending) {
         return;
     }
+    const UserConfig &uc = (*m_config).getUserConfig();
     if (uc.staFromCode.isEmpty()) {
         emit logMessage(_("请先填写出发站！"));
         return;
@@ -111,72 +126,92 @@ void GrabController::toggle()
 
 void GrabController::startAfterConfirmation()
 {
-    const QList<QString> candidateSeats = m_selection->seatTypes();
-    const QSet<core::TrainIdentifyKey> candidateTrains = m_selection->trainSet();
-    m_executor->post([orderFlow = m_orderFlow, candidateSeats, candidateTrains]() {
-        orderFlow->setCandidateSelectionSnapshot(candidateSeats, candidateTrains);
-    });
-    m_grabbing = true;
-    prepareGrabTicket(true);
+    // 定时抢票：先排队，到点再真正开始抓。
+    if (scheduleFixedTime()) {
+        m_state = GrabState::Pending;
+        emit pendingStateChanged(true);
+        return;
+    }
+    enterGrabMode();
+    m_executor->post([login = m_login]() { login->getLoginConf(); });
+}
+
+bool GrabController::scheduleFixedTime()
+{
+    if (!(*m_config).grabSetting.fixedTimeGrab) {
+        return false;
+    }
+    QDateTime now = QDateTime::currentDateTime();
+    QDateTime end(now);
+    QStringList dateList = (*m_config).grabSetting.grabTicketDate.split('-');
+    if (dateList.size() > 1) {
+        end.setDate(QDate(now.date().year(), dateList[0].toInt(), dateList[1].toInt()));
+    }
+    end.setTime(QTime((*m_config).grabSetting.grabTicketHour,
+                      (*m_config).grabSetting.grabTicketMinute,
+                      (*m_config).grabSetting.grabTicketSecond));
+    const qint64 secs = now.secsTo(end);
+    if (secs <= 0) {
+        return false;
+    }
+    m_fixedTimer->start(int(secs * 1000));
+    // 按时刻触发是 fixedTimeGrab 这一件事，不碰 grab_mode：
+    // 用户选的轮询节奏与本次排队时间互不覆盖。
+    emit logMessage(_("定时抢票已排队，触发时间%1；刷票模式保持不变")
+                        .arg(end.toString(_("yyyy-MM-dd hh:mm:ss"))));
+    return true;
+}
+
+void GrabController::stop()
+{
+    // 幂等：空闲时什么都不做。
+    if (m_state == GrabState::Idle) {
+        return;
+    }
+    if (m_state == GrabState::Pending) {
+        // 还没进入抓票：只需要撤掉定时器，不必去停网络流程。
+        m_state = GrabState::Idle;
+        if (m_fixedTimer->isActive()) {
+            m_fixedTimer->stop();
+        }
+        emit pendingStateChanged(false);
+        return;
+    }
+    m_state = GrabState::Idle;
+    exitGrabMode();
 }
 
 void GrabController::stopGrab()
 {
-    if (!m_grabbing) {
-        return;
-    }
-    m_grabbing = false;
-    prepareGrabTicket(false);
+    stop();
 }
 
 void GrabController::startGrab()
 {
-    if (!m_grabbing) {
-        toggle();
-    }
+    start();
 }
 
-void GrabController::prepareGrabTicket(bool status)
+void GrabController::publishSelectionSnapshot()
 {
-    if (status) {
-        if ((*m_config).grabSetting.fixedTimeGrab) {
-            QDateTime now = QDateTime::currentDateTime();
-            QDateTime end(now);
-            QStringList dateList = (*m_config).grabSetting.grabTicketDate.split('-');
-            if (dateList.size() > 1) {
-                end.setDate(QDate(now.date().year(), dateList[0].toInt(), dateList[1].toInt()));
-            }
-            end.setTime(QTime((*m_config).grabSetting.grabTicketHour,
-                              (*m_config).grabSetting.grabTicketMinute,
-                              (*m_config).grabSetting.grabTicketSecond));
-            qint64 secs = now.secsTo(end);
-            if (secs > 0) {
-                m_fixedTimer->start(int(secs * 1000));
-                // 按时刻触发是 fixedTimeGrab 这一件事，不碰 grab_mode：
-                // 用户选的轮询节奏与本次排队时间互不覆盖。
-                emit logMessage(_("定时抢票已排队，触发时间%1；刷票模式保持不变")
-                                    .arg(end.toString(_("yyyy-MM-dd hh:mm:ss"))));
-                emit pendingStateChanged(true);
-                return;
-            }
-        }
-        enterGrabMode();
-        m_executor->post([login = m_login]() { login->getLoginConf(); });
-    } else {
-        if (m_fixedTimer->isActive()) {
-            m_fixedTimer->stop();
-            emit pendingStateChanged(false);
-            return;
-        }
-        exitGrabMode();
-    }
+    // 选择在真正开始抓票这一刻一次性投递：乘车人、席别与车次必须是同一份。
+    // 定时抢票的待触发窗口里用户可能改过选择——那一刻投递出去的必须是
+    // 同一份选择，不会出现「新乘客配旧席别」。
+    const QList<QString> candidateSeats = m_selection->seatTypes();
+    const QSet<core::TrainIdentifyKey> candidateTrains = m_selection->trainSet();
+    const QStringList passengers = m_selection->passengers();
+    m_executor->post([orderFlow = m_orderFlow, candidateSeats, candidateTrains, passengers]() {
+        orderFlow->setCandidateSelectionSnapshot(candidateSeats, candidateTrains);
+        orderFlow->setSelectedPassengerNames(passengers);
+    });
 }
 
 void GrabController::enterGrabMode()
 {
-    m_grabbing = true;
+    m_state = GrabState::Grabbing;
     m_fastIntervalRounds = 0;
     m_fastIntervalFallbackNotified = false;
+
+    publishSelectionSnapshot();
 
     m_queryTimer->setInterval(1000);
     m_queryTimer->start();
@@ -195,7 +230,6 @@ void GrabController::exitGrabMode()
 {
     m_executor->post([orderFlow = m_orderFlow]() { orderFlow->stopTicketFlows(); });
 
-    m_grabbing = false;
     m_queryTimer->stop();
     m_progressTimer->stop();
     m_interval = 0;
@@ -233,7 +267,7 @@ void GrabController::scheduleMaintenanceGuard()
 
 void GrabController::doGrabTicket()
 {
-    if (!m_grabbing) {
+    if (m_state != GrabState::Grabbing) {
         return;
     }
 

@@ -8,6 +8,7 @@
 #include "core/config/configdata.h"
 #include "net/transport/networkexecutor.h"
 
+#include <QDate>
 #include <QTest>
 
 // 这里的每个 flow 都只接了假 service / 假 view：进程里没有 QWidget，
@@ -21,6 +22,7 @@ private slots:
     void sessionLogoutNeedsConfirmationWhileGrabbing();
     void grabWaitsForViewConfirmation();
     void grabStopNeedsNoConfirmation();
+    void grabPendingIsDistinctFromGrabbing();
     void stopStationFlowOnlyEmitsIntent();
     void updateFlowDefersDownloadToConfirmation();
     void updateFlowRejectsBadManifest();
@@ -178,6 +180,63 @@ void FlowTest::grabStopNeedsNoConfirmation()
     QCOMPARE(confirmations, 1);
     QVERIFY(!grab.isGrabbing());
     QCOMPARE(order.stopCalls, 1);
+}
+
+// 定时抢票的排队态必须与「正在抓票」分开：排队时还没开始刷票，
+// 但已经进入抓票流程（界面据此禁用/放开查询条件）。
+//
+// 旧实现用一个 bool 同时表示这两件事，后台维护避让定时器直接调 toggle()，
+// 于是后台 tick 获得了「从停止翻成启动」的能力。
+void FlowTest::grabPendingIsDistinctFromGrabbing()
+{
+    ConfigData config;
+    config.userConfig.staFromCode = QStringLiteral("VNP");
+    config.userConfig.staToName = QStringLiteral("北京南");
+    config.grabSetting.fixedTimeGrab = true;
+    // 触发时间取「今天 23:59:59」：一定在未来（除非正好跑在当天最后一秒）。
+    config.grabSetting.grabTicketDate = QDate::currentDate().toString(QStringLiteral("MM-dd"));
+    config.grabSetting.grabTicketHour = 23;
+    config.grabSetting.grabTicketMinute = 59;
+    config.grabSetting.grabTicketSecond = 59;
+
+    SelectionModel selection;
+    selection.setPassengers(QStringList{QStringLiteral("乘客甲")});
+    selection.setSeatTypes({QStringLiteral("二等座")});
+    const core::TrainIdentifyKey train(QStringLiteral("G1"),
+                                        QStringLiteral("北京南"),
+                                        QStringLiteral("上海虹桥"));
+    selection.setTrains(QList<core::TrainIdentifyKey>{train}, QSet<core::TrainIdentifyKey>{train});
+
+    FakeLoginService login;
+    FakeOrderFlowService order;
+    net::NetworkExecutor executor;
+    app::GrabController grab(&executor, &login, &order, &config, &selection);
+
+    FlowConfirmation answer;
+    connect(&grab, &app::GrabController::confirmationRequested, &grab,
+            [&answer](const QString &, const QString &, FlowPromptStyle,
+                      const FlowConfirmation &onYes) { answer = onYes; });
+
+    grab.toggle();
+    QCOMPARE(grab.state(), app::GrabState::Idle);
+    answer(true);
+
+    QCOMPARE(grab.state(), app::GrabState::Pending);
+    QVERIFY(!grab.isGrabbing());
+    QVERIFY(grab.isPending());
+    QVERIFY(grab.isActive());
+    // 还没开始刷票，不该把选择快照投出去。
+    QCOMPARE(order.snapshotCalls, 0);
+
+    // 幂等：已经在排队，再调 start 不会翻成抓票中。
+    grab.startGrab();
+    QCOMPARE(grab.state(), app::GrabState::Pending);
+
+    // 停止：撤掉排队，回到空闲；不会去停网络流程（还没开始过）。
+    grab.stopGrab();
+    QCOMPARE(grab.state(), app::GrabState::Idle);
+    QVERIFY(!grab.isActive());
+    QCOMPARE(order.stopCalls, 0);
 }
 
 void FlowTest::stopStationFlowOnlyEmitsIntent()

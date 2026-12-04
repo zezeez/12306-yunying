@@ -34,11 +34,12 @@ public:
     bool isActive() const { return m_flow.isActive(); }
 
     // 界面在流程开始前投递的选择快照：乘车人名单与候补席别/车次。
-    // 它是流程的输入而不是某一轮的产物，所以放在控制器上而不是轮次暂存里。
+    // 它是流程的输入而不是某一轮的产物，所以放在控制器上而不是轮次暂存里；
+    // 流程一开始就把这份输入冻结进 CandidateContext，流程期间只读冻结的那份。
     void setPassengerNames(const QStringList &passengerNames);
     void setCandidateSelection(const QList<QString> &candidateSeatTypes,
                                 const QSet<core::TrainIdentifyKey> &candidateTrains);
-    QStringList passengerNames() const { return m_selection.passengerNames; }
+    QStringList passengerNames() const { return m_pendingSelection.passengerNames; }
     // 候选座别：界面拼选择上下文时读这一份，不碰 SessionData。
     const QVector<QChar> &allSeatTypes() const { return m_context.candidateInfo.allSeatType; }
     // 分析过程中发现的新座别：由订单流追加到候选信息，界面只发请求。
@@ -57,6 +58,10 @@ public:
 
 signals:
     void candidateFinished(bool succeeded, const QString &message, bool onlyCandidate);
+    // 终态事实：候补这一条流程进入失败/取消终态时统一发一次。
+    // 以前候补失败完全没有对外通知，人证核验未通过、排队超过余票、
+    // 重试预算耗尽都不告诉界面，界面于是继续抓票。
+    void flowTerminated(const core::orderflow::FlowTermination &termination);
     void mailReady(const QString &content);
     void wxNotifyReady(const QString &content);
 
@@ -81,7 +86,7 @@ private:
     std::function<void(QNetworkReply *)> reply(std::function<void(QNetworkReply *)> handler);
 
     // 终态清理钩子：状态机进入 Failed/Cancelled 时统一调用。
-    void onTerminal(core::orderflow::CandidateFlowState state);
+    void onTerminal(core::orderflow::CandidateFlowState state, core::FailureCategory category);
     void showCandidateWarn(const QString &face_check_code, bool is_show_qrcode);
     void sendCandidateMail();
     bool prepareCandidateSuccess(const QString &reserve_no);
@@ -117,10 +122,11 @@ private:
     core::orderflow::CandidateFlow m_flow;
     // 一轮流程的数据都放在上下文里，动作之间不再用成员传值。
     core::orderflow::CandidateContext m_context;
-    // 本轮候补的暂存：Begin/Resume 时创建，终态时销毁。
+    // 本轮候补的暂存：Begin/Resume 时创建、终态时销毁。
     std::unique_ptr<core::orderflow::CandidateRoundState> m_round;
-    // 界面投递的选择快照（乘车人、候补席别与车次）。
-    GrabSelection m_selection;
+    // 界面投递的选择输入（乘车人、候补席别与车次）：还没开始一轮时的待用值。
+    // Begin/Resume 时它被冻结进 m_context.selection，之后本轮只读冻结的那份。
+    GrabSelection m_pendingSelection;
     // 展示层文案（由 app 注入）：分析层只给事实，措辞在这里拼。
     net::PresentationMessages m_messages;
 };

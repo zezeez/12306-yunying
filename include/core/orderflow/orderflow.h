@@ -4,6 +4,7 @@
 #include "core/orderflow/flow_context.h"
 #include "core/orderflow/flow_machine.h"
 
+#include <QMetaType>
 #include <QString>
 
 namespace core::orderflow {
@@ -35,6 +36,39 @@ enum CandidateFlowState {
     CandidateFlowSucceeded,
     CandidateFlowFailed,
     CandidateFlowCancelled
+};
+
+// 哪一条流程：订单还是候补。两条流程各有一台状态机，但对外只暴露一种
+// 终态事实，界面不需要为两条流程各写一套处理。
+enum class FlowKind {
+    Order,
+    Candidate,
+};
+
+// 终态的两种结果。成功不在这条事实里：成功由 orderSucceeded 与
+// candidateFinished 各自报告（它们还带着成功文案与候补单号）。
+enum class FlowOutcome {
+    Failed,
+    Cancelled,
+};
+
+// 一条流程走到终态时对外发出的事实。
+//
+// 以前失败事实散落在各个回包解析函数里（emit orderFailed），有的甚至
+// 发生在「决定要不要重试」之前：界面会先收到失败、流程却还在重试。
+// 候补侧更是完全没有对外通知——人证核验未通过、排队超过余票、重试
+// 预算耗尽都不告诉界面，界面于是继续抓票，用户看到的是「票没抢到，
+// 程序还在一直刷」。
+//
+// 现在失败只在终态钩子里产生一次：解析函数只返回事件，失败的事实由
+// 状态机的出口统一产出。
+struct FlowTermination {
+    FlowKind kind = FlowKind::Order;
+    FlowOutcome outcome = FlowOutcome::Failed;
+    // 为什么失败：会话失效 / 瞬时 / 业务拒绝 / 协议错误 / 致命。
+    core::FailureCategory category = core::FailureCategory::None;
+    // 给用户看的短说明：不含证件号、token 等敏感内容。
+    QString detail;
 };
 
 // 状态机只接收「这一步的结果」，不接收「下一步是哪个状态」。
@@ -118,5 +152,8 @@ public:
 };
 
 } // namespace core::orderflow
+
+// 终态事实要跨线程从网络线程送到界面线程，需要能投递。
+Q_DECLARE_METATYPE(core::orderflow::FlowTermination)
 
 #endif // CORE_ORDERFLOW_ORDERFLOW_H

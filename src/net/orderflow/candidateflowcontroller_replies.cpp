@@ -50,6 +50,7 @@ CandidateEvent CandidateFlowController::processDiffDateTicketReply(QNetworkReply
         }
     }
     if (!knownDate || date.isEmpty()) {
+        recordFailure(m_context, core::FailureCategory::Protocol, _("候补日期信息缺失"));
         return core::orderflow::CandidateEvent::Failed;
     }
 
@@ -61,10 +62,12 @@ CandidateEvent CandidateFlowController::processDiffDateTicketReply(QNetworkReply
     const core::orderflow::DiffDateVerdict verdict =
         core::orderflow::judgeDiffDateReply(status, !resultList.isEmpty(), !stationMap.isEmpty());
     if (verdict == core::orderflow::DiffDateVerdict::ServerFailed) {
+        recordFailure(m_context, core::FailureCategory::Transient, _("候补跨日期查询失败"));
         return core::orderflow::CandidateEvent::Failed;
     }
     if (verdict == core::orderflow::DiffDateVerdict::Malformed) {
         logMessage(_("候补查询结果缺少车站映射，无法解析"));
+        recordFailure(m_context, core::FailureCategory::Protocol, _("候补查询结果缺少车站映射"));
         return core::orderflow::CandidateEvent::Failed;
     }
 
@@ -101,7 +104,8 @@ CandidateEvent CandidateFlowController::processDiffDateTicketReply(QNetworkReply
 
     if (!allTrain.isEmpty()) {
         core::SelectionContext selection;
-        selection.seatTypes = m_selection.candidateSeatTypes;
+        // 读冻结的那份选择：流程开始之后界面再改也不影响本轮候补。
+        selection.seatTypes = m_context.selection.candidateSeatTypes;
         selection.passengers = QStringList(m_context.candidateInfo.passengers.cbegin(),
                                             m_context.candidateInfo.passengers.cend());
         const AppConfig::ConfigSnapshot cfg = config();
@@ -121,7 +125,8 @@ CandidateEvent CandidateFlowController::processDiffDateTicketReply(QNetworkReply
         snapshot.context = selection;
         snapshot.stationMap = stationMap;
         const core::analysis::CandidateResult candidateResult = core::analysis::analyzeCandidate(
-            snapshot, date, m_selection.candidateSeatTypes, m_selection.candidateTrains);
+            snapshot, date, m_context.selection.candidateSeatTypes,
+            m_context.selection.candidateTrains);
         if (m_messages.candidateMessages) {
             for (const QString &message : m_messages.candidateMessages(candidateResult)) {
                 logMessage(message);
@@ -144,6 +149,7 @@ CandidateEvent CandidateFlowController::processDiffDateTicketReply(QNetworkReply
     }
     if (!foundDate) {
         logMessage(_("候补日期信息不存在"));
+        recordFailure(m_context, core::FailureCategory::Protocol, _("候补日期信息不存在"));
         return core::orderflow::CandidateEvent::Failed;
     }
     return allDatesUpdated ? core::orderflow::CandidateEvent::Succeeded : core::orderflow::CandidateEvent::None;
@@ -219,7 +225,6 @@ CandidateEvent CandidateFlowController::processCheckFaceReply(QNetworkReply *rep
     }
     return core::orderflow::CandidateEvent::None;
 }
-
 void CandidateFlowController::submitCandidateOrderRequestReply(QNetworkReply *reply)
 {
     applyEvent(processSubmitCandidateOrderRequestReply(reply));
@@ -323,6 +328,8 @@ CandidateEvent CandidateFlowController::processPassengerInitApiReply(QNetworkRep
         return core::orderflow::CandidateEvent::Succeeded;
     } else {
         logMessage(_("无可选截止时间，候补流程提前结束！"));
+        recordFailure(m_context, core::FailureCategory::BusinessRejected,
+                      _("无可选截止时间，候补流程提前结束"));
         return core::orderflow::CandidateEvent::Failed;
     }
 }
@@ -428,6 +435,8 @@ CandidateEvent CandidateFlowController::processConfirmHBReply(QNetworkReply *rep
         if (!messages.isEmpty()) {
             logMessage(messages[0]);
         }
+        recordFailure(m_context, core::FailureCategory::BusinessRejected,
+                      messages.isEmpty() ? _("确认候补失败") : messages[0]);
         return core::orderflow::CandidateEvent::Failed;
     }
     QVariantMap data = varMap[QStringLiteral("data")].toMap();
@@ -451,6 +460,8 @@ CandidateEvent CandidateFlowController::processConfirmHBReply(QNetworkReply *rep
             if (!msg.isEmpty()) {
                 logMessage(msg);
             }
+            recordFailure(m_context, core::FailureCategory::BusinessRejected,
+                          msg.isEmpty() ? _("确认候补失败") : msg);
             return core::orderflow::CandidateEvent::Failed;
         }
     } else {
@@ -461,6 +472,8 @@ CandidateEvent CandidateFlowController::processConfirmHBReply(QNetworkReply *rep
                 logMessage(_("系统错误"));
             }
         }
+        recordFailure(m_context, core::FailureCategory::BusinessRejected,
+                      msg.isEmpty() ? _("确认候补失败") : msg);
         return core::orderflow::CandidateEvent::Failed;
     }
     return core::orderflow::CandidateEvent::None;
@@ -511,6 +524,8 @@ CandidateEvent CandidateFlowController::processCandidateQueryQueueReply(QNetwork
                 m_strategy.stopPollTimer();
                 QString reserve_no = data[_("reserve_no")].toString();
                 if (!prepareCandidateSuccess(reserve_no)) {
+                    recordFailure(m_context, core::FailureCategory::Protocol,
+                                  _("候补结果缺少候补单号"));
                     return core::orderflow::CandidateEvent::Failed;
                 }
                 event = core::orderflow::CandidateEvent::Completed;
@@ -533,6 +548,8 @@ CandidateEvent CandidateFlowController::processCandidateQueryQueueReply(QNetwork
             }
         } else {
             logMessage(!msg.isEmpty() ? msg : _("系统错误"));
+            recordFailure(m_context, core::FailureCategory::BusinessRejected,
+                          msg.isEmpty() ? _("查询候补结果失败") : msg);
             return core::orderflow::CandidateEvent::Failed;
         }
     } else {
@@ -540,11 +557,15 @@ CandidateEvent CandidateFlowController::processCandidateQueryQueueReply(QNetwork
             // htmlHref.lineUpPayConfirm
             QString reserve_no = data[_("reserve_no")].toString();
             if (!prepareCandidateSuccess(reserve_no)) {
+                recordFailure(m_context, core::FailureCategory::Protocol,
+                              _("候补结果缺少候补单号"));
                 return core::orderflow::CandidateEvent::Failed;
             }
             event = core::orderflow::CandidateEvent::Completed;
         } else {
             logMessage(!msg.isEmpty() ? msg : _("系统错误"));
+            recordFailure(m_context, core::FailureCategory::BusinessRejected,
+                          msg.isEmpty() ? _("查询候补结果失败") : msg);
             return core::orderflow::CandidateEvent::Failed;
         }
         m_strategy.stopPollTimer();

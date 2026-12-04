@@ -8,6 +8,8 @@
 #include "net/query/queryprotocolstate.h"
 #include "net/transport/httptransport.h"
 
+#include <QMetaType>
+
 using namespace core::orderflow;
 
 OrderFlowService::OrderFlowService(HttpTransport &http, NetMetrics &metrics, core::LogBus &log,
@@ -18,14 +20,19 @@ OrderFlowService::OrderFlowService(HttpTransport &http, NetMetrics &metrics, cor
       m_order(http, metrics, log, session, state, login, query, pay),
       m_candidate(http, metrics, log, session, state, login, query, pay, std::move(messages))
 {
+    // 终态事实要跨线程从网络线程送到界面线程：这个类型得能投递。
+    qRegisterMetaType<core::orderflow::FlowTermination>("core::orderflow::FlowTermination");
     // 事实事件由控制器产生，门面只做转译：界面只认 IOrderFlowService 上的信号，
     // 不认识两个控制器。
     connect(&m_order, &OrderFlowController::orderSucceeded, this, &IOrderFlowService::orderSucceeded);
-    connect(&m_order, &OrderFlowController::orderFailed, this, &IOrderFlowService::orderFailed);
+    connect(&m_order, &OrderFlowController::flowTerminated, this,
+            &IOrderFlowService::flowTerminated);
     connect(&m_order, &OrderFlowController::mailReady, this, &IOrderFlowService::mailReady);
     connect(&m_order, &OrderFlowController::wxNotifyReady, this, &IOrderFlowService::wxNotifyReady);
     connect(&m_candidate, &CandidateFlowController::candidateFinished, this,
             &IOrderFlowService::candidateFinished);
+    connect(&m_candidate, &CandidateFlowController::flowTerminated, this,
+            &IOrderFlowService::flowTerminated);
     connect(&m_candidate, &CandidateFlowController::mailReady, this, &IOrderFlowService::mailReady);
     connect(&m_candidate, &CandidateFlowController::wxNotifyReady, this,
             &IOrderFlowService::wxNotifyReady);

@@ -323,6 +323,29 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   `Failed` 事件，**不要**再在函数里手工清理：重复清理会让 `netStatInc` 翻倍，也会让「哪个
   函数忘了清」重新变成问题。已经处在终态时再来的 `Failed`（迟到的回调、取消后又补一个失败）
   不会再次触发；用户主动取消只清理、不计失败统计。
+- **失败事实也只有一个出口：同一条终态钩子。** 钩子的签名带 `core::FailureCategory`，
+  类别由失败判定处写进 `FlowContext`（`FlowController::recordFailure`），钩子读走它，
+  控制器据此发一条 `IOrderFlowService::flowTerminated(FlowTermination)`。
+  `FlowTermination` 带四件事：哪条流程（订单/候补）、失败还是取消、失败类别、给用户看的短说明。
+  界面据此决定停不停抓票，不再靠解析失败文案。
+  **不要**在 reply 解析函数里 `emit` 失败信号：以前失败散落在六处，其中两处发生在
+  「决定要不要重试」之前，界面会先收到失败、流程却还在跑；候补侧更是完全没有对外通知，
+  人证核验未通过、排队超过余票、重试预算耗尽都不告诉界面，界面于是继续抓票。
+  取消不是失败：终态钩子在目标状态是 Cancelled 时一律报 `FailureCategory::None`。
+- **候补的选择快照随这一轮冻结。** `CandidateContext::selection` 是本轮候补冻结下来的
+  `GrabSelection`（乘车人、候补席别、候选车次），Begin/Resume 时从控制器上的待用输入冻结进来，
+  流程期间只读这一份；`setPassengerNames`/`setCandidateSelection` 在流程活跃时拒绝改写。
+  控制器成员上那份是「还没开始一轮时的待用值」，不是本轮的事实——
+  界面在定时抢票的待触发窗口里改过乘车人，就会用新乘客配旧席别/旧车次。
+  界面侧因此在**真正开始抓票那一刻**一次性投递乘车人、席别与车次（`GrabController::
+  publishSelectionSnapshot`），保证三者来自同一份选择。
+- **抢票是三态，不是布尔。** `app::GrabState` 有 `Idle`/`Pending`（定时抢票已排队）/
+  `Grabbing`（正在刷票）三态。启动与停止各有幂等入口 `start()`/`stop()`，
+  网络侧的成功/失效事件、维护避让定时器只调它们；界面入口 `toggle()` 只是
+  「空闲就 start，否则就 stop」。
+  **不要**让后台回调调 `toggle()`：旧实现里维护避让定时器直接调 `toggle()`，
+  于是后台 tick 获得了「从停止翻成启动」的能力——第一次触发是停止，4 小时后再次触发就变成了启动。
+  「停止」的意图也不要走 `toggle()`：主窗口的停止请求调的是幂等的 `stopGrab()`。
 - **配置装载只有一个入口。** `ConfigData::loadFromStore()`（`src/core/config/configdata.cpp`）
   在 `AppConfig` 构造时被调用一次，把 `ConfigStore` 里的键装进内存快照；界面构造控件时只
   负责把当前值显示出来并接好信号，不再「靠用户打开过设置页」来初始化字段。结构体字段的
@@ -1692,3 +1715,46 @@ Flow 渲染边界（审查第 13 条）：
 - **验证边界**：全量构建零警告，11 套件 281 用例与 11 项静态门禁全通过
   （新增 `tst_update_manifest` 11 用例；`tst_orderflow` 42、`tst_train_description` 7、
   `tst_flows` 9）。
+
+### 第三十九批：终态事实统一产出 + 候补快照冻结 + 抢票三态（Medium 1/2/3）
+
+审查报告 Medium 第 1～3 条：终态失败事实没有在状态机出口统一产出、候补选择快照留在控制器
+成员上没随 Begin 冻结、抢票用 bool + toggle() 兼作状态机。三条都在同一处出问题——
+**「这一轮发生了什么」这件事没有唯一的出口**，于是每个调用点都自己发信号、自己判状态。
+
+- **终态事实只有一个出口（Medium 1）**：终态钩子的签名从 `void(State)` 变成
+  `void(State, core::FailureCategory)`。失败类别由失败判定处写进 `FlowContext`
+  （新增 `failureCategory` / `failureDetail` 两个字段，`FlowController::recordFailure`
+  是唯一写入口），钩子读走它，控制器据此发一条
+  `IOrderFlowService::flowTerminated(core::orderflow::FlowTermination)`。
+  `FlowTermination` 带四件事：哪条流程（`FlowKind`）、失败还是取消（`FlowOutcome`）、
+  失败类别、给用户看的短说明。
+  reply 解析函数里六处散落的 `emit orderFailed(...)` 全部删除（其中两处原本发生在
+  「决定要不要重试」之前），`orderFailed` 信号本身也一并删除——失败只有一个通道，
+  两个通道必然漂移。
+  候补侧此前**完全没有**对外通知：人证核验未通过、排队超过余票、重试预算耗尽、
+  候补单号缺失……这些路径现在都会走到终态钩子，界面因而能停抓票。
+  `AppController` 按事实决定动作：订单失败一律停抓票；候补失败只在「只候补不购票」
+  模式下停抓票（两种模式并存时候补失败后订单流程还要继续）。
+  取消不是失败：目标状态是 Cancelled 时钩子一律报 `FailureCategory::None`。
+- **候补快照随这一轮冻结（Medium 2）**：`CandidateContext` 新增 `GrabSelection selection`，
+  Begin/Resume 时从控制器上的待用输入冻结进来，流程期间只读这一份；
+  `setPassengerNames` / `setCandidateSelection` 在流程活跃时拒绝改写并记一条日志。
+  控制器成员 `m_selection` 改名为 `m_pendingSelection`：它是「还没开始一轮时的待用值」，
+  不是本轮的事实。界面侧相应地在**真正开始抓票那一刻**一次性投递乘车人、席别与车次
+  （`GrabController::publishSelectionSnapshot`），保证三者来自同一份选择——
+  否则定时抢票的待触发窗口里换掉乘车人，就会用新乘客配旧席别/旧车次。
+- **抢票是三态（Medium 3）**：新增 `app::GrabState`（`Idle` / `Pending` 定时抢票已排队 /
+  `Grabbing` 正在刷票）。启动与停止各有幂等入口 `start()` / `stop()`，界面入口 `toggle()`
+  只做「空闲就 start，否则就 stop」。维护避让定时器改成只做维护（停这一轮 + 重新计时），
+  **不再调 `toggle()`**——旧实现里后台 tick 因此获得了「从停止翻成启动」的能力：
+  第一次触发是停止，4 小时后再次触发就变成了启动。
+  主窗口的停止请求（`setGrabStopRequest`）也从 `toggle()` 改成幂等的 `stopGrab()`：
+  「停止」的意图不该交给接收方去猜当前状态。
+  界面上「是否处于抓票模式」改看 `isActive()`（含排队），与旧行为一致；
+  「是否正在刷票」看 `isGrabbing()`。
+- **防回流**：新增不变量四条（失败事实一个出口、候补快照随轮冻结、抢票三态、取消不是失败），
+  写进 `docs/ARCHITECTURE.md` 第 5 节。
+- **验证边界**：全量构建零警告，11 套件 290 用例与 11 项静态门禁全通过
+  （`tst_orderflow` 42 → 45，新增终态类别、失败事实清理、快照冻结三条；
+  `tst_flows` 9 → 10，新增抢票排队态一条）。

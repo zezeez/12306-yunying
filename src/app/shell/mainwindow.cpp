@@ -134,7 +134,7 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     m_table->setShowTypesProvider([this]() {
         return settingDialog != nullptr ? settingDialog->visibleTrainTypes() : QVector<bool>();
     });
-    m_table->setGrabActiveChecker([this]() { return m_grab != nullptr && m_grab->isGrabbing(); });
+    m_table->setGrabActiveChecker([this]() { return m_grab != nullptr && m_grab->isActive(); });
     m_table->setShowPriceProvider([this]() { return m_showTicketPrice; });
     connect(m_table, &app::TrainTableController::logMessage, this, &MainWindow::formatOutput);
     m_stopStations = new app::StopStationFlow(m_executor, m_queryService, m_config, this);
@@ -150,8 +150,11 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
 
     // 查询结果分派器：解析/分析/提交草稿都在这里，窗口只接收“该渲染什么”。
     m_presenter = new app::QueryPresenter(m_executor, m_queryService, m_orderFlow, m_config, m_selection->selection(), this);
-    m_presenter->setGrabStateChecker([this]() { return m_grab != nullptr && m_grab->isGrabbing(); });
-    m_presenter->setGrabStopRequest([this]() { if (m_grab != nullptr) { m_grab->toggle(); } });
+    m_presenter->setGrabStateChecker([this]() { return m_grab != nullptr && m_grab->isActive(); });
+    // 停止请求只表达「该停了」：调幂等的 stopGrab()，不走 toggle()。
+    // toggle() 是界面入口，会按当前状态决定启动还是停止——用它来表达
+    // 「停止」就等于把意图交给接收方去猜。
+    m_presenter->setGrabStopRequest([this]() { if (m_grab != nullptr) { m_grab->stopGrab(); } });
     m_presenter->setContextBuilder([this]() { return buildSelectionContext(); });
     m_presenter->setTrainAutoAddFilter([this](const QString &startTime) { return m_table->canAddNewTrain(startTime); });
     // 控件读写留在 SelectionPanel：presenter 只拿到这四个窄回调。
@@ -195,7 +198,7 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
             m_flowView, &app::FlowView::showError);
     // 登录态与登录页切换：网络信号与状态迁移在 flow 里，控件在 FlowView 里。
     m_session = new app::SessionFlow(m_executor, m_loginService, this);
-    m_session->setGrabActiveChecker([this]() { return m_grab != nullptr && m_grab->isGrabbing(); });
+    m_session->setGrabActiveChecker([this]() { return m_grab != nullptr && m_grab->isActive(); });
     connect(m_session, &app::SessionFlow::loginStateChanged, this, [this](bool isLogin) {
         m_statusPanel->setLoginState(isLogin);
     });

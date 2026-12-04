@@ -46,7 +46,9 @@ void CandidateFlowController::configureMachine()
     // 失败/取消清理挂在这里：进入终态时状态机调用一次，
     // 各 reply 处理函数只负责返回 Failed 事件。
     m_flow.setTerminalHandler(
-        [this](core::orderflow::CandidateFlowState state) { onTerminal(state); });
+        [this](core::orderflow::CandidateFlowState state, core::FailureCategory category) {
+            onTerminal(state, category);
+        });
 
     using core::orderflow::CandidateEvent;
     using core::orderflow::CandidateFlowState;
@@ -112,14 +114,24 @@ void CandidateFlowController::configureMachine()
 
 void CandidateFlowController::setPassengerNames(const QStringList &passengerNames)
 {
-    m_selection.passengerNames = passengerNames;
+    // 流程在跑时拒绝改写：选择已经在 Begin/Resume 时冻结进上下文，
+    // 中途换人会让本轮候补用新乘客配旧席别/旧车次。
+    if (isActive()) {
+        logMessage(_("候补流程进行中，忽略本次乘车人变更"));
+        return;
+    }
+    m_pendingSelection.passengerNames = passengerNames;
 }
 
 void CandidateFlowController::setCandidateSelection(const QList<QString> &candidateSeatTypes,
                                                     const QSet<core::TrainIdentifyKey> &candidateTrains)
 {
-    m_selection.candidateSeatTypes = candidateSeatTypes;
-    m_selection.candidateTrains = candidateTrains;
+    if (isActive()) {
+        logMessage(_("候补流程进行中，忽略本次候补选择变更"));
+        return;
+    }
+    m_pendingSelection.candidateSeatTypes = candidateSeatTypes;
+    m_pendingSelection.candidateTrains = candidateTrains;
 }
 
 void CandidateFlowController::stopAndReset()
@@ -194,6 +206,7 @@ void CandidateFlowController::cancel()
     if (!m_flow.isActive()) {
         return;
     }
+    // 取消不是失败：状态机在终态钩子里把类别按「取消」处理，这里不用再清一遍。
     applyEvent(core::orderflow::CandidateEvent::Cancelled);
 }
 
@@ -204,17 +217,21 @@ void CandidateFlowController::failIfActive()
     if (!m_flow.isActive()) {
         return;
     }
+    recordFailure(m_context, core::FailureCategory::SessionExpired, _("登录态失效"));
     applyEvent(core::orderflow::CandidateEvent::Failed);
 }
 
 core::orderflow::DispatchResult CandidateFlowController::applyEvent(
     core::orderflow::CandidateEvent event)
 {
-    // Begin 与 Resume 都是"开一轮候补"，同样在派发前冻结配置并新建轮次暂存。
+    // Begin 与 Resume 都是"开一轮候补"，同样在派发前冻结配置、选择快照与轮次暂存。
     if ((event == core::orderflow::CandidateEvent::Begin
          || event == core::orderflow::CandidateEvent::Resume)
         && !m_flow.isActive()) {
         m_context.config = AppConfig::instance().snapshot();
+        // 选择快照随这一轮冻结：流程期间界面再改选择也不影响本轮，
+        // 下一轮重新开始时才会用上新的那一份。
+        m_context.selection = m_pendingSelection;
         m_round = std::make_unique<core::orderflow::CandidateRoundState>();
     }
     const core::orderflow::DispatchResult result = m_flow.dispatch(event, m_context);
@@ -279,15 +296,32 @@ std::function<void(QNetworkReply *)> CandidateFlowController::reply(
     return m_strategy.wrapReply<QNetworkReply>(std::move(handler));
 }
 
-void CandidateFlowController::onTerminal(core::orderflow::CandidateFlowState state)
+void CandidateFlowController::onTerminal(core::orderflow::CandidateFlowState state,
+                                         core::FailureCategory category)
 {
     m_strategy.stopPollTimer();
     m_strategy.stopRetry();
     m_context.clearCandidate();
-    if (state == core::orderflow::CandidateFlowFailed) {
+    const bool failed = (state == core::orderflow::CandidateFlowFailed);
+    if (failed) {
         netStatInc(ECANDIDATEFAILED);
     }
     http().resetRefererUrl();
+
+    // 终态事实只在这里产生一次：候补侧以前完全没有对外通知，
+    // 人证核验未通过、排队超过余票、重试预算耗尽都不告诉界面，
+    // 界面于是继续抓票，用户看到的是「票没抢到，程序还在一直刷」。
+    core::orderflow::FlowTermination termination;
+    termination.kind = core::orderflow::FlowKind::Candidate;
+    termination.outcome = failed ? core::orderflow::FlowOutcome::Failed
+                                 : core::orderflow::FlowOutcome::Cancelled;
+    termination.category = failed ? category : core::FailureCategory::None;
+    termination.detail = failed ? m_context.failureDetail : QString();
+    if (failed && termination.detail.isEmpty()) {
+        termination.detail = _("候补失败");
+    }
+    emit flowTerminated(termination);
+
     // 轮次内状态随终态销毁：下一轮读到的是一份全新的空暂存。
     endRound();
 }

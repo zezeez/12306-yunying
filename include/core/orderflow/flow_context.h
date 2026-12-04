@@ -3,7 +3,9 @@
 
 #include "core/config/configdata.h"
 #include "core/domain/candidate_info.h"
+#include "core/domain/grabselection.h"
 #include "core/orderflow/submit_command.h"
+#include "core/protocol/http_reply.h"
 
 #include <memory>
 
@@ -58,6 +60,15 @@ public:
     // 为空表示流程还没开始（或没有快照可用），此时才回落到实时配置。
     std::shared_ptr<const ConfigData> config;
 
+    // 本轮失败的事实：类别 + 给用户看的短说明。
+    //
+    // 失败判定处写入，终态钩子统一读走并对外发一条 flowTerminated。
+    // 回包解析函数因此只返回事件，不再各自 emit 失败信号——那样会让
+    // 「先报失败、再决定重试」的顺序错乱重新出现，界面也会在流程还在跑
+    // 的时候就把这一轮当成结束了。
+    core::FailureCategory failureCategory = core::FailureCategory::None;
+    QString failureDetail;
+
     template <typename T>
     T value(const QString &key, const T &fallback = T()) const
     {
@@ -81,6 +92,10 @@ public:
     {
         values.clear();
         config.reset();
+        // 失败事实也属于「上一轮」：不清的话，上一轮的失败类别会被
+        // 下一轮的终态当成自己的原因报出去。
+        failureCategory = core::FailureCategory::None;
+        failureDetail.clear();
     }
 };
 
@@ -111,12 +126,21 @@ class CandidateContext : public FlowContext
 public:
     CandidateInfo candidateInfo;
 
+    // 本轮候补冻结下来的选择快照（乘车人、候补席别与候选车次）。
+    //
+    // 以前这份快照挂在控制器成员上，随时能被界面改写：定时抢票的待触发
+    // 窗口里换掉乘车人，就会用新乘客配旧席别/旧车次；流程跑着的时候改
+    // 席别也一样会让同一轮候补前后用两套选择。Begin/Resume 时把界面
+    // 投递的那份冻结进来，流程期间只读这一份。
+    GrabSelection selection;
+
     // clear() 故意不动 candidateInfo：候补的 diffDateTrain 是跨多次 candidateEntry
     // 累积的，candidateEntry() 恰是在 clear() 之后读它来决定 Begin 还是 Resume。
     // 真正结束一轮时由 clearCandidate() 显式丢弃。
     void clearCandidate()
     {
         candidateInfo = CandidateInfo();
+        selection = GrabSelection();
     }
 };
 

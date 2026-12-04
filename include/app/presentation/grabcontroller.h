@@ -18,11 +18,23 @@ class SelectionModel;
 
 namespace app {
 
+// 抢票的三个状态。
+//
+// 以前这两件事挤在一个 bool 里（m_grabbing 同时表示「定时抢票已排队」和
+// 「正在抓票」），状态机因此没法区分「到点触发」与「后台维护避让」：
+// 维护避让定时器直接调 toggle()，后台 tick 因此获得了「从停止翻成启动」的
+// 能力——第一次触发是停止，4 小时后再次触发就变成了启动。
+enum class GrabState {
+    Idle,      // 未开始
+    Pending,   // 定时抢票已排队：按钮显示「停止」，但查询条件仍可改
+    Grabbing,  // 正在抓票
+};
+
 // 抢票状态机：开始/停止、定时抢票、各刷票模式的轮询间隔、维护窗口避让。
 //
 // 控制器不碰任何控件：入口是 toggle()，界面通过信号更新按钮文案、进度条和
-// 各面板的禁用状态。原有的 -Werror 构建里漏掉成员会立刻编译失败，因此这里
-// 刻意不保留任何“顺手改控件”的后门。
+// 各面板的禁用状态。启动与停止各自是幂等入口（start()/stop()）：网络侧的
+// 成功/失效事件、维护避让定时器都只调它们，不会把状态反向翻转。
 class GrabController : public QObject
 {
     Q_OBJECT
@@ -32,11 +44,19 @@ public:
     GrabController(net::NetworkExecutor *executor, ILoginService *login, IOrderFlowService *orderFlow, ConfigData *config, SelectionModel *selection,
                    QObject *parent = nullptr);
 
-    bool isGrabbing() const { return m_grabbing; }
+    // 三态状态机：调用方按需要问「现在是什么状态」，不用自己猜。
+    GrabState state() const { return m_state; }
+    // 正在抓票（轮询中）。
+    bool isGrabbing() const { return m_state == GrabState::Grabbing; }
+    // 定时抢票已排队：还没开始抓，但已经进入抓票流程。
+    bool isPending() const { return m_state == GrabState::Pending; }
+    // 抓票已启动（含排队）：界面据此进入/退出抓票模式。
+    bool isActive() const { return m_state != GrabState::Idle; }
     // 余票/票价是界面状态，不再从配置模型读取；由主窗口注入当前值。
     void setShowPriceProvider(std::function<bool()> provider) { m_showPriceProvider = std::move(provider); }
 
 public slots:
+    // 界面入口：现在是空闲就开始，否则就是停。
     void toggle();
     // 幂等入口：网络侧的成功/失效事件只表达“该停止了”，不能靠 toggle
     // 去猜界面当前状态（QueuedConnection 排队期间用户可能已经手动切换）。
@@ -61,11 +81,18 @@ signals:
     void progressStepRequested(int step);
 
 private:
+    // 幂等的启动/停止：重复调用不会翻转状态，也不会重复弹确认框。
+    void start();
+    void stop();
     void enterGrabMode();
     void exitGrabMode();
-    void prepareGrabTicket(bool status);
-    void doGrabTicket();
+    // 定时抢票排队：返回 true 表示已进入排队（Pending），false 表示直接开抓。
+    bool scheduleFixedTime();
     void startAfterConfirmation();
+    // 把这一轮的选择一次性投递给网络线程：乘车人、席别与车次必须是同一份。
+    void publishSelectionSnapshot();
+    // 轮询计时器到点：按当前刷票模式算间隔并发一次查询。
+    void doGrabTicket();
     void scheduleMaintenanceGuard();
     QString grabPromptHtml() const;
 
@@ -82,7 +109,8 @@ private:
     QTimer *m_progressTimer = nullptr;
     QTimer *m_skipMaintenanceTimer = nullptr;
 
-    bool m_grabbing = false;
+    // 抢票的三个状态：空闲 / 定时排队 / 正在抓。
+    GrabState m_state = GrabState::Idle;
     // 确认框弹起期间不重复提问；回调回来后统一从 startAfterConfirmation() 继续。
     bool m_startConfirmationPending = false;
     int m_interval = 0;

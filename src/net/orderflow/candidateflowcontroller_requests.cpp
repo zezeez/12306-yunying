@@ -56,6 +56,9 @@ bool CandidateFlowController::chechFace()
     }
     if (secretList.isEmpty()) {
         logMessage(_("没有可候补的车次席别"));
+        // 动作返回 false 时状态机走失败边，终态钩子会读这里的失败事实。
+        recordFailure(m_context, core::FailureCategory::BusinessRejected,
+                      _("没有可候补的车次席别"));
         return false;
     }
     QUrl url(_(CHECHFACE));
@@ -125,7 +128,8 @@ bool CandidateFlowController::startCandidateDiffDateQueries()
 
 QString CandidateFlowController::generateCandidateTicketInfo()
 {
-    const QStringList &selectedPassengerList = m_selection.passengerNames;
+    // 读冻结的那份选择：流程开始之后界面再改乘车人也不影响本轮候补。
+    const QStringList &selectedPassengerList = m_context.selection.passengerNames;
     int i, k;
     SessionData *sd = &this->sessionData;
     QString secretList;
