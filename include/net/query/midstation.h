@@ -13,6 +13,7 @@
 
 #include "net/common/protocolclient.h"
 #include "net/common/presentationmessages.h"
+#include "core/domain/train_identify_key.h"
 
 class QNetworkReply;
 class SessionData;
@@ -28,7 +29,10 @@ struct MidStationNotification {
 // 一次中间站查询的输入。组合根把界面选择打包成这个值传给执行者，
 // 执行者不反过来认识界面或查票域。
 struct MidStationSelection {
-    QList<QString> trains;
+    // 要查的车次：结构化身份。
+    // 以前这里传的是拼出来的描述串，执行者再按空格切开、把"(" 去掉才能
+    // 还原出车次号与两个站名——展示格式一变就还原错。现在直接给字段。
+    QList<core::TrainIdentifyKey> trains;
     QMap<QString, QString> trainNoMap;
     QList<QString> seatTypes;
     int passengerCount = 0;
@@ -67,7 +71,7 @@ public:
 
 private:
     void queryTimeout();
-    int queryTrain(const QStringList &trainInfo);
+    int queryTrain(const core::TrainIdentifyKey &trainKey);
     void queryTrainStopStationReply(QNetworkReply *reply);
     int onStopStationReply(const QVariantMap &data);
 
@@ -86,8 +90,8 @@ private:
     FormatNotice m_formatNotice;
 
     // 车次层
-    QQueue<QStringList> m_pendingTrains;
-    QStringList m_currentTrain;
+    QQueue<core::TrainIdentifyKey> m_pendingTrains;
+    core::TrainIdentifyKey m_currentTrain;
     QMap<QString, QString> m_trainNoMap;
     QList<QString> m_seatTypes;
     int m_passengerCount = 0;

@@ -10,20 +10,25 @@ QString trainLabelBody(const QString &trainCode, const QString &fromStation, con
     return trainCode + QStringLiteral(" (") + fromStation + QLatin1Char(' ') + toStation;
 }
 
-QString trainLabel(const QString &trainCode, const QString &fromStation, const QString &toStation)
-{
-    const QString body = trainLabelBody(trainCode, fromStation, toStation);
-    if (fromStation.isEmpty() || toStation.isEmpty())
-        return body;
-    return body + QLatin1Char(')');
-}
-
 QString trainLabelWithTime(const QString &trainCode, const QString &fromStation, const QString &toStation,
                            const QString &startTime, const QString &arriveTime, const QString &spendTime)
 {
     return trainCode + QStringLiteral(" (") + fromStation + QLatin1Char(' ') + toStation
            + QLatin1Char(' ') + startTime + QLatin1Char('-') + arriveTime
            + QLatin1Char(' ') + spendTime + QLatin1Char(')');
+}
+
+QString trainKeyText(const TrainIdentifyKey &key)
+{
+    const QString body = trainLabelBody(key.trainCode(), key.fromStationName(), key.toStationName());
+    if (key.fromStationName().isEmpty() || key.toStationName().isEmpty())
+        return body;
+    return body + QLatin1Char(')');
+}
+
+TrainIdentifyKey trainLabel(const QString &trainCode, const QString &fromStation, const QString &toStation)
+{
+    return TrainIdentifyKey(trainCode, fromStation, toStation);
 }
 
 } // namespace core

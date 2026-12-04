@@ -46,23 +46,24 @@ int seatColumn(TrainInfoEnum seat)
     return int(seat) - int(EGGNUM);
 }
 
-QString labelFor(const QString &trainCode)
+// 车次身份：结构化键（core::TrainIdentifyKey），不是拼出来的串。
+core::TrainIdentifyKey labelFor(const QString &trainCode)
 {
     return core::trainLabel(trainCode, QStringLiteral("北京南"), QStringLiteral("上海虹桥"));
 }
 
-QList<QString> labelList(const QStringList &trainCodes)
+QList<core::TrainIdentifyKey> labelList(const QStringList &trainCodes)
 {
-    QList<QString> labels;
+    QList<core::TrainIdentifyKey> labels;
     for (const QString &trainCode : trainCodes) {
         labels.append(labelFor(trainCode));
     }
     return labels;
 }
 
-QSet<QString> labelSet(const QStringList &trainCodes)
+QSet<core::TrainIdentifyKey> labelSet(const QStringList &trainCodes)
 {
-    QSet<QString> labels;
+    QSet<core::TrainIdentifyKey> labels;
     for (const QString &trainCode : trainCodes) {
         labels.insert(labelFor(trainCode));
     }
@@ -1010,10 +1011,10 @@ void AnalysisTest::strictTrainPrioSkipsFrozenTrain()
     configureTrainPrio(ctx, false, true, false, false);
     ctx.grabSetting.ticketSetting.partialSubmit = false;
 
-    QStringList frozenCalls;
-    ctx.isTrainFrozen = [&frozenCalls](const QString &trainLabel) {
-        frozenCalls.append(trainLabel);
-        return trainLabel == labelFor(QStringLiteral("G2"));
+    QList<core::TrainIdentifyKey> frozenCalls;
+    ctx.isTrainFrozen = [&frozenCalls](const core::TrainIdentifyKey &trainKey) {
+        frozenCalls.append(trainKey);
+        return trainKey == labelFor(QStringLiteral("G2"));
     };
 
     QCOMPARE(core::analysis::selectTrain(snapshotOf(trains, ctx)).index, 0);
@@ -1057,8 +1058,8 @@ void AnalysisTest::travelTimeShortPrioSelectsShortestEligible()
     {
         // 冻结最短的那趟，退到第二短的 G1。
         core::SelectionContext frozen = ctx;
-        frozen.isTrainFrozen = [](const QString &trainLabel) {
-            return trainLabel == labelFor(QStringLiteral("G2"));
+        frozen.isTrainFrozen = [](const core::TrainIdentifyKey &trainKey) {
+            return trainKey == labelFor(QStringLiteral("G2"));
         };
         QCOMPARE(core::analysis::selectTrain(snapshotOf(trains, frozen)).index, 0);
     }
@@ -1129,8 +1130,8 @@ void AnalysisTest::strictStartTimePrioFiltersByCodeOrSelection()
 
     // 冻结 G2 后，已选车里没有够票的。
     core::SelectionContext frozen = ctx;
-    frozen.isTrainFrozen = [](const QString &trainLabel) {
-        return trainLabel == labelFor(QStringLiteral("G2"));
+    frozen.isTrainFrozen = [](const core::TrainIdentifyKey &trainKey) {
+        return trainKey == labelFor(QStringLiteral("G2"));
     };
     const core::analysis::SelectionSnapshot frozenSnapshot = snapshotOf(trains, frozen);
     QCOMPARE(core::analysis::selectTrain(frozenSnapshot, QString(),
@@ -1331,9 +1332,9 @@ void AnalysisTest::analysisTrainSkipsFrozenTrains()
     ctx.grabSetting.ticketSetting.partialSubmit = false;
 
     int frozenCalls = 0;
-    ctx.isTrainFrozen = [&frozenCalls](const QString &trainLabel) {
+    ctx.isTrainFrozen = [&frozenCalls](const core::TrainIdentifyKey &trainKey) {
         ++frozenCalls;
-        return trainLabel == labelFor(QStringLiteral("G1"));
+        return trainKey == labelFor(QStringLiteral("G1"));
     };
 
     const core::analysis::AnalysisResult result =
@@ -1748,8 +1749,8 @@ void AnalysisTest::existingFixtureRecordIsSelectable()
         makePassenger(QStringLiteral("张三"), QStringLiteral("1"),
                       QStringLiteral("110101199001011234"), QStringLiteral("13800000000"),
                       QStringLiteral("enc-zhang"))};
-    const QString fixtureLabel = labelFor(record[ESTATIONTRAINCODE]);
-    QVERIFY(fixtureLabel.startsWith(record[ESTATIONTRAINCODE]));
+    const core::TrainIdentifyKey fixtureLabel = labelFor(record[ESTATIONTRAINCODE]);
+    QCOMPARE(fixtureLabel.trainCode(), record[ESTATIONTRAINCODE]);
     ctx.selectedTrainSet = labelSet(QStringList{record[ESTATIONTRAINCODE]});
     ctx.selectedTrainList = labelList(QStringList{record[ESTATIONTRAINCODE]});
     configureTrainPrio(ctx, true, false, false, false);

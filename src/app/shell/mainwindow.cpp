@@ -155,7 +155,7 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     m_presenter->setContextBuilder([this]() { return buildSelectionContext(); });
     m_presenter->setTrainAutoAddFilter([this](const QString &startTime) { return m_table->canAddNewTrain(startTime); });
     // 控件读写留在 SelectionPanel：presenter 只拿到这四个窄回调。
-    m_presenter->setTrainExistsChecker([this](const QString &label) { return m_selection->hasTrain(label); });
+    m_presenter->setTrainExistsChecker([this](const core::TrainIdentifyKey &key) { return m_selection->hasTrain(key); });
     m_presenter->setTrainAutoAdder([this](const core::TrainChoice &choice) {
         m_selection->autoAddTrain(choice);
     });
@@ -323,11 +323,11 @@ void MainWindow::connectServiceEvents()
     connect(m_queryService, &IQueryService::stopStationDataReceived,
             m_stopStations, &app::StopStationFlow::show, Qt::QueuedConnection);
     connect(m_queryService, &IQueryService::frozenTrainChanged, this,
-            [this](const QString &trainDesc, bool frozen) {
+            [this](const core::TrainIdentifyKey &trainKey, bool frozen) {
                 if (frozen) {
-                    m_frozenTrains.insert(trainDesc);
+                    m_frozenTrains.insert(trainKey);
                 } else {
-                    m_frozenTrains.remove(trainDesc);
+                    m_frozenTrains.remove(trainKey);
                 }
             }, Qt::QueuedConnection);
     connect(m_queryService, &IQueryService::passengersSnapshotReady, this,
@@ -608,8 +608,8 @@ core::SelectionContext MainWindow::buildSelectionContext()
     ctx.allPassengers = m_passengers;
     ctx.grabSetting = (*m_config).grabSetting;
     ctx.candidateSetting = (*m_config).candidateSetting;
-    ctx.isTrainFrozen = [this](const QString &trainLabel) {
-        return m_frozenTrains.contains(trainLabel);
+    ctx.isTrainFrozen = [this](const core::TrainIdentifyKey &trainKey) {
+        return m_frozenTrains.contains(trainKey);
     };
     // 注意这里没有"日志输出"回调：分析层只产出事实，措辞由 app 层翻译
     // （app::analysisMessages），core 不再往界面写中文。

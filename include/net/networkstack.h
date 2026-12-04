@@ -9,6 +9,7 @@
 #include <memory>
 
 #include "net/common/presentationmessages.h"
+#include "core/domain/train_identify_key.h"
 
 namespace core { class LogBus; }
 
@@ -72,7 +73,7 @@ public:
     ISupportService *support() const;
 
     // 经停/中间站查询的重启入口：查票域只声明接口，实际执行者是 MidTrainQuery。
-    void restartMidStationQuery(const QList<QString> &selectedTrainList,
+    void restartMidStationQuery(const QList<core::TrainIdentifyKey> &selectedTrains,
                                 const QMap<QString, QString> &trainNoMap,
                                 const QList<QString> &selectedSeatType,
                                 int passengerCount);

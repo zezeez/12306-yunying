@@ -40,14 +40,15 @@ public:
     void queryAllCacheSaleTime() override;
     // 临客时刻。
     void queryLcTime(const QString &staCode, const QString &date) override;
-    bool queryFrozenTrain(const QString &trainDesc) override;
-    void restartMidStationQuery(const QList<QString> &selectedTrainList,
+    bool queryFrozenTrain(const core::TrainIdentifyKey &trainKey) override;
+    void restartMidStationQuery(const QList<core::TrainIdentifyKey> &selectedTrains,
                                 const QMap<QString, QString> &trainNoMap,
                                 const QList<QString> &selectedSeatType,
                                 int passengerCount) override;
 
     // 组合根专用：把「谁真正执行经停查询」接进来（见 NetworkStack）。
-    void setMidStationRestarter(std::function<void(const QList<QString> &, const QMap<QString, QString> &,
+    void setMidStationRestarter(std::function<void(const QList<core::TrainIdentifyKey> &,
+                                                   const QMap<QString, QString> &,
                                                    const QList<QString> &, int)> restarter)
     {
         m_restartMidStation = std::move(restarter);
@@ -85,7 +86,7 @@ private:
     std::function<void(const QByteArray &)> m_publishStationNames;
     std::function<QStringList()> m_selectionNames;
     // 重启经停查询的实际执行者（MidTrainQuery），由组合根注入。
-    std::function<void(const QList<QString> &, const QMap<QString, QString> &,
+    std::function<void(const QList<core::TrainIdentifyKey> &, const QMap<QString, QString> &,
                        const QList<QString> &, int)> m_restartMidStation;
     // 当前下单令牌的读取器（由订单流提供），未接线时取乘车人不带该字段。
     std::function<QString()> m_submitTokenProvider;

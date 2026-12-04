@@ -28,6 +28,8 @@ QueryTicket::QueryTicket(HttpTransport &http, NetMetrics &metrics, core::LogBus 
     // 只要创建了 QueryTicket 就不会静默丢信号。
     qRegisterMetaType<QVector<PassengerInfo>>("QVector<PassengerInfo>");
     qRegisterMetaType<core::TicketQueryResult>("core::TicketQueryResult");
+    // 冻结车次变化要跨线程送到界面线程，键是结构化类型，必须注册过。
+    qRegisterMetaType<core::TrainIdentifyKey>("core::TrainIdentifyKey");
 }
 
 AppConfig::ConfigSnapshot QueryTicket::config() const
@@ -255,18 +257,18 @@ void QueryTicket::getPassengerInfoReply(QNetworkReply *reply)
     }
 }
 
-bool QueryTicket::queryFrozenTrain(const QString &trainDesc)
+bool QueryTicket::queryFrozenTrain(const core::TrainIdentifyKey &trainKey)
 {
-    return m_state.frozenTrain.queryTrainIsFrozen(trainDesc);
+    return m_state.frozenTrain.queryTrainIsFrozen(trainKey);
 }
 
-void QueryTicket::restartMidStationQuery(const QList<QString> &selectedTrainList,
+void QueryTicket::restartMidStationQuery(const QList<core::TrainIdentifyKey> &selectedTrains,
                                          const QMap<QString, QString> &trainNoMap,
                                          const QList<QString> &selectedSeatType,
                                          int passengerCount)
 {
     if (m_restartMidStation) {
-        m_restartMidStation(selectedTrainList, trainNoMap, selectedSeatType, passengerCount);
+        m_restartMidStation(selectedTrains, trainNoMap, selectedSeatType, passengerCount);
     }
 }
 

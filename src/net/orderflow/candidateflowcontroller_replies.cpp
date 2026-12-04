@@ -107,8 +107,8 @@ CandidateEvent CandidateFlowController::processDiffDateTicketReply(QNetworkReply
         const AppConfig::ConfigSnapshot cfg = config();
         selection.grabSetting = cfg->grabSetting;
         selection.candidateSetting = cfg->candidateSetting;
-        selection.isTrainFrozen = [this](const QString &trainLabel) {
-            return m_query.queryFrozenTrain(trainLabel);
+        selection.isTrainFrozen = [this](const core::TrainIdentifyKey &trainKey) {
+            return m_query.queryFrozenTrain(trainKey);
         };
         selection.addCandidateSeatType = [this](QChar code) {
             if (!m_context.candidateInfo.allSeatType.contains(code)) {

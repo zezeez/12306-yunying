@@ -13,6 +13,7 @@
 
 #include "app/state/selection_io.h"
 #include "core/domain/train_description.h"
+#include "core/domain/train_identify_key.h"
 #include "core/selection/selection_context.h"
 #include "core/protocol/ticketqueryresult.h"
 
@@ -35,9 +36,9 @@ public:
     using GrabStopRequest = std::function<void()>;
     using ContextBuilder = std::function<core::SelectionContext()>;
     using TrainAutoAddFilter = std::function<bool(const QString &startTime)>;
-    // 判断与添加都以选择键（core::trainLabel）为准：键由 core 生成，
-    // presenter 与下拉列表用的是同一个串，不再靠展示文本对齐。
-    using TrainExistsChecker = std::function<bool(const QString &trainLabel)>;
+    // 判断与添加都以车次身份（core::TrainIdentifyKey）为准：身份由 core 从
+    // 结构化字段生成，presenter 与下拉列表用的是同一组字段，不靠展示文本对齐。
+    using TrainExistsChecker = std::function<bool(const core::TrainIdentifyKey &trainKey)>;
     using TrainAutoAdder = std::function<void(const core::TrainChoice &choice)>;
     using SeatChoiceReader = std::function<SeatChoice(QChar seatType)>;
     using TrainNoMapReader = std::function<QMap<QString, QString>()>;

@@ -11,6 +11,7 @@
 
 #include "core/domain/grab_setting.h"
 #include "core/domain/passenger.h"
+#include "core/domain/train_identify_key.h"
 
 namespace core {
 
@@ -31,9 +32,10 @@ struct SelectionContext
 {
     // 用户已选的席别名称（顺序即界面顺序）
     QList<QString> seatTypes;
-    // 已选车次：描述串（core::trainLabel）集合与有序列表
-    QSet<QString> selectedTrainSet;
-    QList<QString> selectedTrainList;
+    // 已选车次：结构化身份（core::TrainIdentifyKey）的集合与有序列表。
+    // 键是值对象而不是拼出来的串，界面与算法比的是同一组字段。
+    QSet<TrainIdentifyKey> selectedTrainSet;
+    QList<TrainIdentifyKey> selectedTrainList;
     // 已选乘车人姓名；allPassengers 是登录后拉到的完整乘车人资料
     QStringList passengers;
     QVector<Passenger> allPassengers;
@@ -43,13 +45,13 @@ struct SelectionContext
     CandidateSetting candidateSetting;
 
     // 冻结车次判断（由 app 层注入，内部查 SessionData 的冻结表）
-    std::function<bool(const QString &trainLabel)> isTrainFrozen;
+    std::function<bool(const TrainIdentifyKey &trainKey)> isTrainFrozen;
     // 候选订单涉及的席别代码，由 app 层写进 SessionData::candidateInfo::allSeatType
     std::function<void(QChar)> addCandidateSeatType;
 
-    bool trainFrozen(const QString &trainLabel) const
+    bool trainFrozen(const TrainIdentifyKey &trainKey) const
     {
-        return isTrainFrozen && isTrainFrozen(trainLabel);
+        return isTrainFrozen && isTrainFrozen(trainKey);
     }
 
     void recordCandidateSeatType(QChar code) const

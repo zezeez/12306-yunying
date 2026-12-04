@@ -7,6 +7,7 @@
 #include <QVector>
 
 #include "core/domain/candidate_info.h"
+#include "core/domain/train_identify_key.h"
 #include "core/protocol/train_row_fields.h"
 
 // 车次/席别选择算法的输出类型。
@@ -96,7 +97,7 @@ struct SelectedTrain
     bool valid = false;
     int index = -1;           // 在输入快照里的下标
     core::TrainRowFields row; // 原始车次行
-    QString label;            // 车次描述串（core::trainLabel）
+    core::TrainIdentifyKey label; // 车次身份（结构化选择键）
     QString startStation;     // 始发站
     QString endStation;       // 终点站
     QString fromStation;      // 出发站

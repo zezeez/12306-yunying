@@ -88,11 +88,11 @@ NetworkStack::NetworkStack(core::LogBus &logBus, net::PresentationMessages messa
     });
 
     // 经停查询的执行者就位后再把入口交给查票域。
-    m_query->setMidStationRestarter([this](const QList<QString> &selectedTrainList,
+    m_query->setMidStationRestarter([this](const QList<core::TrainIdentifyKey> &selectedTrains,
                                            const QMap<QString, QString> &trainNoMap,
                                            const QList<QString> &selectedSeatType,
                                            int passengerCount) {
-        restartMidStationQuery(selectedTrainList, trainNoMap, selectedSeatType, passengerCount);
+        restartMidStationQuery(selectedTrains, trainNoMap, selectedSeatType, passengerCount);
     });
 
     connect(&m_state->frozenTrain, &FrozenTrain::frozenChanged, m_query.get(),
@@ -153,7 +153,7 @@ void NetworkStack::wireDomainCollaboration()
     });
 }
 
-void NetworkStack::restartMidStationQuery(const QList<QString> &selectedTrainList,
+void NetworkStack::restartMidStationQuery(const QList<core::TrainIdentifyKey> &selectedTrains,
                                           const QMap<QString, QString> &trainNoMap,
                                           const QList<QString> &selectedSeatType,
                                           int passengerCount)
@@ -164,7 +164,7 @@ void NetworkStack::restartMidStationQuery(const QList<QString> &selectedTrainLis
         return;
     }
     MidStationSelection selection;
-    selection.trains = selectedTrainList;
+    selection.trains = selectedTrains;
     selection.trainNoMap = trainNoMap;
     selection.seatTypes = selectedSeatType;
     selection.passengerCount = passengerCount;

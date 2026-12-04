@@ -39,7 +39,7 @@ void OrderFlowService::setSelectedPassengerNames(const QStringList &names)
 }
 
 void OrderFlowService::setCandidateSelectionSnapshot(const QList<QString> &seatTypes,
-                                                     const QSet<QString> &selectedTrains)
+                                                     const QSet<core::TrainIdentifyKey> &selectedTrains)
 {
     m_candidate.setCandidateSelection(seatTypes, selectedTrains);
 }

@@ -3,6 +3,7 @@
 
 #include "core/domain/candidate_info.h"
 #include "core/domain/submit_draft.h"
+#include "core/domain/train_identify_key.h"
 #include "core/orderflow/orderflow.h"
 
 #include <QChar>
@@ -29,7 +30,7 @@ public:
     // 选人/选候补车次快照：抢票开始前设置，属于"选择"输入，不是提交命令。
     virtual void setSelectedPassengerNames(const QStringList &names) = 0;
     virtual void setCandidateSelectionSnapshot(const QList<QString> &seatTypes,
-                                               const QSet<QString> &selectedTrains) = 0;
+                                               const QSet<core::TrainIdentifyKey> &selectedTrains) = 0;
     virtual void stopTicketFlows() = 0;
     // 「查询结果 → 选择 → 提交」的唯一命令，只在网络线程执行：
     // 先原子检查 isBusy()，忙时整条丢弃（不会覆盖在途流程的草稿）；

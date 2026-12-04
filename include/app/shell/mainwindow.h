@@ -150,7 +150,8 @@ private:
     // 会话快照：乘车人由网络层推送、车站目录由站点数据解析，UI 不再读 SessionData。
     QVector<PassengerInfo> m_passengers;
     StationDirectory m_stationDir;
-    QSet<QString> m_frozenTrains;
+    // 冻结车次：结构化身份，与选车算法、冻结表用的是同一组字段。
+    QSet<core::TrainIdentifyKey> m_frozenTrains;
     ConfigData *m_config;
 
     app::FlowView *m_flowView = nullptr;  // 所有 flow 的对话框/样式渲染出口

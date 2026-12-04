@@ -10,6 +10,7 @@
 #include "net/common/querytype.h"
 #include "core/domain/passenger.h"
 #include "core/domain/station_directory.h"
+#include "core/domain/train_identify_key.h"
 #include "core/protocol/ticketqueryresult.h"
 
 // 查票域对界面的唯一接口：余票/车站票/经停站/乘车人/起售时间/临客时刻的入口，
@@ -33,10 +34,10 @@ public:
     virtual void queryScName(const QString &staCode) = 0;
     virtual void queryAllCacheSaleTime() = 0;
     virtual void queryLcTime(const QString &staCode, const QString &date) = 0;
-    virtual bool queryFrozenTrain(const QString &trainDesc) = 0;
+    virtual bool queryFrozenTrain(const core::TrainIdentifyKey &trainKey) = 0;
     // 经停/中间站查询的重启入口：界面只表达「用这组选择重新开始」，
     // 具体由谁执行（MidTrainQuery）由组合根接线，查票域不认识它。
-    virtual void restartMidStationQuery(const QList<QString> &selectedTrainList,
+    virtual void restartMidStationQuery(const QList<core::TrainIdentifyKey> &selectedTrains,
                                         const QMap<QString, QString> &trainNoMap,
                                         const QList<QString> &selectedSeatType,
                                         int passengerCount) = 0;
@@ -54,7 +55,7 @@ signals:
     void sessionExpired();
     // 服务端下发的提示文本，界面自行决定展示方式。
     void infoMessage(const QString &message);
-    void frozenTrainChanged(const QString &trainDesc, bool frozen);
+    void frozenTrainChanged(const core::TrainIdentifyKey &trainKey, bool frozen);
 };
 
 #endif // NET_IQUERYSERVICE_H

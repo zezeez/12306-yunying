@@ -41,7 +41,8 @@ include/core/domain/     passenger.h        乘客数据结构
                          price_bucket.h     价格档位（core 只说档位，不说第几列）
                          train_fields.h     TrainInfoEnum 字段下标
                          seat_codes.h       席别代码常量（SEATYXYIDENG 等）
-                         train_description.h 车次描述格式化
+                         train_description.h 车次展示文本与车次身份的构造
+                         train_identify_key.h 车次身份（结构化选择键）
                          frozentrain.h      冻结车次表
                          station_name_version.h 车站表版本号
                          literals.h         `_()` 字面量宏
@@ -159,7 +160,7 @@ make check
 - `tests/parser`：车次信息解析。
 - `tests/orderflow`：状态机事件与转移、`FlowContext` 读写、`DispatchResult` 语义、
   终态钩子只跑一次、`setAction()` 拒绝没有 Failed 边的状态。
-- `tests/description`：车次描述拼装（含缺站时的回退）。
+- `tests/description`：车次身份（字段相等性、哈希、排序、可打印）与展示文本拼装。
 - `tests/requestparams`：表单体拼装、`Encoded`/Raw 语义与一次成型序列化。
 - `tests/config`：配置 schema 唯一性与常量一致性、默认值、读写往返、未声明键被拒绝，
   以及**完整性**——遍历 `configFields()` 的每个键，开启 `ConfigStore::setReadTrackingEnabled()`
@@ -242,11 +243,19 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
 
 ## 5. 不变量
 
-- **车次描述只有一种拼法**：`core::trainLabel(code, from, to)` 与
-  `core::trainLabelWithTime(code, from, to, start, arrive, spend)`，不要就地手拼。
-  该字符串同时是「已选车次」配置、冻结车次表、车次索引表的 key，格式一改就会失配。
-  历史格式 `"G1 (北京 上海"` 少了右括号，已统一为 `"G1 (北京 上海)"`；
-  升级后用户本地保存的已选车次需要重新勾选一次。
+- **车次身份是结构化值对象，不是拼出来的串**：`core::trainLabel(code, from, to)` 返回
+  `core::TrainIdentifyKey`（车次号 + 出发站 + 到达站），相等性由字段比较得出，
+  `QSet`/`QHash`/`QMap` 都直接用它当键。
+  展示文本是另一件事：`core::trainLabelWithTime(...)` 与 `core::trainKeyText(key)`
+  生成的字符串只给人看，怎么改都不影响键。
+  历史上键与展示文本共用一个拼出来的串，界面把展示文本按空格切开再拼键，
+  右括号被吃掉，勾选的车次对算法完全不可见；现在键不再需要反解析，
+  中间站查询（`MidTrainQuery`）也不再按空格切串还原车次号与站名。
+  `scripts/check_selection_key.py` 守着这条不变量：车次身份集合不得退回字符串容器，
+  `KeyRole` 里的键不得 `toString()`，`core::trainLabelBody` 只允许出现在定义处与测试里。
+- **车次号与 12306 内部编号是两回事**：`core::TrainIdentifyKey::m_trainCode` 是显示车次号
+  （如 `G1`），`core::TrainChoice::trainNo` 才是 12306 内部编号（请求参数用）。
+  不要把两者混用，也不要用 `trainNoMap`（按车次号索引）去区分同一车次号的不同区段。
 - **状态机只认「事件」，不认「下一状态」**：实现函数（`OrderFlowController::processXxxReply`、
   `requestXxx` 等）返回 `core::OrderEvent`/`core::CandidateEvent` 或 `bool`，绝不自己决定状态；
   `core/orderflow` 用 `(from, event) -> to` 表算出下一状态。`dispatch()` 返回

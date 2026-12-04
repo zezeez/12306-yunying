@@ -28,6 +28,7 @@ SOURCES += \
     protocol/request_params.cpp \
     protocol/http_reply.cpp \
     domain/train_description.cpp \
+    domain/train_identify_key.cpp \
     domain/station_directory.cpp \
     config/secret_codec.cpp \
     domain/email_address.cpp \
@@ -62,6 +63,7 @@ HEADERS += \
     ../../include/core/domain/train_fields.h \
     ../../include/core/domain/train_prefix.h \
     ../../include/core/domain/train_description.h \
+    ../../include/core/domain/train_identify_key.h \
     ../../include/core/domain/station_directory.h \
     ../../include/core/domain/literals.h \
     ../../include/core/domain/submit_draft.h \

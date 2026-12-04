@@ -37,7 +37,7 @@ public:
     // 它是流程的输入而不是某一轮的产物，所以放在控制器上而不是轮次暂存里。
     void setPassengerNames(const QStringList &passengerNames);
     void setCandidateSelection(const QList<QString> &candidateSeatTypes,
-                                const QSet<QString> &candidateTrains);
+                                const QSet<core::TrainIdentifyKey> &candidateTrains);
     QStringList passengerNames() const { return m_selection.passengerNames; }
     // 候选座别：界面拼选择上下文时读这一份，不碰 SessionData。
     const QVector<QChar> &allSeatTypes() const { return m_context.candidateInfo.allSeatType; }

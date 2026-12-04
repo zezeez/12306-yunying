@@ -34,7 +34,7 @@ public:
     // 其余方法（请求、回调、状态迁移）只给控制器用。
     void setSelectedPassengerNames(const QStringList &names) override;
     void setCandidateSelectionSnapshot(const QList<QString> &seatTypes,
-                                       const QSet<QString> &selectedTrains) override;
+                                       const QSet<core::TrainIdentifyKey> &selectedTrains) override;
     void stopTicketFlows() override;
     void submitFromQuery(const SubmitTicketDraft &draft, QChar seatType,
                          const QString &seats, int bedLow, int bedMiddle, int bedHigh) override;

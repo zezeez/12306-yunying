@@ -14,12 +14,12 @@ const QList<QString> &SelectionModel::seatTypes() const
     return m_seatTypes;
 }
 
-const QList<QString> &SelectionModel::trainList() const
+const QList<core::TrainIdentifyKey> &SelectionModel::trainList() const
 {
     return m_trainList;
 }
 
-const QSet<QString> &SelectionModel::trainSet() const
+const QSet<core::TrainIdentifyKey> &SelectionModel::trainSet() const
 {
     return m_trainSet;
 }
@@ -42,7 +42,8 @@ void SelectionModel::setSeatTypes(const QList<QString> &seatTypes)
     emit seatTypesChanged();
 }
 
-void SelectionModel::setTrains(const QList<QString> &trainList, const QSet<QString> &trainSet)
+void SelectionModel::setTrains(const QList<core::TrainIdentifyKey> &trainList,
+                               const QSet<core::TrainIdentifyKey> &trainSet)
 {
     if (m_trainList == trainList && m_trainSet == trainSet) {
         return;

@@ -242,29 +242,30 @@ void TrainNoDialog::updateSelectedTips(int leftCount, int rightCount)
     syncSelection();
 }
 
-bool TrainNoDialog::hasTrain(const QString &trainLabel) const
+bool TrainNoDialog::hasTrain(const core::TrainIdentifyKey &trainKey) const
 {
-    return trainSet.contains(trainLabel);
+    return trainSet.contains(trainKey);
 }
 
 void TrainNoDialog::addTrain(const core::TrainChoice &choice)
 {
-    // 键（core::trainLabel）是这趟车的身份：算法、冻结表与这里用的是同一个串。
-    const QString label = choice.label();
-    if (label.isEmpty() || trainSet.contains(label)) {
+    // 车次身份（core::TrainIdentifyKey）是这趟车的身份：算法、冻结表与这里
+    // 用的是同一组字段，不再是各自拼出来的串。
+    const core::TrainIdentifyKey key = choice.label();
+    if (key.isEmpty() || trainSet.contains(key)) {
         return;
     }
-    trainSet.insert(label);
+    trainSet.insert(key);
     trainNoMap.insert(choice.code, choice.trainNo);
 
     // 同一趟车已经在"已选中"列表里（清空未选中列表后 trainSet 被清过）：
     // 不要再往左列塞一条，同一个键在两侧各有一条界面就重了。
-    if (dListWidget->rightListKeys().contains(label)) {
+    if (dListWidget->rightListKeys().contains(key)) {
         return;
     }
 
     QListWidgetItem *item = new QListWidgetItem(choice.displayLabel());
-    item->setData(DoubleListWidget::KeyRole, label);
+    item->setData(DoubleListWidget::KeyRole, QVariant::fromValue(key));
     dListWidget->addLeftItem(item);
 }
 
@@ -273,17 +274,17 @@ void TrainNoDialog::addTrainFinish()
     dListWidget->setLeftCurrentRow(0);
 }
 
-void TrainNoDialog::addSelectedTrain(const QString &trainLabel)
+void TrainNoDialog::addSelectedTrain(const core::TrainIdentifyKey &trainKey)
 {
-    if (!trainLabel.isEmpty()) {
-        dListWidget->moveLeftItemToRightByKey(trainLabel);
+    if (!trainKey.isEmpty()) {
+        dListWidget->moveLeftItemToRightByKey(trainKey);
     }
 }
 
-void TrainNoDialog::removeSelectedTrain(const QString &trainLabel)
+void TrainNoDialog::removeSelectedTrain(const core::TrainIdentifyKey &trainKey)
 {
-    if (!trainLabel.isEmpty()) {
-        dListWidget->moveRightItemToLeftByKey(trainLabel);
+    if (!trainKey.isEmpty()) {
+        dListWidget->moveRightItemToLeftByKey(trainKey);
     }
 }
 
@@ -309,20 +310,20 @@ void TrainNoDialog::syncSelection()
     if (!m_selection) {
         return;
     }
-    // 选中集合直接取列表项携带的键（core::trainLabel）。
+    // 选中集合直接取列表项携带的车次身份（core::TrainIdentifyKey）。
     // 以前是把展示文本按空格切开再拼键，右括号被吃掉，拼出来的串与算法用的
     // 键永远不相等，用户勾选的车次对算法完全不可见。
-    QList<QString> list;
-    QSet<QString> set;
-    const QStringList keys = dListWidget->rightListKeys();
-    for (const QString &key : keys) {
+    QList<core::TrainIdentifyKey> list;
+    QSet<core::TrainIdentifyKey> set;
+    const QList<core::TrainIdentifyKey> keys = dListWidget->rightListKeys();
+    for (const core::TrainIdentifyKey &key : keys) {
         list.append(key);
         set.insert(key);
     }
     m_selection->setTrains(list, set);
 }
 
-const QSet<QString> &TrainNoDialog::getAllTrainSet() const
+const QSet<core::TrainIdentifyKey> &TrainNoDialog::getAllTrainSet() const
 {
     return trainSet;
 }

@@ -75,7 +75,9 @@ QVector<QVector<int>> buildTicketMatrix(const QVector<TrainRowFields> &trains)
     return matrix;
 }
 
-QString labelOf(const SelectionSnapshot &snapshot, int index)
+// 车次的结构化身份：车次号 + 出发站 + 到达站。
+// 三段都取自同一份车站表，因此界面与算法算出来的键永远指向同一趟车。
+core::TrainIdentifyKey labelOf(const SelectionSnapshot &snapshot, int index)
 {
     const TrainRowFields &row = snapshot.trains[index];
     return core::trainLabel(row[ESTATIONTRAINCODE],
@@ -120,7 +122,7 @@ QString seatNameOf(int column)
 TrainSelection selectTrainByRule(const SelectionSnapshot &snapshot,
                                  const QVector<QVector<int>> &matrix, TrainRule rule,
                                  const QList<QString> &seatTypes,
-                                 const QSet<QString> &selectedTrains, int passengerCount,
+                                 const QSet<core::TrainIdentifyKey> &selectedTrains, int passengerCount,
                                  const QString &trainCode)
 {
     TrainSelection selection;
@@ -149,7 +151,7 @@ TrainSelection selectTrainByRule(const SelectionSnapshot &snapshot,
                 if (row.empty() || matrix[i].isEmpty()) {
                     continue;
                 }
-                const QString label = labelOf(snapshot, i);
+                const core::TrainIdentifyKey label = labelOf(snapshot, i);
                 if (ctx.trainFrozen(label)) {
                     continue;
                 }
@@ -205,13 +207,13 @@ TrainSelection selectTrainByRule(const SelectionSnapshot &snapshot,
     }
     case TrainRule::SelectedOrder: {
         // 按用户勾选的顺序取第一趟够票的车；票不够时按余票最多取。
-        QHash<QString, int> indexByLabel;
+        QHash<core::TrainIdentifyKey, int> indexByLabel;
         for (int i = 0; i < snapshot.trains.size(); ++i) {
             indexByLabel.insert(labelOf(snapshot, i), i);
         }
         int partialBest = -1;
         int partialCount = 0;
-        for (const QString &label : ctx.selectedTrainList) {
+        for (const core::TrainIdentifyKey &label : ctx.selectedTrainList) {
             if (ctx.trainFrozen(label)) {
                 continue;
             }
@@ -251,7 +253,7 @@ TrainSelection selectTrainByRule(const SelectionSnapshot &snapshot,
             if (row.empty() || matrix[i].isEmpty()) {
                 continue;
             }
-            const QString label = labelOf(snapshot, i);
+            const core::TrainIdentifyKey label = labelOf(snapshot, i);
             if (ctx.trainFrozen(label)) {
                 continue;
             }
@@ -297,7 +299,7 @@ TrainSelection selectTrainByRule(const SelectionSnapshot &snapshot,
             if (row.empty() || matrix[i].isEmpty()) {
                 continue;
             }
-            const QString label = labelOf(snapshot, i);
+            const core::TrainIdentifyKey label = labelOf(snapshot, i);
             if (ctx.trainFrozen(label)) {
                 continue;
             }
@@ -768,8 +770,8 @@ AnalysisResult analyzeSingleTrain(const SelectionSnapshot &snapshot, const QStri
 
     // 这条路径只认给定的车次号，与用户勾选的车次无关：走"按发车时间"那条规则。
     const TrainSelection trainSelection =
-        selectTrainByRule(snapshot, matrix, TrainRule::EarliestDeparture, seatTypes, QSet<QString>(),
-                          passengerCount, trainCode);
+        selectTrainByRule(snapshot, matrix, TrainRule::EarliestDeparture, seatTypes,
+                          QSet<core::TrainIdentifyKey>(), passengerCount, trainCode);
     result.trainRule = trainSelection.rule;
     result.events += trainSelection.events;
     if (trainSelection.index < 0) {
@@ -792,7 +794,8 @@ AnalysisResult analyzeSingleTrain(const SelectionSnapshot &snapshot, const QStri
 }
 
 CandidateResult analyzeCandidate(const SelectionSnapshot &snapshot, const QString &date,
-                                 const QList<QString> &seatTypes, const QSet<QString> &trains)
+                                 const QList<QString> &seatTypes,
+                                 const QSet<core::TrainIdentifyKey> &trains)
 {
     CandidateResult result;
     const QVector<QVector<int>> matrix = buildTicketMatrix(snapshot.trains);

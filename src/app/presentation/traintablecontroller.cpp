@@ -293,7 +293,7 @@ void TrainTableController::selectRows(bool add)
         if (item == nullptr || item1 == nullptr || item2 == nullptr) {
             continue;
         }
-        const QString label = core::trainLabel(item->text(), item1->text(), item2->text());
+        const core::TrainIdentifyKey label = core::trainLabel(item->text(), item1->text(), item2->text());
         if (add) {
             m_selection->trainNoDialog()->addSelectedTrain(label);
         } else {

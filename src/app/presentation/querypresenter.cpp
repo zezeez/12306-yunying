@@ -171,7 +171,7 @@ void QueryPresenter::onTicketData(const core::TicketQueryResult &result)
         candidateSnapshot.stationMap = stationMap;
 
         const QList<QString> &candidateSeatTypes = m_selection->seatTypes();
-        const QSet<QString> &selectedTrains = m_selection->trainSet();
+        const QSet<core::TrainIdentifyKey> &selectedTrains = m_selection->trainSet();
         auto mayCandidate = [&]() {
             const core::analysis::CandidateResult candidateResult =
                 core::analysis::analyzeCandidate(candidateSnapshot,
@@ -261,7 +261,7 @@ void QueryPresenter::onTicketData(const core::TicketQueryResult &result)
                     m_requeryMidStation = false;
                     // 经停查询的状态与定时器都在网络线程，先把界面上的参数取成值再投递，
                     // 避免在界面线程直接调用 MidTrainQuery（定时器跨线程启动会失败）。
-                    const QList<QString> selectedTrainList = m_selection->trainList();
+                    const QList<core::TrainIdentifyKey> selectedTrainList = m_selection->trainList();
                     const QMap<QString, QString> trainNoMap = m_trainNoMapReader
                                                                   ? m_trainNoMapReader()
                                                                   : QMap<QString, QString>();

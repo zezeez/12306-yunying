@@ -1,10 +1,13 @@
 #ifndef DOUBLELISTWIDGET_H
 #define DOUBLELISTWIDGET_H
 #include <QObject>
+#include <QList>
 #include <QListWidget>
 #include <QPushButton>
 #include <QLabel>
 #include <QHBoxLayout>
+
+#include "core/domain/train_identify_key.h"
 
 // 双列移动列表：左边是"未选中"，右边是"已选中"。
 //
@@ -12,8 +15,9 @@
 // 以前还并行维护了两个 QStringList 影子表，文本型 add/move 只更新目标侧，
 // 源侧影子表留着旧文本，界面与影子表就此分叉。
 //
-// 条目还可以带一个"键"（KeyRole，例如车次标签）：展示文本会随时刻变化，
-// 键不会，需要按"同一项"移动或读取时用键，不用文本。
+// 条目还可以带一个"键"（KeyRole）：展示文本会随时刻变化，键不会，
+// 需要按"同一项"移动或读取时用键，不用文本。车次列表的键是结构化身份
+// （core::TrainIdentifyKey），存在 QVariant 里，不经过字符串往返。
 class DoubleListWidget: public QWidget
 {
     Q_OBJECT
@@ -37,8 +41,8 @@ public:
     bool moveLeftItemToRight(const QString &text, enum Qt::MatchFlag flag);
     bool moveRightItemToLeft(const QString &text, enum Qt::MatchFlag flag);
     // 按键移动：展示文本相同但键不同的项不会被误当成同一项。
-    bool moveLeftItemToRightByKey(const QString &key);
-    bool moveRightItemToLeftByKey(const QString &key);
+    bool moveLeftItemToRightByKey(const core::TrainIdentifyKey &key);
+    bool moveRightItemToLeftByKey(const core::TrainIdentifyKey &key);
     void moveCurrentLeftItemToRight();
     void moveCurrentLeftItemToRightAll();
     void moveCurrentRightItemToLeft();
@@ -71,8 +75,8 @@ public:
     QStringList leftListContent() const;
     QStringList rightListContent() const;
     // 两侧条目携带的键（没有键的条目不计入）。
-    QStringList leftListKeys() const;
-    QStringList rightListKeys() const;
+    QList<core::TrainIdentifyKey> leftListKeys() const;
+    QList<core::TrainIdentifyKey> rightListKeys() const;
     void setLeftCurrentRow(int row);
     void setRightCurrentRow(int row);
 

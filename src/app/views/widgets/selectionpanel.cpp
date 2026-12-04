@@ -90,12 +90,12 @@ const QList<QString> &SelectionPanel::seatTypes() const
     return m_selectionModel->seatTypes();
 }
 
-const QList<QString> &SelectionPanel::trainList() const
+const QList<core::TrainIdentifyKey> &SelectionPanel::trainList() const
 {
     return m_selectionModel->trainList();
 }
 
-const QSet<QString> &SelectionPanel::trainSet() const
+const QSet<core::TrainIdentifyKey> &SelectionPanel::trainSet() const
 {
     return m_selectionModel->trainSet();
 }
@@ -120,9 +120,9 @@ SeatDialog *SelectionPanel::seatDialog() const
     return m_seatDialog;
 }
 
-bool SelectionPanel::hasTrain(const QString &trainLabel) const
+bool SelectionPanel::hasTrain(const core::TrainIdentifyKey &trainKey) const
 {
-    return m_trainNoDialog != nullptr && m_trainNoDialog->hasTrain(trainLabel);
+    return m_trainNoDialog != nullptr && m_trainNoDialog->hasTrain(trainKey);
 }
 
 void SelectionPanel::autoAddTrain(const core::TrainChoice &choice)

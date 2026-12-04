@@ -17,6 +17,7 @@
 #include "core/domain/literals.h"
 #include "core/domain/user_config.h"
 #include "core/domain/grab_setting.h"
+#include "core/domain/train_description.h"
 #include "net/transport/networkexecutor.h"
 #include "net/contracts/iloginservice.h"
 #include "net/contracts/iorderflowservice.h"
@@ -111,7 +112,7 @@ void GrabController::toggle()
 void GrabController::startAfterConfirmation()
 {
     const QList<QString> candidateSeats = m_selection->seatTypes();
-    const QSet<QString> candidateTrains = m_selection->trainSet();
+    const QSet<core::TrainIdentifyKey> candidateTrains = m_selection->trainSet();
     m_executor->post([orderFlow = m_orderFlow, candidateSeats, candidateTrains]() {
         orderFlow->setCandidateSelectionSnapshot(candidateSeats, candidateTrains);
     });
@@ -311,10 +312,11 @@ QString GrabController::grabPromptHtml() const
     prompt.truncate(prompt.length() - 1);
 
     prompt += _("<br>车次：");
-    const QList<QString> &train = m_selection->trainList();
+    const QList<core::TrainIdentifyKey> &train = m_selection->trainList();
     int count = qMin(train.size(), 50);
     for (int i = 0; i < count; i++) {
-        QString s = train[i];
+        // 车次身份是结构化的，可读文本由 core 生成：这里不再自己拼串。
+        QString s = core::trainKeyText(train[i]);
         prompt += s.remove('(') + _("、");
     }
     if (count < train.size()) {

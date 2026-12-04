@@ -13,32 +13,32 @@ FrozenTrain::~FrozenTrain()
 
 }
 
-void FrozenTrain::addFrozenTrain(const QString &trainDesc, int seconds)
+void FrozenTrain::addFrozenTrain(const core::TrainIdentifyKey &trainKey, int seconds)
 {
-    frozenTrain.insert(trainDesc, seconds);
-    emit frozenChanged(trainDesc, true);
+    frozenTrain.insert(trainKey, seconds);
+    emit frozenChanged(trainKey, true);
     if (!frozenTimer.isActive()) {
         frozenTimer.start();
     }
 }
 
-void FrozenTrain::removeFrozenTrain(const QString &trainDesc)
+void FrozenTrain::removeFrozenTrain(const core::TrainIdentifyKey &trainKey)
 {
-    frozenTrain.remove(trainDesc);
-    emit frozenChanged(trainDesc, false);
+    frozenTrain.remove(trainKey);
+    emit frozenChanged(trainKey, false);
     if (frozenTrain.isEmpty() && frozenTimer.isActive()) {
         frozenTimer.stop();
     }
 }
 
-bool FrozenTrain::queryTrainIsFrozen(const QString &trainDesc)
+bool FrozenTrain::queryTrainIsFrozen(const core::TrainIdentifyKey &trainKey)
 {
-    return frozenTrain.find(trainDesc) != frozenTrain.end();
+    return frozenTrain.find(trainKey) != frozenTrain.end();
 }
 
 void FrozenTrain::detectFrozenTimeout()
 {
-    QMap<QString, int>::iterator it;
+    QMap<core::TrainIdentifyKey, int>::iterator it;
     int remainSeconds;
     for (it = frozenTrain.begin();
          it != frozenTrain.end();
@@ -47,7 +47,7 @@ void FrozenTrain::detectFrozenTimeout()
         remainSeconds--;
         it.value() = remainSeconds;
         if (remainSeconds <= 0) {
-            qDebug() << "remove " << it.key() << " because timeout";
+            qDebug() << "remove" << it.key() << "because timeout";
             emit frozenChanged(it.key(), false);
             it = frozenTrain.erase(it);
         } else {

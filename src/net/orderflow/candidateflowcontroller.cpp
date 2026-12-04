@@ -116,7 +116,7 @@ void CandidateFlowController::setPassengerNames(const QStringList &passengerName
 }
 
 void CandidateFlowController::setCandidateSelection(const QList<QString> &candidateSeatTypes,
-                                                    const QSet<QString> &candidateTrains)
+                                                    const QSet<core::TrainIdentifyKey> &candidateTrains)
 {
     m_selection.candidateSeatTypes = candidateSeatTypes;
     m_selection.candidateTrains = candidateTrains;

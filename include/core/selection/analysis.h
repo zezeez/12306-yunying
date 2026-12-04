@@ -81,7 +81,8 @@ AnalysisResult analyzeSingleTrain(const SelectionSnapshot &snapshot, const QStri
 
 // 候补分析：在车次里找可以候补的席别。
 CandidateResult analyzeCandidate(const SelectionSnapshot &snapshot, const QString &date,
-                                 const QList<QString> &seatTypes, const QSet<QString> &trains);
+                                 const QList<QString> &seatTypes,
+                                 const QSet<core::TrainIdentifyKey> &trains);
 
 } // namespace analysis
 } // namespace core

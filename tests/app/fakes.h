@@ -9,10 +9,13 @@
 
 #include <QList>
 #include <QMap>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QVariantMap>
 #include <QVector>
+
+#include "core/domain/train_identify_key.h"
 
 class FakeLoginService : public ILoginService
 {
@@ -38,11 +41,11 @@ public:
     int snapshotCalls = 0;
     int stopCalls = 0;
     QList<QString> lastSeats;
-    QSet<QString> lastTrains;
+    QSet<core::TrainIdentifyKey> lastTrains;
 
     void setSelectedPassengerNames(const QStringList &) override {}
     void setCandidateSelectionSnapshot(const QList<QString> &seatTypes,
-                                       const QSet<QString> &trains) override
+                                       const QSet<core::TrainIdentifyKey> &trains) override
     {
         ++snapshotCalls;
         lastSeats = seatTypes;
@@ -79,8 +82,8 @@ public:
     void queryScName(const QString &) override {}
     void queryAllCacheSaleTime() override {}
     void queryLcTime(const QString &, const QString &) override {}
-    bool queryFrozenTrain(const QString &) override { return false; }
-    void restartMidStationQuery(const QList<QString> &, const QMap<QString, QString> &,
+    bool queryFrozenTrain(const core::TrainIdentifyKey &) override { return false; }
+    void restartMidStationQuery(const QList<core::TrainIdentifyKey> &, const QMap<QString, QString> &,
                                 const QList<QString> &, int) override {}
 
 private:

@@ -21,19 +21,19 @@ public:
     ~TrainNoDialog();
     void setUp();
     void updateSelectedTips(int leftCount, int rightCount);
-    // 判断依据是选择键（core::trainLabel），不是展示文本：
-    // 展示文本带时刻，会变；键不会。
-    bool hasTrain(const QString &trainLabel) const;
+    // 判断依据是车次身份（core::TrainIdentifyKey），不是展示文本：
+    // 展示文本带时刻，会变；身份是三个字段，不会。
+    bool hasTrain(const core::TrainIdentifyKey &trainKey) const;
     // 加入"未选中车次"列表：键与展示文本都由 core 生成，对话框不拼串。
     void addTrain(const core::TrainChoice &choice);
     void addTrainFinish();
     // 按键在两侧之间移动条目。
-    void addSelectedTrain(const QString &trainLabel);
-    void removeSelectedTrain(const QString &trainLabel);
+    void addSelectedTrain(const core::TrainIdentifyKey &trainKey);
+    void removeSelectedTrain(const core::TrainIdentifyKey &trainKey);
     void addSelectedTrainAll();
     void clearSelectedTrain();
     void clearUnSelectedTrain();
-    const QSet<QString> &getAllTrainSet() const;
+    const QSet<core::TrainIdentifyKey> &getAllTrainSet() const;
     const QMap<QString, QString> &getTrainNoMap() const;
     void setSelectedTrainNo();
     void setUnselectedTrainNo();
@@ -47,9 +47,11 @@ signals:
     void selectedTipsChanged(const QString &tips);
 
 public:
-    // 已知车次的"选择键"集合（core::trainLabel）。
-    QSet<QString> trainSet;
+    // 已知车次的身份集合（core::TrainIdentifyKey）。
+    QSet<core::TrainIdentifyKey> trainSet;
     // 车次号 → 12306 内部车次编号（请求参数用）。
+    // 注意这一维是"车次号"，不是上面的身份键：同一车次号可能对应不同的
+    // 起讫站，身份键才是区分它们的。
     QMap<QString, QString> trainNoMap;
     DoubleListWidget *dListWidget;
 

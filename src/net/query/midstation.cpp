@@ -32,7 +32,7 @@ MidTrainQuery::~MidTrainQuery() = default;
 void MidTrainQuery::reset()
 {
     m_pendingTrains.clear();
-    m_currentTrain.clear();
+    m_currentTrain = core::TrainIdentifyKey();
     m_trainNoMap.clear();
     m_seatTypes.clear();
     m_passengerCount = 0;
@@ -57,11 +57,10 @@ void MidTrainQuery::start(const MidStationSelection &selection)
     m_trainNoMap = selection.trainNoMap;
     m_seatTypes = selection.seatTypes;
     m_passengerCount = selection.passengerCount;
-    for (const QString &s : selection.trains) {
-        QStringList train = s.split(' ');
-        if (train.size() > 2) {
-            train[1].remove(0, 1);
-            m_pendingTrains.enqueue(train);
+    // 车次身份是结构化的：直接排队即可，不需要再把展示文本切开还原。
+    for (const core::TrainIdentifyKey &key : selection.trains) {
+        if (!key.isEmpty()) {
+            m_pendingTrains.enqueue(key);
         }
     }
     m_timer.start();
@@ -92,21 +91,20 @@ void MidTrainQuery::queryTimeout()
     queryTrain(m_currentTrain);
 }
 
-int MidTrainQuery::queryTrain(const QStringList &trainInfo)
+int MidTrainQuery::queryTrain(const core::TrainIdentifyKey &trainKey)
 {
-    if (trainInfo.size() < 3) {
+    if (trainKey.isEmpty()) {
         return -1;
     }
 
-    QStringList info = trainInfo;
-    info[0] = m_trainNoMap.value(info[0]);
-    // stationName to stationCode
-    info[1] = m_session.getStaCode()->value(info[1]);
-    info[2] = m_session.getStaCode()->value(info[2]);
-    info.push_back(AppConfig::instance().snapshot()->getUserConfig().tourDate);
+    // 车次号 → 12306 内部编号；站名 → 站码。
+    const QString trainNo = m_trainNoMap.value(trainKey.trainCode());
+    const QString fromCode = m_session.getStaCode()->value(trainKey.fromStationName());
+    const QString toCode = m_session.getStaCode()->value(trainKey.toStationName());
+    const QString date = AppConfig::instance().snapshot()->getUserConfig().tourDate;
 
     const QString argsStr = _("?train_no=%1&from_station_telecode=%2&to_station_telecode=%3&depart_date=%4")
-                                .arg(info[0], info[1], info[2], info[3]);
+                                .arg(trainNo, fromCode, toCode, date);
     QUrl url(_(QEURYTRAINSTOPSTATION) + argsStr);
     http().send(HttpRequest::get(url, EQUERYSTOPSTATIONANALYSIS), [this](QNetworkReply *reply_) { queryTrainStopStationReply(reply_); });
     return 0;
@@ -124,7 +122,7 @@ void MidTrainQuery::queryTrainStopStationReply(QNetworkReply *reply)
 
 int MidTrainQuery::onStopStationReply(const QVariantMap &data)
 {
-    if (m_currentTrain.size() < 3) {
+    if (m_currentTrain.isEmpty()) {
         return -1;
     }
     QVariantMap data1 = data[_("data")].toMap();
@@ -138,13 +136,13 @@ int MidTrainQuery::onStopStationReply(const QVariantMap &data)
             QString s;
             if (i == 0) {
                 trainCode = data3[_("station_train_code")].toString();
-                stationVec.append(m_session.getStaCode()->value(m_currentTrain[1]));
+                stationVec.append(m_session.getStaCode()->value(m_currentTrain.fromStationName()));
             }
             s = data3["station_name"].toString();
             stationVec.append(m_session.getStaCode()->value(s));
         }
-        initStations(trainCode, stationVec, m_currentTrain[2],
-                     m_session.getStaCode()->value(m_currentTrain[2]));
+        initStations(trainCode, stationVec, m_currentTrain.toStationName(),
+                     m_session.getStaCode()->value(m_currentTrain.toStationName()));
     }
     return 0;
 }
@@ -262,8 +260,8 @@ int MidTrainQuery::onStationTicketReply(const QVariantMap &data,
         const AppConfig::ConfigSnapshot cfg = AppConfig::instance().snapshot();
         selection.grabSetting = cfg->grabSetting;
         selection.candidateSetting = cfg->candidateSetting;
-        selection.isTrainFrozen = [this](const QString &trainLabel) {
-            return m_state.frozenTrain.queryTrainIsFrozen(trainLabel);
+        selection.isTrainFrozen = [this](const core::TrainIdentifyKey &trainKey) {
+            return m_state.frozenTrain.queryTrainIsFrozen(trainKey);
         };
         // 分析层只产出事实；通知正文由 app 层拼（app::midStationMessage）。
         core::analysis::SelectionSnapshot snapshot;

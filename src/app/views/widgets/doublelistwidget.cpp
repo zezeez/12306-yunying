@@ -5,14 +5,15 @@
 namespace {
 
 // 按键找条目：没有键的条目永远不匹配（空键不是有效标识）。
-QListWidgetItem *findItemByKey(QListWidget *list, const QString &key)
+// 键是结构化身份，存在 QVariant 里，比较的是字段而不是拼出来的串。
+QListWidgetItem *findItemByKey(QListWidget *list, const core::TrainIdentifyKey &key)
 {
     if (key.isEmpty()) {
         return nullptr;
     }
     for (int row = 0; row < list->count(); ++row) {
         QListWidgetItem *item = list->item(row);
-        if (item->data(DoubleListWidget::KeyRole).toString() == key) {
+        if (item->data(DoubleListWidget::KeyRole).value<core::TrainIdentifyKey>() == key) {
             return item;
         }
     }
@@ -217,7 +218,7 @@ bool DoubleListWidget::moveRightItemToLeft(const QString &text, enum Qt::MatchFl
     return true;
 }
 
-bool DoubleListWidget::moveLeftItemToRightByKey(const QString &key)
+bool DoubleListWidget::moveLeftItemToRightByKey(const core::TrainIdentifyKey &key)
 {
     QListWidgetItem *item = findItemByKey(leftListWidget, key);
     if (item == nullptr) {
@@ -236,7 +237,7 @@ bool DoubleListWidget::moveLeftItemToRightByKey(const QString &key)
     return true;
 }
 
-bool DoubleListWidget::moveRightItemToLeftByKey(const QString &key)
+bool DoubleListWidget::moveRightItemToLeftByKey(const core::TrainIdentifyKey &key)
 {
     QListWidgetItem *item = findItemByKey(rightListWidget, key);
     if (item == nullptr) {
@@ -280,7 +281,7 @@ void DoubleListWidget::moveCurrentLeftItemToRightAll()
         leftListWidget->setCurrentRow(leftListWidget->count() - 1);
         while (leftListWidget->count()) {
             item = leftListWidget->takeItem(leftListWidget->currentRow());
-            const QString key = item->data(KeyRole).toString();
+            const core::TrainIdentifyKey key = item->data(KeyRole).value<core::TrainIdentifyKey>();
             if (!key.isEmpty() && findItemByKey(rightListWidget, key) != nullptr) {
                 // 右侧已经有同一项：丢掉重复项，别让界面上出现两条一样的车次。
                 delete item;
@@ -320,7 +321,7 @@ void DoubleListWidget::moveCurrentRightItemToLeftAll()
         rightListWidget->setCurrentRow(rightListWidget->count() - 1);
         while (rightListWidget->count()) {
             item = rightListWidget->takeItem(rightListWidget->currentRow());
-            const QString key = item->data(KeyRole).toString();
+            const core::TrainIdentifyKey key = item->data(KeyRole).value<core::TrainIdentifyKey>();
             if (!key.isEmpty() && findItemByKey(leftListWidget, key) != nullptr) {
                 delete item;
                 continue;
@@ -521,11 +522,12 @@ QStringList DoubleListWidget::rightListContent() const
     return content;
 }
 
-QStringList DoubleListWidget::leftListKeys() const
+QList<core::TrainIdentifyKey> DoubleListWidget::leftListKeys() const
 {
-    QStringList keys;
+    QList<core::TrainIdentifyKey> keys;
     for (int row = 0; row < leftListWidget->count(); ++row) {
-        const QString key = leftListWidget->item(row)->data(KeyRole).toString();
+        const core::TrainIdentifyKey key = leftListWidget->item(row)->data(KeyRole)
+                                               .value<core::TrainIdentifyKey>();
         if (!key.isEmpty()) {
             keys.append(key);
         }
@@ -533,11 +535,12 @@ QStringList DoubleListWidget::leftListKeys() const
     return keys;
 }
 
-QStringList DoubleListWidget::rightListKeys() const
+QList<core::TrainIdentifyKey> DoubleListWidget::rightListKeys() const
 {
-    QStringList keys;
+    QList<core::TrainIdentifyKey> keys;
     for (int row = 0; row < rightListWidget->count(); ++row) {
-        const QString key = rightListWidget->item(row)->data(KeyRole).toString();
+        const core::TrainIdentifyKey key = rightListWidget->item(row)->data(KeyRole)
+                                               .value<core::TrainIdentifyKey>();
         if (!key.isEmpty()) {
             keys.append(key);
         }

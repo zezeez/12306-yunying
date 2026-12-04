@@ -91,7 +91,12 @@ void FlowTest::grabWaitsForViewConfirmation()
     SelectionModel selection;
     selection.setPassengers(QStringList{QStringLiteral("乘客甲")});
     selection.setSeatTypes({QStringLiteral("二等座")});
-    selection.setTrains({QStringLiteral("G1")}, {QStringLiteral("G1")});
+    selection.setTrains({core::TrainIdentifyKey(QStringLiteral("G1"),
+                                         QStringLiteral("北京南"),
+                                         QStringLiteral("上海虹桥"))},
+                      {core::TrainIdentifyKey(QStringLiteral("G1"),
+                                         QStringLiteral("北京南"),
+                                         QStringLiteral("上海虹桥"))});
 
     FakeLoginService login;
     FakeOrderFlowService order;
@@ -143,7 +148,12 @@ void FlowTest::grabStopNeedsNoConfirmation()
     SelectionModel selection;
     selection.setPassengers(QStringList{QStringLiteral("乘客甲")});
     selection.setSeatTypes({QStringLiteral("二等座")});
-    selection.setTrains({QStringLiteral("G1")}, {QStringLiteral("G1")});
+    selection.setTrains({core::TrainIdentifyKey(QStringLiteral("G1"),
+                                         QStringLiteral("北京南"),
+                                         QStringLiteral("上海虹桥"))},
+                      {core::TrainIdentifyKey(QStringLiteral("G1"),
+                                         QStringLiteral("北京南"),
+                                         QStringLiteral("上海虹桥"))});
 
     FakeLoginService login;
     FakeOrderFlowService order;
