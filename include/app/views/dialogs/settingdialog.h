@@ -2,75 +2,70 @@
 #define SETTINGDIALOG_H
 
 #include <QDialog>
-#include <QTabWidget>
-#include <QPushButton>
-#include <QRadioButton>
-#include <QLabel>
-#include <QCheckBox>
 #include <QVector>
-#include "core/config/appconfig.h"
-#include "core/config/config_store.h"
-#include "core/session/sessiondata.h"
 
-namespace net { class NetworkExecutor; }
-namespace core { class LogBus; }
-namespace app { class NotificationService; }
-class ISupportService;
+#include "core/config/config_store.h"
+
 class ConfigData;
 
+namespace app {
+class NotificationService;
+class GeneralSettingsPage;
+class GrabSettingsPage;
+class CandidateSettingsPage;
+class NotifySettingsPage;
+class WxNotifySettingsPage;
+class PaySettingsPage;
+}
+
+// 设置对话框：现在只做编排，不再自己建控件。
+//
+// 六个页签的内容以前全挤在这个类里（1300 多行、八十多个 connect），改一个
+// 页签要在同一个文件里翻另外五个。现在拆成 app::SettingsPage 的六个分区
+// 类，本类只剩三件事：
+//   * 持有全设置页共用的那一个 ConfigStore 与 ConfigData；
+//   * 建好六个分区并挂到页签上；
+//   * 把对外的几个窄接口转发给对应分区。
 class SettingDialog : public QDialog
 {
     Q_OBJECT
 public:
-    explicit SettingDialog(net::NetworkExecutor *executor, app::NotificationService *notifications, core::LogBus *logBus, ISupportService *support, ConfigData *config, QWidget *parent = nullptr);
-    net::NetworkExecutor *m_executor = nullptr;
-    app::NotificationService *m_notifications = nullptr;
-    core::LogBus *m_logBus = nullptr;
-    ISupportService *m_support = nullptr;
-    ~SettingDialog();
-    // 邮件/微信通知/候补结束这几类网络事件由设置页自己订阅。
-    void wireServiceEvents();
-    void commonSetting(QTabWidget *tab);
-    void grabTicketSetting(QTabWidget *tab);
+    explicit SettingDialog(app::NotificationService *notifications, ConfigData *config,
+                           QWidget *parent = nullptr);
+    ~SettingDialog() override;
+
+    // 构建六个页签。
     void setUp();
-    void setSelectedTrainNo();
-    void setUnselectedTrainNo();
-    void closeCandidate();
-    void candidateSetting(QTabWidget *tab);
-    void sendTestMail();
-    void notifySetting(QTabWidget *tab);
-    void wxNotifySetting(QTabWidget *tab);
-    void paySetting(QTabWidget *tab);
-    // 日志走 LogBus，与 net 层同一条通道，不再经 MainWindow 转发。
-    void log(const QString &message);
+
+    // 邮件/微信通知/候补结束这几类网络事件由各设置分区自己订阅。
+    void wireServiceEvents();
+
     // 车次类型显隐以只读快照交给表格，控件状态不再被外部反向读取。
     QVector<bool> visibleTrainTypes() const;
+
+public slots:
+    // 候补流程结束时清掉「候补购票」勾选。
+    void closeCandidate();
 
 signals:
     // 时间服务器变更后请求主窗口重新对时（应用级动作，不归设置页做）。
     void timeSyncRequested();
 
-public:
-    QLabel *emailTestMsgLa;
-
-    QRadioButton *shortRb;
-    QRadioButton *randomRb;
-    QRadioButton *fastIntervalRb;
-    QRadioButton *customRb;
-
-    QLabel *wxNotifyLabel;
-
-    QCheckBox *candidateCB;
-
-    // 配置由主窗口注入：设置页读写的是同一份 ConfigData，不再自己取单例。
-    ConfigData *m_config = nullptr;
-
-    // 配置写入仍只有 ConfigStore 一个入口；整个设置页共用这一个实例，
+private:
+    // 配置写入仍只有 ConfigStore 一个入口；六个分区共用这一个实例，
     // 避免在几十个槽里反复构造 QSettings（同一个键被不同实例读写时容易读到旧值）。
     core::ConfigStore m_settings;
+    // 配置由主窗口注入：设置页读写的是同一份 ConfigData，不再自己取单例。
+    ConfigData *m_config = nullptr;
+    // 通知投递在服务里，不在对话框里；设置页只在需要时用它发测试消息。
+    app::NotificationService *m_notifications = nullptr;
 
-    QVector<bool> m_trainTypeShowVec;
-    void setTrainTypeVisible(char code, bool visible);
+    app::GeneralSettingsPage *m_generalPage = nullptr;
+    app::GrabSettingsPage *m_grabPage = nullptr;
+    app::CandidateSettingsPage *m_candidatePage = nullptr;
+    app::NotifySettingsPage *m_notifyPage = nullptr;
+    app::WxNotifySettingsPage *m_wxNotifyPage = nullptr;
+    app::PaySettingsPage *m_payPage = nullptr;
 };
 
 #endif // SETTINGDIALOG_H
