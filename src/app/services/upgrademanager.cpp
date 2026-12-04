@@ -1,12 +1,12 @@
 #include "app/services/upgrademanager.h"
 #include "core/domain/literals.h"
+#include "core/update/update_install.h"
 #include "core/update/update_manifest.h"
+#include "core/log/log_bus.h"
 #include "version.h"
 #include "net/transport/networkexecutor.h"
 #include "net/contracts/isupportservice.h"
-#include "net/contracts/isupportservice.h"
 #include <QCoreApplication>
-#include <QDebug>
 #include <QDir>
 #include <QFile>
 #include <QMessageBox>
@@ -14,9 +14,18 @@
 #include <QProcess>
 #include <QIODevice>
 
-UpgradeManager::UpgradeManager(net::NetworkExecutor *executor, ISupportService *support, QObject *parent) : QObject(parent), m_executor(executor), m_support(support)
+UpgradeManager::UpgradeManager(net::NetworkExecutor *executor, ISupportService *support,
+                             core::LogBus *log, QObject *parent)
+    : QObject(parent), m_executor(executor), m_support(support), m_log(log)
 {
     updatePd = nullptr;
+}
+
+void UpgradeManager::postLog(const QString &message) const
+{
+    if (m_log) {
+        m_log->post(message);
+    }
 }
 
 UpgradeManager::~UpgradeManager()
@@ -199,9 +208,10 @@ QString verdictText(core::update::ManifestVerdict verdict)
 
 } // namespace
 
-void UpgradeManager::downloadFinished(const QUrl &url, const QByteArray &fileContent)
+void UpgradeManager::downloadFinished(const QUrl &url, const QString &filePath)
 {
-    if (fileContent.isEmpty()) {
+    // 更新包由传输层直接落盘：这里拿到的是路径，不再是整包内容。
+    if (filePath.isEmpty() || !QFile::exists(filePath)) {
         QMessageBox::warning(nullptr, tr("更新失败"), tr("更新包内容为空，已取消安装。"));
         return;
     }
@@ -212,39 +222,25 @@ void UpgradeManager::downloadFinished(const QUrl &url, const QByteArray &fileCon
     const core::update::ManifestVerdict verdict = core::update::checkUpdateManifest(
         url.url(), expectedSha256, allowedDownloadHosts(), insecureDownloadHosts());
     if (verdict != core::update::ManifestVerdict::Ok) {
-        qWarning() << "refuse update package:" << url.url()
-                   << "verdict" << static_cast<int>(verdict);
+        postLog(_("更新包被拒绝安装：%1（校验结论 %2）")
+                    .arg(url.host(), verdictText(verdict)));
+        QFile::remove(filePath);
         QMessageBox::warning(nullptr, tr("更新失败"),
                              tr("更新包未通过校验，已拒绝安装（%1）。").arg(verdictText(verdict)));
         return;
     }
-    if (!core::update::digestMatches(expectedSha256, fileContent)) {
-        qWarning() << "update package sha256 mismatch, expected" << expectedSha256;
+
+    // 摘要对落盘文件流式计算：更新包上百 MB 时不必把整包读进内存，
+    // 内存占用与包大小无关。
+    if (!core::update::digestMatchesFile(expectedSha256, filePath)) {
+        postLog(_("更新包 SHA-256 不匹配，已拒绝安装"));
+        QFile::remove(filePath);
         QMessageBox::warning(nullptr, tr("更新失败"),
                              tr("更新包校验失败（SHA-256 不匹配），已拒绝安装。"));
         return;
     }
 
-    // 先落到系统临时目录：校验通过才动安装目录。
-    QDir tmp(QDir::tempPath() + _("/yuny_update"));
-    if (!tmp.exists() && !tmp.mkpath(_("."))) {
-        QMessageBox::warning(nullptr, tr("更新失败"), tr("无法创建临时目录：%1").arg(tmp.path()));
-        return;
-    }
-    const QString fileName = tmp.filePath(fileNameFromUrl(url.url()));
-    QFile file(fileName);
-    if (!file.open(QIODevice::WriteOnly)) {
-        QMessageBox::warning(nullptr, tr("更新失败"), tr("%1: 无法打开文件写入").arg(fileName));
-        return;
-    }
-    if (file.write(fileContent) != fileContent.size()) {
-        file.close();
-        QFile::remove(fileName);
-        QMessageBox::warning(nullptr, tr("更新失败"), tr("%1: 更新包写入不完整").arg(fileName));
-        return;
-    }
-    file.close();
-    doUpgrade(fileName);
+    doUpgrade(filePath);
 }
 
 int UpgradeManager::startProcess(const QString &file)
@@ -265,25 +261,37 @@ int UpgradeManager::startProcess(const QString &file)
     return 0;
 }
 
-void UpgradeManager::copyDirRecursively(const QString &from, const QString &to)
+QString UpgradeManager::installRoot() const
 {
-    QDir src(from);
-    if (!QDir().mkpath(to)) {
+    // 每个版本一个子目录：旧版本留着，回滚时直接可用。
+    // 算法只有一处（core::update::installRootFrom）：版本指针、待确认标记、
+    // 更新落地都指着同一个根，两处各算一遍迟早算出两个不同的根。
+    return core::update::installRootFrom(QCoreApplication::applicationDirPath());
+}
+
+void UpgradeManager::rollbackToPreviousVersion(const QString &previousDirName)
+{
+    // 悬着的更新标记必须一并清掉：它留着，下次启动还会再退一次。
+    core::update::clearPendingUpdate(installRoot());
+    if (previousDirName.isEmpty()) {
         return;
     }
-    const QFileInfoList entries = src.entryInfoList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot);
-    for (const QFileInfo &entry : entries) {
-        const QString dst = to + QLatin1Char('/') + entry.fileName();
-        if (entry.isDir()) {
-            copyDirRecursively(entry.absoluteFilePath(), dst);
-        } else {
-            QFile::copy(entry.absoluteFilePath(), dst);
-        }
+    QString error;
+    if (!core::update::writeVersionPointer(installRoot(), previousDirName, &error)) {
+        postLog(_("回滚失败：无法写入版本指针：%1").arg(error));
+        return;
     }
+    postLog(_("已回退到上一版本：%1").arg(previousDirName));
 }
 
 void UpgradeManager::doUpgrade(const QString &fileName)
 {
+    // 进度对话框可能已经没了（用户取消过、或失败回调先到了）：
+    // 没有它就不能继续——不能让一个空指针承担后面的流程。
+    if (!updatePd) {
+        QFile::remove(fileName);
+        return;
+    }
     updatePd->setLabelText(_("正在解压文件%1").arg(fileName));
     // 7za 由发布包随程序一起分发，按可执行文件所在目录找，不依赖当前工作目录。
     const QDir appDir(QCoreApplication::applicationDirPath());
@@ -294,37 +302,69 @@ void UpgradeManager::doUpgrade(const QString &fileName)
 #endif
     if (!QFile::exists(sevenZip)) {
         upgradeFinished();
+        QFile::remove(fileName);
         QMessageBox::warning(nullptr, tr("更新失败"), tr("缺少解压工具：%1").arg(sevenZip));
         return;
     }
 
-    // 解压到临时暂存目录，全部成功后再替换安装目录，避免半截更新。
-    QDir tmp(QDir::tempPath() + _("/yuny_update"));
-    const QString staging = tmp.filePath(_("staged_") + newVersion);
+    // 暂存目录放在安装根目录下，而不是系统临时目录：只有同卷时 rename 才是
+    // 原子的。临时目录常常在另一个卷上，rename 失败后退化成逐文件拷贝，
+    // 中途失败就会留下半截更新。
+    const QString root = installRoot();
+    const QString staging = QDir(root).filePath(_(".staging_") + newVersion);
     QDir(staging).removeRecursively();
     if (!QDir().mkpath(staging)) {
         upgradeFinished();
+        QFile::remove(fileName);
         QMessageBox::warning(nullptr, tr("更新失败"), tr("无法创建暂存目录：%1").arg(staging));
         return;
     }
-    const QString installRoot = QDir::cleanPath(appDir.absolutePath() + _("/.."));
     int ret = QProcess::execute(sevenZip, {_("x"), _("-y"), _("-o") + staging, fileName});
     if (ret != 0) {
         upgradeFinished();
         QDir(staging).removeRecursively();
+        QFile::remove(fileName);
         QMessageBox::warning(nullptr, tr("更新失败"), tr("%1: 解压文件失败").arg(fileName));
         return;
     }
 
-    const QString targetDir = installRoot + _("/yuny_") + newVersion;
-    QDir(targetDir).removeRecursively();
-    if (!QDir().rename(staging, targetDir)) {
-        // 跨卷 rename 会失败：退化成逐文件拷贝。
-        copyDirRecursively(staging, targetDir);
-        QDir(staging).removeRecursively();
+    // 上一版本的目录名：更新失败时据此回滚。旧目录本身不删除。
+    const QString previousDirName = core::update::readVersionPointer(root);
+    const QString targetDir = QDir(root).filePath(_("yuny_") + newVersion);
+
+    // 落地：优先同卷 rename（原子）；跨卷时退化成逐文件拷贝，且每一步都检查
+    // 结果——拷贝失败必须报错，不能留下"看起来装好了"的半截安装。
+    const core::update::InstallResult install =
+        core::update::publishStagedDirectory(staging, targetDir);
+    if (install.verdict != core::update::InstallVerdict::Ok) {
+        upgradeFinished();
+        QFile::remove(fileName);
+        postLog(_("安装更新包失败：%1").arg(install.detail));
+        QMessageBox::warning(nullptr, tr("更新失败"),
+                             tr("安装更新包失败（%1），已保留当前版本。").arg(install.detail));
+        return;
+    }
+
+    // 记录"当前应当运行的版本"：新版本起不来时据此回滚。
+    QString pointerError;
+    if (!core::update::writeVersionPointer(root, QDir(targetDir).dirName(), &pointerError)) {
+        postLog(_("无法记录当前版本指针：%1").arg(pointerError));
+    }
+
+    // 从这里到新版本"确认可用"之间是悬着的：新版本可能起不来。
+    // 把这段悬空期记在磁盘上——新版本走到可用时会清掉它；下次启动时它还在，
+    // 就说明上一次更新没有走完，启动对账会按它退回旧版本。
+    core::update::PendingUpdate pending;
+    pending.targetDir = QDir(targetDir).dirName();
+    pending.previousDir = previousDirName;
+    QString pendingError;
+    if (!core::update::writePendingUpdate(root, pending, &pendingError)) {
+        postLog(_("无法记录待确认更新：%1").arg(pendingError));
     }
 
     upgradeFinished();
+    // 下载包已经用完，删掉：它可能很大，留着只是占地方。
+    QFile::remove(fileName);
 
 #ifdef Q_OS_WIN
     const QString command = targetDir + _("/yuny.exe");
@@ -332,14 +372,14 @@ void UpgradeManager::doUpgrade(const QString &fileName)
     const QString command = targetDir + _("/yuny");
 #endif
     if (!QFile::exists(command)) {
+        rollbackToPreviousVersion(previousDirName);
         QMessageBox::warning(nullptr, tr("更新失败"), tr("%1: 文件不存在").arg(command));
         return;
     }
 
     ret = startProcess(command);
-    if (ret == 0) {
-        //exit(0);
-    } else {
+    if (ret != 0) {
+        rollbackToPreviousVersion(previousDirName);
         QMessageBox::warning(nullptr, tr("更新失败"), tr("无法启动更新后的进程"));
     }
 }

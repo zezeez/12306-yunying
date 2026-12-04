@@ -50,9 +50,15 @@ public:
     // IP 归属（CDN 探测已随 HAS_CDN 一并移除）
 
 private:
+    // 下载目录（临时目录下的 yuny_update）。
+    static QString downloadDirectory();
+    // 从 URL 里取出文件名。
+    static QString fileNameFromUrl(const QUrl &url);
+
     SessionData &m_session;
     QPointer<QNetworkReply> downloadReply;
-
+    // 落盘路径：下载完成时把路径交给界面层，不再传整包内容。
+    QString m_downloadPath;
 };
 
 #endif // NET_SUPPORTCLIENT_H

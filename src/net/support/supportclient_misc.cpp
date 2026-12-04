@@ -44,7 +44,7 @@ void SupportClient::saveStationNameFile(const QString &fileName, const QByteArra
         file.write(text);
         file.close();
     } else {
-        qWarning() << "Could not open file " << file.fileName() << " to write";
+        logMessage(core::logLine() << "Could not open file " << file.fileName() << " to write");
     }
 }
 
@@ -67,7 +67,8 @@ void SupportClient::sendWxNotifyReply(QNetworkReply *reply)
         return;
     }
 
-    emit wxNotifyReplyReceived(varMap);
+    // 回执在 net 层解包成 core::WxNotifyReply：界面不再自己摸 "data" → "errno"。
+    emit wxNotifyReplyReceived(core::WxNotifyReply::parse(varMap));
 }
 
 void SupportClient::queryWxNotifyStatus(const QString &pushId, const QString &readKey)
@@ -84,7 +85,8 @@ void SupportClient::queryWxNotifyStatusReply(QNetworkReply *reply)
         logMessage(_("消息发送失败：未知原因"));
         return;
     }
-    emit wxNotifyStatusReceived(varMap);
+    // 状态在 net 层解包成 core::WxNotifyStatus（wxstatus 那层 JSON 也在这里解）。
+    emit wxNotifyStatusReceived(core::WxNotifyStatus::parse(varMap));
 }
 
 SupportClient::SupportClient(HttpTransport &http, NetMetrics &metrics, core::LogBus &log,
@@ -93,6 +95,10 @@ SupportClient::SupportClient(HttpTransport &http, NetMetrics &metrics, core::Log
     , net::ProtocolClient(http, metrics, log)
     , m_session(session)
 {
+    // 这三个类型要跨线程送到界面线程：排队连接必须先注册过。
+    qRegisterMetaType<core::WxNotifyReply>("core::WxNotifyReply");
+    qRegisterMetaType<core::WxNotifyStatus>("core::WxNotifyStatus");
+    qRegisterMetaType<core::UpdateInfo>("core::UpdateInfo");
 }
 
 void SupportClient::publishStationNames(const QByteArray &data)
@@ -103,5 +109,5 @@ void SupportClient::publishStationNames(const QByteArray &data)
 void SupportClient::publishNotification(const QString &title, const QString &message,
                                         const QString &icon, const QString &url)
 {
-    emit midStationNotificationRequested(title, message, icon, url);
+    emit midStationNotificationReady(title, message, icon, url);
 }

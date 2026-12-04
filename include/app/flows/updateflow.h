@@ -3,9 +3,9 @@
 
 #include <QObject>
 #include <QString>
-#include <QVariantMap>
 
 #include "app/flows/flow_signals.h"
+#include "core/protocol/updateinfo.h"
 
 class IUpgradeController;
 
@@ -21,8 +21,9 @@ public:
     explicit UpdateFlow(IUpgradeController *upgrade, QObject *parent = nullptr);
     // 用户点过"更新"之后的下载准备（也供菜单/自动流程调用）。
     void confirm();
-    // /support 更新信息到达。
-    void showUpdateInfo(const QVariantMap &varMap);
+    // /support 更新信息到达。载荷已经是 core::UpdateInfo：流程不再自己判
+    // status 分支、不再自己摸 verInfo 里的字段。
+    void showUpdateInfo(const core::UpdateInfo &info);
 
 signals:
     void confirmationRequested(const QString &title, const QString &question,

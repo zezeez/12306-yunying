@@ -1,6 +1,7 @@
 #include "core/update/update_manifest.h"
 
 #include <QCryptographicHash>
+#include <QFile>
 #include <QUrl>
 
 namespace core::update {
@@ -90,6 +91,24 @@ bool digestMatches(const QString &expectedSha256, const QByteArray &content)
     const QByteArray digest =
         QCryptographicHash::hash(content, QCryptographicHash::Sha256).toHex();
     return digest.toLower() == expected.toLatin1();
+}
+
+bool digestMatchesFile(const QString &expectedSha256, const QString &filePath)
+{
+    const QString expected = expectedSha256.trimmed().toLower();
+    if (!isHexDigest(expected)) {
+        return false;
+    }
+    QFile file(filePath);
+    if (!file.open(QIODevice::ReadOnly)) {
+        return false;
+    }
+    // 流式：内存占用与包大小无关（旧的 readAll 路径是包大小的两倍）。
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    if (!hash.addData(&file)) {
+        return false;
+    }
+    return hash.result().toHex().toLower() == expected.toLatin1();
 }
 
 int compareVersions(const QString &left, const QString &right)

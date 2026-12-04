@@ -1,13 +1,16 @@
 #include "app/platform/secret_store.h"
+#include "app/services/updaterollback.h"
 #include "app/shell/mainwindow.h"
 #include "app/presentation/analysismessages.h"
 
 #include "core/domain/literals.h"
+#include "core/update/update_install.h"
 
 #include <QApplication>
 #include <QObject>
 #include <QThread>
 #include <QFile>
+#include <QFileInfo>
 #include <QDir>
 #include <QStandardPaths>
 #include <QTextStream>
@@ -61,6 +64,19 @@ int main(int argc, char *argv[])
     // 日志总线在界面线程创建：网络线程只往里投递文本，界面直接读，
     // 任何一侧析构它都不会发生在“别人的线程”里。
     core::LogBus logBus;
+
+    // 版本对账：版本指针（.yunying_current）记录"当前应当运行哪个版本"，
+    // 指针只有被读才有意义——这里就是它的消费方。
+    // 上一次更新如果没走完（新版本起不来），待确认标记还在，启动时按它退回
+    // 上一版本；上一版本的目录一直没被删，随时能用。
+    const QString installRoot = core::update::installRootFrom(QCoreApplication::applicationDirPath());
+    const QString currentVersionDir =
+        QFileInfo(QCoreApplication::applicationDirPath()).fileName();
+    const app::UpdateRollback::Outcome rollback =
+        app::UpdateRollback::reconcileOnStartup(installRoot, currentVersionDir);
+    if (rollback.rolledBack) {
+        logBus.post(QObject::tr("上一次更新未完成，已回退到 %1").arg(rollback.restoredVersion));
+    }
 
     // 配置在界面线程构造并发布首份快照：网络线程只读快照，
     // 避免 AppConfig 的首次构造与读盘发生在网络线程。
@@ -131,6 +147,11 @@ int main(int argc, char *argv[])
 
     mainWindow->syncTime();
     mainWindow->show();
+
+    // 走到"确认可用"：本次更新到此才算真的走完。
+    // 在这之前崩溃，下次启动会按待确认标记回滚——所以这个标记必须等到
+    // 这一刻才清。
+    app::UpdateRollback::markHealthy(installRoot, currentVersionDir);
 
     const int rc = a.exec();
 

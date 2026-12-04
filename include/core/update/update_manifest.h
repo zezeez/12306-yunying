@@ -29,6 +29,12 @@ ManifestVerdict checkUpdateManifest(const QString &downloadUrl, const QString &s
 // 摘要是否匹配（十六进制大小写不敏感）。摘要格式不合法一律判不匹配。
 bool digestMatches(const QString &expectedSha256, const QByteArray &content);
 
+// 摘要是否匹配**文件**（流式计算，不把整个文件读进内存）。
+//
+// 更新包可能上百 MB：把它 readAll 进内存再算摘要，峰值是包大小的两倍。
+// 落盘之后按块流式算，内存占用与包大小无关。
+bool digestMatchesFile(const QString &expectedSha256, const QString &filePath);
+
 // 版本号比较：按 "." 分段比数字（"0.10.0" > "0.9.0"）。返回 <0 / 0 / >0。
 int compareVersions(const QString &left, const QString &right);
 

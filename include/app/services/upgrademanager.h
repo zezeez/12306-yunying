@@ -13,12 +13,16 @@ struct FileSizeFmt {
 
 namespace net { class NetworkExecutor; }
 class ISupportService;
+namespace core { class LogBus; }
 
 class UpgradeManager : public QObject, public IUpgradeController
 {
     Q_OBJECT
 public:
-    explicit UpgradeManager(net::NetworkExecutor *executor, ISupportService *support, QObject *parent = nullptr);
+    // log 是日志总线：升级失败的原因（地址被拒、摘要不匹配、落地失败）必须
+    // 让用户看得见，不能只进 stderr。
+    explicit UpgradeManager(net::NetworkExecutor *executor, ISupportService *support,
+                            core::LogBus *log, QObject *parent = nullptr);
     ~UpgradeManager() override;
     // 升级包的下载进度/失败/完成事件由升级管理器自己订阅。
     void wireServiceEvents() override;
@@ -34,7 +38,8 @@ public:
     void cancelUpgrade();
     void downloadProgress(qint64 bytesReceived, qint64 bytesTotal);
     void downloadFailed(const QUrl &url);
-    void downloadFinished(const QUrl &url, const QByteArray &fileContent);
+    // 下载完成：给出落盘文件的路径（不再传整包内容）。
+    void downloadFinished(const QUrl &url, const QString &filePath);
     int startProcess(const QString &file);
     void doUpgrade(const QString &fileName);
     void upgradeFinished();
@@ -46,11 +51,18 @@ private:
     // 这里只负责把名单与措辞接上。
     QStringList allowedDownloadHosts() const;
     QStringList insecureDownloadHosts() const;
-    void copyDirRecursively(const QString &from, const QString &to);
+    // 安装根目录：程序所在目录的上一级，每个版本一个子目录。
+    QString installRoot() const;
+    // 把"当前应当运行的版本"指回上一版本（回滚）。
+    void rollbackToPreviousVersion(const QString &previousDirName);
+    // 统一出口：日志总线可能没注入（例如不关心诊断的测试），此时静默丢弃。
+    void postLog(const QString &message) const;
 
     net::NetworkExecutor *m_executor = nullptr;
 
     ISupportService *m_support = nullptr;
+    // 日志总线：升级过程的诊断统一走它。
+    core::LogBus *m_log = nullptr;
     QProgressDialog *updatePd = nullptr;
     QString downloadFileName;
     QString newVersion;

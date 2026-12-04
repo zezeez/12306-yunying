@@ -1,6 +1,8 @@
 #include <QtTest>
 
 #include <QCryptographicHash>
+#include <QFile>
+#include <QTemporaryDir>
 
 #include "core/update/update_manifest.h"
 
@@ -24,6 +26,9 @@ private slots:
     void digestRejectsWrongContent();
     void versionCompareIsNumeric();
     void newerVersionRejectsDowngrade();
+    void fileDigestMatchesStreamedContent();
+    void fileDigestRejectsWrongContent();
+    void fileDigestRejectsMissingFile();
 };
 
 namespace {
@@ -129,6 +134,57 @@ void UpdateManifestTest::newerVersionRejectsDowngrade()
     QVERIFY(core::update::isNewerVersion(QStringLiteral("0.4.1"), QStringLiteral("0.4.0")));
     QVERIFY(!core::update::isNewerVersion(QStringLiteral("0.4.0"), QStringLiteral("0.4.0")));
     QVERIFY(!core::update::isNewerVersion(QStringLiteral("0.3.0"), QStringLiteral("0.4.0")));
+}
+
+// 摘要要对**落盘的文件**算：更新包上百 MB，readAll 进内存再算会让峰值翻倍。
+// 这里确认流式算出来的结果与一次性算出来的一致，且文件不同就判不匹配。
+void UpdateManifestTest::fileDigestMatchesStreamedContent()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("package.bin"));
+
+    QByteArray content;
+    content.reserve(300000);
+    for (int i = 0; i < 3000; ++i) {
+        content.append(QByteArray(100, static_cast<char>('a' + (i % 26))));
+    }
+
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    QCOMPARE(file.write(content), content.size());
+    file.close();
+
+    const QString digest = QString::fromLatin1(
+        QCryptographicHash::hash(content, QCryptographicHash::Sha256).toHex());
+    QVERIFY(core::update::digestMatchesFile(digest, path));
+    // 大小写不敏感。
+    QVERIFY(core::update::digestMatchesFile(digest.toUpper(), path));
+}
+
+void UpdateManifestTest::fileDigestRejectsWrongContent()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("package.bin"));
+
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(QByteArray("tampered"));
+    file.close();
+
+    const QString digest = QString::fromLatin1(
+        QCryptographicHash::hash(QByteArray("original"), QCryptographicHash::Sha256).toHex());
+    QVERIFY(!core::update::digestMatchesFile(digest, path));
+    // 摘要格式不合法一律判不匹配。
+    QVERIFY(!core::update::digestMatchesFile(QStringLiteral("not-a-digest"), path));
+}
+
+void UpdateManifestTest::fileDigestRejectsMissingFile()
+{
+    QVERIFY(!core::update::digestMatchesFile(
+        QStringLiteral("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        QStringLiteral("/nonexistent/path/package.bin")));
 }
 
 QTEST_APPLESS_MAIN(UpdateManifestTest)

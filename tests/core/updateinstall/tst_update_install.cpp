@@ -1,0 +1,220 @@
+#include <QtTest>
+
+#include <QDir>
+#include <QFile>
+#include <QTemporaryDir>
+
+#include "core/update/update_install.h"
+
+// 更新包怎么落到安装目录。
+//
+// 旧实现的两处硬伤（审查报告 Medium 第 9 条）：
+//   * 解压到系统临时目录，而临时目录与安装目录常常不在同一个卷上，
+//     rename 失败后退化成逐文件拷贝；
+//   * 那个拷贝不检查 QFile::copy 的返回值——磁盘满、权限不足被静默吞掉，
+//     目录看上去"装好了"，实际是半截的，然后照样去启动它。
+//
+// 这里守住：原子替换、拷贝失败必须报错、上一版本保留与回滚指针。
+class UpdateInstallTest : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void init();
+
+    void publishMovesStagedDirectoryIntoPlace();
+    void publishReplacesExistingTarget();
+    void publishKeepsPreviousVersionDirectory();
+    void publishFailsWhenStagingIsMissing();
+    void copyDirectoryReportsFailingFile();
+    void versionPointerRoundTrips();
+    void versionPointerMissingReadsEmpty();
+    void pendingUpdateRoundTrips();
+    void pendingUpdateMissingReadsEmpty();
+    void pendingUpdateCanBeCleared();
+    void pendingUpdateRejectsUnknownFormat();
+    void installRootIsParentOfVersionDir();
+
+private:
+    // 在 dir 下建一个文件，返回它的绝对路径。
+    static QString writeFile(const QString &dir, const QString &name, const QByteArray &content);
+
+    QTemporaryDir m_dir;
+    QString m_root;
+    int m_caseIndex = 0;
+};
+
+QString UpdateInstallTest::writeFile(const QString &dir, const QString &name, const QByteArray &content)
+{
+    const QString path = QDir(dir).filePath(name);
+    // 父目录可能还没建（例如 "sub/data.txt"）。
+    if (!QDir().mkpath(QFileInfo(path).absolutePath())) {
+        return QString();
+    }
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly)) {
+        return QString();
+    }
+    file.write(content);
+    file.close();
+    return path;
+}
+
+void UpdateInstallTest::init()
+{
+    QVERIFY(m_dir.isValid());
+    // 每个用例一个独立子目录：上一个用例留下的目录不能影响下一个。
+    m_root = QDir(m_dir.path()).filePath(QStringLiteral("case%1").arg(m_caseIndex++));
+    QVERIFY(QDir().mkpath(m_root));
+}
+
+// 暂存目录被整体搬到目标位置：内容一致，暂存目录随之消失。
+void UpdateInstallTest::publishMovesStagedDirectoryIntoPlace()
+{
+    const QString staging = QDir(m_root).filePath(QStringLiteral("staging"));
+    QVERIFY(writeFile(staging, QStringLiteral("yuny.exe"), QByteArray("binary")).size() > 0);
+    QVERIFY(writeFile(staging, QStringLiteral("sub/data.txt"), QByteArray("data")).size() > 0);
+
+    const QString target = QDir(m_root).filePath(QStringLiteral("yuny_1.0"));
+    const auto result = core::update::publishStagedDirectory(staging, target);
+
+    QCOMPARE(result.verdict, core::update::InstallVerdict::Ok);
+    QVERIFY(QFile::exists(QDir(target).filePath(QStringLiteral("yuny.exe"))));
+    QVERIFY(QFile::exists(QDir(target).filePath(QStringLiteral("sub/data.txt"))));
+    // 暂存目录已经搬走：留着就是一份没人认领的垃圾。
+    QVERIFY(!QDir(staging).exists());
+}
+
+// 同版本重装：目标目录原来的内容必须被新内容替换，不能两份混在一起。
+void UpdateInstallTest::publishReplacesExistingTarget()
+{
+    const QString staging = QDir(m_root).filePath(QStringLiteral("staging"));
+    QVERIFY(writeFile(staging, QStringLiteral("new.txt"), QByteArray("new")).size() > 0);
+
+    const QString target = QDir(m_root).filePath(QStringLiteral("yuny_1.0"));
+    QVERIFY(writeFile(target, QStringLiteral("old.txt"), QByteArray("old")).size() > 0);
+
+    const auto result = core::update::publishStagedDirectory(staging, target);
+    QCOMPARE(result.verdict, core::update::InstallVerdict::Ok);
+    QVERIFY(QFile::exists(QDir(target).filePath(QStringLiteral("new.txt"))));
+    QVERIFY(!QFile::exists(QDir(target).filePath(QStringLiteral("old.txt"))));
+}
+
+// 上一版本的目录必须原样保留：更新失败时它就是回滚目标。
+void UpdateInstallTest::publishKeepsPreviousVersionDirectory()
+{
+    const QString previous = QDir(m_root).filePath(QStringLiteral("yuny_0.9"));
+    QVERIFY(writeFile(previous, QStringLiteral("yuny.exe"), QByteArray("old")).size() > 0);
+
+    const QString staging = QDir(m_root).filePath(QStringLiteral("staging"));
+    QVERIFY(writeFile(staging, QStringLiteral("yuny.exe"), QByteArray("new")).size() > 0);
+    const QString target = QDir(m_root).filePath(QStringLiteral("yuny_1.0"));
+
+    const auto result = core::update::publishStagedDirectory(staging, target);
+    QCOMPARE(result.verdict, core::update::InstallVerdict::Ok);
+    // 旧版本目录没被动过。
+    QVERIFY(QFile::exists(QDir(previous).filePath(QStringLiteral("yuny.exe"))));
+}
+
+// 暂存目录不存在（解压失败）时必须报错，不能装出一个空目录。
+void UpdateInstallTest::publishFailsWhenStagingIsMissing()
+{
+    const QString staging = QDir(m_root).filePath(QStringLiteral("never-created"));
+    const QString target = QDir(m_root).filePath(QStringLiteral("yuny_1.0"));
+
+    const auto result = core::update::publishStagedDirectory(staging, target);
+    QCOMPARE(result.verdict, core::update::InstallVerdict::StagingMissing);
+    // 解压失败不该留下一个空目录：它看起来像装好了，实际什么都没装。
+    QVERIFY(!QDir(target).exists());
+}
+
+// 拷贝失败必须被报出来，并指出是哪个文件。
+//
+// 旧实现忽略 QFile::copy 的返回值：磁盘满、权限不足都会被静默吞掉。
+void UpdateInstallTest::copyDirectoryReportsFailingFile()
+{
+    const QString src = QDir(m_root).filePath(QStringLiteral("src"));
+    QVERIFY(writeFile(src, QStringLiteral("a.txt"), QByteArray("a")).size() > 0);
+
+    // 目标已存在同名文件：QFile::copy 不会覆盖，直接失败。
+    const QString dst = QDir(m_root).filePath(QStringLiteral("dst"));
+    QVERIFY(writeFile(dst, QStringLiteral("a.txt"), QByteArray("existing")).size() > 0);
+
+    QString failed;
+    const bool ok = core::update::copyDirectoryChecked(src, dst, &failed);
+    QVERIFY(!ok);
+    QVERIFY(!failed.isEmpty());
+    QVERIFY(failed.contains(QStringLiteral("a.txt")));
+}
+
+// 版本指针：记录"当前应当运行哪个版本"，用于回滚。
+void UpdateInstallTest::versionPointerRoundTrips()
+{
+    QVERIFY(core::update::writeVersionPointer(m_root, QStringLiteral("yuny_1.0"), nullptr));
+    QCOMPARE(core::update::readVersionPointer(m_root), QStringLiteral("yuny_1.0"));
+
+    // 覆盖写：回滚就是把指针改回旧目录名。
+    QVERIFY(core::update::writeVersionPointer(m_root, QStringLiteral("yuny_0.9"), nullptr));
+    QCOMPARE(core::update::readVersionPointer(m_root), QStringLiteral("yuny_0.9"));
+}
+
+void UpdateInstallTest::versionPointerMissingReadsEmpty()
+{
+    QVERIFY(core::update::readVersionPointer(QDir(m_root).filePath(QStringLiteral("empty"))).isEmpty());
+}
+
+// 待确认标记：更新落地后、新版本确认可用之前，这段时间记在磁盘上。
+void UpdateInstallTest::pendingUpdateRoundTrips()
+{
+    core::update::PendingUpdate pending;
+    pending.targetDir = QStringLiteral("yuny_1.1");
+    pending.previousDir = QStringLiteral("yuny_1.0");
+
+    QVERIFY(core::update::writePendingUpdate(m_root, pending, nullptr));
+
+    const auto read = core::update::readPendingUpdate(m_root);
+    QVERIFY(read.isValid());
+    QCOMPARE(read.targetDir, QStringLiteral("yuny_1.1"));
+    QCOMPARE(read.previousDir, QStringLiteral("yuny_1.0"));
+}
+
+void UpdateInstallTest::pendingUpdateMissingReadsEmpty()
+{
+    const auto read = core::update::readPendingUpdate(m_root);
+    QVERIFY(!read.isValid());
+    QVERIFY(read.targetDir.isEmpty());
+}
+
+// 没有待确认的更新时，清理也必须成功（幂等）：启动路径上它可能被调多次。
+void UpdateInstallTest::pendingUpdateCanBeCleared()
+{
+    core::update::PendingUpdate pending;
+    pending.targetDir = QStringLiteral("yuny_1.1");
+    pending.previousDir = QStringLiteral("yuny_1.0");
+    QVERIFY(core::update::writePendingUpdate(m_root, pending, nullptr));
+
+    QVERIFY(core::update::clearPendingUpdate(m_root));
+    QVERIFY(!core::update::readPendingUpdate(m_root).isValid());
+    // 再清一次也不该报错。
+    QVERIFY(core::update::clearPendingUpdate(m_root));
+}
+
+// 格式不认识的标记当作"没有标记"：宁可不做回滚，也不要按半个含义回滚。
+void UpdateInstallTest::pendingUpdateRejectsUnknownFormat()
+{
+    QVERIFY(writeFile(m_root, QStringLiteral(".yunying_pending"),
+                      QByteArray("v9:something\nelse\n")).size() > 0);
+    QVERIFY(!core::update::readPendingUpdate(m_root).isValid());
+}
+
+// 安装根目录：程序跑在自己的版本目录里，根是它的上一级。
+void UpdateInstallTest::installRootIsParentOfVersionDir()
+{
+    const QString root = core::update::installRootFrom(
+        QDir(m_root).filePath(QStringLiteral("yuny_1.0")));
+    QCOMPARE(root, QDir(m_root).absolutePath());
+}
+
+QTEST_APPLESS_MAIN(UpdateInstallTest)
+
+#include "tst_update_install.moc"
