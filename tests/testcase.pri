@@ -25,10 +25,16 @@ INCLUDEPATH += $$PWD/../include
 # 静默跳过（变量存在但块不执行），踩过一次。
 contains(NET_TESTS, 1) {
     QT += network xml
-    CONFIG(debug, debug|release) {
-        NET_LIBDIR = $$OUT_PWD/../../../src/net/debug
+    # tests/net/net 在两层子目录，tests/app 在一层；库路径按套件深度算。
+    contains(APP_TESTS, 1) {
+        TESTS_SRC_PREFIX = ../..
     } else {
-        NET_LIBDIR = $$OUT_PWD/../../../src/net/release
+        TESTS_SRC_PREFIX = ../../..
+    }
+    CONFIG(debug, debug|release) {
+        NET_LIBDIR = $$OUT_PWD/$$TESTS_SRC_PREFIX/src/net/debug
+    } else {
+        NET_LIBDIR = $$OUT_PWD/$$TESTS_SRC_PREFIX/src/net/release
     }
     win32-msvc* {
         LIBS += $$NET_LIBDIR/netlib.lib
@@ -39,10 +45,31 @@ contains(NET_TESTS, 1) {
     }
 }
 
+# app 层 flow 单测：把不依赖控件的几个 .cpp 直接编进套件。
+# 刻意不编 views/ 与 UpgradeManager——它们持有 QWidget，flow 只通过接口和信号交互。
+contains(APP_TESTS, 1) {
+    INCLUDEPATH += $$PWD/../include $$PWD/..
+    HEADERS += \
+        $$PWD/../include/app/flows/sessionflow.h \
+        $$PWD/../include/app/flows/stopstationflow.h \
+        $$PWD/../include/app/flows/updateflow.h \
+        $$PWD/../include/app/presentation/grabcontroller.h \
+        $$PWD/../include/app/state/selectionmodel.h
+    SOURCES += \
+        $$PWD/../src/app/flows/sessionflow.cpp \
+        $$PWD/../src/app/flows/stopstationflow.cpp \
+        $$PWD/../src/app/flows/updateflow.cpp \
+        $$PWD/../src/app/presentation/grabcontroller.cpp \
+        $$PWD/../src/app/state/selectionmodel.cpp
+}
+
+!contains(APP_TESTS, 1) {
+    TESTS_SRC_PREFIX = ../../..
+}
 CONFIG(debug, debug|release) {
-    CORE_LIBDIR = $$OUT_PWD/../../../src/core/debug
+    CORE_LIBDIR = $$OUT_PWD/$$TESTS_SRC_PREFIX/src/core/debug
 } else {
-    CORE_LIBDIR = $$OUT_PWD/../../../src/core/release
+    CORE_LIBDIR = $$OUT_PWD/$$TESTS_SRC_PREFIX/src/core/release
 }
 win32-msvc* {
     LIBS += $$CORE_LIBDIR/corelib.lib

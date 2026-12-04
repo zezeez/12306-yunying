@@ -1,13 +1,12 @@
 #include "app/presentation/grabcontroller.h"
 
 #include <QDateTime>
-#include <QMessageBox>
+#include <QPointer>
 #include <QRandomGenerator>
 #include <QTime>
 #include <QTimer>
 #include <QSet>
 #include <QStringList>
-#include <QWidget>
 
 #include <algorithm>
 #include <random>
@@ -27,14 +26,13 @@
 namespace app {
 
 GrabController::GrabController(net::NetworkExecutor *executor, ILoginService *login, IOrderFlowService *orderFlow, ConfigData *config, SelectionModel *selection,
-                               QWidget *dialogParent, QObject *parent)
+                               QObject *parent)
     : QObject(parent)
     , m_executor(executor)
     , m_login(login)
     , m_orderFlow(orderFlow)
     , m_config(config)
     , m_selection(selection)
-    , m_dialogParent(dialogParent)
 {
     m_queryTimer = new QTimer(this);
     m_queryTimer->setInterval(1000);
@@ -66,40 +64,59 @@ void GrabController::toggle()
 {
     const UserConfig &uc = (*m_config).getUserConfig();
 
-    if (!m_grabbing) {
-        if (uc.staFromCode.isEmpty()) {
-            emit logMessage(_("请先填写出发站！"));
-            return;
-        }
-        if (uc.staToName.isEmpty()) {
-            emit logMessage(_("请先填写到达站！"));
-            return;
-        }
-        if (m_selection->passengers().isEmpty()) {
-            emit logMessage(_("请先选择乘车人！"));
-            return;
-        }
-        if (m_selection->trainList().isEmpty()) {
-            emit logMessage(_("请先选择车次！"));
-            return;
-        }
-        if (m_selection->seatTypes().isEmpty()) {
-            emit logMessage(_("请先选择席别！"));
-            return;
-        }
-        if (!promptBeforeStartGrab()) {
-            return;
-        }
-        const QList<QString> candidateSeats = m_selection->seatTypes();
-        const QSet<QString> candidateTrains = m_selection->trainSet();
-        m_executor->post([orderFlow = m_orderFlow, candidateSeats, candidateTrains]() {
-            orderFlow->setCandidateSelectionSnapshot(candidateSeats, candidateTrains);
-        });
+    if (m_grabbing) {
+        // 复位只在停止路径里做（stopTicketFlows 先派发 Cancelled，再 resetFlows），
+        // 这里不能提前复位，否则取消事件会被丢掉，终态清理也不会执行。
+        m_grabbing = false;
+        prepareGrabTicket(false);
+        return;
     }
-    // 复位只在停止路径里做（stopTicketFlows 先派发 Cancelled，再 resetFlows），
-    // 这里不能提前复位，否则取消事件会被丢掉，终态清理也不会执行。
-    m_grabbing = !m_grabbing;
-    prepareGrabTicket(m_grabbing);
+    if (m_startConfirmationPending) {
+        return;
+    }
+    if (uc.staFromCode.isEmpty()) {
+        emit logMessage(_("请先填写出发站！"));
+        return;
+    }
+    if (uc.staToName.isEmpty()) {
+        emit logMessage(_("请先填写到达站！"));
+        return;
+    }
+    if (m_selection->passengers().isEmpty()) {
+        emit logMessage(_("请先选择乘车人！"));
+        return;
+    }
+    if (m_selection->trainList().isEmpty()) {
+        emit logMessage(_("请先选择车次！"));
+        return;
+    }
+    if (m_selection->seatTypes().isEmpty()) {
+        emit logMessage(_("请先选择席别！"));
+        return;
+    }
+
+    m_startConfirmationPending = true;
+    QPointer<GrabController> guard(this);
+    emit confirmationRequested(tr("确认信息"), grabPromptHtml(), FlowPromptStyle::Question, [guard](bool yes) {
+        if (!guard) {
+            return;
+        }
+        guard->m_startConfirmationPending = false;
+        if (yes) {
+            guard->startAfterConfirmation();
+        }
+    });
+}
+
+void GrabController::startAfterConfirmation()
+{
+    const QList<QString> candidateSeats = m_selection->seatTypes();
+    const QSet<QString> candidateTrains = m_selection->trainSet();
+    m_executor->post([orderFlow = m_orderFlow, candidateSeats, candidateTrains]() {
+        orderFlow->setCandidateSelectionSnapshot(candidateSeats, candidateTrains);
+    });
+    m_grabbing = true;
+    prepareGrabTicket(true);
 }
 
 void GrabController::stopGrab()
@@ -255,17 +272,6 @@ void GrabController::doGrabTicket()
     emit progressMaximumChanged(m_interval);
     emit progressResetRequested();
     emit queryDue();
-}
-
-bool GrabController::promptBeforeStartGrab()
-{
-    QMessageBox msg;
-    msg.setTextFormat(Qt::RichText);
-    QMessageBox::StandardButton clicked = msg.information(m_dialogParent, tr("确认信息"),
-                                                          grabPromptHtml(),
-                                                          QMessageBox::Yes | QMessageBox::No,
-                                                          QMessageBox::No);
-    return clicked == QMessageBox::Yes;
 }
 
 QString GrabController::grabPromptHtml() const

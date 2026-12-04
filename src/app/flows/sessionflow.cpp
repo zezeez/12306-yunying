@@ -1,24 +1,18 @@
 #include "app/flows/sessionflow.h"
 
-#include "app/views/dialogs/logindialog.h"
 #include "core/domain/literals.h"
 #include "net/contracts/iloginservice.h"
 #include "net/transport/networkexecutor.h"
-#include "net/contracts/iloginservice.h"
 
-#include <QMessageBox>
+#include <QPointer>
 
 namespace app {
 
-SessionFlow::SessionFlow(net::NetworkExecutor *executor, ILoginService *login, ConfigData *config, QWidget *dialogParent, QObject *parent)
+SessionFlow::SessionFlow(net::NetworkExecutor *executor, ILoginService *login, QObject *parent)
     : QObject(parent)
     , m_executor(executor)
     , m_login(login)
-    , m_dialogParent(dialogParent)
 {
-    m_dialog = new LoginDialog(m_executor, m_login, config, dialogParent);
-    m_dialog->wireServiceEvents();
-
     connect(m_login, &ILoginService::loginSucceeded,
             this, &SessionFlow::onLoginSucceeded, Qt::QueuedConnection);
     connect(m_login, &ILoginService::loginStateLost,
@@ -34,14 +28,9 @@ void SessionFlow::setGrabActiveChecker(std::function<bool()> checker)
     m_grabActive = std::move(checker);
 }
 
-LoginDialog *SessionFlow::dialog() const
-{
-    return m_dialog;
-}
-
 void SessionFlow::setUp()
 {
-    m_dialog->setUp();
+    emit loginPageSetUpRequested();
 }
 
 void SessionFlow::onLoginSucceeded()
@@ -60,25 +49,27 @@ void SessionFlow::onLoginExpired()
 
 void SessionFlow::showLogin()
 {
-    m_dialog->reset();
-    m_dialog->show();
+    emit loginPageVisibilityRequested(true);
 }
 
 void SessionFlow::showMainWindow()
 {
-    m_dialog->hide();
+    emit loginPageVisibilityRequested(false);
 }
 
 void SessionFlow::logout()
 {
     if (m_grabActive && m_grabActive()) {
-        const QMessageBox::StandardButton clicked = QMessageBox::warning(
-            m_dialogParent, tr("确认注销吗？"),
-            _("当前正处于抢票模式，注销后将无法抢票！"),
-            QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
-        if (clicked == QMessageBox::No) {
-            return;
-        }
+        QPointer<SessionFlow> guard(this);
+        emit confirmationRequested(
+            tr("确认注销吗？"), _("当前正处于抢票模式，注销后将无法抢票！"),
+            FlowPromptStyle::Warning,
+            [guard](bool yes) {
+                if (yes && guard) {
+                    guard->m_executor->post([login = guard->m_login]() { login->logout(); });
+                }
+            });
+        return;
     }
     m_executor->post([login = m_login]() { login->logout(); });
 }

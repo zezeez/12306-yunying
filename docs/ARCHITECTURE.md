@@ -1625,3 +1625,20 @@ Qt 6.9.3 + MinGW 13.1 全量构建零警告，9 套件 244 用例与 9 项静态
   `countEvents` / `pickedSeat`），不再比对中文句子。
 - **验证边界**：全量构建零警告，9 套件 259 用例与 10 项静态门禁全通过
   （`tst_analysis` 50 用例，其余 8 套件 209 用例）。
+
+Flow 渲染边界（审查第 13 条）：
+
+- `GrabController` / `SessionFlow` / `StopStationFlow` / `UpdateFlow` 不再构造
+  `QMessageBox` / `QDialog`，也不写内联 `setStyleSheet`。四个类只发意图信号：
+  `confirmationRequested(title, question, FlowPromptStyle, onYes)`、`errorOccurred`、
+  `loginPage*Requested`、`stopStationResultReady`；用户选择经回调回传后才推进状态。
+- 新增 `app::FlowView`（`include/app/views/flowview.h`）：唯一持有 `LoginDialog`
+  与渲染样式的地方。`Question` 用富文本 `QMessageBox`、`Warning` 用警告框、
+  `VersionInfo` 用带原样 QSS 的版本对话框；停靠站表格也在这里拼装。
+- 依赖收窄：`SessionFlow` 不再持有登录页；`StopStationFlow` 的行数据由
+  `TrainTableController::selectedStopStationArgs()` 通过窄回调注入；`UpdateFlow`
+  只认 `IUpgradeController`，`UpgradeManager`（含 `QProgressDialog`）由主窗口持有。
+- 新增 `tests/app/tst_flows.cpp`：8 个用例用假 service + 假 view 验证"确认前不改状态、
+  确认后迁移、停止不再询问、意图信号内容"，进程里没有 `QWidget`。
+  `check_layers.py` 相应允许 tests 依赖 flow/state，但仍禁止 `app/views/` 与 shell。
+- 验证：10 套件 267 用例、10 项静态门禁全通过，全量构建零告警。

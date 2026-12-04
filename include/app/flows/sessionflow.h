@@ -4,28 +4,26 @@
 #include <QObject>
 #include <QString>
 
+#include "app/flows/flow_signals.h"
+
 #include <functional>
 
 namespace net { class NetworkExecutor; }
 class ILoginService;
-class ConfigData;
-class QWidget;
-class LoginDialog;
 
 namespace app {
 
-// 登录态：二维码/账号登录成功后切到主界面、登录失效与注销后回到登录页，
-// 「登录按钮状态」和状态栏文案用信号抛给界面，不再由流程直接改控件。
+// 登录态：登录成功切到主界面、失效与注销后回到登录页。
+// 登录页控件与确认框都属于 view：流程只发意图信号，状态迁移由回调继续。
 class SessionFlow : public QObject
 {
     Q_OBJECT
 
 public:
-    SessionFlow(net::NetworkExecutor *executor, ILoginService *login, ConfigData *config, QWidget *dialogParent, QObject *parent = nullptr);
+    SessionFlow(net::NetworkExecutor *executor, ILoginService *login, QObject *parent = nullptr);
     // 抢票中注销要先确认；判定函数由主窗口注入，流程本身不认识抓票控制器。
     void setGrabActiveChecker(std::function<bool()> checker);
 
-    LoginDialog *dialog() const;
     // 主窗口启动时只调一次：恢复上次的登录方式与账号。
     void setUp();
 
@@ -38,17 +36,19 @@ public slots:
 signals:
     void loginStateChanged(bool isLogin);
     void statusMessage(const QString &message);
+    // 登录页的显示由 view 决定；流程只说"该显示/隐藏"与"该初始化"。
+    void loginPageSetUpRequested();
+    void loginPageVisibilityRequested(bool show);
+    // 注销前的确认：view 把用户选择通过 onYes 回传。
+    void confirmationRequested(const QString &title, const QString &question,
+                               FlowPromptStyle style, const FlowConfirmation &onYes);
 
 private:
     void onLogoutSucceeded();
     void showMainWindow();
 
     net::NetworkExecutor *m_executor = nullptr;
-
-
     ILoginService *m_login = nullptr;
-    QWidget *m_dialogParent = nullptr;
-    LoginDialog *m_dialog = nullptr;
     std::function<bool()> m_grabActive;
 };
 

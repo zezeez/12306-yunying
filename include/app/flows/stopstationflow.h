@@ -2,37 +2,43 @@
 #define APP_UI_WIDGET_STOPSTATIONFLOW_H
 
 #include <QObject>
+#include <QStringList>
 #include <QVariantMap>
+
+#include <functional>
 
 namespace net { class NetworkExecutor; }
 class IQueryService;
 class ConfigData;
-class QWidget;
 
 namespace app {
 
-class TrainTableController;
-
-// 停靠站查询：从表格选中行取车次/出发/到达，异步请求后把结果排成表格弹窗。
-// 主窗口只保留“右键菜单 → querySelected()”与“结果 → show()”两条连线。
+// 停靠站查询：取选中行 → 发请求 → 把结果作为意图交给 view 渲染。
+// 表格读取通过窄回调注入，流程本身不认识 QTableView/QDialog。
 class StopStationFlow : public QObject
 {
     Q_OBJECT
 
 public:
-    StopStationFlow(net::NetworkExecutor *executor, IQueryService *query, ConfigData *config, TrainTableController *table,
-                    QWidget *dialogParent, QObject *parent = nullptr);
+    using SelectionReader = std::function<QStringList()>;
+
+    StopStationFlow(net::NetworkExecutor *executor, IQueryService *query, ConfigData *config,
+                    QObject *parent = nullptr);
+    // 返回车次、出发站、到达站三个数据字段；由持有表格的控制器提供。
+    void setSelectionReader(SelectionReader reader);
 
 public slots:
     void querySelected();
     void show(const QVariantMap &data);
 
+signals:
+    void stopStationResultReady(const QString &title, const QVariantMap &data);
+
 private:
     net::NetworkExecutor *m_executor = nullptr;
     IQueryService *m_query = nullptr;
     ConfigData *m_config = nullptr;
-    TrainTableController *m_table = nullptr;
-    QWidget *m_dialogParent = nullptr;
+    SelectionReader m_selectionReader;
 };
 
 } // namespace app

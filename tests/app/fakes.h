@@ -1,0 +1,106 @@
+#ifndef TESTS_APP_FAKES_H
+#define TESTS_APP_FAKES_H
+
+// 无 GUI 的 flow 测试替身：只记录调用，不碰网络、不碰任何控件。
+#include "app/services/iupgradecontroller.h"
+#include "net/contracts/iloginservice.h"
+#include "net/contracts/iorderflowservice.h"
+#include "net/contracts/iqueryservice.h"
+
+#include <QList>
+#include <QMap>
+#include <QString>
+#include <QStringList>
+#include <QVariantMap>
+#include <QVector>
+
+class FakeLoginService : public ILoginService
+{
+public:
+    int logoutCalls = 0;
+    int loginConfCalls = 0;
+
+    void initLoginCookie() override {}
+    void getLoginConf() override { ++loginConfCalls; }
+    void onLogin() override {}
+    void onSmsVerificationLogin(const QString &) override {}
+    void createQrCode() override {}
+    void checkQrCode(const QString &) override {}
+    void sendSmsRequest(const QString &) override {}
+    void logout() override { ++logoutCalls; }
+    void loginIndex() override {}
+    void passportUamtk() override {}
+};
+
+class FakeOrderFlowService : public IOrderFlowService
+{
+public:
+    int snapshotCalls = 0;
+    int stopCalls = 0;
+    QList<QString> lastSeats;
+    QSet<QString> lastTrains;
+
+    void setSelectedPassengerNames(const QStringList &) override {}
+    void setCandidateSelectionSnapshot(const QList<QString> &seatTypes,
+                                       const QSet<QString> &trains) override
+    {
+        ++snapshotCalls;
+        lastSeats = seatTypes;
+        lastTrains = trains;
+    }
+    void stopTicketFlows() override { ++stopCalls; }
+    void submitFromQuery(const SubmitTicketDraft &, QChar, const QString &, int, int, int) override {}
+    void addCandidateSeatType(QChar) override {}
+    void candidateEntry(const CandidateDateInfo &) override {}
+    core::orderflow::OrderFlowState orderState() const override { return core::orderflow::OrderFlowIdle; }
+    core::orderflow::CandidateFlowState candidateState() const override { return core::orderflow::CandidateFlowIdle; }
+    bool isBusy() const override { return false; }
+};
+
+class FakeQueryService : public IQueryService
+{
+public:
+    int stopStationCalls = 0;
+    QList<QString> lastArgs;
+    QUERYTYPE lastType = QUERYTYPE(0);
+
+    void leftTicketInit() override {}
+    void queryTicket() override {}
+    void queryTrainStopStation(const QList<QString> &args, QUERYTYPE type) override
+    {
+        ++stopStationCalls;
+        lastArgs = args;
+        lastType = type;
+    }
+    void getPassengerInfo() override {}
+    void installStationDirectory(const StationDirectory &) override {}
+    QString stationCode(const QString &) const override { return {}; }
+    const QVector<PassengerInfo> &passengers() const override { return m_passengers; }
+    void queryScName(const QString &) override {}
+    void queryAllCacheSaleTime() override {}
+    void queryLcTime(const QString &, const QString &) override {}
+    bool queryFrozenTrain(const QString &) override { return false; }
+    void restartMidStationQuery(const QList<QString> &, const QMap<QString, QString> &,
+                                const QList<QString> &, int) override {}
+
+private:
+    QVector<PassengerInfo> m_passengers;
+};
+
+class FakeUpgradeController : public IUpgradeController
+{
+public:
+    int prepareCalls = 0;
+    int wireCalls = 0;
+    QString newVersion;
+    QString url;
+    QString sha256;
+
+    void wireServiceEvents() override { ++wireCalls; }
+    void setNewVersion(const QString &ver) override { newVersion = ver; }
+    void setUpgradeUrl(const QString &value) override { url = value; }
+    void setExpectedSha256(const QString &hash) override { sha256 = hash; }
+    void prepareUpgrade() override { ++prepareCalls; }
+};
+
+#endif // TESTS_APP_FAKES_H

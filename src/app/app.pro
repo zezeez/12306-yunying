@@ -51,6 +51,7 @@ SOURCES += \
     flows/updateflow.cpp \
     flows/stopstationflow.cpp \
     flows/sessionflow.cpp \
+    views/flowview.cpp \
     views/dialogs/logindialog.cpp \
     main.cpp \
     shell/mainwindow.cpp \
@@ -70,6 +71,7 @@ HEADERS += \
     ../../include/app/platform/secret_store.h \
     ../../include/app/shell/appcontroller.h \
     ../../include/app/services/notificationservice.h \
+    ../../include/app/services/iupgradecontroller.h \
     ../../include/app/views/widgets/bedwidget.h \
     ../../include/app/charts/barchart.h \
     ../../include/app/charts/linechart.h \
@@ -88,9 +90,11 @@ HEADERS += \
     ../../include/app/views/widgets/traintablewidget.h \
     ../../include/app/views/traintablecolumn.h \
     ../../include/app/presentation/traintablecontroller.h \
+    ../../include/app/flows/flow_signals.h \
     ../../include/app/flows/updateflow.h \
     ../../include/app/flows/stopstationflow.h \
     ../../include/app/flows/sessionflow.h \
+    ../../include/app/views/flowview.h \
     ../../include/app/views/dialogs/logindialog.h \
     ../../include/app/shell/mainwindow.h \
     ../../include/app/state/selectionmodel.h \

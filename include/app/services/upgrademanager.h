@@ -2,6 +2,8 @@
 #define UPGRADEMANAGER_H
 #include <QProgressDialog>
 
+#include "app/services/iupgradecontroller.h"
+
 struct FileSizeFmt {
     int main;
     int decimal;
@@ -11,21 +13,21 @@ struct FileSizeFmt {
 namespace net { class NetworkExecutor; }
 class ISupportService;
 
-class UpgradeManager : public QObject
+class UpgradeManager : public QObject, public IUpgradeController
 {
     Q_OBJECT
 public:
     explicit UpgradeManager(net::NetworkExecutor *executor, ISupportService *support, QObject *parent = nullptr);
-    ~UpgradeManager();
+    ~UpgradeManager() override;
     // 升级包的下载进度/失败/完成事件由升级管理器自己订阅。
-    void wireServiceEvents();
+    void wireServiceEvents() override;
     QString fileNameFromUrl(const QString &url);
     struct FileSizeFmt fileSizeToHumanNice(qint64 size);
-    void setNewVersion(const QString &newVer);
-    void setUpgradeUrl(const QString &url);
+    void setNewVersion(const QString &newVer) override;
+    void setUpgradeUrl(const QString &url) override;
     // 服务端返回的包 SHA-256（十六进制）。有值时必须匹配，否则拒绝安装。
-    void setExpectedSha256(const QString &hash);
-    void prepareUpgrade();
+    void setExpectedSha256(const QString &hash) override;
+    void prepareUpgrade() override;
     void cancelUpgrade();
     void downloadProgress(qint64 bytesReceived, qint64 bytesTotal);
     void downloadFailed(const QUrl &url);

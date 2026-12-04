@@ -254,6 +254,35 @@ void TrainTableController::createRightMenu()
     m_rightMenu->addAction(showStopStation);
 }
 
+QStringList TrainTableController::selectedStopStationArgs() const
+{
+    const QItemSelectionModel *selection = m_view->selectionModel();
+    const QModelIndexList indexes = selection != nullptr ? selection->selectedRows() : QModelIndexList();
+    if (indexes.isEmpty()) {
+        return {};
+    }
+
+    const auto *model = dynamic_cast<const QStandardItemModel *>(indexes[0].model());
+    if (model == nullptr) {
+        return {};
+    }
+
+    QStringList args;
+    const QList<int> columns = {ETRAINNOCOL, EFROMSTATIONCOL, ETOSTATIONCOL};
+    for (int column : columns) {
+        const QStandardItem *item = model->item(indexes[0].row(), column);
+        if (item == nullptr) {
+            return {};
+        }
+        const QString data = item->data(Qt::UserRole).toString();
+        if (data.isEmpty()) {
+            return {};
+        }
+        args.push_back(data);
+    }
+    return args;
+}
+
 void TrainTableController::selectRows(bool add)
 {
     const QModelIndexList indexList = m_view->selectionModel()->selectedRows();

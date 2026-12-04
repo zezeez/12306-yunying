@@ -43,6 +43,7 @@ class SelectionModel;
 class SelectionPanel;
 class LogDock;
 class StatusBarPanel;
+class UpgradeManager;
 
 namespace app {
 class GrabController;
@@ -54,6 +55,7 @@ class TrainTableController;
 class UpdateFlow;
 class StopStationFlow;
 class SessionFlow;
+class FlowView;
 }
 
 namespace Ui {
@@ -151,7 +153,9 @@ private:
     QSet<QString> m_frozenTrains;
     ConfigData *m_config;
 
-    app::UpdateFlow *m_update = nullptr;  // 版本更新处理器
+    app::FlowView *m_flowView = nullptr;  // 所有 flow 的对话框/样式渲染出口
+    UpgradeManager *m_upgrade = nullptr;  // 真正下载与安装更新包的 view 侧对象
+    app::UpdateFlow *m_update = nullptr;  // 版本更新状态机
     app::StopStationFlow *m_stopStations = nullptr;  // 停靠站查询与弹窗
     app::SessionFlow *m_session = nullptr;           // 登录态与登录页切换
     NotifyManager *notifyMng; // 消息通知管理器

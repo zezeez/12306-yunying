@@ -1,0 +1,47 @@
+#ifndef APP_FLOW_VIEW_H
+#define APP_FLOW_VIEW_H
+
+#include <QObject>
+#include <QString>
+#include <QVariantMap>
+
+#include "app/flows/flow_signals.h"
+
+class QWidget;
+class LoginDialog;
+class ConfigData;
+class ILoginService;
+namespace net { class NetworkExecutor; }
+
+namespace app {
+
+// 所有 flow 共用的渲染出口：登录页、确认框、错误框、停靠站表格、版本说明。
+// Flow 只发意图信号并带一个回调，这里负责控件、样式与用户选择回传。
+// 单测不需要这个类——假 view 直接接 flow 的信号即可。
+class FlowView : public QObject
+{
+    Q_OBJECT
+
+public:
+    FlowView(net::NetworkExecutor *executor, ILoginService *login, ConfigData *config,
+             QWidget *window, QObject *parent = nullptr);
+
+public slots:
+    void showConfirmation(const QString &title, const QString &question,
+                          FlowPromptStyle style, const FlowConfirmation &onYes);
+    void showError(const QString &title, const QString &message);
+    void setUpLoginPage();
+    void showLoginPage(bool show);
+    void showStopStationTable(const QString &title, const QVariantMap &data);
+
+private:
+    void showVersionDialog(const QString &title, const QString &message,
+                           const FlowConfirmation &onYes);
+
+    QWidget *m_window = nullptr;
+    LoginDialog *m_loginDialog = nullptr;
+};
+
+} // namespace app
+
+#endif // APP_FLOW_VIEW_H

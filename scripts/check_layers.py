@@ -62,9 +62,10 @@ FORBIDDEN = {
     "app": ("app/views/", "mainwindow.h"),
     # 工具箱只依赖 core：能用它的地方都应该能把它摘下来单独编。
     "utils": ("app/views/", "app/shell/", "net/", "mainwindow.h"),
-    # tests 可以链接 netlib（tests/net 套件就是为它准备的），但仍然不许碰 app：
-    # 界面层没有可注入的依赖，测试只能靠真实窗口，那就不算测试。
-    "tests": ("app/", "mainwindow.h"),
+    # tests 可以链接 netlib，也可以编译 app 的 flow / state（它们没有控件依赖，
+    # tests/app 用假 service + 假 view 驱动状态迁移）；但 views/shell 仍不许碰，
+    # 否则测试会退化成"启动真实窗口"。
+    "tests": ("app/views/", "app/shell/", "mainwindow.h"),
 }
 
 # Identifiers that must not leak into the pure core.

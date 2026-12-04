@@ -2,34 +2,35 @@
 #define APP_UI_WIDGET_UPDATEFLOW_H
 
 #include <QObject>
+#include <QString>
 #include <QVariantMap>
 
-#include "app/services/upgrademanager.h"
+#include "app/flows/flow_signals.h"
 
-namespace net { class NetworkExecutor; }
-class ISupportService;
-class QWidget;
+class IUpgradeController;
 
 namespace app {
 
-// 版本更新：解析 /support 返回的状态，弹版本说明，用户确认后交给 UpgradeManager 下载。
-// 主窗口只负责把这个对象放进构造与连线，不再持有版本对话框。
+// 版本更新：解析 /support 返回的状态，把"要不要更新"作为意图交给 view，
+// 用户确认后才通过窄接口让 UpgradeManager 下载。流程不创建对话框。
 class UpdateFlow : public QObject
 {
     Q_OBJECT
 
 public:
-    UpdateFlow(net::NetworkExecutor *executor, ISupportService *support, QWidget *dialogParent, QObject *parent = nullptr);
-    // 用户点过“更新”之后的下载准备（也供菜单/自动流程调用）。
+    explicit UpdateFlow(IUpgradeController *upgrade, QObject *parent = nullptr);
+    // 用户点过"更新"之后的下载准备（也供菜单/自动流程调用）。
     void confirm();
-    // /support 更新信息到达（由主窗口把 SupportClient 的信号接到这里）。
+    // /support 更新信息到达。
     void showUpdateInfo(const QVariantMap &varMap);
 
+signals:
+    void confirmationRequested(const QString &title, const QString &question,
+                               FlowPromptStyle style, const FlowConfirmation &onYes);
+    void errorOccurred(const QString &title, const QString &message);
+
 private:
-    net::NetworkExecutor *m_executor = nullptr;
-    ISupportService *m_support = nullptr;
-    QWidget *m_dialogParent = nullptr;
-    UpgradeManager m_upgrade;
+    IUpgradeController *m_upgrade = nullptr;
 };
 
 } // namespace app

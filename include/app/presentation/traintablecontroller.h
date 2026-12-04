@@ -2,6 +2,7 @@
 #define APP_UI_WIDGET_TRAINTABLECONTROLLER_H
 
 #include <QObject>
+#include <QStringList>
 #include <QVector>
 
 #include <functional>
@@ -39,6 +40,9 @@ public:
     // 控制器不再手动 delete 已入布局的 widget（那会造成二次释放）。
     QWidget *viewHost() const;
     QTableView *view() const;
+    // 右键"停靠站"用：从选中行取车次/发站/到站的数据字段，交给 StopStationFlow。
+    // 表格细节留在这里，流程只拿字符串。
+    QStringList selectedStopStationArgs() const;
     // 渲染一行批数据（余票、价格、备注按钮、车型图标）。
     void showRows(const core::TrainRowResult &result);
     void clearRows();

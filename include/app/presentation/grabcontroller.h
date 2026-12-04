@@ -4,6 +4,8 @@
 #include <QObject>
 #include <QString>
 
+#include "app/flows/flow_signals.h"
+
 #include <functional>
 #include <utility>
 
@@ -12,7 +14,6 @@ namespace net { class NetworkExecutor; }
 class ILoginService;
 class IOrderFlowService;
 class QTimer;
-class QWidget;
 class SelectionModel;
 
 namespace app {
@@ -29,7 +30,7 @@ public:
     // 轮询节奏只读 ConfigData::grabSetting.grabMode；不接收设置对话框，
     // 因此没有“替用户改模式”的通道。
     GrabController(net::NetworkExecutor *executor, ILoginService *login, IOrderFlowService *orderFlow, ConfigData *config, SelectionModel *selection,
-                   QWidget *dialogParent, QObject *parent = nullptr);
+                   QObject *parent = nullptr);
 
     bool isGrabbing() const { return m_grabbing; }
     // 余票/票价是界面状态，不再从配置模型读取；由主窗口注入当前值。
@@ -50,6 +51,9 @@ signals:
     // 到点该发一次查询请求。
     void queryDue();
     void logMessage(const QString &message);
+    // 开始抓票前的确认：只把文案与回传回调交给 view，控制器不弹框。
+    void confirmationRequested(const QString &title, const QString &question,
+                               FlowPromptStyle style, const FlowConfirmation &onYes);
     // 抓票期间把票价显示切回余票。
     void switchPriceDisplayRequested();
     void progressMaximumChanged(int maximum);
@@ -61,7 +65,7 @@ private:
     void exitGrabMode();
     void prepareGrabTicket(bool status);
     void doGrabTicket();
-    bool promptBeforeStartGrab();
+    void startAfterConfirmation();
     void scheduleMaintenanceGuard();
     QString grabPromptHtml() const;
 
@@ -72,7 +76,6 @@ private:
     IOrderFlowService *m_orderFlow = nullptr;
     ConfigData *m_config = nullptr;
     SelectionModel *m_selection = nullptr;
-    QWidget *m_dialogParent = nullptr;
 
     QTimer *m_queryTimer = nullptr;
     QTimer *m_fixedTimer = nullptr;
@@ -80,6 +83,8 @@ private:
     QTimer *m_skipMaintenanceTimer = nullptr;
 
     bool m_grabbing = false;
+    // 确认框弹起期间不重复提问；回调回来后统一从 startAfterConfirmation() 继续。
+    bool m_startConfirmationPending = false;
     int m_interval = 0;
     // 高频模式的本轮计数：只影响本次抢票的轮询间隔，绝不写回用户配置。
     int m_fastIntervalRounds = 0;

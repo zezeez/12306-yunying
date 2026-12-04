@@ -7,6 +7,8 @@
 #include "app/flows/updateflow.h"
 #include "app/flows/stopstationflow.h"
 #include "app/flows/sessionflow.h"
+#include "app/views/flowview.h"
+#include "app/services/upgrademanager.h"
 #include "app/presentation/grabcontroller.h"
 #include "app/presentation/musiccontroller.h"
 #include "app/views/dialogs/passengerdialog.h"
@@ -34,7 +36,6 @@
 #include "net/contracts/ipayservice.h"
 #include "net/contracts/iqueryservice.h"
 #include "net/contracts/iorderflowservice.h"
-#include "app/views/dialogs/logindialog.h"
 #include "core/protocol/traininfoparser.h"
 #include <QDebug>
 #include <QCompleter>
@@ -98,6 +99,9 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
 {
     ui->setupUi(this);
 
+    // 所有 flow 的渲染出口：登录页与各类对话框只在这里构造。
+    m_flowView = new app::FlowView(executor, login, config, this, this);
+
     QWidget *widget = new QWidget(this);
 
     ntp.setLogBus(m_logBus);
@@ -133,9 +137,12 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     m_table->setGrabActiveChecker([this]() { return m_grab != nullptr && m_grab->isGrabbing(); });
     m_table->setShowPriceProvider([this]() { return m_showTicketPrice; });
     connect(m_table, &app::TrainTableController::logMessage, this, &MainWindow::formatOutput);
-    m_stopStations = new app::StopStationFlow(m_executor, m_queryService, m_config, m_table, this, this);
+    m_stopStations = new app::StopStationFlow(m_executor, m_queryService, m_config, this);
+    m_stopStations->setSelectionReader([this]() { return m_table->selectedStopStationArgs(); });
     connect(m_table, &app::TrainTableController::stopStationRequested,
             m_stopStations, &app::StopStationFlow::querySelected);
+    connect(m_stopStations, &app::StopStationFlow::stopStationResultReady,
+            m_flowView, &app::FlowView::showStopStationTable);
     QHBoxLayout *hLayout2 = new QHBoxLayout;
     hLayout2->setSpacing(10);
     hLayout2->addWidget(m_table->viewHost());
@@ -180,9 +187,14 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
 
     m_presenter->setRequeryMidStation(true);
 
-    m_update = new app::UpdateFlow(m_executor, m_supportService, this, this);
-    // 登录态与登录页切换：网络信号、二维码/账密页、登录/注销后的界面切换都在这里。
-    m_session = new app::SessionFlow(m_executor, m_loginService, m_config, this, this);
+    m_upgrade = new UpgradeManager(m_executor, m_supportService, this);
+    m_update = new app::UpdateFlow(m_upgrade, this);
+    connect(m_update, &app::UpdateFlow::confirmationRequested,
+            m_flowView, &app::FlowView::showConfirmation);
+    connect(m_update, &app::UpdateFlow::errorOccurred,
+            m_flowView, &app::FlowView::showError);
+    // 登录态与登录页切换：网络信号与状态迁移在 flow 里，控件在 FlowView 里。
+    m_session = new app::SessionFlow(m_executor, m_loginService, this);
     m_session->setGrabActiveChecker([this]() { return m_grab != nullptr && m_grab->isGrabbing(); });
     connect(m_session, &app::SessionFlow::loginStateChanged, this, [this](bool isLogin) {
         m_statusPanel->setLoginState(isLogin);
@@ -190,6 +202,12 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     connect(m_session, &app::SessionFlow::statusMessage, this, [this](const QString &message) {
         statusBar()->showMessage(message);
     });
+    connect(m_session, &app::SessionFlow::loginPageSetUpRequested,
+            m_flowView, &app::FlowView::setUpLoginPage);
+    connect(m_session, &app::SessionFlow::loginPageVisibilityRequested,
+            m_flowView, &app::FlowView::showLoginPage);
+    connect(m_session, &app::SessionFlow::confirmationRequested,
+            m_flowView, &app::FlowView::showConfirmation);
     m_statusPanel = new StatusBarPanel(statusBar(), this);
     connect(m_statusPanel, &StatusBarPanel::loginRequested, m_session, &app::SessionFlow::showLogin);
     connect(m_statusPanel, &StatusBarPanel::logoutRequested, m_session, &app::SessionFlow::logout);
@@ -204,9 +222,11 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
 
     // 抢票状态机与界面解耦：控制器只发信号，按钮文案/面板禁用/进度条都在这里接线。
     m_grab = new app::GrabController(m_executor, m_loginService, m_orderFlow, m_config,
-                                     m_selection->selection(), this, this);
+                                     m_selection->selection(), this);
     m_grab->setShowPriceProvider([this]() { return m_showTicketPrice; });
     connect(grabTicketPb, &QPushButton::clicked, m_grab, &app::GrabController::toggle);
+    connect(m_grab, &app::GrabController::confirmationRequested,
+            m_flowView, &app::FlowView::showConfirmation);
     connect(m_grab, &app::GrabController::grabStateChanged, this, [this](bool active) {
         grabTicketPb->setText(active ? tr("停止") : tr("开始"));
         m_query->setFlowBusy(active);
