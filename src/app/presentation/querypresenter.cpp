@@ -4,6 +4,7 @@
 #include "app/presentation/analysismessages.h"
 #include "core/selection/analysis.h"
 #include "core/config/configdata.h"
+#include "core/log/log_bus.h"
 #include "core/domain/user_config.h"
 #include "core/domain/candidate_info.h"
 #include "core/domain/train_fields.h"
@@ -23,14 +24,22 @@
 using namespace app;
 
 QueryPresenter::QueryPresenter(net::NetworkExecutor *executor, IQueryService *query, IOrderFlowService *orderFlow, ConfigData *config, SelectionModel *selection,
-                               QObject *parent)
+                               core::LogBus *log, QObject *parent)
     : QObject(parent)
     , m_executor(executor)
     , m_query(query)
     , m_orderFlow(orderFlow)
     , m_config(config)
     , m_selection(selection)
+    , m_log(log)
 {
+}
+
+void QueryPresenter::postLog(const QString &message) const
+{
+    if (m_log) {
+        m_log->post(message);
+    }
 }
 
 void QueryPresenter::setGrabStateChecker(GrabStateChecker checker)
@@ -105,7 +114,7 @@ void QueryPresenter::onTicketData(const core::TicketQueryResult &result)
     }
     const QVector<QStringList> &resultList = result.trains;
     if (stationMap.isEmpty() || resultList.isEmpty()) {
-        emit logMessage(_("%1->%2(%3) 共查询到 0 趟车次, 可预订 0 趟车次")
+        postLog(_("%1->%2(%3) 共查询到 0 趟车次, 可预订 0 趟车次")
                             .arg(staFromName, staToName, tourDate));
         emit clearRowsRequested();
         return;
@@ -155,7 +164,7 @@ void QueryPresenter::onTicketData(const core::TicketQueryResult &result)
             }
         }
 
-        emit logMessage(_("%1->%2(%3) 共查询到 %4 趟车次, 可预订 %5 趟车次")
+        postLog(_("%1->%2(%3) 共查询到 %4 趟车次, 可预订 %5 趟车次")
                             .arg(staFromName, staToName, tourDate)
                             .arg(allTrain.size())
                             .arg(canBooking));
@@ -178,7 +187,7 @@ void QueryPresenter::onTicketData(const core::TicketQueryResult &result)
                                                  (*m_config).getUserConfig().tourDate,
                                                  candidateSeatTypes, selectedTrains);
             for (const QString &message : app::candidateMessages(candidateResult)) {
-                emit logMessage(message);
+                postLog(message);
             }
             if (candidateResult.hasCandidate) {
                 m_executor->post([orderFlow = m_orderFlow,
@@ -210,7 +219,7 @@ void QueryPresenter::onTicketData(const core::TicketQueryResult &result)
 
                 const core::analysis::AnalysisResult analysisResult = core::analysis::analyze(snapshot);
                 for (const QString &message : app::analysisMessages(analysisResult)) {
-                    emit logMessage(message);
+                    postLog(message);
                 }
                 trainNoIdx = analysisResult.hasSelectedTrain() ? analysisResult.train.index : -1;
                 if (trainNoIdx != -1) {
@@ -255,7 +264,7 @@ void QueryPresenter::onTicketData(const core::TicketQueryResult &result)
                                                        bedLow, bedMiddle, bedHigh);
                         });
                     } else {
-                        emit logMessage(_("生成车票提交信息失败"));
+                        postLog(_("生成车票提交信息失败"));
                     }
                 } else if ((*m_config).grabSetting.queryMidStation && m_requeryMidStation) {
                     m_requeryMidStation = false;

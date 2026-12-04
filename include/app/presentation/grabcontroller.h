@@ -15,6 +15,7 @@ class ILoginService;
 class IOrderFlowService;
 class QTimer;
 class SelectionModel;
+namespace core { class LogBus; }
 
 namespace app {
 
@@ -41,8 +42,11 @@ class GrabController : public QObject
 public:
     // 轮询节奏只读 ConfigData::grabSetting.grabMode；不接收设置对话框，
     // 因此没有“替用户改模式”的通道。
+    //
+    // log 是日志总线：控制器不再自己声明 logMessage 信号，所有提示统一
+    // 走 core::LogBus，日志只有一个出口（见 ARCHITECTURE.md）。
     GrabController(net::NetworkExecutor *executor, ILoginService *login, IOrderFlowService *orderFlow, ConfigData *config, SelectionModel *selection,
-                   QObject *parent = nullptr);
+                   core::LogBus *log, QObject *parent = nullptr);
 
     // 三态状态机：调用方按需要问「现在是什么状态」，不用自己猜。
     GrabState state() const { return m_state; }
@@ -70,7 +74,6 @@ signals:
     void pendingStateChanged(bool pending);
     // 到点该发一次查询请求。
     void queryDue();
-    void logMessage(const QString &message);
     // 开始抓票前的确认：只把文案与回传回调交给 view，控制器不弹框。
     void confirmationRequested(const QString &title, const QString &question,
                                FlowPromptStyle style, const FlowConfirmation &onYes);
@@ -93,12 +96,17 @@ private:
     void publishSelectionSnapshot();
     // 轮询计时器到点：按当前刷票模式算间隔并发一次查询。
     void doGrabTicket();
+    // 统一出口：日志总线可能没注入（例如不关心提示的测试），此时静默丢弃。
+    void postLog(const QString &message) const;
     void scheduleMaintenanceGuard();
     QString grabPromptHtml() const;
 
     net::NetworkExecutor *m_executor = nullptr;
 
     ILoginService *m_login = nullptr;
+
+    // 日志总线：提示统一从这里出去，控制器不再自己声明 logMessage 信号。
+    core::LogBus *m_log = nullptr;
 
     IOrderFlowService *m_orderFlow = nullptr;
     ConfigData *m_config = nullptr;

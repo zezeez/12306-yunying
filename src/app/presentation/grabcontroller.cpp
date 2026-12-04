@@ -13,6 +13,7 @@
 
 #include "app/state/selectionmodel.h"
 #include "core/config/appconfig.h"
+#include "core/log/log_bus.h"
 #include "core/session/sessiondata.h"
 #include "core/domain/literals.h"
 #include "core/domain/user_config.h"
@@ -27,10 +28,11 @@
 namespace app {
 
 GrabController::GrabController(net::NetworkExecutor *executor, ILoginService *login, IOrderFlowService *orderFlow, ConfigData *config, SelectionModel *selection,
-                               QObject *parent)
+                               core::LogBus *log, QObject *parent)
     : QObject(parent)
     , m_executor(executor)
     , m_login(login)
+    , m_log(log)
     , m_orderFlow(orderFlow)
     , m_config(config)
     , m_selection(selection)
@@ -91,23 +93,23 @@ void GrabController::start()
     }
     const UserConfig &uc = (*m_config).getUserConfig();
     if (uc.staFromCode.isEmpty()) {
-        emit logMessage(_("请先填写出发站！"));
+        postLog(_("请先填写出发站！"));
         return;
     }
     if (uc.staToName.isEmpty()) {
-        emit logMessage(_("请先填写到达站！"));
+        postLog(_("请先填写到达站！"));
         return;
     }
     if (m_selection->passengers().isEmpty()) {
-        emit logMessage(_("请先选择乘车人！"));
+        postLog(_("请先选择乘车人！"));
         return;
     }
     if (m_selection->trainList().isEmpty()) {
-        emit logMessage(_("请先选择车次！"));
+        postLog(_("请先选择车次！"));
         return;
     }
     if (m_selection->seatTypes().isEmpty()) {
-        emit logMessage(_("请先选择席别！"));
+        postLog(_("请先选择席别！"));
         return;
     }
 
@@ -157,9 +159,16 @@ bool GrabController::scheduleFixedTime()
     m_fixedTimer->start(int(secs * 1000));
     // 按时刻触发是 fixedTimeGrab 这一件事，不碰 grab_mode：
     // 用户选的轮询节奏与本次排队时间互不覆盖。
-    emit logMessage(_("定时抢票已排队，触发时间%1；刷票模式保持不变")
+    postLog(_("定时抢票已排队，触发时间%1；刷票模式保持不变")
                         .arg(end.toString(_("yyyy-MM-dd hh:mm:ss"))));
     return true;
+}
+
+void GrabController::postLog(const QString &message) const
+{
+    if (m_log) {
+        m_log->post(message);
+    }
 }
 
 void GrabController::stop()
@@ -288,7 +297,7 @@ void GrabController::doGrabTicket()
         m_interval = m_fastIntervalRounds > 15 ? 3000 : 1000;
         if (m_fastIntervalRounds > 15 && !m_fastIntervalFallbackNotified) {
             m_fastIntervalFallbackNotified = true;
-            emit logMessage(_("高频模式已连续轮询15次，本轮改按默认间隔（刷票模式未改动）"));
+            postLog(_("高频模式已连续轮询15次，本轮改按默认间隔（刷票模式未改动）"));
         }
         break;
     case ECUSTOM:

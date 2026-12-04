@@ -80,20 +80,13 @@ void SellTimeQueryDialog::queryScName()
     m_executor->post([query = m_query, code]() { query->queryScName(code); });
 }
 
-void SellTimeQueryDialog::queryScNameReply(QVariantMap &varMap)
+void SellTimeQueryDialog::queryScNameReply(const core::SaleTimeStations &stations)
 {
-    QStringList data = varMap[_("data")].toStringList();
-    if (data.isEmpty()) {
+    if (stations.isEmpty()) {
         msgLabel->setText(_("暂无查询结果"));
         return;
     }
-    for (int i = 0; i < data.size(); i++) {
-        QStringList part = data[i].split(',');
-        if (part.size() < 2) {
-            continue;
-        }
-        cityStaName.insert(part[0], part[1]);
-    }
+    cityStaName = stations.codeToName;
     queryAllCacheSaleTime();
 }
 
@@ -102,37 +95,29 @@ void SellTimeQueryDialog::queryAllCacheSaleTime()
     m_executor->post([query = m_query]() { query->queryAllCacheSaleTime(); });
 }
 
-void SellTimeQueryDialog::queryAllCacheSaleTimeReply(QVariantMap &varMap)
+void SellTimeQueryDialog::queryAllCacheSaleTimeReply(const core::SaleTimeCatalog &catalog)
 {
     QString dispMsg;
     int count = 0;
-    bool status = varMap[_("status")].toBool();
-    if (!status) {
+    if (!catalog.ok) {
         msgLabel->setText(_("查询失败，返回结果错误"));
         return;
     }
-    QVariantList data = varMap[_("data")].toList();
-    if (data.isEmpty()) {
+    if (catalog.isEmpty()) {
         msgLabel->setText(_("暂无查询结果"));
         return;
     }
-    QMap<QString, QString>::const_iterator it;
-    for (it = cityStaName.cbegin(); it != cityStaName.cend(); it++) {
-        QString staCode = it.key();
-        for (int j = 0; j < data.size(); j++) {
-            QVariantMap itemMap = data[j].toMap();
-            if (itemMap[_("station_telecode")] == staCode) {
-                QString saleTime = itemMap[_("sale_time")].toString();
-                if (saleTime.size() >= 4) {
-                    dispMsg += it.value() + _(": ") + saleTime.sliced(0, 2) + _(":") + saleTime.sliced(2, 2) + _("    ");
-                    count++;
-                    if (count > 3) {
-                        count = 0;
-                        dispMsg += _("\n");
-                    }
-                }
-                break;
-            }
+    // 只显示刚才查询的那几个车站：起售时刻表是全站的，界面按查询范围取。
+    for (auto it = cityStaName.cbegin(); it != cityStaName.cend(); ++it) {
+        const QString saleTime = catalog.saleTimeByStationCode.value(it.key());
+        if (saleTime.size() < 4) {
+            continue;
+        }
+        dispMsg += it.value() + _(": ") + saleTime.sliced(0, 2) + _(":") + saleTime.sliced(2, 2) + _("    ");
+        count++;
+        if (count > 3) {
+            count = 0;
+            dispMsg += _("\n");
         }
     }
     dispLabel->setText(dispMsg);
@@ -156,35 +141,31 @@ void SellTimeQueryDialog::queryLcTime()
     m_executor->post([query = m_query, code, date]() { query->queryLcTime(code, date); });
 }
 
-void SellTimeQueryDialog::queryLcTimeReply(QVariantMap &varMap)
+void SellTimeQueryDialog::queryLcTimeReply(const core::RelayTimeList &relays)
 {
     QString dispMsg;
     int count = 0;
-    QVariantList data = varMap[_("data")].toList();
-    if (data.isEmpty()) {
+    if (relays.isEmpty()) {
         return;
     }
     //qDebug() << cityStaName;
-    //qDebug() << data;
     dispMsg += _("\n\n同城换乘时间参考: \n");
-    for (int i = 0; i < data.size(); i++) {
-        QVariantMap itemMap = data[i].toMap();
-        QString staFromCode = itemMap[_("from_station_telecode")].toString();
-        QString staToCode = itemMap[_("to_station_telecode")].toString();
-        QString staFromName = cityStaName.value(staFromCode);
-        QString staToName = cityStaName.value(staToCode);
-        int relayTime = itemMap[_("relay_time")].toInt();
-        if (!staFromName.isEmpty() && !staToName.isEmpty()) {
-            dispMsg += _("%1->%2(%3): ").arg(staFromName, staToName, staFromCode != staToCode ? _("同城") : _("站内"));
-            int hours, minutes;
-            hours = relayTime > 60 ? relayTime / 60 : 0;
-            minutes = relayTime % 60;
-            dispMsg += hours > 0 ? _("%1小时%2分钟").arg(hours).arg(minutes) + _("    "): _("%1分钟").arg(minutes) + _("    ");
-            count++;
-            if (count > 1) {
-                count = 0;
-                dispMsg += _("\n");
-            }
+    for (const core::RelayTimeEntry &entry : relays.entries) {
+        const QString staFromName = cityStaName.value(entry.fromStationCode);
+        const QString staToName = cityStaName.value(entry.toStationCode);
+        if (staFromName.isEmpty() || staToName.isEmpty()) {
+            continue;
+        }
+        dispMsg += _("%1->%2(%3): ").arg(staFromName, staToName,
+                                         entry.fromStationCode != entry.toStationCode ? _("同城") : _("站内"));
+        int hours, minutes;
+        hours = entry.relayMinutes > 60 ? entry.relayMinutes / 60 : 0;
+        minutes = entry.relayMinutes % 60;
+        dispMsg += hours > 0 ? _("%1小时%2分钟").arg(hours).arg(minutes) + _("    "): _("%1分钟").arg(minutes) + _("    ");
+        count++;
+        if (count > 1) {
+            count = 0;
+            dispMsg += _("\n");
         }
     }
     dispLabel->setText(dispLabel->text() + dispMsg);
@@ -201,19 +182,14 @@ void SellTimeQueryDialog::setCompleter(InputCompleter *ic)
 }
 
 // 起售时间、缓存起售时间与临客查询的返回都在本对话框内消化。
+// 载荷已经是强类型：接线直接连槽，不用再拷贝一份 QVariantMap。
 void SellTimeQueryDialog::wireServiceEvents()
 {
     IQueryService *query = m_query;
-    connect(query, &IQueryService::saleTimeDataReceived, this, [this](const QVariantMap &data) {
-        QVariantMap copy = data;
-        queryScNameReply(copy);
-    }, Qt::QueuedConnection);
-    connect(query, &IQueryService::allSaleTimeDataReceived, this, [this](const QVariantMap &data) {
-        QVariantMap copy = data;
-        queryAllCacheSaleTimeReply(copy);
-    }, Qt::QueuedConnection);
-    connect(query, &IQueryService::lcTimeDataReceived, this, [this](const QVariantMap &data) {
-        QVariantMap copy = data;
-        queryLcTimeReply(copy);
-    }, Qt::QueuedConnection);
+    connect(query, &IQueryService::saleTimeStationsReceived,
+            this, &SellTimeQueryDialog::queryScNameReply, Qt::QueuedConnection);
+    connect(query, &IQueryService::saleTimeCatalogReceived,
+            this, &SellTimeQueryDialog::queryAllCacheSaleTimeReply, Qt::QueuedConnection);
+    connect(query, &IQueryService::relayTimeListReceived,
+            this, &SellTimeQueryDialog::queryLcTimeReply, Qt::QueuedConnection);
 }

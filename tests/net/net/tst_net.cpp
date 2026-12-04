@@ -55,6 +55,7 @@ private slots:
 
     void classifyReply_data();
     void classifyReply();
+    void classifyContentTypeSeparatesBodyFromStatus();
 
     void replyKindNamesAreStable();
 
@@ -213,42 +214,67 @@ void TestNet::classifyReply_data()
 {
     QTest::addColumn<int>("networkError");
     QTest::addColumn<int>("httpStatus");
-    QTest::addColumn<QByteArray>("contentType");
     QTest::addColumn<bool>("hasRedirect");
+    QTest::addColumn<int>("redirectCount");
     QTest::addColumn<int>("expectedKind");
 
-    QTest::newRow("ok") << 0 << 200 << QByteArray("application/json") << false
+    QTest::newRow("ok") << 0 << 200 << false << 0
                         << int(core::ReplyKind::Ok);
-    QTest::newRow("transport-wins-over-status") << 3 << 200 << QByteArray("application/json") << false
+    QTest::newRow("transport-wins-over-status") << 3 << 200 << false << 0
                                                 << int(core::ReplyKind::TransportError);
-    QTest::newRow("redirect") << 0 << 302 << QByteArray("text/html") << true
+    QTest::newRow("redirect") << 0 << 302 << true << 0
                               << int(core::ReplyKind::Redirect);
-    QTest::newRow("redirect-without-target") << 0 << 302 << QByteArray() << false
+    QTest::newRow("redirect-without-target") << 0 << 302 << false << 0
                                              << int(core::ReplyKind::RedirectLimit);
-    QTest::newRow("404") << 0 << 404 << QByteArray("text/html") << false
+    QTest::newRow("redirect-over-limit") << 0 << 302 << true << 5
+                                         << int(core::ReplyKind::RedirectLimit);
+    QTest::newRow("404") << 0 << 404 << false << 0
                          << int(core::ReplyKind::HttpStatusError);
-    QTest::newRow("500") << 0 << 500 << QByteArray("application/json") << false
+    QTest::newRow("500") << 0 << 500 << false << 0
                          << int(core::ReplyKind::HttpStatusError);
-    QTest::newRow("html-200") << 0 << 200 << QByteArray("text/html") << false
-                              << int(core::ReplyKind::NotJson);
-    QTest::newRow("204") << 0 << 204 << QByteArray() << false
-                         << int(core::ReplyKind::NotJson);
+    // 404 会被 Qt 映射成 ContentNotFoundError(203)：它不是断网，
+    // 必须按 HTTP 状态码分类，否则用户会被误导去检查网络。
+    QTest::newRow("404-mapped-to-qt-content-error") << 203 << 404 << false << 0
+                                                     << int(core::ReplyKind::HttpStatusError);
+    QTest::newRow("500-mapped-to-qt-server-error") << 499 << 500 << false << 0
+                                                    << int(core::ReplyKind::HttpStatusError);
+    // 204 是 2xx：传输层判定为 Ok，内容是不是 JSON 交给解析阶段。
+    QTest::newRow("204") << 0 << 204 << false << 0
+                         << int(core::ReplyKind::Ok);
 }
 
 void TestNet::classifyReply()
 {
     QFETCH(int, networkError);
     QFETCH(int, httpStatus);
-    QFETCH(QByteArray, contentType);
     QFETCH(bool, hasRedirect);
+    QFETCH(int, redirectCount);
     QFETCH(int, expectedKind);
 
     core::ReplyFacts facts;
     facts.networkError = networkError;
     facts.httpStatus = httpStatus;
-    facts.contentType = contentType;
     facts.hasRedirectTarget = hasRedirect;
+    facts.redirectCount = redirectCount;
+    facts.maxRedirects = 5;
     QCOMPARE(int(core::classifyReply(facts)), expectedKind);
+}
+
+void TestNet::classifyContentTypeSeparatesBodyFromStatus()
+{
+    // 传输层判定与内容判定必须分开：
+    // 404 的 HTML 错误页要报 HttpStatusError，而不是 NotJson。
+    core::ReplyFacts facts;
+    facts.httpStatus = 404;
+    QCOMPARE(int(core::classifyReply(facts)), int(core::ReplyKind::HttpStatusError));
+
+    // 200 + HTML：传输层没问题，是内容不是 JSON。
+    facts.httpStatus = 200;
+    QCOMPARE(int(core::classifyReply(facts)), int(core::ReplyKind::Ok));
+    QCOMPARE(int(core::classifyContentType(QByteArray("text/html"))),
+             int(core::ReplyKind::NotJson));
+    QCOMPARE(int(core::classifyContentType(QByteArray("application/json"))),
+             int(core::ReplyKind::Ok));
 }
 
 void TestNet::replyKindNamesAreStable()
@@ -828,7 +854,7 @@ void TestNet::cookieRefreshPersistsValueAndAttributes()
     const QUrl url(QStringLiteral("https://kyfw.12306.cn/otn/login"));
 
     {
-        CookieAPI jar(dir.path());
+        CookieAPI jar(nullptr, dir.path());
         QTimer *timer = debounceTimerOf(jar);
         QVERIFY(timer != nullptr);
         timer->setInterval(0);
@@ -864,7 +890,7 @@ void TestNet::cookieRefreshPersistsValueAndAttributes()
         QVERIFY2(savedLower.contains("path=/otn"), "path must survive save()");
     }
 
-    CookieAPI reloaded(dir.path());
+    CookieAPI reloaded(nullptr, dir.path());
     // allCookies() 在 Qt 6 里是 protected，测试改用公开的 cookiesForUrl()。
     const QList<QNetworkCookie> cookies = reloaded.cookiesForUrl(url);
     QCOMPARE(cookies.size(), 1);
@@ -886,7 +912,7 @@ void TestNet::cookieUnchangedDoesNotRewriteFile()
     QVERIFY(dir.isValid());
     const QString path = dir.path() + QStringLiteral("/cookies");
 
-    CookieAPI jar(dir.path());
+    CookieAPI jar(nullptr, dir.path());
     QTimer *timer = debounceTimerOf(jar);
     QVERIFY(timer != nullptr);
     timer->setInterval(0);
@@ -921,7 +947,7 @@ void TestNet::legacyCookieFileIsLoaded()
                "tst_legacy=abc; path=/\n");
     file.close();
 
-    CookieAPI jar(dir.path());
+    CookieAPI jar(nullptr, dir.path());
     const QList<QNetworkCookie> cookies =
         jar.cookiesForUrl(QUrl(QStringLiteral("https://kyfw.12306.cn/")));
     QCOMPARE(cookies.size(), 1);

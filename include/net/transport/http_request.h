@@ -48,6 +48,17 @@ struct HttpRequest {
     RefererMode referer = RefererMode::Page;
     RttMode rtt = RttMode::Sample;
 
+    // 可选：把响应体直接落盘到这个路径（下载更新包用）。
+    //
+    // 留空表示照旧把响应体交给业务 handler。填了之后传输层负责流式写盘与
+    // 大小上限：内存占用与文件大小无关，也不用为了"拿到内容"把整个包
+    // readAll 进内存再跨线程传一次同样大小的字节。
+    //
+    // 只有 200 的响应体会被写进文件：重定向提示、错误页都不是更新包。
+    QString downloadToPath;
+    // 落盘的大小上限（字节）。<= 0 表示不限。
+    qint64 downloadMaxBytes = 0;
+
     // 普通请求：带页面 Referer 与 Cookie。
     static HttpRequest get(const QUrl &url, QUERYTYPE type = EQUERYDEFAULT)
     {

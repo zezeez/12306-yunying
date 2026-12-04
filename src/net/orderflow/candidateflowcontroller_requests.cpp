@@ -11,8 +11,6 @@
 #include "net/query/queryprotocolstate.h"
 #include "net/transport/httptransport.h"
 
-#include <QDebug>
-
 #include <algorithm>
 #include "core/domain/seat_type_catalog.h"
 
@@ -78,7 +76,6 @@ bool CandidateFlowController::chechFace()
     m_context.candidateInfo.submitSecretStr = secretList;
     param.put(_("secretList"), core::Encoded(secretList));
     param.put(_("_json_att"), QLatin1String(""));
-    qDebug() << __FUNCTION__ << _("请求参数：") << param.keys();
     QList<std::pair<QString, QString>> headers;
     headers.append(std::pair<QString, QString>("If-Modified-Since", "0"));
     headers.append(std::pair<QString, QString>("Cache-Control", "no-cache"));
@@ -282,7 +279,6 @@ bool CandidateFlowController::confirmHB()
     param.put(_("add_train_flag"), config()->candidateSetting.acceptNewTrain && !v.isEmpty() ? "Y" : _("N"));
     // 增开列车座位
     param.put(_("add_train_seat_type_code"), seatType);
-    qDebug() << __FUNCTION__ << _("请求参数：") << param.keys();
     http().send(HttpRequest::post(url, param), reply([this](QNetworkReply *r) { confirmHBReply(r); }));
     return true;
 }

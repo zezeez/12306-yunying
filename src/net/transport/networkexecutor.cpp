@@ -1,15 +1,18 @@
 #include "net/transport/networkexecutor.h"
 
-#include <QDebug>
 #include <QMetaObject>
 #include <QThread>
 
 #include <utility>
 
+#include "core/domain/literals.h"
+#include "core/log/log_bus.h"
+
 namespace net {
 
-NetworkExecutor::NetworkExecutor(QObject *parent)
+NetworkExecutor::NetworkExecutor(core::LogBus *log, QObject *parent)
     : QObject(parent)
+    , m_log(log)
 {
 }
 
@@ -22,7 +25,9 @@ void NetworkExecutor::post(std::function<void()> fn)
 {
     if (m_shutdown.load(std::memory_order_acquire)) {
         // 关停之后协议对象已经 delete：排队进来的工作单元只会踩空指针。
-        qWarning() << "post() after shutdown ignored";
+        if (m_log) {
+            m_log->post(_("网络已关停，本次操作被忽略"));
+        }
         return;
     }
     if (QThread::currentThread() == thread()) {
@@ -39,7 +44,9 @@ void NetworkExecutor::post(std::function<void()> fn)
     // 检查仍会让已排队的工作单元碰上正在析构的协议对象。
     QMetaObject::invokeMethod(this, [this, task = std::move(fn)]() mutable {
         if (m_shutdown.load(std::memory_order_acquire)) {
-            qWarning() << "queued work dropped after shutdown";
+            if (m_log) {
+                m_log->post(_("网络已关停，排队中的操作被丢弃"));
+            }
             return;
         }
         task();

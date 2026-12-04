@@ -11,6 +11,7 @@
 
 class QNetworkAccessManager;
 class QNetworkCookieJar;
+namespace core { class LogBus; }
 
 class NetworkAdapter : public QObject
 {
@@ -18,7 +19,8 @@ class NetworkAdapter : public QObject
 public:
     typedef std::function<void(QNetworkReply *)> ReplyHandler;
 
-    NetworkAdapter();
+    // log 透传给内部 CookieJar：Cookie 落盘失败要走同一个日志出口。
+    explicit NetworkAdapter(core::LogBus *log = nullptr);
 
     // anonymous=true 表示这次请求不带 Cookie（余票查询等匿名接口），
     // 但连接与 CookieJar 仍只有一套：会话状态不再按传输方法分裂。

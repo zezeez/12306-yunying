@@ -9,6 +9,9 @@
 #include "app/views/widgets/customlabel.h"
 #include <QTabWidget>
 
+#include "core/domain/login_stage.h"
+#include "core/protocol/qrcode.h"
+
 namespace net { class NetworkExecutor; }
 class ILoginService;
 class ConfigData;
@@ -39,9 +42,18 @@ public:
     void reset();
     void qrCodeRefreshTimeout();
     void showLoadingQrCode();
-    void showLoadedQrCode(const QVariantMap &varMap);
+    // 二维码已就绪：图片与轮询标识都在载荷里，不再自己摸字符串键。
+    void showLoadedQrCode(const core::QrCodePayload &payload);
     void updateQrCodeStatus(int status);
 
+    // 事实 → 呈现：这三件事以前是网络层直接指挥界面做的动作，
+    // 现在网络层只说"处于什么状态"，怎么摆由本对话框决定。
+    // 服务端是否支持扫码登录。
+    void setQrCodeLoginAvailable(bool available);
+    // 当前需要哪种凭据（账号密码 / 短信验证码）。
+    void applyLoginStage(core::LoginStage stage);
+    // 二维码是否正在获取中。
+    void setQrCodeLoading(bool loading);
 
 public Q_SLOTS:
     void idCardNumLeTextChanged(const QString &text);
@@ -73,6 +85,10 @@ public:
 
     // 配置由调用方注入，对话框不再自取全局单例。
     ConfigData *m_config = nullptr;
+
+private:
+    // 停掉"加载中"的转圈动画（不动已经画出来的二维码）。
+    void stopLoadingQrCode();
 };
 
 #endif // LOGINDIALOG_H

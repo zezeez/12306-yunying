@@ -49,7 +49,8 @@ bool SysUtil::setSysTime(const QDateTime &newTime, core::LogBus *logBus)
     st.wMilliseconds = newTime.time().msec();
     // SetLocalTime 成功返回非 0。
     if (SetLocalTime(&st) == 0) {
-        qDebug() << "set systime error: " << GetLastError();
+        // 失败原因（错误码）也要走日志总线：用户看到的是"改钟失败"，
+        // 但"为什么失败"（权限不足 / 系统拒绝）只在日志里才查得到。
         reportTimeResult(logBus, _("更新系统时间失败，可能是没有足够的权限"));
         return false;
     }

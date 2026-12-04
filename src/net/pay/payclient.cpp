@@ -9,7 +9,6 @@
 #include "lib/base64/include/base64.h"
 #include "core/protocol/request_params.h"
 
-#include <QDebug>
 #include <QDomDocument>
 #include <QNetworkReply>
 #include <QTemporaryFile>
@@ -32,7 +31,6 @@ void PayClient::setSubmitToken(const QString &token)
     m_submitToken = token;
 }
 
-
 void PayClient::getMyPublicIp()
 {
     QUrl url(_("https://ifconfig.me/ip"));
@@ -48,16 +46,15 @@ void PayClient::getMyPublicIpReply(QNetworkReply *reply)
     // （它会把非 JSON 响应当成错误，又把 body 塞进 varMap["data"]），
     // 否则网络失败时会把上一次取到的公网 IP 覆盖成空串。
     if (reply->error() != QNetworkReply::NoError) {
-        qWarning() << "get public ip failed:" << reply->errorString();
+        logMessage(core::logLine() << "get public ip failed:" << reply->errorString());
         return;
     }
     const QString ip = QString::fromUtf8(reply->readAll()).trimmed();
     if (ip.isEmpty()) {
-        qWarning() << "get public ip failed: empty body";
+        logMessage(core::logLine() << "get public ip failed: empty body");
         return;
     }
     publicIp = ip;
-    qDebug() << "public ip: " << publicIp;
 }
 
 void PayClient::queryNoCompleteOrder()
@@ -103,7 +100,6 @@ void PayClient::payNoCompleteOrder(const QString &sequenceNo, const QString &arr
     QUrl url(_(PAYNOCOMPLETEORDER));
     ReqParam param;
 
-    qDebug() << "sequence no: " << sequenceNo << " arrive time: " << arriveTime;
     param.put(_("sequence_no"), sequenceNo);
     param.put(_("pay_flag"), _("pay"));
     param.put(_("arrive_time_str"), core::Encoded(arriveTime.toUtf8().toPercentEncoding()));
@@ -129,7 +125,7 @@ void PayClient::payNoCompleteOrderReply(QNetworkReply *reply)
 
     bool status = varMap[_("status")].toBool();
     if (!status) {
-        qDebug() << "status is false";
+        logMessage(_("支付请求未成功, 支付中止"));
         handlePayError();
         return;
     }
@@ -218,7 +214,6 @@ void PayClient::payGateway()
 
     QString epayUrl = payForm[_("epayurl")].toString();
     if (epayUrl.isEmpty()) {
-        qDebug() << "epay url is empty";
         logMessage(_("无法找到支付地址, 支付中止"));
         handlePayError();
         return;
@@ -230,8 +225,6 @@ void PayClient::payGateway()
     param.put(_("merSignMsg"), core::Encoded(payForm[_("merSignMsg")].toByteArray().toPercentEncoding()));
     param.put(_("appId"), payForm[_("appId")].toString());
     param.put(_("transType"), payForm[_("transType")].toString());
-
-    qDebug() << __FUNCTION__ << _("请求参数：") << param.keys();
 
     http().send(HttpRequest::anonymousPost(QUrl(epayUrl), param), [this](QNetworkReply *reply_) { payGatewayReply(reply_); });
 }
@@ -284,7 +277,6 @@ void PayClient::payWebBusiness()
         return;
     }
     QDomElement e = nodeList.item(0).toElement();
-    qDebug() << "orderTimeoutDate: " << e.text();
 
     // 对应PayMethodE
     QStringList bankId = {
@@ -314,7 +306,6 @@ void PayClient::payWebBusiness()
     param.put(_("paymentType"), _("0"));
     param.put(_("bankId"), bankId[payMethod]);
     param.put(_("businessType"), _("1"));
-    qDebug() << __FUNCTION__;
 
     http().send(HttpRequest::anonymousPost(url, param), [this](QNetworkReply *reply_) { payWebBusinessReply(reply_); });
     //qDebug() << param.get();
@@ -340,7 +331,7 @@ void PayClient::payWebBusinessReply(QNetworkReply *reply)
                 int ret = tempFile->write(data);
                 tempFile->close();
                 if (ret > 0) {
-                    emit paymentPageOpenRequested(QUrl::fromLocalFile(tempFile->fileName()));
+                    emit paymentPageReady(QUrl::fromLocalFile(tempFile->fileName()));
                 } else {
                     logMessage(_("无法写入数据到文件，请前往12306网站或12306手机APP完成支付"));
                 }

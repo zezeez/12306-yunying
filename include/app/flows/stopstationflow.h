@@ -3,9 +3,10 @@
 
 #include <QObject>
 #include <QStringList>
-#include <QVariantMap>
 
 #include <functional>
+
+#include "core/protocol/stopstation.h"
 
 namespace net { class NetworkExecutor; }
 class IQueryService;
@@ -29,10 +30,11 @@ public:
 
 public slots:
     void querySelected();
-    void show(const QVariantMap &data);
+    // 经停站表已就绪：载荷是 core::StopStationTable，流程不再解析协议字符串。
+    void show(const core::StopStationTable &stopTable);
 
 signals:
-    void stopStationResultReady(const QString &title, const QVariantMap &data);
+    void stopStationResultReady(const QString &title, const core::StopStationTable &stopTable);
 
 private:
     net::NetworkExecutor *m_executor = nullptr;

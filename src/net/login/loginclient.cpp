@@ -11,7 +11,6 @@
 #include "core/protocol/request_params.h"
 #include "lib/sm4/include/sm4.h"
 
-#include <QDebug>
 #include <QTimer>
 #include <QUrl>
 #include "net/transport/httptransport.h"
@@ -35,8 +34,12 @@ LoginClient::LoginClient(HttpTransport &http, NetMetrics &metrics, core::LogBus 
     // 保活定时器是登录域自己的东西：5 分钟一次 initMy12306Api，探测登录态是否还在。
     m_keepLoginTimer.setInterval(5 * 60 * 1000);
     QObject::connect(&m_keepLoginTimer, &QTimer::timeout, this, &LoginClient::keepLogin);
-}
 
+    // 这两个类型要跨线程送到界面线程：排队连接必须先注册过，
+    // 否则信号会被静默丢弃（连接建立成功、槽却永远不响）。
+    qRegisterMetaType<core::LoginStage>("core::LoginStage");
+    qRegisterMetaType<core::QrCodePayload>("core::QrCodePayload");
+}
 
 void LoginClient::initLoginCookie()
 {
@@ -88,16 +91,15 @@ void LoginClient::getLoginConfReply(QNetworkReply *reply)
     value = dataMap[_("queryUrl")].toString();
     if (!value.isEmpty()) {
         m_state.leftTicketUrl = _(BASEURL PUBLICNAME) + '/' + value;
-        qDebug() << "new left ticket query url: " << value;
     }
 
     if (!lconf.isLogin) {
         if (lconf.isUamLogin) {
             isUamLogin();
         } else {
-            // 未登录：隐藏扫码入口，回到本地登录（原这里还有一层必然为假的 isLogin
-            // 判断，loginSucceeded 永远不会被触发，已删除）
-            emit hideQrCodeTabRequested();
+            // 未登录：服务端不支持扫码登录这一事实，界面据此决定要不要给出扫码入口。
+            // （原这里还有一层必然为假的 isLogin 判断，loginSucceeded 永远不会被触发，已删除）
+            emit qrCodeLoginAvailable(false);
             m_keepLoginTimer.stop();
         }
     } else {
@@ -177,8 +179,8 @@ void LoginClient::onLoginUamReply(QNetworkReply *reply)
         break;
     // 短信验证
     case 3:
-        emit hideUserNamePasswordRequested();
-        emit showSmsVerificationRequested();
+        // 现在需要的是短信验证码这一事实：界面自己决定怎么呈现（弹窗还是切输入区）。
+        emit loginStageChanged(core::LoginStage::SmsVerification);
         break;
     default:
         break;
@@ -210,14 +212,8 @@ void LoginClient::isUamLoginReply(QNetworkReply *reply)
         emit loginStateLost();
         m_keepLoginTimer.stop();
         LoginConf &lconf = LoginConf::instance();
-        if (lconf.isSweepLogin) {
-            // 显示扫码登录入口
-            //loginDialog->selectQrCodeTab();
-            emit showQrCodeTabRequested();
-        } else {
-            // 隐藏扫码登录入口
-            emit hideQrCodeTabRequested();
-        }
+        // 服务端是否支持扫码登录：界面据此决定要不要给出扫码入口。
+        emit qrCodeLoginAvailable(lconf.isSweepLogin);
     }
 }
 
@@ -275,8 +271,8 @@ void LoginClient::loginForUamReply(QNetworkReply *reply)
         break;
     }
     if (message.startsWith(_("用户名或密码错误"))) {
-        emit hideSmsVerificationRequested();
-        emit showUserNamePasswordRequested();
+        // 回退到账号密码：这是"当前需要哪种凭据"这一事实的变化。
+        emit loginStageChanged(core::LoginStage::UserNamePassword);
     }
 }
 
@@ -311,7 +307,10 @@ void LoginClient::loginForLocationPasscodeReply(QNetworkReply *reply)
     QString loginCheck = response[_("loginCheck")].toString();
     QStringList messages = response[_("messages")].toStringList();
     if (loginCheck == "Y") {
-        emit mainWindowShowRequested();
+        // 本地登录成功：与统一认证登录成功是同一个事实，只有 loginSucceeded 一个出口。
+        // 走 loginSuccess() 才能把保活定时器与 initMy12306Api 一起带起来——
+        // 以前这里只发一条"显示主窗口"的命令，保活与个人接口初始化都没启动。
+        loginSuccess();
     } else if (!messages.isEmpty()) {
         emit loginMessage(messages[0]);
     } else {
@@ -365,7 +364,8 @@ void LoginClient::createQrCode()
 
     data.put(_("appid"), _(PASSPORT_APPID));
     http().send(HttpRequest::post(url, data), [this](QNetworkReply *reply_) { createQrCodeReply(reply_); });
-    emit showLoadingQrCodeRequested();
+    // 二维码正在获取中：界面据此转圈。
+    emit qrCodeLoadingChanged(true);
 }
 
 void LoginClient::createQrCodeReply(QNetworkReply *reply)
@@ -379,6 +379,7 @@ void LoginClient::createQrCodeReply(QNetworkReply *reply)
             // 断网/超时重试也没用，直接交给 UI 提示。
             if (errorNo == QNetworkReply::HostNotFoundError ||
                 errorNo == QNetworkReply::TimeoutError) {
+                emit qrCodeLoadingChanged(false);
                 return;
             }
             // 其它错误（含 302 已由传输层重放、5xx）限次退避重试，
@@ -387,21 +388,28 @@ void LoginClient::createQrCodeReply(QNetworkReply *reply)
                 logMessage(QStringLiteral("获取登录二维码失败，已重试 %1 次，"
                                                 "请稍后再试")
                                      .arg(kMaxQrCodeRetries));
+                emit qrCodeLoadingChanged(false);
                 return;
             }
             ++m_qrCodeRetry;
+            // 还要重试：加载状态保持不变（下一轮 createQrCode 会再发一次 true）。
             QTimer::singleShot(1000 * m_qrCodeRetry, this, [this]() { createQrCode(); });
+        } else {
+            emit qrCodeLoadingChanged(false);
         }
         return;
     }
     int result_code = varMap[_("result_code")].toInt();
     if (result_code != 0) {
         // Has error
+        emit qrCodeLoadingChanged(false);
         return;
     }
 
     m_qrCodeRetry = 0;
-    emit loadedQrCodeReceived(varMap);
+    // 二维码已就绪：图片与轮询标识在 core 里解好包，界面直接用两个有类型的字段。
+    emit qrCodeLoadingChanged(false);
+    emit qrCodeReceived(core::QrCodePayload::parse(varMap));
 }
 
 void LoginClient::checkQrCode(const QString &uuid)
@@ -519,7 +527,6 @@ void LoginClient::initMy12306Api()
     QUrl url = QStringLiteral(INITMY12306API);
     ReqParam param;
     http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { initMy12306ApiReply(reply_); });
-    qDebug() << __FUNCTION__;
 }
 
 void LoginClient::initMy12306ApiReply(QNetworkReply *reply)

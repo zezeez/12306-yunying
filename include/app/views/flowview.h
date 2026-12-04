@@ -3,9 +3,9 @@
 
 #include <QObject>
 #include <QString>
-#include <QVariantMap>
 
 #include "app/flows/flow_signals.h"
+#include "core/protocol/stopstation.h"
 
 class QWidget;
 class LoginDialog;
@@ -32,7 +32,7 @@ public slots:
     void showError(const QString &title, const QString &message);
     void setUpLoginPage();
     void showLoginPage(bool show);
-    void showStopStationTable(const QString &title, const QVariantMap &data);
+    void showStopStationTable(const QString &title, const core::StopStationTable &stopTable);
 
 private:
     void showVersionDialog(const QString &title, const QString &message,

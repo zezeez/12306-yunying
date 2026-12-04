@@ -6,6 +6,8 @@
 #include "app/presentation/grabcontroller.h"
 #include "app/state/selectionmodel.h"
 #include "core/config/configdata.h"
+#include "core/protocol/stopstation.h"
+#include "core/protocol/updateinfo.h"
 #include "net/transport/networkexecutor.h"
 
 #include <QDate>
@@ -103,7 +105,7 @@ void FlowTest::grabWaitsForViewConfirmation()
     FakeLoginService login;
     FakeOrderFlowService order;
     net::NetworkExecutor executor;
-    app::GrabController grab(&executor, &login, &order, &config, &selection);
+    app::GrabController grab(&executor, &login, &order, &config, &selection, nullptr);
 
     int confirmations = 0;
     FlowConfirmation answer;
@@ -160,7 +162,7 @@ void FlowTest::grabStopNeedsNoConfirmation()
     FakeLoginService login;
     FakeOrderFlowService order;
     net::NetworkExecutor executor;
-    app::GrabController grab(&executor, &login, &order, &config, &selection);
+    app::GrabController grab(&executor, &login, &order, &config, &selection, nullptr);
 
     int confirmations = 0;
     FlowConfirmation answer;
@@ -210,7 +212,7 @@ void FlowTest::grabPendingIsDistinctFromGrabbing()
     FakeLoginService login;
     FakeOrderFlowService order;
     net::NetworkExecutor executor;
-    app::GrabController grab(&executor, &login, &order, &config, &selection);
+    app::GrabController grab(&executor, &login, &order, &config, &selection, nullptr);
 
     FlowConfirmation answer;
     connect(&grab, &app::GrabController::confirmationRequested, &grab,
@@ -260,19 +262,29 @@ void FlowTest::stopStationFlowOnlyEmitsIntent()
     QCOMPARE(query.lastType, EQUERYSTOPSTATIONSHOW);
 
     QString title;
-    QVariantMap payload;
+    core::StopStationTable payload;
     int results = 0;
     connect(&flow, &app::StopStationFlow::stopStationResultReady, &flow,
-            [&title, &payload, &results](const QString &t, const QVariantMap &data) {
+            [&title, &payload, &results](const QString &t, const core::StopStationTable &data) {
                 ++results;
                 title = t;
                 payload = data;
             });
-    const QVariantMap data{{QStringLiteral("data"), QStringLiteral("rows")}};
-    flow.show(data);
+    // 载荷是 core 的值类型：流程只判断有没有行，然后把表原样交出去。
+    core::StopStationTable table;
+    core::StopStationRow row;
+    row.stationName = QStringLiteral("北京南");
+    table.rows.append(row);
+    flow.show(table);
     QCOMPARE(results, 1);
     QCOMPARE(title, QStringLiteral("停靠站信息"));
-    QCOMPARE(payload, data);
+    QCOMPARE(payload.rows.size(), 1);
+    QCOMPARE(payload.rows.at(0).stationName, QStringLiteral("北京南"));
+
+    // 空表：不发意图（界面不该弹一个空表格）。
+    results = 0;
+    flow.show(core::StopStationTable());
+    QCOMPARE(results, 0);
 }
 
 void FlowTest::updateFlowDefersDownloadToConfirmation()
@@ -291,13 +303,13 @@ void FlowTest::updateFlowDefersDownloadToConfirmation()
                 answer = onYes;
             });
 
-    const QVariantMap verInfo{
-        {QStringLiteral("version"), QStringLiteral("6.12.2")},
-        {QStringLiteral("downloadUrl"), QStringLiteral("https://example.com/update.7z")},
-        {QStringLiteral("sha256"), QStringLiteral("abc123")},
-        {QStringLiteral("changeLog"), QStringLiteral("fixes")}
-    };
-    flow.showUpdateInfo({{QStringLiteral("status"), 1}, {QStringLiteral("verInfo"), verInfo}});
+    core::UpdateInfo info;
+    info.status = core::UpdateStatus::Available;
+    info.version = QStringLiteral("6.12.2");
+    info.downloadUrl = QStringLiteral("https://example.com/update.7z");
+    info.sha256 = QStringLiteral("abc123");
+    info.changeLog = QStringLiteral("fixes");
+    flow.showUpdateInfo(info);
     QCOMPARE(upgrade.newVersion, QStringLiteral("6.12.2"));
     QCOMPARE(upgrade.sha256, QStringLiteral("abc123"));
     QCOMPARE(confirmations, 1);
@@ -311,7 +323,10 @@ void FlowTest::updateFlowDefersDownloadToConfirmation()
     int errors = 0;
     connect(&flow, &app::UpdateFlow::errorOccurred, &flow,
             [&errors](const QString &, const QString &) { ++errors; });
-    flow.showUpdateInfo({{QStringLiteral("status"), 2}, {QStringLiteral("msg"), QStringLiteral("boom")}});
+    core::UpdateInfo failed;
+    failed.status = core::UpdateStatus::Failed;
+    failed.errorText = QStringLiteral("boom");
+    flow.showUpdateInfo(failed);
     QCOMPARE(errors, 1);
 }
 
@@ -330,16 +345,16 @@ void FlowTest::updateFlowRejectsBadManifest()
     connect(&flow, &app::UpdateFlow::errorOccurred, &flow,
             [&errors](const QString &, const QString &) { ++errors; });
 
-    const QVariantMap verInfo{
-        {QStringLiteral("version"), QStringLiteral("6.12.2")},
-        {QStringLiteral("downloadUrl"), QStringLiteral("https://example.com/update.7z")},
-        {QStringLiteral("sha256"), QStringLiteral("abc123")},
-        {QStringLiteral("changeLog"), QStringLiteral("fixes")}
-    };
+    core::UpdateInfo info;
+    info.status = core::UpdateStatus::Available;
+    info.version = QStringLiteral("6.12.2");
+    info.downloadUrl = QStringLiteral("https://example.com/update.7z");
+    info.sha256 = QStringLiteral("abc123");
+    info.changeLog = QStringLiteral("fixes");
 
     // 清单没过校验：地址不在白名单/缺摘要/明文传输，都会落到这里。
     upgrade.manifestOk = false;
-    flow.showUpdateInfo({{QStringLiteral("status"), 1}, {QStringLiteral("verInfo"), verInfo}});
+    flow.showUpdateInfo(info);
     QCOMPARE(upgrade.manifestChecks, 1);
     QCOMPARE(confirmations, 0);
     QCOMPARE(errors, 1);
@@ -347,9 +362,9 @@ void FlowTest::updateFlowRejectsBadManifest()
 
     // 版本低于当前版本：被重放的旧清单不装。
     upgrade.manifestOk = true;
-    QVariantMap oldVerInfo = verInfo;
-    oldVerInfo[QStringLiteral("version")] = QStringLiteral("0.0.1");
-    flow.showUpdateInfo({{QStringLiteral("status"), 1}, {QStringLiteral("verInfo"), oldVerInfo}});
+    core::UpdateInfo old = info;
+    old.version = QStringLiteral("0.0.1");
+    flow.showUpdateInfo(old);
     QCOMPARE(confirmations, 0);
     QCOMPARE(errors, 2);
     QCOMPARE(upgrade.prepareCalls, 0);

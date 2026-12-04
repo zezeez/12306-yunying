@@ -2,21 +2,27 @@
 #define NET_IQUERYSERVICE_H
 
 #include <QList>
+#include <QMap>
 #include <QObject>
 #include <QString>
-#include <QVariantMap>
+#include <QStringList>
 #include <QVector>
 
 #include "net/common/querytype.h"
 #include "core/domain/passenger.h"
 #include "core/domain/station_directory.h"
 #include "core/domain/train_identify_key.h"
+#include "core/protocol/saletime.h"
+#include "core/protocol/stopstation.h"
 #include "core/protocol/ticketqueryresult.h"
 
 // 查票域对界面的唯一接口：余票/车站票/经停站/乘车人/起售时间/临客时刻的入口，
 // 以及查询结果、乘车人快照等回调信号。
 //
 // 界面只认识这个类，不认识 QueryTicket；QueryTicket 继承它并 emit 这些信号。
+//
+// 载荷一律是 core 里的值类型：协议回包在 net 层就解包成有名字的字段，
+// 界面不再自己摸字符串键。
 class IQueryService : public QObject
 {
     Q_OBJECT
@@ -44,14 +50,17 @@ public:
 
 signals:
     void ticketQueryResultReceived(const core::TicketQueryResult &result);
-    void stopStationDataReceived(const QVariantMap &data);
-    void passengerDialogHideRequested();
+    // 经停站表已就绪。
+    void stopStationResultReceived(const core::StopStationTable &table);
     void passengersSnapshotReady(const QVector<PassengerInfo> &passengers);
     void passengerListsUpdated(const QStringList &selected, const QStringList &unselected);
-    void saleTimeDataReceived(const QVariantMap &data);
-    void allSaleTimeDataReceived(const QVariantMap &data);
-    void lcTimeDataReceived(const QVariantMap &data);
-    // 查票过程发现登录态已失效：事实，是否停抓票由 app 层决定。
+    // 起售车站查询结果（车站代码 → 站名）。
+    void saleTimeStationsReceived(const core::SaleTimeStations &stations);
+    // 全站缓存起售时刻。
+    void saleTimeCatalogReceived(const core::SaleTimeCatalog &catalog);
+    // 同城换乘时刻表。
+    void relayTimeListReceived(const core::RelayTimeList &relays);
+    // 查票过程发现登录态已失效：事实，是否停抓票、要不要收起乘车人窗口由 app 层决定。
     void sessionExpired();
     // 服务端下发的提示文本，界面自行决定展示方式。
     void infoMessage(const QString &message);

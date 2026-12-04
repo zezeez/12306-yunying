@@ -36,6 +36,7 @@ SOURCES += \
     ../../lib/base64/src/base64.cpp \
     ../../lib/sm4/src/sm4.cpp \
     transport/httptransport.cpp \
+    transport/limitedfilewriter.cpp \
     transport/referer_policy.cpp \
     transport/rtt_tracker.cpp \
     transport/redirect_replayer.cpp \
@@ -63,6 +64,7 @@ SOURCES += \
 
 HEADERS += \
     ../../include/net/transport/httptransport.h \
+    ../../include/net/transport/limitedfilewriter.h \
     ../../include/net/transport/http_request.h \
     ../../include/net/transport/referer_policy.h \
     ../../include/net/transport/rtt_tracker.h \

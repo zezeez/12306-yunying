@@ -57,8 +57,9 @@ void CandidateFlowController::configureMachine()
                               CandidateFlowState to,
                               const core::orderflow::CandidateFlow::Action &action) {
         if (!m_flow.setAction(from, event, to, action)) {
-            qWarning() << "候补状态机动作注册失败" << static_cast<int>(from) << "-"
-                       << static_cast<int>(event) << "-> " << static_cast<int>(to);
+            logMessage(core::logLine() << "候补状态机动作注册失败"
+                                      << static_cast<int>(from) << "-"
+                                      << static_cast<int>(event) << "-> " << static_cast<int>(to));
         }
     };
 

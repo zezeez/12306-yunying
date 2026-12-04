@@ -41,12 +41,12 @@ void StopStationFlow::querySelected()
     });
 }
 
-void StopStationFlow::show(const QVariantMap &data)
+void StopStationFlow::show(const core::StopStationTable &stopTable)
 {
-    if (data.isEmpty()) {
+    if (stopTable.isEmpty()) {
         return;
     }
-    emit stopStationResultReady(_("停靠站信息"), data);
+    emit stopStationResultReady(_("停靠站信息"), stopTable);
 }
 
 } // namespace app

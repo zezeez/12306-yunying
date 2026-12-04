@@ -6,6 +6,11 @@
 
 #include <functional>
 
+// 前置声明必须放在全局作用域：若写在 namespace net::http 内部，
+// 会生成 net::http::core，把本文件里的 core::LogBus 指向一个空壳，
+// 同时遮蔽掉全局 ::core（同文件里的 core::isRedirectStatus 等函数也会一起失效）。
+namespace core { class LogBus; }
+
 namespace net::http {
 
 class RefererPolicy;
@@ -20,7 +25,8 @@ public:
     using Resender = std::function<QNetworkReply *(const HttpRequest &,
                                                    const NetworkAdapter::ReplyHandler &)>;
 
-    explicit RedirectReplayer(RttTracker &rtt);
+    // log 可为空：重放被跳过/已完成属于诊断信息，走日志总线让用户能看见。
+    explicit RedirectReplayer(RttTracker &rtt, core::LogBus *log = nullptr);
 
     void setResender(Resender resender);
 
@@ -34,6 +40,7 @@ private:
                 const NetworkAdapter::ReplyHandler &business) const;
 
     RttTracker &m_rtt;
+    core::LogBus *m_log = nullptr;
     Resender m_resender;
 };
 

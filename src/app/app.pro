@@ -63,9 +63,18 @@ SOURCES += \
     views/dialogs/seattypedialog.cpp \
     views/dialogs/selltimequerydialog.cpp \
     views/dialogs/settingdialog.cpp \
+    views/dialogs/settings/settingspage.cpp \
+    views/dialogs/settings/generalsettingspage.cpp \
+    views/dialogs/settings/grabsettingspage.cpp \
+    views/dialogs/settings/candidatesettingspage.cpp \
+    views/dialogs/settings/notifysettingspage.cpp \
+    views/dialogs/settings/wxnotifysettingspage.cpp \
+    views/dialogs/settings/paysettingspage.cpp \
     platform/sysutil.cpp \
     views/dialogs/trainnodialog.cpp \
     services/upgrademanager.cpp \
+    services/updaterollback.cpp \
+    services/mailrequestregistry.cpp \
     views/widgets/completeredit.cpp \
     ../../lib/smtp/src/smtp.cpp \
 
@@ -76,6 +85,8 @@ HEADERS += \
     ../../include/app/services/notificationservice.h \
     ../../include/app/services/systemclock.h \
     ../../include/app/services/iupgradecontroller.h \
+    ../../include/app/services/updaterollback.h \
+    ../../include/app/services/mailrequestregistry.h \
     ../../include/app/views/widgets/bedwidget.h \
     ../../include/app/charts/barchart.h \
     ../../include/app/charts/linechart.h \
@@ -108,6 +119,13 @@ HEADERS += \
     ../../include/app/views/dialogs/seattypedialog.h \
     ../../include/app/views/dialogs/selltimequerydialog.h \
     ../../include/app/views/dialogs/settingdialog.h \
+    ../../include/app/views/dialogs/settings/settingspage.h \
+    ../../include/app/views/dialogs/settings/generalsettingspage.h \
+    ../../include/app/views/dialogs/settings/grabsettingspage.h \
+    ../../include/app/views/dialogs/settings/candidatesettingspage.h \
+    ../../include/app/views/dialogs/settings/notifysettingspage.h \
+    ../../include/app/views/dialogs/settings/wxnotifysettingspage.h \
+    ../../include/app/views/dialogs/settings/paysettingspage.h \
     ../../include/app/platform/sysutil.h \
     ../../include/app/views/dialogs/trainnodialog.h \
     ../../include/app/services/upgrademanager.h \

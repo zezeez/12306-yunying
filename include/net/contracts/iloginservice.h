@@ -3,12 +3,19 @@
 
 #include <QObject>
 #include <QString>
-#include <QVariantMap>
+
+#include "core/domain/login_stage.h"
+#include "core/protocol/qrcode.h"
 
 // 登录域对界面的唯一接口：扫码/短信/UAM 的启动入口，以及登录态与二维码状态的回调。
 //
 // 信号定义在接口上：界面 connect 时不认识 LoginClient，也就不依赖它的实现细节。
 // LoginClient 仍然继承 QObject（经这里的基类），信号由它 emit。
+//
+// 这里只有**事实**：登录成功、登录态失效、当前处于哪种凭据阶段、服务端是否
+// 支持扫码登录、二维码是否就绪。界面自己决定这些事实要呈现成什么样子
+// （弹窗还是切页签、二维码区要不要露出来）——见 ARCHITECTURE.md 的
+// 「网络不发 UI 命令」规则。
 class ILoginService : public QObject
 {
     Q_OBJECT
@@ -28,19 +35,20 @@ public:
     virtual void passportUamtk() = 0;
 
 signals:
+    // 登录成功（本地登录与统一认证登录说的是同一件事，只有这一个事实）。
     void loginSucceeded();
     void logoutSucceeded();
-    void hideQrCodeTabRequested();
-    void showQrCodeTabRequested();
-    void showSmsVerificationRequested();
-    void hideSmsVerificationRequested();
-    void hideUserNamePasswordRequested();
-    void showUserNamePasswordRequested();
-    void showLoadingQrCodeRequested();
-    void loadedQrCodeReceived(const QVariantMap &data);
+    // 服务端是否支持扫码登录。界面据此决定要不要给出扫码入口。
+    void qrCodeLoginAvailable(bool available);
+    // 二维码正在获取中（还没有拿到图）。
+    void qrCodeLoadingChanged(bool loading);
+    // 二维码已就绪：一张图片 + 一个轮询标识。
+    void qrCodeReceived(const core::QrCodePayload &payload);
+    // 扫码状态码（0 未识别 / 1 已识别未授权 / 2 成功 / 3 失效 / 5 系统异常）。
     void qrCodeStatusChanged(int status);
+    // 当前登录流程需要哪种凭据。界面自己决定怎么呈现这一阶段。
+    void loginStageChanged(core::LoginStage stage);
     void loginReminderChanged(const QString &message);
-    void mainWindowShowRequested();
     // 登录态失效（initMy12306Api 返回 /otn/login/init）：只是事实，要不要中止
     // 正在跑的订单流、要不要停抓票，由 app 层统一决定。
     void loginStateLost();

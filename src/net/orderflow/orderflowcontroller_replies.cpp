@@ -10,7 +10,6 @@
 #include "net/contracts/ipayservice.h"
 #include "net/transport/httptransport.h"
 
-#include <QDebug>
 #include "core/domain/seat_type_catalog.h"
 
 using namespace core::orderflow;
@@ -26,7 +25,6 @@ OrderEvent OrderFlowController::processCheckUserReply(QNetworkReply *reply)
         return core::orderflow::OrderEvent::None;
     }
     QVariantMap varMap;
-    qDebug() << __FUNCTION__;
     const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
     if (!replyCheck.isOk()) {
         core::ReplyResult failure = replyCheck;
@@ -94,9 +92,7 @@ OrderEvent OrderFlowController::processInitDcReply(QNetworkReply *reply)
             m_context.submitRuntime.repeatSubmitToken =
                 text.sliced(tokenPos + tokenRemaind.length(),
                             tokenEndPos - (tokenPos + tokenRemaind.length()));
-            // token 可以重放提交，不进日志。
-            qDebug() << "repeatSubmitToken received, length"
-                     << m_context.submitRuntime.repeatSubmitToken.size();
+            // token 可以重放提交：只留在本轮上下文里，不进任何日志。
         }
     }
 
@@ -151,7 +147,6 @@ OrderEvent OrderFlowController::processSubmitOrderRequestReply(QNetworkReply *re
         return core::orderflow::OrderEvent::None;
     }
     QVariantMap varMap;
-    qDebug() << __FUNCTION__;
     const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
     if (!replyCheck.isOk()) {
         const auto decision = handleOrderCheck(replyCheck, flowkeys::kRetryCheckOrder, _("提交订单"));

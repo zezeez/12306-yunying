@@ -48,6 +48,10 @@ public:
     core::ReplyResult replyIsOk(QNetworkReply *reply, QVariantMap &varMap);
 
 private:
+    // 给 reply 挂上流式落盘：数据直接写进文件，不进内存。
+    // 挂在传输层而不是业务层，是为了让重定向重放出来的那个 reply 也一样落盘。
+    void attachFileWriter(QNetworkReply *reply, const net::http::HttpRequest &request);
+
     NetworkAdapter networkAdapter;
     net::http::RefererPolicy m_referer;
     net::http::RttTracker m_rtt;

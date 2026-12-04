@@ -113,19 +113,15 @@ void FlowView::showVersionDialog(const QString &title, const QString &message,
     dialog.exec();
 }
 
-void FlowView::showStopStationTable(const QString &title, const QVariantMap &data)
+void FlowView::showStopStationTable(const QString &title, const core::StopStationTable &stopTable)
 {
-    const QVariantMap data1 = data[_("data")].toMap();
-    const QVariantList rows = data1[_("data")].toList();
+    const QVector<core::StopStationRow> &rows = stopTable.rows;
     if (rows.isEmpty()) {
         return;
     }
 
     const QStringList headers = {
         _("站序"), _("站名"), _("到站时间"), _("出站时间"), _("停靠时间")
-    };
-    const QStringList columns = {
-        _("station_no"), _("station_name"), _("arrive_time"), _("start_time"), _("stopover_time")
     };
 
     QDialog dialog(m_window);
@@ -136,19 +132,23 @@ void FlowView::showStopStationTable(const QString &title, const QVariantMap &dat
     table.setSelectionMode(QAbstractItemView::NoSelection);
     table.setEditTriggers(QAbstractItemView::NoEditTriggers);
 
+    // 车次号、起讫站、车种与空调标记：协议里它们只在首行，现在由 core 提出来，
+    // 界面直接拼摘要行。
     QString disp;
+    disp += stopTable.trainCode + _("  ");
+    disp += stopTable.startStationName + _("->");
+    disp += stopTable.endStationName + _("  ");
+    const QString trainClass = stopTable.trainClassName;
+    disp += trainClass.isEmpty() ? _("  ") : trainClass + _("  ");
+    disp += stopTable.airConditioned ? _("有空调") : _("无空调");
+
     for (int i = 0; i < rows.size(); ++i) {
-        const QVariantMap row = rows[i].toMap();
-        if (i == 0) {
-            disp += row[_("station_train_code")].toString() + _("  ");
-            disp += row[_("start_station_name")].toString() + _("->");
-            disp += row[_("end_station_name")].toString() + _("  ");
-            const QString trainClass = row[_("train_class_name")].toString();
-            disp += trainClass.isEmpty() ? _("  ") : trainClass + _("  ");
-            disp += row[_("service_type")].toString() == '0' ? _("无空调") : _("有空调");
-        }
-        for (int j = 0; j < columns.size(); ++j) {
-            const QString value = row[columns[j]].toString();
+        const core::StopStationRow &row = rows.at(i);
+        const QStringList values = {
+            row.stationNo, row.stationName, row.arriveTime, row.startTime, row.stopoverTime
+        };
+        for (int j = 0; j < values.size(); ++j) {
+            const QString value = values.at(j);
             auto *item = new QTableWidgetItem(value);
             item->setToolTip(value);
             table.setItem(i, j, item);

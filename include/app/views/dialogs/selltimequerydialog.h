@@ -4,7 +4,10 @@
 #include <QDialog>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMap>
 #include "app/views/widgets/completeredit.h"
+
+#include "core/protocol/saletime.h"
 
 namespace net { class NetworkExecutor; }
 class IQueryService;
@@ -21,11 +24,12 @@ public:
     void wireServiceEvents();
     QString getInputStaCode();
     void queryScName();
-    void queryScNameReply(QVariantMap &varMap);
+    // 三个回包都已经是有名字有类型的载荷：本对话框不再解析协议字符串。
+    void queryScNameReply(const core::SaleTimeStations &stations);
     void queryAllCacheSaleTime();
-    void queryAllCacheSaleTimeReply(QVariantMap &varMap);
+    void queryAllCacheSaleTimeReply(const core::SaleTimeCatalog &catalog);
     void queryLcTime();
-    void queryLcTimeReply(QVariantMap &varMap);
+    void queryLcTimeReply(const core::RelayTimeList &relays);
     void setQueryText(const QString &text);
     void setCompleter(InputCompleter *ic);
     // 站名→站码在界面侧解析，不再跨线程读网络层的会话表。

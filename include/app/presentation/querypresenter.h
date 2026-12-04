@@ -22,6 +22,7 @@ namespace net { class NetworkExecutor; }
 class IQueryService;
 class IOrderFlowService;
 class SelectionModel;
+namespace core { class LogBus; }
 
 namespace app {
 
@@ -43,8 +44,10 @@ public:
     using SeatChoiceReader = std::function<SeatChoice(QChar seatType)>;
     using TrainNoMapReader = std::function<QMap<QString, QString>()>;
 
+    // log 是日志总线：presenter 不再自己声明 logMessage 信号，所有提示统一走
+    // core::LogBus，日志只有一个出口（见 ARCHITECTURE.md）。
     explicit QueryPresenter(net::NetworkExecutor *executor, IQueryService *query, IOrderFlowService *orderFlow, ConfigData *config, SelectionModel *selection,
-                            QObject *parent = nullptr);
+                            core::LogBus *log, QObject *parent = nullptr);
 
     void setGrabStateChecker(GrabStateChecker checker);
     void setGrabStopRequest(GrabStopRequest request);
@@ -67,7 +70,6 @@ signals:
     // 渲染留给界面：主窗口把结果交给 TrainTableController::present()。
     void rowsReady(const core::TicketQueryResult &result);
     void clearRowsRequested();
-    void logMessage(const QString &message);
 
 private:
     bool isGrabbing() const;
@@ -81,6 +83,9 @@ private:
     ConfigData *m_config = nullptr;
     SelectionModel *m_selection = nullptr;
 
+    // 日志总线：提示统一从这里出去，presenter 不再自己声明 logMessage 信号。
+    core::LogBus *m_log = nullptr;
+
     GrabStateChecker m_grabStateChecker;
     GrabStopRequest m_grabStopRequest;
     ContextBuilder m_contextBuilder;
@@ -91,6 +96,9 @@ private:
     TrainNoMapReader m_trainNoMapReader;
 
     bool m_requeryMidStation = true;
+
+    // 统一出口：日志总线可能没注入（例如不关心提示的测试），此时静默丢弃。
+    void postLog(const QString &message) const;
 };
 
 } // namespace app

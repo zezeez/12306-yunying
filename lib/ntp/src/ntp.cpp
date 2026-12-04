@@ -156,7 +156,6 @@ void Ntp::receive()
 
 void Ntp::socketStateChanged(QAbstractSocket::SocketState state)
 {
-    qDebug() << "ntp: " << state;
     if (state == QAbstractSocket::ConnectedState) {
         send();
     }

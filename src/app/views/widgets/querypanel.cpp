@@ -14,6 +14,7 @@
 #include "core/config/config_store.h"
 #include "core/config/configdata.h"
 #include "core/domain/literals.h"
+#include "core/log/log_bus.h"
 
 namespace app {
 namespace {
@@ -35,10 +36,11 @@ QString dateStorageFormat()
 
 } // namespace
 
-QueryPanel::QueryPanel(ConfigData *config, StationDirectory *directory, QWidget *parent)
+QueryPanel::QueryPanel(ConfigData *config, StationDirectory *directory, core::LogBus *log, QWidget *parent)
     : QObject(parent),
       m_config(config),
-      m_directory(directory)
+      m_directory(directory),
+      m_log(log)
 {
     m_widget = new QWidget(parent);
     m_row = new QHBoxLayout;
@@ -165,13 +167,20 @@ void QueryPanel::setShowPriceLabel(bool showPrice)
     m_showTypePb->setText(showPrice ? tr("显示余票") : tr("显示票价"));
 }
 
+void QueryPanel::postLog(const QString &message) const
+{
+    if (m_log) {
+        m_log->post(message);
+    }
+}
+
 void QueryPanel::onFromEdited()
 {
     const UserConfig &uc = m_config->getUserConfig();
     const QString name = m_fromLe->text().trimmed();
     const QString code = m_directory->codeByName.value(name);
     if (code.isEmpty()) {
-        emit logMessage(_("抱歉，未找到出发站名称为'%1'的站点代码，请检查出发站的站点名称是否正确")
+        postLog(_("抱歉，未找到出发站名称为'%1'的站点代码，请检查出发站的站点名称是否正确")
                             .arg(uc.staFromName));
         return;
     }
@@ -192,7 +201,7 @@ void QueryPanel::onToEdited()
     const QString name = m_toLe->text().trimmed();
     const QString code = m_directory->codeByName.value(name);
     if (code.isEmpty()) {
-        emit logMessage(_("抱歉，未找到到达站名称为'%1'的站点代码，请检查到达站的站点名称是否正确")
+        postLog(_("抱歉，未找到到达站名称为'%1'的站点代码，请检查到达站的站点名称是否正确")
                             .arg(uc.staToName));
         return;
     }
@@ -234,12 +243,12 @@ void QueryPanel::onSwapClicked()
     const QString toCode = uc.staFromCode;
     m_config->setStationCodes(fromCode, toCode);
     if (fromCode.isEmpty()) {
-        emit logMessage(_("抱歉，未找到出发站名称为'%1'的站点代码，请检查出发站的站点名称是否正确")
+        postLog(_("抱歉，未找到出发站名称为'%1'的站点代码，请检查出发站的站点名称是否正确")
                             .arg(uc.staFromName));
         return;
     }
     if (toCode.isEmpty()) {
-        emit logMessage(_("抱歉，未找到到达站名称为'%1'的站点代码，请检查到达站的站点名称是否正确")
+        postLog(_("抱歉，未找到到达站名称为'%1'的站点代码，请检查到达站的站点名称是否正确")
                             .arg(uc.staToName));
         return;
     }

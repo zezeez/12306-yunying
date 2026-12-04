@@ -7,13 +7,14 @@
 #include "net/transport/cookieapi.h"
 #include "net/common/endpoints.h"
 #include "net/common/useragent.h"
+#include "core/log/log_bus.h"
 
-NetworkAdapter::NetworkAdapter()
+NetworkAdapter::NetworkAdapter(core::LogBus *log)
     : manager(new QNetworkAccessManager(this))
 {
     // 只保留一套连接与 CookieJar：之前按 get2/anyGet 走次 Jar 的写法会让
     // 查询与下单落在两个会话里，重启后次 Jar 丢失，登录态难以解释。
-    manager->setCookieJar(new CookieAPI);
+    manager->setCookieJar(new CookieAPI(log));
     connect(manager, &QNetworkAccessManager::finished,
             this, &NetworkAdapter::finish);
 }

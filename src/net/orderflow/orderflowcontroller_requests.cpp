@@ -26,7 +26,6 @@ bool OrderFlowController::requestCheckUser()
     headers.append(std::pair<QString, QString>("Cache-Control", "no-cache"));
     http().send(HttpRequest::post(url, param, headers), reply([this](QNetworkReply *r) { checkUserReply(r); }));
     logMessage(_("正在校验登陆状态..."));
-    qDebug() << __FUNCTION__;
     return true;
 }
 
@@ -35,7 +34,6 @@ bool OrderFlowController::initDc()
     QUrl url = QStringLiteral(INITDC);
     ReqParam param;
     http().send(HttpRequest::post(url, param), reply([this](QNetworkReply *r) { initDcReply(r); }));
-    qDebug() << __FUNCTION__;
     return true;
 }
 
@@ -56,7 +54,6 @@ bool OrderFlowController::submitOrderRequest()
 
     http().send(HttpRequest::post(url, param), reply([this](QNetworkReply *r) { submitOrderRequestReply(r); }));
     logMessage(_("正在提交订单..."));
-    qDebug() << __FUNCTION__;
     netStatInc(ESUBMIT);
     return true;
 }
@@ -80,7 +77,6 @@ bool OrderFlowController::checkOrderInfo()
     http().send(HttpRequest::post(url, param), reply([this](QNetworkReply *r) { checkOrderInfoReply(r); }));
     logMessage(_("正在校验订单..."));
 
-    qDebug() << __FUNCTION__;
     return true;
 }
 
@@ -109,7 +105,6 @@ bool OrderFlowController::getQueueCount()
 
     http().send(HttpRequest::post(url, param), reply([this](QNetworkReply *r) { getQueueCountReply(r); }));
     logMessage(_("正在获取实时余票及排队信息..."));
-    qDebug() << __FUNCTION__;
     return true;
 }
 
@@ -241,7 +236,6 @@ bool OrderFlowController::confirmSingle()
 
     http().send(HttpRequest::post(url, param), reply([this](QNetworkReply *r) { confirmSingleReply(r); }));
     logMessage(_("正在确认订单..."));
-    qDebug() << __FUNCTION__;
     return true;
 }
 
@@ -272,7 +266,6 @@ bool OrderFlowController::confirmSingleForQueue()
 
     http().send(HttpRequest::post(url, param), reply([this](QNetworkReply *r) { confirmSingleForQueueReply(r); }));
     logMessage(_("正在确认订单..."));
-    qDebug() << __FUNCTION__;
     return true;
 }
 
@@ -327,7 +320,6 @@ void OrderFlowController::queryOderWaitTime()
                  .arg(QDateTime::currentMSecsSinceEpoch()/1000)
                  .arg(m_context.submitRuntime.repeatSubmitToken));
     http().send(HttpRequest::get(url), reply([this](QNetworkReply *r) { queryOderWaitTimeReply(r); }));
-    qDebug() << __FUNCTION__;
 }
 
 void OrderFlowController::handleWaitTimeout()

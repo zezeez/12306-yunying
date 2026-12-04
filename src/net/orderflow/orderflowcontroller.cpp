@@ -55,8 +55,9 @@ void OrderFlowController::configureMachine()
     auto onOrder = [this](OrderFlowState from, OrderEvent event, OrderFlowState to,
                           const core::orderflow::OrderFlow::Action &action) {
         if (!m_flow.setAction(from, event, to, action)) {
-            qWarning() << "订单状态机动作注册失败" << static_cast<int>(from) << "-"
-                       << static_cast<int>(event) << "-> " << static_cast<int>(to);
+            logMessage(core::logLine() << "订单状态机动作注册失败"
+                                      << static_cast<int>(from) << "-"
+                                      << static_cast<int>(event) << "-> " << static_cast<int>(to));
         }
     };
 

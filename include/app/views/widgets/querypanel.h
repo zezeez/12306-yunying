@@ -14,6 +14,7 @@ class QDateEdit;
 class QHBoxLayout;
 class QPushButton;
 class QWidget;
+namespace core { class LogBus; }
 
 namespace app {
 
@@ -27,7 +28,10 @@ class QueryPanel : public QObject
     Q_OBJECT
 
 public:
-    QueryPanel(ConfigData *config, StationDirectory *directory, QWidget *parent = nullptr);
+    // log 是日志总线：面板不再自己声明 logMessage 信号，站名解析失败的提示
+    // 统一走 core::LogBus，日志只有一个出口（见 ARCHITECTURE.md）。
+    QueryPanel(ConfigData *config, StationDirectory *directory, core::LogBus *log,
+               QWidget *parent = nullptr);
 
     QWidget *widget() const { return m_widget; }
     // 过渡期把"试听音乐""开始"这类不属于查询条件的按钮接到同一行。
@@ -48,7 +52,6 @@ signals:
     void showTypeToggled();
     // 出发站/到达站/日期发生变化：主窗口据此清空已选车次并重新查询中间站。
     void selectionChanged();
-    void logMessage(const QString &message);
 
 private slots:
     void onFromEdited();
@@ -69,6 +72,12 @@ private:
     QDateEdit *m_dateDe = nullptr;
     QString m_lastFromCode;
     QString m_lastToCode;
+
+    // 日志总线：提示统一从这里出去，面板不再自己声明 logMessage 信号。
+    core::LogBus *m_log = nullptr;
+
+    // 统一出口：日志总线可能没注入（例如不关心提示的测试），此时静默丢弃。
+    void postLog(const QString &message) const;
 };
 
 } // namespace app

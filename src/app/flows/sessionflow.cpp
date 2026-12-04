@@ -19,8 +19,8 @@ SessionFlow::SessionFlow(net::NetworkExecutor *executor, ILoginService *login, Q
             this, &SessionFlow::onLoginExpired, Qt::QueuedConnection);
     connect(m_login, &ILoginService::logoutSucceeded,
             this, &SessionFlow::onLogoutSucceeded, Qt::QueuedConnection);
-    connect(m_login, &ILoginService::mainWindowShowRequested,
-            this, &SessionFlow::showMainWindow, Qt::QueuedConnection);
+    // 以前还有一条 mainWindowShowRequested：它和 loginSucceeded 说的是同一件事
+    // （登录成功），只是本地登录那条路只发了它。现在合成一个事实出口。
 }
 
 void SessionFlow::setGrabActiveChecker(std::function<bool()> checker)

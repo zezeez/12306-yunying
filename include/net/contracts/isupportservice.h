@@ -6,7 +6,9 @@
 #include <QString>
 class QNetworkReply;
 #include <QUrl>
-#include <QVariantMap>
+
+#include "core/protocol/updateinfo.h"
+#include "core/protocol/wxnotify.h"
 
 // 支撑域的界面入口：检查更新、IP 归属、微信通知、文件下载。
 //
@@ -27,18 +29,26 @@ public:
     virtual void queryWxNotifyStatus(const QString &pushId, const QString &readKey) = 0;
 
 signals:
-    void wxNotifyReplyReceived(const QVariantMap &data);
-    void wxNotifyStatusReceived(const QVariantMap &data);
-    void updateInfoReceived(const QVariantMap &data);
+    // 微信通知发送回执（是否受理、轮询用的凭据）。
+    void wxNotifyReplyReceived(const core::WxNotifyReply &reply);
+    // 微信通知发送状态（状态码与状态说明）。
+    void wxNotifyStatusReceived(const core::WxNotifyStatus &status);
+    // 更新检查结果（无需更新 / 有新版本 / 检查出错）。
+    void updateInfoReceived(const core::UpdateInfo &info);
     void downloadProgressInitialized(qint64 receivedBytes, qint64 lastTime);
     void downloadFailed(const QUrl &url);
-    void downloadFinished(const QUrl &url, const QByteArray &contents);
+    // 下载完成：给出落盘文件的路径。
+    //
+    // 旧实现传的是整包内容（QByteArray）——更新包上百 MB 时，跨线程传一次
+    // 就是一次同样大小的拷贝，接收方还要再写一遍盘。改成直接落盘：传输层
+    // 把数据流写进文件，这里只交出路径。
+    void downloadFinished(const QUrl &url, const QString &filePath);
     void downloadProgressUpdated(qint64 bytesReceived, qint64 bytesTotal);
     // 车站名文件正文（已落盘或刚下载），界面据此装 completer。
     void stationNamesReceived(const QByteArray &data);
-    // 经停查询的提醒正文，由 app 层决定怎么呈现。
-    void midStationNotificationRequested(const QString &title, const QString &message,
-                                         const QString &icon, const QString &url);
+    // 经停提醒已产生：标题、正文、图标与链接都在这里，怎么呈现由 app 层决定。
+    void midStationNotificationReady(const QString &title, const QString &message,
+                                     const QString &icon, const QString &url);
 };
 
 #endif // NET_ISUPPORTSERVICE_H

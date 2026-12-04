@@ -30,6 +30,11 @@ QueryTicket::QueryTicket(HttpTransport &http, NetMetrics &metrics, core::LogBus 
     qRegisterMetaType<core::TicketQueryResult>("core::TicketQueryResult");
     // 冻结车次变化要跨线程送到界面线程，键是结构化类型，必须注册过。
     qRegisterMetaType<core::TrainIdentifyKey>("core::TrainIdentifyKey");
+    // 这几个载荷也是结构化类型，同样要注册过，否则排队连接会静默丢掉信号。
+    qRegisterMetaType<core::StopStationTable>("core::StopStationTable");
+    qRegisterMetaType<core::SaleTimeStations>("core::SaleTimeStations");
+    qRegisterMetaType<core::SaleTimeCatalog>("core::SaleTimeCatalog");
+    qRegisterMetaType<core::RelayTimeList>("core::RelayTimeList");
 }
 
 AppConfig::ConfigSnapshot QueryTicket::config() const
@@ -157,7 +162,9 @@ void QueryTicket::queryTrainStopStationReply(QNetworkReply *reply)
     // 中间站（经停分析）的请求现在由 MidTrainQuery 自己发、自己收，
     // 这里只剩界面的「查看经停」路径。
     Q_UNUSED(queryType);
-    emit stopStationDataReceived(varMap);
+    // 经停站表在 net 层解包成 core::StopStationTable：界面不再自己摸
+    // "data"→"data" 这两层键，也不再逐行取 station_no 这些字符串。
+    emit stopStationResultReceived(core::StopStationTable::parse(varMap));
 }
 
 // ---- 以下从 NetHelper 迁入：乘车人、起售、临客时刻、冻结车次 ----
@@ -203,7 +210,8 @@ void QueryTicket::getPassengerInfoReply(QNetworkReply *reply)
         }
         bool noLogin = data[_("noLogin")].toBool();
         if (noLogin) {
-            emit passengerDialogHideRequested();
+            // 登录态已失效：只有这一个事实。界面要不要收起乘车人窗口、
+            // 要不要停抓票，由 app 层各自决定（见 AppController）。
             emit sessionExpired();
         }
         return;
@@ -287,7 +295,7 @@ void QueryTicket::queryScNameReply(QNetworkReply *reply)
     if (!replyCheck.isOk()) {
         return;
     }
-    emit saleTimeDataReceived(varMap);
+    emit saleTimeStationsReceived(core::SaleTimeStations::parse(varMap));
 }
 
 void QueryTicket::queryAllCacheSaleTime()
@@ -304,7 +312,7 @@ void QueryTicket::queryAllCacheSaleTimeReply(QNetworkReply *reply)
     if (!replyCheck.isOk()) {
         return;
     }
-    emit allSaleTimeDataReceived(varMap);
+    emit saleTimeCatalogReceived(core::SaleTimeCatalog::parse(varMap));
 }
 
 void QueryTicket::queryLcTime(const QString &staCode, const QString &date)
@@ -323,7 +331,8 @@ void QueryTicket::queryLcTimeReply(QNetworkReply *reply)
     if (!replyCheck.isOk()) {
         return;
     }
-    emit lcTimeDataReceived(varMap);
+    // 同城换乘时刻表在 net 层解包：界面不再自己取 from/to/relay_time 三个键。
+    emit relayTimeListReceived(core::RelayTimeList::parse(varMap));
 }
 
 void QueryTicket::installStationDirectory(const StationDirectory &dir)

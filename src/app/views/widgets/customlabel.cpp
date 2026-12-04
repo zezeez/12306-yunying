@@ -44,7 +44,6 @@ void VarCodeLabel::mousePressEvent(QMouseEvent *ev)
             }
             ma.selected = !ma.selected;
         }
-        qDebug() << "(x, y) = " << "(" << point.rx() << ", " << point.ry() << ")" << Qt::endl;
     }
 }
 

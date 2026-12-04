@@ -6,6 +6,8 @@
 #include <atomic>
 #include <functional>
 
+namespace core { class LogBus; }
+
 namespace net {
 
 // 网络线程的调度器：把一次网络域操作投递到它所在的线程。
@@ -19,7 +21,8 @@ class NetworkExecutor : public QObject
 {
     Q_OBJECT
 public:
-    explicit NetworkExecutor(QObject *parent = nullptr);
+    // log 可为空：关停后丢弃任务是真实故障，注入日志总线才能被用户看见。
+    explicit NetworkExecutor(core::LogBus *log = nullptr, QObject *parent = nullptr);
 
     // 组合根在网络栈构造期装配，之后不再修改（构造通过 BlockingQueuedConnection
     // 完成后才交给界面线程，因此这里没有并发读写）。
@@ -36,6 +39,7 @@ public:
 private:
     std::function<void()> m_beforePostHook;
     std::atomic<bool> m_shutdown{false};
+    core::LogBus *m_log = nullptr;
 };
 
 } // namespace net

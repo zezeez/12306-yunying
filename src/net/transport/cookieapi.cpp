@@ -1,12 +1,12 @@
 #include "core/config/data_paths.h"
 #include "net/transport/cookieapi.h"
 
-#include <QDebug>
 #include <QFile>
 #include <QSaveFile>
 #include <QTimer>
 
 #include "core/config/appconfig.h"
+#include "core/log/log_bus.h"
 #include "core/session/sessiondata.h"
 #include "core/domain/literals.h"
 
@@ -29,12 +29,13 @@ void chompNewline(QByteArray &line)
 }
 }  // namespace
 
-CookieAPI::CookieAPI(QObject *parent) : CookieAPI(getAppCachePath(), parent)
+CookieAPI::CookieAPI(core::LogBus *log, QObject *parent)
+    : CookieAPI(log, getAppCachePath(), parent)
 {
 }
 
-CookieAPI::CookieAPI(const QString &cacheDir, QObject *parent)
-    : QNetworkCookieJar(parent), m_cacheDir(cacheDir)
+CookieAPI::CookieAPI(core::LogBus *log, const QString &cacheDir, QObject *parent)
+    : QNetworkCookieJar(parent), m_cacheDir(cacheDir), m_log(log)
 {
     load();
     m_saveTimer = new QTimer(this);
@@ -143,19 +144,27 @@ void CookieAPI::save() const
     // QSaveFile 写入临时文件后 rename，进程被杀不会留下半截文件导致登录态丢失。
     QSaveFile file(path);
     if (!file.open(QFile::WriteOnly)) {
-        qWarning() << "open cookie file for write failed:" << path << file.errorString();
+        reportError(_("Cookie 文件写入失败，登录态可能无法保留：%1").arg(file.errorString()));
         return;
     }
     file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
 
     const QByteArray content = serialize(allCookies());
     if (!content.isEmpty() && file.write(content) != content.size()) {
-        qWarning() << "write cookie file failed:" << path << file.errorString();
+        reportError(_("Cookie 文件写入失败，登录态可能无法保留：%1").arg(file.errorString()));
         file.cancelWriting();
         return;
     }
     if (!file.commit()) {
-        qWarning() << "commit cookie file failed:" << path << file.errorString();
+        reportError(_("Cookie 文件写入失败，登录态可能无法保留：%1").arg(file.errorString()));
+    }
+}
+
+void CookieAPI::reportError(const QString &message) const
+{
+    // Cookie 落盘失败是"下次启动要重新登录"的唯一线索，必须走唯一日志出口。
+    if (m_log) {
+        m_log->post(message);
     }
 }
 

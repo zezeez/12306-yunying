@@ -20,6 +20,7 @@ class QModelIndex;
 namespace core {
 struct TicketQueryResult;
 struct TrainRowResult;
+class LogBus;
 }
 
 namespace app {
@@ -33,7 +34,10 @@ class TrainTableController : public QObject
     Q_OBJECT
 
 public:
-    TrainTableController(SelectionPanel *selection, ConfigData *config, QObject *parent = nullptr);
+    // log 是日志总线：控制器不再自己声明 logMessage 信号，汇总提示统一走
+    // core::LogBus，日志只有一个出口（见 ARCHITECTURE.md）。
+    TrainTableController(SelectionPanel *selection, ConfigData *config, core::LogBus *log,
+                         QObject *parent = nullptr);
     ~TrainTableController() override;
 
     // 视图放在控制器自持的容器里：布局接管的是容器，视图的所有权始终属于 Qt 父子树，
@@ -63,12 +67,13 @@ public:
 
 signals:
     void stopStationRequested();
-    void logMessage(const QString &message);
 
 private:
     void createRightMenu();
     void selectRows(bool add);
     void addTrainFromRemark(const QModelIndex &index);
+    // 统一出口：日志总线可能没注入（例如不关心提示的测试），此时静默丢弃。
+    void postLog(const QString &message) const;
 
     QWidget *m_viewHost = nullptr;
     QTableView *m_view = nullptr;
@@ -79,6 +84,9 @@ private:
 
     SelectionPanel *m_selection = nullptr;
     ConfigData *m_config = nullptr;
+
+    // 日志总线：提示统一从这里出去，控制器不再自己声明 logMessage 信号。
+    core::LogBus *m_log = nullptr;
 
     bool m_flowActive = false;
     std::function<QVector<bool>()> m_showTypes;

@@ -13,8 +13,6 @@
 #include "net/contracts/iqueryservice.h"
 #include "net/transport/httptransport.h"
 
-#include <QDebug>
-
 #include <climits>
 #include "core/domain/seat_type_catalog.h"
 
@@ -202,8 +200,6 @@ CandidateEvent CandidateFlowController::processCheckFaceReply(QNetworkReply *rep
             bool is_show_qrcode = data[_("is_show_qrcode")].toBool();
             showCandidateWarn(face_check_code, is_show_qrcode);
             logMessage(_("候补下单时遇到错误: 人证核验未通过"));
-            QStringList messages = varMap[QStringLiteral("messages")].toStringList();
-            qDebug() << "candidate reply messages:" << int(messages.size()) << "items";
             const auto decision = handleCandidateCheck(businessReply(replyCheck,
                 core::FailureCategory::BusinessRejected, _("人证核验未通过")),
                 flowkeys::kRetryCheckFace, _("候补人证核验"));
@@ -212,12 +208,9 @@ CandidateEvent CandidateFlowController::processCheckFaceReply(QNetworkReply *rep
             return core::orderflow::CandidateEvent::Succeeded;
         }
     } else {
-        qDebug() << "login flag is false";
         logMessage(_("候补下单时遇到错误: 用户未登陆"));
         emit candidateFinished(false, _("用户未登陆"), config()->candidateSetting.onlyCandidate);
         m_login.getLoginConf();
-        QStringList messages = varMap[QStringLiteral("messages")].toStringList();
-        qDebug() << "candidate reply messages:" << int(messages.size()) << "items";
         const auto decision = handleCandidateCheck(businessReply(replyCheck,
             core::FailureCategory::SessionExpired, _("候补用户未登录")),
             flowkeys::kRetryCheckFace, _("候补人证核验"));
@@ -427,7 +420,6 @@ CandidateEvent CandidateFlowController::processConfirmHBReply(QNetworkReply *rep
         const auto decision = handleCandidateCheck(replyCheck, flowkeys::kRetryCandidateQueue, _("确认候补"));
         return decision.value_or(core::orderflow::CandidateEvent::Failed);
     }
-    qDebug() << __FUNCTION__;
 
     bool status = varMap[QStringLiteral("status")].toBool();
     if (!status) {
@@ -499,7 +491,6 @@ CandidateEvent CandidateFlowController::processCandidateQueryQueueReply(QNetwork
         const auto decision = handleCandidateCheck(replyCheck, flowkeys::kRetryCandidateQueue, _("查询候补结果"));
         return decision.value_or(core::orderflow::CandidateEvent::Failed);
     }
-    qDebug() << __FUNCTION__;
 
     QVariantMap data = varMap[QStringLiteral("data")].toMap();
     if (data.isEmpty()) {

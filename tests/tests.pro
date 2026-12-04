@@ -2,6 +2,7 @@
 TEMPLATE = subdirs
 CONFIG += ordered
 
-SUBDIRS = core/parser core/orderflow core/description core/requestparams \
-          core/config core/analysis core/sm4 core/update core/clock \
-          net/net net/endpoints app app/secret
+SUBDIRS = core/parser core/protocol core/orderflow core/description core/requestparams \
+          core/config core/analysis core/sm4 core/update core/updateinstall \
+          core/clock \
+          net/net net/endpoints net/download app app/secret app/rollback app/notify

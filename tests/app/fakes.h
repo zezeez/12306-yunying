@@ -12,7 +12,6 @@
 #include <QSet>
 #include <QString>
 #include <QStringList>
-#include <QVariantMap>
 #include <QVector>
 
 #include "core/domain/train_identify_key.h"

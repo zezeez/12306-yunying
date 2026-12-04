@@ -9,6 +9,7 @@
 #include <QUrl>
 
 class QTimer;
+namespace core { class LogBus; }
 
 // 会话 Cookie 的持久化。
 //
@@ -23,9 +24,11 @@ class CookieAPI : public QNetworkCookieJar
 {
     Q_OBJECT
 public:
-    explicit CookieAPI(QObject *parent = nullptr);
+    // log 是日志总线的注入点（可为空）：Cookie 落盘失败是用户唯一能感知
+    // "登录态没保住"的线索，它必须走唯一出口，而不是 qWarning 进 stderr。
+    explicit CookieAPI(core::LogBus *log = nullptr, QObject *parent = nullptr);
     // 隔离测试用：指定持久化目录，文件名仍固定为 /cookies。
-    explicit CookieAPI(const QString &cacheDir, QObject *parent = nullptr);
+    explicit CookieAPI(core::LogBus *log, const QString &cacheDir, QObject *parent = nullptr);
     ~CookieAPI() override;
 
     // 把当前 Cookie 原子写入缓存目录（临时文件 + rename），失败时记警告。
@@ -45,11 +48,15 @@ private:
     void load();
     void scheduleSave() const;
     void saveIfChanged(const QByteArray &before) const;
+    // 落盘失败统一从这里报，保证每条都走同一个日志出口。
+    void reportError(const QString &message) const;
     static QByteArray serialize(const QList<QNetworkCookie> &cookieList);
     QByteArray snapshot() const;
 
     QString m_cacheDir;
     QTimer *m_saveTimer = nullptr;
+    // 日志总线：落盘失败必须让用户看见（可为空表示调用方不关心）。
+    core::LogBus *m_log = nullptr;
     // Qt 6 的 setCookiesFromUrl() 会回调 insertCookie/deleteCookie 虚方法，
     // 期间要跳过子钩子，避免一次逻辑变更触发多次落盘。
     bool m_suppressNestedHooks = false;

@@ -1,6 +1,11 @@
 #include "net/transport/httptransport.h"
 #include "core/domain/literals.h"
 #include "net/common/endpoints.h"
+#include "net/transport/limitedfilewriter.h"
+
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QObject>
 
 #define REQUESTTIMEOUT 10000
 
@@ -12,9 +17,10 @@ const QUrl kLoginPage(_("https://kyfw.12306.cn/otn/resources/login.html"));
 
 HttpTransport::HttpTransport(NetMetrics &metrics, core::LogBus &log)
     : net::EventClient(metrics, log)
+    , networkAdapter(&log)
     , m_referer(kLoginPage)
     , m_rtt(metrics, &metrics)
-    , m_redirect(m_rtt)
+    , m_redirect(m_rtt, &log)
     , m_classifier(metrics, log, m_rtt)
 {
     // 重放由策略对象决定目标，真正发请求仍回到唯一的 send() 入口。
@@ -57,7 +63,39 @@ QNetworkReply *HttpTransport::send(const net::http::HttpRequest &request,
         reply = networkAdapter.get(netRequest, wrapped, request.anonymous);
     }
     m_rtt.start(reply, request.rtt);
+    if (!request.downloadToPath.isEmpty()) {
+        attachFileWriter(reply, request);
+    }
     return reply;
+}
+
+void HttpTransport::attachFileWriter(QNetworkReply *reply, const net::http::HttpRequest &request)
+{
+    // 设备挂在 reply 下：reply 析构时一起销毁，不会出现悬空。
+    auto *writer = new net::LimitedFileWriter(request.downloadToPath, request.downloadMaxBytes, reply);
+    if (!writer->openForWrite()) {
+        writer->deleteLater();
+        reply->abort();
+        return;
+    }
+    // 只有 200 的响应体才是下载物：重定向提示与错误页必须丢掉，
+    // 否则文件里会混进别的东西，摘要必然对不上。
+    QObject::connect(reply, &QNetworkReply::readyRead, reply, [reply, writer]() {
+        const QByteArray chunk = reply->readAll();
+        if (chunk.isEmpty()) {
+            return;
+        }
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if (status != 200) {
+            return;
+        }
+        if (writer->write(chunk) != chunk.size()) {
+            // 写失败：超过大小上限，或磁盘写入出错。中止传输，不留半截文件。
+            reply->abort();
+        }
+    });
+    // 结束时把文件刷盘并关闭：业务层拿到路径后要能立刻读它。
+    QObject::connect(reply, &QNetworkReply::finished, writer, [writer]() { writer->closeFile(); });
 }
 
 void HttpTransport::abortAll()

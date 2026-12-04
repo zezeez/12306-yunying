@@ -414,6 +414,10 @@ void LoginDialog::qrCodeRefreshTimeout()
 
 void LoginDialog::showLoadingQrCode()
 {
+    // 扫码页签可能已经被移除（服务端不支持扫码登录）：没有页签就没有动画可停。
+    if (tabWidget->count() < 2) {
+        return;
+    }
     QWidget *widget = tabWidget->widget(1);
     QVBoxLayout *vLayout = static_cast<QVBoxLayout *>(widget->layout());
     QLabel *label = static_cast<QLabel *>(vLayout->itemAt(0)->widget());
@@ -430,25 +434,73 @@ void LoginDialog::showLoadingQrCode()
     tipsLabel->setText(QStringLiteral("加载中..."));
 }
 
-void LoginDialog::showLoadedQrCode(const QVariantMap &varMap)
+void LoginDialog::stopLoadingQrCode()
 {
+    if (tabWidget->count() < 2) {
+        return;
+    }
     QWidget *widget = tabWidget->widget(1);
     QVBoxLayout *vLayout = static_cast<QVBoxLayout *>(widget->layout());
     ClickLabel *label = static_cast<ClickLabel *>(vLayout->itemAt(0)->widget());
-    QLabel *tipsLabel = static_cast<QLabel *>(vLayout->itemAt(1)->widget());
     QMovie *movie = label->movie();
     if (movie) {
         label->setMovie(nullptr);
         movie->stop();
         delete movie;
     }
+}
+
+// 服务端是否支持扫码登录：界面据此决定要不要给出扫码入口。
+// 两个方向都是幂等的：重复收到同一个事实不会多出页签、也不会误删。
+void LoginDialog::setQrCodeLoginAvailable(bool available)
+{
+    if (available) {
+        showQrCodeTab();
+    } else {
+        hideQrCodeTab();
+    }
+}
+
+// 当前需要哪种凭据：界面自己决定怎么呈现。
+//
+// 网络层以前直接发"隐藏账号密码""显示短信验证"这样的命令；现在只说
+// "现在处于哪个阶段"，摆法归界面。
+void LoginDialog::applyLoginStage(core::LoginStage stage)
+{
+    if (stage == core::LoginStage::SmsVerification) {
+        hideUserNamePasswd();
+        showSmsVerification();
+        return;
+    }
+    hideSmsVerification();
+    showUserNamePasswd();
+}
+
+// 二维码是否正在获取中。
+void LoginDialog::setQrCodeLoading(bool loading)
+{
+    if (loading) {
+        showLoadingQrCode();
+        return;
+    }
+    stopLoadingQrCode();
+}
+
+void LoginDialog::showLoadedQrCode(const core::QrCodePayload &payload)
+{
+    if (tabWidget->count() < 2) {
+        return;
+    }
+    QWidget *widget = tabWidget->widget(1);
+    QVBoxLayout *vLayout = static_cast<QVBoxLayout *>(widget->layout());
+    ClickLabel *label = static_cast<ClickLabel *>(vLayout->itemAt(0)->widget());
+    QLabel *tipsLabel = static_cast<QLabel *>(vLayout->itemAt(1)->widget());
+    stopLoadingQrCode();
     QPixmap pixMap;
-    QByteArray base64Data = varMap[_("image")].toByteArray();
-    QByteArray image = QByteArray::fromBase64(base64Data);
-    pixMap.loadFromData(image);
+    pixMap.loadFromData(payload.image);
     label->setPixmap(pixMap);
     tipsLabel->setText(tr("打开12306手机APP扫描二维码"));
-    qrCodeUuid = varMap[_("uuid")].toString();
+    qrCodeUuid = payload.uuid;
     if (!qrCodeRefreshTimer) {
         qrCodeRefreshTimer = new QTimer(this);
         connect(qrCodeRefreshTimer, &QTimer::timeout, this, &LoginDialog::qrCodeRefreshTimeout);
@@ -508,17 +560,20 @@ void LoginDialog::updateQrCodeStatus(int status)
 
 // 登录流程与界面之间的信号在这里接线：以前散在主窗口里，主窗口因此需要知道
 // 二维码/短信/账号密码三种登录方式各自的控件。
+//
+// 网络层只发事实：当前处于哪个登录阶段、服务端是否支持扫码登录、二维码是否
+// 就绪。摆成什么样由本对话框自己决定。
 void LoginDialog::wireServiceEvents()
 {
     ILoginService *client = m_login;
-    connect(client, &ILoginService::hideQrCodeTabRequested, this, &LoginDialog::hideQrCodeTab, Qt::QueuedConnection);
-    connect(client, &ILoginService::showQrCodeTabRequested, this, &LoginDialog::showQrCodeTab, Qt::QueuedConnection);
-    connect(client, &ILoginService::showSmsVerificationRequested, this, &LoginDialog::showSmsVerification, Qt::QueuedConnection);
-    connect(client, &ILoginService::hideSmsVerificationRequested, this, &LoginDialog::hideSmsVerification, Qt::QueuedConnection);
-    connect(client, &ILoginService::hideUserNamePasswordRequested, this, &LoginDialog::hideUserNamePasswd, Qt::QueuedConnection);
-    connect(client, &ILoginService::showUserNamePasswordRequested, this, &LoginDialog::showUserNamePasswd, Qt::QueuedConnection);
-    connect(client, &ILoginService::showLoadingQrCodeRequested, this, &LoginDialog::showLoadingQrCode, Qt::QueuedConnection);
-    connect(client, &ILoginService::loadedQrCodeReceived, this, &LoginDialog::showLoadedQrCode, Qt::QueuedConnection);
+    connect(client, &ILoginService::qrCodeLoginAvailable, this, &LoginDialog::setQrCodeLoginAvailable,
+            Qt::QueuedConnection);
+    connect(client, &ILoginService::loginStageChanged, this, &LoginDialog::applyLoginStage,
+            Qt::QueuedConnection);
+    connect(client, &ILoginService::qrCodeLoadingChanged, this, &LoginDialog::setQrCodeLoading,
+            Qt::QueuedConnection);
+    connect(client, &ILoginService::qrCodeReceived, this, &LoginDialog::showLoadedQrCode,
+            Qt::QueuedConnection);
     connect(client, &ILoginService::qrCodeStatusChanged, this, &LoginDialog::updateQrCodeStatus, Qt::QueuedConnection);
     connect(client, &ILoginService::loginReminderChanged, this, [this](const QString &message) {
         remindLabel2->setText(message);

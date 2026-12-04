@@ -8,7 +8,7 @@
 // 支付域的界面入口：未完成订单查询与候补排队。
 //
 // 支付表单、网关、公开 IP 等实现细节留在 PayClient；界面只需要这两个触发点
-// 和「是否需要打开支付页」这一条信号。
+// 和「支付网关页面已就绪」这一条事实。
 class IPayService : public QObject
 {
     Q_OBJECT
@@ -32,7 +32,9 @@ public:
     virtual void setSubmitToken(const QString &token) = 0;
 
 signals:
-    void paymentPageOpenRequested(const QUrl &url);
+    // 支付网关页面已就绪（服务端返回的表单已落盘成一个可打开的本地页面）。
+    // 打开不打开、怎么打开，由界面决定。
+    void paymentPageReady(const QUrl &url);
 };
 
 #endif // NET_IPAYSERVICE_H

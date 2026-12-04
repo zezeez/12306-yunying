@@ -12,6 +12,7 @@
 #include "core/config/configdata.h"
 #include "core/domain/literals.h"
 #include "core/domain/train_description.h"
+#include "core/log/log_bus.h"
 
 #include <QAction>
 #include <QBrush>
@@ -29,8 +30,8 @@
 
 namespace app {
 
-TrainTableController::TrainTableController(SelectionPanel *selection, ConfigData *config, QObject *parent)
-    : QObject(parent), m_selection(selection), m_config(config)
+TrainTableController::TrainTableController(SelectionPanel *selection, ConfigData *config, core::LogBus *log, QObject *parent)
+    : QObject(parent), m_selection(selection), m_config(config), m_log(log)
 {
     // 容器由控制器持有并交给布局；视图是容器的子对象，析构由 Qt 父子树负责。
     m_viewHost = new QWidget;
@@ -76,6 +77,13 @@ TrainTableController::TrainTableController(SelectionPanel *selection, ConfigData
     m_view->viewport()->setMouseTracking(true); // 让按钮的悬停态生效
     connect(m_remarkDelegate, &ButtonDelegate::clicked, this, &TrainTableController::addTrainFromRemark);
     m_view->setWordWrap(false);
+}
+
+void TrainTableController::postLog(const QString &message) const
+{
+    if (m_log) {
+        m_log->post(message);
+    }
 }
 
 TrainTableController::~TrainTableController() = default;
@@ -168,12 +176,12 @@ void TrainTableController::present(const core::TicketQueryResult &queryResult)
         return;
     }
     if (result.shownCount == result.totalCount) {
-        emit logMessage(_("%1->%2(%3) 共查询到 %4 趟车次, 可预订 %5 趟车次")
+        postLog(_("%1->%2(%3) 共查询到 %4 趟车次, 可预订 %5 趟车次")
                             .arg(uc.staFromName, uc.staToName, uc.tourDate)
                             .arg(result.totalCount)
                             .arg(result.bookableCount));
     } else {
-        emit logMessage(_("%1->%2(%3) 共查询到 %4 趟车次, 已过滤 %5 趟车次, 可预订 %6 趟车次")
+        postLog(_("%1->%2(%3) 共查询到 %4 趟车次, 已过滤 %5 趟车次, 可预订 %6 趟车次")
                             .arg(uc.staFromName, uc.staToName, uc.tourDate)
                             .arg(result.totalCount)
                             .arg(result.totalCount - result.shownCount)
