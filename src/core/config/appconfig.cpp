@@ -2,6 +2,8 @@
 
 #include <QTimer>
 
+#include "core/config/config_keys.h"
+
 AppConfig *AppConfig::s_instance = nullptr;
 std::atomic<int> AppConfig::s_writeSuspends{0};
 
@@ -55,6 +57,18 @@ AppConfig &AppConfig::instance()
 bool AppConfig::instanceExists()
 {
     return s_instance != nullptr;
+}
+
+bool AppConfig::isPersistableKey(const QString &key)
+{
+    if (!instanceExists()) {
+        return true;
+    }
+    if (key != QLatin1String(core::kLoginPasswd) &&
+        key != QLatin1String(core::kLoginUsername)) {
+        return true;
+    }
+    return instance().data().loginInfo.keepPasswd;
 }
 
 bool AppConfig::isGuiThread()

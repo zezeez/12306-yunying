@@ -9,9 +9,7 @@ INCLUDEPATH += $$PWD/../../../include $$PWD/../../..
 SOURCES += \
     tst_secret.cpp \
     ../../../src/app/platform/secretbackend.cpp \
-    ../../../src/app/platform/secret_store.cpp \
-    ../../../lib/sm4/src/sm4.cpp \
-    ../../../lib/base64/src/base64.cpp
+    ../../../src/app/platform/secret_store.cpp
 
 # DPAPI（CryptProtectData/CryptUnprotectData）在 crypt32 里。
 win32: LIBS += -lcrypt32

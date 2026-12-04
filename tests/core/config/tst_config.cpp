@@ -47,6 +47,14 @@ public:
 
 TestSecretCodec g_testSecretCodec;
 
+// 秘密字段的通用用例需要"记住密码"开着：写入口现在按这个开关决定
+// 登录凭据是否落盘（见 ConfigStore::setValue），这里显式声明前置条件。
+void rememberCredentials()
+{
+    core::ConfigStore store;
+    store.setValue(core::kLoginKeepPasswd, true);
+}
+
 // 解密失败的实现：磁盘上有密文却解不出明文（换机器/DPAPI 损坏/数据损坏）。
 // 用来验证 value() 在解不开时显式报错并回落默认值，而不是把密文或乱码交给调用方。
 class FailingSecretCodec : public core::SecretCodec
@@ -145,6 +153,7 @@ private slots:
     void configDataIsReadOnlyFromOutside();
     void stationCodesAreRuntimeDerivedOnly();
     void credentialsAreNotPersistedWithoutKeepFlag();
+    void credentialsAreNotWrittenBeforeDebouncedCommit();
 
 private:
     QTemporaryDir m_dir;
@@ -556,6 +565,7 @@ void ConfigTest::saveToStoreRoundTripsThroughLoad()
 // 秘密字段：磁盘上是密文，模型里是明文。加密只在持久化层做一次。
 void ConfigTest::secretFieldsAreEncryptedOnDisk()
 {
+    rememberCredentials();
     core::ConfigStore store;
     store.setValue(core::kLoginPasswd, QStringLiteral("hunter2"));
     store.setValue(core::kEmailNotifyAuthCode, QStringLiteral("auth-code"));
@@ -579,6 +589,7 @@ void ConfigTest::secretFieldsAreEncryptedOnDisk()
 // 且不会被二次解密——用中文明文让"误解密成乱码"无处遁形。
 void ConfigTest::secretReadBackEqualsPlaintext()
 {
+    rememberCredentials();
     const QString plain = QStringLiteral("明文口令-hunter2");
     {
         core::ConfigStore store;
@@ -614,6 +625,7 @@ void ConfigTest::secretReadBackEqualsPlaintext()
 // 用户换回原机器也再也拿不回原凭据。
 void ConfigTest::failedSecretDecodeReportsExplicitError()
 {
+    rememberCredentials();
     {
         core::ConfigStore store;
         store.setValue(core::kLoginPasswd, QStringLiteral("will-not-decode"));
@@ -638,6 +650,7 @@ void ConfigTest::failedSecretDecodeReportsExplicitError()
 // saveToStore() 随即把默认值写回磁盘，原密文就此消失。
 void ConfigTest::undecodableSecretCiphertextSurvivesFullCommit()
 {
+    rememberCredentials();
     const QString key = QString::fromLatin1(core::kLoginPasswd);
     {
         core::ConfigStore store;
@@ -1050,6 +1063,47 @@ void ConfigTest::credentialsAreNotPersistedWithoutKeepFlag()
              QStringLiteral("someone"));
     QCOMPARE(raw.value(QString::fromLatin1(core::kLoginPasswd)).toString(),
              QStringLiteral("enc:a-secret"));
+}
+
+// 未勾选"记住密码"时，凭据连一次都不该经过 QSettings：
+// 旧实现先写密文、等 300ms 后的整份提交再删，中间的崩溃窗口会残留密文。
+void ConfigTest::credentialsAreNotWrittenBeforeDebouncedCommit()
+{
+    AppConfig &appConfig = AppConfig::instance();
+    appConfig.commitNow();
+    const bool oldKeep = appConfig.data().getUserLoginInfo().keepPasswd;
+    const QString oldUser = appConfig.data().getUserLoginInfo().userName;
+    const QString oldPass = appConfig.data().getUserLoginInfo().passwd;
+
+    core::ConfigStore store;
+    store.setValue(core::kLoginKeepPasswd, false);
+    store.setValue(core::kLoginUsername, QStringLiteral("someone"));
+    store.setValue(core::kLoginPasswd, QStringLiteral("a-secret"));
+
+    // 写入口就拦住了：此刻磁盘上没有任何本次登录的凭据，模型里却仍有明文。
+    QSettings raw;
+    raw.sync();
+    QVERIFY2(!raw.contains(QString::fromLatin1(core::kLoginUsername)),
+             "username must not touch disk while 'remember' is unchecked");
+    QVERIFY2(!raw.contains(QString::fromLatin1(core::kLoginPasswd)),
+             "password must not touch disk while 'remember' is unchecked");
+    QCOMPARE(appConfig.data().getUserLoginInfo().userName, QStringLiteral("someone"));
+    QCOMPARE(appConfig.data().getUserLoginInfo().passwd, QStringLiteral("a-secret"));
+
+    // 勾选后同一个写入口必须照常落盘，且磁盘上是密文。
+    store.setValue(core::kLoginKeepPasswd, true);
+    store.setValue(core::kLoginPasswd, QStringLiteral("a-secret"));
+    raw.sync();
+    QCOMPARE(raw.value(QString::fromLatin1(core::kLoginPasswd)).toString(),
+             QStringLiteral("enc:a-secret"));
+
+    // 单例跨用例共享：复原活模型与磁盘，别污染后面的用例。
+    raw.remove(QString::fromLatin1(core::kLoginPasswd));
+    raw.remove(QString::fromLatin1(core::kLoginUsername));
+    store.setValue(core::kLoginKeepPasswd, oldKeep);
+    store.setValue(core::kLoginUsername, oldUser);
+    store.setValue(core::kLoginPasswd, oldPass);
+    appConfig.commitNow();
 }
 
 QTEST_GUILESS_MAIN(ConfigTest)

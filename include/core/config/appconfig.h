@@ -52,6 +52,12 @@ public:
     static void endWriteSuspend();
     static bool isWriteSuspended();
 
+    // 仅界面线程：这个键此刻是否允许写入磁盘。
+    // 取消"记住密码"后用户名/密码只能留在内存里供本次登录使用；判定放在写入口，
+    // 不依赖 300ms 后整份提交的删除——那段窗口里崩溃/强杀会残留密文。
+    // 没有活模型（纯持久化单测）时一律允许，保持 ConfigStore 的独立行为。
+    static bool isPersistableKey(const QString &key);
+
     // 仅界面线程使用：读取或修改活配置。非界面线程调用是编程错误。
     ConfigData &data()
     {

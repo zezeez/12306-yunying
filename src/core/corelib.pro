@@ -19,9 +19,14 @@ CONFIG -= app_bundle
 TARGET = corelib
 DEFINES += QT_DEPRECATED_WARNINGS
 
-INCLUDEPATH += $$PWD/../../include $$PWD/../..
+INCLUDEPATH += $$PWD/../../include $$PWD/../.. \
+               $$PWD/../../lib/base64/include $$PWD/../../lib/sm4/include
 
+# lib/sm4 与 lib/base64 只在这里编译一次：netlib 和 app 都通过 corelib 拿到符号。
+# 以前编在 netlib 里，app/platform（只该依赖 core 的工具箱）单独编译时链接失败。
 SOURCES += \
+    ../../lib/base64/src/base64.cpp \
+    ../../lib/sm4/src/sm4.cpp \
     log/log_bus.cpp \
     orderflow/orderflow.cpp \
     orderflow/flow_strategy.cpp \

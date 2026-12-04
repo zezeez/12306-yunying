@@ -141,6 +141,14 @@ void NetworkStack::wireDomainCollaboration()
         m_query->leftTicketInit();
     });
 
+    // 车站目录由支撑域下载并解析：查票域自己装码表，app 只拿同一份值装 completer。
+    // 不再让界面解析原始正文后调 installStationDirectory 反向写回 net。
+    connect(m_support.get(), &ISupportService::stationNamesReceived, this,
+            [this](const StationDirectory &dir) {
+                m_query->installStationDirectory(dir);
+            },
+            Qt::QueuedConnection);
+
     // 登录态失效 → 若有流程在跑就先按失败收尾，然后回登录流程。
     // 停抓票由 app 层监听 loginStateLost 自行做幂等停止，网络层不再指挥界面。
     connect(m_login.get(), &ILoginService::loginStateLost, this, [this]() {
@@ -159,7 +167,17 @@ void NetworkStack::restartMidStationQuery(const QList<core::TrainIdentifyKey> &s
                                           int passengerCount)
 {
     // 必须在网络线程执行：MidTrainQuery 内部有定时器，跨线程启动会失败。
-    Q_ASSERT(QThread::currentThread() == thread());
+    // release 下 Q_ASSERT 会被裁掉，跨线程调用会静默留下一个没启动的查询；
+    // 这里改成运行时判定并把调用搬回网络线程，debug/release 行为一致。
+    if (QThread::currentThread() != thread()) {
+        QMetaObject::invokeMethod(
+            this,
+            [this, selectedTrains, trainNoMap, selectedSeatType, passengerCount]() {
+                restartMidStationQuery(selectedTrains, trainNoMap, selectedSeatType, passengerCount);
+            },
+            Qt::QueuedConnection);
+        return;
+    }
     if (!m_midTrain) {
         return;
     }

@@ -102,9 +102,9 @@
 
 ## 批次 8 构建与测试（构建 P1 4–6、P2 8–11、UI P2 14）
 
-- [ ] 8.1 `netlib.pro` 自包含（编译/链接 sm4、base64），`tests` 依赖 netlib
+- [x] 8.1 共享库的编译归属统一：sm4/base64 只编进 corelib，netlib 与 app 通过 corelib 取符号；`scripts/check_layers.py` 守着唯一归属与链接方向
 - [ ] 8.2 移除源码正则测试 `tst_endpoints`，改为真实请求构造/解析断言
-- [ ] 8.3 抽取 `IHttpTransport` + fake，补订单/候补回复分支测试
+- [ ] 8.3 `IHttpTransport` + fake 仍未做。缺口不是传输语义——`tests/net` 已用本地 `QTcpServer` 覆盖请求构造、重定向、Referer/RTT 与响应分类；真正缺的是 **reply → 域事件** 这一段：各 `*Client::*Reply()` 现在是挂在 `http().send()` 上的 lambda，测试无法喂入 canned reply 后断言信号。要做的是给这段映射加可注入接缝（而不是再包一层假网络）。
 - [ ] 8.4 `common.pri` 统一 `-Wall -Wextra` / `/W4 /WX`；ASan 独立开关覆盖 tests；测试 `.pri` 模板
 - [ ] 8.5 `HAS_CDN` 死配置移除或移植；CI/README 单一事实源
 - [ ] 8.6 发布产物：音乐进 qrc、7za 随包或内置解压、平台化更新布局、签名/公证、linuxdeploy 固定版本
@@ -115,7 +115,7 @@
 - [ ] 9.2 `SelectionService`：唯一写入口 + 不可变快照 + `changed` 信号；`TrainNoDialog` 只渲染；座位进快照
 - [ ] 9.3 车次 label 统一 `core::trainLabel/trainLabelWithTime`；换站/换日期清空右侧选择并发信号
 - [ ] 9.4 `GrabState` 状态机（Idle/Pending/Grabbing/Stopping），停止等到收尾；`grabMode` 与按时刻触发已拆开、控制器不再读 radio（第三十批）；状态机与停止收尾仍待做
-- [ ] 9.5 `MainWindow` 成员收为 private（第二十九批已做）、删死成员、组件构造注入；菜单动作不再以 `m_net` 为 context（后两项仍待做）
+- [ ] 9.5 `MainWindow` 成员收为 private（第二十九批已做）、删死成员（Low 批：`lastStaFromCode`/`lastStaToCode`）、头文件只留指针（Low 批：具体对话框/图表/通知头移进 .cpp）、组件构造注入；仍待做：把 17 个无外部调用者的 public 方法收进 private、拆构造函数装配、菜单动作不再以 `m_net` 为 context
 - [x] 9.6 `SettingDialog` 拆 `SettingsView` / `ConfigService` / `NotificationService` / `GrabModePolicy`（presenter 控件调用、单一 ConfigStore、车型显隐封装见第二十九批；整页拆分见第四十二批——已拆成 `app::SettingsPage` 基类 + 六个分区类，`SettingDialog` 退化为薄壳）
 - [ ] 9.7 登录/起售/停靠站/更新流程改为 DTO + Flow 对象，UI 不解析 JSON
 - [ ] 9.8 `NetEventRouter` 统一订阅生命周期；`NotificationService` 独立于设置页
@@ -149,8 +149,8 @@
 | 4 Analysis 收敛 | 部分 | 8050ad2 / ecfcfee / 078f1da / 待提交 | 席别唯一事实表 `SeatTypeCatalog`、余票矩阵只读、入口隐式初始化、`TrainTypeFilter`；**已做** `grabMode/flowBusy` 退出 core（第三十七批：改 `TrainRowRequest` 的两个显式开关，表格列布局移到 app）；**第三十八批**：`class Analysis` 与全局自由函数删除，改 `core::analysis` 自由函数 + 不可变 `SelectionSnapshot` 输入 + 显式 `AnalysisResult` 输出；四条车次规则、五条席别规则各自合并；`goto again` 消除；core 中文措辞与 `SelectionContext::log` 删除，措辞下沉 app 并经组合根注入 net；**未做** `SelectionContext` 唯一注入、LogBus 统一、Analysis 三段拆分 |
 | 5 领域类型 | 部分 | 8050ad2 | `RequestParams` 去掉 `finish()` 中间态 + `Encoded` 强类型；**已做** `data_types.h` 按领域拆成 7 个头、表格列与位标志移出 core、协议枚举宏改领域枚举（第三十七批）；**未做** bool 策略改 enum、`StationDirectory` 方向强类型、`SessionData` 拆分 |
 | 6 网络层 | 部分 | 7329cc5 / 7ca4165 / b27285e / 6733bc0 / 待提交 | 重定向按原 method/body 重放、单 CookieJar、`shutdown()` 顺序、`m_flowEpoch`、Cookie 去抖 + `QSaveFile`、QR 退避、`nethelper.h` 前置声明 + `unique_ptr`、HAS_CDN 全删；netlib 自包含（自带 sm4/base64）、响应分类与重定向解析抽成 `core::ReplyKind` 纯函数并单测、`tests/net` 套件 44 用例；**已删 NetHelper**：拆出 `net::NetworkExecutor`（线程调度）、`net::NetworkStack`（组合根）、`net::ProtocolClient/EventClient`（域基类）、`net::QueryProtocolState`、`net::TempFileRegistry`，13 个域文件约 320 处 `owner.` 全部改为构造注入，UI 25 个文件改为窄依赖；**已完成** `NetEvents` 拆分：指标独立为 `NetMetrics`，单域事实事件回到各 `I*Service`，app 侧 `AppController` 翻译成幂等动作，通知投递抽成 `NotificationService`；**第四十一批**：契约上的 11 个 `*Requested` UI 命令改成事实信号、8 个 `QVariantMap` 载荷改成 core 值类型，门禁 `check_net_contract.py` 守着；**未做** 完整 `HttpResult`（仍 int 0/-1）、`IHttpTransport` 注入 |
-| 7 安全 | 部分 | b27285e / 178862a 后 | 更新链 HTTPS/sha256/暂存目录/`QCoreApplication::exit`、SMTP 强制 TLS、日志不再输出邮件会话原文、脱敏门禁重写 + 自测、Cookie 0600；新增 `app::SecretStore`（DPAPI 包裹 SM4，兼容旧格式）、取消"记住"即删密文；**未做** 更新包签名、非 Windows 的 Keychain/libsecret |
-| 8 构建与测试 | 部分 | b27285e / 77ffaa3 / a8f0c31 / 待提交 | `common.pri` 统一 `-Wall -Wextra` / `/W4`、release 关 `qDebug`、`tests/testcase.pri` 收敛测试工程（原 include 路径是坏的）、`check_headers.py` 新增；netlib 自包含并由 `tests/net` 覆盖；**第四十二/四十三批**：测试套件扩到 **18 套 417 用例**（新增 `core/protocol`、`core/updateinstall`、`net/download`、`app/rollback`、`app/notify`），`core::classifyReply` 的行为断言从 net 套件搬进 core 套件；`scripts/build.sh` 统一「构建 + 测试 + 门禁」，CI 与发布流水线跑同一份门禁清单；**未做** CI 固定 Qt/ASan 选项、`/WX`、MSVC 构建验证 |
+| 7 安全 | 部分 | b27285e / 178862a 后 | 更新链 HTTPS/sha256/暂存目录/`QCoreApplication::exit`、SMTP 强制 TLS、日志不再输出邮件会话原文、脱敏门禁重写 + 自测、Cookie 0600；新增 `app::SecretStore`（DPAPI 包裹 SM4，兼容旧格式）、取消"记住"即删密文；**Low 批**：凭据在写入口就按"记住"开关决定是否落盘（不再等 300ms 后删）、`lib/smtp` 自己拒绝地址里的 CR/LF（新增 `tests/app/smtp`）；**未做** 更新包签名、非 Windows 的 Keychain/libsecret |
+| 8 构建与测试 | 部分 | b27285e / 77ffaa3 / a8f0c31 / 待提交 | `common.pri` 统一 `-Wall -Wextra` / `/W4`、release 关 `qDebug`、`tests/testcase.pri` 收敛测试工程（原 include 路径是坏的）、`check_headers.py` 新增；netlib 自包含并由 `tests/net` 覆盖；**Low 批**：sm4/base64 改由 corelib 唯一编译（app/platform 单独编译也能链接），测试套件增至 **19 套**（新增 `app/smtp`）；**第四十二/四十三批**：测试套件扩到 **18 套 417 用例**（新增 `core/protocol`、`core/updateinstall`、`net/download`、`app/rollback`、`app/notify`），`core::classifyReply` 的行为断言从 net 套件搬进 core 套件；`scripts/build.sh` 统一「构建 + 测试 + 门禁」，CI 与发布流水线跑同一份门禁清单；**未做** CI 固定 Qt/ASan 选项、`/WX`、MSVC 构建验证 |
 | 9 UI | 部分 | f0fa68e / b27285e / 待提交 | `TrainTableController` 视图所有权修复、`appdata.h` 删除、经停查询改走 `IQueryService::restartMidStationQuery`、25 个界面文件改窄依赖（`NetworkExecutor + NetMetrics + LogBus + 1~3 个 I*Service`）、排队闭包改为按值捕获接口指针；`NetEvents` 已删除，UI 命令改由 `AppController` 发幂等动作；`SettingDialog` 已按页签拆成六个分区（第四十二批）；**未做** `SelectionService`、`GrabState` |
 | 10 文档 | 部分 | b27285e / 8050ad2 / 178862a 后 | `ARCHITECTURE.md` 的 HAS_CDN、NetHelper 定位、`finish()`、RequestParams 段落同步；新增 `.clang-format`/`.clang-tidy`、`networkAdapter.cpp` 改名；**未做** 指标自动生成、全量格式化 |
 

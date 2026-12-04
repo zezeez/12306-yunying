@@ -6,15 +6,16 @@
 > 这份清单存在的理由：评审 finding 14 指出文档里的数字没有生成机制，
 > 正在退化成不可信的「历史快照」。
 
-生成时的提交：`20df94c`
+生成时的提交：`4605436`
 
 ## 测试
 
-- 测试套件数：**18**
+- 测试套件数：**19**
   - `app`
   - `app/notify`
   - `app/rollback`
   - `app/secret`
+  - `app/smtp`
   - `core/analysis`
   - `core/clock`
   - `core/config`
@@ -41,8 +42,8 @@
 
 | 文件 | 行数 |
 | --- | ---: |
-| `src/app/shell/mainwindow.cpp` | 665 |
-| `include/app/shell/mainwindow.h` | 174 |
+| `src/app/shell/mainwindow.cpp` | 671 |
+| `include/app/shell/mainwindow.h` | 173 |
 | `src/app/views/dialogs/settingdialog.cpp` | 77 |
 | `include/app/views/dialogs/settingdialog.h` | 71 |
 | `src/app/views/dialogs/settings/settingspage.cpp` | 20 |

@@ -1,4 +1,10 @@
 #include "app/shell/mainwindow.h"
+#include "app/charts/barchart.h"
+#include "app/charts/linechart.h"
+#include "app/views/dialogs/settingdialog.h"
+#include "app/views/dialogs/selltimequerydialog.h"
+#include "lib/ntp/include/ntp.h"
+#include "lib/qt-notify/notifymanager.h"
 #include "app/state/selectionmodel.h"
 #include "app/views/widgets/querypanel.h"
 #include "app/presentation/querypresenter.h"
@@ -319,11 +325,13 @@ void MainWindow::connectServiceEvents()
     connect(m_queryService, &IQueryService::infoMessage, this, [this](const QString &message) {
         QMessageBox::information(this, tr("温馨提示"), message, QMessageBox::Ok);
     }, Qt::QueuedConnection);
-    connect(m_supportService, &ISupportService::stationNamesReceived, this, [this](const QByteArray &data) {
-        if (!hasStationNameCompleter()) {
-            setStationNameCompleter(data);
-        }
-    }, Qt::QueuedConnection);
+    connect(m_supportService, &ISupportService::stationNamesReceived, this,
+            [this](const StationDirectory &directory) {
+                if (!hasStationNameCompleter()) {
+                    setStationNameCompleter(directory);
+                }
+            },
+            Qt::QueuedConnection);
     connect(m_queryService, &IQueryService::ticketQueryResultReceived, m_presenter,
             &app::QueryPresenter::onTicketData, Qt::QueuedConnection);
     connect(m_queryService, &IQueryService::stopStationResultReceived,
@@ -507,17 +515,15 @@ void MainWindow::manualSyncTime()
 
 
 // 处理查询余票返回结果
-void MainWindow::setStationNameCompleter(const QByteArray &nameText)
+void MainWindow::setStationNameCompleter(const StationDirectory &directory)
 {
-    const StationDirectory dir = parseStationDirectory(nameText);
-    if (dir.isEmpty()) {
+    if (directory.isEmpty()) {
         // 车站目录为空会让用户"搜不到站名"：这是他看得见的问题，必须进日志栏。
         formatOutput(tr("车站目录为空，站点补全不会生效，请稍后重试或手动填写车站代码"));
         return;
     }
-    m_stationDir = dir;
-    m_executor->post([query = m_queryService, dir]() { query->installStationDirectory(dir); });
-
+    // 解析与码表安装都在 net 层完成，这里只消费同一份值类型。
+    m_stationDir = directory;
     m_query->installCompleters(m_stationDir);
     selltimeDialog->setCompleter(app::QueryPanel::createCompleter(m_stationDir, selltimeDialog));
 }

@@ -28,7 +28,7 @@ corelib (静态库)  ←  netlib (静态库)  ←  app (可执行文件)
 `core` 层严禁出现 `NetworkStack`、`MainWindow`、`AppConfig`、`QWidget`、`QMessageBox` 或
 `extern MainWindow *w` 这类符号（`include/core/config/`、`include/core/session/` 例外，它定义 `AppConfig`/`SessionData`），
 也不得 include `net/`、`app/`、`networkstack.h`、`mainwindow.h`、`cookieapi.h`。
-`net` 层不得 include `app/`、`mainwindow.h`；`app` 的界面文件不得 include 未被白名单放行的 net 实现头。`app/platform/` 是“工具箱”：只能依赖 core，不得回头依赖 `app/`、`net/`，这样它才能被任何一层摘下来单独复用。
+`net` 层不得 include `app/`、`mainwindow.h`；`app` 的界面文件不得 include 未被白名单放行的 net 实现头。`app/platform/` 是“工具箱”：只能依赖 core 与 `lib/` 里的纯算法库（SM4/base64 的实现归 corelib），不得回头依赖 `app/`、`net/`，这样它才能被任何一层摘下来单独复用。
 违反时 `python scripts/check_layers.py` 会以非零状态码退出，CI 会失败。
 
 ### core 的内容
@@ -471,8 +471,11 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
 ## 6. 关键决策
 
 1. **四个 qmake 子工程，不引入 CMake。** CI 已有 qmake 矩阵构建，换构建系统会同时失去本机与
-   CI 的可验证性。拆出 `netlib` 是为了让「协议/传输」与「界面」在编译期就无法互相 include，
-   而不是靠约定。
+   CI 的可验证性。拆出 `netlib` 让「协议/传输」与「界面」在**链接期**分属不同目标：corelib
+   不链接任何子工程，netlib 只链接 corelib，app 链接 netlib 与 corelib。三个子工程共用
+   `include/` 根，跨层 include 在编译期仍能解析——真正拦住它的是 `scripts/check_layers.py`
+   静态门禁（含 `.pro` 的链接方向与 `lib/` 编译归属检查），不是预处理器。`lib/sm4` 与
+   `lib/base64` 只在 corelib 编译一次，netlib 与 app 通过 corelib 取符号。
 2. **组合根与线程调度已经分家，没有"网络门面"这个东西了。**
    `net::NetworkStack`（`include/net/networkstack.h`）只做组合根：按依赖顺序
    （状态 → 传输 → 查票 → 支撑 → 支付 → 登录 → 订单流 → 中间站）构造对象图、

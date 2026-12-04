@@ -13,7 +13,8 @@
 
   1. 契约信号名不得是 UI 动作动词（show/hide/open/…），也不得再出现
      `*Requested`；
-  2. 契约信号不得再以 `QVariantMap` 作为载荷。
+  2. 契约信号不得再以 `QVariantMap` 作为载荷；
+  3. 车站目录不再以原始 `QByteArray` 发布——否则 app 解析完还得把码表回灌 net。
 
 哪一条回潮，界面层就会重新长出"网络指挥界面"的那套东西。
 
@@ -62,6 +63,11 @@ def findings_for(root: Path) -> list[tuple[str, str]]:
             if "QVariantMap" in args:
                 findings.append(
                     (rel, f"contract signal '{name}' carries a QVariantMap; use a typed core value")
+                )
+            if name == "stationNamesReceived" and "QByteArray" in args:
+                findings.append(
+                    (rel, "stationNamesReceived carries raw station text; net must parse it into "
+                          "StationDirectory so app does not write the code table back")
                 )
     return findings
 

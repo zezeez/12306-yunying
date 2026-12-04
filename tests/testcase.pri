@@ -20,7 +20,7 @@ TEMPLATE = app
 INCLUDEPATH += $$PWD/../include
 
 # 需要测 net 层的套件在 include 本文件之前写 `NET_TESTS = 1`。
-# netlib 自身携带 sm4/base64，所以单独链接它不再需要 app 补对象。
+# sm4/base64 现在只编进 corelib，所以任何套件都不再需要自带这两个对象。
 # 注意用 contains()：qmake 6.8 里裸 `NET_TESTS {` 形式的条件作用域会被
 # 静默跳过（变量存在但块不执行），踩过一次。
 contains(NET_TESTS, 1) {

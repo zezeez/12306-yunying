@@ -2,6 +2,7 @@
 #include "net/transport/httptransport.h"
 #include "core/session/sessiondata.h"
 #include "core/domain/literals.h"
+#include "core/domain/station_directory.h"
 #include "core/protocol/request_params.h"
 #include "net/common/endpoints.h"
 
@@ -28,7 +29,8 @@ void SupportClient::getStationNameTxtReply(QNetworkReply *reply)
     QByteArray text = reply->readAll();
 
     if (!text.isEmpty()) {
-        emit stationNamesReceived(text);
+        // 正文在这里就解析成值类型：界面只拿结果，不再反向回灌码表。
+        emit stationNamesReceived(parseStationDirectory(text));
         const QString fileName = m_session.stationNameFilePath();
         if (!QFile::exists(fileName)) {
             saveStationNameFile(fileName, text);
@@ -99,11 +101,13 @@ SupportClient::SupportClient(HttpTransport &http, NetMetrics &metrics, core::Log
     qRegisterMetaType<core::WxNotifyReply>("core::WxNotifyReply");
     qRegisterMetaType<core::WxNotifyStatus>("core::WxNotifyStatus");
     qRegisterMetaType<core::UpdateInfo>("core::UpdateInfo");
+    qRegisterMetaType<StationDirectory>("StationDirectory");
 }
 
 void SupportClient::publishStationNames(const QByteArray &data)
 {
-    emit stationNamesReceived(data);
+    // QueryTicket 从本地缓存读出来的正文也走同一条解析路径。
+    emit stationNamesReceived(parseStationDirectory(data));
 }
 
 void SupportClient::publishNotification(const QString &title, const QString &message,

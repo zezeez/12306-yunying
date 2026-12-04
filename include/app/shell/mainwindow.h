@@ -20,13 +20,15 @@
 #include <QProgressBar>
 #include <QDateEdit>
 #include <QProgressDialog>
-#include "app/views/dialogs/settingdialog.h"
-#include "app/charts/barchart.h"
-#include "app/charts/linechart.h"
+// 具体对话框/图表/通知头只在 mainwindow.cpp 里出现：头文件只留指针，
+// 避免主窗口头把整个 app 层的界面实现都拽进来。NTP 是值成员，仍需完整类型。
 #include "lib/ntp/include/ntp.h"
-#include "app/views/dialogs/selltimequerydialog.h"
-#include "app/views/widgets/completeredit.h"
-#include "lib/qt-notify/notifymanager.h"
+
+class SettingDialog;
+class SellTimeQueryDialog;
+class BarChartView;
+class LineChartView;
+class NotifyManager;
 
 class AppConfig;
 class ConfigData;
@@ -93,7 +95,7 @@ public:
     void showStatusBarMessage(const QString &message);
     void formatOutput(const QString &output);
     void formatWithColorOutput(const QString &output, QColor color);
-    void setStationNameCompleter(const QByteArray &nameText);
+    void setStationNameCompleter(const StationDirectory &directory);
     bool hasStationNameCompleter();
     void updateNetQualityStatus(int ms);
     // 购票/候补流程是否正在跑（替代原先的 SessionData::runStatus 判断）。
@@ -164,9 +166,6 @@ private:
     app::SessionFlow *m_session = nullptr;           // 登录态与登录页切换
     NotifyManager *notifyMng; // 消息通知管理器
 
-    // 以下状态原先写在函数内的 static 变量里：跨实例共享、无法重置、单测不可控。
-    QString lastStaFromCode;      // 上次生效的出发站电报码，用于判断是否清空已选车次
-    QString lastStaToCode;        // 上次生效的到达站电报码
     // 余票/票价是纯界面显示状态：不从配置模型读写，由本窗口持有并注入各控制器。
     bool m_showTicketPrice = false;
 };

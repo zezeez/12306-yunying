@@ -221,6 +221,11 @@ void ConfigStore::setValue(const QString &key, const QVariant &value)
     //     等用户重新输入后再整体替换。
     bool writesToDisk = true;
     QVariant onDisk = coerced;
+    // "是否记住"在写入口判定：未勾选时连密文都不产生、不落盘，
+    // 模型照常同步（本次登录还要用），删除磁盘键不必等 300ms 后的整份提交。
+    if (m_syncModel && !AppConfig::isPersistableKey(key)) {
+        writesToDisk = false;
+    }
     if (binding != nullptr && binding->secret) {
         if (gUndecodableSecrets.contains(key) && coerced.toString().isEmpty()) {
             qWarning().noquote() << "config secret" << key

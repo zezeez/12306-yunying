@@ -7,6 +7,7 @@
 class QNetworkReply;
 #include <QUrl>
 
+#include "core/domain/station_directory.h"
 #include "core/protocol/updateinfo.h"
 #include "core/protocol/wxnotify.h"
 
@@ -44,8 +45,10 @@ signals:
     // 把数据流写进文件，这里只交出路径。
     void downloadFinished(const QUrl &url, const QString &filePath);
     void downloadProgressUpdated(qint64 bytesReceived, qint64 bytesTotal);
-    // 车站名文件正文（已落盘或刚下载），界面据此装 completer。
-    void stationNamesReceived(const QByteArray &data);
+    // 车站目录已就绪：正文在 net 层解析成 core 的值类型，app 只装 completer。
+    // 传原始 QByteArray 会让 app 解析完再调 installStationDirectory 回灌 net，
+    // 数据流方向倒置，两边还各存一份码表。
+    void stationNamesReceived(const StationDirectory &directory);
     // 经停提醒已产生：标题、正文、图标与链接都在这里，怎么呈现由 app 层决定。
     void midStationNotificationReady(const QString &title, const QString &message,
                                      const QString &icon, const QString &url);

@@ -7,7 +7,17 @@
 #include <sstream>
 #include <string.h>
 
+namespace {
 
+// SMTP 信封地址直接进 "MAIL FROM:<...>" / "RCPT TO:<...>" 与头字段。
+// 地址来自本地配置，配置里混进 CR/LF 就能追加任意命令或头——库自己拒绝，
+// 不能把这道防护整体推给每个调用方。
+bool hasLineBreak(const std::string &address)
+{
+    return address.find_first_of("\r\n") != std::string::npos;
+}
+
+} // namespace
 
 template<typename T>
 std::string join(T& vecData, const std::string& delim)
@@ -438,6 +448,23 @@ int SmtpEmail::sendEmail(const std::string& from, const std::string& passwd, con
 int SmtpEmail::sendEmail(const std::string& from, const std::string& passwd, const std::vector<std::string>& vecTo,
                          const std::string& subject, const std::string& strMessage, const std::vector<std::string>& attachment, const std::vector<std::string>& ccList)
 {
+    if (from.empty() || hasLineBreak(from)) {
+        reportDiagnostic(QStringLiteral("邮件发送被拒绝：发件地址为空或含换行"));
+        return EMAILFAILED;
+    }
+    for (const std::string &address : vecTo) {
+        if (address.empty() || hasLineBreak(address)) {
+            reportDiagnostic(QStringLiteral("邮件发送被拒绝：收件地址为空或含换行"));
+            return EMAILFAILED;
+        }
+    }
+    for (const std::string &address : ccList) {
+        if (address.empty() || hasLineBreak(address)) {
+            reportDiagnostic(QStringLiteral("邮件发送被拒绝：抄送地址为空或含换行"));
+            return EMAILFAILED;
+        }
+    }
+
     struct EmailInfo info;
     info.charset = "UTF-8";
     info.sender = from;

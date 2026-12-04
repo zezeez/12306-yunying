@@ -464,6 +464,75 @@ def contract_guards(root: str) -> list[tuple[str, str]]:
     return findings
 
 
+def pro_shape_findings(root: str) -> list[tuple[str, str]]:
+    """qmake 工程形状：链接方向与共享 lib/ 的唯一编译归属。
+
+    include/ 是三个子工程共用的根，编译期并不能阻止跨层 include——真正的
+    链接期约束由这里检查 .pro 的 LIBS/SUBDIRS 形状保证（见 ARCHITECTURE.md）。
+    """
+    findings: list[tuple[str, str]] = []
+    pro_files = {
+        "core": os.path.join(root, "src/core/corelib.pro"),
+        "net": os.path.join(root, "src/net/netlib.pro"),
+        "app": os.path.join(root, "src/app/app.pro"),
+    }
+    for layer, path in pro_files.items():
+        if not os.path.isfile(path):
+            findings.append((os.path.relpath(path, root).replace("\\", "/"), "missing qmake project"))
+            return findings
+
+    def text_of(layer: str) -> str:
+        with open(pro_files[layer], encoding="utf-8", errors="replace") as fh:
+            return fh.read()
+
+    core_pro = text_of("core")
+    net_pro = text_of("net")
+    app_pro = text_of("app")
+
+    if "lib/sm4/src/sm4.cpp" not in core_pro or "lib/base64/src/base64.cpp" not in core_pro:
+        findings.append(("src/core/corelib.pro",
+                         "sm4/base64 must be compiled once into corelib so netlib and app "
+                         "share the same symbols"))
+    for layer in ("net", "app"):
+        body = text_of(layer)
+        for symbol in ("lib/sm4/src/sm4.cpp", "lib/base64/src/base64.cpp"):
+            if symbol in body:
+                findings.append((f"src/{layer}/{layer}lib.pro" if layer == "net"
+                                 else "src/app/app.pro",
+                                 f"'{symbol}' belongs to corelib only"))
+
+    if re.search(r"(?m)^\s*LIBS\s*\+=", core_pro):
+        findings.append(("src/core/corelib.pro", "corelib must not link any other project library"))
+    if not ("-lcorelib" in net_pro or "corelib.lib" in net_pro):
+        findings.append(("src/net/netlib.pro", "netlib must link corelib only"))
+    if not (("-lnetlib" in app_pro or "netlib.lib" in app_pro)
+            and ("-lcorelib" in app_pro or "corelib.lib" in app_pro)):
+        findings.append(("src/app/app.pro", "app must link netlib and corelib"))
+    return findings
+
+
+def thread_guard_findings(root: str) -> list[tuple[str, str]]:
+    """release 下 Q_ASSERT 会被裁掉：跨线程入口必须有运行时判定。"""
+    findings: list[tuple[str, str]] = []
+    rel = "src/net/networkstack.cpp"
+    path = os.path.join(root, rel)
+    if not os.path.isfile(path):
+        return findings
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        code = fh.read()
+    start = code.find("void NetworkStack::restartMidStationQuery")
+    if start < 0:
+        findings.append((rel, "restartMidStationQuery entry is missing"))
+        return findings
+    segment = code[start:start + 900]
+    if "Q_ASSERT(QThread::currentThread()" in segment:
+        findings.append((rel, "Q_ASSERT thread guard disappears in release; marshal back to "
+                              "the network thread with QMetaObject::invokeMethod instead"))
+    if "QMetaObject::invokeMethod" not in segment:
+        findings.append((rel, "restartMidStationQuery must marshal cross-thread calls at runtime"))
+    return findings
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default=".")
@@ -536,6 +605,8 @@ def main() -> int:
     violations.extend(core_layout_findings(root))
     violations.extend(core_wording_findings(root))
     violations.extend(analysis_shape_findings(root))
+    violations.extend(pro_shape_findings(root))
+    violations.extend(thread_guard_findings(root))
 
     if violations:
         print(f"LAYER VIOLATIONS ({len(violations)}) across {scanned} files\n")
