@@ -3,6 +3,11 @@
 本文记录 12306 云映客户端的模块划分、依赖规则与关键设计决策。改动代码前请先读一遍，
 尤其是「依赖规则」与「不变量」两节，`scripts/check_layers.py` 会在 CI 里校验前者。
 
+> **关于本文里的数字**：测试套件数、门禁数、被盯住文件的行数这类量化断言，
+> 事实来源是 `docs/PROJECT_STATUS.md`（由 `python scripts/project_status.py --write`
+> 生成，CI 会检查它是否与代码一致）。本文里出现的行数与用例数属于历史批次记录，
+> 描述的是当时那一次改动的结果，不是当前快照。
+
 ## 1. 分层
 
 代码按依赖方向分三层，箭头不可逆：
@@ -41,20 +46,37 @@ include/core/domain/     passenger.h        乘客数据结构
                          price_bucket.h     价格档位（core 只说档位，不说第几列）
                          train_fields.h     TrainInfoEnum 字段下标
                          seat_codes.h       席别代码常量（SEATYXYIDENG 等）
+                         seat_type_catalog.h 席别目录（席别名单的唯一事实源）
                          train_description.h 车次展示文本与车次身份的构造
                          train_identify_key.h 车次身份（结构化选择键）
+                         train_type_filter.h 车型筛选（可见/可用）
+                         train_prefix.h     车次前缀
+                         station_directory.h 车站目录
+                         submit_draft.h     下单草稿
+                         email_address.h    邮箱地址校验
+                         clock_skew.h       时钟偏差判定
                          frozentrain.h      冻结车次表
                          station_name_version.h 车站表版本号
                          literals.h         `_()` 字面量宏
-include/core/data/       appconfig.h        全局配置（单例，持有 ConfigData）
+include/core/config/     appconfig.h        全局配置（单例，持有 ConfigData）
                          config_keys.h      全部配置键的唯一声明处
                          config_schema.h    配置键/类型/默认值的表 + ConfigField
                          config_store.h     带校验的配置读写（ConfigStore）
+                         config_bindings.h  配置键与 ConfigData 字段的绑定
                          configdata.h       抢票/候补参数结构（内存视图）
-                         sessiondata.h      会话状态与车站缓存
-                         appdata.h          会话数据聚合
+                         candidate_end_minutes.h 候补截止时间的分钟数换算
+                         data_paths.h       应用数据目录
+                         secret_codec.h     平台凭据后端（DPAPI/Keychain/libsecret）
+include/core/session/    sessiondata.h      会话状态与车站缓存
                          loginconf.h        登录配置（服务端下发）
 include/core/protocol/   traininfoparser.h  车次列表文本解析
+                         request_params.h   请求参数编码（纯字符串处理）
+                         http_reply.h       响应分类（传输层判定 + 内容判定 + 失败类别）
+                         ntp_protocol.h     NTP 应答校验（origin 回显/层级/偏差）
+                         ticketqueryresult.h 查询结果类型
+                         train_row_fields.h 车次行字段下标
+                         stationcodemap.h   站码表
+                         sm4key.h           SM4 密钥常量
 include/core/selection/  analysis.h         车次/席别选择算法的组合入口（core::analysis）
                          analysis_result.h 算法的输出类型（车次/余票矩阵/席别/提交串/失败原因/事实）
                          selection_snapshot.h 算法的输入快照与中间结果（SelectionSnapshot / TrainSelection / SeatSelection）
@@ -63,12 +85,18 @@ include/core/selection/  analysis.h         车次/席别选择算法的组合�
                          seat_allocator.h  席别挑选
                          submit_formatter.h 提交串生成
                          selection_context.h 选择算法需要的全部外部输入
-include/core/net/        request_params.h   请求参数编码（纯字符串处理）
+                         train_row.h       车次行
 include/core/log/        log_bus.h          日志总线（唯一的 messageLogged 信号）
 include/core/orderflow/  orderflow.h        购票/候补状态机（策略 + 转移表，机器行为来自 FlowMachine）
                          flow_machine.h    通用状态机模板（template<State,Event,Context>）
                          flow_context.h    流程上下文基类 + OrderContext / CandidateContext
+                         flow_strategy.h   策略定义
+                         flow_epoch.h       轮次纪元
+                         submit_command.h  下单命令
+                         candidate_reply.h 候补回包
                          round_state.h     轮次内暂存（随 Begin 创建、随终态销毁）
+include/core/update/     update_manifest.h  更新清单与摘要校验
+                         update_install.h   更新包落地（同卷 staging + 原子 rename + 版本指针）
 ```
 
 ### net 的内容
@@ -106,7 +134,9 @@ src/app/main.cpp     入口
 src/app/platform/sysutil.cpp   系统工具（含改系统时间），编进 app
 src/app/platform/secret_store.cpp 凭据编解码（DPAPI 外壳），编进 app
 
-src/app/services/services/upgrademanager.cpp 升级包下载（已知债务，见第 7 节）
+src/app/services/upgrademanager.cpp 升级包下载与落地（见第 7 节）
+src/app/services/updaterollback.cpp 启动对账：读待确认标记，决定退回旧版本
+src/app/services/mailrequestregistry.cpp 邮件请求注册表：每次发送一件独立的事
 lib/                    内置库（base64、dns、ntp、smtp、sm4、qt-notify）
 ```
 
@@ -190,7 +220,18 @@ make check
   SM4 与 base64 在 `lib/` 不在 corelib 里，这套测试直接编译这两个 cpp。
 - `tests/endpoints`：对 `src/net` 的源码做静态断言——`confirmSingle()` 必须用
   `CONFIRMSINGLE`、`confirmSingleForQueue()` 必须用 `CONFIRMSINGLEFORQUEUE`、重定向次数有上限。
-  netlib 本身不参与单元测试（依赖 QtNetwork），这类「接错常量」的错只能靠源码级断言兜住。
+- `tests/net`：net 层的行为单测（`tests/net/net`），直接链接 `netlib`。
+  覆盖响应分类（传输层判定与内容判定分开、4xx/5xx 不被当成断网）、重定向重放
+  保留 method 与 body、Cookie 落盘与恢复、公网 IP 的匿名探测不带 Cookie。
+- `tests/download`：流式落盘的端到端测试（本地 TCP 服务器）：大小上限中止、
+  404 不写盘、重定向只写最终 200。
+- `tests/updateinstall`：更新包落地的单测——同卷 staging + 原子 rename、
+  跨卷拷贝失败不留半成品、版本指针与待确认标记的往返。
+- `tests/clock`：时钟偏差判定的单测（NTP 应答的 origin 回显、层级、偏差上限）。
+- `tests/secret`：平台凭据后端的单测（无可用后端时不落盘、解不开的密文保留原样）。
+- `tests/rollback`：启动对账的单测（待确认标记指向别的版本时退回旧版本）。
+- `tests/notify`：邮件请求注册表的单测（独立会话、请求号、完成与超时共用幂等终止）。
+
 测试数据通过 `QFINDTESTDATA` 按源码位置查找，因此可在任意构建目录下运行。
 CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` 与分层校验。
 
@@ -226,9 +267,9 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   在网络线程里构造与 `delete`（退出时先 `quit()`/`wait()`，再 `moveToThread` 回界面线程
   析构），不再出现“网络线程创建、界面线程析构”的亲和性违例；`MainWindow` 也不再泄漏，
   在删 `NetworkStack` 之前先析构，避免组件的定时器/连接在域接口悬空后被触发。
-- **对话框的异步对象挂父树**：`SettingDialog` 的 `SimpleSmtpEmail`/`emailTestTimer`/
-  `notifyStatusTimer` 与 `LoginDialog` 的 `qrCodeRefreshTimer`/`smsCountdownTimer` 一律
-  `new Xxx(this)`，信号槽 receiver 也是对话框本身。这样对话框析构后回调自动断开、
+- **对话框的异步对象挂父树**：`app::NotificationService` 的 `SimpleSmtpEmail` 会话与
+  `LoginDialog` 的 `qrCodeRefreshTimer`/`smsCountdownTimer` 一律
+  `new Xxx(this)`，信号槽 receiver 也是对象本身。这样所有者析构后回调自动断开、
   子对象由 QObject 父树兜底回收，不必依赖"回调里清理"这条唯一路径（回调一旦断开，
   无父对象就会连同还在跑的定时器一起泄漏）。倒计时状态用成员而非函数内 `static`，
   否则所有对话框实例共享同一计数。
@@ -250,6 +291,40 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
 
 `main.cpp` 在创建网络线程之前先 `AppConfig::instance().publish()`，让配置的首次构造、
 读盘与首份快照都发生在界面线程。
+
+### net 契约：只有事实，没有 UI 命令
+
+`include/net/contracts/*.h` 是 net 与 app 之间唯一的接口面。它上面的信号
+**只陈述事实**，不指挥界面。逐条清单：
+
+| 契约 | 事实信号 |
+| --- | --- |
+| `ILoginService` | `loginSucceeded` / `logoutSucceeded` / `loginStateLost` / `loginMessage` / `loginReminderChanged` / `loginStageChanged(core::LoginStage)` / `qrCodeLoginAvailable(bool)` / `qrCodeLoadingChanged(bool)` / `qrCodeReceived(core::QrCodePayload)` / `qrCodeStatusChanged(int)` |
+| `IQueryService` | `ticketQueryResultReceived(core::TicketQueryResult)` / `stopStationResultReceived(core::StopStationTable)` / `passengersSnapshotReady` / `passengerListsUpdated` / `saleTimeStationsReceived(core::SaleTimeStations)` / `saleTimeCatalogReceived(core::SaleTimeCatalog)` / `relayTimeListReceived(core::RelayTimeList)` / `sessionExpired` / `infoMessage` / `frozenTrainChanged` |
+| `IOrderFlowService` | `orderSucceeded` / `candidateFinished` / `flowTerminated(core::orderflow::FlowTermination)` / `mailReady` / `wxNotifyReady` |
+| `IPayService` | `paymentPageReady(QUrl)` |
+| `ISupportService` | `wxNotifyReplyReceived(core::WxNotifyReply)` / `wxNotifyStatusReceived(core::WxNotifyStatus)` / `updateInfoReceived(core::UpdateInfo)` / `downloadProgressInitialized` / `downloadProgressUpdated` / `downloadFailed` / `downloadFinished` / `stationNamesReceived` / `midStationNotificationReady` |
+
+三条规则：
+
+- **信号名里不出现"请界面做某事"**。以前是 `hideQrCodeTabRequested` /
+  `showSmsVerificationRequested` / `paymentPageOpenRequested` /
+  `passengerDialogHideRequested` / `midStationNotificationRequested` 这类
+  `*Requested` 命令：网络线程在替界面决定长什么样。现在改成事实——
+  `qrCodeLoginAvailable(bool)`（服务端支不支持扫码）、`loginStageChanged`
+  （当前要哪种凭据）、`paymentPageReady`（网关页面已就绪）、
+  `sessionExpired`（登录态失效）、`midStationNotificationReady`（提醒已产生）。
+  界面拿到事实后自己决定怎么呈现；事实是幂等的，重复收到也不会翻出第二种状态
+  （旧实现里 `hideQrCodeTab`/`showQrCodeTab` 靠 `tabWidget->count()` 兜底，
+  是"恰好不翻"的巧合，不是保证）。
+- **载荷是 core 的值类型，不是 `QVariantMap`**。协议回包在 net 层就解包成
+  有名字有类型的字段（`core::QrCodePayload` / `core::StopStationTable` /
+  `core::SaleTimeStations` / `core::SaleTimeCatalog` / `core::RelayTimeList` /
+  `core::WxNotifyReply` / `core::WxNotifyStatus` / `core::UpdateInfo`），
+  界面与流程对象不再自己摸 `"image"`、`"station_no"`、`"errno"` 这类字符串键。
+  键名写错只会静默拿到空值——这类错误只有 `tests/core/protocol` 能发现。
+- **跨线程的结构化载荷要先注册**：`qRegisterMetaType<core::...>()`，
+  否则排队连接会静默丢掉信号（连接建立成功、槽永远不响）。
 
 ## 5. 不变量
 
@@ -388,6 +463,10 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   常量、`config_schema.cpp` 的类型与默认值、`configdata.cpp` 的装载（以及保存端）。
 - **传输层回调是 `std::function<void(QNetworkReply*)>`**：`post/get/get2/anyGet` 都收
   `HttpTransport::ReplyHandler`，一律直接传 lambda（旧式的成员函数指针重载已删除）。
+- **net 契约只发事实，不发 UI 命令**：契约信号名里不得出现"请界面做某事"的
+  措辞（`show*` / `hide*` 这类动作动词，也不再有 `*Requested`），载荷不得是
+  `QVariantMap`。逐条清单与理由见第 4 节"net 契约"一节；
+  `scripts/check_net_contract.py` 守着这条不变量。
 
 ## 6. 关键决策
 
@@ -484,7 +563,7 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   第七批把 `connectNetEvents()` 里与单个组件强相关的连接下沉给组件自己：
   `LoginDialog::wireNetEvents()`（二维码/短信/账号密码各页切换、登录提示、消息框）、
   `SellTimeQueryDialog::wireNetEvents()`（起售时间/缓存起售时间/临客）、
-  `SettingDialog::wireNetEvents()`（邮件、微信通知、候补结束）、
+  `SettingDialog::wireServiceEvents()`（邮件、微信通知状态回执）、
   `UpgradeManager::wireNetEvents()`（升级包下载进度）、`LogDock::wireLogBus()`（日志总线）。
   主窗口的连接由 45 条降到 20 条，只保留跨组件编排：登录成功/失效后的界面切换、查询结果、
   选中项快照、支付页打开、冻结车次等。
@@ -987,8 +1066,9 @@ FlowContext 键常量化与 P2 清理：
   在序列化前后的行为。
 - JSON 解析失败时只记录字节数，不再落原文；`repeatSubmitToken` 只记录长度（该 token 可以
   重放提交）；设置页两处微信通知返回的 `varMap` 改成 `varMap.keys()`。
-- 新增 `scripts/check_redaction.py`：扫描 `src/`、`lib/` 下的 `qDebug()` 语句，出现
-  `param.get()`、`content`、`varMap` 这类整体转储就失败。已接入 `build.yml`（Windows/Unix
+- 新增 `scripts/check_redaction.py`：扫描 `src/`、`lib/`、`include/` 下的日志语句，出现
+  `param.get()`、`content`、`varMap` 这类整体转储就失败。第二十二批起它还守住唯一的日志
+  出口 `LogBus::post(...)`，不再只认 `qDebug()`。已接入 `build.yml`（Windows/Unix
   两个分支），当前 129 个用例、153 个文件通过。
 - 验证：构建零告警，8 个套件 129 个用例全绿，`yuny.exe` 启动正常。
 
@@ -997,6 +1077,7 @@ FlowContext 键常量化与 P2 清理：
 > 第二十二批又加了 `tests/net` 的 43 个（响应分类、重定向解析、关停顺序）；
 > 第二十四批把其中两个改名为 `networkStack*` 并新增 1 个，合计 **189** 个用例、9 个套件。
 > HTTP 传输层的 Cookie 合并落盘与更新链校验仍缺自动化用例。
+> 当前套件数与门禁数见 `docs/PROJECT_STATUS.md`。
 
 第二十一批：按四份架构评审逐条改造（进行中）
 
@@ -1004,8 +1085,9 @@ FlowContext 键常量化与 P2 清理：
 > MinGW 13.1** 做了真实构建。首次编译暴露 5 处问题（重复成员声明、前置声明写进类体
 > 变成嵌套类型、枚举未加 `core::orderflow::` 限定、缺 `#include "version.h"`、
 > 删 HAS_CDN 时遗留的 `getIpLocation` 链接错误），已全部修掉（提交 `77ffaa3`）。
-> 现状：`yuny.exe` release 构建成功，9 个测试套件 **178 个用例全通过**，debug 构建
-> （Q_ASSERT 生效）同样全通过，`-Wall -Wextra` 下**零告警**，`-platform offscreen`
+> 现状：`yuny.exe` release 构建成功，测试套件与用例数见 `docs/PROJECT_STATUS.md`
+> （该文件由 `python scripts/project_status.py --write` 生成，CI 会检查它是否过期），
+> debug 构建（Q_ASSERT 生效）同样全通过，`-Wall -Wextra` 下**零告警**，`-platform offscreen`
 > 冒烟运行 12 秒无崩溃。一键脚本：`scripts/build.sh`。
 
 已完成的改造：
@@ -1374,7 +1456,7 @@ LogBus* + 1~3 个 `I*Service`。排队闭包一律**按值捕获接口指针**
   必须在 private 区。
 - **仍属后续**：`SettingDialog` 的约 80 个 `connect` 与 1600 行体量未拆成
   `SettingsView` / `NotificationService` / `GrabModePolicy`（完整 9.6 仍待做）；
-  本批只修掉被评审点名的边界穿透与注释失实。
+  本批只修掉被评审点名的边界穿透与注释失实。**（整页拆分已在第四十二批完成。）**
 
 
 ### 第三十批：轮询节奏与按时刻触发彻底分离（第 18 条）
@@ -1843,3 +1925,241 @@ Flow 渲染边界（审查第 13 条）：
 - **验证边界**：全量构建零警告，11 套件 294 用例与 11 项静态门禁全通过
   （`tst_analysis` 51 → 53，新增「三份名单由表派生」与「四条规则共享同一条过滤流水线 /
   规则解析只有一条路径」三条；`tst_orderflow` 45 → 46，新增 `whatsSelect` 跟随本轮选择一条）。
+
+### 第四十一批：net 契约只发事实，载荷一律类型化（Medium 15）
+
+- **问题 15（UI 命令冒充事实 + QVariantMap 载荷）**：`include/net/contracts/*.h` 上有
+  11 个 `*Requested` 信号直接指挥界面——`hideQrCodeTabRequested` /
+  `showQrCodeTabRequested` / `showSmsVerificationRequested` /
+  `hideSmsVerificationRequested` / `hideUserNamePasswordRequested` /
+  `showUserNamePasswordRequested` / `showLoadingQrCodeRequested` /
+  `loadedQrCodeReceived` / `mainWindowShowRequested` /
+  `passengerDialogHideRequested` / `paymentPageOpenRequested` /
+  `midStationNotificationRequested`：网络线程在替界面决定长什么样
+  （要不要露扫码页签、要不要弹短信验证、要不要收起乘车人窗口、要不要打开支付页），
+  与本文件第 4 节「网络线程不发 UI 命令」的明文规则冲突。
+  同一批里还有 8 个 `QVariantMap` 载荷（`iloginservice.h:40`、
+  `iqueryservice.h:47/51/52/53`、`isupportservice.h:30/31/32`）：
+  界面与流程对象自己摸 `"image"`、`"uuid"`、`"station_no"`、
+  `"station_telecode"`、`"errno"`、`"pushid"`、`"verInfo"` 这些字符串键，
+  键名写错只会静默拿到空值，界面还不知道自己拿到了什么。
+  `docs/REFACTOR_PLAN.md` 的 6.7 却把"net 不再发 UI 命令"标成已完成——它只做完了
+  `NetEvents` 的拆分，契约上的 UI 命令一条没动。
+- **改法一：命令 → 事实**。契约信号全部改成陈述事实，呈现方式由 app 层决定：
+  - `hideQrCodeTabRequested` / `showQrCodeTabRequested` →
+    `qrCodeLoginAvailable(bool)`（服务端支不支持扫码登录这一个事实）；
+  - `showSmsVerificationRequested` / `hideSmsVerificationRequested` /
+    `hideUserNamePasswordRequested` / `showUserNamePasswordRequested` →
+    `loginStageChanged(core::LoginStage)`（当前要账号密码还是短信验证码）；
+  - `showLoadingQrCodeRequested` → `qrCodeLoadingChanged(bool)`；
+  - `mainWindowShowRequested` → 并入 `loginSucceeded`（本来就是同一件事）；
+  - `passengerDialogHideRequested` → 删除，由 `sessionExpired` 驱动
+    （两个信号本来就在同一处连着发）；
+  - `paymentPageOpenRequested` → `paymentPageReady(QUrl)`；
+  - `midStationNotificationRequested` → `midStationNotificationReady`。
+  `LoginDialog` 相应长出 `setQrCodeLoginAvailable` / `applyLoginStage` /
+  `setQrCodeLoading` 三个"事实 → 呈现"的入口；`SelectionPanel` 改听
+  `sessionExpired` 收起乘车人窗口；`SessionFlow` 不再单独听
+  `mainWindowShowRequested`。
+- **改法二：map → 值类型**。协议回包在 net 层就解包成 core 的值类型，
+  解析只做一次，界面不再摸字符串键。新增（均为纯头 + inline `parse()`，
+  与 `core/protocol/stationcodemap.h` 同一形状，因此不需要改 `corelib.pro`
+  的 SOURCES 段）：
+  - `core::QrCodePayload`（`include/core/protocol/qrcode.h`）：uuid + 解好的图片；
+  - `core::StopStationTable` / `core::StopStationRow`
+    （`include/core/protocol/stopstation.h`）：经停站表，首行的车次号/起讫站/
+    车种/空调标记一并提出来；
+  - `core::SaleTimeStations` / `core::SaleTimeCatalog` / `core::RelayTimeList`
+    （`include/core/protocol/saletime.h`）：起售车站、缓存起售时刻、同城换乘时刻；
+  - `core::WxNotifyReply` / `core::WxNotifyStatus`
+    （`include/core/protocol/wxnotify.h`）：微信回执与状态，
+    `wxstatus` 那层 JSON 也解到 core；
+  - `core::UpdateInfo` / `core::UpdateStatus`
+    （`include/core/protocol/updateinfo.h`）：更新检查结果，
+    `status` 从裸整数变成具名枚举；
+  - `core::LoginStage`（`include/core/domain/login_stage.h`）：登录阶段。
+  这些类型跨线程传递前都要 `qRegisterMetaType`，否则排队连接会静默丢信号。
+- **顺带修掉的一个真缺口**：本地登录成功（`loginCheck == "Y"`）以前只发
+  `mainWindowShowRequested`：主窗口弹出来了，但保活定时器没启动、
+  `initMy12306Api` 没跑、乘车人也没拉（那些都挂在 `loginSuccess()` 上，
+  而它只在统一认证那条路上被调用）。现在本地登录也走 `loginSuccess()`，
+  "登录成功"只有 `loginSucceeded` 一个出口。
+- **取舍**：`loginStageChanged` 只描述**凭据的种类**，不描述界面有几个页签：
+  短信验证是弹窗还是切换输入区，由界面决定。`qrCodeLoginAvailable(bool)`
+  取代 `show/hide` 两个方向——事实是幂等的，界面自己持有"扫码入口在不在"
+  的状态，重复收到同一事实不会翻出第二种状态（旧实现靠 `tabWidget->count()`
+  兜底，是"恰好不翻"的巧合）。
+- **防回流**：新增不变量一条（net 契约只发事实、载荷不用 `QVariantMap`），
+  写进本文件第 5 节；新增门禁 `scripts/check_net_contract.py`
+  （契约信号名不得是 UI 动作动词或 `*Requested`，载荷不得是 `QVariantMap`），
+  接入 `scripts/gates.txt`，门禁数 13 → 14。
+  第 4 节补一节"net 契约：只有事实，没有 UI 命令"，给出逐条信号清单。
+- **测试**：新增 `tests/core/protocol` 套件（10 个用例）：五个新载荷类型的
+  `parse()` 各自覆盖正常形状与边界（二维码 base64、经停站表有无首行附加字段、
+  `"代码,站名"` 拆分、`status` 失败分支、`wxstatus` 非法 JSON、缺 `wxstatus`）。
+  `tests/app/tst_flows.cpp` 的两个用例改成直接构造值类型。
+- **验证边界**：14 项静态门禁全通过（新增 `check_net_contract.py`），
+  `docs/PROJECT_STATUS.md` 重新生成（测试套件 17 → 18，契约声明 41 → 35）。
+  全量构建与全部测试套件待跑（本批改动尚未编译验证）。
+
+### 第四十二批：设置页按页签拆成六个分区（Medium 第 17 条）
+
+针对评审 Medium 段 E 组「接口与分层」：`SettingDialog` 一个类里塞了六个页签的
+全部构建逻辑——1367 行实现、76 行头、约 80 个 `connect`，改一个页签要在同一个
+文件里翻另外五个；它同时还反向持有 `NetworkExecutor`、`LogBus`、
+`ISupportService`（存了从不使用）、对外暴露一串控件指针。改动：
+
+- **拆成基类 + 六个分区类**。新增 `app::SettingsPage`
+  （`include/app/views/dialogs/settings/settingspage.h`）作为分区基类，只持三样
+  东西：全设置页共用的那一个 `core::ConfigStore &m_settings`、已装载的
+  `ConfigData *m_config`、以及 `app::NotificationService *m_notifications`。
+  六个分区分别是 `GeneralSettingsPage`（一般设置：车型筛选、出发时间、时间服务器、
+  提示音乐）、`GrabSettingsPage`（抢票设置）、`CandidateSettingsPage`（候补设置）、
+  `NotifySettingsPage`（邮件通知）、`WxNotifySettingsPage`（微信通知）、
+  `PaySettingsPage`（支付设置）。
+- **分区之间不互相持有、也不互相调用**：需要跨分区的事由 `SettingDialog` 编排。
+  每个分区只认自己的控件——`shortRb`/`randomRb`/`fastIntervalRb`/`customRb` 归
+  抢票分区，`candidateCB` 归候补分区，`emailTestMsgLa` 归邮件分区，
+  `wxNotifyLabel` 归微信分区。原来这些控件是 `SettingDialog` 的 public 字段，
+  谁都能拿到指针改。
+- **车型显隐归「一般设置」分区**：字头到显隐的映射只有
+  `GeneralSettingsPage::setTrainTypeVisible()` 一个写入口，向量是 private，
+  对外只给 `visibleTrainTypes()` 只读快照。`SettingDialog::visibleTrainTypes()`
+  转发给该分区，`MainWindow` 的调用点一字未改。
+- **时间服务器对时信号走转发**：分区发 `GeneralSettingsPage::timeSyncRequested()`，
+  `SettingDialog` 用信号到信号转发成自己的 `timeSyncRequested()`，
+  `MainWindow` 那一端仍只认 `SettingDialog`——应用级动作不泄漏到分区。
+- **候补结束同理**：`SettingDialog::closeCandidate()` 转发给
+  `CandidateSettingsPage::closeCandidate()`，勾选框只有候补分区自己持有。
+- **通知回执各分区自己订阅**：`SettingDialog::wireServiceEvents()` 转发给
+  邮件/微信两个分区，由它们把 `mailStatus` / `wxNotifyStatus` 接到自己的状态
+  标签上。投递仍在 `app::NotificationService` 里，与设置页是否存活无关。
+- **依赖收口**：`SettingDialog` 的构造函数不再收 `NetworkExecutor`、`LogBus`、
+  `ISupportService`——这三个成员存了但全文件从未使用。无人调用的 `log()` 与
+  两条只有声明没有定义的死方法（`setSelectedTrainNo()` /
+  `setUnselectedTrainNo()`，同名实现在 `TrainNoDialog`）一并删掉。
+- **薄壳**：`SettingDialog` 从 1367 行降到 79 行，头文件从 76 行降到 71 行，
+  只剩「建六个分区 + 转发三个窄接口 + 一个只读快照」。
+- **搬运方式**：六个页签的构建函数体是按行号原样搬过去的，不是重写——
+  逐字比对确认零遗漏，差异只有两处父对象替换（`this` → 页签控件，
+  因为分区不是 QWidget）与 `setTrainTypeVisible` 的调用点。
+- **门禁同步**：`scripts/check_ui_boundary.py` 改为按新布局检查（薄壳 + 基类 +
+  六个分区），「共享 ConfigStore 引用 ≥50 处」「车型显隐写入 ≥15 处」两个计数
+  改为对 `src/app/views/dialogs/settings/` 整个目录汇总；
+  `scripts/check_grab_mode.py` 的 `fastIntervalRb` 路径改指抢票分区；
+  `scripts/project_status.py` 的盯住清单纳入 14 个新文件。
+  `scripts/check_mirror.py` 无需改动：新目录天然满足 `src/` 与 `include/` 同名镜像。
+- **验证边界**：**全量构建零告警，18 套件 417 用例与 14 项静态门禁全通过**
+  （Qt 6.12.1 + MinGW 15.1.0，release，`JOBS=4`）。
+
+### 第四十三批：编译验证发现的四处真实缺陷
+
+全量构建第一次跑起来就翻了四个跟头——都是前面几批改造留下的、静态门禁
+抓不到的问题。门禁读源码查结构，编译与链接才查得出手。
+
+- **命名空间遮蔽**：`include/net/transport/redirect_replayer.h` 把
+  `namespace core { class LogBus; }` 写在 `namespace net::http` **内部**，
+  于是凭空多出一个 `net::http::core`：同文件里的 `core::LogBus`、
+  `core::isRedirectStatus`、`core::resolveRedirectUrl` 全被解析到这个空壳，
+  编译报「is not a member of 'net::http::core'」。
+  前置声明必须写在**全局作用域**（`namespace net::http` 之前）。
+  同批的 `networkstack.h` / `cookieapi.h` / `networkadapter.h` /
+  `networkexecutor.h` 四个文件的 `namespace core` 都在 `namespace net` 之前，
+  没有这个问题——**位置差一行，含义差一层**。
+- **`_()` 宏的来源头跟着代码走**：`src/net/transport/networkexecutor.cpp`
+  用了 `_(...)` 却没 include `core/domain/literals.h`。拆文件时这类
+  「靠间接包含才拿得到」的依赖最容易被切掉。
+- **拆文件时 Qt 控件头要逐个核对**：四个设置分区页缺 `QGroupBox` /
+  `QComboBox` / `QSpinBox` / `QGridLayout`。这里有个坑：用正则聚合控件类型
+  时 `QGroupBox` 与 `QCheckBox` 都以 `Box` 结尾，会被 `sort -u` 掩盖成
+  「已经有了」——**控件类型必须逐个精确核对，不能靠聚合**。
+- **lambda 里的同名成员要显式限定**：`notificationservice.cpp` 的 lambda 中
+  `log(errorDetail)` 与「日志总线类型 `log`」同名，编译期报
+  `'log' is not captured`。写 `this->log(...)` 即可。
+- **链接期才暴露的 moc 登记遗漏**：`tests/app/notify/notify.pro` 把
+  `lib/smtp/src/smtp.cpp` 编进套件，却没把 `lib/smtp/include/smtp.h`
+  登记进 `HEADERS`，qmake 因此不生成 `moc_smtp.cpp`，
+  链接报缺 `SmtpEmail::staticMetaObject`。
+  **规则**：套件里编了带 `Q_OBJECT` 的 .cpp，就必须把对应 .h 登记进 `HEADERS`
+  （`corelib`/`netlib` 静态库里的头不用登记，它们自带 moc）。
+- **断言跟不上重构的两处**：① `tst_endpoints::redirectsAreCapped()` 断言
+  `reply_classifier.cpp` 里有超限判定，但 finding 15 已把判定搬进
+  `core::classifyReply`——断言跟到新事实源，并**补一条反向断言**
+  （传输层不得再有第二份判定，防止分叉复活）。
+  ② `tst_mailrequest::failureIsReportedOnce()` 期望提示含「登录失败」，
+  但 `NotificationService` 优先取了机器码（`error` = "535"）。
+  改为**人话优先**：`errorDetail` 是给人看的，`error` 是给机器看的码，
+  机器码只在有码没话时单独报，或作为补充附在人话后面。
+- **测试类的归属与写法**：判定函数 `core::classifyReply` 的本体在 core，
+  它的行为断言就该在 `tests/core/protocol`（本批新增的套件）而不是
+  `tests/net/net`。另：`QTEST_APPLESS_MAIN` **只跑一个测试类**，
+  在同一文件里写第二个类等于没写（不报错也不执行）——要么合并进同一个类，
+  要么自己写 main。
+- **编译期自检**：改动文件不多时，先用
+  `g++ -fsyntax-only -Wall -Wextra` 逐文件过一遍，一次性暴露全部编译错误，
+  再上全量构建，比反复全量重建快得多。
+- **验证边界**：**全量构建零告警，18 套件 417 用例与 14 项静态门禁全通过**。
+
+### 第四十四批：安全与失败处理、观测与门禁（Medium 7～14）
+
+前面几批改的是结构，这一批改的是**「出了事怎么办」**——失败路径的结论是否
+唯一、诊断是否看得见、日志是否只有一个出口、CI 与发布是否真的守住这些。
+
+#### 失败处理（Medium 7/8）：邮件会话一次一结论
+
+- **每次发送一个独立会话**：原先所有发送挤在一个 `SmtpEmail` 上，
+  一次失败会污染后续发送。现在 `app::MailRequestRegistry` 为每次发送建独立
+  会话 + 独立计时器，用请求号把完成、超时、终止对到同一次发送上。
+- **完成路径唯一**：超时与完成走同一条 `finish()`，只生效一次。
+  超时之后才到的完成通知（以及反过来）被忽略——不会再出现
+  「同一封邮件既收到成功又收到失败」两条互相矛盾的回执。
+- **诊断出口下沉到库**：`lib/smtp` 原先直接写 `std::cerr`，release 下界面
+  日志栏里什么都看不到，附件被悄悄丢掉也没人知道。现在库通过
+  `setDiagnosticSink()` 把诊断交给宿主，宿主写进日志总线。
+  **库不决定措辞，宿主决定**——这跟「协议层不写死文案」是同一条规矩。
+- **一次会话只有一个结论**：`SimpleSmtpEmail` 增加 `sessionFinished`，
+  成功之后服务器断开、失败之后又来一次 TLS 错误，都不再报第二次。
+
+#### 更新链与回滚（Medium 9/10）
+
+- **下载走受限写盘器**：`net::LimitedFileWriter` 限制写入路径不越出目标目录、
+  限制单次写入量，下载中断不会留下半个可被当成安装包的文件。
+- **启动对账**：`app::UpdateRollback` 在启动时核对「版本指针」与「待确认标记」，
+  两者不一致说明上次更新没走完，按既定策略回滚。回滚逻辑不放在
+  `UpgradeManager` 的安装回调里——那里只管安装，不管善后。
+- **对应测试**：新增 `tests/app/rollback`（启动对账）与
+  `tests/net/download`（受限写盘）两个套件。
+
+#### 日志出口与脱敏（Medium 11/12）
+
+- **日志只有一个出口**：`core::LogBus` 是界面日志栏的唯一来源。
+  为了既守住这条不变量、又不让调用点失去 `<<` 的手感，新增
+  `core::logLine()`——它用 `QDebug` 拼行，但**不再自己往 stderr 写**，
+  拼好的整行交给 `LogBus`。
+  **这一点在 release 下尤其要紧**：`QT_NO_DEBUG_OUTPUT` 会把 `qDebug`
+  编译掉，用 `qDebug` 记的东西在发布版里直接消失。
+- **脱敏门禁 + 自测**：新增 `scripts/check_log_sinks.py` 守着「日志只从
+  LogBus 出站」，配套 `scripts/selftest_log_sinks.py` 自测门禁本身有效
+  （门禁也得能被测，否则它坏了没人知道）。
+
+#### CI 与发布跑全部门禁与测试（Medium 13）
+
+- **发布流水线加了闸门 job**：`release.yml` 新增 `verify` job，跑
+  `scripts/run_gates.py` 与全部测试套件；两个打包 job 都 `needs: verify`。
+  **评审指出发布流水线完全不跑测试与门禁，tag 可以发布一个测试未通过的
+  提交**——现在过不了闸门就出不了包。
+- **门禁清单只有一份**：`scripts/gates.txt` 是唯一清单，本地
+  `scripts/build.sh`、PR CI（`build.yml`）与发布流水线跑的是同一份，
+  不会各自漂移。
+
+#### 架构文档同步（Medium 14）
+
+- 本批与前几批的改动同步进 `ARCHITECTURE.md`（第四十一～四十四批），
+  `REFACTOR_PLAN.md` 的批次表与门禁清单同步重写。
+- `docs/PROJECT_STATUS.md` 由 `scripts/project_status.py` 生成并被门禁守着
+  （「清单与代码不一致」直接判失败）——**文档不再靠人记得更新**。
+
+#### 验证边界
+
+**全量构建零告警，18 套件 417 用例与 14 项静态门禁全通过**
+（Qt 6.12.1 + MinGW 15.1，release，`JOBS=4`）。

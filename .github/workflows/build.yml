@@ -73,25 +73,17 @@ jobs:
       if: runner.os == 'Linux'
       run: make
 
-    - name: Layer dependency check (Windows)
+    # 全部静态门禁。清单只有一份（scripts/gates.txt），本地与 CI 跑的是同一批，
+    # 不会再出现"本地拦得住、CI 放行"的漂移（评审 finding 13）。
+    - name: Architecture gates (Windows)
       if: runner.os == 'Windows'
       shell: bash
-      run: python scripts/check_layers.py
+      run: python scripts/run_gates.py
 
-    - name: Layer dependency check (Unix)
+    - name: Architecture gates (Unix)
       if: runner.os != 'Windows'
       shell: bash
-      run: python3 scripts/check_layers.py
-
-    - name: Sensitive log check (Windows)
-      if: runner.os == 'Windows'
-      shell: bash
-      run: python scripts/check_redaction.py
-
-    - name: Sensitive log check (Unix)
-      if: runner.os != 'Windows'
-      shell: bash
-      run: python3 scripts/check_redaction.py
+      run: python3 scripts/run_gates.py
 
     - name: Run unit tests on Windows
       if: runner.os == 'Windows'

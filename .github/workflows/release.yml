@@ -13,7 +13,64 @@ permissions:
   contents: write
 
 jobs:
+  # 发布前的闸门：门禁与测试不过，就不许出包。
+  # 评审 finding 13 指出"发布流水线完全不跑测试与门禁，tag 可以发布一个
+  # 测试未通过的提交" —— 打包 job 现在都 needs 这个 job。
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v3
+        with:
+          version: '6.6.2'
+          host: 'linux'
+          target: 'desktop'
+          modules: 'qtcharts qtmultimedia'
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt install -y libgl1-mesa-dev libxkbcommon-x11-0 libxcb-icccm4 \
+            libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-xinerama0 \
+            libzstd-dev
+
+      # 门禁清单只有一份（scripts/gates.txt），与 PR CI 完全一致。
+      - name: Architecture gates
+        run: python3 scripts/run_gates.py
+
+      - name: Configure with qmake
+        run: qmake . CONFIG+=Release
+
+      - name: Build
+        run: make -j2
+
+      # 逐个套件跑：QtTest 在部分平台上不把结果写到 stdout，
+      # 显式落文件再读 Totals，与 scripts/build.sh 的做法一致。
+      - name: Run unit tests
+        run: |
+          set -e
+          failed=0
+          for exe in $(find tests -name 'tst_*.exe' -type f | sort); do
+            log="$(dirname "$exe")/$(basename "$exe" .exe).log"
+            "$exe" -o "$log,txt" >/dev/null 2>&1 || true
+            totals="$(grep -E '^Totals:' "$log" | tail -1 || true)"
+            printf '%-48s %s\n' "$exe" "${totals:-无 Totals 输出}"
+            if ! grep -qE '^Totals:.* 0 failed' "$log"; then
+              failed=1
+            fi
+          done
+          if [ "$failed" -ne 0 ]; then
+            echo "有测试套件未通过，停止发布"
+            exit 1
+          fi
+
   build-and-publish-linux-appimage:
+    needs: verify
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
@@ -109,6 +166,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   build-and-publish-windows:
+    needs: verify
     runs-on: windows-latest
     steps:
       - name: Checkout code
@@ -193,6 +251,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   build-and-publish-macos:
+    needs: verify
     runs-on: macos-latest
     steps:
       - name: Checkout code

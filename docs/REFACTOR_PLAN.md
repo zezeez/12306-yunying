@@ -68,7 +68,13 @@
 - [ ] 6.4 重定向收敛到 `HttpTransport`（保留 method/body，非 GET 不重放，上限+最终响应语义）
 - [ ] 6.5 统一错误模型 `HttpResult{category,httpStatus,contentType,body,error}`，替换 `-1` 语义
 - [ ] 6.6 单一 CookieJar + `Session` 对象；Cookie 异步去抖 + 原子替换 + 保留属性/过期
-- [x] 6.7 `NetEvents` 按域拆分，net 不再发 UI 命令；app 侧 `AppController` 翻译事件（见第三十一批）
+- [x] 6.7 `NetEvents` 按域拆分，net 不再发 UI 命令；app 侧 `AppController` 翻译事件
+      （见第三十一批；**这句当时只做完了前半截**——`NetEvents` 拆了、`AppController`
+      建了，但契约上仍有 11 个 `*Requested` UI 命令与 8 个 `QVariantMap` 载荷。
+      真正清掉是第四十一批：命令改成事实信号（`qrCodeLoginAvailable` /
+      `loginStageChanged` / `qrCodeLoadingChanged` / `paymentPageReady` /
+      `midStationNotificationReady` / `sessionExpired`），载荷改成 core 值类型；
+      门禁 `scripts/check_net_contract.py` 守着）
 - [ ] 6.8 `post()` 携带 `ConfigSnapshot`，网络线程不再读全局活配置
       （第三十三批未采用此形状：改为组合根注入 beforePost 钩子 + 版本号 COW 快照，
       网络线程仍读 `AppConfig::snapshot()`，但发布不再由调度器负责、也不再每次深拷贝）
@@ -110,7 +116,7 @@
 - [ ] 9.3 车次 label 统一 `core::trainLabel/trainLabelWithTime`；换站/换日期清空右侧选择并发信号
 - [ ] 9.4 `GrabState` 状态机（Idle/Pending/Grabbing/Stopping），停止等到收尾；`grabMode` 与按时刻触发已拆开、控制器不再读 radio（第三十批）；状态机与停止收尾仍待做
 - [ ] 9.5 `MainWindow` 成员收为 private（第二十九批已做）、删死成员、组件构造注入；菜单动作不再以 `m_net` 为 context（后两项仍待做）
-- [ ] 9.6 `SettingDialog` 拆 `SettingsView` / `ConfigService` / `NotificationService` / `GrabModePolicy`（presenter 控件调用、单一 ConfigStore、车型显隐封装已做，见第二十九批；整页拆分仍待做）
+- [x] 9.6 `SettingDialog` 拆 `SettingsView` / `ConfigService` / `NotificationService` / `GrabModePolicy`（presenter 控件调用、单一 ConfigStore、车型显隐封装见第二十九批；整页拆分见第四十二批——已拆成 `app::SettingsPage` 基类 + 六个分区类，`SettingDialog` 退化为薄壳）
 - [ ] 9.7 登录/起售/停靠站/更新流程改为 DTO + Flow 对象，UI 不解析 JSON
 - [ ] 9.8 `NetEventRouter` 统一订阅生命周期；`NotificationService` 独立于设置页
 - [ ] 9.9 定时器/对话框/Notify 所有权（parent/成员/`QPointer`），异步回调用 `QPointer`
@@ -130,9 +136,10 @@
 
 下面按"批次 → 状态 → 对应提交"记录实际落地情况。
 
-构建与测试环境（已在本机装好并跑通）：**Qt 6.8.3 (mingw_64) + MinGW 13.1 + GCC 13.1**，
-`qmake CONFIG+=release` 全量构建 `yuny.exe` 通过，9 个测试套件 189 个用例全绿，
-debug 构建（Q_ASSERT 生效）同样全绿，编译告警为 0。一键脚本见 `scripts/build.sh`。
+构建与测试环境（已在本机装好并跑通）：**Qt 6.12.1 (mingw_64) + MinGW 15.1 + GCC 15.1**，
+`qmake CONFIG+=release` 全量构建 `yuny.exe` 通过，**18 个测试套件 417 个用例全绿**，
+编译告警为 0。一键脚本见 `scripts/build.sh`（`JOBS=4`；`-j8` 会触发
+`cc1plus.exe: out of memory`）。
 
 | 批次 | 状态 | 提交 | 说明 |
 | --- | --- | --- | --- |
@@ -141,24 +148,34 @@ debug 构建（Q_ASSERT 生效）同样全绿，编译告警为 0。一键脚本
 | 3 订单流程 | 部分 | 7ca4165 / b27285e | `DispatchResult` 拆 Terminated/NoTerminalEdge、流程 epoch、余票单飞、`FlowContext.config` 快照冻结；动作表带 event、删除 `isOrderFlow` 硬编码已做；**未做** SubmitTicket 合并（详见第二十八批） |
 | 4 Analysis 收敛 | 部分 | 8050ad2 / ecfcfee / 078f1da / 待提交 | 席别唯一事实表 `SeatTypeCatalog`、余票矩阵只读、入口隐式初始化、`TrainTypeFilter`；**已做** `grabMode/flowBusy` 退出 core（第三十七批：改 `TrainRowRequest` 的两个显式开关，表格列布局移到 app）；**第三十八批**：`class Analysis` 与全局自由函数删除，改 `core::analysis` 自由函数 + 不可变 `SelectionSnapshot` 输入 + 显式 `AnalysisResult` 输出；四条车次规则、五条席别规则各自合并；`goto again` 消除；core 中文措辞与 `SelectionContext::log` 删除，措辞下沉 app 并经组合根注入 net；**未做** `SelectionContext` 唯一注入、LogBus 统一、Analysis 三段拆分 |
 | 5 领域类型 | 部分 | 8050ad2 | `RequestParams` 去掉 `finish()` 中间态 + `Encoded` 强类型；**已做** `data_types.h` 按领域拆成 7 个头、表格列与位标志移出 core、协议枚举宏改领域枚举（第三十七批）；**未做** bool 策略改 enum、`StationDirectory` 方向强类型、`SessionData` 拆分 |
-| 6 网络层 | 部分 | 7329cc5 / 7ca4165 / b27285e / 6733bc0 / 待提交 | 重定向按原 method/body 重放、单 CookieJar、`shutdown()` 顺序、`m_flowEpoch`、Cookie 去抖 + `QSaveFile`、QR 退避、`nethelper.h` 前置声明 + `unique_ptr`、HAS_CDN 全删；netlib 自包含（自带 sm4/base64）、响应分类与重定向解析抽成 `core::ReplyKind` 纯函数并单测、`tests/net` 套件 44 用例；**已删 NetHelper**：拆出 `net::NetworkExecutor`（线程调度）、`net::NetworkStack`（组合根）、`net::ProtocolClient/EventClient`（域基类）、`net::QueryProtocolState`、`net::TempFileRegistry`，13 个域文件约 320 处 `owner.` 全部改为构造注入，UI 25 个文件改为窄依赖；**已完成** `NetEvents` 拆分：指标独立为 `NetMetrics`，单域事实事件回到各 `I*Service`，app 侧 `AppController` 翻译成幂等动作，通知投递抽成 `NotificationService`；**未做** 完整 `HttpResult`（仍 int 0/-1）、`IHttpTransport` 注入 |
+| 6 网络层 | 部分 | 7329cc5 / 7ca4165 / b27285e / 6733bc0 / 待提交 | 重定向按原 method/body 重放、单 CookieJar、`shutdown()` 顺序、`m_flowEpoch`、Cookie 去抖 + `QSaveFile`、QR 退避、`nethelper.h` 前置声明 + `unique_ptr`、HAS_CDN 全删；netlib 自包含（自带 sm4/base64）、响应分类与重定向解析抽成 `core::ReplyKind` 纯函数并单测、`tests/net` 套件 44 用例；**已删 NetHelper**：拆出 `net::NetworkExecutor`（线程调度）、`net::NetworkStack`（组合根）、`net::ProtocolClient/EventClient`（域基类）、`net::QueryProtocolState`、`net::TempFileRegistry`，13 个域文件约 320 处 `owner.` 全部改为构造注入，UI 25 个文件改为窄依赖；**已完成** `NetEvents` 拆分：指标独立为 `NetMetrics`，单域事实事件回到各 `I*Service`，app 侧 `AppController` 翻译成幂等动作，通知投递抽成 `NotificationService`；**第四十一批**：契约上的 11 个 `*Requested` UI 命令改成事实信号、8 个 `QVariantMap` 载荷改成 core 值类型，门禁 `check_net_contract.py` 守着；**未做** 完整 `HttpResult`（仍 int 0/-1）、`IHttpTransport` 注入 |
 | 7 安全 | 部分 | b27285e / 178862a 后 | 更新链 HTTPS/sha256/暂存目录/`QCoreApplication::exit`、SMTP 强制 TLS、日志不再输出邮件会话原文、脱敏门禁重写 + 自测、Cookie 0600；新增 `app::SecretStore`（DPAPI 包裹 SM4，兼容旧格式）、取消"记住"即删密文；**未做** 更新包签名、非 Windows 的 Keychain/libsecret |
-| 8 构建与测试 | 部分 | b27285e / 77ffaa3 / a8f0c31 | `common.pri` 统一 `-Wall -Wextra` / `/W4`、release 关 `qDebug`、`tests/testcase.pri` 收敛 7 个测试工程（原 include 路径是坏的）、`check_headers.py` 新增；在 Qt 6.8.3+MinGW 13.1 下全量构建并跑通 8 套件 135 用例（debug 亦通过）、告警清零；netlib 自包含并由 `tests/net` 覆盖（9 套件 178 用例）；**未做** CI 固定 Qt/ASan 选项、`/WX`、MSVC 构建验证 |
-| 9 UI | 部分 | f0fa68e / b27285e / 待提交 | `TrainTableController` 视图所有权修复、`appdata.h` 删除、经停查询改走 `IQueryService::restartMidStationQuery`、25 个界面文件改窄依赖（`NetworkExecutor + NetMetrics + LogBus + 1~3 个 I*Service`）、排队闭包改为按值捕获接口指针；`NetEvents` 已删除，UI 命令改由 `AppController` 发幂等动作；**未做** `SelectionService`、`GrabState`、SettingDialog 拆分 |
+| 8 构建与测试 | 部分 | b27285e / 77ffaa3 / a8f0c31 / 待提交 | `common.pri` 统一 `-Wall -Wextra` / `/W4`、release 关 `qDebug`、`tests/testcase.pri` 收敛测试工程（原 include 路径是坏的）、`check_headers.py` 新增；netlib 自包含并由 `tests/net` 覆盖；**第四十二/四十三批**：测试套件扩到 **18 套 417 用例**（新增 `core/protocol`、`core/updateinstall`、`net/download`、`app/rollback`、`app/notify`），`core::classifyReply` 的行为断言从 net 套件搬进 core 套件；`scripts/build.sh` 统一「构建 + 测试 + 门禁」，CI 与发布流水线跑同一份门禁清单；**未做** CI 固定 Qt/ASan 选项、`/WX`、MSVC 构建验证 |
+| 9 UI | 部分 | f0fa68e / b27285e / 待提交 | `TrainTableController` 视图所有权修复、`appdata.h` 删除、经停查询改走 `IQueryService::restartMidStationQuery`、25 个界面文件改窄依赖（`NetworkExecutor + NetMetrics + LogBus + 1~3 个 I*Service`）、排队闭包改为按值捕获接口指针；`NetEvents` 已删除，UI 命令改由 `AppController` 发幂等动作；`SettingDialog` 已按页签拆成六个分区（第四十二批）；**未做** `SelectionService`、`GrabState` |
 | 10 文档 | 部分 | b27285e / 8050ad2 / 178862a 后 | `ARCHITECTURE.md` 的 HAS_CDN、NetHelper 定位、`finish()`、RequestParams 段落同步；新增 `.clang-format`/`.clang-tidy`、`networkAdapter.cpp` 改名；**未做** 指标自动生成、全量格式化 |
 
 ### 门禁现状
 
+门禁只有一份清单（`scripts/gates.txt`），本地 `scripts/build.sh`、CI
+（`scripts/run_gates.py`）与发布流水线跑的是同一份。当前 **14 项**：
+
 ```
-python scripts/check_layers.py      -> OK: 218 files respect the corelib <- netlib <- app layering
-python scripts/check_redaction.py   -> OK: no request/response payloads go through log sinks (109 files)
-python scripts/selftest_redaction.py-> OK: redaction gate self-test passed (15 cases)
-python scripts/check_headers.py     -> OK: 210 files respect core/domain/net header invariants
+check_layers.py         check_mirror.py          check_redaction.py
+check_headers.py        check_config_writes.py   check_session_scratch.py
+check_flow_strategy.py  check_ui_boundary.py     check_grab_mode.py
+check_selection_key.py  check_log_sinks.py       check_net_contract.py
+selftest_redaction.py   selftest_log_sinks.py
 ```
+
+逐项的实测输出以 `docs/PROJECT_STATUS.md` 与 `scripts/run_gates.py` 的运行结果为准
+（那份清单由 `python scripts/project_status.py --write` 生成，不再在本文里抄一份数字）。
 
 `check_layers.py` 第三十八批新增三条护栏：core 全树不得出现全局 `class Analysis` 与那批
 退役的自由函数名；core 里不得出现 `goto`；core 里的中文字面量只允许协议取值
 （席别名、"有/无"、"候补/预订/起售"）与调试日志字段名，其余一律视为界面措辞漏回算法层。
+
+`check_net_contract.py` 是第四十一批新增的：net 契约上的信号不得是 UI 动作动词
+或 `*Requested`，载荷不得是 `QVariantMap`。
 
 ### 本机验证记录（Qt 6.8.3 + MinGW 13.1）
 
@@ -190,10 +207,14 @@ smoke  : yuny.exe -platform offscreen 启动后持续运行 12s 未崩溃、无�
 一条命令跑完全部检查：
 
 ```bash
-scripts/build.sh              # release 构建 + 9 个测试套件 + 4 个静态门禁
+scripts/build.sh              # release 构建 + 全部测试套件 + 全部门禁
 CONFIG=debug scripts/build.sh # debug 构建（Q_ASSERT 生效）
 SKIP_BUILD=1 scripts/build.sh # 只跑门禁（几秒钟）
 ```
+
+测试套件数与门禁数以 `docs/PROJECT_STATUS.md` 为准（由
+`python scripts/project_status.py --write` 生成；用例数要真跑一遍才有意义，
+由 `scripts/build.sh` 的 `Totals:` 输出）。
 
 工具链路径默认取 `C:/Qt/6.8.3/mingw_64` 与 `C:/Qt/Tools/mingw1310_64`，
 可用 `QT_DIR` / `MINGW_DIR` 环境变量覆盖。脚本对"出现任何 warning"也会失败——
