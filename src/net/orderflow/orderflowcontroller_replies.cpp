@@ -429,21 +429,29 @@ OrderEvent OrderFlowController::processConfirmSingleForQueueReply(QNetworkReply 
 
 void OrderFlowController::queryOderWaitTimeReply(QNetworkReply *reply)
 {
+    applyEvent(processQueryOrderWaitTimeReply(reply));
+}
+
+OrderEvent OrderFlowController::processQueryOrderWaitTimeReply(QNetworkReply *reply)
+{
     if (!m_strategy.expect(OrderFlowWaitingQueue, "waitingQueue")) {
-        return;
+        return core::orderflow::OrderEvent::None;
     }
     QVariantMap varMap;
     const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
     if (!replyCheck.isOk()) {
         // 等待时间查询是只读步骤：瞬时错误退避重试，不把整轮下单判死。
-        (void)handleOrderCheck(replyCheck, flowkeys::kRetryWaitOrder, _("查询订单等待时间"));
-        return;
+        // 但失败判定必须交回状态机：丢掉返回值的话，"重试预算耗尽"这类终态
+        // 永远走不到，流程会一直停在 WaitingQueue（isBusy 恒真，计时器继续
+        // 每秒发请求，用户也没法再启动一轮）。
+        const auto decision = handleOrderCheck(replyCheck, flowkeys::kRetryWaitOrder, _("查询订单等待时间"));
+        return decision.value_or(core::orderflow::OrderEvent::Failed);
     }
     core::orderflow::OrderRoundState &state = round();
     state.waitOrderInfo = varMap[_("data")].toMap();
     bool queryOrderWaitTimeStatus = state.waitOrderInfo[_("queryOrderWaitTimeStatus")].toBool();
     if (!queryOrderWaitTimeStatus) {
-        return;
+        return core::orderflow::OrderEvent::None;
     }
 
     int waitTime = state.waitOrderInfo[_("waitTime")].toInt();
@@ -454,6 +462,8 @@ void OrderFlowController::queryOderWaitTimeReply(QNetworkReply *reply)
         int n = waitTime - d;
         state.nextRequestOrderStatusTime = n > 0 ? n : 1;
     }
+    // 这一步只更新等待时间，不推进状态。
+    return core::orderflow::OrderEvent::None;
 }
 
 void OrderFlowController::resultOrderForDcQueueReply(QNetworkReply *reply)

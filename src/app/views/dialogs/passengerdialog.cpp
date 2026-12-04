@@ -108,7 +108,7 @@ void PassengerDialog::syncSelection()
         return;
     }
     QStringList names;
-    const QStringList &slist = dListWidget->rightListContent();
+    const QStringList slist = dListWidget->rightListContent();
     for (const QString &item : slist) {
         names.append(item.split('(')[0]);
     }

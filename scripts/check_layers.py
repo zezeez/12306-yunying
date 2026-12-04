@@ -29,7 +29,7 @@ INCLUDE_RE = re.compile(r'^\s*#\s*include\s*[<"]([^">]+)[">]', re.MULTILINE)
 # 这样 QWidget、QtNetwork、QtGui 都会被抓到，而不是只防字面量 "QWidget"。
 QT_CORE_HEADERS = frozenset({
     "QAtomicInt", "QAtomicInteger", "QByteArray", "QChar", "QCoreApplication", "QDateTime",
-    "QDebug", "QDir", "QElapsedTimer", "QFile", "QFileInfo", "QHash",
+    "QCryptographicHash", "QDebug", "QDir", "QElapsedTimer", "QFile", "QFileInfo", "QHash",
     "QIODevice", "QJsonArray", "QJsonDocument", "QJsonObject", "QJsonValue",
     "QList", "QMap", "QMetaType", "QMutex", "QMutexLocker", "QMultiHash",
     "QObject", "QPair", "QPointer", "QRandomGenerator", "QReadLocker",

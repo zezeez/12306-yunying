@@ -107,6 +107,7 @@ private:
     void displayWaitTime();
     void queryOderWaitTime();
     void queryOderWaitTimeReply(QNetworkReply *reply);
+    core::orderflow::OrderEvent processQueryOrderWaitTimeReply(QNetworkReply *reply);
     void handleWaitTimeout();
     bool requestOrderResult();
     void resultOrderForDcQueueReply(QNetworkReply *reply);

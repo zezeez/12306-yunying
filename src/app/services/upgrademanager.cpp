@@ -1,10 +1,10 @@
 #include "app/services/upgrademanager.h"
 #include "core/domain/literals.h"
+#include "core/update/update_manifest.h"
 #include "version.h"
 #include "net/transport/networkexecutor.h"
 #include "net/contracts/isupportservice.h"
 #include "net/contracts/isupportservice.h"
-#include <QCryptographicHash>
 #include <QCoreApplication>
 #include <QDebug>
 #include <QDir>
@@ -156,19 +156,48 @@ void UpgradeManager::downloadFailed(const QUrl &url)
     QMessageBox::warning(nullptr, tr("更新失败"), tr("更新文件下载失败，请前往 <a href=%1>%2</a> 手动下载更新文件.").arg(url.url(), url.url()));
 }
 
-bool UpgradeManager::isTrustedUpdateUrl(const QUrl &url) const
+QStringList UpgradeManager::allowedDownloadHosts() const
 {
-    if (!url.isValid() || url.host().isEmpty()) {
-        return false;
-    }
-    const QString scheme = url.scheme().toLower();
-    if (scheme == _("https")) {
-        return true;
-    }
-    // 更新服务本身还没上 HTTPS，这里只放行写死的那台主机；
-    // 其余明文地址一律拒绝，避免更新包被中间人替换。
-    return scheme == QLatin1String("http") && url.host() == QLatin1String(CHECKUPDATEHOST);
+    return QString::fromLatin1(UPDATE_DOWNLOAD_HOSTS).split(QLatin1Char(','), Qt::SkipEmptyParts);
 }
+
+QStringList UpgradeManager::insecureDownloadHosts() const
+{
+    return QString::fromLatin1(UPDATE_INSECURE_HOSTS).split(QLatin1Char(','), Qt::SkipEmptyParts);
+}
+
+bool UpgradeManager::manifestAcceptable(const QString &downloadUrl, const QString &sha256) const
+{
+    return core::update::checkUpdateManifest(downloadUrl, sha256, allowedDownloadHosts(),
+                                              insecureDownloadHosts())
+        == core::update::ManifestVerdict::Ok;
+}
+
+namespace {
+
+// 判定结果的中文措辞属于界面层：core 只给结论。
+QString verdictText(core::update::ManifestVerdict verdict)
+{
+    switch (verdict) {
+    case core::update::ManifestVerdict::Ok:
+        return UpgradeManager::tr("校验通过");
+    case core::update::ManifestVerdict::EmptyUrl:
+        return UpgradeManager::tr("更新清单没有下载地址");
+    case core::update::ManifestVerdict::MalformedUrl:
+        return UpgradeManager::tr("更新地址不合法");
+    case core::update::ManifestVerdict::UntrustedHost:
+        return UpgradeManager::tr("更新地址的主机不在允许名单内");
+    case core::update::ManifestVerdict::InsecureTransport:
+        return UpgradeManager::tr("更新地址没有使用加密传输");
+    case core::update::ManifestVerdict::MissingDigest:
+        return UpgradeManager::tr("更新清单没有提供校验值");
+    case core::update::ManifestVerdict::MalformedDigest:
+        return UpgradeManager::tr("更新清单的校验值格式不合法");
+    }
+    return UpgradeManager::tr("未知原因");
+}
+
+} // namespace
 
 void UpgradeManager::downloadFinished(const QUrl &url, const QByteArray &fileContent)
 {
@@ -176,30 +205,23 @@ void UpgradeManager::downloadFinished(const QUrl &url, const QByteArray &fileCon
         QMessageBox::warning(nullptr, tr("更新失败"), tr("更新包内容为空，已取消安装。"));
         return;
     }
-    if (!isTrustedUpdateUrl(url)) {
-        qWarning() << "refuse update from untrusted url:" << url.url();
+
+    // 清单与包在这里一起判：地址必须在名单内、传输必须受控、摘要必须存在。
+    // 清单走的是未加密的通道，缺摘要就等于没校验——那种情况以前是"警告后放行"，
+    // 现在一律拒绝安装。
+    const core::update::ManifestVerdict verdict = core::update::checkUpdateManifest(
+        url.url(), expectedSha256, allowedDownloadHosts(), insecureDownloadHosts());
+    if (verdict != core::update::ManifestVerdict::Ok) {
+        qWarning() << "refuse update package:" << url.url()
+                   << "verdict" << static_cast<int>(verdict);
         QMessageBox::warning(nullptr, tr("更新失败"),
-                             tr("更新地址不受信任，已拒绝安装：%1").arg(url.url()));
+                             tr("更新包未通过校验，已拒绝安装（%1）。").arg(verdictText(verdict)));
         return;
     }
-
-    const QByteArray digest =
-        QCryptographicHash::hash(fileContent, QCryptographicHash::Sha256).toHex();
-    if (!expectedSha256.isEmpty()) {
-        if (digest.compare(expectedSha256.toLatin1(), Qt::CaseInsensitive) != 0) {
-            qWarning() << "update package sha256 mismatch, expected" << expectedSha256
-                       << "actual" << digest;
-            QMessageBox::warning(nullptr, tr("更新失败"),
-                                 tr("更新包校验失败（SHA-256 不匹配），已拒绝安装。"));
-            return;
-        }
-    } else if (url.scheme().compare(_("https"), Qt::CaseInsensitive) == 0) {
-        // 缺少校验值但走的是 HTTPS：放行并留痕，等升级服务补上 sha256 字段。
-        qWarning() << "update package has no sha256 field; accepted over https only";
-    } else {
-        qWarning() << "refuse plain-http update package without sha256";
+    if (!core::update::digestMatches(expectedSha256, fileContent)) {
+        qWarning() << "update package sha256 mismatch, expected" << expectedSha256;
         QMessageBox::warning(nullptr, tr("更新失败"),
-                             tr("更新包缺少校验值且不是 HTTPS，已拒绝安装。"));
+                             tr("更新包校验失败（SHA-256 不匹配），已拒绝安装。"));
         return;
     }
 

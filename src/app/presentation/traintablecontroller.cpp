@@ -156,10 +156,9 @@ void TrainTableController::present(const core::TicketQueryResult &queryResult)
     if (trainNoDialog != nullptr) {
         for (const core::TrainRow &row : result.rows) {
             if (row.listable) {
-                trainNoDialog->addTrain(
-                    core::trainLabelWithTime(row.trainCode, row.fromStationName, row.toStationName,
-                                             row.startTime, row.arriveTime, row.duration),
-                    row.trainNo);
+                // 键与展示文本都由 core 生成：下拉列表里的车次与算法看到的
+                // 车次是同一个标识，不会再出现"勾了但算法看不见"。
+                trainNoDialog->addTrain(row.choice());
             }
         }
         trainNoDialog->addTrainFinish();

@@ -193,6 +193,21 @@ TrainRow rowFromTrain(const core::TrainRowFields &trainInfo, const core::Station
 
 } // namespace
 
+// 表格行转"可选车次"：键与展示文本都在 core 生成，
+// 界面拿到的两个串必然同源，不会再出现键与展示文本各拼各的。
+TrainChoice TrainRow::choice() const
+{
+    TrainChoice choice;
+    choice.code = trainCode;
+    choice.from = fromStationName;
+    choice.to = toStationName;
+    choice.startTime = startTime;
+    choice.arriveTime = arriveTime;
+    choice.duration = duration;
+    choice.trainNo = trainNo;
+    return choice;
+}
+
 TrainRowResult TrainRowBuilder::build(const QVector<QStringList> &trains,
                                       const core::StationCodeMap &stationMap,
                                       const TrainRowRequest &request)

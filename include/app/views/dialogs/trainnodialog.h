@@ -8,6 +8,7 @@
 #include <QSet>
 #include <QMap>
 #include "app/views/widgets/doublelistwidget.h"
+#include "core/domain/train_description.h"
 
 class SelectionModel;
 class ConfigData;
@@ -20,11 +21,15 @@ public:
     ~TrainNoDialog();
     void setUp();
     void updateSelectedTips(int leftCount, int rightCount);
-    bool hasTrain(const QString &trainInfo);
-    void addTrain(const QString &trainInfo, const QString &trainNo);
+    // 判断依据是选择键（core::trainLabel），不是展示文本：
+    // 展示文本带时刻，会变；键不会。
+    bool hasTrain(const QString &trainLabel) const;
+    // 加入"未选中车次"列表：键与展示文本都由 core 生成，对话框不拼串。
+    void addTrain(const core::TrainChoice &choice);
     void addTrainFinish();
-    void addSelectedTrain(const QString &trainInfo);
-    void removeSelectedTrain(const QString &trainInfo);
+    // 按键在两侧之间移动条目。
+    void addSelectedTrain(const QString &trainLabel);
+    void removeSelectedTrain(const QString &trainLabel);
     void addSelectedTrainAll();
     void clearSelectedTrain();
     void clearUnSelectedTrain();
@@ -42,7 +47,9 @@ signals:
     void selectedTipsChanged(const QString &tips);
 
 public:
+    // 已知车次的"选择键"集合（core::trainLabel）。
     QSet<QString> trainSet;
+    // 车次号 → 12306 内部车次编号（请求参数用）。
     QMap<QString, QString> trainNoMap;
     DoubleListWidget *dListWidget;
 

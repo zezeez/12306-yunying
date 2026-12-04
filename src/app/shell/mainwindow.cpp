@@ -155,9 +155,9 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     m_presenter->setContextBuilder([this]() { return buildSelectionContext(); });
     m_presenter->setTrainAutoAddFilter([this](const QString &startTime) { return m_table->canAddNewTrain(startTime); });
     // 控件读写留在 SelectionPanel：presenter 只拿到这四个窄回调。
-    m_presenter->setTrainExistsChecker([this](const QString &desc) { return m_selection->hasTrain(desc); });
-    m_presenter->setTrainAutoAdder([this](const QString &desc, const QString &no, const QString &label) {
-        m_selection->autoAddTrain(desc, no, label);
+    m_presenter->setTrainExistsChecker([this](const QString &label) { return m_selection->hasTrain(label); });
+    m_presenter->setTrainAutoAdder([this](const core::TrainChoice &choice) {
+        m_selection->autoAddTrain(choice);
     });
     m_presenter->setSeatChoiceReader([this](QChar seatType) { return m_selection->seatChoice(seatType); });
     m_presenter->setTrainNoMapReader([this]() { return m_selection->trainNoMap(); });

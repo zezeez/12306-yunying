@@ -143,21 +143,16 @@ void CandidateFlowController::addSeatType(QChar code)
 
 void CandidateFlowController::entry(const struct CandidateDateInfo &dInfo)
 {
-    // 入口白名单交给状态机自己：转移表里有 Begin 或 Resume 出边的状态才允许进入。
-    // 表增删边时这里自动跟随，不再有一份手工维护的状态列表（WaitingDiffDate
-    // 只有 Begin、四个入口态两条边都有，用「或」正好覆盖）。
-    if (!m_flow.canBegin() && !m_flow.canResume()) {
+    // 事件由状态机的可用边决定：WaitingDiffDate 只有 Begin 边，
+    // 按"有没有改签日期数据"反推事件会永远选 Resume，被状态机拒掉，
+    // 流程就永久停在那里。状态白名单也不用手写，转移表自己说了算。
+    const bool hasDiffDate = !m_context.candidateInfo.diffDateTrain.isEmpty();
+    const core::orderflow::CandidateEvent event = m_flow.entryEvent(hasDiffDate);
+    if (event == core::orderflow::CandidateEvent::None) {
         return;
     }
 
-    // 只推进候补代次：上一轮排队查询的迟到回包不能推进本轮；订单代次不动，
-    // 在途订单的轮询回包照常受理。这才是两条流程各自一个 generation 的模型。
-    m_strategy.beginEpoch();
-    // 每次进入候补流程都从干净的上下文开始，避免上一轮的 reserve_no 残留。
-    // 注意 clear() 不动 candidateInfo：跨日期车次是跨多次 candidateEntry 累积的。
-    m_context.clear();
-
-    if (m_context.candidateInfo.diffDateTrain.isEmpty()) {
+    if (event == core::orderflow::CandidateEvent::Begin) {
         // 只要有一趟车有席别就能候补；第一趟没票不代表整条日期没戏。
         const bool anySeatType = std::any_of(dInfo.train.begin(), dInfo.train.end(),
                                              [](const CandidateTrainInfo &train) {
@@ -166,9 +161,8 @@ void CandidateFlowController::entry(const struct CandidateDateInfo &dInfo)
         if (!anySeatType) {
             return;
         }
-        m_context.setValue(flowkeys::kCandidateDate, QVariant::fromValue(dInfo));
-        applyEvent(core::orderflow::CandidateEvent::Begin);
     } else {
+        // Resume：把本轮车次并进跨日期累积；别的日期还没更新就不能确认。
         for (auto &d : m_context.candidateInfo.diffDateTrain) {
             if (d.date == dInfo.date) {
                 d = dInfo;
@@ -178,8 +172,21 @@ void CandidateFlowController::entry(const struct CandidateDateInfo &dInfo)
                 }
             }
         }
-        applyEvent(core::orderflow::CandidateEvent::Resume);
     }
+
+    // 换代次与清上下文放在真正开一轮之前：推不动就不动现场，
+    // 免得把上一轮在途的回包作废掉。
+    // 只推进候补代次：上一轮排队查询的迟到回包不能推进本轮；订单代次不动，
+    // 在途订单的轮询回包照常受理。这才是两条流程各自一个 generation 的模型。
+    m_strategy.beginEpoch();
+    // 每次进入候补流程都从干净的上下文开始，避免上一轮的 reserve_no 残留。
+    // 注意 clear() 不动 candidateInfo：跨日期车次是跨多次 candidateEntry 累积的。
+    m_context.clear();
+
+    if (event == core::orderflow::CandidateEvent::Begin) {
+        m_context.setValue(flowkeys::kCandidateDate, QVariant::fromValue(dInfo));
+    }
+    applyEvent(event);
 }
 
 void CandidateFlowController::cancel()

@@ -6,6 +6,7 @@
 #include <QVector>
 
 #include "core/domain/price_bucket.h"
+#include "core/domain/train_description.h"
 #include "core/domain/train_type_filter.h"
 #include "core/protocol/stationcodemap.h"
 
@@ -56,6 +57,10 @@ struct TrainRow {
     bool donggan = false;     // 动感号
     bool listable = false;    // 是否加入"已选车次"下拉列表
     QVector<TrainSeatCell> seats;
+
+    // 转成"可选车次"值对象：选择键与展示文本都由 core 统一生成，
+    // 界面不再自己拼车次串，也不再从展示文本反解析键位。
+    TrainChoice choice() const;
 };
 
 // 一次查票的请求：既要哪些车次，也要哪些附加事实。

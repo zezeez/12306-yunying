@@ -11,7 +11,7 @@ private slots:
     void shortLabelHasClosingBracket();
     void longLabelAppendsTimes();
     void missingStationFallsBackToTrainCode();
-    void matchPrefixFitsTimedLabel();
+    void choiceEmbedsSelectionKeyInDisplayText();
     void parseStationDirectorySplitsRecords();
 };
 
@@ -39,20 +39,26 @@ void TrainDescriptionTest::missingStationFallsBackToTrainCode()
              QStringLiteral("G1"));
 }
 
-// 预订按钮点下去没反应：短标签拿去和长标签做前缀匹配，卡在 ')' 上永远匹配不到。
-void TrainDescriptionTest::matchPrefixFitsTimedLabel()
+// 展示文本必须以选择键的公共部分开头。
+// 界面按"键"定位车次（不再从展示文本反解析），这个不变量保证
+// 用户勾选的车次与选车算法看到的是同一趟车：以前界面把展示文本按空格切开
+// 拼键，右括号被吃掉，两个键永远不相等。
+void TrainDescriptionTest::choiceEmbedsSelectionKeyInDisplayText()
 {
-    const QString shortLabel = core::trainLabel(QStringLiteral("G1"),
-                                                QStringLiteral("北京南"),
-                                                QStringLiteral("上海虹桥"));
-    const QString timedLabel = core::trainLabelWithTime(QStringLiteral("G1"),
-                                                        QStringLiteral("北京南"),
-                                                        QStringLiteral("上海虹桥"),
-                                                        QStringLiteral("08:00"),
-                                                        QStringLiteral("12:30"),
-                                                        QStringLiteral("04:30"));
-    QVERIFY(!timedLabel.startsWith(shortLabel + QLatin1Char(' ')));   // 缺陷形态
-    QVERIFY(timedLabel.startsWith(core::trainLabelMatchPrefix(shortLabel)));
+    core::TrainChoice choice;
+    choice.code = QStringLiteral("G1");
+    choice.from = QStringLiteral("北京南");
+    choice.to = QStringLiteral("上海虹桥");
+    choice.startTime = QStringLiteral("08:00");
+    choice.arriveTime = QStringLiteral("12:30");
+    choice.duration = QStringLiteral("04:30");
+
+    QCOMPARE(choice.label(), QStringLiteral("G1 (北京南 上海虹桥)"));
+    QCOMPARE(choice.displayLabel(), QStringLiteral("G1 (北京南 上海虹桥 08:00-12:30 04:30)"));
+    QCOMPARE(core::trainLabelBody(choice.code, choice.from, choice.to),
+             QStringLiteral("G1 (北京南 上海虹桥"));
+    QVERIFY(choice.displayLabel().startsWith(core::trainLabelBody(choice.code, choice.from, choice.to)
+                                             + QLatin1Char(' ')));
 }
 
 // 车站目录解析从 UI widget 搬进 core：字段顺序、告警条件与空表都要能回归。

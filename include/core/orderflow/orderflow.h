@@ -107,6 +107,14 @@ public:
 
     // 候补的 Begin/Resume 两条入口分别查询，避免调用方再写一份状态白名单。
     bool canResume() const;
+
+    // 入口该派哪个事件：由状态机的可用边决定，不由数据残留反推。
+    //
+    // WaitingDiffDate 只有 Begin 边。以前入口按"有没有改签日期数据"选事件，
+    // 在这个状态里数据必然非空，于是永远选 Resume，被状态机拒掉，
+    // 流程就永久停在 WaitingDiffDate。hasDiffDate 只在两条边都可用时
+    // 用来挑更合适的那条（已有改签日期就直接确认）。
+    CandidateEvent entryEvent(bool hasDiffDate) const;
 };
 
 } // namespace core::orderflow

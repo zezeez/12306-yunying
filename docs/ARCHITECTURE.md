@@ -365,8 +365,11 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
 
 ## 7. 已知债务
 
-- 更新链路仍未修：`include/version.h` 用明文 HTTP + 硬编码地址，`src/services/upgrademanager.cpp`
-  下载压缩包后不做签名校验直接解压执行（用户已确认暂缓）。
+- 更新链的信任根仍未闭合：`include/version.h` 的清单地址是明文 HTTP + 硬编码主机，
+  在途攻击者可以同时替换下载地址与摘要。客户端能守的部分已经补齐：下载主机白名单、
+  强制 https（更新服务主机除外）、摘要必须存在且匹配、"无摘要也放行"的分支已删除、
+  版本回滚保护。剩下的是"清单本身不可信"这一层，需要服务端提供 HTTPS 与清单签名
+  （客户端已具备强制摘要与主机白名单，签名校验待服务端配合后接入）。
 - 登录密码用 SM4/ECB 与 `SM4_KEY_SECRET`（`core/protocol/sm4key.h`）加密后存本地。该密钥是
   12306 登录协议内置的公开
   密钥（前端 js 里同样明文），因此本地存储只是混淆，等价于明文；改成安全存储需要迁移
@@ -1642,3 +1645,41 @@ Flow 渲染边界（审查第 13 条）：
   确认后迁移、停止不再询问、意图信号内容"，进程里没有 `QWidget`。
   `check_layers.py` 相应允许 tests 依赖 flow/state，但仍禁止 `app/views/` 与 shell。
 - 验证：10 套件 267 用例、10 项静态门禁全通过，全量构建零告警。
+
+审查报告 High 五条（状态所有权与信任边界）：
+
+- **车次选择键统一**（H1）：`core::TrainChoice`（`include/core/domain/train_description.h`）
+  从结构化字段（车次号/起讫站/时刻）生成选择键 `label()` 与展示文本 `displayLabel()`，
+  两者同源。界面不再从展示文本反解析键位——以前 `TrainNoDialog::syncSelection()`
+  把展示文本按空格切开拼键，右括号被吃掉，拼出的 "G1 (北京南 上海虹桥" 与算法用的
+  "G1 (北京南 上海虹桥)" 永远不相等，用户勾选的车次对选车算法完全不可见。
+  `trainLabelMatchPrefix()` 这个反解析补丁函数已删除；新增 `trainLabelBody()`
+  明确"键与展示文本的公共部分"。
+- **列表只有一份状态**（H4）：`DoubleListWidget` 删掉 `leftListString` /
+  `rightListString` 两份影子 `QStringList`，`leftListContent()` / `rightListContent()`
+  直接来自控件里的条目。条目用 `Qt::UserRole` 携带键（`DoubleListWidget::KeyRole`），
+  新增 `moveLeftItemToRightByKey()` / `moveRightItemToLeftByKey()` / `rightListKeys()`，
+  移动与读取都按键走，不再靠展示文本匹配。
+- **等待队列的失败判定回到状态机**（H2）：`queryOderWaitTimeReply()` 原来直接丢掉
+  `handleOrderCheck()` 的返回值，"重试预算耗尽"这类终态永远走不到，流程会一直停在
+  `OrderFlowWaitingQueue`（`isBusy()` 恒真，计时器继续每秒发请求）。现在拆成
+  `processQueryOrderWaitTimeReply()` → `applyEvent()`，与其余回包同一形状。
+- **候补入口按可用边选事件**（H3）：`CandidateFlow::entryEvent(hasDiffDate)` 由状态机的
+  转移表决定派 `Begin` 还是 `Resume`。`CandidateFlowWaitingDiffDate` 只有 `Begin` 边，
+  以前入口按"有没有改签日期数据"反推事件，在该状态里数据必然非空，于是永远选 `Resume`
+  被状态机拒掉，跨日期候补永久停滞。换代次与清上下文的副作用也推迟到确认要开一轮之后。
+- **更新链硬化**（H5）：新增 `core::update`（`include/core/update/update_manifest.h`）：
+  下载地址必须在允许名单内（`UPDATE_DOWNLOAD_HOSTS`）、除名单内明文主机外必须 https、
+  摘要必须存在且是 64 位十六进制——"无摘要也放行"的分支删除。另加版本回滚保护
+  （被重放的旧清单不装）。`UpdateFlow` 在提示用户之前先问 `IUpgradeController`
+  清单能不能用，过不了就不提示也不下载。
+  **剩余缺口**：清单本身仍走明文 HTTP（`CHECKUPDATEURL`），在途攻击者仍能同时替换
+  地址与摘要。要闭合需要服务端提供 HTTPS 与清单签名（客户端已具备强制摘要与主机
+  白名单，签名校验待服务端配合后接入）。
+- **防回流**：新增 `scripts/check_selection_key.py`（车次键不得从展示文本反解析、
+  影子表不得复活、对话框必须按键读列表）；`check_flow_strategy.py` 增加"失败判定必须
+  被接住"一条（`handle*Check` 的返回值不得丢弃）；`check_layers.py` 的 QtCore 白名单
+  补 `QCryptographicHash`。
+- **验证边界**：全量构建零警告，11 套件 281 用例与 11 项静态门禁全通过
+  （新增 `tst_update_manifest` 11 用例；`tst_orderflow` 42、`tst_train_description` 7、
+  `tst_flows` 9）。

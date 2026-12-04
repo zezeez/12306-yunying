@@ -2,6 +2,25 @@
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 
+namespace {
+
+// 按键找条目：没有键的条目永远不匹配（空键不是有效标识）。
+QListWidgetItem *findItemByKey(QListWidget *list, const QString &key)
+{
+    if (key.isEmpty()) {
+        return nullptr;
+    }
+    for (int row = 0; row < list->count(); ++row) {
+        QListWidgetItem *item = list->item(row);
+        if (item->data(DoubleListWidget::KeyRole).toString() == key) {
+            return item;
+        }
+    }
+    return nullptr;
+}
+
+} // namespace
+
 DoubleListWidget::DoubleListWidget(QWidget *widget): QWidget(widget)
 {
     QFont font;
@@ -34,10 +53,12 @@ DoubleListWidget::DoubleListWidget(QWidget *widget): QWidget(widget)
     upButton = new QPushButton;
     upButton->setIcon(QIcon(QStringLiteral(":/icon/images/arrow_up.png")));
     connect(upButton, &QPushButton::clicked, this, &DoubleListWidget::moveRightItemUp);
+    upButton->setEnabled(false);
     vLayout2->addWidget(upButton);
     downButton = new QPushButton;
     downButton->setIcon(QIcon(QStringLiteral(":/icon/images/arrow_down.png")));
     connect(downButton, &QPushButton::clicked, this, &DoubleListWidget::moveRightItemDown);
+    downButton->setEnabled(false);
     vLayout2->addWidget(downButton);
     vLayout2->addStretch();
 
@@ -85,6 +106,7 @@ void DoubleListWidget::addLeftItem(const QString &text, enum Qt::MatchFlag flag)
     if (itemList.isEmpty()) {
         item = new QListWidgetItem;
     } else {
+        // 右侧已有同名项：把它搬回左侧，不留第二份。
         item = rightListWidget->takeItem(rightListWidget->row(itemList[0]));
     }
     item->setText(text);
@@ -104,7 +126,6 @@ void DoubleListWidget::addLeftItem(QListWidgetItem *item)
 {
     leftListWidget->addItem(item);
     leftListWidget->setCurrentItem(item);
-    leftListString.append(item->text());
     updateMoveEnable();
     emit listCountChanged(leftListWidget->count(), rightListWidget->count());
 }
@@ -112,7 +133,6 @@ void DoubleListWidget::addLeftItem(QListWidgetItem *item)
 void DoubleListWidget::delLeftItem(QListWidgetItem *item)
 {
     leftListWidget->takeItem(leftListWidget->row(item));
-    leftListString.removeOne(item->text());
     delete item;
     updateMoveEnable();
     emit listCountChanged(leftListWidget->count(), rightListWidget->count());
@@ -144,7 +164,6 @@ void DoubleListWidget::addRightItem(QListWidgetItem *item)
 {
     rightListWidget->addItem(item);
     rightListWidget->setCurrentItem(item);
-    rightListString.append(item->text());
     updateMoveEnable();
     emit listCountChanged(leftListWidget->count(), rightListWidget->count());
 }
@@ -152,7 +171,6 @@ void DoubleListWidget::addRightItem(QListWidgetItem *item)
 void DoubleListWidget::delRightItem(QListWidgetItem *item)
 {
     rightListWidget->takeItem(rightListWidget->row(item));
-    rightListString.removeOne(item->text());
     delete item;
     updateMoveEnable();
     emit listCountChanged(leftListWidget->count(), rightListWidget->count());
@@ -174,52 +192,78 @@ const QList<QListWidgetItem *>DoubleListWidget::findRightItem(const QString &tex
 
 bool DoubleListWidget::moveLeftItemToRight(const QString &text, enum Qt::MatchFlag flag)
 {
-    QListWidgetItem *item;
     QList<QListWidgetItem *> itemList = leftListWidget->findItems(text, flag);
-    if (!itemList.isEmpty()) {
-        item = leftListWidget->takeItem(leftListWidget->row(itemList[0]));
-        rightListWidget->addItem(item);
-        leftListString.removeOne(item->text());
-        rightListString.append(item->text());
-        updateMoveEnable();
-        emit listCountChanged(leftListWidget->count(), rightListWidget->count());
-        return true;
+    if (itemList.isEmpty()) {
+        // 没找到不算错误：调用方还要再用别的匹配串试一次。
+        return false;
     }
-
-    // 没找到不算错误：调用方还要再用别的匹配串试一次。
-    return false;
+    QListWidgetItem *item = leftListWidget->takeItem(leftListWidget->row(itemList[0]));
+    rightListWidget->addItem(item);
+    updateMoveEnable();
+    emit listCountChanged(leftListWidget->count(), rightListWidget->count());
+    return true;
 }
 
 bool DoubleListWidget::moveRightItemToLeft(const QString &text, enum Qt::MatchFlag flag)
 {
-    QListWidgetItem *item;
     QList<QListWidgetItem *> itemList = rightListWidget->findItems(text, flag);
-    if (!itemList.isEmpty()) {
-        item = rightListWidget->takeItem(rightListWidget->row(itemList[0]));
-        leftListWidget->addItem(item);
-        rightListString.removeOne(item->text());
-        leftListString.append(item->text());
-        updateMoveEnable();
-        emit listCountChanged(leftListWidget->count(), rightListWidget->count());
-        return true;
+    if (itemList.isEmpty()) {
+        return false;
     }
+    QListWidgetItem *item = rightListWidget->takeItem(rightListWidget->row(itemList[0]));
+    leftListWidget->addItem(item);
+    updateMoveEnable();
+    emit listCountChanged(leftListWidget->count(), rightListWidget->count());
+    return true;
+}
 
-    return false;
+bool DoubleListWidget::moveLeftItemToRightByKey(const QString &key)
+{
+    QListWidgetItem *item = findItemByKey(leftListWidget, key);
+    if (item == nullptr) {
+        return false;
+    }
+    leftListWidget->takeItem(leftListWidget->row(item));
+    if (findItemByKey(rightListWidget, key) != nullptr) {
+        // 右侧已经有同一项：丢弃重复项，界面上不留两条一样的车次。
+        delete item;
+    } else {
+        rightListWidget->addItem(item);
+        rightListWidget->setCurrentItem(item);
+    }
+    updateMoveEnable();
+    emit listCountChanged(leftListWidget->count(), rightListWidget->count());
+    return true;
+}
+
+bool DoubleListWidget::moveRightItemToLeftByKey(const QString &key)
+{
+    QListWidgetItem *item = findItemByKey(rightListWidget, key);
+    if (item == nullptr) {
+        return false;
+    }
+    rightListWidget->takeItem(rightListWidget->row(item));
+    if (findItemByKey(leftListWidget, key) != nullptr) {
+        delete item;
+    } else {
+        leftListWidget->addItem(item);
+        leftListWidget->setCurrentItem(item);
+    }
+    updateMoveEnable();
+    emit listCountChanged(leftListWidget->count(), rightListWidget->count());
+    return true;
 }
 
 void DoubleListWidget::moveCurrentLeftItemToRight()
 {
-    QListWidgetItem *item;
     QListWidgetItem *leftItem = leftListWidget->currentItem();
 
     if (leftItem) {
-        QList<QListWidgetItem *> itemList = rightListWidget->findItems(leftItem->text(), Qt::MatchExactly);
-        item = leftListWidget->takeItem(leftListWidget->currentRow());
-        leftListString.removeOne(item->text());
+        QListWidgetItem *item = leftListWidget->takeItem(leftListWidget->currentRow());
+        QList<QListWidgetItem *> itemList = rightListWidget->findItems(item->text(), Qt::MatchExactly);
         if (itemList.isEmpty()) {
             rightListWidget->addItem(item);
             rightListWidget->setCurrentItem(item);
-            rightListString.append(item->text());
         } else {
             delete item;
         }
@@ -234,11 +278,15 @@ void DoubleListWidget::moveCurrentLeftItemToRightAll()
 
     if (leftListWidget->count()) {
         leftListWidget->setCurrentRow(leftListWidget->count() - 1);
-        leftListString.clear();
         while (leftListWidget->count()) {
             item = leftListWidget->takeItem(leftListWidget->currentRow());
+            const QString key = item->data(KeyRole).toString();
+            if (!key.isEmpty() && findItemByKey(rightListWidget, key) != nullptr) {
+                // 右侧已经有同一项：丢掉重复项，别让界面上出现两条一样的车次。
+                delete item;
+                continue;
+            }
             rightListWidget->addItem(item);
-            rightListString.append(item->text());
         }
         rightListWidget->setCurrentRow(0);
         updateMoveEnable();
@@ -248,17 +296,14 @@ void DoubleListWidget::moveCurrentLeftItemToRightAll()
 
 void DoubleListWidget::moveCurrentRightItemToLeft()
 {
-    QListWidgetItem *item;
     QListWidgetItem *rightItem = rightListWidget->currentItem();
 
     if (rightItem) {
-        QList<QListWidgetItem *> itemList = leftListWidget->findItems(rightItem->text(), Qt::MatchExactly);
-        item = rightListWidget->takeItem(rightListWidget->currentRow());
-        rightListString.removeOne(item->text());
+        QListWidgetItem *item = rightListWidget->takeItem(rightListWidget->currentRow());
+        QList<QListWidgetItem *> itemList = leftListWidget->findItems(item->text(), Qt::MatchExactly);
         if (itemList.isEmpty()) {
             leftListWidget->addItem(item);
             leftListWidget->setCurrentItem(item);
-            leftListString.append(item->text());
         } else {
             delete item;
         }
@@ -273,11 +318,14 @@ void DoubleListWidget::moveCurrentRightItemToLeftAll()
 
     if (rightListWidget->count()) {
         rightListWidget->setCurrentRow(rightListWidget->count() - 1);
-        rightListString.clear();
         while (rightListWidget->count()) {
             item = rightListWidget->takeItem(rightListWidget->currentRow());
+            const QString key = item->data(KeyRole).toString();
+            if (!key.isEmpty() && findItemByKey(leftListWidget, key) != nullptr) {
+                delete item;
+                continue;
+            }
             leftListWidget->addItem(item);
-            leftListString.append(item->text());
         }
         leftListWidget->setCurrentRow(0);
         updateMoveEnable();
@@ -294,8 +342,6 @@ void DoubleListWidget::moveRightItemUp()
             rightListWidget->takeItem(row);
             rightListWidget->insertItem(row - 1, item);
             rightListWidget->setCurrentItem(item);
-            rightListString.removeOne(item->text());
-            rightListString.insert(row - 1, item->text());
         }
     }
 }
@@ -309,8 +355,6 @@ void DoubleListWidget::moveRightItemDown()
             rightListWidget->takeItem(row);
             rightListWidget->insertItem(row + 1, item);
             rightListWidget->setCurrentItem(item);
-            rightListString.removeOne(item->text());
-            rightListString.insert(row + 1, item->text());
         }
     }
 }
@@ -323,7 +367,6 @@ void DoubleListWidget::clearLeftList()
             QListWidgetItem *item = leftListWidget->takeItem(leftListWidget->currentRow());
             delete item;
         }
-        leftListString.clear();
         updateMoveEnable();
         emit listCountChanged(0, rightListWidget->count());
     }
@@ -337,7 +380,6 @@ void DoubleListWidget::clearRightList()
             QListWidgetItem *item = rightListWidget->takeItem(rightListWidget->currentRow());
             delete item;
         }
-        rightListString.clear();
         updateMoveEnable();
         emit listCountChanged(leftListWidget->count(), 0);
     }
@@ -461,14 +503,46 @@ void DoubleListWidget::setListMaximumHeight(int height)
     rightListWidget->setMaximumHeight(height);
 }
 
-const QStringList &DoubleListWidget::leftListContent() const
+QStringList DoubleListWidget::leftListContent() const
 {
-    return leftListString;
+    QStringList content;
+    for (int row = 0; row < leftListWidget->count(); ++row) {
+        content.append(leftListWidget->item(row)->text());
+    }
+    return content;
 }
 
-const QStringList &DoubleListWidget::rightListContent() const
+QStringList DoubleListWidget::rightListContent() const
 {
-    return rightListString;
+    QStringList content;
+    for (int row = 0; row < rightListWidget->count(); ++row) {
+        content.append(rightListWidget->item(row)->text());
+    }
+    return content;
+}
+
+QStringList DoubleListWidget::leftListKeys() const
+{
+    QStringList keys;
+    for (int row = 0; row < leftListWidget->count(); ++row) {
+        const QString key = leftListWidget->item(row)->data(KeyRole).toString();
+        if (!key.isEmpty()) {
+            keys.append(key);
+        }
+    }
+    return keys;
+}
+
+QStringList DoubleListWidget::rightListKeys() const
+{
+    QStringList keys;
+    for (int row = 0; row < rightListWidget->count(); ++row) {
+        const QString key = rightListWidget->item(row)->data(KeyRole).toString();
+        if (!key.isEmpty()) {
+            keys.append(key);
+        }
+    }
+    return keys;
 }
 
 void DoubleListWidget::updateMoveEnable()

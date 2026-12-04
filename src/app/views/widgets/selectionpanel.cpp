@@ -120,19 +120,18 @@ SeatDialog *SelectionPanel::seatDialog() const
     return m_seatDialog;
 }
 
-bool SelectionPanel::hasTrain(const QString &trainDesc) const
+bool SelectionPanel::hasTrain(const QString &trainLabel) const
 {
-    return m_trainNoDialog != nullptr && m_trainNoDialog->hasTrain(trainDesc);
+    return m_trainNoDialog != nullptr && m_trainNoDialog->hasTrain(trainLabel);
 }
 
-void SelectionPanel::autoAddTrain(const QString &trainDesc, const QString &trainNo,
-                                  const QString &selectedLabel)
+void SelectionPanel::autoAddTrain(const core::TrainChoice &choice)
 {
     if (m_trainNoDialog == nullptr) {
         return;
     }
-    m_trainNoDialog->addTrain(trainDesc, trainNo);
-    m_trainNoDialog->addSelectedTrain(selectedLabel);
+    m_trainNoDialog->addTrain(choice);
+    m_trainNoDialog->addSelectedTrain(choice.label());
 }
 
 app::SeatChoice SelectionPanel::seatChoice(QChar seatType) const

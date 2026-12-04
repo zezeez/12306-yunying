@@ -46,7 +46,8 @@ SOURCES += \
     config/data_paths.cpp \
     session/sessiondata.cpp \
     session/loginconf.cpp \
-    domain/frozentrain.cpp
+    domain/frozentrain.cpp \
+    update/update_manifest.cpp
 
 HEADERS += \
     ../../include/core/log/log_bus.h \
@@ -99,6 +100,7 @@ HEADERS += \
     ../../include/core/config/config_bindings.h \
     ../../include/core/session/sessiondata.h \
     ../../include/core/session/loginconf.h \
-    ../../include/core/domain/frozentrain.h
+    ../../include/core/domain/frozentrain.h \
+    ../../include/core/update/update_manifest.h
 
 include(../../common.pri)

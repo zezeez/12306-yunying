@@ -8,6 +8,7 @@
 #include <QStringList>
 
 #include "app/state/selection_io.h"
+#include "core/domain/train_description.h"
 
 namespace net { class NetworkExecutor; }
 class IQueryService;
@@ -46,9 +47,8 @@ public:
     SeatDialog *seatDialog() const;
 
     // presenter/表格只通过下面四个窄接口读写选择区，不直接抓对话框指针。
-    bool hasTrain(const QString &trainDesc) const;
-    void autoAddTrain(const QString &trainDesc, const QString &trainNo,
-                      const QString &selectedLabel);
+    bool hasTrain(const QString &trainLabel) const;
+    void autoAddTrain(const core::TrainChoice &choice);
     app::SeatChoice seatChoice(QChar seatType) const;
     QMap<QString, QString> trainNoMap() const;
 

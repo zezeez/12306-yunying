@@ -95,12 +95,20 @@ public:
     QString newVersion;
     QString url;
     QString sha256;
+    // 清单是否通过校验：默认放行，需要测拒绝路径时置 false。
+    bool manifestOk = true;
+    mutable int manifestChecks = 0;
 
     void wireServiceEvents() override { ++wireCalls; }
     void setNewVersion(const QString &ver) override { newVersion = ver; }
     void setUpgradeUrl(const QString &value) override { url = value; }
     void setExpectedSha256(const QString &hash) override { sha256 = hash; }
     void prepareUpgrade() override { ++prepareCalls; }
+    bool manifestAcceptable(const QString &, const QString &) const override
+    {
+        ++manifestChecks;
+        return manifestOk;
+    }
 };
 
 #endif // TESTS_APP_FAKES_H

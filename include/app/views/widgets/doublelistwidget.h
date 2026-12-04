@@ -6,10 +6,21 @@
 #include <QLabel>
 #include <QHBoxLayout>
 
+// 双列移动列表：左边是"未选中"，右边是"已选中"。
+//
+// 列表内容只有一份：两个 QListWidget 里的条目就是全部状态。
+// 以前还并行维护了两个 QStringList 影子表，文本型 add/move 只更新目标侧，
+// 源侧影子表留着旧文本，界面与影子表就此分叉。
+//
+// 条目还可以带一个"键"（KeyRole，例如车次标签）：展示文本会随时刻变化，
+// 键不会，需要按"同一项"移动或读取时用键，不用文本。
 class DoubleListWidget: public QWidget
 {
     Q_OBJECT
 public:
+    // 条目携带稳定标识所用的角色。
+    static constexpr int KeyRole = Qt::UserRole;
+
     explicit DoubleListWidget(QWidget *widget = nullptr);
     ~DoubleListWidget();
     QHBoxLayout *layout() const;
@@ -25,6 +36,9 @@ public:
     const QList<QListWidgetItem *>findRightItem(const QString &text, enum Qt::MatchFlag flag);
     bool moveLeftItemToRight(const QString &text, enum Qt::MatchFlag flag);
     bool moveRightItemToLeft(const QString &text, enum Qt::MatchFlag flag);
+    // 按键移动：展示文本相同但键不同的项不会被误当成同一项。
+    bool moveLeftItemToRightByKey(const QString &key);
+    bool moveRightItemToLeftByKey(const QString &key);
     void moveCurrentLeftItemToRight();
     void moveCurrentLeftItemToRightAll();
     void moveCurrentRightItemToLeft();
@@ -53,8 +67,12 @@ public:
     void setListMinimumHeight(int height);
     int listMaximumHeight() const;
     void setListMaximumHeight(int height);
-    const QStringList &leftListContent() const;
-    const QStringList &rightListContent() const;
+    // 两侧条目文本：直接来自控件，没有第二份状态。
+    QStringList leftListContent() const;
+    QStringList rightListContent() const;
+    // 两侧条目携带的键（没有键的条目不计入）。
+    QStringList leftListKeys() const;
+    QStringList rightListKeys() const;
     void setLeftCurrentRow(int row);
     void setRightCurrentRow(int row);
 
@@ -75,8 +93,6 @@ private:
     QLabel *leftTitleLabel;
     QLabel *rightTitleLabel;
     QHBoxLayout *hlayout;
-    QStringList leftListString;
-    QStringList rightListString;
     bool isEdit;
 };
 

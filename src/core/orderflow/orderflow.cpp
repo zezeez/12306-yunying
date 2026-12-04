@@ -167,4 +167,20 @@ bool CandidateFlow::canResume() const
     return hasEdge(state(), CandidateEvent::Resume);
 }
 
+CandidateEvent CandidateFlow::entryEvent(bool hasDiffDate) const
+{
+    // 优先选当前状态真的有边的事件：派一条不存在的边会被状态机拒掉，
+    // 流程就停在原地，再也推不动。
+    if (hasDiffDate && canResume()) {
+        return CandidateEvent::Resume;
+    }
+    if (canBegin()) {
+        return CandidateEvent::Begin;
+    }
+    if (canResume()) {
+        return CandidateEvent::Resume;
+    }
+    return CandidateEvent::None;
+}
+
 } // namespace core::orderflow

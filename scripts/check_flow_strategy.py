@@ -127,6 +127,34 @@ def top_level_arg_count(code: str, open_pos: int) -> int:
     return -1
 
 
+def statement_prefix(code: str, pos: int) -> str:
+    """取调用点之前、同一句语句里的内容（用于判断结果有没有被接收）。"""
+    i = pos - 1
+    while i >= 0 and code[i] not in ";{}":
+        i -= 1
+    return code[i + 1:pos]
+
+
+def check_failure_decision(code: str) -> list[tuple[int, str]]:
+    """失败判定必须被接住，不能丢在地上。
+
+    handle*Check 返回的是"这一步该怎么走"的判定（继续 / 延迟 / 失败）。
+    丢掉它就等于把"重试预算耗尽"这类终态永远留在半路上：状态机停在
+    WaitingQueue 之类的中间态，isBusy 恒真，计时器继续发请求，用户也没法
+    再启动一轮。判定必须交回 applyEvent()。
+    """
+    findings: list[tuple[int, str]] = []
+    for match in HANDLE_CHECK.finditer(code):
+        prefix = statement_prefix(code, match.start())
+        # 函数声明与定义本身不是"调用"：返回类型写在前面，没有赋值可查。
+        if prefix.rstrip().endswith("::") or "std::optional" in prefix:
+            continue
+        if "=" not in prefix:
+            lineno = code[: match.start()].count("\n") + 1
+            findings.append((lineno, "handle*Check result must be captured and applied"))
+    return findings
+
+
 def check_text(text: str) -> list[tuple[int, str, str]]:
     findings: list[tuple[int, str, str]] = []
     code = strip_code(text)
@@ -140,6 +168,8 @@ def check_text(text: str) -> list[tuple[int, str, str]]:
             lineno = code[: match.start()].count("\n") + 1
             findings.append((lineno, f"handle*Check must take 3 args, got {count}",
                              match.group(0).strip()))
+    for lineno, reason in check_failure_decision(code):
+        findings.append((lineno, reason, "handle*Check"))
     return findings
 
 
@@ -153,6 +183,8 @@ def selftest() -> bool:
         "stopAndDeleteOrderTimer();",
         "if (candidateFlow.state() != CandidateFlowIdle) return;",
         'handleOrderCheck(check, flowkeys::kRetryCheckUser, std::nullopt, _("step"));',
+        "(void)handleOrderCheck(check, flowkeys::kRetryWaitOrder, _(\"step\"));",
+        "handleOrderCheck(check, flowkeys::kRetryWaitOrder, _(\"step\"));",
     ]
     good = [
         'if (!m_orderStrategy.expect(OrderFlowCheckingUser, "checkUser")) return;',
@@ -160,7 +192,9 @@ def selftest() -> bool:
         "m_orderStrategy.stopRetry();",
         "m_candidateStrategy.stopPollTimer();",
         "if (!candidateFlow.canBegin() && !candidateFlow.canResume()) return;",
-        'handleCandidateCheck(check, flowkeys::kRetryCheckFace, _("step"));',
+        'const auto decision = handleCandidateCheck(check, flowkeys::kRetryCheckFace, _("step"));',
+        'const auto decision = handleOrderCheck(check, flowkeys::kRetryWaitOrder, _("step"));',
+        "applyEvent(decision.value_or(core::orderflow::OrderEvent::Failed));",
         "// isOrderFlow 已删除。",
     ]
     ok = True

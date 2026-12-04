@@ -23,6 +23,7 @@ private slots:
     void grabStopNeedsNoConfirmation();
     void stopStationFlowOnlyEmitsIntent();
     void updateFlowDefersDownloadToConfirmation();
+    void updateFlowRejectsBadManifest();
 };
 
 void FlowTest::sessionStateTransitions()
@@ -243,6 +244,46 @@ void FlowTest::updateFlowDefersDownloadToConfirmation()
             [&errors](const QString &, const QString &) { ++errors; });
     flow.showUpdateInfo({{QStringLiteral("status"), 2}, {QStringLiteral("msg"), QStringLiteral("boom")}});
     QCOMPARE(errors, 1);
+}
+
+// 清单没过校验就不该提示用户更新，更不该下载；
+// 被重放的旧版本清单同样不装（版本回滚保护）。
+void FlowTest::updateFlowRejectsBadManifest()
+{
+    FakeUpgradeController upgrade;
+    app::UpdateFlow flow(&upgrade);
+
+    int confirmations = 0;
+    connect(&flow, &app::UpdateFlow::confirmationRequested, &flow,
+            [&confirmations](const QString &, const QString &, FlowPromptStyle,
+                             const FlowConfirmation &) { ++confirmations; });
+    int errors = 0;
+    connect(&flow, &app::UpdateFlow::errorOccurred, &flow,
+            [&errors](const QString &, const QString &) { ++errors; });
+
+    const QVariantMap verInfo{
+        {QStringLiteral("version"), QStringLiteral("6.12.2")},
+        {QStringLiteral("downloadUrl"), QStringLiteral("https://example.com/update.7z")},
+        {QStringLiteral("sha256"), QStringLiteral("abc123")},
+        {QStringLiteral("changeLog"), QStringLiteral("fixes")}
+    };
+
+    // 清单没过校验：地址不在白名单/缺摘要/明文传输，都会落到这里。
+    upgrade.manifestOk = false;
+    flow.showUpdateInfo({{QStringLiteral("status"), 1}, {QStringLiteral("verInfo"), verInfo}});
+    QCOMPARE(upgrade.manifestChecks, 1);
+    QCOMPARE(confirmations, 0);
+    QCOMPARE(errors, 1);
+    QCOMPARE(upgrade.prepareCalls, 0);
+
+    // 版本低于当前版本：被重放的旧清单不装。
+    upgrade.manifestOk = true;
+    QVariantMap oldVerInfo = verInfo;
+    oldVerInfo[QStringLiteral("version")] = QStringLiteral("0.0.1");
+    flow.showUpdateInfo({{QStringLiteral("status"), 1}, {QStringLiteral("verInfo"), oldVerInfo}});
+    QCOMPARE(confirmations, 0);
+    QCOMPARE(errors, 2);
+    QCOMPARE(upgrade.prepareCalls, 0);
 }
 
 QTEST_MAIN(FlowTest)

@@ -15,6 +15,10 @@ public:
     virtual void setUpgradeUrl(const QString &url) = 0;
     virtual void setExpectedSha256(const QString &hash) = 0;
     virtual void prepareUpgrade() = 0;
+    // 这份更新清单能不能用（下载地址在允许名单内、有摘要、传输受控）。
+    // 判定规则由实现给出（core::update::checkUpdateManifest），
+    // 流程只负责在提示用户之前先问一句。
+    virtual bool manifestAcceptable(const QString &downloadUrl, const QString &sha256) const = 0;
 };
 
 #endif // APP_IUPGRADECONTROLLER_H

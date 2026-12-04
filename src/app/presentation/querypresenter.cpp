@@ -118,7 +118,7 @@ void QueryPresenter::onTicketData(const core::TicketQueryResult &result)
         int canBooking = 0;
         QVector<QStringList> availableTrain;
         QVector<QStringList> candidateTrain;
-        // 增开列车的标签必须和表格/下拉列表里的写法一致，否则 hasTrain()
+        // 增开列车的选择键必须和表格/下拉列表里的写法一致，否则"是否已存在"
         // 永远落空，同一趟车会被重复加入。站名取当前查询条件。
         const QString fromStationName = uc.staFromName;
         const QString toStationName = uc.staToName;
@@ -131,15 +131,21 @@ void QueryPresenter::onTicketData(const core::TicketQueryResult &result)
             if (trainInfo[ECANWEBBUY] == _("Y")) {
                 availableTrain.push_back(trainInfo);
                 if (m_trainAutoAddFilter && m_trainExists && m_trainAutoAdder) {
-                    const QString trainDesc = core::trainLabelWithTime(
-                        trainInfo[ESTATIONTRAINCODE], fromStationName, toStationName,
-                        trainInfo[ESTARTTIME], trainInfo[EARRIVETIME], trainInfo[ESPENDTIME]);
-                    if (!m_trainExists(trainDesc) &&
+                    // 增开列车的标识必须和表格/下拉列表里的写法一致，
+                    // 否则同一趟车会被重复加入。键与展示文本都由 core 生成，
+                    // 这里不再自己拼车次串。
+                    core::TrainChoice choice;
+                    choice.code = trainInfo[ESTATIONTRAINCODE];
+                    choice.from = fromStationName;
+                    choice.to = toStationName;
+                    choice.startTime = trainInfo[ESTARTTIME];
+                    choice.arriveTime = trainInfo[EARRIVETIME];
+                    choice.duration = trainInfo[ESPENDTIME];
+                    choice.trainNo = trainInfo[ETRAINNO];
+                    if (!m_trainExists(choice.label()) &&
                         m_trainAutoAddFilter(trainInfo[ESTARTTIME])) {
                         // 选了接受增开列车：只描述意图，控件操作由 SelectionPanel 完成。
-                        m_trainAutoAdder(trainDesc, trainInfo[ETRAINNO],
-                                         core::trainLabel(trainInfo[ESTATIONTRAINCODE],
-                                                          fromStationName, toStationName));
+                        m_trainAutoAdder(choice);
                     }
                 }
                 canBooking++;

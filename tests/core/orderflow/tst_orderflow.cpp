@@ -54,6 +54,8 @@ private slots:
     void roundStateIsRecreatedEachRound();
     void machineTemplateBehavesIdenticallyForBothFlows();
     void submitRuntimeRequiresCompleteTokens();
+    void candidateEntryEventFollowsAvailableEdges();
+    void waitingQueueCanReachTerminalState();
 };
 
 // 候补跨日期查询：某个日期没有任何候补车次时服务端仍返回 status=true，只是
@@ -817,6 +819,67 @@ void OrderFlowTest::submitRuntimeRequiresCompleteTokens()
     QVERIFY(rt.hasRequiredTokens());
     // key_check_isChange / isAsync 可缺省；缺任意一个必需 token 都不能放行。
     QVERIFY(rt.hasRequiredTokens());
+}
+
+// 候补入口派哪个事件，由状态机的可用边决定。
+//
+// 缺陷形态：WaitingDiffDate 只有 Begin 边，入口却按"有没有改签日期数据"选事件。
+// 在这个状态里数据必然非空，于是永远选 Resume，被状态机拒掉，
+// 流程就永久停在 WaitingDiffDate（跨日期候补再也推不动）。
+void OrderFlowTest::candidateEntryEventFollowsAvailableEdges()
+{
+    using namespace core::orderflow;
+    CandidateContext ctx;
+    CandidateFlow flow;
+
+    // Idle：两条边都在。有改签数据就直接确认，没有就从头开始。
+    QCOMPARE(flow.entryEvent(false), CandidateEvent::Begin);
+    QCOMPARE(flow.entryEvent(true), CandidateEvent::Resume);
+
+    // 走到 WaitingDiffDate：这里只有 Begin 边。
+    QCOMPARE(flow.dispatch(CandidateEvent::Begin, ctx), DispatchResult::Accepted);
+    QCOMPARE(flow.dispatch(CandidateEvent::Succeeded, ctx), DispatchResult::Accepted);
+    QCOMPARE(flow.dispatch(CandidateEvent::Succeeded, ctx), DispatchResult::Accepted);
+    QCOMPARE(flow.dispatch(CandidateEvent::Succeeded, ctx), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), CandidateFlowCheckingQueue);
+    QCOMPARE(flow.dispatch(CandidateEvent::DiffDateRequired, ctx), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), CandidateFlowWaitingDiffDate);
+
+    // 有改签日期数据时也必须选 Begin（而不是会被拒的 Resume）。
+    QCOMPARE(flow.entryEvent(true), CandidateEvent::Begin);
+    QCOMPARE(flow.dispatch(flow.entryEvent(true), ctx), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), CandidateFlowCheckingFace);
+
+    // 中间状态没有入口边：一个事件都不给。
+    CandidateFlow mid;
+    QCOMPARE(mid.dispatch(CandidateEvent::Begin, ctx), DispatchResult::Accepted);
+    QCOMPARE(mid.entryEvent(false), CandidateEvent::None);
+    QCOMPARE(mid.entryEvent(true), CandidateEvent::None);
+}
+
+// 等待队列必须能走到终态。
+// 回包失败时控制器要把 Failed 事件交回状态机；状态机接得住它，
+// 流程才会离开 WaitingQueue（否则 isBusy 恒真，计时器一直发请求，
+// 用户也没法再启动一轮）。
+void OrderFlowTest::waitingQueueCanReachTerminalState()
+{
+    using namespace core::orderflow;
+    OrderContext ctx;
+    OrderFlow flow;
+    int terminalCount = 0;
+    flow.setTerminalHandler([&terminalCount](OrderFlowState) { ++terminalCount; });
+
+    QCOMPARE(flow.dispatch(OrderEvent::Begin, ctx), DispatchResult::Accepted);
+    for (int step = 0; step < 6; ++step) {
+        QCOMPARE(flow.dispatch(OrderEvent::Succeeded, ctx), DispatchResult::Accepted);
+    }
+    QCOMPARE(flow.state(), OrderFlowWaitingQueue);
+    QVERIFY(flow.isActive());
+
+    QCOMPARE(flow.dispatch(OrderEvent::Failed, ctx), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), OrderFlowFailed);
+    QCOMPARE(terminalCount, 1);
+    QVERIFY(!flow.isActive());
 }
 
 QTEST_APPLESS_MAIN(OrderFlowTest)
