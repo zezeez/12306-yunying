@@ -35,6 +35,10 @@ SOURCES += \
     domain/seat_type_catalog.cpp \
     domain/train_type_filter.cpp \
     selection/analysis.cpp \
+    selection/ticket_matrix.cpp \
+    selection/train_selector.cpp \
+    selection/seat_allocator.cpp \
+    selection/submit_formatter.cpp \
     selection/train_row.cpp \
     protocol/traininfoparser.cpp \
     protocol/ticketqueryresult.cpp \
@@ -76,6 +80,11 @@ HEADERS += \
     ../../include/core/domain/passenger_type.h \
     ../../include/core/selection/analysis.h \
     ../../include/core/selection/analysis_result.h \
+    ../../include/core/selection/selection_snapshot.h \
+    ../../include/core/selection/ticket_matrix.h \
+    ../../include/core/selection/train_selector.h \
+    ../../include/core/selection/seat_allocator.h \
+    ../../include/core/selection/submit_formatter.h \
     ../../include/core/selection/train_row.h \
     ../../include/core/protocol/traininfoparser.h \
     ../../include/core/config/secret_codec.h \

@@ -62,9 +62,10 @@ struct SelectionContext
     }
 };
 
-// 车次发车时间是否落在“优先时间段”内。
-// 等价于原先 ConfigData::isTimeInRange，但只依赖配置快照，便于在 core 内测试。
-bool timeInRange(const TrainPrioSetting &prio, int hour, int minute);
+// 车次发车时间是否落在“优先时间段”内（core::timeInRange）的声明随车次挑选
+// 单元一起搬到 core/selection/train_selector.h——它只服务于车次挑选的偏好
+// 条件，放在输入结构旁边会让人以为它是上下文的一部分。这里不包含该头：
+// 它反过来依赖 selection_context.h，互相包含会把定义顺序搅乱。
 
 }  // namespace core
 

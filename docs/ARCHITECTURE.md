@@ -55,8 +55,13 @@ include/core/data/       appconfig.h        全局配置（单例，持有 Confi
                          appdata.h          会话数据聚合
                          loginconf.h        登录配置（服务端下发）
 include/core/protocol/   traininfoparser.h  车次列表文本解析
-include/core/selection/  analysis.h         车次/席别选择算法（core::analysis 自由函数）
+include/core/selection/  analysis.h         车次/席别选择算法的组合入口（core::analysis）
                          analysis_result.h 算法的输出类型（车次/余票矩阵/席别/提交串/失败原因/事实）
+                         selection_snapshot.h 算法的输入快照与中间结果（SelectionSnapshot / TrainSelection / SeatSelection）
+                         ticket_matrix.h  余票矩阵（构建与计数）
+                         train_selector.h 车次挑选 + 共享候选过滤流水线
+                         seat_allocator.h  席别挑选
+                         submit_formatter.h 提交串生成
                          selection_context.h 选择算法需要的全部外部输入
 include/core/net/        request_params.h   请求参数编码（纯字符串处理）
 include/core/log/        log_bus.h          日志总线（唯一的 messageLogged 信号）
@@ -166,11 +171,16 @@ make check
   以及**完整性**——遍历 `configFields()` 的每个键，开启 `ConfigStore::setReadTrackingEnabled()`
   后跑一遍 `ConfigData::loadFromStore()`，断言每个键都被读过（白名单只列界面自己负责的
   `uiOwned` 键）。新增配置项忘了在 `loadFromStore()` 里读，这套测试会直接失败。
-- `tests/analysis`：车次/席别选择算法（`src/core/selection/analysis.cpp`）。
-  50 个用例覆盖 `timeInRange` 边界、席别名/列号/提交码映射、五种席别优先级规则与它们的
+- `tests/analysis`：车次/席别选择算法（`src/core/selection/`，拆成
+  `ticket_matrix` / `train_selector` / `seat_allocator` / `submit_formatter` 四个单元，
+  `analysis.cpp` 只做编排）。
+  53 个用例覆盖 `timeInRange` 边界、席别名/列号/提交码映射、五种席别优先级规则与它们的
   先后顺序、车次选择（余票充足 / 按选中顺序 / 历时最短 / 发车时间）加 `preferG`/`preferD`/
   时间段回退、`partialSubmit` 开与关、冻结车次回调、学生票票种转换、无座提交码回退、
-  提交串字段格式、`mayCandidate` 的收集与 `ECANDIDATESEATLIMIT` 限流。夹具复用
+  提交串字段格式、`mayCandidate` 的收集与 `ECANDIDATESEATLIMIT` 限流，
+  以及**三份席别名单（选择名单 / 余票字段 / 价格顺序）由 `SeatTypeCatalog` 派生**、
+  **四条车次规则共享同一条候选过滤流水线**、**车次规则只有一条解析路径**。
+  夹具复用
   `tests/fixtures/ticket_normal.txt`（真实 56 字段记录）。测试不碰 GUI 与网络：全部输入经
   `core::SelectionSnapshot` 注入，断言针对结构化事实（选了哪条规则、取了几张票、
   余票够不够），不比对界面文案。
@@ -292,6 +302,30 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   `midStationMessage`），由组合根 `app/main.cpp` 通过 `net::PresentationMessages` 注入 net 层。
   改一句提示文案不该动 core，core 也不该知道提示长什么样。
   `check_layers.py` 会拦下 core 里出现的中文字面量（协议取值除外）。
+- **席别只有一张事实表**：`core::SeatTypeCatalog` 的一张表同时住着每个席别的
+  余票字段、提交码、票价字母、价格档位，以及三种次序——表格列序 `displayRank`、
+  **选择对话框次序 `selectRank`**、**价格次序 `priceRank`**。
+  由它派生出三份名单：选择对话框的席别名单（`selectableSeatNames()`）、
+  余票矩阵读的字段（`namedFields()`）、价格由低到高/由高到低的顺序
+  （`priceOrderIndexes()` / `expensiveOrderIndexes()`，后者是前者的逆序）。
+  这三份名单以前各写一份：选择界面硬编码 12 项且**漏了「软座」**（软座在表格与
+  算法里都支持，用户却在界面上勾不到——漂移已经发生过一次），余票字段自建一份，
+  价格顺序抄了三份。现在任何一份名单都只能由表派生。
+  `selectRank` 同时是**提交优先级**（对话框里的先后就是提交先后），改动它等于改策略。
+- **运行时选择不进配置**：`GrabTicketSetting` 只放配置。「本轮选了谁、选了哪个席别」
+  属于每轮的状态，由各自上下文冻结（`OrderContext::submitCommand` /
+  `CandidateContext::selection`）。以前配置里挂着 `selectedPassenger` /
+  `selectedDjPassenger` / `seatTypeCode` 三个字段，全仓从没写入过，
+  `whatsSelect()` 却照着读——账号里有受让人时判断恒为 false，下单参数不反映真实选择。
+  现在 `whatsSelect` 由本轮冻结的命令自己回答（`SubmitCommand::whatsSelect()`）。
+- **车次规则只有一条解析路径**：`core::analysis::TrainSelector::resolveRule()` 是唯一的
+  规则解析点（显式指定优先，否则按配置快照的四条优先级开关，全关时回落「余票充足优先」）。
+  组合入口 `analyze()` 与单元入口共用它。旧实现里两个入口的前置判断分叉：
+  同一个配置一个判「没选到」、一个回落到余票充足，两个结果。
+- **四条车次规则共享一条候选过滤流水线**：`core::analysis::TrainCandidateFilter`
+  收拢了「空行、冻结车次、未勾选、指定车次号」这几步前置判断；
+  规则只负责在通过过滤的候选里排序。以前每条规则各抄一遍，抄漏一处就等于
+  这条规则与别的规则行为不一致。
 - **网络只从 net 层出去**：`net` 以下的代码不构造 `QNetworkAccessManager`，也不拼
   `QNetworkRequest`；`net` 以上的代码不直接发请求，只调 `NetworkExecutor::post()` 与各域接口的信号。
 - **组合根不转发域方法**：需要驱动购票/候补流程的地方（主窗口、登录流程）只拿
@@ -1758,3 +1792,54 @@ Flow 渲染边界（审查第 13 条）：
 - **验证边界**：全量构建零警告，11 套件 290 用例与 11 项静态门禁全通过
   （`tst_orderflow` 42 → 45，新增终态类别、失败事实清理、快照冻结三条；
   `tst_flows` 9 → 10，新增抢票排队态一条）。
+
+### 第四十批：席别目录成为唯一事实源 + 运行时选择退出配置 + core::analysis 拆分（Medium 4/5/6）
+
+- **问题 4（名为单一事实表，实有三份平行硬编码）**：`core::SeatTypeCatalog` 声称是席别的
+  唯一事实源，实际三处各写一份：选择对话框硬编码 12 项席别名
+  （`seattypedialog.cpp:41`）**漏了「软座」**——软座在表格和算法里都支持，
+  用户却在界面上勾不到，漂移已经发生过一次；`analysis.cpp:42` 自建 13 个余票字段；
+  价格顺序另抄三份（两份便宜优先 + 一份贵优先，贵优先那份恰好是便宜优先的逆序）。
+- **改法**：`SeatTypeInfo` 增加两种次序，与既有的 `displayRank` 一起住在事实表里——
+  `selectRank`（选择对话框次序，也就是提交优先级）与 `priceRank`（价格由低到高，
+  「其他」不参与）。三份名单全部由表派生：`selectableSeatNames()` /
+  `namedFields()` / `priceOrderIndexes()` + `expensiveOrderIndexes()`（= 前者的逆序）。
+  `SeatTypeDialog` 改读目录，名单补回「软座」，次序不变（仍是提交优先级）。
+  `tst_analysis` 新增一条用例把三份派生结果与历史名单逐项对齐。
+- **问题 5（死字段 + 恒假的参数）**：`GrabTicketSetting` 挂着
+  `selectedPassenger` / `selectedDjPassenger` / `seatTypeCode` 三个字段，
+  全仓从来没有写入点，`SessionData::whatsSelect()` 却照着读：账号里有受让人时
+  判断恒为 false，三个下单请求的 `whatsSelect` 参数不反映真实选择。
+  三个死字段与 `SessionData::whatsSelect()` 一起删除；`whatsSelect` 改由本轮冻结的
+  命令回答（`SubmitCommand::whatsSelect()`：提交串里有乘车人才算选了乘车人），
+  和本轮其余事实同源，不会被下一份查询回包改掉。
+  `GrabTicketSetting` 从此只放配置——「本轮选了谁」是运行时状态，归各流程上下文冻结。
+- **问题 6（888 行多职责模块 + 前置判断分叉 + 三个零调用入口）**：`core::analysis`
+  一个文件里塞着选车、选席、提交串、候补分析与余票矩阵；四条车次规则各抄了一遍
+  「空行/冻结/未勾选/车次号/余票计数」的扫描骨架；`selectTrain` 与 `analyze` 的
+  前置判断分叉（同一个配置，一个判「没选到」、一个回落到余票充足）；
+  `selectTrain` / `selectSeatTypes` / `buildSubmitInfo` 在生产代码零调用。
+- **改法**：拆成三个单元 + 一个共享流水线 +
+  `include/core/selection/analysis.h` 只剩组合入口：
+  - `core::analysis::TicketMatrix`（`ticket_matrix.h/.cpp`）：余票矩阵的构建与计数；
+  - `core::analysis::TrainSelector`（`train_selector.h/.cpp`）：车次挑选 +
+    `TrainCandidateFilter` 候选过滤流水线（空行/冻结/未勾选/车次号收成一处）；
+  - `core::analysis::SeatAllocator`（`seat_allocator.h/.cpp`）：在一趟车上分席别；
+  - `core::analysis::SubmitFormatter`（`submit_formatter.h/.cpp`）：拼提交串；
+  - `core::analysis::analyze` / `analyzeSingleTrain` / `analyzeCandidate`（`analysis.cpp`
+    从 891 行降到 193 行）：只做编排，把三段事实合成 `AnalysisResult`。
+  三个零调用入口 `selectTrain` / `selectSeatTypes` / `buildSubmitInfo` 删除，
+  单元入口就是 `TrainSelector::select` / `SeatAllocator::select` / `SubmitFormatter::build`；
+  规则解析只剩 `TrainSelector::resolveRule()` 一条路径，两个入口的分叉随之消失
+  （旧 `selectTrain` 的「四条规则全关 → 没选到」判定一并作废：现在统一回落
+  「余票充足优先」，生产路径行为不变）。
+  `core::timeInRange` 的声明随车次挑选单元搬到 `train_selector.h`。
+- **取舍**：`core::analysis` 的类型（`SelectionSnapshot` / `TrainSelection` /
+  `SeatSelection`）单独成头 `selection_snapshot.h`——它们是三个单元共同的词汇表，
+  和对外入口混在一起会让拆分只停在文件层面。
+- **防回流**：新增不变量三条（席别只有一张事实表、运行时选择不进配置、
+  车次规则只有一条解析路径 / 四条规则共享一条候选过滤流水线），
+  写进 `docs/ARCHITECTURE.md` 第 5 节。
+- **验证边界**：全量构建零警告，11 套件 294 用例与 11 项静态门禁全通过
+  （`tst_analysis` 51 → 53，新增「三份名单由表派生」与「四条规则共享同一条过滤流水线 /
+  规则解析只有一条路径」三条；`tst_orderflow` 45 → 46，新增 `whatsSelect` 跟随本轮选择一条）。
