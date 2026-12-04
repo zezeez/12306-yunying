@@ -11,7 +11,10 @@ TrainNoDialog::addTrain/addSelectedTrain、SeatDialog::getChoosed*，并以裸�
   * QueryPresenter 不 include / 不持有任何对话框，控件读写全部走注入的窄回调；
     注释里的「不碰任何控件」必须与实现一致；
   * 对话框操作归 SelectionPanel：presenter 只拿值 / 发指令；
-  * SettingDialog 只有一个 ConfigStore 成员，车型显隐是 private + 只读快照；
+  * 设置页按页签拆成六个分区（app::SettingsPage 的子类），SettingDialog 退化为
+    薄壳：只留一个 ConfigStore 成员、六个分区指针和几个转发接口；
+  * 车型显隐归「一般设置」分区所有，是 private + 只读快照，勾选框只能经
+    setTrainTypeVisible() 写；
   * MainWindow 的成员全部 private，只能经窄方法交互。
 
 Run:  python scripts/check_ui_boundary.py [--root DIR]
@@ -31,6 +34,7 @@ PRESENTER_FORBIDDEN = re.compile(
     r"getTrainNoMap)\s*\("
 )
 OLD_TRAIN_TYPES = re.compile(r"\btrainTypeShowVec\s*\[")
+PUBLIC_TRAIN_TYPE_FIELD = re.compile(r"\bQVector<bool>\s+trainTypeShowVec\b")
 LOCAL_STORE = re.compile(r"\bcore::ConfigStore\s+(?:setting|serverSetting)\s*;")
 DIALOG_INCLUDE = re.compile(r'#\s*include\s*[<"]app/views/dialogs/')
 
@@ -50,6 +54,16 @@ MEMBER_NAMES = (
     "ConfigData *m_config",
     "NotifyManager *notifyMng",
     "bool m_showTicketPrice",
+)
+
+# 设置页的六个分区（实现文件在 src/app/views/dialogs/settings/ 下）。
+SETTINGS_PAGES = (
+    "generalsettingspage",
+    "grabsettingspage",
+    "candidatesettingspage",
+    "notifysettingspage",
+    "wxnotifysettingspage",
+    "paysettingspage",
 )
 
 
@@ -119,28 +133,53 @@ def check_presenter(raw: str, header: bool = False) -> list[str]:
     return findings
 
 
-def check_settings(raw: str, header: bool) -> list[str]:
+def check_settings_shell(raw: str, header: bool) -> list[str]:
+    """SettingDialog 是薄壳：只留一个 ConfigStore 与几个转发接口。"""
     findings: list[str] = []
     code = strip_code(raw)
     for lineno, line in enumerate(code.splitlines(), 1):
         if OLD_TRAIN_TYPES.search(line):
             findings.append(f"old public trainTypeShowVec write at line {lineno}")
     if header:
-        if "QVector<bool> trainTypeShowVec" in code:
+        if PUBLIC_TRAIN_TYPE_FIELD.search(code):
             findings.append("trainTypeShowVec must not be a public field")
         if "QVector<bool> visibleTrainTypes() const" not in code:
             findings.append("visibleTrainTypes() read-only accessor is missing")
         if "core::ConfigStore m_settings" not in code:
             findings.append("SettingDialog needs one shared ConfigStore member")
-        if "void setTrainTypeVisible" not in code:
-            findings.append("setTrainTypeVisible() helper is missing")
     else:
         if LOCAL_STORE.search(code):
             findings.append("SettingDialog must not construct local ConfigStore instances")
-        if "core::ConfigStore &setting = m_settings" not in code:
-            findings.append("SettingDialog slots must use the shared ConfigStore member")
-        if "setTrainTypeVisible(" not in code:
-            findings.append("SettingDialog checkboxes must go through setTrainTypeVisible()")
+    return findings
+
+
+def check_settings_page(raw: str, header: bool, label: str,
+                        needs_store_ref: bool = True) -> list[str]:
+    """设置分区：不许自建 ConfigStore，也不许直接写车型显隐向量。"""
+    findings: list[str] = []
+    code = strip_code(raw)
+    for lineno, line in enumerate(code.splitlines(), 1):
+        if OLD_TRAIN_TYPES.search(line):
+            findings.append(f"{label}: old public trainTypeShowVec write at line {lineno}")
+    if header:
+        if PUBLIC_TRAIN_TYPE_FIELD.search(code):
+            findings.append(f"{label}: trainTypeShowVec must not be a public field")
+    else:
+        if LOCAL_STORE.search(code):
+            findings.append(f"{label}: must not construct local ConfigStore instances")
+        if needs_store_ref and "core::ConfigStore &setting = m_settings" not in code:
+            findings.append(f"{label}: slots must use the shared ConfigStore member")
+    return findings
+
+
+def check_general_page(raw: str) -> list[str]:
+    """车型显隐归「一般设置」分区所有：写入只有 setTrainTypeVisible 一个口。"""
+    findings: list[str] = []
+    code = strip_code(raw)
+    if "void setTrainTypeVisible" not in code:
+        findings.append("setTrainTypeVisible() write entry is missing")
+    if "QVector<bool> visibleTrainTypes() const" not in code:
+        findings.append("visibleTrainTypes() read-only accessor is missing")
     return findings
 
 
@@ -196,11 +235,19 @@ def selftest() -> bool:
             ok = False
     bad_settings = "core::ConfigStore setting;\ntrainTypeShowVec['G'] = checked ? 1 : 0;"
     good_settings = "core::ConfigStore &setting = m_settings;\nsetTrainTypeVisible('G', checked);"
-    if not check_settings(bad_settings, False):
+    if not check_settings_page(bad_settings, False, "test"):
         print("SELFTEST: missed local ConfigStore / old vector write")
         ok = False
-    if check_settings(good_settings, False):
+    if check_settings_page(good_settings, False, "test"):
         print("SELFTEST: false positive on shared ConfigStore")
+        ok = False
+    bad_shell = "QVector<bool> trainTypeShowVec;"
+    if not check_settings_shell(bad_shell, True):
+        print("SELFTEST: missed public trainTypeShowVec field")
+        ok = False
+    good_shell = "QVector<bool> visibleTrainTypes() const;\ncore::ConfigStore m_settings;"
+    if check_settings_shell(good_shell, True):
+        print("SELFTEST: false positive on read-only accessor + shared store")
         ok = False
     bad_window = "class MainWindow : public QMainWindow\n{\npublic:\n    ConfigData *m_config;\n};"
     good_window = "class MainWindow : public QMainWindow\n{\nprivate:\n    ConfigData *m_config;\n};"
@@ -222,14 +269,35 @@ def main() -> int:
     if not selftest():
         return 1
 
-    targets = (
+    targets: list[tuple[str, object]] = [
         ("include/app/presentation/querypresenter.h", lambda t: check_presenter(t, True)),
         ("src/app/presentation/querypresenter.cpp", lambda t: check_presenter(t)),
-        ("include/app/views/dialogs/settingdialog.h", lambda t: check_settings(t, True)),
-        ("src/app/views/dialogs/settingdialog.cpp", lambda t: check_settings(t, False)),
-        ("include/app/shell/mainwindow.h", lambda t: check_mainwindow(t, True)),
-        ("src/app/shell/mainwindow.cpp", lambda t: check_mainwindow(t, False)),
-    )
+        ("include/app/views/dialogs/settingdialog.h",
+         lambda t: check_settings_shell(t, True)),
+        ("src/app/views/dialogs/settingdialog.cpp",
+         lambda t: check_settings_shell(t, False)),
+        ("include/app/views/dialogs/settings/settingspage.h",
+         lambda t: check_settings_page(t, True, "settingspage.h")),
+        ("src/app/views/dialogs/settings/settingspage.cpp",
+         lambda t: check_settings_page(t, False, "settingspage.cpp", needs_store_ref=False)),
+    ]
+    for name in SETTINGS_PAGES:
+        targets.append((
+            f"include/app/views/dialogs/settings/{name}.h",
+            (lambda t, n=name: check_settings_page(t, True, f"{n}.h")
+             + (check_general_page(t) if n == "generalsettingspage" else [])),
+        ))
+        targets.append((
+            f"src/app/views/dialogs/settings/{name}.cpp",
+            lambda t, n=name: check_settings_page(t, False, f"{n}.cpp"),
+        ))
+    targets.append((
+        "include/app/shell/mainwindow.h", lambda t: check_mainwindow(t, True),
+    ))
+    targets.append((
+        "src/app/shell/mainwindow.cpp", lambda t: check_mainwindow(t, False),
+    ))
+
     violations: list[str] = []
     for rel, check in targets:
         path = root / rel
@@ -239,14 +307,22 @@ def main() -> int:
         text = path.read_text(encoding="utf-8", errors="replace")
         for finding in check(text):
             violations.append(f"{rel}: {finding}")
-        if rel.endswith("settingdialog.cpp"):
-            code = strip_code(text)
-            uses = code.count("setTrainTypeVisible(")
-            if uses < 15:
-                violations.append(f"{rel}: expected >=15 checkbox writes via setTrainTypeVisible(), got {uses}")
-            refs = code.count("core::ConfigStore &setting = m_settings")
-            if refs < 50:
-                violations.append(f"{rel}: expected >=50 shared ConfigStore references, got {refs}")
+
+    # 设置页拆成六个分区后，写入口的计数按整个 settings 目录汇总。
+    settings_dir = root / "src/app/views/dialogs/settings"
+    store_refs = 0
+    visibility_writes = 0
+    if settings_dir.is_dir():
+        for path in sorted(settings_dir.glob("*.cpp")):
+            code = strip_code(path.read_text(encoding="utf-8", errors="replace"))
+            store_refs += code.count("core::ConfigStore &setting = m_settings")
+            visibility_writes += code.count("setTrainTypeVisible(")
+    if store_refs < 50:
+        violations.append(
+            f"src/app/views/dialogs/settings: expected >=50 shared ConfigStore references, got {store_refs}")
+    if visibility_writes < 15:
+        violations.append(
+            f"src/app/views/dialogs/settings: expected >=15 checkbox writes via setTrainTypeVisible(), got {visibility_writes}")
 
     if violations:
         print(f"UI BOUNDARY VIOLATIONS ({len(violations)})\n")

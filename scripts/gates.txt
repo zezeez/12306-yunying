@@ -1,0 +1,27 @@
+# 静态门禁清单（唯一事实源）
+#
+# 以前这份清单在 scripts/build.sh 与 .github/workflows/build.yml 里各抄了一份：
+# 本地跑 13 项，CI 只跑 4 项，两者必然漂移 —— 评审 finding 13 说的就是这件事。
+#
+# 现在只在这里写一次：
+#   - scripts/build.sh  读这个文件跑全部门禁；
+#   - .github/workflows/build.yml 通过 scripts/run_gates.py 跑同一份清单；
+#   - .github/workflows/release.yml 在打包前也跑它（tag 不能发布一个门禁不过的提交）。
+#
+# 一行一个脚本名（相对 scripts/ 目录）。空行与 # 开头是注释。
+# 顺序不重要，但把自测放在最后，便于日志阅读。
+
+check_layers.py
+check_mirror.py
+check_redaction.py
+check_headers.py
+check_config_writes.py
+check_session_scratch.py
+check_flow_strategy.py
+check_ui_boundary.py
+check_grab_mode.py
+check_selection_key.py
+check_log_sinks.py
+check_net_contract.py
+selftest_redaction.py
+selftest_log_sinks.py

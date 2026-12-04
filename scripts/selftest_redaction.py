@@ -33,13 +33,25 @@ CASES = [
     ("void f(){\n    qDebug() << \"resp:\"\n             << varMap;\n}", True),
     # The SMTP session dump (base64 AUTH PLAIN credentials).
     ("void f(){ qDebug() << data; }", True),
+    # 唯一日志出口也是 sink：审查实测 `LogBus::post(content)` 曾能全绿通过。
+    ("void f(){ logBus->post(content); }", True),
+    ("void f(){ m_log->post(content); }", True),
+    ("void f(){ LogBus::post(varMap); }", True),
+    ("void f(){ log->post(reply->readAll()); }", True),
+    ('void f(){ log->post(QString::fromUtf8(body)); }', True),
+    # 载荷藏在拼好的文案里也算。
+    ('void f(){ log->post(tr("failed").arg(content)); }', True),
     # Allowed: names, counts, sizes.
     ('void f(){ qDebug() << param.keys(); }', False),
     ('void f(){ qDebug() << "reply" << data.size() << "bytes"; }', False),
     ('void f(){ qDebug() << trainNo << fromStation << toStation; }', False),
     ('void f(){ qDebug() << "resp bytes" << content.size(); }', False),
+    # 日志总线传一句普通文案是正常用法。
+    ('void f(){ log->post(QStringLiteral("ticket list refreshed")); }', False),
+    ('void f(){ log->post(tr("got %1 rows").arg(count)); }', False),
     # Escape hatch stays explicit.
     ("void f(){ qDebug() << data; // redaction-gate: allow - only the length is printed\n}", False),
+    ("void f(){ log->post(content); // redaction-gate: allow - content is a count label\n}", False),
 ]
 
 

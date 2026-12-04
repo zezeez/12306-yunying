@@ -98,9 +98,9 @@ if [ "${SKIP_GATES:-0}" != "1" ]; then
         echo "no usable python; set PYTHON=/path/to/python" >&2
         exit 1
     fi
-    for script in check_layers.py check_mirror.py check_redaction.py check_headers.py check_config_writes.py check_session_scratch.py check_flow_strategy.py check_ui_boundary.py check_grab_mode.py check_selection_key.py selftest_redaction.py; do
-        if "${PY}" "${ROOT}/scripts/${script}"; then :; else fail=1; fi
-    done
+    # 门禁清单只在 scripts/gates.txt 里写一份：CI 跑的是同一份，
+    # 不会再出现"本地过了 CI 没跑"或反之的漂移（评审 finding 13）。
+    if ! "${PY}" "${ROOT}/scripts/run_gates.py" --root "${ROOT}"; then fail=1; fi
 fi
 
 if [ "${fail}" -ne 0 ]; then

@@ -8,7 +8,7 @@
   * 枚举改名 EFASTINTERVAL（值仍为 4，兼容旧配置），语义只描述轮询节奏；
   * GrabController 只读 ConfigData::grabSetting.grabMode，不持有设置对话框，
     也不写任何配置键；15 次回落只是本轮运行期状态；
-  * SettingDialog 没有模式改写接口，单选按钮只由用户操作；
+  * 抢票设置分区没有模式改写接口，单选按钮只由用户操作；
   * 两个键（grab_mode / grab_fixed_time）互不以对方为前提。
 
 Run:  python scripts/check_grab_mode.py [--root DIR]
@@ -156,12 +156,12 @@ def main() -> int:
     elif "settingDialog" in main_c[pos:pos + 300]:
         violations.append("MainWindow must not inject SettingDialog into GrabController")
 
-    set_h = read("include/app/views/dialogs/settingdialog.h")
-    set_c = read("src/app/views/dialogs/settingdialog.cpp")
-    if "fastIntervalRb" not in set_h or "fastIntervalRb" not in set_c:
-        violations.append("SettingDialog radio must be named fastIntervalRb")
-    if "高频模式" not in set_c or "定时抢票模式(间隔1秒" in set_c:
-        violations.append("SettingDialog label must describe high-frequency polling, not scheduled trigger")
+    grab_h = read("include/app/views/dialogs/settings/grabsettingspage.h")
+    grab_c = read("src/app/views/dialogs/settings/grabsettingspage.cpp")
+    if "fastIntervalRb" not in grab_h or "fastIntervalRb" not in grab_c:
+        violations.append("grab settings radio must be named fastIntervalRb")
+    if "高频模式" not in grab_c or "定时抢票模式(间隔1秒" in grab_c:
+        violations.append("grab settings label must describe high-frequency polling, not scheduled trigger")
 
     if violations:
         print(f"GRAB MODE VIOLATIONS ({len(violations)}) across {scanned} files\n")

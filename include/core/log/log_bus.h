@@ -1,10 +1,52 @@
 #ifndef CORE_LOG_LOG_BUS_H
 #define CORE_LOG_LOG_BUS_H
 
+#include <QDebug>
 #include <QObject>
 #include <QString>
 
 namespace core {
+
+// 日志行：把若干片段拼成一行，一次性交给 LogBus。
+//
+// "日志只有一个出口"是不变量，但"只有一个出口"不等于"只能有一种写法"。
+// 这个小工具让调用点保持 `<<` 的手感：
+//
+//     logMessage(core::logLine() << "public ip: " << publicIp);
+//
+// 用 QDebug 拼，格式与原来的 qDebug 完全一致；区别只是它不再自己往 stderr 写，
+// 而是把结果交给 LogBus——界面日志栏是用户唯一能看见的地方，
+// 而 release 构建里 qDebug 是被编译掉的（QT_NO_DEBUG_OUTPUT）。
+class LogLine
+{
+public:
+    LogLine() = default;
+    ~LogLine() = default;
+    // 一行日志只往一个出口写一次：拷贝它没有意义，也不该发生。
+    LogLine(const LogLine &) = delete;
+    LogLine &operator=(const LogLine &) = delete;
+
+    template <typename T>
+    LogLine &operator<<(const T &value)
+    {
+        QDebug debug(&m_text);
+        debug.noquote() << value;
+        return *this;
+    }
+
+    // 交给 LogBus 的是拼好的整行。
+    operator QString() const { return m_text; }
+    QString text() const { return m_text; }
+
+private:
+    QString m_text;
+};
+
+// 建一行日志：core::logLine() << a << b << c
+inline LogLine logLine()
+{
+    return LogLine();
+}
 
 // 全局唯一的日志通道，放在 core：net 与 app 都只依赖它，谁都不用再各自声明
 // logMessage 信号。产生日志的模块调 post()，界面在这里连一次即可。
