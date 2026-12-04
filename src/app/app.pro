@@ -27,6 +27,7 @@ win32-msvc* {
 
 SOURCES += \
     platform/secret_store.cpp \
+    platform/secretbackend.cpp \
     ../../lib/ntp/src/ntp.cpp \
     charts/barchart.cpp \
     charts/linechart.cpp \
@@ -70,6 +71,7 @@ SOURCES += \
 
 HEADERS += \
     ../../include/app/platform/secret_store.h \
+    ../../include/app/platform/secretbackend.h \
     ../../include/app/shell/appcontroller.h \
     ../../include/app/services/notificationservice.h \
     ../../include/app/services/systemclock.h \

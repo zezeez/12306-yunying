@@ -1,0 +1,141 @@
+#include <QtTest>
+
+#include "app/platform/secret_store.h"
+#include "app/platform/secretbackend.h"
+#include "core/protocol/sm4key.h"
+#include "lib/sm4/include/sm4.h"
+
+// 凭据保管的落盘格式与后端协商。
+//
+// 背景（审查报告 Medium 第 8 条）：秘密原来用一把写死在二进制里的密钥
+// （SM4_KEY_SECRET）"加密"后写进配置文件——密钥随安装包分发给所有用户，
+// 拿到配置文件的任何进程/备份都能解出密码。那不是加密，是编码。
+//
+// 现在秘密交给操作系统保管（Windows DPAPI / macOS Keychain / Linux libsecret）：
+//   * 找不到任何可用后端时宁可不落盘，也不再退回内置密钥；
+//   * 落盘串带前缀，读的时候按前缀分派到对应后端；
+//   * 旧格式（纯 SM4、DPAPI+SM4）仍然读得出来，下次保存自动升级。
+class SecretBackendTest : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void writableBackendIsNegotiated();
+    void legacyFormatIsNeverUsedForWriting();
+    void protectedValueNeverContainsPlaintext();
+    void protectedValueRoundTrips();
+    void legacySm4CiphertextIsStillReadable();
+    void foreignPlatformFormatIsRejectedWithReason();
+    void brokenCiphertextIsRejectedWithReason();
+    void emptyPlaintextNeedsNoBackend();
+};
+
+// 本机必须协商出一个可写后端；写入格式必须带前缀（否则读的时候无从分派）。
+void SecretBackendTest::writableBackendIsNegotiated()
+{
+    const app::SecretBackend *backend = app::writableSecretBackend();
+    QVERIFY(backend != nullptr);
+    QVERIFY(backend->writable());
+    QVERIFY(!backend->prefix().isEmpty());
+    QVERIFY(!app::SecretStore::backendName().isEmpty());
+}
+
+// 历史格式（内置密钥）只能读，不能写——否则又退回"密钥在二进制里"的老路。
+void SecretBackendTest::legacyFormatIsNeverUsedForWriting()
+{
+    bool sawLegacy = false;
+    for (const app::SecretBackend *backend : app::knownSecretBackends()) {
+        if (backend->id() != QLatin1String("sm4-legacy")) {
+            continue;
+        }
+        sawLegacy = true;
+        QVERIFY(!backend->writable());
+    }
+    QVERIFY(sawLegacy);
+}
+
+// 落盘串里绝不能出现明文。
+void SecretBackendTest::protectedValueNeverContainsPlaintext()
+{
+    const QString plain = QStringLiteral("hunter2-明文口令");
+    const auto stored = app::SecretStore::protect(QStringLiteral("login/passwd"), plain);
+    QVERIFY(stored.ok);
+    QVERIFY(!stored.value.isEmpty());
+    QVERIFY(!stored.value.contains(plain));
+}
+
+// 保护 → 解开，往返必须拿回同一份明文。
+void SecretBackendTest::protectedValueRoundTrips()
+{
+    const QString key = QStringLiteral("login/passwd");
+    const QString plain = QStringLiteral("s3cret-口令-123");
+    const auto stored = app::SecretStore::protect(key, plain);
+    QVERIFY(stored.ok);
+
+    const auto back = app::SecretStore::unprotect(key, stored.value);
+    QVERIFY(back.ok);
+    QCOMPARE(back.value, plain);
+}
+
+// 旧格式（纯 SM4）仍然读得出来：用户升级后不必重新输入密码。
+// 但它不会再被写出去——下次保存自动升级到平台后端。
+void SecretBackendTest::legacySm4CiphertextIsStillReadable()
+{
+    const QString plain = QStringLiteral("legacy-口令");
+    const QString cipher = sm4_encrypt_ecb(plain, SM4_KEY_SECRET);
+    QVERIFY(!cipher.isEmpty());
+    QVERIFY(cipher != plain);
+
+    const auto back = app::SecretStore::unprotect(QStringLiteral("login/passwd"), cipher);
+    QVERIFY(back.ok);
+    QCOMPARE(back.value, plain);
+}
+
+// 别的平台保管的凭据：本机没有对应后端，必须说清楚原因，
+// 而不是把乱码交给调用方。
+void SecretBackendTest::foreignPlatformFormatIsRejectedWithReason()
+{
+    const app::SecretBackend *foreign = nullptr;
+    for (const app::SecretBackend *backend : app::knownSecretBackends()) {
+        if (backend->id() != QLatin1String("sm4-legacy") && !backend->isAvailable(nullptr)) {
+            foreign = backend;
+            break;
+        }
+    }
+    QVERIFY(foreign != nullptr);
+
+    const auto back = app::SecretStore::unprotect(QStringLiteral("login/passwd"),
+                                                   foreign->prefix() + QStringLiteral("Zm9v"));
+    QVERIFY(!back.ok);
+    QVERIFY(!back.error.isEmpty());
+    QVERIFY(back.value.isEmpty());
+}
+
+// 坏掉的密文必须失败并给出原因，不能把乱码当成明文。
+void SecretBackendTest::brokenCiphertextIsRejectedWithReason()
+{
+    const app::SecretBackend *backend = app::writableSecretBackend();
+    QVERIFY(backend != nullptr);
+
+    const auto back = app::SecretStore::unprotect(QStringLiteral("login/passwd"),
+                                                   backend->prefix() + QStringLiteral("bm90LXZhbGlk"));
+    QVERIFY(!back.ok);
+    QVERIFY(!back.error.isEmpty());
+    QVERIFY(back.value.isEmpty());
+}
+
+// 空明文就是"没有凭据"：不需要后端，也不产生密文。
+void SecretBackendTest::emptyPlaintextNeedsNoBackend()
+{
+    const auto stored = app::SecretStore::protect(QStringLiteral("login/passwd"), QString());
+    QVERIFY(stored.ok);
+    QVERIFY(stored.value.isEmpty());
+
+    const auto back = app::SecretStore::unprotect(QStringLiteral("login/passwd"), QString());
+    QVERIFY(back.ok);
+    QVERIFY(back.value.isEmpty());
+}
+
+QTEST_APPLESS_MAIN(SecretBackendTest)
+
+#include "tst_secret.moc"

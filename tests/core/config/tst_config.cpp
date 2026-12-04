@@ -24,19 +24,24 @@ namespace {
 class TestSecretCodec : public core::SecretCodec
 {
 public:
-    QString protect(const QString &plain) const override
+    Result protect(const QString &key, const QString &plain) const override
     {
+        Q_UNUSED(key)
         // 与真实 SecretStore 对齐：空明文不产生密文，避免 decode() 把
         // "enc:"（非空输入解出空串）误判成解密失败。
-        return plain.isEmpty() ? QString() : QStringLiteral("enc:") + plain;
+        if (plain.isEmpty()) {
+            return Result{QString(), true, QString()};
+        }
+        return Result{QStringLiteral("enc:") + plain, true, QString()};
     }
 
-    QString unprotect(const QString &stored) const override
+    Result unprotect(const QString &key, const QString &stored) const override
     {
+        Q_UNUSED(key)
         if (!stored.startsWith(QStringLiteral("enc:"))) {
-            return stored;
+            return Result{stored, true, QString()};
         }
-        return stored.mid(4);
+        return Result{stored.mid(4), true, QString()};
     }
 };
 
@@ -47,17 +52,40 @@ TestSecretCodec g_testSecretCodec;
 class FailingSecretCodec : public core::SecretCodec
 {
 public:
-    QString protect(const QString &plain) const override
+    Result protect(const QString &key, const QString &plain) const override
     {
-        return QStringLiteral("enc:") + plain;
+        Q_UNUSED(key)
+        return Result{QStringLiteral("enc:") + plain, true, QString()};
     }
-    QString unprotect(const QString &) const override
+    Result unprotect(const QString &key, const QString &stored) const override
     {
-        return QString();
+        Q_UNUSED(key)
+        Q_UNUSED(stored)
+        return Result{QString(), false, QStringLiteral("cannot decrypt")};
     }
 };
 
 FailingSecretCodec g_failingSecretCodec;
+
+// 没有可用保管后端的实现：protect 一律失败。
+// 用来验证"没有后端就不落盘"——绝不把明文或伪密文写进配置文件。
+class NoBackendSecretCodec : public core::SecretCodec
+{
+public:
+    Result protect(const QString &key, const QString &plain) const override
+    {
+        Q_UNUSED(key)
+        Q_UNUSED(plain)
+        return Result{QString(), false, QStringLiteral("no backend")};
+    }
+    Result unprotect(const QString &key, const QString &stored) const override
+    {
+        Q_UNUSED(key)
+        return Result{stored, true, QString()};
+    }
+};
+
+NoBackendSecretCodec g_noBackendSecretCodec;
 
 // 临时替换 codec，作用域结束自动恢复——即使断言失败提前返回也不会污染后续用例。
 struct ScopedCodec {
@@ -102,6 +130,8 @@ private slots:
     void secretFieldsAreEncryptedOnDisk();
     void secretReadBackEqualsPlaintext();
     void failedSecretDecodeReportsExplicitError();
+    void undecodableSecretCiphertextSurvivesFullCommit();
+    void secretIsNotPersistedWithoutBackend();
     void grabModeMigrationAndSingleTruth();
     void writeGuardPrefersLiveModel();
     void writeGuardDoesNotWriteDisk();
@@ -577,7 +607,11 @@ void ConfigTest::secretReadBackEqualsPlaintext()
     QCOMPARE(data.loginInfo.passwd, plain);
 }
 
-// 解密失败必须显式报错并回落默认值：不能把密文/乱码静默当成"没设置密码"。
+// 解密失败必须显式报错：不能把密文/乱码静默当成"没设置密码"。
+//
+// 同时守住另一条：磁盘上的原密文必须原样保留。旧实现在这里回落默认值，
+// 随后整份提交（saveToStore）会把默认值写回磁盘、把原密文抹掉——
+// 用户换回原机器也再也拿不回原凭据。
 void ConfigTest::failedSecretDecodeReportsExplicitError()
 {
     {
@@ -591,11 +625,68 @@ void ConfigTest::failedSecretDecodeReportsExplicitError()
 
     // ignoreMessage 同时断言"确实报了错"和"错误文本明确指向这个键"。
     QTest::ignoreMessage(QtWarningMsg,
-                         "config secret login/passwd failed to decode - falling back to default");
+                         "config secret login/passwd failed to decode - kept on disk, not overwritten");
 
     core::ConfigStore store;
-    // 解不开时回落到 schema 默认值（空串），而不是密文或乱码。
+    // 解不开时对调用方表现为空明文，而不是密文或乱码。
     QCOMPARE(store.value(core::kLoginPasswd).toString(), QString());
+}
+
+// 解不开的密文不能被整份提交抹掉。
+//
+// 这是"解码失败保留原值"的核心：旧实现解码失败后回落默认值，
+// saveToStore() 随即把默认值写回磁盘，原密文就此消失。
+void ConfigTest::undecodableSecretCiphertextSurvivesFullCommit()
+{
+    const QString key = QString::fromLatin1(core::kLoginPasswd);
+    {
+        core::ConfigStore store;
+        store.setValue(core::kLoginPasswd, QStringLiteral("will-not-decode"));
+        store.sync();
+    }
+    QSettings raw;
+    const QString ciphertext = raw.value(key).toString();
+    QVERIFY(!ciphertext.isEmpty());
+
+    // 换成解不开的实现后读一次：调用方拿到空明文，但磁盘上的密文不动。
+    {
+        ScopedCodec codec(&g_failingSecretCodec);
+        QTest::ignoreMessage(QtWarningMsg,
+                             "config secret login/passwd failed to decode - kept on disk, not overwritten");
+        core::ConfigStore store;
+        QCOMPARE(store.value(core::kLoginPasswd).toString(), QString());
+    }
+    QVERIFY(core::ConfigStore::isUndecodableSecret(key));
+
+    // 整份提交（退出时的 commitNow 就是它）不能把这份密文删掉或换成默认值。
+    ConfigData data;
+    data.loginInfo.keepPasswd = true;
+    data.saveToStore();
+    QSettings after;
+    QCOMPARE(after.value(key).toString(), ciphertext);
+}
+
+// 没有可用的保管后端时，秘密不落盘：既不写明文，也不写"伪密文"。
+//
+// 旧实现在平台保护失败时回落到内置密钥的 SM4——密钥写在二进制里，
+// 那不是加密。宁可让用户每次重新输入。
+void ConfigTest::secretIsNotPersistedWithoutBackend()
+{
+    const QString key = QString::fromLatin1(core::kLoginPasswd);
+    QSettings raw;
+    raw.remove(key);
+    raw.sync();
+
+    ScopedCodec codec(&g_noBackendSecretCodec);
+    QTest::ignoreMessage(QtWarningMsg, "config secret login/passwd not persisted: no backend");
+
+    core::ConfigStore store;
+    store.setValue(core::kLoginPasswd, QStringLiteral("hunter2"));
+    store.sync();
+
+    // 磁盘上什么都没有：既不是明文，也不是任何形式的密文。
+    QVERIFY(!raw.contains(key));
+    QVERIFY(raw.value(key).toString().isEmpty());
 }
 
 // grab_mode 是模式的唯一真相：新键存在时直接采用，不受历史布尔干扰；

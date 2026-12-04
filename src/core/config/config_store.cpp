@@ -1,6 +1,7 @@
 #include "core/config/config_store.h"
 
 #include <QDebug>
+#include <QSet>
 
 #include "core/config/appconfig.h"
 #include "core/config/config_bindings.h"
@@ -17,6 +18,8 @@ QStringList gTrackedKeys;
 // guard 期间被抑制的写入（见 config_store.h 的 SuppressedWrite）：诊断用，不重放。
 // 抑制计数本身已移入 AppConfig（全局，与活模型同生命周期），不再用 thread_local。
 thread_local QList<ConfigStore::SuppressedWrite> gSuppressedWrites;
+// 解不开的秘密键（进程级）：磁盘上的原密文要原样保留，见 ConfigStore::isUndecodableSecret。
+QSet<QString> gUndecodableSecrets;
 
 QVariant coerceToFieldType(const ConfigField &field, const QVariant &value)
 {
@@ -141,13 +144,18 @@ QVariant ConfigStore::value(const QString &key, const QVariant &fallback) const
         if (binding != nullptr && binding->secret) {
             // 秘密字段：磁盘上只有密文，编解码只在持久化层做这一次。
             // value() 对外永远返回模型明文，调用方不需要（也不应该）自己解密。
-            const auto decoded = decodeSecret(stored.toString());
+            const auto decoded = decodeSecret(key, stored.toString());
             if (!decoded.ok) {
-                // 解密失败必须显式报错并回落默认值：不能把密文/乱码静默当成
-                // "没设置密码"或"密码错误"交给调用方，更不能让旧密文被写回去。
+                // 解不开必须显式报错：不能把密文/乱码静默当成"没设置密码"或
+                // "密码错误"交给调用方。
+                //
+                // 同时把该键记下来：磁盘上的原密文必须原样保留。旧实现在这里
+                // 回落默认值，随后整份提交（saveToStore）会把默认值写回磁盘，
+                // 把原密文抹掉——用户换回原机器也再也拿不回原凭据。
                 qWarning().noquote() << "config secret" << key
-                           << "failed to decode - falling back to default";
-                stored = QVariant(); // 作废这一份，落到下面的 default/fallback
+                           << "failed to decode - kept on disk, not overwritten";
+                gUndecodableSecrets.insert(key);
+                stored = QVariant(); // 对调用方表现为"没有可用凭据"
             } else {
                 stored = QVariant(decoded.value);
             }
@@ -205,9 +213,35 @@ void ConfigStore::setValue(const QString &key, const QVariant &value)
     }
     const ConfigBinding *binding = findConfigBinding(key);
     // 秘密字段在持久化层加密：模型与调用方看到的都是明文，磁盘上只有密文。
-    const QVariant onDisk =
-        (binding != nullptr && binding->secret) ? QVariant(protectSecret(coerced.toString())) : coerced;
-    m_settings.setValue(key, onDisk);
+    //
+    // 两条硬约束：
+    //   * 编不出来就不写盘。没有可用的凭据后端时，宁可让用户每次重新输入，
+    //     也不能把明文或一把写死在二进制里的"密钥"落到配置文件里。
+    //   * 解不开的旧密文不被覆盖。该键这次没有新值时保留磁盘上的原样，
+    //     等用户重新输入后再整体替换。
+    bool writesToDisk = true;
+    QVariant onDisk = coerced;
+    if (binding != nullptr && binding->secret) {
+        if (gUndecodableSecrets.contains(key) && coerced.toString().isEmpty()) {
+            qWarning().noquote() << "config secret" << key
+                       << "keeps its unreadable ciphertext (no new value)";
+            writesToDisk = false;
+        } else {
+            const auto encoded = protectSecret(key, coerced.toString());
+            if (!encoded.ok) {
+                qWarning().noquote() << "config secret" << key
+                           << "not persisted:" << encoded.error;
+                writesToDisk = false;
+            } else {
+                onDisk = QVariant(encoded.value);
+                // 写成功即表示用户重新给了凭据：这个键不再"解不开"。
+                gUndecodableSecrets.remove(key);
+            }
+        }
+    }
+    if (writesToDisk) {
+        m_settings.setValue(key, onDisk);
+    }
 
     // 写入即同步模型 + 去抖提交（见头文件里的写入契约）。这条路径不再触发
     // 整份配置重载，也不会每次写入都发布一份新快照。
@@ -290,6 +324,16 @@ QList<ConfigStore::SuppressedWrite> ConfigStore::takeSuppressedWrites()
     QList<SuppressedWrite> writes = gSuppressedWrites;
     gSuppressedWrites.clear();
     return writes;
+}
+
+bool ConfigStore::isUndecodableSecret(const QString &key)
+{
+    return gUndecodableSecrets.contains(key);
+}
+
+void ConfigStore::clearUndecodableSecret(const QString &key)
+{
+    gUndecodableSecrets.remove(key);
 }
 
 }

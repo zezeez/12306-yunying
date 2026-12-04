@@ -91,6 +91,20 @@ public:
     };
     static QList<SuppressedWrite> takeSuppressedWrites();
 
+    // 本次运行中解密失败的秘密键。
+    //
+    // 这些键在磁盘上仍是（解不开的）密文：换用户、换机器、DPAPI 主体变了、
+    // 数据损坏都会走到这里。它们的原密文必须原样保留——整份提交既不能把它们
+    // 当成"没设置过"删掉，也不能用默认值盖掉：那会让用户搬回原机器时再也
+    // 拿不回原凭据，而且没有第二次机会。
+    //
+    // 列表是进程级的：saveToStore() 会新建一个 Store，实例级成员看不到别的
+    // 实例读出来的失败。
+    static bool isUndecodableSecret(const QString &key);
+
+    // 用户重新给了凭据后解除标记：这个键不再"解不开"，整份提交会照常写它。
+    static void clearUndecodableSecret(const QString &key);
+
 private:
     mutable QSettings m_settings;
     bool m_syncModel;

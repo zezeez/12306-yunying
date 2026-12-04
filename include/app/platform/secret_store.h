@@ -3,6 +3,12 @@
 
 #include <QString>
 
+#include "core/config/secret_codec.h"
+
+namespace core {
+class LogBus;
+}
+
 namespace app {
 
 // 本地秘密（12306 密码、邮箱授权码）的落盘编解码。
@@ -11,29 +17,38 @@ namespace app {
 // 密钥随安装包分发给所有用户，等价于明文（docs/ARCHITECTURE.md 已承认这一点），
 // 拿到配置文件的任何进程/备份都能解出密码。
 //
-// 这里在 SM4 之上再套一层**平台凭据保护**（Windows 用 DPAPI，绑定当前登录用户），
-// 落盘格式带前缀以便平滑迁移：
+// 现在秘密交给操作系统保管（见 app::SecretBackend）：
+//   * Windows DPAPI   —— "dpapi:v2:" + base64(DPAPI(明文))
+//   * macOS Keychain  —— "keychain:v1:" + base64(条目名)，明文在钥匙串里
+//   * Linux libsecret —— "libsecret:v1:" + base64(条目名)，明文在 Secret Service 里
 //
-//   "dpapi:v1:" + base64(DPAPI(SM4(明文)))   —— 新写入的格式
-//   "..."（无前缀）                            —— 旧格式（纯 SM4），仍可读
+// 旧格式仍然读得出来，下次保存自动升级：
+//   * "dpapi:v1:" + base64(DPAPI(SM4(明文)))
+//   * 无前缀的纯 SM4 密文
 //
-// 读取旧格式时照常解出明文，下次保存自动升级成新格式；平台不支持时退化为 SM4，
-// 保证功能可用（安全性等同旧版，不倒退）。
+// 找不到任何可用的平台后端时，protect() 失败——调用方（ConfigStore）据此拒绝
+// 落盘。既不写明文，也不退回到内置密钥。
 class SecretStore
 {
 public:
-    // 把明文编码成可落盘的字符串。空串返回空串。
-    static QString protect(const QString &plain);
+    // 把明文编码成可落盘的字符串。
+    //
+    // 成功时 Result.value 是带前缀的完整落盘串；空明文返回空串（表示"没有凭据"）。
+    // 失败时 Result.ok 为 false，Result.error 说明原因（供界面提示）。
+    static core::SecretCodec::Result protect(const QString &key, const QString &plain);
 
-    // 还原明文。无法解密（换用户/换机器/数据损坏）时返回空串，调用方按"没有保存过"处理。
-    static QString unprotect(const QString &stored);
-
-    // 该字符串是否是平台保护过的格式（用于判断是否需要重新保存升级）。
-    static bool isPlatformProtected(const QString &stored);
+    // 还原明文。无法解密（换用户/换机器/数据损坏/别的平台保管）时返回失败。
+    static core::SecretCodec::Result unprotect(const QString &key, const QString &stored);
 
     // 把实现装进 core::setSecretCodec()，让 core 的配置装载能解出明文。
     // 必须在任何 ConfigData::loadFromStore() 之前调用（main() 一开始就调）。
-    static void install();
+    //
+    // logBus 用于把"没有保存成功/解不开"这类事件写进界面可见的日志通道。
+    static void install(core::LogBus *logBus);
+
+    // 当前用于写入的平台后端名（"dpapi" / "keychain" / "libsecret"）；
+    // 没有可用后端时返回空串。
+    static QString backendName();
 };
 
 } // namespace app

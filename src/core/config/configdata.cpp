@@ -100,6 +100,11 @@ void ConfigData::saveToStore() const
             store.remove(key);
             continue;
         }
+        // 解不开的秘密键原样保留：整份提交既不能把它当成"没设置过"删掉，
+        // 也不能用默认值盖掉。用户换回原机器时，那份原密文还得能用。
+        if (core::ConfigStore::isUndecodableSecret(key)) {
+            continue;
+        }
         const QVariant modelValue = binding.get(*this);
         const core::ConfigField *field = core::findConfigField(key);
         // 等于有效默认值的项不落盘：磁盘上只留"用户改过"的东西，
@@ -130,6 +135,11 @@ bool ConfigData::setValue(const QString &key, const QVariant &value)
         return false;
     }
     binding->set(*this, value);
+    // 用户重新给了秘密：这个键不再"解不开"，整份提交会照常把它写回磁盘。
+    // （此前解不开的那份密文已经作废，理应被新值替换。）
+    if (binding->secret) {
+        core::ConfigStore::clearUndecodableSecret(key);
+    }
     refreshDerived();
     return true;
 }

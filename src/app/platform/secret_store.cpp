@@ -1,143 +1,114 @@
 #include "app/platform/secret_store.h"
-#include "core/config/secret_codec.h"
 
-#include <QByteArray>
-#include <QDebug>
-
-#include "core/protocol/sm4key.h"
-#include "lib/sm4/include/sm4.h"
-
-#ifdef Q_OS_WIN
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
-#include <wincrypt.h>
-#endif
+#include "app/platform/secretbackend.h"
+#include "core/config/config_keys.h"
+#include "core/log/log_bus.h"
 
 namespace app {
 
 namespace {
 
-const char kPlatformPrefix[] = "dpapi:v1:";
-
-#ifdef Q_OS_WIN
-// DPAPI：以当前用户为作用域加密，别的用户/别的机器拿不到明文。
-// CRYPTPROTECT_LOCAL_MACHINE 故意不加——那会让同机任意进程都能解。
-QByteArray dpapiProtect(const QByteArray &plain)
+// 秘密键的界面用名：日志里写"登录密码"比写"login/passwd"有用。
+QString secretDisplayName(const QString &key)
 {
-    DATA_BLOB in;
-    in.pbData = reinterpret_cast<BYTE *>(const_cast<char *>(plain.data()));
-    in.cbData = static_cast<DWORD>(plain.size());
-
-    DATA_BLOB out;
-    out.pbData = nullptr;
-    out.cbData = 0;
-    if (!CryptProtectData(&in, L"yunying-secret", nullptr, nullptr, nullptr,
-                          CRYPTPROTECT_UI_FORBIDDEN, &out)) {
-        return QByteArray();
+    if (key == QLatin1String(core::kLoginPasswd)) {
+        return QStringLiteral("登录密码");
     }
-    const QByteArray result(reinterpret_cast<const char *>(out.pbData),
-                            static_cast<int>(out.cbData));
-    LocalFree(out.pbData);
-    return result;
+    if (key == QLatin1String(core::kEmailNotifyAuthCode)) {
+        return QStringLiteral("邮箱授权码");
+    }
+    return key;
 }
 
-QByteArray dpapiUnprotect(const QByteArray &blob)
+core::SecretCodec::Result failure(const QString &error)
 {
-    DATA_BLOB in;
-    in.pbData = reinterpret_cast<BYTE *>(const_cast<char *>(blob.data()));
-    in.cbData = static_cast<DWORD>(blob.size());
-
-    DATA_BLOB out;
-    out.pbData = nullptr;
-    out.cbData = 0;
-    if (!CryptUnprotectData(&in, nullptr, nullptr, nullptr, nullptr,
-                            CRYPTPROTECT_UI_FORBIDDEN, &out)) {
-        return QByteArray();
-    }
-    const QByteArray result(reinterpret_cast<const char *>(out.pbData),
-                            static_cast<int>(out.cbData));
-    LocalFree(out.pbData);
+    core::SecretCodec::Result result;
+    result.ok = false;
+    result.error = error;
     return result;
 }
-#endif
 
 } // namespace
 
-QString SecretStore::protect(const QString &plain)
+core::SecretCodec::Result SecretStore::protect(const QString &key, const QString &plain)
 {
     if (plain.isEmpty()) {
-        return QString();
+        // 空明文就是"没有凭据"：不产生密文，也不需要后端。
+        return core::SecretCodec::Result();
     }
-    const QString legacy = sm4_encrypt_ecb(plain, SM4_KEY_SECRET);
-#ifdef Q_OS_WIN
-    const QByteArray blob = dpapiProtect(legacy.toUtf8());
-    if (!blob.isEmpty()) {
-        return QString::fromLatin1(kPlatformPrefix) +
-               QString::fromLatin1(blob.toBase64());
+    const SecretBackend *backend = writableSecretBackend();
+    if (backend == nullptr) {
+        return failure(QStringLiteral("本机没有可用的凭据保管后端（需要系统钥匙串或 DPAPI 支持）"));
     }
-    // 平台保护失败时退化为旧格式：宁可等同旧版安全性，也不要丢掉用户已保存的凭据。
-    qWarning() << "secret_store: DPAPI protect failed, falling back to legacy encoding";
-#endif
-    return legacy;
+    QString stored;
+    QString error;
+    if (!backend->protect(&stored, key, plain, &error)) {
+        return failure(error.isEmpty() ? QStringLiteral("凭据写入失败") : error);
+    }
+    return core::SecretCodec::Result{stored, true, QString()};
 }
 
-QString SecretStore::unprotect(const QString &stored)
+core::SecretCodec::Result SecretStore::unprotect(const QString &key, const QString &stored)
 {
     if (stored.isEmpty()) {
-        return QString();
+        return core::SecretCodec::Result();
     }
-    const QString prefix = QString::fromLatin1(kPlatformPrefix);
-    if (stored.startsWith(prefix)) {
-#ifdef Q_OS_WIN
-        const QByteArray blob = QByteArray::fromBase64(stored.mid(prefix.size()).toLatin1());
-        const QByteArray legacy = dpapiUnprotect(blob);
-        if (legacy.isEmpty()) {
-            // 换用户/换机器/数据损坏都会走到这里；按"没有保存过"处理，不吐乱码。
-            qWarning() << "secret_store: DPAPI unprotect failed, secret ignored";
-            return QString();
-        }
-        return sm4_decrypt_ecb(QString::fromUtf8(legacy), SM4_KEY_SECRET);
-#else
-        return QString();
-#endif
+    const SecretBackend *backend = secretBackendFor(stored);
+    if (backend == nullptr) {
+        return failure(QStringLiteral("无法识别这条凭据的存储格式"));
     }
-    // 旧格式：纯 SM4。继续支持读取，下次保存会被 protect() 升级。
-    return sm4_decrypt_ecb(stored, SM4_KEY_SECRET);
+    QString plain;
+    QString error;
+    if (!backend->unprotect(&plain, key, stored, &error)) {
+        return failure(error.isEmpty() ? QStringLiteral("凭据解密失败") : error);
+    }
+    return core::SecretCodec::Result{plain, true, QString()};
 }
 
-bool SecretStore::isPlatformProtected(const QString &stored)
+QString SecretStore::backendName()
 {
-    return stored.startsWith(QString::fromLatin1(kPlatformPrefix));
+    const SecretBackend *backend = writableSecretBackend();
+    return backend == nullptr ? QString() : backend->id();
 }
 
-namespace
-{
+namespace {
 
-// core 只认接口，具体实现（DPAPI + SM4）留在 app 层，避免 core 反向依赖 app。
+// core 只认接口，具体实现（平台后端）留在 app 层，避免 core 反向依赖 app。
 class SecretCodecAdapter : public core::SecretCodec
 {
 public:
-    QString protect(const QString &plain) const override
+    void setLogBus(core::LogBus *bus) { m_logBus = bus; }
+
+    Result protect(const QString &key, const QString &plain) const override
     {
-        return SecretStore::protect(plain);
+        const Result result = SecretStore::protect(key, plain);
+        if (!result.ok && m_logBus) {
+            m_logBus->post(QStringLiteral("%1未保存：%2")
+                               .arg(secretDisplayName(key), result.error));
+        }
+        return result;
     }
 
-    QString unprotect(const QString &stored) const override
+    Result unprotect(const QString &key, const QString &stored) const override
     {
-        return SecretStore::unprotect(stored);
+        const Result result = SecretStore::unprotect(key, stored);
+        if (!result.ok && m_logBus) {
+            m_logBus->post(QStringLiteral("%1无法解密：%2")
+                               .arg(secretDisplayName(key), result.error));
+        }
+        return result;
     }
+
+private:
+    core::LogBus *m_logBus = nullptr;
 };
 
 } // namespace
 
-void SecretStore::install()
+void SecretStore::install(core::LogBus *logBus)
 {
     static SecretCodecAdapter adapter;
+    adapter.setLogBus(logBus);
     core::setSecretCodec(&adapter);
 }
 

@@ -58,16 +58,17 @@ int main(int argc, char *argv[])
     QCoreApplication::setOrganizationDomain(_("op9.top"));
     QCoreApplication::setApplicationName(_("云映"));
 
+    // 日志总线在界面线程创建：网络线程只往里投递文本，界面直接读，
+    // 任何一侧析构它都不会发生在“别人的线程”里。
+    core::LogBus logBus;
+
     // 配置在界面线程构造并发布首份快照：网络线程只读快照，
     // 避免 AppConfig 的首次构造与读盘发生在网络线程。
     // 秘密编解码必须先于配置装载安装好：ConfigData::loadFromStore() 要用它把
     // 邮箱授权码等密文解成明文（core 只认接口，具体实现在 app 层）。
-    app::SecretStore::install();
+    // 日志总线要先建好：凭据存不下或解不开时，原因要写进界面可见的日志。
+    app::SecretStore::install(&logBus);
     AppConfig::instance().publish();
-
-    // 日志总线在界面线程创建：网络线程只往里投递文本，界面直接读，
-    // 任何一侧析构它都不会发生在“别人的线程”里。
-    core::LogBus logBus;
 
     // 网络栈整体在工作线程内构造：QNetworkAccessManager、CookieJar、各项 QTimer
     // 的线程亲和性都取构造线程，构造完再 moveToThread 会让它们留在界面线程。
