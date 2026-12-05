@@ -200,7 +200,9 @@ void MidTrainQuery::queryStationTicket()
     QList<std::pair<QString, QString>> headers;
     headers.append(std::pair<QString, QString>("If-Modified-Since", "0"));
     headers.append(std::pair<QString, QString>("Cache-Control", "no-cache"));
-    http().send(HttpRequest::query(url, headers), [this](QNetworkReply *reply_) { queryStationTicketReply(reply_); });
+    http().send(HttpRequest::query(url, headers,
+                                   net::http::queryCookieScope(uc.anonymousQuery)),
+                [this](QNetworkReply *reply_) { queryStationTicketReply(reply_); });
 }
 
 void MidTrainQuery::queryStationTicketReply(QNetworkReply *reply)

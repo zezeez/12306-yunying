@@ -34,7 +34,9 @@ void CandidateFlowController::queryDiffDateTicket(const QString &date)
     headers.append(std::pair<QString, QString>("If-Modified-Since", "0"));
     headers.append(std::pair<QString, QString>("Cache-Control", "no-cache"));
     // 候补跨日期查票属候补流程：只受候补代次约束，订单换代次不作废它。
-    http().send(HttpRequest::query(url, headers), reply([this, date](QNetworkReply *r) { queryDiffDateTicketReply(r, date); }));
+    http().send(HttpRequest::query(url, headers,
+                                   net::http::queryCookieScope(uc.anonymousQuery)),
+                reply([this, date](QNetworkReply *r) { queryDiffDateTicketReply(r, date); }));
 }
 
 bool CandidateFlowController::chechFace()

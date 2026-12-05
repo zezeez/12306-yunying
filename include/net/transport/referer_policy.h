@@ -3,6 +3,8 @@
 
 #include <QUrl>
 
+#include "net/transport/http_request.h"
+
 class QNetworkRequest;
 class NetworkAdapter;
 
@@ -17,7 +19,7 @@ public:
 
     void reset();
     void apply(NetworkAdapter &adapter, QNetworkRequest &request,
-               const QUrl &url, bool anonymous) const;
+               const QUrl &url, CookieScope cookies) const;
 
 private:
     QUrl m_page;

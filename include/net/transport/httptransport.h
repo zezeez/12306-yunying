@@ -38,6 +38,12 @@ public:
     void resetRefererUrl();
     void ignoreReply(QNetworkReply *reply);
 
+    // 匿名会话 JSESSIONID 快照：登录入口在匿名阶段捕获，登录态失效时清空。
+    // Session 作用域用它替代 Jar 里登录态的 JSESSIONID（见 CookieAPI）。
+    bool captureAnonymousSession();
+    QByteArray anonymousSessionId() const;
+    void clearAnonymousSession();
+
     // 诊断/测试用：当前未收口的 RTT 计时项数。正常回包处理后应为 0。
     int pendingRttCount() const;
 

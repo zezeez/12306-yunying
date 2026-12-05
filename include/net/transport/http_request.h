@@ -18,6 +18,13 @@ using Header = std::pair<QString, QString>;
 using Headers = QList<Header>;
 
 enum class Method { Get, Post };
+// 单 QNAM 下的请求级 Cookie 作用域。历史上用第二个 QNAM + 空 Jar 实现"匿名"，
+// Jar 合并后隔离下沉到这里：manager 只有一套，按请求决定带哪些 Cookie。
+//   Full:    带 CookieJar 里匹配该 URL 的全部 Cookie（普通请求、下单）。
+//   Session: 只带容器会话 Cookie（JSESSIONID），过滤登录态——登录态下的匿名查询。
+//   None:    完全不带 Cookie（公网 IP、升级包、支付网关）。
+// 注意：余票查询绝不能用 None，那会丢 JSESSIONID 并被 302 到 error.html。
+enum class CookieScope { Full, Session, None };
 // Page: 走页面基准生成 Origin/Referer（普通请求与余票查询）；
 // None: 裸匿名请求，不带 Origin/Referer/Cookie（公网 IP、升级包、支付网关）。
 enum class RefererMode { Page, None };
@@ -28,6 +35,13 @@ enum class RttMode { Sample, Skip };
 constexpr QNetworkRequest::Attribute kRedirectCountAttr =
     static_cast<QNetworkRequest::Attribute>(QNetworkRequest::User + 1);
 constexpr int kMaxRedirects = 5;
+
+// 用户设置 → 查询 Cookie 作用域。只有 Full/Session 两种：匿名查询开关只过滤
+// 登录态 Cookie，不会关掉 JSESSIONID，否则查询会被 302 到 error.html。
+inline CookieScope queryCookieScope(bool anonymousQuery)
+{
+    return anonymousQuery ? CookieScope::Session : CookieScope::Full;
+}
 
 // 只描述"怎么重放"，不持有重放动作。默认封顶 5 次。
 struct RedirectPolicy {
@@ -44,7 +58,7 @@ struct HttpRequest {
     Headers headers;
     QByteArray body;
     RedirectPolicy redirectPolicy;
-    bool anonymous = false;
+    CookieScope cookies = CookieScope::Full;
     RefererMode referer = RefererMode::Page;
     RttMode rtt = RttMode::Sample;
 
@@ -84,12 +98,23 @@ struct HttpRequest {
         return r;
     }
 
-    // 余票查询：带页面 Referer，但不带 Cookie（原 get2）。
-    static HttpRequest query(const QUrl &url, Headers headers = {})
+    // 余票查询：带页面 Referer，作用域由调用方按配置决定（原 get2）。
+    //
+    // 12306 的 leftTicket 查询链（queryE→queryG）要求带 JSESSIONID 这类会话
+    // Cookie，否则会被 302 到 www.12306.cn/mormhweb/logFiles/error.html
+    // （正文"网络可能存在问题，请您重试一下"），被误判成设备限流。JSESSIONID
+    // 是容器会话标识，不是登录态：未登录时由 leftTicket/init、login/conf 下发。
+    //
+    // scope 只能是 Full 或 Session：
+    //   Full    带全部 Cookie（含登录态），默认；
+    //   Session 只带 JSESSIONID，实现"登录状态下的匿名查询"（用户设置项开启时）。
+    // 绝不能传 None——丢掉 JSESSIONID 会直接回到 error.html。
+    static HttpRequest query(const QUrl &url, Headers headers = {},
+                             CookieScope scope = CookieScope::Full)
     {
         HttpRequest r;
         r.url = url;
-        r.anonymous = true;
+        r.cookies = scope;
         r.headers = std::move(headers);
         return r;
     }
@@ -99,7 +124,7 @@ struct HttpRequest {
     {
         HttpRequest r;
         r.url = url;
-        r.anonymous = true;
+        r.cookies = CookieScope::None;
         r.referer = RefererMode::None;
         r.rtt = RttMode::Skip;
         r.headers = {{QStringLiteral("upgrade-insecure-"), QStringLiteral("1")},
@@ -111,7 +136,7 @@ struct HttpRequest {
     {
         HttpRequest r;
         r.url = url;
-        r.anonymous = true;
+        r.cookies = CookieScope::None;
         r.referer = RefererMode::None;
         r.rtt = RttMode::Skip;
         r.headers.append({QStringLiteral("Content-Type"), QStringLiteral("application/x-www-form-urlencoded; charset=UTF-8")});
@@ -126,7 +151,7 @@ struct HttpRequest {
         r.method = Method::Post;
         r.url = url;
         r.body = params.toUtf8();
-        r.anonymous = true;
+        r.cookies = CookieScope::None;
         r.referer = RefererMode::None;
         r.headers = {{QStringLiteral("Content-Type"), QStringLiteral("application/x-www-form-urlencoded; charset=UTF-8")},
                      {QStringLiteral("User-Agent"), QStringLiteral(USERAGENT)}};

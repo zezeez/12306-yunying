@@ -16,9 +16,9 @@ void RefererPolicy::reset()
 }
 
 void RefererPolicy::apply(NetworkAdapter &adapter, QNetworkRequest &request,
-                          const QUrl &url, bool anonymous) const
+                          const QUrl &url, CookieScope cookies) const
 {
-    adapter.setHeaders(request, url, m_page, anonymous);
+    adapter.setHeaders(request, url, m_page, cookies);
 }
 
 } // namespace net::http

@@ -18,6 +18,10 @@ struct UserConfig {
     QString staFromCode;
     QString staToCode;
     QString tourDate;
+    // 登录态下的匿名查询：开启后余票查询只带 JSESSIONID（CookieScope::Session），
+    // 不带 tk/uamtk 等登录 Cookie；关闭时用 CookieScope::Full 带全部会话 Cookie。
+    // 两种作用域都带 JSESSIONID，所以都不会触发 12306 的 error.html 重定向。
+    bool anonymousQuery = false;
     // 余票/票价显示是界面状态，不属于配置模型：由 MainWindow 持有并注入控制器。
 };
 

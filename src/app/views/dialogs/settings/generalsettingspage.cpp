@@ -196,7 +196,24 @@ void GeneralSettingsPage::build(QTabWidget *tab)
     group->setTitle(tr("筛选"));
     vLayout->addWidget(group);
 
+    // 匿名余票查询：只影响余票查询的 Cookie 作用域。开启后查询不携带登录态
+    // Cookie，但仍带容器会话 JSESSIONID——完全匿名会被 302 到 error.html。
     core::ConfigStore &setting = m_settings;
+    QCheckBox *anonQueryCb = new QCheckBox(tr("匿名余票查询（登录后不携带登录信息）"));
+    anonQueryCb->setToolTip(tr("开启后余票查询只携带站点会话 Cookie，不携带账号登录态；\n"
+                              "不影响查询成功率，但部分账号相关的展示可能不同"));
+    connect(anonQueryCb, &QCheckBox::toggled, this, [this] (bool checked) {
+        core::ConfigStore &store = m_settings;
+        store.setValue(core::kQueryTicketAnonymousQuery, checked);
+    });
+    anonQueryCb->setChecked(
+        setting.value(core::kQueryTicketAnonymousQuery, false).value<bool>());
+    QGroupBox *queryGroup = new QGroupBox(tr("查询"));
+    QVBoxLayout *queryLayout = new QVBoxLayout;
+    queryLayout->addWidget(anonQueryCb);
+    queryGroup->setLayout(queryLayout);
+    vLayout->addWidget(queryGroup);
+
     QCheckBox *cb = new QCheckBox(tr("同步服务器时间"));
     connect(cb, &QCheckBox::toggled, this, [=] (bool checked) {
         core::ConfigStore &setting = m_settings;

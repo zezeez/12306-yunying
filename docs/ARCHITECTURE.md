@@ -583,6 +583,45 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   挂同一父树、析构不再手动 `delete`，支付设置页改用 `addWidget(mlabel)`；
   `show()/hide()` 显式调用 `QWidget` 基类版本以隐藏整块布局项。
   `scripts/check_widget_ownership.py` 固定这些不变量，防止值成员布局回潮。
+- 余票查询的 Cookie 三态与"登录态下的匿名查询"：历史上 `get2` 走第二个
+  `QNetworkAccessManager`（`nam2` + 独立 `cookieJar2`），查询的 `JSESSIONID` 在那个独立
+  会话里闭环；`39e2fff` 重构删掉 `nam2`，改为单一 `QNAM` + `CookieAPI`（见「单一会话」），
+  查询与登录从此共享同一 `CookieJar`。但 `HttpRequest::query()`（原 `get2`）仍设
+  `anonymous=true`，`NetworkAdapter::applyAnonymity()` 把 `CookieLoadControlAttribute`
+  切到 `Manual`，查询请求因此丢掉 `JSESSIONID`，被 302 到
+  `www.12306.cn/mormhweb/logFiles/error.html`（正文"网络可能存在问题，请您重试一下"），
+  `parseJson()` 据此报"12306响应异常，可能此设备已暂时被限制访问"——看似设备限流，
+  实为请求缺会话 Cookie。
+  - 现在用请求级 `net::http::CookieScope{Full,Session,None}` 取代 `bool anonymous`，
+    不再恢复第二个 QNAM：`Full` 带 Jar 里全部 Cookie（普通请求与默认查询）；
+    `Session` 只带匿名会话的 `JSESSIONID`，过滤 `tk`/`uamtk` 等登录态；`None` 一条不带
+    （公网 IP、升级包、支付网关探测）。`Session`/`None` 都显式切
+    `CookieLoadControlAttribute=Manual` 关掉 QNAM 自动补 Cookie，Session 再由
+    `setHeaders()` 手动拼 Cookie 头——`Manual` 只拦截自动补，不影响显式 Cookie 头。
+  - **两种模式的 `JSESSIONID` 必须是两个不同的值**：12306 登录成功后会换发
+    `JSESSIONID`（session fixation 防护），Jar 合并后新值直接覆盖匿名值，若 Session
+    仍从 `cookiesForUrl()` 取，拿到的就是登录态会话，服务器照样能关联登录身份——
+    这不是真正的匿名查询。因此 `CookieAPI` 持有一份独立的匿名会话快照
+    （`captureAnonymousSession()` / `anonymousSessionId()` / `clearAnonymousSession()`，
+    纯内存、不进 `allCookies()`、不落盘）：
+    - 启动时 `/resources/login.html`（`initLoginCookieReply()`）在匿名阶段捕获当前
+      `JSESSIONID`；Jar 里已有 `tk`/`uamtk` 时拒绝捕获，避免把登录态值当匿名快照。
+    - 四个登录入口（BeginConf/Password/Sms/Qr）动作里兜底捕获；`loginStateLost`
+      时清空快照，下一轮匿名初始化后再捕获。
+    - `setHeaders()` 的 Session 分支优先用快照值手动拼 `JSESSIONID=`；快照为空时
+      退化为 Jar 里的值，避免丢 `JSESSIONID` 触发 error.html。Full 始终用 Jar 里的值。
+    这样 manager 与 CookieJar 仍只有一套，隔离下沉到请求级 + 一份内存快照。
+  - 用户设置 `query_ticket/anonymous_query`（默认 false）经 `queryCookieScope()` 映射：
+    true → `Session`（匿名查询，登录后不带登录信息）、false → `Full`。绝不映射到
+    `None`——丢掉 `JSESSIONID` 会直接回到 error.html。一般设置页提供「匿名余票查询」
+    勾选框；三个查询调用点（主查询、沿途站、候补跨日期）都按快照里的配置传 scope，
+    `AppConfig` 的去抖快照让设置变更在下次查询生效，无需重建网络栈。
+  - `JSESSIONID` 是容器会话标识而非登录态，未登录时由 `leftTicket/init`、`login/conf`
+    下发，登录后同样要带。`tests/net` 的 `queryRequestCarriesSessionCookie()` 与
+    `sessionScopeFiltersLoginCookies()` 用真实 QNAM + 本地 server 卡住三态行为，后者
+    刻意让匿名值 `ANON1` 与登录换发值 `LOGIN9` 不同，断言 Session 带前者、Full 带后者；
+    `scripts/check_query_cookie.py` 防止 scope 映射回退、匿名快照被绕过、匿名工厂被误改
+    或设置链路断裂。
 - `extern MainWindow *w` 已从 5 个对话框与 `sysutil` 中移除：选中摘要改成
   `selectedTipsChanged` / `seatSelectionChanged` 信号由主窗口连接，设置页日志走 `LogBus`，
   对时走 `timeSyncRequested`，系统时间工具改为注入 `core::LogBus *`。

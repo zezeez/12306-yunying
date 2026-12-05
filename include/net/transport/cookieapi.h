@@ -44,6 +44,18 @@ public:
     // + deleteCookie() 保持同样的按 URL 清理语义和落盘钩子。
     bool deleteCookiesFromUrl(const QUrl &url);
 
+    // 匿名会话 JSESSIONID 快照。Jar 合并后登录会换发 JSESSIONID，覆盖
+    // initLoginCookie 阶段下发的匿名值；Session 作用域必须带匿名值才能真正
+    // 做到"登录态下的匿名查询"。该快照独立于 Jar、不落盘：
+    //   captureAnonymousSession(): 在匿名阶段（initLoginCookie 回包后）取当前
+    //     JSESSIONID 存快照；若 Jar 里已有 tk/uamtk 说明已进入登录态，拒绝捕获。
+    //   anonymousSessionId(): 供 NetworkAdapter 手动拼 Session Cookie 头；空值
+    //     表示尚未捕获，Session 退化为使用 Jar 里的值（不引入新的失败模式）。
+    //   clearAnonymousSession(): 登录态失效时清空，下一轮匿名初始化后重新捕获。
+    bool captureAnonymousSession();
+    QByteArray anonymousSessionId() const { return m_anonymousSessionId; }
+    void clearAnonymousSession() { m_anonymousSessionId.clear(); }
+
 private:
     void load();
     void scheduleSave() const;
@@ -54,6 +66,8 @@ private:
     QByteArray snapshot() const;
 
     QString m_cacheDir;
+    // 匿名会话 JSESSIONID，纯内存，不进 allCookies()、不落盘。
+    QByteArray m_anonymousSessionId;
     QTimer *m_saveTimer = nullptr;
     // 日志总线：落盘失败必须让用户看见（可为空表示调用方不关心）。
     core::LogBus *m_log = nullptr;

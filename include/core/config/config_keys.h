@@ -48,6 +48,7 @@ constexpr const char *kLoginPasswd = "login/passwd";
 constexpr const char *kLoginUsername = "login/username";
 constexpr const char *kPaySettingActivePay = "pay_setting/active_pay";
 constexpr const char *kPaySettingPayMethod = "pay_setting/pay_method";
+constexpr const char *kQueryTicketAnonymousQuery = "query_ticket/anonymous_query";
 constexpr const char *kQueryTicketFromStationName = "query_ticket/from_station_name";
 constexpr const char *kQueryTicketToStationName = "query_ticket/to_station_name";
 constexpr const char *kQueryTicketTourDate = "query_ticket/tour_date";

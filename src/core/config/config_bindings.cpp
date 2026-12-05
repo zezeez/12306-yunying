@@ -183,6 +183,7 @@ const QList<ConfigBinding> &configBindings()
           false },
 
         // 查询条件
+        CFG_BOOL(kQueryTicketAnonymousQuery, userConfig.anonymousQuery),
         CFG_STR(kQueryTicketFromStationName, userConfig.staFromName),
         CFG_STR(kQueryTicketToStationName, userConfig.staToName),
         CFG_STR(kQueryTicketTourDate, userConfig.tourDate),

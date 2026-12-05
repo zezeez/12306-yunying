@@ -66,6 +66,10 @@ LoginClient::LoginClient(HttpTransport &http, NetMetrics &metrics, core::LogBus 
     // 等当前边动作落定状态（动作先于状态赋值执行），以及避免保活回包在登录
     // 流程中途抢状态机——流程正在跑时让它自己走完，不派 BeginConf 打断。
     QObject::connect(this, &ILoginService::loginStateLost, this, [this]() {
+        // 登录态失效意味着接下来会重新登录并换发 JSESSIONID，旧快照作废。
+        // 下一轮 initLoginCookie/登录入口会重新捕获匿名会话。
+        // 注意构造函数参数 http 会遮蔽成员函数，必须显式 this->。
+        this->http().clearAnonymousSession();
         QMetaObject::invokeMethod(this, [this]() {
             if (m_flow.canBeginConf()) {
                 advance(LoginFlowEvent::BeginConf);
@@ -78,17 +82,20 @@ void LoginClient::setupFlow()
 {
     const auto beginConf = [this](LoginContext &context) {
         beginRound(context);
+        captureAnonymousSessionIfNeeded();
         requestLoginConf();
         return true;
     };
     const auto beginPassword = [this](LoginContext &context) {
         beginRound(context);
+        captureAnonymousSessionIfNeeded();
         context.uam = LoginConf::instance().isUamLogin;
         requestPasswordStep();
         return true;
     };
     const auto beginSms = [this](LoginContext &context) {
         beginRound(context);
+        captureAnonymousSessionIfNeeded();
         context.uam = LoginConf::instance().isUamLogin;
         context.smsCode = m_pendingSmsCode;
         m_pendingSmsCode.clear();
@@ -103,6 +110,7 @@ void LoginClient::setupFlow()
     };
     const auto beginQr = [this](LoginContext &context) {
         beginRound(context);
+        captureAnonymousSessionIfNeeded();
         requestCreateQrCode();
         emit qrCodeLoadingChanged(true);
         return true;
@@ -282,6 +290,17 @@ void LoginClient::initLoginCookie()
 void LoginClient::initLoginCookieReply(QNetworkReply *reply)
 {
     http().checkReplyOk(reply);
+    // /resources/login.html 是匿名会话入口：此刻 Jar 里还没有登录态 Cookie，
+    // 快照它的 JSESSIONID。登录成功后 12306 会换发新值覆盖 Jar，但匿名快照
+    // 保留下来，供 Session 作用域的余票查询使用。
+    http().captureAnonymousSession();
+}
+
+void LoginClient::captureAnonymousSessionIfNeeded()
+{
+    if (http().anonymousSessionId().isEmpty()) {
+        http().captureAnonymousSession();
+    }
 }
 
 void LoginClient::getLoginConf()

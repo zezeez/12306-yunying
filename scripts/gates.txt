@@ -30,5 +30,6 @@ check_login_flow.py
 check_completer.py
 check_log_diagnostics.py
 check_widget_ownership.py
+check_query_cookie.py
 selftest_redaction.py
 selftest_log_sinks.py

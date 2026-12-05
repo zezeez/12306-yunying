@@ -7,6 +7,7 @@
 #include <QFile>
 #include <QPointer>
 #include <QSettings>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -23,6 +24,7 @@
 #include "net/transport/httptransport.h"
 
 using net::http::HttpRequest;
+using net::http::queryCookieScope;
 #include "net/common/netmetrics.h"
 #include "net/contracts/ipayservice.h"
 #include "net/networkstack.h"
@@ -75,8 +77,10 @@ private slots:
     void postRedirectReplaysWithMethodAndBody();
     void getRedirectChainReachesFinalHandler();
 
-    // 匿名请求必须真的不带 Cookie，且业务 handler 绕过 replyIsOk 时状态表也不残留。
+    // Cookie 三态：匿名请求一条不带；查询 Full 带全部、Session 只带 JSESSIONID。
     void anonymousRequestOmitsCookie();
+    void queryRequestCarriesSessionCookie();
+    void sessionScopeFiltersLoginCookies();
     void rttMapClearedWithoutCheckResult();
     void refererDoesNotMutateSharedState();
 
@@ -104,6 +108,15 @@ void TestNet::initTestCase()
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, path);
     QCoreApplication::setOrganizationName(QStringLiteral("yuny-test"));
     QCoreApplication::setApplicationName(QStringLiteral("tst_net"));
+
+    // CookieAPI 走 QStandardPaths::CacheLocation，上次运行（尤其是中途失败的
+    // 进程）留下的登录态 Cookie 会被下个用例的 HttpTransport 自动加载，污染
+    // "匿名阶段"断言。测试从干净缓存开始，避免用例间状态泄漏。
+    const QString cacheCookies = QStandardPaths::writableLocation(
+                                     QStandardPaths::CacheLocation) + QStringLiteral("/cookies");
+    if (QFile::exists(cacheCookies)) {
+        QVERIFY(QFile::remove(cacheCookies));
+    }
 }
 
 void TestNet::retryableTransportErrors_data()
@@ -484,6 +497,7 @@ public:
         QByteArray body;
         QByteArray cookie;    // 请求携带的 Cookie 头（没有则为空）
         QByteArray referer;   // 请求携带的 Referer 头
+        QByteArray rawHead;   // 原始请求头（自定义头也在这里）
     };
 
     explicit RedirectHttpServer(QObject *parent = nullptr) : QTcpServer(parent) {}
@@ -544,6 +558,7 @@ protected:
             req.body = m_pending.mid(bodyStart, contentLength);
             req.cookie = cookieHeader;
             req.referer = refererHeader;
+            req.rawHead = head;
             m_requests.append(req);
 
             StubResponse response = m_responses.isEmpty() ? StubResponse() : m_responses.takeFirst();
@@ -714,7 +729,7 @@ void TestNet::getRedirectChainReachesFinalHandler()
     QCOMPARE(finalPath, QByteArray("/c"));
 }
 
-// 匿名请求（get2/anyGet）必须真的不带 Cookie。setHeaders 只跳过"手动拼 Cookie 头"，
+// 真正的匿名请求（anyGet/anyPost）必须不带 Cookie。setHeaders 只跳过"手动拼 Cookie 头"，
 // QNAM 默认仍会从共享 CookieJar 自动补——这个用例用真实 QNAM + 本地 server 卡住这一点。
 void TestNet::anonymousRequestOmitsCookie()
 {
@@ -725,7 +740,48 @@ void TestNet::anonymousRequestOmitsCookie()
     server.enqueue({200, QByteArray("OK"), QByteArray(),
                     QByteArray("{\"status\":true}"),
                     QByteArray("tst_session=abc123; Path=/")});
-    // 第二发匿名 GET：不应把刚存下的 Cookie 带出去。
+    // 第二发普通 GET：QNAM 自动从 Jar 补上刚存的 Cookie。
+    server.enqueue({200, QByteArray("OK"), QByteArray(),
+                    QByteArray("{\"status\":true}")});
+    // 第三发裸匿名 GET：不应把刚存下的 Cookie 带出去。
+    server.enqueue({200, QByteArray("OK"), QByteArray(),
+                    QByteArray("{\"status\":true}")});
+
+    core::LogBus log;
+    NetMetrics metrics;
+    HttpTransport http(metrics, log);
+
+    const QUrl url(QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
+    int calls = 0;
+    http.send(HttpRequest::get(url), [&](QNetworkReply *) { ++calls; });
+    QVERIFY(waitFor([&]() { return calls >= 1; }));
+
+    http.send(HttpRequest::get(url), [&](QNetworkReply *) { ++calls; });
+    QVERIFY(waitFor([&]() { return calls >= 2; }));
+
+    http.send(HttpRequest::anonymousGet(url), [&](QNetworkReply *) { ++calls; });
+    QVERIFY(waitFor([&]() { return calls >= 3; }));
+
+    QCOMPARE(server.requests().size(), 3);
+    // 普通请求：QNAM 自动从 Jar 补上 Cookie。
+    QVERIFY2(server.requests().at(1).cookie.contains("tst_session=abc123"),
+             "普通请求应携带 Cookie");
+    // 匿名请求：CookieLoadControlAttribute=Manual 后一条 Cookie 都不能带。
+    QVERIFY2(!server.requests().at(2).cookie.contains("tst_session="),
+             "匿名 GET 不应携带 Cookie");
+}
+
+// 余票查询必须带会话 Cookie：12306 的 queryE→queryG 链要求 JSESSIONID，
+// 缺了会被 302 到 mormhweb/error.html 并伪装成"设备被限制访问"。这个用例
+// 用真实 QNAM 卡住"query() 不得设 anonymous"——否则 JSESSIONID 会被丢掉。
+void TestNet::queryRequestCarriesSessionCookie()
+{
+    RedirectHttpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+
+    server.enqueue({200, QByteArray("OK"), QByteArray(),
+                    QByteArray("{\"status\":true}"),
+                    QByteArray("JSESSIONID=ABC123; Path=/; HttpOnly")});
     server.enqueue({200, QByteArray("OK"), QByteArray(),
                     QByteArray("{\"status\":true}")});
 
@@ -739,16 +795,98 @@ void TestNet::anonymousRequestOmitsCookie()
     QVERIFY(waitFor([&]() { return calls >= 1; }));
 
     QList<std::pair<QString, QString>> headers;
+    headers.append(std::pair<QString, QString>(QStringLiteral("Cache-Control"), QStringLiteral("no-cache")));
     http.send(HttpRequest::query(url, headers), [&](QNetworkReply *) { ++calls; });
     QVERIFY(waitFor([&]() { return calls >= 2; }));
 
     QCOMPARE(server.requests().size(), 2);
-    // 普通请求：QNAM 自动从 Jar 补上 Cookie。
-    QVERIFY2(server.requests().at(0).cookie.contains("tst_session=abc123"),
-             "普通请求应携带 Cookie");
-    // 匿名请求：CookieLoadControlAttribute=Manual 后一条 Cookie 都不能带。
-    QVERIFY2(!server.requests().at(1).cookie.contains("tst_session="),
-             "匿名 GET 不应携带 Cookie");
+    // 余票查询：必须把 CookieJar 里的会话 Cookie 带出去。
+    QVERIFY2(server.requests().at(1).cookie.contains("JSESSIONID=ABC123"),
+             "余票查询应携带会话 Cookie（JSESSIONID）");
+    // 自定义头仍要带：query() 改成非匿名后不能丢掉调用方附加的头。
+    QVERIFY2(server.requests().at(1).rawHead.contains("Cache-Control"),
+             "余票查询应保留调用方附加的请求头");
+}
+
+// 登录状态下的匿名查询：匿名阶段先捕获 JSESSIONID，登录后 12306 换发新值覆盖
+// Jar，Session 作用域必须仍带匿名值、Full 作用域带登录值。这是"不用双 nam 实现
+// 匿名查询"的核心契约——两模式的 JSESSIONID 必须是两个不同的值。
+void TestNet::sessionScopeFiltersLoginCookies()
+{
+    RedirectHttpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+
+    // 服务端桩一次只解析一个 Set-Cookie，分开下发才能凑齐真实链路：
+    // ① 匿名阶段：leftTicket/init 下发匿名 JSESSIONID=ANON1
+    // ② ③ 登录态 Cookie：tk / uamtk
+    // ④ 登录成功：12306 换发 JSESSIONID=LOGIN9 覆盖 Jar 里的匿名值
+    // ⑤ Session 查询：应带 ANON1（不是 LOGIN9），且不带 tk/uamtk
+    // ⑥ Full 查询：应带 LOGIN9 + tk + uamtk
+    const QByteArray json = QByteArray("{\"status\":true}");
+    server.enqueue({200, QByteArray("OK"), QByteArray(), json,
+                    QByteArray("JSESSIONID=ANON1; Path=/; HttpOnly")});
+    server.enqueue({200, QByteArray("OK"), QByteArray(), json,
+                    QByteArray("tk=LOGINTOKEN; Path=/; HttpOnly")});
+    server.enqueue({200, QByteArray("OK"), QByteArray(), json,
+                    QByteArray("uamtk=UAM999; Path=/")});
+    server.enqueue({200, QByteArray("OK"), QByteArray(), json,
+                    QByteArray("JSESSIONID=LOGIN9; Path=/; HttpOnly")});
+    server.enqueue({200, QByteArray("OK"), QByteArray(), json});
+    server.enqueue({200, QByteArray("OK"), QByteArray(), json});
+
+    core::LogBus log;
+    NetMetrics metrics;
+    HttpTransport http(metrics, log);
+    const QUrl url(QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
+    int calls = 0;
+    bool captured = false;
+    bool rejectedWhenLoggedIn = true;
+    QByteArray capturedId;
+    for (int i = 0; i < 4; ++i) {
+        http.send(HttpRequest::get(url), [&](QNetworkReply *) {
+            ++calls;
+            // 第一发回包后模拟 initLoginCookieReply()：此刻还是匿名态，
+            // 应成功捕获匿名 JSESSIONID。
+            if (calls == 1) {
+                captured = http.captureAnonymousSession();
+                capturedId = http.anonymousSessionId();
+            }
+            // 第四发后 Jar 里已有登录态，再次捕获必须被拒绝，且不得覆盖快照。
+            if (calls == 4) {
+                rejectedWhenLoggedIn = http.captureAnonymousSession();
+            }
+        });
+        QVERIFY(waitFor([&]() { return calls >= i + 1; }));
+    }
+    QVERIFY2(captured, "匿名阶段应成功捕获 JSESSIONID");
+    QCOMPARE(capturedId, QByteArray("ANON1"));
+    QVERIFY2(!rejectedWhenLoggedIn, "登录态下应拒绝再次捕获匿名快照");
+    QCOMPARE(http.anonymousSessionId(), QByteArray("ANON1"));
+    http.send(HttpRequest::query(url, {}, queryCookieScope(true)),
+              [&](QNetworkReply *) { ++calls; });
+    QVERIFY(waitFor([&]() { return calls >= 5; }));
+    http.send(HttpRequest::query(url, {}, queryCookieScope(false)),
+              [&](QNetworkReply *) { ++calls; });
+    QVERIFY(waitFor([&]() { return calls >= 6; }));
+
+    QCOMPARE(server.requests().size(), 6);
+    const QByteArray sessionCookie = server.requests().at(4).cookie;
+    QVERIFY2(sessionCookie.contains("JSESSIONID=ANON1"),
+             "匿名查询必须带匿名阶段捕获的 JSESSIONID，不是登录换发的值");
+    QVERIFY2(!sessionCookie.contains("LOGIN9"),
+             "匿名查询不得携带登录态 JSESSIONID");
+    QVERIFY2(!sessionCookie.contains("tk=LOGINTOKEN") &&
+                 !sessionCookie.contains("uamtk=UAM999"),
+             "匿名查询不得携带登录态 Cookie");
+    const QByteArray fullCookie = server.requests().at(5).cookie;
+    QVERIFY2(fullCookie.contains("JSESSIONID=LOGIN9") &&
+                 fullCookie.contains("tk=LOGINTOKEN") &&
+                 fullCookie.contains("uamtk=UAM999"),
+             "普通查询应携带登录换发后的全部会话 Cookie");
+    // 两种模式的 JSESSIONID 必须是不同的值，否则"匿名查询"名不副实。
+    QVERIFY2(sessionCookie.contains("JSESSIONID=ANON1") &&
+                 fullCookie.contains("JSESSIONID=LOGIN9"),
+             "Full 与 Session 的 JSESSIONID 必须是两个不同的值");
 }
 
 // 绕过 replyIsOk/checkResult 的 handler（如 payclient 的公网 IP 回调）不该让
@@ -813,7 +951,7 @@ void TestNet::requestFactoriesPreserveLegacySemantics()
     QCOMPARE(int(plain.method), int(Method::Get));
     QCOMPARE(plain.url, url);
     QCOMPARE(int(plain.redirectPolicy.queryType), int(EQUERYSTOPSTATIONANALYSIS));
-    QVERIFY(!plain.anonymous);
+    QCOMPARE(int(plain.cookies), int(CookieScope::Full));
     QCOMPARE(int(plain.referer), int(RefererMode::Page));
     QCOMPARE(int(plain.rtt), int(RttMode::Sample));
 
@@ -823,15 +961,19 @@ void TestNet::requestFactoriesPreserveLegacySemantics()
     QCOMPARE(int(posted.method), int(Method::Post));
     QCOMPARE(posted.body, param.toUtf8());
 
-    // 余票查询（原 get2）：匿名但保留页面 Referer，且计入 RTT。
+    // 余票查询（原 get2）：默认 Full 带全部会话 Cookie，计入 RTT。
     const HttpRequest query = HttpRequest::query(url);
-    QVERIFY(query.anonymous);
+    QCOMPARE(int(query.cookies), int(CookieScope::Full));
     QCOMPARE(int(query.referer), int(RefererMode::Page));
     QCOMPARE(int(query.rtt), int(RttMode::Sample));
+    // 匿名查询开关只过滤登录态，不会关掉 JSESSIONID 作用域。
+    const HttpRequest anonQuery = HttpRequest::query(url, {}, queryCookieScope(true));
+    QCOMPARE(int(anonQuery.cookies), int(CookieScope::Session));
+    QVERIFY(queryCookieScope(false) == CookieScope::Full);
 
     // 裸匿名请求（原 anyGet）：无 Referer、不进 RTT 样本。
     const HttpRequest anonymous = HttpRequest::anonymousGet(url);
-    QVERIFY(anonymous.anonymous);
+    QCOMPARE(int(anonymous.cookies), int(CookieScope::None));
     QCOMPARE(int(anonymous.referer), int(RefererMode::None));
     QCOMPARE(int(anonymous.rtt), int(RttMode::Skip));
     QVERIFY(!anonymous.headers.isEmpty());
@@ -839,7 +981,7 @@ void TestNet::requestFactoriesPreserveLegacySemantics()
     // 裸匿名 POST（原 anyPost）：无 Referer，但仍计入 RTT。
     const HttpRequest anonymousPost = HttpRequest::anonymousPost(url, param);
     QCOMPARE(int(anonymousPost.method), int(Method::Post));
-    QVERIFY(anonymousPost.anonymous);
+    QCOMPARE(int(anonymousPost.cookies), int(CookieScope::None));
     QCOMPARE(int(anonymousPost.referer), int(RefererMode::None));
     QCOMPARE(int(anonymousPost.rtt), int(RttMode::Sample));
     QCOMPARE(anonymousPost.body, param.toUtf8());

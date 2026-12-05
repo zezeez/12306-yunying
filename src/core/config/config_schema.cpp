@@ -56,6 +56,7 @@ const QList<ConfigField> &configFields()
         { kLoginUsername, ConfigValueType::String, QVariant(QString::fromLatin1("")) },
         { kPaySettingActivePay, ConfigValueType::Bool, QVariant(false) },
         { kPaySettingPayMethod, ConfigValueType::Int, QVariant(0) },
+        { kQueryTicketAnonymousQuery, ConfigValueType::Bool, QVariant(false) },
         { kQueryTicketFromStationName, ConfigValueType::String, QVariant(QString::fromLatin1("")) },
         { kQueryTicketToStationName, ConfigValueType::String, QVariant(QString::fromLatin1("")) },
         { kQueryTicketTourDate, ConfigValueType::String, QVariant(QString::fromLatin1("")) },

@@ -70,6 +70,9 @@ private:
     void initMy12306Api();
     void finishLogin();
     void keepLogin();
+    // 登录动作开始前兜底捕获匿名 JSESSIONID（正常启动时 initLoginCookieReply
+    // 已捕获；这里覆盖"直接进入登录页而没走初始化"的路径）。
+    void captureAnonymousSessionIfNeeded();
 
     void initLoginCookieReply(QNetworkReply *reply);
     void getLoginConfReply(QNetworkReply *reply);

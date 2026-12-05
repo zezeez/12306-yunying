@@ -9,6 +9,8 @@
 #include <QUrl>
 #include <functional>
 
+#include "net/transport/http_request.h"
+
 class QNetworkAccessManager;
 class QNetworkCookieJar;
 namespace core { class LogBus; }
@@ -22,23 +24,30 @@ public:
     // log 透传给内部 CookieJar：Cookie 落盘失败要走同一个日志出口。
     explicit NetworkAdapter(core::LogBus *log = nullptr);
 
-    // anonymous=true 表示这次请求不带 Cookie（余票查询等匿名接口），
-    // 但连接与 CookieJar 仍只有一套：会话状态不再按传输方法分裂。
-    // 注意：setHeaders 只控制"手动拼不拼 Cookie 头"，QNAM 默认仍会从 CookieJar
-    // 自动补 Cookie——真正的匿名开关在 get()/post() 里的 CookieLoadControlAttribute。
+    // Cookie 作用域按请求指定，连接与 CookieJar 仍只有一套：会话状态不再按
+    // 传输方法分裂。setHeaders 根据 scope 决定手动拼哪些 Cookie（Session 只拼
+    // JSESSIONID、None 不拼），QNAM 的自动补 Cookie 由 applyCookieScope 关掉。
     void setHeaders(QNetworkRequest &request, const QUrl &url,
-                    const QUrl &referer, bool anonymous = false) const;
+                    const QUrl &referer,
+                    net::http::CookieScope cookies = net::http::CookieScope::Full) const;
     QNetworkReply *get(const QNetworkRequest &request, const ReplyHandler &handler,
-                       bool anonymous = false);
+                       net::http::CookieScope cookies = net::http::CookieScope::Full);
     QNetworkReply *post(const QNetworkRequest &request, const QByteArray &body,
-                        const ReplyHandler &handler, bool anonymous = false);
+                        const ReplyHandler &handler,
+                        net::http::CookieScope cookies = net::http::CookieScope::Full);
     void clearConnectionCache();
+    // 匿名会话 JSESSIONID 快照（转发给内部 CookieAPI）。登录动作开始前捕获，
+    // 登录态失效时清空；Session 作用域用快照覆盖 Jar 里登录态的 JSESSIONID。
+    bool captureAnonymousSession();
+    QByteArray anonymousSessionId() const;
+    void clearAnonymousSession();
     // 关停期统一取消在途请求：abort 之后不再回调协议层，避免析构后面临悬空 this。
     void abortAllReplies();
 
 private:
-    // anonymous=true 时显式关闭 QNAM 从 CookieJar 自动补 Cookie（见 get/post）。
-    QNetworkRequest applyAnonymity(const QNetworkRequest &request, bool anonymous) const;
+    // Session/None 时显式关闭 QNAM 从 CookieJar 自动补 Cookie（见 get/post）。
+    QNetworkRequest applyCookieScope(const QNetworkRequest &request,
+                                     net::http::CookieScope cookies) const;
     QNetworkReply *track(QNetworkReply *reply, const ReplyHandler &handler);
     void finish(QNetworkReply *reply);
 

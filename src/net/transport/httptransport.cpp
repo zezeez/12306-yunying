@@ -49,7 +49,7 @@ QNetworkReply *HttpTransport::send(const net::http::HttpRequest &request,
 
     // Referer 只从页面基准生成，不随请求改写共享状态。
     if (request.referer == RefererMode::Page) {
-        m_referer.apply(networkAdapter, netRequest, request.url, request.anonymous);
+        m_referer.apply(networkAdapter, netRequest, request.url, request.cookies);
     }
     for (const Header &header : request.headers) {
         netRequest.setRawHeader(header.first.toLatin1(), header.second.toLatin1());
@@ -58,9 +58,9 @@ QNetworkReply *HttpTransport::send(const net::http::HttpRequest &request,
     const NetworkAdapter::ReplyHandler wrapped = m_redirect.wrap(request, business);
     QNetworkReply *reply = nullptr;
     if (request.method == Method::Post) {
-        reply = networkAdapter.post(netRequest, request.body, wrapped, request.anonymous);
+        reply = networkAdapter.post(netRequest, request.body, wrapped, request.cookies);
     } else {
-        reply = networkAdapter.get(netRequest, wrapped, request.anonymous);
+        reply = networkAdapter.get(netRequest, wrapped, request.cookies);
     }
     m_rtt.start(reply, request.rtt);
     if (!request.downloadToPath.isEmpty()) {
@@ -112,6 +112,21 @@ int HttpTransport::pendingRttCount() const
 void HttpTransport::resetRefererUrl()
 {
     m_referer.reset();
+}
+
+bool HttpTransport::captureAnonymousSession()
+{
+    return networkAdapter.captureAnonymousSession();
+}
+
+QByteArray HttpTransport::anonymousSessionId() const
+{
+    return networkAdapter.anonymousSessionId();
+}
+
+void HttpTransport::clearAnonymousSession()
+{
+    networkAdapter.clearAnonymousSession();
 }
 
 core::ReplyResult HttpTransport::checkResult(QNetworkReply *reply)

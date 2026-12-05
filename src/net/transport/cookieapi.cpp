@@ -211,6 +211,30 @@ bool CookieAPI::deleteCookie(const QNetworkCookie &cookie)
     return accepted;
 }
 
+bool CookieAPI::captureAnonymousSession()
+{
+    const QList<QNetworkCookie> cookies = allCookies();
+    // 已有登录态 Cookie 时，Jar 里的 JSESSIONID 是登录成功后换发的值，
+    // 不能冒充匿名会话快照。
+    for (const QNetworkCookie &cookie : cookies) {
+        const QByteArray name = cookie.name().toLower();
+        if (name == "tk" || name == "uamtk") {
+            // 拒绝即可，不清空已有快照：清空只由 clearAnonymousSession()
+            // 在登录态失效时显式负责，避免误调用破坏已捕获的匿名会话。
+            return false;
+        }
+    }
+    for (const QNetworkCookie &cookie : cookies) {
+        if (cookie.name().compare("JSESSIONID", Qt::CaseInsensitive) == 0 &&
+            !cookie.value().isEmpty()) {
+            m_anonymousSessionId = cookie.value();
+            return true;
+        }
+    }
+    m_anonymousSessionId.clear();
+    return false;
+}
+
 bool CookieAPI::deleteCookiesFromUrl(const QUrl &url)
 {
     const QByteArray before = snapshot();
