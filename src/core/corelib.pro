@@ -32,6 +32,7 @@ SOURCES += \
     orderflow/flow_strategy.cpp \
     payflow/payflow.cpp \
     login/login_flow.cpp \
+    login/login_fsm.cpp \
     protocol/request_params.cpp \
     protocol/http_reply.cpp \
     protocol/ntp_protocol.cpp \
@@ -90,6 +91,7 @@ HEADERS += \
     ../../include/core/protocol/ntp_protocol.h \
     ../../include/core/protocol/sm4key.h \
     ../../include/core/login/login_flow.h \
+    ../../include/core/login/login_fsm.h \
     ../../include/core/domain/passenger.h \
     ../../include/core/domain/passenger_type.h \
     ../../include/core/selection/analysis.h \

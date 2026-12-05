@@ -1,28 +1,38 @@
 #include "net/login/loginclient.h"
-#include "net/transport/httptransport.h"
-#include "net/query/queryprotocolstate.h"
-#include "core/domain/literals.h"
-#include "core/login/login_flow.h"
-#include "core/config/appconfig.h"
-#include "core/session/sessiondata.h"
-#include "net/common/endpoints.h"
-#include "core/session/loginconf.h"
-#include "core/orderflow/orderflow.h"
-#include "core/protocol/request_params.h"
-#include "lib/sm4/include/sm4.h"
 
+#include <QNetworkReply>
 #include <QTimer>
 #include <QUrl>
+
+#include "core/config/appconfig.h"
+#include "core/domain/literals.h"
+#include "core/login/login_flow.h"
+#include "core/session/loginconf.h"
+#include "core/session/sessiondata.h"
+#include "net/common/endpoints.h"
+#include "net/query/queryprotocolstate.h"
 #include "net/transport/httptransport.h"
 
 using net::http::HttpRequest;
 
-using namespace core::orderflow;
+using namespace core::loginflow;
+using core::orderflow::DispatchResult;
 
 namespace {
 // 扫码取码失败的最多重试次数；配合 1s 递增退避，避免无上限地立刻重发。
 constexpr int kMaxQrCodeRetries = 3;
+
+bool retriableQrError(QNetworkReply *reply)
+{
+    if (reply == nullptr || reply->error() == QNetworkReply::NoError) {
+        return false;
+    }
+    const QNetworkReply::NetworkError error = reply->error();
+    return error != QNetworkReply::HostNotFoundError &&
+           error != QNetworkReply::TimeoutError;
 }
+
+} // namespace
 
 LoginClient::LoginClient(HttpTransport &http, NetMetrics &metrics, core::LogBus &log,
                          SessionData &session, net::QueryProtocolState &state)
@@ -31,394 +41,387 @@ LoginClient::LoginClient(HttpTransport &http, NetMetrics &metrics, core::LogBus 
     , m_session(session)
     , m_state(state)
 {
-    // 保活定时器是登录域自己的东西：5 分钟一次 initMy12306Api，探测登录态是否还在。
     m_keepLoginTimer.setInterval(5 * 60 * 1000);
     QObject::connect(&m_keepLoginTimer, &QTimer::timeout, this, &LoginClient::keepLogin);
 
-    // 这两个类型要跨线程送到界面线程：排队连接必须先注册过，
-    // 否则信号会被静默丢弃（连接建立成功、槽却永远不响）。
+    // 这两个类型要跨线程送到界面线程：排队连接必须先注册过。
     qRegisterMetaType<core::LoginStage>("core::LoginStage");
     qRegisterMetaType<core::QrCodePayload>("core::QrCodePayload");
+    qRegisterMetaType<LoginFlowState>("core::loginflow::LoginFlowState");
+
+    // 失败/取消只有一个收尾出口：停保活、收起扫码 loading、写失败日志。
+    m_flow.setTerminalHandler([this](LoginFlowState state, core::FailureCategory category) {
+        m_keepLoginTimer.stop();
+        emit qrCodeLoadingChanged(false);
+        if (state == LoginFailed && category != core::FailureCategory::None &&
+            !m_context.failureDetail.isEmpty()) {
+            logMessage(m_context.failureDetail);
+        }
+    });
+
+    setupFlow();
+}
+
+void LoginClient::setupFlow()
+{
+    const auto beginConf = [this](LoginContext &context) {
+        beginRound(context);
+        requestLoginConf();
+        return true;
+    };
+    const auto beginPassword = [this](LoginContext &context) {
+        beginRound(context);
+        context.uam = LoginConf::instance().isUamLogin;
+        requestPasswordStep();
+        return true;
+    };
+    const auto beginSms = [this](LoginContext &context) {
+        beginRound(context);
+        context.uam = LoginConf::instance().isUamLogin;
+        context.smsCode = m_pendingSmsCode;
+        m_pendingSmsCode.clear();
+        requestSmsLogin();
+        return true;
+    };
+    const auto resumeSms = [this](LoginContext &context) {
+        context.smsCode = m_pendingSmsCode;
+        m_pendingSmsCode.clear();
+        requestSmsLogin();
+        return true;
+    };
+    const auto beginQr = [this](LoginContext &context) {
+        beginRound(context);
+        requestCreateQrCode();
+        emit qrCodeLoadingChanged(true);
+        return true;
+    };
+
+    for (LoginFlowState from : {LoginIdle, LoginSucceeded, LoginFailed, LoginCancelled}) {
+        attach(from, LoginFlowEvent::BeginConf, LoginProbingConf, beginConf);
+        attach(from, LoginFlowEvent::BeginPassword, LoginSubmittingPassword, beginPassword);
+        attach(from, LoginFlowEvent::BeginSms, LoginSubmittingSms, beginSms);
+        attach(from, LoginFlowEvent::BeginQr, LoginFetchingQr, beginQr);
+    }
+
+    // 本地端点要求切 UAM：保留本轮配置快照在同一轮里换编码重走前置校验。
+    attach(LoginSubmittingPassword, LoginFlowEvent::NeedUam, LoginSubmittingPassword,
+           [this](LoginContext &context) {
+               context.uam = true;
+               LoginConf::instance().isUamLogin = true;
+               requestPasswordStep();
+               return true;
+           });
+    attach(LoginSubmittingPassword, LoginFlowEvent::UamPrechecked, LoginSubmittingUam,
+           [this](LoginContext &) { requestUamPassword(); return true; });
+
+    const auto needSms = [this](LoginContext &) {
+        emit loginStageChanged(core::LoginStage::SmsVerification);
+        return true;
+    };
+    attach(LoginSubmittingPassword, LoginFlowEvent::NeedSms, LoginWaitingSms, needSms);
+    attach(LoginSubmittingUam, LoginFlowEvent::NeedSms, LoginWaitingSms, needSms);
+    attach(LoginWaitingSms, LoginFlowEvent::SmsRequested, LoginWaitingSms,
+           [this](LoginContext &) { requestSmsCode(); return true; });
+    attach(LoginWaitingSms, LoginFlowEvent::BeginSms, LoginSubmittingSms, resumeSms);
+
+    // 本地登录成功就是终点；UAM/短信/扫码成功后合流到建立 /otn 会话。
+    attach(LoginSubmittingPassword, LoginFlowEvent::Succeeded, LoginSucceeded,
+           [this](LoginContext &) { finishLogin(); return true; });
+    attach(LoginProbingConf, LoginFlowEvent::Succeeded, LoginSucceeded,
+           [this](LoginContext &) { finishLogin(); return true; });
+    const auto establishSession = [this](LoginContext &) {
+        requestWebLogin();
+        return true;
+    };
+    attach(LoginSubmittingUam, LoginFlowEvent::Succeeded, LoginEstablishingSession, establishSession);
+    attach(LoginSubmittingSms, LoginFlowEvent::Succeeded, LoginEstablishingSession, establishSession);
+    attach(LoginPollingQr, LoginFlowEvent::QrConfirmed, LoginEstablishingSession, establishSession);
+
+    attach(LoginEstablishingSession, LoginFlowEvent::Succeeded, LoginFetchingToken,
+           [this](LoginContext &) { requestUamtk(); return true; });
+    attach(LoginFetchingToken, LoginFlowEvent::Succeeded, LoginAuthorizingClient,
+           [this](LoginContext &context) { requestUamAuthClient(context.apptk); return true; });
+    attach(LoginAuthorizingClient, LoginFlowEvent::Succeeded, LoginProbingConf,
+           [this](LoginContext &) { requestLoginConf(); return true; });
+    attach(LoginCheckingUam, LoginFlowEvent::Succeeded, LoginFetchingToken,
+           [this](LoginContext &) { requestUamtk(); return true; });
+
+    attach(LoginProbingConf, LoginFlowEvent::NeedUam, LoginCheckingUam,
+           [this](LoginContext &context) {
+               context.uam = true;
+               requestUamtkStatic();
+               return true;
+           });
+    attach(LoginProbingConf, LoginFlowEvent::NoSession, LoginIdle, [this](LoginContext &) {
+        m_keepLoginTimer.stop();
+        emit qrCodeLoginAvailable(false);
+        return true;
+    });
+    attach(LoginCheckingUam, LoginFlowEvent::SessionLost, LoginIdle, [this](LoginContext &) {
+        m_keepLoginTimer.stop();
+        emit loginStateLost();
+        emit qrCodeLoginAvailable(LoginConf::instance().isSweepLogin);
+        return true;
+    });
+
+    // 扫码：取码退避两段动作分开，定时器回来的是 RetryQr，不会再次排定时器。
+    attach(LoginFetchingQr, LoginFlowEvent::ScheduleQrRetry, LoginFetchingQr,
+           [this](LoginContext &context) {
+               QTimer::singleShot(1000 * context.qrRetry, this,
+                                  [this]() { advance(LoginFlowEvent::RetryQr); });
+               return true;
+           });
+    attach(LoginFetchingQr, LoginFlowEvent::RetryQr, LoginFetchingQr,
+           [this](LoginContext &) { requestCreateQrCode(); return true; });
+    attach(LoginPollingQr, LoginFlowEvent::PollQr, LoginPollingQr,
+           [this](LoginContext &context) { requestCheckQrCode(context.qrUuid); return true; });
+    attach(LoginPollingQr, LoginFlowEvent::QrExpired, LoginIdle, [this](LoginContext &) {
+        emit qrCodeLoadingChanged(false);
+        return true;
+    });
+    attach(LoginPollingQr, LoginFlowEvent::RefreshQr, LoginFetchingQr,
+           [this](LoginContext &context) {
+               // 用户主动刷新是一次新的取码：上一轮的退避预算不能带过来。
+               context.qrRetry = 0;
+               requestCreateQrCode();
+               emit qrCodeLoadingChanged(true);
+               return true;
+           });
+
+    const auto logout = [this](LoginContext &) { requestLogout(); return true; };
+    for (LoginFlowState from : {LoginIdle, LoginProbingConf, LoginCheckingUam,
+                                LoginSubmittingPassword, LoginSubmittingUam,
+                                LoginSubmittingSms, LoginWaitingSms, LoginEstablishingSession,
+                                LoginFetchingToken, LoginAuthorizingClient, LoginFetchingQr,
+                                LoginPollingQr, LoginSucceeded, LoginFailed, LoginCancelled}) {
+        attach(from, LoginFlowEvent::BeginLogout, LoginLoggingOut, logout);
+    }
+    attach(LoginLoggingOut, LoginFlowEvent::Succeeded, LoginIdle, [this](LoginContext &context) {
+        m_keepLoginTimer.stop();
+        context.clear();
+        emit logoutSucceeded();
+        return true;
+    });
+}
+
+void LoginClient::attach(LoginFlowState from, LoginFlowEvent event, LoginFlowState to,
+                         const LoginAction &action)
+{
+    if (!m_flow.setAction(from, event, to, action)) {
+        logMessage(_("登录状态机动作注册失败，已拒绝挂接"));
+    }
+}
+
+void LoginClient::advance(LoginFlowEvent event)
+{
+    const DispatchResult result = m_flow.dispatch(event, m_context);
+    if (result == DispatchResult::ActionFailedTerminated ||
+        result == DispatchResult::ActionFailedNoTerminalEdge) {
+        logMessage(_("登录步骤失败，本轮登录已停止"));
+    }
+    if (result == DispatchResult::Rejected && event != LoginFlowEvent::None &&
+        event != LoginFlowEvent::PollQr && event != LoginFlowEvent::SmsRequested &&
+        event != LoginFlowEvent::BeginLogout) {
+        logMessage(_("当前登录状态不接受该步骤，已忽略"));
+    }
+    if (result != DispatchResult::Rejected) {
+        emit loginFlowStateChanged(m_flow.state());
+    }
+}
+
+void LoginClient::fail(core::FailureCategory category, const QString &detail)
+{
+    m_context.failureCategory = category;
+    m_context.failureDetail = detail;
+    advance(LoginFlowEvent::Failed);
+}
+
+void LoginClient::beginRound(LoginContext &context)
+{
+    context.clear();
+    // 一轮内所有步骤读同一份配置快照：用户名与新密码不会拼到同一条报文里。
+    context.config = AppConfig::instance().snapshot();
+}
+
+QPair<QString, QString> LoginClient::credentials() const
+{
+    const AppConfig::ConfigSnapshot config =
+        m_context.config ? m_context.config : AppConfig::instance().snapshot();
+    const auto &info = config->getUserLoginInfo();
+    return qMakePair(info.userName, info.passwd);
+}
+
+LoginFlowState LoginClient::loginFlowState() const
+{
+    return m_flow.state();
 }
 
 void LoginClient::initLoginCookie()
 {
     QUrl url = QStringLiteral(INITLOGINCOOKIE);
-
     http().send(HttpRequest::get(url), [this](QNetworkReply *reply_) { initLoginCookieReply(reply_); });
 }
 
 void LoginClient::initLoginCookieReply(QNetworkReply *reply)
 {
-    const core::ReplyResult replyCheck = http().checkReplyOk(reply);
-    if (!replyCheck.isOk())
-        return;
+    http().checkReplyOk(reply);
 }
 
 void LoginClient::getLoginConf()
 {
-    ReqParam param;
-    QUrl url = QStringLiteral(LOGINCONFURL);
-
-    http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { getLoginConfReply(reply_); });
-}
-
-void LoginClient::getLoginConfReply(QNetworkReply *reply)
-{
-    LoginConf &lconf = LoginConf::instance();
-    QVariantMap response;
-
-    const core::ReplyResult replyCheck = http().replyIsOk(reply, response);
-
-    if (!replyCheck.isOk())
-        return;
-
-    QVariantMap dataMap = response[_("data")].toMap();
-    if (dataMap.isEmpty())
-        return;
-    QString value = dataMap[_("is_uam_login")].toString();
-    //data.
-    //QString value = data[_("is_uam_login")].toString();
-    lconf.isUamLogin = value == _("Y");
-    value = dataMap[_("is_login_passCode")].toString();
-    lconf.isLoginPasscode = value == _("Y");
-    value = dataMap[_("is_sweep_login")].toString();
-    lconf.isSweepLogin = value == _("Y");
-    value = dataMap[_("is_login")].toString();
-    lconf.isLogin = value == _("Y");
-    value = dataMap[_("is_message_passCode")].toString();
-    lconf.isMessagePasscode =  value.length() == 0 || value == _("Y") ? true : false;
-    value = dataMap[_("queryUrl")].toString();
-    if (!value.isEmpty()) {
-        m_state.leftTicketUrl = _(BASEURL PUBLICNAME) + '/' + value;
-    }
-
-    if (!lconf.isLogin) {
-        if (lconf.isUamLogin) {
-            isUamLogin();
-        } else {
-            // 未登录：服务端不支持扫码登录这一事实，界面据此决定要不要给出扫码入口。
-            // （原这里还有一层必然为假的 isLogin 判断，loginSucceeded 永远不会被触发，已删除）
-            emit qrCodeLoginAvailable(false);
-            m_keepLoginTimer.stop();
-        }
-    } else {
-        loginSuccess();
-    }
+    advance(LoginFlowEvent::BeginConf);
 }
 
 void LoginClient::onLogin()
 {
-    QUrl url = QStringLiteral(CHECK_LOGIN_PASSPORT_URL);
-    ReqParam param;
-
-    LoginConf &loginConf = LoginConf::instance();
-    if (loginConf.isUamLogin) {
-        param.put(_("username"), AppConfig::instance().snapshot()->getUserLoginInfo().userName);
-        param.put(_("appid"), _(PASSPORT_APPID));
-        http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { onLoginUamReply(reply_); });
-    } else {
-        loginForLocation();
+    const AppConfig::ConfigSnapshot config = AppConfig::instance().snapshot();
+    const auto &info = config->getUserLoginInfo();
+    if (!core::loginflow::isValidUserName(info.userName) ||
+        !core::loginflow::isValidPassword(info.passwd)) {
+        emit loginMessage(_("用户名或密码格式不正确，请检查后重试"));
+        return;
     }
+    advance(LoginFlowEvent::BeginPassword);
 }
 
 void LoginClient::onSmsVerificationLogin(const QString &verification_code)
 {
-    ReqParam param;
-    // 用户名和密码必须来自同一份配置快照，否则会拼出「新用户名 + 旧密码」的报文。
-    const AppConfig::ConfigSnapshot cfg = AppConfig::instance().snapshot();
-    LoginConf &loginConf = LoginConf::instance();
-    core::loginflow::fillSmsLoginParams(param, cfg->getUserLoginInfo().userName,
-                                        cfg->getUserLoginInfo().passwd,
-                                        verification_code, loginConf.isUamLogin);
-    if (loginConf.isUamLogin) {
-        // 统一认证登录+短信验证
-        loginForUam(param);
-    } else {
-        //本地登录+短信验证
-        loginForLocationPasscode(param);
-    }
+    m_pendingSmsCode = verification_code;
+    advance(LoginFlowEvent::BeginSms);
 }
 
-void LoginClient::onLoginUamReply(QNetworkReply *reply)
+void LoginClient::createQrCode()
 {
-    QVariantMap varMap;
-    ReqParam param;
-    const AppConfig::ConfigSnapshot cfg = AppConfig::instance().snapshot();
-    const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
-    if (!replyCheck.isOk())
-        return;
-    int result_code = varMap[_("result_code")].toInt();
-    if (result_code)
-        return;
-    int login_check_code = varMap[_("login_check_code")].toInt();
-    switch (login_check_code) {
-    case 0:
-    case 1:
-    case 2:
-        // 统一认证按 JS 契约收明文密码；本地链路才用 SM4 包装。
-        core::loginflow::fillUamLoginParams(param, cfg->getUserLoginInfo().userName,
-                                            cfg->getUserLoginInfo().passwd);
-        loginForUam(param);
-        break;
-    // 短信验证
-    case 3:
-        // 现在需要的是短信验证码这一事实：界面自己决定怎么呈现（弹窗还是切输入区）。
-        emit loginStageChanged(core::LoginStage::SmsVerification);
-        break;
-    default:
-        break;
-    }
+    advance(m_flow.state() == LoginPollingQr ? LoginFlowEvent::RefreshQr
+                                             : LoginFlowEvent::BeginQr);
 }
 
-void LoginClient::isUamLogin()
+void LoginClient::checkQrCode(const QString &uuid)
+{
+    m_context.qrUuid = uuid;
+    advance(LoginFlowEvent::PollQr);
+}
+
+void LoginClient::sendSmsRequest(const QString &idCardNumTail)
+{
+    m_context.smsIdCardTail = idCardNumTail;
+    advance(LoginFlowEvent::SmsRequested);
+}
+
+void LoginClient::logout()
+{
+    advance(LoginFlowEvent::BeginLogout);
+}
+
+void LoginClient::requestLoginConf()
+{
+    ReqParam param;
+    QUrl url = QStringLiteral(LOGINCONFURL);
+    http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { getLoginConfReply(reply_); });
+}
+
+void LoginClient::requestUamtkStatic()
 {
     ReqParam data;
     QUrl url(QStringLiteral(PASSPORT_APPTK_STATIC));
-
     data.put(_("appid"), _(PASSPORT_APPID));
-    http().send(HttpRequest::post(url, data), [this](QNetworkReply *reply_) { isUamLoginReply(reply_); });
+    http().send(HttpRequest::post(url, data), [this](QNetworkReply *reply_) { uamtkStaticReply(reply_); });
 }
 
-void LoginClient::isUamLoginReply(QNetworkReply *reply)
+void LoginClient::requestPasswordStep()
 {
-    QVariantMap response;
-
-    const core::ReplyResult replyCheck = http().replyIsOk(reply, response);
-
-    if (!replyCheck.isOk())
+    const QPair<QString, QString> cred = credentials();
+    if (m_context.uam) {
+        ReqParam param;
+        param.put(_("username"), cred.first);
+        param.put(_("appid"), _(PASSPORT_APPID));
+        QUrl url(QStringLiteral(CHECK_LOGIN_PASSPORT_URL));
+        http().send(HttpRequest::post(url, param),
+                    [this](QNetworkReply *reply_) { passwordPrecheckReply(reply_); });
         return;
-
-    int result_code = response[_("result_code")].toInt();
-    if (result_code == 0) {
-        passportUamtk();
-    } else {
-        emit loginStateLost();
-        m_keepLoginTimer.stop();
-        LoginConf &lconf = LoginConf::instance();
-        // 服务端是否支持扫码登录：界面据此决定要不要给出扫码入口。
-        emit qrCodeLoginAvailable(lconf.isSweepLogin);
     }
+    ReqParam param;
+    core::loginflow::fillLocalLoginParams(param, cred.first, cred.second);
+    QUrl url = QStringLiteral(LOGINAYSNSUGGEST);
+    http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { localLoginReply(reply_); });
 }
 
-void LoginClient::loginForUam(ReqParam &param)
+void LoginClient::requestUamPassword()
 {
-    ReqParam data;
-    QUrl url = QStringLiteral(PASSPORT_LOGIN);
+    const QPair<QString, QString> cred = credentials();
+    ReqParam param;
+    core::loginflow::fillUamLoginParams(param, cred.first, cred.second);
     QList<std::pair<QString, QString>> headers;
-
     headers.push_back(std::pair("isPasswordCopy", QLatin1String("")));
     headers.push_back(std::pair("appFlag", QLatin1String("")));
-    if (param.isEmpty()) {
-        const AppConfig::ConfigSnapshot cfg = AppConfig::instance().snapshot();
-        core::loginflow::fillUamLoginParams(data, cfg->getUserLoginInfo().userName,
-                                            cfg->getUserLoginInfo().passwd);
-        http().send(HttpRequest::post(url, data, headers), [this](QNetworkReply *reply_) { loginForUamReply(reply_); });
-    } else {
-        http().send(HttpRequest::post(url, param, headers), [this](QNetworkReply *reply_) { loginForUamReply(reply_); });
-    }
+    QUrl url = QStringLiteral(PASSPORT_LOGIN);
+    http().send(HttpRequest::post(url, param, headers),
+                [this](QNetworkReply *reply_) { uamPasswordReply(reply_); });
 }
 
-void LoginClient::loginForUamReply(QNetworkReply *reply)
+void LoginClient::requestSmsLogin()
 {
-    QVariantMap response;
-
-    const core::ReplyResult replyCheck = http().replyIsOk(reply, response);
-
-    if (!replyCheck.isOk())
+    const QPair<QString, QString> cred = credentials();
+    ReqParam param;
+    core::loginflow::fillSmsLoginParams(param, cred.first, cred.second,
+                                        m_context.smsCode, m_context.uam);
+    if (m_context.uam) {
+        QList<std::pair<QString, QString>> headers;
+        headers.push_back(std::pair("isPasswordCopy", QLatin1String("")));
+        headers.push_back(std::pair("appFlag", QLatin1String("")));
+        QUrl url = QStringLiteral(PASSPORT_LOGIN);
+        http().send(HttpRequest::post(url, param, headers),
+                    [this](QNetworkReply *reply_) { smsLoginReply(reply_); });
         return;
-
-    QString message = QStringLiteral("您的密码很久没有修改了，为降低安全风险，请您<a href=") + BASEURL + PUBLICNAME +
-                      QStringLiteral("/forgetPassword/initforgetMyPassword") + QStringLiteral("重新设置密码后再登录");
-    int result_code = response[_("result_code")].toInt();
-    //qDebug() << "login result code: " << result_code;
-    switch (result_code) {
-    case 0:
-        // JS 在 passport/web/login 成功后先 POST userLogin 建立 /otn 会话，
-        // 再由 checkUAM 取 tk；这里保持同样的先后。
-        userLogin();
-        break;
-    case 91:
-    case 92:
-    case 94:
-    case 95:
-    case 97:
-        break;
-    case 101:
-        emit loginMessage(message);
-        break;
-    default:
-        message = response[_("result_message")].toString();
-        emit loginMessage(message);
-        break;
     }
-    if (message.startsWith(_("用户名或密码错误"))) {
-        // 回退到账号密码：这是"当前需要哪种凭据"这一事实的变化。
-        emit loginStageChanged(core::LoginStage::UserNamePassword);
-    }
-}
-
-void LoginClient::loginForLocationPasscode(ReqParam &param)
-{
     QUrl url = QStringLiteral(LOGINAYSNSUGGEST);
-    http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { loginForLocationPasscodeReply(reply_); });
+    http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { smsLoginReply(reply_); });
 }
 
-void LoginClient::loginForLocation()
+void LoginClient::requestSmsCode()
 {
     ReqParam param;
-    const AppConfig::ConfigSnapshot cfg = AppConfig::instance().snapshot();
-    core::loginflow::fillLocalLoginParams(param, cfg->getUserLoginInfo().userName,
-                                          cfg->getUserLoginInfo().passwd);
-    QUrl url = QStringLiteral(LOGINAYSNSUGGEST);
-    http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { loginForLocationPasscodeReply(reply_); });
+    param.put(_("appid"), _(PASSPORT_APPID));
+    param.put(_("username"), credentials().first);
+    param.put(_("castNum"), m_context.smsIdCardTail);
+    QUrl url = QStringLiteral(SMS_VERIFICATION);
+    http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { smsSendReply(reply_); });
 }
 
-void LoginClient::loginForLocationPasscodeReply(QNetworkReply *reply)
-{
-    QVariantMap response;
-
-    const core::ReplyResult replyCheck = http().replyIsOk(reply, response);
-
-    if (!replyCheck.isOk())
-        return;
-
-    const core::loginflow::LocalLoginReply outcome =
-        core::loginflow::parseLocalLoginReply(response);
-    if (!outcome.accepted) {
-        return;
-    }
-    if (outcome.loginOk) {
-        if (!outcome.otherMessage.isEmpty()) {
-            emit loginMessage(outcome.otherMessage);
-        }
-        // 本地登录成功：与统一认证登录成功是同一个事实，只有 loginSucceeded 一个出口。
-        // 走 loginSuccess() 才能把保活定时器与 initMy12306Api 一起带起来。
-        loginSuccess();
-        return;
-    }
-    if (!outcome.notice.isEmpty()) {
-        emit loginMessage(outcome.notice);
-        return;
-    }
-    if (outcome.uamRequired) {
-        // 12306 会在本地端点回 uamflag=1 要求切到统一认证：JS 是 reload 后重走，
-        // 这里直接把同一份凭据交给 UAM 链路，避免让用户再点一次登录。
-        LoginConf::instance().isUamLogin = true;
-        emit loginStageChanged(core::LoginStage::UserNamePassword);
-        onLogin();
-        return;
-    }
-    if (outcome.refreshCaptcha) {
-        // 界面目前没有验证码输入位；至少把"失败且无明确原因"变成可见事实。
-        logMessage(_("登录失败，请检查账号密码或验证码"));
-    }
-}
-
-void LoginClient::userLogin()
+void LoginClient::requestWebLogin()
 {
     ReqParam param;
     core::loginflow::fillWebLoginParams(param);
     QUrl url(QStringLiteral(USERLOGIN));
     // JS 用 POST 表单（_json_att）而不是 GET 来建立 /otn 会话。
-    http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { userLoginReply(reply_); });
+    http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { webLoginReply(reply_); });
 }
 
-void LoginClient::userLoginReply(QNetworkReply *reply)
+void LoginClient::requestUamtk()
 {
-    const core::ReplyResult replyCheck = http().checkReplyOk(reply);
-    if (!replyCheck.isOk()) {
-        return;
-    }
-    passportUamtk();
+    QUrl url(QStringLiteral(PASSPORT_UAMTK));
+    ReqParam param;
+    param.put(_("appid"), _(PASSPORT_APPID));
+    http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { uamtkReply(reply_); });
 }
 
-void LoginClient::keepLogin()
+void LoginClient::requestUamAuthClient(const QString &apptk)
 {
-    initMy12306Api();
+    QUrl url(_(UAMAUTHCLIENT));
+    ReqParam param;
+    param.put(_("tk"), apptk);
+    http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { uamAuthClientReply(reply_); });
 }
 
-void LoginClient::loginSuccess()
-{
-    emit loginSucceeded();
-    initMy12306Api();
-    if (!m_keepLoginTimer.isActive()) {
-        m_keepLoginTimer.start();
-    }
-    // 登录成功后的「拉乘车人、取公网 IP、初始化余票」由组合根接线触发：
-    // 登录域不该认识查票域和支付域（见 NetworkStack 里的 connect）。
-}
-
-void LoginClient::logout()
-{
-    QUrl url(_(LOGOUT));
-    http().send(HttpRequest::get(url), [this](QNetworkReply *reply_) { logoutReply(reply_); });
-}
-
-void LoginClient::logoutReply(QNetworkReply *reply)
-{
-    const core::ReplyResult replyCheck = http().checkReplyOk(reply);
-    if (!replyCheck.isOk())
-        return;
-    emit logoutSucceeded();
-}
-
-void LoginClient::createQrCode()
+void LoginClient::requestCreateQrCode()
 {
     ReqParam data;
     QUrl url = QStringLiteral(QR64);
-
     data.put(_("appid"), _(PASSPORT_APPID));
-    http().send(HttpRequest::post(url, data), [this](QNetworkReply *reply_) { createQrCodeReply(reply_); });
-    // 二维码正在获取中：界面据此转圈。
-    emit qrCodeLoadingChanged(true);
+    http().send(HttpRequest::post(url, data), [this](QNetworkReply *reply_) { qrFetchReply(reply_); });
 }
 
-void LoginClient::createQrCodeReply(QNetworkReply *reply)
-{
-    QVariantMap varMap;
-    const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
-    if (!replyCheck.isOk()) {
-        enum QNetworkReply::NetworkError errorNo = reply->error();
-
-        if (errorNo != QNetworkReply::NoError) {
-            // 断网/超时重试也没用，直接交给 UI 提示。
-            if (errorNo == QNetworkReply::HostNotFoundError ||
-                errorNo == QNetworkReply::TimeoutError) {
-                emit qrCodeLoadingChanged(false);
-                return;
-            }
-            // 其它错误（含 302 已由传输层重放、5xx）限次退避重试，
-            // 立刻重发会形成请求风暴。
-            if (m_qrCodeRetry >= kMaxQrCodeRetries) {
-                logMessage(QStringLiteral("获取登录二维码失败，已重试 %1 次，"
-                                                "请稍后再试")
-                                     .arg(kMaxQrCodeRetries));
-                emit qrCodeLoadingChanged(false);
-                return;
-            }
-            ++m_qrCodeRetry;
-            // 还要重试：加载状态保持不变（下一轮 createQrCode 会再发一次 true）。
-            QTimer::singleShot(1000 * m_qrCodeRetry, this, [this]() { createQrCode(); });
-        } else {
-            emit qrCodeLoadingChanged(false);
-        }
-        return;
-    }
-    int result_code = varMap[_("result_code")].toInt();
-    if (result_code != 0) {
-        // Has error
-        emit qrCodeLoadingChanged(false);
-        return;
-    }
-
-    m_qrCodeRetry = 0;
-    // 二维码已就绪：图片与轮询标识在 core 里解好包，界面直接用两个有类型的字段。
-    emit qrCodeLoadingChanged(false);
-    emit qrCodeReceived(core::QrCodePayload::parse(varMap));
-}
-
-void LoginClient::checkQrCode(const QString &uuid)
+void LoginClient::requestCheckQrCode(const QString &uuid)
 {
     QUrl url = QStringLiteral(CHECKQR);
     ReqParam param;
@@ -426,106 +429,28 @@ void LoginClient::checkQrCode(const QString &uuid)
     param.put(("RAIL_EXPIRATION"), QLatin1String(""));
     param.put(_("uuid"), uuid);
     param.put(_("appid"), _(PASSPORT_APPID));
-    http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { checkQrCodeReply(reply_); });
+    http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { qrCheckReply(reply_); });
 }
 
-void LoginClient::checkQrCodeReply(QNetworkReply *reply)
+void LoginClient::requestLogout()
 {
-    QVariantMap varMap;
-    const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
-    if (!replyCheck.isOk())
-        return;
-
-    int result_code = varMap[_("result_code")].toInt();
-    emit qrCodeStatusChanged(result_code);
+    QUrl url(_(LOGOUT));
+    http().send(HttpRequest::get(url), [this](QNetworkReply *reply_) { logoutReply(reply_); });
 }
 
-void LoginClient::sendSmsRequest(const QString &idCardNumTail)
+void LoginClient::finishLogin()
 {
-    ReqParam param;
-    param.put(_("appid"), _(PASSPORT_APPID));
-    param.put(_("username"), AppConfig::instance().snapshot()->getUserLoginInfo().userName);
-    param.put(_("castNum"), idCardNumTail);
-    QUrl url = QStringLiteral(SMS_VERIFICATION);
-    http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { sendSmsRequestReply(reply_); });
-}
-
-void LoginClient::sendSmsRequestReply(QNetworkReply *reply)
-{
-    QVariantMap varMap;
-    const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
-    if (!replyCheck.isOk())
-        return;
-    QString message;
-    int result_code = varMap[_("result_code")].toInt();
-    switch (result_code) {
-    case 0:
-    case 6:
-    case 11:
-        message = varMap[_("result_message")].toString();
-    default:
-        break;
+    emit loginSucceeded();
+    initMy12306Api();
+    if (!m_keepLoginTimer.isActive()) {
+        m_keepLoginTimer.start();
     }
-    if (!message.isEmpty()) {
-        emit loginReminderChanged(message);
-    }
+    // 登录成功后的拉乘车人、取公网 IP、初始化余票由组合根接线触发。
 }
 
-void LoginClient::passportUamtk()
+void LoginClient::keepLogin()
 {
-    QUrl url(QStringLiteral(PASSPORT_UAMTK));
-    ReqParam param;
-    param.put(_("appid"), _(PASSPORT_APPID));
-
-    http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { passportUamtkReply(reply_); });
-}
-
-void LoginClient::passportUamtkReply(QNetworkReply *reply)
-{
-    QVariantMap varMap;
-    const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
-    if (!replyCheck.isOk())
-        return;
-    //qDebug() << varMap;
-    QString message = varMap[_("result_message")].toString();
-    if (varMap[_("result_code")].toInt() == 0) {
-        QString apptk = varMap[_("newapptk")].toString();
-        if (!apptk.isEmpty())
-            m_session.setApptk(apptk);
-        passportUamtkClient(apptk);
-    }  else if (!message.isEmpty()) {
-        emit loginMessage(message);
-    }
-}
-
-void LoginClient::passportUamtkClient(const QString &apptk)
-{
-    QUrl url(_(UAMAUTHCLIENT));
-    ReqParam param;
-    param.put(_("tk"), apptk);
-
-    http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { passportUamtkClientReply(reply_); });
-}
-
-void LoginClient::passportUamtkClientReply(QNetworkReply *reply)
-{
-    QVariantMap varMap;
-    const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
-    if (!replyCheck.isOk())
-        return;
-    //qDebug() << varMap;
-    QString message = varMap[_("result_message")].toString();
-    if (varMap[_("result_code")].toInt() == 0) {
-        const QString account = varMap[_("username")].toString();
-        if (!account.isEmpty()) {
-            // 账号属于界面要展示的信息，网络线程只上报，不写配置对象。
-            logMessage(_("当前账号：%1").arg(account));
-        }
-        //loginSuccess();
-        getLoginConf();
-    }  else if (!message.isEmpty()) {
-        emit loginMessage(message);
-    }
+    initMy12306Api();
 }
 
 void LoginClient::initMy12306Api()
@@ -535,32 +460,235 @@ void LoginClient::initMy12306Api()
     http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { initMy12306ApiReply(reply_); });
 }
 
+// 回包函数只做两件事：发布事实、派事件。下一步请求一律由状态机边动作发出。
+
+void LoginClient::getLoginConfReply(QNetworkReply *reply)
+{
+    QVariantMap response;
+    const core::ReplyResult replyCheck = http().replyIsOk(reply, response);
+    LoginConf &lconf = LoginConf::instance();
+    if (!replyCheck.isOk()) {
+        advance(eventOf(judgeLoginConfReply(false, false, false)));
+        return;
+    }
+
+    const QVariantMap dataMap = response[_("data")].toMap();
+    if (dataMap.isEmpty()) {
+        // 没有 data 就不能拿上一次的 isLogin 冒充本次结论。
+        advance(eventOf(judgeLoginConfReply(false, false, false)));
+        return;
+    }
+    {
+        lconf.isUamLogin = dataMap[_("is_uam_login")].toString() == _("Y");
+        lconf.isLoginPasscode = dataMap[_("is_login_passCode")].toString() == _("Y");
+        lconf.isSweepLogin = dataMap[_("is_sweep_login")].toString() == _("Y");
+        lconf.isLogin = dataMap[_("is_login")].toString() == _("Y");
+        const QString messagePasscode = dataMap[_("is_message_passCode")].toString();
+        lconf.isMessagePasscode = messagePasscode.isEmpty() || messagePasscode == _("Y");
+        const QString queryUrl = dataMap[_("queryUrl")].toString();
+        if (!queryUrl.isEmpty()) {
+            m_state.leftTicketUrl = _(BASEURL PUBLICNAME) + '/' + queryUrl;
+        }
+    }
+    advance(eventOf(judgeLoginConfReply(true, lconf.isLogin, lconf.isUamLogin)));
+}
+
+void LoginClient::passwordPrecheckReply(QNetworkReply *reply)
+{
+    QVariantMap response;
+    const core::ReplyResult replyCheck = http().replyIsOk(reply, response);
+    const int resultCode = response[_("result_code")].toInt();
+    const int loginCheckCode = response[_("login_check_code")].toInt();
+    const LoginVerdict verdict = judgePasswordPrecheckReply(replyCheck.isOk(), resultCode,
+                                                            loginCheckCode);
+    if (verdict == LoginVerdict::Failed) {
+        m_context.failureCategory = core::FailureCategory::BusinessRejected;
+        m_context.failureDetail = response[_("result_message")].toString();
+    }
+    advance(eventOf(verdict));
+}
+
+void LoginClient::uamtkStaticReply(QNetworkReply *reply)
+{
+    QVariantMap response;
+    const core::ReplyResult replyCheck = http().replyIsOk(reply, response);
+    const int resultCode = response[_("result_code")].toInt();
+    const LoginVerdict verdict = judgeUamtkStaticReply(replyCheck.isOk(), resultCode);
+    if (verdict == LoginVerdict::SessionLost || verdict == LoginVerdict::Failed) {
+        m_context.failureCategory = core::FailureCategory::SessionExpired;
+        m_context.failureDetail = response[_("result_message")].toString();
+    }
+    advance(eventOf(verdict));
+}
+
+void LoginClient::localLoginReply(QNetworkReply *reply)
+{
+    QVariantMap response;
+    const core::ReplyResult replyCheck = http().replyIsOk(reply, response);
+    const core::loginflow::LocalLoginReply outcome =
+        core::loginflow::parseLocalLoginReply(response);
+    if (!outcome.otherMessage.isEmpty()) {
+        emit loginMessage(outcome.otherMessage);
+    }
+    if (!outcome.notice.isEmpty()) {
+        emit loginMessage(outcome.notice);
+    }
+    const LoginVerdict verdict =
+        replyCheck.isOk() ? judgeLocalLoginReply(outcome) : LoginVerdict::Failed;
+    if (verdict == LoginVerdict::Failed && outcome.notice.isEmpty()) {
+        m_context.failureCategory = core::FailureCategory::BusinessRejected;
+        m_context.failureDetail = _("登录失败，请检查账号密码或验证码");
+    }
+    advance(eventOf(verdict));
+}
+
+void LoginClient::uamPasswordReply(QNetworkReply *reply)
+{
+    QVariantMap response;
+    const core::ReplyResult replyCheck = http().replyIsOk(reply, response);
+    const int resultCode = response[_("result_code")].toInt();
+    const QString message = response[_("result_message")].toString();
+    if (resultCode == 101) {
+        emit loginMessage(_("您的密码很久没有修改了，为降低安全风险，请重新设置密码后再登录"));
+    } else if (!message.isEmpty()) {
+        emit loginMessage(message);
+    }
+    if (message.startsWith(_("用户名或密码错误"))) {
+        emit loginStageChanged(core::LoginStage::UserNamePassword);
+    }
+    const LoginVerdict verdict = judgeUamPasswordReply(replyCheck.isOk(), resultCode);
+    if (verdict == LoginVerdict::Failed) {
+        m_context.failureCategory = core::FailureCategory::BusinessRejected;
+        m_context.failureDetail = message;
+    }
+    advance(eventOf(verdict));
+}
+
+void LoginClient::smsLoginReply(QNetworkReply *reply)
+{
+    if (!m_context.uam) {
+        localLoginReply(reply);
+        return;
+    }
+    uamPasswordReply(reply);
+}
+
+void LoginClient::webLoginReply(QNetworkReply *reply)
+{
+    const core::ReplyResult replyCheck = http().checkReplyOk(reply);
+    advance(eventOf(judgeWebLoginReply(replyCheck.isOk())));
+}
+
+void LoginClient::uamtkReply(QNetworkReply *reply)
+{
+    QVariantMap response;
+    const core::ReplyResult replyCheck = http().replyIsOk(reply, response);
+    const int resultCode = response[_("result_code")].toInt();
+    const QString apptk = response[_("newapptk")].toString();
+    const QString message = response[_("result_message")].toString();
+    if (replyCheck.isOk() && resultCode == 0 && !apptk.isEmpty()) {
+        m_session.setApptk(apptk);
+        m_context.apptk = apptk;
+    } else if (!message.isEmpty()) {
+        emit loginMessage(message);
+    }
+    const LoginVerdict verdict = judgeUamtkReply(replyCheck.isOk(), resultCode, !apptk.isEmpty());
+    if (verdict == LoginVerdict::Failed) {
+        m_context.failureCategory = core::FailureCategory::SessionExpired;
+        m_context.failureDetail = message;
+    }
+    advance(eventOf(verdict));
+}
+
+void LoginClient::uamAuthClientReply(QNetworkReply *reply)
+{
+    QVariantMap response;
+    const core::ReplyResult replyCheck = http().replyIsOk(reply, response);
+    const int resultCode = response[_("result_code")].toInt();
+    const QString message = response[_("result_message")].toString();
+    if (replyCheck.isOk() && resultCode == 0) {
+        const QString account = response[_("username")].toString();
+        if (!account.isEmpty()) {
+            logMessage(_("当前账号：%1").arg(account));
+        }
+    } else if (!message.isEmpty()) {
+        emit loginMessage(message);
+    }
+    const LoginVerdict verdict = judgeClientAuthReply(replyCheck.isOk(), resultCode);
+    if (verdict == LoginVerdict::Failed) {
+        m_context.failureCategory = core::FailureCategory::SessionExpired;
+        m_context.failureDetail = message;
+    }
+    advance(eventOf(verdict));
+}
+
+void LoginClient::qrFetchReply(QNetworkReply *reply)
+{
+    QVariantMap response;
+    const core::ReplyResult replyCheck = http().replyIsOk(reply, response);
+    const int resultCode = response[_("result_code")].toInt();
+    if (replyCheck.isOk() && resultCode == 0) {
+        m_context.qrRetry = 0;
+        emit qrCodeLoadingChanged(false);
+        emit qrCodeReceived(core::QrCodePayload::parse(response));
+        advance(eventOf(judgeQrFetchReply(true, 0, false, 0, kMaxQrCodeRetries)));
+        return;
+    }
+
+    ++m_context.qrRetry;
+    const LoginVerdict verdict = judgeQrFetchReply(replyCheck.isOk(), resultCode,
+                                                   retriableQrError(reply), m_context.qrRetry,
+                                                   kMaxQrCodeRetries);
+    if (verdict == LoginVerdict::Failed) {
+        m_context.failureCategory = core::FailureCategory::Transient;
+        m_context.failureDetail = _("获取登录二维码失败，请稍后再试");
+        emit qrCodeLoadingChanged(false);
+    }
+    advance(eventOf(verdict));
+}
+
+void LoginClient::qrCheckReply(QNetworkReply *reply)
+{
+    QVariantMap response;
+    const core::ReplyResult replyCheck = http().replyIsOk(reply, response);
+    const int resultCode = response[_("result_code")].toInt();
+    const int status = response[_("status")].toInt();
+    if (replyCheck.isOk()) {
+        emit qrCodeStatusChanged(status);
+    }
+    advance(eventOf(judgeQrCheckReply(replyCheck.isOk(), resultCode, status)));
+}
+
+void LoginClient::smsSendReply(QNetworkReply *reply)
+{
+    QVariantMap response;
+    const core::ReplyResult replyCheck = http().replyIsOk(reply, response);
+    const int resultCode = response[_("result_code")].toInt();
+    if (replyCheck.isOk() && (resultCode == 0 || resultCode == 6 || resultCode == 11)) {
+        const QString message = response[_("result_message")].toString();
+        if (!message.isEmpty()) {
+            emit loginReminderChanged(message);
+        }
+    }
+}
+
+void LoginClient::logoutReply(QNetworkReply *reply)
+{
+    const core::ReplyResult replyCheck = http().checkReplyOk(reply);
+    advance(eventOf(judgeLogoutReply(replyCheck.isOk())));
+}
+
 void LoginClient::initMy12306ApiReply(QNetworkReply *reply)
 {
-    QVariantMap varMap;
-    const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
+    QVariantMap response;
+    const core::ReplyResult replyCheck = http().replyIsOk(reply, response);
     if (!replyCheck.isOk()) {
-        QByteArray b = varMap[_("data")].toByteArray();
-        if (!b.isEmpty()) {
-            QString s = QString::fromUtf8(b);
-            if (s.contains(_("/otn/login/init"))) {
-                logMessage(_("当前登陆状态已失效，需要重新登陆"));
-                // 登录态失效只是事实声明：要不要中止订单流、要不要停抓票，由组合根决定。
-                emit loginStateLost();
-                getLoginConf();
-            }
+        const QByteArray body = response[_("data")].toByteArray();
+        if (body.contains("/otn/login/init")) {
+            logMessage(_("当前登陆状态已失效，需要重新登陆"));
+            emit loginStateLost();
+            // 会话失效不等于本轮登录失败：回到 conf 探测重新确认事实。
+            advance(LoginFlowEvent::BeginConf);
         }
-        return;
     }
-    //qDebug() << varMap;
-#if 0
-    bool status = varMap[QStringLiteral("status")].toBool();
-    if (!status) {
-        return;
-    }
-    QVariantMap data = varMap[QStringLiteral("data")].toMap();
-    if (data.isEmpty()) {
-        return;
-    }
-#endif
 }

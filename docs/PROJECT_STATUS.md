@@ -6,11 +6,11 @@
 > 这份清单存在的理由：评审 finding 14 指出文档里的数字没有生成机制，
 > 正在退化成不可信的「历史快照」。
 
-生成时的提交：`310a628`
+生成时的提交：`a9ace3a`
 
 ## 测试
 
-- 测试套件数：**20**
+- 测试套件数：**21**
   - `app`
   - `app/notify`
   - `app/rollback`
@@ -20,6 +20,7 @@
   - `core/clock`
   - `core/config`
   - `core/description`
+  - `core/loginfsm`
   - `core/orderflow`
   - `core/parser`
   - `core/payflow`
@@ -64,7 +65,7 @@
 
 ## net 契约信号
 
-- 契约头里的 `void ...(` 声明数（含信号与非信号方法）：**36**
+- 契约头里的 `void ...(` 声明数（含信号与非信号方法）：**37**
 
 > 事实信号与 UI 命令信号的逐条清单见 `docs/ARCHITECTURE.md` 的 net 契约一节。
 

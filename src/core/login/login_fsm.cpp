@@ -1,0 +1,239 @@
+#include "core/login/login_fsm.h"
+
+namespace core::loginflow {
+
+LoginVerdict judgeLocalLoginReply(const LocalLoginReply &reply)
+{
+    if (!reply.accepted) {
+        return LoginVerdict::Failed;
+    }
+    if (reply.loginOk) {
+        return LoginVerdict::Proceed;
+    }
+    // JS 收到 uamflag=1 会 reload 后重走统一认证；这里保留同一事实。
+    if (reply.uamRequired) {
+        return LoginVerdict::NeedUam;
+    }
+    // 有明确提示时回包函数会把它发给界面；流程本身到此结束，不能停在半途。
+    return LoginVerdict::Failed;
+}
+
+LoginVerdict judgePasswordPrecheckReply(bool replyOk, int resultCode, int loginCheckCode)
+{
+    if (!replyOk || resultCode != 0) {
+        return LoginVerdict::Failed;
+    }
+    switch (loginCheckCode) {
+    case 0:
+    case 1:
+    case 2:
+        return LoginVerdict::Proceed;
+    case 3:
+        return LoginVerdict::NeedSms;
+    default:
+        return LoginVerdict::Failed;
+    }
+}
+
+LoginVerdict judgeUamPasswordReply(bool replyOk, int resultCode)
+{
+    if (!replyOk) {
+        return LoginVerdict::Failed;
+    }
+    // 101 是「密码很久没改」的提示，91/92/94/95/97 由回包函数发布文案；
+    // 都不是「这一步成功」，但也不是需要收尾的失败。
+    switch (resultCode) {
+    case 0:
+        return LoginVerdict::Proceed;
+    case 91:
+    case 92:
+    case 94:
+    case 95:
+    case 97:
+    case 101:
+        return LoginVerdict::Ignore;
+    default:
+        return LoginVerdict::Failed;
+    }
+}
+
+LoginVerdict judgeWebLoginReply(bool replyOk)
+{
+    return replyOk ? LoginVerdict::Proceed : LoginVerdict::Failed;
+}
+
+LoginVerdict judgeUamtkReply(bool replyOk, int resultCode, bool hasApptk)
+{
+    if (!replyOk || resultCode != 0 || !hasApptk) {
+        return LoginVerdict::Failed;
+    }
+    return LoginVerdict::Proceed;
+}
+
+LoginVerdict judgeClientAuthReply(bool replyOk, int resultCode)
+{
+    if (!replyOk || resultCode != 0) {
+        return LoginVerdict::Failed;
+    }
+    return LoginVerdict::Proceed;
+}
+
+LoginVerdict judgeLoginConfReply(bool replyOk, bool isLogin, bool isUamLogin)
+{
+    if (!replyOk) {
+        return LoginVerdict::Failed;
+    }
+    if (isLogin) {
+        return LoginVerdict::Proceed;
+    }
+    return isUamLogin ? LoginVerdict::NeedUam : LoginVerdict::NoSession;
+}
+
+LoginVerdict judgeUamtkStaticReply(bool replyOk, int resultCode)
+{
+    if (!replyOk) {
+        return LoginVerdict::Failed;
+    }
+    return resultCode == 0 ? LoginVerdict::Proceed : LoginVerdict::SessionLost;
+}
+
+LoginVerdict judgeQrFetchReply(bool replyOk, int resultCode, bool retriableError,
+                               int retry, int maxRetries)
+{
+    if (replyOk && resultCode == 0) {
+        return LoginVerdict::Proceed;
+    }
+    // 断网/超时之外的错误立刻收尾；其余按 1s、2s、3s 退避，避免请求风暴。
+    if (!replyOk && retriableError && retry <= maxRetries) {
+        return LoginVerdict::Retry;
+    }
+    return LoginVerdict::Failed;
+}
+
+LoginVerdict judgeQrCheckReply(bool replyOk, int resultCode, int status)
+{
+    if (!replyOk || resultCode != 0) {
+        return LoginVerdict::Ignore;
+    }
+    switch (status) {
+    case 2:
+        return LoginVerdict::QrConfirmed;
+    case 3:
+    case 5:
+        return LoginVerdict::QrExpired;
+    default:
+        return LoginVerdict::Ignore;
+    }
+}
+
+LoginVerdict judgeLogoutReply(bool replyOk)
+{
+    return replyOk ? LoginVerdict::Proceed : LoginVerdict::Failed;
+}
+
+LoginFlowEvent eventOf(LoginVerdict verdict)
+{
+    switch (verdict) {
+    case LoginVerdict::Proceed:     return LoginFlowEvent::Succeeded;
+    case LoginVerdict::NeedUam:     return LoginFlowEvent::NeedUam;
+    case LoginVerdict::NeedSms:     return LoginFlowEvent::NeedSms;
+    case LoginVerdict::NoSession:   return LoginFlowEvent::NoSession;
+    case LoginVerdict::SessionLost: return LoginFlowEvent::SessionLost;
+    case LoginVerdict::QrConfirmed: return LoginFlowEvent::QrConfirmed;
+    case LoginVerdict::QrExpired:   return LoginFlowEvent::QrExpired;
+    case LoginVerdict::Retry:       return LoginFlowEvent::ScheduleQrRetry;
+    case LoginVerdict::Ignore:      return LoginFlowEvent::None;
+    case LoginVerdict::Failed:      return LoginFlowEvent::Failed;
+    }
+    return LoginFlowEvent::None;
+}
+
+namespace {
+
+core::orderflow::FlowPolicy<LoginFlowState, LoginFlowEvent> loginPolicy()
+{
+    core::orderflow::FlowPolicy<LoginFlowState, LoginFlowEvent> policy;
+    policy.domain = QStringLiteral("login");
+    policy.idleState = LoginIdle;
+    policy.succeededState = LoginSucceeded;
+    policy.failedState = LoginFailed;
+    policy.cancelledState = LoginCancelled;
+    policy.noneEvent = LoginFlowEvent::None;
+    policy.failedEvent = LoginFlowEvent::Failed;
+    policy.beginEvent = LoginFlowEvent::BeginPassword;
+    policy.retryEvent = LoginFlowEvent::RetryQr;
+    policy.entryEvents = {LoginFlowEvent::BeginConf, LoginFlowEvent::BeginPassword,
+                          LoginFlowEvent::BeginSms, LoginFlowEvent::BeginQr,
+                          LoginFlowEvent::BeginLogout};
+    return policy;
+}
+
+} // namespace
+
+LoginFlow::LoginFlow()
+    : FlowMachine<LoginFlowState, LoginFlowEvent, LoginContext>(loginPolicy())
+{
+    const LoginFlowState states[] = {
+        LoginIdle, LoginProbingConf, LoginCheckingUam, LoginSubmittingPassword,
+        LoginSubmittingUam, LoginSubmittingSms, LoginWaitingSms,
+        LoginEstablishingSession, LoginFetchingToken, LoginAuthorizingClient,
+        LoginFetchingQr, LoginPollingQr, LoginLoggingOut,
+        LoginSucceeded, LoginFailed, LoginCancelled
+    };
+
+    // 活动态都要有失败出边：动作返回 false 时由机器统一落到终态并收尾。
+    // 成功态没有失败边，避免登录成功后的迟到回包把状态翻回失败。
+    for (LoginFlowState state : states) {
+        if (state != LoginSucceeded && state != LoginFailed && state != LoginCancelled) {
+            addTransition(state, LoginFlowEvent::Failed, LoginFailed);
+        }
+        if (state != LoginLoggingOut) {
+            addTransition(state, LoginFlowEvent::BeginLogout, LoginLoggingOut);
+        }
+    }
+
+    // 四个入口和三个终态：终态可以开新一轮，入口动作会先清掉上一轮暂存。
+    for (LoginFlowState from : {LoginIdle, LoginSucceeded, LoginFailed, LoginCancelled}) {
+        addTransition(from, LoginFlowEvent::BeginConf, LoginProbingConf);
+        addTransition(from, LoginFlowEvent::BeginPassword, LoginSubmittingPassword);
+        addTransition(from, LoginFlowEvent::BeginSms, LoginSubmittingSms);
+        addTransition(from, LoginFlowEvent::BeginQr, LoginFetchingQr);
+    }
+
+    addTransition(LoginProbingConf, LoginFlowEvent::Succeeded, LoginSucceeded);
+    addTransition(LoginProbingConf, LoginFlowEvent::NeedUam, LoginCheckingUam);
+    addTransition(LoginProbingConf, LoginFlowEvent::NoSession, LoginIdle);
+
+    addTransition(LoginCheckingUam, LoginFlowEvent::Succeeded, LoginFetchingToken);
+    addTransition(LoginCheckingUam, LoginFlowEvent::SessionLost, LoginIdle);
+
+    // 本地成功直接收尾；UAM 前置校验通过后进入统一认证提交。
+    addTransition(LoginSubmittingPassword, LoginFlowEvent::Succeeded, LoginSucceeded);
+    addTransition(LoginSubmittingPassword, LoginFlowEvent::UamPrechecked, LoginSubmittingUam);
+    addTransition(LoginSubmittingPassword, LoginFlowEvent::NeedSms, LoginWaitingSms);
+    // 本地端点要求切 UAM：同一轮内换编码重走前置校验，不另起一轮。
+    addTransition(LoginSubmittingPassword, LoginFlowEvent::NeedUam, LoginSubmittingPassword);
+
+    addTransition(LoginSubmittingUam, LoginFlowEvent::Succeeded, LoginEstablishingSession);
+    addTransition(LoginSubmittingUam, LoginFlowEvent::NeedSms, LoginWaitingSms);
+    addTransition(LoginSubmittingSms, LoginFlowEvent::Succeeded, LoginEstablishingSession);
+    addTransition(LoginWaitingSms, LoginFlowEvent::SmsRequested, LoginWaitingSms);
+    addTransition(LoginWaitingSms, LoginFlowEvent::BeginSms, LoginSubmittingSms);
+
+    // 三条提交链路在「建 /otn 会话」合流，后半段只有一条路径。
+    addTransition(LoginEstablishingSession, LoginFlowEvent::Succeeded, LoginFetchingToken);
+    addTransition(LoginFetchingToken, LoginFlowEvent::Succeeded, LoginAuthorizingClient);
+    addTransition(LoginAuthorizingClient, LoginFlowEvent::Succeeded, LoginProbingConf);
+
+    addTransition(LoginFetchingQr, LoginFlowEvent::Succeeded, LoginPollingQr);
+    addTransition(LoginFetchingQr, LoginFlowEvent::ScheduleQrRetry, LoginFetchingQr);
+    addTransition(LoginFetchingQr, LoginFlowEvent::RetryQr, LoginFetchingQr);
+    addTransition(LoginPollingQr, LoginFlowEvent::PollQr, LoginPollingQr);
+    addTransition(LoginPollingQr, LoginFlowEvent::QrConfirmed, LoginEstablishingSession);
+    addTransition(LoginPollingQr, LoginFlowEvent::QrExpired, LoginIdle);
+    addTransition(LoginPollingQr, LoginFlowEvent::RefreshQr, LoginFetchingQr);
+
+    addTransition(LoginLoggingOut, LoginFlowEvent::Succeeded, LoginIdle);
+}
+
+} // namespace core::loginflow

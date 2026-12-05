@@ -5,6 +5,7 @@
 #include <QString>
 
 #include "core/domain/login_stage.h"
+#include "core/login/login_fsm.h"
 #include "core/protocol/qrcode.h"
 
 // 登录域对界面的唯一接口：扫码/短信/UAM 的启动入口，以及登录态与二维码状态的回调。
@@ -31,9 +32,8 @@ public:
     virtual void checkQrCode(const QString &uuid) = 0;
     virtual void sendSmsRequest(const QString &idCardNumTail) = 0;
     virtual void logout() = 0;
-    // 统一认证登录成功后建立 /otn 会话：POST /otn/login/userLogin。
-    virtual void userLogin() = 0;
-    virtual void passportUamtk() = 0;
+    // 当前登录状态机所处阶段；界面可以观察但不允许驱动单步请求。
+    virtual core::loginflow::LoginFlowState loginFlowState() const = 0;
 
 signals:
     // 登录成功（本地登录与统一认证登录说的是同一件事，只有这一个事实）。
@@ -49,6 +49,8 @@ signals:
     void qrCodeStatusChanged(int status);
     // 当前登录流程需要哪种凭据。界面自己决定怎么呈现这一阶段。
     void loginStageChanged(core::LoginStage stage);
+    // 登录状态机推进一次就发一次；供界面与诊断查看，不用于驱动步骤。
+    void loginFlowStateChanged(core::loginflow::LoginFlowState state);
     void loginReminderChanged(const QString &message);
     // 登录态失效（initMy12306Api 返回 /otn/login/init）：只是事实，要不要中止
     // 正在跑的订单流、要不要停抓票，由 app 层统一决定。

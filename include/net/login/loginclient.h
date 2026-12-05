@@ -2,9 +2,11 @@
 #define NET_LOGINCLIENT_H
 
 #include <QObject>
+#include <QPair>
 #include <QString>
 #include <QTimer>
 
+#include "core/login/login_fsm.h"
 #include "core/protocol/request_params.h"
 #include "net/contracts/iloginservice.h"
 #include "net/common/protocolclient.h"
@@ -14,12 +16,12 @@ class SessionData;
 
 namespace net { class QueryProtocolState; }
 
-// 登录域：login/conf 探测、UAM 统一认证、扫码登录、短信验证码、cookie 保活、
-// 登录后的个人接口初始化。
+// 登录域：login/conf 探测、本地/UAM/短信/扫码登录、cookie 保活、登录后的
+// 个人接口初始化。
 //
 // 只做协议与状态判断，不碰 UI：所有提示一律通过 ILoginService 的信号发出去，
-// 由 app 层决定怎么展示。依赖（传输层、指标、日志、会话、协议状态）在构造时
-// 注入，登录域不认识查票、支付、订单流这些兄弟域。
+// 由 app 层决定怎么展示。步骤顺序归 LoginFlow：回包函数只陈述事实并派事件，
+// 发请求与决定下一步都写在状态机已有的边上。
 class LoginClient : public ILoginService, public net::ProtocolClient
 {
     Q_OBJECT
@@ -28,45 +30,71 @@ public:
                 SessionData &session, net::QueryProtocolState &state);
 
     void initLoginCookie() override;
-    void initLoginCookieReply(QNetworkReply *reply);
     void getLoginConf() override;
-    void getLoginConfReply(QNetworkReply *reply);
     void onLogin() override;
     void onSmsVerificationLogin(const QString &verification_code) override;
-    void onLoginUamReply(QNetworkReply *reply);
-    void isUamLogin();
-    void isUamLoginReply(QNetworkReply *reply);
-    void loginForUam(core::RequestParams &param);
-    void loginForUamReply(QNetworkReply *reply);
-    void loginForLocationPasscode(core::RequestParams &param);
-    void loginForLocation();
-    void loginForLocationPasscodeReply(QNetworkReply *reply);
-    void userLogin() override;
-    void userLoginReply(QNetworkReply *reply);
-    void keepLogin();
-    void loginSuccess();
-    void logout() override;
-    void logoutReply(QNetworkReply *reply);
     void createQrCode() override;
-    void createQrCodeReply(QNetworkReply *reply);
     void checkQrCode(const QString &uuid) override;
-    void checkQrCodeReply(QNetworkReply *reply);
     void sendSmsRequest(const QString &idCardNumTail) override;
-    void sendSmsRequestReply(QNetworkReply *reply);
-    void passportUamtk() override;
-    void passportUamtkReply(QNetworkReply *reply);
-    void passportUamtkClient(const QString &apptk);
-    void passportUamtkClientReply(QNetworkReply *reply);
-    void initMy12306Api();
-    void initMy12306ApiReply(QNetworkReply *reply);
+    void logout() override;
+
+    core::loginflow::LoginFlowState loginFlowState() const override;
 
 private:
+    using LoginFlowState = core::loginflow::LoginFlowState;
+    using LoginFlowEvent = core::loginflow::LoginFlowEvent;
+    using LoginContext = core::loginflow::LoginContext;
+    using LoginAction = core::loginflow::LoginFlow::Action;
+
+    void setupFlow();
+    void attach(LoginFlowState from, LoginFlowEvent event, LoginFlowState to,
+                const LoginAction &action);
+    void advance(LoginFlowEvent event);
+    void fail(core::FailureCategory category, const QString &detail);
+    void beginRound(LoginContext &context);
+    QPair<QString, QString> credentials() const;
+
+    // 请求只由状态机动作调用，回包函数不得直接发下一步请求。
+    void requestLoginConf();
+    void requestUamtkStatic();
+    void requestPasswordStep();
+    void requestUamPassword();
+    void requestSmsLogin();
+    void requestSmsCode();
+    void requestWebLogin();
+    void requestUamtk();
+    void requestUamAuthClient(const QString &apptk);
+    void requestCreateQrCode();
+    void requestCheckQrCode(const QString &uuid);
+    void requestLogout();
+    void initMy12306Api();
+    void finishLogin();
+    void keepLogin();
+
+    void initLoginCookieReply(QNetworkReply *reply);
+    void getLoginConfReply(QNetworkReply *reply);
+    void passwordPrecheckReply(QNetworkReply *reply);
+    void uamtkStaticReply(QNetworkReply *reply);
+    void localLoginReply(QNetworkReply *reply);
+    void uamPasswordReply(QNetworkReply *reply);
+    void smsLoginReply(QNetworkReply *reply);
+    void webLoginReply(QNetworkReply *reply);
+    void uamtkReply(QNetworkReply *reply);
+    void uamAuthClientReply(QNetworkReply *reply);
+    void qrFetchReply(QNetworkReply *reply);
+    void qrCheckReply(QNetworkReply *reply);
+    void smsSendReply(QNetworkReply *reply);
+    void logoutReply(QNetworkReply *reply);
+    void initMy12306ApiReply(QNetworkReply *reply);
+
     SessionData &m_session;
     net::QueryProtocolState &m_state;
-    // 保活定时器：登录成功后每 5 分钟探测一次登录态，失效时发 loginStateLost()。
+    // 保活定时器：登录成功后每 5 分钟探测一次登录态。
     QTimer m_keepLoginTimer;
-    // 扫码取码失败后的退避重试计数：不设上限会在 302/5xx 时形成请求风暴。
-    int m_qrCodeRetry = 0;
+    core::loginflow::LoginFlow m_flow;
+    LoginContext m_context;
+    // 界面投递的短信码：入口动作会先清轮次上下文，先存在这里再灌进新轮次。
+    QString m_pendingSmsCode;
 };
 
 #endif // NET_LOGINCLIENT_H

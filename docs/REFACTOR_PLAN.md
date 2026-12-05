@@ -156,6 +156,17 @@
 - [x] 13.2 新增 `core::loginflow` 纯函数统一参数构造、回包解析与凭据格式校验；
       `tests/core/protocol` 用抓包样本补齐断言，`scripts/check_login_flow.py` 固定上述契约
 
+## 批次 14 登录流程状态机
+
+- [x] 14.1 新增 `core::loginflow::LoginFlow`（复用 `FlowMachine`）：本地密码、UAM、
+      短信、扫码四条入口在「建 /otn 会话 → 取 tk → 授权客户端 → conf」合流；
+      `uamflag=1` 在同一轮内换编码重走前置校验，扫码轮询与退避重试落在自环上
+- [x] 14.2 `LoginClient` 回包只发布事实并派事件，请求只挂在状态机边动作上；
+      `ILoginService` 收掉 `userLogin()`/`passportUamtk()` 单步动作，新增
+      `loginFlowState()` 与 `loginFlowStateChanged()`；扫码成功不再由界面驱动下一步
+- [x] 14.3 新增 `tests/core/loginfsm`（16 用例）；`check_login_flow.py` 同时固定
+      浏览器抓包契约与「回包不直调下一步、dispatch 只在 advance 里」的状态机形状
+
 ---
 
 ## 进度更新
@@ -181,7 +192,8 @@
 | 10 文档 | 部分 | b27285e / 8050ad2 / 178862a 后 | `ARCHITECTURE.md` 的 HAS_CDN、NetHelper 定位、`finish()`、RequestParams 段落同步；新增 `.clang-format`/`.clang-tidy`、`networkAdapter.cpp` 改名；**未做** 指标自动生成、全量格式化 |
 | 11 支付状态机 | 完成 | 9503303 | `core::payflow::PayFlow` 固定四条入口与合流尾段；`PayClient` 回包只派事件、动作只发本步请求，失败只在终态钩子收口；`IPayService` 收掉单步动作、加 `payState()`/`paymentStateChanged`；新增 `tests/core/payflow`（15 用例）与 `check_pay_flow.py` 门禁 |
 | 12 席别查询 O(1) | 完成 | 310a628 | 字段/矩阵列用定长数组、名字/提交码/票价字母用预建 QHash；新增 `check_seat_lookup.py` 门禁 |
-| 13 登录流程校准 | 完成 | 待提交 | 按浏览器实际加载的 `login_kf_js.js` 对齐本地端点、UAM 明文密码、`userLogin` 会话步骤与回包分流；新增 `core::loginflow` 纯函数与 `check_login_flow.py` 门禁 |
+| 13 登录流程校准 | 完成 | a9ace3a | 按浏览器实际加载的 `login_kf_js.js` 对齐本地端点、UAM 明文密码、`userLogin` 会话步骤与回包分流；新增 `core::loginflow` 纯函数与 `check_login_flow.py` 门禁 |
+| 14 登录状态机 | 完成 | 待提交 | `core::loginflow::LoginFlow` 固定四条入口与合流尾段；`LoginClient` 回包只派事件、动作只发本步请求；`ILoginService` 收掉单步动作并暴露状态；新增 `tests/core/loginfsm`（16 用例），`check_login_flow.py` 同时守协议契约与状态机形状 |
 
 ### 门禁现状
 

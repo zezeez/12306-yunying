@@ -1,18 +1,12 @@
 #!/usr/bin/env python3
-"""把浏览器抓到的 12306 登录 JS 约定固定下来。
+"""固定 12306 登录契约与登录状态机的形状。
 
-在 kyfw.12306.cn/otn/login/init 用浏览器实际加载的 `login_kf_js.js`
-（不是 HTML 里那个会被重定向的 login_new_v*.js）走一遍登录可以看到：
+两条线一起守：
 
-  * 本地登录 POST /otn/login/loginAysnSuggestKF，密码是 '@' + SM4-ECB 后
-    再做表单编码；
-  * 统一认证登录 POST /passport/web/login，密码是原文（HTTPS 传输）；
-  * web/login 成功后先 POST /otn/login/userLogin（_json_att=）建立 /otn 会话，
-    再由 checkUAM 取 uamtk/tk；
-  * 本地回包按 status / data.loginCheck / data.otherMsg / data.message /
-    data.uamflag 分流，uamflag=1 时切到统一认证。
-
-本门禁只守这些跨层容易回潮的点，避免"本地写法又漏进 UAM 链路"。
+1. 浏览器抓到的 JS 约定（本地 loginAysnSuggestKF、UAM 明文密码、POST
+   `/otn/login/userLogin`、uamflag 分流）不能被本地写法覆盖；
+2. 登录流程本身必须是状态机：回包只发布事实并派事件，发请求与决定下一步
+   只在 LoginFlow 已有的边动作里；界面拿状态，不驱动单步请求。
 
 Run:  python scripts/check_login_flow.py [--root DIR]
 Exit code 0 = clean, 1 = violations found.
@@ -32,9 +26,9 @@ FILES = {
     "dialog": "src/app/views/dialogs/logindialog.cpp",
     "fake": "tests/app/fakes.h",
     "flow": "include/core/login/login_flow.h",
+    "fsm": "include/core/login/login_fsm.h",
 }
 
-# 文件 -> 必须出现 / 必须不出现的模式
 MUST_HAVE = {
     "endpoints": [r"loginAysnSuggestKF"],
     "client": [
@@ -42,26 +36,90 @@ MUST_HAVE = {
         r"core::loginflow::fillUamLoginParams",
         r"core::loginflow::fillWebLoginParams",
         r"core::loginflow::parseLocalLoginReply",
-        r"case 0:.*?userLogin\(\);",
-        r"void LoginClient::userLoginReply",
-        r"userLoginReply.*?passportUamtk\(\);",
+        r"eventOf\(",
+        r"m_flow\.dispatch\(event, m_context\)",
+        r"void LoginClient::requestWebLogin[\s\S]{0,400}HttpRequest::post\(url, param\)",
+        r"QStringLiteral\(USERLOGIN\)",
     ],
-    "contract": [r"virtual void userLogin\(\) = 0"],
-    "dialog": [r"login->userLogin\(\)"],
-    "fake": [r"void userLogin\(\) override"],
+    "contract": [
+        r"virtual core::loginflow::LoginFlowState loginFlowState\(\) const = 0",
+        r"void loginFlowStateChanged\(core::loginflow::LoginFlowState state\)",
+    ],
+    "fake": [r"core::loginflow::LoginFlowState loginFlowState\(\) const override"],
     "flow": [r"fillUamLoginParams", r"parseLocalLoginReply"],
+    "fsm": [
+        r"class LoginFlow\s*:",
+        r"enum LoginFlowState",
+        r"enum class LoginFlowEvent",
+        r"LoginFlowEvent eventOf\(LoginVerdict verdict\)",
+    ],
 }
 
 MUST_NOT_HAVE = {
     "client": [
         r"sm4_encrypt_ecb",
-        r"HttpRequest::get\s*\(\s*url\s*\)[\s\S]{0,80}USERLOGIN",
         r"loginIndex",
+        r"HttpRequest::get\s*\([^;]{0,120}USERLOGIN",
     ],
-    "contract": [r"loginIndex"],
-    "dialog": [r"loginIndex"],
-    "fake": [r"loginIndex"],
+    "contract": [r"\buserLogin\s*\(", r"\bpassportUamtk\s*\(", r"loginIndex"],
+    "dialog": [r"login->userLogin\s*\(", r"login->passportUamtk\s*\("],
+    "fake": [r"\buserLogin\s*\(\)\s*override", r"\bpassportUamtk\s*\(\)\s*override", r"loginIndex"],
+    "fsm": [r"Q_ASSERT"],
 }
+
+# 回包里不允许再出现的下一步动作。它们在状态机边动作上调用。
+STEP_REQUESTS = (
+    "requestLoginConf", "requestUamtkStatic", "requestPasswordStep",
+    "requestUamPassword", "requestSmsLogin", "requestSmsCode",
+    "requestWebLogin", "requestUamtk", "requestUamAuthClient",
+    "requestCreateQrCode", "requestCheckQrCode", "requestLogout",
+    "initMy12306Api", "finishLogin",
+)
+
+REPLY_RE = re.compile(r"void\s+LoginClient::(\w+Reply)\s*\(QNetworkReply\s*\*reply\)\s*\{")
+ADVANCE_RE = re.compile(r"void\s+LoginClient::advance\s*\(LoginFlowEvent\s+event\)\s*\{")
+
+
+def function_body(text: str, brace_at: int) -> str:
+    depth = 0
+    for i in range(brace_at, len(text)):
+        if text[i] == "{":
+            depth += 1
+        elif text[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return text[brace_at:i + 1]
+    return text[brace_at:]
+
+
+def shape_findings(text: str) -> list[str]:
+    findings: list[str] = []
+
+    for match in REPLY_RE.finditer(text):
+        name = match.group(1)
+        body = function_body(text, match.end() - 1)
+        for step in STEP_REQUESTS:
+            if re.search(rf"\b{step}\s*\(", body):
+                findings.append(f"{name}() calls {step}() directly; dispatch an event")
+        if "http().send(" in body:
+            findings.append(f"{name}() sends a request; only machine actions may do that")
+        # initLoginCookieReply 只是确认响应可达，不涉及流程推进。
+        publishes = re.search(r"\badvance\s*\(|\bemit\s+\w+\s*\(", body) is not None
+        delegates = name == "smsLoginReply" and re.search(
+            r"\b(?:localLoginReply|uamPasswordReply)\s*\(", body) is not None
+        if name != "initLoginCookieReply" and not (publishes or delegates):
+            findings.append(f"{name}() neither publishes a fact nor advances the login flow")
+
+    advance = ADVANCE_RE.search(text)
+    if advance is None:
+        findings.append("LoginClient::advance() is missing")
+    else:
+        body = function_body(text, advance.end() - 1)
+        if len(re.findall(r"m_flow\.dispatch\s*\(", body)) != 1:
+            findings.append("m_flow.dispatch() must be called only inside advance()")
+        if len(re.findall(r"m_flow\.dispatch\s*\(", text)) != 1:
+            findings.append("m_flow.dispatch() found outside LoginClient::advance()")
+    return findings
 
 
 def check_texts(texts: dict[str, str]) -> list[str]:
@@ -76,6 +134,8 @@ def check_texts(texts: dict[str, str]) -> list[str]:
         for pattern in patterns:
             if re.search(pattern, text, re.DOTALL) is not None:
                 findings.append(f"{FILES[key]}: forbidden pattern {pattern}")
+    findings.extend(f"src/net/login/loginclient.cpp: {reason}"
+                    for reason in shape_findings(texts.get("client", "")))
     return findings
 
 
@@ -87,31 +147,67 @@ def selftest() -> bool:
             core::loginflow::fillUamLoginParams(params, user, pass);
             core::loginflow::fillWebLoginParams(params);
             core::loginflow::parseLocalLoginReply(reply);
-            switch (code) { case 0: userLogin(); break; }
-            void LoginClient::userLoginReply(QNetworkReply *reply) { passportUamtk(); }
+            void LoginClient::requestWebLogin() {
+                QUrl url(QStringLiteral(USERLOGIN));
+                http().send(HttpRequest::post(url, param),
+                            [this](QNetworkReply *r) { webLoginReply(r); });
+            }
+            void LoginClient::advance(LoginFlowEvent event) {
+                const auto result = m_flow.dispatch(event, m_context);
+                (void)eventOf(LoginVerdict::Proceed);
+            }
+            void LoginClient::localLoginReply(QNetworkReply *reply) {
+                advance(LoginFlowEvent::Succeeded);
+            }
         """,
-        "contract": "virtual void userLogin() = 0;",
-        "dialog": "login->userLogin();",
-        "fake": "void userLogin() override {}",
+        "contract": ("virtual core::loginflow::LoginFlowState loginFlowState() const = 0; "
+                     "void loginFlowStateChanged(core::loginflow::LoginFlowState state);"),
+        "dialog": "qrCodeRefreshTimer->stop();",
+        "fake": "core::loginflow::LoginFlowState loginFlowState() const override { return LoginIdle; }",
         "flow": "void fillUamLoginParams(...); LocalLoginReply parseLocalLoginReply(...);",
+        "fsm": ("class LoginFlow : public FlowMachine {...}; enum LoginFlowState {...}; "
+                "enum class LoginFlowEvent {...}; "
+                "LoginFlowEvent eventOf(LoginVerdict verdict) { return LoginFlowEvent::None; }"),
     }
     if check_texts(good):
         print(f"SELFTEST: false positive on clean sources: {check_texts(good)}")
         return False
-    bad = dict(good)
-    bad["client"] += "\nsm4_encrypt_ecb(passwd, key);\n"
-    if not check_texts(bad):
-        print("SELFTEST: missed SM4 wrapper leaking back into LoginClient")
-        return False
+
     bad = dict(good)
     bad["endpoints"] = "loginAysnSuggest"
     if not check_texts(bad):
         print("SELFTEST: missed stale local-login endpoint")
         return False
+
     bad = dict(good)
-    bad["client"] += "\nvoid LoginClient::loginIndex() {}\n"
+    bad["client"] += "\nsm4_encrypt_ecb(passwd, key);\n"
     if not check_texts(bad):
-        print("SELFTEST: missed GET-based userLogin shim")
+        print("SELFTEST: missed SM4 wrapper leaking back into LoginClient")
+        return False
+
+    bad = dict(good)
+    bad["contract"] += "\nvirtual void userLogin() = 0;\n"
+    if not check_texts(bad):
+        print("SELFTEST: missed single-step userLogin() on the contract")
+        return False
+
+    bad = dict(good)
+    bad["client"] = bad["client"].replace(
+        "void LoginClient::localLoginReply(QNetworkReply *reply) {\n"
+        "                advance(LoginFlowEvent::Succeeded);\n            }",
+        "void LoginClient::localLoginReply(QNetworkReply *reply) {\n"
+        "                requestWebLogin();\n            }")
+    if not check_texts(bad):
+        print("SELFTEST: missed a reply that directly calls the next step")
+        return False
+
+    bad = dict(good)
+    bad["client"] = bad["client"].replace(
+        "const auto result = m_flow.dispatch(event, m_context);",
+        "const auto result = m_flow.dispatch(event, m_context);\n"
+        "                m_flow.dispatch(LoginFlowEvent::Failed, m_context);")
+    if not check_texts(bad):
+        print("SELFTEST: missed dispatch outside advance()")
         return False
     return True
 
@@ -144,7 +240,7 @@ def main() -> int:
         for reason in violations:
             print(f"  {reason}")
         return 1
-    print("OK: login flow follows the browser-captured 12306 JS contract")
+    print("OK: 登录回包只派事件，12306 JS 契约与登录状态机形状均保持")
     return 0
 
 

@@ -525,11 +525,10 @@ void LoginDialog::updateQrCodeStatus(int status)
         qrCodeLabel->setPixmap(pixMap);
         tipsLabel->setText(tr("已扫码，请在12306 APP上点击确认"));
         break;
-    case 2: {
-        m_executor->post([login = m_login]() { login->userLogin(); });
+    case 2:
+        // 手机端已授权的事实由 checkqr 回包直接推进登录状态机，界面只停轮询。
         qrCodeRefreshTimer->stop();
         break;
-    }
     case 3:
         pixMap.load(QStringLiteral(":/icon/images/qrcode_invalid.png"));
         qrCodeLabel->setPixmap(pixMap);

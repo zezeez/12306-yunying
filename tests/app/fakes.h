@@ -30,8 +30,10 @@ public:
     void checkQrCode(const QString &) override {}
     void sendSmsRequest(const QString &) override {}
     void logout() override { ++logoutCalls; }
-    void userLogin() override {}
-    void passportUamtk() override {}
+    core::loginflow::LoginFlowState loginFlowState() const override
+    {
+        return core::loginflow::LoginIdle;
+    }
 };
 
 class FakeOrderFlowService : public IOrderFlowService

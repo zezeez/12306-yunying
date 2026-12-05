@@ -299,7 +299,7 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
 
 | 契约 | 事实信号 |
 | --- | --- |
-| `ILoginService` | `loginSucceeded` / `logoutSucceeded` / `loginStateLost` / `loginMessage` / `loginReminderChanged` / `loginStageChanged(core::LoginStage)` / `qrCodeLoginAvailable(bool)` / `qrCodeLoadingChanged(bool)` / `qrCodeReceived(core::QrCodePayload)` / `qrCodeStatusChanged(int)` |
+| `ILoginService` | `loginSucceeded` / `logoutSucceeded` / `loginStateLost` / `loginMessage` / `loginReminderChanged` / `loginStageChanged(core::LoginStage)` / `loginFlowStateChanged(core::loginflow::LoginFlowState)` / `qrCodeLoginAvailable(bool)` / `qrCodeLoadingChanged(bool)` / `qrCodeReceived(core::QrCodePayload)` / `qrCodeStatusChanged(int)` |
 | `IQueryService` | `ticketQueryResultReceived(core::TicketQueryResult)` / `stopStationResultReceived(core::StopStationTable)` / `passengersSnapshotReady` / `passengerListsUpdated` / `saleTimeStationsReceived(core::SaleTimeStations)` / `saleTimeCatalogReceived(core::SaleTimeCatalog)` / `relayTimeListReceived(core::RelayTimeList)` / `sessionExpired` / `infoMessage` / `frozenTrainChanged` |
 | `IOrderFlowService` | `orderSucceeded` / `candidateFinished` / `flowTerminated(core::orderflow::FlowTermination)` / `mailReady` / `wxNotifyReady` |
 | `IPayService` | `paymentPageReady(QUrl)` / `paymentStateChanged(core::payflow::PayFlowState)` |
@@ -2172,7 +2172,23 @@ Flow 渲染边界（审查第 13 条）：
 - `docs/PROJECT_STATUS.md` 由 `scripts/project_status.py` 生成并被门禁守着
   （「清单与代码不一致」直接判失败）——**文档不再靠人记得更新**。
 
+#### 登录流程状态机（批次 14）
+
+- 登录不再是「回包函数调下一步请求」的隐式调用链。`core::loginflow::LoginFlow`
+  复用订单流的 `FlowMachine`：本地密码、UAM、短信、扫码四条入口在
+  「POST `/otn/login/userLogin` → uamtk → uamauthclient → `/otn/login/conf`」合流，
+  `LoginSucceeded` 只有一个落点。
+- 本地端点回 `uamflag=1` 时在同一轮内换编码重走 UAM 前置校验；扫码轮询与
+  取码退避都是自环，不会被迟到回包推回起点。回包判定抽成 `judge*()` 纯函数，
+  `LoginClient` 的 `*Reply()` 只发布事实并派事件，发请求只写在状态机边动作里。
+- `LoginContext` 不复制明文密码：一轮内读流程开始时冻结的 `ConfigSnapshot`；
+  `ILoginService` 收掉 `userLogin()`/`passportUamtk()` 单步动作，改暴露
+  `loginFlowState()` 与 `loginFlowStateChanged()`。界面在扫码授权后只停轮询，
+  不再驱动登录的下一步。
+- `check_login_flow.py` 同时守浏览器抓到的 JS 契约与状态机形状（回包不直调请求、
+  `dispatch()` 只在 `advance()` 里），已用临时探针负向验证。
+
 #### 验证边界
 
-**全量构建零告警，18 套件 417 用例与 14 项静态门禁全通过**
-（Qt 6.12.1 + MinGW 15.1，release，`JOBS=4`）。
+**全量构建零告警，21 套件 435 用例与 17 项静态门禁全通过**
+（Qt 6.12.1 + MSVC2022，Release）。
