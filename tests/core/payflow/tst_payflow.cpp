@@ -1,0 +1,282 @@
+#include <QtTest>
+
+#include "core/payflow/payflow.h"
+
+using namespace core::payflow;
+using core::orderflow::DispatchResult;
+
+#define STEP(flow, event, ctx) do { (void)(flow).dispatch(event, ctx); } while (false)
+
+class PayFlowTest : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void orderFlowReachesPage();
+    void candidateFlowReachesPage();
+    void ipMayArriveBeforeForm();
+    void lateIpDoesNotAdvance();
+    void directOrderEntrySkipsQuery();
+    void directCandidateEntrySkipsQuery();
+    void noPendingOrderReturnsToIdle();
+    void noPageReturnsToIdle();
+    void failureTerminalRunsOnce();
+    void actionFailureGoesToFailed();
+    void reentryClearsRoundContext();
+    void verdictsCoverReplyBranches();
+    void rebirthFromSucceeded();
+};
+
+void PayFlowTest::orderFlowReachesPage()
+{
+    PayFlow flow;
+    PayContext context;
+
+    QCOMPARE(flow.state(), PayIdle);
+    QVERIFY(!flow.isActive());
+    QCOMPARE(flow.dispatch(PayFlowEvent::BeginOrder, context), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), PayQueryingOrder);
+    QVERIFY(flow.isActive());
+    QCOMPARE(flow.dispatch(PayFlowEvent::Succeeded, context), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), PayStartingOrder);
+    QCOMPARE(flow.dispatch(PayFlowEvent::Succeeded, context), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), PayInitializingOrder);
+    QCOMPARE(flow.dispatch(PayFlowEvent::Succeeded, context), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), PayCheckingOrder);
+    QCOMPARE(flow.dispatch(PayFlowEvent::Succeeded, context), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), PayWaitingIp);
+    QCOMPARE(flow.dispatch(PayFlowEvent::IpReady, context), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), PayOpeningPage);
+    QCOMPARE(flow.dispatch(PayFlowEvent::Succeeded, context), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), PaySucceeded);
+    QVERIFY(!flow.isActive());
+}
+
+void PayFlowTest::candidateFlowReachesPage()
+{
+    PayFlow flow;
+    PayContext context;
+
+    QCOMPARE(flow.dispatch(PayFlowEvent::BeginCandidate, context), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), PayQueryingCandidate);
+    QCOMPARE(flow.dispatch(PayFlowEvent::Succeeded, context), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), PayStartingCandidate);
+    QCOMPARE(flow.dispatch(PayFlowEvent::Succeeded, context), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), PayInitializingCandidate);
+    QCOMPARE(flow.dispatch(PayFlowEvent::Succeeded, context), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), PayCheckingCandidate);
+    QCOMPARE(flow.dispatch(PayFlowEvent::Succeeded, context), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), PayWaitingIp);
+    QCOMPARE(flow.dispatch(PayFlowEvent::IpReady, context), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), PayOpeningPage);
+    QCOMPARE(flow.dispatch(PayFlowEvent::Succeeded, context), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), PaySucceeded);
+}
+
+void PayFlowTest::ipMayArriveBeforeForm()
+{
+    PayFlow flow;
+    PayContext context;
+
+    STEP(flow, PayFlowEvent::BeginOrder, context);
+    STEP(flow, PayFlowEvent::Succeeded, context);
+    STEP(flow, PayFlowEvent::Succeeded, context);
+    STEP(flow, PayFlowEvent::Succeeded, context);
+    QCOMPARE(flow.state(), PayCheckingOrder);
+
+    // 公网 IP 先到：只更新事实，不推进等待表单的步骤。
+    context.publicIp = QStringLiteral("203.0.113.7");
+    QCOMPARE(flow.dispatch(PayFlowEvent::IpReady, context), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), PayCheckingOrder);
+    QCOMPARE(context.publicIp, QStringLiteral("203.0.113.7"));
+
+    QCOMPARE(flow.dispatch(PayFlowEvent::Succeeded, context), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), PayWaitingIp);
+    QCOMPARE(flow.dispatch(PayFlowEvent::IpReady, context), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), PayOpeningPage);
+}
+
+void PayFlowTest::lateIpDoesNotAdvance()
+{
+    PayFlow flow;
+    PayContext context;
+
+    STEP(flow, PayFlowEvent::BeginOrder, context);
+    STEP(flow, PayFlowEvent::Succeeded, context);
+    STEP(flow, PayFlowEvent::Succeeded, context);
+    STEP(flow, PayFlowEvent::Succeeded, context);
+    STEP(flow, PayFlowEvent::Succeeded, context);
+    QCOMPARE(flow.state(), PayWaitingIp);
+    STEP(flow, PayFlowEvent::IpReady, context);
+    QCOMPARE(flow.state(), PayOpeningPage);
+
+    // 后到的 IP 回包落在自环上，不能重新发一次收银台请求。
+    QCOMPARE(flow.dispatch(PayFlowEvent::IpReady, context), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), PayOpeningPage);
+    QCOMPARE(flow.dispatch(PayFlowEvent::Succeeded, context), DispatchResult::Accepted);
+    QCOMPARE(flow.dispatch(PayFlowEvent::IpReady, context), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), PaySucceeded);
+}
+
+void PayFlowTest::directOrderEntrySkipsQuery()
+{
+    PayFlow flow;
+    PayContext context;
+
+    QCOMPARE(flow.dispatch(PayFlowEvent::BeginOrderDirect, context), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), PayCheckingOrder);
+    QCOMPARE(flow.dispatch(PayFlowEvent::Succeeded, context), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), PayWaitingIp);
+    QCOMPARE(flow.dispatch(PayFlowEvent::IpReady, context), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), PayOpeningPage);
+    QCOMPARE(flow.dispatch(PayFlowEvent::Succeeded, context), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), PaySucceeded);
+}
+
+void PayFlowTest::directCandidateEntrySkipsQuery()
+{
+    PayFlow flow;
+    PayContext context;
+
+    QCOMPARE(flow.dispatch(PayFlowEvent::BeginCandidateDirect, context), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), PayInitializingCandidate);
+    QCOMPARE(flow.dispatch(PayFlowEvent::Succeeded, context), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), PayCheckingCandidate);
+    QCOMPARE(flow.dispatch(PayFlowEvent::Succeeded, context), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), PayWaitingIp);
+}
+
+void PayFlowTest::noPendingOrderReturnsToIdle()
+{
+    PayFlow flow;
+    PayContext context;
+
+    STEP(flow, PayFlowEvent::BeginOrder, context);
+    QCOMPARE(flow.dispatch(PayFlowEvent::NoPendingOrder, context), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), PayIdle);
+
+    STEP(flow, PayFlowEvent::BeginCandidate, context);
+    QCOMPARE(flow.dispatch(PayFlowEvent::NoPendingOrder, context), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), PayIdle);
+}
+
+void PayFlowTest::noPageReturnsToIdle()
+{
+    PayFlow flow;
+    PayContext context;
+
+    STEP(flow, PayFlowEvent::BeginOrder, context);
+    for (int i = 0; i < 4; ++i) {
+        STEP(flow, PayFlowEvent::Succeeded, context);
+    }
+    QCOMPARE(flow.state(), PayWaitingIp);
+    STEP(flow, PayFlowEvent::IpReady, context);
+    QCOMPARE(flow.state(), PayOpeningPage);
+    QCOMPARE(flow.dispatch(PayFlowEvent::NoPage, context), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), PayIdle);
+}
+
+void PayFlowTest::failureTerminalRunsOnce()
+{
+    PayFlow flow;
+    PayContext context;
+    int terminals = 0;
+    core::FailureCategory seen = core::FailureCategory::None;
+    flow.setTerminalHandler([&terminals, &seen](PayFlowState, core::FailureCategory category) {
+        ++terminals;
+        seen = category;
+    });
+
+    STEP(flow, PayFlowEvent::BeginOrder, context);
+    STEP(flow, PayFlowEvent::Succeeded, context);
+    context.failureCategory = core::FailureCategory::Transient;
+    QCOMPARE(flow.dispatch(PayFlowEvent::Failed, context), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), PayFailed);
+    QCOMPARE(terminals, 1);
+    QCOMPARE(seen, core::FailureCategory::Transient);
+
+    // 迟到的失败不能把同一轮再收尾一次。
+    QCOMPARE(flow.dispatch(PayFlowEvent::Failed, context), DispatchResult::Rejected);
+    QCOMPARE(terminals, 1);
+}
+
+void PayFlowTest::actionFailureGoesToFailed()
+{
+    PayFlow flow;
+    PayContext context;
+    int terminals = 0;
+    flow.setTerminalHandler([&terminals](PayFlowState, core::FailureCategory) { ++terminals; });
+
+    QVERIFY(flow.setAction(PayQueryingOrder, PayFlowEvent::Succeeded, PayStartingOrder,
+                           [](PayContext &ctx) {
+                               ctx.failureCategory = core::FailureCategory::BusinessRejected;
+                               return false;
+                           }));
+    STEP(flow, PayFlowEvent::BeginOrder, context);
+    QCOMPARE(flow.dispatch(PayFlowEvent::Succeeded, context),
+             DispatchResult::ActionFailedTerminated);
+    QCOMPARE(flow.state(), PayFailed);
+    QCOMPARE(terminals, 1);
+}
+
+void PayFlowTest::reentryClearsRoundContext()
+{
+    PayFlow flow;
+    PayContext context;
+
+    QVERIFY(flow.setAction(PayIdle, PayFlowEvent::BeginOrder, PayQueryingOrder,
+                           [](PayContext &ctx) { ctx.clear(); return true; }));
+    context.sequenceNo = QStringLiteral("old-sequence");
+    context.payForm.insert(QStringLiteral("tranData"), QStringLiteral("old-form"));
+    context.publicIp = QStringLiteral("203.0.113.9");
+
+    STEP(flow, PayFlowEvent::BeginOrder, context);
+    QVERIFY(context.sequenceNo.isEmpty());
+    QVERIFY(context.payForm.isEmpty());
+    QVERIFY(context.publicIp.isEmpty());
+}
+
+void PayFlowTest::verdictsCoverReplyBranches()
+{
+    QCOMPARE(judgeNoCompleteOrderReply(false, true), PayReplyVerdict::Failed);
+    QCOMPARE(judgeNoCompleteOrderReply(true, false), PayReplyVerdict::NoPending);
+    QCOMPARE(judgeNoCompleteOrderReply(true, true), PayReplyVerdict::Proceed);
+
+    QCOMPARE(judgePayNoCompleteOrderReply(false, true, false), PayReplyVerdict::Failed);
+    QCOMPARE(judgePayNoCompleteOrderReply(true, false, false), PayReplyVerdict::Failed);
+    QCOMPARE(judgePayNoCompleteOrderReply(true, true, true), PayReplyVerdict::Failed);
+    QCOMPARE(judgePayNoCompleteOrderReply(true, true, false), PayReplyVerdict::Proceed);
+
+    QCOMPARE(judgeCandidateQueueReply(false, true, 1, true), PayReplyVerdict::Failed);
+    QCOMPARE(judgeCandidateQueueReply(true, false, 1, true), PayReplyVerdict::NoPending);
+    QCOMPARE(judgeCandidateQueueReply(true, true, 0, true), PayReplyVerdict::NoPending);
+    QCOMPARE(judgeCandidateQueueReply(true, true, 1, false), PayReplyVerdict::NoPending);
+    QCOMPARE(judgeCandidateQueueReply(true, true, 1, true), PayReplyVerdict::Proceed);
+
+    QCOMPARE(judgeCandidatePayReply(false, true, true), PayReplyVerdict::Failed);
+    QCOMPARE(judgeCandidatePayReply(true, false, true), PayReplyVerdict::Failed);
+    QCOMPARE(judgeCandidatePayReply(true, true, false), PayReplyVerdict::Failed);
+    QCOMPARE(judgeCandidatePayReply(true, true, true), PayReplyVerdict::Proceed);
+
+    QCOMPARE(judgePayWebBusinessReply(true, false, false), PayPageVerdict::NoPage);
+    QCOMPARE(judgePayWebBusinessReply(false, false, false), PayPageVerdict::NoPage);
+    QCOMPARE(judgePayWebBusinessReply(false, true, true), PayPageVerdict::Failed);
+    QCOMPARE(judgePayWebBusinessReply(false, true, false), PayPageVerdict::PageReady);
+}
+
+void PayFlowTest::rebirthFromSucceeded()
+{
+    PayFlow flow;
+    PayContext context;
+
+    STEP(flow, PayFlowEvent::BeginOrder, context);
+    STEP(flow, PayFlowEvent::Succeeded, context);
+    STEP(flow, PayFlowEvent::Failed, context);
+    QCOMPARE(flow.state(), PayFailed);
+    QCOMPARE(flow.dispatch(PayFlowEvent::BeginCandidate, context), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), PayQueryingCandidate);
+    QVERIFY(flow.isActive());
+}
+
+QTEST_MAIN(PayFlowTest)
+#include "tst_payflow.moc"

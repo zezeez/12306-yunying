@@ -6,11 +6,11 @@
 > 这份清单存在的理由：评审 finding 14 指出文档里的数字没有生成机制，
 > 正在退化成不可信的「历史快照」。
 
-生成时的提交：`4605436`
+生成时的提交：`687f2cb`
 
 ## 测试
 
-- 测试套件数：**19**
+- 测试套件数：**20**
   - `app`
   - `app/notify`
   - `app/rollback`
@@ -22,6 +22,7 @@
   - `core/description`
   - `core/orderflow`
   - `core/parser`
+  - `core/payflow`
   - `core/protocol`
   - `core/requestparams`
   - `core/sm4`
@@ -36,7 +37,7 @@
 
 ## 静态门禁
 
-- 门禁数量：**14**（清单唯一来源：`scripts/gates.txt`）
+- 门禁数量：**15**（清单唯一来源：`scripts/gates.txt`）
 
 ## 体量被盯住的文件
 
@@ -63,7 +64,7 @@
 
 ## net 契约信号
 
-- 契约头里的 `void ...(` 声明数（含信号与非信号方法）：**35**
+- 契约头里的 `void ...(` 声明数（含信号与非信号方法）：**36**
 
 > 事实信号与 UI 命令信号的逐条清单见 `docs/ARCHITECTURE.md` 的 net 契约一节。
 

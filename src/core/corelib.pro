@@ -30,6 +30,7 @@ SOURCES += \
     log/log_bus.cpp \
     orderflow/orderflow.cpp \
     orderflow/flow_strategy.cpp \
+    payflow/payflow.cpp \
     protocol/request_params.cpp \
     protocol/http_reply.cpp \
     protocol/ntp_protocol.cpp \
@@ -71,6 +72,7 @@ HEADERS += \
     ../../include/core/orderflow/flow_epoch.h \
     ../../include/core/orderflow/flow_strategy.h \
     ../../include/core/orderflow/submit_command.h \
+    ../../include/core/payflow/payflow.h \
     ../../include/core/domain/train_fields.h \
     ../../include/core/domain/train_prefix.h \
     ../../include/core/domain/train_description.h \

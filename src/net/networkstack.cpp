@@ -137,7 +137,7 @@ void NetworkStack::wireDomainCollaboration()
     // 过去这三步写在 LoginClient::loginSuccess() 里，登录域因此认识查票域和支付域。
     connect(m_login.get(), &ILoginService::loginSucceeded, this, [this]() {
         m_query->getPassengerInfo();
-        m_pay->getMyPublicIp();
+        m_pay->warmPublicIp();
         m_query->leftTicketInit();
     });
 

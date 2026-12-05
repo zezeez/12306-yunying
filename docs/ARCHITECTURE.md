@@ -111,7 +111,7 @@ include/net/query/midstation.h      中间站查询（购票 + 候补两条流�
 include/net/query/queryticket.h        余票查询
 include/net/contracts/iorderflowservice.h 订单/候补对界面的唯一接口（状态查询 + 选人/选席/启动）
 include/net/contracts/isupportservice.h          支撑域接口（更新/下载/微信/IP 归属/中间站开关，含信号）
-include/net/contracts/ipayservice.h              支付域接口（未完成订单、候补排队、打开支付页）
+include/net/contracts/ipayservice.h              支付域接口（未完成订单、候补排队、支付状态与页面事实）
 include/net/contracts/iloginservice.h            登录域接口（扫码/短信/UAM 入口 + 登录态与二维码信号）
 include/net/contracts/iqueryservice.h            查票域接口（余票/经停站/乘车人/起售时间 + 结果信号）
 include/net/orderflow/orderflowimpl.h  订单/候补门面：命令分派 + 事实事件转译（仅 net 内部使用）
@@ -302,7 +302,7 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
 | `ILoginService` | `loginSucceeded` / `logoutSucceeded` / `loginStateLost` / `loginMessage` / `loginReminderChanged` / `loginStageChanged(core::LoginStage)` / `qrCodeLoginAvailable(bool)` / `qrCodeLoadingChanged(bool)` / `qrCodeReceived(core::QrCodePayload)` / `qrCodeStatusChanged(int)` |
 | `IQueryService` | `ticketQueryResultReceived(core::TicketQueryResult)` / `stopStationResultReceived(core::StopStationTable)` / `passengersSnapshotReady` / `passengerListsUpdated` / `saleTimeStationsReceived(core::SaleTimeStations)` / `saleTimeCatalogReceived(core::SaleTimeCatalog)` / `relayTimeListReceived(core::RelayTimeList)` / `sessionExpired` / `infoMessage` / `frozenTrainChanged` |
 | `IOrderFlowService` | `orderSucceeded` / `candidateFinished` / `flowTerminated(core::orderflow::FlowTermination)` / `mailReady` / `wxNotifyReady` |
-| `IPayService` | `paymentPageReady(QUrl)` |
+| `IPayService` | `paymentPageReady(QUrl)` / `paymentStateChanged(core::payflow::PayFlowState)` |
 | `ISupportService` | `wxNotifyReplyReceived(core::WxNotifyReply)` / `wxNotifyStatusReceived(core::WxNotifyStatus)` / `updateInfoReceived(core::UpdateInfo)` / `downloadProgressInitialized` / `downloadProgressUpdated` / `downloadFailed` / `downloadFinished` / `stationNamesReceived` / `midStationNotificationReady` |
 
 三条规则：
@@ -496,6 +496,10 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
    用 `setAction(from, event, to, action)` 注册；
    同一个 `to` 可有不同来源边（如 `CheckingOrder→Confirming` 是 `confirmSingle`，
    `CheckingQueue→Confirming` 是 `confirmSingleForQueue`），因此动作挂边而非挂状态。
+   支付流程用同一个 `FlowMachine` 模板：`core/payflow/payflow.h` 固定普通订单、候补、
+   订单/候补成功后的直接唤起四条入口与合流后的「等公网 IP → 收银台」尾段；`PayClient`
+   的回包只把结果派成事件，下一步请求全挂在边的动作上，失败与 Referer 清理只在终态钩子
+   做一次。`scripts/check_pay_flow.py` 守着「回包不直接发请求」这条边界。
 4. **`Analysis` 去 UI 化。** 原先 `src/analysis.cpp` 里 `extern MainWindow *w` 直接操作界面与
    全局配置；现在输入是 `core::SelectionContext`（席别、已选车次、乘客、配置快照、回调），
    调用点只剩主窗口、中间站窗口与订单流程实现。

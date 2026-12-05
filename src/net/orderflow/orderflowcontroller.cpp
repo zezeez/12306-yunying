@@ -283,10 +283,9 @@ bool OrderFlowController::completeOrderSuccess()
     // 事实：订单成功。停抓票/放音乐由 app 层翻译成幂等动作。
     emit orderSucceeded(message);
 
-    // 调用支付
+    // 调用支付：只给支付域一个「订单成功」的事实，具体步骤由支付状态机决定。
     if (config()->paySetting.activePay) {
-        m_pay.getMyPublicIp();
-        m_pay.payCheckNew();
+        m_pay.payAfterOrderSucceeded();
     } else {
         http().resetRefererUrl();
     }

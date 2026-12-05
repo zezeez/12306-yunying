@@ -129,6 +129,16 @@
 - [ ] 10.3 命名/文件布局统一（`networkAdapter.*` → `networkadapter.*` 等），常量按域集中，弹窗上移 UI
 - [ ] 10.4 引入 `.clang-format` / `.clang-tidy` 与命名规则
 
+## 批次 11 支付流程状态机
+
+- [x] 11.1 新增 `core::payflow::PayFlow`：普通订单、候补、订单/候补成功后的直接唤起四条入口，
+      两条分支在 `PayWaitingIp` 合流；公网 IP 与 payForm 并行到达谁先到都不卡住
+- [x] 11.2 `PayClient` 的所有回包改为「解析成事实 → 派事件」，下一步请求只挂在状态机已有边的
+      动作上；失败与 Referer 清理只在终态钩子做一次，`payState()`/`paymentStateChanged` 对外可见
+- [x] 11.3 `IPayService` 不再暴露 `getMyPublicIp/payCheckNew/cpayOrderInit` 单步动作：登录侧只
+      预热 IP，订单/候补侧只发「成功」事实；`scripts/check_pay_flow.py` 守着这条边界
+- [x] 11.4 新增 `tests/core/payflow` 套件（15 用例），覆盖两条完整链路、IP 先到/迟到、
+      无待支付单、无支付页、终态只收尾一次、动作失败回退与回包判定纯函数
 
 ---
 
@@ -153,6 +163,7 @@
 | 8 构建与测试 | 部分 | b27285e / 77ffaa3 / a8f0c31 / 待提交 | `common.pri` 统一 `-Wall -Wextra` / `/W4`、release 关 `qDebug`、`tests/testcase.pri` 收敛测试工程（原 include 路径是坏的）、`check_headers.py` 新增；netlib 自包含并由 `tests/net` 覆盖；**Low 批**：sm4/base64 改由 corelib 唯一编译（app/platform 单独编译也能链接），测试套件增至 **19 套**（新增 `app/smtp`）；**第四十二/四十三批**：测试套件扩到 **18 套 417 用例**（新增 `core/protocol`、`core/updateinstall`、`net/download`、`app/rollback`、`app/notify`），`core::classifyReply` 的行为断言从 net 套件搬进 core 套件；`scripts/build.sh` 统一「构建 + 测试 + 门禁」，CI 与发布流水线跑同一份门禁清单；**未做** CI 固定 Qt/ASan 选项、`/WX`、MSVC 构建验证 |
 | 9 UI | 部分 | f0fa68e / b27285e / 待提交 | `TrainTableController` 视图所有权修复、`appdata.h` 删除、经停查询改走 `IQueryService::restartMidStationQuery`、25 个界面文件改窄依赖（`NetworkExecutor + NetMetrics + LogBus + 1~3 个 I*Service`）、排队闭包改为按值捕获接口指针；`NetEvents` 已删除，UI 命令改由 `AppController` 发幂等动作；`SettingDialog` 已按页签拆成六个分区（第四十二批）；**未做** `SelectionService`、`GrabState` |
 | 10 文档 | 部分 | b27285e / 8050ad2 / 178862a 后 | `ARCHITECTURE.md` 的 HAS_CDN、NetHelper 定位、`finish()`、RequestParams 段落同步；新增 `.clang-format`/`.clang-tidy`、`networkAdapter.cpp` 改名；**未做** 指标自动生成、全量格式化 |
+| 11 支付状态机 | 完成 | 待提交 | `core::payflow::PayFlow` 固定四条入口与合流尾段；`PayClient` 回包只派事件、动作只发本步请求，失败只在终态钩子收口；`IPayService` 收掉单步动作、加 `payState()`/`paymentStateChanged`；新增 `tests/core/payflow`（15 用例）与 `check_pay_flow.py` 门禁 |
 
 ### 门禁现状
 

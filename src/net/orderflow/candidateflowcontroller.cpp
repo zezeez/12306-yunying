@@ -361,10 +361,9 @@ bool CandidateFlowController::completeCandidateSuccess()
     m_context.clearCandidate();
     emit wxNotifyReady(msg);
     emit candidateFinished(true, msg, config()->candidateSetting.onlyCandidate);
-    // 支付
+    // 支付：与订单侧一样只交出「候补成功」这一事实，步骤归状态机。
     if (config()->paySetting.activePay) {
-        m_pay.getMyPublicIp();
-        m_pay.cpayOrderInit();
+        m_pay.payAfterCandidateSucceeded();
     } else {
         http().resetRefererUrl();
     }

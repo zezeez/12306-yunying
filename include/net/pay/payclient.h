@@ -3,16 +3,19 @@
 
 #include "net/contracts/ipayservice.h"
 #include "net/common/protocolclient.h"
+
 #include <QObject>
 #include <QString>
-#include <QVariantMap>
 
 class QNetworkReply;
 
 namespace net { class TempFileRegistry; }
 
-// 支付域：未完成订单查询与续付、支付页初始化、支付网关/网页收银台、
-// 以及候补（cxxx）对应的排队与支付检查。纯协议层，不碰 UI。
+// 支付域：未完成订单查询与续付、支付页初始化、网页收银台，以及候补（cxxx）
+// 对应的排队与支付检查。纯协议层，不碰 UI。
+//
+// 这里只做两件事：把回包解析成事实（并写进 PayContext），以及给状态机已有的
+// 边挂「发下一步请求」的动作。下一步去哪、什么时候算终态，全部由 PayFlow 决定。
 class PayClient : public IPayService, public net::ProtocolClient
 {
     Q_OBJECT
@@ -20,42 +23,59 @@ public:
     PayClient(HttpTransport &http, NetMetrics &metrics, core::LogBus &log,
               net::TempFileRegistry &tempFiles);
 
-    void getMyPublicIp();
-    void getMyPublicIpReply(QNetworkReply *reply);
+    // IPayService
     void queryNoCompleteOrder() override;
-    void queryNoCompleteOrderReply(QNetworkReply *reply);
-    void payNoCompleteOrder(const QString &sequenceNo, const QString &arriveTime);
-    void payNoCompleteOrderReply(QNetworkReply *reply);
-    void payOrderInit();
-    void payOrderInitReply(QNetworkReply *reply);
-    void payCheckNew();
-    void payCheckNewReply(QNetworkReply *reply);
-    void payGateway();
-    void payGatewayReply(QNetworkReply *reply);
-    void payWebBusiness();
-    void payWebBusinessReply(QNetworkReply *reply);
-    void handlePayError();
     void cqueryQueue() override;
-    void cqueryQueueReply(QNetworkReply *reply);
-    void cpayNoCompleteOrder(const QString &reserveNo);
-    void cpayNoCompleteOrderReply(QNetworkReply *reply);
-    void cpayOrderInit();
-    void cpayOrderInitReply(QNetworkReply *reply);
-    void cpayCheck();
-    void cpayCheckReply(QNetworkReply *reply);
-
-    // IPayService：由订单流在拿到 initDc 令牌后显式注入。
+    void warmPublicIp() override;
+    void payAfterOrderSucceeded() override;
+    void payAfterCandidateSucceeded() override;
     void setSubmitToken(const QString &token) override;
+    core::payflow::PayFlowState payState() const override;
 
 private:
+    using PayFlowState = core::payflow::PayFlowState;
+    using PayFlowEvent = core::payflow::PayFlowEvent;
+    using PayFlowAction = core::payflow::PayFlow::Action;
+
+    // 状态推进的唯一出口：解析函数只给事件，DispatchResult 在这里统一收口。
+    void advance(PayFlowEvent event);
+    void fail(core::FailureCategory category, const QString &detail);
+    void attach(PayFlowState from, PayFlowEvent event, PayFlowState to, PayFlowAction action);
+
+    // 状态机边上的动作：只发本步请求，不直接调用下一步。
+    void requestPublicIp();
+    void requestPayCheckNew();
+    void requestPayOrderInit();
+    void requestPayNoCompleteOrder();
+    bool requestPayWebBusiness();
+    void requestCqueryQueue();
+    void requestCpayNoCompleteOrder();
+    void requestCpayOrderInit();
+    void requestCpayCheck();
+    void requestNoCompleteOrder();
+
+    // 回包 → 事实 → 事件
+    void getMyPublicIpReply(QNetworkReply *reply);
+    void queryNoCompleteOrderReply(QNetworkReply *reply);
+    void payNoCompleteOrderReply(QNetworkReply *reply);
+    void payOrderInitReply(QNetworkReply *reply);
+    void payCheckNewReply(QNetworkReply *reply);
+    void payWebBusinessReply(QNetworkReply *reply);
+    void cqueryQueueReply(QNetworkReply *reply);
+    void cpayNoCompleteOrderReply(QNetworkReply *reply);
+    void cpayOrderInitReply(QNetworkReply *reply);
+    void cpayCheckReply(QNetworkReply *reply);
+
+    // 支付页缓存文件的写入结果也要变成事件，不能只写日志后让状态机停在原地。
+    void publishPaymentPage(const QByteArray &html);
+
     net::TempFileRegistry &m_tempFiles;
+    core::payflow::PayFlow m_flow;
+    core::payflow::PayContext m_context;
     // 本轮下单的服务端令牌副本。只在支付域内使用，不再读 SessionData 大对象。
     QString m_submitToken;
-
-    // 支付页表单与市网 IP：只在支付域内使用，随本类下沉。
-    QString publicIp;
-    QVariantMap payForm;
-
+    // 登录成功后预热的公网 IP：它不属于某一轮支付，进程内可跨轮复用。
+    QString m_warmPublicIp;
 };
 
 #endif // NET_PAYCLIENT_H
