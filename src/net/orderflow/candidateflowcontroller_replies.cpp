@@ -210,7 +210,7 @@ CandidateEvent CandidateFlowController::processCheckFaceReply(QNetworkReply *rep
     } else {
         logMessage(_("候补下单时遇到错误: 用户未登陆"));
         emit candidateFinished(false, _("用户未登陆"), config()->candidateSetting.onlyCandidate);
-        m_login.getLoginConf();
+        m_login.reportSessionLost();
         const auto decision = handleCandidateCheck(businessReply(replyCheck,
             core::FailureCategory::SessionExpired, _("候补用户未登录")),
             flowkeys::kRetryCheckFace, _("候补人证核验"));

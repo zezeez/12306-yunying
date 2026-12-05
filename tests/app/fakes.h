@@ -21,9 +21,11 @@ class FakeLoginService : public ILoginService
 public:
     int logoutCalls = 0;
     int loginConfCalls = 0;
+    int sessionLostCalls = 0;
 
     void initLoginCookie() override {}
     void getLoginConf() override { ++loginConfCalls; }
+    void reportSessionLost() override { ++sessionLostCalls; }
     void onLogin() override {}
     void onSmsVerificationLogin(const QString &) override {}
     void createQrCode() override {}

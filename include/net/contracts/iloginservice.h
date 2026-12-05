@@ -32,6 +32,9 @@ public:
     virtual void checkQrCode(const QString &uuid) = 0;
     virtual void sendSmsRequest(const QString &idCardNumTail) = 0;
     virtual void logout() = 0;
+    // 报告登录态失效：仅两类真实源可以调用——保活定时器、下单/候补的失效回包。
+    // 自检未登录是稳定状态，不属失效，不得借这个入口通知。
+    virtual void reportSessionLost() = 0;
     // 当前登录状态机所处阶段；界面可以观察但不允许驱动单步请求。
     virtual core::loginflow::LoginFlowState loginFlowState() const = 0;
 

@@ -37,6 +37,7 @@ public:
     void checkQrCode(const QString &uuid) override;
     void sendSmsRequest(const QString &idCardNumTail) override;
     void logout() override;
+    void reportSessionLost() override;
 
     core::loginflow::LoginFlowState loginFlowState() const override;
 
@@ -73,7 +74,6 @@ private:
     // 登录动作开始前兜底捕获匿名 JSESSIONID（正常启动时 initLoginCookieReply
     // 已捕获；这里覆盖"直接进入登录页而没走初始化"的路径）。
     void captureAnonymousSessionIfNeeded();
-
     void initLoginCookieReply(QNetworkReply *reply);
     void getLoginConfReply(QNetworkReply *reply);
     void passwordPrecheckReply(QNetworkReply *reply);

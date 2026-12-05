@@ -22,7 +22,11 @@ from pathlib import Path
 FILES = {
     "endpoints": "include/net/common/endpoints.h",
     "client": "src/net/login/loginclient.cpp",
+    "client_h": "include/net/login/loginclient.h",
     "contract": "include/net/contracts/iloginservice.h",
+    "client_h": "include/net/login/loginclient.h",
+    "order_replies": "src/net/orderflow/orderflowcontroller_replies.cpp",
+    "candidate_replies": "src/net/orderflow/candidateflowcontroller_replies.cpp",
     "dialog": "src/app/views/dialogs/logindialog.cpp",
     "fake": "tests/app/fakes.h",
     "flow": "include/core/login/login_flow.h",
@@ -95,6 +99,97 @@ PREEMPTION = {
 
 REPLY_RE = re.compile(r"void\s+LoginClient::(\w+Reply)\s*\(QNetworkReply\s*\*reply\)\s*\{")
 ADVANCE_RE = re.compile(r"void\s+LoginClient::advance\s*\(LoginFlowEvent\s+event\)\s*\{")
+PUBLISH_RE = re.compile(r"void\s+LoginClient::reportSessionLost\s*\(\s*\)\s*\{")
+FINISH_RE = re.compile(r"void\s+LoginClient::finishLogin\s*\([^)]*\)\s*\{")
+SESSION_LOST_EDGE_RE = re.compile(
+    r"attach\(LoginCheckingUam,\s*LoginFlowEvent::SessionLost")
+KEEPALIVE_REPLY_RE = re.compile(
+    r"void\s+LoginClient::initMy12306ApiReply\s*\(QNetworkReply\s*\*reply\)\s*\{")
+ORDER_REPLY_KEY = "order_replies"
+CANDIDATE_REPLY_KEY = "candidate_replies"
+
+
+def reprobe_findings(texts: dict[str, str]) -> list[str]:
+    """守住 loginStateLost 事实的来源与 conf 重探契约。
+
+    登录失效通知只允许两类真实源：
+      * 保活定时器 initMy12306ApiReply 发现 /otn/login/init；
+      * 下单/候补的失效回包（orderflow/candidateflow 的 *_replies.cpp）。
+    它们统一调 ILoginService::reportSessionLost()，由 LoginClient 发布事实，
+    再排队重探 conf。两个触发源都以登录态为前提（保活定时器只在 finishLogin
+    启动；下单/候补只有登录后才可能执行），因此无需"是否曾登录过"门闩。
+
+    自检路径 conf → NeedUam → uamtk-static → SessionLost 只是"未登录"稳定结论，
+    不属失效：既不发通知也不重探，否则每轮 2 请求无退避自激。
+    """
+    findings: list[str] = []
+    text = texts.get("client", "")
+    header = texts.get("client_h", "")
+    contract = texts.get("contract", "")
+    if not re.search(r"virtual\s+void\s+reportSessionLost\s*\(\s*\)\s*=\s*0", contract):
+        findings.append("iloginservice.h: missing reportSessionLost() pure virtual on contract")
+    if not re.search(r"void\s+reportSessionLost\s*\(\s*\)\s*override", header):
+        findings.append("loginclient.h: missing reportSessionLost() override")
+
+    publish = PUBLISH_RE.search(text)
+    if publish is None:
+        findings.append("LoginClient::reportSessionLost() is missing")
+    else:
+        body = function_body(text, publish.end() - 1)
+        if "http().clearAnonymousSession()" not in body:
+            findings.append("reportSessionLost(): must clear anonymous JSESSIONID snapshot")
+        if "emit loginStateLost()" not in body:
+            findings.append("reportSessionLost(): must publish loginStateLost fact")
+        # 重探必须保留、必须排队且受 canBeginConf() 守卫；门闩已由"触发源即
+        # 登录态"这一前提取代，不得再引入额外状态。
+        if "QMetaObject::invokeMethod" not in body:
+            findings.append("reportSessionLost(): conf reprobe must be queued")
+        if "canBeginConf()" not in body or "BeginConf" not in body:
+            findings.append("reportSessionLost(): queued reprobe must be guarded by canBeginConf()")
+        if "m_hasLoggedIn" in body:
+            findings.append("reportSessionLost(): redundant m_hasLoggedIn latch must be removed")
+    # emit 只能走统一出口，任何绕过出口的裸 emit 都可能重新引入自激环。
+    emits = len(re.findall(r"emit\s+loginStateLost\s*\(\s*\)", text))
+    if emits != 1:
+        findings.append(f"emit loginStateLost() must appear exactly once (found {emits})")
+
+    edge = SESSION_LOST_EDGE_RE.search(text)
+    if edge is None:
+        findings.append("LoginCheckingUam/SessionLost edge is missing")
+    else:
+        brace = text.find("{", edge.end())
+        body = function_body(text, brace) if brace != -1 else ""
+        code_only = re.sub(r"//[^\n]*|/\*[\s\S]*?\*/", "", body)
+        for forbidden in ("reportSessionLost(", "emit loginStateLost", "getLoginConf("):
+            if forbidden in code_only:
+                findings.append(
+                    f"SessionLost self-check must NOT call {forbidden} — "
+                    "not-logged-in is a stable state, not a session failure"
+                )
+    keepalive = KEEPALIVE_REPLY_RE.search(text)
+    if keepalive is None:
+        findings.append("initMy12306ApiReply() is missing")
+    elif "reportSessionLost()" not in function_body(text, keepalive.end() - 1):
+        findings.append("initMy12306ApiReply() must call reportSessionLost() for real expiry")
+
+    # 下单/候补失效回包必须报告失效；不得再用只重探不通知的 getLoginConf()。
+    for key, label in ((ORDER_REPLY_KEY, "order"), (CANDIDATE_REPLY_KEY, "candidate")):
+        source = texts.get(key, "")
+        if "m_login.reportSessionLost()" not in source:
+            findings.append(f"FILES[{key}]: {label} expiry reply must call m_login.reportSessionLost()")
+
+    # 保活定时器是自动失效探测的唯一入口，必须只在登录成功时启动——
+    # 这正是 reportSessionLost() 无需门闩的前提，门禁要锁住它。
+    finish = FINISH_RE.search(text)
+    if finish is None:
+        findings.append("LoginClient::finishLogin() is missing")
+    else:
+        finish_body = function_body(text, finish.end() - 1)
+        if "m_keepLoginTimer.start()" not in finish_body:
+            findings.append("finishLogin() must start the keep-alive timer")
+        if "m_hasLoggedIn" in finish_body:
+            findings.append("finishLogin(): redundant m_hasLoggedIn latch must be removed")
+    return findings
 
 
 def function_body(text: str, brace_at: int) -> str:
@@ -121,7 +216,9 @@ def shape_findings(text: str) -> list[str]:
         if "http().send(" in body:
             findings.append(f"{name}() sends a request; only machine actions may do that")
         # initLoginCookieReply 只是确认响应可达，不涉及流程推进。
-        publishes = re.search(r"\badvance\s*\(|\bemit\s+\w+\s*\(", body) is not None
+        publishes = re.search(
+            r"\badvance\s*\(|\bemit\s+\w+\s*\(|\breportSessionLost\s*\(", body
+        ) is not None
         delegates = name == "smsLoginReply" and re.search(
             r"\b(?:localLoginReply|uamPasswordReply)\s*\(", body) is not None
         if name != "initLoginCookieReply" and not (publishes or delegates):
@@ -158,6 +255,7 @@ def check_texts(texts: dict[str, str]) -> list[str]:
                 findings.append(f"{FILES[key]}: missing preemption guard {fragment}")
     findings.extend(f"src/net/login/loginclient.cpp: {reason}"
                     for reason in shape_findings(texts.get("client", "")))
+    findings.extend(reprobe_findings(texts))
     return findings
 
 
@@ -184,6 +282,9 @@ def selftest() -> bool:
             void LoginClient::setupFlow() {
                 attach(LoginProbingConf, LoginFlowEvent::BeginQr, LoginFetchingQr, beginQr);
                 attach(LoginCheckingUam, LoginFlowEvent::BeginQr, LoginFetchingQr, beginQr);
+                attach(LoginCheckingUam, LoginFlowEvent::SessionLost, LoginIdle, [this](LoginContext &) {
+                    m_keepLoginTimer.stop();
+                });
             }
             void LoginClient::getLoginConfReply(QNetworkReply *reply) {
                 if (m_flow.state() == LoginProbingConf) advance(LoginFlowEvent::Succeeded);
@@ -191,14 +292,32 @@ def selftest() -> bool:
             void LoginClient::uamtkStaticReply(QNetworkReply *reply) {
                 if (m_flow.state() == LoginCheckingUam) advance(LoginFlowEvent::Succeeded);
             }
+            void LoginClient::reportSessionLost() {
+                http().clearAnonymousSession();
+                emit loginStateLost();
+                QMetaObject::invokeMethod(this, [this]() {
+                    if (m_flow.canBeginConf()) advance(LoginFlowEvent::BeginConf);
+                }, Qt::QueuedConnection);
+            }
+            void LoginClient::initMy12306ApiReply(QNetworkReply *reply) {
+                reportSessionLost();
+            }
+            void LoginClient::finishLogin() {
+                emit loginSucceeded();
+                if (!m_keepLoginTimer.isActive()) { m_keepLoginTimer.start(); }
+            }
         """,
+        "client_h": "void reportSessionLost() override;",
+        "order_replies": "m_login.reportSessionLost();",
+        "candidate_replies": "m_login.reportSessionLost();",
         "fsm_impl": """
             addTransition(LoginProbingConf, LoginFlowEvent::BeginQr, LoginFetchingQr);
             addTransition(LoginCheckingUam, LoginFlowEvent::BeginQr, LoginFetchingQr);
         """,
         "test": "void LoginFlowTest::beginQrPreemptsBackgroundChecks() {}",
         "contract": ("virtual core::loginflow::LoginFlowState loginFlowState() const = 0; "
-                     "void loginFlowStateChanged(core::loginflow::LoginFlowState state);"),
+                     "void loginFlowStateChanged(core::loginflow::LoginFlowState state); "
+                     "virtual void reportSessionLost() = 0;"),
         "dialog": "qrCodeRefreshTimer->stop();",
         "fake": "core::loginflow::LoginFlowState loginFlowState() const override { return LoginIdle; }",
         "flow": "void fillUamLoginParams(...); LocalLoginReply parseLocalLoginReply(...);",
@@ -252,6 +371,37 @@ def selftest() -> bool:
         "addTransition(LoginProbingConf, LoginFlowEvent::BeginQr, LoginFetchingQr);", "")
     if not check_texts(bad):
         print("SELFTEST: missed QR preemption edge on conf probe")
+        return False
+
+    bad = dict(good)
+    bad["client"] = good["client"].replace(
+        "QMetaObject::invokeMethod(this, [this]() {\n"
+        "                    if (m_flow.canBeginConf()) advance(LoginFlowEvent::BeginConf);\n"
+        "                }, Qt::QueuedConnection);", "")
+    if not check_texts(bad):
+        print("SELFTEST: missed missing queued conf reprobe in reportSessionLost")
+        return False
+
+    bad = dict(good)
+    bad["client"] = good["client"].replace(
+        "attach(LoginCheckingUam, LoginFlowEvent::SessionLost, LoginIdle, [this](LoginContext &) {\n"
+        "                    m_keepLoginTimer.stop();\n                });",
+        "attach(LoginCheckingUam, LoginFlowEvent::SessionLost, LoginIdle, [this](LoginContext &) {\n"
+        "                    reportSessionLost();\n                });")
+    if not check_texts(bad):
+        print("SELFTEST: missed SessionLost self-check notifying session failure")
+        return False
+
+    bad = dict(good)
+    bad["order_replies"] = "m_login.getLoginConf();"
+    if not check_texts(bad):
+        print("SELFTEST: missed order reply using getLoginConf instead of reportSessionLost")
+        return False
+
+    bad = dict(good)
+    bad["client"] = good["client"].replace("m_keepLoginTimer.start();", "")
+    if not check_texts(bad):
+        print("SELFTEST: missed finishLogin not starting keep-alive timer")
         return False
     return True
 

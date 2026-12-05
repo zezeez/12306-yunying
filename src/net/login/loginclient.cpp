@@ -61,21 +61,23 @@ LoginClient::LoginClient(HttpTransport &http, NetMetrics &metrics, core::LogBus 
     });
 
     setupFlow();
+}
 
-    // loginStateLost 只是事实，conf 重探收敛到这里统一决定。排队有两个作用：
-    // 等当前边动作落定状态（动作先于状态赋值执行），以及避免保活回包在登录
-    // 流程中途抢状态机——流程正在跑时让它自己走完，不派 BeginConf 打断。
-    QObject::connect(this, &ILoginService::loginStateLost, this, [this]() {
-        // 登录态失效意味着接下来会重新登录并换发 JSESSIONID，旧快照作废。
-        // 下一轮 initLoginCookie/登录入口会重新捕获匿名会话。
-        // 注意构造函数参数 http 会遮蔽成员函数，必须显式 this->。
-        this->http().clearAnonymousSession();
-        QMetaObject::invokeMethod(this, [this]() {
-            if (m_flow.canBeginConf()) {
-                advance(LoginFlowEvent::BeginConf);
-            }
-        }, Qt::QueuedConnection);
-    });
+void LoginClient::reportSessionLost()
+{
+    // 登录态失效意味着接下来会重新登录并换发 JSESSIONID，旧快照作废。
+    // 下一轮 initLoginCookie/登录入口会重新捕获匿名会话。
+    http().clearAnonymousSession();
+    emit loginStateLost();
+
+    // 能调用本函数的只有保活定时器与下单/候补失效回包，二者都以登录态为前提，
+    // 无需再判"是否曾登录过"。排队让当前边动作先落定状态，也避免回调正在跑时
+    // 被抢状态机。
+    QMetaObject::invokeMethod(this, [this]() {
+        if (m_flow.canBeginConf()) {
+            advance(LoginFlowEvent::BeginConf);
+        }
+    }, Qt::QueuedConnection);
 }
 
 void LoginClient::setupFlow()
@@ -181,8 +183,9 @@ void LoginClient::setupFlow()
         return true;
     });
     attach(LoginCheckingUam, LoginFlowEvent::SessionLost, LoginIdle, [this](LoginContext &) {
+        // 自检发现未登录是稳定状态，不是"登录态失效"：不通知 UI/抓票、不重探 conf。
+        // 真正的失效通知只来自保活定时器与下单/候补的失效回包（reportSessionLost）。
         m_keepLoginTimer.stop();
-        emit loginStateLost();
         emit qrCodeLoginAvailable(LoginConf::instance().isSweepLogin);
         return true;
     });
@@ -732,9 +735,9 @@ void LoginClient::initMy12306ApiReply(QNetworkReply *reply)
         const QByteArray body = response[_("data")].toByteArray();
         if (body.contains("/otn/login/init")) {
             logMessage(_("当前登陆状态已失效，需要重新登陆"));
-            // 保活只发布事实；conf 重探由 loginStateLost 的排队处理器按状态机决定，
-            // 不在回包里直接派 BeginConf 打断正在跑的登录流程。
-            emit loginStateLost();
+            // 保活发现的是真失效：发布失效事实并重探 conf（重探走排队，
+            // 不在回包里直接派 BeginConf 打断正在跑的登录流程）。
+            reportSessionLost();
         }
     }
 }

@@ -7,8 +7,9 @@
    checkReplyOk() + readAll()，不能再把 text/html 交给 parseJson() 误报。
 3. LoginClient::advance() 的 Rejected 日志必须带状态名与事件名，
    且两个名字函数要覆盖全部枚举值。
-4. 会话失效只有一个 conf 重探入口：保活回包只发布事实，LoginClient
-   排队后用 canBeginConf() 守卫决定是否重探，不能打断正在跑的登录流程。
+4. 会话失效只有一个出口 publishLoginStateLost(bool allowReprobe)：自检
+   SessionLost 传 false 只发事实不重探；保活回包传 true，经排队与
+   canBeginConf() 守卫才重探 conf，不能打断正在跑的登录流程。
 
 Run:  python scripts/check_log_diagnostics.py [--root DIR]
 Exit code 0 = clean, 1 = violations found.
@@ -144,14 +145,31 @@ def check_texts(texts: dict[str, str]) -> list[str]:
         problems.append("loginclient.cpp: 缺少 initMy12306ApiReply()")
     else:
         init_reply = strip_comments(init_reply)
-        if "emit loginStateLost()" not in init_reply:
-            problems.append("initMy12306ApiReply(): 会话失效事实未发布")
+        if "reportSessionLost()" not in init_reply:
+            problems.append("initMy12306ApiReply(): 未通过统一出口发布真失效")
         if re.search(r"\badvance\s*\(", init_reply):
             problems.append("initMy12306ApiReply(): 回包里不得直接派 BeginConf")
-    for fragment in ("&ILoginService::loginStateLost", "QMetaObject::invokeMethod",
-                     "canBeginConf()"):
-        if fragment not in client:
-            problems.append(f"loginclient.cpp: 缺少排队守重的 conf 重探入口（{fragment}）")
+
+    publish = body_of(client, r"void LoginClient::reportSessionLost\s*\(\s*\)\s*\{")
+    if publish is None:
+        problems.append("loginclient.cpp: 缺少统一出口 reportSessionLost()")
+    else:
+        publish = strip_comments(publish)
+        if "emit loginStateLost()" not in publish:
+            problems.append("reportSessionLost(): 未发布会话失效事实")
+        if "QMetaObject::invokeMethod" not in publish or "canBeginConf()" not in publish:
+            problems.append("reportSessionLost(): 重探必须排队且受 canBeginConf() 守卫")
+    edge = re.search(r"attach\(LoginCheckingUam,\s*LoginFlowEvent::SessionLost", client)
+    if edge is None:
+        problems.append("loginclient.cpp: 缺少 LoginCheckingUam/SessionLost 边")
+    else:
+        brace = client.find("{", edge.end())
+        edge_body = strip_comments(function_body(client, brace) if brace != -1 else "")
+        for forbidden in ("reportSessionLost(", "emit loginStateLost", "getLoginConf("):
+            if forbidden in edge_body:
+                problems.append(
+                    f"SessionLost 自检结论不得调用 {forbidden}——未登录是稳定状态，非失效"
+                )
 
     stack = texts.get("stack", "")
     lost_handler = re.search(
@@ -254,15 +272,19 @@ def selftest() -> bool:
                 logMessage(_("当前登录状态不接受该步骤，已忽略：state=%1 event=%2")
                     .arg(loginFlowStateName(m_flow.state()), loginFlowEventName(event)));
             }
-            LoginClient::LoginClient() {
-                QObject::connect(this, &ILoginService::loginStateLost, this, [this]() {
-                    QMetaObject::invokeMethod(this, [this]() {
-                        if (m_flow.canBeginConf()) advance(LoginFlowEvent::BeginConf);
-                    }, Qt::QueuedConnection);
+            void LoginClient::reportSessionLost() {
+                emit loginStateLost();
+                QMetaObject::invokeMethod(this, [this]() {
+                    if (m_flow.canBeginConf()) advance(LoginFlowEvent::BeginConf);
+                }, Qt::QueuedConnection);
+            }
+            void LoginClient::setupFlow() {
+                attach(LoginCheckingUam, LoginFlowEvent::SessionLost, LoginIdle, [this](LoginContext &) {
+                    m_keepLoginTimer.stop();
                 });
             }
             void LoginClient::initMy12306ApiReply(QNetworkReply *reply) {
-                emit loginStateLost();
+                reportSessionLost();
             }
         """,
         "stack": """
@@ -346,10 +368,20 @@ def selftest() -> bool:
 
     bad = dict(good)
     bad["client"] = good["client"].replace(
-        "emit loginStateLost();",
-        "emit loginStateLost(); advance(LoginFlowEvent::BeginConf);")
+        "reportSessionLost();",
+        "reportSessionLost(); advance(LoginFlowEvent::BeginConf);")
     if not check_texts(bad):
         print("SELFTEST: missed direct BeginConf in keep-alive reply")
+        return False
+
+    bad = dict(good)
+    bad["client"] = good["client"].replace(
+        "attach(LoginCheckingUam, LoginFlowEvent::SessionLost, LoginIdle, [this](LoginContext &) {\n"
+        "                    m_keepLoginTimer.stop();\n                });",
+        "attach(LoginCheckingUam, LoginFlowEvent::SessionLost, LoginIdle, [this](LoginContext &) {\n"
+        "                    reportSessionLost();\n                });")
+    if not check_texts(bad):
+        print("SELFTEST: missed SessionLost self-check notifying session failure")
         return False
 
     bad = dict(good)

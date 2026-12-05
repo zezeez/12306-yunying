@@ -31,7 +31,7 @@ OrderEvent OrderFlowController::processCheckUserReply(QNetworkReply *reply)
         const QByteArray b = varMap[_("data")].toByteArray();
         if (!b.isEmpty() && QString::fromUtf8(b).contains(_("/otn/login/init"))) {
             logMessage(_("当前登陆状态已失效，需要重新登陆"));
-            m_login.getLoginConf();
+            m_login.reportSessionLost();
             failure = failure.withCategory(core::FailureCategory::SessionExpired,
                                            _("登录态失效"));
         }
@@ -46,7 +46,7 @@ OrderEvent OrderFlowController::processCheckUserReply(QNetworkReply *reply)
     }
     bool flag = data[QStringLiteral("flag")].toBool();
     if (!flag) {
-        m_login.getLoginConf();
+        m_login.reportSessionLost();
         logMessage(_("当前登陆状态已失效，需要重新登陆"));
         const auto decision = handleOrderCheck(businessReply(replyCheck,
                            core::FailureCategory::SessionExpired, _("登录态失效")),
@@ -214,7 +214,7 @@ OrderEvent OrderFlowController::processCheckOrderInfoReply(QNetworkReply *reply)
         } else {
             // redirect to BASEURL PUBLICNAME + "view/index.html?random=" + new Date().getTime()
             logMessage(_("当前登陆状态已失效，需要重新登陆"));
-            m_login.getLoginConf();
+            m_login.reportSessionLost();
         }
         const QString reason = data[QStringLiteral("errMsg")].toString();
         const core::ReplyResult failure = isRelogin
@@ -266,7 +266,7 @@ OrderEvent OrderFlowController::processGetQueueCountReply(QNetworkReply *reply)
     bool isRelogin = data[QStringLiteral("isRelogin")].toBool();
     if (isRelogin) {
         logMessage(_("当前登陆状态已失效，需要重新登陆"));
-        m_login.getLoginConf();
+        m_login.reportSessionLost();
         const auto decision = handleOrderCheck(businessReply(replyCheck,
             core::FailureCategory::SessionExpired, _("登录态失效")),
             flowkeys::kRetryQueueCount, _("查询实时余票"));
