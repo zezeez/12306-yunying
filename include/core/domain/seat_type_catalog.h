@@ -55,6 +55,9 @@ class SeatTypeCatalog
 public:
     static const QVector<SeatTypeInfo> &all();
 
+    // 五个查询都走一次性构建的索引：字段/矩阵列是定长数组按下标直取，
+    // 名字/提交码/票价字母是预建 QHash。单次调用不扫描事实表，平均 O(1)。
+    // 事实表只在构建索引时遍历一次；重复查询不会随席别数量增长。
     static const SeatTypeInfo *byField(int fieldIndex);
     static const SeatTypeInfo *byName(const QString &name);
     static const SeatTypeInfo *bySubmitCode(QChar code);

@@ -1,6 +1,7 @@
 #include "core/domain/seat_type_catalog.h"
 
 #include <algorithm>
+#include <QHash>
 
 namespace core {
 
@@ -75,6 +76,47 @@ QVector<SeatTypeInfo> rankedBy(int SeatTypeInfo::*rank)
     return result;
 }
 
+// 唯一一次遍历事实表，把五种身份预建成索引。此后所有查询都只做一次
+// 下标访问或哈希查找；指针指向 table() 里的静态行，生命周期与进程相同。
+//
+// 哈希键冲突时保留表中先出现的行：旧的线性查找也是"命中第一行即返回"，
+// 这里不能因为换了容器就改变既有语义。
+struct SeatLookup
+{
+    QVector<const SeatTypeInfo *> byFieldIndex;
+    QHash<QString, const SeatTypeInfo *> byNameIndex;
+    QHash<QChar, const SeatTypeInfo *> bySubmitCodeIndex;
+    QHash<QChar, const SeatTypeInfo *> byPriceCodeIndex;
+
+    SeatLookup()
+        : byFieldIndex(SeatTypeCatalog::kTicketColumns,
+                       static_cast<const SeatTypeInfo *>(nullptr))
+    {
+        const int columns = int(byFieldIndex.size());
+        for (const SeatTypeInfo &row : table()) {
+            const int index = int(row.field) - int(EGGNUM);
+            if (index >= 0 && index < columns) {
+                byFieldIndex[index] = &row;
+            }
+            if (!row.name.isEmpty() && !byNameIndex.contains(row.name)) {
+                byNameIndex.insert(row.name, &row);
+            }
+            if (!row.submitCode.isNull() && !bySubmitCodeIndex.contains(row.submitCode)) {
+                bySubmitCodeIndex.insert(row.submitCode, &row);
+            }
+            if (!row.priceCode.isNull() && !byPriceCodeIndex.contains(row.priceCode)) {
+                byPriceCodeIndex.insert(row.priceCode, &row);
+            }
+        }
+    }
+};
+
+const SeatLookup &lookup()
+{
+    static const SeatLookup index;
+    return index;
+}
+
 }  // namespace
 
 const QVector<SeatTypeInfo> &SeatTypeCatalog::all()
@@ -84,12 +126,11 @@ const QVector<SeatTypeInfo> &SeatTypeCatalog::all()
 
 const SeatTypeInfo *SeatTypeCatalog::byField(int fieldIndex)
 {
-    for (const SeatTypeInfo &row : table()) {
-        if (int(row.field) == fieldIndex) {
-            return &row;
-        }
+    const int index = ticketIndex(fieldIndex);
+    if (index < 0) {
+        return nullptr;
     }
-    return nullptr;
+    return lookup().byFieldIndex[index];
 }
 
 const SeatTypeInfo *SeatTypeCatalog::byName(const QString &name)
@@ -97,12 +138,7 @@ const SeatTypeInfo *SeatTypeCatalog::byName(const QString &name)
     if (name.isEmpty()) {
         return nullptr;
     }
-    for (const SeatTypeInfo &row : table()) {
-        if (row.name == name) {
-            return &row;
-        }
-    }
-    return nullptr;
+    return lookup().byNameIndex.value(name, nullptr);
 }
 
 const SeatTypeInfo *SeatTypeCatalog::bySubmitCode(QChar code)
@@ -110,12 +146,7 @@ const SeatTypeInfo *SeatTypeCatalog::bySubmitCode(QChar code)
     if (code.isNull()) {
         return nullptr;
     }
-    for (const SeatTypeInfo &row : table()) {
-        if (row.submitCode == code) {
-            return &row;
-        }
-    }
-    return nullptr;
+    return lookup().bySubmitCodeIndex.value(code, nullptr);
 }
 
 const SeatTypeInfo *SeatTypeCatalog::byPriceCode(QChar code)
@@ -123,12 +154,7 @@ const SeatTypeInfo *SeatTypeCatalog::byPriceCode(QChar code)
     if (code.isNull()) {
         return nullptr;
     }
-    for (const SeatTypeInfo &row : table()) {
-        if (row.priceCode == code) {
-            return &row;
-        }
-    }
-    return nullptr;
+    return lookup().byPriceCodeIndex.value(code, nullptr);
 }
 
 const SeatTypeInfo *SeatTypeCatalog::byTicketIndex(int ticketIndex)
@@ -136,12 +162,7 @@ const SeatTypeInfo *SeatTypeCatalog::byTicketIndex(int ticketIndex)
     if (ticketIndex < 0 || ticketIndex >= ticketColumnCount()) {
         return nullptr;
     }
-    for (const SeatTypeInfo &row : table()) {
-        if (int(row.field) - int(EGGNUM) == ticketIndex) {
-            return &row;
-        }
-    }
-    return nullptr;
+    return lookup().byFieldIndex[ticketIndex];
 }
 
 int SeatTypeCatalog::ticketColumnCount()

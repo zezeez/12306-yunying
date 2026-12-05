@@ -140,6 +140,13 @@
 - [x] 11.4 新增 `tests/core/payflow` 套件（15 用例），覆盖两条完整链路、IP 先到/迟到、
       无待支付单、无支付页、终态只收尾一次、动作失败回退与回包判定纯函数
 
+## 批次 12 席别目录 O(1) 查询
+
+- [x] 12.1 事实表只在构建索引时遍历一次：`byField`/`byTicketIndex` 用定长数组直取，
+      `byName`/`bySubmitCode`/`byPriceCode` 用预建 `QHash`，空键、越界与首条优先语义不变
+- [x] 12.2 `tests/core/analysis` 补齐全表往返、无名占位列、越界/未知键与重复查询断言；
+      新增 `scripts/check_seat_lookup.py` 拦截五个函数里重新出现的循环与整表扫描
+
 ---
 
 ## 进度更新

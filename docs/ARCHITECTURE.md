@@ -386,6 +386,10 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   这三份名单以前各写一份：选择界面硬编码 12 项且**漏了「软座」**（软座在表格与
   算法里都支持，用户却在界面上勾不到——漂移已经发生过一次），余票字段自建一份，
   价格顺序抄了三份。现在任何一份名单都只能由表派生。
+  五个查询入口（`byField` / `byName` / `bySubmitCode` / `byPriceCode` /
+  `byTicketIndex`）不逐行扫描这张表：字段与余票矩阵列用定长数组直取，名字、
+  提交码、票价字母用一次性构建的 `QHash`。事实表只在建索引时遍历一次，
+  `scripts/check_seat_lookup.py` 守着这条复杂度约定。
   `selectRank` 同时是**提交优先级**（对话框里的先后就是提交先后），改动它等于改策略。
 - **运行时选择不进配置**：`GrabTicketSetting` 只放配置。「本轮选了谁、选了哪个席别」
   属于每轮的状态，由各自上下文冻结（`OrderContext::submitCommand` /

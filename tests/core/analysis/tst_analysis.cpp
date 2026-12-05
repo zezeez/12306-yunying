@@ -327,6 +327,7 @@ class AnalysisTest : public QObject
 private slots:
     void seatNameMappingMatchesColumnLayout();
     void seatCatalogIsConsistent();
+    void seatCatalogLookupsUseConstantTimeIndexes();
     void seatCatalogDerivesSelectableNamesAndPriceOrder();
     void emailAddressNormalization();
     void seatSelectionIsIdempotentAndInitIsImplicit();
@@ -567,6 +568,55 @@ void AnalysisTest::seatCatalogIsConsistent()
     QCOMPARE(columns.at(1).second, ESWZNUM);
     QCOMPARE(columns.last().first, core::PriceBucket::Other);
     QCOMPARE(columns.last().second, EQTNUM);
+}
+
+// 五个查询都改为预建索引：事实表只在构建索引时遍历一次，查询本身不扫描。
+// 这里把"索引和线性查找等价"钉死：全表每一行都能从五种身份反查回来，
+// 而空键、越界键与未知键都不可能误命中某一行。
+void AnalysisTest::seatCatalogLookupsUseConstantTimeIndexes()
+{
+    for (const core::SeatTypeInfo &row : core::SeatTypeCatalog::all()) {
+        const int field = int(row.field);
+        QVERIFY(field >= int(EGGNUM) && field < int(EYPEX));
+        const int ticket = field - int(EGGNUM);
+        QCOMPARE(core::SeatTypeCatalog::byField(field), &row);
+        QCOMPARE(core::SeatTypeCatalog::byTicketIndex(ticket), &row);
+
+        if (row.name.isEmpty()) {
+            // EYBNUM 是无名占位列：字段/矩阵列能查到，名字和码查不到。
+            QVERIFY(row.submitCode.isNull());
+            QVERIFY(row.priceCode.isNull());
+            QCOMPARE(core::SeatTypeCatalog::byName(QString()), nullptr);
+            QCOMPARE(core::SeatTypeCatalog::bySubmitCode(QChar()), nullptr);
+            QCOMPARE(core::SeatTypeCatalog::byPriceCode(QChar()), nullptr);
+            continue;
+        }
+        QVERIFY(!row.submitCode.isNull());
+        QVERIFY(!row.priceCode.isNull());
+        QCOMPARE(core::SeatTypeCatalog::byName(row.name), &row);
+        QCOMPARE(core::SeatTypeCatalog::bySubmitCode(row.submitCode), &row);
+        QCOMPARE(core::SeatTypeCatalog::byPriceCode(row.priceCode), &row);
+    }
+
+    QCOMPARE(core::SeatTypeCatalog::byField(int(EGGNUM) - 1), nullptr);
+    QCOMPARE(core::SeatTypeCatalog::byField(int(EYPEX)), nullptr);
+    QCOMPARE(core::SeatTypeCatalog::byTicketIndex(-1), nullptr);
+    QCOMPARE(core::SeatTypeCatalog::byTicketIndex(
+                 core::SeatTypeCatalog::ticketColumnCount()), nullptr);
+    QCOMPARE(core::SeatTypeCatalog::byName(QStringLiteral("不存在的席别")), nullptr);
+    QCOMPARE(core::SeatTypeCatalog::bySubmitCode(QLatin1Char('Z')), nullptr);
+    QCOMPARE(core::SeatTypeCatalog::byPriceCode(QLatin1Char('Z')), nullptr);
+
+    // 索引指向事实表里的同一行，重复查询不会构造临时行或换答案。
+    const core::SeatTypeInfo *second = core::SeatTypeCatalog::byName(QStringLiteral("二等座"));
+    QVERIFY(second != nullptr);
+    for (int i = 0; i < 100; ++i) {
+        QCOMPARE(core::SeatTypeCatalog::byName(QStringLiteral("二等座")), second);
+        QCOMPARE(core::SeatTypeCatalog::bySubmitCode(QLatin1Char('O')), second);
+        QCOMPARE(core::SeatTypeCatalog::byPriceCode(QLatin1Char('O')), second);
+        QCOMPARE(core::SeatTypeCatalog::byField(int(EZENUM)), second);
+        QCOMPARE(core::SeatTypeCatalog::byTicketIndex(seatColumn(EZENUM)), second);
+    }
 }
 
 // 旧实现的 trainSelectSeatType 会就地扣减余票矩阵，同一份解析结果第二次调用
