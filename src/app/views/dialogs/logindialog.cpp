@@ -1,6 +1,7 @@
 #include "app/views/dialogs/logindialog.h"
 #include "core/config/config_keys.h"
 #include "core/config/config_store.h"
+#include "core/login/login_flow.h"
 #include "core/domain/literals.h"
 #include "core/config/appconfig.h"
 #include "core/session/sessiondata.h"
@@ -374,15 +375,12 @@ bool LoginDialog::verifyInput()
 {
     QString userName = userNameLe->text().trimmed();
     QString passwd = passwdLe->text().trimmed();
-    if (userName.isEmpty()) {
-        remindLabel1->setText(tr("请输入用户名！"));
+    if (!core::loginflow::isValidUserName(userName)) {
+        // 与 12306 页面一致：用户名、手机号或邮箱，空值也在这里被拒。
+        remindLabel1->setText(tr("请输入正确的用户名、手机号或邮箱！"));
         return false;
     }
-    if (passwd.isEmpty()) {
-        remindLabel1->setText(tr("请输入密码！"));
-        return false;
-    }
-    if (passwd.length() < 6) {
+    if (!core::loginflow::isValidPassword(passwd)) {
         remindLabel1->setText(tr("密码长度不能少于6位！"));
         return false;
     }
@@ -528,10 +526,7 @@ void LoginDialog::updateQrCodeStatus(int status)
         tipsLabel->setText(tr("已扫码，请在12306 APP上点击确认"));
         break;
     case 2: {
-        m_executor->post([login = m_login]() {
-            login->loginIndex();
-            login->passportUamtk();
-        });
+        m_executor->post([login = m_login]() { login->userLogin(); });
         qrCodeRefreshTimer->stop();
         break;
     }

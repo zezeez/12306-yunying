@@ -25,5 +25,6 @@ check_log_sinks.py
 check_net_contract.py
 check_pay_flow.py
 check_seat_lookup.py
+check_login_flow.py
 selftest_redaction.py
 selftest_log_sinks.py

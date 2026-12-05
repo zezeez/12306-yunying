@@ -30,7 +30,7 @@ public:
     void checkQrCode(const QString &) override {}
     void sendSmsRequest(const QString &) override {}
     void logout() override { ++logoutCalls; }
-    void loginIndex() override {}
+    void userLogin() override {}
     void passportUamtk() override {}
 };
 

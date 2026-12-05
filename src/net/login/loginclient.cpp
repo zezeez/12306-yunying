@@ -2,7 +2,7 @@
 #include "net/transport/httptransport.h"
 #include "net/query/queryprotocolstate.h"
 #include "core/domain/literals.h"
-#include "core/protocol/sm4key.h"
+#include "core/login/login_flow.h"
 #include "core/config/appconfig.h"
 #include "core/session/sessiondata.h"
 #include "net/common/endpoints.h"
@@ -125,21 +125,12 @@ void LoginClient::onLogin()
 void LoginClient::onSmsVerificationLogin(const QString &verification_code)
 {
     ReqParam param;
-    QString encode_passwd;
     // 用户名和密码必须来自同一份配置快照，否则会拼出「新用户名 + 旧密码」的报文。
     const AppConfig::ConfigSnapshot cfg = AppConfig::instance().snapshot();
-    param.put(_("sessionId"), QLatin1String(""));
-    param.put(_("sig"), QLatin1String(""));
-    param.put(_("if_check_slide_passcode_token"), QLatin1String(""));
-    param.put(_("scene"), QLatin1String(""));
-    param.put(_("checkMode"), "0");
-    param.put(_("randCode"), verification_code);
-    param.put(_("username"), core::Encoded(cfg->getUserLoginInfo().userName.toUtf8().toPercentEncoding()));
-    encode_passwd = sm4_encrypt_ecb(cfg->getUserLoginInfo().passwd, SM4_KEY_SECRET);
-    param.put(_("password"), core::Encoded('@' + encode_passwd.toUtf8().toPercentEncoding()));
-    param.put(_("appid"), _(PASSPORT_APPID));
-
     LoginConf &loginConf = LoginConf::instance();
+    core::loginflow::fillSmsLoginParams(param, cfg->getUserLoginInfo().userName,
+                                        cfg->getUserLoginInfo().passwd,
+                                        verification_code, loginConf.isUamLogin);
     if (loginConf.isUamLogin) {
         // 统一认证登录+短信验证
         loginForUam(param);
@@ -153,7 +144,6 @@ void LoginClient::onLoginUamReply(QNetworkReply *reply)
 {
     QVariantMap varMap;
     ReqParam param;
-    QString encode_passwd;
     const AppConfig::ConfigSnapshot cfg = AppConfig::instance().snapshot();
     const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
     if (!replyCheck.isOk())
@@ -166,15 +156,9 @@ void LoginClient::onLoginUamReply(QNetworkReply *reply)
     case 0:
     case 1:
     case 2:
-        param.put(_("sessionId"), QLatin1String(""));
-        param.put(_("sig"), QLatin1String(""));
-        param.put(_("if_check_slide_passcode_token"), QLatin1String(""));
-        param.put(_("scene"), QLatin1String(""));
-        param.put(_("randCode"), QLatin1String(""));
-        param.put(_("username"), core::Encoded(cfg->getUserLoginInfo().userName.toUtf8().toPercentEncoding()));
-        encode_passwd = sm4_encrypt_ecb(cfg->getUserLoginInfo().passwd, SM4_KEY_SECRET);
-        param.put(_("password"), core::Encoded('@' + encode_passwd.toUtf8().toPercentEncoding()));
-        param.put(_("appid"), _(PASSPORT_APPID));
+        // 统一认证按 JS 契约收明文密码；本地链路才用 SM4 包装。
+        core::loginflow::fillUamLoginParams(param, cfg->getUserLoginInfo().userName,
+                                            cfg->getUserLoginInfo().passwd);
         loginForUam(param);
         break;
     // 短信验证
@@ -221,18 +205,14 @@ void LoginClient::loginForUam(ReqParam &param)
 {
     ReqParam data;
     QUrl url = QStringLiteral(PASSPORT_LOGIN);
-    QString encode_passwd;
     QList<std::pair<QString, QString>> headers;
 
     headers.push_back(std::pair("isPasswordCopy", QLatin1String("")));
     headers.push_back(std::pair("appFlag", QLatin1String("")));
     if (param.isEmpty()) {
         const AppConfig::ConfigSnapshot cfg = AppConfig::instance().snapshot();
-        data.put(_("username"), core::Encoded(cfg->getUserLoginInfo().userName.toUtf8().toPercentEncoding()));
-        encode_passwd = sm4_encrypt_ecb(cfg->getUserLoginInfo().passwd, SM4_KEY_SECRET);
-        data.put(_("password"), core::Encoded('@' + encode_passwd.toUtf8().toPercentEncoding()));
-        data.put(_("appid"), _(PASSPORT_APPID));
-        data.put(_("answer"), QLatin1String(""));
+        core::loginflow::fillUamLoginParams(data, cfg->getUserLoginInfo().userName,
+                                            cfg->getUserLoginInfo().passwd);
         http().send(HttpRequest::post(url, data, headers), [this](QNetworkReply *reply_) { loginForUamReply(reply_); });
     } else {
         http().send(HttpRequest::post(url, param, headers), [this](QNetworkReply *reply_) { loginForUamReply(reply_); });
@@ -254,7 +234,9 @@ void LoginClient::loginForUamReply(QNetworkReply *reply)
     //qDebug() << "login result code: " << result_code;
     switch (result_code) {
     case 0:
-        passportUamtk();
+        // JS 在 passport/web/login 成功后先 POST userLogin 建立 /otn 会话，
+        // 再由 checkUAM 取 tk；这里保持同样的先后。
+        userLogin();
         break;
     case 91:
     case 92:
@@ -285,11 +267,9 @@ void LoginClient::loginForLocationPasscode(ReqParam &param)
 void LoginClient::loginForLocation()
 {
     ReqParam param;
-    QString encode_passwd;
     const AppConfig::ConfigSnapshot cfg = AppConfig::instance().snapshot();
-    param.put(_("loginUserDTO.user_name"), core::Encoded(cfg->getUserLoginInfo().userName.toUtf8().toPercentEncoding()));
-    encode_passwd = sm4_encrypt_ecb(cfg->getUserLoginInfo().passwd, SM4_KEY_SECRET);
-    param.put(_("userDTO.password"), core::Encoded('@' + encode_passwd.toUtf8().toPercentEncoding()));
+    core::loginflow::fillLocalLoginParams(param, cfg->getUserLoginInfo().userName,
+                                          cfg->getUserLoginInfo().passwd);
     QUrl url = QStringLiteral(LOGINAYSNSUGGEST);
     http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { loginForLocationPasscodeReply(reply_); });
 }
@@ -303,28 +283,54 @@ void LoginClient::loginForLocationPasscodeReply(QNetworkReply *reply)
     if (!replyCheck.isOk())
         return;
 
-    QVariantMap data = response[_("data")].toMap();
-    QString loginCheck = response[_("loginCheck")].toString();
-    QStringList messages = response[_("messages")].toStringList();
-    if (loginCheck == "Y") {
-        // 本地登录成功：与统一认证登录成功是同一个事实，只有 loginSucceeded 一个出口。
-        // 走 loginSuccess() 才能把保活定时器与 initMy12306Api 一起带起来——
-        // 以前这里只发一条"显示主窗口"的命令，保活与个人接口初始化都没启动。
-        loginSuccess();
-    } else if (!messages.isEmpty()) {
-        emit loginMessage(messages[0]);
-    } else {
-        QString msg = data[_("message")].toString();
-        if (!msg.isEmpty()) {
-            emit loginMessage(msg);
+    const core::loginflow::LocalLoginReply outcome =
+        core::loginflow::parseLocalLoginReply(response);
+    if (!outcome.accepted) {
+        return;
+    }
+    if (outcome.loginOk) {
+        if (!outcome.otherMessage.isEmpty()) {
+            emit loginMessage(outcome.otherMessage);
         }
+        // 本地登录成功：与统一认证登录成功是同一个事实，只有 loginSucceeded 一个出口。
+        // 走 loginSuccess() 才能把保活定时器与 initMy12306Api 一起带起来。
+        loginSuccess();
+        return;
+    }
+    if (!outcome.notice.isEmpty()) {
+        emit loginMessage(outcome.notice);
+        return;
+    }
+    if (outcome.uamRequired) {
+        // 12306 会在本地端点回 uamflag=1 要求切到统一认证：JS 是 reload 后重走，
+        // 这里直接把同一份凭据交给 UAM 链路，避免让用户再点一次登录。
+        LoginConf::instance().isUamLogin = true;
+        emit loginStageChanged(core::LoginStage::UserNamePassword);
+        onLogin();
+        return;
+    }
+    if (outcome.refreshCaptcha) {
+        // 界面目前没有验证码输入位；至少把"失败且无明确原因"变成可见事实。
+        logMessage(_("登录失败，请检查账号密码或验证码"));
     }
 }
 
-void LoginClient::loginIndex()
+void LoginClient::userLogin()
 {
+    ReqParam param;
+    core::loginflow::fillWebLoginParams(param);
     QUrl url(QStringLiteral(USERLOGIN));
-    http().send(HttpRequest::get(url), [this](QNetworkReply *reply_) { http().ignoreReply(reply_); });
+    // JS 用 POST 表单（_json_att）而不是 GET 来建立 /otn 会话。
+    http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { userLoginReply(reply_); });
+}
+
+void LoginClient::userLoginReply(QNetworkReply *reply)
+{
+    const core::ReplyResult replyCheck = http().checkReplyOk(reply);
+    if (!replyCheck.isOk()) {
+        return;
+    }
+    passportUamtk();
 }
 
 void LoginClient::keepLogin()

@@ -529,7 +529,9 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
 - 登录密码用 SM4/ECB 与 `SM4_KEY_SECRET`（`core/protocol/sm4key.h`）加密后存本地。该密钥是
   12306 登录协议内置的公开
   密钥（前端 js 里同样明文），因此本地存储只是混淆，等价于明文；改成安全存储需要迁移
-  已有配置，暂缓。
+  已有配置，暂缓。这里的 SM4 只用于**本地登录端点**和本地存储；浏览器实际加载的
+  `login_kf_js.js` 在统一认证分支把密码原文 POST 到 `/passport/web/login`（HTTPS），
+  C++ 已按同一契约分流，`scripts/check_login_flow.py` 防止包装再漏进 UAM 链路。
 - `ConfigData` 仍是启动/保存时从 `ConfigStore` 拷贝出来的内存快照，界面各处直接改它的字段，
   只有保存时才写回；也就是说「内存里的配置」与「落盘的配置」仍可能短暂不一致。跨线程那一半
   已经收口（网络线程只读 `AppConfig::snapshot()` 发布的不可变快照，见第 4 节），剩下的

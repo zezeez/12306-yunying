@@ -31,7 +31,8 @@ public:
     virtual void checkQrCode(const QString &uuid) = 0;
     virtual void sendSmsRequest(const QString &idCardNumTail) = 0;
     virtual void logout() = 0;
-    virtual void loginIndex() = 0;
+    // 统一认证登录成功后建立 /otn 会话：POST /otn/login/userLogin。
+    virtual void userLogin() = 0;
     virtual void passportUamtk() = 0;
 
 signals:

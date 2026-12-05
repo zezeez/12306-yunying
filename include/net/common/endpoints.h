@@ -36,7 +36,8 @@
 // 本地登录
 #define GETPASSCODENEW BASEURL PUBLICNAME "/passcodeNew/getPassCodeNew?module=login&rand=sjrand&"
 #define CHECKRANDCODEANSYN BASEURL PUBLICNAME "/passcodeNew/checkRandCodeAnsyn"
-#define LOGINAYSNSUGGEST BASEURL PUBLICNAME "/login/loginAysnSuggest"
+// 与浏览器实际加载的 login_kf_js.js 一致：本地登录走 KF 端点。
+#define LOGINAYSNSUGGEST BASEURL PUBLICNAME "/login/loginAysnSuggestKF"
 #define GETBANNERS BASEURL PUBLICNAME "/index12306/getLoginBanner"
 #define LOGINSLIDE BASEURL PUBLICNAME "/slide/loginSlide"
 

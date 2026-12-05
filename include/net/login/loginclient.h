@@ -41,7 +41,8 @@ public:
     void loginForLocationPasscode(core::RequestParams &param);
     void loginForLocation();
     void loginForLocationPasscodeReply(QNetworkReply *reply);
-    void loginIndex() override;
+    void userLogin() override;
+    void userLoginReply(QNetworkReply *reply);
     void keepLogin();
     void loginSuccess();
     void logout() override;

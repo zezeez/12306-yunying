@@ -6,6 +6,7 @@
 #include "core/protocol/updateinfo.h"
 #include "core/protocol/wxnotify.h"
 #include "core/protocol/http_reply.h"
+#include "core/login/login_flow.h"
 
 // 协议回包 → core 值类型，以及传输层响应分类。
 //
@@ -38,6 +39,13 @@ private slots:
     void treatsUnlimitedRedirectsAsNeverCapped();
     void separatesStatusErrorFromTransportError();
     void treatsNonJsonBodyAsNotJson();
+
+    void parsesLocalLoginReplyFromBrowserCapture();
+    void localLoginParamsUseSm4Wrapper();
+    void uamLoginParamsCarryPlainPassword();
+    void smsLoginParamsFollowSelectedFlow();
+    void webLoginParamsCarryJsonAtt();
+    void validatesCredentialsLike12306Page();
 };
 
 void ProtocolPayloadTest::capsRedirectAtMaxFollows()
@@ -299,6 +307,96 @@ void ProtocolPayloadTest::parsesUpdateInfo()
         core::UpdateInfo::parse(QVariantMap{{QStringLiteral("status"), 0}});
     QVERIFY(!upToDate.hasUpdate());
     QVERIFY(!upToDate.hasError());
+}
+
+// 浏览器用测试账号走一遍后抓到的回包/表单：这些分支以前只靠真站验证，
+// 现在把解析和参数构造钉在 core，net 层只负责发请求与推进状态。
+void ProtocolPayloadTest::parsesLocalLoginReplyFromBrowserCapture()
+{
+    QVariantMap data;
+    data.insert(QStringLiteral("uamflag"), QStringLiteral("1"));
+    data.insert(QStringLiteral("message"), QStringLiteral("非法请求"));
+    QVariantMap reply;
+    reply.insert(QStringLiteral("status"), true);
+    reply.insert(QStringLiteral("data"), data);
+
+    const core::loginflow::LocalLoginReply result =
+        core::loginflow::parseLocalLoginReply(reply);
+    QVERIFY(result.accepted);
+    QVERIFY(!result.loginOk);
+    QVERIFY(result.uamRequired);
+    QVERIFY(!result.refreshCaptcha);
+    QCOMPARE(result.notice, QStringLiteral("非法请求"));
+
+    QVariantMap okData;
+    okData.insert(QStringLiteral("loginCheck"), QStringLiteral("Y"));
+    okData.insert(QStringLiteral("otherMsg"), QStringLiteral("请先完善资料"));
+    QVariantMap okReply;
+    okReply.insert(QStringLiteral("status"), true);
+    okReply.insert(QStringLiteral("data"), okData);
+    const core::loginflow::LocalLoginReply ok = core::loginflow::parseLocalLoginReply(okReply);
+    QVERIFY(ok.loginOk);
+    QCOMPARE(ok.otherMessage, QStringLiteral("请先完善资料"));
+
+    QVariantMap rejected;
+    rejected.insert(QStringLiteral("status"), false);
+    QVERIFY(!core::loginflow::parseLocalLoginReply(rejected).accepted);
+}
+
+void ProtocolPayloadTest::localLoginParamsUseSm4Wrapper()
+{
+    core::RequestParams params;
+    core::loginflow::fillLocalLoginParams(params, QStringLiteral("testuser123"),
+                                          QStringLiteral("123456789"));
+    const QString body = params.toString();
+    QVERIFY(body.startsWith(QStringLiteral("loginUserDTO.user_name=testuser123&"
+                                            "userDTO.password=%40")));
+    QVERIFY(!body.contains(QStringLiteral("password=123456789")));
+}
+
+void ProtocolPayloadTest::uamLoginParamsCarryPlainPassword()
+{
+    core::RequestParams params;
+    core::loginflow::fillUamLoginParams(params, QStringLiteral("testuser123"),
+                                        QStringLiteral("123456789"));
+    QCOMPARE(params.toString(),
+             QStringLiteral("username=testuser123&password=123456789&appid=otn"));
+}
+
+void ProtocolPayloadTest::smsLoginParamsFollowSelectedFlow()
+{
+    core::RequestParams uam;
+    core::loginflow::fillSmsLoginParams(uam, QStringLiteral("testuser123"),
+                                        QStringLiteral("123456789"),
+                                        QStringLiteral("654321"), true);
+    QVERIFY(uam.toString().contains(QStringLiteral("randCode=654321")));
+    QVERIFY(uam.toString().contains(QStringLiteral("password=123456789&appid=otn")));
+
+    core::RequestParams local;
+    core::loginflow::fillSmsLoginParams(local, QStringLiteral("testuser123"),
+                                        QStringLiteral("123456789"),
+                                        QStringLiteral("654321"), false);
+    QVERIFY(!local.toString().contains(QStringLiteral("password=123456789")));
+    QVERIFY(local.toString().contains(QStringLiteral("password=%40")));
+}
+
+void ProtocolPayloadTest::webLoginParamsCarryJsonAtt()
+{
+    core::RequestParams params;
+    core::loginflow::fillWebLoginParams(params);
+    QCOMPARE(params.toString(), QStringLiteral("_json_att="));
+}
+
+void ProtocolPayloadTest::validatesCredentialsLike12306Page()
+{
+    QVERIFY(core::loginflow::isValidUserName(QStringLiteral("testuser123")));
+    QVERIFY(core::loginflow::isValidUserName(QStringLiteral("13800138000")));
+    QVERIFY(core::loginflow::isValidUserName(QStringLiteral("a.b@example.com")));
+    QVERIFY(!core::loginflow::isValidUserName(QString()));
+    QVERIFY(!core::loginflow::isValidUserName(QStringLiteral("用户甲")));
+
+    QVERIFY(!core::loginflow::isValidPassword(QStringLiteral("12345")));
+    QVERIFY(core::loginflow::isValidPassword(QStringLiteral("123456")));
 }
 
 QTEST_APPLESS_MAIN(ProtocolPayloadTest)

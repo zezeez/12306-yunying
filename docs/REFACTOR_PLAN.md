@@ -147,6 +147,15 @@
 - [x] 12.2 `tests/core/analysis` 补齐全表往返、无名占位列、越界/未知键与重复查询断言；
       新增 `scripts/check_seat_lookup.py` 拦截五个函数里重新出现的循环与整表扫描
 
+## 批次 13 浏览器抓包校准登录流程
+
+- [x] 13.1 在 kyfw.12306.cn 用浏览器实际加载的 `login_kf_js.js` 走一遍登录并与 C++ 对齐：
+      本地端点改 `loginAysnSuggestKF`，回包按 `status/data.loginCheck/otherMsg/message/uamflag` 分流；
+      UAM 登录按 JS 提交明文密码（HTTPS），成功后先 POST `/otn/login/userLogin(_json_att=)`
+      建立会话再取 uamtk/tk
+- [x] 13.2 新增 `core::loginflow` 纯函数统一参数构造、回包解析与凭据格式校验；
+      `tests/core/protocol` 用抓包样本补齐断言，`scripts/check_login_flow.py` 固定上述契约
+
 ---
 
 ## 进度更新
@@ -170,18 +179,21 @@
 | 8 构建与测试 | 部分 | b27285e / 77ffaa3 / a8f0c31 / 待提交 | `common.pri` 统一 `-Wall -Wextra` / `/W4`、release 关 `qDebug`、`tests/testcase.pri` 收敛测试工程（原 include 路径是坏的）、`check_headers.py` 新增；netlib 自包含并由 `tests/net` 覆盖；**Low 批**：sm4/base64 改由 corelib 唯一编译（app/platform 单独编译也能链接），测试套件增至 **19 套**（新增 `app/smtp`）；**第四十二/四十三批**：测试套件扩到 **18 套 417 用例**（新增 `core/protocol`、`core/updateinstall`、`net/download`、`app/rollback`、`app/notify`），`core::classifyReply` 的行为断言从 net 套件搬进 core 套件；`scripts/build.sh` 统一「构建 + 测试 + 门禁」，CI 与发布流水线跑同一份门禁清单；**未做** CI 固定 Qt/ASan 选项、`/WX`、MSVC 构建验证 |
 | 9 UI | 部分 | f0fa68e / b27285e / 待提交 | `TrainTableController` 视图所有权修复、`appdata.h` 删除、经停查询改走 `IQueryService::restartMidStationQuery`、25 个界面文件改窄依赖（`NetworkExecutor + NetMetrics + LogBus + 1~3 个 I*Service`）、排队闭包改为按值捕获接口指针；`NetEvents` 已删除，UI 命令改由 `AppController` 发幂等动作；`SettingDialog` 已按页签拆成六个分区（第四十二批）；**未做** `SelectionService`、`GrabState` |
 | 10 文档 | 部分 | b27285e / 8050ad2 / 178862a 后 | `ARCHITECTURE.md` 的 HAS_CDN、NetHelper 定位、`finish()`、RequestParams 段落同步；新增 `.clang-format`/`.clang-tidy`、`networkAdapter.cpp` 改名；**未做** 指标自动生成、全量格式化 |
-| 11 支付状态机 | 完成 | 待提交 | `core::payflow::PayFlow` 固定四条入口与合流尾段；`PayClient` 回包只派事件、动作只发本步请求，失败只在终态钩子收口；`IPayService` 收掉单步动作、加 `payState()`/`paymentStateChanged`；新增 `tests/core/payflow`（15 用例）与 `check_pay_flow.py` 门禁 |
+| 11 支付状态机 | 完成 | 9503303 | `core::payflow::PayFlow` 固定四条入口与合流尾段；`PayClient` 回包只派事件、动作只发本步请求，失败只在终态钩子收口；`IPayService` 收掉单步动作、加 `payState()`/`paymentStateChanged`；新增 `tests/core/payflow`（15 用例）与 `check_pay_flow.py` 门禁 |
+| 12 席别查询 O(1) | 完成 | 310a628 | 字段/矩阵列用定长数组、名字/提交码/票价字母用预建 QHash；新增 `check_seat_lookup.py` 门禁 |
+| 13 登录流程校准 | 完成 | 待提交 | 按浏览器实际加载的 `login_kf_js.js` 对齐本地端点、UAM 明文密码、`userLogin` 会话步骤与回包分流；新增 `core::loginflow` 纯函数与 `check_login_flow.py` 门禁 |
 
 ### 门禁现状
 
 门禁只有一份清单（`scripts/gates.txt`），本地 `scripts/build.sh`、CI
-（`scripts/run_gates.py`）与发布流水线跑的是同一份。当前 **14 项**：
+（`scripts/run_gates.py`）与发布流水线跑的是同一份。当前 **17 项**：
 
 ```
 check_layers.py         check_mirror.py          check_redaction.py
 check_headers.py        check_config_writes.py   check_session_scratch.py
 check_flow_strategy.py  check_ui_boundary.py     check_grab_mode.py
 check_selection_key.py  check_log_sinks.py       check_net_contract.py
+check_pay_flow.py       check_seat_lookup.py     check_login_flow.py
 selftest_redaction.py   selftest_log_sinks.py
 ```
 
