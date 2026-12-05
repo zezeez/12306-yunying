@@ -141,7 +141,7 @@ void QueryTicket::queryTicketReply(QNetworkReply *reply)
         return;
     }
     const QVariantMap data = varMap[QStringLiteral("data")].toMap();
-    emit emit ticketQueryResultReceived(core::TicketQueryResult::parse(data));
+    emit ticketQueryResultReceived(core::TicketQueryResult::parse(data));
 }
 
 void QueryTicket::queryTrainStopStation(const QList<QString> &args, enum QUERYTYPE queryType)

@@ -64,12 +64,16 @@ void TrainTableWidget::showRows(const core::TrainRowResult &result)
         return;
     }
 
-    // 批量刷新：先停渲染和信号，填完再一次性恢复。
+    // 批量刷新：先插入行、再屏蔽信号，顺序不能颠倒。
+    // QTableView 靠 rowsInserted 建立内部行缓存，必须在 blockSignals 之前让
+    // setRowCount 发出该信号；之后 blockSignals 只挡逐格写数据的 dataChanged。
+    // 若把屏蔽提到 setRowCount 之前，rowsInserted 被吞掉，视图行缓存永远为 0，
+    // 模型里明明有 13 行、表格却一行不显示（实测 indexAt 落在无效区）。
     m_view->setUpdatesEnabled(false);
-    m_model->blockSignals(true);
 
     const int rowCount = result.rows.size() + result.invalidRows.size();
     m_model->setRowCount(rowCount);
+    m_model->blockSignals(true);
 
     int rowIndex = 0;
     for (const core::TrainRow &row : result.rows) {
