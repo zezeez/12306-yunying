@@ -5,4 +5,4 @@ CONFIG += ordered
 SUBDIRS = core/parser core/protocol core/orderflow core/payflow core/loginfsm core/description core/requestparams \
           core/config core/analysis core/sm4 core/update core/updateinstall \
           core/clock \
-          net/net net/endpoints net/download app app/secret app/rollback app/notify app/smtp
+          net/net net/endpoints net/download app app/secret app/rollback app/notify app/smtp app/completer

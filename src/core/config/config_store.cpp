@@ -21,7 +21,9 @@ thread_local QList<ConfigStore::SuppressedWrite> gSuppressedWrites;
 // 解不开的秘密键（进程级）：磁盘上的原密文要原样保留，见 ConfigStore::isUndecodableSecret。
 QSet<QString> gUndecodableSecrets;
 
-QVariant coerceToFieldType(const ConfigField &field, const QVariant &value)
+} // namespace
+
+QVariant coerceConfigValue(const ConfigField &field, const QVariant &value)
 {
     switch (field.type) {
     case ConfigValueType::Bool:
@@ -31,6 +33,23 @@ QVariant coerceToFieldType(const ConfigField &field, const QVariant &value)
         // 0/1 是 bool 的常见写法（QCheckBox 的历史代码里有 int checked），静默接受。
         if (value.typeId() == QMetaType::Int || value.typeId() == QMetaType::UInt) {
             return value.toInt() != 0;
+        }
+        if (value.typeId() == QMetaType::QString) {
+            // QSettings 在 ini/注册表里把 bool 落成 "true"/"false"，读回来是 QString。
+            // 不能走 value.toBool()：Qt 对任意非空字符串（包括 "false"）都返回 true，
+            // 会让"关闭"的设置被静默读成"开启"。这里只认明确的布尔字面量。
+            const QString text = value.toString().trimmed();
+            if (text.compare(QStringLiteral("true"), Qt::CaseInsensitive) == 0
+                || text == QLatin1String("1")) {
+                return true;
+            }
+            if (text.compare(QStringLiteral("false"), Qt::CaseInsensitive) == 0
+                || text == QLatin1String("0") || text.isEmpty()) {
+                return false;
+            }
+            qWarning() << "config" << field.key << "expects bool, got non-boolean string"
+                       << text << "-ignored";
+            return QVariant();
         }
         if (value.canConvert<bool>()) {
             qWarning() << "config" << field.key << "expects bool, got" << value.typeName()
@@ -101,8 +120,6 @@ QVariant coerceToFieldType(const ConfigField &field, const QVariant &value)
     return QVariant();
 }
 
-}
-
 ConfigStore::ConfigStore(bool syncModel)
     : m_syncModel(syncModel)
 {
@@ -161,7 +178,7 @@ QVariant ConfigStore::value(const QString &key, const QVariant &fallback) const
             }
         }
         if (stored.isValid()) {
-            const QVariant coerced = coerceToFieldType(*field, stored);
+            const QVariant coerced = coerceConfigValue(*field, stored);
             if (coerced.isValid()) {
                 return coerced;
             }
@@ -181,7 +198,7 @@ void ConfigStore::setValue(const QString &key, const QVariant &value)
         qWarning() << "config key" << key << "is not declared in configFields() -write refused";
         return;
     }
-    const QVariant coerced = coerceToFieldType(*field, value);
+    const QVariant coerced = coerceConfigValue(*field, value);
     if (!coerced.isValid()) {
         return;
     }

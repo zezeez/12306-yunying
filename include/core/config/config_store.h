@@ -11,6 +11,12 @@
 
 namespace core {
 
+// 按 schema 声明的类型归一化磁盘值或调用方传入的值。无效 QVariant 表示
+// 无法安全转换：读取时回落默认值，写入时直接拒绝。
+// 从 ConfigStore 内部提出来是为了单测 QString 形式的 bool —— QSettings 在
+// ini/注册表里把 bool 存成 "true"/"false"，而 QVariant("false").toBool() 是 true。
+QVariant coerceConfigValue(const ConfigField &field, const QVariant &value);
+
 // 初始化例外：界面在构建控件时会给控件赋初值，这些信号不应反过来写配置。
 // 在这类代码块里构造 ConfigWriteGuard，期间把两条策略明确分开：
 //   落盘策略 = 抑制：任何 setValue/remove 都不写磁盘、不安排去抖提交。

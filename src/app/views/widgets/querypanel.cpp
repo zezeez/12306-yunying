@@ -9,6 +9,7 @@
 #include <QSignalBlocker>
 #include <QWidget>
 
+#include "app/presentation/station_usage_store.h"
 #include "app/views/widgets/completeredit.h"
 #include "core/config/config_keys.h"
 #include "core/config/config_store.h"
@@ -40,7 +41,8 @@ QueryPanel::QueryPanel(ConfigData *config, StationDirectory *directory, core::Lo
     : QObject(parent),
       m_config(config),
       m_directory(directory),
-      m_log(log)
+      m_log(log),
+      m_usageStore(std::make_unique<StationUsageStore>())
 {
     m_widget = new QWidget(parent);
     m_row = new QHBoxLayout;
@@ -92,19 +94,29 @@ void QueryPanel::appendWidget(QWidget *w)
     m_row->addWidget(w);
 }
 
-InputCompleter *QueryPanel::createCompleter(const StationDirectory &dir, QObject *parent)
+InputCompleter *QueryPanel::createCompleter(QObject *parent)
 {
-    InputCompleter *completer = new InputCompleter(parent);
-    completer->setStationData(dir);
+    InputCompleter *completer = new InputCompleter(m_completionIndex, parent);
     completer->setCaseSensitivity(Qt::CaseInsensitive);
     completer->popup()->setStyleSheet(QString::fromLatin1(kCompleterStyle));
+    connect(completer, &InputCompleter::stationActivated,
+            this, [this](const QByteArray &stationName) { recordStationUsage(stationName); });
     return completer;
+}
+
+void QueryPanel::recordStationUsage(const QByteArray &stationName)
+{
+    if (!m_usageStore || !m_completionIndex || stationName.isEmpty())
+        return;
+    m_usageStore->record(stationName);
+    m_completionIndex->applyUsage(m_usageStore->usage());
 }
 
 void QueryPanel::installCompleters(const StationDirectory &dir)
 {
-    m_fromLe->setCompleter(createCompleter(dir, m_fromLe));
-    m_toLe->setCompleter(createCompleter(dir, m_toLe));
+    m_completionIndex = StationCompletionIndex::build(dir, m_usageStore->usage());
+    m_fromLe->setCompleter(createCompleter(m_fromLe));
+    m_toLe->setCompleter(createCompleter(m_toLe));
 
     // 目录来得比配置晚：站名有、三字码还空着的，这里补齐。
     // 三字码是没有配置键的派生状态，走显式入口而不是直接写模型字段。

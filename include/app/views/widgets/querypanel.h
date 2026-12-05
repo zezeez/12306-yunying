@@ -1,15 +1,19 @@
 #ifndef APP_UI_WIDGET_QUERYPANEL_H
 #define APP_UI_WIDGET_QUERYPANEL_H
 
+#include <QByteArray>
 #include <QObject>
 #include <QString>
 #include <QDate>
+#include <memory>
 
+#include "app/presentation/station_completion_index.h"
 #include "core/domain/station_directory.h"
 
 class ConfigData;
 class CompleteEdit;
 class InputCompleter;
+class StationUsageStore;
 class QDateEdit;
 class QHBoxLayout;
 class QPushButton;
@@ -37,10 +41,12 @@ public:
     // 过渡期把"试听音乐""开始"这类不属于查询条件的按钮接到同一行。
     void appendWidget(QWidget *w);
 
-    // 三个站名补全器共用同一份数据与样式，调用方不必重复三遍。
-    static InputCompleter *createCompleter(const StationDirectory &dir, QObject *parent);
+    // 三个站名补全器共用同一份索引与样式，调用方不必重复三遍。
+    InputCompleter *createCompleter(QObject *parent);
     void installCompleters(const StationDirectory &dir);
     bool hasCompleter() const;
+    // 选中候选后记录使用次数，并刷新共享索引的权重。
+    void recordStationUsage(const QByteArray &stationName);
 
     void restoreFromConfig();
     // true 表示抓票流程进行中：查询条件与切换按钮一并禁用。
@@ -75,6 +81,11 @@ private:
 
     // 日志总线：提示统一从这里出去，面板不再自己声明 logMessage 信号。
     core::LogBus *m_log = nullptr;
+
+    // 一次构建、三处共享：补全器不再各自持有固定宽表。
+    // 非 const 是为了在使用次数变化时就地刷新权重，不重建 key 排序。
+    std::shared_ptr<StationCompletionIndex> m_completionIndex;
+    std::unique_ptr<StationUsageStore> m_usageStore;
 
     // 统一出口：日志总线可能没注入（例如不关心提示的测试），此时静默丢弃。
     void postLog(const QString &message) const;

@@ -525,7 +525,7 @@ void MainWindow::setStationNameCompleter(const StationDirectory &directory)
     // 解析与码表安装都在 net 层完成，这里只消费同一份值类型。
     m_stationDir = directory;
     m_query->installCompleters(m_stationDir);
-    selltimeDialog->setCompleter(app::QueryPanel::createCompleter(m_stationDir, selltimeDialog));
+    selltimeDialog->setCompleter(m_query->createCompleter(selltimeDialog));
 }
 
 bool MainWindow::hasStationNameCompleter()

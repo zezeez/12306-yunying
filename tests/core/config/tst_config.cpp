@@ -123,6 +123,10 @@ private slots:
     void everyFieldHasDefaultOrIsDynamic();
     void storeRoundTripsEachType();
     void nonNumericIntIsIgnored();
+    void storedBoolStringKeepsMeaning();
+    void boolStringAcceptsCommonSpelling();
+    void nonBooleanStringIsRejected();
+    void boolStringWriteIsCoercedBeforePersist();
     void unknownKeyReadReturnsFallback();
     void unknownKeyWriteIsRefused();
     void storedValueWinsOverDefault();
@@ -322,6 +326,74 @@ void ConfigTest::nonNumericIntIsIgnored()
     store.sync();
     QVERIFY(!store.contains(core::kGrabSettingFrozenSeconds));
     QCOMPARE(store.value(core::kGrabSettingFrozenSeconds).toInt(), 120);
+}
+
+void ConfigTest::storedBoolStringKeepsMeaning()
+{
+    // QSettings 把 bool 落成字符串，读回来是 QString；"false" 绝不能被
+    // QVariant::toBool() 当成 true（Qt 对任意非空串都返回 true）。
+    const core::ConfigField *field = core::findConfigField(
+        QString::fromLatin1(core::kCandidateSettingPrioCandidate));
+    QVERIFY(field != nullptr);
+
+    const QVariant fromDiskFalse = core::coerceConfigValue(
+        *field, QVariant(QStringLiteral("false")));
+    QVERIFY(fromDiskFalse.isValid());
+    QCOMPARE(fromDiskFalse.typeId(), QMetaType::Bool);
+    QCOMPARE(fromDiskFalse.toBool(), false);
+
+    const QVariant fromDiskTrue = core::coerceConfigValue(
+        *field, QVariant(QStringLiteral("true")));
+    QVERIFY(fromDiskTrue.isValid());
+    QCOMPARE(fromDiskTrue.toBool(), true);
+}
+
+void ConfigTest::boolStringAcceptsCommonSpelling()
+{
+    const core::ConfigField *field = core::findConfigField(
+        QString::fromLatin1(core::kLoginKeepPasswd));
+    QVERIFY(field != nullptr);
+
+    const QStringList truthy{QStringLiteral("1"), QStringLiteral("TRUE"),
+                             QStringLiteral(" True ")};
+    for (const QString &text : truthy) {
+        QCOMPARE(core::coerceConfigValue(*field, QVariant(text)).toBool(), true);
+    }
+    const QStringList falsy{QStringLiteral("0"), QStringLiteral("False"),
+                            QStringLiteral(" false "), QString()};
+    for (const QString &text : falsy) {
+        const QVariant coerced = core::coerceConfigValue(*field, QVariant(text));
+        QVERIFY(coerced.isValid());
+        QCOMPARE(coerced.toBool(), false);
+    }
+}
+
+void ConfigTest::nonBooleanStringIsRejected()
+{
+    const core::ConfigField *field = core::findConfigField(
+        QString::fromLatin1(core::kPaySettingActivePay));
+    QVERIFY(field != nullptr);
+
+    // 无法识别的串必须返回无效值：读取回落默认、写入直接拒绝，
+    // 不能像 QVariant::toBool() 那样静默变成 true。
+    const QStringList bad{QStringLiteral("yes"), QStringLiteral("on"),
+                          QStringLiteral("2"), QStringLiteral("abc")};
+    for (const QString &text : bad) {
+        QVERIFY(!core::coerceConfigValue(*field, QVariant(text)).isValid());
+    }
+}
+
+void ConfigTest::boolStringWriteIsCoercedBeforePersist()
+{
+    core::ConfigStore store;
+    store.setValue(core::kLoginKeepPasswd, QStringLiteral("false"));
+    store.sync();
+    QCOMPARE(store.value(core::kLoginKeepPasswd, true).toBool(), false);
+
+    // 非法串在写入口就被拒绝，磁盘上仍保留刚才的 false。
+    store.setValue(core::kLoginKeepPasswd, QStringLiteral("garbage"));
+    store.sync();
+    QCOMPARE(store.value(core::kLoginKeepPasswd, true).toBool(), false);
 }
 
 void ConfigTest::unknownKeyReadReturnsFallback()

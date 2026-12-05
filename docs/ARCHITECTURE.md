@@ -426,6 +426,10 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   藏住的）。默认值只写在 schema 里；只有「当天日期」这类随运行时刻变化的键例外，由调用方在
   读取时传 fallback。删除一个键时也要同时删三处（常量、schema、装载与写入点），
   否则会留下「有 schema 默认值、但从来没被读」的死键。
+  类型转换集中在可单测的 `core::coerceConfigValue()`：bool 必须显式解析 QSettings 落盘的
+  `"true"/"false"` 字符串。不能用 `QVariant::toBool()` 兜底——它对 `"false"` 也返回 true，
+  会把关闭的设置读成开启；无法识别的串返回无效值，读取回落默认、写入直接拒绝。
+  `scripts/check_config_coercion.py` 固定这条契约。
 - **界面默认值不得硬写。** 控件的初值一律取自 `ConfigData`（它由 `loadFromStore()` 装好），
   不要 `sbTime->setValue(24)` 这类构造时硬写——那会把用户上次保存的值覆盖掉。出发时间过滤
   就是反例修复：`setting/departure_start_hour`、`setting/departure_end_hour` 两个键负责持久化，
@@ -551,9 +555,18 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
 - `src/core/protocol/request_params.cpp` 的 `%1=%2&` 拼接没有统一做 percent-encoding；不少调用点
   自己先 `toPercentEncoding()` 了（`leftTicketStr` 等），统一编码会二次编码，所以暂时保持
   现状。用户名/消息里含 `&`、`+` 时仍可能构造出错误请求。
-- `InputCompleterData` 仍保留了值语义的 `operator=`，但它派生自 `QCompleter`，复制后模型与
-  内部状态并不等价；每个实例还会为车站补全构造 3 张 65536 项的数组。改成 `QSharedDataPointer`
-  或直接禁用拷贝需要重写 `StationCompleter` 的构造流程，暂缓。
+- ~~`InputCompleterData` 的值语义赋值与每实例 3 张 65536 项固定数组~~：已解决。
+  站名/全拼/简拼三份 key 在 `app::StationCompletionIndex`（`app/presentation`）里排序并共享，
+  前缀查询走 `lower_bound`，结果去重且限长；`InputCompleter` 禁用拷贝/移动，
+  使用 `UnfilteredPopupCompletion`，重算入口只有 `update()`。输入法预编辑经
+  `preeditString` 喂入，普通编辑经 `textEdited` 喂入；旧的按字节计数回退栈已删除。
+  候选项现在是一等结构 `StationCompletionCandidate{display, name, weight}`：排序第一关键字是
+  `weight`，由内置热门站表（`station_hot_weights.cpp`，分四档）与用户使用次数加成共同得出；
+  同权重时按简拼、全拼、站名来源顺序稳定排序，再按 key 保证确定性。`InputCompleter` 选中候选
+  后经 `stationActivated` 上报站名，`QueryPanel::recordStationUsage()` 写入
+  `StationUsageStore`（独立 QSettings 表，不进 `ConfigData` 绑定表）并调用 `applyUsage()`
+  就地刷新权重，不重建 key 排序。`scripts/check_completer.py` 守住这些不变量，
+  `tests/app/completer` 覆盖纯索引、权重与持久化逻辑。
 - `extern MainWindow *w` 已从 5 个对话框与 `sysutil` 中移除：选中摘要改成
   `selectedTipsChanged` / `seatSelectionChanged` 信号由主窗口连接，设置页日志走 `LogBus`，
   对时走 `timeSyncRequested`，系统时间工具改为注入 `core::LogBus *`。

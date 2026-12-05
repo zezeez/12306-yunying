@@ -76,6 +76,9 @@ SOURCES += \
     services/updaterollback.cpp \
     services/mailrequestregistry.cpp \
     views/widgets/completeredit.cpp \
+    presentation/station_completion_index.cpp \
+    presentation/station_hot_weights.cpp \
+    presentation/station_usage_store.cpp \
     ../../lib/smtp/src/smtp.cpp \
 
 HEADERS += \
@@ -130,6 +133,9 @@ HEADERS += \
     ../../include/app/views/dialogs/trainnodialog.h \
     ../../include/app/services/upgrademanager.h \
     ../../include/app/views/widgets/completeredit.h \
+    ../../include/app/presentation/station_completion_index.h \
+    ../../include/app/presentation/station_hot_weights.h \
+    ../../include/app/presentation/station_usage_store.h \
     ../../include/version.h \
     ../../lib/base64/include/base64.h \
     ../../lib/ntp/include/ntp.h \

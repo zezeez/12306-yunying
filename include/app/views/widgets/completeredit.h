@@ -1,97 +1,45 @@
 #ifndef COMPLETEREDIT_H
 #define COMPLETEREDIT_H
 
-#include <QLineEdit>
-#include <QStringList>
-#include <QStringListModel>
-#include <QString>
+#include <QByteArray>
 #include <QCompleter>
-#include <QStack>
-#include <QPixmap>
+#include <QLineEdit>
+#include <QString>
+#include <QStringListModel>
+#include <memory>
 
-#define MAX_ALPHA_NUM 26
+class QInputMethodEvent;
+class QKeyEvent;
+class StationCompletionIndex;
 
-class stationData: public QSharedData
-{
-public:
-    stationData()
-    {
-
-    }
-    ~stationData()
-    {
-
-    }
-    void addData(const QPair<QByteArray, QString> &data)
-    {
-        d.push_back(data);
-    }
-    QVector<QPair<QByteArray, QString>> data() const
-    {
-        return d;
-    }
-
-private:
-    QVector<QPair<QByteArray, QString>> d;
-};
-
-class InputCompleterData
-{
-public:
-    InputCompleterData();
-    InputCompleterData(const InputCompleterData &othre);
-    InputCompleterData &operator=(const InputCompleterData &other) = default;
-    ~InputCompleterData();
-    void addStationName(const QByteArray &staName, const QByteArray &staFullPinYin);
-    void addStationFullPinYin(const QByteArray &staName,
-                              const QByteArray &staFullPinYin);
-    void addStationSimplePinYin(const QByteArray &staName,
-                                const QByteArray &staSimplePinYin,
-                                const QByteArray &staFullPinYin);
-
-    // 一级索引，长度256
-    QVector<int> stationNameIndexLevel1;
-    // 二级索引，长度256
-    QVector<int> stationNameIndexLevel2;
-    // 数据
-    QVector<QSharedDataPointer<stationData>> stationNameData;
-    QVector<int> stationFullPinYinIndexLevel1;
-    QVector<int> stationFullPinYinIndexLevel2;
-    QVector<QSharedDataPointer<stationData>> stationFullPinYinData;
-    QVector<int> stationSimplePinYinIndexLevel1;
-    QVector<int> stationSimplePinYinIndexLevel2;
-    QVector<QSharedDataPointer<stationData>> stationSimplePinYinData;
-};
-
-struct StationDirectory;
-
+// 站名输入补全器。
+//
+// 候选查询只走 StationCompletionIndex：输入变化由 CompleteEdit 适配后调用 update()，
+// update() 是唯一的重算入口；不再保留按字节计数的回退栈。
 class InputCompleter : public QCompleter
 {
     Q_OBJECT
 
 public:
-    InputCompleter(QObject *parent = nullptr);
-    InputCompleter &operator=(const InputCompleter &other);
-    ~InputCompleter();
+    explicit InputCompleter(std::shared_ptr<const StationCompletionIndex> index,
+                            QObject *parent = nullptr);
+    ~InputCompleter() override;
 
-    void metaFilter(const QByteArray &word,
-                                    QVector<QPair<QByteArray, QString>> &meta,
-                                    QStringList &result);
+    Q_DISABLE_COPY_MOVE(InputCompleter)
 
     void update(const QByteArray &word);
-    void setStationData(const StationDirectory &dir);
+    QString word() const { return QString::fromUtf8(m_word); }
 
-    inline QString word()
-    {
-        return m_word;
-    }
+    // 用户选中候选项时把站名交出去，由持有者记录使用次数。
+    void noteActivated(const QString &completion);
+
+signals:
+    void stationActivated(const QByteArray &stationName);
 
 private:
-    InputCompleterData d;
-    QStack<QVector<QPair<QByteArray, QString>>> keyWordStack;
+    std::shared_ptr<const StationCompletionIndex> m_index;
     QStringListModel m_model;
     QByteArray m_word;
-    bool isAppend;
 };
 
 class CompleteEdit : public QLineEdit
@@ -99,22 +47,22 @@ class CompleteEdit : public QLineEdit
     Q_OBJECT
 
 public:
-    CompleteEdit(QWidget *parent = nullptr);
-    ~CompleteEdit();
+    explicit CompleteEdit(QWidget *parent = nullptr);
+    ~CompleteEdit() override;
 
-    void setCompleter(InputCompleter *c);
-    InputCompleter *completer() const;
-    void aa(const QString &);
+    void setCompleter(InputCompleter *completer);
+    InputCompleter *completer() const { return c; }
 
 protected:
-    void keyPressEvent(QKeyEvent *e) override;
-    void inputMethodEvent(QInputMethodEvent *) override;
+    void keyPressEvent(QKeyEvent *event) override;
+    void inputMethodEvent(QInputMethodEvent *event) override;
 
 private slots:
+    void onTextEdited(const QString &text);
     void insertCompletion(const QString &completion);
 
 private:
-    InputCompleter *c;
+    InputCompleter *c = nullptr;
 };
 
 #endif // COMPLETEREDIT_H
