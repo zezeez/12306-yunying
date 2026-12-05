@@ -85,12 +85,17 @@ QNetworkRequest NetworkAdapter::applyCookieScope(const QNetworkRequest &request,
     if (cookies == net::http::CookieScope::Full) {
         return request;
     }
-    // 仅"不拼手动 Cookie 头"还不够：QNAM 默认 CookieLoadControlAttribute=Automatic，
-    // 会照常从共享 CookieJar 取 Cookie 补到请求上。Session/None 都必须显式切到
-    // Manual——Session 靠上面手动拼的白名单放行 JSESSIONID，None 则一条都不带。
-    // CookieJar 本身仍是一套，Set-Cookie 照常接收，会话状态不按传输方法分裂。
+    // Cookie 隔离必须双向封死，单向只挡住"出"仍会被回包污染：
+    //   CookieLoadControlAttribute=Automatic 让 QNAM 从共享 Jar 补 Cookie，
+    //     Session 靠上面手动拼的白名单放行 JSESSIONID，None 一条都不带；
+    //   CookieSaveControlAttribute=Automatic 让回包 Set-Cookie 写回共享 Jar，
+    //     匿名查询换发的 JSESSIONID 会覆盖登录态值，下单就带上错误会话。
+    // 两者都切 Manual 才等价旧版 nam2 独立 Jar 的隔离语义；匿名会话的新值
+    // 由 finish() 从回包读出、只刷新快照，不进 Jar。
     QNetworkRequest adjusted = request;
     adjusted.setAttribute(QNetworkRequest::CookieLoadControlAttribute,
+                          QNetworkRequest::Manual);
+    adjusted.setAttribute(QNetworkRequest::CookieSaveControlAttribute,
                           QNetworkRequest::Manual);
     return adjusted;
 }
@@ -99,14 +104,14 @@ QNetworkReply *NetworkAdapter::get(const QNetworkRequest &request,
                                    const ReplyHandler &handler,
                                    net::http::CookieScope cookies)
 {
-    return track(manager->get(applyCookieScope(request, cookies)), handler);
+    return track(manager->get(applyCookieScope(request, cookies)), handler, cookies);
 }
 
 QNetworkReply *NetworkAdapter::post(const QNetworkRequest &request,
                                     const QByteArray &body, const ReplyHandler &handler,
                                     net::http::CookieScope cookies)
 {
-    return track(manager->post(applyCookieScope(request, cookies), body), handler);
+    return track(manager->post(applyCookieScope(request, cookies), body), handler, cookies);
 }
 
 void NetworkAdapter::clearConnectionCache()
@@ -133,21 +138,50 @@ void NetworkAdapter::clearAnonymousSession()
     }
 }
 
-QNetworkReply *NetworkAdapter::track(QNetworkReply *reply, const ReplyHandler &handler)
+QNetworkReply *NetworkAdapter::track(QNetworkReply *reply, const ReplyHandler &handler,
+                                     net::http::CookieScope cookies)
 {
     Q_ASSERT_X(handler, "NetworkAdapter::track", "A reply handler is required");
     handlers.insert(reply, handler);
+    replyScopes.insert(reply, cookies);
     return reply;
+}
+
+void NetworkAdapter::refreshAnonymousSession(QNetworkReply *reply) const
+{
+    // Save=Manual 只阻止 QNAM 把 Set-Cookie 写进 Jar，响应头本身仍可读。
+    // 匿名查询回包换发的 JSESSIONID 只更新内存快照，绝不回写共享 Jar——
+    // 这正是旧版 cookieJar2 收下匿名会话、主 Jar 保留登录态的隔离效果。
+    for (const auto &pair : reply->rawHeaderPairs()) {
+        if (pair.first.compare("Set-Cookie", Qt::CaseInsensitive) != 0) {
+            continue;
+        }
+        const QList<QNetworkCookie> parsed = QNetworkCookie::parseCookies(pair.second);
+        for (const QNetworkCookie &cookie : parsed) {
+            if (isSessionCookie(cookie) && !cookie.value().isEmpty()) {
+                if (auto *jar = qobject_cast<CookieAPI *>(manager->cookieJar())) {
+                    jar->setAnonymousSessionId(cookie.value());
+                }
+                return;
+            }
+        }
+    }
 }
 
 void NetworkAdapter::finish(QNetworkReply *reply)
 {
     const ReplyHandler handler = handlers.value(reply);
     handlers.remove(reply);
+    const net::http::CookieScope cookies = replyScopes.take(reply);
     if (m_shuttingDown) {
         // 关停中：只清理，不回调协议对象（它们可能已经被销毁）。
         reply->deleteLater();
         return;
+    }
+    // 在业务 handler 之前刷新：同一批回包里后续查询能立刻用上新快照；
+    // Full 不刷新（登录换发的新值仍在 Jar 里，由 captureAnonymousSession 管理）。
+    if (cookies == net::http::CookieScope::Session) {
+        refreshAnonymousSession(reply);
     }
     if (handler) {
         handler(reply);
@@ -167,4 +201,5 @@ void NetworkAdapter::abortAllReplies()
         reply->deleteLater();
     }
     handlers.clear();
+    replyScopes.clear();
 }

@@ -54,6 +54,10 @@ public:
     //   clearAnonymousSession(): 登录态失效时清空，下一轮匿名初始化后重新捕获。
     bool captureAnonymousSession();
     QByteArray anonymousSessionId() const { return m_anonymousSessionId; }
+    // 匿名查询（Session 作用域）回包若换发了 JSESSIONID，用新值刷新快照：
+    // 只写内存快照，不进 Jar、不落盘——等价于旧版 nam2 独立 Jar 里回包
+    // Set-Cookie 自动更新匿名会话，而登录态 Jar 完全不受影响。
+    void setAnonymousSessionId(const QByteArray &id) { m_anonymousSessionId = id; }
     void clearAnonymousSession() { m_anonymousSessionId.clear(); }
 
 private:

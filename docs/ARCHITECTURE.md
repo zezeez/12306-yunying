@@ -595,9 +595,13 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   - 现在用请求级 `net::http::CookieScope{Full,Session,None}` 取代 `bool anonymous`，
     不再恢复第二个 QNAM：`Full` 带 Jar 里全部 Cookie（普通请求与默认查询）；
     `Session` 只带匿名会话的 `JSESSIONID`，过滤 `tk`/`uamtk` 等登录态；`None` 一条不带
-    （公网 IP、升级包、支付网关探测）。`Session`/`None` 都显式切
-    `CookieLoadControlAttribute=Manual` 关掉 QNAM 自动补 Cookie，Session 再由
-    `setHeaders()` 手动拼 Cookie 头——`Manual` 只拦截自动补，不影响显式 Cookie 头。
+    （公网 IP、升级包、支付网关探测）。`Session`/`None` 的 Cookie 隔离必须**双向封死**：
+    `CookieLoadControlAttribute=Manual` 关掉 QNAM 自动补 Cookie，`CookieSaveControlAttribute=Manual`
+    阻止回包 `Set-Cookie` 写回共享 Jar。只封"出"不封"进"时，匿名查询回包换发的
+    `JSESSIONID` 会覆盖登录态值，下单就带上错误会话——这正是旧版 `nam2` 独立 Jar
+    天然避免、合并 Jar 后必须显式补上的一环。两个属性都只作用于各自的请求，
+    `Full` 保持默认 `Automatic` 正常读写 Jar；Session 再由 `setHeaders()` 手动拼
+    Cookie 头——`Manual` 只拦截 QNAM 自动行为，不影响显式 Cookie 头。
   - **两种模式的 `JSESSIONID` 必须是两个不同的值**：12306 登录成功后会换发
     `JSESSIONID`（session fixation 防护），Jar 合并后新值直接覆盖匿名值，若 Session
     仍从 `cookiesForUrl()` 取，拿到的就是登录态会话，服务器照样能关联登录身份——
@@ -611,6 +615,10 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
     - `setHeaders()` 的 Session 分支优先用快照值手动拼 `JSESSIONID=`；快照为空时
       退化为 Jar 里的值，避免丢 `JSESSIONID` 触发 error.html。Full 始终用 Jar 里的值。
     这样 manager 与 CookieJar 仍只有一套，隔离下沉到请求级 + 一份内存快照。
+    - 匿名查询回包若换发 `JSESSIONID`，`NetworkAdapter::finish()` 只对 Session
+      scope 从响应头读出新值，经 `setAnonymousSessionId()` 刷新内存快照；它不进
+      Jar、不落盘，等价于旧版 `cookieJar2` 收下匿名会话、主 Jar 保留登录态的效果。
+      `Full` 与 `None` 回包都不触发刷新，避免登录换发值或探测回包污染匿名快照。
   - 用户设置 `query_ticket/anonymous_query`（默认 false）经 `queryCookieScope()` 映射：
     true → `Session`（匿名查询，登录后不带登录信息）、false → `Full`。绝不映射到
     `None`——丢掉 `JSESSIONID` 会直接回到 error.html。一般设置页提供「匿名余票查询」
@@ -620,8 +628,10 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
     下发，登录后同样要带。`tests/net` 的 `queryRequestCarriesSessionCookie()` 与
     `sessionScopeFiltersLoginCookies()` 用真实 QNAM + 本地 server 卡住三态行为，后者
     刻意让匿名值 `ANON1` 与登录换发值 `LOGIN9` 不同，断言 Session 带前者、Full 带后者；
-    `scripts/check_query_cookie.py` 防止 scope 映射回退、匿名快照被绕过、匿名工厂被误改
-    或设置链路断裂。
+    `sessionReplyDoesNotPolluteLoginJar()` 再让匿名回包换发 `ANON2`，断言 Jar 里的
+    `LOGIN9 + tk` 未被污染、快照刷新为 `ANON2`——这条卡住 Save=Manual 与快照刷新闭环。
+    `scripts/check_query_cookie.py` 防止 scope 映射回退、任一方 Manual 被删、匿名快照
+    被绕过、匿名工厂被误改或设置链路断裂。
 - `extern MainWindow *w` 已从 5 个对话框与 `sysutil` 中移除：选中摘要改成
   `selectedTipsChanged` / `seatSelectionChanged` 信号由主窗口连接，设置页日志走 `LogBus`，
   对时走 `timeSyncRequested`，系统时间工具改为注入 `core::LogBus *`。

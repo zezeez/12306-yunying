@@ -45,15 +45,21 @@ public:
     void abortAllReplies();
 
 private:
-    // Session/None 时显式关闭 QNAM 从 CookieJar 自动补 Cookie（见 get/post）。
+    // Session/None 时显式关闭 QNAM 从 CookieJar 自动补 Cookie、以及把回包
+    // Set-Cookie 写回 Jar（见 get/post）。两个方向都要封死，才能真正隔离。
     QNetworkRequest applyCookieScope(const QNetworkRequest &request,
                                      net::http::CookieScope cookies) const;
-    QNetworkReply *track(QNetworkReply *reply, const ReplyHandler &handler);
+    QNetworkReply *track(QNetworkReply *reply, const ReplyHandler &handler,
+                         net::http::CookieScope cookies);
     void finish(QNetworkReply *reply);
+    // Session 回包若换发 JSESSIONID，用它刷新匿名快照；不经过 CookieJar，
+    // 因此不会污染登录态的 JSESSIONID（见 finish）。
+    void refreshAnonymousSession(QNetworkReply *reply) const;
 
     QNetworkAccessManager *manager;
     bool m_shuttingDown = false;
     QMap<QNetworkReply *, ReplyHandler> handlers;
+    QMap<QNetworkReply *, net::http::CookieScope> replyScopes;
 };
 
 #endif // NET_NETWORKADAPTER_H

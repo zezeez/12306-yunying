@@ -19,8 +19,12 @@
   * query() 工厂只能产出 Full/Session（配置映射 queryCookieScope），绝不能是 None；
   * queryCookieScope(true) → Session，false → Full；
   * anonymousGet/anonymousPost 必须保持 None；
-  * NetworkAdapter 对 Session/None 关掉 QNAM 自动补 Cookie；Session 手动拼
-    CookieAPI 的匿名 JSESSIONID 快照（独立于 Jar、不落盘），Full 用 Jar 里的值；
+  * NetworkAdapter 对 Session/None 双向封死 Cookie：Load=Manual 关掉 QNAM 自动
+    补 Cookie，Save=Manual 阻止回包 Set-Cookie 写回共享 Jar（否则匿名换发的
+    JSESSIONID 会覆盖登录态值，下单就带上错误会话）；Session 手动拼 CookieAPI
+    的匿名 JSESSIONID 快照（独立于 Jar、不落盘），Full 用 Jar 里的值；
+  * Session 回包换发的 JSESSIONID 只刷新内存快照、不进 Jar——等价于旧版 nam2
+    独立 Jar 的隔离，是"不用双 nam"最关键的一处闭环；
   * CookieAPI 在匿名阶段（initLoginCookieReply）捕获，Jar 已有 tk/uamtk 时拒绝，
     登录态失效（loginStateLost）时清空；
   * 匿名快照为空时 Session 退化为 Jar 里的 JSESSIONID，避免丢它触发 error.html；
@@ -134,8 +138,22 @@ def check_texts(texts: dict[str, str]) -> list[str]:
         violations.append("networkadapter.cpp: Session 白名单必须识别 JSESSIONID")
     if not re.search(r"CookieLoadControlAttribute\s*,\s*QNetworkRequest::Manual", adapter):
         violations.append("networkadapter.cpp: Session/None 必须关掉 QNAM 自动补 Cookie")
+    if not re.search(r"CookieSaveControlAttribute\s*,\s*QNetworkRequest::Manual", adapter):
+        violations.append(
+            "networkadapter.cpp: Session/None 必须关掉回包 Set-Cookie 写入 Jar，"
+            "否则匿名回包会覆盖登录态 JSESSIONID"
+        )
     if not re.search(r"CookieScope::Full\s*\)\s*\{\s*return\s+request", adapter):
         violations.append("networkadapter.cpp: Full 作用域不得切 Manual")
+    if not re.search(r"refreshAnonymousSession\s*\(\s*QNetworkReply", adapter):
+        violations.append("networkadapter.cpp: 缺少 Session 回包刷新匿名快照的实现")
+    if not re.search(r'rawHeaderPairs\s*\(\s*\)', adapter) or '"Set-Cookie"' not in adapter:
+        violations.append("networkadapter.cpp: 必须从回包 Set-Cookie 读取换发的 JSESSIONID")
+    if not re.search(r"CookieScope::Session\)\s*\{\s*refreshAnonymousSession", adapter):
+        violations.append(
+            "networkadapter.cpp: finish() 必须只对 Session 回包刷新快照，"
+            "否则匿名探测会污染登录态"
+        )
     # 匿名 JSESSIONID 快照：Session 必须优先用它，不能只用 Jar 里登录态的值。
     if not re.search(r"CookieScope::Session\s*\)\s*\{", adapter):
         violations.append("networkadapter.cpp: setHeaders 缺少 Session 分支")
@@ -151,6 +169,11 @@ def check_texts(texts: dict[str, str]) -> list[str]:
     for method in ("captureAnonymousSession", "anonymousSessionId", "clearAnonymousSession"):
         if method not in cookieapi_h:
             violations.append(f"cookieapi.h: 缺少 {method}() 匿名会话接口")
+    if not re.search(r"setAnonymousSessionId\s*\(\s*const\s+QByteArray", cookieapi_h):
+        violations.append(
+            "cookieapi.h: 缺少 setAnonymousSessionId()——Session 回包换发的 JSESSIONID "
+            "需要一个只写内存快照、不进 Jar 的入口"
+        )
     cookieapi = strip_comments(texts.get("cookieapi", ""))
     capture_body = re.search(
         r"CookieAPI::captureAnonymousSession\s*\([^)]*\)\s*\{(?P<body>.*?)\n\}",
@@ -201,7 +224,7 @@ def check_texts(texts: dict[str, str]) -> list[str]:
 
     net_test = strip_comments(texts.get("net_test", ""))
     for case in ("queryRequestCarriesSessionCookie", "sessionScopeFiltersLoginCookies",
-                 "anonymousRequestOmitsCookie"):
+                 "sessionReplyDoesNotPolluteLoginJar", "anonymousRequestOmitsCookie"):
         if case not in net_test:
             violations.append(f"tst_net.cpp: 缺少 {case} 用例")
     if "JSESSIONID=ABC123" not in net_test or "tk=LOGINTOKEN" not in net_test:
@@ -209,8 +232,14 @@ def check_texts(texts: dict[str, str]) -> list[str]:
     # Full/Session 必须用两个不同的 JSESSIONID 值，否则"匿名查询"名不副实。
     if "JSESSIONID=ANON1" not in net_test or "JSESSIONID=LOGIN9" not in net_test:
         violations.append("tst_net.cpp: 缺少匿名/登录两个不同的 JSESSIONID 样本")
+    if "JSESSIONID=ANON2" not in net_test:
+        violations.append("tst_net.cpp: 缺少匿名回包换发 JSESSIONID 的样本")
     if "captureAnonymousSession()" not in net_test:
         violations.append("tst_net.cpp: 未验证匿名 JSESSIONID 捕获契约")
+    if "ANON2" not in net_test or "不得污染登录态 Jar" not in net_test:
+        violations.append(
+            "tst_net.cpp: 未验证匿名回包不污染登录态 Jar（Save=Manual 契约）"
+        )
 
     classifier = strip_comments(texts.get("classifier", ""))
     if "12306响应异常" not in classifier:
@@ -264,10 +293,31 @@ def fixture() -> dict[str, str]:
                     return;
                 }
             }
+            void NetworkAdapter::refreshAnonymousSession(QNetworkReply *reply) const {
+                for (const auto &pair : reply->rawHeaderPairs()) {
+                    if (pair.first.compare("Set-Cookie", Qt::CaseInsensitive) != 0) { continue; }
+                    const QList<QNetworkCookie> parsed = QNetworkCookie::parseCookies(pair.second);
+                    for (const QNetworkCookie &cookie : parsed) {
+                        if (isSessionCookie(cookie) && !cookie.value().isEmpty()) {
+                            if (auto *jar = qobject_cast<CookieAPI *>(manager->cookieJar())) {
+                                jar->setAnonymousSessionId(cookie.value());
+                            }
+                            return;
+                        }
+                    }
+                }
+            }
             QNetworkRequest NetworkAdapter::applyCookieScope(const QNetworkRequest &request, CookieScope cookies) {
                 if (cookies == net::http::CookieScope::Full) { return request; }
                 adjusted.setAttribute(QNetworkRequest::CookieLoadControlAttribute, QNetworkRequest::Manual);
+                adjusted.setAttribute(QNetworkRequest::CookieSaveControlAttribute, QNetworkRequest::Manual);
                 return adjusted;
+            }
+            void NetworkAdapter::finish(QNetworkReply *reply) {
+                const net::http::CookieScope cookies = replyScopes.take(reply);
+                if (cookies == net::http::CookieScope::Session) {
+                    refreshAnonymousSession(reply);
+                }
             }
         """,
         "adapter_h": """
@@ -278,6 +328,7 @@ def fixture() -> dict[str, str]:
         "cookieapi_h": """
             bool captureAnonymousSession();
             QByteArray anonymousSessionId() const;
+            void setAnonymousSessionId(const QByteArray &id) { m_anonymousSessionId = id; }
             void clearAnonymousSession();
         """,
         "cookieapi": """
@@ -319,6 +370,11 @@ bool CookieAPI::captureAnonymousSession() {
                 server.enqueue({200, "tk=LOGINTOKEN; Path=/; HttpOnly"});
                 server.enqueue({200, "JSESSIONID=LOGIN9; Path=/; HttpOnly"});
             }
+            void sessionReplyDoesNotPolluteLoginJar() {
+                server.enqueue({200, "JSESSIONID=ANON2; Path=/; HttpOnly"});
+                QVERIFY2(fullCookie.contains("JSESSIONID=LOGIN9"),
+                         "匿名回包不得污染登录态 Jar");
+            }
             void anonymousRequestOmitsCookie() {}
         """,
         "classifier": """
@@ -352,8 +408,16 @@ def selftest() -> bool:
         ("匿名工厂丢失匿名", "request",
          "r.cookies = CookieScope::None;\n                return r;\n            }\n            static HttpRequest anonymousPost",
          "return r;\n            }\n            static HttpRequest anonymousPost"),
-        ("adapter 丢掉 Manual", "adapter",
-         ", QNetworkRequest::Manual", ""),
+        ("adapter 丢掉 Load=Manual", "adapter",
+         "adjusted.setAttribute(QNetworkRequest::CookieLoadControlAttribute, QNetworkRequest::Manual);\n", ""),
+        ("adapter 丢掉 Save=Manual", "adapter",
+         "adjusted.setAttribute(QNetworkRequest::CookieSaveControlAttribute, QNetworkRequest::Manual);\n", ""),
+        ("回包刷新快照被删", "adapter",
+         "refreshAnonymousSession(reply);", "ignoreReply(reply);"),
+        ("快照刷新入口被删", "cookieapi_h",
+         "void setAnonymousSessionId(const QByteArray &id)", "void setStub(const QByteArray &id)"),
+        ("防污染测试被删", "net_test",
+         "void sessionReplyDoesNotPolluteLoginJar()", "void obsoleteCase()"),
         ("配置绑定丢失", "bindings",
          "CFG_BOOL(kQueryTicketAnonymousQuery, userConfig.anonymousQuery)",
          "CFG_BOOL(kUnrelated, unrelated)"),

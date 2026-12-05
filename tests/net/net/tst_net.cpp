@@ -81,6 +81,7 @@ private slots:
     void anonymousRequestOmitsCookie();
     void queryRequestCarriesSessionCookie();
     void sessionScopeFiltersLoginCookies();
+    void sessionReplyDoesNotPolluteLoginJar();
     void rttMapClearedWithoutCheckResult();
     void refererDoesNotMutateSharedState();
 
@@ -887,6 +888,86 @@ void TestNet::sessionScopeFiltersLoginCookies()
     QVERIFY2(sessionCookie.contains("JSESSIONID=ANON1") &&
                  fullCookie.contains("JSESSIONID=LOGIN9"),
              "Full 与 Session 的 JSESSIONID 必须是两个不同的值");
+}
+
+// 匿名查询的回包 Set-Cookie 绝不能污染登录态 Jar：Save=Manual 拦住 QNAM 自动
+// 回写，匿名换发的 JSESSIONID 只刷新内存快照。这是"不用双 nam"最关键的一处——
+// 只封住"出"（Load=Manual）而放任"进"，登录态 JSESSIONID 会被匿名回包覆盖。
+void TestNet::sessionReplyDoesNotPolluteLoginJar()
+{
+    // 上一个用例落盘的 tk/uamtk 会让本用例一起步就是登录态，匿名捕获被拒。
+    // 与 sessionScopeFiltersLoginCookies 一样，先清掉隔离缓存里的 cookies。
+    const QString cacheCookies = QStandardPaths::writableLocation(
+                                     QStandardPaths::CacheLocation) + QStringLiteral("/cookies");
+    if (QFile::exists(cacheCookies)) {
+        QVERIFY(QFile::remove(cacheCookies));
+    }
+
+    RedirectHttpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+
+    const QByteArray json = QByteArray("{\"status\":true}");
+    // ① 匿名阶段：下发 ANON1；② 登录换发 LOGIN9；③ 登录态 tk。
+    server.enqueue({200, QByteArray("OK"), QByteArray(), json,
+                    QByteArray("JSESSIONID=ANON1; Path=/; HttpOnly")});
+    server.enqueue({200, QByteArray("OK"), QByteArray(), json,
+                    QByteArray("JSESSIONID=LOGIN9; Path=/; HttpOnly")});
+    server.enqueue({200, QByteArray("OK"), QByteArray(), json,
+                    QByteArray("tk=LOGINTOKEN; Path=/; HttpOnly")});
+    // ④ Session 查询回包换发 ANON2（模拟 12306 轮换匿名会话）——绝不能进 Jar。
+    server.enqueue({200, QByteArray("OK"), QByteArray(), json,
+                    QByteArray("JSESSIONID=ANON2; Path=/; HttpOnly")});
+    // ⑤ 随后的 Full 查询：Jar 里仍应是 LOGIN9 + tk，未被 ANON2 污染。
+    server.enqueue({200, QByteArray("OK"), QByteArray(), json});
+    // ⑥ 再一发 Session 查询：快照已刷新为 ANON2。
+    server.enqueue({200, QByteArray("OK"), QByteArray(), json});
+
+    core::LogBus log;
+    NetMetrics metrics;
+    HttpTransport http(metrics, log);
+    const QUrl url(QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
+    int calls = 0;
+    bool captured = false;
+    for (int i = 0; i < 3; ++i) {
+        http.send(HttpRequest::get(url), [&](QNetworkReply *) {
+            ++calls;
+            if (calls == 1) {
+                captured = http.captureAnonymousSession();
+            }
+        });
+        QVERIFY(waitFor([&]() { return calls >= i + 1; }));
+    }
+    QVERIFY2(captured, "匿名阶段应成功捕获 JSESSIONID");
+    QCOMPARE(http.anonymousSessionId(), QByteArray("ANON1"));
+
+    http.send(HttpRequest::query(url, {}, queryCookieScope(true)),
+              [&](QNetworkReply *) { ++calls; });
+    QVERIFY(waitFor([&]() { return calls >= 4; }));
+    // finish() 在业务 handler 之前刷新快照，此刻应已变为 ANON2。
+    QCOMPARE(http.anonymousSessionId(), QByteArray("ANON2"));
+
+    http.send(HttpRequest::query(url, {}, queryCookieScope(false)),
+              [&](QNetworkReply *) { ++calls; });
+    QVERIFY(waitFor([&]() { return calls >= 5; }));
+    http.send(HttpRequest::query(url, {}, queryCookieScope(true)),
+              [&](QNetworkReply *) { ++calls; });
+    QVERIFY(waitFor([&]() { return calls >= 6; }));
+
+    QCOMPARE(server.requests().size(), 6);
+    const QByteArray firstSession = server.requests().at(3).cookie;
+    QVERIFY2(firstSession.contains("JSESSIONID=ANON1"),
+             "Session 查询应带刷新前的匿名快照 ANON1");
+    const QByteArray fullCookie = server.requests().at(4).cookie;
+    QVERIFY2(fullCookie.contains("JSESSIONID=LOGIN9") &&
+                 fullCookie.contains("tk=LOGINTOKEN"),
+             "匿名回包不得污染登录态 Jar：Full 查询仍须带 LOGIN9 + tk");
+    QVERIFY2(!fullCookie.contains("ANON2"),
+             "匿名查询回包换发的 JSESSIONID 绝不能写进登录态 Jar");
+    const QByteArray nextSession = server.requests().at(5).cookie;
+    QVERIFY2(nextSession.contains("JSESSIONID=ANON2"),
+             "快照应由匿名回包刷新为 ANON2");
+    QVERIFY2(!nextSession.contains("LOGIN9") && !nextSession.contains("tk="),
+             "刷新后的 Session 查询仍不得携带登录态");
 }
 
 // 绕过 replyIsOk/checkResult 的 handler（如 payclient 的公网 IP 回调）不该让
