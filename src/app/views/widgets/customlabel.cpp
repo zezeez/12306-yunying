@@ -155,13 +155,17 @@ MultiAreaLabel::MultiAreaLabel(QWidget *parent, int areaCount, int areaWidth, in
     count = areaCount;
     width = areaWidth;
     height = areaHeight;
+    areaSel = 0;
+    // 布局堆分配并由本 widget 经 setLayout 掌握所有权：addWidget 会把
+    // CheckedLabel reparent 到本 widget，两者都由 Qt 父树统一回收。
+    gridlayout = new QGridLayout(this);
     areaList.resize(areaCount);
     int row = 0, col = 0;
     for (int i = 0; i < areaCount; i++) {
-        areaList[i] = new CheckedLabel;
+        areaList[i] = new CheckedLabel(this);
         areaList[i]->setChecked(false);
         connect(areaList[i], &CheckedLabel::clicked, this, &MultiAreaLabel::areaClicked);
-        gridlayout.addWidget(areaList[i], row, col);
+        gridlayout->addWidget(areaList[i], row, col);
         col++;
         if (col >= 4) {
             row++;
@@ -169,14 +173,13 @@ MultiAreaLabel::MultiAreaLabel(QWidget *parent, int areaCount, int areaWidth, in
         }
     }
     areaList[0]->setChecked(true);
-    areaSel = 0;
+    setLayout(gridlayout);
 }
 
 MultiAreaLabel::~MultiAreaLabel()
 {
-    for (int i = 0; i < count; i++) {
-        delete areaList[i];
-    }
+    // 不再手动 delete areaList：CheckedLabel 已挂到本 widget 父树，
+    // 手动 delete 会与 QObject 父树析构构成 double free。
 }
 
 void MultiAreaLabel::setAreaCount(int c)
@@ -229,6 +232,9 @@ void MultiAreaLabel::setAreasPixmap(const QStringList &files)
 
 void MultiAreaLabel::show()
 {
+    // 本 widget 现在是布局里的实际项：既要显示自己，也要显示旗下格子，
+    // 否则隐藏时布局里会留下空白占位。
+    QWidget::show();
     for (int i = 0; i < count; i++) {
         areaList[i]->show();
     }
@@ -236,6 +242,7 @@ void MultiAreaLabel::show()
 
 void MultiAreaLabel::hide()
 {
+    QWidget::hide();
     for (int i = 0; i < count; i++) {
         areaList[i]->hide();
     }
@@ -256,7 +263,7 @@ void MultiAreaLabel::areaClicked()
 
 QGridLayout *MultiAreaLabel::layout()
 {
-    return &gridlayout;
+    return gridlayout;
 }
 
 void MultiAreaLabel::setAreaSelected(int area)

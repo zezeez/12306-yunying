@@ -149,15 +149,15 @@ void NetworkStack::wireDomainCollaboration()
             },
             Qt::QueuedConnection);
 
-    // 登录态失效 → 若有流程在跑就先按失败收尾，然后回登录流程。
-    // 停抓票由 app 层监听 loginStateLost 自行做幂等停止，网络层不再指挥界面。
+    // 登录态失效 → 若有流程在跑就先按失败收尾。
+    // 停抓票由 app 层监听 loginStateLost 自行做幂等停止；conf 重探由
+    // LoginClient 自己按状态机决定是否进行，网络层不再重复驱动登录流程。
     connect(m_login.get(), &ILoginService::loginStateLost, this, [this]() {
         if (m_orderFlow && m_orderFlow->isBusy()) {
             if (m_orderFlow->orderState() != core::orderflow::OrderFlowIdle) {
                 m_orderFlow->handleError();
             }
         }
-        m_login->getLoginConf();
     });
 }
 

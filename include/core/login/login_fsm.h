@@ -112,6 +112,11 @@ LoginVerdict judgeLogoutReply(bool replyOk);
 
 LoginFlowEvent eventOf(LoginVerdict verdict);
 
+// 诊断用的稳定短名：状态机拒绝事件时要把「哪个事件、处在哪个状态」写进日志，
+// 否则 "当前登录状态不接受该步骤" 无法定位。返回字面量，不参与翻译。
+const char *loginFlowEventName(LoginFlowEvent event);
+const char *loginFlowStateName(LoginFlowState state);
+
 // 登录状态机：转移表在构造期固定，运行期只允许给已有边挂动作。
 // 动作只发本步请求（或发布一个流程内事实），下一步去哪由表决定。
 class LoginFlow : public core::orderflow::FlowMachine<LoginFlowState, LoginFlowEvent, LoginContext>
@@ -119,6 +124,7 @@ class LoginFlow : public core::orderflow::FlowMachine<LoginFlowState, LoginFlowE
 public:
     LoginFlow();
 
+    bool canBeginConf() const { return hasEdge(state(), LoginFlowEvent::BeginConf); }
     bool canBeginPassword() const { return hasEdge(state(), LoginFlowEvent::BeginPassword); }
     bool canBeginQr() const { return hasEdge(state(), LoginFlowEvent::BeginQr); }
 };

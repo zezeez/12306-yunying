@@ -90,7 +90,10 @@ private:
     int width;
     int height;
     int areaSel;
-    QGridLayout gridlayout;
+    // 布局必须堆分配并由本 widget 经 setLayout 掌握所有权：旧实现是值成员，
+    // 却被 addLayout() 交给 Qt 布局树，布局析构时会对内嵌对象地址调用
+    // operator delete，触发 RtlValidateHeap 堆损坏（0xc0000374）。
+    QGridLayout *gridlayout = nullptr;
     QList<CheckedLabel *> areaList;
 };
 

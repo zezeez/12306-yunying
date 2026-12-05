@@ -567,6 +567,22 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   `StationUsageStore`（独立 QSettings 表，不进 `ConfigData` 绑定表）并调用 `applyUsage()`
   就地刷新权重，不重建 key 排序。`scripts/check_completer.py` 守住这些不变量，
   `tests/app/completer` 覆盖纯索引、权重与持久化逻辑。
+- 站名→三字码的解析必须区分"目录未就绪"与"站名不存在"：车站目录经网络异步到达，
+  而 `restoreQueryConditionUi()` 会在启动时先把配置里的站名回填进输入框。若此时
+  `editingFinished` 先于目录到达触发，空 `codeByName` 查不到合法站名（如"广州北"），
+  旧实现会误报"未找到站点代码"。现在 `core::resolveStationCode()` 一次给出
+  `DirectoryNotReady` / `Found` / `Missing` 三态，`QueryPanel` 的出发站、到达站与交换
+  三个入口都先判目录未就绪：只落盘站名并记一条不同的诊断，等目录到达后由
+  `installCompleters()` 补齐三字码；只有目录已加载且确实无此站名才报输入错误。
+  `scripts/check_log_diagnostics.py` 固定这一契约，`tests/core/description` 覆盖三态。
+- Qt 控件的布局所有权必须单一：2026-12-05 的 `0xc0000374` 堆损坏根因是
+  `MultiAreaLabel` 把值成员 `QGridLayout` 经 `layout()` 暴露，支付设置页再用
+  `addLayout()` 把它交给 Qt 布局树；布局析构时 `deleteAll()` 对内嵌地址调用
+  `operator delete`，Debug CRT 的 `CrtIsValidHeapPointer` 校验失败。现在布局由
+  `new QGridLayout(this)` 堆分配并经 `setLayout()` 归本 widget 所有，格子 label
+  挂同一父树、析构不再手动 `delete`，支付设置页改用 `addWidget(mlabel)`；
+  `show()/hide()` 显式调用 `QWidget` 基类版本以隐藏整块布局项。
+  `scripts/check_widget_ownership.py` 固定这些不变量，防止值成员布局回潮。
 - `extern MainWindow *w` 已从 5 个对话框与 `sysutil` 中移除：选中摘要改成
   `selectedTipsChanged` / `seatSelectionChanged` 信号由主窗口连接，设置页日志走 `LogBus`，
   对时走 `timeSyncRequested`，系统时间工具改为注入 `core::LogBus *`。
@@ -1338,6 +1354,11 @@ LogBus* + 1~3 个 `I*Service`。排队闭包一律**按值捕获接口指针**
   其它 4xx、证书/取消 → `Fatal`，非 JSON/解析失败/重定向超限/缺字段 → `Protocol`。
   业务层的 `status=false` 用 `withCategory()` 覆盖成会话失效、系统忙或业务拒绝，
   `kind` 同步标成 `BusinessError`，日志里能看到「哪一步 / 什么类型」而不是只有一行失败。
+- **HTML 正文端点的例外**：`/otn/leftTicket/init` 返回的本来就是 HTML（内嵌
+  `station_name.js?station_version=`），`leftTicketInitReply()` 用 `checkReplyOk()` 做传输层
+  检查后直接 `readAll()` 读正文；不走 `replyIsOk()`/`parseJson()`，否则会把预期的
+  `text/html` 误报成「非 JSON 响应」并误计 `EBADREPLY`。`scripts/check_log_diagnostics.py`
+  固定这条边界。
 - **有界重试**：订单/候补状态机新增 `Retry` 自环，只对只读步骤开放。瞬时失败经
   `handleOrderCheck()` / `handleCandidateCheck()` 分流：先按步骤计数（每步最多 3 次，
   400/800/1600ms 退避、封顶 4000ms），再派发 `Retry` 重发该步请求；计数耗尽或类别不可重试
@@ -2200,6 +2221,15 @@ Flow 渲染边界（审查第 13 条）：
   不再驱动登录的下一步。
 - `check_login_flow.py` 同时守浏览器抓到的 JS 契约与状态机形状（回包不直调请求、
   `dispatch()` 只在 `advance()` 里），已用临时探针负向验证。
+- 会话失效只有一个 conf 重探入口：`initMy12306ApiReply()` 只发布 `loginStateLost`
+  事实，`LoginClient` 排队后用 `canBeginConf()` 判断是否重新探测。排队既等边动作
+  落定状态，也避免保活回包在登录流程中途派 `BeginConf` 打断本轮登录；
+  `NetworkStack` 只处理订单流收尾，不再重复调 `getLoginConf()`。
+- conf / uamtk-static 属于后台自检，用户切到扫码页时允许 `BeginQr` 抢占
+  （`LoginProbingConf`/`LoginCheckingUam` → `LoginFetchingQr`）。抢占后自检回包
+  虽仍能更新 `LoginConf`，但 `getLoginConfReply()` / `uamtkStaticReply()` 会按
+  当前状态拦住事件派发——取码态自身也有 `Succeeded` 出边，只靠状态机会把
+  迟到的 conf 成功回包误当成取码成功。
 
 #### 验证边界
 

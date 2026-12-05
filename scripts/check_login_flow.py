@@ -27,6 +27,8 @@ FILES = {
     "fake": "tests/app/fakes.h",
     "flow": "include/core/login/login_flow.h",
     "fsm": "include/core/login/login_fsm.h",
+    "fsm_impl": "src/core/login/login_fsm.cpp",
+    "test": "tests/core/loginfsm/tst_loginfsm.cpp",
 }
 
 MUST_HAVE = {
@@ -75,6 +77,21 @@ STEP_REQUESTS = (
     "requestCreateQrCode", "requestCheckQrCode", "requestLogout",
     "initMy12306Api", "finishLogin",
 )
+
+# 后台自检（conf / uamtk-static）可以被用户显式扫码抢占；抢占后迟到回包按状态隔离。
+PREEMPTION = {
+    "client": [
+        "attach(LoginProbingConf, LoginFlowEvent::BeginQr, LoginFetchingQr, beginQr)",
+        "attach(LoginCheckingUam, LoginFlowEvent::BeginQr, LoginFetchingQr, beginQr)",
+        "m_flow.state() == LoginProbingConf",
+        "m_flow.state() == LoginCheckingUam",
+    ],
+    "fsm_impl": [
+        "addTransition(LoginProbingConf, LoginFlowEvent::BeginQr, LoginFetchingQr)",
+        "addTransition(LoginCheckingUam, LoginFlowEvent::BeginQr, LoginFetchingQr)",
+    ],
+    "test": ["beginQrPreemptsBackgroundChecks"],
+}
 
 REPLY_RE = re.compile(r"void\s+LoginClient::(\w+Reply)\s*\(QNetworkReply\s*\*reply\)\s*\{")
 ADVANCE_RE = re.compile(r"void\s+LoginClient::advance\s*\(LoginFlowEvent\s+event\)\s*\{")
@@ -134,6 +151,11 @@ def check_texts(texts: dict[str, str]) -> list[str]:
         for pattern in patterns:
             if re.search(pattern, text, re.DOTALL) is not None:
                 findings.append(f"{FILES[key]}: forbidden pattern {pattern}")
+    for key, fragments in PREEMPTION.items():
+        text = texts.get(key, "")
+        for fragment in fragments:
+            if fragment not in text:
+                findings.append(f"{FILES[key]}: missing preemption guard {fragment}")
     findings.extend(f"src/net/login/loginclient.cpp: {reason}"
                     for reason in shape_findings(texts.get("client", "")))
     return findings
@@ -159,7 +181,22 @@ def selftest() -> bool:
             void LoginClient::localLoginReply(QNetworkReply *reply) {
                 advance(LoginFlowEvent::Succeeded);
             }
+            void LoginClient::setupFlow() {
+                attach(LoginProbingConf, LoginFlowEvent::BeginQr, LoginFetchingQr, beginQr);
+                attach(LoginCheckingUam, LoginFlowEvent::BeginQr, LoginFetchingQr, beginQr);
+            }
+            void LoginClient::getLoginConfReply(QNetworkReply *reply) {
+                if (m_flow.state() == LoginProbingConf) advance(LoginFlowEvent::Succeeded);
+            }
+            void LoginClient::uamtkStaticReply(QNetworkReply *reply) {
+                if (m_flow.state() == LoginCheckingUam) advance(LoginFlowEvent::Succeeded);
+            }
         """,
+        "fsm_impl": """
+            addTransition(LoginProbingConf, LoginFlowEvent::BeginQr, LoginFetchingQr);
+            addTransition(LoginCheckingUam, LoginFlowEvent::BeginQr, LoginFetchingQr);
+        """,
+        "test": "void LoginFlowTest::beginQrPreemptsBackgroundChecks() {}",
         "contract": ("virtual core::loginflow::LoginFlowState loginFlowState() const = 0; "
                      "void loginFlowStateChanged(core::loginflow::LoginFlowState state);"),
         "dialog": "qrCodeRefreshTimer->stop();",
@@ -208,6 +245,13 @@ def selftest() -> bool:
         "                m_flow.dispatch(LoginFlowEvent::Failed, m_context);")
     if not check_texts(bad):
         print("SELFTEST: missed dispatch outside advance()")
+        return False
+
+    bad = dict(good)
+    bad["fsm_impl"] = good["fsm_impl"].replace(
+        "addTransition(LoginProbingConf, LoginFlowEvent::BeginQr, LoginFetchingQr);", "")
+    if not check_texts(bad):
+        print("SELFTEST: missed QR preemption edge on conf probe")
         return False
     return True
 

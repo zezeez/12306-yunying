@@ -6,7 +6,7 @@
 > 这份清单存在的理由：评审 finding 14 指出文档里的数字没有生成机制，
 > 正在退化成不可信的「历史快照」。
 
-生成时的提交：`0ee1c45`
+生成时的提交：`aad3aa3`
 
 ## 测试
 
@@ -39,7 +39,7 @@
 
 ## 静态门禁
 
-- 门禁数量：**19**（清单唯一来源：`scripts/gates.txt`）
+- 门禁数量：**21**（清单唯一来源：`scripts/gates.txt`）
 
 ## 体量被盯住的文件
 
@@ -61,7 +61,7 @@
 | `include/app/views/dialogs/settings/notifysettingspage.h` | 38 |
 | `src/app/views/dialogs/settings/wxnotifysettingspage.cpp` | 121 |
 | `include/app/views/dialogs/settings/wxnotifysettingspage.h` | 33 |
-| `src/app/views/dialogs/settings/paysettingspage.cpp` | 79 |
+| `src/app/views/dialogs/settings/paysettingspage.cpp` | 81 |
 | `include/app/views/dialogs/settings/paysettingspage.h` | 26 |
 
 ## net 契约信号

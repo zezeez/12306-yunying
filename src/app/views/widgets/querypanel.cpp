@@ -190,19 +190,31 @@ void QueryPanel::onFromEdited()
 {
     const UserConfig &uc = m_config->getUserConfig();
     const QString name = m_fromLe->text().trimmed();
-    const QString code = m_directory->codeByName.value(name);
-    if (code.isEmpty()) {
+    if (name.isEmpty())
+        return;
+
+    const StationCodeResolution resolved = resolveStationCode(*m_directory, name);
+    if (resolved.status == StationCodeStatus::DirectoryNotReady) {
+        // 目录由网络异步加载，启动期可能比用户输入晚到。此时 codeByName 空
+        // 不代表站名无效：先把站名落盘，installCompleters() 拿到目录后会补三字码。
+        core::ConfigStore setting;
+        setting.setValue(core::kQueryTicketFromStationName, name);
+        postLog(_("车站目录尚未加载完成，已保存出发站名称'%1'，待目录就绪后解析三字码")
+                            .arg(name));
+        return;
+    }
+    if (resolved.status == StationCodeStatus::Missing) {
         postLog(_("抱歉，未找到出发站名称为'%1'的站点代码，请检查出发站的站点名称是否正确")
-                            .arg(uc.staFromName));
+                            .arg(name));
         return;
     }
     // 站名只走 ConfigStore 单一入口（经绑定表同步模型），不再手工双写模型。
     // 放在 emit 之前，保证订阅者看到的模型已是最新值。
-    m_config->setStationCodes(code, uc.staToCode);
+    m_config->setStationCodes(resolved.code, uc.staToCode);
     core::ConfigStore setting;
     setting.setValue(core::kQueryTicketFromStationName, name);
-    if (code != m_lastFromCode) {
-        m_lastFromCode = code;
+    if (resolved.code != m_lastFromCode) {
+        m_lastFromCode = resolved.code;
         emit selectionChanged();
     }
 }
@@ -211,17 +223,27 @@ void QueryPanel::onToEdited()
 {
     const UserConfig &uc = m_config->getUserConfig();
     const QString name = m_toLe->text().trimmed();
-    const QString code = m_directory->codeByName.value(name);
-    if (code.isEmpty()) {
-        postLog(_("抱歉，未找到到达站名称为'%1'的站点代码，请检查到达站的站点名称是否正确")
-                            .arg(uc.staToName));
+    if (name.isEmpty())
+        return;
+
+    const StationCodeResolution resolved = resolveStationCode(*m_directory, name);
+    if (resolved.status == StationCodeStatus::DirectoryNotReady) {
+        core::ConfigStore setting;
+        setting.setValue(core::kQueryTicketToStationName, name);
+        postLog(_("车站目录尚未加载完成，已保存到达站名称'%1'，待目录就绪后解析三字码")
+                            .arg(name));
         return;
     }
-    m_config->setStationCodes(uc.staFromCode, code);
+    if (resolved.status == StationCodeStatus::Missing) {
+        postLog(_("抱歉，未找到到达站名称为'%1'的站点代码，请检查到达站的站点名称是否正确")
+                            .arg(name));
+        return;
+    }
+    m_config->setStationCodes(uc.staFromCode, resolved.code);
     core::ConfigStore setting;
     setting.setValue(core::kQueryTicketToStationName, name);
-    if (code != m_lastToCode) {
-        m_lastToCode = code;
+    if (resolved.code != m_lastToCode) {
+        m_lastToCode = resolved.code;
         emit selectionChanged();
     }
 }
@@ -250,22 +272,33 @@ void QueryPanel::onSwapClicked()
     setting.setValue(core::kQueryTicketFromStationName, fromName);
     setting.setValue(core::kQueryTicketToStationName, toName);
 
-    // 三字码同样在局部变量里交换，再一次性交给显式入口。
-    const QString fromCode = uc.staToCode;
-    const QString toCode = uc.staFromCode;
-    m_config->setStationCodes(fromCode, toCode);
-    if (fromCode.isEmpty()) {
+    // 交换后的两个站名都要重新解析，且必须区分"目录没到"和"站名真的不存在"。
+    // 目录未就绪时先把站名交换落盘，三字码留空，等 installCompleters() 补齐；
+    // 不能把启动时序误报成用户的输入错误。
+    const StationCodeResolution fromResolved = resolveStationCode(*m_directory, fromName);
+    const StationCodeResolution toResolved = resolveStationCode(*m_directory, toName);
+    if (fromResolved.status == StationCodeStatus::DirectoryNotReady
+        || toResolved.status == StationCodeStatus::DirectoryNotReady) {
+        m_config->setStationCodes(QString(), QString());
+        postLog(_("车站目录尚未加载完成，已交换站名，待目录就绪后解析三字码"));
+        return;
+    }
+    if (fromResolved.status == StationCodeStatus::Missing) {
+        // 交换后新的出发站是原到达站：提示必须与 fromCode 对应，不能拿交换前的站名。
         postLog(_("抱歉，未找到出发站名称为'%1'的站点代码，请检查出发站的站点名称是否正确")
-                            .arg(uc.staFromName));
+                            .arg(fromName));
         return;
     }
-    if (toCode.isEmpty()) {
+    if (toResolved.status == StationCodeStatus::Missing) {
+        // 同理，新的到达站是原出发站。
         postLog(_("抱歉，未找到到达站名称为'%1'的站点代码，请检查到达站的站点名称是否正确")
-                            .arg(uc.staToName));
+                            .arg(toName));
         return;
     }
-    m_lastFromCode = fromCode;
-    m_lastToCode = toCode;
+
+    m_config->setStationCodes(fromResolved.code, toResolved.code);
+    m_lastFromCode = fromResolved.code;
+    m_lastToCode = toResolved.code;
     emit selectionChanged();
 }
 

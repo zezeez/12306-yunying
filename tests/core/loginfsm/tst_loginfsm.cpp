@@ -18,6 +18,8 @@ private slots:
     void precheckNeedsSms();
     void confProbeBranches();
     void noSessionAndLostSessionReturnToIdle();
+    void beginConfOnlyFromIdleOrTerminal();
+    void beginQrPreemptsBackgroundChecks();
     void qrFlowReachesSuccess();
     void qrRetryAndExpiryStayInQrBranch();
     void logoutEndsAnyState();
@@ -26,6 +28,7 @@ private slots:
     void reentryClearsRoundContext();
     void verdictsFollowBrowserCapture();
     void lateRepliesAreRejected();
+    void diagnosticNamesCoverAllStatesAndEvents();
 };
 
 void LoginFlowTest::passwordFlowReachesSuccess()
@@ -125,6 +128,54 @@ void LoginFlowTest::noSessionAndLostSessionReturnToIdle()
     STEP(flow, LoginFlowEvent::NeedUam, context);
     QCOMPARE(flow.dispatch(LoginFlowEvent::SessionLost, context), DispatchResult::Accepted);
     QCOMPARE(flow.state(), LoginIdle);
+}
+
+void LoginFlowTest::beginConfOnlyFromIdleOrTerminal()
+{
+    LoginFlow flow;
+    LoginContext context;
+
+    QVERIFY(flow.canBeginConf());
+    QCOMPARE(flow.dispatch(LoginFlowEvent::BeginConf, context), DispatchResult::Accepted);
+    QVERIFY(!flow.canBeginConf());
+
+    STEP(flow, LoginFlowEvent::NeedUam, context);
+    QCOMPARE(flow.state(), LoginCheckingUam);
+    // 保活回包在本轮 UAM 校验途中迟到的 BeginConf 必须被拒：
+    // 让正在跑的登录自己走完，不能被旁路事实重置。
+    QVERIFY(!flow.canBeginConf());
+    QCOMPARE(flow.dispatch(LoginFlowEvent::BeginConf, context), DispatchResult::Rejected);
+    QCOMPARE(flow.state(), LoginCheckingUam);
+
+    // 会话失效回到 idle 后，重探才重新开放。
+    QCOMPARE(flow.dispatch(LoginFlowEvent::SessionLost, context), DispatchResult::Accepted);
+    QVERIFY(flow.canBeginConf());
+    QCOMPARE(flow.dispatch(LoginFlowEvent::BeginConf, context), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), LoginProbingConf);
+}
+
+void LoginFlowTest::beginQrPreemptsBackgroundChecks()
+{
+    LoginFlow flow;
+    LoginContext context;
+
+    STEP(flow, LoginFlowEvent::BeginConf, context);
+    QCOMPARE(flow.state(), LoginProbingConf);
+    // 用户切到扫码页：后台 conf 探测必须让位，否则二维码不会出现。
+    QCOMPARE(flow.dispatch(LoginFlowEvent::BeginQr, context), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), LoginFetchingQr);
+    // LoginFetchingQr 自己有 Succeeded 出边（取码成功），状态机挡不住迟到的
+    // conf 回包——这正是 getLoginConfReply() 必须按状态隔离它的原因。
+    QCOMPARE(flow.dispatch(LoginFlowEvent::Succeeded, context), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), LoginPollingQr);
+
+    LoginFlow uamFlow;
+    LoginContext uamContext;
+    STEP(uamFlow, LoginFlowEvent::BeginConf, uamContext);
+    STEP(uamFlow, LoginFlowEvent::NeedUam, uamContext);
+    QCOMPARE(uamFlow.state(), LoginCheckingUam);
+    QCOMPARE(uamFlow.dispatch(LoginFlowEvent::BeginQr, uamContext), DispatchResult::Accepted);
+    QCOMPARE(uamFlow.state(), LoginFetchingQr);
 }
 
 void LoginFlowTest::qrFlowReachesSuccess()
@@ -337,6 +388,42 @@ void LoginFlowTest::lateRepliesAreRejected()
     // 登录成功后迟到的步骤回包不能再推进状态。
     QCOMPARE(flow.dispatch(LoginFlowEvent::QrConfirmed, context), DispatchResult::Rejected);
     QCOMPARE(flow.state(), LoginSucceeded);
+}
+
+void LoginFlowTest::diagnosticNamesCoverAllStatesAndEvents()
+{
+    const QList<LoginFlowState> states = {
+        LoginIdle, LoginProbingConf, LoginCheckingUam, LoginSubmittingPassword,
+        LoginSubmittingUam, LoginSubmittingSms, LoginWaitingSms, LoginEstablishingSession,
+        LoginFetchingToken, LoginAuthorizingClient, LoginFetchingQr, LoginPollingQr,
+        LoginLoggingOut, LoginSucceeded, LoginFailed, LoginCancelled,
+    };
+    QSet<QString> seenStates;
+    for (LoginFlowState state : states) {
+        const QString name = QString::fromLatin1(loginFlowStateName(state));
+        QVERIFY2(!name.isEmpty() && name != QStringLiteral("Unknown"), qPrintable(name));
+        QVERIFY2(!seenStates.contains(name), qPrintable(name));
+        seenStates.insert(name);
+    }
+    QCOMPARE(seenStates.size(), states.size());
+
+    const QList<LoginFlowEvent> events = {
+        LoginFlowEvent::None, LoginFlowEvent::BeginConf, LoginFlowEvent::BeginPassword,
+        LoginFlowEvent::BeginSms, LoginFlowEvent::SmsRequested, LoginFlowEvent::BeginQr,
+        LoginFlowEvent::RefreshQr, LoginFlowEvent::RetryQr, LoginFlowEvent::ScheduleQrRetry,
+        LoginFlowEvent::PollQr, LoginFlowEvent::Succeeded, LoginFlowEvent::UamPrechecked,
+        LoginFlowEvent::NeedUam, LoginFlowEvent::NeedSms, LoginFlowEvent::QrConfirmed,
+        LoginFlowEvent::QrExpired, LoginFlowEvent::NoSession, LoginFlowEvent::SessionLost,
+        LoginFlowEvent::BeginLogout, LoginFlowEvent::Failed,
+    };
+    QSet<QString> seenEvents;
+    for (LoginFlowEvent event : events) {
+        const QString name = QString::fromLatin1(loginFlowEventName(event));
+        QVERIFY2(!name.isEmpty() && name != QStringLiteral("Unknown"), qPrintable(name));
+        QVERIFY2(!seenEvents.contains(name), qPrintable(name));
+        seenEvents.insert(name);
+    }
+    QCOMPARE(seenEvents.size(), events.size());
 }
 
 QTEST_MAIN(LoginFlowTest)

@@ -1,5 +1,20 @@
 #include "core/domain/station_directory.h"
 
+StationCodeResolution resolveStationCode(const StationDirectory &dir, const QString &name)
+{
+    // 目录靠网络异步到达；空目录时 codeByName 的"查不到"没有任何诊断价值，
+    // 必须和"目录已加载但确实没这个站"区分开，否则启动期会把合法站名误报成错误。
+    if (dir.isEmpty() || name.isEmpty()) {
+        return {StationCodeStatus::DirectoryNotReady, {}};
+    }
+
+    const QString code = dir.codeByName.value(name);
+    if (code.isEmpty()) {
+        return {StationCodeStatus::Missing, {}};
+    }
+    return {StationCodeStatus::Found, code};
+}
+
 namespace {
 // 与线上文本的分段顺序一致：@站名|电报码|全拼|简拼@
 enum StationFieldIndex {

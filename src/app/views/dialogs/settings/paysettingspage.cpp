@@ -69,7 +69,9 @@ void PaySettingsPage::build(QTabWidget *tab)
     mlabel->setAreaSelected(payMethod);
 
     vlayout->addWidget(activePayCB);
-    vlayout->addLayout(mlabel->layout());
+    // MultiAreaLabel 自带布局并由 Qt 父树管理：必须把整个 widget 加进来，
+    // 不能把它的内部 layout 抽出来 addLayout（那会让布局树重复拥有栈上对象）。
+    vlayout->addWidget(mlabel);
     vlayout->addStretch();
     QWidget *widget = new QWidget;
     widget->setLayout(vlayout);

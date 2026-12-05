@@ -148,6 +148,56 @@ LoginFlowEvent eventOf(LoginVerdict verdict)
     return LoginFlowEvent::None;
 }
 
+const char *loginFlowEventName(LoginFlowEvent event)
+{
+    switch (event) {
+    case LoginFlowEvent::None:           return "None";
+    case LoginFlowEvent::BeginConf:      return "BeginConf";
+    case LoginFlowEvent::BeginPassword:  return "BeginPassword";
+    case LoginFlowEvent::BeginSms:       return "BeginSms";
+    case LoginFlowEvent::SmsRequested:   return "SmsRequested";
+    case LoginFlowEvent::BeginQr:        return "BeginQr";
+    case LoginFlowEvent::RefreshQr:      return "RefreshQr";
+    case LoginFlowEvent::RetryQr:        return "RetryQr";
+    case LoginFlowEvent::ScheduleQrRetry:return "ScheduleQrRetry";
+    case LoginFlowEvent::PollQr:         return "PollQr";
+    case LoginFlowEvent::Succeeded:      return "Succeeded";
+    case LoginFlowEvent::UamPrechecked:  return "UamPrechecked";
+    case LoginFlowEvent::NeedUam:        return "NeedUam";
+    case LoginFlowEvent::NeedSms:        return "NeedSms";
+    case LoginFlowEvent::QrConfirmed:    return "QrConfirmed";
+    case LoginFlowEvent::QrExpired:      return "QrExpired";
+    case LoginFlowEvent::NoSession:      return "NoSession";
+    case LoginFlowEvent::SessionLost:    return "SessionLost";
+    case LoginFlowEvent::BeginLogout:    return "BeginLogout";
+    case LoginFlowEvent::Failed:         return "Failed";
+    }
+    return "Unknown";
+}
+
+const char *loginFlowStateName(LoginFlowState state)
+{
+    switch (state) {
+    case LoginIdle:               return "LoginIdle";
+    case LoginProbingConf:        return "LoginProbingConf";
+    case LoginCheckingUam:        return "LoginCheckingUam";
+    case LoginSubmittingPassword: return "LoginSubmittingPassword";
+    case LoginSubmittingUam:      return "LoginSubmittingUam";
+    case LoginSubmittingSms:      return "LoginSubmittingSms";
+    case LoginWaitingSms:         return "LoginWaitingSms";
+    case LoginEstablishingSession:return "LoginEstablishingSession";
+    case LoginFetchingToken:      return "LoginFetchingToken";
+    case LoginAuthorizingClient:  return "LoginAuthorizingClient";
+    case LoginFetchingQr:         return "LoginFetchingQr";
+    case LoginPollingQr:          return "LoginPollingQr";
+    case LoginLoggingOut:         return "LoginLoggingOut";
+    case LoginSucceeded:          return "LoginSucceeded";
+    case LoginFailed:             return "LoginFailed";
+    case LoginCancelled:          return "LoginCancelled";
+    }
+    return "Unknown";
+}
+
 namespace {
 
 core::orderflow::FlowPolicy<LoginFlowState, LoginFlowEvent> loginPolicy()
@@ -203,6 +253,10 @@ LoginFlow::LoginFlow()
     addTransition(LoginProbingConf, LoginFlowEvent::Succeeded, LoginSucceeded);
     addTransition(LoginProbingConf, LoginFlowEvent::NeedUam, LoginCheckingUam);
     addTransition(LoginProbingConf, LoginFlowEvent::NoSession, LoginIdle);
+    // conf / uamtk-static 是后台自检，不是用户发起的登录步骤：用户切到扫码页
+    // 时允许直接抢占，迟到的自检回包由回包函数按状态隔离，不再推进流程。
+    addTransition(LoginProbingConf, LoginFlowEvent::BeginQr, LoginFetchingQr);
+    addTransition(LoginCheckingUam, LoginFlowEvent::BeginQr, LoginFetchingQr);
 
     addTransition(LoginCheckingUam, LoginFlowEvent::Succeeded, LoginFetchingToken);
     addTransition(LoginCheckingUam, LoginFlowEvent::SessionLost, LoginIdle);

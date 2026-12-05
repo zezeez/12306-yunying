@@ -24,6 +24,23 @@ struct StationDirectory {
     int size() const { return entries.size(); }
 };
 
+// 站名→三字码的解析结果。目录是异步加载的："目录还没到"和"目录里有但没这个站名"
+// 是两件完全不同的事——前者是启动时序，不能报成用户的输入错误。
+enum class StationCodeStatus {
+    DirectoryNotReady, // 目录尚未加载完成，解析结果不可信
+    Found,             // 找到站名，code 有效
+    Missing,           // 目录已就绪，但确实没有这个站名
+};
+
+struct StationCodeResolution {
+    StationCodeStatus status;
+    QString code;
+};
+
+// 在一次解析里同时回答"目录是否就绪"与"站名是否存在"。
+// 空目录一律返回 DirectoryNotReady，避免把合法的站名误报为不存在。
+StationCodeResolution resolveStationCode(const StationDirectory &dir, const QString &name);
+
 // 解析 12306 返回的 `@站名|电报码|全拼|简拼@…` 文本。
 StationDirectory parseStationDirectory(const QByteArray &nameText);
 

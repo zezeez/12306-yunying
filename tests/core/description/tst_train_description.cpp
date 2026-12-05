@@ -21,6 +21,8 @@ private slots:
     void missingStationFallsBackToTrainCode();
     void choiceEmbedsSelectionKeyInDisplayText();
     void parseStationDirectorySplitsRecords();
+    void stationCodeDistinguishesDirectoryNotReadyFromMissing();
+    void stationCodeResolvesKnownName();
 };
 
 // 车次身份是结构化的：三个字段各自独立，相等性由字段比较得出。
@@ -176,6 +178,35 @@ void TrainDescriptionTest::parseStationDirectorySplitsRecords()
 
     QVERIFY(parseStationDirectory(QByteArrayLiteral("no at sign")).isEmpty());
     QVERIFY(parseStationDirectory(QByteArray()).isEmpty());
+}
+
+// 目录异步加载：空目录时查不到不能报成"站名不存在"，否则启动期会把
+// 配置里合法的站名（如广州北）误报给用户。
+void TrainDescriptionTest::stationCodeDistinguishesDirectoryNotReadyFromMissing()
+{
+    StationDirectory empty;
+    const StationCodeResolution pending = resolveStationCode(empty, QStringLiteral("广州北"));
+    QCOMPARE(pending.status, StationCodeStatus::DirectoryNotReady);
+    QVERIFY(pending.code.isEmpty());
+
+    const StationDirectory dir = parseStationDirectory(
+        QByteArrayLiteral("@gzb|广州北|GBQ|guangzhoubei|gzb|65|1502|广州|||"));
+    QVERIFY(!dir.isEmpty());
+    const StationCodeResolution missing = resolveStationCode(dir, QStringLiteral("不存在的站"));
+    QCOMPARE(missing.status, StationCodeStatus::Missing);
+    QVERIFY(missing.code.isEmpty());
+
+    const StationCodeResolution emptyName = resolveStationCode(dir, QString());
+    QCOMPARE(emptyName.status, StationCodeStatus::DirectoryNotReady);
+}
+
+void TrainDescriptionTest::stationCodeResolvesKnownName()
+{
+    const StationDirectory dir = parseStationDirectory(
+        QByteArrayLiteral("@gzb|广州北|GBQ|guangzhoubei|gzb|65|1502|广州|||"));
+    const StationCodeResolution found = resolveStationCode(dir, QStringLiteral("广州北"));
+    QCOMPARE(found.status, StationCodeStatus::Found);
+    QCOMPARE(found.code, QStringLiteral("GBQ"));
 }
 
 QTEST_APPLESS_MAIN(TrainDescriptionTest)

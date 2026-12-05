@@ -51,13 +51,18 @@ void QueryTicket::leftTicketInit()
 void QueryTicket::leftTicketInitReply(QNetworkReply *reply)
 {
     QString &station_version = sessionData.stationVersion;
-    QVariantMap varMap;
     QString k(_("station_name.js?station_version="));
     QString r;
     int pos, pos2;
 
-    http().replyIsOk(reply, varMap);
-    r = varMap[_("data")].toString();
+    // /leftTicket/init 返回的本来就是 HTML，里面嵌着 station_name.js 的版本号。
+    // 这里要的是 HTML 正文，不能走 replyIsOk()/parseJson()：那会把 text/html
+    // 判成 "非 JSON 响应"，误打错误日志并给 EBADREPLY 计数。正文正本来就是 HTML，
+    // 只做传输层检查即可；失败时仍保留下面的本地缓存分支。
+    const core::ReplyResult replyCheck = http().checkReplyOk(reply);
+    if (replyCheck.isOk()) {
+        r = QString::fromUtf8(reply->readAll());
+    }
     if (!r.isEmpty()) {
         pos = r.indexOf(k);
         if (pos != -1) {

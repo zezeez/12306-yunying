@@ -1,5 +1,6 @@
 #include "net/login/loginclient.h"
 
+#include <QMetaObject>
 #include <QNetworkReply>
 #include <QTimer>
 #include <QUrl>
@@ -60,6 +61,17 @@ LoginClient::LoginClient(HttpTransport &http, NetMetrics &metrics, core::LogBus 
     });
 
     setupFlow();
+
+    // loginStateLost 只是事实，conf 重探收敛到这里统一决定。排队有两个作用：
+    // 等当前边动作落定状态（动作先于状态赋值执行），以及避免保活回包在登录
+    // 流程中途抢状态机——流程正在跑时让它自己走完，不派 BeginConf 打断。
+    QObject::connect(this, &ILoginService::loginStateLost, this, [this]() {
+        QMetaObject::invokeMethod(this, [this]() {
+            if (m_flow.canBeginConf()) {
+                advance(LoginFlowEvent::BeginConf);
+            }
+        }, Qt::QueuedConnection);
+    });
 }
 
 void LoginClient::setupFlow()
@@ -102,6 +114,9 @@ void LoginClient::setupFlow()
         attach(from, LoginFlowEvent::BeginSms, LoginSubmittingSms, beginSms);
         attach(from, LoginFlowEvent::BeginQr, LoginFetchingQr, beginQr);
     }
+    // 用户切到扫码页时，即使后台自检还在跑也要立刻出二维码。
+    attach(LoginProbingConf, LoginFlowEvent::BeginQr, LoginFetchingQr, beginQr);
+    attach(LoginCheckingUam, LoginFlowEvent::BeginQr, LoginFetchingQr, beginQr);
 
     // 本地端点要求切 UAM：保留本轮配置快照在同一轮里换编码重走前置校验。
     attach(LoginSubmittingPassword, LoginFlowEvent::NeedUam, LoginSubmittingPassword,
@@ -222,7 +237,9 @@ void LoginClient::advance(LoginFlowEvent event)
     if (result == DispatchResult::Rejected && event != LoginFlowEvent::None &&
         event != LoginFlowEvent::PollQr && event != LoginFlowEvent::SmsRequested &&
         event != LoginFlowEvent::BeginLogout) {
-        logMessage(_("当前登录状态不接受该步骤，已忽略"));
+        logMessage(_("当前登录状态不接受该步骤，已忽略：state=%1 event=%2")
+                       .arg(QString::fromLatin1(core::loginflow::loginFlowStateName(m_flow.state())),
+                            QString::fromLatin1(core::loginflow::loginFlowEventName(event))));
     }
     if (result != DispatchResult::Rejected) {
         emit loginFlowStateChanged(m_flow.state());
@@ -468,14 +485,18 @@ void LoginClient::getLoginConfReply(QNetworkReply *reply)
     const core::ReplyResult replyCheck = http().replyIsOk(reply, response);
     LoginConf &lconf = LoginConf::instance();
     if (!replyCheck.isOk()) {
-        advance(eventOf(judgeLoginConfReply(false, false, false)));
+        if (m_flow.state() == LoginProbingConf) {
+            advance(eventOf(judgeLoginConfReply(false, false, false)));
+        }
         return;
     }
 
     const QVariantMap dataMap = response[_("data")].toMap();
     if (dataMap.isEmpty()) {
         // 没有 data 就不能拿上一次的 isLogin 冒充本次结论。
-        advance(eventOf(judgeLoginConfReply(false, false, false)));
+        if (m_flow.state() == LoginProbingConf) {
+            advance(eventOf(judgeLoginConfReply(false, false, false)));
+        }
         return;
     }
     {
@@ -490,7 +511,10 @@ void LoginClient::getLoginConfReply(QNetworkReply *reply)
             m_state.leftTicketUrl = _(BASEURL PUBLICNAME) + '/' + queryUrl;
         }
     }
-    advance(eventOf(judgeLoginConfReply(true, lconf.isLogin, lconf.isUamLogin)));
+    // 用户切到扫码页抢占了自检时，配置已经刷新，但迟到回包不能再推进流程。
+    if (m_flow.state() == LoginProbingConf) {
+        advance(eventOf(judgeLoginConfReply(true, lconf.isLogin, lconf.isUamLogin)));
+    }
 }
 
 void LoginClient::passwordPrecheckReply(QNetworkReply *reply)
@@ -518,7 +542,10 @@ void LoginClient::uamtkStaticReply(QNetworkReply *reply)
         m_context.failureCategory = core::FailureCategory::SessionExpired;
         m_context.failureDetail = response[_("result_message")].toString();
     }
-    advance(eventOf(verdict));
+    // 与 conf 一样：被扫码抢占后，这份自检结果只保留在配置里，不再派事件。
+    if (m_flow.state() == LoginCheckingUam) {
+        advance(eventOf(verdict));
+    }
 }
 
 void LoginClient::localLoginReply(QNetworkReply *reply)
@@ -686,9 +713,9 @@ void LoginClient::initMy12306ApiReply(QNetworkReply *reply)
         const QByteArray body = response[_("data")].toByteArray();
         if (body.contains("/otn/login/init")) {
             logMessage(_("当前登陆状态已失效，需要重新登陆"));
+            // 保活只发布事实；conf 重探由 loginStateLost 的排队处理器按状态机决定，
+            // 不在回包里直接派 BeginConf 打断正在跑的登录流程。
             emit loginStateLost();
-            // 会话失效不等于本轮登录失败：回到 conf 探测重新确认事实。
-            advance(LoginFlowEvent::BeginConf);
         }
     }
 }

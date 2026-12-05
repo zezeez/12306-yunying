@@ -28,5 +28,7 @@ check_pay_flow.py
 check_seat_lookup.py
 check_login_flow.py
 check_completer.py
+check_log_diagnostics.py
+check_widget_ownership.py
 selftest_redaction.py
 selftest_log_sinks.py
