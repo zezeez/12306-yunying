@@ -80,8 +80,8 @@ SubmitBuild SubmitFormatter::build(const SelectionSnapshot &snapshot, const Tick
     submitStr.replace(QStringLiteral(","), QStringLiteral("%2C"));
     oldStr.replace(QStringLiteral(","), QStringLiteral("%2C"));
 
-    info.submitTicketInfo = submitStr;
-    info.oldPassengerTicketInfo = oldStr;
+    info.submitTicketInfo = std::move(submitStr);
+    info.oldPassengerTicketInfo = std::move(oldStr);
     return build;
 }
 

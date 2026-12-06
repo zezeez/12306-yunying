@@ -183,7 +183,7 @@ CandidateResult analyzeCandidate(const SelectionSnapshot &snapshot, const QStrin
         }
     }
     if (!info.train.isEmpty()) {
-        result.candidateInfo = info;
+        result.candidateInfo = std::move(info);
         result.hasCandidate = true;
     }
     return result;

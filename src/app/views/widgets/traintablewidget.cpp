@@ -89,12 +89,17 @@ void TrainTableWidget::showRows(const core::TrainRowResult &result)
 
 void TrainTableWidget::writeRow(int rowIndex, const core::TrainRow &row)
 {
+    QFont font(_("宋体"));
+    font.setBold(true);
+    font.setPointSize(9);
+
     // 车次
     QModelIndex index = m_model->index(rowIndex, ETRAINNOCOL);
     if (shownText(index) != row.trainCode) {
         m_model->setData(index, row.trainCode, Qt::DisplayRole);
         m_model->setData(index, row.trainCode, Qt::ToolTipRole);
         m_model->setData(index, QBrush(kTrainBlue), Qt::ForegroundRole);
+        m_model->setData(index, font, Qt::FontRole);
         m_model->setData(index, row.trainNo, Qt::UserRole);
         m_model->setData(index, Qt::AlignCenter, Qt::TextAlignmentRole);
     }
@@ -104,6 +109,8 @@ void TrainTableWidget::writeRow(int rowIndex, const core::TrainRow &row)
     if (shownText(index) != row.fromStationName) {
         m_model->setData(index, row.fromStationName, Qt::DisplayRole);
         m_model->setData(index, row.fromStationName, Qt::ToolTipRole);
+        m_model->setData(index, QBrush(kTrainBlue), Qt::ForegroundRole);
+        m_model->setData(index, font, Qt::FontRole);
         m_model->setData(index, row.fromIsStart, Qt::DecorationRole);
         m_model->setData(index, row.fromStationCode, Qt::UserRole);
     }
@@ -113,6 +120,8 @@ void TrainTableWidget::writeRow(int rowIndex, const core::TrainRow &row)
     if (shownText(index) != row.toStationName) {
         m_model->setData(index, row.toStationName, Qt::DisplayRole);
         m_model->setData(index, row.toStationName, Qt::ToolTipRole);
+        m_model->setData(index, QBrush(kTrainBlue), Qt::ForegroundRole);
+        m_model->setData(index, font, Qt::FontRole);
         m_model->setData(index, row.toIsEnd, Qt::DecorationRole);
         m_model->setData(index, row.toStationCode, Qt::UserRole);
     }

@@ -36,17 +36,16 @@ void IconDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, 
     int spendDays;
     QString text;
     QRect rect;
-    QPen pen(QColor(99, 184, 255), 1, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
-    QFont font(_("宋体"), QFont::Black);
+    QPen pen(QColor(Qt::black), 1, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
 
-    if (option.state & QStyle::State_Selected) {
+    /*if (option.state & QStyle::State_Selected) {
         pen.setColor(Qt::white);
-    }
+    }*/
 
     switch (index.column()) {
     case EFROMSTATIONCOL:
         isStart = index.data(Qt::DecorationRole).toBool();
-        text = index.data(Qt::ToolTipRole).toString();
+        text = index.data(Qt::DisplayRole).toString();
         rect = option.rect;
         painter->save();
         painter->setRenderHint(QPainter::Antialiasing);  //抗锯齿
@@ -58,10 +57,9 @@ void IconDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, 
         } else {
             painter->drawPixmap(rect, pass);
         }
+        pen.setColor(index.data(Qt::ForegroundRole).value<QBrush>().color());
         painter->setPen(pen);
-        font.setPointSize(9);
-        font.setBold(true);
-        painter->setFont(font);
+        painter->setFont(index.data(Qt::FontRole).value<QFont>());
         width = option.rect.width() - 16;
         textWidth = text.size() << 4;
         while (!text.isEmpty() && width < textWidth) {
@@ -80,7 +78,7 @@ void IconDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, 
         break;
     case ETOSTATIONCOL:
         isEnd = index.data(Qt::DecorationRole).toBool();
-        text = index.data(Qt::ToolTipRole).toString();
+        text = index.data(Qt::DisplayRole).toString();
         rect = option.rect;
         painter->save();
         painter->setRenderHint(QPainter::Antialiasing);  //抗锯齿
@@ -92,10 +90,9 @@ void IconDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, 
         } else {
             painter->drawPixmap(rect, pass);
         }
+        pen.setColor(index.data(Qt::ForegroundRole).value<QBrush>().color());
         painter->setPen(pen);
-        font.setPointSize(9);
-        font.setBold(true);
-        painter->setFont(font);
+        painter->setFont(index.data(Qt::FontRole).value<QFont>());
         width = option.rect.width() - 16;
         textWidth = text.size() << 4;
         while (!text.isEmpty() && width < textWidth) {
@@ -118,10 +115,12 @@ void IconDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, 
         painter->save();
         painter->setRenderHint(QPainter::Antialiasing);
         painter->setRenderHints(QPainter::SmoothPixmapTransform);
-        if (pen.color() != Qt::white) {
+        /*if (pen.color() != Qt::white) {
             pen.setColor(QColor(205, 104, 137));
-        }
+        }*/
+        pen.setColor(index.data(Qt::ForegroundRole).value<QBrush>().color());
         painter->setPen(pen);
+        painter->setFont(index.data(Qt::FontRole).value<QFont>());
         rect = painter->boundingRect(option.rect.x(), option.rect.y(),
                                      option.rect.width(),
                                      option.rect.height(), Qt::AlignCenter, text);
@@ -129,6 +128,7 @@ void IconDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, 
 
         spendDays = index.data(Qt::UserRole).toInt();
         if (spendDays > 0) {
+            QFont font;
             font.setPointSize(7);
             painter->setFont(font);
             text = _("+%1").arg(spendDays);
