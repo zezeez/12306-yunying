@@ -346,7 +346,7 @@ private slots:
 
     void sufficientTicketPrioSelectsTrainWithMostTickets();
     void sufficientTicketPrioPrefersGAndFallsBack();
-    void sufficientTicketPrioPrefersD();
+    void sufficientTicketPrioPrefersTAndK();
     void sufficientTicketPrioOutranksStrictTrainPrio();
     void strictTrainPrioFollowsSelectionOrderAndPartialSubmit();
     void strictTrainPrioSkipsFrozenTrain();
@@ -1012,6 +1012,17 @@ void AnalysisTest::sufficientTicketPrioPrefersGAndFallsBack()
     preferG.grabSetting.trainPrio.preferGPrio = true;
     QCOMPARE(pickTrain(snapshotOf(trains, preferG)).index, 0);
 
+    // X 字头与 G 同属高铁，也应被优先选中。
+    QStringList x7 = makeTrain(QStringLiteral("X7"));
+    setSeat(x7, EZENUM, QStringLiteral("5"));
+    QStringList d8 = makeTrain(QStringLiteral("D8"));
+    setSeat(d8, EZENUM, QStringLiteral("9"));
+    const QVector<QStringList> xTrains = {x7, d8};
+    core::SelectionContext preferX = ctx;
+    preferX.selectedTrainSet = labelSet(QStringList{QStringLiteral("X7"), QStringLiteral("D8")});
+    preferX.grabSetting.trainPrio.preferGPrio = true;
+    QCOMPARE(pickTrain(snapshotOf(xTrains, preferX)).index, 0);
+
     // 没有 G 字头时第二轮不再过滤，选票最多的那趟。
     QStringList d3 = makeTrain(QStringLiteral("D3"));
     setSeat(d3, EZENUM, QStringLiteral("9"));
@@ -1036,25 +1047,41 @@ void AnalysisTest::sufficientTicketPrioPrefersGAndFallsBack()
     QCOMPARE(pickTrain(snapshotOf(mixed, shortG)).index, -1);
 }
 
-// preferD 只放行 D 字头。
-void AnalysisTest::sufficientTicketPrioPrefersD()
+// preferDPrio 沿用历史键名，现在只放行 T/K 字头；D 不再算偏好车次。
+void AnalysisTest::sufficientTicketPrioPrefersTAndK()
 {
     QStringList g1 = makeTrain(QStringLiteral("G1"));
     setSeat(g1, EZENUM, QStringLiteral("9"));
-    QStringList d2 = makeTrain(QStringLiteral("D2"));
-    setSeat(d2, EZENUM, QStringLiteral("5"));
+    QStringList t2 = makeTrain(QStringLiteral("T2"));
+    setSeat(t2, EZENUM, QStringLiteral("5"));
 
-    const QVector<QStringList> trains = {g1, d2};
+    const QVector<QStringList> trains = {g1, t2};
     core::SelectionContext ctx;
     ctx.seatTypes = QStringList{QStringLiteral("二等座")};
     ctx.passengers = QStringList{QStringLiteral("a")};
-    ctx.selectedTrainSet = labelSet(QStringList{QStringLiteral("G1"), QStringLiteral("D2")});
+    ctx.selectedTrainSet = labelSet(QStringList{QStringLiteral("G1"), QStringLiteral("T2")});
     configureTrainPrio(ctx, true, false, false, false);
 
     QCOMPARE(pickTrain(snapshotOf(trains, ctx)).index, 0);
 
     ctx.grabSetting.trainPrio.preferDPrio = true;
     QCOMPARE(pickTrain(snapshotOf(trains, ctx)).index, 1);
+
+    // K 字头与 T 同属偏好车次。
+    QStringList k3 = makeTrain(QStringLiteral("K3"));
+    setSeat(k3, EZENUM, QStringLiteral("5"));
+    const QVector<QStringList> kTrains = {g1, k3};
+    core::SelectionContext preferK = ctx;
+    preferK.selectedTrainSet = labelSet(QStringList{QStringLiteral("G1"), QStringLiteral("K3")});
+    QCOMPARE(pickTrain(snapshotOf(kTrains, preferK)).index, 1);
+
+    // D 字头已不在偏好内：第一轮全被过滤，第二轮不带条件回落到余票最多的 G1。
+    QStringList d4 = makeTrain(QStringLiteral("D4"));
+    setSeat(d4, EZENUM, QStringLiteral("9"));
+    const QVector<QStringList> dTrains = {g1, d4};
+    core::SelectionContext preferD = ctx;
+    preferD.selectedTrainSet = labelSet(QStringList{QStringLiteral("G1"), QStringLiteral("D4")});
+    QCOMPARE(pickTrain(snapshotOf(dTrains, preferD)).index, 0);
 }
 
 // 车次规则也是链式优先级，余票充足规则排最前。
@@ -2219,11 +2246,17 @@ void AnalysisTest::trainPrefixMappingFollowsNewNumbering()
     QCOMPARE(core::trainFilterKey(QChar()), QLatin1Char('O'));
     QCOMPARE(core::trainCategoryOf(QLatin1Char('L')), core::TrainCategory::Other);
 
-    // 「G 优先」在新版里必须同时覆盖 X。
+    // 「X/G 优先」同时覆盖 X、G，不含 D。
     QVERIFY(core::isHighSpeed(QLatin1Char('X')));
     QVERIFY(core::isHighSpeed(QLatin1Char('G')));
     QVERIFY(!core::isHighSpeed(QLatin1Char('D')));
     QVERIFY(!core::isHighSpeed(QLatin1Char('Z')));
+
+    // 「T/K 优先」覆盖 T、K，不再放行 D。
+    QVERIFY(core::isTK(QLatin1Char('T')));
+    QVERIFY(core::isTK(QLatin1Char('K')));
+    QVERIFY(!core::isTK(QLatin1Char('D')));
+    QVERIFY(!core::isTK(QLatin1Char('G')));
 }
 
 QTEST_GUILESS_MAIN(AnalysisTest)

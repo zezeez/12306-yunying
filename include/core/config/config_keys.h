@@ -72,6 +72,7 @@ constexpr const char *kTrainBeginHour = "train/begin_hour";
 constexpr const char *kTrainBeginMinute = "train/begin_minute";
 constexpr const char *kTrainEndHour = "train/end_hour";
 constexpr const char *kTrainEndMinute = "train/end_minute";
+// 键名沿用历史命名，避免已有配置失效：prefer_g 是 X/G 优先，prefer_d 是 T/K 优先。
 constexpr const char *kTrainPreferD = "train/prefer_d";
 constexpr const char *kTrainPreferG = "train/prefer_g";
 constexpr const char *kTrainPreferTimeRange = "train/prefer_time_range";

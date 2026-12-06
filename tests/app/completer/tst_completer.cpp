@@ -130,7 +130,7 @@ void CompleterTest::usageCanOutrankHot()
     QHash<QByteArray, int> usage;
     usage.insert(QByteArray::fromHex(kBeiliu), 30);
     index->applyUsage(usage);
-    QCOMPARE(index->complete("bei").first(), QStringLiteral("北流 beiliu"));
+    QCOMPARE(index->complete("bei").constFirst(), QStringLiteral("北流 beiliu"));
 }
 
 void CompleterTest::candidateExposesWeight()

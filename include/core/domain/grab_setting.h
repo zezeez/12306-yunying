@@ -46,6 +46,7 @@ struct TrainPrioSetting {
     bool strictStartTimePrio = false;
     bool sufficientTicketPrio = true;
     bool travelTimeShortPrio = false;
+    // 字段名沿用历史命名：preferGPrio 是 X/G 优先，preferDPrio 是 T/K 优先。
     bool preferGPrio = false;
     bool preferDPrio = false;
     bool preferTimeRangePrio = false;

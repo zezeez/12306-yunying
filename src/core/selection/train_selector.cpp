@@ -82,7 +82,7 @@ bool TrainCandidateFilter::matchesPreference(int index) const
         return false;
     }
     if (prio.preferDPrio && !row[ESTATIONTRAINCODE].isEmpty()
-        && row[ESTATIONTRAINCODE][0] != 'D') {
+        && !core::isTK(row[ESTATIONTRAINCODE].at(0))) {
         return false;
     }
     if (prio.preferTimeRangePrio) {
@@ -149,7 +149,7 @@ TrainSelection TrainSelector::select(const SelectionSnapshot &snapshot, const Ti
 
     switch (rule) {
     case TrainRule::SufficientTicket: {
-        // 首选 G/D 与优先时间段。这些条件把候选全筛掉时，整轮重来一次（不带条件）。
+        // 首选 X/G 或 T/K 与优先时间段。这些条件把候选全筛掉时，整轮重来一次（不带条件）。
         // 旧实现用 goto again 回跳，这里是同一语义的两轮循环。
         bool applyConditions = true;
         while (true) {

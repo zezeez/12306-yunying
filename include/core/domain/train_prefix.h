@@ -62,11 +62,19 @@ inline QChar trainFilterKey(QChar prefix)
     return trainCategoryOf(prefix) == TrainCategory::Other ? QLatin1Char('O') : prefix;
 }
 
-// 「G 字头优先」在新版里应当同时覆盖 X：两者都是 350 km/h 及以上的动车组。
+// 「X/G 优先」：新版字头里 X、G 都是 350 km/h 及以上的动车组。
 inline bool isHighSpeed(QChar prefix)
 {
     const TrainCategory category = trainCategoryOf(prefix);
     return category == TrainCategory::NewHighSpeed || category == TrainCategory::HighSpeed;
+}
+
+// 「T/K 优先」：新版编排里 T 是 300 km/h、K 是 200-250 km/h 动车组，
+// 取代旧版用 D 表示的动车偏好。
+inline bool isTK(QChar prefix)
+{
+    const TrainCategory category = trainCategoryOf(prefix);
+    return category == TrainCategory::Emu300 || category == TrainCategory::Emu250;
 }
 
 } // namespace core

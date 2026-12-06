@@ -253,7 +253,7 @@ void PayClient::queryNoCompleteOrderReply(QNetworkReply *reply)
         return;
     }
 
-    const QVariantList dbList = varMap[_("data")].toMap()[_("orderDBList")].toList();
+    const QVariantList dbList = varMap.value(_("data")).toMap().value(_("orderDBList")).toList();
     const PayReplyVerdict verdict = judgeNoCompleteOrderReply(true, !dbList.isEmpty());
     if (verdict == PayReplyVerdict::NoPending) {
         logMessage(_("当前没有待支付的订单"));
@@ -266,7 +266,7 @@ void PayClient::queryNoCompleteOrderReply(QNetworkReply *reply)
     QString arriveTime;
     const QVariantList tickets = itemMap[_("tickets")].toList();
     for (const QVariant &ticket : tickets) {
-        const QVariantMap stationTrain = ticket.toMap()[_("stationTrainDTO")].toMap();
+        const QVariantMap stationTrain = ticket.toMap().value(_("stationTrainDTO")).toMap();
         arriveTime += stationTrain[_("station_train_code")].toString() + ',' +
                       stationTrain[_("arrive_time")].toString() + ';';
     }
@@ -369,7 +369,7 @@ void PayClient::payCheckNewReply(QNetworkReply *reply)
         fail(replyCheck.category, _("主动唤起支付失败"));
         return;
     }
-    m_context.payForm = varMap[_("data")].toMap()[_("payForm")].toMap();
+    m_context.payForm = varMap.value(_("data")).toMap().value(_("payForm")).toMap();
     advance(PayFlowEvent::Succeeded);
     // IP 与 payForm 谁先到都行：已经在手上的 IP 立刻把流程推到收银台，
     // 后到的 IP 回包只会命中自环，不会重复发请求。
@@ -509,7 +509,8 @@ void PayClient::cqueryQueueReply(QNetworkReply *reply)
         return;
     }
     const QVariantMap data = varMap[_("data")].toMap();
-    const QString reserveNo = data[_("order")].toMap()[_("reserve_no")].toString();
+    const QVariantMap order = data.value(_("order")).toMap();
+    const QString reserveNo = order.value(_("reserve_no")).toString();
     const PayReplyVerdict verdict =
         judgeCandidateQueueReply(true, data[_("flag")].toBool(), data[_("status")].toInt(),
                                  !reserveNo.isEmpty());
@@ -590,7 +591,7 @@ void PayClient::cpayCheckReply(QNetworkReply *reply)
         fail(replyCheck.category, _("候补支付检查失败"));
         return;
     }
-    m_context.payForm = varMap[_("data")].toMap()[_("payForm")].toMap();
+    m_context.payForm = varMap.value(_("data")).toMap().value(_("payForm")).toMap();
     advance(PayFlowEvent::Succeeded);
     if (m_context.hasPublicIp()) {
         advance(PayFlowEvent::IpReady);

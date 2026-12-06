@@ -82,15 +82,15 @@ void TrainNoDialog::setUp()
 
     QRadioButton *suffientRb = new QRadioButton(tr("余票充足的车次优先提交"));
     QRadioButton *defaultRb = new QRadioButton(tr("默认"));
-    QRadioButton *preferGRb = new QRadioButton(tr("G开头的优先提交"));
-    QRadioButton *preferDRb = new QRadioButton(tr("D开头的优先提交"));
+    QRadioButton *preferXGRb = new QRadioButton(tr("X/G优先提交"));
+    QRadioButton *preferTKRb = new QRadioButton(tr("T/K优先提交"));
     QRadioButton *timeRangeRb = new QRadioButton(tr("以下时间段优先提交"));
     QButtonGroup *btnGroup2 = new QButtonGroup;
 
     connect(suffientRb, &QRadioButton::toggled, this, [=](bool checked) {
         defaultRb->setEnabled(checked);
-        preferGRb->setEnabled(checked);
-        preferDRb->setEnabled(checked);
+        preferXGRb->setEnabled(checked);
+        preferTKRb->setEnabled(checked);
         timeRangeRb->setEnabled(checked);
         core::ConfigStore setting;
         setting.setValue(core::kTrainSufficientTicket, checked);
@@ -99,8 +99,8 @@ void TrainNoDialog::setUp()
     suffientRb->setChecked(checked);
     suffientRb->setFont(font);
     defaultRb->setEnabled(checked);
-    preferGRb->setEnabled(checked);
-    preferDRb->setEnabled(checked);
+    preferXGRb->setEnabled(checked);
+    preferTKRb->setEnabled(checked);
     timeRangeRb->setEnabled(checked);
 
     btnGroup->addButton(suffientRb);
@@ -109,7 +109,7 @@ void TrainNoDialog::setUp()
 
     QVBoxLayout *vLayout5 = new QVBoxLayout;
 
-    // “默认优先”没有自己的存储：它等价于“既不优先 G 也不优先 D”。
+    // “默认优先”没有自己的存储：它等价于“既不优先 X/G 也不优先 T/K”。
     connect(defaultRb, &QRadioButton::toggled, this, [this](bool checked) {
         if (!checked) {
             return;
@@ -125,27 +125,27 @@ void TrainNoDialog::setUp()
     btnGroup2->addButton(defaultRb);
     vLayout5->addWidget(defaultRb);
 
-    connect(preferGRb, &QRadioButton::toggled, this, [this](bool checked) {
+    connect(preferXGRb, &QRadioButton::toggled, this, [this](bool checked) {
         core::ConfigStore setting;
         setting.setValue(core::kTrainPreferG, checked);
     });
 
     checked = setting.value(core::kTrainPreferG, false).value<bool>();
-    preferGRb->setChecked(checked);
-    preferGRb->setFont(font);
+    preferXGRb->setChecked(checked);
+    preferXGRb->setFont(font);
 
-    btnGroup2->addButton(preferGRb);
-    vLayout5->addWidget(preferGRb);
+    btnGroup2->addButton(preferXGRb);
+    vLayout5->addWidget(preferXGRb);
 
-    connect(preferDRb, &QRadioButton::toggled, this, [this](bool checked) {
+    connect(preferTKRb, &QRadioButton::toggled, this, [this](bool checked) {
         core::ConfigStore setting;
         setting.setValue(core::kTrainPreferD, checked);
     });
     checked = setting.value(core::kTrainPreferD, false).value<bool>();
-    preferDRb->setChecked(checked);
-    preferDRb->setFont(font);
-    btnGroup2->addButton(preferDRb);
-    vLayout5->addWidget(preferDRb);
+    preferTKRb->setChecked(checked);
+    preferTKRb->setFont(font);
+    btnGroup2->addButton(preferTKRb);
+    vLayout5->addWidget(preferTKRb);
 
     connect(timeRangeRb, &QRadioButton::toggled, this, [this](bool checked) {
         core::ConfigStore setting;
