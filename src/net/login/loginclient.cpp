@@ -180,13 +180,18 @@ void LoginClient::setupFlow()
     attach(LoginProbingConf, LoginFlowEvent::NoSession, LoginIdle, [this](LoginContext &) {
         m_keepLoginTimer.stop();
         emit qrCodeLoginAvailable(false);
+        // 只有状态机确认未登录才发布探测结果。conf 回包的 is_login=N 对 UAM 用户
+        // 只是"要走 uamtk-static"，不能据此弹登录框（否则已登录的 UAM 用户会闪一下）。
+        emit loginConfProbed(false);
         return true;
     });
     attach(LoginCheckingUam, LoginFlowEvent::SessionLost, LoginIdle, [this](LoginContext &) {
-        // 自检发现未登录是稳定状态，不是"登录态失效"：不通知 UI/抓票、不重探 conf。
+        // 自检发现未登录是稳定状态，不是"登录态失效"：不发失效通知、不重探 conf。
+        // 但要发布探测结果=未登录，启动流程据此弹登录框。
         // 真正的失效通知只来自保活定时器与下单/候补的失效回包（reportSessionLost）。
         m_keepLoginTimer.stop();
         emit qrCodeLoginAvailable(LoginConf::instance().isSweepLogin);
+        emit loginConfProbed(false);
         return true;
     });
 
@@ -508,6 +513,7 @@ void LoginClient::getLoginConfReply(QNetworkReply *reply)
     LoginConf &lconf = LoginConf::instance();
     if (!replyCheck.isOk()) {
         if (m_flow.state() == LoginProbingConf) {
+            emit loginConfProbed(false);
             advance(eventOf(judgeLoginConfReply(false, false, false)));
         }
         return;
@@ -517,6 +523,7 @@ void LoginClient::getLoginConfReply(QNetworkReply *reply)
     if (dataMap.isEmpty()) {
         // 没有 data 就不能拿上一次的 isLogin 冒充本次结论。
         if (m_flow.state() == LoginProbingConf) {
+            emit loginConfProbed(false);
             advance(eventOf(judgeLoginConfReply(false, false, false)));
         }
         return;
@@ -534,6 +541,8 @@ void LoginClient::getLoginConfReply(QNetworkReply *reply)
         }
     }
     // 用户切到扫码页抢占了自检时，配置已经刷新，但迟到回包不能再推进流程。
+    // 这里不发布探测结果：is_login=N 对 UAM 用户不是"未登录"，要走完
+    // uamtk-static 才知道；结论由 NoSession / SessionLost 两条边统一发布。
     if (m_flow.state() == LoginProbingConf) {
         advance(eventOf(judgeLoginConfReply(true, lconf.isLogin, lconf.isUamLogin)));
     }

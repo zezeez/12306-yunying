@@ -24,7 +24,7 @@ public:
     // 抢票中注销要先确认；判定函数由主窗口注入，流程本身不认识抓票控制器。
     void setGrabActiveChecker(std::function<bool()> checker);
 
-    // 主窗口启动时只调一次：恢复上次的登录方式与账号。
+    // 主窗口启动时只调一次：建好登录页。是否弹出交给 getLoginConf 的回包决定。
     void setUp();
 
 public slots:
@@ -44,6 +44,7 @@ signals:
                                FlowPromptStyle style, const FlowConfirmation &onYes);
 
 private:
+    void onLoginConfProbed(bool isLogin);
     void onLogoutSucceeded();
     void showMainWindow();
 

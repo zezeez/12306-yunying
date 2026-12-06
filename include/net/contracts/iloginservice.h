@@ -42,6 +42,9 @@ signals:
     // 登录成功（本地登录与统一认证登录说的是同一件事，只有这一个事实）。
     void loginSucceeded();
     void logoutSucceeded();
+    // 启动/重探的 getLoginConf 已回包：isLogin=true 表示当前已登录，
+    // false 表示未登录。只发布探测结果，不代表登录态"失效"（那是 loginStateLost）。
+    void loginConfProbed(bool isLogin);
     // 服务端是否支持扫码登录。界面据此决定要不要给出扫码入口。
     void qrCodeLoginAvailable(bool available);
     // 二维码正在获取中（还没有拿到图）。

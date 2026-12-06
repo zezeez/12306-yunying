@@ -15,6 +15,8 @@ SessionFlow::SessionFlow(net::NetworkExecutor *executor, ILoginService *login, Q
 {
     connect(m_login, &ILoginService::loginSucceeded,
             this, &SessionFlow::onLoginSucceeded, Qt::QueuedConnection);
+    connect(m_login, &ILoginService::loginConfProbed,
+            this, &SessionFlow::onLoginConfProbed, Qt::QueuedConnection);
     connect(m_login, &ILoginService::loginStateLost,
             this, &SessionFlow::onLoginExpired, Qt::QueuedConnection);
     connect(m_login, &ILoginService::logoutSucceeded,
@@ -31,6 +33,17 @@ void SessionFlow::setGrabActiveChecker(std::function<bool()> checker)
 void SessionFlow::setUp()
 {
     emit loginPageSetUpRequested();
+    // 弹窗时机交给 getLoginConf 的回包：未登录才弹（onLoginConfProbed），
+    // 已登录不动，登录成功的 loginSucceeded → showMainWindow() 会保持隐藏。
+    // 探测未登录是稳定状态（bb7faf2 后不再发 loginStateLost），弹窗不能依赖
+    // loginStateLost——那个信号只保留给保活/下单的真实失效。
+}
+
+void SessionFlow::onLoginConfProbed(bool isLogin)
+{
+    if (!isLogin) {
+        showLogin();
+    }
 }
 
 void SessionFlow::onLoginSucceeded()
