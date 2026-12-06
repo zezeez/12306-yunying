@@ -30,6 +30,9 @@ const QVector<SeatTypeInfo> &table()
          core::PriceBucket::Second, 4, 2, 2},
         {EGRNUM, "deluxe_soft_sleeper", QStringLiteral("高级软卧"), QChar('6'), QChar('6'),
          core::PriceBucket::DeluxeSoftSleeper, 5, 5, 10},
+        // 动卧票价码 'F' 与软卧 '4'、一等卧 'I' 同属「软卧/动卧」一列（GR_ 才是
+        // 高级软卧列，收 '6' 与高级动卧 'A'）。12306 查票页 JS 的 seat_types 映射
+        // 即如此；把 'F' 归到 DeluxeSoftSleeper 会让 D 字头动卧票价跑到高级软卧列。
         {ERWNUM, "soft_sleeper", QStringLiteral("软卧"), QChar('4'), QChar('4'),
          core::PriceBucket::SoftSleeper, 6, 6, 9},
         {EYWNUM, "hard_sleeper", QStringLiteral("硬卧"), QChar('3'), QChar('3'),
@@ -42,10 +45,10 @@ const QVector<SeatTypeInfo> &table()
          core::PriceBucket::NoSeat, 10, 11, 0},
         {EQTNUM, "other", QStringLiteral("其他"), QChar('H'), QChar('H'),
          core::PriceBucket::Other, 11, 12, -1},
-        // 动卧没有独立列：票价落在“高级软卧”档，余票也不单独显示，
-        // 但提交订单时必须用 'F'，所以它必须留在表里。
+        // 动卧没有独立列：票价落在“软卧/动卧”档（与 '4'/'I' 同列），余票也不
+        // 单独显示，但提交订单时必须用 'F'，所以它必须留在表里。
         {ESRRBNUM, "sleeper", QStringLiteral("动卧"), QChar('F'), QChar('F'),
-         core::PriceBucket::DeluxeSoftSleeper, -1, 7, 11},
+         core::PriceBucket::SoftSleeper, -1, 7, 11},
         // 车次信息表里 EYBNUM 这一列没有任何界面/协议含义，保留占位以免
         // 余票矩阵的列号整体平移。
         {EYBNUM, "reserved_yb", QString(), QChar(0), QChar(0),

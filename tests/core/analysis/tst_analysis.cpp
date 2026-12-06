@@ -368,6 +368,7 @@ private slots:
     void trainRowComputesCrossDayDays();
     void trainRowMarksCandidateSeats();
     void trainRowParsesPriceAndKeepsDisplayMode();
+    void trainRowDongwoPriceLandsInSoftSleeperColumn();
     void trainRowRequestControlsExtrasAndBookableCount();
     void trainRowSeparatesInvalidTrainsAndStripsRemark();
     void analysisTrainSkipsFrozenTrains();
@@ -559,6 +560,24 @@ void AnalysisTest::seatCatalogIsConsistent()
     QCOMPARE(core::SeatTypeCatalog::submitCodeOfField(EGRNUM), QChar('6'));
     QCOMPARE(core::SeatTypeCatalog::byTicketIndex(seatColumn(EGRNUM))->submitCode, QChar('6'));
     QCOMPARE(core::SeatTypeCatalog::ticketColumnCount(), int(EYPEX) - int(EGGNUM));
+
+    // 卧铺票价码分组以 12306 查票页 JS 为准：GR_ 收 6/A，RW_ 收 4/I，SRRB_ 收 F。
+    // 本表把 RW_ 与 SRRB_ 合并成「软卧/动卧」一列，所以 F 必须与 4/I 同档。
+    // 曾把 F 归到 DeluxeSoftSleeper，导致 D 字头动卧票价显示到「高级软卧」列。
+    QCOMPARE(*core::SeatTypeCatalog::bucketOfPriceCode(QChar('6')),
+             core::PriceBucket::DeluxeSoftSleeper);
+    QCOMPARE(*core::SeatTypeCatalog::bucketOfPriceCode(QChar('A')),
+             core::PriceBucket::DeluxeSoftSleeper);
+    QCOMPARE(*core::SeatTypeCatalog::bucketOfPriceCode(QChar('4')),
+             core::PriceBucket::SoftSleeper);
+    QCOMPARE(*core::SeatTypeCatalog::bucketOfPriceCode(QChar('I')),
+             core::PriceBucket::SoftSleeper);
+    QCOMPARE(*core::SeatTypeCatalog::bucketOfPriceCode(QChar('F')),
+             core::PriceBucket::SoftSleeper);
+    QCOMPARE(*core::SeatTypeCatalog::bucketOfPriceCode(QChar('3')),
+             core::PriceBucket::HardSleeper);
+    QCOMPARE(*core::SeatTypeCatalog::bucketOfPriceCode(QChar('J')),
+             core::PriceBucket::HardSleeper);
 
     // 占列的席别必须按 displayRank 有序，且档位不重复
     // （特等座/商务座同档是唯一的重复）。
@@ -2200,6 +2219,37 @@ void AnalysisTest::trainRowParsesPriceAndKeepsDisplayMode()
         QVERIFY(cell.showPrice);
     }
     QVERIFY(found);
+}
+
+// D 字头动卧的票价码是 'F'，12306 查票页 JS 把它归在 SRRB_（动卧），
+// 本表与软卧合并为「软卧/动卧」列。曾误归 DeluxeSoftSleeper，
+// 结果 D 字头车的动卧票价跑到「高级软卧」列显示。
+void AnalysisTest::trainRowDongwoPriceLandsInSoftSleeperColumn()
+{
+    core::TrainRowRequest filter = showAllTypes();
+    filter.showPrice = true;
+
+    QStringList train = makeTrain(QStringLiteral("D705"));
+    // 'F'(动卧) + 价格 02345(角，即 234.5 元) + 余票 0010。
+    train[EYPINFONEW] = QStringLiteral("F023450010");
+    const core::TrainRowResult result =
+        core::TrainRowBuilder::build({train}, stationMap(), filter);
+    QCOMPARE(result.rows.size(), 1);
+
+    const core::TrainSeatCell *softCell = nullptr;
+    const core::TrainSeatCell *deluxeCell = nullptr;
+    for (const core::TrainSeatCell &cell : result.rows.at(0).seats) {
+        if (cell.bucket == core::PriceBucket::SoftSleeper) {
+            softCell = &cell;
+        } else if (cell.bucket == core::PriceBucket::DeluxeSoftSleeper) {
+            deluxeCell = &cell;
+        }
+    }
+    QVERIFY(softCell);
+    QVERIFY(softCell->hasPrice);
+    QCOMPARE(softCell->price, 234.5);
+    QVERIFY(deluxeCell);
+    QVERIFY(!deluxeCell->hasPrice);  // 高级软卧列不应出现动卧票价
 }
 
 // core 不再知道"界面是不是在抢票"，只认"这次要不要算附加事实、要不要统计可预订数"。
