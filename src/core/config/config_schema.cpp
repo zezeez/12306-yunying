@@ -69,6 +69,7 @@ const QList<ConfigField> &configFields()
         { kSettingAutoSyncServerTime, ConfigValueType::Bool, QVariant(false) },
         { kSettingDepartureEndHour, ConfigValueType::Int, QVariant(24) },
         { kSettingDepartureStartHour, ConfigValueType::Int, QVariant(0) },
+        { kSettingFilterSameCityStation, ConfigValueType::Bool, QVariant(false) },
         { kSettingCustomMusic, ConfigValueType::Bool, QVariant(false) },
         { kSettingCustomMusicPath, ConfigValueType::String, QVariant(QString::fromLatin1("")) },
         { kSettingMusicIndex, ConfigValueType::Int, QVariant(0) },

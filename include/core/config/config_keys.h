@@ -61,6 +61,8 @@ constexpr const char *kSeatTypeSufficientSeatType = "seat_type/sufficient_seat_t
 constexpr const char *kSettingAutoSyncServerTime = "setting/auto_sync_server_time";
 constexpr const char *kSettingDepartureEndHour = "setting/departure_end_hour";
 constexpr const char *kSettingDepartureStartHour = "setting/departure_start_hour";
+// 过滤同城站：只影响余票表格显示，不参与抢票选车。
+constexpr const char *kSettingFilterSameCityStation = "setting/filter_same_city_station";
 constexpr const char *kSettingCustomMusic = "setting/custom_music";
 constexpr const char *kSettingCustomMusicPath = "setting/custom_music_path";
 constexpr const char *kSettingMusicIndex = "setting/music_index";

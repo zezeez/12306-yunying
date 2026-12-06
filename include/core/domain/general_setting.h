@@ -17,6 +17,9 @@ struct GeneralSetting {
     QString timeServer = QStringLiteral("ntp1.nim.ac.cn");
     int startTimeRange1 = 0;
     int startTimeRange2 = 24;
+    // 只过滤表格显示：12306 按城市查询会混进同城其它站（查“北京”返回
+    // 北京南/北京西），开启后只显示站名与查询站名精确相等的车次。
+    bool filterSameCityStation = false;
 };
 
 #endif // CORE_DOMAIN_GENERAL_SETTING_H

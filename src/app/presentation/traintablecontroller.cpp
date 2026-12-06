@@ -149,6 +149,9 @@ void TrainTableController::present(const core::TicketQueryResult &queryResult)
     request.startHour = (*m_config).generalSetting.startTimeRange1;
     request.endHour = (*m_config).generalSetting.startTimeRange2;
     request.showPrice = m_showPriceProvider ? m_showPriceProvider() : false;
+    request.filterSameCityStation = (*m_config).generalSetting.filterSameCityStation;
+    request.fromStationName = uc.staFromName;
+    request.toStationName = uc.staToName;
     // 抢票中不做跨天历时、票价与"已选车次"下拉的计算（会拖慢抢票），
     // 也不需要可预订车次的汇总；这些判断属于界面策略，core 只认"这次要不要"。
     const bool grabbing = m_grabActive ? m_grabActive() : false;

@@ -255,6 +255,18 @@ TrainRowResult TrainRowBuilder::build(const QVector<QStringList> &trains,
             }
         }
 
+        // 同城站过滤（只影响表格显示）：12306 按城市查票时会返回同城其它站的车次，
+        // 这里要求出发站名和到达站名都与查询站名精确相等。站名取自查询回包的
+        // stationMap（三字码→站名），与用户输入的站名是同一套中文写法。
+        if (request.filterSameCityStation && !request.fromStationName.isEmpty()
+            && !request.toStationName.isEmpty()) {
+            if (stationMap.value(trainInfo[EFROMSTATIONTELECODE]) != request.fromStationName
+                || stationMap.value(trainInfo[ETOSTATIONTELECODE]) != request.toStationName) {
+                --result.shownCount;
+                continue;
+            }
+        }
+
         if (request.wantBookableCount && trainInfo[ECANWEBBUY] == _("Y")) {
             ++result.bookableCount;
         }

@@ -78,6 +78,12 @@ struct TrainRowRequest {
     int startHour = 0;        // 出发时间过滤 [startHour, endHour)
     int endHour = 24;
     bool showPrice = false;   // MainWindow 的界面显示状态，经控制器注入
+    // 过滤同城站：只作用于表格显示。开启时车次的出发站名与到达站名都必须
+    // 与查询站名精确相等，否则隐藏（查“北京”时过滤掉北京南/北京西的车次）。
+    // 两个查询站名任一为空时不启用，避免把表格整张清空。
+    bool filterSameCityStation = false;
+    QString fromStationName;
+    QString toStationName;
     bool wantExtras = true;      // 是否计算跨天历时/票价/加入已选车次
     bool wantBookableCount = true; // 是否统计可预订车次数
 

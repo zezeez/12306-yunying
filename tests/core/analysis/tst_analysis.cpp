@@ -362,6 +362,7 @@ private slots:
     void analysisTrainReturnsMinusOneWhenNothingIsBookable();
 
     void trainRowFiltersByTrainType();
+    void trainRowFiltersBySameCityStation();
     void trainTypeFilterEmptyMeansShowEverything();
     void trainRowHonoursStartHourWindow();
     void trainRowComputesCrossDayDays();
@@ -2018,6 +2019,54 @@ void AnalysisTest::trainRowFiltersByTrainType()
     QCOMPARE(result.rows.at(0).trainCode, QStringLiteral("G1"));
     // ECANWEBBUY 为 "Y"，空闲时要把可预订数报出来。
     QCOMPARE(result.bookableCount, 1);
+}
+
+// 过滤同城站：只影响表格显示，要求出发站名与到达站名都与查询站名精确相等。
+// 站名取自 stationMap（三字码→站名），默认 makeTrain 用的是 BJP/SHH。
+void AnalysisTest::trainRowFiltersBySameCityStation()
+{
+    // 用 12306 的真实电报码：VNP=北京南、BXP=北京西、SHH=上海虹桥、AOH=上海南。
+    core::StationCodeMap map;
+    map.insert(QStringLiteral("VNP"), QStringLiteral("北京南"));
+    map.insert(QStringLiteral("BXP"), QStringLiteral("北京西"));
+    map.insert(QStringLiteral("SHH"), QStringLiteral("上海虹桥"));
+    map.insert(QStringLiteral("AOH"), QStringLiteral("上海南"));
+
+    QStringList exact = makeTrain(QStringLiteral("G1"));      // VNP->SHH：两边精确匹配
+    exact[EFROMSTATIONTELECODE] = QStringLiteral("VNP");
+    QStringList sameCity = makeTrain(QStringLiteral("G2"));   // BXP->SHH：出发是同城站
+    sameCity[EFROMSTATIONTELECODE] = QStringLiteral("BXP");
+    QStringList toSameCity = makeTrain(QStringLiteral("G3")); // VNP->AOH：到达是同城站
+    toSameCity[EFROMSTATIONTELECODE] = QStringLiteral("VNP");
+    toSameCity[ETOSTATIONTELECODE] = QStringLiteral("AOH");
+    const QVector<QStringList> trains = {exact, sameCity, toSameCity};
+
+    // 开关关闭：三趟全显示。
+    core::TrainRowRequest off = showAllTypes();
+    QCOMPARE(core::TrainRowBuilder::build(trains, map, off).shownCount, 3);
+
+    // 开关开启、两边都精确匹配：只留 G1。
+    core::TrainRowRequest on = showAllTypes();
+    on.filterSameCityStation = true;
+    on.fromStationName = QStringLiteral("北京南");
+    on.toStationName = QStringLiteral("上海虹桥");
+    const core::TrainRowResult filtered = core::TrainRowBuilder::build(trains, map, on);
+    QCOMPARE(filtered.totalCount, 3);
+    QCOMPARE(filtered.shownCount, 1);
+    QCOMPARE(filtered.rows.size(), 1);
+    QCOMPARE(filtered.rows.at(0).trainCode, QStringLiteral("G1"));
+    // 汇总按过滤后的车次统计，避免"共查询到 3 趟、已过滤 2 趟"却报 3 趟可预订。
+    QCOMPARE(filtered.bookableCount, 1);
+
+    // 查询站名与回包站名是同一套写法时才精确匹配：查"北京"不该命中"北京南"。
+    core::TrainRowRequest cityQuery = on;
+    cityQuery.fromStationName = QStringLiteral("北京");
+    QCOMPARE(core::TrainRowBuilder::build(trains, map, cityQuery).rows.size(), 0);
+
+    // 任一查询站名为空时不启用过滤，避免配置未填就把表格整张清空。
+    core::TrainRowRequest missing = on;
+    missing.toStationName.clear();
+    QCOMPARE(core::TrainRowBuilder::build(trains, map, missing).shownCount, 3);
 }
 
 // 旧实现的 TrainFilter::showTypes 是 256 长 bool 向量：空向量时 typeShown() 恒为 false，

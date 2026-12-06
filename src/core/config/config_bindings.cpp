@@ -199,6 +199,7 @@ const QList<ConfigBinding> &configBindings()
         CFG_BOOL(kSettingAutoSyncServerTime, generalSetting.autoSyncServerTime),
         CFG_INT(kSettingDepartureEndHour, generalSetting.startTimeRange2),
         CFG_INT(kSettingDepartureStartHour, generalSetting.startTimeRange1),
+        CFG_BOOL(kSettingFilterSameCityStation, generalSetting.filterSameCityStation),
         CFG_BOOL(kSettingCustomMusic, generalSetting.customMusic),
         CFG_STR(kSettingCustomMusicPath, generalSetting.customMusicPath),
         { kSettingMusicIndex,

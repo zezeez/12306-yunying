@@ -152,6 +152,23 @@ void GeneralSettingsPage::build(QTabWidget *tab)
     hLayout2->setSpacing(10);
     hLayout2->addStretch(1);
     vlayout1->addLayout(hLayout2);
+
+    // 初值来自已装载的配置，不能在这里硬写 24，否则每次打开设置页都会把用户的选择覆盖掉。
+    ConfigData *configData = m_config;
+
+    // 过滤同城站：12306 按城市查票时会把同城其它站的车次也混进结果
+    // （查“北京”会返回北京南/北京西）。勾选后表格只显示站名与查询站名
+    // 精确相等的车次；只影响显示，不改抢票选车的结果。
+    QCheckBox *sameCityCb = new QCheckBox(tr("过滤同城站"));
+    sameCityCb->setToolTip(tr("按城市查询时，12306 会返回同城其它车站的车次。\n"
+                              "勾选后只显示出发站、到达站都与查询站名完全相同的车次；\n"
+                              "仅影响余票表格显示，不影响抢票选车。"));
+    sameCityCb->setChecked(configData->generalSetting.filterSameCityStation);
+    connect(sameCityCb, &QCheckBox::toggled, this, [this](bool checked) {
+        m_settings.setValue(core::kSettingFilterSameCityStation, checked);
+    });
+    vlayout1->addWidget(sameCityCb);
+
     QLabel *label = new QLabel(tr("出发时间: "));
     QSpinBox *sbTime = new QSpinBox;
     sbTime->setMinimum(0);
@@ -160,8 +177,7 @@ void GeneralSettingsPage::build(QTabWidget *tab)
     QSpinBox *sbTime1 = new QSpinBox;
     sbTime1->setMinimum(1);
     sbTime1->setMaximum(24);
-    // 初值来自已装载的配置，不能在这里硬写 24，否则每次打开设置页都会把用户的选择覆盖掉。
-    ConfigData *configData = m_config;
+
     const int departStart = qBound(0, configData->generalSetting.startTimeRange1, 23);
     const int departEnd = qBound(departStart + 1, configData->generalSetting.startTimeRange2, 24);
     sbTime->setValue(departStart);
@@ -199,7 +215,7 @@ void GeneralSettingsPage::build(QTabWidget *tab)
     // 匿名余票查询：只影响余票查询的 Cookie 作用域。开启后查询不携带登录态
     // Cookie，但仍带容器会话 JSESSIONID——完全匿名会被 302 到 error.html。
     core::ConfigStore &setting = m_settings;
-    QCheckBox *anonQueryCb = new QCheckBox(tr("匿名余票查询（登录后不携带登录信息）"));
+    QCheckBox *anonQueryCb = new QCheckBox(tr("匿名余票查询"));
     anonQueryCb->setToolTip(tr("开启后余票查询只携带站点会话 Cookie，不携带账号登录态；\n"
                               "不影响查询成功率，但部分账号相关的展示可能不同"));
     connect(anonQueryCb, &QCheckBox::toggled, this, [this] (bool checked) {
