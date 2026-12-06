@@ -232,7 +232,7 @@ void ProtocolPayloadTest::parsesWxNotifyReply()
     const QVariantMap payload{
         {QStringLiteral("data"),
          QVariantMap{{QStringLiteral("errno"), 0},
-                     {QStringLiteral("error"), QStringLiteral("")},
+                     {QStringLiteral("error"), QString()},
                      {QStringLiteral("pushid"), QStringLiteral("push-1")},
                      {QStringLiteral("readkey"), QStringLiteral("read-1")}}}
     };
@@ -248,7 +248,7 @@ void ProtocolPayloadTest::parsesWxNotifyStatus()
     const QVariantMap payload{
         {QStringLiteral("data"),
          QVariantMap{{QStringLiteral("errno"), 0},
-                     {QStringLiteral("error"), QStringLiteral("")},
+                     {QStringLiteral("error"), QString()},
                      {QStringLiteral("wxstatus"),
                       QByteArray(R"({"errcode":0,"errmsg":"ok"})")}}}
     };

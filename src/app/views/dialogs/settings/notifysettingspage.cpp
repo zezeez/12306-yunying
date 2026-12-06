@@ -227,7 +227,7 @@ void NotifySettingsPage::build(QTabWidget *tab)
                 setting.setValue(core::kEmailNotifyEmailServer, text);
             });
     text = setting.value(core::kEmailNotifyEmailServer,
-                         _("")).value<QString>();
+                         QString()).value<QString>();
     domainLe->setText(text);
     QLabel *smtpDomailLa = new QLabel(tr("smtp域名"));
 
@@ -326,7 +326,7 @@ void NotifySettingsPage::build(QTabWidget *tab)
     vlayout->addWidget(keepAuthCodeCB);
 
     text = setting.value(core::kEmailNotifySenderMailDdress,
-                                 _("")).value<QString>();
+                                 QString()).value<QString>();
     {
         // 载入时把历史值归一化成完整地址：老版本的简易模式可能只存了本地部分，
         // 那样 sendMail() 会拿 foo 当发件人、被 SMTP 拒绝。归一化后立刻写回。

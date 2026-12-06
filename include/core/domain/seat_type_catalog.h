@@ -100,7 +100,7 @@ public:
     // 注意 EYBNUM 不在其中：那一列在车次信息表里没有界面/协议含义，历史实现
     // 也一直没有读它，余票矩阵的该列保持 0。改动这里会改变候补判定
     // （0 = 售罄可候补，-1 = 未知不可候补）。
-    static QVector<int> namedFields();
+    static const QVector<int> &namedFields();
 
     // 价格由低到高 / 由高到低的余票矩阵列号。
     //

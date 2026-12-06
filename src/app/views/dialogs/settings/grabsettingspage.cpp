@@ -65,7 +65,7 @@ void GrabSettingsPage::build(QTabWidget *tab)
         core::ConfigStore &setting = m_settings;
         setting.setValue(core::kGrabSettingGrabTicketTime, time.toString(_("hh:mm:ss")));
     });
-    QString timeStr = setting.value(core::kGrabSettingGrabTicketTime, _("")).value<QString>();
+    QString timeStr = setting.value(core::kGrabSettingGrabTicketTime, QString()).value<QString>();
     QTime setTime = QTime::fromString(timeStr, _("hh:mm:ss"));
     QTime curTime = QTime::currentTime();
     if (!setTime.isValid()) {

@@ -15,7 +15,8 @@ RttTracker::RttTracker(NetMetrics &metrics, QObject *context)
             return;
         }
         int total = 0;
-        for (const int d : m_samples) {
+        const QVector<int> &samples = m_samples;
+        for (const int d : samples) {
             total += d;
         }
         m_metrics.delayUpdated(static_cast<int>(total / m_samples.size()));

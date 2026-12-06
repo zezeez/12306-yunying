@@ -183,7 +183,8 @@ void SeatTypeDialog::syncSelection()
         return;
     }
     QList<QString> types;
-    for (const QString &item : dListWidget->rightListContent()) {
+    const auto &rightItems = dListWidget->rightListContent();
+    for (const QString &item : rightItems) {
         types.append(item);
     }
     m_selection->setSeatTypes(types);

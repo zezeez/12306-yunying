@@ -19,7 +19,8 @@ void TempFileRegistry::add(QTemporaryFile *file, int timeoutMs)
 
 void TempFileRegistry::clear()
 {
-    for (const QPair<QTemporaryFile *, int> &entry : m_files) {
+    const QList<QPair<QTemporaryFile *, int>> &files = m_files;
+    for (const QPair<QTemporaryFile *, int> &entry : files) {
         delete entry.first;
     }
     m_files.clear();

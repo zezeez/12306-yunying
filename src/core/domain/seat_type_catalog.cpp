@@ -258,7 +258,8 @@ const QVector<QPair<core::PriceBucket, TrainInfoEnum>> &SeatTypeCatalog::display
 {
     static const QVector<QPair<core::PriceBucket, TrainInfoEnum>> columns = [] {
         QVector<QPair<core::PriceBucket, TrainInfoEnum>> result;
-        for (const SeatTypeInfo &row : rankedBy(&SeatTypeInfo::displayRank)) {
+        const auto &ranked = rankedBy(&SeatTypeInfo::displayRank);
+        for (const SeatTypeInfo &row : ranked) {
             result.append({row.bucket, row.field});
         }
         return result;
@@ -270,7 +271,8 @@ QStringList SeatTypeCatalog::selectableSeatNames()
 {
     static const QStringList names = [] {
         QStringList result;
-        for (const SeatTypeInfo &row : rankedBy(&SeatTypeInfo::selectRank)) {
+        const auto &ranked = rankedBy(&SeatTypeInfo::selectRank);
+        for (const SeatTypeInfo &row : ranked) {
             result.append(row.name);
         }
         return result;
@@ -278,7 +280,7 @@ QStringList SeatTypeCatalog::selectableSeatNames()
     return names;
 }
 
-QVector<int> SeatTypeCatalog::namedFields()
+const QVector<int> &SeatTypeCatalog::namedFields()
 {
     static const QVector<int> fields = [] {
         QVector<int> result;
@@ -296,7 +298,8 @@ QVector<int> SeatTypeCatalog::priceOrderIndexes()
 {
     static const QVector<int> indexes = [] {
         QVector<int> result;
-        for (const SeatTypeInfo &row : rankedBy(&SeatTypeInfo::priceRank)) {
+        const auto &ranked = rankedBy(&SeatTypeInfo::priceRank);
+        for (const SeatTypeInfo &row : ranked) {
             result.append(ticketIndex(int(row.field)));
         }
         return result;

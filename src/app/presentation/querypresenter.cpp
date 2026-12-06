@@ -186,7 +186,8 @@ void QueryPresenter::onTicketData(const core::TicketQueryResult &result)
                 core::analysis::analyzeCandidate(candidateSnapshot,
                                                  (*m_config).getUserConfig().tourDate,
                                                  candidateSeatTypes, selectedTrains);
-            for (const QString &message : app::candidateMessages(candidateResult)) {
+            const auto &messages = app::candidateMessages(candidateResult);
+            for (const QString &message : messages) {
                 postLog(message);
             }
             if (candidateResult.hasCandidate) {
@@ -218,7 +219,8 @@ void QueryPresenter::onTicketData(const core::TicketQueryResult &result)
                 snapshot.stationMap = stationMap;
 
                 const core::analysis::AnalysisResult analysisResult = core::analysis::analyze(snapshot);
-                for (const QString &message : app::analysisMessages(analysisResult)) {
+                const auto &messages = app::analysisMessages(analysisResult);
+                for (const QString &message : messages) {
                     postLog(message);
                 }
                 trainNoIdx = analysisResult.hasSelectedTrain() ? analysisResult.train.index : -1;

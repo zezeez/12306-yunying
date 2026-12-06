@@ -83,7 +83,7 @@ void WxNotifySettingsPage::build(QTabWidget *tab)
     bool checked = setting.value(core::kWxNotifyKeepSendKey, true).value<bool>();
     keepSendKeyCb->setChecked(checked);
     if (checked) {
-        QString text = setting.value(core::kWxNotifySendKey, _("")).value<QString>();
+        QString text = setting.value(core::kWxNotifySendKey, QString()).value<QString>();
         sendKeyLe->setText(text);
     }
     checked = setting.value(core::kWxNotifyEnable, false).value<bool>();

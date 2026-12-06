@@ -119,7 +119,8 @@ void NotificationService::sendMailWork(const QString &content)
 
     std::vector<std::string> cclist;
     std::vector<std::string> receivers;
-    for (const QString &address : m_config->notifySetting.emailNotify.receiverEmailAddress) {
+    const auto &addresses = m_config->notifySetting.emailNotify.receiverEmailAddress;
+    for (const QString &address : addresses) {
         receivers.push_back(address.toStdString());
     }
     smtp->sendEmail(m_config->notifySetting.emailNotify.senderEmailAddress.toStdString(),

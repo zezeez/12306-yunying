@@ -568,7 +568,8 @@ const SecretBackend *secretBackendFor(const QString &stored)
 {
     // 先按非空前缀匹配：前缀是格式的显式标记，优先于"没有前缀"这个兜底。
     for (const SecretBackend *backend : knownSecretBackends()) {
-        for (const QString &readable : backend->readablePrefixes()) {
+        const auto &prefixes = backend->readablePrefixes();
+        for (const QString &readable : prefixes) {
             if (!readable.isEmpty() && stored.startsWith(readable)) {
                 return backend;
             }
@@ -576,7 +577,8 @@ const SecretBackend *secretBackendFor(const QString &stored)
     }
     // 都没有匹配上：按历史的无前缀格式处理。
     for (const SecretBackend *backend : knownSecretBackends()) {
-        for (const QString &readable : backend->readablePrefixes()) {
+        const auto &prefixes = backend->readablePrefixes();
+        for (const QString &readable : prefixes) {
             if (readable.isEmpty()) {
                 return backend;
             }

@@ -323,7 +323,7 @@ void GeneralSettingsPage::build(QTabWidget *tab)
     customLe->setEnabled(false);
     checked = setting.value(core::kSettingCustomMusic, false).value<bool>();
     customCb->setChecked(checked);
-    text = setting.value(core::kSettingCustomMusicPath, _("")).value<QString>();
+    text = setting.value(core::kSettingCustomMusicPath, QString()).value<QString>();
     customLe->setText(text);
 
     hlayout = new QHBoxLayout;

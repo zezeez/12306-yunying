@@ -78,7 +78,8 @@ CandidateEvent CandidateFlowController::processDiffDateTicketReply(QNetworkReply
         parseOptions.minimumFields = core::kTrainRowSeatFields;
         parseOptions.requireSecret = true;
         parseOptions.requireTrainCode = true;
-        for (const QStringList &trainInfo : TrainInfoParser::parseList(resultList, parseOptions)) {
+        const auto &parsedTrains = TrainInfoParser::parseList(resultList, parseOptions);
+        for (const QStringList &trainInfo : parsedTrains) {
             if (config()->candidateSetting.isCandidate) {
                 allTrain.push_back(trainInfo);
             }
@@ -92,7 +93,8 @@ CandidateEvent CandidateFlowController::processDiffDateTicketReply(QNetworkReply
     dInfo.hasUpdate = true;
     if (verdict == core::orderflow::DiffDateVerdict::NoTrains) {
         // 空结果只表示「这一轮没查到车」，不要把上一轮该日期已经收集到的车次清掉。
-        for (const auto &existing : m_context.candidateInfo.diffDateTrain) {
+        const auto &existingDates = m_context.candidateInfo.diffDateTrain;
+        for (const auto &existing : existingDates) {
             if (existing.date == date) {
                 dInfo.train = existing.train;
                 break;
@@ -126,7 +128,8 @@ CandidateEvent CandidateFlowController::processDiffDateTicketReply(QNetworkReply
             snapshot, date, m_context.selection.candidateSeatTypes,
             m_context.selection.candidateTrains);
         if (m_messages.candidateMessages) {
-            for (const QString &message : m_messages.candidateMessages(candidateResult)) {
+            const auto &messages = m_messages.candidateMessages(candidateResult);
+            for (const QString &message : messages) {
                 logMessage(message);
             }
         }

@@ -16,7 +16,8 @@ TicketMatrix buildTicketMatrix(const QVector<TrainRowFields> &trains)
     for (int i = 0; i < trains.size(); ++i) {
         const TrainRowFields &row = trains[i];
         QVector<int> columns(kTicketColumns, 0);
-        for (int field : core::SeatTypeCatalog::namedFields()) {
+        const auto &fields = core::SeatTypeCatalog::namedFields();
+        for (int field : fields) {
             const QString &text = row[field];
             int value = -1;
             if (text == QStringLiteral("有")) {

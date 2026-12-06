@@ -183,7 +183,7 @@ void QueryTicket::getPassengerInfo()
 {
     QUrl url(QStringLiteral(GETPASSENGERINFODTOS));
     ReqParam param;
-    param.put(_("_json_att"), _(""));
+    param.put(_("_json_att"), QString());
     // 与网页一致：拿到下单 token 后，取乘车人要带它；未下单前网页不带这个字段。
     // 令牌从订单流显式注入，不读共享暂存区。
     if (m_submitTokenProvider) {

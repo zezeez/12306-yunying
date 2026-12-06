@@ -121,7 +121,8 @@ QVector<StationCompletionCandidate> StationCompletionIndex::candidates(const QBy
 QStringList StationCompletionIndex::complete(const QByteArray &prefix) const
 {
     QStringList result;
-    for (const StationCompletionCandidate &candidate : candidates(prefix)) {
+    const auto &items = candidates(prefix);
+    for (const StationCompletionCandidate &candidate : items) {
         result.append(candidate.display);
     }
     return result;

@@ -133,9 +133,9 @@ void LoginDialog::setUp()
 
     bool checked = setting.value(core::kLoginKeepPasswd, false).value<bool>();
     if (checked) {
-        QString text = setting.value(core::kLoginUsername, _("")).value<QString>();
+        QString text = setting.value(core::kLoginUsername, QString()).value<QString>();
         userNameLe->setText(text);
-        text = setting.value(core::kLoginPasswd, _("")).value<QString>();
+        text = setting.value(core::kLoginPasswd, QString()).value<QString>();
         if (!text.isEmpty()) {
             // value() 在持久化层已经解码：拿到的就是明文，直接回填控件。
             // 旧格式（纯 SM4）的兼容与升级也由那一层统一处理，这里不再解密。
