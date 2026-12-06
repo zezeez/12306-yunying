@@ -156,20 +156,25 @@ void TrainTableWidget::writeRow(int rowIndex, const core::TrainRow &row)
     // 席别
     for (const core::TrainSeatCell &cell : row.seats) {
         index = m_model->index(rowIndex, columnOfPriceBucket(cell.bucket));
+
+        // 车次类型位是独立于文本的元数据（决定"其他"列画哪几个图标）。
+        // 表格行是 setRowCount 复用的：即使文本和上次相同（"其他"列多数是 "--"），
+        // 车次类型也可能已经变了。类型位必须无条件重写，
+        // 否则 delegate 会按上一次的位继续画图标，形成残留。
+        int type = 0;
+        SETCANCANDIDATE(type, cell.candidateAllowed);
+        if (cell.bucket == core::PriceBucket::Other) {
+            SETFUXING(type, row.fuxing);
+            SETZINENG(type, row.zineng);
+            SETDONGGAN(type, row.donggan);
+        }
+        m_model->setData(index, type, Qt::UserRole);
+
         if (cell.hasText && shownText(index) != cell.text) {
-            int type = 0;
-            SETCANCANDIDATE(type, cell.candidateAllowed);
-            if (cell.bucket == core::PriceBucket::Other) {
-                // 车次类型位只写在"其他"列：表头筛选和切换余票/票价都读这一列的位。
-                SETFUXING(type, row.fuxing);
-                SETZINENG(type, row.zineng);
-                SETDONGGAN(type, row.donggan);
-            }
             m_model->setData(index, cell.text, Qt::DisplayRole);
             applySeatColor(cell.text, m_model, index, cell.candidateAllowed);
             m_model->setData(index, cell.text, Qt::WhatsThisRole);
             m_model->setData(index, Qt::AlignCenter, Qt::TextAlignmentRole);
-            m_model->setData(index, type, Qt::UserRole);
         }
 
         if (cell.hasPrice) {
