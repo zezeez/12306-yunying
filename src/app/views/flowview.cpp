@@ -127,7 +127,7 @@ void FlowView::showStopStationTable(const QString &title, const core::StopStatio
     QDialog dialog(m_window);
     dialog.setWindowTitle(title);
     QVBoxLayout layout(&dialog);
-    QTableWidget table(rows.size(), headers.size(), &dialog);
+    QTableWidget table(static_cast<int>(rows.size()), static_cast<int>(headers.size()), &dialog);
     table.setHorizontalHeaderLabels(headers);
     table.setSelectionMode(QAbstractItemView::NoSelection);
     table.setEditTriggers(QAbstractItemView::NoEditTriggers);

@@ -35,6 +35,9 @@ void SecretBackendTest::writableBackendIsNegotiated()
 {
     const app::SecretBackend *backend = app::writableSecretBackend();
     QVERIFY(backend != nullptr);
+    if (!backend) {
+        return;
+    }
     QVERIFY(backend->writable());
     QVERIFY(!backend->prefix().isEmpty());
     QVERIFY(!app::SecretStore::backendName().isEmpty());
@@ -103,6 +106,9 @@ void SecretBackendTest::foreignPlatformFormatIsRejectedWithReason()
         }
     }
     QVERIFY(foreign != nullptr);
+    if (!foreign) {
+        return;
+    }
 
     const auto back = app::SecretStore::unprotect(QStringLiteral("login/passwd"),
                                                    foreign->prefix() + QStringLiteral("Zm9v"));

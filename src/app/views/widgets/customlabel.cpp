@@ -30,14 +30,14 @@ void VarCodeLabel::mousePressEvent(QMouseEvent *ev)
         //point.setX(ev->x() + 10);
         //point.setY(ev->y() - 35);
         //point = ev->pos();
-        point.setX(ev->position().x() + 20);
-        point.setY(ev->position().y() - 35);
-        int ar = getArea(ev->position().x(), ev->position().y());
+        point.setX(static_cast<int>(ev->position().x() + 20));
+        point.setY(static_cast<int>(ev->position().y() - 35));
+        int ar = getArea(static_cast<int>(ev->position().x()), static_cast<int>(ev->position().y()));
         if (ar > 0 && ar <= 8) {
             struct mapArea &ma = area[ar];
             ma.pos = point;
             if (!picLabel[ar].isVisible()) {
-                picLabel[ar].move(ev->position().x() - 30, ev->position().y() - 45);
+                picLabel[ar].move(static_cast<int>(ev->position().x() - 30), static_cast<int>(ev->position().y() - 45));
                 picLabel[ar].show();
             } else {
                 picLabel[ar].hide();
@@ -114,7 +114,7 @@ ClickLabel::~ClickLabel()
 void ClickLabel::mousePressEvent(QMouseEvent *ev)
 {
     QLabel::mousePressEvent(ev);
-    emit clicked(ev->position().x(), ev->position().y());
+    emit clicked(static_cast<int>(ev->position().x()), static_cast<int>(ev->position().y()));
 }
 
 CheckedLabel::CheckedLabel(QWidget *parent) : ClickLabel(parent)
@@ -224,7 +224,7 @@ void MultiAreaLabel::setAreaPixmap(int area, const QString &file)
 
 void MultiAreaLabel::setAreasPixmap(const QStringList &files)
 {
-    int n = qMin(count, files.size());
+    int n = static_cast<int>(qMin(count, files.size()));
     for (int i = 0; i < n; i++) {
         setAreaPixmap(i, files[i]);
     }

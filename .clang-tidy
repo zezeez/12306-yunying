@@ -1,8 +1,13 @@
 # 只开"能稳定通过、且不会与现有代码风格打架"的检查项。
 # 目标：拦住评审里反复出现的几类问题（隐式转换、悬垂引用、拷贝开销、未使用变量）。
+#
+# bugprone-easily-swappable-parameters 关闭原因：它只按"相邻参数类型相同"报警，
+# 本项目这类参数（如 protect(key, plain)）都已用命名区分语义，签名也受接口约束；
+# 逐处加 NOLINT 只会淹没真正的问题，故统一不检查。
 Checks: >
   -*,
   bugprone-*,
+  -bugprone-easily-swappable-parameters,
   performance-*,
   modernize-use-nullptr,
   modernize-use-override,

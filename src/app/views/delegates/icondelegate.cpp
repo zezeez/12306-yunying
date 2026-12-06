@@ -61,7 +61,7 @@ void IconDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, 
         painter->setPen(pen);
         painter->setFont(index.data(Qt::FontRole).value<QFont>());
         width = option.rect.width() - 16;
-        textWidth = text.size() << 4;
+        textWidth = static_cast<int>(text.size() << 4);
         while (!text.isEmpty() && width < textWidth) {
             text.truncate(text.size() - 1);
             textWidth -= 16;
@@ -94,7 +94,7 @@ void IconDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, 
         painter->setPen(pen);
         painter->setFont(index.data(Qt::FontRole).value<QFont>());
         width = option.rect.width() - 16;
-        textWidth = text.size() << 4;
+        textWidth = static_cast<int>(text.size() << 4);
         while (!text.isEmpty() && width < textWidth) {
             text.truncate(text.size() - 1);
             textWidth -= 16;

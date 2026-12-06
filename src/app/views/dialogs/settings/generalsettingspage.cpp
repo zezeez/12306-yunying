@@ -239,11 +239,13 @@ void GeneralSettingsPage::build(QTabWidget *tab)
     timeServerCb->addItems(timeServerList);
     QString text = setting.value(core::kSettingTimeServer, _("ntp1.nim.ac.cn")).value<QString>();
     timeServerCb->setCurrentText(text);
-    connect(timeServerCb, &QComboBox::currentTextChanged, this, [this](QString text) {
-        core::ConfigStore &setting = m_settings;
-        setting.setValue(core::kSettingTimeServer, text);
-        emit timeSyncRequested();
-    });
+    connect(timeServerCb, &QComboBox::currentTextChanged, this,
+            [this](const QString& text)
+            {
+                core::ConfigStore& setting = m_settings;
+                setting.setValue(core::kSettingTimeServer, text);
+                emit timeSyncRequested();
+            });
 
     QGroupBox *groupBox = new QGroupBox;
     QHBoxLayout *hlayout = new QHBoxLayout;

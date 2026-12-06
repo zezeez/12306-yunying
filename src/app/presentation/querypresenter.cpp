@@ -275,7 +275,7 @@ void QueryPresenter::onTicketData(const core::TicketQueryResult &result)
                                                                   ? m_trainNoMapReader()
                                                                   : QMap<QString, QString>();
                     const QList<QString> selectedSeatType = m_selection->seatTypes();
-                    const int passengerCount = m_selection->passengers().size();
+                    const int passengerCount = static_cast<int>(m_selection->passengers().size());
                     m_executor->post([query = m_query, selectedTrainList, trainNoMap, selectedSeatType, passengerCount]() {
                         query->restartMidStationQuery(selectedTrainList, trainNoMap,
                                                    selectedSeatType, passengerCount);

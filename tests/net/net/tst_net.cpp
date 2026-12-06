@@ -514,7 +514,7 @@ protected:
         connect(socket, &QTcpSocket::readyRead, socket, [this, socket]() {
             m_pending.append(socket->readAll());
             // headers 以 \r\n\r\n 结束；body 长度由 Content-Length 决定。
-            const int headerEnd = m_pending.indexOf("\r\n\r\n");
+            const int headerEnd = static_cast<int>(m_pending.indexOf("\r\n\r\n"));
             if (headerEnd < 0) {
                 return;
             }

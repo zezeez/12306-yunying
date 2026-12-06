@@ -177,14 +177,14 @@ void DoubleListWidget::delRightItem(QListWidgetItem *item)
     emit listCountChanged(leftListWidget->count(), rightListWidget->count());
 }
 
-const QList<QListWidgetItem *>DoubleListWidget::findLeftItem(const QString &text, enum Qt::MatchFlag flag)
+QList<QListWidgetItem*> DoubleListWidget::findLeftItem(const QString& text, enum Qt::MatchFlag flag)
 {
     QList<QListWidgetItem *> itemList = leftListWidget->findItems(text, flag);
 
     return itemList;
 }
 
-const QList<QListWidgetItem *>DoubleListWidget::findRightItem(const QString &text, enum Qt::MatchFlag flag)
+QList<QListWidgetItem*> DoubleListWidget::findRightItem(const QString& text, enum Qt::MatchFlag flag)
 {
     QList<QListWidgetItem *> itemList = rightListWidget->findItems(text, flag);
 

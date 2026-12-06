@@ -511,17 +511,30 @@ private:
     QString m_reason;
 };
 
-const ForeignBackend gForeignDpapi(
-    QStringLiteral("dpapi"), QStringLiteral("dpapi:v2:"),
-    QStringLiteral("这条凭据由 Windows DPAPI 保管，本机没有对应的保管后端"));
+// 平台缺失时的占位后端：延迟到首次查询时构造，避免 QString 在静态初始化阶段抛异常。
+const ForeignBackend &foreignDpapi()
+{
+    static const ForeignBackend backend(
+        QStringLiteral("dpapi"), QStringLiteral("dpapi:v2:"),
+        QStringLiteral("这条凭据由 Windows DPAPI 保管，本机没有对应的保管后端"));
+    return backend;
+}
 
-const ForeignBackend gForeignKeychain(
-    QStringLiteral("keychain"), QStringLiteral("keychain:v1:"),
-    QStringLiteral("这条凭据由 macOS 钥匙串保管，本机没有对应的保管后端"));
+const ForeignBackend &foreignKeychain()
+{
+    static const ForeignBackend backend(
+        QStringLiteral("keychain"), QStringLiteral("keychain:v1:"),
+        QStringLiteral("这条凭据由 macOS 钥匙串保管，本机没有对应的保管后端"));
+    return backend;
+}
 
-const ForeignBackend gForeignLibsecret(
-    QStringLiteral("libsecret"), QStringLiteral("libsecret:v1:"),
-    QStringLiteral("这条凭据由 Linux Secret Service 保管，本机没有对应的保管后端"));
+const ForeignBackend &foreignLibsecret()
+{
+    static const ForeignBackend backend(
+        QStringLiteral("libsecret"), QStringLiteral("libsecret:v1:"),
+        QStringLiteral("这条凭据由 Linux Secret Service 保管，本机没有对应的保管后端"));
+    return backend;
+}
 
 } // namespace
 
@@ -532,17 +545,17 @@ const QList<const SecretBackend *> &knownSecretBackends()
 #ifdef Q_OS_WIN
         list.append(&gDpapiBackend);
 #else
-        list.append(&gForeignDpapi);
+        list.append(&foreignDpapi());
 #endif
 #ifdef Q_OS_MACOS
         list.append(&gKeychainBackend);
 #else
-        list.append(&gForeignKeychain);
+        list.append(&foreignKeychain());
 #endif
 #ifdef Q_OS_LINUX
         list.append(&gLibsecretBackend);
 #else
-        list.append(&gForeignLibsecret);
+        list.append(&foreignLibsecret());
 #endif
         // 历史格式永远排在最后：它只读，不能用来写。
         list.append(&gLegacySm4Backend);

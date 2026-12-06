@@ -38,7 +38,7 @@ SeatAvailability availabilityOf(const QString &text)
 
 TrainSeatCell *lastCellForBucket(TrainRow &row, core::PriceBucket bucket)
 {
-    for (int i = row.seats.size() - 1; i >= 0; --i) {
+    for (int i = static_cast<int>(row.seats.size() - 1); i >= 0; --i) {
         if (row.seats.at(i).bucket == bucket) {
             return &row.seats[i];
         }
@@ -79,9 +79,9 @@ int spendDaysOf(const core::TrainRowFields &trainInfo)
 
 void buildSeatCells(TrainRow &row, const core::TrainRowFields &trainInfo)
 {
-    const QString secret = trainInfo[ESECRETSTR];
+    const QString& secret = trainInfo[ESECRETSTR];
     const bool candidateTrain = trainInfo[ECANDIDATETRAINFLAG] == _("1");
-    const QString candidateLimit = trainInfo[ECANDIDATESEATLIMIT];
+    const QString& candidateLimit = trainInfo[ECANDIDATESEATLIMIT];
 
     for (const auto &seatTypeData : core::SeatTypeCatalog::displayBuckets()) {
         const core::PriceBucket bucket = seatTypeData.first;
@@ -90,7 +90,7 @@ void buildSeatCells(TrainRow &row, const core::TrainRowFields &trainInfo)
         // 原件这里写的是 if (列号 == ESWZNUM)，列号与字段号永远不相等，
         // 因此"商务座为空就跳过"的分支从未生效——这一列始终会写入（空值显示 "--"）。
         // 重构保持现有显示行为，不顺手改变表格长相。
-        const QString raw = trainInfo[field];
+        const QString& raw = trainInfo[field];
         QString text = raw.isEmpty() ? _("--") : raw;
         bool canCandidate = false;
 
@@ -213,8 +213,8 @@ TrainRowResult TrainRowBuilder::build(const QVector<QStringList> &trains,
                                       const TrainRowRequest &request)
 {
     TrainRowResult result;
-    result.totalCount = trains.size();
-    result.shownCount = trains.size();
+    result.totalCount = static_cast<int>(trains.size());
+    result.shownCount = static_cast<int>(trains.size());
 
     for (const QStringList &rawTrain : trains) {
         // 字段不全的响应直接跳过，宁可少一行也不读越界。

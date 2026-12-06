@@ -35,11 +35,15 @@ QUrl resolveRedirectUrl(const QUrl &requestUrl, const QString &location)
 {
     const QString trimmed = location.trimmed();
     if (trimmed.isEmpty())
+    {
         return QUrl();
+    }
 
     QUrl url(trimmed);
     if (url.isRelative())
+    {
         url = requestUrl.resolved(url);
+    }
     return url;
 }
 

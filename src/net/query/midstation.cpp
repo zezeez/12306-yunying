@@ -220,7 +220,7 @@ void MidTrainQuery::queryStationTicketReply(QNetworkReply *reply)
         }
         // 服务端会通过 c_url 给出下一次该用的余票接口地址，跟着更新。
         const QString queryUri = varMap[_("c_url")].toString();
-        const int idx = queryUri.indexOf('?');
+        const int idx = static_cast<int>(queryUri.indexOf('?'));
         if (idx != -1) {
             m_state.leftTicketUrl = _(BASEURL PUBLICNAME) + '/' + queryUri.first(idx);
         }

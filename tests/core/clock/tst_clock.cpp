@@ -44,7 +44,7 @@ private slots:
 
 namespace {
 
-constexpr std::int64_t kMinute = 60 * 1000;
+constexpr std::int64_t kMinute = std::int64_t(60) * 1000;
 constexpr std::int64_t kHour = 60 * kMinute;
 
 // 造一个 NTP 应答报文（48 字节头）。

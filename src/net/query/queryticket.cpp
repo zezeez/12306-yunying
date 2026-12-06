@@ -64,9 +64,9 @@ void QueryTicket::leftTicketInitReply(QNetworkReply *reply)
         r = QString::fromUtf8(reply->readAll());
     }
     if (!r.isEmpty()) {
-        pos = r.indexOf(k);
+        pos = static_cast<int>(r.indexOf(k));
         if (pos != -1) {
-            pos2 = r.indexOf('"', pos + k.length());
+            pos2 = static_cast<int>(r.indexOf('"', pos + k.length()));
             if (pos2 != -1) {
                station_version = r.sliced(pos + k.length(), pos2 - (pos + k.length()));
             }
@@ -133,7 +133,7 @@ void QueryTicket::queryTicketReply(QNetworkReply *reply)
             logMessage(_("查询失败，原因: %1").arg(messages[0]));
         }
         QString queryUri = varMap[_("c_url")].toString();
-        int idx = queryUri.indexOf('?');
+        int idx = static_cast<int>(queryUri.indexOf('?'));
         if (idx != -1) {
             QString s = queryUri.first(idx);
             m_state.leftTicketUrl = _(BASEURL PUBLICNAME) + '/' + s;
@@ -150,7 +150,9 @@ void QueryTicket::queryTrainStopStation(const QList<QString> &args, enum QUERYTY
     QString argsStr;
 
     if (args.size() < 4)
+    {
         return;
+    }
     argsStr = _("?train_no=%1&from_station_telecode=%2&to_station_telecode=%3&depart_date=%4")
                .arg(args[0], args[1], args[2], args[3]);
     url.setUrl(_(QEURYTRAINSTOPSTATION) + argsStr);
@@ -162,7 +164,9 @@ void QueryTicket::queryTrainStopStationReply(QNetworkReply *reply)
     QVariantMap varMap;
     const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
     if (!replyCheck.isOk())
+    {
         return;
+    }
     //qDebug() << varMap;
 
     enum QUERYTYPE queryType = static_cast<enum QUERYTYPE>(reply->request().attribute(QNetworkRequest::User).toInt());
@@ -197,7 +201,9 @@ void QueryTicket::getPassengerInfoReply(QNetworkReply *reply)
     QVariantMap varMap;
     const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
     if (!replyCheck.isOk())
+    {
         return;
+    }
     //qDebug() << varMap;
     bool status = varMap[QStringLiteral("status")].toBool();
     if (!status) {

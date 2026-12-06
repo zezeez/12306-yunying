@@ -98,7 +98,7 @@ void NotifySettingsPage::build(QTabWidget *tab)
         setting.setValue(core::kEmailNotifySenderMailDdress, full);
     };
     auto smtpServerForDomain = [domailName, emailServer] (const QString &domain) {
-        const int index = domailName.indexOf(domain);
+        const int index = static_cast<int>(domailName.indexOf(domain));
         if (index >= 0 && index < emailServer.size()) {
             return emailServer[index];
         }
@@ -151,18 +151,23 @@ void NotifySettingsPage::build(QTabWidget *tab)
             }
         }
     });
-    connect(authCodeLe, &QLineEdit::textChanged, this, [this] (QString text) {
-        ConfigData *configData = m_config;
-        if (configData->notifySetting.emailNotify.keepAuthCode && !text.isEmpty()) {
-            core::ConfigStore &setting = m_settings;
-            // 加密在持久化层完成，模型里始终是明文。
-            setting.setValue(core::kEmailNotifyAuthCode, text.trimmed());
-        } else if (!configData->notifySetting.emailNotify.keepAuthCode) {
-            // 取消"记住授权码"时立刻删掉已落盘的密文（旧实现只改布尔值）。
-            core::ConfigStore &setting = m_settings;
-            setting.remove(core::kEmailNotifyAuthCode);
-        }
-    });
+    connect(authCodeLe, &QLineEdit::textChanged, this,
+            [this](const QString& text)
+            {
+                ConfigData* configData = m_config;
+                if (configData->notifySetting.emailNotify.keepAuthCode && !text.isEmpty())
+                {
+                    core::ConfigStore& setting = m_settings;
+                    // 加密在持久化层完成，模型里始终是明文。
+                    setting.setValue(core::kEmailNotifyAuthCode, text.trimmed());
+                }
+                else if (!configData->notifySetting.emailNotify.keepAuthCode)
+                {
+                    // 取消"记住授权码"时立刻删掉已落盘的密文（旧实现只改布尔值）。
+                    core::ConfigStore& setting = m_settings;
+                    setting.remove(core::kEmailNotifyAuthCode);
+                }
+            });
     // 模型里的授权码已经是明文（解密在 ConfigData::loadFromStore() 里做），
     // 这里直接读模型，不要再 unprotect 一次。
     const QString authCode = m_config->notifySetting.emailNotify.authCode;
@@ -172,20 +177,24 @@ void NotifySettingsPage::build(QTabWidget *tab)
     QString text;
     authCodeLe->setPlaceholderText(_("授权码"));
     authCodeLe->setEchoMode(QLineEdit::Password);
-    connect(recevierLe, &QLineEdit::textChanged, this, [this] (QString text) {
-        // 收件人在 schema 里是 StringList，写进去的必须是列表；同时丢掉空项，
-        // 免得用户多打一个逗号就出现一个空收件人。
-        QStringList receivers;
-        const QStringList address = text.split(QLatin1Char(','));
-        for (const QString &addr : address) {
-            const QString trimmed = addr.trimmed();
-            if (!trimmed.isEmpty()) {
-                receivers.append(trimmed);
-            }
-        }
-        core::ConfigStore &setting = m_settings;
-        setting.setValue(core::kEmailNotifyReceiverMailAddress, receivers);
-    });
+    connect(recevierLe, &QLineEdit::textChanged, this,
+            [this](const QString& text)
+            {
+                // 收件人在 schema 里是 StringList，写进去的必须是列表；同时丢掉空项，
+                // 免得用户多打一个逗号就出现一个空收件人。
+                QStringList receivers;
+                const QStringList address = text.split(QLatin1Char(','));
+                for (const QString& addr : address)
+                {
+                    const QString trimmed = addr.trimmed();
+                    if (!trimmed.isEmpty())
+                    {
+                        receivers.append(trimmed);
+                    }
+                }
+                core::ConfigStore& setting = m_settings;
+                setting.setValue(core::kEmailNotifyReceiverMailAddress, receivers);
+            });
     // 从已经装载好的模型取（而不是再从 store 读一次原始类型），编辑框里显示
     // 逗号分隔的字符串。
     recevierLe->setText(
@@ -211,10 +220,12 @@ void NotifySettingsPage::build(QTabWidget *tab)
     emailTestMsgLa->setStyleSheet(_("color: red"));
     vlayout->addWidget(emailTestMsgLa);
 
-    connect(domainLe, &QLineEdit::textChanged, this, [this] (QString text) {
-        core::ConfigStore &setting = m_settings;
-        setting.setValue(core::kEmailNotifyEmailServer, text);
-    });
+    connect(domainLe, &QLineEdit::textChanged, this,
+            [this](const QString& text)
+            {
+                core::ConfigStore& setting = m_settings;
+                setting.setValue(core::kEmailNotifyEmailServer, text);
+            });
     text = setting.value(core::kEmailNotifyEmailServer,
                          _("")).value<QString>();
     domainLe->setText(text);
@@ -272,7 +283,7 @@ void NotifySettingsPage::build(QTabWidget *tab)
         const core::EmailAddressParts parts = core::splitEmailAddress(
             configData->notifySetting.emailNotify.senderEmailAddress);
         if (!checked) {
-            const int domainIndex = domailName.indexOf(parts.domain);
+            const int domainIndex = static_cast<int>(domailName.indexOf(parts.domain));
             if (domainIndex >= 0) {
                 const QSignalBlocker domainBlocker(domainCB);
                 domainCB->setCurrentIndex(domainIndex);
@@ -322,7 +333,7 @@ void NotifySettingsPage::build(QTabWidget *tab)
         const bool easy = !advanceRb->isChecked();
         const core::EmailAddressParts parts = core::splitEmailAddress(text);
         if (parts.hasDomain()) {
-            const int domainIndex = domailName.indexOf(parts.domain);
+            const int domainIndex = static_cast<int>(domailName.indexOf(parts.domain));
             if (domainIndex >= 0) {
                 const QSignalBlocker domainBlocker(domainCB);
                 domainCB->setCurrentIndex(domainIndex);

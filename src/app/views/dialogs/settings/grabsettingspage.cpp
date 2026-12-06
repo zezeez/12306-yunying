@@ -46,10 +46,12 @@ void GrabSettingsPage::build(QTabWidget *tab)
     }
     cbox->addItems(dates);
     QString text = setting.value(core::kGrabSettingGrabTicketDate, 0).value<QString>();
-    connect(cbox, &QComboBox::currentTextChanged, this, [this] (QString text) {
-        core::ConfigStore &setting = m_settings;
-        setting.setValue(core::kGrabSettingGrabTicketDate, text);
-    });
+    connect(cbox, &QComboBox::currentTextChanged, this,
+            [this](const QString& text)
+            {
+                core::ConfigStore& setting = m_settings;
+                setting.setValue(core::kGrabSettingGrabTicketDate, text);
+            });
     cbox->setCurrentText(text);
     QTimeEdit *timeEdit = new QTimeEdit;
     connect(grabTicketCB, &QCheckBox::toggled, this, [=] (bool checked) {

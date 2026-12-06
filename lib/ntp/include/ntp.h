@@ -26,7 +26,7 @@ class Ntp : public QObject
     Q_OBJECT
 public:
     Ntp(QObject *parent = nullptr);
-    ~Ntp();
+    ~Ntp() override;
     void setupUdp();
     void clearUdp();
     QString server();

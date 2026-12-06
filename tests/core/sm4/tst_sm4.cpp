@@ -85,7 +85,7 @@ void Sm4Test::stringRoundTrip()
     QString plain;
     plain.reserve(length);
     for (int i = 0; i < length; ++i) {
-        plain += QLatin1Char('a' + (i % 26));
+        plain += QLatin1Char(static_cast<char>('a' + (i % 26)));
     }
     const QString crypt = sm4_encrypt_ecb(plain, "0123456789abcdef");
     QVERIFY(crypt.size() > 0);

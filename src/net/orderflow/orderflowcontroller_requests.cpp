@@ -296,7 +296,9 @@ void OrderFlowController::displayWaitTime()
         waitMinStr.append(_("1分"));
     }
     if (state.waitTime > 1)
+    {
         --state.waitTime;
+    }
     if (state.waitTime <= 5) {
         logMessage(_("12306系统正在处理中，请稍等..."));
         if (state.waitTime <= 0) {

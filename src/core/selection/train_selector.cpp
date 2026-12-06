@@ -87,7 +87,7 @@ bool TrainCandidateFilter::matchesPreference(int index) const
     }
     if (prio.preferTimeRangePrio) {
         const QStringList timeList = row[ESTARTTIME].split(":");
-        const int hour = timeList.size() > 0 ? timeList[0].toInt() : 0;
+        const int hour = !timeList.empty() ? timeList[0].toInt() : 0;
         const int minute = timeList.size() > 1 ? timeList[1].toInt() : 0;
         if (!core::timeInRange(prio, hour, minute)) {
             return false;
@@ -239,7 +239,7 @@ TrainSelection TrainSelector::select(const SelectionSnapshot &snapshot, const Ti
             const int total = countTickets(matrix, i, columns);
             if (total >= passengerCount) {
                 const QStringList travel = row[ESPENDTIME].split(':', Qt::SkipEmptyParts);
-                const int hour = travel.size() > 0 ? travel[0].toInt() : INT_MAX;
+                const int hour = !travel.empty() ? travel[0].toInt() : INT_MAX;
                 const int minute = travel.size() > 1 ? travel[1].toInt() : INT_MAX;
                 if (hour < shortestHour || (hour == shortestHour && minute < shortestMinute)) {
                     shortestHour = hour;

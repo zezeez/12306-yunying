@@ -32,10 +32,11 @@ AppConfig::ConfigSnapshot FlowController::configFor(const core::orderflow::FlowC
     return AppConfig::instance().snapshot();
 }
 
-FlowController::CheckDecision FlowController::classifyCheckFailure(
-    core::orderflow::FlowStrategy &strategy, core::orderflow::FlowContext &context,
-    const core::ReplyResult &check, const char *stageKey, bool retryable,
-    const QString &stageName, std::function<void()> retryAction)
+FlowController::CheckDecision FlowController::classifyCheckFailure(core::orderflow::FlowStrategy& strategy,
+                                                                   core::orderflow::FlowContext& context,
+                                                                   const core::ReplyResult& check, const char* stageKey,
+                                                                   bool retryable, const QString& stageName,
+                                                                   const std::function<void()>& retryAction)
 {
     if (check.isOk()) {
         return CheckDecision::Proceed;
@@ -72,7 +73,7 @@ FlowController::CheckDecision FlowController::classifyCheckFailure(
         return CheckDecision::Fail;
     }
     const int attempt = strategy.currentAttempt(context, stageKey);
-    strategy.scheduleRetry(strategy.retryPolicy().delayMs(attempt), std::move(retryAction));
+    strategy.scheduleRetry(strategy.retryPolicy().delayMs(attempt), retryAction);
     return CheckDecision::Defer;
 }
 

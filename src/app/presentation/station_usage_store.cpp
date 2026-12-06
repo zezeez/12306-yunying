@@ -11,21 +11,24 @@ constexpr char kUsageKey[] = "stationUsage";
 QSettings makeSettings(const QString &settingsPath)
 {
     if (settingsPath.isEmpty())
+    {
         return QSettings();
+    }
     return QSettings(settingsPath, QSettings::IniFormat);
 }
 
 } // namespace
 
-StationUsageStore::StationUsageStore(QString settingsPath)
-    : m_settings(makeSettings(settingsPath))
+StationUsageStore::StationUsageStore(const QString& settingsPath) : m_settings(makeSettings(settingsPath))
 {
     const QVariantMap saved = m_settings.value(QString::fromLatin1(kUsageKey)).toMap();
     for (auto it = saved.cbegin(); it != saved.cend(); ++it) {
         const QByteArray name = it.key().toUtf8();
         const int count = it.value().toInt();
         if (name.isEmpty() || count <= 0)
+        {
             continue;
+        }
         m_usage.insert(name, qMin(count, kMaxCount));
     }
 }
@@ -33,7 +36,9 @@ StationUsageStore::StationUsageStore(QString settingsPath)
 void StationUsageStore::record(const QByteArray &stationNameUtf8)
 {
     if (stationNameUtf8.isEmpty())
+    {
         return;
+    }
 
     const int next = qMin(m_usage.value(stationNameUtf8, 0) + 1, kMaxCount);
     m_usage.insert(stationNameUtf8, next);

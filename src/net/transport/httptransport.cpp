@@ -11,14 +11,19 @@
 
 namespace {
 
-const QUrl kLoginPage(_("https://kyfw.12306.cn/otn/resources/login.html"));
+// 延迟构造：QUrl 的静态初始化可能抛异常，放到首次调用时由运行时接管。
+const QUrl &loginPage()
+{
+    static const QUrl url(_("https://kyfw.12306.cn/otn/resources/login.html"));
+    return url;
+}
 
 } // namespace
 
 HttpTransport::HttpTransport(NetMetrics &metrics, core::LogBus &log)
     : net::EventClient(metrics, log)
     , networkAdapter(&log)
-    , m_referer(kLoginPage)
+    , m_referer(loginPage())
     , m_rtt(metrics, &metrics)
     , m_redirect(m_rtt, &log)
     , m_classifier(metrics, log, m_rtt)

@@ -352,7 +352,9 @@ void LoginDialog::showUserNamePasswd()
 void LoginDialog::onLogin()
 {
     if (verifyInput() == false)
+    {
         return;
+    }
 
     // 凭据已由 verifyInput() 经 ConfigStore 单一入口写入（秘密字段在那里加密）。
     // "记住密码"只决定 saveToStore() 是否把它们留在磁盘上：这里不能再 remove()，

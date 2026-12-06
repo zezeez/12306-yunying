@@ -8,6 +8,7 @@
 #include <functional>
 #include <QObject>
 #include <queue>
+#include <cstdint>
 
 class SmtpBase : public QObject
 {
@@ -37,7 +38,7 @@ public:
     {
 
     }
-    virtual ~SmtpBase() {}
+    ~SmtpBase() override {}
     /**
      * @brief 简单发送文本邮件
      * @param   from 发送者的帐号
@@ -66,7 +67,7 @@ protected:
     int curReceiver;
 };
 
-enum SMTPSTATUS {
+enum SMTPSTATUS : std::int8_t {
     EERROR = -1,
     //EINIT = 0,
     EHELO = 0,
@@ -80,7 +81,7 @@ enum SMTPSTATUS {
     EQUIT,
 };
 
-enum MAILSTATE {
+enum MAILSTATE : std::uint8_t {
     EMAILSUCCESS = 0,
     EMAILFAILED
 };
@@ -91,12 +92,12 @@ class SmtpEmail : public SmtpBase
     Q_OBJECT
 public:
     SmtpEmail(QObject *parent = nullptr);
-    virtual ~SmtpEmail();
+    ~SmtpEmail() override;
 
-    virtual int sendEmail(const std::string& from, const std::string& passwd, const std::string& to, const std::string& subject, const std::string& strMessage);
+    int sendEmail(const std::string& from, const std::string& passwd, const std::string& to, const std::string& subject, const std::string& strMessage) override;
 
-    virtual int sendEmail(const std::string& from, const std::string& passwd, const std::vector<std::string>& vecTo,
-        const std::string& subject, const std::string& strMessage, const std::vector<std::string>& attachment, const std::vector<std::string>& ccList);
+    int sendEmail(const std::string& from, const std::string& passwd, const std::vector<std::string>& vecTo,
+        const std::string& subject, const std::string& strMessage, const std::vector<std::string>& attachment, const std::vector<std::string>& ccList) override;
     std::pair<enum SMTPSTATUS, std::string> smtpProtocolRun(const std::string &input, std::string &error);
 
     std::string getEmailBody();
@@ -130,12 +131,12 @@ class SimpleSmtpEmail : public SmtpEmail
     Q_OBJECT
 public:
     SimpleSmtpEmail(QObject *parent = nullptr);
-    virtual ~SimpleSmtpEmail();
-    virtual int sendEmail(const std::string& from, const std::string& passwd, const std::string& to, const std::string& subject, const std::string& strMessage);
+    ~SimpleSmtpEmail() override;
+    int sendEmail(const std::string& from, const std::string& passwd, const std::string& to, const std::string& subject, const std::string& strMessage) override;
 
-    virtual int sendEmail(const std::string& from, const std::string& passwd, const std::vector<std::string>& vecTo,
-                          const std::string& subject, const std::string& strMessage, const std::vector<std::string>& attachment,
-                          const std::vector<std::string>& ccList);
+    int sendEmail(const std::string& from, const std::string& passwd, const std::vector<std::string>& vecTo,
+                  const std::string& subject, const std::string& strMessage, const std::vector<std::string>& attachment,
+                  const std::vector<std::string>& ccList) override;
     void connectToHost();
     void setHost(const QString &host);
     void setPort(qint16 port);

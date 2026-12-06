@@ -40,11 +40,9 @@ namespace {
 // 模型里只有 grabMode 一份真相（由 grab_mode 键直接装载）。保存时仍由 grabMode 反推这三个
 // 布尔写盘，供旧版本读取；装载时 set 为空指针，不写模型——旧配置的迁移由
 // ConfigData::loadFromStore() 在缺少 grab_mode 键时统一做一次。
-#define CFG_MODE_FLAG(key, modeValue)                                                              \
-    {                                                                                              \
-        key, [](const ConfigData &d) -> QVariant { return QVariant(d.grabSetting.grabMode == modeValue); }, \
-            nullptr, false                                                                         \
-    }
+#define CFG_MODE_FLAG(key, modeValue)                                                                                  \
+    {key, [](const ConfigData& d) -> QVariant { return QVariant(d.grabSetting.grabMode == (modeValue)); }, nullptr,    \
+     false}
 
 QString grabTicketTimeText(const ConfigData &data)
 {
@@ -69,7 +67,7 @@ int musicIndexFromPath(const QString &path)
 int candidateIndexFromMinutes(int minutes)
 {
     const QVector<int> &minutesList = candidateEndMinutes();
-    const int index = minutesList.indexOf(minutes);
+    const int index = static_cast<int>(minutesList.indexOf(minutes));
     return index >= 0 ? index : 0;
 }
 

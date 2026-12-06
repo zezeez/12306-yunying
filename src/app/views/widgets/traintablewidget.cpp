@@ -46,13 +46,11 @@ void TrainTableWidget::applySeatColor(const QString &remain, QStandardItemModel 
     }
     if (remain == _("有")) {
         model->setData(index, QBrush(kGreen), Qt::ForegroundRole);
-    } else if (remain == _("无")) {
+    } else if (remain == _("无") || (remain == _("候补") && !canCandidate)) {
+        // 有候补标记但这一席别不支持候补：与"无"同色，避免用户点了才发现点不了。
         model->setData(index, QBrush(kGray), Qt::ForegroundRole);
     } else if (remain == _("--")) {
         model->setData(index, QBrush(kBlack), Qt::ForegroundRole);
-    } else if (remain == _("候补") && !canCandidate) {
-        // 有候补标记但这一席别不支持候补：灰色，避免用户点了才发现点不了。
-        model->setData(index, QBrush(kGray), Qt::ForegroundRole);
     } else {
         model->setData(index, QBrush(kOrange), Qt::ForegroundRole);
     }
@@ -71,7 +69,7 @@ void TrainTableWidget::showRows(const core::TrainRowResult &result)
     // 模型里明明有 13 行、表格却一行不显示（实测 indexAt 落在无效区）。
     m_view->setUpdatesEnabled(false);
 
-    const int rowCount = result.rows.size() + result.invalidRows.size();
+    const int rowCount = static_cast<int>(result.rows.size() + result.invalidRows.size());
     m_model->setRowCount(rowCount);
     m_model->blockSignals(true);
 

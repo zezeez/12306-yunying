@@ -39,11 +39,11 @@ QString EndpointTest::readSource(const QString &relativePath)
 
 QString EndpointTest::functionBody(const QString &source, const QString &signature)
 {
-    const int start = source.indexOf(signature);
+    const int start = static_cast<int>(source.indexOf(signature));
     if (start < 0) {
         return QString();
     }
-    const int end = source.indexOf(QStringLiteral("\n}\n"), start);
+    const int end = static_cast<int>(source.indexOf(QStringLiteral("\n}\n"), start));
     if (end < 0) {
         return QString();
     }

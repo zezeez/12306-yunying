@@ -12,8 +12,13 @@
 
 namespace {
 // 单行上限：Cookie 头再长也不会超过这个量级，用它挡住异常文件把内存读爆。
-constexpr qint64 kMaxCookieLine = 64 * 1024;
-const QString kCookieFileName = QStringLiteral("/cookies");
+constexpr qint64 kMaxCookieLine = qint64(64) * 1024;
+// 延迟构造：QStringLiteral 在静态初始化阶段可能抛异常。
+const QString &cookieFileName()
+{
+    static const QString name = QStringLiteral("/cookies");
+    return name;
+}
 // Cookie 变化后合并落盘的延迟：连发请求时只会写一次盘。
 constexpr int kCookieSaveDelayMs = 2000;
 
@@ -104,7 +109,7 @@ void CookieAPI::saveIfChanged(const QByteArray &before) const
 
 void CookieAPI::load()
 {
-    QFile file(m_cacheDir + kCookieFileName);
+    QFile file(m_cacheDir + cookieFileName());
     if (!file.open(QFile::ReadOnly)) {
         return;
     }
@@ -140,7 +145,7 @@ void CookieAPI::load()
 
 void CookieAPI::save() const
 {
-    const QString path = m_cacheDir + kCookieFileName;
+    const QString path = m_cacheDir + cookieFileName();
     // QSaveFile 写入临时文件后 rename，进程被杀不会留下半截文件导致登录态丢失。
     QSaveFile file(path);
     if (!file.open(QFile::WriteOnly)) {

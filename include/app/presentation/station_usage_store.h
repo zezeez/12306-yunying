@@ -13,7 +13,7 @@ class StationUsageStore
 {
 public:
     // 空路径使用应用默认的 QSettings；测试传临时 ini 文件避免污染用户配置。
-    explicit StationUsageStore(QString settingsPath = QString());
+    explicit StationUsageStore(const QString& settingsPath = QString());
 
     QHash<QByteArray, int> usage() const { return m_usage; }
     void record(const QByteArray &stationNameUtf8);

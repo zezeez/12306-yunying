@@ -1,5 +1,7 @@
 #include "core/domain/station_directory.h"
 
+#include <cstdint>
+
 StationCodeResolution resolveStationCode(const StationDirectory &dir, const QString &name)
 {
     // 目录靠网络异步到达；空目录时 codeByName 的"查不到"没有任何诊断价值，
@@ -17,7 +19,7 @@ StationCodeResolution resolveStationCode(const StationDirectory &dir, const QStr
 
 namespace {
 // 与线上文本的分段顺序一致：@站名|电报码|全拼|简拼@
-enum StationFieldIndex {
+enum StationFieldIndex : std::uint8_t {
     ETHREEPINYINCODE = 0,
     ESTANAME,
     ESTACODE,
@@ -32,12 +34,16 @@ StationDirectory parseStationDirectory(const QByteArray &nameText)
     StationDirectory dir;
 
     int i = 0;
-    const int nameTextSize = nameText.size();
+    const int nameTextSize = static_cast<int>(nameText.size());
 
     while (i < nameTextSize && nameText[i] != '@')
+    {
         ++i;
+    }
     if (i == nameTextSize)
+    {
         return dir;
+    }
     ++i;
 
     QByteArray staName, staCode, staSimplePinYin, staFullPinYin;
@@ -46,7 +52,9 @@ StationDirectory parseStationDirectory(const QByteArray &nameText)
     for (; i < nameTextSize;) {
         int j = i + 1;
         while (j < nameTextSize && nameText[j] != '|' && nameText[j] != '@')
+        {
             ++j;
+        }
 
         if (j < nameTextSize) {
             if (j > i + 1) {

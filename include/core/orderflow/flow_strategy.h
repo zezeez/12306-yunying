@@ -66,13 +66,13 @@ public:
     int currentAttempt(const FlowContext &context, const char *stageKey) const;
 
     // 重试计时器由策略对象持有；换代次或进入终态时统一撤销。
-    void scheduleRetry(int delayMs, std::function<void()> action);
+    void scheduleRetry(int delayMs, const std::function<void()>& action);
     void stopRetry();
     bool hasPendingRetry() const { return m_retryTimer != nullptr; }
 
     // 轮询计时器同样按流程归属：创建、改间隔、停止都由策略对象负责，
     // 实现类不再持有成对 queryOrderTimer / queryCandidateTimer。
-    void startPollTimer(int intervalMs, std::function<void()> action);
+    void startPollTimer(int intervalMs, const std::function<void()>& action);
     void stopPollTimer();
     bool hasPollTimer() const { return m_pollTimer != nullptr; }
 

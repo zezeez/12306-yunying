@@ -38,7 +38,7 @@ QString UpgradeManager::fileNameFromUrl(const QString &url)
     QString fileName;
 
     if (!url.isEmpty()) {
-        int idx = url.lastIndexOf('/');
+        int idx = static_cast<int>(url.lastIndexOf('/'));
         if (idx != -1 && idx != url.size() - 1) {
              fileName = url.sliced(idx + 1);
         }
@@ -70,8 +70,8 @@ struct FileSizeFmt UpgradeManager::fileSizeToHumanNice(qint64 size)
         sizeIdx++;
     }
     struct FileSizeFmt fsf;
-    fsf.main = calcuSize;
-    fsf.decimal = ((size & 1023) * 10) >> 10;
+    fsf.main = static_cast<int>(calcuSize);
+    fsf.decimal = static_cast<int>(((size & 1023) * 10) >> 10);
     fsf.sizeUnit = sizeIdx < sizeUnit.size() ? sizeUnit[sizeIdx] : sizeUnit[sizeUnit.size() - 1];
     return fsf;
 }
@@ -94,7 +94,9 @@ void UpgradeManager::setExpectedSha256(const QString &hash)
 void UpgradeManager::prepareUpgrade()
 {
     if (upgradeUrl.isEmpty() || newVersion.isEmpty())
+    {
         return;
+    }
 
     if (!updatePd) {
         updatePd = new QProgressDialog(tr("正在更新..."), tr("取消"), 0, 105);
@@ -134,7 +136,7 @@ void UpgradeManager::downloadProgress(qint64 bytesReceived, qint64 bytesTotal)
     struct FileSizeFmt r = fileSizeToHumanNice(bytesReceived);
 
     if (bytesTotal > 0) {
-        int v = bytesReceived * 100 / bytesTotal;
+        int v = static_cast<int>(bytesReceived * 100 / bytesTotal);
         updatePd->setValue(v);
         struct FileSizeFmt t = fileSizeToHumanNice(bytesTotal);
         updatePd->setLabelText(_("正在下载更新文件%1        已下载: %2.%3 %4/总共: %5.%6 %7  %8 %10/s")

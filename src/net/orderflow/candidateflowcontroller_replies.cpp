@@ -38,7 +38,7 @@ CandidateEvent CandidateFlowController::processDiffDateTicketReply(QNetworkReply
     QVariantMap data = varMap[QStringLiteral("data")].toMap();
     const bool status = varMap[QStringLiteral("status")].toBool();
     // 请求时带了哪个日期，这里就用哪个日期，不再从 URL 反推
-    QString date = reqDate;
+    const QString& date = reqDate;
     bool knownDate = false;
     for (auto &d : m_context.candidateInfo.diffDateTrain) {
         if (d.date == reqDate) {

@@ -42,12 +42,9 @@ protected:
     // 策略对象与上下文由调用方按流程注入。能否重试由状态机的 Retry 出边决定，
     // 调用点不再传「本步骤处于哪个状态」这种硬编码参数。
     enum class CheckDecision { Proceed, Defer, Fail };
-    CheckDecision classifyCheckFailure(core::orderflow::FlowStrategy &strategy,
-                                       core::orderflow::FlowContext &context,
-                                       const core::ReplyResult &check,
-                                       const char *stageKey, bool retryable,
-                                       const QString &stageName,
-                                       std::function<void()> retryAction);
+    CheckDecision classifyCheckFailure(core::orderflow::FlowStrategy& strategy, core::orderflow::FlowContext& context,
+                                       const core::ReplyResult& check, const char* stageKey, bool retryable,
+                                       const QString& stageName, const std::function<void()>& retryAction);
 
     // 业务层的 status=false 也要带类别：登录失效、系统忙、明确业务拒绝不能混在一起。
     // 只依据服务端返回的短消息判定，不把消息原文写进分类结果以外的日志。

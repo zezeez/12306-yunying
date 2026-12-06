@@ -76,7 +76,7 @@ void SellTimeQueryDialog::queryScName()
     if (staCode.isEmpty()) {
         return;
     }
-    const QString code = staCode;
+    const QString& code = staCode;
     m_executor->post([query = m_query, code]() { query->queryScName(code); });
 }
 
@@ -137,7 +137,7 @@ void SellTimeQueryDialog::queryLcTime()
     } else {
         date = QDate::currentDate().toString(_("yyyyMMdd"));
     }
-    const QString code = staCode;
+    const QString& code = staCode;
     m_executor->post([query = m_query, code, date]() { query->queryLcTime(code, date); });
 }
 

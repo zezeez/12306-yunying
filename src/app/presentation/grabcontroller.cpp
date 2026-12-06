@@ -356,7 +356,7 @@ QString GrabController::grabPromptHtml() const
 
     prompt += _("<br>车次：");
     const QList<core::TrainIdentifyKey> &train = m_selection->trainList();
-    int count = qMin(train.size(), 50);
+    int count = static_cast<int>(qMin(train.size(), 50));
     for (int i = 0; i < count; i++) {
         // 车次身份是结构化的，可读文本由 core 生成：这里不再自己拼串。
         QString s = core::trainKeyText(train[i]);

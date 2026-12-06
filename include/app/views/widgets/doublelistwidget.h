@@ -36,8 +36,8 @@ public:
     void delRightItem(const QString &text, enum Qt::MatchFlag flag);
     void addRightItem(QListWidgetItem *item);
     void delRightItem(QListWidgetItem *item);
-    const QList<QListWidgetItem *>findLeftItem(const QString &text, enum Qt::MatchFlag flag);
-    const QList<QListWidgetItem *>findRightItem(const QString &text, enum Qt::MatchFlag flag);
+    QList<QListWidgetItem*> findLeftItem(const QString& text, enum Qt::MatchFlag flag);
+    QList<QListWidgetItem*> findRightItem(const QString& text, enum Qt::MatchFlag flag);
     bool moveLeftItemToRight(const QString &text, enum Qt::MatchFlag flag);
     bool moveRightItemToLeft(const QString &text, enum Qt::MatchFlag flag);
     // 按键移动：展示文本相同但键不同的项不会被误当成同一项。

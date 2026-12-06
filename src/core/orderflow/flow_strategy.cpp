@@ -32,7 +32,7 @@ int FlowStrategy::currentAttempt(const FlowContext &context, const char *stageKe
     return context.value<int>(QString::fromLatin1(stageKey), 0);
 }
 
-void FlowStrategy::scheduleRetry(int delayMs, std::function<void()> action)
+void FlowStrategy::scheduleRetry(int delayMs, const std::function<void()>& action)
 {
     stopRetry();
     // 计时器挂给外部父对象：策略对象不是 QObject，但同一流程的计时器必须跟
@@ -75,7 +75,7 @@ void FlowStrategy::stopRetry()
     m_retryTimer = nullptr;
 }
 
-void FlowStrategy::startPollTimer(int intervalMs, std::function<void()> action)
+void FlowStrategy::startPollTimer(int intervalMs, const std::function<void()>& action)
 {
     if (!m_pollTimer) {
         m_pollTimer = new QTimer(m_timerParent);

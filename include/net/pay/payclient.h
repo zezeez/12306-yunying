@@ -40,7 +40,7 @@ private:
     // 状态推进的唯一出口：解析函数只给事件，DispatchResult 在这里统一收口。
     void advance(PayFlowEvent event);
     void fail(core::FailureCategory category, const QString &detail);
-    void attach(PayFlowState from, PayFlowEvent event, PayFlowState to, PayFlowAction action);
+    void attach(PayFlowState from, PayFlowEvent event, PayFlowState to, const PayFlowAction& action);
 
     // 状态机边上的动作：只发本步请求，不直接调用下一步。
     void requestPublicIp();

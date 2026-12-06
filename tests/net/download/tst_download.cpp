@@ -113,7 +113,7 @@ void DownloadTest::streamsBodyToDisk()
     QVERIFY(server.listen(QHostAddress::LocalHost, 0));
 
     // 128 KB，足够大到"整包进内存"不是小问题。
-    QByteArray body(128 * 1024, 'x');
+    QByteArray body(qsizetype(128) * 1024, 'x');
     for (int i = 0; i < body.size(); i += 997) {
         body[i] = char('0' + (i % 10));
     }
@@ -127,7 +127,7 @@ void DownloadTest::streamsBodyToDisk()
     HttpRequest request = HttpRequest::anonymousGet(
         QUrl(QStringLiteral("http://127.0.0.1:%1/pkg").arg(server.serverPort())));
     request.downloadToPath = out;
-    request.downloadMaxBytes = 4 * 1024 * 1024;
+    request.downloadMaxBytes = qint64(4) * 1024 * 1024;
 
     bool finished = false;
     // reply 在 handler 返回后就被 deleteLater() 了：错误状态必须在回调里取，
@@ -161,7 +161,7 @@ void DownloadTest::abortsWhenSizeLimitExceeded()
 {
     DownloadServer server;
     QVERIFY(server.listen(QHostAddress::LocalHost, 0));
-    server.enqueue({200, QByteArray("OK"), QByteArray(), QByteArray(64 * 1024, 'y')});
+    server.enqueue({200, QByteArray("OK"), QByteArray(), QByteArray(qsizetype(64) * 1024, 'y')});
 
     core::LogBus log;
     NetMetrics metrics;
@@ -216,7 +216,7 @@ void DownloadTest::doesNotWriteErrorResponseBody()
     HttpRequest request = HttpRequest::anonymousGet(
         QUrl(QStringLiteral("http://127.0.0.1:%1/pkg").arg(server.serverPort())));
     request.downloadToPath = out;
-    request.downloadMaxBytes = 1024 * 1024;
+    request.downloadMaxBytes = qint64(1024) * 1024;
 
     bool finished = false;
     int lastStatus = 0;
@@ -257,7 +257,7 @@ void DownloadTest::writesOnlyFinalResponseAfterRedirect()
     HttpRequest request = HttpRequest::anonymousGet(
         QUrl(QStringLiteral("http://127.0.0.1:%1/pkg").arg(server.serverPort())));
     request.downloadToPath = out;
-    request.downloadMaxBytes = 1024 * 1024;
+    request.downloadMaxBytes = qint64(1024) * 1024;
 
     bool finished = false;
     http.send(request, [&](QNetworkReply *) { finished = true; });

@@ -75,7 +75,7 @@ OrderEvent OrderFlowController::processInitDcReply(QNetworkReply *reply)
     QString text = QString::fromUtf8(reply->readAll());
     QString tokenRemaind = _("globalRepeatSubmitToken = '");
     QString ticketInfoForPassengerForm = _("ticketInfoForPassengerForm");
-    int beginPos = text.indexOf(ticketInfoForPassengerForm);
+    int beginPos = static_cast<int>(text.indexOf(ticketInfoForPassengerForm));
     QStringList tokenList = {
         _("'purpose_codes':'"),
         _("'train_location':'"),
@@ -85,9 +85,9 @@ OrderEvent OrderFlowController::processInitDcReply(QNetworkReply *reply)
     };
     QString result;
 
-    int tokenPos = text.indexOf(tokenRemaind);
+    int tokenPos = static_cast<int>(text.indexOf(tokenRemaind));
     if (tokenPos != -1) {
-        int tokenEndPos = text.indexOf('\'', tokenPos + tokenRemaind.length());
+        int tokenEndPos = static_cast<int>(text.indexOf('\'', tokenPos + tokenRemaind.length()));
         if (tokenEndPos != -1) {
             m_context.submitRuntime.repeatSubmitToken =
                 text.sliced(tokenPos + tokenRemaind.length(),
@@ -102,9 +102,9 @@ OrderEvent OrderFlowController::processInitDcReply(QNetworkReply *reply)
     m_context.submitRuntime.leftTicketStr.clear();
 
     for (auto &token : tokenList) {
-        tokenPos = text.indexOf(token, beginPos);
+        tokenPos = static_cast<int>(text.indexOf(token, beginPos));
         if (tokenPos != -1) {
-            int tokenEndPos = text.indexOf('\'', tokenPos + token.length());
+            int tokenEndPos = static_cast<int>(text.indexOf('\'', tokenPos + token.length()));
             if (tokenEndPos != -1) {
                 result = text.sliced(tokenPos + token.length(),
                                      tokenEndPos - (tokenPos + token.length()));
@@ -444,7 +444,7 @@ OrderEvent OrderFlowController::processQueryOrderWaitTimeReply(QNetworkReply *re
     int waitTime = state.waitOrderInfo[_("waitTime")].toInt();
     if (waitTime != -100) {
         state.waitTime = waitTime;
-        int d = waitTime / 1.5;
+        int d = static_cast<int>(waitTime / 1.5);
         d = d > 60 ? 60 : d;
         int n = waitTime - d;
         state.nextRequestOrderStatusTime = n > 0 ? n : 1;

@@ -500,6 +500,9 @@ void OrderFlowTest::submitCommandFrozenWhenIdle()
     const auto command = core::orderflow::freezeSubmitCommand(
         []() { return false; }, draft, QChar('9'), QStringLiteral("01A"), 1, 2, 3);
     QVERIFY(command.has_value());
+    if (!command.has_value()) {
+        return;
+    }
     QCOMPARE(command->draft.trainCode, QStringLiteral("G1"));
     QCOMPARE(command->seats, QStringLiteral("01A"));
     QCOMPARE(command->bedLow, 1);

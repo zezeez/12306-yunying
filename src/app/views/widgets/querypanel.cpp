@@ -107,7 +107,9 @@ InputCompleter *QueryPanel::createCompleter(QObject *parent)
 void QueryPanel::recordStationUsage(const QByteArray &stationName)
 {
     if (!m_usageStore || !m_completionIndex || stationName.isEmpty())
+    {
         return;
+    }
     m_usageStore->record(stationName);
     m_completionIndex->applyUsage(m_usageStore->usage());
 }
@@ -191,7 +193,9 @@ void QueryPanel::onFromEdited()
     const UserConfig &uc = m_config->getUserConfig();
     const QString name = m_fromLe->text().trimmed();
     if (name.isEmpty())
+    {
         return;
+    }
 
     const StationCodeResolution resolved = resolveStationCode(*m_directory, name);
     if (resolved.status == StationCodeStatus::DirectoryNotReady) {
@@ -224,7 +228,9 @@ void QueryPanel::onToEdited()
     const UserConfig &uc = m_config->getUserConfig();
     const QString name = m_toLe->text().trimmed();
     if (name.isEmpty())
+    {
         return;
+    }
 
     const StationCodeResolution resolved = resolveStationCode(*m_directory, name);
     if (resolved.status == StationCodeStatus::DirectoryNotReady) {

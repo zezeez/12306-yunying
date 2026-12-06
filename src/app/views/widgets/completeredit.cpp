@@ -23,12 +23,16 @@ InputCompleter::~InputCompleter() = default;
 void InputCompleter::update(const QByteArray &word)
 {
     if (word == m_word)
+    {
         return;
+    }
     m_word = word;
     m_model.setStringList(m_index ? m_index->complete(word) : QStringList{});
     // 没有关联输入控件时没有可弹出的位置（单测/无界面场景）。
     if (widget())
+    {
         complete();
+    }
 }
 
 CompleteEdit::CompleteEdit(QWidget *parent)
@@ -42,7 +46,9 @@ CompleteEdit::~CompleteEdit() = default;
 void CompleteEdit::setCompleter(InputCompleter *completer)
 {
     if (c == completer)
+    {
         return;
+    }
 
     if (c) {
         QObject::disconnect(c, nullptr, this, nullptr);
@@ -51,7 +57,9 @@ void CompleteEdit::setCompleter(InputCompleter *completer)
 
     c = completer;
     if (!c)
+    {
         return;
+    }
 
     c->setWidget(this);
     connect(c, qOverload<const QString &>(&InputCompleter::activated),
@@ -61,23 +69,31 @@ void CompleteEdit::setCompleter(InputCompleter *completer)
 void InputCompleter::noteActivated(const QString &completion)
 {
     if (!m_index)
+    {
         return;
+    }
     const QByteArray name = m_index->nameOf(completion);
     if (!name.isEmpty())
+    {
         emit stationActivated(name);
+    }
 }
 
 void CompleteEdit::onTextEdited(const QString &text)
 {
     if (c)
+    {
         c->update(text.toUtf8());
+    }
 }
 
 void CompleteEdit::insertCompletion(const QString &completion)
 {
     if (c)
+    {
         c->noteActivated(completion);
-    const int space = completion.indexOf(' ');
+    }
+    const int space = static_cast<int>(completion.indexOf(' '));
     setText(space < 0 ? completion : completion.left(space));
     selectAll();
 }
@@ -106,7 +122,9 @@ void CompleteEdit::inputMethodEvent(QInputMethodEvent *event)
     QLineEdit::inputMethodEvent(event);
 
     if (!c)
+    {
         return;
+    }
     // 预编辑阶段 text() 还是旧内容，要用 preeditString 才能实时跟随输入法候选。
     c->update(preedit.isEmpty() ? text().toUtf8() : preedit.toUtf8());
 }

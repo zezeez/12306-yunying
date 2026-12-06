@@ -89,7 +89,7 @@ SimpleSmtpEmail *NotificationService::createSmtpSession()
     // 库的诊断（附件读不到等）接到同一条日志出口：不再只写 stderr。
     smtp->setDiagnosticSink([this](const QString &message) { log(message); });
     smtp->setHost(m_config->notifySetting.emailNotify.emailServer);
-    smtp->setPort(m_config->notifySetting.emailNotify.emailPort);
+    smtp->setPort(static_cast<qint16>(m_config->notifySetting.emailNotify.emailPort));
     smtp->setSsl(m_config->notifySetting.emailNotify.enableSsl);
     return smtp;
 }
@@ -114,9 +114,8 @@ void NotificationService::sendMailWork(const QString &content)
 
     // 完成与超时都汇到同一个终止入口：它按请求号找这一次发送，只生效一次。
     connect(smtp, &SmtpEmail::mailStateNotify, this,
-            [this, requestId](MAILSTATE state, QString error, QString errorDetail) {
-                m_mailRequests.finish(requestId, state == EMAILSUCCESS, error, errorDetail);
-            });
+            [this, requestId](MAILSTATE state, const QString& error, const QString& errorDetail)
+            { m_mailRequests.finish(requestId, state == EMAILSUCCESS, error, errorDetail); });
 
     std::vector<std::string> cclist;
     std::vector<std::string> receivers;

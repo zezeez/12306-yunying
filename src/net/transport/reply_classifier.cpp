@@ -82,7 +82,7 @@ core::ReplyResult ReplyClassifier::classify(QNetworkReply *reply)
 
 core::ReplyResult ReplyClassifier::parseJson(QNetworkReply *reply, QVariantMap &varMap)
 {
-    const core::ReplyResult check = classify(reply);
+    core::ReplyResult check = classify(reply);
     if (!check.isOk()) {
         return check;
     }

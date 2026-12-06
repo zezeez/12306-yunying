@@ -374,6 +374,9 @@ void ConfigTest::nonBooleanStringIsRejected()
     const core::ConfigField *field = core::findConfigField(
         QString::fromLatin1(core::kPaySettingActivePay));
     QVERIFY(field != nullptr);
+    if (!field) {
+        return;
+    }
 
     // 无法识别的串必须返回无效值：读取回落默认、写入直接拒绝，
     // 不能像 QVariant::toBool() 那样静默变成 true。

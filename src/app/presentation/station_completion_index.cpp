@@ -67,7 +67,9 @@ QByteArray StationCompletionIndex::nameOf(const QString &display) const
 {
     const int station = m_stationByDisplay.value(display, -1);
     if (station < 0 || station >= m_nameByStation.size())
+    {
         return {};
+    }
     return m_nameByStation.at(station);
 }
 
@@ -75,19 +77,25 @@ QVector<StationCompletionCandidate> StationCompletionIndex::candidates(const QBy
 {
     QVector<StationCompletionCandidate> result;
     if (prefix.isEmpty())
+    {
         return result;
+    }
 
     const QByteArray lowered = prefix.toLower();
     collectFrom(m_simpleEntries, lowered, result);
     collectFrom(m_fullEntries, lowered, result);
     collectFrom(m_nameEntries, lowered, result);
 
-    const auto less = [](const StationCompletionCandidate &lhs,
-                         const StationCompletionCandidate &rhs) {
+    const auto less = [](const StationCompletionCandidate& lhs, const StationCompletionCandidate& rhs)
+    {
         if (lhs.weight != rhs.weight)
+        {
             return lhs.weight > rhs.weight;
+        }
         if (lhs.rank != rhs.rank)
+        {
             return lhs.rank < rhs.rank;
+        }
         return lhs.key < rhs.key;
     };
     std::sort(result.begin(), result.end(), less);
@@ -97,11 +105,15 @@ QVector<StationCompletionCandidate> StationCompletionIndex::candidates(const QBy
     QSet<QByteArray> seen;
     for (StationCompletionCandidate &candidate : result) {
         if (seen.contains(candidate.name))
+        {
             continue;
+        }
         seen.insert(candidate.name);
         unique.append(std::move(candidate));
         if (unique.size() >= kMaxResults)
+        {
             break;
+        }
     }
     return unique;
 }
@@ -119,7 +131,9 @@ void StationCompletionIndex::appendEntry(QVector<Entry> &out, const QByteArray &
                                          int station, int rank)
 {
     if (key.isEmpty())
+    {
         return;
+    }
     out.append(Entry{key, station, rank});
 }
 
@@ -134,7 +148,9 @@ void StationCompletionIndex::collectFrom(const QVector<Entry> &entries,
     for (; it != entries.cend() && it->key.startsWith(prefix); ++it) {
         const int station = it->station;
         if (station < 0 || station >= m_displayByStation.size())
+        {
             continue;
+        }
         out.append(StationCompletionCandidate{
             m_displayByStation.at(station), m_nameByStation.at(station),
             m_weightByStation.at(station), it->rank, it->key});

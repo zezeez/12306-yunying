@@ -7,14 +7,14 @@ EmailAddressParts splitEmailAddress(const QString &text)
 {
     EmailAddressParts parts;
     const QString trimmed = text.trimmed();
-    const int at = trimmed.indexOf('@');
+    const int at = static_cast<int>(trimmed.indexOf('@'));
     if (at < 0) {
         parts.local = trimmed;
         return parts;
     }
     parts.local = trimmed.left(at);
     // 第二个 '@' 之后的内容是重复拼出来的域名，直接丢掉。
-    const int secondAt = trimmed.indexOf('@', at + 1);
+    const int secondAt = static_cast<int>(trimmed.indexOf('@', at + 1));
     parts.domain = (secondAt < 0) ? trimmed.mid(at) : trimmed.mid(at, secondAt - at);
     if (parts.domain == QLatin1String("@")) {
         parts.domain.clear();
@@ -25,7 +25,7 @@ EmailAddressParts splitEmailAddress(const QString &text)
 QString composeEmailAddress(const QString &local, const QString &domain)
 {
     QString trimmedLocal = local.trimmed();
-    const int at = trimmedLocal.indexOf('@');
+    const int at = static_cast<int>(trimmedLocal.indexOf('@'));
     if (at >= 0) {
         trimmedLocal = trimmedLocal.left(at);
     }
@@ -34,7 +34,7 @@ QString composeEmailAddress(const QString &local, const QString &domain)
     if (!trimmedDomain.isEmpty() && trimmedDomain.at(0) != QLatin1Char('@')) {
         trimmedDomain.prepend(QLatin1Char('@'));
     }
-    const int secondAt = trimmedDomain.indexOf(QLatin1Char('@'), 1);
+    const int secondAt = static_cast<int>(trimmedDomain.indexOf(QLatin1Char('@'), 1));
     if (secondAt >= 0) {
         trimmedDomain = trimmedDomain.left(secondAt);
     }

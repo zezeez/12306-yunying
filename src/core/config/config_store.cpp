@@ -184,7 +184,7 @@ QVariant ConfigStore::value(const QString &key, const QVariant &fallback) const
             }
         }
     }
-    const QVariant effectiveDefault = effectiveDefaultValue(*field);
+    QVariant effectiveDefault = effectiveDefaultValue(*field);
     if (effectiveDefault.isValid()) {
         return effectiveDefault;
     }

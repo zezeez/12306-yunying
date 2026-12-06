@@ -55,7 +55,7 @@ AnalysisResult analyze(const SelectionSnapshot &snapshot)
     const TicketMatrix matrix = buildTicketMatrix(snapshot.trains);
     result.ticketMatrix = matrix;
 
-    const int passengerCount = snapshot.context.passengers.size();
+    const int passengerCount = static_cast<int>(snapshot.context.passengers.size());
     const TrainSelection trainSelection =
         TrainSelector::select(snapshot, matrix,
                               TrainSelector::resolveRule(snapshot.context.grabSetting.trainPrio,

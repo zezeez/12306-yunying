@@ -109,7 +109,7 @@ void BarChartView::update(QVector<int> &d)
             for (int i = 0; i < desc.size(); i++) {
                 for (int j = 0; j < 12; j++) {
                     if (dataSet[i]->at(j) > valueMax) {
-                        valueMax = dataSet[i]->at(j);
+                        valueMax = static_cast<int>(dataSet[i]->at(j));
                         valueMaxIndex = j;
                     }
                 }

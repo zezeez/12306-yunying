@@ -18,7 +18,7 @@ RttTracker::RttTracker(NetMetrics &metrics, QObject *context)
         for (const int d : m_samples) {
             total += d;
         }
-        m_metrics.delayUpdated(total / m_samples.size());
+        m_metrics.delayUpdated(static_cast<int>(total / m_samples.size()));
         m_samples.clear();
     });
     m_timer->setInterval(30 * 60 * 1000);
@@ -73,7 +73,7 @@ void RttTracker::abortAll()
 
 int RttTracker::pendingCount() const
 {
-    return m_started.size();
+    return static_cast<int>(m_started.size());
 }
 
 } // namespace net::http

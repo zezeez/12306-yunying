@@ -391,10 +391,9 @@ void MainWindow::createDockWidget()
     m_logDock->setFlowBusyChecker([this]() { return isTicketFlowBusy(); });
 
     QHBoxLayout *layout = new QHBoxLayout;
-    QPushButton *pb = new QPushButton;
 
     QVBoxLayout *rightLayout = new QVBoxLayout;
-    pb = new QPushButton(tr("起售查询"));
+    QPushButton *pb = new QPushButton(tr("起售查询"));
     connect(pb, &QPushButton::clicked, selltimeDialog, &SellTimeQueryDialog::show);
     rightLayout->addWidget(pb);
     rightLayout->addWidget(m_statusPanel->loginButton());

@@ -213,7 +213,7 @@ bool CandidateFlowController::confirmHB()
                 break;
             }
         }
-        totalTrain = trainDate.train.size() < 60 ? trainDate.train.size() : 60;
+        totalTrain = static_cast<int>(trainDate.train.size() < 60 ? trainDate.train.size() : 60);
         if (!dispTrain.isEmpty()) {
             dispTrain.truncate(dispTrain.size() - 1);
         }
@@ -226,7 +226,7 @@ bool CandidateFlowController::confirmHB()
                     seatCode.insert(trainDate.train[0].seatType[k]);
                 }
             }
-            totalSeat = seatCode.size();
+            totalSeat = static_cast<int>(seatCode.size());
             if (!dispSeat.isEmpty()) {
                 dispSeat.truncate(dispSeat.size() - 1);
             }
@@ -243,7 +243,9 @@ bool CandidateFlowController::confirmHB()
             for (k = 0; k < trainDate.train[j].seatType.size(); k++) {
                 // 第0个是前面已经提交过的
                 if (i == 0 && j == 0 && k == 0)
+                {
                     continue;
+                }
 
                 // secretStr,seatTypeCode#
                 if (count < 60) {

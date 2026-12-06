@@ -253,7 +253,7 @@ core::analysis::TrainSelection pickTrain(const core::analysis::SelectionSnapshot
         snapshot, core::analysis::buildTicketMatrix(snapshot.trains),
         core::analysis::TrainSelector::resolveRule(snapshot.context.grabSetting.trainPrio, rule),
         snapshot.context.seatTypes, snapshot.context.selectedTrainSet,
-        snapshot.context.passengers.size(), trainCode);
+        static_cast<int>(snapshot.context.passengers.size()), trainCode);
 }
 
 core::analysis::SubmitInfo buildSubmit(const core::analysis::SelectionSnapshot &snapshot,

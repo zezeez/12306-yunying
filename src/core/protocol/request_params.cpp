@@ -56,7 +56,7 @@ QStringList core::RequestParams::keys() const
 
 int core::RequestParams::count() const
 {
-    return pairs.size();
+    return static_cast<int>(pairs.size());
 }
 
 bool core::RequestParams::isEmpty() const

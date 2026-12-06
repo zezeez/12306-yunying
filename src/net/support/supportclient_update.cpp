@@ -53,7 +53,7 @@ QString SupportClient::downloadDirectory()
 QString SupportClient::fileNameFromUrl(const QUrl &url)
 {
     const QString path = url.path();
-    const int idx = path.lastIndexOf(QLatin1Char('/'));
+    const int idx = static_cast<int>(path.lastIndexOf(QLatin1Char('/')));
     QString name = (idx >= 0 && idx + 1 < path.size()) ? path.mid(idx + 1) : QString();
     if (name.isEmpty()) {
         name = QStringLiteral("yuny.zip");

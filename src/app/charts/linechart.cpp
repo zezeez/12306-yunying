@@ -75,7 +75,7 @@ void LineChartView::legendHide()
 void LineChartView::update(int d)
 {
     series->clear();
-    for (int i = data.size() - 1; i > 0; i--) {
+    for (int i = static_cast<int>(data.size() - 1); i > 0; i--) {
         data[i].setY(data[i - 1].y());
     }
     data[0].setY(d);
@@ -90,7 +90,7 @@ void LineChartView::update(int d)
             valueMaxIndex = 0;
             for (int i = 0; i < data.size(); i++) {
                 if (data[i].y() > valueMax) {
-                    valueMax = data[i].y();
+                    valueMax = static_cast<int>(data[i].y());
                     valueMaxIndex = i;
                 }
             }

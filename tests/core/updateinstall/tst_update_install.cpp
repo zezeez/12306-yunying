@@ -46,7 +46,7 @@ private:
 
 QString UpdateInstallTest::writeFile(const QString &dir, const QString &name, const QByteArray &content)
 {
-    const QString path = QDir(dir).filePath(name);
+    QString path = QDir(dir).filePath(name);
     // 父目录可能还没建（例如 "sub/data.txt"）。
     if (!QDir().mkpath(QFileInfo(path).absolutePath())) {
         return QString();

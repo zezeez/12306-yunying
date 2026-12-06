@@ -428,7 +428,9 @@ void CandidateFlowController::sendCandidateMail()
             for (auto &trainAtDate : m_context.candidateInfo.diffDateTrain) {
                 for (auto &train : trainAtDate.train) {
                     if (!text.contains(train.trainCode))
+                    {
                         text += train.trainCode + _("、");
+                    }
                 }
             }
             if (!text.isEmpty()) {

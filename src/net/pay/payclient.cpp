@@ -137,7 +137,7 @@ PayClient::PayClient(HttpTransport &http, NetMetrics &metrics, core::LogBus &log
            });
 }
 
-void PayClient::attach(PayFlowState from, PayFlowEvent event, PayFlowState to, PayFlowAction action)
+void PayClient::attach(PayFlowState from, PayFlowEvent event, PayFlowState to, const PayFlowAction& action)
 {
     if (!m_flow.setAction(from, event, to, action)) {
         logMessage(_("支付状态机动作注册失败，已拒绝挂接"));
@@ -474,7 +474,7 @@ void PayClient::publishPaymentPage(const QByteArray &html)
     const QString cachePath = getAppCachePath();
     QTemporaryFile *tempFile = new QTemporaryFile(cachePath + _("/XXXXXX.html"));
     if (tempFile->open()) {
-        const int written = tempFile->write(html);
+        const int written = static_cast<int>(tempFile->write(html));
         tempFile->close();
         m_tempFiles.add(tempFile, kTempFileLifetimeMs);
         if (written > 0) {
