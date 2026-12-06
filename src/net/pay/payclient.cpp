@@ -446,13 +446,15 @@ bool PayClient::requestPayWebBusiness()
 
 void PayClient::payWebBusinessReply(QNetworkReply *reply)
 {
-    QVariantMap varMap;
-    const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
-    const QByteArray contentType = varMap[_("Content-Type")].toByteArray();
-    const QByteArray html = varMap[_("data")].toByteArray();
+    // /pay/webBusiness 正常回包就是收银台 HTML，不是 JSON。
+    // 这里只做传输层检查、原样读取正文；走 replyIsOk()/parseJson() 会把合法
+    // 支付页误判成「非 JSON 响应」，打错误日志并给 EBADREPLY 计数。
+    const core::ReplyResult replyCheck = http().checkReplyOk(reply);
+    const QByteArray contentType = reply->rawHeader("Content-Type");
+    const bool isHtmlPage = replyCheck.isOk() && contentType.startsWith("text/html");
+    const QByteArray html = replyCheck.isOk() ? reply->readAll() : QByteArray();
     const PayPageVerdict verdict =
-        judgePayWebBusinessReply(replyCheck.isOk(), contentType.startsWith("text/html"),
-                                 html.isEmpty());
+        judgePayWebBusinessReply(replyCheck.isOk(), isHtmlPage, html.isEmpty());
 
     http().resetRefererUrl();
     switch (verdict) {

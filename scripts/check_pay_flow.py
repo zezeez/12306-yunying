@@ -6,11 +6,12 @@ payNoCompleteOrder → payOrderInitReply → payCheckNew → payWebBusiness）�
 步骤顺序只存在于调用链里：没有状态可查、失败各自收尾、迟到回包会推进新一轮，
 订单流还得知道 payCheckNew/cpayOrderInit 这些支付内部步骤。
 
-现在状态机是唯一决定「下一步去哪」的地方，本门禁守三条：
+现在状态机是唯一决定「下一步去哪」的地方，本门禁守四条：
 
   1. PayClient 的 *Reply() 只解析事实并派事件，不直接发下一步请求；
   2. IPayService 不再暴露单步支付动作，只留语义完整的入口；
-  3. 订单/候补控制器不驱动支付单步，只发出「订单成功」这一事实。
+  3. 订单/候补控制器不驱动支付单步，只发出「订单成功」这一事实；
+  4. payWebBusinessReply() 不把合法的收银台 HTML 当 JSON 解析。
 
 用法：
     python scripts/check_pay_flow.py
@@ -71,6 +72,11 @@ def findings_for(root: Path) -> list[tuple[str, str]]:
                 findings.append((rel, f"{name}() sends a request; only machine actions may do that"))
             if not re.search(r"\b(?:advance|fail|publishPaymentPage)\s*\(", body):
                 findings.append((rel, f"{name}() neither advances nor fails the payment flow"))
+            # /pay/webBusiness 的正常回包是收银台 HTML；parseJson() 会把它误报成
+            # 「非 JSON 响应」并给 EBADREPLY 计数，这里必须用传输层检查。
+            code_body = re.sub(r"//[^\n]*", "", body)
+            if name == "payWebBusinessReply" and "replyIsOk(" in code_body:
+                findings.append((rel, "payWebBusinessReply() parses the HTML cashier page as JSON"))
     else:
         findings.append(("src/net/pay/payclient.cpp", "missing file"))
 
