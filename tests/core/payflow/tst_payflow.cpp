@@ -258,10 +258,11 @@ void PayFlowTest::verdictsCoverReplyBranches()
     QCOMPARE(judgeCandidatePayReply(true, true, false), PayReplyVerdict::Failed);
     QCOMPARE(judgeCandidatePayReply(true, true, true), PayReplyVerdict::Proceed);
 
-    QCOMPARE(judgePayWebBusinessReply(true, false, false), PayPageVerdict::NoPage);
     QCOMPARE(judgePayWebBusinessReply(false, false, false), PayPageVerdict::NoPage);
-    QCOMPARE(judgePayWebBusinessReply(false, true, true), PayPageVerdict::Failed);
-    QCOMPARE(judgePayWebBusinessReply(false, true, false), PayPageVerdict::PageReady);
+    QCOMPARE(judgePayWebBusinessReply(false, true, false), PayPageVerdict::NoPage);
+    QCOMPARE(judgePayWebBusinessReply(true, false, false), PayPageVerdict::NoPage);
+    QCOMPARE(judgePayWebBusinessReply(true, true, true), PayPageVerdict::Failed);
+    QCOMPARE(judgePayWebBusinessReply(true, true, false), PayPageVerdict::PageReady);
 }
 
 void PayFlowTest::rebirthFromSucceeded()

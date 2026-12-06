@@ -1,5 +1,9 @@
 #include <QtTest/QtTest>
 
+#include <QDate>
+#include <QLocale>
+#include <QUrl>
+
 #include "core/protocol/request_params.h"
 
 // RequestParams 是组装 12306 表单体的唯一入口。这里固定四件事：
@@ -23,6 +27,9 @@ private slots:
     void rawValueIsPercentEncoded();
     void rawValueEscapesReservedCharacters();
     void encodedValueKeepsProtocolSeparators();
+    void preEncodedTokenIsDecodedBeforePut();
+    void plainTokenSurvivesDecodeBeforePut();
+    void trainDateIsEncodedExactlyOnce();
     void repeatedSerializationDoesNotMutate();
 };
 
@@ -123,6 +130,49 @@ void RequestParamsTest::encodedValueKeepsProtocolSeparators()
     params.put(QStringLiteral("passengerTicketStr"), core::Encoded(ticket));
     QCOMPARE(params.toString(),
              QStringLiteral("passengerTicketStr=1,0,1,%E5%BC%A0%E4%B8%89,1,110101199001011234,张三_"));
+}
+
+// 查询回包的 secretStr 是 percent-encoded（%2B/%2F/%0A）。若直接 put()，
+// encodeValue() 会把 '%' 再编成 '%25'，服务端解出字面量 %2B，业务层会以
+// "提交失败，请重试..." 拒绝。提交前必须先 fromPercentEncoding 还原，
+// 再由 put() 编一次——网页端 decodeURIComponent 后提交就是这个语义。
+void RequestParamsTest::preEncodedTokenIsDecodedBeforePut()
+{
+    const QString fromQuery = QStringLiteral("ab%2Bcd%2Fef%3D%0Agh");
+    core::RequestParams params;
+    params.put(QStringLiteral("secretStr"),
+               QUrl::fromPercentEncoding(fromQuery.toUtf8()));
+    QCOMPARE(params.toString(), QStringLiteral("secretStr=ab%2Bcd%2Fef%3D%0Agh"));
+}
+
+// 上游若返回未编码的凭证，fromPercentEncoding 必须是 no-op，
+// 保证同一段提交代码对两种返回形态都成立。
+void RequestParamsTest::plainTokenSurvivesDecodeBeforePut()
+{
+    const QString plain = QStringLiteral("abc+def/ghi=");
+    core::RequestParams params;
+    params.put(QStringLiteral("secretStr"),
+               QUrl::fromPercentEncoding(plain.toUtf8()));
+    QCOMPARE(params.toString(), QStringLiteral("secretStr=abc%2Bdef%2Fghi%3D"));
+}
+
+// getQueueCount 的 train_date 是完整日期串（含空格、冒号、中文括号），
+// 必须原样交给 put() 编一次。以前手工拼 %3A/%2B/%E4...，put() 再把 '%'
+// 编成 '%25'，服务端解出 %253A 字面量、日期解析失败 →「系统忙」。
+// C locale 保证星期/月是英文缩写，与 12306 期望一致。
+void RequestParamsTest::trainDateIsEncodedExactlyOnce()
+{
+    const QString dateStr =
+        QLocale(QLocale::C).toString(QDate(2026, 12, 19), QStringLiteral("ddd MMM dd yyyy")) +
+        QStringLiteral(" 00:00:00 GMT+0800 (中国标准时间)");
+    QCOMPARE(dateStr, QStringLiteral("Sat Dec 19 2026 00:00:00 GMT+0800 (中国标准时间)"));
+
+    core::RequestParams params;
+    params.put(QStringLiteral("train_date"), dateStr);
+    QCOMPARE(params.toString(),
+             QStringLiteral("train_date=Sat%20Dec%2019%202026%2000%3A00%3A00%20GMT%2B0800%20"
+                            "%28%E4%B8%AD%E5%9B%BD%E6%A0%87%E5%87%86%E6%97%B6%E9%97%B4%29"));
+    QVERIFY(!params.toString().contains(QStringLiteral("%25")));
 }
 
 // 序列化是只读操作：调用两次不会像旧 finish() 那样把最后一个字符吃掉，

@@ -10,6 +10,8 @@
 #include <QDate>
 #include <QDateTime>
 #include <QDebug>
+#include <QLocale>
+#include <QUrl>
 
 using net::http::HttpRequest;
 
@@ -41,7 +43,12 @@ bool OrderFlowController::submitOrderRequest()
 {
     QUrl url(QStringLiteral(SUBMITORDERREQUEST));
     ReqParam param;
-    param.put(_("secretStr"), orderDraft().secretStr);
+    // 查询回包的 secretStr 已经是 percent-encoded（含 %2B/%2F/%0A）。
+    // put() 的普通值路径会再编一次，把 % 变成 %25，服务端解出的就是
+    // 字面量 %2B 而不是原始 base64，导致业务层拒绝（"提交失败，请重试..."）。
+    // 先还原再让 put() 重新编码，与网页端 decodeURIComponent 后提交一致；
+    // 若上游哪天返回未编码串，fromPercentEncoding 是 no-op，仍然正确。
+    param.put(_("secretStr"), QUrl::fromPercentEncoding(orderDraft().secretStr.toUtf8()));
     param.put(_("train_date"), orderDraft().date);
     param.put(_("back_train_date"), orderDraft().date);
     param.put(_("tour_flag"), _("dc"));
@@ -84,10 +91,15 @@ bool OrderFlowController::getQueueCount()
 {
     QUrl url(QStringLiteral(GETQUEUECOUNT));
     ReqParam param;
-    // "ddd MMM dd yyyy 00:00:00 GMT+0800 (中国标准时间)"
-    QString dateStr = QDate::fromString(orderDraft().date, _("yyyy-MM-dd"))
-                          .toString(_("ddd+MMM+dd+yyyy"));
-    dateStr.append(_("+00%3A00%3A00+GMT%2B0800+(%E4%B8%AD%E5%9B%BD%E6%A0%87%E5%87%86%E6%97%B6%E9%97%B4)"));
+    // "ddd MMM dd yyyy 00:00:00 GMT+0800 (中国标准时间)" 原样交给 put() 编码一次。
+    // 以前这里手工拼了 %3A / %2B / %E4%B8%AD...，put() 又把 '%' 编成 '%25'，
+    // 服务端解出 %253A 字面量、日期解析失败，返回「系统忙，请稍后重试」。
+    // 显式用 C locale，避免系统中文环境下 toString 输出「周日 十二月」，
+    // 12306 只认英文星期/月缩写。
+    const QString dateStr =
+        QLocale(QLocale::C).toString(QDate::fromString(orderDraft().date, _("yyyy-MM-dd")),
+                                     _("ddd MMM dd yyyy")) +
+        _(" 00:00:00 GMT+0800 (中国标准时间)");
     param.put(_("train_date"), dateStr);
     param.put(_("train_no"), orderDraft().trainNo);
     param.put(_("stationTrainCode"), orderDraft().trainCode);

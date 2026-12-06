@@ -87,8 +87,8 @@ PayReplyVerdict judgeCandidateQueueReply(bool replyOk, bool hasFlag, int status,
                                          bool hasReserveNo);
 PayReplyVerdict judgeCandidatePayReply(bool replyOk, bool status, bool flag);
 
-// 收银台回包的特殊之处：12306 把可用的支付页当作非 JSON 的 text/html 返回，
-// 所以「传输层失败」在这里反而可能是 PageReady。这个事实集中在一处判定。
+// 收银台回包的特殊之处：12306 把可用的支付页当作 text/html 返回，不走 JSON 解析。
+// 判定只看传输是否成功、正文是否为非空 HTML；这个事实集中在一处。
 enum class PayPageVerdict {
     PageReady,
     NoPage,

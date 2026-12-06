@@ -42,11 +42,10 @@ PayReplyVerdict judgeCandidatePayReply(bool replyOk, bool status, bool flag)
 
 PayPageVerdict judgePayWebBusinessReply(bool replyOk, bool isHtmlPage, bool bodyEmpty)
 {
-    if (replyOk) {
-        // JSON 回包里没有收银台页面：这一轮没有可打开的东西，但不是业务失败。
-        return PayPageVerdict::NoPage;
-    }
-    if (!isHtmlPage) {
+    // replyOk 来自传输层检查：传输失败时没有可读正文，也就没有页面可打开。
+    // 可用的收银台是传输成功、Content-Type 为 text/html 且正文非空；
+    // JSON 回包说明这一轮没有收银台，不是业务失败。
+    if (!replyOk || !isHtmlPage) {
         return PayPageVerdict::NoPage;
     }
     return bodyEmpty ? PayPageVerdict::Failed : PayPageVerdict::PageReady;

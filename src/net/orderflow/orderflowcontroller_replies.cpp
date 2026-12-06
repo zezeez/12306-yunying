@@ -12,7 +12,27 @@
 
 #include "core/domain/seat_type_catalog.h"
 
+#include <QRegularExpression>
+
 using namespace core::orderflow;
+
+namespace {
+
+// 12306 的错误文案偶尔带 HTML 标签（相对链接、乃至未闭合的标签）。
+// 这些字符串最终进了日志栏，按富文本解释会让服务端内容决定界面样式。
+// 统一去掉标签、把订单链接展开成完整 URL，日志里只保留纯文本。
+QString plainServerMessage(const QString &raw)
+{
+    static const QRegularExpression htmlTag(QStringLiteral("<[^>]*>"));
+    QString text = raw;
+    text.remove(htmlTag);
+    if (raw.contains(QStringLiteral("train_order.html"), Qt::CaseInsensitive)) {
+        text += QStringLiteral(" https://kyfw.12306.cn/otn/view/train_order.html");
+    }
+    return text;
+}
+
+} // namespace
 
 void OrderFlowController::checkUserReply(QNetworkReply *reply)
 {
@@ -155,14 +175,12 @@ OrderEvent OrderFlowController::processSubmitOrderRequestReply(QNetworkReply *re
     bool status = varMap[QStringLiteral("status")].toBool();
     if (!status) {
         QStringList messages = varMap[QStringLiteral("messages")].toStringList();
-        if (!messages.isEmpty()) {
-            if (messages[0].contains(_("\"../view/train_order.html\""))) {
-                messages[0].replace(_(".."), _("https://kyfw.12306.cn/otn"));
-            }
-            logMessage(QStringLiteral("提交订单失败! 错误描述：%1").arg(messages[0]));
+        const QString message = plainServerMessage(messages.isEmpty() ? QString() : messages[0]);
+        if (!message.isEmpty()) {
+            logMessage(QStringLiteral("提交订单失败! 错误描述：%1").arg(message));
         }
-        const auto decision = handleOrderCheck(classifyBusinessReply(replyCheck,
-            messages.isEmpty() ? QString() : messages[0]), flowkeys::kRetryCheckOrder, _("提交订单"));
+        const auto decision = handleOrderCheck(classifyBusinessReply(replyCheck, message),
+                                               flowkeys::kRetryCheckOrder, _("提交订单"));
         return decision.value_or(core::orderflow::OrderEvent::Failed);
     }
     return core::orderflow::OrderEvent::Succeeded;
@@ -187,11 +205,12 @@ OrderEvent OrderFlowController::processCheckOrderInfoReply(QNetworkReply *reply)
     bool status = varMap[QStringLiteral("status")].toBool();
     if (!status) {
         QStringList messages = varMap[QStringLiteral("messages")].toStringList();
-        if (!messages.isEmpty()) {
-            logMessage(QStringLiteral("出票失败! 错误描述：%1").arg(messages[0]));
+        const QString message = plainServerMessage(messages.isEmpty() ? QString() : messages[0]);
+        if (!message.isEmpty()) {
+            logMessage(QStringLiteral("出票失败! 错误描述：%1").arg(message));
         }
-        const auto decision = handleOrderCheck(classifyBusinessReply(replyCheck,
-            messages.isEmpty() ? QString() : messages[0]), flowkeys::kRetryCheckOrder, _("校验订单"));
+        const auto decision = handleOrderCheck(classifyBusinessReply(replyCheck, message),
+                                               flowkeys::kRetryCheckOrder, _("校验订单"));
         return decision.value_or(core::orderflow::OrderEvent::Failed);
     }
     QVariantMap data = varMap[QStringLiteral("data")].toMap();
@@ -255,11 +274,12 @@ OrderEvent OrderFlowController::processGetQueueCountReply(QNetworkReply *reply)
     bool status = varMap[QStringLiteral("status")].toBool();
     if (!status) {
         QStringList messages = varMap[QStringLiteral("messages")].toStringList();
-        if (!messages.isEmpty()) {
-            logMessage(QStringLiteral("出票失败! 错误描述：%1").arg(messages[0]));
+        const QString message = plainServerMessage(messages.isEmpty() ? QString() : messages[0]);
+        if (!message.isEmpty()) {
+            logMessage(QStringLiteral("出票失败! 错误描述：%1").arg(message));
         }
-        const auto decision = handleOrderCheck(classifyBusinessReply(replyCheck,
-            messages.isEmpty() ? QString() : messages[0]), flowkeys::kRetryQueueCount, _("查询实时余票"));
+        const auto decision = handleOrderCheck(classifyBusinessReply(replyCheck, message),
+                                               flowkeys::kRetryQueueCount, _("查询实时余票"));
         return decision.value_or(core::orderflow::OrderEvent::Failed);
     }
     QVariantMap data = varMap[QStringLiteral("data")].toMap();
