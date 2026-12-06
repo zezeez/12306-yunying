@@ -709,12 +709,13 @@ void LoginClient::qrCheckReply(QNetworkReply *reply)
 {
     QVariantMap response;
     const core::ReplyResult replyCheck = http().replyIsOk(reply, response);
-    const int resultCode = response[_("result_code")].toInt();
-    const int status = response[_("status")].toInt();
+    // checkqr 的状态码在 result_code（字符串 "0"/"1"/"2"/"3"），没有 status 字段。
+    // 界面提示与状态机判定必须用同一个码，否则"已扫码/已确认"既显示不出来也不推进流程。
+    const int qrStatus = response[_("result_code")].toInt();
     if (replyCheck.isOk()) {
-        emit qrCodeStatusChanged(status);
+        emit qrCodeStatusChanged(qrStatus);
     }
-    advance(eventOf(judgeQrCheckReply(replyCheck.isOk(), resultCode, status)));
+    advance(eventOf(judgeQrCheckReply(replyCheck.isOk(), qrStatus)));
 }
 
 void LoginClient::smsSendReply(QNetworkReply *reply)

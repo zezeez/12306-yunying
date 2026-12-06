@@ -359,11 +359,13 @@ void LoginFlowTest::verdictsFollowBrowserCapture()
     QCOMPARE(judgeQrFetchReply(false, 0, false, 1, 3), LoginVerdict::Failed);
     QCOMPARE(judgeQrFetchReply(true, 1, false, 1, 3), LoginVerdict::Failed);
 
-    QCOMPARE(judgeQrCheckReply(true, 0, 2), LoginVerdict::QrConfirmed);
-    QCOMPARE(judgeQrCheckReply(true, 0, 3), LoginVerdict::QrExpired);
-    QCOMPARE(judgeQrCheckReply(true, 0, 5), LoginVerdict::QrExpired);
-    QCOMPARE(judgeQrCheckReply(true, 0, 1), LoginVerdict::Ignore);
-    QCOMPARE(judgeQrCheckReply(false, 0, 2), LoginVerdict::Ignore);
+    // checkqr 的状态码就是 result_code：0 待扫、1 已扫、2 已确认、3/5 失效。
+    QCOMPARE(judgeQrCheckReply(true, 2), LoginVerdict::QrConfirmed);
+    QCOMPARE(judgeQrCheckReply(true, 3), LoginVerdict::QrExpired);
+    QCOMPARE(judgeQrCheckReply(true, 5), LoginVerdict::QrExpired);
+    QCOMPARE(judgeQrCheckReply(true, 1), LoginVerdict::Ignore);
+    QCOMPARE(judgeQrCheckReply(true, 0), LoginVerdict::Ignore);
+    QCOMPARE(judgeQrCheckReply(false, 2), LoginVerdict::Ignore);
     QCOMPARE(judgeLogoutReply(true), LoginVerdict::Proceed);
     QCOMPARE(judgeLogoutReply(false), LoginVerdict::Failed);
 

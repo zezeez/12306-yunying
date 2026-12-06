@@ -107,7 +107,8 @@ LoginVerdict judgeLoginConfReply(bool replyOk, bool isLogin, bool isUamLogin);
 LoginVerdict judgeUamtkStaticReply(bool replyOk, int resultCode);
 LoginVerdict judgeQrFetchReply(bool replyOk, int resultCode, bool retriableError,
                                int retry, int maxRetries);
-LoginVerdict judgeQrCheckReply(bool replyOk, int resultCode, int status);
+// qrStatus 来自 checkqr 回包的 result_code：0 待扫、1 已扫未确认、2 已确认、3/5 失效。
+LoginVerdict judgeQrCheckReply(bool replyOk, int qrStatus);
 LoginVerdict judgeLogoutReply(bool replyOk);
 
 LoginFlowEvent eventOf(LoginVerdict verdict);

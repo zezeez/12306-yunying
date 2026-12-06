@@ -110,12 +110,16 @@ LoginVerdict judgeQrFetchReply(bool replyOk, int resultCode, bool retriableError
     return LoginVerdict::Failed;
 }
 
-LoginVerdict judgeQrCheckReply(bool replyOk, int resultCode, int status)
+LoginVerdict judgeQrCheckReply(bool replyOk, int qrStatus)
 {
-    if (!replyOk || resultCode != 0) {
+    // 12306 的 checkqr 把二维码状态放在 result_code（字符串 "0"/"1"/"2"/"3"），
+    // 没有独立的 status 字段：0 待扫码、1 已扫码未确认、2 已确认、3/5 失效。
+    // 调用方传进来的就是 result_code 转出的状态；这里不能要求它为 0，
+    // 否则"已扫码=1/已确认=2"会被当成非业务成功码忽略，扫码彻底失效。
+    if (!replyOk) {
         return LoginVerdict::Ignore;
     }
-    switch (status) {
+    switch (qrStatus) {
     case 2:
         return LoginVerdict::QrConfirmed;
     case 3:
