@@ -191,10 +191,19 @@ void LoginDialog::setUp()
 
 void LoginDialog::tabIndexChanged(int index)
 {
-    QPixmap pixmap = qrCodeLabel->pixmap();
+    if (index == 1) {
+        // 切回扫码页签：有 timer 就恢复轮询；首次进入尚未取码时才发起取码。
+        if (qrCodeRefreshTimer) {
+            qrCodeRefreshTimer->start();
+        } else {
+            m_executor->post([login = m_login]() { login->createQrCode(); });
+        }
+        return;
+    }
 
-    if (index == 1 && pixmap.isNull()) {
-        m_executor->post([login = m_login]() { login->createQrCode(); });
+    // 切到密码页签：停掉轮询，避免后台继续发 checkqr。
+    if (qrCodeRefreshTimer) {
+        qrCodeRefreshTimer->stop();
     }
 }
 
@@ -367,7 +376,7 @@ void LoginDialog::onSmsVerificationLogin()
         return;
     }
     remindLabel2->setText(tr(""));
-    const QString smsCode = verification_code;
+    const QString &smsCode = verification_code;
     m_executor->post([login = m_login, smsCode]() { login->onSmsVerificationLogin(smsCode); });
 }
 

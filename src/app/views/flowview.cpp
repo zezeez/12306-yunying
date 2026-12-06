@@ -148,7 +148,7 @@ void FlowView::showStopStationTable(const QString &title, const core::StopStatio
             row.stationNo, row.stationName, row.arriveTime, row.startTime, row.stopoverTime
         };
         for (int j = 0; j < values.size(); ++j) {
-            const QString value = values.at(j);
+            const QString &value = values.at(j);
             auto *item = new QTableWidgetItem(value);
             item->setToolTip(value);
             table.setItem(i, j, item);
