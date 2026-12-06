@@ -8,7 +8,7 @@ LogBus::LogBus(QObject *parent) : QObject(parent)
 
 void LogBus::post(const QString &message)
 {
-    emit messageLogged(message);
+    emit messageLogged(QDateTime::currentDateTime(), message);
 }
 
 }

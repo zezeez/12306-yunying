@@ -1,6 +1,7 @@
 #ifndef CORE_LOG_LOG_BUS_H
 #define CORE_LOG_LOG_BUS_H
 
+#include <QDateTime>
 #include <QDebug>
 #include <QObject>
 #include <QString>
@@ -50,6 +51,10 @@ inline LogLine logLine()
 
 // 全局唯一的日志通道，放在 core：net 与 app 都只依赖它，谁都不用再各自声明
 // logMessage 信号。产生日志的模块调 post()，界面在这里连一次即可。
+//
+// 时间戳必须在 post()（生产端、通常在网络线程）取，不能等界面收到信号再取：
+// 跨线程 QueuedConnection 会排队，UI 正忙时多条日志挤在同一时刻被处理，
+// 若用接收时刻当时间，显示的间隔就不反映真实发生顺序（曾出现 0.1ms/2ms 假间隔）。
 class LogBus : public QObject
 {
     Q_OBJECT
@@ -59,7 +64,7 @@ public:
     void post(const QString &message);
 
 signals:
-    void messageLogged(const QString &message);
+    void messageLogged(const QDateTime &timestamp, const QString &message);
 };
 
 }

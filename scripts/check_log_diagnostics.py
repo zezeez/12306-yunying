@@ -10,6 +10,8 @@
 4. 会话失效只有一个出口 publishLoginStateLost(bool allowReprobe)：自检
    SessionLost 传 false 只发事实不重探；保活回包传 true，经排队与
    canBeginConf() 守卫才重探 conf，不能打断正在跑的登录流程。
+5. 日志时间戳必须在 LogBus::post()（生产端）取并随信号传给 LogDock：
+   跨线程 QueuedConnection 会排队，界面收到消息再取当前时间会产生假间隔。
 
 Run:  python scripts/check_log_diagnostics.py [--root DIR]
 Exit code 0 = clean, 1 = violations found.
@@ -33,6 +35,9 @@ FILES = {
     "fsm_h": "include/core/login/login_fsm.h",
     "fsm_cpp": "src/core/login/login_fsm.cpp",
     "test": "tests/core/loginfsm/tst_loginfsm.cpp",
+    "bus_h": "include/core/log/log_bus.h",
+    "bus_cpp": "src/core/log/log_bus.cpp",
+    "dock_cpp": "src/app/views/widgets/logdock.cpp",
 }
 
 
@@ -201,6 +206,42 @@ def check_texts(texts: dict[str, str]) -> list[str]:
     for case in ("diagnosticNamesCoverAllStatesAndEvents", "beginConfOnlyFromIdleOrTerminal"):
         if case not in test:
             problems.append(f"loginfsm 测试缺少 {case} 用例")
+
+    bus_h = texts.get("bus_h", "")
+    signal = re.search(r"void\s+messageLogged\s*\(([^)]*)\)\s*;", bus_h)
+    if signal is None:
+        problems.append("log_bus.h: 缺少 messageLogged 信号声明")
+    else:
+        params = signal.group(1)
+        if "QDateTime" not in params or "timestamp" not in params:
+            problems.append("log_bus.h: messageLogged 必须携带生产端 timestamp(QDateTime)")
+
+    bus_cpp = texts.get("bus_cpp", "")
+    post = body_of(bus_cpp, r"void\s+LogBus::post\s*\([^)]*\)\s*\{")
+    if post is None:
+        problems.append("log_bus.cpp: 缺少 LogBus::post() 实现")
+    else:
+        post = strip_comments(post)
+        if "QDateTime::currentDateTime()" not in post:
+            problems.append("LogBus::post(): 时间戳必须在生产端取（QDateTime::currentDateTime()）")
+        emit = re.search(r"messageLogged\s*\(([^)]*)\)", post)
+        if emit is None or "QDateTime" not in emit.group(1):
+            problems.append("LogBus::post(): 未把生产端时间戳作为 QDateTime 参数随 messageLogged 发出")
+
+    dock_cpp = texts.get("dock_cpp", "")
+    on_msg = body_of(dock_cpp, r"void\s+LogDock::onBusMessage\s*\([^)]*\)\s*\{")
+    if on_msg is None:
+        problems.append("logdock.cpp: 缺少 LogDock::onBusMessage() 槽")
+    else:
+        # 诊断开关里允许用 currentDateTime() 算排队延迟，但日志正文必须用传入的 timestamp。
+        # 若有人改回 stampedLine(QDateTime::currentDateTime(), ...) 则为回归。
+        if re.search(r"stampedLine\s*\(\s*QDateTime::currentDateTime\s*\(", strip_comments(on_msg)):
+            problems.append("LogDock::onBusMessage(): 不得重新取当前时间当日志时间戳")
+        if "stampedLine(timestamp" not in strip_comments(on_msg):
+            problems.append("LogDock::onBusMessage(): 未使用信号传入的 timestamp 格式化日志")
+    wire = body_of(dock_cpp, r"void\s+LogDock::wireLogBus\s*\([^)]*\)\s*\{")
+    if wire is None or "onBusMessage" not in wire or "QueuedConnection" not in wire:
+        problems.append("logdock.cpp: wireLogBus() 必须把 messageLogged 连到 onBusMessage(QueuedConnection)")
     return problems
 
 
@@ -343,6 +384,22 @@ def selftest() -> bool:
         """,
         "test": ("void LoginFlowTest::diagnosticNamesCoverAllStatesAndEvents() {} "
                  "void LoginFlowTest::beginConfOnlyFromIdleOrTerminal() {}"),
+        "bus_h": "signals: void messageLogged(const QDateTime &timestamp, const QString &message);",
+        "bus_cpp": """
+            void LogBus::post(const QString &message) {
+                emit messageLogged(QDateTime::currentDateTime(), message);
+            }
+        """,
+        "dock_cpp": """
+            void LogDock::onBusMessage(const QDateTime &timestamp, const QString &text) {
+                const QString line = stampedLine(timestamp, text);
+                appendPlainLine(m_browser, line, kNormalLogColor);
+            }
+            void LogDock::wireLogBus(core::LogBus *bus) {
+                connect(bus, &core::LogBus::messageLogged, this, &LogDock::onBusMessage,
+                        Qt::QueuedConnection);
+            }
+        """,
     }
     if check_texts(good):
         print(f"SELFTEST: false positive on clean sources: {check_texts(good)}")
@@ -390,6 +447,21 @@ def selftest() -> bool:
         "m_orderFlow->handleError(); m_login->getLoginConf();")
     if not check_texts(bad):
         print("SELFTEST: missed duplicate conf restart in NetworkStack")
+        return False
+
+    bad = dict(good)
+    bad["dock_cpp"] = good["dock_cpp"].replace(
+        "stampedLine(timestamp, text)",
+        "stampedLine(QDateTime::currentDateTime(), text)")
+    if not check_texts(bad):
+        print("SELFTEST: missed timestamp taken at display time in LogDock")
+        return False
+
+    bad = dict(good)
+    bad["bus_h"] = good["bus_h"].replace(
+        "const QDateTime &timestamp, ", "")
+    if not check_texts(bad):
+        print("SELFTEST: missed timestamp dropped from messageLogged signal")
         return False
     return True
 

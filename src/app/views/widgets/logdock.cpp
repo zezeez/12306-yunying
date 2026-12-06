@@ -20,6 +20,13 @@ namespace {
 
 const QColor kNormalLogColor(0, 139, 139);
 
+// 全栏统一的时间戳格式（带毫秒），彩色日志与总线日志都用同一套，方便对比间隔。
+QString stampedLine(const QDateTime &timestamp, const QString &text)
+{
+    return timestamp.toString(_("yyyy-MM-dd hh:mm:ss.zzz"))
+        + QStringLiteral(" ") + text;
+}
+
 // 日志一律按纯文本追加：QTextBrowser::append() 会把看起来像 HTML 的文本当富文本，
 // 服务端回包里的 <a> 等标签因此能影响日志栏样式，甚至连带影响后续行。
 // 颜色必须写进插入字符的 QTextCharFormat；只调 setTextColor 会被随后定位光标的
@@ -78,19 +85,32 @@ LogDock::LogDock(QWidget *parent)
 
 void LogDock::appendLog(const QString &text)
 {
-    QString textBuff = QDateTime::currentDateTime().toString(_("yyyy-MM-dd hh:mm:ss.zzz"));
-    textBuff += QStringLiteral(" ") + text;
-    appendPlainLine(m_browser, textBuff, kNormalLogColor);
+    const QString line = stampedLine(QDateTime::currentDateTime(), text);
+    appendPlainLine(m_browser, line, kNormalLogColor);
     if (m_isFlowBusy && m_isFlowBusy()) {
-        appendPlainLine(m_historyBrowser, textBuff, kNormalLogColor);
+        appendPlainLine(m_historyBrowser, line, kNormalLogColor);
     }
 }
 
 void LogDock::appendColorLog(const QString &text, const QColor &color)
 {
-    QString textBuff = QDateTime::currentDateTime().toString(Qt::ISODate);
-    textBuff += QStringLiteral(" ") + text;
-    appendPlainLine(m_browser, textBuff, color);
+    appendPlainLine(m_browser, stampedLine(QDateTime::currentDateTime(), text), color);
+}
+
+void LogDock::onBusMessage(const QDateTime &timestamp, const QString &text)
+{
+    // 时间戳是 post() 时在生产线程打的；这里绝不重新取当前时间。
+    QString line = stampedLine(timestamp, text);
+    if (m_showQueueLag) {
+        const qint64 lagMs = timestamp.msecsTo(QDateTime::currentDateTime());
+        if (lagMs > 0) {
+            line += QStringLiteral(" (+%1ms)").arg(lagMs);
+        }
+    }
+    appendPlainLine(m_browser, line, kNormalLogColor);
+    if (m_isFlowBusy && m_isFlowBusy()) {
+        appendPlainLine(m_historyBrowser, line, kNormalLogColor);
+    }
 }
 
 void LogDock::updateLatency(int d)
@@ -110,7 +130,13 @@ void LogDock::setFlowBusyChecker(std::function<bool()> checker)
     m_isFlowBusy = std::move(checker);
 }
 
+void LogDock::setShowQueueLag(bool show)
+{
+    m_showQueueLag = show;
+}
+
 void LogDock::wireLogBus(core::LogBus *bus)
 {
-    connect(bus, &core::LogBus::messageLogged, this, &LogDock::appendLog, Qt::QueuedConnection);
+    connect(bus, &core::LogBus::messageLogged, this, &LogDock::onBusMessage,
+            Qt::QueuedConnection);
 }

@@ -6,7 +6,7 @@
 > 这份清单存在的理由：评审 finding 14 指出文档里的数字没有生成机制，
 > 正在退化成不可信的「历史快照」。
 
-生成时的提交：`ae7d041`
+生成时的提交：`1cc9252`
 
 ## 测试
 
@@ -51,7 +51,7 @@
 | `include/app/views/dialogs/settingdialog.h` | 71 |
 | `src/app/views/dialogs/settings/settingspage.cpp` | 20 |
 | `include/app/views/dialogs/settings/settingspage.h` | 54 |
-| `src/app/views/dialogs/settings/generalsettingspage.cpp` | 358 |
+| `src/app/views/dialogs/settings/generalsettingspage.cpp` | 361 |
 | `include/app/views/dialogs/settings/generalsettingspage.h` | 43 |
 | `src/app/views/dialogs/settings/grabsettingspage.cpp` | 297 |
 | `include/app/views/dialogs/settings/grabsettingspage.h` | 35 |
