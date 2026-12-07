@@ -5,6 +5,7 @@
 #include <QObject>
 #include <QString>
 #include <QDate>
+#include <QList>
 #include <memory>
 
 #include "app/presentation/station_completion_index.h"
@@ -21,6 +22,10 @@ class InputCompleter;
 // incomplete type"。
 class QDateEdit;
 class QHBoxLayout;
+class QVBoxLayout;
+class QButtonGroup;
+class QComboBox;
+class QLabel;
 class QPushButton;
 class QWidget;
 namespace core { class LogBus; class ConfigService; }
@@ -56,11 +61,24 @@ public:
     void restoreFromConfig();
     // true 表示抓票流程进行中：查询条件与切换按钮一并禁用。
     void setFlowBusy(bool busy);
+    // 查询请求在途：条件区禁用并显示“查询中…”，回包或失败后恢复。
+    void setQueryBusy(bool busy);
     void setShowPriceLabel(bool showPrice);
+    // Ctrl+F：把焦点移到出发站并全选，便于直接重输站名。
+    void focusFromStation();
+    // 就地校验：红字提示 + 对应输入框的 error 属性，不再只写日志。
+    void showValidationError(const QString &message, QWidget *field = nullptr);
+    void clearValidationError();
+    // 自动刷新：开关与间隔由主窗口持久化，面板只负责呈现与发意图。
+    void setAutoRefresh(bool enabled, int seconds);
+    bool autoRefreshEnabled() const { return m_autoRefreshEnabled; }
+    int autoRefreshSeconds() const { return m_autoRefreshSeconds; }
 
 signals:
     void queryRequested();
     void showTypeToggled();
+    // 自动刷新开关/间隔变化：主窗口据此启动或停止定时器。
+    void autoRefreshChanged(bool enabled, int seconds);
     // 出发站/到达站/日期发生变化：主窗口据此清空已选车次并重新查询中间站。
     void selectionChanged();
 
@@ -75,15 +93,30 @@ private:
     core::ConfigService &m_configService;
     StationDirectory *m_directory = nullptr;
     QWidget *m_widget = nullptr;
+    QVBoxLayout *m_outer = nullptr;
     QHBoxLayout *m_row = nullptr;
+    QLabel *m_errorLabel = nullptr;
+    QWidget *m_errorField = nullptr;
     CompleteEdit *m_fromLe = nullptr;
     CompleteEdit *m_toLe = nullptr;
     QPushButton *m_swapPb = nullptr;
     QPushButton *m_queryPb = nullptr;
     QPushButton *m_showTypePb = nullptr;
+    QPushButton *m_autoRefreshPb = nullptr;
+    QComboBox *m_refreshIntervalCb = nullptr;
+    bool m_autoRefreshEnabled = false;
+    int m_autoRefreshSeconds = 15;
+    QPushButton *m_todayPb = nullptr;
+    QPushButton *m_tomorrowPb = nullptr;
+    QPushButton *m_afterPb = nullptr;
+    QButtonGroup *m_dateGroup = nullptr;
     QDateEdit *m_dateDe = nullptr;
+    // 追加到同一行的外部按钮（如“起售查询”）：流程运行时一并禁用。
+    QList<QWidget *> m_extraWidgets;
     QString m_lastFromCode;
     QString m_lastToCode;
+    bool m_flowBusy = false;
+    bool m_queryBusy = false;
 
     // 日志总线：提示统一从这里出去，面板不再自己声明 logMessage 信号。
     core::LogBus *m_log = nullptr;
@@ -95,6 +128,8 @@ private:
 
     // 统一出口：日志总线可能没注入（例如不关心提示的测试），此时静默丢弃。
     void postLog(const QString &message) const;
+    void updateControlEnabled();
+    void repolish(QWidget *widget);
 };
 
 } // namespace app

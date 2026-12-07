@@ -42,6 +42,8 @@ public:
     void onSmsVerificationLogin();
     bool verifyInput();
     void reset();
+    // 登录请求在途：禁用主按钮并给出进行中文案，避免重复提交。
+    void setLoginBusy(bool busy);
     void showLoadingQrCode();
     // 二维码已就绪：图片与轮询标识都在载荷里，不再自己摸字符串键。
     void showLoadedQrCode(const core::QrCodePayload &payload);
@@ -66,6 +68,8 @@ public:
     QLineEdit *userNameLe;
     QLabel *passwdLa;
     QLineEdit *passwdLe;
+    QWidget *passwdRow = nullptr;
+    QPushButton *passwdToggle = nullptr;
     QCheckBox *keepPasswdCB;
     QLineEdit *idCardNumLe;
     QLineEdit *smsLe;
@@ -81,6 +85,9 @@ public:
     // 短信倒计时按实例持有：挂对话框父树回收，计数不再用函数内 static 跨实例共享。
     QTimer *smsCountdownTimer = nullptr;
     int smsCountdown = 0;
+    // 当前表单是否是短信验证码阶段：决定忙碌结束后按钮该叫“登陆”还是“提交”。
+    bool m_smsStage = false;
+    bool m_loginBusy = false;
     // 组装点注入，不再从单例取。
     net::NetworkExecutor *m_executor = nullptr;
     ILoginService *m_login = nullptr;

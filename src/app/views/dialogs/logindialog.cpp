@@ -24,6 +24,7 @@
 #include <QMovie>
 #include <QHostInfo>
 #include <QComboBox>
+#include <QLayout>
 #include "version.h"
 
 LoginDialog::LoginDialog(net::NetworkExecutor *executor, ILoginService *login, ConfigData *config,
@@ -56,18 +57,40 @@ void LoginDialog::setUp()
     passwdLe = new QLineEdit;
     passwdLe->setEchoMode(QLineEdit::Password);
 
+    // 密码框右侧的显隐开关。用文字按钮而不是额外图标，资源里没有眼睛图标，
+    // 文字也顺便满足“颜色之外还有信息载体”的可访问性要求。
+    passwdRow = new QWidget;
+    QHBoxLayout *passwdRowLayout = new QHBoxLayout(passwdRow);
+    passwdRowLayout->setContentsMargins(0, 0, 0, 0);
+    passwdRowLayout->setSpacing(6);
+    passwdRowLayout->addWidget(passwdLe, 1);
+    passwdToggle = new QPushButton(tr("显示"));
+    passwdToggle->setObjectName(QStringLiteral("linkButton"));
+    passwdToggle->setCheckable(true);
+    passwdToggle->setToolTip(tr("显示或隐藏密码"));
+    passwdToggle->setAccessibleName(tr("显示或隐藏密码"));
+    passwdToggle->setMinimumWidth(44);
+    connect(passwdToggle, &QPushButton::toggled, this, [this](bool shown) {
+        passwdLe->setEchoMode(shown ? QLineEdit::Normal : QLineEdit::Password);
+        passwdToggle->setText(shown ? tr("隐藏") : tr("显示"));
+    });
+    passwdRowLayout->addWidget(passwdToggle);
+
     QFont font;
-    remindLabel1 = new QLabel;
-    remindLabel1->setStyleSheet(_("color: red"));
     font.setPointSize(10);
+    // 错误提示不再固定成 200×20：中文长句、系统大字体和翻译都需要换行。
+    remindLabel1 = new QLabel;
+    remindLabel1->setObjectName(QStringLiteral("formError"));
+    remindLabel1->setWordWrap(true);
     remindLabel1->setFont(font);
-    remindLabel1->setMargin(0);
-    remindLabel1->setFixedSize(200, 20);
+    remindLabel1->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+    remindLabel1->setMinimumHeight(18);
 
     QFormLayout *fLayout = new QFormLayout;
+    fLayout->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     fLayout->addRow(logoLabel);
     fLayout->addRow(userNameLa, userNameLe);
-    fLayout->addRow(passwdLa, passwdLe);
+    fLayout->addRow(passwdLa, passwdRow);
     fLayout->addRow(remindLabel1);
     fLayout->setFormAlignment(Qt::AlignHCenter);
     fLayout->setSpacing(15);
@@ -112,10 +135,11 @@ void LoginDialog::setUp()
     //vLayout->addSpacing(10);
     vLayout->addLayout(hLayout);
     remindLabel2 = new QLabel;
-    remindLabel2->setStyleSheet(_("color: red"));
-    font.setPointSize(10);
+    remindLabel2->setObjectName(QStringLiteral("formError"));
+    remindLabel2->setWordWrap(true);
     remindLabel2->setFont(font);
-    remindLabel2->setFixedSize(200, 20);
+    remindLabel2->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+    remindLabel2->setMinimumHeight(18);
     vLayout->addWidget(remindLabel2);
     vLayout->addStretch();
 
@@ -127,6 +151,11 @@ void LoginDialog::setUp()
 
     //button = new QPushButton;
     loginPb->setText(tr("登陆"));
+    loginPb->setObjectName(QStringLiteral("primaryButton"));
+    loginPb->setMinimumHeight(34);
+    loginPb->setMinimumWidth(180);
+    loginPb->setDefault(true);
+    loginPb->setAutoDefault(true);
     connect(loginPb, &QPushButton::clicked, this, &LoginDialog::onLogin);
     hLayout = new QHBoxLayout;
     hLayout->addStretch();
@@ -181,7 +210,17 @@ void LoginDialog::setUp()
     hLayout = new QHBoxLayout;
     hLayout->addWidget(tabWidget);
     setLayout(hLayout);
-    resize(QSize(300, 300));
+    // 宽度给到 380–420，高度由内容决定；不再用 300×300 的固定画布。
+    setMinimumWidth(400);
+    layout()->setSizeConstraint(QLayout::SetMinimumSize);
+    resize(420, sizeHint().height());
+
+    // 回车提交跟随当前按钮接的是哪个槽：密码页走 onLogin，短信页走短信校验。
+    connect(userNameLe, &QLineEdit::returnPressed, loginPb, &QPushButton::click);
+    connect(passwdLe, &QLineEdit::returnPressed, loginPb, &QPushButton::click);
+    connect(idCardNumLe, &QLineEdit::returnPressed, loginPb, &QPushButton::click);
+    connect(smsLe, &QLineEdit::returnPressed, loginPb, &QPushButton::click);
+
     connect(tabWidget, &QTabWidget::currentChanged, this, &LoginDialog::tabIndexChanged);
     connect(qrCodeLabel, &ClickLabel::clicked, this, &LoginDialog::qrCodeLabelClicked);
 
@@ -292,9 +331,11 @@ void LoginDialog::showSmsVerification()
     QWidget *widget = tabWidget->widget(0);
     QVBoxLayout *vLayout = static_cast<QVBoxLayout *>(widget->layout());
 
+    m_smsStage = true;
     loginPb->setText(tr("提交"));
     disconnect(loginPb, &QPushButton::clicked, nullptr, nullptr);
     connect(loginPb, &QPushButton::clicked, this, &LoginDialog::onSmsVerificationLogin);
+    setLoginBusy(false);
     idCardNumLe->setPlaceholderText(tr("请输入登陆账号绑定的证件号后4位"));
     smsLe->setPlaceholderText(tr("短信验证码"));
 
@@ -309,9 +350,11 @@ void LoginDialog::showSmsVerification()
 
 void LoginDialog::hideSmsVerification()
 {
+    m_smsStage = false;
     loginPb->setText(tr("登陆"));
     disconnect(loginPb, &QPushButton::clicked, nullptr, nullptr);
     connect(loginPb, &QPushButton::clicked, this, &LoginDialog::onLogin);
+    setLoginBusy(false);
     idCardNumLe->hide();
     smsLe->hide();
     smsPb->hide();
@@ -325,7 +368,7 @@ void LoginDialog::hideUserNamePasswd()
     userNameLa->hide();
     userNameLe->hide();
     passwdLa->hide();
-    passwdLe->hide();
+    passwdRow->hide();
 
     remindLabel1->hide();
     keepPasswdCB->hide();
@@ -338,7 +381,7 @@ void LoginDialog::showUserNamePasswd()
     userNameLa->show();
     userNameLe->show();
     passwdLa->show();
-    passwdLe->show();
+    passwdRow->show();
 
     remindLabel1->show();
     keepPasswdCB->show();
@@ -354,6 +397,7 @@ void LoginDialog::onLogin()
     // 凭据已由 verifyInput() 经 ConfigService 单一入口写入（秘密字段在那里加密）。
     // "记住密码"只决定 saveToStore() 是否把它们留在磁盘上：这里不能再 remove()，
     // 否则会在 post() 发布快照前把模型里的凭据清掉，网络层拿到空账号密码。
+    setLoginBusy(true);
     m_executor->post([login = m_login]() { login->onLogin(); });
 }
 
@@ -373,8 +417,16 @@ void LoginDialog::onSmsVerificationLogin()
         return;
     }
     remindLabel2->setText(tr(""));
+    setLoginBusy(true);
     const QString &smsCode = verification_code;
     m_executor->post([login = m_login, smsCode]() { login->onSmsVerificationLogin(smsCode); });
+}
+
+void LoginDialog::setLoginBusy(bool busy)
+{
+    m_loginBusy = busy;
+    loginPb->setEnabled(!busy);
+    loginPb->setText(busy ? tr("登录中…") : (m_smsStage ? tr("提交") : tr("登陆")));
 }
 
 bool LoginDialog::verifyInput()
@@ -402,6 +454,9 @@ bool LoginDialog::verifyInput()
 
 void LoginDialog::reset()
 {
+    setLoginBusy(false);
+    remindLabel1->clear();
+    remindLabel2->clear();
     if (tabWidget->currentIndex() == 0) {
         hideSmsVerification();
         showUserNamePasswd();
@@ -566,8 +621,13 @@ void LoginDialog::wireServiceEvents()
     connect(client, &ILoginService::qrCodeStatusChanged, this, &LoginDialog::updateQrCodeStatus, Qt::QueuedConnection);
     connect(client, &ILoginService::loginReminderChanged, this, [this](const QString &message) {
         remindLabel2->setText(message);
+        // 有回执就说明这一次请求已经结束，按钮必须能再次点击。
+        if (!message.isEmpty()) {
+            setLoginBusy(false);
+        }
     }, Qt::QueuedConnection);
     connect(client, &ILoginService::loginMessage, this, [this](const QString &message) {
+        setLoginBusy(false);
         QMessageBox::warning(this, tr("Warning"), message, QMessageBox::Ok);
     }, Qt::QueuedConnection);
 }

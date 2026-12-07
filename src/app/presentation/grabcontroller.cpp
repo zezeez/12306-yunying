@@ -98,25 +98,37 @@ void GrabController::start()
     if (m_startConfirmationPending) {
         return;
     }
+    // 校验失败不再只写日志：同时发一个带字段标识的信号，主窗口据此在对应
+    // 区域高亮并聚焦，用户不必从日志里翻"到底缺了什么"。
     const UserConfig &uc = (*m_config).getUserConfig();
     if (uc.staFromCode.isEmpty()) {
-        postLog(_("请先填写出发站！"));
+        const QString message = _("请先填写出发站！");
+        postLog(message);
+        emit validationFailed(_("from"), message);
         return;
     }
     if (uc.staToName.isEmpty()) {
-        postLog(_("请先填写到达站！"));
+        const QString message = _("请先填写到达站！");
+        postLog(message);
+        emit validationFailed(_("to"), message);
         return;
     }
     if (m_selection->passengers().isEmpty()) {
-        postLog(_("请先选择乘车人！"));
+        const QString message = _("请先选择乘车人！");
+        postLog(message);
+        emit validationFailed(_("passenger"), message);
         return;
     }
     if (m_selection->trainList().isEmpty()) {
-        postLog(_("请先选择车次！"));
+        const QString message = _("请先选择车次！");
+        postLog(message);
+        emit validationFailed(_("train"), message);
         return;
     }
     if (m_selection->seatTypes().isEmpty()) {
-        postLog(_("请先选择席别！"));
+        const QString message = _("请先选择席别！");
+        postLog(message);
+        emit validationFailed(_("seat"), message);
         return;
     }
 

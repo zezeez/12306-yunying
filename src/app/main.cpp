@@ -7,6 +7,7 @@
 #include "core/update/update_install.h"
 
 #include <QApplication>
+#include <QFont>
 #include <QObject>
 #include <QThread>
 #include <QFile>
@@ -39,6 +40,16 @@
 int main(int argc, char *argv[])
 {
     QApplication a(argc, argv);
+
+    // 全局字体：优先 Windows 常见中文字体，缺失时回落到 Qt 默认。
+    // 控件只调整字重与字号，不再各自写死“宋体 9pt”。
+    QFont appFont;
+    appFont.setFamilies({QStringLiteral("Microsoft YaHei UI"),
+                         QStringLiteral("Microsoft YaHei"),
+                         QStringLiteral("PingFang SC"),
+                         QStringLiteral("Noto Sans CJK SC")});
+    appFont.setPointSize(10);
+    a.setFont(appFont);
 
     // 跨线程投递乘车人快照需要元类型支持。
 

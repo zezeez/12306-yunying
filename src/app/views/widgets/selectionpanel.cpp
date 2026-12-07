@@ -1,6 +1,7 @@
 #include "app/views/widgets/selectionpanel.h"
 
 #include <QGridLayout>
+#include <QStyle>
 #include <QLabel>
 #include <QPushButton>
 #include <QTimer>
@@ -67,31 +68,53 @@ SelectionPanel::SelectionPanel(net::NetworkExecutor *executor, IQueryService *qu
             this, &SelectionPanel::pushSelectedPassengersToNet);
 
     m_widget = new QWidget;
+    m_widget->setObjectName(QStringLiteral("checklist"));
     QGridLayout *gLayout = new QGridLayout(m_widget);
+    gLayout->setContentsMargins(0, 0, 0, 0);
+    gLayout->setHorizontalSpacing(8);
+    gLayout->setVerticalSpacing(8);
+    gLayout->setColumnStretch(1, 1);
+
     m_passengerTips = new QLabel(QObject::tr("已选0/0"));
     m_trainTips = new QLabel(QObject::tr("已选0/0"));
     m_seatTypeTips = new QLabel(QObject::tr("已选0/0"));
     m_seatTips = new QLabel(QObject::tr("已选0/0"));
+    for (QLabel *tips : {m_passengerTips, m_trainTips, m_seatTypeTips, m_seatTips}) {
+        tips->setObjectName(QStringLiteral("checklistValue"));
+    }
 
-    QPushButton *pb = new QPushButton(QObject::tr("选择乘车人"));
-    connect(pb, &QPushButton::clicked, m_passengerDialog, &PassengerDialog::show);
-    gLayout->addWidget(pb, 0, 0, 1, 1);
-    gLayout->addWidget(m_passengerTips, 0, 1, 1, 1);
+    // 每一行都是「条件名 / 当前值 / 编辑」，和右侧清单的心智模型一致：
+    // 用户先看“选了什么”，再点“编辑”改，而不是面对四个并列的命令按钮。
+    const auto addRow = [&](int row, const QString &name, QLabel *tips,
+                            QPushButton **button, const QString &title) {
+        QLabel *nameLabel = new QLabel(name);
+        nameLabel->setObjectName(QStringLiteral("checklistName"));
+        gLayout->addWidget(nameLabel, row, 0);
+        gLayout->addWidget(tips, row, 1);
+        QPushButton *edit = new QPushButton(QObject::tr("编辑"));
+        edit->setObjectName(QStringLiteral("linkButton"));
+        edit->setToolTip(QObject::tr("编辑%1").arg(title));
+        edit->setAccessibleName(QObject::tr("编辑%1").arg(title));
+        edit->setFlat(true);
+        gLayout->addWidget(edit, row, 2, 1, 1, Qt::AlignRight);
+        *button = edit;
+    };
 
-    pb = new QPushButton(QObject::tr("选择车次"));
-    connect(pb, &QPushButton::clicked, m_trainNoDialog, &TrainNoDialog::show);
-    gLayout->addWidget(pb, 1, 0, 1, 1);
-    gLayout->addWidget(m_trainTips, 1, 1, 1, 1);
+    QPushButton *passengerPb = nullptr;
+    addRow(0, QObject::tr("乘车人"), m_passengerTips, &passengerPb, QObject::tr("乘车人"));
+    connect(passengerPb, &QPushButton::clicked, m_passengerDialog, &PassengerDialog::show);
 
-    pb = new QPushButton(QObject::tr("选择席别"));
-    connect(pb, &QPushButton::clicked, m_seatTypeDialog, &SeatTypeDialog::show);
-    gLayout->addWidget(pb, 2, 0, 1, 1);
-    gLayout->addWidget(m_seatTypeTips, 2, 1, 1, 1);
+    QPushButton *trainPb = nullptr;
+    addRow(1, QObject::tr("车次"), m_trainTips, &trainPb, QObject::tr("车次"));
+    connect(trainPb, &QPushButton::clicked, m_trainNoDialog, &TrainNoDialog::show);
 
-    pb = new QPushButton(QObject::tr("选座/铺"));
-    connect(pb, &QPushButton::clicked, m_seatDialog, &SeatDialog::show);
-    gLayout->addWidget(pb, 3, 0, 1, 1);
-    gLayout->addWidget(m_seatTips, 3, 1, 1, 1);
+    QPushButton *seatTypePb = nullptr;
+    addRow(2, QObject::tr("席别"), m_seatTypeTips, &seatTypePb, QObject::tr("席别"));
+    connect(seatTypePb, &QPushButton::clicked, m_seatTypeDialog, &SeatTypeDialog::show);
+
+    QPushButton *seatPb = nullptr;
+    addRow(3, QObject::tr("选座/铺"), m_seatTips, &seatPb, QObject::tr("选座/铺"));
+    connect(seatPb, &QPushButton::clicked, m_seatDialog, &SeatDialog::show);
 }
 
 SelectionModel *SelectionPanel::selection() const
@@ -210,6 +233,43 @@ void SelectionPanel::setUp()
     m_seatTypeDialog->setUp();
     // 列表刚填充完，把当前（可能为空的）乘客选择推一次给网络线程。
     pushSelectedPassengersToNet();
+}
+
+void SelectionPanel::focusField(const QString &field)
+{
+    clearFieldErrors();
+    QLabel *target = nullptr;
+    QWidget *dialog = nullptr;
+    if (field == QLatin1String("passenger")) {
+        target = m_passengerTips;
+        dialog = m_passengerDialog;
+    } else if (field == QLatin1String("train")) {
+        target = m_trainTips;
+        dialog = m_trainNoDialog;
+    } else if (field == QLatin1String("seat")) {
+        target = m_seatTypeTips;
+        dialog = m_seatTypeDialog;
+    }
+    if (target != nullptr) {
+        target->setProperty("error", true);
+        target->style()->unpolish(target);
+        target->style()->polish(target);
+    }
+    if (dialog != nullptr) {
+        dialog->show();
+        dialog->raise();
+    }
+}
+
+void SelectionPanel::clearFieldErrors()
+{
+    for (QLabel *tips : {m_passengerTips, m_trainTips, m_seatTypeTips, m_seatTips}) {
+        if (tips != nullptr && tips->property("error").toBool()) {
+            tips->setProperty("error", false);
+            tips->style()->unpolish(tips);
+            tips->style()->polish(tips);
+        }
+    }
 }
 
 void SelectionPanel::refreshSeatTips()

@@ -125,6 +125,11 @@ void LogDock::showHistoryDialog()
     m_historyDialog->activateWindow();
 }
 
+void LogDock::clearLog()
+{
+    m_browser->clear();
+}
+
 void LogDock::setFlowBusyChecker(std::function<bool()> checker)
 {
     m_isFlowBusy = std::move(checker);

@@ -12,8 +12,11 @@ StatusBarPanel::StatusBarPanel(QStatusBar *bar, QObject *parent)
     : QObject(parent)
     , m_bar(bar)
 {
-    m_loginButton = new QPushButton(tr("点我登陆"));
-    connect(m_loginButton, &QPushButton::pressed, this, [this]() {
+    m_loginButton = new QPushButton(tr("登录"));
+    m_loginButton->setObjectName(QStringLiteral("secondaryButton"));
+    m_loginButton->setMinimumHeight(26);
+    m_loginButton->setAccessibleName(tr("登录或注销 12306 账号"));
+    connect(m_loginButton, &QPushButton::clicked, this, [this]() {
         if (m_loggedIn) {
             emit logoutRequested();
         } else {
@@ -21,9 +24,17 @@ StatusBarPanel::StatusBarPanel(QStatusBar *bar, QObject *parent)
         }
     });
 
+    m_stateLabel = new QLabel(tr("空闲"));
+    m_stateLabel->setObjectName(QStringLiteral("flowState"));
+    m_bar->addPermanentWidget(m_stateLabel);
 
     m_progress = new QProgressBar;
-    m_progress->setMaximumSize(100, 20);
+    m_progress->setMaximumSize(120, 20);
+    m_progress->setTextVisible(true);
+    m_progress->setRange(0, 1);
+    m_progress->setValue(0);
+    // 空闲时不占位：只在抢票/提交时出现。
+    m_progress->hide();
     m_bar->addPermanentWidget(m_progress);
 
     m_qualityLabel = new QLabel;
@@ -38,7 +49,9 @@ StatusBarPanel::StatusBarPanel(QStatusBar *bar, QObject *parent)
 void StatusBarPanel::setLoginState(bool isLogin)
 {
     m_loggedIn = isLogin;
-    m_loginButton->setText(isLogin ? _("点我注销") : _("点我登陆"));
+    // 文案保持“动作 + 对象”，用户一眼知道点下去会发生什么。
+    m_loginButton->setText(isLogin ? _("注销") : _("登录"));
+    m_loginButton->setToolTip(isLogin ? _("注销当前账号") : _("登录 12306 账号"));
 }
 
 void StatusBarPanel::setNetQuality(int ms)
@@ -80,6 +93,16 @@ void StatusBarPanel::setNetQuality(int ms)
 void StatusBarPanel::showMessage(const QString &message)
 {
     m_bar->showMessage(message);
+}
+
+void StatusBarPanel::setFlowState(const QString &state)
+{
+    m_stateLabel->setText(state);
+}
+
+void StatusBarPanel::setProgressVisible(bool visible)
+{
+    m_progress->setVisible(visible);
 }
 
 void StatusBarPanel::setProgressMaximum(int maximum)

@@ -1,12 +1,18 @@
 #include "app/views/widgets/querypanel.h"
 
+#include <QAbstractButton>
 #include <QAbstractItemView>
+#include <QButtonGroup>
+#include <QComboBox>
 #include <QDateEdit>
+#include <QFrame>
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QLabel>
 #include <QPushButton>
 #include <QSignalBlocker>
+#include <QStyle>
+#include <QVBoxLayout>
 #include <QWidget>
 
 #include "app/presentation/station_usage_store.h"
@@ -49,53 +55,177 @@ QueryPanel::QueryPanel(ConfigData *config, StationDirectory *directory, core::Lo
       m_usageStore(std::make_unique<StationUsageStore>())
 {
     m_widget = new QWidget(parent);
+    m_outer = new QVBoxLayout(m_widget);
+    m_outer->setContentsMargins(0, 0, 0, 0);
+    m_outer->setSpacing(2);
+
     m_row = new QHBoxLayout;
     m_row->setContentsMargins(0, 0, 0, 0);
-    m_row->setSpacing(20);
+    m_row->setSpacing(8);
+    m_outer->addLayout(m_row);
+
+    const auto addGroupLabel = [this](const QString &text) {
+        QLabel *label = new QLabel(text);
+        label->setObjectName(QStringLiteral("queryGroupLabel"));
+        label->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+        m_row->addWidget(label);
+    };
+    const auto addSeparator = [this]() {
+        QFrame *line = new QFrame;
+        line->setObjectName(QStringLiteral("querySeparator"));
+        line->setFrameShape(QFrame::VLine);
+        line->setFrameShadow(QFrame::Plain);
+        m_row->addWidget(line);
+    };
+
+    // 第一组：行程（出发 / 到达 / 交换 / 日期 / 快捷日期）。
+    addGroupLabel(tr("行程"));
 
     QLabel *label = nullptr;
-    m_row->addWidget(label = new QLabel(tr("出发站: ")));
+    m_row->addWidget(label = new QLabel(tr("出发")));
     label->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     m_row->addWidget(m_fromLe = new CompleteEdit);
     m_fromLe->setPlaceholderText(_("简拼/全拼/汉字"));
-    m_fromLe->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Maximum);
-    m_fromLe->setMaximumWidth(120);
+    m_fromLe->setToolTip(tr("出发站，可输入简拼/全拼/汉字（Ctrl+F）"));
+    m_fromLe->setAccessibleName(tr("出发站"));
+    // 站名给足空间，但不无限吃宽：窗口变宽时由右侧的留白吸收。
+    m_fromLe->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    m_fromLe->setMinimumWidth(160);
+    m_fromLe->setMaximumWidth(260);
     connect(m_fromLe, &CompleteEdit::editingFinished, this, &QueryPanel::onFromEdited);
 
     m_row->addWidget(m_swapPb = new QPushButton);
+    m_swapPb->setObjectName(QStringLiteral("iconButton"));
     m_swapPb->setIcon(QIcon(QStringLiteral(":/icon/images/swap.png")));
+    m_swapPb->setToolTip(tr("交换出发站与到达站"));
+    m_swapPb->setAccessibleName(tr("交换出发站与到达站"));
+    m_swapPb->setFixedSize(28, 28);
     connect(m_swapPb, &QPushButton::clicked, this, &QueryPanel::onSwapClicked);
 
-    m_row->addWidget(label = new QLabel(tr("到达站: ")));
+    m_row->addWidget(label = new QLabel(tr("到达")));
     label->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     m_row->addWidget(m_toLe = new CompleteEdit);
     m_toLe->setPlaceholderText(_("简拼/全拼/汉字"));
-    m_toLe->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Maximum);
-    m_toLe->setMaximumWidth(120);
+    m_toLe->setToolTip(tr("到达站，可输入简拼/全拼/汉字"));
+    m_toLe->setAccessibleName(tr("到达站"));
+    m_toLe->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    m_toLe->setMinimumWidth(160);
+    m_toLe->setMaximumWidth(260);
     connect(m_toLe, &CompleteEdit::editingFinished, this, &QueryPanel::onToEdited);
 
-    m_row->addWidget(new QLabel(tr("日期: ")));
+    m_row->addWidget(new QLabel(tr("日期")));
     m_row->addWidget(m_dateDe = new QDateEdit);
-    m_dateDe->setMinimumWidth(105);
+    m_dateDe->setMinimumWidth(120);
+    m_dateDe->setMaximumWidth(140);
     m_dateDe->setCalendarPopup(true);
+    m_dateDe->setToolTip(tr("乘车日期（可选未来 14 天）"));
+    m_dateDe->setAccessibleName(tr("乘车日期"));
     connect(m_dateDe, &QDateEdit::dateChanged, this, &QueryPanel::onDateChanged);
-    m_row->addStretch();
 
+    // 快捷日期：三个 chip 与日期框保持同一状态，点哪个都落到同一个 dateChanged。
+    m_dateGroup = new QButtonGroup(this);
+    m_dateGroup->setExclusive(true);
+    const auto addDateChip = [this](const QString &text, int days, QPushButton **button) {
+        QPushButton *chip = new QPushButton(text);
+        chip->setObjectName(QStringLiteral("chipButton"));
+        chip->setCheckable(true);
+        chip->setToolTip(tr("切换到%1").arg(text));
+        chip->setAccessibleName(tr("选择%1").arg(text));
+        m_dateGroup->addButton(chip, days);
+        m_row->addWidget(chip);
+        connect(chip, &QPushButton::clicked, this, [this, days]() {
+            m_dateDe->setDate(QDate::currentDate().addDays(days));
+        });
+        *button = chip;
+    };
+    addDateChip(tr("今天"), 0, &m_todayPb);
+    addDateChip(tr("明天"), 1, &m_tomorrowPb);
+    addDateChip(tr("后天"), 2, &m_afterPb);
+
+    m_row->addStretch(1);
+    addSeparator();
+
+    // 第二组：动作。查询是这一行的主行动。
     m_row->addWidget(m_queryPb = new QPushButton);
     m_queryPb->setText(tr("查询"));
+    m_queryPb->setObjectName(QStringLiteral("queryButton"));
+    m_queryPb->setToolTip(tr("按当前条件查询余票（F5）"));
+    m_queryPb->setAccessibleName(tr("查询"));
+    m_queryPb->setMinimumHeight(30);
+    m_queryPb->setMinimumWidth(76);
     connect(m_queryPb, &QPushButton::clicked, this, &QueryPanel::queryRequested);
 
+    addSeparator();
+
+    // 第三组：显示选项。可勾选状态让“当前是否显示票价”一眼可见。
     m_row->addWidget(m_showTypePb = new QPushButton);
     m_showTypePb->setText(tr("显示票价"));
+    m_showTypePb->setObjectName(QStringLiteral("displayToggle"));
+    m_showTypePb->setCheckable(true);
+    m_showTypePb->setToolTip(tr("勾选后在余票单元格显示票价"));
+    m_showTypePb->setAccessibleName(tr("显示票价"));
     connect(m_showTypePb, &QPushButton::clicked, this, &QueryPanel::showTypeToggled);
 
-    m_widget->setLayout(m_row);
+    // 自动刷新：默认关闭，避免无谓地打 12306；间隔由用户选择，开关状态可见。
+    m_row->addSpacing(12);
+    m_autoRefreshPb = new QPushButton(tr("自动刷新"));
+    m_autoRefreshPb->setObjectName(QStringLiteral("displayToggle"));
+    m_autoRefreshPb->setCheckable(true);
+    m_autoRefreshPb->setToolTip(tr("开启后按设定间隔自动刷新余票（抢票时不生效）"));
+    m_autoRefreshPb->setAccessibleName(tr("自动刷新开关"));
+    m_row->addWidget(m_autoRefreshPb);
+
+    m_refreshIntervalCb = new QComboBox;
+    m_refreshIntervalCb->setObjectName(QStringLiteral("refreshInterval"));
+    m_refreshIntervalCb->setToolTip(tr("自动刷新间隔"));
+    m_refreshIntervalCb->setAccessibleName(tr("自动刷新间隔"));
+    for (int seconds : {5, 10, 15, 30, 60}) {
+        m_refreshIntervalCb->addItem(tr("%1 秒").arg(seconds), seconds);
+    }
+    m_refreshIntervalCb->setCurrentIndex(2); // 15 秒
+    m_row->addWidget(m_refreshIntervalCb);
+    connect(m_autoRefreshPb, &QPushButton::toggled, this, [this](bool checked) {
+        m_autoRefreshEnabled = checked;
+        emit autoRefreshChanged(m_autoRefreshEnabled, m_autoRefreshSeconds);
+    });
+    connect(m_refreshIntervalCb, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, [this](int index) {
+        m_autoRefreshSeconds = m_refreshIntervalCb->itemData(index).toInt();
+        if (m_autoRefreshEnabled) {
+            emit autoRefreshChanged(true, m_autoRefreshSeconds);
+        }
+    });
+
+    m_errorLabel = new QLabel;
+    m_errorLabel->setObjectName(QStringLiteral("fieldError"));
+    m_errorLabel->setWordWrap(true);
+    m_errorLabel->hide();
+    m_outer->addWidget(m_errorLabel);
+
+    m_widget->setLayout(m_outer);
     QWidget::setTabOrder(m_fromLe, m_toLe);
+    QWidget::setTabOrder(m_toLe, m_dateDe);
+    QWidget::setTabOrder(m_dateDe, m_todayPb);
+    QWidget::setTabOrder(m_todayPb, m_tomorrowPb);
+    QWidget::setTabOrder(m_tomorrowPb, m_afterPb);
+    QWidget::setTabOrder(m_afterPb, m_queryPb);
+    QWidget::setTabOrder(m_queryPb, m_showTypePb);
+    QWidget::setTabOrder(m_showTypePb, m_autoRefreshPb);
+    QWidget::setTabOrder(m_autoRefreshPb, m_refreshIntervalCb);
 }
 
 void QueryPanel::appendWidget(QWidget *w)
 {
     m_row->addWidget(w);
+    if (w != nullptr) {
+        m_extraWidgets.append(w);
+    }
+}
+
+void QueryPanel::focusFromStation()
+{
+    m_fromLe->setFocus(Qt::ShortcutFocusReason);
+    m_fromLe->selectAll();
 }
 
 InputCompleter *QueryPanel::createCompleter(QObject *parent)
@@ -168,21 +298,97 @@ void QueryPanel::restoreFromConfig()
         m_configService.setQueryDate(normalized);
     }
     m_dateDe->setDateRange(curDate, curDate.addDays(14));
+    const int days = curDate.daysTo(effectiveDate);
+    if (QAbstractButton *button = m_dateGroup->button(days)) {
+        button->setChecked(true);
+    }
+    clearValidationError();
 }
 
 void QueryPanel::setFlowBusy(bool busy)
 {
-    m_fromLe->setEnabled(!busy);
-    m_toLe->setEnabled(!busy);
-    m_swapPb->setEnabled(!busy);
-    m_dateDe->setEnabled(!busy);
-    m_queryPb->setEnabled(!busy);
-    m_showTypePb->setEnabled(!busy);
+    m_flowBusy = busy;
+    updateControlEnabled();
+}
+
+void QueryPanel::setQueryBusy(bool busy)
+{
+    m_queryBusy = busy;
+    m_queryPb->setText(busy ? tr("查询中…") : tr("查询"));
+    updateControlEnabled();
+}
+
+void QueryPanel::updateControlEnabled()
+{
+    const bool enabled = !m_flowBusy && !m_queryBusy;
+    m_fromLe->setEnabled(enabled);
+    m_toLe->setEnabled(enabled);
+    m_swapPb->setEnabled(enabled);
+    m_dateDe->setEnabled(enabled);
+    m_todayPb->setEnabled(enabled);
+    m_tomorrowPb->setEnabled(enabled);
+    m_afterPb->setEnabled(enabled);
+    m_queryPb->setEnabled(enabled);
+    m_showTypePb->setEnabled(enabled);
+    // 自动刷新开关在忙时保持可见但不可改，避免半路把定时器状态改掉。
+    m_autoRefreshPb->setEnabled(enabled);
+    m_refreshIntervalCb->setEnabled(enabled);
+    for (QWidget *w : m_extraWidgets) {
+        if (w != nullptr) {
+            w->setEnabled(enabled);
+        }
+    }
+}
+
+void QueryPanel::repolish(QWidget *widget)
+{
+    if (widget == nullptr) {
+        return;
+    }
+    widget->style()->unpolish(widget);
+    widget->style()->polish(widget);
+    widget->update();
+}
+
+void QueryPanel::showValidationError(const QString &message, QWidget *field)
+{
+    if (m_errorField != nullptr && m_errorField != field) {
+        m_errorField->setProperty("error", false);
+        repolish(m_errorField);
+    }
+    m_errorField = field;
+    if (m_errorField != nullptr) {
+        m_errorField->setProperty("error", true);
+        repolish(m_errorField);
+    }
+    m_errorLabel->setText(message);
+    m_errorLabel->setVisible(!message.isEmpty());
+}
+
+void QueryPanel::clearValidationError()
+{
+    showValidationError(QString(), nullptr);
 }
 
 void QueryPanel::setShowPriceLabel(bool showPrice)
 {
-    m_showTypePb->setText(showPrice ? tr("显示余票") : tr("显示票价"));
+    // 文案固定，用 checked 状态表达当前是否显示票价。
+    const QSignalBlocker blocker(m_showTypePb);
+    m_showTypePb->setChecked(showPrice);
+    m_showTypePb->setText(tr("显示票价"));
+}
+
+void QueryPanel::setAutoRefresh(bool enabled, int seconds)
+{
+    m_autoRefreshEnabled = enabled;
+    m_autoRefreshSeconds = seconds > 0 ? seconds : 15;
+    const QSignalBlocker blockButton(m_autoRefreshPb);
+    const QSignalBlocker blockCombo(m_refreshIntervalCb);
+    m_autoRefreshPb->setChecked(enabled);
+    const int index = m_refreshIntervalCb->findData(m_autoRefreshSeconds);
+    if (index >= 0) {
+        m_refreshIntervalCb->setCurrentIndex(index);
+    }
 }
 
 void QueryPanel::postLog(const QString &message) const
@@ -198,11 +404,13 @@ void QueryPanel::onFromEdited()
     const QString name = m_fromLe->text().trimmed();
     if (name.isEmpty())
     {
+        clearValidationError();
         return;
     }
 
     const StationCodeResolution resolved = resolveStationCode(*m_directory, name);
     if (resolved.status == StationCodeStatus::DirectoryNotReady) {
+        clearValidationError();
         // 目录由网络异步加载，启动期可能比用户输入晚到。此时 codeByName 空
         // 不代表站名无效：先把站名落盘，installCompleters() 拿到目录后会补三字码。
         core::ConfigService &setting = m_configService;
@@ -212,10 +420,14 @@ void QueryPanel::onFromEdited()
         return;
     }
     if (resolved.status == StationCodeStatus::Missing) {
+        const QString message =
+            _("未找到出发站“%1”，请检查站名是否正确").arg(name);
+        showValidationError(message, m_fromLe);
         postLog(_("抱歉，未找到出发站名称为'%1'的站点代码，请检查出发站的站点名称是否正确")
                             .arg(name));
         return;
     }
+    clearValidationError();
     // 站名只走 ConfigService 单一入口（经绑定表同步模型），不再手工双写模型。
     // 放在 emit 之前，保证订阅者看到的模型已是最新值。
     m_config->setStationCodes(resolved.code, uc.staToCode);
@@ -233,11 +445,13 @@ void QueryPanel::onToEdited()
     const QString name = m_toLe->text().trimmed();
     if (name.isEmpty())
     {
+        clearValidationError();
         return;
     }
 
     const StationCodeResolution resolved = resolveStationCode(*m_directory, name);
     if (resolved.status == StationCodeStatus::DirectoryNotReady) {
+        clearValidationError();
         core::ConfigService &setting = m_configService;
         setting.setValue(core::kQueryTicketToStationName, name);
         postLog(_("车站目录尚未加载完成，已保存到达站名称'%1'，待目录就绪后解析三字码")
@@ -245,10 +459,14 @@ void QueryPanel::onToEdited()
         return;
     }
     if (resolved.status == StationCodeStatus::Missing) {
+        const QString message =
+            _("未找到到达站“%1”，请检查站名是否正确").arg(name);
+        showValidationError(message, m_toLe);
         postLog(_("抱歉，未找到到达站名称为'%1'的站点代码，请检查到达站的站点名称是否正确")
                             .arg(name));
         return;
     }
+    clearValidationError();
     m_config->setStationCodes(uc.staFromCode, resolved.code);
     core::ConfigService &setting = m_configService;
     setting.setValue(core::kQueryTicketToStationName, name);
@@ -263,11 +481,20 @@ void QueryPanel::onDateChanged(const QDate &date)
     const QString text = date.toString(dateStorageFormat());
     core::ConfigService &setting = m_configService;
     setting.setValue(core::kQueryTicketTourDate, text);
+    // 日期框与三个快捷 chip 共用同一个状态：手动改日期时 chip 跟着变。
+    const int days = QDate::currentDate().daysTo(date);
+    if (QAbstractButton *button = m_dateGroup->button(days)) {
+        if (!button->isChecked()) {
+            button->setChecked(true);
+        }
+    }
+    clearValidationError();
     emit selectionChanged();
 }
 
 void QueryPanel::onSwapClicked()
 {
+    clearValidationError();
     const UserConfig &uc = m_config->getUserConfig();
 
     const QString from = m_fromLe->text();
@@ -295,12 +522,14 @@ void QueryPanel::onSwapClicked()
     }
     if (fromResolved.status == StationCodeStatus::Missing) {
         // 交换后新的出发站是原到达站：提示必须与 fromCode 对应，不能拿交换前的站名。
+        showValidationError(_("未找到出发站“%1”，请检查站名是否正确").arg(fromName), m_fromLe);
         postLog(_("抱歉，未找到出发站名称为'%1'的站点代码，请检查出发站的站点名称是否正确")
                             .arg(fromName));
         return;
     }
     if (toResolved.status == StationCodeStatus::Missing) {
         // 同理，新的到达站是原出发站。
+        showValidationError(_("未找到到达站“%1”，请检查站名是否正确").arg(toName), m_toLe);
         postLog(_("抱歉，未找到到达站名称为'%1'的站点代码，请检查到达站的站点名称是否正确")
                             .arg(toName));
         return;

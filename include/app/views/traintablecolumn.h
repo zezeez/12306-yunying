@@ -1,6 +1,9 @@
 #ifndef APP_VIEWS_TRAIN_TABLE_COLUMN_H
 #define APP_VIEWS_TRAIN_TABLE_COLUMN_H
 
+#include <QString>
+#include <QVariant>
+
 #include "core/domain/price_bucket.h"
 
 // 车次表格的列布局：纯展示模型，core 不参与。
@@ -27,12 +30,23 @@ enum TrainTableColumnEnum {
     EHARDSEATCOL,
     ENOSEATCOL,
     EOTHERCOL,
+    // 精简模式下的一行式余票摘要：把常用席别压缩到一列，避免横向滚动才能比价。
+    // 完整模式下隐藏，列序与模型索引保持不变。
+    ESEATSUMMARYCOL,
     EREMARKCOL,
     ETRAINTABLECOLUMNENDTOTAL
 };
 
 // 领域档位 → 表格列。档位与列一一对应，未知档位落在"其他"列。
 int columnOfPriceBucket(core::PriceBucket bucket);
+
+// 数值排序键放在独立角色里：显示文本保持“08:00/4小时38分/有”，
+// 排序时比较的是分钟数或余票数量，不能让 QStandardItem 按字符串比。
+constexpr int ETRAINTABLESORTROLE = Qt::UserRole + 60;
+// "HH:mm" → 从 0 点起的分钟数；非法值返回 -1。
+int trainClockSortKey(const QString &clock);
+// 席别单元格文本 → 可比较的数值：有票 > 候补 > 无票 > "--"。
+qint64 trainSeatSortKey(const QString &text);
 
 // 表格单元格里用 Qt::UserRole 携带的车次类型位。
 // 只有"其他"列写这些位：表头筛选和切换余票/票价都读这一列。

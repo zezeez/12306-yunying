@@ -6,7 +6,11 @@
 
 #include <QBrush>
 #include <QColor>
+#include <QFont>
+#include <QMap>
+#include <QStringList>
 #include <QModelIndex>
+#include <QStandardItem>
 #include <QStandardItemModel>
 #include <QVariant>
 #include <QTableView>
@@ -15,21 +19,128 @@ namespace app {
 
 namespace {
 
-const QColor kGreen(144, 238, 144);
-const QColor kGray(190, 190, 190);
-const QColor kOrange(238, 154, 73);
-const QColor kPriceOrange(238, 118, 33);
+// 只重写比较规则：显示文本仍是原字符串，数值键放在独立角色里。
+class SortableTrainItem : public QStandardItem
+{
+public:
+    bool operator<(const QStandardItem &other) const override
+    {
+        const QVariant left = data(ETRAINTABLESORTROLE);
+        const QVariant right = other.data(ETRAINTABLESORTROLE);
+        if (left.isValid() && right.isValid()) {
+            return left.toLongLong() < right.toLongLong();
+        }
+        return QStandardItem::operator<(other);
+    }
+};
+
+void setSortKey(QStandardItemModel *model, const QModelIndex &index, qint64 key)
+{
+    if (model != nullptr && index.isValid()) {
+        model->setData(index, key, ETRAINTABLESORTROLE);
+    }
+}
+
+const QColor kGreen(27, 127, 59);        // 有余票：深绿，白底对比度 ≥ 4.5:1
+const QColor kGray(107, 114, 128);       // 无/不可候补
+const QColor kOrange(180, 83, 9);        // 有数字余票：深橙
+const QColor kPriceOrange(180, 83, 9);   // 票价
 const QColor kBlack(0, 0, 0);
-const QColor kTrainBlue(99, 184, 255);
-const QColor kTimeVioletRed(205, 104, 137);
-const QColor kDurationSlateGray(122, 139, 139);
+const QColor kTrainBlue(21, 101, 192);   // 车次/站名
+const QColor kTimeVioletRed(162, 59, 94);
+const QColor kDurationSlateGray(75, 85, 99);
 
 QString shownText(const QModelIndex &index)
 {
     return index.data(Qt::DisplayRole).toString();
 }
 
+// 余票摘要：把用户最常比较的席别压成一行，精简模式下不用横向滚动就能比价。
+// 只列有数据的席别（文本为 "--" 的不列），按"二等 → 一等 → 商务 → 卧铺 → 座票"排序。
+QString seatSummaryText(const core::TrainRow &row)
+{
+    static const QVector<core::PriceBucket> order = {
+        core::PriceBucket::Second,          core::PriceBucket::First,
+        core::PriceBucket::SpecialSeat,     core::PriceBucket::PremiumFirst,
+        core::PriceBucket::SoftSleeper,     core::PriceBucket::HardSleeper,
+        core::PriceBucket::DeluxeSoftSleeper, core::PriceBucket::SoftSeat,
+        core::PriceBucket::HardSeat,        core::PriceBucket::NoSeat,
+        core::PriceBucket::Other,
+    };
+    static const QMap<core::PriceBucket, QString> labels = {
+        {core::PriceBucket::Second, _("二等")},
+        {core::PriceBucket::First, _("一等")},
+        {core::PriceBucket::SpecialSeat, _("商务")},
+        {core::PriceBucket::PremiumFirst, _("优一")},
+        {core::PriceBucket::SoftSleeper, _("软卧")},
+        {core::PriceBucket::HardSleeper, _("硬卧")},
+        {core::PriceBucket::DeluxeSoftSleeper, _("高软")},
+        {core::PriceBucket::SoftSeat, _("软座")},
+        {core::PriceBucket::HardSeat, _("硬座")},
+        {core::PriceBucket::NoSeat, _("无座")},
+        {core::PriceBucket::Other, _("其他")},
+    };
+    QMap<core::PriceBucket, QString> byBucket;
+    for (const core::TrainSeatCell &cell : row.seats) {
+        if (cell.hasText && !cell.text.isEmpty() && cell.text != _("--")) {
+            byBucket.insert(cell.bucket, cell.text);
+        }
+    }
+    QStringList parts;
+    for (core::PriceBucket bucket : order) {
+        const auto it = byBucket.constFind(bucket);
+        if (it != byBucket.constEnd()) {
+            parts.append(labels.value(bucket) + _(":") + it.value());
+        }
+    }
+    return parts.isEmpty() ? _("--") : parts.join(_("  "));
+}
+
 } // namespace
+
+} // namespace app
+
+int trainClockSortKey(const QString &clock)
+{
+    const QStringList parts = clock.split(QLatin1Char(':'));
+    if (parts.size() < 2) {
+        return -1;
+    }
+    bool ok = false;
+    const int hour = parts.at(0).toInt(&ok);
+    if (!ok) {
+        return -1;
+    }
+    const int minute = parts.at(1).toInt(&ok);
+    if (!ok) {
+        return -1;
+    }
+    return hour * 60 + minute;
+}
+
+qint64 trainSeatSortKey(const QString &text)
+{
+    if (text == _("有")) {
+        return 1000000;
+    }
+    if (text == _("候补")) {
+        return 100000;
+    }
+    if (text == _("无")) {
+        return 0;
+    }
+    if (text == _("--") || text.isEmpty()) {
+        return -1;
+    }
+    bool ok = false;
+    const double value = text.toDouble(&ok);
+    if (ok) {
+        return static_cast<qint64>(value * 10);
+    }
+    return 1;
+}
+
+namespace app {
 
 TrainTableWidget::TrainTableWidget(QTableView *view, QObject *parent)
     : QObject(parent)
@@ -73,6 +184,14 @@ void TrainTableWidget::showRows(const core::TrainRowResult &result)
     m_model->setRowCount(rowCount);
     m_model->blockSignals(true);
 
+    // 用可比较的子类替换默认 item：显示文本与排序键分离，时间/历时/余票
+    // 按数值排序而不是按字符串。批量刷新时一次建好，后续只改数据和角色。
+    for (int row = 0; row < rowCount; ++row) {
+        for (int column = 0; column < ETRAINTABLECOLUMNENDTOTAL; ++column) {
+            m_model->setItem(row, column, new SortableTrainItem);
+        }
+    }
+
     int rowIndex = 0;
     for (const core::TrainRow &row : result.rows) {
         writeRow(rowIndex++, row);
@@ -87,9 +206,9 @@ void TrainTableWidget::showRows(const core::TrainRowResult &result)
 
 void TrainTableWidget::writeRow(int rowIndex, const core::TrainRow &row)
 {
-    QFont font(_("宋体"));
+    // 字体统一跟视图走，车次列只加粗，不再逐格写死“宋体 9pt”。
+    QFont font = m_view != nullptr ? m_view->font() : QFont();
     font.setBold(true);
-    font.setPointSize(9);
 
     // 车次
     QModelIndex index = m_model->index(rowIndex, ETRAINNOCOL);
@@ -131,6 +250,7 @@ void TrainTableWidget::writeRow(int rowIndex, const core::TrainRow &row)
         m_model->setData(index, QBrush(kTimeVioletRed), Qt::ForegroundRole);
         m_model->setData(index, Qt::AlignCenter, Qt::TextAlignmentRole);
     }
+    setSortKey(m_model, index, trainClockSortKey(row.startTime));
 
     index = m_model->index(rowIndex, EARRIVETIMECOL);
     if (shownText(index) != row.arriveTime) {
@@ -142,6 +262,13 @@ void TrainTableWidget::writeRow(int rowIndex, const core::TrainRow &row)
     if (row.spendDays >= 0) {
         m_model->setData(index, row.spendDays, Qt::UserRole);
     }
+    {
+        const int arriveMinutes = trainClockSortKey(row.arriveTime);
+        if (arriveMinutes >= 0) {
+            setSortKey(m_model, index,
+                       arriveMinutes + qMax(0, row.spendDays) * 24 * 60);
+        }
+    }
 
     // 历时
     index = m_model->index(rowIndex, EUSEDTIMECOL);
@@ -150,6 +277,7 @@ void TrainTableWidget::writeRow(int rowIndex, const core::TrainRow &row)
         m_model->setData(index, QBrush(kDurationSlateGray), Qt::ForegroundRole);
         m_model->setData(index, Qt::AlignCenter, Qt::TextAlignmentRole);
     }
+    setSortKey(m_model, index, trainClockSortKey(row.duration));
 
     // 席别
     for (const core::TrainSeatCell &cell : row.seats) {
@@ -182,6 +310,18 @@ void TrainTableWidget::writeRow(int rowIndex, const core::TrainRow &row)
                 m_model->setData(index, QBrush(kPriceOrange), Qt::ForegroundRole);
             }
         }
+        setSortKey(m_model, index, trainSeatSortKey(shownText(index)));
+    }
+
+    // 余票摘要：精简模式下唯一的一行概览。完整模式下列会被隐藏，但数据仍照写，
+    // 这样用户在"显示全部席别列/精简"之间来回切时不需要重查。
+    index = m_model->index(rowIndex, ESEATSUMMARYCOL);
+    if (shownText(index) != seatSummaryText(row)) {
+        const QString summary = seatSummaryText(row);
+        m_model->setData(index, summary, Qt::DisplayRole);
+        m_model->setData(index, summary, Qt::ToolTipRole);
+        m_model->setData(index, QBrush(kDurationSlateGray), Qt::ForegroundRole);
+        m_model->setData(index, Qt::AlignCenter, Qt::TextAlignmentRole);
     }
 
     // 备注列：只写数据和角色，按钮由 ButtonDelegate 画。
@@ -219,7 +359,7 @@ void TrainTableWidget::writeInvalidRow(int rowIndex, const core::TrainRow &row)
         m_model->setData(index, row.toStationName, Qt::ToolTipRole);
     }
 
-    // 运行图调整：时间到备注前的所有列一律 "--"。
+    // 运行图调整：时间到备注前的所有列一律 "--"（含余票摘要）。
     for (int column = ESTARTTIMECOL; column < EREMARKCOL; ++column) {
         index = m_model->index(rowIndex, column);
         m_model->setData(index, _("--"), Qt::DisplayRole);

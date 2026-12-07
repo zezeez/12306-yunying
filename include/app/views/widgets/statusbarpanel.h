@@ -25,6 +25,9 @@ public:
     // ms == -1 表示网络中断。
     void setNetQuality(int ms);
     void showMessage(const QString &message);
+    // 常驻流程状态：空闲 / 查询中 / 抢票中 / 提交中 / 已暂停。
+    void setFlowState(const QString &state);
+    void setProgressVisible(bool visible);
 
     void setProgressMaximum(int maximum);
     void resetProgress();
@@ -38,6 +41,7 @@ private:
     QStatusBar *m_bar = nullptr;
     QPushButton *m_loginButton = nullptr;
     QProgressBar *m_progress = nullptr;
+    QLabel *m_stateLabel = nullptr;
     QLabel *m_qualityLabel = nullptr;
     QLabel *m_qualityDescLabel = nullptr;
     bool m_loggedIn = false;

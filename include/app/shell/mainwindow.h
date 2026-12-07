@@ -30,6 +30,11 @@ class SellTimeQueryDialog;
 class BarChartView;
 class LineChartView;
 class NotifyManager;
+class QDockWidget;
+class QSplitter;
+class QToolButton;
+class QTimer;
+class QWidget;
 
 class AppConfig;
 class ConfigData;
@@ -91,12 +96,20 @@ private slots:
 public:
     void createUiComponent();
     void createDockWidget();
+    // 顶栏 + 查询条 + 左右分栏（结果表格 / 抢票清单）+ 底部日志。
+    void createCentralWidget();
+    void restoreUiState();
+    void saveUiState();
     void restoreQueryConditionUi();
     void syncTime();          // 自动路径：受“同步服务器时间”开关控制
     void manualSyncTime();    // 用户显式点击“立即同步时间”：忽略开关
     void showStatusBarMessage(const QString &message);
     void formatOutput(const QString &output);
     void formatWithColorOutput(const QString &output, QColor color);
+    // 非阻塞轻提示：普通信息不再用 QMessageBox::information 打断操作。
+    void showToast(const QString &message, bool error = false);
+    // 刷新主区域抢票横幅：状态、轮次、下次刷新倒计时、已运行时长。
+    void updateGrabBanner();
     void setStationNameCompleter(const StationDirectory &directory);
     bool hasStationNameCompleter();
     void updateNetQualityStatus(int ms);
@@ -121,15 +134,38 @@ private:
     SelectionPanel *m_selection = nullptr;
     // 查询条件行：站名解析、条件写回配置、清空已选车次的联动都在面板内部。
     app::QueryPanel *m_query = nullptr;
+    // 左右分栏：左侧结果表格，右侧“抢票清单”；尺寸与折叠状态持久化。
+    QSplitter *m_splitter = nullptr;
+    QDockWidget *m_logDockWidget = nullptr;
+    // 右侧“抢票清单”可折叠，折叠后仍可用 Ctrl+Enter 或菜单开始抢票。
+    QWidget *m_listPanel = nullptr;
+    QToolButton *m_listToggle = nullptr;
+    // 结果区头部：更新时刻与本轮查询序号，回答“数据是不是活的”。
+    QLabel *m_resultSummary = nullptr;
+    // 主区域常驻抢票状态条：抢票中/等待起售 + 次数 + 下次 + 已运行时长。
+    QLabel *m_grabBanner = nullptr;
+    QTimer *m_grabBannerTimer = nullptr;
+    QTime m_grabStartedAt;
+    int m_grabRounds = 0;
+    int m_grabIntervalMs = 1000;
+    // 窗口底部浮出的非阻塞提示（成功/失败都走它），几秒后自动消失。
+    QLabel *m_toast = nullptr;
+    QTimer *m_toastTimer = nullptr;
+    // 查询条自动刷新：空闲时按用户设定的间隔查询，抢票/查询在途一律跳过。
+    QTimer *m_autoRefreshTimer = nullptr;
+    int m_queryCount = 0;
+    // 窗口过窄时自动折叠右侧清单；记住用户的手动偏好，宽回来时恢复。
+    bool m_listUserVisible = true;
+    bool m_listAutoCollapsed = false;
 
-    SettingDialog *settingDialog;
-    SellTimeQueryDialog *selltimeDialog;
+    SettingDialog *settingDialog = nullptr;
+    SellTimeQueryDialog *selltimeDialog = nullptr;
 
-    QPushButton *grabTicketPb;
-    QPushButton *playMusicPb;
+    QPushButton *grabTicketPb = nullptr;
+    QPushButton *playMusicPb = nullptr;
 
-    BarChartView *statChart;
-    LineChartView *delayChart;
+    BarChartView *statChart = nullptr;
+    LineChartView *delayChart = nullptr;
 
     Ntp ntp;  // Ntp网络时间同步
     // 系统时钟写入的唯一入口：偏差上限与审计日志都收在这里，窗口不再直接改钟。
@@ -169,7 +205,7 @@ private:
     app::UpdateFlow *m_update = nullptr;  // 版本更新状态机
     app::StopStationFlow *m_stopStations = nullptr;  // 停靠站查询与弹窗
     app::SessionFlow *m_session = nullptr;           // 登录态与登录页切换
-    NotifyManager *notifyMng; // 消息通知管理器
+    NotifyManager *notifyMng = nullptr; // 消息通知管理器
 
     // 余票/票价是纯界面显示状态：不从配置模型读写，由本窗口持有并注入各控制器。
     bool m_showTicketPrice = false;

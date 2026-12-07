@@ -29,6 +29,7 @@ public:
 
     void updateLatency(int d);
     void showHistoryDialog();
+    void clearLog();
 
     // 直接订阅日志总线（网络层与时间同步都往它里面 post），主窗口不再中转。
     void wireLogBus(core::LogBus *bus);

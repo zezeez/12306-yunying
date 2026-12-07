@@ -10,6 +10,8 @@
 
 class QTableView;
 class QWidget;
+class QLabel;
+class QEvent;
 class QStandardItemModel;
 class QMenu;
 class ButtonDelegate;
@@ -57,6 +59,9 @@ public:
     void present(const core::TicketQueryResult &queryResult);
     // 按“余票/票价”模式重写全部席别单元格。
     void applyShowType(bool showPrice);
+    // 默认精简列：隐藏低频席别列，保留关键决策列；“显示全部席别列”可切回完整 18 列。
+    void setDetailMode(bool detail);
+    bool isDetailMode() const { return m_detailMode; }
     // 车型显隐与抢票状态由主窗口注入，控制器不反向依赖对话框对象。
     void setShowTypesProvider(std::function<QVector<bool>()> provider);
     void setGrabActiveChecker(std::function<bool()> checker);
@@ -64,23 +69,42 @@ public:
     void setShowPriceProvider(std::function<bool()> provider) { m_showPriceProvider = std::move(provider); }
     // 增开列车是否落在允许的时间窗内。
     bool canAddNewTrain(const QString &trainTime) const;
+    // 空表时的占位文案（未查询 / 查询中 / 无结果）。
+    void setPlaceholder(const QString &text);
+    // 查询失败：空状态覆盖层切换为错误态（红字 + 可理解的失败原因）。
+    void setQueryError(const QString &message);
+    // 发起查询：清空旧行并显示“正在查询…”。
+    void setQueryPending();
 
 signals:
     void stopStationRequested();
 
+protected:
+    // 视口尺寸变化时把空状态覆盖层重新铺满。
+    bool eventFilter(QObject *watched, QEvent *event) override;
+
 private:
     void createRightMenu();
     void selectRows(bool add);
+    void toggleTrainAtRow(int row);
     void addTrainFromRemark(const QModelIndex &index);
+    // 混合列宽：关键列定宽，席别列紧凑，备注列吸收剩余宽度。
+    void applyColumnWidths();
+    void updateEmptyState();
+    // 把“已加入抢票清单”的车次行标出来（背景 + 车次列对勾图标）。
+    void refreshSelectedRows();
     // 统一出口：日志总线可能没注入（例如不关心提示的测试），此时静默丢弃。
     void postLog(const QString &message) const;
 
     QWidget *m_viewHost = nullptr;
     QTableView *m_view = nullptr;
+    QLabel *m_emptyLabel = nullptr;
     QStandardItemModel *m_model = nullptr;
     QMenu *m_rightMenu = nullptr;
     ButtonDelegate *m_remarkDelegate = nullptr;
     TrainTableWidget *m_writer = nullptr;
+    QString m_placeholder;
+    bool m_hasError = false;
 
     SelectionPanel *m_selection = nullptr;
     ConfigData *m_config = nullptr;
@@ -89,6 +113,7 @@ private:
     core::LogBus *m_log = nullptr;
 
     bool m_flowActive = false;
+    bool m_detailMode = false;
     std::function<QVector<bool>()> m_showTypes;
     std::function<bool()> m_grabActive;
     std::function<bool()> m_showPriceProvider;

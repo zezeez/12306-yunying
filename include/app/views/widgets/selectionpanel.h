@@ -66,6 +66,9 @@ public:
     QMap<QString, QString> trainNoMap() const;
 
     void setUp();
+    // 抢票校验失败时高亮对应行并打开其编辑面板，field 为 passenger/train/seat。
+    void focusField(const QString &field);
+    void clearFieldErrors();
 
 private slots:
     void refreshSeatTips();

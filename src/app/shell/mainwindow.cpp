@@ -53,11 +53,18 @@
 #include <QMessageBox>
 #include <QDateEdit>
 #include <QDate>
+#include <QTime>
 #include <QTableView>
 #include <QTableWidget>
 #include <QPushButton>
 #include <QDockWidget>
+#include <QSplitter>
+#include <QToolButton>
+#include <QSettings>
+#include <QSignalBlocker>
+#include <QFrame>
 #include <QHeaderView>
+#include <QKeySequence>
 #include <QFormLayout>
 #include <QJsonDocument>
 #include <QJsonParseError>
@@ -77,6 +84,7 @@
 #include "core/selection/train_row.h"
 #include <QTimer>
 #include <QStandardItemModel>
+#include <QStyle>
 #include <QMenu>
 #include <QAction>
 #include "app/views/delegates/icondelegate.h"
@@ -109,8 +117,6 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     // 所有 flow 的渲染出口：登录页与各类对话框只在这里构造。
     m_flowView = new app::FlowView(executor, login, config, configService, this, this);
 
-    QWidget *widget = new QWidget(this);
-
     ntp.setLogBus(m_logBus);
     // 改钟只走 app::SystemClock：偏差上限与审计日志都在那里判定，
     // 窗口不再收到应答就直接写系统时钟。
@@ -126,6 +132,31 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     m_query = new app::QueryPanel(m_config, &m_stationDir, m_logBus, m_configService, this);
     connect(m_query, &app::QueryPanel::queryRequested, this, &MainWindow::queryTicket);
     connect(m_query, &app::QueryPanel::showTypeToggled, this, &MainWindow::switchTicketShowType);
+    // 自动刷新只发"该查了"的意图：由 queryTicket 统一判定忙态并决定是否发起，
+    // 抢票轮询与手动查询共用一条路径，不在这里另开一条网络请求。
+    m_autoRefreshTimer = new QTimer(this);
+    m_autoRefreshTimer->setSingleShot(true);
+    connect(m_autoRefreshTimer, &QTimer::timeout, this, [this]() {
+        if (!isTicketFlowBusy() && (m_grab == nullptr || !m_grab->isActive())
+            && m_query != nullptr && m_query->autoRefreshEnabled()) {
+            queryTicket();
+        }
+        // 抢票/查询在途时跳过本轮但保持节拍，抢票结束后下一拍自动恢复。
+        if (m_query != nullptr && m_query->autoRefreshEnabled()) {
+            m_autoRefreshTimer->start();
+        }
+    });
+    connect(m_query, &app::QueryPanel::autoRefreshChanged, this,
+            [this](bool enabled, int seconds) {
+                if (m_autoRefreshTimer == nullptr) {
+                    return;
+                }
+                if (enabled && seconds > 0) {
+                    m_autoRefreshTimer->start(seconds * 1000);
+                } else {
+                    m_autoRefreshTimer->stop();
+                }
+            });
     connect(m_query, &app::QueryPanel::selectionChanged, this, [this]() {
         // H4：换站/换日期由选择服务显式清空右侧选择、车次映射与可选集合，
         // 并广播 selectionChanged；对话框按快照重绘，不再依赖列表计数信号。
@@ -137,13 +168,16 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
         }
     });
 
-    // 这两个按钮不属于查询条件，等抓票控制器拆出来再随它迁移。
-    m_query->appendWidget(playMusicPb = new QPushButton);
+    // 主行动按钮属于右侧“抢票清单”，不再混进查询条件行。
+    playMusicPb = new QPushButton;
     playMusicPb->setText(tr("试听音乐"));
-    m_query->appendWidget(grabTicketPb = new QPushButton);
-    grabTicketPb->setText(tr("开始"));
-    QVBoxLayout *vLayout = new QVBoxLayout;
-    vLayout->addWidget(m_query->widget());
+    playMusicPb->setToolTip(tr("试听抢票提示音"));
+    grabTicketPb = new QPushButton;
+    grabTicketPb->setText(tr("开始抢票"));
+    grabTicketPb->setObjectName(QStringLiteral("primaryButton"));
+    grabTicketPb->setMinimumHeight(38);
+    grabTicketPb->setToolTip(tr("开始/停止抢票（Ctrl+Enter）"));
+
     // 表格视图、模型、代理与右键菜单都归 TrainTableController，主窗口只摆放视图。
     m_selection = new SelectionPanel(m_executor, m_queryService, m_orderFlow, m_config, m_configService, this, this);
     m_table = new app::TrainTableController(m_selection, m_config, m_logBus, this);
@@ -158,10 +192,6 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
             m_stopStations, &app::StopStationFlow::querySelected);
     connect(m_stopStations, &app::StopStationFlow::stopStationResultReady,
             m_flowView, &app::FlowView::showStopStationTable);
-    QHBoxLayout *hLayout2 = new QHBoxLayout;
-    hLayout2->setSpacing(10);
-    hLayout2->addWidget(m_table->viewHost());
-    vLayout->addLayout(hLayout2);
 
     // 查询结果分派器：解析/分析/提交草稿都在这里，窗口只接收“该渲染什么”。
     m_presenter = new app::QueryPresenter(m_executor, m_queryService, m_orderFlow, m_config,
@@ -186,6 +216,21 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
                 // 让出一次事件循环：先更新查询计数，再渲染整张表。
                 QTimer::singleShot(0, m_table,
                                    [this, queryResult]() { m_table->present(queryResult); });
+                ++m_queryCount;
+                if (m_resultSummary != nullptr) {
+                    m_resultSummary->setText(
+                        tr("更新于 %1 · 第 %2 次")
+                            .arg(QTime::currentTime().toString(QStringLiteral("HH:mm:ss")))
+                            .arg(m_queryCount));
+                }
+                if (m_query != nullptr) {
+                    m_query->setQueryBusy(false);
+                    m_query->clearValidationError();
+                }
+                if (m_statusPanel != nullptr
+                    && (m_grab == nullptr || !m_grab->isActive())) {
+                    m_statusPanel->setFlowState(tr("空闲"));
+                }
             });
     selltimeDialog = new SellTimeQueryDialog(m_executor, m_queryService, m_config, this);
     selltimeDialog->setStationCodeResolver([this](const QString &name) {
@@ -229,6 +274,11 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     connect(m_statusPanel, &StatusBarPanel::logoutRequested, m_session, &app::SessionFlow::logout);
 
     createDockWidget();
+    createCentralWidget();
+    // 先把上次的窗口/分栏/列显示恢复好，再建菜单：菜单的勾选状态据此初始化。
+    resize(QSize(1200, 800));
+    restoreUiState();
+    createUiComponent();
 
     m_music = new app::MusicController(m_config, this);
     connect(m_music, &app::MusicController::playingChanged, this, [this](bool playing) {
@@ -240,6 +290,19 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     m_grab = new app::GrabController(m_executor, m_loginService, m_orderFlow, m_config,
                                      m_selection->selection(), m_logBus, this);
     m_grab->setShowPriceProvider([this]() { return m_showTicketPrice; });
+    // 主行动按钮的三种文案与颜色：开始（主色）/ 抢票中（危险色）/ 等待起售（危险色，可取消）。
+    const auto applyGrabButton = [this](bool pending) {
+        const bool active = (m_grab != nullptr && m_grab->isActive());
+        grabTicketPb->setText(pending ? tr("等待起售（可取消）")
+                                     : (active ? tr("停止抢票") : tr("开始抢票")));
+        const QString role = (pending || active) ? QStringLiteral("dangerButton")
+                                                 : QStringLiteral("primaryButton");
+        if (grabTicketPb->objectName() != role) {
+            grabTicketPb->setObjectName(role);
+            grabTicketPb->style()->unpolish(grabTicketPb);
+            grabTicketPb->style()->polish(grabTicketPb);
+        }
+    };
     connect(grabTicketPb, &QPushButton::clicked, m_grab, &app::GrabController::toggle);
     connect(m_grab, &app::GrabController::confirmationRequested,
             m_flowView, &app::FlowView::showConfirmation);
@@ -248,10 +311,32 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
         m_flowView->showError(tr("抢票未启动"), tr("登录态已失效，请先登录后再开始抢票。"));
         m_session->showLogin();
     });
-    connect(m_grab, &app::GrabController::grabStateChanged, this, [this](bool active) {
-        grabTicketPb->setText(active ? tr("停止") : tr("开始"));
+    connect(m_selection->selection(), &SelectionModel::passengersChanged,
+            this, [this]() { m_selection->clearFieldErrors(); });
+    connect(m_selection->selection(), &SelectionModel::trainsChanged,
+            this, [this]() { m_selection->clearFieldErrors(); });
+    connect(m_selection->selection(), &SelectionModel::seatTypesChanged,
+            this, [this]() { m_selection->clearFieldErrors(); });
+    connect(m_grab, &app::GrabController::grabStateChanged, this, [this, applyGrabButton](bool active) {
+        applyGrabButton(false);
         m_query->setFlowBusy(active);
         m_table->setFlowActive(active);
+        m_statusPanel->setFlowState(active ? tr("抢票中") : tr("空闲"));
+        m_statusPanel->setProgressVisible(active);
+        if (active) {
+            // 新一轮抢票：次数与计时从头开始，横幅持续可见。
+            m_grabRounds = 0;
+            m_grabStartedAt = QTime::currentTime();
+            if (m_grabBannerTimer != nullptr) {
+                m_grabBannerTimer->start();
+            }
+            updateGrabBanner();
+        } else if (m_grabBannerTimer != nullptr) {
+            m_grabBannerTimer->stop();
+            if (m_grabBanner != nullptr) {
+                m_grabBanner->hide();
+            }
+        }
         if (active) {
             m_selection->passengerDialog()->enterGrabTicketMode();
             m_selection->seatTypeDialog()->enterGrabTicketMode();
@@ -262,15 +347,49 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
             m_selection->trainNoDialog()->exitGrabTicketMode();
         }
     });
-    connect(m_grab, &app::GrabController::pendingStateChanged, this, [this](bool pending) {
-        grabTicketPb->setText(pending ? tr("停止") : tr("开始"));
+    connect(m_grab, &app::GrabController::pendingStateChanged, this,
+            [this, applyGrabButton](bool pending) {
+        applyGrabButton(pending);
+        if (pending) {
+            m_statusPanel->setFlowState(tr("等待起售"));
+            m_grabStartedAt = QTime::currentTime();
+            if (m_grabBannerTimer != nullptr) {
+                m_grabBannerTimer->start();
+            }
+            updateGrabBanner();
+        }
     });
-    connect(m_grab, &app::GrabController::queryDue, this, &MainWindow::queryTicket);
+    connect(m_grab, &app::GrabController::validationFailed, this,
+            [this](const QString &field, const QString &message) {
+        showToast(message, true);
+        // 缺项来自右侧清单时，先展开被折叠/窄窗口隐藏的清单再聚焦对应行。
+        if (field == QLatin1String("passenger") || field == QLatin1String("train")
+            || field == QLatin1String("seat")) {
+            if (m_listToggle != nullptr && !m_listToggle->isChecked()) {
+                m_listToggle->setChecked(true);
+            }
+            m_selection->focusField(field);
+        } else if (field == QLatin1String("from")) {
+            m_query->showValidationError(message, nullptr);
+            m_query->focusFromStation();
+        } else if (field == QLatin1String("to")) {
+            m_query->showValidationError(message, nullptr);
+        }
+    });
+    connect(m_grab, &app::GrabController::queryDue, this, [this]() {
+        ++m_grabRounds;
+        queryTicket();
+    });
     connect(m_grab, &app::GrabController::switchPriceDisplayRequested, this, [this]() {
         switchTicketShowType();
     });
-    connect(m_grab, &app::GrabController::progressMaximumChanged,
-            m_statusPanel, &StatusBarPanel::setProgressMaximum);
+    connect(m_grab, &app::GrabController::progressMaximumChanged, this,
+            [this](int maximum) {
+        m_grabIntervalMs = maximum;
+        if (m_statusPanel != nullptr) {
+            m_statusPanel->setProgressMaximum(maximum);
+        }
+    });
     connect(m_grab, &app::GrabController::progressResetRequested,
             m_statusPanel, &StatusBarPanel::resetProgress);
     connect(m_grab, &app::GrabController::progressStepRequested,
@@ -287,15 +406,9 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
         m_loginService, m_queryService, m_orderFlow, m_supportService,
         m_grab, m_music, m_notifications, m_config, this);
 
-    widget->setLayout(vLayout);
-    setCentralWidget(widget);
-
-    createUiComponent();
-
     restoreQueryConditionUi();
 
     statusBar()->showMessage(QStringLiteral("准备就绪"));
-    resize(QSize(1200, 800));
     connectServiceEvents();
     connectDialogSignals();
 }
@@ -331,7 +444,22 @@ void MainWindow::connectServiceEvents()
     connect(m_metrics, &NetMetrics::networkQualityUpdated,
             this, &MainWindow::updateNetQualityStatus, Qt::QueuedConnection);
     connect(m_queryService, &IQueryService::infoMessage, this, [this](const QString &message) {
-        QMessageBox::information(this, tr("温馨提示"), message, QMessageBox::Ok);
+        // 查询过程中的提示多为一次性事实：弹模态框会打断抢票，改为底部轻提示。
+        if (m_query != nullptr) {
+            m_query->setQueryBusy(false);
+        }
+        // 失败类提示既进 toast，也把结果区切到错误态，用户不必只靠日志判断。
+        if (message.contains(tr("失败")) || message.contains(tr("错误"))
+            || message.contains(tr("异常"))) {
+            if (m_table != nullptr) {
+                m_table->setQueryError(message);
+            }
+            if (m_statusPanel != nullptr && (m_grab == nullptr || !m_grab->isActive())) {
+                m_statusPanel->setFlowState(tr("查询失败"));
+            }
+        }
+        showToast(message, true);
+        m_logBus->post(message);
     }, Qt::QueuedConnection);
     connect(m_supportService, &ISupportService::stationNamesReceived, this,
             [this](const StationDirectory &directory) {
@@ -388,36 +516,260 @@ void MainWindow::updateLatencyChart(int d)
 
 void MainWindow::createDockWidget()
 {
-    QWidget *widget = new QWidget;
-    QDockWidget *dock = new QDockWidget;
-    dock->setFeatures(QDockWidget::DockWidgetMovable);
-    dock->setFeatures(QDockWidget::DockWidgetClosable);
-
-    addDockWidget(Qt::BottomDockWidgetArea, dock);
-    dock->resize(dock->sizeHint());
+    m_logDockWidget = new QDockWidget(tr("运行日志"), this);
+    m_logDockWidget->setObjectName(QStringLiteral("logDock"));
+    // 只设一次：Movable | Closable。旧代码连调两次 setFeatures，
+    // 第二次把 Movable 覆盖掉了，这里一并修掉。
+    m_logDockWidget->setFeatures(QDockWidget::DockWidgetMovable
+                                 | QDockWidget::DockWidgetClosable);
+    m_logDockWidget->setAllowedAreas(Qt::BottomDockWidgetArea | Qt::TopDockWidgetArea);
 
     m_logDock = new LogDock;
     m_logDock->setFlowBusyChecker([this]() { return isTicketFlowBusy(); });
 
-    QHBoxLayout *layout = new QHBoxLayout;
+    QWidget *logContainer = new QWidget;
+    QVBoxLayout *logLayout = new QVBoxLayout(logContainer);
+    logLayout->setContentsMargins(0, 0, 0, 0);
+    logLayout->setSpacing(0);
 
-    QVBoxLayout *rightLayout = new QVBoxLayout;
-    QPushButton *pb = new QPushButton(tr("起售查询"));
-    connect(pb, &QPushButton::clicked, selltimeDialog, &SellTimeQueryDialog::show);
-    rightLayout->addWidget(pb);
-    rightLayout->addWidget(m_statusPanel->loginButton());
+    QHBoxLayout *toolbar = new QHBoxLayout;
+    toolbar->setContentsMargins(8, 4, 8, 4);
+    toolbar->setSpacing(8);
+    QLabel *hint = new QLabel(tr("运行日志"));
+    hint->setObjectName(QStringLiteral("dockHint"));
+    toolbar->addWidget(hint);
+    toolbar->addStretch();
+
+    QPushButton *clearPb = new QPushButton(tr("清空"));
+    clearPb->setToolTip(tr("清空运行日志"));
+    clearPb->setAccessibleName(tr("清空运行日志"));
+    connect(clearPb, &QPushButton::clicked, m_logDock, &LogDock::clearLog);
+    toolbar->addWidget(clearPb);
+
+    QPushButton *historyPb = new QPushButton(tr("历史提交"));
+    historyPb->setToolTip(tr("查看抢票/候补期间的历史提交记录"));
+    historyPb->setAccessibleName(tr("历史提交"));
+    connect(historyPb, &QPushButton::clicked, m_logDock, &LogDock::showHistoryDialog);
+    toolbar->addWidget(historyPb);
+
+    logLayout->addLayout(toolbar);
+    logLayout->addWidget(m_logDock, 1);
+
+    m_logDockWidget->setWidget(logContainer);
+    addDockWidget(Qt::BottomDockWidgetArea, m_logDockWidget);
+    // 默认折叠；用户可从「显示 → 运行日志」或拖拽标题栏展开。
+    m_logDockWidget->hide();
 
     settingDialog = new SettingDialog(m_notifications, m_config, m_configService, this);
     settingDialog->setUp();
-    pb = new QPushButton(tr("设置"));
-    connect(pb, &QPushButton::clicked, settingDialog, &SettingDialog::show);
-    rightLayout->addWidget(pb);
+}
 
-    layout->addWidget(m_selection->widget());
-    layout->addWidget(m_logDock);
-    layout->addLayout(rightLayout);
-    widget->setLayout(layout);
-    dock->setWidget(widget);
+void MainWindow::createCentralWidget()
+{
+    QWidget *central = new QWidget(this);
+
+    // 顶栏：品牌、账号、设置、更多。网络与对时状态只留在状态栏，避免两处真相。
+    QWidget *topBar = new QWidget;
+    topBar->setObjectName(QStringLiteral("topBar"));
+    QHBoxLayout *topLayout = new QHBoxLayout(topBar);
+    topLayout->setContentsMargins(12, 8, 12, 8);
+    topLayout->setSpacing(8);
+
+    QLabel *brand = new QLabel(tr("云映 12306"));
+    brand->setObjectName(QStringLiteral("appTitle"));
+    topLayout->addWidget(brand);
+    topLayout->addStretch();
+
+    m_listToggle = new QToolButton;
+    m_listToggle->setText(tr("清单"));
+    m_listToggle->setCheckable(true);
+    m_listToggle->setChecked(true);
+    m_listToggle->setToolTip(tr("显示/隐藏右侧抢票清单"));
+    m_listToggle->setAccessibleName(tr("显示或隐藏抢票清单"));
+    connect(m_listToggle, &QToolButton::toggled, this, [this](bool visible) {
+        // 用户主动切换才算偏好；窄窗口自动折叠不改偏好。
+        m_listUserVisible = visible;
+        if (m_listPanel != nullptr) {
+            m_listPanel->setVisible(visible);
+        }
+    });
+    topLayout->addWidget(m_listToggle);
+
+    m_statusPanel->loginButton()->setToolTip(tr("登录/注销 12306 账号"));
+    topLayout->addWidget(m_statusPanel->loginButton());
+
+    QPushButton *settingsPb = new QPushButton(tr("设置"));
+    settingsPb->setToolTip(tr("打开设置"));
+    connect(settingsPb, &QPushButton::clicked, settingDialog, &SettingDialog::show);
+    topLayout->addWidget(settingsPb);
+
+    QToolButton *moreBtn = new QToolButton;
+    moreBtn->setText(tr("更多"));
+    moreBtn->setPopupMode(QToolButton::InstantPopup);
+    moreBtn->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    QMenu *moreMenu = new QMenu(moreBtn);
+    moreMenu->addAction(tr("起售查询"), selltimeDialog, &SellTimeQueryDialog::show);
+    moreMenu->addAction(tr("历史提交"), m_logDock, &LogDock::showHistoryDialog);
+    moreMenu->addAction(tr("异常统计"), statChart, &BarChartView::show);
+    moreMenu->addAction(tr("时延统计"), delayChart, &LineChartView::show);
+    moreMenu->addSeparator();
+    moreMenu->addAction(tr("在线帮助"), this, &MainWindow::onlineHelp);
+    moreBtn->setMenu(moreMenu);
+    topLayout->addWidget(moreBtn);
+
+    // 查询条：出发站 ⇄ 到达站 · 日期 · 查询 · 显示票价 · 起售查询。
+    QWidget *queryBar = new QWidget;
+    queryBar->setObjectName(QStringLiteral("queryBar"));
+    QHBoxLayout *queryLayout = new QHBoxLayout(queryBar);
+    queryLayout->setContentsMargins(12, 6, 12, 6);
+    queryLayout->setSpacing(0);
+    queryLayout->addWidget(m_query->widget());
+
+    QPushButton *sellTimePb = new QPushButton(tr("起售查询"));
+    sellTimePb->setToolTip(tr("查询各车站的起售时间"));
+    sellTimePb->setAccessibleName(tr("起售查询"));
+    connect(sellTimePb, &QPushButton::clicked, selltimeDialog, &SellTimeQueryDialog::show);
+    m_query->appendWidget(sellTimePb);
+
+    // 主体：左侧结果表格，右侧“抢票清单”。主行动紧挨前置条件。
+    m_splitter = new QSplitter(Qt::Horizontal);
+    m_splitter->setObjectName(QStringLiteral("mainSplitter"));
+    m_splitter->setChildrenCollapsible(false);
+
+    QWidget *resultPanel = new QWidget;
+    QVBoxLayout *resultLayout = new QVBoxLayout(resultPanel);
+    resultLayout->setContentsMargins(8, 8, 4, 0);
+    resultLayout->setSpacing(6);
+    QHBoxLayout *resultHeader = new QHBoxLayout;
+    resultHeader->setSpacing(8);
+    QLabel *resultTitle = new QLabel(tr("余票结果"));
+    resultTitle->setObjectName(QStringLiteral("panelTitle"));
+    m_resultSummary = new QLabel(tr("尚未查询"));
+    m_resultSummary->setObjectName(QStringLiteral("resultSummary"));
+    QPushButton *refreshPb = new QPushButton(tr("刷新"));
+    refreshPb->setObjectName(QStringLiteral("linkButton"));
+    refreshPb->setToolTip(tr("立即刷新余票（F5）"));
+    refreshPb->setAccessibleName(tr("刷新余票"));
+    connect(refreshPb, &QPushButton::clicked, this, &MainWindow::queryTicket);
+    resultHeader->addWidget(resultTitle);
+    resultHeader->addWidget(m_resultSummary);
+    resultHeader->addStretch();
+    resultHeader->addWidget(refreshPb);
+    resultLayout->addLayout(resultHeader);
+
+    m_grabBanner = new QLabel;
+    m_grabBanner->setObjectName(QStringLiteral("grabBanner"));
+    m_grabBanner->setWordWrap(true);
+    m_grabBanner->hide();
+    resultLayout->addWidget(m_grabBanner);
+    m_grabBannerTimer = new QTimer(this);
+    m_grabBannerTimer->setInterval(1000);
+    connect(m_grabBannerTimer, &QTimer::timeout, this, &MainWindow::updateGrabBanner);
+
+    resultLayout->addWidget(m_table->viewHost(), 1);
+    m_splitter->addWidget(resultPanel);
+
+    m_listPanel = new QWidget;
+    m_listPanel->setObjectName(QStringLiteral("listPanel"));
+    m_listPanel->setMinimumWidth(250);
+    m_listPanel->setMaximumWidth(380);
+    QVBoxLayout *listLayout = new QVBoxLayout(m_listPanel);
+    listLayout->setContentsMargins(12, 10, 12, 12);
+    listLayout->setSpacing(10);
+
+    QLabel *listTitle = new QLabel(tr("抢票清单"));
+    listTitle->setObjectName(QStringLiteral("panelTitle"));
+    listLayout->addWidget(listTitle);
+    listLayout->addWidget(m_selection->widget());
+    listLayout->addStretch(1);
+
+    QFrame *separator = new QFrame;
+    separator->setObjectName(QStringLiteral("listSeparator"));
+    separator->setFrameShape(QFrame::HLine);
+    separator->setFrameShadow(QFrame::Plain);
+    listLayout->addWidget(separator);
+    listLayout->addWidget(grabTicketPb);
+    listLayout->addWidget(playMusicPb);
+
+    m_splitter->addWidget(m_listPanel);
+    m_splitter->setStretchFactor(0, 1);
+    m_splitter->setStretchFactor(1, 0);
+    m_splitter->setSizes({900, 320});
+
+    QVBoxLayout *root = new QVBoxLayout(central);
+    root->setContentsMargins(0, 0, 0, 0);
+    root->setSpacing(0);
+    root->addWidget(topBar);
+    root->addWidget(queryBar);
+    root->addWidget(m_splitter, 1);
+    setCentralWidget(central);
+
+    // 轻提示挂在中央区，浮在内容上方；不拦截鼠标，几秒后自动隐藏。
+    m_toast = new QLabel(central);
+    m_toast->setObjectName(QStringLiteral("toast"));
+    m_toast->setAlignment(Qt::AlignCenter);
+    m_toast->setWordWrap(true);
+    m_toast->setAttribute(Qt::WA_TransparentForMouseEvents);
+    m_toast->hide();
+    m_toastTimer = new QTimer(this);
+    m_toastTimer->setSingleShot(true);
+    m_toastTimer->setInterval(4000);
+    connect(m_toastTimer, &QTimer::timeout, m_toast, &QLabel::hide);
+}
+
+void MainWindow::restoreUiState()
+{
+    QSettings settings;
+    settings.beginGroup(QStringLiteral("MainWindow"));
+    const QByteArray geometry = settings.value(QStringLiteral("geometry")).toByteArray();
+    if (!geometry.isEmpty()) {
+        restoreGeometry(geometry);
+    }
+    const QByteArray splitterState = settings.value(QStringLiteral("splitter")).toByteArray();
+    if (m_splitter != nullptr && !splitterState.isEmpty()) {
+        m_splitter->restoreState(splitterState);
+    }
+    if (m_table != nullptr && settings.contains(QStringLiteral("detailColumns"))) {
+        m_table->setDetailMode(settings.value(QStringLiteral("detailColumns")).toBool());
+    }
+    if (m_logDockWidget != nullptr && settings.contains(QStringLiteral("logVisible"))) {
+        m_logDockWidget->setVisible(settings.value(QStringLiteral("logVisible")).toBool());
+    }
+    if (m_listToggle != nullptr && settings.contains(QStringLiteral("listVisible"))) {
+        const bool visible = settings.value(QStringLiteral("listVisible")).toBool();
+        m_listUserVisible = visible;
+        m_listToggle->setChecked(visible);
+    }
+    if (m_query != nullptr) {
+        m_query->setAutoRefresh(settings.value(QStringLiteral("autoRefresh"), false).toBool(),
+                                settings.value(QStringLiteral("autoRefreshSeconds"), 15).toInt());
+    }
+    settings.endGroup();
+}
+
+void MainWindow::saveUiState()
+{
+    QSettings settings;
+    settings.beginGroup(QStringLiteral("MainWindow"));
+    settings.setValue(QStringLiteral("geometry"), saveGeometry());
+    if (m_splitter != nullptr) {
+        settings.setValue(QStringLiteral("splitter"), m_splitter->saveState());
+    }
+    if (m_table != nullptr) {
+        settings.setValue(QStringLiteral("detailColumns"), m_table->isDetailMode());
+    }
+    if (m_logDockWidget != nullptr) {
+        settings.setValue(QStringLiteral("logVisible"), m_logDockWidget->isVisible());
+    }
+    if (m_listToggle != nullptr) {
+        // 记用户的偏好而不是"窄窗口临时折叠"的瞬时状态。
+        settings.setValue(QStringLiteral("listVisible"), m_listUserVisible);
+    }
+    if (m_query != nullptr) {
+        settings.setValue(QStringLiteral("autoRefresh"), m_query->autoRefreshEnabled());
+        settings.setValue(QStringLiteral("autoRefreshSeconds"), m_query->autoRefreshSeconds());
+    }
+    settings.endGroup();
 }
 
 void MainWindow::createUiComponent()
@@ -442,6 +794,30 @@ void MainWindow::createUiComponent()
 
     menu = menuBar()->addMenu(tr("&操作"));
 
+    action = new QAction(tr("&查询"), this);
+    action->setShortcut(QKeySequence(Qt::Key_F5));
+    action->setStatusTip(tr("按当前条件查询余票（F5）"));
+    connect(action, &QAction::triggered, this, &MainWindow::queryTicket);
+    menu->addAction(action);
+
+    action = new QAction(tr("开始/停止抢票"), this);
+    action->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Return));
+    action->setStatusTip(tr("开始或停止抢票（Ctrl+Enter）"));
+    connect(action, &QAction::triggered, this, [this]() {
+        if (m_grab != nullptr) {
+            m_grab->toggle();
+        }
+    });
+    menu->addAction(action);
+
+    action = new QAction(tr("聚焦出发站"), this);
+    action->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_F));
+    action->setStatusTip(tr("把焦点移到出发站输入框（Ctrl+F）"));
+    connect(action, &QAction::triggered, m_query, &app::QueryPanel::focusFromStation);
+    menu->addAction(action);
+
+    menu->addSeparator();
+
     action = new QAction(tr("&立即同步时间"), this);
     action->setStatusTip(tr("立即从指定的时间服务器同步时间"));
     connect(action, &QAction::triggered, this, &MainWindow::manualSyncTime);
@@ -460,6 +836,25 @@ void MainWindow::createUiComponent()
     menu->addAction(action);
 
     menu = menuBar()->addMenu(tr("&显示"));
+
+    action = new QAction(tr("运行日志"), this);
+    action->setCheckable(true);
+    action->setChecked(m_logDockWidget != nullptr && m_logDockWidget->isVisible());
+    connect(action, &QAction::toggled, this, [this](bool visible) {
+        if (m_logDockWidget != nullptr) {
+            m_logDockWidget->setVisible(visible);
+        }
+    });
+    connect(m_logDockWidget, &QDockWidget::visibilityChanged, action, &QAction::setChecked);
+    menu->addAction(action);
+
+    action = new QAction(tr("显示全部席别列"), this);
+    action->setCheckable(true);
+    action->setChecked(m_table != nullptr && m_table->isDetailMode());
+    connect(action, &QAction::toggled, m_table, &app::TrainTableController::setDetailMode);
+    menu->addAction(action);
+
+    menu->addSeparator();
 
     action = new QAction(tr("&历史提交..."), this);
     action->setStatusTip(tr("查看历史提交记录"));
@@ -546,13 +941,23 @@ void MainWindow::queryTicket()
     const UserConfig &uc = (*m_config).getUserConfig();
 
     if (uc.staFromCode.isEmpty()) {
+        m_query->showValidationError(tr("请先填写出发站"));
+        m_query->focusFromStation();
+        if (m_table != nullptr) {
+            m_table->setQueryError(tr("请先填写出发站"));
+        }
         formatOutput(_("请先填写出发站！"));
         return;
     }
     if (uc.staToName.isEmpty()) {
+        m_query->showValidationError(tr("请先填写到达站"));
+        if (m_table != nullptr) {
+            m_table->setQueryError(tr("请先填写到达站"));
+        }
         formatOutput(_("请先填写到达站！"));
         return;
     }
+    m_query->clearValidationError();
 
     if (!uc.staFromCode.isEmpty() && !uc.staToCode.isEmpty()) {
         if (!isTicketFlowBusy()) {
@@ -568,6 +973,12 @@ void MainWindow::queryTicket()
             input.ticketSnapshot.context = input.candidateSnapshot.context;
 
             const bool grabbing = (m_grab != nullptr && m_grab->isActive());
+            if (!grabbing && m_statusPanel != nullptr) {
+                m_statusPanel->setFlowState(tr("查询中"));
+            }
+            if (!grabbing && m_resultSummary != nullptr) {
+                m_resultSummary->setText(tr("查询中…"));
+            }
             const bool candidateEnabled = grabbing && (*m_config).candidateSetting.isCandidate;
             const bool onlyCandidate = candidateEnabled && (*m_config).candidateSetting.onlyCandidate;
             input.grabMode = grabbing;
@@ -575,6 +986,13 @@ void MainWindow::queryTicket()
             input.wantCandidate = candidateEnabled;
             input.candidateFirst = candidateEnabled && (*m_config).candidateSetting.prioCandidate;
             input.onlyCandidate = onlyCandidate;
+
+            // 查询态：条件区禁用并显示“查询中…”，结果区清空并显示占位；
+            // 抢票中每一轮自动查询不闪表，沿用上一轮结果。
+            m_query->setQueryBusy(true);
+            if (!grabbing && m_table != nullptr) {
+                m_table->setQueryPending();
+            }
 
             // 界面先记下这一代；更早发出的回包即使晚到也不会触发动作。
             m_presenter->setAnalysisGeneration(generation);
@@ -608,21 +1026,94 @@ void MainWindow::switchTicketShowType()
 void MainWindow::resizeEvent(QResizeEvent *event)
 {
     QMainWindow::resizeEvent(event);
+
+    // 窄窗口优先保证结果表格可读：临时折叠清单，但不改用户偏好。
+    // 用 1100px 作为阈值：低于它时两栏会把表格压到不可用。
+    constexpr int kCompactWidth = 1100;
+    if (width() < kCompactWidth && !m_listAutoCollapsed) {
+        m_listAutoCollapsed = true;
+        if (m_listPanel != nullptr && m_listPanel->isVisible()) {
+            m_listPanel->hide();
+        }
+        if (m_listToggle != nullptr && m_listToggle->isChecked()) {
+            const QSignalBlocker blocker(m_listToggle);
+            m_listToggle->setChecked(false);
+        }
+    } else if (width() >= kCompactWidth && m_listAutoCollapsed) {
+        m_listAutoCollapsed = false;
+        const bool restore = m_listUserVisible;
+        if (m_listToggle != nullptr) {
+            const QSignalBlocker blocker(m_listToggle);
+            m_listToggle->setChecked(restore);
+        }
+        if (m_listPanel != nullptr) {
+            m_listPanel->setVisible(restore);
+        }
+    }
+
+    if (m_toast != nullptr && m_toast->isVisible() && centralWidget() != nullptr) {
+        const QWidget *host = centralWidget();
+        m_toast->move(qMax(8, (host->width() - m_toast->width()) / 2),
+                      qMax(8, host->height() - m_toast->height() - 24));
+    }
+}
+
+void MainWindow::showToast(const QString &message, bool error)
+{
+    if (m_toast == nullptr || message.isEmpty()) {
+        return;
+    }
+    m_toast->setProperty("error", error);
+    m_toast->setText(message);
+    m_toast->style()->unpolish(m_toast);
+    m_toast->style()->polish(m_toast);
+    m_toast->adjustSize();
+    m_toast->setMaximumWidth(qMax(240, width() - 80));
+    m_toast->adjustSize();
+    const QWidget *host = centralWidget();
+    if (host != nullptr) {
+        m_toast->move(qMax(8, (host->width() - m_toast->width()) / 2),
+                      qMax(8, host->height() - m_toast->height() - 24));
+    }
+    m_toast->raise();
+    m_toast->show();
+    if (m_toastTimer != nullptr) {
+        m_toastTimer->start();
+    }
+}
+
+void MainWindow::updateGrabBanner()
+{
+    if (m_grabBanner == nullptr || m_grab == nullptr) {
+        return;
+    }
+    if (!m_grab->isActive()) {
+        m_grabBanner->hide();
+        return;
+    }
+    const int elapsed = m_grabStartedAt.secsTo(QTime::currentTime());
+    const QString runtime = QStringLiteral("%1:%2:%3")
+                                .arg(elapsed / 3600, 2, 10, QLatin1Char('0'))
+                                .arg((elapsed / 60) % 60, 2, 10, QLatin1Char('0'))
+                                .arg(elapsed % 60, 2, 10, QLatin1Char('0'));
+    if (m_grab->isPending()) {
+        m_grabBanner->setText(tr("等待起售（可取消） · 已等待 %1").arg(runtime));
+    } else {
+        const int period = qMax(1, m_grabIntervalMs / 1000);
+        const int next = period - (elapsed % period);
+        m_grabBanner->setText(tr("抢票中 · 第 %1 次 · 下次 %2s · 已运行 %3")
+                                  .arg(m_grabRounds)
+                                  .arg(next)
+                                  .arg(runtime));
+    }
+    m_grabBanner->show();
+    m_grabBanner->raise();
 }
 
 void MainWindow::closeEvent(QCloseEvent *event)
 {
-    /*int ret = QMessageBox::warning(this,
-                                   tr("提示"),
-                                   tr("退出程序吗？"),
-                                   QMessageBox::Yes | QMessageBox::No);
-
-    if (ret == QMessageBox::Yes) {
-        writeSettings();
-        event->accept();
-    } else {
-        event->ignore();
-    }*/
+    // 窗口尺寸、分栏比例、日志折叠与列显示都记下来，下次启动直接回到原位。
+    saveUiState();
     event->accept();
 }
 

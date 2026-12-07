@@ -5,7 +5,92 @@ QMainWindow::separator {
 }
 
 QMainWindow {
-  background: #FCFCFC;
+  background: #F7F9FC;
+}
+
+/* ---------- 顶栏 / 查询条 / 抢票清单 ---------- */
+
+QWidget#topBar {
+  background: #FFFFFF;
+  border-bottom: 1px solid #E3E8EF;
+}
+
+QLabel#appTitle {
+  color: #123B6D;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+QWidget#queryBar {
+  background: #F1F5FA;
+  border-bottom: 1px solid #E3E8EF;
+}
+
+QWidget#listPanel {
+  background: #FFFFFF;
+  border-left: 1px solid #E3E8EF;
+}
+
+QLabel#panelTitle {
+  color: #123B6D;
+  font-size: 14px;
+  font-weight: 600;
+  padding: 2px 0 4px 0;
+}
+
+QFrame#listSeparator {
+  color: #E3E8EF;
+  max-height: 1px;
+}
+
+QLabel#checklistName {
+  color: #5B6B7C;
+}
+
+QLabel#resultSummary {
+  color: #5B6B7C;
+}
+
+QLabel#checklistValue {
+  color: #123B6D;
+  font-weight: 600;
+}
+
+QPushButton#linkButton {
+  background: transparent;
+  border: none;
+  color: #1F6FB2;
+  min-width: 0;
+  min-height: 0;
+  padding: 2px 4px;
+}
+QPushButton#linkButton:hover {
+  color: #154D7D;
+  text-decoration: underline;
+}
+
+QSplitter::handle {
+  background: #E3E8EF;
+}
+QSplitter::handle:horizontal {
+  width: 1px;
+}
+QSplitter::handle:hover {
+  background: #9CC3E8;
+}
+
+QStatusBar {
+  background: #FFFFFF;
+  border-top: 1px solid #E3E8EF;
+}
+
+QLabel#flowState {
+  color: #2F5D8A;
+  padding: 0 8px;
+}
+
+QLabel#dockHint {
+  color: #5B6B7C;
 }
 
 QMainWindow::separator:hover {
@@ -13,36 +98,122 @@ QMainWindow::separator:hover {
 }
 
 QPushButton {
-  background-color: #d0ebff;
-  border-style: outset;
-  border-width: 4px;
-  border-radius: 8px;
-  border-color: beige;
-  /*font: bold 14px;*/
+  background-color: #EAF3FC;
+  border: 1px solid #C7DCF0;
+  border-radius: 6px;
   min-width: 4em;
-  /*min-height: 18px;*/
-  padding: 2px;
-  color: #1864ab;
+  min-height: 24px;
+  padding: 3px 12px;
+  color: #16568C;
 }
 QPushButton:hover {
-  background-color: #a5d8ff;
-  border-color: #90EE90;
+  background-color: #D7EAFB;
+  border-color: #8EBDE4;
+}
+QPushButton:pressed {
+  background-color: #C3DEF6;
+}
+QPushButton:focus {
+  border-color: #2F80C8;
+  outline: none;
 }
 QPushButton:disabled {
-  background-color: #BEBEBE;
+  background-color: #EEF1F4;
+  border-color: #DCE2E8;
+  color: #9AA7B4;
+}
+
+/* 主行动：开始抢票 / 查询 */
+QPushButton#primaryButton,
+QPushButton#queryButton {
+  background-color: #1F6FB2;
+  border: 1px solid #1A5E99;
+  color: #FFFFFF;
+  font-weight: 600;
+}
+QPushButton#primaryButton:hover,
+QPushButton#queryButton:hover {
+  background-color: #1A5E99;
+}
+QPushButton#primaryButton:pressed,
+QPushButton#queryButton:pressed {
+  background-color: #154D7D;
+}
+QPushButton#primaryButton:focus,
+QPushButton#queryButton:focus {
+  border-color: #0D3E68;
+}
+QPushButton#primaryButton:disabled,
+QPushButton#queryButton:disabled {
+  background-color: #B9CBDD;
+  border-color: #A9BCCE;
+  color: #F2F6FA;
+}
+
+/* 抢票中/等待起售：危险色，明确“再点一次会停止”。 */
+QPushButton#dangerButton {
+  background-color: #B91C1C;
+  border: 1px solid #991B1B;
+  color: #FFFFFF;
+  font-weight: 600;
+}
+QPushButton#dangerButton:hover {
+  background-color: #991B1B;
+}
+QPushButton#dangerButton:pressed {
+  background-color: #7F1D1D;
+}
+QPushButton#dangerButton:focus {
+  border-color: #7F1D1D;
+}
+QPushButton#dangerButton:disabled {
+  background-color: #E7B4B4;
+  border-color: #D79A9A;
+  color: #FDF2F2;
+}
+
+QPushButton#secondaryButton {
+  background-color: #FFFFFF;
+  border: 1px solid #C7DCF0;
+  color: #16568C;
+}
+QPushButton#secondaryButton:hover {
+  background-color: #EAF3FC;
+}
+
+QToolButton {
+  background-color: #FFFFFF;
+  border: 1px solid #C7DCF0;
+  border-radius: 6px;
+  padding: 4px 10px;
+  color: #16568C;
+}
+QToolButton:hover {
+  background-color: #EAF3FC;
+}
+QToolButton:checked {
+  background-color: #D7EAFB;
+  border-color: #8EBDE4;
+}
+QToolButton::menu-indicator {
+  image: none;
 }
 
 QLineEdit {
-  border: 2px solid gray;
-  border-radius: 10px;
-  padding: 0 8px;
-  background: #e6fcf5;
-  selection-background-color: darkgray;
+  border: 1px solid #C7DCF0;
+  border-radius: 6px;
+  padding: 2px 8px;
+  min-height: 24px;
+  background: #FFFFFF;
+  selection-background-color: #BBD8F2;
+  selection-color: #10263A;
 }
 
-QLineEdit:hover,focus {
-    background-color: #c3fae8;
-    border-color: #66CDAA;
+/* 伪状态必须分别写全：`QLineEdit:hover,focus` 里的 focus 不是有效选择器。 */
+QLineEdit:hover,
+QLineEdit:focus {
+    background-color: #F4F9FF;
+    border-color: #66A9DE;
 }
 
 QLineEdit[echoMode="2"] {
@@ -54,12 +225,36 @@ QLineEdit:read-only {
 }
 
 QTableView {
-  /*selection-background-color: qlineargradient(x1: 0, y1: 0, x2: 0.5, y2: 0.5,
-                             stop: 0 #FF92BB, stop: 1 white);*/
-  selection-background-color: #87CEFA;
-  padding: 4px;
-  border: 2px solid #8f8f91;
+  selection-background-color: #2F80C8;
+  selection-color: #FFFFFF;
+  alternate-background-color: #F6F9FC;
+  gridline-color: #E6ECF2;
+  padding: 2px;
+  border: 1px solid #C9D6E2;
   border-radius: 6px;
+  background: #FFFFFF;
+}
+
+QHeaderView::section {
+  background: #EDF3F9;
+  color: #274B6D;
+  border: none;
+  border-right: 1px solid #DCE6EF;
+  border-bottom: 1px solid #DCE6EF;
+  padding: 6px 4px;
+  font-weight: 600;
+}
+
+QHeaderView::section:hover {
+  background: #E2EDF7;
+}
+
+QTableView::item {
+  padding: 2px 4px;
+}
+
+QTableView::item:hover {
+  background: #F2F8FE;
 }
 
 QTableView QTableCornerButton::section {
@@ -72,29 +267,25 @@ QTableView::indicator:unchecked {
 }
 
 QDockWidget {
-  border: 1px solid lightgray;
-  titlebar-close-icon: url(close.png);
-  titlebar-normal-icon: url(undock.png);
+  border: 1px solid #DCE6EF;
+  color: #274B6D;
 }
 
 QDockWidget::title {
-  text-align: left; /* align the text to the left */
-  background: lightgray;
-  padding-left: 5px;
+  text-align: left;
+  background: #EDF3F9;
+  padding: 5px 8px;
+  border-bottom: 1px solid #DCE6EF;
 }
 
 QDockWidget::close-button, QDockWidget::float-button {
   border: 1px solid transparent;
-  background: darkgray;
+  background: transparent;
   padding: 0px;
 }
 
 QDockWidget::close-button:hover, QDockWidget::float-button:hover {
-  background: gray;
-}
-
-QDockWidget::close-button:pressed, QDockWidget::float-button:pressed {
-  padding: 1px -1px -1px 1px;
+  background: #D7EAFB;
 }
 
 QListView {
@@ -142,7 +333,8 @@ QMenu::item {
 QMenu::item:selected {
   /*border-color: darkblue;*/
   /*background: rgba(100, 100, 100, 150);*/
-  background-color: #87CEFA;
+  background-color: #2F80C8;
+  color: #FFFFFF;
 }
 
 QMenu::icon:checked { /* appearance of a 'checked' icon */
@@ -189,18 +381,22 @@ QMenuBar::item:pressed {
 
 QDateEdit {
   spacing: 3px;
-  padding: 1px 4px;
-  background: #F0F2EC;
-  border: 2px;
-  border-radius: 8px;
+  padding: 2px 4px;
+  background: #FFFFFF;
+  border: 1px solid #C7DCF0;
+  border-radius: 6px;
+  min-height: 24px;
 }
 
-QDateEdit:hover,focus {
-    background-color: #DAD7D0
+QDateEdit:hover,
+QDateEdit:focus {
+    background-color: #F4F9FF;
+    border-color: #66A9DE;
 }
 
 QDateEdit:disabled {
-    background-color: #A6ACAF
+    background-color: #EEF1F4;
+    color: #9AA7B4;
 }
 
 QDateEdit::down-button {
@@ -221,11 +417,11 @@ QDateEdit::drop-down:pressed {
     image: url(":/icon/images/arrow_drop_down_pressed.png")
 }
 
-QDateEdit:up-button {
+QDateEdit::up-button {
     image: url(":/icon/images/arrow_drop_up.png")
 }
 
-QDateEdit:up-button:pressed {
+QDateEdit::up-button:pressed {
     image: url(":/icon/images/arrow_drop_up_pressed.png")
 }
 
@@ -356,11 +552,11 @@ QSpinBox::up-button {
     border-bottom-width: 0;
 }
 
-QSpinBox:down-arrow {
+QSpinBox::down-arrow {
     image: url(":/icon/images/arrow_drop_down@14px.png");
 }
 
-QSpinBox:down-arrow:pressed {
+QSpinBox::down-arrow:pressed {
     image: url(":/icon/images/arrow_drop_down_pressed.png");
 }
 
@@ -373,16 +569,17 @@ QSpinBox::down-button {
     border-top-width: 0;
 }
 
-QSpinBox:up-arrow {
+QSpinBox::up-arrow {
     image: url(":/icon/images/arrow_drop_up@14px.png");
 }
 
-QSpinBox:up-arrow:pressed {
+QSpinBox::up-arrow:pressed {
     image: url(":/icon/images/arrow_drop_up_pressed.png");
 }
 
-QSpinBox:enabled:hover,focus {
-    border-color: #3498DB
+QSpinBox:hover,
+QSpinBox:focus {
+    border-color: #2F80C8;
 }
 
 QScrollBar:horizontal {
@@ -414,16 +611,16 @@ QScrollBar::sub-line:horizontal {
     subcontrol-origin: margin;
 }
 QScrollBar::left-arrow:horizontal {
-    image: url(":icon/images/arrow_left_small.png")
+    image: url(":/icon/images/arrow_left_small.png")
 }
 QScrollBar::left-arrow:horizontal:hover {
-    image: url(":icon/images/arrow_left_small_hover.png")
+    image: url(":/icon/images/arrow_left_small_hover.png")
 }
 QScrollBar::right-arrow:horizontal {
-    image: url(":icon/images/arrow_right_small.png")
+    image: url(":/icon/images/arrow_right_small.png")
 }
 QScrollBar::right-arrow:horizontal:hover {
-    image: url(":icon/images/arrow_right_small_hover.png")
+    image: url(":/icon/images/arrow_right_small_hover.png")
 }
 QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {
      background: none;
@@ -458,16 +655,16 @@ QScrollBar::sub-line:vertical {
      subcontrol-origin: margin;
 }
 QScrollBar::down-arrow:vertical {
-    image: url(":icon/images/arrow_down_small.png")
+    image: url(":/icon/images/arrow_down_small.png")
 }
 QScrollBar::down-arrow:vertical:hover {
-    image: url(":icon/images/arrow_down_small_hover.png")
+    image: url(":/icon/images/arrow_down_small_hover.png")
 }
 QScrollBar::up-arrow:vertical {
-    image: url(":icon/images/arrow_up_small.png")
+    image: url(":/icon/images/arrow_up_small.png")
 }
 QScrollBar::up-arrow:vertical:hover {
-    image: url(":icon/images/arrow_up_small_hover.png")
+    image: url(":/icon/images/arrow_up_small_hover.png")
 }
 QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {
      background: none;
@@ -495,11 +692,11 @@ QDateTimeEdit::up-button {
     border-bottom-width: 0;
 }
 
-QDateTimeEdit:down-arrow {
+QDateTimeEdit::down-arrow {
     image: url(":/icon/images/arrow_drop_down@14px.png");
 }
 
-QDateTimeEdit:down-arrow:pressed {
+QDateTimeEdit::down-arrow:pressed {
     image: url(":/icon/images/arrow_drop_down_pressed.png");
 }
 
@@ -512,16 +709,17 @@ QDateTimeEdit::down-button {
     border-top-width: 0;
 }
 
-QDateTimeEdit:up-arrow {
+QDateTimeEdit::up-arrow {
     image: url(":/icon/images/arrow_drop_up@14px.png");
 }
 
-QDateTimeEdit:up-arrow:pressed {
+QDateTimeEdit::up-arrow:pressed {
     image: url(":/icon/images/arrow_drop_up_pressed.png");
 }
 
-QDateTimeEdit:enabled:hover,focus {
-    border-color: #3498DB
+QDateTimeEdit:hover,
+QDateTimeEdit:focus {
+    border-color: #2F80C8;
 }
 
 /* QCalendarWidget */
@@ -547,5 +745,171 @@ QCalendarWidget QToolButton#qt_calendar_monthbutton::menu-indicator {
     subcontrol-position: center right;
     right: 4px;
     width: 12px;
+}
+
+/* ---------- 反馈与校验 ---------- */
+
+/* 图标按钮不能被全局 min-width: 4em 撑大。 */
+QPushButton#iconButton {
+    min-width: 0;
+    min-height: 0;
+    padding: 0;
+}
+
+QLabel#formError,
+QLabel#fieldError {
+    color: #B91C1C;
+    font-size: 12px;
+}
+
+QLineEdit[error="true"],
+QDateEdit[error="true"],
+QComboBox[error="true"] {
+    border-color: #B91C1C;
+    background-color: #FEF2F2;
+}
+
+QLineEdit[error="true"]:focus,
+QDateEdit[error="true"]:focus {
+    border-color: #991B1B;
+}
+
+/* ---------- 查询条：分组、快捷日期、显示选项 ---------- */
+
+QLabel#queryGroupLabel {
+    color: #5B6B7C;
+    font-size: 12px;
+    padding: 0 2px;
+}
+
+QFrame#querySeparator {
+    color: #D7E1EA;
+    margin: 2px 2px;
+}
+
+QPushButton#chipButton {
+    min-width: 0;
+    min-height: 22px;
+    padding: 2px 9px;
+    border-radius: 11px;
+    background: #FFFFFF;
+    border: 1px solid #C7DCF0;
+    color: #16568C;
+}
+
+QPushButton#chipButton:hover {
+    background: #EAF3FC;
+}
+
+QPushButton#chipButton:checked {
+    background: #D7EAFB;
+    border-color: #8EBDE4;
+    color: #123B6D;
+    font-weight: 600;
+}
+
+QPushButton#displayToggle {
+    min-width: 0;
+    padding: 4px 12px;
+    background: #FFFFFF;
+    border: 1px solid #C7DCF0;
+    color: #16568C;
+}
+
+QPushButton#displayToggle:checked {
+    background: #1F6FB2;
+    border-color: #1A5E99;
+    color: #FFFFFF;
+    font-weight: 600;
+}
+
+QPushButton#displayToggle:checked:hover {
+    background: #1A5E99;
+}
+
+/* ---------- 表格空状态 / 轻提示 ---------- */
+
+QLabel#tableEmptyState {
+    color: #6B7280;
+    background: transparent;
+    font-size: 13px;
+    padding: 24px;
+}
+
+QLabel#tableEmptyState[error="true"] {
+    color: #B91C1C;
+    background: #FEF2F2;
+    border: 1px solid #FECACA;
+    border-radius: 6px;
+    margin: 24px;
+}
+
+/* 主区域常驻抢票状态：抢票中/等待起售，颜色与文案双重表达。 */
+QLabel#grabBanner {
+    background: #1F6FB2;
+    color: #FFFFFF;
+    border-radius: 6px;
+    padding: 6px 12px;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+QLabel#checklistValue[error="true"] {
+    color: #B91C1C;
+    background: #FEF2F2;
+    border-radius: 4px;
+    padding: 2px 4px;
+}
+
+QComboBox#refreshInterval {
+    min-width: 78px;
+    padding: 4px 8px;
+}
+
+QLabel#toast {
+    background: #1F2937;
+    color: #FFFFFF;
+    border-radius: 8px;
+    padding: 8px 16px;
+    font-size: 13px;
+}
+
+QLabel#toast[error="true"] {
+    background: #B91C1C;
+}
+
+QLabel#settingsHint {
+    color: #5B6B7C;
+    padding: 4px 2px 8px 2px;
+}
+
+QScrollArea {
+    border: none;
+    background: transparent;
+}
+
+QTabWidget::pane {
+    border: 1px solid #DCE6EF;
+    border-radius: 6px;
+    background: #FFFFFF;
+}
+
+QTabBar::tab {
+    background: #EDF3F9;
+    color: #274B6D;
+    border: 1px solid #DCE6EF;
+    border-bottom: none;
+    padding: 8px 16px;
+    min-width: 84px;
+}
+
+QTabBar::tab:selected {
+    background: #FFFFFF;
+    color: #123B6D;
+    font-weight: 600;
+}
+
+QTabBar::tab:hover:!selected {
+    background: #E2EDF7;
 }
 

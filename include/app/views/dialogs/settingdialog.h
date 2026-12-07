@@ -7,6 +7,8 @@
 #include "core/config/config_service.h"
 
 class ConfigData;
+class QTabWidget;
+class QCloseEvent;
 
 namespace app {
 class NotificationService;
@@ -51,6 +53,10 @@ signals:
     // 时间服务器变更后请求主窗口重新对时（应用级动作，不归设置页做）。
     void timeSyncRequested();
 
+protected:
+    // 记住窗口尺寸与上次打开的页签；设置本身是即时保存的。
+    void closeEvent(QCloseEvent *event) override;
+
 private:
     // 配置写入仍只有 ConfigService 一个入口；六个分区共用这一个实例，
     // 避免在几十个槽里反复构造 QSettings（同一个键被不同实例读写时容易读到旧值）。
@@ -66,6 +72,7 @@ private:
     app::NotifySettingsPage *m_notifyPage = nullptr;
     app::WxNotifySettingsPage *m_wxNotifyPage = nullptr;
     app::PaySettingsPage *m_payPage = nullptr;
+    QTabWidget *m_tabWidget = nullptr;
 };
 
 #endif // SETTINGDIALOG_H

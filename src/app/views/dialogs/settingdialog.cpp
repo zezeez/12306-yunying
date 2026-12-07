@@ -8,6 +8,12 @@
 #include "app/views/dialogs/settings/settingspage.h"
 #include "app/views/dialogs/settings/wxnotifysettingspage.h"
 
+#include <QDialogButtonBox>
+#include <QCloseEvent>
+#include <QFrame>
+#include <QLabel>
+#include <QScrollArea>
+#include <QSettings>
 #include <QTabWidget>
 #include <QVBoxLayout>
 
@@ -28,8 +34,11 @@ void SettingDialog::setUp()
     // 配置的持久化：初始化只读磁盘，不能反过来把旧值再写一遍。
     core::ConfigService::ConfigWriteGuard writeGuard;
 
-    QTabWidget *tabWidget = new QTabWidget;
-    QVBoxLayout *vLayout = new QVBoxLayout;
+    m_tabWidget = new QTabWidget;
+    m_tabWidget->setObjectName(QStringLiteral("settingsTabs"));
+    // 左侧竖向分类 + 右侧内容：比六个横向页签更像“设置中心”。
+    m_tabWidget->setTabPosition(QTabWidget::West);
+    m_tabWidget->setDocumentMode(true);
 
     // 六个分区共用 m_settings 这一个配置入口与 m_config 这同一份模型。
     m_generalPage = new app::GeneralSettingsPage(m_settings, m_config, m_notifications, this);
@@ -44,15 +53,64 @@ void SettingDialog::setUp()
     connect(m_generalPage, &app::GeneralSettingsPage::timeSyncRequested,
             this, &SettingDialog::timeSyncRequested);
 
-    m_generalPage->build(tabWidget);
-    m_grabPage->build(tabWidget);
-    m_candidatePage->build(tabWidget);
-    m_payPage->build(tabWidget);
-    m_notifyPage->build(tabWidget);
-    m_wxNotifyPage->build(tabWidget);
+    m_generalPage->build(m_tabWidget);
+    m_grabPage->build(m_tabWidget);
+    m_candidatePage->build(m_tabWidget);
+    m_payPage->build(m_tabWidget);
+    m_notifyPage->build(m_tabWidget);
+    m_wxNotifyPage->build(m_tabWidget);
 
-    vLayout->addWidget(tabWidget);
-    setLayout(vLayout);
+    // 每个分区都可能比窗口高：统一套一层滚动区，小屏和系统大字体下也能用。
+    const int pageCount = m_tabWidget->count();
+    for (int index = 0; index < pageCount; ++index) {
+        QWidget *page = m_tabWidget->widget(index);
+        const QString title = m_tabWidget->tabText(index);
+        m_tabWidget->removeTab(index);
+        QScrollArea *scroll = new QScrollArea;
+        scroll->setWidgetResizable(true);
+        scroll->setFrameShape(QFrame::NoFrame);
+        scroll->setWidget(page);
+        m_tabWidget->insertTab(index, scroll, title);
+    }
+
+    QVBoxLayout *vLayout = new QVBoxLayout(this);
+    QLabel *hint = new QLabel(tr("设置会即时保存；修改后关闭本窗口即可。"), this);
+    hint->setObjectName(QStringLiteral("settingsHint"));
+    vLayout->addWidget(hint);
+    vLayout->addWidget(m_tabWidget, 1);
+
+    QDialogButtonBox *buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
+    connect(buttons, &QDialogButtonBox::rejected, this, &SettingDialog::close);
+    vLayout->addWidget(buttons);
+
+    setWindowTitle(tr("设置"));
+    setMinimumSize(720, 520);
+
+    QSettings settings;
+    settings.beginGroup(QStringLiteral("SettingsDialog"));
+    const QByteArray geometry = settings.value(QStringLiteral("geometry")).toByteArray();
+    if (!geometry.isEmpty()) {
+        restoreGeometry(geometry);
+    } else {
+        resize(880, 620);
+    }
+    const int lastIndex = settings.value(QStringLiteral("tabIndex"), 0).toInt();
+    if (lastIndex >= 0 && lastIndex < m_tabWidget->count()) {
+        m_tabWidget->setCurrentIndex(lastIndex);
+    }
+    settings.endGroup();
+}
+
+void SettingDialog::closeEvent(QCloseEvent *event)
+{
+    QSettings settings;
+    settings.beginGroup(QStringLiteral("SettingsDialog"));
+    settings.setValue(QStringLiteral("geometry"), saveGeometry());
+    if (m_tabWidget != nullptr) {
+        settings.setValue(QStringLiteral("tabIndex"), m_tabWidget->currentIndex());
+    }
+    settings.endGroup();
+    QDialog::closeEvent(event);
 }
 
 // 设置页只展示通知服务的状态，投递本身不挂在对话框生命周期上。

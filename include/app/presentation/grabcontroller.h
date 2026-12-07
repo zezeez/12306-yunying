@@ -82,6 +82,8 @@ signals:
     void switchPriceDisplayRequested();
     // 启动前的登录探测失败：抢票没有开始，需要用户先登录。
     void loginRequired();
+    // 启动前校验未通过：field 是 from/to/passenger/train/seat，界面据此聚焦并高亮。
+    void validationFailed(const QString &field, const QString &message);
     void progressMaximumChanged(int maximum);
     void progressResetRequested();
     void progressStepRequested(int step);

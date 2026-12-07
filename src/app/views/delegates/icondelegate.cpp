@@ -4,7 +4,9 @@
 #include "core/session/sessiondata.h"
 #include "core/domain/literals.h"
 
+#include <QFontMetrics>
 #include <QPainter>
+#include <QPalette>
 
 IconDelegate::IconDelegate(QObject *parent)
     : QStyledItemDelegate(parent)
@@ -30,11 +32,12 @@ void IconDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, 
     bool isDong = false;
     bool isStart = false, isEnd = false;
     bool handled = false;
-    bool trunc = false;
     int type = 0;
-    int width, textWidth;
+    int width;
     int spendDays;
     QString text;
+    QString elided;
+    QColor textColor;
     QRect rect;
     QPen pen(QColor(Qt::black), 1, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
 
@@ -57,23 +60,19 @@ void IconDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, 
         } else {
             painter->drawPixmap(rect, pass);
         }
-        pen.setColor(index.data(Qt::ForegroundRole).value<QBrush>().color());
+        textColor = index.data(Qt::ForegroundRole).value<QBrush>().color();
+        if (option.state & QStyle::State_Selected) {
+            textColor = option.palette.color(QPalette::HighlightedText);
+        }
+        pen.setColor(textColor);
         painter->setPen(pen);
         painter->setFont(index.data(Qt::FontRole).value<QFont>());
-        width = option.rect.width() - 16;
-        textWidth = static_cast<int>(text.size() << 4);
-        while (!text.isEmpty() && width < textWidth) {
-            text.truncate(text.size() - 1);
-            textWidth -= 16;
-            trunc = true;
-        }
-        if (trunc) {
-            text += _("..");
-        }
-        rect = painter->boundingRect(rect.right() + 1, rect.y(),
-                                     width,
-                                     option.rect.height(), Qt::AlignCenter, text);
-        painter->drawText(rect, text);
+        width = option.rect.width() - 18;
+        elided = QFontMetrics(painter->font())
+                                   .elidedText(text, Qt::ElideRight, qMax(0, width));
+        rect = QRect(option.rect.x() + 18, option.rect.y(),
+                     qMax(0, width), option.rect.height());
+        painter->drawText(rect, Qt::AlignCenter, elided);
         painter->restore();
         break;
     case ETOSTATIONCOL:
@@ -90,24 +89,19 @@ void IconDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, 
         } else {
             painter->drawPixmap(rect, pass);
         }
-        pen.setColor(index.data(Qt::ForegroundRole).value<QBrush>().color());
+        textColor = index.data(Qt::ForegroundRole).value<QBrush>().color();
+        if (option.state & QStyle::State_Selected) {
+            textColor = option.palette.color(QPalette::HighlightedText);
+        }
+        pen.setColor(textColor);
         painter->setPen(pen);
         painter->setFont(index.data(Qt::FontRole).value<QFont>());
-        width = option.rect.width() - 16;
-        textWidth = static_cast<int>(text.size() << 4);
-        while (!text.isEmpty() && width < textWidth) {
-            text.truncate(text.size() - 1);
-            textWidth -= 16;
-            trunc = true;
-        }
-        if (trunc) {
-            text += _("..");
-        }
-        rect = painter->boundingRect(rect.right() + 1, rect.y(),
-                                     width,
-                                     option.rect.height(), Qt::AlignCenter, text);
-
-        painter->drawText(rect, text);
+        width = option.rect.width() - 18;
+        elided = QFontMetrics(painter->font())
+                                   .elidedText(text, Qt::ElideRight, qMax(0, width));
+        rect = QRect(option.rect.x() + 18, option.rect.y(),
+                     qMax(0, width), option.rect.height());
+        painter->drawText(rect, Qt::AlignCenter, elided);
         painter->restore();
         break;
     case EARRIVETIMECOL:
@@ -115,10 +109,10 @@ void IconDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, 
         painter->save();
         painter->setRenderHint(QPainter::Antialiasing);
         painter->setRenderHints(QPainter::SmoothPixmapTransform);
-        /*if (pen.color() != Qt::white) {
-            pen.setColor(QColor(205, 104, 137));
-        }*/
         pen.setColor(index.data(Qt::ForegroundRole).value<QBrush>().color());
+        if (option.state & QStyle::State_Selected) {
+            pen.setColor(option.palette.color(QPalette::HighlightedText));
+        }
         painter->setPen(pen);
         painter->setFont(index.data(Qt::FontRole).value<QFont>());
         rect = painter->boundingRect(option.rect.x(), option.rect.y(),
