@@ -183,7 +183,9 @@ void LoginDialog::setUp()
     connect(tabWidget, &QTabWidget::currentChanged, this, &LoginDialog::tabIndexChanged);
     connect(qrCodeLabel, &ClickLabel::clicked, this, &LoginDialog::qrCodeLabelClicked);
 
-    qrCodeRefreshTimer = nullptr;
+    // 轮询节奏归 LoginClient/登录状态机：这里只记"界面上是否已有二维码"，
+    // 不持有定时器、不决定间隔、不在回包里停表。
+    m_qrCodeReady = false;
     //show();
 
     setWindowTitle(tr("云映 ") + tr(THISVERSION));
@@ -192,19 +194,18 @@ void LoginDialog::setUp()
 void LoginDialog::tabIndexChanged(int index)
 {
     if (index == 1) {
-        // 切回扫码页签：有 timer 就恢复轮询；首次进入尚未取码时才发起取码。
-        if (qrCodeRefreshTimer) {
-            qrCodeRefreshTimer->start();
+        // 用户回到扫码页：已有二维码就请求状态机恢复轮询（是否排期由它决定），
+        // 还没有则发起一次取码。视图不碰定时器。
+        if (m_qrCodeReady) {
+            m_executor->post([login = m_login]() { login->resumeQrPolling(); });
         } else {
             m_executor->post([login = m_login]() { login->createQrCode(); });
         }
         return;
     }
 
-    // 切到密码页签：停掉轮询，避免后台继续发 checkqr。
-    if (qrCodeRefreshTimer) {
-        qrCodeRefreshTimer->stop();
-    }
+    // 离开扫码页：投递"暂停"意图，状态机决定停表与在途回包作废。
+    m_executor->post([login = m_login]() { login->pauseQrPolling(); });
 }
 
 void LoginDialog::qrCodeLabelClicked()
@@ -215,9 +216,6 @@ void LoginDialog::qrCodeLabelClicked()
 void LoginDialog::selectQrCodeTab()
 {
     tabWidget->setCurrentIndex(1);
-    if (qrCodeRefreshTimer) {
-        qrCodeRefreshTimer->start();
-    }
 }
 
 void LoginDialog::hideQrCodeTab()
@@ -225,11 +223,9 @@ void LoginDialog::hideQrCodeTab()
     if (tabWidget->count() == 2) {
         tabWidget->setCurrentIndex(0);
         tabWidget->removeTab(1);
-        if (qrCodeRefreshTimer) {
-            qrCodeRefreshTimer->stop();
-            delete qrCodeRefreshTimer;
-            qrCodeRefreshTimer = nullptr;
-        }
+        m_qrCodeReady = false;
+        // 扫码入口被服务端关掉：通知状态机取消轮询，不再有界面可呈现。
+        m_executor->post([login = m_login]() { login->pauseQrPolling(); });
     }
 }
 
@@ -244,9 +240,6 @@ void LoginDialog::showQrCodeTab()
 void LoginDialog::selectPasswordTab()
 {
     tabWidget->setCurrentIndex(0);
-    if (qrCodeRefreshTimer) {
-        qrCodeRefreshTimer->stop();
-    }
 }
 
 void LoginDialog::smsRefreshLimit()
@@ -415,12 +408,6 @@ void LoginDialog::reset()
     }
 }
 
-void LoginDialog::qrCodeRefreshTimeout()
-{
-    const QString uuid = qrCodeUuid;
-    m_executor->post([login = m_login, uuid]() { login->checkQrCode(uuid); });
-}
-
 void LoginDialog::showLoadingQrCode()
 {
     // 扫码页签可能已经被移除（服务端不支持扫码登录）：没有页签就没有动画可停。
@@ -509,14 +496,9 @@ void LoginDialog::showLoadedQrCode(const core::QrCodePayload &payload)
     pixMap.loadFromData(payload.image);
     label->setPixmap(pixMap);
     tipsLabel->setText(tr("打开12306手机APP扫描二维码"));
-    qrCodeUuid = payload.uuid;
-    if (!qrCodeRefreshTimer) {
-        qrCodeRefreshTimer = new QTimer(this);
-        connect(qrCodeRefreshTimer, &QTimer::timeout, this, &LoginDialog::qrCodeRefreshTimeout);
-        qrCodeRefreshTimer->setInterval(1000);
-    }
-
-    qrCodeRefreshTimer->start();
+    m_qrCodeReady = true;
+    // 轮询由网络层的状态机在"取码成功"边上自行排期；界面只消费这张图。
+    Q_UNUSED(payload.uuid);
 }
 
 void LoginDialog::updateQrCodeStatus(int status)
@@ -537,26 +519,26 @@ void LoginDialog::updateQrCodeStatus(int status)
         tipsLabel->setText(tr("已扫码，请在12306 APP上点击确认"));
         break;
     case 2:
-        // 手机端已授权的事实由 checkqr 回包直接推进登录状态机，界面只停轮询。
-        qrCodeRefreshTimer->stop();
+        // 手机端已授权：停止呈现二维码。停表与推进流程是状态机的事。
+        m_qrCodeReady = false;
         break;
     case 3:
         pixMap.load(QStringLiteral(":/icon/images/qrcode_invalid.png"));
         qrCodeLabel->setPixmap(pixMap);
         tipsLabel->setText(tr("二维码已失效，点击刷新"));
-        qrCodeRefreshTimer->stop();
+        m_qrCodeReady = false;
         break;
     case 5:
         pixMap.load(QStringLiteral(":/icon/images/qrcode_invalid.png"));
         qrCodeLabel->setPixmap(pixMap);
         tipsLabel->setText(tr("系统错误，点击刷新"));
-        qrCodeRefreshTimer->stop();
+        m_qrCodeReady = false;
         break;
     default:
         pixMap.load(QStringLiteral(":/icon/images/qrcode_invalid.png"));
         qrCodeLabel->setPixmap(pixMap);
         tipsLabel->setText(tr("二维码已失效，点击刷新"));
-        qrCodeRefreshTimer->stop();
+        m_qrCodeReady = false;
         break;
     }
 }

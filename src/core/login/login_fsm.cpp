@@ -116,8 +116,9 @@ LoginVerdict judgeQrCheckReply(bool replyOk, int qrStatus)
     // 没有独立的 status 字段：0 待扫码、1 已扫码未确认、2 已确认、3/5 失效。
     // 调用方传进来的就是 result_code 转出的状态；这里不能要求它为 0，
     // 否则"已扫码=1/已确认=2"会被当成非业务成功码忽略，扫码彻底失效。
+    // 瞬时网络错误不是终态：交回状态机按退避再排一次，节奏不依赖 UI 定时器。
     if (!replyOk) {
-        return LoginVerdict::Ignore;
+        return LoginVerdict::PollAgain;
     }
     switch (qrStatus) {
     case 2:
@@ -126,8 +127,17 @@ LoginVerdict judgeQrCheckReply(bool replyOk, int qrStatus)
     case 5:
         return LoginVerdict::QrExpired;
     default:
-        return LoginVerdict::Ignore;
+        // 0 待扫 / 1 已扫未授权：继续轮询，不在这里决定间隔。
+        return LoginVerdict::PollAgain;
     }
+}
+
+int qrPollDelayMs(int backoff)
+{
+    const int step = backoff < 0 ? 0 : backoff;
+    // 1s 起步，每多一次无变化加 1s，5s 封顶；状态一变调用方清零回到 1s。
+    const int seconds = step < 4 ? step + 1 : 5;
+    return seconds * 1000;
 }
 
 LoginVerdict judgeLogoutReply(bool replyOk)
@@ -139,6 +149,7 @@ LoginFlowEvent eventOf(LoginVerdict verdict)
 {
     switch (verdict) {
     case LoginVerdict::Proceed:     return LoginFlowEvent::Succeeded;
+    case LoginVerdict::PollAgain:   return LoginFlowEvent::ScheduleQrPoll;
     case LoginVerdict::NeedUam:     return LoginFlowEvent::NeedUam;
     case LoginVerdict::NeedSms:     return LoginFlowEvent::NeedSms;
     case LoginVerdict::NoSession:   return LoginFlowEvent::NoSession;
@@ -164,6 +175,8 @@ const char *loginFlowEventName(LoginFlowEvent event)
     case LoginFlowEvent::RefreshQr:      return "RefreshQr";
     case LoginFlowEvent::RetryQr:        return "RetryQr";
     case LoginFlowEvent::ScheduleQrRetry:return "ScheduleQrRetry";
+    case LoginFlowEvent::ScheduleQrPoll: return "ScheduleQrPoll";
+    case LoginFlowEvent::CancelQrPoll:   return "CancelQrPoll";
     case LoginFlowEvent::PollQr:         return "PollQr";
     case LoginFlowEvent::Succeeded:      return "Succeeded";
     case LoginFlowEvent::UamPrechecked:  return "UamPrechecked";
@@ -286,6 +299,10 @@ LoginFlow::LoginFlow()
     addTransition(LoginFetchingQr, LoginFlowEvent::Succeeded, LoginPollingQr);
     addTransition(LoginFetchingQr, LoginFlowEvent::ScheduleQrRetry, LoginFetchingQr);
     addTransition(LoginFetchingQr, LoginFlowEvent::RetryQr, LoginFetchingQr);
+    // 轮询节奏归状态机：排期、取消、到点探测都是扫码态的自环。
+    // 离开扫码态的边（成功/失效/刷新）由 net 层动作停表并作废在途回包。
+    addTransition(LoginPollingQr, LoginFlowEvent::ScheduleQrPoll, LoginPollingQr);
+    addTransition(LoginPollingQr, LoginFlowEvent::CancelQrPoll, LoginPollingQr);
     addTransition(LoginPollingQr, LoginFlowEvent::PollQr, LoginPollingQr);
     addTransition(LoginPollingQr, LoginFlowEvent::QrConfirmed, LoginEstablishingSession);
     addTransition(LoginPollingQr, LoginFlowEvent::QrExpired, LoginIdle);

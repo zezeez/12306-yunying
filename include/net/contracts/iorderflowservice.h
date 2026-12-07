@@ -4,6 +4,7 @@
 #include "core/domain/candidate_info.h"
 #include "core/domain/submit_draft.h"
 #include "core/domain/train_identify_key.h"
+#include "core/notify/ticketed_notice.h"
 #include "core/orderflow/orderflow.h"
 
 #include <QChar>
@@ -49,17 +50,19 @@ public:
 
 signals:
     // 事实事件：只声明“发生了什么”，界面动作由 AppController 翻译。
-    void orderSucceeded(const QString &message);
-    void candidateFinished(bool succeeded, const QString &message, bool onlyCandidate);
+    // 文案以前塞在 message 里由 net 拼中文，现在统一由 ticketedNoticeReady 的
+    // 值对象承载，模板与本地化归 app 层。
+    void orderSucceeded();
+    void candidateFinished(bool succeeded, bool onlyCandidate);
     // 终态事实：订单或候补任一条流程进入失败/取消终态时统一发一次。
     //
     // 失败原因由状态机的终态钩子带出来（会话失效 / 瞬时 / 业务拒绝 /
     // 协议错误 / 致命），界面据此决定停不停抓票，不再靠解析失败文案，
     // 也不再等一个可能永远不来的失败信号——候补侧以前根本没有这个信号。
     void flowTerminated(const core::orderflow::FlowTermination &termination);
-    // 通知正文已就绪，投递渠道由 app 层 NotificationService 决定。
-    void mailReady(const QString &content);
-    void wxNotifyReady(const QString &content);
+    // 出票事实已就绪：net 不生成中文提示、不拼邮件 HTML；
+    // 由 app 层 NotificationService 决定文案、模板、渠道与本地化。
+    void ticketedNoticeReady(const core::notify::TicketedNotice &notice);
 };
 
 #endif // NET_ORDERFLOW_IORDERFLOWSERVICE_H

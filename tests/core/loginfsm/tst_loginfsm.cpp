@@ -22,6 +22,8 @@ private slots:
     void beginQrPreemptsBackgroundChecks();
     void qrFlowReachesSuccess();
     void qrRetryAndExpiryStayInQrBranch();
+    void qrPollScheduleAndCancelStayInQrBranch();
+    void qrPollBackoffIncreasesAndCaps();
     void logoutEndsAnyState();
     void failureTerminalRunsOnce();
     void actionFailureGoesToFailed();
@@ -188,10 +190,12 @@ void LoginFlowTest::qrFlowReachesSuccess()
     QCOMPARE(flow.dispatch(LoginFlowEvent::Succeeded, context), DispatchResult::Accepted);
     QCOMPARE(flow.state(), LoginPollingQr);
 
-    // UI 每秒轮询一次：只落在自环上，不会推进状态。
-    QCOMPARE(flow.dispatch(LoginFlowEvent::PollQr, context), DispatchResult::Accepted);
+    // 排期/取消/到点探测都是扫码态自环：节奏由状态机拥有，视图不参与。
+    QCOMPARE(flow.dispatch(LoginFlowEvent::ScheduleQrPoll, context), DispatchResult::Accepted);
     QCOMPARE(flow.state(), LoginPollingQr);
     QCOMPARE(flow.dispatch(LoginFlowEvent::PollQr, context), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), LoginPollingQr);
+    QCOMPARE(flow.dispatch(LoginFlowEvent::CancelQrPoll, context), DispatchResult::Accepted);
     QCOMPARE(flow.state(), LoginPollingQr);
 
     QCOMPARE(flow.dispatch(LoginFlowEvent::QrConfirmed, context), DispatchResult::Accepted);
@@ -228,6 +232,52 @@ void LoginFlowTest::qrRetryAndExpiryStayInQrBranch()
     QCOMPARE(flow.dispatch(LoginFlowEvent::RefreshQr, context), DispatchResult::Accepted);
     QCOMPARE(flow.state(), LoginFetchingQr);
     QCOMPARE(context.qrRetry, 0);
+}
+
+void LoginFlowTest::qrPollScheduleAndCancelStayInQrBranch()
+{
+    LoginFlow flow;
+    LoginContext context;
+    STEP(flow, LoginFlowEvent::BeginQr, context);
+    STEP(flow, LoginFlowEvent::Succeeded, context);
+    QCOMPARE(flow.state(), LoginPollingQr);
+    QVERIFY(flow.canScheduleQrPoll());
+    QVERIFY(flow.canCancelQrPoll());
+
+    // 扫码中反复排期/取消不会开新轮次，也不会推进到别的步骤。
+    for (int i = 0; i < 3; ++i) {
+        QCOMPARE(flow.dispatch(LoginFlowEvent::CancelQrPoll, context), DispatchResult::Accepted);
+        QCOMPARE(flow.state(), LoginPollingQr);
+        QCOMPARE(flow.dispatch(LoginFlowEvent::ScheduleQrPoll, context), DispatchResult::Accepted);
+        QCOMPARE(flow.state(), LoginPollingQr);
+    }
+
+    // 非扫码态的暂停/恢复意图被拒绝：视图不能越过状态机改节奏。
+    QCOMPARE(flow.dispatch(LoginFlowEvent::QrExpired, context), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), LoginIdle);
+    QVERIFY(!flow.canScheduleQrPoll());
+    QVERIFY(!flow.canCancelQrPoll());
+    QCOMPARE(flow.dispatch(LoginFlowEvent::ScheduleQrPoll, context), DispatchResult::Rejected);
+    QCOMPARE(flow.dispatch(LoginFlowEvent::CancelQrPoll, context), DispatchResult::Rejected);
+}
+
+void LoginFlowTest::qrPollBackoffIncreasesAndCaps()
+{
+    QCOMPARE(qrPollDelayMs(0), 1000);
+    QCOMPARE(qrPollDelayMs(1), 2000);
+    QCOMPARE(qrPollDelayMs(2), 3000);
+    QCOMPARE(qrPollDelayMs(3), 4000);
+    QCOMPARE(qrPollDelayMs(4), 5000);
+    QCOMPARE(qrPollDelayMs(9), 5000);
+    QCOMPARE(qrPollDelayMs(-1), 1000);
+
+    // checkqr 的 0/1 与网络抖动都转成 PollAgain，由状态机排下一次；
+    // 2/3/5 是终局事实，不再排期。
+    QCOMPARE(eventOf(judgeQrCheckReply(true, 0)), LoginFlowEvent::ScheduleQrPoll);
+    QCOMPARE(eventOf(judgeQrCheckReply(true, 1)), LoginFlowEvent::ScheduleQrPoll);
+    QCOMPARE(eventOf(judgeQrCheckReply(false, 0)), LoginFlowEvent::ScheduleQrPoll);
+    QCOMPARE(eventOf(judgeQrCheckReply(true, 2)), LoginFlowEvent::QrConfirmed);
+    QCOMPARE(eventOf(judgeQrCheckReply(true, 3)), LoginFlowEvent::QrExpired);
 }
 
 void LoginFlowTest::logoutEndsAnyState()
@@ -363,9 +413,9 @@ void LoginFlowTest::verdictsFollowBrowserCapture()
     QCOMPARE(judgeQrCheckReply(true, 2), LoginVerdict::QrConfirmed);
     QCOMPARE(judgeQrCheckReply(true, 3), LoginVerdict::QrExpired);
     QCOMPARE(judgeQrCheckReply(true, 5), LoginVerdict::QrExpired);
-    QCOMPARE(judgeQrCheckReply(true, 1), LoginVerdict::Ignore);
-    QCOMPARE(judgeQrCheckReply(true, 0), LoginVerdict::Ignore);
-    QCOMPARE(judgeQrCheckReply(false, 2), LoginVerdict::Ignore);
+    QCOMPARE(judgeQrCheckReply(true, 1), LoginVerdict::PollAgain);
+    QCOMPARE(judgeQrCheckReply(true, 0), LoginVerdict::PollAgain);
+    QCOMPARE(judgeQrCheckReply(false, 2), LoginVerdict::PollAgain);
     QCOMPARE(judgeLogoutReply(true), LoginVerdict::Proceed);
     QCOMPARE(judgeLogoutReply(false), LoginVerdict::Failed);
 
@@ -413,6 +463,7 @@ void LoginFlowTest::diagnosticNamesCoverAllStatesAndEvents()
         LoginFlowEvent::None, LoginFlowEvent::BeginConf, LoginFlowEvent::BeginPassword,
         LoginFlowEvent::BeginSms, LoginFlowEvent::SmsRequested, LoginFlowEvent::BeginQr,
         LoginFlowEvent::RefreshQr, LoginFlowEvent::RetryQr, LoginFlowEvent::ScheduleQrRetry,
+        LoginFlowEvent::ScheduleQrPoll, LoginFlowEvent::CancelQrPoll,
         LoginFlowEvent::PollQr, LoginFlowEvent::Succeeded, LoginFlowEvent::UamPrechecked,
         LoginFlowEvent::NeedUam, LoginFlowEvent::NeedSms, LoginFlowEvent::QrConfirmed,
         LoginFlowEvent::QrExpired, LoginFlowEvent::NoSession, LoginFlowEvent::SessionLost,

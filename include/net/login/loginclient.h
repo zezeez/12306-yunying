@@ -5,6 +5,7 @@
 #include <QPair>
 #include <QString>
 #include <QTimer>
+#include <cstdint>
 
 #include "core/login/login_fsm.h"
 #include "core/protocol/request_params.h"
@@ -34,7 +35,8 @@ public:
     void onLogin() override;
     void onSmsVerificationLogin(const QString &verification_code) override;
     void createQrCode() override;
-    void checkQrCode(const QString &uuid) override;
+    void pauseQrPolling() override;
+    void resumeQrPolling() override;
     void sendSmsRequest(const QString &idCardNumTail) override;
     void logout() override;
     void reportSessionLost() override;
@@ -50,6 +52,9 @@ private:
     void setupFlow();
     void attach(LoginFlowState from, LoginFlowEvent event, LoginFlowState to,
                 const LoginAction &action);
+    // 轮询节奏归状态机：这两个动作只在扫码态的动作里调用。
+    void scheduleQrPoll(LoginContext &context);
+    void cancelQrPoll(LoginContext &context);
     void advance(LoginFlowEvent event);
     void fail(core::FailureCategory category, const QString &detail);
     void beginRound(LoginContext &context);
@@ -94,6 +99,11 @@ private:
     net::QueryProtocolState &m_state;
     // 保活定时器：登录成功后每 5 分钟探测一次登录态。
     QTimer m_keepLoginTimer;
+    // 扫码轮询定时器：随本对象活在协议线程，节奏由状态机的 Schedule/Cancel 动作
+    // 决定；主线程卡顿、标签页切换都不再改变探测间隔。
+    QTimer m_qrPollTimer;
+    // 每次发出 checkqr 递增；暂停/离开扫码态也递增，使在途回包成为迟到回包。
+    quint64 m_qrPollSerial = 0;
     core::loginflow::LoginFlow m_flow;
     LoginContext m_context;
     // 界面投递的短信码：入口动作会先清轮次上下文，先存在这里再灌进新轮次。

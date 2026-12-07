@@ -5,6 +5,7 @@
 #include <QString>
 
 #include "app/services/mailrequestregistry.h"
+#include "core/notify/ticketed_notice.h"
 #include "core/protocol/wxnotify.h"
 
 class ConfigData;
@@ -28,7 +29,15 @@ public:
                                  QObject *parent = nullptr);
     ~NotificationService() override;
 
+    // 出票事实 → 通知文案/HTML。纯函数：不依赖网络栈与配置，
+    // 可以在不启动程序的情况下测试模板与本地化。
+    static QString ticketedMessage(const core::notify::TicketedNotice &notice,
+                                   bool activePay);
+    static QString ticketedMailHtml(const core::notify::TicketedNotice &notice);
+
 public slots:
+    // 唯一出票通知入口：由它决定生成什么文案、走哪些渠道。
+    void sendTicketedNotification(const core::notify::TicketedNotice &notice);
     void sendMail(const QString &content);
     void sendTestMail();
     void sendWxNotify(const QString &message);

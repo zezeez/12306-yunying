@@ -46,7 +46,8 @@ enum class FlowKind {
 };
 
 // 终态的两种结果。成功不在这条事实里：成功由 orderSucceeded 与
-// candidateFinished 各自报告（它们还带着成功文案与候补单号）。
+// candidateFinished 各自报告；出票详情由 ticketedNoticeReady 的值对象承载，
+// 文案与模板归 app 层，net 不生成提示字符串。
 enum class FlowOutcome {
     Failed,
     Cancelled,

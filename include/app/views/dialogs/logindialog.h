@@ -40,7 +40,6 @@ public:
     void onSmsVerificationLogin();
     bool verifyInput();
     void reset();
-    void qrCodeRefreshTimeout();
     void showLoadingQrCode();
     // 二维码已就绪：图片与轮询标识都在载荷里，不再自己摸字符串键。
     void showLoadedQrCode(const core::QrCodePayload &payload);
@@ -74,8 +73,9 @@ public:
     QLabel *remindLabel1;
     QLabel *remindLabel2;
     QPushButton *loginPb;
-    QTimer *qrCodeRefreshTimer = nullptr;
-    QString qrCodeUuid;
+    // 只表示"界面上已有二维码"，用于决定回到扫码页时请求取码还是恢复轮询；
+    // 协议节奏（间隔、退避、停表、迟到回包）不在这里。
+    bool m_qrCodeReady = false;
     // 短信倒计时按实例持有：挂对话框父树回收，计数不再用函数内 static 跨实例共享。
     QTimer *smsCountdownTimer = nullptr;
     int smsCountdown = 0;

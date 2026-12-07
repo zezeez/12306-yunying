@@ -29,7 +29,11 @@ public:
     virtual void onLogin() = 0;
     virtual void onSmsVerificationLogin(const QString &verification_code) = 0;
     virtual void createQrCode() = 0;
-    virtual void checkQrCode(const QString &uuid) = 0;
+    // 扫码页可见性：界面只陈述"用户进了/离开扫码页"，何时探测、间隔多少、
+    // 何时停表全部由 LoginClient + 登录状态机决定。视图不持有定时器、
+    // 也不再投递单步 checkQrCode——主线程卡顿不会改变协议节奏。
+    virtual void pauseQrPolling() = 0;
+    virtual void resumeQrPolling() = 0;
     virtual void sendSmsRequest(const QString &idCardNumTail) = 0;
     virtual void logout() = 0;
     // 报告登录态失效：仅两类真实源可以调用——保活定时器、下单/候补的失效回包。

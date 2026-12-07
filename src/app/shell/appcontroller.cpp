@@ -53,14 +53,14 @@ AppController::AppController(ILoginService *login, IQueryService *query,
                     m_grab->stopGrab();
                 }
             });
-    connect(m_orderFlow, &IOrderFlowService::orderSucceeded, this, [this](const QString &) {
+    connect(m_orderFlow, &IOrderFlowService::orderSucceeded, this, [this]() {
         m_grab->stopGrab();
         if (m_config->generalSetting.playMusic) {
             m_music->playMusic();
         }
     });
     connect(m_orderFlow, &IOrderFlowService::candidateFinished, this,
-            [this](bool succeeded, const QString &, bool onlyCandidate) {
+            [this](bool succeeded, bool onlyCandidate) {
                 if (onlyCandidate) {
                     m_grab->stopGrab();
                     if (succeeded && m_config->generalSetting.playMusic) {
@@ -70,10 +70,9 @@ AppController::AppController(ILoginService *login, IQueryService *query,
                     emit closeCandidateViewRequested();
                 }
             });
-    connect(m_orderFlow, &IOrderFlowService::mailReady,
-            m_notifications, &NotificationService::sendMail, Qt::QueuedConnection);
-    connect(m_orderFlow, &IOrderFlowService::wxNotifyReady,
-            m_notifications, &NotificationService::sendWxNotify, Qt::QueuedConnection);
+    // net 只给出票事实；文案、HTML 与渠道由 app 层的通知服务决定。
+    connect(m_orderFlow, &IOrderFlowService::ticketedNoticeReady,
+            m_notifications, &NotificationService::sendTicketedNotification, Qt::QueuedConnection);
 }
 
 } // namespace app

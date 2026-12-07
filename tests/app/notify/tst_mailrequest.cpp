@@ -75,6 +75,10 @@ private slots:
     void failureIsReportedOnce();
     void incompleteConfigurationSendsNothing();
 
+    // net 只给事实：文案与 HTML 由 app 层生成，且不启动网络栈即可测试。
+    void ticketedMessageIsRenderedInAppLayer();
+    void ticketedMailHtmlEscapesClientData();
+
 private:
     // 一个不会连服务器的会话：只用来占住会话指针。
     SimpleSmtpEmail *makeSession();
@@ -254,6 +258,62 @@ void MailRequestTest::incompleteConfigurationSendsNothing()
     service.sendMail(QStringLiteral("一封"));
 
     QCOMPARE(service.sessions.size(), 0);
+}
+
+void MailRequestTest::ticketedMessageIsRenderedInAppLayer()
+{
+    core::notify::TicketedNotice notice;
+    notice.kind = core::notify::TicketedKind::Order;
+    notice.travelDate = QStringLiteral("2026-12-08");
+    notice.trainCode = QStringLiteral("G123");
+    notice.fromStationName = QStringLiteral("北京南");
+    notice.toStationName = QStringLiteral("上海虹桥");
+    notice.fromTime = QStringLiteral("08:00");
+    notice.toTime = QStringLiteral("12:30");
+    notice.travelTime = QStringLiteral("4小时30分");
+    notice.passengers.append(QStringLiteral("张三"));
+    notice.seatCodes.append(QLatin1Char('M'));
+
+    const QString message = app::NotificationService::ticketedMessage(notice, false);
+    QVERIFY(message.contains(QStringLiteral("G123")));
+    QVERIFY(message.contains(QStringLiteral("北京南")));
+    QVERIFY(message.contains(QStringLiteral("订单出票成功")));
+    QVERIFY(message.contains(QStringLiteral("尽快完成支付")));
+
+    notice.kind = core::notify::TicketedKind::Candidate;
+    notice.reserveNo = QStringLiteral("CB20261208");
+    const QString candidateMessage = app::NotificationService::ticketedMessage(notice, false);
+    QVERIFY(candidateMessage.contains(QStringLiteral("CB20261208")));
+    QVERIFY(candidateMessage.contains(QStringLiteral("候补订单提交成功")));
+    QVERIFY(!app::NotificationService::ticketedMessage(notice, true)
+                 .contains(QStringLiteral("尽快完成支付")));
+}
+
+void MailRequestTest::ticketedMailHtmlEscapesClientData()
+{
+    core::notify::TicketedNotice notice;
+    notice.kind = core::notify::TicketedKind::Order;
+    notice.issuedAt = QDateTime::currentDateTime();
+    notice.trainCode = QStringLiteral("G123");
+    notice.passengers.append(QStringLiteral("<script>alert(1)</script>"));
+    notice.seatCodes.append(QLatin1Char('M'));
+
+    const QString html = app::NotificationService::ticketedMailHtml(notice);
+    QVERIFY(html.startsWith(QStringLiteral("<html>")));
+    QVERIFY(html.contains(QStringLiteral("出票成功")));
+    QVERIFY(html.contains(QStringLiteral("G123")));
+    QVERIFY(html.contains(QStringLiteral("<table")));
+    QVERIFY(html.contains(QStringLiteral("&lt;script&gt;")));
+    QVERIFY(!html.contains(QStringLiteral("<script>alert(1)</script>")));
+
+    // 候补分支单列：候补单号与候选车次都来自值对象，不在 net 拼字符串。
+    notice.kind = core::notify::TicketedKind::Candidate;
+    notice.reserveNo = QStringLiteral("CB20261208");
+    notice.candidateTrains.append(QStringLiteral("G456"));
+    const QString candidateHtml = app::NotificationService::ticketedMailHtml(notice);
+    QVERIFY(candidateHtml.contains(QStringLiteral("CB20261208")));
+    QVERIFY(candidateHtml.contains(QStringLiteral("G456")));
+    QVERIFY(candidateHtml.contains(QStringLiteral("候补车票")));
 }
 
 QTEST_MAIN(MailRequestTest)

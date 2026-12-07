@@ -44,6 +44,11 @@ enum class LoginFlowEvent {
     RefreshQr,        // 扫码中刷新二维码
     RetryQr,          // 退避时间到，重新取码
     ScheduleQrRetry,  // 取码失败但可重试：安排退避
+    // 扫码轮询的节奏是状态机语义，不是界面定时器：
+    // ScheduleQrPoll 安排下一次探测，CancelQrPoll 作废在途回包并停表；
+    // PollQr 只表示"轮询时刻到，探测一次"，两者都不由视图驱动。
+    ScheduleQrPoll,
+    CancelQrPoll,
     PollQr,           // 轮询扫码结果
     Succeeded,        // 当前步骤成功
     UamPrechecked,    // 前置校验通过，进入 UAM 密码提交
@@ -68,6 +73,8 @@ public:
     QString qrUuid;               // 当前二维码的轮询标识
     QString apptk;                // uamtk 回包产物，授权客户端时消费
     int qrRetry = 0;              // 取码退避次数
+    int qrPollBackoff = 0;        // 连续无变化的轮询次数，决定下一次间隔
+    int lastQrStatus = -1;        // 上一次 checkqr 状态；变化时重置退避
 
     void clear() override
     {
@@ -78,6 +85,8 @@ public:
         qrUuid.clear();
         apptk.clear();
         qrRetry = 0;
+        qrPollBackoff = 0;
+        lastQrStatus = -1;
     }
 };
 
@@ -86,6 +95,7 @@ public:
 // 都能在不联网的单测里钉住，而不是藏在 switch 的分支里。
 enum class LoginVerdict {
     Proceed,     // Succeeded
+    PollAgain,   // ScheduleQrPoll：扫码仍在等待，按退避安排下一次探测
     NeedUam,
     NeedSms,
     NoSession,
@@ -108,7 +118,10 @@ LoginVerdict judgeUamtkStaticReply(bool replyOk, int resultCode);
 LoginVerdict judgeQrFetchReply(bool replyOk, int resultCode, bool retriableError,
                                int retry, int maxRetries);
 // qrStatus 来自 checkqr 回包的 result_code：0 待扫、1 已扫未确认、2 已确认、3/5 失效。
+// 0/1 与瞬时网络错误返回 PollAgain，由状态机安排下一次轮询。
 LoginVerdict judgeQrCheckReply(bool replyOk, int qrStatus);
+// 轮询间隔：连续无变化时 1s→2s→3s→4s→5s 封顶，状态变化后调用方清零回到 1s。
+int qrPollDelayMs(int backoff);
 LoginVerdict judgeLogoutReply(bool replyOk);
 
 LoginFlowEvent eventOf(LoginVerdict verdict);
@@ -128,6 +141,9 @@ public:
     bool canBeginConf() const { return hasEdge(state(), LoginFlowEvent::BeginConf); }
     bool canBeginPassword() const { return hasEdge(state(), LoginFlowEvent::BeginPassword); }
     bool canBeginQr() const { return hasEdge(state(), LoginFlowEvent::BeginQr); }
+    // 轮询只在扫码态可排期/取消：视图切换只能投递意图，不能越过状态机改节奏。
+    bool canScheduleQrPoll() const { return hasEdge(state(), LoginFlowEvent::ScheduleQrPoll); }
+    bool canCancelQrPoll() const { return hasEdge(state(), LoginFlowEvent::CancelQrPoll); }
 };
 
 } // namespace core::loginflow

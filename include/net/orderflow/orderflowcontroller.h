@@ -2,6 +2,7 @@
 #define NET_ORDERFLOW_ORDERFLOWCONTROLLER_H
 
 #include "core/domain/submit_draft.h"
+#include "core/notify/ticketed_notice.h"
 #include "core/orderflow/orderflow.h"
 #include "core/orderflow/round_state.h"
 #include "core/orderflow/submit_command.h"
@@ -46,15 +47,14 @@ public:
     const core::orderflow::SubmitRuntime &runtime() const { return m_context.submitRuntime; }
 
 signals:
-    void orderSucceeded(const QString &message);
+    void orderSucceeded();
     // 终态事实：订单这一条流程进入失败/取消终态时统一发一次。
     // 失败原因（类别 + 短说明）由状态机的终态钩子带出来，
     // 界面据此决定停不停抓票，不必再靠解析失败文案。
     // 失败只有这一个出口：以前还有一个 orderFailed(QString)，两处都在发，
     // 且其中两处发生在「决定要不要重试」之前，界面会先收到失败、流程还在跑。
     void flowTerminated(const core::orderflow::FlowTermination &termination);
-    void mailReady(const QString &content);
-    void wxNotifyReady(const QString &content);
+    void ticketedNoticeReady(const core::notify::TicketedNotice &notice);
 
 private:
     void configureMachine();
@@ -83,7 +83,6 @@ private:
     void onTerminal(core::orderflow::OrderFlowState state, core::FailureCategory category);
     bool completeOrderSuccess();
     void mayFrozenCurrentTrain(const QString &dispMsg);
-    void sendMail();
 
     bool requestCheckUser();
     void checkUserReply(QNetworkReply *reply);

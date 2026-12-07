@@ -3,6 +3,7 @@
 
 #include "core/domain/candidate_info.h"
 #include "core/domain/grabselection.h"
+#include "core/notify/ticketed_notice.h"
 #include "core/orderflow/orderflow.h"
 #include "core/orderflow/round_state.h"
 #include "net/common/presentationmessages.h"
@@ -57,13 +58,12 @@ public:
     void stopAndReset();
 
 signals:
-    void candidateFinished(bool succeeded, const QString &message, bool onlyCandidate);
+    void candidateFinished(bool succeeded, bool onlyCandidate);
     // 终态事实：候补这一条流程进入失败/取消终态时统一发一次。
     // 以前候补失败完全没有对外通知，人证核验未通过、排队超过余票、
     // 重试预算耗尽都不告诉界面，界面于是继续抓票。
     void flowTerminated(const core::orderflow::FlowTermination &termination);
-    void mailReady(const QString &content);
-    void wxNotifyReady(const QString &content);
+    void ticketedNoticeReady(const core::notify::TicketedNotice &notice);
 
 private:
     void configureMachine();
@@ -88,7 +88,6 @@ private:
     // 终态清理钩子：状态机进入 Failed/Cancelled 时统一调用。
     void onTerminal(core::orderflow::CandidateFlowState state, core::FailureCategory category);
     void showCandidateWarn(const QString &face_check_code, bool is_show_qrcode);
-    void sendCandidateMail();
     bool prepareCandidateSuccess(const QString &reserve_no);
     bool completeExistingCandidateSuccess();
     bool completeCandidateSuccess();

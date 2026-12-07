@@ -45,6 +45,13 @@ LoginClient::LoginClient(HttpTransport &http, NetMetrics &metrics, core::LogBus 
     m_keepLoginTimer.setInterval(5 * 60 * 1000);
     QObject::connect(&m_keepLoginTimer, &QTimer::timeout, this, &LoginClient::keepLogin);
 
+    // 扫码轮询定时器属于本对象（协议线程），singleShot：每次到点只发一次
+    // PollQr 事件，下一次何时排由状态机的 ScheduleQrPoll 动作根据退避决定。
+    m_qrPollTimer.setSingleShot(true);
+    QObject::connect(&m_qrPollTimer, &QTimer::timeout, this, [this]() {
+        advance(LoginFlowEvent::PollQr);
+    });
+
     // 这两个类型要跨线程送到界面线程：排队连接必须先注册过。
     qRegisterMetaType<core::LoginStage>("core::LoginStage");
     qRegisterMetaType<core::QrCodePayload>("core::QrCodePayload");
@@ -53,6 +60,7 @@ LoginClient::LoginClient(HttpTransport &http, NetMetrics &metrics, core::LogBus 
     // 失败/取消只有一个收尾出口：停保活、收起扫码 loading、写失败日志。
     m_flow.setTerminalHandler([this](LoginFlowState state, core::FailureCategory category) {
         m_keepLoginTimer.stop();
+        cancelQrPoll(m_context);
         emit qrCodeLoadingChanged(false);
         if (state == LoginFailed && category != core::FailureCategory::None &&
             !m_context.failureDetail.isEmpty()) {
@@ -160,7 +168,6 @@ void LoginClient::setupFlow()
     };
     attach(LoginSubmittingUam, LoginFlowEvent::Succeeded, LoginEstablishingSession, establishSession);
     attach(LoginSubmittingSms, LoginFlowEvent::Succeeded, LoginEstablishingSession, establishSession);
-    attach(LoginPollingQr, LoginFlowEvent::QrConfirmed, LoginEstablishingSession, establishSession);
 
     attach(LoginEstablishingSession, LoginFlowEvent::Succeeded, LoginFetchingToken,
            [this](LoginContext &) { requestUamtk(); return true; });
@@ -195,6 +202,11 @@ void LoginClient::setupFlow()
         return true;
     });
 
+    // 扫码：取到码进入轮询态时，由状态机排第一次探测；此后每次回包只发布
+    // 事实并派事件，下一次间隔由 ScheduleQrPoll 动作计算。
+    attach(LoginFetchingQr, LoginFlowEvent::Succeeded, LoginPollingQr,
+           [this](LoginContext &context) { scheduleQrPoll(context); return true; });
+
     // 扫码：取码退避两段动作分开，定时器回来的是 RetryQr，不会再次排定时器。
     attach(LoginFetchingQr, LoginFlowEvent::ScheduleQrRetry, LoginFetchingQr,
            [this](LoginContext &context) {
@@ -204,16 +216,29 @@ void LoginClient::setupFlow()
            });
     attach(LoginFetchingQr, LoginFlowEvent::RetryQr, LoginFetchingQr,
            [this](LoginContext &) { requestCreateQrCode(); return true; });
+    attach(LoginPollingQr, LoginFlowEvent::ScheduleQrPoll, LoginPollingQr,
+           [this](LoginContext &context) { scheduleQrPoll(context); return true; });
+    attach(LoginPollingQr, LoginFlowEvent::CancelQrPoll, LoginPollingQr,
+           [this](LoginContext &context) { cancelQrPoll(context); return true; });
     attach(LoginPollingQr, LoginFlowEvent::PollQr, LoginPollingQr,
            [this](LoginContext &context) { requestCheckQrCode(context.qrUuid); return true; });
-    attach(LoginPollingQr, LoginFlowEvent::QrExpired, LoginIdle, [this](LoginContext &) {
+    attach(LoginPollingQr, LoginFlowEvent::QrConfirmed, LoginEstablishingSession,
+           [this](LoginContext &context) {
+               cancelQrPoll(context);
+               requestWebLogin();
+               return true;
+           });
+    attach(LoginPollingQr, LoginFlowEvent::QrExpired, LoginIdle, [this](LoginContext &context) {
+        cancelQrPoll(context);
         emit qrCodeLoadingChanged(false);
         return true;
     });
     attach(LoginPollingQr, LoginFlowEvent::RefreshQr, LoginFetchingQr,
            [this](LoginContext &context) {
-               // 用户主动刷新是一次新的取码：上一轮的退避预算不能带过来。
+               // 用户主动刷新是一次新的取码：停表、作废在途回包、清零退避预算。
+               cancelQrPoll(context);
                context.qrRetry = 0;
+               context.qrPollBackoff = 0;
                requestCreateQrCode();
                emit qrCodeLoadingChanged(true);
                return true;
@@ -251,7 +276,8 @@ void LoginClient::advance(LoginFlowEvent event)
         logMessage(_("登录步骤失败，本轮登录已停止"));
     }
     if (result == DispatchResult::Rejected && event != LoginFlowEvent::None &&
-        event != LoginFlowEvent::PollQr && event != LoginFlowEvent::SmsRequested &&
+        event != LoginFlowEvent::PollQr && event != LoginFlowEvent::ScheduleQrPoll &&
+        event != LoginFlowEvent::CancelQrPoll && event != LoginFlowEvent::SmsRequested &&
         event != LoginFlowEvent::BeginLogout) {
         logMessage(_("当前登录状态不接受该步骤，已忽略：state=%1 event=%2")
                        .arg(QString::fromLatin1(core::loginflow::loginFlowStateName(m_flow.state())),
@@ -271,6 +297,9 @@ void LoginClient::fail(core::FailureCategory category, const QString &detail)
 
 void LoginClient::beginRound(LoginContext &context)
 {
+    // 新一轮开始前先作废上一轮的扫码轮询：上一轮的定时器与在途回包
+    // 都不得落进新轮次的上下文。
+    cancelQrPoll(context);
     context.clear();
     // 一轮内所有步骤读同一份配置快照：用户名与新密码不会拼到同一条报文里。
     context.config = AppConfig::instance().snapshot();
@@ -340,10 +369,32 @@ void LoginClient::createQrCode()
                                              : LoginFlowEvent::BeginQr);
 }
 
-void LoginClient::checkQrCode(const QString &uuid)
+void LoginClient::pauseQrPolling()
 {
-    m_context.qrUuid = uuid;
-    advance(LoginFlowEvent::PollQr);
+    // 视图离开扫码页：只投递意图。状态机决定是否停表、在途回包是否作废。
+    advance(LoginFlowEvent::CancelQrPoll);
+}
+
+void LoginClient::resumeQrPolling()
+{
+    // 视图回到扫码页：若仍在轮询态就按状态机的退避安排下一次探测。
+    advance(LoginFlowEvent::ScheduleQrPoll);
+}
+
+void LoginClient::scheduleQrPoll(LoginContext &context)
+{
+    // 已经在等一次回包时不重复排期：每个 PollQr 只对应一个在途请求。
+    if (m_qrPollTimer.isActive()) {
+        return;
+    }
+    m_qrPollTimer.start(core::loginflow::qrPollDelayMs(context.qrPollBackoff));
+}
+
+void LoginClient::cancelQrPoll(LoginContext &)
+{
+    m_qrPollTimer.stop();
+    // 作废这一代：已经发出的 checkqr 回包到达时会被当作迟到回包丢弃。
+    ++m_qrPollSerial;
 }
 
 void LoginClient::sendSmsRequest(const QString &idCardNumTail)
@@ -473,7 +524,15 @@ void LoginClient::requestCheckQrCode(const QString &uuid)
     param.put(("RAIL_EXPIRATION"), QLatin1String(""));
     param.put(_("uuid"), uuid);
     param.put(_("appid"), _(PASSPORT_APPID));
-    http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { qrCheckReply(reply_); });
+    // 代次随请求冻结：暂停/刷新/离开扫码态后到的旧回包一律丢弃，
+    // 不会重排定时器，也不会推进已经离开的扫码状态。
+    const quint64 serial = ++m_qrPollSerial;
+    http().send(HttpRequest::post(url, param), [this, serial](QNetworkReply *reply_) {
+        if (serial != m_qrPollSerial || m_flow.state() != LoginPollingQr) {
+            return;
+        }
+        qrCheckReply(reply_);
+    });
 }
 
 void LoginClient::requestLogout()
@@ -714,8 +773,18 @@ void LoginClient::qrCheckReply(QNetworkReply *reply)
     const int qrStatus = response[_("result_code")].toInt();
     if (replyCheck.isOk()) {
         emit qrCodeStatusChanged(qrStatus);
+        // 状态有进展（待扫→已扫）就重置退避，回到 1s 节奏；无变化才累加。
+        if (qrStatus != m_context.lastQrStatus) {
+            m_context.lastQrStatus = qrStatus;
+            m_context.qrPollBackoff = 0;
+        }
     }
-    advance(eventOf(judgeQrCheckReply(replyCheck.isOk(), qrStatus)));
+
+    const LoginVerdict verdict = judgeQrCheckReply(replyCheck.isOk(), qrStatus);
+    if (verdict == LoginVerdict::PollAgain) {
+        ++m_context.qrPollBackoff;
+    }
+    advance(eventOf(verdict));
 }
 
 void LoginClient::smsSendReply(QNetworkReply *reply)

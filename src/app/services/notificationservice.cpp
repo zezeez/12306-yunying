@@ -2,12 +2,15 @@
 
 #include "core/config/appconfig.h"
 #include "core/domain/literals.h"
+#include "core/domain/seat_type_catalog.h"
 #include "core/log/log_bus.h"
 #include "lib/smtp/include/smtp.h"
 #include "net/contracts/iloginservice.h"
 #include "net/contracts/isupportservice.h"
 #include "net/transport/networkexecutor.h"
 
+#include <QCoreApplication>
+#include <QStringList>
 #include <QTimer>
 
 namespace app {
@@ -50,6 +53,133 @@ NotificationService::NotificationService(net::NetworkExecutor *executor,
 }
 
 NotificationService::~NotificationService() = default;
+
+namespace {
+// 模板里的每一项都来自值对象；客户端数据一律 toHtmlEscaped，
+// 不让乘客姓名之类的字段把 HTML 表格撑破。
+QString htmlCell(const QString &value)
+{
+    return QStringLiteral("<td>%1</td>").arg(value.toHtmlEscaped());
+}
+
+QString joinedSeatNames(const core::notify::TicketedNotice &notice)
+{
+    QStringList names;
+    for (QChar code : notice.seatCodes) {
+        names.append(core::SeatTypeCatalog::nameOfSubmitCode(code));
+    }
+    if (names.isEmpty()) {
+        names.append(QCoreApplication::translate("NotificationService", "未知席别"));
+    }
+    return names.join(QStringLiteral("、"));
+}
+
+QString mailFooter()
+{
+    return QStringLiteral(
+        "<p>%1 <a href=\"https://www.op9.top\">%2</a>%3"
+        "<a href=\"https://www.op9.top\">%2</a>%4</p>"
+        "</body></html>")
+        .arg(QCoreApplication::translate(
+                 "NotificationService",
+                 "您收到此通知是因为您在"),
+             QCoreApplication::translate("NotificationService", "云映程序"),
+             QCoreApplication::translate(
+                 "NotificationService",
+                 "配置了此邮箱，如您未使用"),
+             QCoreApplication::translate(
+                 "NotificationService",
+                 "进行过相关配置或未授权他人使用此邮箱，请忽略本邮件。"));
+}
+} // namespace
+
+QString NotificationService::ticketedMessage(const core::notify::TicketedNotice &notice,
+                                             bool activePay)
+{
+    if (notice.kind == core::notify::TicketedKind::Candidate) {
+        if (activePay) {
+            return QCoreApplication::translate("NotificationService",
+                                               "候补订单提交成功，候补订单号：%1")
+                .arg(notice.reserveNo);
+        }
+        return QCoreApplication::translate(
+                   "NotificationService",
+                   "候补订单提交成功，候补订单号：%1，为避免订单超时取消，请您尽快完成支付")
+            .arg(notice.reserveNo);
+    }
+    return QCoreApplication::translate(
+               "NotificationService",
+               "%1 %2 %3 %4 %5 %6 %7 %8 订单出票成功! 为避免订单超时取消，请您尽快完成支付")
+        .arg(notice.travelDate, notice.trainCode, notice.fromStationName, notice.toStationName,
+             notice.fromTime, notice.toTime, notice.travelTime, joinedSeatNames(notice));
+}
+
+QString NotificationService::ticketedMailHtml(const core::notify::TicketedNotice &notice)
+{
+    const bool candidate = notice.kind == core::notify::TicketedKind::Candidate;
+    QString html = QStringLiteral(
+        "<html><head><meta charset=\"UTF-8\"></head><body>"
+        "<p>%1</p><br />"
+        "<table border=\"1\" style=\"color: #8B1A1A; background-color: #FFFAFA; margin-left: 20px\">");
+    if (candidate) {
+        html += QCoreApplication::translate(
+            "NotificationService",
+            "恭喜您候补车票已经出票成功，请您及时支付，否则订单超时将自动取消，订单详情如下：");
+        html += QStringLiteral("<tr><td>%1</td><td>%2</td><td>%3</td><td>%4</td><td>%5</td></tr>")
+                    .arg(QCoreApplication::translate("NotificationService", "乘客"),
+                         QCoreApplication::translate("NotificationService", "候补订单号"),
+                         QCoreApplication::translate("NotificationService", "乘车日期"),
+                         QCoreApplication::translate("NotificationService", "车次"),
+                         QCoreApplication::translate("NotificationService", "席别"));
+        const QString dates = notice.candidateDates.join(QStringLiteral("、"));
+        const QString trains = notice.candidateTrains.join(QStringLiteral("、"));
+        const QString seats = joinedSeatNames(notice);
+        for (const QString &passenger : notice.passengers) {
+            html += QStringLiteral("<tr>") + htmlCell(passenger) + htmlCell(notice.reserveNo)
+                + htmlCell(dates) + htmlCell(trains) + htmlCell(seats) + QStringLiteral("</tr>");
+        }
+    } else {
+        html += QCoreApplication::translate(
+            "NotificationService",
+            "恭喜您预订的车次已经出票成功，请您及时支付，否则订单超时将自动取消，订单详情如下：");
+        html += QStringLiteral(
+            "<tr><td>%1</td><td>%2</td><td>%3</td><td>%4</td><td>%5</td><td>%6</td><td>%7</td>"
+            "<td>%8</td><td>%9</td><td>%10</td><td>%11</td><td>%12</td></tr>")
+                    .arg(QCoreApplication::translate("NotificationService", "乘客"),
+                         QCoreApplication::translate("NotificationService", "下单时间"),
+                         QCoreApplication::translate("NotificationService", "乘车日期"),
+                         QCoreApplication::translate("NotificationService", "车次"),
+                         QCoreApplication::translate("NotificationService", "席别"),
+                         QCoreApplication::translate("NotificationService", "始发站"),
+                         QCoreApplication::translate("NotificationService", "终点站"),
+                         QCoreApplication::translate("NotificationService", "出发站"),
+                         QCoreApplication::translate("NotificationService", "到达站"),
+                         QCoreApplication::translate("NotificationService", "出发时间"),
+                         QCoreApplication::translate("NotificationService", "到达时间"),
+                         QCoreApplication::translate("NotificationService", "历时"));
+        const QString issuedAt = notice.issuedAt.toString(QStringLiteral("yyyy-MM-dd hh:mm:ss"));
+        for (int i = 0; i < notice.passengers.size(); ++i) {
+            const QString seat = i < notice.seatCodes.size()
+                                     ? core::SeatTypeCatalog::nameOfSubmitCode(notice.seatCodes[i])
+                                     : joinedSeatNames(notice);
+            html += QStringLiteral("<tr>") + htmlCell(notice.passengers[i]) + htmlCell(issuedAt)
+                + htmlCell(notice.travelDate) + htmlCell(notice.trainCode) + htmlCell(seat)
+                + htmlCell(notice.startStationName) + htmlCell(notice.endStationName)
+                + htmlCell(notice.fromStationName) + htmlCell(notice.toStationName)
+                + htmlCell(notice.fromTime) + htmlCell(notice.toTime)
+                + htmlCell(notice.travelTime) + QStringLiteral("</tr>");
+        }
+    }
+    html += QStringLiteral("</table>") + mailFooter();
+    return html;
+}
+
+void NotificationService::sendTicketedNotification(const core::notify::TicketedNotice &notice)
+{
+    // 文案在这里生成：net 只交出事实，模板与渠道切换不影响协议层。
+    sendWxNotify(ticketedMessage(notice, m_config->paySetting.activePay));
+    sendMail(ticketedMailHtml(notice));
+}
 
 void NotificationService::log(const QString &message)
 {

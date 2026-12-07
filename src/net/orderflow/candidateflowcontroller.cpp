@@ -339,7 +339,7 @@ bool CandidateFlowController::prepareCandidateSuccess(const QString &reserve_no)
 
 bool CandidateFlowController::completeExistingCandidateSuccess()
 {
-    emit candidateFinished(true, QString(), true);
+    emit candidateFinished(true, true);
     endRound();
     return true;
 }
@@ -347,20 +347,26 @@ bool CandidateFlowController::completeExistingCandidateSuccess()
 bool CandidateFlowController::completeCandidateSuccess()
 {
     const QString reserve_no = m_context.value<QString>(flowkeys::kReserveNo);
-    QString msg;
-    if (config()->paySetting.activePay) {
-        msg = _("候补订单提交成功，候补订单号：%1").arg(reserve_no);
-    } else {
-        msg = _("候补订单提交成功，候补订单号：%1，为避免订单超时取消，请您尽快完成支付").arg(reserve_no);
-    }
+    logMessage(_("候补订单提交成功"));
 
-    logMessage(msg);
-    // htmlHref.lineUpPayConfirm
-    // 结束任务
-    sendCandidateMail();
+    // 只发布事实：中文提示、邮件 HTML 与机型差异归 app 层 NotificationService。
+    core::notify::TicketedNotice notice;
+    notice.kind = core::notify::TicketedKind::Candidate;
+    notice.issuedAt = QDateTime::currentDateTime();
+    notice.reserveNo = reserve_no;
+    notice.passengers = m_context.candidateInfo.passengers.toList();
+    notice.seatCodes = m_context.candidateInfo.allSeatType.toList();
+    for (const auto &dateInfo : m_context.candidateInfo.diffDateTrain) {
+        notice.candidateDates.append(dateInfo.date);
+        for (const auto &train : dateInfo.train) {
+            if (!notice.candidateTrains.contains(train.trainCode)) {
+                notice.candidateTrains.append(train.trainCode);
+            }
+        }
+    }
+    emit ticketedNoticeReady(notice);
     m_context.clearCandidate();
-    emit wxNotifyReady(msg);
-    emit candidateFinished(true, msg, config()->candidateSetting.onlyCandidate);
+    emit candidateFinished(true, config()->candidateSetting.onlyCandidate);
     // 支付：与订单侧一样只交出「候补成功」这一事实，步骤归状态机。
     if (config()->paySetting.activePay) {
         m_pay.payAfterCandidateSucceeded();
@@ -393,66 +399,3 @@ void CandidateFlowController::showCandidateWarn(const QString &face_check_code, 
     }
 }
 
-void CandidateFlowController::sendCandidateMail()
-{
-    if (config()->notifySetting.emailNotify.notifyEmailEnable) {
-        QString mailTemplate = "<html>"
-                               "<head>"
-                               "<meta charset=\"UTF-8\">"
-                               "</head>"
-                               "<body>"
-                               "<p>恭喜您候补车票已经出票成功，请您及时支付，否则订单超时将自动取消，订单详情如下：</p>"
-                               "<br />"
-                               "<table border=\"1\" style=\"color: #8B1A1A; background-color: #FFFAFA; margin-left: 20px\">"
-                               "<tr>"
-                               "<td>乘客</td><td>下单时间</td><td>乘车日期</td><td>车次</td><td>席别</td>"
-                               "</tr>";
-        QString mailContent;
-        QDateTime now = QDateTime::currentDateTime();
-        mailContent += mailTemplate;
-        QString text;
-        for (int i = 0; i < m_context.candidateInfo.passengers.size(); i++) {
-            mailContent += _("<tr>");
-            mailContent += _("<td>%1</td>").arg(m_context.candidateInfo.passengers[i]);
-            mailContent += _("<td>%1</td>").arg(now.toString(_("yyyy-MM-dd hh:mm:ss")));
-            mailContent += _("<td>");
-
-            for (auto &trainDate : m_context.candidateInfo.diffDateTrain) {
-                text += trainDate.date + ("、");
-            }
-            if (!text.isEmpty()) {
-                text.truncate(text.length() - 1);
-            }
-            mailContent += _("</td>");
-            text.clear();
-            for (auto &trainAtDate : m_context.candidateInfo.diffDateTrain) {
-                for (auto &train : trainAtDate.train) {
-                    if (!text.contains(train.trainCode))
-                    {
-                        text += train.trainCode + _("、");
-                    }
-                }
-            }
-            if (!text.isEmpty()) {
-                text.truncate(text.length() - 1);
-            }
-            mailContent += _("<td>%1</td>").arg(text);
-            text.clear();
-            for (auto &seatType : m_context.candidateInfo.allSeatType) {
-                text += core::SeatTypeCatalog::nameOfSubmitCode(seatType) + _("、");
-            }
-            if (!text.isEmpty()) {
-                text.truncate(text.length() - 1);
-            }
-            mailContent += _("<td>%1</td>").arg(text);
-            mailContent += _("</tr>");
-            text.clear();
-        }
-        mailContent += "</table>"
-                       "<p>您收到此通知是因为您在<a href=\"https://www.op9.top\">云映程序</a>配置了此邮箱，"
-                       "如您未使用<a href=\"https://www.op9.top\">云映程序</a>进行过相关配置或未授权他人使用此邮箱，请忽略本邮件。</p>"
-                       "</body>"
-                       "</html>";
-        emit mailReady(mailContent);
-    }
-}

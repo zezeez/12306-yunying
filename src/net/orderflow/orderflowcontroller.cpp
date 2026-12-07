@@ -262,26 +262,26 @@ void OrderFlowController::onTerminal(core::orderflow::OrderFlowState state,
 
 bool OrderFlowController::completeOrderSuccess()
 {
-    // 结束任务
-    sendMail();
-    QString seatDesc;
+    // 只发布事实：文案、邮件 HTML 与本地化归 app 层 NotificationService。
+    core::notify::TicketedNotice notice;
+    notice.kind = core::notify::TicketedKind::Order;
+    notice.issuedAt = QDateTime::currentDateTime();
+    notice.trainCode = orderDraft().trainCode;
+    notice.travelDate = orderDraft().date;
+    notice.startStationName = orderDraft().startSTationName;
+    notice.endStationName = orderDraft().endStationName;
+    notice.fromStationName = orderDraft().fromStationName;
+    notice.toStationName = orderDraft().toStationName;
+    notice.fromTime = orderDraft().fromTime;
+    notice.toTime = orderDraft().toTime;
+    notice.travelTime = orderDraft().travelTime;
     for (const auto &seat : orderDraft().submitSeatType) {
-        if (!seatDesc.isEmpty()) {
-            seatDesc.append(_("、"));
-        }
-        seatDesc.append(core::SeatTypeCatalog::nameOfSubmitCode(seat.second));
+        notice.passengers.append(seat.first);
+        notice.seatCodes.append(seat.second);
     }
-    if (seatDesc.isEmpty()) {
-        seatDesc = _("未知席别");
-    }
-    const QString message = _("%1 %2 %3 %4 %5 %6 %7 %8 订单出票成功! 为避免订单超时取消，请您尽快完成支付")
-                                .arg(orderDraft().date, orderDraft().trainCode,
-                                     orderDraft().fromStationName, orderDraft().toStationName,
-                                     orderDraft().fromTime, orderDraft().toTime,
-                                     orderDraft().travelTime, seatDesc);
-    emit wxNotifyReady(message);
+    emit ticketedNoticeReady(notice);
     // 事实：订单成功。停抓票/放音乐由 app 层翻译成幂等动作。
-    emit orderSucceeded(message);
+    emit orderSucceeded();
 
     // 调用支付：只给支付域一个「订单成功」的事实，具体步骤由支付状态机决定。
     if (config()->paySetting.activePay) {
@@ -305,46 +305,3 @@ void OrderFlowController::mayFrozenCurrentTrain(const QString &dispMsg)
     }
 }
 
-void OrderFlowController::sendMail()
-{
-    if (config()->notifySetting.emailNotify.notifyEmailEnable) {
-        QString mailTemplate = "<html>"
-                               "<head>"
-                               "<meta charset=\"UTF-8\">"
-                               "</head>"
-                               "<body>"
-                               "<p>恭喜您预订的车次%1已经出票成功，请您及时支付，否则订单超时将自动取消，订单详情如下：</p>"
-                               "<br />"
-                               "<table border=\"1\" style=\"color: #8B1A1A; background-color: #FFFAFA; margin-left: 20px\">"
-                               "<tr>"
-                               "<td>乘客</td><td>下单时间</td><td>乘车日期</td><td>车次</td><td>席别</td><td>始发站</td><td>终点站</td>"
-                               "<td>出发站</td><td>到达站</td><td>出发时间</td><td>到达时间</td><td>历时</td>"
-                               "</tr>";
-        QString mailContent;
-        QDateTime now = QDateTime::currentDateTime();
-        mailContent += mailTemplate;
-        for (int i = 0; i < orderDraft().submitSeatType.size(); i++) {
-            mailContent += _("<tr>");
-            mailContent += _("<td>%1</td>").arg(orderDraft().submitSeatType[i].first);
-            mailContent += _("<td>%1</td>").arg(now.toString(_("yyyy-MM-dd hh:mm:ss")));
-            mailContent += _("<td>%1</td>").arg(orderDraft().date);
-            mailContent += _("<td>%1</td>").arg(orderDraft().trainCode);
-            mailContent += _("<td>%1</td>").arg(
-                core::SeatTypeCatalog::nameOfSubmitCode(orderDraft().submitSeatType[i].second));
-            mailContent += _("<td>%1</td>").arg(orderDraft().startSTationName);
-            mailContent += _("<td>%1</td>").arg(orderDraft().endStationName);
-            mailContent += _("<td>%1</td>").arg(orderDraft().fromStationName);
-            mailContent += _("<td>%1</td>").arg(orderDraft().toStationName);
-            mailContent += _("<td>%1</td>").arg(orderDraft().fromTime);
-            mailContent += _("<td>%1</td>").arg(orderDraft().toTime);
-            mailContent += _("<td>%1</td>").arg(orderDraft().travelTime);
-            mailContent += _("</tr>");
-        }
-        mailContent += "</table>"
-            "<p>您收到此通知是因为您在<a href=\"https://www.op9.top\">云映程序</a>配置了此邮箱，"
-            "如您未使用<a href=\"https://www.op9.top\">云映程序</a>进行过相关配置或未授权他人使用此邮箱，请忽略本邮件。</p>"
-            "</body>"
-            "</html>";
-        emit mailReady(mailContent);
-    }
-}

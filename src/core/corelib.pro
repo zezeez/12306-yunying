@@ -123,6 +123,7 @@ HEADERS += \
     ../../include/core/protocol/stopstation.h \
     ../../include/core/protocol/updateinfo.h \
     ../../include/core/protocol/wxnotify.h \
+    ../../include/core/notify/ticketed_notice.h \
     ../../include/core/config/appconfig.h \
     ../../include/core/config/config_keys.h \
     ../../include/core/config/candidate_end_minutes.h \
