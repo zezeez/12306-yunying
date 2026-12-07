@@ -201,6 +201,7 @@
 | 12 席别查询 O(1) | 完成 | 310a628 | 字段/矩阵列用定长数组、名字/提交码/票价字母用预建 QHash；新增 `check_seat_lookup.py` 门禁 |
 | 13 登录流程校准 | 完成 | a9ace3a | 按浏览器实际加载的 `login_kf_js.js` 对齐本地端点、UAM 明文密码、`userLogin` 会话步骤与回包分流；新增 `core::loginflow` 纯函数与 `check_login_flow.py` 门禁 |
 | 14 登录状态机 | 完成 | 待提交 | `core::loginflow::LoginFlow` 固定四条入口与合流尾段；`LoginClient` 回包只派事件、动作只发本步请求；`ILoginService` 收掉单步动作并暴露状态；新增 `tests/core/loginfsm`（16 用例），`check_login_flow.py` 同时守协议契约与状态机形状 |
+| 15 车站统计写入（L2） | 完成 | 待提交 | `StationUsageStore` 改为 `QObject + QTimer`：`record()` 只更新内存计数并重启 1 秒空闲定时器，只有 `commitNow()` 做一次全表序列化与 `sync()`，析构兜底提交；新增 `kMaxEntries=512` 与单调序号 LRU 淘汰（老配置按次数降序裁剪）；`check_completer.py` 禁止 `record()` 内 `setValue/sync` 并要求淘汰与去抖；新增 2 个单测 |
 
 ### 门禁现状
 
@@ -208,7 +209,7 @@
 （`scripts/run_gates.py`）与发布流水线跑的是同一份。当前 **26 项**，
 以 `scripts/gates.txt` 为唯一事实源；第四十五批新增 `check_config_service.py`，
 固定「视图不构造 ConfigStore、SMTP 映射/密码裁剪/时间区间回绕不回流到视图」；
-第四十六批新增 `check_analysis_purity.py`，固定「分析快照无回调、发现的席别只有一条回写路径」；第四十七批新增 `check_analysis_thread.py`，固定「分析在回包线程完成、GUI 只消费值结果且按代次丢弃迟到回包」。
+第四十六批新增 `check_analysis_purity.py`，固定「分析快照无回调、发现的席别只有一条回写路径」；第四十七批新增 `check_analysis_thread.py`，固定「分析在回包线程完成、GUI 只消费值结果且按代次丢弃迟到回包」；`check_completer.py` 同时守「车站统计 `record()` 内不落盘、有上限与 LRU 淘汰」（L2）。
 
 逐项的实测输出以 `docs/PROJECT_STATUS.md` 与 `scripts/run_gates.py` 的运行结果为准
 （那份清单由 `python scripts/project_status.py --write` 生成，不再在本文里抄一份数字）。

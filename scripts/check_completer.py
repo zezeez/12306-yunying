@@ -7,7 +7,9 @@ keyWordStack 做回退；同时 QCompleter 的默认二次过滤与自定义过�
 
   * 补全面不得再出现固定宽表与回退栈；
   * InputCompleter 必须禁用拷贝/移动，并显式使用 UnfilteredPopupCompletion；
-  * 输入法预编辑必须经 preeditString 进入重算入口。
+  * 输入法预编辑必须经 preeditString 进入重算入口；
+  * 使用次数统计不得在 record() 里整表落盘：只改内存 + 安排空闲提交，
+    条目数有上限并按最久未用淘汰（L2）。
 
 用法：
     python scripts/check_completer.py [--root DIR]
@@ -65,6 +67,9 @@ REQUIRED: dict[str, list[tuple[str, str]]] = {
     "include/app/presentation/station_usage_store.h": [
         (r"QSettings", "使用次数持久化"),
         (r"void record", "使用次数记录入口"),
+        (r"void commitNow", "显式落盘入口"),
+        (r"kMaxEntries", "条目数上限"),
+        (r"QTimer", "空闲提交定时器"),
     ],
     "src/app/views/widgets/querypanel.cpp": [
         (r"recordStationUsage", "选中候选后刷新权重"),
@@ -73,13 +78,60 @@ REQUIRED: dict[str, list[tuple[str, str]]] = {
 }
 
 
+def function_body(text: str, signature: str) -> str:
+    """取一个函数的大括号包围实现体（先剥注释，避免注释里的括号干扰）。"""
+    code = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+    code = re.sub(r"//[^\n]*", "", code)
+    start = code.find(signature)
+    if start < 0:
+        return ""
+    brace = code.find("{", start)
+    if brace < 0:
+        return ""
+    depth = 0
+    for i in range(brace, len(code)):
+        if code[i] == "{":
+            depth += 1
+        elif code[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return code[brace : i + 1]
+    return code[brace:]
+
+
+def usage_store_findings(root: Path) -> list[str]:
+    """L2：record 不得同步落盘，必须有上限与 LRU 淘汰。"""
+    problems: list[str] = []
+    rel = "src/app/presentation/station_usage_store.cpp"
+    path = root / rel
+    if not path.exists():
+        return problems
+    text = path.read_text(encoding="utf-8", errors="replace")
+    record = function_body(text, "void StationUsageStore::record(")
+    commit = function_body(text, "void StationUsageStore::commitNow(")
+    if not record or not commit:
+        problems.append(f"{rel}: 缺少 record()/commitNow() 实现")
+        return problems
+    if ".sync(" in record or ".setValue(" in record:
+        problems.append(f"{rel}: record() 不得整表序列化或同步落盘，只安排空闲提交")
+    if ".sync(" not in commit:
+        problems.append(f"{rel}: commitNow() 才是唯一的 sync() 入口")
+    if "evictIfNeeded()" not in record:
+        problems.append(f"{rel}: record() 必须做条目上限淘汰")
+    if "m_commitTimer.start" not in record:
+        problems.append(f"{rel}: record() 必须重启去抖定时器")
+    if "kMaxEntries" not in text:
+        problems.append(f"{rel}: 缺少条目上限常量")
+    return problems
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="检查站名补全器结构不变量")
     parser.add_argument("--root", default=str(ROOT), help="仓库根目录")
     args = parser.parse_args()
     root = Path(args.root).resolve()
 
-    problems: list[str] = []
+    problems: list[str] = usage_store_findings(root)
     for rel, rules in FORBIDDEN.items():
         path = root / rel
         if not path.exists():

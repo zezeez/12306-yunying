@@ -1,4 +1,5 @@
 #include <QCoreApplication>
+#include <QFile>
 #include <QSet>
 #include <QTemporaryDir>
 #include <QTest>
@@ -44,6 +45,8 @@ private slots:
     void candidateExposesWeight();
     void displayMapsToStationName();
     void usageStorePersistsAndReloads();
+    void usageStoreRecordDoesNotFlushImmediately();
+    void usageStoreEvictsLeastRecentlyUsed();
 };
 
 void CompleterTest::fullPinyinPrefix()
@@ -173,6 +176,7 @@ void CompleterTest::usageStorePersistsAndReloads()
         QCOMPARE(store.usage().value(beijing), 2);
         QCOMPARE(store.usage().value(shanghai), 1);
         QCOMPARE(store.usage().size(), 2);
+        store.commitNow();
     }
 
     StationUsageStore reloaded(path);
@@ -182,6 +186,57 @@ void CompleterTest::usageStorePersistsAndReloads()
     const auto index = StationCompletionIndex::build(sampleDirectory(), reloaded.usage());
     QCOMPARE(index->candidates("bei").at(0).weight, 110);
     QCOMPARE(index->candidates("sh").at(0).weight, 105);
+}
+
+void CompleterTest::usageStoreRecordDoesNotFlushImmediately()
+{
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+    const QString path = tempDir.filePath(QStringLiteral("lazy.ini"));
+    const QByteArray beijing = QByteArray::fromHex(kBeijing);
+    {
+        StationUsageStore store(path);
+        store.record(beijing);
+        // 去抖路径：record 只改内存，不在这里做全表序列化与 sync。
+        QVERIFY(!QFile::exists(path));
+        store.commitNow();
+        QVERIFY(QFile::exists(path));
+    }
+    StationUsageStore reloaded(path);
+    QCOMPARE(reloaded.usage().value(beijing), 1);
+}
+
+void CompleterTest::usageStoreEvictsLeastRecentlyUsed()
+{
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+    const QString path = tempDir.filePath(QStringLiteral("lru.ini"));
+    QByteArray oldest;
+    QByteArray kept;
+    {
+        StationUsageStore store(path);
+        for (int i = 0; i <= StationUsageStore::kMaxEntries; ++i) {
+            const QByteArray name = QByteArray("station-") + QByteArray::number(i);
+            if (i == 0) {
+                oldest = name;
+            }
+            if (i == 1) {
+                kept = name;
+            }
+            store.record(name);
+        }
+        // 再访问一次，让第二个站名变成最近使用，它不该被淘汰。
+        store.record(kept);
+        QCOMPARE(store.usage().size(), StationUsageStore::kMaxEntries);
+        QVERIFY(!store.usage().contains(oldest));
+        QVERIFY(store.usage().contains(kept));
+        QCOMPARE(store.usage().value(kept), 2);
+        store.commitNow();
+    }
+    StationUsageStore reloaded(path);
+    QCOMPARE(reloaded.usage().size(), StationUsageStore::kMaxEntries);
+    QVERIFY(!reloaded.usage().contains(oldest));
+    QVERIFY(reloaded.usage().contains(kept));
 }
 
 int main(int argc, char **argv)
