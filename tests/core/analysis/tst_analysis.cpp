@@ -333,7 +333,7 @@ private slots:
     void seatSelectionIsIdempotentAndInitIsImplicit();
     void timeInRangeHonoursBothBoundaries();
     void timeInRangeSameHourUsesMinuteBounds();
-    void timeInRangeDoesNotWrapAcrossMidnight();
+    void timeInRangeWrapsAcrossMidnight();
 
     void strictSeatTypePrioFollowsSelectionOrder();
     void strictSeatTypePrioReportsInsufficientTickets();
@@ -706,16 +706,15 @@ void AnalysisTest::timeInRangeSameHourUsesMinuteBounds()
     QVERIFY(!core::timeInRange(reversed, 10, 50));
 }
 
-// analysis.cpp —— 首尾判断是线性的（hour < beginHour || hour > endHour），
-// 所以 22:00-01:00 这种跨零点区间完全不可用：hour=1 在第一步就因为 1 < 22 被拒绝，
-// 00:30、23:00 同理。这里把现状钉住（界面也不允许 start > end）。
-void AnalysisTest::timeInRangeDoesNotWrapAcrossMidnight()
+// M4：区间规则下沉到 core/domain/time_window.h，22:00-01:00 现在按跨日
+// [22:00, 24:00) ∪ [00:00, 01:00] 判断，不再因为线性首尾比较而永远为空。
+void AnalysisTest::timeInRangeWrapsAcrossMidnight()
 {
     const TrainPrioSetting prio = timeRangePrio(22, 0, 1, 0);
     QVERIFY(!core::timeInRange(prio, 21, 59));
-    QVERIFY(!core::timeInRange(prio, 23, 0));
-    QVERIFY(!core::timeInRange(prio, 0, 30));
-    QVERIFY(!core::timeInRange(prio, 1, 0));
+    QVERIFY(core::timeInRange(prio, 23, 0));
+    QVERIFY(core::timeInRange(prio, 0, 30));
+    QVERIFY(core::timeInRange(prio, 1, 0));
     QVERIFY(!core::timeInRange(prio, 1, 1));
 }
 

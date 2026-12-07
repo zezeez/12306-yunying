@@ -3,6 +3,7 @@
 #include "core/domain/seat_type_catalog.h"
 #include "core/domain/train_description.h"
 #include "core/domain/train_prefix.h"
+#include "core/domain/time_window.h"
 
 #include <QHash>
 #include <QStringList>
@@ -13,20 +14,12 @@ namespace core {
 
 bool timeInRange(const TrainPrioSetting &prio, int hour, int minute)
 {
+    // 区间规则只有一份（core/domain/time_window.h）：旧配置里的 endHour=24
+    // 在这里被夹回 23，end <= begin 则按跨日区间处理。
     const TimeRange &range = prio.timeRange;
-    if (hour < range.beginHour || hour > range.endHour) {
-        return false;
-    }
-    if (range.beginHour == range.endHour) {
-        return minute >= range.beginMinute && minute <= range.endMinute;
-    }
-    if (hour == range.beginHour) {
-        return minute >= range.beginMinute;
-    }
-    if (hour == range.endHour) {
-        return minute <= range.endMinute;
-    }
-    return true;
+    const TimeWindow window = normalizeTimeWindow(range.beginHour, range.beginMinute,
+                                                   range.endHour, range.endMinute);
+    return timeInWindow(window, hour, minute);
 }
 
 namespace analysis {

@@ -18,16 +18,19 @@
 #include "net/contracts/iqueryservice.h"
 #include "net/contracts/iorderflowservice.h"
 
-SelectionPanel::SelectionPanel(net::NetworkExecutor *executor, IQueryService *query, IOrderFlowService *orderFlow, ConfigData *config, QWidget *dialogParent, QObject *parent)
+SelectionPanel::SelectionPanel(net::NetworkExecutor *executor, IQueryService *query,
+                               IOrderFlowService *orderFlow, ConfigData *config,
+                               core::ConfigService &configService,
+                               QWidget *dialogParent, QObject *parent)
     : QObject(parent)
     , m_executor(executor)
     , m_query(query)
     , m_orderFlow(orderFlow)
 {
     m_selectionModel = new SelectionModel(this);
-    m_passengerDialog = new PassengerDialog(m_executor, m_query, m_selectionModel, config, dialogParent);
-    m_trainNoDialog = new TrainNoDialog(m_selectionModel, config, dialogParent);
-    m_seatTypeDialog = new SeatTypeDialog(m_selectionModel, config, dialogParent);
+    m_passengerDialog = new PassengerDialog(m_executor, m_query, m_selectionModel, config, configService, dialogParent);
+    m_trainNoDialog = new TrainNoDialog(m_selectionModel, config, configService, dialogParent);
+    m_seatTypeDialog = new SeatTypeDialog(m_selectionModel, config, configService, dialogParent);
     m_seatDialog = new SeatDialog(dialogParent);
 
     // 登录态失效只是一个事实：乘车人窗口要不要收起由选择区自己决定，

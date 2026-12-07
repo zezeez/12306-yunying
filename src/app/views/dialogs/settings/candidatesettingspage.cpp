@@ -1,5 +1,5 @@
 #include "app/views/dialogs/settings/candidatesettingspage.h"
-#include "core/config/config_store.h"
+#include "core/config/config_service.h"
 #include "core/config/configdata.h"
 #include "core/config/config_keys.h"
 #include "core/domain/literals.h"
@@ -19,7 +19,7 @@
 
 namespace app {
 
-CandidateSettingsPage::CandidateSettingsPage(core::ConfigStore &settings, ConfigData *config,
+CandidateSettingsPage::CandidateSettingsPage(core::ConfigService &settings, ConfigData *config,
                                              app::NotificationService *notifications, QObject *parent)
     : SettingsPage(settings, config, notifications, parent)
 {
@@ -27,7 +27,7 @@ CandidateSettingsPage::CandidateSettingsPage(core::ConfigStore &settings, Config
 
 void CandidateSettingsPage::build(QTabWidget *tab)
 {
-    core::ConfigStore &setting = m_settings;
+    core::ConfigService &setting = m_settings;
     QGroupBox *groupBox = new QGroupBox;
     QVBoxLayout *vlayout = new QVBoxLayout;
     QHBoxLayout *hlayout = new QHBoxLayout;
@@ -35,21 +35,21 @@ void CandidateSettingsPage::build(QTabWidget *tab)
 
     QCheckBox *onlyCandidateCB = new QCheckBox(tr("只候补不购票"));
     connect(onlyCandidateCB, &QCheckBox::toggled, this, [=] (bool checked) {
-        core::ConfigStore &setting = m_settings;
+        core::ConfigService &setting = m_settings;
         setting.setValue(core::kCandidateSettingOnlyCandidate, checked);
     });
     bool checked = setting.value(core::kCandidateSettingOnlyCandidate, false).value<bool>();
     onlyCandidateCB->setChecked(checked);
     QCheckBox *prioCandidateCB = new QCheckBox(tr("优先候补"));
     connect(prioCandidateCB, &QCheckBox::toggled, this, [this] (bool checked) {
-        core::ConfigStore &setting = m_settings;
+        core::ConfigService &setting = m_settings;
         setting.setValue(core::kCandidateSettingPrioCandidate, checked);
     });
     checked = setting.value(core::kCandidateSettingPrioCandidate, false).value<bool>();
     prioCandidateCB->setChecked(checked);
     QCheckBox *forceCandidateCB = new QCheckBox(tr("强制候补"));
     connect(forceCandidateCB, &QCheckBox::toggled, this, [this] (bool checked) {
-        core::ConfigStore &setting = m_settings;
+        core::ConfigService &setting = m_settings;
         setting.setValue(core::kCandidateSettingForceCandidate, checked);
     });
     checked = setting.value(core::kCandidateSettingForceCandidate, false).value<bool>();
@@ -57,7 +57,7 @@ void CandidateSettingsPage::build(QTabWidget *tab)
     forceCandidateCB->setToolTip(tr("即使有票也强制提交候补，可能导致订单失败，谨慎使用"));
     QCheckBox *noSeatCB = new QCheckBox(tr("接受无座"));
     connect(noSeatCB, &QCheckBox::toggled, this, [this] (bool checked) {
-        core::ConfigStore &setting = m_settings;
+        core::ConfigService &setting = m_settings;
         setting.setValue(core::kCandidateSettingAcceptNoSeat, checked);
     });
     checked = setting.value(core::kCandidateSettingAcceptNoSeat, false).value<bool>();
@@ -73,7 +73,7 @@ void CandidateSettingsPage::build(QTabWidget *tab)
     sbox2->setMaximum(24);
     QLabel *label2 = new QLabel(tr("点"));
     connect(sbox1, &QSpinBox::valueChanged, this, [this, sbox2] (int value) {
-        core::ConfigStore &setting = m_settings;
+        core::ConfigService &setting = m_settings;
         if (value >= sbox2->value()) {
             sbox2->setValue(value + 1);
             setting.setValue(core::kCandidateSettingExtraEndHour, value + 1);
@@ -82,7 +82,7 @@ void CandidateSettingsPage::build(QTabWidget *tab)
     });
 
     connect(sbox2, &QSpinBox::valueChanged, this, [this, sbox1] (int value) {
-        core::ConfigStore &setting = m_settings;
+        core::ConfigService &setting = m_settings;
         if (value <= sbox1->value()) {
             sbox1->setValue(value - 1);
             setting.setValue(core::kCandidateSettingExtraStartHour, value - 1);
@@ -97,7 +97,7 @@ void CandidateSettingsPage::build(QTabWidget *tab)
     connect(acceptNewTrainCB, &QCheckBox::toggled, this, [=] (bool checked) {
         sbox1->setEnabled(checked && candidateCB->isChecked());
         sbox2->setEnabled(checked && candidateCB->isChecked());
-        core::ConfigStore &setting = m_settings;
+        core::ConfigService &setting = m_settings;
         setting.setValue(core::kCandidateSettingAcceptNewTrain, checked);
     });
 
@@ -108,7 +108,7 @@ void CandidateSettingsPage::build(QTabWidget *tab)
     extraCandidateDate->setDisplayFormat(_("yyyy-MM-dd"));
     extraCandidateDate->setDateRange(curDate, curDate.addDays(14));
     connect(extraCandidateDate, &QDateEdit::dateChanged, this, [this] (QDate date) {
-        core::ConfigStore &setting = m_settings;
+        core::ConfigService &setting = m_settings;
         QString s = date.toString(_("yyyy-MM-dd"));
         setting.setValue(core::kCandidateSettingExtraDate, s);
     });
@@ -121,7 +121,7 @@ void CandidateSettingsPage::build(QTabWidget *tab)
     }
 
     connect(extraCandidateDateCB, &QCheckBox::toggled, this, [=] (bool checked) {
-        core::ConfigStore &setting = m_settings;
+        core::ConfigService &setting = m_settings;
         extraCandidateDate->setEnabled(checked && candidateCB->isChecked());
         setting.setValue(core::kCandidateSettingExtraDateEn, checked);
     });
@@ -133,7 +133,7 @@ void CandidateSettingsPage::build(QTabWidget *tab)
     extraCandidateDate2->setDisplayFormat(_("yyyy-MM-dd"));
     extraCandidateDate2->setDateRange(curDate, curDate.addDays(14));
     connect(extraCandidateDate2, &QDateEdit::dateChanged, this, [this] (QDate date) {
-        core::ConfigStore &setting = m_settings;
+        core::ConfigService &setting = m_settings;
         QString s = date.toString(_("yyyy-MM-dd"));
         setting.setValue(core::kCandidateSettingExtraDate2, s);
     });
@@ -146,7 +146,7 @@ void CandidateSettingsPage::build(QTabWidget *tab)
     }
 
     connect(extraCandidateDateCB2, &QCheckBox::toggled, this, [=] (bool checked) {
-        core::ConfigStore &setting = m_settings;
+        core::ConfigService &setting = m_settings;
         extraCandidateDate2->setEnabled(checked && candidateCB->isChecked());
         setting.setValue(core::kCandidateSettingExtraDate2En, checked);
     });
@@ -155,7 +155,7 @@ void CandidateSettingsPage::build(QTabWidget *tab)
 
     //extraCandidateDate2->setEnabled(false);
     connect(candidateCB, &QCheckBox::toggled, this, [=] (bool checked) {
-        core::ConfigStore &setting = m_settings;
+        core::ConfigService &setting = m_settings;
         onlyCandidateCB->setEnabled(checked);
         prioCandidateCB->setEnabled(checked);
         forceCandidateCB->setEnabled(checked);
@@ -241,7 +241,7 @@ void CandidateSettingsPage::build(QTabWidget *tab)
         if (index < 0 || index >= minutesList.size()) {
             return;
         }
-        core::ConfigStore &setting = m_settings;
+        core::ConfigService &setting = m_settings;
         setting.setValue(core::kCandidateSettingEndCandidateIndex, index);
     });
     int index = setting.value(core::kCandidateSettingEndCandidateIndex, 3).value<int>();

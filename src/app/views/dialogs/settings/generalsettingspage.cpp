@@ -1,5 +1,5 @@
 #include "app/views/dialogs/settings/generalsettingspage.h"
-#include "core/config/config_store.h"
+#include "core/config/config_service.h"
 #include "core/config/configdata.h"
 #include "core/config/config_keys.h"
 #include "core/domain/literals.h"
@@ -19,7 +19,7 @@
 
 namespace app {
 
-GeneralSettingsPage::GeneralSettingsPage(core::ConfigStore &settings, ConfigData *config,
+GeneralSettingsPage::GeneralSettingsPage(core::ConfigService &settings, ConfigData *config,
                                          app::NotificationService *notifications, QObject *parent)
     : SettingsPage(settings, config, notifications, parent)
 {
@@ -186,14 +186,14 @@ void GeneralSettingsPage::build(QTabWidget *tab)
         if (value >= sbTime1->value()) {
             sbTime1->setValue(value + 1);
         }
-        core::ConfigStore &setting = m_settings;
+        core::ConfigService &setting = m_settings;
         setting.setValue(core::kSettingDepartureStartHour, value);
     });
     connect(sbTime1, &QSpinBox::valueChanged, this, [this, sbTime](int value) {
         if (value <= sbTime->value()) {
             sbTime->setValue(value - 1);
         }
-        core::ConfigStore &setting = m_settings;
+        core::ConfigService &setting = m_settings;
         setting.setValue(core::kSettingDepartureEndHour, value);
     });
     QLabel *label2 = new QLabel(tr("点"));
@@ -214,12 +214,12 @@ void GeneralSettingsPage::build(QTabWidget *tab)
 
     // 匿名余票查询：只影响余票查询的 Cookie 作用域。开启后查询不携带登录态
     // Cookie，但仍带容器会话 JSESSIONID——完全匿名会被 302 到 error.html。
-    core::ConfigStore &setting = m_settings;
+    core::ConfigService &setting = m_settings;
     QCheckBox *anonQueryCb = new QCheckBox(tr("匿名余票查询"));
     anonQueryCb->setToolTip(tr("开启后余票查询只携带站点会话 Cookie，不携带账号登录态；\n"
                               "不影响查询成功率，但部分账号相关的展示可能不同"));
     connect(anonQueryCb, &QCheckBox::toggled, this, [this] (bool checked) {
-        core::ConfigStore &store = m_settings;
+        core::ConfigService &store = m_settings;
         store.setValue(core::kQueryTicketAnonymousQuery, checked);
     });
     anonQueryCb->setChecked(
@@ -232,7 +232,7 @@ void GeneralSettingsPage::build(QTabWidget *tab)
 
     QCheckBox *cb = new QCheckBox(tr("同步服务器时间"));
     connect(cb, &QCheckBox::toggled, this, [=] (bool checked) {
-        core::ConfigStore &setting = m_settings;
+        core::ConfigService &setting = m_settings;
         setting.setValue(core::kSettingAutoSyncServerTime, checked);
     });
     bool checked = setting.value(core::kSettingAutoSyncServerTime, false).value<bool>();
@@ -258,7 +258,7 @@ void GeneralSettingsPage::build(QTabWidget *tab)
     connect(timeServerCb, &QComboBox::currentTextChanged, this,
             [this](const QString& text)
             {
-                core::ConfigStore& setting = m_settings;
+                core::ConfigService& setting = m_settings;
                 setting.setValue(core::kSettingTimeServer, text);
                 emit timeSyncRequested();
             });
@@ -290,7 +290,7 @@ void GeneralSettingsPage::build(QTabWidget *tab)
     };
     musicListCb->addItems(musicList);
     connect(musicListCb, &QComboBox::currentIndexChanged, this, [this] (int index) {
-        core::ConfigStore &setting = m_settings;
+        core::ConfigService &setting = m_settings;
         setting.setValue(core::kSettingMusicIndex, index);
     });
 
@@ -299,7 +299,7 @@ void GeneralSettingsPage::build(QTabWidget *tab)
     QPushButton *customPb = new QPushButton(tr("选择..."));
     QCheckBox *stopPlayCB = new QCheckBox(tr("10分钟后停止播放"));
     connect(stopPlayCB, &QCheckBox::toggled, this, [this] (bool checked) {
-        core::ConfigStore &setting = m_settings;
+        core::ConfigService &setting = m_settings;
         setting.setValue(core::kSettingStopAfterTime, checked);
     });
     connect(promptMusicCb, &QCheckBox::toggled, this, [=] (bool checked) {
@@ -307,7 +307,7 @@ void GeneralSettingsPage::build(QTabWidget *tab)
         stopPlayCB->setEnabled(checked);
         customCb->setEnabled(checked);
         customPb->setEnabled(checked && customCb->isChecked());
-        core::ConfigStore &setting = m_settings;
+        core::ConfigService &setting = m_settings;
         setting.setValue(core::kSettingPlayMusic, checked);
     });
 
@@ -326,14 +326,14 @@ void GeneralSettingsPage::build(QTabWidget *tab)
 
     connect(customCb, &QCheckBox::toggled, this, [=] (bool checked) {
         customPb->setEnabled(checked && promptMusicCb->isChecked());
-        core::ConfigStore &setting = m_settings;
+        core::ConfigService &setting = m_settings;
         setting.setValue(core::kSettingCustomMusic, checked);
     });
     connect(customPb, &QPushButton::clicked, this, [=] () {
         QString fileName = QFileDialog::getOpenFileName(tab,
                                                 tr("打开文件"), "./", tr("*.mp3 *.wav"));
         customLe->setText(fileName);
-        core::ConfigStore &setting = m_settings;
+        core::ConfigService &setting = m_settings;
         setting.setValue(core::kSettingCustomMusicPath, fileName);
     });
     customLe->setEnabled(false);

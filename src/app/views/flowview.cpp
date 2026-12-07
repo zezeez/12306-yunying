@@ -21,10 +21,10 @@
 namespace app {
 
 FlowView::FlowView(net::NetworkExecutor *executor, ILoginService *login, ConfigData *config,
-                   QWidget *window, QObject *parent)
+                   core::ConfigService &configService, QWidget *window, QObject *parent)
     : QObject(parent)
     , m_window(window)
-    , m_loginDialog(new LoginDialog(executor, login, config, window))
+    , m_loginDialog(new LoginDialog(executor, login, config, configService, window))
 {
     qRegisterMetaType<FlowConfirmation>("FlowConfirmation");
     qRegisterMetaType<FlowPromptStyle>("FlowPromptStyle");

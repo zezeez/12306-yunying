@@ -16,7 +16,7 @@ class NotifySettingsPage : public SettingsPage
 {
     Q_OBJECT
 public:
-    explicit NotifySettingsPage(core::ConfigStore &settings, ConfigData *config,
+    explicit NotifySettingsPage(core::ConfigService &settings, ConfigData *config,
                                 app::NotificationService *notifications = nullptr,
                                 QObject *parent = nullptr);
 

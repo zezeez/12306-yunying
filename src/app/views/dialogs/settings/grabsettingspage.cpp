@@ -1,5 +1,5 @@
 #include "app/views/dialogs/settings/grabsettingspage.h"
-#include "core/config/config_store.h"
+#include "core/config/config_service.h"
 #include "core/config/configdata.h"
 #include "core/config/config_keys.h"
 #include "core/domain/literals.h"
@@ -23,7 +23,7 @@
 
 namespace app {
 
-GrabSettingsPage::GrabSettingsPage(core::ConfigStore &settings, ConfigData *config,
+GrabSettingsPage::GrabSettingsPage(core::ConfigService &settings, ConfigData *config,
                                     app::NotificationService *notifications, QObject *parent)
     : SettingsPage(settings, config, notifications, parent)
 {
@@ -34,7 +34,7 @@ void GrabSettingsPage::build(QTabWidget *tab)
     QWidget *widget = new QWidget;
     //QHBoxLayout *hLayout = new QHBoxLayout;
     //QVBoxLayout *vLayout = new QVBoxLayout;
-    core::ConfigStore &setting = m_settings;
+    core::ConfigService &setting = m_settings;
     QStringList dates;
     ConfigData *configData = m_config;
     //QGridLayout *gLayout = new QGridLayout;
@@ -49,7 +49,7 @@ void GrabSettingsPage::build(QTabWidget *tab)
     connect(cbox, &QComboBox::currentTextChanged, this,
             [this](const QString& text)
             {
-                core::ConfigStore& setting = m_settings;
+                core::ConfigService& setting = m_settings;
                 setting.setValue(core::kGrabSettingGrabTicketDate, text);
             });
     cbox->setCurrentText(text);
@@ -58,11 +58,11 @@ void GrabSettingsPage::build(QTabWidget *tab)
         timeEdit->setEnabled(checked);
         cbox->setEnabled(checked);
         // 这个键只表示"按时刻触发"，与下面的"刷票模式"无关。
-        core::ConfigStore &setting = m_settings;
+        core::ConfigService &setting = m_settings;
         setting.setValue(core::kGrabSettingGrabFixedTime, checked);
     });
     connect(timeEdit, &QTimeEdit::timeChanged, this, [=] (QTime time) {
-        core::ConfigStore &setting = m_settings;
+        core::ConfigService &setting = m_settings;
         setting.setValue(core::kGrabSettingGrabTicketTime, time.toString(_("hh:mm:ss")));
     });
     QString timeStr = setting.value(core::kGrabSettingGrabTicketTime, QString()).value<QString>();
@@ -100,14 +100,14 @@ void GrabSettingsPage::build(QTabWidget *tab)
     sbox->setMinimum(30);
     sbox->setMaximum(3600);
     connect(sbox, &QSpinBox::valueChanged, this, [this] (int value) {
-        core::ConfigStore &setting = m_settings;
+        core::ConfigService &setting = m_settings;
         setting.setValue(core::kGrabSettingFrozenSeconds, value);
     });
     int secs = setting.value(core::kGrabSettingFrozenSeconds, 120).value<int>();
     sbox->setValue(secs);
     sbox->setEnabled(checked);
     connect(cb, &QCheckBox::toggled, this, [this, sbox] (bool checked) {
-        core::ConfigStore &setting = m_settings;
+        core::ConfigService &setting = m_settings;
         setting.setValue(core::kGrabSettingAutoFrozenTrain, checked);
         sbox->setEnabled(checked);
     });
@@ -125,7 +125,7 @@ void GrabSettingsPage::build(QTabWidget *tab)
     cb = new QCheckBox(tr("无票时自动查询沿途车站"));
     cb->setToolTip(tr("中间车站有票时则提示"));
     connect(cb, &QCheckBox::toggled, this, [this] (bool checked) {
-        core::ConfigStore &setting = m_settings;
+        core::ConfigService &setting = m_settings;
         setting.setValue(core::kGrabSettingQueryMidStation, checked);
     });
     checked = setting.value(core::kGrabSettingQueryMidStation, false).value<bool>();
@@ -138,7 +138,7 @@ void GrabSettingsPage::build(QTabWidget *tab)
     cb = new QCheckBox(tr("学生票"));
     cb->setToolTip(tr("如果乘车人是学生，则购买学生票"));
     connect(cb, &QCheckBox::toggled, this, [this] (bool checked) {
-        core::ConfigStore &setting = m_settings;
+        core::ConfigService &setting = m_settings;
         setting.setValue(core::kGrabSettingIsStudent, checked);
     });
     checked = setting.value(core::kGrabSettingIsStudent, false).value<bool>();
@@ -159,7 +159,7 @@ void GrabSettingsPage::build(QTabWidget *tab)
         if (!checked) {
             return;
         }
-        core::ConfigStore &setting = m_settings;
+        core::ConfigService &setting = m_settings;
         setting.setValue(core::kGrabSettingGrabMode, int(ESHORTINTERVAL));
     });
     vlayout1->addWidget(shortRb);
@@ -170,7 +170,7 @@ void GrabSettingsPage::build(QTabWidget *tab)
         if (!checked) {
             return;
         }
-        core::ConfigStore &setting = m_settings;
+        core::ConfigService &setting = m_settings;
         setting.setValue(core::kGrabSettingGrabMode, int(ERANDOM));
     });
     vlayout1->addWidget(randomRb);
@@ -182,7 +182,7 @@ void GrabSettingsPage::build(QTabWidget *tab)
             return;
         }
         // 模式与"定时抢票（按时刻触发）"是两个键：这里只写 grab_mode。
-        core::ConfigStore &setting = m_settings;
+        core::ConfigService &setting = m_settings;
         setting.setValue(core::kGrabSettingGrabMode, int(EFASTINTERVAL));
     });
     vlayout1->addWidget(fastIntervalRb);
@@ -194,7 +194,7 @@ void GrabSettingsPage::build(QTabWidget *tab)
         if (!checked) {
             return;
         }
-        core::ConfigStore &setting = m_settings;
+        core::ConfigService &setting = m_settings;
         setting.setValue(core::kGrabSettingGrabMode, int(ECUSTOM));
         sbox->setEnabled(checked);
     });
@@ -204,7 +204,7 @@ void GrabSettingsPage::build(QTabWidget *tab)
     sbox->setMinimum(1);
     sbox->setMaximum(3600);
     connect(sbox, &QSpinBox::valueChanged, this, [this] (int value) {
-        core::ConfigStore &setting = m_settings;
+        core::ConfigService &setting = m_settings;
         setting.setValue(core::kGrabSettingGrabSeconds, value);
     });
 
@@ -249,7 +249,7 @@ void GrabSettingsPage::build(QTabWidget *tab)
     sbox2->setMaximum(24);
     QLabel *label2 = new QLabel(tr("点"));
     connect(sbox1, &QSpinBox::valueChanged, this, [this, sbox2] (int value) {
-        core::ConfigStore &setting = m_settings;
+        core::ConfigService &setting = m_settings;
         if (value >= sbox2->value()) {
             sbox2->setValue(value + 1);
             setting.setValue(core::kGrabSettingNewTrainEndHour, value + 1);
@@ -259,7 +259,7 @@ void GrabSettingsPage::build(QTabWidget *tab)
     int hour = setting.value(core::kGrabSettingNewTrainStartHour, 0).value<int>();
     sbox1->setValue(hour);
     connect(sbox2, &QSpinBox::valueChanged, this, [this, sbox1] (int value) {
-        core::ConfigStore &setting = m_settings;
+        core::ConfigService &setting = m_settings;
         if (value <= sbox1->value()) {
             sbox1->setValue(value - 1);
             setting.setValue(core::kGrabSettingNewTrainStartHour, value - 1);
@@ -274,7 +274,7 @@ void GrabSettingsPage::build(QTabWidget *tab)
         // 两个开关分别持久化到各自的键。
         sbox1->setEnabled(checked);
         sbox2->setEnabled(checked);
-        core::ConfigStore &setting = m_settings;
+        core::ConfigService &setting = m_settings;
         setting.setValue(core::kGrabSettingAcceptNewTrain, checked);
     });
     checked = setting.value(core::kGrabSettingAcceptNewTrain, false).value<bool>();

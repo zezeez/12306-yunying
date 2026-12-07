@@ -1,5 +1,5 @@
 #include "app/views/dialogs/settings/paysettingspage.h"
-#include "core/config/config_store.h"
+#include "core/config/config_service.h"
 #include "core/config/configdata.h"
 #include "core/config/config_keys.h"
 #include "core/domain/literals.h"
@@ -16,7 +16,7 @@
 
 namespace app {
 
-PaySettingsPage::PaySettingsPage(core::ConfigStore &settings, ConfigData *config,
+PaySettingsPage::PaySettingsPage(core::ConfigService &settings, ConfigData *config,
                                  app::NotificationService *notifications, QObject *parent)
     : SettingsPage(settings, config, notifications, parent)
 {
@@ -28,7 +28,7 @@ void PaySettingsPage::build(QTabWidget *tab)
     MultiAreaLabel *mlabel = new MultiAreaLabel(tab, 12);
     QCheckBox *activePayCB = new QCheckBox(_("主动唤起支付（非自动支付，仅打开支付页面，仍需手动支付）"));
     connect(activePayCB, &QCheckBox::toggled, this, [this, mlabel](bool checked) {
-        core::ConfigStore &setting = m_settings;
+        core::ConfigService &setting = m_settings;
         setting.setValue(core::kPaySettingActivePay, checked);
         if (checked) {
             mlabel->show();
@@ -55,11 +55,11 @@ void PaySettingsPage::build(QTabWidget *tab)
     connect(mlabel, &MultiAreaLabel::clicked, this, [this, mlabel]() {
         const int areaSel = mlabel->areaSelected();
         if (areaSel < EPAYMETHODMAX) {
-            core::ConfigStore &setting = m_settings;
+            core::ConfigService &setting = m_settings;
             setting.setValue(core::kPaySettingPayMethod, areaSel);
         }
     });
-    core::ConfigStore &setting = m_settings;
+    core::ConfigService &setting = m_settings;
     bool checked = setting.value(core::kPaySettingActivePay, false).value<bool>();
     activePayCB->setChecked(checked);
     if (!checked) {

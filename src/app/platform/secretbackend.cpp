@@ -512,6 +512,8 @@ private:
 };
 
 // 平台缺失时的占位后端：延迟到首次查询时构造，避免 QString 在静态初始化阶段抛异常。
+// Windows 上真正的 DPAPI 后端已编译进来，这个占位函数没有调用点，直接不编它以保持零告警。
+#ifndef Q_OS_WIN
 const ForeignBackend &foreignDpapi()
 {
     static const ForeignBackend backend(
@@ -519,6 +521,7 @@ const ForeignBackend &foreignDpapi()
         QStringLiteral("这条凭据由 Windows DPAPI 保管，本机没有对应的保管后端"));
     return backend;
 }
+#endif
 
 const ForeignBackend &foreignKeychain()
 {

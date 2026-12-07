@@ -90,7 +90,7 @@ using namespace Qt;
 MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core::LogBus *logBus,
                        ISupportService *support, ILoginService *login, IPayService *pay,
                        IQueryService *query, IOrderFlowService *orderFlow, ConfigData *config,
-                       QWidget *parent)
+                       core::ConfigService &configService, QWidget *parent)
     : QMainWindow(parent)
     , ui(new Ui::MainWindow)
     , m_executor(executor)
@@ -102,11 +102,12 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     , m_queryService(query)
     , m_orderFlow(orderFlow)
     , m_config(config)
+    , m_configService(configService)
 {
     ui->setupUi(this);
 
     // 所有 flow 的渲染出口：登录页与各类对话框只在这里构造。
-    m_flowView = new app::FlowView(executor, login, config, this, this);
+    m_flowView = new app::FlowView(executor, login, config, configService, this, this);
 
     QWidget *widget = new QWidget(this);
 
@@ -122,7 +123,7 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
             });
 
     // 查询条件行自建控件；条件变化只在面板内部判定。
-    m_query = new app::QueryPanel(m_config, &m_stationDir, m_logBus, this);
+    m_query = new app::QueryPanel(m_config, &m_stationDir, m_logBus, m_configService, this);
     connect(m_query, &app::QueryPanel::queryRequested, this, &MainWindow::queryTicket);
     connect(m_query, &app::QueryPanel::showTypeToggled, this, &MainWindow::switchTicketShowType);
     connect(m_query, &app::QueryPanel::selectionChanged, this, [this]() {
@@ -144,7 +145,7 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     QVBoxLayout *vLayout = new QVBoxLayout;
     vLayout->addWidget(m_query->widget());
     // 表格视图、模型、代理与右键菜单都归 TrainTableController，主窗口只摆放视图。
-    m_selection = new SelectionPanel(m_executor, m_queryService, m_orderFlow, m_config, this, this);
+    m_selection = new SelectionPanel(m_executor, m_queryService, m_orderFlow, m_config, m_configService, this, this);
     m_table = new app::TrainTableController(m_selection, m_config, m_logBus, this);
     m_table->setShowTypesProvider([this]() {
         return settingDialog != nullptr ? settingDialog->visibleTrainTypes() : QVector<bool>();
@@ -407,7 +408,7 @@ void MainWindow::createDockWidget()
     rightLayout->addWidget(pb);
     rightLayout->addWidget(m_statusPanel->loginButton());
 
-    settingDialog = new SettingDialog(m_notifications, m_config, this);
+    settingDialog = new SettingDialog(m_notifications, m_config, m_configService, this);
     settingDialog->setUp();
     pb = new QPushButton(tr("设置"));
     connect(pb, &QPushButton::clicked, settingDialog, &SettingDialog::show);

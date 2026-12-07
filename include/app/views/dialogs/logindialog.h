@@ -15,12 +15,14 @@
 namespace net { class NetworkExecutor; }
 class ILoginService;
 class ConfigData;
+namespace core { class ConfigService; }
 
 class LoginDialog : public QDialog
 {
     Q_OBJECT
 public:
-    explicit LoginDialog(net::NetworkExecutor *executor, ILoginService *login, ConfigData *config, QWidget *parent = nullptr);
+    explicit LoginDialog(net::NetworkExecutor *executor, ILoginService *login, ConfigData *config,
+                      core::ConfigService &configService, QWidget *parent = nullptr);
     ~LoginDialog();
     void setUp();
     // 登录客户端与界面之间的信号在本对话框内接线。
@@ -85,6 +87,7 @@ public:
 
     // 配置由调用方注入，对话框不再自取全局单例。
     ConfigData *m_config = nullptr;
+    core::ConfigService &m_configService;
 
 private:
     // 停掉"加载中"的转圈动画（不动已经画出来的二维码）。

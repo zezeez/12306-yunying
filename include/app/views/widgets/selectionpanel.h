@@ -15,6 +15,7 @@ namespace net { class NetworkExecutor; }
 class IQueryService;
 class IOrderFlowService;
 class ConfigData;
+namespace core { class ConfigService; }
 class QLabel;
 class QWidget;
 
@@ -31,7 +32,9 @@ class SelectionPanel : public QObject
 {
     Q_OBJECT
 public:
-    explicit SelectionPanel(net::NetworkExecutor *executor, IQueryService *query, IOrderFlowService *orderFlow, ConfigData *config, QWidget *dialogParent, QObject *parent = nullptr);
+    explicit SelectionPanel(net::NetworkExecutor *executor, IQueryService *query, IOrderFlowService *orderFlow,
+                            ConfigData *config, core::ConfigService &configService,
+                            QWidget *dialogParent, QObject *parent = nullptr);
 
     QWidget *widget() const { return m_widget; }
     SelectionModel *selection() const;

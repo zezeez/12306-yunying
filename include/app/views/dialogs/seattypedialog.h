@@ -9,12 +9,14 @@
 
 class SelectionModel;
 class ConfigData;
+namespace core { class ConfigService; }
 
 class SeatTypeDialog : public QDialog
 {
     Q_OBJECT
 public:
-    SeatTypeDialog(SelectionModel *selection, ConfigData *config, QWidget *parent = nullptr);
+    SeatTypeDialog(SelectionModel *selection, ConfigData *config,
+                   core::ConfigService &configService, QWidget *parent = nullptr);
     ~SeatTypeDialog();
     void setUp();
     void updateSelectedTips(int leftCount, int rightCount);
@@ -42,6 +44,7 @@ private:
 
     // 配置由调用方注入，对话框不再自取全局单例。
     ConfigData *m_config = nullptr;
+    core::ConfigService &m_configService;
 };
 
 #endif // SEATTYPEDIALOG_H

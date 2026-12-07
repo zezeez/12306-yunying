@@ -40,7 +40,12 @@ SOURCES += \
     domain/train_identify_key.cpp \
     domain/station_directory.cpp \
     config/secret_codec.cpp \
+    config/config_service.cpp \
     domain/email_address.cpp \
+    domain/login_credentials.cpp \
+    domain/smtp_directory.cpp \
+    domain/time_window.cpp \
+    domain/query_date.cpp \
     domain/seat_type_catalog.cpp \
     domain/train_type_filter.cpp \
     selection/analysis.cpp \
@@ -106,6 +111,10 @@ HEADERS += \
     ../../include/core/protocol/traininfoparser.h \
     ../../include/core/config/secret_codec.h \
     ../../include/core/domain/email_address.h \
+    ../../include/core/domain/login_credentials.h \
+    ../../include/core/domain/smtp_directory.h \
+    ../../include/core/domain/time_window.h \
+    ../../include/core/domain/query_date.h \
     ../../include/core/domain/seat_type_catalog.h \
     ../../include/core/domain/price_bucket.h \
     ../../include/core/domain/user_config.h \
@@ -125,6 +134,7 @@ HEADERS += \
     ../../include/core/protocol/wxnotify.h \
     ../../include/core/notify/ticketed_notice.h \
     ../../include/core/config/appconfig.h \
+    ../../include/core/config/config_service.h \
     ../../include/core/config/config_keys.h \
     ../../include/core/config/candidate_end_minutes.h \
     ../../include/core/config/config_schema.h \

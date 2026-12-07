@@ -1,7 +1,8 @@
 #include "app/views/dialogs/logindialog.h"
 #include "core/config/config_keys.h"
-#include "core/config/config_store.h"
+#include "core/config/config_service.h"
 #include "core/login/login_flow.h"
+#include "core/domain/login_credentials.h"
 #include "core/domain/literals.h"
 #include "core/config/appconfig.h"
 #include "core/session/sessiondata.h"
@@ -25,10 +26,11 @@
 #include <QComboBox>
 #include "version.h"
 
-LoginDialog::LoginDialog(net::NetworkExecutor *executor, ILoginService *login, ConfigData *config, QWidget *parent) :
+LoginDialog::LoginDialog(net::NetworkExecutor *executor, ILoginService *login, ConfigData *config,
+                         core::ConfigService &configService, QWidget *parent) :
     QDialog(parent),
     m_executor(executor), m_login(login),
-    m_config(config)
+    m_config(config), m_configService(configService)
 {
     setWindowIcon(QIcon(_(":/icon/images/ticket.ico")));
 }
@@ -40,7 +42,7 @@ LoginDialog::~LoginDialog()
 void LoginDialog::setUp()
 {
     tabWidget = new QTabWidget;
-    core::ConfigStore setting;
+    core::ConfigService &setting = m_configService;
 
     QPixmap pixmap;
     pixmap.load(QStringLiteral(":/icon/images/yy.png"));
@@ -144,8 +146,8 @@ void LoginDialog::setUp()
         loginPb->setFocus();
     }
     keepPasswdCB->setChecked(checked);
-    connect(keepPasswdCB, &QCheckBox::toggled, this, [] (bool checked) {
-        core::ConfigStore setting;
+    connect(keepPasswdCB, &QCheckBox::toggled, this, [this] (bool checked) {
+        core::ConfigService &setting = m_configService;
         setting.setValue(core::kLoginKeepPasswd, checked);
         if (!checked) {
             // 取消勾选必须真的把已落盘的密文删掉：旧实现只改布尔值，
@@ -349,7 +351,7 @@ void LoginDialog::onLogin()
         return;
     }
 
-    // 凭据已由 verifyInput() 经 ConfigStore 单一入口写入（秘密字段在那里加密）。
+    // 凭据已由 verifyInput() 经 ConfigService 单一入口写入（秘密字段在那里加密）。
     // "记住密码"只决定 saveToStore() 是否把它们留在磁盘上：这里不能再 remove()，
     // 否则会在 post() 发布快照前把模型里的凭据清掉，网络层拿到空账号密码。
     m_executor->post([login = m_login]() { login->onLogin(); });
@@ -377,24 +379,24 @@ void LoginDialog::onSmsVerificationLogin()
 
 bool LoginDialog::verifyInput()
 {
-    QString userName = userNameLe->text().trimmed();
-    QString passwd = passwdLe->text().trimmed();
-    if (!core::loginflow::isValidUserName(userName)) {
+    // 用户名裁剪、密码原样保留：规则归 core 的 LoginCredentials DTO，
+    // 视图只把两个输入框的文本原样交出去。
+    const core::LoginCredentials credentials =
+        core::LoginCredentials::fromRawInput(userNameLe->text(), passwdLe->text());
+    if (!core::loginflow::isValidUserName(credentials.userName)) {
         // 与 12306 页面一致：用户名、手机号或邮箱，空值也在这里被拒。
         remindLabel1->setText(tr("请输入正确的用户名、手机号或邮箱！"));
         return false;
     }
-    if (!core::loginflow::isValidPassword(passwd)) {
+    if (!core::loginflow::isValidPassword(credentials.password)) {
         remindLabel1->setText(tr("密码长度不能少于6位！"));
         return false;
     }
     remindLabel1->setText(tr(""));
-    // 凭据必须经 ConfigStore 单一入口：秘密字段在那里加密，模型同步与快照发布
-    // 也都在同一处完成。未勾选"记住密码"时 saveToStore() 会在整份提交时清掉
-    // 磁盘上的键，但模型里仍保留本次登录要用的明文。
-    core::ConfigStore setting;
-    setting.setValue(core::kLoginUsername, userName);
-    setting.setValue(core::kLoginPasswd, passwd);
+    // 凭据经 ConfigService 单一入口写入：秘密字段在持久化层加密，模型同步
+    // 与快照发布也都在同一处完成。未勾选"记住密码"时 saveToStore() 会在整份
+    // 提交时清掉磁盘上的键，但模型里仍保留本次登录要用的明文。
+    m_configService.setCredentials(credentials);
     return true;
 }
 

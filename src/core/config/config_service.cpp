@@ -1,0 +1,91 @@
+#include "core/config/config_service.h"
+
+#include "core/config/config_keys.h"
+#include "core/domain/query_date.h"
+#include "core/domain/smtp_directory.h"
+
+namespace core {
+
+ConfigService::ConfigService(bool syncModel)
+    : m_store(syncModel)
+{
+}
+
+QVariant ConfigService::value(const QString &key, const QVariant &fallback) const
+{
+    return m_store.value(key, fallback);
+}
+
+void ConfigService::setValue(const QString &key, const QVariant &value)
+{
+    m_store.setValue(key, value);
+}
+
+void ConfigService::remove(const QString &key)
+{
+    m_store.remove(key);
+}
+
+bool ConfigService::contains(const QString &key) const
+{
+    return m_store.contains(key);
+}
+
+LoginCredentials ConfigService::credentials() const
+{
+    LoginCredentials result;
+    result.userName = m_store.value(kLoginUsername, QString()).toString();
+    result.password = m_store.value(kLoginPasswd, QString()).toString();
+    return result;
+}
+
+void ConfigService::setCredentials(const LoginCredentials &credentials)
+{
+    m_store.setValue(kLoginUsername, credentials.userName);
+    // 秘密字段的加密发生在 ConfigStore，这里只保证传下去的是原样密码。
+    m_store.setValue(kLoginPasswd, credentials.password);
+}
+
+TimeWindow ConfigService::trainTimeWindow() const
+{
+    return normalizeTimeWindow(m_store.value(kTrainBeginHour, 8).toInt(),
+                               m_store.value(kTrainBeginMinute, 0).toInt(),
+                               m_store.value(kTrainEndHour, 12).toInt(),
+                               m_store.value(kTrainEndMinute, 0).toInt());
+}
+
+void ConfigService::setTrainTimeWindow(const TimeWindow &window)
+{
+    const TimeWindow normalized = normalizeTimeWindow(window.beginHour, window.beginMinute,
+                                                      window.endHour, window.endMinute);
+    m_store.setValue(kTrainBeginHour, normalized.beginHour);
+    m_store.setValue(kTrainBeginMinute, normalized.beginMinute);
+    m_store.setValue(kTrainEndHour, normalized.endHour);
+    m_store.setValue(kTrainEndMinute, normalized.endMinute);
+}
+
+QString ConfigService::smtpServerForDomain(const QString &domain) const
+{
+    return core::smtpServerForDomain(domain);
+}
+
+void ConfigService::setSmtpServerForDomain(const QString &domain)
+{
+    const QString server = core::smtpServerForDomain(domain);
+    if (!server.isEmpty()) {
+        m_store.setValue(kEmailNotifyEmailServer, server);
+    }
+}
+
+QString ConfigService::normalizedQueryDate(const QDate &today, int maxAheadDays) const
+{
+    return normalizeQueryDate(m_store.value(kQueryTicketTourDate, QString()).toString(),
+                              today, maxAheadDays);
+}
+
+void ConfigService::setQueryDate(const QString &date)
+{
+    m_store.setValue(kQueryTicketTourDate, date);
+}
+
+} // namespace core

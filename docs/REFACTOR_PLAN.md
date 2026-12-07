@@ -22,12 +22,12 @@
 
 ## 批次 2 配置：单一可变模型 + 写入唯一入口（core 问题 2、3、11、9 部分）
 
-- [ ] 2.1 新增 `core::ConfigService`：唯一读写入口，`set*()` 后统一写 `ConfigStore` + `AppConfig::publish()` + `changed` 信号；`ConfigData` 字段收敛为 private + 访问器
+- [~] 2.1 新增 `core::ConfigService`：唯一读写入口，`set*()` 后统一写 `ConfigStore` + `AppConfig::publish()` + `changed` 信号；`ConfigData` 字段收敛为 private + 访问器（第四十五批：ConfigService 门面已落地，视图不再构造 ConfigStore；`ConfigData` 字段仍公开、未加 `changed` 信号）
 - [ ] 2.2 schema 驱动：`ConfigField` 增加"装载/写回"访问器（`apply`/`read` 函数指针），`loadFromStore()` 由表驱动，默认值只在 schema 一处
 - [ ] 2.3 `ConfigStore::contains/remove` 也走声明校验
 - [ ] 2.4 登录键（`kLoginUsername/kLoginPasswd/kLoginKeepPasswd`）、`kCdnMainCdn`、`kSeatTypeSelectedSeatType` 纳入 `ConfigData`，删除 UI 侧直接 `QSettings`
 - [ ] 2.5 `AppConfig`：`snapshot()` 只由 `ConfigService` 发布；流程 Start 时把快照写入 `FlowContext` 并全程只读；`data()` 收为 private（改为 `ConfigService` 注入）
-- [ ] 2.6 设置页 90 处 `ConfigStore` 双写改为只写 `ConfigService`
+- [x] 2.6 设置页 90 处 `ConfigStore` 双写改为只写 `ConfigService`（第四十五批：6 个分区共享组合根注入的 `ConfigService`，视图内已无 `ConfigStore` 实例；门禁 `check_config_service.py` 固定）
 
 ## 批次 3 订单流程（core 问题 4、5、6、10；net S3、S10、S14、S15）
 
@@ -116,7 +116,7 @@
 - [ ] 9.3 车次 label 统一 `core::trainLabel/trainLabelWithTime`；换站/换日期清空右侧选择并发信号
 - [ ] 9.4 `GrabState` 状态机（Idle/Pending/Grabbing/Stopping），停止等到收尾；`grabMode` 与按时刻触发已拆开、控制器不再读 radio（第三十批）；状态机与停止收尾仍待做
 - [ ] 9.5 `MainWindow` 成员收为 private（第二十九批已做）、删死成员（Low 批：`lastStaFromCode`/`lastStaToCode`）、头文件只留指针（Low 批：具体对话框/图表/通知头移进 .cpp）、组件构造注入；仍待做：把 17 个无外部调用者的 public 方法收进 private、拆构造函数装配、菜单动作不再以 `m_net` 为 context
-- [x] 9.6 `SettingDialog` 拆 `SettingsView` / `ConfigService` / `NotificationService` / `GrabModePolicy`（presenter 控件调用、单一 ConfigStore、车型显隐封装见第二十九批；整页拆分见第四十二批——已拆成 `app::SettingsPage` 基类 + 六个分区类，`SettingDialog` 退化为薄壳）
+- [x] 9.6 `SettingDialog` 拆 `SettingsView` / `ConfigService` / `NotificationService` / `GrabModePolicy`（presenter 控件调用、单一 ConfigStore、车型显隐封装见第二十九批；整页拆分见第四十二批——已拆成 `app::SettingsPage` 基类 + 六个分区类，`SettingDialog` 退化为薄壳；第四十五批：六个分区与所有对话框改接注入的 `ConfigService`）
 - [ ] 9.7 登录/起售/停靠站/更新流程改为 DTO + Flow 对象，UI 不解析 JSON
 - [ ] 9.8 `NetEventRouter` 统一订阅生命周期；`NotificationService` 独立于设置页
 - [ ] 9.9 定时器/对话框/Notify 所有权（parent/成员/`QPointer`），异步回调用 `QPointer`
@@ -181,7 +181,7 @@
 | 批次 | 状态 | 提交 | 说明 |
 | --- | --- | --- | --- |
 | 1 协议字段安全 | 已完成 | f0fa68e | `TrainRowFields` 强类型 + `requiredFields` + 候补行 37/38 越界修复 |
-| 2 配置单一入口 | 完成 | f0fa68e / 8050ad2 / cb7180a | 绑定表（74 键）驱动装载与保存，schema↔绑定由测试强制；登录键进模型；秘密字段加密下沉到 `ConfigStore`；写入改为「同步模型 + 300ms 去抖提交」，退出 `commitNow()`，默认值不落盘。**仍未做**：`data()` 仍是公有可变引用（仅加断言） |
+| 2 配置单一入口 | 完成（2.1 部分） | f0fa68e / 8050ad2 / cb7180a / 待提交 | 绑定表（74 键）驱动装载与保存，schema↔绑定由测试强制；登录键进模型；秘密字段加密下沉到 `ConfigStore`；写入改为「同步模型 + 300ms 去抖提交」，退出 `commitNow()`，默认值不落盘。**第四十五批**：新增 `core::ConfigService` 门面（组合根注入、视图内零 `ConfigStore`），SMTP 映射/密码原样/时间区间跨日/查询日期夹持四条规则下沉 core 并补 12 个单测。**仍未做**：`ConfigData` 字段收敛为 private + `changed` 信号，`data()` 仍是公有可变引用（仅加断言） |
 | 3 订单流程 | 部分 | 7ca4165 / b27285e | `DispatchResult` 拆 Terminated/NoTerminalEdge、流程 epoch、余票单飞、`FlowContext.config` 快照冻结；动作表带 event、删除 `isOrderFlow` 硬编码已做；**未做** SubmitTicket 合并（详见第二十八批） |
 | 4 Analysis 收敛 | 部分 | 8050ad2 / ecfcfee / 078f1da / 待提交 | 席别唯一事实表 `SeatTypeCatalog`、余票矩阵只读、入口隐式初始化、`TrainTypeFilter`；**已做** `grabMode/flowBusy` 退出 core（第三十七批：改 `TrainRowRequest` 的两个显式开关，表格列布局移到 app）；**第三十八批**：`class Analysis` 与全局自由函数删除，改 `core::analysis` 自由函数 + 不可变 `SelectionSnapshot` 输入 + 显式 `AnalysisResult` 输出；四条车次规则、五条席别规则各自合并；`goto again` 消除；core 中文措辞与 `SelectionContext::log` 删除，措辞下沉 app 并经组合根注入 net；**未做** `SelectionContext` 唯一注入、LogBus 统一、Analysis 三段拆分 |
 | 5 领域类型 | 部分 | 8050ad2 | `RequestParams` 去掉 `finish()` 中间态 + `Encoded` 强类型；**已做** `data_types.h` 按领域拆成 7 个头、表格列与位标志移出 core、协议枚举宏改领域枚举（第三十七批）；**未做** bool 策略改 enum、`StationDirectory` 方向强类型、`SessionData` 拆分 |
@@ -198,16 +198,9 @@
 ### 门禁现状
 
 门禁只有一份清单（`scripts/gates.txt`），本地 `scripts/build.sh`、CI
-（`scripts/run_gates.py`）与发布流水线跑的是同一份。当前 **17 项**：
-
-```
-check_layers.py         check_mirror.py          check_redaction.py
-check_headers.py        check_config_writes.py   check_session_scratch.py
-check_flow_strategy.py  check_ui_boundary.py     check_grab_mode.py
-check_selection_key.py  check_log_sinks.py       check_net_contract.py
-check_pay_flow.py       check_seat_lookup.py     check_login_flow.py
-selftest_redaction.py   selftest_log_sinks.py
-```
+（`scripts/run_gates.py`）与发布流水线跑的是同一份。当前 **24 项**，
+以 `scripts/gates.txt` 为唯一事实源；第四十五批新增 `check_config_service.py`，
+固定「视图不构造 ConfigStore、SMTP 映射/密码裁剪/时间区间回绕不回流到视图」。
 
 逐项的实测输出以 `docs/PROJECT_STATUS.md` 与 `scripts/run_gates.py` 的运行结果为准
 （那份清单由 `python scripts/project_status.py --write` 生成，不再在本文里抄一份数字）。

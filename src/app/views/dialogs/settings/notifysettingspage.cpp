@@ -1,5 +1,5 @@
 #include "app/views/dialogs/settings/notifysettingspage.h"
-#include "core/config/config_store.h"
+#include "core/config/config_service.h"
 #include "core/config/configdata.h"
 #include "core/config/config_keys.h"
 #include "core/domain/literals.h"
@@ -23,7 +23,7 @@
 
 namespace app {
 
-NotifySettingsPage::NotifySettingsPage(core::ConfigStore &settings, ConfigData *config,
+NotifySettingsPage::NotifySettingsPage(core::ConfigService &settings, ConfigData *config,
                                         app::NotificationService *notifications, QObject *parent)
     : SettingsPage(settings, config, notifications, parent)
 {
@@ -31,7 +31,7 @@ NotifySettingsPage::NotifySettingsPage(core::ConfigStore &settings, ConfigData *
 
 void NotifySettingsPage::build(QTabWidget *tab)
 {
-    core::ConfigStore &setting = m_settings;
+    core::ConfigService &setting = m_settings;
     QStringList domailName = {
         _("@163.com"),
         _("@126.com"),
@@ -47,7 +47,7 @@ void NotifySettingsPage::build(QTabWidget *tab)
     };
     QCheckBox *notifyEmailCB = new QCheckBox(tr("启用邮件通知"));
     connect(notifyEmailCB, &QCheckBox::toggled, this, [=] (bool checked) {
-        core::ConfigStore &setting = m_settings;
+        core::ConfigService &setting = m_settings;
         setting.setValue(core::kEmailNotifyEmailNotifyEn, checked);
     });
     bool checked = setting.value(core::kEmailNotifyEmailNotifyEn, false).value<bool>();
@@ -80,37 +80,12 @@ void NotifySettingsPage::build(QTabWidget *tab)
     // 地址，避免"内存一个值、磁盘另一个值"互相覆盖（旧实现在简易模式下把 foo@163.com
     // 写进内存、把 foo 写进磁盘，setValue 触发重载后内存又被改回 foo，sendMail() 于是
     // 拿 foo 当发件人；若上次是下拉框写的，重启后还会拼成 foo@163.com@163.com）。
-    const QStringList emailServer = {
-        _("smtp.163.com"),
-        _("smtp.126.com"),
-        _("smtp.qq.com"),
-        _("smtp.outlook.com"),
-        _("smtp.sina.com"),
-        _("smtp.gmail.com"),
-        _("smtp.mail.yahoo.com"),
-        _("smtp.139.com"),
-        _("smtp.189.cn"),
-        _("smtp.wo.cn"),
-        _("smtp.88.com")
-    };
     auto storeSender = [this] (const QString &full) {
-        core::ConfigStore &setting = m_settings;
+        core::ConfigService &setting = m_settings;
         setting.setValue(core::kEmailNotifySenderMailDdress, full);
     };
-    auto smtpServerForDomain = [domailName, emailServer] (const QString &domain) {
-        const int index = static_cast<int>(domailName.indexOf(domain));
-        if (index >= 0 && index < emailServer.size()) {
-            return emailServer[index];
-        }
-        if (domain == _("@yahoo.com")) {
-            return _("smtp.mail.yahoo.com");
-        }
-        QString suffix = domain;
-        if (suffix.startsWith(QLatin1Char('@'))) {
-            suffix = suffix.mid(1);
-        }
-        return suffix.isEmpty() ? QString() : _("smtp.") + suffix;
-    };
+    // 域名 → SMTP 主机映射已经下沉到 core::smtpServerForDomain（可脱离控件单测），
+    // 这里只剩下拉框选项与配置的绑定。
     connect(domainCB, &QComboBox::currentTextChanged, this, [=] (const QString &text) {
         ConfigData *configData = m_config;
         if (configData->notifySetting.emailNotify.advanceMode) {
@@ -121,9 +96,9 @@ void NotifySettingsPage::build(QTabWidget *tab)
         if (!parts.local.isEmpty()) {
             storeSender(core::composeEmailAddress(parts.local, text));
         }
-        const QString server = smtpServerForDomain(text);
+        const QString server = m_settings.smtpServerForDomain(text);
         if (!server.isEmpty()) {
-            core::ConfigStore &setting = m_settings;
+            core::ConfigService &setting = m_settings;
             setting.setValue(core::kEmailNotifyEmailServer, server);
             domainLe->setText(server);
         }
@@ -143,9 +118,9 @@ void NotifySettingsPage::build(QTabWidget *tab)
             senderLe->setText(parts.local);
         }
         if (easy) {
-            const QString server = smtpServerForDomain(domainCB->currentText());
+            const QString server = m_settings.smtpServerForDomain(domainCB->currentText());
             if (!server.isEmpty()) {
-                core::ConfigStore &setting = m_settings;
+                core::ConfigService &setting = m_settings;
                 setting.setValue(core::kEmailNotifyEmailServer, server);
                 domainLe->setText(server);
             }
@@ -157,14 +132,14 @@ void NotifySettingsPage::build(QTabWidget *tab)
                 ConfigData* configData = m_config;
                 if (configData->notifySetting.emailNotify.keepAuthCode && !text.isEmpty())
                 {
-                    core::ConfigStore& setting = m_settings;
+                    core::ConfigService& setting = m_settings;
                     // 加密在持久化层完成，模型里始终是明文。
                     setting.setValue(core::kEmailNotifyAuthCode, text.trimmed());
                 }
                 else if (!configData->notifySetting.emailNotify.keepAuthCode)
                 {
                     // 取消"记住授权码"时立刻删掉已落盘的密文（旧实现只改布尔值）。
-                    core::ConfigStore& setting = m_settings;
+                    core::ConfigService& setting = m_settings;
                     setting.remove(core::kEmailNotifyAuthCode);
                 }
             });
@@ -192,7 +167,7 @@ void NotifySettingsPage::build(QTabWidget *tab)
                         receivers.append(trimmed);
                     }
                 }
-                core::ConfigStore& setting = m_settings;
+                core::ConfigService& setting = m_settings;
                 setting.setValue(core::kEmailNotifyReceiverMailAddress, receivers);
             });
     // 从已经装载好的模型取（而不是再从 store 读一次原始类型），编辑框里显示
@@ -223,7 +198,7 @@ void NotifySettingsPage::build(QTabWidget *tab)
     connect(domainLe, &QLineEdit::textChanged, this,
             [this](const QString& text)
             {
-                core::ConfigStore& setting = m_settings;
+                core::ConfigService& setting = m_settings;
                 setting.setValue(core::kEmailNotifyEmailServer, text);
             });
     text = setting.value(core::kEmailNotifyEmailServer,
@@ -241,7 +216,7 @@ void NotifySettingsPage::build(QTabWidget *tab)
     QCheckBox *useSsl = new QCheckBox(tr("ssl加密发送"));
     QSpinBox *portSb = new QSpinBox;
     connect(portSb, &QSpinBox::valueChanged, this, [this] (int value) {
-        core::ConfigStore &setting = m_settings;
+        core::ConfigService &setting = m_settings;
         setting.setValue(core::kEmailNotifyEmailPort, value);
     });
     int value = setting.value(core::kEmailNotifyEmailPort,
@@ -275,7 +250,7 @@ void NotifySettingsPage::build(QTabWidget *tab)
             senderLe->setPlaceholderText(tr("不需要@xxx后缀"));
             portSb->setValue(useSsl->isChecked() ? 465 : 25);
         }
-        core::ConfigStore &setting = m_settings;
+        core::ConfigService &setting = m_settings;
         setting.setValue(core::kEmailNotifyAdvanceMode, checked);
         ConfigData *configData = m_config;
         // 切换模式后输入框语义变了（简易模式=本地部分，高级模式=完整地址），同步一次
@@ -302,7 +277,7 @@ void NotifySettingsPage::build(QTabWidget *tab)
     senderLe->setPlaceholderText(checked ? tr("需要@xxx后缀") : tr("不需要@xxx后缀"));
 
     connect(useSsl, &QCheckBox::toggled, this, [this, advanceRb] (bool checked) {
-        core::ConfigStore &setting = m_settings;
+        core::ConfigService &setting = m_settings;
         setting.setValue(core::kEmailNotifyEmailEnableSsl, checked);
         if (!advanceRb->isChecked()) {
             // 简易模式下端口由 SSL 决定，同样走单一写入入口，避免只改内存。
@@ -314,7 +289,7 @@ void NotifySettingsPage::build(QTabWidget *tab)
     useSsl->setChecked(checked);
     vlayout->addWidget(useSsl);
     connect(keepAuthCodeCB, &QCheckBox::toggled, this, [this] (bool checked) {
-        core::ConfigStore &setting = m_settings;
+        core::ConfigService &setting = m_settings;
         setting.setValue(core::kEmailNotifyKeepAuthCode, checked);
         if (!checked) {
             setting.remove(core::kEmailNotifyAuthCode);
@@ -352,9 +327,9 @@ void NotifySettingsPage::build(QTabWidget *tab)
             storeSender(full);
         }
         if (easy && m_config->notifySetting.emailNotify.emailServer.isEmpty()) {
-            const QString server = smtpServerForDomain(domain);
+            const QString server = m_settings.smtpServerForDomain(domain);
             if (!server.isEmpty()) {
-                core::ConfigStore &serverSetting = m_settings;
+                core::ConfigService &serverSetting = m_settings;
                 serverSetting.setValue(core::kEmailNotifyEmailServer, server);
                 domainLe->setText(server);
             }

@@ -18,7 +18,7 @@ class GeneralSettingsPage : public SettingsPage
 {
     Q_OBJECT
 public:
-    explicit GeneralSettingsPage(core::ConfigStore &settings, ConfigData *config,
+    explicit GeneralSettingsPage(core::ConfigService &settings, ConfigData *config,
                                  app::NotificationService *notifications = nullptr,
                                  QObject *parent = nullptr);
 

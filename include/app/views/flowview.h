@@ -10,6 +10,7 @@
 class QWidget;
 class LoginDialog;
 class ConfigData;
+namespace core { class ConfigService; }
 class ILoginService;
 namespace net { class NetworkExecutor; }
 
@@ -24,7 +25,7 @@ class FlowView : public QObject
 
 public:
     FlowView(net::NetworkExecutor *executor, ILoginService *login, ConfigData *config,
-             QWidget *window, QObject *parent = nullptr);
+             core::ConfigService &configService, QWidget *window, QObject *parent = nullptr);
 
 public slots:
     void showConfirmation(const QString &title, const QString &question,

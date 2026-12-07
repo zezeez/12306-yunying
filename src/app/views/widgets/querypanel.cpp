@@ -12,8 +12,9 @@
 #include "app/presentation/station_usage_store.h"
 #include "app/views/widgets/completeredit.h"
 #include "core/config/config_keys.h"
-#include "core/config/config_store.h"
+#include "core/config/config_service.h"
 #include "core/config/configdata.h"
+#include "core/domain/query_date.h"
 #include "core/domain/literals.h"
 #include "core/log/log_bus.h"
 
@@ -32,14 +33,17 @@ const char *const kCompleterStyle =
 
 QString dateStorageFormat()
 {
-    return QStringLiteral("yyyy-MM-dd");
+    // 存储格式只在 core 里声明一次，控件与配置读写共用。
+    return QLatin1String(core::kQueryDateStorageFormat);
 }
 
 } // namespace
 
-QueryPanel::QueryPanel(ConfigData *config, StationDirectory *directory, core::LogBus *log, QWidget *parent)
+QueryPanel::QueryPanel(ConfigData *config, StationDirectory *directory, core::LogBus *log,
+                       core::ConfigService &configService, QWidget *parent)
     : QObject(parent),
       m_config(config),
+      m_configService(configService),
       m_directory(directory),
       m_log(log),
       m_usageStore(std::make_unique<StationUsageStore>())
@@ -150,18 +154,18 @@ void QueryPanel::restoreFromConfig()
     m_lastFromCode = m_config->getUserConfig().staFromCode;
     m_lastToCode = m_config->getUserConfig().staToCode;
 
+    // 日期规范化（历史日期、未来超出 14 天、非法格式）归 core 的纯规则；
+    // 视图只负责把结果回填控件，并在被夹持时经 ConfigService 写回配置。
     const QDate curDate = QDate::currentDate();
-    const QDate setDate = QDate::fromString(uc.tourDate, dateStorageFormat());
-    const QDate effectiveDate = (!setDate.isValid() || setDate < curDate) ? curDate : setDate;
+    const QString normalized = m_configService.normalizedQueryDate(curDate);
+    const QDate effectiveDate =
+        QDate::fromString(normalized, QLatin1String(core::kQueryDateStorageFormat));
     {
-        // 回填控件不应触发 dateChanged 再写一遍磁盘；只有历史日期被夹到今天时，
-        // 才在下面明确走一次 ConfigStore，让模型/磁盘一起改正。
         const QSignalBlocker blocker(m_dateDe);
         m_dateDe->setDate(effectiveDate);
     }
-    if (effectiveDate != setDate) {
-        core::ConfigStore setting;
-        setting.setValue(core::kQueryTicketTourDate, effectiveDate.toString(dateStorageFormat()));
+    if (normalized != uc.tourDate) {
+        m_configService.setQueryDate(normalized);
     }
     m_dateDe->setDateRange(curDate, curDate.addDays(14));
 }
@@ -201,7 +205,7 @@ void QueryPanel::onFromEdited()
     if (resolved.status == StationCodeStatus::DirectoryNotReady) {
         // 目录由网络异步加载，启动期可能比用户输入晚到。此时 codeByName 空
         // 不代表站名无效：先把站名落盘，installCompleters() 拿到目录后会补三字码。
-        core::ConfigStore setting;
+        core::ConfigService &setting = m_configService;
         setting.setValue(core::kQueryTicketFromStationName, name);
         postLog(_("车站目录尚未加载完成，已保存出发站名称'%1'，待目录就绪后解析三字码")
                             .arg(name));
@@ -212,10 +216,10 @@ void QueryPanel::onFromEdited()
                             .arg(name));
         return;
     }
-    // 站名只走 ConfigStore 单一入口（经绑定表同步模型），不再手工双写模型。
+    // 站名只走 ConfigService 单一入口（经绑定表同步模型），不再手工双写模型。
     // 放在 emit 之前，保证订阅者看到的模型已是最新值。
     m_config->setStationCodes(resolved.code, uc.staToCode);
-    core::ConfigStore setting;
+    core::ConfigService &setting = m_configService;
     setting.setValue(core::kQueryTicketFromStationName, name);
     if (resolved.code != m_lastFromCode) {
         m_lastFromCode = resolved.code;
@@ -234,7 +238,7 @@ void QueryPanel::onToEdited()
 
     const StationCodeResolution resolved = resolveStationCode(*m_directory, name);
     if (resolved.status == StationCodeStatus::DirectoryNotReady) {
-        core::ConfigStore setting;
+        core::ConfigService &setting = m_configService;
         setting.setValue(core::kQueryTicketToStationName, name);
         postLog(_("车站目录尚未加载完成，已保存到达站名称'%1'，待目录就绪后解析三字码")
                             .arg(name));
@@ -246,7 +250,7 @@ void QueryPanel::onToEdited()
         return;
     }
     m_config->setStationCodes(uc.staFromCode, resolved.code);
-    core::ConfigStore setting;
+    core::ConfigService &setting = m_configService;
     setting.setValue(core::kQueryTicketToStationName, name);
     if (resolved.code != m_lastToCode) {
         m_lastToCode = resolved.code;
@@ -257,7 +261,7 @@ void QueryPanel::onToEdited()
 void QueryPanel::onDateChanged(const QDate &date)
 {
     const QString text = date.toString(dateStorageFormat());
-    core::ConfigStore setting;
+    core::ConfigService &setting = m_configService;
     setting.setValue(core::kQueryTicketTourDate, text);
     emit selectionChanged();
 }
@@ -270,11 +274,11 @@ void QueryPanel::onSwapClicked()
     m_fromLe->setText(m_toLe->text());
     m_toLe->setText(from);
 
-    // 站名经 ConfigStore 单一入口交换（绑定表同步模型），用局部变量保存交换前的
+    // 站名经 ConfigService 单一入口交换（绑定表同步模型），用局部变量保存交换前的
     // 值，避免直接 swap 模型成员。
     const QString fromName = uc.staToName;
     const QString toName = uc.staFromName;
-    core::ConfigStore setting;
+    core::ConfigService &setting = m_configService;
     setting.setValue(core::kQueryTicketFromStationName, fromName);
     setting.setValue(core::kQueryTicketToStationName, toName);
 

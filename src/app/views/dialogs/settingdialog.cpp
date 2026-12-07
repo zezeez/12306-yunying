@@ -11,8 +11,10 @@
 #include <QTabWidget>
 #include <QVBoxLayout>
 
-SettingDialog::SettingDialog(app::NotificationService *notifications, ConfigData *config, QWidget *parent)
+SettingDialog::SettingDialog(app::NotificationService *notifications, ConfigData *config,
+                             core::ConfigService &settings, QWidget *parent)
     : QDialog(parent)
+    , m_settings(settings)
     , m_config(config)
     , m_notifications(notifications)
 {
@@ -23,8 +25,8 @@ SettingDialog::~SettingDialog() = default;
 void SettingDialog::setUp()
 {
     // 构建控件时 setChecked()/setValue() 会触发写配置的回调。这里统一挂起
-    // ConfigStore 的持久化：初始化只读磁盘，不能反过来把旧值再写一遍。
-    core::ConfigStore::ConfigWriteGuard writeGuard;
+    // 配置的持久化：初始化只读磁盘，不能反过来把旧值再写一遍。
+    core::ConfigService::ConfigWriteGuard writeGuard;
 
     QTabWidget *tabWidget = new QTabWidget;
     QVBoxLayout *vLayout = new QVBoxLayout;

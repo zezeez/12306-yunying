@@ -14,7 +14,7 @@ class PaySettingsPage : public SettingsPage
 {
     Q_OBJECT
 public:
-    explicit PaySettingsPage(core::ConfigStore &settings, ConfigData *config,
+    explicit PaySettingsPage(core::ConfigService &settings, ConfigData *config,
                              app::NotificationService *notifications = nullptr,
                              QObject *parent = nullptr);
 

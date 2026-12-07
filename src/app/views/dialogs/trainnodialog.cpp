@@ -1,7 +1,8 @@
 #include "app/views/dialogs/trainnodialog.h"
 #include "core/config/config_keys.h"
-#include "core/config/config_store.h"
+#include "core/config/config_service.h"
 #include "core/domain/train_description.h"
+#include "core/domain/time_window.h"
 #include "core/domain/literals.h"
 #include "core/config/appconfig.h"
 #include "core/session/sessiondata.h"
@@ -16,8 +17,11 @@
 #include <QButtonGroup>
 #include <QGroupBox>
 #include <QTimeEdit>
-TrainNoDialog::TrainNoDialog(SelectionModel *selection, ConfigData *config, QWidget *parent) :
+#include <QSignalBlocker>
+TrainNoDialog::TrainNoDialog(SelectionModel *selection, ConfigData *config,
+                             core::ConfigService &configService, QWidget *parent) :
     QDialog(parent)
+    , m_configService(configService)
 {
     m_selection = selection;
     m_config = config;
@@ -37,7 +41,7 @@ TrainNoDialog::~TrainNoDialog()
 void TrainNoDialog::setUp()
 {
     // 初始化阶段只回填控件，不把控件初值写回磁盘。
-    core::ConfigStore::ConfigWriteGuard writeGuard;
+    core::ConfigService::ConfigWriteGuard writeGuard;
 
     QFont font;
 
@@ -55,10 +59,10 @@ void TrainNoDialog::setUp()
     QRadioButton *rb = new QRadioButton(tr("按选中车次的顺序提交"));
     rb->setFont(font);
     connect(rb, &QRadioButton::toggled, this, [&](bool checked) {
-        core::ConfigStore setting;
+        core::ConfigService &setting = m_configService;
         setting.setValue(core::kTrainStrictTrain, checked);
     });
-    core::ConfigStore setting;
+    core::ConfigService &setting = m_configService;
     bool checked = setting.value(core::kTrainStrictTrain, false).value<bool>();
     rb->setChecked(checked);
     rb->setFont(font);
@@ -67,7 +71,7 @@ void TrainNoDialog::setUp()
     rb = new QRadioButton(tr("按列车发车时间顺序提交"));
     rb->setFont(font);
     connect(rb, &QRadioButton::toggled, this, [&](bool checked) {
-        core::ConfigStore setting;
+        core::ConfigService &setting = m_configService;
         setting.setValue(core::kTrainStrictStartTime, checked);
     });
     checked = setting.value(core::kTrainStrictStartTime, false).value<bool>();
@@ -77,7 +81,7 @@ void TrainNoDialog::setUp()
     vLayout4->addWidget(rb);
     rb = new QRadioButton(tr("行程时间短的车次优先提交"));
     connect(rb, &QRadioButton::toggled, this, [&](bool checked) {
-        core::ConfigStore setting;
+        core::ConfigService &setting = m_configService;
         setting.setValue(core::kTrainTravelTimeShort, checked);
     });
     checked = setting.value(core::kTrainTravelTimeShort, false).value<bool>();
@@ -98,7 +102,7 @@ void TrainNoDialog::setUp()
         preferXGRb->setEnabled(checked);
         preferTKRb->setEnabled(checked);
         timeRangeRb->setEnabled(checked);
-        core::ConfigStore setting;
+        core::ConfigService &setting = m_configService;
         setting.setValue(core::kTrainSufficientTicket, checked);
     });
     checked = setting.value(core::kTrainSufficientTicket, true).value<bool>();
@@ -120,7 +124,7 @@ void TrainNoDialog::setUp()
         if (!checked) {
             return;
         }
-        core::ConfigStore setting;
+        core::ConfigService &setting = m_configService;
         setting.setValue(core::kTrainPreferG, false);
         setting.setValue(core::kTrainPreferD, false);
     });
@@ -132,7 +136,7 @@ void TrainNoDialog::setUp()
     vLayout5->addWidget(defaultRb);
 
     connect(preferXGRb, &QRadioButton::toggled, this, [this](bool checked) {
-        core::ConfigStore setting;
+        core::ConfigService &setting = m_configService;
         setting.setValue(core::kTrainPreferG, checked);
     });
 
@@ -144,7 +148,7 @@ void TrainNoDialog::setUp()
     vLayout5->addWidget(preferXGRb);
 
     connect(preferTKRb, &QRadioButton::toggled, this, [this](bool checked) {
-        core::ConfigStore setting;
+        core::ConfigService &setting = m_configService;
         setting.setValue(core::kTrainPreferD, checked);
     });
     checked = setting.value(core::kTrainPreferD, false).value<bool>();
@@ -154,7 +158,7 @@ void TrainNoDialog::setUp()
     vLayout5->addWidget(preferTKRb);
 
     connect(timeRangeRb, &QRadioButton::toggled, this, [this](bool checked) {
-        core::ConfigStore setting;
+        core::ConfigService &setting = m_configService;
         setting.setValue(core::kTrainPreferTimeRange, checked);
     });
     checked = setting.value(core::kTrainPreferTimeRange, false).value<bool>();
@@ -171,43 +175,52 @@ void TrainNoDialog::setUp()
     QHBoxLayout *hLayout2 = new QHBoxLayout;
     QTimeEdit *timeEdit1 = new QTimeEdit;
     QTimeEdit *timeEdit2 = new QTimeEdit;
-    connect(timeEdit1, &QDateTimeEdit::timeChanged, this, [=] (QTime time) {
-        core::ConfigStore setting;
-        if (time >= timeEdit2->time()) {
-            timeEdit2->setTime(QTime(time.hour() + 1, timeEdit2->time().minute(),
-                                     timeEdit2->time().second()));
-            setting.setValue(core::kTrainEndHour, time.hour() + 1);
-            setting.setValue(core::kTrainEndMinute, timeEdit2->time().minute());
+    // 区间规则（夹取、跨日、小时回绕）全在 core::TimeWindow：控件只把两个
+    // QTime 交给 DTO，再按规范化结果回填，杜绝 QTime(24, x) 与 endHour=24。
+    auto applyWindow = [this, timeEdit1, timeEdit2](const core::TimeWindow &window) {
+        const QSignalBlocker b1(timeEdit1);
+        const QSignalBlocker b2(timeEdit2);
+        timeEdit1->setTime(core::beginTimeOf(window));
+        timeEdit2->setTime(core::endTimeOf(window));
+        m_configService.setTrainTimeWindow(window);
+    };
+    connect(timeEdit1, &QDateTimeEdit::timeChanged, this, [this, applyWindow] (QTime time) {
+        const core::TimeWindow current = m_configService.trainTimeWindow();
+        core::TimeWindow next = core::normalizeTimeWindow(
+            time.hour(), time.minute(), current.endHour, current.endMinute);
+        // 同一天内起点追上终点时把终点顺延一小时（23 点回绕到 0 点）；
+        // 已经跨日的区间保持跨日，不让用户改起点时把终点拉回同一天。
+        if (!next.crossesMidnight && time >= core::endTimeOf(next)) {
+            next = core::normalizeTimeWindow(next.beginHour, next.beginMinute,
+                                             core::nextHour(time.hour()), next.endMinute);
         }
-        setting.setValue(core::kTrainBeginHour, time.hour());
-        setting.setValue(core::kTrainBeginMinute, time.minute());
+        applyWindow(next);
     });
 
-    connect(timeEdit2, &QDateTimeEdit::timeChanged, this, [=] (QTime time) {
-        core::ConfigStore setting;
-
-        if (time <= timeEdit1->time()) {
-            timeEdit1->setTime(QTime(time.hour() - 1, timeEdit1->time().minute(),
-                                     timeEdit1->time().second()));
-            setting.setValue(core::kTrainBeginHour, time.hour() - 1);
-            setting.setValue(core::kTrainBeginMinute, timeEdit1->time().minute());
+    connect(timeEdit2, &QDateTimeEdit::timeChanged, this, [this, applyWindow] (QTime time) {
+        const core::TimeWindow current = m_configService.trainTimeWindow();
+        core::TimeWindow next = core::normalizeTimeWindow(
+            current.beginHour, current.beginMinute, time.hour(), time.minute());
+        if (!next.crossesMidnight && time <= core::beginTimeOf(next)) {
+            next = core::normalizeTimeWindow(core::previousHour(time.hour()), next.beginMinute,
+                                             next.endHour, next.endMinute);
         }
-        setting.setValue(core::kTrainEndHour, time.hour());
-        setting.setValue(core::kTrainEndMinute, time.minute());
+        applyWindow(next);
     });
     timeEdit1->setDisplayFormat(QStringLiteral("hh:mm"));
     timeEdit1->setTime(QTime(8, 0));
-    timeEdit1->setMaximumTime(QTime(22, 59, 0));
+    timeEdit1->setMaximumTime(QTime(23, 59, 0));
     timeEdit2->setDisplayFormat(QStringLiteral("hh:mm"));
     timeEdit2->setTime(QTime(12, 0));
     timeEdit2->setMaximumTime(QTime(23, 59, 0));
-    timeEdit2->setMinimumTime(QTime(1, 0, 0));
-    int hour = setting.value(core::kTrainBeginHour, 8).value<int>();
-    int minute = setting.value(core::kTrainBeginMinute, 0).value<int>();
-    timeEdit1->setTime(QTime(hour, minute));
-    hour = setting.value(core::kTrainEndHour, 12).value<int>();
-    minute = setting.value(core::kTrainEndMinute, 0).value<int>();
-    timeEdit2->setTime(QTime(hour, minute));
+    timeEdit2->setMinimumTime(QTime(0, 0, 0));
+    const core::TimeWindow restored = m_configService.trainTimeWindow();
+    {
+        const QSignalBlocker b1(timeEdit1);
+        const QSignalBlocker b2(timeEdit2);
+        timeEdit1->setTime(core::beginTimeOf(restored));
+        timeEdit2->setTime(core::endTimeOf(restored));
+    }
 
     hLayout2->addWidget(timeEdit1);
     QLabel *label = new QLabel(QStringLiteral("-"));

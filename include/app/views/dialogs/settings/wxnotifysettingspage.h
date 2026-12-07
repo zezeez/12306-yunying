@@ -15,7 +15,7 @@ class WxNotifySettingsPage : public SettingsPage
 {
     Q_OBJECT
 public:
-    explicit WxNotifySettingsPage(core::ConfigStore &settings, ConfigData *config,
+    explicit WxNotifySettingsPage(core::ConfigService &settings, ConfigData *config,
                                   app::NotificationService *notifications = nullptr,
                                   QObject *parent = nullptr);
 

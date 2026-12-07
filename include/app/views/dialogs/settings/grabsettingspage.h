@@ -16,7 +16,7 @@ class GrabSettingsPage : public SettingsPage
 {
     Q_OBJECT
 public:
-    explicit GrabSettingsPage(core::ConfigStore &settings, ConfigData *config,
+    explicit GrabSettingsPage(core::ConfigService &settings, ConfigData *config,
                               app::NotificationService *notifications = nullptr,
                               QObject *parent = nullptr);
 

@@ -4,7 +4,7 @@
 #include <QDialog>
 #include <QVector>
 
-#include "core/config/config_store.h"
+#include "core/config/config_service.h"
 
 class ConfigData;
 
@@ -23,7 +23,7 @@ class PaySettingsPage;
 // 六个页签的内容以前全挤在这个类里（1300 多行、八十多个 connect），改一个
 // 页签要在同一个文件里翻另外五个。现在拆成 app::SettingsPage 的六个分区
 // 类，本类只剩三件事：
-//   * 持有全设置页共用的那一个 ConfigStore 与 ConfigData；
+//   * 持有全设置页共用的那一个 ConfigService 与 ConfigData；
 //   * 建好六个分区并挂到页签上；
 //   * 把对外的几个窄接口转发给对应分区。
 class SettingDialog : public QDialog
@@ -31,7 +31,7 @@ class SettingDialog : public QDialog
     Q_OBJECT
 public:
     explicit SettingDialog(app::NotificationService *notifications, ConfigData *config,
-                           QWidget *parent = nullptr);
+                           core::ConfigService &settings, QWidget *parent = nullptr);
     ~SettingDialog() override;
 
     // 构建六个页签。
@@ -52,9 +52,9 @@ signals:
     void timeSyncRequested();
 
 private:
-    // 配置写入仍只有 ConfigStore 一个入口；六个分区共用这一个实例，
+    // 配置写入仍只有 ConfigService 一个入口；六个分区共用这一个实例，
     // 避免在几十个槽里反复构造 QSettings（同一个键被不同实例读写时容易读到旧值）。
-    core::ConfigStore m_settings;
+    core::ConfigService &m_settings;
     // 配置由主窗口注入：设置页读写的是同一份 ConfigData，不再自己取单例。
     ConfigData *m_config = nullptr;
     // 通知投递在服务里，不在对话框里；设置页只在需要时用它发测试消息。

@@ -3,7 +3,7 @@
 
 #include <QObject>
 
-#include "core/config/config_store.h"
+#include "core/config/config_service.h"
 
 class ConfigData;
 class QTabWidget;
@@ -20,7 +20,7 @@ class NotificationService;
 //
 // 分区之间不互相持有、也不互相调用：需要跨分区的事由 SettingDialog 编排。
 // 共享的只有两样，都由本基类持有：
-//   * 一个 core::ConfigStore —— 全设置页共用同一份，写入的唯一入口；
+//   * 一个 core::ConfigService —— 全设置页共用同一份，写入的唯一入口；
 //   * 一个 ConfigData —— 已装载的配置模型，控件初值从这里读。
 //
 // 通知投递在服务里，不在对话框里；分区只在需要发测试消息时用它。
@@ -28,7 +28,7 @@ class SettingsPage : public QObject
 {
     Q_OBJECT
 public:
-    explicit SettingsPage(core::ConfigStore &settings, ConfigData *config,
+    explicit SettingsPage(core::ConfigService &settings, ConfigData *config,
                           app::NotificationService *notifications = nullptr,
                           QObject *parent = nullptr);
     ~SettingsPage() override;
@@ -42,7 +42,7 @@ public:
 protected:
     // 全设置页共用的那一个配置写入入口。分区不另建实例：
     // 同一个键被不同实例读写时容易读到旧值。
-    core::ConfigStore &m_settings;
+    core::ConfigService &m_settings;
     // 已装载的配置模型：控件初值从这里取，不再自己取单例。
     ConfigData *m_config = nullptr;
     // 通知投递在服务里，不在对话框里；分区只在需要时用它发测试消息。

@@ -2,7 +2,7 @@
 
 namespace app {
 
-SettingsPage::SettingsPage(core::ConfigStore &settings, ConfigData *config,
+SettingsPage::SettingsPage(core::ConfigService &settings, ConfigData *config,
                            app::NotificationService *notifications, QObject *parent)
     : QObject(parent)
     , m_settings(settings)

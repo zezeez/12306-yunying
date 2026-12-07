@@ -1,6 +1,6 @@
 #include "app/views/dialogs/passengerdialog.h"
 #include "core/config/config_keys.h"
-#include "core/config/config_store.h"
+#include "core/config/config_service.h"
 #include "core/domain/literals.h"
 #include "app/state/selectionmodel.h"
 #include "core/config/appconfig.h"
@@ -16,10 +16,13 @@
 #include "net/transport/networkexecutor.h"
 #include "net/contracts/iqueryservice.h"
 
-PassengerDialog::PassengerDialog(net::NetworkExecutor *executor, IQueryService *query, SelectionModel *selection, ConfigData *config, QWidget *parent) :
+PassengerDialog::PassengerDialog(net::NetworkExecutor *executor, IQueryService *query,
+                                 SelectionModel *selection, ConfigData *config,
+                                 core::ConfigService &configService, QWidget *parent) :
     QDialog(parent)
     , m_executor(executor)
     , m_query(query)
+    , m_configService(configService)
 {
     m_config = config;
     m_selection = selection;
@@ -33,7 +36,7 @@ PassengerDialog::~PassengerDialog()
 void PassengerDialog::setUp()
 {
     // 初始化阶段只回填控件，不把控件初值写回磁盘。
-    core::ConfigStore::ConfigWriteGuard writeGuard;
+    core::ConfigService::ConfigWriteGuard writeGuard;
 
     dListWidget->setListMinimumWidth(100);
     dListWidget->setLeftTitle(tr("未选中的乘车人："));
@@ -49,7 +52,7 @@ void PassengerDialog::setUp()
     vLayout4->addWidget(label);
     QRadioButton *rbPartial = new QRadioButton(QStringLiteral("部分提交(按选中乘车人的顺序)"));
     connect(rbPartial, &QRadioButton::toggled, this, [this] (bool checked) {
-        core::ConfigStore setting;
+        core::ConfigService &setting = m_configService;
         setting.setValue(core::kTicketPartialSubmit, checked);
     });
     btnGroup->addButton(rbPartial);
@@ -61,7 +64,7 @@ void PassengerDialog::setUp()
     // 记住上次的选择：原来这里无条件 setChecked(true)，重启即回落成"部分提交"。
     {
         // guard 期间 value() 以活模型为准；setChecked 触发的写入只同步模型、不落盘。
-        core::ConfigStore setting;
+        core::ConfigService &setting = m_configService;
         const bool partial = setting.value(core::kTicketPartialSubmit, true).value<bool>();
         (partial ? rbPartial : rbNoSubmit)->setChecked(true);
     }

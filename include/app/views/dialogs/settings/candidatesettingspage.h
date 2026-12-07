@@ -13,7 +13,7 @@ class CandidateSettingsPage : public SettingsPage
 {
     Q_OBJECT
 public:
-    explicit CandidateSettingsPage(core::ConfigStore &settings, ConfigData *config,
+    explicit CandidateSettingsPage(core::ConfigService &settings, ConfigData *config,
                                    app::NotificationService *notifications = nullptr,
                                    QObject *parent = nullptr);
 

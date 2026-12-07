@@ -22,6 +22,7 @@
 #include "app/platform/sysutil.h"
 
 #include "core/config/appconfig.h"
+#include "core/config/config_service.h"
 #include "core/session/sessiondata.h"
 
 #include "core/log/log_bus.h"
@@ -85,6 +86,8 @@ int main(int argc, char *argv[])
     // 日志总线要先建好：凭据存不下或解不开时，原因要写进界面可见的日志。
     app::SecretStore::install(&logBus);
     AppConfig::instance().publish();
+    // 全界面共享一个配置门面：视图只做控件与 DTO 的绑定，规则在 core。
+    core::ConfigService configService;
 
     // 网络栈整体在工作线程内构造：QNetworkAccessManager、CookieJar、各项 QTimer
     // 的线程亲和性都取构造线程，构造完再 moveToThread 会让它们留在界面线程。
@@ -122,7 +125,7 @@ int main(int argc, char *argv[])
     MainWindow *mainWindow = new MainWindow(stack->executor(), stack->metrics(), stack->logBus(),
                                             stack->support(), stack->login(), stack->pay(),
                                             stack->query(), stack->orderFlowService(),
-                                            &AppConfig::instance().data());
+                                            &AppConfig::instance().data(), configService);
     mainWindow->setUp();
     mainWindow->setWindowTitle(QObject::tr("云映 ") + QObject::tr(THISVERSION));
     mainWindow->setWindowIcon(QIcon(_(":/icon/images/ticket.ico")));

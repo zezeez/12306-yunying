@@ -145,8 +145,8 @@ def check_settings_shell(raw: str, header: bool) -> list[str]:
             findings.append("trainTypeShowVec must not be a public field")
         if "QVector<bool> visibleTrainTypes() const" not in code:
             findings.append("visibleTrainTypes() read-only accessor is missing")
-        if "core::ConfigStore m_settings" not in code:
-            findings.append("SettingDialog needs one shared ConfigStore member")
+        if "core::ConfigService &m_settings" not in code:
+            findings.append("SettingDialog needs one shared ConfigService member")
     else:
         if LOCAL_STORE.search(code):
             findings.append("SettingDialog must not construct local ConfigStore instances")
@@ -167,8 +167,8 @@ def check_settings_page(raw: str, header: bool, label: str,
     else:
         if LOCAL_STORE.search(code):
             findings.append(f"{label}: must not construct local ConfigStore instances")
-        if needs_store_ref and "core::ConfigStore &setting = m_settings" not in code:
-            findings.append(f"{label}: slots must use the shared ConfigStore member")
+        if needs_store_ref and "core::ConfigService &setting = m_settings" not in code:
+            findings.append(f"{label}: slots must use the shared ConfigService member")
     return findings
 
 
@@ -234,7 +234,7 @@ def selftest() -> bool:
             print(f"SELFTEST presenter(good): {snippet} -> {found}")
             ok = False
     bad_settings = "core::ConfigStore setting;\ntrainTypeShowVec['G'] = checked ? 1 : 0;"
-    good_settings = "core::ConfigStore &setting = m_settings;\nsetTrainTypeVisible('G', checked);"
+    good_settings = "core::ConfigService &setting = m_settings;\nsetTrainTypeVisible('G', checked);"
     if not check_settings_page(bad_settings, False, "test"):
         print("SELFTEST: missed local ConfigStore / old vector write")
         ok = False
@@ -245,7 +245,7 @@ def selftest() -> bool:
     if not check_settings_shell(bad_shell, True):
         print("SELFTEST: missed public trainTypeShowVec field")
         ok = False
-    good_shell = "QVector<bool> visibleTrainTypes() const;\ncore::ConfigStore m_settings;"
+    good_shell = "QVector<bool> visibleTrainTypes() const;\ncore::ConfigService &m_settings;"
     if check_settings_shell(good_shell, True):
         print("SELFTEST: false positive on read-only accessor + shared store")
         ok = False
@@ -315,11 +315,11 @@ def main() -> int:
     if settings_dir.is_dir():
         for path in sorted(settings_dir.glob("*.cpp")):
             code = strip_code(path.read_text(encoding="utf-8", errors="replace"))
-            store_refs += code.count("core::ConfigStore &setting = m_settings")
+            store_refs += code.count("core::ConfigService &setting = m_settings")
             visibility_writes += code.count("setTrainTypeVisible(")
     if store_refs < 50:
         violations.append(
-            f"src/app/views/dialogs/settings: expected >=50 shared ConfigStore references, got {store_refs}")
+            f"src/app/views/dialogs/settings: expected >=50 shared ConfigService references, got {store_refs}")
     if visibility_writes < 15:
         violations.append(
             f"src/app/views/dialogs/settings: expected >=15 checkbox writes via setTrainTypeVisible(), got {visibility_writes}")

@@ -1,6 +1,6 @@
 #include "app/views/dialogs/seattypedialog.h"
 #include "core/config/config_keys.h"
-#include "core/config/config_store.h"
+#include "core/config/config_service.h"
 #include "core/domain/literals.h"
 #include "core/config/appconfig.h"
 #include "core/domain/seat_type_catalog.h"
@@ -16,8 +16,10 @@
 #include <QTimer>
 #include <QPainter>
 
-SeatTypeDialog::SeatTypeDialog(SelectionModel *selection, ConfigData *config, QWidget *parent) :
+SeatTypeDialog::SeatTypeDialog(SelectionModel *selection, ConfigData *config,
+                               core::ConfigService &configService, QWidget *parent) :
     QDialog(parent)
+    , m_configService(configService)
 {
     m_selection = selection;
     m_config = config;
@@ -32,7 +34,7 @@ void SeatTypeDialog::setUp()
 {
     // 回填已选席别、给单选按钮设初值都会触发信号回调。初始化阶段只同步模型，
     // 不把控件初值写回磁盘。
-    core::ConfigStore::ConfigWriteGuard writeGuard;
+    core::ConfigService::ConfigWriteGuard writeGuard;
 
     dListWidget->setListMinimumWidth(100);
     //dListWidget->setListMinimumHeight(210);
@@ -49,7 +51,7 @@ void SeatTypeDialog::setUp()
     }
     dListWidget->setLeftCurrentRow(0);
 
-    core::ConfigStore setting;
+    core::ConfigService &setting = m_configService;
     QList<QString> selSeatTypeList = setting.value(core::kSeatTypeSelectedSeatType).toStringList();
     for (auto &seatType : selSeatTypeList) {
         dListWidget->moveLeftItemToRight(seatType, Qt::MatchExactly);
@@ -106,7 +108,7 @@ void SeatTypeDialog::setUp()
     QButtonGroup *btnGroup = new QButtonGroup;
     QRadioButton *rb = new QRadioButton(tr("按选中席别的顺序提交"));
     connect(rb, &QRadioButton::toggled, this, [&](bool checked) {
-        core::ConfigStore setting;
+        core::ConfigService &setting = m_configService;
         setting.setValue(core::kSeatTypeStrictSeatType, checked);
     });
     bool checked = setting.value(core::kSeatTypeStrictSeatType, false).value<bool>();
@@ -115,7 +117,7 @@ void SeatTypeDialog::setUp()
     vLayout4->addWidget(rb);
     rb = new QRadioButton(tr("余票充足的席别优先提交"));
     connect(rb, &QRadioButton::toggled, this, [&](bool checked) {
-        core::ConfigStore setting;
+        core::ConfigService &setting = m_configService;
         setting.setValue(core::kSeatTypeSufficientSeatType, checked);
     });
     checked = setting.value(core::kSeatTypeSufficientSeatType, false).value<bool>();
@@ -124,7 +126,7 @@ void SeatTypeDialog::setUp()
     vLayout4->addWidget(rb);
     rb = new QRadioButton(tr("余票充足时价格低的席别优先提交"));
     connect(rb, &QRadioButton::toggled, this, [&](bool checked) {
-        core::ConfigStore setting;
+        core::ConfigService &setting = m_configService;
         setting.setValue(core::kSeatTypePriceLowSufficient, checked);
     });
     checked = setting.value(core::kSeatTypePriceLowSufficient, true).value<bool>();
@@ -134,7 +136,7 @@ void SeatTypeDialog::setUp()
     //rb->setChecked(true);
     rb = new QRadioButton(tr("价格低的席别优先提交"));
     connect(rb, &QRadioButton::toggled, this, [&](bool checked) {
-        core::ConfigStore setting;
+        core::ConfigService &setting = m_configService;
         setting.setValue(core::kSeatTypePriceLowSeatType, checked);
     });
     checked = setting.value(core::kSeatTypePriceLowSeatType, false).value<bool>();
@@ -143,7 +145,7 @@ void SeatTypeDialog::setUp()
     vLayout4->addWidget(rb);
     rb = new QRadioButton(tr("价格高的席别优先提交"));
     connect(rb, &QRadioButton::toggled, this, [&](bool checked) {
-        core::ConfigStore setting;
+        core::ConfigService &setting = m_configService;
         setting.setValue(core::kSeatTypePriceHighSeatType, checked);
     });
     checked = setting.value(core::kSeatTypePriceHighSeatType, false).value<bool>();
@@ -172,7 +174,7 @@ void SeatTypeDialog::updateSelectedTips(int leftCount, int rightCount)
     emit selectedTipsChanged(tips);
     syncSelection();
     if (m_selection) {
-        core::ConfigStore setting;
+        core::ConfigService &setting = m_configService;
         setting.setValue(core::kSeatTypeSelectedSeatType, m_selection->seatTypes().toList());
     }
 }

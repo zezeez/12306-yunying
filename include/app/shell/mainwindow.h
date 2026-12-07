@@ -34,7 +34,7 @@ class AppConfig;
 class ConfigData;
 namespace net { class NetworkExecutor; }
 class NetMetrics;
-namespace core { class LogBus; }
+namespace core { class LogBus; class ConfigService; }
 namespace app { class AppController; class NotificationService; }
 class ISupportService;
 class ILoginService;
@@ -71,7 +71,8 @@ class MainWindow : public QMainWindow
 
 public:
     // 配置由 main() 取一次传进来，窗口与它的子组件共用同一份 ConfigData。
-    explicit MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core::LogBus *logBus, ISupportService *support, ILoginService *login, IPayService *pay, IQueryService *query, IOrderFlowService *orderFlow, ConfigData *config, QWidget *parent = nullptr);
+    explicit MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core::LogBus *logBus, ISupportService *support, ILoginService *login, IPayService *pay, IQueryService *query, IOrderFlowService *orderFlow, ConfigData *config,
+                       core::ConfigService &configService, QWidget *parent = nullptr);
     ~MainWindow();
     void setUp();
 
@@ -158,6 +159,7 @@ private:
     // 冻结车次：结构化身份，与选车算法、冻结表用的是同一组字段。
     QSet<core::TrainIdentifyKey> m_frozenTrains;
     ConfigData *m_config;
+    core::ConfigService &m_configService;
 
     app::FlowView *m_flowView = nullptr;  // 所有 flow 的对话框/样式渲染出口
     UpgradeManager *m_upgrade = nullptr;  // 真正下载与安装更新包的 view 侧对象

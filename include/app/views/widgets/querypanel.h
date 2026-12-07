@@ -23,7 +23,7 @@ class QDateEdit;
 class QHBoxLayout;
 class QPushButton;
 class QWidget;
-namespace core { class LogBus; }
+namespace core { class LogBus; class ConfigService; }
 
 namespace app {
 
@@ -40,7 +40,7 @@ public:
     // log 是日志总线：面板不再自己声明 logMessage 信号，站名解析失败的提示
     // 统一走 core::LogBus，日志只有一个出口（见 ARCHITECTURE.md）。
     QueryPanel(ConfigData *config, StationDirectory *directory, core::LogBus *log,
-               QWidget *parent = nullptr);
+               core::ConfigService &configService, QWidget *parent = nullptr);
 
     QWidget *widget() const { return m_widget; }
     // 过渡期把"试听音乐""开始"这类不属于查询条件的按钮接到同一行。
@@ -72,6 +72,7 @@ private slots:
 
 private:
     ConfigData *m_config = nullptr;
+    core::ConfigService &m_configService;
     StationDirectory *m_directory = nullptr;
     QWidget *m_widget = nullptr;
     QHBoxLayout *m_row = nullptr;

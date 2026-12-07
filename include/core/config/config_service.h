@@ -1,0 +1,54 @@
+#ifndef CORE_CONFIG_CONFIG_SERVICE_H
+#define CORE_CONFIG_CONFIG_SERVICE_H
+
+#include "core/config/config_store.h"
+#include "core/domain/login_credentials.h"
+#include "core/domain/time_window.h"
+
+#include <QDate>
+#include <QString>
+#include <QVariant>
+
+namespace core {
+
+// 配置的唯一读写门面。视图不再构造 ConfigStore，而是拿一个由组合根注入的
+// ConfigService：它内部持有唯一的 ConfigStore，并把归一化、互斥校验、时间
+// 区间闭包等领域规则收在 core，视图只做「控件 ↔ DTO」绑定。
+//
+// 通用 value/setValue/remove 与 ConfigStore 同签名，方便把旧调用点机械迁移；
+//  typed 接口（凭据 / 时间区间 / smtp / 查询日期）才是新代码应当使用的入口。
+class ConfigService
+{
+public:
+    explicit ConfigService(bool syncModel = true);
+
+    using ConfigWriteGuard = ConfigStore::ConfigWriteGuard;
+
+    QVariant value(const QString &key, const QVariant &fallback = QVariant()) const;
+    void setValue(const QString &key, const QVariant &value);
+    void remove(const QString &key);
+    bool contains(const QString &key) const;
+
+    // 用户名裁剪、密码原样保留，规则来自 LoginCredentials DTO。
+    LoginCredentials credentials() const;
+    void setCredentials(const LoginCredentials &credentials);
+
+    // 四个键一起写；端点是规范化的 0..23 小时，跨日由 crossesMidnight 表达。
+    TimeWindow trainTimeWindow() const;
+    void setTrainTimeWindow(const TimeWindow &window);
+
+    // 域名 → SMTP 主机映射的纯规则与写回口。
+    QString smtpServerForDomain(const QString &domain) const;
+    void setSmtpServerForDomain(const QString &domain);
+
+    // 查询日期的规范化与写回。
+    QString normalizedQueryDate(const QDate &today, int maxAheadDays = 14) const;
+    void setQueryDate(const QString &date);
+
+private:
+    ConfigStore m_store;
+};
+
+} // namespace core
+
+#endif // CORE_CONFIG_CONFIG_SERVICE_H

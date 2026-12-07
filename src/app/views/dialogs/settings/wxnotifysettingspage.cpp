@@ -1,5 +1,5 @@
 #include "app/views/dialogs/settings/wxnotifysettingspage.h"
-#include "core/config/config_store.h"
+#include "core/config/config_service.h"
 #include "core/config/configdata.h"
 #include "core/config/config_keys.h"
 #include "core/domain/literals.h"
@@ -16,7 +16,7 @@
 
 namespace app {
 
-WxNotifySettingsPage::WxNotifySettingsPage(core::ConfigStore &settings, ConfigData *config,
+WxNotifySettingsPage::WxNotifySettingsPage(core::ConfigService &settings, ConfigData *config,
                                             app::NotificationService *notifications, QObject *parent)
     : SettingsPage(settings, config, notifications, parent)
 {
@@ -38,7 +38,7 @@ void WxNotifySettingsPage::build(QTabWidget *tab)
     QLineEdit *sendKeyLe = new QLineEdit;
     connect(sendKeyLe, &QLineEdit::textChanged, this, [this, sendKeyLe] () {
         if (m_config->notifySetting.wxNotify.keepSendKey) {
-            core::ConfigStore &setting = m_settings;
+            core::ConfigService &setting = m_settings;
             setting.setValue(core::kWxNotifySendKey, sendKeyLe->text().trimmed());
         }
     });
@@ -50,7 +50,7 @@ void WxNotifySettingsPage::build(QTabWidget *tab)
     hlayout->addStretch();
 
     connect(keepSendKeyCb, &QCheckBox::toggled, this, [this] (bool checked) {
-        core::ConfigStore &setting = m_settings;
+        core::ConfigService &setting = m_settings;
         setting.setValue(core::kWxNotifyKeepSendKey, checked);
     });
     QHBoxLayout *outhlayout = new QHBoxLayout;
@@ -73,13 +73,13 @@ void WxNotifySettingsPage::build(QTabWidget *tab)
         wxNotifyLabel->clear();
     });
     connect(enableCB, &QCheckBox::toggled, this, [=] (bool checked) {
-        core::ConfigStore &setting = m_settings;
+        core::ConfigService &setting = m_settings;
         setting.setValue(core::kWxNotifyEnable, checked);
         sendKeyLe->setEnabled(checked);
         keepSendKeyCb->setEnabled(checked);
         testPb->setEnabled(checked);
     });
-    core::ConfigStore &setting = m_settings;
+    core::ConfigService &setting = m_settings;
     bool checked = setting.value(core::kWxNotifyKeepSendKey, true).value<bool>();
     keepSendKeyCb->setChecked(checked);
     if (checked) {
