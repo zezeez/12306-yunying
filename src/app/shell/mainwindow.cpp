@@ -163,6 +163,12 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
         if (m_selection != nullptr) {
             m_selection->clearForQueryChange();
         }
+        // 表格与可选车次必须同源：选择模型清空后若表格还留着上一批车次，
+        // 就会出现"表格有数据、未选中车次列表却是空的"这种错位。两边一起清。
+        if (m_table != nullptr) {
+            m_table->clearRows();
+            m_table->setPlaceholder(tr("查询条件已变更，请重新查询"));
+        }
         if (m_presenter != nullptr) {
             m_presenter->setRequeryMidStation(true);
         }
