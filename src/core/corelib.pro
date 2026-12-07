@@ -49,6 +49,7 @@ SOURCES += \
     domain/seat_type_catalog.cpp \
     domain/train_type_filter.cpp \
     selection/analysis.cpp \
+    selection/analysis_batch.cpp \
     selection/ticket_matrix.cpp \
     selection/train_selector.cpp \
     selection/seat_allocator.cpp \
@@ -101,6 +102,7 @@ HEADERS += \
     ../../include/core/domain/passenger.h \
     ../../include/core/domain/passenger_type.h \
     ../../include/core/selection/analysis.h \
+    ../../include/core/selection/analysis_batch.h \
     ../../include/core/selection/analysis_result.h \
     ../../include/core/selection/selection_snapshot.h \
     ../../include/core/selection/ticket_matrix.h \

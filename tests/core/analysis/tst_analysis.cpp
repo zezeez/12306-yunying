@@ -12,6 +12,7 @@
 #include <utility>
 
 #include "core/selection/analysis.h"
+#include "core/selection/analysis_batch.h"
 #include "core/selection/analysis_result.h"
 #include "core/selection/train_row.h"
 #include "core/selection/selection_context.h"
@@ -381,6 +382,9 @@ private slots:
 
     void mayCandidateCollectsSeatCodes();
     void candidateAnalysisIsReplayableWithoutCallbacks();
+    void batchTicketFirstSkipsCandidateWhenTrainSelected();
+    void batchCandidateFirstSkipsTicketWhenCandidateFound();
+    void batchRunsCandidateWhenTicketFindsNothing();
     void mayCandidateHonoursForceCandidateAndSeatLimit();
     void mayCandidateSkipsTrainsThatAreNotEligible();
 
@@ -1880,6 +1884,105 @@ void AnalysisTest::candidateAnalysisIsReplayableWithoutCallbacks()
     QCOMPARE(second.hasCandidate, first.hasCandidate);
     QCOMPARE(int(second.candidateInfo.train.size()), first.candidateInfo.train.size());
     QVERIFY(outsideLedger.isEmpty());
+}
+
+// M8：一次查询的所有分析作为一条命令执行，先后与短路规则只有一份实现。
+void AnalysisTest::batchTicketFirstSkipsCandidateWhenTrainSelected()
+{
+    QStringList g1 = makeTrain(QStringLiteral("G1"));
+    setSeat(g1, EZENUM, QStringLiteral("5"));
+    QStringList candidate = makeTrain(QStringLiteral("G2"));
+    markCandidateTrain(candidate);
+    setSeat(candidate, EZENUM, QStringLiteral("0"));
+
+    core::SelectionContext ctx;
+    ctx.seatTypes = QStringList{QStringLiteral("二等座")};
+    ctx.passengers = QStringList{QStringLiteral("a")};
+    ctx.selectedTrainSet = labelSet(QStringList{QStringLiteral("G1")});
+    ctx.selectedTrainList = labelList(QStringList{QStringLiteral("G1")});
+    configureTrainPrio(ctx, false, true, false, false);
+    ctx.grabSetting.ticketSetting.partialSubmit = false;
+
+    core::analysis::AnalysisRequest request;
+    request.generation = 42;
+    request.wantTicket = true;
+    request.wantCandidate = true;
+    request.ticketSnapshot = snapshotOf({g1}, ctx);
+    request.candidateSnapshot = snapshotOf({candidate}, ctx);
+    request.seatTypes = ctx.seatTypes;
+    request.trains = labelSet(QStringList{QStringLiteral("G2")});
+    request.date = QStringLiteral("2026-12-01");
+
+    const core::analysis::AnalysisOutcome outcome = core::analysis::analyzeBatch(request);
+    QCOMPARE(outcome.generation, quint64(42));
+    QVERIFY(outcome.ticketAttempted);
+    QVERIFY(outcome.ticket.hasSelectedTrain());
+    QVERIFY(!outcome.candidateAttempted);   // 选到车就不必再算候补
+}
+
+void AnalysisTest::batchCandidateFirstSkipsTicketWhenCandidateFound()
+{
+    QStringList g1 = makeTrain(QStringLiteral("G1"));
+    setSeat(g1, EZENUM, QStringLiteral("5"));
+    QStringList candidate = makeTrain(QStringLiteral("G2"));
+    markCandidateTrain(candidate);
+    setSeat(candidate, EZENUM, QStringLiteral("0"));
+
+    core::SelectionContext ctx;
+    ctx.seatTypes = QStringList{QStringLiteral("二等座")};
+    ctx.passengers = QStringList{QStringLiteral("a")};
+    ctx.selectedTrainSet = labelSet(QStringList{QStringLiteral("G1")});
+    ctx.grabSetting.ticketSetting.partialSubmit = false;
+
+    core::analysis::AnalysisRequest request;
+    request.wantTicket = true;
+    request.wantCandidate = true;
+    request.candidateFirst = true;
+    request.ticketSnapshot = snapshotOf({g1}, ctx);
+    request.candidateSnapshot = snapshotOf({candidate}, ctx);
+    request.seatTypes = ctx.seatTypes;
+    request.trains = labelSet(QStringList{QStringLiteral("G2")});
+    request.date = QStringLiteral("2026-12-01");
+
+    const core::analysis::AnalysisOutcome outcome = core::analysis::analyzeBatch(request);
+    QVERIFY(outcome.candidateAttempted);
+    QVERIFY(outcome.candidate.hasCandidate);
+    QVERIFY(!outcome.ticketAttempted);   // 候补命中就不必再算选车
+    QCOMPARE(int(outcome.candidate.discoveredSeatTypes.size()), 1);
+}
+
+void AnalysisTest::batchRunsCandidateWhenTicketFindsNothing()
+{
+    // 默认席别全是 "*"：选车必然失败，应回落到候补分析。
+    QStringList empty = makeTrain(QStringLiteral("G1"));
+    QStringList candidate = makeTrain(QStringLiteral("G2"));
+    markCandidateTrain(candidate);
+    setSeat(candidate, EZENUM, QStringLiteral("0"));
+
+    core::SelectionContext ctx;
+    ctx.seatTypes = QStringList{QStringLiteral("二等座")};
+    ctx.passengers = QStringList{QStringLiteral("a")};
+    ctx.selectedTrainSet = labelSet(QStringList{QStringLiteral("G1")});
+    configureTrainPrio(ctx, false, true, false, false);
+
+    core::analysis::AnalysisRequest request;
+    request.wantTicket = true;
+    request.wantCandidate = true;
+    request.ticketSnapshot = snapshotOf({empty}, ctx);
+    request.candidateSnapshot = snapshotOf({candidate}, ctx);
+    request.seatTypes = ctx.seatTypes;
+    request.trains = labelSet(QStringList{QStringLiteral("G2")});
+    request.date = QStringLiteral("2026-12-01");
+
+    const core::analysis::AnalysisOutcome first = core::analysis::analyzeBatch(request);
+    const core::analysis::AnalysisOutcome second = core::analysis::analyzeBatch(request);
+    QVERIFY(first.ticketAttempted);
+    QVERIFY(!first.ticket.hasSelectedTrain());
+    QVERIFY(first.candidateAttempted);
+    QVERIFY(first.candidate.hasCandidate);
+    QCOMPARE(second.candidateAttempted, first.candidateAttempted);
+    QCOMPARE(int(second.candidate.discoveredSeatTypes.size()),
+             first.candidate.discoveredSeatTypes.size());
 }
 
 // ECANDIDATESEATLIMIT 命中的席别被跳过并产生一条事实。

@@ -1862,6 +1862,12 @@ Qt 6.9.3 + MinGW 13.1 全量构建零警告，9 套件 244 用例与 9 项静态
   （`net/common/presentationmessages.h`），由组合根 `app/main.cpp` 接到 app 的实现上。
   中间站通知从"net 层自己拼 HTML"改成"net 层给结构化载荷 `net::MidStationNotice`，
   app 层拼正文"。
+- **分析离开 GUI 线程（M8）**：`QueryPresenter::onTicketData()` 在界面线程只把选择模型、
+  配置与车次行冻结成 `core::analysis::AnalysisRequest` 值快照，通过 `NetworkExecutor::post()`
+  把 `analyzeBatch()` 作为一条网络线程命令投递；结果 `AnalysisOutcome` 经
+  `QueuedConnection` 回到界面线程，按 generation 丢弃迟到的旧分析。候选流程也改走
+  同一个 `analyzeBatch()` 入口，先后与短路规则只有一份实现。
+  `scripts/check_analysis_thread.py` 守着这条边界。
 - **快照去副作用（M7）**：`SelectionContext` 的 `isTrainFrozen` / `addCandidateSeatType`
   两个 `std::function` 删除，冻结车次改为 `QSet<TrainIdentifyKey>` 值集合（app 从
   `m_frozenTrains` 拷出，net 从 `FrozenTrain::snapshot()` 拷出）；`analyzeCandidate()`

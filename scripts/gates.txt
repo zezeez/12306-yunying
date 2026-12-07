@@ -19,6 +19,7 @@ check_config_writes.py
 check_config_coercion.py
 check_config_service.py
 check_analysis_purity.py
+check_analysis_thread.py
 check_session_scratch.py
 check_flow_strategy.py
 check_ui_boundary.py

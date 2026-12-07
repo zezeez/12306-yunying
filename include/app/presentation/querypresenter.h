@@ -23,6 +23,7 @@ class IQueryService;
 class IOrderFlowService;
 class SelectionModel;
 namespace core { class LogBus; }
+namespace core { namespace analysis { struct AnalysisOutcome; } }
 
 namespace app {
 
@@ -74,6 +75,11 @@ signals:
 private:
     bool isGrabbing() const;
     void requestGrabStop();
+    // 网络线程分析完成后的值结果在 GUI 线程消费；generation 用来丢弃迟到的一轮。
+    void onAnalysisOutcome(quint64 generation,
+                           const core::analysis::AnalysisOutcome &outcome,
+                           const core::TicketQueryResult &result,
+                           const QVector<QStringList> &availableTrain);
 
     net::NetworkExecutor *m_executor = nullptr;
 
@@ -96,6 +102,8 @@ private:
     TrainNoMapReader m_trainNoMapReader;
 
     bool m_requeryMidStation = true;
+    // 只在界面线程读写：每轮查询 +1，旧分析回包按代次丢弃。
+    quint64 m_analysisGeneration = 0;
 
     // 统一出口：日志总线可能没注入（例如不关心提示的测试），此时静默丢弃。
     void postLog(const QString &message) const;

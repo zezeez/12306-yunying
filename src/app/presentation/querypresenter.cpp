@@ -3,6 +3,7 @@
 #include "app/state/selectionmodel.h"
 #include "app/presentation/analysismessages.h"
 #include "core/selection/analysis.h"
+#include "core/selection/analysis_batch.h"
 #include "core/config/configdata.h"
 #include "core/log/log_bus.h"
 #include "core/domain/user_config.h"
@@ -18,6 +19,7 @@
 #include "net/contracts/iorderflowservice.h"
 
 #include <QPair>
+#include <QPointer>
 
 #include <utility>
 
@@ -101,6 +103,9 @@ void QueryPresenter::requestGrabStop()
 
 void QueryPresenter::onTicketData(const core::TicketQueryResult &result)
 {
+    // 每一份查询回包都开一代：包括提前返回的空结果，这样在途的旧分析
+    // 不会在表格已清空后仍投递下单动作。
+    const quint64 generation = ++m_analysisGeneration;
     const UserConfig &uc = (*m_config).getUserConfig();
     const QString staFromName = uc.staFromName;
     const QString staToName = uc.staToName;
@@ -169,138 +174,172 @@ void QueryPresenter::onTicketData(const core::TicketQueryResult &result)
                             .arg(allTrain.size())
                             .arg(canBooking));
 
-        // 分析层只产出事实：选中的车次、余票、席别、提交串与失败原因。
-        // 措辞由 app 层翻译（app::analysisMessages），core 里不再有中文文案。
+        // 界面线程只做一件事：把选择模型、配置与车次行读成值快照。
+        // 分析作为一条命令投递到网络线程，结果以 AnalysisOutcome 值对象回到界面。
         const core::SelectionContext selectionContext =
             m_contextBuilder ? m_contextBuilder() : core::SelectionContext();
 
-        core::analysis::SelectionSnapshot candidateSnapshot;
-        candidateSnapshot.trains = core::trainRowsFromLists(candidateTrain);
-        candidateSnapshot.context = selectionContext;
-        candidateSnapshot.stationMap = stationMap;
+        core::analysis::AnalysisRequest request;
+        request.generation = generation;
+        request.date = tourDate;
+        request.seatTypes = m_selection->seatTypes();
+        request.trains = m_selection->trainSet();
+        request.candidateSnapshot.trains = core::trainRowsFromLists(candidateTrain);
+        request.candidateSnapshot.context = selectionContext;
+        request.candidateSnapshot.stationMap = stationMap;
+        request.ticketSnapshot.trains = core::trainRowsFromLists(availableTrain);
+        request.ticketSnapshot.context = selectionContext;
+        request.ticketSnapshot.stationMap = stationMap;
 
-        const QList<QString> &candidateSeatTypes = m_selection->seatTypes();
-        const QSet<core::TrainIdentifyKey> &selectedTrains = m_selection->trainSet();
-        auto mayCandidate = [&]() {
-            const core::analysis::CandidateResult candidateResult =
-                core::analysis::analyzeCandidate(candidateSnapshot,
-                                                 (*m_config).getUserConfig().tourDate,
-                                                 candidateSeatTypes, selectedTrains);
-            const auto &messages = app::candidateMessages(candidateResult);
-            for (const QString &message : messages) {
-                postLog(message);
-            }
-            // 发现的席别是分析的事实，不是分析时的副作用：分析结束后由
-            // 调用方统一投递一次，避免快照里再带"写回网络线程"的回调。
-            if (!candidateResult.discoveredSeatTypes.isEmpty()) {
-                const QVector<QChar> codes = candidateResult.discoveredSeatTypes;
-                m_executor->post([orderFlow = m_orderFlow, codes]() {
-                    for (QChar code : codes) {
-                        orderFlow->addCandidateSeatType(code);
-                    }
-                });
-            }
-            if (candidateResult.hasCandidate) {
-                m_executor->post([orderFlow = m_orderFlow,
-                                  info = candidateResult.candidateInfo]() {
-                    orderFlow->candidateEntry(info);
-                });
-            }
-            return candidateResult.hasCandidate;
-        };
-
-        int trainNoIdx = -1;
-        bool hasCandidate = false;
-        if ((*m_config).candidateSetting.isCandidate && (*m_config).candidateSetting.onlyCandidate) {
-            if (m_orderFlow->candidateState() == core::orderflow::CandidateFlowSucceeded) {
-                // 结束任务
-                requestGrabStop();
-            }
-            mayCandidate();
-        } else {
-            if ((*m_config).candidateSetting.isCandidate && (*m_config).candidateSetting.prioCandidate) {
-                hasCandidate = mayCandidate();
-            }
-
-            if (canBooking && !hasCandidate) {
-                core::analysis::SelectionSnapshot snapshot;
-                snapshot.trains = core::trainRowsFromLists(availableTrain);
-                snapshot.context = selectionContext;
-                snapshot.stationMap = stationMap;
-
-                const core::analysis::AnalysisResult analysisResult = core::analysis::analyze(snapshot);
-                const auto &messages = app::analysisMessages(analysisResult);
-                for (const QString &message : messages) {
-                    postLog(message);
-                }
-                trainNoIdx = analysisResult.hasSelectedTrain() ? analysisResult.train.index : -1;
-                if (trainNoIdx != -1) {
-                    const core::analysis::SubmitInfo &submit = analysisResult.submit;
-                    if (!submit.submitTicketInfo.isEmpty() && !submit.oldPassengerTicketInfo.isEmpty()) {
-                        const QStringList &row = availableTrain[trainNoIdx];
-                        SubmitTicketDraft draft;
-                        draft.trainCode = row[ESTATIONTRAINCODE];
-                        draft.trainNo = row[ETRAINNO];
-                        draft.secretStr = row[ESECRETSTR];
-                        draft.ypDetailInfo = row[EYPINFO];
-                        draft.date = tourDate;
-                        draft.startSTationName = stationMap.value(row[ESTARTSTATIONTELECODE]);
-                        draft.endStationName = stationMap.value(row[EENDSTATIONTELECODE]);
-                        draft.fromStationCode = row[EFROMSTATIONTELECODE];
-                        draft.fromStationName = stationMap.value(row[EFROMSTATIONTELECODE]);
-                        draft.toStationCode = row[ETOSTATIONTELECODE];
-                        draft.toStationName = stationMap.value(row[ETOSTATIONTELECODE]);
-                        draft.fromTime = row[ESTARTTIME];
-                        draft.toTime = row[EARRIVETIME];
-                        draft.travelTime = row[ESPENDTIME];
-                        draft.submitSeatType = submit.seatTypes;
-                        draft.passengerTicketInfo = submit.submitTicketInfo;
-                        draft.oldPassengerTicketInfo = submit.oldPassengerTicketInfo;
-                        draft.bedLevelInfo = row[EBEDLEVELINFO];
-                        draft.seatDiscountInfo = row[ESEATDISCOUNTINFO];
-                        const QChar seatType = submit.seatTypes.isEmpty() ? QChar() : submit.seatTypes.first().second;
-                        // 座位/床铺必须在界面线程读成值，再整体投递到网络线程。
-                        const app::SeatChoice choice = m_seatChoiceReader
-                                                            ? m_seatChoiceReader(seatType)
-                                                            : app::SeatChoice();
-                        const QString seats = submit.seatTypes.isEmpty() ? QString() : choice.seats;
-                        const int bedLow = choice.bedLow;
-                        const int bedMiddle = choice.bedMiddle;
-                        const int bedHigh = choice.bedHigh;
-                        // 「填草稿 → 存选座 → 启动下单」原来分三个 lambda 投递，中间会被
-                        // 1-3 秒后的下一份查询回包插进来覆盖草稿、二次启动流程并卡死状态机。
-                        // 现在合成一条命令：在网络线程一次完成 busy 检查与快照冻结。
-                        m_executor->post([orderFlow = m_orderFlow, draft, seatType, seats,
-                                          bedLow, bedMiddle, bedHigh]() {
-                            orderFlow->submitFromQuery(draft, seatType, seats,
-                                                       bedLow, bedMiddle, bedHigh);
-                        });
-                    } else {
-                        postLog(_("生成车票提交信息失败"));
-                    }
-                } else if ((*m_config).grabSetting.queryMidStation && m_requeryMidStation) {
-                    m_requeryMidStation = false;
-                    // 经停查询的状态与定时器都在网络线程，先把界面上的参数取成值再投递，
-                    // 避免在界面线程直接调用 MidTrainQuery（定时器跨线程启动会失败）。
-                    const QList<core::TrainIdentifyKey> selectedTrainList = m_selection->trainList();
-                    const QMap<QString, QString> trainNoMap = m_trainNoMapReader
-                                                                  ? m_trainNoMapReader()
-                                                                  : QMap<QString, QString>();
-                    const QList<QString> selectedSeatType = m_selection->seatTypes();
-                    const int passengerCount = static_cast<int>(m_selection->passengers().size());
-                    m_executor->post([query = m_query, selectedTrainList, trainNoMap, selectedSeatType, passengerCount]() {
-                        query->restartMidStationQuery(selectedTrainList, trainNoMap,
-                                                   selectedSeatType, passengerCount);
-                    });
-                }
-            }
-            if ((*m_config).candidateSetting.isCandidate &&
-                !(*m_config).candidateSetting.prioCandidate &&
-                trainNoIdx == -1) {
-                mayCandidate();
-            }
+        const bool candidateEnabled = (*m_config).candidateSetting.isCandidate;
+        const bool onlyCandidate = candidateEnabled && (*m_config).candidateSetting.onlyCandidate;
+        const bool prioCandidate = candidateEnabled && (*m_config).candidateSetting.prioCandidate;
+        request.wantCandidate = candidateEnabled;
+        request.wantTicket = canBooking > 0 && !onlyCandidate;
+        request.candidateFirst = prioCandidate;
+        if (onlyCandidate &&
+            m_orderFlow->candidateState() == core::orderflow::CandidateFlowSucceeded) {
+            requestGrabStop();
         }
+
+        // QPointer 让网络线程的命令在 presenter 已析构时安全退出；
+        // 回到界面线程用 QueuedConnection，结果仍是那一份值对象。
+        QPointer<QueryPresenter> weak(this);
+        m_executor->post([weak, request, result, availableTrain]() {
+            const core::analysis::AnalysisOutcome outcome = core::analysis::analyzeBatch(request);
+            if (!weak) {
+                return;
+            }
+            QMetaObject::invokeMethod(
+                weak.data(),
+                [weak, generation = request.generation, outcome, result, availableTrain]() {
+                    if (weak) {
+                        weak->onAnalysisOutcome(generation, outcome, result, availableTrain);
+                    }
+                },
+                Qt::QueuedConnection);
+        });
     }
 
+    // 分析已经离开界面线程：渲染不必等它，先出表。
     emit rowsReady(result);
+}
+
+void QueryPresenter::onAnalysisOutcome(quint64 generation,
+                                       const core::analysis::AnalysisOutcome &outcome,
+                                       const core::TicketQueryResult &result,
+                                       const QVector<QStringList> &availableTrain)
+{
+    // 抢票每秒一轮：迟到的分析必须丢弃，否则旧结果会覆盖新一轮的动作。
+    if (generation != m_analysisGeneration) {
+        return;
+    }
+
+    const auto applyCandidate = [&]() {
+        if (!outcome.candidateAttempted) {
+            return;
+        }
+        for (const QString &message : app::candidateMessages(outcome.candidate)) {
+            postLog(message);
+        }
+        // 发现的席别是分析事实，分析结束后由调用方统一投递一次。
+        if (!outcome.candidate.discoveredSeatTypes.isEmpty()) {
+            const QVector<QChar> codes = outcome.candidate.discoveredSeatTypes;
+            m_executor->post([orderFlow = m_orderFlow, codes]() {
+                for (QChar code : codes) {
+                    orderFlow->addCandidateSeatType(code);
+                }
+            });
+        }
+        if (outcome.candidate.hasCandidate) {
+            m_executor->post([orderFlow = m_orderFlow,
+                              info = outcome.candidate.candidateInfo]() {
+                orderFlow->candidateEntry(info);
+            });
+        }
+    };
+
+    const auto applyTicket = [&]() {
+        if (!outcome.ticketAttempted) {
+            return;
+        }
+        const core::analysis::AnalysisResult &analysisResult = outcome.ticket;
+        for (const QString &message : app::analysisMessages(analysisResult)) {
+            postLog(message);
+        }
+        const int trainNoIdx =
+            analysisResult.hasSelectedTrain() ? analysisResult.train.index : -1;
+        if (trainNoIdx >= 0 && trainNoIdx < availableTrain.size()) {
+            const core::analysis::SubmitInfo &submit = analysisResult.submit;
+            if (!submit.submitTicketInfo.isEmpty() && !submit.oldPassengerTicketInfo.isEmpty()) {
+                const QStringList &row = availableTrain[trainNoIdx];
+                const core::StationCodeMap &stationMap = result.stationMap;
+                const QString tourDate = (*m_config).getUserConfig().tourDate;
+                SubmitTicketDraft draft;
+                draft.trainCode = row[ESTATIONTRAINCODE];
+                draft.trainNo = row[ETRAINNO];
+                draft.secretStr = row[ESECRETSTR];
+                draft.ypDetailInfo = row[EYPINFO];
+                draft.date = tourDate;
+                draft.startSTationName = stationMap.value(row[ESTARTSTATIONTELECODE]);
+                draft.endStationName = stationMap.value(row[EENDSTATIONTELECODE]);
+                draft.fromStationCode = row[EFROMSTATIONTELECODE];
+                draft.fromStationName = stationMap.value(row[EFROMSTATIONTELECODE]);
+                draft.toStationCode = row[ETOSTATIONTELECODE];
+                draft.toStationName = stationMap.value(row[ETOSTATIONTELECODE]);
+                draft.fromTime = row[ESTARTTIME];
+                draft.toTime = row[EARRIVETIME];
+                draft.travelTime = row[ESPENDTIME];
+                draft.submitSeatType = submit.seatTypes;
+                draft.passengerTicketInfo = submit.submitTicketInfo;
+                draft.oldPassengerTicketInfo = submit.oldPassengerTicketInfo;
+                draft.bedLevelInfo = row[EBEDLEVELINFO];
+                draft.seatDiscountInfo = row[ESEATDISCOUNTINFO];
+                const QChar seatType =
+                    submit.seatTypes.isEmpty() ? QChar() : submit.seatTypes.first().second;
+                // 座位/床铺必须在界面线程读成值，再整体投递到网络线程。
+                const app::SeatChoice choice = m_seatChoiceReader
+                                                    ? m_seatChoiceReader(seatType)
+                                                    : app::SeatChoice();
+                const QString seats = submit.seatTypes.isEmpty() ? QString() : choice.seats;
+                const int bedLow = choice.bedLow;
+                const int bedMiddle = choice.bedMiddle;
+                const int bedHigh = choice.bedHigh;
+                // 「填草稿 → 存选座 → 启动下单」原来分三个 lambda 投递，中间会被
+                // 1-3 秒后的下一份查询回包插进来覆盖草稿、二次启动流程并卡死状态机。
+                // 现在合成一条命令：在网络线程一次完成 busy 检查与快照冻结。
+                m_executor->post([orderFlow = m_orderFlow, draft, seatType, seats,
+                                  bedLow, bedMiddle, bedHigh]() {
+                    orderFlow->submitFromQuery(draft, seatType, seats,
+                                               bedLow, bedMiddle, bedHigh);
+                });
+            } else {
+                postLog(_("生成车票提交信息失败"));
+            }
+        } else if ((*m_config).grabSetting.queryMidStation && m_requeryMidStation) {
+            m_requeryMidStation = false;
+            // 经停查询的状态与定时器都在网络线程，先把界面上的参数取成值再投递，
+            // 避免在界面线程直接调用 MidTrainQuery（定时器跨线程启动会失败）。
+            const QList<core::TrainIdentifyKey> selectedTrainList = m_selection->trainList();
+            const QMap<QString, QString> trainNoMap = m_trainNoMapReader
+                                                          ? m_trainNoMapReader()
+                                                          : QMap<QString, QString>();
+            const QList<QString> selectedSeatType = m_selection->seatTypes();
+            const int passengerCount = static_cast<int>(m_selection->passengers().size());
+            m_executor->post([query = m_query, selectedTrainList, trainNoMap,
+                              selectedSeatType, passengerCount]() {
+                query->restartMidStationQuery(selectedTrainList, trainNoMap,
+                                              selectedSeatType, passengerCount);
+            });
+        }
+    };
+
+    // 日志顺序与原来的先后策略一致：候补优先时先说候补，否则先说选车。
+    if (outcome.candidateFirst) {
+        applyCandidate();
+        applyTicket();
+    } else {
+        applyTicket();
+        applyCandidate();
+    }
 }

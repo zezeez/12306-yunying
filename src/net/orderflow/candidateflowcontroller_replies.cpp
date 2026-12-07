@@ -7,6 +7,7 @@
 #include "core/protocol/train_row_fields.h"
 #include "core/protocol/traininfoparser.h"
 #include "core/selection/analysis.h"
+#include "core/selection/analysis_batch.h"
 #include "core/session/sessiondata.h"
 #include "net/common/endpoints.h"
 #include "net/contracts/iloginservice.h"
@@ -118,9 +119,15 @@ CandidateEvent CandidateFlowController::processDiffDateTicketReply(QNetworkReply
         snapshot.trains = core::trainRowsFromLists(allTrain);
         snapshot.context = selection;
         snapshot.stationMap = stationMap;
-        const core::analysis::CandidateResult candidateResult = core::analysis::analyzeCandidate(
-            snapshot, date, m_context.selection.candidateSeatTypes,
-            m_context.selection.candidateTrains);
+        // 与界面侧共用同一条批量分析入口；这里本来就在网络线程，命令同步执行。
+        core::analysis::AnalysisRequest request;
+        request.wantCandidate = true;
+        request.date = date;
+        request.seatTypes = m_context.selection.candidateSeatTypes;
+        request.trains = m_context.selection.candidateTrains;
+        request.candidateSnapshot = snapshot;
+        const core::analysis::CandidateResult candidateResult =
+            core::analysis::analyzeBatch(request).candidate;
         // 分析结束后统一提交：同一"发现的席别"事实只有这一条回写路径。
         for (QChar code : candidateResult.discoveredSeatTypes) {
             if (!m_context.candidateInfo.allSeatType.contains(code)) {
