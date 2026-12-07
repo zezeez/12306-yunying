@@ -2,17 +2,19 @@
 #define TRAINNODIALOG_H
 
 #include <QDialog>
-#include <QStandardItemModel>
-#include <QListWidget>
-#include <QPushButton>
-#include <QSet>
-#include <QMap>
+
 #include "app/views/widgets/doublelistwidget.h"
 #include "core/domain/train_description.h"
 
 class SelectionModel;
 class ConfigData;
 
+// 车次选择对话框：SelectionModel 的一份视图。
+//
+// H4 之前这里公开 trainSet / trainNoMap / dListWidget，等于把"已选什么"
+// 又存了一份在控件和临时字段里；换查询条件时主窗口只清了左侧，右侧与
+// 模型里的已选车次就分叉了。现在所有状态都在模型里，对话框只渲染快照，
+// 用户操作只调用模型的写入口，外部一律不再抓对话框读状态。
 class TrainNoDialog : public QDialog
 {
     Q_OBJECT
@@ -21,24 +23,15 @@ public:
     ~TrainNoDialog();
     void setUp();
     void updateSelectedTips(int leftCount, int rightCount);
-    // 判断依据是车次身份（core::TrainIdentifyKey），不是展示文本：
-    // 展示文本带时刻，会变；身份是三个字段，不会。
+    // 判断依据是车次身份（core::TrainIdentifyKey），不是展示文本。
     bool hasTrain(const core::TrainIdentifyKey &trainKey) const;
-    // 加入"未选中车次"列表：键与展示文本都由 core 生成，对话框不拼串。
+    // 加入"可选车次"：键与展示文本都由 core 生成，对话框不拼串。
     void addTrain(const core::TrainChoice &choice);
     void addTrainFinish();
-    // 按键在两侧之间移动条目。
     void addSelectedTrain(const core::TrainIdentifyKey &trainKey);
     void removeSelectedTrain(const core::TrainIdentifyKey &trainKey);
     void addSelectedTrainAll();
     void clearSelectedTrain();
-    void clearUnSelectedTrain();
-    const QSet<core::TrainIdentifyKey> &getAllTrainSet() const;
-    const QMap<QString, QString> &getTrainNoMap() const;
-    void setSelectedTrainNo();
-    void setUnselectedTrainNo();
-    void moveUpTrain();
-    void moveDownTrain();
     void enterGrabTicketMode();
     void exitGrabTicketMode();
 
@@ -46,20 +39,15 @@ signals:
     // 选中变化只报"显示什么"，标签由主窗口写：对话框不再反向依赖 MainWindow。
     void selectedTipsChanged(const QString &tips);
 
-public:
-    // 已知车次的身份集合（core::TrainIdentifyKey）。
-    QSet<core::TrainIdentifyKey> trainSet;
-    // 车次号 → 12306 内部车次编号（请求参数用）。
-    // 注意这一维是"车次号"，不是上面的身份键：同一车次号可能对应不同的
-    // 起讫站，身份键才是区分它们的。
-    QMap<QString, QString> trainNoMap;
-    DoubleListWidget *dListWidget;
-
 private:
-    // 列表变化时把结果写进选择模型；主窗口不再反向查询本对话框。
+    // 模型变化 → 按快照重建两侧列表；重建期间抑制回写，避免信号环路。
+    void renderFromSnapshot();
+    // 用户在控件里移动条目 → 把右侧顺序写回模型。
     void syncSelection();
 
     SelectionModel *m_selection = nullptr;
+    DoubleListWidget *m_list = nullptr;
+    bool m_rendering = false;
 
     // 配置由调用方注入，对话框不再自取全局单例。
     ConfigData *m_config = nullptr;

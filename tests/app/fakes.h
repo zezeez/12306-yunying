@@ -25,6 +25,8 @@ public:
 
     void initLoginCookie() override {}
     void getLoginConf() override { ++loginConfCalls; }
+    // 测试在界面线程显式回包，避免依赖网络线程时序。
+    void emitLoginConf(bool isLogin) { emit loginConfProbed(isLogin); }
     void reportSessionLost() override { ++sessionLostCalls; }
     void onLogin() override {}
     void onSmsVerificationLogin(const QString &) override {}

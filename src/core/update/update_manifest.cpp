@@ -1,4 +1,5 @@
 #include "core/update/update_manifest.h"
+#include "version.h"
 
 #include <QCryptographicHash>
 #include <QFile>
@@ -7,20 +8,6 @@
 namespace core::update {
 
 namespace {
-
-// 主机名大小写不敏感，比较前统一小写。
-QStringList normalizedHosts(const QStringList &hosts)
-{
-    QStringList result;
-    result.reserve(hosts.size());
-    for (const QString &host : hosts) {
-        const QString trimmed = host.trimmed().toLower();
-        if (!trimmed.isEmpty()) {
-            result.append(trimmed);
-        }
-    }
-    return result;
-}
 
 bool isHexDigest(const QString &digest)
 {
@@ -37,6 +24,63 @@ bool isHexDigest(const QString &digest)
     return true;
 }
 
+bool isAsciiDigit(const QChar c)
+{
+    return c >= QLatin1Char('0') && c <= QLatin1Char('9');
+}
+
+} // namespace
+
+bool isValidVersionString(const QString &version)
+{
+    if (version.isEmpty()) {
+        return false;
+    }
+
+    // 允许 "1.2.3-rc4"：rc 后缀必须是 -rc + 至少一位数字，且只能出现一次。
+    QString core = version;
+    const int rcPos = version.indexOf(QLatin1String("-rc"));
+    if (rcPos != -1) {
+        if (version.indexOf(QLatin1String("-rc"), rcPos + 1) != -1) {
+            return false;
+        }
+        core = version.left(rcPos);
+        const QString rcNumber = version.mid(rcPos + 3);
+        if (rcNumber.isEmpty()) {
+            return false;
+        }
+        for (const QChar c : rcNumber) {
+            if (!isAsciiDigit(c)) {
+                return false;
+            }
+        }
+    }
+
+    if (core.isEmpty()) {
+        return false;
+    }
+
+    // 点分数字：每段至少一位数字，不能空段，也不能含斜杠、反斜杠或空白。
+    bool segmentHasDigit = false;
+    for (const QChar c : core) {
+        if (isAsciiDigit(c)) {
+            segmentHasDigit = true;
+            continue;
+        }
+        if (c == QLatin1Char('.')) {
+            if (!segmentHasDigit) {
+                return false;
+            }
+            segmentHasDigit = false;
+            continue;
+        }
+        return false;
+    }
+    return segmentHasDigit;
+}
+
+namespace {
+
 // 版本段取数字前缀，"3-beta" 这样的后缀不影响主版本比较。
 int versionSegment(const QString &segment)
 {
@@ -52,9 +96,7 @@ int versionSegment(const QString &segment)
 
 } // namespace
 
-ManifestVerdict checkUpdateManifest(const QString &downloadUrl, const QString &sha256,
-                                    const QStringList &allowedHosts,
-                                    const QStringList &insecureHosts)
+ManifestVerdict checkUpdateManifest(const QString &downloadUrl, const QString &sha256)
 {
     const QString urlText = downloadUrl.trimmed();
     if (urlText.isEmpty()) {
@@ -64,12 +106,14 @@ ManifestVerdict checkUpdateManifest(const QString &downloadUrl, const QString &s
     if (!url.isValid() || url.host().isEmpty()) {
         return ManifestVerdict::MalformedUrl;
     }
+    // 主机固定为内置域名：不再从清单或配置里读"允许名单"，
+    // 因为清单本身在验签前完全不可信。
     const QString host = url.host().toLower();
-    if (!normalizedHosts(allowedHosts).contains(host)) {
+    if (host != QLatin1String(UPDATE_DOWNLOAD_HOST)) {
         return ManifestVerdict::UntrustedHost;
     }
-    const QString scheme = url.scheme().toLower();
-    if (scheme != QLatin1String("https") && !normalizedHosts(insecureHosts).contains(host)) {
+    // 明文一律拒绝：没有"允许明文"的例外，也不需要配置开关。
+    if (url.scheme().toLower() != QLatin1String("https")) {
         return ManifestVerdict::InsecureTransport;
     }
     const QString digest = sha256.trimmed().toLower();

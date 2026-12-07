@@ -121,12 +121,16 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
                 }
             });
 
-    // 查询条件行自建控件；条件变化只在面板内部判定，主窗口只负责清空已选车次。
+    // 查询条件行自建控件；条件变化只在面板内部判定。
     m_query = new app::QueryPanel(m_config, &m_stationDir, m_logBus, this);
     connect(m_query, &app::QueryPanel::queryRequested, this, &MainWindow::queryTicket);
     connect(m_query, &app::QueryPanel::showTypeToggled, this, &MainWindow::switchTicketShowType);
     connect(m_query, &app::QueryPanel::selectionChanged, this, [this]() {
-        m_selection->trainNoDialog()->clearUnSelectedTrain();
+        // H4：换站/换日期由选择服务显式清空右侧选择、车次映射与可选集合，
+        // 并广播 selectionChanged；对话框按快照重绘，不再依赖列表计数信号。
+        if (m_selection != nullptr) {
+            m_selection->clearForQueryChange();
+        }
         if (m_presenter != nullptr) {
             m_presenter->setRequeryMidStation(true);
         }
@@ -240,6 +244,11 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     connect(grabTicketPb, &QPushButton::clicked, m_grab, &app::GrabController::toggle);
     connect(m_grab, &app::GrabController::confirmationRequested,
             m_flowView, &app::FlowView::showConfirmation);
+    // 启动前的登录探测失败：明确告知用户，并把登录页摆出来，而不是静默停住。
+    connect(m_grab, &app::GrabController::loginRequired, this, [this]() {
+        m_flowView->showError(tr("抢票未启动"), tr("登录态已失效，请先登录后再开始抢票。"));
+        m_session->showLogin();
+    });
     connect(m_grab, &app::GrabController::grabStateChanged, this, [this](bool active) {
         grabTicketPb->setText(active ? tr("停止") : tr("开始"));
         m_query->setFlowBusy(active);

@@ -18,7 +18,13 @@ UpgradeManager::UpgradeManager(net::NetworkExecutor *executor, ISupportService *
                              core::LogBus *log, QObject *parent)
     : QObject(parent), m_executor(executor), m_support(support), m_log(log)
 {
-    updatePd = nullptr;
+    // 解压进度只在对话框还活着时落到它上面；状态与对话框解耦后，
+    // 迟到的进度信号不会解引用已删除的控件。
+    connect(this, &UpgradeManager::installProgress, this, [this](int percent) {
+        if (updatePd) {
+            updatePd->setValue(percent);
+        }
+    });
 }
 
 void UpgradeManager::postLog(const QString &message) const
@@ -30,6 +36,15 @@ void UpgradeManager::postLog(const QString &message) const
 
 UpgradeManager::~UpgradeManager()
 {
+    // 析构时解压可能还在跑：先杀掉，避免回调打到已经消失的 this。
+    if (m_extractProcess) {
+        // 先断开回调：waitForFinished 会处理事件，不能让 finished 打进正在析构的 this。
+        m_extractProcess->disconnect(this);
+        m_extractProcess->kill();
+        m_extractProcess->waitForFinished(1000);
+        delete m_extractProcess;
+        m_extractProcess = nullptr;
+    }
     upgradeFinished();
 }
 
@@ -78,6 +93,13 @@ struct FileSizeFmt UpgradeManager::fileSizeToHumanNice(qint64 size)
 
 void UpgradeManager::setNewVersion(const QString &newVer)
 {
+    // 最后一道入口校验：即使有人绕过 UpdateFlow 直接调这里，
+    // 非法版本号也不会被记住，更不会进入后面的路径拼接。
+    if (!core::update::isValidVersionString(newVer)) {
+        postLog(_("拒绝更新：版本号 %1 不合法").arg(newVer));
+        newVersion.clear();
+        return;
+    }
     newVersion = newVer;
 }
 
@@ -93,30 +115,49 @@ void UpgradeManager::setExpectedSha256(const QString &hash)
 
 void UpgradeManager::prepareUpgrade()
 {
-    if (upgradeUrl.isEmpty() || newVersion.isEmpty())
-    {
+    if (upgradeUrl.isEmpty() || newVersion.isEmpty()) {
+        return;
+    }
+    // 守卫是状态，不是对话框指针：失败/取消后状态停在终态，但允许从这里
+    // 直接开始下一轮，用户不必重启程序。
+    if (!m_state.beginDownload()) {
+        postLog(_("更新正在进行中，忽略重复的确认请求"));
         return;
     }
 
     if (!updatePd) {
-        updatePd = new QProgressDialog(tr("正在更新..."), tr("取消"), 0, 105);
+        updatePd = new QProgressDialog(tr("正在更新..."), tr("取消"), 0, 100);
+        updatePd->setAutoClose(false);
         connect(updatePd, &QProgressDialog::canceled, this, &UpgradeManager::cancelUpgrade);
-        downloadFileName = fileNameFromUrl(upgradeUrl);
-        updatePd->setLabelText(_("正在下载更新文件%1").arg(downloadFileName));
-        const QString url = upgradeUrl;
-        m_executor->post([support = m_support, url]() { support->downloadFile(url); });
     }
+    downloadFileName = fileNameFromUrl(upgradeUrl);
+    updatePd->setRange(0, 100);
+    updatePd->setValue(0);
+    updatePd->setLabelText(_("正在下载更新文件%1").arg(downloadFileName));
+    updatePd->show();
+    const QString url = upgradeUrl;
+    m_executor->post([support = m_support, url]() { support->downloadFile(url); });
 }
 
 void UpgradeManager::cancelUpgrade()
 {
+    // 取消是流程终态，不只是"中断下载"：后续排队的进度/完成回调一律失效。
+    if (!m_state.cancel()) {
+        return;
+    }
+    if (m_extractProcess) {
+        m_extractProcess->kill();
+    }
     m_executor->post([support = m_support]() { support->cancelDownload(); });
+    postLog(_("用户取消了更新"));
+    upgradeFinished();
 }
 
 void UpgradeManager::downloadProgress(qint64 bytesReceived, qint64 bytesTotal)
 {
-    // 取消/失败之后仍可能收到排队的进度信号：对话框已经删掉了，不能再解引用。
-    if (!updatePd) {
+    // 取消/失败之后仍可能收到排队的进度信号：状态已经不是 Downloading，
+    // 此时对话框可能也删掉了，不能再解引用。
+    if (m_state.state() != app::UpgradeState::Downloading || !updatePd) {
         return;
     }
     qint64 currentSecs = QDateTime::currentSecsSinceEpoch();
@@ -163,24 +204,17 @@ void UpgradeManager::downloadProgress(qint64 bytesReceived, qint64 bytesTotal)
 
 void UpgradeManager::downloadFailed(const QUrl &url)
 {
+    // 取消后网络层仍可能投递失败回调：它不是本轮的新结果，忽略。
+    if (!m_state.fail()) {
+        return;
+    }
     upgradeFinished();
     QMessageBox::warning(nullptr, tr("更新失败"), tr("更新文件下载失败，请前往 <a href=%1>%2</a> 手动下载更新文件.").arg(url.url(), url.url()));
 }
 
-QStringList UpgradeManager::allowedDownloadHosts() const
-{
-    return QString::fromLatin1(UPDATE_DOWNLOAD_HOSTS).split(QLatin1Char(','), Qt::SkipEmptyParts);
-}
-
-QStringList UpgradeManager::insecureDownloadHosts() const
-{
-    return QString::fromLatin1(UPDATE_INSECURE_HOSTS).split(QLatin1Char(','), Qt::SkipEmptyParts);
-}
-
 bool UpgradeManager::manifestAcceptable(const QString &downloadUrl, const QString &sha256) const
 {
-    return core::update::checkUpdateManifest(downloadUrl, sha256, allowedDownloadHosts(),
-                                              insecureDownloadHosts())
+    return core::update::checkUpdateManifest(downloadUrl, sha256)
         == core::update::ManifestVerdict::Ok;
 }
 
@@ -212,23 +246,35 @@ QString verdictText(core::update::ManifestVerdict verdict)
 
 void UpgradeManager::downloadFinished(const QUrl &url, const QString &filePath)
 {
-    // 更新包由传输层直接落盘：这里拿到的是路径，不再是整包内容。
-    if (filePath.isEmpty() || !QFile::exists(filePath)) {
-        QMessageBox::warning(nullptr, tr("更新失败"), tr("更新包内容为空，已取消安装。"));
+    // 用户点了取消之后，下载完成信号可能已经在 GUI 事件队列里：
+    // 它不是本轮的有效结果，绝不能继续解压安装。
+    if (!m_state.beginVerifying()) {
         return;
     }
 
-    // 清单与包在这里一起判：地址必须在名单内、传输必须受控、摘要必须存在。
-    // 清单走的是未加密的通道，缺摘要就等于没校验——那种情况以前是"警告后放行"，
-    // 现在一律拒绝安装。
-    const core::update::ManifestVerdict verdict = core::update::checkUpdateManifest(
-        url.url(), expectedSha256, allowedDownloadHosts(), insecureDownloadHosts());
+    auto reject = [this, &filePath](const QString &message) {
+        m_state.fail();
+        upgradeFinished();
+        if (!filePath.isEmpty()) {
+            QFile::remove(filePath);
+        }
+        QMessageBox::warning(nullptr, tr("更新失败"), message);
+    };
+
+    // 更新包由传输层直接落盘：这里拿到的是路径，不再是整包内容。
+    if (filePath.isEmpty() || !QFile::exists(filePath)) {
+        reject(tr("更新包内容为空，已取消安装。"));
+        return;
+    }
+
+    // 地址与摘要在 UpdateFlow 里已经随清单一起验过签名；这里再按当前地址
+    // 判一次（防运行时被改过）：主机固定、必须 https、摘要必须存在。
+    const core::update::ManifestVerdict verdict =
+        core::update::checkUpdateManifest(url.url(), expectedSha256);
     if (verdict != core::update::ManifestVerdict::Ok) {
         postLog(_("更新包被拒绝安装：%1（校验结论 %2）")
                     .arg(url.host(), verdictText(verdict)));
-        QFile::remove(filePath);
-        QMessageBox::warning(nullptr, tr("更新失败"),
-                             tr("更新包未通过校验，已拒绝安装（%1）。").arg(verdictText(verdict)));
+        reject(tr("更新包未通过校验，已拒绝安装（%1）。").arg(verdictText(verdict)));
         return;
     }
 
@@ -236,9 +282,7 @@ void UpgradeManager::downloadFinished(const QUrl &url, const QString &filePath)
     // 内存占用与包大小无关。
     if (!core::update::digestMatchesFile(expectedSha256, filePath)) {
         postLog(_("更新包 SHA-256 不匹配，已拒绝安装"));
-        QFile::remove(filePath);
-        QMessageBox::warning(nullptr, tr("更新失败"),
-                             tr("更新包校验失败（SHA-256 不匹配），已拒绝安装。"));
+        reject(tr("更新包校验失败（SHA-256 不匹配），已拒绝安装。"));
         return;
     }
 
@@ -247,7 +291,7 @@ void UpgradeManager::downloadFinished(const QUrl &url, const QString &filePath)
 
 int UpgradeManager::startProcess(const QString &file)
 {
-    QProcess *p = new QProcess;
+    QProcess *p = new QProcess(this);
     connect(p, &QProcess::started, this, []() {
         // 走正常退出路径（main 里会保存配置、关停网络线程），
         // 直接用 exit(0) 会跳过所有清理。
@@ -255,11 +299,14 @@ int UpgradeManager::startProcess(const QString &file)
     });
     connect(p, &QProcess::errorOccurred, this, [p](QProcess::ProcessError error) {
         QMessageBox::warning(nullptr, tr("更新失败"), tr("无法启动目标进程: %1").arg(error));
-        p->deleteLater();
     });
     p->start(file);
-    //p->waitForStarted();
-
+    // 这里只等进程"启动"这一个短事件（秒级），不是等它退出；过去的
+    // startProcess 永远返回 0，导致 doUpgrade 里的启动失败回滚分支是死代码。
+    if (!p->waitForStarted(5000)) {
+        p->deleteLater();
+        return -1;
+    }
     return 0;
 }
 
@@ -288,13 +335,13 @@ void UpgradeManager::rollbackToPreviousVersion(const QString &previousDirName)
 
 void UpgradeManager::doUpgrade(const QString &fileName)
 {
-    // 进度对话框可能已经没了（用户取消过、或失败回调先到了）：
-    // 没有它就不能继续——不能让一个空指针承担后面的流程。
-    if (!updatePd) {
+    // 只有校验通过（Verifying → Installing）才能进来；取消后排队的完成回调
+    // 会在状态转换处被拦下，不会走到解压。
+    if (!m_state.beginInstalling()) {
         QFile::remove(fileName);
         return;
     }
-    updatePd->setLabelText(_("正在解压文件%1").arg(fileName));
+
     // 7za 由发布包随程序一起分发，按可执行文件所在目录找，不依赖当前工作目录。
     const QDir appDir(QCoreApplication::applicationDirPath());
 #ifdef Q_OS_WIN
@@ -303,9 +350,7 @@ void UpgradeManager::doUpgrade(const QString &fileName)
     const QString sevenZip = appDir.filePath(_("7za"));
 #endif
     if (!QFile::exists(sevenZip)) {
-        upgradeFinished();
-        QFile::remove(fileName);
-        QMessageBox::warning(nullptr, tr("更新失败"), tr("缺少解压工具：%1").arg(sevenZip));
+        abortInstall(tr("缺少解压工具：%1").arg(sevenZip));
         return;
     }
 
@@ -314,36 +359,138 @@ void UpgradeManager::doUpgrade(const QString &fileName)
     // 中途失败就会留下半截更新。
     const QString root = installRoot();
     const QString staging = QDir(root).filePath(_(".staging_") + newVersion);
+
+    // 校验必须发生在 removeRecursively / mkpath 之前：非法路径连删都不能删。
+    // 版本号格式（第一道）与规范化后的物理路径（第二道）都过，才允许落地。
+    const QString targetDir = QDir(root).filePath(_("yuny_") + newVersion);
+    if (!core::update::isValidVersionString(newVersion)
+        || !core::update::isPathInsideInstallRoot(root, staging)
+        || !core::update::isPathInsideInstallRoot(root, targetDir)) {
+        postLog(_("拒绝安装：%1").arg(newVersion));
+        abortInstall(tr("更新路径不合法，已拒绝安装（%1）。").arg(newVersion));
+        return;
+    }
+
     QDir(staging).removeRecursively();
     if (!QDir().mkpath(staging)) {
-        upgradeFinished();
-        QFile::remove(fileName);
-        QMessageBox::warning(nullptr, tr("更新失败"), tr("无法创建暂存目录：%1").arg(staging));
-        return;
-    }
-    int ret = QProcess::execute(sevenZip, {_("x"), _("-y"), _("-o") + staging, fileName});
-    if (ret != 0) {
-        upgradeFinished();
-        QDir(staging).removeRecursively();
-        QFile::remove(fileName);
-        QMessageBox::warning(nullptr, tr("更新失败"), tr("%1: 解压文件失败").arg(fileName));
+        abortInstall(tr("无法创建暂存目录：%1").arg(staging));
         return;
     }
 
+    // 记住这一轮的落地上下文：解压是异步的，回调回来时参数已经不在栈上。
+    m_pendingPackage = fileName;
+    m_stagingDir = staging;
+    m_targetDir = targetDir;
     // 上一版本的目录名：更新失败时据此回滚。旧目录本身不删除。
-    const QString previousDirName = core::update::readVersionPointer(root);
-    const QString targetDir = QDir(root).filePath(_("yuny_") + newVersion);
+    m_previousDirName = core::update::readVersionPointer(root);
 
+    if (updatePd) {
+        updatePd->setRange(0, 100);
+        updatePd->setValue(0);
+        updatePd->setLabelText(_("正在解压文件%1").arg(fileName));
+    }
+
+    m_extractProcess = new QProcess(this);
+    m_extractProcess->setProcessChannelMode(QProcess::MergedChannels);
+    connect(m_extractProcess, &QProcess::readyReadStandardOutput, this, [this]() {
+        const QByteArray output = m_extractProcess->readAllStandardOutput();
+        // 7za 的进度行形如 " 45%"；取 0..100 的整数百分比，其它输出忽略。
+        for (int i = 0; i < output.size(); ++i) {
+            if (output[i] != '%') {
+                continue;
+            }
+            int j = i - 1;
+            while (j >= 0 && output[j] >= '0' && output[j] <= '9') {
+                --j;
+            }
+            bool ok = false;
+            const int percent = QByteArray::fromRawData(output.constData() + j + 1, i - j - 1)
+                                    .toInt(&ok);
+            if (ok && percent >= 0 && percent <= 100) {
+                emit installProgress(percent);
+            }
+        }
+    });
+    connect(m_extractProcess, &QProcess::finished, this, &UpgradeManager::extractFinished);
+    connect(m_extractProcess, &QProcess::errorOccurred, this,
+            [this](QProcess::ProcessError error) {
+                if (m_state.state() == app::UpgradeState::Installing) {
+                    abortInstall(tr("解压进程启动失败（%1）").arg(error));
+                }
+            });
+    // QProcess::execute 会同步等解压结束：几十 MB 到上百 MB 期间 GUI 线程
+    // 既不重绘也不能响应取消，Windows 还会标"未响应"。这里改成异步启动。
+    m_extractProcess->start(sevenZip, {_("x"), _("-y"), _("-o") + staging, fileName});
+}
+
+void UpgradeManager::discardStaging()
+{
+    if (!m_stagingDir.isEmpty()) {
+        QDir(m_stagingDir).removeRecursively();
+    }
+    m_stagingDir.clear();
+    m_targetDir.clear();
+    m_previousDirName.clear();
+}
+
+void UpgradeManager::abortInstall(const QString &message)
+{
+    // 统一失败终态：落状态、清界面、删半成品与下载包、提示。
+    m_state.fail();
+    if (m_extractProcess) {
+        QProcess *p = m_extractProcess;
+        m_extractProcess = nullptr;
+        p->disconnect(this);
+        p->kill();
+        p->waitForFinished(1000);
+        delete p;
+    }
+    discardStaging();
+    upgradeFinished();
+    if (!m_pendingPackage.isEmpty()) {
+        QFile::remove(m_pendingPackage);
+        m_pendingPackage.clear();
+    }
+    postLog(message);
+    QMessageBox::warning(nullptr, tr("更新失败"), message);
+}
+
+void UpgradeManager::extractFinished(int exitCode, QProcess::ExitStatus status)
+{
+    if (m_extractProcess) {
+        QProcess *p = m_extractProcess;
+        m_extractProcess = nullptr;
+        p->deleteLater();
+    }
+
+    const QString package = m_pendingPackage;
+    const QString staging = m_stagingDir;
+    const QString targetDir = m_targetDir;
+    const QString previousDirName = m_previousDirName;
+
+    // 取消后杀掉解压进程也会触发 finished：它不是本轮的有效结果。
+    if (m_state.state() != app::UpgradeState::Installing) {
+        discardStaging();
+        if (!package.isEmpty()) {
+            QFile::remove(package);
+        }
+        m_pendingPackage.clear();
+        return;
+    }
+    if (status != QProcess::NormalExit || exitCode != 0) {
+        abortInstall(tr("%1: 解压文件失败").arg(package));
+        return;
+    }
+    emit installProgress(100);
+
+    const QString root = installRoot();
     // 落地：优先同卷 rename（原子）；跨卷时退化成逐文件拷贝，且每一步都检查
     // 结果——拷贝失败必须报错，不能留下"看起来装好了"的半截安装。
     const core::update::InstallResult install =
         core::update::publishStagedDirectory(staging, targetDir);
     if (install.verdict != core::update::InstallVerdict::Ok) {
-        upgradeFinished();
-        QFile::remove(fileName);
         postLog(_("安装更新包失败：%1").arg(install.detail));
-        QMessageBox::warning(nullptr, tr("更新失败"),
-                             tr("安装更新包失败（%1），已保留当前版本。").arg(install.detail));
+        abortInstall(tr("安装更新包失败（%1），已保留当前版本。").arg(install.detail));
         return;
     }
 
@@ -364,23 +511,32 @@ void UpgradeManager::doUpgrade(const QString &fileName)
         postLog(_("无法记录待确认更新：%1").arg(pendingError));
     }
 
+    m_state.finish();
     upgradeFinished();
+    m_pendingPackage.clear();
+    m_stagingDir.clear();
+    m_targetDir.clear();
+    m_previousDirName.clear();
     // 下载包已经用完，删掉：它可能很大，留着只是占地方。
-    QFile::remove(fileName);
+    QFile::remove(package);
 
 #ifdef Q_OS_WIN
     const QString command = targetDir + _("/yuny.exe");
 #else
     const QString command = targetDir + _("/yuny");
 #endif
+    if (!core::update::isPathInsideInstallRoot(root, command)) {
+        rollbackToPreviousVersion(previousDirName);
+        QMessageBox::warning(nullptr, tr("更新失败"), tr("更新后的程序路径不合法，已回滚。"));
+        return;
+    }
     if (!QFile::exists(command)) {
         rollbackToPreviousVersion(previousDirName);
         QMessageBox::warning(nullptr, tr("更新失败"), tr("%1: 文件不存在").arg(command));
         return;
     }
 
-    ret = startProcess(command);
-    if (ret != 0) {
+    if (startProcess(command) != 0) {
         rollbackToPreviousVersion(previousDirName);
         QMessageBox::warning(nullptr, tr("更新失败"), tr("无法启动更新后的进程"));
     }

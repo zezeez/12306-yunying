@@ -33,6 +33,21 @@ void UpdateFlow::showUpdateInfo(const core::UpdateInfo &info)
     const QString downloadUrl = info.downloadUrl;
     const QString sha256 = info.sha256;
 
+    // 版本号会直接拼进安装路径。解析层已经校验过一次，这里再按值判一次：
+    // 直接构造的 UpdateInfo（测试、其它调用方）也绕不过这道门。
+    if (!info.versionValid || !core::update::isValidVersionString(version)) {
+        emit errorOccurred(_("更新失败"), _("服务端返回的版本号不合法，已忽略本次更新。"));
+        return;
+    }
+
+    // 端到端签名：清单里的下载地址、摘要、版本、平台来自同一条响应，
+    // "摘要匹配"只是自证——中间人把地址和摘要一起换掉照样能通过。
+    // 只有验过内置公钥签名的清单才允许进入后面的下载与安装。
+    if (!info.signatureValid) {
+        emit errorOccurred(_("更新失败"), _("更新清单未通过签名校验，已忽略本次更新。"));
+        return;
+    }
+
     // 版本回滚保护：被重放的旧清单会让用户装回旧版本。
     if (!version.isEmpty()
         && core::update::compareVersions(version, QString::fromLatin1(THISVERSION)) < 0) {

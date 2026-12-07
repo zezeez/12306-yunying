@@ -8,12 +8,17 @@
 #include <memory>
 
 #include "app/presentation/station_completion_index.h"
+#include "app/presentation/station_usage_store.h"
 #include "core/domain/station_directory.h"
 
 class ConfigData;
 class CompleteEdit;
 class InputCompleter;
-class StationUsageStore;
+// StationUsageStore 必须在这里是完整类型：m_usageStore 是 unique_ptr，
+// 而 Qt 6 的 moc 会为 Q_OBJECT 类生成 QMetaType 接口，其中的 dtor 会实例化
+// QueryPanel 的析构函数 -> unique_ptr 的 default_delete 需要 sizeof(T)。
+// 只放前向声明会在 moc_querypanel.cpp 里报 "invalid application of sizeof to
+// incomplete type"。
 class QDateEdit;
 class QHBoxLayout;
 class QPushButton;

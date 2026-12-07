@@ -2,13 +2,16 @@
 #define VERSION_H
 
 #define THISVERSION "0.4.0"
-#define CHECKUPDATEURL "http://101.201.78.185:8080/api/checkUpdate"
-// 明文 HTTP 更新只允许这一台主机；其余下载地址必须是 HTTPS（见 UpgradeManager）。
-#define CHECKUPDATEHOST "101.201.78.185"
-// 允许提供更新包的主机（逗号分隔）。更新清单里的下载地址主机必须落在名单内：
-// 清单本身走的是未加密的通道，若地址可以随便填，更新包就能被指向任意第三方站点。
-#define UPDATE_DOWNLOAD_HOSTS "101.201.78.185"
-// 允许明文传输的下载主机（更新服务还没上 HTTPS）。名单外的主机一律要求 https。
-#define UPDATE_INSECURE_HOSTS "101.201.78.185"
+
+// 更新检查与更新包只允许走加密通道、同一个固定域名。
+// 不再有明文 HTTP 端点、IP 白名单或"允许明文"例外：那套机制在清单本身
+// 可被在途篡改时是循环论证（地址与摘要会被一起换掉）。
+#define CHECKUPDATEURL "https://update.your_domain.com/api/checkUpdate"
+#define UPDATE_DOWNLOAD_HOST "update.your_domain.com"
+
+// 更新服务端尚未部署：上面的域名目前不可达。设为 1 之前 checkUpdate()
+// 不发出站请求，避免每台客户端都去请求一个不存在的地址。
+// 签名链与 HTTPS/fail-closed 规则已经就位，服务端就绪后把这个宏改成 1 即可。
+#define UPDATE_CHECK_ENABLED 0
 
 #endif // VERSION_H

@@ -289,9 +289,12 @@ void ProtocolPayloadTest::parsesUpdateInfo()
                      {QStringLiteral("sha256"), QStringLiteral("abc123")},
                      {QStringLiteral("changeLog"), QStringLiteral("fixes")}}}
     };
-    const core::UpdateInfo info = core::UpdateInfo::parse(payload);
+    const core::UpdateInfo info = core::UpdateInfo::parse(payload, QStringLiteral("Windows"));
+    // 没有签名的清单：字段仍在，但不能进入安装流程。
+    QVERIFY(!info.signatureValid);
     QVERIFY(info.hasUpdate());
     QVERIFY(!info.hasError());
+    QVERIFY(info.versionValid);
     QCOMPARE(info.version, QStringLiteral("6.12.2"));
     QCOMPARE(info.downloadUrl, QStringLiteral("https://example.com/update.7z"));
     QCOMPARE(info.sha256, QStringLiteral("abc123"));
@@ -299,14 +302,63 @@ void ProtocolPayloadTest::parsesUpdateInfo()
 
     const core::UpdateInfo failed =
         core::UpdateInfo::parse(QVariantMap{{QStringLiteral("status"), 2},
-                                             {QStringLiteral("msg"), QStringLiteral("boom")}});
+                                             {QStringLiteral("msg"), QStringLiteral("boom")}},
+                                QStringLiteral("Windows"));
     QVERIFY(failed.hasError());
     QCOMPARE(failed.errorText, QStringLiteral("boom"));
 
     const core::UpdateInfo upToDate =
-        core::UpdateInfo::parse(QVariantMap{{QStringLiteral("status"), 0}});
+        core::UpdateInfo::parse(QVariantMap{{QStringLiteral("status"), 0}},
+                                QStringLiteral("Windows"));
     QVERIFY(!upToDate.hasUpdate());
     QVERIFY(!upToDate.hasError());
+
+    // 版本号在解析处就判死，后面 nobody 会拿它去拼目录。
+    const core::UpdateInfo traversal =
+        core::UpdateInfo::parse(QVariantMap{
+            {QStringLiteral("status"), 1},
+            {QStringLiteral("verInfo"),
+             QVariantMap{{QStringLiteral("version"), QStringLiteral("x/../../evil")}}}},
+            QStringLiteral("Windows"));
+    QVERIFY(traversal.hasUpdate());
+    QVERIFY(!traversal.versionValid);
+
+    // 端到端签名：内置公钥对应私钥签出的真实清单通过；摘要、平台任一字段
+    // 被改动，或换一个平台解释，签名都失效。
+    const QString signedDigest = QStringLiteral(
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+    const QVariantMap signedPayload{
+        {QStringLiteral("status"), 1},
+        {QStringLiteral("verInfo"),
+         QVariantMap{
+             {QStringLiteral("version"), QStringLiteral("0.5.0")},
+             {QStringLiteral("downloadUrl"), QStringLiteral("https://update.your_domain.com/yuny.zip")},
+             {QStringLiteral("sha256"), signedDigest},
+             {QStringLiteral("signature"),
+              QStringLiteral("WI/Ku+Ic5MfCyuiWkM+LMK+SXP8wf37WtcLuXap+o28KwEkwTZv+vsi+kXUD5rqLIsqNzta9w3+U6Z1Jbk/qAA==")},
+         }}
+    };
+    const core::UpdateInfo signedInfo =
+        core::UpdateInfo::parse(signedPayload, QStringLiteral("Windows"));
+    QVERIFY(signedInfo.hasUpdate());
+    QVERIFY(signedInfo.signatureValid);
+
+    // 摘要被换成攻击者自己包的哈希：签名立刻失效。
+    QVariantMap tampered = signedPayload;
+    QVariantMap verInfo = tampered.value(QStringLiteral("verInfo")).toMap();
+    verInfo.insert(QStringLiteral("sha256"),
+                   QStringLiteral("0000000000000000000000000000000000000000000000000000000000000000"));
+    tampered.insert(QStringLiteral("verInfo"), verInfo);
+    QVERIFY(!core::UpdateInfo::parse(tampered, QStringLiteral("Windows")).signatureValid);
+
+    // 平台字段也在签名覆盖范围内：同一份清单不能换个平台就装。
+    QVERIFY(!core::UpdateInfo::parse(signedPayload, QStringLiteral("Linux")).signatureValid);
+
+    // 版本字段被改（诱导装旧包或路径逃逸）：签名同样失效。
+    verInfo = signedPayload.value(QStringLiteral("verInfo")).toMap();
+    verInfo.insert(QStringLiteral("version"), QStringLiteral("0.4.0"));
+    tampered.insert(QStringLiteral("verInfo"), verInfo);
+    QVERIFY(!core::UpdateInfo::parse(tampered, QStringLiteral("Windows")).signatureValid);
 }
 
 // 浏览器用测试账号走一遍后抓到的回包/表单：这些分支以前只靠真站验证，

@@ -58,6 +58,7 @@ SOURCES += \
     main.cpp \
     shell/mainwindow.cpp \
     state/selectionmodel.cpp \
+    state/upgradestatemachine.cpp \
     views/dialogs/passengerdialog.cpp \
     views/dialogs/seatdialog.cpp \
     views/dialogs/seattypedialog.cpp \
@@ -116,6 +117,7 @@ HEADERS += \
     ../../include/app/views/dialogs/logindialog.h \
     ../../include/app/shell/mainwindow.h \
     ../../include/app/state/selectionmodel.h \
+    ../../include/app/state/upgradestatemachine.h \
     ../../include/app/state/selection_io.h \
     ../../include/app/views/dialogs/passengerdialog.h \
     ../../include/app/views/dialogs/seatdialog.h \

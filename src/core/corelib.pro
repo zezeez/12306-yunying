@@ -62,7 +62,8 @@ SOURCES += \
     session/loginconf.cpp \
     domain/frozentrain.cpp \
     update/update_manifest.cpp \
-    update/update_install.cpp
+    update/update_install.cpp \
+    update/ed25519.cpp
 
 HEADERS += \
     ../../include/core/log/log_bus.h \
@@ -134,6 +135,7 @@ HEADERS += \
     ../../include/core/session/loginconf.h \
     ../../include/core/domain/frozentrain.h \
     ../../include/core/update/update_manifest.h \
-    ../../include/core/update/update_install.h
+    ../../include/core/update/update_install.h \
+    ../../include/core/update/ed25519.h
 
 include(../../common.pri)

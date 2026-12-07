@@ -21,7 +21,13 @@ TrainNoDialog::TrainNoDialog(SelectionModel *selection, ConfigData *config, QWid
 {
     m_selection = selection;
     m_config = config;
-    dListWidget = new DoubleListWidget;
+    m_list = new DoubleListWidget;
+    // 对话框只是模型的视图：模型一变就按快照重绘，不再靠列表计数信号
+    // 去猜"选择是不是变了"。
+    if (m_selection) {
+        connect(m_selection, &SelectionModel::selectionChanged,
+                this, &TrainNoDialog::renderFromSnapshot);
+    }
 }
 
 TrainNoDialog::~TrainNoDialog()
@@ -35,13 +41,13 @@ void TrainNoDialog::setUp()
 
     QFont font;
 
-    dListWidget->setMinimumWidth(300);
-    dListWidget->setLeftTitle(tr("未选中车次："));
-    dListWidget->setRightTitle(tr("已选中车次："));
-    connect(dListWidget, &DoubleListWidget::listCountChanged, this, &TrainNoDialog::updateSelectedTips);
+    m_list->setMinimumWidth(300);
+    m_list->setLeftTitle(tr("未选中车次："));
+    m_list->setRightTitle(tr("已选中车次："));
+    connect(m_list, &DoubleListWidget::listCountChanged, this, &TrainNoDialog::updateSelectedTips);
 
     QVBoxLayout *outvLayout = new QVBoxLayout;
-    outvLayout->addWidget(dListWidget);
+    outvLayout->addWidget(m_list);
 
     font.setPointSize(10);
     QVBoxLayout *vLayout4 = new QVBoxLayout;
@@ -231,7 +237,7 @@ void TrainNoDialog::setUp()
 
     setLayout(outvLayout);
     setWindowTitle(tr("选择车次"));
-    syncSelection();
+    renderFromSnapshot();
 }
 
 void TrainNoDialog::updateSelectedTips(int leftCount, int rightCount)
@@ -244,78 +250,85 @@ void TrainNoDialog::updateSelectedTips(int leftCount, int rightCount)
 
 bool TrainNoDialog::hasTrain(const core::TrainIdentifyKey &trainKey) const
 {
-    return trainSet.contains(trainKey);
+    return m_selection != nullptr && m_selection->knownTrains().contains(trainKey);
 }
 
 void TrainNoDialog::addTrain(const core::TrainChoice &choice)
 {
-    // 车次身份（core::TrainIdentifyKey）是这趟车的身份：算法、冻结表与这里
-    // 用的是同一组字段，不再是各自拼出来的串。
-    const core::TrainIdentifyKey key = choice.label();
-    if (key.isEmpty() || trainSet.contains(key)) {
-        return;
+    // 对话框不再自己维护 trainSet / trainNoMap：写入唯一来源，由模型通知重绘。
+    if (m_selection) {
+        m_selection->addKnownTrain(choice);
     }
-    trainSet.insert(key);
-    trainNoMap.insert(choice.code, choice.trainNo);
-
-    // 同一趟车已经在"已选中"列表里（清空未选中列表后 trainSet 被清过）：
-    // 不要再往左列塞一条，同一个键在两侧各有一条界面就重了。
-    if (dListWidget->rightListKeys().contains(key)) {
-        return;
-    }
-
-    QListWidgetItem *item = new QListWidgetItem(choice.displayLabel());
-    item->setData(DoubleListWidget::KeyRole, QVariant::fromValue(key));
-    dListWidget->addLeftItem(item);
 }
 
 void TrainNoDialog::addTrainFinish()
 {
-    dListWidget->setLeftCurrentRow(0);
+    m_list->setLeftCurrentRow(0);
 }
 
 void TrainNoDialog::addSelectedTrain(const core::TrainIdentifyKey &trainKey)
 {
-    if (!trainKey.isEmpty()) {
-        dListWidget->moveLeftItemToRightByKey(trainKey);
+    if (m_selection && !trainKey.isEmpty()) {
+        m_selection->selectTrains({trainKey});
     }
 }
 
 void TrainNoDialog::removeSelectedTrain(const core::TrainIdentifyKey &trainKey)
 {
-    if (!trainKey.isEmpty()) {
-        dListWidget->moveRightItemToLeftByKey(trainKey);
+    if (m_selection && !trainKey.isEmpty()) {
+        m_selection->unselectTrains({trainKey});
     }
 }
 
 void TrainNoDialog::addSelectedTrainAll()
 {
-    dListWidget->moveCurrentLeftItemToRightAll();
+    if (m_selection) {
+        m_selection->selectAllKnownTrains();
+    }
 }
 
 void TrainNoDialog::clearSelectedTrain()
 {
-    dListWidget->moveCurrentRightItemToLeftAll();
+    if (m_selection) {
+        m_selection->clearSelectedTrains();
+    }
 }
 
-void TrainNoDialog::clearUnSelectedTrain()
+void TrainNoDialog::renderFromSnapshot()
 {
-    dListWidget->clearLeftList();
-    trainSet.clear();
-    trainNoMap.clear();
+    if (!m_selection || m_rendering) {
+        return;
+    }
+    m_rendering = true;
+    const SelectionSnapshot snap = m_selection->snapshot();
+    m_list->clearList();
+    for (auto it = snap.knownTrains.constBegin(); it != snap.knownTrains.constEnd(); ++it) {
+        if (snap.trainSet.contains(it.key())) {
+            continue;
+        }
+        QListWidgetItem *item = new QListWidgetItem(it.value());
+        item->setData(DoubleListWidget::KeyRole, QVariant::fromValue(it.key()));
+        m_list->addLeftItem(item);
+    }
+    for (const core::TrainIdentifyKey &key : snap.trains) {
+        QListWidgetItem *item = new QListWidgetItem(snap.knownTrains.value(key));
+        item->setData(DoubleListWidget::KeyRole, QVariant::fromValue(key));
+        m_list->addRightItem(item);
+    }
+    m_rendering = false;
+    updateSelectedTips(static_cast<int>(m_list->leftListCount()),
+                       static_cast<int>(m_list->rightListCount()));
 }
 
 void TrainNoDialog::syncSelection()
 {
-    if (!m_selection) {
+    if (!m_selection || m_rendering) {
         return;
     }
-    // 选中集合直接取列表项携带的车次身份（core::TrainIdentifyKey）。
-    // 以前是把展示文本按空格切开再拼键，右括号被吃掉，拼出来的串与算法用的
-    // 键永远不相等，用户勾选的车次对算法完全不可见。
+    // 用户在控件里移动条目：把右侧顺序写回模型（只有模型能决定"已选什么"）。
     QList<core::TrainIdentifyKey> list;
     QSet<core::TrainIdentifyKey> set;
-    const QList<core::TrainIdentifyKey> keys = dListWidget->rightListKeys();
+    const QList<core::TrainIdentifyKey> keys = m_list->rightListKeys();
     for (const core::TrainIdentifyKey &key : keys) {
         list.append(key);
         set.insert(key);
@@ -323,22 +336,12 @@ void TrainNoDialog::syncSelection()
     m_selection->setTrains(list, set);
 }
 
-const QSet<core::TrainIdentifyKey> &TrainNoDialog::getAllTrainSet() const
-{
-    return trainSet;
-}
-
-const QMap<QString, QString> &TrainNoDialog::getTrainNoMap() const
-{
-    return trainNoMap;
-}
-
 void TrainNoDialog::enterGrabTicketMode()
 {
-    dListWidget->setDisableEdit();
+    m_list->setDisableEdit();
 }
 
 void TrainNoDialog::exitGrabTicketMode()
 {
-    dListWidget->setEnableEdit();
+    m_list->setEnableEdit();
 }

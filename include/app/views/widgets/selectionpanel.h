@@ -47,9 +47,18 @@ public:
     SeatTypeDialog *seatTypeDialog() const;
     SeatDialog *seatDialog() const;
 
-    // presenter/表格只通过下面四个窄接口读写选择区，不直接抓对话框指针。
+    // presenter/表格只通过下面这些窄接口读写选择区，不直接抓对话框指针，
+    // 也不再直接读写对话框里的 trainSet / trainNoMap。
     bool hasTrain(const core::TrainIdentifyKey &trainKey) const;
     void autoAddTrain(const core::TrainChoice &choice);
+    void addTrains(const QList<core::TrainChoice> &choices);
+    void finishAddingTrains();
+    void selectTrain(const core::TrainIdentifyKey &trainKey);
+    void unselectTrain(const core::TrainIdentifyKey &trainKey);
+    void selectAllTrains();
+    void clearSelectedTrains();
+    // 换查询条件：显式清空已选车次与车次号映射并广播。
+    void clearForQueryChange();
     app::SeatChoice seatChoice(QChar seatType) const;
     QMap<QString, QString> trainNoMap() const;
 

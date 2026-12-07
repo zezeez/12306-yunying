@@ -5,6 +5,7 @@
 #include "app/flows/updateflow.h"
 #include "app/presentation/grabcontroller.h"
 #include "app/state/selectionmodel.h"
+#include "app/state/upgradestatemachine.h"
 #include "core/config/configdata.h"
 #include "core/protocol/stopstation.h"
 #include "core/protocol/updateinfo.h"
@@ -25,9 +26,13 @@ private slots:
     void grabWaitsForViewConfirmation();
     void grabStopNeedsNoConfirmation();
     void grabPendingIsDistinctFromGrabbing();
+    void pendingFixedTimeProbesLoginBeforeGrabbing();
     void stopStationFlowOnlyEmitsIntent();
     void updateFlowDefersDownloadToConfirmation();
     void updateFlowRejectsBadManifest();
+    void updateFlowRejectsInvalidVersion();
+    void upgradeStateMachineIsClosedLoop();
+    void selectionSnapshotIsSingleSource();
 };
 
 void FlowTest::sessionStateTransitions()
@@ -136,11 +141,14 @@ void FlowTest::grabWaitsForViewConfirmation()
     grab.toggle();
     QCOMPARE(confirmations, 2);
     answer(true);
+    // 普通启动也要先等登录探测回包，确认已登录才进入抓票。
+    QCOMPARE(grab.state(), app::GrabState::WaitingLogin);
+    QTRY_COMPARE(login.loginConfCalls, 1);
+    login.emitLoginConf(true);
     QCOMPARE(stateChanges, 1);
     QVERIFY(lastActive);
     QVERIFY(grab.isGrabbing());
     QCOMPARE(order.snapshotCalls, 1);
-    QCOMPARE(login.loginConfCalls, 1);
 }
 
 void FlowTest::grabStopNeedsNoConfirmation()
@@ -176,6 +184,7 @@ void FlowTest::grabStopNeedsNoConfirmation()
     grab.toggle();
     QCOMPARE(confirmations, 1);
     answer(true);
+    login.emitLoginConf(true);
     QVERIFY(grab.isGrabbing());
 
     grab.toggle();
@@ -239,6 +248,61 @@ void FlowTest::grabPendingIsDistinctFromGrabbing()
     QCOMPARE(grab.state(), app::GrabState::Idle);
     QVERIFY(!grab.isActive());
     QCOMPARE(order.stopCalls, 0);
+}
+
+// H5：定时抢票到点不能跳过登录探测。旧实现直接 enterGrabMode()，
+// 未登录时第一个查询拿到 sessionExpired，用户看到的是"到点什么都没发生"。
+void FlowTest::pendingFixedTimeProbesLoginBeforeGrabbing()
+{
+    ConfigData config;
+    config.userConfig.staFromCode = QStringLiteral("VNP");
+    config.userConfig.staToName = QStringLiteral("北京南");
+    config.grabSetting.fixedTimeGrab = true;
+    const QDateTime trigger = QDateTime::currentDateTime().addSecs(2);
+    config.grabSetting.grabTicketDate = trigger.toString(QStringLiteral("MM-dd"));
+    config.grabSetting.grabTicketHour = trigger.time().hour();
+    config.grabSetting.grabTicketMinute = trigger.time().minute();
+    config.grabSetting.grabTicketSecond = trigger.time().second();
+
+    SelectionModel selection;
+    selection.setPassengers(QStringList{QStringLiteral("乘客甲")});
+    selection.setSeatTypes({QStringLiteral("二等座")});
+    const core::TrainIdentifyKey train(QStringLiteral("G1"),
+                                        QStringLiteral("北京南"),
+                                        QStringLiteral("上海虹桥"));
+    selection.setTrains(QList<core::TrainIdentifyKey>{train}, QSet<core::TrainIdentifyKey>{train});
+
+    FakeLoginService login;
+    FakeOrderFlowService order;
+    net::NetworkExecutor executor;
+    app::GrabController grab(&executor, &login, &order, &config, &selection, nullptr);
+
+    FlowConfirmation answer;
+    connect(&grab, &app::GrabController::confirmationRequested, &grab,
+            [&answer](const QString &, const QString &, FlowPromptStyle,
+                      const FlowConfirmation &onYes) { answer = onYes; });
+    int loginRequired = 0;
+    connect(&grab, &app::GrabController::loginRequired, &grab,
+            [&loginRequired]() { ++loginRequired; });
+
+    grab.toggle();
+    answer(true);
+    QCOMPARE(grab.state(), app::GrabState::Pending);
+    QCOMPARE(login.loginConfCalls, 0);
+    QCOMPARE(order.snapshotCalls, 0);
+
+    // 到点后先探测登录：状态是 WaitingLogin，还没开始轮询。
+    QTRY_COMPARE_WITH_TIMEOUT(login.loginConfCalls, 1, 6000);
+    QCOMPARE(grab.state(), app::GrabState::WaitingLogin);
+    QVERIFY(!grab.isGrabbing());
+    QCOMPARE(order.snapshotCalls, 0);
+
+    // 未登录是显式终态：明确提示，不进入抓票，不会自己重试。
+    login.emitLoginConf(false);
+    QCOMPARE(grab.state(), app::GrabState::Idle);
+    QVERIFY(!grab.isActive());
+    QCOMPARE(loginRequired, 1);
+    QCOMPARE(order.snapshotCalls, 0);
 }
 
 void FlowTest::stopStationFlowOnlyEmitsIntent()
@@ -305,6 +369,7 @@ void FlowTest::updateFlowDefersDownloadToConfirmation()
 
     core::UpdateInfo info;
     info.status = core::UpdateStatus::Available;
+    info.signatureValid = true;
     info.version = QStringLiteral("6.12.2");
     info.downloadUrl = QStringLiteral("https://example.com/update.7z");
     info.sha256 = QStringLiteral("abc123");
@@ -347,6 +412,7 @@ void FlowTest::updateFlowRejectsBadManifest()
 
     core::UpdateInfo info;
     info.status = core::UpdateStatus::Available;
+    info.signatureValid = true;
     info.version = QStringLiteral("6.12.2");
     info.downloadUrl = QStringLiteral("https://example.com/update.7z");
     info.sha256 = QStringLiteral("abc123");
@@ -368,6 +434,123 @@ void FlowTest::updateFlowRejectsBadManifest()
     QCOMPARE(confirmations, 0);
     QCOMPARE(errors, 2);
     QCOMPARE(upgrade.prepareCalls, 0);
+
+    // 未签名 / 签名无效的清单：连提示都不提示，更不会去下载。
+    // 签名检查在清单静态校验之前，所以 manifestChecks 不再增加。
+    core::UpdateInfo unsignedInfo = info;
+    unsignedInfo.signatureValid = false;
+    flow.showUpdateInfo(unsignedInfo);
+    QCOMPARE(confirmations, 0);
+    QCOMPARE(errors, 3);
+    QCOMPARE(upgrade.manifestChecks, 1);
+    QCOMPARE(upgrade.prepareCalls, 0);
+    QVERIFY(upgrade.newVersion.isEmpty());
+}
+
+// 版本号是路径材料：解析层判过还不算，流程入口自己也拒绝非法版本。
+void FlowTest::updateFlowRejectsInvalidVersion()
+{
+    FakeUpgradeController upgrade;
+    app::UpdateFlow flow(&upgrade);
+
+    int confirmations = 0;
+    connect(&flow, &app::UpdateFlow::confirmationRequested, &flow,
+            [&confirmations](const QString &, const QString &, FlowPromptStyle,
+                             const FlowConfirmation &) { ++confirmations; });
+    int errors = 0;
+    connect(&flow, &app::UpdateFlow::errorOccurred, &flow,
+            [&errors](const QString &, const QString &) { ++errors; });
+
+    core::UpdateInfo info;
+    info.status = core::UpdateStatus::Available;
+    info.signatureValid = true;
+    info.version = QStringLiteral("x/../../evil");
+    info.versionValid = false;
+    info.downloadUrl = QStringLiteral("https://example.com/update.7z");
+    info.sha256 = QStringLiteral("abc123");
+    flow.showUpdateInfo(info);
+
+    QCOMPARE(errors, 1);
+    QCOMPARE(confirmations, 0);
+    QCOMPARE(upgrade.manifestChecks, 0);
+    QVERIFY(upgrade.newVersion.isEmpty());
+    QVERIFY(upgrade.url.isEmpty());
+    QCOMPARE(upgrade.prepareCalls, 0);
+}
+
+// H3：取消/失败必须是终态，终态之后还要能直接重试；每个异步回调在推进前
+// 都要先过状态守卫，否则一次失败就会把界面永久卡死。
+void FlowTest::upgradeStateMachineIsClosedLoop()
+{
+    app::UpgradeStateMachine machine;
+    QCOMPARE(machine.state(), app::UpgradeState::Idle);
+
+    QVERIFY(machine.beginDownload());
+    QVERIFY(!machine.beginDownload()); // 重复确认不得重入
+    QVERIFY(machine.beginVerifying());
+    QVERIFY(machine.beginInstalling());
+    QVERIFY(machine.cancel());
+    QVERIFY(machine.isTerminal());
+    QVERIFY(!machine.beginVerifying());
+    QVERIFY(!machine.beginInstalling());
+    QVERIFY(!machine.fail());          // 终态不能被迟到回调改成失败
+
+    // 终止后可直接开始下一轮，不需要重启程序。
+    QVERIFY(machine.beginDownload());
+    QVERIFY(machine.fail());
+    QCOMPARE(machine.state(), app::UpgradeState::Failed);
+    QVERIFY(machine.beginDownload());
+    QVERIFY(machine.finish());
+    QCOMPARE(machine.state(), app::UpgradeState::Idle);
+}
+
+// H4：座位/铺位与车次号映射纳入唯一快照；换查询条件一次性清空并广播，
+// 不再依赖对话框的列表计数信号（那个信号只清了左侧，右侧还留着旧车次）。
+void FlowTest::selectionSnapshotIsSingleSource()
+{
+    SelectionModel model;
+    int changes = 0;
+    connect(&model, &SelectionModel::selectionChanged, &model, [&changes]() { ++changes; });
+
+    core::TrainChoice choice;
+    choice.code = QStringLiteral("T109");
+    choice.from = QStringLiteral("北京");
+    choice.to = QStringLiteral("上海");
+    choice.startTime = QStringLiteral("20:00");
+    choice.arriveTime = QStringLiteral("11:00");
+    choice.duration = QStringLiteral("15:00");
+    choice.trainNo = QStringLiteral("24000000T109");
+
+    model.beginBatch();
+    model.addKnownTrain(choice);
+    model.selectTrains({choice.label()});
+    QCOMPARE(changes, 0); // 批量期间不逐条广播
+    model.endBatch();
+    QCOMPARE(changes, 1);
+
+    app::SeatChoice seat;
+    seat.seats = QStringLiteral("1A");
+    seat.bedLow = 2;
+    model.setSeatChoice(QLatin1Char('M'), seat);
+
+    const SelectionSnapshot before = model.snapshot();
+    QVERIFY(before.knownTrains.contains(choice.label()));
+    QVERIFY(before.trainSet.contains(choice.label()));
+    QCOMPARE(before.trainNoMap.value(QStringLiteral("T109")), choice.trainNo);
+    QCOMPARE(model.seatChoice(QLatin1Char('M')).seats, QStringLiteral("1A"));
+
+    model.clearForNewQuery();
+    QCOMPARE(changes, 3);
+    const SelectionSnapshot after = model.snapshot();
+    QVERIFY(after.trains.isEmpty());
+    QVERIFY(after.trainSet.isEmpty());
+    QVERIFY(after.knownTrains.isEmpty());
+    QVERIFY(after.trainNoMap.isEmpty());
+    // 乘车人、席别与选座属于用户选择，不随查询条件清空。
+    QCOMPARE(after.seatChoices.value(QLatin1Char('M')).bedLow, 2);
+    // 幂等：重复清空不再广播。
+    model.clearForNewQuery();
+    QCOMPARE(changes, 3);
 }
 
 QTEST_MAIN(FlowTest)

@@ -34,6 +34,7 @@ private slots:
     void pendingUpdateCanBeCleared();
     void pendingUpdateRejectsUnknownFormat();
     void installRootIsParentOfVersionDir();
+    void pathContainmentRejectsEscape();
 
 private:
     // 在 dir 下建一个文件，返回它的绝对路径。
@@ -213,6 +214,35 @@ void UpdateInstallTest::installRootIsParentOfVersionDir()
     const QString root = core::update::installRootFrom(
         QDir(m_root).filePath(QStringLiteral("yuny_1.0")));
     QCOMPARE(root, QDir(m_root).absolutePath());
+}
+
+// 落地路径必须在 canonical root 之内：../ 逃出、前缀冒充、根目录本身
+// 以及指向外部的符号链接全部拒绝。
+void UpdateInstallTest::pathContainmentRejectsEscape()
+{
+    const QString inside = QDir(m_root).filePath(QStringLiteral("yuny_1.2.3"));
+    QVERIFY(core::update::isPathInsideInstallRoot(m_root, inside));
+
+    // 目录还不存在时也必须能判：暂存目录是 mkpath 之前检查的。
+    const QString staging = QDir(m_root).filePath(QStringLiteral(".staging_1.2.3"));
+    QVERIFY(core::update::isPathInsideInstallRoot(m_root, staging));
+
+    QVERIFY(!core::update::isPathInsideInstallRoot(m_root, m_root));
+    QVERIFY(!core::update::isPathInsideInstallRoot(
+        m_root, QDir(m_root).filePath(QStringLiteral("x/../../evil"))));
+    // m_root 的兄弟目录：字符串前缀相同，但不是子目录。
+    QVERIFY(!core::update::isPathInsideInstallRoot(m_root, m_root + QStringLiteral("2/evil")));
+
+    const QString outside = QDir(m_dir.path()).filePath(QStringLiteral("outside"));
+    QVERIFY(QDir().mkpath(outside));
+    const QString link = QDir(m_root).filePath(QStringLiteral("yuny_1.2.4"));
+#ifdef Q_OS_WIN
+    // Windows 创建目录符号链接需要额外权限；这里只验证 Unix 行为。
+    Q_UNUSED(link);
+#else
+    QVERIFY(QFile::link(outside, link));
+    QVERIFY(!core::update::isPathInsideInstallRoot(m_root, link));
+#endif
 }
 
 QTEST_APPLESS_MAIN(UpdateInstallTest)

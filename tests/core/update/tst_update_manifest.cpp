@@ -8,24 +8,26 @@
 
 // 更新清单的校验规则。
 //
-// 背景：更新清单走的是未加密的通道，下载地址与摘要都在同一条响应里。
-// 客户端如果不自己把关，在途攻击者可以同时替换地址与摘要，摘要自证、
-// 更新包来自任意站点、用户一点确认就执行了陌生二进制。
-// 这里守住客户端能守的那几条：主机白名单、加密传输、摘要必须存在且合法。
+// 背景：地址与摘要都来自同一条清单，摘要只能证明"包和清单说的一致"，
+// 不能证明"清单本身可信"。因此这里只守最后一道静态规则：主机固定为
+// 内置域名、必须 https、摘要必须存在且合法。清单的可信性由
+// UpdateInfo::parse 的 Ed25519 验签负责（见 tst_protocol / tst_ed25519）。
 class UpdateManifestTest : public QObject
 {
     Q_OBJECT
 
 private slots:
-    void acceptsHttpsHostOnAllowList();
-    void rejectsHostOutsideAllowList();
-    void rejectsPlainTransportUnlessHostIsInsecureList();
+    void acceptsHttpsUpdateHost();
+    void rejectsHostOutsideUpdateDomain();
+    void rejectsPlainTransportAlways();
+    void rejectsIpAddressAsDownloadHost();
     void rejectsMissingDigest();
     void rejectsMalformedDigest();
     void digestMatchesIgnoringCase();
     void digestRejectsWrongContent();
     void versionCompareIsNumeric();
     void newerVersionRejectsDowngrade();
+    void versionStringValidation();
     void fileDigestMatchesStreamedContent();
     void fileDigestRejectsWrongContent();
     void fileDigestRejectsMissingFile();
@@ -40,69 +42,73 @@ const QString &goodDigest()
     return digest;
 }
 
-QStringList allowedHosts()
+const QString &goodUrl()
 {
-    return {QStringLiteral("101.201.78.185")};
-}
-
-QStringList insecureHosts()
-{
-    return {QStringLiteral("101.201.78.185")};
+    static const QString url = QStringLiteral("https://update.your_domain.com/yuny.zip");
+    return url;
 }
 
 } // namespace
 
-void UpdateManifestTest::acceptsHttpsHostOnAllowList()
+void UpdateManifestTest::acceptsHttpsUpdateHost()
 {
-    QCOMPARE(core::update::checkUpdateManifest(QStringLiteral("https://101.201.78.185/yuny.zip"),
-                                                goodDigest(), allowedHosts(), insecureHosts()),
+    QCOMPARE(core::update::checkUpdateManifest(goodUrl(), goodDigest()),
              core::update::ManifestVerdict::Ok);
-    // 主机名大小写不敏感。
-    QCOMPARE(core::update::checkUpdateManifest(QStringLiteral("https://101.201.78.185/yuny.zip"),
-                                                goodDigest().toUpper(), allowedHosts(), insecureHosts()),
+    // 主机名大小写不敏感，摘要大小写也不敏感。
+    QCOMPARE(core::update::checkUpdateManifest(
+                 QStringLiteral("https://UPDATE.YOUR_DOMAIN.COM/yuny.zip"),
+                 goodDigest().toUpper()),
              core::update::ManifestVerdict::Ok);
 }
 
-void UpdateManifestTest::rejectsHostOutsideAllowList()
+void UpdateManifestTest::rejectsHostOutsideUpdateDomain()
 {
     // 清单可以随便把更新包指向别的站点——这正是要堵的口子。
-    QCOMPARE(core::update::checkUpdateManifest(QStringLiteral("https://evil.example.com/yuny.zip"),
-                                                goodDigest(), allowedHosts(), insecureHosts()),
+    QCOMPARE(core::update::checkUpdateManifest(
+                 QStringLiteral("https://evil.example.com/yuny.zip"), goodDigest()),
+             core::update::ManifestVerdict::UntrustedHost);
+    // 子域名也不行：必须是内置域名本身。
+    QCOMPARE(core::update::checkUpdateManifest(
+                 QStringLiteral("https://evil.update.your_domain.com/yuny.zip"), goodDigest()),
              core::update::ManifestVerdict::UntrustedHost);
 }
 
-void UpdateManifestTest::rejectsPlainTransportUnlessHostIsInsecureList()
+void UpdateManifestTest::rejectsPlainTransportAlways()
 {
-    // 名单外的主机即使在名单里的"允许明文"列表也没有豁免。
-    QCOMPARE(core::update::checkUpdateManifest(QStringLiteral("http://evil.example.com/yuny.zip"),
-                                                goodDigest(), allowedHosts(), insecureHosts()),
-             core::update::ManifestVerdict::UntrustedHost);
-    // 名单内但不在明文白名单里的主机：拒绝明文。
-    QCOMPARE(core::update::checkUpdateManifest(QStringLiteral("http://101.201.78.185/yuny.zip"),
-                                                goodDigest(), allowedHosts(), QStringList()),
+    // 明文一律拒绝，不再有"允许明文"的主机例外。
+    QCOMPARE(core::update::checkUpdateManifest(
+                 QStringLiteral("http://update.your_domain.com/yuny.zip"), goodDigest()),
              core::update::ManifestVerdict::InsecureTransport);
-    // 更新服务自己还没上 HTTPS，它在明文白名单里。
-    QCOMPARE(core::update::checkUpdateManifest(QStringLiteral("http://101.201.78.185/yuny.zip"),
-                                                goodDigest(), allowedHosts(), insecureHosts()),
-             core::update::ManifestVerdict::Ok);
+    // 主机不在名单内时先判主机，同样是拒绝。
+    QCOMPARE(core::update::checkUpdateManifest(
+                 QStringLiteral("http://evil.example.com/yuny.zip"), goodDigest()),
+             core::update::ManifestVerdict::UntrustedHost);
+}
+
+void UpdateManifestTest::rejectsIpAddressAsDownloadHost()
+{
+    // 旧的 101.201.78.185 白名单已移除：IP 主机不再被接受。
+    QCOMPARE(core::update::checkUpdateManifest(
+                 QStringLiteral("https://101.201.78.185/yuny.zip"), goodDigest()),
+             core::update::ManifestVerdict::UntrustedHost);
+    QCOMPARE(core::update::checkUpdateManifest(
+                 QStringLiteral("http://101.201.78.185/yuny.zip"), goodDigest()),
+             core::update::ManifestVerdict::UntrustedHost);
 }
 
 void UpdateManifestTest::rejectsMissingDigest()
 {
     // 没有摘要就装，等于没校验：直接拒绝，不再"警告后放行"。
-    QCOMPARE(core::update::checkUpdateManifest(QStringLiteral("https://101.201.78.185/yuny.zip"),
-                                                QString(), allowedHosts(), insecureHosts()),
+    QCOMPARE(core::update::checkUpdateManifest(goodUrl(), QString()),
              core::update::ManifestVerdict::MissingDigest);
 }
 
 void UpdateManifestTest::rejectsMalformedDigest()
 {
-    QCOMPARE(core::update::checkUpdateManifest(QStringLiteral("https://101.201.78.185/yuny.zip"),
-                                                QStringLiteral("abc123"), allowedHosts(), insecureHosts()),
+    QCOMPARE(core::update::checkUpdateManifest(goodUrl(), QStringLiteral("abc123")),
              core::update::ManifestVerdict::MalformedDigest);
-    QCOMPARE(core::update::checkUpdateManifest(QStringLiteral("https://101.201.78.185/yuny.zip"),
-                                                QStringLiteral("z") + goodDigest().left(63),
-                                                allowedHosts(), insecureHosts()),
+    QCOMPARE(core::update::checkUpdateManifest(
+                 goodUrl(), QStringLiteral("z") + goodDigest().left(63)),
              core::update::ManifestVerdict::MalformedDigest);
 }
 
@@ -138,6 +144,32 @@ void UpdateManifestTest::newerVersionRejectsDowngrade()
     QVERIFY(core::update::isNewerVersion(QStringLiteral("0.4.1"), QStringLiteral("0.4.0")));
     QVERIFY(!core::update::isNewerVersion(QStringLiteral("0.4.0"), QStringLiteral("0.4.0")));
     QVERIFY(!core::update::isNewerVersion(QStringLiteral("0.3.0"), QStringLiteral("0.4.0")));
+}
+
+// 版本号会拼进路径：格式必须是 ASCII 数字点分，可选 -rcN。
+// 任何分隔符、空段、绝对路径、空白与非 ASCII 字符都不能放过。
+void UpdateManifestTest::versionStringValidation()
+{
+    const QStringList valid{
+        QStringLiteral("0.4.0"), QStringLiteral("6.12.2"), QStringLiteral("1"),
+        QStringLiteral("1.2.3-rc4"), QStringLiteral("10.20.30")
+    };
+    for (const QString &v : valid) {
+        QVERIFY2(core::update::isValidVersionString(v), qPrintable(v));
+    }
+
+    const QStringList invalid{
+        QString(), QStringLiteral("."), QStringLiteral(".."),
+        QStringLiteral("1..2"), QStringLiteral("1.2."), QStringLiteral(".1.2"),
+        QStringLiteral("x/../../evil"), QStringLiteral("x\\..\\evil"),
+        QStringLiteral("/abs/path"), QStringLiteral("C:/abs/path"),
+        QStringLiteral("1.2.3/"), QStringLiteral("1.2.3 rc1"),
+        QStringLiteral("1.2.3-rc"), QStringLiteral("1.2.3-rcx"),
+        QStringLiteral("1.2.3-rc1-rc2"), QStringLiteral("１.２.３")
+    };
+    for (const QString &v : invalid) {
+        QVERIFY2(!core::update::isValidVersionString(v), qPrintable(v));
+    }
 }
 
 // 摘要要对**落盘的文件**算：更新包上百 MB，readAll 进内存再算会让峰值翻倍。

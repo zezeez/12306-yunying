@@ -25,6 +25,70 @@ QString installRootFrom(const QString &applicationDirPath)
     return QDir::cleanPath(QDir(applicationDirPath).absolutePath() + QStringLiteral("/.."));
 }
 
+namespace {
+
+bool isStrictlyBelow(const QString &root, const QString &path)
+{
+    if (root.isEmpty() || path.isEmpty() || path == root) {
+        return false;
+    }
+    // 末尾补分隔符也顺带挡住 /opt/app2 冒充 /opt/app 的子路径。
+    const QString prefix = root.endsWith(QLatin1Char('/')) ? root : root + QLatin1Char('/');
+#ifdef Q_OS_WIN
+    return path.startsWith(prefix, Qt::CaseInsensitive);
+#else
+    return path.startsWith(prefix);
+#endif
+}
+
+// 目录还不存在时 canonicalFilePath() 返回空串：先规范化已有的最近祖先，
+// 再把剩余的目录名逐段挂回去。这样落地前的暂存目录/目标目录也能做检查。
+QString canonicalizeCandidate(const QString &candidate)
+{
+    const QString direct = QFileInfo(candidate).canonicalFilePath();
+    if (!direct.isEmpty()) {
+        return direct;
+    }
+
+    QString absolute = QDir::cleanPath(candidate);
+    if (!QDir::isAbsolutePath(absolute)) {
+        return QString();
+    }
+
+    QStringList tail;
+    QString parent = absolute;
+    while (!parent.isEmpty()) {
+        const QString canonicalParent = QFileInfo(parent).canonicalFilePath();
+        if (!canonicalParent.isEmpty()) {
+            QString result = canonicalParent;
+            for (const QString &part : tail) {
+                result = QDir(result).filePath(part);
+            }
+            return QDir::cleanPath(result);
+        }
+        const QFileInfo info(parent);
+        const QString name = info.fileName();
+        if (name.isEmpty()) {
+            break;
+        }
+        tail.prepend(name);
+        parent = info.absolutePath();
+        if (parent == info.absoluteFilePath()) {
+            break;
+        }
+    }
+    return QString();
+}
+
+} // namespace
+
+bool isPathInsideInstallRoot(const QString &installRoot, const QString &candidate)
+{
+    const QString root = QFileInfo(installRoot).canonicalFilePath();
+    const QString path = canonicalizeCandidate(candidate);
+    return isStrictlyBelow(root, path);
+}
+
 bool copyDirectoryChecked(const QString &from, const QString &to, QString *failedFile)
 {
     QDir src(from);

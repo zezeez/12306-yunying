@@ -17,6 +17,15 @@ constexpr qint64 kMaxUpdatePackageBytes = 256LL * 1024 * 1024;
 // 两处各算一遍迟早会算出两个不同的根。
 QString installRootFrom(const QString &applicationDirPath);
 
+// 候选路径是否严格位于安装根目录之内。
+//
+// 服务端下发的版本号会拼进多个落地路径。即使版本号本身已经做了格式校验，
+// 落地前仍用 canonicalFilePath() 再做一次 containment 检查：符号链接、
+// 路径规范化差异都不能把写操作带到安装根之外。
+// root 与 candidate 都必须能解析成已存在的绝对路径；candidate == root 不算
+// "位于根内"，避免把根目录本身当成版本目录删掉。
+bool isPathInsideInstallRoot(const QString &installRoot, const QString &candidate);
+
 // 更新包怎么落到安装目录。
 //
 // 旧实现的问题（审查报告 Medium 第 9 条）：

@@ -14,19 +14,34 @@
 
 using net::http::HttpRequest;
 
+namespace {
+
+// 平台由客户端自己决定，不从清单里读：它既是查询参数，也是签名覆盖的字段，
+// 否则攻击者可以把别的平台的包签给当前用户。
+QString currentPlatform()
+{
+#if defined(Q_OS_WIN)
+    return QStringLiteral("Windows");
+#elif defined(Q_OS_MACOS)
+    return QStringLiteral("MACOS");
+#else
+    return QStringLiteral("Linux");
+#endif
+}
+
+} // namespace
+
 
 void SupportClient::checkUpdate()
 {
-    QString platform;
-#if defined(Q_OS_WIN)
-    platform = "Windows";
-#elif defined(Q_OS_MACOS)
-    platform = "MACOS";
-#else
-    platform = "Linux";
-#endif
+    // 占位域名不可达：先关掉出站请求，不把不可用的检查抛给每个用户。
+    // 服务端部署后把 version.h 的 UPDATE_CHECK_ENABLED 改成 1。
+    if (!UPDATE_CHECK_ENABLED) {
+        return;
+    }
+
     QUrl url(_(CHECKUPDATEURL "?ver=%1&platform=%2")
-                 .arg(THISVERSION, platform));
+                 .arg(THISVERSION, currentPlatform()));
     http().send(HttpRequest::anonymousGet(url), [this](QNetworkReply *reply_) { checkUpdateReply(reply_); });
 }
 
@@ -41,7 +56,7 @@ void SupportClient::checkUpdateReply(QNetworkReply *reply)
     //qDebug() << varMap;
     // 更新检查结果在 net 层解包成 core::UpdateInfo：界面不再自己判 status 分支、
     // 不再自己摸 verInfo 里的四个字段。
-    emit updateInfoReceived(core::UpdateInfo::parse(varMap));
+    emit updateInfoReceived(core::UpdateInfo::parse(varMap, currentPlatform()));
 }
 
 QString SupportClient::downloadDirectory()

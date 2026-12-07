@@ -1,9 +1,11 @@
 #ifndef UPGRADEMANAGER_H
 #define UPGRADEMANAGER_H
+#include <QProcess>
 #include <QProgressDialog>
 #include <QStringList>
 
 #include "app/services/iupgradecontroller.h"
+#include "app/state/upgradestatemachine.h"
 
 struct FileSizeFmt {
     int main;
@@ -26,6 +28,8 @@ public:
     ~UpgradeManager() override;
     // 升级包的下载进度/失败/完成事件由升级管理器自己订阅。
     void wireServiceEvents() override;
+    // 当前状态：诊断与测试用；守卫本身在状态机里，不看对话框指针。
+    app::UpgradeState upgradeState() const { return m_state.state(); }
     QString fileNameFromUrl(const QString &url);
     struct FileSizeFmt fileSizeToHumanNice(qint64 size);
     void setNewVersion(const QString &newVer) override;
@@ -41,18 +45,24 @@ public:
     // 下载完成：给出落盘文件的路径（不再传整包内容）。
     void downloadFinished(const QUrl &url, const QString &filePath);
     int startProcess(const QString &file);
+    // 启动异步解压；校验通过后调用，不再阻塞 GUI 线程。
     void doUpgrade(const QString &fileName);
+    // 解压结束（成功/失败/被取消）的续跑入口。
+    void extractFinished(int exitCode, QProcess::ExitStatus status);
     void upgradeFinished();
     void downloadProgressInit(qint64 receivedBytes, qint64 lastTime);
 
+signals:
+    // 解压进度（0..100）：由 7za 的标准输出解析而来。
+    void installProgress(int percent);
+
 private:
-    // 更新包只允许来自名单里的主机，且必须带可校验的摘要。
-    // 判定规则在 core::update::checkUpdateManifest（纯逻辑，可单测），
-    // 这里只负责把名单与措辞接上。
-    QStringList allowedDownloadHosts() const;
-    QStringList insecureDownloadHosts() const;
     // 安装根目录：程序所在目录的上一级，每个版本一个子目录。
     QString installRoot() const;
+    // 异步解压前的统一失败出口：落终态、清对话框、删包、提示。
+    void abortInstall(const QString &message);
+    // 解压被取消/失败时清掉半成品目录。
+    void discardStaging();
     // 把"当前应当运行的版本"指回上一版本（回滚）。
     void rollbackToPreviousVersion(const QString &previousDirName);
     // 统一出口：日志总线可能没注入（例如不关心诊断的测试），此时静默丢弃。
@@ -63,7 +73,15 @@ private:
     ISupportService *m_support = nullptr;
     // 日志总线：升级过程的诊断统一走它。
     core::LogBus *m_log = nullptr;
+    // 流程状态：不再用 updatePd 是否为空代替"是否在进行"。
+    app::UpgradeStateMachine m_state;
     QProgressDialog *updatePd = nullptr;
+    QProcess *m_extractProcess = nullptr;
+    // 异步解压期间的落地上下文：回调回来时要接着用这些值。
+    QString m_pendingPackage;
+    QString m_stagingDir;
+    QString m_targetDir;
+    QString m_previousDirName;
     QString downloadFileName;
     QString newVersion;
     QString upgradeUrl;

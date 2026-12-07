@@ -37,6 +37,11 @@ GrabController::GrabController(net::NetworkExecutor *executor, ILoginService *lo
     , m_config(config)
     , m_selection(selection)
 {
+    // 登录探测回包是异步的：只有 WaitingLogin 状态下的回包才属于本控制器，
+    // 避免把启动时的那次探测误当成"定时到点后的确认"。
+    connect(m_login, &ILoginService::loginConfProbed,
+            this, &GrabController::onLoginConfProbed);
+
     m_queryTimer = new QTimer(this);
     m_queryTimer->setInterval(1000);
     connect(m_queryTimer, &QTimer::timeout, this, &GrabController::doGrabTicket);
@@ -48,9 +53,11 @@ GrabController::GrabController(net::NetworkExecutor *executor, ILoginService *lo
         if (m_state != GrabState::Pending) {
             return;
         }
-        // 排队到点：进入真正的抓票状态。
+        // 排队到点：和手动启动走同一个 preflight，先探测登录态。
+        // 过去这里直接 enterGrabMode()，未登录时首个查询会拿到 sessionExpired，
+        // 用户看到的是"排了一晚上，到点什么都没发生"。
         emit pendingStateChanged(false);
-        enterGrabMode();
+        beginGrabWithLoginProbe();
     });
 
     m_progressTimer = new QTimer(this);
@@ -134,8 +141,34 @@ void GrabController::startAfterConfirmation()
         emit pendingStateChanged(true);
         return;
     }
-    enterGrabMode();
+    beginGrabWithLoginProbe();
+}
+
+void GrabController::beginGrabWithLoginProbe()
+{
+    // Idle（手动确认后）与 Pending（定时到点）都从这里进入；其它状态说明
+    // 已经在抓票/正在探测，重入只会重复发探测请求。
+    if (m_state != GrabState::Idle && m_state != GrabState::Pending) {
+        return;
+    }
+    m_state = GrabState::WaitingLogin;
+    postLog(_("正在检查登录状态…"));
     m_executor->post([login = m_login]() { login->getLoginConf(); });
+}
+
+void GrabController::onLoginConfProbed(bool isLogin)
+{
+    // 程序启动时的那次探测也走同一个信号：不在 WaitingLogin 就不属于本轮。
+    if (m_state != GrabState::WaitingLogin) {
+        return;
+    }
+    if (!isLogin) {
+        postLog(_("登录态已失效，抢票未启动；请先登录后再试。"));
+        emit loginRequired();
+        stop(); // WaitingLogin → Idle，显式终态：不会自己开始轮询
+        return;
+    }
+    enterGrabMode();
 }
 
 bool GrabController::scheduleFixedTime()

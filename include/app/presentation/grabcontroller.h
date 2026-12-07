@@ -26,9 +26,10 @@ namespace app {
 // 维护避让定时器直接调 toggle()，后台 tick 因此获得了「从停止翻成启动」的
 // 能力——第一次触发是停止，4 小时后再次触发就变成了启动。
 enum class GrabState {
-    Idle,      // 未开始
-    Pending,   // 定时抢票已排队：按钮显示「停止」，但查询条件仍可改
-    Grabbing,  // 正在抓票
+    Idle,          // 未开始
+    Pending,       // 定时抢票已排队：按钮显示「停止」，但查询条件仍可改
+    WaitingLogin,  // 到点/确认后先探测登录态，确认可登录才抓票（fail-closed）
+    Grabbing,      // 正在抓票
 };
 
 // 抢票状态机：开始/停止、定时抢票、各刷票模式的轮询间隔、维护窗口避让。
@@ -54,7 +55,7 @@ public:
     bool isGrabbing() const { return m_state == GrabState::Grabbing; }
     // 定时抢票已排队：还没开始抓，但已经进入抓票流程。
     bool isPending() const { return m_state == GrabState::Pending; }
-    // 抓票已启动（含排队）：界面据此进入/退出抓票模式。
+    // 抓票已启动（含排队与登录探测）：界面据此进入/退出抓票模式。
     bool isActive() const { return m_state != GrabState::Idle; }
     // 余票/票价是界面状态，不再从配置模型读取；由主窗口注入当前值。
     void setShowPriceProvider(std::function<bool()> provider) { m_showPriceProvider = std::move(provider); }
@@ -79,6 +80,8 @@ signals:
                                FlowPromptStyle style, const FlowConfirmation &onYes);
     // 抓票期间把票价显示切回余票。
     void switchPriceDisplayRequested();
+    // 启动前的登录探测失败：抢票没有开始，需要用户先登录。
+    void loginRequired();
     void progressMaximumChanged(int maximum);
     void progressResetRequested();
     void progressStepRequested(int step);
@@ -92,6 +95,9 @@ private:
     // 定时抢票排队：返回 true 表示已进入排队（Pending），false 表示直接开抓。
     bool scheduleFixedTime();
     void startAfterConfirmation();
+    // 普通启动与定时到点共用的 preflight：先探测登录态，确认已登录再抓票。
+    void beginGrabWithLoginProbe();
+    void onLoginConfProbed(bool isLogin);
     // 把这一轮的选择一次性投递给网络线程：乘车人、席别与车次必须是同一份。
     void publishSelectionSnapshot();
     // 轮询计时器到点：按当前刷票模式算间隔并发一次查询。

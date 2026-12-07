@@ -43,7 +43,21 @@ SelectionPanel::SelectionPanel(net::NetworkExecutor *executor, IQueryService *qu
             this, [this](const QString &tips) { m_seatTypeTips->setText(tips); });
     connect(m_trainNoDialog, &TrainNoDialog::selectedTipsChanged,
             this, [this](const QString &tips) { m_trainTips->setText(tips); });
-    connect(m_seatDialog, &SeatDialog::seatSelectionChanged, this, &SelectionPanel::refreshSeatTips);
+    connect(m_seatDialog, &SeatDialog::seatSelectionChanged, this, [this]() {
+        // 座位/铺位也纳入唯一快照：不再等查询时临时去对话框里读。
+        m_selectionModel->beginBatch();
+        for (QChar code : {QLatin1Char('M'), QLatin1Char('O'), QLatin1Char('P'),
+                           QLatin1Char('9'), QLatin1Char('D')}) {
+            app::SeatChoice choice;
+            choice.seats = m_seatDialog->getChoosedSeats(code);
+            choice.bedLow = m_seatDialog->getChoosedBeds(BEDLOW);
+            choice.bedMiddle = m_seatDialog->getChoosedBeds(BEDMIDDLE);
+            choice.bedHigh = m_seatDialog->getChoosedBeds(BEDHIGH);
+            m_selectionModel->setSeatChoice(code, choice);
+        }
+        m_selectionModel->endBatch();
+        refreshSeatTips();
+    });
     connect(m_selectionModel, &SelectionModel::passengersChanged, this, &SelectionPanel::refreshSeatTips);
     // 选择模型是唯一数据源，变化直接推给网络线程。
     connect(m_selectionModel, &SelectionModel::passengersChanged,
@@ -124,35 +138,66 @@ SeatDialog *SelectionPanel::seatDialog() const
 
 bool SelectionPanel::hasTrain(const core::TrainIdentifyKey &trainKey) const
 {
-    return m_trainNoDialog != nullptr && m_trainNoDialog->hasTrain(trainKey);
+    // 可选车次集合来自模型：换查询条件后模型清空，这里立刻跟着变。
+    return m_selectionModel->knownTrains().contains(trainKey);
 }
 
 void SelectionPanel::autoAddTrain(const core::TrainChoice &choice)
 {
-    if (m_trainNoDialog == nullptr) {
-        return;
+    m_selectionModel->addKnownTrain(choice);
+    m_selectionModel->selectTrains({choice.label()});
+}
+
+void SelectionPanel::addTrains(const QList<core::TrainChoice> &choices)
+{
+    // 表格一次会刷新上百趟车：批量写入，结束时只广播一次。
+    m_selectionModel->beginBatch();
+    for (const core::TrainChoice &choice : choices) {
+        m_selectionModel->addKnownTrain(choice);
     }
-    m_trainNoDialog->addTrain(choice);
-    m_trainNoDialog->addSelectedTrain(choice.label());
+    m_selectionModel->endBatch();
+}
+
+void SelectionPanel::finishAddingTrains()
+{
+    if (m_trainNoDialog) {
+        m_trainNoDialog->addTrainFinish();
+    }
+}
+
+void SelectionPanel::selectTrain(const core::TrainIdentifyKey &trainKey)
+{
+    m_selectionModel->selectTrains({trainKey});
+}
+
+void SelectionPanel::unselectTrain(const core::TrainIdentifyKey &trainKey)
+{
+    m_selectionModel->unselectTrains({trainKey});
+}
+
+void SelectionPanel::selectAllTrains()
+{
+    m_selectionModel->selectAllKnownTrains();
+}
+
+void SelectionPanel::clearSelectedTrains()
+{
+    m_selectionModel->clearSelectedTrains();
+}
+
+void SelectionPanel::clearForQueryChange()
+{
+    m_selectionModel->clearForNewQuery();
 }
 
 app::SeatChoice SelectionPanel::seatChoice(QChar seatType) const
 {
-    app::SeatChoice choice;
-    if (m_seatDialog == nullptr) {
-        return choice;
-    }
-    choice.seats = m_seatDialog->getChoosedSeats(seatType);
-    choice.bedLow = m_seatDialog->getChoosedBeds(BEDLOW);
-    choice.bedMiddle = m_seatDialog->getChoosedBeds(BEDMIDDLE);
-    choice.bedHigh = m_seatDialog->getChoosedBeds(BEDHIGH);
-    return choice;
+    return m_selectionModel->seatChoice(seatType);
 }
 
 QMap<QString, QString> SelectionPanel::trainNoMap() const
 {
-    return m_trainNoDialog != nullptr ? m_trainNoDialog->getTrainNoMap()
-                                      : QMap<QString, QString>();
+    return m_selectionModel->trainNoMap();
 }
 
 void SelectionPanel::setUp()

@@ -10,21 +10,22 @@ namespace core::update {
 // 更新清单能不能用。清单由服务端下发，客户端在使用前逐条判定。
 enum class ManifestVerdict {
     Ok,
-    EmptyUrl,         // 清单没给下载地址
-    MalformedUrl,     // 地址非法或没有主机
-    UntrustedHost,    // 下载主机不在允许名单里
-    InsecureTransport, // 明文传输，且该主机不在"允许明文"名单里
-    MissingDigest,    // 清单没给摘要
-    MalformedDigest   // 摘要不是 64 位十六进制
+    EmptyUrl,          // 清单没给下载地址
+    MalformedUrl,      // 地址非法或没有主机
+    UntrustedHost,     // 下载主机不是内置的更新域名
+    InsecureTransport, // 明文传输：一律拒绝，没有例外
+    MissingDigest,     // 清单没给摘要
+    MalformedDigest    // 摘要不是 64 位十六进制
 };
 
-// 校验更新清单的下载地址与摘要：
-//  - 下载地址必须落在允许提供更新包的主机名单里（清单说去哪下，就只能去名单里的机器）；
-//  - 除明确允许明文的主机外，传输必须是 https；
+// 校验更新清单的下载地址与摘要（fail-closed）：
+//  - 下载地址主机必须等于内置的 UPDATE_DOWNLOAD_HOST（见 version.h）；
+//  - 传输必须是 https，不存在"允许明文"的例外主机；
 //  - 摘要必须存在且是 64 位十六进制——没有摘要就装，等于没校验。
-ManifestVerdict checkUpdateManifest(const QString &downloadUrl, const QString &sha256,
-                                    const QStringList &allowedHosts,
-                                    const QStringList &insecureHosts);
+//
+// 注意：这只保证"地址本身可信"。地址与摘要同样来自清单，清单必须用
+// core::update::verifyEd25519 验签后才允许走到这里（见 UpdateInfo::parse）。
+ManifestVerdict checkUpdateManifest(const QString &downloadUrl, const QString &sha256);
 
 // 摘要是否匹配（十六进制大小写不敏感）。摘要格式不合法一律判不匹配。
 bool digestMatches(const QString &expectedSha256, const QByteArray &content);
@@ -34,6 +35,13 @@ bool digestMatches(const QString &expectedSha256, const QByteArray &content);
 // 更新包可能上百 MB：把它 readAll 进内存再算摘要，峰值是包大小的两倍。
 // 落盘之后按块流式算，内存占用与包大小无关。
 bool digestMatchesFile(const QString &expectedSha256, const QString &filePath);
+
+// 版本号格式是否安全可用作目录名。
+//
+// 服务端下发的版本号会直接拼进暂存目录、目标目录、版本指针和启动命令。
+// 这里只允许 ASCII 数字点分格式，末尾可带 -rcN；任何分隔符、路径片段、
+// 空白或非 ASCII 字符都拒绝，避免 "x/../../evil" 逃出安装根目录。
+bool isValidVersionString(const QString &version);
 
 // 版本号比较：按 "." 分段比数字（"0.10.0" > "0.9.0"）。返回 <0 / 0 / >0。
 int compareVersions(const QString &left, const QString &right);

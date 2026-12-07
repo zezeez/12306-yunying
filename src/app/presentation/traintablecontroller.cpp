@@ -5,7 +5,6 @@
 #include "app/views/traintablecolumn.h"
 #include "app/views/widgets/selectionpanel.h"
 #include "app/views/widgets/traintablewidget.h"
-#include "app/views/dialogs/trainnodialog.h"
 #include "core/selection/train_row.h"
 #include "core/domain/train_description.h"
 #include "core/protocol/ticketqueryresult.h"
@@ -162,17 +161,17 @@ void TrainTableController::present(const core::TicketQueryResult &queryResult)
         core::TrainRowBuilder::build(queryResult.trains, queryResult.stationMap, request);
     showRows(result);
 
-    // “已选车次”下拉列表和表格同一批数据；抢票中不碰它，避免拖慢抢票。
-    TrainNoDialog *trainNoDialog = m_selection != nullptr ? m_selection->trainNoDialog() : nullptr;
-    if (trainNoDialog != nullptr) {
+    // “可选车次”与表格同一批数据；抢票中不碰它，避免拖慢抢票。
+    // 只写选择模型，不再直接操作具体对话框的字段。
+    if (m_selection != nullptr) {
+        QList<core::TrainChoice> choices;
         for (const core::TrainRow &row : result.rows) {
             if (row.listable) {
-                // 键与展示文本都由 core 生成：下拉列表里的车次与算法看到的
-                // 车次是同一个标识，不会再出现"勾了但算法看不见"。
-                trainNoDialog->addTrain(row.choice());
+                choices.append(row.choice());
             }
         }
-        trainNoDialog->addTrainFinish();
+        m_selection->addTrains(choices);
+        m_selection->finishAddingTrains();
     }
 
     if (!request.wantExtras) {
@@ -250,10 +249,10 @@ void TrainTableController::createRightMenu()
     connect(select, &QAction::triggered, this, [this]() { selectRows(true); });
     connect(unSelect, &QAction::triggered, this, [this]() { selectRows(false); });
     connect(selectAll, &QAction::triggered, this, [this]() {
-        m_selection->trainNoDialog()->addSelectedTrainAll();
+        m_selection->selectAllTrains();
     });
     connect(unSelectAll, &QAction::triggered, this, [this]() {
-        m_selection->trainNoDialog()->clearSelectedTrain();
+        m_selection->clearSelectedTrains();
     });
     connect(showStopStation, &QAction::triggered, this, &TrainTableController::stopStationRequested);
 
@@ -306,9 +305,9 @@ void TrainTableController::selectRows(bool add)
         }
         const core::TrainIdentifyKey label = core::trainLabel(item->text(), item1->text(), item2->text());
         if (add) {
-            m_selection->trainNoDialog()->addSelectedTrain(label);
+            m_selection->selectTrain(label);
         } else {
-            m_selection->trainNoDialog()->removeSelectedTrain(label);
+            m_selection->unselectTrain(label);
         }
     }
 }
@@ -318,7 +317,7 @@ void TrainTableController::addTrainFromRemark(const QModelIndex &index)
     if (!index.isValid()) {
         return;
     }
-    m_selection->trainNoDialog()->addSelectedTrain(
+    m_selection->selectTrain(
         core::trainLabel(index.data(RemarkTrainCodeRole).toString(),
                          index.data(RemarkFromStationRole).toString(),
                          index.data(RemarkToStationRole).toString()));
