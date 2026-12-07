@@ -88,10 +88,12 @@ QueryPanel::QueryPanel(ConfigData *config, StationDirectory *directory, core::Lo
     m_fromLe->setPlaceholderText(_("简拼/全拼/汉字"));
     m_fromLe->setToolTip(tr("出发站，可输入简拼/全拼/汉字（Ctrl+F）"));
     m_fromLe->setAccessibleName(tr("出发站"));
-    // 站名给足空间，但不无限吃宽：窗口变宽时由右侧的留白吸收。
+    // 站名够用即可：一行里还挤着交换、日期、三个快捷按钮和右侧动作区，
+    // 两端编辑框过宽会把这些 min-width:0 的按钮压到文字都显示不全。
+    // 窗口变宽时由右侧留白吸收，不靠拉长编辑框。
     m_fromLe->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    m_fromLe->setMinimumWidth(160);
-    m_fromLe->setMaximumWidth(260);
+    m_fromLe->setMinimumWidth(120);
+    m_fromLe->setMaximumWidth(180);
     connect(m_fromLe, &CompleteEdit::editingFinished, this, &QueryPanel::onFromEdited);
 
     m_row->addWidget(m_swapPb = new QPushButton);
@@ -109,8 +111,8 @@ QueryPanel::QueryPanel(ConfigData *config, StationDirectory *directory, core::Lo
     m_toLe->setToolTip(tr("到达站，可输入简拼/全拼/汉字"));
     m_toLe->setAccessibleName(tr("到达站"));
     m_toLe->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    m_toLe->setMinimumWidth(160);
-    m_toLe->setMaximumWidth(260);
+    m_toLe->setMinimumWidth(120);
+    m_toLe->setMaximumWidth(180);
     connect(m_toLe, &CompleteEdit::editingFinished, this, &QueryPanel::onToEdited);
 
     m_row->addWidget(new QLabel(tr("日期")));

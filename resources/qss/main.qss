@@ -288,35 +288,40 @@ QDockWidget::close-button:hover, QDockWidget::float-button:hover {
   background: #D7EAFB;
 }
 
+/* 列表控件（QListWidget 继承 QListView）：与主表格沿用同一套蓝色选中态。 */
 QListView {
   show-decoration-selected: 1; /* make the selection span the entire width of the view */
   outline: none;
   padding: 4px;
-  border: 2px solid #8f8f91;
+  border: 1px solid #C9D6E2;
   border-radius: 6px;
+  background: #FFFFFF;
+  alternate-background-color: #F6F9FC;
+}
+
+QListView::item {
+  padding: 4px 6px;
+  border: none;
+  border-radius: 4px;
+  color: #274B6D;
 }
 
 QListView::item:alternate {
-  background: #EEEEEE;
-}
-
-QListView::item:selected {
-  border: 1px solid #6a6ea9;
+  background: #F6F9FC;
 }
 
 QListView::item:selected:!active {
-  background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1,
-                             stop: 0 #ABAFE5, stop: 1 #8588B2);
+  background: #BBD8F2;
+  color: #10263A;
 }
 
 QListView::item:selected:active {
-  background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1,
-                             stop: 0 #6a6ea9, stop: 1 #888dd9);
+  background: #2F80C8;
+  color: #FFFFFF;
 }
 
-QListView::item:hover {
-  background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1,
-                             stop: 0 #FAFBFE, stop: 1 #DCDEF1);
+QListView::item:hover:!selected {
+  background: #F2F8FE;
 }
 
 
@@ -582,92 +587,62 @@ QSpinBox:focus {
     border-color: #2F80C8;
 }
 
+/* 滚动条：扁平蓝色系，与主界面边框/选中色一致；去掉旧版橙色箭头按钮，
+   点击轨道翻页（add-page/sub-page）仍然可用，只隐藏两端箭头。 */
 QScrollBar:horizontal {
-    border: 2px solid grey;
-    background: #CCD1D1;
-    height: 15px;
-    margin: 0 22px 0 22px;
+    border: none;
+    background: #EDF3F9;
+    height: 10px;
+    margin: 0px;
 }
 QScrollBar::handle:horizontal {
-    background: #F5CBA7;
-    min-width: 20px;
+    background: #9CC3E8;
+    border-radius: 5px;
+    min-width: 24px;
 }
 QScrollBar::handle:horizontal:hover {
-    background: #EB984E;
-    min-height: 20px;
+    background: #66A9DE;
 }
-QScrollBar::add-line:horizontal {
-    border: 2px solid grey;
-    background: #CCD1D1;
-    width: 20px;
-    subcontrol-position: right;
-    subcontrol-origin: margin;
+QScrollBar::handle:horizontal:pressed {
+    background: #2F80C8;
 }
+QScrollBar::add-line:horizontal,
 QScrollBar::sub-line:horizontal {
-    border: 2px solid grey;
-    background: #CCD1D1;
-    width: 20px;
-    subcontrol-position: left;
-    subcontrol-origin: margin;
-}
-QScrollBar::left-arrow:horizontal {
-    image: url(":/icon/images/arrow_left_small.png")
-}
-QScrollBar::left-arrow:horizontal:hover {
-    image: url(":/icon/images/arrow_left_small_hover.png")
-}
-QScrollBar::right-arrow:horizontal {
-    image: url(":/icon/images/arrow_right_small.png")
-}
-QScrollBar::right-arrow:horizontal:hover {
-    image: url(":/icon/images/arrow_right_small_hover.png")
+    width: 0px;
+    height: 0px;
+    border: none;
+    background: transparent;
 }
 QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {
-     background: none;
+    background: transparent;
 }
 
 QScrollBar:vertical {
-     border: 2px solid grey;
-     background: #CCD1D1;
-     width: 15px;
-     margin: 22px 0 22px 0;
+    border: none;
+    background: #EDF3F9;
+    width: 10px;
+    margin: 0px;
 }
 QScrollBar::handle:vertical {
-     background: #F5CBA7;
-     min-height: 20px;
+    background: #9CC3E8;
+    border-radius: 5px;
+    min-height: 24px;
 }
 QScrollBar::handle:vertical:hover {
-     background: #EB984E;
-     min-height: 20px;
+    background: #66A9DE;
 }
-QScrollBar::add-line:vertical {
-     border: 2px solid grey;
-     background: #CCD1D1;
-     height: 20px;
-     subcontrol-position: bottom;
-     subcontrol-origin: margin;
+QScrollBar::handle:vertical:pressed {
+    background: #2F80C8;
 }
+QScrollBar::add-line:vertical,
 QScrollBar::sub-line:vertical {
-     border: 2px solid grey;
-     background: #CCD1D1;
-     height: 20px;
-     subcontrol-position: top;
-     subcontrol-origin: margin;
-}
-QScrollBar::down-arrow:vertical {
-    image: url(":/icon/images/arrow_down_small.png")
-}
-QScrollBar::down-arrow:vertical:hover {
-    image: url(":/icon/images/arrow_down_small_hover.png")
-}
-QScrollBar::up-arrow:vertical {
-    image: url(":/icon/images/arrow_up_small.png")
-}
-QScrollBar::up-arrow:vertical:hover {
-    image: url(":/icon/images/arrow_up_small_hover.png")
+    width: 0px;
+    height: 0px;
+    border: none;
+    background: transparent;
 }
 QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {
-     background: none;
+    background: transparent;
 }
 
 QToolTip {
