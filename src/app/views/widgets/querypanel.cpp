@@ -61,7 +61,8 @@ QueryPanel::QueryPanel(ConfigData *config, StationDirectory *directory, core::Lo
 
     m_row = new QHBoxLayout;
     m_row->setContentsMargins(0, 0, 0, 0);
-    m_row->setSpacing(8);
+    // 一行里控件多，间距收紧 2px 给右侧按钮和 chip 留出完整显示宽度。
+    m_row->setSpacing(6);
     m_outer->addLayout(m_row);
 
     const auto addGroupLabel = [this](const QString &text) {
@@ -88,12 +89,12 @@ QueryPanel::QueryPanel(ConfigData *config, StationDirectory *directory, core::Lo
     m_fromLe->setPlaceholderText(_("简拼/全拼/汉字"));
     m_fromLe->setToolTip(tr("出发站，可输入简拼/全拼/汉字（Ctrl+F）"));
     m_fromLe->setAccessibleName(tr("出发站"));
-    // 站名够用即可：一行里还挤着交换、日期、三个快捷按钮和右侧动作区，
-    // 两端编辑框过宽会把这些 min-width:0 的按钮压到文字都显示不全。
-    // 窗口变宽时由右侧留白吸收，不靠拉长编辑框。
+    // 站名够用即可：一行里还挤着交换、日期、三个快捷按钮和右侧动作区。
+    // 上限压到 110px，避免编辑框按 Expanding 抢走按钮/chip 的显示宽度；
+    // 多出来的空间交给行尾 addStretch，编辑框不越长越好。
     m_fromLe->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    m_fromLe->setMinimumWidth(120);
-    m_fromLe->setMaximumWidth(180);
+    m_fromLe->setMinimumWidth(100);
+    m_fromLe->setMaximumWidth(110);
     connect(m_fromLe, &CompleteEdit::editingFinished, this, &QueryPanel::onFromEdited);
 
     m_row->addWidget(m_swapPb = new QPushButton);
@@ -111,15 +112,18 @@ QueryPanel::QueryPanel(ConfigData *config, StationDirectory *directory, core::Lo
     m_toLe->setToolTip(tr("到达站，可输入简拼/全拼/汉字"));
     m_toLe->setAccessibleName(tr("到达站"));
     m_toLe->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    m_toLe->setMinimumWidth(120);
-    m_toLe->setMaximumWidth(180);
+    m_toLe->setMinimumWidth(100);
+    m_toLe->setMaximumWidth(110);
     connect(m_toLe, &CompleteEdit::editingFinished, this, &QueryPanel::onToEdited);
 
     m_row->addWidget(new QLabel(tr("日期")));
     m_row->addWidget(m_dateDe = new QDateEdit);
-    m_dateDe->setMinimumWidth(120);
-    m_dateDe->setMaximumWidth(140);
+    m_dateDe->setMinimumWidth(100);
+    m_dateDe->setMaximumWidth(110);
     m_dateDe->setCalendarPopup(true);
+    // 显示格式与后端存储格式一致（yyyy-MM-dd），避免 Qt 默认 M/d/yyyy
+    // 在窄框里显示成 2026/12/8 这种不规整形式。
+    m_dateDe->setDisplayFormat(dateStorageFormat());
     m_dateDe->setToolTip(tr("乘车日期（可选未来 14 天）"));
     m_dateDe->setAccessibleName(tr("乘车日期"));
     connect(m_dateDe, &QDateEdit::dateChanged, this, &QueryPanel::onDateChanged);

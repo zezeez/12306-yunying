@@ -404,30 +404,22 @@ QDateEdit:disabled {
     color: #9AA7B4;
 }
 
-QDateEdit::down-button {
-    image: url(":/icon/images/arrow_drop_down.png")
-}
-
-QDateEdit::down-button:pressed {
-    image: url(":/icon/images/arrow_drop_down_pressed.png")
-}
-
+/* 日历弹窗按钮：drop-down 是容器，图标挂在 down-arrow 上。
+   不能把 image 直接放 drop-down 且用 bottom right —— 窄框里箭头会被挤出边界。 */
 QDateEdit::drop-down {
-    image: url(":/icon/images/arrow_drop_down.png");
-    subcontrol-origin: content;
-    subcontrol-position: bottom right;
+    subcontrol-origin: padding;
+    subcontrol-position: right center;
+    width: 18px;
+    border: none;
+    background: transparent;
 }
-
-QDateEdit::drop-down:pressed {
-    image: url(":/icon/images/arrow_drop_down_pressed.png")
+QDateEdit::down-arrow {
+    image: url(":/icon/images/arrow_drop_down@14px.png");
+    width: 14px;
+    height: 14px;
 }
-
-QDateEdit::up-button {
-    image: url(":/icon/images/arrow_drop_up.png")
-}
-
-QDateEdit::up-button:pressed {
-    image: url(":/icon/images/arrow_drop_up_pressed.png")
+QDateEdit::down-arrow:pressed {
+    image: url(":/icon/images/arrow_drop_down_pressed.png");
 }
 
 QProgressBar {
@@ -697,29 +689,69 @@ QDateTimeEdit:focus {
     border-color: #2F80C8;
 }
 
-/* QCalendarWidget */
-/* navigation bar */
+/* QCalendarWidget：与主界面一致的蓝色扁平风格。
+   导航栏旧样式用白字配浅蓝底，月份/年份几乎看不见；这里改成深蓝字。 */
+/* 保证 popup 有足够宽度：窄 popup 会让 7 列星期表头被 elide 成 "..."，
+   导致展开后看不到"周一~周日"。min-width 直接约束弹窗宽度，不依赖导航按钮尺寸。 */
+QCalendarWidget {
+    min-width: 320px;
+}
 QCalendarWidget QWidget#qt_calendar_navigationbar {
-    background: #87CEFA;
+    background: #EDF3F9;
+    border: none;
 }
-
-/* header row */
-QCalendarWidget QWidget#qt_calendar_calendarview {
-    alternate-background-color: #F0F8FF;
-}
-
 QCalendarWidget QToolButton {
-    height: 25px;
-    width: 60px;
-    color: white;
-    icon-size: 20px, 20px;
+    height: 26px;
+    width: 52px;
+    color: #123B6D;          /* 深蓝字，浅蓝底上清晰可读 */
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    icon-size: 16px, 16px;
 }
-
+QCalendarWidget QToolButton:hover {
+    background: #D7EAFB;
+}
+QCalendarWidget QToolButton#qt_calendar_prevmonth,
+QCalendarWidget QToolButton#qt_calendar_nextmonth {
+    width: 24px;
+}
 QCalendarWidget QToolButton#qt_calendar_monthbutton::menu-indicator {
     subcontrol-origin: padding;
     subcontrol-position: center right;
     right: 4px;
     width: 12px;
+}
+QCalendarWidget QHeaderView::section {
+    background: #EDF3F9;
+    color: #274B6D;
+    border: none;
+    padding: 5px 0;
+    font-weight: 600;
+}
+QCalendarWidget QTableView {
+    background: #FFFFFF;
+    alternate-background-color: #F6F9FC;
+    selection-background-color: #2F80C8;
+    selection-color: #FFFFFF;
+    gridline-color: #E6ECF2;
+}
+QCalendarWidget QTableView::item:selected {
+    background: #2F80C8;
+    color: #FFFFFF;
+}
+QCalendarWidget QWidget#qt_calendar_calendarview {
+    background: #FFFFFF;
+}
+QCalendarWidget QSpinBox {
+    background: #FFFFFF;
+    border: 1px solid #C7DCF0;
+    border-radius: 4px;
+    color: #123B6D;
+}
+QCalendarWidget QSpinBox::up-button,
+QCalendarWidget QSpinBox::down-button {
+    width: 14px;
 }
 
 /* ---------- 反馈与校验 ---------- */
