@@ -369,7 +369,9 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   UI 开关，不是流程状态）。终态（Succeeded/Failed）不会自己回到 Idle，停止任务时
   `stopTicketFlows()` 内部会先派发 `Cancelled` 再复位两个状态机。
 - **core 不读全局单例**：`core::analysis` 需要的一切都从 `core::SelectionContext` 传入，
-  包括冻结车次判定回调、候选席别记录回调。算法只返回结果，不回调界面、不写日志。
+  其中包括冻结车次的 `QSet<TrainIdentifyKey>` 值快照；候选发现的席别只由
+  `CandidateResult::discoveredSeatTypes` 返回。算法只返回结果，不回调界面、不写日志、
+  不回写调用方上下文——同一份快照可以重放。`scripts/check_analysis_purity.py` 守着这条边界。
 - **算法只给事实，措辞在 app 层**：`core::analysis` 产出的是结构化结果
   （`AnalysisResult`：车次、余票矩阵、席别分配、提交串、失败原因，外加一串
   `AnalysisEvent` 事实），不产出任何面向用户的中文句子。措辞集中在
@@ -509,8 +511,8 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
    的回包只把结果派成事件，下一步请求全挂在边的动作上，失败与 Referer 清理只在终态钩子
    做一次。`scripts/check_pay_flow.py` 守着「回包不直接发请求」这条边界。
 4. **`Analysis` 去 UI 化。** 原先 `src/analysis.cpp` 里 `extern MainWindow *w` 直接操作界面与
-   全局配置；现在输入是 `core::SelectionContext`（席别、已选车次、乘客、配置快照、回调），
-   调用点只剩主窗口、中间站窗口与订单流程实现。
+   全局配置；现在输入是纯值的 `core::SelectionContext`（席别、已选车次、乘客、配置快照、
+   冻结车次集合），调用点只剩主窗口、中间站窗口与订单流程实现。
 5. **`lib/` 归 app。** 内置的 ntp/dns/smtp 等库被就地改造成依赖 `mainwindow.h` 与
    界面对象（例如 `lib/ntp/src/ntp.cpp` 调 `w->formatOutput`），不能进 core；
    其中 `base64`/`sm4` 被 net 层使用，但由 app 一起编译链接即可。
@@ -1860,6 +1862,11 @@ Qt 6.9.3 + MinGW 13.1 全量构建零警告，9 套件 244 用例与 9 项静态
   （`net/common/presentationmessages.h`），由组合根 `app/main.cpp` 接到 app 的实现上。
   中间站通知从"net 层自己拼 HTML"改成"net 层给结构化载荷 `net::MidStationNotice`，
   app 层拼正文"。
+- **快照去副作用（M7）**：`SelectionContext` 的 `isTrainFrozen` / `addCandidateSeatType`
+  两个 `std::function` 删除，冻结车次改为 `QSet<TrainIdentifyKey>` 值集合（app 从
+  `m_frozenTrains` 拷出，net 从 `FrozenTrain::snapshot()` 拷出）；`analyzeCandidate()`
+  不再一边回调写回一边把结果放进 `CandidateResult`，`discoveredSeatTypes` 成为唯一
+  事实出口，由 `QueryPresenter` / `CandidateFlowController` 在分析结束后统一提交。
 - **取舍**：`analyzeSingleTrain()` 原有一个 `quiet` 参数，用来压制"要不要打扰用户"的日志；
   日志通道搬到 app 层之后，core 已经不需要知道结果会不会被显示，这个参数没有存在意义，
   连同 `selectSeatTypesWith` 里的分支一起去掉——事实一律产出，要不要说由 app 决定。

@@ -36,6 +36,15 @@ bool FrozenTrain::queryTrainIsFrozen(const core::TrainIdentifyKey &trainKey)
     return frozenTrain.find(trainKey) != frozenTrain.end();
 }
 
+QSet<core::TrainIdentifyKey> FrozenTrain::snapshot() const
+{
+    QSet<core::TrainIdentifyKey> result;
+    for (auto it = frozenTrain.constBegin(); it != frozenTrain.constEnd(); ++it) {
+        result.insert(it.key());
+    }
+    return result;
+}
+
 void FrozenTrain::detectFrozenTimeout()
 {
     QMap<core::TrainIdentifyKey, int>::iterator it;

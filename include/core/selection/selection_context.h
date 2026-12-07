@@ -1,8 +1,6 @@
 #ifndef CORE_ANALYSIS_SELECTION_CONTEXT_H
 #define CORE_ANALYSIS_SELECTION_CONTEXT_H
 
-#include <functional>
-
 #include <QList>
 #include <QSet>
 #include <QString>
@@ -25,9 +23,11 @@ namespace core {
 // 里的 AnalysisResult 与 AnalysisEvent），措辞由 app 层翻译。过去的
 // log 回调正是把措辞写死在 core 的入口，已经删除。
 //
-// 线程约束：结构本身没有线程语义，只能在其构造线程里使用。它携带的
-// std::function（isTrainFrozen）可能捕获界面对象，
-// 因此不要把它塞进 NetworkExecutor::post() 的闭包发给网络线程。
+// 这份上下文是纯值快照：只有数据，没有回调。冻结车次以结构化身份集合传入，
+// 候补发现的席别只通过 CandidateResult::discoveredSeatTypes 返回，由调用方
+// 在分析结束后统一提交。旧版的两个 std::function（isTrainFrozen /
+// addCandidateSeatType）会让同一份快照分析结果随外部状态变化，且可能捕获
+// UI 对象跨线程投递，已一并移除。
 struct SelectionContext
 {
     // 用户已选的席别名称（顺序即界面顺序）
@@ -44,21 +44,13 @@ struct SelectionContext
     GrabTicketSetting grabSetting;
     CandidateSetting candidateSetting;
 
-    // 冻结车次判断（由 app 层注入，内部查 SessionData 的冻结表）
-    std::function<bool(const TrainIdentifyKey &trainKey)> isTrainFrozen;
-    // 候选订单涉及的席别代码，由 app 层写进 SessionData::candidateInfo::allSeatType
-    std::function<void(QChar)> addCandidateSeatType;
+    // 冻结车次快照：调用方在分析开始前从自己的冻结表拷出一份值集合。
+    // 算法只读它，不回写、不查询外部状态。
+    QSet<TrainIdentifyKey> frozenTrains;
 
     bool trainFrozen(const TrainIdentifyKey &trainKey) const
     {
-        return isTrainFrozen && isTrainFrozen(trainKey);
-    }
-
-    void recordCandidateSeatType(QChar code) const
-    {
-        if (addCandidateSeatType) {
-            addCandidateSeatType(code);
-        }
+        return frozenTrains.contains(trainKey);
     }
 };
 

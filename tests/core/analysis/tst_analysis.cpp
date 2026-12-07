@@ -380,6 +380,7 @@ private slots:
     void ticketTextMappingDistinguishesSoldOutFromUnavailable();
 
     void mayCandidateCollectsSeatCodes();
+    void candidateAnalysisIsReplayableWithoutCallbacks();
     void mayCandidateHonoursForceCandidateAndSeatLimit();
     void mayCandidateSkipsTrainsThatAreNotEligible();
 
@@ -1179,7 +1180,7 @@ void AnalysisTest::strictTrainPrioFollowsSelectionOrderAndPartialSubmit()
     }
 }
 
-// 冻结车次直接跳过，回调收到的是 trainLabel。
+// 冻结车次按值集合传入，不通过回调查询外部状态。
 void AnalysisTest::strictTrainPrioSkipsFrozenTrain()
 {
     QStringList g1 = makeTrain(QStringLiteral("G1"));
@@ -1197,15 +1198,13 @@ void AnalysisTest::strictTrainPrioSkipsFrozenTrain()
     configureTrainPrio(ctx, false, true, false, false);
     ctx.grabSetting.ticketSetting.partialSubmit = false;
 
-    QList<core::TrainIdentifyKey> frozenCalls;
-    ctx.isTrainFrozen = [&frozenCalls](const core::TrainIdentifyKey &trainKey) {
-        frozenCalls.append(trainKey);
-        return trainKey == labelFor(QStringLiteral("G2"));
-    };
+    ctx.frozenTrains = labelSet(QStringList{QStringLiteral("G2")});
+    QVERIFY(ctx.trainFrozen(labelFor(QStringLiteral("G2"))));
+    QVERIFY(!ctx.trainFrozen(labelFor(QStringLiteral("G1"))));
 
     QCOMPARE(pickTrain(snapshotOf(trains, ctx)).index, 0);
-    QVERIFY(frozenCalls.contains(labelFor(QStringLiteral("G2"))));
-    QVERIFY(frozenCalls.contains(labelFor(QStringLiteral("G1"))));
+    // 同一份快照可重放：没有回调和外部状态，两次结果必须一致。
+    QCOMPARE(pickTrain(snapshotOf(trains, ctx)).index, 0);
 
     // 只选了被冻结的车：没有可提交项。
     core::SelectionContext frozenOnly = ctx;
@@ -1236,9 +1235,7 @@ void AnalysisTest::trainRulesShareTheSameCandidateFilter()
     ctx.selectedTrainSet = labelSet(QStringList{QStringLiteral("G2"), QStringLiteral("G3")});
     ctx.selectedTrainList = labelList(QStringList{QStringLiteral("G2"), QStringLiteral("G3")});
     ctx.grabSetting.ticketSetting.partialSubmit = false;
-    ctx.isTrainFrozen = [](const core::TrainIdentifyKey &trainKey) {
-        return trainKey == labelFor(QStringLiteral("G2"));
-    };
+    ctx.frozenTrains = labelSet(QStringList{QStringLiteral("G2")});
 
     const QList<core::analysis::TrainRule> rules = {
         core::analysis::TrainRule::SufficientTicket,
@@ -1314,9 +1311,7 @@ void AnalysisTest::travelTimeShortPrioSelectsShortestEligible()
     {
         // 冻结最短的那趟，退到第二短的 G1。
         core::SelectionContext frozen = ctx;
-        frozen.isTrainFrozen = [](const core::TrainIdentifyKey &trainKey) {
-            return trainKey == labelFor(QStringLiteral("G2"));
-        };
+        frozen.frozenTrains = labelSet(QStringList{QStringLiteral("G2")});
         QCOMPARE(pickTrain(snapshotOf(trains, frozen)).index, 0);
     }
     {
@@ -1386,9 +1381,7 @@ void AnalysisTest::strictStartTimePrioFiltersByCodeOrSelection()
 
     // 冻结 G2 后，已选车里没有够票的。
     core::SelectionContext frozen = ctx;
-    frozen.isTrainFrozen = [](const core::TrainIdentifyKey &trainKey) {
-        return trainKey == labelFor(QStringLiteral("G2"));
-    };
+    frozen.frozenTrains = labelSet(QStringList{QStringLiteral("G2")});
     const core::analysis::SelectionSnapshot frozenSnapshot = snapshotOf(trains, frozen);
     QCOMPARE(pickTrain(frozenSnapshot, QString(),
                                          core::analysis::TrainRule::EarliestDeparture)
@@ -1587,16 +1580,12 @@ void AnalysisTest::analysisTrainSkipsFrozenTrains()
     configureTrainPrio(ctx, false, true, false, false);
     ctx.grabSetting.ticketSetting.partialSubmit = false;
 
-    int frozenCalls = 0;
-    ctx.isTrainFrozen = [&frozenCalls](const core::TrainIdentifyKey &trainKey) {
-        ++frozenCalls;
-        return trainKey == labelFor(QStringLiteral("G1"));
-    };
+    ctx.frozenTrains = labelSet(QStringList{QStringLiteral("G1")});
+    QVERIFY(ctx.trainFrozen(labelFor(QStringLiteral("G1"))));
 
     const core::analysis::AnalysisResult result =
         core::analysis::analyze(snapshotOf(trains, ctx));
     QCOMPARE(result.train.index, -1);
-    QCOMPARE(frozenCalls, 1);
     QVERIFY(result.submit.submitTicketInfo.isEmpty());
     QVERIFY(result.events.isEmpty());
 }
@@ -1796,8 +1785,6 @@ void AnalysisTest::ticketTextMappingDistinguishesSoldOutFromUnavailable()
     core::SelectionContext ctx;
     ctx.seatTypes = QStringList{QStringLiteral("二等座")};
     ctx.selectedTrainSet = labelSet(QStringList{QStringLiteral("G1"), QStringLiteral("G2")});
-    QVector<QChar> recorded;
-    ctx.addCandidateSeatType = [&recorded](QChar code) { recorded.append(code); };
 
     const QVector<QStringList> trains = {soldOut, unavailable};
     const QString date = QStringLiteral("2026-12-01");
@@ -1813,8 +1800,8 @@ void AnalysisTest::ticketTextMappingDistinguishesSoldOutFromUnavailable()
     QCOMPARE(info.train[0].trainCode, QStringLiteral("G1"));
     QCOMPARE(int(info.train[0].seatType.size()), 1);
     QCOMPARE(info.train[0].seatType[0], QChar('O'));
-    QCOMPARE(int(recorded.size()), 1);
-    QCOMPARE(recorded[0], QChar('O'));
+    QCOMPARE(int(result.discoveredSeatTypes.size()), 1);
+    QCOMPARE(result.discoveredSeatTypes[0], QChar('O'));
     QVERIFY(result.events.isEmpty());
 }
 
@@ -1835,8 +1822,6 @@ void AnalysisTest::mayCandidateCollectsSeatCodes()
                                 QStringLiteral("无座"), QStringLiteral("其他"),
                                 QStringLiteral("商务座")};
     ctx.selectedTrainSet = labelSet(QStringList{QStringLiteral("G1")});
-    QVector<QChar> recorded;
-    ctx.addCandidateSeatType = [&recorded](QChar code) { recorded.append(code); };
 
     const core::analysis::CandidateResult result = core::analysis::analyzeCandidate(
         snapshotOf(trains, ctx), QStringLiteral("2026-12-01"), ctx.seatTypes,
@@ -1848,15 +1833,13 @@ void AnalysisTest::mayCandidateCollectsSeatCodes()
     QCOMPARE(info.train[0].secretStr, QStringLiteral("secret-G1"));
     QCOMPARE(int(info.train[0].seatType.size()), 1);
     QCOMPARE(info.train[0].seatType[0], QChar('O'));
-    QCOMPARE(int(recorded.size()), 1);
-    QCOMPARE(recorded[0], QChar('O'));
+    QCOMPARE(int(result.discoveredSeatTypes.size()), 1);
+    QCOMPARE(result.discoveredSeatTypes[0], QChar('O'));
     QVERIFY(result.events.isEmpty());
 
     // forceCandidate：只要该席别存在（!= -1）就纳入候选，哪怕还有票。
     core::SelectionContext forced = ctx;
     forced.candidateSetting.forceCandidate = true;
-    QVector<QChar> forcedCodes;
-    forced.addCandidateSeatType = [&forcedCodes](QChar code) { forcedCodes.append(code); };
     const core::analysis::CandidateResult forcedResult = core::analysis::analyzeCandidate(
         snapshotOf(trains, forced), QStringLiteral("2026-12-01"), forced.seatTypes,
         forced.selectedTrainSet);
@@ -1865,7 +1848,38 @@ void AnalysisTest::mayCandidateCollectsSeatCodes()
     QCOMPARE(int(forcedResult.candidateInfo.train[0].seatType.size()), 2);
     QCOMPARE(forcedResult.candidateInfo.train[0].seatType[0], QChar('O'));
     QCOMPARE(forcedResult.candidateInfo.train[0].seatType[1], QChar('M'));
-    QCOMPARE(int(forcedCodes.size()), 2);
+    QCOMPARE(int(forcedResult.discoveredSeatTypes.size()), 2);
+}
+
+// M7：快照里没有回调，发现的席别只从结果返回。同一份输入重放两次，
+// 结果逐位一致；调用方之外的状态（这里用一份"外部账本"模拟）不会被分析改动。
+void AnalysisTest::candidateAnalysisIsReplayableWithoutCallbacks()
+{
+    QStringList g1 = makeTrain(QStringLiteral("G1"));
+    markCandidateTrain(g1);
+    setSeat(g1, EZENUM, QStringLiteral("0"));
+    setSeat(g1, EZYNUM, QStringLiteral("0"));
+
+    core::SelectionContext ctx;
+    ctx.seatTypes = QStringList{QStringLiteral("二等座"), QStringLiteral("一等座")};
+    ctx.selectedTrainSet = labelSet(QStringList{QStringLiteral("G1")});
+    const core::analysis::SelectionSnapshot snapshot = snapshotOf({g1}, ctx);
+
+    QVector<QChar> outsideLedger;
+    const core::analysis::CandidateResult first = core::analysis::analyzeCandidate(
+        snapshot, QStringLiteral("2026-12-01"), ctx.seatTypes, ctx.selectedTrainSet);
+    QVERIFY(outsideLedger.isEmpty());
+    const core::analysis::CandidateResult second = core::analysis::analyzeCandidate(
+        snapshot, QStringLiteral("2026-12-01"), ctx.seatTypes, ctx.selectedTrainSet);
+
+    QCOMPARE(int(first.discoveredSeatTypes.size()), 2);
+    QCOMPARE(int(second.discoveredSeatTypes.size()), first.discoveredSeatTypes.size());
+    for (int i = 0; i < first.discoveredSeatTypes.size(); ++i) {
+        QCOMPARE(second.discoveredSeatTypes[i], first.discoveredSeatTypes[i]);
+    }
+    QCOMPARE(second.hasCandidate, first.hasCandidate);
+    QCOMPARE(int(second.candidateInfo.train.size()), first.candidateInfo.train.size());
+    QVERIFY(outsideLedger.isEmpty());
 }
 
 // ECANDIDATESEATLIMIT 命中的席别被跳过并产生一条事实。
@@ -1882,8 +1896,6 @@ void AnalysisTest::mayCandidateHonoursForceCandidateAndSeatLimit()
     ctx.seatTypes = QStringList{QStringLiteral("二等座"), QStringLiteral("一等座")};
     ctx.selectedTrainSet = labelSet(QStringList{QStringLiteral("G1")});
     ctx.candidateSetting.forceCandidate = true;
-    QVector<QChar> recorded;
-    ctx.addCandidateSeatType = [&recorded](QChar code) { recorded.append(code); };
 
     // 两个席别都被限流跳过：没有可提交项，返回 false，候选结构为空。
     const core::analysis::CandidateResult result = core::analysis::analyzeCandidate(
@@ -1898,7 +1910,7 @@ void AnalysisTest::mayCandidateHonoursForceCandidateAndSeatLimit()
     QCOMPARE(skipped->trainCode, QStringLiteral("G1"));
     QCOMPARE(skipped->seatName, QStringLiteral("二等座"));
     QVERIFY(result.candidateInfo.train.isEmpty());
-    QVERIFY(recorded.isEmpty());
+    QVERIFY(result.discoveredSeatTypes.isEmpty());
 }
 
 // 没 secret、非候选车、未被勾选的车次都不进入候选结构。

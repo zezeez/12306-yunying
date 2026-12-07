@@ -6,7 +6,7 @@
 > 这份清单存在的理由：评审 finding 14 指出文档里的数字没有生成机制，
 > 正在退化成不可信的「历史快照」。
 
-生成时的提交：`af86e0d`
+生成时的提交：`cb41409`
 
 ## 测试
 
@@ -41,13 +41,13 @@
 
 ## 静态门禁
 
-- 门禁数量：**24**（清单唯一来源：`scripts/gates.txt`）
+- 门禁数量：**25**（清单唯一来源：`scripts/gates.txt`）
 
 ## 体量被盯住的文件
 
 | 文件 | 行数 |
 | --- | ---: |
-| `src/app/shell/mainwindow.cpp` | 680 |
+| `src/app/shell/mainwindow.cpp` | 677 |
 | `include/app/shell/mainwindow.h` | 175 |
 | `src/app/views/dialogs/settingdialog.cpp` | 79 |
 | `include/app/views/dialogs/settingdialog.h` | 71 |

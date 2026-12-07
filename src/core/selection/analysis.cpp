@@ -171,7 +171,8 @@ CandidateResult analyzeCandidate(const SelectionSnapshot &snapshot, const QStrin
                     trainInfo.trainCode = row[ESTATIONTRAINCODE];
                     trainInfo.secretStr = row[ESECRETSTR];
                     trainInfo.seatType.append(code);
-                    snapshot.context.recordCandidateSeatType(code);
+                    // 发现的席别只作为事实返回：调用方在分析结束后统一提交。
+                    // 旧版在这里回调 app/net 写回，同一事实有两条路径。
                     result.discoveredSeatTypes.append(code);
                 }
             }

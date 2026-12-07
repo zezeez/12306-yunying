@@ -190,6 +190,16 @@ void QueryPresenter::onTicketData(const core::TicketQueryResult &result)
             for (const QString &message : messages) {
                 postLog(message);
             }
+            // 发现的席别是分析的事实，不是分析时的副作用：分析结束后由
+            // 调用方统一投递一次，避免快照里再带"写回网络线程"的回调。
+            if (!candidateResult.discoveredSeatTypes.isEmpty()) {
+                const QVector<QChar> codes = candidateResult.discoveredSeatTypes;
+                m_executor->post([orderFlow = m_orderFlow, codes]() {
+                    for (QChar code : codes) {
+                        orderFlow->addCandidateSeatType(code);
+                    }
+                });
+            }
             if (candidateResult.hasCandidate) {
                 m_executor->post([orderFlow = m_orderFlow,
                                   info = candidateResult.candidateInfo]() {

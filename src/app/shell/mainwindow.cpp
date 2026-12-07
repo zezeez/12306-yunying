@@ -638,14 +638,11 @@ core::SelectionContext MainWindow::buildSelectionContext()
     ctx.allPassengers = m_passengers;
     ctx.grabSetting = (*m_config).grabSetting;
     ctx.candidateSetting = (*m_config).candidateSetting;
-    ctx.isTrainFrozen = [this](const core::TrainIdentifyKey &trainKey) {
-        return m_frozenTrains.contains(trainKey);
-    };
-    // 注意这里没有"日志输出"回调：分析层只产出事实，措辞由 app 层翻译
-    // （app::analysisMessages），core 不再往界面写中文。
-    ctx.addCandidateSeatType = [this](QChar code) {
-        m_executor->post([orderFlow = m_orderFlow, code]() { orderFlow->addCandidateSeatType(code); });
-    };
+    // 冻结车次按值拷进快照；分析期间冻结表再变化也不影响本轮结果。
+    ctx.frozenTrains = m_frozenTrains;
+    // 快照里没有回调：分析只产出事实，发现的候补席别由 QueryPresenter
+    // 在 analyzeCandidate() 返回后统一投递给 orderFlow，日志措辞由
+    // app::analysisMessages 翻译。
     return ctx;
 }
 

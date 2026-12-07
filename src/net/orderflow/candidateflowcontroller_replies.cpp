@@ -111,14 +111,8 @@ CandidateEvent CandidateFlowController::processDiffDateTicketReply(QNetworkReply
         const AppConfig::ConfigSnapshot cfg = config();
         selection.grabSetting = cfg->grabSetting;
         selection.candidateSetting = cfg->candidateSetting;
-        selection.isTrainFrozen = [this](const core::TrainIdentifyKey &trainKey) {
-            return m_query.queryFrozenTrain(trainKey);
-        };
-        selection.addCandidateSeatType = [this](QChar code) {
-            if (!m_context.candidateInfo.allSeatType.contains(code)) {
-                m_context.candidateInfo.allSeatType.append(code);
-            }
-        };
+        // 快照只带值：候补分析不挑车次，冻结表对它没有影响；发现的席别
+        // 在分析返回后统一写回，不再由 core 回调本对象。
         // 分析层只产出事实；措辞由 app 层拼（m_messages.candidateMessages）。
         core::analysis::SelectionSnapshot snapshot;
         snapshot.trains = core::trainRowsFromLists(allTrain);
@@ -127,6 +121,12 @@ CandidateEvent CandidateFlowController::processDiffDateTicketReply(QNetworkReply
         const core::analysis::CandidateResult candidateResult = core::analysis::analyzeCandidate(
             snapshot, date, m_context.selection.candidateSeatTypes,
             m_context.selection.candidateTrains);
+        // 分析结束后统一提交：同一"发现的席别"事实只有这一条回写路径。
+        for (QChar code : candidateResult.discoveredSeatTypes) {
+            if (!m_context.candidateInfo.allSeatType.contains(code)) {
+                m_context.candidateInfo.allSeatType.append(code);
+            }
+        }
         if (m_messages.candidateMessages) {
             const auto &messages = m_messages.candidateMessages(candidateResult);
             for (const QString &message : messages) {

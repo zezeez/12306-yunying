@@ -262,9 +262,8 @@ int MidTrainQuery::onStationTicketReply(const QVariantMap &data,
         const AppConfig::ConfigSnapshot cfg = AppConfig::instance().snapshot();
         selection.grabSetting = cfg->grabSetting;
         selection.candidateSetting = cfg->candidateSetting;
-        selection.isTrainFrozen = [this](const core::TrainIdentifyKey &trainKey) {
-            return m_state.frozenTrain.queryTrainIsFrozen(trainKey);
-        };
+        // 冻结车次按值快照传入，分析期间不再读网络线程的活表。
+        selection.frozenTrains = m_state.frozenTrain.snapshot();
         // 分析层只产出事实；通知正文由 app 层拼（app::midStationMessage）。
         core::analysis::SelectionSnapshot snapshot;
         snapshot.trains = core::trainRowsFromLists(availableTrain);

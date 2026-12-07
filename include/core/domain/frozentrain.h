@@ -1,6 +1,7 @@
 #ifndef FROZENTRAIN_H
 #define FROZENTRAIN_H
 #include <QMap>
+#include <QSet>
 #include <QString>
 #include <QTimer>
 #include <QObject>
@@ -21,6 +22,8 @@ public:
     void addFrozenTrain(const core::TrainIdentifyKey &trainKey, int seconds);
     void removeFrozenTrain(const core::TrainIdentifyKey &trainKey);
     bool queryTrainIsFrozen(const core::TrainIdentifyKey &trainKey);
+    // 给 SelectionContext 用的值快照：一次拷贝，分析期间不再读这张活表。
+    QSet<core::TrainIdentifyKey> snapshot() const;
     void detectFrozenTimeout();
 
 signals:
