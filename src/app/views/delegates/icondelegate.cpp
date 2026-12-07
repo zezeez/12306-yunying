@@ -4,9 +4,32 @@
 #include "core/session/sessiondata.h"
 #include "core/domain/literals.h"
 
+#include <QApplication>
 #include <QFontMetrics>
+#include <QIcon>
 #include <QPainter>
 #include <QPalette>
+#include <QStyle>
+
+namespace {
+
+// 自绘列只画图标和文字，背景必须显式交给 style 画，否则选中/交替行/hover
+// 这三列与走 QStyledItemDelegate::paint 的列对不上（选中时尤其明显：白字白底）。
+// 清空 text/icon 让 style 只绘制背景，颜色全部来自 QSS/palette，与默认列一致。
+void paintItemBackground(QPainter *painter, const QStyleOptionViewItem &option)
+{
+    QStyleOptionViewItem bg = option;
+    bg.text.clear();
+    bg.icon = QIcon();
+    bg.features &= ~QStyleOptionViewItem::HasDecoration;
+    bg.features &= ~QStyleOptionViewItem::HasDisplay;
+    QStyle *style = bg.widget ? bg.widget->style() : QApplication::style();
+    painter->save();
+    style->drawControl(QStyle::CE_ItemViewItem, &bg, painter, bg.widget);
+    painter->restore();
+}
+
+} // namespace
 
 IconDelegate::IconDelegate(QObject *parent)
     : QStyledItemDelegate(parent)
@@ -47,6 +70,7 @@ void IconDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, 
 
     switch (index.column()) {
     case EFROMSTATIONCOL:
+        paintItemBackground(painter, option);
         isStart = index.data(Qt::DecorationRole).toBool();
         text = index.data(Qt::DisplayRole).toString();
         rect = option.rect;
@@ -76,6 +100,7 @@ void IconDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, 
         painter->restore();
         break;
     case ETOSTATIONCOL:
+        paintItemBackground(painter, option);
         isEnd = index.data(Qt::DecorationRole).toBool();
         text = index.data(Qt::DisplayRole).toString();
         rect = option.rect;
@@ -105,6 +130,7 @@ void IconDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, 
         painter->restore();
         break;
     case EARRIVETIMECOL:
+        paintItemBackground(painter, option);
         text = index.data(Qt::DisplayRole).toString();
         painter->save();
         painter->setRenderHint(QPainter::Antialiasing);
@@ -141,6 +167,11 @@ void IconDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, 
         isFu = ISFUXING(type);
         isZi = ISZINENG(type);
         isDong = ISDONGGAN(type);
+        // 有图标时走自绘分支，补背景；无图标时下面的 !handled 走基类绘制，
+        // 背景已由 QStyledItemDelegate::paint 负责，不要重复画。
+        if (isFu || isZi || isDong) {
+            paintItemBackground(painter, option);
+        }
         if (isFu) {
             painter->save();
             rect = option.rect;

@@ -8,10 +8,11 @@ namespace core::update {
 
 // Ed25519 签名验证（RFC 8032），只做验证，不提供签名能力。
 //
-// 项目使用的 MinGW Qt 安装没有 OpenSSL 开发头文件/库，因此这里内置一个
-// 自包含的验证器：字段运算用 radix-2^51 的 5 个 limb，依赖 GCC/Clang 的
-// __int128 做乘法累加；哈希用 Qt 的 SHA-512。正确性由 RFC 8032 官方
-// 测试向量覆盖（tst_ed25519）。
+// 项目使用的 Qt 安装没有 OpenSSL 开发头文件/库，因此这里内置一个
+// 自包含的验证器：字段运算用 radix-2^51 的 5 个 limb，用 128 位整数做
+// 乘法累加（GCC/Clang 用 __int128，MSVC x64 用 intrinsics 适配）；哈希用
+// Qt 的 SHA-512。两种工具链都能编译，正确性由 RFC 8032 官方测试向量
+// 分别覆盖（tst_ed25519）。
 //
 // 参数长度不对、点不在曲线上、标量非规范、签名不匹配，一律返回 false。
 bool verifyEd25519(const QByteArray &message, const QByteArray &signature,

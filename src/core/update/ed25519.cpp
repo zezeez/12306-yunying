@@ -6,14 +6,96 @@
 #include <cstdint>
 #include <cstring>
 
-#if !defined(__SIZEOF_INT128__)
-#error "Ed25519 verifier requires __int128 (GCC/Clang). Build with the MinGW toolchain."
+// radix-2^51 字段乘法需要 64x64 -> 128 位的乘加。GCC/Clang 直接有 __int128；
+// MSVC 没有该类型，用 x64 intrinsics 拼一个等价的有符号 128 位整数，
+// 让算法主体在两种工具链下完全一致。正确性由 RFC 8032 官方向量在两种
+// 工具链下分别验证（tst_ed25519）。
+#if defined(__SIZEOF_INT128__)
+using i128 = __int128;
+inline i128 mulInt64(int64_t a, int64_t b)
+{
+    return static_cast<i128>(a) * static_cast<i128>(b);
+}
+#else
+#  if !defined(_M_X64)
+#    error "Ed25519 verifier needs a 64-bit toolchain (MSVC x64 or GCC/Clang with __int128)."
+#  endif
+#  include <intrin.h>
+
+// 128 位有符号整数：低 64 位按无符号存，高 64 位按有符号存。
+class i128
+{
+public:
+    uint64_t lo = 0;
+    int64_t hi = 0;
+
+    i128() = default;
+    i128(int64_t v) : lo(static_cast<uint64_t>(v)), hi(v >> 63) {}
+
+    static i128 from(uint64_t low, int64_t high)
+    {
+        i128 r;
+        r.lo = low;
+        r.hi = high;
+        return r;
+    }
+
+    i128 &operator+=(const i128 &o)
+    {
+        const uint64_t old = lo;
+        lo += o.lo;
+        hi += o.hi + (lo < old ? 1 : 0);
+        return *this;
+    }
+
+    i128 &operator-=(const i128 &o)
+    {
+        const uint64_t old = lo;
+        lo -= o.lo;
+        hi -= o.hi + (lo > old ? 1 : 0);
+        return *this;
+    }
+
+    // 本文件里 n 恒为 51，落在 (0, 64) 内，不会触发 0/64 移位的未定义行为。
+    i128 operator>>(int n) const
+    {
+        return from((lo >> n) | (static_cast<uint64_t>(hi) << (64 - n)), hi >> n);
+    }
+
+    i128 operator<<(int n) const
+    {
+        return from(lo << n, (hi << n) | static_cast<int64_t>(lo >> (64 - n)));
+    }
+
+    explicit operator int64_t() const { return static_cast<int64_t>(lo); }
+};
+
+inline i128 operator-(const i128 &a, const i128 &b)
+{
+    i128 r = a;
+    r -= b;
+    return r;
+}
+
+// m 是小正整数（19 或 1），乘积不会溢出 128 位。
+inline i128 operator*(const i128 &v, int m)
+{
+    uint64_t high = 0;
+    const uint64_t low = _umul128(v.lo, static_cast<uint64_t>(m), &high);
+    return i128::from(low, v.hi * m + static_cast<int64_t>(high));
+}
+
+inline i128 mulInt64(int64_t a, int64_t b)
+{
+    int64_t high = 0;
+    const int64_t low = _mul128(a, b, &high);
+    return i128::from(static_cast<uint64_t>(low), high);
+}
 #endif
 
 namespace core::update {
 namespace {
 
-using i128 = __int128;
 using fe = std::array<int64_t, 5>;
 
 constexpr int64_t kMask51 = (int64_t{1} << 51) - 1;
@@ -88,12 +170,12 @@ void feMul(fe &h, const fe &f, const fe &g)
     i128 t[10] = {};
     for (int i = 0; i < 5; ++i) {
         for (int j = 0; j < 5; ++j) {
-            t[i + j] += static_cast<i128>(f[i]) * g[j];
+            t[i + j] += mulInt64(f[i], g[j]);
         }
     }
     // limb 5..9 折回：2^(51*5) = 2^255 ≡ 19 (mod p)。
     for (int i = 0; i < 5; ++i) {
-        t[i] += 19 * t[i + 5];
+        t[i] += t[i + 5] * 19;
     }
     for (int pass = 0; pass < 2; ++pass) {
         for (int i = 0; i < 5; ++i) {
