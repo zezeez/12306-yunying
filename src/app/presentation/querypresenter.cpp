@@ -2,7 +2,6 @@
 
 #include "app/state/selectionmodel.h"
 #include "app/presentation/analysismessages.h"
-#include "core/selection/analysis.h"
 #include "core/selection/analysis_batch.h"
 #include "core/config/configdata.h"
 #include "core/log/log_bus.h"
@@ -19,7 +18,6 @@
 #include "net/contracts/iorderflowservice.h"
 
 #include <QPair>
-#include <QPointer>
 
 #include <utility>
 
@@ -44,19 +42,15 @@ void QueryPresenter::postLog(const QString &message) const
     }
 }
 
-void QueryPresenter::setGrabStateChecker(GrabStateChecker checker)
-{
-    m_grabStateChecker = std::move(checker);
-}
-
 void QueryPresenter::setGrabStopRequest(GrabStopRequest request)
 {
     m_grabStopRequest = std::move(request);
 }
 
-void QueryPresenter::setContextBuilder(ContextBuilder builder)
+void QueryPresenter::setAnalysisGeneration(quint64 generation)
 {
-    m_contextBuilder = std::move(builder);
+    // 界面发起查询时登记；更早发出的回包即使晚到也不会触发动作。
+    m_analysisGeneration = generation;
 }
 
 void QueryPresenter::setTrainAutoAddFilter(TrainAutoAddFilter filter)
@@ -89,11 +83,6 @@ void QueryPresenter::setRequeryMidStation(bool requery)
     m_requeryMidStation = requery;
 }
 
-bool QueryPresenter::isGrabbing() const
-{
-    return m_grabStateChecker ? m_grabStateChecker() : false;
-}
-
 void QueryPresenter::requestGrabStop()
 {
     if (m_grabStopRequest) {
@@ -101,11 +90,15 @@ void QueryPresenter::requestGrabStop()
     }
 }
 
-void QueryPresenter::onTicketData(const core::TicketQueryResult &result)
+void QueryPresenter::onTicketAnalysisReady(const core::analysis::TicketQueryAnalysis &analysis)
 {
-    // 每一份查询回包都开一代：包括提前返回的空结果，这样在途的旧分析
-    // 不会在表格已清空后仍投递下单动作。
-    const quint64 generation = ++m_analysisGeneration;
+    // 分析已经在回包线程完成；这里只消费值对象，不再投递分析命令。
+    if (analysis.generation < m_analysisGeneration) {
+        return;
+    }
+    m_analysisGeneration = analysis.generation + 1;
+
+    const core::TicketQueryResult &result = analysis.result;
     const UserConfig &uc = (*m_config).getUserConfig();
     const QString staFromName = uc.staFromName;
     const QString staToName = uc.staToName;
@@ -117,123 +110,49 @@ void QueryPresenter::onTicketData(const core::TicketQueryResult &result)
         m_orderFlow->candidateState() == core::orderflow::CandidateFlowSucceeded) {
         return;
     }
-    const QVector<QStringList> &resultList = result.trains;
-    if (stationMap.isEmpty() || resultList.isEmpty()) {
+    if (analysis.isEmpty()) {
         postLog(_("%1->%2(%3) 共查询到 0 趟车次, 可预订 0 趟车次")
                             .arg(staFromName, staToName, tourDate));
         emit clearRowsRequested();
         return;
     }
 
-    QVector<QStringList> allTrain = resultList;
-
-    // 抢票模式先分析车票再渲染，防止渲染浪费时间
-    if (isGrabbing()) {
-        int canBooking = 0;
-        QVector<QStringList> availableTrain;
-        QVector<QStringList> candidateTrain;
-        // 增开列车的选择键必须和表格/下拉列表里的写法一致，否则"是否已存在"
-        // 永远落空，同一趟车会被重复加入。站名取当前查询条件。
-        const QString fromStationName = uc.staFromName;
-        const QString toStationName = uc.staToName;
-
-        for (QStringList &trainInfo : allTrain) {
-            if (trainInfo[ESECRETSTR].isEmpty()) {
-                continue;
-            }
-
-            if (trainInfo[ECANWEBBUY] == _("Y")) {
-                availableTrain.push_back(trainInfo);
-                if (m_trainAutoAddFilter && m_trainExists && m_trainAutoAdder) {
-                    // 增开列车的标识必须和表格/下拉列表里的写法一致，
-                    // 否则同一趟车会被重复加入。键与展示文本都由 core 生成，
-                    // 这里不再自己拼车次串。
-                    core::TrainChoice choice;
-                    choice.code = trainInfo[ESTATIONTRAINCODE];
-                    choice.from = fromStationName;
-                    choice.to = toStationName;
-                    choice.startTime = trainInfo[ESTARTTIME];
-                    choice.arriveTime = trainInfo[EARRIVETIME];
-                    choice.duration = trainInfo[ESPENDTIME];
-                    choice.trainNo = trainInfo[ETRAINNO];
-                    if (!m_trainExists(choice.label()) &&
-                        m_trainAutoAddFilter(trainInfo[ESTARTTIME])) {
-                        // 选了接受增开列车：只描述意图，控件操作由 SelectionPanel 完成。
-                        m_trainAutoAdder(choice);
-                    }
-                }
-                canBooking++;
-            }
-            if ((*m_config).candidateSetting.isCandidate) {
-                candidateTrain.push_back(trainInfo);
+    // 增开列车自动加入：回包已经筛好可预订行，界面只做控件意图，不再重复筛一遍。
+    if (analysis.grabMode && m_trainAutoAddFilter && m_trainExists && m_trainAutoAdder) {
+        for (const QStringList &trainInfo : analysis.availableTrain) {
+            core::TrainChoice choice;
+            choice.code = trainInfo[ESTATIONTRAINCODE];
+            choice.from = staFromName;
+            choice.to = staToName;
+            choice.startTime = trainInfo[ESTARTTIME];
+            choice.arriveTime = trainInfo[EARRIVETIME];
+            choice.duration = trainInfo[ESPENDTIME];
+            choice.trainNo = trainInfo[ETRAINNO];
+            if (!m_trainExists(choice.label()) &&
+                m_trainAutoAddFilter(trainInfo[ESTARTTIME])) {
+                m_trainAutoAdder(choice);
             }
         }
+    }
 
+    if (analysis.grabMode) {
         postLog(_("%1->%2(%3) 共查询到 %4 趟车次, 可预订 %5 趟车次")
                             .arg(staFromName, staToName, tourDate)
-                            .arg(allTrain.size())
-                            .arg(canBooking));
-
-        // 界面线程只做一件事：把选择模型、配置与车次行读成值快照。
-        // 分析作为一条命令投递到网络线程，结果以 AnalysisOutcome 值对象回到界面。
-        const core::SelectionContext selectionContext =
-            m_contextBuilder ? m_contextBuilder() : core::SelectionContext();
-
-        core::analysis::AnalysisRequest request;
-        request.generation = generation;
-        request.date = tourDate;
-        request.seatTypes = m_selection->seatTypes();
-        request.trains = m_selection->trainSet();
-        request.candidateSnapshot.trains = core::trainRowsFromLists(candidateTrain);
-        request.candidateSnapshot.context = selectionContext;
-        request.candidateSnapshot.stationMap = stationMap;
-        request.ticketSnapshot.trains = core::trainRowsFromLists(availableTrain);
-        request.ticketSnapshot.context = selectionContext;
-        request.ticketSnapshot.stationMap = stationMap;
-
-        const bool candidateEnabled = (*m_config).candidateSetting.isCandidate;
-        const bool onlyCandidate = candidateEnabled && (*m_config).candidateSetting.onlyCandidate;
-        const bool prioCandidate = candidateEnabled && (*m_config).candidateSetting.prioCandidate;
-        request.wantCandidate = candidateEnabled;
-        request.wantTicket = canBooking > 0 && !onlyCandidate;
-        request.candidateFirst = prioCandidate;
-        if (onlyCandidate &&
-            m_orderFlow->candidateState() == core::orderflow::CandidateFlowSucceeded) {
-            requestGrabStop();
-        }
-
-        // QPointer 让网络线程的命令在 presenter 已析构时安全退出；
-        // 回到界面线程用 QueuedConnection，结果仍是那一份值对象。
-        QPointer<QueryPresenter> weak(this);
-        m_executor->post([weak, request, result, availableTrain]() {
-            const core::analysis::AnalysisOutcome outcome = core::analysis::analyzeBatch(request);
-            if (!weak) {
-                return;
-            }
-            QMetaObject::invokeMethod(
-                weak.data(),
-                [weak, generation = request.generation, outcome, result, availableTrain]() {
-                    if (weak) {
-                        weak->onAnalysisOutcome(generation, outcome, result, availableTrain);
-                    }
-                },
-                Qt::QueuedConnection);
-        });
+                            .arg(result.trains.size())
+                            .arg(analysis.availableTrain.size()));
     }
 
-    // 分析已经离开界面线程：渲染不必等它，先出表。
+    // 分析与渲染解耦：结果已经算完，先把表画出来。
     emit rowsReady(result);
-}
 
-void QueryPresenter::onAnalysisOutcome(quint64 generation,
-                                       const core::analysis::AnalysisOutcome &outcome,
-                                       const core::TicketQueryResult &result,
-                                       const QVector<QStringList> &availableTrain)
-{
-    // 抢票每秒一轮：迟到的分析必须丢弃，否则旧结果会覆盖新一轮的动作。
-    if (generation != m_analysisGeneration) {
-        return;
+    // 仅候补且本轮候补已完成：只表达「该停了」的意图，停止动作由注入回调执行。
+    if (analysis.onlyCandidate &&
+        m_orderFlow->candidateState() == core::orderflow::CandidateFlowSucceeded) {
+        requestGrabStop();
     }
+
+    const core::analysis::AnalysisOutcome &outcome = analysis.outcome;
+    const QVector<QStringList> &availableTrain = analysis.availableTrain;
 
     const auto applyCandidate = [&]() {
         if (!outcome.candidateAttempted) {
@@ -273,8 +192,6 @@ void QueryPresenter::onAnalysisOutcome(quint64 generation,
             const core::analysis::SubmitInfo &submit = analysisResult.submit;
             if (!submit.submitTicketInfo.isEmpty() && !submit.oldPassengerTicketInfo.isEmpty()) {
                 const QStringList &row = availableTrain[trainNoIdx];
-                const core::StationCodeMap &stationMap = result.stationMap;
-                const QString tourDate = (*m_config).getUserConfig().tourDate;
                 SubmitTicketDraft draft;
                 draft.trainCode = row[ESTATIONTRAINCODE];
                 draft.trainNo = row[ETRAINNO];

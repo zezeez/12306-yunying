@@ -166,12 +166,10 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     // 查询结果分派器：解析/分析/提交草稿都在这里，窗口只接收“该渲染什么”。
     m_presenter = new app::QueryPresenter(m_executor, m_queryService, m_orderFlow, m_config,
                                          m_selection->selection(), m_logBus, this);
-    m_presenter->setGrabStateChecker([this]() { return m_grab != nullptr && m_grab->isActive(); });
     // 停止请求只表达「该停了」：调幂等的 stopGrab()，不走 toggle()。
     // toggle() 是界面入口，会按当前状态决定启动还是停止——用它来表达
     // 「停止」就等于把意图交给接收方去猜。
     m_presenter->setGrabStopRequest([this]() { if (m_grab != nullptr) { m_grab->stopGrab(); } });
-    m_presenter->setContextBuilder([this]() { return buildSelectionContext(); });
     m_presenter->setTrainAutoAddFilter([this](const QString &startTime) { return m_table->canAddNewTrain(startTime); });
     // 控件读写留在 SelectionPanel：presenter 只拿到这四个窄回调。
     m_presenter->setTrainExistsChecker([this](const core::TrainIdentifyKey &key) { return m_selection->hasTrain(key); });
@@ -342,8 +340,9 @@ void MainWindow::connectServiceEvents()
                 }
             },
             Qt::QueuedConnection);
-    connect(m_queryService, &IQueryService::ticketQueryResultReceived, m_presenter,
-            &app::QueryPresenter::onTicketData, Qt::QueuedConnection);
+    // 分析已在回包线程完成；界面拿到的就是完整结果，不再为拿分析另发通知。
+    connect(m_queryService, &IQueryService::ticketAnalysisReady, m_presenter,
+            &app::QueryPresenter::onTicketAnalysisReady, Qt::QueuedConnection);
     connect(m_queryService, &IQueryService::stopStationResultReceived,
             m_stopStations, &app::StopStationFlow::show, Qt::QueuedConnection);
     connect(m_queryService, &IQueryService::frozenTrainChanged, this,
@@ -557,7 +556,29 @@ void MainWindow::queryTicket()
 
     if (!uc.staFromCode.isEmpty() && !uc.staToCode.isEmpty()) {
         if (!isTicketFlowBusy()) {
-            m_executor->post([query = m_queryService]() { query->queryTicket(); });
+            // 发起查询时就把这一轮要用的选择/配置冻结成值：回包线程直接用它分析，
+            // 不会在半路回读界面控件，也不需要 GUI 事后再通知一次。
+            core::analysis::AnalysisRequest input;
+            const quint64 generation = ++m_queryGeneration;
+            input.generation = generation;
+            input.date = uc.tourDate;
+            input.seatTypes = m_selection->selection()->seatTypes();
+            input.trains = m_selection->selection()->trainSet();
+            input.candidateSnapshot.context = buildSelectionContext();
+            input.ticketSnapshot.context = input.candidateSnapshot.context;
+
+            const bool grabbing = (m_grab != nullptr && m_grab->isActive());
+            const bool candidateEnabled = grabbing && (*m_config).candidateSetting.isCandidate;
+            const bool onlyCandidate = candidateEnabled && (*m_config).candidateSetting.onlyCandidate;
+            input.grabMode = grabbing;
+            input.wantTicket = grabbing && !onlyCandidate;
+            input.wantCandidate = candidateEnabled;
+            input.candidateFirst = candidateEnabled && (*m_config).candidateSetting.prioCandidate;
+            input.onlyCandidate = onlyCandidate;
+
+            // 界面先记下这一代；更早发出的回包即使晚到也不会触发动作。
+            m_presenter->setAnalysisGeneration(generation);
+            m_executor->post([query = m_queryService, input]() { query->queryTicket(input); });
         }
     } else {
         formatOutput(_("出发站或到达站的站点识别码为空！"));

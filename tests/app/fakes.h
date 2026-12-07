@@ -76,7 +76,7 @@ public:
     QUERYTYPE lastType = QUERYTYPE(0);
 
     void leftTicketInit() override {}
-    void queryTicket() override {}
+    void queryTicket(const core::analysis::AnalysisRequest &) override {}
     void queryTrainStopStation(const QList<QString> &args, QUERYTYPE type) override
     {
         ++stopStationCalls;

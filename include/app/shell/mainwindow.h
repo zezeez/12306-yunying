@@ -3,6 +3,7 @@
 
 #include <QMainWindow>
 #include "core/selection/selection_context.h"
+#include "core/selection/analysis_batch.h"
 #include "core/protocol/ticketqueryresult.h"
 #include "core/domain/station_directory.h"
 #include "core/domain/passenger.h"
@@ -158,6 +159,8 @@ private:
     StationDirectory m_stationDir;
     // 冻结车次：结构化身份，与选车算法、冻结表用的是同一组字段。
     QSet<core::TrainIdentifyKey> m_frozenTrains;
+    // 查询代次：每次发起查询 +1，回包带着同一代次回来，迟到结果由 presenter 丢弃。
+    quint64 m_queryGeneration = 0;
     ConfigData *m_config;
     core::ConfigService &m_configService;
 

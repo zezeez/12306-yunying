@@ -3,6 +3,7 @@
 #include "net/query/queryprotocolstate.h"
 #include "core/session/sessiondata.h"
 #include "core/domain/literals.h"
+#include "core/selection/analysis_batch.h"
 #include "net/common/endpoints.h"
 #include <QFile>
 #include <QUrl>
@@ -28,6 +29,9 @@ QueryTicket::QueryTicket(HttpTransport &http, NetMetrics &metrics, core::LogBus 
     // 只要创建了 QueryTicket 就不会静默丢信号。
     qRegisterMetaType<QVector<PassengerInfo>>("QVector<PassengerInfo>");
     qRegisterMetaType<core::TicketQueryResult>("core::TicketQueryResult");
+    // 回包里算好的分析结果要排队送到界面线程，必须注册为元类型。
+    qRegisterMetaType<core::analysis::TicketQueryAnalysis>(
+        "core::analysis::TicketQueryAnalysis");
     // 冻结车次变化要跨线程送到界面线程，键是结构化类型，必须注册过。
     qRegisterMetaType<core::TrainIdentifyKey>("core::TrainIdentifyKey");
     // 这几个载荷也是结构化类型，同样要注册过，否则排队连接会静默丢掉信号。
@@ -88,7 +92,7 @@ void QueryTicket::leftTicketInitReply(QNetworkReply *reply)
     }
 }
 
-void QueryTicket::queryTicket()
+void QueryTicket::queryTicket(const core::analysis::AnalysisRequest &input)
 {
     // 单飞：轮询间隔可能短于一次慢请求，叠加的请求会让旧结果覆盖新结果，
     // 也容易被 12306 限流。上一轮没回来就跳过这一拍。
@@ -96,6 +100,8 @@ void QueryTicket::queryTicket()
         return;
     }
     m_ticketQueryInFlight = true;
+    // 冻结界面在发起这一轮查询时的选择；回包到达时不再回读界面状态。
+    m_pendingAnalysis = input;
 
     QUrl url;
     // 拷贝一份：快照对象在离开作用域后就没人持有了，配置值要随请求一起存活。
@@ -141,7 +147,32 @@ void QueryTicket::queryTicketReply(QNetworkReply *reply)
         return;
     }
     const QVariantMap data = varMap[QStringLiteral("data")].toMap();
-    emit ticketQueryResultReceived(core::TicketQueryResult::parse(data));
+    const core::TicketQueryResult parsed = core::TicketQueryResult::parse(data);
+
+    // 回包与分析在同一次调用里完成：先把这一份数据分成可预订/候选行，
+    // 再补上界面发起查询时冻结的选择与配置，交给唯一的 analyzeBatch() 入口。
+    // 界面不再因为「要分析结果」而另发一条通知，也没有机会在半路读到旧选择。
+    core::analysis::TicketQueryAnalysis analysis;
+    analysis.generation = m_pendingAnalysis.generation;
+    analysis.result = parsed;
+    analysis.grabMode = m_pendingAnalysis.grabMode;
+    analysis.onlyCandidate = m_pendingAnalysis.onlyCandidate;
+
+    if (!parsed.isEmpty()) {
+        const core::analysis::TicketRows rows =
+            core::analysis::selectTicketRows(parsed, m_pendingAnalysis.wantCandidate);
+        analysis.availableTrain = rows.available;
+
+        core::analysis::AnalysisRequest request = m_pendingAnalysis;
+        // canBooking 只有回包后才知道，在这里补上最终的选车开关。
+        request.wantTicket = m_pendingAnalysis.wantTicket && rows.canBooking > 0;
+        request.ticketSnapshot.trains = core::trainRowsFromLists(rows.available);
+        request.ticketSnapshot.stationMap = parsed.stationMap;
+        request.candidateSnapshot.trains = core::trainRowsFromLists(rows.candidate);
+        request.candidateSnapshot.stationMap = parsed.stationMap;
+        analysis.outcome = core::analysis::analyzeBatch(request);
+    }
+    emit ticketAnalysisReady(analysis);
 }
 
 void QueryTicket::queryTrainStopStation(const QList<QString> &args, enum QUERYTYPE queryType)

@@ -385,6 +385,8 @@ private slots:
     void batchTicketFirstSkipsCandidateWhenTrainSelected();
     void batchCandidateFirstSkipsTicketWhenCandidateFound();
     void batchRunsCandidateWhenTicketFindsNothing();
+    void selectTicketRowsSeparatesBookableAndCandidate();
+    void selectTicketRowsSkipsRowsMissingSecretKey();
     void mayCandidateHonoursForceCandidateAndSeatLimit();
     void mayCandidateSkipsTrainsThatAreNotEligible();
 
@@ -1983,6 +1985,49 @@ void AnalysisTest::batchRunsCandidateWhenTicketFindsNothing()
     QCOMPARE(second.candidateAttempted, first.candidateAttempted);
     QCOMPARE(int(second.candidate.discoveredSeatTypes.size()),
              first.candidate.discoveredSeatTypes.size());
+}
+
+// M8：回包里的车次行只筛一次，界面直接消费筛好的结果。
+void AnalysisTest::selectTicketRowsSeparatesBookableAndCandidate()
+{
+    QStringList bookable = makeTrain(QStringLiteral("G1"));
+    QStringList noSecret = makeTrain(QStringLiteral("G2"));
+    noSecret[ESECRETSTR].clear();
+    QStringList candidateOnly = makeTrain(QStringLiteral("G3"));
+    candidateOnly[ECANWEBBUY] = QStringLiteral("N");
+
+    core::TicketQueryResult result;
+    result.trains = {bookable, noSecret, candidateOnly};
+
+    const core::analysis::TicketRows withCandidate =
+        core::analysis::selectTicketRows(result, true);
+    QCOMPARE(withCandidate.canBooking, 1);
+    QCOMPARE(int(withCandidate.available.size()), 1);
+    QCOMPARE(withCandidate.available[0][ESTATIONTRAINCODE], QStringLiteral("G1"));
+    // 候选包含所有可提交的行：能预订的 G1 与不可预订的 G3；G2 没有 secretStr。
+    QCOMPARE(int(withCandidate.candidate.size()), 2);
+    QVERIFY(!withCandidate.candidate[0][ESECRETSTR].isEmpty());
+    QVERIFY(!withCandidate.candidate[1][ESECRETSTR].isEmpty());
+
+    const core::analysis::TicketRows noCandidate =
+        core::analysis::selectTicketRows(result, false);
+    QVERIFY(noCandidate.candidate.isEmpty());
+    QCOMPARE(noCandidate.canBooking, 1);
+}
+
+void AnalysisTest::selectTicketRowsSkipsRowsMissingSecretKey()
+{
+    // 正常回包已经被 parse() 按 ETRAININFOMAX 过滤；这里只验证筛选函数自身
+    // 遇到残行不会越界，也不会把没有 secretStr 的行当成可提交车次。
+    QStringList shortRow;
+    shortRow << QStringLiteral("secret-short");  // 只有 secretStr，没有 ECANWEBBUY 列
+    core::TicketQueryResult result;
+    result.trains = {QStringList{}, shortRow};
+    const core::analysis::TicketRows rows = core::analysis::selectTicketRows(result, true);
+    QCOMPARE(rows.canBooking, 0);
+    QVERIFY(rows.available.isEmpty());  // 字段不足，不能算可预订
+    QCOMPARE(int(rows.candidate.size()), 1);
+    QCOMPARE(rows.candidate[0][ESECRETSTR], QStringLiteral("secret-short"));
 }
 
 // ECANDIDATESEATLIMIT 命中的席别被跳过并产生一条事实。

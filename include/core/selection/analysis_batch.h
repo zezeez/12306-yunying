@@ -2,30 +2,38 @@
 #define CORE_SELECTION_ANALYSIS_BATCH_H
 
 #include <QList>
+#include <QMetaType>
 #include <QSet>
 #include <QString>
+#include <QStringList>
+#include <QVector>
 
 #include "core/domain/train_identify_key.h"
+#include "core/protocol/ticketqueryresult.h"
 #include "core/selection/analysis_result.h"
 #include "core/selection/selection_snapshot.h"
 
 namespace core {
 namespace analysis {
 
-// 一次查询结果要做的全部分析，作为一条命令投递到网络线程。
+// 一次查询所需的分析输入：界面在发起查询时冻结成纯值，随查询命令交给网络线程。
 //
-// 输入/输出都是值：调用方在界面线程把选择模型、配置和车次行读成快照后投递，
-// 算法在网络线程算完，再把 AnalysisOutcome 这个纯值结果送回界面。
-// 这样同一份算法在 GUI 与候选流程里走同一条执行路径，界面线程不再被
-// 上千行车次的筛选占用。
+// 车次行与站名表不在输入里——它们由 net 层在同一份回包里解析出来后补齐，
+// 这样「回包 + 分析」是一次完成的动作，不需要 GUI 再发一条通知。
+// candidateSnapshot.trains / ticketSnapshot.trains / stationMap 由 net 层填充。
 struct AnalysisRequest
 {
-    // 结果代次：界面用它丢弃迟到的一轮分析，避免旧结果覆盖新结果。
+    // 结果代次：界面发起查询时 +1，用来丢弃迟到的一轮结果。
     quint64 generation = 0;
+    // 这轮查询是否处于抢票模式：非抢票只渲染，不做分析也不触发下单。
+    bool grabMode = false;
     bool wantTicket = false;
     bool wantCandidate = false;
     // prioCandidate：先算候补，命中就不再算选车；其余情况相反。
     bool candidateFirst = false;
+    // 仅候补模式：知道了候补已完成这件事后，GUI 会请求停止抓票。
+    // 这里只携带事实位，真正的停止动作仍由界面发起。
+    bool onlyCandidate = false;
 
     // 候补分析参数（选车参数已经在 candidateSnapshot/ticketSnapshot 里）
     QString date;
@@ -36,7 +44,7 @@ struct AnalysisRequest
     SelectionSnapshot ticketSnapshot;
 };
 
-// 分析结果：只含事实，投递回界面线程后由 app 层翻译成文案与动作。
+// 分析结果：只含事实，回到界面线程后由 app 层翻译成文案与动作。
 struct AnalysisOutcome
 {
     quint64 generation = 0;
@@ -47,10 +55,35 @@ struct AnalysisOutcome
     CandidateResult candidate;
 };
 
+// 回包里的车次行按「可预订 / 候选」分好，界面不再重复筛一遍。
+struct TicketRows
+{
+    QVector<QStringList> available;  // ECANWEBBUY == "Y" 的行
+    QVector<QStringList> candidate;  // 所有可提交（secretStr 非空）的行
+    int canBooking = 0;
+};
+TicketRows selectTicketRows(const core::TicketQueryResult &result, bool wantCandidate);
+
+// net 层在同一次回包里产出的完整结果：原始回包 + 分析事实 + 渲染所需的行。
+// GUI 只消费这一份值对象，不再为了拿分析结果另行发通知。
+struct TicketQueryAnalysis
+{
+    quint64 generation = 0;
+    core::TicketQueryResult result;
+    QVector<QStringList> availableTrain;
+    AnalysisOutcome outcome;
+    bool grabMode = false;
+    bool onlyCandidate = false;
+
+    bool isEmpty() const { return result.isEmpty(); }
+};
+
 // 纯函数：按 request 里的先后与短路规则跑分析，不读全局、不回调、不写界面。
 AnalysisOutcome analyzeBatch(const AnalysisRequest &request);
 
 } // namespace analysis
 } // namespace core
+
+Q_DECLARE_METATYPE(core::analysis::TicketQueryAnalysis)
 
 #endif // CORE_SELECTION_ANALYSIS_BATCH_H

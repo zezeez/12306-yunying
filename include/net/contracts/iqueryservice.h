@@ -15,6 +15,7 @@
 #include "core/protocol/saletime.h"
 #include "core/protocol/stopstation.h"
 #include "core/protocol/ticketqueryresult.h"
+#include "core/selection/analysis_batch.h"
 
 // 查票域对界面的唯一接口：余票/车站票/经停站/乘车人/起售时间/临客时刻的入口，
 // 以及查询结果、乘车人快照等回调信号。
@@ -31,7 +32,9 @@ public:
     ~IQueryService() override = default;
 
     virtual void leftTicketInit() = 0;
-    virtual void queryTicket() = 0;
+    // input 是界面在发起查询时冻结的分析输入（选择、配置与代次）；
+    // 车次行由 net 在同一次回包里补齐，分析与回包一次完成。
+    virtual void queryTicket(const core::analysis::AnalysisRequest &input) = 0;
     virtual void queryTrainStopStation(const QList<QString> &args, enum QUERYTYPE queryType) = 0;
     virtual void getPassengerInfo() = 0;
     virtual void installStationDirectory(const StationDirectory &dir) = 0;
@@ -49,7 +52,8 @@ public:
                                         int passengerCount) = 0;
 
 signals:
-    void ticketQueryResultReceived(const core::TicketQueryResult &result);
+    // 回包解析后随即完成分析，一份值对象交给界面：原始结果、可预订行与分析事实。
+    void ticketAnalysisReady(const core::analysis::TicketQueryAnalysis &analysis);
     // 经停站表已就绪。
     void stopStationResultReceived(const core::StopStationTable &table);
     void passengersSnapshotReady(const QVector<PassengerInfo> &passengers);

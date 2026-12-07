@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
-"""守住「分析不在 GUI 线程跑」这条边界（M8）。
+"""守住「分析在回包线程完成，GUI 只消费结果」这条边界。
 
 抢票模式下每秒一轮查询，上千行车次的候选/选车分析若留在 GUI 线程，
 表格与进度条会卡顿。现在约定：
 
-  * app 层（界面线程）只把选择、配置与车次行冻结成 AnalysisRequest 值快照，
-    通过 NetworkExecutor::post() 把 analyzeBatch() 作为一条命令投递到网络线程；
-  * 结果以 AnalysisOutcome 值对象经 QueuedConnection 回到界面线程，
-    并按 generation 丢弃迟到的旧结果；
-  * net 层本来就在网络线程，也走同一个 analyzeBatch() 入口，算法只有一份先后/短路规则。
+  * 界面发起查询时把选择、配置与代次冻结成 AnalysisRequest 值快照，
+    随查询命令投递到网络线程；
+  * net 层在同一次回包解析里补齐车次行，直接调用唯一的 analyzeBatch() 入口，
+    并把「回包 + 可预订行 + 分析事实」作为 TicketQueryAnalysis 一条信号送回 GUI；
+  * GUI 不再为了拿分析结果另发通知，只按代次丢弃迟到结果并渲染/投递动作；
+  * 候选流程本来就在网络线程，也共用同一个 analyzeBatch() 入口。
 
-本门禁扫描 src/app 与 src/net 的关键实现，禁止 app 直接调用细粒度算法。
+本门禁扫描 src/app、src/net 与契约的关键实现，禁止分析调用回流到界面。
 注释与字符串先剥掉，避免说明文字触发误报。
 
 Run:  python scripts/check_analysis_thread.py [--root DIR]
@@ -25,9 +26,13 @@ import sys
 from pathlib import Path
 
 DIRECT_ANALYSIS_RE = re.compile(
-    r"\bcore\s*::\s*analysis\s*::\s*(?:analyze|analyzeCandidate|analyzeSingleTrain)\s*\(")
+    r"\bcore\s*::\s*analysis\s*::\s*"
+    r"(?:analyze|analyzeCandidate|analyzeSingleTrain|analyzeBatch)\s*\(")
 
 PRESENTER = "src/app/presentation/querypresenter.cpp"
+MAINWINDOW = "src/app/shell/mainwindow.cpp"
+QUERY_TICKET = "src/net/query/queryticket.cpp"
+QUERY_CONTRACT = "include/net/contracts/iqueryservice.h"
 NET_CANDIDATE = "src/net/orderflow/candidateflowcontroller_replies.cpp"
 BATCH_IMPL = "src/core/selection/analysis_batch.cpp"
 
@@ -98,10 +103,10 @@ def selftest() -> bool:
     bad = [
         "const auto r = core::analysis::analyze(snapshot);",
         "core::analysis::analyzeCandidate(snapshot, date, seatTypes, trains);",
+        "const auto r = core::analysis::analyzeBatch(request);",
     ]
     good = [
-        "const auto r = core::analysis::analyzeBatch(request);",
-        "// core::analysis::analyze(snapshot) 只应在 net 线程的命令里出现",
+        "// core::analysis::analyze(snapshot) 只应在 net 回包时出现",
     ]
     for snippet in bad:
         if not DIRECT_ANALYSIS_RE.search(strip_code(snippet)):
@@ -115,7 +120,7 @@ def selftest() -> bool:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="检查分析命令是否离开 GUI 线程")
+    ap = argparse.ArgumentParser(description="检查分析是否在回包线程完成")
     ap.add_argument("--root", default=".")
     args = ap.parse_args()
     root = Path(args.root).resolve()
@@ -132,22 +137,55 @@ def main() -> int:
         for m in DIRECT_ANALYSIS_RE.finditer(code):
             lineno = code[:m.start()].count("\n") + 1
             violations.append(f"{path.relative_to(root).as_posix()}:{lineno} "
-                              "GUI-side code must post analyzeBatch() to the net thread")
+                              "GUI-side code must not call analysis; net replies analyze it")
 
     presenter = root / PRESENTER
     if not presenter.is_file():
         violations.append(f"{PRESENTER} is missing")
     else:
         code = strip_code(presenter.read_text(encoding="utf-8", errors="replace"))
-        on_data = function_body(code, "void QueryPresenter::onTicketData",
-                                "void QueryPresenter::onAnalysisOutcome")
-        if "m_executor->post" not in on_data or "analyzeBatch" not in on_data:
-            violations.append("onTicketData must post analyzeBatch() via NetworkExecutor")
-        on_outcome = function_body(code, "void QueryPresenter::onAnalysisOutcome", "")
-        if "m_analysisGeneration" not in on_outcome:
-            violations.append("onAnalysisOutcome must drop stale results by generation")
-        if "Qt::QueuedConnection" not in code:
-            violations.append("analysis outcome must come back with QueuedConnection")
+        if "onTicketAnalysisReady" not in code:
+            violations.append("presenter must consume onTicketAnalysisReady()")
+        if "m_analysisGeneration" not in code:
+            violations.append("presenter must drop stale results by generation")
+        if "m_executor->post" not in code:
+            violations.append("presenter must still post ticket/seat actions to the net thread")
+
+    mainwindow = root / MAINWINDOW
+    if not mainwindow.is_file():
+        violations.append(f"{MAINWINDOW} is missing")
+    else:
+        code = strip_code(mainwindow.read_text(encoding="utf-8", errors="replace"))
+        on_query = function_body(code, "void MainWindow::queryTicket()", "bool MainWindow::isTicketFlowBusy")
+        if "core::analysis::AnalysisRequest" not in on_query:
+            violations.append("MainWindow must freeze AnalysisRequest when starting a query")
+        if "setAnalysisGeneration" not in on_query:
+            violations.append("MainWindow must register the query generation with the presenter")
+        if "ticketAnalysisReady" not in code or "Qt::QueuedConnection" not in code:
+            violations.append("ticketAnalysisReady must be queued to the GUI thread")
+
+    query = root / QUERY_TICKET
+    if not query.is_file():
+        violations.append(f"{QUERY_TICKET} is missing")
+    else:
+        code = strip_code(query.read_text(encoding="utf-8", errors="replace"))
+        reply = function_body(code, "void QueryTicket::queryTicketReply", "void QueryTicket::queryTrainStopStation")
+        if "analyzeBatch" not in reply:
+            violations.append("queryTicketReply must analyze the reply before emitting")
+        if "emit ticketAnalysisReady" not in reply:
+            violations.append("queryTicketReply must publish TicketQueryAnalysis")
+        if "ticketQueryResultReceived" in code:
+            violations.append("raw result signal must be replaced by the analyzed result")
+
+    contract = root / QUERY_CONTRACT
+    if not contract.is_file():
+        violations.append(f"{QUERY_CONTRACT} is missing")
+    else:
+        code = contract.read_text(encoding="utf-8", errors="replace")
+        if "queryTicket(const core::analysis::AnalysisRequest &input)" not in code:
+            violations.append("IQueryService::queryTicket must take the frozen AnalysisRequest")
+        if "ticketAnalysisReady(const core::analysis::TicketQueryAnalysis &analysis)" not in code:
+            violations.append("IQueryService must publish TicketQueryAnalysis")
 
     candidate = root / NET_CANDIDATE
     if not candidate.is_file():
@@ -169,7 +207,7 @@ def main() -> int:
             print(f"  {item}")
         return 1
 
-    print("OK: analysis runs as a net-thread command and results return as values")
+    print("OK: reply is analyzed on the net thread; GUI only consumes the value result")
     return 0
 
 

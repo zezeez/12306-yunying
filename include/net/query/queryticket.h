@@ -8,6 +8,7 @@
 #include "core/config/appconfig.h"
 #include "core/domain/passenger.h"
 #include "core/protocol/ticketqueryresult.h"
+#include "core/selection/analysis_batch.h"
 #include "net/contracts/iqueryservice.h"
 #include "net/common/protocolclient.h"
 
@@ -26,7 +27,7 @@ class QueryTicket : public IQueryService, public net::ProtocolClient
 
 public:
     void leftTicketInit() override;
-    void queryTicket() override;
+    void queryTicket(const core::analysis::AnalysisRequest &input) override;
     void queryTrainStopStation(const QList<QString> &args, enum QUERYTYPE queryType) override;
     // 乘车人列表：登录后、下单前各拉一次。
     void getPassengerInfo() override;
@@ -97,6 +98,8 @@ private:
     // 余票轮询的单飞标记：上一次查询没回来之前不再发新请求。
     // 抓票定时器的间隔可能短于一次慢请求，旧结果乱序回来会覆盖新结果。
     bool m_ticketQueryInFlight = false;
+    // 本轮查询的分析输入：界面发起时冻结，回包解析后在同一线程补齐车次行并分析。
+    core::analysis::AnalysisRequest m_pendingAnalysis;
 };
 
 #endif // NET_QUERY_QUERYTICKET_H

@@ -1862,12 +1862,14 @@ Qt 6.9.3 + MinGW 13.1 全量构建零警告，9 套件 244 用例与 9 项静态
   （`net/common/presentationmessages.h`），由组合根 `app/main.cpp` 接到 app 的实现上。
   中间站通知从"net 层自己拼 HTML"改成"net 层给结构化载荷 `net::MidStationNotice`，
   app 层拼正文"。
-- **分析离开 GUI 线程（M8）**：`QueryPresenter::onTicketData()` 在界面线程只把选择模型、
-  配置与车次行冻结成 `core::analysis::AnalysisRequest` 值快照，通过 `NetworkExecutor::post()`
-  把 `analyzeBatch()` 作为一条网络线程命令投递；结果 `AnalysisOutcome` 经
-  `QueuedConnection` 回到界面线程，按 generation 丢弃迟到的旧分析。候选流程也改走
-  同一个 `analyzeBatch()` 入口，先后与短路规则只有一份实现。
-  `scripts/check_analysis_thread.py` 守着这条边界。
+- **分析在回包线程完成（M8）**：界面发起查询时把选择模型、配置与代次冻结成
+  `core::analysis::AnalysisRequest` 值快照，随查询命令投递到网络线程；
+  `QueryTicket::queryTicketReply()` 在同一次回包解析里筛出可预订/候选行、补齐快照，
+  直接调用唯一的 `analyzeBatch()`，然后把 `TicketQueryAnalysis`（回包 + 已筛行 + 分析事实）
+  经 `QueuedConnection` 一条信号送回界面。GUI 只消费这个值对象：渲染、文案、提交草稿与
+  经停补查，不再为了拿分析结果另发通知；按 generation 丢弃迟到的回包。候选流程也共用
+  `analyzeBatch()`，先后与短路规则只有一份实现。`scripts/check_analysis_thread.py`
+  守着「不回 GUI 通知、界面不调用分析」这条边界。
 - **快照去副作用（M7）**：`SelectionContext` 的 `isTrainFrozen` / `addCandidateSeatType`
   两个 `std::function` 删除，冻结车次改为 `QSet<TrainIdentifyKey>` 值集合（app 从
   `m_frozenTrains` 拷出，net 从 `FrozenTrain::snapshot()` 拷出）；`analyzeCandidate()`

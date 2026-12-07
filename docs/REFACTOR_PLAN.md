@@ -55,9 +55,9 @@
       回调，冻结车次以 `QSet<TrainIdentifyKey>` 传入；发现的席别只经
       `CandidateResult::discoveredSeatTypes` 返回，调用方在分析结束后统一提交（M7）
 
-- [x] 4.9 分析离开 GUI 线程：`core::analysis::AnalysisRequest` / `AnalysisOutcome` 值对象与
-      `analyzeBatch()` 统一入口；`QueryPresenter` 只冻结输入并投递网络线程命令，结果按
-      代次回到界面；候选流程共用同一入口（M8）
+- [x] 4.9 分析在回包线程完成：`core::analysis::AnalysisRequest` 值快照随查询命令投递，
+      `TicketQueryAnalysis` / `AnalysisOutcome` 值对象随回包一次送回 GUI；`analyzeBatch()`
+      是唯一入口（含候选流程），界面只消费结果并按代次丢弃迟到回包（M8）
 
 ## 批次 5 领域类型（core 问题 9、13、17、19、20）
 
@@ -190,7 +190,7 @@
 | 1 协议字段安全 | 已完成 | f0fa68e | `TrainRowFields` 强类型 + `requiredFields` + 候补行 37/38 越界修复 |
 | 2 配置单一入口 | 完成（2.1 部分） | f0fa68e / 8050ad2 / cb7180a / 待提交 | 绑定表（74 键）驱动装载与保存，schema↔绑定由测试强制；登录键进模型；秘密字段加密下沉到 `ConfigStore`；写入改为「同步模型 + 300ms 去抖提交」，退出 `commitNow()`，默认值不落盘。**第四十五批**：新增 `core::ConfigService` 门面（组合根注入、视图内零 `ConfigStore`），SMTP 映射/密码原样/时间区间跨日/查询日期夹持四条规则下沉 core 并补 12 个单测。**仍未做**：`ConfigData` 字段收敛为 private + `changed` 信号，`data()` 仍是公有可变引用（仅加断言） |
 | 3 订单流程 | 部分 | 7ca4165 / b27285e | `DispatchResult` 拆 Terminated/NoTerminalEdge、流程 epoch、余票单飞、`FlowContext.config` 快照冻结；动作表带 event、删除 `isOrderFlow` 硬编码已做；**未做** SubmitTicket 合并（详见第二十八批） |
-| 4 Analysis 收敛 | 部分 | 8050ad2 / ecfcfee / 078f1da / 待提交 | 席别唯一事实表 `SeatTypeCatalog`、余票矩阵只读、入口隐式初始化、`TrainTypeFilter`；**已做** `grabMode/flowBusy` 退出 core（第三十七批：改 `TrainRowRequest` 的两个显式开关，表格列布局移到 app）；**第三十八批**：`class Analysis` 与全局自由函数删除，改 `core::analysis` 自由函数 + 不可变 `SelectionSnapshot` 输入 + 显式 `AnalysisResult` 输出；四条车次规则、五条席别规则各自合并；`goto again` 消除；core 中文措辞与 `SelectionContext::log` 删除，措辞下沉 app 并经组合根注入 net；**M7**：`SelectionContext` 两个回调删除，冻结车次以 `QSet<TrainIdentifyKey>` 值集合传入，发现的席别只经 `CandidateResult::discoveredSeatTypes` 返回并由调用方统一提交，门禁 `check_analysis_purity.py` 守边界；**M8**：分析改为网络线程命令，`AnalysisRequest`/`AnalysisOutcome` 值对象跨线程传递，结果按代次丢弃迟到回包，候选流程共用 `analyzeBatch()`，门禁 `check_analysis_thread.py` 守边界；**未做** `SelectionContext` 唯一注入、LogBus 统一、Analysis 三段拆分 |
+| 4 Analysis 收敛 | 部分 | 8050ad2 / ecfcfee / 078f1da / 待提交 | 席别唯一事实表 `SeatTypeCatalog`、余票矩阵只读、入口隐式初始化、`TrainTypeFilter`；**已做** `grabMode/flowBusy` 退出 core（第三十七批：改 `TrainRowRequest` 的两个显式开关，表格列布局移到 app）；**第三十八批**：`class Analysis` 与全局自由函数删除，改 `core::analysis` 自由函数 + 不可变 `SelectionSnapshot` 输入 + 显式 `AnalysisResult` 输出；四条车次规则、五条席别规则各自合并；`goto again` 消除；core 中文措辞与 `SelectionContext::log` 删除，措辞下沉 app 并经组合根注入 net；**M7**：`SelectionContext` 两个回调删除，冻结车次以 `QSet<TrainIdentifyKey>` 值集合传入，发现的席别只经 `CandidateResult::discoveredSeatTypes` 返回并由调用方统一提交，门禁 `check_analysis_purity.py` 守边界；**M8**：分析在回包线程随回包一次完成，`AnalysisRequest` 随查询冻结投递、`TicketQueryAnalysis` 一条值对象回到 GUI，界面不再另发通知，结果按代次丢弃迟到回包，候选流程共用 `analyzeBatch()`，门禁 `check_analysis_thread.py` 守边界；**未做** `SelectionContext` 唯一注入、LogBus 统一、Analysis 三段拆分 |
 | 5 领域类型 | 部分 | 8050ad2 | `RequestParams` 去掉 `finish()` 中间态 + `Encoded` 强类型；**已做** `data_types.h` 按领域拆成 7 个头、表格列与位标志移出 core、协议枚举宏改领域枚举（第三十七批）；**未做** bool 策略改 enum、`StationDirectory` 方向强类型、`SessionData` 拆分 |
 | 6 网络层 | 部分 | 7329cc5 / 7ca4165 / b27285e / 6733bc0 / 待提交 | 重定向按原 method/body 重放、单 CookieJar、`shutdown()` 顺序、`m_flowEpoch`、Cookie 去抖 + `QSaveFile`、QR 退避、`nethelper.h` 前置声明 + `unique_ptr`、HAS_CDN 全删；netlib 自包含（自带 sm4/base64）、响应分类与重定向解析抽成 `core::ReplyKind` 纯函数并单测、`tests/net` 套件 44 用例；**已删 NetHelper**：拆出 `net::NetworkExecutor`（线程调度）、`net::NetworkStack`（组合根）、`net::ProtocolClient/EventClient`（域基类）、`net::QueryProtocolState`、`net::TempFileRegistry`，13 个域文件约 320 处 `owner.` 全部改为构造注入，UI 25 个文件改为窄依赖；**已完成** `NetEvents` 拆分：指标独立为 `NetMetrics`，单域事实事件回到各 `I*Service`，app 侧 `AppController` 翻译成幂等动作，通知投递抽成 `NotificationService`；**第四十一批**：契约上的 11 个 `*Requested` UI 命令改成事实信号、8 个 `QVariantMap` 载荷改成 core 值类型，门禁 `check_net_contract.py` 守着；**未做** 完整 `HttpResult`（仍 int 0/-1）、`IHttpTransport` 注入 |
 | 7 安全 | 部分 | b27285e / 178862a 后 | 更新链 HTTPS/sha256/暂存目录/`QCoreApplication::exit`、SMTP 强制 TLS、日志不再输出邮件会话原文、脱敏门禁重写 + 自测、Cookie 0600；新增 `app::SecretStore`（DPAPI 包裹 SM4，兼容旧格式）、取消"记住"即删密文；**Low 批**：凭据在写入口就按"记住"开关决定是否落盘（不再等 300ms 后删）、`lib/smtp` 自己拒绝地址里的 CR/LF（新增 `tests/app/smtp`）；**未做** 更新包签名、非 Windows 的 Keychain/libsecret |
@@ -208,7 +208,7 @@
 （`scripts/run_gates.py`）与发布流水线跑的是同一份。当前 **26 项**，
 以 `scripts/gates.txt` 为唯一事实源；第四十五批新增 `check_config_service.py`，
 固定「视图不构造 ConfigStore、SMTP 映射/密码裁剪/时间区间回绕不回流到视图」；
-第四十六批新增 `check_analysis_purity.py`，固定「分析快照无回调、发现的席别只有一条回写路径」；第四十七批新增 `check_analysis_thread.py`，固定「分析在网络线程执行、结果按代次回到 GUI」。
+第四十六批新增 `check_analysis_purity.py`，固定「分析快照无回调、发现的席别只有一条回写路径」；第四十七批新增 `check_analysis_thread.py`，固定「分析在回包线程完成、GUI 只消费值结果且按代次丢弃迟到回包」。
 
 逐项的实测输出以 `docs/PROJECT_STATUS.md` 与 `scripts/run_gates.py` 的运行结果为准
 （那份清单由 `python scripts/project_status.py --write` 生成，不再在本文里抄一份数字）。
