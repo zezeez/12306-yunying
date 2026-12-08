@@ -2300,3 +2300,35 @@ Flow 渲染边界（审查第 13 条）：
 
 **全量构建零告警，21 套件 435 用例与 17 项静态门禁全通过**
 （Qt 6.12.1 + MSVC2022，Release）。
+
+### 第四十五批：抢票清单纳入候补与支付状态
+
+- 右侧「抢票清单」按「必填条件 / 可选步骤」分组：乘车人、车次、席别必填；
+  选座/铺、候补购票、主动支付可选。候补与支付原先只在设置页里藏开关，
+  用户看不出它们也是抢票流程的一步；现在清单里有状态行与「编辑」入口。
+- 开关仍在 `CandidateSettingsPage` / `PaySettingsPage`：切换即写 `ConfigService`
+  的 `kCandidateSettingCandidateTicket` / `kPaySettingActivePay`，并发
+  `optionalSettingChanged()`，经 `SettingDialog` 转发给 `MainWindow`，由
+  `SelectionPanel::refreshOptionalState()` 重读配置刷新只读状态文字。
+  清单只展示「启用 · 优先候补」等摘要，绝不回写配置。
+- 「只候补不购票 / 优先候补 / 强制候补」三个细项决定摘要里的模式文字，
+  写完配置也发 `optionalSettingChanged()`；漏发会出现设置页已切到
+  「强制候补」而清单仍显示旧模式的问题。
+- 清单的「编辑」只发 `settingsPageRequested` 意图，`MainWindow` 转给
+  `SettingDialog::showSettingsPage()` 落到对应页签。候补结束时仍由
+  `closeCandidate()` 清掉设置页勾选框，走同一条通知链刷新清单。
+- 分组标题已表达必填/可选，行名与摘要不再重复标「必填」；必填校验仍由
+  `SelectionPanel::focusField()` 的红色标记承担，不依赖文案。
+- `QTableView::item:hover` 的浅色背景会盖掉选中底色，而 `IconDelegate` 自绘列
+  在选中时用 `HighlightedText`（白色）画字，叠加后白字白底看不见；新增
+  `QTableView::item:selected:hover` 显式保持选中底色与白字。
+- `QComboBox` 原来沿用 Qt 示例的灰色渐变样式，与界面其他控件的浅蓝描边白底
+  不一致；改为同色系白底 / `#C7DCF0` 边框 / 6px 圆角 / 蓝色文字，弹出项同色系。
+- 自动刷新间隔框保留标准 `::drop-down` 箭头（14px），靠紧凑 padding 与去空格
+  文案把宽度由 78px 收到 62–66px；实测文字区 39–43px，完整容纳 36px 文本，
+  箭头位于右侧且不被裁切。曾尝试用 `background-image` 画箭头并隐藏
+  `::drop-down`，Qt 却把背景箭头画在左侧、右侧箭头被裁掉，已回退该方案。
+- 设置对话框左侧分类不用 `QTabWidget::West`：Qt 会把页签文字旋转 90° 竖排，
+  QSS 改不了方向；现改为 `QListWidget#settingsCategories` + 隐藏 tabBar 的
+  `QTabWidget`，文字天然横排。两边只同步当前项，`showSettingsPage()` 仍按
+  页签文字定位对应分区，不复制页面内容。

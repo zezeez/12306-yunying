@@ -11,9 +11,12 @@
 #include <QDialogButtonBox>
 #include <QCloseEvent>
 #include <QFrame>
+#include <QHBoxLayout>
 #include <QLabel>
+#include <QListWidget>
 #include <QScrollArea>
 #include <QSettings>
+#include <QSignalBlocker>
 #include <QTabWidget>
 #include <QVBoxLayout>
 
@@ -36,8 +39,9 @@ void SettingDialog::setUp()
 
     m_tabWidget = new QTabWidget;
     m_tabWidget->setObjectName(QStringLiteral("settingsTabs"));
-    // 左侧竖向分类 + 右侧内容：比六个横向页签更像“设置中心”。
-    m_tabWidget->setTabPosition(QTabWidget::West);
+    // 左侧分类 + 右侧内容的布局由外部列表实现：QTabWidget::West 会把文字
+    // 旋转 90° 竖排，列表则天然横排；这里只保留页签承载与切换逻辑。
+    m_tabWidget->tabBar()->hide();
     m_tabWidget->setDocumentMode(true);
 
     // 六个分区共用 m_settings 这一个配置入口与 m_config 这同一份模型。
@@ -52,6 +56,12 @@ void SettingDialog::setUp()
     // 由对话框转发给主窗口去做。
     connect(m_generalPage, &app::GeneralSettingsPage::timeSyncRequested,
             this, &SettingDialog::timeSyncRequested);
+
+    // 候补/支付的开关留在各自分区，清单只读展示状态；这里把变更转发出去。
+    connect(m_candidatePage, &app::CandidateSettingsPage::optionalSettingChanged,
+            this, &SettingDialog::optionalSettingChanged);
+    connect(m_payPage, &app::PaySettingsPage::optionalSettingChanged,
+            this, &SettingDialog::optionalSettingChanged);
 
     m_generalPage->build(m_tabWidget);
     m_grabPage->build(m_tabWidget);
@@ -73,11 +83,37 @@ void SettingDialog::setUp()
         m_tabWidget->insertTab(index, scroll, title);
     }
 
+    // 左侧分类项与 QTabWidget 的页签一一对应；只同步当前项，不复制页面内容。
+    m_categoryList = new QListWidget;
+    m_categoryList->setObjectName(QStringLiteral("settingsCategories"));
+    m_categoryList->setFixedWidth(124);
+    m_categoryList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    for (int index = 0; index < m_tabWidget->count(); ++index) {
+        m_categoryList->addItem(m_tabWidget->tabText(index));
+    }
+    connect(m_categoryList, &QListWidget::currentRowChanged, this, [this](int row) {
+        if (m_tabWidget != nullptr && row >= 0 && row < m_tabWidget->count()
+            && m_tabWidget->currentIndex() != row) {
+            m_tabWidget->setCurrentIndex(row);
+        }
+    });
+    connect(m_tabWidget, &QTabWidget::currentChanged, this, [this](int index) {
+        if (m_categoryList == nullptr) {
+            return;
+        }
+        const QSignalBlocker blocker(m_categoryList);
+        m_categoryList->setCurrentRow(index);
+    });
+
+    QHBoxLayout *contentLayout = new QHBoxLayout;
+    contentLayout->addWidget(m_categoryList, 0);
+    contentLayout->addWidget(m_tabWidget, 1);
+
     QVBoxLayout *vLayout = new QVBoxLayout(this);
     QLabel *hint = new QLabel(tr("设置会即时保存；修改后关闭本窗口即可。"), this);
     hint->setObjectName(QStringLiteral("settingsHint"));
     vLayout->addWidget(hint);
-    vLayout->addWidget(m_tabWidget, 1);
+    vLayout->addLayout(contentLayout, 1);
 
     QDialogButtonBox *buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
     connect(buttons, &QDialogButtonBox::rejected, this, &SettingDialog::close);
@@ -97,6 +133,11 @@ void SettingDialog::setUp()
     const int lastIndex = settings.value(QStringLiteral("tabIndex"), 0).toInt();
     if (lastIndex >= 0 && lastIndex < m_tabWidget->count()) {
         m_tabWidget->setCurrentIndex(lastIndex);
+    }
+    // 列表建好时页签可能早已选中，补一次同步；挡住信号避免反向再写页签。
+    {
+        const QSignalBlocker blocker(m_categoryList);
+        m_categoryList->setCurrentRow(m_tabWidget->currentIndex());
     }
     settings.endGroup();
 }
@@ -122,6 +163,27 @@ void SettingDialog::wireServiceEvents()
     if (m_wxNotifyPage != nullptr) {
         m_wxNotifyPage->wireServiceEvents();
     }
+}
+
+void SettingDialog::showSettingsPage(const QString &pageKey)
+{
+    if (m_tabWidget == nullptr) {
+        return;
+    }
+    const QString needle = pageKey == QLatin1String("candidate") ? tr("候补")
+                         : pageKey == QLatin1String("pay") ? tr("支付")
+                         : QString();
+    if (!needle.isEmpty()) {
+        for (int i = 0; i < m_tabWidget->count(); ++i) {
+            if (m_tabWidget->tabText(i).contains(needle)) {
+                m_tabWidget->setCurrentIndex(i);
+                break;
+            }
+        }
+    }
+    show();
+    raise();
+    activateWindow();
 }
 
 void SettingDialog::closeCandidate()

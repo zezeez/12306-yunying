@@ -47,6 +47,14 @@ QLabel#checklistName {
   color: #5B6B7C;
 }
 
+QLabel#checklistSection {
+  color: #5B6B7C;
+  font-size: 12px;
+  font-weight: 600;
+  padding-top: 4px;
+}
+
+
 QLabel#resultSummary {
   color: #5B6B7C;
 }
@@ -257,6 +265,13 @@ QTableView::item:hover {
   background: #F2F8FE;
 }
 
+/* 选中行的 hover 必须保持选中底色：自绘列在选中时用 HighlightedText（白色）
+   画字，若这里被浅色 hover 背景盖掉，就会变成白字白底看不见。 */
+QTableView::item:selected:hover {
+  background: #2F80C8;
+  color: #FFFFFF;
+}
+
 QTableView QTableCornerButton::section {
   background: #E0EEEE;
   border: 2px outset #E0EEEE;
@@ -321,6 +336,31 @@ QListView::item:selected:active {
 }
 
 QListView::item:hover:!selected {
+  background: #F2F8FE;
+}
+
+/* 设置对话框左侧分类：文字横排，沿用主界面的蓝色选中态。 */
+QListWidget#settingsCategories {
+  border: 1px solid #DCE6EF;
+  border-radius: 6px;
+  padding: 4px;
+  background: #FFFFFF;
+}
+
+QListWidget#settingsCategories::item {
+  padding: 8px 10px;
+  border: none;
+  border-radius: 4px;
+  color: #274B6D;
+}
+
+QListWidget#settingsCategories::item:selected {
+  background: #2F80C8;
+  color: #FFFFFF;
+  font-weight: 600;
+}
+
+QListWidget#settingsCategories::item:hover:!selected {
   background: #F2F8FE;
 }
 
@@ -486,52 +526,52 @@ QTextEdit {
     border-radius: 6px;
 }
 
+/* 下拉单选：与 QLineEdit / chip 共用浅描边 + 蓝色文字的设计语言。
+   原来那套灰色渐变是 Qt 示例样式，放在本界面里像另一个应用的控件。 */
 QComboBox {
-    border: 1px solid gray;
-    border-radius: 3px;
-    padding: 1px 18px 1px 3px;
+    border: 1px solid #C7DCF0;
+    border-radius: 6px;
+    padding: 3px 22px 3px 8px;
+    min-height: 24px;
+    background: #FFFFFF;
+    color: #16568C;
+    selection-background-color: #BBD8F2;
+    selection-color: #10263A;
 }
 
-QComboBox:editable {
-    background: white;
+QComboBox:hover {
+    background: #F4F9FF;
+    border-color: #66A9DE;
 }
 
-QComboBox:!editable, QComboBox::drop-down:editable {
-     background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1,
-                                 stop: 0 #E1E1E1, stop: 0.4 #DDDDDD,
-                                 stop: 0.5 #D8D8D8, stop: 1.0 #D3D3D3);
-}
-
-/* QComboBox gets the "on" state when the popup is open */
-QComboBox:!editable:on, QComboBox::drop-down:editable:on {
-    background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1,
-                                stop: 0 #D3D3D3, stop: 0.4 #D8D8D8,
-                                stop: 0.5 #DDDDDD, stop: 1.0 #E1E1E1);
-}
-
-QComboBox:on { /* shift the text when the popup opens */
-    padding-top: 3px;
-    padding-left: 4px;
+QComboBox:focus,
+QComboBox:on {
+    border-color: #66A9DE;
 }
 
 QComboBox::drop-down {
     subcontrol-origin: padding;
     subcontrol-position: top right;
-    width: 15px;
-
-    border-width: 1px;
-    border-color: darkgray;
-    border-style: solid; /* just a single line */
-    border-radius: 3px; /* same radius as the QComboBox */
+    width: 12px;
+    border: none;
+    background: transparent;
 }
 
 QComboBox::down-arrow {
     image: url(":/icon/images/arrow_drop_down.png");
+    width: 10px;
+    height: 10px;
 }
 
-QComboBox::down-arrow:on { /* shift the arrow when popup is open */
-    top: 1px;
-    left: 1px;
+/* 弹出项也跟着主色走，不要露出系统默认的蓝底白字。 */
+QComboBox QAbstractItemView {
+    border: 1px solid #C7DCF0;
+    border-radius: 6px;
+    padding: 2px;
+    background: #FFFFFF;
+    color: #16568C;
+    selection-background-color: #D7EAFB;
+    selection-color: #123B6D;
 }
 
 QSpinBox {
@@ -868,9 +908,19 @@ QLabel#checklistValue[error="true"] {
     padding: 2px 4px;
 }
 
+/* 自动刷新间隔：箭头必须走标准 ::drop-down 子控件——用 background-image 画
+   会在 Qt 里定位错乱（左侧多画一个、右侧被裁掉）。靠紧凑 padding 和去空格
+   文案把宽度压到 62–66px，最窄也能完整显示「60秒」。 */
 QComboBox#refreshInterval {
-    min-width: 78px;
-    padding: 4px 8px;
+    min-width: 62px;
+    max-width: 66px;
+    padding: 2px 4px 2px 3px;
+}
+
+QComboBox#refreshInterval::drop-down {
+    width: 14px;
+    border: none;
+    background: transparent;
 }
 
 QLabel#toast {

@@ -194,8 +194,9 @@ QueryPanel::QueryPanel(const ConfigData *config, StationDirectory *directory, co
     m_refreshIntervalCb->setObjectName(QStringLiteral("refreshInterval"));
     m_refreshIntervalCb->setToolTip(tr("自动刷新间隔"));
     m_refreshIntervalCb->setAccessibleName(tr("自动刷新间隔"));
+    // 文案去掉「数字」与「秒」之间的空格：最窄的下拉框也要完整显示「60秒」。
     for (int seconds : {5, 10, 15, 30, 60}) {
-        m_refreshIntervalCb->addItem(tr("%1 秒").arg(seconds), seconds);
+        m_refreshIntervalCb->addItem(tr("%1秒").arg(seconds), seconds);
     }
     m_refreshIntervalCb->setCurrentIndex(2); // 15 秒
     m_row->addWidget(m_refreshIntervalCb);

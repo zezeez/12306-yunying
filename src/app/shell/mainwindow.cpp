@@ -540,6 +540,15 @@ void MainWindow::connectServiceEvents()
             m_update, &app::UpdateFlow::showUpdateInfo, Qt::QueuedConnection);
     connect(m_appController, &app::AppController::closeCandidateViewRequested,
             settingDialog, &SettingDialog::closeCandidate, Qt::QueuedConnection);
+
+    // 清单里的「编辑」只提意图：由主窗口把设置对话框带到对应页签。
+    connect(m_selection, &SelectionPanel::settingsPageRequested,
+            settingDialog, &SettingDialog::showSettingsPage);
+
+    // 开关仍在设置页；它变了就刷新清单里的只读状态。
+    connect(settingDialog, &SettingDialog::optionalSettingChanged, this, [this]() {
+        m_selection->refreshOptionalState();
+    });
 }
 
 void MainWindow::updateLatencyChart(int d)

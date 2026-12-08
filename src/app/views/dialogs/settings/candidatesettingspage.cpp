@@ -31,12 +31,23 @@ void CandidateSettingsPage::build(QTabWidget *tab)
     QGroupBox *groupBox = new QGroupBox;
     QVBoxLayout *vlayout = new QVBoxLayout;
     QHBoxLayout *hlayout = new QHBoxLayout;
-    candidateCB = new QCheckBox(tr("候补购票"));
 
+    candidateCB = new QCheckBox(tr("候补购票"));
+    connect(candidateCB, &QCheckBox::toggled, this, [this] (bool checked) {
+        m_settings.setValue(core::kCandidateSettingCandidateTicket, checked);
+        if (m_refreshEnabled) {
+            m_refreshEnabled();
+        }
+        emit optionalSettingChanged();
+    });
+
+    // 这三个细项会改变清单里「启用 · 只候补/优先候补/强制候补」的摘要，
+    // 写完配置必须通知清单重读，否则设置页变了、清单仍显示旧模式。
     QCheckBox *onlyCandidateCB = new QCheckBox(tr("只候补不购票"));
-    connect(onlyCandidateCB, &QCheckBox::toggled, this, [=] (bool checked) {
+    connect(onlyCandidateCB, &QCheckBox::toggled, this, [this] (bool checked) {
         core::ConfigService &setting = m_settings;
         setting.setValue(core::kCandidateSettingOnlyCandidate, checked);
+        emit optionalSettingChanged();
     });
     bool checked = setting.value(core::kCandidateSettingOnlyCandidate, false).value<bool>();
     onlyCandidateCB->setChecked(checked);
@@ -44,6 +55,7 @@ void CandidateSettingsPage::build(QTabWidget *tab)
     connect(prioCandidateCB, &QCheckBox::toggled, this, [this] (bool checked) {
         core::ConfigService &setting = m_settings;
         setting.setValue(core::kCandidateSettingPrioCandidate, checked);
+        emit optionalSettingChanged();
     });
     checked = setting.value(core::kCandidateSettingPrioCandidate, false).value<bool>();
     prioCandidateCB->setChecked(checked);
@@ -51,6 +63,7 @@ void CandidateSettingsPage::build(QTabWidget *tab)
     connect(forceCandidateCB, &QCheckBox::toggled, this, [this] (bool checked) {
         core::ConfigService &setting = m_settings;
         setting.setValue(core::kCandidateSettingForceCandidate, checked);
+        emit optionalSettingChanged();
     });
     checked = setting.value(core::kCandidateSettingForceCandidate, false).value<bool>();
     forceCandidateCB->setChecked(checked);
@@ -95,8 +108,8 @@ void CandidateSettingsPage::build(QTabWidget *tab)
     sbox1->setValue(hour);
 
     connect(acceptNewTrainCB, &QCheckBox::toggled, this, [=] (bool checked) {
-        sbox1->setEnabled(checked && candidateCB->isChecked());
-        sbox2->setEnabled(checked && candidateCB->isChecked());
+        sbox1->setEnabled(checked && candidateEnabled());
+        sbox2->setEnabled(checked && candidateEnabled());
         core::ConfigService &setting = m_settings;
         setting.setValue(core::kCandidateSettingAcceptNewTrain, checked);
     });
@@ -122,7 +135,7 @@ void CandidateSettingsPage::build(QTabWidget *tab)
 
     connect(extraCandidateDateCB, &QCheckBox::toggled, this, [=] (bool checked) {
         core::ConfigService &setting = m_settings;
-        extraCandidateDate->setEnabled(checked && candidateCB->isChecked());
+        extraCandidateDate->setEnabled(checked && candidateEnabled());
         setting.setValue(core::kCandidateSettingExtraDateEn, checked);
     });
     checked = setting.value(core::kCandidateSettingExtraDateEn, false).value<bool>();
@@ -147,49 +160,33 @@ void CandidateSettingsPage::build(QTabWidget *tab)
 
     connect(extraCandidateDateCB2, &QCheckBox::toggled, this, [=] (bool checked) {
         core::ConfigService &setting = m_settings;
-        extraCandidateDate2->setEnabled(checked && candidateCB->isChecked());
+        extraCandidateDate2->setEnabled(checked && candidateEnabled());
         setting.setValue(core::kCandidateSettingExtraDate2En, checked);
     });
     checked = setting.value(core::kCandidateSettingExtraDate2En, false).value<bool>();
     extraCandidateDateCB2->setChecked(checked);
 
     //extraCandidateDate2->setEnabled(false);
-    connect(candidateCB, &QCheckBox::toggled, this, [=] (bool checked) {
-        core::ConfigService &setting = m_settings;
-        onlyCandidateCB->setEnabled(checked);
-        prioCandidateCB->setEnabled(checked);
-        forceCandidateCB->setEnabled(checked);
-        noSeatCB->setEnabled(checked);
-        acceptNewTrainCB->setEnabled(checked);
-        sbox1->setEnabled(checked && acceptNewTrainCB->isChecked());
-        sbox2->setEnabled(checked && acceptNewTrainCB->isChecked());
-        extraCandidateDateCB->setEnabled(checked);
-        extraCandidateDateCB2->setEnabled(checked);
-        extraCandidateDate->setEnabled(checked && extraCandidateDateCB->isChecked());
-        extraCandidateDate2->setEnabled(checked && extraCandidateDateCB2->isChecked());
-        setting.setValue(core::kCandidateSettingCandidateTicket, checked);
-    });
+    // 本页的「候补购票」勾选框决定细项是否可编辑。
+    m_refreshEnabled = [=]() {
+        const bool enabled = candidateEnabled();
+        onlyCandidateCB->setEnabled(enabled);
+        prioCandidateCB->setEnabled(enabled);
+        forceCandidateCB->setEnabled(enabled);
+        noSeatCB->setEnabled(enabled);
+        acceptNewTrainCB->setEnabled(enabled);
+        sbox1->setEnabled(enabled && acceptNewTrainCB->isChecked());
+        sbox2->setEnabled(enabled && acceptNewTrainCB->isChecked());
+        extraCandidateDateCB->setEnabled(enabled);
+        extraCandidateDateCB2->setEnabled(enabled);
+        extraCandidateDate->setEnabled(enabled && extraCandidateDateCB->isChecked());
+        extraCandidateDate2->setEnabled(enabled && extraCandidateDateCB2->isChecked());
+    };
 
-    bool candidateChecked = setting.value(core::kCandidateSettingCandidateTicket, false).value<bool>();
-    candidateCB->setChecked(candidateChecked);
-    onlyCandidateCB->setEnabled(candidateChecked);
-    prioCandidateCB->setEnabled(candidateChecked);
-    forceCandidateCB->setEnabled(candidateChecked);
-    noSeatCB->setEnabled(candidateChecked);
-    acceptNewTrainCB->setEnabled(candidateChecked);
+    candidateCB->setChecked(setting.value(core::kCandidateSettingCandidateTicket, false).value<bool>());
     checked = setting.value(core::kCandidateSettingAcceptNewTrain, false).value<bool>();
     acceptNewTrainCB->setChecked(checked);
-
-    sbox1->setEnabled(candidateChecked && checked);
-    sbox2->setEnabled(candidateChecked && checked);
-
-    extraCandidateDateCB->setEnabled(candidateChecked);
-    extraCandidateDateCB2->setEnabled(candidateChecked);
-
-    checked = setting.value(core::kCandidateSettingExtraDateEn, false).value<bool>();
-    extraCandidateDate->setEnabled(candidateChecked && checked);
-    checked = setting.value(core::kCandidateSettingExtraDate2En, false).value<bool>();
-    extraCandidateDate2->setEnabled(candidateChecked && checked);
+    m_refreshEnabled();
 
     QVBoxLayout *vlayout2 = new QVBoxLayout;
     vlayout2->addWidget(extraCandidateDateCB);
@@ -261,10 +258,15 @@ void CandidateSettingsPage::build(QTabWidget *tab)
 
 void CandidateSettingsPage::closeCandidate()
 {
-    // 勾选框是这一页的，这里清掉；别处不反向持有它。
+    // 勾选框是本页控件：清掉它会走 toggled，统一写配置并通知清单刷新。
     if (candidateCB != nullptr) {
         candidateCB->setChecked(false);
     }
+}
+
+bool CandidateSettingsPage::candidateEnabled() const
+{
+    return m_settings.value(core::kCandidateSettingCandidateTicket, false).toBool();
 }
 
 } // namespace app

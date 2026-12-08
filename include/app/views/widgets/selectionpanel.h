@@ -70,16 +70,25 @@ public:
     void focusField(const QString &field);
     void clearFieldErrors();
 
+    // 设置页改了候补/支付开关后由外部调用：清单只重读配置刷新状态文字。
+    void refreshOptionalState();
+
+signals:
+    // 清单里的「编辑」只提出“打开哪页设置”的意图，具体对话框由主窗口决定。
+    void settingsPageRequested(const QString &pageKey);
+
 private slots:
     void refreshSeatTips();
     // 把选择模型里的实际姓名/车次/席别合成行内摘要，必填项为空时直接可见。
     void refreshSummaries();
+    void refreshOptionalSummaries();
     void pushSelectedPassengersToNet();
 
 private:
     net::NetworkExecutor *m_executor = nullptr;
     IQueryService *m_query = nullptr;
     IOrderFlowService *m_orderFlow = nullptr;
+    core::ConfigService *m_configService = nullptr;
     QWidget *m_widget = nullptr;
     SelectionModel *m_selectionModel = nullptr;
     PassengerDialog *m_passengerDialog = nullptr;
@@ -90,6 +99,8 @@ private:
     QLabel *m_trainTips = nullptr;
     QLabel *m_seatTypeTips = nullptr;
     QLabel *m_seatTips = nullptr;
+    QLabel *m_candidateStatus = nullptr;
+    QLabel *m_payStatus = nullptr;
     bool m_passengerPushPending = false;
 };
 

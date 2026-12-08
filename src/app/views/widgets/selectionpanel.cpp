@@ -7,6 +7,9 @@
 #include <QTimer>
 #include <QWidget>
 
+#include "core/config/config_keys.h"
+#include "core/config/config_service.h"
+
 #include "app/views/dialogs/passengerdialog.h"
 #include "app/views/dialogs/seatdialog.h"
 #include "app/views/dialogs/seattypedialog.h"
@@ -27,6 +30,7 @@ SelectionPanel::SelectionPanel(net::NetworkExecutor *executor, IQueryService *qu
     , m_executor(executor)
     , m_query(query)
     , m_orderFlow(orderFlow)
+    , m_configService(&configService)
 {
     m_selectionModel = new SelectionModel(this);
     m_passengerDialog = new PassengerDialog(m_executor, m_query, m_selectionModel, config, configService, dialogParent);
@@ -75,7 +79,7 @@ SelectionPanel::SelectionPanel(net::NetworkExecutor *executor, IQueryService *qu
     QGridLayout *gLayout = new QGridLayout(m_widget);
     gLayout->setContentsMargins(0, 0, 0, 0);
     gLayout->setHorizontalSpacing(8);
-    gLayout->setVerticalSpacing(8);
+    gLayout->setVerticalSpacing(6);
     gLayout->setColumnStretch(1, 1);
 
     m_passengerTips = new QLabel(QObject::tr("已选0/0"));
@@ -86,8 +90,15 @@ SelectionPanel::SelectionPanel(net::NetworkExecutor *executor, IQueryService *qu
         tips->setObjectName(QStringLiteral("checklistValue"));
     }
 
-    // 每一行都是「条件名 / 当前值 / 编辑」，和右侧清单的心智模型一致：
-    // 用户先看“选了什么”，再点“编辑”改，而不是面对四个并列的命令按钮。
+    // 清单按「必填条件 / 可选步骤」分组：候补与支付也是抢票流程的一部分。
+    // 分组标题已表达必填/可选，行名不再重复标注；开关归设置页，清单只读状态。
+    const auto addSection = [&](int row, const QString &text) {
+        QLabel *section = new QLabel(text);
+        section->setObjectName(QStringLiteral("checklistSection"));
+        gLayout->addWidget(section, row, 0, 1, 3);
+    };
+
+    // 每一行都是「条件名 / 当前值 / 编辑」：先看现状，再点编辑改。
     const auto addRow = [&](int row, const QString &name, QLabel *tips,
                             QPushButton **button, const QString &title) {
         QLabel *nameLabel = new QLabel(name);
@@ -103,21 +114,57 @@ SelectionPanel::SelectionPanel(net::NetworkExecutor *executor, IQueryService *qu
         *button = edit;
     };
 
+    // 候补/支付的开关归设置页，清单只显示状态；「编辑」入口仍在同一行。
+    const auto addStatusRow = [&](int row, const QString &name, QLabel **status,
+                                  QPushButton **button, const QString &title) {
+        QLabel *nameLabel = new QLabel(name);
+        nameLabel->setObjectName(QStringLiteral("checklistName"));
+        gLayout->addWidget(nameLabel, row, 0);
+        QLabel *value = new QLabel(QObject::tr("未启用"));
+        value->setObjectName(QStringLiteral("checklistValue"));
+        gLayout->addWidget(value, row, 1);
+        QPushButton *edit = new QPushButton(QObject::tr("编辑"));
+        edit->setObjectName(QStringLiteral("linkButton"));
+        edit->setToolTip(QObject::tr("编辑%1").arg(title));
+        edit->setAccessibleName(QObject::tr("编辑%1").arg(title));
+        edit->setFlat(true);
+        gLayout->addWidget(edit, row, 2, 1, 1, Qt::AlignRight);
+        *status = value;
+        *button = edit;
+    };
+
+    addSection(0, QObject::tr("必填条件"));
     QPushButton *passengerPb = nullptr;
-    addRow(0, QObject::tr("乘车人 *"), m_passengerTips, &passengerPb, QObject::tr("乘车人（必填）"));
+    addRow(1, QObject::tr("乘车人"), m_passengerTips, &passengerPb, QObject::tr("乘车人"));
     connect(passengerPb, &QPushButton::clicked, m_passengerDialog, &PassengerDialog::show);
 
     QPushButton *trainPb = nullptr;
-    addRow(1, QObject::tr("车次 *"), m_trainTips, &trainPb, QObject::tr("车次（必填）"));
+    addRow(2, QObject::tr("车次"), m_trainTips, &trainPb, QObject::tr("车次"));
     connect(trainPb, &QPushButton::clicked, m_trainNoDialog, &TrainNoDialog::show);
 
     QPushButton *seatTypePb = nullptr;
-    addRow(2, QObject::tr("席别 *"), m_seatTypeTips, &seatTypePb, QObject::tr("席别（必填）"));
+    addRow(3, QObject::tr("席别"), m_seatTypeTips, &seatTypePb, QObject::tr("席别"));
     connect(seatTypePb, &QPushButton::clicked, m_seatTypeDialog, &SeatTypeDialog::show);
 
+    addSection(4, QObject::tr("可选步骤"));
     QPushButton *seatPb = nullptr;
-    addRow(3, QObject::tr("选座/铺"), m_seatTips, &seatPb, QObject::tr("选座/铺"));
+    addRow(5, QObject::tr("选座/铺"), m_seatTips, &seatPb, QObject::tr("选座/铺"));
     connect(seatPb, &QPushButton::clicked, m_seatDialog, &SeatDialog::show);
+
+    QPushButton *candidatePb = nullptr;
+    addStatusRow(6, QObject::tr("候补购票"), &m_candidateStatus, &candidatePb, QObject::tr("候补设置"));
+    connect(candidatePb, &QPushButton::clicked, this, [this]() {
+        emit settingsPageRequested(QStringLiteral("candidate"));
+    });
+
+    QPushButton *payPb = nullptr;
+    addStatusRow(7, QObject::tr("主动支付"), &m_payStatus, &payPb, QObject::tr("支付设置"));
+    connect(payPb, &QPushButton::clicked, this, [this]() {
+        emit settingsPageRequested(QStringLiteral("pay"));
+    });
+
+    // 只读展示：从配置读一次，清单不会回写任何配置。
+    refreshOptionalState();
 }
 
 SelectionModel *SelectionPanel::selection() const
@@ -275,6 +322,40 @@ void SelectionPanel::clearFieldErrors()
     }
 }
 
+void SelectionPanel::refreshOptionalState()
+{
+    // 只读状态：设置页是开关的唯一控制方，这里仅重读配置刷新文字。
+    refreshOptionalSummaries();
+}
+
+void SelectionPanel::refreshOptionalSummaries()
+{
+    if (m_configService == nullptr || m_candidateStatus == nullptr || m_payStatus == nullptr) {
+        return;
+    }
+
+    const bool candidate = m_configService->value(core::kCandidateSettingCandidateTicket, false).toBool();
+    QString candidateText = candidate ? QObject::tr("启用") : QObject::tr("未启用");
+    if (candidate) {
+        if (m_configService->value(core::kCandidateSettingOnlyCandidate, false).toBool()) {
+            candidateText += QObject::tr(" · 只候补");
+        } else if (m_configService->value(core::kCandidateSettingPrioCandidate, false).toBool()) {
+            candidateText += QObject::tr(" · 优先候补");
+        } else if (m_configService->value(core::kCandidateSettingForceCandidate, false).toBool()) {
+            candidateText += QObject::tr(" · 强制候补");
+        }
+    }
+    m_candidateStatus->setText(candidateText);
+    m_candidateStatus->setToolTip(QObject::tr("开关在设置页；“编辑”可调整候补参数"));
+    m_candidateStatus->setAccessibleName(QObject::tr("候补购票状态，%1").arg(candidateText));
+
+    const bool pay = m_configService->value(core::kPaySettingActivePay, false).toBool();
+    const QString payText = pay ? QObject::tr("启用 · 打开支付页") : QObject::tr("未启用");
+    m_payStatus->setText(payText);
+    m_payStatus->setToolTip(QObject::tr("开关在设置页；“编辑”可选择支付方式"));
+    m_payStatus->setAccessibleName(QObject::tr("主动支付状态，%1").arg(payText));
+}
+
 void SelectionPanel::refreshSeatTips()
 {
     m_seatTips->setText(QObject::tr("已选%1/%2")
@@ -295,7 +376,7 @@ void SelectionPanel::refreshSummaries()
 
     const QStringList passengers = m_selectionModel->passengers();
     m_passengerTips->setText(passengers.isEmpty()
-                                 ? QObject::tr("未选择（必填）")
+                                 ? QObject::tr("未选择")
                                  : QObject::tr("已选 %1 人：%2")
                                        .arg(passengers.size())
                                        .arg(brief(passengers)));
@@ -306,12 +387,12 @@ void SelectionPanel::refreshSummaries()
     }
     trains.sort();
     m_trainTips->setText(trains.isEmpty()
-                             ? QObject::tr("未选择（必填）")
+                             ? QObject::tr("未选择")
                              : QObject::tr("已选 %1 趟：%2").arg(trains.size()).arg(brief(trains)));
 
     const QList<QString> seatTypes = m_selectionModel->seatTypes();
     m_seatTypeTips->setText(seatTypes.isEmpty()
-                                ? QObject::tr("未选择（必填）")
+                                ? QObject::tr("未选择")
                                 : QObject::tr("已选 %1 类：%2")
                                       .arg(seatTypes.size())
                                       .arg(brief(seatTypes)));

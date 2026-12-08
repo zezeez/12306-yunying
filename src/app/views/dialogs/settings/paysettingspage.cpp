@@ -28,13 +28,13 @@ void PaySettingsPage::build(QTabWidget *tab)
     MultiAreaLabel *mlabel = new MultiAreaLabel(tab, 12);
     QCheckBox *activePayCB = new QCheckBox(_("主动唤起支付（非自动支付，仅打开支付页面，仍需手动支付）"));
     connect(activePayCB, &QCheckBox::toggled, this, [this, mlabel](bool checked) {
-        core::ConfigService &setting = m_settings;
-        setting.setValue(core::kPaySettingActivePay, checked);
+        m_settings.setValue(core::kPaySettingActivePay, checked);
         if (checked) {
             mlabel->show();
         } else {
             mlabel->hide();
         }
+        emit optionalSettingChanged();
     });
 
     QStringList bankFiles = {

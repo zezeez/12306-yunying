@@ -8,6 +8,7 @@
 
 class ConfigData;
 class QTabWidget;
+class QListWidget;
 class QCloseEvent;
 
 namespace app {
@@ -46,12 +47,18 @@ public:
     QVector<bool> visibleTrainTypes() const;
 
 public slots:
-    // 候补流程结束时清掉「候补购票」勾选。
+    // 清单里的「编辑」请求：直接落到对应页签并打开窗口。
+    void showSettingsPage(const QString &pageKey);
+
+    // 候补流程结束时清掉清单里的「候补购票」开关。
     void closeCandidate();
 
 signals:
     // 时间服务器变更后请求主窗口重新对时（应用级动作，不归设置页做）。
     void timeSyncRequested();
+
+    // 候补/支付开关变了：主窗口据此刷新抢票清单里的只读状态。
+    void optionalSettingChanged();
 
 protected:
     // 记住窗口尺寸与上次打开的页签；设置本身是即时保存的。
@@ -73,6 +80,9 @@ private:
     app::WxNotifySettingsPage *m_wxNotifyPage = nullptr;
     app::PaySettingsPage *m_payPage = nullptr;
     QTabWidget *m_tabWidget = nullptr;
+    // 左侧分类用列表实现：QTabWidget::West 会把页签文字竖排，列表则天然横排。
+    // QTabWidget 只负责承载各分区页面与切换逻辑，它的 tabBar 不显示。
+    QListWidget *m_categoryList = nullptr;
 };
 
 #endif // SETTINGDIALOG_H
