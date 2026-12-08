@@ -31,6 +31,68 @@ void paintItemBackground(QPainter *painter, const QStyleOptionViewItem &option)
     painter->restore();
 }
 
+// 出发站/到达站两列的绘制完全一致，差别仅在"起/终点"图标是 start
+// 还是 end，过站时都用 pass。index 的 DecorationRole 为 true 时画终点图标。
+// 用 initStyleOption 之后的 opt：背景（含 BackgroundRole）与图标、文字同源。
+void paintStationCell(QPainter *painter,
+                      const QStyleOptionViewItem &opt,
+                      const QModelIndex &index,
+                      const QPixmap &terminalIcon,
+                      const QPixmap &passIcon)
+{
+    paintItemBackground(painter, opt);
+
+    const bool isTerminal = index.data(Qt::DecorationRole).toBool();
+    const QString text = index.data(Qt::DisplayRole).toString();
+    QRect rect = opt.rect;
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing);       // 抗锯齿
+    painter->setRenderHints(QPainter::SmoothPixmapTransform); // 平滑像素图变换
+    rect.setWidth(16);
+    rect.setHeight(16);
+    painter->drawPixmap(rect, isTerminal ? terminalIcon : passIcon);
+
+    QColor textColor = index.data(Qt::ForegroundRole).value<QBrush>().color();
+    if (opt.state & QStyle::State_Selected) {
+        textColor = opt.palette.color(QPalette::HighlightedText);
+    }
+    QPen pen(QColor(Qt::black), 1, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+    pen.setColor(textColor);
+    painter->setPen(pen);
+    painter->setFont(index.data(Qt::FontRole).value<QFont>());
+    const int width = opt.rect.width() - 18;
+    const QString elided = QFontMetrics(painter->font())
+                               .elidedText(text, Qt::ElideRight, qMax(0, width));
+    rect = QRect(opt.rect.x() + 18, opt.rect.y(),
+                 qMax(0, width), opt.rect.height());
+    painter->drawText(rect, Qt::AlignCenter, elided);
+    painter->restore();
+}
+
+// 在车次附加图标列的固定偏移处画一个 16x16 图标（上下各留 2px）。
+// 偏移由前面已画的图标数量决定（每个图标占 20px，含 4px 间距）。
+// 背景在这里绘制：只有第一个图标（offset 为 0）负责，避免后续背景覆盖已画的图标。
+void paintBadge(QPainter *painter,
+                const QStyleOptionViewItem &opt,
+                const QPixmap &icon,
+                int offset)
+{
+    if (offset == 0) {
+        paintItemBackground(painter, opt);
+    }
+
+    painter->save();
+    QRect rect = opt.rect;
+    rect.setLeft(rect.left() + offset);
+    rect.setTopLeft(QPoint(rect.x(), rect.y() + 2));
+    rect.setWidth(16);
+    rect.setHeight(opt.rect.height() - 4);
+    painter->setRenderHint(QPainter::Antialiasing);       // 抗锯齿
+    painter->setRenderHints(QPainter::SmoothPixmapTransform); // 平滑像素图变换
+    painter->drawPixmap(rect, icon);
+    painter->restore();
+}
+
 } // namespace
 
 IconDelegate::IconDelegate(QObject *parent)
@@ -55,81 +117,19 @@ void IconDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, 
     bool isFu = false;
     bool isZi = false;
     bool isDong = false;
-    bool isStart = false, isEnd = false;
     bool handled = false;
     int type = 0;
-    int width;
     int spendDays;
     QString text;
-    QString elided;
-    QColor textColor;
     QRect rect;
     QPen pen(QColor(Qt::black), 1, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
 
-    /*if (option.state & QStyle::State_Selected) {
-        pen.setColor(Qt::white);
-    }*/
-
     switch (index.column()) {
     case EFROMSTATIONCOL:
-        paintItemBackground(painter, opt);
-        isStart = index.data(Qt::DecorationRole).toBool();
-        text = index.data(Qt::DisplayRole).toString();
-        rect = option.rect;
-        painter->save();
-        painter->setRenderHint(QPainter::Antialiasing);  //抗锯齿
-        painter->setRenderHints(QPainter::SmoothPixmapTransform);  //平滑像素图变换
-        rect.setWidth(16);
-        rect.setHeight(16);
-        if (isStart) {
-            painter->drawPixmap(rect, start);
-        } else {
-            painter->drawPixmap(rect, pass);
-        }
-        textColor = index.data(Qt::ForegroundRole).value<QBrush>().color();
-        if (option.state & QStyle::State_Selected) {
-            textColor = option.palette.color(QPalette::HighlightedText);
-        }
-        pen.setColor(textColor);
-        painter->setPen(pen);
-        painter->setFont(index.data(Qt::FontRole).value<QFont>());
-        width = option.rect.width() - 18;
-        elided = QFontMetrics(painter->font())
-                                   .elidedText(text, Qt::ElideRight, qMax(0, width));
-        rect = QRect(option.rect.x() + 18, option.rect.y(),
-                     qMax(0, width), option.rect.height());
-        painter->drawText(rect, Qt::AlignCenter, elided);
-        painter->restore();
+        paintStationCell(painter, opt, index, start, pass);
         break;
     case ETOSTATIONCOL:
-        paintItemBackground(painter, opt);
-        isEnd = index.data(Qt::DecorationRole).toBool();
-        text = index.data(Qt::DisplayRole).toString();
-        rect = option.rect;
-        painter->save();
-        painter->setRenderHint(QPainter::Antialiasing);  //抗锯齿
-        painter->setRenderHints(QPainter::SmoothPixmapTransform);  //平滑像素图变换
-        rect.setWidth(16);
-        rect.setHeight(16);
-        if (isEnd) {
-            painter->drawPixmap(rect, end);
-        } else {
-            painter->drawPixmap(rect, pass);
-        }
-        textColor = index.data(Qt::ForegroundRole).value<QBrush>().color();
-        if (option.state & QStyle::State_Selected) {
-            textColor = option.palette.color(QPalette::HighlightedText);
-        }
-        pen.setColor(textColor);
-        painter->setPen(pen);
-        painter->setFont(index.data(Qt::FontRole).value<QFont>());
-        width = option.rect.width() - 18;
-        elided = QFontMetrics(painter->font())
-                                   .elidedText(text, Qt::ElideRight, qMax(0, width));
-        rect = QRect(option.rect.x() + 18, option.rect.y(),
-                     qMax(0, width), option.rect.height());
-        painter->drawText(rect, Qt::AlignCenter, elided);
-        painter->restore();
+        paintStationCell(painter, opt, index, end, pass);
         break;
     case EARRIVETIMECOL:
         paintItemBackground(painter, opt);
@@ -138,14 +138,14 @@ void IconDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, 
         painter->setRenderHint(QPainter::Antialiasing);
         painter->setRenderHints(QPainter::SmoothPixmapTransform);
         pen.setColor(index.data(Qt::ForegroundRole).value<QBrush>().color());
-        if (option.state & QStyle::State_Selected) {
-            pen.setColor(option.palette.color(QPalette::HighlightedText));
+        if (opt.state & QStyle::State_Selected) {
+            pen.setColor(opt.palette.color(QPalette::HighlightedText));
         }
         painter->setPen(pen);
         painter->setFont(index.data(Qt::FontRole).value<QFont>());
-        rect = painter->boundingRect(option.rect.x(), option.rect.y(),
-                                     option.rect.width(),
-                                     option.rect.height(), Qt::AlignCenter, text);
+        rect = painter->boundingRect(opt.rect.x(), opt.rect.y(),
+                                     opt.rect.width(),
+                                     opt.rect.height(), Qt::AlignCenter, text);
         painter->drawText(rect, text);
 
         spendDays = index.data(Qt::UserRole).toInt();
@@ -154,8 +154,8 @@ void IconDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, 
             font.setPointSize(7);
             painter->setFont(font);
             text = _("+%1").arg(spendDays);
-            rect = painter->boundingRect(option.rect.x() + option.rect.width() - 18,
-                                         option.rect.y() - 5,
+            rect = painter->boundingRect(opt.rect.x() + opt.rect.width() - 18,
+                                         opt.rect.y() - 5,
                                          20,
                                          20,
                                          Qt::AlignCenter,
@@ -169,58 +169,18 @@ void IconDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, 
         isFu = ISFUXING(type);
         isZi = ISZINENG(type);
         isDong = ISDONGGAN(type);
-        // 有图标时走自绘分支，补背景；无图标时下面的 !handled 走基类绘制，
-        // 背景已由 QStyledItemDelegate::paint 负责，不要重复画。
-        if (isFu || isZi || isDong) {
-            paintItemBackground(painter, opt);
-        }
+        // 有图标时走自绘分支（背景由 paintBadge 负责）；无图标时下面的
+        // !handled 走基类绘制，背景已由 QStyledItemDelegate::paint 负责。
         if (isFu) {
-            painter->save();
-            rect = option.rect;
-            rect.setLeft(rect.left());
-            rect.setTopLeft(QPoint(rect.x(), rect.y() + 2));
-            rect.setWidth(16);
-            rect.setHeight(option.rect.height() - 4);
-            painter->setRenderHint(QPainter::Antialiasing);  //抗锯齿
-            painter->setRenderHints(QPainter::SmoothPixmapTransform);  //平滑像素图变换
-            painter->drawPixmap(rect, fu);
-            painter->restore();
+            paintBadge(painter, opt, fu, 0);
             handled = true;
         }
         if (isZi) {
-            painter->save();
-            int l1[2] = { 0, 20 };
-            rect = option.rect;
-            int left = 0;
-            left += rect.left();
-            left += l1[isFu];
-            rect.setLeft(left);
-            rect.setTopLeft(QPoint(rect.x(), rect.y() + 2));
-            rect.setWidth(16);
-            rect.setHeight(option.rect.height() - 4);
-            painter->setRenderHint(QPainter::Antialiasing);  //抗锯齿
-            painter->setRenderHints(QPainter::SmoothPixmapTransform);  //平滑像素图变换
-            painter->drawPixmap(rect, zi);
-            painter->restore();
+            paintBadge(painter, opt, zi, isFu ? 20 : 0);
             handled = true;
         }
         if (isDong) {
-            painter->save();
-            rect = option.rect;
-            int l1[2] = { 0, 20 };
-            int l2[2] = { 0, 20 };
-            int left = 0;
-            left += rect.left();
-            left += l1[isFu];
-            left += l2[isZi];
-            rect.setLeft(left);
-            rect.setTopLeft(QPoint(rect.x(), rect.y() + 2));
-            rect.setWidth(16);
-            rect.setHeight(option.rect.height() - 4);
-            painter->setRenderHint(QPainter::Antialiasing);  //抗锯齿
-            painter->setRenderHints(QPainter::SmoothPixmapTransform);  //平滑像素图变换
-            painter->drawPixmap(rect, dong);
-            painter->restore();
+            paintBadge(painter, opt, dong, (isFu ? 20 : 0) + (isZi ? 20 : 0));
             handled = true;
         }
         if (!handled) {
