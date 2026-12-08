@@ -15,7 +15,9 @@ namespace {
 
 // 自绘列只画图标和文字，背景必须显式交给 style 画，否则选中/交替行/hover
 // 这三列与走 QStyledItemDelegate::paint 的列对不上（选中时尤其明显：白字白底）。
-// 清空 text/icon 让 style 只绘制背景，颜色全部来自 QSS/palette，与默认列一致。
+// 必须传 initStyleOption 之后的 option：它带着 index 的 Qt::BackgroundRole，
+// "选中车次"行由 refreshSelectedRows() 写入浅蓝底，用原始 option 会丢掉这个
+// brush，导致自绘列背景与默认列不一致。清空 text/icon 让 style 只绘制背景。
 void paintItemBackground(QPainter *painter, const QStyleOptionViewItem &option)
 {
     QStyleOptionViewItem bg = option;
@@ -70,7 +72,7 @@ void IconDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, 
 
     switch (index.column()) {
     case EFROMSTATIONCOL:
-        paintItemBackground(painter, option);
+        paintItemBackground(painter, opt);
         isStart = index.data(Qt::DecorationRole).toBool();
         text = index.data(Qt::DisplayRole).toString();
         rect = option.rect;
@@ -100,7 +102,7 @@ void IconDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, 
         painter->restore();
         break;
     case ETOSTATIONCOL:
-        paintItemBackground(painter, option);
+        paintItemBackground(painter, opt);
         isEnd = index.data(Qt::DecorationRole).toBool();
         text = index.data(Qt::DisplayRole).toString();
         rect = option.rect;
@@ -130,7 +132,7 @@ void IconDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, 
         painter->restore();
         break;
     case EARRIVETIMECOL:
-        paintItemBackground(painter, option);
+        paintItemBackground(painter, opt);
         text = index.data(Qt::DisplayRole).toString();
         painter->save();
         painter->setRenderHint(QPainter::Antialiasing);
@@ -170,7 +172,7 @@ void IconDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, 
         // 有图标时走自绘分支，补背景；无图标时下面的 !handled 走基类绘制，
         // 背景已由 QStyledItemDelegate::paint 负责，不要重复画。
         if (isFu || isZi || isDong) {
-            paintItemBackground(painter, option);
+            paintItemBackground(painter, opt);
         }
         if (isFu) {
             painter->save();
