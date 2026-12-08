@@ -2429,3 +2429,20 @@ Flow 渲染边界（审查第 13 条）：
 - **M9 UpgradeManager 拆分（部分）**：抽出 `app::UpgradeLauncher` 作为可注入的
   detached 启动策略（失败返回 0、成功返回 pid、不保留进程实例），可独立测试 detached 语义；
   下载/解压流程仍在 UpgradeManager，属后续继续拆分的边界。
+
+### 第五十批：日志栏显示侧性能修正
+
+- **LogDock 换用 `QPlainTextEdit`**：运行日志与历史提交窗口都从 `QTextBrowser` 换过来。
+  两者都设了 `maximumBlockCount(5000)`，但 `QTextBrowser` 的富文本布局在头部淘汰时会
+  从位置 0 重走整篇文档（实测 Qt 5.14.2 下 5000 行约 3.8ms/行，且随行数线性增长）；
+  `QPlainTextEdit` 的布局只处理变更块，同样上限下含光标操作约 0.215ms/行。
+- 颜色继续写进字符的 `QTextCharFormat`，不依赖控件默认文本色；纯文本日志不再被
+  `QTextBrowser::append()` 当 HTML 解析。代价是不再有可点击链接：`setOpenExternalLinks(true)`
+  随控件移除，日志视图本来也按纯文本插入，没有富文本锚点。
+- **只在用户本来就停在底部时自动滚动**：追加前检查纵向滚动条是否在底部，是才
+  `setTextCursor()` + `ensureCursorVisible()`；用户向上翻看时不再被每行强行拉回。
+- QSS 用对象名 `logBrowser` / `logHistoryBrowser` 给两个新控件补回原先由
+  `QTextEdit` 选择器命中的边框样式，不影响设置页的 IP 输入框。
+- 过滤重放用的日志缓存 `m_logEntries` 由 `QVector<QPair<...>>` 改为
+  `std::deque<std::pair<...>>`：超过 5000 行时 `pop_front()` 是 O(1)，
+  不再每次 `QVector::remove(0, n)` 搬移整段（此前约 100–200KB 的 memmove）。

@@ -520,7 +520,10 @@ QDialog {
     background-color: #F8F8F8;
 }
 
-QTextEdit {
+/* QPlainTextEdit 不是 QTextEdit 的子类，日志栏换控件后要按对象名补回同款描边。 */
+QTextEdit,
+QPlainTextEdit#logBrowser,
+QPlainTextEdit#logHistoryBrowser {
     padding: 4px;
     border: 2px solid #8f8f91;
     border-radius: 6px;

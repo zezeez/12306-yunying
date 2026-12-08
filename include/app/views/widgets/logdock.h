@@ -3,22 +3,24 @@
 
 #include <QColor>
 #include <QDateTime>
-#include <QPair>
-#include <QVector>
 #include <QWidget>
+#include <deque>
 #include <functional>
+#include <utility>
 
 namespace core { class LogBus; }
 
 class QComboBox;
 class QDialog;
 class QLineEdit;
-class QTextBrowser;
+class QPlainTextEdit;
 class LineChartView;
 
 // 日志区：运行日志、历史提交、时延曲线。
 // 只负责「把文本显示出来」，不知道购票/候补流程，也不反向依赖主窗口；
 // 是否需要同时写入历史记录由外部注入的谓词决定。
+// 两个日志视图都用 QPlainTextEdit：日志是纯文本，且它的 maximumBlockCount
+// 淘汰只重排变更块；QTextBrowser 会从文档头部重走整篇富文本布局。
 class LogDock : public QWidget
 {
     Q_OBJECT
@@ -57,14 +59,15 @@ private:
     void recordLine(const QString &line, const QColor &color);
     bool lineMatchesFilter(const QString &line) const;
 
-    QTextBrowser *m_browser = nullptr;
-    QTextBrowser *m_historyBrowser = nullptr;
+    QPlainTextEdit *m_browser = nullptr;
+    QPlainTextEdit *m_historyBrowser = nullptr;
     QDialog *m_historyDialog = nullptr;
     LineChartView *m_latencyChart = nullptr;
     QComboBox *m_filterCb = nullptr;
     QLineEdit *m_searchLe = nullptr;
     // 原始日志行与颜色：过滤时按这份缓存重放，不丢失历史。
-    QVector<QPair<QString, QColor>> m_logEntries;
+    // 用 deque：超过上限时从头弹出行是 O(1)，QVector::remove(0, n) 要搬移整段。
+    std::deque<std::pair<QString, QColor>> m_logEntries;
     std::function<bool()> m_isFlowBusy;
     bool m_showQueueLag = false;
 };

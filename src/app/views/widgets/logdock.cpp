@@ -6,8 +6,9 @@
 #include <QDialog>
 #include <QHBoxLayout>
 #include <QLineEdit>
+#include <QPlainTextEdit>
 #include <QPushButton>
-#include <QTextBrowser>
+#include <QScrollBar>
 #include <QTextCharFormat>
 #include <QTextCursor>
 #include <QTextDocument>
@@ -29,22 +30,34 @@ QString stampedLine(const QDateTime &timestamp, const QString &text)
         + QStringLiteral(" ") + text;
 }
 
-// 日志一律按纯文本追加：QTextBrowser::append() 会把看起来像 HTML 的文本当富文本，
-// 服务端回包里的 <a> 等标签因此能影响日志栏样式，甚至连带影响后续行。
-// 颜色必须写进插入字符的 QTextCharFormat；只调 setTextColor 会被随后定位光标的
-// 动作按光标处的格式覆盖，导致彩色日志和整栏日志一起变黑。
-void appendPlainLine(QTextBrowser *browser, const QString &line, const QColor &color)
+// 日志一律按纯文本插入，颜色写进字符格式。QPlainTextEdit 不做富文本解析，
+// 服务端回包里的 <a> 等标签不会再影响日志栏样式。
+// 淘汰交给 QPlainTextEdit::setMaximumBlockCount：它只重排变更块，不像
+// QTextBrowser 那样从文档头部重走整篇布局（5000 行上限下约 3.8ms/行）。
+// 自动滚动只在追加前已经停在底部时发生，用户向上翻看时不会被强行拉回。
+void appendColoredLine(QPlainTextEdit *edit, const QString &line, const QColor &color)
 {
-    QTextCursor cursor(browser->document());
+    if (edit == nullptr) {
+        return;
+    }
+    QScrollBar *scrollBar = edit->verticalScrollBar();
+    // 历史窗口隐藏时滚动条可能停在 0，打开后应当直接看到最新行。
+    const bool followTail = !edit->isVisible() || scrollBar == nullptr
+                            || scrollBar->value() >= scrollBar->maximum() - 2;
+
+    QTextCursor cursor(edit->document());
     cursor.movePosition(QTextCursor::End);
-    if (!browser->document()->isEmpty()) {
+    if (!edit->document()->isEmpty()) {
         cursor.insertBlock();
     }
     QTextCharFormat format;
     format.setForeground(QBrush(color));
     cursor.insertText(line, format);
-    browser->setTextCursor(cursor);
-    browser->ensureCursorVisible();
+
+    if (followTail) {
+        edit->setTextCursor(cursor);
+        edit->ensureCursorVisible();
+    }
 }
 
 } // namespace
@@ -52,10 +65,10 @@ void appendPlainLine(QTextBrowser *browser, const QString &line, const QColor &c
 LogDock::LogDock(QWidget *parent)
     : QWidget(parent)
 {
-    m_browser = new QTextBrowser;
+    m_browser = new QPlainTextEdit;
+    m_browser->setObjectName(QStringLiteral("logBrowser"));
+    m_browser->setReadOnly(true);
     m_browser->document()->setMaximumBlockCount(5000);  // 长时间挂机时限制日志行数
-    m_browser->setTextColor(QColor(0, 139, 139));
-    m_browser->setOpenExternalLinks(true);
 
     m_latencyChart = new LineChartView;
     m_latencyChart->legendHide();
@@ -93,16 +106,16 @@ LogDock::LogDock(QWidget *parent)
 
     // 历史提交窗口：和运行日志分开保留，抢票期间才有内容。
     m_historyDialog = new QDialog(this);
-    m_historyBrowser = new QTextBrowser;
+    m_historyBrowser = new QPlainTextEdit;
+    m_historyBrowser->setObjectName(QStringLiteral("logHistoryBrowser"));
+    m_historyBrowser->setReadOnly(true);
     m_historyBrowser->document()->setMaximumBlockCount(5000);
-    m_historyBrowser->setTextColor(QColor(0, 139, 139));
-    m_historyBrowser->setOpenExternalLinks(true);
 
     QVBoxLayout *vlayout = new QVBoxLayout;
     vlayout->addWidget(m_historyBrowser);
     QHBoxLayout *hlayout = new QHBoxLayout;
     QPushButton *clearPb = new QPushButton(tr("清空"));
-    connect(clearPb, &QPushButton::clicked, m_historyBrowser, &QTextBrowser::clear);
+    connect(clearPb, &QPushButton::clicked, m_historyBrowser, &QPlainTextEdit::clear);
     hlayout->addStretch();
     hlayout->addWidget(clearPb);
     hlayout->addStretch();
@@ -115,7 +128,7 @@ void LogDock::appendLog(const QString &text)
     const QString line = stampedLine(QDateTime::currentDateTime(), text);
     recordLine(line, kNormalLogColor);
     if (m_isFlowBusy && m_isFlowBusy()) {
-        appendPlainLine(m_historyBrowser, line, kNormalLogColor);
+        appendColoredLine(m_historyBrowser, line, kNormalLogColor);
     }
 }
 
@@ -136,18 +149,18 @@ void LogDock::onBusMessage(const QDateTime &timestamp, const QString &text)
     }
     recordLine(line, kNormalLogColor);
     if (m_isFlowBusy && m_isFlowBusy()) {
-        appendPlainLine(m_historyBrowser, line, kNormalLogColor);
+        appendColoredLine(m_historyBrowser, line, kNormalLogColor);
     }
 }
 
 void LogDock::recordLine(const QString &line, const QColor &color)
 {
-    m_logEntries.append(qMakePair(line, color));
-    if (m_logEntries.size() > 5000) {
-        m_logEntries.remove(0, m_logEntries.size() - 5000);
+    m_logEntries.emplace_back(line, color);
+    while (m_logEntries.size() > 5000) {
+        m_logEntries.pop_front();
     }
     if (lineMatchesFilter(line)) {
-        appendPlainLine(m_browser, line, color);
+        appendColoredLine(m_browser, line, color);
     }
 }
 
@@ -177,7 +190,7 @@ void LogDock::applyLogFilter()
     m_browser->clear();
     for (const auto &entry : m_logEntries) {
         if (lineMatchesFilter(entry.first)) {
-            appendPlainLine(m_browser, entry.first, entry.second);
+            appendColoredLine(m_browser, entry.first, entry.second);
         }
     }
 }
