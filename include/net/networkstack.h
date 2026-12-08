@@ -5,6 +5,7 @@
 #include <QMap>
 #include <QObject>
 #include <QString>
+#include <QStringList>
 #include <functional>
 #include <memory>
 
@@ -37,6 +38,12 @@ namespace net {
 class NetworkExecutor;
 class QueryProtocolState;
 class TempFileRegistry;
+
+namespace cdn {
+class Controller;
+class Prober;
+class Runtime;
+}
 
 // 网络层组合根：把传输、事件、会话、协议状态与六个协议域按依赖顺序组装起来，
 // 接好域间协作，并负责关停顺序。
@@ -72,6 +79,16 @@ public:
     IPayService *pay() const;
     ISupportService *support() const;
 
+    // CDN 配置入口：由界面经 executor() 投递到网络线程。协议层解析 IP 后
+    // 先做 TLS 可用性探测（沿用历史 CDN 的握手 + 域名校验 + 3 秒超时），
+    // 只把通过的 IP 交给本地 CONNECT 代理子进程；关闭时终止进程并恢复直连。
+    void applyCdnConfig(bool enabled, int port, const QString &ipText);
+
+    // 只探测不启用：设置页「测试节点」用。结果回调在调用线程触发，
+    // 由组合根投递回界面线程显示，不改变正在运行的代理或连接缓存。
+    void testCdnNodes(const QString &ipText,
+                      std::function<void(QStringList, QStringList)> done);
+
     // 经停/中间站查询的重启入口：查票域只声明接口，实际执行者是 MidTrainQuery。
     void restartMidStationQuery(const QList<core::TrainIdentifyKey> &selectedTrains,
                                 const QMap<QString, QString> &trainNoMap,
@@ -92,6 +109,11 @@ private:
     std::unique_ptr<QueryProtocolState> m_state;
     std::unique_ptr<SessionData> m_session;
     std::unique_ptr<TempFileRegistry> m_tempFiles;
+    std::unique_ptr<cdn::Runtime> m_cdnRuntime;
+    std::unique_ptr<cdn::Prober> m_cdnProber;
+    std::unique_ptr<cdn::Prober> m_cdnTestProber;
+    std::unique_ptr<cdn::Controller> m_cdnProxy;
+    int m_cdnGeneration = 0;
     std::unique_ptr<HttpTransport> m_http;
     std::unique_ptr<QueryTicket> m_query;
     std::unique_ptr<SupportClient> m_support;

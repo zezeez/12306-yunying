@@ -7,6 +7,8 @@
 #include "core/update/update_install.h"
 
 #include <QApplication>
+#include <QStringList>
+#include <functional>
 #include <QFont>
 #include <QObject>
 #include <QThread>
@@ -23,6 +25,7 @@
 #include "app/platform/sysutil.h"
 
 #include "core/config/appconfig.h"
+#include "core/config/config_keys.h"
 #include "core/config/config_service.h"
 #include "core/session/sessiondata.h"
 
@@ -138,6 +141,29 @@ int main(int argc, char *argv[])
                                             stack->query(), stack->orderFlowService(),
                                             &AppConfig::instance().data(), configService);
     mainWindow->setUp();
+
+    // CDN 配置从界面经 executor 投递到网络线程；界面只认识这一个函数。
+    const auto applyCdn = [stack](bool enabled, int port, const QString &ipText) {
+        stack->executor()->post([stack, enabled, port, ipText]() {
+            stack->applyCdnConfig(enabled, port, ipText);
+        });
+    };
+    mainWindow->setCdnConfigApplier(applyCdn);
+
+    // 「测试节点」只跑探测、不重启代理；结果回调由 MainWindow 排回界面线程。
+    const auto testCdn = [stack](const QString &ipText,
+                                 std::function<void(QStringList, QStringList)> done) {
+        stack->executor()->post([stack, ipText, done]() {
+            stack->testCdnNodes(ipText, done);
+        });
+    };
+    mainWindow->setCdnTester(testCdn);
+
+    // 按上次保存的配置恢复：关闭状态也会走一次，确保运行时不残留旧代理。
+    applyCdn(configService.value(core::kCdnProxyEnabled, false).toBool(),
+             configService.value(core::kCdnProxyPort, 8899).toInt(),
+             configService.value(core::kCdnProxyIpList, QString()).toString());
+
     mainWindow->setWindowTitle(QObject::tr("云映 ") + QObject::tr(THISVERSION));
     mainWindow->setWindowIcon(QIcon(_(":/icon/images/ticket.ico")));
 

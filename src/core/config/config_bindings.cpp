@@ -101,6 +101,10 @@ const QList<ConfigBinding> &configBindings()
         CFG_BOOL(kCandidateSettingForceCandidate, candidateSetting.forceCandidate),
         CFG_BOOL(kCandidateSettingOnlyCandidate, candidateSetting.onlyCandidate),
         CFG_BOOL(kCandidateSettingPrioCandidate, candidateSetting.prioCandidate),
+        // CDN 代理只在设置页与网络层之间流转，不进 ConfigData 快照。
+        { kCdnProxyEnabled, nullptr, nullptr, false },
+        { kCdnProxyIpList, nullptr, nullptr, false },
+        { kCdnProxyPort, nullptr, nullptr, false },
 
         // 通知：邮箱
         CFG_BOOL(kEmailNotifyAdvanceMode, notifySetting.emailNotify.advanceMode),

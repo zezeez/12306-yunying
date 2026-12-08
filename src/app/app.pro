@@ -68,6 +68,7 @@ SOURCES += \
     views/dialogs/settings/generalsettingspage.cpp \
     views/dialogs/settings/grabsettingspage.cpp \
     views/dialogs/settings/candidatesettingspage.cpp \
+    views/dialogs/settings/cdnsettingspage.cpp \
     views/dialogs/settings/notifysettingspage.cpp \
     views/dialogs/settings/wxnotifysettingspage.cpp \
     views/dialogs/settings/paysettingspage.cpp \
@@ -128,6 +129,7 @@ HEADERS += \
     ../../include/app/views/dialogs/settings/generalsettingspage.h \
     ../../include/app/views/dialogs/settings/grabsettingspage.h \
     ../../include/app/views/dialogs/settings/candidatesettingspage.h \
+    ../../include/app/views/dialogs/settings/cdnsettingspage.h \
     ../../include/app/views/dialogs/settings/notifysettingspage.h \
     ../../include/app/views/dialogs/settings/wxnotifysettingspage.h \
     ../../include/app/views/dialogs/settings/paysettingspage.h \

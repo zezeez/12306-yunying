@@ -11,6 +11,8 @@
 #include "net/transport/redirect_replayer.h"
 #include "net/transport/rtt_tracker.h"
 
+namespace net::cdn { class Runtime; }
+
 // 传输层：发请求、跟重定向、量 RTT。不含任何业务语义。
 //
 // 以前这里有 9 个请求入口（post×2 / get×3 / get2×2 / anyGet×2 / anyPost），
@@ -24,7 +26,8 @@ public:
     using ReplyHandler = std::function<void(QNetworkReply *)>;
     using ReqParam = core::RequestParams;
 
-    HttpTransport(NetMetrics &metrics, core::LogBus &log);
+    HttpTransport(NetMetrics &metrics, core::LogBus &log,
+                  net::cdn::Runtime *cdnRuntime = nullptr);
     ~HttpTransport() override;
 
     HttpTransport(const HttpTransport &) = delete;
@@ -35,6 +38,8 @@ public:
 
     // 关停：取消全部在途请求，此后 finished 不再回调协议层。
     void abortAll();
+    // CDN 配置变化后清掉旧连接，避免 QNAM 复用切换前的代理/直连通道。
+    void clearConnectionCache();
     void resetRefererUrl();
     void ignoreReply(QNetworkReply *reply);
 

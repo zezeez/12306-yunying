@@ -2332,3 +2332,44 @@ Flow 渲染边界（审查第 13 条）：
   QSS 改不了方向；现改为 `QListWidget#settingsCategories` + 隐藏 tabBar 的
   `QTabWidget`，文字天然横排。两边只同步当前项，`showSettingsPage()` 仍按
   页签文字定位对应分区，不复制页面内容。
+
+### 第四十六批：CDN 节点调度（本地 CONNECT 代理）
+
+- 设置对话框新增「CDN设置」分区：启用开关、代理端口（默认 8899）、按行粘贴
+  的 IP 列表。IP 文本只写 `ConfigService`，「应用节点」才发 `cdnConfigChanged()`；
+  开关/端口变化立即发通知，关闭时主窗口仍投递一次，保证网络层停掉子进程。
+- 配置键集中在 `config_keys.h`：`cdn_proxy/enabled`、`cdn_proxy/port`、
+  `cdn_proxy/ip_list`，三者都在 `configFields()` 声明；设置页不解析 IP、不启动进程。
+- `net::cdn::parseConfig()` 属于协议层：一行一个 IP，忽略空行与 `#` 注释，去重，
+  拒绝非法地址/环回/组播/广播，最多 64 个；端口越界回退 8899 并写日志。
+- `NetworkStack::applyCdnConfig()` 是网络线程唯一入口：解析、探测后交给
+  `net::cdn::Controller` 管理子进程，并清掉 QNAM 连接缓存。子进程参数携带端口
+  和通过探测的 IP 列表；配置变化即重启，关闭时 terminate 后 kill 兜底。
+- `net::cdn::ProxyFactory` 只把 `kyfw.12306.cn` 解析成 `127.0.0.1:<port>` 的
+  HTTP 代理，其他主机（含本地代理地址）一律 `NoProxy`。不调用全局
+  `setUseSystemConfiguration()`，避免影响其他 QNAM。URL、Host、SNI、证书校验、
+  Cookie 域与重定向全部保持原样。
+- `cdnproxy/` 是独立可执行文件子项目，位于项目根目录，构建后放到 app 同目录。它只监听
+  `127.0.0.1`，接受 `CONNECT kyfw.12306.cn:443`，按给定 IP 顺序尝试连接，
+  连上后回 200 并双向转发字节；不解密 TLS、不缓存响应。子进程的 stdout
+  诊断由 Controller 转进 `core::LogBus`，不产生第二个日志出口。
+
+### 第四十七批：CDN 节点先探测再用（恢复历史测速语义）
+
+- 历史实现里 `Cdn::startTest()` 对每个节点用 `QSslSocket::connectToHostEncrypted()`
+  连 443、`setPeerVerifyName("kyfw.12306.cn")` 校验证书，3 秒超时，
+  `encrypted()` 到达才算可用。重构时这段被删掉，用户填什么 IP 就交给代理什么 IP。
+- 新增 `net::cdn::Prober` 恢复同一语义：并发对每个候选地址做 TLS 握手，
+  SNI 用域名、证书按域名校验；`errorOccurred` / `sslErrors` / 超时一律淘汰，
+  只按输入顺序回传可用地址。生产路径用系统 CA 证书，不忽略证书错误。
+- `NetworkStack::applyCdnConfig()` 的顺序改为「停旧代理 → 清连接缓存 → 探测 →
+  只把可用节点交给 Controller」。探测期间请求走直连，未验证的节点不先接流量；
+  `generation` 计数让连续配置变化和关闭操作作废上一轮探测，迟到结果不能启动代理。
+- 探测汇总（通过数/总数、前 8 个失败 IP）写进 `core::LogBus`；设置页提示
+  「先做 TLS 可用性测试，只有可用节点交给代理」。`Prober` 支持注入探测函数，
+  `tst_cdn` 用确定性注入覆盖可用过滤、取消和多轮覆盖，另用真实 TLS 路径测超时。
+- CDN 设置页新增「测试节点」按钮，只探测不启用：`CdnSettingsPage::cdnTestRequested`
+  经 `SettingDialog` 到主窗口，由组合根投递到 `NetworkStack::testCdnNodes()`；
+  探测使用独立的 `m_cdnTestProber`，不会停掉正在运行的代理。结果通过回调
+  排回界面线程，`SettingDialog::showCdnTestResult()` 在页面内显示
+  「x/y 可用」及可用/不可用 IP 摘要。

@@ -1,6 +1,7 @@
 ﻿#include "app/views/dialogs/settingdialog.h"
 
 #include "app/views/dialogs/settings/candidatesettingspage.h"
+#include "app/views/dialogs/settings/cdnsettingspage.h"
 #include "app/views/dialogs/settings/generalsettingspage.h"
 #include "app/views/dialogs/settings/grabsettingspage.h"
 #include "app/views/dialogs/settings/notifysettingspage.h"
@@ -44,10 +45,11 @@ void SettingDialog::setUp()
     m_tabWidget->tabBar()->hide();
     m_tabWidget->setDocumentMode(true);
 
-    // 六个分区共用 m_settings 这一个配置入口与 m_config 这同一份模型。
+    // 七个分区共用 m_settings 这一个配置入口与 m_config 这同一份模型。
     m_generalPage = new app::GeneralSettingsPage(m_settings, m_config, m_notifications, this);
     m_grabPage = new app::GrabSettingsPage(m_settings, m_config, m_notifications, this);
     m_candidatePage = new app::CandidateSettingsPage(m_settings, m_config, m_notifications, this);
+    m_cdnPage = new app::CdnSettingsPage(m_settings, m_config, m_notifications, this);
     m_payPage = new app::PaySettingsPage(m_settings, m_config, m_notifications, this);
     m_notifyPage = new app::NotifySettingsPage(m_settings, m_config, m_notifications, this);
     m_wxNotifyPage = new app::WxNotifySettingsPage(m_settings, m_config, m_notifications, this);
@@ -62,10 +64,15 @@ void SettingDialog::setUp()
             this, &SettingDialog::optionalSettingChanged);
     connect(m_payPage, &app::PaySettingsPage::optionalSettingChanged,
             this, &SettingDialog::optionalSettingChanged);
+    connect(m_cdnPage, &app::CdnSettingsPage::cdnConfigChanged,
+            this, &SettingDialog::cdnConfigChanged);
+    connect(m_cdnPage, &app::CdnSettingsPage::cdnTestRequested,
+            this, &SettingDialog::cdnTestRequested);
 
     m_generalPage->build(m_tabWidget);
     m_grabPage->build(m_tabWidget);
     m_candidatePage->build(m_tabWidget);
+    m_cdnPage->build(m_tabWidget);
     m_payPage->build(m_tabWidget);
     m_notifyPage->build(m_tabWidget);
     m_wxNotifyPage->build(m_tabWidget);
@@ -172,6 +179,7 @@ void SettingDialog::showSettingsPage(const QString &pageKey)
     }
     const QString needle = pageKey == QLatin1String("candidate") ? tr("候补")
                          : pageKey == QLatin1String("pay") ? tr("支付")
+                         : pageKey == QLatin1String("cdn") ? tr("CDN设置")
                          : QString();
     if (!needle.isEmpty()) {
         for (int i = 0; i < m_tabWidget->count(); ++i) {
@@ -190,6 +198,13 @@ void SettingDialog::closeCandidate()
 {
     if (m_candidatePage != nullptr) {
         m_candidatePage->closeCandidate();
+    }
+}
+
+void SettingDialog::showCdnTestResult(const QStringList &available, const QStringList &rejected)
+{
+    if (m_cdnPage != nullptr) {
+        m_cdnPage->showTestResult(available, rejected);
     }
 }
 

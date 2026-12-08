@@ -14,6 +14,7 @@
 class QNetworkAccessManager;
 class QNetworkCookieJar;
 namespace core { class LogBus; }
+namespace net::cdn { class Runtime; }
 
 class NetworkAdapter : public QObject
 {
@@ -22,7 +23,9 @@ public:
     typedef std::function<void(QNetworkReply *)> ReplyHandler;
 
     // log 透传给内部 CookieJar：Cookie 落盘失败要走同一个日志出口。
-    explicit NetworkAdapter(core::LogBus *log = nullptr);
+    // cdnRuntime 非空时给 QNAM 安装专用代理工厂；空指针保持原有直连行为。
+    explicit NetworkAdapter(core::LogBus *log = nullptr,
+                            net::cdn::Runtime *cdnRuntime = nullptr);
 
     // Cookie 作用域按请求指定，连接与 CookieJar 仍只有一套：会话状态不再按
     // 传输方法分裂。setHeaders 根据 scope 决定手动拼哪些 Cookie（Session 只拼

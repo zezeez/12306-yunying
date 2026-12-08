@@ -1,6 +1,7 @@
 #include "net/transport/httptransport.h"
 #include "core/domain/literals.h"
 #include "net/common/endpoints.h"
+#include "net/cdn/cdnproxy.h"
 #include "net/transport/limitedfilewriter.h"
 
 #include <QNetworkReply>
@@ -18,9 +19,10 @@ const QUrl &loginPage()
 
 } // namespace
 
-HttpTransport::HttpTransport(NetMetrics &metrics, core::LogBus &log)
+HttpTransport::HttpTransport(NetMetrics &metrics, core::LogBus &log,
+                             net::cdn::Runtime *cdnRuntime)
     : net::EventClient(metrics, log)
-    , networkAdapter(&log)
+    , networkAdapter(&log, cdnRuntime)
     , m_referer(loginPage())
     , m_rtt(metrics, &metrics)
     , m_redirect(m_rtt, &log)
@@ -105,6 +107,11 @@ void HttpTransport::abortAll()
 {
     m_rtt.abortAll();
     networkAdapter.abortAllReplies();
+}
+
+void HttpTransport::clearConnectionCache()
+{
+    networkAdapter.clearConnectionCache();
 }
 
 int HttpTransport::pendingRttCount() const

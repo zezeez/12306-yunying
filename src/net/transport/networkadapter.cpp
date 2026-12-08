@@ -4,15 +4,20 @@
 #include <QNetworkCookie>
 #include <QNetworkCookieJar>
 
+#include "net/cdn/cdnproxy.h"
 #include "net/transport/cookieapi.h"
 #include "net/transport/http_request.h"
 #include "net/common/endpoints.h"
 #include "net/common/useragent.h"
 #include "core/log/log_bus.h"
 
-NetworkAdapter::NetworkAdapter(core::LogBus *log)
+NetworkAdapter::NetworkAdapter(core::LogBus *log, net::cdn::Runtime *cdnRuntime)
     : manager(new QNetworkAccessManager(this))
 {
+    // QNAM 接管 factory 所有权；禁用时 factory 返回 NoProxy，无需改业务请求。
+    if (cdnRuntime != nullptr) {
+        manager->setProxyFactory(new net::cdn::ProxyFactory(cdnRuntime));
+    }
     // 只保留一套连接与 CookieJar：之前按 get2/anyGet 走次 Jar 的写法会让
     // 查询与下单落在两个会话里，重启后次 Jar 丢失，登录态难以解释。
     manager->setCookieJar(new CookieAPI(log));

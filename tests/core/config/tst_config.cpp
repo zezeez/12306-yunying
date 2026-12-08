@@ -186,6 +186,9 @@ void ConfigTest::loaderCoversEverySchemaKey()
     // 登录三项现在由 ConfigData 持有（UserLoginInfo），只剩已选席别归界面自己管。
     const QSet<QString> uiOwned = {
         QStringLiteral("seat_type/selected_seat_type"),
+        QStringLiteral("cdn_proxy/enabled"),
+        QStringLiteral("cdn_proxy/ip_list"),
+        QStringLiteral("cdn_proxy/port"),
     };
 
     QSet<QString> declared;
@@ -254,7 +257,8 @@ void ConfigTest::schemaKeysMatchDeclaredConstants()
         core::kCandidateSettingAcceptNewTrain, core::kCandidateSettingAcceptNoSeat, core::kCandidateSettingCandidateTicket, core::kCandidateSettingEndCandidateIndex,
         core::kCandidateSettingExtraDate, core::kCandidateSettingExtraDate2, core::kCandidateSettingExtraDate2En, core::kCandidateSettingExtraDateEn,
         core::kCandidateSettingExtraEndHour, core::kCandidateSettingExtraStartHour, core::kCandidateSettingForceCandidate, core::kCandidateSettingOnlyCandidate,
-        core::kCandidateSettingPrioCandidate, core::kEmailNotifyAdvanceMode, core::kEmailNotifyAuthCode,
+        core::kCandidateSettingPrioCandidate, core::kCdnProxyEnabled, core::kCdnProxyIpList,
+        core::kCdnProxyPort, core::kEmailNotifyAdvanceMode, core::kEmailNotifyAuthCode,
         core::kEmailNotifyEmailEnableSsl, core::kEmailNotifyEmailNotifyEn, core::kEmailNotifyEmailPort, core::kEmailNotifyEmailServer,
         core::kEmailNotifyKeepAuthCode, core::kEmailNotifyReceiverMailAddress, core::kEmailNotifySenderMailDdress, core::kGrabSettingAcceptNewTrain,
         core::kGrabSettingAutoFrozenTrain, core::kGrabSettingFrozenSeconds, core::kGrabSettingGrabCustom, core::kGrabSettingGrabFixedTime,

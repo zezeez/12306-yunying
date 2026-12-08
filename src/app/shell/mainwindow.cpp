@@ -44,6 +44,7 @@
 #include "net/contracts/iorderflowservice.h"
 #include "core/protocol/traininfoparser.h"
 #include <QDebug>
+#include <QMetaObject>
 #include <QCompleter>
 #include <QLabel>
 #include <QAbstractAnimation>
@@ -548,6 +549,34 @@ void MainWindow::connectServiceEvents()
     // 开关仍在设置页；它变了就刷新清单里的只读状态。
     connect(settingDialog, &SettingDialog::optionalSettingChanged, this, [this]() {
         m_selection->refreshOptionalState();
+    });
+
+    // CDN 设置只发意图：配置值由主窗口统一读出，再交给组合根投递到网络线程。
+    connect(settingDialog, &SettingDialog::cdnConfigChanged, this, [this]() {
+        if (!m_cdnConfigApplier) {
+            return;
+        }
+        const bool enabled = m_configService.value(core::kCdnProxyEnabled, false).toBool();
+        const int port = m_configService.value(core::kCdnProxyPort, 8899).toInt();
+        const QString ips = m_configService.value(core::kCdnProxyIpList, QString()).toString();
+        m_cdnConfigApplier(enabled, port, ips);
+    });
+
+    // 「测试节点」只探测：结果从网络线程回到本对象，再排到界面线程写设置页。
+    connect(settingDialog, &SettingDialog::cdnTestRequested, this, [this](const QString &ipText) {
+        if (!m_cdnTester) {
+            return;
+        }
+        m_cdnTester(ipText, [this](const QStringList &available, const QStringList &rejected) {
+            QMetaObject::invokeMethod(
+                this,
+                [this, available, rejected]() {
+                    if (settingDialog != nullptr) {
+                        settingDialog->showCdnTestResult(available, rejected);
+                    }
+                },
+                Qt::QueuedConnection);
+        });
     });
 }
 
@@ -1458,6 +1487,17 @@ void MainWindow::about()
 void MainWindow::onlineHelp()
 {
     QDesktopServices::openUrl(QUrl(_("https://op9.top/help.html#quick-start")));
+}
+
+void MainWindow::setCdnConfigApplier(std::function<void(bool, int, QString)> applier)
+{
+    m_cdnConfigApplier = std::move(applier);
+}
+
+void MainWindow::setCdnTester(
+    std::function<void(QString, std::function<void(QStringList, QStringList)>)> tester)
+{
+    m_cdnTester = std::move(tester);
 }
 
 MainWindow::~MainWindow()

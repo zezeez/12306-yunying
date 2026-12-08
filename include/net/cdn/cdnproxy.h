@@ -1,0 +1,100 @@
+#ifndef NET_CDN_CDNPROXY_H
+#define NET_CDN_CDNPROXY_H
+
+#include <QList>
+#include <QNetworkProxy>
+#include <QObject>
+#include <QString>
+#include <QStringList>
+
+#include <atomic>
+
+class QNetworkProxyQuery;
+class QProcess;
+
+namespace core {
+class LogBus;
+}
+
+namespace net::cdn {
+
+// 本地 CONNECT 代理只服务 12306 主域：URL / Host / SNI / 证书校验全由 QNAM
+// 按原域名处理，代理只在 TCP 层把流量送到用户选择的 IP。
+inline constexpr char kTargetHost[] = "kyfw.12306.cn";
+inline constexpr quint16 kTargetPort = 443;
+inline constexpr quint16 kDefaultProxyPort = 8899;
+inline constexpr int kMaxAddresses = 64;
+
+struct Config
+{
+    bool enabled = false;
+    quint16 port = kDefaultProxyPort;
+    QStringList addresses;
+};
+
+// 协议层解析：一行一个 IP，忽略空行与 # 注释，去重并拒绝环回/组播/未指定地址。
+// port 越界时回退默认端口并写入 error；启用但没有可用 IP 也算配置错误。
+Config parseConfig(const QString &ipText, bool enabled, int port, QString *error = nullptr);
+
+// QNAM 与子进程之间的只读桥：queryProxy() 在网络线程调用，这里只放原子值。
+class Runtime : public QObject
+{
+    Q_OBJECT
+public:
+    explicit Runtime(QObject *parent = nullptr);
+
+    bool enabled() const;
+    quint16 port() const;
+    void setState(bool enabled, quint16 port);
+
+private:
+    std::atomic<bool> m_enabled{false};
+    std::atomic<quint16> m_port{kDefaultProxyPort};
+};
+
+// 只拦截目标域名；其他请求（含本地代理地址本身）保持 NoProxy。
+class ProxyFactory : public QNetworkProxyFactory
+{
+public:
+    explicit ProxyFactory(const Runtime *runtime);
+
+    QList<QNetworkProxy> queryProxy(const QNetworkProxyQuery &query = QNetworkProxyQuery()) override;
+
+private:
+    const Runtime *m_runtime = nullptr;
+};
+
+// 网络线程内的子进程控制器。启动参数携带端口与 IP 列表，配置变化即重启子进程；
+// 关闭 CDN 时先 terminate，再 kill 兜底，确保端口被释放。
+class Controller : public QObject
+{
+    Q_OBJECT
+public:
+    Controller(Runtime &runtime, core::LogBus *log, QString program = QString(),
+               QObject *parent = nullptr);
+    ~Controller() override;
+
+    Controller(const Controller &) = delete;
+    Controller &operator=(const Controller &) = delete;
+
+    void apply(const Config &config);
+    void stop();
+
+    bool isRunning() const;
+    QString lastError() const;
+    QString programPath() const;
+
+private:
+    void writeLog(const QString &message) const;
+    void terminateProcess();
+
+    Runtime &m_runtime;
+    core::LogBus *m_log = nullptr;
+    QString m_program;
+    QProcess *m_process = nullptr;
+    QString m_lastError;
+};
+
+} // namespace net::cdn
+
+#endif // NET_CDN_CDNPROXY_H

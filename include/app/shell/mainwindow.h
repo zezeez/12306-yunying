@@ -24,6 +24,7 @@
 #include <QProgressBar>
 #include <QDateEdit>
 #include <QProgressDialog>
+#include <functional>
 // 具体对话框/图表/通知头只在 mainwindow.cpp 里出现：头文件只留指针，
 // 避免主窗口头把整个 app 层的界面实现都拽进来。NTP 是值成员，仍需完整类型。
 #include "lib/ntp/include/ntp.h"
@@ -84,6 +85,12 @@ public:
                        core::ConfigService &configService, QWidget *parent = nullptr);
     ~MainWindow();
     void setUp();
+
+    // 由组合根注入：把 CDN 配置投递到网络线程。界面不认识 NetworkStack 实体。
+    void setCdnConfigApplier(std::function<void(bool, int, QString)> applier);
+
+    // 由组合根注入：把「测试节点」请求投递到网络线程，结果回调再投回界面线程。
+    void setCdnTester(std::function<void(QString, std::function<void(QStringList, QStringList)>)> tester);
 
 public slots:
 
@@ -227,6 +234,8 @@ private:
     quint64 m_queryGeneration = 0;
     const ConfigData *m_config;
     core::ConfigService &m_configService;
+    std::function<void(bool, int, QString)> m_cdnConfigApplier;
+    std::function<void(QString, std::function<void(QStringList, QStringList)>)> m_cdnTester;
 
     app::FlowView *m_flowView = nullptr;  // 所有 flow 的对话框/样式渲染出口
     UpgradeManager *m_upgrade = nullptr;  // 真正下载与安装更新包的 view 侧对象

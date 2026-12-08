@@ -1,5 +1,7 @@
 #include "net/networkstack.h"
 
+#include "net/cdn/cdnproxy.h"
+#include "net/cdn/cdnprobe.h"
 #include "net/transport/httptransport.h"
 #include "net/contracts/iloginservice.h"
 #include "net/contracts/ipayservice.h"
@@ -46,7 +48,14 @@ NetworkStack::NetworkStack(core::LogBus &logBus, net::PresentationMessages messa
     m_tempFiles.reset(new TempFileRegistry);
     m_metrics.reset(new NetMetrics(this));
 
-    m_http.reset(new HttpTransport(*m_metrics, m_logBus));
+    // CDN 运行时先于 HttpTransport 建立：QNAM 的 proxy factory 在网络线程构造期
+    // 就拿到它，之后只读写原子状态，不跨线程触碰 QProcess。
+    m_cdnRuntime.reset(new cdn::Runtime(this));
+    m_cdnProber.reset(new cdn::Prober(&m_logBus, cdn::Prober::Probe(), cdn::kProbeTimeoutMs, this));
+    m_cdnTestProber.reset(new cdn::Prober(&m_logBus, cdn::Prober::Probe(), cdn::kProbeTimeoutMs, this));
+    m_cdnProxy.reset(new cdn::Controller(*m_cdnRuntime, &m_logBus, QString(), this));
+
+    m_http.reset(new HttpTransport(*m_metrics, m_logBus, m_cdnRuntime.get()));
 
     // 查票域需要两个兄弟域的动作，用回调注入而不是反向指针：
     // 「拉车站名文件」「发布车站名正文」属于支撑域，「取当前选中的乘车人姓名」
@@ -132,6 +141,111 @@ ISupportService *NetworkStack::support() const
     return m_support.get();
 }
 
+void NetworkStack::applyCdnConfig(bool enabled, int port, const QString &ipText)
+{
+    if (QThread::currentThread() != thread()) {
+        m_logBus.post(QStringLiteral("CDN 配置入口被跨线程调用，已拒绝（应由 NetworkExecutor::post 投递）"));
+        return;
+    }
+
+    // 每次配置变化都作废上一轮探测：迟到的结果不能启动已经关掉的代理。
+    ++m_cdnGeneration;
+    const int generation = m_cdnGeneration;
+    if (m_cdnProber) {
+        m_cdnProber->cancel();
+    }
+
+    // 关闭时不需要解析历史文本：避免旧配置里的无效 IP 每次启动都刷一条告警。
+    cdn::Config config;
+    if (enabled) {
+        QString error;
+        config = cdn::parseConfig(ipText, true, port, &error);
+        if (!error.isEmpty()) {
+            m_logBus.post(error);
+        }
+    }
+
+    // 探测期间一律直连：旧代理先停，未验证的 IP 不先接流量。
+    if (m_cdnProxy) {
+        m_cdnProxy->stop();
+    }
+    if (m_http) {
+        m_http->clearConnectionCache();
+    }
+    if (!config.enabled) {
+        return;
+    }
+
+    m_logBus.post(QObject::tr("正在测试 %1 个 CDN 节点（每个最长 %2 ms）...")
+                      .arg(config.addresses.size()).arg(cdn::kProbeTimeoutMs));
+    if (!m_cdnProber) {
+        if (m_cdnProxy) {
+            m_cdnProxy->apply(config);
+        }
+        return;
+    }
+
+    m_cdnProber->start(config.addresses, [this, generation, config](const QStringList &available) {
+        if (generation != m_cdnGeneration || m_shutdown) {
+            return;
+        }
+        cdn::Config tested = config;
+        tested.addresses = available;
+        if (available.isEmpty()) {
+            tested.enabled = false;
+            m_logBus.post(QObject::tr("没有可用的 CDN 节点，请求保持直连"));
+        } else {
+            m_logBus.post(QObject::tr("CDN 节点测试通过：启用 %1 个可用节点")
+                              .arg(available.size()));
+        }
+        if (m_cdnProxy) {
+            m_cdnProxy->apply(tested);
+        }
+        // 切换节点后不许复用探测期间建立的直连连接。
+        if (m_http) {
+            m_http->clearConnectionCache();
+        }
+    });
+}
+
+void NetworkStack::testCdnNodes(const QString &ipText,
+                                std::function<void(QStringList, QStringList)> done)
+{
+    if (QThread::currentThread() != thread()) {
+        m_logBus.post(QStringLiteral("CDN 节点测试入口被跨线程调用，已拒绝（应由 NetworkExecutor::post 投递）"));
+        return;
+    }
+    if (!done) {
+        return;
+    }
+
+    QString error;
+    // 端口与本次测试无关，只借用同一套解析规则（每行一个 IP、去重、拒绝非法地址）。
+    const cdn::Config config = cdn::parseConfig(ipText, true, cdn::kDefaultProxyPort, &error);
+    if (!error.isEmpty()) {
+        m_logBus.post(error);
+    }
+    if (!config.enabled || config.addresses.isEmpty()) {
+        done(QStringList(), QStringList());
+        return;
+    }
+    if (!m_cdnTestProber) {
+        done(QStringList(), config.addresses);
+        return;
+    }
+
+    const QStringList candidates = config.addresses;
+    m_cdnTestProber->start(candidates, [candidates, done](const QStringList &available) {
+        QStringList rejected;
+        for (const QString &address : candidates) {
+            if (!available.contains(address)) {
+                rejected.append(address);
+            }
+        }
+        done(available, rejected);
+    });
+}
+
 void NetworkStack::wireDomainCollaboration()
 {
     // 登录成功 → 拉乘车人、取公网 IP、初始化余票接口。
@@ -203,6 +317,18 @@ void NetworkStack::shutdown()
     if (m_executor) {
         m_executor->markShutdown();
     }
+    // 先作废探测并停本地代理子进程：迟到结果不能再拉起代理，
+    // 后续请求必须走直连，不能再连到即将消失的端口。
+    ++m_cdnGeneration;
+    if (m_cdnProber) {
+        m_cdnProber->cancel();
+    }
+    if (m_cdnTestProber) {
+        m_cdnTestProber->cancel();
+    }
+    if (m_cdnProxy) {
+        m_cdnProxy->stop();
+    }
 
     // 1) 先停外部驱动源：中转查询定时器（登录保活定时器现在归 LoginClient 自己）。
     if (m_midTrain) {
@@ -226,6 +352,10 @@ void NetworkStack::shutdown()
     // 4) 传输层与中间站查询最后销毁：它们的回调都捕获了上面的协议对象。
     m_midTrain.reset();
     m_http.reset();
+    m_cdnProxy.reset();
+    m_cdnProber.reset();
+    m_cdnTestProber.reset();
+    m_cdnRuntime.reset();
     m_tempFiles.reset();
     m_session.reset();
     m_state.reset();

@@ -2,6 +2,7 @@
 #define SETTINGDIALOG_H
 
 #include <QDialog>
+#include <QStringList>
 #include <QVector>
 
 #include "core/config/config_service.h"
@@ -16,6 +17,7 @@ class NotificationService;
 class GeneralSettingsPage;
 class GrabSettingsPage;
 class CandidateSettingsPage;
+class CdnSettingsPage;
 class NotifySettingsPage;
 class WxNotifySettingsPage;
 class PaySettingsPage;
@@ -53,12 +55,21 @@ public slots:
     // 候补流程结束时清掉清单里的「候补购票」开关。
     void closeCandidate();
 
+    // 节点探测结束（已在界面线程）：把可用/不可用清单回写 CDN 设置页。
+    void showCdnTestResult(const QStringList &available, const QStringList &rejected);
+
 signals:
     // 时间服务器变更后请求主窗口重新对时（应用级动作，不归设置页做）。
     void timeSyncRequested();
 
     // 候补/支付开关变了：主窗口据此刷新抢票清单里的只读状态。
     void optionalSettingChanged();
+
+    // CDN 配置变了：主窗口把启用状态、端口和 IP 文本投递到网络线程。
+    void cdnConfigChanged();
+
+    // CDN 设置页请求测试节点：只探测，不改动正在运行的代理。
+    void cdnTestRequested(const QString &ipText);
 
 protected:
     // 记住窗口尺寸与上次打开的页签；设置本身是即时保存的。
@@ -76,6 +87,7 @@ private:
     app::GeneralSettingsPage *m_generalPage = nullptr;
     app::GrabSettingsPage *m_grabPage = nullptr;
     app::CandidateSettingsPage *m_candidatePage = nullptr;
+    app::CdnSettingsPage *m_cdnPage = nullptr;
     app::NotifySettingsPage *m_notifyPage = nullptr;
     app::WxNotifySettingsPage *m_wxNotifyPage = nullptr;
     app::PaySettingsPage *m_payPage = nullptr;

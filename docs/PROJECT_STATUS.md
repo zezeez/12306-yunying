@@ -6,11 +6,11 @@
 > 这份清单存在的理由：评审 finding 14 指出文档里的数字没有生成机制，
 > 正在退化成不可信的「历史快照」。
 
-生成时的提交：`ad25fb5`
+生成时的提交：`fb65824`
 
 ## 测试
 
-- 测试套件数：**24**
+- 测试套件数：**25**
   - `app`
   - `app/completer`
   - `app/notify`
@@ -32,6 +32,7 @@
   - `core/sm4`
   - `core/update`
   - `core/updateinstall`
+  - `net/cdn`
   - `net/download`
   - `net/endpoints`
   - `net/net`
@@ -47,10 +48,10 @@
 
 | 文件 | 行数 |
 | --- | ---: |
-| `src/app/shell/mainwindow.cpp` | 1466 |
-| `include/app/shell/mainwindow.h` | 242 |
-| `src/app/views/dialogs/settingdialog.cpp` | 199 |
-| `include/app/views/dialogs/settingdialog.h` | 88 |
+| `src/app/shell/mainwindow.cpp` | 1506 |
+| `include/app/shell/mainwindow.h` | 251 |
+| `src/app/views/dialogs/settingdialog.cpp` | 214 |
+| `include/app/views/dialogs/settingdialog.h` | 100 |
 | `src/app/views/dialogs/settings/settingspage.cpp` | 20 |
 | `include/app/views/dialogs/settings/settingspage.h` | 54 |
 | `src/app/views/dialogs/settings/generalsettingspage.cpp` | 361 |
