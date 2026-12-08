@@ -314,20 +314,22 @@ void TrainNoDialog::renderFromSnapshot()
     }
     m_rendering = true;
     const SelectionSnapshot snap = m_selection->snapshot();
-    m_list->clearList();
+    // 按快照就地刷新：复用现有 item 只改文本和键，不再 clear + 逐条 add。
+    // 这样既保住 currentItem（级联移动能接着移下一趟），setContent 内部
+    // 也只广播一次 listCountChanged，不会在重建中触发 O(n) 次同步/重算。
+    QList<QPair<QString, core::TrainIdentifyKey> > left;
     for (auto it = snap.knownTrains.constBegin(); it != snap.knownTrains.constEnd(); ++it) {
         if (snap.trainSet.contains(it.key())) {
             continue;
         }
-        QListWidgetItem *item = new QListWidgetItem(it.value());
-        item->setData(DoubleListWidget::KeyRole, QVariant::fromValue(it.key()));
-        m_list->addLeftItem(item);
+        left.append(qMakePair(it.value(), it.key()));
     }
+    QList<QPair<QString, core::TrainIdentifyKey> > right;
     for (const core::TrainIdentifyKey &key : snap.trains) {
-        QListWidgetItem *item = new QListWidgetItem(snap.knownTrains.value(key));
-        item->setData(DoubleListWidget::KeyRole, QVariant::fromValue(key));
-        m_list->addRightItem(item);
+        right.append(qMakePair(snap.knownTrains.value(key), key));
     }
+    const QSignalBlocker blocker(m_list);
+    m_list->setContent(left, right);
     m_rendering = false;
     updateSelectedTips(static_cast<int>(m_list->leftListCount()),
                        static_cast<int>(m_list->rightListCount()));

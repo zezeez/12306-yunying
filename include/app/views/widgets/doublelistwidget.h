@@ -2,6 +2,7 @@
 #define DOUBLELISTWIDGET_H
 #include <QObject>
 #include <QList>
+#include <QPair>
 #include <QListWidget>
 #include <QPushButton>
 #include <QLabel>
@@ -52,6 +53,11 @@ public:
     void clearLeftList();
     void clearRightList();
     void clearList();
+    // 按 (展示文本, 键) 序列就地刷新两侧：复用现有 item，只改文本和键，
+    // 多退少补。用于模型快照重绘——保留 currentItem 与选中行，级联移动
+    // 才不会丢焦点；结束时只广播一次 listCountChanged。
+    void setContent(const QList<QPair<QString, core::TrainIdentifyKey>> &left,
+                    const QList<QPair<QString, core::TrainIdentifyKey>> &right);
     const QListWidgetItem *currentLeftItem() const;
     const QListWidgetItem *currentRightItem() const;
     QString leftTitle() const;

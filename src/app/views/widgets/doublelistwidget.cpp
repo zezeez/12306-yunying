@@ -1,6 +1,7 @@
 #include "app/views/widgets/doublelistwidget.h"
 #include <QVBoxLayout>
 #include <QHBoxLayout>
+#include <QVariant>
 
 namespace {
 
@@ -278,7 +279,15 @@ void DoubleListWidget::moveCurrentLeftItemToRight()
     QListWidgetItem *leftItem = leftListWidget->currentItem();
 
     if (leftItem) {
-        QListWidgetItem *item = leftListWidget->takeItem(leftListWidget->currentRow());
+        const int row = leftListWidget->currentRow();
+        QListWidgetItem *item = leftListWidget->takeItem(row);
+        // 焦点留在左列的下一趟车（到末尾则退回上一行）：连续点箭头即可
+        // 依次把车次移过去。随后模型广播触发 setContent，会按键保住这个焦点。
+        const int next = (row < leftListWidget->count())
+                             ? row : leftListWidget->count() - 1;
+        if (next >= 0) {
+            leftListWidget->setCurrentRow(next);
+        }
         QList<QListWidgetItem *> itemList = rightListWidget->findItems(item->text(), Qt::MatchExactly);
         if (itemList.isEmpty()) {
             rightListWidget->addItem(item);
@@ -318,7 +327,14 @@ void DoubleListWidget::moveCurrentRightItemToLeft()
     QListWidgetItem *rightItem = rightListWidget->currentItem();
 
     if (rightItem) {
-        QListWidgetItem *item = rightListWidget->takeItem(rightListWidget->currentRow());
+        const int row = rightListWidget->currentRow();
+        QListWidgetItem *item = rightListWidget->takeItem(row);
+        // 与左→右对称：焦点留在右列的下一项，方便连续移回。
+        const int next = (row < rightListWidget->count())
+                             ? row : rightListWidget->count() - 1;
+        if (next >= 0) {
+            rightListWidget->setCurrentRow(next);
+        }
         QList<QListWidgetItem *> itemList = leftListWidget->findItems(item->text(), Qt::MatchExactly);
         if (itemList.isEmpty()) {
             leftListWidget->addItem(item);
@@ -409,6 +425,61 @@ void DoubleListWidget::clearList()
     clearLeftList();
     clearRightList();
     emit listCountChanged(0, 0);
+}
+
+// 就地刷新一侧：按索引把已有 item 的 text/key 改成目标值，多退少补。
+// 不调用 addLeftItem/delLeftItem 那套带广播的接口，避免每项一次信号；
+// 也不 setCurrentItem，保住用户当下的选中行（级联移动时要接着用）。
+static void refreshList(QListWidget *list,
+                        const QList<QPair<QString, core::TrainIdentifyKey> > &content)
+{
+    const int target = content.size();
+    while (list->count() > target) {
+        delete list->takeItem(list->count() - 1);
+    }
+    while (list->count() < target) {
+        list->addItem(new QListWidgetItem);
+    }
+    for (int row = 0; row < target; ++row) {
+        QListWidgetItem *item = list->item(row);
+        item->setText(content.at(row).first);
+        item->setData(DoubleListWidget::KeyRole,
+                      QVariant::fromValue(content.at(row).second));
+    }
+}
+
+void DoubleListWidget::setContent(
+    const QList<QPair<QString, core::TrainIdentifyKey> > &left,
+    const QList<QPair<QString, core::TrainIdentifyKey> > &right)
+{
+    // 两侧行数可能变化（左减右增），先把 currentItem 的键记下来，刷新后
+    // 按键把焦点放回同一趟车——它可能已经从左侧挪到了右侧。
+    const core::TrainIdentifyKey leftKey = currentLeftItem()
+        ? currentLeftItem()->data(KeyRole).value<core::TrainIdentifyKey>()
+        : core::TrainIdentifyKey();
+    const core::TrainIdentifyKey rightKey = currentRightItem()
+        ? currentRightItem()->data(KeyRole).value<core::TrainIdentifyKey>()
+        : core::TrainIdentifyKey();
+
+    refreshList(leftListWidget, left);
+    refreshList(rightListWidget, right);
+
+    auto focusByKey = [](QListWidget *list, const core::TrainIdentifyKey &key) {
+        if (key.isEmpty()) {
+            return;
+        }
+        for (int row = 0; row < list->count(); ++row) {
+            if (list->item(row)->data(KeyRole).value<core::TrainIdentifyKey>() == key) {
+                list->setCurrentRow(row);
+                return;
+            }
+        }
+    };
+    focusByKey(leftListWidget, leftKey);
+    focusByKey(rightListWidget, rightKey);
+
+    updateMoveEnable();
+    emit listCountChanged(leftListWidget->count(), rightListWidget->count());
 }
 
 const QListWidgetItem *DoubleListWidget::currentLeftItem() const
