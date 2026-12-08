@@ -12,6 +12,7 @@
 #include "core/domain/passenger.h"
 #include "core/domain/station_directory.h"
 #include "core/domain/train_identify_key.h"
+#include "core/protocol/feedback.h"
 #include "core/protocol/saletime.h"
 #include "core/protocol/stopstation.h"
 #include "core/protocol/ticketqueryresult.h"
@@ -49,6 +50,10 @@ public:
     // 快速触发（双击、定时器与手点重合）都可能在网络线程启动前读到"空闲"，
     // 后一次仍会推进代次并被网络侧丢弃，结果被 presenter 当成过期结果。
     virtual bool tryBeginTicketQuery() = 0;
+    // 网络线程入口：放弃当前这轮余票查询，abort 在途请求并释放单飞名额。
+    // 界面须经 NetworkExecutor::post() 投递；迟到的回包会被忽略，不会
+    // 再触发分析或更新表格。
+    virtual void cancelTicketQuery() = 0;
     // 任意线程可读：当前是否有一轮余票查询已占位或在途。
     virtual bool isTicketQueryInFlight() const = 0;
     // 以下均为网络线程入口。
@@ -84,8 +89,9 @@ signals:
     void relayTimeListReceived(const core::RelayTimeList &relays);
     // 查票过程发现登录态已失效：事实，是否停抓票、要不要收起乘车人窗口由 app 层决定。
     void sessionExpired();
-    // 服务端下发的提示文本，界面自行决定展示方式。
-    void infoMessage(const QString &message);
+    // 结构化反馈：发送方给出严重程度与可否重试，界面据此决定落点，
+    // 不再用中文关键字猜测"这是不是错误"。
+    void infoMessage(const core::FeedbackMessage &message);
 };
 
 #endif // NET_IQUERYSERVICE_H

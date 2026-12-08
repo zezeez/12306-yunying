@@ -1,9 +1,11 @@
 #include "app/views/widgets/logdock.h"
 
 #include <QBrush>
+#include <QComboBox>
 #include <QDateTime>
 #include <QDialog>
 #include <QHBoxLayout>
+#include <QLineEdit>
 #include <QPushButton>
 #include <QTextBrowser>
 #include <QTextCharFormat>
@@ -58,11 +60,36 @@ LogDock::LogDock(QWidget *parent)
     m_latencyChart = new LineChartView;
     m_latencyChart->legendHide();
 
-    QHBoxLayout *layout = new QHBoxLayout(this);
+    QHBoxLayout *contentRow = new QHBoxLayout;
+    contentRow->setSpacing(0);
+    contentRow->addWidget(m_browser);
+    contentRow->addWidget(m_latencyChart);
+
+    // 过滤栏：错误 toast 消失后可以打开日志并直接筛到错误。
+    QHBoxLayout *filterRow = new QHBoxLayout;
+    filterRow->setContentsMargins(6, 4, 6, 4);
+    filterRow->setSpacing(6);
+    m_filterCb = new QComboBox;
+    m_filterCb->addItem(tr("全部"), QStringLiteral("all"));
+    m_filterCb->addItem(tr("只看错误"), QStringLiteral("error"));
+    m_filterCb->addItem(tr("只看抢票"), QStringLiteral("grab"));
+    m_filterCb->setToolTip(tr("日志级别过滤"));
+    m_filterCb->setAccessibleName(tr("日志过滤"));
+    m_searchLe = new QLineEdit;
+    m_searchLe->setPlaceholderText(tr("搜索日志"));
+    m_searchLe->setToolTip(tr("按关键字过滤日志"));
+    m_searchLe->setAccessibleName(tr("搜索日志"));
+    filterRow->addWidget(m_filterCb);
+    filterRow->addWidget(m_searchLe, 1);
+    connect(m_filterCb, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, &LogDock::applyLogFilter);
+    connect(m_searchLe, &QLineEdit::textChanged, this, &LogDock::applyLogFilter);
+
+    QVBoxLayout *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
-    layout->addWidget(m_browser);
-    layout->addWidget(m_latencyChart);
+    layout->addLayout(filterRow);
+    layout->addLayout(contentRow, 1);
 
     // 历史提交窗口：和运行日志分开保留，抢票期间才有内容。
     m_historyDialog = new QDialog(this);
@@ -86,7 +113,7 @@ LogDock::LogDock(QWidget *parent)
 void LogDock::appendLog(const QString &text)
 {
     const QString line = stampedLine(QDateTime::currentDateTime(), text);
-    appendPlainLine(m_browser, line, kNormalLogColor);
+    recordLine(line, kNormalLogColor);
     if (m_isFlowBusy && m_isFlowBusy()) {
         appendPlainLine(m_historyBrowser, line, kNormalLogColor);
     }
@@ -94,7 +121,7 @@ void LogDock::appendLog(const QString &text)
 
 void LogDock::appendColorLog(const QString &text, const QColor &color)
 {
-    appendPlainLine(m_browser, stampedLine(QDateTime::currentDateTime(), text), color);
+    recordLine(stampedLine(QDateTime::currentDateTime(), text), color);
 }
 
 void LogDock::onBusMessage(const QDateTime &timestamp, const QString &text)
@@ -107,9 +134,51 @@ void LogDock::onBusMessage(const QDateTime &timestamp, const QString &text)
             line += QStringLiteral(" (+%1ms)").arg(lagMs);
         }
     }
-    appendPlainLine(m_browser, line, kNormalLogColor);
+    recordLine(line, kNormalLogColor);
     if (m_isFlowBusy && m_isFlowBusy()) {
         appendPlainLine(m_historyBrowser, line, kNormalLogColor);
+    }
+}
+
+void LogDock::recordLine(const QString &line, const QColor &color)
+{
+    m_logEntries.append(qMakePair(line, color));
+    if (m_logEntries.size() > 5000) {
+        m_logEntries.remove(0, m_logEntries.size() - 5000);
+    }
+    if (lineMatchesFilter(line)) {
+        appendPlainLine(m_browser, line, color);
+    }
+}
+
+bool LogDock::lineMatchesFilter(const QString &line) const
+{
+    const QString mode = m_filterCb != nullptr ? m_filterCb->currentData().toString()
+                                               : QStringLiteral("all");
+    if (mode == QStringLiteral("error")) {
+        const bool isError = line.contains(tr("失败")) || line.contains(tr("错误"))
+                             || line.contains(tr("异常")) || line.contains(tr("超时"));
+        if (!isError) {
+            return false;
+        }
+    } else if (mode == QStringLiteral("grab")
+               && !(line.contains(tr("抢票")) || line.contains(tr("候补")))) {
+        return false;
+    }
+    const QString keyword = m_searchLe != nullptr ? m_searchLe->text().trimmed() : QString();
+    return keyword.isEmpty() || line.contains(keyword, Qt::CaseInsensitive);
+}
+
+void LogDock::applyLogFilter()
+{
+    if (m_browser == nullptr) {
+        return;
+    }
+    m_browser->clear();
+    for (const auto &entry : m_logEntries) {
+        if (lineMatchesFilter(entry.first)) {
+            appendPlainLine(m_browser, entry.first, entry.second);
+        }
     }
 }
 
@@ -128,6 +197,18 @@ void LogDock::showHistoryDialog()
 void LogDock::clearLog()
 {
     m_browser->clear();
+    m_logEntries.clear();
+}
+
+void LogDock::focusErrorLogs()
+{
+    if (m_filterCb != nullptr) {
+        const int index = m_filterCb->findData(QStringLiteral("error"));
+        if (index >= 0 && m_filterCb->currentIndex() != index) {
+            m_filterCb->setCurrentIndex(index);
+        }
+    }
+    applyLogFilter();
 }
 
 void LogDock::setFlowBusyChecker(std::function<bool()> checker)

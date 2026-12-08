@@ -39,6 +39,8 @@ QueryTicket::QueryTicket(HttpTransport &http, NetMetrics &metrics, core::LogBus 
     qRegisterMetaType<core::SaleTimeStations>("core::SaleTimeStations");
     qRegisterMetaType<core::SaleTimeCatalog>("core::SaleTimeCatalog");
     qRegisterMetaType<core::RelayTimeList>("core::RelayTimeList");
+    // 结构化反馈跨线程送到界面线程，同样必须注册，否则队列连接会丢弃。
+    qRegisterMetaType<core::FeedbackMessage>("core::FeedbackMessage");
 }
 
 AppConfig::ConfigSnapshot QueryTicket::config() const
@@ -128,6 +130,7 @@ void QueryTicket::queryTicket(const core::analysis::AnalysisRequest &input)
     }
     // 冻结界面在发起这一轮查询时的选择；回包到达时不再回读界面状态。
     m_pendingAnalysis = input;
+    m_ticketCanceled = false;
 
     QUrl url;
     // 拷贝一份：快照对象在离开作用域后就没人持有了，配置值要随请求一起存活。
@@ -141,9 +144,21 @@ void QueryTicket::queryTicket(const core::analysis::AnalysisRequest &input)
     QList<std::pair<QString, QString>> headers;
     headers.append(std::pair<QString, QString>("If-Modified-Since", "0"));
     headers.append(std::pair<QString, QString>("Cache-Control", "no-cache"));
-    http().send(HttpRequest::query(url, headers,
-                                   net::http::queryCookieScope(uc.anonymousQuery)),
-                [this](QNetworkReply *reply_) { queryTicketReply(reply_); });
+    m_ticketReply = http().send(HttpRequest::query(url, headers,
+                                                   net::http::queryCookieScope(uc.anonymousQuery)),
+                                [this](QNetworkReply *reply_) { queryTicketReply(reply_); });
+}
+
+void QueryTicket::cancelTicketQuery()
+{
+    // 网络线程入口（界面经 NetworkExecutor::post 投递）。abort 会让在途请求
+    // 立刻失败并释放单飞名额；晚到的回包由 m_ticketCanceled 拦住，不再分析。
+    m_ticketCanceled = true;
+    if (!m_ticketReply.isNull()) {
+        m_ticketReply->abort();
+        m_ticketReply.clear();
+    }
+    m_ticketQueryState.store(TicketQueryIdle, std::memory_order_release);
 }
 
 bool QueryTicket::isTicketQueryInFlight() const
@@ -155,10 +170,20 @@ void QueryTicket::queryTicketReply(QNetworkReply *reply)
 {
     // 无论成功失败都要放开单飞名额，否则一次网络错误会让轮询永久停摆。
     m_ticketQueryState.store(TicketQueryIdle, std::memory_order_release);
+    m_ticketReply.clear();
+    if (m_ticketCanceled) {
+        // 用户已停止这一轮：abort 后仍送达的回调只做清理，不产生任何事实。
+        m_ticketCanceled = false;
+        return;
+    }
 
     QVariantMap varMap;
     const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
     if (!replyCheck.isOk()) {
+        // 失败也是一条事实：带级别与可重试标志发给界面，由它清忙态并落横幅。
+        emit infoMessage(core::FeedbackMessage{_("查询失败：%1").arg(replyCheck.detail),
+                                               core::FeedbackSeverity::Error,
+                                               replyCheck.isRetryable()});
         return;
     }
     //qDebug() << varMap;
@@ -168,6 +193,8 @@ void QueryTicket::queryTicketReply(QNetworkReply *reply)
         QStringList messages = varMap[QStringLiteral("messages")].toStringList();
         if (!messages.isEmpty()) {
             logMessage(_("查询失败，原因: %1").arg(messages[0]));
+            emit infoMessage(core::FeedbackMessage{messages[0], core::FeedbackSeverity::Error,
+                                                   true});
         }
         QString queryUri = varMap[_("c_url")].toString();
         int idx = static_cast<int>(queryUri.indexOf('?'));
@@ -346,7 +373,7 @@ void QueryTicket::getPassengerInfoReply(QNetworkReply *reply)
     emit passengerListsUpdated(selectedPassengerItems, unselectedPassengerItems);
     QString message = data[QStringLiteral("notify_for_gat")].toString();
     if (!message.isEmpty()) {
-        emit infoMessage(message);
+        emit infoMessage(core::FeedbackMessage{message, core::FeedbackSeverity::Info, false});
     }
 }
 

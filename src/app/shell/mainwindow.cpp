@@ -131,6 +131,7 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     // 查询条件行自建控件；条件变化只在面板内部判定。
     m_query = new app::QueryPanel(m_config, &m_stationDir, m_logBus, m_configService, this);
     connect(m_query, &app::QueryPanel::queryRequested, this, &MainWindow::queryTicket);
+    connect(m_query, &app::QueryPanel::queryStopRequested, this, &MainWindow::stopQuery);
     connect(m_query, &app::QueryPanel::showTypeToggled, this, &MainWindow::switchTicketShowType);
     // 自动刷新只发"该查了"的意图：由 queryTicket 统一判定忙态并决定是否发起，
     // 抢票轮询与手动查询共用一条路径，不在这里另开一条网络请求。
@@ -144,8 +145,12 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
         // 抢票/查询在途时跳过本轮但保持节拍，抢票结束后下一拍自动恢复。
         if (m_query != nullptr && m_query->autoRefreshEnabled()) {
             m_autoRefreshTimer->start();
+            m_nextRefreshAt = QDateTime::currentDateTime().addSecs(m_query->autoRefreshSeconds());
         }
     });
+    m_refreshHintTimer = new QTimer(this);
+    m_refreshHintTimer->setInterval(1000);
+    connect(m_refreshHintTimer, &QTimer::timeout, this, &MainWindow::updateRefreshHint);
     connect(m_query, &app::QueryPanel::autoRefreshChanged, this,
             [this](bool enabled, int seconds) {
                 if (m_autoRefreshTimer == nullptr) {
@@ -153,8 +158,19 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
                 }
                 if (enabled && seconds > 0) {
                     m_autoRefreshTimer->start(seconds * 1000);
+                    m_nextRefreshAt = QDateTime::currentDateTime().addSecs(seconds);
+                    if (m_refreshHintTimer != nullptr) {
+                        m_refreshHintTimer->start();
+                    }
+                    updateRefreshHint();
                 } else {
                     m_autoRefreshTimer->stop();
+                    if (m_refreshHintTimer != nullptr) {
+                        m_refreshHintTimer->stop();
+                    }
+                    if (m_query != nullptr) {
+                        m_query->setRefreshHint(tr("已关闭"));
+                    }
                 }
             });
     connect(m_query, &app::QueryPanel::selectionChanged, this, [this]() {
@@ -229,7 +245,11 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
                             .arg(QTime::currentTime().toString(QStringLiteral("HH:mm:ss")))
                             .arg(m_queryCount));
                 }
+                if (m_queryWatchdogTimer != nullptr) {
+                    m_queryWatchdogTimer->stop();
+                }
                 if (m_query != nullptr) {
+                    m_query->setQueryRetry(false);
                     m_query->setQueryBusy(false);
                     m_query->clearValidationError();
                 }
@@ -253,6 +273,13 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     notifyMng->setCloseMode(ECLOSEMANUAL);
 
     m_presenter->setRequeryMidStation(true);
+
+    // FlowView 把抢票确认/运行期错误转成结果区非模态条；版本信息等阻断性
+    // 决策仍走它内部的模态框。
+    connect(m_flowView, &app::FlowView::inlineConfirmationRequested,
+            this, &MainWindow::showInlineConfirmation);
+    connect(m_flowView, &app::FlowView::inlineErrorRequested,
+            this, &MainWindow::showInlineError);
 
     m_upgrade = new UpgradeManager(m_executor, m_supportService, m_logBus, this);
     m_update = new app::UpdateFlow(m_upgrade, this);
@@ -367,7 +394,7 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     });
     connect(m_grab, &app::GrabController::validationFailed, this,
             [this](const QString &field, const QString &message) {
-        showToast(message, true);
+        showToast({message, core::FeedbackSeverity::Error, false});
         // 缺项来自右侧清单时，先展开被折叠/窄窗口隐藏的清单再聚焦对应行。
         if (field == QLatin1String("passenger") || field == QLatin1String("train")
             || field == QLatin1String("seat")) {
@@ -449,24 +476,33 @@ void MainWindow::connectServiceEvents()
             delayChart, &LineChartView::update, Qt::QueuedConnection);
     connect(m_metrics, &NetMetrics::networkQualityUpdated,
             this, &MainWindow::updateNetQualityStatus, Qt::QueuedConnection);
-    connect(m_queryService, &IQueryService::infoMessage, this, [this](const QString &message) {
-        // 查询过程中的提示多为一次性事实：弹模态框会打断抢票，改为底部轻提示。
-        if (m_query != nullptr) {
-            m_query->setQueryBusy(false);
-        }
-        // 失败类提示既进 toast，也把结果区切到错误态，用户不必只靠日志判断。
-        if (message.contains(tr("失败")) || message.contains(tr("错误"))
-            || message.contains(tr("异常"))) {
-            if (m_table != nullptr) {
-                m_table->setQueryError(message);
-            }
-            if (m_statusPanel != nullptr && (m_grab == nullptr || !m_grab->isActive())) {
-                m_statusPanel->setFlowState(tr("查询失败"));
-            }
-        }
-        showToast(message, true);
-        m_logBus->post(message);
-    }, Qt::QueuedConnection);
+    connect(m_queryService, &IQueryService::infoMessage, this,
+            [this](const core::FeedbackMessage &feedback) {
+                // 严重程度由发送方给出，不再靠中文关键字猜测。
+                const bool isError = feedback.severity == core::FeedbackSeverity::Error;
+                if (m_queryWatchdogTimer != nullptr) {
+                    m_queryWatchdogTimer->stop();
+                }
+                if (m_query != nullptr) {
+                    m_query->setQueryRetry(isError || feedback.retryable);
+                    m_query->setQueryBusy(false);
+                }
+                if (isError) {
+                    // 保留上一次的查询结果，只在摘要标出本次失败，避免白表。
+                    if (m_resultSummary != nullptr) {
+                        m_resultSummary->setText(
+                            tr("更新失败 %1")
+                                .arg(QTime::currentTime().toString(QStringLiteral("HH:mm:ss"))));
+                    }
+                    if (m_statusPanel != nullptr && (m_grab == nullptr || !m_grab->isActive())) {
+                        m_statusPanel->setFlowState(tr("查询失败"));
+                    }
+                    showInlineError(tr("查询失败"), feedback.text);
+                }
+                showToast(feedback);
+                m_logBus->post(feedback.text);
+            },
+            Qt::QueuedConnection);
     connect(m_supportService, &ISupportService::stationNamesReceived, this,
             [this](const StationDirectory &directory) {
                 if (!hasStationNameCompleter()) {
@@ -654,6 +690,56 @@ void MainWindow::createCentralWidget()
     resultHeader->addWidget(refreshPb);
     resultLayout->addLayout(resultHeader);
 
+    // 非模态确认/错误条：抢票确认默认焦点在"取消"，运行期错误可关闭并跳日志。
+    // 与 toast 不同，它常驻结果区直到用户处理，不依赖 4 秒计时。
+    m_inlinePrompt = new QWidget;
+    m_inlinePrompt->setObjectName(QStringLiteral("inlinePrompt"));
+    QHBoxLayout *inlineLayout = new QHBoxLayout(m_inlinePrompt);
+    inlineLayout->setContentsMargins(10, 6, 10, 6);
+    inlineLayout->setSpacing(8);
+    m_inlinePromptLabel = new QLabel;
+    m_inlinePromptLabel->setObjectName(QStringLiteral("inlinePromptLabel"));
+    m_inlinePromptLabel->setWordWrap(true);
+    inlineLayout->addWidget(m_inlinePromptLabel, 1);
+    m_inlineCancelPb = new QPushButton(tr("取消"));
+    m_inlineAcceptPb = new QPushButton(tr("开始抢票"));
+    m_inlineAcceptPb->setObjectName(QStringLiteral("primaryButton"));
+    inlineLayout->addWidget(m_inlineCancelPb);
+    inlineLayout->addWidget(m_inlineAcceptPb);
+    m_inlinePrompt->hide();
+    resultLayout->addWidget(m_inlinePrompt);
+    connect(m_inlineAcceptPb, &QPushButton::clicked, this, [this]() {
+        if (m_inlineIsError) {
+            if (m_logDockWidget != nullptr) {
+                if (auto *dock = qobject_cast<LogDock *>(m_logDockWidget->widget())) {
+                    dock->focusErrorLogs();
+                }
+                m_logDockWidget->show();
+                m_logDockWidget->raise();
+            }
+            hideInlinePrompt();
+            return;
+        }
+        const FlowConfirmation cb = std::move(m_pendingConfirmation);
+        m_pendingConfirmation = nullptr;
+        hideInlinePrompt();
+        if (cb) {
+            cb(true);
+        }
+    });
+    connect(m_inlineCancelPb, &QPushButton::clicked, this, [this]() {
+        if (m_inlineIsError) {
+            hideInlinePrompt();
+            return;
+        }
+        const FlowConfirmation cb = std::move(m_pendingConfirmation);
+        m_pendingConfirmation = nullptr;
+        hideInlinePrompt();
+        if (cb) {
+            cb(false);
+        }
+    });
+
     m_grabBanner = new QLabel;
     m_grabBanner->setObjectName(QStringLiteral("grabBanner"));
     m_grabBanner->setWordWrap(true);
@@ -706,12 +792,39 @@ void MainWindow::createCentralWidget()
     m_toast->setObjectName(QStringLiteral("toast"));
     m_toast->setAlignment(Qt::AlignCenter);
     m_toast->setWordWrap(true);
-    m_toast->setAttribute(Qt::WA_TransparentForMouseEvents);
+    // 需要接收"重试/查看日志"链接点击，不能再对鼠标透明。
+    m_toast->setOpenExternalLinks(false);
     m_toast->hide();
     m_toastTimer = new QTimer(this);
     m_toastTimer->setSingleShot(true);
     m_toastTimer->setInterval(4000);
-    connect(m_toastTimer, &QTimer::timeout, m_toast, &QLabel::hide);
+    connect(m_toastTimer, &QTimer::timeout, this, [this]() {
+        m_toast->hide();
+        if (!m_toastQueue.isEmpty()) {
+            const core::FeedbackMessage next = m_toastQueue.takeFirst();
+            QTimer::singleShot(0, this, [this, next]() { showToastNow(next); });
+        }
+    });
+    // 可重试的 toast 带一个内联"重试"链接；Error 则给"查看日志"。
+    connect(m_toast, &QLabel::linkActivated, this, [this](const QString &link) {
+        if (link == QStringLiteral("retry")) {
+            m_toastTimer->stop();
+            m_toast->hide();
+            queryTicket();
+        } else if (link == QStringLiteral("log") && m_logDockWidget != nullptr) {
+            if (auto *dock = qobject_cast<LogDock *>(m_logDockWidget->widget())) {
+                dock->focusErrorLogs();
+            }
+            m_logDockWidget->show();
+            m_logDockWidget->raise();
+        }
+    });
+
+    // 传输层空闲超时 10s；再加 5s 余量覆盖解析与排队，超时后强制清忙态。
+    m_queryWatchdogTimer = new QTimer(this);
+    m_queryWatchdogTimer->setSingleShot(true);
+    m_queryWatchdogTimer->setInterval(15000);
+    connect(m_queryWatchdogTimer, &QTimer::timeout, this, &MainWindow::onQueryWatchdogTimeout);
 }
 
 void MainWindow::restoreUiState()
@@ -726,8 +839,13 @@ void MainWindow::restoreUiState()
     if (m_splitter != nullptr && !splitterState.isEmpty()) {
         m_splitter->restoreState(splitterState);
     }
-    if (m_table != nullptr && settings.contains(QStringLiteral("detailColumns"))) {
-        m_table->setDetailMode(settings.value(QStringLiteral("detailColumns")).toBool());
+    if (m_table != nullptr) {
+        if (settings.contains(QStringLiteral("detailColumns"))) {
+            m_table->setDetailMode(settings.value(QStringLiteral("detailColumns")).toBool());
+        }
+        // 表头宽度与排序列最后恢复：setDetailMode 会套默认宽度，
+        // 之后再用 saveState 覆盖成用户上次拖动/点击的结果。
+        m_table->restoreHeaderState(settings.value(QStringLiteral("tableHeader")).toByteArray());
     }
     if (m_logDockWidget != nullptr && settings.contains(QStringLiteral("logVisible"))) {
         m_logDockWidget->setVisible(settings.value(QStringLiteral("logVisible")).toBool());
@@ -754,6 +872,7 @@ void MainWindow::saveUiState()
     }
     if (m_table != nullptr) {
         settings.setValue(QStringLiteral("detailColumns"), m_table->isDetailMode());
+        settings.setValue(QStringLiteral("tableHeader"), m_table->saveHeaderState());
     }
     if (m_logDockWidget != nullptr) {
         settings.setValue(QStringLiteral("logVisible"), m_logDockWidget->isVisible());
@@ -991,6 +1110,9 @@ void MainWindow::queryTicket()
             // 查询态：条件区禁用并显示“查询中…”，结果区清空并显示占位；
             // 抢票中每一轮自动查询不闪表，沿用上一轮结果。
             m_query->setQueryBusy(true);
+            if (m_queryWatchdogTimer != nullptr) {
+                m_queryWatchdogTimer->start();
+            }
             if (!grabbing && m_table != nullptr) {
                 m_table->setQueryPending();
             }
@@ -1001,6 +1123,69 @@ void MainWindow::queryTicket()
         }
     } else {
         formatOutput(_("出发站或到达站的站点识别码为空！"));
+    }
+}
+
+void MainWindow::updateRefreshHint()
+{
+    if (m_query == nullptr || !m_query->autoRefreshEnabled()) {
+        return;
+    }
+    if (m_grab != nullptr && m_grab->isActive()) {
+        m_query->setRefreshHint(tr("抢票中暂停"));
+    } else if (m_queryService != nullptr && m_queryService->isTicketQueryInFlight()) {
+        m_query->setRefreshHint(tr("查询中延后"));
+    } else {
+        const int remaining = qMax(0, QDateTime::currentDateTime().secsTo(m_nextRefreshAt));
+        m_query->setRefreshHint(tr("%1s 后刷新").arg(remaining));
+    }
+}
+
+void MainWindow::onQueryWatchdogTimeout()
+{
+    // 网络层在预期时间内没给出任何事实：界面必须自行解除忙态。
+    // 推进代次让迟到的回包失效，但不调用 setQueryError，保留上一轮结果。
+    ++m_queryGeneration;
+    if (m_presenter != nullptr) {
+        m_presenter->setAnalysisGeneration(m_queryGeneration);
+    }
+    if (m_query != nullptr) {
+        m_query->setQueryRetry(true);
+        m_query->setQueryBusy(false);
+    }
+    if (m_statusPanel != nullptr && (m_grab == nullptr || !m_grab->isActive())) {
+        m_statusPanel->setFlowState(tr("查询超时"));
+    }
+    if (m_resultSummary != nullptr) {
+        m_resultSummary->setText(tr("查询超时，点击重试"));
+    }
+    showToast({tr("查询超时，点击重试"), core::FeedbackSeverity::Error, true});
+    if (m_executor != nullptr && m_queryService != nullptr) {
+        m_executor->post([service = m_queryService]() { service->cancelTicketQuery(); });
+    }
+}
+
+void MainWindow::stopQuery()
+{
+    if (m_queryWatchdogTimer != nullptr) {
+        m_queryWatchdogTimer->stop();
+    }
+    ++m_queryGeneration;
+    if (m_presenter != nullptr) {
+        m_presenter->setAnalysisGeneration(m_queryGeneration);
+    }
+    if (m_query != nullptr) {
+        m_query->setQueryRetry(true);
+        m_query->setQueryBusy(false);
+    }
+    if (m_statusPanel != nullptr && (m_grab == nullptr || !m_grab->isActive())) {
+        m_statusPanel->setFlowState(tr("空闲"));
+    }
+    if (m_resultSummary != nullptr) {
+        m_resultSummary->setText(tr("查询已停止，点击重试"));
+    }
+    if (m_executor != nullptr && m_queryService != nullptr) {
+        m_executor->post([service = m_queryService]() { service->cancelTicketQuery(); });
     }
 }
 
@@ -1031,6 +1216,10 @@ void MainWindow::resizeEvent(QResizeEvent *event)
     // 窄窗口优先保证结果表格可读：临时折叠清单，但不改用户偏好。
     // 用 1100px 作为阈值：低于它时两栏会把表格压到不可用。
     constexpr int kCompactWidth = 1100;
+    // 查询行同步收纳：窄窗口保住车站输入与查询按钮，扩展项进"更多"菜单。
+    if (m_query != nullptr) {
+        m_query->setCompact(width() < kCompactWidth);
+    }
     if (width() < kCompactWidth && !m_listAutoCollapsed) {
         m_listAutoCollapsed = true;
         if (m_listPanel != nullptr && m_listPanel->isVisible()) {
@@ -1059,13 +1248,42 @@ void MainWindow::resizeEvent(QResizeEvent *event)
     }
 }
 
-void MainWindow::showToast(const QString &message, bool error)
+void MainWindow::showToast(const core::FeedbackMessage &message)
 {
-    if (m_toast == nullptr || message.isEmpty()) {
+    if (m_toast == nullptr || message.text.isEmpty()) {
         return;
     }
-    m_toast->setProperty("error", error);
-    m_toast->setText(message);
+    if (m_toastTimer != nullptr && m_toastTimer->isActive()) {
+        // 正在显示：排队；超过 3 条后合并，避免连续消息互相覆盖。
+        if (m_toastQueue.size() >= 2) {
+            const int pending = m_toastQueue.size() + 1;
+            m_toastQueue.clear();
+            m_toastQueue.append({tr("%1 条新消息").arg(pending), core::FeedbackSeverity::Info,
+                                 false});
+        } else {
+            m_toastQueue.append(message);
+        }
+        return;
+    }
+    showToastNow(message);
+}
+
+void MainWindow::showToastNow(const core::FeedbackMessage &message)
+{
+    m_currentToast = message;
+    const bool isError = message.severity == core::FeedbackSeverity::Error;
+    m_toast->setProperty("error", isError);
+    // 可重试的提示带内联动作；纯 Info 不打扰用户点链接。
+    if (message.retryable || isError) {
+        const QString action = message.retryable ? QStringLiteral("retry") : QStringLiteral("log");
+        const QString label = message.retryable ? tr("重试") : tr("查看日志");
+        m_toast->setTextFormat(Qt::RichText);
+        m_toast->setText(tr("%1 <a href='%2' style='text-decoration:none;color:inherit'>[%3]</a>")
+                             .arg(message.text.toHtmlEscaped(), action, label));
+    } else {
+        m_toast->setTextFormat(Qt::PlainText);
+        m_toast->setText(message.text);
+    }
     m_toast->style()->unpolish(m_toast);
     m_toast->style()->polish(m_toast);
     m_toast->adjustSize();
@@ -1080,6 +1298,55 @@ void MainWindow::showToast(const QString &message, bool error)
     m_toast->show();
     if (m_toastTimer != nullptr) {
         m_toastTimer->start();
+    }
+}
+
+void MainWindow::showInlineConfirmation(const QString &title, const QString &question,
+                                        FlowPromptStyle style,
+                                        const FlowConfirmation &onYes)
+{
+    if (m_inlinePrompt == nullptr) {
+        if (onYes) {
+            onYes(false);
+        }
+        return;
+    }
+    m_inlineIsError = false;
+    m_pendingConfirmation = onYes;
+    m_inlinePromptLabel->setTextFormat(Qt::RichText);
+    m_inlinePromptLabel->setText(tr("<b>%1</b><br>%2").arg(title.toHtmlEscaped(), question));
+    m_inlineAcceptPb->setText(style == FlowPromptStyle::Question ? tr("开始抢票") : tr("确定"));
+    m_inlineAcceptPb->setAccessibleName(m_inlineAcceptPb->text());
+    m_inlineCancelPb->setText(tr("取消"));
+    m_inlineCancelPb->setAccessibleName(tr("取消抢票"));
+    m_inlinePrompt->show();
+    // 有副作用的操作：默认焦点放在"取消"，避免顺手回车就启动抢票。
+    m_inlineCancelPb->setFocus();
+}
+
+void MainWindow::showInlineError(const QString &title, const QString &message)
+{
+    if (m_inlinePrompt == nullptr) {
+        return;
+    }
+    m_pendingConfirmation = nullptr;
+    m_inlineIsError = true;
+    m_inlinePromptLabel->setTextFormat(Qt::RichText);
+    m_inlinePromptLabel->setText(
+        tr("<b>%1</b><br>%2").arg(title.toHtmlEscaped(), message.toHtmlEscaped()));
+    m_inlineAcceptPb->setText(tr("查看日志"));
+    m_inlineAcceptPb->setAccessibleName(tr("查看日志"));
+    m_inlineCancelPb->setText(tr("关闭"));
+    m_inlineCancelPb->setAccessibleName(tr("关闭提示"));
+    m_inlinePrompt->show();
+}
+
+void MainWindow::hideInlinePrompt()
+{
+    m_pendingConfirmation = nullptr;
+    m_inlineIsError = false;
+    if (m_inlinePrompt != nullptr) {
+        m_inlinePrompt->hide();
     }
 }
 

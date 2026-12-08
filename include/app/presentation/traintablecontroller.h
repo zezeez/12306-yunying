@@ -1,6 +1,7 @@
 ﻿#ifndef APP_UI_WIDGET_TRAINTABLECONTROLLER_H
 #define APP_UI_WIDGET_TRAINTABLECONTROLLER_H
 
+#include <QByteArray>
 #include <QObject>
 #include <QStringList>
 #include <QVector>
@@ -62,6 +63,9 @@ public:
     // 默认精简列：隐藏低频席别列，保留关键决策列；“显示全部席别列”可切回完整 18 列。
     void setDetailMode(bool detail);
     bool isDetailMode() const { return m_detailMode; }
+    // 表头宽度与排序指示器持久化：主窗口在 saveUiState/restoreUiState 中调用。
+    QByteArray saveHeaderState() const;
+    void restoreHeaderState(const QByteArray &state);
     // 车型显隐与抢票状态由主窗口注入，控制器不反向依赖对话框对象。
     void setShowTypesProvider(std::function<QVector<bool>()> provider);
     void setGrabActiveChecker(std::function<bool()> checker);

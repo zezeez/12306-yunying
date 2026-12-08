@@ -3,6 +3,7 @@
 
 #include <QObject>
 #include <QMap>
+#include <QPointer>
 #include <atomic>
 #include <functional>
 
@@ -30,6 +31,7 @@ public:
     void leftTicketInit() override;
     void queryTicket(const core::analysis::AnalysisRequest &input) override;
     bool tryBeginTicketQuery() override;
+    void cancelTicketQuery() override;
     bool isTicketQueryInFlight() const override;
     void queryTrainStopStation(const QList<QString> &args, enum QUERYTYPE queryType) override;
     // 乘车人列表：登录后、下单前各拉一次。
@@ -103,6 +105,10 @@ private:
     std::atomic<int> m_ticketQueryState{0};
     // 本轮查询的分析输入：界面发起时冻结，回包解析后在同一线程补齐车次行并分析。
     core::analysis::AnalysisRequest m_pendingAnalysis;
+    // 在途回包与取消标记：只由网络线程读写。停止查询时 abort 回包，
+    // 并把标记置位，让 abort 后仍送达的 finished 回调不再触发分析。
+    QPointer<QNetworkReply> m_ticketReply;
+    bool m_ticketCanceled = false;
 };
 
 #endif // NET_QUERY_QUERYTICKET_H

@@ -48,16 +48,16 @@ void PassengerDialog::setUp()
 
     QVBoxLayout *vLayout4 = new QVBoxLayout;
     QButtonGroup *btnGroup = new QButtonGroup;
-    QLabel *label = new QLabel(QStringLiteral("余票不足时："));
+    QLabel *label = new QLabel(tr("余票不足时："));
     vLayout4->addWidget(label);
-    QRadioButton *rbPartial = new QRadioButton(QStringLiteral("部分提交(按选中乘车人的顺序)"));
+    QRadioButton *rbPartial = new QRadioButton(tr("部分提交（按选中乘车人的顺序）"));
     connect(rbPartial, &QRadioButton::toggled, this, [this] (bool checked) {
         core::ConfigService &setting = m_configService;
         setting.setValue(core::kTicketPartialSubmit, checked);
     });
     btnGroup->addButton(rbPartial);
     vLayout4->addWidget(rbPartial);
-    QRadioButton *rbNoSubmit = new QRadioButton(QStringLiteral("不提交"));
+    QRadioButton *rbNoSubmit = new QRadioButton(tr("不提交"));
     btnGroup->addButton(rbNoSubmit);
     vLayout4->addWidget(rbNoSubmit);
 

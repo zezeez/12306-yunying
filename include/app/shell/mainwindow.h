@@ -2,6 +2,8 @@
 #define MAINWINDOW_H
 
 #include <QMainWindow>
+#include "app/flows/flow_signals.h"
+#include "core/protocol/feedback.h"
 #include "core/selection/selection_context.h"
 #include "core/selection/analysis_batch.h"
 #include "core/protocol/ticketqueryresult.h"
@@ -12,6 +14,7 @@
 #include <QDialog>
 #include <QLabel>
 #include <QDate>
+#include <QDateTime>
 #include <QtNetwork/QNetworkReply>
 #include <QTextBrowser>
 #include <QTableWidget>
@@ -92,6 +95,17 @@ private slots:
     void about();
     void onlineHelp();
     void queryTicket();
+    // 查询看门狗：请求超时 + 余量后强制解除忙态，避免一直卡在"查询中"。
+    void onQueryWatchdogTimeout();
+    // 每秒刷新自动刷新行的倒计时/暂停原因。
+    void updateRefreshHint();
+    // 点击"停止查询"：作废在途结果并中止网络请求。
+    void stopQuery();
+    // 结果区顶部非模态确认/错误条，替代抢票场景下的阻塞式模态框。
+    void showInlineConfirmation(const QString &title, const QString &question,
+                                FlowPromptStyle style, const FlowConfirmation &onYes);
+    void showInlineError(const QString &title, const QString &message);
+    void hideInlinePrompt();
 
 public:
     void createUiComponent();
@@ -107,7 +121,8 @@ public:
     void formatOutput(const QString &output);
     void formatWithColorOutput(const QString &output, QColor color);
     // 非阻塞轻提示：普通信息不再用 QMessageBox::information 打断操作。
-    void showToast(const QString &message, bool error = false);
+    void showToast(const core::FeedbackMessage &message);
+    void showToastNow(const core::FeedbackMessage &message);
     // 刷新主区域抢票横幅：状态、轮次、下次刷新倒计时、已运行时长。
     void updateGrabBanner();
     void setStationNameCompleter(const StationDirectory &directory);
@@ -145,14 +160,28 @@ private:
     // 主区域常驻抢票状态条：抢票中/等待起售 + 次数 + 下次 + 已运行时长。
     QLabel *m_grabBanner = nullptr;
     QTimer *m_grabBannerTimer = nullptr;
+    // 结果区顶部非模态条：抢票确认（默认"取消"）与可关闭的错误横幅共用。
+    QWidget *m_inlinePrompt = nullptr;
+    QLabel *m_inlinePromptLabel = nullptr;
+    QPushButton *m_inlineAcceptPb = nullptr;
+    QPushButton *m_inlineCancelPb = nullptr;
+    FlowConfirmation m_pendingConfirmation;
+    bool m_inlineIsError = false;
     QTime m_grabStartedAt;
     int m_grabRounds = 0;
     int m_grabIntervalMs = 1000;
     // 窗口底部浮出的非阻塞提示（成功/失败都走它），几秒后自动消失。
     QLabel *m_toast = nullptr;
     QTimer *m_toastTimer = nullptr;
+    // 连续提示排队：超过 3 条合并成一条"N 条新消息"，避免后一条覆盖前一条。
+    QList<core::FeedbackMessage> m_toastQueue;
+    core::FeedbackMessage m_currentToast;
     // 查询条自动刷新：空闲时按用户设定的间隔查询，抢票/查询在途一律跳过。
     QTimer *m_autoRefreshTimer = nullptr;
+    QTimer *m_refreshHintTimer = nullptr;
+    QDateTime m_nextRefreshAt;
+    // 查询忙态看门狗：网络超时没有回包时也要让界面恢复可用。
+    QTimer *m_queryWatchdogTimer = nullptr;
     int m_queryCount = 0;
     // 窗口过窄时自动折叠右侧清单；记住用户的手动偏好，宽回来时恢复。
     bool m_listUserVisible = true;

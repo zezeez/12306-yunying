@@ -41,12 +41,15 @@ SelectionPanel::SelectionPanel(net::NetworkExecutor *executor, IQueryService *qu
             m_passengerDialog, &PassengerDialog::hide, Qt::QueuedConnection);
 
     // 标签由选择区自己维护；“已选座位”还要知道乘客人数，因此由这里合成。
+    // 对话框只广播"选择变了"；摘要统一由选择模型合成，行内直接显示姓名/车次。
     connect(m_passengerDialog, &PassengerDialog::selectedTipsChanged,
-            this, [this](const QString &tips) { m_passengerTips->setText(tips); });
+            this, [this](const QString &) { refreshSummaries(); });
     connect(m_seatTypeDialog, &SeatTypeDialog::selectedTipsChanged,
-            this, [this](const QString &tips) { m_seatTypeTips->setText(tips); });
+            this, [this](const QString &) { refreshSummaries(); });
     connect(m_trainNoDialog, &TrainNoDialog::selectedTipsChanged,
-            this, [this](const QString &tips) { m_trainTips->setText(tips); });
+            this, [this](const QString &) { refreshSummaries(); });
+    connect(m_selectionModel, &SelectionModel::selectionChanged,
+            this, &SelectionPanel::refreshSummaries);
     connect(m_seatDialog, &SeatDialog::seatSelectionChanged, this, [this]() {
         // 座位/铺位也纳入唯一快照：不再等查询时临时去对话框里读。
         m_selectionModel->beginBatch();
@@ -101,15 +104,15 @@ SelectionPanel::SelectionPanel(net::NetworkExecutor *executor, IQueryService *qu
     };
 
     QPushButton *passengerPb = nullptr;
-    addRow(0, QObject::tr("乘车人"), m_passengerTips, &passengerPb, QObject::tr("乘车人"));
+    addRow(0, QObject::tr("乘车人 *"), m_passengerTips, &passengerPb, QObject::tr("乘车人（必填）"));
     connect(passengerPb, &QPushButton::clicked, m_passengerDialog, &PassengerDialog::show);
 
     QPushButton *trainPb = nullptr;
-    addRow(1, QObject::tr("车次"), m_trainTips, &trainPb, QObject::tr("车次"));
+    addRow(1, QObject::tr("车次 *"), m_trainTips, &trainPb, QObject::tr("车次（必填）"));
     connect(trainPb, &QPushButton::clicked, m_trainNoDialog, &TrainNoDialog::show);
 
     QPushButton *seatTypePb = nullptr;
-    addRow(2, QObject::tr("席别"), m_seatTypeTips, &seatTypePb, QObject::tr("席别"));
+    addRow(2, QObject::tr("席别 *"), m_seatTypeTips, &seatTypePb, QObject::tr("席别（必填）"));
     connect(seatTypePb, &QPushButton::clicked, m_seatTypeDialog, &SeatTypeDialog::show);
 
     QPushButton *seatPb = nullptr;
@@ -277,6 +280,42 @@ void SelectionPanel::refreshSeatTips()
     m_seatTips->setText(QObject::tr("已选%1/%2")
                         .arg(m_seatDialog->selectedSeatCount())
                         .arg(m_selectionModel->passengers().size()));
+}
+
+void SelectionPanel::refreshSummaries()
+{
+    const auto brief = [](const QStringList &items) {
+        const int limit = 3;
+        QString text = items.mid(0, limit).join(QStringLiteral("、"));
+        if (items.size() > limit) {
+            text += QObject::tr("…等 %1 项").arg(items.size());
+        }
+        return text;
+    };
+
+    const QStringList passengers = m_selectionModel->passengers();
+    m_passengerTips->setText(passengers.isEmpty()
+                                 ? QObject::tr("未选择（必填）")
+                                 : QObject::tr("已选 %1 人：%2")
+                                       .arg(passengers.size())
+                                       .arg(brief(passengers)));
+
+    QStringList trains;
+    for (const core::TrainIdentifyKey &key : m_selectionModel->trainSet()) {
+        trains.append(core::trainKeyText(key).remove(QLatin1Char('(')));
+    }
+    trains.sort();
+    m_trainTips->setText(trains.isEmpty()
+                             ? QObject::tr("未选择（必填）")
+                             : QObject::tr("已选 %1 趟：%2").arg(trains.size()).arg(brief(trains)));
+
+    const QList<QString> seatTypes = m_selectionModel->seatTypes();
+    m_seatTypeTips->setText(seatTypes.isEmpty()
+                                ? QObject::tr("未选择（必填）")
+                                : QObject::tr("已选 %1 类：%2")
+                                      .arg(seatTypes.size())
+                                      .arg(brief(seatTypes)));
+    refreshSeatTips();
 }
 
 void SelectionPanel::pushSelectedPassengersToNet()

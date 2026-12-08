@@ -38,6 +38,12 @@ void FlowView::showConfirmation(const QString &title, const QString &question,
         showVersionDialog(title, question, onYes);
         return;
     }
+    if (style == FlowPromptStyle::Question) {
+        // 抢票是有副作用的操作：确认放在结果区顶部，默认焦点在"取消"，
+        // 用户仍能看表格、看日志、按停止；回调由主窗口在用户选择后调用。
+        emit inlineConfirmationRequested(title, question, style, onYes);
+        return;
+    }
 
     const QMessageBox::Icon icon = style == FlowPromptStyle::Warning
                                        ? QMessageBox::Warning
@@ -52,7 +58,9 @@ void FlowView::showConfirmation(const QString &title, const QString &question,
 
 void FlowView::showError(const QString &title, const QString &message)
 {
-    QMessageBox::warning(m_window, title, message);
+    // 抢票过程中的错误若弹模态框会挡住横幅、进度和停止入口；
+    // 改为结果区可关闭的横幅，重复错误只覆盖同一条。
+    emit inlineErrorRequested(title, message);
 }
 
 void FlowView::setUpLoginPage()

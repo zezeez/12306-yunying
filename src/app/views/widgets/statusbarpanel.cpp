@@ -38,11 +38,12 @@ StatusBarPanel::StatusBarPanel(QStatusBar *bar, QObject *parent)
     m_bar->addPermanentWidget(m_progress);
 
     m_qualityLabel = new QLabel;
-    m_qualityLabel->setPixmap(QPixmap(_(":/icon/images/perfect.png")));
+    // 未测速前不给出"非常好"的判断：中性图标 + 明确说明，避免误导。
+    m_qualityLabel->setPixmap(QPixmap(_(":/icon/images/good.png")));
     m_bar->addPermanentWidget(m_qualityLabel);
 
     m_qualityDescLabel = new QLabel;
-    m_qualityDescLabel->setText(_("非常好"));
+    m_qualityDescLabel->setText(_("未测速"));
     m_bar->addPermanentWidget(m_qualityDescLabel);
 }
 
@@ -75,7 +76,8 @@ void StatusBarPanel::setNetQuality(int ms)
         desc = _("%1ms 良好").arg(ms);
     } else if (ms < 1000) {
         status = 2;
-        icon = _(":/icon/images/good.png");
+        // "差"不能继续用绿色 good 图标，否则文案与颜色自相矛盾。
+        icon = _(":/icon/images/bad.png");
         desc = _("%1ms 差").arg(ms);
     } else {
         status = 3;

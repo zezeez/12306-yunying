@@ -41,23 +41,31 @@ DoubleListWidget::DoubleListWidget(QWidget *widget): QWidget(widget)
     vLayout2->addStretch();
     toRightButton = new QPushButton;
     toRightButton->setIcon(QIcon(QStringLiteral(":/icon/images/arrow_right.png")));
+    toRightButton->setToolTip(tr("将选中项加入右侧"));
+    toRightButton->setAccessibleName(tr("加入已选"));
     connect(toRightButton, &QPushButton::clicked, this, &DoubleListWidget::moveCurrentLeftItemToRight);
     toRightButton->setEnabled(false);
     vLayout2->addWidget(toRightButton);
 
     toLeftButton = new QPushButton;
     toLeftButton->setIcon(QIcon(QStringLiteral(":/icon/images/arrow_left.png")));
+    toLeftButton->setToolTip(tr("将选中项移回左侧"));
+    toLeftButton->setAccessibleName(tr("移出已选"));
     connect(toLeftButton, &QPushButton::clicked, this, &DoubleListWidget::moveCurrentRightItemToLeft);
     toLeftButton->setEnabled(false);
     vLayout2->addWidget(toLeftButton);
     vLayout2->addStretch();
     upButton = new QPushButton;
     upButton->setIcon(QIcon(QStringLiteral(":/icon/images/arrow_up.png")));
+    upButton->setToolTip(tr("上移右侧选中项"));
+    upButton->setAccessibleName(tr("上移"));
     connect(upButton, &QPushButton::clicked, this, &DoubleListWidget::moveRightItemUp);
     upButton->setEnabled(false);
     vLayout2->addWidget(upButton);
     downButton = new QPushButton;
     downButton->setIcon(QIcon(QStringLiteral(":/icon/images/arrow_down.png")));
+    downButton->setToolTip(tr("下移右侧选中项"));
+    downButton->setAccessibleName(tr("下移"));
     connect(downButton, &QPushButton::clicked, this, &DoubleListWidget::moveRightItemDown);
     downButton->setEnabled(false);
     vLayout2->addWidget(downButton);
@@ -65,12 +73,16 @@ DoubleListWidget::DoubleListWidget(QWidget *widget): QWidget(widget)
 
     toRightButtonAll = new QPushButton;
     toRightButtonAll->setIcon(QIcon(QStringLiteral(":/icon/images/double_arrow_right.png")));
+    toRightButtonAll->setToolTip(tr("将左侧全部条目加入右侧"));
+    toRightButtonAll->setAccessibleName(tr("全部加入"));
     connect(toRightButtonAll, &QPushButton::clicked, this, &DoubleListWidget::moveCurrentLeftItemToRightAll);
     toRightButtonAll->setEnabled(false);
     vLayout2->addWidget(toRightButtonAll);
 
     toLeftButtonAll = new QPushButton;
     toLeftButtonAll->setIcon(QIcon(QStringLiteral(":/icon/images/double_arrow_left.png")));
+    toLeftButtonAll->setToolTip(tr("将右侧全部条目移回左侧"));
+    toLeftButtonAll->setAccessibleName(tr("全部移出"));
     connect(toLeftButtonAll, &QPushButton::clicked, this, &DoubleListWidget::moveCurrentRightItemToLeftAll);
     toLeftButtonAll->setEnabled(false);
     vLayout2->addWidget(toLeftButtonAll);
@@ -86,6 +98,12 @@ DoubleListWidget::DoubleListWidget(QWidget *widget): QWidget(widget)
     hlayout->addLayout(vLayout2);
     hlayout->addLayout(vLayout3);
     setLayout(hlayout);
+
+    // 双击条目即可移动，不必再去点小箭头按钮。
+    connect(leftListWidget, &QListWidget::itemDoubleClicked, this,
+            [this]() { moveCurrentLeftItemToRight(); });
+    connect(rightListWidget, &QListWidget::itemDoubleClicked, this,
+            [this]() { moveCurrentRightItemToLeft(); });
 
     isEdit = true;
 }

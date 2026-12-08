@@ -72,6 +72,8 @@ public:
 
 private slots:
     void refreshSeatTips();
+    // 把选择模型里的实际姓名/车次/席别合成行内摘要，必填项为空时直接可见。
+    void refreshSummaries();
     void pushSelectedPassengersToNet();
 
 private:

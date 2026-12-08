@@ -3,12 +3,16 @@
 
 #include <QColor>
 #include <QDateTime>
+#include <QPair>
+#include <QVector>
 #include <QWidget>
 #include <functional>
 
 namespace core { class LogBus; }
 
+class QComboBox;
 class QDialog;
+class QLineEdit;
 class QTextBrowser;
 class LineChartView;
 
@@ -30,6 +34,8 @@ public:
     void updateLatency(int d);
     void showHistoryDialog();
     void clearLog();
+    // toast "查看日志"动作：打开后自动切到错误过滤。
+    void focusErrorLogs();
 
     // 直接订阅日志总线（网络层与时间同步都往它里面 post），主窗口不再中转。
     void wireLogBus(core::LogBus *bus);
@@ -44,12 +50,21 @@ public:
 private slots:
     // 总线消息携带生产端时间戳，显示时不得改用当前时刻。
     void onBusMessage(const QDateTime &timestamp, const QString &text);
+    // 全部/只看错误/只看抢票 + 关键字搜索，重放已缓存的日志行。
+    void applyLogFilter();
 
 private:
+    void recordLine(const QString &line, const QColor &color);
+    bool lineMatchesFilter(const QString &line) const;
+
     QTextBrowser *m_browser = nullptr;
     QTextBrowser *m_historyBrowser = nullptr;
     QDialog *m_historyDialog = nullptr;
     LineChartView *m_latencyChart = nullptr;
+    QComboBox *m_filterCb = nullptr;
+    QLineEdit *m_searchLe = nullptr;
+    // 原始日志行与颜色：过滤时按这份缓存重放，不丢失历史。
+    QVector<QPair<QString, QColor>> m_logEntries;
     std::function<bool()> m_isFlowBusy;
     bool m_showQueueLag = false;
 };

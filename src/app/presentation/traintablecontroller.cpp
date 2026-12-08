@@ -23,6 +23,7 @@
 #include <QHeaderView>
 #include <QIcon>
 #include <QItemSelectionModel>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QMenu>
 #include <QSet>
@@ -55,11 +56,12 @@ TrainTableController::TrainTableController(SelectionPanel *selection, const Conf
     m_view->setFont(tableFont);
     m_view->resize(m_view->sizeHint());
 
-    const QStringList trainTableColumnDesc = { "车次", "出发站", "到达站", "出发时间",
-                                               "到达时间", "用时", "商务/特等", "优一等座",
-                                               "一等座", "二等座", "高级软卧", "软卧/动卧",
-                                               "硬卧", "软座", "硬座", "无座",
-                                               "其他", "余票摘要", "备注" };
+    // 表头文案走 tr()：切换语言时不能直接把中文列名写死在模型里。
+    const QStringList trainTableColumnDesc = {
+        tr("车次"), tr("出发站"), tr("到达站"), tr("出发时间"), tr("到达时间"),
+        tr("用时"), tr("商务/特等"), tr("优一等座"), tr("一等座"), tr("二等座"),
+        tr("高级软卧"), tr("软卧/动卧"), tr("硬卧"), tr("软座"), tr("硬座"),
+        tr("无座"), tr("其他"), tr("余票摘要"), tr("备注")};
     Q_ASSERT(trainTableColumnDesc.size() == ETRAINTABLECOLUMNENDTOTAL);
     m_model->setHorizontalHeaderLabels(trainTableColumnDesc);
 
@@ -109,7 +111,8 @@ TrainTableController::TrainTableController(SelectionPanel *selection, const Conf
     });
     // 双击整行加入/取消，省去逐行找“加入”按钮。
     connect(m_view, &QTableView::doubleClicked, this, [this](const QModelIndex &index) {
-        if (index.isValid()) {
+        // 备注列有"加入"按钮：双击它时不能再被整行切换反向取消。
+        if (index.isValid() && index.column() != EREMARKCOL) {
             toggleTrainAtRow(index.row());
         }
     });
@@ -148,9 +151,18 @@ QTableView *TrainTableController::view() const
 
 void TrainTableController::showRows(const core::TrainRowResult &result)
 {
+    // QStandardItemModel 不会给后续覆盖的行自动重排：刷新前记下用户选的排序列，
+    // 写完行后显式再排一次，避免"表头箭头还在、行序却回到服务端顺序"。
+    QHeaderView *header = m_view->horizontalHeader();
+    const int sortColumn = header != nullptr ? header->sortIndicatorSection() : -1;
+    const Qt::SortOrder sortOrder = header != nullptr ? header->sortIndicatorOrder()
+                                                      : Qt::AscendingOrder;
     // 表格行数据与角色写入都交给 TrainTableWidget；这里只做转发，
-    // 保证“渲染入口”只有一个。
+    // 保证"渲染入口"只有一个。
     m_writer->showRows(result);
+    if (header != nullptr && sortColumn >= 0 && sortColumn < ETRAINTABLECOLUMNENDTOTAL) {
+        m_view->sortByColumn(sortColumn, sortOrder);
+    }
 }
 
 void TrainTableController::clearRows()
@@ -299,6 +311,15 @@ void TrainTableController::applyShowType(bool showPrice)
 void TrainTableController::setDetailMode(bool detail)
 {
     m_detailMode = detail;
+    // 切换模式前记下用户调过的列宽：只给新出现的列套默认值，
+    // 两模式下都可见的列保持用户宽度，不再"一切换就全部重设"。
+    QHeaderView *header = m_view->horizontalHeader();
+    QVector<int> previousWidths(ETRAINTABLECOLUMNENDTOTAL, 0);
+    if (header != nullptr) {
+        for (int column = 0; column < ETRAINTABLECOLUMNENDTOTAL; ++column) {
+            previousWidths[column] = header->sectionSize(column);
+        }
+    }
     // 精简模式只隐藏“决策时很少比较”的席别列；模型列序不变，
     // 因此 ButtonDelegate、价格档位和停靠站查询都不受影响。
     const QList<int> compactHidden = {ESPECIALSEATCOL, EPRIFIRSTPRISEATCOL,
@@ -309,6 +330,49 @@ void TrainTableController::setDetailMode(bool detail)
     // 精简模式展示摘要列；完整模式已经有全部席别列，摘要反而重复。
     m_view->setColumnHidden(ESEATSUMMARYCOL, detail);
     applyColumnWidths();
+    if (header != nullptr) {
+        for (int column = 0; column < ETRAINTABLECOLUMNENDTOTAL; ++column) {
+            if (m_view->isColumnHidden(column) || previousWidths[column] <= 0) {
+                continue;
+            }
+            // 摘要列在两种模式下语义不同（完整模式宽度设为 0），单独处理。
+            if (column == ESEATSUMMARYCOL) {
+                continue;
+            }
+            header->resizeSection(column, previousWidths[column]);
+        }
+        header->setSectionResizeMode(EREMARKCOL, QHeaderView::Stretch);
+    }
+}
+
+QByteArray TrainTableController::saveHeaderState() const
+{
+    const QHeaderView *header = m_view->horizontalHeader();
+    return header != nullptr ? header->saveState() : QByteArray();
+}
+
+void TrainTableController::restoreHeaderState(const QByteArray &state)
+{
+    QHeaderView *header = m_view->horizontalHeader();
+    if (header == nullptr || state.isEmpty()) {
+        return;
+    }
+    header->restoreState(state);
+    // saveState 也保存了列的隐藏位；恢复后按当前显示模式重新对齐，
+    // 避免历史状态把精简模式下的低频席别列又显示出来。
+    const QList<int> compactHidden = {ESPECIALSEATCOL, EPRIFIRSTPRISEATCOL,
+                                      EADVSOFTCROUCHCOL, ESOFTSEATCOL};
+    for (int column : compactHidden) {
+        m_view->setColumnHidden(column, !m_detailMode);
+    }
+    m_view->setColumnHidden(ESEATSUMMARYCOL, m_detailMode);
+    header->setSectionResizeMode(EREMARKCOL, QHeaderView::Stretch);
+    // 恢复的排序列若有效，马上重排一次，保证行序与箭头一致。
+    const int sortColumn = header->sortIndicatorSection();
+    if (sortColumn >= 0 && sortColumn < ETRAINTABLECOLUMNENDTOTAL
+        && m_model->rowCount() > 0) {
+        m_view->sortByColumn(sortColumn, header->sortIndicatorOrder());
+    }
 }
 
 void TrainTableController::applyColumnWidths()
@@ -386,6 +450,21 @@ bool TrainTableController::eventFilter(QObject *watched, QEvent *event)
     if (m_view != nullptr && watched == m_view->viewport()
         && event->type() == QEvent::Resize && m_emptyLabel != nullptr) {
         m_emptyLabel->setGeometry(m_view->viewport()->rect());
+    }
+    // 键盘可达：空格/回车切换当前行，Esc 清空选择，不只依赖鼠标双击与右键菜单。
+    if (m_view != nullptr && watched == m_view->viewport()
+        && event->type() == QEvent::KeyPress && m_selection != nullptr) {
+        const int key = static_cast<QKeyEvent *>(event)->key();
+        if (key == Qt::Key_Space || key == Qt::Key_Return || key == Qt::Key_Enter) {
+            const QModelIndex index = m_view->currentIndex();
+            if (index.isValid()) {
+                toggleTrainAtRow(index.row());
+                return true;
+            }
+        } else if (key == Qt::Key_Escape) {
+            m_selection->clearSelectedTrains();
+            return true;
+        }
     }
     return QObject::eventFilter(watched, event);
 }

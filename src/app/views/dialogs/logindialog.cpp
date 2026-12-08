@@ -150,7 +150,7 @@ void LoginDialog::setUp()
     //hLayout->addStretch();
 
     //button = new QPushButton;
-    loginPb->setText(tr("登陆"));
+    loginPb->setText(tr("登录"));
     loginPb->setObjectName(QStringLiteral("primaryButton"));
     loginPb->setMinimumHeight(34);
     loginPb->setMinimumWidth(180);
@@ -193,7 +193,7 @@ void LoginDialog::setUp()
 
     QWidget *widget = new QWidget;
     widget->setLayout(vLayout);
-    tabWidget->addTab(widget, tr("密码登陆"));
+    tabWidget->addTab(widget, tr("密码登录"));
 
     qrCodeLabel = new ClickLabel;
     tipsLabel = new QLabel;
@@ -205,7 +205,7 @@ void LoginDialog::setUp()
     vLayout->setAlignment(Qt::AlignCenter);
     qrCodeWidget = new QWidget;
     qrCodeWidget->setLayout(vLayout);
-    tabWidget->addTab(qrCodeWidget, tr("扫码登陆"));
+    tabWidget->addTab(qrCodeWidget, tr("扫码登录"));
 
     hLayout = new QHBoxLayout;
     hLayout->addWidget(tabWidget);
@@ -273,7 +273,7 @@ void LoginDialog::hideQrCodeTab()
 void LoginDialog::showQrCodeTab()
 {
     if (tabWidget->count() == 1) {
-        tabWidget->addTab(qrCodeWidget, tr("扫码登陆"));
+        tabWidget->addTab(qrCodeWidget, tr("扫码登录"));
         tabWidget->setCurrentIndex(1);
     }
 }
@@ -336,7 +336,7 @@ void LoginDialog::showSmsVerification()
     disconnect(loginPb, &QPushButton::clicked, nullptr, nullptr);
     connect(loginPb, &QPushButton::clicked, this, &LoginDialog::onSmsVerificationLogin);
     setLoginBusy(false);
-    idCardNumLe->setPlaceholderText(tr("请输入登陆账号绑定的证件号后4位"));
+    idCardNumLe->setPlaceholderText(tr("请输入登录账号绑定的证件号后4位"));
     smsLe->setPlaceholderText(tr("短信验证码"));
 
     idCardNumLe->show();
@@ -351,7 +351,7 @@ void LoginDialog::showSmsVerification()
 void LoginDialog::hideSmsVerification()
 {
     m_smsStage = false;
-    loginPb->setText(tr("登陆"));
+    loginPb->setText(tr("登录"));
     disconnect(loginPb, &QPushButton::clicked, nullptr, nullptr);
     connect(loginPb, &QPushButton::clicked, this, &LoginDialog::onLogin);
     setLoginBusy(false);
@@ -404,7 +404,7 @@ void LoginDialog::onLogin()
 void LoginDialog::onSmsVerificationLogin()
 {
     if (idCardNumLe->text().trimmed().length() != 4) {
-        remindLabel2->setText(tr("请输入正确的登陆账号绑定的证件号后4位"));
+        remindLabel2->setText(tr("请输入正确的登录账号绑定的证件号后4位"));
         return;
     }
     QString verification_code = smsLe->text().trimmed();
@@ -426,7 +426,7 @@ void LoginDialog::setLoginBusy(bool busy)
 {
     m_loginBusy = busy;
     loginPb->setEnabled(!busy);
-    loginPb->setText(busy ? tr("登录中…") : (m_smsStage ? tr("提交") : tr("登陆")));
+    loginPb->setText(busy ? tr("登录中…") : (m_smsStage ? tr("提交") : tr("登录")));
 }
 
 bool LoginDialog::verifyInput()
@@ -484,7 +484,7 @@ void LoginDialog::showLoadingQrCode()
         movie->stop();
         movie->start();
     }
-    tipsLabel->setText(QStringLiteral("加载中..."));
+    tipsLabel->setText(tr("加载中..."));
 }
 
 void LoginDialog::stopLoadingQrCode()

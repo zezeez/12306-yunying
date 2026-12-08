@@ -7,9 +7,12 @@
 #include <QDateEdit>
 #include <QFrame>
 #include <QHBoxLayout>
+#include <QAction>
 #include <QIcon>
 #include <QLabel>
+#include <QMenu>
 #include <QPushButton>
+#include <QToolButton>
 #include <QSignalBlocker>
 #include <QStyle>
 #include <QVBoxLayout>
@@ -159,7 +162,13 @@ QueryPanel::QueryPanel(const ConfigData *config, StationDirectory *directory, co
     m_queryPb->setAccessibleName(tr("查询"));
     m_queryPb->setMinimumHeight(30);
     m_queryPb->setMinimumWidth(76);
-    connect(m_queryPb, &QPushButton::clicked, this, &QueryPanel::queryRequested);
+    connect(m_queryPb, &QPushButton::clicked, this, [this]() {
+        if (m_queryBusy) {
+            emit queryStopRequested();
+        } else {
+            emit queryRequested();
+        }
+    });
 
     addSeparator();
 
@@ -177,7 +186,7 @@ QueryPanel::QueryPanel(const ConfigData *config, StationDirectory *directory, co
     m_autoRefreshPb = new QPushButton(tr("自动刷新"));
     m_autoRefreshPb->setObjectName(QStringLiteral("displayToggle"));
     m_autoRefreshPb->setCheckable(true);
-    m_autoRefreshPb->setToolTip(tr("开启后按设定间隔自动刷新余票（抢票时不生效）"));
+    m_autoRefreshPb->setToolTip(tr("开启后按设定间隔自动刷新余票；抢票或查询在途时跳过本拍并顺延"));
     m_autoRefreshPb->setAccessibleName(tr("自动刷新开关"));
     m_row->addWidget(m_autoRefreshPb);
 
@@ -190,6 +199,11 @@ QueryPanel::QueryPanel(const ConfigData *config, StationDirectory *directory, co
     }
     m_refreshIntervalCb->setCurrentIndex(2); // 15 秒
     m_row->addWidget(m_refreshIntervalCb);
+    m_refreshHint = new QLabel(tr("已关闭"));
+    m_refreshHint->setObjectName(QStringLiteral("refreshHint"));
+    m_refreshHint->setToolTip(tr("自动刷新当前状态"));
+    m_refreshHint->setAccessibleName(tr("自动刷新状态"));
+    m_row->addWidget(m_refreshHint);
     connect(m_autoRefreshPb, &QPushButton::toggled, this, [this](bool checked) {
         m_autoRefreshEnabled = checked;
         emit autoRefreshChanged(m_autoRefreshEnabled, m_autoRefreshSeconds);
@@ -201,6 +215,26 @@ QueryPanel::QueryPanel(const ConfigData *config, StationDirectory *directory, co
             emit autoRefreshChanged(true, m_autoRefreshSeconds);
         }
     });
+
+    // 窄窗口收纳：菜单里的开关与面板按钮双向同步，功能不因隐藏而丢失。
+    m_morePb = new QToolButton;
+    m_morePb->setText(tr("更多"));
+    m_morePb->setObjectName(QStringLiteral("moreButton"));
+    m_morePb->setPopupMode(QToolButton::InstantPopup);
+    m_morePb->setToolTip(tr("显示选项、自动刷新与扩展查询入口"));
+    m_morePb->setAccessibleName(tr("更多查询选项"));
+    m_moreMenu = new QMenu(m_morePb);
+    m_autoRefreshAction = m_moreMenu->addAction(tr("自动刷新"));
+    m_autoRefreshAction->setCheckable(true);
+    m_showPriceAction = m_moreMenu->addAction(tr("显示票价"));
+    m_showPriceAction->setCheckable(true);
+    m_morePb->setMenu(m_moreMenu);
+    m_morePb->hide();
+    m_row->addWidget(m_morePb);
+    connect(m_autoRefreshPb, &QPushButton::toggled, m_autoRefreshAction, &QAction::setChecked);
+    connect(m_autoRefreshAction, &QAction::toggled, m_autoRefreshPb, &QPushButton::setChecked);
+    connect(m_showTypePb, &QPushButton::toggled, m_showPriceAction, &QAction::setChecked);
+    connect(m_showPriceAction, &QAction::toggled, m_showTypePb, &QPushButton::setChecked);
 
     m_errorLabel = new QLabel;
     m_errorLabel->setObjectName(QStringLiteral("fieldError"));
@@ -320,8 +354,23 @@ void QueryPanel::setFlowBusy(bool busy)
 void QueryPanel::setQueryBusy(bool busy)
 {
     m_queryBusy = busy;
-    m_queryPb->setText(busy ? tr("查询中…") : tr("查询"));
+    if (busy) {
+        m_queryRetry = false;
+    }
+    m_queryPb->setText(busy ? tr("停止查询") : (m_queryRetry ? tr("重试") : tr("查询")));
+    m_queryPb->setToolTip(busy ? tr("放弃本轮查询（在途请求会被中止）")
+                               : tr("按当前条件查询余票（F5）"));
+    m_queryPb->setAccessibleName(busy ? tr("停止查询") : tr("查询"));
     updateControlEnabled();
+}
+
+void QueryPanel::setQueryRetry(bool retry)
+{
+    m_queryRetry = retry;
+    if (!m_queryBusy) {
+        m_queryPb->setText(retry ? tr("重试") : tr("查询"));
+        m_queryPb->setAccessibleName(retry ? tr("重试查询") : tr("查询"));
+    }
 }
 
 void QueryPanel::updateControlEnabled()
@@ -334,11 +383,12 @@ void QueryPanel::updateControlEnabled()
     m_todayPb->setEnabled(enabled);
     m_tomorrowPb->setEnabled(enabled);
     m_afterPb->setEnabled(enabled);
-    m_queryPb->setEnabled(enabled);
+    // 查询按钮在忙态下仍用于“停止”，不能跟着条件区一起禁用。
+    m_queryPb->setEnabled(m_queryBusy || !m_flowBusy);
     m_showTypePb->setEnabled(enabled);
-    // 自动刷新开关在忙时保持可见但不可改，避免半路把定时器状态改掉。
-    m_autoRefreshPb->setEnabled(enabled);
-    m_refreshIntervalCb->setEnabled(enabled);
+    // 自动刷新开关始终可改：查询慢或抢票中时用户也必须能关掉它。
+    m_autoRefreshPb->setEnabled(true);
+    m_refreshIntervalCb->setEnabled(true);
     for (QWidget *w : m_extraWidgets) {
         if (w != nullptr) {
             w->setEnabled(enabled);
@@ -394,6 +444,38 @@ void QueryPanel::setAutoRefresh(bool enabled, int seconds)
     const int index = m_refreshIntervalCb->findData(m_autoRefreshSeconds);
     if (index >= 0) {
         m_refreshIntervalCb->setCurrentIndex(index);
+    }
+    m_refreshHint->setText(enabled ? tr("等待刷新") : tr("已关闭"));
+}
+
+void QueryPanel::setRefreshHint(const QString &text)
+{
+    if (m_refreshHint != nullptr) {
+        m_refreshHint->setText(text);
+    }
+}
+
+void QueryPanel::setCompact(bool compact)
+{
+    if (m_compact == compact) {
+        return;
+    }
+    m_compact = compact;
+    for (QWidget *w : {qobject_cast<QWidget *>(m_showTypePb),
+                       qobject_cast<QWidget *>(m_autoRefreshPb),
+                       qobject_cast<QWidget *>(m_refreshIntervalCb),
+                       qobject_cast<QWidget *>(m_refreshHint)}) {
+        if (w != nullptr) {
+            w->setVisible(!compact);
+        }
+    }
+    for (QWidget *w : m_extraWidgets) {
+        if (w != nullptr) {
+            w->setVisible(!compact);
+        }
+    }
+    if (m_morePb != nullptr) {
+        m_morePb->setVisible(compact);
     }
 }
 

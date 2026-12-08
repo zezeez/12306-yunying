@@ -72,12 +72,14 @@ class FakeQueryService : public IQueryService
 {
 public:
     int stopStationCalls = 0;
+    int cancelCalls = 0;
     QList<QString> lastArgs;
     QUERYTYPE lastType = QUERYTYPE(0);
 
     void leftTicketInit() override {}
     void queryTicket(const core::analysis::AnalysisRequest &) override {}
     bool tryBeginTicketQuery() override { return true; }
+    void cancelTicketQuery() override { ++cancelCalls; }
     bool isTicketQueryInFlight() const override { return false; }
     void queryTrainStopStation(const QList<QString> &args, QUERYTYPE type) override
     {

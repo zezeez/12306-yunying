@@ -35,6 +35,12 @@ public slots:
     void showLoginPage(bool show);
     void showStopStationTable(const QString &title, const core::StopStationTable &stopTable);
 
+signals:
+    // 抢票确认与运行期错误走结果区非模态条，不再 exec() 阻塞界面。
+    void inlineConfirmationRequested(const QString &title, const QString &question,
+                                     FlowPromptStyle style, const FlowConfirmation &onYes);
+    void inlineErrorRequested(const QString &title, const QString &message);
+
 private:
     void showVersionDialog(const QString &title, const QString &message,
                            const FlowConfirmation &onYes);

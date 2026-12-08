@@ -24,9 +24,12 @@ class QDateEdit;
 class QHBoxLayout;
 class QVBoxLayout;
 class QButtonGroup;
+class QAction;
 class QComboBox;
 class QLabel;
+class QMenu;
 class QPushButton;
+class QToolButton;
 class QWidget;
 namespace core { class LogBus; class ConfigService; }
 
@@ -61,8 +64,10 @@ public:
     void restoreFromConfig();
     // true 表示抓票流程进行中：查询条件与切换按钮一并禁用。
     void setFlowBusy(bool busy);
-    // 查询请求在途：条件区禁用并显示“查询中…”，回包或失败后恢复。
+    // 查询请求在途：条件区禁用，查询按钮转为“停止查询”且保持可用；
+    // 回包或失败后恢复。retry=true 时按钮显示“重试”，提示上一轮未成功。
     void setQueryBusy(bool busy);
+    void setQueryRetry(bool retry);
     void setShowPriceLabel(bool showPrice);
     // Ctrl+F：把焦点移到出发站并全选，便于直接重输站名。
     void focusFromStation();
@@ -73,9 +78,15 @@ public:
     void setAutoRefresh(bool enabled, int seconds);
     bool autoRefreshEnabled() const { return m_autoRefreshEnabled; }
     int autoRefreshSeconds() const { return m_autoRefreshSeconds; }
+    // 下一拍倒计时/暂停原因：让自动刷新不再是个"黑盒开关"。
+    void setRefreshHint(const QString &text);
+    // 窄窗口：把显示/刷新/扩展控件收进"更多"菜单，保住车站输入与查询按钮。
+    void setCompact(bool compact);
 
 signals:
     void queryRequested();
+    // 查询在途时点击同一按钮 = 停止本轮（不推进业务代次之外的新请求）。
+    void queryStopRequested();
     void showTypeToggled();
     // 自动刷新开关/间隔变化：主窗口据此启动或停止定时器。
     void autoRefreshChanged(bool enabled, int seconds);
@@ -104,6 +115,12 @@ private:
     QPushButton *m_showTypePb = nullptr;
     QPushButton *m_autoRefreshPb = nullptr;
     QComboBox *m_refreshIntervalCb = nullptr;
+    QLabel *m_refreshHint = nullptr;
+    QToolButton *m_morePb = nullptr;
+    QMenu *m_moreMenu = nullptr;
+    QAction *m_autoRefreshAction = nullptr;
+    QAction *m_showPriceAction = nullptr;
+    bool m_compact = false;
     bool m_autoRefreshEnabled = false;
     int m_autoRefreshSeconds = 15;
     QPushButton *m_todayPb = nullptr;
@@ -117,6 +134,7 @@ private:
     QString m_lastToCode;
     bool m_flowBusy = false;
     bool m_queryBusy = false;
+    bool m_queryRetry = false;
 
     // 日志总线：提示统一从这里出去，面板不再自己声明 logMessage 信号。
     core::LogBus *m_log = nullptr;
