@@ -420,6 +420,19 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   藏在单元格里的 `QWidget` 不会跟着走，还得靠 `sender()` + property 反查行；delegate 拿到的
   是 `QModelIndex`，天然跟着数据走。整列的状态切换（比如抢票时禁用按钮）只改 delegate 上的
   一个标志位，不要遍历所有行。
+- **用户在列表里的操作只由视图反馈，模型不反灌通知源。** `SelectionModel` 是选择的唯一真相，
+  但"谁有权改视图"按变更来源分工：用户在车次/乘客/席别对话框里搬动条目时，`DoubleListWidget`
+  自己 `takeItem/addItem` 的即时结果就是用户想要的最终状态；随后 `syncSelection()` 把右列
+  keys 写回模型时，模型广播的 `selectionChanged` **必须跳过发起者自己**，否则等于拿刚从视图
+  读出的同一份数据再按快照重画一遍——模型若做了任何规范化（去重/排序/过滤），用户会看到
+  自己刚排好的列表被"无形的手"改掉，比不同步更迷惑。做法是发起者侧置位标记（当前是
+  `TrainNoDialog::m_selfUpdating`，由 `syncSelection()` 用 `QScopedValueRollback` 在
+  `setTrains()` 调用期间持有），`renderFromSnapshot()` 见到标记直接返回；不改成给
+  `selectionChanged` 加 sender 参数或让模型记住 source——那会把"某个视图可以不一致"写进模型。
+  **边界**：这条只豁免"用户操作 → 写模型"这一圈。外部来源改模型（查询结果灌入、
+  `clearForNewQuery()`、抢票自动补车次）时标记不置位，对话框照常按快照重绘——用户没碰列表，
+  视图不跟着变只会看到过期状态。这几个入口都不发视图计数信号，只靠模型广播驱动，所以
+  "视图会发通知"不能替代反灌。
 - **配置键只有一处声明。** 所有 QSettings 键都写在 `include/core/config/config_keys.h` 的
   `core::kXxx` 常量里，并且在 `configFields()`（`src/core/config/config_schema.cpp`）里声明
   类型与默认值；读写统一走 `core::ConfigStore`，不要直接 `QSettings::setValue(_("..."))`。
