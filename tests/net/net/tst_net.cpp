@@ -30,6 +30,7 @@ using net::http::queryCookieScope;
 #include "net/contracts/iqueryservice.h"
 #include "net/networkstack.h"
 #include "net/transport/networkexecutor.h"
+#include "net/transport/request_handle.h"
 
 
 // netlib 的第一批单元测试。
@@ -78,6 +79,10 @@ private slots:
     // 验证传输层按原方法重放、body 保留、业务 handler 只收到最终响应。
     void postRedirectReplaysWithMethodAndBody();
     void getRedirectChainReachesFinalHandler();
+
+    // H1：RequestHandle 沿重定向链跟踪活动 reply，取消命中当前 hop。
+    void requestHandleTracksFinalRedirectHop();
+    void requestHandleAbortStopsReplayedHop();
 
     // Cookie 三态：匿名请求一条不带；查询 Full 带全部、Session 只带 JSESSIONID。
     void anonymousRequestOmitsCookie();
@@ -747,6 +752,77 @@ void TestNet::getRedirectChainReachesFinalHandler()
     QCOMPARE(handlerCalls, 1);
     QCOMPARE(finalStatus, 200);
     QCOMPARE(finalPath, QByteArray("/c"));
+}
+
+void TestNet::requestHandleTracksFinalRedirectHop()
+{
+    // 评审 H1：send() 同步返回的是首发 reply，重定向后真正活动的是重放出来的
+    // reply。句柄必须随请求沿链更新到最后一跳，否则取消会打在已结束的首发上，
+    // 重放请求继续跑、迟到回包污染下一轮。
+    RedirectHttpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+    server.enqueue({302, QByteArray("Found"), QByteArray("/b"), QByteArray()});
+    server.enqueue({200, QByteArray("OK"), QByteArray(),
+                    QByteArray("{\"status\":true}")});
+
+    core::LogBus log;
+    NetMetrics metrics;
+    HttpTransport http(metrics, log);
+
+    auto handle = std::make_shared<net::http::RequestHandle>();
+    const QUrl url(QStringLiteral("http://127.0.0.1:%1/a").arg(server.serverPort()));
+    HttpRequest request = HttpRequest::get(url);
+    request.handle = handle;
+
+    int handlerCalls = 0;
+    bool handleMatchesFinalHop = false;
+    QByteArray finalPath;
+    http.send(request, [&](QNetworkReply *reply) {
+        ++handlerCalls;
+        // 必须在 handler 内取材：reply 在回调结束后即被 Qt 销毁，QPointer 会置空。
+        handleMatchesFinalHop = (handle->activeReply().data() == reply);
+        finalPath = reply->request().url().path().toUtf8();
+    });
+
+    QVERIFY(waitFor([&]() { return handlerCalls >= 1; }));
+
+    // 句柄在终态指向的正是交给业务 handler 的那一个 reply（最终 hop）。
+    // 若句柄仍停在首发 reply，这里就是 false —— 那正是旧实现的取消 bug。
+    QVERIFY(handleMatchesFinalHop);
+    QCOMPARE(finalPath, QByteArray("/b"));
+    QCOMPARE(server.requests().size(), 2);
+}
+
+void TestNet::requestHandleAbortStopsReplayedHop()
+{
+    // 取消清理句柄后，abortActive()/clear() 必须幂等且不再指向任何 reply，
+    // 否则晚到的 abort 会打到已结束或已被下一轮复用的对象上。
+    RedirectHttpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+    server.enqueue({302, QByteArray("Found"), QByteArray("/b"), QByteArray()});
+    server.enqueue({200, QByteArray("OK"), QByteArray(),
+                    QByteArray("{\"status\":true}")});
+
+    core::LogBus log;
+    NetMetrics metrics;
+    HttpTransport http(metrics, log);
+
+    auto handle = std::make_shared<net::http::RequestHandle>();
+    const QUrl url(QStringLiteral("http://127.0.0.1:%1/a").arg(server.serverPort()));
+    HttpRequest request = HttpRequest::get(url);
+    request.handle = handle;
+
+    int calls = 0;
+    http.send(request, [&](QNetworkReply *) { ++calls; });
+    QVERIFY(waitFor([&]() { return calls >= 1; }));
+
+    // 模拟 QueryTicket::cancelTicketQuery() 的清理顺序：abort 当前 hop 再 clear。
+    handle->abortActive();
+    handle->clear();
+    QVERIFY(handle->activeReply().isNull());
+    // 重复 abort 不得崩溃（QNetworkReply 已 finished，句柄已空）。
+    handle->abortActive();
+    QVERIFY(handle->activeReply().isNull());
 }
 
 // 真正的匿名请求（anyGet/anyPost）必须不带 Cookie。setHeaders 只跳过"手动拼 Cookie 头"，

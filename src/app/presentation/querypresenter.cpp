@@ -105,15 +105,19 @@ void QueryPresenter::onTicketAnalysisReady(const core::analysis::TicketQueryAnal
     const QString tourDate = uc.tourDate;
     const core::StationCodeMap &stationMap = result.stationMap;
 
-    // 已经下单成功了，不处理后续返回的查询结果
+    // 已经下单成功了，不处理后续返回的查询结果。查询本身已经回来，仍要发出
+    // 终态事实，否则界面会一直停在"查询中"直到看门狗误报超时（评审 H4）。
     if (m_orderFlow->orderState() == core::orderflow::OrderFlowSucceeded ||
         m_orderFlow->candidateState() == core::orderflow::CandidateFlowSucceeded) {
+        emit querySettled();
         return;
     }
     if (analysis.isEmpty()) {
         postLog(_("%1->%2(%3) 共查询到 0 趟车次, 可预订 0 趟车次")
                             .arg(staFromName, staToName, tourDate));
         emit clearRowsRequested();
+        // 零结果是完全正常的终态：同样要清忙态/停看门狗。
+        emit querySettled();
         return;
     }
 
@@ -144,6 +148,8 @@ void QueryPresenter::onTicketAnalysisReady(const core::analysis::TicketQueryAnal
 
     // 分析与渲染解耦：结果已经算完，先把表画出来。
     emit rowsReady(result);
+    // 终态事实与渲染分离：主窗口在唯一的 querySettled 处理器里清忙态。
+    emit querySettled();
 
     // 仅候补且本轮候补已完成：只表达「该停了」的意图，停止动作由注入回调执行。
     if (analysis.onlyCandidate &&

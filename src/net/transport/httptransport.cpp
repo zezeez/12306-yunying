@@ -67,6 +67,11 @@ QNetworkReply *HttpTransport::send(const net::http::HttpRequest &request,
     } else {
         reply = networkAdapter.get(netRequest, wrapped, request.cookies);
     }
+    // 把这一跳的活动 reply 交给句柄。重定向重放会带着同一个 handle 再次进
+    // send()，于是句柄始终指向真正还在跑的 reply；取消时 abort 到当前 hop。
+    if (request.handle) {
+        request.handle->setActiveReply(reply);
+    }
     m_rtt.start(reply, request.rtt);
     if (!request.downloadToPath.isEmpty()) {
         attachFileWriter(reply, request);

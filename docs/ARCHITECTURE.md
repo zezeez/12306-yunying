@@ -2373,3 +2373,29 @@ Flow 渲染边界（审查第 13 条）：
   探测使用独立的 `m_cdnTestProber`，不会停掉正在运行的代理。结果通过回调
   排回界面线程，`SettingDialog::showCdnTestResult()` 在页面内显示
   「x/y 可用」及可用/不可用 IP 摘要。
+
+### 第四十八批：代码评审高优先级修复（H1-H5）
+
+- **H1 查询单飞/重定向竞态**：新增 `net::http::RequestHandle`，随 `HttpRequest` 按
+  `shared_ptr` 沿重定向链传递，每跳由 `HttpTransport::send()` 更新为当前活动 reply；
+  取消时 `abortActive()` 命中的是重放后的真实在途 hop，而不是已结束的首发 reply。
+  `RedirectReplayer::replay()` 改为返回真实 reply（一等公民）。
+  `QueryTicket` 把每轮的输入、取消标记、token、句柄装进独立 `TicketQueryContext`，
+  由回包 handler 按值持有；`queryTicketReply()` 先做 context 身份校验，迟到回包
+  （含重定向重放）直接拒绝，绝不释放别人的单飞名额或用别人的输入做分析。
+- **H2 SecretStore 守卫与提交重入**：`runSecretTask()` 超时不再提前 `unlock()`，
+  守卫改由绑定在 worker 完成信号上的 `guardWatcher` 释放——守卫随任务存活，
+  超时只让等待方拿到失败。`AppConfig::commitNow()` 加 `m_committing` 护栏，
+  嵌套事件循环里的重入只标记 `m_commitPending`，外层提交结束后补一次，
+  不再在 `saveToStore()` 循环中途重写同一份模型。
+- **H3 升级杀死新版本**：`UpgradeManager::startProcess()` 改用
+  `QProcess::startDetached()`，新版本与宿主彻底解耦，成功/失败路径都不留
+  `QProcess` 实例。析构里断开 watcher 回调后按 `isFinished()` 做有界等待，
+  卡死任务不再永久拖住退出。
+- **H4 零结果卡忙态**：`QueryPresenter` 新增单一终态信号 `querySettled()`，
+  有结果、零结果、下单成功后丢弃都会发一次；主窗口只在它的处理器里清忙态、
+  停看门狗。忙态不再依赖"有数据"这个副产物；迟到（代次过期）回包不发终态。
+- **H5 配置读路径 qFatal**：新增 `AppConfig::liveDataForRead()`，非 GUI 线程返回
+  空指针而非走进 `data()` 的 `qFatal`。`ConfigStore::value()` 写挂起路径与
+  `isPersistableKey()` 都改走它，非 GUI 读安全回落到磁盘/默认值，进程不再因
+  工作线程偶发读配置而 abort。

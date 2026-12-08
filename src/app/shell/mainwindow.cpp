@@ -246,19 +246,24 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
                             .arg(QTime::currentTime().toString(QStringLiteral("HH:mm:ss")))
                             .arg(m_queryCount));
                 }
-                if (m_queryWatchdogTimer != nullptr) {
-                    m_queryWatchdogTimer->stop();
-                }
-                if (m_query != nullptr) {
-                    m_query->setQueryRetry(false);
-                    m_query->setQueryBusy(false);
-                    m_query->clearValidationError();
-                }
-                if (m_statusPanel != nullptr
-                    && (m_grab == nullptr || !m_grab->isActive())) {
-                    m_statusPanel->setFlowState(tr("空闲"));
-                }
+                // 清忙态/停看门狗不在这里做：交给唯一的 querySettled 终态处理器，
+                // 这样零结果、下单成功丢弃等路径也能收口（评审 H4）。
             });
+    // 唯一终态：有结果、零结果、下单成功后丢弃都会走到这里，统一清忙态。
+    // 迟到回包（代次过期）在 presenter 里已被丢弃，不会提前解锁下一轮。
+    connect(m_presenter, &app::QueryPresenter::querySettled, this, [this]() {
+        if (m_queryWatchdogTimer != nullptr) {
+            m_queryWatchdogTimer->stop();
+        }
+        if (m_query != nullptr) {
+            m_query->setQueryRetry(false);
+            m_query->setQueryBusy(false);
+            m_query->clearValidationError();
+        }
+        if (m_statusPanel != nullptr && (m_grab == nullptr || !m_grab->isActive())) {
+            m_statusPanel->setFlowState(tr("空闲"));
+        }
+    });
     selltimeDialog = new SellTimeQueryDialog(m_executor, m_queryService, m_config, this);
     selltimeDialog->setStationCodeResolver([this](const QString &name) {
         return m_stationDir.codeByName.value(name);

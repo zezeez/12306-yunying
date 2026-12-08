@@ -59,6 +59,16 @@ bool AppConfig::instanceExists()
     return s_instance != nullptr;
 }
 
+const ConfigData *AppConfig::liveDataForRead()
+{
+    // 活模型只归界面线程；非 GUI 返回空指针，让调用方显式回落，
+    // 而不是走到 data() 的 qFatal 把进程中止（评审 H5）。
+    if (!isGuiThread() || !s_instance) {
+        return nullptr;
+    }
+    return &s_instance->configData;
+}
+
 bool AppConfig::isPersistableKey(const QString &key)
 {
     if (!instanceExists()) {
@@ -68,7 +78,10 @@ bool AppConfig::isPersistableKey(const QString &key)
         key != QLatin1String(core::kLoginUsername)) {
         return true;
     }
-    return instance().data().loginInfo.keepPasswd;
+    // 非 GUI 线程不能读活模型：这里只判"是否记住密码"，无法读取时按可持久化
+    // 处理，把决定权留给真正持有活模型的 GUI 写入路径。绝不触达 data() 的 qFatal。
+    const ConfigData *live = liveDataForRead();
+    return live == nullptr ? true : live->loginInfo.keepPasswd;
 }
 
 bool AppConfig::isGuiThread()
@@ -159,11 +172,26 @@ void AppConfig::commitNow()
         qWarning() << "AppConfig::commitNow() refused from a non-GUI thread";
         return;
     }
+    // 重入护栏（评审 H2）：saveToStore() 里的秘密编解码在 GUI 线程跑嵌套事件
+    // 循环，期间的用户操作/去抖定时器可能再次进到这里。重入时不再开一轮
+    // saveToStore()（那会在外层循环中途重写同一份模型），只标记 pending。
+    if (m_committing) {
+        m_commitPending = true;
+        return;
+    }
     if (commitTimer != nullptr) {
         commitTimer->stop();
     }
+    m_committing = true;
     configData.saveToStore();
     publish();
+    m_committing = false;
+    // 嵌套期间确实又有写入：外层已收口，补一次完整提交把增量落盘。
+    // 补提交仍走同一护栏（此刻 m_committing 已为 false，不会再标记 pending）。
+    if (m_commitPending) {
+        m_commitPending = false;
+        commitNow();
+    }
 }
 
 bool AppConfig::noteExternalWrite(const QString &key, const QVariant &value, bool scheduleCommit)

@@ -150,6 +150,7 @@ private slots:
     void writeGuardReportsUiOwnedWrite();
     void writeGuardReportsSuppressedRemove();
     void nonGuiThreadWriteIsRefused();
+    void nonGuiReadDuringWriteSuspendDoesNotAbort();
     void writeSuspendIsVisibleAcrossThreads();
     void bindingGetSetRoundTrips();
     void defaultsAreNormalizedToGetterSpace();
@@ -971,6 +972,40 @@ void ConfigTest::nonGuiThreadWriteIsRefused()
 
 // 抑制状态必须挂在 AppConfig（全局、跨线程可见），而不是 ConfigStore 的 thread_local：
 // 否则主线程持有 guard 时工作线程看不到，就会在错误的一侧落盘。
+void ConfigTest::nonGuiReadDuringWriteSuspendDoesNotAbort()
+{
+    // 评审 H5：写挂起窗口里 value() 会去读活模型（data()）。旧实现对非 GUI
+    // 线程直接 qFatal，工作线程读一次配置就把整个进程 abort。现在 liveDataForRead()
+    // 返回空指针、安全回落到磁盘值；能走到断言就说明进程没被中止。
+    AppConfig &appConfig = AppConfig::instance();
+    appConfig.commitNow();
+    const int expected = appConfig.snapshot()->getGrabTicketSetting().frozenSeconds;
+    {
+        core::ConfigStore store;
+        store.setValue(core::kGrabSettingFrozenSeconds, expected);
+        store.sync();
+    }
+
+    bool workerDone = false;
+    int readBack = -1;
+    bool persistable = false;
+    {
+        core::ConfigStore::ConfigWriteGuard guard;   // 主线程持有写挂起
+        QThread *worker = QThread::create([&]() {
+            core::ConfigStore store;                 // syncModel=true，默认
+            readBack = store.value(core::kGrabSettingFrozenSeconds, -99).toInt();
+            persistable = AppConfig::isPersistableKey(core::kGrabSettingFrozenSeconds);
+            workerDone = true;
+        });
+        worker->start();
+        QVERIFY(worker->wait(3000));                 // 若 qFatal，整个测试进程已崩
+        delete worker;
+    }
+    QVERIFY(workerDone);
+    QCOMPARE(readBack, expected);                    // 回落到磁盘值，不是 -99
+    QVERIFY(persistable);
+}
+
 void ConfigTest::writeSuspendIsVisibleAcrossThreads()
 {
     QVERIFY(!AppConfig::isWriteSuspended());

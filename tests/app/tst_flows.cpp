@@ -36,6 +36,7 @@ private slots:
     void upgradeStateMachineIsClosedLoop();
     void selectionSnapshotIsSingleSource();
     void queryGenerationDropsStaleReply();
+    void querySettledFiresForEmptyAndAcceptedResults();
 };
 
 void FlowTest::sessionStateTransitions()
@@ -605,6 +606,53 @@ void FlowTest::queryGenerationDropsStaleReply()
     reply.generation = 3;
     presenter.onTicketAnalysisReady(reply);
     QCOMPARE(rowsReadyCount, 2);
+}
+
+void FlowTest::querySettledFiresForEmptyAndAcceptedResults()
+{
+    // 评审 H4：零结果查询也必须发出终态事实，界面才能清忙态/停看门狗，
+    // 否则每轮零结果都会卡到 15s 看门狗误报超时。迟到回包不得发终态。
+    net::NetworkExecutor executor;
+    FakeQueryService query;
+    FakeOrderFlowService orderFlow;
+    ConfigData config;
+    core::LogBus bus;
+    SelectionModel selection;
+    app::QueryPresenter presenter(&executor, &query, &orderFlow, &config, &selection, &bus);
+
+    int settled = 0;
+    int cleared = 0;
+    connect(&presenter, &app::QueryPresenter::querySettled, &presenter, [&settled]() { ++settled; });
+    connect(&presenter, &app::QueryPresenter::clearRowsRequested, &presenter,
+            [&cleared]() { ++cleared; });
+
+    presenter.setAnalysisGeneration(1);
+
+    // 零结果：走 clearRowsRequested 分支，但仍必须发一次终态。
+    core::analysis::TicketQueryAnalysis empty;
+    empty.generation = 1;
+    presenter.onTicketAnalysisReady(empty);
+    QCOMPARE(cleared, 1);
+    QCOMPARE(settled, 1);
+
+    // 迟到回包（代次已被零结果推进到 2）不得再发终态。
+    core::analysis::TicketQueryAnalysis stale;
+    stale.generation = 1;
+    presenter.onTicketAnalysisReady(stale);
+    QCOMPARE(settled, 1);
+
+    // 非空结果：rowsReady 之外仍发一次终态。
+    QStringList row;
+    row << QStringLiteral("secretStr") << QStringLiteral("T109")
+        << QStringLiteral("北京") << QStringLiteral("上海")
+        << QStringLiteral("2026-12-08") << QStringLiteral("20:00")
+        << QStringLiteral("11:00") << QStringLiteral("15:00");
+    core::analysis::TicketQueryAnalysis full;
+    full.generation = 2;
+    full.result.trains << row;
+    full.availableTrain << row;
+    presenter.onTicketAnalysisReady(full);
+    QCOMPARE(settled, 2);
 }
 
 QTEST_MAIN(FlowTest)

@@ -40,6 +40,7 @@ SOURCES += \
     transport/reply_classifier.cpp \
     common/netmetrics.cpp \
     transport/networkexecutor.cpp \
+    transport/request_handle.cpp \
     networkstack.cpp \
     transport/tempfileregistry.cpp \
     support/supportclient_update.cpp \
@@ -76,6 +77,7 @@ HEADERS += \
     ../../include/net/common/netmetrics.h \
     ../../include/net/common/presentationmessages.h \
     ../../include/net/transport/networkexecutor.h \
+    ../../include/net/transport/request_handle.h \
     ../../include/net/networkstack.h \
     ../../include/net/common/protocolclient.h \
     ../../include/net/query/queryprotocolstate.h \

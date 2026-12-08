@@ -128,9 +128,15 @@ void QueryTicket::queryTicket(const core::analysis::AnalysisRequest &input)
             return;
         }
     }
-    // 冻结界面在发起这一轮查询时的选择；回包到达时不再回读界面状态。
-    m_pendingAnalysis = input;
-    m_ticketCanceled = false;
+    // 这一轮的所有可变状态都装进独立 context，handler 按值持有它。
+    // 上一轮的迟到回包（尤其是重定向重放）带着自己的 context 进来，身份
+    // 不匹配就会被拒，不会读到本轮输入，也不会释放本轮的名额。
+    auto ctx = std::make_shared<TicketQueryContext>();
+    ctx->token = m_nextTicketToken++;
+    ctx->input = input;                 // 冻结界面在发起时的选择
+    ctx->handle = std::make_shared<net::http::RequestHandle>();
+    m_activeTicketQuery = std::move(ctx);
+    const TicketQueryContextPtr active = m_activeTicketQuery;
 
     QUrl url;
     // 拷贝一份：快照对象在离开作用域后就没人持有了，配置值要随请求一起存活。
@@ -144,19 +150,30 @@ void QueryTicket::queryTicket(const core::analysis::AnalysisRequest &input)
     QList<std::pair<QString, QString>> headers;
     headers.append(std::pair<QString, QString>("If-Modified-Since", "0"));
     headers.append(std::pair<QString, QString>("Cache-Control", "no-cache"));
-    m_ticketReply = http().send(HttpRequest::query(url, headers,
-                                                   net::http::queryCookieScope(uc.anonymousQuery)),
-                                [this](QNetworkReply *reply_) { queryTicketReply(reply_); });
+    HttpRequest request = HttpRequest::query(url, headers,
+                                             net::http::queryCookieScope(uc.anonymousQuery));
+    request.handle = active->handle;
+    // handler 捕获的是这一轮的 context，不是类成员：即使 token 已失效，迟到
+    // 回包也只会被 queryTicketReply 拒绝，绝不会污染新的一轮。
+    http().send(request, [this, active](QNetworkReply *reply_) {
+        queryTicketReply(active, reply_);
+    });
 }
 
 void QueryTicket::cancelTicketQuery()
 {
-    // 网络线程入口（界面经 NetworkExecutor::post 投递）。abort 会让在途请求
-    // 立刻失败并释放单飞名额；晚到的回包由 m_ticketCanceled 拦住，不再分析。
-    m_ticketCanceled = true;
-    if (!m_ticketReply.isNull()) {
-        m_ticketReply->abort();
-        m_ticketReply.clear();
+    // 网络线程入口（界面经 NetworkExecutor::post 投递）。abort 的是句柄指向的
+    // 当前活动 hop —— 重定向后的真实在途请求，而不是已经结束的首发 reply。
+    // 本轮 context 标记 canceled：它自己的迟到回包因此不再触发分析；清理本轮
+    // context 也让任何更早的回包因身份不匹配被拒。
+    TicketQueryContextPtr active = m_activeTicketQuery;
+    m_activeTicketQuery.reset();
+    if (active) {
+        active->canceled = true;
+        if (active->handle) {
+            active->handle->abortActive();
+            active->handle->clear();
+        }
     }
     m_ticketQueryState.store(TicketQueryIdle, std::memory_order_release);
 }
@@ -166,14 +183,23 @@ bool QueryTicket::isTicketQueryInFlight() const
     return m_ticketQueryState.load(std::memory_order_acquire) != TicketQueryIdle;
 }
 
-void QueryTicket::queryTicketReply(QNetworkReply *reply)
+void QueryTicket::queryTicketReply(const TicketQueryContextPtr &ctx, QNetworkReply *reply)
 {
-    // 无论成功失败都要放开单飞名额，否则一次网络错误会让轮询永久停摆。
+    // 身份校验先行：只有"当前这一轮"的回包才能释放单飞名额、清槽并产生事实。
+    // 重定向重放的迟到回包、已取消请求的 abort 回调、被新一轮覆盖的旧回包，
+    // 都会带着不同的 context 进来 —— 直接拒绝，绝不碰名额、状态或其他轮次。
+    const TicketQueryContextPtr active = m_activeTicketQuery;
+    if (!active || active != ctx || active->token != ctx->token) {
+        return;
+    }
+    // 走到这里就是本轮的唯一终态：释放名额，让下一拍轮询能进来。
+    m_activeTicketQuery.reset();
+    if (ctx->handle) {
+        ctx->handle->clear();
+    }
     m_ticketQueryState.store(TicketQueryIdle, std::memory_order_release);
-    m_ticketReply.clear();
-    if (m_ticketCanceled) {
-        // 用户已停止这一轮：abort 后仍送达的回调只做清理，不产生任何事实。
-        m_ticketCanceled = false;
+    if (ctx->canceled) {
+        // 取消路径已在本轮 context 上置位；abort 后送达的回调不再分析。
         return;
     }
 
@@ -211,19 +237,20 @@ void QueryTicket::queryTicketReply(QNetworkReply *reply)
     // 再补上界面发起查询时冻结的选择与配置，交给唯一的 analyzeBatch() 入口。
     // 界面不再因为「要分析结果」而另发一条通知，也没有机会在半路读到旧选择。
     core::analysis::TicketQueryAnalysis analysis;
-    analysis.generation = m_pendingAnalysis.generation;
+    // 输入全部来自本轮冻结的 context，绝不回读可能被下一轮覆盖的成员。
+    analysis.generation = ctx->input.generation;
     analysis.result = parsed;
-    analysis.grabMode = m_pendingAnalysis.grabMode;
-    analysis.onlyCandidate = m_pendingAnalysis.onlyCandidate;
+    analysis.grabMode = ctx->input.grabMode;
+    analysis.onlyCandidate = ctx->input.onlyCandidate;
 
     if (!parsed.isEmpty()) {
         const core::analysis::TicketRows rows =
-            core::analysis::selectTicketRows(parsed, m_pendingAnalysis.wantCandidate);
+            core::analysis::selectTicketRows(parsed, ctx->input.wantCandidate);
         analysis.availableTrain = rows.available;
 
-        core::analysis::AnalysisRequest request = m_pendingAnalysis;
+        core::analysis::AnalysisRequest request = ctx->input;
         // canBooking 只有回包后才知道，在这里补上最终的选车开关。
-        request.wantTicket = m_pendingAnalysis.wantTicket && rows.canBooking > 0;
+        request.wantTicket = ctx->input.wantTicket && rows.canBooking > 0;
         request.ticketSnapshot.trains = core::trainRowsFromLists(rows.available);
         request.ticketSnapshot.stationMap = parsed.stationMap;
         request.candidateSnapshot.trains = core::trainRowsFromLists(rows.candidate);

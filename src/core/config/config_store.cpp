@@ -160,9 +160,14 @@ QVariant ConfigStore::value(const QString &key, const QVariant &fallback) const
         // 从磁盘读出来再写回模型会把用户刚改的设置覆盖掉。
         // 模型不持有的键（例如界面自管的已选席别）仍回落到磁盘。
         // 活模型里秘密字段一律是明文，这里直接返回，不能再解一次。
-        const QVariant fromModel = AppConfig::instance().data().value(key);
-        if (fromModel.isValid()) {
-            return fromModel;
+        // 非 GUI 线程（评审 H5）经 liveDataForRead() 拿到空指针，安全回落到
+        // 下面的磁盘/默认值路径，绝不因读到 data() 的 qFatal 而中止进程。
+        const ConfigData *live = AppConfig::liveDataForRead();
+        if (live != nullptr) {
+            const QVariant fromModel = live->value(key);
+            if (fromModel.isValid()) {
+                return fromModel;
+            }
         }
     }
     if (m_settings.contains(key)) {

@@ -4,6 +4,7 @@
 #include "core/protocol/request_params.h"
 #include "net/common/useragent.h"
 #include "net/common/querytype.h"
+#include "net/transport/request_handle.h"
 
 #include <QByteArray>
 #include <QList>
@@ -76,6 +77,11 @@ struct HttpRequest {
     // 本请求的空闲传输超时（毫秒）：这么长时间没有任何字节流动就中止。
     // 默认沿用普通接口的 10s；大文件下载等长间隔场景按请求覆盖。
     int transferTimeoutMs = 10000;
+
+    // 可选的当前活动 reply 句柄：随重定向链按 shared_ptr 传递，每跳由
+    // HttpTransport::send() 更新。需要"取消当前请求"的调用方（余票查询）用它
+    // abort 到真正的活动 hop，而不是 send() 同步返回的首发 reply。
+    RequestHandlePtr handle;
 
     // 普通请求：带页面 Referer 与 Cookie。
     static HttpRequest get(const QUrl &url, QUERYTYPE type = EQUERYDEFAULT)

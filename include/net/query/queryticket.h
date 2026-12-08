@@ -3,9 +3,9 @@
 
 #include <QObject>
 #include <QMap>
-#include <QPointer>
 #include <atomic>
 #include <functional>
+#include <memory>
 
 #include "core/config/appconfig.h"
 #include "core/domain/passenger.h"
@@ -13,6 +13,7 @@
 #include "core/selection/analysis_batch.h"
 #include "net/contracts/iqueryservice.h"
 #include "net/common/protocolclient.h"
+#include "net/transport/request_handle.h"
 
 class SessionData;
 class QNetworkReply;
@@ -67,6 +68,17 @@ public:
 private:
     friend class net::NetworkStack;
 
+    // 一轮查询的全部可变状态按请求实例化，随回包 handler 一起传递。
+    // 这样上一轮（含重定向重放）的迟到回包只会看到自己那一份输入/取消标记，
+    // 不会读到下一轮的数据，也不会释放下一轮占用的单飞名额（评审 H1）。
+    struct TicketQueryContext {
+        quint64 token = 0;                          // 单调递增的请求身份
+        core::analysis::AnalysisRequest input;      // 界面发起时冻结的输入
+        bool canceled = false;                      // 只由网络线程读写
+        net::http::RequestHandlePtr handle;         // 当前活动 hop 的 reply
+    };
+    using TicketQueryContextPtr = std::shared_ptr<TicketQueryContext>;
+
     QueryTicket(HttpTransport &http, NetMetrics &metrics, core::LogBus &log,
                 SessionData &sessionData, net::QueryProtocolState &state,
                 std::function<void()> requestStationNames,
@@ -74,7 +86,7 @@ private:
                 std::function<QStringList()> selectionNames);
 
     void leftTicketInitReply(QNetworkReply *reply);
-    void queryTicketReply(QNetworkReply *reply);
+    void queryTicketReply(const TicketQueryContextPtr &ctx, QNetworkReply *reply);
     void queryTrainStopStationReply(QNetworkReply *reply);
     void getPassengerInfoReply(QNetworkReply *reply);
     void queryScNameReply(QNetworkReply *reply);
@@ -105,10 +117,11 @@ private:
     std::atomic<int> m_ticketQueryState{0};
     // 本轮查询的分析输入：界面发起时冻结，回包解析后在同一线程补齐车次行并分析。
     core::analysis::AnalysisRequest m_pendingAnalysis;
-    // 在途回包与取消标记：只由网络线程读写。停止查询时 abort 回包，
-    // 并把标记置位，让 abort 后仍送达的 finished 回调不再触发分析。
-    QPointer<QNetworkReply> m_ticketReply;
-    bool m_ticketCanceled = false;
+    // 单调递增的请求 token 与当前在途请求的上下文，都只由网络线程读写。
+    // 回包 handler 按值持有 context 的 shared_ptr，因此能校验"这是不是当前
+    // 这一轮"，并在取消/新查询覆盖后安全地识别迟到回包。
+    quint64 m_nextTicketToken = 1;
+    TicketQueryContextPtr m_activeTicketQuery;
 };
 
 #endif // NET_QUERY_QUERYTICKET_H

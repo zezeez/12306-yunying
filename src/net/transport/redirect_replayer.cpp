@@ -43,15 +43,15 @@ NetworkAdapter::ReplyHandler RedirectReplayer::wrap(
     };
 }
 
-bool RedirectReplayer::replay(const QUrl &url, const HttpRequest &request,
-                              const NetworkAdapter::ReplyHandler &business) const
+QNetworkReply *RedirectReplayer::replay(const QUrl &url, const HttpRequest &request,
+                                         const NetworkAdapter::ReplyHandler &business) const
 {
     if (!business || url.isEmpty() || !m_resender) {
         // 重放被跳过是真实故障（请求就此丢失），必须让用户看见。
         if (m_log) {
             m_log->post(_("重定向重放已跳过：没有可用的处理器或跳转地址"));
         }
-        return false;
+        return nullptr;
     }
 
     HttpRequest next = request;
@@ -59,8 +59,10 @@ bool RedirectReplayer::replay(const QUrl &url, const HttpRequest &request,
     next.redirectPolicy.redirectCount = request.redirectPolicy.redirectCount + 1;
     // 与原实现一致：重放请求重新计时（匿名探测的首发不计样本，重放计）。
     next.rtt = RttMode::Sample;
-    m_resender(next, business);
-    return true;
+    // 返回值是一等公民：重放出来的 reply 就是当前活动的 hop，调用方据此
+    // 追踪/取消真正的在途请求（评审 H1）。handle 随 next 一起传下去，send()
+    // 内部也会更新它，两条路径指向同一 reply。
+    return m_resender(next, business);
 }
 
 } // namespace net::http

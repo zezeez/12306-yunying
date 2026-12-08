@@ -8,7 +8,9 @@
 #include "net/contracts/isupportservice.h"
 #include <QCoreApplication>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
+#include <QThread>
 #include <QMessageBox>
 #include <QUrl>
 #include <QProcess>
@@ -38,13 +40,27 @@ void UpgradeManager::postLog(const QString &message) const
 
 UpgradeManager::~UpgradeManager()
 {
-    // 线程池里的校验/安装可能还在跑：等它结束再析构，避免工作线程
-    // 还在读写安装目录时进程退出。等待发生在退出路径上，可接受。
+    // 线程池里的校验/安装可能还在跑：尽量等它结束再析构，避免工作线程还在
+    // 读写安装目录时进程退出。但等待必须有界——Qt 6 的 waitForFinished() 无
+    // 超时重载，任务卡死时会永久拖住退出（评审 H3）。这里先断开回调（避免
+    // finished 打进正在析构的 this），再按 isFinished() 做最多 3 秒的有界等待。
+    auto waitBounded = [](const QFutureWatcherBase *watcher) {
+        if (watcher == nullptr) {
+            return;
+        }
+        QElapsedTimer timer;
+        timer.start();
+        while (!watcher->isFinished() && timer.elapsed() < 3000) {
+            QThread::msleep(10);
+        }
+    };
     if (m_installWatcher) {
-        m_installWatcher->waitForFinished();
+        m_installWatcher->disconnect(this);
+        waitBounded(m_installWatcher);
     }
     if (m_digestWatcher) {
-        m_digestWatcher->waitForFinished();
+        m_digestWatcher->disconnect(this);
+        waitBounded(m_digestWatcher);
     }
     // 析构时解压可能还在跑：先杀掉，避免回调打到已经消失的 this。
     if (m_extractProcess) {
@@ -332,22 +348,20 @@ void UpgradeManager::downloadFinished(const QUrl &url, const QString &filePath)
 
 int UpgradeManager::startProcess(const QString &file)
 {
-    QProcess *p = new QProcess(this);
-    connect(p, &QProcess::started, this, []() {
-        // 走正常退出路径（main 里会保存配置、关停网络线程），
-        // 直接用 exit(0) 会跳过所有清理。
-        QCoreApplication::exit(0);
-    });
-    connect(p, &QProcess::errorOccurred, this, [p](QProcess::ProcessError error) {
-        QMessageBox::warning(nullptr, tr("更新失败"), tr("无法启动目标进程: %1").arg(error));
-    });
-    p->start(file);
-    // 这里只等进程"启动"这一个短事件（秒级），不是等它退出；过去的
-    // startProcess 永远返回 0，导致 doUpgrade 里的启动失败回滚分支是死代码。
-    if (!p->waitForStarted(5000)) {
-        p->deleteLater();
+    // 评审 H3：旧实现 new QProcess(this)，started 后 exit(0)。进程退出时
+    // MainWindow 析构会连带析构这个 QProcess，Qt 会 kill 它仍在运行的子进程
+    // —— 刚启动的新版本被宿主退出一起杀掉，用户看到"更新没反应"。
+    // startDetached 让新进程与宿主彻底解耦，且不保留任何 QProcess 实例，
+    // 成功/失败路径都没有所有权问题。
+    qint64 pid = 0;
+    const bool started = QProcess::startDetached(file, QStringList(), QString(), &pid);
+    if (!started || pid <= 0) {
+        QMessageBox::warning(nullptr, tr("更新失败"), tr("无法启动更新后的程序"));
         return -1;
     }
+    // 新进程已独立运行；走正常退出路径（main 里保存配置、关停网络线程），
+    // 直接用 exit(0) 会跳过所有清理。
+    QCoreApplication::exit(0);
     return 0;
 }
 

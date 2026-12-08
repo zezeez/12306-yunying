@@ -70,6 +70,13 @@ public:
         return configData;
     }
 
+    // 读路径专用的活模型访问器（评审 H5）：非 GUI 线程返回 nullptr，绝不
+    // qFatal。ConfigStore::value() 在写挂起窗口、isPersistableKey() 都可能
+    // 从非 GUI 触达活模型；过去它们直接走 data()，一个未来 net helper 在
+    // 挂起窗口读一次配置就会让整个进程 abort，且现场离根因很远。
+    // 返回空指针时调用方回落到磁盘/已发布快照，行为显式且安全。
+    static const ConfigData *liveDataForRead();
+
     // 任意线程可用：取当前快照，返回的 shared_ptr 在被持有期间保证对象存活。
     ConfigSnapshot snapshot() const
     {
@@ -125,6 +132,13 @@ private:
     // 是为了让"活对象写入口"的标记动作本身不依赖调用顺序的可见性。
     std::atomic<quint64> m_revision{0};
     quint64 m_publishedRevision = 0;
+
+    // 提交重入护栏（评审 H2）：saveToStore() 里的秘密编解码可能跑嵌套事件循环，
+    // 期间用户操作/去抖定时器会再次进入 commitNow()。嵌套的那一次只标记 pending，
+    // 外层提交结束后补一次，避免在外层 saveToStore() 的循环中重入写同一份模型。
+    // 两者都只由界面线程读写。
+    bool m_committing = false;
+    bool m_commitPending = false;
 };
 
 #endif // CORE_DATA_APPCONFIG_H

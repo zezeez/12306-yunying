@@ -36,8 +36,9 @@ public:
                                       const NetworkAdapter::ReplyHandler &business) const;
 
 private:
-    bool replay(const QUrl &url, const HttpRequest &request,
-                const NetworkAdapter::ReplyHandler &business) const;
+    // 返回真正发出的重放 reply（供调用方追踪活动 hop）；跳过时返回 nullptr。
+    QNetworkReply *replay(const QUrl &url, const HttpRequest &request,
+                          const NetworkAdapter::ReplyHandler &business) const;
 
     RttTracker &m_rtt;
     core::LogBus *m_log = nullptr;

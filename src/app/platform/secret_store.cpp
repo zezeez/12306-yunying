@@ -45,6 +45,11 @@ core::SecretCodec::Result failure(const QString &error)
 //
 // busyMutex 是重入护栏：嵌套事件循环期间用户可能再次触发保存/读取，
 // 第二次调用直接失败而不是并发拉起两个钥匙串进程。
+//
+// 评审 H2：旧实现在 loop 退出后无条件 unlock()——超时分支意味着 worker 仍在
+// 跑（或卡死），守卫却已释放，下一次配置提交会再 fork 一个钥匙串进程，互斥
+// 承诺当场失效。现在把 unlock 绑定到 worker 真正结束的 finished 信号上：
+// 守卫随任务存活，超时只让等待方拿到失败，绝不提前放开互斥。
 core::SecretCodec::Result runSecretTask(const std::function<core::SecretCodec::Result()> &task,
                                         bool offloadFromGuiThread,
                                         const QString &operation)
@@ -59,16 +64,27 @@ core::SecretCodec::Result runSecretTask(const std::function<core::SecretCodec::R
     }
 
     QFuture<core::SecretCodec::Result> future = QtConcurrent::run(task);
-    QFutureWatcher<core::SecretCodec::Result> watcher;
+
+    // 守卫的释放者：worker 真正结束时才 unlock，然后自毁。堆分配是因为超时
+    // 等待结束后本函数就返回了，而 worker 可能还要跑很久才 finished。
+    auto *guardWatcher = new QFutureWatcher<core::SecretCodec::Result>();
+    QObject::connect(guardWatcher, &QFutureWatcherBase::finished, guardWatcher, [guardWatcher]() {
+        busyMutex.unlock();
+        guardWatcher->deleteLater();
+    });
+    guardWatcher->setFuture(future);
+
+    // GUI 线程只做有界的等待：正常完成或超时后退出局部事件循环。超时返回
+    // 失败，但上面的 guardWatcher 仍持有着守卫，直到 worker 自己结束。
+    QFutureWatcher<core::SecretCodec::Result> waitWatcher;
     QEventLoop loop;
-    QObject::connect(&watcher, &QFutureWatcherBase::finished, &loop, &QEventLoop::quit);
-    watcher.setFuture(future);
+    QObject::connect(&waitWatcher, &QFutureWatcherBase::finished, &loop, &QEventLoop::quit);
+    waitWatcher.setFuture(future);
     QTimer deadline;
     deadline.setSingleShot(true);
     QObject::connect(&deadline, &QTimer::timeout, &loop, &QEventLoop::quit);
     deadline.start(20000);
     loop.exec();
-    busyMutex.unlock();
 
     if (!future.isFinished()) {
         return failure(QStringLiteral("%1超时，请检查系统凭据服务").arg(operation));

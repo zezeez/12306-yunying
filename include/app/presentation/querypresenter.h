@@ -70,6 +70,10 @@ signals:
     // 渲染留给界面：主窗口把结果交给 TrainTableController::present()。
     void rowsReady(const core::TicketQueryResult &result);
     void clearRowsRequested();
+    // 本轮查询的唯一终态事实（评审 H4）：无论有结果、零结果还是下单成功后
+    // 丢弃结果，都会发一次。主窗口只在这里清忙态/停看门狗，忙态不再依赖
+    // "有数据"这个副产物。迟到（代次过期）的回包不发，避免提前解锁下一轮。
+    void querySettled();
 
 private:
     void requestGrabStop();
