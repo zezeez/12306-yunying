@@ -1,4 +1,4 @@
-#ifndef APP_VIEWS_DIALOGS_SETTINGS_SETTINGSPAGE_H
+﻿#ifndef APP_VIEWS_DIALOGS_SETTINGS_SETTINGSPAGE_H
 #define APP_VIEWS_DIALOGS_SETTINGS_SETTINGSPAGE_H
 
 #include <QObject>
@@ -28,7 +28,7 @@ class SettingsPage : public QObject
 {
     Q_OBJECT
 public:
-    explicit SettingsPage(core::ConfigService &settings, ConfigData *config,
+    explicit SettingsPage(core::ConfigService &settings, const ConfigData *config,
                           app::NotificationService *notifications = nullptr,
                           QObject *parent = nullptr);
     ~SettingsPage() override;
@@ -44,7 +44,7 @@ protected:
     // 同一个键被不同实例读写时容易读到旧值。
     core::ConfigService &m_settings;
     // 已装载的配置模型：控件初值从这里取，不再自己取单例。
-    ConfigData *m_config = nullptr;
+    const ConfigData *m_config = nullptr;
     // 通知投递在服务里，不在对话框里；分区只在需要时用它发测试消息。
     app::NotificationService *m_notifications = nullptr;
 };

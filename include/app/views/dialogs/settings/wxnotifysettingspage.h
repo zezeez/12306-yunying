@@ -1,4 +1,4 @@
-#ifndef APP_VIEWS_DIALOGS_SETTINGS_WXNOTIFYSETTINGSPAGE_H
+﻿#ifndef APP_VIEWS_DIALOGS_SETTINGS_WXNOTIFYSETTINGSPAGE_H
 #define APP_VIEWS_DIALOGS_SETTINGS_WXNOTIFYSETTINGSPAGE_H
 
 #include "app/views/dialogs/settings/settingspage.h"
@@ -15,7 +15,7 @@ class WxNotifySettingsPage : public SettingsPage
 {
     Q_OBJECT
 public:
-    explicit WxNotifySettingsPage(core::ConfigService &settings, ConfigData *config,
+    explicit WxNotifySettingsPage(core::ConfigService &settings, const ConfigData *config,
                                   app::NotificationService *notifications = nullptr,
                                   QObject *parent = nullptr);
 

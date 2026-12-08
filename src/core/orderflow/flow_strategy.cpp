@@ -77,15 +77,23 @@ void FlowStrategy::stopRetry()
 
 void FlowStrategy::startPollTimer(int intervalMs, const std::function<void()>& action)
 {
+    // 轮询动作以最后一次调用为准。旧实现只在第一次创建计时器时连接 action，
+    // 之后传入的新 lambda 被静默丢弃——调用方以为换掉了轮询逻辑，实际仍在跑
+    // 第一次的动作。这里把动作存进成员，统一的槽每次转发到当前动作。
+    m_pollAction = action;
     if (!m_pollTimer) {
         m_pollTimer = new QTimer(m_timerParent);
+        const auto invoke = [this]() {
+            if (m_pollAction) {
+                m_pollAction();
+            }
+        };
         if (m_timerParent) {
-            QObject::connect(m_pollTimer, &QTimer::timeout, m_timerParent, action);
+            QObject::connect(m_pollTimer, &QTimer::timeout, m_timerParent, invoke);
         } else {
-            QObject::connect(m_pollTimer, &QTimer::timeout, action);
+            QObject::connect(m_pollTimer, &QTimer::timeout, invoke);
         }
     }
-    // 同一流程的轮询动作固定；服务端每次给出新的等待时间时只改间隔并重启。
     m_pollTimer->setInterval(intervalMs);
     m_pollTimer->start();
 }
@@ -98,6 +106,7 @@ void FlowStrategy::stopPollTimer()
     m_pollTimer->stop();
     m_pollTimer->deleteLater();
     m_pollTimer = nullptr;
+    m_pollAction = nullptr;
 }
 
 void FlowStrategy::reportUnexpectedState(int actual, int expected, const char *stage) const

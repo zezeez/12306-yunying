@@ -1,4 +1,4 @@
-#ifndef APP_UI_NOTIFICATIONSERVICE_H
+﻿#ifndef APP_UI_NOTIFICATIONSERVICE_H
 #define APP_UI_NOTIFICATIONSERVICE_H
 
 #include <QObject>
@@ -25,7 +25,7 @@ class NotificationService : public QObject
     Q_OBJECT
 public:
     explicit NotificationService(net::NetworkExecutor *executor, ISupportService *support,
-                                 ConfigData *config, core::LogBus *log,
+                                 const ConfigData *config, core::LogBus *log,
                                  QObject *parent = nullptr);
     ~NotificationService() override;
 
@@ -62,7 +62,7 @@ private:
 
     net::NetworkExecutor *m_executor = nullptr;
     ISupportService *m_support = nullptr;
-    ConfigData *m_config = nullptr;
+    const ConfigData *m_config = nullptr;
     core::LogBus *m_log = nullptr;
 
     // 在途的邮件发送：每次发送一件独立的事，完成与超时各走同一条终止路径。

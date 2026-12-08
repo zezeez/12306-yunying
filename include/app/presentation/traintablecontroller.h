@@ -1,4 +1,4 @@
-#ifndef APP_UI_WIDGET_TRAINTABLECONTROLLER_H
+﻿#ifndef APP_UI_WIDGET_TRAINTABLECONTROLLER_H
 #define APP_UI_WIDGET_TRAINTABLECONTROLLER_H
 
 #include <QObject>
@@ -38,7 +38,7 @@ class TrainTableController : public QObject
 public:
     // log 是日志总线：控制器不再自己声明 logMessage 信号，汇总提示统一走
     // core::LogBus，日志只有一个出口（见 ARCHITECTURE.md）。
-    TrainTableController(SelectionPanel *selection, ConfigData *config, core::LogBus *log,
+    TrainTableController(SelectionPanel *selection, const ConfigData *config, core::LogBus *log,
                          QObject *parent = nullptr);
     ~TrainTableController() override;
 
@@ -107,7 +107,7 @@ private:
     bool m_hasError = false;
 
     SelectionPanel *m_selection = nullptr;
-    ConfigData *m_config = nullptr;
+    const ConfigData *m_config = nullptr;
 
     // 日志总线：提示统一从这里出去，控制器不再自己声明 logMessage 信号。
     core::LogBus *m_log = nullptr;

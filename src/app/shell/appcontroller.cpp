@@ -1,4 +1,4 @@
-#include "app/shell/appcontroller.h"
+﻿#include "app/shell/appcontroller.h"
 
 #include "app/services/notificationservice.h"
 #include "app/presentation/grabcontroller.h"
@@ -14,7 +14,7 @@ namespace app {
 AppController::AppController(ILoginService *login, IQueryService *query,
                              IOrderFlowService *orderFlow, ISupportService *support,
                              GrabController *grab, MusicController *music,
-                             NotificationService *notifications, ConfigData *config,
+                             NotificationService *notifications, const ConfigData *config,
                              QObject *parent)
     : QObject(parent)
     , m_login(login)

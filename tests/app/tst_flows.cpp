@@ -4,9 +4,11 @@
 #include "app/flows/stopstationflow.h"
 #include "app/flows/updateflow.h"
 #include "app/presentation/grabcontroller.h"
+#include "app/presentation/querypresenter.h"
 #include "app/state/selectionmodel.h"
 #include "app/state/upgradestatemachine.h"
 #include "core/config/configdata.h"
+#include "core/log/log_bus.h"
 #include "core/protocol/stopstation.h"
 #include "core/protocol/updateinfo.h"
 #include "net/transport/networkexecutor.h"
@@ -33,6 +35,7 @@ private slots:
     void updateFlowRejectsInvalidVersion();
     void upgradeStateMachineIsClosedLoop();
     void selectionSnapshotIsSingleSource();
+    void queryGenerationDropsStaleReply();
 };
 
 void FlowTest::sessionStateTransitions()
@@ -551,6 +554,57 @@ void FlowTest::selectionSnapshotIsSingleSource()
     // 幂等：重复清空不再广播。
     model.clearForNewQuery();
     QCOMPARE(changes, 3);
+}
+
+void FlowTest::queryGenerationDropsStaleReply()
+{
+    // 回归 RTT > 查询节拍的活锁：界面只在占位成功后推进代次，被单飞丢弃的
+    // 请求不得抬高代次；否则真正回来的结果会被下一拍作废，rowsReady 永不触发。
+    net::NetworkExecutor executor;
+    FakeQueryService query;
+    FakeOrderFlowService orderFlow;
+    ConfigData config;
+    core::LogBus bus;
+    SelectionModel selection;
+    app::QueryPresenter presenter(&executor, &query, &orderFlow, &config, &selection, &bus);
+
+    int rowsReadyCount = 0;
+    connect(&presenter, &app::QueryPresenter::rowsReady, &presenter,
+            [&rowsReadyCount](const core::TicketQueryResult &) { ++rowsReadyCount; });
+
+    core::analysis::TicketQueryAnalysis reply;
+    // 先构造一份非空结果：空结果走 clearRowsRequested 分支，不能验证代次放行。
+    QStringList row;
+    row << QStringLiteral("secretStr") << QStringLiteral("T109")
+        << QStringLiteral("北京") << QStringLiteral("上海")
+        << QStringLiteral("2026-12-08") << QStringLiteral("20:00")
+        << QStringLiteral("11:00") << QStringLiteral("15:00");
+    reply.result.trains << row;
+    reply.availableTrain << row;
+
+    // t=1.0 发起 Q1(gen=1)，占位成功 → 代次推进到 1。
+    presenter.setAnalysisGeneration(1);
+
+    // t=2.0 的 Q2 被网络侧单飞丢弃，界面没有推进代次。
+    // 若这里误把代次推到 2，下面的 Q1 回包就会被当作过期结果丢掉。
+
+    // t=2.5 Q1 回包(gen=1) 必须被接受：这正是原缺陷里会被误杀的那一份。
+    reply.generation = 1;
+    presenter.onTicketAnalysisReady(reply);
+    QCOMPARE(rowsReadyCount, 1);
+
+    // t=3.0 发起 Q3(gen=3) 并推进代次；t=4.0 的 Q4 被丢弃不推进。
+    presenter.setAnalysisGeneration(3);
+
+    // t=3.5 Q1 的迟到副本(gen=1) 必须被丢弃。
+    reply.generation = 1;
+    presenter.onTicketAnalysisReady(reply);
+    QCOMPARE(rowsReadyCount, 1);
+
+    // t=4.5 Q3 回包(gen=3) 必须被接受。
+    reply.generation = 3;
+    presenter.onTicketAnalysisReady(reply);
+    QCOMPARE(rowsReadyCount, 2);
 }
 
 QTEST_MAIN(FlowTest)

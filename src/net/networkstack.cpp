@@ -23,6 +23,7 @@
 #include "net/common/endpoints.h"
 
 #include <QDebug>
+#include <QMetaObject>
 #include <QThread>
 
 namespace net {
@@ -95,8 +96,8 @@ NetworkStack::NetworkStack(core::LogBus &logBus, net::PresentationMessages messa
         restartMidStationQuery(selectedTrains, trainNoMap, selectedSeatType, passengerCount);
     });
 
-    connect(&m_state->frozenTrain, &FrozenTrain::frozenChanged, m_query.get(),
-            &IQueryService::frozenTrainChanged);
+    // 冻结车次只保留网络线程这一份权威状态（SelectionContext 在回包分析时
+    // 由 QueryTicket 填入）。界面不再维护镜像，因此没有需要同步的信号。
 
     wireDomainCollaboration();
 }
@@ -166,16 +167,11 @@ void NetworkStack::restartMidStationQuery(const QList<core::TrainIdentifyKey> &s
                                           const QList<QString> &selectedSeatType,
                                           int passengerCount)
 {
-    // 必须在网络线程执行：MidTrainQuery 内部有定时器，跨线程启动会失败。
-    // release 下 Q_ASSERT 会被裁掉，跨线程调用会静默留下一个没启动的查询；
-    // 这里改成运行时判定并把调用搬回网络线程，debug/release 行为一致。
+    // 网络线程入口：调用方（QueryPresenter）已经通过 NetworkExecutor::post()
+    // 投递。这里不再自我转线程——那会让接口同时存在"可直接调"和"必须投递"
+    // 两种理解。跨线程直接调用是编程错误，拒绝执行并留下可见日志。
     if (QThread::currentThread() != thread()) {
-        QMetaObject::invokeMethod(
-            this,
-            [this, selectedTrains, trainNoMap, selectedSeatType, passengerCount]() {
-                restartMidStationQuery(selectedTrains, trainNoMap, selectedSeatType, passengerCount);
-            },
-            Qt::QueuedConnection);
+        m_logBus.post(QStringLiteral("经停查询入口被跨线程调用，已拒绝（应由 NetworkExecutor::post 投递）"));
         return;
     }
     if (!m_midTrain) {
@@ -192,6 +188,14 @@ void NetworkStack::restartMidStationQuery(const QList<core::TrainIdentifyKey> &s
 
 void NetworkStack::shutdown()
 {
+    // 销毁 QNetworkAccessManager / CookieJar / QTimer 必须在对象所属线程。
+    // 与 restartMidStationQuery 保持同一套运行时校正：release 下 Q_ASSERT
+    // 会被裁掉，不能靠"调用点恰好正确"。
+    if (QThread::currentThread() != thread()) {
+        QMetaObject::invokeMethod(this, [this]() { shutdown(); },
+                                  Qt::BlockingQueuedConnection);
+        return;
+    }
     if (m_shutdown) {
         return;
     }

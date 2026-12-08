@@ -22,6 +22,12 @@
 //
 // 界面只认识这个类，不认识 QueryTicket；QueryTicket 继承它并 emit 这些信号。
 //
+// 线程契约（显式写在这里，调用点不再靠猜）：
+//   * 任意线程：tryBeginTicketQuery() / isTicketQueryInFlight()（只碰原子量）；
+//   * 网络线程：其余所有命令入口。界面必须经 NetworkExecutor::post() 投递，
+//     实现内部各方法都会校验线程归属，release 下也不会静默跨线程执行；
+//   * 所有信号都以 QueuedConnection 语义跨到界面线程（载荷是 core 值类型）。
+//
 // 载荷一律是 core 里的值类型：协议回包在 net 层就解包成有名字的字段，
 // 界面不再自己摸字符串键。
 class IQueryService : public QObject
@@ -32,20 +38,31 @@ public:
     ~IQueryService() override = default;
 
     virtual void leftTicketInit() = 0;
+    // 发起一轮余票查询。调用前必须先 tryBeginTicketQuery() 成功占位；
     // input 是界面在发起查询时冻结的分析输入（选择、配置与代次）；
     // 车次行由 net 在同一次回包里补齐，分析与回包一次完成。
     virtual void queryTicket(const core::analysis::AnalysisRequest &input) = 0;
+    // 任意线程可调用（实现只碰原子量）：同步占用"一轮余票查询"的名额。
+    // 成功返回 true，调用方随后必须投递 queryTicket()；返回 false 表示
+    // 已有一轮在途或已被占用。
+    // 界面必须在推进代次之前完成占位：只读在途标志存在竞态窗口——两次
+    // 快速触发（双击、定时器与手点重合）都可能在网络线程启动前读到"空闲"，
+    // 后一次仍会推进代次并被网络侧丢弃，结果被 presenter 当成过期结果。
+    virtual bool tryBeginTicketQuery() = 0;
+    // 任意线程可读：当前是否有一轮余票查询已占位或在途。
+    virtual bool isTicketQueryInFlight() const = 0;
+    // 以下均为网络线程入口。
     virtual void queryTrainStopStation(const QList<QString> &args, enum QUERYTYPE queryType) = 0;
     virtual void getPassengerInfo() = 0;
     virtual void installStationDirectory(const StationDirectory &dir) = 0;
     virtual QString stationCode(const QString &stationName) const = 0;
-    virtual const QVector<PassengerInfo> &passengers() const = 0;
     virtual void queryScName(const QString &staCode) = 0;
     virtual void queryAllCacheSaleTime() = 0;
     virtual void queryLcTime(const QString &staCode, const QString &date) = 0;
-    virtual bool queryFrozenTrain(const core::TrainIdentifyKey &trainKey) = 0;
     // 经停/中间站查询的重启入口：界面只表达「用这组选择重新开始」，
     // 具体由谁执行（MidTrainQuery）由组合根接线，查票域不认识它。
+    // 网络线程入口：界面经 NetworkExecutor::post() 投递（与其它命令一致），
+    // 实现不再自我转线程——否则接口上"可以直接调"与"必须投递"两种理解并存。
     virtual void restartMidStationQuery(const QList<core::TrainIdentifyKey> &selectedTrains,
                                         const QMap<QString, QString> &trainNoMap,
                                         const QList<QString> &selectedSeatType,
@@ -56,7 +73,8 @@ signals:
     void ticketAnalysisReady(const core::analysis::TicketQueryAnalysis &analysis);
     // 经停站表已就绪。
     void stopStationResultReceived(const core::StopStationTable &table);
-    void passengersSnapshotReady(const QVector<PassengerInfo> &passengers);
+    // 乘车人只发"选了谁"的展示事实；完整资料（证件号等）留在网络侧 sessionData，
+    // 由 QueryTicket 在分析前按值填进 SelectionContext，不作为信号广播。
     void passengerListsUpdated(const QStringList &selected, const QStringList &unselected);
     // 起售车站查询结果（车站代码 → 站名）。
     void saleTimeStationsReceived(const core::SaleTimeStations &stations);
@@ -68,7 +86,6 @@ signals:
     void sessionExpired();
     // 服务端下发的提示文本，界面自行决定展示方式。
     void infoMessage(const QString &message);
-    void frozenTrainChanged(const core::TrainIdentifyKey &trainKey, bool frozen);
 };
 
 #endif // NET_IQUERYSERVICE_H

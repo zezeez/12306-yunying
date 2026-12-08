@@ -1,4 +1,4 @@
-#ifndef APP_VIEWS_DIALOGS_SETTINGS_NOTIFYSETTINGSPAGE_H
+﻿#ifndef APP_VIEWS_DIALOGS_SETTINGS_NOTIFYSETTINGSPAGE_H
 #define APP_VIEWS_DIALOGS_SETTINGS_NOTIFYSETTINGSPAGE_H
 
 #include "app/views/dialogs/settings/settingspage.h"
@@ -16,7 +16,7 @@ class NotifySettingsPage : public SettingsPage
 {
     Q_OBJECT
 public:
-    explicit NotifySettingsPage(core::ConfigService &settings, ConfigData *config,
+    explicit NotifySettingsPage(core::ConfigService &settings, const ConfigData *config,
                                 app::NotificationService *notifications = nullptr,
                                 QObject *parent = nullptr);
 

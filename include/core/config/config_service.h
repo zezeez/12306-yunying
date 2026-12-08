@@ -45,8 +45,13 @@ public:
     QString normalizedQueryDate(const QDate &today, int maxAheadDays = 14) const;
     void setQueryDate(const QString &date);
 
+    // 站点三字码是"站名 + 站点目录"的派生状态，没有配置键、不落盘；
+    // 视图不再持有可变 ConfigData，统一经这里改活模型并标记版本。
+    void setStationCodes(const QString &fromCode, const QString &toCode);
+
 private:
     ConfigStore m_store;
+    bool m_syncModel = true;
 };
 
 } // namespace core

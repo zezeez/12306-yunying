@@ -1,4 +1,4 @@
-#ifndef APP_UI_SELECTIONPANEL_H
+﻿#ifndef APP_UI_SELECTIONPANEL_H
 #define APP_UI_SELECTIONPANEL_H
 
 #include <QMap>
@@ -33,7 +33,7 @@ class SelectionPanel : public QObject
     Q_OBJECT
 public:
     explicit SelectionPanel(net::NetworkExecutor *executor, IQueryService *query, IOrderFlowService *orderFlow,
-                            ConfigData *config, core::ConfigService &configService,
+                            const ConfigData *config, core::ConfigService &configService,
                             QWidget *dialogParent, QObject *parent = nullptr);
 
     QWidget *widget() const { return m_widget; }

@@ -1,4 +1,4 @@
-#include "app/views/dialogs/settings/candidatesettingspage.h"
+﻿#include "app/views/dialogs/settings/candidatesettingspage.h"
 #include "core/config/config_service.h"
 #include "core/config/configdata.h"
 #include "core/config/config_keys.h"
@@ -19,7 +19,7 @@
 
 namespace app {
 
-CandidateSettingsPage::CandidateSettingsPage(core::ConfigService &settings, ConfigData *config,
+CandidateSettingsPage::CandidateSettingsPage(core::ConfigService &settings, const ConfigData *config,
                                              app::NotificationService *notifications, QObject *parent)
     : SettingsPage(settings, config, notifications, parent)
 {

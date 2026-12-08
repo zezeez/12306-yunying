@@ -1,4 +1,4 @@
-#include "app/presentation/traintablecontroller.h"
+﻿#include "app/presentation/traintablecontroller.h"
 
 #include "app/views/delegates/buttondelegate.h"
 #include "app/views/delegates/icondelegate.h"
@@ -38,7 +38,7 @@
 
 namespace app {
 
-TrainTableController::TrainTableController(SelectionPanel *selection, ConfigData *config, core::LogBus *log, QObject *parent)
+TrainTableController::TrainTableController(SelectionPanel *selection, const ConfigData *config, core::LogBus *log, QObject *parent)
     : QObject(parent), m_selection(selection), m_config(config), m_log(log)
 {
     // 容器由控制器持有并交给布局；视图是容器的子对象，析构由 Qt 父子树负责。

@@ -607,6 +607,13 @@ void SimpleSmtpEmail::disconnect()
 
 void SimpleSmtpEmail::readyRead()
 {
+    // 会话已有结论（成功/失败/证书错误）后，服务器晚到的字节不再驱动协议，
+    // 更不能再次 emit mailStateNotify：注册表已经 finish() 过一次，重复通知
+    // 会破坏"一次请求一个终态"的契约。
+    if (sessionFinished) {
+        sslSocket->readAll();
+        return;
+    }
     std::pair<enum SMTPSTATUS, std::string> status;
     std::string error;
     QByteArray data = sslSocket->readAll();

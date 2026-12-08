@@ -1,4 +1,4 @@
-#include "app/views/dialogs/selltimequerydialog.h"
+﻿#include "app/views/dialogs/selltimequerydialog.h"
 #include <QDate>
 #include "core/domain/literals.h"
 #include <QVBoxLayout>
@@ -9,7 +9,7 @@
 #include "core/config/appconfig.h"
 #include "core/session/sessiondata.h"
 
-SellTimeQueryDialog::SellTimeQueryDialog(net::NetworkExecutor *executor, IQueryService *query, ConfigData *config, QWidget *parent)
+SellTimeQueryDialog::SellTimeQueryDialog(net::NetworkExecutor *executor, IQueryService *query, const ConfigData *config, QWidget *parent)
     : QDialog(parent)
     , m_executor(executor)
     , m_query(query)

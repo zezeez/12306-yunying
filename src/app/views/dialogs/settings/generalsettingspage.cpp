@@ -1,4 +1,4 @@
-#include "app/views/dialogs/settings/generalsettingspage.h"
+﻿#include "app/views/dialogs/settings/generalsettingspage.h"
 #include "core/config/config_service.h"
 #include "core/config/configdata.h"
 #include "core/config/config_keys.h"
@@ -19,7 +19,7 @@
 
 namespace app {
 
-GeneralSettingsPage::GeneralSettingsPage(core::ConfigService &settings, ConfigData *config,
+GeneralSettingsPage::GeneralSettingsPage(core::ConfigService &settings, const ConfigData *config,
                                          app::NotificationService *notifications, QObject *parent)
     : SettingsPage(settings, config, notifications, parent)
 {
@@ -154,7 +154,7 @@ void GeneralSettingsPage::build(QTabWidget *tab)
     vlayout1->addLayout(hLayout2);
 
     // 初值来自已装载的配置，不能在这里硬写 24，否则每次打开设置页都会把用户的选择覆盖掉。
-    ConfigData *configData = m_config;
+    const ConfigData *configData = m_config;
 
     // 过滤同城站：12306 按城市查票时会把同城其它站的车次也混进结果
     // （查“北京”会返回北京南/北京西）。勾选后表格只显示站名与查询站名

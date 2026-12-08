@@ -99,14 +99,14 @@ void LoginClient::setupFlow()
     const auto beginPassword = [this](LoginContext &context) {
         beginRound(context);
         captureAnonymousSessionIfNeeded();
-        context.uam = LoginConf::instance().isUamLogin;
+        context.uam = m_loginConf.isUamLogin();
         requestPasswordStep();
         return true;
     };
     const auto beginSms = [this](LoginContext &context) {
         beginRound(context);
         captureAnonymousSessionIfNeeded();
-        context.uam = LoginConf::instance().isUamLogin;
+        context.uam = m_loginConf.isUamLogin();
         context.smsCode = m_pendingSmsCode;
         m_pendingSmsCode.clear();
         requestSmsLogin();
@@ -139,8 +139,9 @@ void LoginClient::setupFlow()
     // 本地端点要求切 UAM：保留本轮配置快照在同一轮里换编码重走前置校验。
     attach(LoginSubmittingPassword, LoginFlowEvent::NeedUam, LoginSubmittingPassword,
            [this](LoginContext &context) {
+               // 只改本轮上下文，不写登录方式缓存：UAM 是这次端点要求的结果，
+               // 不是用户的持久偏好；写回缓存会让下一次普通登录也走 UAM。
                context.uam = true;
-               LoginConf::instance().isUamLogin = true;
                requestPasswordStep();
                return true;
            });
@@ -197,7 +198,7 @@ void LoginClient::setupFlow()
         // 但要发布探测结果=未登录，启动流程据此弹登录框。
         // 真正的失效通知只来自保活定时器与下单/候补的失效回包（reportSessionLost）。
         m_keepLoginTimer.stop();
-        emit qrCodeLoginAvailable(LoginConf::instance().isSweepLogin);
+        emit qrCodeLoginAvailable(m_loginConf.isSweepLogin());
         emit loginConfProbed(false);
         return true;
     });
@@ -255,6 +256,9 @@ void LoginClient::setupFlow()
     attach(LoginLoggingOut, LoginFlowEvent::Succeeded, LoginIdle, [this](LoginContext &context) {
         m_keepLoginTimer.stop();
         context.clear();
+        // 退出后不保留任何登录方式开关：下一轮必须重新按 login/conf 探测结果判定，
+        // 不能把退出前的 isUamLogin 等旧值带进去。
+        m_loginConf.reset();
         emit logoutSucceeded();
         return true;
     });
@@ -569,8 +573,8 @@ void LoginClient::getLoginConfReply(QNetworkReply *reply)
 {
     QVariantMap response;
     const core::ReplyResult replyCheck = http().replyIsOk(reply, response);
-    LoginConf &lconf = LoginConf::instance();
     if (!replyCheck.isOk()) {
+        m_loginConf.reset();
         if (m_flow.state() == LoginProbingConf) {
             emit loginConfProbed(false);
             advance(eventOf(judgeLoginConfReply(false, false, false)));
@@ -580,7 +584,8 @@ void LoginClient::getLoginConfReply(QNetworkReply *reply)
 
     const QVariantMap dataMap = response[_("data")].toMap();
     if (dataMap.isEmpty()) {
-        // 没有 data 就不能拿上一次的 isLogin 冒充本次结论。
+        // 没有 data 就不能拿上一次的 isLogin 冒充本次结论；旧开关也必须清掉。
+        m_loginConf.reset();
         if (m_flow.state() == LoginProbingConf) {
             emit loginConfProbed(false);
             advance(eventOf(judgeLoginConfReply(false, false, false)));
@@ -588,12 +593,13 @@ void LoginClient::getLoginConfReply(QNetworkReply *reply)
         return;
     }
     {
-        lconf.isUamLogin = dataMap[_("is_uam_login")].toString() == _("Y");
-        lconf.isLoginPasscode = dataMap[_("is_login_passCode")].toString() == _("Y");
-        lconf.isSweepLogin = dataMap[_("is_sweep_login")].toString() == _("Y");
-        lconf.isLogin = dataMap[_("is_login")].toString() == _("Y");
         const QString messagePasscode = dataMap[_("is_message_passCode")].toString();
-        lconf.isMessagePasscode = messagePasscode.isEmpty() || messagePasscode == _("Y");
+        m_loginConf.setFromLoginConfReply(
+            dataMap[_("is_uam_login")].toString() == _("Y"),
+            dataMap[_("is_login_passCode")].toString() == _("Y"),
+            dataMap[_("is_sweep_login")].toString() == _("Y"),
+            dataMap[_("is_login")].toString() == _("Y"),
+            messagePasscode.isEmpty() || messagePasscode == _("Y"));
         const QString queryUrl = dataMap[_("queryUrl")].toString();
         if (!queryUrl.isEmpty()) {
             m_state.leftTicketUrl = _(BASEURL PUBLICNAME) + '/' + queryUrl;
@@ -603,7 +609,8 @@ void LoginClient::getLoginConfReply(QNetworkReply *reply)
     // 这里不发布探测结果：is_login=N 对 UAM 用户不是"未登录"，要走完
     // uamtk-static 才知道；结论由 NoSession / SessionLost 两条边统一发布。
     if (m_flow.state() == LoginProbingConf) {
-        advance(eventOf(judgeLoginConfReply(true, lconf.isLogin, lconf.isUamLogin)));
+        advance(eventOf(judgeLoginConfReply(true, m_loginConf.isLogin(),
+                                            m_loginConf.isUamLogin())));
     }
 }
 

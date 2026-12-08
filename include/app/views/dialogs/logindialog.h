@@ -1,4 +1,4 @@
-#ifndef LOGINDIALOG_H
+﻿#ifndef LOGINDIALOG_H
 #define LOGINDIALOG_H
 #include <QDialog>
 #include <QLineEdit>
@@ -21,7 +21,7 @@ class LoginDialog : public QDialog
 {
     Q_OBJECT
 public:
-    explicit LoginDialog(net::NetworkExecutor *executor, ILoginService *login, ConfigData *config,
+    explicit LoginDialog(net::NetworkExecutor *executor, ILoginService *login, const ConfigData *config,
                       core::ConfigService &configService, QWidget *parent = nullptr);
     ~LoginDialog();
     void setUp();
@@ -93,7 +93,7 @@ public:
     ILoginService *m_login = nullptr;
 
     // 配置由调用方注入，对话框不再自取全局单例。
-    ConfigData *m_config = nullptr;
+    const ConfigData *m_config = nullptr;
     core::ConfigService &m_configService;
 
 private:

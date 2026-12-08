@@ -1,4 +1,4 @@
-#ifndef APP_VIEWS_DIALOGS_SETTINGS_GENERALSETTINGSPAGE_H
+﻿#ifndef APP_VIEWS_DIALOGS_SETTINGS_GENERALSETTINGSPAGE_H
 #define APP_VIEWS_DIALOGS_SETTINGS_GENERALSETTINGSPAGE_H
 
 #include "app/views/dialogs/settings/settingspage.h"
@@ -18,7 +18,7 @@ class GeneralSettingsPage : public SettingsPage
 {
     Q_OBJECT
 public:
-    explicit GeneralSettingsPage(core::ConfigService &settings, ConfigData *config,
+    explicit GeneralSettingsPage(core::ConfigService &settings, const ConfigData *config,
                                  app::NotificationService *notifications = nullptr,
                                  QObject *parent = nullptr);
 

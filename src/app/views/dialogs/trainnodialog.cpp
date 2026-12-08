@@ -1,4 +1,4 @@
-#include "app/views/dialogs/trainnodialog.h"
+﻿#include "app/views/dialogs/trainnodialog.h"
 #include "core/config/config_keys.h"
 #include "core/config/config_service.h"
 #include "core/domain/train_description.h"
@@ -18,7 +18,7 @@
 #include <QGroupBox>
 #include <QTimeEdit>
 #include <QSignalBlocker>
-TrainNoDialog::TrainNoDialog(SelectionModel *selection, ConfigData *config,
+TrainNoDialog::TrainNoDialog(SelectionModel *selection, const ConfigData *config,
                              core::ConfigService &configService, QWidget *parent) :
     QDialog(parent)
     , m_configService(configService)

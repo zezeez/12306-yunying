@@ -46,7 +46,14 @@ FROZEN_READ_RE = re.compile(r"frozenTrains\s*\.\s*contains\s*\(")
 DISCOVERED_RETURN_RE = re.compile(r"result\s*\.\s*discoveredSeatTypes\s*\.\s*append\s*\(")
 
 CALLERS = {
-    "src/app/shell/mainwindow.cpp": (r"\.frozenTrains\s*=\s*m_frozenTrains",),
+    # 冻结车次的唯一权威已收归网络侧：QueryTicket 在回包分析前从 FrozenTrain
+    # 取快照填进 SelectionContext；界面不再持有 m_frozenTrains 镜像。
+    "src/net/query/queryticket.cpp": (
+        r"frozenTrain\.snapshot\s*\(",
+        r"\.frozenTrains\s*=\s*frozenTrains",
+        r"=\s*sessionData\.passenger",
+        r"\.allPassengers\s*=\s*passengers",
+    ),
     "src/app/presentation/querypresenter.cpp": (
         r"\.discoveredSeatTypes",
         r"->addCandidateSeatType\s*\(",
@@ -56,6 +63,15 @@ CALLERS = {
         r"allSeatType\s*\.\s*append\s*\(",
     ),
     "src/net/query/midstation.cpp": (r"\.frozenTrains\s*=\s*[^;]*snapshot\s*\(",),
+}
+
+# 界面侧若重新引入冻结车次镜像，就是双权限回潮：直接判失败。
+FORBIDDEN_IN_UI = {
+    "src/app/shell/mainwindow.cpp": (
+        r"m_frozenTrains",
+        r"m_passengers",
+        r"\.allPassengers\s*=",
+    ),
 }
 
 
@@ -119,7 +135,7 @@ def selftest() -> bool:
         "std::function<void(QChar)> addCandidateSeatType;",
     ]
     good = [
-        "ctx.frozenTrains = m_frozenTrains;",
+        "const auto frozen = m_state.frozenTrain.snapshot();",
         "for (QChar code : candidateResult.discoveredSeatTypes) { ledger.append(code); }",
         "const QVector<QChar> codes = result.discoveredSeatTypes;",
         "virtual void addCandidateSeatType(QChar code) = 0;",
@@ -193,7 +209,17 @@ def main() -> int:
         code = strip_code(path.read_text(encoding="utf-8", errors="replace"))
         for pattern in patterns:
             if not re.search(pattern, code):
-                violations.append((rel, 1, f"missing post-analysis commit: {pattern}"))
+                violations.append((rel, 1, f"missing analysis input commit: {pattern}"))
+
+    for rel, patterns in FORBIDDEN_IN_UI.items():
+        path = root / rel
+        if not path.is_file():
+            continue
+        code = strip_code(path.read_text(encoding="utf-8", errors="replace"))
+        for pattern in patterns:
+            if re.search(pattern, code):
+                violations.append((rel, 1, f"UI must not mirror network-authoritative "
+                                          f"state: {pattern}"))
 
     if violations:
         print(f"ANALYSIS PURITY VIOLATIONS ({len(violations)})\n")

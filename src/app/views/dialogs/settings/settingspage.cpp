@@ -1,8 +1,8 @@
-#include "app/views/dialogs/settings/settingspage.h"
+﻿#include "app/views/dialogs/settings/settingspage.h"
 
 namespace app {
 
-SettingsPage::SettingsPage(core::ConfigService &settings, ConfigData *config,
+SettingsPage::SettingsPage(core::ConfigService &settings, const ConfigData *config,
                            app::NotificationService *notifications, QObject *parent)
     : QObject(parent)
     , m_settings(settings)

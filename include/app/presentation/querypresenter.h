@@ -1,4 +1,4 @@
-#ifndef APP_QUERYPRESENTER_H
+﻿#ifndef APP_QUERYPRESENTER_H
 #define APP_QUERYPRESENTER_H
 
 #include <QMap>
@@ -45,7 +45,7 @@ public:
 
     // log 是日志总线：presenter 不再自己声明 logMessage 信号，所有提示统一走
     // core::LogBus，日志只有一个出口（见 ARCHITECTURE.md）。
-    explicit QueryPresenter(net::NetworkExecutor *executor, IQueryService *query, IOrderFlowService *orderFlow, ConfigData *config, SelectionModel *selection,
+    explicit QueryPresenter(net::NetworkExecutor *executor, IQueryService *query, IOrderFlowService *orderFlow, const ConfigData *config, SelectionModel *selection,
                             core::LogBus *log, QObject *parent = nullptr);
 
     void setGrabStopRequest(GrabStopRequest request);
@@ -79,7 +79,7 @@ private:
     IQueryService *m_query = nullptr;
 
     IOrderFlowService *m_orderFlow = nullptr;
-    ConfigData *m_config = nullptr;
+    const ConfigData *m_config = nullptr;
     SelectionModel *m_selection = nullptr;
 
     // 日志总线：提示统一从这里出去，presenter 不再自己声明 logMessage 信号。

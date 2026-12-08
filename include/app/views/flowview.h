@@ -1,4 +1,4 @@
-#ifndef APP_FLOW_VIEW_H
+﻿#ifndef APP_FLOW_VIEW_H
 #define APP_FLOW_VIEW_H
 
 #include <QObject>
@@ -24,7 +24,7 @@ class FlowView : public QObject
     Q_OBJECT
 
 public:
-    FlowView(net::NetworkExecutor *executor, ILoginService *login, ConfigData *config,
+    FlowView(net::NetworkExecutor *executor, ILoginService *login, const ConfigData *config,
              core::ConfigService &configService, QWidget *window, QObject *parent = nullptr);
 
 public slots:

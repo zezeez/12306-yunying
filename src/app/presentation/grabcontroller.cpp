@@ -1,4 +1,4 @@
-#include "app/presentation/grabcontroller.h"
+﻿#include "app/presentation/grabcontroller.h"
 
 #include <QDateTime>
 #include <QPointer>
@@ -22,12 +22,10 @@
 #include "net/transport/networkexecutor.h"
 #include "net/contracts/iloginservice.h"
 #include "net/contracts/iorderflowservice.h"
-#include "net/contracts/iloginservice.h"
-#include "net/contracts/iorderflowservice.h"
 
 namespace app {
 
-GrabController::GrabController(net::NetworkExecutor *executor, ILoginService *login, IOrderFlowService *orderFlow, ConfigData *config, SelectionModel *selection,
+GrabController::GrabController(net::NetworkExecutor *executor, ILoginService *login, IOrderFlowService *orderFlow, const ConfigData *config, SelectionModel *selection,
                                core::LogBus *log, QObject *parent)
     : QObject(parent)
     , m_executor(executor)

@@ -1,4 +1,4 @@
-#ifndef SETTINGDIALOG_H
+﻿#ifndef SETTINGDIALOG_H
 #define SETTINGDIALOG_H
 
 #include <QDialog>
@@ -32,7 +32,7 @@ class SettingDialog : public QDialog
 {
     Q_OBJECT
 public:
-    explicit SettingDialog(app::NotificationService *notifications, ConfigData *config,
+    explicit SettingDialog(app::NotificationService *notifications, const ConfigData *config,
                            core::ConfigService &settings, QWidget *parent = nullptr);
     ~SettingDialog() override;
 
@@ -62,7 +62,7 @@ private:
     // 避免在几十个槽里反复构造 QSettings（同一个键被不同实例读写时容易读到旧值）。
     core::ConfigService &m_settings;
     // 配置由主窗口注入：设置页读写的是同一份 ConfigData，不再自己取单例。
-    ConfigData *m_config = nullptr;
+    const ConfigData *m_config = nullptr;
     // 通知投递在服务里，不在对话框里；设置页只在需要时用它发测试消息。
     app::NotificationService *m_notifications = nullptr;
 

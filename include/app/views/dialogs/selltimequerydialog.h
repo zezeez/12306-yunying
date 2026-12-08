@@ -1,4 +1,4 @@
-#ifndef SELLTIMEQUERYDIALOG_H
+﻿#ifndef SELLTIMEQUERYDIALOG_H
 #define SELLTIMEQUERYDIALOG_H
 #include <functional>
 #include <QDialog>
@@ -17,7 +17,7 @@ class SellTimeQueryDialog : public QDialog
 {
     Q_OBJECT
 public:
-    explicit SellTimeQueryDialog(net::NetworkExecutor *executor, IQueryService *query, ConfigData *config, QWidget *parent = nullptr);
+    explicit SellTimeQueryDialog(net::NetworkExecutor *executor, IQueryService *query, const ConfigData *config, QWidget *parent = nullptr);
     ~SellTimeQueryDialog();
     void setup();
     // 起售时间/缓存/临客查询的返回在本对话框内接线。
@@ -45,7 +45,7 @@ private:
     QMap<QString, QString> cityStaName;
 
     // 配置由调用方注入，对话框不再自取全局单例。
-    ConfigData *m_config = nullptr;
+    const ConfigData *m_config = nullptr;
 };
 
 #endif // SELLTIMEQUERYDIALOG_H

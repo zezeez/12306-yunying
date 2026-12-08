@@ -1,4 +1,4 @@
-#include "app/views/widgets/querypanel.h"
+﻿#include "app/views/widgets/querypanel.h"
 
 #include <QAbstractButton>
 #include <QAbstractItemView>
@@ -45,7 +45,7 @@ QString dateStorageFormat()
 
 } // namespace
 
-QueryPanel::QueryPanel(ConfigData *config, StationDirectory *directory, core::LogBus *log,
+QueryPanel::QueryPanel(const ConfigData *config, StationDirectory *directory, core::LogBus *log,
                        core::ConfigService &configService, QWidget *parent)
     : QObject(parent),
       m_config(config),
@@ -268,7 +268,7 @@ void QueryPanel::installCompleters(const StationDirectory &dir)
     const QString toCode = (!uc.staToName.isEmpty() && uc.staToCode.isEmpty())
         ? dir.codeByName.value(uc.staToName) : uc.staToCode;
     if (fromCode != uc.staFromCode || toCode != uc.staToCode) {
-        m_config->setStationCodes(fromCode, toCode);
+        m_configService.setStationCodes(fromCode, toCode);
     }
 }
 
@@ -285,7 +285,7 @@ void QueryPanel::restoreFromConfig()
 
     m_fromLe->setText(uc.staFromName);
     m_toLe->setText(uc.staToName);
-    m_config->setStationCodes(m_directory->codeByName.value(uc.staFromName),
+    m_configService.setStationCodes(m_directory->codeByName.value(uc.staFromName),
                               m_directory->codeByName.value(uc.staToName));
     m_lastFromCode = m_config->getUserConfig().staFromCode;
     m_lastToCode = m_config->getUserConfig().staToCode;
@@ -436,7 +436,7 @@ void QueryPanel::onFromEdited()
     clearValidationError();
     // 站名只走 ConfigService 单一入口（经绑定表同步模型），不再手工双写模型。
     // 放在 emit 之前，保证订阅者看到的模型已是最新值。
-    m_config->setStationCodes(resolved.code, uc.staToCode);
+    m_configService.setStationCodes(resolved.code, uc.staToCode);
     core::ConfigService &setting = m_configService;
     setting.setValue(core::kQueryTicketFromStationName, name);
     if (resolved.code != m_lastFromCode) {
@@ -473,7 +473,7 @@ void QueryPanel::onToEdited()
         return;
     }
     clearValidationError();
-    m_config->setStationCodes(uc.staFromCode, resolved.code);
+    m_configService.setStationCodes(uc.staFromCode, resolved.code);
     core::ConfigService &setting = m_configService;
     setting.setValue(core::kQueryTicketToStationName, name);
     if (resolved.code != m_lastToCode) {
@@ -522,7 +522,7 @@ void QueryPanel::onSwapClicked()
     const StationCodeResolution toResolved = resolveStationCode(*m_directory, toName);
     if (fromResolved.status == StationCodeStatus::DirectoryNotReady
         || toResolved.status == StationCodeStatus::DirectoryNotReady) {
-        m_config->setStationCodes(QString(), QString());
+        m_configService.setStationCodes(QString(), QString());
         postLog(_("车站目录尚未加载完成，已交换站名，待目录就绪后解析三字码"));
         return;
     }
@@ -541,7 +541,7 @@ void QueryPanel::onSwapClicked()
         return;
     }
 
-    m_config->setStationCodes(fromResolved.code, toResolved.code);
+    m_configService.setStationCodes(fromResolved.code, toResolved.code);
     m_lastFromCode = fromResolved.code;
     m_lastToCode = toResolved.code;
     emit selectionChanged();

@@ -73,6 +73,10 @@ struct HttpRequest {
     // 落盘的大小上限（字节）。<= 0 表示不限。
     qint64 downloadMaxBytes = 0;
 
+    // 本请求的空闲传输超时（毫秒）：这么长时间没有任何字节流动就中止。
+    // 默认沿用普通接口的 10s；大文件下载等长间隔场景按请求覆盖。
+    int transferTimeoutMs = 10000;
+
     // 普通请求：带页面 Referer 与 Cookie。
     static HttpRequest get(const QUrl &url, QUERYTYPE type = EQUERYDEFAULT)
     {

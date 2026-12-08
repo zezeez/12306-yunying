@@ -1,6 +1,6 @@
 # Desktop client: all app-layer code (UI, order flow implementations and the
 # bundled helper libraries). Links against netlib, which in turn links corelib.
-QT += core gui network multimedia charts xml
+QT += core gui network multimedia charts xml concurrent
 greaterThan(QT_MAJOR_VERSION, 4): QT += widgets
 
 TEMPLATE = app

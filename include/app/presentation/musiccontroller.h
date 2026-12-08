@@ -1,4 +1,4 @@
-#ifndef APP_UI_WIDGET_MUSICCONTROLLER_H
+﻿#ifndef APP_UI_WIDGET_MUSICCONTROLLER_H
 #define APP_UI_WIDGET_MUSICCONTROLLER_H
 
 #include <QObject>
@@ -19,7 +19,7 @@ class MusicController : public QObject
 {
     Q_OBJECT
 public:
-    explicit MusicController(ConfigData *config, QObject *parent = nullptr);
+    explicit MusicController(const ConfigData *config, QObject *parent = nullptr);
     ~MusicController() override;
 
     bool isPlaying() const { return m_playing; }
@@ -38,7 +38,7 @@ private:
     void play();
     void stop();
 
-    ConfigData *m_config = nullptr;
+    const ConfigData *m_config = nullptr;
     QMediaPlayer *m_player = nullptr;
     QAudioOutput *m_output = nullptr;
     QTimer *m_stopTimer = nullptr;

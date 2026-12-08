@@ -1,4 +1,4 @@
-#ifndef APP_VIEWS_DIALOGS_SETTINGS_PAYSETTINGSPAGE_H
+﻿#ifndef APP_VIEWS_DIALOGS_SETTINGS_PAYSETTINGSPAGE_H
 #define APP_VIEWS_DIALOGS_SETTINGS_PAYSETTINGSPAGE_H
 
 #include "app/views/dialogs/settings/settingspage.h"
@@ -14,7 +14,7 @@ class PaySettingsPage : public SettingsPage
 {
     Q_OBJECT
 public:
-    explicit PaySettingsPage(core::ConfigService &settings, ConfigData *config,
+    explicit PaySettingsPage(core::ConfigService &settings, const ConfigData *config,
                              app::NotificationService *notifications = nullptr,
                              QObject *parent = nullptr);
 

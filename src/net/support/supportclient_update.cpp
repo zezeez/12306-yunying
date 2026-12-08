@@ -99,6 +99,9 @@ void SupportClient::downloadFile(const QString &fileUrl)
     net::http::HttpRequest request = HttpRequest::anonymousGet(url);
     request.downloadToPath = QDir(dir).filePath(fileNameFromUrl(url));
     request.downloadMaxBytes = core::update::kMaxUpdatePackageBytes;
+    // 更新包可能有几十 MB：普通接口的 10s 空闲超时对慢链路过于激进，
+    // 单独给它更宽的窗口；仍然是"无字节流动"超时，不是总时长上限。
+    request.transferTimeoutMs = 60000;
     m_downloadPath = request.downloadToPath;
 
     downloadReply = http().send(request, [this](QNetworkReply *reply_) { downloadFileReply(reply_); });

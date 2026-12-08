@@ -1,4 +1,4 @@
-#include "app/views/dialogs/logindialog.h"
+﻿#include "app/views/dialogs/logindialog.h"
 #include "core/config/config_keys.h"
 #include "core/config/config_service.h"
 #include "core/login/login_flow.h"
@@ -27,7 +27,7 @@
 #include <QLayout>
 #include "version.h"
 
-LoginDialog::LoginDialog(net::NetworkExecutor *executor, ILoginService *login, ConfigData *config,
+LoginDialog::LoginDialog(net::NetworkExecutor *executor, ILoginService *login, const ConfigData *config,
                          core::ConfigService &configService, QWidget *parent) :
     QDialog(parent),
     m_executor(executor), m_login(login),
@@ -95,7 +95,7 @@ void LoginDialog::setUp()
     fLayout->setFormAlignment(Qt::AlignHCenter);
     fLayout->setSpacing(15);
 
-    //ConfigData *configData = m_config;
+    //const ConfigData *configData = m_config;
     userNameLe->setPlaceholderText(tr("12306用户名/邮箱/手机号"));
     userNameLe->setFocus();
     //userNameLe->setText(loginInfo.account);

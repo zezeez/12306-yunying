@@ -1,4 +1,4 @@
-#ifndef MAINWINDOW_H
+﻿#ifndef MAINWINDOW_H
 #define MAINWINDOW_H
 
 #include <QMainWindow>
@@ -77,7 +77,7 @@ class MainWindow : public QMainWindow
 
 public:
     // 配置由 main() 取一次传进来，窗口与它的子组件共用同一份 ConfigData。
-    explicit MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core::LogBus *logBus, ISupportService *support, ILoginService *login, IPayService *pay, IQueryService *query, IOrderFlowService *orderFlow, ConfigData *config,
+    explicit MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core::LogBus *logBus, ISupportService *support, ILoginService *login, IPayService *pay, IQueryService *query, IOrderFlowService *orderFlow, const ConfigData *config,
                        core::ConfigService &configService, QWidget *parent = nullptr);
     ~MainWindow();
     void setUp();
@@ -190,14 +190,13 @@ private:
     app::GrabController *m_grab = nullptr;
     app::MusicController *m_music = nullptr;
     // 同一事件循环内多次选择变化合并成一次投递，避免逐条名单刷新刷出大量 post。
-    // 会话快照：乘车人由网络层推送、车站目录由站点数据解析，UI 不再读 SessionData。
-    QVector<PassengerInfo> m_passengers;
+    // 车站目录由站点数据解析，UI 不再读 SessionData。
+    // 乘车人完整资料不再镜像：网络侧 sessionData 是唯一权威，界面只展示姓名列表。
     StationDirectory m_stationDir;
-    // 冻结车次：结构化身份，与选车算法、冻结表用的是同一组字段。
-    QSet<core::TrainIdentifyKey> m_frozenTrains;
+    // 冻结车次不在这里镜像：网络线程的 FrozenTrain 是唯一权威，
     // 查询代次：每次发起查询 +1，回包带着同一代次回来，迟到结果由 presenter 丢弃。
     quint64 m_queryGeneration = 0;
-    ConfigData *m_config;
+    const ConfigData *m_config;
     core::ConfigService &m_configService;
 
     app::FlowView *m_flowView = nullptr;  // 所有 flow 的对话框/样式渲染出口

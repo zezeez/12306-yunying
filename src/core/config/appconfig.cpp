@@ -137,7 +137,13 @@ void AppConfig::noteModelMutation()
 
 void AppConfig::touch()
 {
-    if (commitTimer != nullptr && onGuiThread()) {
+    // 活模型与提交定时器都只属于界面线程。非界面线程调用必须拒绝，
+    // 不能退化成 commitNow() 去跨线程读 configData。
+    if (!onGuiThread()) {
+        qWarning() << "AppConfig::touch() refused from a non-GUI thread";
+        return;
+    }
+    if (commitTimer != nullptr) {
         // start() 会重启计时，连续写入自然合并成一次提交。
         commitTimer->start();
         return;
@@ -147,6 +153,12 @@ void AppConfig::touch()
 
 void AppConfig::commitNow()
 {
+    // 与 touch() 同一道护栏：退出前的最后一次提交也在界面线程，
+    // 非界面线程调用只可能是编程错误。
+    if (!onGuiThread()) {
+        qWarning() << "AppConfig::commitNow() refused from a non-GUI thread";
+        return;
+    }
     if (commitTimer != nullptr) {
         commitTimer->stop();
     }

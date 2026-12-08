@@ -1,4 +1,4 @@
-#include "app/views/flowview.h"
+﻿#include "app/views/flowview.h"
 
 #include "app/views/dialogs/logindialog.h"
 #include "core/domain/literals.h"
@@ -20,7 +20,7 @@
 
 namespace app {
 
-FlowView::FlowView(net::NetworkExecutor *executor, ILoginService *login, ConfigData *config,
+FlowView::FlowView(net::NetworkExecutor *executor, ILoginService *login, const ConfigData *config,
                    core::ConfigService &configService, QWidget *window, QObject *parent)
     : QObject(parent)
     , m_window(window)

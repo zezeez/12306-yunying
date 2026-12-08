@@ -1,4 +1,4 @@
-#include "app/views/dialogs/settings/notifysettingspage.h"
+﻿#include "app/views/dialogs/settings/notifysettingspage.h"
 #include "core/config/config_service.h"
 #include "core/config/configdata.h"
 #include "core/config/config_keys.h"
@@ -23,7 +23,7 @@
 
 namespace app {
 
-NotifySettingsPage::NotifySettingsPage(core::ConfigService &settings, ConfigData *config,
+NotifySettingsPage::NotifySettingsPage(core::ConfigService &settings, const ConfigData *config,
                                         app::NotificationService *notifications, QObject *parent)
     : SettingsPage(settings, config, notifications, parent)
 {
@@ -87,7 +87,7 @@ void NotifySettingsPage::build(QTabWidget *tab)
     // 域名 → SMTP 主机映射已经下沉到 core::smtpServerForDomain（可脱离控件单测），
     // 这里只剩下拉框选项与配置的绑定。
     connect(domainCB, &QComboBox::currentTextChanged, this, [=] (const QString &text) {
-        ConfigData *configData = m_config;
+        const ConfigData *configData = m_config;
         if (configData->notifySetting.emailNotify.advanceMode) {
             return;     // 高级模式的域名填在输入框里，下拉框不参与
         }
@@ -104,7 +104,7 @@ void NotifySettingsPage::build(QTabWidget *tab)
         }
     });
     connect(senderLe, &QLineEdit::textChanged, this, [=] (const QString &text) {
-        ConfigData *configData = m_config;
+        const ConfigData *configData = m_config;
         const QString trimmed = text.trimmed();
         const bool easy = !configData->notifySetting.emailNotify.advanceMode;
         const core::EmailAddressParts parts = core::splitEmailAddress(trimmed);
@@ -129,7 +129,7 @@ void NotifySettingsPage::build(QTabWidget *tab)
     connect(authCodeLe, &QLineEdit::textChanged, this,
             [this](const QString& text)
             {
-                ConfigData* configData = m_config;
+                const ConfigData * configData = m_config;
                 if (configData->notifySetting.emailNotify.keepAuthCode && !text.isEmpty())
                 {
                     core::ConfigService& setting = m_settings;
@@ -252,7 +252,7 @@ void NotifySettingsPage::build(QTabWidget *tab)
         }
         core::ConfigService &setting = m_settings;
         setting.setValue(core::kEmailNotifyAdvanceMode, checked);
-        ConfigData *configData = m_config;
+        const ConfigData *configData = m_config;
         // 切换模式后输入框语义变了（简易模式=本地部分，高级模式=完整地址），同步一次
         // 显示；ConfigData 里始终是完整地址，这里只是换一种展示方式。
         const core::EmailAddressParts parts = core::splitEmailAddress(

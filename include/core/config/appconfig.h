@@ -59,10 +59,14 @@ public:
     static bool isPersistableKey(const QString &key);
 
     // 仅界面线程使用：读取或修改活配置。非界面线程调用是编程错误。
+    // 这里是 release 也必须生效的护栏：Q_ASSERT 在 release 下会被裁掉，
+    // 若继续返回活对象引用，调用方就会与界面线程的写入构成数据竞争。
     ConfigData &data()
     {
-        Q_ASSERT(QCoreApplication::instance() == nullptr ||
-                 QThread::currentThread() == QCoreApplication::instance()->thread());
+        Q_ASSERT(isGuiThread());
+        if (!isGuiThread()) {
+            qFatal("AppConfig::data() called from a non-GUI thread");
+        }
         return configData;
     }
 

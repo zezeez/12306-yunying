@@ -27,7 +27,8 @@ public:
     // 组合根在网络栈构造期装配，之后不再修改（构造通过 BlockingQueuedConnection
     // 完成后才交给界面线程，因此这里没有并发读写）。
     // 钩子只在"跨线程投递前、调用方所在线程"执行；已经在网络线程时不会调用。
-    // 传入空 std::function 可关闭钩子。
+    // 只允许设置一次：重复设置会被拒绝，避免构造完成后有人从界面线程
+    // 改写 std::function，与 post() 的读取构成数据竞争。
     void setBeforePostHook(std::function<void()> hook);
 
     // 当前线程已是本对象所在线程时直接执行，否则排队投递。
@@ -38,6 +39,8 @@ public:
 
 private:
     std::function<void()> m_beforePostHook;
+    // 钩子只允许在构造期配置一次；之后任何写入都拒绝。
+    std::atomic<bool> m_hookConfigured{false};
     std::atomic<bool> m_shutdown{false};
     core::LogBus *m_log = nullptr;
 };

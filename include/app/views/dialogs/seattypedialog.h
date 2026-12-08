@@ -1,4 +1,4 @@
-#ifndef SEATTYPEDIALOG_H
+﻿#ifndef SEATTYPEDIALOG_H
 #define SEATTYPEDIALOG_H
 
 #include <QDialog>
@@ -15,7 +15,7 @@ class SeatTypeDialog : public QDialog
 {
     Q_OBJECT
 public:
-    SeatTypeDialog(SelectionModel *selection, ConfigData *config,
+    SeatTypeDialog(SelectionModel *selection, const ConfigData *config,
                    core::ConfigService &configService, QWidget *parent = nullptr);
     ~SeatTypeDialog();
     void setUp();
@@ -43,7 +43,7 @@ private:
     SelectionModel *m_selection = nullptr;
 
     // 配置由调用方注入，对话框不再自取全局单例。
-    ConfigData *m_config = nullptr;
+    const ConfigData *m_config = nullptr;
     core::ConfigService &m_configService;
 };
 

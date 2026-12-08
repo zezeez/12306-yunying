@@ -9,6 +9,7 @@
 
 #include "core/login/login_fsm.h"
 #include "core/protocol/request_params.h"
+#include "core/session/loginconf.h"
 #include "net/contracts/iloginservice.h"
 #include "net/common/protocolclient.h"
 
@@ -108,6 +109,8 @@ private:
     LoginContext m_context;
     // 界面投递的短信码：入口动作会先清轮次上下文，先存在这里再灌进新轮次。
     QString m_pendingSmsCode;
+    // login/conf 的登录方式开关：本域独占，不再用进程级单例。
+    LoginConf m_loginConf;
 };
 
 #endif // NET_LOGINCLIENT_H

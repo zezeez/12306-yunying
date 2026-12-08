@@ -1,6 +1,8 @@
 #include "core/config/config_store.h"
 
 #include <QDebug>
+#include <QMutex>
+#include <QMutexLocker>
 #include <QSet>
 
 #include "core/config/appconfig.h"
@@ -13,6 +15,11 @@ namespace core {
 
 namespace {
 
+// 读跟踪 / 解不开密文表是进程级状态。以前它们是无锁全局：value()/setValue()
+// 可以在任意线程被调用（至少测试与非界面工具会这么用），两个线程同时 append
+// 或 toggle 就是数据竞争。这里用一把短锁把读写收口——临界区只有一次容器操作，
+// 不在锁内做磁盘 I/O。
+QMutex gStateMutex;
 bool gTrackReads = false;
 QStringList gTrackedKeys;
 // guard 期间被抑制的写入（见 config_store.h 的 SuppressedWrite）：诊断用，不重放。
@@ -137,8 +144,11 @@ ConfigStore::ConfigWriteGuard::~ConfigWriteGuard()
 
 QVariant ConfigStore::value(const QString &key, const QVariant &fallback) const
 {
-    if (gTrackReads) {
-        gTrackedKeys.append(key);
+    {
+        QMutexLocker locker(&gStateMutex);
+        if (gTrackReads) {
+            gTrackedKeys.append(key);
+        }
     }
     const ConfigField *field = findConfigField(key);
     if (!field) {
@@ -171,7 +181,10 @@ QVariant ConfigStore::value(const QString &key, const QVariant &fallback) const
                 // 把原密文抹掉——用户换回原机器也再也拿不回原凭据。
                 qWarning().noquote() << "config secret" << key
                            << "failed to decode - kept on disk, not overwritten";
-                gUndecodableSecrets.insert(key);
+                {
+                    QMutexLocker locker(&gStateMutex);
+                    gUndecodableSecrets.insert(key);
+                }
                 stored = QVariant(); // 对调用方表现为"没有可用凭据"
             } else {
                 stored = QVariant(decoded.value);
@@ -244,7 +257,12 @@ void ConfigStore::setValue(const QString &key, const QVariant &value)
         writesToDisk = false;
     }
     if (binding != nullptr && binding->secret) {
-        if (gUndecodableSecrets.contains(key) && coerced.toString().isEmpty()) {
+        bool undecodable = false;
+        {
+            QMutexLocker locker(&gStateMutex);
+            undecodable = gUndecodableSecrets.contains(key);
+        }
+        if (undecodable && coerced.toString().isEmpty()) {
             qWarning().noquote() << "config secret" << key
                        << "keeps its unreadable ciphertext (no new value)";
             writesToDisk = false;
@@ -257,7 +275,10 @@ void ConfigStore::setValue(const QString &key, const QVariant &value)
             } else {
                 onDisk = QVariant(encoded.value);
                 // 写成功即表示用户重新给了凭据：这个键不再"解不开"。
-                gUndecodableSecrets.remove(key);
+                {
+                    QMutexLocker locker(&gStateMutex);
+                    gUndecodableSecrets.remove(key);
+                }
             }
         }
     }
@@ -327,6 +348,7 @@ void ConfigStore::sync()
 
 void ConfigStore::setReadTrackingEnabled(bool enabled)
 {
+    QMutexLocker locker(&gStateMutex);
     gTrackReads = enabled;
     if (!enabled) {
         gTrackedKeys.clear();
@@ -335,6 +357,7 @@ void ConfigStore::setReadTrackingEnabled(bool enabled)
 
 QStringList ConfigStore::takeTrackedKeys()
 {
+    QMutexLocker locker(&gStateMutex);
     QStringList keys = gTrackedKeys;
     keys.removeDuplicates();
     gTrackedKeys.clear();
@@ -350,11 +373,13 @@ QList<ConfigStore::SuppressedWrite> ConfigStore::takeSuppressedWrites()
 
 bool ConfigStore::isUndecodableSecret(const QString &key)
 {
+    QMutexLocker locker(&gStateMutex);
     return gUndecodableSecrets.contains(key);
 }
 
 void ConfigStore::clearUndecodableSecret(const QString &key)
 {
+    QMutexLocker locker(&gStateMutex);
     gUndecodableSecrets.remove(key);
 }
 

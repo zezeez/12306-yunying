@@ -3,6 +3,7 @@
 
 #include <QObject>
 #include <QMap>
+#include <atomic>
 #include <functional>
 
 #include "core/config/appconfig.h"
@@ -28,20 +29,19 @@ class QueryTicket : public IQueryService, public net::ProtocolClient
 public:
     void leftTicketInit() override;
     void queryTicket(const core::analysis::AnalysisRequest &input) override;
+    bool tryBeginTicketQuery() override;
+    bool isTicketQueryInFlight() const override;
     void queryTrainStopStation(const QList<QString> &args, enum QUERYTYPE queryType) override;
     // 乘车人列表：登录后、下单前各拉一次。
     void getPassengerInfo() override;
     // 车站目录由界面解析后交给这里落库；界面只按名字查码，不再持有 SessionData。
     void installStationDirectory(const StationDirectory &dir) override;
     QString stationCode(const QString &stationName) const override;
-    // 乘车人列表的只读视图（P2 起改为快照推送）。
-    const QVector<PassengerInfo> &passengers() const override;
     // 起售时间：单站 / 全量缓存。
     void queryScName(const QString &staCode) override;
     void queryAllCacheSaleTime() override;
     // 临客时刻。
     void queryLcTime(const QString &staCode, const QString &date) override;
-    bool queryFrozenTrain(const core::TrainIdentifyKey &trainKey) override;
     void restartMidStationQuery(const QList<core::TrainIdentifyKey> &selectedTrains,
                                 const QMap<QString, QString> &trainNoMap,
                                 const QList<QString> &selectedSeatType,
@@ -95,9 +95,12 @@ private:
     // 返回 shared_ptr 而不是引用：连续两次取快照可能拿到不同对象，引用会悬空。
     AppConfig::ConfigSnapshot config() const;
 
-    // 余票轮询的单飞标记：上一次查询没回来之前不再发新请求。
+    // 余票轮询的单飞状态：上一次查询没回来之前不再发新请求。
     // 抓票定时器的间隔可能短于一次慢请求，旧结果乱序回来会覆盖新结果。
-    bool m_ticketQueryInFlight = false;
+    // 用原子量是因为界面线程要先 tryBeginTicketQuery() 同步占位，
+    // 避免"请求被丢弃但代次已推进"。取值见 queryticket.cpp 的
+    // TicketQueryState（0 空闲 / 1 已占位 / 2 在途）。
+    std::atomic<int> m_ticketQueryState{0};
     // 本轮查询的分析输入：界面发起时冻结，回包解析后在同一线程补齐车次行并分析。
     core::analysis::AnalysisRequest m_pendingAnalysis;
 };

@@ -7,8 +7,6 @@
 #include <QNetworkRequest>
 #include <QObject>
 
-#define REQUESTTIMEOUT 10000
-
 namespace {
 
 // 延迟构造：QUrl 的静态初始化可能抛异常，放到首次调用时由运行时接管。
@@ -44,7 +42,7 @@ QNetworkReply *HttpTransport::send(const net::http::HttpRequest &request,
 
     QNetworkRequest netRequest;
     netRequest.setUrl(request.url);
-    netRequest.setTransferTimeout(REQUESTTIMEOUT);
+    netRequest.setTransferTimeout(request.transferTimeoutMs);
     // 关闭 QNAM 的自动跟随：它对 POST 的 301/302/303 会降级成 GET 并丢掉 body，
     // 且不受我们的重放次数上限约束。所有 3xx 统一由 RedirectReplayer 处理。
     netRequest.setAttribute(QNetworkRequest::RedirectPolicyAttribute,

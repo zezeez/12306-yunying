@@ -58,7 +58,12 @@ CORE_ALLOWED = {
     "src/core/config/appconfig.cpp": (
         "AppConfig::publish() refused from a non-GUI thread",
         "AppConfig::ensureFresh() refused from a non-GUI thread",
+        "AppConfig::touch() refused from a non-GUI thread",
+        "AppConfig::commitNow() refused from a non-GUI thread",
         "config key",
+    ),
+    "include/core/config/appconfig.h": (
+        "AppConfig::data() called from a non-GUI thread",
     ),
     "src/core/config/config_store.cpp": ("config",),
     "src/core/config/data_paths.cpp": ("Could not create data directory",),

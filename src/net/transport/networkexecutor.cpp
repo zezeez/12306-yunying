@@ -18,6 +18,16 @@ NetworkExecutor::NetworkExecutor(core::LogBus *log, QObject *parent)
 
 void NetworkExecutor::setBeforePostHook(std::function<void()> hook)
 {
+    // 构造完成后不再允许改写：post() 会在任意线程读取 m_beforePostHook，
+    // 这里再写一次就是数据竞争。重复设置只告警并忽略。
+    bool expected = false;
+    if (!m_hookConfigured.compare_exchange_strong(expected, true,
+                                                  std::memory_order_acq_rel)) {
+        if (m_log) {
+            m_log->post(_("投递前钩子被重复设置，已忽略"));
+        }
+        return;
+    }
     m_beforePostHook = std::move(hook);
 }
 

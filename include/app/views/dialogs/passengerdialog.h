@@ -1,4 +1,4 @@
-#ifndef PASSENGERDIALOG_H
+﻿#ifndef PASSENGERDIALOG_H
 #define PASSENGERDIALOG_H
 #include <QDialog>
 #include <QPushButton>
@@ -15,7 +15,7 @@ class PassengerDialog : public QDialog
     Q_OBJECT
 public:
     explicit PassengerDialog(net::NetworkExecutor *executor, IQueryService *query, SelectionModel *selection,
-                            ConfigData *config, core::ConfigService &configService,
+                            const ConfigData *config, core::ConfigService &configService,
                             QWidget *parent = nullptr);
     ~PassengerDialog();
     void setUp();
@@ -49,7 +49,7 @@ private:
     SelectionModel *m_selection = nullptr;
 
     // 配置由调用方注入，对话框不再自取全局单例。
-    ConfigData *m_config = nullptr;
+    const ConfigData *m_config = nullptr;
     core::ConfigService &m_configService;
 };
 

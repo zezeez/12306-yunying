@@ -1,11 +1,13 @@
 #ifndef UPGRADEMANAGER_H
 #define UPGRADEMANAGER_H
+#include <QFutureWatcher>
 #include <QProcess>
 #include <QProgressDialog>
 #include <QStringList>
 
 #include "app/services/iupgradecontroller.h"
 #include "app/state/upgradestatemachine.h"
+#include "core/update/update_install.h"
 
 struct FileSizeFmt {
     int main;
@@ -61,6 +63,11 @@ private:
     QString installRoot() const;
     // 异步解压前的统一失败出口：落终态、清对话框、删包、提示。
     void abortInstall(const QString &message);
+    // 校验/安装失败时的统一出口：落终态、清对话框、删包、提示。
+    void rejectPackage(const QString &filePath, const QString &message);
+    // 安装落地成功后的续跑：写版本指针、待确认标记、启动新版本。
+    void completeInstall(const QString &package, const QString &targetDir,
+                         const QString &previousDirName);
     // 解压被取消/失败时清掉半成品目录。
     void discardStaging();
     // 把"当前应当运行的版本"指回上一版本（回滚）。
@@ -77,6 +84,9 @@ private:
     app::UpgradeStateMachine m_state;
     QProgressDialog *updatePd = nullptr;
     QProcess *m_extractProcess = nullptr;
+    // SHA-256 校验与安装落地在线程池执行；GUI 只消费完成事实。
+    QFutureWatcher<bool> *m_digestWatcher = nullptr;
+    QFutureWatcher<core::update::InstallResult> *m_installWatcher = nullptr;
     // 异步解压期间的落地上下文：回调回来时要接着用这些值。
     QString m_pendingPackage;
     QString m_stagingDir;

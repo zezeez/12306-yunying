@@ -1,4 +1,4 @@
-#ifndef APP_VIEWS_DIALOGS_SETTINGS_CANDIDATESETTINGSPAGE_H
+﻿#ifndef APP_VIEWS_DIALOGS_SETTINGS_CANDIDATESETTINGSPAGE_H
 #define APP_VIEWS_DIALOGS_SETTINGS_CANDIDATESETTINGSPAGE_H
 
 #include "app/views/dialogs/settings/settingspage.h"
@@ -13,7 +13,7 @@ class CandidateSettingsPage : public SettingsPage
 {
     Q_OBJECT
 public:
-    explicit CandidateSettingsPage(core::ConfigService &settings, ConfigData *config,
+    explicit CandidateSettingsPage(core::ConfigService &settings, const ConfigData *config,
                                    app::NotificationService *notifications = nullptr,
                                    QObject *parent = nullptr);
 

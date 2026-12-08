@@ -1,4 +1,4 @@
-#include "app/views/dialogs/seattypedialog.h"
+﻿#include "app/views/dialogs/seattypedialog.h"
 #include "core/config/config_keys.h"
 #include "core/config/config_service.h"
 #include "core/domain/literals.h"
@@ -16,7 +16,7 @@
 #include <QTimer>
 #include <QPainter>
 
-SeatTypeDialog::SeatTypeDialog(SelectionModel *selection, ConfigData *config,
+SeatTypeDialog::SeatTypeDialog(SelectionModel *selection, const ConfigData *config,
                                core::ConfigService &configService, QWidget *parent) :
     QDialog(parent)
     , m_configService(configService)

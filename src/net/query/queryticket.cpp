@@ -92,14 +92,40 @@ void QueryTicket::leftTicketInitReply(QNetworkReply *reply)
     }
 }
 
+namespace {
+
+// m_ticketQueryState 的三个取值。界面线程先 Claimed，网络线程收到投递后
+// 转 InFlight，回包（无论成败）回到 Idle。
+enum TicketQueryState : int {
+    TicketQueryIdle = 0,
+    TicketQueryClaimed = 1,
+    TicketQueryInFlight = 2,
+};
+
+} // namespace
+
+bool QueryTicket::tryBeginTicketQuery()
+{
+    // 只从 Idle 抢占：在途或已被占位都拒绝。界面线程调用，实现只碰原子量。
+    int expected = TicketQueryIdle;
+    return m_ticketQueryState.compare_exchange_strong(
+        expected, TicketQueryClaimed, std::memory_order_acq_rel);
+}
+
 void QueryTicket::queryTicket(const core::analysis::AnalysisRequest &input)
 {
     // 单飞：轮询间隔可能短于一次慢请求，叠加的请求会让旧结果覆盖新结果，
     // 也容易被 12306 限流。上一轮没回来就跳过这一拍。
-    if (m_ticketQueryInFlight) {
-        return;
+    // 正常路径已由界面线程占位（Claimed）；这里补上"直接调用"的路径。
+    int expected = TicketQueryClaimed;
+    if (!m_ticketQueryState.compare_exchange_strong(
+            expected, TicketQueryInFlight, std::memory_order_acq_rel)) {
+        expected = TicketQueryIdle;
+        if (!m_ticketQueryState.compare_exchange_strong(
+                expected, TicketQueryInFlight, std::memory_order_acq_rel)) {
+            return;
+        }
     }
-    m_ticketQueryInFlight = true;
     // 冻结界面在发起这一轮查询时的选择；回包到达时不再回读界面状态。
     m_pendingAnalysis = input;
 
@@ -120,10 +146,15 @@ void QueryTicket::queryTicket(const core::analysis::AnalysisRequest &input)
                 [this](QNetworkReply *reply_) { queryTicketReply(reply_); });
 }
 
+bool QueryTicket::isTicketQueryInFlight() const
+{
+    return m_ticketQueryState.load(std::memory_order_acquire) != TicketQueryIdle;
+}
+
 void QueryTicket::queryTicketReply(QNetworkReply *reply)
 {
-    // 无论成功失败都要放开单飞标记，否则一次网络错误会让轮询永久停摆。
-    m_ticketQueryInFlight = false;
+    // 无论成功失败都要放开单飞名额，否则一次网络错误会让轮询永久停摆。
+    m_ticketQueryState.store(TicketQueryIdle, std::memory_order_release);
 
     QVariantMap varMap;
     const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
@@ -170,6 +201,17 @@ void QueryTicket::queryTicketReply(QNetworkReply *reply)
         request.ticketSnapshot.stationMap = parsed.stationMap;
         request.candidateSnapshot.trains = core::trainRowsFromLists(rows.candidate);
         request.candidateSnapshot.stationMap = parsed.stationMap;
+        // 冻结车次只有网络线程这一份权威状态（订单流写入、超时移除都在这里）。
+        // 界面不再维护镜像，也就不存在"界面快照落后于冻结表"的窗口。
+        const QSet<core::TrainIdentifyKey> frozenTrains = m_state.frozenTrain.snapshot();
+        request.ticketSnapshot.context.frozenTrains = frozenTrains;
+        request.candidateSnapshot.context.frozenTrains = frozenTrains;
+        // 乘车人完整资料同样只有网络线程这一份权威（登录回包写入 sessionData）。
+        // 界面只传"选了谁的姓名"，证件号/证件类型等敏感字段在这里按值补进快照，
+        // 避免界面镜像与网络权威之间的时序窗口。
+        const QVector<core::Passenger> passengers = sessionData.passenger;
+        request.ticketSnapshot.context.allPassengers = passengers;
+        request.candidateSnapshot.context.allPassengers = passengers;
         analysis.outcome = core::analysis::analyzeBatch(request);
     }
     emit ticketAnalysisReady(analysis);
@@ -301,17 +343,11 @@ void QueryTicket::getPassengerInfoReply(QNetworkReply *reply)
             }
         }
     }
-    emit passengersSnapshotReady(sessionData.passenger);
     emit passengerListsUpdated(selectedPassengerItems, unselectedPassengerItems);
     QString message = data[QStringLiteral("notify_for_gat")].toString();
     if (!message.isEmpty()) {
         emit infoMessage(message);
     }
-}
-
-bool QueryTicket::queryFrozenTrain(const core::TrainIdentifyKey &trainKey)
-{
-    return m_state.frozenTrain.queryTrainIsFrozen(trainKey);
 }
 
 void QueryTicket::restartMidStationQuery(const QList<core::TrainIdentifyKey> &selectedTrains,
@@ -389,9 +425,4 @@ void QueryTicket::installStationDirectory(const StationDirectory &dir)
 QString QueryTicket::stationCode(const QString &stationName) const
 {
     return sessionData.staCode.value(stationName);
-}
-
-const QVector<PassengerInfo> &QueryTicket::passengers() const
-{
-    return sessionData.passenger;
 }

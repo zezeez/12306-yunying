@@ -4,6 +4,9 @@
 # app/platform 只依赖 core 与 lib/，不碰任何控件，因此可以直接编进套件。
 TARGET = tst_secret
 
+# secret_store.cpp 用 QtConcurrent 把钥匙串调用挪出 GUI 线程。
+QT += concurrent
+
 INCLUDEPATH += $$PWD/../../../include $$PWD/../../..
 
 SOURCES += \

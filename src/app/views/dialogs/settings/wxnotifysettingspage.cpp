@@ -1,4 +1,4 @@
-#include "app/views/dialogs/settings/wxnotifysettingspage.h"
+﻿#include "app/views/dialogs/settings/wxnotifysettingspage.h"
 #include "core/config/config_service.h"
 #include "core/config/configdata.h"
 #include "core/config/config_keys.h"
@@ -16,7 +16,7 @@
 
 namespace app {
 
-WxNotifySettingsPage::WxNotifySettingsPage(core::ConfigService &settings, ConfigData *config,
+WxNotifySettingsPage::WxNotifySettingsPage(core::ConfigService &settings, const ConfigData *config,
                                             app::NotificationService *notifications, QObject *parent)
     : SettingsPage(settings, config, notifications, parent)
 {

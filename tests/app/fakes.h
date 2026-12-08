@@ -77,6 +77,8 @@ public:
 
     void leftTicketInit() override {}
     void queryTicket(const core::analysis::AnalysisRequest &) override {}
+    bool tryBeginTicketQuery() override { return true; }
+    bool isTicketQueryInFlight() const override { return false; }
     void queryTrainStopStation(const QList<QString> &args, QUERYTYPE type) override
     {
         ++stopStationCalls;
@@ -86,16 +88,11 @@ public:
     void getPassengerInfo() override {}
     void installStationDirectory(const StationDirectory &) override {}
     QString stationCode(const QString &) const override { return {}; }
-    const QVector<PassengerInfo> &passengers() const override { return m_passengers; }
     void queryScName(const QString &) override {}
     void queryAllCacheSaleTime() override {}
     void queryLcTime(const QString &, const QString &) override {}
-    bool queryFrozenTrain(const core::TrainIdentifyKey &) override { return false; }
     void restartMidStationQuery(const QList<core::TrainIdentifyKey> &, const QMap<QString, QString> &,
                                 const QList<QString> &, int) override {}
-
-private:
-    QVector<PassengerInfo> m_passengers;
 };
 
 class FakeUpgradeController : public IUpgradeController

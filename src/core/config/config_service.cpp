@@ -1,5 +1,6 @@
 #include "core/config/config_service.h"
 
+#include "core/config/appconfig.h"
 #include "core/config/config_keys.h"
 #include "core/domain/query_date.h"
 #include "core/domain/smtp_directory.h"
@@ -8,6 +9,7 @@ namespace core {
 
 ConfigService::ConfigService(bool syncModel)
     : m_store(syncModel)
+    , m_syncModel(syncModel)
 {
 }
 
@@ -86,6 +88,20 @@ QString ConfigService::normalizedQueryDate(const QDate &today, int maxAheadDays)
 void ConfigService::setQueryDate(const QString &date)
 {
     m_store.setValue(kQueryTicketTourDate, date);
+}
+
+void ConfigService::setStationCodes(const QString &fromCode, const QString &toCode)
+{
+    // 派生状态没有配置键：直接改活模型（ConfigData::setStationCodes 会标记
+    // 版本号，让下一次 ensureFresh() 发布新快照）。没有活模型的纯单测里是空操作。
+    if (!AppConfig::instanceExists()) {
+        return;
+    }
+    if (!m_syncModel) {
+        // syncModel=false 的 Store 是装载/保存搬运工，不承担界面写入语义。
+        return;
+    }
+    AppConfig::instance().data().setStationCodes(fromCode, toCode);
 }
 
 } // namespace core

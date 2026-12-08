@@ -172,6 +172,7 @@ class KeychainBackend : public SecretBackend
 public:
     QString id() const override { return QStringLiteral("keychain"); }
     QString prefix() const override { return QStringLiteral("keychain:v1:"); }
+    bool blocksOnExternalProcess() const override { return true; }
 
     bool isAvailable(QString *reason = nullptr) const override
     {
@@ -297,6 +298,7 @@ class LibsecretBackend : public SecretBackend
 public:
     QString id() const override { return QStringLiteral("libsecret"); }
     QString prefix() const override { return QStringLiteral("libsecret:v1:"); }
+    bool blocksOnExternalProcess() const override { return true; }
 
     bool isAvailable(QString *reason = nullptr) const override
     {

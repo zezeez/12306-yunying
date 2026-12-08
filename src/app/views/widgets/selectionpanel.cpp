@@ -1,4 +1,4 @@
-#include "app/views/widgets/selectionpanel.h"
+﻿#include "app/views/widgets/selectionpanel.h"
 
 #include <QGridLayout>
 #include <QStyle>
@@ -20,7 +20,7 @@
 #include "net/contracts/iorderflowservice.h"
 
 SelectionPanel::SelectionPanel(net::NetworkExecutor *executor, IQueryService *query,
-                               IOrderFlowService *orderFlow, ConfigData *config,
+                               IOrderFlowService *orderFlow, const ConfigData *config,
                                core::ConfigService &configService,
                                QWidget *dialogParent, QObject *parent)
     : QObject(parent)

@@ -27,6 +27,7 @@ using net::http::HttpRequest;
 using net::http::queryCookieScope;
 #include "net/common/netmetrics.h"
 #include "net/contracts/ipayservice.h"
+#include "net/contracts/iqueryservice.h"
 #include "net/networkstack.h"
 #include "net/transport/networkexecutor.h"
 
@@ -69,6 +70,7 @@ private slots:
     void networkStackShutdownIsIdempotent();
     void networkStackExposesNarrowDependencies();
     void networkStackIgnoresPostAfterShutdown();
+    void ticketQueryClaimIsSingleFlight();
     void executorHookRunsOnCallingThreadBeforeQueueing();
     void threadFinishedDeletesContextInOwningThread();
 
@@ -389,6 +391,23 @@ void TestNet::networkStackShutdownIsIdempotent()
     stack.shutdown();
     stack.shutdown();
     QVERIFY(true);
+}
+
+void TestNet::ticketQueryClaimIsSingleFlight()
+{
+    core::LogBus bus;
+    net::NetworkStack stack(bus);
+    IQueryService *query = stack.query();
+    QVERIFY(query != nullptr);
+
+    // 双击、或定时器与手点重合：两次占位只能成功一次。若第二次也成功，
+    // 界面会推进代次并把这一轮投递出去，而网络侧只认第一次——真正回来的
+    // 结果因代次过期被 presenter 丢掉，界面永远停在"查询中"。
+    QVERIFY(query->tryBeginTicketQuery());
+    QVERIFY(!query->tryBeginTicketQuery());
+    QVERIFY(query->isTicketQueryInFlight());
+
+    stack.shutdown();
 }
 
 void TestNet::networkStackIgnoresPostAfterShutdown()

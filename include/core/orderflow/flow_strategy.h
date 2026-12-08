@@ -72,6 +72,7 @@ public:
 
     // 轮询计时器同样按流程归属：创建、改间隔、停止都由策略对象负责，
     // 实现类不再持有成对 queryOrderTimer / queryCandidateTimer。
+    // action 以最后一次调用为准：每次调用都会替换之前的轮询动作。
     void startPollTimer(int intervalMs, const std::function<void()>& action);
     void stopPollTimer();
     bool hasPollTimer() const { return m_pollTimer != nullptr; }
@@ -99,6 +100,8 @@ private:
     QObject *m_timerParent = nullptr;
     QTimer *m_retryTimer = nullptr;
     QTimer *m_pollTimer = nullptr;
+    // 当前轮询动作；startPollTimer() 每次覆盖它，旧动作不会被静默保留。
+    std::function<void()> m_pollAction;
     StateProvider m_stateProvider;
     RetryPolicy m_retryPolicy;
     FlowEpoch m_epoch;

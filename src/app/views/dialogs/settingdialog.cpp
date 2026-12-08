@@ -1,4 +1,4 @@
-#include "app/views/dialogs/settingdialog.h"
+﻿#include "app/views/dialogs/settingdialog.h"
 
 #include "app/views/dialogs/settings/candidatesettingspage.h"
 #include "app/views/dialogs/settings/generalsettingspage.h"
@@ -17,7 +17,7 @@
 #include <QTabWidget>
 #include <QVBoxLayout>
 
-SettingDialog::SettingDialog(app::NotificationService *notifications, ConfigData *config,
+SettingDialog::SettingDialog(app::NotificationService *notifications, const ConfigData *config,
                              core::ConfigService &settings, QWidget *parent)
     : QDialog(parent)
     , m_settings(settings)

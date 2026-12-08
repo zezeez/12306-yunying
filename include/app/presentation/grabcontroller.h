@@ -1,4 +1,4 @@
-#ifndef APP_UI_WIDGET_GRABCONTROLLER_H
+﻿#ifndef APP_UI_WIDGET_GRABCONTROLLER_H
 #define APP_UI_WIDGET_GRABCONTROLLER_H
 
 #include <QObject>
@@ -46,7 +46,7 @@ public:
     //
     // log 是日志总线：控制器不再自己声明 logMessage 信号，所有提示统一
     // 走 core::LogBus，日志只有一个出口（见 ARCHITECTURE.md）。
-    GrabController(net::NetworkExecutor *executor, ILoginService *login, IOrderFlowService *orderFlow, ConfigData *config, SelectionModel *selection,
+    GrabController(net::NetworkExecutor *executor, ILoginService *login, IOrderFlowService *orderFlow, const ConfigData *config, SelectionModel *selection,
                    core::LogBus *log, QObject *parent = nullptr);
 
     // 三态状态机：调用方按需要问「现在是什么状态」，不用自己猜。
@@ -117,7 +117,7 @@ private:
     core::LogBus *m_log = nullptr;
 
     IOrderFlowService *m_orderFlow = nullptr;
-    ConfigData *m_config = nullptr;
+    const ConfigData *m_config = nullptr;
     SelectionModel *m_selection = nullptr;
 
     QTimer *m_queryTimer = nullptr;

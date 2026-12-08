@@ -53,14 +53,18 @@ contains(APP_TESTS, 1) {
         $$PWD/../include/app/flows/sessionflow.h \
         $$PWD/../include/app/flows/stopstationflow.h \
         $$PWD/../include/app/flows/updateflow.h \
+        $$PWD/../include/app/presentation/analysismessages.h \
         $$PWD/../include/app/presentation/grabcontroller.h \
+        $$PWD/../include/app/presentation/querypresenter.h \
         $$PWD/../include/app/state/selectionmodel.h \
         $$PWD/../include/app/state/upgradestatemachine.h
     SOURCES += \
         $$PWD/../src/app/flows/sessionflow.cpp \
         $$PWD/../src/app/flows/stopstationflow.cpp \
         $$PWD/../src/app/flows/updateflow.cpp \
+        $$PWD/../src/app/presentation/analysismessages.cpp \
         $$PWD/../src/app/presentation/grabcontroller.cpp \
+        $$PWD/../src/app/presentation/querypresenter.cpp \
         $$PWD/../src/app/state/selectionmodel.cpp \
         $$PWD/../src/app/state/upgradestatemachine.cpp
 }

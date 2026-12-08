@@ -1,4 +1,4 @@
-#include "app/flows/stopstationflow.h"
+﻿#include "app/flows/stopstationflow.h"
 
 #include "core/config/configdata.h"
 #include "core/domain/literals.h"
@@ -8,7 +8,7 @@
 
 namespace app {
 
-StopStationFlow::StopStationFlow(net::NetworkExecutor *executor, IQueryService *query, ConfigData *config,
+StopStationFlow::StopStationFlow(net::NetworkExecutor *executor, IQueryService *query, const ConfigData *config,
                                  QObject *parent)
     : QObject(parent)
     , m_executor(executor)

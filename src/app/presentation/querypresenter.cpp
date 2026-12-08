@@ -1,4 +1,4 @@
-#include "app/presentation/querypresenter.h"
+﻿#include "app/presentation/querypresenter.h"
 
 #include "app/state/selectionmodel.h"
 #include "app/presentation/analysismessages.h"
@@ -23,7 +23,7 @@
 
 using namespace app;
 
-QueryPresenter::QueryPresenter(net::NetworkExecutor *executor, IQueryService *query, IOrderFlowService *orderFlow, ConfigData *config, SelectionModel *selection,
+QueryPresenter::QueryPresenter(net::NetworkExecutor *executor, IQueryService *query, IOrderFlowService *orderFlow, const ConfigData *config, SelectionModel *selection,
                                core::LogBus *log, QObject *parent)
     : QObject(parent)
     , m_executor(executor)

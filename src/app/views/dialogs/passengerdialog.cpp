@@ -1,4 +1,4 @@
-#include "app/views/dialogs/passengerdialog.h"
+﻿#include "app/views/dialogs/passengerdialog.h"
 #include "core/config/config_keys.h"
 #include "core/config/config_service.h"
 #include "core/domain/literals.h"
@@ -17,7 +17,7 @@
 #include "net/contracts/iqueryservice.h"
 
 PassengerDialog::PassengerDialog(net::NetworkExecutor *executor, IQueryService *query,
-                                 SelectionModel *selection, ConfigData *config,
+                                 SelectionModel *selection, const ConfigData *config,
                                  core::ConfigService &configService, QWidget *parent) :
     QDialog(parent)
     , m_executor(executor)

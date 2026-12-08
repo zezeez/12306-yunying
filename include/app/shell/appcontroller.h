@@ -1,4 +1,4 @@
-#ifndef APP_UI_APPCONTROLLER_H
+﻿#ifndef APP_UI_APPCONTROLLER_H
 #define APP_UI_APPCONTROLLER_H
 
 #include <QObject>
@@ -26,7 +26,7 @@ public:
     explicit AppController(ILoginService *login, IQueryService *query,
                            IOrderFlowService *orderFlow, ISupportService *support,
                            GrabController *grab, MusicController *music,
-                           NotificationService *notifications, ConfigData *config,
+                           NotificationService *notifications, const ConfigData *config,
                            QObject *parent = nullptr);
 
 signals:
@@ -41,7 +41,7 @@ private:
     GrabController *m_grab = nullptr;
     MusicController *m_music = nullptr;
     NotificationService *m_notifications = nullptr;
-    ConfigData *m_config = nullptr;
+    const ConfigData *m_config = nullptr;
 };
 
 } // namespace app

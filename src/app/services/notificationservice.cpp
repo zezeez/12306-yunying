@@ -1,4 +1,4 @@
-#include "app/services/notificationservice.h"
+﻿#include "app/services/notificationservice.h"
 
 #include "core/config/appconfig.h"
 #include "core/domain/literals.h"
@@ -17,7 +17,7 @@ namespace app {
 
 NotificationService::NotificationService(net::NetworkExecutor *executor,
                                          ISupportService *support,
-                                         ConfigData *config, core::LogBus *log,
+                                         const ConfigData *config, core::LogBus *log,
                                          QObject *parent)
     : QObject(parent)
     , m_executor(executor)

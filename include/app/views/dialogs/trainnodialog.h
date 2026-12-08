@@ -1,4 +1,4 @@
-#ifndef TRAINNODIALOG_H
+﻿#ifndef TRAINNODIALOG_H
 #define TRAINNODIALOG_H
 
 #include <QDialog>
@@ -20,7 +20,7 @@ class TrainNoDialog : public QDialog
 {
     Q_OBJECT
 public:
-    TrainNoDialog(SelectionModel *selection, ConfigData *config,
+    TrainNoDialog(SelectionModel *selection, const ConfigData *config,
                   core::ConfigService &configService, QWidget *parent = nullptr);
     ~TrainNoDialog();
     void setUp();
@@ -52,7 +52,7 @@ private:
     bool m_rendering = false;
 
     // 配置由调用方注入，对话框不再自取全局单例。
-    ConfigData *m_config = nullptr;
+    const ConfigData *m_config = nullptr;
     core::ConfigService &m_configService;
 };
 

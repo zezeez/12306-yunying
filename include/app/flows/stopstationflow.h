@@ -1,4 +1,4 @@
-#ifndef APP_UI_WIDGET_STOPSTATIONFLOW_H
+﻿#ifndef APP_UI_WIDGET_STOPSTATIONFLOW_H
 #define APP_UI_WIDGET_STOPSTATIONFLOW_H
 
 #include <QObject>
@@ -23,7 +23,7 @@ class StopStationFlow : public QObject
 public:
     using SelectionReader = std::function<QStringList()>;
 
-    StopStationFlow(net::NetworkExecutor *executor, IQueryService *query, ConfigData *config,
+    StopStationFlow(net::NetworkExecutor *executor, IQueryService *query, const ConfigData *config,
                     QObject *parent = nullptr);
     // 返回车次、出发站、到达站三个数据字段；由持有表格的控制器提供。
     void setSelectionReader(SelectionReader reader);
@@ -39,7 +39,7 @@ signals:
 private:
     net::NetworkExecutor *m_executor = nullptr;
     IQueryService *m_query = nullptr;
-    ConfigData *m_config = nullptr;
+    const ConfigData *m_config = nullptr;
     SelectionReader m_selectionReader;
 };
 

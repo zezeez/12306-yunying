@@ -45,6 +45,10 @@ public:
     // 只读后端（历史格式）不参与写入。
     virtual bool writable() const { return true; }
 
+    // 是否通过外部命令访问系统钥匙串。这类调用可能等待用户授权，禁止在
+    // GUI 线程上同步执行；SecretStore 会把它挪到工作线程。
+    virtual bool blocksOnExternalProcess() const { return false; }
+
     // 明文 → 完整落盘串（含前缀）。失败时 error 给出原因。
     virtual bool protect(QString *out, const QString &key, const QString &plain, QString *error) const = 0;
 

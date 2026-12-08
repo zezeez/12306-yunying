@@ -1,4 +1,4 @@
-#include "app/presentation/musiccontroller.h"
+﻿#include "app/presentation/musiccontroller.h"
 
 #include <QAudioOutput>
 #include <QMediaPlayer>
@@ -10,7 +10,7 @@
 
 namespace app {
 
-MusicController::MusicController(ConfigData *config, QObject *parent)
+MusicController::MusicController(const ConfigData *config, QObject *parent)
     : QObject(parent)
     , m_config(config)
 {

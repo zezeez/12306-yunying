@@ -1,4 +1,4 @@
-#ifndef APP_UI_WIDGET_QUERYPANEL_H
+﻿#ifndef APP_UI_WIDGET_QUERYPANEL_H
 #define APP_UI_WIDGET_QUERYPANEL_H
 
 #include <QByteArray>
@@ -44,7 +44,7 @@ class QueryPanel : public QObject
 public:
     // log 是日志总线：面板不再自己声明 logMessage 信号，站名解析失败的提示
     // 统一走 core::LogBus，日志只有一个出口（见 ARCHITECTURE.md）。
-    QueryPanel(ConfigData *config, StationDirectory *directory, core::LogBus *log,
+    QueryPanel(const ConfigData *config, StationDirectory *directory, core::LogBus *log,
                core::ConfigService &configService, QWidget *parent = nullptr);
 
     QWidget *widget() const { return m_widget; }
@@ -89,7 +89,7 @@ private slots:
     void onSwapClicked();
 
 private:
-    ConfigData *m_config = nullptr;
+    const ConfigData *m_config = nullptr;
     core::ConfigService &m_configService;
     StationDirectory *m_directory = nullptr;
     QWidget *m_widget = nullptr;

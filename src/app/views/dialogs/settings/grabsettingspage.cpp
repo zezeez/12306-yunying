@@ -1,4 +1,4 @@
-#include "app/views/dialogs/settings/grabsettingspage.h"
+﻿#include "app/views/dialogs/settings/grabsettingspage.h"
 #include "core/config/config_service.h"
 #include "core/config/configdata.h"
 #include "core/config/config_keys.h"
@@ -23,7 +23,7 @@
 
 namespace app {
 
-GrabSettingsPage::GrabSettingsPage(core::ConfigService &settings, ConfigData *config,
+GrabSettingsPage::GrabSettingsPage(core::ConfigService &settings, const ConfigData *config,
                                     app::NotificationService *notifications, QObject *parent)
     : SettingsPage(settings, config, notifications, parent)
 {
@@ -36,7 +36,7 @@ void GrabSettingsPage::build(QTabWidget *tab)
     //QVBoxLayout *vLayout = new QVBoxLayout;
     core::ConfigService &setting = m_settings;
     QStringList dates;
-    ConfigData *configData = m_config;
+    const ConfigData *configData = m_config;
     //QGridLayout *gLayout = new QGridLayout;
     QCheckBox *grabTicketCB = new QCheckBox(tr("定时抢票"));
     QComboBox *cbox = new QComboBox;

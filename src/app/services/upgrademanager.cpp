@@ -13,6 +13,8 @@
 #include <QUrl>
 #include <QProcess>
 #include <QIODevice>
+#include <QFutureWatcher>
+#include <QtConcurrent/QtConcurrentRun>
 
 UpgradeManager::UpgradeManager(net::NetworkExecutor *executor, ISupportService *support,
                              core::LogBus *log, QObject *parent)
@@ -36,6 +38,14 @@ void UpgradeManager::postLog(const QString &message) const
 
 UpgradeManager::~UpgradeManager()
 {
+    // 线程池里的校验/安装可能还在跑：等它结束再析构，避免工作线程
+    // 还在读写安装目录时进程退出。等待发生在退出路径上，可接受。
+    if (m_installWatcher) {
+        m_installWatcher->waitForFinished();
+    }
+    if (m_digestWatcher) {
+        m_digestWatcher->waitForFinished();
+    }
     // 析构时解压可能还在跑：先杀掉，避免回调打到已经消失的 this。
     if (m_extractProcess) {
         // 先断开回调：waitForFinished 会处理事件，不能让 finished 打进正在析构的 this。
@@ -141,6 +151,13 @@ void UpgradeManager::prepareUpgrade()
 
 void UpgradeManager::cancelUpgrade()
 {
+    // 安装落地已经在线程池里跑，目录可能正被原子替换/逐文件拷贝；
+    // 此时取消会留下"已经换了一半"的状态。安装阶段禁用取消入口，
+    // 这里再做一次防御，忽略迟到的取消请求。
+    if (m_state.state() == app::UpgradeState::Installing) {
+        postLog(_("正在安装更新，取消请求已忽略"));
+        return;
+    }
     // 取消是流程终态，不只是"中断下载"：后续排队的进度/完成回调一律失效。
     if (!m_state.cancel()) {
         return;
@@ -244,6 +261,16 @@ QString verdictText(core::update::ManifestVerdict verdict)
 
 } // namespace
 
+void UpgradeManager::rejectPackage(const QString &filePath, const QString &message)
+{
+    m_state.fail();
+    upgradeFinished();
+    if (!filePath.isEmpty()) {
+        QFile::remove(filePath);
+    }
+    QMessageBox::warning(nullptr, tr("更新失败"), message);
+}
+
 void UpgradeManager::downloadFinished(const QUrl &url, const QString &filePath)
 {
     // 用户点了取消之后，下载完成信号可能已经在 GUI 事件队列里：
@@ -252,18 +279,9 @@ void UpgradeManager::downloadFinished(const QUrl &url, const QString &filePath)
         return;
     }
 
-    auto reject = [this, &filePath](const QString &message) {
-        m_state.fail();
-        upgradeFinished();
-        if (!filePath.isEmpty()) {
-            QFile::remove(filePath);
-        }
-        QMessageBox::warning(nullptr, tr("更新失败"), message);
-    };
-
     // 更新包由传输层直接落盘：这里拿到的是路径，不再是整包内容。
     if (filePath.isEmpty() || !QFile::exists(filePath)) {
-        reject(tr("更新包内容为空，已取消安装。"));
+        rejectPackage(filePath, tr("更新包内容为空，已取消安装。"));
         return;
     }
 
@@ -274,19 +292,42 @@ void UpgradeManager::downloadFinished(const QUrl &url, const QString &filePath)
     if (verdict != core::update::ManifestVerdict::Ok) {
         postLog(_("更新包被拒绝安装：%1（校验结论 %2）")
                     .arg(url.host(), verdictText(verdict)));
-        reject(tr("更新包未通过校验，已拒绝安装（%1）。").arg(verdictText(verdict)));
+        rejectPackage(filePath,
+                      tr("更新包未通过校验，已拒绝安装（%1）。").arg(verdictText(verdict)));
         return;
     }
 
     // 摘要对落盘文件流式计算：更新包上百 MB 时不必把整包读进内存，
-    // 内存占用与包大小无关。
-    if (!core::update::digestMatchesFile(expectedSha256, filePath)) {
-        postLog(_("更新包 SHA-256 不匹配，已拒绝安装"));
-        reject(tr("更新包校验失败（SHA-256 不匹配），已拒绝安装。"));
-        return;
-    }
-
-    doUpgrade(filePath);
+    // 内存占用与包大小无关。但计算本身是 CPU/磁盘重活，放到线程池，
+    // GUI 线程只等结果，避免校验期间窗口无响应。
+    const QString expected = expectedSha256;
+    auto *watcher = new QFutureWatcher<bool>(this);
+    m_digestWatcher = watcher;
+    connect(watcher, &QFutureWatcher<bool>::finished, this,
+            [this, watcher, filePath]() {
+                const bool ok = watcher->result();
+                watcher->deleteLater();
+                if (m_digestWatcher == watcher) {
+                    m_digestWatcher = nullptr;
+                }
+                // 取消/失败后迟到的校验结果：删包，不继续安装。
+                if (m_state.state() != app::UpgradeState::Verifying) {
+                    if (!filePath.isEmpty()) {
+                        QFile::remove(filePath);
+                    }
+                    return;
+                }
+                if (!ok) {
+                    postLog(_("更新包 SHA-256 不匹配，已拒绝安装"));
+                    rejectPackage(filePath,
+                                  tr("更新包校验失败（SHA-256 不匹配），已拒绝安装。"));
+                    return;
+                }
+                doUpgrade(filePath);
+            });
+    watcher->setFuture(QtConcurrent::run([expected, filePath]() {
+        return core::update::digestMatchesFile(expected, filePath);
+    }));
 }
 
 int UpgradeManager::startProcess(const QString &file)
@@ -483,16 +524,49 @@ void UpgradeManager::extractFinished(int exitCode, QProcess::ExitStatus status)
     }
     emit installProgress(100);
 
-    const QString root = installRoot();
-    // 落地：优先同卷 rename（原子）；跨卷时退化成逐文件拷贝，且每一步都检查
-    // 结果——拷贝失败必须报错，不能留下"看起来装好了"的半截安装。
-    const core::update::InstallResult install =
-        core::update::publishStagedDirectory(staging, targetDir);
-    if (install.verdict != core::update::InstallVerdict::Ok) {
-        postLog(_("安装更新包失败：%1").arg(install.detail));
-        abortInstall(tr("安装更新包失败（%1），已保留当前版本。").arg(install.detail));
-        return;
+    // 安装落地是重 I/O：跨卷时会退化成逐文件递归拷贝，全部放在线程池里，
+    // GUI 只等"成功/失败"这个事实。安装阶段禁用取消，避免目录换到一半
+    // 被中断；取消入口另有防御。
+    if (updatePd) {
+        updatePd->setCancelButton(nullptr);
+        updatePd->setLabelText(_("正在安装更新..."));
     }
+
+    auto *watcher = new QFutureWatcher<core::update::InstallResult>(this);
+    m_installWatcher = watcher;
+    connect(watcher, &QFutureWatcher<core::update::InstallResult>::finished, this,
+            [this, watcher, package, staging, targetDir, previousDirName]() {
+                const core::update::InstallResult install = watcher->result();
+                watcher->deleteLater();
+                if (m_installWatcher == watcher) {
+                    m_installWatcher = nullptr;
+                }
+                // 理论上安装阶段已禁用取消；若仍被置为终态，清理暂存与下载包，
+                // 不启动新版本。
+                if (m_state.state() != app::UpgradeState::Installing) {
+                    QDir(staging).removeRecursively();
+                    if (!package.isEmpty()) {
+                        QFile::remove(package);
+                    }
+                    return;
+                }
+                if (install.verdict != core::update::InstallVerdict::Ok) {
+                    postLog(_("安装更新包失败：%1").arg(install.detail));
+                    abortInstall(tr("安装更新包失败（%1），已保留当前版本。")
+                                     .arg(install.detail));
+                    return;
+                }
+                completeInstall(package, targetDir, previousDirName);
+            });
+    watcher->setFuture(QtConcurrent::run([staging, targetDir]() {
+        return core::update::publishStagedDirectory(staging, targetDir);
+    }));
+}
+
+void UpgradeManager::completeInstall(const QString &package, const QString &targetDir,
+                                     const QString &previousDirName)
+{
+    const QString root = installRoot();
 
     // 记录"当前应当运行的版本"：新版本起不来时据此回滚。
     QString pointerError;

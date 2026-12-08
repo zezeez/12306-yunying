@@ -1,8 +1,18 @@
 #include "app/platform/secret_store.h"
 
 #include "app/platform/secretbackend.h"
+#include "core/config/appconfig.h"
 #include "core/config/config_keys.h"
 #include "core/log/log_bus.h"
+
+#include <QEventLoop>
+#include <QFuture>
+#include <QFutureWatcher>
+#include <QMutex>
+#include <QTimer>
+#include <QtConcurrent>
+
+#include <functional>
 
 namespace app {
 
@@ -28,6 +38,44 @@ core::SecretCodec::Result failure(const QString &error)
     return result;
 }
 
+// 非 Windows 平台的钥匙串后端要 fork 外部命令（security / secret-tool），
+// 系统可能弹出授权对话框，最长会卡十几秒。DPAPI 是进程内调用，可以留在
+// 调用线程；其它后端把任务交给 QtConcurrent 工作线程，调用线程用局部事件
+// 循环等待——界面仍能重绘与响应输入，而不是整窗冻住。
+//
+// busyMutex 是重入护栏：嵌套事件循环期间用户可能再次触发保存/读取，
+// 第二次调用直接失败而不是并发拉起两个钥匙串进程。
+core::SecretCodec::Result runSecretTask(const std::function<core::SecretCodec::Result()> &task,
+                                        bool offloadFromGuiThread,
+                                        const QString &operation)
+{
+    if (!offloadFromGuiThread || !AppConfig::isGuiThread()) {
+        return task();
+    }
+
+    static QMutex busyMutex;
+    if (!busyMutex.tryLock()) {
+        return failure(QStringLiteral("凭据服务正忙，请稍后重试（%1）").arg(operation));
+    }
+
+    QFuture<core::SecretCodec::Result> future = QtConcurrent::run(task);
+    QFutureWatcher<core::SecretCodec::Result> watcher;
+    QEventLoop loop;
+    QObject::connect(&watcher, &QFutureWatcherBase::finished, &loop, &QEventLoop::quit);
+    watcher.setFuture(future);
+    QTimer deadline;
+    deadline.setSingleShot(true);
+    QObject::connect(&deadline, &QTimer::timeout, &loop, &QEventLoop::quit);
+    deadline.start(20000);
+    loop.exec();
+    busyMutex.unlock();
+
+    if (!future.isFinished()) {
+        return failure(QStringLiteral("%1超时，请检查系统凭据服务").arg(operation));
+    }
+    return future.result();
+}
+
 } // namespace
 
 core::SecretCodec::Result SecretStore::protect(const QString &key, const QString &plain)
@@ -40,12 +88,16 @@ core::SecretCodec::Result SecretStore::protect(const QString &key, const QString
     if (backend == nullptr) {
         return failure(QStringLiteral("本机没有可用的凭据保管后端（需要系统钥匙串或 DPAPI 支持）"));
     }
-    QString stored;
-    QString error;
-    if (!backend->protect(&stored, key, plain, &error)) {
-        return failure(error.isEmpty() ? QStringLiteral("凭据写入失败") : error);
-    }
-    return core::SecretCodec::Result{stored, true, QString()};
+    return runSecretTask(
+        [backend, key, plain]() -> core::SecretCodec::Result {
+            QString stored;
+            QString error;
+            if (!backend->protect(&stored, key, plain, &error)) {
+                return failure(error.isEmpty() ? QStringLiteral("凭据写入失败") : error);
+            }
+            return core::SecretCodec::Result{stored, true, QString()};
+        },
+        backend->blocksOnExternalProcess(), QStringLiteral("写入凭据"));
 }
 
 core::SecretCodec::Result SecretStore::unprotect(const QString &key, const QString &stored)
@@ -57,12 +109,16 @@ core::SecretCodec::Result SecretStore::unprotect(const QString &key, const QStri
     if (backend == nullptr) {
         return failure(QStringLiteral("无法识别这条凭据的存储格式"));
     }
-    QString plain;
-    QString error;
-    if (!backend->unprotect(&plain, key, stored, &error)) {
-        return failure(error.isEmpty() ? QStringLiteral("凭据解密失败") : error);
-    }
-    return core::SecretCodec::Result{plain, true, QString()};
+    return runSecretTask(
+        [backend, key, stored]() -> core::SecretCodec::Result {
+            QString plain;
+            QString error;
+            if (!backend->unprotect(&plain, key, stored, &error)) {
+                return failure(error.isEmpty() ? QStringLiteral("凭据解密失败") : error);
+            }
+            return core::SecretCodec::Result{plain, true, QString()};
+        },
+        backend->blocksOnExternalProcess(), QStringLiteral("读取凭据"));
 }
 
 QString SecretStore::backendName()

@@ -525,11 +525,17 @@ def thread_guard_findings(root: str) -> list[tuple[str, str]]:
         findings.append((rel, "restartMidStationQuery entry is missing"))
         return findings
     segment = code[start:start + 900]
+    # 接口模型已统一：所有 net 命令入口都必须由 NetworkExecutor::post() 投递，
+    # 实现只做运行时拒绝，不再自我 invokeMethod 切线程（那会让同一接口同时存在
+    # "可直接调"与"必须投递"两种理解，见 IQueryService 的线程契约）。
     if "Q_ASSERT(QThread::currentThread()" in segment:
-        findings.append((rel, "Q_ASSERT thread guard disappears in release; marshal back to "
-                              "the network thread with QMetaObject::invokeMethod instead"))
-    if "QMetaObject::invokeMethod" not in segment:
-        findings.append((rel, "restartMidStationQuery must marshal cross-thread calls at runtime"))
+        findings.append((rel, "Q_ASSERT thread guard disappears in release; reject "
+                              "cross-thread calls with a runtime check instead"))
+    if "QThread::currentThread() != thread()" not in segment:
+        findings.append((rel, "restartMidStationQuery must reject cross-thread calls at runtime"))
+    if "QMetaObject::invokeMethod" in segment:
+        findings.append((rel, "restartMidStationQuery must not marshal threads itself; "
+                              "callers post via NetworkExecutor"))
     return findings
 
 

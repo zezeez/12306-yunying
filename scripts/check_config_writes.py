@@ -105,6 +105,17 @@ def strip_code(text: str) -> str:
     return "".join(out)
 
 
+# 网络线程只能读 AppConfig::snapshot() 发布的不可变快照；data() 返回的是
+# 界面线程独占的活对象，跨线程读就是数据竞争。data() 已有 qFatal 运行时护栏，
+# 这条门禁把"网络层不得调用 data()"变成编译前的静态检查。
+RE_LIVE_CONFIG = re.compile(r"AppConfig::(?:instance\(\)\s*\.\s*data\s*\(|data\s*\()")
+
+
+def check_net_live_config(text: str) -> list[int]:
+    return [lineno for lineno, line in enumerate(strip_code(text).splitlines(), 1)
+            if RE_LIVE_CONFIG.search(line)]
+
+
 def check_text(text: str) -> list[tuple[int, str, str]]:
     findings: list[tuple[int, str, str]] = []
     for lineno, line in enumerate(strip_code(text).splitlines(), 1):
@@ -149,6 +160,22 @@ def selftest() -> bool:
         if check_text(snippet):
             print(f"SELFTEST: false positive: {snippet}")
             ok = False
+    net_bad = [
+        "const ConfigData &cfg = AppConfig::instance().data();",
+        "auto cfg = AppConfig::data();",
+    ]
+    net_good = [
+        "const auto cfg = AppConfig::instance().snapshot();",
+        "// 不要用 AppConfig::data()，那是界面活对象",
+    ]
+    for snippet in net_bad:
+        if not check_net_live_config(snippet):
+            print(f"SELFTEST: missed live config read: {snippet}")
+            ok = False
+    for snippet in net_good:
+        if check_net_live_config(snippet):
+            print(f"SELFTEST: false positive on snapshot: {snippet}")
+            ok = False
     return ok
 
 
@@ -172,8 +199,13 @@ def main() -> int:
                                "include/core/config/", "include/core/session/")):
                 continue  # 模型与绑定表本身
             scanned += 1
-            for lineno, kind, line in check_text(path.read_text(encoding="utf-8", errors="replace")):
+            text = path.read_text(encoding="utf-8", errors="replace")
+            for lineno, kind, line in check_text(text):
                 violations.append((rel, lineno, kind, line))
+            if rel.startswith(("src/net/", "include/net/")):
+                for lineno in check_net_live_config(text):
+                    violations.append((rel, lineno, "net layer read live config via data()",
+                                       "use AppConfig::snapshot() instead"))
 
     if violations:
         print(f"CONFIG WRITE VIOLATIONS ({len(violations)}) across {scanned} files\n")

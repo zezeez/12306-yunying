@@ -1,4 +1,4 @@
-#include "app/shell/mainwindow.h"
+﻿#include "app/shell/mainwindow.h"
 #include "app/charts/barchart.h"
 #include "app/charts/linechart.h"
 #include "app/views/dialogs/settingdialog.h"
@@ -97,7 +97,7 @@ using namespace Qt;
 
 MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core::LogBus *logBus,
                        ISupportService *support, ILoginService *login, IPayService *pay,
-                       IQueryService *query, IOrderFlowService *orderFlow, ConfigData *config,
+                       IQueryService *query, IOrderFlowService *orderFlow, const ConfigData *config,
                        core::ConfigService &configService, QWidget *parent)
     : QMainWindow(parent)
     , ui(new Ui::MainWindow)
@@ -479,17 +479,8 @@ void MainWindow::connectServiceEvents()
             &app::QueryPresenter::onTicketAnalysisReady, Qt::QueuedConnection);
     connect(m_queryService, &IQueryService::stopStationResultReceived,
             m_stopStations, &app::StopStationFlow::show, Qt::QueuedConnection);
-    connect(m_queryService, &IQueryService::frozenTrainChanged, this,
-            [this](const core::TrainIdentifyKey &trainKey, bool frozen) {
-                if (frozen) {
-                    m_frozenTrains.insert(trainKey);
-                } else {
-                    m_frozenTrains.remove(trainKey);
-                }
-            }, Qt::QueuedConnection);
-    connect(m_queryService, &IQueryService::passengersSnapshotReady, this,
-            [this](const QVector<PassengerInfo> &passengers) { m_passengers = passengers; },
-            Qt::QueuedConnection);
+    // 乘车人完整资料不再在界面镜像：由 QueryTicket 在分析前从网络侧 sessionData
+    // 按值填入 SelectionContext。界面只经 passengerListsUpdated 展示"选了谁"。
     connect(m_queryService, &IQueryService::passengerListsUpdated, this,
             [this](const QStringList &selected, const QStringList &unselected) {
         m_selection->passengerDialog()->clearPassenger();
@@ -966,7 +957,11 @@ void MainWindow::queryTicket()
     m_query->clearValidationError();
 
     if (!uc.staFromCode.isEmpty() && !uc.staToCode.isEmpty()) {
-        if (!isTicketFlowBusy()) {
+        // 网络侧对余票查询做单飞：在途时新请求会被丢弃。这里必须先在同一个
+        // 名额上同步占位再推进代次，否则被丢弃的请求会把在途结果"作废"，
+        // 形成"每拍都发、每份回包都被丢弃"的活锁。只读在途标志不够：
+        // 两次快速触发都可能在网络线程启动前读到"空闲"。
+        if (!isTicketFlowBusy() && m_queryService->tryBeginTicketQuery()) {
             // 发起查询时就把这一轮要用的选择/配置冻结成值：回包线程直接用它分析，
             // 不会在半路回读界面控件，也不需要 GUI 事后再通知一次。
             core::analysis::AnalysisRequest input;
@@ -1152,12 +1147,12 @@ core::SelectionContext MainWindow::buildSelectionContext()
     ctx.selectedTrainSet = m_selection->selection()->trainSet();
     ctx.selectedTrainList = m_selection->selection()->trainList();
     ctx.passengers = m_selection->selection()->passengers();
-
-    ctx.allPassengers = m_passengers;
+    // allPassengers 不在这里填：完整乘车人资料（证件号等）是网络线程独占的权威，
+    // 由 QueryTicket 在回包分析前从 sessionData 取快照填入。界面只传"选了谁"。
     ctx.grabSetting = (*m_config).grabSetting;
     ctx.candidateSetting = (*m_config).candidateSetting;
-    // 冻结车次按值拷进快照；分析期间冻结表再变化也不影响本轮结果。
-    ctx.frozenTrains = m_frozenTrains;
+    // 冻结车次不在这里填：它是网络线程独占的权威状态，由 QueryTicket 在
+    // 回包分析前从 FrozenTrain 取一份值快照填入 SelectionContext。
     // 快照里没有回调：分析只产出事实，发现的候补席别由 QueryPresenter
     // 在 analyzeCandidate() 返回后统一投递给 orderFlow，日志措辞由
     // app::analysisMessages 翻译。
