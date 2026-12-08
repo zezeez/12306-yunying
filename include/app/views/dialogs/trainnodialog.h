@@ -43,6 +43,8 @@ signals:
 
 private:
     // 模型变化 → 按快照重建两侧列表；重建期间抑制回写，避免信号环路。
+    // 若这次变化是本对话框经 syncSelection 发起的，直接跳过：右列本来就是
+    // 写入源，不需要按快照反灌自己；其余订阅者仍照常收到 selectionChanged。
     void renderFromSnapshot();
     // 用户在控件里移动条目 → 把右侧顺序写回模型。
     void syncSelection();
@@ -50,6 +52,8 @@ private:
     SelectionModel *m_selection = nullptr;
     DoubleListWidget *m_list = nullptr;
     bool m_rendering = false;
+    // syncSelection 写模型期间置位，标记"本轮变化的通知源是自己"。
+    bool m_selfUpdating = false;
 
     // 配置由调用方注入，对话框不再自取全局单例。
     const ConfigData *m_config = nullptr;

@@ -18,6 +18,7 @@
 #include <QGroupBox>
 #include <QTimeEdit>
 #include <QSignalBlocker>
+#include <QScopedValueRollback>
 TrainNoDialog::TrainNoDialog(SelectionModel *selection, const ConfigData *config,
                              core::ConfigService &configService, QWidget *parent) :
     QDialog(parent)
@@ -309,7 +310,7 @@ void TrainNoDialog::clearSelectedTrain()
 
 void TrainNoDialog::renderFromSnapshot()
 {
-    if (!m_selection || m_rendering) {
+    if (!m_selection || m_rendering || m_selfUpdating) {
         return;
     }
     m_rendering = true;
@@ -348,6 +349,11 @@ void TrainNoDialog::syncSelection()
         list.append(key);
         set.insert(key);
     }
+    // setTrains 的广播是同步的：这期间把自己标记为通知源，renderFromSnapshot
+    // 会跳过，避免拿刚从右列读出的同一份数据再反灌一遍。其他订阅者（表格、
+    // 摘要、抢票流程）没有这个标记，照常收到 selectionChanged 刷新。
+    // 用 RAII 而不是手写 true/false，保证提前返回或异常时标记能复位。
+    const QScopedValueRollback<bool> selfUpdate(m_selfUpdating, true);
     m_selection->setTrains(list, set);
 }
 
