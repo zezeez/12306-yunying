@@ -68,6 +68,11 @@ public:
 private:
     friend class net::NetworkStack;
 
+    // 网络线程入口护栏：对象在哪个线程构造，命令就只能在那个线程执行。
+    // debug 下断言（测试立即暴露误用），release 下告警并返回 false 拒绝执行，
+    // 让 IQueryService 头文件里写的线程契约成为代码事实而不是注释纪律（M1）。
+    bool requireNetworkThread(const char *entry) const;
+
     // 一轮查询的全部可变状态按请求实例化，随回包 handler 一起传递。
     // 这样上一轮（含重定向重放）的迟到回包只会看到自己那一份输入/取消标记，
     // 不会读到下一轮的数据，也不会释放下一轮占用的单飞名额（评审 H1）。

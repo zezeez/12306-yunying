@@ -9,6 +9,7 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QTemporaryFile>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QThread>
@@ -16,12 +17,14 @@
 #include <QUrl>
 
 #include <utility>
+#include <atomic>
 
 #include "core/protocol/http_reply.h"
 #include "core/protocol/request_params.h"
 #include "core/log/log_bus.h"
 #include "net/transport/cookieapi.h"
 #include "net/transport/httptransport.h"
+#include "net/transport/tempfileregistry.h"
 
 using net::http::HttpRequest;
 using net::http::queryCookieScope;
@@ -83,6 +86,9 @@ private slots:
     // H1：RequestHandle 沿重定向链跟踪活动 reply，取消命中当前 hop。
     void requestHandleTracksFinalRedirectHop();
     void requestHandleAbortStopsReplayedHop();
+
+    // M8：TempFileRegistry 的 timeoutMs 真正生效，到期文件被惰性回收。
+    void tempFileRegistryReclaimsExpiredFiles();
 
     // Cookie 三态：匿名请求一条不带；查询 Full 带全部、Session 只带 JSESSIONID。
     void anonymousRequestOmitsCookie();
@@ -825,6 +831,38 @@ void TestNet::requestHandleAbortStopsReplayedHop()
     QVERIFY(handle->activeReply().isNull());
 }
 
+void TestNet::tempFileRegistryReclaimsExpiredFiles()
+{
+    // timeoutMs 必须真正生效：到期文件在下次 add/sweep 时被删除，
+    // 未到期与 timeout<=0（长期持有）的文件仍在。
+    net::TempFileRegistry registry;
+
+    // 先登记长期持有的文件，避免后续创建文件耗时把极短超时的文件提前扫掉。
+    QTemporaryFile *longLived = new QTemporaryFile;
+    QVERIFY(longLived->open());
+    const QString longPath = longLived->fileName();
+    registry.add(longLived, 0); // 长期持有
+
+    QTemporaryFile *expired = new QTemporaryFile;
+    QVERIFY(expired->open());
+    const QString expiredPath = expired->fileName();
+    registry.add(expired, 1); // 1ms 后到期
+
+    QVERIFY(QFile::exists(expiredPath));
+    QVERIFY(QFile::exists(longPath));
+
+    // 等到明确超过 1ms 再触发清扫（QDateTime 精度为毫秒）。
+    QElapsedTimer timer;
+    timer.start();
+    while (timer.elapsed() < 5) {
+        QThread::msleep(1);
+    }
+    registry.sweep();
+
+    QVERIFY(!QFile::exists(expiredPath)); // 到期文件已回收
+    QVERIFY(QFile::exists(longPath));     // 长期持有文件仍在
+}
+
 // 真正的匿名请求（anyGet/anyPost）必须不带 Cookie。setHeaders 只跳过"手动拼 Cookie 头"，
 // QNAM 默认仍会从共享 CookieJar 自动补——这个用例用真实 QNAM + 本地 server 卡住这一点。
 void TestNet::anonymousRequestOmitsCookie()
@@ -1284,10 +1322,16 @@ void TestNet::submitTokenInjectedIntoPayService()
     IPayService *pay = stack.pay();
     QVERIFY(pay != nullptr);
 
-    // setSubmitToken 是纯虚接口；能编译并调用即证明支付域实现了显式注入点。
-    pay->setSubmitToken(QStringLiteral("first-token"));
-    pay->setSubmitToken(QStringLiteral("second-token"));
-    pay->setSubmitToken(QString());
+    // setSubmitToken 是网络线程入口（M1）：必须经 executor 投递，
+    // 不能在测试线程直调，否则护栏会在 debug 下断言失败。
+    std::atomic<bool> done{false};
+    stack.executor()->post([pay, &done]() {
+        pay->setSubmitToken(QStringLiteral("first-token"));
+        pay->setSubmitToken(QStringLiteral("second-token"));
+        pay->setSubmitToken(QString());
+        done.store(true, std::memory_order_release);
+    });
+    QVERIFY(waitFor([&]() { return done.load(std::memory_order_acquire); }));
 }
 
 QTEST_MAIN(TestNet)

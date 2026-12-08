@@ -28,6 +28,23 @@ public:
     // 这里只放跨会话/跨流程的共享数据：车站码表、乘车人名册、登录令牌。
     // 每轮的提交草稿、服务端令牌与候补累积数据已分别归 orderContext /
     // candidateContext 所有（见 core/orderflow/flow_context.h），不再在此并存。
+    //
+    // 生产者/消费者契约（评审 M5）：这些字段全部只由网络线程访问，
+    //   staCode / stationVersion —— 登录与查票侧写入，查票侧读取；
+    //   passenger / djPassenger —— 查票侧解析乘车人时写入，下单侧取用；
+    //   apptk / uamtk —— 登录侧写入，下单侧读取（已经有访问器）。
+    // 字段本身不跨线程，但跨域时序是隐式的：写入域见上面的注释，
+    // 调用方不要从 GUI 线程直接碰这些字段。
+    const QHash<QString, QString> &stationCodes() const { return staCode; }
+    QHash<QString, QString> &mutableStationCodes() { return staCode; }
+    const QString &stationCodeVersion() const { return stationVersion; }
+    QString &mutableStationCodeVersion() { return stationVersion; }
+    const QVector<PassengerInfo> &passengers() const { return passenger; }
+    QVector<PassengerInfo> &mutablePassengers() { return passenger; }
+    const QVector<PassengerInfo> &djPassengers() const { return djPassenger; }
+    QVector<PassengerInfo> &mutableDjPassengers() { return djPassenger; }
+
+private:
     QHash<QString, QString> staCode;
     QString stationVersion;
     QVector<PassengerInfo> passenger;

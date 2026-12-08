@@ -2,7 +2,7 @@
 #define NET_TEMPFILEREGISTRY_H
 
 #include <QList>
-#include <QPair>
+#include <QtGlobal>
 
 class QTemporaryFile;
 
@@ -22,13 +22,24 @@ public:
     TempFileRegistry(const TempFileRegistry &) = delete;
     TempFileRegistry &operator=(const TempFileRegistry &) = delete;
 
-    // 把临时文件的所有权交给本表，进程退出或 clear() 时统一删除。
+    // 把临时文件的所有权交给本表；超过 timeoutMs 后在下次 add()/sweep() 时
+    // 惰性释放。timeoutMs <= 0 表示只由 clear()/析构释放（长期持有）。
     void add(QTemporaryFile *file, int timeoutMs);
+
+    // 立即清掉所有已到期的文件。无事件循环、无线程亲和性要求，
+    // 可在任意线程直接调用（调用方需保证不同时与 add/clear 竞态，当前
+    // 全部由 PayClient 所在的网络线程串行调用）。
+    void sweep();
 
     void clear();
 
 private:
-    QList<QPair<QTemporaryFile *, int>> m_files;
+    struct Entry {
+        QTemporaryFile *file = nullptr;
+        // 到期时刻（QDateTime::currentMSecsSinceEpoch）；0 表示长期持有。
+        qint64 deadlineMs = 0;
+    };
+    QList<Entry> m_files;
 };
 
 } // namespace net

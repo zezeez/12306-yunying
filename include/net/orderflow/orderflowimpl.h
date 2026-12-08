@@ -11,6 +11,9 @@
 #include "net/orderflow/candidateflowcontroller.h"
 #include "net/orderflow/orderflowcontroller.h"
 
+#include <functional>
+#include <memory>
+
 // 订单/候补两条流程的门面。
 //
 // 它只做三件事：把界面命令分派给对应的控制器、把控制器产生的事实事件转成
@@ -29,6 +32,9 @@ public:
                      ILoginService &login, IQueryService &query, IPayService &pay,
                      net::PresentationMessages messages = {});
     ~OrderFlowService() override;
+
+    // 组合根把"取已发布配置快照"的回调注入到两个控制器（M2）。
+    void setConfigProvider(std::function<std::shared_ptr<const ConfigData>()> provider);
 
     // 界面直接驱动的入口：选人/选候补车次、一条命令启动购票、候选进队、停止流程。
     // 其余方法（请求、回调、状态迁移）只给控制器用。

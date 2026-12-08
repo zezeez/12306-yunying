@@ -29,7 +29,7 @@ AppConfig::ConfigSnapshot FlowController::configFor(const core::orderflow::FlowC
     if (context.config) {
         return context.config;
     }
-    return AppConfig::instance().snapshot();
+    return configSnapshot();
 }
 
 FlowController::CheckDecision FlowController::classifyCheckFailure(core::orderflow::FlowStrategy& strategy,

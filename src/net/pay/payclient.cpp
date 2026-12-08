@@ -12,6 +12,7 @@
 #include <QDomDocument>
 #include <QNetworkReply>
 #include <QTemporaryFile>
+#include <QThread>
 
 using net::http::HttpRequest;
 
@@ -19,7 +20,11 @@ using namespace core::payflow;
 
 namespace {
 
-constexpr int kTempFileLifetimeMs = 1000;
+// 支付页 HTML 通过 file:// 交给本地浏览器展示，用户可能在页面停留较久。
+// 旧值 1000ms 之所以"恰好没生效"（登记表从不读超时），是因为真按 1s 回收
+// 会在用户仍看支付页时删掉文件。这里给足 30 分钟：单页使用时限有界，
+// 长会话不再单调增长，又不会误删仍在展示的页面。
+constexpr int kTempFileLifetimeMs = 30 * 60 * 1000;
 
 QStringList bankIds()
 {
@@ -65,7 +70,7 @@ PayClient::PayClient(HttpTransport &http, NetMetrics &metrics, core::LogBus &log
         return true;
     };
     const auto requireActivePay = [this](PayContext &context) {
-        const AppConfig::ConfigSnapshot config = AppConfig::instance().snapshot();
+        const AppConfig::ConfigSnapshot config = configSnapshot();
         if (!config->paySetting.activePay) {
             context.failureCategory = core::FailureCategory::BusinessRejected;
             context.failureDetail =
@@ -173,33 +178,62 @@ core::payflow::PayFlowState PayClient::payState() const
     return m_flow.state();
 }
 
+bool PayClient::requireNetworkThread(const char *entry) const
+{
+    if (QThread::currentThread() == thread()) {
+        return true;
+    }
+    Q_ASSERT_X(false, entry, "PayClient 命令必须经 NetworkExecutor::post() 投递到网络线程");
+    logMessage(QStringLiteral("PayClient 入口 %1 被跨线程调用，已拒绝").arg(
+        QString::fromLatin1(entry)));
+    return false;
+}
+
 void PayClient::setSubmitToken(const QString &token)
 {
+    if (!requireNetworkThread("setSubmitToken")) {
+        return;
+    }
     m_submitToken = token;
 }
 
 void PayClient::queryNoCompleteOrder()
 {
+    if (!requireNetworkThread("queryNoCompleteOrder")) {
+        return;
+    }
     advance(PayFlowEvent::BeginOrder);
 }
 
 void PayClient::cqueryQueue()
 {
+    if (!requireNetworkThread("cqueryQueue")) {
+        return;
+    }
     advance(PayFlowEvent::BeginCandidate);
 }
 
 void PayClient::warmPublicIp()
 {
+    if (!requireNetworkThread("warmPublicIp")) {
+        return;
+    }
     requestPublicIp();
 }
 
 void PayClient::payAfterOrderSucceeded()
 {
+    if (!requireNetworkThread("payAfterOrderSucceeded")) {
+        return;
+    }
     advance(PayFlowEvent::BeginOrderDirect);
 }
 
 void PayClient::payAfterCandidateSucceeded()
 {
+    if (!requireNetworkThread("payAfterCandidateSucceeded")) {
+        return;
+    }
     advance(PayFlowEvent::BeginCandidateDirect);
 }
 
@@ -423,7 +457,7 @@ bool PayClient::requestPayWebBusiness()
     }
 
     const QStringList banks = bankIds();
-    const AppConfig::ConfigSnapshot config = AppConfig::instance().snapshot();
+    const AppConfig::ConfigSnapshot config = configSnapshot();
     const int payMethod = config->paySetting.payMethod < banks.size()
                               ? static_cast<int>(config->paySetting.payMethod)
                               : 0;

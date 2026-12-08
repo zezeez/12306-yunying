@@ -3,16 +3,15 @@
 
 #include "core/orderflow/flow_context.h"
 #include "core/orderflow/flow_epoch.h"
+#include "core/orderflow/flow_timer.h"
 #include "core/orderflow/orderflow.h"
 
-#include <QObject>
 #include <QString>
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <utility>
-
-class QTimer;
 
 namespace core::orderflow {
 
@@ -23,14 +22,17 @@ namespace core::orderflow {
 //   - 状态校验：实际状态由注入的状态机读取器给出，调用点不再写死期望状态比较；
 //   - 回包包装：捕获发出请求时的代次，迟到回包在本对象里统一丢弃。
 //
-// 它不是 QObject：计时器挂给外部传入的父对象（OrderFlowImpl 自己），生命周期
-// 仍由策略对象显式收口，避免「谁负责删」的隐式约定。
+// 它不是 QObject，也不认识 QTimer（评审 M4）：计时能力由组合根注入的
+// FlowTimer 提供（net 层用 QTimer 实现并持有）。core 只输出"何时重试/轮询"
+// 的策略与守卫，不需要事件循环或线程亲和性，可在纯逻辑测试里直接构造。
 class FlowStrategy
 {
 public:
     using StateProvider = std::function<int()>;
+    // 每次调用返回一个新的 FlowTimer（重试与轮询各一个）。
+    using TimerFactory = std::function<std::unique_ptr<FlowTimer>()>;
 
-    explicit FlowStrategy(QString domain, QObject *timerParent = nullptr);
+    explicit FlowStrategy(QString domain, TimerFactory timerFactory = {});
     ~FlowStrategy();
 
     FlowStrategy(const FlowStrategy &) = delete;
@@ -38,6 +40,7 @@ public:
 
     const QString &domain() const { return m_domain; }
     void setStateProvider(StateProvider provider) { m_stateProvider = std::move(provider); }
+    void setTimerFactory(TimerFactory factory) { m_timerFactory = std::move(factory); }
     RetryPolicy &retryPolicy() { return m_retryPolicy; }
     const RetryPolicy &retryPolicy() const { return m_retryPolicy; }
 
@@ -68,14 +71,14 @@ public:
     // 重试计时器由策略对象持有；换代次或进入终态时统一撤销。
     void scheduleRetry(int delayMs, const std::function<void()>& action);
     void stopRetry();
-    bool hasPendingRetry() const { return m_retryTimer != nullptr; }
+    bool hasPendingRetry() const { return m_retryTimer && m_retryTimer->active(); }
 
     // 轮询计时器同样按流程归属：创建、改间隔、停止都由策略对象负责，
     // 实现类不再持有成对 queryOrderTimer / queryCandidateTimer。
     // action 以最后一次调用为准：每次调用都会替换之前的轮询动作。
     void startPollTimer(int intervalMs, const std::function<void()>& action);
     void stopPollTimer();
-    bool hasPollTimer() const { return m_pollTimer != nullptr; }
+    bool hasPollTimer() const { return m_pollTimer && m_pollTimer->active(); }
 
     // 回包包装：捕获发出请求时本流程的代次，换代次后旧回包自动丢弃。
     // 模板化是为了不在 core 里前置声明 QNetworkReply——core 不依赖 QtNetwork。
@@ -97,9 +100,9 @@ private:
     void reportStaleReply() const;
 
     QString m_domain;
-    QObject *m_timerParent = nullptr;
-    QTimer *m_retryTimer = nullptr;
-    QTimer *m_pollTimer = nullptr;
+    TimerFactory m_timerFactory;
+    std::unique_ptr<FlowTimer> m_retryTimer;
+    std::unique_ptr<FlowTimer> m_pollTimer;
     // 当前轮询动作；startPollTimer() 每次覆盖它，旧动作不会被静默保留。
     std::function<void()> m_pollAction;
     StateProvider m_stateProvider;

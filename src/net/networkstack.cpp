@@ -91,6 +91,19 @@ NetworkStack::NetworkStack(core::LogBus &logBus, net::PresentationMessages messa
         },
         m_messages.midStationMessage));
 
+    // M2：配置快照提供者由组合根统一注入。全局单例 AppConfig 只在这里出现，
+    // net 域对象一律经 ProtocolClient::configSnapshot() 取值，不再各自直读。
+    // provider 返回的 shared_ptr 指向已发布快照，跨线程只读、无数据竞争。
+    auto configProvider = []() -> std::shared_ptr<const ConfigData> {
+        return AppConfig::instance().snapshot();
+    };
+    m_query->setConfigProvider(configProvider);
+    m_pay->setConfigProvider(configProvider);
+    m_login->setConfigProvider(configProvider);
+    m_support->setConfigProvider(configProvider);
+    m_midTrain->setConfigProvider(configProvider);
+    m_orderFlow->setConfigProvider(configProvider);
+
     // 令牌的单向通道：订单流是唯一生产者，查票/支付是消费者。
     // 用弱连接读订单流的本轮令牌，查票域不再直接持有 SessionData 的提交暂存。
     m_query->setSubmitTokenProvider([this]() -> QString {

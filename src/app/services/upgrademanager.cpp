@@ -213,7 +213,7 @@ void UpgradeManager::downloadProgress(qint64 bytesReceived, qint64 bytesTotal)
         int v = static_cast<int>(bytesReceived * 100 / bytesTotal);
         updatePd->setValue(v);
         struct FileSizeFmt t = fileSizeToHumanNice(bytesTotal);
-        updatePd->setLabelText(_("正在下载更新文件%1        已下载: %2.%3 %4/总共: %5.%6 %7  %8 %10/s")
+        updatePd->setLabelText(_("正在下载更新文件%1        已下载: %2.%3 %4/总共: %5.%6 %7  %8 %9/s")
                                    .arg(downloadFileName)
                                    .arg(r.main)
                                    .arg(r.decimal)
@@ -348,14 +348,10 @@ void UpgradeManager::downloadFinished(const QUrl &url, const QString &filePath)
 
 int UpgradeManager::startProcess(const QString &file)
 {
-    // 评审 H3：旧实现 new QProcess(this)，started 后 exit(0)。进程退出时
-    // MainWindow 析构会连带析构这个 QProcess，Qt 会 kill 它仍在运行的子进程
-    // —— 刚启动的新版本被宿主退出一起杀掉，用户看到"更新没反应"。
-    // startDetached 让新进程与宿主彻底解耦，且不保留任何 QProcess 实例，
-    // 成功/失败路径都没有所有权问题。
-    qint64 pid = 0;
-    const bool started = QProcess::startDetached(file, QStringList(), QString(), &pid);
-    if (!started || pid <= 0) {
+    // 评审 H3/M9：detached 启动策略已抽到 UpgradeLauncher（可独立测试），
+    // 这里只保留 UI 副作用：启动失败提示，成功走正常退出路径。
+    // 旧实现 new QProcess(this) 会在宿主退出时被析构并 kill 掉新版本。
+    if (m_launcher.startDetached(file) == 0) {
         QMessageBox::warning(nullptr, tr("更新失败"), tr("无法启动更新后的程序"));
         return -1;
     }

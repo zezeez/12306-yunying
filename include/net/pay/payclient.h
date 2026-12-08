@@ -37,6 +37,10 @@ private:
     using PayFlowEvent = core::payflow::PayFlowEvent;
     using PayFlowAction = core::payflow::PayFlow::Action;
 
+    // 网络线程入口护栏（M1）：命令入口必须经 post() 投递；
+    // debug 断言，release 告警并拒绝执行。payState() 是可读观察器，不走护栏。
+    bool requireNetworkThread(const char *entry) const;
+
     // 状态推进的唯一出口：解析函数只给事件，DispatchResult 在这里统一收口。
     void advance(PayFlowEvent event);
     void fail(core::FailureCategory category, const QString &detail);

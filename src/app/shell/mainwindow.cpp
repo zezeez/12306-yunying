@@ -982,16 +982,25 @@ void MainWindow::createUiComponent()
     connect(action, &QAction::triggered, this, &MainWindow::manualSyncTime);
     menu->addAction(action);
 
+    // M1：不再用 connect 的 context object（m_payService）隐式把 lambda
+    // 投递到网络线程——那会绕过 NetworkExecutor 的关闭闩锁与 beforePostHook。
+    // 统一显式走 post()，调用点一眼可见"命令去了网络线程"。
     action = new QAction(tr("&支付未支付的订单"), this);
     action->setStatusTip(tr("支付未支付的订单"));
-    connect(action, &QAction::triggered, m_payService,
-            [pay = m_payService]() { pay->queryNoCompleteOrder(); });
+    connect(action, &QAction::triggered, this, [this]() {
+        if (m_executor != nullptr && m_payService != nullptr) {
+            m_executor->post([pay = m_payService]() { pay->queryNoCompleteOrder(); });
+        }
+    });
     menu->addAction(action);
 
     action = new QAction(tr("&支付未支付的候补订单"), this);
     action->setStatusTip(tr("支付未支付的候补订单"));
-    connect(action, &QAction::triggered, m_payService,
-            [pay = m_payService]() { pay->cqueryQueue(); });
+    connect(action, &QAction::triggered, this, [this]() {
+        if (m_executor != nullptr && m_payService != nullptr) {
+            m_executor->post([pay = m_payService]() { pay->cqueryQueue(); });
+        }
+    });
     menu->addAction(action);
 
     menu = menuBar()->addMenu(tr("&显示"));
@@ -1127,7 +1136,7 @@ void MainWindow::queryTicket()
             // 发起查询时就把这一轮要用的选择/配置冻结成值：回包线程直接用它分析，
             // 不会在半路回读界面控件，也不需要 GUI 事后再通知一次。
             core::analysis::AnalysisRequest input;
-            const quint64 generation = ++m_queryGeneration;
+            const quint64 generation = m_querySession.beginRound(true);
             input.generation = generation;
             input.date = uc.tourDate;
             input.seatTypes = m_selection->selection()->seatTypes();
@@ -1188,9 +1197,9 @@ void MainWindow::onQueryWatchdogTimeout()
 {
     // 网络层在预期时间内没给出任何事实：界面必须自行解除忙态。
     // 推进代次让迟到的回包失效，但不调用 setQueryError，保留上一轮结果。
-    ++m_queryGeneration;
+    const quint64 generation = m_querySession.expireWatchdog();
     if (m_presenter != nullptr) {
-        m_presenter->setAnalysisGeneration(m_queryGeneration);
+        m_presenter->setAnalysisGeneration(generation);
     }
     if (m_query != nullptr) {
         m_query->setQueryRetry(true);
@@ -1213,9 +1222,9 @@ void MainWindow::stopQuery()
     if (m_queryWatchdogTimer != nullptr) {
         m_queryWatchdogTimer->stop();
     }
-    ++m_queryGeneration;
+    const quint64 generation = m_querySession.stopRound();
     if (m_presenter != nullptr) {
-        m_presenter->setAnalysisGeneration(m_queryGeneration);
+        m_presenter->setAnalysisGeneration(generation);
     }
     if (m_query != nullptr) {
         m_query->setQueryRetry(true);

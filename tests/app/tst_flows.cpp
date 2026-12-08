@@ -1,10 +1,12 @@
 #include "fakes.h"
 
+#include "app/controllers/querysessioncontroller.h"
 #include "app/flows/sessionflow.h"
 #include "app/flows/stopstationflow.h"
 #include "app/flows/updateflow.h"
 #include "app/presentation/grabcontroller.h"
 #include "app/presentation/querypresenter.h"
+#include "app/services/upgradelauncher.h"
 #include "app/state/selectionmodel.h"
 #include "app/state/upgradestatemachine.h"
 #include "core/config/configdata.h"
@@ -37,6 +39,8 @@ private slots:
     void selectionSnapshotIsSingleSource();
     void queryGenerationDropsStaleReply();
     void querySettledFiresForEmptyAndAcceptedResults();
+    void querySessionControllerOwnsGeneration();
+    void upgradeLauncherStartsDetached();
 };
 
 void FlowTest::sessionStateTransitions()
@@ -653,6 +657,70 @@ void FlowTest::querySettledFiresForEmptyAndAcceptedResults()
     full.availableTrain << row;
     presenter.onTicketAnalysisReady(full);
     QCOMPARE(settled, 2);
+}
+
+// M3：查询轮次的代次/单飞状态独立于 MainWindow，可单测。
+void FlowTest::querySessionControllerOwnsGeneration()
+{
+    app::QuerySessionController session;
+
+    // 未拿到单飞名额时不得推进代次，避免"每拍都发、每份回包都被丢弃"的活锁。
+    QCOMPARE(session.beginRound(false), quint64(0));
+    QCOMPARE(session.generation(), quint64(0));
+    QVERIFY(!session.roundActive());
+
+    const quint64 g1 = session.beginRound(true);
+    QCOMPARE(g1, quint64(1));
+    QVERIFY(session.roundActive());
+    QVERIFY(session.accepts(g1));
+    QVERIFY(!session.accepts(0));
+    QVERIFY(!session.accepts(2));
+
+    // 看门狗到期：代次推进、轮次结束，迟到回包不再被接受。
+    const quint64 g2 = session.expireWatchdog();
+    QCOMPARE(g2, quint64(2));
+    QVERIFY(!session.roundActive());
+    QVERIFY(!session.accepts(g1));
+    QVERIFY(session.accepts(g2));
+
+    // 用户停止同样推进代次。
+    const quint64 g3 = session.stopRound();
+    QCOMPARE(g3, quint64(3));
+    QVERIFY(!session.accepts(g2));
+    QVERIFY(session.accepts(g3));
+
+    // 新的一轮重新占位，代次继续递增。
+    const quint64 g4 = session.beginRound(true);
+    QCOMPARE(g4, quint64(4));
+    QVERIFY(session.roundActive());
+}
+
+// M9/H3：启动策略走 detached，成功返回 pid、失败返回 0；不保留进程实例。
+void FlowTest::upgradeLauncherStartsDetached()
+{
+    // 注入假启动函数：验证策略把 program 原样传出、只用 pid 判定成功。
+    // 注意 lambda 内不能用 QCOMPARE（它展开成 return，会与 bool 返回冲突）。
+    bool programForwarded = false;
+    app::UpgradeLauncher ok([&programForwarded](const QString &program, qint64 *pid) {
+        programForwarded = (program == QStringLiteral("new-version.exe"));
+        *pid = 4321;
+        return true;
+    });
+    QCOMPARE(ok.startDetached(QStringLiteral("new-version.exe")), qint64(4321));
+    QVERIFY(programForwarded);
+
+    app::UpgradeLauncher failed([](const QString &, qint64 *pid) {
+        *pid = 0;
+        return false;
+    });
+    QCOMPARE(failed.startDetached(QStringLiteral("new-version.exe")), qint64(0));
+
+    // startDetached 成功但 pid 无效也按失败处理（防御异常实现）。
+    app::UpgradeLauncher bogus([](const QString &, qint64 *pid) {
+        *pid = -1;
+        return true;
+    });
+    QCOMPARE(bogus.startDetached(QStringLiteral("x")), qint64(0));
 }
 
 QTEST_MAIN(FlowTest)

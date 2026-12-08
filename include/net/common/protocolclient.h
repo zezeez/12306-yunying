@@ -1,11 +1,14 @@
 #ifndef NET_PROTOCOLCLIENT_H
 #define NET_PROTOCOLCLIENT_H
 
+#include "core/config/configdata.h"
 #include "core/log/log_bus.h"
 #include "net/common/netmetrics.h"
 #include "net/common/nettypes.h"
 
 #include <QString>
+#include <functional>
+#include <memory>
 
 class HttpTransport;
 
@@ -33,7 +36,9 @@ public:
 
 protected:
     NetMetrics &metrics() const { return m_metrics; }
-    void logMessage(const QString &message) { m_log.post(message); }
+    // 逻辑 const：m_log 是引用成员，写日志不改变本对象状态；
+    // 线程护栏等 const 方法也需要记录拒绝调用。
+    void logMessage(const QString &message) const { m_log.post(message); }
     void netStatInc(NETHELPERSTAT stat) { m_metrics.inc(stat); }
 
 private:
@@ -45,16 +50,40 @@ private:
 class ProtocolClient : public EventClient
 {
 public:
+    using ConfigSnapshot = std::shared_ptr<const ConfigData>;
+
     ProtocolClient(HttpTransport &http, NetMetrics &metrics, core::LogBus &log)
         : EventClient(metrics, log), m_http(http)
     {
     }
 
+    // 组合根注入"取当前已发布配置快照"的回调（M2）：net 域不再直读
+    // AppConfig 全局单例，脱离单例也能测试。必须在进入网络线程前设好。
+    void setConfigProvider(std::function<ConfigSnapshot()> provider)
+    {
+        m_configProvider = std::move(provider);
+    }
+
 protected:
     HttpTransport &http() const { return m_http; }
 
+    // 网络域读配置一律走这里。未注入 provider 时返回一份默认 ConfigData
+    // （测试夹具路径），保证调用方不必判空；组合根一定会注入真实快照。
+    ConfigSnapshot configSnapshot() const
+    {
+        if (m_configProvider) {
+            auto snapshot = m_configProvider();
+            if (snapshot) {
+                return snapshot;
+            }
+        }
+        static const ConfigSnapshot defaults = std::make_shared<const ConfigData>();
+        return defaults;
+    }
+
 private:
     HttpTransport &m_http;
+    std::function<ConfigSnapshot()> m_configProvider;
 };
 
 } // namespace net

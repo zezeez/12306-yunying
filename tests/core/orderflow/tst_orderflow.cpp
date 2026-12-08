@@ -11,6 +11,61 @@
 #include <memory>
 #include <type_traits>
 
+// M4：假计时器验证 core 只能通过注入接口排期，不认识 QTimer。
+class RecordingTimer : public core::orderflow::FlowTimer
+{
+public:
+    void scheduleOneShot(int delayMs, std::function<void()> action) override
+    {
+        ++schedules;
+        lastDelayMs = delayMs;
+        m_action = std::move(action);
+        m_active = true;
+    }
+    void startRepeating(int intervalMs, std::function<void()> action) override
+    {
+        ++starts;
+        lastIntervalMs = intervalMs;
+        m_action = std::move(action);
+        m_active = true;
+    }
+    void stop() override { ++stops; m_active = false; }
+    bool active() const override { return m_active; }
+
+    int schedules = 0;
+    int starts = 0;
+    int stops = 0;
+    int lastDelayMs = -1;
+    int lastIntervalMs = -1;
+
+private:
+    std::function<void()> m_action;
+    bool m_active = false;
+};
+
+// 工厂返回独占所有权，但测试要保留观察句柄：用代理把调用转发到共享状态。
+class ProxyTimer : public core::orderflow::FlowTimer
+{
+public:
+    explicit ProxyTimer(std::shared_ptr<RecordingTimer> target)
+        : m_target(std::move(target))
+    {
+    }
+    void scheduleOneShot(int ms, std::function<void()> action) override
+    {
+        m_target->scheduleOneShot(ms, std::move(action));
+    }
+    void startRepeating(int ms, std::function<void()> action) override
+    {
+        m_target->startRepeating(ms, std::move(action));
+    }
+    void stop() override { m_target->stop(); }
+    bool active() const override { return m_target->active(); }
+
+private:
+    std::shared_ptr<RecordingTimer> m_target;
+};
+
 class OrderFlowTest : public QObject
 {
     Q_OBJECT
@@ -45,6 +100,7 @@ private slots:
     void stopAllInvalidatesBothEpochs();
     void stateMachineDerivesEntryAndRetryEdges();
     void strategyOwnsRetryBudget();
+    void strategyUsesInjectedTimer();
     void strategyExpectReadsStateMachine();
     void strategyDropsStaleReplies();
     void retryDelayGrowsAndCaps();
@@ -684,6 +740,41 @@ void OrderFlowTest::strategyOwnsRetryBudget()
     QCOMPARE(custom.delayMs(1), 100);
     QCOMPARE(custom.delayMs(2), 200);
     QCOMPARE(custom.delayMs(10), 500);
+}
+
+// M4：core 层不创建 QTimer，排期/停止都走注入的 FlowTimer 接口。
+void OrderFlowTest::strategyUsesInjectedTimer()
+{
+    using namespace core::orderflow;
+    auto retryTimer = std::make_shared<RecordingTimer>();
+    auto pollTimer = std::make_shared<RecordingTimer>();
+    int created = 0;
+    FlowStrategy strategy(QStringLiteral("order"), [&]() -> std::unique_ptr<FlowTimer> {
+        // 前两个实例分别给 retry 与 poll；后续若重建也能继续给。
+        ++created;
+        if (created == 1) {
+            return std::unique_ptr<FlowTimer>(new ProxyTimer(retryTimer));
+        }
+        return std::unique_ptr<FlowTimer>(new ProxyTimer(pollTimer));
+    });
+
+    strategy.scheduleRetry(250, []() {});
+    QCOMPARE(retryTimer->schedules, 1);
+    QCOMPARE(retryTimer->lastDelayMs, 250);
+    QVERIFY(strategy.hasPendingRetry());
+
+    strategy.stopRetry();
+    QCOMPARE(retryTimer->stops, 1);
+    QVERIFY(!strategy.hasPendingRetry());
+
+    strategy.startPollTimer(1000, []() {});
+    QCOMPARE(pollTimer->starts, 1);
+    QCOMPARE(pollTimer->lastIntervalMs, 1000);
+    QVERIFY(strategy.hasPollTimer());
+
+    strategy.stopPollTimer();
+    QCOMPARE(pollTimer->stops, 1);
+    QVERIFY(!strategy.hasPollTimer());
 }
 
 // 回包守卫从注入的状态机读取实际状态，而不是调用方传进来的布尔。

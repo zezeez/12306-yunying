@@ -306,13 +306,13 @@ void LoginClient::beginRound(LoginContext &context)
     cancelQrPoll(context);
     context.clear();
     // 一轮内所有步骤读同一份配置快照：用户名与新密码不会拼到同一条报文里。
-    context.config = AppConfig::instance().snapshot();
+    context.config = configSnapshot();
 }
 
 QPair<QString, QString> LoginClient::credentials() const
 {
     const AppConfig::ConfigSnapshot config =
-        m_context.config ? m_context.config : AppConfig::instance().snapshot();
+        m_context.config ? m_context.config : configSnapshot();
     const auto &info = config->getUserLoginInfo();
     return qMakePair(info.userName, info.passwd);
 }
@@ -351,7 +351,7 @@ void LoginClient::getLoginConf()
 
 void LoginClient::onLogin()
 {
-    const AppConfig::ConfigSnapshot config = AppConfig::instance().snapshot();
+    const AppConfig::ConfigSnapshot config = configSnapshot();
     const auto &info = config->getUserLoginInfo();
     if (!core::loginflow::isValidUserName(info.userName) ||
         !core::loginflow::isValidPassword(info.passwd)) {
@@ -602,7 +602,7 @@ void LoginClient::getLoginConfReply(QNetworkReply *reply)
             messagePasscode.isEmpty() || messagePasscode == _("Y"));
         const QString queryUrl = dataMap[_("queryUrl")].toString();
         if (!queryUrl.isEmpty()) {
-            m_state.leftTicketUrl = _(BASEURL PUBLICNAME) + '/' + queryUrl;
+            m_state.setLeftTicketUrl(_(BASEURL PUBLICNAME) + '/' + queryUrl);
         }
     }
     // 用户切到扫码页抢占了自检时，配置已经刷新，但迟到回包不能再推进流程。

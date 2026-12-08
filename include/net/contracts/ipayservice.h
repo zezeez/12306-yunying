@@ -9,6 +9,13 @@
 
 // 支付域的界面入口：未完成订单查询与候补排队。
 //
+// 线程契约（评审 M1：此前只有 IQueryService 写了契约，IPayService 完全没有）：
+//   * 所有命令入口都是网络线程入口，界面必须经 NetworkExecutor::post() 投递，
+//     不允许靠 connect 的 context object 隐式转线程——那会绕过关闭闩锁与
+//     beforePostHook。实现入口在 debug 下断言、release 下拒绝跨线程调用。
+//   * payState() 是只读观察器，任意线程可读（内部只返回状态机快照）。
+//   * 信号以 QueuedConnection 语义跨到界面线程。
+//
 // 支付表单、网关、公开 IP 等实现细节留在 PayClient；界面只需要这两个触发点
 // 和「支付网关页面已就绪 / 支付流程走到了哪一步」这两条事实。
 // 订单/候补成功后也不再由对方驱动 payCheckNew 之类的单步请求，而是调用

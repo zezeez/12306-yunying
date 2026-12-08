@@ -6,6 +6,7 @@
 #include <QStringList>
 
 #include "app/services/iupgradecontroller.h"
+#include "app/services/upgradelauncher.h"
 #include "app/state/upgradestatemachine.h"
 #include "core/update/update_install.h"
 
@@ -76,6 +77,9 @@ private:
     void postLog(const QString &message) const;
 
     net::NetworkExecutor *m_executor = nullptr;
+
+    // 新版本启动策略（detached，可独立测试；见 M9/H3）。
+    app::UpgradeLauncher m_launcher;
 
     ISupportService *m_support = nullptr;
     // 日志总线：升级过程的诊断统一走它。

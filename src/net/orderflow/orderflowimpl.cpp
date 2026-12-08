@@ -40,6 +40,13 @@ OrderFlowService::OrderFlowService(HttpTransport &http, NetMetrics &metrics, cor
 
 OrderFlowService::~OrderFlowService() = default;
 
+void OrderFlowService::setConfigProvider(
+    std::function<std::shared_ptr<const ConfigData>()> provider)
+{
+    m_order.setConfigProvider(provider);
+    m_candidate.setConfigProvider(provider);
+}
+
 void OrderFlowService::setSelectedPassengerNames(const QStringList &names)
 {
     m_candidate.setPassengerNames(names);

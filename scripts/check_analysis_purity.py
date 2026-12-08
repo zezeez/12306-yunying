@@ -49,9 +49,10 @@ CALLERS = {
     # 冻结车次的唯一权威已收归网络侧：QueryTicket 在回包分析前从 FrozenTrain
     # 取快照填进 SelectionContext；界面不再持有 m_frozenTrains 镜像。
     "src/net/query/queryticket.cpp": (
-        r"frozenTrain\.snapshot\s*\(",
+        # M5 把共享袋字段收成访问器：同时接受旧的字段写法与新的调用写法。
+        r"frozenTrain(?:\(\))?\.snapshot\s*\(",
         r"\.frozenTrains\s*=\s*frozenTrains",
-        r"=\s*sessionData\.passenger",
+        r"=\s*sessionData\.passenger(?:s\(\))?",
         r"\.allPassengers\s*=\s*passengers",
     ),
     "src/app/presentation/querypresenter.cpp": (

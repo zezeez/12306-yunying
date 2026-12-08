@@ -28,7 +28,7 @@ void CandidateFlowController::queryDiffDateTicket(const QString &date)
     args = _("?leftTicketDTO.train_date=%1"
                 "&leftTicketDTO.from_station=%2&leftTicketDTO.to_station=%3&purpose_codes=ADULT")
                 .arg(date, uc.staFromCode, uc.staToCode);
-    url.setUrl(m_state.leftTicketUrl + args);
+    url.setUrl(m_state.leftTicketUrl() + args);
 
     QList<std::pair<QString, QString>> headers;
     headers.append(std::pair<QString, QString>("If-Modified-Since", "0"));
@@ -137,33 +137,33 @@ QString CandidateFlowController::generateCandidateTicketInfo()
     m_context.candidateInfo.passengers.clear();
     for (i = 0; i < selectedPassengerList.size(); i++) {
         // 票类型#姓名#证件类型#证件号#EncStr#0;
-        for (k = 0; k < sd->passenger.size(); k++) {
-            if (sd->passenger[k].passName == selectedPassengerList[i]) {
+        for (k = 0; k < sd->passengers().size(); k++) {
+            if (sd->passengers()[k].passName == selectedPassengerList[i]) {
                 break;
             }
         }
-        if (k < sd->passenger.size()) {
+        if (k < sd->passengers().size()) {
             passType = config()->grabSetting.isStudent
-                           ? sd->passenger[k].passType
-                           : (core::passengerTypeFromCode(sd->passenger[k].passType)
+                           ? sd->passengers()[k].passType
+                           : (core::passengerTypeFromCode(sd->passengers()[k].passType)
                                       == core::PassengerType::Student
                                   ? core::passengerTypeCode(core::PassengerType::Adult)
-                                  : sd->passenger[k].passType);
+                                  : sd->passengers()[k].passType);
             tmp.append(passType + '#');
-            tmp.append(sd->passenger[k].passName.toUtf8().toPercentEncoding());
+            tmp.append(sd->passengers()[k].passName.toUtf8().toPercentEncoding());
             tmp.append('#');
-            tmp.append(sd->passenger[k].passIdTypeCode);
+            tmp.append(sd->passengers()[k].passIdTypeCode);
             tmp.append('#');
-            tmp.append(sd->passenger[k].passIdNo);
+            tmp.append(sd->passengers()[k].passIdNo);
             tmp.append('#');
-            tmp.append(sd->passenger[k].allEncStr);
+            tmp.append(sd->passengers()[k].allEncStr);
             tmp.append(_("#0;"));
         } else {
             continue;
         }
         secretList.append(tmp.toUtf8().toPercentEncoding());
         tmp.clear();
-        m_context.candidateInfo.passengers.append(sd->passenger[k].passName);
+        m_context.candidateInfo.passengers.append(sd->passengers()[k].passName);
     }
     return secretList;
 }

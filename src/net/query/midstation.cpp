@@ -101,7 +101,7 @@ int MidTrainQuery::queryTrain(const core::TrainIdentifyKey &trainKey)
     const QString trainNo = m_trainNoMap.value(trainKey.trainCode());
     const QString fromCode = m_session.getStaCode()->value(trainKey.fromStationName());
     const QString toCode = m_session.getStaCode()->value(trainKey.toStationName());
-    const QString date = AppConfig::instance().snapshot()->getUserConfig().tourDate;
+    const QString date = configSnapshot()->getUserConfig().tourDate;
 
     const QString argsStr = _("?train_no=%1&from_station_telecode=%2&to_station_telecode=%3&depart_date=%4")
                                 .arg(trainNo, fromCode, toCode, date);
@@ -193,10 +193,10 @@ void MidTrainQuery::queryStationTicket()
 
     // 自己发车站票请求，_leftTicketUrl / frozenTrain 直接来自注入的共享状态，
     // 不再经过 owner 反向指针，也不需要把共享状态的所有权暴露给调用方。
-    const UserConfig uc = AppConfig::instance().snapshot()->getUserConfig();
+    const UserConfig uc = configSnapshot()->getUserConfig();
     const QString args = _("?leftTicketDTO.train_date=%1&leftTicketDTO.from_station=%2&leftTicketDTO.to_station=%3&purpose_codes=ADULT")
                              .arg(uc.tourDate, sta.first, sta.second);
-    QUrl url(m_state.leftTicketUrl + args);
+    QUrl url(m_state.leftTicketUrl() + args);
     QList<std::pair<QString, QString>> headers;
     headers.append(std::pair<QString, QString>("If-Modified-Since", "0"));
     headers.append(std::pair<QString, QString>("Cache-Control", "no-cache"));
@@ -222,7 +222,7 @@ void MidTrainQuery::queryStationTicketReply(QNetworkReply *reply)
         const QString queryUri = varMap[_("c_url")].toString();
         const int idx = static_cast<int>(queryUri.indexOf('?'));
         if (idx != -1) {
-            m_state.leftTicketUrl = _(BASEURL PUBLICNAME) + '/' + queryUri.first(idx);
+            m_state.setLeftTicketUrl(_(BASEURL PUBLICNAME) + '/' + queryUri.first(idx));
         }
         return;
     }
@@ -259,11 +259,11 @@ int MidTrainQuery::onStationTicketReply(const QVariantMap &data,
     if (!availableTrain.isEmpty()) {
         core::SelectionContext selection;
         selection.seatTypes = m_seatTypes;
-        const AppConfig::ConfigSnapshot cfg = AppConfig::instance().snapshot();
+        const AppConfig::ConfigSnapshot cfg = configSnapshot();
         selection.grabSetting = cfg->grabSetting;
         selection.candidateSetting = cfg->candidateSetting;
         // 冻结车次按值快照传入，分析期间不再读网络线程的活表。
-        selection.frozenTrains = m_state.frozenTrain.snapshot();
+        selection.frozenTrains = m_state.frozenTrain().snapshot();
         // 分析层只产出事实；通知正文由 app 层拼（app::midStationMessage）。
         core::analysis::SelectionSnapshot snapshot;
         snapshot.trains = core::trainRowsFromLists(availableTrain);

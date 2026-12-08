@@ -26,6 +26,8 @@ win32-msvc* {
 }
 
 SOURCES += \
+    controllers/querysessioncontroller.cpp \
+    services/upgradelauncher.cpp \
     platform/secret_store.cpp \
     platform/secretbackend.cpp \
     ../../lib/ntp/src/ntp.cpp \
@@ -84,9 +86,11 @@ SOURCES += \
     ../../lib/smtp/src/smtp.cpp \
 
 HEADERS += \
+    ../../include/app/controllers/querysessioncontroller.h \
     ../../include/app/platform/secret_store.h \
     ../../include/app/platform/secretbackend.h \
     ../../include/app/shell/appcontroller.h \
+    ../../include/app/services/upgradelauncher.h \
     ../../include/app/services/notificationservice.h \
     ../../include/app/services/systemclock.h \
     ../../include/app/services/iupgradecontroller.h \

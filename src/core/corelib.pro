@@ -79,6 +79,7 @@ HEADERS += \
     ../../include/core/orderflow/round_state.h \
     ../../include/core/orderflow/candidate_reply.h \
     ../../include/core/orderflow/flow_epoch.h \
+    ../../include/core/orderflow/flow_timer.h \
     ../../include/core/orderflow/flow_strategy.h \
     ../../include/core/orderflow/submit_command.h \
     ../../include/core/payflow/payflow.h \

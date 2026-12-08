@@ -262,6 +262,9 @@ void LoginDialog::selectQrCodeTab()
 void LoginDialog::hideQrCodeTab()
 {
     if (tabWidget->count() == 2) {
+        // 页签移除前先停掉加载动画并释放 QMovie：removeTab 不会销毁 widget，
+        // 留在 label 上的 movie 会继续播放且无人释放（评审低优先级 QMovie 泄漏）。
+        stopLoadingQrCode();
         tabWidget->setCurrentIndex(0);
         tabWidget->removeTab(1);
         m_qrCodeReady = false;
@@ -477,7 +480,9 @@ void LoginDialog::showLoadingQrCode()
     QLabel *tipsLabel = static_cast<QLabel *>(vLayout->itemAt(1)->widget());
     QMovie *movie = label->movie();
     if (!movie) {
-        movie = new QMovie(_(":/icon/images/loading.gif"));
+        // 父对象设为 label：QLabel::setMovie 不接管所有权，显式给 parent
+        // 才能在 dialog 于加载中被销毁时级联释放，避免确定性泄漏。
+        movie = new QMovie(_(":/icon/images/loading.gif"), QByteArray(), label);
         label->setMovie(movie);
         movie->start();
     } else {

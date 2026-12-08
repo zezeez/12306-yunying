@@ -8,6 +8,7 @@
 #include <QFile>
 #include <QUrl>
 #include <QNetworkReply>
+#include <QThread>
 
 using net::http::HttpRequest;
 
@@ -45,18 +46,22 @@ QueryTicket::QueryTicket(HttpTransport &http, NetMetrics &metrics, core::LogBus 
 
 AppConfig::ConfigSnapshot QueryTicket::config() const
 {
-    return AppConfig::instance().snapshot();
+    return configSnapshot();
 }
 
 void QueryTicket::leftTicketInit()
 {
+    if (!requireNetworkThread("leftTicketInit")) {
+        return;
+    }
+
     QUrl url(_(LEFTTICKETINIT));
     http().send(HttpRequest::query(url), [this](QNetworkReply *reply_) { leftTicketInitReply(reply_); });
 }
 
 void QueryTicket::leftTicketInitReply(QNetworkReply *reply)
 {
-    QString &station_version = sessionData.stationVersion;
+    QString &station_version = sessionData.mutableStationCodeVersion();
     QString k(_("station_name.js?station_version="));
     QString r;
     int pos, pos2;
@@ -106,6 +111,19 @@ enum TicketQueryState : int {
 
 } // namespace
 
+bool QueryTicket::requireNetworkThread(const char *entry) const
+{
+    if (QThread::currentThread() == thread()) {
+        return true;
+    }
+    // debug 直接断言，让误用在测试/CI 里当场暴露；release 留下可见日志并
+    // 拒绝执行，避免跨线程碰 QNAM / 共享袋（M1：契约从注释变成代码）。
+    Q_ASSERT_X(false, entry, "QueryTicket 命令必须经 NetworkExecutor::post() 投递到网络线程");
+    logMessage(QStringLiteral("QueryTicket 入口 %1 被跨线程调用，已拒绝").arg(
+        QString::fromLatin1(entry)));
+    return false;
+}
+
 bool QueryTicket::tryBeginTicketQuery()
 {
     // 只从 Idle 抢占：在途或已被占位都拒绝。界面线程调用，实现只碰原子量。
@@ -116,6 +134,10 @@ bool QueryTicket::tryBeginTicketQuery()
 
 void QueryTicket::queryTicket(const core::analysis::AnalysisRequest &input)
 {
+    if (!requireNetworkThread("queryTicket")) {
+        return;
+    }
+
     // 单飞：轮询间隔可能短于一次慢请求，叠加的请求会让旧结果覆盖新结果，
     // 也容易被 12306 限流。上一轮没回来就跳过这一拍。
     // 正常路径已由界面线程占位（Claimed）；这里补上"直接调用"的路径。
@@ -145,7 +167,7 @@ void QueryTicket::queryTicket(const core::analysis::AnalysisRequest &input)
 
     args = _("?leftTicketDTO.train_date=%1&leftTicketDTO.from_station=%2&leftTicketDTO.to_station=%3&purpose_codes=ADULT")
                .arg(uc.tourDate, uc.staFromCode, uc.staToCode);
-    url.setUrl(m_state.leftTicketUrl + args);
+    url.setUrl(m_state.leftTicketUrl() + args);
 
     QList<std::pair<QString, QString>> headers;
     headers.append(std::pair<QString, QString>("If-Modified-Since", "0"));
@@ -162,6 +184,10 @@ void QueryTicket::queryTicket(const core::analysis::AnalysisRequest &input)
 
 void QueryTicket::cancelTicketQuery()
 {
+    if (!requireNetworkThread("cancelTicketQuery")) {
+        return;
+    }
+
     // 网络线程入口（界面经 NetworkExecutor::post 投递）。abort 的是句柄指向的
     // 当前活动 hop —— 重定向后的真实在途请求，而不是已经结束的首发 reply。
     // 本轮 context 标记 canceled：它自己的迟到回包因此不再触发分析；清理本轮
@@ -226,7 +252,7 @@ void QueryTicket::queryTicketReply(const TicketQueryContextPtr &ctx, QNetworkRep
         int idx = static_cast<int>(queryUri.indexOf('?'));
         if (idx != -1) {
             QString s = queryUri.first(idx);
-            m_state.leftTicketUrl = _(BASEURL PUBLICNAME) + '/' + s;
+            m_state.setLeftTicketUrl(_(BASEURL PUBLICNAME) + '/' + s);
         }
         return;
     }
@@ -257,13 +283,13 @@ void QueryTicket::queryTicketReply(const TicketQueryContextPtr &ctx, QNetworkRep
         request.candidateSnapshot.stationMap = parsed.stationMap;
         // 冻结车次只有网络线程这一份权威状态（订单流写入、超时移除都在这里）。
         // 界面不再维护镜像，也就不存在"界面快照落后于冻结表"的窗口。
-        const QSet<core::TrainIdentifyKey> frozenTrains = m_state.frozenTrain.snapshot();
+        const QSet<core::TrainIdentifyKey> frozenTrains = m_state.frozenTrain().snapshot();
         request.ticketSnapshot.context.frozenTrains = frozenTrains;
         request.candidateSnapshot.context.frozenTrains = frozenTrains;
         // 乘车人完整资料同样只有网络线程这一份权威（登录回包写入 sessionData）。
         // 界面只传"选了谁的姓名"，证件号/证件类型等敏感字段在这里按值补进快照，
         // 避免界面镜像与网络权威之间的时序窗口。
-        const QVector<core::Passenger> passengers = sessionData.passenger;
+        const QVector<core::Passenger> passengers = sessionData.passengers();
         request.ticketSnapshot.context.allPassengers = passengers;
         request.candidateSnapshot.context.allPassengers = passengers;
         analysis.outcome = core::analysis::analyzeBatch(request);
@@ -273,6 +299,10 @@ void QueryTicket::queryTicketReply(const TicketQueryContextPtr &ctx, QNetworkRep
 
 void QueryTicket::queryTrainStopStation(const QList<QString> &args, enum QUERYTYPE queryType)
 {
+    if (!requireNetworkThread("queryTrainStopStation")) {
+        return;
+    }
+
     QUrl url;
     QString argsStr;
 
@@ -308,6 +338,10 @@ void QueryTicket::queryTrainStopStationReply(QNetworkReply *reply)
 // ---- 以下从 NetHelper 迁入：乘车人、起售、临客时刻、冻结车次 ----
 void QueryTicket::getPassengerInfo()
 {
+    if (!requireNetworkThread("getPassengerInfo")) {
+        return;
+    }
+
     QUrl url(QStringLiteral(GETPASSENGERINFODTOS));
     ReqParam param;
     param.put(_("_json_att"), QString());
@@ -364,7 +398,7 @@ void QueryTicket::getPassengerInfoReply(QNetworkReply *reply)
     //qDebug() << list;
 
     const QStringList selectedPassengers = m_selectionNames ? m_selectionNames() : QStringList();
-    sessionData.passenger.clear();
+    sessionData.mutablePassengers().clear();
     QStringList selectedPassengerItems;
     QStringList unselectedPassengerItems;
 
@@ -373,7 +407,7 @@ void QueryTicket::getPassengerInfoReply(QNetworkReply *reply)
         PassengerInfo pinfo;
 
         pinfo = sessionData.setPassengerInfo(map);
-        sessionData.passenger.push_back(pinfo);
+        sessionData.mutablePassengers().push_back(pinfo);
 
         if (selectedPassengers.contains(pinfo.passName)) {
             selectedPassengerItems.append(pinfo.passName + '(' + pinfo.passTypeName + ')');
@@ -381,7 +415,7 @@ void QueryTicket::getPassengerInfoReply(QNetworkReply *reply)
             unselectedPassengerItems.append(pinfo.passName + '(' + pinfo.passTypeName + ')');
         }
     }
-    sessionData.djPassenger.clear();
+    sessionData.mutableDjPassengers().clear();
     list = data[_("dj_passengers")].toList();
     if (!list.isEmpty()) {
         foreach (auto i, list) {
@@ -389,7 +423,7 @@ void QueryTicket::getPassengerInfoReply(QNetworkReply *reply)
             PassengerInfo pinfo;
 
             pinfo = sessionData.setPassengerInfo(map);
-            sessionData.djPassenger.push_back(pinfo);
+            sessionData.mutableDjPassengers().push_back(pinfo);
             if (selectedPassengers.contains(pinfo.passName)) {
                 selectedPassengerItems.append(pinfo.passName + '(' + pinfo.passTypeName + ')');
             } else {
@@ -409,6 +443,9 @@ void QueryTicket::restartMidStationQuery(const QList<core::TrainIdentifyKey> &se
                                          const QList<QString> &selectedSeatType,
                                          int passengerCount)
 {
+    if (!requireNetworkThread("restartMidStationQuery")) {
+        return;
+    }
     if (m_restartMidStation) {
         m_restartMidStation(selectedTrains, trainNoMap, selectedSeatType, passengerCount);
     }
@@ -416,6 +453,10 @@ void QueryTicket::restartMidStationQuery(const QList<core::TrainIdentifyKey> &se
 
 void QueryTicket::queryScName(const QString &staCode)
 {
+    if (!requireNetworkThread("queryScName")) {
+        return;
+    }
+
     QUrl url(_(QUERYSCNAME));
     ReqParam param;
     param.put(_("station_telecode"), staCode);
@@ -434,6 +475,10 @@ void QueryTicket::queryScNameReply(QNetworkReply *reply)
 
 void QueryTicket::queryAllCacheSaleTime()
 {
+    if (!requireNetworkThread("queryAllCacheSaleTime")) {
+        return;
+    }
+
     QUrl url(_(QUERYALLCACHESALETIME));
     ReqParam param;
     http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { queryAllCacheSaleTimeReply(reply_); });
@@ -451,6 +496,10 @@ void QueryTicket::queryAllCacheSaleTimeReply(QNetworkReply *reply)
 
 void QueryTicket::queryLcTime(const QString &staCode, const QString &date)
 {
+    if (!requireNetworkThread("queryLcTime")) {
+        return;
+    }
+
     QUrl url(_(QUERYLCTIME));
     ReqParam param;
     param.put(_("from_station_telecode"), staCode);
@@ -471,6 +520,10 @@ void QueryTicket::queryLcTimeReply(QNetworkReply *reply)
 
 void QueryTicket::installStationDirectory(const StationDirectory &dir)
 {
+    if (!requireNetworkThread("installStationDirectory")) {
+        return;
+    }
+
     for (const StationEntry &entry : dir.entries) {
         sessionData.setStationCode(entry.name, entry.code);
     }
@@ -478,5 +531,9 @@ void QueryTicket::installStationDirectory(const StationDirectory &dir)
 
 QString QueryTicket::stationCode(const QString &stationName) const
 {
-    return sessionData.staCode.value(stationName);
+    if (!requireNetworkThread("stationCode")) {
+        return QString();
+    }
+
+    return sessionData.stationCodes().value(stationName);
 }

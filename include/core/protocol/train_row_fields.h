@@ -8,6 +8,8 @@
 #include <QStringList>
 #include <QVector>
 
+#include <atomic>
+
 // 余票数据的一行。
 //
 // 为什么要有这个类型：解析器的「这行有效」契约（TrainInfoParseOptions::minimumFields）
@@ -69,12 +71,14 @@ private:
     void warnOutOfRange(int fieldIndex) const
     {
         enum { kTracked = 64 };
-        static bool warned[kTracked] = {};
+        // GUI 与网络线程都会解析车次行，去抖标记必须无锁安全：
+        // bool 数组的读-改-写是数据竞争，CAS 保证「每个下标只警告一次」。
+        static std::atomic<bool> warned[kTracked] = {};
         if (fieldIndex >= 0 && fieldIndex < kTracked) {
-            if (warned[fieldIndex]) {
+            bool expected = false;
+            if (!warned[fieldIndex].compare_exchange_strong(expected, true)) {
                 return;
             }
-            warned[fieldIndex] = true;
         }
         qWarning() << "train row field access out of range: index" << fieldIndex
                    << "row size" << m_fields.size() << "-returned empty string";

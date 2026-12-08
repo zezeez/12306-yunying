@@ -54,6 +54,7 @@ SOURCES += \
     pay/payclient.cpp \
     query/queryticket.cpp \
     orderflow/flowcontroller.cpp \
+    orderflow/qt_flow_timer.cpp \
     orderflow/orderflowcontroller.cpp \
     orderflow/orderflowcontroller_requests.cpp \
     orderflow/orderflowcontroller_replies.cpp \
@@ -97,6 +98,7 @@ HEADERS += \
     ../../include/net/query/queryticket.h \
     ../../include/net/contracts/iorderflowservice.h \
     ../../include/net/orderflow/flowcontroller.h \
+    ../../include/net/orderflow/qt_flow_timer.h \
     ../../include/net/orderflow/orderflowcontroller.h \
     ../../include/net/orderflow/candidateflowcontroller.h \
     ../../include/net/orderflow/orderflowimpl.h

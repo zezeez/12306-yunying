@@ -3,6 +3,7 @@
 
 #include <QMainWindow>
 #include "app/flows/flow_signals.h"
+#include "app/controllers/querysessioncontroller.h"
 #include "core/protocol/feedback.h"
 #include "core/selection/selection_context.h"
 #include "core/selection/analysis_batch.h"
@@ -230,8 +231,9 @@ private:
     // 乘车人完整资料不再镜像：网络侧 sessionData 是唯一权威，界面只展示姓名列表。
     StationDirectory m_stationDir;
     // 冻结车次不在这里镜像：网络线程的 FrozenTrain 是唯一权威，
-    // 查询代次：每次发起查询 +1，回包带着同一代次回来，迟到结果由 presenter 丢弃。
-    quint64 m_queryGeneration = 0;
+    // 查询轮次的代次/单飞状态由独立控制器持有（M3），窗口只读它的 generation；
+    // 迟到结果仍由 presenter 按代次丢弃。
+    app::QuerySessionController m_querySession;
     const ConfigData *m_config;
     core::ConfigService &m_configService;
     std::function<void(bool, int, QString)> m_cdnConfigApplier;

@@ -9,11 +9,14 @@
 #include "net/contracts/iloginservice.h"
 #include "net/contracts/ipayservice.h"
 #include "net/contracts/iqueryservice.h"
+#include "net/orderflow/qt_flow_timer.h"
 #include "net/query/queryprotocolstate.h"
 #include "net/transport/httptransport.h"
 
 #include <QDateTime>
 #include <QDebug>
+
+#include <memory>
 #include "core/domain/seat_type_catalog.h"
 
 using namespace core::orderflow;
@@ -23,7 +26,9 @@ OrderFlowController::OrderFlowController(HttpTransport &http, NetMetrics &metric
                                          net::QueryProtocolState &state, ILoginService &login,
                                          IQueryService &query, IPayService &pay)
     : FlowController(http, metrics, log, session, state, login, query, pay),
-      m_strategy(QStringLiteral("购票"), this)
+      m_strategy(QStringLiteral("购票"), [this]() -> std::unique_ptr<core::orderflow::FlowTimer> {
+          return std::make_unique<net::orderflow::QtFlowTimer>(this);
+      })
 {
     // 状态读取器由状态机提供：策略对象只做比较与告警，调用点不再写死
     // isOrderFlow(...) 这种硬编码守卫。
@@ -157,7 +162,7 @@ void OrderFlowController::stopAndReset()
 core::orderflow::DispatchResult OrderFlowController::applyEvent(core::orderflow::OrderEvent event)
 {
     if (event == core::orderflow::OrderEvent::Begin && !m_flow.isActive()) {
-        m_context.config = AppConfig::instance().snapshot();
+        m_context.config = configSnapshot();
         // 新一轮：轮次内暂存整体换一份，上一轮的排队/选座数据不会漏进来。
         m_round = std::make_unique<core::orderflow::OrderRoundState>();
     }
@@ -298,7 +303,7 @@ void OrderFlowController::mayFrozenCurrentTrain(const QString &dispMsg)
 {
     if (config()->grabSetting.autoFrozenTrain) {
         logMessage(dispMsg);
-        m_state.frozenTrain.addFrozenTrain(
+        m_state.mutableFrozenTrain().addFrozenTrain(
             core::trainLabel(orderDraft().trainCode, orderDraft().fromStationName,
                              orderDraft().toStationName),
             config()->grabSetting.frozenSeconds);

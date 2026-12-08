@@ -2399,3 +2399,33 @@ Flow 渲染边界（审查第 13 条）：
   空指针而非走进 `data()` 的 `qFatal`。`ConfigStore::value()` 写挂起路径与
   `isPersistableKey()` 都改走它，非 GUI 读安全回落到磁盘/默认值，进程不再因
   工作线程偶发读配置而 abort。
+
+### 第四十九批：代码评审中优先级与卫生修复（M1–M9 + 低优先级）
+
+- **低优先级**：修正升级进度 `%10` 格式串为 `%9`；`train_row_fields` 的越界告警去抖标记改
+  `std::atomic<bool>` 消除数据竞争；扫码加载动画的 `QMovie` 设 label 为父对象（析构级联释放）
+  且在移除扫码页签前主动停止。`iqueryservice.h` 的线程契约在 H1 批次已修正，无需重复改。
+- **M8 临时文件死参数**：`TempFileRegistry::add(file, timeoutMs)` 真正生效——保存到期时刻，
+  `add()`/`sweep()` 时惰性回收过期文件；PayClient 的支付页生命周期从 1s 调整为 30min
+  （1s 会误删仍在展示的 `file://` 支付页，这正是旧实现不敢让超时生效的原因）。
+- **M5 共享数据袋**：`QueryProtocolState` / `SessionData` 的公开字段改为访问器，
+  明确标注生产者/消费者与写入域；修正"冻结车次：查票侧写入、下单侧查询"的反向注释
+  （实际是下单侧写、查票侧读）。
+- **M6/M7 配置契约**：`configdata.h` 如实列出两条磁盘写入路径（整份提交 vs 单键即时写），
+  不再声称"只有 saveToStore 落盘"；脚本门禁降级为额外防线说明。
+- **M1 线程契约强制化**：`QueryTicket` / `PayClient` 的每个网络命令入口加
+  `requireNetworkThread()`（debug 断言 + release 告警拒绝），把 IQueryService/IPayService
+  的注释承诺变成代码事实；界面菜单直连支付服务改为显式 `NetworkExecutor::post()`，
+  不再靠 connect 的 context object 隐式转线程。
+- **M2 配置注入边界**：`ProtocolClient` 注入 `ConfigSnapshot` 提供者，组合根 NetworkStack
+  统一注入（AppConfig 全局单例只在组合根出现）；net 域一律经 `configSnapshot()` 读配置，
+  未注入时返回默认快照，脱离单例也能单测。
+- **M4 core 去 QTimer**：新增纯接口 `core::orderflow::FlowTimer`（无 Qt 依赖），
+  `FlowStrategy` 改为通过注入的工厂获取计时器，不再 include QTimer / 持有 QObject*；
+  net 层 `net::orderflow::QtFlowTimer` 用 QTimer 实现并挂在控制器线程。
+- **M3 MainWindow 拆分（部分）**：抽出 `app::QuerySessionController` 持有查询代次与
+  单飞占位状态，代次推进/终态身份判定可独立单测；自动刷新定时器与 UI 展示仍在窗口，
+  属后续继续拆分的边界。
+- **M9 UpgradeManager 拆分（部分）**：抽出 `app::UpgradeLauncher` 作为可注入的
+  detached 启动策略（失败返回 0、成功返回 pid、不保留进程实例），可独立测试 detached 语义；
+  下载/解压流程仍在 UpgradeManager，属后续继续拆分的边界。

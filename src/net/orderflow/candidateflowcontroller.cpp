@@ -9,11 +9,14 @@
 #include "net/contracts/iloginservice.h"
 #include "net/contracts/ipayservice.h"
 #include "net/contracts/iqueryservice.h"
+#include "net/orderflow/qt_flow_timer.h"
 #include "net/query/queryprotocolstate.h"
 #include "net/transport/httptransport.h"
 
 #include <QDateTime>
 #include <QDebug>
+
+#include <memory>
 
 #include <algorithm>
 #include "core/domain/seat_type_catalog.h"
@@ -26,7 +29,9 @@ CandidateFlowController::CandidateFlowController(HttpTransport &http, NetMetrics
                                                  IQueryService &query, IPayService &pay,
                                                  net::PresentationMessages messages)
     : FlowController(http, metrics, log, session, state, login, query, pay),
-      m_strategy(QStringLiteral("候补"), this),
+      m_strategy(QStringLiteral("候补"), [this]() -> std::unique_ptr<core::orderflow::FlowTimer> {
+          return std::make_unique<net::orderflow::QtFlowTimer>(this);
+      }),
       m_messages(std::move(messages))
 {
     // 状态读取器由状态机提供：策略对象只做比较与告警，调用点不再写死
@@ -229,7 +234,7 @@ core::orderflow::DispatchResult CandidateFlowController::applyEvent(
     if ((event == core::orderflow::CandidateEvent::Begin
          || event == core::orderflow::CandidateEvent::Resume)
         && !m_flow.isActive()) {
-        m_context.config = AppConfig::instance().snapshot();
+        m_context.config = configSnapshot();
         // 选择快照随这一轮冻结：流程期间界面再改选择也不影响本轮，
         // 下一轮重新开始时才会用上新的那一份。
         m_context.selection = m_pendingSelection;
