@@ -146,6 +146,21 @@ GUI 把 `[this](available, rejected){ QMetaObject::invokeMethod(this, ...) }` �
 - 门禁：新增 `check_query_generation.py`，静态禁止 `tryBeginTicketQuery` 出现在 `src/app/` 下的直接调用（必须经 executor）。
 - 复用现有 `check_analysis_thread.py`、`check_query_cookie.py` 确保不回归。
 
+> **执行备注（2026-12-09）**：核对当前代码后决定不做命令化重构，理由如下——
+> ① 代次已由前序 M3 收敛到 `QuerySessionController` 单一生产者，presenter 的
+> `analysis.generation + 1` 与 `beginRound()` 的 `++m_generation` 数值对齐，且
+> `tests/app/tst_flows.cpp` 的 `queryGenerationDropsStaleReply` / `querySessionControllerOwnsGeneration`
+> 已固定迟到回包丢弃语义；报告描述的「四份代次算术配合」是旧快照状态。
+> ② `tryBeginTicketQuery()` 在 `IQueryService` 契约上明确是「任意线程可调用的原子占位」，
+> MainWindow 的同步占位是防「请求被网络侧丢弃但代次已推进」活锁的必要设计（有代码注释与
+> `tst_net.cpp:417` 测试固定）。改成异步 claim 事实回传会引入「claim 回包与 analysis 回包
+> 乱序」的新竞态，净负面。
+> ③ T9 的 Claimed 残留只在进程关停、`markShutdown()` 拒收投递时可能发生，而 NetworkStack
+> 随即析构（原子量随对象消失），进程生命周期内不可触发。
+> 因此本批次以 `check_query_generation.py` 固化「占位先于代次推进 + 单生产者 + 迟到过滤」
+> 契约替代重构，避免引入新缺陷。若后续确实要命令化，需配套设计 claim/analysis 的
+> 顺序保证与 requestId 关联，作为独立架构变更评估。
+
 ---
 
 ## 4. 批次 3：线程契约提升

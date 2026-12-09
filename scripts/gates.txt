@@ -37,5 +37,6 @@ check_table_refresh.py
 check_query_cookie.py
 check_cdn_callback_lifetime.py
 check_login_probe.py
+check_query_generation.py
 selftest_redaction.py
 selftest_log_sinks.py
