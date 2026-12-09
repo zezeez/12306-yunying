@@ -3,7 +3,10 @@
 #include <QGridLayout>
 #include <QStyle>
 #include <QLabel>
+#include <QFontMetrics>
 #include <QPushButton>
+#include <QResizeEvent>
+#include <QSizePolicy>
 #include <QTimer>
 #include <QWidget>
 
@@ -21,6 +24,36 @@
 #include "net/contracts/iorderflowservice.h"
 #include "net/contracts/iqueryservice.h"
 #include "net/contracts/iorderflowservice.h"
+
+ElidedLabel::ElidedLabel(const QString &text, QWidget *parent)
+    : QLabel(text, parent)
+{
+    // 关键：不让 sizeHint 随文本变长，否则 QGridLayout 会把第 2 列撑开，
+    // 挤到第 3 列按钮的位置（文字盖住按钮，但按钮几何仍在、仍可点击）。
+    setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    setElidedText(text);
+}
+
+void ElidedLabel::setElidedText(const QString &text)
+{
+    m_fullText = text;
+    setToolTip(text);
+    applyElide();
+}
+
+void ElidedLabel::applyElide()
+{
+    // 用 contentsRect 扣掉 QSS padding，留 2px 余量避免文字贴到按钮列。
+    const int avail = qMax(0, contentsRect().width() - 2);
+    QLabel::setText(QFontMetrics(font()).elidedText(m_fullText, Qt::ElideRight, avail));
+}
+
+void ElidedLabel::resizeEvent(QResizeEvent *event)
+{
+    QLabel::resizeEvent(event);
+    // splitter 拖窄后按新列宽重新省略，长文本不再溢出。
+    applyElide();
+}
 
 SelectionPanel::SelectionPanel(net::NetworkExecutor *executor, IQueryService *query,
                                IOrderFlowService *orderFlow, const ConfigData *config,
@@ -82,11 +115,11 @@ SelectionPanel::SelectionPanel(net::NetworkExecutor *executor, IQueryService *qu
     gLayout->setVerticalSpacing(6);
     gLayout->setColumnStretch(1, 1);
 
-    m_passengerTips = new QLabel(QObject::tr("已选0/0"));
-    m_trainTips = new QLabel(QObject::tr("已选0/0"));
-    m_seatTypeTips = new QLabel(QObject::tr("已选0/0"));
-    m_seatTips = new QLabel(QObject::tr("已选0/0"));
-    for (QLabel *tips : {m_passengerTips, m_trainTips, m_seatTypeTips, m_seatTips}) {
+    m_passengerTips = new ElidedLabel(QObject::tr("已选0/0"));
+    m_trainTips = new ElidedLabel(QObject::tr("已选0/0"));
+    m_seatTypeTips = new ElidedLabel(QObject::tr("已选0/0"));
+    m_seatTips = new ElidedLabel(QObject::tr("已选0/0"));
+    for (ElidedLabel *tips : {m_passengerTips, m_trainTips, m_seatTypeTips, m_seatTips}) {
         tips->setObjectName(QStringLiteral("checklistValue"));
     }
 
@@ -99,7 +132,7 @@ SelectionPanel::SelectionPanel(net::NetworkExecutor *executor, IQueryService *qu
     };
 
     // 每一行都是「条件名 / 当前值 / 编辑」：先看现状，再点编辑改。
-    const auto addRow = [&](int row, const QString &name, QLabel *tips,
+    const auto addRow = [&](int row, const QString &name, ElidedLabel *tips,
                             QPushButton **button, const QString &title) {
         QLabel *nameLabel = new QLabel(name);
         nameLabel->setObjectName(QStringLiteral("checklistName"));
@@ -115,12 +148,12 @@ SelectionPanel::SelectionPanel(net::NetworkExecutor *executor, IQueryService *qu
     };
 
     // 候补/支付的开关归设置页，清单只显示状态；「编辑」入口仍在同一行。
-    const auto addStatusRow = [&](int row, const QString &name, QLabel **status,
+    const auto addStatusRow = [&](int row, const QString &name, ElidedLabel **status,
                                   QPushButton **button, const QString &title) {
         QLabel *nameLabel = new QLabel(name);
         nameLabel->setObjectName(QStringLiteral("checklistName"));
         gLayout->addWidget(nameLabel, row, 0);
-        QLabel *value = new QLabel(QObject::tr("未启用"));
+        ElidedLabel *value = new ElidedLabel(QObject::tr("未启用"));
         value->setObjectName(QStringLiteral("checklistValue"));
         gLayout->addWidget(value, row, 1);
         QPushButton *edit = new QPushButton(QObject::tr("编辑"));
@@ -345,22 +378,22 @@ void SelectionPanel::refreshOptionalSummaries()
             candidateText += QObject::tr(" · 强制候补");
         }
     }
-    m_candidateStatus->setText(candidateText);
+    m_candidateStatus->setElidedText(candidateText);
     m_candidateStatus->setToolTip(QObject::tr("开关在设置页；“编辑”可调整候补参数"));
     m_candidateStatus->setAccessibleName(QObject::tr("候补购票状态，%1").arg(candidateText));
 
     const bool pay = m_configService->value(core::kPaySettingActivePay, false).toBool();
     const QString payText = pay ? QObject::tr("启用 · 打开支付页") : QObject::tr("未启用");
-    m_payStatus->setText(payText);
+    m_payStatus->setElidedText(payText);
     m_payStatus->setToolTip(QObject::tr("开关在设置页；“编辑”可选择支付方式"));
     m_payStatus->setAccessibleName(QObject::tr("主动支付状态，%1").arg(payText));
 }
 
 void SelectionPanel::refreshSeatTips()
 {
-    m_seatTips->setText(QObject::tr("已选%1/%2")
-                        .arg(m_seatDialog->selectedSeatCount())
-                        .arg(m_selectionModel->passengers().size()));
+    m_seatTips->setElidedText(QObject::tr("已选%1/%2")
+                                  .arg(m_seatDialog->selectedSeatCount())
+                                  .arg(m_selectionModel->passengers().size()));
 }
 
 void SelectionPanel::refreshSummaries()
@@ -375,27 +408,27 @@ void SelectionPanel::refreshSummaries()
     };
 
     const QStringList passengers = m_selectionModel->passengers();
-    m_passengerTips->setText(passengers.isEmpty()
-                                 ? QObject::tr("未选择")
-                                 : QObject::tr("已选 %1 人：%2")
-                                       .arg(passengers.size())
-                                       .arg(brief(passengers)));
+    m_passengerTips->setElidedText(passengers.isEmpty()
+                                       ? QObject::tr("未选择")
+                                       : QObject::tr("已选 %1 人：%2")
+                                             .arg(passengers.size())
+                                             .arg(brief(passengers)));
 
     QStringList trains;
     for (const core::TrainIdentifyKey &key : m_selectionModel->trainSet()) {
         trains.append(core::trainKeyText(key).remove(QLatin1Char('(')));
     }
     trains.sort();
-    m_trainTips->setText(trains.isEmpty()
-                             ? QObject::tr("未选择")
-                             : QObject::tr("已选 %1 趟：%2").arg(trains.size()).arg(brief(trains)));
+    m_trainTips->setElidedText(trains.isEmpty()
+                                   ? QObject::tr("未选择")
+                                   : QObject::tr("已选 %1 趟：%2").arg(trains.size()).arg(brief(trains)));
 
     const QList<QString> seatTypes = m_selectionModel->seatTypes();
-    m_seatTypeTips->setText(seatTypes.isEmpty()
-                                ? QObject::tr("未选择")
-                                : QObject::tr("已选 %1 类：%2")
-                                      .arg(seatTypes.size())
-                                      .arg(brief(seatTypes)));
+    m_seatTypeTips->setElidedText(seatTypes.isEmpty()
+                                      ? QObject::tr("未选择")
+                                      : QObject::tr("已选 %1 类：%2")
+                                            .arg(seatTypes.size())
+                                            .arg(brief(seatTypes)));
     refreshSeatTips();
 }
 

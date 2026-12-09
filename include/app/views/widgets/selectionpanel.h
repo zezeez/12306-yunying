@@ -6,6 +6,7 @@
 #include <QList>
 #include <QSet>
 #include <QStringList>
+#include <QLabel>
 
 #include "app/state/selection_io.h"
 #include "core/domain/train_description.h"
@@ -16,8 +17,26 @@ class IQueryService;
 class IOrderFlowService;
 class ConfigData;
 namespace core { class ConfigService; }
-class QLabel;
 class QWidget;
+class QResizeEvent;
+
+// 清单值标签：文本过长时按当前列宽省略显示，全文保留在 tooltip。
+// 普通 QLabel 既不裁剪也不省略，选中多项后文字会溢出到第 3 列，
+// 把「编辑」按钮盖住——按钮几何没变所以仍可点击，只是看不见。
+class ElidedLabel : public QLabel
+{
+public:
+    explicit ElidedLabel(const QString &text = QString(), QWidget *parent = nullptr);
+    // 保存全文并按当前宽度重新省略；全文同时设为 tooltip 供悬停查看。
+    void setElidedText(const QString &text);
+
+protected:
+    void resizeEvent(QResizeEvent *event) override;
+
+private:
+    void applyElide();
+    QString m_fullText;
+};
 
 class SelectionModel;
 class PassengerDialog;
@@ -95,12 +114,12 @@ private:
     TrainNoDialog *m_trainNoDialog = nullptr;
     SeatTypeDialog *m_seatTypeDialog = nullptr;
     SeatDialog *m_seatDialog = nullptr;
-    QLabel *m_passengerTips = nullptr;
-    QLabel *m_trainTips = nullptr;
-    QLabel *m_seatTypeTips = nullptr;
-    QLabel *m_seatTips = nullptr;
-    QLabel *m_candidateStatus = nullptr;
-    QLabel *m_payStatus = nullptr;
+    ElidedLabel *m_passengerTips = nullptr;
+    ElidedLabel *m_trainTips = nullptr;
+    ElidedLabel *m_seatTypeTips = nullptr;
+    ElidedLabel *m_seatTips = nullptr;
+    ElidedLabel *m_candidateStatus = nullptr;
+    ElidedLabel *m_payStatus = nullptr;
     bool m_passengerPushPending = false;
 };
 
