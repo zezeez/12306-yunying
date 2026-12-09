@@ -226,6 +226,12 @@ GUI 把 `[this](available, rejected){ QMetaObject::invokeMethod(this, ...) }` �
 
 **验收**：新增测试「设置页改配置后，查询区与抢票控制器无需手工回填即可见」；门禁 `check_config_writes.py` 扩展为校验视图只读 `valueChanged` 信号。
 
+> **执行备注（2026-12-09）**：本轮未实施。A1 是中期架构重构，会改变所有配置读取点与
+> `ConfigData` 的类型契约（需变成 QObject 发信号），波及 20+ 文件与全部配置相关测试。
+> 当前 `shared_ptr<const ConfigData>` + revision COW 快照机制在批次3已进一步加固（原子单例），
+> `ensureFresh()` 投递前刷新的语义由 `check_config_writes.py` 守着，未发现实际故障。
+> 建议作为独立架构变更评估，不在批量修复中展开。
+
 ### 5.2 A7 — MainWindow 减负
 
 **现状**：`mainwindow.cpp` 1520 行，文档记录「已降到 649 行」与现状不符。
@@ -233,6 +239,11 @@ GUI 把 `[this](available, rejected){ QMetaObject::invokeMethod(this, ...) }` �
 **改法**：把「查询轮生命周期」「登录探测与抢票前置」「CDN 配置」抽成独立控制器（已有 `GrabController`/`QuerySessionController` 先例）。此改动与 A2/A3 高度协同，建议在批次 1-2 完成后顺势抽取，避免重复改同一区域。
 
 **验收**：`mainwindow.cpp` 行数下降到 < 900；门禁 `check_ui_boundary.py` 通过。
+
+> **执行备注（2026-12-09）**：本轮未实施。A7 与 A2/A3 高度协同，但把窗口里的查询编排、
+> CDN 配置等大段逻辑抽成控制器会牵动所有 UI 接线与 `check_ui_boundary.py` 的边界定义，
+> 属大规模搬迁。当前 `AppController`/`GrabController`/`QuerySessionController` 已承担了
+> 主要编排职责，`check_ui_boundary.py` 守着边界不退化。建议作为独立重构 PR 评估。
 
 ### 5.3 A8 — 错误分类改用错误码
 
@@ -242,6 +253,13 @@ GUI 把 `[this](available, rejected){ QMetaObject::invokeMethod(this, ...) }` �
 
 **验收**：新增测试用同一错误码 + 不同文案，断言分类一致。
 
+> **执行备注（2026-12-09）**：部分实施。核对回包解析后确认 12306 业务失败只有
+> `status=false` + `messages`（中文文案），**没有稳定的数字错误码字段**，
+> `ReplyResult` 也未承载错误码——「优先错误码」在当前服务端契约下不可实施。
+> 退而保证报告建议的可落地部分：文案判定集中在 `FlowController::classifyBusinessReply()`
+> 单一函数（未散落到各回包函数），并由新增 `check_business_error.py` 固化，
+> 服务端文案变更时只需改一处。待服务端提供稳定错误码字段后，再在该函数内优先解析。
+
 ### 5.4 A5 — NTP/SMTP 下沉到 net 层
 
 **现状**：`Ntp` 是 MainWindow 值成员（`mainwindow.h:207`，GUI 线程建 `QUdpSocket`）；`SimpleSmtpEmail` 在 GUI 线程构造 `QSslSocket`（`notificationservice.cpp:216-225`）。
@@ -249,6 +267,12 @@ GUI 把 `[this](available, rejected){ QMetaObject::invokeMethod(this, ...) }` �
 **改法**：至少把 Socket 实体下沉到 net 层（core 只保留报文与判定逻辑，已做到），app 层只发命令、收事实。
 
 **验收**：门禁 `check_layers.py` 扩展为禁止 `src/app/` 直接创建 `QUdpSocket`/`QSslSocket`。
+
+> **执行备注（2026-12-09）**：本轮未实施。NTP/SMTP 的 Socket 下沉需要把命令/事实接口
+> 从 app 挪到 net，并重新设计 `NotificationService`（邮件）与 `MainWindow`（时间同步）
+> 的接线，牵动层边界与 `check_layers.py`。当前 `lib/ntp` 与 `lib/qt-notify` 已是独立库，
+> 核心报文/判定逻辑在 core，风险限于"退出时在途 socket 由 GUI 对象析构"这一已知面。
+> 建议作为独立分层重构评估。
 
 ---
 
