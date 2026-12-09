@@ -236,12 +236,21 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     m_presenter->setTrainNoMapReader([this]() { return m_selection->trainNoMap(); });
     connect(m_presenter, &app::QueryPresenter::clearRowsRequested, this, [this]() {
         m_table->clearRows();
+        // 清行（零结果等）时收起上一轮的筛选提示，避免旧提示残留。
+        if (m_filterAppliedLabel != nullptr) {
+            m_filterAppliedLabel->hide();
+        }
     });
     connect(m_presenter, &app::QueryPresenter::rowsReady, this,
             [this](const core::TicketQueryResult &queryResult) {
                 // 让出一次事件循环：先更新查询计数，再渲染整张表。
-                QTimer::singleShot(0, m_table,
-                                   [this, queryResult]() { m_table->present(queryResult); });
+                // present() 返回本轮是否触发了筛选过滤，据此显示/隐藏常驻提示。
+                QTimer::singleShot(0, m_table, [this, queryResult]() {
+                    const bool filtered = m_table->present(queryResult);
+                    if (m_filterAppliedLabel != nullptr) {
+                        m_filterAppliedLabel->setVisible(filtered);
+                    }
+                });
                 ++m_queryCount;
                 if (m_resultSummary != nullptr) {
                     m_resultSummary->setText(
@@ -809,6 +818,15 @@ void MainWindow::createCentralWidget()
     connect(m_grabBannerTimer, &QTimer::timeout, this, &MainWindow::updateGrabBanner);
 
     resultLayout->addWidget(m_table->viewHost(), 1);
+
+    // 结果被筛选条件过滤掉车次时常驻提示，提醒"看到的不是全部车次"。
+    // 放在表格之后（resultLayout 末尾），由 present() 的返回值驱动显隐。
+    m_filterAppliedLabel = new QLabel(tr("筛选条件已应用"));
+    m_filterAppliedLabel->setObjectName(QStringLiteral("filterAppliedLabel"));
+    m_filterAppliedLabel->setAlignment(Qt::AlignCenter);
+    m_filterAppliedLabel->hide();
+    resultLayout->addWidget(m_filterAppliedLabel);
+
     m_splitter->addWidget(resultPanel);
 
     m_listPanel = new QWidget;
@@ -1123,6 +1141,10 @@ bool MainWindow::hasStationNameCompleter()
 void MainWindow::queryTicket()
 {
     const UserConfig &uc = (*m_config).getUserConfig();
+    // 新一轮查询（或校验失败）先收起上一轮的筛选提示，等本轮结果回来再决定。
+    if (m_filterAppliedLabel != nullptr) {
+        m_filterAppliedLabel->hide();
+    }
 
     if (uc.staFromCode.isEmpty()) {
         m_query->showValidationError(tr("请先填写出发站"));

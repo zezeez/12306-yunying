@@ -59,6 +59,16 @@ QLabel#resultSummary {
   color: #5B6B7C;
 }
 
+/* 结果被筛选条件过滤时的常驻提示：低调 amber，区别于错误红与抢票蓝。 */
+QLabel#filterAppliedLabel {
+  color: #92400E;
+  background: #FFFBEB;
+  border: 1px solid #FDE68A;
+  border-radius: 4px;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+
 QLabel#checklistValue {
   color: #123B6D;
   font-weight: 600;

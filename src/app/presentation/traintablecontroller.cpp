@@ -196,10 +196,10 @@ bool TrainTableController::canAddNewTrain(const QString &trainTime) const
     return false;
 }
 
-void TrainTableController::present(const core::TicketQueryResult &queryResult)
+bool TrainTableController::present(const core::TicketQueryResult &queryResult)
 {
     if (m_config == nullptr) {
-        return;
+        return false;
     }
     const UserConfig &uc = (*m_config).getUserConfig();
 
@@ -239,10 +239,12 @@ void TrainTableController::present(const core::TicketQueryResult &queryResult)
         m_selection->finishAddingTrains();
     }
 
+    // 本轮是否有车次被过滤：shownCount（过滤后）与 totalCount（回包总数）不等即为是。
+    const bool filtered = result.shownCount != result.totalCount;
     if (!request.wantExtras) {
-        return;
+        return filtered;
     }
-    if (result.shownCount == result.totalCount) {
+    if (!filtered) {
         postLog(_("%1->%2(%3) 共查询到 %4 趟车次, 可预订 %5 趟车次")
                             .arg(uc.staFromName, uc.staToName, uc.tourDate)
                             .arg(result.totalCount)
@@ -254,6 +256,7 @@ void TrainTableController::present(const core::TicketQueryResult &queryResult)
                             .arg(result.totalCount - result.shownCount)
                             .arg(result.bookableCount));
     }
+    return filtered;
 }
 
 void TrainTableController::setShowTypesProvider(std::function<QVector<bool>()> provider)

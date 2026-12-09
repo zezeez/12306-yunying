@@ -57,7 +57,9 @@ public:
     void setFlowActive(bool active);
     // 渲染一批查询结果：过滤、写表格、同步“已选车次”、汇总日志。
     // 抢票中或已有流程在跑时只写表格行，跳过耗时的统计。
-    void present(const core::TicketQueryResult &queryResult);
+    // 返回值：本轮是否有车次被筛选条件过滤掉（shownCount != totalCount），
+    // 供主窗口控制“筛选条件已应用”提示；无配置时返回 false。
+    bool present(const core::TicketQueryResult &queryResult);
     // 按“余票/票价”模式重写全部席别单元格。
     void applyShowType(bool showPrice);
     // 默认精简列：隐藏低频席别列，保留关键决策列；“显示全部席别列”可切回完整 18 列。

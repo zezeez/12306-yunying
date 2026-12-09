@@ -170,6 +170,9 @@ private:
     QToolButton *m_listToggle = nullptr;
     // 结果区头部：更新时刻与本轮查询序号，回答“数据是不是活的”。
     QLabel *m_resultSummary = nullptr;
+    // 结果区底部提示：本轮结果被筛选条件过滤掉车次时常驻显示，提醒用户
+    // “看到的不是全部车次”。由 present() 的返回值（shownCount != totalCount）驱动显隐。
+    QLabel *m_filterAppliedLabel = nullptr;
     // 主区域常驻抢票状态条：抢票中/等待起售 + 次数 + 下次 + 已运行时长。
     QLabel *m_grabBanner = nullptr;
     QTimer *m_grabBannerTimer = nullptr;
