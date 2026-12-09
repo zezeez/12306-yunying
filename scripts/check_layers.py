@@ -31,7 +31,7 @@ QT_CORE_HEADERS = frozenset({
     "QAtomicInt", "QAtomicInteger", "QByteArray", "QChar", "QCoreApplication", "QDate", "QDateTime",
     "QCryptographicHash", "QDebug", "QDir", "QElapsedTimer", "QFile", "QFileInfo", "QHash",
     "QIODevice", "QJsonArray", "QJsonDocument", "QJsonObject", "QJsonValue",
-    "QList", "QMap", "QMetaType", "QMutex", "QMutexLocker", "QMultiHash",
+    "QList", "QMap", "QMetaObject", "QMetaType", "QMutex", "QMutexLocker", "QMultiHash",
     "QObject", "QPair", "QPointer", "QRandomGenerator", "QReadLocker",
     "QReadWriteLock", "QRegularExpression", "QScopedPointer", "QSet",
     "QSettings", "QSharedPointer", "QStandardPaths", "QString", "QStringList",

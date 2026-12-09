@@ -152,6 +152,8 @@ void UpgradeManager::prepareUpgrade()
     }
 
     if (!updatePd) {
+        // T8：QPointer 托管，delete 后自动置空；UpgradeManager 非 QWidget，
+        // 无法做父子树托管，仍由 upgradeFinished() 单一出口释放。
         updatePd = new QProgressDialog(tr("正在更新..."), tr("取消"), 0, 100);
         updatePd->setAutoClose(false);
         connect(updatePd, &QProgressDialog::canceled, this, &UpgradeManager::cancelUpgrade);
@@ -629,8 +631,9 @@ void UpgradeManager::completeInstall(const QString &package, const QString &targ
 void UpgradeManager::upgradeFinished()
 {
     if (updatePd) {
-        delete updatePd;
-        updatePd = nullptr;
+        // QPointer 在 delete 后自动置空；显式清零保留原语义（父对象析构也会回收）。
+        delete updatePd.data();
+        updatePd.clear();
     }
 }
 

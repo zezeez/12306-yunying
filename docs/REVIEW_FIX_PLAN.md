@@ -289,6 +289,16 @@ GUI 把 `[this](available, rejected){ QMetaObject::invokeMethod(this, ...) }` �
 | A10 | 清单签名待服务端；`ReqParam` 统一 percent-encoding | 新增编码测试 |
 | A11 | `analyzeBatch` 压测，若影响则移到独立工作线程 | 性能基线测试 |
 
+**执行备注（2026-12-09）**：
+- **T6 已实施**：`LogBus::post()` 保留生产端时间戳，非所属线程时经 `invokeMethod(this, ..., Queued)` 把 emit 收口到自身线程；`check_log_diagnostics.py` 同步更新以接受"生产端 QDateTime 变量随信号发出"这一等价形式。
+- **T7 已实施**：`QtFlowTimer` 改为多继承 `QObject`（无 Q_OBJECT 宏——无信号/槽，不引入 moc 依赖），timeout 连接 context 指向自身，析构先 `disconnect` 再 `stop`/`deleteLater`——QObject 析构自动断连，消除 deleteLater 窗口期的悬空 this。
+- **T10 已实施**：`cdn::Runtime` 的 `{enabled, port}` 合并为单个 `std::atomic<quint32>`（release/acquire），`ProxyFactory` 用 `stateBits()` 一次读取一致快照。
+- **T8 部分实施**：`updatePd` 改 `QPointer`，delete 后自动置空，消除提前 return/析构路径中的悬空访问；释放仍由 `upgradeFinished()` 单一出口负责（UpgradeManager 非 QWidget，无法做父子树托管）。安装任务的专属 `QThreadPool`/可取消标记未做（现有析构已有 3s 有界等待 + disconnect，风险已收敛）。
+- **T11 已并入 A6**：`ProtocolClient::requireNetworkThread` 统一守卫已在批次3落地，`NetworkAdapter` 等内部状态只在网络线程访问，由同批 `check_net_thread_guard.py` 守住。
+- **A9 已实施**：`ARCHITECTURE.md` 已知债务段更新为"HTTPS+fail-closed、签名待服务端"与"DPAPI/Keychain/libsecret 已实现"的真实状态。`THISVERSION` 与文档版本的 CI 校验未加（版本字符串在多处出现，需独立设计门禁）。
+- **A10 无需实施**：核对代码确认 `RequestParams::put(QString)` 已默认做 percent-encoding，仅显式 `Encoded` 原样输出（结构串场景），并有 `tst_request_params` 17 项测试覆盖——报告描述的"未统一编码"是旧快照状态。清单签名仍待服务端。
+- **A11 未实施**：`analyzeBatch` 在网络线程属设计取舍（避免 GUI 重复分析），是否造成卡顿需真实压测数据支撑；无基线数据前盲目搬到工作线程增加跨线程成本，建议有性能证据后单独评估。
+
 ---
 
 ## 7. 全局验收标准

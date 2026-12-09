@@ -5,11 +5,14 @@
 namespace net::orderflow {
 
 QtFlowTimer::QtFlowTimer(QObject *parent)
-    : m_timer(new QTimer(parent))
+    : QObject(parent)
+    , m_timer(new QTimer(this))
 {
     m_timer->setSingleShot(true);
-    // context 用 m_timer 自身：QTimer 析构时捕获 this 的 lambda 自动断开。
-    QObject::connect(m_timer, &QTimer::timeout, m_timer,
+    // T7：context 用本对象（QObject）而非 m_timer。QtFlowTimer 析构时 Qt 自动
+    // 断开此连接，即便 m_timer 在 deleteLater 窗口期仍激活，捕获 this 的 lambda
+    // 也不会在悬空对象上执行。
+    QObject::connect(m_timer, &QTimer::timeout, this,
                      [this]() { onTimeout(); });
 }
 
@@ -17,6 +20,9 @@ QtFlowTimer::~QtFlowTimer()
 {
     // timeout 信号处理中 core 会重置 FlowTimer（进而析构本对象）：
     // 直接 delete QTimer 会踩在信号栈上，用 deleteLater 让事件循环安全回收。
+    // context 为本对象，QObject 析构已断开 timeout→onTimeout 连接；再显式
+    // stop，避免 m_timer 在回收前的窗口期内空转触发（此时已无连接，纯保险）。
+    QObject::disconnect(m_timer, nullptr, this, nullptr);
     m_timer->stop();
     m_timer->deleteLater();
     m_timer = nullptr;

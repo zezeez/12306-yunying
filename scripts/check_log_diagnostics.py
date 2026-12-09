@@ -225,7 +225,13 @@ def check_texts(texts: dict[str, str]) -> list[str]:
         if "QDateTime::currentDateTime()" not in post:
             problems.append("LogBus::post(): 时间戳必须在生产端取（QDateTime::currentDateTime()）")
         emit = re.search(r"messageLogged\s*\(([^)]*)\)", post)
-        if emit is None or "QDateTime" not in emit.group(1):
+        # T6：emit 可能被排到 LogBus 自己的线程（内部收口），生产端时间戳以局部
+        # QDateTime 变量随信号发出。接受 `QDateTime xxx = ...currentDateTime()` +
+        # emit messageLogged(xxx, ...) 这一等价形式，仍强制时间戳生产端取、随信号传。
+        ts_var = re.search(r"QDateTime\s+(\w+)\s*=\s*QDateTime::currentDateTime\(\)", post)
+        if emit is None:
+            problems.append("LogBus::post(): 未发出 messageLogged 信号")
+        elif "QDateTime" not in emit.group(1) and not (ts_var and ts_var.group(1) in emit.group(1)):
             problems.append("LogBus::post(): 未把生产端时间戳作为 QDateTime 参数随 messageLogged 发出")
 
     dock_cpp = texts.get("dock_cpp", "")

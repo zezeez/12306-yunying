@@ -540,17 +540,19 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
 
 ## 7. 已知债务
 
-- 更新链的信任根仍未闭合：`include/version.h` 的清单地址是明文 HTTP + 硬编码主机，
-  在途攻击者可以同时替换下载地址与摘要。客户端能守的部分已经补齐：下载主机白名单、
-  强制 https（更新服务主机除外）、摘要必须存在且匹配、"无摘要也放行"的分支已删除、
-  版本回滚保护。剩下的是"清单本身不可信"这一层，需要服务端提供 HTTPS 与清单签名
-  （客户端已具备强制摘要与主机白名单，签名校验待服务端配合后接入）。
-- 登录密码用 SM4/ECB 与 `SM4_KEY_SECRET`（`core/protocol/sm4key.h`）加密后存本地。该密钥是
-  12306 登录协议内置的公开
-  密钥（前端 js 里同样明文），因此本地存储只是混淆，等价于明文；改成安全存储需要迁移
-  已有配置，暂缓。这里的 SM4 只用于**本地登录端点**和本地存储；浏览器实际加载的
-  `login_kf_js.js` 在统一认证分支把密码原文 POST 到 `/passport/web/login`（HTTPS），
-  C++ 已按同一契约分流，`scripts/check_login_flow.py` 防止包装再漏进 UAM 链路。
+- 更新链：`include/version.h` 的清单地址已改为 **HTTPS + 固定域名**，不再有明文 HTTP
+  端点或"允许明文"例外；下载主机白名单、强制摘要匹配、"无摘要也放行"分支已删除、
+  版本回滚保护都已就位（fail-closed）。`UPDATE_CHECK_ENABLED` 目前为 0，因为更新服务
+  尚未部署，客户端不发无谓请求。剩下的唯一缺口是**清单签名**：需要服务端对清单签名后
+  客户端才能校验收信任根；客户端侧校验点已预留，待服务端配合接入。
+- 登录密码的本地存储已交给**操作系统安全存储**（见 `app::SecretStore` / `app::SecretBackend`）：
+  Windows DPAPI、macOS Keychain、Linux libsecret，落盘串带 `dpapi:v2:` / `keychain:v1:` /
+  `libsecret:v1:` 前缀；找不到任何后端时 protect() 失败，绝不退回明文或内置密钥。
+  旧格式（`dpapi:v1:`、无前缀纯 SM4）仍能读出并在下次保存时自动升级。这里的 SM4
+  （`SM4_KEY_SECRET`，12306 协议内置公开密钥）只用于**本地登录端点**与旧格式迁移；
+  浏览器实际加载的 `login_kf_js.js` 在统一认证分支把密码原文 POST 到
+  `/passport/web/login`（HTTPS），C++ 已按同一契约分流，`scripts/check_login_flow.py`
+  防止包装再漏进 UAM 链路。
 - `ConfigData` 仍是启动/保存时从 `ConfigStore` 拷贝出来的内存快照，界面各处直接改它的字段，
   只有保存时才写回；也就是说「内存里的配置」与「落盘的配置」仍可能短暂不一致。跨线程那一半
   已经收口（网络线程只读 `AppConfig::snapshot()` 发布的不可变快照，见第 4 节），剩下的

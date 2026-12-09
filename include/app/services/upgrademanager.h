@@ -1,6 +1,7 @@
 #ifndef UPGRADEMANAGER_H
 #define UPGRADEMANAGER_H
 #include <QFutureWatcher>
+#include <QPointer>
 #include <QProcess>
 #include <QProgressDialog>
 #include <QStringList>
@@ -86,7 +87,9 @@ private:
     core::LogBus *m_log = nullptr;
     // 流程状态：不再用 updatePd 是否为空代替"是否在进行"。
     app::UpgradeStateMachine m_state;
-    QProgressDialog *updatePd = nullptr;
+    // T8：QPointer 托管。delete 后自动置空，避免提前 return 或析构路径中的悬空访问；
+    // 释放仍由 upgradeFinished() 单一出口负责（UpgradeManager 非 QWidget，无法父子树托管）。
+    QPointer<QProgressDialog> updatePd;
     QProcess *m_extractProcess = nullptr;
     // SHA-256 校验与安装落地在线程池执行；GUI 只消费完成事实。
     QFutureWatcher<bool> *m_digestWatcher = nullptr;

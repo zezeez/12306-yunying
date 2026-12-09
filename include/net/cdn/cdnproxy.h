@@ -46,10 +46,16 @@ public:
     bool enabled() const;
     quint16 port() const;
     void setState(bool enabled, quint16 port);
+    // T10：一次原子读取 {enabled, port}，供 ProxyFactory 用一致快照判定。
+    // 返回编码值，低 16 位是端口，bit16 是 enabled。
+    quint32 stateBits() const;
+    static bool enabledOf(quint32 bits) { return (bits & 0x10000u) != 0; }
+    static quint16 portOf(quint32 bits) { return static_cast<quint16>(bits & 0xffffu); }
 
 private:
-    std::atomic<bool> m_enabled{false};
-    std::atomic<quint16> m_port{kDefaultProxyPort};
+    // T10：用单个原子表达一个状态。两个 relaxed 原子在弱内存序架构上可能
+    // 读到 enabled=true 而 port 仍是旧值；单原子 release/acquire 消除该窗口。
+    std::atomic<quint32> m_state{kDefaultProxyPort};
 };
 
 // 只拦截目标域名；其他请求（含本地代理地址本身）保持 NoProxy。

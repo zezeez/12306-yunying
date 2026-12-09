@@ -74,20 +74,25 @@ Runtime::Runtime(QObject *parent)
 {
 }
 
+quint32 Runtime::stateBits() const
+{
+    return m_state.load(std::memory_order_acquire);
+}
+
 bool Runtime::enabled() const
 {
-    return m_enabled.load(std::memory_order_relaxed);
+    return enabledOf(stateBits());
 }
 
 quint16 Runtime::port() const
 {
-    return m_port.load(std::memory_order_relaxed);
+    return portOf(stateBits());
 }
 
 void Runtime::setState(bool enabled, quint16 port)
 {
-    m_port.store(port, std::memory_order_relaxed);
-    m_enabled.store(enabled, std::memory_order_relaxed);
+    const quint32 bits = (enabled ? 0x10000u : 0u) | (port & 0xffffu);
+    m_state.store(bits, std::memory_order_release);
 }
 
 ProxyFactory::ProxyFactory(const Runtime *runtime)
@@ -97,12 +102,14 @@ ProxyFactory::ProxyFactory(const Runtime *runtime)
 
 QList<QNetworkProxy> ProxyFactory::queryProxy(const QNetworkProxyQuery &query)
 {
-    if (m_runtime == nullptr || !m_runtime->enabled()
+    // T10：一次原子读取整份状态，enabled 与 port 必来自同一版本。
+    const quint32 bits = m_runtime ? m_runtime->stateBits() : 0u;
+    if (m_runtime == nullptr || !Runtime::enabledOf(bits)
         || query.peerHostName().compare(QLatin1String(kTargetHost), Qt::CaseInsensitive) != 0) {
         return { QNetworkProxy(QNetworkProxy::NoProxy) };
     }
     return { QNetworkProxy(QNetworkProxy::HttpProxy,
-                           QLatin1String("127.0.0.1"), m_runtime->port()) };
+                           QLatin1String("127.0.0.1"), Runtime::portOf(bits)) };
 }
 
 Controller::Controller(Runtime &runtime, core::LogBus *log, QString program, QObject *parent)
