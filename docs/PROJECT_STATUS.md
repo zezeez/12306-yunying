@@ -6,17 +6,18 @@
 > 这份清单存在的理由：评审 finding 14 指出文档里的数字没有生成机制，
 > 正在退化成不可信的「历史快照」。
 
-生成时的提交：`0c0d0df`
+生成时的提交：`af3bc78`
 
 ## 测试
 
-- 测试套件数：**25**
+- 测试套件数：**26**
   - `app`
   - `app/completer`
   - `app/notify`
   - `app/rollback`
   - `app/secret`
   - `app/smtp`
+  - `app/widgets`
   - `core/analysis`
   - `core/clock`
   - `core/config`

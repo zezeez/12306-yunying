@@ -54,8 +54,8 @@ public:
     void clearRightList();
     void clearList();
     // 按 (展示文本, 键) 序列就地刷新两侧：复用现有 item，只改文本和键，
-    // 多退少补。用于模型快照重绘——保留 currentItem 与选中行，级联移动
-    // 才不会丢焦点；结束时只广播一次 listCountChanged。
+    // 多退少补。用于模型快照重绘——保留 currentItem 与选中行，连续移动
+    // 才不会丢焦点。这是纯输出，不发任何列表信号，摘要由调用方刷新。
     void setContent(const QList<QPair<QString, core::TrainIdentifyKey>> &left,
                     const QList<QPair<QString, core::TrainIdentifyKey>> &right);
     const QListWidgetItem *currentLeftItem() const;
@@ -88,6 +88,9 @@ public:
 
 Q_SIGNALS:
     void listCountChanged(int leftCount, int rightCount);
+    // 只改右列顺序（上移/下移）时广播：条目数量没变，listCountChanged 不该发，
+    // 但顺序本身也是选择的一部分（"按选中车次的顺序提交"），必须写回模型。
+    void listOrderChanged();
 
 private:
     void updateMoveEnable();

@@ -68,6 +68,17 @@ FORBIDDEN = {
     "tests": ("app/views/", "app/shell/", "mainwindow.h"),
 }
 
+# 控件级测试必须真正构造视图，才能验证信号接线、焦点与顺序写回；只有这个
+# 目录豁免 "tests 不得 include app/views"，其余 suites 维持原约束。
+WIDGET_TEST_DIRS = ("tests/app/widgets/",)
+
+
+def forbidden_for(layer: str, rel: str) -> tuple[str, ...]:
+    rules = FORBIDDEN.get(layer, ())
+    if layer == "tests" and rel.startswith(WIDGET_TEST_DIRS):
+        return tuple(item for item in rules if item != "app/views/")
+    return rules
+
 # Identifiers that must not leak into the pure core.
 CORE_FORBIDDEN_IDENTS = ("NetHelper", "MainWindow", "AppConfig", "QWidget",
                          "QMessageBox")
@@ -377,7 +388,8 @@ def resolve_index(root: str) -> dict[str, str]:
     return index
 
 
-def header_layer_violation(layer: str, header: str, resolved: str | None) -> str | None:
+def header_layer_violation(layer: str, header: str, resolved: str | None,
+                           rel: str) -> str | None:
     """Same rules as the direct-include scan, reused for transitive edges."""
     if header in GRANDFATHERED:
         return None
@@ -385,7 +397,7 @@ def header_layer_violation(layer: str, header: str, resolved: str | None) -> str
         return None  # direct use of mainwindow.h is checked separately
     if layer in ("ui", "app") and header.startswith("net/") and header not in UI_NET_ALLOWED:
         return f"reaches '{header}': ui may only use net interfaces"
-    if header.startswith(FORBIDDEN.get(layer, ())):
+    if header.startswith(forbidden_for(layer, rel)):
         return f"reaches '{header}' across the layer boundary"
     if layer == "core" and is_qt(header) and header not in QT_CORE_HEADERS:
         return f"reaches '{header}', which is not a QtCore header"
@@ -413,7 +425,7 @@ def transitive_violations(root: str, includes: dict[str, list[str]]) -> list[tup
             seen.add(resolved)
             # Only judge headers in a layer above the includer; Qt/std/core headers
             # reached from app are fine, so the rule set handles it.
-            problem = header_layer_violation(layer, header, resolved)
+            problem = header_layer_violation(layer, header, resolved, rel)
             if problem:
                 findings.append((rel, " -> ".join(chain) + f" ({problem})"))
                 continue
@@ -582,7 +594,7 @@ def main() -> int:
                     violations.append(
                         (rel, f"include '{header}': ui may only use net interfaces"))
                     continue
-                if header.startswith(FORBIDDEN.get(layer, ())):
+                if header.startswith(forbidden_for(layer, rel)):
                     violations.append((rel, f"include '{header}' crosses layer boundary"))
                     continue
                 if layer == "core" and is_qt(header) and header not in QT_CORE_HEADERS:

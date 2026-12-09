@@ -377,6 +377,8 @@ void DoubleListWidget::moveRightItemUp()
             rightListWidget->takeItem(row);
             rightListWidget->insertItem(row - 1, item);
             rightListWidget->setCurrentItem(item);
+            // 计数没变、只有顺序变了：发专门的信号，别让摘要按"数量变化"刷新。
+            emit listOrderChanged();
         }
     }
 }
@@ -390,6 +392,7 @@ void DoubleListWidget::moveRightItemDown()
             rightListWidget->takeItem(row);
             rightListWidget->insertItem(row + 1, item);
             rightListWidget->setCurrentItem(item);
+            emit listOrderChanged();
         }
     }
 }
@@ -479,7 +482,9 @@ void DoubleListWidget::setContent(
     focusByKey(rightListWidget, rightKey);
 
     updateMoveEnable();
-    emit listCountChanged(leftListWidget->count(), rightListWidget->count());
+    // 纯输出：不在这里发 listCountChanged。调用方（renderFromSnapshot）包了
+    // QSignalBlocker 并自己刷新摘要；若这里再发信号，等价于把刚画出来的列表
+    // 当成用户操作，重新打开"渲染 → 回写模型"的回路。
 }
 
 const QListWidgetItem *DoubleListWidget::currentLeftItem() const

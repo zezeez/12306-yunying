@@ -73,6 +73,21 @@ contains(APP_TESTS, 1) {
         $$PWD/../src/app/state/upgradestatemachine.cpp
 }
 
+# 控件级测试：编译 views/ 里真正持有 QWidget 的类（车次对话框、双列列表）。
+# 套件自己在 main() 里把 QT_QPA_PLATFORM 设成 offscreen，CI 无显示服务器也能跑。
+contains(APP_WIDGET_TESTS, 1) {
+    QT += widgets
+    INCLUDEPATH += $$PWD/../include $$PWD/..
+    HEADERS += \
+        $$PWD/../include/app/views/widgets/doublelistwidget.h \
+        $$PWD/../include/app/views/dialogs/trainnodialog.h \
+        $$PWD/../include/app/state/selectionmodel.h
+    SOURCES += \
+        $$PWD/../src/app/views/widgets/doublelistwidget.cpp \
+        $$PWD/../src/app/views/dialogs/trainnodialog.cpp \
+        $$PWD/../src/app/state/selectionmodel.cpp
+}
+
 !contains(APP_TESTS, 1) {
     TESTS_SRC_PREFIX = ../../..
 }

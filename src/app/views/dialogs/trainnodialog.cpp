@@ -33,6 +33,13 @@ TrainNoDialog::TrainNoDialog(SelectionModel *selection, const ConfigData *config
         connect(m_selection, &SelectionModel::selectionChanged,
                 this, &TrainNoDialog::renderFromSnapshot);
     }
+    // 用户搬动/重排条目 → 把列表结果写回模型。两条连接是对话框的逻辑接线，
+    // 不依赖 setUp() 是否已经把布局搭好，因此放在构造里。
+    connect(m_list, &DoubleListWidget::listCountChanged,
+            this, &TrainNoDialog::updateSelectedTips);
+    // 上移/下移只改顺序、不改数量：listCountChanged 不会发，靠这条写回模型。
+    connect(m_list, &DoubleListWidget::listOrderChanged,
+            this, &TrainNoDialog::syncSelection);
 }
 
 TrainNoDialog::~TrainNoDialog()
@@ -49,7 +56,6 @@ void TrainNoDialog::setUp()
     m_list->setMinimumWidth(300);
     m_list->setLeftTitle(tr("未选中车次："));
     m_list->setRightTitle(tr("已选中车次："));
-    connect(m_list, &DoubleListWidget::listCountChanged, this, &TrainNoDialog::updateSelectedTips);
 
     QVBoxLayout *outvLayout = new QVBoxLayout;
     outvLayout->addWidget(m_list);
@@ -316,8 +322,8 @@ void TrainNoDialog::renderFromSnapshot()
     m_rendering = true;
     const SelectionSnapshot snap = m_selection->snapshot();
     // 按快照就地刷新：复用现有 item 只改文本和键，不再 clear + 逐条 add。
-    // 这样既保住 currentItem（级联移动能接着移下一趟），setContent 内部
-    // 也只广播一次 listCountChanged，不会在重建中触发 O(n) 次同步/重算。
+    // 这样既保住 currentItem（连续移动能接着操作），也避免重建过程中产生
+    // 一串列表信号；setContent 是纯输出，不发任何信号。
     QList<QPair<QString, core::TrainIdentifyKey> > left;
     for (auto it = snap.knownTrains.constBegin(); it != snap.knownTrains.constEnd(); ++it) {
         if (snap.trainSet.contains(it.key())) {
@@ -329,11 +335,16 @@ void TrainNoDialog::renderFromSnapshot()
     for (const core::TrainIdentifyKey &key : snap.trains) {
         right.append(qMakePair(snap.knownTrains.value(key), key));
     }
-    const QSignalBlocker blocker(m_list);
-    m_list->setContent(left, right);
-    m_rendering = false;
+    {
+        const QSignalBlocker blocker(m_list);
+        m_list->setContent(left, right);
+    }
+    // 重绘只是输出：m_rendering 保持到 updateSelectedTips 结束，里面的
+    // syncSelection 会直接返回，不会拿刚画出来的列表再反写一次模型——否则
+    // "渲染 → 回写 → 模型规范化 → 视图与模型分叉"就重新打开了。
     updateSelectedTips(static_cast<int>(m_list->leftListCount()),
                        static_cast<int>(m_list->rightListCount()));
+    m_rendering = false;
 }
 
 void TrainNoDialog::syncSelection()
