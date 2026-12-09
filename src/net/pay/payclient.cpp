@@ -180,13 +180,8 @@ core::payflow::PayFlowState PayClient::payState() const
 
 bool PayClient::requireNetworkThread(const char *entry) const
 {
-    if (QThread::currentThread() == thread()) {
-        return true;
-    }
-    Q_ASSERT_X(false, entry, "PayClient 命令必须经 NetworkExecutor::post() 投递到网络线程");
-    logMessage(QStringLiteral("PayClient 入口 %1 被跨线程调用，已拒绝").arg(
-        QString::fromLatin1(entry)));
-    return false;
+    // A6：统一委托 ProtocolClient 基类守卫，消除重复的断言/日志口径。
+    return ProtocolClient::requireNetworkThread(this, entry, "PayClient");
 }
 
 void PayClient::setSubmitToken(const QString &token)

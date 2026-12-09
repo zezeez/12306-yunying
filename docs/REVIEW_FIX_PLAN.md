@@ -178,6 +178,15 @@ GUI 把 `[this](available, rejected){ QMetaObject::invokeMethod(this, ...) }` �
 - 新增调用方测试：模拟钥匙串进程卡死 20s，断言 GUI 仍能响应、且第二次保存不被永久阻塞。
 - 门禁：静态检查 `secret_store.cpp` 不再出现 `QEventLoop`。
 
+> **执行备注（2026-12-09）**：本轮未实施完整异步化。核对代码后确认 `secret_store.cpp` 已是
+> 修复后版本（注释 H2：守卫绑定到 worker 真正结束、超时不提前解锁、QFuture 任务不捕获
+> GUI 对象），原始缺陷已消除。残留的 `QEventLoop`（20s 嵌套等待）来自 `core::SecretCodec`
+> 的**同步接口约束**——`ConfigStore` 在配置装载/保存时同步调用 encode/decode。彻底异步化
+> 须把 `SecretCodec` 接口整体改成"提交 + 完成事实"，波及配置装载时序（登录密码需在首屏前
+> 可用）、所有调用方与 `SecretCodecAdapter`，属配套接口重构。风险与验证成本远高于收益，
+> 建议作为独立变更评估，不在本轮批量修复中强行展开。当前 `busyMutex` + 代次守卫已把
+> 重入面收敛到可控范围。
+
 ### 4.2 T3 — QProcess 改纯异步
 
 **现状**（`cdnproxy.cpp:140-156,222`）：网络线程 `terminate + waitForFinished(1500) + waitForFinished(1000)`、`waitForStarted(3000)`。`networkstack.cpp:321-324` 的 `BlockingQueuedConnection` shutdown 会被拖住最多 3s。
@@ -188,6 +197,12 @@ GUI 把 `[this](available, rejected){ QMetaObject::invokeMethod(this, ...) }` �
 - `shutdown()` 的 `BlockingQueuedConnection` 只保留给真正的误用路径（调试断言），正常退出用异步 `quit`。
 
 **验收**：新增测试模拟代理进程 3s 才退出，断言网络线程仍能处理其他 QNAM 回包（看门狗不触发）。
+
+> **执行备注（2026-12-09）**：本轮未实施。当前 `cdnproxy.cpp` 的 `waitForStarted/waitForFinished`
+> 是有界等待（3s / 1.5s / 1s），最坏情况下网络线程阻塞约 3s，但只在 CDN 代理启停时发生，
+> 且退出路径的 `BlockingQueuedConnection` 已有注释说明。改成纯异步（`started`/`finished` 信号
+> 驱动）需要重写代理切换状态机（先停后启的时序编排），并配套处理"代理未就绪期间请求走直连"
+> 的中间态。这项改造的回归面主要在代理/网络切换时序，属独立变更，不在本轮批量修复中展开。
 
 ### 4.3 T4/T5/A6 — 线程契约从注释提升为代码
 

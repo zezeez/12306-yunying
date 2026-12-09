@@ -332,6 +332,9 @@ LoginFlowState LoginClient::loginFlowState() const
 
 void LoginClient::initLoginCookie()
 {
+    if (!requireNetworkThread("initLoginCookie")) {
+        return;
+    }
     QUrl url = QStringLiteral(INITLOGINCOOKIE);
     http().send(HttpRequest::get(url), [this](QNetworkReply *reply_) { initLoginCookieReply(reply_); });
 }
@@ -352,8 +355,17 @@ void LoginClient::captureAnonymousSessionIfNeeded()
     }
 }
 
+bool LoginClient::requireNetworkThread(const char *entry) const
+{
+    return ProtocolClient::requireNetworkThread(this, entry, "LoginClient");
+}
+
 void LoginClient::getLoginConf()
 {
+    // A6：登录域公开入口统一守卫（经 NetworkExecutor::post 投递后才到达这里）。
+    if (!requireNetworkThread("getLoginConf")) {
+        return;
+    }
     // A3：状态机在扫码轮询等在途态时 BeginConf 没有出边，advance 会静默拒绝，
     // 请求根本不发、回包永不到达——抢票前置探测会永久卡在 WaitingLogin。
     // 这里在入口先判守卫：不能进入探测就立即发布拒绝事实，让发起方脱离等待。
@@ -366,6 +378,9 @@ void LoginClient::getLoginConf()
 
 void LoginClient::onLogin()
 {
+    if (!requireNetworkThread("onLogin")) {
+        return;
+    }
     const AppConfig::ConfigSnapshot config = configSnapshot();
     const auto &info = config->getUserLoginInfo();
     if (!core::loginflow::isValidUserName(info.userName) ||
@@ -378,24 +393,36 @@ void LoginClient::onLogin()
 
 void LoginClient::onSmsVerificationLogin(const QString &verification_code)
 {
+    if (!requireNetworkThread("onSmsVerificationLogin")) {
+        return;
+    }
     m_pendingSmsCode = verification_code;
     advance(LoginFlowEvent::BeginSms);
 }
 
 void LoginClient::createQrCode()
 {
+    if (!requireNetworkThread("createQrCode")) {
+        return;
+    }
     advance(m_flow.state() == LoginPollingQr ? LoginFlowEvent::RefreshQr
                                              : LoginFlowEvent::BeginQr);
 }
 
 void LoginClient::pauseQrPolling()
 {
+    if (!requireNetworkThread("pauseQrPolling")) {
+        return;
+    }
     // 视图离开扫码页：只投递意图。状态机决定是否停表、在途回包是否作废。
     advance(LoginFlowEvent::CancelQrPoll);
 }
 
 void LoginClient::resumeQrPolling()
 {
+    if (!requireNetworkThread("resumeQrPolling")) {
+        return;
+    }
     // 视图回到扫码页：若仍在轮询态就按状态机的退避安排下一次探测。
     advance(LoginFlowEvent::ScheduleQrPoll);
 }
@@ -418,12 +445,18 @@ void LoginClient::cancelQrPoll(LoginContext &)
 
 void LoginClient::sendSmsRequest(const QString &idCardNumTail)
 {
+    if (!requireNetworkThread("sendSmsRequest")) {
+        return;
+    }
     m_context.smsIdCardTail = idCardNumTail;
     advance(LoginFlowEvent::SmsRequested);
 }
 
 void LoginClient::logout()
 {
+    if (!requireNetworkThread("logout")) {
+        return;
+    }
     advance(LoginFlowEvent::BeginLogout);
 }
 

@@ -45,6 +45,9 @@ public:
     core::loginflow::LoginFlowState loginFlowState() const override;
 
 private:
+    // A6：网络线程入口守卫（委托 ProtocolClient 基类）。
+    bool requireNetworkThread(const char *entry) const;
+
     using LoginFlowState = core::loginflow::LoginFlowState;
     using LoginFlowEvent = core::loginflow::LoginFlowEvent;
     using LoginContext = core::loginflow::LoginContext;

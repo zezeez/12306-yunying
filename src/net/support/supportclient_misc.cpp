@@ -13,8 +13,16 @@
 
 using net::http::HttpRequest;
 
+bool SupportClient::requireNetworkThread(const char *entry) const
+{
+    return ProtocolClient::requireNetworkThread(this, entry, "SupportClient");
+}
+
 void SupportClient::getStationNameTxt()
 {
+    if (!requireNetworkThread("getStationNameTxt")) {
+        return;
+    }
     QUrl url(_(STATIONNAMEURL STATIONNAMEVERSION));
 
     http().send(HttpRequest::get(url), [this](QNetworkReply *reply_) { getStationNameTxtReply(reply_); });
@@ -52,6 +60,9 @@ void SupportClient::saveStationNameFile(const QString &fileName, const QByteArra
 
 void SupportClient::sendWxNotify(const QString &sendKey, const QString &msg)
 {
+    if (!requireNetworkThread("sendWxNotify")) {
+        return;
+    }
     QUrl url(_("https://sctapi.ftqq.com/") + sendKey + _(".send"));
     ReqParam param;
     param.put(_("title"), core::Encoded(_("云映状态通知").toUtf8().toPercentEncoding()));
@@ -75,6 +86,9 @@ void SupportClient::sendWxNotifyReply(QNetworkReply *reply)
 
 void SupportClient::queryWxNotifyStatus(const QString &pushId, const QString &readKey)
 {
+    if (!requireNetworkThread("queryWxNotifyStatus")) {
+        return;
+    }
     QUrl url(_("https://sctapi.ftqq.com/push?id=") + pushId + _("&readkey=") + readKey);
     http().send(HttpRequest::anonymousGet(url), [this](QNetworkReply *reply_) { queryWxNotifyStatusReply(reply_); });
 }

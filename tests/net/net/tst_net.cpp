@@ -441,11 +441,11 @@ void TestNet::executorHookRunsOnCallingThreadBeforeQueueing()
 
     // 调度器属于 worker 线程，从测试线程 post 才会走"跨线程投递"分支。
     // 钩子只在调用方线程执行，所以计数器不需要加锁。
-    net::NetworkExecutor *executor = new net::NetworkExecutor;
+    int hookCalls = 0;
+    net::NetworkExecutor *executor = new net::NetworkExecutor(
+        [&hookCalls]() { ++hookCalls; });
     executor->moveToThread(&worker);
 
-    int hookCalls = 0;
-    executor->setBeforePostHook([&hookCalls]() { ++hookCalls; });
     executor->post([]() {});
     QCOMPARE(hookCalls, 1);
 

@@ -34,6 +34,9 @@ QString currentPlatform()
 
 void SupportClient::checkUpdate()
 {
+    if (!requireNetworkThread("checkUpdate")) {
+        return;
+    }
     // 占位域名不可达：先关掉出站请求，不把不可用的检查抛给每个用户。
     // 服务端部署后把 version.h 的 UPDATE_CHECK_ENABLED 改成 1。
     if (!UPDATE_CHECK_ENABLED) {
@@ -85,6 +88,9 @@ QString SupportClient::fileNameFromUrl(const QUrl &url)
 
 void SupportClient::downloadFile(const QString &fileUrl)
 {
+    if (!requireNetworkThread("downloadFile")) {
+        return;
+    }
     QUrl url(fileUrl);
     m_downloadPath.clear();
 
@@ -141,6 +147,9 @@ void SupportClient::downloadProgress(qint64 bytesReceived, qint64 bytesTotal)
 
 void SupportClient::cancelDownload()
 {
+    if (!requireNetworkThread("cancelDownload")) {
+        return;
+    }
     if (downloadReply) {
         downloadReply->abort();
     }

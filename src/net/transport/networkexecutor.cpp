@@ -1,5 +1,6 @@
 #include "net/transport/networkexecutor.h"
 
+#include <QCoreApplication>
 #include <QMetaObject>
 #include <QThread>
 
@@ -10,25 +11,12 @@
 
 namespace net {
 
-NetworkExecutor::NetworkExecutor(core::LogBus *log, QObject *parent)
+NetworkExecutor::NetworkExecutor(std::function<void()> beforePostHook,
+                                 core::LogBus *log, QObject *parent)
     : QObject(parent)
+    , m_beforePostHook(std::move(beforePostHook))
     , m_log(log)
 {
-}
-
-void NetworkExecutor::setBeforePostHook(std::function<void()> hook)
-{
-    // 构造完成后不再允许改写：post() 会在任意线程读取 m_beforePostHook，
-    // 这里再写一次就是数据竞争。重复设置只告警并忽略。
-    bool expected = false;
-    if (!m_hookConfigured.compare_exchange_strong(expected, true,
-                                                  std::memory_order_acq_rel)) {
-        if (m_log) {
-            m_log->post(_("投递前钩子被重复设置，已忽略"));
-        }
-        return;
-    }
-    m_beforePostHook = std::move(hook);
 }
 
 void NetworkExecutor::post(std::function<void()> fn)
@@ -48,6 +36,11 @@ void NetworkExecutor::post(std::function<void()> fn)
     // 钩子在调用方线程执行：活配置只有界面线程可读写，界面→网络的投递正好在这里。
     if (m_beforePostHook) {
         m_beforePostHook();
+    } else if (m_log && QCoreApplication::instance() &&
+               QThread::currentThread() != QCoreApplication::instance()->thread()) {
+        // T4：非界面线程投递且未装配投递前钩子时，快照可能过期。显式记录到
+        // LogBus，而不是静默继续——release 下用户也能在日志栏看见。
+        m_log->post(_("非界面线程投递且无投递前钩子，配置快照可能过期"));
     }
     // 门闩检查做两遍：第一次挡住"关停后才发起"的命令，第二次在网络线程真正执行前
     // 挡住"检查通过但排队期间才关停"的任务。atomic 消除了读写的 UB，但只靠一次

@@ -6,7 +6,10 @@
 #include "net/common/netmetrics.h"
 #include "net/common/nettypes.h"
 
+#include <QObject>
+#include <QThread>
 #include <QString>
+#include <QtGlobal>
 #include <functional>
 #include <memory>
 
@@ -66,6 +69,21 @@ public:
 
 protected:
     HttpTransport &http() const { return m_http; }
+
+    // A6/T11：网络线程契约的统一守卫。派生类用「自身 QObject + 入口名」委托到这里，
+    // debug 断言当场暴露误用，release 记日志并拒绝执行（避免跨线程碰 QNAM/handler 表）。
+    // context 必须是派生类自己的 QObject（I*Service 基类），thread() 即其所属线程。
+    bool requireNetworkThread(const QObject *context, const char *entry,
+                              const char *className) const
+    {
+        if (QThread::currentThread() == context->thread()) {
+            return true;
+        }
+        Q_ASSERT_X(false, entry, "网络域命令必须经 NetworkExecutor::post() 投递到网络线程");
+        logMessage(QStringLiteral("%1 入口 %2 被跨线程调用，已拒绝")
+                       .arg(QString::fromLatin1(className), QString::fromLatin1(entry)));
+        return false;
+    }
 
     // 网络域读配置一律走这里。未注入 provider 时返回一份默认 ConfigData
     // （测试夹具路径），保证调用方不必判空；组合根一定会注入真实快照。

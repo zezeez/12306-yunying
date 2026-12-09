@@ -38,11 +38,12 @@ NetworkStack::NetworkStack(core::LogBus &logBus, net::PresentationMessages messa
 {
     // 构造顺序即依赖顺序：状态 → 指标 → 传输 → 查票 → 支撑 → 支付 → 登录 → 订单流。
     // 订单流门面依赖 login/query/pay 三个接口，所以必须最后建。
-    m_executor.reset(new NetworkExecutor(&m_logBus, this));
     // 跨线程投递前的准备由组合根装配：界面线程发命令时按版本把活配置发布成只读快照。
     // 调度器只认一个 std::function，不认识 AppConfig；钩子只在调用方（界面）线程执行，
     // 恰好满足"活配置只能由界面线程读写"的约束。AppConfig 单例已在 main() 的界面线程构造。
-    m_executor->setBeforePostHook([]() { AppConfig::instance().ensureFresh(); });
+    // T4：钩子改为构造期常量，删除 setBeforePostHook + CAS，消除写入窗口。
+    m_executor.reset(new NetworkExecutor([]() { AppConfig::instance().ensureFresh(); },
+                                         &m_logBus, this));
     m_state.reset(new QueryProtocolState(_(QUERYTICKETBASEURL)));
     m_session.reset(new SessionData);
     m_tempFiles.reset(new TempFileRegistry);

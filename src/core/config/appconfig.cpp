@@ -4,7 +4,7 @@
 
 #include "core/config/config_keys.h"
 
-AppConfig *AppConfig::s_instance = nullptr;
+std::atomic<AppConfig *> AppConfig::s_instance{nullptr};
 std::atomic<int> AppConfig::s_writeSuspends{0};
 
 namespace {
@@ -43,8 +43,8 @@ AppConfig::~AppConfig()
 {
     delete commitTimer;
     commitTimer = nullptr;
-    if (s_instance == this) {
-        s_instance = nullptr;
+    if (s_instance.load(std::memory_order_relaxed) == this) {
+        s_instance.store(nullptr, std::memory_order_release);
     }
 }
 
@@ -56,17 +56,18 @@ AppConfig &AppConfig::instance()
 
 bool AppConfig::instanceExists()
 {
-    return s_instance != nullptr;
+    return s_instance.load(std::memory_order_acquire) != nullptr;
 }
 
 const ConfigData *AppConfig::liveDataForRead()
 {
     // 活模型只归界面线程；非 GUI 返回空指针，让调用方显式回落，
     // 而不是走到 data() 的 qFatal 把进程中止（评审 H5）。
-    if (!isGuiThread() || !s_instance) {
+    AppConfig *live = s_instance.load(std::memory_order_acquire);
+    if (!isGuiThread() || !live) {
         return nullptr;
     }
-    return &s_instance->configData;
+    return &live->configData;
 }
 
 bool AppConfig::isPersistableKey(const QString &key)
@@ -141,11 +142,12 @@ void AppConfig::ensureFresh()
 
 void AppConfig::noteModelMutation()
 {
-    if (s_instance == nullptr) {
+    AppConfig *live = s_instance.load(std::memory_order_acquire);
+    if (live == nullptr) {
         // 单测里可能只构造 ConfigData 夹具，没有 AppConfig 单例。
         return;
     }
-    s_instance->m_revision.fetch_add(1, std::memory_order_relaxed);
+    live->m_revision.fetch_add(1, std::memory_order_relaxed);
 }
 
 void AppConfig::touch()
@@ -196,7 +198,8 @@ void AppConfig::commitNow()
 
 bool AppConfig::noteExternalWrite(const QString &key, const QVariant &value, bool scheduleCommit)
 {
-    if (s_instance == nullptr) {
+    AppConfig *live = s_instance.load(std::memory_order_acquire);
+    if (live == nullptr) {
         return false;
     }
     if (!onGuiThread()) {
@@ -207,13 +210,13 @@ bool AppConfig::noteExternalWrite(const QString &key, const QVariant &value, boo
     }
     // 只有模型确实持有该键并完成赋值，才算"已处理"。历史模式布尔、界面自有键
     // 等 set 为空的键返回 false，ConfigStore 会直接落盘。
-    if (!s_instance->configData.setValue(key, value)) {
+    if (!live->configData.setValue(key, value)) {
         return false;
     }
     // 活对象已变：打版本标记，让下一次跨线程投递前的 ensureFresh() 重新发布快照。
-    s_instance->m_revision.fetch_add(1, std::memory_order_relaxed);
+    live->m_revision.fetch_add(1, std::memory_order_relaxed);
     if (scheduleCommit) {
-        s_instance->touch();
+        live->touch();
     }
     return true;
 }

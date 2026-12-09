@@ -113,15 +113,9 @@ enum TicketQueryState : int {
 
 bool QueryTicket::requireNetworkThread(const char *entry) const
 {
-    if (QThread::currentThread() == thread()) {
-        return true;
-    }
-    // debug 直接断言，让误用在测试/CI 里当场暴露；release 留下可见日志并
-    // 拒绝执行，避免跨线程碰 QNAM / 共享袋（M1：契约从注释变成代码）。
-    Q_ASSERT_X(false, entry, "QueryTicket 命令必须经 NetworkExecutor::post() 投递到网络线程");
-    logMessage(QStringLiteral("QueryTicket 入口 %1 被跨线程调用，已拒绝").arg(
-        QString::fromLatin1(entry)));
-    return false;
+    // M1/A6：统一委托 ProtocolClient 基类守卫（debug 断言 + release 拒绝/日志），
+    // 保持与 PayClient/LoginClient/SupportClient 同一口径。
+    return ProtocolClient::requireNetworkThread(this, entry, "QueryTicket");
 }
 
 bool QueryTicket::tryBeginTicketQuery()

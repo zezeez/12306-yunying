@@ -118,7 +118,10 @@ private:
     AppConfig(const AppConfig &) = delete;
     AppConfig &operator=(const AppConfig &) = delete;
 
-    static AppConfig *s_instance;
+    // T5：原子指针。虽然当前只在界面线程构造、网络线程只读，线程创建/销毁
+    // 提供了 happens-before；但用原子把这条契约写进类型，未来把配置访问挪到
+    // 线程池也不会变成 UB。
+    static std::atomic<AppConfig *> s_instance;
     // 独立于实例存在：guard 可能在 AppConfig 构造前（loadFromStore）就生效。
     static std::atomic<int> s_writeSuspends;
 

@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+"""A6/T4/T5 门禁：线程契约从注释提升为代码。
+
+1. ProtocolClient 基类提供统一的 requireNetworkThread(context, entry, className)，
+   PayClient/QueryTicket/LoginClient/SupportClient 都经它守卫命令入口；
+2. LoginClient/SupportClient 的命令入口首行调用 requireNetworkThread；
+3. NetworkExecutor 的 beforePostHook 是构造期常量（无 setBeforePostHook/CAS）；
+4. AppConfig::s_instance 是 std::atomic（不是裸指针）。
+
+Run:  python scripts/check_net_thread_guard.py [--root DIR]
+Exit code 0 = clean, 1 = violations found.
+"""
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+from pathlib import Path
+
+
+def strip_comments(text: str) -> str:
+    text = re.sub(r"//[^\n]*", "", text)
+    text = re.sub(r"/\*[\s\S]*?\*/", "", text)
+    return text
+
+
+def func_body(text: str, header_re: str) -> str | None:
+    m = re.search(header_re, text)
+    if m is None:
+        return None
+    brace = text.find("{", m.end())
+    if brace == -1:
+        return None
+    depth = 0
+    for i in range(brace, len(text)):
+        if text[i] == "{":
+            depth += 1
+        elif text[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return text[brace:i + 1]
+    return None
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--root", default=".")
+    args = ap.parse_args()
+    root = Path(args.root).resolve()
+
+    base = strip_comments((root / "include/net/common/protocolclient.h").read_text(encoding="utf-8"))
+    exec_h = strip_comments((root / "include/net/transport/networkexecutor.h").read_text(encoding="utf-8"))
+    exec_cpp = strip_comments((root / "src/net/transport/networkexecutor.cpp").read_text(encoding="utf-8"))
+    app_h = strip_comments((root / "include/core/config/appconfig.h").read_text(encoding="utf-8"))
+    login = strip_comments((root / "src/net/login/loginclient.cpp").read_text(encoding="utf-8"))
+    support_misc = strip_comments((root / "src/net/support/supportclient_misc.cpp").read_text(encoding="utf-8"))
+    support_update = strip_comments((root / "src/net/support/supportclient_update.cpp").read_text(encoding="utf-8"))
+    pay = strip_comments((root / "src/net/pay/payclient.cpp").read_text(encoding="utf-8"))
+    query = strip_comments((root / "src/net/query/queryticket.cpp").read_text(encoding="utf-8"))
+
+    problems: list[str] = []
+
+    # 1. 基类统一守卫 + 各派生类委托。
+    if "requireNetworkThread(const QObject *context" not in base:
+        problems.append("protocolclient.h: 缺少统一 requireNetworkThread 守卫")
+    for name, src in (("PayClient", pay), ("QueryTicket", query),
+                      ("LoginClient", login), ("SupportClient", support_misc + support_update)):
+        if "ProtocolClient::requireNetworkThread(this, entry" not in src and \
+           f'requireNetworkThread(this, entry, "{name}")' not in src:
+            problems.append(f"{name}: 未委托 ProtocolClient 统一守卫")
+
+    # 2. LoginClient/SupportClient 命令入口守卫。
+    login_entries = ("getLoginConf", "onLogin", "onSmsVerificationLogin", "createQrCode",
+                     "sendSmsRequest", "pauseQrPolling", "resumeQrPolling", "logout",
+                     "initLoginCookie")
+    for entry in login_entries:
+        body = func_body(login, rf"void LoginClient::{entry}\(")
+        if body is None:
+            problems.append(f"loginclient.cpp: 找不到 {entry}()")
+        elif "requireNetworkThread" not in body:
+            problems.append(f"loginclient.cpp: {entry}() 缺少 requireNetworkThread 守卫")
+    support_entries = ("getStationNameTxt", "sendWxNotify", "queryWxNotifyStatus")
+    for entry in support_entries:
+        body = func_body(support_misc, rf"void SupportClient::{entry}\(")
+        if body is None or "requireNetworkThread" not in body:
+            problems.append(f"supportclient_misc.cpp: {entry}() 缺少守卫")
+    for entry in ("checkUpdate", "downloadFile", "cancelDownload"):
+        body = func_body(support_update, rf"void SupportClient::{entry}\(")
+        if body is None or "requireNetworkThread" not in body:
+            problems.append(f"supportclient_update.cpp: {entry}() 缺少守卫")
+
+    # 3. hook 构造期常量。
+    if "setBeforePostHook" in exec_h or "m_hookConfigured" in exec_h:
+        problems.append("networkexecutor.h: 仍存在 setBeforePostHook / m_hookConfigured CAS")
+    if "beforePostHook" not in exec_h or "const std::function<void()> m_beforePostHook" not in exec_h:
+        problems.append("networkexecutor.h: beforePostHook 须为构造期 const 成员")
+    if "非界面线程投递且无投递前钩子" not in exec_cpp:
+        problems.append("networkexecutor.cpp: 非 GUI 线程无 hook 时须显式记录日志")
+
+    # 4. 原子单例。
+    if "std::atomic<AppConfig *> s_instance" not in app_h:
+        problems.append("appconfig.h: s_instance 须为 std::atomic<AppConfig *>")
+
+    if problems:
+        print("NET_THREAD_GUARD VIOLATIONS:")
+        for p in problems:
+            print("  " + p)
+        return 1
+    print("OK: 统一线程守卫 + 构造期 hook + 原子单例契约成立")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

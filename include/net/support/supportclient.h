@@ -50,6 +50,9 @@ public:
     // IP 归属（CDN 探测已随 HAS_CDN 一并移除）
 
 private:
+    // A6：网络线程入口守卫（委托 ProtocolClient 基类）。
+    bool requireNetworkThread(const char *entry) const;
+
     // 下载目录（临时目录下的 yuny_update）。
     static QString downloadDirectory();
     // 从 URL 里取出文件名。
