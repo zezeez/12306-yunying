@@ -30,15 +30,41 @@ void Prober::writeLog(const QString &message) const
     }
 }
 
+Prober::~Prober()
+{
+    // 析构前先切断在途 socket 的回调链：socket 以本对象为父，即便事件循环
+    // 还没真正停下，也不会有事后的 finish 去碰已释放的成员。
+    abortInFlight();
+}
+
+void Prober::abortInFlight()
+{
+    // 先清空容器并逐个断开：disconnect 保证后续到达的 socket 事件不再触发
+    // finish / doneOne；abort + deleteLater 回收底层连接。
+    const QList<QPointer<QSslSocket>> sockets = m_sockets;
+    m_sockets.clear();
+    for (const QPointer<QSslSocket> &weak : sockets) {
+        if (QSslSocket *socket = weak.data()) {
+            QObject::disconnect(socket, nullptr, nullptr, nullptr);
+            socket->abort();
+            socket->deleteLater();
+        }
+    }
+}
+
 void Prober::probeTls(const QString &address, int timeoutMs,
                       const std::function<void(bool)> &done)
 {
-    // socket 由 timer 的父对象管理；两路回调都可能先到，用 once 保证只报一次。
-    auto *socket = new QSslSocket;
+    // socket 挂到 Prober 父树：本对象析构时 Qt 会连带回收所有在途 socket，
+    // 不会出现“Prober 已死、socket 仍在网络线程派发事件”的窗口。
+    auto *socket = new QSslSocket(this);
+    m_sockets.append(socket);
     auto *timer = new QTimer(socket);
     timer->setSingleShot(true);
     auto once = std::make_shared<bool>(false);
-    const auto finish = [socket, timer, done, once](bool available) {
+    // 回调不裸捕获 this：self 为空即说明 Prober 已析构，直接返回。
+    const QPointer<Prober> self(this);
+    const auto finish = [self, socket, timer, done, once](bool available) {
         if (*once) {
             return;
         }
@@ -46,6 +72,10 @@ void Prober::probeTls(const QString &address, int timeoutMs,
         timer->stop();
         QObject::disconnect(socket, nullptr, nullptr, nullptr);
         socket->abort();
+        // 从在途列表摘除（QPointer 失效即表示已被 cancel/析构回收）。
+        if (self) {
+            self->m_sockets.removeAll(socket);
+        }
         socket->deleteLater();
         done(available);
     };
@@ -75,8 +105,12 @@ void Prober::start(const QStringList &addresses, Result done)
     const int generation = m_generation;
     m_done = std::move(done);
     if (addresses.isEmpty()) {
-        QMetaObject::invokeMethod(this, [this, generation]() { finalize(generation); },
-                                  Qt::QueuedConnection);
+        const QPointer<Prober> self(this);
+        QMetaObject::invokeMethod(this, [self, generation]() {
+            if (self) {
+                self->finalize(generation);
+            }
+        }, Qt::QueuedConnection);
         return;
     }
 
@@ -85,29 +119,36 @@ void Prober::start(const QStringList &addresses, Result done)
     }
 
     // 先把所有槽位建好再发探测：注入的 probe 可能同步回调。
+    // doneOne 捕获 QPointer：cancel/析构后即使注入的 probe 迟到回调，
+    // self 为空即返回，不会再解引用已释放的 this。
+    const QPointer<Prober> self(this);
     for (int i = 0; i < m_attempts.size(); ++i) {
         const QString address = m_attempts.at(i).address;
-        const auto doneOne = [this, i, generation](bool available) {
-            if (generation != m_generation || i >= m_attempts.size()) {
+        const auto doneOne = [self, i, generation](bool available) {
+            if (!self || generation != self->m_generation || i >= self->m_attempts.size()) {
                 return;
             }
-            Attempt &attempt = m_attempts[i];
+            Attempt &attempt = self->m_attempts[i];
             if (!attempt.pending) {
                 return;
             }
             attempt.pending = false;
             attempt.available = available;
             bool allDone = true;
-            for (const Attempt &item : m_attempts) {
+            for (const Attempt &item : self->m_attempts) {
                 if (item.pending) {
                     allDone = false;
                     break;
                 }
             }
-            if (allDone) {
+            if (allDone && self) {
                 // 延迟到本轮 start 的循环结束再收尾，避免同步回调清空 m_attempts。
-                QMetaObject::invokeMethod(this, [this, generation]() { finalize(generation); },
-                                          Qt::QueuedConnection);
+                // context 用 self 存活对象：Prober 析构后这个 queued finalize 根本不会执行。
+                QMetaObject::invokeMethod(self.data(), [self, generation]() {
+                    if (self) {
+                        self->finalize(generation);
+                    }
+                }, Qt::QueuedConnection);
             }
         };
         if (m_probe) {
@@ -123,6 +164,10 @@ void Prober::cancel()
     ++m_generation;
     m_attempts.clear();
     m_done = {};
+    // 关键：只递增代次不足以撤销在途 TLS socket——它们的 timeout/error
+    // 事件仍会派发。必须主动 disconnect + abort + deleteLater，否则回调链
+    // 在对象析构后仍可能触发（这正是 A4 门禁此前覆盖不到的那一层）。
+    abortInFlight();
 }
 
 void Prober::finalize(int generation)

@@ -32,6 +32,7 @@
 #include "core/log/log_bus.h"
 
 #include "net/transport/networkexecutor.h"
+#include "net/common/protocolclient.h"
 #include "net/networkstack.h"
 
 #include "net/contracts/iqueryservice.h"
@@ -129,9 +130,24 @@ int main(int argc, char *argv[])
     messages.candidateMessages = [](const core::analysis::CandidateResult &result) {
         return app::candidateMessages(result);
     };
+    // 配置的线程边界装配留在组合根：net 层只持有回调，不再 include/触达 AppConfig。
+    // 投递前钩子在调用方线程执行，非 GUI 投递直接返回 false，由 NetworkExecutor
+    // 记一条可诊断的日志（任务照常执行，但调用方知道快照可能过期）。
+    const auto configProvider = []() -> net::ProtocolClient::ConfigSnapshot {
+        return AppConfig::instance().snapshot();  // 任意线程安全：读已发布快照
+    };
+    const auto beforePostHook = []() -> bool {
+        if (!AppConfig::isGuiThread()) {
+            return false;
+        }
+        AppConfig::instance().ensureFresh();      // 仅界面线程：按版本发布新快照
+        return true;
+    };
     QMetaObject::invokeMethod(
         netContext,
-        [&stack, &logBus, messages]() { stack = new net::NetworkStack(logBus, messages); },
+        [&stack, &logBus, messages, configProvider, beforePostHook]() {
+            stack = new net::NetworkStack(logBus, messages, configProvider, beforePostHook);
+        },
         Qt::BlockingQueuedConnection);
 
     // 界面只拿「投递命令 + 指标快照 + 日志总线 + 五个域接口」，不再有一个能构造整个

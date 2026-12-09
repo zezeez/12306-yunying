@@ -5,6 +5,9 @@
 
 #include <QString>
 
+#include <functional>
+#include <utility>
+
 namespace net {
 
 // 查票与下单两侧共用的协议状态。
@@ -30,15 +33,30 @@ public:
     void setLeftTicketUrl(const QString &url) { m_leftTicketUrl = url; }
 
     // 冻结车次表。生产者：下单侧（orderflowcontroller 在冻结动作里 add）。
-    // 消费者：查票侧取 snapshot 注入分析请求。旧注释把方向写反了，按它改代码
-    // 就会写出竞态——生产者/消费者以此为准。
+    // 消费者：查票侧取 const 引用 + snapshot 注入分析请求。写入口收在下面两个
+    // 方法里，避免有人绕过计时器的启动/停止契约直接改表。
     const FrozenTrain &frozenTrain() const { return m_frozenTrain; }
-    // 仅下单侧在冻结动作里调用；查票侧只读 snapshot()。
-    FrozenTrain &mutableFrozenTrain() { return m_frozenTrain; }
+
+    // 冻结表唯一写入口：表从空变为非空时，经注入的回调启动 net 层计时器。
+    void addFrozenTrain(const core::TrainIdentifyKey &trainKey, int seconds)
+    {
+        if (m_frozenTrain.addFrozenTrain(trainKey, seconds) && m_frozenTimerStarter) {
+            m_frozenTimerStarter();
+        }
+    }
+
+    // net 层 1Hz 定时器调用：推进冻结表；返回 false 时调用方应停止计时器。
+    bool tickFrozenTrains() { return m_frozenTrain.tick(); }
+
+    void setFrozenTimerStarter(std::function<void()> starter)
+    {
+        m_frozenTimerStarter = std::move(starter);
+    }
 
 private:
     QString m_leftTicketUrl;
     FrozenTrain m_frozenTrain;
+    std::function<void()> m_frozenTimerStarter;
 };
 
 } // namespace net

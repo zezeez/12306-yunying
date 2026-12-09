@@ -1,37 +1,18 @@
 #include "core/domain/frozentrain.h"
-#include <QDebug>
-#include <QObject>
 
-FrozenTrain::FrozenTrain(QObject *parent) : QObject(parent)
+bool FrozenTrain::addFrozenTrain(const core::TrainIdentifyKey &trainKey, int seconds)
 {
-    frozenTimer.setInterval(1000);
-    connect(&frozenTimer, &QTimer::timeout, this, &FrozenTrain::detectFrozenTimeout);
-}
-
-FrozenTrain::~FrozenTrain()
-{
-
-}
-
-void FrozenTrain::addFrozenTrain(const core::TrainIdentifyKey &trainKey, int seconds)
-{
+    const bool wasEmpty = frozenTrain.isEmpty();
     frozenTrain.insert(trainKey, seconds);
-    emit frozenChanged(trainKey, true);
-    if (!frozenTimer.isActive()) {
-        frozenTimer.start();
-    }
+    return wasEmpty;
 }
 
 void FrozenTrain::removeFrozenTrain(const core::TrainIdentifyKey &trainKey)
 {
     frozenTrain.remove(trainKey);
-    emit frozenChanged(trainKey, false);
-    if (frozenTrain.isEmpty() && frozenTimer.isActive()) {
-        frozenTimer.stop();
-    }
 }
 
-bool FrozenTrain::queryTrainIsFrozen(const core::TrainIdentifyKey &trainKey)
+bool FrozenTrain::queryTrainIsFrozen(const core::TrainIdentifyKey &trainKey) const
 {
     return frozenTrain.find(trainKey) != frozenTrain.end();
 }
@@ -45,25 +26,14 @@ QSet<core::TrainIdentifyKey> FrozenTrain::snapshot() const
     return result;
 }
 
-void FrozenTrain::detectFrozenTimeout()
+bool FrozenTrain::tick()
 {
-    QMap<core::TrainIdentifyKey, int>::iterator it;
-    int remainSeconds;
-    for (it = frozenTrain.begin();
-         it != frozenTrain.end();
-         ) {
-        remainSeconds = it.value();
-        remainSeconds--;
-        it.value() = remainSeconds;
-        if (remainSeconds <= 0) {
-            qDebug() << "remove" << it.key() << "because timeout";
-            emit frozenChanged(it.key(), false);
+    for (auto it = frozenTrain.begin(); it != frozenTrain.end();) {
+        if (--it.value() <= 0) {
             it = frozenTrain.erase(it);
         } else {
-            it++;
+            ++it;
         }
     }
-    if (frozenTrain.isEmpty()) {
-        frozenTimer.stop();
-    }
+    return !frozenTrain.isEmpty();
 }

@@ -4,6 +4,7 @@
 #include <QList>
 #include <QNetworkProxy>
 #include <QObject>
+#include <QPointer>
 #include <QString>
 #include <QStringList>
 
@@ -11,6 +12,7 @@
 
 class QNetworkProxyQuery;
 class QProcess;
+class QTimer;
 
 namespace core {
 class LogBus;
@@ -92,13 +94,21 @@ public:
 
 private:
     void writeLog(const QString &message) const;
+    // 事件驱动终止：terminate() 后靠 finished / 超时兜底 kill，绝不在网络线程 waitFor*。
     void terminateProcess();
+    void onProcessFinished(QProcess *process, int generation);
+    void scheduleStartTimeout(QProcess *process, int generation);
+    void clearStartTimeout();
 
     Runtime &m_runtime;
     core::LogBus *m_log = nullptr;
     QString m_program;
-    QProcess *m_process = nullptr;
+    QPointer<QProcess> m_process;
     QString m_lastError;
+    // 进程代次：apply/stop 递增，回调捕获代次，过期事件一律忽略。
+    int m_generation = 0;
+    // 启动超时：started 到达即撤销；超时则 kill 掉未就绪的进程。
+    QTimer *m_startTimer = nullptr;
 };
 
 } // namespace net::cdn

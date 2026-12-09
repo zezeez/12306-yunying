@@ -22,6 +22,8 @@
 #include "core/protocol/http_reply.h"
 #include "core/protocol/request_params.h"
 #include "core/log/log_bus.h"
+#include "core/domain/train_identify_key.h"
+#include "net/query/queryprotocolstate.h"
 #include "net/transport/cookieapi.h"
 #include "net/transport/httptransport.h"
 #include "net/transport/tempfileregistry.h"
@@ -73,9 +75,11 @@ private slots:
 
     void networkStackShutdownIsIdempotent();
     void networkStackExposesNarrowDependencies();
+    void frozenTrainStaysPureValueWithNetDrivenTimer();
     void networkStackIgnoresPostAfterShutdown();
     void ticketQueryClaimIsSingleFlight();
     void executorHookRunsOnCallingThreadBeforeQueueing();
+    void executorHookRefusalIsDiagnosed();
     void threadFinishedDeletesContextInOwningThread();
 
     // 真正走 QNAM 的重定向测试：本地 HTTP 服务对 POST /login 回 302，
@@ -443,7 +447,7 @@ void TestNet::executorHookRunsOnCallingThreadBeforeQueueing()
     // 钩子只在调用方线程执行，所以计数器不需要加锁。
     int hookCalls = 0;
     net::NetworkExecutor *executor = new net::NetworkExecutor(
-        [&hookCalls]() { ++hookCalls; });
+        [&hookCalls]() -> bool { ++hookCalls; return true; });
     executor->moveToThread(&worker);
 
     executor->post([]() {});
@@ -495,6 +499,37 @@ void TestNet::networkStackExposesNarrowDependencies()
     QVERIFY(stack.pay() != nullptr);
     QVERIFY(stack.support() != nullptr);
     QCOMPARE(stack.orderFlowService(), static_cast<IOrderFlowService *>(stack.orderFlowService()));
+}
+
+// finding 8：core 的冻结表是纯值类型，计时器属于 net 层。这里验证注入的启动回调
+// 只在"空表 -> 非空"时触发一次，且 tick() 到期后表自动清空，调用方能据此停表。
+void TestNet::frozenTrainStaysPureValueWithNetDrivenTimer()
+{
+    net::QueryProtocolState state;
+    int timerStarts = 0;
+    state.setFrozenTimerStarter([&timerStarts]() { ++timerStarts; });
+
+    const core::TrainIdentifyKey g1(QStringLiteral("G1"),
+                                    QStringLiteral("北京南"), QStringLiteral("上海虹桥"));
+    const core::TrainIdentifyKey g2(QStringLiteral("G2"),
+                                    QStringLiteral("北京南"), QStringLiteral("上海虹桥"));
+
+    state.addFrozenTrain(g1, 3);
+    QCOMPARE(timerStarts, 1);
+    QVERIFY(state.frozenTrain().queryTrainIsFrozen(g1));
+
+    // 表已经非空：再加一趟车不应重复启动计时器。
+    state.addFrozenTrain(g2, 3);
+    QCOMPARE(timerStarts, 1);
+    QCOMPARE(state.frozenTrain().snapshot().size(), 2);
+
+    // 3 秒冻结：前两拍仍在表内；第 3 拍归零删除并返回 false，调用方据此停表。
+    QVERIFY(state.tickFrozenTrains());
+    QVERIFY(state.tickFrozenTrains());
+    QVERIFY(!state.tickFrozenTrains());
+    QVERIFY(!state.tickFrozenTrains());
+    QVERIFY(state.frozenTrain().snapshot().isEmpty());
+    QVERIFY(!state.frozenTrain().queryTrainIsFrozen(g1));
 }
 
 namespace {
@@ -1332,6 +1367,35 @@ void TestNet::submitTokenInjectedIntoPayService()
         done.store(true, std::memory_order_release);
     });
     QVERIFY(waitFor([&]() { return done.load(std::memory_order_acquire); }));
+}
+
+// 钩子拒绝刷新快照（模拟非 GUI 线程投递）时，必须在 LogBus 留下可诊断的日志；
+// 任务本身仍照常排队执行——拒绝任务是策略决定，调度器只如实报告。
+void TestNet::executorHookRefusalIsDiagnosed()
+{
+    QThread worker;
+    worker.start();
+
+    core::LogBus bus;
+    QStringList messages;
+    QObject::connect(&bus, &core::LogBus::messageLogged,
+                     [&messages](const QDateTime &, const QString &message) {
+                         messages << message;
+                     });
+
+    auto *executor = new net::NetworkExecutor([]() -> bool { return false; }, &bus);
+    executor->moveToThread(&worker);
+
+    std::atomic<bool> ran{false};
+    executor->post([&ran]() { ran.store(true, std::memory_order_release); });
+    QVERIFY(waitFor([&]() { return ran.load(std::memory_order_acquire); }));
+    QVERIFY(waitFor([&]() { return !messages.isEmpty(); }));
+    QVERIFY2(messages.join(QStringLiteral("\n")).contains(QStringLiteral("旧快照")),
+             "hook refusal must be diagnosed in LogBus");
+
+    QMetaObject::invokeMethod(executor, &QObject::deleteLater, Qt::BlockingQueuedConnection);
+    worker.quit();
+    worker.wait();
 }
 
 QTEST_MAIN(TestNet)

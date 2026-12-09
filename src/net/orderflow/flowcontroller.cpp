@@ -1,6 +1,5 @@
 #include "net/orderflow/flowcontroller.h"
 
-#include "core/config/appconfig.h"
 #include "core/domain/literals.h"
 #include "core/session/sessiondata.h"
 #include "net/contracts/iloginservice.h"
@@ -22,7 +21,7 @@ FlowController::FlowController(HttpTransport &http, NetMetrics &metrics, core::L
 
 FlowController::~FlowController() = default;
 
-AppConfig::ConfigSnapshot FlowController::configFor(const core::orderflow::FlowContext &context) const
+net::ProtocolClient::ConfigSnapshot FlowController::configFor(const core::orderflow::FlowContext &context) const
 {
     // 一轮流程只冻结一次配置：流程内的每个步骤都读同一份快照，
     // 用户中途改设置不会让后半段换成新值。只有流程还没开始时才回落到实时配置。

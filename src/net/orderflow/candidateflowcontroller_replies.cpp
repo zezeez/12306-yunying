@@ -1,6 +1,5 @@
 #include "net/orderflow/candidateflowcontroller.h"
 
-#include "core/config/appconfig.h"
 #include "core/domain/literals.h"
 #include "core/domain/train_description.h"
 #include "core/orderflow/candidate_reply.h"
@@ -109,7 +108,7 @@ CandidateEvent CandidateFlowController::processDiffDateTicketReply(QNetworkReply
         selection.seatTypes = m_context.selection.candidateSeatTypes;
         selection.passengers = QStringList(m_context.candidateInfo.passengers.cbegin(),
                                             m_context.candidateInfo.passengers.cend());
-        const AppConfig::ConfigSnapshot cfg = config();
+        const net::ProtocolClient::ConfigSnapshot cfg = config();
         selection.grabSetting = cfg->grabSetting;
         selection.candidateSetting = cfg->candidateSetting;
         // 快照只带值：候补分析不挑车次，冻结表对它没有影响；发现的席别
@@ -378,7 +377,7 @@ CandidateEvent CandidateFlowController::processGetCandidateQueueNumReply(QNetwor
     bool hasExtraDate = false;
     // 这里要读 5 个字段，必须基于同一份快照：每次 config() 都可能拿到不同版本，
     // 拼出来的两个额外日期会自相矛盾（旧实现还因为引用失效存在 use-after-free）。
-    const AppConfig::ConfigSnapshot cfg = config();
+    const net::ProtocolClient::ConfigSnapshot cfg = config();
     QString curDate = cfg->getUserConfig().tourDate;
     if (cfg->candidateSetting.extraCandidateDateEn) {
         if (cfg->candidateSetting.extraCandidateDate != curDate) {

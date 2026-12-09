@@ -10,7 +10,10 @@
 #include <memory>
 
 #include "net/common/presentationmessages.h"
+#include "net/common/protocolclient.h"
 #include "core/domain/train_identify_key.h"
+
+class QTimer;
 
 namespace core { class LogBus; }
 
@@ -59,9 +62,16 @@ class NetworkStack : public QObject
 {
     Q_OBJECT
 public:
+    // 配置快照提供者与投递前钩子都由组合根（app/main.cpp）构造并注入：
+    // net 层只持有回调，不认识 AppConfig。两者留空时域类回落到默认 ConfigData
+    // （单测夹具路径），生产路径必须由组合根装配。
+    using ConfigProvider = std::function<ProtocolClient::ConfigSnapshot()>;
+
     // messages 是展示层文案：由组合根（app/main.cpp）注入。
     // net 层只描述事实（选了哪趟车、哪个席别、余票多少），措辞在 app。
     explicit NetworkStack(core::LogBus &logBus, net::PresentationMessages messages = {},
+                          ConfigProvider configProvider = {},
+                          std::function<bool()> beforePostHook = {},
                           QObject *parent = nullptr);
     ~NetworkStack() override;
 
@@ -112,6 +122,8 @@ private:
     std::unique_ptr<NetworkExecutor> m_executor;
     std::unique_ptr<NetMetrics> m_metrics;
     std::unique_ptr<QueryProtocolState> m_state;
+    // 冻结车次的 1Hz 推进器：定时器属于 net 层，core 的 FrozenTrain 只是纯值表。
+    std::unique_ptr<QTimer> m_frozenTimer;
     std::unique_ptr<SessionData> m_session;
     std::unique_ptr<TempFileRegistry> m_tempFiles;
     std::unique_ptr<cdn::Runtime> m_cdnRuntime;

@@ -4,7 +4,8 @@
 1. ProtocolClient 基类提供统一的 requireNetworkThread(context, entry, className)，
    PayClient/QueryTicket/LoginClient/SupportClient 都经它守卫命令入口；
 2. LoginClient/SupportClient 的命令入口首行调用 requireNetworkThread；
-3. NetworkExecutor 的 beforePostHook 是构造期常量（无 setBeforePostHook/CAS）；
+3. NetworkExecutor 的 beforePostHook 是构造期常量（无 setBeforePostHook/CAS），
+   返回 bool 表达"投递前准备是否被拒绝"，供调度器记录诊断；
 4. AppConfig::s_instance 是 std::atomic（不是裸指针）。
 
 Run:  python scripts/check_net_thread_guard.py [--root DIR]
@@ -92,8 +93,9 @@ def main() -> int:
     # 3. hook 构造期常量。
     if "setBeforePostHook" in exec_h or "m_hookConfigured" in exec_h:
         problems.append("networkexecutor.h: 仍存在 setBeforePostHook / m_hookConfigured CAS")
-    if "beforePostHook" not in exec_h or "const std::function<void()> m_beforePostHook" not in exec_h:
-        problems.append("networkexecutor.h: beforePostHook 须为构造期 const 成员")
+    if "beforePostHook" not in exec_h or not re.search(
+            r"const std::function<bool\(\)> m_beforePostHook", exec_h):
+        problems.append("networkexecutor.h: beforePostHook 须为构造期 const bool() 成员")
     if "非界面线程投递且无投递前钩子" not in exec_cpp:
         problems.append("networkexecutor.cpp: 非 GUI 线程无 hook 时须显式记录日志")
 

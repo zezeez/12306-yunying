@@ -1,7 +1,6 @@
 #ifndef NET_ORDERFLOW_FLOWCONTROLLER_H
 #define NET_ORDERFLOW_FLOWCONTROLLER_H
 
-#include "core/config/appconfig.h"
 #include "core/orderflow/flow_context.h"
 #include "core/orderflow/flow_strategy.h"
 #include "core/protocol/http_reply.h"
@@ -36,7 +35,7 @@ protected:
     // 本流程的配置快照：流程开始时冻结一份，之后每一步都读它。
     // 调用方必须传自己的上下文——不再有「候补在跑就自动读候补快照」这种
     // 由另一个流程的活跃状态决定读哪份配置的写法。
-    AppConfig::ConfigSnapshot configFor(const core::orderflow::FlowContext &context) const;
+    ProtocolClient::ConfigSnapshot configFor(const core::orderflow::FlowContext &context) const;
 
     // 两条流程共用的失败分流：日志、类别判定、重试预算与排期全在这里，
     // 策略对象与上下文由调用方按流程注入。能否重试由状态机的 Retry 出边决定，

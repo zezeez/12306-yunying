@@ -3,9 +3,12 @@
 
 #include <QList>
 #include <QObject>
+#include <QPointer>
 #include <QStringList>
 
 #include <functional>
+
+class QSslSocket;
 
 namespace core {
 class LogBus;
@@ -32,6 +35,7 @@ public:
 
     explicit Prober(core::LogBus *log = nullptr, Probe probe = {}, int timeoutMs = kProbeTimeoutMs,
                     QObject *parent = nullptr);
+    ~Prober() override;
 
     // 探测完成后回调可用地址（按输入顺序），未通过的地址不会出现在结果里。
     // 重复调用会先取消上一轮：上一轮的回调不会触发。
@@ -48,10 +52,13 @@ private:
         bool available = false;
     };
 
-    static void probeTls(const QString &address, int timeoutMs,
-                         const std::function<void(bool)> &done);
+    void probeTls(const QString &address, int timeoutMs,
+                  const std::function<void(bool)> &done);
     void finalize(int generation);
     void writeLog(const QString &message) const;
+    // 撤销所有在途探测 socket：disconnect 回调、abort 连接、deleteLater。
+    // cancel() 与本对象析构都调用，确保回调链在对象失效前彻底断开。
+    void abortInFlight();
 
     core::LogBus *m_log = nullptr;
     Probe m_probe;
@@ -59,6 +66,8 @@ private:
     int m_generation = 0;
     QList<Attempt> m_attempts;
     Result m_done;
+    // 在途 TLS socket：deleteLater 未生效前也可能被 cancel，用 QPointer 安全遍历。
+    QList<QPointer<QSslSocket>> m_sockets;
 };
 
 } // namespace net::cdn

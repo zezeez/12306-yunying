@@ -8,9 +8,7 @@
 #include "net/contracts/isupportservice.h"
 #include <QCoreApplication>
 #include <QDir>
-#include <QElapsedTimer>
 #include <QFile>
-#include <QThread>
 #include <QMessageBox>
 #include <QUrl>
 #include <QProcess>
@@ -40,38 +38,39 @@ void UpgradeManager::postLog(const QString &message) const
 
 UpgradeManager::~UpgradeManager()
 {
-    // 线程池里的校验/安装可能还在跑：尽量等它结束再析构，避免工作线程还在
-    // 读写安装目录时进程退出。但等待必须有界——Qt 6 的 waitForFinished() 无
-    // 超时重载，任务卡死时会永久拖住退出（评审 H3）。这里先断开回调（避免
-    // finished 打进正在析构的 this），再按 isFinished() 做最多 3 秒的有界等待。
-    auto waitBounded = [](const QFutureWatcherBase *watcher) {
-        if (watcher == nullptr) {
-            return;
-        }
-        QElapsedTimer timer;
-        timer.start();
-        while (!watcher->isFinished() && timer.elapsed() < 3000) {
-            QThread::msleep(10);
-        }
-    };
+    // 评审 finding 3：旧实现在 GUI 线程自旋等待两个 watcher（各 3 秒）并对
+    // 解压进程 waitForFinished(1000)，最长冻结界面约 7 秒；且"有界"只限定
+    // 了等待动作，超时后任务仍在写安装目录，进程退出前 QThreadPool 析构照样
+    // 等它，界面白卡一场。现在一律不在 GUI 线程等：
+    //   * 取消令牌置位——排队中的校验/安装任务动手前自查，直接跳过；
+    //   * 断开 watcher 回调——迟到结果不会打进正在析构的 this；
+    //   * 解压进程 kill 后 deleteLater，不做阻塞式 waitForFinished。
+    // 正在执行的线程池任务排到取消检查点即止；真正"主进程退出后继续落地"
+    // 属于独立安装进程方案，超出本次小规模修复范围（见修复计划）。
+    if (m_cancelToken) {
+        m_cancelToken->store(true, std::memory_order_release);
+    }
     if (m_installWatcher) {
         m_installWatcher->disconnect(this);
-        waitBounded(m_installWatcher);
     }
     if (m_digestWatcher) {
         m_digestWatcher->disconnect(this);
-        waitBounded(m_digestWatcher);
     }
-    // 析构时解压可能还在跑：先杀掉，避免回调打到已经消失的 this。
     if (m_extractProcess) {
-        // 先断开回调：waitForFinished 会处理事件，不能让 finished 打进正在析构的 this。
-        m_extractProcess->disconnect(this);
-        m_extractProcess->kill();
-        m_extractProcess->waitForFinished(1000);
-        delete m_extractProcess;
+        QProcess *process = m_extractProcess;
         m_extractProcess = nullptr;
+        process->disconnect(this);
+        if (process->state() != QProcess::NotRunning) {
+            process->kill();
+        }
+        process->deleteLater();
     }
     upgradeFinished();
+}
+
+void UpgradeManager::resetCancelToken()
+{
+    m_cancelToken = std::make_shared<std::atomic<bool>>(false);
 }
 
 QString UpgradeManager::fileNameFromUrl(const QString &url)
@@ -150,6 +149,9 @@ void UpgradeManager::prepareUpgrade()
         postLog(_("更新正在进行中，忽略重复的确认请求"));
         return;
     }
+    // 新一轮开始：换一枚取消令牌。上一轮遗留的任务持有旧令牌，它们的取消
+    // 与新流程互不干扰。
+    resetCancelToken();
 
     if (!updatePd) {
         // T8：QPointer 托管，delete 后自动置空；UpgradeManager 非 QWidget，
@@ -180,7 +182,12 @@ void UpgradeManager::cancelUpgrade()
     if (!m_state.cancel()) {
         return;
     }
-    if (m_extractProcess) {
+    // 置取消令牌：排队中尚未动手的校验/安装任务会自查跳过，不需要抢它的
+    // future——工作线程只捕获令牌与参数，从不持有 this。
+    if (m_cancelToken) {
+        m_cancelToken->store(true, std::memory_order_release);
+    }
+    if (m_extractProcess && m_extractProcess->state() != QProcess::NotRunning) {
         m_extractProcess->kill();
     }
     m_executor->post([support = m_support]() { support->cancelDownload(); });
@@ -343,7 +350,13 @@ void UpgradeManager::downloadFinished(const QUrl &url, const QString &filePath)
                 }
                 doUpgrade(filePath);
             });
-    watcher->setFuture(QtConcurrent::run([expected, filePath]() {
+    const auto digestToken = m_cancelToken;
+    watcher->setFuture(QtConcurrent::run([expected, filePath, digestToken]() {
+        // 取消/析构后排队的任务：不读磁盘、不算摘要，直接给失败结果。
+        // 只有 bool 结果，失败与"摘要不符"在 finished 回调里走同一拒绝分支。
+        if (digestToken->load(std::memory_order_acquire)) {
+            return false;
+        }
         return core::update::digestMatchesFile(expected, filePath);
     }));
 }
@@ -490,13 +503,20 @@ void UpgradeManager::abortInstall(const QString &message)
 {
     // 统一失败终态：落状态、清界面、删半成品与下载包、提示。
     m_state.fail();
+    // 同时置取消令牌：失败后排队中的校验/安装任务也不再动手。
+    if (m_cancelToken) {
+        m_cancelToken->store(true, std::memory_order_release);
+    }
     if (m_extractProcess) {
         QProcess *p = m_extractProcess;
         m_extractProcess = nullptr;
         p->disconnect(this);
-        p->kill();
-        p->waitForFinished(1000);
-        delete p;
+        if (p->state() != QProcess::NotRunning) {
+            p->kill();
+        }
+        // 不在 GUI 线程 waitForFinished：解压进程是 this 的子对象，
+        // kill 后由事件循环 deleteLater 回收，界面不会被阻塞。
+        p->deleteLater();
     }
     discardStaging();
     upgradeFinished();
@@ -570,7 +590,17 @@ void UpgradeManager::extractFinished(int exitCode, QProcess::ExitStatus status)
                 }
                 completeInstall(package, targetDir, previousDirName);
             });
-    watcher->setFuture(QtConcurrent::run([staging, targetDir]() {
+    const auto installToken = m_cancelToken;
+    watcher->setFuture(QtConcurrent::run([staging, targetDir, installToken]() {
+        // 取消/析构后排队的任务：不碰安装目录。finished 回调会因状态已非
+        // Installing 而走清理分支，不会把"取消"误报成安装失败弹窗。
+        if (installToken->load(std::memory_order_acquire)) {
+            core::update::InstallResult cancelled;
+            cancelled.verdict = core::update::InstallVerdict::StagingMissing;
+            cancelled.detail = QStringLiteral("install cancelled");
+            cancelled.targetDir = targetDir;
+            return cancelled;
+        }
         return core::update::publishStagedDirectory(staging, targetDir);
     }));
 }

@@ -1,6 +1,5 @@
 #include "net/orderflow/candidateflowcontroller.h"
 
-#include "core/config/appconfig.h"
 #include "core/domain/literals.h"
 #include "core/domain/passenger_type.h"
 #include "core/domain/train_description.h"

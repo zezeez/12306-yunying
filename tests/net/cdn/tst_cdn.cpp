@@ -21,6 +21,7 @@ private slots:
     void probeTimeoutDropsAddress();
     void cancelIgnoresLateResult();
     void newRunInvalidatesPrevious();
+    void lateCallbackAfterDestroyIsSafe();
 };
 
 void CdnTest::parsesOneIpPerLine()
@@ -187,6 +188,30 @@ void CdnTest::newRunInvalidatesPrevious()
     pending.first()(true);
     QTest::qWait(50);
     QCOMPARE(result, QStringList({ QStringLiteral("2.2.2.2") }));
+}
+
+void CdnTest::lateCallbackAfterDestroyIsSafe()
+{
+    // 回归 A4 深层 UAF：注入 probe 把 done 存到外部，Prober 析构后再调用。
+    // 修复前 doneOne 捕获裸 this，此时会解引用已释放对象；修复后用 QPointer 判空直接返回。
+    QList<std::function<void(bool)>> pending;
+    net::cdn::Prober::Probe probe = [&](const QString &, int,
+                                        const std::function<void(bool)> &done) {
+        pending.append(done);
+    };
+
+    bool delivered = false;
+    {
+        net::cdn::Prober prober(nullptr, probe, 50);
+        prober.start({ QStringLiteral("1.1.1.1") },
+                     [&](const QStringList &) { delivered = true; });
+        QCOMPARE(pending.size(), 1);
+    } // prober 在此析构；在途 done 仍在 pending 里。
+
+    // 析构后触发迟到回调：不得崩溃，也不得调用已销毁对象的 done。
+    pending.first()(true);
+    QTest::qWait(50);
+    QVERIFY(!delivered);
 }
 
 QTEST_MAIN(CdnTest)

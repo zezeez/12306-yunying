@@ -18,7 +18,6 @@
 #include "net/support/supportclient.h"
 #include "net/transport/tempfileregistry.h"
 
-#include "core/config/appconfig.h"
 #include "core/session/sessiondata.h"
 #include "core/domain/literals.h"
 #include "core/log/log_bus.h"
@@ -27,10 +26,15 @@
 #include <QDebug>
 #include <QMetaObject>
 #include <QThread>
+#include <QTimer>
+
+#include <utility>
 
 namespace net {
 
 NetworkStack::NetworkStack(core::LogBus &logBus, net::PresentationMessages messages,
+                           ConfigProvider configProvider,
+                           std::function<bool()> beforePostHook,
                            QObject *parent)
     : QObject(parent)
     , m_logBus(logBus)
@@ -39,12 +43,29 @@ NetworkStack::NetworkStack(core::LogBus &logBus, net::PresentationMessages messa
     // 构造顺序即依赖顺序：状态 → 指标 → 传输 → 查票 → 支撑 → 支付 → 登录 → 订单流。
     // 订单流门面依赖 login/query/pay 三个接口，所以必须最后建。
     // 跨线程投递前的准备由组合根装配：界面线程发命令时按版本把活配置发布成只读快照。
-    // 调度器只认一个 std::function，不认识 AppConfig；钩子只在调用方（界面）线程执行，
-    // 恰好满足"活配置只能由界面线程读写"的约束。AppConfig 单例已在 main() 的界面线程构造。
-    // T4：钩子改为构造期常量，删除 setBeforePostHook + CAS，消除写入窗口。
-    m_executor.reset(new NetworkExecutor([]() { AppConfig::instance().ensureFresh(); },
-                                         &m_logBus, this));
+    // 调度器只认一个 std::function，不认识 AppConfig；钩子由 app/main.cpp 构造并注入，
+    // 只在调用方（界面）线程执行，恰好满足"活配置只能由界面线程读写"的约束。
+    // T4：钩子改为构造期常量，删除 setBeforePostHook + CAS，消除写入窗口；
+    // 钩子现在返回 bool，拒绝刷新时由调度器写可诊断日志。
+    m_executor.reset(new NetworkExecutor(std::move(beforePostHook), &m_logBus, this));
     m_state.reset(new QueryProtocolState(_(QUERYTICKETBASEURL)));
+    // 冻结表的 1Hz 驱动放在 net 层：core::FrozenTrain 是纯值类型，不携带
+    // QObject 线程亲和性。NetworkStack 构造于网络线程，计时器也在该线程触发。
+    m_frozenTimer.reset(new QTimer(this));
+    m_frozenTimer->setInterval(1000);
+    m_state->setFrozenTimerStarter([this]() {
+        if (m_frozenTimer && !m_frozenTimer->isActive()) {
+            m_frozenTimer->start();
+        }
+    });
+    connect(m_frozenTimer.get(), &QTimer::timeout, this, [this]() {
+        if (!m_state || !m_frozenTimer) {
+            return;
+        }
+        if (!m_state->tickFrozenTrains()) {
+            m_frozenTimer->stop();
+        }
+    });
     m_session.reset(new SessionData);
     m_tempFiles.reset(new TempFileRegistry);
     m_metrics.reset(new NetMetrics(this));
@@ -92,18 +113,17 @@ NetworkStack::NetworkStack(core::LogBus &logBus, net::PresentationMessages messa
         },
         m_messages.midStationMessage));
 
-    // M2：配置快照提供者由组合根统一注入。全局单例 AppConfig 只在这里出现，
-    // net 域对象一律经 ProtocolClient::configSnapshot() 取值，不再各自直读。
-    // provider 返回的 shared_ptr 指向已发布快照，跨线程只读、无数据竞争。
-    auto configProvider = []() -> std::shared_ptr<const ConfigData> {
-        return AppConfig::instance().snapshot();
-    };
-    m_query->setConfigProvider(configProvider);
-    m_pay->setConfigProvider(configProvider);
-    m_login->setConfigProvider(configProvider);
-    m_support->setConfigProvider(configProvider);
-    m_midTrain->setConfigProvider(configProvider);
-    m_orderFlow->setConfigProvider(configProvider);
+    // M2：配置快照提供者由组合根（app/main.cpp）构造并注入。net 域对象一律经
+    // ProtocolClient::configSnapshot() 取值，不再各自直读全局单例；provider 返回的
+    // shared_ptr 指向已发布快照，跨线程只读、无数据竞争。单测未注入时用默认 ConfigData。
+    if (configProvider) {
+        m_query->setConfigProvider(configProvider);
+        m_pay->setConfigProvider(configProvider);
+        m_login->setConfigProvider(configProvider);
+        m_support->setConfigProvider(configProvider);
+        m_midTrain->setConfigProvider(configProvider);
+        m_orderFlow->setConfigProvider(configProvider);
+    }
 
     // 令牌的单向通道：订单流是唯一生产者，查票/支付是消费者。
     // 用弱连接读订单流的本轮令牌，查票域不再直接持有 SessionData 的提交暂存。
@@ -355,9 +375,13 @@ void NetworkStack::shutdown()
         m_cdnProxy->stop();
     }
 
-    // 1) 先停外部驱动源：中转查询定时器（登录保活定时器现在归 LoginClient 自己）。
+    // 1) 先停外部驱动源：中转查询定时器与冻结表计时器
+    //    （登录保活定时器现在归 LoginClient 自己）。
     if (m_midTrain) {
         m_midTrain->stop();
+    }
+    if (m_frozenTimer) {
+        m_frozenTimer->stop();
     }
 
     // 2) 取消在途请求：之后的 finished 不会再回调协议对象。

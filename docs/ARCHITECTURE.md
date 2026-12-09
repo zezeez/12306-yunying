@@ -251,11 +251,13 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
 - **界面 → 网络**只走 `NetworkExecutor::post()`：它把闭包用 `Qt::QueuedConnection` 投递到网络线程
   （当前已在网络线程时直接执行）。界面线程不要直接调用网络对象的方法。
 - **配置**：`ConfigData` 的字段是裸 `QString`/`QVector`，没有锁，也不做原子替换，因此网络线程
-  **从不**读 `AppConfig::data()`，只读 `AppConfig::snapshot()` 发布的不可变快照
-  （`ConfigSnapshot = std::shared_ptr<const ConfigData>`）。`post()` 在入队前调用
-  `AppConfig::publish()`，把活配置深拷贝成新快照，所以网络任务开始处理时至少能看到「提交那一刻」
-  的配置；任务运行中界面继续改设置只会改活对象，与正在读快照的网络线程不再共享内存。
-  网络侧只用 `AppConfig::snapshot()`，它返回 `shared_ptr`，**拿到引用不代表安全**：
+  **从不**读 `AppConfig::data()`，只读组合根注入的 provider 返回的不可变快照
+  （`ConfigSnapshot = std::shared_ptr<const ConfigData>`，net 侧统一用 `ProtocolClient::ConfigSnapshot`）。
+  `post()` 在入队前调用组合根注入的 `beforePostHook`：界面线程按版本 `ensureFresh()`（必要时
+  `publish()`），所以网络任务开始处理时至少能看到「提交那一刻」的配置；非 GUI 线程投递时钩子
+  返回 false，调度器写一条 LogBus 诊断后仍照常投递（快照可能过期）。任务运行中界面继续改设置
+  只会改活对象，与正在读快照的网络线程不再共享内存。provider 返回 `shared_ptr`，
+  **拿到引用不代表安全**：
   每次调用都可能返回不同对象，两次 `snapshot()` 之间上一份就可能被释放。需要连续读多个
   字段时，先取一份 `ConfigSnapshot` 自己持有（`const ConfigSnapshot cfg = config();`
   然后 `cfg->...`），不要让两次调用拼一个表达式——旧实现里 `snapshotRef()` 返回引用，
@@ -2432,9 +2434,11 @@ Flow 渲染边界（审查第 13 条）：
   `requireNetworkThread()`（debug 断言 + release 告警拒绝），把 IQueryService/IPayService
   的注释承诺变成代码事实；界面菜单直连支付服务改为显式 `NetworkExecutor::post()`，
   不再靠 connect 的 context object 隐式转线程。
-- **M2 配置注入边界**：`ProtocolClient` 注入 `ConfigSnapshot` 提供者，组合根 NetworkStack
-  统一注入（AppConfig 全局单例只在组合根出现）；net 域一律经 `configSnapshot()` 读配置，
-  未注入时返回默认快照，脱离单例也能单测。
+- **M2 配置注入边界**：投递前钩子与快照提供者都由 `app/main.cpp` 组合根构造并注入
+  `NetworkStack`；net 层不 include `core/config/appconfig.h`、不触达 `AppConfig` 全局单例。
+  net 域统一用 `ProtocolClient::ConfigSnapshot`，经 `configSnapshot()` 读配置，未注入时
+  返回默认快照，脱离单例也能单测。钩子返回 bool：非界面线程拒绝刷新快照时由
+  `NetworkExecutor` 记一条可诊断日志（任务照常执行，调用方知道快照可能过期）。
 - **M4 core 去 QTimer**：新增纯接口 `core::orderflow::FlowTimer`（无 Qt 依赖），
   `FlowStrategy` 改为通过注入的工厂获取计时器，不再 include QTimer / 持有 QObject*；
   net 层 `net::orderflow::QtFlowTimer` 用 QTimer 实现并挂在控制器线程。

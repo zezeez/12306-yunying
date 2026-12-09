@@ -5,7 +5,6 @@
 #include <QTimer>
 #include <QUrl>
 
-#include "core/config/appconfig.h"
 #include "core/domain/literals.h"
 #include "core/login/login_flow.h"
 #include "core/session/loginconf.h"
@@ -319,7 +318,7 @@ void LoginClient::beginRound(LoginContext &context)
 
 QPair<QString, QString> LoginClient::credentials() const
 {
-    const AppConfig::ConfigSnapshot config =
+    const net::ProtocolClient::ConfigSnapshot config =
         m_context.config ? m_context.config : configSnapshot();
     const auto &info = config->getUserLoginInfo();
     return qMakePair(info.userName, info.passwd);
@@ -381,7 +380,7 @@ void LoginClient::onLogin()
     if (!requireNetworkThread("onLogin")) {
         return;
     }
-    const AppConfig::ConfigSnapshot config = configSnapshot();
+    const net::ProtocolClient::ConfigSnapshot config = configSnapshot();
     const auto &info = config->getUserLoginInfo();
     if (!core::loginflow::isValidUserName(info.userName) ||
         !core::loginflow::isValidPassword(info.passwd)) {

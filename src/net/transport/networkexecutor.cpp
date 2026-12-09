@@ -11,7 +11,7 @@
 
 namespace net {
 
-NetworkExecutor::NetworkExecutor(std::function<void()> beforePostHook,
+NetworkExecutor::NetworkExecutor(std::function<bool()> beforePostHook,
                                  core::LogBus *log, QObject *parent)
     : QObject(parent)
     , m_beforePostHook(std::move(beforePostHook))
@@ -35,7 +35,11 @@ void NetworkExecutor::post(std::function<void()> fn)
     }
     // 钩子在调用方线程执行：活配置只有界面线程可读写，界面→网络的投递正好在这里。
     if (m_beforePostHook) {
-        m_beforePostHook();
+        // 拒绝刷新也要让调用方看得见：过去 ensureFresh() 在非 GUI 线程只往
+        // stderr 打一行 warning，任务却照常执行并静默拿着旧快照，现场无从追溯。
+        if (!m_beforePostHook() && m_log) {
+            m_log->post(_("投递前钩子拒绝刷新配置快照，本次操作仍会执行但可能使用旧快照"));
+        }
     } else if (m_log && QCoreApplication::instance() &&
                QThread::currentThread() != QCoreApplication::instance()->thread()) {
         // T4：非界面线程投递且未装配投递前钩子时，快照可能过期。显式记录到

@@ -3,6 +3,7 @@
 #include <QTimer>
 
 #include "core/config/config_keys.h"
+#include "core/config/config_store.h"
 
 std::atomic<AppConfig *> AppConfig::s_instance{nullptr};
 std::atomic<int> AppConfig::s_writeSuspends{0};
@@ -185,11 +186,19 @@ void AppConfig::commitNow()
         commitTimer->stop();
     }
     m_committing = true;
-    configData.saveToStore();
+    // 评审 finding 4：saveToStore() 在秘密编码路径会跑嵌套 GUI 事件循环。
+    // 提交期间挂起外部写入，嵌套循环里被触发的 setValue 只更新活模型、
+    // 不另起 QSettings 写盘、也不打断正在进行的整份搬运——避免两份写操作
+    // 交错导致磁盘与模型不一致。写挂起随本次提交结束自动解除。
+    {
+        core::ConfigStore::ConfigWriteGuard guard;
+        configData.saveToStore();
+    }
     publish();
     m_committing = false;
-    // 嵌套期间确实又有写入：外层已收口，补一次完整提交把增量落盘。
-    // 补提交仍走同一护栏（此刻 m_committing 已为 false，不会再标记 pending）。
+    // 嵌套期间确实又有写入（被 guard 收进活模型）：外层已收口，补一次完整
+    // 提交把增量落盘。补提交期间若再遇嵌套写入仍会标记 pending，但那对应
+    // 新一轮用户输入，不是同一轮写入的自激——嵌套循环结束即不再有新写入。
     if (m_commitPending) {
         m_commitPending = false;
         commitNow();
@@ -215,6 +224,12 @@ bool AppConfig::noteExternalWrite(const QString &key, const QVariant &value, boo
     }
     // 活对象已变：打版本标记，让下一次跨线程投递前的 ensureFresh() 重新发布快照。
     live->m_revision.fetch_add(1, std::memory_order_relaxed);
+    // 提交进行中（嵌套事件循环里被 ConfigWriteGuard 收进来的写入）：模型改了，
+    // 但这一轮 saveToStore 可能已经读过或即将读这个键，磁盘未必反映新值。
+    // 标记 pending，让外层 commitNow 收口后补一次完整提交，避免只改内存不落盘。
+    if (live->m_committing) {
+        live->m_commitPending = true;
+    }
     if (scheduleCommit) {
         live->touch();
     }

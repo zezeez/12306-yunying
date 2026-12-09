@@ -95,6 +95,37 @@ public:
 
 NoBackendSecretCodec g_noBackendSecretCodec;
 
+// 复现评审 finding 4 的嵌套写入：protect() 在 saveToStore 的循环里被调用，
+// 此刻 commitNow 持有 ConfigWriteGuard 且 m_committing=true。codec 借这个时机
+// 经另一个 ConfigStore 写入普通键，模拟"嵌套 GUI 事件循环里用户又改了配置"。
+// 只写一次，避免 saveToStore 遍历多个秘密键时重复触发。
+class NestedWriteSecretCodec : public core::SecretCodec
+{
+public:
+    mutable bool fired = false;
+
+    Result protect(const QString &key, const QString &plain) const override
+    {
+        if (!fired && !plain.isEmpty()) {
+            fired = true;
+            core::ConfigStore store;
+            store.setValue(core::kGrabSettingFrozenSeconds, 999);
+        }
+        return Result{QStringLiteral("enc:") + plain, true, QString()};
+    }
+
+    Result unprotect(const QString &key, const QString &stored) const override
+    {
+        Q_UNUSED(key)
+        if (!stored.startsWith(QStringLiteral("enc:"))) {
+            return Result{stored, true, QString()};
+        }
+        return Result{stored.mid(4), true, QString()};
+    }
+};
+
+NestedWriteSecretCodec g_nestedWriteSecretCodec;
+
 // 临时替换 codec，作用域结束自动恢复——即使断言失败提前返回也不会污染后续用例。
 struct ScopedCodec {
     explicit ScopedCodec(const core::SecretCodec *next) : previous(core::secretCodec())
@@ -147,6 +178,7 @@ private slots:
     void grabModeMigrationAndSingleTruth();
     void writeGuardPrefersLiveModel();
     void writeGuardDoesNotWriteDisk();
+    void nestedWriteDuringCommitIsPersistedByPendingCommit();
     void writeGuardReportsUiOwnedWrite();
     void writeGuardReportsSuppressedRemove();
     void nonGuiThreadWriteIsRefused();
@@ -869,6 +901,44 @@ void ConfigTest::writeGuardDoesNotWriteDisk()
     }
     // 恢复模型。
     appConfig.data().setValue(QString::fromLatin1(core::kGrabSettingFrozenSeconds), before);
+}
+
+// 评审 finding 4：秘密编解码可能在 GUI 配置写路径里跑嵌套事件循环，期间的
+// 用户写入被 ConfigWriteGuard 收进活模型。这些改动必须在外层 commitNow 收口后
+// 由 pending 补提交落盘，否则"界面改了、磁盘没写"，模型与配置在后续窗口不一致。
+void ConfigTest::nestedWriteDuringCommitIsPersistedByPendingCommit()
+{
+    AppConfig &appConfig = AppConfig::instance();
+    appConfig.commitNow();
+
+    // 放一条非空秘密，保证 saveToStore 会调用 codec->protect() 触发嵌套写入。
+    rememberCredentials();
+    {
+        core::ConfigStore store;
+        store.setValue(core::kLoginPasswd, QStringLiteral("secret-for-nested-test"));
+    }
+    appConfig.commitNow();
+
+    g_nestedWriteSecretCodec.fired = false;
+    {
+        ScopedCodec codec(&g_nestedWriteSecretCodec);
+        appConfig.commitNow();  // saveToStore → protect() → 嵌套 setValue(frozenSeconds=999)
+    }
+    QVERIFY2(g_nestedWriteSecretCodec.fired, "nested write must have been triggered");
+
+    // 嵌套写入的键必须已落盘（pending 补提交的产物）。
+    QSettings raw;
+    QCOMPARE(raw.value(QString::fromLatin1(core::kGrabSettingFrozenSeconds)).toInt(), 999);
+    QCOMPARE(appConfig.data().getGrabTicketSetting().frozenSeconds, 999);
+
+    // 清理：把测试写入的凭据与 frozenSeconds 恢复，避免污染后续用例。
+    rememberCredentials();
+    {
+        core::ConfigStore store;
+        store.setValue(core::kLoginPasswd, QString());
+        store.setValue(core::kGrabSettingFrozenSeconds, 120);
+    }
+    appConfig.commitNow();
 }
 
 // UI 自管、没有 binding.set 的键在 guard 下既不能同步模型也不能落盘。

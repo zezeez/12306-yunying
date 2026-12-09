@@ -64,7 +64,7 @@
 - [ ] 5.1 抢票模式/优先级改为 `enum class` + 策略对象，装载时校验互斥；删除 `fixedTimeGrab`、`endCandidateMinutes`、重复 `acceptNewTrain`
 - [ ] 5.2 `StationDirectory` 提供两个具名方向方法（`nameByCode`/`codeByName`），删除无方向别名与裸指针 getter
 - [x] 5.3 `data_types.h` 拆分：`user_config.h` / `grab_setting.h` / `candidate_info.h` / `notify_setting.h` / `pay_setting.h` / `general_setting.h` / `passenger_type.h`；表格列枚举与位标志移出 core（进 `app/views/traintablecolumn.h`）；死声明删除；路径函数移到 `data` 命名头（第三十七批）
-- [ ] 5.4 `SessionData` 拆分 `SessionTokens` / `PassengerRoster` / `OrderScratch`；`AppData` 删除或成为真正组合根；`FrozenTrain` 拆纯表 + 定时器服务
+- [ ] 5.4 `SessionData` 拆分 `SessionTokens` / `PassengerRoster` / `OrderScratch`；`AppData` 删除或成为真正组合根；`FrozenTrain` 拆纯表 + 定时器服务（**纯表部分已完成**：core 去 QObject/QTimer/死信号，1Hz 驱动移到 `NetworkStack`，写入口收进 `QueryProtocolState`；门禁 `check_frozen_train_purity.py`）
 - [ ] 5.5 `RequestParams` 合并 `finish()` 进 `toString()`，构建器内统一 percent-encoding；移到 `core/protocol`
 
 ## 批次 6 网络层（net S1–S18）

@@ -1,6 +1,5 @@
 #include "net/orderflow/candidateflowcontroller.h"
 
-#include "core/config/appconfig.h"
 #include "core/domain/literals.h"
 #include "core/domain/train_description.h"
 #include "core/selection/analysis.h"
@@ -263,7 +262,7 @@ std::optional<core::orderflow::CandidateEvent> CandidateFlowController::handleCa
     return core::orderflow::CandidateEvent::Failed;
 }
 
-AppConfig::ConfigSnapshot CandidateFlowController::config() const
+net::ProtocolClient::ConfigSnapshot CandidateFlowController::config() const
 {
     // 本流程自己的快照：订单在不在跑都与这里无关。
     return configFor(m_context);

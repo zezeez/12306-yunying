@@ -66,7 +66,8 @@ inline QDebug operator<<(QDebug dbg, const TrainIdentifyKey &key)
 
 } // namespace core
 
-// 跨线程信号要投递这个类型（冻结车次变化从网络线程送到界面线程）。
+// 界面列表把选中的车次身份存在 QVariant 里，需要元类型注册
+// （见 doublelistwidget.h）。冻结车次表不再对外发信号，这一注册与它无关。
 Q_DECLARE_METATYPE(core::TrainIdentifyKey)
 
 #endif // CORE_DOMAIN_TRAIN_IDENTIFY_KEY_H

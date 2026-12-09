@@ -2,7 +2,6 @@
 #include "net/transport/httptransport.h"
 #include "net/query/queryprotocolstate.h"
 #include "core/selection/analysis.h"
-#include "core/config/appconfig.h"
 #include "core/session/sessiondata.h"
 #include "core/protocol/traininfoparser.h"
 #include "core/domain/literals.h"
@@ -259,7 +258,7 @@ int MidTrainQuery::onStationTicketReply(const QVariantMap &data,
     if (!availableTrain.isEmpty()) {
         core::SelectionContext selection;
         selection.seatTypes = m_seatTypes;
-        const AppConfig::ConfigSnapshot cfg = configSnapshot();
+        const net::ProtocolClient::ConfigSnapshot cfg = configSnapshot();
         selection.grabSetting = cfg->grabSetting;
         selection.candidateSetting = cfg->candidateSetting;
         // 冻结车次按值快照传入，分析期间不再读网络线程的活表。

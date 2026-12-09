@@ -73,7 +73,7 @@ private:
     std::optional<core::orderflow::CandidateEvent> handleCandidateCheck(
         const core::ReplyResult &check, const char *stageKey, const QString &stageName);
 
-    AppConfig::ConfigSnapshot config() const;
+    ProtocolClient::ConfigSnapshot config() const;
     // 候补截止时间：服务端只提供有限的档位，流程里会被修正到最接近的一档。
     // 这个是运行期状态，改在流程内保存，不再回写用户配置。
     int candidateEndMinutes() const;

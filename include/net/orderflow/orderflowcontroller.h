@@ -64,7 +64,7 @@ private:
     std::optional<core::orderflow::OrderEvent> handleOrderCheck(
         const core::ReplyResult &check, const char *stageKey, const QString &stageName);
 
-    AppConfig::ConfigSnapshot config() const;
+    ProtocolClient::ConfigSnapshot config() const;
     const core::orderflow::SubmitCommand &orderCommand() const;
     const SubmitTicketDraft &orderDraft() const;
     // 本轮订单的暂存：随 Begin 创建、随终态销毁。

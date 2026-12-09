@@ -1,6 +1,5 @@
 #include "net/orderflow/orderflowcontroller.h"
 
-#include "core/config/appconfig.h"
 #include "core/domain/literals.h"
 #include "core/domain/train_description.h"
 #include "core/selection/analysis.h"
@@ -189,7 +188,7 @@ std::optional<core::orderflow::OrderEvent> OrderFlowController::handleOrderCheck
     return core::orderflow::OrderEvent::Failed;
 }
 
-AppConfig::ConfigSnapshot OrderFlowController::config() const
+net::ProtocolClient::ConfigSnapshot OrderFlowController::config() const
 {
     // 本流程自己的快照：候补在不在跑都与这里无关。
     return configFor(m_context);
@@ -303,7 +302,7 @@ void OrderFlowController::mayFrozenCurrentTrain(const QString &dispMsg)
 {
     if (config()->grabSetting.autoFrozenTrain) {
         logMessage(dispMsg);
-        m_state.mutableFrozenTrain().addFrozenTrain(
+        m_state.addFrozenTrain(
             core::trainLabel(orderDraft().trainCode, orderDraft().fromStationName,
                              orderDraft().toStationName),
             config()->grabSetting.frozenSeconds);

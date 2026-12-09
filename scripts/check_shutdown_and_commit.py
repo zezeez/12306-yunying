@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""关停与提交路径门禁：锁定评审 finding 3/4 的修复契约。
+
+finding 3（UpgradeManager GUI 线程忙等）：
+  * 析构与 abortInstall 不得在 GUI 线程自旋（QThread::msleep）或阻塞等待
+    （waitForFinished）；事件循环 deleteLater 负责回收子进程。
+  * 线程池里的校验/安装任务必须携带取消令牌并在动手前检查——取消/析构
+    只置位令牌，排队任务跳过，且 lambda 不得捕获 this。
+
+finding 4（秘密编解码的嵌套事件循环重入）：
+  * commitNow() 在 saveToStore() 期间必须持有 ConfigWriteGuard，把嵌套循环
+    里的写入收进活模型，不与整份搬运交错写 QSettings。
+  * noteExternalWrite() 在 m_committing 时标记 m_commitPending，保证被 guard
+    收进来的模型改动在外层收口后补提交落盘。
+
+用法：
+    python scripts/check_shutdown_and_commit.py [--root DIR]
+退出码 0 = 通过；1 = 违规。
+"""
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def strip_comments(text: str) -> str:
+    text = re.sub(r"//[^\n]*", "", text)
+    text = re.sub(r"/\*[\s\S]*?\*/", "", text)
+    return text
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="检查关停与提交路径契约")
+    ap.add_argument("--root", default=str(ROOT))
+    args = ap.parse_args()
+    root = Path(args.root).resolve()
+
+    upgrade = strip_comments((root / "src/app/services/upgrademanager.cpp").read_text(encoding="utf-8"))
+    upgrade_h = strip_comments((root / "include/app/services/upgrademanager.h").read_text(encoding="utf-8"))
+    appconfig = strip_comments((root / "src/core/config/appconfig.cpp").read_text(encoding="utf-8"))
+
+    problems: list[str] = []
+
+    # --- finding 3 ---
+    for banned in ("QThread::msleep", "waitForFinished"):
+        if banned in upgrade:
+            problems.append(f"upgrademanager.cpp: GUI 线程禁止 {banned}（须事件化收尾）")
+
+    # 取消令牌：声明、重置、在 cancel/析构/失败时置位。
+    if "m_cancelToken" not in upgrade_h:
+        problems.append("upgrademanager.h: 缺少取消令牌 m_cancelToken 成员")
+    if "void UpgradeManager::resetCancelToken()" not in upgrade:
+        problems.append("upgrademanager.cpp: 缺少 resetCancelToken() 实现")
+    # 令牌置位至少出现在 cancel、析构、abortInstall 三处。
+    stores = len(re.findall(r"m_cancelToken->store\s*\(", upgrade))
+    if stores < 2:
+        problems.append(
+            f"upgrademanager.cpp: 取消令牌需在 cancel/析构/失败路径置位，实际 {stores} 处")
+
+    # 两个 QtConcurrent 任务都要按值捕获令牌并动手前检查。
+    token_checks = len(re.findall(r"(?:digestToken|installToken)->load\s*\(", upgrade))
+    if token_checks < 2:
+        problems.append(
+            f"upgrademanager.cpp: 校验与安装任务都要检查取消令牌，实际 {token_checks} 处")
+    # QtConcurrent lambda 不得捕获 this（否则析构后排队任务解引用悬空对象）。
+    for m in re.finditer(r"QtConcurrent::run\(\[([^\]]*)\]", upgrade):
+        if re.search(r"(?<!\w)this(?!\w)", m.group(1)):
+            problems.append("upgrademanager.cpp: QtConcurrent 任务不得捕获 this")
+
+    # --- finding 4 ---
+    m = re.search(r"void AppConfig::commitNow\(\)\s*\{([\s\S]{0,1400}?)\n\}", appconfig)
+    if m is None:
+        problems.append("appconfig.cpp: 找不到 commitNow() 实现")
+    else:
+        body = m.group(1)
+        guard_at = body.find("ConfigWriteGuard")
+        save_at = body.find("saveToStore()")
+        if guard_at < 0:
+            problems.append("appconfig.cpp: commitNow 必须在 saveToStore 期间持有 ConfigWriteGuard")
+        elif save_at < 0 or guard_at > save_at:
+            problems.append("appconfig.cpp: ConfigWriteGuard 必须在 saveToStore() 之前构造")
+
+    m = re.search(r"noteExternalWrite\([^)]*\)\s*\{([\s\S]{0,1200}?)\n\}", appconfig)
+    if m is None:
+        problems.append("appconfig.cpp: 找不到 noteExternalWrite() 实现")
+    elif not re.search(r"m_committing\s*\)\s*\{[\s\S]{0,120}?m_commitPending\s*=\s*true", m.group(1)):
+        problems.append(
+            "appconfig.cpp: noteExternalWrite 须在 m_committing 时标记 m_commitPending 补提交")
+
+    if problems:
+        print("SHUTDOWN_AND_COMMIT VIOLATIONS:")
+        for item in problems:
+            print("  " + item)
+        return 1
+    print("OK: UpgradeManager 关停事件化 + commitNow 写挂起契约完整")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

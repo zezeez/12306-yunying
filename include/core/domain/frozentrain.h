@@ -1,10 +1,8 @@
 #ifndef FROZENTRAIN_H
 #define FROZENTRAIN_H
+
 #include <QMap>
 #include <QSet>
-#include <QString>
-#include <QTimer>
-#include <QObject>
 
 #include "core/domain/train_identify_key.h"
 
@@ -13,24 +11,28 @@
 // 键是结构化的车次身份（core::TrainIdentifyKey），不是拼出来的串：
 // 冻结表与选车算法、界面看到的是同一趟车，不会出现"界面说没冻结、
 // 算法说冻结了"这种对不上的情况。
-class FrozenTrain : public QObject
+//
+// 这里是纯值类型：不继承 QObject、没有 QTimer、没有信号。1Hz 的超时推进
+// 由 net 层的 NetworkStack 驱动，每拍调用 tick()。线程亲和性因此留在
+// 构造计时器的网络线程，core 不隐式携带"必须在哪个线程使用"的约束。
+class FrozenTrain
 {
-    Q_OBJECT
 public:
-    FrozenTrain(QObject *parent = nullptr);
-    ~FrozenTrain();
-    void addFrozenTrain(const core::TrainIdentifyKey &trainKey, int seconds);
+    FrozenTrain() = default;
+
+    // 返回 true 表示本表从空变为非空：调用方据此启动外部 tick 驱动。
+    bool addFrozenTrain(const core::TrainIdentifyKey &trainKey, int seconds);
     void removeFrozenTrain(const core::TrainIdentifyKey &trainKey);
-    bool queryTrainIsFrozen(const core::TrainIdentifyKey &trainKey);
+    bool queryTrainIsFrozen(const core::TrainIdentifyKey &trainKey) const;
     // 给 SelectionContext 用的值快照：一次拷贝，分析期间不再读这张活表。
     QSet<core::TrainIdentifyKey> snapshot() const;
-    void detectFrozenTimeout();
 
-signals:
-    void frozenChanged(const core::TrainIdentifyKey &trainKey, bool frozen);
+    // 由 net 层的定时器调用：所有剩余秒数减一，清除到期项。
+    // 返回 true 表示仍有未到期的冻结车次（false 时调用方可停止计时器）。
+    bool tick();
+
 private:
     QMap<core::TrainIdentifyKey, int> frozenTrain;
-    QTimer frozenTimer;
 };
 
 #endif // FROZENTRAIN_H

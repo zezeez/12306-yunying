@@ -1,6 +1,5 @@
 #include "net/pay/payclient.h"
 #include "core/config/data_paths.h"
-#include "core/config/appconfig.h"
 #include "core/domain/literals.h"
 #include "core/payflow/payflow.h"
 #include "lib/base64/include/base64.h"
@@ -70,7 +69,7 @@ PayClient::PayClient(HttpTransport &http, NetMetrics &metrics, core::LogBus &log
         return true;
     };
     const auto requireActivePay = [this](PayContext &context) {
-        const AppConfig::ConfigSnapshot config = configSnapshot();
+        const net::ProtocolClient::ConfigSnapshot config = configSnapshot();
         if (!config->paySetting.activePay) {
             context.failureCategory = core::FailureCategory::BusinessRejected;
             context.failureDetail =
@@ -452,7 +451,7 @@ bool PayClient::requestPayWebBusiness()
     }
 
     const QStringList banks = bankIds();
-    const AppConfig::ConfigSnapshot config = configSnapshot();
+    const net::ProtocolClient::ConfigSnapshot config = configSnapshot();
     const int payMethod = config->paySetting.payMethod < banks.size()
                               ? static_cast<int>(config->paySetting.payMethod)
                               : 0;

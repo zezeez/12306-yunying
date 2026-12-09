@@ -6,6 +6,9 @@
 #include <QProgressDialog>
 #include <QStringList>
 
+#include <atomic>
+#include <memory>
+
 #include "app/services/iupgradecontroller.h"
 #include "app/services/upgradelauncher.h"
 #include "app/state/upgradestatemachine.h"
@@ -44,6 +47,10 @@ public:
     bool manifestAcceptable(const QString &downloadUrl, const QString &sha256) const override;
     void prepareUpgrade() override;
     void cancelUpgrade();
+    // 重置取消标志：新一轮升级开始时调用。每次 QtConcurrent 任务都携带当前令牌，
+    // cancel/析构只置位，任务在真正动手前自查；令牌按值传进 lambda，工作线程
+    // 不持有 this，迟到结果也进不了状态机。
+    void resetCancelToken();
     void downloadProgress(qint64 bytesReceived, qint64 bytesTotal);
     void downloadFailed(const QUrl &url);
     // 下载完成：给出落盘文件的路径（不再传整包内容）。
@@ -91,6 +98,10 @@ private:
     // 释放仍由 upgradeFinished() 单一出口负责（UpgradeManager 非 QWidget，无法父子树托管）。
     QPointer<QProgressDialog> updatePd;
     QProcess *m_extractProcess = nullptr;
+    // QtConcurrent 校验/安装任务的取消令牌。堆分配 + 值捕获进 lambda：
+    // Cancel 时只置位，任务在动手前检查；工作线程不捕获 this，对象析构后
+    // 即便任务还没排到，也不会解引用已析构的 UpgradeManager。
+    std::shared_ptr<std::atomic<bool>> m_cancelToken = std::make_shared<std::atomic<bool>>(false);
     // SHA-256 校验与安装落地在线程池执行；GUI 只消费完成事实。
     QFutureWatcher<bool> *m_digestWatcher = nullptr;
     QFutureWatcher<core::update::InstallResult> *m_installWatcher = nullptr;

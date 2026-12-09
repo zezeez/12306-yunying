@@ -5,7 +5,6 @@
 #include <QSaveFile>
 #include <QTimer>
 
-#include "core/config/appconfig.h"
 #include "core/log/log_bus.h"
 #include "core/session/sessiondata.h"
 #include "core/domain/literals.h"

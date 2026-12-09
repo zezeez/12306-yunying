@@ -44,7 +44,7 @@ QueryTicket::QueryTicket(HttpTransport &http, NetMetrics &metrics, core::LogBus 
     qRegisterMetaType<core::FeedbackMessage>("core::FeedbackMessage");
 }
 
-AppConfig::ConfigSnapshot QueryTicket::config() const
+net::ProtocolClient::ConfigSnapshot QueryTicket::config() const
 {
     return configSnapshot();
 }
