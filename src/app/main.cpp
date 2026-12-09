@@ -159,6 +159,13 @@ int main(int argc, char *argv[])
     };
     mainWindow->setCdnTester(testCdn);
 
+    // A4/T1：窗口析构时经 executor 投递取消在途探测。它与随后的 delete stack
+    // 在同一网络线程按 FIFO 执行，先取消回调、再销毁网络栈。
+    const auto cancelCdnTest = [stack]() {
+        stack->executor()->post([stack]() { stack->cancelCdnTests(); });
+    };
+    mainWindow->setCdnTestCanceller(cancelCdnTest);
+
     // 按上次保存的配置恢复：关闭状态也会走一次，确保运行时不残留旧代理。
     applyCdn(configService.value(core::kCdnProxyEnabled, false).toBool(),
              configService.value(core::kCdnProxyPort, 8899).toInt(),

@@ -60,6 +60,9 @@ public:
     // 余票/票价是界面状态，不再从配置模型读取；由主窗口注入当前值。
     void setShowPriceProvider(std::function<bool()> provider) { m_showPriceProvider = std::move(provider); }
 
+    // A3：登录探测看门狗超时（毫秒）。默认 10s；测试可缩短以免拖慢套件。
+    void setLoginProbeTimeoutMs(int ms);
+
 public slots:
     // 界面入口：现在是空闲就开始，否则就是停。
     void toggle();
@@ -100,6 +103,10 @@ private:
     // 普通启动与定时到点共用的 preflight：先探测登录态，确认已登录再抓票。
     void beginGrabWithLoginProbe();
     void onLoginConfProbed(bool isLogin);
+    // A3：登录探测被状态机拒绝时的即时处理（脱离 WaitingLogin）。
+    void onLoginProbeRejected();
+    // A3：登录探测 10s 超时兜底；超时后状态回 Idle，迟到回包按状态隔离丢弃。
+    void onLoginProbeTimeout();
     // 把这一轮的选择一次性投递给网络线程：乘车人、席别与车次必须是同一份。
     void publishSelectionSnapshot();
     // 轮询计时器到点：按当前刷票模式算间隔并发一次查询。
@@ -124,6 +131,9 @@ private:
     QTimer *m_fixedTimer = nullptr;
     QTimer *m_progressTimer = nullptr;
     QTimer *m_skipMaintenanceTimer = nullptr;
+    // A3：登录探测的超时兜底定时器（单次触发）。代次由 WaitingLogin 状态本身
+    // 承担：超时后回 Idle，迟到回包在 onLoginConfProbed 处因状态不符被丢弃。
+    QTimer *m_loginProbeTimer = nullptr;
 
     // 抢票的三个状态：空闲 / 定时排队 / 正在抓。
     GrabState m_state = GrabState::Idle;

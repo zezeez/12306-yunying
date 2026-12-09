@@ -259,6 +259,17 @@ void NetworkStack::testCdnNodes(const QString &ipText,
     });
 }
 
+void NetworkStack::cancelCdnTests()
+{
+    if (QThread::currentThread() != thread()) {
+        m_logBus.post(QStringLiteral("取消 CDN 测试入口被跨线程调用，已拒绝（应由 NetworkExecutor::post 投递）"));
+        return;
+    }
+    if (m_cdnTestProber) {
+        m_cdnTestProber->cancel();
+    }
+}
+
 void NetworkStack::wireDomainCollaboration()
 {
     // 登录成功 → 拉乘车人、取公网 IP、初始化余票接口。

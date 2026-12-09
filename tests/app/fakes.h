@@ -29,6 +29,8 @@ public:
     void getLoginConf() override { ++loginConfCalls; }
     // 测试在界面线程显式回包，避免依赖网络线程时序。
     void emitLoginConf(bool isLogin) { emit loginConfProbed(isLogin); }
+    // A3：模拟登录状态机拒绝探测入口。
+    void emitLoginProbeRejected() { emit loginProbeRejected(); }
     void reportSessionLost() override { ++sessionLostCalls; }
     void onLogin() override {}
     void onSmsVerificationLogin(const QString &) override {}

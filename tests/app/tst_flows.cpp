@@ -31,6 +31,8 @@ private slots:
     void grabStopNeedsNoConfirmation();
     void grabPendingIsDistinctFromGrabbing();
     void pendingFixedTimeProbesLoginBeforeGrabbing();
+    void loginProbeRejectionLeavesWaitingLogin();   // A3
+    void loginProbeTimeoutLeavesWaitingLogin();      // A3
     void stopStationFlowOnlyEmitsIntent();
     void updateFlowDefersDownloadToConfirmation();
     void updateFlowRejectsBadManifest();
@@ -311,6 +313,94 @@ void FlowTest::pendingFixedTimeProbesLoginBeforeGrabbing()
     QVERIFY(!grab.isActive());
     QCOMPARE(loginRequired, 1);
     QCOMPARE(order.snapshotCalls, 0);
+}
+
+void FlowTest::loginProbeRejectionLeavesWaitingLogin()
+{
+    // A3：登录状态机拒绝探测入口时，抢票必须立即脱离 WaitingLogin，
+    // 而不是永远停在"正在检查登录状态"。
+    ConfigData config;
+    config.userConfig.staFromCode = QStringLiteral("VNP");
+    config.userConfig.staToName = QStringLiteral("北京南");
+    config.userConfig.tourDate = QStringLiteral("2026-12-04");
+
+    SelectionModel selection;
+    selection.setPassengers(QStringList{QStringLiteral("乘客甲")});
+    selection.setSeatTypes({QStringLiteral("二等座")});
+    const core::TrainIdentifyKey train(QStringLiteral("G1"),
+                                        QStringLiteral("北京南"),
+                                        QStringLiteral("上海虹桥"));
+    selection.setTrains({train}, {train});
+
+    FakeLoginService login;
+    FakeOrderFlowService order;
+    net::NetworkExecutor executor;
+    app::GrabController grab(&executor, &login, &order, &config, &selection, nullptr);
+
+    FlowConfirmation answer;
+    connect(&grab, &app::GrabController::confirmationRequested, &grab,
+            [&answer](const QString &, const QString &, FlowPromptStyle,
+                      const FlowConfirmation &onYes) { answer = onYes; });
+    int loginRequired = 0;
+    connect(&grab, &app::GrabController::loginRequired, &grab,
+            [&loginRequired]() { ++loginRequired; });
+
+    grab.toggle();
+    answer(true);
+    QCOMPARE(grab.state(), app::GrabState::WaitingLogin);
+    QTRY_COMPARE(login.loginConfCalls, 1);
+
+    login.emitLoginProbeRejected();
+    QCOMPARE(grab.state(), app::GrabState::Idle);
+    QVERIFY(!grab.isActive());
+    QCOMPARE(loginRequired, 1);
+    QCOMPARE(order.snapshotCalls, 0);
+}
+
+void FlowTest::loginProbeTimeoutLeavesWaitingLogin()
+{
+    // A3：探测请求丢失 / 回包不到达时，10s 看门狗（测试缩短）必须脱离 WaitingLogin。
+    ConfigData config;
+    config.userConfig.staFromCode = QStringLiteral("VNP");
+    config.userConfig.staToName = QStringLiteral("北京南");
+    config.userConfig.tourDate = QStringLiteral("2026-12-04");
+
+    SelectionModel selection;
+    selection.setPassengers(QStringList{QStringLiteral("乘客甲")});
+    selection.setSeatTypes({QStringLiteral("二等座")});
+    const core::TrainIdentifyKey train(QStringLiteral("G1"),
+                                        QStringLiteral("北京南"),
+                                        QStringLiteral("上海虹桥"));
+    selection.setTrains({train}, {train});
+
+    FakeLoginService login;
+    FakeOrderFlowService order;
+    net::NetworkExecutor executor;
+    app::GrabController grab(&executor, &login, &order, &config, &selection, nullptr);
+    grab.setLoginProbeTimeoutMs(60);
+
+    FlowConfirmation answer;
+    connect(&grab, &app::GrabController::confirmationRequested, &grab,
+            [&answer](const QString &, const QString &, FlowPromptStyle,
+                      const FlowConfirmation &onYes) { answer = onYes; });
+    int loginRequired = 0;
+    connect(&grab, &app::GrabController::loginRequired, &grab,
+            [&loginRequired]() { ++loginRequired; });
+
+    grab.toggle();
+    answer(true);
+    QCOMPARE(grab.state(), app::GrabState::WaitingLogin);
+    QTRY_COMPARE(login.loginConfCalls, 1);
+
+    // 不回包：看门狗触发后回到 Idle。
+    QTRY_COMPARE_WITH_TIMEOUT(grab.state(), app::GrabState::Idle, 2000);
+    QVERIFY(!grab.isActive());
+    QCOMPARE(loginRequired, 1);
+    QCOMPARE(order.snapshotCalls, 0);
+
+    // 超时后迟到的回包不得重新推进状态。
+    login.emitLoginConf(true);
+    QCOMPARE(grab.state(), app::GrabState::Idle);
 }
 
 void FlowTest::stopStationFlowOnlyEmitsIntent()

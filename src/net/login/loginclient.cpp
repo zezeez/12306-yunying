@@ -162,7 +162,15 @@ void LoginClient::setupFlow()
     attach(LoginSubmittingPassword, LoginFlowEvent::Succeeded, LoginSucceeded,
            [this](LoginContext &) { finishLogin(); return true; });
     attach(LoginProbingConf, LoginFlowEvent::Succeeded, LoginSucceeded,
-           [this](LoginContext &) { finishLogin(); return true; });
+           [this](LoginContext &) {
+               // A3：探测确认已登录也是一次 loginConfProbed(true) 事实。
+               // 过去只有未登录走 NoSession/SessionLost 边发 false，已登录路径
+               // 只发 loginSucceeded，导致等 loginConfProbed 的抢票前置探测永远
+               // 等不到 true。SessionFlow 只关心 false（弹登录页），收到 true 无副作用。
+               emit loginConfProbed(true);
+               finishLogin();
+               return true;
+           });
     const auto establishSession = [this](LoginContext &) {
         requestWebLogin();
         return true;
@@ -346,6 +354,13 @@ void LoginClient::captureAnonymousSessionIfNeeded()
 
 void LoginClient::getLoginConf()
 {
+    // A3：状态机在扫码轮询等在途态时 BeginConf 没有出边，advance 会静默拒绝，
+    // 请求根本不发、回包永不到达——抢票前置探测会永久卡在 WaitingLogin。
+    // 这里在入口先判守卫：不能进入探测就立即发布拒绝事实，让发起方脱离等待。
+    if (!m_flow.canBeginConf()) {
+        emit loginProbeRejected();
+        return;
+    }
     advance(LoginFlowEvent::BeginConf);
 }
 

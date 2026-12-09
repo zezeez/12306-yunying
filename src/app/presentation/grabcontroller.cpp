@@ -39,6 +39,16 @@ GrabController::GrabController(net::NetworkExecutor *executor, ILoginService *lo
     // 避免把启动时的那次探测误当成"定时到点后的确认"。
     connect(m_login, &ILoginService::loginConfProbed,
             this, &GrabController::onLoginConfProbed);
+    // A3：状态机拒绝探测入口时立即回事实，避免 WaitingLogin 永久等待。
+    connect(m_login, &ILoginService::loginProbeRejected,
+            this, &GrabController::onLoginProbeRejected);
+
+    // A3：登录探测超时兜底。单次触发；每次启动探测都重启并递增代次。
+    m_loginProbeTimer = new QTimer(this);
+    m_loginProbeTimer->setSingleShot(true);
+    m_loginProbeTimer->setInterval(10000);
+    connect(m_loginProbeTimer, &QTimer::timeout,
+            this, &GrabController::onLoginProbeTimeout);
 
     m_queryTimer = new QTimer(this);
     m_queryTimer->setInterval(1000);
@@ -154,6 +164,11 @@ void GrabController::startAfterConfirmation()
     beginGrabWithLoginProbe();
 }
 
+void GrabController::setLoginProbeTimeoutMs(int ms)
+{
+    m_loginProbeTimer->setInterval(ms > 0 ? ms : 10000);
+}
+
 void GrabController::beginGrabWithLoginProbe()
 {
     // Idle（手动确认后）与 Pending（定时到点）都从这里进入；其它状态说明
@@ -163,15 +178,20 @@ void GrabController::beginGrabWithLoginProbe()
     }
     m_state = GrabState::WaitingLogin;
     postLog(_("正在检查登录状态…"));
+    // A3：起一个 10s 看门狗。状态机拒绝入口、请求丢失或回包不到达时，
+    // 都能靠它脱离 WaitingLogin，不再出现"正在检查登录状态"永久卡住。
+    m_loginProbeTimer->start();
     m_executor->post([login = m_login]() { login->getLoginConf(); });
 }
 
 void GrabController::onLoginConfProbed(bool isLogin)
 {
     // 程序启动时的那次探测也走同一个信号：不在 WaitingLogin 就不属于本轮。
+    // 超时后状态已回 Idle，迟到的回包同样在这里被丢弃。
     if (m_state != GrabState::WaitingLogin) {
         return;
     }
+    m_loginProbeTimer->stop();
     if (!isLogin) {
         postLog(_("登录态已失效，抢票未启动；请先登录后再试。"));
         emit loginRequired();
@@ -179,6 +199,30 @@ void GrabController::onLoginConfProbed(bool isLogin)
         return;
     }
     enterGrabMode();
+}
+
+void GrabController::onLoginProbeRejected()
+{
+    // A3：登录状态机正忙（如扫码轮询中）拒绝了探测入口，请求根本没发出。
+    // 立即脱离 WaitingLogin，不等待一个永远不会到达的回包。
+    if (m_state != GrabState::WaitingLogin) {
+        return;
+    }
+    m_loginProbeTimer->stop();
+    postLog(_("登录流程正在进行中，暂无法确认登录态；抢票未启动，请稍后重试。"));
+    emit loginRequired();
+    stop();
+}
+
+void GrabController::onLoginProbeTimeout()
+{
+    // A3：10s 内没有任何探测回包（被拒绝未通知 / 请求丢失 / 网络卡住）。
+    if (m_state != GrabState::WaitingLogin) {
+        return;
+    }
+    postLog(_("检查登录状态超时，抢票未启动；请确认登录状态后重试。"));
+    emit loginRequired();
+    stop();
 }
 
 bool GrabController::scheduleFixedTime()
@@ -219,6 +263,10 @@ void GrabController::stop()
     // 幂等：空闲时什么都不做。
     if (m_state == GrabState::Idle) {
         return;
+    }
+    // A3：离开任何非 Idle 状态都停掉登录探测看门狗，避免残留定时器。
+    if (m_loginProbeTimer->isActive()) {
+        m_loginProbeTimer->stop();
     }
     if (m_state == GrabState::Pending) {
         // 还没进入抓票：只需要撤掉定时器，不必去停网络流程。

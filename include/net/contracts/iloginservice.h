@@ -49,6 +49,9 @@ signals:
     // 启动/重探的 getLoginConf 已回包：isLogin=true 表示当前已登录，
     // false 表示未登录。只发布探测结果，不代表登录态"失效"（那是 loginStateLost）。
     void loginConfProbed(bool isLogin);
+    // A3：getLoginConf 被登录状态机拒绝（例如正处于扫码轮询等在途态）时发布，
+    // 让发起方（抢票前置探测）能立即脱离等待，而不是永远等一个不会到达的回包。
+    void loginProbeRejected();
     // 服务端是否支持扫码登录。界面据此决定要不要给出扫码入口。
     void qrCodeLoginAvailable(bool available);
     // 二维码正在获取中（还没有拿到图）。

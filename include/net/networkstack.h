@@ -89,6 +89,11 @@ public:
     void testCdnNodes(const QString &ipText,
                       std::function<void(QStringList, QStringList)> done);
 
+    // A4/T1：取消在途的「测试节点」探测（只动测试 prober，不影响配置探测）。
+    // 由组合根经 executor() 投递，窗口析构时先执行它清掉回调，避免窗口已删而
+    // 网络线程仍持有指向窗口的 done。必须在网络线程调用。
+    void cancelCdnTests();
+
     // 经停/中间站查询的重启入口：查票域只声明接口，实际执行者是 MidTrainQuery。
     void restartMidStationQuery(const QList<core::TrainIdentifyKey> &selectedTrains,
                                 const QMap<QString, QString> &trainNoMap,

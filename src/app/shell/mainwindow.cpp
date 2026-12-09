@@ -33,6 +33,9 @@
 #include "core/session/sessiondata.h"
 #include "app/views/widgets/completeredit.h"
 #include "app/shell/appcontroller.h"
+
+// A4/T1：CDN 探测回调跨线程回传，用 QPointer 保护接收端生命周期。
+#include <QPointer>
 #include "app/services/notificationservice.h"
 #include "net/transport/networkexecutor.h"
 #include "net/common/netmetrics.h"
@@ -568,17 +571,30 @@ void MainWindow::connectServiceEvents()
     });
 
     // 「测试节点」只探测：结果从网络线程回到本对象，再排到界面线程写设置页。
+    // A4/T1：done 回调在网络线程触发，裸捕获 this / settingDialog 会在窗口析构后
+    // 变成悬空指针（退出顺序是 delete mainWindow → 之后才删网络栈）。改用 QPointer
+    // 作为接收端保护：网络线程侧第一道判空 + 排回界面线程后第二道判空。
     connect(settingDialog, &SettingDialog::cdnTestRequested, this, [this](const QString &ipText) {
         if (!m_cdnTester) {
             return;
         }
-        m_cdnTester(ipText, [this](const QStringList &available, const QStringList &rejected) {
+        QPointer<MainWindow> self(this);
+        QPointer<SettingDialog> dialog(settingDialog);
+        m_cdnTester(ipText, [self, dialog](const QStringList &available, const QStringList &rejected) {
+            // 第一道闸：回调在网络线程触发，此时窗口可能已开始析构。
+            if (!self) {
+                return;
+            }
+            // invokeMethod 的接收者用 QPointer.data()：即便投递窗口期内窗口析构，
+            // Qt 也会在界面线程丢弃排队的事件，不会对悬空对象执行 lambda。
             QMetaObject::invokeMethod(
-                this,
-                [this, available, rejected]() {
-                    if (settingDialog != nullptr) {
-                        settingDialog->showCdnTestResult(available, rejected);
+                self.data(),
+                [self, dialog, available, rejected]() {
+                    // 第二道闸：已回到界面线程，此处判空与析构同线程，绝对可靠。
+                    if (!self || !dialog) {
+                        return;
                     }
+                    dialog->showCdnTestResult(available, rejected);
                 },
                 Qt::QueuedConnection);
         });
@@ -1514,7 +1530,18 @@ void MainWindow::setCdnTester(
     m_cdnTester = std::move(tester);
 }
 
+void MainWindow::setCdnTestCanceller(std::function<void()> canceller)
+{
+    m_cdnTestCanceller = std::move(canceller);
+}
+
 MainWindow::~MainWindow()
 {
+    // A4/T1：在窗口仍存活时先清掉网络侧在途探测回调。它经 executor 投递，
+    // 与随后 main() 里的 delete stack 按 FIFO 顺序在同一网络线程执行，
+    // 因此先于 NetworkStack 析构完成——不再依赖那个太晚的 cancel。
+    if (m_cdnTestCanceller) {
+        m_cdnTestCanceller();
+    }
     delete ui;
 }

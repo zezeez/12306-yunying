@@ -6,7 +6,7 @@
 > 这份清单存在的理由：评审 finding 14 指出文档里的数字没有生成机制，
 > 正在退化成不可信的「历史快照」。
 
-生成时的提交：`af3bc78`
+生成时的提交：`ddbabbd`
 
 ## 测试
 
@@ -43,14 +43,14 @@
 
 ## 静态门禁
 
-- 门禁数量：**26**（清单唯一来源：`scripts/gates.txt`）
+- 门禁数量：**28**（清单唯一来源：`scripts/gates.txt`）
 
 ## 体量被盯住的文件
 
 | 文件 | 行数 |
 | --- | ---: |
-| `src/app/shell/mainwindow.cpp` | 1520 |
-| `include/app/shell/mainwindow.h` | 253 |
+| `src/app/shell/mainwindow.cpp` | 1547 |
+| `include/app/shell/mainwindow.h` | 259 |
 | `src/app/views/dialogs/settingdialog.cpp` | 214 |
 | `include/app/views/dialogs/settingdialog.h` | 100 |
 | `src/app/views/dialogs/settings/settingspage.cpp` | 20 |
@@ -70,7 +70,7 @@
 
 ## net 契约信号
 
-- 契约头里的 `void ...(` 声明数（含信号与非信号方法）：**35**
+- 契约头里的 `void ...(` 声明数（含信号与非信号方法）：**36**
 
 > 事实信号与 UI 命令信号的逐条清单见 `docs/ARCHITECTURE.md` 的 net 契约一节。
 

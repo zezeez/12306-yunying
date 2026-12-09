@@ -35,5 +35,7 @@ check_log_diagnostics.py
 check_widget_ownership.py
 check_table_refresh.py
 check_query_cookie.py
+check_cdn_callback_lifetime.py
+check_login_probe.py
 selftest_redaction.py
 selftest_log_sinks.py

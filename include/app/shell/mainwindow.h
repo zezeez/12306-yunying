@@ -93,6 +93,11 @@ public:
     // 由组合根注入：把「测试节点」请求投递到网络线程，结果回调再投回界面线程。
     void setCdnTester(std::function<void(QString, std::function<void(QStringList, QStringList)>)> tester);
 
+    // A4/T1：由组合根注入「取消在途 CDN 探测」的窄接口。窗口析构时先调用它，
+    // 在网络线程侧清掉探测回调，避免 delete mainWindow 之后网络线程仍持有
+    // 指向本窗口的 std::function（NetworkStack 的 cancel 来得太晚）。
+    void setCdnTestCanceller(std::function<void()> canceller);
+
 public slots:
 
 protected:
@@ -238,6 +243,7 @@ private:
     core::ConfigService &m_configService;
     std::function<void(bool, int, QString)> m_cdnConfigApplier;
     std::function<void(QString, std::function<void(QStringList, QStringList)>)> m_cdnTester;
+    std::function<void()> m_cdnTestCanceller;
 
     app::FlowView *m_flowView = nullptr;  // 所有 flow 的对话框/样式渲染出口
     UpgradeManager *m_upgrade = nullptr;  // 真正下载与安装更新包的 view 侧对象
