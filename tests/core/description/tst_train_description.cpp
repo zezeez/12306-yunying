@@ -1,5 +1,6 @@
 #include <QtTest>
 
+#include <QDebug>
 #include <QSet>
 
 #include "core/domain/train_description.h"
@@ -111,8 +112,8 @@ void TrainDescriptionTest::selectionKeyDebugOutputShowsFields()
 {
     const core::TrainIdentifyKey key =
         core::trainLabel(QStringLiteral("G1"), QStringLiteral("北京南"), QStringLiteral("上海虹桥"));
-    // QDebug 的输出是 UTF-8 字节：中文站名要按 UTF-8 解码才对得上。
-    const QString text = QString::fromUtf8(QDebug::toBytes(key));
+    // QDebug 的输出走 QString 文本流：中文站名要能原样进入结果。
+    const QString text = QDebug::toString(key);
     QVERIFY2(text.contains(QStringLiteral("G1")), qPrintable(text));
     QVERIFY2(text.contains(QStringLiteral("北京南")), qPrintable(text));
     QVERIFY2(text.contains(QStringLiteral("上海虹桥")), qPrintable(text));
