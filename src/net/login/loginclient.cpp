@@ -799,9 +799,13 @@ void LoginClient::qrFetchReply(QNetworkReply *reply)
     const core::ReplyResult replyCheck = http().replyIsOk(reply, response);
     const int resultCode = response[_("result_code")].toInt();
     if (replyCheck.isOk() && resultCode == 0) {
+        const core::QrCodePayload payload = core::QrCodePayload::parse(response);
+        // 轮询标识必须来自这一次取码回包：空 uuid 的 checkqr 会被服务端
+        // 当成已失效，界面刚显示二维码就跳“二维码已失效”。
+        m_context.qrUuid = payload.uuid;
         m_context.qrRetry = 0;
         emit qrCodeLoadingChanged(false);
-        emit qrCodeReceived(core::QrCodePayload::parse(response));
+        emit qrCodeReceived(payload);
         advance(eventOf(judgeQrFetchReply(true, 0, false, 0, kMaxQrCodeRetries)));
         return;
     }
