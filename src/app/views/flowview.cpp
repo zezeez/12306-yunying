@@ -6,6 +6,7 @@
 #include "net/transport/networkexecutor.h"
 
 #include <QDialog>
+#include <QFrame>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
@@ -86,14 +87,22 @@ void FlowView::showVersionDialog(const QString &title, const QString &message,
 
     QVBoxLayout vlayout(&dialog);
     QScrollArea scrollArea(&dialog);
+    scrollArea.setObjectName(QStringLiteral("dialogScrollArea"));
+    scrollArea.setFrameShape(QFrame::NoFrame);
+    scrollArea.setWidgetResizable(true);
     QLabel label(&scrollArea);
+    label.setObjectName(QStringLiteral("dialogText"));
     label.setText(message);
-    label.setMargin(10);
+    label.setWordWrap(true);
+    label.setAlignment(Qt::AlignLeft | Qt::AlignTop);
+    label.setTextInteractionFlags(Qt::TextBrowserInteraction);
     scrollArea.setWidget(&label);
     vlayout.addWidget(&scrollArea);
 
     QPushButton yes(tr("是"), &dialog);
+    yes.setObjectName(QStringLiteral("primaryButton"));
     QPushButton no(tr("否"), &dialog);
+    no.setObjectName(QStringLiteral("secondaryButton"));
     connect(&yes, &QPushButton::clicked, &dialog, [&dialog, &onYes]() {
         dialog.accept();
         if (onYes) {
@@ -114,10 +123,8 @@ void FlowView::showVersionDialog(const QString &title, const QString &message,
     hlayout.addStretch();
     vlayout.addLayout(&hlayout);
 
-    dialog.setStyleSheet("QDialog { background-color: #EEE9E9; }"
-                         "QLabel { background-color: #F5F5F5; } "
-                         "QScrollArea { background-color: #F5F5F5; }");
-    dialog.resize(300, 300);
+    // 对话框底色、卡片与按钮全部复用 main.qss，不再写内联颜色。
+    dialog.resize(360, 300);
     dialog.exec();
 }
 

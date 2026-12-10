@@ -56,7 +56,8 @@ private slots:
     void applyLogFilter();
 
 private:
-    void recordLine(const QString &line, const QColor &color);
+    // 无效颜色表示普通日志：不写字符格式，跟随 QPlainTextEdit 的主题色。
+    void recordLine(const QString &line, const QColor &color = QColor());
     bool lineMatchesFilter(const QString &line) const;
 
     QPlainTextEdit *m_browser = nullptr;
@@ -66,6 +67,7 @@ private:
     QComboBox *m_filterCb = nullptr;
     QLineEdit *m_searchLe = nullptr;
     // 原始日志行与颜色：过滤时按这份缓存重放，不丢失历史。
+    // 无效颜色是普通日志的标记，重放时继续跟随主题色。
     // 用 deque：超过上限时从头弹出行是 O(1)，QVector::remove(0, n) 要搬移整段。
     std::deque<std::pair<QString, QColor>> m_logEntries;
     std::function<bool()> m_isFlowBusy;

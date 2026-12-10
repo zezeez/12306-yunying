@@ -164,6 +164,11 @@ make -j8       # 或 Windows 下的 nmake / mingw32-make
 文件里出现中文注释会导致整份工程被解析为空（表现为 `undefined reference to qMain`、
 TARGET 回退成 `yunying.exe`、stderr 出现 `MultiByteToWideChar: Cannot convert multibyte text`）。
 
+macOS 26 / Xcode 26 的 SDK 移除了 `AGL.framework`，而 Qt 6.6 的 macx mkspec 仍会通过
+`QMAKE_LIBS_OPENGL`/`QMAKE_LIBS_OPENGL_QT` 追加 `-framework AGL`。`common.pri` 在 `macx`
+作用域里把两者改为只链接 `-framework OpenGL`，并加上 `CONFIG += sdk_no_version_check`，
+因此 Qt 6.6 仍可在新 SDK 上构建；升级 Qt 后可删除这段兼容配置。
+
 ### 发布流水线
 
 `.github/workflows/` 下三个工作流：
@@ -1914,7 +1919,7 @@ Flow 渲染边界（审查第 13 条）：
   `loginPage*Requested`、`stopStationResultReady`；用户选择经回调回传后才推进状态。
 - 新增 `app::FlowView`（`include/app/views/flowview.h`）：唯一持有 `LoginDialog`
   与渲染样式的地方。`Question` 用富文本 `QMessageBox`、`Warning` 用警告框、
-  `VersionInfo` 用带原样 QSS 的版本对话框；停靠站表格也在这里拼装。
+  `VersionInfo` 用复用 `main.qss` 的版本对话框；停靠站表格也在这里拼装。
 - 依赖收窄：`SessionFlow` 不再持有登录页；`StopStationFlow` 的行数据由
   `TrainTableController::selectedStopStationArgs()` 通过窄回调注入；`UpdateFlow`
   只认 `IUpgradeController`，`UpgradeManager`（含 `QProgressDialog`）由主窗口持有。

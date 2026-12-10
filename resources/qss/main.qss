@@ -526,17 +526,70 @@ QTabBar::tab:!selected {
     margin-top: 2px;
 }*/
 
+/* ---------- 对话框：沿用主窗口的浅蓝灰底、白色卡片与深蓝文字 ---------- */
+
 QDialog {
-    background-color: #F8F8F8;
+    background-color: #F7F9FC;
+    color: #274B6D;
 }
 
-/* QPlainTextEdit 不是 QTextEdit 的子类，日志栏换控件后要按对象名补回同款描边。 */
-QTextEdit,
-QPlainTextEdit#logBrowser,
-QPlainTextEdit#logHistoryBrowser {
-    padding: 4px;
-    border: 2px solid #8f8f91;
+/* 对话框里的普通文字默认跟随主界面的正文色；带 objectName 的标签
+   （formError / settingsHint / toast 等）仍由各自规则覆盖。 */
+QDialog QLabel {
+    color: #274B6D;
+}
+
+/* 设置页用 QGroupBox 分组：与主界面的卡片一致，不再露出系统默认的灰色边框。 */
+QDialog QGroupBox {
+    background: #FFFFFF;
+    border: 1px solid #E3E8EF;
     border-radius: 6px;
+    margin-top: 12px;
+    padding: 8px;
+}
+
+QDialog QGroupBox::title {
+    subcontrol-origin: margin;
+    subcontrol-position: top left;
+    left: 10px;
+    padding: 0 4px;
+    color: #123B6D;
+    font-weight: 600;
+}
+
+/* 版本说明等纯文本对话框内容：放进白色卡片里，与主界面内容区同色。 */
+QScrollArea#dialogScrollArea {
+    background: #FFFFFF;
+    border: 1px solid #DCE6EF;
+    border-radius: 6px;
+}
+
+QScrollArea#dialogScrollArea > QWidget > QWidget {
+    background: transparent;
+}
+
+QLabel#dialogText {
+    background: transparent;
+    color: #274B6D;
+    padding: 12px;
+}
+
+/* 对话框底部按钮与主界面按钮同高，主行动复用 primaryButton。 */
+QDialogButtonBox {
+    padding-top: 4px;
+}
+
+/* QPlainTextEdit 不是 QTextEdit 的子类，统一按同一套浅蓝描边处理；
+   设置页的 CDN 文本框与日志栏因此不会再露出系统默认样式。 */
+QTextEdit,
+QPlainTextEdit {
+    padding: 4px;
+    border: 1px solid #C7DCF0;
+    border-radius: 6px;
+    background: #FFFFFF;
+    color: #274B6D;
+    selection-background-color: #BBD8F2;
+    selection-color: #10263A;
 }
 
 /* 下拉单选：与 QLineEdit / chip 共用浅描边 + 蓝色文字的设计语言。
@@ -588,9 +641,14 @@ QComboBox QAbstractItemView {
 }
 
 QSpinBox {
-    border: 1px solid gray;
-    border-radius: 4px;
-    padding: 2px;
+    border: 1px solid #C7DCF0;
+    border-radius: 6px;
+    padding: 2px 6px;
+    min-height: 24px;
+    background: #FFFFFF;
+    color: #16568C;
+    selection-background-color: #BBD8F2;
+    selection-color: #10263A;
 }
 
 QSpinBox::up-button {
@@ -629,6 +687,7 @@ QSpinBox::up-arrow:pressed {
 
 QSpinBox:hover,
 QSpinBox:focus {
+    background: #F4F9FF;
     border-color: #2F80C8;
 }
 
@@ -698,9 +757,14 @@ QToolTip {
 }
 
 QDateTimeEdit {
-    border: 1px solid gray;
-    border-radius: 4px;
-    padding: 2px;
+    border: 1px solid #C7DCF0;
+    border-radius: 6px;
+    padding: 2px 6px;
+    min-height: 24px;
+    background: #FFFFFF;
+    color: #16568C;
+    selection-background-color: #BBD8F2;
+    selection-color: #10263A;
 }
 
 QDateTimeEdit::up-button {
@@ -739,6 +803,7 @@ QDateTimeEdit::up-arrow:pressed {
 
 QDateTimeEdit:hover,
 QDateTimeEdit:focus {
+    background: #F4F9FF;
     border-color: #2F80C8;
 }
 

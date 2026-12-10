@@ -20,6 +20,16 @@ msvc {
     QMAKE_CXXFLAGS += /W4
 }
 
+# macOS 26 / Xcode 26 SDK removed AGL.framework, but Qt 6.6's macx mkspec still
+# appends "-framework AGL" through QMAKE_LIBS_OPENGL(_QT). Qt 6 does not use AGL
+# anymore, so link only OpenGL. The SDK version check is also suppressed because
+# Qt 6.6 predates the macOS 26 SDK; with AGL removed the build stays compatible.
+macx {
+    QMAKE_LIBS_OPENGL = -framework OpenGL
+    QMAKE_LIBS_OPENGL_QT = -framework OpenGL
+    CONFIG += sdk_no_version_check
+}
+
 # Release builds compile qDebug() out entirely; request/response bodies and SMTP
 # sessions must not reach a user's console or CI log.  Keep the debug builds
 # verbose, and keep qWarning/qCritical (they are diagnostics, not payload dumps).

@@ -21,8 +21,6 @@
 
 namespace {
 
-const QColor kNormalLogColor(0, 139, 139);
-
 // 全栏统一的时间戳格式（带毫秒），彩色日志与总线日志都用同一套，方便对比间隔。
 QString stampedLine(const QDateTime &timestamp, const QString &text)
 {
@@ -30,12 +28,13 @@ QString stampedLine(const QDateTime &timestamp, const QString &text)
         + QStringLiteral(" ") + text;
 }
 
-// 日志一律按纯文本插入，颜色写进字符格式。QPlainTextEdit 不做富文本解析，
-// 服务端回包里的 <a> 等标签不会再影响日志栏样式。
+// 日志一律按纯文本插入。普通日志不设置前景色，继承 QPlainTextEdit 的
+// main.qss 主题色；只有强调日志才写入 QTextCharFormat 的颜色。
+// QPlainTextEdit 不做富文本解析，服务端回包里的 <a> 等标签不会再影响日志栏样式。
 // 淘汰交给 QPlainTextEdit::setMaximumBlockCount：它只重排变更块，不像
 // QTextBrowser 那样从文档头部重走整篇布局（5000 行上限下约 3.8ms/行）。
 // 自动滚动只在追加前已经停在底部时发生，用户向上翻看时不会被强行拉回。
-void appendColoredLine(QPlainTextEdit *edit, const QString &line, const QColor &color)
+void appendLogLine(QPlainTextEdit *edit, const QString &line, const QColor &color)
 {
     if (edit == nullptr) {
         return;
@@ -51,7 +50,10 @@ void appendColoredLine(QPlainTextEdit *edit, const QString &line, const QColor &
         cursor.insertBlock();
     }
     QTextCharFormat format;
-    format.setForeground(QBrush(color));
+    // 无效颜色表示“跟随主题”，这时不写 foreground，让 QSS 的 color 生效。
+    if (color.isValid()) {
+        format.setForeground(QBrush(color));
+    }
     cursor.insertText(line, format);
 
     if (followTail) {
@@ -126,9 +128,9 @@ LogDock::LogDock(QWidget *parent)
 void LogDock::appendLog(const QString &text)
 {
     const QString line = stampedLine(QDateTime::currentDateTime(), text);
-    recordLine(line, kNormalLogColor);
+    recordLine(line);
     if (m_isFlowBusy && m_isFlowBusy()) {
-        appendColoredLine(m_historyBrowser, line, kNormalLogColor);
+        appendLogLine(m_historyBrowser, line, QColor());
     }
 }
 
@@ -147,9 +149,9 @@ void LogDock::onBusMessage(const QDateTime &timestamp, const QString &text)
             line += QStringLiteral(" (+%1ms)").arg(lagMs);
         }
     }
-    recordLine(line, kNormalLogColor);
+    recordLine(line);
     if (m_isFlowBusy && m_isFlowBusy()) {
-        appendColoredLine(m_historyBrowser, line, kNormalLogColor);
+        appendLogLine(m_historyBrowser, line, QColor());
     }
 }
 
@@ -160,7 +162,7 @@ void LogDock::recordLine(const QString &line, const QColor &color)
         m_logEntries.pop_front();
     }
     if (lineMatchesFilter(line)) {
-        appendColoredLine(m_browser, line, color);
+        appendLogLine(m_browser, line, color);
     }
 }
 
@@ -190,7 +192,7 @@ void LogDock::applyLogFilter()
     m_browser->clear();
     for (const auto &entry : m_logEntries) {
         if (lineMatchesFilter(entry.first)) {
-            appendColoredLine(m_browser, entry.first, entry.second);
+            appendLogLine(m_browser, entry.first, entry.second);
         }
     }
 }
