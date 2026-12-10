@@ -1,12 +1,58 @@
 #include <QtTest/QtTest>
 
+#include <QCoreApplication>
+#include <QElapsedTimer>
 #include <QEventLoop>
+#include <QFileInfo>
 #include <QNetworkProxy>
 #include <QNetworkProxyQuery>
+#include <QPointer>
+#include <QProcess>
+#include <QSslSocket>
 #include <QTimer>
 
 #include "net/cdn/cdnprobe.h"
 #include "net/cdn/cdnproxy.h"
+
+namespace {
+
+// 假 QProcess：不真正拉起可执行文件，测试按需发 started/errorOccurred/finished。
+// 这样"启动失败"和"started 永不到达"都能确定性地复现，不必真的挂一个进程。
+// started 带 QPrivateSignal，派生类不能 emit，统一走元对象按名字调用信号。
+class FakeProcess : public QProcess
+{
+public:
+    using QProcess::QProcess;
+
+    void fireStarted()
+    {
+        QMetaObject::invokeMethod(this, "started", Qt::QueuedConnection);
+    }
+    void fireFailed(ProcessError error)
+    {
+        QMetaObject::invokeMethod(this, "errorOccurred", Qt::QueuedConnection,
+                                  Q_ARG(QProcess::ProcessError, error));
+    }
+    void fireFinished(int code = 0, ExitStatus status = NormalExit)
+    {
+        QMetaObject::invokeMethod(this, "finished", Qt::QueuedConnection,
+                                  Q_ARG(int, code),
+                                  Q_ARG(QProcess::ExitStatus, status));
+    }
+};
+
+template <typename Predicate>
+bool waitFor(Predicate predicate, int waitMs = 2000)
+{
+    QElapsedTimer timer;
+    timer.start();
+    while (!predicate() && timer.elapsed() < waitMs) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+    }
+    return predicate();
+}
+
+} // namespace
 
 class CdnTest : public QObject
 {
@@ -22,6 +68,12 @@ private slots:
     void cancelIgnoresLateResult();
     void newRunInvalidatesPrevious();
     void lateCallbackAfterDestroyIsSafe();
+
+    // 评审 13：最严重的几处风险此前只靠门禁，没有运行时用例。
+    void destroyWithInFlightSocketIsSafe();
+    void controllerFailedToStartIsReported();
+    void fakeProcessNeverSignalsStartedTimesOut();
+    void lateFinishedFromOldGenerationIsIgnored();
 };
 
 void CdnTest::parsesOneIpPerLine()
@@ -212,6 +264,129 @@ void CdnTest::lateCallbackAfterDestroyIsSafe()
     pending.first()(true);
     QTest::qWait(50);
     QVERIFY(!delivered);
+}
+
+void CdnTest::destroyWithInFlightSocketIsSafe()
+{
+    // 评审 13：真实 TLS 路径下 socket 在途时销毁 Prober。修复前 socket 无父对象、
+    // cancel 不撤销在途连接；修复后析构走 abortInFlight()，迟到事件不再解引用已释放对象。
+    // 用不可达地址 + 较长超时，保证销毁时 socket 确实还在 flight 中。
+    QPointer<QSslSocket> socket;
+    bool delivered = false;
+    {
+        net::cdn::Prober prober(nullptr, {}, 5000);
+        prober.start({ QStringLiteral("203.0.113.1") },
+                     [&](const QStringList &) { delivered = true; });
+        const QList<QSslSocket *> live = prober.findChildren<QSslSocket *>();
+        QVERIFY2(!live.isEmpty(), "真实 TLS 路径应创建在途 QSslSocket");
+        socket = live.first();
+    } // 析构时 socket 仍在途
+
+    // 析构后驱动事件循环：socket 已被 disconnect + abort，迟到事件不得触发 done。
+    QTest::qWait(100);
+    QVERIFY(!delivered);
+    // socket 以 Prober 为父且经 deleteLater 回收（若 deleteLater 尚未处理也不悬空）。
+    if (socket) {
+        QVERIFY(socket->state() == QAbstractSocket::UnconnectedState);
+    }
+}
+
+void CdnTest::controllerFailedToStartIsReported()
+{
+    // 评审 13：子进程启动失败（FailedToStart）必须上报 lastError、回落 runtime，
+    // 且不能依赖 finished 到来（失败时它可能永不到达）。
+    net::cdn::Runtime runtime;
+    runtime.setState(true, 9123);
+    net::cdn::Controller controller(runtime, nullptr,
+                                    QCoreApplication::applicationFilePath());
+    FakeProcess *fake = nullptr;
+    controller.setProcessFactory([&](QObject *parent) {
+        fake = new FakeProcess(parent);
+        return static_cast<QProcess *>(fake);
+    });
+    controller.setProcessStarter([](QProcess *process, const QString &, const QStringList &) {
+        static_cast<FakeProcess *>(process)->fireFailed(QProcess::FailedToStart);
+    });
+
+    net::cdn::Config config;
+    config.enabled = true;
+    config.port = 9123;
+    config.addresses = { QStringLiteral("1.2.3.4") };
+    controller.apply(config);
+
+    QVERIFY(waitFor([&]() { return !controller.lastError().isEmpty(); }));
+    QVERIFY(!runtime.enabled());
+    QVERIFY(!controller.isRunning());
+    QVERIFY(fake != nullptr);
+    // errorOccurred 分支显式回收，m_process 归空，后续 stop 不应重复 terminate。
+    controller.stop();
+    QVERIFY(!controller.isRunning());
+}
+
+void CdnTest::fakeProcessNeverSignalsStartedTimesOut()
+{
+    // 评审 13：假 QProcess 既不 started 也不 error——启动超时兜底必须生效，
+    // 且全程不阻塞网络线程（apply() 同步返回，后续由定时器事件驱动）。
+    net::cdn::Runtime runtime;
+    net::cdn::Controller controller(runtime, nullptr,
+                                    QCoreApplication::applicationFilePath());
+    controller.setProcessFactory([](QObject *parent) {
+        return static_cast<QProcess *>(new FakeProcess(parent));
+    });
+    //  starter 故意什么都不做：never emits started / errorOccurred。
+    controller.setProcessStarter([](QProcess *, const QString &, const QStringList &) {});
+    controller.setStartTimeoutMs(30);
+
+    net::cdn::Config config;
+    config.enabled = true;
+    config.port = 9123;
+    config.addresses = { QStringLiteral("1.2.3.4") };
+
+    QElapsedTimer elapsed;
+    elapsed.start();
+    controller.apply(config);
+    QVERIFY2(elapsed.elapsed() < 500, "apply() 必须事件驱动返回，不得 waitForStarted 阻塞");
+    QVERIFY(!runtime.enabled()); // started 未到，runtime 不能提前置 true
+
+    QVERIFY(waitFor([&]() { return controller.lastError().contains(QStringLiteral("启动超时")); }));
+    QVERIFY(!runtime.enabled());
+}
+
+void CdnTest::lateFinishedFromOldGenerationIsIgnored()
+{
+    // 评审 13：一次 apply 重启代理时，旧进程迟到的 finished 不得改写新代理的 runtime。
+    net::cdn::Runtime runtime;
+    net::cdn::Controller controller(runtime, nullptr,
+                                    QCoreApplication::applicationFilePath());
+    QList<FakeProcess *> started;
+    controller.setProcessFactory([&](QObject *parent) {
+        auto *fake = new FakeProcess(parent);
+        started.append(fake);
+        return static_cast<QProcess *>(fake);
+    });
+    controller.setProcessStarter([&](QProcess *process, const QString &, const QStringList &) {
+        static_cast<FakeProcess *>(process)->fireStarted();
+    });
+
+    net::cdn::Config first;
+    first.enabled = true;
+    first.port = 9123;
+    first.addresses = { QStringLiteral("1.2.3.4") };
+    controller.apply(first);
+    QVERIFY(waitFor([&]() { return runtime.enabled() && runtime.port() == 9123; }));
+    QCOMPARE(started.size(), 1);
+
+    net::cdn::Config second = first;
+    second.port = 9222;
+    controller.apply(second);
+    QVERIFY(waitFor([&]() { return runtime.enabled() && runtime.port() == 9222; }));
+    QCOMPARE(started.size(), 2);
+
+    // 旧代进程"迟到"的崩溃退出：其信号已 disconnect，代次也不符，均不得生效。
+    started.at(0)->fireFinished(1, QProcess::CrashExit);
+    QCoreApplication::processEvents();
+    QVERIFY(runtime.enabled());
+    QCOMPARE(runtime.port(), quint16(9222));
 }
 
 QTEST_MAIN(CdnTest)

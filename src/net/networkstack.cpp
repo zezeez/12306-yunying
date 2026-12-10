@@ -365,6 +365,13 @@ void NetworkStack::restartMidStationQuery(const QList<core::TrainIdentifyKey> &s
     m_midTrain->start(selection);
 }
 
+void NetworkStack::setQueryBaseUrlForTest(const QString &url)
+{
+    if (m_state) {
+        m_state->setLeftTicketUrl(url);
+    }
+}
+
 void NetworkStack::shutdown()
 {
     // 销毁 QNetworkAccessManager / CookieJar / QTimer 必须在对象所属线程。

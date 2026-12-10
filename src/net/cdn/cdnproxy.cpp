@@ -190,7 +190,7 @@ void Controller::scheduleStartTimeout(QProcess *process, int generation)
         // 超时仍走事件驱动终止：不 waitForFinished。
         terminateProcess();
     });
-    m_startTimer->start(kStartTimeoutMs);
+    m_startTimer->start(m_startTimeoutMs > 0 ? m_startTimeoutMs : kStartTimeoutMs);
 }
 
 void Controller::onProcessFinished(QProcess *process, int generation)
@@ -279,7 +279,7 @@ void Controller::apply(const Config &config)
 
     ++m_generation;
     const int generation = m_generation;
-    QProcess *process = new QProcess(this);
+    QProcess *process = m_processFactory ? m_processFactory(this) : new QProcess(this);
     process->setProcessChannelMode(QProcess::MergedChannels);
     // QPointer 捕获：进程被回收后回调里判空，绝不碰悬空指针。
     QPointer<QProcess> weak = process;
@@ -335,7 +335,11 @@ void Controller::apply(const Config &config)
     args << QLatin1String("--port") << QString::number(config.port);
     args.append(config.addresses);
     scheduleStartTimeout(process, generation);
-    process->start(program, args);
+    if (m_processStarter) {
+        m_processStarter(process, program, args);
+    } else {
+        process->start(program, args);
+    }
     // 注意：这里不 waitForStarted。runtime 等 started 信号到达才置 true；
     // 探测结束后若进程还没起来，QNAM 保持直连，不会连到尚未监听的端口。
 }

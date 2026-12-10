@@ -9,6 +9,7 @@
 #include <QStringList>
 
 #include <atomic>
+#include <functional>
 
 class QNetworkProxyQuery;
 class QProcess;
@@ -92,6 +93,18 @@ public:
     QString lastError() const;
     QString programPath() const;
 
+    // 测试注入点：返回由其所属父对象持有的 QProcess，供假进程模拟"启动失败/挂起"。
+    // 返回空则用真实 QProcess（生产路径）。程序路径仍走 programPath() 的存在性检查，
+    // 因此注入的假进程不改变 QFileInfo::exists 的前置条件。
+    using ProcessFactory = std::function<QProcess *(QObject *parent)>;
+    void setProcessFactory(ProcessFactory factory) { m_processFactory = std::move(factory); }
+    // 启动动作注入：假进程不真正拉起可执行文件，而是按需发 started/errorOccurred，
+    // 用来模拟"启动失败"与"挂起不响应"两条路径。
+    using ProcessStarter = std::function<void(QProcess *, const QString &, const QStringList &)>;
+    void setProcessStarter(ProcessStarter starter) { m_processStarter = std::move(starter); }
+    // 启动超时可注入，测试不必真的等 3 秒。
+    void setStartTimeoutMs(int ms) { m_startTimeoutMs = ms; }
+
 private:
     void writeLog(const QString &message) const;
     // 事件驱动终止：terminate() 后靠 finished / 超时兜底 kill，绝不在网络线程 waitFor*。
@@ -109,6 +122,9 @@ private:
     int m_generation = 0;
     // 启动超时：started 到达即撤销；超时则 kill 掉未就绪的进程。
     QTimer *m_startTimer = nullptr;
+    ProcessFactory m_processFactory;
+    ProcessStarter m_processStarter;
+    int m_startTimeoutMs = 0;  // 0 表示用默认 kStartTimeoutMs
 };
 
 } // namespace net::cdn

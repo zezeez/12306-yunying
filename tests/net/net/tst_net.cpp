@@ -78,6 +78,11 @@ private slots:
     void frozenTrainStaysPureValueWithNetDrivenTimer();
     void networkStackIgnoresPostAfterShutdown();
     void ticketQueryClaimIsSingleFlight();
+
+    // 评审 13：用假 HTTP 回包驱动 claim/cancel 交错顺序，验证单飞名额与轮次身份。
+    void ticketQueryCancelReleasesClaimAndDropsLateReply();
+    void ticketQueryCancelThenReclaimUsesFreshGeneration();
+
     void executorHookRunsOnCallingThreadBeforeQueueing();
     void executorHookRefusalIsDiagnosed();
     void threadFinishedDeletesContextInOwningThread();
@@ -693,6 +698,74 @@ private:
     QByteArray m_pending;
 };
 
+// 可控回包服务：收到请求后先挂住，测试显式 release() 才写回包。
+// 用来把 claim → query → cancel → 迟到 reply 的时序完全确定化。
+class GatedHttpServer : public QTcpServer
+{
+    Q_OBJECT
+public:
+    explicit GatedHttpServer(QObject *parent = nullptr) : QTcpServer(parent) {}
+
+    int pendingCount() const { return m_pending.size(); }
+    void enqueue(const StubResponse &response) { m_responses.append(response); }
+
+    // 对一个仍存活的挂起请求回包；被 abort 的连接（QPointer 已空）跳过。
+    bool releaseOne()
+    {
+        if (m_responses.isEmpty()) {
+            return false;
+        }
+        QTcpSocket *socket = nullptr;
+        while (!m_pending.isEmpty()) {
+            QTcpSocket *candidate = m_pending.takeFirst();
+            if (candidate) {
+                socket = candidate;
+                break;
+            }
+        }
+        if (!socket) {
+            return false;
+        }
+        const StubResponse response = m_responses.takeFirst();
+        QByteArray raw = "HTTP/1.1 " + QByteArray::number(response.status) + " " +
+                         (response.reason.isEmpty() ? QByteArray("OK") : response.reason) + "\r\n";
+        raw += "Content-Type: application/json\r\n";
+        raw += "Content-Length: " + QByteArray::number(response.body.size()) + "\r\n";
+        raw += "Connection: close\r\n\r\n";
+        raw += response.body;
+        socket->write(raw);
+        socket->disconnectFromHost();
+        return true;
+    }
+
+signals:
+    void requestArrived();
+
+protected:
+    void incomingConnection(qintptr handle) override
+    {
+        QTcpSocket *socket = new QTcpSocket(this);
+        socket->setSocketDescriptor(handle);
+        QPointer<QTcpSocket> weak = socket;
+        connect(socket, &QTcpSocket::readyRead, socket, [this, weak]() {
+            if (!weak) {
+                return;
+            }
+            // 请求头收全登记一次即可；回包时机完全由测试决定。
+            if (weak->bytesAvailable() <= 0 || !weak->readAll().contains("\r\n\r\n")) {
+                return;
+            }
+            m_pending.append(weak);
+            emit requestArrived();
+        });
+        connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+    }
+
+private:
+    QList<QPointer<QTcpSocket>> m_pending;
+    QList<StubResponse> m_responses;
+};
+
 // 等待条件成立，最多 waitMs 毫秒；用真实事件循环驱动 QNAM 的信号。
 template <typename Predicate>
 bool waitFor(Predicate predicate, int waitMs = 5000)
@@ -723,6 +796,100 @@ QTimer *debounceTimerOf(CookieAPI &jar)
 }
 
 }  // namespace
+
+void TestNet::ticketQueryCancelReleasesClaimAndDropsLateReply()
+{
+    // 评审 13：claim → 发查询 → cancel → 迟到回包。取消必须立刻释放单飞名额，
+    // 且旧 context 的迟到回包不得产生事实（infoMessage），也不得再占/放名额。
+    GatedHttpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+
+    core::LogBus bus;
+    net::NetworkStack stack(bus);
+    stack.setQueryBaseUrlForTest(
+        QStringLiteral("http://127.0.0.1:%1/leftTicket/queryE").arg(server.serverPort()));
+    IQueryService *query = stack.query();
+    QVERIFY(query != nullptr);
+
+    // status=false 的回包走 infoMessage 分支，便于断言"旧回包被丢弃"。
+    server.enqueue({ 200, QByteArray("OK"), QByteArray(),
+                     QByteArray("{\"status\":false,\"messages\":[\"late-round\"]}"),
+                     QByteArray() });
+
+    QList<core::FeedbackMessage> messages;
+    connect(query, &IQueryService::infoMessage, query,
+            [&](const core::FeedbackMessage &m) { messages.append(m); });
+
+    core::analysis::AnalysisRequest input;
+    input.generation = 1;
+    QVERIFY(query->tryBeginTicketQuery());
+    QVERIFY(!query->tryBeginTicketQuery());
+
+    // 查询直接在测试线程（即 stack 所属线程）发命令；回包被 server 挂住。
+    query->queryTicket(input);
+    QVERIFY(waitFor([&]() { return server.pendingCount() >= 1; }));
+    QVERIFY(query->isTicketQueryInFlight());
+
+    // 取消：名额立刻释放，新的 claim 可以进来。
+    query->cancelTicketQuery();
+    QVERIFY(!query->isTicketQueryInFlight());
+    QVERIFY(query->tryBeginTicketQuery());
+    QVERIFY(!query->tryBeginTicketQuery());
+
+    // 迟到回包送达：旧 context 已被取消，不得触发 infoMessage，也不得释放新名额。
+    QVERIFY(server.releaseOne());
+    QTest::qWait(100);
+    QCOMPARE(messages.size(), 0);
+    QVERIFY(query->isTicketQueryInFlight());
+
+    // 清掉新占位，避免下一轮测试受影响。
+    query->cancelTicketQuery();
+    stack.shutdown();
+}
+
+void TestNet::ticketQueryCancelThenReclaimUsesFreshGeneration()
+{
+    // 评审 13：cancel → 重新 claim → 新查询的正常回包必须被接受，
+    // 证明取消没有把"本轮唯一终态"的闸门卡死（活锁）。
+    GatedHttpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+
+    core::LogBus bus;
+    net::NetworkStack stack(bus);
+    stack.setQueryBaseUrlForTest(
+        QStringLiteral("http://127.0.0.1:%1/leftTicket/queryE").arg(server.serverPort()));
+    IQueryService *query = stack.query();
+
+    server.enqueue({ 200, QByteArray("OK"), QByteArray(),
+                     QByteArray("{\"status\":false,\"messages\":[\"fresh-round\"]}"),
+                     QByteArray() });
+
+    QList<core::FeedbackMessage> messages;
+    connect(query, &IQueryService::infoMessage, query,
+            [&](const core::FeedbackMessage &m) { messages.append(m); });
+
+    core::analysis::AnalysisRequest input;
+    input.generation = 7;
+    QVERIFY(query->tryBeginTicketQuery());
+    query->queryTicket(input);
+    QVERIFY(waitFor([&]() { return server.pendingCount() >= 1; }));
+
+    // 第一轮不回包，直接取消并重新占位。
+    query->cancelTicketQuery();
+    QVERIFY(query->tryBeginTicketQuery());
+    query->queryTicket(input);
+    QVERIFY(waitFor([&]() { return server.pendingCount() >= 2; }));
+
+    // 第一轮挂住的连接随 cancel 被 abort；释放时取到的应是第二轮的回包。
+    QVERIFY(server.releaseOne());
+    QVERIFY(waitFor([&]() { return !messages.isEmpty(); }));
+    QCOMPARE(messages.size(), 1);
+    QCOMPARE(messages.first().text, QStringLiteral("fresh-round"));
+    QVERIFY(!query->isTicketQueryInFlight());
+
+    stack.shutdown();
+}
+
 
 void TestNet::http503IsRetryableThroughQNAM()
 {

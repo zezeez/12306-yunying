@@ -15,7 +15,9 @@ check_cdn_callback_lifetime.py 只守 MainWindow 接收端与 cancelCdnTests() �
   2. cancel/析构都调用 abortInFlight()；abortInFlight 内 disconnect + abort；
   3. doneOne / finish / finalize 的时间回调不得裸捕获 this，须用 QPointer self；
   4. Controller 源码（除注释外）不得出现 waitForStarted / waitForFinished；
-  5. Controller 持有代次 m_generation，finished/error 回调必须校验代次与进程身份。
+  5. Controller 持有代次 m_generation，finished/error 回调必须校验代次与进程身份；
+  6. 评审 13：Controller 暴露假进程/假启动/短超时的注入缝，且在途 socket 析构、
+     启动失败、进程挂起、旧代迟到退出四条运行时用例都存在（防测试被悄悄删掉）。
 
 用法：
     python scripts/check_cdn_lifetime_deep.py [--root DIR]
@@ -101,6 +103,24 @@ def main() -> int:
     if identity_checks < 3:
         problems.append(
             f"cdnproxy.cpp: 回调需校验进程身份 process == m_process，实际 {identity_checks} 处")
+
+    # 6. 评审 13：启动失败/挂起两条路径此前只靠门禁、没有运行时用例。
+    #    锁定Controller 的可注入缝（假进程 + 不启动 + 短超时），否则单测会静默失效。
+    for required in ("ProcessFactory", "setProcessFactory", "ProcessStarter",
+                     "setProcessStarter", "setStartTimeoutMs"):
+        if required not in proxy_h:
+            problems.append(f"cdnproxy.h: 缺少 {required}（启动失败/挂起用例的注入缝）")
+    if "m_processFactory ? m_processFactory(this)" not in proxy:
+        problems.append("cdnproxy.cpp: apply() 必须优先使用注入的进程工厂")
+    if "m_processStarter" not in proxy or "m_processStarter(process" not in proxy:
+        problems.append("cdnproxy.cpp: apply() 必须把启动动作让给注入的 starter")
+
+    # 7. 评审 13：在途 socket 析构要用真实 TLS 路径验证，锁定测试存在。
+    tests = (root / "tests/net/cdn/tst_cdn.cpp").read_text(encoding="utf-8", errors="replace")
+    for case in ("destroyWithInFlightSocketIsSafe", "controllerFailedToStartIsReported",
+                 "fakeProcessNeverSignalsStartedTimesOut", "lateFinishedFromOldGenerationIsIgnored"):
+        if case not in tests:
+            problems.append(f"tests/net/cdn/tst_cdn.cpp: 缺少评审 13 用例 {case}")
 
     if problems:
         print("CDN_LIFETIME_DEEP VIOLATIONS:")

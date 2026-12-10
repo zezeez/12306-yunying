@@ -118,6 +118,10 @@ public:
                                 const QList<QString> &selectedSeatType,
                                 int passengerCount);
 
+    // 单测专用：把余票查询基准 URL 指向本地假 HTTP 服务，用可控时序驱动
+    // claim/cancel 交错。生产路径不调用，仅由 tst_net 的竞态用例使用。
+    void setQueryBaseUrlForTest(const QString &url);
+
     // 幂等：停定时器 → 取消在途请求 → 按「消费者 → 生产者」顺序销毁协议对象 →
     // 最后销毁传输层与中间站查询。顺序有测试守着（tests/net/net/tst_net.cpp）。
     void shutdown();
