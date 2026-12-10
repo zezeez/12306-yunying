@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """CDN 生命周期深层门禁：覆盖 Prober 内部与 Controller 的事件驱动契约。
 
-check_cdn_callback_lifetime.py 只守 MainWindow 接收端与 cancelCdnTests() 调用，
+check_cdn_callback_lifetime.py 只守 MainWindow 接收端与 cancelCdnTests() 调用
+（评审第 12 条要求在两份脚本里写明边界，避免误以为一份门禁就覆盖了全部），
 覆盖不到评审发现的两处深层缺陷：
 
   * Prober::probeTls 的 QSslSocket 曾无父对象、cancel 不撤销在途 socket，

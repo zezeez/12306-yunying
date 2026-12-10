@@ -1,13 +1,21 @@
 #!/usr/bin/env python3
-"""A4/T1 门禁：CDN 节点测试回调的跨线程生命周期。
+"""A4/T1 门禁：CDN 节点测试回调的跨线程生命周期（**接收端与取消接口**）。
 
 退出顺序是 delete mainWindow → 之后才在网络线程 delete NetworkStack，
-中间窗口里网络线程仍可能触发 done。修复要求两处同时到位，缺一不可：
+中间窗口里网络线程仍可能触发 done。本门禁只守这两处，缺一不可：
 
-1. 接收端：mainwindow.cpp 的 cdnTestRequested lambda 不裸捕获 this，
-   必须用 QPointer<MainWindow> + QPointer<SettingDialog> 双重判空；
-2. 发送端：窗口析构先经 executor 投递 cancelCdnTests() 清掉网络侧回调，
-   NetworkStack 提供 cancelCdnTests() 窄接口。
+1. 接收端：CdnSettingsController::testNodes 的 done 回调不裸捕获 this，
+   必须用 QPointer<CdnSettingsController> 双重判空并经 invokeMethod 排回所属线程；
+2. 发送端：窗口析构先转发控制器 cancelTest()，控制器析构再经组合根注入的
+   canceller 投递 cancelCdnTests()，NetworkStack 提供 cancelCdnTests() 窄接口。
+   （评审 #11 把 CDN 编排从 MainWindow 移到 CdnSettingsController，门禁随之更新。）
+
+覆盖范围（评审第 12 条要求写明，避免"已保证"的错觉）：
+  * 本脚本覆盖 MainWindow 接收端 + cancelCdnTests() 调用/声明/注入；
+  * **不覆盖** Prober 的在途 socket 生命周期（socket 父对象、cancel/析构撤销、
+    doneOne 裸 this、Controller 阻塞式 waitFor*、代次校验）——那部分由
+    check_cdn_lifetime_deep.py 守，两者都在 scripts/gates.txt 中登记，
+    CI 会同时运行；只看本脚本通过不能推断 Prober 侧安全。
 
 Run:  python scripts/check_cdn_callback_lifetime.py [--root DIR]
 Exit code 0 = clean, 1 = violations found.
@@ -34,39 +42,46 @@ def main() -> int:
 
     mw = strip_comments((root / "src/app/shell/mainwindow.cpp").read_text(encoding="utf-8"))
     mw_h = strip_comments((root / "include/app/shell/mainwindow.h").read_text(encoding="utf-8"))
+    ctrl = strip_comments((root / "src/app/controllers/cdnsettingscontroller.cpp").read_text(encoding="utf-8"))
+    ctrl_h = strip_comments((root / "include/app/controllers/cdnsettingscontroller.h").read_text(encoding="utf-8"))
     stack = strip_comments((root / "src/net/networkstack.cpp").read_text(encoding="utf-8"))
     stack_h = strip_comments((root / "include/net/networkstack.h").read_text(encoding="utf-8"))
     main_cpp = strip_comments((root / "src/app/main.cpp").read_text(encoding="utf-8"))
 
     problems: list[str] = []
 
-    # 接收端：cdnTestRequested 的 done 回调不得裸捕获 this。
-    m = re.search(r"cdnTestRequested.*?\[this\]\s*\(const QString &ipText\)([\s\S]{0,900})", mw)
+    # 接收端（评审 #11 已移到 CdnSettingsController::testNodes）：
+    # done 回调不得裸捕获 this，须用 QPointer<CdnSettingsController> 双重判空。
+    m = re.search(r"void CdnSettingsController::testNodes\([^)]*\)\s*\{([\s\S]{0,900}?)\n\}", ctrl)
     if m is None:
-        problems.append("mainwindow.cpp: 找不到 cdnTestRequested 回调")
+        problems.append("cdnsettingscontroller.cpp: 找不到 CdnSettingsController::testNodes 回调")
     else:
         body = m.group(1)
-        if "QPointer<MainWindow>" not in body:
-            problems.append("mainwindow.cpp: CDN 测试回调必须用 QPointer<MainWindow> 捕获 self")
-        if "m_cdnTester(ipText" not in body:
-            problems.append("mainwindow.cpp: CDN 测试回调应调用 m_cdnTester(ipText, ...)")
-        # done lambda 里不得出现裸 this（QPointer 捕获后应为 self）。
-        done = re.search(r"m_cdnTester\(ipText,\s*\[([^\]]*)\]", body)
+        if "QPointer<CdnSettingsController>" not in body:
+            problems.append("cdnsettingscontroller.cpp: CDN 测试回调须用 QPointer<CdnSettingsController> 捕获 self")
+        if "m_tester(ipText" not in body:
+            problems.append("cdnsettingscontroller.cpp: CDN 测试回调应调用 m_tester(ipText, ...)")
+        done = re.search(r"m_tester\(ipText,\s*\[([^\]]*)\]", body)
         if done is None:
-            problems.append("mainwindow.cpp: m_cdnTester 的 done lambda 捕获列表缺失")
+            problems.append("cdnsettingscontroller.cpp: m_tester 的 done lambda 捕获列表缺失")
         elif re.search(r"(?<!\w)this(?!\w)", done.group(1)):
-            problems.append("mainwindow.cpp: done lambda 不得裸捕获 this（须用 QPointer self）")
+            problems.append("cdnsettingscontroller.cpp: done lambda 不得裸捕获 this（须用 QPointer self）")
+        if body.count("if (!self") < 2:
+            problems.append("cdnsettingscontroller.cpp: QPointer self 需网络线程侧与界面线程侧两道判空")
+        if "Qt::QueuedConnection" not in body:
+            problems.append("cdnsettingscontroller.cpp: done 须经 invokeMethod 排回控制器所属线程")
 
-    # 接收端 QPointer 双重判空：InvokeMethod 前后各一次。
-    if mw.count("if (!self") < 2:
-        problems.append("mainwindow.cpp: QPointer self 需要网络线程侧与界面线程侧两道判空")
-
-    # 发送端：MainWindow 接口 + 析构调用 + 组合根注入 + NetworkStack 实现。
+    # 发送端：控制器接口 + 析构调用 + 窗口析构转发 + 组合根注入 + NetworkStack 实现。
+    if "setTestCanceller" not in ctrl_h:
+        problems.append("cdnsettingscontroller.h: 缺少 setTestCanceller() 注入接口")
+    ctrl_dtor = re.search(r"CdnSettingsController::~CdnSettingsController\(\)\s*\{([\s\S]{0,400}?)\}", ctrl)
+    if ctrl_dtor is None or "cancelTest()" not in ctrl_dtor.group(1):
+        problems.append("cdnsettingscontroller.cpp: 控制器析构须先调用 cancelTest()")
     if "setCdnTestCanceller" not in mw_h:
         problems.append("mainwindow.h: 缺少 setCdnTestCanceller() 注入接口")
     dtor = re.search(r"MainWindow::~MainWindow\(\)\s*\{([\s\S]{0,400}?)\}", mw)
-    if dtor is None or "m_cdnTestCanceller" not in dtor.group(1):
-        problems.append("mainwindow.cpp: 析构函数须先调用 m_cdnTestCanceller()")
+    if dtor is None or "m_cdnController->cancelTest()" not in dtor.group(1):
+        problems.append("mainwindow.cpp: 析构函数须先转发 m_cdnController->cancelTest()")
     if "setCdnTestCanceller" not in main_cpp:
         problems.append("main.cpp: 组合根须注入取消接口")
     if "cancelCdnTests" not in stack_h:

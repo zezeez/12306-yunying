@@ -5,8 +5,9 @@
 收敛到 QuerySessionController（M3），并把「同步占位 → 推进代次」的顺序固定
 在 MainWindow::queryTicket()。本门禁把这条顺序契约变成可机械检查的规则：
 
-1. MainWindow 里 tryBeginTicketQuery() 必须先于 beginRound(true)，且在同一
-   条件分支内（用 if(!... && ...tryBeginTicketQuery()) 守卫）；
+1. 占位（tryBeginTicketQuery）由 QuerySessionController::beginRound() 内部先于
+   advance()/genSink 同步完成，失败返回 0；MainWindow 只在 generation != 0 时
+   才投递查询（评审 #11 把单飞协议收进控制器，门禁随新形状更新）；
 2. 推进代次只用 QuerySessionController::beginRound/expireWatchdog/stopRound，
    不得在别处出现裸 ++m_generation；
 3. presenter 用 analysis.generation 判定迟到回包（不得移除代次过滤）；
@@ -42,18 +43,37 @@ def main() -> int:
 
     problems: list[str] = []
 
-    # 1. 同步占位必须在 beginRound 之前，且同处一个 if 守卫分支。
-    claim = mw.find("tryBeginTicketQuery()")
-    begin = mw.find("m_querySession.beginRound(")
-    if claim == -1 or begin == -1:
-        problems.append("mainwindow.cpp: 缺少 tryBeginTicketQuery / beginRound 调用")
-    elif claim > begin:
-        problems.append("mainwindow.cpp: tryBeginTicketQuery() 必须在 beginRound() 之前（先占位再推进代次）")
+    # 1. 控制器 beginRound() 内：claim 必须先于 advance()（advance 推进代次并调 genSink）。
+    qsc_body = re.search(r"quint64 QuerySessionController::beginRound\(\)\s*\{([\s\S]{0,600}?)\n\}", qsc_cpp)
+    if qsc_body is None:
+        problems.append("querysessioncontroller.cpp: 缺少 beginRound() 无参实现")
     else:
-        # 占位与推进之间不得有 return：（同一分支守卫）
-        between = mw[claim:begin]
-        if "return;" in between:
-            problems.append("mainwindow.cpp: 占位与代次推进之间不得提前 return")
+        body = qsc_body.group(1)
+        claim_at = body.find("m_claim")
+        advance_at = body.find("advance(")
+        if claim_at == -1:
+            problems.append("querysessioncontroller.cpp: beginRound() 必须调用 m_claim() 同步占位")
+        elif advance_at != -1 and claim_at > advance_at:
+            problems.append("querysessioncontroller.cpp: 占位必须先于 advance()（代次推进）")
+        if "return 0" not in body:
+            problems.append("querysessioncontroller.cpp: 占位失败须返回 0")
+        if "m_watchdog->start()" not in body:
+            problems.append("querysessioncontroller.cpp: beginRound() 成功后须启动看门狗")
+    # MainWindow：用 beginRound() 的返回值守卫，generation != 0 才投递查询。
+    begin = re.search(r"m_querySession\.beginRound\(\)", mw)
+    if begin is None:
+        problems.append("mainwindow.cpp: 查询入口须调用 m_querySession.beginRound()")
+    else:
+        tail = mw[begin.end():begin.end() + 1200]
+        if "input.generation = generation" not in tail:
+            problems.append("mainwindow.cpp: 查询快照须带上 beginRound 返回的 generation")
+        post = tail.find("m_executor->post")
+        guard = tail.find("generation != 0")
+        if post != -1 and (guard == -1 or guard > post):
+            problems.append("mainwindow.cpp: generation != 0 守卫须在投递查询之前（先占位再发请求）")
+    # genSink 把代次登记到 presenter（原 MainWindow 内联逻辑，现由窗口注入）。
+    if "setGenSink" not in mw or "setAnalysisGeneration" not in mw:
+        problems.append("mainwindow.cpp: 须把 presenter 的 setAnalysisGeneration 注入控制器 genSink")
 
     # 2. 代次推进只在 controller 的三个方法里，且不得裸 ++m_generation。
     for method in ("beginRound", "expireWatchdog", "stopRound"):

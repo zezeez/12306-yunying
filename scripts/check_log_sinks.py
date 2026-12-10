@@ -85,6 +85,17 @@ LIB_ALLOWED = {
     "lib/sm4/src/sm4.cpp": ("sm4:",),
 }
 
+# net 层显式白名单：不是日志出口，而是评审第 10 条加的 fail-fast 断言。
+# NetworkStack 持有 QTimer/QNAM，构造/析构必须发生在所属线程，否则 Qt 行为未定义；
+# release 下 Q_ASSERT 被裁掉，所以用 qFatal 让违规真正生效。qFatal 会终止进程，
+# 不可能成为"用户看不到的日志"，逐条列出理由以免变成整层豁免。
+NET_ALLOWED = {
+    "src/net/networkstack.cpp": (
+        "NetworkStack must be constructed in the thread that will own it",
+        "NetworkStack must be destroyed in its owning thread",
+    ),
+}
+
 SKIP_DIRS = {"build", ".git", "tests", "fixtures", "output"}
 SCAN_SUFFIXES = {".cpp", ".h"}
 
@@ -166,6 +177,8 @@ def allowed_for(rel: str) -> tuple[str, ...]:
         return CORE_ALLOWED[rel]
     if rel in LIB_ALLOWED:
         return LIB_ALLOWED[rel]
+    if rel in NET_ALLOWED:
+        return NET_ALLOWED[rel]
     return ()
 
 

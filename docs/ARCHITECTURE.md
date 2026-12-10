@@ -31,6 +31,26 @@ corelib (静态库)  ←  netlib (静态库)  ←  app (可执行文件)
 `net` 层不得 include `app/`、`mainwindow.h`；`app` 的界面文件不得 include 未被白名单放行的 net 实现头。`app/platform/` 是“工具箱”：只能依赖 core 与 `lib/` 里的纯算法库（SM4/base64 的实现归 corelib），不得回头依赖 `app/`、`net/`，这样它才能被任何一层摘下来单独复用。
 违反时 `python scripts/check_layers.py` 会以非零状态码退出，CI 会失败。
 
+#### 层门禁的边界与已接受的例外（评审第 12 条）
+
+门禁说"已保证"之前必须先说清它**没**保证什么，否则盲区会变成虚假的安全感。
+三处过去被误读的边界，现在的处理如下：
+
+| 盲区 | 过去 | 现在 |
+| --- | --- | --- |
+| `QT_CORE_HEADERS` 放行 `QObject`/`QTimer`，带线程亲和性的 core 对象（如旧 `FrozenTrain`）不会被拦 | 白名单是全局的，任何 core 头都能用 | `check_layers.py::core_thread_affinity_findings()` 逐文件扫 core，只有下表的两处例外放行；新增带 `QObject/QTimer/Q_OBJECT` 的 core 对象直接失败 |
+| `DATA_LAYER` 把整个 config/session 目录从标识符检查摘出去 | 目录内 `QWidget`/`MainWindow` 也不查 | 只豁免 `AppConfig` 一个标识符（定义处），其余禁用符号照常扫描 |
+| net 能 include `core/config/*`，类型耦合（问题 6）拦不住 | 只禁 `app/` 与 `mainwindow.h` | net 禁引用 `AppConfig` 标识符、禁 include/传递包含 `core/config/appconfig.h`；配置一律经注入的 `ConfigSnapshot` 值类型；`configdata.h`、`data_paths.h` 这类纯值/路径头仍可用 |
+| `check_cdn_callback_lifetime.py` 不覆盖 Prober 在途 socket（问题 1） | 一份门禁被当成全覆盖 | 由 `check_cdn_lifetime_deep.py` 守 Prober 的 socket 父对象/`abortInFlight`/延迟回调代次与 Controller 的 `waitFor*` 禁令；两份都在 `scripts/gates.txt`，CI 同跑 |
+
+core 里 `QObject`/`QTimer` 的**已接受例外**只有两处，理由与约束一并登记在
+`check_layers.py::CORE_QT_AFFINITY_ALLOWED`，新增条目必须同样写明理由：
+
+- `core/log/log_bus.*`：日志总线必须是 `QObject` 才能跨线程 `emit`；无可变状态，
+  只由 GUI 线程构造/析构，线程亲和性不构成隐患。
+- `core/config/appconfig.*`：去抖落盘的 `QTimer` 归 `AppConfig` 所有；`AppConfig`
+  只在 GUI 线程构造，`data()`/`commitNow()` 已有运行时线程断言。
+
 ### core 的内容
 
 ```

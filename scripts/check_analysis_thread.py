@@ -159,8 +159,11 @@ def main() -> int:
         on_query = function_body(code, "void MainWindow::queryTicket()", "bool MainWindow::isTicketFlowBusy")
         if "core::analysis::AnalysisRequest" not in on_query:
             violations.append("MainWindow must freeze AnalysisRequest when starting a query")
-        if "setAnalysisGeneration" not in on_query:
-            violations.append("MainWindow must register the query generation with the presenter")
+        # 评审 #11：代次登记从 queryTicket() 内联挪到构造期注入控制器 genSink；
+        # 守护的契约不变——presenter 必须收到 beginRound 产出的代次。
+        if "setGenSink" not in code or "setAnalysisGeneration" not in code:
+            violations.append("MainWindow must wire presenter.setAnalysisGeneration into the "
+                              "query controller genSink")
         if "ticketAnalysisReady" not in code or "Qt::QueuedConnection" not in code:
             violations.append("ticketAnalysisReady must be queued to the GUI thread")
 

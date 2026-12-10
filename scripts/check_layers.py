@@ -10,6 +10,18 @@ QT_CORE_HEADERS are allowed) and of app/net identifiers; netlib must not reach
 into the UI; app/views must not include mainwindow.h nor the order-flow implementation header
 (it talks to IOrderFlowService instead); tests may use core and net, never app.
 
+Three blind spots called out by review #12 are closed here rather than left as
+an unstated "guarantee":
+
+  * QObject/QTimer are in QT_CORE_HEADERS, so core_thread_affinity_findings()
+    narrows them to the documented exceptions in CORE_QT_AFFINITY_ALLOWED
+    (log_bus, appconfig). Any other core object owning thread affinity fails.
+  * DATA_LAYER used to skip the whole config/session tree from every identifier
+    check; now only its own AppConfig definition symbol is exempt, and net is
+    additionally barred from the AppConfig singleton (it uses injected snapshots).
+  * The CDN Prober's in-flight socket lifetime is covered by the separate
+    check_cdn_lifetime_deep.py gate, not by check_cdn_callback_lifetime.py.
+
 注释和字符串字面量在扫描前会被剥掉，避免"注释里提了一句 MainWindow"就判违规。
 
 Run:  python scripts/check_layers.py [--root DIR]
@@ -83,11 +95,35 @@ def forbidden_for(layer: str, rel: str) -> tuple[str, ...]:
 CORE_FORBIDDEN_IDENTS = ("NetHelper", "MainWindow", "AppConfig", "QWidget",
                          "QMessageBox")
 
-# core/config + core/session own AppConfig/SessionData definitions,
-# so the identifier scan is skipped there. Everything else in core must not
-# touch those singletons.
+# net 不许碰 AppConfig 单例：配置经 NetworkStack 注入的 ConfigSnapshot 值类型获取，
+# 这样才能脱离单例单测，也不会把 core/config 的具体类型绑进网络层（评审第 6/12 条）。
+# core/config/configdata.h 这类纯值类型头仍可包含，只有单例本身被挡在门外。
+NET_FORBIDDEN_IDENTS = ("AppConfig",)
+NET_FORBIDDEN_HEADERS = ("core/config/appconfig.h",)
+
+# core/config + core/session 定义 AppConfig/SessionData，所以这两个目录里
+# "AppConfig" 这个标识符本身合法——但仅限定义处。评审第 12 条指出过去的写法
+# 会把整个 DATA_LAYER 从**所有**标识符检查里摘出去（连 QWidget/MainWindow 都不查），
+# 于是形成"已保证 core 纯净"的错觉。现在豁免收窄到单个标识符，其余照常扫。
 DATA_LAYER = ("include/core/config/", "src/core/config/",
               "include/core/session/", "src/core/session/")
+DATA_LAYER_EXEMPT_IDENTS = frozenset({"AppConfig"})
+
+# QT_CORE_HEADERS 之所以仍留着 QObject/QTimer，是因为 core 有两处已接受的例外，
+# 每处都写清理由（评审第 12 条：要么收紧，要么把例外写明，避免误判）：
+#   - core/log/log_bus.*  : 日志总线本身必须是 QObject 才能跨线程 emit 日志；它无可变
+#                           状态、只由 GUI 线程构造与析构，线程亲和性不构成隐患；
+#   - core/config/appconfig.* : 去抖落盘的 QTimer 归 AppConfig 所有，AppConfig 只在 GUI
+#                           线程构造且 data()/commitNow() 已有线程断言（见 appconfig.h）。
+# 除此之外，core 里任何 QObject/QTimer/Q_OBJECT 都被视为"又把带线程亲和性的对象塞进
+# core"（FrozenTrain 曾经就是这样），由 core_thread_affinity_findings 逐文件拦下。
+CORE_QT_AFFINITY_ALLOWED = frozenset({
+    "include/core/log/log_bus.h",
+    "src/core/log/log_bus.cpp",
+    "include/core/config/appconfig.h",
+    "src/core/config/appconfig.cpp",
+})
+QT_AFFINITY_RE = re.compile(r"\b(?:QObject|QTimer|Q_OBJECT)\b")
 
 # 界面层能从 net 包含的头只有这些：线程调度器、指标快照与五个域契约。任何实现头都要
 # 先抽接口再加进这里，不能靠"反正编得过"绕过。
@@ -225,6 +261,33 @@ def core_layout_findings(root: str) -> list[tuple[str, str]]:
                     findings.append((rel, "core must not know table columns; use core::PriceBucket"))
                 if CORE_UI_STATE_RE.search(code):
                     findings.append((rel, "core must not know interface state; use TrainRowRequest flags"))
+    return findings
+
+
+def core_thread_affinity_findings(root: str) -> list[tuple[str, str]]:
+    """core 里带线程亲和性的 Qt 类型只允许出现在 CORE_QT_AFFINITY_ALLOWED 白名单中。
+
+    QT_CORE_HEADERS 放行 QObject/QTimer 是因为 log_bus 与 appconfig 两处既有例外；
+    白名单之外若再出现，就是 FrozenTrain 式"core 对象绑定线程"的回流，这正是过去
+    层门禁的盲区（评审第 12 条）。注释与字符串已剥掉，说明文字不会误报。
+    """
+    findings: list[tuple[str, str]] = []
+    for base in ("include/core", "src/core"):
+        top = os.path.join(root, base)
+        for dirpath, dirnames, filenames in os.walk(top):
+            dirnames[:] = [d for d in dirnames if d not in (".git", "build")]
+            for name in sorted(filenames):
+                if not name.endswith((".cpp", ".h", ".hpp")):
+                    continue
+                full = os.path.join(dirpath, name)
+                rel = os.path.relpath(full, root).replace("\\", "/")
+                if rel in CORE_QT_AFFINITY_ALLOWED:
+                    continue
+                with open(full, encoding="utf-8", errors="replace") as fh:
+                    code = strip_code(fh.read(), drop_literals=True)
+                if QT_AFFINITY_RE.search(code):
+                    findings.append((rel, "core must not own QObject/QTimer (thread affinity); "
+                                          "move the timer to net and drive core via a value type"))
     return findings
 
 
@@ -397,6 +460,8 @@ def header_layer_violation(layer: str, header: str, resolved: str | None,
         return None  # direct use of mainwindow.h is checked separately
     if layer in ("ui", "app") and header.startswith("net/") and header not in UI_NET_ALLOWED:
         return f"reaches '{header}': ui may only use net interfaces"
+    if layer == "net" and header in NET_FORBIDDEN_HEADERS:
+        return f"reaches '{header}': net must not reach the AppConfig singleton"
     if header.startswith(forbidden_for(layer, rel)):
         return f"reaches '{header}' across the layer boundary"
     if layer == "core" and is_qt(header) and header not in QT_CORE_HEADERS:
@@ -594,6 +659,11 @@ def main() -> int:
                     violations.append(
                         (rel, f"include '{header}': ui may only use net interfaces"))
                     continue
+                if layer == "net" and header in NET_FORBIDDEN_HEADERS:
+                    violations.append(
+                        (rel, f"include '{header}': net uses the injected ConfigSnapshot, "
+                              "not the AppConfig singleton"))
+                    continue
                 if header.startswith(forbidden_for(layer, rel)):
                     violations.append((rel, f"include '{header}' crosses layer boundary"))
                     continue
@@ -609,11 +679,20 @@ def main() -> int:
                         violations.append((rel, f"include '{header}' not available to core"))
                     continue
 
-            if layer == "core" and not rel.startswith(DATA_LAYER):
+            if layer == "core":
                 code = strip_code(text, drop_literals=True)
                 for ident in CORE_FORBIDDEN_IDENTS:
+                    # DATA_LAYER 只豁免自己的定义符号，不是整目录免检（评审第 12 条）。
+                    if ident in DATA_LAYER_EXEMPT_IDENTS and rel.startswith(DATA_LAYER):
+                        continue
                     if re.search(r"\b" + re.escape(ident) + r"\b", code):
                         violations.append((rel, f"references '{ident}'"))
+            if layer == "net":
+                code = strip_code(text, drop_literals=True)
+                for ident in NET_FORBIDDEN_IDENTS:
+                    if re.search(r"\b" + re.escape(ident) + r"\b", code):
+                        violations.append((rel, f"references '{ident}': "
+                                                "config must arrive as an injected snapshot"))
 
     # 传递闭包：直接 include 看起来合规，但门面头把实现头一起带进来时，
     # 界面层实际上仍然拿得到 net 的实现类型（评审第 4 条）。
@@ -621,6 +700,7 @@ def main() -> int:
     violations.extend(contract_guards(root))
     violations.extend(retired_header_findings(root))
     violations.extend(core_layout_findings(root))
+    violations.extend(core_thread_affinity_findings(root))
     violations.extend(core_wording_findings(root))
     violations.extend(analysis_shape_findings(root))
     violations.extend(pro_shape_findings(root))
