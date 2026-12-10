@@ -625,38 +625,12 @@ void MainWindow::createDockWidget()
                                  | QDockWidget::DockWidgetClosable);
     m_logDockWidget->setAllowedAreas(Qt::BottomDockWidgetArea | Qt::TopDockWidgetArea);
 
-    m_logDock = new LogDock;
+    m_logDock = new LogDock(m_logDockWidget);
     m_logDock->setFlowBusyChecker([this]() { return isTicketFlowBusy(); });
 
-    QWidget *logContainer = new QWidget;
-    QVBoxLayout *logLayout = new QVBoxLayout(logContainer);
-    logLayout->setContentsMargins(0, 0, 0, 0);
-    logLayout->setSpacing(0);
-
-    QHBoxLayout *toolbar = new QHBoxLayout;
-    toolbar->setContentsMargins(8, 4, 8, 4);
-    toolbar->setSpacing(8);
-    QLabel *hint = new QLabel(tr("运行日志"));
-    hint->setObjectName(QStringLiteral("dockHint"));
-    toolbar->addWidget(hint);
-    toolbar->addStretch();
-
-    QPushButton *clearPb = new QPushButton(tr("清空"));
-    clearPb->setToolTip(tr("清空运行日志"));
-    clearPb->setAccessibleName(tr("清空运行日志"));
-    connect(clearPb, &QPushButton::clicked, m_logDock, &LogDock::clearLog);
-    toolbar->addWidget(clearPb);
-
-    QPushButton *historyPb = new QPushButton(tr("历史提交"));
-    historyPb->setToolTip(tr("查看抢票/候补期间的历史提交记录"));
-    historyPb->setAccessibleName(tr("历史提交"));
-    connect(historyPb, &QPushButton::clicked, m_logDock, &LogDock::showHistoryDialog);
-    toolbar->addWidget(historyPb);
-
-    logLayout->addLayout(toolbar);
-    logLayout->addWidget(m_logDock, 1);
-
-    m_logDockWidget->setWidget(logContainer);
+    // LogDock 自带过滤、搜索、清空与历史提交工具条；QDockWidget 直接持有它，
+    // 不再外包 logContainer，widget() 返回的就是 LogDock 本身。
+    m_logDockWidget->setWidget(m_logDock);
     addDockWidget(Qt::BottomDockWidgetArea, m_logDockWidget);
     // 默认折叠；用户可从「显示 → 运行日志」或拖拽标题栏展开。
     m_logDockWidget->hide();
@@ -778,10 +752,10 @@ void MainWindow::createCentralWidget()
     resultLayout->addWidget(m_inlinePrompt);
     connect(m_inlineAcceptPb, &QPushButton::clicked, this, [this]() {
         if (m_inlineIsError) {
+            if (m_logDock != nullptr) {
+                m_logDock->focusErrorLogs();
+            }
             if (m_logDockWidget != nullptr) {
-                if (auto *dock = qobject_cast<LogDock *>(m_logDockWidget->widget())) {
-                    dock->focusErrorLogs();
-                }
                 m_logDockWidget->show();
                 m_logDockWidget->raise();
             }
@@ -888,12 +862,14 @@ void MainWindow::createCentralWidget()
             m_toastTimer->stop();
             m_toast->hide();
             queryTicket();
-        } else if (link == QStringLiteral("log") && m_logDockWidget != nullptr) {
-            if (auto *dock = qobject_cast<LogDock *>(m_logDockWidget->widget())) {
-                dock->focusErrorLogs();
+        } else if (link == QStringLiteral("log")) {
+            if (m_logDock != nullptr) {
+                m_logDock->focusErrorLogs();
             }
-            m_logDockWidget->show();
-            m_logDockWidget->raise();
+            if (m_logDockWidget != nullptr) {
+                m_logDockWidget->show();
+                m_logDockWidget->raise();
+            }
         }
     });
 

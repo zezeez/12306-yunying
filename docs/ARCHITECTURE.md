@@ -882,6 +882,8 @@ FlowContext 键常量化与 P2 清理：
 - 新增 `app::LogDock`（`include/app/views/widgets/logdock.h`）：运行日志、历史提交窗口、时延曲线
   归它所有；`MainWindow::formatOutput()` / `formatWithColorOutput()` 变成一行委托，
   「抢票期间同时写历史」用注入的谓词判断，LogDock 不再认识购票流程。
+  过滤、搜索、清空、历史提交工具条也由 LogDock 自己创建；`QDockWidget::setWidget()`
+  直接持有它，不再外包 `logContainer`，`widget()` 的类型就是 `LogDock`。
 - 新增 `app::StatusBarPanel`：登录按钮、下一轮请求进度、网络质量图标与档位缓存
   归它所有；按钮只发 `loginRequested` / `logoutRequested`，登录还是注销由主窗口决定。
   原先 `updateLoginButtonStatus()` 靠 `disconnect(SIGNAL(pressed()))` 反复重连，现在只连一次。

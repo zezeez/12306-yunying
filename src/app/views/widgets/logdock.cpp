@@ -80,10 +80,12 @@ LogDock::LogDock(QWidget *parent)
     contentRow->addWidget(m_browser);
     contentRow->addWidget(m_latencyChart);
 
-    // 过滤栏：错误 toast 消失后可以打开日志并直接筛到错误。
-    QHBoxLayout *filterRow = new QHBoxLayout;
-    filterRow->setContentsMargins(6, 4, 6, 4);
-    filterRow->setSpacing(6);
+    // 日志区自己拥有完整工具条：过滤、搜索、清空、历史提交。
+    // QDockWidget 只负责标题和停靠，不再外包一层容器，widget() 就是 LogDock。
+    QHBoxLayout *toolbar = new QHBoxLayout;
+    toolbar->setContentsMargins(8, 4, 8, 4);
+    toolbar->setSpacing(8);
+
     m_filterCb = new QComboBox;
     m_filterCb->addItem(tr("全部"), QStringLiteral("all"));
     m_filterCb->addItem(tr("只看错误"), QStringLiteral("error"));
@@ -94,16 +96,28 @@ LogDock::LogDock(QWidget *parent)
     m_searchLe->setPlaceholderText(tr("搜索日志"));
     m_searchLe->setToolTip(tr("按关键字过滤日志"));
     m_searchLe->setAccessibleName(tr("搜索日志"));
-    filterRow->addWidget(m_filterCb);
-    filterRow->addWidget(m_searchLe, 1);
+    toolbar->addWidget(m_filterCb);
+    toolbar->addWidget(m_searchLe, 1);
     connect(m_filterCb, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &LogDock::applyLogFilter);
     connect(m_searchLe, &QLineEdit::textChanged, this, &LogDock::applyLogFilter);
 
+    QPushButton *clearPb = new QPushButton(tr("清空日志"));
+    clearPb->setToolTip(tr("清空运行日志，不影响历史提交"));
+    clearPb->setAccessibleName(tr("清空运行日志"));
+    connect(clearPb, &QPushButton::clicked, this, &LogDock::clearLog);
+    toolbar->addWidget(clearPb);
+
+    QPushButton *historyPb = new QPushButton(tr("历史提交"));
+    historyPb->setToolTip(tr("查看抢票/候补期间的历史提交记录"));
+    historyPb->setAccessibleName(tr("历史提交"));
+    connect(historyPb, &QPushButton::clicked, this, &LogDock::showHistoryDialog);
+    toolbar->addWidget(historyPb);
+
     QVBoxLayout *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
-    layout->addLayout(filterRow);
+    layout->addLayout(toolbar);
     layout->addLayout(contentRow, 1);
 
     // 历史提交窗口：和运行日志分开保留，抢票期间才有内容。
@@ -116,10 +130,10 @@ LogDock::LogDock(QWidget *parent)
     QVBoxLayout *vlayout = new QVBoxLayout;
     vlayout->addWidget(m_historyBrowser);
     QHBoxLayout *hlayout = new QHBoxLayout;
-    QPushButton *clearPb = new QPushButton(tr("清空"));
-    connect(clearPb, &QPushButton::clicked, m_historyBrowser, &QPlainTextEdit::clear);
+    QPushButton *historyClearPb = new QPushButton(tr("清空"));
+    connect(historyClearPb, &QPushButton::clicked, m_historyBrowser, &QPlainTextEdit::clear);
     hlayout->addStretch();
-    hlayout->addWidget(clearPb);
+    hlayout->addWidget(historyClearPb);
     hlayout->addStretch();
     vlayout->addLayout(hlayout);
     m_historyDialog->setLayout(vlayout);

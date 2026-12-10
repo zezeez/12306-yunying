@@ -107,10 +107,6 @@ QLabel#flowState {
   padding: 0 8px;
 }
 
-QLabel#dockHint {
-  color: #5B6B7C;
-}
-
 QMainWindow::separator:hover {
   background: #66A9DE;
 }
