@@ -55,6 +55,15 @@ public:
                             const ConfigData *config, core::ConfigService &configService,
                             QWidget *dialogParent, QObject *parent = nullptr);
 
+    // 选座/铺摘要文案：未选座显示"未选择（可选 N）"（N 为乘车人数，使其随
+    // 人数变化可见），已选显示"已选 x/N"。纯函数，便于独立验证三种状态。
+    static QString seatTipsText(int selected, int total)
+    {
+        return selected == 0
+            ? QObject::tr("未选择（可选 %1）").arg(total)
+            : QObject::tr("已选 %1/%2").arg(selected).arg(total);
+    }
+
     QWidget *widget() const { return m_widget; }
     SelectionModel *selection() const;
 

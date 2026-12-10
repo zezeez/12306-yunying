@@ -6,6 +6,7 @@
 #include "app/state/selectionmodel.h"
 #include "app/views/dialogs/trainnodialog.h"
 #include "app/views/widgets/doublelistwidget.h"
+#include "app/views/widgets/selectionpanel.h"
 #include "core/config/config_service.h"
 #include "core/config/configdata.h"
 #include "core/domain/train_description.h"
@@ -80,6 +81,8 @@ private slots:
     // refreshList 只比较展示文本：文本相同的行原样保留（连键都不重设），
     // 文本变化时才 setText/setData（键随文本一起重写）；新行一定会被初始化。
     void setContentOnlyRewritesRowsWithChangedText();
+    // 选座/铺摘要：未选显示"未选择（可选 N）"且 N 随人数变化，已选显示 x/N。
+    void seatTipsTextUnselectedAndTotalFollowsPassengers();
 };
 
 void TstWidgets::reorderEmitsOrderChangedOnlyWhenMoved()
@@ -206,6 +209,18 @@ void TstWidgets::setContentOnlyRewritesRowsWithChangedText()
              QStringList({QStringLiteral("G9"), QStringLiteral("G2")}));
     QCOMPARE(trainCodes(list.rightListKeys()),
              QStringList({QStringLiteral("G9"), QStringLiteral("G2")}));
+}
+
+void TstWidgets::seatTipsTextUnselectedAndTotalFollowsPassengers()
+{
+    // 未选座：显示"未选择（可选 N）"，N 即乘车人数，人数变化时文案跟着变。
+    QCOMPARE(SelectionPanel::seatTipsText(0, 0), QStringLiteral("未选择（可选 0）"));
+    QCOMPARE(SelectionPanel::seatTipsText(0, 3), QStringLiteral("未选择（可选 3）"));
+    QCOMPARE(SelectionPanel::seatTipsText(0, 5), QStringLiteral("未选择（可选 5）"));
+
+    // 已选座：显示"已选 x/N"，x 为已选座位、N 仍为乘车人数。
+    QCOMPARE(SelectionPanel::seatTipsText(2, 3), QStringLiteral("已选 2/3"));
+    QCOMPARE(SelectionPanel::seatTipsText(5, 5), QStringLiteral("已选 5/5"));
 }
 
 int main(int argc, char *argv[])

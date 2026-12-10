@@ -115,10 +115,10 @@ SelectionPanel::SelectionPanel(net::NetworkExecutor *executor, IQueryService *qu
     gLayout->setVerticalSpacing(6);
     gLayout->setColumnStretch(1, 1);
 
-    m_passengerTips = new ElidedLabel(QObject::tr("已选0/0"));
-    m_trainTips = new ElidedLabel(QObject::tr("已选0/0"));
-    m_seatTypeTips = new ElidedLabel(QObject::tr("已选0/0"));
-    m_seatTips = new ElidedLabel(QObject::tr("已选0/0"));
+    m_passengerTips = new ElidedLabel(QObject::tr("未选择"));
+    m_trainTips = new ElidedLabel(QObject::tr("未选择"));
+    m_seatTypeTips = new ElidedLabel(QObject::tr("未选择"));
+    m_seatTips = new ElidedLabel(seatTipsText(0, 0));
     for (ElidedLabel *tips : {m_passengerTips, m_trainTips, m_seatTypeTips, m_seatTips}) {
         tips->setObjectName(QStringLiteral("checklistValue"));
     }
@@ -196,6 +196,9 @@ SelectionPanel::SelectionPanel(net::NetworkExecutor *executor, IQueryService *qu
         emit settingsPageRequested(QStringLiteral("pay"));
     });
 
+    // 初始文案由合成逻辑统一产出，避免写死值与规则漂移；seat 未选时显示
+    // "未选择（可选 N）"，N 随乘车人数变化（passengersChanged 已连接刷新）。
+    refreshSummaries();
     // 只读展示：从配置读一次，清单不会回写任何配置。
     refreshOptionalState();
 }
@@ -391,9 +394,11 @@ void SelectionPanel::refreshOptionalSummaries()
 
 void SelectionPanel::refreshSeatTips()
 {
-    m_seatTips->setElidedText(QObject::tr("已选%1/%2")
-                                  .arg(m_seatDialog->selectedSeatCount())
-                                  .arg(m_selectionModel->passengers().size()));
+    // 未选座显示"未选择（可选 N）"（N 随乘车人数变化，passengersChanged 会
+    // 触发本函数）；已选显示 x/N。文案规则集中在 seatTipsText 里。
+    m_seatTips->setElidedText(
+        seatTipsText(m_seatDialog->selectedSeatCount(),
+                     static_cast<int>(m_selectionModel->passengers().size())));
 }
 
 void SelectionPanel::refreshSummaries()
