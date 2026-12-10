@@ -18,9 +18,11 @@
 
 #include <utility>
 #include <atomic>
+#include <memory>
 
 #include "core/protocol/http_reply.h"
 #include "core/protocol/request_params.h"
+#include "core/config/configdata.h"
 #include "core/log/log_bus.h"
 #include "core/domain/train_identify_key.h"
 #include "net/query/queryprotocolstate.h"
@@ -83,6 +85,10 @@ private slots:
     void ticketQueryCancelReleasesClaimAndDropsLateReply();
     void ticketQueryCancelThenReclaimUsesFreshGeneration();
 
+    // 评审 7：注入的 provider 必须被真正使用——请求带的是快照里的日期/站码，
+    // 而不是静默回退的默认空值。
+    void configSnapshotUsesInjectedProvider();
+
     void executorHookRunsOnCallingThreadBeforeQueueing();
     void executorHookRefusalIsDiagnosed();
     void threadFinishedDeletesContextInOwningThread();
@@ -119,6 +125,15 @@ private slots:
     // 提交令牌由订单流显式注入支付域，支付/查票都不再翻共享 SessionData 的暂存。
     void submitTokenInjectedIntoPayService();
 };
+
+// 评审 7：组合根必须注入配置 provider，net 域不再有"未注入就静默回落默认
+// ConfigData"的兜底（那会让空日期/空站点码的请求悄悄发出去）。单测显式注入
+// 一份快照：默认 ConfigData 即可；需要特定配置值的用例自行替换。
+static net::NetworkStack::ConfigProvider testConfigProvider(
+    net::ProtocolClient::ConfigSnapshot snapshot = std::make_shared<const ConfigData>())
+{
+    return [snapshot]() { return snapshot; };
+}
 
 void TestNet::initTestCase()
 {
@@ -405,7 +420,7 @@ void TestNet::replyResultWithCategoryIsFailure()
 void TestNet::networkStackShutdownIsIdempotent()
 {
     core::LogBus bus;
-    net::NetworkStack stack(bus);
+    net::NetworkStack stack(bus, {}, testConfigProvider());
 
     // 构造本身就创建了 5 个协议对象、两个 QNAM 与两个定时器；
     // 重复 shutdown() 必须安全（析构会再调一次）。
@@ -417,7 +432,7 @@ void TestNet::networkStackShutdownIsIdempotent()
 void TestNet::ticketQueryClaimIsSingleFlight()
 {
     core::LogBus bus;
-    net::NetworkStack stack(bus);
+    net::NetworkStack stack(bus, {}, testConfigProvider());
     IQueryService *query = stack.query();
     QVERIFY(query != nullptr);
 
@@ -434,7 +449,7 @@ void TestNet::ticketQueryClaimIsSingleFlight()
 void TestNet::networkStackIgnoresPostAfterShutdown()
 {
     core::LogBus bus;
-    net::NetworkStack stack(bus);
+    net::NetworkStack stack(bus, {}, testConfigProvider());
     stack.executor()->markShutdown();
 
     bool ran = false;
@@ -511,7 +526,7 @@ void TestNet::networkStackLifetimeStaysInOwningThread()
     QMetaObject::invokeMethod(
         context,
         [&]() {
-            stack = new net::NetworkStack(bus);
+            stack = new net::NetworkStack(bus, {}, testConfigProvider());
             constructed.store(true, std::memory_order_release);
         },
         Qt::BlockingQueuedConnection);
@@ -532,7 +547,7 @@ void TestNet::networkStackLifetimeStaysInOwningThread()
 void TestNet::networkStackExposesNarrowDependencies()
 {
     core::LogBus bus;
-    net::NetworkStack stack(bus);
+    net::NetworkStack stack(bus, {}, testConfigProvider());
 
     // 组合根对外只给窄接口：界面拿不到 HttpTransport / SessionData / 具体客户端，
     // 也就不可能再绕开接口直接发请求或改会话状态。
@@ -805,7 +820,7 @@ void TestNet::ticketQueryCancelReleasesClaimAndDropsLateReply()
     QVERIFY(server.listen(QHostAddress::LocalHost, 0));
 
     core::LogBus bus;
-    net::NetworkStack stack(bus);
+    net::NetworkStack stack(bus, {}, testConfigProvider());
     stack.setQueryBaseUrlForTest(
         QStringLiteral("http://127.0.0.1:%1/leftTicket/queryE").arg(server.serverPort()));
     IQueryService *query = stack.query();
@@ -855,7 +870,7 @@ void TestNet::ticketQueryCancelThenReclaimUsesFreshGeneration()
     QVERIFY(server.listen(QHostAddress::LocalHost, 0));
 
     core::LogBus bus;
-    net::NetworkStack stack(bus);
+    net::NetworkStack stack(bus, {}, testConfigProvider());
     stack.setQueryBaseUrlForTest(
         QStringLiteral("http://127.0.0.1:%1/leftTicket/queryE").arg(server.serverPort()));
     IQueryService *query = stack.query();
@@ -890,6 +905,39 @@ void TestNet::ticketQueryCancelThenReclaimUsesFreshGeneration()
     stack.shutdown();
 }
 
+void TestNet::configSnapshotUsesInjectedProvider()
+{
+    // 评审 7：把一份带独特日期/站码的快照作为 provider 注入，queryTicket 的
+    // 请求必须带上这些值。若 configSnapshot() 退回默认 ConfigData，路径里
+    // 就是空日期/空站码，断言会失败。
+    RedirectHttpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+    server.enqueue({ 200, QByteArray("OK"), QByteArray(), QByteArray("{}") });
+
+    auto snapshot = std::make_shared<ConfigData>();
+    snapshot->userConfig.tourDate = QStringLiteral("2030-05-06");
+    snapshot->userConfig.staFromCode = QStringLiteral("INJ");
+    snapshot->userConfig.staToCode = QStringLiteral("OUT");
+
+    core::LogBus bus;
+    net::NetworkStack stack(bus, {}, testConfigProvider(snapshot));
+    stack.setQueryBaseUrlForTest(
+        QStringLiteral("http://127.0.0.1:%1/leftTicket/queryE").arg(server.serverPort()));
+    IQueryService *query = stack.query();
+
+    core::analysis::AnalysisRequest input;
+    input.generation = 1;
+    QVERIFY(query->tryBeginTicketQuery());
+    query->queryTicket(input);
+    QVERIFY(waitFor([&]() { return !server.requests().isEmpty(); }));
+
+    const QByteArray path = server.requests().first().path;
+    QVERIFY2(path.contains("leftTicketDTO.train_date=2030-05-06"), path.constData());
+    QVERIFY2(path.contains("leftTicketDTO.from_station=INJ"), path.constData());
+    QVERIFY2(path.contains("leftTicketDTO.to_station=OUT"), path.constData());
+
+    stack.shutdown();
+}
 
 void TestNet::http503IsRetryableThroughQNAM()
 {
@@ -1560,7 +1608,7 @@ void TestNet::legacyCookieFileIsLoaded()
 void TestNet::submitTokenInjectedIntoPayService()
 {
     core::LogBus bus;
-    net::NetworkStack stack(bus);
+    net::NetworkStack stack(bus, {}, testConfigProvider());
     IPayService *pay = stack.pay();
     QVERIFY(pay != nullptr);
 

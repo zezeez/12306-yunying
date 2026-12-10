@@ -5,6 +5,8 @@
   类型统一用 net::ProtocolClient::ConfigSnapshot。
 - 投递前钩子与配置快照提供者由 app/main.cpp 组合根构造并注入 NetworkStack。
 - NetworkExecutor 的 beforePostHook 返回 bool；拒绝刷新快照时写 LogBus 诊断。
+- 评审 7：ProtocolClient::configSnapshot() 缺 provider / 空快照必须 qFatal 当场
+  失败（release 生效），不得静默回落到默认 ConfigData；单测显式注入 provider。
 
 用法：
     python scripts/check_config_injection.py [--root DIR]
@@ -77,6 +79,36 @@ def main() -> int:
         problems.append("networkstack.h: 构造签名缺少配置装配注入点")
     if "AppConfig::instance()" in stack_cpp:
         problems.append("networkstack.cpp: 不得再直读 AppConfig 单例")
+    # 评审 7：构造时也要 fail-fast，装配遗漏不能拖到命令读配置时才暴露。
+    if "if (!configProvider)" not in stack_cpp or "NetworkStack: no config provider" not in stack_cpp:
+        problems.append("networkstack.cpp: 构造函数缺少 provider 缺失的 fail-fast（评审 7）")
+
+    # 评审 7：configSnapshot() 不得静默回落默认 ConfigData。缺 provider / 空快照
+    # 必须 qFatal（release 生效），否则生产装配遗漏会用空配置发请求且极难排查。
+    protocol_h = strip_comments(
+        (root / "include/net/common/protocolclient.h").read_text(encoding="utf-8"))
+    snap_start = protocol_h.find("ConfigSnapshot configSnapshot() const")
+    if snap_start < 0:
+        problems.append("protocolclient.h: 找不到 configSnapshot()")
+    else:
+        snap_body = protocol_h[snap_start:protocol_h.find("\n    }", snap_start)]
+        if "make_shared<const ConfigData>" in snap_body:
+            problems.append("configSnapshot(): 不得静默回落默认 ConfigData（评审 7）")
+        if snap_body.count("qFatal") < 2:
+            problems.append(
+                "configSnapshot(): 缺 provider 与空快照两条路径都必须 qFatal（评审 7）")
+        if "if (!m_configProvider)" not in snap_body or "if (!snapshot)" not in snap_body:
+            problems.append("configSnapshot(): 必须分别判空 provider 与快照（评审 7）")
+
+    # 单测必须显式注入 provider，否则 fail-fast 会让 tst_net 直接 abort。
+    tests_cpp = strip_comments(
+        (root / "tests/net/net/tst_net.cpp").read_text(encoding="utf-8"))
+    if "testConfigProvider" not in tests_cpp:
+        problems.append("tst_net.cpp: 缺少显式注入 provider 的测试夹具（评审 7）")
+    if "configSnapshotUsesInjectedProvider" not in tests_cpp:
+        problems.append("tst_net.cpp: 缺少验证注入配置被真正使用的用例（评审 7）")
+    if "net::NetworkStack stack(bus)" in tests_cpp:
+        problems.append("tst_net.cpp: 仍有无 provider 的 NetworkStack 构造（评审 7）")
 
     if problems:
         print("CONFIG_INJECTION VIOLATIONS:")

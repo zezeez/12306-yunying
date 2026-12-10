@@ -287,6 +287,11 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   字段时，先取一份 `ConfigSnapshot` 自己持有（`const ConfigSnapshot cfg = config();`
   然后 `cfg->...`），不要让两次调用拼一个表达式——旧实现里 `snapshotRef()` 返回引用，
   恰好存在「第一次调用返回的引用在第二次调用时被析构」的 use-after-free 窗口，已删除。
+  评审 7：`ProtocolClient::configSnapshot()` 不再有「未注入 provider 就静默回落默认
+  `ConfigData`」的兜底——缺 provider 或 provider 给出空快照都 `qFatal` 当场失败（release
+  也生效）。装配遗漏若被静默降级，就会用空日期/空站码/默认开关发请求，排查成本极高；
+  单测因此必须显式注入 provider（`tst_net.cpp` 的 `testConfigProvider()`），并有一个用例
+  断言请求确实带上了注入快照里的值，而不是空默认值。
 - **日志总线归界面线程**：`core::LogBus` 在 `main()` 里创建，`HttpTransport` 只持有引用；
   网络线程往 `LogBus::post()` 投递文本（走排队连接），界面线程直接读。这样任何一侧
   析构它都不会发生在“别人的线程”里。

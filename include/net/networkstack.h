@@ -69,8 +69,9 @@ class NetworkStack : public QObject
     Q_OBJECT
 public:
     // 配置快照提供者与投递前钩子都由组合根（app/main.cpp）构造并注入：
-    // net 层只持有回调，不认识 AppConfig。两者留空时域类回落到默认 ConfigData
-    // （单测夹具路径），生产路径必须由组合根装配。
+    // net 层只持有回调，不认识 AppConfig。configProvider 不是可选项——评审 7 后
+    // configSnapshot() 在缺 provider / 空快照时 qFatal，不再静默回落默认配置；
+    // 单测也必须显式注入（tst_net.cpp 的 testConfigProvider()）。
     using ConfigProvider = std::function<ProtocolClient::ConfigSnapshot()>;
 
     // messages 是展示层文案：由组合根（app/main.cpp）注入。

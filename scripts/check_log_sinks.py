@@ -93,6 +93,14 @@ NET_ALLOWED = {
     "src/net/networkstack.cpp": (
         "NetworkStack must be constructed in the thread that will own it",
         "NetworkStack must be destroyed in its owning thread",
+        # 评审 7：组合根漏注入配置 provider 是装配错误，必须当场 fail-fast，
+        # 不能静默用空配置发请求。release 下 Q_ASSERT 会被裁掉，故用 qFatal。
+        "NetworkStack: no config provider injected by the composition root",
+    ),
+    "include/net/common/protocolclient.h": (
+        # 评审 7：configSnapshot() 的两条 fail-fast，防静默回落默认 ConfigData。
+        "ProtocolClient::configSnapshot(): no config provider injected",
+        "ProtocolClient::configSnapshot(): config provider returned a null snapshot",
     ),
 }
 

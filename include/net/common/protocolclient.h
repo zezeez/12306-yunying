@@ -85,18 +85,23 @@ protected:
         return false;
     }
 
-    // 网络域读配置一律走这里。未注入 provider 时返回一份默认 ConfigData
-    // （测试夹具路径），保证调用方不必判空；组合根一定会注入真实快照。
+    // 网络域读配置一律走这里。provider 由组合根（app/main.cpp）注入。
+    // 评审 7：缺失 provider 或 provider 给出空快照都是装配错误，必须当场失败
+    // （qFatal 在 release 也生效），不再静默回落到默认 ConfigData——那会让
+    // "空日期/空站点码/默认开关"的请求悄悄发出去，排查成本极高。测试要显式
+    // 注入一份快照，而不是依赖这个曾经隐式存在的兜底。
     ConfigSnapshot configSnapshot() const
     {
-        if (m_configProvider) {
-            auto snapshot = m_configProvider();
-            if (snapshot) {
-                return snapshot;
-            }
+        if (!m_configProvider) {
+            qFatal("ProtocolClient::configSnapshot(): no config provider injected; "
+                   "the composition root must supply one before any network command runs");
         }
-        static const ConfigSnapshot defaults = std::make_shared<const ConfigData>();
-        return defaults;
+        ConfigSnapshot snapshot = m_configProvider();
+        if (!snapshot) {
+            qFatal("ProtocolClient::configSnapshot(): config provider returned a null snapshot; "
+                   "refusing to run a command with an empty configuration");
+        }
+        return snapshot;
     }
 
 private:

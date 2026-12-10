@@ -124,15 +124,19 @@ NetworkStack::NetworkStack(core::LogBus &logBus, net::PresentationMessages messa
 
     // M2：配置快照提供者由组合根（app/main.cpp）构造并注入。net 域对象一律经
     // ProtocolClient::configSnapshot() 取值，不再各自直读全局单例；provider 返回的
-    // shared_ptr 指向已发布快照，跨线程只读、无数据竞争。单测未注入时用默认 ConfigData。
-    if (configProvider) {
-        m_query->setConfigProvider(configProvider);
-        m_pay->setConfigProvider(configProvider);
-        m_login->setConfigProvider(configProvider);
-        m_support->setConfigProvider(configProvider);
-        m_midTrain->setConfigProvider(configProvider);
-        m_orderFlow->setConfigProvider(configProvider);
+    // shared_ptr 指向已发布快照，跨线程只读、无数据竞争。
+    // 评审 7：provider 是强依赖，装配遗漏必须在构造时就暴露（release 也生效），
+    // 不能等到某条命令读配置时才静默用空值发请求。
+    if (!configProvider) {
+        qFatal("NetworkStack: no config provider injected by the composition root; "
+               "every command needs a real ConfigSnapshot");
     }
+    m_query->setConfigProvider(configProvider);
+    m_pay->setConfigProvider(configProvider);
+    m_login->setConfigProvider(configProvider);
+    m_support->setConfigProvider(configProvider);
+    m_midTrain->setConfigProvider(configProvider);
+    m_orderFlow->setConfigProvider(configProvider);
 
     // 令牌的单向通道：订单流是唯一生产者，查票/支付是消费者。
     // 用弱连接读订单流的本轮令牌，查票域不再直接持有 SessionData 的提交暂存。
