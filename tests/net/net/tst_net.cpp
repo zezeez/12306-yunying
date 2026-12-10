@@ -81,6 +81,7 @@ private slots:
     void executorHookRunsOnCallingThreadBeforeQueueing();
     void executorHookRefusalIsDiagnosed();
     void threadFinishedDeletesContextInOwningThread();
+    void networkStackLifetimeStaysInOwningThread();
 
     // 真正走 QNAM 的重定向测试：本地 HTTP 服务对 POST /login 回 302，
     // 验证传输层按原方法重放、body 保留、业务 handler 只收到最终响应。
@@ -482,6 +483,45 @@ void TestNet::threadFinishedDeletesContextInOwningThread()
     worker.wait();
     QVERIFY2(guard.isNull(), "context must be freed during QThread::finished, "
                              "not left for a cross-thread delete");
+}
+
+// 评审 10：NetworkStack 的构造线程约束（析构断言守护的合法路径）。生产路径在
+// worker 线程构造、并把 delete 投递回同一线程。这里复刻它，确认：
+//  1) 对象的 thread() 就是构造线程（QNAM/QTimer 子对象亲和性正确）；
+//  2) 在所属线程析构时断言不误触发，shutdown 与成员析构都正常完成。
+// 注：负路径（跨线程析构触发 qFatal）会让进程 abort，无法在同一进程内断言，
+// 它由 ~NetworkStack() 的 qFatal 直接强制，不在此用例覆盖。
+void TestNet::networkStackLifetimeStaysInOwningThread()
+{
+    core::LogBus bus;
+    QThread worker;
+    worker.start();
+
+    QObject *context = new QObject;
+    context->moveToThread(&worker);
+    QObject::connect(&worker, &QThread::finished, context, &QObject::deleteLater);
+
+    std::atomic<bool> constructed{false};
+    net::NetworkStack *stack = nullptr;
+    QMetaObject::invokeMethod(
+        context,
+        [&]() {
+            stack = new net::NetworkStack(bus);
+            constructed.store(true, std::memory_order_release);
+        },
+        Qt::BlockingQueuedConnection);
+    QVERIFY(constructed.load(std::memory_order_acquire));
+    QVERIFY(stack != nullptr);
+    QCOMPARE(stack->thread(), &worker);
+
+    // 复刻 main.cpp：delete 排回所属线程执行。析构断言必须放行，且正常回收。
+    QPointer<net::NetworkStack> guard(stack);
+    QMetaObject::invokeMethod(context, [stack]() { delete stack; },
+                              Qt::BlockingQueuedConnection);
+    QVERIFY2(guard.isNull(), "stack must be destroyed in its owning thread");
+
+    worker.quit();
+    worker.wait();
 }
 
 void TestNet::networkStackExposesNarrowDependencies()

@@ -40,6 +40,15 @@ NetworkStack::NetworkStack(core::LogBus &logBus, net::PresentationMessages messa
     , m_logBus(logBus)
     , m_messages(std::move(messages))
 {
+    // 评审 10：这些 unique_ptr 持有的 QObject（QNetworkAccessManager、CookieJar、
+    // 多个 QTimer）的线程亲和性取构造线程，之后不会 moveToThread。若调用方给了
+    // 一个属于别的线程的 parent，子对象亲和性会与它不一致。release 下 Q_ASSERT
+    // 会被裁掉，所以这里用 qFatal 做真正生效的检查。
+    if (parent != nullptr && parent->thread() != QThread::currentThread()) {
+        qFatal("NetworkStack must be constructed in the thread that will own it; "
+               "the supplied parent belongs to a different thread");
+    }
+
     // 构造顺序即依赖顺序：状态 → 指标 → 传输 → 查票 → 支撑 → 支付 → 登录 → 订单流。
     // 订单流门面依赖 login/query/pay 三个接口，所以必须最后建。
     // 跨线程投递前的准备由组合根装配：界面线程发命令时按版本把活配置发布成只读快照。
@@ -147,6 +156,17 @@ NetworkStack::NetworkStack(core::LogBus &logBus, net::PresentationMessages messa
 
 NetworkStack::~NetworkStack()
 {
+    // 评审 10：把"必须在所属线程析构"从注释契约变成强制约束。
+    // shutdown() 虽会对非本线程调用做 BlockingQueuedConnection 校正，但那是给
+    // "显式 shutdown()" 用的；析构路径不能依赖它——一旦目标线程事件循环已停
+    // （例如退出顺序被改错），BlockingQueued 会永久死锁；而且 ~NetworkStack 的
+    // 函数体一旦退出，编译器接着析构那些 unique_ptr 成员，若当前不是所属线程，
+    // QNAM/QTimer 就会在错误线程销毁（Qt 未定义行为）。因此在进入函数体的第一
+    // 件事就 fail-fast。release 下 Q_ASSERT 会被裁掉，故用 qFatal 真正生效。
+    if (QThread::currentThread() != thread()) {
+        qFatal("NetworkStack must be destroyed in its owning thread (the thread that "
+               "constructed it); post the delete to that thread instead");
+    }
     shutdown();
 }
 

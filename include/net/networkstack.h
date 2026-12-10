@@ -14,6 +14,7 @@
 #include "core/domain/train_identify_key.h"
 
 class QTimer;
+class QThread;
 
 namespace core { class LogBus; }
 
@@ -57,7 +58,12 @@ class Runtime;
 //   - 只有本类认识具体实现，对外只给接口指针；
 //   - 域类之间通过接口或注入的回调协作，不认识彼此；
 //   - 网络线程的投递统一走 executor();
-//   - 必须在本对象所属的线程（网络线程）里构造。
+//   - 必须在本对象所属的线程（网络线程）里构造，也只能在该线程析构。
+//     构造/析构线程约束由构造函数与析构函数里的运行时检查强制（release 也生效）：
+//     这些 unique_ptr 持有的 QObject（QNAM/CookieJar/QTimer）在构造线程创建，
+//     亲和性属于该线程；跨线程析构既是 Qt 未定义行为，也会让 shutdown() 的
+//     BlockingQueuedConnection 在目标线程事件循环已停时死锁。
+//     组合根（app/main.cpp）负责把 new 与 delete 都投递到网络线程。
 class NetworkStack : public QObject
 {
     Q_OBJECT
@@ -73,6 +79,8 @@ public:
                           ConfigProvider configProvider = {},
                           std::function<bool()> beforePostHook = {},
                           QObject *parent = nullptr);
+    // 必须在所属线程（构造线程）析构；否则直接 abort（release 也生效）。
+    // 先调 shutdown() 完成有序关停，再由 unique_ptr 按声明逆序析构成员。
     ~NetworkStack() override;
 
     NetworkStack(const NetworkStack &) = delete;
@@ -111,7 +119,7 @@ public:
                                 int passengerCount);
 
     // 幂等：停定时器 → 取消在途请求 → 按「消费者 → 生产者」顺序销毁协议对象 →
-    // 最后销毁传输层与中间站查询。顺序有测试守着（tests/net/tst_net.cpp）。
+    // 最后销毁传输层与中间站查询。顺序有测试守着（tests/net/net/tst_net.cpp）。
     void shutdown();
 
 private:
