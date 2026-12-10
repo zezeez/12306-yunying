@@ -112,7 +112,7 @@ QLabel#dockHint {
 }
 
 QMainWindow::separator:hover {
-  background: #9AFF9A;
+  background: #66A9DE;
 }
 
 QPushButton {
