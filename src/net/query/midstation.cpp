@@ -28,6 +28,14 @@ MidTrainQuery::MidTrainQuery(HttpTransport &http, NetMetrics &metrics, core::Log
 
 MidTrainQuery::~MidTrainQuery() = default;
 
+bool MidTrainQuery::requireNetworkThread(const char *entry) const
+{
+    // 统一委托 ProtocolClient 基类守卫（debug 断言 + release 拒绝/日志），
+    // 与 QueryTicket/PayClient/LoginClient/SupportClient 同一口径。
+    // this 是 MidTrainQuery 自身的 QObject，thread() 即其所属线程。
+    return ProtocolClient::requireNetworkThread(this, entry, "MidTrainQuery");
+}
+
 void MidTrainQuery::reset()
 {
     m_pendingTrains.clear();
@@ -51,6 +59,11 @@ void MidTrainQuery::reset()
 
 void MidTrainQuery::start(const MidStationSelection &selection)
 {
+    // 本类直接拥有 QTimer，不经 NetworkStack 入口转调，必须在自身边界拒绝
+    // 跨线程调用；release 下 Q_ASSERT 被裁掉，靠这里的运行时判定兜底。
+    if (!requireNetworkThread("start")) {
+        return;
+    }
     // 一轮开始整体替换：没有「上一轮残留要不要清」的判断留给调用方。
     reset();
     m_trainNoMap = selection.trainNoMap;
@@ -67,6 +80,9 @@ void MidTrainQuery::start(const MidStationSelection &selection)
 
 void MidTrainQuery::stop()
 {
+    if (!requireNetworkThread("stop")) {
+        return;
+    }
     m_pause = true;
     m_timer.stop();
 }

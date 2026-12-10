@@ -613,6 +613,9 @@ def thread_guard_findings(root: str) -> list[tuple[str, str]]:
     if "QMetaObject::invokeMethod" in segment:
         findings.append((rel, "restartMidStationQuery must not marshal threads itself; "
                               "callers post via NetworkExecutor"))
+    # 评审 9：MidTrainQuery 的 start/stop 入口守卫由专门的 check_net_thread_guard.py
+    # 覆盖（它用花括号配平精确切分函数体，且集中维护"每个域类入口都要守卫"的契约）。
+    # 这里只保留 NetworkStack 装配入口的检查，避免两处重复维护同一条规则。
     return findings
 
 

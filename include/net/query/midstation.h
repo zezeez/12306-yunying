@@ -70,6 +70,11 @@ public:
     bool isComplete() const { return m_complete; }
 
 private:
+    // 网络线程入口护栏：对象在哪个线程构造，start/stop 就只能在那个线程执行。
+    // 这里直接持有值成员 QTimer（不是 NetworkStack 投递后转调），必须在入口
+    // 自行拒绝跨线程调用，release 下也有运行时判定（与 QueryTicket 等同一口径）。
+    bool requireNetworkThread(const char *entry) const;
+
     void queryTimeout();
     int queryTrain(const core::TrainIdentifyKey &trainKey);
     void queryTrainStopStationReply(QNetworkReply *reply);

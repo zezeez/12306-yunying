@@ -2,8 +2,9 @@
 """A6/T4/T5 门禁：线程契约从注释提升为代码。
 
 1. ProtocolClient 基类提供统一的 requireNetworkThread(context, entry, className)，
-   PayClient/QueryTicket/LoginClient/SupportClient 都经它守卫命令入口；
-2. LoginClient/SupportClient 的命令入口首行调用 requireNetworkThread；
+   PayClient/QueryTicket/LoginClient/SupportClient/MidTrainQuery 都经它守卫命令入口；
+2. LoginClient/SupportClient 的命令入口首行调用 requireNetworkThread；MidTrainQuery 直接
+   持有值成员 QTimer（不经 NetworkStack 转调），start/stop 必须在自身入口守卫；
 3. NetworkExecutor 的 beforePostHook 是构造期常量（无 setBeforePostHook/CAS），
    返回 bool 表达"投递前准备是否被拒绝"，供调度器记录诊断；
 4. AppConfig::s_instance 是 std::atomic（不是裸指针）。
@@ -58,6 +59,8 @@ def main() -> int:
     support_update = strip_comments((root / "src/net/support/supportclient_update.cpp").read_text(encoding="utf-8"))
     pay = strip_comments((root / "src/net/pay/payclient.cpp").read_text(encoding="utf-8"))
     query = strip_comments((root / "src/net/query/queryticket.cpp").read_text(encoding="utf-8"))
+    mid = strip_comments((root / "src/net/query/midstation.cpp").read_text(encoding="utf-8"))
+    mid_h = strip_comments((root / "include/net/query/midstation.h").read_text(encoding="utf-8"))
 
     problems: list[str] = []
 
@@ -65,10 +68,13 @@ def main() -> int:
     if "requireNetworkThread(const QObject *context" not in base:
         problems.append("protocolclient.h: 缺少统一 requireNetworkThread 守卫")
     for name, src in (("PayClient", pay), ("QueryTicket", query),
-                      ("LoginClient", login), ("SupportClient", support_misc + support_update)):
+                      ("LoginClient", login), ("SupportClient", support_misc + support_update),
+                      ("MidTrainQuery", mid)):
         if "ProtocolClient::requireNetworkThread(this, entry" not in src and \
            f'requireNetworkThread(this, entry, "{name}")' not in src:
             problems.append(f"{name}: 未委托 ProtocolClient 统一守卫")
+    if "requireNetworkThread" not in mid_h:
+        problems.append("midstation.h: MidTrainQuery 缺少 requireNetworkThread 声明")
 
     # 2. LoginClient/SupportClient 命令入口守卫。
     login_entries = ("getLoginConf", "onLogin", "onSmsVerificationLogin", "createQrCode",
@@ -89,6 +95,10 @@ def main() -> int:
         body = func_body(support_update, rf"void SupportClient::{entry}\(")
         if body is None or "requireNetworkThread" not in body:
             problems.append(f"supportclient_update.cpp: {entry}() 缺少守卫")
+    for entry in ("start", "stop"):
+        body = func_body(mid, rf"void MidTrainQuery::{entry}\(")
+        if body is None or "requireNetworkThread" not in body:
+            problems.append(f"midstation.cpp: MidTrainQuery::{entry}() 缺少守卫")
 
     # 3. hook 构造期常量。
     if "setBeforePostHook" in exec_h or "m_hookConfigured" in exec_h:

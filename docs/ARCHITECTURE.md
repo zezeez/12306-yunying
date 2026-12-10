@@ -275,6 +275,13 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
 
 - **界面 → 网络**只走 `NetworkExecutor::post()`：它把闭包用 `Qt::QueuedConnection` 投递到网络线程
   （当前已在网络线程时直接执行）。界面线程不要直接调用网络对象的方法。
+- **每个网络域入口自带运行时守卫**：`QueryTicket`/`LoginClient`/`PayClient`/`SupportClient`/
+  `MidTrainQuery` 的公开命令都在入口调 `requireNetworkThread()`（统一委托
+  `ProtocolClient::requireNetworkThread`），以自身 `QObject` 的 `thread()` 判定。debug 下断言
+  立即暴露误用，release 下记日志并拒绝执行——所以跨线程碰 `QTimer`/handler 表不只是靠
+  「调用方记得 post」的纪律。`MidTrainQuery` 直接持有值成员 `QTimer`（不经 `NetworkStack`
+  转调），`start`/`stop` 同样纳入守卫；`check_net_thread_guard.py` 锁定这条契约（派生类委托、
+  头文件声明、两个入口守卫），防止新增无守卫的 timer 入口。
 - **配置**：`ConfigData` 的字段是裸 `QString`/`QVector`，没有锁，也不做原子替换，因此网络线程
   **从不**读 `AppConfig::data()`，只读组合根注入的 provider 返回的不可变快照
   （`ConfigSnapshot = std::shared_ptr<const ConfigData>`，net 侧统一用 `ProtocolClient::ConfigSnapshot`）。
