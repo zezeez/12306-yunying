@@ -77,6 +77,9 @@ private slots:
     void reorderWritesThroughToModel();
     // 外部灌入新车次触发按快照重绘时，要保留用户排好的顺序，不能被旧模型顺序改回去。
     void externalModelChangeKeepsUserOrder();
+    // refreshList 只比较展示文本：文本相同的行原样保留（连键都不重设），
+    // 文本变化时才 setText/setData（键随文本一起重写）；新行一定会被初始化。
+    void setContentOnlyRewritesRowsWithChangedText();
 };
 
 void TstWidgets::reorderEmitsOrderChangedOnlyWhenMoved()
@@ -166,6 +169,43 @@ void TstWidgets::externalModelChangeKeepsUserOrder()
     QCOMPARE(trainCodes(model.trainList()),
              QStringList({QStringLiteral("G2"), QStringLiteral("G1"), QStringLiteral("G3")}));
     QCOMPARE(changes.count(), 1);
+}
+
+void TstWidgets::setContentOnlyRewritesRowsWithChangedText()
+{
+    DoubleListWidget list;
+    const QList<QPair<QString, core::TrainIdentifyKey> > empty;
+
+    // 首灌：新 item 文本为空，必须写入文本与键。
+    list.setContent(empty, contentOf({QStringLiteral("G1"), QStringLiteral("G2")}));
+    QCOMPARE(list.rightListContent(),
+             QStringList({QStringLiteral("G1"), QStringLiteral("G2")}));
+    QCOMPARE(trainCodes(list.rightListKeys()),
+             QStringList({QStringLiteral("G1"), QStringLiteral("G2")}));
+
+    // 文本相同、键不同：只认文本，跳过整行——新键不写入，旧键保留。
+    QList<QPair<QString, core::TrainIdentifyKey> > sameTextNewKeys;
+    sameTextNewKeys.append(qMakePair(QStringLiteral("G1"),
+                                     core::trainLabel(QStringLiteral("G8"), kFrom, kTo)));
+    sameTextNewKeys.append(qMakePair(QStringLiteral("G2"),
+                                     core::trainLabel(QStringLiteral("G7"), kFrom, kTo)));
+    list.setContent(empty, sameTextNewKeys);
+    QCOMPARE(list.rightListContent(),
+             QStringList({QStringLiteral("G1"), QStringLiteral("G2")}));
+    QCOMPARE(trainCodes(list.rightListKeys()),
+             QStringList({QStringLiteral("G1"), QStringLiteral("G2")}));
+
+    // 文本变化的行：文本与键一起重写；文本相同的行保持原样。
+    QList<QPair<QString, core::TrainIdentifyKey> > oneTextChanged;
+    oneTextChanged.append(qMakePair(QStringLiteral("G9"),
+                                    core::trainLabel(QStringLiteral("G9"), kFrom, kTo)));
+    oneTextChanged.append(qMakePair(QStringLiteral("G2"),
+                                    core::trainLabel(QStringLiteral("G7"), kFrom, kTo)));
+    list.setContent(empty, oneTextChanged);
+    QCOMPARE(list.rightListContent(),
+             QStringList({QStringLiteral("G9"), QStringLiteral("G2")}));
+    QCOMPARE(trainCodes(list.rightListKeys()),
+             QStringList({QStringLiteral("G9"), QStringLiteral("G2")}));
 }
 
 int main(int argc, char *argv[])

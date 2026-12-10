@@ -445,9 +445,14 @@ static void refreshList(QListWidget *list,
     }
     for (int row = 0; row < target; ++row) {
         QListWidgetItem *item = list->item(row);
-        item->setText(content.at(row).first);
-        item->setData(DoubleListWidget::KeyRole,
-                      QVariant::fromValue(content.at(row).second));
+        const QString &wanted = content.at(row).first;
+        // 仅按展示文本判断：文本相同就整行跳过（连键都不重设），文本变化
+        // 时才把文本和键一起重写。这里不比较 KeyRole。
+        if (item->text() != wanted) {
+            item->setText(wanted);
+            item->setData(DoubleListWidget::KeyRole,
+                          QVariant::fromValue(content.at(row).second));
+        }
     }
 }
 
