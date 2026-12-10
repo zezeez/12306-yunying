@@ -588,6 +588,15 @@ QPlainTextEdit {
     selection-color: #10263A;
 }
 
+/* 图表容器沿用日志文本框的浅蓝描边，使左右两块区域视觉一致。
+   自定义 QDialog 子类需要 WA_StyledBackground 才会绘制这条圆角边框。 */
+LineChartView,
+BarChartView {
+    background: #FFFFFF;
+    border: 1px solid #C7DCF0;
+    border-radius: 6px;
+}
+
 /* 下拉单选：与 QLineEdit / chip 共用浅描边 + 蓝色文字的设计语言。
    原来那套灰色渐变是 Qt 示例样式，放在本界面里像另一个应用的控件。 */
 QComboBox {

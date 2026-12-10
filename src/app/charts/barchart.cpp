@@ -1,10 +1,14 @@
 #include "app/charts/barchart.h"
 #include "core/domain/literals.h"
+#include <QFrame>
+#include <QGraphicsLayout>
 #include <QVBoxLayout>
 
 
 BarChartView::BarChartView(QWidget *parent) : QDialog(parent)
 {
+    // 让 QSS 的圆角描边生效（QWidget 子类默认不绘制样式表背景）。
+    setAttribute(Qt::WA_StyledBackground, true);
     QStringList desc = {
         _("提交"),
         _("失败提交"),
@@ -26,6 +30,11 @@ BarChartView::BarChartView(QWidget *parent) : QDialog(parent)
     chart->addSeries(series);
     chart->setTitle(_("异常统计"));
     chart->setAnimationOptions(QChart::SeriesAnimations);
+    // 清零 QChart 内部布局的内容边距，避免图表背景四周露出一圈灰边。
+    chart->setBackgroundRoundness(0);
+    if (chart->layout()) {
+        chart->layout()->setContentsMargins(0, 0, 0, 0);
+    }
 
     QStringList hours = {
         _("1"),
@@ -66,7 +75,12 @@ BarChartView::BarChartView(QWidget *parent) : QDialog(parent)
 
     view = new QChartView(chart);
     view->setRenderHint(QPainter::Antialiasing);
+    // QChartView 默认无边框；外层布局边距也归零，让图表铺满控件。
+    view->setFrameShape(QFrame::NoFrame);
     QVBoxLayout *vlayout = new QVBoxLayout;
+    // 留 4px 让 QSS 的圆角描边不被 QChartView 盖住。
+    vlayout->setContentsMargins(4, 4, 4, 4);
+    vlayout->setSpacing(0);
     vlayout->addWidget(view);
     setLayout(vlayout);
     resize(600, 400);

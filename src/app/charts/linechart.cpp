@@ -1,3 +1,5 @@
+#include <QFrame>
+#include <QGraphicsLayout>
 #include <QVBoxLayout>
 #include "core/domain/literals.h"
 #include <QLegendMarker>
@@ -6,6 +8,8 @@
 
 LineChartView::LineChartView(QWidget *parent) : QDialog(parent)
 {
+    // 让 QSS 的圆角描边生效（QWidget 子类默认不绘制样式表背景）。
+    setAttribute(Qt::WA_StyledBackground, true);
     series = new QLineSeries;
     chart = new QChart;
 
@@ -20,6 +24,12 @@ LineChartView::LineChartView(QWidget *parent) : QDialog(parent)
     chart->addSeries(series);
 
     chart->createDefaultAxes();
+    // QChart 内部的 QGraphicsLayout 默认带 9px 内容边距，白色图表背景因此
+    // 比 QChartView 小一圈，露出外层的灰色底，看起来像一圈边框。这里清零。
+    chart->setBackgroundRoundness(0);
+    if (chart->layout()) {
+        chart->layout()->setContentsMargins(0, 0, 0, 0);
+    }
     QList<QAbstractAxis *> absSeries = chart->axes(Qt::Horizontal);
     if (!absSeries.isEmpty()) {
         absSeries[0]->setRange(0, 8);
@@ -35,7 +45,11 @@ LineChartView::LineChartView(QWidget *parent) : QDialog(parent)
 
     view = new QChartView(chart);
     view->setRenderHint(QPainter::Antialiasing);
+    view->setFrameShape(QFrame::NoFrame);
     QVBoxLayout *vlayout = new QVBoxLayout;
+    // 留 4px 让 QSS 的圆角描边不被 QChartView 盖住。
+    vlayout->setContentsMargins(4, 4, 4, 4);
+    vlayout->setSpacing(0);
     vlayout->addWidget(view);
     setLayout(vlayout);
     resize(600, 400);
