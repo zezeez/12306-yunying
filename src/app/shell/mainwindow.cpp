@@ -18,11 +18,11 @@
 #include "app/services/systemclock.h"
 #include "app/presentation/grabcontroller.h"
 #include "app/presentation/musiccontroller.h"
+#include "app/controllers/cdnsettingscontroller.h"
 #include "app/views/dialogs/passengerdialog.h"
 #include "app/views/dialogs/trainnodialog.h"
 #include "app/views/dialogs/seattypedialog.h"
 #include "app/views/dialogs/seatdialog.h"
-#include "core/config/config_keys.h"
 #include "core/config/config_store.h"
 #include "core/domain/literals.h"
 #include "core/domain/submit_draft.h"
@@ -34,8 +34,6 @@
 #include "app/views/widgets/completeredit.h"
 #include "app/shell/appcontroller.h"
 
-// A4/T1：CDN 探测回调跨线程回传，用 QPointer 保护接收端生命周期。
-#include <QPointer>
 #include "app/services/notificationservice.h"
 #include "net/transport/networkexecutor.h"
 #include "net/common/netmetrics.h"
@@ -47,7 +45,6 @@
 #include "net/contracts/iorderflowservice.h"
 #include "core/protocol/traininfoparser.h"
 #include <QDebug>
-#include <QMetaObject>
 #include <QCompleter>
 #include <QLabel>
 #include <QAbstractAnimation>
@@ -222,6 +219,33 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     // 查询结果分派器：解析/分析/提交草稿都在这里，窗口只接收“该渲染什么”。
     m_presenter = new app::QueryPresenter(m_executor, m_queryService, m_orderFlow, m_config,
                                          m_selection->selection(), m_logBus, this);
+
+    // 查询轮次协议整体交给控制器：占位/代次/看门狗/cancel 都在它内部闭环。
+    // 三个窄回调分别接网络侧原子量占位、网络线程 cancel 与 presenter 代次登记。
+    m_querySession.setClaim([this]() { return m_queryService->tryBeginTicketQuery(); });
+    m_querySession.setCancel([this]() {
+        m_executor->post([service = m_queryService]() { service->cancelTicketQuery(); });
+    });
+    m_querySession.setGenSink([this](quint64 generation) {
+        if (m_presenter != nullptr) {
+            m_presenter->setAnalysisGeneration(generation);
+        }
+    });
+    // 看门狗到期 / 用户停止的代次与 cancel 已由控制器完成，窗口只落 UI 提示。
+    connect(&m_querySession, &app::QuerySessionController::watchdogTimedOut,
+            this, [this]() { finishQueryAsTimedOut(); });
+    connect(&m_querySession, &app::QuerySessionController::roundStopped,
+            this, [this]() { finishQueryAsStopped(); });
+
+    // CDN 编排控制器：窗口只把组合根注入转交它，并把探测结果转发给设置页。
+    m_cdnController = new app::CdnSettingsController(&m_configService, this);
+    connect(m_cdnController, &app::CdnSettingsController::testFinished,
+            this, [this](const QStringList &available, const QStringList &rejected) {
+                if (settingDialog != nullptr) {
+                    settingDialog->showCdnTestResult(available, rejected);
+                }
+            });
+
     // 停止请求只表达「该停了」：调幂等的 stopGrab()，不走 toggle()。
     // toggle() 是界面入口，会按当前状态决定启动还是停止——用它来表达
     // 「停止」就等于把意图交给接收方去猜。
@@ -264,9 +288,8 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     // 唯一终态：有结果、零结果、下单成功后丢弃都会走到这里，统一清忙态。
     // 迟到回包（代次过期）在 presenter 里已被丢弃，不会提前解锁下一轮。
     connect(m_presenter, &app::QueryPresenter::querySettled, this, [this]() {
-        if (m_queryWatchdogTimer != nullptr) {
-            m_queryWatchdogTimer->stop();
-        }
+        // 正常终态：停看门狗，不推进代次（这一代的回包已被 presenter 接受）。
+        m_querySession.settle();
         if (m_query != nullptr) {
             m_query->setQueryRetry(false);
             m_query->setQueryBusy(false);
@@ -498,9 +521,8 @@ void MainWindow::connectServiceEvents()
             [this](const core::FeedbackMessage &feedback) {
                 // 严重程度由发送方给出，不再靠中文关键字猜测。
                 const bool isError = feedback.severity == core::FeedbackSeverity::Error;
-                if (m_queryWatchdogTimer != nullptr) {
-                    m_queryWatchdogTimer->stop();
-                }
+                // 收到网络侧事实即停看门狗；代次不变（结果去向由 presenter 决定）。
+                m_querySession.settle();
                 if (m_query != nullptr) {
                     m_query->setQueryRetry(isError || feedback.retryable);
                     m_query->setQueryBusy(false);
@@ -568,46 +590,13 @@ void MainWindow::connectServiceEvents()
         m_selection->refreshOptionalState();
     });
 
-    // CDN 设置只发意图：配置值由主窗口统一读出，再交给组合根投递到网络线程。
-    connect(settingDialog, &SettingDialog::cdnConfigChanged, this, [this]() {
-        if (!m_cdnConfigApplier) {
-            return;
-        }
-        const bool enabled = m_configService.value(core::kCdnProxyEnabled, false).toBool();
-        const int port = m_configService.value(core::kCdnProxyPort, 8899).toInt();
-        const QString ips = m_configService.value(core::kCdnProxyIpList, QString()).toString();
-        m_cdnConfigApplier(enabled, port, ips);
-    });
-
-    // 「测试节点」只探测：结果从网络线程回到本对象，再排到界面线程写设置页。
-    // A4/T1：done 回调在网络线程触发，裸捕获 this / settingDialog 会在窗口析构后
-    // 变成悬空指针（退出顺序是 delete mainWindow → 之后才删网络栈）。改用 QPointer
-    // 作为接收端保护：网络线程侧第一道判空 + 排回界面线程后第二道判空。
-    connect(settingDialog, &SettingDialog::cdnTestRequested, this, [this](const QString &ipText) {
-        if (!m_cdnTester) {
-            return;
-        }
-        QPointer<MainWindow> self(this);
-        QPointer<SettingDialog> dialog(settingDialog);
-        m_cdnTester(ipText, [self, dialog](const QStringList &available, const QStringList &rejected) {
-            // 第一道闸：回调在网络线程触发，此时窗口可能已开始析构。
-            if (!self) {
-                return;
-            }
-            // invokeMethod 的接收者用 QPointer.data()：即便投递窗口期内窗口析构，
-            // Qt 也会在界面线程丢弃排队的事件，不会对悬空对象执行 lambda。
-            QMetaObject::invokeMethod(
-                self.data(),
-                [self, dialog, available, rejected]() {
-                    // 第二道闸：已回到界面线程，此处判空与析构同线程，绝对可靠。
-                    if (!self || !dialog) {
-                        return;
-                    }
-                    dialog->showCdnTestResult(available, rejected);
-                },
-                Qt::QueuedConnection);
-        });
-    });
+    // CDN 编排整体交给 CdnSettingsController：窗口只把设置页的两个意图接上去。
+    // 读配置、跨线程 QPointer 判活与排队、探测取消都在控制器内；testFinished
+    // 已在构造函数里接到设置页，Qt 连接会在对话框析构时自动断开。
+    connect(settingDialog, &SettingDialog::cdnConfigChanged,
+            m_cdnController, &app::CdnSettingsController::applyConfig);
+    connect(settingDialog, &SettingDialog::cdnTestRequested,
+            m_cdnController, &app::CdnSettingsController::testNodes);
 }
 
 void MainWindow::updateLatencyChart(int d)
@@ -873,11 +862,8 @@ void MainWindow::createCentralWidget()
         }
     });
 
-    // 传输层空闲超时 10s；再加 5s 余量覆盖解析与排队，超时后强制清忙态。
-    m_queryWatchdogTimer = new QTimer(this);
-    m_queryWatchdogTimer->setSingleShot(true);
-    m_queryWatchdogTimer->setInterval(15000);
-    connect(m_queryWatchdogTimer, &QTimer::timeout, this, &MainWindow::onQueryWatchdogTimeout);
+    // 传输层空闲超时 10s；再加 5s 余量覆盖解析与排队。看门狗已随查询轮次
+    // 收进 QuerySessionController（默认 15000ms），窗口不再持有定时器。
 }
 
 void MainWindow::restoreUiState()
@@ -1142,15 +1128,14 @@ void MainWindow::queryTicket()
     m_query->clearValidationError();
 
     if (!uc.staFromCode.isEmpty() && !uc.staToCode.isEmpty()) {
-        // 网络侧对余票查询做单飞：在途时新请求会被丢弃。这里必须先在同一个
-        // 名额上同步占位再推进代次，否则被丢弃的请求会把在途结果"作废"，
-        // 形成"每拍都发、每份回包都被丢弃"的活锁。只读在途标志不够：
-        // 两次快速触发都可能在网络线程启动前读到"空闲"。
-        if (!isTicketFlowBusy() && m_queryService->tryBeginTicketQuery()) {
+        // 单飞占位 / 代次推进 / 看门狗启表都由 QuerySessionController 在 beginRound
+        // 内按序完成：先同步 claim 成功才推进代次，否则被丢弃的请求会把在途结果
+        // "作废"（活锁）。isTicketFlowBusy 属订单流程，仍由窗口先挡一道。
+        const quint64 generation = isTicketFlowBusy() ? 0 : m_querySession.beginRound();
+        if (generation != 0) {
             // 发起查询时就把这一轮要用的选择/配置冻结成值：回包线程直接用它分析，
             // 不会在半路回读界面控件，也不需要 GUI 事后再通知一次。
             core::analysis::AnalysisRequest input;
-            const quint64 generation = m_querySession.beginRound(true);
             input.generation = generation;
             input.date = uc.tourDate;
             input.seatTypes = m_selection->selection()->seatTypes();
@@ -1176,15 +1161,12 @@ void MainWindow::queryTicket()
             // 查询态：条件区禁用并显示“查询中…”，结果区清空并显示占位；
             // 抢票中每一轮自动查询不闪表，沿用上一轮结果。
             m_query->setQueryBusy(true);
-            if (m_queryWatchdogTimer != nullptr) {
-                m_queryWatchdogTimer->start();
-            }
             if (!grabbing && m_table != nullptr) {
                 m_table->setQueryPending();
             }
 
-            // 界面先记下这一代；更早发出的回包即使晚到也不会触发动作。
-            m_presenter->setAnalysisGeneration(generation);
+            // 代次登记已由控制器的 genSink 在 beginRound 内完成（更早发出的
+            // 回包即使晚到也不会触发动作）；看门狗也在其中启动。
             m_executor->post([query = m_queryService, input]() { query->queryTicket(input); });
         }
     } else {
@@ -1207,14 +1189,11 @@ void MainWindow::updateRefreshHint()
     }
 }
 
-void MainWindow::onQueryWatchdogTimeout()
+void MainWindow::finishQueryAsTimedOut()
 {
-    // 网络层在预期时间内没给出任何事实：界面必须自行解除忙态。
-    // 推进代次让迟到的回包失效，但不调用 setQueryError，保留上一轮结果。
-    const quint64 generation = m_querySession.expireWatchdog();
-    if (m_presenter != nullptr) {
-        m_presenter->setAnalysisGeneration(generation);
-    }
+    // 网络层在预期时间内没给出任何事实：界面解除忙态。
+    // 推进代次、登记代次、投递 cancel 已由控制器的看门狗在 emit 前完成；
+    // 不调用 setQueryError，保留上一轮结果。
     if (m_query != nullptr) {
         m_query->setQueryRetry(true);
         m_query->setQueryBusy(false);
@@ -1226,20 +1205,17 @@ void MainWindow::onQueryWatchdogTimeout()
         m_resultSummary->setText(tr("查询超时，点击重试"));
     }
     showToast({tr("查询超时，点击重试"), core::FeedbackSeverity::Error, true});
-    if (m_executor != nullptr && m_queryService != nullptr) {
-        m_executor->post([service = m_queryService]() { service->cancelTicketQuery(); });
-    }
 }
 
 void MainWindow::stopQuery()
 {
-    if (m_queryWatchdogTimer != nullptr) {
-        m_queryWatchdogTimer->stop();
-    }
-    const quint64 generation = m_querySession.stopRound();
-    if (m_presenter != nullptr) {
-        m_presenter->setAnalysisGeneration(generation);
-    }
+    // 协议收口（停表 / 代次 / cancel）交给控制器；它 emit roundStopped 后
+    // 由 finishQueryAsStopped 落界面。保持幂等：无在途轮次时 stopRound 仍安全。
+    m_querySession.stopRound();
+}
+
+void MainWindow::finishQueryAsStopped()
+{
     if (m_query != nullptr) {
         m_query->setQueryRetry(true);
         m_query->setQueryBusy(false);
@@ -1249,9 +1225,6 @@ void MainWindow::stopQuery()
     }
     if (m_resultSummary != nullptr) {
         m_resultSummary->setText(tr("查询已停止，点击重试"));
-    }
-    if (m_executor != nullptr && m_queryService != nullptr) {
-        m_executor->post([service = m_queryService]() { service->cancelTicketQuery(); });
     }
 }
 
@@ -1519,27 +1492,32 @@ void MainWindow::onlineHelp()
 
 void MainWindow::setCdnConfigApplier(std::function<void(bool, int, QString)> applier)
 {
-    m_cdnConfigApplier = std::move(applier);
+    if (m_cdnController != nullptr) {
+        m_cdnController->setConfigApplier(std::move(applier));
+    }
 }
 
 void MainWindow::setCdnTester(
     std::function<void(QString, std::function<void(QStringList, QStringList)>)> tester)
 {
-    m_cdnTester = std::move(tester);
+    if (m_cdnController != nullptr) {
+        m_cdnController->setTester(std::move(tester));
+    }
 }
 
 void MainWindow::setCdnTestCanceller(std::function<void()> canceller)
 {
-    m_cdnTestCanceller = std::move(canceller);
+    if (m_cdnController != nullptr) {
+        m_cdnController->setTestCanceller(std::move(canceller));
+    }
 }
 
 MainWindow::~MainWindow()
 {
-    // A4/T1：在窗口仍存活时先清掉网络侧在途探测回调。它经 executor 投递，
-    // 与随后 main() 里的 delete stack 按 FIFO 顺序在同一网络线程执行，
-    // 因此先于 NetworkStack 析构完成——不再依赖那个太晚的 cancel。
-    if (m_cdnTestCanceller) {
-        m_cdnTestCanceller();
+    // A4/T1：在窗口仍存活时先清掉网络侧在途探测回调。转发给控制器（它是本窗口
+    // 子对象，先于 delete stack 析构）；控制器析构里也会再调一次，幂等。
+    if (m_cdnController != nullptr) {
+        m_cdnController->cancelTest();
     }
     delete ui;
 }

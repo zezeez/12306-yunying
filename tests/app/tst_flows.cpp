@@ -42,6 +42,7 @@ private slots:
     void queryGenerationDropsStaleReply();
     void querySettledFiresForEmptyAndAcceptedResults();
     void querySessionControllerOwnsGeneration();
+    void querySessionClaimsAndNotifies();
     void upgradeLauncherStartsDetached();
 };
 
@@ -783,6 +784,63 @@ void FlowTest::querySessionControllerOwnsGeneration()
     const quint64 g4 = session.beginRound(true);
     QCOMPARE(g4, quint64(4));
     QVERIFY(session.roundActive());
+}
+
+// 评审 11：新编排走 claim -> 代次登记 -> 看门狗；stop 投递 cancel 并发出 UI 信号。
+void FlowTest::querySessionClaimsAndNotifies()
+{
+    app::QuerySessionController session;
+
+    int claims = 0;
+    int cancels = 0;
+    quint64 sunkGeneration = 0;
+    int watchdogSignals = 0;
+    int stoppedSignals = 0;
+    session.setClaim([&claims]() { ++claims; return true; });
+    session.setCancel([&cancels]() { ++cancels; });
+    session.setGenSink([&sunkGeneration](quint64 g) { sunkGeneration = g; });
+    connect(&session, &app::QuerySessionController::watchdogTimedOut,
+            [&watchdogSignals]() { ++watchdogSignals; });
+    connect(&session, &app::QuerySessionController::roundStopped,
+            [&stoppedSignals]() { ++stoppedSignals; });
+
+    // claim 成功才推进代次并登记给 presenter；看门狗启动。
+    const quint64 g1 = session.beginRound();
+    QCOMPARE(claims, 1);
+    QCOMPARE(g1, quint64(1));
+    QCOMPARE(sunkGeneration, g1);
+    QVERIFY(session.watchdogActive());
+
+    // claim 失败：不得推进代次、不得启表、不得登记。
+    session.setClaim([]() { return false; });
+    QCOMPARE(session.beginRound(), quint64(0));
+    QCOMPARE(claims, 1);                 // 失败那次也调了 claim
+    QCOMPARE(session.generation(), g1);  // 代次未推进
+    QCOMPARE(sunkGeneration, g1);        // 登记未变
+
+    // settle：停表，但代次不变、不投 cancel。
+    session.settle();
+    QVERIFY(!session.watchdogActive());
+    QCOMPARE(cancels, 0);
+    QCOMPARE(session.generation(), g1);
+
+    // stop：推进代次 + 投递 cancel + 发 roundStopped。
+    const quint64 g2 = session.stopRound();
+    QCOMPARE(g2, quint64(2));
+    QCOMPARE(sunkGeneration, g2);
+    QCOMPARE(cancels, 1);
+    QCOMPARE(stoppedSignals, 1);
+    QVERIFY(!session.accepts(g1));
+
+    // 看门狗到期（缩短间隔实测触发）：推进代次 + cancel + 发 watchdogTimedOut。
+    session.setWatchdogIntervalMs(20);
+    session.setClaim([]() { return true; });
+    const quint64 g3 = session.beginRound();
+    QCOMPARE(g3, quint64(3));
+    QTRY_VERIFY_WITH_TIMEOUT(watchdogSignals == 1, 1000);
+    QCOMPARE(cancels, 2);
+    QVERIFY(!session.accepts(g3));
+    QVERIFY(!session.watchdogActive());
 }
 
 // M9/H3：启动策略走 detached，成功返回 pid、失败返回 0；不保留进程实例。

@@ -59,6 +59,7 @@ class StatusBarPanel;
 class UpgradeManager;
 
 namespace app {
+class CdnSettingsController;
 class GrabController;
 class MusicController;
 class QueryPanel;
@@ -108,8 +109,6 @@ private slots:
     void about();
     void onlineHelp();
     void queryTicket();
-    // 查询看门狗：请求超时 + 余量后强制解除忙态，避免一直卡在"查询中"。
-    void onQueryWatchdogTimeout();
     // 每秒刷新自动刷新行的倒计时/暂停原因。
     void updateRefreshHint();
     // 点击"停止查询"：作废在途结果并中止网络请求。
@@ -154,6 +153,10 @@ public:
     // update：版本解析与下载准备都在 app::UpdateFlow。
 
 private:
+    // 查询轮次进入超时/停止终态后的界面收口（协议状态已由控制器处理）。
+    void finishQueryAsTimedOut();
+    void finishQueryAsStopped();
+
     // 组件与依赖只由窗口自己接线；外部只能通过上面的窄方法与之交互。
     Ui::MainWindow *ui;
     // 车次表格（视图/模型/代理/右键菜单）统一由控制器持有，主窗口只摆放它的视图。
@@ -196,8 +199,8 @@ private:
     QTimer *m_autoRefreshTimer = nullptr;
     QTimer *m_refreshHintTimer = nullptr;
     QDateTime m_nextRefreshAt;
-    // 查询忙态看门狗：网络超时没有回包时也要让界面恢复可用。
-    QTimer *m_queryWatchdogTimer = nullptr;
+    // 查询轮次协议（claim / 代次 / 看门狗 / cancel）归 QuerySessionController；
+    // 窗口只响应它的信号更新界面，不再持有定时器或协议状态。
     int m_queryCount = 0;
     // 窗口过窄时自动折叠右侧清单；记住用户的手动偏好，宽回来时恢复。
     bool m_listUserVisible = true;
@@ -244,9 +247,8 @@ private:
     app::QuerySessionController m_querySession;
     const ConfigData *m_config;
     core::ConfigService &m_configService;
-    std::function<void(bool, int, QString)> m_cdnConfigApplier;
-    std::function<void(QString, std::function<void(QStringList, QStringList)>)> m_cdnTester;
-    std::function<void()> m_cdnTestCanceller;
+    // CDN 编排（读配置、跨线程回调、退订）归控制器；窗口只转发组合根注入与结果。
+    app::CdnSettingsController *m_cdnController = nullptr;
 
     app::FlowView *m_flowView = nullptr;  // 所有 flow 的对话框/样式渲染出口
     UpgradeManager *m_upgrade = nullptr;  // 真正下载与安装更新包的 view 侧对象

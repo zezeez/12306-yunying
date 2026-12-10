@@ -27,6 +27,7 @@ win32-msvc* {
 
 SOURCES += \
     controllers/querysessioncontroller.cpp \
+    controllers/cdnsettingscontroller.cpp \
     services/upgradelauncher.cpp \
     platform/secret_store.cpp \
     platform/secretbackend.cpp \
@@ -87,6 +88,7 @@ SOURCES += \
 
 HEADERS += \
     ../../include/app/controllers/querysessioncontroller.h \
+    ../../include/app/controllers/cdnsettingscontroller.h \
     ../../include/app/platform/secret_store.h \
     ../../include/app/platform/secretbackend.h \
     ../../include/app/shell/appcontroller.h \
