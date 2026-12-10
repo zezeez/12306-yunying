@@ -1,5 +1,6 @@
 #include <QFrame>
 #include <QGraphicsLayout>
+#include <QMargins>
 #include <QVBoxLayout>
 #include "core/domain/literals.h"
 #include <QLegendMarker>
@@ -24,9 +25,11 @@ LineChartView::LineChartView(QWidget *parent) : QDialog(parent)
     chart->addSeries(series);
 
     chart->createDefaultAxes();
-    // QChart 内部的 QGraphicsLayout 默认带 9px 内容边距，白色图表背景因此
-    // 比 QChartView 小一圈，露出外层的灰色底，看起来像一圈边框。这里清零。
+    // 让坐标系铺满控件：QChart 默认四边各留 20px（margins），
+    // 光清 layout 的 contentsMargins 不起作用，必须 setMargins(0)。
+    // 剩下的间距来自坐标轴刻度标签本身，是读数必需的，不属于多余留白。
     chart->setBackgroundRoundness(0);
+    chart->setMargins(QMargins(0, 0, 0, 0));
     if (chart->layout()) {
         chart->layout()->setContentsMargins(0, 0, 0, 0);
     }

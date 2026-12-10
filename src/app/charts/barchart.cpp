@@ -2,6 +2,7 @@
 #include "core/domain/literals.h"
 #include <QFrame>
 #include <QGraphicsLayout>
+#include <QMargins>
 #include <QVBoxLayout>
 
 
@@ -30,8 +31,11 @@ BarChartView::BarChartView(QWidget *parent) : QDialog(parent)
     chart->addSeries(series);
     chart->setTitle(_("异常统计"));
     chart->setAnimationOptions(QChart::SeriesAnimations);
-    // 清零 QChart 内部布局的内容边距，避免图表背景四周露出一圈灰边。
+    // 让坐标系铺满控件：QChart 默认四边各留 20px（margins），
+    // 光清 layout 的 contentsMargins 不起作用，必须 setMargins(0)。
+    // 剩下的间距来自坐标轴刻度文字与图例，是读数必需的占位。
     chart->setBackgroundRoundness(0);
+    chart->setMargins(QMargins(0, 0, 0, 0));
     if (chart->layout()) {
         chart->layout()->setContentsMargins(0, 0, 0, 0);
     }
