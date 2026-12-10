@@ -68,7 +68,6 @@ public:
     QLineEdit *userNameLe;
     QLabel *passwdLa;
     QLineEdit *passwdLe;
-    QWidget *passwdRow = nullptr;
     QPushButton *passwdToggle = nullptr;
     QCheckBox *keepPasswdCB;
     QLineEdit *idCardNumLe;

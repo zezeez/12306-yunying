@@ -13,7 +13,7 @@
 #include <QTabWidget>
 #include <QHBoxLayout>
 #include <QVBoxLayout>
-#include <QFormLayout>
+#include <QGridLayout>
 #include <QLineEdit>
 #include <QPushButton>
 #include <QTimer>
@@ -59,11 +59,6 @@ void LoginDialog::setUp()
 
     // 密码框右侧的显隐开关。用文字按钮而不是额外图标，资源里没有眼睛图标，
     // 文字也顺便满足“颜色之外还有信息载体”的可访问性要求。
-    passwdRow = new QWidget;
-    QHBoxLayout *passwdRowLayout = new QHBoxLayout(passwdRow);
-    passwdRowLayout->setContentsMargins(0, 0, 0, 0);
-    passwdRowLayout->setSpacing(6);
-    passwdRowLayout->addWidget(passwdLe, 1);
     passwdToggle = new QPushButton(tr("显示"));
     passwdToggle->setObjectName(QStringLiteral("linkButton"));
     passwdToggle->setCheckable(true);
@@ -74,7 +69,6 @@ void LoginDialog::setUp()
         passwdLe->setEchoMode(shown ? QLineEdit::Normal : QLineEdit::Password);
         passwdToggle->setText(shown ? tr("隐藏") : tr("显示"));
     });
-    passwdRowLayout->addWidget(passwdToggle);
 
     QFont font;
     font.setPointSize(10);
@@ -86,14 +80,19 @@ void LoginDialog::setUp()
     remindLabel1->setAlignment(Qt::AlignLeft | Qt::AlignTop);
     remindLabel1->setMinimumHeight(18);
 
-    QFormLayout *fLayout = new QFormLayout;
-    fLayout->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-    fLayout->addRow(logoLabel);
-    fLayout->addRow(userNameLa, userNameLe);
-    fLayout->addRow(passwdLa, passwdRow);
-    fLayout->addRow(remindLabel1);
-    fLayout->setFormAlignment(Qt::AlignHCenter);
-    fLayout->setSpacing(15);
+    // 账号框和密码框放进同一列，密码开关单独占第三列：
+    // 两个 QLineEdit 共用列宽，长度天然相等，不再靠按钮宽度做算术预留。
+    QGridLayout *fLayout = new QGridLayout;
+    fLayout->setColumnStretch(1, 1);
+    fLayout->setHorizontalSpacing(6);
+    fLayout->setVerticalSpacing(15);
+    fLayout->addWidget(logoLabel, 0, 0, 1, 3, Qt::AlignHCenter);
+    fLayout->addWidget(userNameLa, 1, 0);
+    fLayout->addWidget(userNameLe, 1, 1);
+    fLayout->addWidget(passwdLa, 2, 0);
+    fLayout->addWidget(passwdLe, 2, 1);
+    fLayout->addWidget(passwdToggle, 2, 2);
+    fLayout->addWidget(remindLabel1, 3, 0, 1, 3);
 
     //const ConfigData *configData = m_config;
     userNameLe->setPlaceholderText(tr("12306用户名/邮箱/手机号"));
@@ -371,7 +370,8 @@ void LoginDialog::hideUserNamePasswd()
     userNameLa->hide();
     userNameLe->hide();
     passwdLa->hide();
-    passwdRow->hide();
+    passwdLe->hide();
+    passwdToggle->hide();
 
     remindLabel1->hide();
     keepPasswdCB->hide();
@@ -384,7 +384,8 @@ void LoginDialog::showUserNamePasswd()
     userNameLa->show();
     userNameLe->show();
     passwdLa->show();
-    passwdRow->show();
+    passwdLe->show();
+    passwdToggle->show();
 
     remindLabel1->show();
     keepPasswdCB->show();
