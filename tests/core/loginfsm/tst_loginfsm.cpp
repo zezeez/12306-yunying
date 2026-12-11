@@ -16,6 +16,8 @@ private slots:
     void uamBranchSharesTail();
     void localReplyCanSwitchToUamInSameRound();
     void precheckNeedsSms();
+    // B4：只有 WaitingSms 接受发码入口，界面据此在"被接受后"才启动倒计时。
+    void canSendSmsOnlyInWaitingSms();
     void confProbeBranches();
     void noSessionAndLostSessionReturnToIdle();
     void beginConfOnlyFromIdleOrTerminal();
@@ -96,6 +98,27 @@ void LoginFlowTest::precheckNeedsSms()
     QCOMPARE(flow.state(), LoginSubmittingSms);
     QCOMPARE(flow.dispatch(LoginFlowEvent::Succeeded, context), DispatchResult::Accepted);
     QCOMPARE(flow.state(), LoginEstablishingSession);
+}
+
+void LoginFlowTest::canSendSmsOnlyInWaitingSms()
+{
+    LoginFlow flow;
+    LoginContext context;
+
+    // 空闲、密码提交中都不接受发码；界面此时若先启动倒计时会得到拒绝回执。
+    QVERIFY(!flow.canSendSms());
+    QCOMPARE(flow.dispatch(LoginFlowEvent::SmsRequested, context), DispatchResult::Rejected);
+    STEP(flow, LoginFlowEvent::BeginPassword, context);
+    QVERIFY(!flow.canSendSms());
+    QCOMPARE(flow.dispatch(LoginFlowEvent::SmsRequested, context), DispatchResult::Rejected);
+
+    // 只有走到 WaitingSms 才被接受；再发一次会被拒绝（已 Begin 后进 SubmittingSms）。
+    STEP(flow, LoginFlowEvent::NeedSms, context);
+    QCOMPARE(flow.state(), LoginWaitingSms);
+    QVERIFY(flow.canSendSms());
+    QCOMPARE(flow.dispatch(LoginFlowEvent::SmsRequested, context), DispatchResult::Accepted);
+    STEP(flow, LoginFlowEvent::BeginSms, context);
+    QVERIFY(!flow.canSendSms());
 }
 
 void LoginFlowTest::confProbeBranches()

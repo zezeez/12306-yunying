@@ -95,6 +95,8 @@ private slots:
     void executorHookRefusalIsDiagnosed();
     void threadFinishedDeletesContextInOwningThread();
     void networkStackLifetimeStaysInOwningThread();
+    // E8/GATES-9：在途请求/定时器未收口时析构，连续 20 次须稳定。
+    void destructsWithInFlightWorkStress();
 
     // 真正走 QNAM 的重定向测试：本地 HTTP 服务对 POST /login 回 302，
     // 验证传输层按原方法重放、body 保留、业务 handler 只收到最终响应。
@@ -588,6 +590,26 @@ void TestNet::networkStackLifetimeStaysInOwningThread()
 
     worker.quit();
     worker.wait();
+}
+
+void TestNet::destructsWithInFlightWorkStress()
+{
+    // 退出期最容易 UAF：定时器/请求在途、executor 队列非空时析构 NetworkStack。
+    // 连续 20 次在同一线程构造→投递在途工作→析构，验证关停顺序幂等且不悬空。
+    for (int i = 0; i < 20; ++i) {
+        core::LogBus bus;
+        net::NetworkStack stack(bus, {}, testConfigProvider());
+        // 排入在途工作但不让事件循环处理它：析构必须先 markShutdown 丢弃队列。
+        for (int j = 0; j < 8; ++j) {
+            stack.executor()->post([]() {});
+        }
+        if (stack.query() != nullptr) {
+            stack.query()->tryBeginTicketQuery();
+        }
+        stack.shutdown();
+        // 栈上对象离开作用域触发析构；此处不崩溃/不断言即通过。
+    }
+    QVERIFY(true);
 }
 
 void TestNet::networkStackExposesNarrowDependencies()
