@@ -65,7 +65,12 @@ QNetworkReply *HttpTransport::send(const net::http::HttpRequest &request,
         netRequest.setRawHeader(header.first.toLatin1(), header.second.toLatin1());
     }
 
-    const NetworkAdapter::ReplyHandler wrapped = m_redirect.wrap(request, business);
+    // P3-5：下载reply的收尾（flush+close）与业务handler放在同一个调用栈里，
+    // 且严格排在handler之前。不能依赖 reply::finished —— Qt 会先派发
+    // QNAM::finished（业务handler），此时文件还开着。
+    auto fileWriter = std::make_shared<QPointer<net::LimitedFileWriter>>();
+    const NetworkAdapter::ReplyHandler wrapped =
+        withFileFinalizer(m_redirect.wrap(request, business), fileWriter);
     QNetworkReply *reply = nullptr;
     if (request.method == Method::Post) {
         reply = networkAdapter.post(netRequest, request.body, wrapped, request.cookies);
@@ -79,15 +84,34 @@ QNetworkReply *HttpTransport::send(const net::http::HttpRequest &request,
     }
     m_rtt.start(reply, request.rtt);
     if (!request.downloadToPath.isEmpty()) {
-        attachFileWriter(reply, request);
+        attachFileWriter(reply, request, fileWriter);
     }
     return reply;
 }
 
-void HttpTransport::attachFileWriter(QNetworkReply *reply, const net::http::HttpRequest &request)
+NetworkAdapter::ReplyHandler HttpTransport::withFileFinalizer(
+    const NetworkAdapter::ReplyHandler &handler,
+    std::shared_ptr<QPointer<net::LimitedFileWriter>> writer)
+{
+    return [handler, writer](QNetworkReply *reply) {
+        if (writer && *writer) {
+            (*writer)->closeFile();
+        }
+        if (handler) {
+            handler(reply);
+        }
+    };
+}
+
+void HttpTransport::attachFileWriter(
+    QNetworkReply *reply, const net::http::HttpRequest &request,
+    const std::shared_ptr<QPointer<net::LimitedFileWriter>> &writerSlot)
 {
     // 设备挂在 reply 下：reply 析构时一起销毁，不会出现悬空。
     auto *writer = new net::LimitedFileWriter(request.downloadToPath, request.downloadMaxBytes, reply);
+    if (writerSlot) {
+        *writerSlot = writer;
+    }
     if (!writer->openForWrite()) {
         writer->deleteLater();
         reply->abort();
@@ -109,8 +133,9 @@ void HttpTransport::attachFileWriter(QNetworkReply *reply, const net::http::Http
             reply->abort();
         }
     });
-    // 结束时把文件刷盘并关闭：业务层拿到路径后要能立刻读它。
-    QObject::connect(reply, &QNetworkReply::finished, writer, [writer]() { writer->closeFile(); });
+    // P3-5：不能在这里再挂 reply::finished —— Qt 内部先派发 QNAM::finished
+    // （业务handler），业务可能在文件仍打开时 QFile::remove。真正的关闭在
+    // send() 的 handler 包装层完成，且严格先于业务handler。
 }
 
 void HttpTransport::abortAll()

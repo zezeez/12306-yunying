@@ -45,6 +45,8 @@ def main() -> int:
     secret = strip_comments((root / "src/app/platform/secret_store.cpp").read_text(encoding="utf-8"))
     secret_h = strip_comments((root / "include/app/platform/secret_store.h").read_text(encoding="utf-8"))
     main_cpp = strip_comments((root / "src/app/main.cpp").read_text(encoding="utf-8"))
+    http = strip_comments((root / "src/net/transport/httptransport.cpp").read_text(encoding="utf-8"))
+    install = strip_comments((root / "src/core/update/update_install.cpp").read_text(encoding="utf-8"))
 
     problems: list[str] = []
 
@@ -77,6 +79,26 @@ def main() -> int:
     commit_at = main_cpp.find("commitNow()")
     if drain_at < 0 or commit_at < 0 or drain_at > commit_at:
         problems.append("main.cpp: 退出前须先 SecretStore::waitForPending() 再 commitNow()")
+
+    # --- P3-5：下载文件必须在业务 handler 前关闭 ---
+    if "withFileFinalizer(m_redirect.wrap(request, business)" not in http:
+        problems.append("httptransport.cpp: 业务 handler 必须先经 withFileFinalizer 包装")
+    attach_at = http.find("void HttpTransport::attachFileWriter")
+    if attach_at >= 0:
+        attach_body = http[attach_at:]
+        if "QNetworkReply::finished" in attach_body and "closeFile" in attach_body:
+            problems.append(
+                "httptransport.cpp: 不得把 closeFile 挂在 reply::finished（晚于业务 handler）")
+
+    # --- P3-6：落地/回滚返回值必须有独立终态 ---
+    for verdict in ("RestoreFailed", "CleanupFailed"):
+        if verdict not in install:
+            problems.append(f"update_install.cpp: 缺少 {verdict} 失败终态")
+    for line in install.splitlines():
+        if re.search(r"^\s*QDir\([^\n]*\)\.removeRecursively\s*\(\s*\)\s*;", line):
+            problems.append("update_install.cpp: removeRecursively 返回值不得忽略")
+        if re.search(r"^\s*QDir\(\)\.rename\s*\([^;]*\)\s*;", line):
+            problems.append("update_install.cpp: rename 返回值不得忽略")
 
     # --- finding 3 ---
     for banned in ("QThread::msleep", "waitForFinished"):

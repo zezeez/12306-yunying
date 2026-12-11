@@ -2,9 +2,13 @@
 #define NET_HTTPTRANSPORT_H
 
 #include <functional>
+#include <memory>
+
+#include <QPointer>
 
 #include "net/common/protocolclient.h"
 #include "net/transport/http_request.h"
+#include "net/transport/limitedfilewriter.h"
 #include "net/transport/networkadapter.h"
 #include "net/transport/referer_policy.h"
 #include "net/transport/reply_classifier.h"
@@ -65,7 +69,14 @@ public:
 private:
     // 给 reply 挂上流式落盘：数据直接写进文件，不进内存。
     // 挂在传输层而不是业务层，是为了让重定向重放出来的那个 reply 也一样落盘。
-    void attachFileWriter(QNetworkReply *reply, const net::http::HttpRequest &request);
+    void attachFileWriter(QNetworkReply *reply, const net::http::HttpRequest &request,
+                          const std::shared_ptr<QPointer<net::LimitedFileWriter>> &writerSlot);
+    // P3-5：在业务 handler 之前关文件。Qt 内部先发 QNAM::finished 再发
+    // reply::finished，挂后者会让业务先看到仍打开的文件；Windows 上此时
+    // QFile::remove 失败，留下半截包。
+    static NetworkAdapter::ReplyHandler withFileFinalizer(
+        const NetworkAdapter::ReplyHandler &handler,
+        std::shared_ptr<QPointer<net::LimitedFileWriter>> writer);
 
     NetworkAdapter networkAdapter;
     net::http::RefererPolicy m_referer;

@@ -15,6 +15,7 @@
 #include "core/log/log_bus.h"
 #include "net/common/netmetrics.h"
 #include "net/transport/httptransport.h"
+#include "net/transport/limitedfilewriter.h"
 
 using net::http::HttpRequest;
 
@@ -88,6 +89,7 @@ private slots:
     void abortsWhenSizeLimitExceeded();
     void doesNotWriteErrorResponseBody();
     void writesOnlyFinalResponseAfterRedirect();
+    void fileIsClosedBeforeBusinessHandler();
 
 private:
     QTemporaryDir m_dir;
@@ -274,6 +276,42 @@ void DownloadTest::writesOnlyFinalResponseAfterRedirect()
     QFile file(out);
     QVERIFY(file.open(QIODevice::ReadOnly));
     QCOMPARE(file.readAll(), QByteArray("the-real-package"));
+}
+
+// P3-5：业务 handler 里要能立刻删掉刚下载的文件（更新失败清理就是这么做的）。
+// Windows 上文件仍打开时 QFile::remove 会失败；旧实现把 closeFile 挂在
+// reply::finished，而 QNAM::finished（业务 handler）先派发，必然失败。
+void DownloadTest::fileIsClosedBeforeBusinessHandler()
+{
+    DownloadServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+    server.enqueue({200, QByteArray("OK"), QByteArray(), QByteArray("payload")});
+
+    core::LogBus log;
+    NetMetrics metrics;
+    HttpTransport http(metrics, log);
+
+    const QString out = QDir(m_outDir).filePath(QStringLiteral("pkg.bin"));
+    HttpRequest request = HttpRequest::anonymousGet(
+        QUrl(QStringLiteral("http://127.0.0.1:%1/pkg").arg(server.serverPort())));
+    request.downloadToPath = out;
+    request.downloadMaxBytes = qint64(1024) * 1024;
+
+    bool finished = false;
+    bool removedInHandler = false;
+    http.send(request, [&](QNetworkReply *) {
+        removedInHandler = QFile::exists(out) && QFile::remove(out);
+        finished = true;
+    });
+
+    QElapsedTimer timer;
+    timer.start();
+    while (!finished && timer.elapsed() < 8000) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    }
+    QVERIFY(finished);
+    QVERIFY2(removedInHandler, "文件必须在业务 handler 前 flush+close，否则 Windows 删除失败");
+    QVERIFY(!QFile::exists(out));
 }
 
 QTEST_GUILESS_MAIN(DownloadTest)

@@ -3,6 +3,8 @@
 
 #include <QString>
 
+#include <functional>
+
 namespace core::update {
 
 // 更新包的大小上限（字节）。
@@ -50,6 +52,8 @@ enum class InstallVerdict {
     StagingMissing,  // 暂存目录不存在（解压没成功，或被人删了）
     RenameFailed,    // 目标目录腾不出来：旧目录移不走
     CopyFailed,      // 逐文件拷贝失败（detail 给出失败的文件名）
+    RestoreFailed,   // P3-6：拷贝失败后旧版本没能恢复（detail 给出备份/目标路径）
+    CleanupFailed,   // P3-6：暂存/备份清理失败，磁盘上仍有半成品
 };
 
 // 落地的结果。
@@ -72,6 +76,16 @@ bool copyDirectoryChecked(const QString &from, const QString &to, QString *faile
 // 不会留下半成品目录。跨卷时 rename 失败，退化成逐文件拷贝，且每一步都检查
 // 结果；拷贝失败会把已经拷进去的部分删掉，并恢复被移开的旧目录。
 InstallResult publishStagedDirectory(const QString &stagingDir, const QString &targetDir);
+
+// 测试注入点：把目录删除/改名替换成可控失败，用来验证回滚与清理的失败终态。
+// 生产路径不要直接用它——默认实现才是真实的 QDir 文件系统操作。
+struct InstallFsOps {
+    std::function<bool(const QString &)> removeTree;
+    std::function<bool(const QString &, const QString &)> renamePath;
+    std::function<bool(const QString &, const QString &)> copyFile;
+};
+InstallResult publishStagedDirectoryWithOps(const QString &stagingDir, const QString &targetDir,
+                                            const InstallFsOps &ops);
 
 // 版本指针：记录"当前应当运行哪个版本目录"。
 //

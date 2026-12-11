@@ -6,6 +6,20 @@
 
 #include "core/update/update_install.h"
 
+namespace {
+
+// 与生产路径相同的默认文件系统操作；单个用例只替换自己要注入的那一步。
+core::update::InstallFsOps defaultInstallFsOps()
+{
+    core::update::InstallFsOps ops;
+    ops.removeTree = [](const QString &path) { return QDir(path).removeRecursively(); };
+    ops.renamePath = [](const QString &from, const QString &to) { return QDir().rename(from, to); };
+    ops.copyFile = [](const QString &from, const QString &to) { return QFile::copy(from, to); };
+    return ops;
+}
+
+} // namespace
+
 // 更新包怎么落到安装目录。
 //
 // 旧实现的两处硬伤（审查报告 Medium 第 9 条）：
@@ -26,6 +40,10 @@ private slots:
     void publishReplacesExistingTarget();
     void publishKeepsPreviousVersionDirectory();
     void publishFailsWhenStagingIsMissing();
+    void publishReportsRestoreFailureWhenBackupCannotBeRestored();
+    void publishReportsCleanupFailureWhenBackupResidueCannotBeRemoved();
+    void publishReportsCleanupFailureWhenRenamedBackupCannotBeRemoved();
+    void publishReportsCleanupFailureWhenStagingRemovalFails();
     void copyDirectoryReportsFailingFile();
     void versionPointerRoundTrips();
     void versionPointerMissingReadsEmpty();
@@ -127,6 +145,102 @@ void UpdateInstallTest::publishFailsWhenStagingIsMissing()
     QCOMPARE(result.verdict, core::update::InstallVerdict::StagingMissing);
     // 解压失败不该留下一个空目录：它看起来像装好了，实际什么都没装。
     QVERIFY(!QDir(target).exists());
+}
+
+// 拷贝失败 + 旧版本也恢复不回去：必须报 RestoreFailed，不能降级成普通拷贝失败。
+// 旧版本还在备份目录里，detail 要把备份/目标/原始失败项都带上，交给界面层翻译。
+void UpdateInstallTest::publishReportsRestoreFailureWhenBackupCannotBeRestored()
+{
+    const QString staging = QDir(m_root).filePath(QStringLiteral("staging"));
+    QVERIFY(writeFile(staging, QStringLiteral("new.txt"), QByteArray("new")).size() > 0);
+    const QString target = QDir(m_root).filePath(QStringLiteral("yuny_1.0"));
+    QVERIFY(writeFile(target, QStringLiteral("old.txt"), QByteArray("old")).size() > 0);
+    const QString backup = target + QStringLiteral(".old");
+
+    auto ops = defaultInstallFsOps();
+    // 暂存→目标失败：逼入逐文件拷贝路径；备份→目标失败：回滚失败。
+    ops.renamePath = [&staging, &backup, &target](const QString &from, const QString &to) {
+        if ((from == staging && to == target) || (from == backup && to == target)) {
+            return false;
+        }
+        return QDir().rename(from, to);
+    };
+    ops.copyFile = [](const QString &, const QString &) { return false; };
+
+    const auto result = core::update::publishStagedDirectoryWithOps(staging, target, ops);
+    QCOMPARE(result.verdict, core::update::InstallVerdict::RestoreFailed);
+    QVERIFY(result.detail.contains(backup));
+    QVERIFY(result.detail.contains(target));
+    // 旧版本没被恢复但也没被丢掉：它仍在备份目录里，人工还能救回来。
+    QVERIFY(QDir(backup).exists());
+    QVERIFY(QFile::exists(QDir(backup).filePath(QStringLiteral("old.txt"))));
+}
+
+// 腾目标之前，备份目录里的上次半成品删不掉：必须停下，不能把当前版本挪走。
+void UpdateInstallTest::publishReportsCleanupFailureWhenBackupResidueCannotBeRemoved()
+{
+    const QString staging = QDir(m_root).filePath(QStringLiteral("staging"));
+    QVERIFY(writeFile(staging, QStringLiteral("new.txt"), QByteArray("new")).size() > 0);
+    const QString target = QDir(m_root).filePath(QStringLiteral("yuny_1.0"));
+    QVERIFY(writeFile(target, QStringLiteral("old.txt"), QByteArray("old")).size() > 0);
+    const QString backup = target + QStringLiteral(".old");
+    QVERIFY(writeFile(backup, QStringLiteral("stale.txt"), QByteArray("stale")).size() > 0);
+
+    auto ops = defaultInstallFsOps();
+    ops.removeTree = [&backup](const QString &path) {
+        return path == backup ? false : QDir(path).removeRecursively();
+    };
+
+    const auto result = core::update::publishStagedDirectoryWithOps(staging, target, ops);
+    QCOMPARE(result.verdict, core::update::InstallVerdict::CleanupFailed);
+    QCOMPARE(result.detail, backup);
+    // 当前版本原封不动：清理失败时绝不能已经把它移走。
+    QVERIFY(QFile::exists(QDir(target).filePath(QStringLiteral("old.txt"))));
+    QVERIFY(QDir(staging).exists());
+}
+
+// 新版本已经落地，但旧版本备份删不掉：落地本身成功，仍要显式报清理失败。
+void UpdateInstallTest::publishReportsCleanupFailureWhenRenamedBackupCannotBeRemoved()
+{
+    const QString staging = QDir(m_root).filePath(QStringLiteral("staging"));
+    QVERIFY(writeFile(staging, QStringLiteral("new.txt"), QByteArray("new")).size() > 0);
+    const QString target = QDir(m_root).filePath(QStringLiteral("yuny_1.0"));
+    QVERIFY(writeFile(target, QStringLiteral("old.txt"), QByteArray("old")).size() > 0);
+    const QString backup = target + QStringLiteral(".old");
+
+    auto ops = defaultInstallFsOps();
+    ops.removeTree = [&backup](const QString &path) {
+        return path == backup ? false : QDir(path).removeRecursively();
+    };
+
+    const auto result = core::update::publishStagedDirectoryWithOps(staging, target, ops);
+    QCOMPARE(result.verdict, core::update::InstallVerdict::CleanupFailed);
+    QCOMPARE(result.detail, backup);
+    QVERIFY(QFile::exists(QDir(target).filePath(QStringLiteral("new.txt"))));
+    QVERIFY(QDir(backup).exists());
+}
+
+// 拷贝路径成功后，暂存目录删不掉：下次更新会误判目录状态，也要独立报出来。
+void UpdateInstallTest::publishReportsCleanupFailureWhenStagingRemovalFails()
+{
+    const QString staging = QDir(m_root).filePath(QStringLiteral("staging"));
+    QVERIFY(writeFile(staging, QStringLiteral("new.txt"), QByteArray("new")).size() > 0);
+    const QString target = QDir(m_root).filePath(QStringLiteral("yuny_1.0"));
+    QVERIFY(writeFile(target, QStringLiteral("old.txt"), QByteArray("old")).size() > 0);
+
+    auto ops = defaultInstallFsOps();
+    ops.renamePath = [&staging, &target](const QString &from, const QString &to) {
+        // 只让暂存→目标失败，逼入拷贝路径；目标→备份仍然成功。
+        return (from == staging && to == target) ? false : QDir().rename(from, to);
+    };
+    ops.removeTree = [&staging](const QString &path) {
+        return path == staging ? false : QDir(path).removeRecursively();
+    };
+
+    const auto result = core::update::publishStagedDirectoryWithOps(staging, target, ops);
+    QCOMPARE(result.verdict, core::update::InstallVerdict::CleanupFailed);
+    QCOMPARE(result.detail, staging);
+    QVERIFY(QFile::exists(QDir(target).filePath(QStringLiteral("new.txt"))));
 }
 
 // 拷贝失败必须被报出来，并指出是哪个文件。
