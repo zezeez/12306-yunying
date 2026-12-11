@@ -543,7 +543,7 @@ const ForeignBackend &foreignLibsecret()
 
 } // namespace
 
-const QList<const SecretBackend *> &knownSecretBackends()
+const QList<const SecretBackend *> &realKnownSecretBackends()
 {
     static const QList<const SecretBackend *> backends = [] {
         QList<const SecretBackend *> list;
@@ -567,6 +567,38 @@ const QList<const SecretBackend *> &knownSecretBackends()
         return list;
     }();
     return backends;
+}
+
+// 测试注入缝：无系统钥匙串的 headless CI 上，让单测装一个内存假后端来验证
+// 落盘格式/往返/并发等编排逻辑。生产代码绝不调用，默认为空时行为完全不变。
+//
+// override 列表在 setter 里一次性构建（单测 initTestCase 主线程调用），之后
+// 只读——secretBackendFor / writableSecretBackend 会在并发 worker 线程里遍历它，
+// 不能在遍历路径上 clear/append。
+namespace {
+const QList<const SecretBackend *> *g_backendsOverride = nullptr;
+}
+
+void setWritableBackendOverrideForTesting(const SecretBackend *backend)
+{
+    static QList<const SecretBackend *> withOverride;
+    if (backend == nullptr) {
+        g_backendsOverride = nullptr;
+        return;
+    }
+    withOverride.clear();
+    withOverride.append(backend);  // 排最前：writable 优先选它、前缀优先认它
+    for (const SecretBackend *other : realKnownSecretBackends()) {
+        if (other != backend) {
+            withOverride.append(other);  // legacy 仍可读、foreign 仍能识别
+        }
+    }
+    g_backendsOverride = &withOverride;
+}
+
+const QList<const SecretBackend *> &knownSecretBackends()
+{
+    return g_backendsOverride != nullptr ? *g_backendsOverride : realKnownSecretBackends();
 }
 
 const SecretBackend *secretBackendFor(const QString &stored)

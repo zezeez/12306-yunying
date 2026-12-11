@@ -66,6 +66,11 @@ const SecretBackend *secretBackendFor(const QString &stored);
 // 本机可写且可用的后端；一个都没有时返回 nullptr（调用方据此拒绝落盘）。
 const SecretBackend *writableSecretBackend();
 
+// 仅供测试：覆盖"本机可写后端"的协商结果。传 nullptr 恢复真实协商。
+// 生产代码绝不调用；用于在无系统钥匙串的 CI（如 headless Linux）上注入内存
+// 假后端，验证落盘格式/往返/并发等编排逻辑，而不依赖 secret-tool/keyring。
+void setWritableBackendOverrideForTesting(const SecretBackend *backend);
+
 } // namespace app
 
 #endif // APP_PLATFORM_SECRET_BACKEND_H

@@ -11,6 +11,52 @@
 #include "core/protocol/sm4key.h"
 #include "lib/sm4/include/sm4.h"
 
+// 无系统钥匙串的 headless CI 上用的内存假后端。只在本机协商不出可写后端时
+// 由 initTestCase 装进去，用来验证落盘格式/往返/并发等编排逻辑——这些逻辑
+// 与"明文交给谁保管"无关。落盘串用 base64 编码，保证不含明文、往返可逆、
+// 坏串可识别。生产代码路径不受影响（override 默认为空）。
+class MemoryTestBackend : public app::SecretBackend
+{
+public:
+    QString id() const override { return QStringLiteral("memory-test"); }
+    QString prefix() const override { return QStringLiteral("memory-test:v1:"); }
+
+    bool isAvailable(QString *reason = nullptr) const override
+    {
+        Q_UNUSED(reason)
+        return true;
+    }
+
+    bool protect(QString *out, const QString &key, const QString &plain, QString *error) const override
+    {
+        Q_UNUSED(key)
+        Q_UNUSED(error)
+        const QByteArray payload = (QStringLiteral("v1:") + plain).toUtf8();
+        *out = prefix() + QString::fromLatin1(payload.toBase64());
+        return true;
+    }
+
+    bool unprotect(QString *plain, const QString &key, const QString &stored, QString *error) const override
+    {
+        Q_UNUSED(key)
+        if (!stored.startsWith(prefix())) {
+            if (error) {
+                *error = QStringLiteral("凭据记录格式不正确");
+            }
+            return false;
+        }
+        const QByteArray payload = QByteArray::fromBase64(stored.mid(prefix().size()).toLatin1());
+        if (!payload.startsWith("v1:")) {
+            if (error) {
+                *error = QStringLiteral("凭据记录已损坏");
+            }
+            return false;
+        }
+        *plain = QString::fromUtf8(payload.mid(3));
+        return true;
+    }
+};
+
 // 凭据保管的落盘格式与后端协商。
 //
 // 背景（审查报告 Medium 第 8 条）：秘密原来用一把写死在二进制里的密钥
@@ -26,6 +72,7 @@ class SecretBackendTest : public QObject
     Q_OBJECT
 
 private slots:
+    void initTestCase();
     void writableBackendIsNegotiated();
     void legacyFormatIsNeverUsedForWriting();
     void protectedValueNeverContainsPlaintext();
@@ -40,6 +87,17 @@ private slots:
     void concurrentProtectRoundTrips();
     void protectWorksAfterExitDrain();
 };
+
+// headless CI（Linux runner 无 secret-tool / keyring daemon）里协商不出真实
+// 后端，装一个内存假后端，让后面验证编排逻辑的用例照常跑。有真实后端的机器
+// （Windows DPAPI / macOS Keychain / 装了钥匙串的 Linux）保持原样、不注入。
+void SecretBackendTest::initTestCase()
+{
+    static MemoryTestBackend memoryBackend;
+    if (app::writableSecretBackend() == nullptr) {
+        app::setWritableBackendOverrideForTesting(&memoryBackend);
+    }
+}
 
 // 本机必须协商出一个可写后端；写入格式必须带前缀（否则读的时候无从分派）。
 void SecretBackendTest::writableBackendIsNegotiated()
