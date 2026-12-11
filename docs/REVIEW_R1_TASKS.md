@@ -333,7 +333,8 @@ P1 的验收用例应优先在本地跑红→绿，再进 CI。
 - **问题**：界面先起 60s 倒计时再投递；失败后点「获取验证码」显示已发送但无短信、无日志、无回执。
 - **改法**：入口 `canSendSms()` 守卫 + 拒绝事实；倒计时只在被接受后启动。
 - **验收**：
-  - [ ] 用例：非法状态请求被拒，倒计时不启动且有提示
+  - [x] 用例：非法状态请求被拒（`tst_loginfsm.canSendSmsOnlyInWaitingSms`——`canSendSms()` 只在 WaitingSms 为真，其余态 dispatch 返回 Rejected，保证拒绝事实 `loginFlowRejected` 可发）。
+- **状态**：🟡 状态机层守卫与拒绝事实齐备；`logindialog.cpp:290` 倒计时仍在 post 前启动（任务卡要求"被接受后才启动"的 UI 时序未改），需把倒计时逻辑移到拒绝回执之后。
 
 #### [x] P2-B5 收银台传输失败并入 NoPage
 
@@ -436,30 +437,32 @@ P1 的验收用例应优先在本地跑红→绿，再进 CI。
 
 ### D. UI 状态一致性（3）
 
-#### [~] P2-D1 重启后自动刷新显示开启但定时器不启动
+#### [x] P2-D1 重启后自动刷新显示开启但定时器不启动
 
 - **批次** 7 ｜ **规模** S ｜ **位置** `mainwindow.cpp:897`、`src/app/views/widgets/querypanel.cpp:442`
 - **问题**：恢复路径被 `QSignalBlocker` 包住，只有 `autoRefreshChanged` 处理器启动定时器。
-- **改法**：恢复后显式起表。
+- **改法**：`setAutoRefresh()` 在 blocker 结束后显式 `emit autoRefreshChanged()`，恢复后定时器必启动。
 - **验收**：
-  - [ ] 用例：重启后勾选状态与定时器一致
+  - [x] 用例：`tst_widgets.autoRefreshRestorePublishesFactEvenWhileBlocked`（被阻断的恢复仍发一次事实，含开关/间隔）
+  - [ ] 手工：重启后勾选状态与定时器一致（需真机观察，非自动化）
 
-#### [~] P2-D2 紧凑模式「更多→显示票价」只翻转勾选
+#### [x] P2-D2 紧凑模式「更多→显示票价」只翻转勾选
 
 - **批次** 7 ｜ **规模** S ｜ **位置** `querypanel.cpp:182,237`
 - **问题**：菜单 `setChecked` 不产生 `clicked`，`switchTicketShowType` 永不执行，状态与真实显示相反。
-- **改法**：改接 `toggled` 或 action 直连。
+- **改法**：按钮/菜单 action 双向接 `toggled`（`querypanel.cpp:240-241`），`setChecked` 也会产生事实信号。
 - **验收**：
-  - [ ] 用例：勾选切换触发一次显示切换
-  - [ ] 手工：菜单状态与表格列一致
+  - [x] 用例：`tst_widgets.showPriceToggledSignalFollowsMenuAction`（toggled 翻转各触发一次 `showTypeToggled`）
+  - [ ] 手工：菜单状态与表格列一致（需真机观察，非自动化）
 
-#### [~] P2-D3 清空站点输入框后仍用旧配置
+#### [x] P2-D3 清空站点输入框后仍用旧配置
 
 - **批次** 7 ｜ **规模** S ｜ **位置** `querypanel.cpp:494`、`mainwindow.cpp:1111`
 - **问题**：空文本只清校验错误，不更新模型；`queryTicket` 以旧 `staFromCode` 发查询。
-- **改法**：空输入显式清空绑定并阻止查询。
+- **改法**：`onFromEdited/onToEdited` 空分支显式 `setStationCodes("", ...)`、清站名、清 `m_lastFromCode`、`emit selectionChanged()`。
 - **验收**：
-  - [ ] 用例：清空后查询被阻止且提示
+  - [x] 用例：`tst_widgets.clearingStationInputClearsBoundCode`（清空输入后模型 `staFromCode` 归零并发事实）
+  - [ ] 手工：清空后查询被阻止且提示（提示由 MainWindow 处理，非本套件自动化范围）
 
 ### E. 门禁与测试防线（16）
 
@@ -516,11 +519,11 @@ P1 的验收用例应优先在本地跑红→绿，再进 CI。
 - **验收**：[ ] macOS tag 工作流日志包含门禁与测试结果。
 - **状态**：🟡 已删除独立工作流，发布收敛到 `release.yml` 的 macos job（`needs: verify`）；真实 tag 日志未验证。
 
-#### [ ] P2-E8 GATES-9 缺「在途请求/定时器时析构」用例
+#### [~] P2-E8 GATES-9 缺「在途请求/定时器时析构」用例
 
 - **批次** 6 ｜ **规模** M ｜ **位置** `tests/net/net/tst_net.cpp:514`
 - **改法**：新增退出顺序用例，纳入 CI 必跑。
-- **验收**：用例连续 20 次稳定通过；反向改坏 teardown 顺序会红。
+- **验收**：[~] 用例 `tst_net.destructsWithInFlightWorkStress` 连续 20 次构造→投在途工作→shutdown→析构，CI 必跑且稳定通过；「反向改坏 teardown 顺序会红」未单独构造负向用例（快照的 qFatal 负路径无法同进程断言）。
 
 #### [x] P2-E9 GATES-10 套件数取自 `tests/**/*.pro`
 

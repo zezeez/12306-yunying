@@ -81,16 +81,26 @@ contains(APP_WIDGET_TESTS, 1) {
     HEADERS += \
         $$PWD/../include/app/views/widgets/doublelistwidget.h \
         $$PWD/../include/app/views/widgets/customlabel.h \
+        $$PWD/../include/app/views/widgets/completeredit.h \
+        $$PWD/../include/app/views/widgets/querypanel.h \
         $$PWD/../include/app/views/dialogs/trainnodialog.h \
         $$PWD/../include/app/views/dialogs/settings/settingspage.h \
         $$PWD/../include/app/views/dialogs/settings/paysettingspage.h \
+        $$PWD/../include/app/presentation/station_completion_index.h \
+        $$PWD/../include/app/presentation/station_hot_weights.h \
+        $$PWD/../include/app/presentation/station_usage_store.h \
         $$PWD/../include/app/state/selectionmodel.h
     SOURCES += \
         $$PWD/../src/app/views/widgets/doublelistwidget.cpp \
         $$PWD/../src/app/views/widgets/customlabel.cpp \
+        $$PWD/../src/app/views/widgets/completeredit.cpp \
+        $$PWD/../src/app/views/widgets/querypanel.cpp \
         $$PWD/../src/app/views/dialogs/trainnodialog.cpp \
         $$PWD/../src/app/views/dialogs/settings/settingspage.cpp \
         $$PWD/../src/app/views/dialogs/settings/paysettingspage.cpp \
+        $$PWD/../src/app/presentation/station_completion_index.cpp \
+        $$PWD/../src/app/presentation/station_hot_weights.cpp \
+        $$PWD/../src/app/presentation/station_usage_store.cpp \
         $$PWD/../src/app/state/selectionmodel.cpp
 }
 

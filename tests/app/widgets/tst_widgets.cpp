@@ -1,4 +1,5 @@
 #include <QApplication>
+#include <QLineEdit>
 #include <QSignalSpy>
 #include <QStringList>
 #include <QTabWidget>
@@ -10,10 +11,15 @@
 #include "app/views/dialogs/settings/paysettingspage.h"
 #include "app/views/widgets/customlabel.h"
 #include "app/views/widgets/doublelistwidget.h"
+#include "app/views/widgets/querypanel.h"
 #include "app/views/widgets/selectionpanel.h"
+#include "core/config/appconfig.h"
+#include "core/config/config_keys.h"
 #include "core/config/config_service.h"
 #include "core/config/configdata.h"
+#include "core/domain/station_directory.h"
 #include "core/domain/train_description.h"
+#include "core/log/log_bus.h"
 
 namespace {
 
@@ -90,6 +96,10 @@ private slots:
     // E14：两个曾经触发堆损坏的控件必须能构造/析构并挂进布局树。
     void multiAreaLabelConstructsAndOwnsLayout();
     void paySettingsPageBuildsIntoLayout();
+    // D1/D2/D3：查询面板状态一致性。
+    void autoRefreshRestorePublishesFactEvenWhileBlocked();
+    void showPriceToggledSignalFollowsMenuAction();
+    void clearingStationInputClearsBoundCode();
 };
 
 void TstWidgets::reorderEmitsOrderChangedOnlyWhenMoved()
@@ -262,6 +272,78 @@ void TstWidgets::paySettingsPageBuildsIntoLayout()
     QWidget *pageWidget = tabs.widget(0);
     QVERIFY(pageWidget != nullptr);
     QVERIFY(pageWidget->layout() != nullptr);
+}
+
+namespace {
+
+// QueryPanel 测试夹具：提供已装载的 ConfigData、车站目录与配置服务。
+struct QueryPanelFixture {
+    ConfigData config;
+    StationDirectory directory;
+    core::LogBus log;
+    // 先建 AppConfig 单例，setStationCodes 才有活模型可改（D3 断言需要）。
+    core::ConfigService service;
+    app::QueryPanel panel;
+
+    QueryPanelFixture()
+        : service()
+        , panel(&config, &directory, &log, service, nullptr)
+    {
+        (void)AppConfig::instance();
+    }
+};
+
+} // namespace
+
+void TstWidgets::autoRefreshRestorePublishesFactEvenWhileBlocked()
+{
+    QueryPanelFixture f;
+    QSignalSpy changed(&f.panel, &app::QueryPanel::autoRefreshChanged);
+    // 恢复配置走 QSignalBlocker 抑制 toggled；修复后 setAutoRefresh 必须
+    // 显式发一次事实，MainWindow 的定时器才会被启动。
+    f.panel.setAutoRefresh(true, 15);
+    QCOMPARE(changed.count(), 1);
+    QCOMPARE(changed.at(0).at(0).toBool(), true);
+    QCOMPARE(changed.at(0).at(1).toInt(), 15);
+    // 关闭也要发事实。
+    f.panel.setAutoRefresh(false, 15);
+    QCOMPARE(changed.count(), 2);
+    QCOMPARE(changed.at(1).at(0).toBool(), false);
+}
+
+void TstWidgets::showPriceToggledSignalFollowsMenuAction()
+{
+    QueryPanelFixture f;
+    QSignalSpy toggled(&f.panel, &app::QueryPanel::showTypeToggled);
+    // 菜单「更多→显示票价」通过 setChecked 翻转按钮；修复后按钮接的是
+    // toggled，setChecked 会产生信号，业务处理器 showTypeToggled 得以执行。
+    QPushButton *button = f.panel.widget()->findChild<QPushButton *>(
+        QStringLiteral("displayToggle"));
+    QVERIFY(button != nullptr);
+    QVERIFY(!button->isChecked());
+    button->setChecked(true);
+    QCOMPARE(toggled.count(), 1);
+    button->setChecked(false);
+    QCOMPARE(toggled.count(), 2);
+}
+
+void TstWidgets::clearingStationInputClearsBoundCode()
+{
+    QueryPanelFixture f;
+    // 目录就绪 + 模型里有旧三字码：清空输入框必须把码也清掉并发事实，
+    // 否则 queryTicket 会按旧 staFromCode 发查询（D3）。
+    f.directory.codeByName.insert(QStringLiteral("北京"), QStringLiteral("VAP"));
+    f.service.setStationCodes(QStringLiteral("VAP"), QStringLiteral("SHH"));
+    QCOMPARE(AppConfig::instance().data().getUserConfig().staFromCode,
+             QStringLiteral("VAP"));
+
+    QSignalSpy selectionChanged(&f.panel, &app::QueryPanel::selectionChanged);
+    QLineEdit *fromEdit = f.panel.widget()->findChild<QLineEdit *>();
+    QVERIFY(fromEdit != nullptr);
+    fromEdit->setText(QString());
+    fromEdit->editingFinished();
+    QCOMPARE(AppConfig::instance().data().getUserConfig().staFromCode, QString());
+    QVERIFY(selectionChanged.count() >= 1);
 }
 
 int main(int argc, char *argv[])
