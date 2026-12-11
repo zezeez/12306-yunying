@@ -43,6 +43,7 @@
 #include "net/contracts/ipayservice.h"
 #include "net/contracts/iqueryservice.h"
 #include "net/contracts/iorderflowservice.h"
+#include "app/presentation/analysismessages.h"
 #include "core/protocol/traininfoparser.h"
 #include <QDebug>
 #include <QCompleter>
@@ -577,8 +578,17 @@ void MainWindow::connectServiceEvents()
             formatOutput(_("打开支付页面失败，请前往12306网站或12306手机APP完成支付"));
         }
     }, Qt::QueuedConnection);
+    // B10：net 只给事实值与原始链接；标题、正文（含 HTML）、图标都在这里决定。
     connect(m_supportService, &ISupportService::midStationNotificationReady,
-            notifyMng, &NotifyManager::notify, Qt::QueuedConnection);
+            this, [this](const net::MidStationNotice &notice, const QUrl &url) {
+        if (!notifyMng) {
+            return;
+        }
+        notifyMng->notify(QTime::currentTime().toString(QStringLiteral("hh:mm:ss")),
+                          app::midStationMessage(notice),
+                          QStringLiteral("://img/train_icon.png"),
+                          url.toString());
+    }, Qt::QueuedConnection);
     connect(m_supportService, &ISupportService::updateInfoReceived,
             m_update, &app::UpdateFlow::showUpdateInfo, Qt::QueuedConnection);
     connect(m_appController, &app::AppController::closeCandidateViewRequested,

@@ -124,9 +124,6 @@ int main(int argc, char *argv[])
     // 展示层文案在这一层接上：net 只产出事实（选了哪趟车、哪个席别、余票多少），
     // 句子与 HTML 标记由 app 的 analysismessages 拼。
     net::PresentationMessages messages;
-    messages.midStationMessage = [](const net::MidStationNotice &notice) {
-        return app::midStationMessage(notice);
-    };
     messages.candidateMessages = [](const core::analysis::CandidateResult &result) {
         return app::candidateMessages(result);
     };

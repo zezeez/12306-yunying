@@ -25,8 +25,7 @@ public:
 
     // 由组合根转交的事实发布入口：查票/经停域只给数据，不反过来持有支撑域。
     void publishStationNames(const QByteArray &data);
-    void publishNotification(const QString &title, const QString &message,
-                             const QString &icon, const QString &url);
+    void publishNotification(const net::MidStationNotice &notice, const QUrl &url);
 
     // 车站名
     void getStationNameTxt();

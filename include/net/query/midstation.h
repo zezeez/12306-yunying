@@ -7,6 +7,7 @@
 #include <QString>
 #include <QStringList>
 #include <QTimer>
+#include <QUrl>
 #include <QVector>
 
 #include <functional>
@@ -18,13 +19,6 @@
 class QNetworkReply;
 class SessionData;
 namespace net { class QueryProtocolState; }
-
-struct MidStationNotification {
-    QString title;
-    QString message;
-    QString icon;
-    QString url;
-};
 
 // 一次中间站查询的输入。组合根把界面选择打包成这个值传给执行者，
 // 执行者不反过来认识界面或查票域。
@@ -51,16 +45,13 @@ class MidTrainQuery : public QObject, public net::ProtocolClient
 {
     Q_OBJECT
 public:
-    using PublishNotification = std::function<void(const QString &, const QString &,
-                                                   const QString &, const QString &)>;
-    // 通知正文的措辞由 app 层注入：net 只描述查到了什么（net::MidStationNotice），
-    // 句子与 HTML 标记由 app 拼（app::midStationMessage）。
-    using FormatNotice = std::function<QString(const net::MidStationNotice &)>;
+    // B10：通知载荷只有值事实与原始链接；标题/正文/图标由 app 层决定。
+    using PublishNotification =
+        std::function<void(const net::MidStationNotice &, const QUrl &)>;
 
     MidTrainQuery(HttpTransport &http, NetMetrics &metrics, core::LogBus &log,
                   SessionData &session, net::QueryProtocolState &state,
-                  PublishNotification publishNotification,
-                  FormatNotice formatNotice = {});
+                  PublishNotification publishNotification);
     ~MidTrainQuery() override;
 
     // 配置并启动：旧版的 clear() / initTrain() / start() 三步收进一次调用，
@@ -88,7 +79,7 @@ private:
     void queryStationTicket();
     void queryStationTicketReply(QNetworkReply *reply,
                                  QPair<QString, QString> station, quint64 generation);
-    int onStationTicketReply(const QVariantMap &data, MidStationNotification &notification,
+    int onStationTicketReply(const QVariantMap &data, net::MidStationNotice &notice,
                              const QPair<QString, QString> &station);
 
     // 一轮开始的整体替换：车次队列、车站队列与完成标记一起归零。
@@ -102,7 +93,6 @@ private:
     SessionData &m_session;
     net::QueryProtocolState &m_state;
     PublishNotification m_publishNotification;
-    FormatNotice m_formatNotice;
 
     // 车次层
     QQueue<core::TrainIdentifyKey> m_pendingTrains;

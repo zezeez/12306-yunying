@@ -27,6 +27,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 # UI 动作动词：这些词开头 = "请界面做某事"，不是事实。
@@ -38,6 +39,21 @@ UI_VERBS = (
 # 信号声明：void 名字(参数);
 # 契约里的入口方法都写成 `= 0`，不会落进这个正则。
 SIGNAL_RE = re.compile(r"^\s*void\s+(\w+)\s*\(([^;]*)\)\s*;", re.MULTILINE)
+
+# B10：这些字段名意味着 net 在替界面决定"长什么样"，只能留在 app 层。
+DISPLAY_FIELD_RE = re.compile(
+    r"\b(?:title|icon|iconPath|html|styleSheet|tooltip|caption|windowTitle|displayText)\b",
+    re.IGNORECASE,
+)
+# 资源路径 / 颜色字面量也不该由 net 拼进契约载荷。
+RESOURCE_LITERAL_RE = re.compile(
+    r"[\"'](?:\:\/\/|qrc:|[^\"']*\.(?:png|svg|ico)|#[0-9a-fA-F]{3,8})"
+)
+
+# 每个信号允许的值类型白名单；只列需要结构约束的信号，其余沿用 UI 动词/QVariantMap 检查。
+SIGNAL_TYPE_WHITELIST = {
+    "midStationNotificationReady": ("net::MidStationNotice", "QUrl"),
+}
 
 
 def contract_headers(root: Path) -> list[Path]:
@@ -70,7 +86,54 @@ def findings_for(root: Path) -> list[tuple[str, str]]:
                     (rel, "stationNamesReceived carries raw station text; net must parse it into "
                           "StationDirectory so app does not write the code table back")
                 )
+            if DISPLAY_FIELD_RE.search(args):
+                findings.append(
+                    (rel, f"contract signal '{name}' carries presentation field; "
+                          "net must publish values, not title/icon/html")
+                )
+            if RESOURCE_LITERAL_RE.search(args):
+                findings.append(
+                    (rel, f"contract signal '{name}' carries a resource/color literal; "
+                          "presentation assets belong to app")
+                )
+            allowed = SIGNAL_TYPE_WHITELIST.get(name)
+            if allowed is not None:
+                for required in allowed:
+                    if required not in args:
+                        findings.append(
+                            (rel, f"contract signal '{name}' must carry {required}; "
+                                  "value object is required instead of display strings")
+                        )
     return findings
+
+
+def selftest() -> bool:
+    """B10/E6：展示字段与展示资源回潮必须报红，值对象载荷必须报绿。"""
+    good = """
+signals:
+    void midStationNotificationReady(const net::MidStationNotice &notice, const QUrl &url);
+    void loginMessage(const QString &message);
+    void downloadFinished(const QUrl &url, const QString &filePath);
+"""
+    bad = good.replace(
+        "void midStationNotificationReady(const net::MidStationNotice &notice, const QUrl &url);",
+        "void midStationNotificationReady(const QString &title, const QString &message, "
+        "const QString &icon, const QString &url);",
+    )
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        contracts = root / "include" / "net" / "contracts"
+        contracts.mkdir(parents=True)
+        target = contracts / "iselftest.h"
+        target.write_text(good, encoding="utf-8")
+        if findings_for(root):
+            print("SELFTEST: false positive on typed notification payload")
+            return False
+        target.write_text(bad, encoding="utf-8")
+        if not findings_for(root):
+            print("SELFTEST: missed presentation fields in contract payload")
+            return False
+    return True
 
 
 def main() -> int:
@@ -79,6 +142,8 @@ def main() -> int:
     ap.add_argument("--root", default=str(script_dir.parent))
     args = ap.parse_args()
     root = Path(args.root).resolve()
+    if not selftest():
+        return 1
     findings = findings_for(root)
     if findings:
         print("net 契约形状门禁不过：")

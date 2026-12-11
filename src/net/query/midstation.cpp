@@ -7,7 +7,6 @@
 #include "core/domain/literals.h"
 #include "net/common/endpoints.h"
 #include <QNetworkReply>
-#include <QTime>
 #include <QUrl>
 #include <utility>
 
@@ -15,12 +14,11 @@ using net::http::HttpRequest;
 
 MidTrainQuery::MidTrainQuery(HttpTransport &http, NetMetrics &metrics, core::LogBus &log,
                              SessionData &session, net::QueryProtocolState &state,
-                             PublishNotification publishNotification, FormatNotice formatNotice)
+                             PublishNotification publishNotification)
     : net::ProtocolClient(http, metrics, log)
     , m_session(session)
     , m_state(state)
     , m_publishNotification(std::move(publishNotification))
-    , m_formatNotice(std::move(formatNotice))
 {
     m_timer.setInterval(5000);
     connect(&m_timer, &QTimer::timeout, this, &MidTrainQuery::queryTimeout);
@@ -288,16 +286,16 @@ void MidTrainQuery::queryStationTicketReply(QNetworkReply *reply,
     QVariantMap data = varMap[QStringLiteral("data")].toMap();
     data["requestUrl"] = reply->request().url();
 
-    MidStationNotification notification;
-    onStationTicketReply(data, notification, station);
-    if (!notification.message.isEmpty() && m_publishNotification) {
-        m_publishNotification(notification.title, notification.message,
-                              notification.icon, notification.url);
+    net::MidStationNotice notice;
+    onStationTicketReply(data, notice, station);
+    if (!notice.trainCode.isEmpty() && m_publishNotification) {
+        // B10：只把事实值和原始链接交给 app；标题/图标/HTML 文案不在这里生成。
+        m_publishNotification(notice, QUrl::fromUserInput(data.value(QStringLiteral("requestUrl")).toString()));
     }
 }
 
 int MidTrainQuery::onStationTicketReply(const QVariantMap &data,
-                                        MidStationNotification &notification,
+                                        net::MidStationNotice &notice,
                                         const QPair<QString, QString> &station)
 {
     QVariantList resultList = data[_("result")].toList();
@@ -323,7 +321,7 @@ int MidTrainQuery::onStationTicketReply(const QVariantMap &data,
         selection.candidateSetting = cfg->candidateSetting;
         // 冻结车次按值快照传入，分析期间不再读网络线程的活表。
         selection.frozenTrains = m_state.frozenTrain().snapshot();
-        // 分析层只产出事实；通知正文由 app 层拼（app::midStationMessage）。
+        // 分析层只产出事实；通知的标题/正文/图标由 app 层拼装。
         core::analysis::SelectionSnapshot snapshot;
         snapshot.trains = core::trainRowsFromLists(availableTrain);
         snapshot.context = selection;
@@ -350,10 +348,6 @@ int MidTrainQuery::onStationTicketReply(const QVariantMap &data,
             }
             notice.midStation = m_midName;
             notice.extraStations = m_midPos - pos;
-            notification.title = QTime::currentTime().toString("hh:mm:ss");
-            notification.message = m_formatNotice ? m_formatNotice(notice) : QString();
-            notification.icon = "://img/train_icon.png";
-            notification.url = data.value("requestUrl").toString();
         }
     }
     return 0;

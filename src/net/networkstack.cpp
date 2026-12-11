@@ -114,13 +114,11 @@ NetworkStack::NetworkStack(core::LogBus &logBus, net::PresentationMessages messa
                                            *m_login, *m_query, *m_pay, m_messages));
     m_midTrain.reset(new MidTrainQuery(
         *m_http, *m_metrics, m_logBus, *m_session, *m_state,
-        [this](const QString &title, const QString &message,
-               const QString &icon, const QString &url) {
+        [this](const net::MidStationNotice &notice, const QUrl &url) {
             if (m_support) {
-                m_support->publishNotification(title, message, icon, url);
+                m_support->publishNotification(notice, url);
             }
-        },
-        m_messages.midStationMessage));
+        }));
 
     // M2：配置快照提供者由组合根（app/main.cpp）构造并注入。net 域对象一律经
     // ProtocolClient::configSnapshot() 取值，不再各自直读全局单例；provider 返回的

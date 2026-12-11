@@ -1,6 +1,7 @@
 #ifndef NET_COMMON_PRESENTATIONMESSAGES_H
 #define NET_COMMON_PRESENTATIONMESSAGES_H
 
+#include <QMetaType>
 #include <QPair>
 #include <QString>
 #include <QStringList>
@@ -37,12 +38,14 @@ struct MidStationNotice
 // app 自己的措辞实现。
 struct PresentationMessages
 {
-    // 中间站通知正文
-    std::function<QString(const MidStationNotice &)> midStationMessage;
+    // B10：中间站通知正文不再由 app 注入进 net；net 只把 MidStationNotice
+    // 值对象发到界面，标题/图标/HTML 文案由 MainWindow 侧决定。
     // 候补分析结果 → 日志行
     std::function<QStringList(const core::analysis::CandidateResult &)> candidateMessages;
 };
 
 } // namespace net
+
+Q_DECLARE_METATYPE(net::MidStationNotice)
 
 #endif // NET_COMMON_PRESENTATIONMESSAGES_H

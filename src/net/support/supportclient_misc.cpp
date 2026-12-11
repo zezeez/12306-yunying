@@ -116,6 +116,7 @@ SupportClient::SupportClient(HttpTransport &http, NetMetrics &metrics, core::Log
     qRegisterMetaType<core::WxNotifyStatus>("core::WxNotifyStatus");
     qRegisterMetaType<core::UpdateInfo>("core::UpdateInfo");
     qRegisterMetaType<StationDirectory>("StationDirectory");
+    qRegisterMetaType<net::MidStationNotice>("net::MidStationNotice");
 }
 
 void SupportClient::publishStationNames(const QByteArray &data)
@@ -124,8 +125,7 @@ void SupportClient::publishStationNames(const QByteArray &data)
     emit stationNamesReceived(parseStationDirectory(data));
 }
 
-void SupportClient::publishNotification(const QString &title, const QString &message,
-                                        const QString &icon, const QString &url)
+void SupportClient::publishNotification(const net::MidStationNotice &notice, const QUrl &url)
 {
-    emit midStationNotificationReady(title, message, icon, url);
+    emit midStationNotificationReady(notice, url);
 }

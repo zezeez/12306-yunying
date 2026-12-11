@@ -55,7 +55,7 @@
 | 5 会话传输 | 🟡 部分完成 | P1-8 Cookie 父域往返保真 + 新用例；P1-7 MidTrain 按值捕获+代次+单飞；B5（TransportFailed）、B6（单在途计时器）、B7（Qt 错误码）、C5（重定向白名单）已关闭；B1/B8 未做 |
 | 6 进程生命周期 | 🟡 部分完成 | P1-9 CDN 事件驱动重启 + generation 防迟到；P3-1/2/7（s_instance、setValue、SM4）；A1 代码层关闭、A3 压测关闭；A5/GATES-9 负向夹具/P3-10 未做 |
 | 7 UI 状态复位 | 🟡 部分完成 | P1-4 确认回调全路径结算；D1/D2/D3 三处 UI 代码复位（用例未补）；P3-8/P3-9 未做 |
-| 8 门禁强化 | 🟡 部分完成 | E1/2/3/4/5/9/10/11/12/13/14/15 关闭；E8 部分（析构压测已补、反向夹具未补）；E6/E7 部分（真实 CI/tag 日志未验证）；E16 未做；`selftest_gates.py` 33 个双向夹具 |
+| 8 门禁强化 | 🟡 部分完成 | E1/2/3/4/5/6/9/10/11/12/13/14/15 关闭；E8 部分（析构压测已补、反向夹具未补）；E7 部分（真实 CI/tag 日志未验证）；E16 未做；`selftest_gates.py` 33 个双向夹具 |
 | 9 更新链 | ⏸ 跳过（按计划） | `UPDATE_CHECK_ENABLED=0`，计划要求"仅在准备打开开关时执行"，本轮不启动 |
 
 > 未纳入本轮：AB-5 的 mainwindow 行数收敛（L 规模架构重构）、GATES-5 类型系统只读视图、
@@ -382,14 +382,14 @@ P1 的验收用例应优先在本地跑红→绿，再进 CI。
   - [ ] 契约中终止原因可枚举（Stopped/Succeeded/Failed/Expired）
   - [ ] 三条事实链不再共享「忙」含义
 
-#### [ ] P2-B10 契约门禁无法阻止 net 生成展示内容
+#### [x] P2-B10 契约门禁无法阻止 net 生成展示内容
 
-- **批次** 8 ｜ **规模** M ｜ **位置** `scripts/check_net_contract.py:37`、`midstation.cpp:309`、`mainwindow.cpp:577`
+- **批次** 8 ｜ **规模** M ｜ **位置** `scripts/check_net_contract.py:37`、`src/net/query/midstation.cpp:291`、`src/app/shell/mainwindow.cpp:580`
 - **问题**：net 生成时间戳标题/资源图标路径、拼 `name(type)` 展示串，门禁仍 OK（契约注释允许字段，属载荷设计问题）。
-- **改法**：载荷只给值对象，展示由 app 构造；门禁升级为结构约束（字段白名单）。
+- **改法**：`midStationNotificationReady` 改为 `net::MidStationNotice` 值对象 + 原始 `QUrl`；标题、HTML 正文、图标路径移到 MainWindow 侧构造；`MidStationQuery` 不再持有 app 文案回调。门禁用展示字段白名单守住契约。
 - **验收**：
-  - [ ] 门禁对「net 输出含展示文案/图标路径」报红
-  - [ ] 现有两处载荷改造完成
+  - [x] 门禁：契约信号出现 title/icon/html/style/tooltip 等展示字段或资源字面量报红；`midStationNotificationReady` 必须携带 `net::MidStationNotice` + `QUrl`。
+  - [x] 载荷改造：net 不再生成 `QTime::currentTime()` 标题与 `://img/train_icon.png`；正文由 `app::midStationMessage()` 在界面线程拼装。
 
 ### C. 身份与数据正确性（5）
 
@@ -508,13 +508,14 @@ P1 的验收用例应优先在本地跑红→绿，再进 CI。
 - **改法**：解析捕获列表与代次比较表达式。
 - **验收**：[x] 负向夹具（`[=]` 裸捕获）报红。
 
-#### [~] P2-E6 GATES-7 `check_net_contract` 空目录也 OK
+#### [x] P2-E6 GATES-7 `check_net_contract` 空目录也 OK
 
 - **批次** 8 ｜ **规模** M ｜ **位置** `scripts/check_net_contract.py:42`
 - **问题**：只认固定 UI 动词与 `QVariantMap`；契约目录空时打印 OK。
-- **改法**：空目录失败；载荷字段白名单。
-- **验收**：[~] 负向夹具（空目录 / 新增展示字段）报红。
-- **状态**：🟡 空目录已改为失败；载荷字段白名单与展示字段报红未实现，B10 载荷改造未做。
+- **改法**：空目录失败；禁止契约载荷出现 title/icon/html/style/tooltip 等展示字段与资源/颜色字面量；`midStationNotificationReady` 锁定为值对象 + `QUrl` 白名单签名。
+- **验收**：
+  - [x] 负向夹具：空目录报红。
+  - [x] 负向夹具：把值对象签名改回 `QString title/message/icon/url` 报红；合法值对象载荷报绿（门禁内置 `selftest()`）。
 
 #### [~] P2-E7 GATES-8 macOS 发布不跑门禁
 
@@ -802,7 +803,7 @@ P1 的验收用例应优先在本地跑红→绿，再进 CI。
 
 - [x] 10 项 P1 的核心修复全部落地（停止轮次失效、排队期语义、选择冻结、确认标志、扫码出口、同名乘客、MidTrain 身份、Cookie 往返、CDN 重启、release 测试）。
 - [ ] 10 项 P1 全部有**确定性单测且在旧代码上复现红**——本轮新增了 Cookie 父域往返用例，其余多为"改动已编译 + 现有 553 用例全绿"，逐个失败用例补测未全部完成。
-- [ ] 40 项 P2 全部关闭或有「不修 + 理由 + 守护测试」记录——本轮关闭了 GATES/B/CPL 的高价值项，并补关 C1（可订性谓词）、C2（spendDaysOf）、C5（重定向白名单）、B5（TransportFailed）、B7（Qt 错误码）、CPL-4（控件类型门禁）、GATES-4（入口名单全自动）、A1/A3/E4/E10（退出 drain、CDN 压测、别名写入、登记校验）；剩余 AB-5 行数收敛、GATES-5 类型系统视图、GATES-9 反向夹具、B1/B8/B9/B10 等未做（见各 `[ ]` / `[~]` 任务卡）。
+- [ ] 40 项 P2 全部关闭或有「不修 + 理由 + 守护测试」记录——本轮关闭了 GATES/B/CPL 的高价值项，并补关 C1（可订性谓词）、C2（spendDaysOf）、C5（重定向白名单）、B4（短信倒计时后置）、B5（TransportFailed）、B6（单在途计时器）、B7（Qt 错误码）、B10/E6（值对象载荷 + 展示字段白名单）、CPL-4（控件类型门禁）、GATES-4（入口名单全自动）、A1/A3/E4/E10（退出 drain、CDN 压测、别名写入、登记校验）；剩余 AB-5 行数收敛、GATES-5 类型系统视图、GATES-9 反向夹具、B1/B8/B9 等未做（见各 `[ ]` / `[~]` 任务卡）。
 - [ ] 10 项 P3 清理完成——本轮做了 s_instance 时机、setValue 落盘、SM4 全填充校验；更新链相关 P3 随批次 9 跳过；`ARCHITECTURE.md` 接口面未同步。
 - [~] TC-1..TC-6 工具链与门禁基建项（代码层）——Qt 统一 6.12.1、单一来源 `docs/qt-toolchain.md`、版本一致性门禁、`run_gates.py --root` 转发、全门禁空目录必红；TC-3 的 `project_status.py` 版本输出、TC-4 的删 SUBDIRS 报红、TC-6 的真实 tag/lipo 验证未闭合。
 - [x] 本轮强化的每道门禁有负向夹具：`scripts/selftest_gates.py` 33 个双向用例（坏必红/好必绿），基于退出码断言。

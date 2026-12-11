@@ -10,6 +10,7 @@ class QNetworkReply;
 #include "core/domain/station_directory.h"
 #include "core/protocol/updateinfo.h"
 #include "core/protocol/wxnotify.h"
+#include "net/common/presentationmessages.h"
 
 // 支撑域的界面入口：检查更新、IP 归属、微信通知、文件下载。
 //
@@ -49,9 +50,8 @@ signals:
     // 传原始 QByteArray 会让 app 解析完再调 installStationDirectory 回灌 net，
     // 数据流方向倒置，两边还各存一份码表。
     void stationNamesReceived(const StationDirectory &directory);
-    // 经停提醒已产生：标题、正文、图标与链接都在这里，怎么呈现由 app 层决定。
-    void midStationNotificationReady(const QString &title, const QString &message,
-                                     const QString &icon, const QString &url);
+    // 经停提醒已产生：只给事实值与原始链接；标题、正文、图标由 app 层拼装。
+    void midStationNotificationReady(const net::MidStationNotice &notice, const QUrl &url);
 };
 
 #endif // NET_ISUPPORTSERVICE_H
