@@ -327,6 +327,7 @@ class AnalysisTest : public QObject
     Q_OBJECT
 
 private slots:
+    void passengerEqualityIncludesPassType();
     void seatNameMappingMatchesColumnLayout();
     void seatCatalogIsConsistent();
     void seatCatalogLookupsUseConstantTimeIndexes();
@@ -396,6 +397,40 @@ private slots:
     void emptyInputIsSafe();
     void existingFixtureRecordIsSelectable();
 };
+
+// 同一证件号在 12306 里可以有多条不同票种的乘车人记录（如张三的成人票
+// 与学生票）。operator== 若只比姓名+证件号，会把这两条误判成同一人，导致
+// 按人去重/查找时丢掉其中一张票。票种必须参与判等。
+void AnalysisTest::passengerEqualityIncludesPassType()
+{
+    const core::Passenger adult = makePassenger(
+        QStringLiteral("张三"), QStringLiteral("1"),
+        QStringLiteral("110101199001011234"), QStringLiteral("13800000000"),
+        QStringLiteral("enc-adult"));
+    const core::Passenger student = makePassenger(
+        QStringLiteral("张三"), QStringLiteral("3"),
+        QStringLiteral("110101199001011234"), QStringLiteral("13800000000"),
+        QStringLiteral("enc-student"));
+
+    QVERIFY(!(adult == student));
+
+    // 其余字段不同、票种相同：仍判等（判等只看身份三要素）。
+    const core::Passenger adultSame = makePassenger(
+        QStringLiteral("张三"), QStringLiteral("1"),
+        QStringLiteral("110101199001011234"), QStringLiteral("13900000000"),
+        QStringLiteral("enc-other"));
+    QVERIFY(adult == adultSame);
+
+    // 姓名不同 / 证件号不同：一如既往不等。
+    QVERIFY(!(adult == makePassenger(
+        QStringLiteral("李四"), QStringLiteral("1"),
+        QStringLiteral("110101199001011234"), QStringLiteral("13800000000"),
+        QStringLiteral("enc-li"))));
+    QVERIFY(!(adult == makePassenger(
+        QStringLiteral("张三"), QStringLiteral("1"),
+        QStringLiteral("110101199909091234"), QStringLiteral("13800000000"),
+        QStringLiteral("enc-other-id"))));
+}
 
 // 席别名 <-> 余票矩阵列号 <-> 提交码 的映射。以前这些函数是 analysis.cpp 里的
 // 全局自由函数，现在是 SeatTypeCatalog 上的查询——映射只有一份事实来源。

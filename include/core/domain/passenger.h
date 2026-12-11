@@ -10,7 +10,10 @@ struct Passenger
 {
     bool operator==(const Passenger &other) const
     {
-        return passName == other.passName && passIdNo == other.passIdNo;
+        // 同一个证件号在 12306 里可能有多条不同票种的乘车人记录（如张三的
+        // 成人票与学生票），它们是不同的人选，不能只凭姓名+证件号判等。
+        return passName == other.passName && passIdNo == other.passIdNo &&
+               passType == other.passType;
     }
 
     QString allEncStr;
