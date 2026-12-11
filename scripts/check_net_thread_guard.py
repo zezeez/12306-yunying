@@ -130,6 +130,8 @@ def main() -> int:
         problems.append("orderflowimpl.h: 缺少 OrderFlowService 运行时线程守卫")
     if "QThread::currentThread() == thread()" not in of_h:
         problems.append("orderflowimpl.h: 守卫须比较 QThread::currentThread() 与 this->thread()")
+    if "Q_ASSERT_X(false, entry" not in of_h:
+        problems.append("orderflowimpl.h: 跨线程入口须断言并拒绝（A6 测试注入点）")
     iface = strip_comments((root / "include/net/contracts/iorderflowservice.h").read_text(encoding="utf-8"))
     command_names = command_entries(iface)
     for name in command_names:

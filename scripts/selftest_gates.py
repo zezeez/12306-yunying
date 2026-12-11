@@ -254,6 +254,21 @@ def fx_net_thread_guard() -> None:
                 record("net_thread_guard", f"删除 {Path(rel).name} 入口守卫必红",
                        _gate_exit("check_net_thread_guard", root) != 0)
 
+    # A6：OrderFlowService 的跨线程断言不能被悄悄删掉。
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _copy_files(root, files)
+        header = root / "include/net/orderflow/orderflowimpl.h"
+        text = header.read_text(encoding="utf-8")
+        anchor = "        Q_ASSERT_X(false, entry,\n"
+        if anchor not in text:
+            record("net_thread_guard", "删除 OrderFlow 跨线程断言必红", False,
+                   "夹具锚点缺失，无法定位断言")
+        else:
+            header.write_text(text.replace(anchor, "", 1), encoding="utf-8")
+            record("net_thread_guard", "删除 OrderFlow 跨线程断言必红",
+                   _gate_exit("check_net_thread_guard", root) != 0)
+
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
         _copy_files(root, files)

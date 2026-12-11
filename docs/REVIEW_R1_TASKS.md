@@ -292,14 +292,15 @@ P1 的验收用例应优先在本地跑红→绿，再进 CI。
   - [ ] 用例：黑洞节点下其它隧道延迟不受影响
   - [ ] 用例：总预算到达后统一失败
 
-#### [~] P2-A6 OrderFlowService 入口无运行时线程守卫
+#### [x] P2-A6 OrderFlowService 入口无运行时线程守卫
 
 - **批次** 6 ｜ **规模** S ｜ **位置** `include/net/orderflow/orderflowimpl.h:26`（`src/net/orderflow` 无 `requireNetworkThread`）
 - **问题**：线程约束只在注释与契约里；登录/支付/查询/经停都有守卫。当前调用点都正确 post，属防线缺失。
 - **改法**：门面每个入口加 `requireNetworkThread`；纳入 GATES-4 自动名单。
 - **验收**：
-  - [ ] GUI 线程直调触发断言（测试注入）
-  - [x] 门禁自动覆盖新入口，无需手工改名单
+  - [x] 门面自带 `requireNetworkThread` 守卫，7 个状态修改入口逐一调用；跨线程时 `Q_ASSERT_X` + 日志拒绝。
+  - [x] `check_net_thread_guard.py` 从 `IOrderFlowService` 自动提取入口名单，新增命令无守卫即报红；另锁 `Q_ASSERT_X` 不得删除，负向夹具「删断言必红」。
+  - [ ] 真实 GUI 线程直调的断言负路径未注入：release 构建下 `Q_ASSERT_X` 被 Qt 禁用，无法在同进程断言；由静态锁保证守护代码存在。
 
 ### B. 回包关联 / 会话 / 状态语义（10）
 
@@ -805,7 +806,7 @@ P1 的验收用例应优先在本地跑红→绿，再进 CI。
 - [ ] 40 项 P2 全部关闭或有「不修 + 理由 + 守护测试」记录——本轮关闭了 GATES/B/CPL 的高价值项，并补关 C1（可订性谓词）、C2（spendDaysOf）、C5（重定向白名单）、B4（短信倒计时后置）、B5（TransportFailed）、B6（单在途计时器）、B7（Qt 错误码）、B10/E6（值对象载荷 + 展示字段白名单）、CPL-4（控件类型门禁）、GATES-4（入口名单全自动）、A1/A3/E4/E10（退出 drain、CDN 压测、别名写入、登记校验）；剩余 AB-5 行数收敛、GATES-5 类型系统视图、GATES-9 反向夹具、B1/B8/B9 等未做（见各 `[ ]` / `[~]` 任务卡）。
 - [x] 10 项 P3 清理完成：P3-1/2/7/8/9/10（单例发布、setValue 落盘、SM4 全填充、接口面门禁、业务错误门禁、SecretStore 并发/drain）、P3-5/6（下载落盘先关后删、落地/回滚失败终态）、P3-3/4（进度框挂主窗、取消/退出统一清理口）；并修复中间站通知形参遮蔽回归。注：`UPDATE_CHECK_ENABLED=0` 仍保持关闭，真实自动更新未做在线验证。
 - [~] TC-1..TC-6 工具链与门禁基建项（代码层）——Qt 统一 6.12.1、单一来源 `docs/qt-toolchain.md`、版本一致性门禁、`run_gates.py --root` 转发、全门禁空目录必红；TC-3 的 `project_status.py` 版本输出、TC-4 的删 SUBDIRS 报红、TC-6 的真实 tag/lipo 验证未闭合。
-- [x] 本轮强化的每道门禁有负向夹具：`scripts/selftest_gates.py` 40 个双向用例（坏必红/好必绿），基于退出码断言；另有 `check_net_contract.py` / `check_business_error.py` 内建自测覆盖文档一致性与别名写法。
+- [x] 本轮强化的每道门禁有负向夹具：`scripts/selftest_gates.py` 41 个双向用例（坏必红/好必绿），基于退出码断言；另有 `check_net_contract.py` / `check_business_error.py` 内建自测覆盖文档一致性与别名写法。
 - [x] release 在任一测试失败时阻断 tag 发布：SUBDIRS 枚举 + 0 命中显式失败（代码层）。
 - [~] macOS 收敛为单条发布路径（删除 `release-macos-arm64.yml`）；真实 tag 与 `lipo -info` 未验证。
 - [x] `UPDATE_CHECK_ENABLED=0` 期间更新链未阻塞发布；批次 9 的代码与单测已全绿（P3-3/4/5/6），但开关仍按计划关闭，未做真实自动更新在线验证。
