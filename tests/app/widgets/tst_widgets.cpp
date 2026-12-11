@@ -1,10 +1,14 @@
 #include <QApplication>
 #include <QSignalSpy>
 #include <QStringList>
+#include <QTabWidget>
+#include <QVBoxLayout>
 #include <QtTest>
 
 #include "app/state/selectionmodel.h"
 #include "app/views/dialogs/trainnodialog.h"
+#include "app/views/dialogs/settings/paysettingspage.h"
+#include "app/views/widgets/customlabel.h"
 #include "app/views/widgets/doublelistwidget.h"
 #include "app/views/widgets/selectionpanel.h"
 #include "core/config/config_service.h"
@@ -83,6 +87,9 @@ private slots:
     void setContentOnlyRewritesRowsWithChangedText();
     // 选座/铺摘要：未选显示"未选择（可选 N）"且 N 随人数变化，已选显示 x/N。
     void seatTipsTextUnselectedAndTotalFollowsPassengers();
+    // E14：两个曾经触发堆损坏的控件必须能构造/析构并挂进布局树。
+    void multiAreaLabelConstructsAndOwnsLayout();
+    void paySettingsPageBuildsIntoLayout();
 };
 
 void TstWidgets::reorderEmitsOrderChangedOnlyWhenMoved()
@@ -221,6 +228,40 @@ void TstWidgets::seatTipsTextUnselectedAndTotalFollowsPassengers()
     // 已选座：显示"已选 x/N"，x 为已选座位、N 仍为乘车人数。
     QCOMPARE(SelectionPanel::seatTipsText(2, 3), QStringLiteral("已选 2/3"));
     QCOMPARE(SelectionPanel::seatTipsText(5, 5), QStringLiteral("已选 5/5"));
+}
+
+void TstWidgets::multiAreaLabelConstructsAndOwnsLayout()
+{
+    // 值语义布局曾被 addLayout 交给 Qt 树导致堆损坏；这里构造、show/hide、
+    // 挂进父布局再析构，覆盖所有权全路径（ASan/CRT 下改动会当场崩）。
+    auto *label = new MultiAreaLabel(nullptr, 12, 64, 64);
+    QVERIFY(label->layout() != nullptr);
+    QCOMPARE(label->areaCount(), 12);
+    label->setAreaSelected(3);
+    QCOMPARE(label->areaSelected(), 3);
+
+    QWidget host;
+    auto *layout = new QVBoxLayout(&host);
+    layout->addWidget(label); // 把整个 widget 交给布局树，不抽内部 layout。
+    label->show();
+    label->hide();
+    host.show();
+    // host 析构时按 Qt 父树回收 label 及其内部布局；构造-析构一次不崩即契约成立。
+    QCOMPARE(layout->count(), 1);
+}
+
+void TstWidgets::paySettingsPageBuildsIntoLayout()
+{
+    ConfigData config;
+    core::ConfigService service;
+    QTabWidget tabs;
+    app::PaySettingsPage page(service, &config);
+    page.build(&tabs);
+    // build() 把整页作为一个 QWidget 加进 tab，页内 MultiAreaLabel 由父树管理。
+    QCOMPARE(tabs.count(), 1);
+    QWidget *pageWidget = tabs.widget(0);
+    QVERIFY(pageWidget != nullptr);
+    QVERIFY(pageWidget->layout() != nullptr);
 }
 
 int main(int argc, char *argv[])

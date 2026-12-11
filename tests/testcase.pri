@@ -80,11 +80,17 @@ contains(APP_WIDGET_TESTS, 1) {
     INCLUDEPATH += $$PWD/../include $$PWD/..
     HEADERS += \
         $$PWD/../include/app/views/widgets/doublelistwidget.h \
+        $$PWD/../include/app/views/widgets/customlabel.h \
         $$PWD/../include/app/views/dialogs/trainnodialog.h \
+        $$PWD/../include/app/views/dialogs/settings/settingspage.h \
+        $$PWD/../include/app/views/dialogs/settings/paysettingspage.h \
         $$PWD/../include/app/state/selectionmodel.h
     SOURCES += \
         $$PWD/../src/app/views/widgets/doublelistwidget.cpp \
+        $$PWD/../src/app/views/widgets/customlabel.cpp \
         $$PWD/../src/app/views/dialogs/trainnodialog.cpp \
+        $$PWD/../src/app/views/dialogs/settings/settingspage.cpp \
+        $$PWD/../src/app/views/dialogs/settings/paysettingspage.cpp \
         $$PWD/../src/app/state/selectionmodel.cpp
 }
 

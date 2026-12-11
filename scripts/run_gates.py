@@ -32,6 +32,15 @@ def read_gates(gates_file: Path) -> list[str]:
     return gates
 
 
+def unregistered_check_scripts(script_dir: Path, gates_file: Path) -> list[str]:
+    """返回 scripts/ 下存在但未登记到 gates.txt 的 check_*.py 文件名。"""
+    registered = {Path(gate).name for gate in read_gates(gates_file)}
+    return sorted(
+        p.name for p in script_dir.glob("check_*.py")
+        if p.name not in registered
+    )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="跑全部静态门禁")
     parser.add_argument("--root", default=None, help="仓库根目录（默认按本脚本位置推断）")
@@ -49,6 +58,16 @@ def main() -> int:
     gates = read_gates(gates_file)
     if not gates:
         print(f"门禁清单是空的：{gates_file}", file=sys.stderr)
+        return 1
+
+    # P2-E10：清单必须覆盖 scripts/ 下所有 check_*.py。新增门禁却忘记登记，
+    # 本地与 CI 都会静默漏跑它——这比"清单漂移"更隐蔽，故在开跑前先校验。
+    # selftest_*.py 是有意不进清单的自检夹具，不计入。
+    unregistered = unregistered_check_scripts(script_dir, gates_file)
+    if unregistered:
+        print("以下门禁脚本未登记到 gates.txt（新增门禁必须登记）：", file=sys.stderr)
+        for name in unregistered:
+            print(f"  {name}", file=sys.stderr)
         return 1
 
     if args.list:

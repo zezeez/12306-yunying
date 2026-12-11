@@ -116,8 +116,44 @@ def check_net_live_config(text: str) -> list[int]:
             if RE_LIVE_CONFIG.search(line)]
 
 
+# P2-E4：拿到 ConfigData 子结构的非 const 别名后写其字段，例如
+#   auto &uc = (*m_config).userConfig; uc.tourDate = d;
+# 这两行单独看都合法（第一行 RHS 没有 getter() 写入，第二行没有成员前缀），
+# 必须跨行把别名绑定到模型成员，再检出经别名的写入。
+RE_ALIAS_DECL = re.compile(
+    r"\bauto\s*&\s*([A-Za-z_]\w*)\s*=\s*([^;]+);"
+)
+RE_ALIAS_SOURCE = re.compile(
+    r"(?:" + "|".join(GETTERS) + r"\s*\(\s*\)|(?:\.|->)\s*(?:" + "|".join(MEMBERS) + r"))"
+)
+
+
+def check_alias_writes(text: str) -> list[tuple[int, str, str]]:
+    """跨行跟踪 auto& 别名：绑定到配置子结构后写字段即为违规。"""
+    code = strip_code(text)
+    findings: list[tuple[int, str, str]] = []
+    aliases: dict[str, int] = {}
+    for lineno, line in enumerate(code.splitlines(), 1):
+        for decl in RE_ALIAS_DECL.finditer(line):
+            name, source = decl.group(1), decl.group(2)
+            if RE_ALIAS_SOURCE.search(source):
+                aliases[name] = lineno
+        if not aliases:
+            continue
+        for name in aliases:
+            # 别名字段赋值 / 容器变更，排除比较运算。
+            for m in re.finditer(
+                r"\b" + re.escape(name) + r"\s*\.\s*[A-Za-z_]\w*\s*(?:(?<![=!<>])=\s*(?!=)|\.(?:swap|append|clear|insert|remove|push_back|prepend|replace)\s*\()",
+                line,
+            ):
+                findings.append((lineno, "write through config struct alias", line.strip()))
+                break
+    return findings
+
+
 def check_text(text: str) -> list[tuple[int, str, str]]:
     findings: list[tuple[int, str, str]] = []
+    findings.extend(check_alias_writes(text))
     for lineno, line in enumerate(strip_code(text).splitlines(), 1):
         mutable_ref = any(
             not re.search(r"\bconst\s*$", line[:m.start()])
@@ -143,6 +179,9 @@ def selftest() -> bool:
         "cfg->getUserConfig().staFromCode = code;",
         "(*m_config).grabSetting.frozenSeconds = 4;",
         "uc.staToCode.swap(uc.staFromCode);",
+        # P2-E4：别名写入（单独两行，旧门禁都漏）。
+        "auto &uc = (*m_config).userConfig;\nuc.tourDate = d;",
+        "auto &gs = cfg->getGrabTicketSetting();\ngs.frozenSeconds = 4;",
     ]
     good = [
         "const UserConfig &uc = cfg->getUserConfig();",
@@ -150,6 +189,8 @@ def selftest() -> bool:
         "store.setValue(kGrabSettingFrozenSeconds, 4);",
         "if (uc.staFromCode.isEmpty()) { return; }",
         "// cfg->getUserConfig().staFromCode = legacy;",
+        # 别名来自非配置结构：合法。
+        "auto &list = someVector;\nlist.push_back(x);",
     ]
     ok = True
     for snippet in bad:

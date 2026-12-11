@@ -268,11 +268,14 @@ QGridLayout *MultiAreaLabel::layout()
 
 void MultiAreaLabel::setAreaSelected(int area)
 {
-    if (area < count) {
+    // 程序化选中必须同步 areaSel：否则 areaSelected() 仍返回旧值，
+    // 下一次点击回调里读到的就是过期的支付方式/格子索引。
+    if (area >= 0 && area < count) {
         for (int i = 0; i < count; i++) {
             areaList[i]->setChecked(false);
         }
         areaList[area]->setChecked(true);
+        areaSel = area;
     }
 }
 

@@ -282,6 +282,46 @@ def fx_login_probe() -> None:
                    "夹具锚点缺失")
 
 
+def fx_config_alias_write() -> None:
+    """E4：经 auto& 别名写 ConfigData 子结构必须被 check_config_writes 检出。"""
+    m = load("check_config_writes")
+    bad = ("auto &uc = (*m_config).userConfig;\n"
+           "uc.tourDate = d;\n")
+    good = ("auto &list = someVector;\n"
+            "list.push_back(x);\n")
+    record("config_writes", "别名写入配置子结构必红", bool(m.check_alias_writes(bad)))
+    record("config_writes", "非配置别名写入应绿", not m.check_alias_writes(good))
+
+
+def fx_widget_ownership() -> None:
+    """E14：按控件类型扫描——值语义布局成员/手动 delete 布局必红。"""
+    m = load("check_widget_ownership")
+    record("widget_ownership", "值语义布局成员必红",
+           bool(m.RE_VALUE_LAYOUT_MEMBER.search("    QGridLayout grid;")))
+    record("widget_ownership", "手动 delete 布局必红",
+           bool(m.RE_MANUAL_LAYOUT_DELETE.search("delete vlayout;")))
+    record("widget_ownership", "栈上堆分配布局应绿",
+           not m.RE_MANUAL_LAYOUT_DELETE.search("gridlayout = new QGridLayout(this);"))
+
+
+def fx_unregistered_gate() -> None:
+    """E10：新增 check_*.py 未登记到 gates.txt 必须让 run_gates.py 报红。"""
+    # run_gates.py 用脚本自身所在目录扫 check_*.py 并与 gates.txt 对比。把这段
+    # 判定逻辑抽成函数便于夹具验证：复制登记清单到临时目录，插一个未登记脚本，
+    # 断言检测函数能报出它。
+    run_gates = load("run_gates")
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        gates_file = root / "gates.txt"
+        gates_file.write_text("check_a.py\n", encoding="utf-8")
+        (root / "check_a.py").write_text("# registered\n", encoding="utf-8")
+        detect = lambda d: run_gates.unregistered_check_scripts(d, gates_file)
+        record("unregistered_gate", "已登记脚本不误报", not detect(root))
+        (root / "check_new_gate.py").write_text("# fixture\n", encoding="utf-8")
+        record("unregistered_gate", "新增未登记脚本能被检出",
+               "check_new_gate.py" in detect(root))
+
+
 def _all_app_files() -> list[str]:
     out = []
     for base in ("src/app", "include/app"):
@@ -304,6 +344,9 @@ def main() -> int:
     fx_query_generation()
     fx_config_service()
     fx_net_thread_guard()
+    fx_config_alias_write()
+    fx_unregistered_gate()
+    fx_widget_ownership()
     fx_layers()
     fx_login_probe()
     fx_cdn_lifetime_deep()

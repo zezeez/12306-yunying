@@ -73,6 +73,45 @@ def strip_comments(text: str) -> str:
     return text
 
 
+# E14：原来的门禁只盯死 3 个文件，新增控件里的值语义 QLayout 成员与手动
+# delete 父树管理的布局是盲区。规则改为按"控件类型"覆盖 include/app/views/
+# 与 src/app/views/ 下的全部头文件/实现：任何控件类都不许持有值语义布局
+# 成员，也不许手动 delete 一个布局对象。
+RE_VALUE_LAYOUT_MEMBER = re.compile(
+    r"^\s*Q(?:Grid|VBox|HBox|Form|Box|Stacked)?Layout\s+[A-Za-z_]\w*\s*;",
+    re.MULTILINE,
+)
+# 显式 delete 一个布局指针（含 deleteLater 之外的手动释放）；栈上值语义
+# 布局不需要 delete，故命中即是误用。
+RE_MANUAL_LAYOUT_DELETE = re.compile(
+    r"\bdelete\s+[A-Za-z_]\w*(?:layout|Layout)\w*\s*;"
+)
+
+
+def scan_all_views(root: Path) -> list[str]:
+    """按控件类型扫描 views/ 下所有头/实现，返回违规描述。"""
+    problems: list[str] = []
+    roots = (root / "include/app/views", root / "src/app/views")
+    for base in roots:
+        if not base.is_dir():
+            continue
+        for path in sorted(base.rglob("*")):
+            if path.suffix not in (".h", ".hpp", ".cpp"):
+                continue
+            rel = path.relative_to(root).as_posix()
+            text = strip_comments(path.read_text(encoding="utf-8", errors="replace"))
+            # 值语义成员只在头文件里声明；.cpp 里的栈上值语义布局（如局部
+            # QHBoxLayout）由栈回收，不是成员，不应误报。
+            if path.suffix in (".h", ".hpp"):
+                for m in RE_VALUE_LAYOUT_MEMBER.finditer(text):
+                    line = text[:m.start()].count("\n") + 1
+                    problems.append(f"{rel}:{line}: 控件持有值语义的 QLayout 成员")
+            for m in RE_MANUAL_LAYOUT_DELETE.finditer(text):
+                line = text[:m.start()].count("\n") + 1
+                problems.append(f"{rel}:{line}: 手动 delete 由父树管理的布局")
+    return problems
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="检查 Qt widget 所有权契约")
     parser.add_argument("--root", default=str(ROOT), help="仓库根目录")
@@ -101,6 +140,9 @@ def main() -> int:
         for pattern, label in rules:
             if not re.search(pattern, text):
                 problems.append(f"{FILES[key]}: 缺少{label}")
+
+    # E14：按控件类型覆盖全部 views 文件。
+    problems.extend(scan_all_views(root))
 
     if problems:
         print("FAIL: Qt widget 所有权契约被破坏（堆损坏风险）")

@@ -487,12 +487,12 @@ P1 的验收用例应优先在本地跑红→绿，再进 CI。
 - **验收**：[x] 负向夹具（删除入口守卫）报红。
 - **状态**：🟡 接口 `virtual` 入口已自动提取并接入 OrderFlow 守卫；完全自动名单仍未闭合。
 
-#### [ ] P2-E4 GATES-5 `check_config_writes` 漏别名写入
+#### [x] P2-E4 GATES-5 `check_config_writes` 漏别名写入
 
 - **批次** 8 ｜ **规模** M ｜ **位置** `scripts/check_config_writes.py:44`
 - **问题**：`auto &uc = (*m_config).userConfig; uc.tourDate = d;` 可编译且检查为空。
-- **改法**：配合类型系统提供只读视图；门禁覆盖引用别名。
-- **验收**：负向夹具（别名写入）报红。
+- **改法**：门禁 `check_alias_writes()` 跨行把 `auto &` 别名绑定到配置子结构（getter/公开成员），再检出经别名的字段写入；类型系统只读视图未做。
+- **验收**：[x] 负向夹具（别名写入）报红、非配置别名写入报绿（`selftest_gates.fx_config_alias_write`）。
 
 #### [x] P2-E5 GATES-6 `check_cdn_lifetime_deep` 捕获/代次检查弱
 
@@ -529,13 +529,12 @@ P1 的验收用例应优先在本地跑红→绿，再进 CI。
 - **改法**：以 SUBDIRS 为准；对比实际 `.pro`，不一致失败。
 - **验收**：[x] 负向夹具（移除 SUBDIRS 项但保留目录）报红。
 
-#### [~] P2-E10 GATES-12 `run_gates.py` 不校验登记/不转发 `--root`
+#### [x] P2-E10 GATES-12 `run_gates.py` 不校验登记/不转发 `--root`
 
 - **批次** 8 ｜ **规模** S ｜ **位置** `scripts/run_gates.py:67`
 - **问题**：未登记门禁可静默不跑；不向子门禁转发 `--root`；0 文件扫描可假绿。
-- **改法**：登记表 + `--root` 透传 + 0 文件失败。
-- **验收**：[~] 删除登记项/新增脚本未登记均报红。
-- **状态**：🟡 登记清单已存在且 `--root` 已透传；「新增未登记脚本→报红」未实现（只校验清单内脚本存在）。
+- **改法**：登记表 + `--root` 透传 + 0 文件失败；`unregistered_check_scripts()` 在开跑前检出新增未登记脚本。
+- **验收**：[x] 删除登记项/新增脚本未登记均报红（`selftest_gates.fx_unregistered_gate`）。
 
 #### [x] P2-E11 CPL-1 日志/脱敏门禁漏 printf 家族与 cdnproxy
 
@@ -557,12 +556,13 @@ P1 的验收用例应优先在本地跑红→绿，再进 CI。
 - **改法**：禁止 core 直接实例化 `QThread`；亲和性正则覆盖。
 - **验收**：[x] 负向夹具报红。
 
-#### [ ] P2-E14 CPL-4 `check_widget_ownership` 硬编码 3 个文件
+#### [x] P2-E14 CPL-4 `check_widget_ownership` 硬编码 3 个文件
 
 - **批次** 8 ｜ **规模** M ｜ **位置** `scripts/check_widget_ownership.py:32`
 - **问题**：新控件的值语义 `QLayout`/手动 `delete` 是盲区；`APP_WIDGET_TESTS` 不构造 `MultiAreaLabel/PaySettingsPage`。
-- **改法**：按控件类型扫描；补构造测试。
-- **验收**：负向夹具（手动 delete 布局）报红；两个控件有构造用例。
+- **改法**：`scan_all_views()` 按控件类型扫描 views/ 全部头文件/实现（头文件值语义布局成员 + 手动 delete 布局）；`testcase.pri` 纳入 customlabel/paysettingspage 源文件。
+- **验收**：[x] 负向夹具（值语义成员/手动 delete）报红（`selftest_gates.fx_widget_ownership`）；[x] 两个控件有构造用例（`tst_widgets.multiAreaLabelConstructsAndOwnsLayout` / `paySettingsPageBuildsIntoLayout`）。
+- **附带修复**：构造用例暴露 `MultiAreaLabel::setAreaSelected()` 不同步 `areaSel`，已补上（否则 `areaSelected()` 返回过期索引）。
 
 #### [x] P2-E15 CPL-5 `check_login_probe` 漏未登录分支
 
