@@ -28,7 +28,8 @@ jobs:
         uses: jurplel/install-qt-action@v4
         with:
           version: '6.12.1'
-          aqtversion: '==3.3.*'
+          # PyPI aqt 3.3.0 不支持 Qt 6.11+ 新布局，固定到含修复的 commit
+          aqtsource: 'git+https://github.com/miurahr/aqtinstall.git@f577008ecefe'
           host: 'linux'
           target: 'desktop'
           modules: 'qtcharts qtmultimedia'
@@ -119,7 +120,8 @@ jobs:
         uses: jurplel/install-qt-action@v4
         with:
           version: '6.12.1'
-          aqtversion: '==3.3.*'
+          # PyPI aqt 3.3.0 不支持 Qt 6.11+ 新布局，固定到含修复的 commit
+          aqtsource: 'git+https://github.com/miurahr/aqtinstall.git@f577008ecefe'
           host: 'linux'
           target: 'desktop'
           modules: 'qtcharts qtmultimedia'
@@ -212,7 +214,8 @@ jobs:
         uses: jurplel/install-qt-action@v4
         with:
           version: '6.12.1'
-          aqtversion: '==3.3.*'
+          # PyPI aqt 3.3.0 不支持 Qt 6.11+ 新布局，固定到含修复的 commit
+          aqtsource: 'git+https://github.com/miurahr/aqtinstall.git@f577008ecefe'
           host: 'windows'
           target: 'desktop'
           modules: 'qtcharts qtmultimedia'
@@ -303,7 +306,8 @@ jobs:
         uses: jurplel/install-qt-action@v4
         with:
           version: '6.12.1'
-          aqtversion: '==3.3.*'
+          # PyPI aqt 3.3.0 不支持 Qt 6.11+ 新布局，固定到含修复的 commit
+          aqtsource: 'git+https://github.com/miurahr/aqtinstall.git@f577008ecefe'
           host: 'mac'
           target: 'desktop'
           modules: 'qtcharts qtmultimedia'

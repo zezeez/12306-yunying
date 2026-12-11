@@ -19,7 +19,9 @@ jobs:
       uses: jurplel/install-qt-action@v4
       with:
         version: '6.12.1'
-        aqtversion: '==3.3.*'
+        # PyPI 最新 aqt 3.3.0(2025-06)不支持 Qt 6.11+ 按架构拆分的新仓库布局；
+        # 修复(commit f577008, 2026-09)尚未发版，固定到该 commit 安装。
+        aqtsource: 'git+https://github.com/miurahr/aqtinstall.git@f577008ecefe'
         host: ${{ startsWith(matrix.os, 'macos') && 'mac' || startsWith(matrix.os, 'windows') && 'windows' || 'linux' }}
         target: 'desktop'
         modules: 'qtcharts qtmultimedia'
