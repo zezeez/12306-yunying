@@ -245,14 +245,15 @@ P1 的验收用例应优先在本地跑红→绿，再进 CI。
 
 ### A. 多线程 / 进程与退出生命周期（6）
 
-#### [ ] P2-A1 凭据锁只由 GUI 事件循环释放
+#### [~] P2-A1 凭据锁只由 GUI 事件循环释放
 
 - **批次** 6 ｜ **规模** M ｜ **位置** `src/app/platform/secret_store.cpp:62,71,87`
-- **问题**：`busyMutex` 唯一释放点是 `QFutureWatcher::finished`（postEvent）；`a.exec()` 返回后不再转事件循环 → 锁永久占用，`commitNow()` 所有 secret `writesToDisk=false`，磁盘留旧密码，退出等 worker 约 17s。
-- **改法**：锁与 future 完成直接绑定（或并发度 1 的专用池）；退出阶段同步完成落盘。
+- **问题**：`busyMutex` 唯一释放点是 `QFutureWatcher::finished`（postEvent）；`a.exec()` 返回后不再转事件循环 → 锁永久占用，`commitNow()` 所有 secret `writesToDisk=false`，磁盘留旧密码。
+- **改法**：`TaskGuard` RAII 把 unlock 绑定到 worker lambda 结束（不经事件循环）+ 在途计数；`main()` 在 `commitNow()` 前调 `SecretStore::waitForPending()` 同步 drain。
 - **验收**：
-  - [ ] 用例：退出时存在在飞凭据任务，磁盘写入新值
-  - [ ] 用例：退出耗时 < 2s
+  - [x] 门禁：`check_shutdown_and_commit.py` 校验 TaskGuard 析构 unlock、禁止 postEvent 释放、main 中 drain 先于 commit。
+  - [x] 用例：`tst_secret.repeatedProtectNeverLeavesGuardLocked`（连续 30 次 protect 不泄漏守卫 + drain 后立即返回 + 往返一致）。
+  - [ ] 用例：退出时存在在飞凭据任务（非 DPAPI 后端）磁盘写入新值 + 退出耗时 < 2s——Windows 本机 DPAPI 同步路径不触发 offload，非 Windows 阻塞后端场景无法在本机实测。
 
 #### [ ] P2-A2 更新进度框 `closeEvent` 内同步 delete（UAF）
 

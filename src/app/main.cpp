@@ -232,8 +232,9 @@ int main(int argc, char *argv[])
     netThread.quit();
     netThread.wait();
 
-    // 配置最后一次落盘：去抖提交可能还没触发，退出前把完整模型写一遍，
-    // 保证"界面点过的每一项"都等于磁盘上的值。
+    // 配置最后一次落盘：先同步 drain 在途凭据任务（a.exec() 已停，不能再靠
+    // 事件循环释放 busyMutex），再整份提交，保证"界面点过的每一项"都等于磁盘上的值。
+    app::SecretStore::waitForPending();
     AppConfig::instance().commitNow();
 
     return rc;

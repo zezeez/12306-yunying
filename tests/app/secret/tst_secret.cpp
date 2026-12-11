@@ -28,6 +28,8 @@ private slots:
     void foreignPlatformFormatIsRejectedWithReason();
     void brokenCiphertextIsRejectedWithReason();
     void emptyPlaintextNeedsNoBackend();
+    // A1：反复 protect/unprotect 不泄漏 busy 守卫；退出期 drain 不卡死。
+    void repeatedProtectNeverLeavesGuardLocked();
 };
 
 // 本机必须协商出一个可写后端；写入格式必须带前缀（否则读的时候无从分派）。
@@ -140,6 +142,26 @@ void SecretBackendTest::emptyPlaintextNeedsNoBackend()
     const auto back = app::SecretStore::unprotect(QStringLiteral("login/passwd"), QString());
     QVERIFY(back.ok);
     QVERIFY(back.value.isEmpty());
+}
+
+void SecretBackendTest::repeatedProtectNeverLeavesGuardLocked()
+{
+    // 旧实现把 busyMutex 的释放绑在 postEvent 的 finished 上：超时或事件循环
+    // 停止后不投递 → 守卫永久占用 → 后续 protect 全部失败（磁盘停留旧密码）。
+    // 现在释放绑定在 worker 的 RAII 析构上，连续调用必须全部成功。
+    for (int i = 0; i < 30; ++i) {
+        const auto stored = app::SecretStore::protect(
+            QStringLiteral("login/passwd"), QStringLiteral("plain-%1").arg(i));
+        QVERIFY2(stored.ok, qPrintable(stored.error));
+    }
+    // 退出期 drain：无在途任务时应立即返回，不卡死。
+    app::SecretStore::waitForPending();
+    const auto back = app::SecretStore::unprotect(
+        QStringLiteral("login/passwd"),
+        app::SecretStore::protect(QStringLiteral("login/passwd"),
+                                  QStringLiteral("after-drain")).value);
+    QVERIFY(back.ok);
+    QCOMPARE(back.value, QStringLiteral("after-drain"));
 }
 
 QTEST_APPLESS_MAIN(SecretBackendTest)

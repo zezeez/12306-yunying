@@ -42,8 +42,29 @@ def main() -> int:
     upgrade = strip_comments((root / "src/app/services/upgrademanager.cpp").read_text(encoding="utf-8"))
     upgrade_h = strip_comments((root / "include/app/services/upgrademanager.h").read_text(encoding="utf-8"))
     appconfig = strip_comments((root / "src/core/config/appconfig.cpp").read_text(encoding="utf-8"))
+    secret = strip_comments((root / "src/app/platform/secret_store.cpp").read_text(encoding="utf-8"))
+    secret_h = strip_comments((root / "include/app/platform/secret_store.h").read_text(encoding="utf-8"))
+    main_cpp = strip_comments((root / "src/app/main.cpp").read_text(encoding="utf-8"))
 
     problems: list[str] = []
+
+    # --- A1（退出期凭据落盘）---
+    # 锁的释放必须绑定到 worker 完成（RAII 守卫析构里的 unlock），不能再靠
+    # QFutureWatcher::finished 的 postEvent——a.exec() 返回后它不会投递。
+    if "class TaskGuard" not in secret or "~TaskGuard()" not in secret:
+        problems.append("secret_store.cpp: 缺少随 worker 结束释放锁的 TaskGuard RAII")
+    if not re.search(r"~TaskGuard\(\)\s*\{[^}]*secretBusyMutex\(\)\.unlock", secret):
+        problems.append("secret_store.cpp: TaskGuard 析构必须 unlock secretBusyMutex")
+    if re.search(r"connect\s*\([^;]*QFutureWatcherBase::finished[^;]*busyMutex\.unlock", secret):
+        problems.append("secret_store.cpp: 不得再用 QFutureWatcher::finished(postEvent) 释放 busyMutex")
+    if "void SecretStore::waitForPending()" not in secret:
+        problems.append("secret_store.cpp: 缺少退出期同步 drain 的 waitForPending()")
+    if "waitForPending" not in secret_h:
+        problems.append("secret_store.h: 缺少 waitForPending() 声明")
+    drain_at = main_cpp.find("SecretStore::waitForPending()")
+    commit_at = main_cpp.find("commitNow()")
+    if drain_at < 0 or commit_at < 0 or drain_at > commit_at:
+        problems.append("main.cpp: 退出前须先 SecretStore::waitForPending() 再 commitNow()")
 
     # --- finding 3 ---
     for banned in ("QThread::msleep", "waitForFinished"):
@@ -96,7 +117,7 @@ def main() -> int:
         for item in problems:
             print("  " + item)
         return 1
-    print("OK: UpgradeManager 关停事件化 + commitNow 写挂起契约完整")
+    print("OK: UpgradeManager 关停事件化 + commitNow 写挂起 + 凭据退出落盘契约完整")
     return 0
 
 

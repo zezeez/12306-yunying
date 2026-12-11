@@ -9,9 +9,11 @@
 #include <QFuture>
 #include <QFutureWatcher>
 #include <QMutex>
+#include <QThread>
 #include <QTimer>
 #include <QtConcurrent>
 
+#include <atomic>
 #include <functional>
 
 namespace app {
@@ -48,8 +50,43 @@ core::SecretCodec::Result failure(const QString &error)
 //
 // 评审 H2：旧实现在 loop 退出后无条件 unlock()——超时分支意味着 worker 仍在
 // 跑（或卡死），守卫却已释放，下一次配置提交会再 fork 一个钥匙串进程，互斥
-// 承诺当场失效。现在把 unlock 绑定到 worker 真正结束的 finished 信号上：
-// 守卫随任务存活，超时只让等待方拿到失败，绝不提前放开互斥。
+// 承诺当场失效。
+//
+// P2-A1：H2 的修法把 unlock 绑到 QFutureWatcher::finished（postEvent），但
+// a.exec() 返回后不再转事件循环——退出期正在飞的那次 protect() 永不收到
+// finished，busyMutex 永久占用，commitNow() 里所有 secret 都 writesToDisk=false，
+// 磁盘停留在旧密码。修法有两条：
+//   1. 锁的释放与 QFuture 本身绑定：worker lambda 末尾用 RAII 守卫 unlock，
+//      不依赖任何事件循环投递；超时只让等待方拿到失败，锁仍随任务存活。
+//   2. 退出阶段由 waitForPending() 同步 drain 在途任务，保证 commitNow() 前
+//      没有残留 worker 持有锁（DPAPI 是同步后端，实际不启用 offload）。
+
+QMutex &secretBusyMutex()
+{
+    static QMutex mutex;
+    return mutex;
+}
+
+// 在途任务计数：退出前 waitForPending() 据此同步等待。
+std::atomic<int> &inFlightCount()
+{
+    static std::atomic<int> count{0};
+    return count;
+}
+
+// worker 结束时的 RAII 守卫：无论正常完成还是异常路径，析构即 unlock + 递减
+// 在途计数。都是在 worker 线程同步执行，不经事件循环。
+class TaskGuard
+{
+public:
+    TaskGuard() { inFlightCount().fetch_add(1, std::memory_order_acq_rel); }
+    ~TaskGuard()
+    {
+        secretBusyMutex().unlock();
+        inFlightCount().fetch_sub(1, std::memory_order_acq_rel);
+    }
+};
+
 core::SecretCodec::Result runSecretTask(const std::function<core::SecretCodec::Result()> &task,
                                         bool offloadFromGuiThread,
                                         const QString &operation)
@@ -58,24 +95,20 @@ core::SecretCodec::Result runSecretTask(const std::function<core::SecretCodec::R
         return task();
     }
 
-    static QMutex busyMutex;
-    if (!busyMutex.tryLock()) {
+    if (!secretBusyMutex().tryLock()) {
         return failure(QStringLiteral("凭据服务正忙，请稍后重试（%1）").arg(operation));
     }
 
-    QFuture<core::SecretCodec::Result> future = QtConcurrent::run(task);
-
-    // 守卫的释放者：worker 真正结束时才 unlock，然后自毁。堆分配是因为超时
-    // 等待结束后本函数就返回了，而 worker 可能还要跑很久才 finished。
-    auto *guardWatcher = new QFutureWatcher<core::SecretCodec::Result>();
-    QObject::connect(guardWatcher, &QFutureWatcherBase::finished, guardWatcher, [guardWatcher]() {
-        busyMutex.unlock();
-        guardWatcher->deleteLater();
-    });
-    guardWatcher->setFuture(future);
+    // 守卫随 future 一起交给 worker：RAII 在 worker 线程末尾 unlock，超时不会
+    // 提前放开互斥，a.exec() 退出也不会让锁悬挂。
+    QFuture<core::SecretCodec::Result> future =
+        QtConcurrent::run([task]() -> core::SecretCodec::Result {
+            TaskGuard guard;
+            return task();
+        });
 
     // GUI 线程只做有界的等待：正常完成或超时后退出局部事件循环。超时返回
-    // 失败，但上面的 guardWatcher 仍持有着守卫，直到 worker 自己结束。
+    // 失败，但 worker 仍持有 TaskGuard，直到它自己结束。
     QFutureWatcher<core::SecretCodec::Result> waitWatcher;
     QEventLoop loop;
     QObject::connect(&waitWatcher, &QFutureWatcherBase::finished, &loop, &QEventLoop::quit);
@@ -93,6 +126,15 @@ core::SecretCodec::Result runSecretTask(const std::function<core::SecretCodec::R
 }
 
 } // namespace
+
+void SecretStore::waitForPending()
+{
+    // 退出阶段调用：自旋等待在途 worker 结束（它们不依赖 GUI 事件循环即可
+    // 释放锁），最多等到后端自身的超时上限。DPAPI 后端同步执行，计数恒为 0。
+    while (inFlightCount().load(std::memory_order_acquire) > 0) {
+        QThread::msleep(2);
+    }
+}
 
 core::SecretCodec::Result SecretStore::protect(const QString &key, const QString &plain)
 {

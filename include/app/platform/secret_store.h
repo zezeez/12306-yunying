@@ -49,6 +49,11 @@ public:
     // 当前用于写入的平台后端名（"dpapi" / "keychain" / "libsecret"）；
     // 没有可用后端时返回空串。
     static QString backendName();
+
+    // 退出阶段在 commitNow() 之前调用：同步等待在途凭据任务结束，保证
+    // busyMutex 已释放、最终整份提交里的 secret 全部 writesToDisk=true。
+    // 不经事件循环——a.exec() 返回后仍可靠。
+    static void waitForPending();
 };
 
 } // namespace app
