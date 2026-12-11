@@ -72,6 +72,12 @@ LoginClient::LoginClient(HttpTransport &http, NetMetrics &metrics, core::LogBus 
 
 void LoginClient::reportSessionLost()
 {
+    // E3：这是 ILoginService 上的公开虚入口，调用方可能来自网络线程的任何
+    // 失效回包；它同样会清会话、发事实并排状态机动作，必须与其他命令入口
+    // 共用线程守卫，不能靠"当前只有谁会调"的口头契约。
+    if (!requireNetworkThread("reportSessionLost")) {
+        return;
+    }
     // 登录态失效意味着接下来会重新登录并换发 JSESSIONID，旧快照作废。
     // 下一轮 initLoginCookie/登录入口会重新捕获匿名会话。
     http().clearAnonymousSession();

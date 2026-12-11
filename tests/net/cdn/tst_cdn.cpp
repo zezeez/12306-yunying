@@ -71,6 +71,8 @@ private slots:
 
     // 评审 13：最严重的几处风险此前只靠门禁，没有运行时用例。
     void destroyWithInFlightSocketIsSafe();
+    // A3：连续 20 次「发起探测后立即销毁」无 UAF/无迟到回调。
+    void destroyImmediatelyAfterStartStress();
     void controllerFailedToStartIsReported();
     void fakeProcessNeverSignalsStartedTimesOut();
     void lateFinishedFromOldGenerationIsIgnored();
@@ -288,6 +290,30 @@ void CdnTest::destroyWithInFlightSocketIsSafe()
     // socket 以 Prober 为父且经 deleteLater 回收（若 deleteLater 尚未处理也不悬空）。
     if (socket) {
         QVERIFY(socket->state() == QAbstractSocket::UnconnectedState);
+    }
+}
+
+void CdnTest::destroyImmediatelyAfterStartStress()
+{
+    // A3：网络线程 done 可能在 GUI 侧控制器销毁后才到达。用注入 probe 保存
+    // done，重复 20 次「start → 立即析构 → 触发迟到 done」，QPointer 双重判空
+    // 必须每次都拒绝派发（否则 UAF/重复 finish）。
+    for (int i = 0; i < 20; ++i) {
+        QList<std::function<void(bool)>> pending;
+        net::cdn::Prober::Probe probe = [&](const QString &, int,
+                                            const std::function<void(bool)> &done) {
+            pending.append(done);
+        };
+        int deliveries = 0;
+        {
+            net::cdn::Prober prober(nullptr, probe, 50);
+            prober.start({QStringLiteral("1.1.1.1")},
+                         [&](const QStringList &) { ++deliveries; });
+        }
+        for (auto &done : pending) {
+            done(true);
+        }
+        QCOMPARE(deliveries, 0);
     }
 }
 

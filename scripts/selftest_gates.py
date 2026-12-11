@@ -167,7 +167,11 @@ def fx_net_thread_guard() -> None:
     files = [
         "include/core/config/appconfig.h",
         "include/net/common/protocolclient.h",
+        "include/net/contracts/iloginservice.h",
         "include/net/contracts/iorderflowservice.h",
+        "include/net/contracts/ipayservice.h",
+        "include/net/contracts/iqueryservice.h",
+        "include/net/contracts/isupportservice.h",
         "include/net/orderflow/orderflowimpl.h",
         "include/net/query/midstation.h",
         "include/net/transport/networkexecutor.h",
@@ -196,6 +200,57 @@ def fx_net_thread_guard() -> None:
         else:
             record("net_thread_guard", "删除 submitFromQuery 守卫必红", False,
                    "夹具锚点缺失，无法定位守卫块")
+
+    # E3：名单来自接口而不是硬编码。删除 reportSessionLost 守卫必须红；
+    # 接口新增 virtual void 命令却没实现也必须红，证明新入口会自动纳入扫描。
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _copy_files(root, files)
+        login = root / "src/net/login/loginclient.cpp"
+        text = login.read_text(encoding="utf-8")
+        guard_block = '    if (!requireNetworkThread("reportSessionLost")) {\n        return;\n    }\n'
+        if guard_block not in text:
+            record("net_thread_guard", "删除 reportSessionLost 守卫必红", False,
+                   "夹具锚点缺失，无法定位守卫块")
+        else:
+            login.write_text(text.replace(guard_block, "", 1), encoding="utf-8")
+            record("net_thread_guard", "删除 reportSessionLost 守卫必红",
+                   _gate_exit("check_net_thread_guard", root) != 0)
+
+    for rel, guard in (
+        ("src/net/pay/payclient.cpp",
+         '    if (!requireNetworkThread("queryNoCompleteOrder")) {\n        return;\n    }\n'),
+        ("src/net/query/queryticket.cpp",
+         '    if (!requireNetworkThread("leftTicketInit")) {\n        return;\n    }\n'),
+    ):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _copy_files(root, files)
+            target = root / rel
+            text = target.read_text(encoding="utf-8")
+            if guard not in text:
+                record("net_thread_guard", f"删除 {Path(rel).name} 入口守卫必红", False,
+                       "夹具锚点缺失，无法定位守卫块")
+            else:
+                target.write_text(text.replace(guard, "", 1), encoding="utf-8")
+                record("net_thread_guard", f"删除 {Path(rel).name} 入口守卫必红",
+                       _gate_exit("check_net_thread_guard", root) != 0)
+
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _copy_files(root, files)
+        iface = root / "include/net/contracts/iloginservice.h"
+        text = iface.read_text(encoding="utf-8")
+        anchor = "    virtual void reportSessionLost() = 0;\n"
+        if anchor not in text:
+            record("net_thread_guard", "接口新增命令无实现必红", False,
+                   "夹具锚点缺失，无法定位接口入口")
+        else:
+            iface.write_text(text.replace(
+                anchor, anchor + "    virtual void e3NewCommand() = 0;\n", 1),
+                encoding="utf-8")
+            record("net_thread_guard", "接口新增命令无实现必红",
+                   _gate_exit("check_net_thread_guard", root) != 0)
 
 
 def fx_layers() -> None:

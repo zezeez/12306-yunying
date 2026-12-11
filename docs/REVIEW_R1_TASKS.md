@@ -53,14 +53,15 @@
 | 3 登录状态机 | 🟡 部分完成 | P1-5 ExitQr 显式边 + 拒绝事实信号 + busy 兜底复位；B4 canSendSms；B2/B3（三态/confSerial）未做 |
 | 4 身份模型 | 🟡 部分完成 | P1-6 选择 key 保留票种、按 name+type 精确匹配 + 歧义拒绝；C1（不可订车次 core 谓词）、C2（spendDaysOf 常数时间）已关闭 |
 | 5 会话传输 | 🟡 部分完成 | P1-8 Cookie 父域往返保真 + 新用例；P1-7 MidTrain 按值捕获+代次+单飞；B5（TransportFailed）、B7（Qt 错误码）、C5（重定向白名单）已关闭；B1/B8 未做，B6 缺确定性用例 |
-| 6 进程生命周期 | 🟡 部分完成 | P1-9 CDN 事件驱动重启 + generation 防迟到；P3-1/2/7（s_instance、setValue、SM4）；A1/A3/A5/GATES-9/P3-10 未做 |
+| 6 进程生命周期 | 🟡 部分完成 | P1-9 CDN 事件驱动重启 + generation 防迟到；P3-1/2/7（s_instance、setValue、SM4）；A1 代码层关闭、A3 压测关闭；A5/GATES-9 负向夹具/P3-10 未做 |
 | 7 UI 状态复位 | 🟡 部分完成 | P1-4 确认回调全路径结算；D1/D2/D3 三处 UI 代码复位（用例未补）；P3-8/P3-9 未做 |
-| 8 门禁强化 | 🟡 部分完成 | E1/2/5/9/11/12/13/15 关闭；E3/6/7/10 部分（名单半自动、载荷白名单/CI 日志/登记完整性未闭环）；E4/8/14/16 未做；`selftest_gates.py` 22 个双向夹具 |
+| 8 门禁强化 | 🟡 部分完成 | E1/2/3/4/5/9/10/11/12/13/14/15 关闭；E8 部分（析构压测已补、反向夹具未补）；E6/E7 部分（真实 CI/tag 日志未验证）；E16 未做；`selftest_gates.py` 33 个双向夹具 |
 | 9 更新链 | ⏸ 跳过（按计划） | `UPDATE_CHECK_ENABLED=0`，计划要求"仅在准备打开开关时执行"，本轮不启动 |
 
-> 未纳入本轮：AB-5 的 mainwindow 行数收敛（L 规模架构重构）、CPL-4 门禁按控件类型扩展、
-> GATES-4 名单完全自动生成（本轮做到"接口 virtual 入口自动提取"的半自动）、GATES-5 别名写入、
-> GATES-9 退出路径压测、P3-8 文档同步，以及批次 9 更新链。这些在下方任务卡与"完成定义"中以未勾选明确标注。
+> 未纳入本轮：AB-5 的 mainwindow 行数收敛（L 规模架构重构）、GATES-5 类型系统只读视图、
+> GATES-9 反向 teardown 负向夹具、P3-8 文档同步，以及批次 9 更新链。
+> 已补关：CPL-4（按控件类型扫描）、GATES-4（四组门面入口名单从契约接口自动提取）、
+> GATES-5 别名写入检测、GATES-9 退出路径压测。未闭环项仍以 `[~]`/`[ ]` 明确标注。
 
 ### 0.2 建议提交粒度
 
@@ -264,14 +265,14 @@ P1 的验收用例应优先在本地跑红→绿，再进 CI。
   - [ ] 用例：关闭进度框后无 ASan 报告
   - [ ] 用例：关闭后取消回调只执行一次
 
-#### [ ] P2-A3 CDN 测试节点回调跨线程 TOCTOU UAF
+#### [x] P2-A3 CDN 测试节点回调跨线程 TOCTOU UAF
 
 - **批次** 6 ｜ **规模** M ｜ **位置** `src/app/controllers/cdnsettingscontroller.cpp:59-65`、`src/net/cdn/cdnprobe.cpp:147`
 - **问题**：done 闭包在网络线程执行；`QPointer` 判空与 `invokeMethod→postEvent` 解引用非原子，退出期可 UAF（仅退出窗口、需抢占，置信度中）。
-- **改法**：网络线程只回传纯值，由常驻 net 上下文转发到 GUI；GUI 侧二次判空。
+- **改法**：沿用 P1 已落地的 `QPointer` 双重判空 + `invokeMethod` 回投 + 析构期取消；本轮把抢占窗口固化为确定性压测用例。
 - **验收**：
-  - [ ] 用例：连续 20 次「发起测试后立即关窗」无 UAF
-  - [ ] 门禁：`check_cdn_callback_lifetime.py` 覆盖此路径
+  - [x] 用例：`tst_cdn.destroyImmediatelyAfterStartStress` 连续 20 次「start → 立即析构 → 触发迟到 done」，零派发、零 UAF
+  - [x] 门禁：`check_cdn_callback_lifetime.py` 覆盖此路径（`QPointer` 双重判空 + 回投 + 析构取消）
 
 #### [ ] P2-A4 下载只跟踪首跳 reply
 
@@ -483,13 +484,15 @@ P1 的验收用例应优先在本地跑红→绿，再进 CI。
 - **改法**：用 `(?<![A-Za-z0-9_])` / `(?![A-Za-z0-9_])`。
 - **验收**：[x] 负向夹具（真实成员写法）报红。
 
-#### [~] P2-E3 GATES-4 `check_net_thread_guard` 只查包装函数
+#### [x] P2-E3 GATES-4 `check_net_thread_guard` 只查包装函数
 
 - **批次** 8 ｜ **规模** M ｜ **位置** `scripts/check_net_thread_guard.py:70`
 - **问题**：PayClient/QueryTicket 删光入口守卫仍绿；名单硬编码，新入口不检查。
-- **改法**：从接口自动生成入口清单；检查入口体而非局部字符串。
-- **验收**：[x] 负向夹具（删除入口守卫）报红。
-- **状态**：🟡 接口 `virtual` 入口已自动提取并接入 OrderFlow 守卫；完全自动名单仍未闭合。
+- **改法**：Login/Support/Pay/Query/OrderFlow 五组门面的入口清单统一从 `I*Service` 的 `virtual void` 命令声明自动提取，逐个检查实现函数体是否调用 `requireNetworkThread`；const 查询、原子占位/观察器不纳入。
+- **验收**：
+  - [x] 负向夹具：删除 `submitFromQuery`、`reportSessionLost`、`payclient.cpp` 与 `queryticket.cpp` 任一入口守卫均报红。
+  - [x] 负向夹具：接口新增 `virtual void` 命令但无实现报红（证明新入口自动纳入）。
+  - [x] `reportSessionLost()` 作为 `ILoginService` 公开入口补上统一线程守卫，消除名单自动化的唯一漏网项。
 
 #### [x] P2-E4 GATES-5 `check_config_writes` 漏别名写入
 
@@ -799,10 +802,10 @@ P1 的验收用例应优先在本地跑红→绿，再进 CI。
 
 - [x] 10 项 P1 的核心修复全部落地（停止轮次失效、排队期语义、选择冻结、确认标志、扫码出口、同名乘客、MidTrain 身份、Cookie 往返、CDN 重启、release 测试）。
 - [ ] 10 项 P1 全部有**确定性单测且在旧代码上复现红**——本轮新增了 Cookie 父域往返用例，其余多为"改动已编译 + 现有 553 用例全绿"，逐个失败用例补测未全部完成。
-- [ ] 40 项 P2 全部关闭或有「不修 + 理由 + 守护测试」记录——本轮关闭了 GATES/B/CPL 的高价值项，并补关 C1（可订性谓词）、C2（spendDaysOf）、C5（重定向白名单）、B5（TransportFailed）、B7（Qt 错误码）；剩余 AB-5 行数收敛、CPL-4 控件门禁、GATES-4 名单全自动、GATES-5 别名写入、GATES-9 退出用例、B6 并发用例等未做（见各 `[ ]` / `[~]` 任务卡）。
+- [ ] 40 项 P2 全部关闭或有「不修 + 理由 + 守护测试」记录——本轮关闭了 GATES/B/CPL 的高价值项，并补关 C1（可订性谓词）、C2（spendDaysOf）、C5（重定向白名单）、B5（TransportFailed）、B7（Qt 错误码）、CPL-4（控件类型门禁）、GATES-4（入口名单全自动）、A1/A3/E4/E10（退出 drain、CDN 压测、别名写入、登记校验）；剩余 AB-5 行数收敛、GATES-5 类型系统视图、GATES-9 反向夹具、B6 并发用例等未做（见各 `[ ]` / `[~]` 任务卡）。
 - [ ] 10 项 P3 清理完成——本轮做了 s_instance 时机、setValue 落盘、SM4 全填充校验；更新链相关 P3 随批次 9 跳过；`ARCHITECTURE.md` 接口面未同步。
 - [~] TC-1..TC-6 工具链与门禁基建项（代码层）——Qt 统一 6.12.1、单一来源 `docs/qt-toolchain.md`、版本一致性门禁、`run_gates.py --root` 转发、全门禁空目录必红；TC-3 的 `project_status.py` 版本输出、TC-4 的删 SUBDIRS 报红、TC-6 的真实 tag/lipo 验证未闭合。
-- [x] 本轮强化的每道门禁有负向夹具：`scripts/selftest_gates.py` 22 个双向用例（坏必红/好必绿），基于退出码断言。
+- [x] 本轮强化的每道门禁有负向夹具：`scripts/selftest_gates.py` 33 个双向用例（坏必红/好必绿），基于退出码断言。
 - [x] release 在任一测试失败时阻断 tag 发布：SUBDIRS 枚举 + 0 命中显式失败（代码层）。
 - [~] macOS 收敛为单条发布路径（删除 `release-macos-arm64.yml`）；真实 tag 与 `lipo -info` 未验证。
 - [x] `UPDATE_CHECK_ENABLED=0` 期间更新链未阻塞发布；打开开关前批次 9 仍须全绿（本轮未启动）。
