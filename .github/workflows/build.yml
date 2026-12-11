@@ -26,6 +26,16 @@ jobs:
         target: 'desktop'
         modules: 'qtcharts qtmultimedia'
 
+    # Qt6Multimedia 链接依赖 VA-API（libva）与 X11/GL，ubuntu runner 默认不全，
+    # 缺 libva 时表现为 vaErrorStr 未定义引用。
+    - name: Install Linux build dependencies
+      if: runner.os == 'Linux'
+      run: |
+        sudo apt-get update
+        sudo apt install -y libgl1-mesa-dev libxkbcommon-x11-0 libxcb-icccm4 \
+          libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-xinerama0 \
+          libzstd-dev libva2 libva-drm2
+
     - name: Print event
       run: |
         echo 'github.event: ${{ toJSON(github.event) }}'
