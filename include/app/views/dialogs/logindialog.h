@@ -34,6 +34,8 @@ public:
     void showQrCodeTab();
     void selectPasswordTab();
     void smsRefreshLimit();
+    // B4：只有收到 ILoginService::smsRequestAccepted() 后才启动倒计时。
+    void startSmsCountdown();
     void showSmsVerification();
     void hideSmsVerification();
     void hideUserNamePasswd();

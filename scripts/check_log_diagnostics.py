@@ -136,7 +136,7 @@ def check_texts(texts: dict[str, str]) -> list[str]:
             problems.append("leftTicketInitReply(): 版本号提取逻辑丢失")
 
     client = texts.get("client", "")
-    advance = body_of(client, r"void LoginClient::advance\s*\([^)]*\)\s*\{")
+    advance = body_of(client, r"(?:void|bool)\s+LoginClient::advance\s*\([^)]*\)\s*\{")
     if advance is None:
         problems.append("loginclient.cpp: 缺少 advance()")
     else:

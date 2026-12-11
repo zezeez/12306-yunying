@@ -70,6 +70,9 @@ signals:
     // P1-5：入口事件被状态机拒绝时发布事实（event 是被拒事件名）。
     // 以前只写 LogBus、不发信号，界面按钮会永久停在"登录中…"。
     void loginFlowRejected(const QString &event);
+    // B4：短信请求被状态机接受后才发这条事实；界面收到它才启动 60s 倒计时，
+    // 非法状态点击不会"看起来已发送"却永远收不到短信。
+    void smsRequestAccepted();
     void loginReminderChanged(const QString &message);
     // 登录态失效（initMy12306Api 返回 /otn/login/init）：只是事实，要不要中止
     // 正在跑的订单流、要不要停抓票，由 app 层统一决定。

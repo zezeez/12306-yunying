@@ -60,7 +60,8 @@ private:
     // 轮询节奏归状态机：这两个动作只在扫码态的动作里调用。
     void scheduleQrPoll(LoginContext &context);
     void cancelQrPoll(LoginContext &context);
-    void advance(LoginFlowEvent event);
+    // 返回本次事件是否被状态机接受；调用方用它发布"命令已被接受"的事实。
+    bool advance(LoginFlowEvent event);
     void fail(core::FailureCategory category, const QString &detail);
     void beginRound(LoginContext &context);
     QPair<QString, QString> credentials() const;

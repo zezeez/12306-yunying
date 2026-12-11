@@ -285,7 +285,7 @@ void LoginClient::attach(LoginFlowState from, LoginFlowEvent event, LoginFlowSta
     }
 }
 
-void LoginClient::advance(LoginFlowEvent event)
+bool LoginClient::advance(LoginFlowEvent event)
 {
     const DispatchResult result = m_flow.dispatch(event, m_context);
     if (result == DispatchResult::ActionFailedTerminated ||
@@ -306,6 +306,7 @@ void LoginClient::advance(LoginFlowEvent event)
     if (result != DispatchResult::Rejected) {
         emit loginFlowStateChanged(m_flow.state());
     }
+    return result != DispatchResult::Rejected;
 }
 
 void LoginClient::fail(core::FailureCategory category, const QString &detail)
@@ -470,7 +471,11 @@ void LoginClient::sendSmsRequest(const QString &idCardNumTail)
         return;
     }
     m_context.smsIdCardTail = idCardNumTail;
-    advance(LoginFlowEvent::SmsRequested);
+    // B4：只有状态机接了 SmsRequested（当前态确有出边，请求已发）才发布
+    // 接受事实；非法状态由 advance() 发 loginFlowRejected，界面不启动倒计时。
+    if (advance(LoginFlowEvent::SmsRequested)) {
+        emit smsRequestAccepted();
+    }
 }
 
 void LoginClient::logout()

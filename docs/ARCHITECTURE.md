@@ -311,7 +311,8 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   `new Xxx(this)`，信号槽 receiver 也是对象本身。这样所有者析构后回调自动断开、
   子对象由 QObject 父树兜底回收，不必依赖"回调里清理"这条唯一路径（回调一旦断开，
   无父对象就会连同还在跑的定时器一起泄漏）。倒计时状态用成员而非函数内 `static`，
-  否则所有对话框实例共享同一计数。
+  否则所有对话框实例共享同一计数。短信倒计时还必须等 `smsRequestAccepted()` 事实回来后才启动：
+  点击时只禁用按钮并投递命令，非法状态收到的 `loginFlowRejected(SmsRequested)` 会恢复按钮而不误导用户。
 - **状态查询只读原子量**：`isActive()`/`state()` 允许任意线程调用，但实现必须是单次
   `load()` 后比较（多次 `load()` 之间状态可能迁移），且只读 `std::atomic` 成员。
   给这些函数加字段前先想清楚：UI 线程会并发调用它们。

@@ -289,16 +289,23 @@ void LoginDialog::selectPasswordTab()
 
 void LoginDialog::smsRefreshLimit()
 {
+    // B4：点击只投递命令并暂时禁用按钮；倒计时必须等状态机接受的事实回来
+    // 再启动，避免"显示已发送 60s、实际请求被静默拒绝"。
     smsPb->setDisabled(true);
-    // 每次点击重建一份倒计时：先回收上一轮，避免多个 timer 并发改写按钮文案；
-    // 计数改为成员，彻底去掉函数内 static（那会让所有对话框实例共享同一倒计时）。
+    smsLe->setFocus();
+    const QString smsIdCard = idCardNumLe->text().trimmed();
+    m_executor->post([login = m_login, smsIdCard]() { login->sendSmsRequest(smsIdCard); });
+}
+
+void LoginDialog::startSmsCountdown()
+{
+    // 每次接受重建一份倒计时：先回收上一轮，避免多个 timer 并发改写按钮文案。
     if (smsCountdownTimer) {
         smsCountdownTimer->stop();
         smsCountdownTimer->deleteLater();
         smsCountdownTimer = nullptr;
     }
     smsCountdown = 60;
-    // 挂到对话框父树：销毁时自动回收，不再只靠"倒计时走完"这一条路径释放。
     smsCountdownTimer = new QTimer(this);
     smsCountdownTimer->setInterval(1000);
     connect(smsCountdownTimer, &QTimer::timeout, this, [this]() {
@@ -315,10 +322,8 @@ void LoginDialog::smsRefreshLimit()
         }
     });
     smsPb->setText(QStringLiteral("60"));
+    smsPb->setDisabled(true);
     smsCountdownTimer->start();
-    smsLe->setFocus();
-    const QString smsIdCard = idCardNumLe->text().trimmed();
-    m_executor->post([login = m_login, smsIdCard]() { login->sendSmsRequest(smsIdCard); });
 }
 
 void LoginDialog::idCardNumLeTextChanged(const QString &text)
@@ -640,8 +645,15 @@ void LoginDialog::wireServiceEvents()
     }, Qt::QueuedConnection);
     // P1-5：入口被状态机拒绝时必须有回执——复位 busy 并提示，
     // 否则按钮永久停在"登录中…"，用户无从知道这次登录根本没发出去。
+    connect(client, &ILoginService::smsRequestAccepted, this, &LoginDialog::startSmsCountdown,
+            Qt::QueuedConnection);
     connect(client, &ILoginService::loginFlowRejected, this, [this](const QString &event) {
         setLoginBusy(false);
+        // 短信请求被拒时按钮还在等待接受事实，必须显式放开；倒计时不启动。
+        if (event == QStringLiteral("SmsRequested")) {
+            smsPb->setText(tr("获取验证码"));
+            smsPb->setEnabled(idCardNumLe->text().trimmed().length() == 4);
+        }
         remindLabel2->setText(tr("当前登录状态不接受该操作（%1），请重试").arg(event));
     }, Qt::QueuedConnection);
 }

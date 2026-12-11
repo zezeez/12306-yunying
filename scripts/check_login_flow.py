@@ -98,7 +98,7 @@ PREEMPTION = {
 }
 
 REPLY_RE = re.compile(r"void\s+LoginClient::(\w+Reply)\s*\(QNetworkReply\s*\*reply\)\s*\{")
-ADVANCE_RE = re.compile(r"void\s+LoginClient::advance\s*\(LoginFlowEvent\s+event\)\s*\{")
+ADVANCE_RE = re.compile(r"(?:void|bool)\s+LoginClient::advance\s*\(LoginFlowEvent\s+event\)\s*\{")
 PUBLISH_RE = re.compile(r"void\s+LoginClient::reportSessionLost\s*\(\s*\)\s*\{")
 FINISH_RE = re.compile(r"void\s+LoginClient::finishLogin\s*\([^)]*\)\s*\{")
 SESSION_LOST_EDGE_RE = re.compile(
@@ -236,6 +236,39 @@ def shape_findings(text: str) -> list[str]:
     return findings
 
 
+def sms_timing_findings(texts: dict[str, str]) -> list[str]:
+    """B4：短信倒计时只能由"命令已被状态机接受"的事实启动。"""
+    findings: list[str] = []
+    contract = texts.get("contract", "")
+    if "void smsRequestAccepted()" not in contract:
+        findings.append("iloginservice.h: missing smsRequestAccepted() fact")
+
+    client = texts.get("client", "")
+    send = re.search(r"void\s+LoginClient::sendSmsRequest\s*\([^)]*\)\s*\{", client)
+    if send is None:
+        findings.append("LoginClient::sendSmsRequest() is missing")
+    else:
+        body = function_body(client, send.end() - 1)
+        if "SmsRequested" not in body:
+            findings.append("sendSmsRequest() must dispatch SmsRequested")
+        if "emit smsRequestAccepted()" not in body:
+            findings.append("sendSmsRequest() must publish accepted fact")
+
+    dialog = texts.get("dialog", "")
+    refresh = re.search(r"void\s+LoginDialog::smsRefreshLimit\s*\(\s*\)\s*\{", dialog)
+    if refresh is None:
+        findings.append("LoginDialog::smsRefreshLimit() is missing")
+    elif "smsCountdownTimer->start()" in function_body(dialog, refresh.end() - 1):
+        findings.append("smsRefreshLimit() must NOT start countdown before acceptance")
+
+    start = re.search(r"void\s+LoginDialog::startSmsCountdown\s*\(\s*\)\s*\{", dialog)
+    if start is None or "smsCountdownTimer->start()" not in function_body(dialog, start.end() - 1):
+        findings.append("LoginDialog::startSmsCountdown() must own the countdown start")
+    if "&ILoginService::smsRequestAccepted" not in dialog:
+        findings.append("LoginDialog must wire smsRequestAccepted to startSmsCountdown()")
+    return findings
+
+
 def check_texts(texts: dict[str, str]) -> list[str]:
     findings: list[str] = []
     for key, patterns in MUST_HAVE.items():
@@ -256,6 +289,7 @@ def check_texts(texts: dict[str, str]) -> list[str]:
     findings.extend(f"src/net/login/loginclient.cpp: {reason}"
                     for reason in shape_findings(texts.get("client", "")))
     findings.extend(reprobe_findings(texts))
+    findings.extend(sms_timing_findings(texts))
     return findings
 
 
@@ -306,6 +340,10 @@ def selftest() -> bool:
                 emit loginSucceeded();
                 if (!m_keepLoginTimer.isActive()) { m_keepLoginTimer.start(); }
             }
+            void LoginClient::sendSmsRequest(const QString &tail) {
+                m_context.smsIdCardTail = tail;
+                if (advance(LoginFlowEvent::SmsRequested)) emit smsRequestAccepted();
+            }
         """,
         "client_h": "void reportSessionLost() override;",
         "order_replies": "m_login.reportSessionLost();",
@@ -317,8 +355,16 @@ def selftest() -> bool:
         "test": "void LoginFlowTest::beginQrPreemptsBackgroundChecks() {}",
         "contract": ("virtual core::loginflow::LoginFlowState loginFlowState() const = 0; "
                      "void loginFlowStateChanged(core::loginflow::LoginFlowState state); "
-                     "virtual void reportSessionLost() = 0;"),
-        "dialog": "qrCodeRefreshTimer->stop();",
+                     "virtual void reportSessionLost() = 0; "
+                     "void smsRequestAccepted();"),
+        "dialog": ("qrCodeRefreshTimer->stop(); "
+                   "connect(client, &ILoginService::smsRequestAccepted, this, "
+                   "&LoginDialog::startSmsCountdown, Qt::QueuedConnection); "
+                   "void LoginDialog::smsRefreshLimit() { "
+                   "m_executor->post([login = m_login, smsIdCard]() { "
+                   "login->sendSmsRequest(smsIdCard); }); } "
+                   "void LoginDialog::startSmsCountdown() { "
+                   "smsCountdownTimer->start(); }"),
         "fake": "core::loginflow::LoginFlowState loginFlowState() const override { return LoginIdle; }",
         "flow": "void fillUamLoginParams(...); LocalLoginReply parseLocalLoginReply(...);",
         "fsm": ("class LoginFlow : public FlowMachine {...}; enum LoginFlowState {...}; "
@@ -402,6 +448,16 @@ def selftest() -> bool:
     bad["client"] = good["client"].replace("m_keepLoginTimer.start();", "")
     if not check_texts(bad):
         print("SELFTEST: missed finishLogin not starting keep-alive timer")
+        return False
+
+    bad = dict(good)
+    bad["dialog"] = good["dialog"].replace(
+        "void LoginDialog::smsRefreshLimit() { "
+        "m_executor->post([login = m_login, smsIdCard]() { "
+        "login->sendSmsRequest(smsIdCard); }); } ",
+        "void LoginDialog::smsRefreshLimit() { smsCountdownTimer->start(); } ")
+    if not check_texts(bad):
+        print("SELFTEST: missed countdown started before SMS acceptance")
         return False
     return True
 

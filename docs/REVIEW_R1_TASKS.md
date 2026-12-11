@@ -50,7 +50,7 @@
 | 0.5 工具链与门禁基建 | 🟡 部分完成（代码层主体完成；TC-3/TC-6 验收未闭合） | TC-1/2/5 关闭；`build.sh` 路径探测+POSIX 归一化；`run_gates.py --root` 转发；4 门禁支持 root；全门禁空目录必红；Qt 版本单一来源；macOS 发布路径收敛 |
 | 1 发布门禁 | 🟡 部分完成（代码层完成，CI 红绿未验证） | P1-10：release.yml 改用 SUBDIRS 枚举无后缀测试、0 命中显式失败 |
 | 2 轮次收口 | 🟡 部分完成（核心） | P1-1 roundStopper 接线 + 代次过滤闭合（epoch 指令校验/确定性用例未做）；P1-2 `isGrabbing()`；P1-3 选择入口冻结；确认标志收敛为 ConfirmationState；AB-5 未收敛 |
-| 3 登录状态机 | 🟡 部分完成 | P1-5 ExitQr 显式边 + 拒绝事实信号 + busy 兜底复位；B4 canSendSms；B2/B3（三态/confSerial）未做 |
+| 3 登录状态机 | 🟡 部分完成 | P1-5 ExitQr 显式边 + 拒绝事实信号 + busy 兜底复位；B4 关闭（状态机守卫 + 接受后才倒计时）；B2/B3（三态/confSerial）未做 |
 | 4 身份模型 | 🟡 部分完成 | P1-6 选择 key 保留票种、按 name+type 精确匹配 + 歧义拒绝；C1（不可订车次 core 谓词）、C2（spendDaysOf 常数时间）已关闭 |
 | 5 会话传输 | 🟡 部分完成 | P1-8 Cookie 父域往返保真 + 新用例；P1-7 MidTrain 按值捕获+代次+单飞；B5（TransportFailed）、B6（单在途计时器）、B7（Qt 错误码）、C5（重定向白名单）已关闭；B1/B8 未做 |
 | 6 进程生命周期 | 🟡 部分完成 | P1-9 CDN 事件驱动重启 + generation 防迟到；P3-1/2/7（s_instance、setValue、SM4）；A1 代码层关闭、A3 压测关闭；A5/GATES-9 负向夹具/P3-10 未做 |
@@ -329,14 +329,14 @@ P1 的验收用例应优先在本地跑红→绿，再进 CI。
 - **验收**：
   - [ ] 用例：ProbingConf → BeginQr → 旧失败回包，扫码回合不被终结
 
-#### [~] P2-B4 `sendSmsRequest` 非 WaitingSms 静默丢弃
+#### [x] P2-B4 `sendSmsRequest` 非 WaitingSms 静默丢弃
 
-- **批次** 3 ｜ **规模** S ｜ **位置** `loginclient.cpp:451`、`logindialog.cpp:298`
+- **批次** 3 ｜ **规模** S ｜ **位置** `src/net/login/loginclient.cpp`、`src/app/views/dialogs/logindialog.cpp`
 - **问题**：界面先起 60s 倒计时再投递；失败后点「获取验证码」显示已发送但无短信、无日志、无回执。
-- **改法**：入口 `canSendSms()` 守卫 + 拒绝事实；倒计时只在被接受后启动。
+- **改法**：`LoginClient::advance()` 返回是否被接受，`sendSmsRequest()` 只在接受后发 `smsRequestAccepted()`；`LoginDialog::smsRefreshLimit()` 只投递命令并禁用按钮，收到接受事实才调用 `startSmsCountdown()`；拒绝时恢复按钮且不启动倒计时。
 - **验收**：
-  - [x] 用例：非法状态请求被拒（`tst_loginfsm.canSendSmsOnlyInWaitingSms`——`canSendSms()` 只在 WaitingSms 为真，其余态 dispatch 返回 Rejected，保证拒绝事实 `loginFlowRejected` 可发）。
-- **状态**：🟡 状态机层守卫与拒绝事实齐备；`logindialog.cpp:290` 倒计时仍在 post 前启动（任务卡要求"被接受后才启动"的 UI 时序未改），需把倒计时逻辑移到拒绝回执之后。
+  - [x] 用例：`tst_loginfsm.canSendSmsOnlyInWaitingSms`——`canSendSms()` 只在 WaitingSms 为真，其余态 dispatch 返回 Rejected，保证拒绝事实 `loginFlowRejected` 可发。
+  - [x] 门禁：`check_login_flow.py` 校验契约含 `smsRequestAccepted()`、`sendSmsRequest()` 只在该事实后发倒计时、`smsRefreshLimit()` 函数体不得出现 `smsCountdownTimer->start()`，并含"倒计时提前启动"坏样本自测。
 
 #### [x] P2-B5 收银台传输失败并入 NoPage
 
