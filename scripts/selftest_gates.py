@@ -441,6 +441,9 @@ def fx_shutdown_commit() -> None:
     bad_case("提示框无父必红",
              original.replace("QMessageBox::warning(qobject_cast<QWidget *>(parent()),",
                               "QMessageBox::warning(nullptr,"))
+    bad_case("进度框取消直连必红",
+             original.replace("&UpgradeManager::cancelUpgrade,\n                Qt::QueuedConnection);",
+                              "&UpgradeManager::cancelUpgrade);"))
     bad_case("取消不清残留必红",
              original.replace("    discardArtifacts(m_pendingPackage, m_stagingDir);\n"
                               "    m_pendingPackage.clear();\n"

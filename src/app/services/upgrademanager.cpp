@@ -165,7 +165,12 @@ void UpgradeManager::prepareUpgrade()
         QWidget *host = qobject_cast<QWidget *>(parent());
         updatePd = new QProgressDialog(tr("正在更新..."), tr("取消"), 0, 100, host);
         updatePd->setAutoClose(false);
-        connect(updatePd, &QProgressDialog::canceled, this, &UpgradeManager::cancelUpgrade);
+        // P2-A2：标题栏 X 的 closeEvent 里会同步 emit canceled；若这里直连，
+        // cancelUpgrade → upgradeFinished() 会在 closeEvent 返回前 delete 对话框，
+        // 接着 Qt 还在已释放的 this 上访问 isModal()。改排队连接，让删除发生
+        // 在事件循环的下一轮，closeEvent 已安全返回。
+        connect(updatePd, &QProgressDialog::canceled, this, &UpgradeManager::cancelUpgrade,
+                Qt::QueuedConnection);
     }
     downloadFileName = fileNameFromUrl(upgradeUrl);
     updatePd->setRange(0, 100);

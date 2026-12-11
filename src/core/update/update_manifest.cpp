@@ -5,6 +5,8 @@
 #include <QFile>
 #include <QUrl>
 
+#include <limits>
+
 namespace core::update {
 
 namespace {
@@ -94,6 +96,21 @@ int versionSegment(const QString &segment)
     return value;
 }
 
+// -rcN 的次级顺序：没有 rc 的正式版比任何 rc 都新；rc 序号越大越新。
+// 正式版取 qint64 上界，rc 用序号本身（因此严格小于正式版）。
+// 用 qint64 接住超长序号，解析失败按 0 处理——宁可判低，不把可疑版本
+// 误判成"更新"从而绕过降级保护。调用方仍应先用 isValidVersionString 校验。
+qint64 rcOrdinal(const QString &version)
+{
+    const int rcPos = version.indexOf(QLatin1String("-rc"));
+    if (rcPos < 0) {
+        return std::numeric_limits<qint64>::max();
+    }
+    bool ok = false;
+    const qint64 number = version.mid(rcPos + 3).trimmed().toLongLong(&ok);
+    return ok ? number : 0;
+}
+
 } // namespace
 
 ManifestVerdict checkUpdateManifest(const QString &downloadUrl, const QString &sha256)
@@ -166,6 +183,13 @@ int compareVersions(const QString &left, const QString &right)
         if (lv != rv) {
             return lv < rv ? -1 : 1;
         }
+    }
+    // 主版本相同才轮到 rc：旧实现在这里直接返回 0，
+    // "0.4.0-rc9" 被当成 "0.4.0"，同号 RC 清单可绕过降级保护。
+    const qint64 lrc = rcOrdinal(left);
+    const qint64 rrc = rcOrdinal(right);
+    if (lrc != rrc) {
+        return lrc < rrc ? -1 : 1;
     }
     return 0;
 }

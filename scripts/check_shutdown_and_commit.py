@@ -107,6 +107,11 @@ def main() -> int:
         problems.append("upgrademanager.cpp: QProgressDialog 必须挂到主窗宿主")
     if "QMessageBox::warning(nullptr" in upgrade:
         problems.append("upgrademanager.cpp: 提示框不得再使用无父顶层窗")
+    # P2-A2：X 按钮的 closeEvent 内同步 emit canceled；直连会在 closeEvent
+    # 还没返回时就 delete 对话框，随后 Qt 继续访问已释放对象。
+    if not re.search(r"connect\s*\(\s*updatePd\s*,\s*&QProgressDialog::canceled[^;]*QueuedConnection",
+                     upgrade, re.S):
+        problems.append("upgrademanager.cpp: 进度框取消必须 QueuedConnection，防止 closeEvent 内 UAF")
 
     # --- P3-4：取消/退出/迟到回调的临时包与暂存目录必须走统一清理口 ---
     def body_of(signature: str) -> str:

@@ -256,14 +256,14 @@ P1 的验收用例应优先在本地跑红→绿，再进 CI。
   - [x] 用例：`tst_secret.repeatedProtectNeverLeavesGuardLocked`（连续 30 次 protect 不泄漏守卫 + drain 后立即返回 + 往返一致）。
   - [ ] 用例：退出时存在在飞凭据任务（非 DPAPI 后端）磁盘写入新值 + 退出耗时 < 2s——Windows 本机 DPAPI 同步路径不触发 offload，非 Windows 阻塞后端场景无法在本机实测。
 
-#### [ ] P2-A2 更新进度框 `closeEvent` 内同步 delete（UAF）
+#### [x] P2-A2 更新进度框 `closeEvent` 内同步 delete（UAF）
 
 - **批次** 9 ｜ **规模** S ｜ **位置** `src/app/services/upgrademanager.cpp:161,663-665`
 - **问题**：标题栏 X → `modal closeEvent` → emit canceled → 直连 `cancelUpgrade` → `upgradeFinished()` → `delete updatePd`；返回后继续在已释放 `this` 上 `isModal()`。当前被 `UPDATE_CHECK_ENABLED=0` 关死，启用即 P1。
-- **改法**：`hide()+deleteLater()`，或 canceled 改 `QueuedConnection`。
+- **改法**：canceled 改 `Qt::QueuedConnection`，删除发生在事件循环下一轮，`closeEvent` 已安全返回。
 - **验收**：
-  - [ ] 用例：关闭进度框后无 ASan 报告
-  - [ ] 用例：关闭后取消回调只执行一次
+  - [x] `check_shutdown_and_commit.py` 锁定 canceled 连接必须 `QueuedConnection`；负向夹具「改回直连必红」。
+  - [ ] 真实 ASan / 关闭后回调只执行一次：本机未跑 ASan，且 `UPDATE_CHECK_ENABLED=0`，留待打开开关后的集成验证。
 
 #### [x] P2-A3 CDN 测试节点回调跨线程 TOCTOU UAF
 
@@ -410,14 +410,12 @@ P1 的验收用例应优先在本地跑红→绿，再进 CI。
   - [x] 用例：极端输入在 O(1) 内返回
   - [ ] 用例：溢出边界无 UB（UBSan）——本轮用 qint64 严格解析消除了该路径，但未跑 UBSan 验证。
 
-#### [ ] P2-C3 版本比较截断 `-rc`
+#### [x] P2-C3 版本比较截断 `-rc`
 
 - **批次** 9 ｜ **规模** S ｜ **位置** `src/core/update/update_manifest.cpp:85`
 - **问题**：`0.4.0-rc9` 与 `0.4.0` 比较相等，同号 RC 旧清单重放可绕过降级保护。
-- **改法**：保留 rc 语义；`qint64` 防溢出。
-- **验收**：
-  - [ ] 用例：`0.4.0 > 0.4.0-rc9`
-  - [ ] 用例：RC 序号正确排序
+- **改法**：主版本相同后按 rc 次级键比较——无 rc 的正式版 > 任何 rc，rc 序号按数字比较；`qint64` 解析防溢出，无法解析按 0（判低不判高）。
+- **验收**：`tst_update_manifest.versionCompareKeepsRcSemantics`——`0.4.0 > 0.4.0-rc9`、`rc10 > rc9`、同 rc 相等、超长 rc 序号不误判为更新，且 `isNewerVersion` 同步生效。
 
 #### [ ] P2-C4 更新标记写入失败只记日志
 
@@ -807,7 +805,7 @@ P1 的验收用例应优先在本地跑红→绿，再进 CI。
 - [ ] 40 项 P2 全部关闭或有「不修 + 理由 + 守护测试」记录——本轮关闭了 GATES/B/CPL 的高价值项，并补关 C1（可订性谓词）、C2（spendDaysOf）、C5（重定向白名单）、B4（短信倒计时后置）、B5（TransportFailed）、B6（单在途计时器）、B7（Qt 错误码）、B10/E6（值对象载荷 + 展示字段白名单）、CPL-4（控件类型门禁）、GATES-4（入口名单全自动）、A1/A3/E4/E10（退出 drain、CDN 压测、别名写入、登记校验）；剩余 AB-5 行数收敛、GATES-5 类型系统视图、GATES-9 反向夹具、B1/B8/B9 等未做（见各 `[ ]` / `[~]` 任务卡）。
 - [x] 10 项 P3 清理完成：P3-1/2/7/8/9/10（单例发布、setValue 落盘、SM4 全填充、接口面门禁、业务错误门禁、SecretStore 并发/drain）、P3-5/6（下载落盘先关后删、落地/回滚失败终态）、P3-3/4（进度框挂主窗、取消/退出统一清理口）；并修复中间站通知形参遮蔽回归。注：`UPDATE_CHECK_ENABLED=0` 仍保持关闭，真实自动更新未做在线验证。
 - [~] TC-1..TC-6 工具链与门禁基建项（代码层）——Qt 统一 6.12.1、单一来源 `docs/qt-toolchain.md`、版本一致性门禁、`run_gates.py --root` 转发、全门禁空目录必红；TC-3 的 `project_status.py` 版本输出、TC-4 的删 SUBDIRS 报红、TC-6 的真实 tag/lipo 验证未闭合。
-- [x] 本轮强化的每道门禁有负向夹具：`scripts/selftest_gates.py` 39 个双向用例（坏必红/好必绿），基于退出码断言；另有 `check_net_contract.py` / `check_business_error.py` 内建自测覆盖文档一致性与别名写法。
+- [x] 本轮强化的每道门禁有负向夹具：`scripts/selftest_gates.py` 40 个双向用例（坏必红/好必绿），基于退出码断言；另有 `check_net_contract.py` / `check_business_error.py` 内建自测覆盖文档一致性与别名写法。
 - [x] release 在任一测试失败时阻断 tag 发布：SUBDIRS 枚举 + 0 命中显式失败（代码层）。
 - [~] macOS 收敛为单条发布路径（删除 `release-macos-arm64.yml`）；真实 tag 与 `lipo -info` 未验证。
 - [x] `UPDATE_CHECK_ENABLED=0` 期间更新链未阻塞发布；批次 9 的代码与单测已全绿（P3-3/4/5/6），但开关仍按计划关闭，未做真实自动更新在线验证。

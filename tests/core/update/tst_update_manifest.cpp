@@ -26,6 +26,7 @@ private slots:
     void digestMatchesIgnoringCase();
     void digestRejectsWrongContent();
     void versionCompareIsNumeric();
+    void versionCompareKeepsRcSemantics();
     void newerVersionRejectsDowngrade();
     void versionStringValidation();
     void fileDigestMatchesStreamedContent();
@@ -137,6 +138,30 @@ void UpdateManifestTest::versionCompareIsNumeric()
     QVERIFY(core::update::compareVersions(QStringLiteral("0.10.0"), QStringLiteral("0.9.0")) > 0);
     QVERIFY(core::update::compareVersions(QStringLiteral("1.0"), QStringLiteral("1.0.0")) == 0);
     QVERIFY(core::update::compareVersions(QStringLiteral("0.3.9"), QStringLiteral("0.4.0")) < 0);
+}
+
+// 正式版必须大于同号 RC；RC 序号按数字比较而不是字符串（rc10 > rc9）。
+// 旧实现把 "-rcN" 当主版本段的后缀直接取数字前缀，三者全判相等。
+void UpdateManifestTest::versionCompareKeepsRcSemantics()
+{
+    QVERIFY(core::update::compareVersions(QStringLiteral("0.4.0"),
+                                          QStringLiteral("0.4.0-rc9")) > 0);
+    QVERIFY(core::update::compareVersions(QStringLiteral("0.4.0-rc9"),
+                                          QStringLiteral("0.4.0")) < 0);
+    QVERIFY(core::update::compareVersions(QStringLiteral("0.4.0-rc10"),
+                                          QStringLiteral("0.4.0-rc9")) > 0);
+    QVERIFY(core::update::compareVersions(QStringLiteral("0.4.0-rc2"),
+                                          QStringLiteral("0.4.0-rc10")) < 0);
+    QVERIFY(core::update::compareVersions(QStringLiteral("0.4.0-rc1"),
+                                          QStringLiteral("0.4.0-rc1")) == 0);
+    // 超长 rc 序号不能溢出成"更新"。
+    QVERIFY(core::update::compareVersions(
+                QStringLiteral("0.4.0-rc999999999999999999999999"),
+                QStringLiteral("0.4.0")) < 0);
+    QVERIFY(core::update::isNewerVersion(QStringLiteral("0.4.0"),
+                                         QStringLiteral("0.4.0-rc9")));
+    QVERIFY(!core::update::isNewerVersion(QStringLiteral("0.4.0-rc9"),
+                                          QStringLiteral("0.4.0")));
 }
 
 void UpdateManifestTest::newerVersionRejectsDowngrade()
