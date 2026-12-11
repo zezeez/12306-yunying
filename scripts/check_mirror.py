@@ -50,6 +50,9 @@ def main() -> int:
         print(f"MIRROR VIOLATIONS ({len(problems)}):")
         print("\n".join(problems))
         return 1
+    if checked == 0:
+        print(f"FAIL: 扫描范围为空（{root} 下无 src/*/*.cpp）")
+        return 1
     print(f"OK: {checked} 个源文件与 include/ 同名头镜像一致（{len(ALLOWED)} 个白名单）")
     return 0
 

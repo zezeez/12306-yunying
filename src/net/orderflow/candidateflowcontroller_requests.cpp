@@ -136,10 +136,24 @@ QString CandidateFlowController::generateCandidateTicketInfo()
     m_context.candidateInfo.passengers.clear();
     for (i = 0; i < selectedPassengerList.size(); i++) {
         // 票类型#姓名#证件类型#证件号#EncStr#0;
-        for (k = 0; k < sd->passengers().size(); k++) {
-            if (sd->passengers()[k].passName == selectedPassengerList[i]) {
+        // P1-6：按稳定身份匹配，选择串形如 "张三(学生)"；先精确匹配 name(typeName)，
+        // 再对纯姓名要求唯一命中，避免同名乘客错绑证件。
+        const QString &key = selectedPassengerList[i];
+        k = 0;
+        int nameHits = 0;
+        int lastNameHit = -1;
+        for (; k < sd->passengers().size(); k++) {
+            const PassengerInfo &p = sd->passengers()[k];
+            if (key == p.passName + QLatin1Char('(') + p.passTypeName + QLatin1Char(')')) {
                 break;
             }
+            if (p.passName == key) {
+                ++nameHits;
+                lastNameHit = k;
+            }
+        }
+        if (k >= sd->passengers().size() && nameHits == 1) {
+            k = lastNameHit; // 纯姓名且唯一：兼容旧格式
         }
         if (k < sd->passengers().size()) {
             passType = config()->grabSetting.isStudent

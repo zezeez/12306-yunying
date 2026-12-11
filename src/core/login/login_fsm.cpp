@@ -177,6 +177,7 @@ const char *loginFlowEventName(LoginFlowEvent event)
     case LoginFlowEvent::ScheduleQrRetry:return "ScheduleQrRetry";
     case LoginFlowEvent::ScheduleQrPoll: return "ScheduleQrPoll";
     case LoginFlowEvent::CancelQrPoll:   return "CancelQrPoll";
+    case LoginFlowEvent::ExitQr:         return "ExitQr";
     case LoginFlowEvent::PollQr:         return "PollQr";
     case LoginFlowEvent::Succeeded:      return "Succeeded";
     case LoginFlowEvent::UamPrechecked:  return "UamPrechecked";
@@ -303,6 +304,10 @@ LoginFlow::LoginFlow()
     // 离开扫码态的边（成功/失效/刷新）由 net 层动作停表并作废在途回包。
     addTransition(LoginPollingQr, LoginFlowEvent::ScheduleQrPoll, LoginPollingQr);
     addTransition(LoginPollingQr, LoginFlowEvent::CancelQrPoll, LoginPollingQr);
+    // P1-5：离开扫码页 → Idle，入口动作（BeginPassword/BeginSms）才有边可达。
+    // 与 QrExpired 同样落到 Idle，语义不同：ExitQr 是用户主动切页，不发失败提示。
+    addTransition(LoginPollingQr, LoginFlowEvent::ExitQr, LoginIdle);
+    addTransition(LoginFetchingQr, LoginFlowEvent::ExitQr, LoginIdle);
     addTransition(LoginPollingQr, LoginFlowEvent::PollQr, LoginPollingQr);
     addTransition(LoginPollingQr, LoginFlowEvent::QrConfirmed, LoginEstablishingSession);
     addTransition(LoginPollingQr, LoginFlowEvent::QrExpired, LoginIdle);

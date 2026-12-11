@@ -124,6 +124,16 @@ CORE_QT_AFFINITY_ALLOWED = frozenset({
     "src/core/config/appconfig.cpp",
 })
 QT_AFFINITY_RE = re.compile(r"\b(?:QObject|QTimer|Q_OBJECT)\b")
+# CPL-3：QThread 是 QObject 子类，私起第三个线程是"core 塞线程亲和性对象"的
+# 另一种形态。但 QThread::currentThread()/QThread::msleep() 等静态调用不涉及所有权，
+# 白名单内的 log_bus/appconfig 就有这种合法调用。故用独立正则只匹配"实例化/继承/
+# 持有 QThread 成员"，不碰静态调用；并复用 CORE_QT_AFFINITY_ALLOWED 白名单豁免。
+CORE_QTHREAD_OWNERSHIP_RE = re.compile(
+    r"\bnew\s+QThread\b|"                       # new QThread
+    r"\bQThread\s+[A-Za-z_]\w*\s*[;={)]|"       # QThread worker; / QThread w(...)
+    r":\s*public\s+QThread\b|"                  # class X : public QThread
+    r"\bQ_OBJECT\b[\s\S]{0,80}?:\s*public\s+QThread"  # 组合声明
+)
 
 # 界面层能从 net 包含的头只有这些：线程调度器、指标快照与五个域契约。任何实现头都要
 # 先抽接口再加进这里，不能靠"反正编得过"绕过。
@@ -288,6 +298,11 @@ def core_thread_affinity_findings(root: str) -> list[tuple[str, str]]:
                 if QT_AFFINITY_RE.search(code):
                     findings.append((rel, "core must not own QObject/QTimer (thread affinity); "
                                           "move the timer to net and drive core via a value type"))
+                # CPL-3：core 不得私起线程（实例化/继承/持有 QThread）。
+                # 静态调用 QThread::currentThread() 不算所有权，不会被此正则命中。
+                if CORE_QTHREAD_OWNERSHIP_RE.search(code):
+                    findings.append((rel, "core must not create/own QThread (third thread); "
+                                          "drive async work through net's NetworkExecutor"))
     return findings
 
 

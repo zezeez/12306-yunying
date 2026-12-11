@@ -31,19 +31,25 @@ the logged value is provably not sensitive (for example a byte count that
 happens to be stored in a variable called `data`).
 """
 
+import argparse
 import re
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SKIP_DIRS = {"build", ".git", "tests", "fixtures"}
-SCAN_DIRS = ("src", "lib", "include")
+# CPL-1：cdnproxy 是独立的 C++ 可执行文件，同样处理登录/下单载荷，原先不在
+# 扫描范围内，往它的 printf/qDebug 里灌 Cookie 也全绿。纳入统一扫描。
+SCAN_DIRS = ("src", "lib", "include", "cdnproxy")
 SUFFIXES = {".cpp", ".h"}
 
 # Statements that write to a log sink.
+# CPL-1：补上 printf 家族（printf/fprintf/sprintf/snprintf/puts/fputs 及
+# std:: 限定形式）——它们是 cdnproxy 等 C 风格模块最常见的野生出口。
 SINKS = re.compile(
     r"\b(?:qDebug|qInfo|qWarning|qCritical|qFatal)\s*\(|"
-    r"\bstd::(?:cerr|cout|clog)\b|\bQTextStream\s*\(\s*stderr\s*\)"
+    r"\bstd::(?:cerr|cout|clog)\b|\bQTextStream\s*\(\s*stderr\s*\)|"
+    r"(?:\bstd::)?\b(?:printf|fprintf|sprintf|snprintf|puts|fputs)\s*\("
 )
 
 # 日志总线也是 sink。
@@ -165,10 +171,10 @@ def split_arguments(text: str):
     return parts
 
 
-def post_arguments(statement: str):
-    """Arguments passed to LogBus::post(...) — the one log exit we promise."""
+def call_arguments(statement: str, pattern) -> list[str]:
+    """实参提取：对给定调用正则的每个匹配，取出其括号内的顶层实参。"""
     args = []
-    for match in LOG_POST.finditer(statement):
+    for match in pattern.finditer(statement):
         index = match.end()  # just after the opening parenthesis
         depth = 1
         while index < len(statement) and depth > 0:
@@ -182,6 +188,19 @@ def post_arguments(statement: str):
             index += 1
         args.extend(split_arguments(statement[match.end():index]))
     return args
+
+
+# CPL-1：printf/fprintf/sprintf/snprintf/puts/fputs 家族。它们是函数实参而非
+# 流表达式，必须和 post() 一样单独提取实参做敏感判定，否则只扩展 SINKS 正则
+# 会"匹配到语句却判不出敏感值"，泄漏照样全绿。
+PRINTF_CALL = re.compile(
+    r"(?:\bstd::)?\b(?:printf|fprintf|sprintf|snprintf|puts|fputs)\s*\("
+)
+
+
+def post_arguments(statement: str):
+    """Arguments passed to LogBus::post(...) — the one log exit we promise."""
+    return call_arguments(statement, LOG_POST)
 
 
 def scan(path: Path):
@@ -205,8 +224,8 @@ def scan(path: Path):
                 sensitive = True
                 break
         if not sensitive:
-            # 日志总线的实参不是流表达式，要单独看。
-            for expr in post_arguments(statement):
+            # 日志总线 / printf 家族的实参不是流表达式，要单独看。
+            for expr in post_arguments(statement) + call_arguments(statement, PRINTF_CALL):
                 if is_sensitive(expr):
                     sensitive = True
                     break
@@ -216,11 +235,25 @@ def scan(path: Path):
 
 
 def main(argv):
-    targets = [Path(arg) for arg in argv[1:]]
+    # 兼容两种用法：
+    #   check_redaction.py <file>...        （selftest 显式传目标文件）
+    #   check_redaction.py [--root DIR]     （run_gates.py 转发 root）
+    ap = argparse.ArgumentParser(add_help=False)
+    ap.add_argument("--root", default=None)
+    known, _ = ap.parse_known_args(argv[1:])
+    root = Path(known.root).resolve() if known.root else ROOT
+
+    explicit = [arg for arg in argv[1:] if not arg.startswith("--root")
+                and not (known.root and arg == known.root)]
+    targets = [Path(arg) for arg in explicit]
     if not targets:
         targets = [p for base in SCAN_DIRS
-                   for p in (ROOT / base).rglob("*")
+                   for p in (root / base).rglob("*")
                    if p.suffix in SUFFIXES and not (set(p.parts) & SKIP_DIRS)]
+    # 扫描 0 文件视为失败（TC-5 统一约定）。
+    if not targets:
+        print(f"FAIL: 扫描范围为空（{root} 下无 {'/'.join(SCAN_DIRS)} 源文件）")
+        return 1
     violations = []
     for path in sorted(targets):
         for number, text in scan(path):

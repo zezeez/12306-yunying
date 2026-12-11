@@ -12,6 +12,8 @@
 #include <QThread>
 #include <QTimer>
 
+#include <memory>
+
 namespace net::cdn {
 
 namespace {
@@ -218,24 +220,61 @@ void Controller::terminateProcess()
     m_process = nullptr;
     m_runtime.setState(false, m_runtime.port());
     if (!process) {
+        // 没有旧进程：待应用配置可立即启动（无需等 finished）。
+        startPendingConfig();
         return;
     }
-    // 先断开所有回调：终止途中的 error/finished 不再改写共享状态。
+    const int termGeneration = m_generation;
+    // 先断开旧回调：终止途中的 error/finished 不再改写共享状态。
     QObject::disconnect(process.data(), nullptr, nullptr, nullptr);
+    // P1-9：挂一个一次性 finished 回调——旧进程真正退出后才启动新配置。
+    // 这是"停旧→启新"的事件驱动衔接点；FakeProcess 也会发 finished，测试可覆盖。
+    // 用 shared_ptr 而非栈引用：三个回调异步执行，栈变量会悬空。
+    auto restartScheduled = std::make_shared<bool>(false);
+    QObject::connect(process.data(), &QProcess::finished, this,
+                     [this, termGeneration, restartScheduled](int, QProcess::ExitStatus) {
+        if (termGeneration != m_generation || *restartScheduled) {
+            return;
+        }
+        *restartScheduled = true;
+        startPendingConfig();
+    });
     if (process->state() == QProcess::NotRunning) {
+        // 已退出：finished 不会再到达，直接触发一次待应用配置。
+        *restartScheduled = true;
+        startPendingConfig();
         process->deleteLater();
         return;
     }
     process->terminate();
-    // 事件驱动兜底：宽限期后仍存活才 kill，全程不阻塞网络线程。
-    QTimer::singleShot(kTerminateGraceMs, this, [this, process]() {
+    // 事件驱动兜底：宽限期后仍存活才 kill（Windows GUI 助手对 terminate 无响应）；
+    // kill 后 finished 会到达并触发待应用配置；若 fake 不发 finished，这里补一次。
+    QTimer::singleShot(kTerminateGraceMs, this,
+                       [this, process, termGeneration, restartScheduled]() {
         if (!process || process->state() == QProcess::NotRunning) {
             return;
         }
         process->kill();
-        // kill 后 finished 已被断开，这里显式回收，避免残留到进程退出。
-        process->deleteLater();
+        if (!*restartScheduled && termGeneration == m_generation) {
+            *restartScheduled = true;
+            // kill 可能异步才发 finished，再给一拍让端口释放后启动新配置。
+            QTimer::singleShot(50, this, [this]() { startPendingConfig(); });
+        }
     });
+}
+
+void Controller::startPendingConfig()
+{
+    if (!m_pendingConfig) {
+        return;
+    }
+    const Config config = *m_pendingConfig;
+    m_pendingConfig.reset();
+    // 被后续 apply/stop 取代（generation 已变）则丢弃这次待应用配置。
+    if (m_pendingGeneration != m_generation) {
+        return;
+    }
+    startProcess(config);
 }
 
 void Controller::stop()
@@ -244,6 +283,7 @@ void Controller::stop()
         writeLog(QObject::tr("停止 CDN 代理被跨线程调用，已拒绝"));
         return;
     }
+    m_pendingConfig.reset();
     terminateProcess();
 }
 
@@ -264,11 +304,21 @@ void Controller::apply(const Config &config)
         return;
     }
     if (!config.enabled) {
+        // 关闭：撤销任何待应用配置，终止旧进程，不等它重启。
+        m_pendingConfig.reset();
         terminateProcess();
         return;
     }
 
+    // P1-9：先把新配置挂起，再终止旧进程。startPendingConfig 会在旧进程
+    // finished（或 kill 兜底）后才真正启动，避免 Windows 下旧助手未退、端口被占。
+    m_pendingConfig = config;
+    m_pendingGeneration = m_generation + 1; // terminateProcess 会 ++m_generation
     terminateProcess();
+}
+
+void Controller::startProcess(const Config &config)
+{
     m_lastError.clear();
     const QString program = programPath();
     if (!QFileInfo::exists(program)) {

@@ -56,6 +56,9 @@ def main() -> int:
             print(gate)
         return 0
 
+    # 门禁必须支持 --root（TC-5）：未登记或不支持 root 的脚本会在下面报红。
+    # 用 --root 显式指向同一仓库根，负向夹具才能把违规代码放进临时目录后
+    # 通过 run_gates.py --root <fixture> 统一验证（批次 8 的前置）。
     failed: list[str] = []
     for gate in gates:
         script = script_dir / gate
@@ -64,8 +67,9 @@ def main() -> int:
             failed.append(gate)
             continue
         # 每个门禁单独跑：一份门禁崩溃不该让后面的门禁被跳过。
+        # 统一转发 --root：子门禁据此决定扫描范围。
         proc = subprocess.run(
-            [sys.executable, str(script)],
+            [sys.executable, str(script), "--root", str(root)],
             capture_output=True,
             text=True,
             encoding="utf-8",

@@ -24,6 +24,7 @@ public:
     int sessionLostCalls = 0;
     int pauseQrPollingCalls = 0;
     int resumeQrPollingCalls = 0;
+    int exitQrPollingCalls = 0;
 
     void initLoginCookie() override {}
     void getLoginConf() override { ++loginConfCalls; }
@@ -37,6 +38,7 @@ public:
     void createQrCode() override {}
     void pauseQrPolling() override { ++pauseQrPollingCalls; }
     void resumeQrPolling() override { ++resumeQrPollingCalls; }
+    void exitQrPolling() override { ++exitQrPollingCalls; }
     void sendSmsRequest(const QString &) override {}
     void logout() override { ++logoutCalls; }
     core::loginflow::LoginFlowState loginFlowState() const override

@@ -11,6 +11,8 @@
 #include "net/orderflow/candidateflowcontroller.h"
 #include "net/orderflow/orderflowcontroller.h"
 
+#include <QThread>
+
 #include <functional>
 #include <memory>
 
@@ -61,6 +63,23 @@ public:
     void handleError();
 
 private:
+    // 运行时线程守卫（P2 补充项）：OrderFlowService 不是 ProtocolClient 子类，
+    // 但同样只在网络线程执行。入口被 GUI 线程直接调用时，两个控制器的状态机
+    // 会与网络线程并发改写。守卫逻辑与 ProtocolClient::requireNetworkThread 一致。
+    // 返回 false 表示已拒绝调用方不得继续。
+    bool requireNetworkThread(const char *entry) const
+    {
+        if (QThread::currentThread() == thread()) {
+            return true;
+        }
+        Q_ASSERT_X(false, entry,
+                   "order flow 命令必须经 NetworkExecutor::post() 投递到网络线程");
+        const_cast<OrderFlowService *>(this)->logMessage(
+            QStringLiteral("OrderFlowService 入口 %1 被跨线程调用，已拒绝")
+                .arg(QString::fromLatin1(entry)));
+        return false;
+    }
+
     // 显式停止全部：两条流程各派发 Cancelled、停各自的计时器、复位状态机并
     // 同时作废两边的在途回包。只有「取消全部」走这里，单条流程的启动不碰对方。
     void stopAll();

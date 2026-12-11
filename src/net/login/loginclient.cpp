@@ -288,11 +288,14 @@ void LoginClient::advance(LoginFlowEvent event)
     }
     if (result == DispatchResult::Rejected && event != LoginFlowEvent::None &&
         event != LoginFlowEvent::PollQr && event != LoginFlowEvent::ScheduleQrPoll &&
-        event != LoginFlowEvent::CancelQrPoll && event != LoginFlowEvent::SmsRequested &&
+        event != LoginFlowEvent::CancelQrPoll &&
         event != LoginFlowEvent::BeginLogout) {
+        const QString eventName = QString::fromLatin1(core::loginflow::loginFlowEventName(event));
         logMessage(_("当前登录状态不接受该步骤，已忽略：state=%1 event=%2")
                        .arg(QString::fromLatin1(core::loginflow::loginFlowStateName(m_flow.state())),
-                            QString::fromLatin1(core::loginflow::loginFlowEventName(event))));
+                            eventName));
+        // P1-5：拒绝必须发事实，界面据此复位 busy；以前只写日志导致按钮永久"登录中…"。
+        emit loginFlowRejected(eventName);
     }
     if (result != DispatchResult::Rejected) {
         emit loginFlowStateChanged(m_flow.state());
@@ -415,6 +418,19 @@ void LoginClient::pauseQrPolling()
     }
     // 视图离开扫码页：只投递意图。状态机决定是否停表、在途回包是否作废。
     advance(LoginFlowEvent::CancelQrPoll);
+}
+
+void LoginClient::exitQrPolling()
+{
+    if (!requireNetworkThread("exitQrPolling")) {
+        return;
+    }
+    // P1-5：用户明确切到密码/短信登录：PollQr 定时器和在途回包由 CancelQrPoll
+    // 作废，再用 ExitQr 把状态落回 Idle，使 BeginPassword/BeginSms 入口可达。
+    if (m_flow.canExitQr()) {
+        advance(LoginFlowEvent::CancelQrPoll);
+        advance(LoginFlowEvent::ExitQr);
+    }
 }
 
 void LoginClient::resumeQrPolling()

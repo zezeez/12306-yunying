@@ -13,6 +13,7 @@ check_layers.py 管的是"谁能 include 谁"；这里管的是三件编译器�
 只做文本级检查，够用且不需要编译。
 """
 
+import argparse
 import re
 import sys
 from pathlib import Path
@@ -27,17 +28,26 @@ HEAVY_FOR_NET = re.compile(r"#\s*include\s*[<\"](QtWidgets|QtGui)[/>\"]")
 NAMESPACE_APP = re.compile(r"^\s*namespace\s+app\s*\{?\s*$", re.MULTILINE)
 
 
-def rel(path: Path) -> str:
-    return path.relative_to(ROOT).as_posix()
-
-
 def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--root", default=str(ROOT))
+    args = ap.parse_args()
+    root = Path(args.root).resolve()
+
+    def rel(path: Path) -> str:
+        return path.relative_to(root).as_posix()
+
     problems = []
 
     files = []
     for name in SCAN_DIRS:
-        files.extend((ROOT / name).rglob("*.h"))
-        files.extend((ROOT / name).rglob("*.cpp"))
+        files.extend((root / name).rglob("*.h"))
+        files.extend((root / name).rglob("*.cpp"))
+
+    # 扫描 0 文件视为失败（TC-5 统一约定：空范围不能假绿）。
+    if not files:
+        print(f"FAIL: 扫描范围为空（{root} 下无 {'/'.join(SCAN_DIRS)} 源文件）")
+        return 1
 
     for path in sorted(files):
         text = path.read_text(encoding="utf-8", errors="replace")

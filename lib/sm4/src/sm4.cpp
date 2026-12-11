@@ -158,6 +158,13 @@ static bool unpad_to_origin_size(const uint8_t *buf, size_t size, size_t *origin
     if (pad_len == 0 || pad_len > SM4_BLOCK_SIZE || pad_len > size) {
         return false;
     }
+    // P3-7：校验全部 pad_len 个填充字节都等于 pad_len。
+    // 只校验末字节时，损坏密文约 6%（1/16）概率末字节恰好落在合法范围被当口令。
+    for (size_t i = size - pad_len; i < size; ++i) {
+        if (buf[i] != pad_len) {
+            return false;
+        }
+    }
     *origin_size = size - pad_len;
     return true;
 }

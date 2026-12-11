@@ -6,11 +6,11 @@
 > 这份清单存在的理由：评审 finding 14 指出文档里的数字没有生成机制，
 > 正在退化成不可信的「历史快照」。
 
-生成时的提交：`38047ea`
+生成时的提交：`c9d939b`
 
 ## 测试
 
-- 测试套件数：**26**
+- 测试套件数：**26**（权威源 `tests/tests.pro` 的 SUBDIRS）
   - `app`
   - `app/completer`
   - `app/notify`
@@ -37,19 +37,20 @@
   - `net/download`
   - `net/endpoints`
   - `net/net`
+- 未接线测试套件：**0**
 
 > 用例数不写在这里：它需要真正跑一遍测试才有意义，
 > 由 `scripts/build.sh` 的测试环节输出 `Totals:` 统计。
 
 ## 静态门禁
 
-- 门禁数量：**35**（清单唯一来源：`scripts/gates.txt`）
+- 门禁数量：**37**（清单唯一来源：`scripts/gates.txt`）
 
 ## 体量被盯住的文件
 
 | 文件 | 行数 |
 | --- | ---: |
-| `src/app/shell/mainwindow.cpp` | 1523 |
+| `src/app/shell/mainwindow.cpp` | 1546 |
 | `include/app/shell/mainwindow.h` | 264 |
 | `src/app/views/dialogs/settingdialog.cpp` | 214 |
 | `include/app/views/dialogs/settingdialog.h` | 100 |
@@ -70,7 +71,7 @@
 
 ## net 契约信号
 
-- 契约头里的 `void ...(` 声明数（含信号与非信号方法）：**36**
+- 契约头里的 `void ...(` 声明数（含信号与非信号方法）：**37**
 
 > 事实信号与 UI 命令信号的逐条清单见 `docs/ARCHITECTURE.md` 的 net 契约一节。
 

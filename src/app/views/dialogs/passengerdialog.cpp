@@ -112,8 +112,10 @@ void PassengerDialog::syncSelection()
     }
     QStringList names;
     const QStringList slist = dListWidget->rightListContent();
+    // P1-6：保留完整显示串 name(票种) 作为选择身份。旧代码 split('(').first()
+    // 丢掉票种，账户存在同名成人/学生时提交按姓名取第一条 → 错绑证件/漏人。
     for (const QString &item : slist) {
-        names.append(item.split('(').constFirst());
+        names.append(item);
     }
     m_selection->setPassengers(names);
 }

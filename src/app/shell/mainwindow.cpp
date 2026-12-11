@@ -364,6 +364,9 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     m_grab = new app::GrabController(m_executor, m_loginService, m_orderFlow, m_config,
                                      m_selection->selection(), m_logBus, this);
     m_grab->setShowPriceProvider([this]() { return m_showTicketPrice; });
+    // P1-1：抢票停止时统一走 QuerySessionController 的轮次失效（推进代次+cancel），
+    // 与「停止查询」入口共用同一套协议，杜绝两个语义分叉的停止所有者。
+    m_grab->setRoundStopper([this]() { m_querySession.stopRound(); });
     // 主行动按钮的三种文案与颜色：开始（主色）/ 抢票中（危险色）/ 等待起售（危险色，可取消）。
     const auto applyGrabButton = [this](bool pending) {
         const bool active = (m_grab != nullptr && m_grab->isActive());
@@ -1143,7 +1146,10 @@ void MainWindow::queryTicket()
             input.candidateSnapshot.context = buildSelectionContext();
             input.ticketSnapshot.context = input.candidateSnapshot.context;
 
-            const bool grabbing = (m_grab != nullptr && m_grab->isActive());
+            // P1-2：只有真正进入 Grabbing 才按抓票语义分析/下单。
+            // Pending/WaitingLogin 期间手动查询（含 F5）按普通余票查询处理，
+            // 排队期绝不能因 canBooking>0 在预定时刻前下单。
+            const bool grabbing = (m_grab != nullptr && m_grab->isGrabbing());
             if (!grabbing && m_statusPanel != nullptr) {
                 m_statusPanel->setFlowState(tr("查询中"));
             }
@@ -1365,10 +1371,19 @@ void MainWindow::showInlineConfirmation(const QString &title, const QString &que
 
 void MainWindow::showInlineError(const QString &title, const QString &message)
 {
+    // P1-4：确认条被错误提示覆盖时，必须以 cb(false) 结算挂起的确认，
+    // 否则 GrabController 的确认标志永不复位，「开始抢票」本次运行永久失效。
+    if (m_pendingConfirmation) {
+        const FlowConfirmation cb = std::move(m_pendingConfirmation);
+        m_pendingConfirmation = nullptr;
+        cb(false);
+    }
+    if (m_grab != nullptr) {
+        m_grab->rejectPendingConfirmation();
+    }
     if (m_inlinePrompt == nullptr) {
         return;
     }
-    m_pendingConfirmation = nullptr;
     m_inlineIsError = true;
     m_inlinePromptLabel->setTextFormat(Qt::RichText);
     m_inlinePromptLabel->setText(
@@ -1382,7 +1397,15 @@ void MainWindow::showInlineError(const QString &title, const QString &message)
 
 void MainWindow::hideInlinePrompt()
 {
-    m_pendingConfirmation = nullptr;
+    // P1-4：隐藏确认条同样要结算挂起回调（幂等：确认条自己的取消按钮已先置空）。
+    if (m_pendingConfirmation) {
+        const FlowConfirmation cb = std::move(m_pendingConfirmation);
+        m_pendingConfirmation = nullptr;
+        cb(false);
+    }
+    if (m_grab != nullptr) {
+        m_grab->rejectPendingConfirmation();
+    }
     m_inlineIsError = false;
     if (m_inlinePrompt != nullptr) {
         m_inlinePrompt->hide();

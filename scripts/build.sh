@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
 # 一键构建 + 测试 + 静态门禁。
 #
-# 本机验证过的工具链（Qt 官方 6.8.3 MinGW 包 + 配套 MinGW 13.1）：
-#   C:/Qt/6.8.3/mingw_64
-#   C:/Qt/Tools/mingw1310_64
-# 想换路径就改下面两个变量，或用环境变量覆盖。
+# 工具链来源（优先级从高到低）：
+#   1. 环境变量 QT_DIR / MINGW_DIR 显式指定；
+#   2. 从当前 PATH 探测 qmake / gcc 所在目录；
+#   3. 常见默认安装位置。
+# 路径统一转成 POSIX 形式再拼进 PATH——Git Bash 下若 PATH 首条目是 Windows
+# 形式（C:\...），MSYS 会停止 POSIX 解析，C:/Qt/... 形式的条目里的 qmake
+# 将不可见（评审实测 TOOLCHAIN-2）。
+# 已验证可用的版本见 docs/qt-toolchain.md（Qt / MinGW 单一来源）。
 #
 # 用法：
 #   scripts/build.sh              # release 构建 + 跑测试 + 跑门禁
@@ -12,13 +16,70 @@
 #   SKIP_BUILD=1 scripts/build.sh # 只跑门禁
 set -u
 
-QT_DIR="${QT_DIR:-C:/Qt/6.8.3/mingw_64}"
-MINGW_DIR="${MINGW_DIR:-C:/Qt/Tools/mingw1310_64}"
 CONFIG="${CONFIG:-release}"
 BUILD_DIR="build-${CONFIG}"
 JOBS="${JOBS:-8}"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+# Windows 路径（C:/x 或 C:\x）→ POSIX（/c/x）。无 cygpath 时用 sed 兜底。
+to_posix_path() {
+    local p="$1"
+    if command -v cygpath >/dev/null 2>&1; then
+        local converted
+        converted="$(cygpath -u "$p" 2>/dev/null)" && [ -n "$converted" ] && {
+            printf '%s' "$converted"; return 0; }
+    fi
+    if [[ "$p" =~ ^([A-Za-z]):[\\/](.*)$ ]]; then
+        local drive rest
+        drive="$(printf '%s' "${BASH_REMATCH[1]}" | tr '[:upper:]' '[:lower:]')"
+        rest="${BASH_REMATCH[2]//\\//}"
+        printf '/%s/%s' "$drive" "$rest"
+        return 0
+    fi
+    printf '%s' "$p"
+}
+
+# 从 PATH 探测 qmake / gcc 的工具链根目录。
+detect_from_path() {
+    local qmake_bin gcc_bin
+    qmake_bin="$(command -v qmake 2>/dev/null || true)"
+    gcc_bin="$(command -v gcc 2>/dev/null || true)"
+    if [ -n "$qmake_bin" ] && [ -x "$qmake_bin" ]; then
+        DETECTED_QT_DIR="$(cd "$(dirname "$qmake_bin")/.." && pwd)"
+    fi
+    if [ -n "$gcc_bin" ] && [ -x "$gcc_bin" ]; then
+        DETECTED_MINGW_DIR="$(cd "$(dirname "$gcc_bin")/.." && pwd)"
+    fi
+}
+
+DETECTED_QT_DIR=""
+DETECTED_MINGW_DIR=""
+detect_from_path
+
+# 用户显式指定优先；否则用 PATH 探测结果。
+QT_DIR="${QT_DIR:-${DETECTED_QT_DIR}}"
+MINGW_DIR="${MINGW_DIR:-${DETECTED_MINGW_DIR}}"
+
+# 统一归一化为 POSIX 形式。
+if [ -n "$QT_DIR" ]; then QT_DIR="$(to_posix_path "$QT_DIR")"; fi
+if [ -n "$MINGW_DIR" ]; then MINGW_DIR="$(to_posix_path "$MINGW_DIR")"; fi
+
+export PATH="${QT_DIR:+"${QT_DIR}/bin:"}${MINGW_DIR:+"${MINGW_DIR}/bin:"}${PATH}"
+
+# 缺失时给明确报错，而不是让 shell 报 command not found。
+if ! command -v qmake >/dev/null 2>&1; then
+    echo "错误：找不到 qmake。请设置 QT_DIR 或把它加入 PATH。" >&2
+    echo "  当前 QT_DIR: ${QT_DIR:-<空>}" >&2
+    echo "  可从 docs/qt-toolchain.md 查看已验证的 Qt 版本与安装路径。" >&2
+    exit 1
+fi
+if ! command -v mingw32-make >/dev/null 2>&1; then
+    echo "错误：找不到 mingw32-make。请设置 MINGW_DIR 或把它加入 PATH。" >&2
+    echo "  当前 MINGW_DIR: ${MINGW_DIR:-<空>}" >&2
+    exit 1
+fi
+
 # 找一个能用的 Python（Windows 上 `python` 可能是应用商店的假 stub）。
 pick_python() {
     for cand in "${PYTHON:-}" python3 python; do
@@ -30,8 +91,6 @@ pick_python() {
     done
     return 1
 }
-
-export PATH="${QT_DIR}/bin:${MINGW_DIR}/bin:${PATH}"
 
 fail=0
 step() { printf '\n\033[1m== %s\033[0m\n' "$1"; }

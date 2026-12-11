@@ -38,6 +38,10 @@ bool MidTrainQuery::requireNetworkThread(const char *entry) const
 
 void MidTrainQuery::reset()
 {
+    // P1-7：递增代次使上一轮所有在途回包失效；重置单飞标志。
+    ++m_generation;
+    m_trainInFlight = false;
+    m_stationInFlight = false;
     m_pendingTrains.clear();
     m_currentTrain = core::TrainIdentifyKey();
     m_trainNoMap.clear();
@@ -83,6 +87,10 @@ void MidTrainQuery::stop()
     if (!requireNetworkThread("stop")) {
         return;
     }
+    // P1-7：stop 也递增代次，旧回包即使到达也会被按 generation 校验丢弃。
+    ++m_generation;
+    m_trainInFlight = false;
+    m_stationInFlight = false;
     m_pause = true;
     m_timer.stop();
 }
@@ -93,9 +101,16 @@ void MidTrainQuery::queryTimeout()
         m_timer.stop();
         return;
     }
+    // P1-7：每类请求单飞——上一拍未回包则跳过本拍。5s 定时 + 允许重放的
+    // 传输层下，单请求落在 5–10s 是合法的，重复发会让回包按新状态错配。
     if (!m_pendingStations.isEmpty()) {
-        queryStationTicket();
+        if (!m_stationInFlight) {
+            queryStationTicket();
+        }
         return;
+    }
+    if (m_trainInFlight) {
+        return; // 车次站表请求仍在途，等下一拍
     }
     if (m_pendingTrains.isEmpty()) {
         m_complete = true;
@@ -121,23 +136,39 @@ int MidTrainQuery::queryTrain(const core::TrainIdentifyKey &trainKey)
     const QString argsStr = _("?train_no=%1&from_station_telecode=%2&to_station_telecode=%3&depart_date=%4")
                                 .arg(trainNo, fromCode, toCode, date);
     QUrl url(_(QEURYTRAINSTOPSTATION) + argsStr);
-    http().send(HttpRequest::get(url, EQUERYSTOPSTATIONANALYSIS), [this](QNetworkReply *reply_) { queryTrainStopStationReply(reply_); });
+    // P1-7：按值捕获请求身份与代次；回调只解释自己那一拍的 trainKey，
+    // 迟到回包在回调开头按 generation 校验丢弃，不再读共享 m_currentTrain。
+    m_trainInFlight = true;
+    const quint64 generation = m_generation;
+    http().send(HttpRequest::get(url, EQUERYSTOPSTATIONANALYSIS),
+                [this, trainKey, generation](QNetworkReply *reply_) {
+                    queryTrainStopStationReply(reply_, trainKey, generation);
+                });
     return 0;
 }
 
-void MidTrainQuery::queryTrainStopStationReply(QNetworkReply *reply)
+void MidTrainQuery::queryTrainStopStationReply(QNetworkReply *reply,
+                                               core::TrainIdentifyKey trainKey,
+                                               quint64 generation)
 {
+    // P1-7：代次不符 = stop/reset 后的迟到回包，整条丢弃。
+    if (generation != m_generation) {
+        return;
+    }
+    m_trainInFlight = false;
     QVariantMap varMap;
     const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
     if (!replyCheck.isOk()) {
         return;
     }
-    onStopStationReply(varMap);
+    onStopStationReply(varMap, trainKey);
 }
 
-int MidTrainQuery::onStopStationReply(const QVariantMap &data)
+int MidTrainQuery::onStopStationReply(const QVariantMap &data,
+                                      const core::TrainIdentifyKey &trainKey)
 {
-    if (m_currentTrain.isEmpty()) {
+    // P1-7：用请求时按值捕获的 trainKey 解释站表，不读共享 m_currentTrain。
+    if (trainKey.isEmpty()) {
         return -1;
     }
     QVariantMap data1 = data[_("data")].toMap();
@@ -151,13 +182,13 @@ int MidTrainQuery::onStopStationReply(const QVariantMap &data)
             QString s;
             if (i == 0) {
                 trainCode = data3[_("station_train_code")].toString();
-                stationVec.append(m_session.getStaCode()->value(m_currentTrain.fromStationName()));
+                stationVec.append(m_session.getStaCode()->value(trainKey.fromStationName()));
             }
             s = data3["station_name"].toString();
             stationVec.append(m_session.getStaCode()->value(s));
         }
-        initStations(trainCode, stationVec, m_currentTrain.toStationName(),
-                     m_session.getStaCode()->value(m_currentTrain.toStationName()));
+        initStations(trainCode, stationVec, trainKey.toStationName(),
+                     m_session.getStaCode()->value(trainKey.toStationName()));
     }
     return 0;
 }
@@ -215,13 +246,25 @@ void MidTrainQuery::queryStationTicket()
     QList<std::pair<QString, QString>> headers;
     headers.append(std::pair<QString, QString>("If-Modified-Since", "0"));
     headers.append(std::pair<QString, QString>("Cache-Control", "no-cache"));
+    // P1-7：按值捕获本拍车站与代次；迟到回包按 generation 丢弃。
+    m_stationInFlight = true;
+    const quint64 generation = m_generation;
     http().send(HttpRequest::query(url, headers,
                                    net::http::queryCookieScope(uc.anonymousQuery)),
-                [this](QNetworkReply *reply_) { queryStationTicketReply(reply_); });
+                [this, sta, generation](QNetworkReply *reply_) {
+                    queryStationTicketReply(reply_, sta, generation);
+                });
 }
 
-void MidTrainQuery::queryStationTicketReply(QNetworkReply *reply)
+void MidTrainQuery::queryStationTicketReply(QNetworkReply *reply,
+                                            QPair<QString, QString> station,
+                                            quint64 generation)
 {
+    // P1-7：代次不符 = 迟到回包，丢弃。
+    if (generation != m_generation) {
+        return;
+    }
+    m_stationInFlight = false;
     QVariantMap varMap;
     const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
     if (!replyCheck.isOk()) {
@@ -246,7 +289,7 @@ void MidTrainQuery::queryStationTicketReply(QNetworkReply *reply)
     data["requestUrl"] = reply->request().url();
 
     MidStationNotification notification;
-    onStationTicketReply(data, notification);
+    onStationTicketReply(data, notification, station);
     if (!notification.message.isEmpty() && m_publishNotification) {
         m_publishNotification(notification.title, notification.message,
                               notification.icon, notification.url);
@@ -254,7 +297,8 @@ void MidTrainQuery::queryStationTicketReply(QNetworkReply *reply)
 }
 
 int MidTrainQuery::onStationTicketReply(const QVariantMap &data,
-                                        MidStationNotification &notification)
+                                        MidStationNotification &notification,
+                                        const QPair<QString, QString> &station)
 {
     QVariantList resultList = data[_("result")].toList();
     QVector<QStringList> availableTrain;
@@ -299,7 +343,7 @@ int MidTrainQuery::onStationTicketReply(const QVariantMap &data,
             }
             int pos = 0;
             for (int i = 0; i < m_stations.size(); i++) {
-                if (m_stations[i] == m_currentStation.second) {
+                if (m_stations[i] == station.second) {
                     pos = i;
                     break;
                 }

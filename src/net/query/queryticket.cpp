@@ -403,10 +403,15 @@ void QueryTicket::getPassengerInfoReply(QNetworkReply *reply)
         pinfo = sessionData.setPassengerInfo(map);
         sessionData.mutablePassengers().push_back(pinfo);
 
-        if (selectedPassengers.contains(pinfo.passName)) {
-            selectedPassengerItems.append(pinfo.passName + '(' + pinfo.passTypeName + ')');
+        // P1-6：selectedPassengers 现在是稳定身份串 name(typeName)，直接用完整串判定；
+        // 同时兼容旧格式纯姓名。避免刷新时把账户里所有同名者一并选中。
+        const QString displayKey = pinfo.passName + '(' + pinfo.passTypeName + ')';
+        const bool isSelected = selectedPassengers.contains(displayKey) ||
+                                selectedPassengers.contains(pinfo.passName);
+        if (isSelected) {
+            selectedPassengerItems.append(displayKey);
         } else {
-            unselectedPassengerItems.append(pinfo.passName + '(' + pinfo.passTypeName + ')');
+            unselectedPassengerItems.append(displayKey);
         }
     }
     sessionData.mutableDjPassengers().clear();
@@ -418,10 +423,13 @@ void QueryTicket::getPassengerInfoReply(QNetworkReply *reply)
 
             pinfo = sessionData.setPassengerInfo(map);
             sessionData.mutableDjPassengers().push_back(pinfo);
-            if (selectedPassengers.contains(pinfo.passName)) {
-                selectedPassengerItems.append(pinfo.passName + '(' + pinfo.passTypeName + ')');
+            const QString displayKey = pinfo.passName + '(' + pinfo.passTypeName + ')';
+            const bool isSelected = selectedPassengers.contains(displayKey) ||
+                                    selectedPassengers.contains(pinfo.passName);
+            if (isSelected) {
+                selectedPassengerItems.append(displayKey);
             } else {
-                unselectedPassengerItems.append(pinfo.passName + '(' + pinfo.passTypeName + ')');
+                unselectedPassengerItems.append(displayKey);
             }
         }
     }

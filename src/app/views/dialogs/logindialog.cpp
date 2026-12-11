@@ -244,8 +244,10 @@ void LoginDialog::tabIndexChanged(int index)
         return;
     }
 
-    // 离开扫码页：投递"暂停"意图，状态机决定停表与在途回包作废。
-    m_executor->post([login = m_login]() { login->pauseQrPolling(); });
+    // P1-5：切到密码/短信页：先退出扫码态回 Idle，使 BeginPassword/BeginSms
+    // 入口可达；否则状态停在 PollingQr，点"登录"被状态机拒绝且无回执，按钮
+    // 永久停在"登录中…"。exitQrPolling 内部会先 CancelQrPoll 作废在途回包。
+    m_executor->post([login = m_login]() { login->exitQrPolling(); });
 }
 
 void LoginDialog::qrCodeLabelClicked()
@@ -635,5 +637,11 @@ void LoginDialog::wireServiceEvents()
     connect(client, &ILoginService::loginMessage, this, [this](const QString &message) {
         setLoginBusy(false);
         QMessageBox::warning(this, tr("Warning"), message, QMessageBox::Ok);
+    }, Qt::QueuedConnection);
+    // P1-5：入口被状态机拒绝时必须有回执——复位 busy 并提示，
+    // 否则按钮永久停在"登录中…"，用户无从知道这次登录根本没发出去。
+    connect(client, &ILoginService::loginFlowRejected, this, [this](const QString &event) {
+        setLoginBusy(false);
+        remindLabel2->setText(tr("当前登录状态不接受该操作（%1），请重试").arg(event));
     }, Qt::QueuedConnection);
 }

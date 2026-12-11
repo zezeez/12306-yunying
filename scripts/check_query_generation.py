@@ -75,12 +75,33 @@ def main() -> int:
     if "setGenSink" not in mw or "setAnalysisGeneration" not in mw:
         problems.append("mainwindow.cpp: 须把 presenter 的 setAnalysisGeneration 注入控制器 genSink")
 
-    # 2. 代次推进只在 controller 的三个方法里，且不得裸 ++m_generation。
-    for method in ("beginRound", "expireWatchdog", "stopRound"):
+    # 2. 代次推进的唯一生产者是 advance()。
+    # 旧实现用 replace("++m_generation", "", 3) 抹掉前三处再检查剩余，
+    # 等于允许最多 3 处裸自增（GATES-2）。改为结构检查：
+    #   - advance() 方法体内必须恰好 1 处 ++m_generation；
+    #   - 全文件其余任何位置都不得出现 ++m_generation / m_generation++。
+    for method in ("beginRound", "expireWatchdog", "stopRound", "advance", "abortRound"):
         if f"QuerySessionController::{method}" not in qsc_cpp:
             problems.append(f"querysessioncontroller.cpp: 缺少 {method}() 实现")
-    if re.search(r"\+\+\s*m_generation", qsc_cpp.replace("++m_generation", "", 3)):
-        problems.append("querysessioncontroller.cpp: 出现超出三个推进方法的裸 ++m_generation")
+    advance_body = re.search(
+        r"quint64 QuerySessionController::advance\(\)\s*\{([\s\S]{0,400}?)\n\}", qsc_cpp
+    )
+    if advance_body is None:
+        problems.append("querysessioncontroller.cpp: 无法定位 advance() 方法体")
+    else:
+        n_in_advance = len(re.findall(r"\+\+\s*m_generation|m_generation\s*\+\+",
+                                      advance_body.group(1)))
+        if n_in_advance != 1:
+            problems.append(
+                f"querysessioncontroller.cpp: advance() 内代次自增须恰好 1 处（当前 {n_in_advance}）"
+            )
+        # 把 advance() 方法体整段剔除后再数，任何残留裸自增都判违规。
+        outside = qsc_cpp.replace(advance_body.group(0), "", 1)
+        if re.search(r"\+\+\s*m_generation|m_generation\s*\+\+", outside):
+            problems.append(
+                "querysessioncontroller.cpp: advance() 之外出现裸代次自增，"
+                "必须统一调用 advance()"
+            )
     if "m_generation" not in qsc_h or "accepts" not in qsc_h:
         problems.append("querysessioncontroller.h: 代次状态与 accepts() 判定须保留")
 

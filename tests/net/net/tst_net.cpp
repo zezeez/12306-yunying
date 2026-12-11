@@ -119,6 +119,7 @@ private slots:
 
     // Cookie 持久化：同名同数量的刷新也必须落盘，且属性不能丢。
     void cookieRefreshPersistsValueAndAttributes();
+    void cookieParentDomainSurvivesRoundTrip();
     void cookieUnchangedDoesNotRewriteFile();
     void legacyCookieFileIsLoaded();
 
@@ -1529,7 +1530,10 @@ void TestNet::cookieRefreshPersistsValueAndAttributes()
 
         const QByteArray saved = readCookieFile(dir.path());
         const QByteArray savedLower = saved.toLower();
-        QVERIFY(savedLower.contains("domain=kyfw.12306.cn"));
+        // P1-8：落盘保留 Qt 规范化后的父域 domain（带前导点），
+        // 旧实现剥点导致父域 Cookie 重启后退化为 host-only。
+        QVERIFY(savedLower.contains("domain=.kyfw.12306.cn") ||
+                savedLower.contains("domain=kyfw.12306.cn"));
         QVERIFY2(savedLower.contains("expires="), "expiry must survive save()");
         QVERIFY2(savedLower.contains("secure"), "Secure must survive save()");
         QVERIFY2(savedLower.contains("httponly"), "HttpOnly must survive save()");
@@ -1543,11 +1547,53 @@ void TestNet::cookieRefreshPersistsValueAndAttributes()
     const QNetworkCookie &loaded = cookies.first();
     QCOMPARE(loaded.name(), QByteArray("tst_token"));
     QCOMPARE(loaded.value(), QByteArray("new-value"));
-    QCOMPARE(loaded.domain(), QStringLiteral("kyfw.12306.cn"));
+    // P1-8：显式 Domain 的 Cookie 经 Qt normalize 是父域语义（带前导点），
+    // 落盘保留该点后往返仍为父域；旧实现剥点使其退化为 host-only。
+    QCOMPARE(loaded.domain(), QStringLiteral(".kyfw.12306.cn"));
     QCOMPARE(loaded.path(), QStringLiteral("/otn"));
     QVERIFY(loaded.isSecure());
     QVERIFY(loaded.isHttpOnly());
     QVERIFY(loaded.expirationDate().isValid());
+}
+
+// P1-8：父域 Cookie（Domain=.12306.cn）保存→加载后仍能匹配子域请求。
+// 旧实现剥掉前导点使 .12306.cn 退化为 host-only 12306.cn，
+// cookiesForUrl("kyfw.12306.cn") 不再命中，设备标识类父域 Cookie 每次重启丢失。
+void TestNet::cookieParentDomainSurvivesRoundTrip()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QUrl url(QStringLiteral("https://kyfw.12306.cn/otn/login"));
+
+    {
+        CookieAPI jar(nullptr, dir.path());
+        QTimer *timer = debounceTimerOf(jar);
+        QVERIFY(timer != nullptr);
+        timer->setInterval(0);
+
+        QNetworkCookie deviceCookie("RAIL_DEVICEID", "abc123");
+        deviceCookie.setDomain(QStringLiteral(".12306.cn"));
+        deviceCookie.setPath(QStringLiteral("/"));
+        deviceCookie.setExpirationDate(QDateTime::currentDateTimeUtc().addDays(7));
+        QVERIFY(jar.setCookiesFromUrl({deviceCookie}, url));
+        QVERIFY(waitFor([&dir]() {
+            return readCookieFile(dir.path()).contains("RAIL_DEVICEID=abc123");
+        }, 2000));
+        const QByteArray saved = readCookieFile(dir.path()).toLower();
+        // 前导点必须落盘保留，否则父域语义丢失。
+        QVERIFY(saved.contains("domain=.12306.cn"));
+    }
+
+    CookieAPI reloaded(nullptr, dir.path());
+    const QList<QNetworkCookie> cookies = reloaded.cookiesForUrl(url);
+    bool found = false;
+    for (const QNetworkCookie &c : cookies) {
+        if (c.name() == "RAIL_DEVICEID") {
+            found = true;
+            QVERIFY(c.domain().startsWith(QLatin1Char('.'))); // 仍是父域 Cookie
+        }
+    }
+    QVERIFY2(found, "父域 Cookie 重启后应仍匹配子域 kyfw.12306.cn");
 }
 
 // 快照没变时不应反复写盘：既避免无谓 I/O，也保证"没变化"不会把文件

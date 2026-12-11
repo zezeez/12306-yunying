@@ -33,6 +33,25 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 
+def function_body(text: str, header: str) -> str | None:
+    """取函数体（按花括号配平），用于逐函数检查而非全文件计数。"""
+    m = re.search(header, text)
+    if m is None:
+        return None
+    brace = text.find("{", m.end())
+    if brace == -1:
+        return None
+    depth = 0
+    for i in range(brace, len(text)):
+        if text[i] == "{":
+            depth += 1
+        elif text[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return text[brace:i + 1]
+    return None
+
+
 def strip_comments(text: str) -> str:
     text = re.sub(r"//[^\n]*", "", text)
     text = re.sub(r"/\*[\s\S]*?\*/", "", text)
@@ -74,14 +93,27 @@ def main() -> int:
         if "abort()" not in body:
             problems.append("cdnprobe.cpp: abortInFlight 必须 abort 在途 socket")
 
-    # 3. 所有延迟回调不得裸捕获 this。逐行扫描 lambda 捕获列表。
-    for lineno, line in enumerate(probe.splitlines(), 1):
-        for m in re.finditer(r"\[([^\]]*)\]", line):
-            cap = m.group(1)
-            # QPointer self 捕获是允许的；捕获列表里出现独立 this 即违规。
-            if re.search(r"(?<!\w)this(?!\w)", cap):
+    # 3. 所有延迟回调不得裸捕获 this。
+    # GATES-6：旧实现逐行 re.finditer(r"\[([^\]]*)\]", line)，跨行捕获列表
+    # （[self,\n this]）会被切断成两个不完整片段而漏检；[=]/[&] 默认隐式捕获
+    # this 也完全不被"出现 this 关键字"的判定命中。改为：
+    #   - 用 DOTALL 在整个文件上匹配捕获列表，覆盖跨行；
+    #   - 具名捕获里出现 this 违规；
+    #   - 延迟回调（connect / singleShot / invokeMethod）里的 [=]/[&] 一律视为
+    #     隐式捕获 this 而违规（须显式用 QPointer self 具名捕获）。
+    for m in re.finditer(r"\[([^\]]*)\]", probe, re.DOTALL):
+        cap = m.group(1)
+        line_no = probe.count("\n", 0, m.start()) + 1
+        if re.search(r"(?<!\w)this(?!\w)", cap):
+            problems.append(
+                f"cdnprobe.cpp:{line_no}: 延迟回调不得裸捕获 this（须用 QPointer self）")
+        if re.search(r"^[=&\s,]+$", cap) and ("=" in cap or "&" in cap):
+            # 只在延迟回调上下文里判违规；靠近 connect/singleShot/invokeMethod 的捕获。
+            context = probe[max(0, m.start() - 120):m.end() + 40]
+            if re.search(r"connect\s*\(|singleShot\s*\(|invokeMethod\s*\(", context):
                 problems.append(
-                    f"cdnprobe.cpp:{lineno}: 延迟回调不得裸捕获 this（须用 QPointer self）: {line.strip()}")
+                    f"cdnprobe.cpp:{line_no}: 延迟回调不得用 [=]/[&] 隐式捕获 this，"
+                    "须具名捕获 QPointer self")
 
     # 4. Controller 网络线程禁止 waitFor*（注释已剔除）。
     for name in ("waitForStarted", "waitForFinished"):
@@ -94,15 +126,18 @@ def main() -> int:
     for fn in ("onProcessFinished", "scheduleStartTimeout"):
         if fn not in proxy_h or fn not in proxy:
             problems.append(f"cdnproxy: 缺少 {fn} 声明或实现")
-    # finished/error/started 回调必须出现 generation 校验与进程身份比较。
-    gen_checks = len(re.findall(r"generation\s*!=\s*m_generation", proxy))
-    if gen_checks < 3:
-        problems.append(
-            f"cdnproxy.cpp: finished/error/started 回调都需校验代次，实际 {gen_checks} 处")
-    identity_checks = len(re.findall(r"(?:weak|process)\s*!=\s*m_process", proxy))
-    if identity_checks < 3:
-        problems.append(
-            f"cdnproxy.cpp: 回调需校验进程身份 process == m_process，实际 {identity_checks} 处")
+    # GATES-6：旧实现只数全文件 `generation != m_generation` 出现次数 >=3，
+    # 于是把 3 次校验塞进同一个回调、其他回调不校验也能过。改为逐函数检查：
+    # 三个承载延迟回调的函数各自都必须校验代次 + 进程身份。
+    for fn in ("scheduleStartTimeout", "onProcessFinished", "startProcess"):
+        body = function_body(proxy, rf"void Controller::{fn}\(")
+        if body is None:
+            problems.append(f"cdnproxy.cpp: 无法定位 Controller::{fn}() 函数体")
+            continue
+        if not re.search(r"generation\s*!=\s*m_generation", body):
+            problems.append(f"cdnproxy.cpp: {fn}() 回调缺少 generation != m_generation 代次校验")
+        if not re.search(r"(?:weak|process)\s*!=\s*m_process", body):
+            problems.append(f"cdnproxy.cpp: {fn}() 回调缺少 process != m_process 身份校验")
 
     # 6. 评审 13：启动失败/挂起两条路径此前只靠门禁、没有运行时用例。
     #    锁定Controller 的可注入缝（假进程 + 不启动 + 短超时），否则单测会静默失效。

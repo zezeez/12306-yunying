@@ -12,6 +12,7 @@
 # 顺序不重要，但把自测放在最后，便于日志阅读。
 
 check_layers.py
+check_qt_version_consistency.py
 check_mirror.py
 check_redaction.py
 check_headers.py
@@ -46,3 +47,4 @@ check_frozen_train_purity.py
 check_config_injection.py
 selftest_redaction.py
 selftest_log_sinks.py
+selftest_gates.py

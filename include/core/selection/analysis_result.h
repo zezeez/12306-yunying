@@ -79,6 +79,7 @@ struct AnalysisEvent
         SeatTypeUnsupported,    // 席别没有提交码
         SubmitInfoGenerated,    // 提交串已生成
         CandidateSeatSkipped,   // 该席别候补订单过多，跳过
+        PassengerIdentityAmbiguous, // P1-6：乘客无法唯一匹配（同名/缺资料），整条跳过
     };
 
     Kind kind = Kind::TrainRuleApplied;
@@ -86,6 +87,7 @@ struct AnalysisEvent
     SeatRule seatRule = SeatRule::SufficientFirst;
     int seatColumn = -1;  // 余票矩阵列号
     QString seatName;     // 席别名
+    QString detail;       // 附加上下文（如无法唯一匹配的乘客身份串）
     int ticketCount = 0;  // 余票；100 表示充足
     int taken = 0;        // 实际取用张数
     QString trainCode;    // 车次号

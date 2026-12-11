@@ -103,7 +103,9 @@ void GrabController::start()
     if (m_state != GrabState::Idle) {
         return;
     }
-    if (m_startConfirmationPending) {
+    // P1-4：确认条挂起期间不重复提问。标志收敛到 ConfirmationState；
+    // 覆盖/隐藏确认条的路径由 MainWindow 调 rejectPendingConfirmation() 结算。
+    if (m_confirmation == ConfirmationState::Pending) {
         return;
     }
     // 校验失败不再只写日志：同时发一个带字段标识的信号，主窗口据此在对应
@@ -140,13 +142,13 @@ void GrabController::start()
         return;
     }
 
-    m_startConfirmationPending = true;
+    m_confirmation = ConfirmationState::Pending;
     QPointer<GrabController> guard(this);
     emit confirmationRequested(tr("确认信息"), grabPromptHtml(), FlowPromptStyle::Question, [guard](bool yes) {
         if (!guard) {
             return;
         }
-        guard->m_startConfirmationPending = false;
+        guard->m_confirmation = yes ? ConfirmationState::Accepted : ConfirmationState::Rejected;
         if (yes) {
             guard->startAfterConfirmation();
         }
@@ -258,8 +260,19 @@ void GrabController::postLog(const QString &message) const
     }
 }
 
+void GrabController::rejectPendingConfirmation()
+{
+    // P1-4：确认条被覆盖/隐藏时结算挂起状态。回调已在 emit 侧持有 guard，
+    // 这里只把控制器状态复位，使下一次 start() 能重新走确认流程。
+    if (m_confirmation == ConfirmationState::Pending) {
+        m_confirmation = ConfirmationState::Rejected;
+    }
+}
+
 void GrabController::stop()
 {
+    // P1-4：任何停止路径都要结算挂起的确认标志，避免本次运行抢票入口失效。
+    rejectPendingConfirmation();
     // 幂等：空闲时什么都不做。
     if (m_state == GrabState::Idle) {
         return;
@@ -328,6 +341,13 @@ void GrabController::enterGrabMode()
 
 void GrabController::exitGrabMode()
 {
+    // P1-1：停止抢票必须先让在途查询轮次失效（推进代次 + cancel），
+    // 否则第 N 轮回包 generation 仍相等，presenter 会按已冻结的 wantTicket
+    // 重新投递 submitFromQuery/candidateEntry —— 用户点了停止仍会下单。
+    // 这一步是同步的（advance+cancel 都在 GUI 线程完成），早于任何迟到回包。
+    if (m_roundStopper) {
+        m_roundStopper();
+    }
     m_executor->post([orderFlow = m_orderFlow]() { orderFlow->stopTicketFlows(); });
 
     m_queryTimer->stop();

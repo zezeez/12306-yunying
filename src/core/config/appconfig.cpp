@@ -23,7 +23,8 @@ bool onGuiThread()
 AppConfig::AppConfig()
     : commitTimer(nullptr)
 {
-    s_instance = this;
+    // P3-1：先完成加载与快照发布，最后再发布单例指针——非 DPAPI 后端构造期
+    // 若有嵌套事件循环，早发布会让观察者拿到半初始化实例。
     configData.loadFromStore();
     publishedSnapshot = std::make_shared<const ConfigData>(configData);
     // loadFromStore() 可能经过会标记版本的入口，这里把已发布版本对齐到当前值，
@@ -38,6 +39,8 @@ AppConfig::AppConfig()
         commitTimer->setInterval(kCommitDelayMs);
         QObject::connect(commitTimer, &QTimer::timeout, commitTimer, [this]() { commitNow(); });
     }
+    // P3-1：构造完成后才发布单例。
+    s_instance = this;
 }
 
 AppConfig::~AppConfig()

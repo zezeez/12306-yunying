@@ -503,6 +503,12 @@ void TrainTableController::refreshSelectedRows()
 
 void TrainTableController::toggleTrainAtRow(int row)
 {
+    // P1-3：抓票/排队期间冻结一切选择入口（双击与键盘切换都汇入此处），
+    // 否则分析用实时选择、下单用冻结快照会分叉：双击取消唯一车次导致空转，
+    // 双击新增不在确认框中的车次则被分析选中并下单。
+    if (m_flowActive) {
+        return;
+    }
     if (row < 0 || m_selection == nullptr) {
         return;
     }
@@ -599,7 +605,8 @@ void TrainTableController::selectRows(bool add)
 
 void TrainTableController::addTrainFromRemark(const QModelIndex &index)
 {
-    if (!index.isValid()) {
+    // P1-3：抓票期间冻结备注列"加入"入口（delegate 已禁用按钮，此处双保险）。
+    if (m_flowActive || !index.isValid()) {
         return;
     }
     m_selection->selectTrain(

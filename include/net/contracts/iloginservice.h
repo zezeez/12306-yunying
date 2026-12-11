@@ -34,6 +34,9 @@ public:
     // 也不再投递单步 checkQrCode——主线程卡顿不会改变协议节奏。
     virtual void pauseQrPolling() = 0;
     virtual void resumeQrPolling() = 0;
+    // P1-5：用户明确切到密码/短信登录时退出扫码态（PollingQr → Idle），
+    // 使 BeginPassword/BeginSms 入口可达。pauseQrPolling 只是暂停（self-loop）。
+    virtual void exitQrPolling() = 0;
     virtual void sendSmsRequest(const QString &idCardNumTail) = 0;
     virtual void logout() = 0;
     // 报告登录态失效：仅两类真实源可以调用——保活定时器、下单/候补的失效回包。
@@ -64,6 +67,9 @@ signals:
     void loginStageChanged(core::LoginStage stage);
     // 登录状态机推进一次就发一次；供界面与诊断查看，不用于驱动步骤。
     void loginFlowStateChanged(core::loginflow::LoginFlowState state);
+    // P1-5：入口事件被状态机拒绝时发布事实（event 是被拒事件名）。
+    // 以前只写 LogBus、不发信号，界面按钮会永久停在"登录中…"。
+    void loginFlowRejected(const QString &event);
     void loginReminderChanged(const QString &message);
     // 登录态失效（initMy12306Api 返回 /otn/login/init）：只是事实，要不要中止
     // 正在跑的订单流、要不要停抓票，由 app 层统一决定。

@@ -61,6 +61,8 @@ def main() -> int:
     query = strip_comments((root / "src/net/query/queryticket.cpp").read_text(encoding="utf-8"))
     mid = strip_comments((root / "src/net/query/midstation.cpp").read_text(encoding="utf-8"))
     mid_h = strip_comments((root / "include/net/query/midstation.h").read_text(encoding="utf-8"))
+    of_cpp = strip_comments((root / "src/net/orderflow/orderflowimpl.cpp").read_text(encoding="utf-8"))
+    of_h = strip_comments((root / "include/net/orderflow/orderflowimpl.h").read_text(encoding="utf-8"))
 
     problems: list[str] = []
 
@@ -99,6 +101,23 @@ def main() -> int:
         body = func_body(mid, rf"void MidTrainQuery::{entry}\(")
         if body is None or "requireNetworkThread" not in body:
             problems.append(f"midstation.cpp: MidTrainQuery::{entry}() 缺少守卫")
+
+    # 2b. P2 补充项：OrderFlowService 门面不是 ProtocolClient 子类，但同样只在
+    # 网络线程改状态机。检查其自带 requireNetworkThread 守卫 + 各命令入口调用。
+    # 入口清单从接口头 IOrderFlowService 的 virtual 声明自动提取（不硬编码名单），
+    # 只取会改状态的 void 命令（排除 const 状态查询）。
+    if "bool requireNetworkThread(const char *entry) const" not in of_h:
+        problems.append("orderflowimpl.h: 缺少 OrderFlowService 运行时线程守卫")
+    if "QThread::currentThread() == thread()" not in of_h:
+        problems.append("orderflowimpl.h: 守卫须比较 QThread::currentThread() 与 this->thread()")
+    iface = strip_comments((root / "include/net/contracts/iorderflowservice.h").read_text(encoding="utf-8"))
+    command_names = re.findall(r"virtual\s+void\s+(\w+)\s*\(", iface)
+    for name in command_names:
+        body = func_body(of_cpp, rf"void OrderFlowService::{name}\(")
+        if body is None:
+            problems.append(f"orderflowimpl.cpp: 找不到门面入口 {name}()")
+        elif "requireNetworkThread" not in body:
+            problems.append(f"orderflowimpl.cpp: {name}() 缺少 requireNetworkThread 守卫")
 
     # 3. hook 构造期常量。
     if "setBeforePostHook" in exec_h or "m_hookConfigured" in exec_h:

@@ -106,6 +106,7 @@ public:
 
     Result protect(const QString &key, const QString &plain) const override
     {
+        Q_UNUSED(key);
         if (!fired && !plain.isEmpty()) {
             fired = true;
             core::ConfigStore store;

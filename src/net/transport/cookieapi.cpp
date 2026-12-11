@@ -62,12 +62,11 @@ QByteArray CookieAPI::serialize(const QList<QNetworkCookie> &cookieList)
     QString savedDomain;
     bool hasDomainLine = false;
     for (const QNetworkCookie &cookie : cookieList) {
-        // Qt 6 会把域名规范化成带前导点（".kyfw.12306.cn"）；落盘格式保持不带点，
-        // 避免跨 Qt 版本产生无意义的快照差异，也兼容旧文件。
+        // P1-8：保留 Qt 规范化后的原始 domain（父域带前导点 ".12306.cn"）。
+        // 旧实现剥掉前导点、加载时也不 normalize，导致父域 Cookie 重启后退化为
+        // host-only "12306.cn"，cookiesForUrl("kyfw.12306.cn") 不再命中。
+        // 前导点是区分「父域 Cookie」与「host-only Cookie」的唯一信息，必须落盘保留。
         QString domain = cookie.domain();
-        if (domain.startsWith(QLatin1Char('.'))) {
-            domain.remove(0, 1);
-        }
         if (!hasDomainLine || domain != savedDomain) {
             content.append(_("domain=%1\n").arg(domain).toUtf8());
             savedDomain = domain;

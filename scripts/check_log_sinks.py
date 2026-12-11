@@ -269,6 +269,9 @@ def main(argv) -> int:
         print("（逐条写明是哪条告警），不要整层豁免。")
         return 1
 
+    if not targets:
+        print(f"FAIL: 扫描范围为空（{root} 下无 src/include/lib 源文件）")
+        return 1
     print(f"OK: 日志只有一个出口（core::LogBus），未发现野生 sink（{len(targets)} 文件）")
     return 0
 

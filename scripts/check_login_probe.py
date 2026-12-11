@@ -84,11 +84,35 @@ def main() -> int:
         problems.append("grabcontroller.cpp: beginGrabWithLoginProbe 须启动超时看门狗")
     if "setLoginProbeTimeoutMs" not in gc_h:
         problems.append("grabcontroller.h: 缺少可注入的 setLoginProbeTimeoutMs（测试用）")
+    # CPL-5：注释称"三个终局"但原来只查两个，漏了 onLoginConfProbed 的未登录分支。
     # 三个终局都要脱离 WaitingLogin（stop + loginRequired）。
     for slot in ("onLoginProbeRejected", "onLoginProbeTimeout"):
         sb = func_body(gc, rf"void GrabController::{slot}\(\)")
         if sb is None or "stop()" not in sb:
             problems.append(f"grabcontroller.cpp: {slot} 须调用 stop() 脱离 WaitingLogin")
+    # 第三个终局：onLoginConfProbed 的 !isLogin 分支也必须 stop()。
+    cb = func_body(gc, r"void GrabController::onLoginConfProbed\(bool isLogin\)")
+    if cb is None:
+        problems.append("grabcontroller.cpp: 缺少 onLoginConfProbed(bool) 定义")
+    else:
+        # 定位 !isLogin 分支体，确认其中调用 stop()。
+        neg = re.search(r"if\s*\(\s*!\s*isLogin\s*\)\s*\{", cb)
+        if neg is None:
+            problems.append("grabcontroller.cpp: onLoginConfProbed 缺少 !isLogin 分支")
+        else:
+            depth = 0
+            end = None
+            for i in range(neg.end() - 1, len(cb)):
+                if cb[i] == "{":
+                    depth += 1
+                elif cb[i] == "}":
+                    depth -= 1
+                    if depth == 0:
+                        end = i
+                        break
+            branch = cb[neg.end():end] if end is not None else ""
+            if "stop()" not in branch:
+                problems.append("grabcontroller.cpp: onLoginConfProbed 的 !isLogin 分支须调用 stop() 脱离 WaitingLogin")
 
     # fakes 提供拒绝模拟，便于测试。
     if "emitLoginProbeRejected" not in fakes:

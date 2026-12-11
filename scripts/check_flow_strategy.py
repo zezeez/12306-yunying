@@ -28,17 +28,21 @@ import re
 import sys
 from pathlib import Path
 
+# P2-E2：\b 对 '_' 不算边界，m_queryOrderTimer 这类真实成员写法会逃过检查。
+# 统一用显式 lookaround (?<![A-Za-z0-9_]) / (?![A-Za-z0-9_])，
+# 把下划线也纳入标识符边界。
 FORBIDDEN = re.compile(
-    r"\b(?:isOrderFlow|isCandidateFlow|FlowEpochs|m_epochs|beginOrder|beginCandidate|"
+    r"(?<![A-Za-z0-9_])(?:isOrderFlow|isCandidateFlow|FlowEpochs|m_epochs|beginOrder|beginCandidate|"
     r"isOrderCurrent|isCandidateCurrent|orderRetryTimer|candidateRetryTimer|"
     r"queryOrderTimer|queryCandidateTimer|stopAndDeleteOrderTimer|"
     r"stopAndDeleteCandidateTimer|stopAndDeleteOrderRetryTimer|"
     r"stopAndDeleteCandidateRetryTimer|stopAndDeleteRetryTimers)\s*\("
-    r"|\b(?:FlowEpochs|m_epochs|orderRetryTimer|candidateRetryTimer|"
-    r"queryOrderTimer|queryCandidateTimer)\b"
+    r"|(?<![A-Za-z0-9_])(?:FlowEpochs|m_epochs|orderRetryTimer|candidateRetryTimer|"
+    r"queryOrderTimer|queryCandidateTimer|m_queryOrderTimer|m_queryCandidateTimer|"
+    r"m_orderRetryTimer|m_candidateRetryTimer)(?![A-Za-z0-9_])"
     r"|candidateFlow\s*\.\s*state\s*\(\s*\)\s*!=\s*CandidateFlow"
 )
-HANDLE_CHECK = re.compile(r"\bhandle(?:Order|Candidate)Check\s*\(")
+HANDLE_CHECK = re.compile(r"(?<![A-Za-z0-9_])handle(?:Order|Candidate)Check\s*\(")
 
 
 def strip_code(text: str) -> str:

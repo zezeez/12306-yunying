@@ -38,6 +38,7 @@ public:
     void createQrCode() override;
     void pauseQrPolling() override;
     void resumeQrPolling() override;
+    void exitQrPolling() override;
     void sendSmsRequest(const QString &idCardNumTail) override;
     void logout() override;
     void reportSessionLost() override;

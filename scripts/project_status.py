@@ -53,20 +53,45 @@ def count_lines(path: Path) -> int:
         return sum(1 for _ in fh)
 
 
-def list_test_suites(root: Path) -> list[str]:
-    """列出测试套件（以 tests/<层>/<套件>/x.pro 为准）。
+def _subdirs_from_pro(pro_path: Path) -> list[str]:
+    """解析 Qt .pro 的 SUBDIRS（含 \\ 续行），返回相对路径列表。"""
+    if not pro_path.exists():
+        return []
+    text = pro_path.read_text(encoding="utf-8", errors="replace")
+    # 把续行拼成一行，再取 SUBDIRS = 之后的内容。
+    joined = re.sub(r"\\\s*\n\s*", " ", text)
+    m = re.search(r"^\s*SUBDIRS\s*\+?=\s*([^\n#]+)", joined, re.MULTILINE)
+    if not m:
+        return []
+    return [tok for tok in m.group(1).split() if tok and tok != "+="]
 
-    不按构建目录 glob —— 那里会残留旧结构的 exe。
+
+def list_test_suites(root: Path) -> list[str]:
+    """列出测试套件，以 tests.pro 的 SUBDIRS 为权威源（GATES-10）。
+
+    旧实现 rglob('*.pro') 会把磁盘上任何 .pro 都算作"已覆盖"，于是某个套件
+    从 SUBDIRS 里被漏掉后清单仍显示覆盖完整。改为只读 SUBDIRS 声明的套件。
     """
     tests_root = root / "tests"
     if not tests_root.is_dir():
         return []
-    suites = []
+    return sorted(set(_subdirs_from_pro(tests_root / "tests.pro")))
+
+
+def unwired_test_suites(root: Path) -> list[str]:
+    """磁盘上有 .pro 但未列入 tests.pro SUBDIRS 的套件（应为空）。"""
+    tests_root = root / "tests"
+    if not tests_root.is_dir():
+        return []
+    wired = set(list_test_suites(root))
+    on_disk = set()
     for pro in sorted(tests_root.rglob("*.pro")):
+        if pro.name == "tests.pro":
+            continue
         rel = pro.relative_to(tests_root)
         if len(rel.parts) >= 2:
-            suites.append(str(rel.parent).replace("\\", "/"))
-    return sorted(set(suites))
+            on_disk.add(str(rel.parent).replace("\\", "/"))
+    return sorted(on_disk - wired)
 
 
 def count_gates(root: Path) -> int:
@@ -136,9 +161,16 @@ def build_status(root: Path) -> str:
     lines.append("")
     lines.append("## 测试")
     lines.append("")
-    lines.append(f"- 测试套件数：**{len(suites)}**")
+    lines.append(f"- 测试套件数：**{len(suites)}**（权威源 `tests/tests.pro` 的 SUBDIRS）")
     for suite in suites:
         lines.append(f"  - `{suite}`")
+    unwired = unwired_test_suites(root)
+    if unwired:
+        lines.append(f"- ⚠ 未接线的测试套件（有 .pro 但不在 SUBDIRS）：**{len(unwired)}**")
+        for suite in unwired:
+            lines.append(f"  - `{suite}`")
+    else:
+        lines.append("- 未接线测试套件：**0**")
     lines.append("")
     lines.append("> 用例数不写在这里：它需要真正跑一遍测试才有意义，")
     lines.append("> 由 `scripts/build.sh` 的测试环节输出 `Totals:` 统计。")
@@ -178,6 +210,15 @@ def main() -> int:
     root = Path(args.root).resolve() if args.root else script_dir.parent
     content = build_status(root)
     target = root / "docs" / "PROJECT_STATUS.md"
+
+    # GATES-10：磁盘上有 .pro 却没接进 tests.pro SUBDIRS 的套件属于漏接线，
+    # 会让 CI"少跑一个套件仍算全绿"。任何模式下一经发现即失败。
+    unwired = unwired_test_suites(root)
+    if unwired:
+        print("FAIL: 以下测试套件未接入 tests/tests.pro 的 SUBDIRS：")
+        for suite in unwired:
+            print(f"  - {suite}")
+        return 1
 
     if args.write:
         target.write_text(content, encoding="utf-8", newline="\n")

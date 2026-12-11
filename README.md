@@ -55,8 +55,8 @@
 
 | 依赖 | 说明 |
 | --- | --- |
-| Qt | Qt 6，需 `qtcharts`、`qtmultimedia` 模块；CI 使用 6.6.2，本地验证过 6.8.3 mingw_64 |
-| 编译器 | MSVC 2019 / MinGW 13 / GCC / Clang，需支持 C++17 |
+| Qt | Qt 6.12.1，需 `qtcharts`、`qtmultimedia` 模块；CI 与本地一致（详见 `docs/qt-toolchain.md`） |
+| 编译器 | MSVC 2019 / MinGW 15 / GCC / Clang，需支持 C++17 |
 | Python | 3.x，运行静态门禁时使用 |
 
 顶层 `yunying.pro` 是 `SUBDIRS` 工程，构建顺序固定为 `corelib → netlib → app → tests`：

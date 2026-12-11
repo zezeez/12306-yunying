@@ -293,14 +293,15 @@ void ConfigStore::setValue(const QString &key, const QVariant &value)
 
     // 写入即同步模型 + 去抖提交（见头文件里的写入契约）。这条路径不再触发
     // 整份配置重载，也不会每次写入都发布一份新快照。
-    if (m_syncModel && AppConfig::noteExternalWrite(key, coerced)) {
-        return;
-    }
-    // syncModel=false 是全量搬运（ConfigData::saveToStore），由调用方在循环末尾
-    // 统一 sync 一次；这里逐键 sync 会让一次整份提交变成 N 次磁盘刷新。
     if (m_syncModel) {
-        // 有 AppConfig 且模型同步成功时上面已 return（交给去抖提交）；
-        // 走到这里的是单测直构 Store 或 UI 自有键，立即落盘省得调用方再 sync。
+        AppConfig::noteExternalWrite(key, coerced);
+    }
+    // P3-2：契约要求"每次 setValue 都落盘"。之前模型同步成功就 return，
+    // 只靠 AppConfig 的 300ms 去抖提交，强杀会丢最后 300ms 写入。
+    // 现在无论模型是否同步，都立即 sync 一次（QSettings::sync 幂等，代价可忽略）；
+    // 去抖提交仍保留用于发布新快照。
+    // syncModel=false 是全量搬运（saveToStore），由调用方循环末尾统一 sync。
+    if (m_syncModel) {
         m_settings.sync();
     }
 }

@@ -10,6 +10,7 @@
 
 #include <atomic>
 #include <functional>
+#include <optional>
 
 class QNetworkProxyQuery;
 class QProcess;
@@ -108,8 +109,13 @@ public:
 private:
     void writeLog(const QString &message) const;
     // 事件驱动终止：terminate() 后靠 finished / 超时兜底 kill，绝不在网络线程 waitFor*。
+    // P1-9：终止完成后若 m_pendingConfig 存在，自动启动新进程（generation 防迟到）。
     void terminateProcess();
     void onProcessFinished(QProcess *process, int generation);
+    // 启动新进程的实际动作（从 apply 抽出，供 finished 回调复用）。
+    void startProcess(const Config &config);
+    // P1-9：旧进程退出后启动待应用配置；由 finished / kill 兜底回调触发一次。
+    void startPendingConfig();
     void scheduleStartTimeout(QProcess *process, int generation);
     void clearStartTimeout();
 
@@ -117,6 +123,10 @@ private:
     core::LogBus *m_log = nullptr;
     QString m_program;
     QPointer<QProcess> m_process;
+    // P1-9：重启时先把新配置挂起，等旧进程 finished 后再启动；
+    // 避免 Windows 下 terminate() 对无窗口 GUI 进程无效、旧进程仍占端口导致新进程失败。
+    std::optional<Config> m_pendingConfig;
+    int m_pendingGeneration = 0;
     QString m_lastError;
     // 进程代次：apply/stop 递增，回调捕获代次，过期事件一律忽略。
     int m_generation = 0;

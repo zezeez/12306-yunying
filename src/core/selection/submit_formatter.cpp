@@ -45,13 +45,34 @@ SubmitBuild SubmitFormatter::build(const SelectionSnapshot &snapshot, const Tick
             if (idx >= passengers.size()) {
                 break;
             }
-            int j = 0;
-            for (; j < ctx.allPassengers.size(); ++j) {
-                if (ctx.allPassengers[j].passName == passengers[idx]) {
+            // P1-6：按稳定身份匹配乘客，不再只按姓名取第一条。
+            // 选择串形如 "张三(学生)"，先按 name(typeName) 精确匹配；
+            // 若无括号则按纯姓名匹配，但要求唯一命中，否则跳过并记事件，
+            // 避免同名乘客错绑证件/漏人。
+            const QString &key = passengers[idx];
+            int j = -1;
+            int nameHits = 0;
+            int lastNameHit = -1;
+            for (int p = 0; p < ctx.allPassengers.size(); ++p) {
+                const Passenger &candidate = ctx.allPassengers[p];
+                if (key == candidate.passName + QLatin1Char('(') + candidate.passTypeName + QLatin1Char(')')) {
+                    j = p;
                     break;
                 }
+                if (candidate.passName == key) {
+                    ++nameHits;
+                    lastNameHit = p;
+                }
             }
-            if (j >= ctx.allPassengers.size()) {
+            if (j < 0 && nameHits == 1) {
+                j = lastNameHit; // 纯姓名且唯一：兼容旧格式选择串
+            }
+            if (j < 0) {
+                // 找不到或同名歧义：整条跳过并记事件，不静默用错证件。
+                AnalysisEvent event;
+                event.kind = AnalysisEvent::Kind::PassengerIdentityAmbiguous;
+                event.detail = key;
+                build.events.append(event);
                 idx++;
                 continue;
             }

@@ -77,17 +77,27 @@ private:
 
     void queryTimeout();
     int queryTrain(const core::TrainIdentifyKey &trainKey);
-    void queryTrainStopStationReply(QNetworkReply *reply);
-    int onStopStationReply(const QVariantMap &data);
+    // P1-7：回包按值携带请求时的身份与代次；迟到回包（代次不符）直接丢弃，
+    // 不再读共享 m_currentTrain / m_currentStation 解释，避免站序错配。
+    void queryTrainStopStationReply(QNetworkReply *reply,
+                                    core::TrainIdentifyKey trainKey, quint64 generation);
+    int onStopStationReply(const QVariantMap &data, const core::TrainIdentifyKey &trainKey);
 
     int initStations(const QString &trainCode, const QVector<QString> &stations,
                      const QString &midName, const QString &midCode);
     void queryStationTicket();
-    void queryStationTicketReply(QNetworkReply *reply);
-    int onStationTicketReply(const QVariantMap &data, MidStationNotification &notification);
+    void queryStationTicketReply(QNetworkReply *reply,
+                                 QPair<QString, QString> station, quint64 generation);
+    int onStationTicketReply(const QVariantMap &data, MidStationNotification &notification,
+                             const QPair<QString, QString> &station);
 
     // 一轮开始的整体替换：车次队列、车站队列与完成标记一起归零。
     void reset();
+    // P1-7：每轮递增代次；回包按值校验，stop/reset 后迟到回包被丢弃。
+    quint64 m_generation = 0;
+    // P1-7：每类请求单飞——上一拍未回包则跳过本拍，避免回包按共享状态错配。
+    bool m_trainInFlight = false;
+    bool m_stationInFlight = false;
 
     SessionData &m_session;
     net::QueryProtocolState &m_state;

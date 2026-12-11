@@ -49,6 +49,10 @@ enum class LoginFlowEvent {
     // PollQr 只表示"轮询时刻到，探测一次"，两者都不由视图驱动。
     ScheduleQrPoll,
     CancelQrPoll,
+    // P1-5：用户离开扫码页（切到密码/短信页）时显式退出扫码态回 Idle，
+    // 使后续 BeginPassword/BeginSms 有边可达；CancelQrPoll 是 self-loop，
+    // 只停轮询不改状态，无法承担"切页"语义。
+    ExitQr,
     PollQr,           // 轮询扫码结果
     Succeeded,        // 当前步骤成功
     UamPrechecked,    // 前置校验通过，进入 UAM 密码提交
@@ -141,9 +145,13 @@ public:
     bool canBeginConf() const { return hasEdge(state(), LoginFlowEvent::BeginConf); }
     bool canBeginPassword() const { return hasEdge(state(), LoginFlowEvent::BeginPassword); }
     bool canBeginQr() const { return hasEdge(state(), LoginFlowEvent::BeginQr); }
+    // B4：只有 WaitingSms 态才接受发送短信码；界面据此在请求被接受后才启动倒计时。
+    bool canSendSms() const { return hasEdge(state(), LoginFlowEvent::SmsRequested); }
     // 轮询只在扫码态可排期/取消：视图切换只能投递意图，不能越过状态机改节奏。
     bool canScheduleQrPoll() const { return hasEdge(state(), LoginFlowEvent::ScheduleQrPoll); }
     bool canCancelQrPoll() const { return hasEdge(state(), LoginFlowEvent::CancelQrPoll); }
+    // P1-5：离开扫码页后应能进入 Idle，供密码/短信入口抢占。
+    bool canExitQr() const { return hasEdge(state(), LoginFlowEvent::ExitQr); }
 };
 
 } // namespace core::loginflow

@@ -60,6 +60,17 @@ public:
     // 余票/票价是界面状态，不再从配置模型读取；由主窗口注入当前值。
     void setShowPriceProvider(std::function<bool()> provider) { m_showPriceProvider = std::move(provider); }
 
+    // P1-1：轮次失效回调。抓票停止时必须让在途查询轮次失效（推进代次 + cancel），
+    // 否则迟到回包 generation 仍相等，会按已冻结的 wantTicket 重新下单/进候补。
+    // 由 MainWindow 接到 QuerySessionController::stopRound()。测试可注入计数器断言调用。
+    using RoundStopper = std::function<void()>;
+    void setRoundStopper(RoundStopper stopper) { m_roundStopper = std::move(stopper); }
+
+    // P1-4：确认条被覆盖/隐藏（如查询失败弹 inline error）时，由 MainWindow
+    // 调用本方法结算挂起的确认（状态回 Idle），使下次 start() 能重新弹框。
+    void rejectPendingConfirmation();
+    bool confirmationPending() const { return m_confirmation == ConfirmationState::Pending; }
+
     // A3：登录探测看门狗超时（毫秒）。默认 10s；测试可缩短以免拖慢套件。
     void setLoginProbeTimeoutMs(int ms);
 
@@ -137,8 +148,12 @@ private:
 
     // 抢票的三个状态：空闲 / 定时排队 / 正在抓。
     GrabState m_state = GrabState::Idle;
-    // 确认框弹起期间不重复提问；回调回来后统一从 startAfterConfirmation() 继续。
-    bool m_startConfirmationPending = false;
+    // P1-4：确认条状态机，取代原来的裸布尔。任何覆盖/隐藏确认条的路径都必须
+    // 把 Pending 结算为 Accepted/Rejected（并回调 onNo），避免标志永久悬挂。
+    enum class ConfirmationState { Idle, Pending, Accepted, Rejected };
+    ConfirmationState m_confirmation = ConfirmationState::Idle;
+    // P1-1：轮次失效回调（见 setRoundStopper）。
+    RoundStopper m_roundStopper;
     int m_interval = 0;
     // 高频模式的本轮计数：只影响本次抢票的轮询间隔，绝不写回用户配置。
     int m_fastIntervalRounds = 0;

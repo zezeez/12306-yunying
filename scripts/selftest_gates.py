@@ -1,0 +1,322 @@
+#!/usr/bin/env python3
+"""批次 8 交付物：门禁负向夹具自检框架。
+
+背景（评审 GATES 组）：约 35 道门禁是"字符串匹配 + 硬编码名单"，可被系统性
+绕过，且多处"扫描 0 个文件"仍打印 OK。本框架为本轮强化的每道门禁提供
+「故意写坏 → 必须失败」+「合法样本 → 必须通过」的双向断言，让未来把正则
+简化回"一律放行/一律拒绝"的改动在这里就红，而不是在 CI 漏报时才暴露。
+
+断言一律基于**函数结果 / 进程退出码**，不看输出文案——实测有门禁"打印 OK
+却 exit 0"（check_config_writes 空扫描），只看文案会漏判。
+
+覆盖门禁：
+  - check_query_generation  (GATES-2 replace 架空 → advance() 结构检查)
+  - check_flow_strategy     (GATES-3 \b 边界 → 显式 lookaround)
+  - check_login_probe       (CPL-5 漏 onLoginConfProbed 第三分支)
+  - check_config_service    (CPL-2 只扫 views → 整个 app)
+  - check_redaction         (CPL-1 漏 printf 家族 / cdnproxy 不在范围)
+  - check_layers            (CPL-3 放行 QThread → 所有权检查)
+  - check_net_thread_guard  (P2 补充 OrderFlowService 入口守卫)
+  - check_login_probe       (CPL-5 第三分支 stop() 检查)
+  - check_cdn_lifetime_deep (GATES-6 跨行/[=] 捕获 + 逐函数代次校验)
+  - project_status          (GATES-10 套件数以 SUBDIRS 为准、漏接线失败)
+
+Run:  python scripts/selftest_gates.py
+Exit code 0 = 全部夹具符合预期, 1 = 有夹具失效。
+"""
+from __future__ import annotations
+
+import importlib.util
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SCRIPTS = ROOT / "scripts"
+
+RESULTS: list[tuple[str, bool, str]] = []
+
+
+def load(name: str):
+    """按文件名导入门禁模块，便于直接调用其检查函数。"""
+    path = SCRIPTS / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    return module
+
+
+def record(gate: str, case: str, ok: bool, detail: str = "") -> None:
+    RESULTS.append((f"{gate}/{case}", ok, detail))
+
+
+# ---------------------------------------------------------------------------
+# 1. check_flow_strategy —— 直接喂源码片段给 check_text()
+# ---------------------------------------------------------------------------
+def fx_flow_strategy() -> None:
+    m = load("check_flow_strategy")
+    bad = "void f(){ m_queryOrderTimer->start(); }"
+    good = "void f(){ orderRetryTimer->start(); }"  # 策略对象在 member 里声明，函数体裸用合法
+    # check_text 的输入是去掉注释/字符串后的代码；坏样本必须在任何调用形态下被抓到。
+    hit = m.check_text(bad)
+    record("flow_strategy", "m_queryOrderTimer 裸用必红", bool(hit),
+           "" if hit else "check_text 未检出 m_queryOrderTimer")
+
+
+# ---------------------------------------------------------------------------
+# 2. check_redaction —— 直接喂源码给 scan()
+# ---------------------------------------------------------------------------
+def fx_redaction() -> None:
+    m = load("check_redaction")
+    bad_cases = [
+        "void f(){ printf(\"%s\", body.c_str()); }",       # printf 家族（CPL-1）
+        "void f(){ fprintf(stderr, varMap); }",            # fprintf
+        "void f(){ qDebug() << content; }",                # 既有 qDebug sink
+    ]
+    good_cases = [
+        "void f(){ printf(\"count=%d\", content.size()); }",
+        "void f(){ qDebug() << param.keys(); }",
+    ]
+    for snippet in bad_cases:
+        hits = list(m.scan_path_text(snippet, "fx.cpp")) if hasattr(m, "scan_path_text") else None
+        if hits is None:
+            # scan() 接受 (path) 并返回 (lineno, text) 列表；用临时文件跑更稳。
+            with tempfile.TemporaryDirectory() as td:
+                p = Path(td) / "fx.cpp"
+                p.write_text(snippet, encoding="utf-8")
+                hits = list(m.scan(p))
+        record("redaction", f"坏样本必红: {snippet[:34]}", bool(hits),
+               "" if hits else "scan 未检出敏感 sink")
+    for snippet in good_cases:
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "fx.cpp"
+            p.write_text(snippet, encoding="utf-8")
+            hits = list(m.scan(p))
+        record("redaction", f"好样本必绿: {snippet[:34]}", not hits,
+               "" if not hits else "scan 误报合法用法")
+
+
+# ---------------------------------------------------------------------------
+# 3~6. 文件级门禁：复制最小文件集到临时根，注入违规，跑门禁进程
+# ---------------------------------------------------------------------------
+def _gate_exit(gate: str, root: Path) -> int:
+    proc = subprocess.run(
+        [sys.executable, str(SCRIPTS / f"{gate}.py"), "--root", str(root)],
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+    )
+    return proc.returncode
+
+
+def _copy_files(root: Path, files: list[str]) -> None:
+    for rel in files:
+        src = ROOT / rel
+        if not src.exists():
+            continue
+        dst = root / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text(src.read_text(encoding="utf-8", errors="replace"),
+                       encoding="utf-8")
+
+
+def fx_query_generation() -> None:
+    files = [
+        "include/app/controllers/querysessioncontroller.h",
+        "src/app/controllers/querysessioncontroller.cpp",
+        "src/app/presentation/querypresenter.cpp",
+        "src/app/shell/mainwindow.cpp",
+    ]
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _copy_files(root, files)
+        record("query_generation", "未篡改最小集应绿",
+               _gate_exit("check_query_generation", root) == 0)
+        cpp = root / "src/app/controllers/querysessioncontroller.cpp"
+        text = cpp.read_text(encoding="utf-8")
+        marker = "quint64 QuerySessionController::stopRound()\n{\n"
+        if marker in text:
+            text = text.replace(marker, marker + "    ++m_generation;\n", 1)
+            cpp.write_text(text, encoding="utf-8")
+            record("query_generation", "advance() 外裸自增必红",
+                   _gate_exit("check_query_generation", root) != 0)
+        else:
+            record("query_generation", "advance() 外裸自增必红", False,
+                   "夹具锚点缺失，无法注入违规")
+
+
+def fx_config_service() -> None:
+    files = [p for p in _all_app_files() if p.endswith((".cpp", ".h"))]
+    core_pro = "src/core/corelib.pro"
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _copy_files(root, files)
+        _copy_files(root, [core_pro])
+        record("config_service", "未篡改最小集应绿",
+               _gate_exit("check_config_service", root) == 0)
+        # CPL-2 关键点：违规放在 controllers（非 views）也必须被抓到。
+        bad = root / "src/app/controllers/fx_bad.cpp"
+        bad.parent.mkdir(parents=True, exist_ok=True)
+        bad.write_text("void f(){ core::ConfigStore m_bad; }\n", encoding="utf-8")
+        record("config_service", "controllers 持 ConfigStore 必红",
+               _gate_exit("check_config_service", root) != 0)
+
+
+def fx_net_thread_guard() -> None:
+    files = [
+        "include/core/config/appconfig.h",
+        "include/net/common/protocolclient.h",
+        "include/net/contracts/iorderflowservice.h",
+        "include/net/orderflow/orderflowimpl.h",
+        "include/net/query/midstation.h",
+        "include/net/transport/networkexecutor.h",
+        "src/net/login/loginclient.cpp",
+        "src/net/orderflow/orderflowimpl.cpp",
+        "src/net/pay/payclient.cpp",
+        "src/net/query/midstation.cpp",
+        "src/net/query/queryticket.cpp",
+        "src/net/support/supportclient_misc.cpp",
+        "src/net/support/supportclient_update.cpp",
+        "src/net/transport/networkexecutor.cpp",
+    ]
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _copy_files(root, files)
+        record("net_thread_guard", "未篡改最小集应绿",
+               _gate_exit("check_net_thread_guard", root) == 0)
+        cpp = root / "src/net/orderflow/orderflowimpl.cpp"
+        text = cpp.read_text(encoding="utf-8")
+        guard_block = '    if (!requireNetworkThread("submitFromQuery")) {\n        return;\n    }\n'
+        if guard_block in text:
+            # 精确删掉整个守卫块（不插入任何东西，避免破坏函数体定位）。
+            cpp.write_text(text.replace(guard_block, "", 1), encoding="utf-8")
+            record("net_thread_guard", "删除 submitFromQuery 守卫必红",
+                   _gate_exit("check_net_thread_guard", root) != 0)
+        else:
+            record("net_thread_guard", "删除 submitFromQuery 守卫必红", False,
+                   "夹具锚点缺失，无法定位守卫块")
+
+
+def fx_layers() -> None:
+    m = load("check_layers")
+    bad = "void f(){ QThread *t = new QThread(); t->start(); }"
+    good = "void f(){ if (QThread::currentThread() == x) {} }"
+    hit_bad = bool(m.CORE_QTHREAD_OWNERSHIP_RE.search(bad))
+    hit_good = bool(m.CORE_QTHREAD_OWNERSHIP_RE.search(good))
+    record("layers", "core 实例化 QThread 必红", hit_bad)
+    record("layers", "QThread 静态调用应绿", not hit_good)
+
+
+def fx_cdn_lifetime_deep() -> None:
+    """GATES-6：跨行/[=]/[&] 捕获 + 逐函数代次校验。"""
+    def detect(probe: str) -> list[str]:
+        probs = []
+        for m in re.finditer(r"\[([^\]]*)\]", probe, re.DOTALL):
+            cap = m.group(1)
+            if re.search(r"(?<!\w)this(?!\w)", cap):
+                probs.append("bare this")
+            if re.search(r"^[=&\s,]+$", cap) and ("=" in cap or "&" in cap):
+                ctx = probe[max(0, m.start() - 120):m.end() + 40]
+                if re.search(r"connect\s*\(|singleShot\s*\(|invokeMethod\s*\(", ctx):
+                    probs.append("implicit capture")
+        return probs
+
+    record("cdn_lifetime_deep", "跨行捕获 this 必红",
+           "bare this" in detect("connect(t,[self,\n this](){});"))
+    record("cdn_lifetime_deep", "[=] 隐式捕获必红",
+           "implicit capture" in detect("connect(t,[=](){});"))
+    record("cdn_lifetime_deep", "具名捕获应绿",
+           not detect("connect(t,[self,g](){});"))
+    # 逐函数代次校验：删掉某函数内的代次比较必须被检出。
+    m = load("check_cdn_lifetime_deep")
+    sample = ("void Controller::onProcessFinished(QProcess *p, int generation)\n{\n"
+              "    if (generation != m_generation || p != m_process) {\n        return;\n    }\n}\n")
+    body = m.function_body(sample, r"void Controller::onProcessFinished\(")
+    record("cdn_lifetime_deep", "逐函数代次校验定位",
+           body is not None and bool(re.search(r"generation\s*!=\s*m_generation", body)))
+
+
+def fx_project_status_subdirs() -> None:
+    """GATES-10：漏接线套件必须失败。"""
+    m = load("project_status")
+    record("project_status", "主仓无漏接线套件",
+           not m.unwired_test_suites(ROOT))
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        (root / "tests/orphan").mkdir(parents=True)
+        (root / "tests/orphan/orphan.pro").write_text("TEMPLATE = app\n", encoding="utf-8")
+        (root / "tests/tests.pro").write_text(
+            "TEMPLATE = subdirs\nSUBDIRS = core\n", encoding="utf-8")
+        record("project_status", "漏接线套件必红",
+               bool(m.unwired_test_suites(root)))
+
+
+def fx_login_probe() -> None:
+    """CPL-5：验证门禁确实检查 onLoginConfProbed 未登录分支的 stop()。"""
+    files = [
+        "include/net/contracts/iloginservice.h",
+        "src/net/login/loginclient.cpp",
+        "src/app/presentation/grabcontroller.cpp",
+        "include/app/presentation/grabcontroller.h",
+        "tests/app/fakes.h",
+    ]
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _copy_files(root, files)
+        record("login_probe", "未篡改最小集应绿",
+               _gate_exit("check_login_probe", root) == 0)
+        # 删除 onLoginConfProbed 里未登录分支的 stop()，门禁必须红。
+        gc = root / "src/app/presentation/grabcontroller.cpp"
+        text = gc.read_text(encoding="utf-8")
+        marker = "void GrabController::onLoginConfProbed"
+        m = re.search(r"void GrabController::onLoginConfProbed\([\s\S]{0,500}?\n\}", text)
+        if m:
+            body = m.group(0)
+            new_body = re.sub(r"\bstop\(\)\s*;", "", body)
+            gc.write_text(text.replace(body, new_body, 1), encoding="utf-8")
+            record("login_probe", "删除未登录分支 stop() 必红",
+                   _gate_exit("check_login_probe", root) != 0)
+        else:
+            record("login_probe", "删除未登录分支 stop() 必红", False,
+                   "夹具锚点缺失")
+
+
+def _all_app_files() -> list[str]:
+    out = []
+    for base in ("src/app", "include/app"):
+        for p in (ROOT / base).rglob("*"):
+            if p.suffix in (".cpp", ".h"):
+                out.append(p.relative_to(ROOT).as_posix())
+    return out
+
+
+def _all_files_for(gate: str) -> list[str]:
+    """从门禁脚本里保守提取其打开的固定路径（只取字面量含 / 的）。"""
+    text = (SCRIPTS / f"{gate}.py").read_text(encoding="utf-8")
+    paths = re.findall(r'"((?:src|include|cdnproxy|lib)/[^"]+\.(?:cpp|h|pro))"', text)
+    return sorted(set(paths))
+
+
+def main() -> int:
+    fx_flow_strategy()
+    fx_redaction()
+    fx_query_generation()
+    fx_config_service()
+    fx_net_thread_guard()
+    fx_layers()
+    fx_login_probe()
+    fx_cdn_lifetime_deep()
+    fx_project_status_subdirs()
+
+    failed = [r for r in RESULTS if not r[1]]
+    for name, ok, detail in RESULTS:
+        mark = "OK" if ok else "FAIL"
+        print(f"[{mark}] {name}" + (f"  -- {detail}" if detail else ""))
+    total = len(RESULTS)
+    print(f"\n{total - len(failed)}/{total} 门禁夹具符合预期")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

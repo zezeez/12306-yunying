@@ -27,7 +27,7 @@ jobs:
       - name: Install Qt
         uses: jurplel/install-qt-action@v3
         with:
-          version: '6.6.2'
+          version: '6.12.1'
           host: 'linux'
           target: 'desktop'
           modules: 'qtcharts qtmultimedia'
@@ -51,19 +51,40 @@ jobs:
 
       # 逐个套件跑：QtTest 在部分平台上不把结果写到 stdout，
       # 显式落文件再读 Totals，与 scripts/build.sh 的做法一致。
+      # P1-10：Linux/ELF 产物没有 .exe 后缀，旧写法 find 'tst_*.exe' 命中 0 个，
+      # 循环空跑、failed=0，verify 永远绿。改为按 tests.pro 的 SUBDIRS 权威源
+      # 枚举套件，兼容有/无后缀两种产物，并对 0 命中显式失败。
       - name: Run unit tests
         run: |
           set -e
           failed=0
-          for exe in $(find tests -name 'tst_*.exe' -type f | sort); do
-            log="$(dirname "$exe")/$(basename "$exe" .exe).log"
-            "$exe" -o "$log,txt" >/dev/null 2>&1 || true
-            totals="$(grep -E '^Totals:' "$log" | tail -1 || true)"
-            printf '%-48s %s\n' "$exe" "${totals:-无 Totals 输出}"
-            if ! grep -qE '^Totals:.* 0 failed' "$log"; then
-              failed=1
-            fi
-          done
+          found=0
+          while IFS= read -r suite; do
+            [ -n "$suite" ] || continue
+            for exe in $(find "tests/$suite" -maxdepth 1 -type f \( -name 'tst_*' -o -name 'tst_*.exe' \) 2>/dev/null | sort); do
+              case "$exe" in *.exe) base="$(basename "$exe" .exe)";; *) base="$(basename "$exe")";; esac
+              log="$(dirname "$exe")/${base}.log"
+              "$exe" -o "$log,txt" >/dev/null 2>&1 || true
+              totals="$(grep -E '^Totals:' "$log" | tail -1 || true)"
+              printf '%-54s %s\n' "$exe" "${totals:-无 Totals 输出}"
+              found=$((found + 1))
+              if [ -z "$totals" ] || ! grep -qE '^Totals:.* 0 failed' "$log"; then
+                failed=1
+              fi
+            done
+          done < <(awk '
+            /^SUBDIRS *=/{f=1}
+            f{
+              line=$0; sub(/\\$/, "", line)
+              n=split(line, a, /[[:space:]]+/)
+              for(i=1;i<=n;i++) if(a[i]!="" && a[i]!="SUBDIRS" && a[i]!="=") print a[i]
+              if($0 !~ /\\$/) f=0
+            }' tests/tests.pro)
+          echo "发现的测试可执行文件数量：$found"
+          if [ "$found" -eq 0 ]; then
+            echo "未找到任何测试可执行文件（SUBDIRS 枚举或构建产物异常），停止发布"
+            exit 1
+          fi
           if [ "$failed" -ne 0 ]; then
             echo "有测试套件未通过，停止发布"
             exit 1
@@ -96,7 +117,7 @@ jobs:
       - name: Install Qt
         uses: jurplel/install-qt-action@v3
         with:
-          version: '6.6.2'
+          version: '6.12.1'
           host: 'linux'
           target: 'desktop'
           modules: 'qtcharts qtmultimedia'
@@ -188,7 +209,7 @@ jobs:
       - name: Install Qt
         uses: jurplel/install-qt-action@v3
         with:
-          version: '6.6.2'
+          version: '6.12.1'
           host: 'windows'
           target: 'desktop'
           modules: 'qtcharts qtmultimedia'
@@ -278,7 +299,7 @@ jobs:
       - name: Install Qt
         uses: jurplel/install-qt-action@v3
         with:
-          version: '6.6.2'
+          version: '6.12.1'
           host: 'mac'
           target: 'desktop'
           modules: 'qtcharts qtmultimedia'

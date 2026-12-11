@@ -189,6 +189,9 @@ def main() -> int:
             print(f"  {rel}:{lineno} [{kind}] {line}")
         return 1
 
+    if scanned == 0:
+        print("FAIL: 扫描范围为空（root 下无 src/ 或 include/ 源文件）")
+        return 1
     print(f"OK: {scanned} files keep per-round scratch out of SessionData")
     return 0
 

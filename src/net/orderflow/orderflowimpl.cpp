@@ -49,17 +49,26 @@ void OrderFlowService::setConfigProvider(
 
 void OrderFlowService::setSelectedPassengerNames(const QStringList &names)
 {
+    if (!requireNetworkThread("setSelectedPassengerNames")) {
+        return;
+    }
     m_candidate.setPassengerNames(names);
 }
 
 void OrderFlowService::setCandidateSelectionSnapshot(const QList<QString> &seatTypes,
                                                      const QSet<core::TrainIdentifyKey> &selectedTrains)
 {
+    if (!requireNetworkThread("setCandidateSelectionSnapshot")) {
+        return;
+    }
     m_candidate.setCandidateSelection(seatTypes, selectedTrains);
 }
 
 void OrderFlowService::addCandidateSeatType(QChar code)
 {
+    if (!requireNetworkThread("addCandidateSeatType")) {
+        return;
+    }
     m_candidate.addSeatType(code);
 }
 
@@ -67,6 +76,9 @@ void OrderFlowService::submitFromQuery(const SubmitTicketDraft &draft, QChar sea
                                         const QString &seats, int bedLow, int bedMiddle,
                                         int bedHigh)
 {
+    if (!requireNetworkThread("submitFromQuery")) {
+        return;
+    }
     // 本方法只在网络线程执行（界面通过 NetworkExecutor::post 投递）。检查 isBusy 与
     // 冻结快照在同一次调用里完成，期间没有别的命令能插进来：这正是修复的核心。
     // 界面线程上的 isBusy() 只是预筛，不能作为并发判断依据。
@@ -83,6 +95,9 @@ void OrderFlowService::submitFromQuery(const SubmitTicketDraft &draft, QChar sea
 
 void OrderFlowService::candidateEntry(const struct CandidateDateInfo &dInfo)
 {
+    if (!requireNetworkThread("candidateEntry")) {
+        return;
+    }
     // 候选入口同样由查询结果驱动，也只在网络线程执行。订单流程在跑时整条丢弃：
     // 即便不丢弃，候补也只推进自己的代次，不会再像单一 m_flowEpoch 那样把
     // 在途订单回包全部作废。候选流程自身的 WaitingDiffDate 重试不受影响。
@@ -95,6 +110,9 @@ void OrderFlowService::candidateEntry(const struct CandidateDateInfo &dInfo)
 
 void OrderFlowService::stopTicketFlows()
 {
+    if (!requireNetworkThread("stopTicketFlows")) {
+        return;
+    }
     stopAll();
 }
 
@@ -115,6 +133,9 @@ void OrderFlowService::stopAll()
 
 void OrderFlowService::handleError()
 {
+    if (!requireNetworkThread("handleError")) {
+        return;
+    }
     // 清理由状态机的终态钩子统一做，这里只负责把还活着的流程推到 Failed。
     // 两个流程各自持有状态：登录失效时如果只推订单流，候补流会停在排队/确认中间态，
     // 之后的回调继续按旧状态推进，界面上看起来“候补还在跑”。

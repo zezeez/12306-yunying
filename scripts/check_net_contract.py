@@ -24,6 +24,7 @@
 
 from __future__ import annotations
 
+import argparse
 import re
 import sys
 from pathlib import Path
@@ -74,7 +75,10 @@ def findings_for(root: Path) -> list[tuple[str, str]]:
 
 def main() -> int:
     script_dir = Path(__file__).resolve().parent
-    root = script_dir.parent
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--root", default=str(script_dir.parent))
+    args = ap.parse_args()
+    root = Path(args.root).resolve()
     findings = findings_for(root)
     if findings:
         print("net 契约形状门禁不过：")
@@ -85,6 +89,10 @@ def main() -> int:
         return 1
 
     headers = contract_headers(root)
+    # 扫描 0 个契约头视为失败（TC-5 统一约定：空范围不能假绿）。
+    if not headers:
+        print(f"FAIL: 扫描范围为空（{root} 下无 include/net/contracts/*.h）")
+        return 1
     print(f"OK: {len(headers)} 个 net 契约头只发事实信号，载荷不是 QVariantMap")
     return 0
 

@@ -179,7 +179,10 @@ QueryPanel::QueryPanel(const ConfigData *config, StationDirectory *directory, co
     m_showTypePb->setCheckable(true);
     m_showTypePb->setToolTip(tr("勾选后在余票单元格显示票价"));
     m_showTypePb->setAccessibleName(tr("显示票价"));
-    connect(m_showTypePb, &QPushButton::clicked, this, &QueryPanel::showTypeToggled);
+    // P2-D2：改用 toggled 而非 clicked——菜单 action 的 toggled 会 setChecked
+    // 按钮，若业务只挂 clicked，从「更多→显示票价」切换时 setChecked 不产生
+    // clicked，showTypeToggled 永不执行，菜单勾选态与真实票价显示相反。
+    connect(m_showTypePb, &QPushButton::toggled, this, &QueryPanel::showTypeToggled);
 
     // 自动刷新：默认关闭，避免无谓地打 12306；间隔由用户选择，开关状态可见。
     m_row->addSpacing(12);
@@ -447,6 +450,10 @@ void QueryPanel::setAutoRefresh(bool enabled, int seconds)
         m_refreshIntervalCb->setCurrentIndex(index);
     }
     m_refreshHint->setText(enabled ? tr("等待刷新") : tr("已关闭"));
+    // P2-D1：QSignalBlocker 抑制了 setChecked 的 toggled，恢复勾选后必须
+    // 显式发布一次事实，否则 MainWindow 的 autoRefreshChanged 处理器不执行，
+    // 界面显示"自动刷新已开启"但定时器从不启动。
+    emit autoRefreshChanged(m_autoRefreshEnabled, m_autoRefreshSeconds);
 }
 
 void QueryPanel::setRefreshHint(const QString &text)
@@ -493,7 +500,14 @@ void QueryPanel::onFromEdited()
     const QString name = m_fromLe->text().trimmed();
     if (name.isEmpty())
     {
+        // P2-D3：空输入不能只清校验错误就返回——旧 staFromCode 仍留在模型里，
+        // queryTicket 会按旧站点发查询。显式清空名称与三字码并通知订阅者。
         clearValidationError();
+        m_configService.setStationCodes(QString(), uc.staToCode);
+        core::ConfigService &setting = m_configService;
+        setting.setValue(core::kQueryTicketFromStationName, QString());
+        m_lastFromCode.clear();
+        emit selectionChanged();
         return;
     }
 
@@ -534,7 +548,12 @@ void QueryPanel::onToEdited()
     const QString name = m_toLe->text().trimmed();
     if (name.isEmpty())
     {
+        // P2-D3：清空到达站同样要同步模型，阻止按旧 staToCode 查询。
         clearValidationError();
+        m_configService.setStationCodes(uc.staFromCode, QString());
+        core::ConfigService &setting = m_configService;
+        setting.setValue(core::kQueryTicketToStationName, QString());
+        emit selectionChanged();
         return;
     }
 

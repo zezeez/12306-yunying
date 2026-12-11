@@ -88,6 +88,10 @@ QStringList analysisMessages(const core::analysis::AnalysisResult &result)
             messages.append(_("当前%1车次%2席别提交的候补订单较多，跳过...")
                                 .arg(event.trainCode, event.seatName));
             break;
+        case AnalysisEvent::Kind::PassengerIdentityAmbiguous:
+            // P1-6：乘客身份无法唯一匹配，整条已跳过；明确提示而非静默漏人。
+            messages.append(_("乘车人身份无法唯一识别，已跳过：%1").arg(event.detail));
+            break;
         }
     }
     return messages;

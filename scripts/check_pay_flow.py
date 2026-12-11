@@ -19,6 +19,7 @@ payNoCompleteOrder → payOrderInitReply → payCheckNew → payWebBusiness）�
 
 from __future__ import annotations
 
+import argparse
 import re
 import sys
 from pathlib import Path
@@ -108,7 +109,11 @@ def findings_for(root: Path) -> list[tuple[str, str]]:
 
 
 def main() -> int:
-    findings = findings_for(ROOT)
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--root", default=str(ROOT))
+    args = ap.parse_args()
+    root = Path(args.root).resolve()
+    findings = findings_for(root)
     if findings:
         print("支付状态机形状门禁不过：")
         for rel, message in findings:

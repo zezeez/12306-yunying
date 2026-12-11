@@ -132,13 +132,19 @@ def main() -> int:
 
     violations: list[str] = []
     scanned = 0
-    for base in ("src/app/views", "include/app/views"):
+    # CPL-2：门禁注释与契约声称管"任何 app 非组合根代码"，但原实现只扫
+    # views 两个目录；controllers/presentation/services/state/shell 等目录
+    # 里直接持有 ConfigStore、trim 密码、视图内 ±1 小时都能逃过。扩大到整个
+    # app 树，让规则覆盖范围与声称的一致（实测各目录当前均零命中）。
+    for base in ("src/app", "include/app"):
         for path in sorted((root / base).rglob("*")):
             if path.suffix not in (".cpp", ".h"):
                 continue
             scanned += 1
             violations.extend(check_file(path.relative_to(root).as_posix(),
                                          path.read_text(encoding="utf-8", errors="replace")))
+    if scanned == 0:
+        violations.append(f"{root}: 扫描范围为空（无 src/app / include/app 源文件）")
 
     # 规则本身必须留在 core，并被编进 corelib。
     pro = (root / "src/core/corelib.pro").read_text(encoding="utf-8")
@@ -153,7 +159,7 @@ def main() -> int:
         for item in violations:
             print("  " + item)
         return 1
-    print(f"OK: {scanned} view files keep config rules in core")
+    print(f"OK: {scanned} app files keep config rules in core")
     return 0
 
 
