@@ -17,6 +17,7 @@
 #include "core/config/config_keys.h"
 #include "core/config/config_service.h"
 #include "core/config/configdata.h"
+#include "core/domain/passenger.h"
 #include "core/domain/station_directory.h"
 #include "core/domain/train_description.h"
 #include "core/log/log_bus.h"
@@ -66,6 +67,17 @@ QList<QPair<QString, core::TrainIdentifyKey> > contentOf(const QStringList &code
     return content;
 }
 
+core::Passenger makePassenger(const QString &name, const QString &idNo,
+                              const QString &type, const QString &typeName)
+{
+    core::Passenger p;
+    p.passName = name;
+    p.passIdNo = idNo;
+    p.passType = type;
+    p.passTypeName = typeName;
+    return p;
+}
+
 void seedSelection(SelectionModel &model)
 {
     for (int i = 1; i <= 3; ++i) {
@@ -100,6 +112,9 @@ private slots:
     void autoRefreshRestorePublishesFactEvenWhileBlocked();
     void showPriceToggledSignalFollowsMenuAction();
     void clearingStationInputClearsBoundCode();
+    // 乘车人条目按 Passenger::operator==（姓名+证件号+票种）判身份：
+    // 同名不同证件、或同名同证件不同票种，都是两个人，搬移时不得互吞。
+    void passengerItemsKeyedByIdentityNotName();
 };
 
 void TstWidgets::reorderEmitsOrderChangedOnlyWhenMoved()
@@ -344,6 +359,45 @@ void TstWidgets::clearingStationInputClearsBoundCode()
     fromEdit->editingFinished();
     QCOMPARE(AppConfig::instance().data().getUserConfig().staFromCode, QString());
     QVERIFY(selectionChanged.count() >= 1);
+}
+
+void TstWidgets::passengerItemsKeyedByIdentityNotName()
+{
+    DoubleListWidget list;
+
+    // 三个"张三"：两个证件号、其中一人有成人票和学生票两种身份。
+    const core::Passenger adult = makePassenger(
+        QStringLiteral("张三"), QStringLiteral("110101199001010011"),
+        QStringLiteral("1"), QStringLiteral("成人"));
+    const core::Passenger student = makePassenger(
+        QStringLiteral("张三"), QStringLiteral("110101199001010011"),
+        QStringLiteral("3"), QStringLiteral("学生"));
+    const core::Passenger other = makePassenger(
+        QStringLiteral("张三"), QStringLiteral("110101199202020022"),
+        QStringLiteral("1"), QStringLiteral("成人"));
+
+    // 三个身份各异，展示串可能同名，但 KeyRole 各自携带不同的 Passenger。
+    list.addLeftItem(adult.displayName(), adult);
+    list.addLeftItem(student.displayName(), student);
+    list.addLeftItem(other.displayName(), other);
+    QCOMPARE(list.leftListContent().size(), 3);
+    QCOMPARE(list.leftListPassengers().size(), 3);
+
+    // 把"学生张三"选到右侧：只搬走这一条，另两条"张三"留在左侧。
+    list.addRightItem(student.displayName(), student);
+    QCOMPARE(list.leftListPassengers().size(), 2);
+    QCOMPARE(list.rightListPassengers().size(), 1);
+    QCOMPARE(list.rightListPassengers().first(), student);
+
+    // 再把"学生张三"移回左侧：按身份找到同一条并搬回，不会吞掉别人。
+    list.addLeftItem(student.displayName(), student);
+    QCOMPARE(list.leftListPassengers().size(), 3);
+    QCOMPARE(list.rightListPassengers().size(), 0);
+
+    const QList<core::Passenger> left = list.leftListPassengers();
+    QVERIFY(left.contains(adult));
+    QVERIFY(left.contains(student));
+    QVERIFY(left.contains(other));
 }
 
 int main(int argc, char *argv[])

@@ -120,14 +120,14 @@ void PassengerDialog::syncSelection()
     m_selection->setPassengers(names);
 }
 
-void PassengerDialog::addSelectedPassenger(const QString &passengerName)
+void PassengerDialog::addSelectedPassenger(const core::Passenger &passenger)
 {
-    dListWidget->addRightItem(passengerName, Qt::MatchExactly);
+    dListWidget->addRightItem(passenger.displayName(), passenger);
 }
 
-void PassengerDialog::addUnSelectedPassenger(const QString &passengerName)
+void PassengerDialog::addUnSelectedPassenger(const core::Passenger &passenger)
 {
-    dListWidget->addLeftItem(passengerName, Qt::MatchExactly);
+    dListWidget->addLeftItem(passenger.displayName(), passenger);
 }
 
 void PassengerDialog::clearPassenger()

@@ -561,13 +561,14 @@ void MainWindow::connectServiceEvents()
             m_stopStations, &app::StopStationFlow::show, Qt::QueuedConnection);
     // 乘车人完整资料不再在界面镜像：由 QueryTicket 在分析前从网络侧 sessionData
     // 按值填入 SelectionContext。界面只经 passengerListsUpdated 展示"选了谁"。
+    // 载荷是结构化 Passenger，界面按身份值搬移，不再按展示串猜人。
     connect(m_queryService, &IQueryService::passengerListsUpdated, this,
-            [this](const QStringList &selected, const QStringList &unselected) {
+            [this](const QList<core::Passenger> &selected, const QList<core::Passenger> &unselected) {
         m_selection->passengerDialog()->clearPassenger();
-        for (const QString &passenger : selected) {
+        for (const core::Passenger &passenger : selected) {
             m_selection->passengerDialog()->addSelectedPassenger(passenger);
         }
-        for (const QString &passenger : unselected) {
+        for (const core::Passenger &passenger : unselected) {
             m_selection->passengerDialog()->addUnSelectedPassenger(passenger);
         }
     }, Qt::QueuedConnection);

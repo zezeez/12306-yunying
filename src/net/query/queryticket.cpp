@@ -29,6 +29,8 @@ QueryTicket::QueryTicket(HttpTransport &http, NetMetrics &metrics, core::LogBus 
     // 排队连接需要这个类型：注册放在构造函数里，任何入口（含测试工具）
     // 只要创建了 QueryTicket 就不会静默丢信号。
     qRegisterMetaType<QVector<PassengerInfo>>("QVector<PassengerInfo>");
+    // passengerListsUpdated 现在发结构化 Passenger 列表，排队到界面线程需注册。
+    qRegisterMetaType<QList<core::Passenger>>("QList<core::Passenger>");
     qRegisterMetaType<core::TicketQueryResult>("core::TicketQueryResult");
     // 回包里算好的分析结果要排队送到界面线程，必须注册为元类型。
     qRegisterMetaType<core::analysis::TicketQueryAnalysis>(
@@ -393,8 +395,18 @@ void QueryTicket::getPassengerInfoReply(QNetworkReply *reply)
 
     const QStringList selectedPassengers = m_selectionNames ? m_selectionNames() : QStringList();
     sessionData.mutablePassengers().clear();
-    QStringList selectedPassengerItems;
-    QStringList unselectedPassengerItems;
+    // 载荷是结构化 Passenger，不再是拼出来的展示串。界面按 operator== 判定
+    // "同一人"（含证件号+票种），同名成人/学生是两条独立记录。
+    QList<PassengerInfo> selectedPassengerItems;
+    QList<PassengerInfo> unselectedPassengerItems;
+
+    // selectedPassengers 来自持久化配置，历史格式是展示串 name(typeName) 或
+    // 纯姓名。读入侧仍按串比对（兼容旧配置），但只用来决定初始归属；一旦
+    // 进入界面，身份就由 Passenger 值对象承担。
+    auto isSelectedName = [&selectedPassengers](const PassengerInfo &pinfo) {
+        return selectedPassengers.contains(pinfo.displayName()) ||
+               selectedPassengers.contains(pinfo.passName);
+    };
 
     foreach (auto i, list) {
         QVariantMap map = i.toMap();
@@ -403,15 +415,10 @@ void QueryTicket::getPassengerInfoReply(QNetworkReply *reply)
         pinfo = sessionData.setPassengerInfo(map);
         sessionData.mutablePassengers().push_back(pinfo);
 
-        // P1-6：selectedPassengers 现在是稳定身份串 name(typeName)，直接用完整串判定；
-        // 同时兼容旧格式纯姓名。避免刷新时把账户里所有同名者一并选中。
-        const QString displayKey = pinfo.passName + '(' + pinfo.passTypeName + ')';
-        const bool isSelected = selectedPassengers.contains(displayKey) ||
-                                selectedPassengers.contains(pinfo.passName);
-        if (isSelected) {
-            selectedPassengerItems.append(displayKey);
+        if (isSelectedName(pinfo)) {
+            selectedPassengerItems.append(pinfo);
         } else {
-            unselectedPassengerItems.append(displayKey);
+            unselectedPassengerItems.append(pinfo);
         }
     }
     sessionData.mutableDjPassengers().clear();
@@ -423,13 +430,10 @@ void QueryTicket::getPassengerInfoReply(QNetworkReply *reply)
 
             pinfo = sessionData.setPassengerInfo(map);
             sessionData.mutableDjPassengers().push_back(pinfo);
-            const QString displayKey = pinfo.passName + '(' + pinfo.passTypeName + ')';
-            const bool isSelected = selectedPassengers.contains(displayKey) ||
-                                    selectedPassengers.contains(pinfo.passName);
-            if (isSelected) {
-                selectedPassengerItems.append(displayKey);
+            if (isSelectedName(pinfo)) {
+                selectedPassengerItems.append(pinfo);
             } else {
-                unselectedPassengerItems.append(displayKey);
+                unselectedPassengerItems.append(pinfo);
             }
         }
     }

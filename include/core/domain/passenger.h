@@ -1,6 +1,7 @@
 #ifndef CORE_DOMAIN_PASSENGER_H
 #define CORE_DOMAIN_PASSENGER_H
 
+#include <QDebug>
 #include <QString>
 #include <QMetaType>
 
@@ -20,6 +21,13 @@ struct Passenger
     // 直接取反，保证两者严格互补、判等逻辑只有一份。
     bool operator!=(const Passenger &other) const { return !(*this == other); }
 
+    // 展示串：仅给人看，不参与身份判定。身份判定一律用 operator==。
+    // 票种名放进展示串，是为了让同名成人/学生在界面上可区分。
+    QString displayName() const { return passName + QLatin1Char('(') + passTypeName + QLatin1Char(')'); }
+
+    // 空键：不指向任何乘车人（姓名与证件号都为空）。列表按键查找时跳过它。
+    bool isEmpty() const { return passName.isEmpty() && passIdNo.isEmpty(); }
+
     QString allEncStr;
     QString passName;
     QString code;
@@ -33,7 +41,17 @@ struct Passenger
     QString indexId;
 };
 
+// QTest 的 QCOMPARE 比较失败时要能打印出差异（姓名/证件号/票种）。
+// 自由函数（非模板），放在 core 命名空间里由 ADL 找到。
+inline QDebug operator<<(QDebug dbg, const Passenger &p)
+{
+    QDebugStateSaver saver(dbg);
+    dbg.nospace();
+    dbg << "Passenger(" << p.passName << ", " << p.passIdNo << ", " << p.passType << ")";
+    return dbg;
 }
+
+} // namespace core
 
 using PassengerInfo = core::Passenger;
 

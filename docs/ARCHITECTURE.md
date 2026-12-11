@@ -340,7 +340,7 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
 | 契约 | 事实信号 |
 | --- | --- |
 | `ILoginService` | `loginSucceeded` / `logoutSucceeded` / `loginConfProbed(bool)` / `loginProbeRejected` / `qrCodeLoginAvailable(bool)` / `qrCodeLoadingChanged(bool)` / `qrCodeReceived(core::QrCodePayload)` / `qrCodeStatusChanged(int)` / `loginStageChanged(core::LoginStage)` / `loginFlowStateChanged(core::loginflow::LoginFlowState)` / `loginFlowRejected(QString)` / `smsRequestAccepted` / `loginReminderChanged(QString)` / `loginStateLost` / `loginMessage(QString)` |
-| `IQueryService` | `ticketAnalysisReady(core::analysis::TicketQueryAnalysis)` / `stopStationResultReceived(core::StopStationTable)` / `passengerListsUpdated` / `saleTimeStationsReceived(core::SaleTimeStations)` / `saleTimeCatalogReceived(core::SaleTimeCatalog)` / `relayTimeListReceived(core::RelayTimeList)` / `sessionExpired` / `infoMessage(core::FeedbackMessage)` |
+| `IQueryService` | `ticketAnalysisReady(core::analysis::TicketQueryAnalysis)` / `stopStationResultReceived(core::StopStationTable)` / `passengerListsUpdated(QList<core::Passenger> 选中, QList<core::Passenger> 未选)` / `saleTimeStationsReceived(core::SaleTimeStations)` / `saleTimeCatalogReceived(core::SaleTimeCatalog)` / `relayTimeListReceived(core::RelayTimeList)` / `sessionExpired` / `infoMessage(core::FeedbackMessage)` |
 | `IOrderFlowService` | `orderSucceeded` / `candidateFinished` / `flowTerminated(core::orderflow::FlowTermination)` / `ticketedNoticeReady(core::notify::TicketedNotice)` |
 | `IPayService` | `paymentPageReady(QUrl)` / `paymentStateChanged(core::payflow::PayFlowState)` |
 | `ISupportService` | `wxNotifyReplyReceived(core::WxNotifyReply)` / `wxNotifyStatusReceived(core::WxNotifyStatus)` / `updateInfoReceived(core::UpdateInfo)` / `downloadProgressInitialized` / `downloadFailed` / `downloadFinished` / `downloadProgressUpdated` / `stationNamesReceived(StationDirectory)` / `midStationNotificationReady(net::MidStationNotice,QUrl)` |
@@ -378,6 +378,12 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   中间站查询（`MidTrainQuery`）也不再按空格切串还原车次号与站名。
   `scripts/check_selection_key.py` 守着这条不变量：车次身份集合不得退回字符串容器，
   `KeyRole` 里的键不得 `toString()`，`core::trainLabelBody` 只允许出现在定义处与测试里。
+- **乘车人身份同样是结构化值对象**：`core::Passenger::operator==`（姓名 + 证件号 + 票种）
+  是"是否同一人"的唯一判据，同名成人/学生、同名不同证件号都是不同的人。
+  `IQueryService::passengerListsUpdated` 传 `QList<core::Passenger>` 而非拼好的展示串；
+  `DoubleListWidget` 的乘车人条目把 Passenger 放进 `KeyRole`，`addSelectedPassenger` /
+  `addUnSelectedPassenger` 按 `operator==` 搬移，不再按名字 `findItems`。
+  展示串由 `Passenger::displayName()`（`name(typeName)`）单独生成，只给人看，且不参与判等。
 - **车次号与 12306 内部编号是两回事**：`core::TrainIdentifyKey::m_trainCode` 是显示车次号
   （如 `G1`），`core::TrainChoice::trainNo` 才是 12306 内部编号（请求参数用）。
   不要把两者混用，也不要用 `trainNoMap`（按车次号索引）去区分同一车次号的不同区段。

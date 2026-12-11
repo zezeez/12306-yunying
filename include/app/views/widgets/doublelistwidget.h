@@ -9,6 +9,7 @@
 #include <QHBoxLayout>
 
 #include "core/domain/train_identify_key.h"
+#include "core/domain/passenger.h"
 
 // 双列移动列表：左边是"未选中"，右边是"已选中"。
 //
@@ -37,6 +38,10 @@ public:
     void delRightItem(const QString &text, enum Qt::MatchFlag flag);
     void addRightItem(QListWidgetItem *item);
     void delRightItem(QListWidgetItem *item);
+    // 乘车人条目：展示串只给人看，身份放在 KeyRole 的结构化 Passenger 里。
+    // 搬移/去重按 Passenger::operator==（含证件号+票种），同名不同人不互吞。
+    void addLeftItem(const QString &text, const core::Passenger &passenger);
+    void addRightItem(const QString &text, const core::Passenger &passenger);
     QList<QListWidgetItem*> findLeftItem(const QString& text, enum Qt::MatchFlag flag);
     QList<QListWidgetItem*> findRightItem(const QString& text, enum Qt::MatchFlag flag);
     bool moveLeftItemToRight(const QString &text, enum Qt::MatchFlag flag);
@@ -83,6 +88,9 @@ public:
     // 两侧条目携带的键（没有键的条目不计入）。
     QList<core::TrainIdentifyKey> leftListKeys() const;
     QList<core::TrainIdentifyKey> rightListKeys() const;
+    // 两侧条目携带的乘车人身份（KeyRole 里是 Passenger 的条目才计入）。
+    QList<core::Passenger> leftListPassengers() const;
+    QList<core::Passenger> rightListPassengers() const;
     void setLeftCurrentRow(int row);
     void setRightCurrentRow(int row);
 

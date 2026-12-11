@@ -6,7 +6,7 @@
 > 这份清单存在的理由：评审 finding 14 指出文档里的数字没有生成机制，
 > 正在退化成不可信的「历史快照」。
 
-生成时的提交：`7da79bb`
+生成时的提交：`8e29648`
 
 ## 测试
 
@@ -50,7 +50,7 @@
 
 | 文件 | 行数 |
 | --- | ---: |
-| `src/app/shell/mainwindow.cpp` | 1568 |
+| `src/app/shell/mainwindow.cpp` | 1569 |
 | `include/app/shell/mainwindow.h` | 269 |
 | `src/app/views/dialogs/settingdialog.cpp` | 216 |
 | `include/app/views/dialogs/settingdialog.h` | 103 |

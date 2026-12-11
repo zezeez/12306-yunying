@@ -3,6 +3,7 @@
 #include <QDialog>
 #include <QPushButton>
 #include "app/views/widgets/doublelistwidget.h"
+#include "core/domain/passenger.h"
 
 namespace net { class NetworkExecutor; }
 class IQueryService;
@@ -22,8 +23,10 @@ public:
     void refreshPassengerInfo();
     void updateSelectedTips(int leftCount, int rightCount);
     void setUnselectedPassenger();
-    void addSelectedPassenger(const QString &passengerName);
-    void addUnSelectedPassenger(const QString &passengerName);
+    // 参数是结构化乘车人身份；列表按 Passenger::operator== 判定"同一人"，
+    // 展示串由 displayName() 统一生成，不在这里做字符串拼接或名字比较。
+    void addSelectedPassenger(const core::Passenger &passenger);
+    void addUnSelectedPassenger(const core::Passenger &passenger);
     void clearUnSelectedPassenger();
     void clearSelectedPassenger();
     void clearPassenger();

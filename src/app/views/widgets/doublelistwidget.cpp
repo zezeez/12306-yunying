@@ -14,7 +14,27 @@ QListWidgetItem *findItemByKey(QListWidget *list, const core::TrainIdentifyKey &
     }
     for (int row = 0; row < list->count(); ++row) {
         QListWidgetItem *item = list->item(row);
-        if (item->data(DoubleListWidget::KeyRole).value<core::TrainIdentifyKey>() == key) {
+        const QVariant keyData = item->data(DoubleListWidget::KeyRole);
+        if (keyData.userType() == qMetaTypeId<core::TrainIdentifyKey>() &&
+            keyData.value<core::TrainIdentifyKey>() == key) {
+            return item;
+        }
+    }
+    return nullptr;
+}
+
+// 按键找乘车人条目：KeyRole 里必须是 Passenger 才参与比较，避免把车次键
+// 误读成乘客。比较走 Passenger::operator==（姓名+证件号+票种），不做字符串往返。
+QListWidgetItem *findItemByPassenger(QListWidget *list, const core::Passenger &passenger)
+{
+    if (passenger.isEmpty()) {
+        return nullptr;
+    }
+    for (int row = 0; row < list->count(); ++row) {
+        QListWidgetItem *item = list->item(row);
+        const QVariant keyData = item->data(DoubleListWidget::KeyRole);
+        if (keyData.userType() == qMetaTypeId<core::Passenger>() &&
+            keyData.value<core::Passenger>() == passenger) {
             return item;
         }
     }
@@ -133,6 +153,20 @@ void DoubleListWidget::addLeftItem(const QString &text, enum Qt::MatchFlag flag)
     addLeftItem(item);
 }
 
+void DoubleListWidget::addLeftItem(const QString &text, const core::Passenger &passenger)
+{
+    // 对侧（已选）若已有同一乘车人，按身份搬回左侧，不留第二份。
+    QListWidgetItem *item = findItemByPassenger(rightListWidget, passenger);
+    if (item == nullptr) {
+        item = new QListWidgetItem;
+    } else {
+        rightListWidget->takeItem(rightListWidget->row(item));
+    }
+    item->setText(text);
+    item->setData(KeyRole, QVariant::fromValue(passenger));
+    addLeftItem(item);
+}
+
 void DoubleListWidget::delLeftItem(const QString &text, enum Qt::MatchFlag flag)
 {
     QList<QListWidgetItem *> itemList = leftListWidget->findItems(text, flag);
@@ -168,6 +202,20 @@ void DoubleListWidget::addRightItem(const QString &text,  enum Qt::MatchFlag fla
         item = leftListWidget->takeItem(leftListWidget->row(itemList[0]));
     }
     item->setText(text);
+    addRightItem(item);
+}
+
+void DoubleListWidget::addRightItem(const QString &text, const core::Passenger &passenger)
+{
+    // 对侧（未选）若已有同一乘车人，按身份搬到右侧，不留第二份。
+    QListWidgetItem *item = findItemByPassenger(leftListWidget, passenger);
+    if (item == nullptr) {
+        item = new QListWidgetItem;
+    } else {
+        leftListWidget->takeItem(leftListWidget->row(item));
+    }
+    item->setText(text);
+    item->setData(KeyRole, QVariant::fromValue(passenger));
     addRightItem(item);
 }
 
@@ -625,8 +673,11 @@ QList<core::TrainIdentifyKey> DoubleListWidget::leftListKeys() const
 {
     QList<core::TrainIdentifyKey> keys;
     for (int row = 0; row < leftListWidget->count(); ++row) {
-        const core::TrainIdentifyKey key = leftListWidget->item(row)->data(KeyRole)
-                                               .value<core::TrainIdentifyKey>();
+        const QVariant keyData = leftListWidget->item(row)->data(KeyRole);
+        if (keyData.userType() != qMetaTypeId<core::TrainIdentifyKey>()) {
+            continue;
+        }
+        const core::TrainIdentifyKey key = keyData.value<core::TrainIdentifyKey>();
         if (!key.isEmpty()) {
             keys.append(key);
         }
@@ -638,13 +689,48 @@ QList<core::TrainIdentifyKey> DoubleListWidget::rightListKeys() const
 {
     QList<core::TrainIdentifyKey> keys;
     for (int row = 0; row < rightListWidget->count(); ++row) {
-        const core::TrainIdentifyKey key = rightListWidget->item(row)->data(KeyRole)
-                                               .value<core::TrainIdentifyKey>();
+        const QVariant keyData = rightListWidget->item(row)->data(KeyRole);
+        if (keyData.userType() != qMetaTypeId<core::TrainIdentifyKey>()) {
+            continue;
+        }
+        const core::TrainIdentifyKey key = keyData.value<core::TrainIdentifyKey>();
         if (!key.isEmpty()) {
             keys.append(key);
         }
     }
     return keys;
+}
+
+QList<core::Passenger> DoubleListWidget::leftListPassengers() const
+{
+    QList<core::Passenger> passengers;
+    for (int row = 0; row < leftListWidget->count(); ++row) {
+        const QVariant keyData = leftListWidget->item(row)->data(KeyRole);
+        if (keyData.userType() != qMetaTypeId<core::Passenger>()) {
+            continue;
+        }
+        const core::Passenger passenger = keyData.value<core::Passenger>();
+        if (!passenger.isEmpty()) {
+            passengers.append(passenger);
+        }
+    }
+    return passengers;
+}
+
+QList<core::Passenger> DoubleListWidget::rightListPassengers() const
+{
+    QList<core::Passenger> passengers;
+    for (int row = 0; row < rightListWidget->count(); ++row) {
+        const QVariant keyData = rightListWidget->item(row)->data(KeyRole);
+        if (keyData.userType() != qMetaTypeId<core::Passenger>()) {
+            continue;
+        }
+        const core::Passenger passenger = keyData.value<core::Passenger>();
+        if (!passenger.isEmpty()) {
+            passengers.append(passenger);
+        }
+    }
+    return passengers;
 }
 
 void DoubleListWidget::updateMoveEnable()

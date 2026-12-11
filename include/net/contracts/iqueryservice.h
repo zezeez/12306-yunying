@@ -78,9 +78,11 @@ signals:
     void ticketAnalysisReady(const core::analysis::TicketQueryAnalysis &analysis);
     // 经停站表已就绪。
     void stopStationResultReceived(const core::StopStationTable &table);
-    // 乘车人只发"选了谁"的展示事实；完整资料（证件号等）留在网络侧 sessionData，
-    // 由 QueryTicket 在分析前按值填进 SelectionContext，不作为信号广播。
-    void passengerListsUpdated(const QStringList &selected, const QStringList &unselected);
+    // 乘车人发结构化值对象（姓名+证件号+票种身份），不再发拼出来的展示串。
+    // 界面据此用 Passenger::operator== 判定"同一人"，同名成人/学生互不混淆；
+    // 展示串由 Passenger::displayName() 统一生成。sessionData 里仍是同一批资料。
+    void passengerListsUpdated(const QList<core::Passenger> &selected,
+                               const QList<core::Passenger> &unselected);
     // 起售车站查询结果（车站代码 → 站名）。
     void saleTimeStationsReceived(const core::SaleTimeStations &stations);
     // 全站缓存起售时刻。
