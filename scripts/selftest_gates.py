@@ -152,7 +152,7 @@ def fx_config_service() -> None:
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
         _copy_files(root, files)
-        _copy_files(root, [core_pro])
+        _copy_files(root, [core_pro, "src/core/config/appconfig.cpp"])
         record("config_service", "未篡改最小集应绿",
                _gate_exit("check_config_service", root) == 0)
         # CPL-2 关键点：违规放在 controllers（非 views）也必须被抓到。
@@ -161,6 +161,23 @@ def fx_config_service() -> None:
         bad.write_text("void f(){ core::ConfigStore m_bad; }\n", encoding="utf-8")
         record("config_service", "controllers 持 ConfigStore 必红",
                _gate_exit("check_config_service", root) != 0)
+
+    # P3-1：把 s_instance 发布挪到加载/快照之前，门禁必须报红。
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _copy_files(root, files)
+        _copy_files(root, [core_pro, "src/core/config/appconfig.cpp"])
+        cpp = root / "src/core/config/appconfig.cpp"
+        text = cpp.read_text(encoding="utf-8")
+        anchor = "    configData.loadFromStore();\n"
+        if anchor not in text:
+            record("config_service", "单例早发布必红", False,
+                   "夹具锚点缺失，无法注入早发布")
+        else:
+            cpp.write_text(text.replace(
+                anchor, "    s_instance = this;\n" + anchor, 1), encoding="utf-8")
+            record("config_service", "单例早发布必红",
+                   _gate_exit("check_config_service", root) != 0)
 
 
 def fx_net_thread_guard() -> None:

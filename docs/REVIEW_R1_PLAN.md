@@ -496,13 +496,18 @@
 
 ## 13. P3 清理
 
-- `appconfig.cpp:26`：`s_instance` 发布移到构造末尾。
-- `config_store.cpp:296`：`setValue` 提前 return 跳过 `sync()`，与契约矛盾。
-- 更新链半成品清理（随批次 9）。
-- `net-transport-5` / `core-domain-8` / `core-domain-9`（SM4 解填充只校验末字节）。
-- `ARCHITECTURE.md:342` 接口面清单仍列已删除信号，补 `ticketAnalysisReady/ticketedNoticeReady`。
-- `check_business_error` 只匹配一种拼写、只扫两个文件。
-- `SecretStore` 的 QtConcurrent/20s 超时/重入路径补测试。
+> **执行状态（2026-12-11）**：P3-1/2/7/8/9/10 已关闭并有实测证据；本轮还修复了
+> E6/B10 改造引入的 `MidTrainQuery::onStationTicketReply()` 局部遮蔽回归（通知事实
+> 写进局部变量，外层永远发不出信号），由 `tst_endpoints` 源码断言锁定。
+> P3-3/4/5/6 属批次 9 更新链（`UPDATE_CHECK_ENABLED=0`），按计划仍未启动。
+
+- [x] `appconfig.cpp:26`：`s_instance` 发布移到构造末尾 + 静态门禁校验顺序。
+- [x] `config_store.cpp:296`：`setValue` 提前 return 跳过 `sync()`，与契约矛盾 + 即时读盘用例。
+- [ ] 更新链半成品清理（随批次 9，未启动）。
+- [x] `net-transport-5` / `core-domain-8` / `core-domain-9`（SM4 解填充只校验末字节；更新链 5/8 随批次 9）。
+- [x] `ARCHITECTURE.md:342` 接口面清单与代码一致，并由 `check_net_contract.py` 持续校验。
+- [x] `check_business_error` 覆盖全 `src/net` 与多种判定/包装写法，别名写法负向夹具报红。
+- [x] `SecretStore` 补 12 线程并发往返、退出 drain、超时路径静态锁。
 
 ---
 
@@ -563,11 +568,11 @@
 批次 0.5–8 的完成状态（2026-12-11 修复轮）：
 
 - [ ] 全部 P1 有对应 QtTest/集成测试且 CI 红绿验证——本轮 10 项 P1 核心修复已落地并编译验证，但仅 Cookie 父域往返新增了确定性用例；逐项失败用例补测未全部完成。
-- [x] 本轮强化的门禁负向夹具全部接入：`selftest_gates.py` 33 个双向用例，删除守卫/接口新增入口/引入越界必红。
+- [x] 本轮强化的门禁负向夹具全部接入：`selftest_gates.py` 34 个双向用例，删除守卫/接口新增入口/单例早发布必红；`check_net_contract.py` / `check_business_error.py` 另带内建自测。
 - [ ] `mainwindow.cpp` 行数达标（≤1200）、全仓 `advance()` 单点——AB-5 属 L 规模重构，本轮未收敛（当前行数见 §15 清单）。
 - [x] release 工作流在任一测试失败时阻断 tag 发布：SUBDIRS 枚举 + 0 命中显式失败。
 - [x] 退出路径用例（在途请求 + 定时器）稳定通过 20 次：`tst_net.destructsWithInFlightWorkStress` 与 `tst_cdn.destroyImmediatelyAfterStartStress` 均已连续 20 次通过；反向 teardown 负向夹具仍见 E8 `[~]`。
-- [ ] 文档 `ARCHITECTURE.md` 接口面清单与代码一致——未更新。
+- [x] 文档 `ARCHITECTURE.md` 接口面清单与代码一致——`check_net_contract.doc_signal_findings()` 逐服务比对信号名集合，自带少列/多列负向夹具。
 - [x] 本机基线保持绿：`scripts/build.sh` EXIT=0（26 套件 / 37 门禁全绿；用例数逐轮递增，见最近一次构建日志）。
 - [ ] 后续 P2 长尾已补关 C1/C2/C5（core 可订性谓词、`spendDaysOf` 常数时间、重定向 https+host 白名单）、B4（短信倒计时后置）、B5/B6/B7（传输失败分类、单在途计时器、Qt 错误码对齐）、B10/E6（值对象载荷 + 展示字段白名单）、CPL-4（按控件类型扫描 + 构造测试）、GATES-4（全门面入口自动名单）、A3/A1/E4/E8/E10（压测、退出 drain、别名写入、登记校验等）。仍缺 AB-5、GATES-5 类型系统视图、GATES-9 反向夹具、B1/B8/B9 等。
 - [x] TOOLCHAIN-1..4 关闭：构建脚本路径可移植、Qt 版本单一来源（§2）。

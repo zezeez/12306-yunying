@@ -76,6 +76,41 @@ def strip_code(text: str) -> str:
     return "".join(out)
 
 
+def check_singleton_publish(root: Path) -> list[str]:
+    """P3-1：单例指针必须在配置加载与首份快照发布之后才可见。"""
+    path = root / "src/core/config/appconfig.cpp"
+    if not path.exists():
+        return [f"{path.as_posix()}: 缺少 appconfig.cpp，无法校验单例发布时机"]
+    code = strip_code(path.read_text(encoding="utf-8", errors="replace"))
+    m = re.search(r"AppConfig::AppConfig\s*\([^)]*\)\s*:\s*[^{]*\{", code)
+    if m is None:
+        return [f"{path.as_posix()}: 找不到 AppConfig 构造函数"]
+    brace = code.find("{", m.end() - 1)
+    depth = 0
+    end = brace
+    for i in range(brace, len(code)):
+        if code[i] == "{":
+            depth += 1
+        elif code[i] == "}":
+            depth -= 1
+            if depth == 0:
+                end = i + 1
+                break
+    body = code[brace:end]
+    markers = {
+        "loadFromStore": "configData.loadFromStore()",
+        "publishSnapshot": "publishedSnapshot =",
+        "publishSingleton": "s_instance = this",
+    }
+    pos = {name: body.find(marker) for name, marker in markers.items()}
+    for name, where in pos.items():
+        if where < 0:
+            return [f"{path.as_posix()}: 构造函数缺少 {markers[name]}"]
+    if not (pos["loadFromStore"] < pos["publishSnapshot"] < pos["publishSingleton"]):
+        return [f"{path.as_posix()}: P3-1 s_instance 早于 loadFromStore/publishedSnapshot"]
+    return []
+
+
 def check_file(rel: str, text: str) -> list[str]:
     code = strip_code(text)
     findings: list[str] = []
@@ -145,6 +180,9 @@ def main() -> int:
                                          path.read_text(encoding="utf-8", errors="replace")))
     if scanned == 0:
         violations.append(f"{root}: 扫描范围为空（无 src/app / include/app 源文件）")
+
+    # P3-1：单例发布顺序属于配置服务的硬契约，不能只在代码注释里写。
+    violations.extend(check_singleton_publish(root))
 
     # 规则本身必须留在 core，并被编进 corelib。
     pro = (root / "src/core/corelib.pro").read_text(encoding="utf-8")

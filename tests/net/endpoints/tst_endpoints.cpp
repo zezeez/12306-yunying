@@ -15,6 +15,7 @@ private slots:
     void candidateConfirmUsesCandidateEndpoint();
     void redirectsAreCapped();
     void midStationHasNoOwnerBackPointer();
+    void midStationNotificationUsesOuterValueObject();
     void httpTransportHasSingleSendEntry();
     void coreHasNoTableLayoutOrGodHeader();
     void protocolConstantsStayOutOfUi();
@@ -116,6 +117,23 @@ void EndpointTest::midStationHasNoOwnerBackPointer()
     QVERIFY(!impl.contains(QStringLiteral("owner->")));
     QVERIFY(impl.contains(QStringLiteral("m_state.leftTicketUrl")));
     QVERIFY(impl.contains(QStringLiteral("m_state.frozenTrain")));
+}
+
+// B10 回归防护：onStationTicketReply 必须把事实写回调用方传入的 notice。
+// 曾经在函数内重新声明同名局部变量，解析结果写进了局部变量，外层判断为空，
+// midStationNotificationReady 永远不发（编译只剩一个 unused-parameter warning）。
+void EndpointTest::midStationNotificationUsesOuterValueObject()
+{
+    const QString impl = readSource(QStringLiteral("../../../src/net/query/midstation.cpp"));
+    QVERIFY(!impl.isEmpty());
+    const QString body = functionBody(
+        impl, QStringLiteral("int MidTrainQuery::onStationTicketReply"));
+    QVERIFY(!body.isEmpty());
+    QVERIFY2(!body.contains(QStringLiteral("net::MidStationNotice notice;")),
+             "不得重新声明 notice 遮蔽形参");
+    QVERIFY(body.contains(QStringLiteral("notice.trainCode")));
+    QVERIFY(body.contains(QStringLiteral("notice.midStation")));
+    QVERIFY(impl.contains(QStringLiteral("m_publishNotification(notice")));
 }
 
 // 传输层只剩一个请求入口；请求形态由 HttpRequest 值描述，四项横切关注点

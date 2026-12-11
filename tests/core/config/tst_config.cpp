@@ -168,6 +168,7 @@ private slots:
     void loaderCoversEverySchemaKey();
     void everySchemaKeyHasABinding();
     void perKeyWriteUpdatesLiveModelButNotSnapshot();
+    void setValueIsVisibleOnDiskImmediately();
     void ensureFreshReusesSnapshotWhenUnchanged();
     void ensureFreshRefreshesAfterLiveModelWrites();
     void saveToStoreRoundTripsThroughLoad();
@@ -585,6 +586,24 @@ void ConfigTest::perKeyWriteUpdatesLiveModelButNotSnapshot()
 
     appConfig.commitNow();
     QCOMPARE(appConfig.snapshot()->getGrabTicketSetting().frozenSeconds, 777);
+}
+
+// P3-2：写入契约承诺"每次 setValue 都落盘"。以前模型同步后提前 return，
+// 只靠 300ms 去抖提交；强杀会丢最后一段。这里用另一个 QSettings 实例直接读盘，
+// 不调用 store.sync()/commitNow()，锁定即时持久化承诺。
+void ConfigTest::setValueIsVisibleOnDiskImmediately()
+{
+    core::ConfigStore store;
+    const QByteArray key(core::kGrabSettingFrozenSeconds);
+    const int before = store.value(QString::fromLatin1(key)).toInt();
+    store.setValue(QString::fromLatin1(key), before + 991);
+
+    QSettings raw;
+    raw.sync();
+    QCOMPARE(raw.value(QString::fromLatin1(key)).toInt(), before + 991);
+
+    store.setValue(QString::fromLatin1(key), before);
+    raw.sync();
 }
 
 // 跨线程投递前的 ensureFresh() 是版本号 COW：活配置没变时复用同一份不可变快照，

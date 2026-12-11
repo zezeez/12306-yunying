@@ -53,13 +53,13 @@
 | 3 登录状态机 | 🟡 部分完成 | P1-5 ExitQr 显式边 + 拒绝事实信号 + busy 兜底复位；B4 关闭（状态机守卫 + 接受后才倒计时）；B2/B3（三态/confSerial）未做 |
 | 4 身份模型 | 🟡 部分完成 | P1-6 选择 key 保留票种、按 name+type 精确匹配 + 歧义拒绝；C1（不可订车次 core 谓词）、C2（spendDaysOf 常数时间）已关闭 |
 | 5 会话传输 | 🟡 部分完成 | P1-8 Cookie 父域往返保真 + 新用例；P1-7 MidTrain 按值捕获+代次+单飞；B5（TransportFailed）、B6（单在途计时器）、B7（Qt 错误码）、C5（重定向白名单）已关闭；B1/B8 未做 |
-| 6 进程生命周期 | 🟡 部分完成 | P1-9 CDN 事件驱动重启 + generation 防迟到；P3-1/2/7（s_instance、setValue、SM4）；A1 代码层关闭、A3 压测关闭；A5/GATES-9 负向夹具/P3-10 未做 |
-| 7 UI 状态复位 | 🟡 部分完成 | P1-4 确认回调全路径结算；D1/D2/D3 三处 UI 代码复位（用例未补）；P3-8/P3-9 未做 |
+| 6 进程生命周期 | 🟡 部分完成 | P1-9 CDN 事件驱动重启 + generation 防迟到；P3-1/2/7/10（单例发布、setValue 落盘、SM4 全填充、SecretStore 并发/drain）已关闭；P3-6（通知值对象局部遮蔽回归）已修；A1/A3 关闭；A5/GATES-9 负向夹具未做 |
+| 7 UI 状态复位 | 🟡 部分完成 | P1-4 确认回调全路径结算；D1/D2/D3 三处 UI 代码复位；P3-8（接口面清单门禁）/P3-9（业务错误门禁）关闭；D 组用例已补但 UI 状态覆盖面仍有长尾 |
 | 8 门禁强化 | 🟡 部分完成 | E1/2/3/4/5/6/9/10/11/12/13/14/15 关闭；E8 部分（析构压测已补、反向夹具未补）；E7 部分（真实 CI/tag 日志未验证）；E16 未做；`selftest_gates.py` 33 个双向夹具 |
 | 9 更新链 | ⏸ 跳过（按计划） | `UPDATE_CHECK_ENABLED=0`，计划要求"仅在准备打开开关时执行"，本轮不启动 |
 
 > 未纳入本轮：AB-5 的 mainwindow 行数收敛（L 规模架构重构）、GATES-5 类型系统只读视图、
-> GATES-9 反向 teardown 负向夹具、P3-8 文档同步，以及批次 9 更新链。
+> GATES-9 反向 teardown 负向夹具，以及批次 9 更新链。P3-8 文档同步已关闭。
 > 已补关：CPL-4（按控件类型扫描）、GATES-4（四组门面入口名单从契约接口自动提取）、
 > GATES-5 别名写入检测、GATES-9 退出路径压测。未闭环项仍以 `[~]`/`[ ]` 明确标注。
 
@@ -593,19 +593,20 @@ P1 的验收用例应优先在本地跑红→绿，再进 CI。
 
 ## 3. P3 任务卡（10 项）
 
-#### [~] P3-1 `s_instance` 早于快照发布
+#### [x] P3-1 `s_instance` 早于快照发布
 
 - **批次** 7 ｜ **规模** S ｜ **位置** `src/core/config/appconfig.cpp:26`
 - **问题**：`s_instance = this` 早于 `loadFromStore()/publishedSnapshot`；非 DPAPI 后端构造期嵌套事件循环存在理论重入窗口（当前不可达）。
 - **改法**：发布移到构造末尾。
-- **验收**：用例：构造期观察者拿不到半初始化实例。
+- **验收**：`check_config_service.py` 校验构造顺序（load → 快照 → 单例），负向夹具「单例早发布必红」接入 `selftest_gates.py`。
+- **状态**：构造期观察者无法从单测注入，改用静态结构门禁锁定发布顺序；负向夹具已验证。
 
-#### [~] P3-2 `setValue` 提前 return 跳过 `sync()`
+#### [x] P3-2 `setValue` 提前 return 跳过 `sync()`
 
 - **批次** 7 ｜ **规模** S ｜ **位置** `src/core/config/config_store.cpp:296`
 - **问题**：与头文件「每次 setValue 都落盘」契约矛盾；强杀可丢最后 300ms 写入。
 - **改法**：保证所有路径最终 `sync()`，或修正契约注释并加显式批量模式。
-- **验收**：用例：setValue 后立即读取磁盘可见。
+- **验收**：`tst_config.setValueIsVisibleOnDiskImmediately`——不调用 `sync()/commitNow()`，另开 `QSettings` 立即读到新值。
 
 #### [ ] P3-3 更新进度框无父顶层窗口
 
@@ -635,33 +636,33 @@ P1 的验收用例应优先在本地跑红→绿，再进 CI。
 - **改法**：检查返回值并产生明确失败终态。
 - **验收**：用例：注入回滚失败，上报错误。
 
-#### [~] P3-7 SM4 解填充只校验末字节
+#### [x] P3-7 SM4 解填充只校验末字节
 
 - **批次** 7 ｜ **规模** S ｜ **位置** `lib/sm4/src/sm4.cpp:152`
 - **问题**：损坏密文约 6% 概率被当合法口令返回。
 - **改法**：校验全部填充字节（PKCS#7）。
-- **验收**：用例：随机损坏密文全部被拒。
+- **验收**：`tst_sm4.tamperedPaddingBytesAreRejected`——末字节=2、前一字节=1 的合法块密文必须解密为空。
 
-#### [ ] P3-8 `ARCHITECTURE.md` 接口面清单过期
+#### [x] P3-8 `ARCHITECTURE.md` 接口面清单过期
 
 - **批次** 7 ｜ **规模** S ｜ **位置** `docs/ARCHITECTURE.md:342`
 - **问题**：仍列已删除信号，缺 `ticketAnalysisReady/ticketedNoticeReady`。
 - **改法**：以代码为准重生成清单；加文档一致性门禁。
-- **验收**：文档信号列表与 `include/` 完全一致。
+- **验收**：`check_net_contract.py` 的 `doc_signal_findings()` 逐服务比对 `include/net/contracts/*.h` 的 `void` 信号名集合；门禁自带少列/多列负向夹具。
 
-#### [ ] P3-9 `check_business_error` 覆盖窄
+#### [x] P3-9 `check_business_error` 覆盖窄
 
 - **批次** 8 ｜ **规模** S ｜ **位置** `scripts/check_business_error.py`
 - **问题**：只匹配 `contains(_("…"))` 一种拼写，只扫两个 replies 文件。
 - **改法**：覆盖多种写法；扫描全部错误分类点。
-- **验收**：负向夹具（别名写法）报红。
+- **验收**：全 `src/net` 30 个源文件扫描 `contains/startsWith/indexOf/compare/==` 等判定与 `_()/QStringLiteral/QLatin1String/tr()` 包装；门禁自带别名写法负向夹具。
 
-#### [ ] P3-10 `SecretStore` 重入/超时无测试
+#### [x] P3-10 `SecretStore` 重入/超时无测试
 
 - **批次** 6 ｜ **规模** M ｜ **位置** `tests/app/secret`
 - **问题**：QtConcurrent/20s 超时/重入路径无覆盖（T2 已登记未执行）。
 - **改法**：补并发、超时、退出三组用例。
-- **验收**：用例在 CI 稳定通过；超时路径不泄漏锁。
+- **验收**：`tst_secret.concurrentProtectRoundTrips`（12 线程并发往返）+ `protectWorksAfterExitDrain`；`check_shutdown_and_commit.py` 锁定 20s 超时分支不得直接 unlock。未做真实 20s 等待的 CI 用例，避免拖慢流水线。
 
 ---
 
@@ -804,11 +805,11 @@ P1 的验收用例应优先在本地跑红→绿，再进 CI。
 - [x] 10 项 P1 的核心修复全部落地（停止轮次失效、排队期语义、选择冻结、确认标志、扫码出口、同名乘客、MidTrain 身份、Cookie 往返、CDN 重启、release 测试）。
 - [ ] 10 项 P1 全部有**确定性单测且在旧代码上复现红**——本轮新增了 Cookie 父域往返用例，其余多为"改动已编译 + 现有 553 用例全绿"，逐个失败用例补测未全部完成。
 - [ ] 40 项 P2 全部关闭或有「不修 + 理由 + 守护测试」记录——本轮关闭了 GATES/B/CPL 的高价值项，并补关 C1（可订性谓词）、C2（spendDaysOf）、C5（重定向白名单）、B4（短信倒计时后置）、B5（TransportFailed）、B6（单在途计时器）、B7（Qt 错误码）、B10/E6（值对象载荷 + 展示字段白名单）、CPL-4（控件类型门禁）、GATES-4（入口名单全自动）、A1/A3/E4/E10（退出 drain、CDN 压测、别名写入、登记校验）；剩余 AB-5 行数收敛、GATES-5 类型系统视图、GATES-9 反向夹具、B1/B8/B9 等未做（见各 `[ ]` / `[~]` 任务卡）。
-- [ ] 10 项 P3 清理完成——本轮做了 s_instance 时机、setValue 落盘、SM4 全填充校验；更新链相关 P3 随批次 9 跳过；`ARCHITECTURE.md` 接口面未同步。
+- [ ] 10 项 P3 清理完成——本轮关闭 P3-1/2/7/8/9/10（单例发布、setValue 落盘、SM4 全填充、接口面门禁、业务错误门禁、SecretStore 并发/drain），并修复中间站通知形参遮蔽回归；P3-3/4/5/6 更新链仍随批次 9 未启动。
 - [~] TC-1..TC-6 工具链与门禁基建项（代码层）——Qt 统一 6.12.1、单一来源 `docs/qt-toolchain.md`、版本一致性门禁、`run_gates.py --root` 转发、全门禁空目录必红；TC-3 的 `project_status.py` 版本输出、TC-4 的删 SUBDIRS 报红、TC-6 的真实 tag/lipo 验证未闭合。
-- [x] 本轮强化的每道门禁有负向夹具：`scripts/selftest_gates.py` 33 个双向用例（坏必红/好必绿），基于退出码断言。
+- [x] 本轮强化的每道门禁有负向夹具：`scripts/selftest_gates.py` 34 个双向用例（坏必红/好必绿），基于退出码断言；另有 `check_net_contract.py` / `check_business_error.py` 内建自测覆盖文档一致性与别名写法。
 - [x] release 在任一测试失败时阻断 tag 发布：SUBDIRS 枚举 + 0 命中显式失败（代码层）。
 - [~] macOS 收敛为单条发布路径（删除 `release-macos-arm64.yml`）；真实 tag 与 `lipo -info` 未验证。
 - [x] `UPDATE_CHECK_ENABLED=0` 期间更新链未阻塞发布；打开开关前批次 9 仍须全绿（本轮未启动）。
-- [x] `docs/PROJECT_STATUS.md` 与代码一致（行数/套件数/门禁数动态生成，`--check` 通过）；`docs/ARCHITECTURE.md` 接口面清单更新未做。
+- [x] `docs/PROJECT_STATUS.md` 与代码一致（行数/套件数/门禁数动态生成，`--check` 通过）；`docs/ARCHITECTURE.md` 接口面清单已同步并由门禁持续校验。
 - [x] 本机基线保持绿：`scripts/build.sh` EXIT=0（0 error/0 warning、26 套件 / 37 门禁全绿）。

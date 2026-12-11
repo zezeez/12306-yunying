@@ -330,7 +330,8 @@ int MidTrainQuery::onStationTicketReply(const QVariantMap &data,
             snapshot, m_currentTrainCode, m_seatTypes, m_passengerCount);
         if (analysisResult.hasSelectedTrain()) {
             m_complete = true;
-            net::MidStationNotice notice;
+            // 不能在这里重新声明 notice：B10 之后它由调用方传入，重新声明会把
+            // 解析出的事实写进局部变量，外层永远发不出 midStationNotificationReady。
             notice.trainCode = availableTrain[analysisResult.train.index][ESTATIONTRAINCODE];
             notice.fromStation =
                 stationMap.value(availableTrain[analysisResult.train.index][EFROMSTATIONTELECODE]);

@@ -1,5 +1,11 @@
 #include <QtTest>
 
+#include <QFuture>
+#include <QVector>
+#include <QtConcurrent>
+
+#include <atomic>
+
 #include "app/platform/secret_store.h"
 #include "app/platform/secretbackend.h"
 #include "core/protocol/sm4key.h"
@@ -30,6 +36,9 @@ private slots:
     void emptyPlaintextNeedsNoBackend();
     // A1：反复 protect/unprotect 不泄漏 busy 守卫；退出期 drain 不卡死。
     void repeatedProtectNeverLeavesGuardLocked();
+    // P3-10：并发往返与 drain 后的再次写入；超时路径由门禁静态锁定。
+    void concurrentProtectRoundTrips();
+    void protectWorksAfterExitDrain();
 };
 
 // 本机必须协商出一个可写后端；写入格式必须带前缀（否则读的时候无从分派）。
@@ -160,6 +169,51 @@ void SecretBackendTest::repeatedProtectNeverLeavesGuardLocked()
         QStringLiteral("login/passwd"),
         app::SecretStore::protect(QStringLiteral("login/passwd"),
                                   QStringLiteral("after-drain")).value);
+    QVERIFY(back.ok);
+    QCOMPARE(back.value, QStringLiteral("after-drain"));
+}
+
+// P3-10：多个工作线程同时 protect/unprotect，全部应成功；QtConcurrent 的
+// 在途任务由 SecretStore 自己的 RAII 守卫释放，不依赖测试事件循环。
+void SecretBackendTest::concurrentProtectRoundTrips()
+{
+    std::atomic<int> failures{0};
+    QVector<QFuture<void>> futures;
+    futures.reserve(12);
+    for (int i = 0; i < 12; ++i) {
+        futures.append(QtConcurrent::run([&failures, i]() {
+            const QString key = QStringLiteral("login/passwd");
+            const QString plain = QStringLiteral("concurrent-%1").arg(i);
+            const auto stored = app::SecretStore::protect(key, plain);
+            if (!stored.ok) {
+                failures.fetch_add(1);
+                return;
+            }
+            const auto back = app::SecretStore::unprotect(key, stored.value);
+            if (!back.ok || back.value != plain) {
+                failures.fetch_add(1);
+            }
+        }));
+    }
+    for (QFuture<void> &future : futures) {
+        future.waitForFinished();
+    }
+    QCOMPARE(failures.load(), 0);
+    app::SecretStore::waitForPending();
+}
+
+// P3-10：退出前 drain 之后仍能写入——上一轮若把守卫悬在 postEvent 上，
+// 这里会拿到“凭据服务正忙”。与 repeatedProtect 的区别是显式模拟退出边界。
+void SecretBackendTest::protectWorksAfterExitDrain()
+{
+    const QString key = QStringLiteral("login/passwd");
+    const auto stored = app::SecretStore::protect(key, QStringLiteral("before-drain"));
+    QVERIFY2(stored.ok, qPrintable(stored.error));
+    app::SecretStore::waitForPending();
+
+    const auto after = app::SecretStore::protect(key, QStringLiteral("after-drain"));
+    QVERIFY2(after.ok, qPrintable(after.error));
+    const auto back = app::SecretStore::unprotect(key, after.value);
     QVERIFY(back.ok);
     QCOMPARE(back.value, QStringLiteral("after-drain"));
 }

@@ -339,11 +339,11 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
 
 | 契约 | 事实信号 |
 | --- | --- |
-| `ILoginService` | `loginSucceeded` / `logoutSucceeded` / `loginStateLost` / `loginMessage` / `loginReminderChanged` / `loginStageChanged(core::LoginStage)` / `loginFlowStateChanged(core::loginflow::LoginFlowState)` / `qrCodeLoginAvailable(bool)` / `qrCodeLoadingChanged(bool)` / `qrCodeReceived(core::QrCodePayload)` / `qrCodeStatusChanged(int)` |
-| `IQueryService` | `ticketQueryResultReceived(core::TicketQueryResult)` / `stopStationResultReceived(core::StopStationTable)` / `passengersSnapshotReady` / `passengerListsUpdated` / `saleTimeStationsReceived(core::SaleTimeStations)` / `saleTimeCatalogReceived(core::SaleTimeCatalog)` / `relayTimeListReceived(core::RelayTimeList)` / `sessionExpired` / `infoMessage` / `frozenTrainChanged` |
-| `IOrderFlowService` | `orderSucceeded` / `candidateFinished` / `flowTerminated(core::orderflow::FlowTermination)` / `mailReady` / `wxNotifyReady` |
+| `ILoginService` | `loginSucceeded` / `logoutSucceeded` / `loginConfProbed(bool)` / `loginProbeRejected` / `qrCodeLoginAvailable(bool)` / `qrCodeLoadingChanged(bool)` / `qrCodeReceived(core::QrCodePayload)` / `qrCodeStatusChanged(int)` / `loginStageChanged(core::LoginStage)` / `loginFlowStateChanged(core::loginflow::LoginFlowState)` / `loginFlowRejected(QString)` / `smsRequestAccepted` / `loginReminderChanged(QString)` / `loginStateLost` / `loginMessage(QString)` |
+| `IQueryService` | `ticketAnalysisReady(core::analysis::TicketQueryAnalysis)` / `stopStationResultReceived(core::StopStationTable)` / `passengerListsUpdated` / `saleTimeStationsReceived(core::SaleTimeStations)` / `saleTimeCatalogReceived(core::SaleTimeCatalog)` / `relayTimeListReceived(core::RelayTimeList)` / `sessionExpired` / `infoMessage(core::FeedbackMessage)` |
+| `IOrderFlowService` | `orderSucceeded` / `candidateFinished` / `flowTerminated(core::orderflow::FlowTermination)` / `ticketedNoticeReady(core::notify::TicketedNotice)` |
 | `IPayService` | `paymentPageReady(QUrl)` / `paymentStateChanged(core::payflow::PayFlowState)` |
-| `ISupportService` | `wxNotifyReplyReceived(core::WxNotifyReply)` / `wxNotifyStatusReceived(core::WxNotifyStatus)` / `updateInfoReceived(core::UpdateInfo)` / `downloadProgressInitialized` / `downloadProgressUpdated` / `downloadFailed` / `downloadFinished` / `stationNamesReceived` / `midStationNotificationReady` |
+| `ISupportService` | `wxNotifyReplyReceived(core::WxNotifyReply)` / `wxNotifyStatusReceived(core::WxNotifyStatus)` / `updateInfoReceived(core::UpdateInfo)` / `downloadProgressInitialized` / `downloadFailed` / `downloadFinished` / `downloadProgressUpdated` / `stationNamesReceived(StationDirectory)` / `midStationNotificationReady(net::MidStationNotice,QUrl)` |
 
 三条规则：
 

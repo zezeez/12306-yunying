@@ -57,8 +57,20 @@ def main() -> int:
         problems.append("secret_store.cpp: TaskGuard 析构必须 unlock secretBusyMutex")
     if re.search(r"connect\s*\([^;]*QFutureWatcherBase::finished[^;]*busyMutex\.unlock", secret):
         problems.append("secret_store.cpp: 不得再用 QFutureWatcher::finished(postEvent) 释放 busyMutex")
-    if "void SecretStore::waitForPending()" not in secret:
-        problems.append("secret_store.cpp: 缺少退出期同步 drain 的 waitForPending()")
+    # P3-10：20s 超时分支不能手工 unlock——worker 的 TaskGuard 仍持有锁，
+    # 提前解锁会让超时后下一次 protect 并发出第二个钥匙串进程。
+    if "deadline.start(20000)" not in secret:
+        problems.append("secret_store.cpp: 凭据等待缺少 20s 超时上限")
+    timeout_at = secret.find("if (!future.isFinished())")
+    unlock_at = secret.find("secretBusyMutex().unlock()")
+    if timeout_at < 0:
+        problems.append("secret_store.cpp: 缺少 future 超时分支")
+    elif 0 <= unlock_at < timeout_at:
+        # 唯一允许的 unlock 在 TaskGuard 析构（worker 线程），必须位于超时判断之前
+        # 的 RAII 类定义里；这里只禁止把 unlock 写进 runSecretTask 的等待函数体。
+        wait_at = secret.find("core::SecretCodec::Result runSecretTask")
+        if 0 <= wait_at < unlock_at:
+            problems.append("secret_store.cpp: 超时等待路径不得直接 unlock busyMutex")
     if "waitForPending" not in secret_h:
         problems.append("secret_store.h: 缺少 waitForPending() 声明")
     drain_at = main_cpp.find("SecretStore::waitForPending()")

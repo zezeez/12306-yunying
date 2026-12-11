@@ -22,6 +22,7 @@ private slots:
     void longKeyIsTruncated();
     void nonBlockCiphertextIsRejected_data();
     void nonBlockCiphertextIsRejected();
+    void tamperedPaddingBytesAreRejected();
     void base64RoundTrip_data();
     void base64RoundTrip();
     void base64EncodesShortInputs();
@@ -133,6 +134,26 @@ void Sm4Test::nonBlockCiphertextIsRejected()
 {
     QFETCH(QString, cipher);
     QCOMPARE(sm4_decrypt_ecb(cipher, "0123456789abcdef"), QString());
+}
+
+// P3-7：末字节落在 1..16 但前面填充字节被篡改时，旧实现只看末字节，
+// 约 6% 的损坏密文会被当成合法口令。这里构造"末字节=2、前一字节!=2"的
+// 合法块密文，验证全填充校验会拒绝它。
+void Sm4Test::tamperedPaddingBytesAreRejected()
+{
+    const QByteArray rawKey = QByteArray::fromHex(kKey);
+    QByteArray plain(16, 'a');
+    plain[14] = char(1);  // pad_len=2 时这里必须是 2，故意改写为 1
+    plain[15] = char(2);
+    const QByteArray cipherBytes = sm4_encrypt_ecb_blocks(plain, rawKey);
+    QVERIFY(!cipherBytes.isEmpty());
+    char *encoded = encode_base64(
+        reinterpret_cast<const uint8_t *>(cipherBytes.constData()),
+        static_cast<size_t>(cipherBytes.size()));
+    QVERIFY(encoded != nullptr);
+    const QString cipher = QString::fromLatin1(encoded);
+    delete [] encoded;
+    QCOMPARE(sm4_decrypt_ecb(cipher, QStringLiteral("0123456789abcdef")), QString());
 }
 
 void Sm4Test::base64RoundTrip_data()

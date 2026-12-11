@@ -55,6 +55,23 @@ SIGNAL_TYPE_WHITELIST = {
     "midStationNotificationReady": ("net::MidStationNotice", "QUrl"),
 }
 
+# P3-8：ARCHITECTURE.md 的逐条清单必须与契约头完全一致。
+SERVICE_HEADER = {
+    "ILoginService": "iloginservice.h",
+    "IQueryService": "iqueryservice.h",
+    "IOrderFlowService": "iorderflowservice.h",
+    "IPayService": "ipayservice.h",
+    "ISupportService": "isupportservice.h",
+}
+DOC_ROW_RE = re.compile(r"^\|\s*`(\w+Service)`\s*\|\s*(.*?)\s*\|\s*$", re.M)
+DOC_SIGNAL_RE = re.compile(r"`([^`]+)`")
+
+
+def strip_comments(text: str) -> str:
+    text = re.sub(r"//[^\n]*", "", text)
+    text = re.sub(r"/\*[\s\S]*?\*/", "", text)
+    return text
+
 
 def contract_headers(root: Path) -> list[Path]:
     contracts = root / "include" / "net" / "contracts"
@@ -107,6 +124,43 @@ def findings_for(root: Path) -> list[tuple[str, str]]:
     return findings
 
 
+def doc_signal_findings(root: Path) -> list[str]:
+    """P3-8：文档里的信号名集合必须与 include/net/contracts 完全一致。"""
+    doc = root / "docs/ARCHITECTURE.md"
+    if not doc.exists():
+        return [f"{doc.as_posix()}: 缺少接口面清单"]
+    text = strip_comments(doc.read_text(encoding="utf-8", errors="replace"))
+    rows = DOC_ROW_RE.findall(text)
+    documented: dict[str, set[str]] = {}
+    for service, cell in rows:
+        names: set[str] = set()
+        for token in DOC_SIGNAL_RE.findall(cell):
+            m = re.match(r"([A-Za-z_]\w*)\s*(?:\(|$)", token.strip())
+            if m:
+                names.add(m.group(1))
+        documented[service] = names
+
+    findings: list[str] = []
+    for service, header_name in SERVICE_HEADER.items():
+        header = root / "include/net/contracts" / header_name
+        if not header.exists():
+            findings.append(f"{header.as_posix()}: P3-8 契约头缺失")
+            continue
+        code_names = {name for name, _ in SIGNAL_RE.findall(
+            strip_comments(header.read_text(encoding="utf-8", errors="replace")))}
+        doc_names = documented.get(service)
+        if doc_names is None:
+            findings.append(f"{doc.as_posix()}: 缺少 {service} 接口面清单行")
+            continue
+        missing = sorted(code_names - doc_names)
+        stale = sorted(doc_names - code_names)
+        if missing:
+            findings.append(f"{doc.as_posix()}: {service} 漏列 " + " / ".join(missing))
+        if stale:
+            findings.append(f"{doc.as_posix()}: {service} 仍列已删除信号 " + " / ".join(stale))
+    return findings
+
+
 def selftest() -> bool:
     """B10/E6：展示字段与展示资源回潮必须报红，值对象载荷必须报绿。"""
     good = """
@@ -133,6 +187,36 @@ signals:
         if not findings_for(root):
             print("SELFTEST: missed presentation fields in contract payload")
             return False
+
+    # P3-8：文档少列/多列信号都必须报红。
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        contracts = root / "include/net/contracts"
+        contracts.mkdir(parents=True)
+        (contracts / "iloginservice.h").write_text(
+            "signals:\n    void loginSucceeded();\n    void loginMessage(const QString &message);\n",
+            encoding="utf-8")
+        docs = root / "docs"
+        docs.mkdir()
+        arch = docs / "ARCHITECTURE.md"
+        other = []
+        for service in SERVICE_HEADER:
+            if service == "ILoginService":
+                continue
+            (contracts / SERVICE_HEADER[service]).write_text("signals:\n", encoding="utf-8")
+            other.append(f"| `{service}` |  |")
+        arch.write_text("| 契约 | 事实信号 |\n| --- | --- |\n"
+                        "| `ILoginService` | `loginSucceeded` / `loginMessage` |\n"
+                        + "\n".join(other) + "\n", encoding="utf-8")
+        if doc_signal_findings(root):
+            print("SELFTEST: false positive on matching interface surface")
+            return False
+        arch.write_text("| 契约 | 事实信号 |\n| --- | --- |\n"
+                        "| `ILoginService` | `loginSucceeded` / `goneSignal` |\n"
+                        + "\n".join(other) + "\n", encoding="utf-8")
+        if not doc_signal_findings(root):
+            print("SELFTEST: missed stale/missing signals in ARCHITECTURE.md")
+            return False
     return True
 
 
@@ -145,6 +229,7 @@ def main() -> int:
     if not selftest():
         return 1
     findings = findings_for(root)
+    findings.extend(("docs/ARCHITECTURE.md", msg) for msg in doc_signal_findings(root))
     if findings:
         print("net 契约形状门禁不过：")
         for rel, message in findings:
