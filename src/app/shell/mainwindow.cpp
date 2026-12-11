@@ -603,6 +603,13 @@ void MainWindow::connectServiceEvents()
         m_selection->refreshOptionalState();
     });
 
+    // 匿名查询从关切到开：只转发意图，真正的引导由组合根投递到网络线程。
+    connect(settingDialog, &SettingDialog::anonymousQueryEnabled, this, [this]() {
+        if (m_anonymousQueryBootstrapApplier) {
+            m_anonymousQueryBootstrapApplier();
+        }
+    });
+
     // CDN 编排整体交给 CdnSettingsController：窗口只把设置页的两个意图接上去。
     // 读配置、跨线程 QPointer 判活与排队、探测取消都在控制器内；testFinished
     // 已在构造函数里接到设置页，Qt 连接会在对话框析构时自动断开。
@@ -1521,6 +1528,11 @@ void MainWindow::about()
 void MainWindow::onlineHelp()
 {
     QDesktopServices::openUrl(QUrl(_("https://op9.top/help.html#quick-start")));
+}
+
+void MainWindow::setAnonymousQueryBootstrapApplier(std::function<void()> applier)
+{
+    m_anonymousQueryBootstrapApplier = std::move(applier);
 }
 
 void MainWindow::setCdnConfigApplier(std::function<void(bool, int, QString)> applier)

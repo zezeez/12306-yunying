@@ -197,6 +197,15 @@ ISupportService *NetworkStack::support() const
     return m_support.get();
 }
 
+void NetworkStack::establishAnonymousSession(bool anonymousQuery)
+{
+    if (QThread::currentThread() != thread()) {
+        m_logBus.post(QStringLiteral("匿名会话引导入口被跨线程调用，已拒绝（应由 NetworkExecutor::post 投递）"));
+        return;
+    }
+    m_http->establishAnonymousSession(anonymousQuery);
+}
+
 void NetworkStack::applyCdnConfig(bool enabled, int port, const QString &ipText)
 {
     if (QThread::currentThread() != thread()) {

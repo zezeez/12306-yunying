@@ -27,7 +27,9 @@
     独立 Jar 的隔离，是"不用双 nam"最关键的一处闭环；
   * CookieAPI 在匿名阶段（initLoginCookieReply）捕获，Jar 已有 tk/uamtk 时拒绝，
     登录态失效（loginStateLost）时清空；
-  * 匿名快照为空时 Session 退化为 Jar 里的 JSESSIONID，避免丢它触发 error.html；
+  * R1-B5.3：匿名快照为空时 Session 失败关闭，不回退 Jar 里的登录 JSESSIONID；
+    组合根按 anonymous_query 配置显式建立快照（single-flight 引导请求，零 Cookie
+    访问 LEFTTICKETINIT），设置从关切到开再触发一次；
   * 三个查询调用点（主查询/沿途站/候补跨日期）都按用户配置传 scope；
   * 设置项 kQueryTicketAnonymousQuery 贯穿 config_keys/schema/bindings/UI；
   * 测试用真实 QNAM 卡住"Full/Session 的 JSESSIONID 是两个不同的值"；
@@ -55,6 +57,8 @@ FILES = {
     "cookieapi": "src/net/transport/cookieapi.cpp",
     "httptransport_h": "include/net/transport/httptransport.h",
     "loginclient": "src/net/login/loginclient.cpp",
+    "transport": "src/net/transport/httptransport.cpp",
+    "main": "src/app/main.cpp",
     "net_test": "tests/net/net/tst_net.cpp",
     "classifier": "src/net/transport/reply_classifier.cpp",
     "config_keys": "include/core/config/config_keys.h",
@@ -69,10 +73,6 @@ FILES = {
 
 QUERY_BODY_RE = re.compile(
     r"static\s+HttpRequest\s+query\s*\([^)]*\)\s*\{(?P<body>.*?)\}",
-    re.S,
-)
-FACTORY_RE = re.compile(
-    r"static\s+HttpRequest\s+{name}\s*\([^)]*\)\s*\{{(?P<body>.*?)\}}",
     re.S,
 )
 HELPER_RE = re.compile(
@@ -90,6 +90,26 @@ def strip_comments(text: str) -> str:
 def body_of(pattern: re.Pattern[str], text: str) -> str | None:
     match = pattern.search(text)
     return match.group("body") if match else None
+
+
+def balanced_body_after(text: str, marker: re.Pattern[str]) -> str | None:
+    """取标记之后第一个 {...} 的完整函数体（大括号配对，不做字符串词法）。"""
+    match = marker.search(text)
+    if match is None:
+        return None
+    # 从标记起点开始找：标记自身可能已把紧随其后的 "{" 包含进匹配。
+    start = text.find("{", match.start())
+    if start < 0:
+        return None
+    depth = 0
+    for index in range(start, len(text)):
+        if text[index] == "{":
+            depth += 1
+        elif text[index] == "}":
+            depth -= 1
+            if depth == 0:
+                return text[start + 1:index]
+    return None
 
 
 def check_texts(texts: dict[str, str]) -> list[str]:
@@ -154,16 +174,88 @@ def check_texts(texts: dict[str, str]) -> list[str]:
             "networkadapter.cpp: finish() 必须只对 Session 回包刷新快照，"
             "否则匿名探测会污染登录态"
         )
-    # 匿名 JSESSIONID 快照：Session 必须优先用它，不能只用 Jar 里登录态的值。
-    if not re.search(r"CookieScope::Session\s*\)\s*\{", adapter):
+    # 匿名 JSESSIONID 快照：Session 只能用快照，快照为空失败关闭。
+    set_headers = balanced_body_after(adapter, re.compile(r"void\s+NetworkAdapter::setHeaders\s*\("))
+    session_branch = (balanced_body_after(set_headers, re.compile(r"CookieScope::Session\s*\)\s*\{"))
+                      if set_headers else None)
+    if session_branch is None:
         violations.append("networkadapter.cpp: setHeaders 缺少 Session 分支")
-    if "anonymousSessionId()" not in adapter:
+    else:
+        if "anonymousSessionId()" not in session_branch:
+            violations.append(
+                "networkadapter.cpp: Session 必须只用匿名快照 anonymousSessionId()"
+            )
+        if "JSESSIONID=" not in session_branch:
+            violations.append("networkadapter.cpp: Session 必须手动拼 JSESSIONID Cookie 头")
+        if "sessionId.isEmpty()" not in session_branch or not re.search(r"\breturn\s*;", session_branch):
+            violations.append(
+                "networkadapter.cpp: 快照为空必须 fail-closed（不拼 Cookie 头即 return）"
+            )
+        # R1-B5.3：这两样一出现就是重新引入登录回退。
+        if "cookieList" in session_branch or "cookie.value()" in session_branch:
+            violations.append(
+                "networkadapter.cpp: Session 分支禁止从 cookieList/Jar 回退 JSESSIONID"
+            )
+
+    refresh = balanced_body_after(adapter, re.compile(
+        r"void\s+NetworkAdapter::refreshAnonymousSession\s*\("))
+    if refresh is None:
+        violations.append("networkadapter.cpp: 找不到 refreshAnonymousSession() 实现")
+    else:
+        for token in ("loginSessionId()", "hasLoginCookies()", "setAnonymousSessionId("):
+            if token not in refresh:
+                violations.append(
+                    f"networkadapter.cpp: refreshAnonymousSession 必须用 {token} 拒绝回显登录值"
+                )
+
+    transport = strip_comments(texts.get("transport", ""))
+    establish = balanced_body_after(transport, re.compile(
+        r"void\s+HttpTransport::establishAnonymousSession\s*\("))
+    if establish is None:
+        violations.append("httptransport.cpp: 缺少 establishAnonymousSession() 实现")
+    else:
+        if not re.search(r"if\s*\(\s*!anonymousQuery\s*\|\|\s*!", establish):
+            violations.append(
+                "establishAnonymousSession(): 首行必须同时检查 anonymousQuery 与快照非空"
+            )
+        if "anonymousSessionId().isEmpty()" not in establish:
+            violations.append(
+                "establishAnonymousSession(): 必须检查匿名快照为空这个前提"
+            )
+        if not re.search(r"if\s*\(\s*m_bootstrapInFlight\s*\)", establish):
+            violations.append("establishAnonymousSession(): 必须 single-flight")
+        if "anonymousSessionBootstrap(" not in establish or "LEFTTICKETINIT" not in establish:
+            violations.append(
+                "establishAnonymousSession(): 必须用零 Cookie 的 anonymousSessionBootstrap() 访问 LEFTTICKETINIT"
+            )
+        if "captureAnonymousSession()" in establish:
+            violations.append(
+                "establishAnonymousSession(): 禁止调用 captureAnonymousSession()（有 tk/uamtk 必然失败）"
+            )
+        if "setAnonymousSessionId(" not in establish:
+            violations.append("establishAnonymousSession(): 必须从原始 Set-Cookie 写入匿名快照")
+
+    bootstrap = body_of(re.compile(
+        r"static\s+HttpRequest\s+anonymousSessionBootstrap\s*\([^)]*\)\s*\{(?P<body>.*?)\}",
+        re.S,
+    ), request)
+    if bootstrap is None:
+        violations.append("http_request.h: 缺少 anonymousSessionBootstrap() 工厂")
+    else:
+        for token in ("CookieScope::None", "RefererMode::Page", "RttMode::Skip"):
+            if token not in bootstrap:
+                violations.append(
+                    f"HttpRequest::anonymousSessionBootstrap(): 必须设置 {token}"
+                )
+
+    main = strip_comments(texts.get("main", ""))
+    if not re.search(r"if\s*\(\s*anonymousQuery\s*\)\s*\{[^}]*establishAnonymousSession\(true\)",
+                     main, re.S):
         violations.append(
-            "networkadapter.cpp: Session 必须用匿名快照 anonymousSessionId() "
-            "覆盖 Jar 里登录态的 JSESSIONID"
+            "main.cpp: 组合根只在 anonymous_query 为真时调用 establishAnonymousSession(true)"
         )
-    if "JSESSIONID=" not in adapter:
-        violations.append("networkadapter.cpp: Session 必须手动拼 JSESSIONID Cookie 头")
+    if "setAnonymousQueryBootstrapApplier" not in main:
+        violations.append("main.cpp: 设置从关切到开时未接入匿名引导")
 
     cookieapi_h = strip_comments(texts.get("cookieapi_h", ""))
     for method in ("captureAnonymousSession", "anonymousSessionId", "clearAnonymousSession"):
@@ -224,7 +316,11 @@ def check_texts(texts: dict[str, str]) -> list[str]:
 
     net_test = strip_comments(texts.get("net_test", ""))
     for case in ("queryRequestCarriesSessionCookie", "sessionScopeFiltersLoginCookies",
-                 "sessionReplyDoesNotPolluteLoginJar", "anonymousRequestOmitsCookie"):
+                 "sessionReplyDoesNotPolluteLoginJar", "anonymousRequestOmitsCookie",
+                 "anonymousBootstrapAfterRememberedLoginRestart",
+                 "anonymousBootstrapSkippedWhenDisabledOrSnapshotPresent",
+                 "anonymousBootstrapFailureFailsClosed",
+                 "sessionScopeWithoutAnonymousSnapshotFailsClosed"):
         if case not in net_test:
             violations.append(f"tst_net.cpp: 缺少 {case} 用例")
     if "JSESSIONID=ABC123" not in net_test or "tk=LOGINTOKEN" not in net_test:
@@ -264,6 +360,13 @@ def fixture() -> dict[str, str]:
                 r.headers = std::move(headers);
                 return r;
             }
+            static HttpRequest anonymousSessionBootstrap(const QUrl &url) {
+                HttpRequest r;
+                r.cookies = CookieScope::None;
+                r.referer = RefererMode::Page;
+                r.rtt = RttMode::Skip;
+                return r;
+            }
             static HttpRequest anonymousGet(const QUrl &url) {
                 HttpRequest r;
                 r.cookies = CookieScope::None;
@@ -283,25 +386,22 @@ def fixture() -> dict[str, str]:
                 if (cookies == net::http::CookieScope::Session) {
                     QByteArray sessionId = anonymousSessionId();
                     if (sessionId.isEmpty()) {
-                        for (const QNetworkCookie &cookie : cookieList) {
-                            if (isSessionCookie(cookie)) { sessionId = cookie.value(); break; }
-                        }
+                        return;
                     }
-                    if (!sessionId.isEmpty()) {
-                        request.setRawHeader("Cookie", "JSESSIONID=" + sessionId);
-                    }
+                    request.setRawHeader("Cookie", "JSESSIONID=" + sessionId);
                     return;
                 }
             }
             void NetworkAdapter::refreshAnonymousSession(QNetworkReply *reply) const {
+                const QByteArray loginSessionId = jar->loginSessionId();
+                const bool hasLoginCookies = jar->hasLoginCookies();
                 for (const auto &pair : reply->rawHeaderPairs()) {
                     if (pair.first.compare("Set-Cookie", Qt::CaseInsensitive) != 0) { continue; }
                     const QList<QNetworkCookie> parsed = QNetworkCookie::parseCookies(pair.second);
                     for (const QNetworkCookie &cookie : parsed) {
                         if (isSessionCookie(cookie) && !cookie.value().isEmpty()) {
-                            if (auto *jar = qobject_cast<CookieAPI *>(manager->cookieJar())) {
-                                jar->setAnonymousSessionId(cookie.value());
-                            }
+                            if (next == loginSessionId) { return; }
+                            jar->setAnonymousSessionId(cookie.value());
                             return;
                         }
                     }
@@ -350,6 +450,34 @@ bool CookieAPI::captureAnonymousSession() {
             bool captureAnonymousSession();
             QByteArray anonymousSessionId() const;
             void clearAnonymousSession();
+            void establishAnonymousSession(bool anonymousQuery);
+        """,
+        "transport": """
+            void HttpTransport::establishAnonymousSession(bool anonymousQuery) {
+                if (!anonymousQuery || !networkAdapter.anonymousSessionId().isEmpty()) {
+                    return;
+                }
+                if (m_bootstrapInFlight) { return; }
+                m_bootstrapInFlight = true;
+                const QUrl url(QStringLiteral(LEFTTICKETINIT));
+                send(net::http::HttpRequest::anonymousSessionBootstrap(url), [this](QNetworkReply *reply) {
+                    m_bootstrapInFlight = false;
+                    for (const auto &pair : reply->rawHeaderPairs()) {
+                        if (pair.first.compare("Set-Cookie", Qt::CaseInsensitive) != 0) { continue; }
+                        networkAdapter.setAnonymousSessionId(pair.second);
+                        return;
+                    }
+                });
+            }
+        """,
+        "main": """
+            const bool anonymousQuery = store.value(kQueryTicketAnonymousQuery, false).toBool();
+            stack->executor()->post([stack, anonymousQuery]() {
+                if (anonymousQuery) {
+                    stack->establishAnonymousSession(true);
+                }
+            });
+            mainWindow->setAnonymousQueryBootstrapApplier(establishAnonymousQuery);
         """,
         "loginclient": """
             void LoginClient::initLoginCookieReply(QNetworkReply *reply) {
@@ -376,6 +504,10 @@ bool CookieAPI::captureAnonymousSession() {
                          "匿名回包不得污染登录态 Jar");
             }
             void anonymousRequestOmitsCookie() {}
+            void anonymousBootstrapAfterRememberedLoginRestart() {}
+            void anonymousBootstrapSkippedWhenDisabledOrSnapshotPresent() {}
+            void anonymousBootstrapFailureFailsClosed() {}
+            void sessionScopeWithoutAnonymousSnapshotFailsClosed() {}
         """,
         "classifier": """
             _("%1: 12306响应异常，可能此设备已暂时被限制访问").arg(url);
@@ -429,6 +561,22 @@ def selftest() -> bool:
          "bool captureAnonymousSession();", "bool captureStub();"),
         ("登录流程不再清空快照", "loginclient",
          "http().clearAnonymousSession();", "http().resetRefererUrl();"),
+        ("引导工厂丢失 None", "request",
+         "r.cookies = CookieScope::None;\n                r.referer = RefererMode::Page;",
+         "r.referer = RefererMode::Page;"),
+        ("Session 回退 Jar 值", "adapter",
+         "if (sessionId.isEmpty()) {\n                        return;\n                    }",
+         "if (sessionId.isEmpty()) {\n                        sessionId = cookieList.value(0).value();\n                    }"),
+        ("快照刷新接受登录回显", "adapter",
+         "const QByteArray loginSessionId = jar->loginSessionId();",
+         "const QByteArray loginSessionId;"),
+        ("引导漏判配置开关", "transport", "!anonymousQuery || ", ""),
+        ("引导失去 single-flight", "transport",
+         "if (m_bootstrapInFlight) { return; }", "if (false) { return; }"),
+        ("组合根无条件引导", "main", "if (anonymousQuery) {", "if (true) {"),
+        ("开关变更未接引导", "main", "setAnonymousQueryBootstrapApplier", "setUnusedApplier"),
+        ("引导用例被删", "net_test",
+         "void anonymousBootstrapAfterRememberedLoginRestart()", "void obsoleteBootstrapCase()"),
     ]
     for title, key, old, new in variants:
         bad = dict(good)

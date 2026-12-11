@@ -115,6 +115,11 @@ private slots:
     void queryRequestCarriesSessionCookie();
     void sessionScopeFiltersLoginCookies();
     void sessionReplyDoesNotPolluteLoginJar();
+    // R1-B5.3：记住登录重启后显式引导、no-op 条件、失败关闭。
+    void anonymousBootstrapAfterRememberedLoginRestart();
+    void anonymousBootstrapSkippedWhenDisabledOrSnapshotPresent();
+    void anonymousBootstrapFailureFailsClosed();
+    void sessionScopeWithoutAnonymousSnapshotFailsClosed();
     void rttMapClearedWithoutCheckResult();
     void refererDoesNotMutateSharedState();
 
@@ -861,6 +866,30 @@ bool waitFor(Predicate predicate, int waitMs = 5000)
     return predicate();
 }
 
+// 模拟"记住登录"重启：Cookie 文件里已有登录态 tk/uamtk 与换发后的 JSESSIONID，
+// 但内存快照（新进程）必然为空。返回 false 表示缓存目录不可写。
+bool writeRememberedLoginCookies(const QString &dir)
+{
+    QFile file(dir + QStringLiteral("/cookies"));
+    if (!file.open(QFile::WriteOnly | QFile::Truncate)) {
+        return false;
+    }
+    const QByteArray content =
+        "domain=127.0.0.1\n"
+        "tk=LOGINTOKEN; path=/\n"
+        "uamtk=UAM999; path=/\n"
+        "JSESSIONID=LOGIN9; path=/\n";
+    const bool ok = file.write(content) == content.size();
+    file.close();
+    return ok;
+}
+
+QString netCacheCookiesPath()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::CacheLocation) +
+           QStringLiteral("/cookies");
+}
+
 QByteArray readCookieFile(const QString &dir)
 {
     QFile file(dir + QStringLiteral("/cookies"));
@@ -1464,6 +1493,153 @@ void TestNet::sessionReplyDoesNotPolluteLoginJar()
              "快照应由匿名回包刷新为 ANON2");
     QVERIFY2(!nextSession.contains("LOGIN9") && !nextSession.contains("tk="),
              "刷新后的 Session 查询仍不得携带登录态");
+}
+
+// R1-B5.3：记住登录重启后内存快照为空，captureAnonymousSession() 必然被
+// tk/uamtk 拒绝。组合根显式引导后，第一发 Session 查询必须带新匿名 JSESSIONID，
+// 且引导请求本身零 Cookie——绝不把持久化登录态发到 LEFTTICKETINIT。
+void TestNet::anonymousBootstrapAfterRememberedLoginRestart()
+{
+    const QString cacheCookies = netCacheCookiesPath();
+    QFile::remove(cacheCookies);
+    QVERIFY(writeRememberedLoginCookies(
+        QStandardPaths::writableLocation(QStandardPaths::CacheLocation)));
+
+    RedirectHttpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+    const QByteArray json = QByteArray("{\"status\":true}");
+    server.enqueue({200, QByteArray("OK"), QByteArray(), json,
+                    QByteArray("JSESSIONID=ANONNEW; Path=/; HttpOnly")});
+    server.enqueue({200, QByteArray("OK"), QByteArray(), json});
+
+    {
+        core::LogBus log;
+        NetMetrics metrics;
+        HttpTransport http(metrics, log);
+        const QUrl url(QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
+        QVERIFY(http.anonymousSessionId().isEmpty());
+
+        http.establishAnonymousSession(true);
+        QVERIFY(waitFor([&]() { return http.anonymousSessionId() == QByteArray("ANONNEW"); }));
+        QVERIFY(!http.anonymousBootstrapInFlight());
+        QCOMPARE(server.requests().size(), 1);
+        QVERIFY2(server.requests().at(0).cookie.isEmpty(),
+                 "引导请求必须零 Cookie，不得复用 initLoginCookie 的 Full 作用域");
+
+        int calls = 0;
+        http.send(HttpRequest::query(url, {}, net::http::CookieScope::Session),
+                  [&](QNetworkReply *) { ++calls; });
+        QVERIFY(waitFor([&]() { return calls >= 1; }));
+        QCOMPARE(server.requests().size(), 2);
+        const QByteArray cookie = server.requests().at(1).cookie;
+        QVERIFY2(cookie.contains("JSESSIONID=ANONNEW"),
+                 "引导后第一发 Session 查询必须带新匿名 JSESSIONID");
+        QVERIFY2(!cookie.contains("LOGIN9") && !cookie.contains("tk=") &&
+                     !cookie.contains("uamtk="),
+                 "Session 查询不得携带登录态 Cookie");
+    }
+    QFile::remove(cacheCookies);
+}
+
+// 引导的 no-op 条件与 single-flight：关闭时零请求；已有快照时零请求；
+// 在途重复调用只发一次。
+void TestNet::anonymousBootstrapSkippedWhenDisabledOrSnapshotPresent()
+{
+    const QString cacheCookies = netCacheCookiesPath();
+    QFile::remove(cacheCookies);
+
+    RedirectHttpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+    server.enqueue({200, QByteArray("OK"), QByteArray(), QByteArray("{}"),
+                    QByteArray("JSESSIONID=ANONNEW; Path=/; HttpOnly")});
+
+    core::LogBus log;
+    NetMetrics metrics;
+    HttpTransport http(metrics, log);
+
+    http.establishAnonymousSession(false);
+    QCOMPARE(server.requests().size(), 0);
+    QVERIFY(http.anonymousSessionId().isEmpty());
+
+    http.establishAnonymousSession(true);
+    http.establishAnonymousSession(true);  // 在途重复调用必须被 single-flight 吞掉
+    QVERIFY(waitFor([&]() { return http.anonymousSessionId() == QByteArray("ANONNEW"); }));
+    QCOMPARE(server.requests().size(), 1);
+
+    http.establishAnonymousSession(true);  // 快照非空：no-op
+    QCOMPARE(server.requests().size(), 1);
+    QFile::remove(cacheCookies);
+}
+
+// 引导失败（500）后保持快照为空；后续 Session 查询失败关闭，绝不回退到
+// 持久化在 Jar 里的 LOGIN9。
+void TestNet::anonymousBootstrapFailureFailsClosed()
+{
+    const QString cacheCookies = netCacheCookiesPath();
+    QFile::remove(cacheCookies);
+    QVERIFY(writeRememberedLoginCookies(
+        QStandardPaths::writableLocation(QStandardPaths::CacheLocation)));
+
+    RedirectHttpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+    server.enqueue({500, QByteArray("Server Error"), QByteArray(), QByteArray("{}")});
+    server.enqueue({200, QByteArray("OK"), QByteArray(), QByteArray("{}")});
+
+    {
+        core::LogBus log;
+        NetMetrics metrics;
+        HttpTransport http(metrics, log);
+        const QUrl url(QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
+
+        http.establishAnonymousSession(true);
+        QVERIFY(waitFor([&]() {
+            return server.requests().size() >= 1 && !http.anonymousBootstrapInFlight();
+        }));
+        QVERIFY(http.anonymousSessionId().isEmpty());
+
+        int calls = 0;
+        http.send(HttpRequest::query(url, {}, net::http::CookieScope::Session),
+                  [&](QNetworkReply *) { ++calls; });
+        QVERIFY(waitFor([&]() { return calls >= 1; }));
+        QCOMPARE(server.requests().size(), 2);
+        QVERIFY2(!server.requests().at(1).cookie.contains("JSESSIONID"),
+                 "引导失败后 Session 查询不得回退到 Jar 的登录 JSESSIONID");
+        QVERIFY(server.requests().at(1).cookie.isEmpty());
+    }
+    QFile::remove(cacheCookies);
+}
+
+// 未调用捕获/引导时 Session 快照为空：即使 Jar 已有 JSESSIONID，也必须
+// 一条 Cookie 都不发（失败关闭），否则第一发查询落在登录会话上。
+void TestNet::sessionScopeWithoutAnonymousSnapshotFailsClosed()
+{
+    const QString cacheCookies = netCacheCookiesPath();
+    QFile::remove(cacheCookies);
+
+    RedirectHttpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+    server.enqueue({200, QByteArray("OK"), QByteArray(), QByteArray("{}"),
+                    QByteArray("JSESSIONID=LOGIN9; Path=/; HttpOnly")});
+    server.enqueue({200, QByteArray("OK"), QByteArray(), QByteArray("{}")});
+
+    {
+        core::LogBus log;
+        NetMetrics metrics;
+        HttpTransport http(metrics, log);
+        const QUrl url(QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
+        int calls = 0;
+        http.send(HttpRequest::get(url), [&](QNetworkReply *) { ++calls; });
+        QVERIFY(waitFor([&]() { return calls >= 1; }));
+
+        http.send(HttpRequest::query(url, {}, net::http::CookieScope::Session),
+                  [&](QNetworkReply *) { ++calls; });
+        QVERIFY(waitFor([&]() { return calls >= 2; }));
+        QCOMPARE(server.requests().size(), 2);
+        QVERIFY2(!server.requests().at(1).cookie.contains("JSESSIONID"),
+                 "无匿名快照时 Session 查询必须失败关闭，不回退 Jar 值");
+        QVERIFY(server.requests().at(1).cookie.isEmpty());
+    }
+    QFile::remove(cacheCookies);
 }
 
 // 绕过 replyIsOk/checkResult 的 handler（如 payclient 的公网 IP 回调）不该让

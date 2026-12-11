@@ -58,6 +58,8 @@ void SettingDialog::setUp()
     // 由对话框转发给主窗口去做。
     connect(m_generalPage, &app::GeneralSettingsPage::timeSyncRequested,
             this, &SettingDialog::timeSyncRequested);
+    connect(m_generalPage, &app::GeneralSettingsPage::anonymousQueryEnabled,
+            this, &SettingDialog::anonymousQueryEnabled);
 
     // 候补/支付的开关留在各自分区，清单只读展示状态；这里把变更转发出去。
     connect(m_candidatePage, &app::CandidateSettingsPage::optionalSettingChanged,

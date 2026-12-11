@@ -101,6 +101,10 @@ public:
     // CDN 配置入口：由界面经 executor() 投递到网络线程。协议层解析 IP 后
     // 先做 TLS 可用性探测（沿用历史 CDN 的握手 + 域名校验 + 3 秒超时），
     // 只把通过的 IP 交给本地 CONNECT 代理子进程；关闭时终止进程并恢复直连。
+    // R1-B5.3：匿名查询开关开启时由组合根投递的一次性匿名引导（网络线程执行）。
+    // 参数来自配置快照，方法内部再复核，关闭或已有快照时零请求。
+    void establishAnonymousSession(bool anonymousQuery);
+
     void applyCdnConfig(bool enabled, int port, const QString &ipText);
 
     // 只探测不启用：设置页「测试节点」用。结果回调在调用线程触发，

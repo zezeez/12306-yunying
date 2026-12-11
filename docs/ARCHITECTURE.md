@@ -667,10 +667,21 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
     纯内存、不进 `allCookies()`、不落盘）：
     - 启动时 `/resources/login.html`（`initLoginCookieReply()`）在匿名阶段捕获当前
       `JSESSIONID`；Jar 里已有 `tk`/`uamtk` 时拒绝捕获，避免把登录态值当匿名快照。
-    - 四个登录入口（BeginConf/Password/Sms/Qr）动作里兜底捕获；`loginStateLost`
-      时清空快照，下一轮匿名初始化后再捕获。
-    - `setHeaders()` 的 Session 分支优先用快照值手动拼 `JSESSIONID=`；快照为空时
-      退化为 Jar 里的值，避免丢 `JSESSIONID` 触发 error.html。Full 始终用 Jar 里的值。
+      四个登录入口（BeginConf/Password/Sms/Qr）动作里兜底捕获；`loginStateLost` 时清空。
+      这套捕获只适用于「Jar 确实无登录 Cookie 的匿名阶段」：记住登录重启时 Cookie
+      文件已恢复 `tk`/`uamtk`，捕获必然失败，且它不读回包，不能当引导入口。
+    - R1-B5.3：组合根按 `query_ticket/anonymous_query` 配置在启动 post 中投递一次
+      `NetworkStack::establishAnonymousSession(bool)`；设置页从关切到开时也投递一次。
+      `HttpTransport` 内部复核两个前提（开启 + 快照为空）并 single-flight，通过
+      `HttpRequest::anonymousSessionBootstrap()` 以零 Cookie（None）访问
+      `LEFTTICKETINIT`，从原始 `Set-Cookie` 读匿名 `JSESSIONID` 写入内存快照；
+      失败只记诊断、不循环重试。它是查询侧唯一允许用 `None` 访问该端点的路径，
+      `initLoginCookie()` 的默认 Full 请求不得复用。引导不读写共享 Jar。
+    - `setHeaders()` 的 Session 分支只用快照手动拼 `JSESSIONID=`；快照为空时
+      **失败关闭**（不拼 Cookie 头、不回退 Jar 值），避免把登录会话当匿名查询。
+      日志区分「未捕获」「引导失败」「网络错误」。Full 始终用 Jar 里的值。
+    - 匿名查询回包刷新快照时，若新值等于 Jar 的登录 `JSESSIONID`，或 Jar 仍有
+      `tk`/`uamtk` 且值未变化，一律拒绝，避免服务端回显造成「假恢复」。
     这样 manager 与 CookieJar 仍只有一套，隔离下沉到请求级 + 一份内存快照。
     - 匿名查询回包若换发 `JSESSIONID`，`NetworkAdapter::finish()` 只对 Session
       scope 从响应头读出新值，经 `setAnonymousSessionId()` 刷新内存快照；它不进

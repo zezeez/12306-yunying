@@ -238,6 +238,27 @@ bool CookieAPI::captureAnonymousSession()
     return false;
 }
 
+QByteArray CookieAPI::loginSessionId() const
+{
+    for (const QNetworkCookie &cookie : allCookies()) {
+        if (cookie.name().compare("JSESSIONID", Qt::CaseInsensitive) == 0) {
+            return cookie.value();
+        }
+    }
+    return QByteArray();
+}
+
+bool CookieAPI::hasLoginCookies() const
+{
+    for (const QNetworkCookie &cookie : allCookies()) {
+        const QByteArray name = cookie.name().toLower();
+        if (name == "tk" || name == "uamtk") {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool CookieAPI::deleteCookiesFromUrl(const QUrl &url)
 {
     const QByteArray before = snapshot();

@@ -163,6 +163,13 @@ int main(int argc, char *argv[])
     };
     mainWindow->setCdnConfigApplier(applyCdn);
 
+    // R1-B5.3：设置页把「匿名查询从关切到开」的意图交给组合根，这里投递一次
+    // 匿名引导。NetworkAdapter 的 Session 路径永远失败关闭，不自行发请求。
+    const auto establishAnonymousQuery = [stack]() {
+        stack->executor()->post([stack]() { stack->establishAnonymousSession(true); });
+    };
+    mainWindow->setAnonymousQueryBootstrapApplier(establishAnonymousQuery);
+
     // 「测试节点」只跑探测、不重启代理；结果回调由 MainWindow 排回界面线程。
     const auto testCdn = [stack](const QString &ipText,
                                  std::function<void(QStringList, QStringList)> done) {
@@ -198,7 +205,14 @@ int main(int argc, char *argv[])
     splash->finish(mainWindow);
     delete splash;
 
-    stack->executor()->post([stack]() {
+    // 启动只按配置快照决定一次：开启匿名查询且快照为空时才发引导请求。
+    // 记住登录重启后 captureAnonymousSession() 必然拒绝，必须显式引导。
+    const bool anonymousQuery =
+        configService.value(core::kQueryTicketAnonymousQuery, false).toBool();
+    stack->executor()->post([stack, anonymousQuery]() {
+        if (anonymousQuery) {
+            stack->establishAnonymousSession(true);
+        }
         stack->login()->initLoginCookie();
         stack->login()->getLoginConf();
         stack->support()->checkUpdate();

@@ -4,6 +4,7 @@
 #include "net/cdn/cdnproxy.h"
 #include "net/transport/limitedfilewriter.h"
 
+#include <QNetworkCookie>
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QObject>
@@ -142,6 +143,8 @@ void HttpTransport::abortAll()
 {
     m_rtt.abortAll();
     networkAdapter.abortAllReplies();
+    // 在途引导被 abort 后不会有回包，必须放开 single-flight 名额。
+    m_bootstrapInFlight = false;
 }
 
 void HttpTransport::clearConnectionCache()
@@ -172,6 +175,49 @@ QByteArray HttpTransport::anonymousSessionId() const
 void HttpTransport::clearAnonymousSession()
 {
     networkAdapter.clearAnonymousSession();
+}
+
+void HttpTransport::establishAnonymousSession(bool anonymousQuery)
+{
+    // 组合根传入当前配置；这里再防御性复核两个前提，避免调用方漏判：
+    // 关闭时零请求，已有快照时零请求（含 second call 的 no-op）。
+    if (!anonymousQuery || !networkAdapter.anonymousSessionId().isEmpty()) {
+        return;
+    }
+    // single-flight：引导在途时直接返回，不阻塞网络线程；此时快照仍为空，
+    // 到达的 Session 查询由 setHeaders() 失败关闭。
+    if (m_bootstrapInFlight) {
+        return;
+    }
+    m_bootstrapInFlight = true;
+    const QUrl url(QStringLiteral(LEFTTICKETINIT));
+    send(net::http::HttpRequest::anonymousSessionBootstrap(url),
+         [this](QNetworkReply *reply) {
+             m_bootstrapInFlight = false;
+             const bool transportOk = reply->error() == QNetworkReply::NoError;
+             const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+             if (!transportOk || status != 200) {
+                 logMessage(_("匿名会话引导失败（网络错误）：未建立匿名快照，Session 查询会失败关闭"));
+                 return;
+             }
+             // Save=Manual 只挡 QNAM 写 Jar，原始 Set-Cookie 仍可读。
+             // 不能调用 captureAnonymousSession()——记住登录时它读 allCookies()
+             // 见 tk/uamtk 必然拒绝，且它不读回包。
+             for (const auto &pair : reply->rawHeaderPairs()) {
+                 if (pair.first.compare("Set-Cookie", Qt::CaseInsensitive) != 0) {
+                     continue;
+                 }
+                 for (const QNetworkCookie &cookie : QNetworkCookie::parseCookies(pair.second)) {
+                     if (cookie.name().compare("JSESSIONID", Qt::CaseInsensitive) != 0 ||
+                         cookie.value().isEmpty()) {
+                         continue;
+                     }
+                     networkAdapter.setAnonymousSessionId(cookie.value());
+                     return;
+                 }
+             }
+             logMessage(_("匿名会话引导失败：回包未下发 JSESSIONID，Session 查询会失败关闭"));
+         });
 }
 
 core::ReplyResult HttpTransport::checkResult(QNetworkReply *reply)

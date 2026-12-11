@@ -9,10 +9,12 @@
 #include "net/transport/http_request.h"
 #include "net/common/endpoints.h"
 #include "net/common/useragent.h"
+#include "core/domain/literals.h"
 #include "core/log/log_bus.h"
 
 NetworkAdapter::NetworkAdapter(core::LogBus *log, net::cdn::Runtime *cdnRuntime)
     : manager(new QNetworkAccessManager(this))
+    , m_log(log)
 {
     // QNAM 接管 factory 所有权；禁用时 factory 返回 NoProxy，无需改业务请求。
     if (cdnRuntime != nullptr) {
@@ -54,22 +56,19 @@ void NetworkAdapter::setHeaders(QNetworkRequest &request, const QUrl &url,
     const QList<QNetworkCookie> cookieList = cookieJar->cookiesForUrl(url);
 
     if (cookies == net::http::CookieScope::Session) {
-        // 关键点：Session 的 JSESSIONID 必须来自匿名阶段的快照，不能用 Jar 里
-        // 登录成功后换发的那个值——否则服务器仍能凭它关联登录会话，不算匿名。
-        // 快照为空（尚未捕获/登录态下拒绝捕获）时退化为 Jar 里的值，避免丢
-        // JSESSIONID 触发 error.html 重定向。
-        QByteArray sessionId = anonymousSessionId();
+        // R1-B5.3：Session 只认匿名快照。快照为空时失败关闭——不拼 Cookie 头，
+        // 更不从 cookieList 回退到 Jar 里的登录 JSESSIONID。记住登录重启后
+        // captureAnonymousSession() 必然拒绝，旧回退会让第一发查询落在登录会话上。
+        // 这里只记一次诊断，引导失败/网络错误由 HttpTransport 分别记录。
+        const QByteArray sessionId = anonymousSessionId();
         if (sessionId.isEmpty()) {
-            for (const QNetworkCookie &cookie : cookieList) {
-                if (isSessionCookie(cookie)) {
-                    sessionId = cookie.value();
-                    break;
-                }
+            if (m_log != nullptr && !m_loggedMissingSnapshot) {
+                m_log->post(_("匿名会话未捕获：Session 查询已失败关闭，不复用登录 JSESSIONID"));
+                m_loggedMissingSnapshot = true;
             }
+            return;
         }
-        if (!sessionId.isEmpty()) {
-            request.setRawHeader("Cookie", "JSESSIONID=" + sessionId);
-        }
+        request.setRawHeader("Cookie", "JSESSIONID=" + sessionId);
         return;
     }
 
@@ -136,10 +135,19 @@ QByteArray NetworkAdapter::anonymousSessionId() const
     return jar ? jar->anonymousSessionId() : QByteArray();
 }
 
+void NetworkAdapter::setAnonymousSessionId(const QByteArray &id)
+{
+    if (auto *jar = qobject_cast<CookieAPI *>(manager->cookieJar())) {
+        jar->setAnonymousSessionId(id);
+    }
+}
+
 void NetworkAdapter::clearAnonymousSession()
 {
     if (auto *jar = qobject_cast<CookieAPI *>(manager->cookieJar())) {
         jar->clearAnonymousSession();
+        // 新一轮会话允许再报一次"未捕获"，否则用户只会在首次启动时看到诊断。
+        m_loggedMissingSnapshot = false;
     }
 }
 
@@ -157,18 +165,33 @@ void NetworkAdapter::refreshAnonymousSession(QNetworkReply *reply) const
     // Save=Manual 只阻止 QNAM 把 Set-Cookie 写进 Jar，响应头本身仍可读。
     // 匿名查询回包换发的 JSESSIONID 只更新内存快照，绝不回写共享 Jar——
     // 这正是旧版 cookieJar2 收下匿名会话、主 Jar 保留登录态的隔离效果。
+    // R1-B5.3：若服务端回显的是登录 JSESSIONID，或 Jar 仍有 tk/uamtk 且值没变，
+    // 都不能当成"换发的新匿名会话"接受，否则会把假恢复写进快照。
+    auto *jar = qobject_cast<CookieAPI *>(manager->cookieJar());
+    if (jar == nullptr) {
+        return;
+    }
+    const QByteArray loginSessionId = jar->loginSessionId();
+    const bool hasLoginCookies = jar->hasLoginCookies();
+    const QByteArray current = jar->anonymousSessionId();
     for (const auto &pair : reply->rawHeaderPairs()) {
         if (pair.first.compare("Set-Cookie", Qt::CaseInsensitive) != 0) {
             continue;
         }
         const QList<QNetworkCookie> parsed = QNetworkCookie::parseCookies(pair.second);
         for (const QNetworkCookie &cookie : parsed) {
-            if (isSessionCookie(cookie) && !cookie.value().isEmpty()) {
-                if (auto *jar = qobject_cast<CookieAPI *>(manager->cookieJar())) {
-                    jar->setAnonymousSessionId(cookie.value());
-                }
-                return;
+            if (!isSessionCookie(cookie) || cookie.value().isEmpty()) {
+                continue;
             }
+            const QByteArray next = cookie.value();
+            if (!loginSessionId.isEmpty() && next == loginSessionId) {
+                return;  // 服务端回显登录值：不是匿名会话
+            }
+            if (hasLoginCookies && next == current) {
+                return;  // 登录态未变、值也未变：不构造假恢复
+            }
+            jar->setAnonymousSessionId(next);
+            return;
         }
     }
 }

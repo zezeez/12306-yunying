@@ -39,10 +39,15 @@ public:
                         const ReplyHandler &handler,
                         net::http::CookieScope cookies = net::http::CookieScope::Full);
     void clearConnectionCache();
-    // 匿名会话 JSESSIONID 快照（转发给内部 CookieAPI）。登录动作开始前捕获，
-    // 登录态失效时清空；Session 作用域用快照覆盖 Jar 里登录态的 JSESSIONID。
+    // 匿名会话 JSESSIONID 快照（转发给内部 CookieAPI）。匿名阶段捕获/显式引导
+    // 建立，登录态失效时清空；Session 作用域只用这个快照。快照为空时失败关闭，
+    // 不回退 Jar 里的登录 JSESSIONID（R1-B5.3）。
+    // establishAnonymousSession() 属于组合根/传输层，不在这里自行发起：
+    // 传输层不能替调用方判断配置开关，也不能在 Session 路径上发引导请求。
     bool captureAnonymousSession();
     QByteArray anonymousSessionId() const;
+    // 只由匿名引导/回包刷新路径调用：写入内存快照，不进 Jar、不落盘。
+    void setAnonymousSessionId(const QByteArray &id);
     void clearAnonymousSession();
     // 关停期统一取消在途请求：abort 之后不再回调协议层，避免析构后面临悬空 this。
     void abortAllReplies();
@@ -60,6 +65,10 @@ private:
     void refreshAnonymousSession(QNetworkReply *reply) const;
 
     QNetworkAccessManager *manager;
+    // 诊断出口：Session 无快照时只记一次"未捕获"，区别于引导失败/网络错误。
+    core::LogBus *m_log = nullptr;
+    // 逻辑 const：去重标记只影响诊断日志，不改变请求语义。
+    mutable bool m_loggedMissingSnapshot = false;
     bool m_shuttingDown = false;
     QMap<QNetworkReply *, ReplyHandler> handlers;
     QMap<QNetworkReply *, net::http::CookieScope> replyScopes;

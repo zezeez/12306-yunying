@@ -575,7 +575,7 @@
 - [x] 退出路径用例（在途请求 + 定时器）稳定通过 20 次：`tst_net.destructsWithInFlightWorkStress` 与 `tst_cdn.destroyImmediatelyAfterStartStress` 均已连续 20 次通过；反向 teardown 负向夹具仍见 E8 `[~]`。
 - [x] 文档 `ARCHITECTURE.md` 接口面清单与代码一致——`check_net_contract.doc_signal_findings()` 逐服务比对信号名集合，自带少列/多列负向夹具。
 - [x] 本机基线保持绿：`scripts/build.sh` EXIT=0（26 套件 / 37 门禁全绿；用例数逐轮递增，见最近一次构建日志）。
-- [ ] 后续 P2 长尾已补关 C1/C2/C5（core 可订性谓词、`spendDaysOf` 常数时间、重定向 https+host 白名单）、B4（短信倒计时后置）、B5/B6/B7（传输失败分类、单在途计时器、Qt 错误码对齐）、B10/E6（值对象载荷 + 展示字段白名单）、CPL-4（按控件类型扫描 + 构造测试）、GATES-4（全门面入口自动名单）、A3/A1/E4/E8/E10（压测、退出 drain、别名写入、登记校验等）。仍缺 AB-5、GATES-5 类型系统视图、GATES-9 反向夹具、B1/B8/B9 等。
+- [ ] 后续 P2 长尾已补关 C1/C2/C5（core 可订性谓词、`spendDaysOf` 常数时间、重定向 https+host 白名单）、B4（短信倒计时后置）、B5/B6/B7（传输失败分类、单在途计时器、Qt 错误码对齐）、B10/E6（值对象载荷 + 展示字段白名单）、CPL-4（按控件类型扫描 + 构造测试）、GATES-4（全门面入口自动名单）、A3/A1/E4/E8/E10（压测、退出 drain、别名写入、登记校验等）。B8（R1-B5.3：匿名快照失败关闭 + 显式 single-flight 引导）也已关闭；仍缺 AB-5、GATES-5 类型系统视图、GATES-9 反向夹具、B1/B9 等。
 - [x] TOOLCHAIN-1..4 关闭：构建脚本路径可移植、Qt 版本单一来源（§2）。
 - [x] 全部门禁支持 `--root` 且"扫描 0 文件 ⇒ 失败"（§2.3），批次 8 负向夹具前提已满足。
 - [x] macOS 只保留一条发布路径，且必然经过门禁与测试（§3.2）。

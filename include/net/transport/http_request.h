@@ -39,6 +39,9 @@ constexpr int kMaxRedirects = 5;
 
 // 用户设置 → 查询 Cookie 作用域。只有 Full/Session 两种：匿名查询开关只过滤
 // 登录态 Cookie，不会关掉 JSESSIONID，否则查询会被 302 到 error.html。
+// R1-B5.3：Session 的 JSESSIONID 只能来自匿名快照；快照缺失时传输层失败关闭，
+// 绝不回退到 Jar 里的登录值。快照由匿名引导请求（anonymousSessionBootstrap）
+// 显式建立，它是查询侧唯一允许用 None 访问 LEFTTICKETINIT 的路径。
 inline CookieScope queryCookieScope(bool anonymousQuery)
 {
     return anonymousQuery ? CookieScope::Session : CookieScope::Full;
@@ -126,6 +129,21 @@ struct HttpRequest {
         r.url = url;
         r.cookies = scope;
         r.headers = std::move(headers);
+        return r;
+    }
+
+    // R1-B5.3：匿名会话引导。只在组合根确认「匿名查询已开启且快照为空」时发，
+    // 目标是 LEFTTICKETINIT——该端点会下发新的匿名 JSESSIONID。
+    // Cookie=None：必须零 Cookie，绝不能像 initLoginCookie 那样带出持久化登录态；
+    // Referer=Page：该端点要求页面基准；RTT 不进样本（引导不是业务请求）。
+    // 回包的 Set-Cookie 不走 Jar（Save=Manual），由调用方读原始响应头取快照。
+    static HttpRequest anonymousSessionBootstrap(const QUrl &url)
+    {
+        HttpRequest r;
+        r.url = url;
+        r.cookies = CookieScope::None;
+        r.referer = RefererMode::Page;
+        r.rtt = RttMode::Skip;
         return r;
     }
 

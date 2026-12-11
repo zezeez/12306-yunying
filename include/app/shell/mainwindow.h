@@ -91,6 +91,9 @@ public:
     // 由组合根注入：把 CDN 配置投递到网络线程。界面不认识 NetworkStack 实体。
     void setCdnConfigApplier(std::function<void(bool, int, QString)> applier);
 
+    // R1-B5.3：匿名查询从关切到开时，由组合根投递一次匿名引导。
+    void setAnonymousQueryBootstrapApplier(std::function<void()> applier);
+
     // 由组合根注入：把「测试节点」请求投递到网络线程，结果回调再投回界面线程。
     void setCdnTester(std::function<void(QString, std::function<void(QStringList, QStringList)>)> tester);
 
@@ -249,6 +252,8 @@ private:
     core::ConfigService &m_configService;
     // CDN 编排（读配置、跨线程回调、退订）归控制器；窗口只转发组合根注入与结果。
     app::CdnSettingsController *m_cdnController = nullptr;
+    // R1-B5.3：组合根注入的一次性匿名引导，设置页只发意图。
+    std::function<void()> m_anonymousQueryBootstrapApplier;
 
     app::FlowView *m_flowView = nullptr;  // 所有 flow 的对话框/样式渲染出口
     UpgradeManager *m_upgrade = nullptr;  // 真正下载与安装更新包的 view 侧对象

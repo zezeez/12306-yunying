@@ -221,9 +221,14 @@ void GeneralSettingsPage::build(QTabWidget *tab)
     connect(anonQueryCb, &QCheckBox::toggled, this, [this] (bool checked) {
         core::ConfigService &store = m_settings;
         store.setValue(core::kQueryTicketAnonymousQuery, checked);
+        // 只有用户把开关从关切到开才需要引导；初始化与关闭都不发请求。
+        if (checked && !m_anonymousQueryEnabled) {
+            emit anonymousQueryEnabled();
+        }
+        m_anonymousQueryEnabled = checked;
     });
-    anonQueryCb->setChecked(
-        setting.value(core::kQueryTicketAnonymousQuery, false).value<bool>());
+    m_anonymousQueryEnabled = setting.value(core::kQueryTicketAnonymousQuery, false).value<bool>();
+    anonQueryCb->setChecked(m_anonymousQueryEnabled);
     QGroupBox *queryGroup = new QGroupBox(tr("查询"));
     QVBoxLayout *queryLayout = new QVBoxLayout;
     queryLayout->addWidget(anonQueryCb);

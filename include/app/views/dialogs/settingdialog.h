@@ -65,6 +65,9 @@ signals:
     // 候补/支付开关变了：主窗口据此刷新抢票清单里的只读状态。
     void optionalSettingChanged();
 
+    // 匿名查询从关切到开：主窗口投递一次匿名引导到网络线程。
+    void anonymousQueryEnabled();
+
     // CDN 配置变了：主窗口把启用状态、端口和 IP 文本投递到网络线程。
     void cdnConfigChanged();
 

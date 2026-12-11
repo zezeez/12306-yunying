@@ -54,6 +54,14 @@ public:
     QByteArray anonymousSessionId() const;
     void clearAnonymousSession();
 
+    // R1-B5.3：组合根在「anonymous_query 已开启」时显式调用的匿名引导。
+    // 方法内再次复核开关与快照，single-flight；不循环重试，每个启动/开关周期
+    // 最多发一次。引导在途时 Session 仍无快照，继续失败关闭。
+    // 引导只从 LEFTTICKETINIT 的原始 Set-Cookie 读 JSESSIONID 写内存快照，
+    // 不调用 captureAnonymousSession()、不读写共享 Jar。
+    void establishAnonymousSession(bool anonymousQuery);
+    bool anonymousBootstrapInFlight() const { return m_bootstrapInFlight; }
+
     // 诊断/测试用：当前未收口的 RTT 计时项数。正常回包处理后应为 0。
     int pendingRttCount() const;
 
@@ -79,6 +87,7 @@ private:
         std::shared_ptr<QPointer<net::LimitedFileWriter>> writer);
 
     NetworkAdapter networkAdapter;
+    bool m_bootstrapInFlight = false;
     net::http::RefererPolicy m_referer;
     net::http::RttTracker m_rtt;
     net::http::RedirectReplayer m_redirect;

@@ -50,11 +50,18 @@ public:
     //   captureAnonymousSession(): 在匿名阶段（initLoginCookie 回包后）取当前
     //     JSESSIONID 存快照；若 Jar 里已有 tk/uamtk 说明已进入登录态，拒绝捕获。
     //   anonymousSessionId(): 供 NetworkAdapter 手动拼 Session Cookie 头；空值
-    //     表示尚未捕获，Session 退化为使用 Jar 里的值（不引入新的失败模式）。
-    //   clearAnonymousSession(): 登录态失效时清空，下一轮匿名初始化后重新捕获。
+    //     表示尚未建立——此时 Session 失败关闭，绝不使用 Jar 里的登录 JSESSIONID。
+    //   clearAnonymousSession(): 登录态失效时清空，由匿名引导按需重新建立。
+    // 注意：captureAnonymousSession() 只适用于「Jar 确实没有登录 Cookie 的匿名
+    // 阶段」。记住登录重启后 Jar 里已有 tk/uamtk，它必然拒绝且不会读回包，
+    // 不能当作引导入口；那种场景走 HttpRequest::anonymousSessionBootstrap()。
     bool captureAnonymousSession();
     QByteArray anonymousSessionId() const { return m_anonymousSessionId; }
-    // 匿名查询（Session 作用域）回包若换发了 JSESSIONID，用新值刷新快照：
+    // 登录态指纹：刷新匿名快照时用它拒绝服务端回显的登录 JSESSIONID，
+    // 避免把"假恢复"当成新匿名会话接受。
+    QByteArray loginSessionId() const;
+    bool hasLoginCookies() const;
+    // 匿名引导回包或 Session 查询回包换发了 JSESSIONID，用新值建立/刷新快照：
     // 只写内存快照，不进 Jar、不落盘——等价于旧版 nam2 独立 Jar 里回包
     // Set-Cookie 自动更新匿名会话，而登录态 Jar 完全不受影响。
     void setAnonymousSessionId(const QByteArray &id) { m_anonymousSessionId = id; }
