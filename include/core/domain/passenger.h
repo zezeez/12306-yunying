@@ -16,6 +16,10 @@ struct Passenger
                passType == other.passType;
     }
 
+    // C++17 不会像 C++20 那样从 operator== 自动生成 operator!=，显式定义并
+    // 直接取反，保证两者严格互补、判等逻辑只有一份。
+    bool operator!=(const Passenger &other) const { return !(*this == other); }
+
     QString allEncStr;
     QString passName;
     QString code;

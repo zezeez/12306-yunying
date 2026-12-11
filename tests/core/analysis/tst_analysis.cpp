@@ -413,6 +413,7 @@ void AnalysisTest::passengerEqualityIncludesPassType()
         QStringLiteral("enc-student"));
 
     QVERIFY(!(adult == student));
+    QVERIFY(adult != student);
 
     // 其余字段不同、票种相同：仍判等（判等只看身份三要素）。
     const core::Passenger adultSame = makePassenger(
@@ -420,6 +421,7 @@ void AnalysisTest::passengerEqualityIncludesPassType()
         QStringLiteral("110101199001011234"), QStringLiteral("13900000000"),
         QStringLiteral("enc-other"));
     QVERIFY(adult == adultSame);
+    QVERIFY(!(adult != adultSame));
 
     // 姓名不同 / 证件号不同：一如既往不等。
     QVERIFY(!(adult == makePassenger(
