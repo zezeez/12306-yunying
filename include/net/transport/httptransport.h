@@ -25,6 +25,7 @@ class HttpTransport : public net::EventClient
 public:
     using ReplyHandler = std::function<void(QNetworkReply *)>;
     using ReqParam = core::RequestParams;
+    using RedirectTargetAllowed = net::http::RedirectReplayer::TargetAllowed;
 
     HttpTransport(NetMetrics &metrics, core::LogBus &log,
                   net::cdn::Runtime *cdnRuntime = nullptr);
@@ -51,6 +52,9 @@ public:
 
     // 诊断/测试用：当前未收口的 RTT 计时项数。正常回包处理后应为 0。
     int pendingRttCount() const;
+
+    // 仅供本地 fake server 测试注入目标判定；生产路径保持默认白名单不变。
+    void setRedirectTargetAllowed(RedirectTargetAllowed predicate);
 
     // 统一的响应结论。调用方一律用 result.isOk()/isRedirect()/isRetryable()
     // 判断，不再用 int 猜语义。

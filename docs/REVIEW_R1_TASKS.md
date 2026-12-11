@@ -51,8 +51,8 @@
 | 1 发布门禁 | 🟡 部分完成（代码层完成，CI 红绿未验证） | P1-10：release.yml 改用 SUBDIRS 枚举无后缀测试、0 命中显式失败 |
 | 2 轮次收口 | 🟡 部分完成（核心） | P1-1 roundStopper 接线 + 代次过滤闭合（epoch 指令校验/确定性用例未做）；P1-2 `isGrabbing()`；P1-3 选择入口冻结；确认标志收敛为 ConfirmationState；AB-5 未收敛 |
 | 3 登录状态机 | 🟡 部分完成 | P1-5 ExitQr 显式边 + 拒绝事实信号 + busy 兜底复位；B4 canSendSms；B2/B3（三态/confSerial）未做 |
-| 4 身份模型 | 🟡 部分完成 | P1-6 选择 key 保留票种、按 name+type 精确匹配 + 歧义拒绝；提交/候补/刷新三路径同改；C1/C2 未做 |
-| 5 会话传输 | 🟡 部分完成 | P1-8 Cookie 父域往返保真 + 新用例；P1-7 MidTrain 按值捕获+代次+单飞；B1/B5/B6/B7/B8/C5 未做 |
+| 4 身份模型 | 🟡 部分完成 | P1-6 选择 key 保留票种、按 name+type 精确匹配 + 歧义拒绝；C1（不可订车次 core 谓词）、C2（spendDaysOf 常数时间）已关闭 |
+| 5 会话传输 | 🟡 部分完成 | P1-8 Cookie 父域往返保真 + 新用例；P1-7 MidTrain 按值捕获+代次+单飞；B5（TransportFailed）、B7（Qt 错误码）、C5（重定向白名单）已关闭；B1/B8 未做，B6 缺确定性用例 |
 | 6 进程生命周期 | 🟡 部分完成 | P1-9 CDN 事件驱动重启 + generation 防迟到；P3-1/2/7（s_instance、setValue、SM4）；A1/A3/A5/GATES-9/P3-10 未做 |
 | 7 UI 状态复位 | 🟡 部分完成 | P1-4 确认回调全路径结算；D1/D2/D3 三处 UI 代码复位（用例未补）；P3-8/P3-9 未做 |
 | 8 门禁强化 | 🟡 部分完成 | E1/2/5/9/11/12/13/15 关闭；E3/6/7/10 部分（名单半自动、载荷白名单/CI 日志/登记完整性未闭环）；E4/8/14/16 未做；`selftest_gates.py` 22 个双向夹具 |
@@ -335,30 +335,31 @@ P1 的验收用例应优先在本地跑红→绿，再进 CI。
 - **验收**：
   - [ ] 用例：非法状态请求被拒，倒计时不启动且有提示
 
-#### [ ] P2-B5 收银台传输失败并入 NoPage
+#### [x] P2-B5 收银台传输失败并入 NoPage
 
 - **批次** 5 ｜ **规模** S ｜ **位置** `src/core/payflow/payflow.cpp:48`、`src/net/pay/payclient.cpp:482`
 - **问题**：超时/断连被当成「这轮没有收银台」，静默回 `PayIdle`，无失败终态。
 - **改法**：区分 `TransportFailed`，走 `fail` 并保留底层错误。
 - **验收**：
-  - [ ] 用例：注入超时，界面收到失败而非静默
+  - [x] 用例：注入超时，界面收到失败而非静默
 
-#### [ ] P2-B6 候补重试双计时器
+#### [~] P2-B6 候补重试双计时器
 
 - **批次** 5 ｜ **规模** S ｜ **位置** `src/net/orderflow/candidateflowcontroller_replies.cpp:497,545`
 - **问题**：`data.isEmpty()` / `status==-1` 只 `scheduleRetry` 不停 `m_pollTimer`，两套表成对消耗预算、请求量翻倍。
 - **改法**：进入任何重试前统一停表，同阶段单在途。
 - **验收**：
   - [ ] 用例：瞬时失败后同一时刻只有一个在途请求
+- **状态**：🟡 当前代码已统一到 `handleCandidateCheck()` + `FlowStrategy::scheduleRetry()`，不存在旧的双计时器路径；但该并发约束尚无确定性用例，保留未勾选。
 
-#### [ ] P2-B7 传输错误魔数与 Qt 枚举不符
+#### [x] P2-B7 传输错误魔数与 Qt 枚举不符
 
 - **批次** 5 ｜ **规模** S ｜ **位置** `src/core/protocol/http_reply.cpp:5`、`tests/net/net/tst_net.cpp:166`
 - **问题**：1/3/4 被判可重试，而 1 实为 `ConnectionRefusedError`；`RemoteHostClosed(2)`/`TemporaryNetworkFailure(7)` 等被判 Fatal；Wi-Fi 切换直接终止抢票；测试把 1/2 语义写反。
 - **改法**：改用 `QNetworkReply::NetworkError` 枚举常量；遍历补测。
 - **验收**：
-  - [ ] 用例：2/7/8/99 均按可重试处理
-  - [ ] 用例：1 不再被误判为可重试
+  - [x] 用例：2/7/8/99 均按可重试处理
+  - [x] 用例：1 不再被误判为可重试
 
 #### [ ] P2-B8 匿名查询会话隔离失效
 
@@ -389,22 +390,22 @@ P1 的验收用例应优先在本地跑红→绿，再进 CI。
 
 ### C. 身份与数据正确性（5）
 
-#### [ ] P2-C1 `ECONTROLLEDTRAINFLAG` 只在展示层过滤
+#### [x] P2-C1 `ECONTROLLEDTRAINFLAG` 只在展示层过滤
 
 - **批次** 4 ｜ **规模** S ｜ **位置** `src/core/selection/train_row.cpp:274`、`analysis_batch.cpp:18`
 - **问题**：表格标「不可订」的车次，`analyze/analyzeCandidate` 仍会选中并生成提交串（跨轮勾选尤其危险）。
 - **改法**：可订性收敛为 core 唯一谓词，分析与展示共用。
 - **验收**：
-  - [ ] 用例：不可订车次即使被勾选也不生成提交串
+  - [x] 用例：不可订车次即使被勾选也不生成提交串
 
-#### [ ] P2-C2 `spendDaysOf` 无上限循环
+#### [x] P2-C2 `spendDaysOf` 无上限循环
 
 - **批次** 4 ｜ **规模** S ｜ **位置** `src/core/selection/train_row.cpp:61-76`
 - **问题**：`"2147483647:00"` 可在 GUI 线程触发约 8900 万次循环，两段相加有 int 溢出 UB；解析不校验格式。
 - **改法**：严格解析 + 常数时间计算；非法格式返回错误。
 - **验收**：
-  - [ ] 用例：极端输入在 O(1) 内返回
-  - [ ] 用例：溢出边界无 UB（UBSan）
+  - [x] 用例：极端输入在 O(1) 内返回
+  - [ ] 用例：溢出边界无 UB（UBSan）——本轮用 qint64 严格解析消除了该路径，但未跑 UBSan 验证。
 
 #### [ ] P2-C3 版本比较截断 `-rc`
 
@@ -424,14 +425,14 @@ P1 的验收用例应优先在本地跑红→绿，再进 CI。
   - [ ] 用例：模拟写失败，不切换到新版本
   - [ ] 用例：崩溃点后不残留半写文件
 
-#### [ ] P2-C5 重定向重放不校验 scheme/host
+#### [x] P2-C5 重定向重放不校验 scheme/host
 
 - **批次** 5 ｜ **规模** S ｜ **位置** `src/core/protocol/http_reply.cpp:42`、`src/net/transport/redirect_replayer.cpp:29`
 - **问题**：登录/下单 POST body（证件号、手机号）可被 302 送到任意主机甚至明文 http。
 - **改法**：https-only + host 白名单；跨 host 丢弃 body 与自定义头。
 - **验收**：
-  - [ ] 用例：跨 host 302 不重放 POST
-  - [ ] 用例：http 目标被拒绝
+  - [x] 用例：跨 host 302 不重放 POST
+  - [x] 用例：http 目标被拒绝
 
 ### D. UI 状态一致性（3）
 
@@ -794,7 +795,7 @@ P1 的验收用例应优先在本地跑红→绿，再进 CI。
 
 - [x] 10 项 P1 的核心修复全部落地（停止轮次失效、排队期语义、选择冻结、确认标志、扫码出口、同名乘客、MidTrain 身份、Cookie 往返、CDN 重启、release 测试）。
 - [ ] 10 项 P1 全部有**确定性单测且在旧代码上复现红**——本轮新增了 Cookie 父域往返用例，其余多为"改动已编译 + 现有 553 用例全绿"，逐个失败用例补测未全部完成。
-- [ ] 40 项 P2 全部关闭或有「不修 + 理由 + 守护测试」记录——本轮关闭了 GATES/B/CPL 的多数高价值项；剩余 AB-5 行数收敛、CPL-4 控件门禁、GATES-4 名单全自动、GATES-5 别名写入、GATES-9 退出用例等未做（见各 `[ ]` / `[~]` 任务卡）。
+- [ ] 40 项 P2 全部关闭或有「不修 + 理由 + 守护测试」记录——本轮关闭了 GATES/B/CPL 的高价值项，并补关 C1（可订性谓词）、C2（spendDaysOf）、C5（重定向白名单）、B5（TransportFailed）、B7（Qt 错误码）；剩余 AB-5 行数收敛、CPL-4 控件门禁、GATES-4 名单全自动、GATES-5 别名写入、GATES-9 退出用例、B6 并发用例等未做（见各 `[ ]` / `[~]` 任务卡）。
 - [ ] 10 项 P3 清理完成——本轮做了 s_instance 时机、setValue 落盘、SM4 全填充校验；更新链相关 P3 随批次 9 跳过；`ARCHITECTURE.md` 接口面未同步。
 - [~] TC-1..TC-6 工具链与门禁基建项（代码层）——Qt 统一 6.12.1、单一来源 `docs/qt-toolchain.md`、版本一致性门禁、`run_gates.py --root` 转发、全门禁空目录必红；TC-3 的 `project_status.py` 版本输出、TC-4 的删 SUBDIRS 报红、TC-6 的真实 tag/lipo 验证未闭合。
 - [x] 本轮强化的每道门禁有负向夹具：`scripts/selftest_gates.py` 22 个双向用例（坏必红/好必绿），基于退出码断言。

@@ -482,7 +482,7 @@ void PayClient::payWebBusinessReply(QNetworkReply *reply)
     const bool isHtmlPage = replyCheck.isOk() && contentType.startsWith("text/html");
     const QByteArray html = replyCheck.isOk() ? reply->readAll() : QByteArray();
     const PayPageVerdict verdict =
-        judgePayWebBusinessReply(replyCheck.isOk(), isHtmlPage, html.isEmpty());
+        judgePayWebBusinessReply(replyCheck, isHtmlPage, html.isEmpty());
 
     http().resetRefererUrl();
     switch (verdict) {
@@ -491,6 +491,13 @@ void PayClient::payWebBusinessReply(QNetworkReply *reply)
         break;
     case PayPageVerdict::NoPage:
         advance(PayFlowEvent::NoPage);
+        break;
+    case PayPageVerdict::TransportFailed:
+        // 保留传输层分类与短说明，不把网络故障伪装成"无收银台"。
+        fail(replyCheck.category,
+             replyCheck.detail.isEmpty() ? _(
+                 "支付页面请求失败，请检查网络连接后重试")
+                                         : replyCheck.detail);
         break;
     case PayPageVerdict::Failed:
         fail(core::FailureCategory::BusinessRejected,

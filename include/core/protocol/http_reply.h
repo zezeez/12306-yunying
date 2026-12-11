@@ -39,8 +39,29 @@ struct ReplyFacts {
     int maxRedirects = 0;
 };
 
-// 是不是"重试有意义"的传输错误。12306 侧主要关心 DNS 与超时；
-// 4xx/5xx 由协议层按业务处理，不在这里重试。
+// QNetworkReply::NetworkError 的数值在 core 层以命名常量镜像：
+// corelib 不能依赖 QtNetwork（层门禁禁止 core 链接网络模块），net 层的用例负责
+// 校验这些数值与 Qt 枚举一致。ConnectionRefusedError=1 明确**不可重试**——
+// 用户关了代理/端口错时重试只会放大故障，旧实现把它误标成 UnknownNetworkError。
+enum class NetworkErrorCode : int {
+    ConnectionRefused = 1,
+    RemoteHostClosed = 2,
+    HostNotFound = 3,
+    Timeout = 4,
+    OperationCanceled = 5,
+    SslHandshakeFailed = 6,
+    TemporaryNetworkFailure = 7,
+    NetworkSessionFailed = 8,
+    Unknown = 99,
+};
+
+constexpr int networkErrorCode(NetworkErrorCode code)
+{
+    return static_cast<int>(code);
+}
+
+// 是不是"重试有意义"的传输错误。12306 侧主要关心 DNS、超时、断连与会话失败；
+// ConnectionRefused / SSL 失败属于明确错误，不重试。
 bool isRetryableTransportError(int networkError);
 
 // Qt 把 4xx/5xx 映射成 content/server 段错误码（201..499）：
@@ -55,7 +76,12 @@ bool isRedirectStatus(int httpStatus);
 bool isJsonContentType(const QByteArray &contentType);
 
 // 把 3xx 的 Location 解析成绝对地址：相对路径按当前请求地址补全。
+// 返回值未通过 isAllowedRedirectTarget() 前不得重放（见下）。
 QUrl resolveRedirectUrl(const QUrl &requestUrl, const QString &location);
+
+// 重定向目标必须 https 且主机在 12306 白名单内。跨主机跳转会丢弃 POST body
+// 与自定义头，避免把证件号/手机号送到任意主机或明文 http。
+bool isAllowedRedirectTarget(const QUrl &url);
 
 // 综合判定。`facts.hasRedirectTarget` 为假时，3xx 视为 RedirectLimit
 // （服务端让跳转却没给目标，跟随下去没有意义）。

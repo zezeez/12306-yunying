@@ -2,6 +2,7 @@
 
 #include "core/domain/literals.h"
 #include "core/domain/train_fields.h"
+#include "core/protocol/train_row_fields.h"
 #include "core/selection/analysis.h"
 
 namespace core {
@@ -11,15 +12,16 @@ TicketRows selectTicketRows(const core::TicketQueryResult &result, bool wantCand
 {
     TicketRows rows;
     for (const QStringList &train : result.trains) {
-        // 没有 secretStr 的行既不能下单也不能候补，原界面筛选也是先把它剔掉。
-        if (train.size() <= ESECRETSTR || train[ESECRETSTR].isEmpty()) {
+        // 可订性由 core 唯一谓词决定：展示层标"不可订"的运行图调整车次，
+        // 分析阶段也不得进入提交串或候补串。
+        if (!hasSubmitSecret(core::TrainRowFields::fromList(train))) {
             continue;
         }
-        if (train.size() > ECANWEBBUY && train[ECANWEBBUY] == _("Y")) {
+        if (isBookableTrainRow(train)) {
             rows.available.push_back(train);
             ++rows.canBooking;
         }
-        if (wantCandidate) {
+        if (wantCandidate && isCandidateEligibleTrainRow(train)) {
             rows.candidate.push_back(train);
         }
     }

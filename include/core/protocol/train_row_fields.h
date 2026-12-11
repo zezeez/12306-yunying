@@ -103,6 +103,50 @@ inline QVector<TrainRowFields> trainRowsFromLists(const QVector<QStringList> &li
     return rows;
 }
 
+// 可订性是 core 的唯一谓词：展示层与选择/提交分析共用同一份判定。
+// 运行图调整车次（1/2）即使 ECANWEBBUY=Y 也不能下单或候补。
+inline bool isControlledTrainRow(const TrainRowFields &row)
+{
+    if (!row.containsField(int(ECONTROLLEDTRAINFLAG))) {
+        return false;
+    }
+    const QString flag = row[ECONTROLLEDTRAINFLAG];
+    return flag == QLatin1String("1") || flag == QLatin1String("2");
+}
+
+inline bool isControlledTrainRow(const QStringList &fields)
+{
+    return isControlledTrainRow(TrainRowFields::fromList(fields));
+}
+
+inline bool hasSubmitSecret(const TrainRowFields &row)
+{
+    return row.containsField(int(ESECRETSTR)) && !row[ESECRETSTR].isEmpty();
+}
+
+// 普通下单：必须有 secretStr、ECANWEBBUY=Y，且不是运行图调整车次。
+inline bool isBookableTrainRow(const TrainRowFields &row)
+{
+    return hasSubmitSecret(row) && row.containsField(int(ECANWEBBUY))
+           && row[ECANWEBBUY] == QLatin1String("Y") && !isControlledTrainRow(row);
+}
+
+inline bool isBookableTrainRow(const QStringList &fields)
+{
+    return isBookableTrainRow(TrainRowFields::fromList(fields));
+}
+
+// 候补允许 ECANWEBBUY != Y（这正是候补存在的意义），但仍必须排除运行图调整车次。
+inline bool isCandidateEligibleTrainRow(const TrainRowFields &row)
+{
+    return hasSubmitSecret(row) && !isControlledTrainRow(row);
+}
+
+inline bool isCandidateEligibleTrainRow(const QStringList &fields)
+{
+    return isCandidateEligibleTrainRow(TrainRowFields::fromList(fields));
+}
+
 } // namespace core
 
 #endif // CORE_PROTOCOL_TRAIN_ROW_FIELDS_H

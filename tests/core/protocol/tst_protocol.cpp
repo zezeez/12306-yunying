@@ -37,7 +37,9 @@ private slots:
     void keepsRedirectingBelowCap();
     void treatsRedirectWithoutTargetAsLimit();
     void treatsUnlimitedRedirectsAsNeverCapped();
+    void rejectsNonHttpsOrForeignRedirectTargets();
     void separatesStatusErrorFromTransportError();
+    void usesQtAlignedTransportErrorCodes();
     void treatsNonJsonBodyAsNotJson();
 
     void parsesLocalLoginReplyFromBrowserCapture();
@@ -90,6 +92,37 @@ void ProtocolPayloadTest::treatsUnlimitedRedirectsAsNeverCapped()
     facts.redirectCount = 99;
     facts.maxRedirects = 0;
     QCOMPARE(core::classifyReply(facts), core::ReplyKind::Redirect);
+}
+
+void ProtocolPayloadTest::rejectsNonHttpsOrForeignRedirectTargets()
+{
+    // 重定向只跟 https + 12306 白名单主机，避免 POST body/自定义头外泄。
+    QVERIFY(core::isAllowedRedirectTarget(
+        QUrl(QStringLiteral("https://kyfw.12306.cn/otn/login/checkUser"))));
+    QVERIFY(core::isAllowedRedirectTarget(
+        QUrl(QStringLiteral("https://epay.12306.cn/pay/payGateway"))));
+    QVERIFY(!core::isAllowedRedirectTarget(
+        QUrl(QStringLiteral("http://kyfw.12306.cn/otn/login/checkUser"))));
+    QVERIFY(!core::isAllowedRedirectTarget(
+        QUrl(QStringLiteral("https://evil.kyfw.12306.cn/steal"))));
+    QVERIFY(!core::isAllowedRedirectTarget(
+        QUrl(QStringLiteral("https://evil.example/steal"))));
+    QVERIFY(!core::isAllowedRedirectTarget(QUrl()));
+}
+
+void ProtocolPayloadTest::usesQtAlignedTransportErrorCodes()
+{
+    // 错误码与 QNetworkReply::NetworkError 数值对齐；net 套件另有映射断言。
+    // ConnectionRefusedError=1 是明确失败，旧实现误判为可重试。
+    using Code = core::NetworkErrorCode;
+    QVERIFY(!core::isRetryableTransportError(core::networkErrorCode(Code::ConnectionRefused)));
+    QVERIFY(core::isRetryableTransportError(core::networkErrorCode(Code::RemoteHostClosed)));
+    QVERIFY(core::isRetryableTransportError(core::networkErrorCode(Code::HostNotFound)));
+    QVERIFY(core::isRetryableTransportError(core::networkErrorCode(Code::Timeout)));
+    QVERIFY(core::isRetryableTransportError(core::networkErrorCode(Code::TemporaryNetworkFailure)));
+    QVERIFY(core::isRetryableTransportError(core::networkErrorCode(Code::NetworkSessionFailed)));
+    QVERIFY(core::isRetryableTransportError(core::networkErrorCode(Code::Unknown)));
+    QVERIFY(!core::isRetryableTransportError(core::networkErrorCode(Code::SslHandshakeFailed)));
 }
 
 void ProtocolPayloadTest::separatesStatusErrorFromTransportError()

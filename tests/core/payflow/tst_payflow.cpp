@@ -258,11 +258,21 @@ void PayFlowTest::verdictsCoverReplyBranches()
     QCOMPARE(judgeCandidatePayReply(true, true, false), PayReplyVerdict::Failed);
     QCOMPARE(judgeCandidatePayReply(true, true, true), PayReplyVerdict::Proceed);
 
-    QCOMPARE(judgePayWebBusinessReply(false, false, false), PayPageVerdict::NoPage);
-    QCOMPARE(judgePayWebBusinessReply(false, true, false), PayPageVerdict::NoPage);
-    QCOMPARE(judgePayWebBusinessReply(true, false, false), PayPageVerdict::NoPage);
-    QCOMPARE(judgePayWebBusinessReply(true, true, true), PayPageVerdict::Failed);
-    QCOMPARE(judgePayWebBusinessReply(true, true, false), PayPageVerdict::PageReady);
+    core::ReplyResult ok;
+    ok.kind = core::ReplyKind::Ok;
+    core::ReplyResult httpError;
+    httpError.kind = core::ReplyKind::HttpStatusError;
+    core::ReplyResult transportFailed;
+    transportFailed.kind = core::ReplyKind::TransportError;
+    transportFailed.category = core::FailureCategory::Transient;
+    transportFailed.detail = QStringLiteral("timeout");
+
+    QCOMPARE(judgePayWebBusinessReply(transportFailed, false, false),
+             PayPageVerdict::TransportFailed);
+    QCOMPARE(judgePayWebBusinessReply(httpError, false, false), PayPageVerdict::NoPage);
+    QCOMPARE(judgePayWebBusinessReply(ok, false, false), PayPageVerdict::NoPage);
+    QCOMPARE(judgePayWebBusinessReply(ok, true, true), PayPageVerdict::Failed);
+    QCOMPARE(judgePayWebBusinessReply(ok, true, false), PayPageVerdict::PageReady);
 }
 
 void PayFlowTest::rebirthFromSucceeded()

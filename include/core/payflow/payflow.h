@@ -3,6 +3,7 @@
 
 #include "core/orderflow/flow_context.h"
 #include "core/orderflow/flow_machine.h"
+#include "core/protocol/http_reply.h"
 
 #include <QMetaType>
 #include <QUrl>
@@ -92,10 +93,12 @@ PayReplyVerdict judgeCandidatePayReply(bool replyOk, bool status, bool flag);
 enum class PayPageVerdict {
     PageReady,
     NoPage,
+    TransportFailed, // 传输失败：收银台页面根本没到达，不等于"这轮没有收银台"
     Failed
 };
 
-PayPageVerdict judgePayWebBusinessReply(bool replyOk, bool isHtmlPage, bool bodyEmpty);
+PayPageVerdict judgePayWebBusinessReply(const core::ReplyResult &replyCheck,
+                                         bool isHtmlPage, bool bodyEmpty);
 
 // 支付状态机：转移表在构造期固定，运行期只允许给已有边挂动作。
 // 动作只发本步请求并返回成功与否；下一步去哪由表决定。

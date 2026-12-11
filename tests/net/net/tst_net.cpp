@@ -5,6 +5,7 @@
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
+#include <QNetworkReply>
 #include <QPointer>
 #include <QSettings>
 #include <QStandardPaths>
@@ -54,6 +55,7 @@ private slots:
 
     void retryableTransportErrors_data();
     void retryableTransportErrors();
+    void coreNetworkErrorCodeMatchesQtEnum();
 
     void redirectStatuses_data();
     void redirectStatuses();
@@ -164,13 +166,26 @@ void TestNet::retryableTransportErrors_data()
     QTest::addColumn<int>("error");
     QTest::addColumn<bool>("retryable");
 
-    QTest::newRow("no-error") << int(0) << false;
-    QTest::newRow("unknown-network") << int(1) << true;   // 断网常见
-    QTest::newRow("connection-refused") << int(2) << false;
-    QTest::newRow("host-not-found") << int(3) << true;
-    QTest::newRow("timeout") << int(4) << true;
-    QTest::newRow("ssl-handshake") << int(6) << false;
-    QTest::newRow("operation-canceled") << int(5) << false;
+    QTest::newRow("no-error") << int(QNetworkReply::NoError) << false;
+    // 与 QNetworkReply::NetworkError 一一对应：1 是 ConnectionRefused（明确失败），
+    // 99 才是 UnknownNetworkError（断网常见，可重试）。旧用例把两者写反了。
+    QTest::newRow("connection-refused")
+        << int(QNetworkReply::ConnectionRefusedError) << false;
+    QTest::newRow("remote-host-closed")
+        << int(QNetworkReply::RemoteHostClosedError) << true;
+    QTest::newRow("host-not-found")
+        << int(QNetworkReply::HostNotFoundError) << true;
+    QTest::newRow("timeout") << int(QNetworkReply::TimeoutError) << true;
+    QTest::newRow("operation-canceled")
+        << int(QNetworkReply::OperationCanceledError) << false;
+    QTest::newRow("ssl-handshake")
+        << int(QNetworkReply::SslHandshakeFailedError) << false;
+    QTest::newRow("temporary-network-failure")
+        << int(QNetworkReply::TemporaryNetworkFailureError) << true;
+    QTest::newRow("network-session-failed")
+        << int(QNetworkReply::NetworkSessionFailedError) << true;
+    QTest::newRow("unknown-network")
+        << int(QNetworkReply::UnknownNetworkError) << true;
 }
 
 void TestNet::retryableTransportErrors()
@@ -178,6 +193,31 @@ void TestNet::retryableTransportErrors()
     QFETCH(int, error);
     QFETCH(bool, retryable);
     QCOMPARE(core::isRetryableTransportError(error), retryable);
+}
+
+void TestNet::coreNetworkErrorCodeMatchesQtEnum()
+{
+    // core 不链接 QtNetwork（层门禁要求），因此用这一组断言锁住镜像常量，
+    // 避免 Qt 枚举值漂移后 core 的可重试判定悄悄出错。
+    using Code = core::NetworkErrorCode;
+    QCOMPARE(core::networkErrorCode(Code::ConnectionRefused),
+             int(QNetworkReply::ConnectionRefusedError));
+    QCOMPARE(core::networkErrorCode(Code::RemoteHostClosed),
+             int(QNetworkReply::RemoteHostClosedError));
+    QCOMPARE(core::networkErrorCode(Code::HostNotFound),
+             int(QNetworkReply::HostNotFoundError));
+    QCOMPARE(core::networkErrorCode(Code::Timeout),
+             int(QNetworkReply::TimeoutError));
+    QCOMPARE(core::networkErrorCode(Code::OperationCanceled),
+             int(QNetworkReply::OperationCanceledError));
+    QCOMPARE(core::networkErrorCode(Code::SslHandshakeFailed),
+             int(QNetworkReply::SslHandshakeFailedError));
+    QCOMPARE(core::networkErrorCode(Code::TemporaryNetworkFailure),
+             int(QNetworkReply::TemporaryNetworkFailureError));
+    QCOMPARE(core::networkErrorCode(Code::NetworkSessionFailed),
+             int(QNetworkReply::NetworkSessionFailedError));
+    QCOMPARE(core::networkErrorCode(Code::Unknown),
+             int(QNetworkReply::UnknownNetworkError));
 }
 
 void TestNet::redirectStatuses_data()
@@ -358,9 +398,14 @@ void TestNet::replyResultCategories_data()
                         << false << true << false;
     QTest::newRow("redirect-is-not-failure") << int(ReplyKind::Redirect) << 0 << 302
                         << int(FailureCategory::None) << false << false << true;
-    QTest::newRow("timeout") << int(ReplyKind::TransportError) << 4 << 0
+    QTest::newRow("timeout") << int(ReplyKind::TransportError)
+                        << int(QNetworkReply::TimeoutError) << 0
                         << int(FailureCategory::Transient) << true << false << false;
-    QTest::newRow("connection-refused") << int(ReplyKind::TransportError) << 2 << 0
+    QTest::newRow("remote-host-closed") << int(ReplyKind::TransportError)
+                        << int(QNetworkReply::RemoteHostClosedError) << 0
+                        << int(FailureCategory::Transient) << true << false << false;
+    QTest::newRow("connection-refused") << int(ReplyKind::TransportError)
+                        << int(QNetworkReply::ConnectionRefusedError) << 0
                         << int(FailureCategory::Fatal) << false << false << false;
     QTest::newRow("503") << int(ReplyKind::HttpStatusError) << 0 << 503
                         << int(FailureCategory::Transient) << true << false << false;
@@ -979,6 +1024,8 @@ void TestNet::postRedirectReplaysWithMethodAndBody()
     core::LogBus log;
     NetMetrics metrics;
     HttpTransport http(metrics, log);
+    // fake server 不是 12306 主机：只对这段本地用例放宽重定向目标判定。
+    http.setRedirectTargetAllowed([](const QUrl &) { return true; });
 
     const QUrl url(QStringLiteral("http://127.0.0.1:%1/login").arg(server.serverPort()));
     core::RequestParams param;
@@ -1029,6 +1076,7 @@ void TestNet::getRedirectChainReachesFinalHandler()
     core::LogBus log;
     NetMetrics metrics;
     HttpTransport http(metrics, log);
+    http.setRedirectTargetAllowed([](const QUrl &) { return true; });
 
     const QUrl url(QStringLiteral("http://127.0.0.1:%1/a").arg(server.serverPort()));
     int handlerCalls = 0;
@@ -1065,6 +1113,7 @@ void TestNet::requestHandleTracksFinalRedirectHop()
     core::LogBus log;
     NetMetrics metrics;
     HttpTransport http(metrics, log);
+    http.setRedirectTargetAllowed([](const QUrl &) { return true; });
 
     auto handle = std::make_shared<net::http::RequestHandle>();
     const QUrl url(QStringLiteral("http://127.0.0.1:%1/a").arg(server.serverPort()));
@@ -1103,6 +1152,7 @@ void TestNet::requestHandleAbortStopsReplayedHop()
     core::LogBus log;
     NetMetrics metrics;
     HttpTransport http(metrics, log);
+    http.setRedirectTargetAllowed([](const QUrl &) { return true; });
 
     auto handle = std::make_shared<net::http::RequestHandle>();
     const QUrl url(QStringLiteral("http://127.0.0.1:%1/a").arg(server.serverPort()));

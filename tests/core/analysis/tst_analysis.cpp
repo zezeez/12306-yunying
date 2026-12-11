@@ -10,6 +10,7 @@
 #include <QIODevice>
 
 #include <utility>
+#include <limits>
 
 #include "core/selection/analysis.h"
 #include "core/selection/analysis_batch.h"
@@ -367,6 +368,8 @@ private slots:
     void trainTypeFilterEmptyMeansShowEverything();
     void trainRowHonoursStartHourWindow();
     void trainRowComputesCrossDayDays();
+    void trainRowRejectsPathologicalDurationInConstantTime();
+    void controlledTrainNeverEntersTicketOrCandidateRows();
     void trainRowMarksCandidateSeats();
     void trainRowParsesPriceAndKeepsDisplayMode();
     void trainRowDongwoPriceLandsInSoftSleeperColumn();
@@ -2326,6 +2329,52 @@ void AnalysisTest::trainRowComputesCrossDayDays()
     // 22:00 出发、历时 04:00，到达是第二天 02:00。
     QCOMPARE(result.rows.at(0).spendDays, 1);
     QCOMPARE(result.rows.at(0).duration, QStringLiteral("04:00"));
+}
+
+void AnalysisTest::trainRowRejectsPathologicalDurationInConstantTime()
+{
+    // 外部回包可把历时写成 "2147483647:00"：旧实现用 while 循环扣 24 小时，
+    // 会在 GUI 线程空转约 8900 万次；strict 解析 + qint64 必须常数时间返回。
+    QElapsedTimer timer;
+    timer.start();
+
+    core::TrainRowRequest filter = showAllTypes();
+    const QVector<QStringList> trains = {
+        makeTrain(QStringLiteral("G9"), QStringLiteral("08:00"),
+                  QStringLiteral("2147483647:00"))};
+    const core::TrainRowResult result =
+        core::TrainRowBuilder::build(trains, stationMap(), filter);
+
+    QVERIFY(timer.elapsed() < 1000);
+    QCOMPARE(result.rows.size(), 1);
+    // 极端但合法的数字不 UB，常数时间算出 89478485 天；非法格式返回 0。
+    QCOMPARE(result.rows.at(0).spendDays, 89478485);
+
+    const QVector<QStringList> malformed = {
+        makeTrain(QStringLiteral("G9"), QStringLiteral("08:00"),
+                  QStringLiteral("2147483647:99"))};
+    QCOMPARE(core::TrainRowBuilder::build(malformed, stationMap(), filter)
+                 .rows.at(0).spendDays,
+             0);
+}
+
+void AnalysisTest::controlledTrainNeverEntersTicketOrCandidateRows()
+{
+    // 表格已把运行图调整车次标成不可订：分析/候补也不得把它塞进提交串。
+    QStringList normal = makeTrain(QStringLiteral("G1"));
+    QStringList controlled = makeTrain(QStringLiteral("G2"));
+    controlled[ECONTROLLEDTRAINFLAG] = QStringLiteral("1");
+    controlled[ECANWEBBUY] = QStringLiteral("Y");  // 即使标记可订也不行
+
+    core::TicketQueryResult parsed;
+    parsed.trains = {normal, controlled};
+    const core::analysis::TicketRows rows = core::analysis::selectTicketRows(parsed, true);
+
+    QCOMPARE(rows.available.size(), 1);
+    QCOMPARE(rows.available.at(0)[ESTATIONTRAINCODE], QStringLiteral("G1"));
+    QCOMPARE(rows.candidate.size(), 1);
+    QCOMPARE(rows.candidate.at(0)[ESTATIONTRAINCODE], QStringLiteral("G1"));
+    QCOMPARE(rows.canBooking, 1);
 }
 
 void AnalysisTest::trainRowMarksCandidateSeats()

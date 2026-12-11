@@ -10,6 +10,7 @@
 #include <QChar>
 #include <QHash>
 #include <QPair>
+#include <limits>
 #include <optional>
 
 namespace core {
@@ -58,23 +59,66 @@ TrainSeatCell *ensureCellForBucket(TrainRow &row, core::PriceBucket bucket)
 }
 
 // 跨天天数：到达时刻 = 出发时刻 + 历时，跨过一个 24 点就算一天。
+//
+// 输入是外部回包，必须严格解析：旧实现用 int 相加 + while 循环，"2147483647:00"
+// 会在 GUI 线程空转约 8900 万次，两段相加还能溢出。这里改成 qint64 常数时间计算，
+// 非法格式返回 0，超大结果夹紧到 int 上限（调用方只拿 int）。
+namespace {
+
+bool parseClockPart(const QString &text, qint64 *out)
+{
+    if (text.isEmpty()) {
+        return false;
+    }
+    for (const QChar ch : text) {
+        if (!ch.isDigit()) {
+            return false;
+        }
+    }
+    bool ok = false;
+    const qint64 value = text.toLongLong(&ok);
+    if (!ok || value < 0) {
+        return false;
+    }
+    *out = value;
+    return true;
+}
+
+qint64 clockMinutes(const QString &text)
+{
+    const QStringList parts = text.split(QLatin1Char(':'));
+    if (parts.size() != 2) {
+        return -1;
+    }
+    qint64 hours = 0;
+    qint64 minutes = 0;
+    if (!parseClockPart(parts.at(0), &hours) || !parseClockPart(parts.at(1), &minutes)) {
+        return -1;
+    }
+    if (minutes > 59) {
+        return -1;
+    }
+    if (hours > (std::numeric_limits<qint64>::max() - minutes) / 60) {
+        return -1;
+    }
+    return hours * 60 + minutes;
+}
+
+} // namespace
+
 int spendDaysOf(const core::TrainRowFields &trainInfo)
 {
-    const QStringList start = trainInfo[ESTARTTIME].split(':');
-    const QStringList duration = trainInfo[ESPENDTIME].split(':');
-    if (start.size() < 2 || duration.size() < 2) {
+    const qint64 start = clockMinutes(trainInfo[ESTARTTIME]);
+    const qint64 duration = clockMinutes(trainInfo[ESPENDTIME]);
+    if (start < 0 || duration < 0 || start > std::numeric_limits<qint64>::max() - duration) {
         return 0;
     }
-    int hours = start.at(0).toInt() + duration.at(0).toInt();
-    if (start.at(1).toInt() + duration.at(1).toInt() > 59) {
-        ++hours;
+    const qint64 total = start + duration;
+    const qint64 days = total / 1440;
+    if (days > std::numeric_limits<int>::max()) {
+        return std::numeric_limits<int>::max();
     }
-    int days = 0;
-    while (hours - 24 >= 0) {
-        hours -= 24;
-        ++days;
-    }
-    return days;
+    return static_cast<int>(days);
 }
 
 void buildSeatCells(TrainRow &row, const core::TrainRowFields &trainInfo)
@@ -267,13 +311,13 @@ TrainRowResult TrainRowBuilder::build(const QVector<QStringList> &trains,
             }
         }
 
-        if (request.wantBookableCount && trainInfo[ECANWEBBUY] == _("Y")) {
+        // 可订性统一走 core::isBookableTrainRow，展示与分析不再各判各的。
+        if (request.wantBookableCount && isBookableTrainRow(trainInfo)) {
             ++result.bookableCount;
         }
 
         // 运行图调整的车次不能订，单独收集，排在表格末尾。
-        if (trainInfo[ECONTROLLEDTRAINFLAG] == _("1")
-            || trainInfo[ECONTROLLEDTRAINFLAG] == _("2")) {
+        if (isControlledTrainRow(trainInfo)) {
             TrainRow row;
             row.trainCode = trainInfo[ESTATIONTRAINCODE].isEmpty()
                                 ? _("--")

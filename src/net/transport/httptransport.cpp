@@ -35,6 +35,11 @@ HttpTransport::HttpTransport(NetMetrics &metrics, core::LogBus &log,
     });
 }
 
+void HttpTransport::setRedirectTargetAllowed(RedirectTargetAllowed predicate)
+{
+    m_redirect.setTargetAllowed(std::move(predicate));
+}
+
 HttpTransport::~HttpTransport() = default;
 
 QNetworkReply *HttpTransport::send(const net::http::HttpRequest &request,

@@ -1,12 +1,24 @@
 #include "core/protocol/http_reply.h"
 
+#include <QStringList>
+
 namespace core {
 
 bool isRetryableTransportError(int networkError)
 {
-    // 与 QNetworkReply::NetworkError 对应：HostNotFoundError=3,
-    // TimeoutError=4, UnknownNetworkError=1（断网时常落到 UnknownNetworkError）。
-    return networkError == 3 || networkError == 4 || networkError == 1;
+    switch (networkError) {
+    case networkErrorCode(NetworkErrorCode::RemoteHostClosed):
+    case networkErrorCode(NetworkErrorCode::HostNotFound):
+    case networkErrorCode(NetworkErrorCode::Timeout):
+    case networkErrorCode(NetworkErrorCode::TemporaryNetworkFailure):
+    case networkErrorCode(NetworkErrorCode::NetworkSessionFailed):
+    case networkErrorCode(NetworkErrorCode::Unknown):
+        return true;
+    case networkErrorCode(NetworkErrorCode::ConnectionRefused):
+    case networkErrorCode(NetworkErrorCode::SslHandshakeFailed):
+    default:
+        return false;
+    }
 }
 
 bool isHttpStatusErrorCode(int networkError)
@@ -45,6 +57,21 @@ QUrl resolveRedirectUrl(const QUrl &requestUrl, const QString &location)
         url = requestUrl.resolved(url);
     }
     return url;
+}
+
+bool isAllowedRedirectTarget(const QUrl &url)
+{
+    if (!url.isValid() || url.scheme() != QLatin1String("https")) {
+        return false;
+    }
+    // 白名单用精确主机，不用后缀匹配：evil-12306.cn 之类不能蒙混过关。
+    static const QStringList allowedHosts{
+        QStringLiteral("kyfw.12306.cn"),
+        QStringLiteral("epay.12306.cn"),
+        QStringLiteral("www.12306.cn"),
+        QStringLiteral("12306.cn"),
+    };
+    return allowedHosts.contains(url.host(), Qt::CaseInsensitive);
 }
 
 ReplyKind classifyReply(const ReplyFacts &facts)

@@ -252,6 +252,8 @@ void DownloadTest::writesOnlyFinalResponseAfterRedirect()
     core::LogBus log;
     NetMetrics metrics;
     HttpTransport http(metrics, log);
+    // 本地 fake server：只对这条用例放宽重定向目标判定。
+    http.setRedirectTargetAllowed([](const QUrl &) { return true; });
 
     const QString out = QDir(m_outDir).filePath(QStringLiteral("pkg.bin"));
     HttpRequest request = HttpRequest::anonymousGet(

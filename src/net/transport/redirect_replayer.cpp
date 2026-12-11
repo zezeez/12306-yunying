@@ -17,6 +17,11 @@ void RedirectReplayer::setResender(Resender resender)
     m_resender = std::move(resender);
 }
 
+void RedirectReplayer::setTargetAllowed(TargetAllowed predicate)
+{
+    m_targetAllowed = std::move(predicate);
+}
+
 NetworkAdapter::ReplyHandler RedirectReplayer::wrap(
     const HttpRequest &request, const NetworkAdapter::ReplyHandler &business) const
 {
@@ -27,7 +32,9 @@ NetworkAdapter::ReplyHandler RedirectReplayer::wrap(
                 reply->attribute(QNetworkRequest::RedirectionTargetAttribute).toString();
             const int count = reply->request().attribute(kRedirectCountAttr).toInt();
             const QUrl url = core::resolveRedirectUrl(reply->request().url(), target);
-            if (count < kMaxRedirects && !url.isEmpty()) {
+            // https-only + 主机白名单：跨主机/明文跳转不重放，POST body 与自定义头
+            // 不会被送到白名单外的地址。该 3xx 交回业务层按 RedirectLimit 失败。
+            if (count < kMaxRedirects && m_targetAllowed(url)) {
                 // 3xx 本身不进 RTT 样本；最终响应会以新 reply 重新计时。
                 m_rtt.forget(reply);
                 replay(url, request, business);
