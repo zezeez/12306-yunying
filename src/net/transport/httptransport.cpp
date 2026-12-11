@@ -190,7 +190,9 @@ void HttpTransport::establishAnonymousSession(bool anonymousQuery)
         return;
     }
     m_bootstrapInFlight = true;
-    const QUrl url(QStringLiteral(LEFTTICKETINIT));
+    const QUrl url = m_bootstrapUrl.isEmpty()
+                         ? QUrl(QStringLiteral(LEFTTICKETINIT))
+                         : m_bootstrapUrl;
     send(net::http::HttpRequest::anonymousSessionBootstrap(url),
          [this](QNetworkReply *reply) {
              m_bootstrapInFlight = false;

@@ -1519,6 +1519,7 @@ void TestNet::anonymousBootstrapAfterRememberedLoginRestart()
         const QUrl url(QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
         QVERIFY(http.anonymousSessionId().isEmpty());
 
+        http.setBootstrapUrl(url);  // 引导请求指向本地 fake server 而非真实域名
         http.establishAnonymousSession(true);
         QVERIFY(waitFor([&]() { return http.anonymousSessionId() == QByteArray("ANONNEW"); }));
         QVERIFY(!http.anonymousBootstrapInFlight());
@@ -1556,6 +1557,7 @@ void TestNet::anonymousBootstrapSkippedWhenDisabledOrSnapshotPresent()
     core::LogBus log;
     NetMetrics metrics;
     HttpTransport http(metrics, log);
+    http.setBootstrapUrl(QUrl(QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort())));
 
     http.establishAnonymousSession(false);
     QCOMPARE(server.requests().size(), 0);
@@ -1591,6 +1593,7 @@ void TestNet::anonymousBootstrapFailureFailsClosed()
         HttpTransport http(metrics, log);
         const QUrl url(QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
 
+        http.setBootstrapUrl(url);  // 引导请求指向本地 fake server 而非真实域名
         http.establishAnonymousSession(true);
         QVERIFY(waitFor([&]() {
             return server.requests().size() >= 1 && !http.anonymousBootstrapInFlight();

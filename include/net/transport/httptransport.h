@@ -5,6 +5,7 @@
 #include <memory>
 
 #include <QPointer>
+#include <QUrl>
 
 #include "net/common/protocolclient.h"
 #include "net/transport/http_request.h"
@@ -62,6 +63,10 @@ public:
     void establishAnonymousSession(bool anonymousQuery);
     bool anonymousBootstrapInFlight() const { return m_bootstrapInFlight; }
 
+    // 仅供本地 fake server 测试注入引导目标；生产保持默认 LEFTTICKETINIT。
+    // 默认空 QUrl 表示走真实的 LEFTTICKETINIT。
+    void setBootstrapUrl(const QUrl &url) { m_bootstrapUrl = url; }
+
     // 诊断/测试用：当前未收口的 RTT 计时项数。正常回包处理后应为 0。
     int pendingRttCount() const;
 
@@ -88,6 +93,7 @@ private:
 
     NetworkAdapter networkAdapter;
     bool m_bootstrapInFlight = false;
+    QUrl m_bootstrapUrl;  // 空 = 生产默认 LEFTTICKETINIT；测试可指向本地 server
     net::http::RefererPolicy m_referer;
     net::http::RttTracker m_rtt;
     net::http::RedirectReplayer m_redirect;
