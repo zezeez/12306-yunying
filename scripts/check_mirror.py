@@ -36,8 +36,13 @@ def main() -> int:
 
     problems = []
     checked = 0
+    # qmake 就地构建会在 src/ 下生成 moc_*.cpp / qrc_*.cpp，它们是构建产物
+    # （.gitignore 已忽略），没有也不该有同名头；镜像门禁只检查手写源码。
+    generated = ("moc_", "qrc_", "ui_")
     for layer in LAYERS:
         for cpp in sorted((root / "src" / layer).rglob("*.cpp")):
+            if cpp.name.startswith(generated):
+                continue
             rel = cpp.relative_to(root / "src" / layer).as_posix()
             checked += 1
             if f"{layer}/{rel}" in ALLOWED:

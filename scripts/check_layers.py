@@ -37,6 +37,12 @@ import sys
 
 INCLUDE_RE = re.compile(r'^\s*#\s*include\s*[<"]([^">]+)[">]', re.MULTILINE)
 
+# qmake 就地构建会在 src/ 下生成 moc_*.cpp / qrc_*.cpp / ui_*.h 等文件。
+# 它们是构建产物（.gitignore 已忽略），不是手写源码；门禁只检查源码，
+# 否则 CI 在 build 之后跑门禁时会把生成文件误判成分层/头文件违规。
+def is_generated(name: str) -> bool:
+    return name.startswith(("moc_", "qrc_", "ui_"))
+
 # core 只允许这些 Qt 头（都在 QtCore 里）。不在表里的 Q*/Qt* 一律视为跨模块依赖，
 # 这样 QWidget、QtNetwork、QtGui 都会被抓到，而不是只防字面量 "QWidget"。
 QT_CORE_HEADERS = frozenset({
@@ -261,7 +267,7 @@ def core_layout_findings(root: str) -> list[tuple[str, str]]:
         for dirpath, dirnames, filenames in os.walk(top):
             dirnames[:] = [d for d in dirnames if d not in (".git", "build")]
             for name in sorted(filenames):
-                if not name.endswith((".cpp", ".h", ".hpp")):
+                if not name.endswith((".cpp", ".h", ".hpp")) or is_generated(name):
                     continue
                 full = os.path.join(dirpath, name)
                 rel = os.path.relpath(full, root).replace("\\", "/")
@@ -287,7 +293,7 @@ def core_thread_affinity_findings(root: str) -> list[tuple[str, str]]:
         for dirpath, dirnames, filenames in os.walk(top):
             dirnames[:] = [d for d in dirnames if d not in (".git", "build")]
             for name in sorted(filenames):
-                if not name.endswith((".cpp", ".h", ".hpp")):
+                if not name.endswith((".cpp", ".h", ".hpp")) or is_generated(name):
                     continue
                 full = os.path.join(dirpath, name)
                 rel = os.path.relpath(full, root).replace("\\", "/")
@@ -323,7 +329,7 @@ def core_wording_findings(root: str) -> list[tuple[str, str]]:
         for dirpath, dirnames, filenames in os.walk(top):
             dirnames[:] = [d for d in dirnames if d not in (".git", "build")]
             for name in sorted(filenames):
-                if not name.endswith((".cpp", ".h", ".hpp")):
+                if not name.endswith((".cpp", ".h", ".hpp")) or is_generated(name):
                     continue
                 full = os.path.join(dirpath, name)
                 rel = os.path.relpath(full, root).replace("\\", "/")
@@ -348,7 +354,7 @@ def analysis_shape_findings(root: str) -> list[tuple[str, str]]:
         for dirpath, dirnames, filenames in os.walk(top):
             dirnames[:] = [d for d in dirnames if d not in (".git", "build")]
             for name in sorted(filenames):
-                if not name.endswith((".cpp", ".h", ".hpp")):
+                if not name.endswith((".cpp", ".h", ".hpp")) or is_generated(name):
                     continue
                 full = os.path.join(dirpath, name)
                 rel = os.path.relpath(full, root).replace("\\", "/")
@@ -457,7 +463,7 @@ def resolve_index(root: str) -> dict[str, str]:
         for dirpath, dirnames, filenames in os.walk(os.path.join(root, base)):
             dirnames[:] = [d for d in dirnames if d not in (".git", "build")]
             for name in filenames:
-                if not name.endswith((".h", ".hpp")):
+                if not name.endswith((".h", ".hpp")) or is_generated(name):
                     continue
                 rel = os.path.relpath(os.path.join(dirpath, name), root).replace("\\", "/")
                 index[rel] = rel
@@ -647,7 +653,7 @@ def main() -> int:
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = [d for d in dirnames if d not in (".git", "build", "node_modules")]
         for name in filenames:
-            if not name.endswith((".cpp", ".h", ".hpp")):
+            if not name.endswith((".cpp", ".h", ".hpp")) or is_generated(name):
                 continue
             full = os.path.join(dirpath, name)
             rel = os.path.relpath(full, root).replace("\\", "/")
