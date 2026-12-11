@@ -88,15 +88,16 @@ private slots:
     void protectWorksAfterExitDrain();
 };
 
-// headless CI（Linux runner 无 secret-tool / keyring daemon）里协商不出真实
-// 后端，装一个内存假后端，让后面验证编排逻辑的用例照常跑。有真实后端的机器
-// （Windows DPAPI / macOS Keychain / 装了钥匙串的 Linux）保持原样、不注入。
+// 本套件验证的是 SecretStore 的编排逻辑（落盘格式/往返/坏串拒绝/并发/退出
+// drain），与"明文交给谁保管"无关，必须隔离各平台真实钥匙串——否则：
+//   * Linux headless 无 secret-tool，协商不出后端；
+//   * macOS headless 有 security 命令但钥匙串未解锁，且后端走异步事件循环，
+//     在 APPLESS 测试里卡死。
+// 统一装同步内存假后端，让三个平台跑同一条确定路径。
 void SecretBackendTest::initTestCase()
 {
     static MemoryTestBackend memoryBackend;
-    if (app::writableSecretBackend() == nullptr) {
-        app::setWritableBackendOverrideForTesting(&memoryBackend);
-    }
+    app::setWritableBackendOverrideForTesting(&memoryBackend);
 }
 
 // 本机必须协商出一个可写后端；写入格式必须带前缀（否则读的时候无从分派）。
@@ -276,6 +277,9 @@ void SecretBackendTest::protectWorksAfterExitDrain()
     QCOMPARE(back.value, QStringLiteral("after-drain"));
 }
 
-QTEST_APPLESS_MAIN(SecretBackendTest)
+// GUILESS：提供 QCoreApplication 的事件循环。stub 是同步后端，正常不启用
+// offload；但保留事件循环可避免任何 Qt 内部（定时器/信号槽排队）在 APPLESS
+// 下报 "QEventLoop: Cannot be used without QCoreApplication"。
+QTEST_GUILESS_MAIN(SecretBackendTest)
 
 #include "tst_secret.moc"
