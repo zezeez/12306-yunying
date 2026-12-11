@@ -87,6 +87,18 @@ struct InstallFsOps {
 InstallResult publishStagedDirectoryWithOps(const QString &stagingDir, const QString &targetDir,
                                             const InstallFsOps &ops);
 
+// 清理一轮更新留下的临时文件：包文件与暂存目录。
+//
+// 取消/退出/迟到的完成回调都要走这里。路径必须显式传入：迟到信号的 filePath
+// 还没写进成员，只清成员会漏掉这个包。两个路径彼此独立，一个失败另一个照样
+// 尝试；detail 只给失败路径的事实，措辞留给界面层。空路径与已不存在的路径
+// 都算成功，调用点可以无条件重复调用（幂等）。
+struct CleanupResult {
+    bool ok = true;
+    QString detail;
+};
+CleanupResult discardUpgradeArtifacts(const QString &packagePath, const QString &stagingDir);
+
 // 版本指针：记录"当前应当运行哪个版本目录"。
 //
 // 更新成功后写入新版本；新版本起不来时改回旧版本——这就是回滚。

@@ -228,6 +228,24 @@ InstallResult publishStagedDirectoryWithOps(const QString &stagingDir, const QSt
     return result;
 }
 
+CleanupResult discardUpgradeArtifacts(const QString &packagePath, const QString &stagingDir)
+{
+    CleanupResult result;
+    if (!stagingDir.isEmpty() && QDir(stagingDir).exists()
+        && !QDir(stagingDir).removeRecursively()) {
+        result.ok = false;
+        result.detail = stagingDir;
+    }
+    if (!packagePath.isEmpty() && QFile::exists(packagePath)
+        && !QFile::remove(packagePath)) {
+        result.ok = false;
+        if (result.detail.isEmpty()) {
+            result.detail = packagePath;
+        }
+    }
+    return result;
+}
+
 QString versionPointerPath(const QString &installRoot)
 {
     return QDir::cleanPath(installRoot) + QLatin1String("/.yunying_current");

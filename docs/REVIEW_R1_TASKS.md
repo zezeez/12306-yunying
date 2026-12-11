@@ -53,13 +53,13 @@
 | 3 登录状态机 | 🟡 部分完成 | P1-5 ExitQr 显式边 + 拒绝事实信号 + busy 兜底复位；B4 关闭（状态机守卫 + 接受后才倒计时）；B2/B3（三态/confSerial）未做 |
 | 4 身份模型 | 🟡 部分完成 | P1-6 选择 key 保留票种、按 name+type 精确匹配 + 歧义拒绝；C1（不可订车次 core 谓词）、C2（spendDaysOf 常数时间）已关闭 |
 | 5 会话传输 | 🟡 部分完成 | P1-8 Cookie 父域往返保真 + 新用例；P1-7 MidTrain 按值捕获+代次+单飞；B5（TransportFailed）、B6（单在途计时器）、B7（Qt 错误码）、C5（重定向白名单）已关闭；B1/B8 未做 |
-| 6 进程生命周期 | 🟡 部分完成 | P1-9 CDN 事件驱动重启 + generation 防迟到；P3-1/2/7/10（单例发布、setValue 落盘、SM4 全填充、SecretStore 并发/drain）已关闭；P3-5/6（下载落盘关闭顺序、落地失败终态）已关闭；中间站通知值对象局部遮蔽回归已修（非 P3-6）；A1/A3 关闭；A5/GATES-9 负向夹具未做 |
+| 6 进程生命周期 | 🟡 部分完成 | P1-9 CDN 事件驱动重启 + generation 防迟到；P3-1/2/7/10（单例发布、setValue 落盘、SM4 全填充、SecretStore 并发/drain）已关闭；P3 10 项全部关闭（含 P3-3/4 进度框父窗与取消退出清理、P3-5/6 下载关闭顺序与落地失败终态）；中间站通知值对象局部遮蔽回归已修（非 P3-6）；A1/A3 关闭；A5/GATES-9 负向夹具未做 |
 | 7 UI 状态复位 | 🟡 部分完成 | P1-4 确认回调全路径结算；D1/D2/D3 三处 UI 代码复位；P3-8（接口面清单门禁）/P3-9（业务错误门禁）关闭；D 组用例已补但 UI 状态覆盖面仍有长尾 |
-| 8 门禁强化 | 🟡 部分完成 | E1/2/3/4/5/6/9/10/11/12/13/14/15 关闭；E8 部分（析构压测已补、反向夹具未补）；E7 部分（真实 CI/tag 日志未验证）；E16 未做；`selftest_gates.py` 33 个双向夹具 |
-| 9 更新链 | ⏸ 跳过（按计划） | `UPDATE_CHECK_ENABLED=0`，计划要求"仅在准备打开开关时执行"，本轮不启动 |
+| 8 门禁强化 | 🟡 部分完成 | E1/2/3/4/5/6/9/10/11/12/13/14/15 关闭；E8 部分（析构压测已补、反向夹具未补）；E7 部分（真实 CI/tag 日志未验证）；E16 未做；`selftest_gates.py` 39 个双向夹具 |
+| 9 更新链 | 🟡 P3 清理已关闭，开关仍按计划关闭 | `UPDATE_CHECK_ENABLED=0` 保持不变；P3-3/4/5/6 的代码与验收已落地，但真实自动更新流程未在线上开关打开时跑过 |
 
 > 未纳入本轮：AB-5 的 mainwindow 行数收敛（L 规模架构重构）、GATES-5 类型系统只读视图、
-> GATES-9 反向 teardown 负向夹具，以及批次 9 更新链。P3-8 文档同步已关闭。
+> GATES-9 反向 teardown 负向夹具。P3-8 文档同步已关闭。
 > 已补关：CPL-4（按控件类型扫描）、GATES-4（四组门面入口名单从契约接口自动提取）、
 > GATES-5 别名写入检测、GATES-9 退出路径压测。未闭环项仍以 `[~]`/`[ ]` 明确标注。
 
@@ -608,19 +608,19 @@ P1 的验收用例应优先在本地跑红→绿，再进 CI。
 - **改法**：保证所有路径最终 `sync()`，或修正契约注释并加显式批量模式。
 - **验收**：`tst_config.setValueIsVisibleOnDiskImmediately`——不调用 `sync()/commitNow()`，另开 `QSettings` 立即读到新值。
 
-#### [ ] P3-3 更新进度框无父顶层窗口
+#### [x] P3-3 更新进度框无父顶层窗口
 
 - **批次** 9 ｜ **规模** S ｜ **位置** 更新链（WORKTHREADS-3 相关）
 - **问题**：关闭主窗不退出、安装中关框则退出且版本指针不写（当前不可达）。
 - **改法**：挂到主窗或显式管理生命周期。
-- **验收**：用例：主窗关闭时进度框行为符合定义。
+- **验收**：进度框与全部提示框改挂 `qobject_cast<QWidget *>(parent())`（主窗），QPointer + `upgradeFinished()` 仍是正常结束出口；`check_shutdown_and_commit.py` 负向夹具验证「改回无父必红」。未做真实 GUI 交互测试（`UPDATE_CHECK_ENABLED=0`，按计划不开自动更新）。
 
-#### [ ] P3-4 取消/退出遗留更新半成品
+#### [x] P3-4 取消/退出遗留更新半成品
 
 - **批次** 9 ｜ **规模** S ｜ **位置** 更新链（WORKTHREADS-5）
 - **问题**：迟到 `downloadFinished` 不删包；shutdown 分支跳过 handler 清理；析构不删暂存。
 - **改法**：统一清理入口 + 轮次 token。
-- **验收**：用例：取消/退出后无残留临时文件。
+- **验收**：`core::update::discardUpgradeArtifacts()` 统一删包+暂存（显式传路径，幂等，失败给路径事实）；析构、取消、迟到 `downloadFinished`、digest/install watcher 迟到分支、失败/拒绝路径全部接入；UI 层禁止裸删；`tst_update_install.discardArtifactsRemovesPackageAndStaging` / `discardArtifactsIsIdempotent` + 四个负向夹具。`tst_update_install.exe Totals: 21 passed`。
 
 #### [x] P3-5 `closeFile()` 晚于业务 handler
 
@@ -805,11 +805,11 @@ P1 的验收用例应优先在本地跑红→绿，再进 CI。
 - [x] 10 项 P1 的核心修复全部落地（停止轮次失效、排队期语义、选择冻结、确认标志、扫码出口、同名乘客、MidTrain 身份、Cookie 往返、CDN 重启、release 测试）。
 - [ ] 10 项 P1 全部有**确定性单测且在旧代码上复现红**——本轮新增了 Cookie 父域往返用例，其余多为"改动已编译 + 现有 553 用例全绿"，逐个失败用例补测未全部完成。
 - [ ] 40 项 P2 全部关闭或有「不修 + 理由 + 守护测试」记录——本轮关闭了 GATES/B/CPL 的高价值项，并补关 C1（可订性谓词）、C2（spendDaysOf）、C5（重定向白名单）、B4（短信倒计时后置）、B5（TransportFailed）、B6（单在途计时器）、B7（Qt 错误码）、B10/E6（值对象载荷 + 展示字段白名单）、CPL-4（控件类型门禁）、GATES-4（入口名单全自动）、A1/A3/E4/E10（退出 drain、CDN 压测、别名写入、登记校验）；剩余 AB-5 行数收敛、GATES-5 类型系统视图、GATES-9 反向夹具、B1/B8/B9 等未做（见各 `[ ]` / `[~]` 任务卡）。
-- [ ] 10 项 P3 清理完成——累计关闭 8 项：P3-1/2/7/8/9/10（单例发布、setValue 落盘、SM4 全填充、接口面门禁、业务错误门禁、SecretStore 并发/drain）与 P3-5/6（下载落盘先关后删、落地/回滚失败终态）；并修复中间站通知形参遮蔽回归。P3-3（更新进度框父窗）/P3-4（取消退出残留）仍随批次 9 未关闭。
+- [x] 10 项 P3 清理完成：P3-1/2/7/8/9/10（单例发布、setValue 落盘、SM4 全填充、接口面门禁、业务错误门禁、SecretStore 并发/drain）、P3-5/6（下载落盘先关后删、落地/回滚失败终态）、P3-3/4（进度框挂主窗、取消/退出统一清理口）；并修复中间站通知形参遮蔽回归。注：`UPDATE_CHECK_ENABLED=0` 仍保持关闭，真实自动更新未做在线验证。
 - [~] TC-1..TC-6 工具链与门禁基建项（代码层）——Qt 统一 6.12.1、单一来源 `docs/qt-toolchain.md`、版本一致性门禁、`run_gates.py --root` 转发、全门禁空目录必红；TC-3 的 `project_status.py` 版本输出、TC-4 的删 SUBDIRS 报红、TC-6 的真实 tag/lipo 验证未闭合。
-- [x] 本轮强化的每道门禁有负向夹具：`scripts/selftest_gates.py` 34 个双向用例（坏必红/好必绿），基于退出码断言；另有 `check_net_contract.py` / `check_business_error.py` 内建自测覆盖文档一致性与别名写法。
+- [x] 本轮强化的每道门禁有负向夹具：`scripts/selftest_gates.py` 39 个双向用例（坏必红/好必绿），基于退出码断言；另有 `check_net_contract.py` / `check_business_error.py` 内建自测覆盖文档一致性与别名写法。
 - [x] release 在任一测试失败时阻断 tag 发布：SUBDIRS 枚举 + 0 命中显式失败（代码层）。
 - [~] macOS 收敛为单条发布路径（删除 `release-macos-arm64.yml`）；真实 tag 与 `lipo -info` 未验证。
-- [x] `UPDATE_CHECK_ENABLED=0` 期间更新链未阻塞发布；打开开关前批次 9 仍须全绿（本轮未启动）。
+- [x] `UPDATE_CHECK_ENABLED=0` 期间更新链未阻塞发布；批次 9 的代码与单测已全绿（P3-3/4/5/6），但开关仍按计划关闭，未做真实自动更新在线验证。
 - [x] `docs/PROJECT_STATUS.md` 与代码一致（行数/套件数/门禁数动态生成，`--check` 通过）；`docs/ARCHITECTURE.md` 接口面清单已同步并由门禁持续校验。
 - [x] 本机基线保持绿：`scripts/build.sh` EXIT=0（0 error/0 warning、26 套件 / 37 门禁全绿）。

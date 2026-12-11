@@ -14,6 +14,7 @@
 #include <QProcess>
 #include <QIODevice>
 #include <QFutureWatcher>
+#include <QWidget>
 #include <QtConcurrent/QtConcurrentRun>
 
 UpgradeManager::UpgradeManager(net::NetworkExecutor *executor, ISupportService *support,
@@ -65,6 +66,9 @@ UpgradeManager::~UpgradeManager()
         }
         process->deleteLater();
     }
+    // P3-4：退出前清掉本轮临时包与暂存目录。令牌已置位、watcher 已断开，
+    // 排队任务不会再动手；已过检查点的任务若正占用文件，清理失败只记日志。
+    discardArtifacts(m_pendingPackage, m_stagingDir);
     upgradeFinished();
 }
 
@@ -154,9 +158,12 @@ void UpgradeManager::prepareUpgrade()
     resetCancelToken();
 
     if (!updatePd) {
-        // T8：QPointer 托管，delete 后自动置空；UpgradeManager 非 QWidget，
-        // 无法做父子树托管，仍由 upgradeFinished() 单一出口释放。
-        updatePd = new QProgressDialog(tr("正在更新..."), tr("取消"), 0, 100);
+        // P3-3：挂到主窗（UpgradeManager 的 QObject parent 就是主窗）。无父的
+        // 进度框会变成顶层窗：主窗关掉它还在、安装中关它又会把流程打断。
+        // QPointer 仍由 upgradeFinished() 在正常结束时释放；父窗先析构时它会
+        // 自动置空，两条路径都不会留下悬空指针。
+        QWidget *host = qobject_cast<QWidget *>(parent());
+        updatePd = new QProgressDialog(tr("正在更新..."), tr("取消"), 0, 100, host);
         updatePd->setAutoClose(false);
         connect(updatePd, &QProgressDialog::canceled, this, &UpgradeManager::cancelUpgrade);
     }
@@ -192,6 +199,13 @@ void UpgradeManager::cancelUpgrade()
     }
     m_executor->post([support = m_support]() { support->cancelDownload(); });
     postLog(_("用户取消了更新"));
+    // P3-4：取消是终态，本轮临时包与暂存目录一并清掉；成员也清空，
+    // 避免下一轮 prepareUpgrade 复用上一轮的残留路径。
+    discardArtifacts(m_pendingPackage, m_stagingDir);
+    m_pendingPackage.clear();
+    m_stagingDir.clear();
+    m_targetDir.clear();
+    m_previousDirName.clear();
     upgradeFinished();
 }
 
@@ -251,7 +265,9 @@ void UpgradeManager::downloadFailed(const QUrl &url)
         return;
     }
     upgradeFinished();
-    QMessageBox::warning(nullptr, tr("更新失败"), tr("更新文件下载失败，请前往 <a href=%1>%2</a> 手动下载更新文件.").arg(url.url(), url.url()));
+    QMessageBox::warning(qobject_cast<QWidget *>(parent()), tr("更新失败"),
+                         tr("更新文件下载失败，请前往 <a href=%1>%2</a> 手动下载更新文件.")
+                             .arg(url.url(), url.url()));
 }
 
 bool UpgradeManager::manifestAcceptable(const QString &downloadUrl, const QString &sha256) const
@@ -290,10 +306,12 @@ void UpgradeManager::rejectPackage(const QString &filePath, const QString &messa
 {
     m_state.fail();
     upgradeFinished();
-    if (!filePath.isEmpty()) {
-        QFile::remove(filePath);
+    const auto cleanup = core::update::discardUpgradeArtifacts(filePath, m_stagingDir);
+    if (!cleanup.ok) {
+        postLog(_("更新残留清理失败：%1").arg(cleanup.detail));
     }
-    QMessageBox::warning(nullptr, tr("更新失败"), message);
+    m_stagingDir.clear();
+    QMessageBox::warning(qobject_cast<QWidget *>(parent()), tr("更新失败"), message);
 }
 
 void UpgradeManager::downloadFinished(const QUrl &url, const QString &filePath)
@@ -301,6 +319,8 @@ void UpgradeManager::downloadFinished(const QUrl &url, const QString &filePath)
     // 用户点了取消之后，下载完成信号可能已经在 GUI 事件队列里：
     // 它不是本轮的有效结果，绝不能继续解压安装。
     if (!m_state.beginVerifying()) {
+        // P3-4：迟到的下载完成信号进不了流程，但包已经落盘——必须删掉。
+        discardArtifacts(filePath, QString());
         return;
     }
 
@@ -337,9 +357,7 @@ void UpgradeManager::downloadFinished(const QUrl &url, const QString &filePath)
                 }
                 // 取消/失败后迟到的校验结果：删包，不继续安装。
                 if (m_state.state() != app::UpgradeState::Verifying) {
-                    if (!filePath.isEmpty()) {
-                        QFile::remove(filePath);
-                    }
+                    discardArtifacts(filePath, QString());
                     return;
                 }
                 if (!ok) {
@@ -367,7 +385,8 @@ int UpgradeManager::startProcess(const QString &file)
     // 这里只保留 UI 副作用：启动失败提示，成功走正常退出路径。
     // 旧实现 new QProcess(this) 会在宿主退出时被析构并 kill 掉新版本。
     if (m_launcher.startDetached(file) == 0) {
-        QMessageBox::warning(nullptr, tr("更新失败"), tr("无法启动更新后的程序"));
+        QMessageBox::warning(qobject_cast<QWidget *>(parent()), tr("更新失败"),
+                             tr("无法启动更新后的程序"));
         return -1;
     }
     // 新进程已独立运行；走正常退出路径（main 里保存配置、关停网络线程），
@@ -404,7 +423,7 @@ void UpgradeManager::doUpgrade(const QString &fileName)
     // 只有校验通过（Verifying → Installing）才能进来；取消后排队的完成回调
     // 会在状态转换处被拦下，不会走到解压。
     if (!m_state.beginInstalling()) {
-        QFile::remove(fileName);
+        discardArtifacts(fileName, QString());
         return;
     }
 
@@ -437,7 +456,14 @@ void UpgradeManager::doUpgrade(const QString &fileName)
         return;
     }
 
-    QDir(staging).removeRecursively();
+    // 上一次失败留下的暂存目录必须清干净才能解压：旧文件混进去就会装出
+    // 新旧混杂的版本。清理失败是硬错误，不能带着残留继续。
+    const auto stale = core::update::discardUpgradeArtifacts(QString(), staging);
+    if (!stale.ok) {
+        postLog(_("暂存目录清理失败：%1").arg(stale.detail));
+        abortInstall(tr("暂存目录无法清除（%1）。").arg(stale.detail));
+        return;
+    }
     if (!QDir().mkpath(staging)) {
         abortInstall(tr("无法创建暂存目录：%1").arg(staging));
         return;
@@ -489,10 +515,19 @@ void UpgradeManager::doUpgrade(const QString &fileName)
     m_extractProcess->start(sevenZip, {_("x"), _("-y"), _("-o") + staging, fileName});
 }
 
+void UpgradeManager::discardArtifacts(const QString &packagePath, const QString &stagingDir)
+{
+    const auto cleanup = core::update::discardUpgradeArtifacts(packagePath, stagingDir);
+    if (!cleanup.ok) {
+        postLog(_("更新残留清理失败：%1").arg(cleanup.detail));
+    }
+}
+
 void UpgradeManager::discardStaging()
 {
-    if (!m_stagingDir.isEmpty()) {
-        QDir(m_stagingDir).removeRecursively();
+    const auto cleanup = core::update::discardUpgradeArtifacts(QString(), m_stagingDir);
+    if (!cleanup.ok) {
+        postLog(_("暂存目录清理失败：%1").arg(cleanup.detail));
     }
     m_stagingDir.clear();
     m_targetDir.clear();
@@ -520,12 +555,13 @@ void UpgradeManager::abortInstall(const QString &message)
     }
     discardStaging();
     upgradeFinished();
-    if (!m_pendingPackage.isEmpty()) {
-        QFile::remove(m_pendingPackage);
-        m_pendingPackage.clear();
+    const auto cleanup = core::update::discardUpgradeArtifacts(m_pendingPackage, QString());
+    if (!cleanup.ok) {
+        postLog(_("更新残留清理失败：%1").arg(cleanup.detail));
     }
+    m_pendingPackage.clear();
     postLog(message);
-    QMessageBox::warning(nullptr, tr("更新失败"), message);
+    QMessageBox::warning(qobject_cast<QWidget *>(parent()), tr("更新失败"), message);
 }
 
 void UpgradeManager::extractFinished(int exitCode, QProcess::ExitStatus status)
@@ -543,10 +579,10 @@ void UpgradeManager::extractFinished(int exitCode, QProcess::ExitStatus status)
 
     // 取消后杀掉解压进程也会触发 finished：它不是本轮的有效结果。
     if (m_state.state() != app::UpgradeState::Installing) {
+        // 取消/退出后杀进程也会触发 finished：它不是本轮有效结果，但包和
+        // 暂存目录都必须清掉，不能让半成品留到下一次更新。
         discardStaging();
-        if (!package.isEmpty()) {
-            QFile::remove(package);
-        }
+        discardArtifacts(package, QString());
         m_pendingPackage.clear();
         return;
     }
@@ -576,10 +612,7 @@ void UpgradeManager::extractFinished(int exitCode, QProcess::ExitStatus status)
                 // 理论上安装阶段已禁用取消；若仍被置为终态，清理暂存与下载包，
                 // 不启动新版本。
                 if (m_state.state() != app::UpgradeState::Installing) {
-                    QDir(staging).removeRecursively();
-                    if (!package.isEmpty()) {
-                        QFile::remove(package);
-                    }
+                    discardArtifacts(package, staging);
                     return;
                 }
                 if (install.verdict != core::update::InstallVerdict::Ok) {
@@ -634,7 +667,10 @@ void UpgradeManager::completeInstall(const QString &package, const QString &targ
     m_targetDir.clear();
     m_previousDirName.clear();
     // 下载包已经用完，删掉：它可能很大，留着只是占地方。
-    QFile::remove(package);
+    const auto cleanup = core::update::discardUpgradeArtifacts(package, QString());
+    if (!cleanup.ok) {
+        postLog(_("下载包清理失败：%1").arg(cleanup.detail));
+    }
 
 #ifdef Q_OS_WIN
     const QString command = targetDir + _("/yuny.exe");
@@ -643,18 +679,21 @@ void UpgradeManager::completeInstall(const QString &package, const QString &targ
 #endif
     if (!core::update::isPathInsideInstallRoot(root, command)) {
         rollbackToPreviousVersion(previousDirName);
-        QMessageBox::warning(nullptr, tr("更新失败"), tr("更新后的程序路径不合法，已回滚。"));
+        QMessageBox::warning(qobject_cast<QWidget *>(parent()), tr("更新失败"),
+                             tr("更新后的程序路径不合法，已回滚。"));
         return;
     }
     if (!QFile::exists(command)) {
         rollbackToPreviousVersion(previousDirName);
-        QMessageBox::warning(nullptr, tr("更新失败"), tr("%1: 文件不存在").arg(command));
+        QMessageBox::warning(qobject_cast<QWidget *>(parent()), tr("更新失败"),
+                             tr("%1: 文件不存在").arg(command));
         return;
     }
 
     if (startProcess(command) != 0) {
         rollbackToPreviousVersion(previousDirName);
-        QMessageBox::warning(nullptr, tr("更新失败"), tr("无法启动更新后的进程"));
+        QMessageBox::warning(qobject_cast<QWidget *>(parent()), tr("更新失败"),
+                             tr("无法启动更新后的进程"));
     }
 }
 

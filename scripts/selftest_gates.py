@@ -20,6 +20,7 @@
   - check_login_probe       (CPL-5 第三分支 stop() 检查)
   - check_cdn_lifetime_deep (GATES-6 跨行/[=] 捕获 + 逐函数代次校验)
   - project_status          (GATES-10 套件数以 SUBDIRS 为准、漏接线失败)
+  - check_shutdown_and_commit (P3-3 进度框主窗宿主 / P3-4 取消退出统一清理口)
 
 Run:  python scripts/selftest_gates.py
 Exit code 0 = 全部夹具符合预期, 1 = 有夹具失效。
@@ -410,6 +411,49 @@ def _all_files_for(gate: str) -> list[str]:
     return sorted(set(paths))
 
 
+# ---------------------------------------------------------------------------
+# shutdown_and_commit：P3-3 主窗宿主 + P3-4 统一清理口
+# ---------------------------------------------------------------------------
+def fx_shutdown_commit() -> None:
+    files = _all_files_for("check_shutdown_and_commit")
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _copy_files(root, files)
+        record("shutdown_and_commit", "未篡改最小集应绿",
+               _gate_exit("check_shutdown_and_commit", root) == 0)
+
+    cpp_path = "src/app/services/upgrademanager.cpp"
+    original = (ROOT / cpp_path).read_text(encoding="utf-8")
+
+    def bad_case(label: str, mutated: str) -> None:
+        if mutated == original:
+            record("shutdown_and_commit", label, False, "夹具锚点缺失，无法注入违规")
+            return
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _copy_files(root, files)
+            (root / cpp_path).write_text(mutated, encoding="utf-8")
+            record("shutdown_and_commit", label,
+                   _gate_exit("check_shutdown_and_commit", root) != 0)
+
+    bad_case("进度框无父必红",
+             original.replace("0, 100, host)", "0, 100, nullptr)"))
+    bad_case("提示框无父必红",
+             original.replace("QMessageBox::warning(qobject_cast<QWidget *>(parent()),",
+                              "QMessageBox::warning(nullptr,"))
+    bad_case("取消不清残留必红",
+             original.replace("    discardArtifacts(m_pendingPackage, m_stagingDir);\n"
+                              "    m_pendingPackage.clear();\n"
+                              "    m_stagingDir.clear();\n"
+                              "    m_targetDir.clear();\n"
+                              "    m_previousDirName.clear();\n"
+                              "    upgradeFinished();",
+                              "    upgradeFinished();"))
+    bad_case("迟到下载完成不删包必红",
+             original.replace("        discardArtifacts(filePath, QString());\n        return;",
+                              "        return;"))
+
+
 def main() -> int:
     fx_flow_strategy()
     fx_redaction()
@@ -423,6 +467,7 @@ def main() -> int:
     fx_login_probe()
     fx_cdn_lifetime_deep()
     fx_project_status_subdirs()
+    fx_shutdown_commit()
 
     failed = [r for r in RESULTS if not r[1]]
     for name, ok, detail in RESULTS:

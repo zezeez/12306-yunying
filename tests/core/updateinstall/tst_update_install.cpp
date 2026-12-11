@@ -44,6 +44,8 @@ private slots:
     void publishReportsCleanupFailureWhenBackupResidueCannotBeRemoved();
     void publishReportsCleanupFailureWhenRenamedBackupCannotBeRemoved();
     void publishReportsCleanupFailureWhenStagingRemovalFails();
+    void discardArtifactsRemovesPackageAndStaging();
+    void discardArtifactsIsIdempotent();
     void copyDirectoryReportsFailingFile();
     void versionPointerRoundTrips();
     void versionPointerMissingReadsEmpty();
@@ -241,6 +243,34 @@ void UpdateInstallTest::publishReportsCleanupFailureWhenStagingRemovalFails()
     QCOMPARE(result.verdict, core::update::InstallVerdict::CleanupFailed);
     QCOMPARE(result.detail, staging);
     QVERIFY(QFile::exists(QDir(target).filePath(QStringLiteral("new.txt"))));
+}
+
+// 取消/退出/迟到回调走同一个清理口：包与暂存目录都要删掉。
+void UpdateInstallTest::discardArtifactsRemovesPackageAndStaging()
+{
+    const QString packagePath = writeFile(m_root, QStringLiteral("yuny.zip"), QByteArray("package"));
+    QVERIFY(!packagePath.isEmpty());
+    const QString staging = QDir(m_root).filePath(QStringLiteral("staging"));
+    QVERIFY(writeFile(staging, QStringLiteral("new.txt"), QByteArray("new")).size() > 0);
+
+    const auto result = core::update::discardUpgradeArtifacts(packagePath, staging);
+    QVERIFY(result.ok);
+    QVERIFY(result.detail.isEmpty());
+    QVERIFY(!QFile::exists(packagePath));
+    QVERIFY(!QDir(staging).exists());
+}
+
+// 同一路径可能被多条收尾路径重复清理；空路径与不存在的路径都不能报错。
+void UpdateInstallTest::discardArtifactsIsIdempotent()
+{
+    const auto first = core::update::discardUpgradeArtifacts(QString(), QString());
+    QVERIFY(first.ok);
+    QVERIFY(first.detail.isEmpty());
+
+    const QString missing = QDir(m_root).filePath(QStringLiteral("never-existed"));
+    const auto second = core::update::discardUpgradeArtifacts(missing, missing);
+    QVERIFY(second.ok);
+    QVERIFY(second.detail.isEmpty());
 }
 
 // 拷贝失败必须被报出来，并指出是哪个文件。

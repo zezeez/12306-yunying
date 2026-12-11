@@ -100,6 +100,38 @@ def main() -> int:
         if re.search(r"^\s*QDir\(\)\.rename\s*\([^;]*\)\s*;", line):
             problems.append("update_install.cpp: rename 返回值不得忽略")
 
+    # --- P3-3：进度框/提示框必须挂到主窗，不能是无父顶层窗 ---
+    if "qobject_cast<QWidget *>(parent())" not in upgrade:
+        problems.append("upgrademanager.cpp: 未从 QObject parent 取主窗 QWidget 宿主")
+    if not re.search(r"new\s+QProgressDialog\s*\([^;]*,\s*host\s*\)", upgrade):
+        problems.append("upgrademanager.cpp: QProgressDialog 必须挂到主窗宿主")
+    if "QMessageBox::warning(nullptr" in upgrade:
+        problems.append("upgrademanager.cpp: 提示框不得再使用无父顶层窗")
+
+    # --- P3-4：取消/退出/迟到回调的临时包与暂存目录必须走统一清理口 ---
+    def body_of(signature: str) -> str:
+        match = re.search(re.escape(signature) + r"\s*\([^)]*\)\s*\{([\s\S]*?)\n\}", upgrade)
+        return match.group(1) if match else ""
+
+    for signature in (
+        "UpgradeManager::~UpgradeManager",
+        "UpgradeManager::cancelUpgrade",
+        "UpgradeManager::downloadFinished",
+        "UpgradeManager::doUpgrade",
+        "UpgradeManager::extractFinished",
+    ):
+        body = body_of(signature)
+        if "discardArtifacts(" not in body and "discardUpgradeArtifacts(" not in body:
+            problems.append(f"upgrademanager.cpp: {signature} 未清理临时文件")
+    verify_at = upgrade.find("if (!m_state.beginVerifying())")
+    if verify_at >= 0 and "discardArtifacts(" not in upgrade[verify_at:verify_at + 240]:
+        problems.append("upgrademanager.cpp: 迟到的 downloadFinished 未删除落盘包")
+    # UI 层不得裸删：返回值不可见、暂存与包容易只清一半。
+    if re.search(r"^\s*QFile::remove\s*\(", upgrade, re.M):
+        problems.append("upgrademanager.cpp: 禁止裸调 QFile::remove，须走 discardArtifacts")
+    if re.search(r"^\s*QDir\([^\n]*\)\.removeRecursively\s*\(\s*\)\s*;", upgrade, re.M):
+        problems.append("upgrademanager.cpp: 禁止裸调 removeRecursively")
+
     # --- finding 3 ---
     for banned in ("QThread::msleep", "waitForFinished"):
         if banned in upgrade:

@@ -77,6 +77,9 @@ private:
     // 安装落地成功后的续跑：写版本指针、待确认标记、启动新版本。
     void completeInstall(const QString &package, const QString &targetDir,
                          const QString &previousDirName);
+    // 统一清理本轮临时文件。包路径与暂存路径都按值传入：迟到的完成回调里
+    // 成员可能已经被下一轮改写，只有回调携带的路径才是那一次的真实路径。
+    void discardArtifacts(const QString &packagePath, const QString &stagingDir);
     // 解压被取消/失败时清掉半成品目录。
     void discardStaging();
     // 把"当前应当运行的版本"指回上一版本（回滚）。

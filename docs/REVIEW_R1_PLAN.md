@@ -496,15 +496,15 @@
 
 ## 13. P3 清理
 
-> **执行状态（2026-12-11）**：P3-1/2/5/6/7/8/9/10 已关闭并有实测证据；本轮还修复了
+> **执行状态（2026-12-11）**：P3 十项全部关闭并有实测证据；本轮还修复了
 > E6/B10 改造引入的 `MidTrainQuery::onStationTicketReply()` 局部遮蔽回归（通知事实
 > 写进局部变量，外层永远发不出信号），由 `tst_endpoints` 源码断言锁定。
-> P3-3（更新进度框父窗）/P3-4（取消、退出遗留半成品）属批次 9 更新链
-> （`UPDATE_CHECK_ENABLED=0`），仍未关闭。
+> `UPDATE_CHECK_ENABLED=0` 仍按计划保持关闭：P3-3/4/5/6 的代码与单测已全绿，
+> 但未做真实自动更新的在线验证。
 
 - [x] `appconfig.cpp:26`：`s_instance` 发布移到构造末尾 + 静态门禁校验顺序。
 - [x] `config_store.cpp:296`：`setValue` 提前 return 跳过 `sync()`，与契约矛盾 + 即时读盘用例。
-- [ ] 更新链半成品清理与进度框父窗（P3-3/4，随批次 9，仍未关闭）。
+- [x] 更新链半成品清理与进度框父窗（P3-3/4）：进度框挂主窗；`discardUpgradeArtifacts()` 统一清理包与暂存，接入取消/退出/迟到回调；负向夹具与幂等用例已锁定。
 - [x] `net-transport-5` / `core-domain-8` / `core-domain-9`（下载 writer 在业务 handler 前关闭；落地/回滚/清理返回值各有独立失败终态并有注入用例；SM4 校验全部填充字节）。
 - [x] `ARCHITECTURE.md:342` 接口面清单与代码一致，并由 `check_net_contract.py` 持续校验。
 - [x] `check_business_error` 覆盖全 `src/net` 与多种判定/包装写法，别名写法负向夹具报红。
