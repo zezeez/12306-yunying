@@ -11,6 +11,9 @@
 | Qt（本地已验证版本） | `6.12.1` | 实测可编译通过（2026-12-11），与 CI 一致 |
 | MinGW（本地已验证版本） | `15.1.0` | 与 Qt 6.12.1 配套 |
 | Qt 模块 | `qtcharts`、`qtmultimedia` | 全部构建路径必需 |
+| CI 安装 action | `jurplel/install-qt-action@v4` | v3 内置 aqt 3.1.x 认不出 Qt 6.12 的 `qt6_6121_msvc2022_64` 新布局 |
+| CI aqtinstall | `==3.3.*`（显式 `aqtversion`） | 3.3 支持新布局；对 Qt ≥6.8.0 默认选 `msvc2022_64` |
+| Windows MSVC | 2022（v143，`toolset: 14.4`） | Qt 6.12.1 官方只提供 msvc2022_64，无 msvc2019 |
 | C++ 标准 | C++17 | 所有子工程一致 |
 
 ## 一致性契约

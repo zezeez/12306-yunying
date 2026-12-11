@@ -20,14 +20,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: Install Qt
-        uses: jurplel/install-qt-action@v3
+        uses: jurplel/install-qt-action@v4
         with:
           version: '6.12.1'
+          aqtversion: '==3.3.*'
           host: 'linux'
           target: 'desktop'
           modules: 'qtcharts qtmultimedia'
@@ -95,7 +96,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0    # 获取完整历史记录，包括标签信息
           
@@ -115,9 +116,10 @@ jobs:
           echo "GITHUB_REF: $GITHUB_REF"
           echo "GITHUB_SHA: $GITHUB_SHA"
       - name: Install Qt
-        uses: jurplel/install-qt-action@v3
+        uses: jurplel/install-qt-action@v4
         with:
           version: '6.12.1'
+          aqtversion: '==3.3.*'
           host: 'linux'
           target: 'desktop'
           modules: 'qtcharts qtmultimedia'
@@ -173,7 +175,7 @@ jobs:
           sha256sum yuny-x86_64.AppImage > yuny-x86_64.AppImage.sha256sum
 
       - name: Publish release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ github.ref }}
           name: Release ${{ steps.get_version.outputs.version }}
@@ -191,7 +193,7 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0    # 获取完整历史记录，包括标签信息
       
@@ -207,9 +209,10 @@ jobs:
           echo "version=$VERSION" >> $GITHUB_OUTPUT
 
       - name: Install Qt
-        uses: jurplel/install-qt-action@v3
+        uses: jurplel/install-qt-action@v4
         with:
           version: '6.12.1'
+          aqtversion: '==3.3.*'
           host: 'windows'
           target: 'desktop'
           modules: 'qtcharts qtmultimedia'
@@ -220,14 +223,14 @@ jobs:
             #echo "Building version ${{ steps.get_version.outputs.version }}..."
             # 示例: make build VERSION=${{ steps.get_version.outputs.version }}
 
-       # 仅在 Windows 上设置 MSVC 2019
-      - name: Setup MSVC 2019 (Windows only)
+       # 仅在 Windows 上设置 MSVC 2022（Qt 6.12.1 官方只提供 msvc2022_64）
+      - name: Setup MSVC 2022 (Windows only)
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
-          toolset: 14.29  # MSVC 2019 (v142)
-  
-      # 验证 MSVC 2019 是否可用（仅 Windows）
+          toolset: 14.4  # MSVC 2022 (v143)
+
+      # 验证 MSVC 2022 是否可用（仅 Windows）
       - name: Check cl.exe (Windows only)
         if: runner.os == 'Windows'
         shell: cmd
@@ -235,10 +238,10 @@ jobs:
           where cl
           cl /?
           if %errorlevel% neq 0 (
-            echo "Error: MSVC 2019 (cl.exe) not found!"
+            echo "Error: MSVC 2022 (cl.exe) not found!"
             exit /b 1
           )
-          echo "MSVC 2019 is ready!"
+          echo "MSVC 2022 is ready!"
         
       - name: Configure with qmake
         run: |
@@ -259,7 +262,7 @@ jobs:
           Compress-Archive -Path "$pkg\*" -DestinationPath "$pkg.zip"
 
       - name: Publish release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ github.ref }}
           name: Release ${{ steps.get_version.outputs.version }}
@@ -276,7 +279,7 @@ jobs:
     runs-on: macos-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0    # 获取完整历史记录，包括标签信息
           
@@ -297,9 +300,10 @@ jobs:
           echo "GITHUB_SHA: $GITHUB_SHA"
       
       - name: Install Qt
-        uses: jurplel/install-qt-action@v3
+        uses: jurplel/install-qt-action@v4
         with:
           version: '6.12.1'
+          aqtversion: '==3.3.*'
           host: 'mac'
           target: 'desktop'
           modules: 'qtcharts qtmultimedia'
@@ -332,7 +336,7 @@ jobs:
           hdiutil create -srcfolder dmgroot -ov -format UDBZ -fs HFS+ yuny.dmg
 
       - name: Publish release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ github.ref }}
           name: Release ${{ steps.get_version.outputs.version }}

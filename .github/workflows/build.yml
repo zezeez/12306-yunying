@@ -13,12 +13,13 @@ jobs:
     
     steps:
     - name: Checkout code
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       
     - name: Install Qt
-      uses: jurplel/install-qt-action@v3
+      uses: jurplel/install-qt-action@v4
       with:
         version: '6.12.1'
+        aqtversion: '==3.3.*'
         host: ${{ startsWith(matrix.os, 'macos') && 'mac' || startsWith(matrix.os, 'windows') && 'windows' || 'linux' }}
         target: 'desktop'
         modules: 'qtcharts qtmultimedia'
@@ -27,15 +28,15 @@ jobs:
       run: |
         echo 'github.event: ${{ toJSON(github.event) }}'
 
-    # 仅在 Windows 上设置 MSVC 2019
-    - name: Setup MSVC 2019 (Windows only)
+    # 仅在 Windows 上设置 MSVC 2022（Qt 6.12.1 官方只提供 msvc2022_64）
+    - name: Setup MSVC 2022 (Windows only)
       if: runner.os == 'Windows'
       uses: ilammy/msvc-dev-cmd@v1
       with:
         arch: x64
-        toolset: 14.29  # MSVC 2019 (v142)
+        toolset: 14.4  # MSVC 2022 (v143)
 
-    # 验证 MSVC 2019 是否可用（仅 Windows）
+    # 验证 MSVC 2022 是否可用（仅 Windows）
     - name: Check cl.exe (Windows only)
       if: runner.os == 'Windows'
       shell: cmd
@@ -43,10 +44,10 @@ jobs:
         where cl
         cl /?
         if %errorlevel% neq 0 (
-          echo "Error: MSVC 2019 (cl.exe) not found!"
+          echo "Error: MSVC 2022 (cl.exe) not found!"
           exit /b 1
         )
-        echo "MSVC 2019 is ready!"
+        echo "MSVC 2022 is ready!"
 
     # 其他平台的逻辑（可选）
     - name: Linux-specific step
