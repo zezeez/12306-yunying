@@ -566,10 +566,10 @@
 - [x] 本轮强化的门禁负向夹具全部接入：`selftest_gates.py` 33 个双向用例，删除守卫/接口新增入口/引入越界必红。
 - [ ] `mainwindow.cpp` 行数达标（≤1200）、全仓 `advance()` 单点——AB-5 属 L 规模重构，本轮未收敛（当前行数见 §15 清单）。
 - [x] release 工作流在任一测试失败时阻断 tag 发布：SUBDIRS 枚举 + 0 命中显式失败。
-- [ ] 退出路径用例（在途请求 + 定时器）稳定通过 20 次——本轮未新增该压测用例。
+- [x] 退出路径用例（在途请求 + 定时器）稳定通过 20 次：`tst_net.destructsWithInFlightWorkStress` 与 `tst_cdn.destroyImmediatelyAfterStartStress` 均已连续 20 次通过；反向 teardown 负向夹具仍见 E8 `[~]`。
 - [ ] 文档 `ARCHITECTURE.md` 接口面清单与代码一致——未更新。
 - [x] 本机基线保持绿：`scripts/build.sh` EXIT=0（26 套件 / 37 门禁全绿；用例数逐轮递增，见最近一次构建日志）。
-- [ ] 后续 P2 长尾已补关 C1/C2/C5（core 可订性谓词、`spendDaysOf` 常数时间、重定向 https+host 白名单）、B5/B7（支付传输失败分类、Qt 错误码对齐）、CPL-4（按控件类型扫描 + 构造测试）、GATES-4（全门面入口自动名单）、A3/A1/E4/E8/E10（压测、退出 drain、别名写入、登记校验等）。仍缺 AB-5、GATES-5 类型系统视图、GATES-9 反向夹具、B6 并发用例等。
+- [ ] 后续 P2 长尾已补关 C1/C2/C5（core 可订性谓词、`spendDaysOf` 常数时间、重定向 https+host 白名单）、B5/B7（支付传输失败分类、Qt 错误码对齐）、CPL-4（按控件类型扫描 + 构造测试）、GATES-4（全门面入口自动名单）、A3/A1/E4/E8/E10（压测、退出 drain、别名写入、登记校验等）。仍缺 AB-5、GATES-5 类型系统视图、GATES-9 反向夹具、B1/B8/B9/B10 等。
 - [x] TOOLCHAIN-1..4 关闭：构建脚本路径可移植、Qt 版本单一来源（§2）。
 - [x] 全部门禁支持 `--root` 且"扫描 0 文件 ⇒ 失败"（§2.3），批次 8 负向夹具前提已满足。
 - [x] macOS 只保留一条发布路径，且必然经过门禁与测试（§3.2）。

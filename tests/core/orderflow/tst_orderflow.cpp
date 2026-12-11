@@ -10,6 +10,7 @@
 
 #include <memory>
 #include <type_traits>
+#include <vector>
 
 // M4：假计时器验证 core 只能通过注入接口排期，不认识 QTimer。
 class RecordingTimer : public core::orderflow::FlowTimer
@@ -101,6 +102,7 @@ private slots:
     void stateMachineDerivesEntryAndRetryEdges();
     void strategyOwnsRetryBudget();
     void strategyUsesInjectedTimer();
+    void retrySchedulingKeepsSingleInFlightTimer();
     void strategyExpectReadsStateMachine();
     void strategyDropsStaleReplies();
     void retryDelayGrowsAndCaps();
@@ -775,6 +777,37 @@ void OrderFlowTest::strategyUsesInjectedTimer()
     strategy.stopPollTimer();
     QCOMPARE(pollTimer->stops, 1);
     QVERIFY(!strategy.hasPollTimer());
+}
+
+// B6：瞬时失败进入重试时，同一阶段只能留一个在途计时器。
+// 第二次排期必须撤掉第一次的重试表；失败分流还会先撤掉轮询表（由门禁锁定），
+// 避免 status==-1 / data.isEmpty() 这类分支出现双计时器并跑。
+void OrderFlowTest::retrySchedulingKeepsSingleInFlightTimer()
+{
+    using namespace core::orderflow;
+    std::vector<std::shared_ptr<RecordingTimer>> timers;
+    FlowStrategy strategy(QStringLiteral("candidate"), [&]() -> std::unique_ptr<FlowTimer> {
+        auto timer = std::make_shared<RecordingTimer>();
+        timers.push_back(timer);
+        return std::unique_ptr<FlowTimer>(new ProxyTimer(timer));
+    });
+
+    strategy.scheduleRetry(100, []() {});
+    strategy.scheduleRetry(250, []() {});
+    QCOMPARE(timers.size(), std::size_t(2));
+    QCOMPARE(timers[0]->stops, 1);
+    QVERIFY(!timers[0]->active());
+    QVERIFY(timers[1]->active());
+    QVERIFY(strategy.hasPendingRetry());
+
+    // 模拟失败分流先停轮询、再排重试：最终只有重试表在途。
+    strategy.startPollTimer(1000, []() {});
+    QCOMPARE(timers.size(), std::size_t(3));
+    strategy.stopPollTimer();
+    strategy.scheduleRetry(300, []() {});
+    QVERIFY(!strategy.hasPollTimer());
+    QVERIFY(strategy.hasPendingRetry());
+    QVERIFY(!timers[2]->active());
 }
 
 // 回包守卫从注入的状态机读取实际状态，而不是调用方传进来的布尔。

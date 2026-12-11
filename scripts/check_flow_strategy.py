@@ -159,6 +159,32 @@ def check_failure_decision(code: str) -> list[tuple[int, str]]:
     return findings
 
 
+def check_single_inflight_retry(code: str) -> list[tuple[int, str]]:
+    """B6：失败分流进入重试前必须撤销轮询表，避免双计时器并跑。"""
+    findings: list[tuple[int, str]] = []
+    m = re.search(r"FlowController::classifyCheckFailure\s*\([^;{]*\)\s*\{", code, re.DOTALL)
+    if m is None:
+        return findings  # 文件级门禁在 main() 里单独校验函数存在
+    brace = code.find("{", m.end() - 1)
+    depth = 0
+    end = brace
+    for i in range(brace, len(code)):
+        if code[i] == "{":
+            depth += 1
+        elif code[i] == "}":
+            depth -= 1
+            if depth == 0:
+                end = i + 1
+                break
+    body = code[brace:end]
+    schedule = body.find("scheduleRetry(")
+    stop = body.find("stopPollTimer()")
+    if schedule != -1 and (stop == -1 or stop > schedule):
+        lineno = code[:m.start()].count("\n") + 1
+        findings.append((lineno, "classifyCheckFailure must stopPollTimer() before scheduleRetry()"))
+    return findings
+
+
 def check_text(text: str) -> list[tuple[int, str, str]]:
     findings: list[tuple[int, str, str]] = []
     code = strip_code(text)
@@ -174,6 +200,8 @@ def check_text(text: str) -> list[tuple[int, str, str]]:
                              match.group(0).strip()))
     for lineno, reason in check_failure_decision(code):
         findings.append((lineno, reason, "handle*Check"))
+    for lineno, reason in check_single_inflight_retry(code):
+        findings.append((lineno, reason, "classifyCheckFailure"))
     return findings
 
 
@@ -189,6 +217,12 @@ def selftest() -> bool:
         'handleOrderCheck(check, flowkeys::kRetryCheckUser, std::nullopt, _("step"));',
         "(void)handleOrderCheck(check, flowkeys::kRetryWaitOrder, _(\"step\"));",
         "handleOrderCheck(check, flowkeys::kRetryWaitOrder, _(\"step\"));",
+        "FlowController::CheckDecision FlowController::classifyCheckFailure("
+        "FlowStrategy &strategy, FlowContext &context, const ReplyResult &check, "
+        "const char *stageKey, bool retryable, const QString &stageName, "
+        "const std::function<void()> &retryAction)\n{\n"
+        "    strategy.scheduleRetry(100, retryAction);\n"
+        "    return CheckDecision::Defer;\n}\n",
     ]
     good = [
         'if (!m_orderStrategy.expect(OrderFlowCheckingUser, "checkUser")) return;',
@@ -199,6 +233,13 @@ def selftest() -> bool:
         'const auto decision = handleCandidateCheck(check, flowkeys::kRetryCheckFace, _("step"));',
         'const auto decision = handleOrderCheck(check, flowkeys::kRetryWaitOrder, _("step"));',
         "applyEvent(decision.value_or(core::orderflow::OrderEvent::Failed));",
+        "FlowController::CheckDecision FlowController::classifyCheckFailure("
+        "FlowStrategy &strategy, FlowContext &context, const ReplyResult &check, "
+        "const char *stageKey, bool retryable, const QString &stageName, "
+        "const std::function<void()> &retryAction)\n{\n"
+        "    strategy.stopPollTimer();\n"
+        "    strategy.scheduleRetry(100, retryAction);\n"
+        "    return CheckDecision::Defer;\n}\n",
         "// isOrderFlow 已删除。",
     ]
     ok = True
@@ -235,6 +276,20 @@ def main() -> int:
         if member not in candidate_header:
             print(f"FAIL: candidateflowcontroller.h must declare '{member}'")
             return 1
+
+    # B6：失败分流函数必须存在且先停轮询表再排重试；只扫全仓容易在文件
+    # 被删/改名时静默放行，这里单独锁住权威文件。
+    flow_base = root / "src/net/orderflow/flowcontroller.cpp"
+    if not flow_base.is_file():
+        print("FAIL: src/net/orderflow/flowcontroller.cpp 缺失")
+        return 1
+    flow_code = strip_code(flow_base.read_text(encoding="utf-8", errors="replace"))
+    if "FlowController::classifyCheckFailure" not in flow_code:
+        print("FAIL: flowcontroller.cpp 缺少 classifyCheckFailure()")
+        return 1
+    for lineno, reason in check_single_inflight_retry(flow_code):
+        print(f"FAIL: flowcontroller.cpp:{lineno} {reason}")
+        return 1
 
     # 门面不得再持有两条流程的状态机/上下文/轮次暂存：
     # 订单与候补已经拆成两个控制器，门面只做命令分派与事实事件转译。

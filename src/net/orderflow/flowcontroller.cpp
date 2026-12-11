@@ -51,6 +51,10 @@ FlowController::CheckDecision FlowController::classifyCheckFailure(core::orderfl
     if (check.isRedirect()) {
         return CheckDecision::Defer;
     }
+    // B6：进入任何失败收尾（重试或终态）前先撤销轮询表。过去只有个别回包
+    // 分支手动停表，status==-1 / data.isEmpty() 这类瞬时失败会让重试定时器
+    // 与轮询计时器并存，同一阶段两套请求同时消耗重试预算。
+    strategy.stopPollTimer();
     if (!check.isRetryable()) {
         recordFailure(context, check.category, check.detail);
         return CheckDecision::Fail;
