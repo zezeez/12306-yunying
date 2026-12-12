@@ -238,6 +238,85 @@ QLineEdit:read-only {
   background: white;
 }
 
+/* ---------- 输入控件家族：日期 / 时间 / 下拉 / 数字 ----------
+   与 QLineEdit 共用浅蓝描边白底圆角 + 深蓝字。箭头统一走现成的小三角
+   PNG（arrow_drop_up/down@14px），按钮区透明贴右，不盖住圆角边框。 */
+QDateEdit,
+QComboBox,
+QSpinBox,
+QDateTimeEdit {
+  border: 1px solid #C7DCF0;
+  border-radius: 6px;
+  padding: 2px 8px;
+  min-height: 24px;
+  background: #FFFFFF;
+  color: #16568C;
+  selection-background-color: #BBD8F2;
+  selection-color: #10263A;
+}
+
+/* 伪状态分别写全：`A:hover, focus` 里的 focus 不是有效选择器。 */
+QDateEdit:hover, QDateEdit:focus,
+QComboBox:hover, QComboBox:focus,
+QSpinBox:hover, QSpinBox:focus,
+QDateTimeEdit:hover, QDateTimeEdit:focus {
+  background-color: #F4F9FF;
+  border-color: #66A9DE;
+}
+
+QDateEdit:disabled, QComboBox:disabled,
+QSpinBox:disabled, QDateTimeEdit:disabled {
+  background-color: #EEF1F4;
+  color: #9AA7B4;
+}
+
+/* 下拉弹出项沿用同一套浅蓝描边白底，不用系统默认的蓝底白字。 */
+QComboBox QAbstractItemView {
+  border: 1px solid #C7DCF0;
+  border-radius: 6px;
+  padding: 2px;
+  background: #FFFFFF;
+  color: #16568C;
+  selection-background-color: #D7EAFB;
+  selection-color: #123B6D;
+}
+
+/* 下拉 / 步进按钮：去方形底色、贴右对齐、透明，不再盖住 6px 圆角边框。
+   箭头用现成的小三角图标（深灰），不指定 pressed 变体。
+   曾尝试纯代码画箭头：QSS border 三角被 Qt 渲染成实心方块；QProxyStyle 也
+   拦不到——箭头由 drawComplexControl 内部绘制，且本应用设了 QSS 后
+   QStyleSheetStyle 完全接管 complex control，不向代理转发。两条路都走不通，
+   故保留图标方案。 */
+/* QDateEdit 是 QDateTimeEdit 的子类，但 Qt 不会自动套用父类的子控件
+   选择器（且它走 ::drop-down 日历按钮而非上下步进按钮），四类控件的
+   按钮/箭头规则必须逐类写全，否则日期框会露出系统默认方形按钮。 */
+QComboBox::drop-down, QDateEdit::drop-down,
+QSpinBox::up-button, QSpinBox::down-button,
+QDateTimeEdit::up-button, QDateTimeEdit::down-button {
+  subcontrol-origin: border;
+  border: none;
+  background: transparent;
+}
+/* 日期框只有 ~110px 宽却要显示 yyyy-MM-dd（10 字符），按钮/padding 必须比
+   普通下拉框窄：22px + 左右 8px 会挤掉末尾数字，箭头看起来像盖住了日期。 */
+QDateEdit { padding-right: 2px; }
+QComboBox::drop-down { subcontrol-position: top right; width: 22px; }
+QDateEdit::drop-down { subcontrol-position: top right; width: 16px; }
+QSpinBox::up-button, QDateTimeEdit::up-button { subcontrol-position: top right; width: 16px; }
+QSpinBox::down-button, QDateTimeEdit::down-button { subcontrol-position: bottom right; width: 16px; }
+
+QComboBox::down-arrow, QDateEdit::down-arrow,
+QSpinBox::down-arrow, QDateTimeEdit::down-arrow {
+  image: url(":/icon/images/arrow_drop_down@14px.png");
+  width: 10px;
+  height: 10px;
+}
+QSpinBox::up-arrow, QDateTimeEdit::up-arrow {
+  image: url(":/icon/images/arrow_drop_up@14px.png");
+  width: 10px;
+  height: 10px;
+}
+
 QTableView {
   selection-background-color: #2F80C8;
   selection-color: #FFFFFF;
@@ -430,44 +509,6 @@ QMenuBar::item:pressed {
   background: #888888;
 }
 
-QDateEdit {
-  spacing: 3px;
-  padding: 2px 4px;
-  background: #FFFFFF;
-  border: 1px solid #C7DCF0;
-  border-radius: 6px;
-  min-height: 24px;
-}
-
-QDateEdit:hover,
-QDateEdit:focus {
-    background-color: #F4F9FF;
-    border-color: #66A9DE;
-}
-
-QDateEdit:disabled {
-    background-color: #EEF1F4;
-    color: #9AA7B4;
-}
-
-/* 日历弹窗按钮：drop-down 是容器，图标挂在 down-arrow 上。
-   不能把 image 直接放 drop-down 且用 bottom right —— 窄框里箭头会被挤出边界。 */
-QDateEdit::drop-down {
-    subcontrol-origin: padding;
-    subcontrol-position: right center;
-    width: 18px;
-    border: none;
-    background: transparent;
-}
-QDateEdit::down-arrow {
-    image: url(":/icon/images/arrow_drop_down@14px.png");
-    width: 14px;
-    height: 14px;
-}
-QDateEdit::down-arrow:pressed {
-    image: url(":/icon/images/arrow_drop_down_pressed.png");
-}
-
 QProgressBar {
     border: 2px solid grey;
     border-radius: 5px;
@@ -597,105 +638,6 @@ BarChartView {
     border-radius: 6px;
 }
 
-/* 下拉单选：与 QLineEdit / chip 共用浅描边 + 蓝色文字的设计语言。
-   原来那套灰色渐变是 Qt 示例样式，放在本界面里像另一个应用的控件。 */
-QComboBox {
-    border: 1px solid #C7DCF0;
-    border-radius: 6px;
-    padding: 3px 22px 3px 8px;
-    min-height: 24px;
-    background: #FFFFFF;
-    color: #16568C;
-    selection-background-color: #BBD8F2;
-    selection-color: #10263A;
-}
-
-QComboBox:hover {
-    background: #F4F9FF;
-    border-color: #66A9DE;
-}
-
-QComboBox:focus,
-QComboBox:on {
-    border-color: #66A9DE;
-}
-
-QComboBox::drop-down {
-    subcontrol-origin: padding;
-    subcontrol-position: top right;
-    width: 12px;
-    border: none;
-    background: transparent;
-}
-
-QComboBox::down-arrow {
-    image: url(":/icon/images/arrow_drop_down.png");
-    width: 10px;
-    height: 10px;
-}
-
-/* 弹出项也跟着主色走，不要露出系统默认的蓝底白字。 */
-QComboBox QAbstractItemView {
-    border: 1px solid #C7DCF0;
-    border-radius: 6px;
-    padding: 2px;
-    background: #FFFFFF;
-    color: #16568C;
-    selection-background-color: #D7EAFB;
-    selection-color: #123B6D;
-}
-
-QSpinBox {
-    border: 1px solid #C7DCF0;
-    border-radius: 6px;
-    padding: 2px 6px;
-    min-height: 24px;
-    background: #FFFFFF;
-    color: #16568C;
-    selection-background-color: #BBD8F2;
-    selection-color: #10263A;
-}
-
-QSpinBox::up-button {
-    /*subcontrol-origin: border;
-    subcontrol-position: top right;*/ /*  position at the top right corner */
-
-    width: 14px; /* 16 + 2*1px border-width = 15px padding + 3px parent border */
-    border-width: 1px;
-    border-bottom-width: 0;
-}
-
-QSpinBox::down-arrow {
-    image: url(":/icon/images/arrow_drop_down@14px.png");
-}
-
-QSpinBox::down-arrow:pressed {
-    image: url(":/icon/images/arrow_drop_down_pressed.png");
-}
-
-QSpinBox::down-button {
-    /*subcontrol-origin: border;
-    subcontrol-position: bottom right;*/ /*  position at bottom right corner */
-
-    width: 14px;
-    border-width: 1px;
-    border-top-width: 0;
-}
-
-QSpinBox::up-arrow {
-    image: url(":/icon/images/arrow_drop_up@14px.png");
-}
-
-QSpinBox::up-arrow:pressed {
-    image: url(":/icon/images/arrow_drop_up_pressed.png");
-}
-
-QSpinBox:hover,
-QSpinBox:focus {
-    background: #F4F9FF;
-    border-color: #2F80C8;
-}
-
 /* 滚动条：扁平蓝色系，与主界面边框/选中色一致；去掉旧版橙色箭头按钮，
    点击轨道翻页（add-page/sub-page）仍然可用，只隐藏两端箭头。 */
 QScrollBar:horizontal {
@@ -761,57 +703,6 @@ QToolTip {
     opacity: 200;
 }
 
-QDateTimeEdit {
-    border: 1px solid #C7DCF0;
-    border-radius: 6px;
-    padding: 2px 6px;
-    min-height: 24px;
-    background: #FFFFFF;
-    color: #16568C;
-    selection-background-color: #BBD8F2;
-    selection-color: #10263A;
-}
-
-QDateTimeEdit::up-button {
-    /*subcontrol-origin: border;
-    subcontrol-position: top right;*/ /*  position at the top right corner */
-
-    width: 14px; /* 16 + 2*1px border-width = 15px padding + 3px parent border */
-    border-width: 1px;
-    border-bottom-width: 0;
-}
-
-QDateTimeEdit::down-arrow {
-    image: url(":/icon/images/arrow_drop_down@14px.png");
-}
-
-QDateTimeEdit::down-arrow:pressed {
-    image: url(":/icon/images/arrow_drop_down_pressed.png");
-}
-
-QDateTimeEdit::down-button {
-    /*subcontrol-origin: border;
-    subcontrol-position: bottom right;*/ /*  position at bottom right corner */
-
-    width: 14px;
-    border-width: 1px;
-    border-top-width: 0;
-}
-
-QDateTimeEdit::up-arrow {
-    image: url(":/icon/images/arrow_drop_up@14px.png");
-}
-
-QDateTimeEdit::up-arrow:pressed {
-    image: url(":/icon/images/arrow_drop_up_pressed.png");
-}
-
-QDateTimeEdit:hover,
-QDateTimeEdit:focus {
-    background: #F4F9FF;
-    border-color: #2F80C8;
-}
-
 /* QCalendarWidget：与主界面一致的蓝色扁平风格。
    导航栏旧样式用白字配浅蓝底，月份/年份几乎看不见；这里改成深蓝字。 */
 /* 保证 popup 有足够宽度：窄 popup 会让 7 列星期表头被 elide 成 "..."，
@@ -866,15 +757,15 @@ QCalendarWidget QTableView::item:selected {
 QCalendarWidget QWidget#qt_calendar_calendarview {
     background: #FFFFFF;
 }
+/* 日历年份框沿用输入控件家族的统一色系，仅收紧内边距以适配窄导航栏；
+   箭头交回样式默认绘制。 */
 QCalendarWidget QSpinBox {
     background: #FFFFFF;
     border: 1px solid #C7DCF0;
-    border-radius: 4px;
-    color: #123B6D;
-}
-QCalendarWidget QSpinBox::up-button,
-QCalendarWidget QSpinBox::down-button {
-    width: 14px;
+    border-radius: 6px;
+    padding: 0 4px;
+    min-height: 20px;
+    color: #16568C;
 }
 
 /* ---------- 反馈与校验 ---------- */

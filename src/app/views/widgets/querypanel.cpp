@@ -121,8 +121,8 @@ QueryPanel::QueryPanel(const ConfigData *config, StationDirectory *directory, co
 
     m_row->addWidget(new QLabel(tr("日期")));
     m_row->addWidget(m_dateDe = new QDateEdit);
-    m_dateDe->setMinimumWidth(100);
-    m_dateDe->setMaximumWidth(110);
+    m_dateDe->setMinimumWidth(120);
+    m_dateDe->setMaximumWidth(120);
     m_dateDe->setCalendarPopup(true);
     // 显示格式与后端存储格式一致（yyyy-MM-dd），避免 Qt 默认 M/d/yyyy
     // 在窄框里显示成 2026/12/8 这种不规整形式。

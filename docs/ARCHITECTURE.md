@@ -2549,3 +2549,34 @@ Flow 渲染边界（审查第 13 条）：
 - 过滤重放用的日志缓存 `m_logEntries` 由 `QVector<QPair<...>>` 改为
   `std::deque<std::pair<...>>`：超过 5000 行时 `pop_front()` 是 O(1)，
   不再每次 `QVector::remove(0, n)` 搬移整段（此前约 100–200KB 的 memmove）。
+
+### 第五十一批：输入控件样式统一到当前风格
+
+- `QDateEdit` / `QComboBox` / `QSpinBox` / `QDateTimeEdit` 不再各自散落一套样式：
+  合并为一组 `输入控件家族` 规则，与 `QLineEdit` 同款——`#C7DCF0` 描边、6px 圆角、
+  白底、`#16568C` 字，`hover`/`focus` 转 `#F4F9FF` + `#66A9DE`，`disabled` 灰底灰字。
+  `QComboBox QAbstractItemView` 弹出项并入同组；日历内嵌 `QSpinBox` 只收紧
+  padding/min-height 适配窄导航栏。
+- **下拉/步进按钮区去掉方形底色**：`background: transparent` + `subcontrol-origin: border`
+  + 贴右对齐，不再盖住 6px 圆角边框；箭头用现成的 `arrow_drop_up/down@14px.png`
+  深灰小三角，不指定 pressed 变体。自动刷新间隔框保留 `::drop-down` 宽度约束
+  （文本区容「60秒」的布局需要）。
+- **`QDateEdit` 的子控件规则必须逐类写全**：Qt 不会把 `QDateTimeEdit` 的子控件
+  选择器自动套到子类 `QDateEdit` 上，且 `setCalendarPopup(true)` 的日期框走
+  `::drop-down` 日历按钮而非上下步进按钮——首轮漏写 `QDateEdit::drop-down` /
+  `::down-arrow`，日期框便露出系统默认方形按钮。现四类控件（含日期框的日历
+  与步进两种形态）均显式声明，渲染已截图核对一致。
+- **日期框末尾数字被"箭头遮盖"的真因是宽度上限，不是箭头样式**：查询面板曾把
+  日期框 `setMaximumWidth(110)`，110px 放不下 `yyyy-MM-dd` 文本，末尾数字被挤到
+  按钮下，看起来像箭头盖住了它。调 QSS 按钮宽度/padding 治标不治本；正解是在
+  `querypanel.cpp` 把宽度设为 120px（真实桌面平台截图验证文本完整显示、箭头不重叠；
+  再宽则挤占同一行其他控件）。QSS 侧日期框单独收紧 `padding-right: 2px` + 16px
+  按钮作为配套。
+- **"不用图片画箭头"的两条路都试过，均走不通，保留图标方案**：
+  1. 纯 QSS `border` 三角：Qt 样式引擎把 subcontrol 渲染成实心方块，不是三角。
+  2. `QProxyStyle` 拦截箭头：箭头由 `drawComplexControl` 内部绘制，不走
+     `PE_IndicatorArrow*` 原语；而且本应用设了 QSS，Qt 用 `QStyleSheetStyle`
+     完全接管 complex control，连 `drawComplexControl` 都不向代理转发（实测两种
+     拦截均为 0 次调用）。QSS 里一旦声明 `::down-arrow` 又会自己接管该子控件，
+     代理更没机会。要纯代码绘制只能子类化四类控件重写 `paintEvent`，需改十几处
+     实例化点，代价大于收益，故不采用。
