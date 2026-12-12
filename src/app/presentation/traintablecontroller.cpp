@@ -163,6 +163,11 @@ void TrainTableController::showRows(const core::TrainRowResult &result)
     if (header != nullptr && sortColumn >= 0 && sortColumn < ETRAINTABLECOLUMNENDTOTAL) {
         m_view->sortByColumn(sortColumn, sortOrder);
     }
+    // 表格行是整体重建的：showRows 会把每列的 QStandardItem 换成新对象，
+    // 旧 item 上的"勾"(DecorationRole)和浅蓝底(BackgroundRole)随之丢失。
+    // 刷新只更新已知车次(knownTrains)，选中集合(trainSet)没变，不会再发
+    // trainsChanged，必须在这里按最新行内容重新应用一次选中标记。
+    refreshSelectedRows();
 }
 
 void TrainTableController::clearRows()
