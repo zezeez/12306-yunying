@@ -454,6 +454,12 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   `kPlenty` 取 10000，是“有/充足”的哨兵值，不表示恰好 10000 张；`countTickets()`
   按各席别真实累加（售罄/无数据不计），两列“有”的总量高于一列“有”加一列 1 张，
   选车时才按这个总量挑最充足的车次。
+- **协议码只在 core 定义**：票种的“学生票在非学生模式降级为成人票”走
+  `core::effectivePassengerTypeCode()`；席别的“不支持码”“卧铺判定”“可在线选座名单”
+  分别走 `SeatTypeCatalog::unsupportedCode()` / `isBerthSubmitCode()` /
+  `reservableSubmitCodes()`，席别提交码本身始终是席别事实表的一列。
+  提交格式化、候补生成、订单请求和选座界面都不许再写 `"3"` / `QChar('W')` 这类裸码；
+  `scripts/check_type_codes.py` 守着这条边界（测试里保留字面量钉住协议）。
   `selectRank` 同时是**提交优先级**（对话框里的先后就是提交先后），改动它等于改策略。
 - **运行时选择不进配置**：`GrabTicketSetting` 只放配置。「本轮选了谁、选了哪个席别」
   属于每轮的状态，由各自上下文冻结（`OrderContext::submitCommand` /

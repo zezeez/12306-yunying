@@ -1,4 +1,6 @@
 #include "app/views/dialogs/seatdialog.h"
+
+#include "core/domain/seat_type_catalog.h"
 #include "core/domain/literals.h"
 #include <QVBoxLayout>
 #include <QHBoxLayout>
@@ -8,6 +10,19 @@
 #include <QLabel>
 #include <QComboBox>
 #define SEATTYPEMAX 5
+
+namespace {
+
+// 选座页的展示次序；提交码从席别表按名字取，不再在 switch 里抄一份。
+const QStringList &seatTypeNames()
+{
+    static const QStringList names = {
+        _("一等座"), _("二等座"), _("特等座"), _("商务座"), _("优选一等座")
+    };
+    return names;
+}
+
+} // namespace
 
 SeatDialog::SeatDialog(QWidget *parent) :
     QDialog(parent)
@@ -23,15 +38,8 @@ SeatDialog::SeatDialog(QWidget *parent) :
         _("D"),
         _("F"),
     };
-    QStringList itemDesc = {
-        _("一等座"),
-        _("二等座"),
-        _("特等座"),
-        _("商务座"),
-        _("优选一等座")
-    };
     seatTypeCB = new QComboBox;
-    seatTypeCB->addItems(itemDesc);
+    seatTypeCB->addItems(seatTypeNames());
     connect(seatTypeCB, &QComboBox::currentIndexChanged, this, &SeatDialog::showSeatType);
 
     seatDescLB.resize(10);
@@ -307,7 +315,17 @@ void SeatDialog::clearSelectedBeds()
 
 QString SeatDialog::getChoosedSeats(QChar seatType)
 {
-    char c = seatType.toLatin1();
+    int offset = -1;
+    const QStringList names = seatTypeNames();
+    for (int i = 0; i < names.size(); ++i) {
+        if (seatType == core::SeatTypeCatalog::submitCodeOfName(names[i])) {
+            offset = i * 10;
+            break;
+        }
+    }
+    if (offset < 0) {
+        return QString();
+    }
     const QStringList seatNo = {
         _("1A"),
         _("1B"),
@@ -322,44 +340,10 @@ QString SeatDialog::getChoosedSeats(QChar seatType)
     };
     QString selectedSeat;
 
-    switch (c) {
-    case 'M':
-        for (int i = 0; i < 10; i++) {
-            if (seatSelected[i]) {
-                selectedSeat.append(seatNo[i]);
-            }
+    for (int i = 0; i < 10; i++) {
+        if (seatSelected[i + offset]) {
+            selectedSeat.append(seatNo[i]);
         }
-        break;
-    case 'O':
-        for (int i = 0; i < 10; i++) {
-            if (seatSelected[i + 10]) {
-                selectedSeat.append(seatNo[i]);
-            }
-        }
-        break;
-    case 'P':
-        for (int i = 0; i < 10; i++) {
-            if (seatSelected[i + 20]) {
-                selectedSeat.append(seatNo[i]);
-            }
-        }
-        break;
-    case '9':
-        for (int i = 0; i < 10; i++) {
-            if (seatSelected[i + 30]) {
-                selectedSeat.append(seatNo[i]);
-            }
-        }
-        break;
-    case 'D':
-        for (int i = 0; i < 10; i++) {
-            if (seatSelected[i + 40]) {
-                selectedSeat.append(seatNo[i]);
-            }
-        }
-        break;
-    default:
-        break;
     }
     return selectedSeat;
 }

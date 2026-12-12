@@ -294,8 +294,9 @@ OrderEvent OrderFlowController::processGetQueueCountReply(QNetworkReply *reply)
     QStringList ticketList = data[_("ticket")].toString().split(',');
     QString disp;
     bool ok;
-    QChar c = !orderDraft().submitSeatType.isEmpty() ?
-                  orderDraft().submitSeatType[0].second : QChar('0');
+    QChar c = !orderDraft().submitSeatType.isEmpty()
+                  ? orderDraft().submitSeatType[0].second
+                  : core::SeatTypeCatalog::unsupportedCode();
     int totalRemain = 0;
     int remain = ticketList[0].toInt(&ok);
     if (ok) {

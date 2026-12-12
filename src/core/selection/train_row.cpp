@@ -142,7 +142,7 @@ void buildSeatCells(TrainRow &row, const core::TrainRowFields &trainInfo)
             && field != EWZNUM && field != EQTNUM) {
             text = _("候补");
             const QChar code = core::SeatTypeCatalog::submitCodeOfField(int(field));
-            if (code != QLatin1Char('0') && !candidateLimit.contains(code)) {
+            if (code != core::SeatTypeCatalog::unsupportedCode() && !candidateLimit.contains(code)) {
                 canCandidate = true;
             }
         }

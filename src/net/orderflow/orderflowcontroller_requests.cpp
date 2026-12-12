@@ -1,6 +1,7 @@
 #include "net/orderflow/orderflowcontroller.h"
 
 #include "core/domain/literals.h"
+#include "core/domain/seat_type_catalog.h"
 #include "core/domain/train_description.h"
 #include "core/protocol/request_params.h"
 #include "net/common/endpoints.h"
@@ -171,9 +172,7 @@ QString OrderFlowController::getCommitBedStr()
     const core::orderflow::OrderRoundState &state = currentRound();
     if (state.canChooseBeds) {
         for (const QPair<QString, QChar> &seatType : orderDraft().submitSeatType) {
-            if (seatType.second == '3' || seatType.second == '4' ||
-                seatType.second == '6' || seatType.second == 'F' ||
-                seatType.second == 'I' || seatType.second == 'J') {
+            if (core::SeatTypeCatalog::isBerthSubmitCode(seatType.second)) {
                 commitBeds++;
             }
         }

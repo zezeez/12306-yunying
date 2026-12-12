@@ -171,12 +171,8 @@ QString CandidateFlowController::generateCandidateTicketInfo()
             continue; // 身份对不上就整条跳过，不拿同名另一人的证件顶上。
         }
         const PassengerInfo &selected = sd->passengers()[k];
-        passType = config()->grabSetting.isStudent
-                       ? selected.passType
-                       : (core::passengerTypeFromCode(selected.passType)
-                                  == core::PassengerType::Student
-                              ? core::passengerTypeCode(core::PassengerType::Adult)
-                              : selected.passType);
+        passType = core::effectivePassengerTypeCode(selected.passType,
+                                                    config()->grabSetting.isStudent);
         tmp.append(passType + '#');
         tmp.append(selected.passName.toUtf8().toPercentEncoding());
         tmp.append('#');

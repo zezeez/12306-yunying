@@ -45,6 +45,7 @@ check_business_error.py
 check_shutdown_and_commit.py
 check_frozen_train_purity.py
 check_config_injection.py
+check_type_codes.py
 selftest_redaction.py
 selftest_log_sinks.py
 selftest_gates.py

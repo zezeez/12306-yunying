@@ -1,5 +1,6 @@
 #include "core/selection/submit_formatter.h"
 
+#include "core/domain/passenger_type.h"
 #include "core/domain/seat_type_catalog.h"
 #include "core/domain/ticket_count.h"
 
@@ -26,7 +27,7 @@ SubmitBuild SubmitFormatter::build(const SelectionSnapshot &snapshot, const Tick
         }
         const SeatPick &pick = seats[i];
         QChar code = core::SeatTypeCatalog::submitCodeOfTicketIndex(pick.column);
-        if (code == QChar('0')) {
+        if (code == core::SeatTypeCatalog::unsupportedCode()) {
             AnalysisEvent event;
             event.kind = AnalysisEvent::Kind::SeatTypeUnsupported;
             event.seatColumn = pick.column;
@@ -36,12 +37,14 @@ SubmitBuild SubmitFormatter::build(const SelectionSnapshot &snapshot, const Tick
             continue;
         }
         // 无座：二等座这一列有数据就落到二等座，没这一席别才退回硬座。
-        if (code == QChar('W')) {
+        if (code == core::SeatTypeCatalog::submitCodeOfField(EWZNUM)) {
             const core::TicketCount secondClass(
                 ticketCountOf(matrix, trainIndex, core::SeatTypeCatalog::ticketIndex(EZENUM)));
-            code = secondClass.isUnknown() ? QChar('1') : QChar('O');
+            code = secondClass.isUnknown()
+                       ? core::SeatTypeCatalog::submitCodeOfField(EYZNUM)
+                       : core::SeatTypeCatalog::submitCodeOfField(EZENUM);
         }
-        for (int k = 0; k < pick.taken; ++k) {
+        for (int k = 0; k < pick.taken; ++k, idx++) {
             if (idx >= passengers.size()) {
                 break;
             }
@@ -53,7 +56,6 @@ SubmitBuild SubmitFormatter::build(const SelectionSnapshot &snapshot, const Tick
                 event.kind = AnalysisEvent::Kind::PassengerIdentityAmbiguous;
                 event.detail = wanted.displayName();
                 build.events.append(event);
-                idx++;
                 continue;
             }
             const int found = ctx.allPassengers.indexOf(wanted);
@@ -72,15 +74,11 @@ SubmitBuild SubmitFormatter::build(const SelectionSnapshot &snapshot, const Tick
                 event.kind = AnalysisEvent::Kind::PassengerIdentityAmbiguous;
                 event.detail = wanted.displayName();
                 build.events.append(event);
-                idx++;
                 continue;
             }
             info.seatTypes.append(QPair<QString, QChar>(chosen->passName, code));
             const QString passType =
-                ctx.grabSetting.isStudent
-                    ? chosen->passType
-                    : (chosen->passType == QStringLiteral("3") ? QStringLiteral("1")
-                                                               : chosen->passType);
+                core::effectivePassengerTypeCode(chosen->passType, ctx.grabSetting.isStudent);
             submitStr.append(QStringLiteral("%1,0,%2,%3,%4,%5,%6,N,%7_")
                                  .arg(code, passType,
                                       chosen->passName.toUtf8().toPercentEncoding(),
@@ -91,7 +89,6 @@ SubmitBuild SubmitFormatter::build(const SelectionSnapshot &snapshot, const Tick
                               .arg(chosen->passName.toUtf8().toPercentEncoding(),
                                    chosen->passIdTypeCode, chosen->passIdNo,
                                    passType));
-            idx++;
         }
     }
     if (submitStr.length() > 0) {

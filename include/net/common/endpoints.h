@@ -23,7 +23,6 @@
 #define INITDC BASEURL PUBLICNAME "/confirmPassenger/initDc"
 //  获取车站名称/拼音信息
 #define STATIONNAMEURL BASEURL PUBLICNAME "/resources/js/framework/station_name.js?station_version="
-#include "core/domain/station_name_version.h"
 
 #define QUERYTICKETBASEURL BASEURL PUBLICNAME "/leftTicket/queryE"
 

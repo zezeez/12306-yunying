@@ -5,6 +5,7 @@
 #include "core/domain/station_directory.h"
 #include "core/protocol/request_params.h"
 #include "net/common/endpoints.h"
+#include "core/domain/station_name_version.h"
 
 #include <QFile>
 #include <QNetworkReply>

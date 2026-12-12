@@ -12,6 +12,7 @@
 
 #include "core/config/config_keys.h"
 #include "core/config/config_service.h"
+#include "core/domain/seat_type_catalog.h"
 
 #include "app/views/dialogs/passengerdialog.h"
 #include "app/views/dialogs/seatdialog.h"
@@ -90,8 +91,7 @@ SelectionPanel::SelectionPanel(net::NetworkExecutor *executor, IQueryService *qu
     connect(m_seatDialog, &SeatDialog::seatSelectionChanged, this, [this]() {
         // 座位/铺位也纳入唯一快照：不再等查询时临时去对话框里读。
         m_selectionModel->beginBatch();
-        for (QChar code : {QLatin1Char('M'), QLatin1Char('O'), QLatin1Char('P'),
-                           QLatin1Char('9'), QLatin1Char('D')}) {
+        for (QChar code : core::SeatTypeCatalog::reservableSubmitCodes()) {
             app::SeatChoice choice;
             choice.seats = m_seatDialog->getChoosedSeats(code);
             choice.bedLow = m_seatDialog->getChoosedBeds(BEDLOW);

@@ -20,6 +20,7 @@
 #include "core/domain/grab_setting.h"
 #include "core/domain/candidate_info.h"
 #include "core/domain/passenger.h"
+#include "core/domain/passenger_type.h"
 #include "core/domain/train_description.h"
 #include "core/domain/train_fields.h"
 #include "core/domain/email_address.h"
@@ -406,6 +407,7 @@ private slots:
     void submitFormatterMatchesPassengerByIdentityNotDisplayName();
     void noSeatSubmitCodeFallsBackToSecondClassOrHardSeat();
     void ticketCountSentinelsDescribeValueObject();
+    void protocolTypeCodesAreDefinedInCore();
     void countTicketsSumsColumnsForRanking();
     void ticketTextMappingDistinguishesSoldOutFromUnavailable();
 
@@ -1911,6 +1913,41 @@ void AnalysisTest::ticketCountSentinelsDescribeValueObject()
     QVERIFY(!unknown.hasTickets());
     QVERIFY(plenty != soldOut);
     QVERIFY(unknown == core::TicketCount(core::TicketCount::kUnknown));
+}
+
+// 票种码与席别提交码是协议值：转换/分组/可选集合只由 core 定义，
+// 提交、候补、选铺与界面都从这些入口取，不再各自写 "3"/"1"/QChar('W')。
+void AnalysisTest::protocolTypeCodesAreDefinedInCore()
+{
+    const QString adult = core::passengerTypeCode(core::PassengerType::Adult);
+    const QString student = core::passengerTypeCode(core::PassengerType::Student);
+    const QString child = core::passengerTypeCode(core::PassengerType::Child);
+
+    // 非学生模式把学生票降级为成人票，其他票种原样上报。
+    QCOMPARE(core::effectivePassengerTypeCode(student, false), adult);
+    QCOMPARE(core::effectivePassengerTypeCode(student, true), student);
+    QCOMPARE(core::effectivePassengerTypeCode(child, false), child);
+    QCOMPARE(core::effectivePassengerTypeCode(child, true), child);
+
+    // 席别码从席别表派生：卧铺包含表里没有独立行的 一等卧/二等卧。
+    const QChar hardSleeper = core::SeatTypeCatalog::submitCodeOfName(QStringLiteral("硬卧"));
+    const QChar second = core::SeatTypeCatalog::submitCodeOfName(QStringLiteral("二等座"));
+    QVERIFY(core::SeatTypeCatalog::isBerthSubmitCode(hardSleeper));
+    QVERIFY(core::SeatTypeCatalog::isBerthSubmitCode(QChar('I')));
+    QVERIFY(core::SeatTypeCatalog::isBerthSubmitCode(QChar('J')));
+    QVERIFY(!core::SeatTypeCatalog::isBerthSubmitCode(second));
+    QVERIFY(!core::SeatTypeCatalog::isBerthSubmitCode(
+        core::SeatTypeCatalog::unsupportedCode()));
+
+    // 在线选座只覆盖 5 种座席，列表来自席别表而不是界面手抄。
+    const QVector<QChar> reservable = core::SeatTypeCatalog::reservableSubmitCodes();
+    QCOMPARE(reservable.size(), 5);
+    for (const QString &name : {QStringLiteral("一等座"), QStringLiteral("二等座"),
+                                QStringLiteral("特等座"), QStringLiteral("商务座"),
+                                QStringLiteral("优选一等座")}) {
+        QVERIFY(reservable.contains(core::SeatTypeCatalog::submitCodeOfName(name)));
+    }
+    QVERIFY(!reservable.contains(core::SeatTypeCatalog::submitCodeOfName(QStringLiteral("无座"))));
 }
 
 void AnalysisTest::countTicketsSumsColumnsForRanking()

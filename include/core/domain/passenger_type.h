@@ -42,6 +42,17 @@ inline PassengerType passengerTypeFromCode(const QString &code)
     }
 }
 
+// 本轮实际上报的票种码：学生模式下原样上报；非学生模式下学生票必须降级为
+// 成人票，否则 12306 拒单，其他票种保持原码。提交与候补共用这一处规则，
+// 调用方不再各自拼 "3" / "1"。
+inline QString effectivePassengerTypeCode(const QString &code, bool studentMode)
+{
+    if (studentMode || passengerTypeFromCode(code) != PassengerType::Student) {
+        return code;
+    }
+    return passengerTypeCode(PassengerType::Adult);
+}
+
 }  // namespace core
 
 #endif // CORE_DOMAIN_PASSENGER_TYPE_H

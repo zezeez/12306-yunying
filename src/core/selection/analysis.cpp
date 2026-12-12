@@ -159,7 +159,7 @@ CandidateResult analyzeCandidate(const SelectionSnapshot &snapshot, const QStrin
             if (count.isSoldOut() || (!count.isUnknown() && forceCandidate)) {
                 // 用列下标反查提交码，避免“未知席别名被跳过”后与名称列表错位
                 const QChar code = core::SeatTypeCatalog::submitCodeOfTicketIndex(column);
-                if (code != QChar('0')) {
+                if (code != core::SeatTypeCatalog::unsupportedCode()) {
                     if (row[ECANDIDATESEATLIMIT].contains(code)) {
                         AnalysisEvent event;
                         event.kind = AnalysisEvent::Kind::CandidateSeatSkipped;

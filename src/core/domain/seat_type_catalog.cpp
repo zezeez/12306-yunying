@@ -202,13 +202,13 @@ QString SeatTypeCatalog::nameOfSubmitCode(QChar code)
 QChar SeatTypeCatalog::submitCodeOfField(int fieldIndex)
 {
     const SeatTypeInfo *row = byField(fieldIndex);
-    return row ? row->submitCode : QChar('0');
+    return row ? row->submitCode : unsupportedCode();
 }
 
 QChar SeatTypeCatalog::submitCodeOfName(const QString &name)
 {
     const SeatTypeInfo *row = byName(name);
-    return row ? row->submitCode : QChar('0');
+    return row ? row->submitCode : unsupportedCode();
 }
 
 std::optional<int> SeatTypeCatalog::ticketIndexOfName(const QString &name)
@@ -235,7 +235,40 @@ QVector<int> SeatTypeCatalog::ticketIndexesOfNames(const QList<QString> &names)
 QChar SeatTypeCatalog::submitCodeOfTicketIndex(int ticketIndex)
 {
     const SeatTypeInfo *row = byTicketIndex(ticketIndex);
-    return row ? row->submitCode : QChar('0');
+    return row ? row->submitCode : unsupportedCode();
+}
+
+bool SeatTypeCatalog::isBerthSubmitCode(QChar code)
+{
+    // 一等卧/二等卧在票价表里与软卧、硬卧共列，没有独立 SeatTypeInfo 行，
+    // 但提交订单时必须当卧铺参与选铺计数。
+    constexpr char kFirstClassBerth = 'I';
+    constexpr char kSecondClassBerth = 'J';
+    if (code == QChar(kFirstClassBerth) || code == QChar(kSecondClassBerth)) {
+        return true;
+    }
+    const SeatTypeInfo *row = bySubmitCode(code);
+    return row && (row->bucket == core::PriceBucket::DeluxeSoftSleeper
+                   || row->bucket == core::PriceBucket::SoftSleeper
+                   || row->bucket == core::PriceBucket::HardSleeper);
+}
+
+QVector<QChar> SeatTypeCatalog::reservableSubmitCodes()
+{
+    QVector<QChar> result;
+    for (const SeatTypeInfo &row : rankedBy(&SeatTypeInfo::selectRank)) {
+        switch (row.bucket) {
+        case core::PriceBucket::SpecialSeat:
+        case core::PriceBucket::PremiumFirst:
+        case core::PriceBucket::First:
+        case core::PriceBucket::Second:
+            result.append(row.submitCode);
+            break;
+        default:
+            break;
+        }
+    }
+    return result;
 }
 
 std::optional<core::PriceBucket> SeatTypeCatalog::bucketOfPriceCode(QChar code)

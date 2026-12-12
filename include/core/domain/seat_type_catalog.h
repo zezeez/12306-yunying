@@ -79,8 +79,16 @@ public:
     static std::optional<int> ticketIndexOfName(const QString &name);
     // 一批席别名 → 余票矩阵列号；未登记的直接跳过，不会把后面的席别顶错位。
     static QVector<int> ticketIndexesOfNames(const QList<QString> &names);
-    // 余票矩阵列号 → 提交码；该列没有登记席别时返回 '0'（调用方按"不支持"处理）。
+    // 余票矩阵列号 → 提交码；该列没有登记席别时返回 unsupportedCode()。
     static QChar submitCodeOfTicketIndex(int ticketIndex);
+    // 席别表里没有的占位码，不是真实席别；"提交码不支持"只在这里定义一次。
+    static QChar unsupportedCode() { return QChar('0'); }
+    // 卧铺席别提交码（选铺要按人数计数）：从席别表的卧铺档位派生，
+    // 另收协议里没有独立票价列的一等卧 'I' / 二等卧 'J'。
+    static bool isBerthSubmitCode(QChar code);
+    // 支持在线选座的席别提交码（按 selectRank 排序）：一等/二等/特等/商务/优选一等。
+    // 由席别表派生，界面不再自己抄一份 'M'/'O'/'P'/'9'/'D'。
+    static QVector<QChar> reservableSubmitCodes();
     // 票价字母 → 价格档位；未登记返回空（调用方按"其他"处理）。
     static std::optional<core::PriceBucket> bucketOfPriceCode(QChar code);
 
