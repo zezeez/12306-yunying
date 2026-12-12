@@ -10,6 +10,7 @@
 #include <QStringList>
 
 #include "app/state/selection_io.h"
+#include "core/domain/passenger.h"
 #include "core/domain/train_description.h"
 #include "core/domain/train_identify_key.h"
 
@@ -21,7 +22,8 @@
 // "模型说没选、对话框里还留着"的分叉。
 struct SelectionSnapshot
 {
-    QStringList passengers;
+    QStringList passengers;                         // 展示串视图（name(typeName)）
+    QList<core::Passenger> passengerItems;          // 结构化身份，判等走 Passenger::operator==
     QList<QString> seatTypes;
     QList<core::TrainIdentifyKey> trains;                    // 已选，保持顺序
     QSet<core::TrainIdentifyKey> trainSet;                   // 已选，快速查找
@@ -41,6 +43,7 @@ public:
     explicit SelectionModel(QObject *parent = nullptr);
 
     const QStringList &passengers() const;
+    const QList<core::Passenger> &passengerItems() const;
     const QList<QString> &seatTypes() const;
     const QList<core::TrainIdentifyKey> &trainList() const;
     const QSet<core::TrainIdentifyKey> &trainSet() const;
@@ -54,6 +57,9 @@ public:
     void endBatch();
 
 public slots:
+    // 结构化入口：对话框从列表 KeyRole 读出 Passenger 后写这里；展示串是派生视图。
+    void setPassengers(const QList<core::Passenger> &passengers);
+    // 兼容入口：只有名字的旧调用方（含测试）走这里，合成的身份只带姓名。
     void setPassengers(const QStringList &names);
     void setSeatTypes(const QList<QString> &seatTypes);
     void setTrains(const QList<core::TrainIdentifyKey> &trainList,
@@ -89,7 +95,8 @@ private:
     void markDirty(int flag);
     void flushDirty();
 
-    QStringList m_passengers;
+    QList<core::Passenger> m_passengerItems;        // 唯一身份来源
+    QStringList m_passengers;                       // 派生展示串，供摘要/抢票提示与旧的按名接口使用
     QList<QString> m_seatTypes;
     QList<core::TrainIdentifyKey> m_trainList;
     QSet<core::TrainIdentifyKey> m_trainSet;

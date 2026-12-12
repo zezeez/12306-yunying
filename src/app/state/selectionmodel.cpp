@@ -1,5 +1,32 @@
 #include "app/state/selectionmodel.h"
 
+namespace {
+
+// 只有名字的旧入口合成的身份：不带证件号/票种，只保证展示串与原输入一致。
+QList<core::Passenger> passengersFromNames(const QStringList &names)
+{
+    QList<core::Passenger> items;
+    items.reserve(names.size());
+    for (const QString &name : names) {
+        core::Passenger passenger;
+        passenger.passName = name;
+        items.append(passenger);
+    }
+    return items;
+}
+
+QStringList namesFromPassengers(const QList<core::Passenger> &items)
+{
+    QStringList names;
+    names.reserve(items.size());
+    for (const core::Passenger &passenger : items) {
+        names.append(passenger.displayName());
+    }
+    return names;
+}
+
+} // namespace
+
 SelectionModel::SelectionModel(QObject *parent) : QObject(parent)
 {
 }
@@ -7,6 +34,11 @@ SelectionModel::SelectionModel(QObject *parent) : QObject(parent)
 const QStringList &SelectionModel::passengers() const
 {
     return m_passengers;
+}
+
+const QList<core::Passenger> &SelectionModel::passengerItems() const
+{
+    return m_passengerItems;
 }
 
 const QList<QString> &SelectionModel::seatTypes() const
@@ -42,6 +74,7 @@ app::SeatChoice SelectionModel::seatChoice(QChar seatType) const
 SelectionSnapshot SelectionModel::snapshot() const
 {
     SelectionSnapshot result;
+    result.passengerItems = m_passengerItems;
     result.passengers = m_passengers;
     result.seatTypes = m_seatTypes;
     result.trains = m_trainList;
@@ -100,11 +133,24 @@ void SelectionModel::flushDirty()
     emit selectionChanged();
 }
 
-void SelectionModel::setPassengers(const QStringList &names)
+void SelectionModel::setPassengers(const QList<core::Passenger> &items)
 {
-    if (m_passengers == names) {
+    const QStringList names = namesFromPassengers(items);
+    if (m_passengerItems == items && m_passengers == names) {
         return;
     }
+    m_passengerItems = items;
+    m_passengers = names;
+    markDirty(DirtyPassengers);
+}
+
+void SelectionModel::setPassengers(const QStringList &names)
+{
+    const QList<core::Passenger> items = passengersFromNames(names);
+    if (m_passengerItems == items && m_passengers == names) {
+        return;
+    }
+    m_passengerItems = items;
     m_passengers = names;
     markDirty(DirtyPassengers);
 }

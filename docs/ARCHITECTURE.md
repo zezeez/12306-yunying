@@ -381,9 +381,17 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
 - **乘车人身份同样是结构化值对象**：`core::Passenger::operator==`（姓名 + 证件号 + 票种）
   是"是否同一人"的唯一判据，同名成人/学生、同名不同证件号都是不同的人。
   `IQueryService::passengerListsUpdated` 传 `QList<core::Passenger>` 而非拼好的展示串；
-  `DoubleListWidget` 的乘车人条目把 Passenger 放进 `KeyRole`，`addSelectedPassenger` /
-  `addUnSelectedPassenger` 按 `operator==` 搬移，不再按名字 `findItems`。
+  `DoubleListKeyAdapter<core::Passenger>` 把 Passenger 放进 `KeyRole`，
+  `addSelectedPassenger` / `addUnSelectedPassenger` 按 `operator==` 搬移，不再按名字 `findItems`。
+  `PassengerDialog::syncSelection()` 经适配层 `rightListKeys()` 读 `QList<core::Passenger>`
+  写入 `SelectionModel::setPassengers(...)`；模型里的 `passengerItems()` 是身份来源，
+  `passengers()` 只是派生展示串，摘要/抢票提示与按名接口继续用展示串，不反解析文本。
+  上移/下移触发的 `listOrderChanged` 同样走 `syncSelection()`，保证提交顺序写回模型。
   展示串由 `Passenger::displayName()`（`name(typeName)`）单独生成，只给人看，且不参与判等。
+  `SelectionContext::passengerItems` / `GrabSelection::passengerItems` 把同一份身份带到算法与
+  候补流程：`SubmitFormatter::build` 和 `generateCandidateTicketInfo` 都用
+  `Passenger::operator==` 从网络侧完整资料里反查证件/EncStr，不再按展示串或姓名拼接匹配；
+  找不到身份时整条跳过并记事件，绝不拿同名另一人的证件顶上。
 - **车次号与 12306 内部编号是两回事**：`core::TrainIdentifyKey::m_trainCode` 是显示车次号
   （如 `G1`），`core::TrainChoice::trainNo` 才是 12306 内部编号（请求参数用）。
   不要把两者混用，也不要用 `trainNoMap`（按车次号索引）去区分同一车次号的不同区段。
@@ -1994,6 +2002,11 @@ Flow 渲染边界（审查第 13 条）：
   直接来自控件里的条目。条目用 `Qt::UserRole` 携带键（`DoubleListWidget::KeyRole`），
   新增 `moveLeftItemToRightByKey()` / `moveRightItemToLeftByKey()` / `rightListKeys()`，
   移动与读取都按键走，不再靠展示文本匹配。
+- **通用列表控件零业务依赖**（H4 续）：`DoubleListWidget` 只认 `KeyRole` 里的 `QVariant`，
+  键的相等与空值判定由 `setKeyOps()` 注入，头文件和实现都不 include 任何 `core/domain` 头，
+  也不出现 `TrainIdentifyKey` / `Passenger`。具体身份统一走 `DoubleListKeyAdapter<T>`
+  模板适配层（`install()` / `addLeftItem()` / `rightListKeys()` / `setContent()`），
+  车次和乘车人共用同一份搬移逻辑；`scripts/check_selection_key.py` 守住这条边界。
 - **等待队列的失败判定回到状态机**（H2）：`queryOderWaitTimeReply()` 原来直接丢掉
   `handleOrderCheck()` 的返回值，"重试预算耗尽"这类终态永远走不到，流程会一直停在
   `OrderFlowWaitingQueue`（`isBusy()` 恒真，计时器继续每秒发请求）。现在拆成

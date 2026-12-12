@@ -128,6 +128,17 @@ void CandidateFlowController::setPassengerNames(const QStringList &passengerName
     m_pendingSelection.passengerNames = passengerNames;
 }
 
+void CandidateFlowController::setPassengerItems(const QList<core::Passenger> &passengerItems)
+{
+    // 与按名入口同一条冻结规则：流程活跃时选择已冻结，中途换人会让本轮
+    // 候补用新乘客配旧席别/旧车次。
+    if (isActive()) {
+        logMessage(_("候补流程进行中，忽略本次乘车人变更"));
+        return;
+    }
+    m_pendingSelection.passengerItems = passengerItems;
+}
+
 void CandidateFlowController::setCandidateSelection(const QList<QString> &candidateSeatTypes,
                                                     const QSet<core::TrainIdentifyKey> &candidateTrains)
 {

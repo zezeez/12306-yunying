@@ -56,6 +56,7 @@ public:
     QSet<core::TrainIdentifyKey> lastTrains;
 
     void setSelectedPassengerNames(const QStringList &) override {}
+    void setSelectedPassengerItems(const QList<core::Passenger> &) override {}
     void setCandidateSelectionSnapshot(const QList<QString> &seatTypes,
                                        const QSet<core::TrainIdentifyKey> &trains) override
     {

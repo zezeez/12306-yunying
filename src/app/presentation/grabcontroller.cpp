@@ -312,9 +312,12 @@ void GrabController::publishSelectionSnapshot()
     const QList<QString> candidateSeats = m_selection->seatTypes();
     const QSet<core::TrainIdentifyKey> candidateTrains = m_selection->trainSet();
     const QStringList passengers = m_selection->passengers();
-    m_executor->post([orderFlow = m_orderFlow, candidateSeats, candidateTrains, passengers]() {
+    const QList<core::Passenger> passengerItems = m_selection->passengerItems();
+    m_executor->post([orderFlow = m_orderFlow, candidateSeats, candidateTrains, passengers,
+                      passengerItems]() {
         orderFlow->setCandidateSelectionSnapshot(candidateSeats, candidateTrains);
         orderFlow->setSelectedPassengerNames(passengers);
+        orderFlow->setSelectedPassengerItems(passengerItems);
     });
 }
 

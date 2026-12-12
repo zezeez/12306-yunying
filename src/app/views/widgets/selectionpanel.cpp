@@ -447,6 +447,10 @@ void SelectionPanel::pushSelectedPassengersToNet()
     QTimer::singleShot(0, this, [this]() {
         m_passengerPushPending = false;
         const QStringList names = m_selectionModel->passengers();
-        m_executor->post([orderFlow = m_orderFlow, names]() { orderFlow->setSelectedPassengerNames(names); });
+        const QList<core::Passenger> items = m_selectionModel->passengerItems();
+        m_executor->post([orderFlow = m_orderFlow, names, items]() {
+            orderFlow->setSelectedPassengerNames(names);
+            orderFlow->setSelectedPassengerItems(items);
+        });
     });
 }

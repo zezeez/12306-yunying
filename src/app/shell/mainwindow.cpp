@@ -1493,9 +1493,11 @@ core::SelectionContext MainWindow::buildSelectionContext()
     ctx.seatTypes = m_selection->selection()->seatTypes();
     ctx.selectedTrainSet = m_selection->selection()->trainSet();
     ctx.selectedTrainList = m_selection->selection()->trainList();
+    ctx.passengerItems = m_selection->selection()->passengerItems();
     ctx.passengers = m_selection->selection()->passengers();
     // allPassengers 不在这里填：完整乘车人资料（证件号等）是网络线程独占的权威，
-    // 由 QueryTicket 在回包分析前从 sessionData 取快照填入。界面只传"选了谁"。
+    // 由 QueryTicket 在回包分析前从 sessionData 取快照填入。界面只传"选了谁"的
+    // 结构化身份，展示串仅供摘要使用，算法不拿它反查人。
     ctx.grabSetting = (*m_config).grabSetting;
     ctx.candidateSetting = (*m_config).candidateSetting;
     // 冻结车次不在这里填：它是网络线程独占的权威状态，由 QueryTicket 在

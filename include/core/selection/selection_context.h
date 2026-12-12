@@ -36,8 +36,12 @@ struct SelectionContext
     // 键是值对象而不是拼出来的串，界面与算法比的是同一组字段。
     QSet<TrainIdentifyKey> selectedTrainSet;
     QList<TrainIdentifyKey> selectedTrainList;
-    // 已选乘车人姓名；allPassengers 是登录后拉到的完整乘车人资料
+    // 已选乘车人：结构化身份，顺序即提交顺序。判等走 Passenger::operator==
+    // （姓名 + 证件号 + 票种），同名成人/学生是两条独立记录。
+    QList<Passenger> passengerItems;
+    // 展示串视图，只给摘要/日志/旧调用方看；算法不据此判断"是谁"。
     QStringList passengers;
+    // 登录后拉到的完整乘车人资料（网络线程权威），按值填进快照。
     QVector<Passenger> allPassengers;
 
     // 配置快照
@@ -52,6 +56,9 @@ struct SelectionContext
     {
         return frozenTrains.contains(trainKey);
     }
+
+    // 选中人数以结构化身份为准；展示串不计入，避免两处来源打架。
+    int selectedPassengerCount() const { return passengerItems.size(); }
 };
 
 // 车次发车时间是否落在“优先时间段”内（core::timeInRange）的声明随车次挑选

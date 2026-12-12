@@ -2,6 +2,7 @@
 #define NET_ORDERFLOW_IORDERFLOWSERVICE_H
 
 #include "core/domain/candidate_info.h"
+#include "core/domain/passenger.h"
 #include "core/domain/submit_draft.h"
 #include "core/domain/train_identify_key.h"
 #include "core/notify/ticketed_notice.h"
@@ -30,6 +31,8 @@ public:
 
     // 选人/选候补车次快照：抢票开始前设置，属于"选择"输入，不是提交命令。
     virtual void setSelectedPassengerNames(const QStringList &names) = 0;
+    // 结构化身份入口：提交串/候补串按 Passenger::operator== 反查完整资料。
+    virtual void setSelectedPassengerItems(const QList<core::Passenger> &items) = 0;
     virtual void setCandidateSelectionSnapshot(const QList<QString> &seatTypes,
                                                const QSet<core::TrainIdentifyKey> &selectedTrains) = 0;
     virtual void stopTicketFlows() = 0;

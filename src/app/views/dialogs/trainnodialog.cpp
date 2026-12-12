@@ -19,6 +19,12 @@
 #include <QTimeEdit>
 #include <QSignalBlocker>
 #include <QScopedValueRollback>
+
+namespace {
+// 车次身份的键语义由模板提供；DoubleListWidget 本身不认识 TrainIdentifyKey。
+using TrainKeys = DoubleListKeyAdapter<core::TrainIdentifyKey>;
+} // namespace
+
 TrainNoDialog::TrainNoDialog(SelectionModel *selection, const ConfigData *config,
                              core::ConfigService &configService, QWidget *parent) :
     QDialog(parent)
@@ -27,6 +33,7 @@ TrainNoDialog::TrainNoDialog(SelectionModel *selection, const ConfigData *config
     m_selection = selection;
     m_config = config;
     m_list = new DoubleListWidget;
+    TrainKeys::install(m_list);
     // 对话框只是模型的视图：模型一变就按快照重绘，不再靠列表计数信号
     // 去猜"选择是不是变了"。
     if (m_selection) {
@@ -337,7 +344,7 @@ void TrainNoDialog::renderFromSnapshot()
     }
     {
         const QSignalBlocker blocker(m_list);
-        m_list->setContent(left, right);
+        TrainKeys::setContent(m_list, left, right);
     }
     // 重绘只是输出：m_rendering 保持到 updateSelectedTips 结束，里面的
     // syncSelection 会直接返回，不会拿刚画出来的列表再反写一次模型——否则
@@ -355,7 +362,7 @@ void TrainNoDialog::syncSelection()
     // 用户在控件里移动条目：把右侧顺序写回模型（只有模型能决定"已选什么"）。
     QList<core::TrainIdentifyKey> list;
     QSet<core::TrainIdentifyKey> set;
-    const QList<core::TrainIdentifyKey> keys = m_list->rightListKeys();
+    const QList<core::TrainIdentifyKey> keys = TrainKeys::rightListKeys(m_list);
     for (const core::TrainIdentifyKey &key : keys) {
         list.append(key);
         set.insert(key);

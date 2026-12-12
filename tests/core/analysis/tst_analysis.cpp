@@ -125,6 +125,26 @@ core::analysis::SelectionSnapshot snapshotOf(const QVector<QStringList> &trains,
     core::analysis::SelectionSnapshot snapshot;
     snapshot.trains = core::trainRowsFromLists(trains);
     snapshot.context = ctx;
+    // 测试沿用旧的"按姓名填 ctx.passengers"写法；在这里一次性补成结构化身份，
+    // 算法入口与生产一样只看 passengerItems，不用展示串反查人。
+    if (snapshot.context.passengerItems.isEmpty() && !ctx.passengers.isEmpty()) {
+        for (const QString &name : ctx.passengers) {
+            const core::Passenger *full = nullptr;
+            for (const core::Passenger &candidate : ctx.allPassengers) {
+                if (candidate.passName == name) {
+                    full = &candidate;
+                    break;
+                }
+            }
+            if (full) {
+                snapshot.context.passengerItems.append(*full);
+            } else {
+                core::Passenger synthetic;
+                synthetic.passName = name;
+                snapshot.context.passengerItems.append(synthetic);
+            }
+        }
+    }
     snapshot.stationMap = map;
     return snapshot;
 }
@@ -255,7 +275,7 @@ core::analysis::TrainSelection pickTrain(const core::analysis::SelectionSnapshot
         snapshot, core::analysis::buildTicketMatrix(snapshot.trains),
         core::analysis::TrainSelector::resolveRule(snapshot.context.grabSetting.trainPrio, rule),
         snapshot.context.seatTypes, snapshot.context.selectedTrainSet,
-        static_cast<int>(snapshot.context.passengers.size()), trainCode);
+        snapshot.context.selectedPassengerCount(), trainCode);
 }
 
 core::analysis::SubmitInfo buildSubmit(const core::analysis::SelectionSnapshot &snapshot,
@@ -381,6 +401,8 @@ private slots:
 
     void generateSubmitTicketKeepsStudentPassengerType();
     void generateSubmitTicketConvertsChildPassengerType();
+    // 同名同证件、不同票种的两条记录：只提交被选中的那条，证件/EncStr 不串。
+    void submitFormatterMatchesPassengerByIdentityNotDisplayName();
     void noSeatSubmitCodeFallsBackToSecondClassOrHardSeat();
     void ticketTextMappingDistinguishesSoldOutFromUnavailable();
 
@@ -1721,6 +1743,52 @@ void AnalysisTest::generateSubmitTicketKeepsStudentPassengerType()
     QCOMPARE(int(oldPassenger.size()), 8);
     QCOMPARE(oldPassenger[3], QStringLiteral("3"));
     QCOMPARE(oldPassenger[7], QStringLiteral("1"));
+}
+
+// 提交串按 Passenger::operator== 反查完整资料，不按展示串/姓名猜人：
+// 账户里同时有"张三(成人)"和"张三(学生)"时，只提交被选中的学生那条。
+void AnalysisTest::submitFormatterMatchesPassengerByIdentityNotDisplayName()
+{
+    QStringList train = makeTrain(QStringLiteral("G1"));
+    setSeat(train, EZENUM, QStringLiteral("2"));
+
+    core::Passenger adult = makePassenger(
+        QStringLiteral("张三"), QStringLiteral("1"),
+        QStringLiteral("110101199001011234"), QStringLiteral("13800000000"),
+        QStringLiteral("enc-adult"));
+    adult.passTypeName = QStringLiteral("成人");
+    core::Passenger student = makePassenger(
+        QStringLiteral("张三"), QStringLiteral("3"),
+        QStringLiteral("110101199001011234"), QStringLiteral("13800000000"),
+        QStringLiteral("enc-student"));
+    student.passTypeName = QStringLiteral("学生");
+
+    core::SelectionContext ctx;
+    ctx.seatTypes = QStringList{QStringLiteral("二等座")};
+    ctx.allPassengers = QVector<core::Passenger>{adult, student};
+    // 只选学生；展示串与成人不同名，但算法根本不读它。
+    ctx.passengerItems = QList<core::Passenger>{student};
+    ctx.passengers = QStringList{student.displayName()};
+    configureSeatPrio(ctx, false, true, false, false, false);
+    ctx.grabSetting.isStudent = true;
+
+    const core::analysis::SelectionSnapshot snapshot = snapshotOf({train}, ctx);
+    const core::analysis::SeatSelection selection =
+        pickSeats(snapshot, 0, 1, ctx.seatTypes);
+    QCOMPARE(int(selection.picks.size()), 1);
+
+    const core::analysis::SubmitBuild build = core::analysis::SubmitFormatter::build(
+        snapshot, core::analysis::buildTicketMatrix(snapshot.trains), 0, selection.picks);
+    const QStringList fields = submitFields(build.info.submitTicketInfo);
+    QCOMPARE(int(fields.size()), 9);
+    QCOMPARE(fields[2], QStringLiteral("3"));
+    QCOMPARE(fields[8], QStringLiteral("enc-student"));
+    QVERIFY(!build.info.submitTicketInfo.contains(QStringLiteral("enc-adult")));
+    QVERIFY(build.events.isEmpty());
+
+    const QStringList oldPassenger = submitFields(build.info.oldPassengerTicketInfo);
+    QCOMPARE(int(oldPassenger.size()), 4);
+    QCOMPARE(oldPassenger[3], QStringLiteral("3"));
 }
 
 // 非学生模式下 "3" 必须写成 "1"，否则 12306 拒单。

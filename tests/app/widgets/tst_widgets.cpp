@@ -7,6 +7,7 @@
 #include <QtTest>
 
 #include "app/state/selectionmodel.h"
+#include "app/views/dialogs/passengerdialog.h"
 #include "app/views/dialogs/trainnodialog.h"
 #include "app/views/dialogs/settings/paysettingspage.h"
 #include "app/views/widgets/customlabel.h"
@@ -21,6 +22,19 @@
 #include "core/domain/station_directory.h"
 #include "core/domain/train_description.h"
 #include "core/log/log_bus.h"
+#include "net/transport/networkexecutor.h"
+
+// 键语义走模板适配层，控件本身不认识任何业务类型。
+using TrainKeys = DoubleListKeyAdapter<core::TrainIdentifyKey>;
+using PassengerKeys = DoubleListKeyAdapter<core::Passenger>;
+
+// 控件套件只编 views 与 corelib，不编 netlib。PassengerDialog 的刷新按钮
+// 持有一个 NetworkExecutor 指针，但本套件的用例不会点它；给链接器一个空投递，
+// 避免为了一个不发生的调用把整个网络层拖进控件测试（若将来给本套件加
+// NET_TESTS=1，需要删掉这个定义）。
+namespace net {
+void NetworkExecutor::post(std::function<void()>) {}
+} // namespace net
 
 namespace {
 
@@ -115,13 +129,17 @@ private slots:
     // 乘车人条目按 Passenger::operator==（姓名+证件号+票种）判身份：
     // 同名不同证件、或同名同证件不同票种，都是两个人，搬移时不得互吞。
     void passengerItemsKeyedByIdentityNotName();
+    // 对话框的 syncSelection 必须把 Passenger 写进选择模型：同名不同票种
+    // 是两个人，顺序变化也要写回（提交按选中顺序）。
+    void passengerSyncWritesPassengersToModel();
 };
 
 void TstWidgets::reorderEmitsOrderChangedOnlyWhenMoved()
 {
     DoubleListWidget list;
-    list.setContent(QList<QPair<QString, core::TrainIdentifyKey> >(),
-                    contentOf({QStringLiteral("G1"), QStringLiteral("G2"), QStringLiteral("G3")}));
+    TrainKeys::install(&list);
+    TrainKeys::setContent(&list, QList<QPair<QString, core::TrainIdentifyKey> >(),
+                          contentOf({QStringLiteral("G1"), QStringLiteral("G2"), QStringLiteral("G3")}));
 
     QSignalSpy countSpy(&list, &DoubleListWidget::listCountChanged);
     QSignalSpy orderSpy(&list, &DoubleListWidget::listOrderChanged);
@@ -137,14 +155,14 @@ void TstWidgets::reorderEmitsOrderChangedOnlyWhenMoved()
     list.moveRightItemUp();
     QCOMPARE(countSpy.count(), 0);
     QCOMPARE(orderSpy.count(), 1);
-    QCOMPARE(trainCodes(list.rightListKeys()),
+    QCOMPARE(trainCodes(TrainKeys::rightListKeys(&list)),
              QStringList({QStringLiteral("G2"), QStringLiteral("G1"), QStringLiteral("G3")}));
 
     // 下移同理；到底部后不再广播。
     list.setRightCurrentRow(1);
     list.moveRightItemDown();
     QCOMPARE(orderSpy.count(), 2);
-    QCOMPARE(trainCodes(list.rightListKeys()),
+    QCOMPARE(trainCodes(TrainKeys::rightListKeys(&list)),
              QStringList({QStringLiteral("G2"), QStringLiteral("G3"), QStringLiteral("G1")}));
     // 当前项现在已在底部，再下移不改变顺序。
     list.moveRightItemDown();
@@ -163,7 +181,7 @@ void TstWidgets::reorderWritesThroughToModel()
 
     DoubleListWidget *list = dialog.findChild<DoubleListWidget *>();
     QVERIFY(list != nullptr);
-    QCOMPARE(trainCodes(list->rightListKeys()),
+    QCOMPARE(trainCodes(TrainKeys::rightListKeys(list)),
              QStringList({QStringLiteral("G1"), QStringLiteral("G2"), QStringLiteral("G3")}));
 
     // 把 G2 上移到第一位。listOrderChanged → syncSelection 写回模型。
@@ -172,7 +190,7 @@ void TstWidgets::reorderWritesThroughToModel()
 
     QCOMPARE(trainCodes(model.trainList()),
              QStringList({QStringLiteral("G2"), QStringLiteral("G1"), QStringLiteral("G3")}));
-    QCOMPARE(trainCodes(list->rightListKeys()), trainCodes(model.trainList()));
+    QCOMPARE(trainCodes(TrainKeys::rightListKeys(list)), trainCodes(model.trainList()));
 }
 
 void TstWidgets::externalModelChangeKeepsUserOrder()
@@ -199,7 +217,7 @@ void TstWidgets::externalModelChangeKeepsUserOrder()
     QCOMPARE(changes.count(), 1);
 
     // 重绘不能把模型里的旧顺序带回来，也不能反过来再写一次模型。
-    QCOMPARE(trainCodes(list->rightListKeys()),
+    QCOMPARE(trainCodes(TrainKeys::rightListKeys(list)),
              QStringList({QStringLiteral("G2"), QStringLiteral("G1"), QStringLiteral("G3")}));
     QCOMPARE(trainCodes(model.trainList()),
              QStringList({QStringLiteral("G2"), QStringLiteral("G1"), QStringLiteral("G3")}));
@@ -209,13 +227,15 @@ void TstWidgets::externalModelChangeKeepsUserOrder()
 void TstWidgets::setContentOnlyRewritesRowsWithChangedText()
 {
     DoubleListWidget list;
+    TrainKeys::install(&list);
     const QList<QPair<QString, core::TrainIdentifyKey> > empty;
 
     // 首灌：新 item 文本为空，必须写入文本与键。
-    list.setContent(empty, contentOf({QStringLiteral("G1"), QStringLiteral("G2")}));
+    TrainKeys::setContent(&list, empty,
+                          contentOf({QStringLiteral("G1"), QStringLiteral("G2")}));
     QCOMPARE(list.rightListContent(),
              QStringList({QStringLiteral("G1"), QStringLiteral("G2")}));
-    QCOMPARE(trainCodes(list.rightListKeys()),
+    QCOMPARE(trainCodes(TrainKeys::rightListKeys(&list)),
              QStringList({QStringLiteral("G1"), QStringLiteral("G2")}));
 
     // 文本相同、键不同：只认文本，跳过整行——新键不写入，旧键保留。
@@ -224,10 +244,10 @@ void TstWidgets::setContentOnlyRewritesRowsWithChangedText()
                                      core::trainLabel(QStringLiteral("G8"), kFrom, kTo)));
     sameTextNewKeys.append(qMakePair(QStringLiteral("G2"),
                                      core::trainLabel(QStringLiteral("G7"), kFrom, kTo)));
-    list.setContent(empty, sameTextNewKeys);
+    TrainKeys::setContent(&list, empty, sameTextNewKeys);
     QCOMPARE(list.rightListContent(),
              QStringList({QStringLiteral("G1"), QStringLiteral("G2")}));
-    QCOMPARE(trainCodes(list.rightListKeys()),
+    QCOMPARE(trainCodes(TrainKeys::rightListKeys(&list)),
              QStringList({QStringLiteral("G1"), QStringLiteral("G2")}));
 
     // 文本变化的行：文本与键一起重写；文本相同的行保持原样。
@@ -236,10 +256,10 @@ void TstWidgets::setContentOnlyRewritesRowsWithChangedText()
                                     core::trainLabel(QStringLiteral("G9"), kFrom, kTo)));
     oneTextChanged.append(qMakePair(QStringLiteral("G2"),
                                     core::trainLabel(QStringLiteral("G7"), kFrom, kTo)));
-    list.setContent(empty, oneTextChanged);
+    TrainKeys::setContent(&list, empty, oneTextChanged);
     QCOMPARE(list.rightListContent(),
              QStringList({QStringLiteral("G9"), QStringLiteral("G2")}));
-    QCOMPARE(trainCodes(list.rightListKeys()),
+    QCOMPARE(trainCodes(TrainKeys::rightListKeys(&list)),
              QStringList({QStringLiteral("G9"), QStringLiteral("G2")}));
 }
 
@@ -364,6 +384,7 @@ void TstWidgets::clearingStationInputClearsBoundCode()
 void TstWidgets::passengerItemsKeyedByIdentityNotName()
 {
     DoubleListWidget list;
+    PassengerKeys::install(&list);
 
     // 三个"张三"：两个证件号、其中一人有成人票和学生票两种身份。
     const core::Passenger adult = makePassenger(
@@ -377,27 +398,67 @@ void TstWidgets::passengerItemsKeyedByIdentityNotName()
         QStringLiteral("1"), QStringLiteral("成人"));
 
     // 三个身份各异，展示串可能同名，但 KeyRole 各自携带不同的 Passenger。
-    list.addLeftItem(adult.displayName(), adult);
-    list.addLeftItem(student.displayName(), student);
-    list.addLeftItem(other.displayName(), other);
+    PassengerKeys::addLeftItem(&list, adult.displayName(), adult);
+    PassengerKeys::addLeftItem(&list, student.displayName(), student);
+    PassengerKeys::addLeftItem(&list, other.displayName(), other);
     QCOMPARE(list.leftListContent().size(), 3);
-    QCOMPARE(list.leftListPassengers().size(), 3);
+    QCOMPARE(PassengerKeys::leftListKeys(&list).size(), 3);
 
     // 把"学生张三"选到右侧：只搬走这一条，另两条"张三"留在左侧。
-    list.addRightItem(student.displayName(), student);
-    QCOMPARE(list.leftListPassengers().size(), 2);
-    QCOMPARE(list.rightListPassengers().size(), 1);
-    QCOMPARE(list.rightListPassengers().first(), student);
+    PassengerKeys::addRightItem(&list, student.displayName(), student);
+    QCOMPARE(PassengerKeys::leftListKeys(&list).size(), 2);
+    QCOMPARE(PassengerKeys::rightListKeys(&list).size(), 1);
+    QCOMPARE(PassengerKeys::rightListKeys(&list).first(), student);
 
     // 再把"学生张三"移回左侧：按身份找到同一条并搬回，不会吞掉别人。
-    list.addLeftItem(student.displayName(), student);
-    QCOMPARE(list.leftListPassengers().size(), 3);
-    QCOMPARE(list.rightListPassengers().size(), 0);
+    PassengerKeys::addLeftItem(&list, student.displayName(), student);
+    QCOMPARE(PassengerKeys::leftListKeys(&list).size(), 3);
+    QCOMPARE(PassengerKeys::rightListKeys(&list).size(), 0);
 
-    const QList<core::Passenger> left = list.leftListPassengers();
+    const QList<core::Passenger> left = PassengerKeys::leftListKeys(&list);
     QVERIFY(left.contains(adult));
     QVERIFY(left.contains(student));
     QVERIFY(left.contains(other));
+}
+
+void TstWidgets::passengerSyncWritesPassengersToModel()
+{
+    SelectionModel model;
+    ConfigData config;
+    core::ConfigService configService;
+    PassengerDialog dialog(nullptr, nullptr, &model, &config, configService);
+    dialog.setUp();
+
+    DoubleListWidget *list = dialog.dListWidget;
+    QVERIFY(list != nullptr);
+
+    const core::Passenger adult = makePassenger(
+        QStringLiteral("张三"), QStringLiteral("110101199001010011"),
+        QStringLiteral("1"), QStringLiteral("成人"));
+    const core::Passenger student = makePassenger(
+        QStringLiteral("张三"), QStringLiteral("110101199001010011"),
+        QStringLiteral("3"), QStringLiteral("学生"));
+
+    // 两个同名、同证件但票种不同的人：列表里的两条身份都必须进模型。
+    dialog.addSelectedPassenger(adult);
+    dialog.addSelectedPassenger(student);
+    QCOMPARE(model.passengerItems().size(), 2);
+    QVERIFY(model.passengerItems().at(0) == adult);
+    QVERIFY(model.passengerItems().at(1) == student);
+    // 展示串视图仍与以前一致，摘要/抢票提示不用改。
+    QCOMPARE(model.passengers(),
+             QStringList({adult.displayName(), student.displayName()}));
+
+    // 上移只发 listOrderChanged，也必须写回模型（顺序是提交顺序）。
+    list->setRightCurrentRow(1);
+    list->moveRightItemUp();
+    QVERIFY(model.passengerItems().at(0) == student);
+    QVERIFY(model.passengerItems().at(1) == adult);
+
+    // 把学生移回未选：模型里只剩成人，身份仍然精确。
+    dialog.addUnSelectedPassenger(student);
+    QCOMPARE(model.passengerItems().size(), 1);
+    QVERIFY(model.passengerItems().first() == adult);
 }
 
 int main(int argc, char *argv[])

@@ -38,9 +38,12 @@ public:
     // 它是流程的输入而不是某一轮的产物，所以放在控制器上而不是轮次暂存里；
     // 流程一开始就把这份输入冻结进 CandidateContext，流程期间只读冻结的那份。
     void setPassengerNames(const QStringList &passengerNames);
+    // 结构化身份入口：生成候补提交串时按 operator== 反查，不再按展示串猜人。
+    void setPassengerItems(const QList<core::Passenger> &passengerItems);
     void setCandidateSelection(const QList<QString> &candidateSeatTypes,
                                 const QSet<core::TrainIdentifyKey> &candidateTrains);
     QStringList passengerNames() const { return m_pendingSelection.passengerNames; }
+    QList<core::Passenger> passengerItems() const { return m_pendingSelection.passengerItems; }
     // 候选座别：界面拼选择上下文时读这一份，不碰 SessionData。
     const QVector<QChar> &allSeatTypes() const { return m_context.candidateInfo.allSeatType; }
     // 分析过程中发现的新座别：由订单流追加到候选信息，界面只发请求。

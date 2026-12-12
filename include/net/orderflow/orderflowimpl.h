@@ -41,6 +41,7 @@ public:
     // 界面直接驱动的入口：选人/选候补车次、一条命令启动购票、候选进队、停止流程。
     // 其余方法（请求、回调、状态迁移）只给控制器用。
     void setSelectedPassengerNames(const QStringList &names) override;
+    void setSelectedPassengerItems(const QList<core::Passenger> &items) override;
     void setCandidateSelectionSnapshot(const QList<QString> &seatTypes,
                                        const QSet<core::TrainIdentifyKey> &selectedTrains) override;
     void stopTicketFlows() override;

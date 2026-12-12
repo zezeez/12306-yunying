@@ -16,6 +16,11 @@
 #include "net/transport/networkexecutor.h"
 #include "net/contracts/iqueryservice.h"
 
+namespace {
+// 乘车人身份的键语义由模板提供；DoubleListWidget 本身不认识 Passenger。
+using PassengerKeys = DoubleListKeyAdapter<core::Passenger>;
+} // namespace
+
 PassengerDialog::PassengerDialog(net::NetworkExecutor *executor, IQueryService *query,
                                  SelectionModel *selection, const ConfigData *config,
                                  core::ConfigService &configService, QWidget *parent) :
@@ -27,6 +32,7 @@ PassengerDialog::PassengerDialog(net::NetworkExecutor *executor, IQueryService *
     m_config = config;
     m_selection = selection;
     dListWidget = new DoubleListWidget;
+    PassengerKeys::install(dListWidget);
 }
 
 PassengerDialog::~PassengerDialog()
@@ -42,6 +48,8 @@ void PassengerDialog::setUp()
     dListWidget->setLeftTitle(tr("未选中的乘车人："));
     dListWidget->setRightTitle(tr("已选中的乘车人："));
     connect(dListWidget, &DoubleListWidget::listCountChanged, this, &PassengerDialog::updateSelectedTips);
+    // 上移/下移只改顺序，但"按选中乘车人的顺序提交"也让顺序成为选择的一部分。
+    connect(dListWidget, &DoubleListWidget::listOrderChanged, this, &PassengerDialog::syncSelection);
 
     QVBoxLayout *outvLayout = new QVBoxLayout;
     outvLayout->addWidget(dListWidget);
@@ -110,24 +118,19 @@ void PassengerDialog::syncSelection()
     if (!m_selection) {
         return;
     }
-    QStringList names;
-    const QStringList slist = dListWidget->rightListContent();
-    // P1-6：保留完整显示串 name(票种) 作为选择身份。旧代码 split('(').first()
-    // 丢掉票种，账户存在同名成人/学生时提交按姓名取第一条 → 错绑证件/漏人。
-    for (const QString &item : slist) {
-        names.append(item);
-    }
-    m_selection->setPassengers(names);
+    // 从列表条目的 KeyRole 直接读结构化身份写回模型：展示串只是给人看，
+    // 不再从文本反解析"是谁"，同名成人/学生也不会被当成同一人。
+    m_selection->setPassengers(PassengerKeys::rightListKeys(dListWidget));
 }
 
 void PassengerDialog::addSelectedPassenger(const core::Passenger &passenger)
 {
-    dListWidget->addRightItem(passenger.displayName(), passenger);
+    PassengerKeys::addRightItem(dListWidget, passenger.displayName(), passenger);
 }
 
 void PassengerDialog::addUnSelectedPassenger(const core::Passenger &passenger)
 {
-    dListWidget->addLeftItem(passenger.displayName(), passenger);
+    PassengerKeys::addLeftItem(dListWidget, passenger.displayName(), passenger);
 }
 
 void PassengerDialog::clearPassenger()

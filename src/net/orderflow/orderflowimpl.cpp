@@ -55,6 +55,14 @@ void OrderFlowService::setSelectedPassengerNames(const QStringList &names)
     m_candidate.setPassengerNames(names);
 }
 
+void OrderFlowService::setSelectedPassengerItems(const QList<core::Passenger> &items)
+{
+    if (!requireNetworkThread("setSelectedPassengerItems")) {
+        return;
+    }
+    m_candidate.setPassengerItems(items);
+}
+
 void OrderFlowService::setCandidateSelectionSnapshot(const QList<QString> &seatTypes,
                                                      const QSet<core::TrainIdentifyKey> &selectedTrains)
 {

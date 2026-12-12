@@ -5,46 +5,21 @@
 
 namespace {
 
-// 按键找条目：没有键的条目永远不匹配（空键不是有效标识）。
-// 键是结构化身份，存在 QVariant 里，比较的是字段而不是拼出来的串。
-QListWidgetItem *findItemByKey(QListWidget *list, const core::TrainIdentifyKey &key)
+QListWidgetItem *firstMatch(QListWidget *list, const QString &text,
+                            Qt::MatchFlag flag = Qt::MatchExactly)
 {
-    if (key.isEmpty()) {
-        return nullptr;
-    }
-    for (int row = 0; row < list->count(); ++row) {
-        QListWidgetItem *item = list->item(row);
-        const QVariant keyData = item->data(DoubleListWidget::KeyRole);
-        if (keyData.userType() == qMetaTypeId<core::TrainIdentifyKey>() &&
-            keyData.value<core::TrainIdentifyKey>() == key) {
-            return item;
-        }
-    }
-    return nullptr;
-}
-
-// 按键找乘车人条目：KeyRole 里必须是 Passenger 才参与比较，避免把车次键
-// 误读成乘客。比较走 Passenger::operator==（姓名+证件号+票种），不做字符串往返。
-QListWidgetItem *findItemByPassenger(QListWidget *list, const core::Passenger &passenger)
-{
-    if (passenger.isEmpty()) {
-        return nullptr;
-    }
-    for (int row = 0; row < list->count(); ++row) {
-        QListWidgetItem *item = list->item(row);
-        const QVariant keyData = item->data(DoubleListWidget::KeyRole);
-        if (keyData.userType() == qMetaTypeId<core::Passenger>() &&
-            keyData.value<core::Passenger>() == passenger) {
-            return item;
-        }
-    }
-    return nullptr;
+    const QList<QListWidgetItem *> items = list->findItems(text, flag);
+    return items.isEmpty() ? nullptr : items.first();
 }
 
 } // namespace
 
 DoubleListWidget::DoubleListWidget(QWidget *widget): QWidget(widget)
 {
+    // 未注入键语义时：所有键都无效，控件等价于纯文本模式。
+    m_keyOps.equals = [](const QVariant &, const QVariant &) { return false; };
+    m_keyOps.isEmpty = [](const QVariant &v) { return !v.isValid(); };
+
     QFont font;
     font.setPointSize(10);
 
@@ -139,31 +114,57 @@ QHBoxLayout *DoubleListWidget::layout() const
     return hlayout;
 }
 
+void DoubleListWidget::setKeyOps(KeyOps ops)
+{
+    m_keyOps.equals = ops.equals
+        ? std::move(ops.equals)
+        : decltype(ops.equals){[](const QVariant &, const QVariant &) { return false; }};
+    m_keyOps.isEmpty = ops.isEmpty
+        ? std::move(ops.isEmpty)
+        : decltype(ops.isEmpty){[](const QVariant &v) { return !v.isValid(); }};
+}
+
+QListWidgetItem *DoubleListWidget::findItemByKey(QListWidget *list, const QVariant &key) const
+{
+    // 空键不是有效标识：任何条目都不该被它匹配到。
+    if (!key.isValid() || m_keyOps.isEmpty(key)) {
+        return nullptr;
+    }
+    for (int row = 0; row < list->count(); ++row) {
+        if (m_keyOps.equals(list->item(row)->data(KeyRole), key)) {
+            return list->item(row);
+        }
+    }
+    return nullptr;
+}
+
 void DoubleListWidget::addLeftItem(const QString &text, enum Qt::MatchFlag flag)
 {
-    QListWidgetItem *item;
-    QList<QListWidgetItem *> itemList = rightListWidget->findItems(text, flag);
-    if (itemList.isEmpty()) {
+    QListWidgetItem *item = firstMatch(rightListWidget, text, flag);
+    if (item == nullptr) {
         item = new QListWidgetItem;
     } else {
         // 右侧已有同名项：把它搬回左侧，不留第二份。
-        item = rightListWidget->takeItem(rightListWidget->row(itemList[0]));
+        rightListWidget->takeItem(rightListWidget->row(item));
     }
     item->setText(text);
     addLeftItem(item);
 }
 
-void DoubleListWidget::addLeftItem(const QString &text, const core::Passenger &passenger)
+void DoubleListWidget::addLeftItem(const QString &text, const QVariant &key)
 {
-    // 对侧（已选）若已有同一乘车人，按身份搬回左侧，不留第二份。
-    QListWidgetItem *item = findItemByPassenger(rightListWidget, passenger);
+    // 对侧若已有同一身份，按键搬回左侧，不留第二份。
+    // 这里绝不按展示串回退：同名不同证件/票种是两个人，必须各自成条。
+    QListWidgetItem *item = findItemByKey(rightListWidget, key);
     if (item == nullptr) {
         item = new QListWidgetItem;
     } else {
         rightListWidget->takeItem(rightListWidget->row(item));
     }
     item->setText(text);
-    item->setData(KeyRole, QVariant::fromValue(passenger));
+    if (key.isValid()) {
+        item->setData(KeyRole, key);
+    }
     addLeftItem(item);
 }
 
@@ -194,28 +195,30 @@ void DoubleListWidget::delLeftItem(QListWidgetItem *item)
 
 void DoubleListWidget::addRightItem(const QString &text,  enum Qt::MatchFlag flag)
 {
-    QListWidgetItem *item;
-    QList<QListWidgetItem *> itemList = leftListWidget->findItems(text, flag);
-    if (itemList.isEmpty()) {
-        item = new QListWidgetItem;
-    } else {
-        item = leftListWidget->takeItem(leftListWidget->row(itemList[0]));
-    }
-    item->setText(text);
-    addRightItem(item);
-}
-
-void DoubleListWidget::addRightItem(const QString &text, const core::Passenger &passenger)
-{
-    // 对侧（未选）若已有同一乘车人，按身份搬到右侧，不留第二份。
-    QListWidgetItem *item = findItemByPassenger(leftListWidget, passenger);
+    QListWidgetItem *item = firstMatch(leftListWidget, text, flag);
     if (item == nullptr) {
         item = new QListWidgetItem;
     } else {
         leftListWidget->takeItem(leftListWidget->row(item));
     }
     item->setText(text);
-    item->setData(KeyRole, QVariant::fromValue(passenger));
+    addRightItem(item);
+}
+
+void DoubleListWidget::addRightItem(const QString &text, const QVariant &key)
+{
+    // 对侧若已有同一身份，按键搬到右侧，不留第二份。
+    // 这里绝不按展示串回退：同名不同证件/票种是两个人，必须各自成条。
+    QListWidgetItem *item = findItemByKey(leftListWidget, key);
+    if (item == nullptr) {
+        item = new QListWidgetItem;
+    } else {
+        leftListWidget->takeItem(leftListWidget->row(item));
+    }
+    item->setText(text);
+    if (key.isValid()) {
+        item->setData(KeyRole, key);
+    }
     addRightItem(item);
 }
 
@@ -285,7 +288,7 @@ bool DoubleListWidget::moveRightItemToLeft(const QString &text, enum Qt::MatchFl
     return true;
 }
 
-bool DoubleListWidget::moveLeftItemToRightByKey(const core::TrainIdentifyKey &key)
+bool DoubleListWidget::moveLeftItemToRightByKey(const QVariant &key)
 {
     QListWidgetItem *item = findItemByKey(leftListWidget, key);
     if (item == nullptr) {
@@ -293,7 +296,7 @@ bool DoubleListWidget::moveLeftItemToRightByKey(const core::TrainIdentifyKey &ke
     }
     leftListWidget->takeItem(leftListWidget->row(item));
     if (findItemByKey(rightListWidget, key) != nullptr) {
-        // 右侧已经有同一项：丢弃重复项，界面上不留两条一样的车次。
+        // 右侧已经有同一项：丢弃重复项，界面上不留两条一样的记录。
         delete item;
     } else {
         rightListWidget->addItem(item);
@@ -304,7 +307,7 @@ bool DoubleListWidget::moveLeftItemToRightByKey(const core::TrainIdentifyKey &ke
     return true;
 }
 
-bool DoubleListWidget::moveRightItemToLeftByKey(const core::TrainIdentifyKey &key)
+bool DoubleListWidget::moveRightItemToLeftByKey(const QVariant &key)
 {
     QListWidgetItem *item = findItemByKey(rightListWidget, key);
     if (item == nullptr) {
@@ -329,15 +332,20 @@ void DoubleListWidget::moveCurrentLeftItemToRight()
     if (leftItem) {
         const int row = leftListWidget->currentRow();
         QListWidgetItem *item = leftListWidget->takeItem(row);
-        // 焦点留在左列的下一趟车（到末尾则退回上一行）：连续点箭头即可
-        // 依次把车次移过去。随后模型广播触发 setContent，会按键保住这个焦点。
+        // 焦点留在左列的下一项（到末尾则退回上一行）：连续点箭头即可
+        // 依次把条目移过去。随后模型广播触发 setContent，会按键保住这个焦点。
         const int next = (row < leftListWidget->count())
                              ? row : leftListWidget->count() - 1;
         if (next >= 0) {
             leftListWidget->setCurrentRow(next);
         }
-        QList<QListWidgetItem *> itemList = rightListWidget->findItems(item->text(), Qt::MatchExactly);
-        if (itemList.isEmpty()) {
+        // 有键就按键判重；纯文本条目仍按展示串判重。同名不同身份不会被吞。
+        const QVariant key = item->data(KeyRole);
+        const bool hasKey = key.isValid() && !m_keyOps.isEmpty(key);
+        QListWidgetItem *dup = hasKey
+            ? findItemByKey(rightListWidget, key)
+            : firstMatch(rightListWidget, item->text());
+        if (dup == nullptr) {
             rightListWidget->addItem(item);
             rightListWidget->setCurrentItem(item);
         } else {
@@ -350,15 +358,12 @@ void DoubleListWidget::moveCurrentLeftItemToRight()
 
 void DoubleListWidget::moveCurrentLeftItemToRightAll()
 {
-    QListWidgetItem *item;
-
     if (leftListWidget->count()) {
         leftListWidget->setCurrentRow(leftListWidget->count() - 1);
         while (leftListWidget->count()) {
-            item = leftListWidget->takeItem(leftListWidget->currentRow());
-            const core::TrainIdentifyKey key = item->data(KeyRole).value<core::TrainIdentifyKey>();
-            if (!key.isEmpty() && findItemByKey(rightListWidget, key) != nullptr) {
-                // 右侧已经有同一项：丢掉重复项，别让界面上出现两条一样的车次。
+            QListWidgetItem *item = leftListWidget->takeItem(leftListWidget->currentRow());
+            const QVariant key = item->data(KeyRole);
+            if (key.isValid() && findItemByKey(rightListWidget, key) != nullptr) {
                 delete item;
                 continue;
             }
@@ -383,8 +388,12 @@ void DoubleListWidget::moveCurrentRightItemToLeft()
         if (next >= 0) {
             rightListWidget->setCurrentRow(next);
         }
-        QList<QListWidgetItem *> itemList = leftListWidget->findItems(item->text(), Qt::MatchExactly);
-        if (itemList.isEmpty()) {
+        const QVariant key = item->data(KeyRole);
+        const bool hasKey = key.isValid() && !m_keyOps.isEmpty(key);
+        QListWidgetItem *dup = hasKey
+            ? findItemByKey(leftListWidget, key)
+            : firstMatch(leftListWidget, item->text());
+        if (dup == nullptr) {
             leftListWidget->addItem(item);
             leftListWidget->setCurrentItem(item);
         } else {
@@ -397,14 +406,12 @@ void DoubleListWidget::moveCurrentRightItemToLeft()
 
 void DoubleListWidget::moveCurrentRightItemToLeftAll()
 {
-    QListWidgetItem *item;
-
     if (rightListWidget->count()) {
         rightListWidget->setCurrentRow(rightListWidget->count() - 1);
         while (rightListWidget->count()) {
-            item = rightListWidget->takeItem(rightListWidget->currentRow());
-            const core::TrainIdentifyKey key = item->data(KeyRole).value<core::TrainIdentifyKey>();
-            if (!key.isEmpty() && findItemByKey(leftListWidget, key) != nullptr) {
+            QListWidgetItem *item = rightListWidget->takeItem(rightListWidget->currentRow());
+            const QVariant key = item->data(KeyRole);
+            if (key.isValid() && findItemByKey(leftListWidget, key) != nullptr) {
                 delete item;
                 continue;
             }
@@ -482,7 +489,7 @@ void DoubleListWidget::clearList()
 // 不调用 addLeftItem/delLeftItem 那套带广播的接口，避免每项一次信号；
 // 也不 setCurrentItem，保住用户当下的选中行（级联移动时要接着用）。
 static void refreshList(QListWidget *list,
-                        const QList<QPair<QString, core::TrainIdentifyKey> > &content)
+                        const QList<QPair<QString, QVariant> > &content)
 {
     const int target = content.size();
     while (list->count() > target) {
@@ -495,37 +502,37 @@ static void refreshList(QListWidget *list,
         QListWidgetItem *item = list->item(row);
         const QString &wanted = content.at(row).first;
         // 仅按展示文本判断：文本相同就整行跳过（连键都不重设），文本变化
-        // 时才把文本和键一起重写。这里不比较 KeyRole。
+        // 时才把文本和键一起重写。键的类型由注入的 KeyOps 决定。
         if (item->text() != wanted) {
             item->setText(wanted);
-            item->setData(DoubleListWidget::KeyRole,
-                          QVariant::fromValue(content.at(row).second));
+            const QVariant key = content.at(row).second;
+            if (key.isValid()) {
+                item->setData(DoubleListWidget::KeyRole, key);
+            }
         }
     }
 }
 
 void DoubleListWidget::setContent(
-    const QList<QPair<QString, core::TrainIdentifyKey> > &left,
-    const QList<QPair<QString, core::TrainIdentifyKey> > &right)
+    const QList<QPair<QString, QVariant> > &left,
+    const QList<QPair<QString, QVariant> > &right)
 {
     // 两侧行数可能变化（左减右增），先把 currentItem 的键记下来，刷新后
-    // 按键把焦点放回同一趟车——它可能已经从左侧挪到了右侧。
-    const core::TrainIdentifyKey leftKey = currentLeftItem()
-        ? currentLeftItem()->data(KeyRole).value<core::TrainIdentifyKey>()
-        : core::TrainIdentifyKey();
-    const core::TrainIdentifyKey rightKey = currentRightItem()
-        ? currentRightItem()->data(KeyRole).value<core::TrainIdentifyKey>()
-        : core::TrainIdentifyKey();
+    // 按键把焦点放回同一项——它可能已经从左侧挪到了右侧。
+    const QVariant leftKey = currentLeftItem()
+        ? currentLeftItem()->data(KeyRole) : QVariant();
+    const QVariant rightKey = currentRightItem()
+        ? currentRightItem()->data(KeyRole) : QVariant();
 
     refreshList(leftListWidget, left);
     refreshList(rightListWidget, right);
 
-    auto focusByKey = [](QListWidget *list, const core::TrainIdentifyKey &key) {
-        if (key.isEmpty()) {
+    auto focusByKey = [this](QListWidget *list, const QVariant &key) {
+        if (!key.isValid() || m_keyOps.isEmpty(key)) {
             return;
         }
         for (int row = 0; row < list->count(); ++row) {
-            if (list->item(row)->data(KeyRole).value<core::TrainIdentifyKey>() == key) {
+            if (m_keyOps.equals(list->item(row)->data(KeyRole), key)) {
                 list->setCurrentRow(row);
                 return;
             }
@@ -669,68 +676,30 @@ QStringList DoubleListWidget::rightListContent() const
     return content;
 }
 
-QList<core::TrainIdentifyKey> DoubleListWidget::leftListKeys() const
+QList<QVariant> DoubleListWidget::leftListKeys() const
 {
-    QList<core::TrainIdentifyKey> keys;
+    QList<QVariant> keys;
     for (int row = 0; row < leftListWidget->count(); ++row) {
-        const QVariant keyData = leftListWidget->item(row)->data(KeyRole);
-        if (keyData.userType() != qMetaTypeId<core::TrainIdentifyKey>()) {
+        const QVariant key = leftListWidget->item(row)->data(KeyRole);
+        if (!key.isValid() || m_keyOps.isEmpty(key)) {
             continue;
         }
-        const core::TrainIdentifyKey key = keyData.value<core::TrainIdentifyKey>();
-        if (!key.isEmpty()) {
-            keys.append(key);
-        }
+        keys.append(key);
     }
     return keys;
 }
 
-QList<core::TrainIdentifyKey> DoubleListWidget::rightListKeys() const
+QList<QVariant> DoubleListWidget::rightListKeys() const
 {
-    QList<core::TrainIdentifyKey> keys;
+    QList<QVariant> keys;
     for (int row = 0; row < rightListWidget->count(); ++row) {
-        const QVariant keyData = rightListWidget->item(row)->data(KeyRole);
-        if (keyData.userType() != qMetaTypeId<core::TrainIdentifyKey>()) {
+        const QVariant key = rightListWidget->item(row)->data(KeyRole);
+        if (!key.isValid() || m_keyOps.isEmpty(key)) {
             continue;
         }
-        const core::TrainIdentifyKey key = keyData.value<core::TrainIdentifyKey>();
-        if (!key.isEmpty()) {
-            keys.append(key);
-        }
+        keys.append(key);
     }
     return keys;
-}
-
-QList<core::Passenger> DoubleListWidget::leftListPassengers() const
-{
-    QList<core::Passenger> passengers;
-    for (int row = 0; row < leftListWidget->count(); ++row) {
-        const QVariant keyData = leftListWidget->item(row)->data(KeyRole);
-        if (keyData.userType() != qMetaTypeId<core::Passenger>()) {
-            continue;
-        }
-        const core::Passenger passenger = keyData.value<core::Passenger>();
-        if (!passenger.isEmpty()) {
-            passengers.append(passenger);
-        }
-    }
-    return passengers;
-}
-
-QList<core::Passenger> DoubleListWidget::rightListPassengers() const
-{
-    QList<core::Passenger> passengers;
-    for (int row = 0; row < rightListWidget->count(); ++row) {
-        const QVariant keyData = rightListWidget->item(row)->data(KeyRole);
-        if (keyData.userType() != qMetaTypeId<core::Passenger>()) {
-            continue;
-        }
-        const core::Passenger passenger = keyData.value<core::Passenger>();
-        if (!passenger.isEmpty()) {
-            passengers.append(passenger);
-        }
-    }
-    return passengers;
 }
 
 void DoubleListWidget::updateMoveEnable()

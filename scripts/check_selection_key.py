@@ -44,7 +44,7 @@ TRAINNO_DIALOG_FORBIDDEN = (
                                                  "use core::TrainChoice::displayLabel()"),
     (re.compile(r"\.split\s*\("), "must not reverse-parse the display text"),
     (re.compile(r"\brightListContent\s*\("), "must read the selection by key "
-                                               "(rightListKeys()), not by display text"),
+                                               "(rightListKeys(...)), not by display text"),
 )
 
 # 车次身份只能以结构化类型出现。这些集合名一旦又变回 QString 容器，
@@ -71,11 +71,12 @@ BODY_ALLOWED = {
     "tests/core/description/tst_train_description.cpp",
 }
 
-# 读取 KeyRole 的地方：必须按结构化类型取。
-KEY_ROLE_READERS = {
+# 通用列表控件不得认识业务类型：身份语义统一走 DoubleListKeyAdapter<T>。
+GENERIC_WIDGET_FILES = (
+    "include/app/views/widgets/doublelistwidget.h",
     "src/app/views/widgets/doublelistwidget.cpp",
-}
-KEY_ROLE_TYPED_READ = "value<core::TrainIdentifyKey>()"
+)
+BUSINESS_TYPE_NAMES = ("TrainIdentifyKey", "Passenger", "core/domain/")
 
 
 def strip_code(text: str) -> str:
@@ -151,9 +152,9 @@ def check_trainno_dialog(text: str) -> list[tuple[int, str]]:
 def check_dialog_reads_keys(text: str) -> list[str]:
     """正向检查：写回选择模型时必须按键读列表。"""
     code = strip_code(text)
-    if "rightListKeys()" not in code:
+    if "rightListKeys(" not in code:
         return ["train selection dialog must read the selected trains by key "
-                "(rightListKeys())"]
+                "(rightListKeys(...))"]
     return []
 
 
@@ -179,15 +180,16 @@ def check_key_role_not_stringified(text: str) -> list[tuple[int, str]]:
     return findings
 
 
-def check_key_role_typed_read(text: str) -> list[str]:
-    """正向检查：读 KeyRole 的地方必须按结构化类型取。"""
+def check_widget_is_business_free(text: str) -> list[tuple[int, str]]:
+    """通用控件只允许操作 QVariant 键，不得 include 或直接提及业务类型。"""
+    findings: list[tuple[int, str]] = []
     code = strip_code(text)
-    if "KeyRole" not in code:
-        return []
-    if KEY_ROLE_TYPED_READ not in code:
-        return ["the list item key must be read as a core::TrainIdentifyKey "
-                f"({KEY_ROLE_TYPED_READ})"]
-    return []
+    for name in BUSINESS_TYPE_NAMES:
+        for match in re.finditer(re.escape(name), code):
+            lineno = code[: match.start()].count("\n") + 1
+            findings.append((lineno, f"DoubleListWidget must stay business-type-free; "
+                                     f"put {name} behind DoubleListKeyAdapter<T>"))
+    return findings
 
 
 def check_body_usage(rel: str, text: str) -> list[tuple[int, str]]:
@@ -291,12 +293,13 @@ def selftest() -> bool:
         print("SELFTEST: false positive on typed key read")
         ok = False
 
-    if not check_key_role_typed_read("const QString k = item->data(KeyRole).toString();"):
-        print("SELFTEST: missed untyped KeyRole read")
+    if not check_widget_is_business_free(
+            'void addLeftItem(const QString &t, const core::Passenger &p);'):
+        print("SELFTEST: missed business type in the generic widget")
         ok = False
-    if check_key_role_typed_read(
-            "const auto k = item->data(KeyRole).value<core::TrainIdentifyKey>();"):
-        print("SELFTEST: false positive on typed KeyRole read")
+    if check_widget_is_business_free(
+            'void addLeftItem(const QString &t, const QVariant &key);'):
+        print("SELFTEST: false positive on generic QVariant key")
         ok = False
 
     # trainLabelBody 只允许出现在定义处与测试里。
@@ -338,9 +341,9 @@ def main() -> int:
                 violations.append((rel, lineno, reason))
             for lineno, reason in check_body_usage(rel, text):
                 violations.append((rel, lineno, reason))
-            if rel in KEY_ROLE_READERS:
-                for reason in check_key_role_typed_read(text):
-                    violations.append((rel, 1, reason))
+            if rel in GENERIC_WIDGET_FILES:
+                for lineno, reason in check_widget_is_business_free(text):
+                    violations.append((rel, lineno, reason))
             if path.name == "trainnodialog.cpp":
                 for lineno, reason in check_trainno_dialog(text):
                     violations.append((rel, lineno, reason))
