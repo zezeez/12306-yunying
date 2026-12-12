@@ -7,6 +7,7 @@
 #include <QVector>
 
 #include "core/domain/candidate_info.h"
+#include "core/domain/ticket_count.h"
 #include "core/domain/train_identify_key.h"
 #include "core/protocol/train_row_fields.h"
 
@@ -58,7 +59,7 @@ struct SeatPick
 {
     int column = -1;      // 余票矩阵列号
     QString name;         // 席别名
-    int ticketCount = 0;  // 该席别余票；100 表示"有"（充足）
+    int ticketCount = core::TicketCount::kSoldOut; // 该席别余票；kPlenty 表示“有”（充足）
     int taken = 0;        // 本次为提交取用的张数
 };
 
@@ -88,7 +89,7 @@ struct AnalysisEvent
     int seatColumn = -1;  // 余票矩阵列号
     QString seatName;     // 席别名
     QString detail;       // 附加上下文（如无法唯一匹配的乘客身份串）
-    int ticketCount = 0;  // 余票；100 表示充足
+    int ticketCount = core::TicketCount::kSoldOut; // 余票；kPlenty 表示充足
     int taken = 0;        // 实际取用张数
     QString trainCode;    // 车次号
 };
@@ -120,7 +121,7 @@ struct AnalysisResult
 {
     // 车次
     SelectedTrain train;
-    // 余票矩阵：[车次下标][余票矩阵列号] → 余票数（100 = 充足，-1 = 无数据）
+    // 余票矩阵：[车次下标][余票矩阵列号] → 余票数（见 core::TicketCount）
     QVector<QVector<int>> ticketMatrix;
     // 席别分配
     QVector<SeatPick> seatPicks;

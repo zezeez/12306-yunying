@@ -102,6 +102,7 @@ HEADERS += \
     ../../include/core/login/login_fsm.h \
     ../../include/core/domain/passenger.h \
     ../../include/core/domain/passenger_type.h \
+    ../../include/core/domain/ticket_count.h \
     ../../include/core/selection/analysis.h \
     ../../include/core/selection/analysis_batch.h \
     ../../include/core/selection/analysis_result.h \

@@ -2,6 +2,7 @@
 
 #include "core/domain/candidate_info.h"
 #include "core/domain/seat_type_catalog.h"
+#include "core/domain/ticket_count.h"
 #include "core/domain/train_fields.h"
 
 #include <QDebug>
@@ -154,8 +155,8 @@ CandidateResult analyzeCandidate(const SelectionSnapshot &snapshot, const QStrin
                 || column == core::SeatTypeCatalog::ticketIndex(EWZNUM)) {
                 continue;
             }
-            const int count = ticketCountOf(matrix, i, column);
-            if (count == 0 || (count != -1 && forceCandidate)) {
+            const core::TicketCount count(ticketCountOf(matrix, i, column));
+            if (count.isSoldOut() || (!count.isUnknown() && forceCandidate)) {
                 // 用列下标反查提交码，避免“未知席别名被跳过”后与名称列表错位
                 const QChar code = core::SeatTypeCatalog::submitCodeOfTicketIndex(column);
                 if (code != QChar('0')) {

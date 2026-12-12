@@ -24,6 +24,7 @@
 #include "core/domain/train_fields.h"
 #include "core/domain/email_address.h"
 #include "core/domain/seat_type_catalog.h"
+#include "core/domain/ticket_count.h"
 #include "core/domain/train_prefix.h"
 #include "core/protocol/train_row_fields.h"
 
@@ -404,6 +405,8 @@ private slots:
     // 同名同证件、不同票种的两条记录：只提交被选中的那条，证件/EncStr 不串。
     void submitFormatterMatchesPassengerByIdentityNotDisplayName();
     void noSeatSubmitCodeFallsBackToSecondClassOrHardSeat();
+    void ticketCountSentinelsDescribeValueObject();
+    void countTicketsSumsColumnsForRanking();
     void ticketTextMappingDistinguishesSoldOutFromUnavailable();
 
     void mayCandidateCollectsSeatCodes();
@@ -938,7 +941,7 @@ void AnalysisTest::priceHighSeatTypePrioOrdersByPrice()
     QVERIFY(usedSeatRule(selection.events, core::analysis::SeatRule::MostExpensiveFirst));
 }
 
-// “余票充足”= 显示为“有”(100)，此时按人数一次提交。
+// “余票充足”= 显示为“有”(kPlenty)，此时按人数一次提交。
 void AnalysisTest::priceLowWhenSufficientSubmitsWholePassengerCount()
 {
     QStringList train = makeTrain(QStringLiteral("G1"));
@@ -958,8 +961,9 @@ void AnalysisTest::priceLowWhenSufficientSubmitsWholePassengerCount()
     QCOMPARE(selection.picks[0].column, seatColumn(EZENUM));
     QCOMPARE(selection.picks[0].taken, 5);
     QVERIFY(usedSeatRule(selection.events, core::analysis::SeatRule::CheapestWhenSufficient));
-    // 余票 100 = "有"（充足）。
-    QVERIFY(pickedSeat(selection.picks, QStringLiteral("二等座"), 100));
+    // kPlenty 就是 12306 的“有”（充足）。
+    QVERIFY(pickedSeat(selection.picks, QStringLiteral("二等座"),
+                       core::TicketCount::kPlenty));
 }
 
 // 没有“有”的席别时退回“余票最多的席别优先”。
@@ -1883,6 +1887,55 @@ void AnalysisTest::noSeatSubmitCodeFallsBackToSecondClassOrHardSeat()
         QCOMPARE(int(submit.seatTypes.size()), 1);
         QCOMPARE(submit.seatTypes[0].second, QChar('1'));
     }
+}
+
+// 余票里的“有/无/无数据”是协议值，不是三条可以各自硬编码的魔法数字：
+// 它们必须能从同一个值对象读出来，语义判定也只由它给出。
+void AnalysisTest::ticketCountSentinelsDescribeValueObject()
+{
+    QCOMPARE(core::TicketCount::kPlenty, 10000);
+    QCOMPARE(core::TicketCount::kSoldOut, 0);
+    QCOMPARE(core::TicketCount::kUnknown, -1);
+
+    const core::TicketCount plenty(core::TicketCount::kPlenty);
+    const core::TicketCount soldOut(core::TicketCount::kSoldOut);
+    const core::TicketCount unknown; // 默认就是“无数据”
+
+    QVERIFY(plenty.isPlenty());
+    QVERIFY(!plenty.isSoldOut());
+    QVERIFY(!plenty.isUnknown());
+    QVERIFY(plenty.hasTickets());
+    QVERIFY(soldOut.isSoldOut());
+    QVERIFY(!soldOut.hasTickets());
+    QVERIFY(unknown.isUnknown());
+    QVERIFY(!unknown.hasTickets());
+    QVERIFY(plenty != soldOut);
+    QVERIFY(unknown == core::TicketCount(core::TicketCount::kUnknown));
+}
+
+void AnalysisTest::countTicketsSumsColumnsForRanking()
+{
+    QStringList twoPlenty = makeTrain(QStringLiteral("G1"));
+    setSeat(twoPlenty, EZENUM, QStringLiteral("有"));
+    setSeat(twoPlenty, EZYNUM, QStringLiteral("有"));
+
+    QStringList plentyAndOne = makeTrain(QStringLiteral("G2"));
+    setSeat(plentyAndOne, EZENUM, QStringLiteral("有"));
+    setSeat(plentyAndOne, EZYNUM, QStringLiteral("1"));
+
+    const core::analysis::SelectionSnapshot snapshot =
+        snapshotOf(QVector<QStringList>{twoPlenty, plentyAndOne}, core::SelectionContext());
+    const core::analysis::TicketMatrix matrix =
+        core::analysis::buildTicketMatrix(snapshot.trains);
+    const QVector<int> columns = core::SeatTypeCatalog::ticketIndexesOfNames(
+        QList<QString>{QStringLiteral("二等座"), QStringLiteral("一等座")});
+
+    // 总量要真实相加：两列“有”比一列“有”加一张更优先，选车时能区分开。
+    const int twoPlentyTotal = core::analysis::countTickets(matrix, 0, columns);
+    const int plentyAndOneTotal = core::analysis::countTickets(matrix, 1, columns);
+    QCOMPARE(twoPlentyTotal, 2 * core::TicketCount::kPlenty);
+    QCOMPARE(plentyAndOneTotal, core::TicketCount::kPlenty + 1);
+    QVERIFY(twoPlentyTotal > plentyAndOneTotal);
 }
 
 // “无”(0) 与 “*”(-1) 在候补判定里含义不同：

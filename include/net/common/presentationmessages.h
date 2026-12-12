@@ -23,7 +23,7 @@ struct MidStationNotice
     QString trainCode;
     QString fromStation;
     QString toStation;
-    // 席别名 + 余票数（100 表示"有"，即充足）
+    // 席别名 + 余票数（core::TicketCount::kPlenty 表示“有”，即充足）
     QVector<QPair<QString, int>> seats;
     QString midStation;
     // 正数 = 需要补的站数；负数 = 比到达站多买的站数

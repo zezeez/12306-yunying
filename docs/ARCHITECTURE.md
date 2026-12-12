@@ -67,6 +67,7 @@ include/core/domain/     passenger.h        乘客数据结构
                          train_fields.h     TrainInfoEnum 字段下标
                          seat_codes.h       席别代码常量（SEATYXYIDENG 等）
                          seat_type_catalog.h 席别目录（席别名单的唯一事实源）
+                         ticket_count.h     余票值对象（有/售罄/无数据的语义常量）
                          train_description.h 车次展示文本与车次身份的构造
                          train_identify_key.h 车次身份（结构化选择键）
                          train_type_filter.h 车型筛选（可见/可用）
@@ -446,6 +447,13 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   `byTicketIndex`）不逐行扫描这张表：字段与余票矩阵列用定长数组直取，名字、
   提交码、票价字母用一次性构建的 `QHash`。事实表只在建索引时遍历一次，
   `scripts/check_seat_lookup.py` 守着这条复杂度约定。
+- **余票值只有一套语义**：`core::TicketCount` 把 12306 的“有/无/无数据”命名为
+  `kPlenty` / `kSoldOut` / `kUnknown`，并提供 `isPlenty()` / `isSoldOut()` /
+  `isUnknown()` / `hasTickets()`。矩阵与结果仍用 `int` 承载，便于聚合和跨层传递；
+  但解析、候补判定、席别分配与界面文案都从这一个值对象取语义，不再各自硬编码。
+  `kPlenty` 取 10000，是“有/充足”的哨兵值，不表示恰好 10000 张；`countTickets()`
+  按各席别真实累加（售罄/无数据不计），两列“有”的总量高于一列“有”加一列 1 张，
+  选车时才按这个总量挑最充足的车次。
   `selectRank` 同时是**提交优先级**（对话框里的先后就是提交先后），改动它等于改策略。
 - **运行时选择不进配置**：`GrabTicketSetting` 只放配置。「本轮选了谁、选了哪个席别」
   属于每轮的状态，由各自上下文冻结（`OrderContext::submitCommand` /

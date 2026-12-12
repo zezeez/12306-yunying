@@ -1,6 +1,7 @@
 #include "core/selection/seat_allocator.h"
 
 #include "core/domain/seat_type_catalog.h"
+#include "core/domain/ticket_count.h"
 
 namespace core {
 namespace analysis {
@@ -55,7 +56,7 @@ void pickSufficientFirst(const TicketMatrix &matrix, int trainIndex,
             ticketTypeMax = column;
         }
     }
-    if (ticketMax > 0) {
+    if (core::TicketCount(ticketMax).hasTickets()) {
         appendSeatPick(selection, ticketTypeMax, ticketMax,
                        ticketMax > passengerCount ? passengerCount : ticketMax);
         budget[ticketTypeMax] -= ticketMax;
@@ -65,7 +66,7 @@ void pickSufficientFirst(const TicketMatrix &matrix, int trainIndex,
         int remain = passengerCount - ticketMax;
         for (int column : columns) {
             const int count = budget[column];
-            if (count > 0) {
+            if (core::TicketCount(count).hasTickets()) {
                 appendSeatPick(selection, column, count, count > remain ? remain : count);
                 remain -= count;
                 if (remain <= 0) {
@@ -88,7 +89,7 @@ void pickByOrder(const TicketMatrix &matrix, int trainIndex, const QVector<int> 
     int remain = passengerCount;
     for (int column : columns) {
         const int count = row[column];
-        if (count > 0) {
+        if (core::TicketCount(count).hasTickets()) {
             appendSeatPick(selection, column, count, count > remain ? remain : count);
             remain -= count;
             if (remain <= 0) {
@@ -113,7 +114,7 @@ void pickByPriceOrder(const TicketMatrix &matrix, int trainIndex,
             continue;
         }
         const int count = row[column];
-        if (count > 0) {
+        if (core::TicketCount(count).hasTickets()) {
             appendSeatPick(selection, column, count, count > remain ? remain : count);
             remain -= count;
             if (remain <= 0) {
@@ -180,8 +181,8 @@ SeatSelection SeatAllocator::select(const SelectionSnapshot &snapshot, const Tic
                 continue;
             }
             // 余票充足，即显示为有
-            if (row[column] == 100) {
-                appendSeatPick(selection, column, 100, passengerCount);
+            if (core::TicketCount(row[column]).isPlenty()) {
+                appendSeatPick(selection, column, core::TicketCount::kPlenty, passengerCount);
                 hit = true;
                 break;
             }

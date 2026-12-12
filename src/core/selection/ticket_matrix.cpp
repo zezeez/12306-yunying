@@ -1,6 +1,7 @@
 #include "core/selection/ticket_matrix.h"
 
 #include "core/domain/seat_type_catalog.h"
+#include "core/domain/ticket_count.h"
 #include "core/domain/train_description.h"
 
 namespace core {
@@ -15,18 +16,18 @@ TicketMatrix buildTicketMatrix(const QVector<TrainRowFields> &trains)
     TicketMatrix matrix(trains.size());
     for (int i = 0; i < trains.size(); ++i) {
         const TrainRowFields &row = trains[i];
-        QVector<int> columns(kTicketColumns, 0);
+        QVector<int> columns(kTicketColumns, core::TicketCount::kSoldOut);
         const auto &fields = core::SeatTypeCatalog::namedFields();
         for (int field : fields) {
             const QString &text = row[field];
-            int value = -1;
+            int value = core::TicketCount::kUnknown;
             if (text == QStringLiteral("有")) {
-                value = 100;
+                value = core::TicketCount::kPlenty;
             } else if (!text.isEmpty() && text != QStringLiteral("无")
                        && text != QStringLiteral("*")) {
                 value = text.toInt();
             } else if (!text.isEmpty() && text == QStringLiteral("无")) {
-                value = 0;
+                value = core::TicketCount::kSoldOut;
             }
             columns[core::SeatTypeCatalog::ticketIndex(field)] = value;
         }
@@ -38,11 +39,11 @@ TicketMatrix buildTicketMatrix(const QVector<TrainRowFields> &trains)
 int ticketCountOf(const TicketMatrix &matrix, int trainIndex, int column)
 {
     if (trainIndex < 0 || trainIndex >= matrix.size()) {
-        return -1;
+        return core::TicketCount::kUnknown;
     }
     const QVector<int> &row = matrix[trainIndex];
     if (column < 0 || column >= row.size()) {
-        return -1;
+        return core::TicketCount::kUnknown;
     }
     return row[column];
 }
@@ -52,7 +53,8 @@ int countTickets(const TicketMatrix &matrix, int trainIndex, const QVector<int> 
     int total = 0;
     for (int column : columns) {
         const int count = ticketCountOf(matrix, trainIndex, column);
-        if (count > 0) {
+        // 售罄与无数据不贡献票数；“有”按 kPlenty 真实计入。
+        if (core::TicketCount(count).hasTickets()) {
             total += count;
         }
     }

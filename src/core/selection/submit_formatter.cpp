@@ -1,6 +1,7 @@
 #include "core/selection/submit_formatter.h"
 
 #include "core/domain/seat_type_catalog.h"
+#include "core/domain/ticket_count.h"
 
 namespace core {
 namespace analysis {
@@ -34,12 +35,11 @@ SubmitBuild SubmitFormatter::build(const SelectionSnapshot &snapshot, const Tick
             info.unsupportedSeatTypes.append(pick.name);
             continue;
         }
-        // 无座
+        // 无座：二等座这一列有数据就落到二等座，没这一席别才退回硬座。
         if (code == QChar('W')) {
-            code = ticketCountOf(matrix, trainIndex, core::SeatTypeCatalog::ticketIndex(EZENUM))
-                           != -1
-                       ? QChar('O')
-                       : QChar('1'); // 二等座 : 硬座
+            const core::TicketCount secondClass(
+                ticketCountOf(matrix, trainIndex, core::SeatTypeCatalog::ticketIndex(EZENUM)));
+            code = secondClass.isUnknown() ? QChar('1') : QChar('O');
         }
         for (int k = 0; k < pick.taken; ++k) {
             if (idx >= passengers.size()) {

@@ -1,6 +1,7 @@
 #include "app/presentation/analysismessages.h"
 
 #include "core/domain/literals.h"
+#include "core/domain/ticket_count.h"
 
 namespace app {
 
@@ -44,7 +45,7 @@ QString seatRuleText(SeatRule rule)
 
 QString ticketText(int ticketCount)
 {
-    return ticketCount == 100 ? _("充足") : _("%1张").arg(ticketCount);
+    return core::TicketCount(ticketCount).isPlenty() ? _("充足") : _("%1张").arg(ticketCount);
 }
 
 }  // namespace
