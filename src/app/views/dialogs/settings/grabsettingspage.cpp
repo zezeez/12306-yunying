@@ -132,9 +132,6 @@ void GrabSettingsPage::build(QTabWidget *tab)
     cb->setChecked(checked);
     vlayout1->addWidget(cb);
 
-    hlayout1->addLayout(vlayout1);
-    vlayout1 = new QVBoxLayout;
-    hlayout = new QHBoxLayout;
     cb = new QCheckBox(tr("学生票"));
     cb->setToolTip(tr("如果乘车人是学生，则购买学生票"));
     connect(cb, &QCheckBox::toggled, this, [this] (bool checked) {
@@ -143,11 +140,8 @@ void GrabSettingsPage::build(QTabWidget *tab)
     });
     checked = setting.value(core::kGrabSettingIsStudent, false).value<bool>();
     cb->setChecked(checked);
-    hlayout->addWidget(cb);
-    vlayout1->addLayout(hlayout);
-    vlayout1->addStretch();
+    vlayout1->addWidget(cb);
     hlayout1->addLayout(vlayout1);
-    hlayout1->addStretch();
     vlayout->addLayout(hlayout1);
     vlayout->addStretch();
 
