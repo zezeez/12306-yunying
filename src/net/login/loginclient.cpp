@@ -804,13 +804,10 @@ void LoginClient::uamAuthClientReply(QNetworkReply *reply)
     const core::ReplyResult replyCheck = http().replyIsOk(reply, response);
     const int resultCode = response[_("result_code")].toInt();
     const QString message = response[_("result_message")].toString();
-    if (replyCheck.isOk() && resultCode == 0) {
-        const QString account = response[_("username")].toString();
-        if (!account.isEmpty()) {
-            logMessage(_("当前账号：%1").arg(account));
+    if (!replyCheck.isOk() || resultCode != 0) {
+        if (!message.isEmpty()) {
+            emit loginMessage(message);
         }
-    } else if (!message.isEmpty()) {
-        emit loginMessage(message);
     }
     const LoginVerdict verdict = judgeClientAuthReply(replyCheck.isOk(), resultCode);
     if (verdict == LoginVerdict::Failed) {
