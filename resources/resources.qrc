@@ -2,7 +2,6 @@
     <qresource prefix="/icon">
         <file>images/swap.png</file>
         <file>images/ticket.ico</file>
-        <file>images/splash.jpeg</file>
         <file>images/loading.gif</file>
         <file>images/login-success.png</file>
         <file>images/arrow_down.png</file>

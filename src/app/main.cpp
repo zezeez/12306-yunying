@@ -63,16 +63,6 @@ int main(int argc, char *argv[])
         qss.close();
     }
 
-    QSplashScreen *splash = new QSplashScreen;
-    splash->setPixmap(QPixmap(QStringLiteral(":/icon/images/splash.jpeg")));
-    splash->show();
-
-    splash->showMessage(QObject::tr("正在加载资源..."),
-                        Qt::AlignBottom | Qt::AlignLeft, Qt::white);
-
-    splash->showMessage(QObject::tr("正在加载站点数据..."),
-                        Qt::AlignBottom | Qt::AlignLeft, Qt::white);
-
     QCoreApplication::setOrganizationName(_("yuny"));
     QCoreApplication::setOrganizationDomain(_("op9.top"));
     QCoreApplication::setApplicationName(_("云映"));
@@ -199,11 +189,6 @@ int main(int argc, char *argv[])
         QRect rect = screen[0]->geometry();
         mainWindow->move((rect.width() - mainWindow->width()) / 2, (rect.height() - mainWindow->height()) / 2);
     }
-
-    splash->showMessage(QObject::tr("加载完成"),
-                        Qt::AlignBottom | Qt::AlignLeft, Qt::white);
-    splash->finish(mainWindow);
-    delete splash;
 
     // 启动只按配置快照决定一次：开启匿名查询且快照为空时才发引导请求。
     // 记住登录重启后 captureAnonymousSession() 必然拒绝，必须显式引导。
