@@ -316,7 +316,7 @@ void SeatDialog::clearSelectedBeds()
 QString SeatDialog::getChoosedSeats(QChar seatType)
 {
     int offset = -1;
-    const QStringList names = seatTypeNames();
+    const QStringList &names = seatTypeNames();
     for (int i = 0; i < names.size(); ++i) {
         if (seatType == core::SeatTypeCatalog::submitCodeOfName(names[i])) {
             offset = i * 10;

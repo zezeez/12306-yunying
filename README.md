@@ -1,5 +1,4 @@
 <div align="center">
-  <img src="resources/images/logo@2x.png" alt="云映 12306" width="72">
   <h1>云映 12306 客户端</h1>
   <p>基于 Qt 6 与 C++17 的 12306 桌面客户端，以分层架构和状态机驱动购票、候补与支付流程</p>
   <p>
