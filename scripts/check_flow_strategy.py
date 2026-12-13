@@ -185,6 +185,109 @@ def check_single_inflight_retry(code: str) -> list[tuple[int, str]]:
     return findings
 
 
+def function_body(code: str, signature: str) -> str | None:
+    """按大括号配对截取函数体；signature 是函数定义起始串。"""
+    start = code.find(signature)
+    if start < 0:
+        return None
+    brace = code.find("{", start)
+    if brace == -1:
+        return None
+    depth = 0
+    for i in range(brace, len(code)):
+        if code[i] == "{":
+            depth += 1
+        elif code[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return code[brace:i + 1]
+    return None
+
+
+def check_wait_queue_reply_driven(code: str) -> list[tuple[int, str]]:
+    """等待队列必须回包驱动：终态在回包里直接判定，轮询由回包重排。
+
+    旧实现把成功/失败判定放在本地倒计时 handleWaitTimeout()，靠 waitTime 从 1
+    递减到 0 才触发；但初值 1、只有 >1 才减，永远到不了 0，成功/失败信号全丢，
+    流程卡在 WaitingQueue（isBusy 恒真）。修复后哨兵判定与定时器重排都必须在
+    processQueryOrderWaitTimeReply() 里；本地自减式的等待函数不得回来。
+    """
+    findings: list[tuple[int, str]] = []
+    if "processQueryOrderWaitTimeReply" not in code:
+        return findings  # 文件级门禁在别处校验函数存在
+    m = re.search(r"processQueryOrderWaitTimeReply\s*\([^;{]*\)\s*\{", code, re.DOTALL)
+    if m is None:
+        return findings
+    brace = code.find("{", m.end() - 1)
+    depth, end = 0, brace
+    for i in range(brace, len(code)):
+        if code[i] == "{":
+            depth += 1
+        elif code[i] == "}":
+            depth -= 1
+            if depth == 0:
+                end = i + 1
+                break
+    body = code[brace:end]
+    lineno = code[:m.start()].count("\n") + 1
+
+    # 成功哨兵只能是 -1：master 语义里 -100 是"本次无排队结果、继续等"，
+    # 不能判成功（否则未出票就唤起支付，被回"系统忙"）。必须显式区分二者。
+    if not re.search(r"waitTime\s*==\s*-1", body):
+        findings.append((lineno, "waitTime reply must handle -1 as queue-complete/success"))
+    if not re.search(r"waitTime\s*==\s*-100", body):
+        findings.append((lineno, "waitTime reply must handle -100 explicitly (keep waiting)"))
+    # -1 的成功分支不得把 -100 并进来：-1 与 -100 必须落在不同分支。
+    if re.search(r"waitTime\s*==\s*-1\s*\|\|\s*waitTime\s*==\s*-100", body) or \
+       re.search(r"waitTime\s*==\s*-100\s*\|\|\s*waitTime\s*==\s*-1", body):
+        findings.append((lineno, "-100 must NOT be treated as success (premature pay on '系统忙')"))
+    if not re.search(r"waitTime\s*==\s*-2", body) or not re.search(r"waitTime\s*==\s*-3", body):
+        findings.append((lineno, "waitTime reply must handle both -2 and -3 as failure"))
+    # 排队中必须由回包重排定时器（回包驱动），而不是靠本地自减。
+    if "startPollTimer(" not in body:
+        findings.append((lineno, "reply must reschedule poll timer (reply-driven)"))
+    # 成功/失败前要停掉轮询表，避免终态后还有在途定时器。
+    if body.count("stopPollTimer()") < 2:
+        findings.append((lineno, "reply must stopPollTimer() on both success and failure"))
+    return findings
+
+
+def check_result_order_semantics(code: str) -> list[tuple[int, str]]:
+    """resultOrderForDcQueue 回执的业务字段不代表成败，一律判出票成功。
+
+    master 的 NetHelper::resultOrderForDcQueueReply 对 status=false、
+    submitStatus=false、submitStatus=true 三种回执都判"出票成功"——走到这个
+    最终回执接口说明前面 queryOrderWaitTime 已拿到订单号，票已订上。
+    重构时把 submitStatus=false 当失败，导致实际出票成功却显示失败。
+    """
+    findings: list[tuple[int, str]] = []
+    m = re.search(r"processResultOrderForDcQueueReply\s*\([^;{]*\)\s*\{", code, re.DOTALL)
+    if m is None:
+        return findings
+    brace = code.find("{", m.end() - 1)
+    depth, end = 0, brace
+    for i in range(brace, len(code)):
+        if code[i] == "{":
+            depth += 1
+        elif code[i] == "}":
+            depth -= 1
+            if depth == 0:
+                end = i + 1
+                break
+    body = code[brace:end]
+    lineno = code[:m.start()].count("\n") + 1
+
+    # 成功判定必须存在：返回 Completed 走支付收尾。
+    if "Completed" not in body:
+        findings.append((lineno, "resultOrderForDcQueue reply must return Completed on success"))
+    # 不得再用 status / submitStatus 的业务布尔值判失败（master 语义是三种都成功）。
+    if re.search(r"if\s*\(\s*!\s*(?:status|submitStatus)\s*\)", body):
+        findings.append((lineno, "resultOrderForDcQueue must NOT treat status/submitStatus=false as failure"))
+    if "订单未提交成功" in body:
+        findings.append((lineno, "resultOrderForDcQueue must NOT report '订单未提交成功'"))
+    return findings
+
+
 def check_text(text: str) -> list[tuple[int, str, str]]:
     findings: list[tuple[int, str, str]] = []
     code = strip_code(text)
@@ -202,6 +305,15 @@ def check_text(text: str) -> list[tuple[int, str, str]]:
         findings.append((lineno, reason, "handle*Check"))
     for lineno, reason in check_single_inflight_retry(code):
         findings.append((lineno, reason, "classifyCheckFailure"))
+    for lineno, reason in check_wait_queue_reply_driven(code):
+        findings.append((lineno, reason, "processQueryOrderWaitTimeReply"))
+    for lineno, reason in check_result_order_semantics(code):
+        findings.append((lineno, reason, "processResultOrderForDcQueueReply"))
+    # 等待队列的本地倒计时/超时函数已删除，回潮会让哨兵判定再次断链。
+    for legacy in ("displayWaitTime", "handleWaitTimeout"):
+        if re.search(r"(?<![A-Za-z0-9_])" + legacy + r"\s*\(", code):
+            lineno = code[:code.find(legacy)].count("\n") + 1
+            findings.append((lineno, "legacy local countdown must not return: " + legacy, legacy))
     return findings
 
 
@@ -223,6 +335,27 @@ def selftest() -> bool:
         "const std::function<void()> &retryAction)\n{\n"
         "    strategy.scheduleRetry(100, retryAction);\n"
         "    return CheckDecision::Defer;\n}\n",
+        # 旧本地倒计时回潮。
+        "void OrderFlowController::displayWaitTime() { --state.waitTime; }\n",
+        "void OrderFlowController::handleWaitTimeout() { applyEvent(Succeeded); }\n",
+        # 回包漏判 -100 / 漏重排定时器。
+        "OrderEvent OrderFlowController::processQueryOrderWaitTimeReply(QNetworkReply *r) {\n"
+        "    if (waitTime == -1) return Succeeded;\n"
+        "    return None;\n}\n",
+        # -100 被当成成功哨兵（回归：未出票就支付，被回"系统忙"）。
+        "OrderEvent OrderFlowController::processQueryOrderWaitTimeReply(QNetworkReply *r) {\n"
+        "    if (waitTime == -1 || waitTime == -100) { stopPollTimer(); return Succeeded; }\n"
+        "    if (waitTime == -2 || waitTime == -3) { stopPollTimer(); return Failed; }\n"
+        "    startPollTimer(1000, [](){ applyEvent(Retry); });\n"
+        "    return None;\n}\n",
+        # resultOrder 回执把业务字段当失败（重构回归）。
+        "OrderEvent OrderFlowController::processResultOrderForDcQueueReply(QNetworkReply *r) {\n"
+        "    bool submitStatus = data[\"submitStatus\"].toBool();\n"
+        "    if (!submitStatus) return Failed;\n"
+        "    return Completed;\n}\n",
+        "OrderEvent OrderFlowController::processResultOrderForDcQueueReply(QNetworkReply *r) {\n"
+        "    if (!status) return Failed;\n"
+        "    return Failed;\n}\n",
     ]
     good = [
         'if (!m_orderStrategy.expect(OrderFlowCheckingUser, "checkUser")) return;',
@@ -241,6 +374,18 @@ def selftest() -> bool:
         "    strategy.scheduleRetry(100, retryAction);\n"
         "    return CheckDecision::Defer;\n}\n",
         "// isOrderFlow 已删除。",
+        # 合规的回包驱动等待队列：-1 成功、-100 继续等、-2/-3 失败，重排定时器 + 两次停表。
+        "OrderEvent OrderFlowController::processQueryOrderWaitTimeReply(QNetworkReply *r) {\n"
+        "    if (waitTime == -1) { stopPollTimer(); return Succeeded; }\n"
+        "    if (waitTime == -100) { startPollTimer(1000, [](){ applyEvent(Retry); }); return None; }\n"
+        "    if (waitTime == -2 || waitTime == -3) { stopPollTimer(); return Failed; }\n"
+        "    startPollTimer(1000, [](){ applyEvent(Retry); });\n"
+        "    return None;\n}\n",
+        # 合规的最终回执：不看业务字段，一律 Completed。
+        "OrderEvent OrderFlowController::processResultOrderForDcQueueReply(QNetworkReply *r) {\n"
+        "    if (!replyCheck.isOk()) return Failed;\n"
+        "    QString orderId = currentRound().waitOrderInfo[\"orderId\"].toString();\n"
+        "    return Completed;\n}\n",
     ]
     ok = True
     for snippet in bad:

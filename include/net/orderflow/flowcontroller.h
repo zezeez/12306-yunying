@@ -31,6 +31,12 @@ public:
                    ILoginService &login, IQueryService &query, IPayService &pay);
     ~FlowController() override;
 
+    // 业务层的 status=false 也要带类别：登录失效、系统忙、明确业务拒绝不能混在一起。
+    // 只依据服务端返回的短消息判定，不把消息原文写进分类结果以外的日志。
+    // 支付流程（payCheckNew/cpayCheck）也复用这一处判定，避免文案判定散落多份。
+    static core::ReplyResult classifyBusinessReply(const core::ReplyResult &check,
+                                                    const QString &message);
+
 protected:
     // 本流程的配置快照：流程开始时冻结一份，之后每一步都读它。
     // 调用方必须传自己的上下文——不再有「候补在跑就自动读候补快照」这种
@@ -45,10 +51,6 @@ protected:
                                        const core::ReplyResult& check, const char* stageKey, bool retryable,
                                        const QString& stageName, const std::function<void()>& retryAction);
 
-    // 业务层的 status=false 也要带类别：登录失效、系统忙、明确业务拒绝不能混在一起。
-    // 只依据服务端返回的短消息判定，不把消息原文写进分类结果以外的日志。
-    static core::ReplyResult classifyBusinessReply(const core::ReplyResult &check,
-                                                    const QString &message);
     // 已确认的业务失败：明确指定类别，避免走默认 BusinessRejected 判断遗漏。
     static core::ReplyResult businessReply(const core::ReplyResult &check,
                                             core::FailureCategory category,

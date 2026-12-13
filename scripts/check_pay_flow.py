@@ -11,7 +11,9 @@ payNoCompleteOrder → payOrderInitReply → payCheckNew → payWebBusiness）�
   1. PayClient 的 *Reply() 只解析事实并派事件，不直接发下一步请求；
   2. IPayService 不再暴露单步支付动作，只留语义完整的入口；
   3. 订单/候补控制器不驱动支付单步，只发出「订单成功」这一事实；
-  4. payWebBusinessReply() 不把合法的收银台 HTML 当 JSON 解析。
+  4. 正常回包是 HTML 的端点（收银台、支付初始化）只做传输层检查，
+     不把合法 text/html 当 JSON 解析——否则误报「非 JSON 响应」、
+     误计 EBADREPLY，还会误停支付流程。
 
 用法：
     python scripts/check_pay_flow.py
@@ -25,6 +27,14 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+
+# 这些端点的正常回包是 HTML 而非 JSON，回包函数必须只用 checkReplyOk() 做
+# 传输层检查。用 replyIsOk()/parseJson() 会把合法 text/html 误判成非 JSON。
+HTML_BODY_REPLIES = frozenset({
+    "payWebBusinessReply",   # /pay/webBusiness：收银台 HTML
+    "payOrderInitReply",     # /payOrder/init：支付初始化 HTML
+    "cpayOrderInitReply",    # /afterNatePay/payOrderInit：候补支付初始化 HTML
+})
 
 # 这些请求只能出现在状态机边上的动作里，不能出现在回包函数体内。
 STEP_REQUESTS = (
@@ -56,6 +66,67 @@ def function_body(text: str, brace_at: int) -> str:
     return text[brace_at:]
 
 
+def check_html_body_replies(text: str) -> list[tuple[int, str]]:
+    """HTML 正文端点的回包函数不得把合法 HTML 当 JSON 解析。
+
+    返回 (行号, 原因) 列表。要求函数体内出现 checkReplyOk()，且不得出现
+    replyIsOk()/parseJson()；这样既放行 HTML，又保留传输层失败保护。
+    """
+    findings: list[tuple[int, str]] = []
+    for match in REPLY_RE.finditer(text):
+        name = match.group(1)
+        if name not in HTML_BODY_REPLIES:
+            continue
+        lineno = text.count("\n", 0, match.start()) + 1
+        body = function_body(text, match.end() - 1)
+        code = re.sub(r"//[^\n]*", "", body)
+        if "checkReplyOk(" not in code:
+            findings.append((lineno, f"{name}() 必须用 checkReplyOk() 做传输层检查"))
+        if re.search(r"\breplyIsOk\s*\(", code) or re.search(r"\bparseJson\s*\(", code):
+            findings.append((lineno, f"{name}() 不得把 HTML 正文当 JSON 解析（replyIsOk/parseJson）"))
+    return findings
+
+
+def selftest() -> bool:
+    good = [
+        "void PayClient::payOrderInitReply(QNetworkReply *reply) {\n"
+        "    const core::ReplyResult c = http().checkReplyOk(reply);\n"
+        "    if (!c.isOk()) { fail(c.category, _(\"x\")); return; }\n"
+        "    advance(PayFlowEvent::Succeeded);\n}\n",
+        "void PayClient::cpayOrderInitReply(QNetworkReply *reply) {\n"
+        "    const core::ReplyResult c = http().checkReplyOk(reply);\n"
+        "    advance(PayFlowEvent::Succeeded);\n}\n",
+    ]
+    bad = [
+        # 回归：payOrder/init 又用回 replyIsOk（用户这次遇到的 bug）。
+        "void PayClient::payOrderInitReply(QNetworkReply *reply) {\n"
+        "    QVariantMap varMap;\n"
+        "    const core::ReplyResult c = http().replyIsOk(reply, varMap);\n"
+        "    if (!c.isOk()) { fail(c.category, _(\"x\")); return; }\n}\n",
+        # 回归：候补初始化用回 replyIsOk。
+        "void PayClient::cpayOrderInitReply(QNetworkReply *reply) {\n"
+        "    QVariantMap varMap;\n"
+        "    const core::ReplyResult c = http().replyIsOk(reply, varMap);\n}\n",
+        # 回归：收银台 HTML 用回 replyIsOk（原有边界）。
+        "void PayClient::payWebBusinessReply(QNetworkReply *reply) {\n"
+        "    QVariantMap varMap;\n"
+        "    http().replyIsOk(reply, varMap);\n}\n",
+        # 漏掉传输层检查：直接 advance，失败也会被当成功。
+        "void PayClient::payOrderInitReply(QNetworkReply *reply) {\n"
+        "    advance(PayFlowEvent::Succeeded);\n}\n",
+    ]
+    ok = True
+    for snippet in good:
+        if check_html_body_replies(snippet):
+            print(f"SELFTEST: false positive: {snippet}")
+            ok = False
+    for snippet in bad:
+        if not check_html_body_replies(snippet):
+            print(f"SELFTEST: missed regression: {snippet}")
+            ok = False
+    return ok
+
+
 def findings_for(root: Path) -> list[tuple[str, str]]:
     findings: list[tuple[str, str]] = []
 
@@ -73,11 +144,10 @@ def findings_for(root: Path) -> list[tuple[str, str]]:
                 findings.append((rel, f"{name}() sends a request; only machine actions may do that"))
             if not re.search(r"\b(?:advance|fail|publishPaymentPage)\s*\(", body):
                 findings.append((rel, f"{name}() neither advances nor fails the payment flow"))
-            # /pay/webBusiness 的正常回包是收银台 HTML；parseJson() 会把它误报成
-            # 「非 JSON 响应」并给 EBADREPLY 计数，这里必须用传输层检查。
-            code_body = re.sub(r"//[^\n]*", "", body)
-            if name == "payWebBusinessReply" and "replyIsOk(" in code_body:
-                findings.append((rel, "payWebBusinessReply() parses the HTML cashier page as JSON"))
+        # HTML 正文端点只能用 checkReplyOk()；parseJson() 会把合法 text/html
+        # 误报成「非 JSON 响应」、误计 EBADREPLY，还会误停支付流程。
+        for lineno, reason in check_html_body_replies(text):
+            findings.append((rel, f"L{lineno}: {reason}"))
     else:
         findings.append(("src/net/pay/payclient.cpp", "missing file"))
 
@@ -113,6 +183,8 @@ def main() -> int:
     ap.add_argument("--root", default=str(ROOT))
     args = ap.parse_args()
     root = Path(args.root).resolve()
+    if not selftest():
+        return 1
     findings = findings_for(root)
     if findings:
         print("支付状态机形状门禁不过：")

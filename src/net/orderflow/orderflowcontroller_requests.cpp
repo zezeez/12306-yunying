@@ -281,89 +281,23 @@ bool OrderFlowController::confirmSingleForQueue()
 
 bool OrderFlowController::startOrderWaitingQueue()
 {
-    if (!m_strategy.hasPollTimer()) {
-        m_strategy.startPollTimer(1000, [this]() { displayWaitTime(); });
-        round().waitTime = 1;
-        round().nextRequestOrderStatusTime = 1;
-    }
+    // 回包驱动轮询：进入排队状态先发一次查询，之后的节奏完全由服务端回包里的
+    // waitTime 决定（见 processQueryOrderWaitTimeReply）。不再用本地倒计时自减——
+    // 旧逻辑 waitTime 初值 1、仅 >1 才递减，永远到不了 0，状态机卡在 WaitingQueue。
+    // enter() 是先跑 action 后切状态，此刻状态仍是 Confirming，因此查询函数不能带
+    // expect 校验；与候补流程 requestCandidateQueue() 一致，状态校验放在回包侧。
+    queryOderWaitTime();
     return true;
-}
-
-void OrderFlowController::displayWaitTime()
-{
-    if (!m_strategy.expect(OrderFlowWaitingQueue, "waitingQueue")) {
-        return;
-    }
-    core::orderflow::OrderRoundState &state = round();
-    if (state.waitTime == state.nextRequestOrderStatusTime) {
-        queryOderWaitTime();
-    }
-    QString waitMinStr;
-    int minute = state.waitTime / 60;
-    if (minute > 1) {
-        waitMinStr.append(_("%1分").arg(minute));
-    } else {
-        waitMinStr.append(_("1分"));
-    }
-    if (state.waitTime > 1)
-    {
-        --state.waitTime;
-    }
-    if (state.waitTime <= 5) {
-        logMessage(_("12306系统正在处理中，请稍等..."));
-        if (state.waitTime <= 0) {
-            // 等到了 0，轮询使命结束；后续由 handleWaitTimeout() 发结果查询。
-            m_strategy.stopPollTimer();
-            handleWaitTimeout();
-        }
-    } else if (state.waitTime <= 30 * 60) {
-        logMessage(_("12306系统正在处理中，最新预估等待时间%1，请耐心等待...").arg(waitMinStr));
-    } else {
-        logMessage(_("12306系统正在处理中，预计等待时间超过30分钟，请耐心等待..."));
-    }
 }
 
 void OrderFlowController::queryOderWaitTime()
 {
-    if (!m_strategy.expect(OrderFlowWaitingQueue, "waitingQueue")) {
-        return;
-    }
+    // 纯发送：进入 WaitingQueue 的 action 与 Retry 自环都会调用；进入时状态尚未切换，
+    // 不能在此校验状态，统一由 processQueryOrderWaitTimeReply() 兜底。
     QUrl url(_(QUERYORDERWAITTIME"?random=%1&tourFlag=dc&_json_att=&REPEAT_SUBMIT_TOKEN=%2")
                  .arg(QDateTime::currentMSecsSinceEpoch()/1000)
                  .arg(m_context.submitRuntime.repeatSubmitToken));
     http().send(HttpRequest::get(url), reply([this](QNetworkReply *r) { queryOderWaitTimeReply(r); }));
-}
-
-void OrderFlowController::handleWaitTimeout()
-{
-    if (!m_strategy.expect(OrderFlowWaitingQueue, "waitingQueue")) {
-        return;
-    }
-    const core::orderflow::OrderRoundState &state = currentRound();
-
-    if (state.waitTime == -1 || state.waitTime == -100) {
-        applyEvent(core::orderflow::OrderEvent::Succeeded);
-    } else if (state.waitTime == -2) {
-        //int errorCode = waitOrderInfo[_("errorCode")].toInt();
-        QString msg = state.waitOrderInfo[_("msg")].toString();
-        logMessage(_("订票失败! 原因：%1").arg(msg));
-        mayFrozenCurrentTrain(_("无法提交订单，把%1加入冻结列表%2秒")
-                                  .arg(orderDraft().trainCode)
-                                  .arg(config()->grabSetting.frozenSeconds));
-        recordFailure(m_context, core::FailureCategory::BusinessRejected,
-                      msg.isEmpty() ? _("订票失败") : msg);
-        applyEvent(core::orderflow::OrderEvent::Failed);
-    } else if (state.waitTime == -3) {
-        logMessage(_("哎呀,订票失败! 订单已撤销"));
-        mayFrozenCurrentTrain(_("无法提交订单，把%1加入冻结列表%2秒")
-                                  .arg(orderDraft().trainCode)
-                                  .arg(config()->grabSetting.frozenSeconds));
-        recordFailure(m_context, core::FailureCategory::BusinessRejected, _("订单已撤销"));
-        applyEvent(core::orderflow::OrderEvent::Failed);
-    } else {
-        // Redirect to BASEURL PUBLICNAME "view/train_order.html?type=1&random=" + new Date().getTime()
-    }
-    return;
 }
 
 bool OrderFlowController::requestOrderResult()

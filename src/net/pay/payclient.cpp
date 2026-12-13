@@ -4,12 +4,14 @@
 #include "core/payflow/payflow.h"
 #include "lib/base64/include/base64.h"
 #include "net/common/endpoints.h"
+#include "net/orderflow/flowcontroller.h"
 #include "net/transport/httptransport.h"
 #include "net/transport/tempfileregistry.h"
 #include "core/protocol/request_params.h"
 
 #include <QDomDocument>
 #include <QNetworkReply>
+#include <QRegularExpression>
 #include <QTemporaryFile>
 #include <QThread>
 
@@ -24,6 +26,21 @@ namespace {
 // 会在用户仍看支付页时删掉文件。这里给足 30 分钟：单页使用时限有界，
 // 长会话不再单调增长，又不会误删仍在展示的页面。
 constexpr int kTempFileLifetimeMs = 30 * 60 * 1000;
+
+// 与订单流程 plainServerMessage 同语义：12306 的 messages 偶尔带 HTML 标签，
+// 这里只做「取第一条 + 去标签」，不做任何文案判定——分类统一交给
+// FlowController::classifyBusinessReply()，避免「系统忙」等词散落多处。
+QString businessFailureMessage(const QVariantMap &varMap)
+{
+    const QStringList messages = varMap.value(_("messages")).toStringList();
+    if (messages.isEmpty()) {
+        return QString();
+    }
+    static const QRegularExpression htmlTag(QStringLiteral("<[^>]*>"));
+    QString text = messages.first();
+    text.remove(htmlTag);
+    return text;
+}
 
 QStringList bankIds()
 {
@@ -353,10 +370,13 @@ void PayClient::requestPayOrderInit()
 
 void PayClient::payOrderInitReply(QNetworkReply *reply)
 {
-    QVariantMap varMap;
-    const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
+    // /payOrder/init 只负责初始化 session，正常回包可能是 HTML 初始化页，不是
+    // JSON；master 原实现即使解析失败也继续下一步，响应内容从不参与成败判定。
+    // 这里只做传输层检查：放行 HTML，但真实网络/HTTP 失败仍停止支付。
+    // 走 replyIsOk()/parseJson() 会把合法 text/html 误报成「非 JSON 响应」，
+    // 误计 EBADREPLY，还会误停整个支付流程。
+    const core::ReplyResult replyCheck = http().checkReplyOk(reply);
     if (!replyCheck.isOk()) {
-        // 初始化失败不能再往下走：后续步骤会拿到空 token，表现为静默失败。
         fail(replyCheck.category, _("支付初始化失败，已停止本次支付流程。"));
         return;
     }
@@ -395,6 +415,14 @@ void PayClient::payCheckNewReply(QNetworkReply *reply)
     const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
     if (!replyCheck.isOk()) {
         fail(replyCheck.category, _("主动唤起支付失败"));
+        return;
+    }
+    // 12306 业务层拒绝（如「系统忙，请稍后重试」）会回 HTTP 200 + status=false，
+    // 但没有 data/payForm。若不拦这里，空 payForm 会被当成成功往下走，掩盖真实原因。
+    if (varMap.contains(_("status")) && !varMap.value(_("status")).toBool()) {
+        const QString message = businessFailureMessage(varMap);
+        const core::ReplyResult business = FlowController::classifyBusinessReply(replyCheck, message);
+        fail(business.category, message.isEmpty() ? _("主动唤起支付失败") : message);
         return;
     }
     m_context.payForm = varMap.value(_("data")).toMap().value(_("payForm")).toMap();
@@ -602,8 +630,9 @@ void PayClient::requestCpayOrderInit()
 
 void PayClient::cpayOrderInitReply(QNetworkReply *reply)
 {
-    QVariantMap varMap;
-    const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
+    // 同 payOrderInitReply：/afterNatePay/payOrderInit 正常回包也可能是 HTML，
+    // 只做传输层检查，避免把合法 text/html 误判成非 JSON 而误停候补支付。
+    const core::ReplyResult replyCheck = http().checkReplyOk(reply);
     if (!replyCheck.isOk()) {
         fail(replyCheck.category, _("候补支付初始化失败"));
         return;
@@ -626,6 +655,13 @@ void PayClient::cpayCheckReply(QNetworkReply *reply)
     const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
     if (!replyCheck.isOk()) {
         fail(replyCheck.category, _("候补支付检查失败"));
+        return;
+    }
+    // 同普通支付：status=false + 无 payForm 是业务拒绝，不能当成成功往下走。
+    if (varMap.contains(_("status")) && !varMap.value(_("status")).toBool()) {
+        const QString message = businessFailureMessage(varMap);
+        const core::ReplyResult business = FlowController::classifyBusinessReply(replyCheck, message);
+        fail(business.category, message.isEmpty() ? _("候补支付检查失败") : message);
         return;
     }
     m_context.payForm = varMap.value(_("data")).toMap().value(_("payForm")).toMap();

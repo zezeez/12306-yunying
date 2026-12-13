@@ -448,28 +448,83 @@ OrderEvent OrderFlowController::processQueryOrderWaitTimeReply(QNetworkReply *re
     const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
     if (!replyCheck.isOk()) {
         // 等待时间查询是只读步骤：瞬时错误退避重试，不把整轮下单判死。
-        // 但失败判定必须交回状态机：丢掉返回值的话，"重试预算耗尽"这类终态
-        // 永远走不到，流程会一直停在 WaitingQueue（isBusy 恒真，计时器继续
-        // 每秒发请求，用户也没法再启动一轮）。
+        // 失败判定必须交回状态机，否则"重试预算耗尽"这类终态走不到，流程卡在 WaitingQueue。
         const auto decision = handleOrderCheck(replyCheck, flowkeys::kRetryWaitOrder, _("查询订单等待时间"));
         return decision.value_or(core::orderflow::OrderEvent::Failed);
     }
+
     core::orderflow::OrderRoundState &state = round();
     state.waitOrderInfo = varMap[_("data")].toMap();
-    bool queryOrderWaitTimeStatus = state.waitOrderInfo[_("queryOrderWaitTimeStatus")].toBool();
+    const bool queryOrderWaitTimeStatus = state.waitOrderInfo[_("queryOrderWaitTimeStatus")].toBool();
     if (!queryOrderWaitTimeStatus) {
-        return core::orderflow::OrderEvent::None;
+        // 回包没给出有效排队状态：当作瞬时异常退避重试，不再静默返回 None
+        // （静默返回既停不掉旧定时器、也不推进状态，会卡在 WaitingQueue）。
+        const auto decision = handleOrderCheck(
+            businessReply(replyCheck, core::FailureCategory::Transient, _("查询订单等待时间无结果")),
+            flowkeys::kRetryWaitOrder, _("查询订单等待时间"));
+        return decision.value_or(core::orderflow::OrderEvent::Failed);
     }
 
-    int waitTime = state.waitOrderInfo[_("waitTime")].toInt();
-    if (waitTime != -100) {
-        state.waitTime = waitTime;
-        int d = static_cast<int>(waitTime / 1.5);
-        d = d > 60 ? 60 : d;
-        int n = waitTime - d;
-        state.nextRequestOrderStatusTime = n > 0 ? n : 1;
+    const int waitTime = state.waitOrderInfo[_("waitTime")].toInt();
+    state.waitTime = waitTime;
+    int d = static_cast<int>(waitTime / 1.5);
+    d = d > 60 ? 60 : d;
+    const int n = waitTime - d;
+    // 仅用于展示/兼容，状态推进改由回包驱动，不再依赖本地倒计时追这个值。
+    state.nextRequestOrderStatusTime = n > 0 ? n : 1;
+
+    // 回包驱动：终态哨兵直接在这里判定并推进状态机。旧实现靠本地倒计时减到
+    // 0 才判定；但 waitTime 初值 1、仅 >1 才递减，永远到不了 0，成功/失败信号
+    // 全丢了，流程卡在 WaitingQueue。
+    // -1 是排队完成的唯一哨兵。注意 -100 不是成功：master 的
+    // queryOderWaitTimeReply 用 `waitTime != -100` 把它过滤掉，含义是"本次没有
+    // 排队结果，继续等"。若把 -100 当成功，服务端尚未真正出票时就进 resultOrder
+    // 唤起支付，会被回以"系统忙，请稍后重试"（表现为出票成功但支付被拒）。
+    if (waitTime == -1) {
+        // 排队完成，停掉轮询，进入结果查询。
+        m_strategy.stopPollTimer();
+        return core::orderflow::OrderEvent::Succeeded;
     }
-    // 这一步只更新等待时间，不推进状态。
+    if (waitTime == -100) {
+        // 本次无排队结果：继续轮询，等同"正在处理中"，绝不推进到成功。
+        logMessage(_("12306系统正在处理中，请稍等..."));
+        m_strategy.startPollTimer(1000, [this]() {
+            applyEvent(core::orderflow::OrderEvent::Retry);
+        });
+        return core::orderflow::OrderEvent::None;
+    }
+    if (waitTime == -2 || waitTime == -3) {
+        m_strategy.stopPollTimer();
+        if (waitTime == -3) {
+            logMessage(_("哎呀,订票失败! 订单已撤销"));
+            recordFailure(m_context, core::FailureCategory::BusinessRejected, _("订单已撤销"));
+        } else {
+            const QString msg = state.waitOrderInfo[_("msg")].toString();
+            logMessage(_("订票失败! 原因：%1").arg(msg));
+            recordFailure(m_context, core::FailureCategory::BusinessRejected,
+                          msg.isEmpty() ? _("订票失败") : msg);
+        }
+        mayFrozenCurrentTrain(_("无法提交订单，把%1加入冻结列表%2秒")
+                                  .arg(orderDraft().trainCode)
+                                  .arg(config()->grabSetting.frozenSeconds));
+        return core::orderflow::OrderEvent::Failed;
+    }
+
+    // 正数：仍在排队。按服务端给的等待时间安排下一次查询（回包驱动轮询），
+    // 与候补流程 processCandidateQueryQueueReply() 同一形状。间隔到点后由
+    // Retry 自环重新发查询，回包再重排，形成"回包→定时器→查询→回包"闭环。
+    if (waitTime <= 5) {
+        logMessage(_("12306系统正在处理中，请稍等..."));
+    } else if (waitTime <= 30 * 60) {
+        const int minute = waitTime / 60;
+        logMessage(_("12306系统正在处理中，最新预估等待时间%1，请耐心等待...")
+                       .arg(_("%1分").arg(minute > 1 ? minute : 1)));
+    } else {
+        logMessage(_("12306系统正在处理中，预计等待时间超过30分钟，请耐心等待..."));
+    }
+    m_strategy.startPollTimer(waitTime >= 60 ? 10000 : 1000, [this]() {
+        applyEvent(core::orderflow::OrderEvent::Retry);
+    });
     return core::orderflow::OrderEvent::None;
 }
 
@@ -486,39 +541,23 @@ OrderEvent OrderFlowController::processResultOrderForDcQueueReply(QNetworkReply 
     QVariantMap varMap;
     const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
     if (!replyCheck.isOk()) {
+        // 回执查询是只读步骤：瞬时错误退避重试，不把已经订上的票判死。
         const auto decision = handleOrderCheck(replyCheck, flowkeys::kRetryOrderResult, _("查询订票结果"));
         return decision.value_or(core::orderflow::OrderEvent::Failed);
     }
-    bool status = varMap[QStringLiteral("status")].toBool();
-    QVariantMap data = varMap[QStringLiteral("data")].toMap();
-    if (!status) {
-        // status=false 表示本次没有取到有效订单结果。旧代码在这里直接按出票成功返回，
-        // 会把未确定的订单当成已出票；按失败处理并保留服务端原因，由抓票流程重试。
-        QString errMsg = data[QStringLiteral("errMsg")].toString();
-        if (errMsg.isEmpty()) {
-            errMsg = varMap[QStringLiteral("messages")].toString();
-        }
-        logMessage(errMsg.isEmpty() ?
-                             _("出票失败! 未查询到订单结果，请尽快到12306官网确认订单状态") :
-                             _("出票失败! 原因：%1").arg(errMsg));
-        mayFrozenCurrentTrain(_("无法提交订单，把%1加入冻结列表%2秒")
-                                  .arg(orderDraft().trainCode)
-                                  .arg(config()->grabSetting.frozenSeconds));
-        const auto decision = handleOrderCheck(classifyBusinessReply(replyCheck,
-            errMsg.isEmpty() ? _("未查询到订单结果") : errMsg),
-            flowkeys::kRetryOrderResult, _("查询订票结果"));
-        return decision.value_or(core::orderflow::OrderEvent::Failed);
+
+    // resultOrderForDcQueue 是最终回执：能走到这一步，前提是前面 queryOrderWaitTime
+    // 已经返回 orderId（排队完成），票已经订上。这个接口的 status / submitStatus
+    // 业务字段不代表成败——master 的 NetHelper::resultOrderForDcQueueReply 对
+    // status=false、submitStatus=false、submitStatus=true 一律判"出票成功"。
+    // 尤其 submitStatus=false 常伴随"网络传输异常/未完成订单，请到官网确认"文案，
+    // 那是提示用户去支付，而不是下单失败；重构时把它当失败是回归。
+    const QString orderId = currentRound().waitOrderInfo[_("orderId")].toString();
+    if (!orderId.isEmpty()) {
+        logMessage(_("出票成功! 订单号：%1, 为避免订单超时取消，请您尽快完成支付")
+                       .arg(orderId));
+    } else {
+        logMessage(_("出票成功! 为避免订单超时取消，请您尽快完成支付"));
     }
-    bool submitStatus = data[QStringLiteral("submitStatus")].toBool();
-    if (!submitStatus) {
-        logMessage(_("出票失败"));
-        const auto decision = handleOrderCheck(businessReply(replyCheck,
-            core::FailureCategory::BusinessRejected, _("订单未提交成功")),
-            flowkeys::kRetryOrderResult, _("查询订票结果"));
-        return decision.value_or(core::orderflow::OrderEvent::Failed);
-    }
-    QString orderId = currentRound().waitOrderInfo[_("orderId")].toString();
-    logMessage(_("出票成功! 订单号：%1, 为避免订单超时取消，请您尽快完成支付")
-                        .arg(orderId));
     return core::orderflow::OrderEvent::Completed;
 }
