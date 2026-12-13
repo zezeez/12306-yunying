@@ -33,10 +33,6 @@ public:
     // 避免后续查询结果再次进入候补分析、重复下候补单。新一轮抓票开始时复位。
     bool candidateSucceeded() const { return m_candidateSucceeded; }
 
-signals:
-    // 设置页订阅：退出候补模式只是界面状态复位，不再由网络线程直接改勾选框。
-    void closeCandidateViewRequested();
-
 private:
     ILoginService *m_login = nullptr;
     IQueryService *m_query = nullptr;

@@ -74,13 +74,14 @@ AppController::AppController(ILoginService *login, IQueryService *query,
                 if (succeeded) {
                     m_candidateSucceeded = true;
                 }
+                // 候补结束（成功或失败）都不改「候补购票」配置：那是用户的持久
+                // 选择，清掉会导致下次启动候补设置丢失。防重复候补由上面的
+                // m_candidateSucceeded 运行时标志负责，无需回写配置。
                 if (onlyCandidate) {
                     m_grab->stopGrab();
                     if (succeeded && m_config->generalSetting.playMusic) {
                         m_music->playMusic();
                     }
-                } else {
-                    emit closeCandidateViewRequested();
                 }
             });
     // net 只给出票事实；文案、HTML 与渠道由 app 层的通知服务决定。

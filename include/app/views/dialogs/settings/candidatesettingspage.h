@@ -22,9 +22,6 @@ public:
 
     void build(QTabWidget *tab) override;
 
-    // 候补流程结束时由外部清掉「候补购票」勾选。
-    void closeCandidate();
-
 signals:
     // 开关变了，主窗口据此刷新抢票清单里的只读状态。
     void optionalSettingChanged();

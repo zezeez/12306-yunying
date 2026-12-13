@@ -188,8 +188,8 @@ CandidateEvent CandidateFlowController::processCheckFaceReply(QNetworkReply *rep
             if (config()->candidateSetting.onlyCandidate) {
                 return core::orderflow::CandidateEvent::ExistingOrder;
             }
-            // 退出候补模式牵动勾选项与用户配置，统一交给界面线程的
-            // closeCandidate 处理，网络线程不再直接写配置。
+            // 混合模式下告诉界面：本轮候补已有待支付单、不再继续候补。
+            // 只发结束事实，不清「候补购票」配置——那是用户的持久选择。
             emit candidateFinished(false, false);
             const auto decision = handleCandidateCheck(businessReply(replyCheck,
                 core::FailureCategory::BusinessRejected, _("已有待支付候补订单")),

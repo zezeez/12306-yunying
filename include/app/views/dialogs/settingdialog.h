@@ -52,9 +52,6 @@ public slots:
     // 清单里的「编辑」请求：直接落到对应页签并打开窗口。
     void showSettingsPage(const QString &pageKey);
 
-    // 候补流程结束时清掉清单里的「候补购票」开关。
-    void closeCandidate();
-
     // 节点探测结束（已在界面线程）：把可用/不可用清单回写 CDN 设置页。
     void showCdnTestResult(const QStringList &available, const QStringList &rejected);
 

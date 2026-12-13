@@ -2242,8 +2242,9 @@ Flow 渲染边界（审查第 13 条）：
 - **时间服务器对时信号走转发**：分区发 `GeneralSettingsPage::timeSyncRequested()`，
   `SettingDialog` 用信号到信号转发成自己的 `timeSyncRequested()`，
   `MainWindow` 那一端仍只认 `SettingDialog`——应用级动作不泄漏到分区。
-- **候补结束同理**：`SettingDialog::closeCandidate()` 转发给
-  `CandidateSettingsPage::closeCandidate()`，勾选框只有候补分区自己持有。
+- **候补结束不改配置**：候补成功/失败都不清「候补购票」勾选框——那是用户的
+  持久选择，清掉会让下次启动丢失候补设置。防重复候补由运行时的
+  `m_candidateSucceeded` 标志负责，不再回写配置。
 - **通知回执各分区自己订阅**：`SettingDialog::wireServiceEvents()` 转发给
   邮件/微信两个分区，由它们把 `mailStatus` / `wxNotifyStatus` 接到自己的状态
   标签上。投递仍在 `app::NotificationService` 里，与设置页是否存活无关。
@@ -2416,8 +2417,8 @@ Flow 渲染边界（审查第 13 条）：
   写完配置也发 `optionalSettingChanged()`；漏发会出现设置页已切到
   「强制候补」而清单仍显示旧模式的问题。
 - 清单的「编辑」只发 `settingsPageRequested` 意图，`MainWindow` 转给
-  `SettingDialog::showSettingsPage()` 落到对应页签。候补结束时仍由
-  `closeCandidate()` 清掉设置页勾选框，走同一条通知链刷新清单。
+  `SettingDialog::showSettingsPage()` 落到对应页签。候补结束不改「候补购票」
+  配置，勾选框状态保留到下次启动。
 - 分组标题已表达必填/可选，行名与摘要不再重复标「必填」；必填校验仍由
   `SelectionPanel::focusField()` 的红色标记承担，不依赖文案。
 - `QTableView::item:hover` 的浅色背景会盖掉选中底色，而 `IconDelegate` 自绘列

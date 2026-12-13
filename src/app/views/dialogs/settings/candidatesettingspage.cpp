@@ -256,14 +256,6 @@ void CandidateSettingsPage::build(QTabWidget *tab)
     tab->addTab(widget, tr("候补设置"));
 }
 
-void CandidateSettingsPage::closeCandidate()
-{
-    // 勾选框是本页控件：清掉它会走 toggled，统一写配置并通知清单刷新。
-    if (candidateCB != nullptr) {
-        candidateCB->setChecked(false);
-    }
-}
-
 bool CandidateSettingsPage::candidateEnabled() const
 {
     return m_settings.value(core::kCandidateSettingCandidateTicket, false).toBool();

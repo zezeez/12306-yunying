@@ -6,7 +6,7 @@
 > 这份清单存在的理由：评审 finding 14 指出文档里的数字没有生成机制，
 > 正在退化成不可信的「历史快照」。
 
-生成时的提交：`ded1f78`
+生成时的提交：`2214d1c`
 
 ## 测试
 
@@ -50,18 +50,18 @@
 
 | 文件 | 行数 |
 | --- | ---: |
-| `src/app/shell/mainwindow.cpp` | 1574 |
+| `src/app/shell/mainwindow.cpp` | 1571 |
 | `include/app/shell/mainwindow.h` | 269 |
-| `src/app/views/dialogs/settingdialog.cpp` | 216 |
-| `include/app/views/dialogs/settingdialog.h` | 103 |
+| `src/app/views/dialogs/settingdialog.cpp` | 209 |
+| `include/app/views/dialogs/settingdialog.h` | 100 |
 | `src/app/views/dialogs/settings/settingspage.cpp` | 20 |
 | `include/app/views/dialogs/settings/settingspage.h` | 54 |
 | `src/app/views/dialogs/settings/generalsettingspage.cpp` | 366 |
 | `include/app/views/dialogs/settings/generalsettingspage.h` | 47 |
 | `src/app/views/dialogs/settings/grabsettingspage.cpp` | 297 |
 | `include/app/views/dialogs/settings/grabsettingspage.h` | 35 |
-| `src/app/views/dialogs/settings/candidatesettingspage.cpp` | 272 |
-| `include/app/views/dialogs/settings/candidatesettingspage.h` | 42 |
+| `src/app/views/dialogs/settings/candidatesettingspage.cpp` | 264 |
+| `include/app/views/dialogs/settings/candidatesettingspage.h` | 39 |
 | `src/app/views/dialogs/settings/notifysettingspage.cpp` | 374 |
 | `include/app/views/dialogs/settings/notifysettingspage.h` | 38 |
 | `src/app/views/dialogs/settings/wxnotifysettingspage.cpp` | 121 |

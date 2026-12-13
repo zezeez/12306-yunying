@@ -196,13 +196,6 @@ void SettingDialog::showSettingsPage(const QString &pageKey)
     activateWindow();
 }
 
-void SettingDialog::closeCandidate()
-{
-    if (m_candidatePage != nullptr) {
-        m_candidatePage->closeCandidate();
-    }
-}
-
 void SettingDialog::showCdnTestResult(const QStringList &available, const QStringList &rejected)
 {
     if (m_cdnPage != nullptr) {
