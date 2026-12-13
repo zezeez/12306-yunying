@@ -41,6 +41,8 @@ private slots:
     void selectionSnapshotIsSingleSource();
     void queryGenerationDropsStaleReply();
     void querySettledFiresForEmptyAndAcceptedResults();
+    void candidateSuccessInMixedModeStillProcessesQueryResult();
+    void wantCandidateAnalysisStopsAfterCandidateSucceeded();
     void querySessionControllerOwnsGeneration();
     void querySessionClaimsAndNotifies();
     void upgradeLauncherStartsDetached();
@@ -748,6 +750,66 @@ void FlowTest::querySettledFiresForEmptyAndAcceptedResults()
     full.availableTrain << row;
     presenter.onTicketAnalysisReady(full);
     QCOMPARE(settled, 2);
+}
+
+void FlowTest::candidateSuccessInMixedModeStillProcessesQueryResult()
+{
+    // 混合模式（"只候补不购票"未勾）：候补成功不是终态，后续查询结果仍要
+    // 正常下单、正常打日志。只有订单成功或"只候补"模式候补成功才是终态，
+    // 才在 onTicketAnalysisReady 里提前收尾（曾在这里误拦截，导致成功后空转刷票）。
+    net::NetworkExecutor executor;
+    FakeQueryService query;
+    FakeOrderFlowService orderFlow;
+    ConfigData config;
+    core::LogBus bus;
+    SelectionModel selection;
+    app::QueryPresenter presenter(&executor, &query, &orderFlow, &config, &selection, &bus);
+
+    int rowsReady = 0;
+    int logLines = 0;
+    connect(&presenter, &app::QueryPresenter::rowsReady, &presenter, [&rowsReady]() { ++rowsReady; });
+    connect(&bus, &core::LogBus::messageLogged, &presenter, [&logLines]() { ++logLines; });
+
+    // 一份非空、可预订的查询结果。
+    QStringList row;
+    row << QStringLiteral("secretStr") << QStringLiteral("T109")
+        << QStringLiteral("北京") << QStringLiteral("上海")
+        << QStringLiteral("2026-12-08") << QStringLiteral("20:00")
+        << QStringLiteral("11:00") << QStringLiteral("15:00");
+    const auto makeAnalysis = [&row](quint64 generation, bool onlyCandidate) {
+        core::analysis::TicketQueryAnalysis a;
+        a.generation = generation;
+        a.grabMode = true;
+        a.onlyCandidate = onlyCandidate;
+        a.result.trains << row;
+        a.availableTrain << row;
+        return a;
+    };
+
+    // 候补已成功 + 混合模式：必须继续处理结果（rowsReady + 查询日志）。
+    orderFlow.candidateStateValue = core::orderflow::CandidateFlowSucceeded;
+    presenter.setAnalysisGeneration(1);
+    presenter.onTicketAnalysisReady(makeAnalysis(1, false));
+    QCOMPARE(rowsReady, 1);
+    QVERIFY(logLines > 0);
+
+    // 候补已成功 + 只候补模式：终态，提前收尾，不再处理结果。
+    const int rowsBefore = rowsReady;
+    const int logsBefore = logLines;
+    presenter.onTicketAnalysisReady(makeAnalysis(2, true));
+    QCOMPARE(rowsReady, rowsBefore);
+    QCOMPARE(logLines, logsBefore);
+}
+
+void FlowTest::wantCandidateAnalysisStopsAfterCandidateSucceeded()
+{
+    // 候补开关关：无论是否成功都不分析候补。
+    QVERIFY(!core::analysis::wantCandidateAnalysis(false, false));
+    QVERIFY(!core::analysis::wantCandidateAnalysis(false, true));
+    // 候补开关开、本次会话未兑现：照常分析候补。
+    QVERIFY(core::analysis::wantCandidateAnalysis(true, false));
+    // 候补开关开、但本次会话已兑现：关闭候补分析，杜绝重复下候补单。
+    QVERIFY(!core::analysis::wantCandidateAnalysis(true, true));
 }
 
 // M3：查询轮次的代次/单飞状态独立于 MainWindow，可单测。

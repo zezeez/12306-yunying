@@ -1178,7 +1178,10 @@ void MainWindow::queryTicket()
             const bool onlyCandidate = candidateEnabled && (*m_config).candidateSetting.onlyCandidate;
             input.grabMode = grabbing;
             input.wantTicket = grabbing && !onlyCandidate;
-            input.wantCandidate = candidateEnabled;
+            // 候补一旦兑现就不再进入候补分析：后续查询结果若继续产出候选，会重新
+            // candidateEntry 下第二笔候补单。购票路径（wantTicket）不受影响。
+            input.wantCandidate = core::analysis::wantCandidateAnalysis(
+                candidateEnabled, m_appController->candidateSucceeded());
             input.candidateFirst = candidateEnabled && (*m_config).candidateSetting.prioCandidate;
             input.onlyCandidate = onlyCandidate;
 

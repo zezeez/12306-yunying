@@ -105,10 +105,18 @@ void QueryPresenter::onTicketAnalysisReady(const core::analysis::TicketQueryAnal
     const QString tourDate = uc.tourDate;
     const core::StationCodeMap &stationMap = result.stationMap;
 
-    // 已经下单成功了，不处理后续返回的查询结果。查询本身已经回来，仍要发出
-    // 终态事实，否则界面会一直停在"查询中"直到看门狗误报超时（评审 H4）。
+    // 已经拿到票（订单成功）时，不处理后续返回的查询结果。查询本身已经回来，
+    // 仍要发出终态事实，否则界面会一直停在"查询中"直到看门狗误报超时（评审 H4）。
+    //
+    // 候补成功是否为终态取决于模式：只有"只候补不购票"（onlyCandidate）下，
+    // 候补兑现就是全部目标；混合模式下候补成功只是先拿到一张，订单流程仍要
+    // 继续抢购票，后续查询结果必须照常下单、照常打日志。若在这里一并按
+    // 终态拦截，混合模式成功后就变成"既不下单、也无日志"的空转刷票。
+    const bool candidateIsTerminal =
+        analysis.onlyCandidate &&
+        m_orderFlow->candidateState() == core::orderflow::CandidateFlowSucceeded;
     if (m_orderFlow->orderState() == core::orderflow::OrderFlowSucceeded ||
-        m_orderFlow->candidateState() == core::orderflow::CandidateFlowSucceeded) {
+        candidateIsTerminal) {
         emit querySettled();
         return;
     }

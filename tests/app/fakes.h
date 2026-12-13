@@ -68,8 +68,11 @@ public:
     void submitFromQuery(const SubmitTicketDraft &, QChar, const QString &, int, int, int) override {}
     void addCandidateSeatType(QChar) override {}
     void candidateEntry(const CandidateDateInfo &) override {}
-    core::orderflow::OrderFlowState orderState() const override { return core::orderflow::OrderFlowIdle; }
-    core::orderflow::CandidateFlowState candidateState() const override { return core::orderflow::CandidateFlowIdle; }
+    // 默认 Idle：既有测试不受影响；需要验证成功后分流时显式设置。
+    core::orderflow::OrderFlowState orderStateValue = core::orderflow::OrderFlowIdle;
+    core::orderflow::CandidateFlowState candidateStateValue = core::orderflow::CandidateFlowIdle;
+    core::orderflow::OrderFlowState orderState() const override { return orderStateValue; }
+    core::orderflow::CandidateFlowState candidateState() const override { return candidateStateValue; }
     bool isBusy() const override { return false; }
 };
 

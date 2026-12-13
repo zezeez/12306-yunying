@@ -59,8 +59,21 @@ AppController::AppController(ILoginService *login, IQueryService *query,
             m_music->playMusic();
         }
     });
+    // 新一轮抓票开始：清掉上一轮的候补成功标志，使候补分析重新可用。
+    // 只在进入抓取(true)时复位，停止/排队不变，避免候补刚兑现就被停表清掉。
+    connect(m_grab, &GrabController::grabStateChanged, this, [this](bool active) {
+        if (active) {
+            m_candidateSucceeded = false;
+        }
+    });
     connect(m_orderFlow, &IOrderFlowService::candidateFinished, this,
             [this](bool succeeded, bool onlyCandidate) {
+                // 候补兑现即拿到票：本次会话后续查询结果不再进入候补分析，
+                // 否则会重新 candidateEntry 下第二笔候补单。只候补模式会停抓票，
+                // 混合模式靠这个标志让查询组装处关闭 wantCandidate。
+                if (succeeded) {
+                    m_candidateSucceeded = true;
+                }
                 if (onlyCandidate) {
                     m_grab->stopGrab();
                     if (succeeded && m_config->generalSetting.playMusic) {

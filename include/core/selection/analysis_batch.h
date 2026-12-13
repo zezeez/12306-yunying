@@ -16,6 +16,14 @@
 namespace core {
 namespace analysis {
 
+// 运行时候补分析开关：配置开了候补、且本次抓票会话尚未候补成功时才分析候补。
+// 候补兑现后必须关闭，否则后续查询结果会继续产出候选、重新下第二笔候补单。
+// 纯函数便于独立验证三种组合（未开/已成功/都满足）。
+inline bool wantCandidateAnalysis(bool candidateEnabled, bool candidateSucceeded)
+{
+    return candidateEnabled && !candidateSucceeded;
+}
+
 // 一次查询所需的分析输入：界面在发起查询时冻结成纯值，随查询命令交给网络线程。
 //
 // 车次行与站名表不在输入里——它们由 net 层在同一份回包里解析出来后补齐，

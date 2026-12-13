@@ -29,6 +29,10 @@ public:
                            NotificationService *notifications, const ConfigData *config,
                            QObject *parent = nullptr);
 
+    // 本次抓票会话里候补是否已经兑现。成功后供查询组装处关闭 wantCandidate，
+    // 避免后续查询结果再次进入候补分析、重复下候补单。新一轮抓票开始时复位。
+    bool candidateSucceeded() const { return m_candidateSucceeded; }
+
 signals:
     // 设置页订阅：退出候补模式只是界面状态复位，不再由网络线程直接改勾选框。
     void closeCandidateViewRequested();
@@ -42,6 +46,8 @@ private:
     MusicController *m_music = nullptr;
     NotificationService *m_notifications = nullptr;
     const ConfigData *m_config = nullptr;
+    // 运行时候补成功标志：不受持久化配置影响，只表示"本次会话已拿到候补票"。
+    bool m_candidateSucceeded = false;
 };
 
 } // namespace app
