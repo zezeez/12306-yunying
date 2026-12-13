@@ -414,7 +414,7 @@ void SelectionPanel::refreshSummaries()
 
     const QStringList passengers = m_selectionModel->passengers();
     m_passengerTips->setElidedText(passengers.isEmpty()
-                                       ? QObject::tr("未选择")
+                                       ? checklistUnselectedText(m_passengerDialog->candidateCount())
                                        : QObject::tr("已选 %1 人：%2")
                                              .arg(passengers.size())
                                              .arg(brief(passengers)));
@@ -425,12 +425,12 @@ void SelectionPanel::refreshSummaries()
     }
     trains.sort();
     m_trainTips->setElidedText(trains.isEmpty()
-                                   ? QObject::tr("未选择")
+                                   ? checklistUnselectedText(m_trainNoDialog->candidateCount())
                                    : QObject::tr("已选 %1 趟：%2").arg(trains.size()).arg(brief(trains)));
 
     const QList<QString> seatTypes = m_selectionModel->seatTypes();
     m_seatTypeTips->setElidedText(seatTypes.isEmpty()
-                                      ? QObject::tr("未选择")
+                                      ? checklistUnselectedText(m_seatTypeDialog->candidateCount())
                                       : QObject::tr("已选 %1 类：%2")
                                             .arg(seatTypes.size())
                                             .arg(brief(seatTypes)));

@@ -55,12 +55,20 @@ public:
                             const ConfigData *config, core::ConfigService &configService,
                             QWidget *dialogParent, QObject *parent = nullptr);
 
+    // 清单项未选文案："未选择（可选 N）"，N 为该项的可选总数。清单里
+    // 乘车人/车次/席别/选座四项未选时共用这条文案，规则集中在此处，避免
+    // 四项各写一份漂移。纯函数，便于独立验证。
+    static QString checklistUnselectedText(int total)
+    {
+        return QObject::tr("未选择（可选 %1）").arg(total);
+    }
+
     // 选座/铺摘要文案：未选座显示"未选择（可选 N）"（N 为乘车人数，使其随
     // 人数变化可见），已选显示"已选 x/N"。纯函数，便于独立验证三种状态。
     static QString seatTipsText(int selected, int total)
     {
         return selected == 0
-            ? QObject::tr("未选择（可选 %1）").arg(total)
+            ? checklistUnselectedText(total)
             : QObject::tr("已选 %1/%2").arg(selected).arg(total);
     }
 

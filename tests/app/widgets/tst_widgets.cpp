@@ -117,6 +117,8 @@ private slots:
     // refreshList 只比较展示文本：文本相同的行原样保留（连键都不重设），
     // 文本变化时才 setText/setData（键随文本一起重写）；新行一定会被初始化。
     void setContentOnlyRewritesRowsWithChangedText();
+    // 清单未选文案："未选择（可选 N）"，四项共用一条纯函数规则。
+    void checklistUnselectedTextShowsCandidateTotal();
     // 选座/铺摘要：未选显示"未选择（可选 N）"且 N 随人数变化，已选显示 x/N。
     void seatTipsTextUnselectedAndTotalFollowsPassengers();
     // E14：两个曾经触发堆损坏的控件必须能构造/析构并挂进布局树。
@@ -261,6 +263,14 @@ void TstWidgets::setContentOnlyRewritesRowsWithChangedText()
              QStringList({QStringLiteral("G9"), QStringLiteral("G2")}));
     QCOMPARE(trainCodes(TrainKeys::rightListKeys(&list)),
              QStringList({QStringLiteral("G9"), QStringLiteral("G2")}));
+}
+
+void TstWidgets::checklistUnselectedTextShowsCandidateTotal()
+{
+    // 乘车人/车次/席别/选座未选时共用"未选择（可选 N）"，N 为该候选项总数。
+    QCOMPARE(SelectionPanel::checklistUnselectedText(0), QStringLiteral("未选择（可选 0）"));
+    QCOMPARE(SelectionPanel::checklistUnselectedText(3), QStringLiteral("未选择（可选 3）"));
+    QCOMPARE(SelectionPanel::checklistUnselectedText(12), QStringLiteral("未选择（可选 12）"));
 }
 
 void TstWidgets::seatTipsTextUnselectedAndTotalFollowsPassengers()

@@ -275,6 +275,11 @@ void TrainNoDialog::updateSelectedTips(int leftCount, int rightCount)
     syncSelection();
 }
 
+int TrainNoDialog::candidateCount() const
+{
+    return m_list ? static_cast<int>(m_list->leftListCount() + m_list->rightListCount()) : 0;
+}
+
 bool TrainNoDialog::hasTrain(const core::TrainIdentifyKey &trainKey) const
 {
     return m_selection != nullptr && m_selection->knownTrains().contains(trainKey);

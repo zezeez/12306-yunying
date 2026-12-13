@@ -168,6 +168,11 @@ void SeatTypeDialog::setUp()
     setWindowTitle(tr("选择席别"));
 }
 
+int SeatTypeDialog::candidateCount() const
+{
+    return static_cast<int>(dListWidget->leftListCount() + dListWidget->rightListCount());
+}
+
 void SeatTypeDialog::updateSelectedTips(int leftCount, int rightCount)
 {
     QString tips = tr("已选%1/%2").arg(rightCount).arg(leftCount + rightCount);

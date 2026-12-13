@@ -28,6 +28,8 @@ public:
     void moveDownSeatType();
     void enterGrabTicketMode();
     void exitGrabTicketMode();
+    // 可选席别总数（左列未选 + 右列已选），供清单显示"未选择（可选 N）"。
+    int candidateCount() const;
 
 signals:
     // 选中变化只报"显示什么"，标签由主窗口写：对话框不再反向依赖 MainWindow。

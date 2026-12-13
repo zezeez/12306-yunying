@@ -113,6 +113,11 @@ void PassengerDialog::updateSelectedTips(int leftCount, int rightCount)
     syncSelection();
 }
 
+int PassengerDialog::candidateCount() const
+{
+    return static_cast<int>(dListWidget->leftListCount() + dListWidget->rightListCount());
+}
+
 void PassengerDialog::syncSelection()
 {
     if (!m_selection) {
