@@ -349,6 +349,18 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     connect(m_statusPanel, &StatusBarPanel::loginRequested, m_session, &app::SessionFlow::showLogin);
     connect(m_statusPanel, &StatusBarPanel::logoutRequested, m_session, &app::SessionFlow::logout);
 
+    // R2-H3：NotificationService 必须先于 createDockWidget() 构造——后者会
+    // 把 m_notifications 传给 SettingDialog，再由它转给全部设置页。旧顺序里
+    // 这里传的是 nullptr，微信"测试"按钮直接解引用导致崩溃，邮件测试与
+    // wireServiceEvents() 也静默失败。依赖（executor/support/config/log）都是
+    // 构造参数，此处已全部就绪。
+    m_notifications = new app::NotificationService(
+        m_executor, m_supportService, m_config, m_logBus, this);
+    connect(m_supportService, &ISupportService::wxNotifyReplyReceived,
+            m_notifications, &app::NotificationService::onWxNotifyReply, Qt::QueuedConnection);
+    connect(m_supportService, &ISupportService::wxNotifyStatusReceived,
+            m_notifications, &app::NotificationService::onWxNotifyStatus, Qt::QueuedConnection);
+
     createDockWidget();
     createCentralWidget();
     // 先把上次的窗口/分栏/列显示恢复好，再建菜单：菜单的勾选状态据此初始化。
@@ -475,12 +487,7 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
             m_statusPanel, &StatusBarPanel::advanceProgress);
 
     // 通知投递不挂在对话框上；AppController 把网络事实翻译成上述幂等动作。
-    m_notifications = new app::NotificationService(
-        m_executor, m_supportService, m_config, m_logBus, this);
-    connect(m_supportService, &ISupportService::wxNotifyReplyReceived,
-            m_notifications, &app::NotificationService::onWxNotifyReply, Qt::QueuedConnection);
-    connect(m_supportService, &ISupportService::wxNotifyStatusReceived,
-            m_notifications, &app::NotificationService::onWxNotifyStatus, Qt::QueuedConnection);
+    // m_notifications 已在 createDockWidget() 之前构造（R2-H3）。
     m_appController = new app::AppController(
         m_loginService, m_queryService, m_orderFlow, m_supportService,
         m_grab, m_music, m_notifications, m_config, this);

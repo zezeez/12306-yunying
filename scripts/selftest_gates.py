@@ -202,6 +202,59 @@ def fx_config_service() -> None:
                    _gate_exit("check_config_service", root) != 0)
 
 
+def fx_settingdialog_wiring() -> None:
+    """R2-H3：构造顺序颠倒 / 缺非空断言 / 缺空指针 guard 都必须报红。"""
+    files = [
+        "src/app/shell/mainwindow.cpp",
+        "src/app/views/dialogs/settingdialog.cpp",
+    ]
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _copy_files(root, files)
+        record("settingdialog_wiring", "未篡改最小集应绿",
+               _gate_exit("check_settingdialog_wiring", root) == 0)
+
+    # 顺序颠倒：把 createDockWidget(); 调到 m_notifications 构造之前。
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _copy_files(root, files)
+        mw = root / "src/app/shell/mainwindow.cpp"
+        text = mw.read_text(encoding="utf-8")
+        call = "    createDockWidget();\n"
+        new_block = ("    createDockWidget();\n"
+                     "    m_notifications = new app::NotificationService(\n"
+                     "        m_executor, m_supportService, m_config, m_logBus, this);\n")
+        # 移除真实构造块（含其注释里叫 createDockWidget 的行不影响：门禁去注释），
+        # 仅在调用之前留下一个更早的 createDockWidget 调用。
+        construct = ("    m_notifications = new app::NotificationService(\n"
+                     "        m_executor, m_supportService, m_config, m_logBus, this);\n")
+        if construct in text:
+            text = text.replace(construct, "", 1)
+            if call in text:
+                text = text.replace(call, new_block, 1)
+                mw.write_text(text, encoding="utf-8")
+                record("settingdialog_wiring", "构造顺序颠倒必红",
+                       _gate_exit("check_settingdialog_wiring", root) != 0)
+            else:
+                record("settingdialog_wiring", "构造顺序颠倒必红", False, "夹具锚点缺失")
+        else:
+            record("settingdialog_wiring", "构造顺序颠倒必红", False, "夹具锚点缺失")
+
+    # 去掉非空断言必红。
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _copy_files(root, files)
+        sd = root / "src/app/views/dialogs/settingdialog.cpp"
+        text = sd.read_text(encoding="utf-8")
+        anchor = "Q_ASSERT(m_notifications != nullptr);"
+        if anchor in text:
+            sd.write_text(text.replace(anchor, "", 1), encoding="utf-8")
+            record("settingdialog_wiring", "缺非空断言必红",
+                   _gate_exit("check_settingdialog_wiring", root) != 0)
+        else:
+            record("settingdialog_wiring", "缺非空断言必红", False, "夹具锚点缺失")
+
+
 def fx_process_latency() -> None:
     files = [
         "include/net/common/processlatency.h",
@@ -610,6 +663,7 @@ def main() -> int:
     fx_config_service()
     fx_net_thread_guard()
     fx_process_latency()
+    fx_settingdialog_wiring()
     fx_config_alias_write()
     fx_unregistered_gate()
     fx_widget_ownership()

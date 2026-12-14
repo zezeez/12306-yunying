@@ -98,6 +98,13 @@ public:
     // 凡绕过 ConfigStore 直接改活对象的入口都必须调它，否则 COW 会误判"配置没变"。
     static void noteModelMutation();
 
+    // 读取当前活模型版本号（仅界面线程，R2-H2 用于嵌套写入守卫）。
+    // ConfigStore::setValue() 在 secret 保护前记录版本、返回后再读一次：
+    // 版本变了说明嵌套事件循环里又有更新的输入改写了模型，此时本帧的旧
+    // 明文/旧密文不得回写，否则会把逐字输入截断成首字符。
+    // 无实例（纯 ConfigData 单测）或非界面线程返回 0，表示不参与守卫。
+    static quint64 currentRevision();
+
     // 安排一次去抖提交：300ms 内的多次调用只触发一次 saveToStore()+publish()。
     void touch();
 

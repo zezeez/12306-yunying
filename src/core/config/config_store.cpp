@@ -265,7 +265,21 @@ void ConfigStore::setValue(const QString &key, const QVariant &value)
     if (m_syncModel && !AppConfig::isPersistableKey(key)) {
         writesToDisk = false;
     }
-    if (binding != nullptr && binding->secret) {
+
+    // R2-H2：先把本次明文同步进模型，再保护。protectSecret() 在 macOS/Linux
+    // 会跑嵌套事件循环等待钥匙串进程；期间后续按键会重入本函数、用更新的值
+    // 再次同步模型。先写模型保证它始终跟随最新输入；记录此刻版本用于返回后
+    // 判断模型是否已被重入更新（见下方 modelRewrittenInNestedLoop）。
+    quint64 revisionAfterModelWrite = 0;
+    if (m_syncModel) {
+        AppConfig::noteExternalWrite(key, coerced);
+        revisionAfterModelWrite = AppConfig::currentRevision();
+    }
+
+    // R2-H1：只有确实要落盘时才调用 protectSecret。未勾选"记住密码/授权码"
+    // 时 writesToDisk=false，绝不能碰系统凭据后端——否则 macOS/Linux 上仍会
+    // 把明文写进钥匙串、弹授权框。模型同步已在上方完成，本次登录照常可用。
+    if (binding != nullptr && binding->secret && writesToDisk) {
         bool undecodable = false;
         {
             QMutexLocker locker(&gStateMutex);
@@ -291,20 +305,21 @@ void ConfigStore::setValue(const QString &key, const QVariant &value)
             }
         }
     }
-    if (writesToDisk) {
+
+    // R2-H2：若 protect 期间模型被嵌套事件循环里的新输入改写，本次的 onDisk
+    // 是过期明文对应的密文，不能再写盘覆盖（模型已是最新值，touch() 安排的去抖
+    // 提交会把它重新加密落盘）。版本守卫只在有活模型的界面线程路径生效。
+    const bool modelRewrittenInNestedLoop =
+        m_syncModel && revisionAfterModelWrite != 0
+        && AppConfig::currentRevision() != revisionAfterModelWrite;
+    if (writesToDisk && !modelRewrittenInNestedLoop) {
         m_settings.setValue(key, onDisk);
     }
 
-    // 写入即同步模型 + 去抖提交（见头文件里的写入契约）。这条路径不再触发
-    // 整份配置重载，也不会每次写入都发布一份新快照。
-    if (m_syncModel) {
-        AppConfig::noteExternalWrite(key, coerced);
-    }
-    // P3-2：契约要求"每次 setValue 都落盘"。之前模型同步成功就 return，
-    // 只靠 AppConfig 的 300ms 去抖提交，强杀会丢最后 300ms 写入。
-    // 现在无论模型是否同步，都立即 sync 一次（QSettings::sync 幂等，代价可忽略）；
-    // 去抖提交仍保留用于发布新快照。
-    // syncModel=false 是全量搬运（saveToStore），由调用方循环末尾统一 sync。
+    // R2-H2：模型已在 protect 之前同步，不再用旧 coerced 回写——旧实现在
+    // 嵌套循环返回后回写，会把逐字输入截断成首字符。
+    // P3-2：契约要求"每次 setValue 都落盘"，立即 sync 一次；去抖提交仍保留
+    // 用于发布新快照。syncModel=false 是全量搬运，由调用方循环末尾统一 sync。
     if (m_syncModel) {
         m_settings.sync();
     }

@@ -127,6 +127,63 @@ public:
 
 NestedWriteSecretCodec g_nestedWriteSecretCodec;
 
+// R2-H1：spy 后端，只统计 protect() 调用次数。未勾选"记住密码"时写秘密键
+// 必须完全不触碰凭据后端（macOS/Linux 上 protect 会 fork 钥匙串进程写明文）。
+class CountingSecretCodec : public core::SecretCodec
+{
+public:
+    mutable int protectCalls = 0;
+
+    Result protect(const QString &key, const QString &plain) const override
+    {
+        Q_UNUSED(key)
+        ++protectCalls;
+        return Result{QStringLiteral("enc:") + plain, true, QString()};
+    }
+    Result unprotect(const QString &key, const QString &stored) const override
+    {
+        Q_UNUSED(key)
+        if (!stored.startsWith(QStringLiteral("enc:"))) {
+            return Result{stored, true, QString()};
+        }
+        return Result{stored.mid(4), true, QString()};
+    }
+};
+
+CountingSecretCodec g_countingSecretCodec;
+
+// R2-H2：在 protect() 里一次性经另一个 ConfigStore 重入写同键的新明文，
+// 模拟钥匙串嵌套事件循环里用户继续输入。外层 setValue 持有旧 coerced，
+// 若返回后用旧值回写模型/磁盘，逐字输入就会被截断成首字符。
+class NestedInputSecretCodec : public core::SecretCodec
+{
+public:
+    mutable bool fired = false;
+    QString nestedKey;
+    QString nestedValue;
+
+    Result protect(const QString &key, const QString &plain) const override
+    {
+        Q_UNUSED(key)
+        if (!fired && !plain.isEmpty()) {
+            fired = true;
+            core::ConfigStore nested;
+            nested.setValue(nestedKey, nestedValue);
+        }
+        return Result{QStringLiteral("enc:") + plain, true, QString()};
+    }
+    Result unprotect(const QString &key, const QString &stored) const override
+    {
+        Q_UNUSED(key)
+        if (!stored.startsWith(QStringLiteral("enc:"))) {
+            return Result{stored, true, QString()};
+        }
+        return Result{stored.mid(4), true, QString()};
+    }
+};
+
+NestedInputSecretCodec g_nestedInputSecretCodec;
+
 // 临时替换 codec，作用域结束自动恢复——即使断言失败提前返回也不会污染后续用例。
 struct ScopedCodec {
     explicit ScopedCodec(const core::SecretCodec *next) : previous(core::secretCodec())
@@ -193,6 +250,8 @@ private slots:
     void stationCodesAreRuntimeDerivedOnly();
     void credentialsAreNotPersistedWithoutKeepFlag();
     void credentialsAreNotWrittenBeforeDebouncedCommit();
+    void secretIsNotProtectedWhenRememberUnchecked();
+    void nestedInputIsNotOverwrittenByStaleProtect();
 
 private:
     QTemporaryDir m_dir;
@@ -824,16 +883,30 @@ void ConfigTest::secretIsNotPersistedWithoutBackend()
     raw.remove(key);
     raw.sync();
 
-    ScopedCodec codec(&g_noBackendSecretCodec);
-    QTest::ignoreMessage(QtWarningMsg, "config secret login/passwd not persisted: no backend");
+    // 本用例测"有记住需求、但没有后端"：必须显式勾选。R2-H1 后未勾选时
+    // 写入口直接跳过 protect，根本不会触发下面的 no-backend 告警。
+    AppConfig &appConfig = AppConfig::instance();
+    appConfig.commitNow();
+    const bool oldKeep = appConfig.data().getUserLoginInfo().keepPasswd;
+    rememberCredentials();
 
-    core::ConfigStore store;
-    store.setValue(core::kLoginPasswd, QStringLiteral("hunter2"));
-    store.sync();
+    {
+        ScopedCodec codec(&g_noBackendSecretCodec);
+        QTest::ignoreMessage(QtWarningMsg, "config secret login/passwd not persisted: no backend");
+
+        core::ConfigStore store;
+        store.setValue(core::kLoginPasswd, QStringLiteral("hunter2"));
+        store.sync();
+    }
 
     // 磁盘上什么都没有：既不是明文，也不是任何形式的密文。
     QVERIFY(!raw.contains(key));
     QVERIFY(raw.value(key).toString().isEmpty());
+
+    // 复原单例活模型，别污染后续用例。
+    core::ConfigStore restore;
+    restore.setValue(core::kLoginKeepPasswd, oldKeep);
+    appConfig.commitNow();
 }
 
 // grab_mode 是模式的唯一真相：新键存在时直接采用，不受历史布尔干扰；
@@ -1309,6 +1382,84 @@ void ConfigTest::credentialsAreNotWrittenBeforeDebouncedCommit()
     store.setValue(core::kLoginKeepPasswd, oldKeep);
     store.setValue(core::kLoginUsername, oldUser);
     store.setValue(core::kLoginPasswd, oldPass);
+    appConfig.commitNow();
+}
+
+// R2-H1：未勾选"记住密码"时，秘密写入口必须完全不调用 protect()。
+// 旧实现在 writesToDisk=false 时仍无条件 protect，macOS/Linux 上会把明文
+// 密码 fork 进系统钥匙串。spy 后端把这次调用变成可断言的失败。
+void ConfigTest::secretIsNotProtectedWhenRememberUnchecked()
+{
+    AppConfig &appConfig = AppConfig::instance();
+    appConfig.commitNow();
+    const bool oldKeep = appConfig.data().getUserLoginInfo().keepPasswd;
+    const QString oldPass = appConfig.data().getUserLoginInfo().passwd;
+
+    g_countingSecretCodec.protectCalls = 0;
+    {
+        ScopedCodec codec(&g_countingSecretCodec);
+        core::ConfigStore store;
+        store.setValue(core::kLoginKeepPasswd, false);
+        store.setValue(core::kLoginPasswd, QStringLiteral("plain-login-pass"));
+
+        // 写入口判定不落盘：protect() 一次都不该被调用。
+        QCOMPARE(g_countingSecretCodec.protectCalls, 0);
+        // 明文仍同步到模型，本次登录照常可用。
+        QCOMPARE(appConfig.data().getUserLoginInfo().passwd, QStringLiteral("plain-login-pass"));
+        QSettings raw;
+        raw.sync();
+        QVERIFY2(!raw.contains(QString::fromLatin1(core::kLoginPasswd)),
+                 "unchecked remember must not reach disk at all");
+    }
+
+    // 勾选后同一个写入口必须重新调用 protect（证明 spy 计数确实生效）。
+    {
+        ScopedCodec codec(&g_countingSecretCodec);
+        g_countingSecretCodec.protectCalls = 0;
+        core::ConfigStore store;
+        store.setValue(core::kLoginKeepPasswd, true);
+        store.setValue(core::kLoginPasswd, QStringLiteral("enc-login-pass"));
+        QVERIFY2(g_countingSecretCodec.protectCalls > 0,
+                 "checked remember must call protect()");
+    }
+
+    // 复原单例活模型与磁盘，避免污染后续用例。
+    core::ConfigStore store;
+    store.setValue(core::kLoginKeepPasswd, oldKeep);
+    store.setValue(core::kLoginPasswd, oldPass);
+    appConfig.commitNow();
+}
+
+// R2-H2：protect() 期间（钥匙串嵌套事件循环）用户继续输入，后续按键重入
+// setValue 把模型推进到完整值。外层 protect 返回后绝不能用首字符旧值回写
+// 覆盖模型或磁盘，否则逐字输入被截断成 1 个字符。
+void ConfigTest::nestedInputIsNotOverwrittenByStaleProtect()
+{
+    AppConfig &appConfig = AppConfig::instance();
+    appConfig.commitNow();
+    const QString key = QString::fromLatin1(core::kEmailNotifyAuthCode);
+    const QVariant oldAuth = appConfig.data().value(key);
+
+    g_nestedInputSecretCodec.fired = false;
+    g_nestedInputSecretCodec.nestedKey = key;
+    g_nestedInputSecretCodec.nestedValue = QStringLiteral("full-auth-code");
+    {
+        ScopedCodec codec(&g_nestedInputSecretCodec);
+        core::ConfigStore store;
+        // 首字符触发 protect → codec 内嵌 setValue(完整值)。
+        store.setValue(key, QStringLiteral("f"));
+    }
+    QVERIFY2(g_nestedInputSecretCodec.fired, "nested input must have been triggered");
+
+    // 模型与磁盘都必须是嵌套写入的完整值，而不是外层的首字符 "f"。
+    QCOMPARE(appConfig.data().value(key).toString(), QStringLiteral("full-auth-code"));
+    QSettings raw;
+    raw.sync();
+    QCOMPARE(raw.value(key).toString(), QStringLiteral("enc:full-auth-code"));
+
+    // 复原单例活模型与磁盘。
+    core::ConfigStore store;
+    store.setValue(key, oldAuth);
     appConfig.commitNow();
 }
 

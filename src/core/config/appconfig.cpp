@@ -161,6 +161,16 @@ void AppConfig::noteModelMutation()
     live->m_revision.fetch_add(1, std::memory_order_relaxed);
 }
 
+quint64 AppConfig::currentRevision()
+{
+    // 版本计数只由界面线程读写；非界面线程不参与守卫，返回 0 表示"不可用"。
+    if (!isGuiThread()) {
+        return 0;
+    }
+    AppConfig *live = s_instance.load(std::memory_order_acquire);
+    return live == nullptr ? 0 : live->m_revision.load(std::memory_order_relaxed);
+}
+
 void AppConfig::touch()
 {
     // 活模型与提交定时器都只属于界面线程。非界面线程调用必须拒绝，

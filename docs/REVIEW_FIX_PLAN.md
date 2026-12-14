@@ -1,7 +1,8 @@
 # 代码评审修复计划
 
 > **最新状态（2026-12-14）**：来源《云映（12306 客户端）代码评审报告》，问题编号 H1–H2 / M1–M4 / A1–A6，共 12 项；**12 项全部实施并通过测试/门禁**。其中 A5 经两次需求收敛后定为「只记录 Analyse（analyzeBatch）耗时，超 10ms 告警」并完成。见下方「2026-12-14 新一轮评审修复计划」与「实施记录」。
-> 历史计划（2026-12-09）：来源 A1–A11、T1–T11，见本文件第 0–9 节。**两套编号相互独立，请勿混用。**
+> 历史计划（2026-12-09）：来源 A1–A11、T1–T11，见本文件第 0–9 节。
+> 追加计划（2026-12-14 第二轮）：R2-H1–H3 / R2-M7–M8 / R2-L1–L3 / R2-L6–L8，共 11 项，状态均为**待修复**；编号与上一轮 H/M/A 隔离，见「第二轮评审修复计划（R2）」章节。**三套编号相互独立，请勿混用。**
 
 ---
 
@@ -164,6 +165,155 @@ CONFIG=debug scripts/build.sh
 ```
 
 新增门禁脚本须同时加入 `scripts/gates.txt`。
+
+---
+
+## 2026-12-14 第二轮评审修复计划（R2）
+
+> 来源：用户追加的评审意见，按原报告顺序保留 H/M/L/A 分类，但统一加 `R2-` 前缀以与本文件上一轮 H1–H2 / M1–M4 / A1–A6 及 2026-12-09 历史 A1–A11 / T1–T11 隔离。第四部分架构节的 A1/A2 与上一轮 A1/A2 同名，务必用 `R2-A1`/`R2-A2` 区分。
+> 原文编号跳过 R2-L4/R2-L5，按原文保留，不补号。
+> 状态：13 项均已对照当前代码核实；**P0 三项（R2-H1/H2/H3）已修复并通过增量构建、全部单测与门禁**，其余 10 项待修复。其中 R2-A1 含报告表述需修正之处，见该项「核实」。
+> 核对日期：2026-12-14；下列位置为核实时的当前代码位置，实施时须再次按实际代码确认。
+
+### 总览
+
+| 优先级 | 编号 | 问题 | 状态 |
+|--------|------|------|------|
+| P0 | R2-H1 | 未勾选“记住密码”仍调用 `protectSecret`，明文进系统钥匙串 | 已修复 |
+| P0 | R2-H2 | 凭据保护期间嵌套事件循环重入，旧 `coerced` 覆盖新输入 | 已修复 |
+| P0 | R2-H3 | `SettingDialog` 早于 `NotificationService` 构造，7 个页面持有 `nullptr` | 已修复 |
+| P1 | R2-M7 | `reportSessionLost` 清空匿名快照后无重建路径 | 待修复 |
+| P1 | R2-M8 | 启动匿名引导快照被并发的 `initLoginCookie` 失败回包清空 | 待修复 |
+| P1 | R2-L1 | ExistingOrder 成功路径漏清 `candidateInfo`，下一轮误走 Resume | 待修复 |
+| P1 | R2-L2 | 混合模式“已有待支付候补订单”每轮重复 `checkFace` | 待修复 |
+| P1 | R2-L3 | 余票 `status=false` 且 `messages` 为空时无终态事实，等 15s 假超时 | 待修复 |
+| P1 | R2-L6 | `paymentStateChanged` 无消费者，支付失败在界面无可见结果 | 待修复 |
+| P1 | R2-L7 | `keepAuthCode=true` 时清空授权码无效，旧码仍发信 | 待修复 |
+| P1 | R2-L8 | 取消记住/删除秘密键只删 QSettings，钥匙串条目永久残留 | 待修复 |
+| P2 | R2-A1 | “无终态/静默失败”跨多域系统性缺失，缺统一终态事实 | 待修复 |
+| P2 | R2-A2 | MainWindow 隐式组装二十余组件，构造顺序缺陷且缺接线测试 | 待修复 |
+
+### P0 — 高危
+
+#### R2-H1 — 未勾选“记住密码”仍调用 `protectSecret`
+
+- 位置：`src/core/config/config_store.cpp:261-295`、`src/app/views/dialogs/logindialog.cpp` 的 `verifyInput()`、`include/core/config/config_schema.cpp:57`。
+- 核实：非持久化键在 `:265-267` 只把 `writesToDisk` 置为 `false`，但秘密绑定分支仍无条件在 `:279` 调用 `protectSecret()`；`kLoginKeepPasswd` 默认 `false`，登录框无条件 `setCredentials()`。因此 macOS/Linux 上即使用户未勾选，也会执行 `security add-generic-password` / `secret-tool store`；Windows 上则产生无谓 DPAPI 调用。
+- 修复方向：仅当 `writesToDisk` 为真时才调用 `protectSecret()`；未勾选时只做 `noteExternalWrite()` + `touch()`，不接触系统凭据后端。
+- 验收：spy 后端单测中 `keepPasswd=false` 时 `protect()` 调用次数必须为 0；登录仍拿到明文凭据。
+- **实施（2026-12-14）**：`config_store.cpp` secret 分支加 `&& writesToDisk` 守卫；`appconfig.h/.cpp` 新增只读 `currentRevision()`；`tst_config.cpp` 新增 `CountingSecretCodec` 与 `secretIsNotProtectedWhenRememberUnchecked`（未勾选 protect=0、勾选 protect>0），并修正 `secretIsNotPersistedWithoutBackend` 的隐含前置（显式勾选后再断言 no-backend 告警）。全部通过。
+
+#### R2-H2 — 嵌套事件循环返回后旧值覆盖新输入
+
+- 位置：`src/core/config/config_store.cpp:275-302`、`src/app/platform/secret_store.cpp:104-135`。
+- 核实：`runSecretTask()` 在 GUI 线程用 `QEventLoop` 等待 worker，嵌套循环会派发后续按键；重入 `setValue()` 虽因 `tryAcquire` 失败而快速返回，但外层仍在 `:300-301` 用进入保护前的 `coerced` 调用 `noteExternalWrite()`，把模型覆盖回首字符。邮箱授权码默认“记住”（`config_schema.cpp:39`），因此逐字输入会被截断。
+- 修复方向：在调用 `protectSecret()` 之前先写模型；返回后不再用旧值回写。或记录进入保护前的 `m_revision`，版本变化时跳过旧值 `noteExternalWrite()` 并合并最新值。根本上应按 key 串行化/合并 pending 值，禁止 GUI 嵌套循环里同键重入互相覆盖。
+- 验收：新增“嵌套输入期间按键不丢”回归测试；登录框在密码保护期间重试登录不再丢失最新输入。
+- **实施（2026-12-14）**：`setValue()` 把模型同步提前到 `protectSecret()` 之前，记录 `revisionAfterModelWrite()`；返回后若 `currentRevision()` 变化，判定为嵌套重入、跳过旧密文写盘，模型与去抖提交保留最新值。新增 `NestedInputSecretCodec` 与 `nestedInputIsNotOverwrittenByStaleProtect`（protect 内嵌 setValue 完整值，断言模型/磁盘均为完整值而非首字符）。全部通过。
+
+#### R2-H3 — `SettingDialog` 持有空 `NotificationService`
+
+- 位置：`src/app/shell/mainwindow.cpp` 构造函数中 `createDockWidget()` 与 `m_notifications = new app::NotificationService(...)` 的先后关系、`settingdialog.cpp:49-55`、各设置页（如 `wxnotifysettingspage.cpp` 的“测试”按钮）。
+- 核实：`createDockWidget()` 在 `m_notifications` 赋值之前调用，其中 `new SettingDialog(m_notifications, ...)` 把默认 `nullptr` 传给 7 个页面；之后没有 setter 修正。微信“测试”按钮直接 `m_notifications->sendWxNotify(msg)` 会空指针崩溃；邮件测试与 `wireServiceEvents()` 也会静默失败。
+- 修复方向：把 `NotificationService` 的创建与信号连接移到 `createDockWidget()` 之前，或由 `main.cpp` 组合根构造后注入。SettingDialog 采用非空契约（引用参数或构造期 `Q_ASSERT`），禁止再传空指针。
+- 验收：用真实 `NotificationService` 构造 `SettingDialog` 的接线测试；微信/邮件测试按钮与状态回执均可用。
+- **实施（2026-12-14）**：`mainwindow.cpp` 把 `m_notifications` 的 new 与两条 wx 回执连接上移到 `createDockWidget()` 之前；`settingdialog.cpp` 构造期加 `Q_ASSERT(m_notifications != nullptr)`、`setUp()` 加空指针 guard（release 防线，遵循 LogBus 单一出口不写日志）。因本套件的 widget 测试不编 netlib、完整 GUI 冒烟测试需引入大量链接依赖，改用新增门禁 `check_settingdialog_wiring.py`（校验构造顺序 + 非空契约 + 空指针 guard）+ 三个负向自测夹具锁回归；微信/邮件回执信号本身已有 `tst_mailrequest.cpp` 覆盖。全部通过。
+
+### P1 — 明确缺陷
+
+#### R2-M7 — 匿名会话快照清空后无重建路径
+
+- 位置：`src/net/login/loginclient.cpp:73-94`、`src/net/transport/cookieapi.cpp:217-239`、`src/app/main.cpp` 启动引导段。
+- 核实：`reportSessionLost()` 调用 `clearAnonymousSession()`；重新登录时 `captureAnonymousSession()` 发现 Jar 仍有 `tk`/`uamtk` 便直接返回 `false`，而启动引导只在初始化时执行一次，之后无 `establishAnonymousSession()` 路径。此后 Session 作用域查询持续失败关闭，直到重启或切换匿名查询开关。
+- 修复方向：监听 `loginStateLost` / `loginSucceeded`，读取当前配置快照后重新投递 `establishAnonymousSession(anonymousQuery)`；或在 `reportSessionLost()` 清空后立即按配置重新引导。
+- 验收：登录失效→重新登录→匿名查询可用；补对应 State/网络集成测试。
+
+#### R2-M8 — 启动匿名引导被 `initLoginCookie` 失败回包擦除
+
+- 位置：`src/net/login/loginclient.cpp:351-358`、`src/net/transport/cookieapi.cpp:230-238`。
+- 核实：`initLoginCookieReply()` 丢弃 `checkReplyOk()` 结果，无论回包是否成功都调用 `captureAnonymousSession()`；当 Jar 中没有 `JSESSIONID` 时，`:237` 直接 `m_anonymousSessionId.clear()`，可擦掉刚刚成功建立的匿名快照。已有 `tk`/`uamtk` 分支已改为“拒绝但不清空”，但无 `JSESSIONID` 分支仍会清空。
+- 修复方向：仅在 `checkReplyOk().isOk()` 时捕获；`captureAnonymousSession()` 在 Jar 无 `JSESSIONID` 时不清空已有快照，把清空职责唯一收敛到 `clearAnonymousSession()`。
+- 验收：并发引导成功 + `login.html` 失败时匿名快照保留；无 JSESSIONID 回包不擦除已有值。
+
+#### R2-L1 — ExistingOrder 成功路径漏清候补上下文
+
+- 位置：`src/net/orderflow/candidateflowcontroller.cpp:355-360`（对比 `:362-393` 的 `completeCandidateSuccess()`）、`src/net/orderflow/candidateflowcontroller.cpp` 的 `entry()` / Resume 分支、`include/core/orderflow/flow_machine.h` 的入口事件推导。
+- 核实：`completeExistingCandidateSuccess()` 只 `emit candidateFinished(true,true)` + `endRound()`，没有 `m_context.clearCandidate()`；而 `Succeeded` 不是 Failed/Cancelled，终态钩子不会清理。下一轮若 `diffDateTrain` 非空，`entryEvent()` 选 Resume，沿用旧日期条目并跳过 `chechFace()`/提交/乘客初始化。
+- 修复方向：`completeExistingCandidateSuccess()` 先 `m_context.clearCandidate()`；Resume 分支显式处理“无同日期匹配”（追加新条目并丢弃旧轮残留）；`confirmHB()` 仅在真正执行过提交时才跳过首个计划。
+- 验收：ExistingOrder 后立即改日期/车次再候补，必须从校验入口开始且不复用旧条目。
+
+#### R2-L2 — 混合模式“已有待支付候补订单”每轮重复 checkFace
+
+- 位置：`src/net/orderflow/candidateflowcontroller_replies.cpp` 的 `processCheckFaceReply()`、`src/app/shell/appcontroller.cpp` 的 `candidateFinished`/`grabStateChanged` 处理、`src/app/presentation/querypresenter.cpp` 的 `candidateEntry()` 投递。
+- 核实：混合模式返回“已有待支付候补订单”时只 `emit candidateFinished(false,false)`，随后走 Failed。当前 `m_candidateSucceeded` 仅在 `succeeded==true` 时置位，因此下一轮分析仍产出候选，`candidateEntry` 再次 `Begin → chechFace`，重复请求/日志/`flowTerminated`，直到用户停止。
+- 修复方向：增加会话级 `candidateBlocked`/`Settled` 标志（由 `grabStateChanged(true)` 复位），置位后关闭 `wantCandidate` 并丢弃 `candidateEntry`；或限制自动入口只允许从 Idle 进入。
+- 验收：混合模式遇到一次“已有待支付订单”后，后续查询不再发 `checkFace`；新一轮抓票标志复位后恢复。
+
+#### R2-L3 — 余票 `status=false` 且消息为空时无终态事实
+
+- 位置：`src/net/query/queryticket.cpp:239-254`、`src/app/shell/mainwindow.cpp` 的 `queryFailed` 与看门狗接线。
+- 核实：该分支已复位单飞名额并更新 `leftTicketUrl`，但只有 `messages` 非空才 `emit queryFailed()`；空消息时既不发 `queryFailed` 也不发 `ticketAnalysisReady`，界面保持“查询中”直到 15s 看门狗误报超时。
+- 修复方向：该分支无论 `messages` 是否为空都发终态 `FeedbackMessage`（如“余票接口地址已更新，请重试”）。
+- 验收：`{\"status\":false,\"messages\":[]}` 回包立即清忙态并提示，不触发看门狗假超时。
+
+#### R2-L6 — `paymentStateChanged` 零消费
+
+- 位置：`src/net/pay/payclient.cpp:75-96,181`、`src/app/shell/mainwindow.cpp` 的相关连接段。
+- 核实：全仓生产代码只有 `payclient.cpp:181` 一处 `emit paymentStateChanged()`，app 侧没有任何消费者；终态只 `logMessage(failureDetail)`。主动支付关闭后点“支付未支付订单”会因 `requireActivePay` 失败进入 Failed，界面无提示；“无待支付订单”与传输失败同理。
+- 修复方向：主界面订阅 `paymentStateChanged` 与失败事实，给出可见结果（提示/对话框/状态面板），并把 `failureDetail` 一并送到界面。
+- 验收：补 `PayClient → MainWindow` 接线测试；三条失败路径均有可见反馈。
+
+#### R2-L7 — `keepAuthCode=true` 时清空授权码无效
+
+- 位置：`src/app/views/dialogs/settings/notifysettingspage.cpp:129-145,291-297`、`src/core/config/config_schema.cpp:39`。
+- 核实：输入框 `textChanged` 的第一分支要求 `keepAuthCode && !text.isEmpty()`，第二分支要求 `!keepAuthCode`；空文本且 `keep=true` 时两分支都不命中，既不 `setValue` 也不 `remove`。退出时 `ConfigData::saveToStore()` 仍把模型里的旧授权码写回磁盘，通知服务继续用旧码发信。
+- 修复方向：空文本且 `keep=true` 时 `remove(kEmailNotifyAuthCode)`（或写空串并同步清理）；在模型层统一“清空即删除”语义，避免每个视图各写一套。
+- 验收：清空授权码后重启，模型与磁盘均为空，发信不再使用旧码。
+
+#### R2-L8 — 删除秘密键不清理系统凭据后端
+
+- 位置：`src/core/config/config_store.cpp:318-355`、`include/app/platform/secretbackend.h:27-57`、`src/app/views/dialogs/logindialog.cpp` 取消记住分支、`src/core/config/configdata.cpp` 的 `saveToStore()`。
+- 核实：`SecretBackend` 接口只有 `protect()`/`unprotect()`，没有 `remove()`；`ConfigStore::remove()` 只 `m_settings.remove(key)` 并复位模型。macOS/Linux 上钥匙串/Secret Service 中 service=yunying 的明文条目永久残留，同用户其他进程仍可读出。
+- 修复方向：`SecretBackend` 增加 `remove(key, error)`（Keychain `security delete-generic-password`，libsecret `secret-tool clear`）；`ConfigStore::remove()` 对秘密绑定经 `runSecretTask()` 调用删除；`saveToStore()` 中秘密键退回默认值时同样清理。
+- 验收：取消“记住密码/授权码”后系统凭据后端查询不到对应条目；spy 后端记录 `remove()` 调用。
+
+### P2 — 架构与设计
+
+#### R2-A1 — “无终态/静默失败”是系统性缺失，非孤立 bug
+
+- 位置：`include/core/orderflow/flow_machine.h`、`include/net/contracts/iloginservice.h` / `iqueryservice.h`、`src/app/shell/mainwindow.cpp` 的终态消费段，以及 `src/app/flows/sessionflow.cpp`。
+- 核实：报告列举的 5 条同源表现中，R2-L3（余票空消息无终态）、R2-L6（支付终态零消费）、R2-L2（候补既有订单循环重入）已在前文逐条核实属实。登录侧：`LoginClient` 在 `LoginFailed` 时只把 `failureDetail` 交给 `logMessage()`，`ILoginService` 未向界面发携带失败类别与终态结果的统一信号，登录按钮可能停在“登录中…”；登录探测的拒绝路径（如 `getLoginConf()` 的 `loginProbeRejected()`、`DispatchResult::ActionFailedNoTerminalEdge`）同样只 `logMessage()` 或不发事实——三态（成功/未登录/探测失败）在契约层未统一收口。乘车人获取失败的静默 `return` 散落在回包处理里，同样无终态出口。
+  - **报告表述需修正**：报告把“WX/SMTP 失败不回执”列为未核查同源表现，但当前 `NotificationService` 已有 `mailStatus()` / `wxNotifyStatus()` 回执信号，且在 `onWxNotifyReply()` / `onWxNotifyStatus()` / `mailFinished` 接线里对失败 emit 了可见提示；该域的问题实为 R2-H3 的构造顺序缺陷导致设置页 `wireServiceEvents()` 提前 return、回执接不上，而非“服务层不回执”。实施时按 R2-H3 修复，不重复造信号。
+- 根因：事实出口由各调用点自行决定是否 emit，状态机终态没有统一收口；界面侧没有“任何流程进入终态必有可见结果”的强制契约。
+- 修复方向：在 `FlowMachine` / 服务契约层定义统一终态事实（携带失败类别与终态结果），状态机进入 Failed / Cancelled / Succeeded 时统一发出，GUI 只消费这一事实；把“每条失败路径必须有终态信号”写成静态门禁或单测（可复用 `scripts/check_*.py` + `scripts/gates.txt` 的既有模式）。
+- 验收：新增终态门禁，覆盖查询/登录/支付/候补/通知五域的失败分支；每条失败路径均有对应终态事实断言；不因 R2-H3 修复重复添加回执信号。
+
+#### R2-A2 — MainWindow 构造函数隐式组装，制造 H3 且缺接线测试
+
+- 位置：`src/app/shell/mainwindow.cpp:330-493`（`createDockWidget()` 在 `:352`，`m_notifications = new app::NotificationService(...)` 在 `:478`），`src/app/main.cpp` 组合根。
+- 核实：构造函数内直接 `new` 出 `m_session`（`:334`）、`m_statusPanel`（`:348`）、`m_music`（`:359`）、`m_grab`（`:366`）、`m_notifications`（`:478`）、`m_appController`（`:484`）等二十余个组件，成员间依赖只靠代码先后，编译器与现有测试均无感知；R2-H3（`SettingDialog` 拿到空 `NotificationService`）正是这一根因的直接后果，在无任何告警下编译并穿过现有测试。`queryTicket()` 同时承担校验、输入组装、UI 忙碌态与网络命令，亦属此类。
+- 修复方向：非 UI 组件（服务、控制器、`NotificationService`、设置页依赖）由 `main.cpp` 组合根构造完成后注入 MainWindow；MainWindow 退化为信号路由与视图编排。为关键接线补“用真实组件构建窗口”的冒烟测试，构造期以非空契约（引用或 `Q_ASSERT`）固定依赖。
+- 验收：接线冒烟测试以真实 `NotificationService` 构建 `SettingDialog` 并验证微信/邮件测试按钮与状态回执；成员构造顺序不再由隐式先后决定；`queryTicket()` 的输入组装可独立测试。
+
+### 建议实施顺序
+
+1. **P0 先行（已完成）**：R2-H3 必现崩溃、R2-H1 安全/隐私问题、R2-H2 凭据保护嵌套覆盖三项均已修复并通过验证。
+2. **会话与状态机**：R2-M7/R2-M8 一起处理（都围绕匿名会话生命周期）；R2-L1/R2-L2 一起处理（都围绕候补终态清场与下一轮入口）。
+3. **终态与可见性**：R2-L3、R2-L6 都是“事实没送到界面”，可共用一轮 UI 接线测试。
+4. **秘密清理收尾**：R2-L7、R2-L8 都涉及“清空/删除即真正移除秘密”，建议同批修改并共用 spy 后端测试。
+5. **架构治理（R2-A1/R2-A2，建议单独排期）**：R2-A2 与 R2-H3 同根，宜与 P0 的 H3 一并处理（组合根注入 + 接线冒烟测试）；R2-A1 是跨多域系统性改造，放在 P0/P1 具体缺陷修完后统一设计统一终态事实与门禁，避免与单条修复互相冲突。
+
+### 验收方式
+
+```bash
+# 增量构建 + 全部单测 + 全部门禁（用户约定日常使用增量）
+QT_DIR=... MINGW_DIR=... INCREMENTAL=1 scripts/build.sh
+
+# 仅门禁
+python scripts/run_gates.py
+```
+
+新增门禁脚本须同时加入 `scripts/gates.txt`；涉及凭据后端的用例优先用 spy 后端，不依赖 macOS Keychain / libsecret 真实服务。
 
 ---
 

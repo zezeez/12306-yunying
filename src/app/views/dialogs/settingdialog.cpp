@@ -28,12 +28,22 @@ SettingDialog::SettingDialog(app::NotificationService *notifications, const Conf
     , m_config(config)
     , m_notifications(notifications)
 {
+    // R2-H3：非空契约。七个设置页（含微信/邮件"测试"按钮）都解引用这个
+    // 指针，绝不能为空。旧构造顺序把它设成 nullptr 时编译与测试都无感，
+    // 点微信"测试"即崩溃。构造期断言把这类顺序错误前置到可见处。
+    Q_ASSERT(m_notifications != nullptr);
 }
 
 SettingDialog::~SettingDialog() = default;
 
 void SettingDialog::setUp()
 {
+    // release 下 Q_ASSERT 被裁掉：这里再留一道防线，空指针时直接拒绝构建
+    // 七个页面，而不是让它们各自持有 nullptr 后在运行期随机崩溃。
+    // （不写日志：生产代码日志出口统一走 LogBus，见 check_log_sinks.py。）
+    if (m_notifications == nullptr) {
+        return;
+    }
     // 构建控件时 setChecked()/setValue() 会触发写配置的回调。这里统一挂起
     // 配置的持久化：初始化只读磁盘，不能反过来把旧值再写一遍。
     core::ConfigService::ConfigWriteGuard writeGuard;
