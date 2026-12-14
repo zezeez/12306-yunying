@@ -6,7 +6,7 @@
 > 这份清单存在的理由：评审 finding 14 指出文档里的数字没有生成机制，
 > 正在退化成不可信的「历史快照」。
 
-生成时的提交：`2214d1c`
+生成时的提交：`29f58d4`
 
 ## 测试
 
@@ -44,13 +44,13 @@
 
 ## 静态门禁
 
-- 门禁数量：**38**（清单唯一来源：`scripts/gates.txt`）
+- 门禁数量：**40**（清单唯一来源：`scripts/gates.txt`）
 
 ## 体量被盯住的文件
 
 | 文件 | 行数 |
 | --- | ---: |
-| `src/app/shell/mainwindow.cpp` | 1571 |
+| `src/app/shell/mainwindow.cpp` | 1567 |
 | `include/app/shell/mainwindow.h` | 269 |
 | `src/app/views/dialogs/settingdialog.cpp` | 209 |
 | `include/app/views/dialogs/settingdialog.h` | 100 |
@@ -58,7 +58,7 @@
 | `include/app/views/dialogs/settings/settingspage.h` | 54 |
 | `src/app/views/dialogs/settings/generalsettingspage.cpp` | 366 |
 | `include/app/views/dialogs/settings/generalsettingspage.h` | 47 |
-| `src/app/views/dialogs/settings/grabsettingspage.cpp` | 297 |
+| `src/app/views/dialogs/settings/grabsettingspage.cpp` | 291 |
 | `include/app/views/dialogs/settings/grabsettingspage.h` | 35 |
 | `src/app/views/dialogs/settings/candidatesettingspage.cpp` | 264 |
 | `include/app/views/dialogs/settings/candidatesettingspage.h` | 39 |
@@ -71,7 +71,7 @@
 
 ## net 契约信号
 
-- 契约头里的 `void ...(` 声明数（含信号与非信号方法）：**38**
+- 契约头里的 `void ...(` 声明数（含信号与非信号方法）：**39**
 
 > 事实信号与 UI 命令信号的逐条清单见 `docs/ARCHITECTURE.md` 的 net 契约一节。
 

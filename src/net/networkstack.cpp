@@ -344,10 +344,11 @@ void NetworkStack::wireDomainCollaboration()
     // 停抓票由 app 层监听 loginStateLost 自行做幂等停止；conf 重探由
     // LoginClient 自己按状态机决定是否进行，网络层不再重复驱动登录流程。
     connect(m_login.get(), &ILoginService::loginStateLost, this, [this]() {
+        // M3：isBusy() 是订单/候补任一活动的逻辑或。额外检查 orderState()!=Idle
+        // 会在「只有候补在跑」时漏掉 handleError()，候补流程滞留中间态。
+        // handleError() 内部已对两条流程各自 failIfActive()，这里只判忙即可。
         if (m_orderFlow && m_orderFlow->isBusy()) {
-            if (m_orderFlow->orderState() != core::orderflow::OrderFlowIdle) {
-                m_orderFlow->handleError();
-            }
+            m_orderFlow->handleError();
         }
     });
 }

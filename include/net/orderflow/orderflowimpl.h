@@ -8,6 +8,7 @@
 #include "core/orderflow/submit_command.h"
 #include "net/contracts/iorderflowservice.h"
 #include "net/common/presentationmessages.h"
+#include "net/common/protocolclient.h"
 #include "net/orderflow/candidateflowcontroller.h"
 #include "net/orderflow/orderflowcontroller.h"
 
@@ -64,21 +65,13 @@ public:
     void handleError();
 
 private:
-    // 运行时线程守卫（P2 补充项）：OrderFlowService 不是 ProtocolClient 子类，
+    // 运行时线程守卫（P2 补充项 / A4）：OrderFlowService 不是 ProtocolClient 子类，
     // 但同样只在网络线程执行。入口被 GUI 线程直接调用时，两个控制器的状态机
-    // 会与网络线程并发改写。守卫逻辑与 ProtocolClient::requireNetworkThread 一致。
-    // 返回 false 表示已拒绝调用方不得继续。
+    // 会与网络线程并发改写；守卫实现统一委托 net::requireNetworkThread，
+    // 不再在此复制一份比较/断言/日志。返回 false 表示已拒绝，调用方不得继续。
     bool requireNetworkThread(const char *entry) const
     {
-        if (QThread::currentThread() == thread()) {
-            return true;
-        }
-        Q_ASSERT_X(false, entry,
-                   "order flow 命令必须经 NetworkExecutor::post() 投递到网络线程");
-        const_cast<OrderFlowService *>(this)->logMessage(
-            QStringLiteral("OrderFlowService 入口 %1 被跨线程调用，已拒绝")
-                .arg(QString::fromLatin1(entry)));
-        return false;
+        return net::requireNetworkThread(this, entry, "OrderFlowService", m_log);
     }
 
     // 显式停止全部：两条流程各派发 Cancelled、停各自的计时器、复位状态机并

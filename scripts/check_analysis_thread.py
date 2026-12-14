@@ -157,8 +157,9 @@ def main() -> int:
     else:
         code = strip_code(mainwindow.read_text(encoding="utf-8", errors="replace"))
         on_query = function_body(code, "void MainWindow::queryTicket()", "bool MainWindow::isTicketFlowBusy")
-        if "core::analysis::AnalysisRequest" not in on_query:
-            violations.append("MainWindow must freeze AnalysisRequest when starting a query")
+        # A1：冻结动作收进纯构建器；窗口调用它即视为在发请求前冻结了请求。
+        if "app::buildQueryRequest(" not in on_query:
+            violations.append("MainWindow must freeze AnalysisRequest via buildQueryRequest()")
         # 评审 #11：代次登记从 queryTicket() 内联挪到构造期注入控制器 genSink；
         # 守护的契约不变——presenter 必须收到 beginRound 产出的代次。
         if "setGenSink" not in code or "setAnalysisGeneration" not in code:

@@ -84,8 +84,15 @@ struct InstallFsOps {
     std::function<bool(const QString &, const QString &)> renamePath;
     std::function<bool(const QString &, const QString &)> copyFile;
 };
+// A3：shouldAbort 在每个破坏性写入边界前被调用；返回 true 表示宿主已析构或
+// 本轮已取消，函数立即以 StagingMissing 终态返回，不再改安装目录。
 InstallResult publishStagedDirectoryWithOps(const QString &stagingDir, const QString &targetDir,
-                                            const InstallFsOps &ops);
+                                            const InstallFsOps &ops,
+                                            const std::function<bool()> &shouldAbort = {});
+
+// 真实文件系统的 InstallFsOps（QDir/QFile 操作）。通常由
+// publishStagedDirectory() 内部使用；调用方需要附加取消检查时取它再包一层。
+InstallFsOps realInstallFsOps();
 
 // 清理一轮更新留下的临时文件：包文件与暂存目录。
 //

@@ -51,9 +51,9 @@ public:
     static QString backendName();
 
     // 退出阶段在 commitNow() 之前调用：同步等待在途凭据任务结束，保证
-    // busyMutex 已释放、最终整份提交里的 secret 全部 writesToDisk=true。
-    // 不经事件循环——a.exec() 返回后仍可靠。
-    static void waitForPending();
+    // busy 许可已归还、最终整份提交里的 secret 全部 writesToDisk=true。
+    // 不经事件循环——a.exec() 返回后仍可靠；等待有上限，超时经 logBus 诊断。
+    static void waitForPending(core::LogBus *logBus = nullptr);
 };
 
 } // namespace app

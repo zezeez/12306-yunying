@@ -1,6 +1,7 @@
 #include <QtTest>
 
 #include <QFuture>
+#include <QThread>
 #include <QVector>
 #include <QtConcurrent>
 
@@ -57,6 +58,28 @@ public:
     }
 };
 
+// 模拟需要外部命令的钥匙串后端：强制 SecretStore 走 QtConcurrent offload
+// 路径，用来验证许可由 worker 线程归还（H1），而不是只在同步 DPAPI 路径上测。
+class BlockingTestBackend : public MemoryTestBackend
+{
+public:
+    bool blocksOnExternalProcess() const override { return true; }
+
+    bool protect(QString *out, const QString &key, const QString &plain,
+                 QString *error) const override
+    {
+        QThread::msleep(30);
+        return MemoryTestBackend::protect(out, key, plain, error);
+    }
+
+    bool unprotect(QString *plain, const QString &key, const QString &stored,
+                   QString *error) const override
+    {
+        QThread::msleep(30);
+        return MemoryTestBackend::unprotect(plain, key, stored, error);
+    }
+};
+
 // 凭据保管的落盘格式与后端协商。
 //
 // 背景（审查报告 Medium 第 8 条）：秘密原来用一把写死在二进制里的密钥
@@ -71,6 +94,9 @@ class SecretBackendTest : public QObject
 {
     Q_OBJECT
 
+private:
+    const app::SecretBackend *m_memoryBackend = nullptr;
+
 private slots:
     void initTestCase();
     void writableBackendIsNegotiated();
@@ -83,6 +109,8 @@ private slots:
     void emptyPlaintextNeedsNoBackend();
     // A1：反复 protect/unprotect 不泄漏 busy 守卫；退出期 drain 不卡死。
     void repeatedProtectNeverLeavesGuardLocked();
+    // H1：offload 路径的许可必须由 worker 归还，连续调用不得永久“正忙”。
+    void offloadedProtectReleasesGuardFromWorker();
     // P3-10：并发往返与 drain 后的再次写入；超时路径由门禁静态锁定。
     void concurrentProtectRoundTrips();
     void protectWorksAfterExitDrain();
@@ -97,7 +125,8 @@ private slots:
 void SecretBackendTest::initTestCase()
 {
     static MemoryTestBackend memoryBackend;
-    app::setWritableBackendOverrideForTesting(&memoryBackend);
+    m_memoryBackend = &memoryBackend;
+    app::setWritableBackendOverrideForTesting(m_memoryBackend);
 }
 
 // 本机必须协商出一个可写后端；写入格式必须带前缀（否则读的时候无从分派）。
@@ -230,6 +259,28 @@ void SecretBackendTest::repeatedProtectNeverLeavesGuardLocked()
                                   QStringLiteral("after-drain")).value);
     QVERIFY(back.ok);
     QCOMPARE(back.value, QStringLiteral("after-drain"));
+}
+
+// H1：强制走 offload 路径——GUI 线程取得许可、worker 线程归还。旧 QMutex
+// 实现是跨线程 unlock（未定义行为）；换成 QSemaphore 后，连续调用必须全部
+// 成功，且退出 drain 之后仍能写入。
+void SecretBackendTest::offloadedProtectReleasesGuardFromWorker()
+{
+    static BlockingTestBackend blockingBackend;
+    app::setWritableBackendOverrideForTesting(&blockingBackend);
+    const QString key = QStringLiteral("login/passwd");
+    for (int i = 0; i < 3; ++i) {
+        const QString plain = QStringLiteral("offloaded-%1").arg(i);
+        const auto stored = app::SecretStore::protect(key, plain);
+        QVERIFY2(stored.ok, qPrintable(stored.error));
+        const auto back = app::SecretStore::unprotect(key, stored.value);
+        QVERIFY2(back.ok, qPrintable(back.error));
+        QCOMPARE(back.value, plain);
+    }
+    app::SecretStore::waitForPending();
+    const auto after = app::SecretStore::protect(key, QStringLiteral("after-offload"));
+    QVERIFY2(after.ok, qPrintable(after.error));
+    app::setWritableBackendOverrideForTesting(m_memoryBackend);
 }
 
 // P3-10：多个工作线程同时 protect/unprotect，全部应成功；QtConcurrent 的

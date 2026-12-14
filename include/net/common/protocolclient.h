@@ -42,12 +42,28 @@ protected:
     // 逻辑 const：m_log 是引用成员，写日志不改变本对象状态；
     // 线程护栏等 const 方法也需要记录拒绝调用。
     void logMessage(const QString &message) const { m_log.post(message); }
+    core::LogBus &logBus() const { return m_log; }
     void netStatInc(NETHELPERSTAT stat) { m_metrics.inc(stat); }
 
 private:
     NetMetrics &m_metrics;
     core::LogBus &m_log;
 };
+
+// A4：网络域唯一的运行时线程守卫实现。ProtocolClient 派生类、OrderFlowService
+// 门面与 HttpTransport 全部委托到这里，不再各自复制一份比较/断言/日志代码。
+// context 必须是属于网络线程的对象；HttpTransport 不是 QObject，用线程锚成员。
+inline bool requireNetworkThread(const QObject *context, const char *entry,
+                                 const char *className, core::LogBus &log)
+{
+    if (QThread::currentThread() == context->thread()) {
+        return true;
+    }
+    Q_ASSERT_X(false, entry, "网络域命令必须经 NetworkExecutor::post() 投递到网络线程");
+    log.post(QStringLiteral("%1 入口 %2 被跨线程调用，已拒绝")
+                 .arg(QString::fromLatin1(className), QString::fromLatin1(entry)));
+    return false;
+}
 
 // 需要发请求的域类再叠加传输层依赖。
 class ProtocolClient : public EventClient
@@ -76,13 +92,7 @@ protected:
     bool requireNetworkThread(const QObject *context, const char *entry,
                               const char *className) const
     {
-        if (QThread::currentThread() == context->thread()) {
-            return true;
-        }
-        Q_ASSERT_X(false, entry, "网络域命令必须经 NetworkExecutor::post() 投递到网络线程");
-        logMessage(QStringLiteral("%1 入口 %2 被跨线程调用，已拒绝")
-                       .arg(QString::fromLatin1(className), QString::fromLatin1(entry)));
-        return false;
+        return net::requireNetworkThread(context, entry, className, logBus());
     }
 
     // 网络域读配置一律走这里。provider 由组合根（app/main.cpp）注入。

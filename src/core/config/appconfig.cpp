@@ -15,7 +15,14 @@ constexpr int kCommitDelayMs = 300;
 bool onGuiThread()
 {
     QCoreApplication *app = QCoreApplication::instance();
-    return app == nullptr || QThread::currentThread() == app->thread();
+    if (app != nullptr) {
+        return QThread::currentThread() == app->thread();
+    }
+    // A6：纯逻辑单测里没有 QCoreApplication。旧实现让任意线程都返回 true，
+    // 辅助线程因此能绕过所有"仅 GUI"断言。现在把首次调用线程记为界面线程，
+    // 其余线程一律拒绝；C++11 保证这个静态局部变量只初始化一次。
+    static QThread *const noAppGuiThread = QThread::currentThread();
+    return QThread::currentThread() == noAppGuiThread;
 }
 
 }

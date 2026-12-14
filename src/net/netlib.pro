@@ -77,6 +77,7 @@ HEADERS += \
     ../../include/net/common/nettypes.h \
     ../../include/net/common/netmetrics.h \
     ../../include/net/common/presentationmessages.h \
+    ../../include/net/common/processlatency.h \
     ../../include/net/transport/networkexecutor.h \
     ../../include/net/transport/request_handle.h \
     ../../include/net/networkstack.h \

@@ -12,6 +12,7 @@
 #include <functional>
 #include <memory>
 #include <utility>
+#include <vector>
 
 namespace core::orderflow {
 
@@ -102,6 +103,9 @@ private:
     QString m_domain;
     TimerFactory m_timerFactory;
     std::unique_ptr<FlowTimer> m_retryTimer;
+    // M4：超时回调里从 m_retryTimer 移出的对象先放这里，等下一次 stopRetry()/
+    // scheduleRetry()（回调栈之外）再析构，避免在自身回调中 delete 自己。
+    std::vector<std::unique_ptr<FlowTimer>> m_retiredTimers;
     std::unique_ptr<FlowTimer> m_pollTimer;
     // 当前轮询动作；startPollTimer() 每次覆盖它，旧动作不会被静默保留。
     std::function<void()> m_pollAction;

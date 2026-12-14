@@ -1,5 +1,6 @@
 #include "fakes.h"
 
+#include "app/controllers/queryrequestbuilder.h"
 #include "app/controllers/querysessioncontroller.h"
 #include "app/flows/sessionflow.h"
 #include "app/flows/stopstationflow.h"
@@ -13,6 +14,7 @@
 #include "core/log/log_bus.h"
 #include "core/protocol/stopstation.h"
 #include "core/protocol/updateinfo.h"
+#include "core/selection/selection_context.h"
 #include "net/transport/networkexecutor.h"
 
 #include <QDate>
@@ -45,6 +47,8 @@ private slots:
     void wantCandidateAnalysisStopsAfterCandidateSucceeded();
     void querySessionControllerOwnsGeneration();
     void querySessionClaimsAndNotifies();
+    // A1：请求组装是纯函数，不依赖 QWidget。
+    void queryRequestBuilderFreezesConfigAndSelection();
     void upgradeLauncherStartsDetached();
 };
 
@@ -848,17 +852,15 @@ void FlowTest::querySessionControllerOwnsGeneration()
     QVERIFY(session.roundActive());
 }
 
-// 评审 11：新编排走 claim -> 代次登记 -> 看门狗；stop 投递 cancel 并发出 UI 信号。
+// 评审 11 / A2：控制器自持单飞名额 -> 代次登记 -> 看门狗；stop 投递 cancel 并发出 UI 信号。
 void FlowTest::querySessionClaimsAndNotifies()
 {
     app::QuerySessionController session;
 
-    int claims = 0;
     int cancels = 0;
     quint64 sunkGeneration = 0;
     int watchdogSignals = 0;
     int stoppedSignals = 0;
-    session.setClaim([&claims]() { ++claims; return true; });
     session.setCancel([&cancels]() { ++cancels; });
     session.setGenSink([&sunkGeneration](quint64 g) { sunkGeneration = g; });
     connect(&session, &app::QuerySessionController::watchdogTimedOut,
@@ -866,43 +868,48 @@ void FlowTest::querySessionClaimsAndNotifies()
     connect(&session, &app::QuerySessionController::roundStopped,
             [&stoppedSignals]() { ++stoppedSignals; });
 
-    // claim 成功才推进代次并登记给 presenter；看门狗启动。
+    // 抢到 app 侧名额才推进代次并登记给 presenter；看门狗启动。
     const quint64 g1 = session.beginRound();
-    QCOMPARE(claims, 1);
     QCOMPARE(g1, quint64(1));
     QCOMPARE(sunkGeneration, g1);
     QVERIFY(session.watchdogActive());
 
-    // claim 失败：不得推进代次、不得启表、不得登记。
-    session.setClaim([]() { return false; });
+    // A2：名额未归还前第二次 beginRound 直接失败——不再询问 net 层，
+    // 也不推进代次、启表或登记（双击/定时器重合时不会作废在途结果）。
     QCOMPARE(session.beginRound(), quint64(0));
-    QCOMPARE(claims, 1);                 // 失败那次也调了 claim
-    QCOMPARE(session.generation(), g1);  // 代次未推进
-    QCOMPARE(sunkGeneration, g1);        // 登记未变
+    QCOMPARE(session.generation(), g1);
+    QCOMPARE(sunkGeneration, g1);
+    QVERIFY(session.watchdogActive());
 
-    // settle：停表，但代次不变、不投 cancel。
+    // settle：停表并归还名额，但代次不变、不投 cancel。
     session.settle();
     QVERIFY(!session.watchdogActive());
     QCOMPARE(cancels, 0);
     QCOMPARE(session.generation(), g1);
 
-    // stop：推进代次 + 投递 cancel + 发 roundStopped。
+    // stop：推进代次 + 投递 cancel + 发 roundStopped；名额同步归还。
     const quint64 g2 = session.stopRound();
     QCOMPARE(g2, quint64(2));
     QCOMPARE(sunkGeneration, g2);
     QCOMPARE(cancels, 1);
     QCOMPARE(stoppedSignals, 1);
     QVERIFY(!session.accepts(g1));
+    QVERIFY(session.accepts(g2));
 
     // 看门狗到期（缩短间隔实测触发）：推进代次 + cancel + 发 watchdogTimedOut。
+    // g3 能开出来本身即证明 stopRound 归还了名额。
     session.setWatchdogIntervalMs(20);
-    session.setClaim([]() { return true; });
     const quint64 g3 = session.beginRound();
     QCOMPARE(g3, quint64(3));
     QTRY_VERIFY_WITH_TIMEOUT(watchdogSignals == 1, 1000);
     QCOMPARE(cancels, 2);
     QVERIFY(!session.accepts(g3));
     QVERIFY(!session.watchdogActive());
+
+    // 看门狗超时归还名额后仍可继续下一轮（超时本身已推进一代到 4）。
+    const quint64 g4 = session.beginRound();
+    QCOMPARE(g4, quint64(5));
+    QVERIFY(session.watchdogActive());
 }
 
 // M9/H3：启动策略走 detached，成功返回 pid、失败返回 0；不保留进程实例。
@@ -931,6 +938,37 @@ void FlowTest::upgradeLauncherStartsDetached()
         return true;
     });
     QCOMPARE(bogus.startDetached(QStringLiteral("x")), qint64(0));
+}
+
+void FlowTest::queryRequestBuilderFreezesConfigAndSelection()
+{
+    ConfigData config;
+    config.userConfig.tourDate = QStringLiteral("2026-12-20");
+    config.candidateSetting.isCandidate = true;
+    config.candidateSetting.onlyCandidate = false;
+    config.candidateSetting.prioCandidate = true;
+
+    core::SelectionContext selection;
+    selection.seatTypes = { QStringLiteral("A"), QStringLiteral("F") };
+
+    const auto request = app::buildQueryRequest(config, selection, 7, true, false);
+    QCOMPARE(request.generation, quint64(7));
+    QCOMPARE(request.date, QStringLiteral("2026-12-20"));
+    QCOMPARE(request.seatTypes, selection.seatTypes);
+    QVERIFY(request.grabMode);
+    QVERIFY(request.wantTicket);
+    QVERIFY(request.candidateFirst);
+    QVERIFY(!request.onlyCandidate);
+    QCOMPARE(request.candidateSnapshot.context.seatTypes, selection.seatTypes);
+    QCOMPARE(request.ticketSnapshot.context.seatTypes, selection.seatTypes);
+
+    // 候补已兑现时不再产出候选分析；非抢票时按普通查询处理。
+    const auto afterCandidate = app::buildQueryRequest(config, selection, 8, true, true);
+    QVERIFY(!afterCandidate.wantCandidate);
+    const auto manual = app::buildQueryRequest(config, selection, 9, false, false);
+    QVERIFY(!manual.grabMode);
+    QVERIFY(!manual.wantTicket);
+    QVERIFY(!manual.wantCandidate);
 }
 
 QTEST_MAIN(FlowTest)

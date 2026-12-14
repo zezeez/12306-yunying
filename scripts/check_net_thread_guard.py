@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """A6/T4/T5 门禁：线程契约从注释提升为代码。
 
-1. ProtocolClient 基类提供统一的 requireNetworkThread(context, entry, className)，
+1. net 域提供唯一的 requireNetworkThread(context, entry, className, log) 实现，
+   ProtocolClient/OrderFlowService/HttpTransport 全部委托它，不留复制版本；
    PayClient/QueryTicket/LoginClient/SupportClient/MidTrainQuery 都经它守卫命令入口；
 2. 各门面的命令入口清单从 I*Service 契约的 virtual void 声明自动提取，入口函数体内
    必须调用 requireNetworkThread；MidTrainQuery 的值成员 QTimer 不经 NetworkStack 转调，
@@ -57,6 +58,8 @@ def main() -> int:
     root = Path(args.root).resolve()
 
     base = strip_comments((root / "include/net/common/protocolclient.h").read_text(encoding="utf-8"))
+    transport_h = strip_comments((root / "include/net/transport/httptransport.h").read_text(encoding="utf-8"))
+    transport_cpp = strip_comments((root / "src/net/transport/httptransport.cpp").read_text(encoding="utf-8"))
     exec_h = strip_comments((root / "include/net/transport/networkexecutor.h").read_text(encoding="utf-8"))
     exec_cpp = strip_comments((root / "src/net/transport/networkexecutor.cpp").read_text(encoding="utf-8"))
     app_h = strip_comments((root / "include/core/config/appconfig.h").read_text(encoding="utf-8"))
@@ -73,8 +76,10 @@ def main() -> int:
     problems: list[str] = []
 
     # 1. 基类统一守卫 + 各派生类委托。
-    if "requireNetworkThread(const QObject *context" not in base:
-        problems.append("protocolclient.h: 缺少统一 requireNetworkThread 守卫")
+    if "inline bool requireNetworkThread(const QObject *context" not in base:
+        problems.append("protocolclient.h: 缺少唯一的 net::requireNetworkThread 共享实现")
+    if "net::requireNetworkThread(context, entry, className, logBus())" not in base:
+        problems.append("protocolclient.h: ProtocolClient 须委托共享守卫，不得复制实现")
     for name, src in (("PayClient", pay), ("QueryTicket", query),
                       ("LoginClient", login), ("SupportClient", support_misc + support_update),
                       ("MidTrainQuery", mid)):
@@ -128,10 +133,8 @@ def main() -> int:
     # 只取会改状态的 void 命令（排除 const 状态查询）。
     if "bool requireNetworkThread(const char *entry) const" not in of_h:
         problems.append("orderflowimpl.h: 缺少 OrderFlowService 运行时线程守卫")
-    if "QThread::currentThread() == thread()" not in of_h:
-        problems.append("orderflowimpl.h: 守卫须比较 QThread::currentThread() 与 this->thread()")
-    if "Q_ASSERT_X(false, entry" not in of_h:
-        problems.append("orderflowimpl.h: 跨线程入口须断言并拒绝（A6 测试注入点）")
+    if "net::requireNetworkThread(this, entry, \"OrderFlowService\", m_log)" not in of_h:
+        problems.append("orderflowimpl.h: 守卫须委托共享实现，不得复制比较/断言/日志")
     iface = strip_comments((root / "include/net/contracts/iorderflowservice.h").read_text(encoding="utf-8"))
     command_names = command_entries(iface)
     for name in command_names:
@@ -140,6 +143,19 @@ def main() -> int:
             problems.append(f"orderflowimpl.cpp: 找不到门面入口 {name}()")
         elif "requireNetworkThread" not in body:
             problems.append(f"orderflowimpl.cpp: {name}() 缺少 requireNetworkThread 守卫")
+
+    # 2c. A4：HttpTransport::send 是请求进入 QNAM 的唯一咽喉，必须有统一闸口。
+    if "bool requireNetworkThread(const char *entry) const" not in transport_h:
+        problems.append("httptransport.h: 缺少线程守卫声明")
+    if "QObject m_threadAnchor" not in transport_h:
+        problems.append("httptransport.h: 非 QObject 传输层需要线程锚点")
+    send_body = func_body(transport_cpp, r"QNetworkReply \*HttpTransport::send\(")
+    if send_body is None:
+        problems.append("httptransport.cpp: 找不到 send() 实现")
+    elif "requireNetworkThread(\"send\")" not in send_body:
+        problems.append("httptransport.cpp: send() 缺少统一线程闸口")
+    if "net::requireNetworkThread(&m_threadAnchor, entry, \"HttpTransport\", logBus())" not in transport_cpp:
+        problems.append("httptransport.cpp: 传输层守卫须委托共享实现")
 
     # 3. hook 构造期常量。
     if "setBeforePostHook" in exec_h or "m_hookConfigured" in exec_h:

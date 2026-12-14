@@ -150,10 +150,33 @@ def main() -> int:
     if "m_processStarter" not in proxy or "m_processStarter(process" not in proxy:
         problems.append("cdnproxy.cpp: apply() 必须把启动动作让给注入的 starter")
 
-    # 7. 评审 13：在途 socket 析构要用真实 TLS 路径验证，锁定测试存在。
+    # 7. H2/M1：显式 Phase 状态机 + 统一进程回收。
+    if "enum class Phase" not in proxy_h or "m_phase" not in proxy_h:
+        problems.append("cdnproxy.h: Controller 缺少显式 Phase（Idle/Stopping/Running）")
+    if "Phase::Stopping" not in proxy:
+        problems.append("cdnproxy.cpp: 终止中的旧进程必须进入 Phase::Stopping")
+    finalize_body = function_body(proxy, r"void Controller::finalizeProcess\(")
+    if finalize_body is None or "deleteLater()" not in finalize_body:
+        problems.append("cdnproxy.cpp: 缺少统一 finalizeProcess()，finished/kill 兜底都须回收 QProcess")
+    if "void Controller::onTerminatedFinished" not in proxy:
+        problems.append("cdnproxy.cpp: 缺少旧进程终止完成收口 onTerminatedFinished()")
+    term_body = function_body(proxy, r"void Controller::terminateProcess\(")
+    if term_body is None:
+        problems.append("cdnproxy.cpp: 无法定位 terminateProcess() 函数体")
+    else:
+        stop_guard = term_body.find("if (m_phase != Phase::Stopping)")
+        start_at = term_body.find("startPendingConfig()")
+        if stop_guard < 0 or start_at < 0 or stop_guard > start_at:
+            problems.append(
+                "cdnproxy.cpp: terminateProcess 只能在非 Stopping 时同步启动待应用配置")
+    if "Q_ASSERT(m_process == nullptr)" not in proxy:
+        problems.append("cdnproxy.cpp: startPendingConfig 缺少 m_process 为空的入口断言")
+
+    # 9. 评审 13：在途 socket 析构要用真实 TLS 路径验证，锁定测试存在。
     tests = (root / "tests/net/cdn/tst_cdn.cpp").read_text(encoding="utf-8", errors="replace")
     for case in ("destroyWithInFlightSocketIsSafe", "controllerFailedToStartIsReported",
-                 "fakeProcessNeverSignalsStartedTimesOut", "lateFinishedFromOldGenerationIsIgnored"):
+                 "fakeProcessNeverSignalsStartedTimesOut", "lateFinishedFromOldGenerationIsIgnored",
+                 "oldProcessIsReclaimedAfterRestart"):
         if case not in tests:
             problems.append(f"tests/net/cdn/tst_cdn.cpp: 缺少评审 13 用例 {case}")
 

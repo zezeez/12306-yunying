@@ -135,17 +135,18 @@ Controller::Controller(Runtime &runtime, core::LogBus *log, QString program, QOb
 Controller::~Controller()
 {
     // 析构仍在网络线程：只 terminate + disconnect，绝不 waitFor*。
-    // socket/进程都以本对象为父，Qt 父树会在事件循环收尾时回收。
+    // 正在终止的旧进程（m_process 已置空）也必须收掉，否则端口与管道句柄泄漏。
     ++m_generation;
     clearStartTimeout();
-    if (QProcess *process = m_process.data()) {
-        QObject::disconnect(process, nullptr, nullptr, nullptr);
+    QPointer<QProcess> process = m_process ? m_process : m_terminatingProcess;
+    if (process) {
+        QObject::disconnect(process.data(), nullptr, nullptr, nullptr);
         if (process->state() != QProcess::NotRunning) {
             process->terminate();
         }
-        process->deleteLater();
-        m_process = nullptr;
+        finalizeProcess(process);
     }
+    m_restartScheduled.reset();
     m_runtime.setState(false, m_runtime.port());
 }
 
@@ -195,6 +196,22 @@ void Controller::scheduleStartTimeout(QProcess *process, int generation)
     m_startTimer->start(m_startTimeoutMs > 0 ? m_startTimeoutMs : kStartTimeoutMs);
 }
 
+void Controller::finalizeProcess(const QPointer<QProcess> &process)
+{
+    if (!process) {
+        return;
+    }
+    QObject::disconnect(process.data(), nullptr, nullptr, nullptr);
+    if (m_process == process) {
+        m_process.clear();
+    }
+    if (m_terminatingProcess == process) {
+        m_terminatingProcess.clear();
+    }
+    // finished 与 kill 兜底都走这里，避免每次配置变更留下已结束的 QProcess（M1）。
+    process->deleteLater();
+}
+
 void Controller::onProcessFinished(QProcess *process, int generation)
 {
     // 报告点名的缺陷：旧进程晚退时不得改写新代理的 runtime。
@@ -208,8 +225,24 @@ void Controller::onProcessFinished(QProcess *process, int generation)
     }
     m_runtime.setState(false, m_runtime.port());
     writeLog(m_lastError);
-    m_process = nullptr;
-    process->deleteLater();
+    finalizeProcess(process);
+    m_phase = Phase::Idle;
+    startPendingConfig();
+}
+
+void Controller::onTerminatedFinished(QPointer<QProcess> process,
+                                      const std::shared_ptr<bool> &restartScheduled)
+{
+    if (!restartScheduled || *restartScheduled) {
+        return;
+    }
+    *restartScheduled = true;
+    clearStartTimeout();
+    finalizeProcess(process);
+    m_restartScheduled.reset();
+    m_phase = Phase::Idle;
+    // H2：启动动作只从这里进入——旧进程已确认退出，端口已释放。
+    startPendingConfig();
 }
 
 void Controller::terminateProcess()
@@ -220,60 +253,62 @@ void Controller::terminateProcess()
     m_process = nullptr;
     m_runtime.setState(false, m_runtime.port());
     if (!process) {
-        // 没有旧进程：待应用配置可立即启动（无需等 finished）。
-        startPendingConfig();
+        // H2：空指针可能意味着「旧进程仍在终止」。此时绝不能同步启动新进程，
+        // 否则连续 apply 会让新旧代理争用同一端口；由旧进程的 finished 收口。
+        if (m_phase != Phase::Stopping) {
+            m_phase = Phase::Idle;
+            startPendingConfig();
+        }
         return;
     }
-    const int termGeneration = m_generation;
+
+    m_phase = Phase::Stopping;
+    m_terminatingProcess = process;
     // 先断开旧回调：终止途中的 error/finished 不再改写共享状态。
     QObject::disconnect(process.data(), nullptr, nullptr, nullptr);
-    // P1-9：挂一个一次性 finished 回调——旧进程真正退出后才启动新配置。
-    // 这是"停旧→启新"的事件驱动衔接点；FakeProcess 也会发 finished，测试可覆盖。
-    // 用 shared_ptr 而非栈引用：三个回调异步执行，栈变量会悬空。
+    // 用 shared_ptr 而非栈引用：finished 与 kill 兜底两个异步回调共享一次性闸门。
     auto restartScheduled = std::make_shared<bool>(false);
+    m_restartScheduled = restartScheduled;
     QObject::connect(process.data(), &QProcess::finished, this,
-                     [this, termGeneration, restartScheduled](int, QProcess::ExitStatus) {
-        if (termGeneration != m_generation || *restartScheduled) {
-            return;
-        }
-        *restartScheduled = true;
-        startPendingConfig();
+                     [this, process, restartScheduled](int, QProcess::ExitStatus) {
+        onTerminatedFinished(process, restartScheduled);
     });
     if (process->state() == QProcess::NotRunning) {
-        // 已退出：finished 不会再到达，直接触发一次待应用配置。
-        *restartScheduled = true;
-        startPendingConfig();
-        process->deleteLater();
+        // 已退出：finished 不会再到达，直接触发一次收口。
+        onTerminatedFinished(process, restartScheduled);
         return;
     }
     process->terminate();
-    // 事件驱动兜底：宽限期后仍存活才 kill（Windows GUI 助手对 terminate 无响应）；
-    // kill 后 finished 会到达并触发待应用配置；若 fake 不发 finished，这里补一次。
+    // 事件驱动兜底：宽限期后仍存活才 kill（Windows GUI 助手对 terminate 无响应）。
     QTimer::singleShot(kTerminateGraceMs, this,
-                       [this, process, termGeneration, restartScheduled]() {
+                       [this, process, restartScheduled]() {
         if (!process || process->state() == QProcess::NotRunning) {
             return;
         }
         process->kill();
-        if (!*restartScheduled && termGeneration == m_generation) {
-            *restartScheduled = true;
-            // kill 可能异步才发 finished，再给一拍让端口释放后启动新配置。
-            QTimer::singleShot(50, this, [this]() { startPendingConfig(); });
-        }
+        // kill 可能异步才发 finished；若 fake 不发，这里补一次收口。
+        onTerminatedFinished(process, restartScheduled);
     });
 }
 
 void Controller::startPendingConfig()
 {
+    Q_ASSERT(m_process == nullptr);
+    if (m_phase == Phase::Running) {
+        return;
+    }
     if (!m_pendingConfig) {
+        m_phase = Phase::Idle;
+        return;
+    }
+    // 被后续 apply/stop 取代（generation 已变）则丢弃这次待应用配置。
+    if (m_pendingGeneration != m_generation) {
+        m_pendingConfig.reset();
+        m_phase = Phase::Idle;
         return;
     }
     const Config config = *m_pendingConfig;
     m_pendingConfig.reset();
-    // 被后续 apply/stop 取代（generation 已变）则丢弃这次待应用配置。
-    if (m_pendingGeneration != m_generation) {
-        return;
-    }
     startProcess(config);
 }
 
@@ -324,6 +359,7 @@ void Controller::startProcess(const Config &config)
     if (!QFileInfo::exists(program)) {
         m_lastError = QObject::tr("找不到 CDN 代理子进程：%1").arg(program);
         writeLog(m_lastError);
+        m_phase = Phase::Idle;
         return;
     }
 
@@ -334,6 +370,7 @@ void Controller::startProcess(const Config &config)
     // QPointer 捕获：进程被回收后回调里判空，绝不碰悬空指针。
     QPointer<QProcess> weak = process;
     m_process = weak;
+    m_phase = Phase::Running;
 
     QObject::connect(process, &QProcess::errorOccurred, this,
                      [this, weak, generation](QProcess::ProcessError error) {
@@ -344,13 +381,11 @@ void Controller::startProcess(const Config &config)
             m_lastError = QObject::tr("CDN 代理子进程异常（错误码 %1）").arg(int(error));
             m_runtime.setState(false, m_runtime.port());
             writeLog(m_lastError);
-            // FailedToStart 时进程根本没起来，finished 可能不来：显式回收局部 process。
+            // FailedToStart 时进程根本没起来，finished 可能不来：统一回收局部 process。
             clearStartTimeout();
-            if (weak) {
-                QObject::disconnect(weak.data(), nullptr, nullptr, nullptr);
-                weak->deleteLater();
-            }
-            m_process = nullptr;
+            finalizeProcess(weak);
+            m_phase = Phase::Idle;
+            startPendingConfig();
         }
     });
     QObject::connect(process, &QProcess::finished, this,

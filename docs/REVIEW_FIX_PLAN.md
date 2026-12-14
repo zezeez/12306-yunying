@@ -1,13 +1,173 @@
 # 代码评审修复计划
 
-> 来源：架构/设计问题与多线程问题评审报告（A1–A11、T1–T11）
-> 生成日期：2026-12-09
-> 性质：**只读规划文档**，未修改任何代码。所有证据已对照当前代码逐条核实。
-> 基线分支：`refactor/architecture-and-ui-layout`（核对时工作区干净）
+> **最新状态（2026-12-14）**：来源《云映（12306 客户端）代码评审报告》，问题编号 H1–H2 / M1–M4 / A1–A6，共 12 项；**12 项全部实施并通过测试/门禁**。其中 A5 经两次需求收敛后定为「只记录 Analyse（analyzeBatch）耗时，超 10ms 告警」并完成。见下方「2026-12-14 新一轮评审修复计划」与「实施记录」。
+> 历史计划（2026-12-09）：来源 A1–A11、T1–T11，见本文件第 0–9 节。**两套编号相互独立，请勿混用。**
 
 ---
 
-## 0. 核对结论
+## 2026-12-14 新一轮评审修复计划（H/M/A）
+
+> 来源：《云映（12306 客户端）代码评审报告》
+> 评审范围：`src/` 约 4.1 万行（corelib → netlib → app），重点为跨线程契约、生命周期管理与架构分层。
+> 状态：**12 项全部完成**。A5 原为「net 线程 CPU 时间预算与度量」，先改为「记录余票/候补流程处理时间」，最终按用户要求收窄为「只记录 Analyse（analyzeBatch）耗时，超 10ms 告警」后实施。下列行号是评审时位置，实施时已按实际代码核对。
+> 注意：下列行号来自评审报告，实施前需按当前代码核对实际位置。
+
+### 优先级总览
+
+| 优先级 | 编号 | 问题 | 会话任务 | 状态 |
+|--------|------|------|----------|------|
+| P0 | H1 | SecretStore 跨线程解锁 + 在途计数窗口 | #4 | 已完成 |
+| P0 | H2 | CDN 代理控制器端口竞争 | #5 | 已完成 |
+| P1 | M1 | CDN 代理 QProcess 对象泄漏 | #6 | 已完成 |
+| P1 | M2 | infoMessage 语义重载误停查询看门狗 | #7 | 已完成 |
+| P1 | M3 | 登录态丢失漏处理候补流程 | #8 | 已完成 |
+| P2 | M4 | FlowTimer 回调期自毁契约与 UAF 隐患 | #9 | 已完成 |
+| P2 | A3 | UpgradeManager 析构后安装任务越界写入 | #10 | 已完成 |
+| P2 | A1 | MainWindow 查询编排职责未收敛 | #11 | 已完成 |
+| P2 | A2 | GUI 直调 net 层 `tryBeginTicketQuery` 破坏边界 | #12 | 已完成 |
+| P3 | A4 | `HttpTransport::send` 缺统一线程闸口 | #13 | 已完成 |
+| P3 | A5 | Analyse（analyzeBatch）耗时超 10ms 告警（需求变更） | #14 | 已完成 |
+| P3 | A6 | 其他代码质量问题（4 项） | #15 | 已完成 |
+
+### 实施记录（2026-12-14）
+
+- **H1**：`QMutex` 换成 worker 可合法释放的 `QSemaphore`；在途计数在 GUI 投递前 +1；`waitForPending()` 改为有界等待并保留诊断日志；异常路径归还许可。补 offload 路径回归测试与门禁。
+- **H2 / M1**：CDN 控制器引入显式 `Phase`（Idle/Stopping/Running），新进程只从旧进程 `finished` / 确认 NotRunning 路径启动；统一 `finalizeProcess()` 并补 `deleteLater()`；NetworkStack 的客户端配置由控制器负责重启衔接。
+- **M2**：`infoMessage` 拆为 `queryFailed` / `passengerNotice`；只有前者 `settle()` 并清忙态；架构文档、测试与门禁同步更新。
+- **M3**：`loginStateLost` 简化为按 `isBusy()` 判定，`handleError()` 内部同时 fail 订单与候补两条流程。
+- **M4**：`FlowTimer` 接口写明"回调返回后实现对象可能已销毁"；`FlowStrategy` 延迟销毁定时器；补回调内自毁测试与专用门禁。
+- **A3**：安装写入函数增加 `shouldAbort` 剪除点，`UpgradeManager` 以弱令牌在每次破坏性操作前检查宿主存活。
+- **A1**：新增纯函数 `app::buildQueryRequest()` 并脱离 QWidget 单测；MainWindow 只做控件读取与 UI 副作用。
+- **A2**：单飞名额上移到 `QuerySessionController` 的自有原子量；GUI 不再直调 `tryBeginTicketQuery()` / `isTicketQueryInFlight()`；新增静态门禁拦截回归。
+- **A4**：net 域线程守卫收敛为单一共享实现；`HttpTransport::send()` 增加统一闸口与非 QObject 线程锚点；补跨线程 send 测试与门禁夹具。
+- **A6**：删除无使用者的 `m_pendingAnalysis` 与重复 token 不变式；收紧无 `QCoreApplication` 时的 GUI 线程判定；抑制写入诊断改为进程级、互斥保护。
+- **A5（需求变更）**：先由用户改为「记录余票/候补流程处理耗时」，随后进一步收窄为「只记录 Analyse 耗时」。新增 `net::ProcessLatencyGuard`（`include/net/common/processlatency.h`，steady_clock 墙钟计时，默认阈值 10ms，仅超阈值时经 LogBus 告警，文案含流程名与毫秒数）；守卫只包住 `queryTicketReply()` 中的 `core::analysis::analyzeBatch(request)` 调用，解析、选行、快照补齐与候补回包流程均不挂钩；新增 `check_process_latency.py` 门禁与自测夹具（含「候补流程新增守卫必红」），`tst_net.cpp` 补「超阈值告警/未超不刷屏」运行时用例。
+- **实施中发现并修正**：A1 引入的构建器存在编译错误（`ConfigData` 命名空间、`quint64` 声明、测试日期类型），此前增量脚本未将其判为失败；已在 A4 阶段修正并重新验证。后续构建以 `build-release/build.log` 无 error/warning 为准。
+- **验证方式**：`QT_DIR=... MINGW_DIR=... INCREMENTAL=1 scripts/build.sh`（增量构建 + 全部单测 + 40 项门禁 + 门禁自测），最终全部通过；`build-release/build.log` 无 error/warning。12 项全部完成。
+
+### P0 — 必须优先处理
+
+#### H1 — SecretStore 跨线程解锁与在途计数窗口（任务 #4）
+
+- 位置：`secret_store.cpp:98`、`secret_store.cpp:79-88`、`main.cpp:233`
+- 问题：GUI 线程 `tryLock()`、QtConcurrent worker 中 `TaskGuard` 析构 `unlock()`，违反 QMutex 必须由加锁线程解锁的契约（Windows 下 SRWLock 属未定义行为）。`inFlightCount` 直到 worker 内才 +1，任务入队到开始执行存在窗口，退出时 `waitForPending()` 可能提前返回，导致静态对象析构与 worker 并发。另有无限自旋等待，以及 `QtConcurrent::run` 抛异常时锁永久悬挂。
+- 修复方向：用 `std::counting_semaphore<1>` 替换 QMutex（worker 端 release 合法），或改为 worker 内 `tryLock()` 并把“忙”作为任务结果返回；计数改为 GUI 侧投递前 +1、finished 对称递减；`waitForPending` 加总时限与诊断日志；异常路径释放锁。
+- 验收：无跨线程 QMutex 解锁；退出路径有界；补充并发与退出阶段测试。
+
+#### H2 — CDN 代理控制器端口竞争（任务 #5）
+
+- 位置：`cdnproxy.cpp:215-264`、`cdnproxy.cpp:300-318`、`networkstack.cpp:209-274`
+- 问题：`terminateProcess()` 先把 `m_process` 置空，旧进程尚未退出即可能 `startPendingConfig()`；连续调用 `apply()`，或 `stop() → TLS 探测 → apply()` 的常规路径都会落入竞争窗口，新代理 bind 失败、`m_pendingConfig` 已消费且无法回退，状态机与真实进程状态脱节。
+- 修复方向：引入显式 `enum class Phase { Idle, Stopping, Running }`；`startPendingConfig()` 只从 `finished` / 确认 NotRunning 路径进入，入口断言 `m_process == nullptr`；`apply()` 只挂起配置并请求终止；端口占用时回退旧配置。
+- 验收：连续 apply、stop→apply 两条路径下新旧进程不重叠；失败可回退。
+
+### P1 — 明确缺陷，修复量小
+
+#### M1 — QProcess 对象泄漏（任务 #6）
+
+- 位置：`cdnproxy.cpp:215-264`
+- 问题：异步终止路径（`finished` lambda 与 kill 兜底 timer）均未 `deleteLater()`，仅同步 NotRunning 分支有；每次配置变更或关闭代理都会留下已结束的 QProcess 及管道句柄，长期运行无界增长。
+- 修复方向：统一 `finalizeProcess(QPointer<QProcess>)` 辅助函数，`finished` 与 kill 兜底均判空后 `deleteLater()`。
+- 验收：反复切换 CDN 后进程对象数不增长。
+
+#### M2 — infoMessage 语义重载误停查询看门狗（任务 #7）
+
+- 位置：`queryticket.cpp:232-245`、`queryticket.cpp:441-444`、`mainwindow.cpp:524-549`
+- 问题：查询失败与乘车人列表提示共用 `infoMessage`，GUI 把每条都当作“本轮查询结束”执行 `settle()` + `setQueryBusy(false)`。查询在途时无关提示停掉看门狗；若回包丢失，net 单飞停在 InFlight，下一轮 `beginRound()` CAS 失败且无超时恢复，抢票循环静默停摆。
+- 修复方向：拆分为 `queryFailed` / `passengerNotice` 两个信号；若暂不拆，消息须携带轮次 token，处理器仅对当前轮次消息 `settle()`。
+- 验收：查询在途收到乘车人提示时看门狗不被停止；回包丢失仍能超时恢复。
+
+#### M3 — 登录态丢失漏处理候补流程（任务 #8）
+
+- 位置：`networkstack.cpp:346-352`（对照 `orderflowimpl.cpp:142-153`）
+- 问题：`loginStateLost` 回调额外检查 `orderState() != Idle`；只有候补流程活动时 `isBusy()` 为真但 `orderState() == Idle`，`handleError()` 不执行，候补流程滞留中间态，与 `handleError` 自身契约注释矛盾。
+- 修复方向：简化为 `if (m_orderFlow && m_orderFlow->isBusy()) m_orderFlow->handleError();`，由 `handleError` 内部对两个流程 `failIfActive`。
+- 验收：仅候补流程活动时登录丢失，候补流程进入失败终态。
+
+### P2 — 结构性问题，需要设计决定
+
+#### M4 — FlowTimer 回调期自毁契约（任务 #9）
+
+- 位置：`flow_timer.h:22-27`、`flow_strategy.cpp:55-78`、`qt_flow_timer.cpp:62-71`
+- 问题：回调内 `stopRetry()` 删除定时器自身，当前安全依赖两个未文档化前提（`m_action` 先移出、内层 QTimer 用 `deleteLater()`）；接口未声明“回调返回后对象可能已不存在”，新实现或未来小改动（如回调后记录日志）会直接 UAF。
+- 修复方向：在 `flow_timer.h` 接口注释写明契约；FlowStrategy 改为回调返回后延迟销毁（QueuedConnection 或由控制器清理）；补对应测试。
+- 验收：契约入文档；回调内销毁场景有测试覆盖。
+
+#### A3 — UpgradeManager 析构后安装任务越界写入（任务 #10）
+
+- 位置：`upgrademanager.cpp:40-73`、`upgrademanager.cpp:608-643`
+- 问题：析构只做协作式取消、断开 watcher、杀解压进程且不等待；已运行的 QtConcurrent 安装任务可在管理器销毁甚至应用退出后继续写安装目录。staging + 原子 rename 降低损害但未消除“半个安装目录”窗口。
+- 修复方向：写入边界用 `weak_ptr` 检查宿主存活；退出路径对 `QFuture` 做有界 `waitForFinished`。
+- 验收：退出时无安装任务在管理器析构后写目录。
+
+#### A1 — MainWindow 查询编排职责收敛（任务 #11）
+
+- 位置：`mainwindow.cpp:1121-1199`、`mainwindow.cpp:524-549`、`mainwindow.cpp:1255-1258`
+- 问题：`queryTicket()` 混合输入校验、构造冻结 `AnalysisRequest`、轮次声明、UI 忙碌态、net 命令投递；最核心、最需要单测的分析输入组装逻辑焊死在 QWidget 中。
+- 修复方向：抽出纯函数 `QueryRequestBuilder(ConfigData, 选择快照) → AnalysisRequest`；MainWindow 只保留控件读取与 UI 副作用；补 builder 单测。
+- 验收：请求组装可脱离 QWidget 单测。
+
+#### A2 — GUI 直调 net 层对象的边界（任务 #12）
+
+- 位置：`mainwindow.cpp:226`、`queryticket.cpp:123-129`
+- 问题：GUI 线程直接调用属于 net 层的 `IQueryService::tryBeginTicketQuery()`；当前仅 atomic CAS 故安全，但破坏“GUI→net 只经 `NetworkExecutor::post()`”的核心边界，未来任何改动都可能引入跨线程竞争，静态检查不拦。
+- 修复方向：把单飞声明状态上移到 app 侧 `QuerySessionController` 持有 atomic，net 只负责执行；或至少为这类直调加静态检查白名单守卫。
+- 验收：GUI 不再直调 net 对象，或静态脚本能拦截新增直调。
+
+### P3 — 加固与卫生
+
+#### A4 — HttpTransport::send 线程闸口（任务 #13）
+
+- 位置：`httptransport.cpp:46-91`
+- 问题：`send()` 是请求进入网络机制的唯一咽喉却无 `requireNetworkThread` 守卫；`ProtocolClient` 子类与 `OrderFlowService` 各自有；`requireNetworkThread` 在 `orderflowimpl.h` 为私有复制实现，长期易不一致。
+- 修复方向：在 `send()` 入口加守卫；断言实现收敛为单一共享工具。
+- 验收：所有请求路径受 net 线程断言保护；无重复实现。
+
+#### A5 — Analyse 耗时告警（任务 #14，需求变更）
+
+- 位置：`queryticket.cpp` 的 `queryTicketReply()` 中 `core::analysis::analyzeBatch(request)` 调用段。
+- 问题（原）：回包处理在单 net 线程内同步执行整段票务分析，分析耗时串行阻塞超时定时器、CDN 子进程事件与其他回包；缺可观测性。
+- 需求变更：用户将原「建立 CPU 时间预算与度量」先改为「记录余票/候补流程的处理时间」，最终收窄为「只记录 Analyse 的耗时，超过 10ms 就打印日志告警」。
+- 修复：`net::ProcessLatencyGuard`（`include/net/common/processlatency.h`）用 `steady_clock` 测墙钟耗时，默认阈值 10ms，仅超阈值时经 LogBus 打告警（文案含 `Analyse(analyzeBatch)` 与毫秒数）；守卫只在解析、选行与快照补齐之后包住 `analyzeBatch()`，候补流程不挂钩。
+- 验收：`check_process_latency.py` 门禁确保守卫不覆盖解析阶段、不被加进候补流程；自测夹具覆盖删除守卫/扩大范围/候补新增/阈值漂移；`tst_net.cpp` 覆盖超阈值告警/未超不刷屏；增量构建、全部测试与门禁通过。
+
+#### A6 — 其他代码质量问题（任务 #15）
+
+| 子项 | 位置 | 问题 | 处理方向 |
+|------|------|------|----------|
+| 1 | `queryticket.h:122-123` | 死成员 `m_pendingAnalysis`，注释却称 used | 删除或修正注释 |
+| 2 | `queryticket.cpp:213-216` | token 比较与 shared_ptr 身份比较重复 | 删除冗余校验 |
+| 3 | `appconfig.cpp:15-19` | `onGuiThread()` 无 QCoreApplication 时返回 true，辅助线程可绕过仅 GUI 断言 | 收紧语义 |
+| 4 | `config_store.cpp:373-378` | `takeSuppressedWrites()` 只读调用线程 thread_local，跨线程抑制写入不可见 | 评估改为线程安全收集 |
+
+### 修复顺序建议
+
+1. **P0**：H1、H2 各自独立 PR；H2 与 M1 同文件，建议顺带处理 M1。
+2. **P1**：M2、M3 与 H1/H2 无直接依赖，可并行；M2 涉及查询轮次，需与 A2 的边界调整协同评估。
+3. **P2**：M4、A3 属契约与生命周期，优先于 A1、A2 的架构搬迁；A1/A2 建议作为一个架构 PR 一并设计。
+4. **P3**：A4、A5、A6 按节奏清理，可拆分为多个小 PR。
+
+### 验收方式
+
+```bash
+# 完整构建 + 测试 + 全部门禁
+scripts/build.sh
+
+# 快速回归（跳过编译）
+SKIP_BUILD=1 scripts/build.sh
+
+# 仅门禁（唯一事实源 scripts/gates.txt）
+python scripts/run_gates.py
+
+# debug 构建启用 Q_ASSERT，验证线程契约断言
+CONFIG=debug scripts/build.sh
+```
+
+新增门禁脚本须同时加入 `scripts/gates.txt`。
+
+---
+
+## 0. 核对结论（2026-12-09 历史计划，编号 A1–A11 / T1–T11）
 
 报告整体准确，证据链可靠。已核实的关键事实：
 

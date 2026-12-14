@@ -105,6 +105,9 @@ private:
     // Cancel 时只置位，任务在动手前检查；工作线程不捕获 this，对象析构后
     // 即便任务还没排到，也不会解引用已析构的 UpgradeManager。
     std::shared_ptr<std::atomic<bool>> m_cancelToken = std::make_shared<std::atomic<bool>>(false);
+    // A3：宿主存活令牌。安装任务只捕获 weak_ptr，在每个写入边界检查；
+    // 析构时 reset 让 weak.lock() 失败，即使取消令牌设置稍晚也不会继续写目录。
+    std::shared_ptr<std::atomic<bool>> m_hostAlive = std::make_shared<std::atomic<bool>>(true);
     // SHA-256 校验与安装落地在线程池执行；GUI 只消费完成事实。
     QFutureWatcher<bool> *m_digestWatcher = nullptr;
     QFutureWatcher<core::update::InstallResult> *m_installWatcher = nullptr;

@@ -19,6 +19,11 @@ public:
     FlowTimer(const FlowTimer &) = delete;
     FlowTimer &operator=(const FlowTimer &) = delete;
 
+    // M4 契约：回调期间允许销毁本对象（action 里会 stop/重置计时器）。
+    // 实现者必须在调用 action 之前把回调副本移出成员；action 返回后不得再
+    // 触碰任何成员（包括日志、状态重置）。新的实现若做不到，须自行把回调
+    // 投递到当前对象销毁之后执行，而不是依赖"恰好没碰成员"的巧合。
+    //
     // 单次定时：重新调用会取消上一次的排期（与 QTimer::setSingleShot + start 一致）。
     virtual void scheduleOneShot(int delayMs, std::function<void()> action) = 0;
     // 周期定时：intervalMs <= 0 表示停止；每次调用以最新动作为准。

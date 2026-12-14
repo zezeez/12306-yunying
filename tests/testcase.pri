@@ -50,6 +50,7 @@ contains(NET_TESTS, 1) {
 contains(APP_TESTS, 1) {
     INCLUDEPATH += $$PWD/../include $$PWD/..
     HEADERS += \
+        $$PWD/../include/app/controllers/queryrequestbuilder.h \
         $$PWD/../include/app/controllers/querysessioncontroller.h \
         $$PWD/../include/app/flows/sessionflow.h \
         $$PWD/../include/app/flows/stopstationflow.h \
@@ -61,6 +62,7 @@ contains(APP_TESTS, 1) {
         $$PWD/../include/app/state/selectionmodel.h \
         $$PWD/../include/app/state/upgradestatemachine.h
     SOURCES += \
+        $$PWD/../src/app/controllers/queryrequestbuilder.cpp \
         $$PWD/../src/app/controllers/querysessioncontroller.cpp \
         $$PWD/../src/app/flows/sessionflow.cpp \
         $$PWD/../src/app/flows/stopstationflow.cpp \

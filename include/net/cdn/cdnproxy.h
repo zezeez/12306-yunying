@@ -10,6 +10,7 @@
 
 #include <atomic>
 #include <functional>
+#include <memory>
 #include <optional>
 
 class QNetworkProxyQuery;
@@ -107,14 +108,23 @@ public:
     void setStartTimeoutMs(int ms) { m_startTimeoutMs = ms; }
 
 private:
+    // H2：显式区分「没有进程」与「旧进程正在终止」。空指针不能兼任两者，
+    // 否则连续 apply 会在旧进程仍占端口时同步启动新进程。
+    enum class Phase { Idle, Stopping, Running };
+
     void writeLog(const QString &message) const;
     // 事件驱动终止：terminate() 后靠 finished / 超时兜底 kill，绝不在网络线程 waitFor*。
-    // P1-9：终止完成后若 m_pendingConfig 存在，自动启动新进程（generation 防迟到）。
     void terminateProcess();
     void onProcessFinished(QProcess *process, int generation);
+    // 旧进程终止完成（finished 或 kill 兜底）的统一收口：回收对象、回到 Idle、
+    // 再启动待应用配置。restartScheduled 防止同一进程重复触发。
+    void onTerminatedFinished(QPointer<QProcess> process,
+                              const std::shared_ptr<bool> &restartScheduled);
+    // 统一回收：断连、清指针、deleteLater。finished 与 kill 兜底都必须走这里（M1）。
+    void finalizeProcess(const QPointer<QProcess> &process);
     // 启动新进程的实际动作（从 apply 抽出，供 finished 回调复用）。
     void startProcess(const Config &config);
-    // P1-9：旧进程退出后启动待应用配置；由 finished / kill 兜底回调触发一次。
+    // 只允许从 Idle（无旧进程）或旧进程 finished 后调用；入口断言 m_process 为空。
     void startPendingConfig();
     void scheduleStartTimeout(QProcess *process, int generation);
     void clearStartTimeout();
@@ -123,6 +133,9 @@ private:
     core::LogBus *m_log = nullptr;
     QString m_program;
     QPointer<QProcess> m_process;
+    Phase m_phase = Phase::Idle;
+    QPointer<QProcess> m_terminatingProcess;
+    std::shared_ptr<bool> m_restartScheduled;
     // P1-9：重启时先把新配置挂起，等旧进程 finished 后再启动；
     // 避免 Windows 下 terminate() 对无窗口 GUI 进程无效、旧进程仍占端口导致新进程失败。
     std::optional<Config> m_pendingConfig;

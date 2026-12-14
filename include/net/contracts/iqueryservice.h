@@ -24,9 +24,11 @@
 // 界面只认识这个类，不认识 QueryTicket；QueryTicket 继承它并 emit 这些信号。
 //
 // 线程契约（显式写在这里，调用点不再靠猜）：
-//   * 任意线程：tryBeginTicketQuery() / isTicketQueryInFlight()（只碰原子量）；
-//   * 网络线程：其余所有命令入口。界面必须经 NetworkExecutor::post() 投递，
+//   * 网络线程：所有命令入口。界面必须经 NetworkExecutor::post() 投递，
 //     实现内部各方法都会校验线程归属，release 下也不会静默跨线程执行；
+//   * A2：tryBeginTicketQuery() / isTicketQueryInFlight() 虽只碰原子量，
+//     已退化为 net 内部执行期状态与测试探针——GUI 单飞名额由 app 侧
+//     QuerySessionController 持有，界面代码不得直调这两个方法；
 //   * 所有信号都以 QueuedConnection 语义跨到界面线程（载荷是 core 值类型）。
 //
 // 载荷一律是 core 里的值类型：协议回包在 net 层就解包成有名字的字段，
@@ -39,7 +41,7 @@ public:
     ~IQueryService() override = default;
 
     virtual void leftTicketInit() = 0;
-    // 发起一轮余票查询。调用前必须先 tryBeginTicketQuery() 成功占位；
+    // 发起一轮余票查询。正常路径由 app 侧 QuerySessionController 先占位；
     // input 是界面在发起查询时冻结的分析输入（选择、配置与代次）；
     // 车次行由 net 在同一次回包里补齐，分析与回包一次完成。
     virtual void queryTicket(const core::analysis::AnalysisRequest &input) = 0;
@@ -93,7 +95,14 @@ signals:
     void sessionExpired();
     // 结构化反馈：发送方给出严重程度与可否重试，界面据此决定落点，
     // 不再用中文关键字猜测"这是不是错误"。
-    void infoMessage(const core::FeedbackMessage &message);
+    //
+    // 评审 M2：查询失败与乘车人提示是两种语义，不能共用 infoMessage——
+    // GUI 曾把每条 infoMessage 都当作本轮查询结束并停掉看门狗，导致查询
+    // 在途时的乘车人提示误停超时保护。拆成两个信号后，只有 queryFailed
+    // 才允许 settle/清忙态。
+    void queryFailed(const core::FeedbackMessage &message);
+    // 非查询轮的提示（如乘车人列表 notify_for_gat），只展示，不影响查询状态。
+    void passengerNotice(const core::FeedbackMessage &message);
 };
 
 #endif // NET_IQUERYSERVICE_H

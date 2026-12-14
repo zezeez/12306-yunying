@@ -3,6 +3,7 @@
 
 #include <QObject>
 
+#include <atomic>
 #include <cstdint>
 #include <functional>
 
@@ -10,21 +11,20 @@ class QTimer;
 
 namespace app {
 
-// 查询轮次的完整生命周期（评审 M3 / 11）：把「单飞占位、代次推进、看门狗、
+// 查询轮次的完整生命周期（评审 M3 / 11 / A2）：把「单飞占位、代次推进、看门狗、
 // 取消投递」这条协议整体收进本控制器，MainWindow 不再持有协议状态与定时器。
 //
-// 它不认识任何 QWidget、presenter、状态面板或网络服务：外部只注入三个窄回调
-//  —— claim（同步占位，只碰网络侧原子量）、cancel（投递到网络线程）、
-//  genSink（代次登记，presenter 借此丢弃迟到回包）。看门狗是它自己的 QTimer。
-// 界面文案与提示通过信号交给窗口，因此协议时序可以脱离 GUI 单测。
+// 它不认识任何 QWidget、presenter、状态面板或网络服务：外部只注入两个窄回调
+//  —— cancel（投递到网络线程）、genSink（代次登记，presenter 借此丢弃迟到回包）。
+// A2：单飞名额由本控制器自己的原子量持有，GUI 不再直调 net 层的
+// IQueryService::tryBeginTicketQuery()；net 侧只剩自己的执行期防重入。
+// 看门狗是它自己的 QTimer。界面文案与提示通过信号交给窗口，
+// 因此协议时序可以脱离 GUI 单测。
 class QuerySessionController : public QObject
 {
     Q_OBJECT
 
 public:
-    // claim: 同步占用网络侧单飞名额（IQueryService::tryBeginTicketQuery）。
-    //        返回 false 表示已有一轮在途，调用方不得发起，代次也不得推进。
-    using Claim = std::function<bool()>;
     // cancel: 把「放弃当前轮」投递到网络线程（IQueryService::cancelTicketQuery）。
     using Cancel = std::function<void()>;
     // genSink: 代次登记（QueryPresenter::setAnalysisGeneration）。
@@ -33,7 +33,6 @@ public:
     explicit QuerySessionController(QObject *parent = nullptr);
     ~QuerySessionController() override;
 
-    void setClaim(Claim claim);
     void setCancel(Cancel cancel);
     void setGenSink(GenSink sink);
     // 看门狗超时（毫秒）；默认 15000，测试可缩短。
@@ -69,12 +68,15 @@ signals:
     void roundStopped();
 
 private:
+    // A2：单飞名额只由 app 侧持有；tryClaim 失败时整轮不得发生。
+    bool tryClaim();
+    void releaseClaim();
     // 代次推进的唯一出口：递增、置活跃、登记给 genSink。
     quint64 advance();
-    // 收尾：推进代次 + 停表 + 投递 cancel，供 expire/stop 共用。
+    // 收尾：归还名额 + 推进代次 + 停表 + 投递 cancel，供 expire/stop 共用。
     quint64 abortRound();
 
-    Claim m_claim;
+    std::atomic<bool> m_claimHeld{false};
     Cancel m_cancel;
     GenSink m_genSink;
     QTimer *m_watchdog = nullptr;

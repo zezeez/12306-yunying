@@ -25,9 +25,16 @@ QuerySessionController::~QuerySessionController()
     }
 }
 
-void QuerySessionController::setClaim(Claim claim)
+bool QuerySessionController::tryClaim()
 {
-    m_claim = std::move(claim);
+    // A2：单飞名额从 net 上移到 app。exchange 返回旧值，false 才说明抢到；
+    // 与 net 侧原子量脱钩后，GUI 不再有任何跨线程直调网络对象的入口。
+    return !m_claimHeld.exchange(true, std::memory_order_acq_rel);
+}
+
+void QuerySessionController::releaseClaim()
+{
+    m_claimHeld.store(false, std::memory_order_release);
 }
 
 void QuerySessionController::setCancel(Cancel cancel)
@@ -59,9 +66,8 @@ quint64 QuerySessionController::advance()
 
 quint64 QuerySessionController::beginRound()
 {
-    // claim 必须在推进代次/启动看门狗之前同步完成；失败则整轮不得发生。
-    const bool claimed = m_claim ? m_claim() : false;
-    if (!claimed) {
+    // 占位必须在推进代次/启动看门狗之前完成；失败则整轮不得发生。
+    if (!tryClaim()) {
         return 0;
     }
     const quint64 generation = advance();
@@ -90,6 +96,8 @@ quint64 QuerySessionController::abortRound()
     if (m_cancel) {
         m_cancel();
     }
+    // cancel 已投递后才归还名额：同一 GUI 线程上的下一轮一定排在本轮 cancel 之后。
+    releaseClaim();
     return generation;
 }
 
@@ -112,6 +120,7 @@ void QuerySessionController::settle()
         m_watchdog->stop();
     }
     m_roundActive = false;
+    releaseClaim();
 }
 
 bool QuerySessionController::watchdogActive() const

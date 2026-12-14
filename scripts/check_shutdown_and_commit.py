@@ -44,41 +44,60 @@ def main() -> int:
     appconfig = strip_comments((root / "src/core/config/appconfig.cpp").read_text(encoding="utf-8"))
     secret = strip_comments((root / "src/app/platform/secret_store.cpp").read_text(encoding="utf-8"))
     secret_h = strip_comments((root / "include/app/platform/secret_store.h").read_text(encoding="utf-8"))
+    install_h = strip_comments((root / "include/core/update/update_install.h").read_text(encoding="utf-8"))
+    install_cpp = strip_comments((root / "src/core/update/update_install.cpp").read_text(encoding="utf-8"))
     main_cpp = strip_comments((root / "src/app/main.cpp").read_text(encoding="utf-8"))
     http = strip_comments((root / "src/net/transport/httptransport.cpp").read_text(encoding="utf-8"))
     install = strip_comments((root / "src/core/update/update_install.cpp").read_text(encoding="utf-8"))
 
     problems: list[str] = []
 
-    # --- A1（退出期凭据落盘）---
-    # 锁的释放必须绑定到 worker 完成（RAII 守卫析构里的 unlock），不能再靠
-    # QFutureWatcher::finished 的 postEvent——a.exec() 返回后它不会投递。
+    # --- A1/H1（退出期凭据落盘 + 跨线程许可）---
+    # H1：GUI 线程 tryAcquire、worker 线程 release，不能用 QMutex——后者要求
+    # 同一线程解锁，跨线程 unlock 是 Qt 明确的未定义行为。
+    if "QSemaphore" not in secret or "QMutex" in secret:
+        problems.append("secret_store.cpp: 凭据护栏须用 QSemaphore，不得用跨线程解锁的 QMutex")
     if "class TaskGuard" not in secret or "~TaskGuard()" not in secret:
-        problems.append("secret_store.cpp: 缺少随 worker 结束释放锁的 TaskGuard RAII")
-    if not re.search(r"~TaskGuard\(\)\s*\{[^}]*secretBusyMutex\(\)\.unlock", secret):
-        problems.append("secret_store.cpp: TaskGuard 析构必须 unlock secretBusyMutex")
-    if re.search(r"connect\s*\([^;]*QFutureWatcherBase::finished[^;]*busyMutex\.unlock", secret):
-        problems.append("secret_store.cpp: 不得再用 QFutureWatcher::finished(postEvent) 释放 busyMutex")
-    # P3-10：20s 超时分支不能手工 unlock——worker 的 TaskGuard 仍持有锁，
-    # 提前解锁会让超时后下一次 protect 并发出第二个钥匙串进程。
+        problems.append("secret_store.cpp: 缺少随 worker 结束归还许可的 TaskGuard RAII")
+    if not re.search(r"~TaskGuard\(\)\s*\{[^}]*secretBusySemaphore\(\)\.release", secret):
+        problems.append("secret_store.cpp: TaskGuard 析构必须 release secretBusySemaphore")
+    if not re.search(r"tryAcquire\s*\(\s*1\s*\)", secret):
+        problems.append("secret_store.cpp: GUI 线程须用 tryAcquire 取得凭据许可")
+    add_at = secret.find("inFlightCount().fetch_add(1")
+    run_at = secret.find("QtConcurrent::run")
+    if add_at < 0 or run_at < 0 or add_at > run_at:
+        problems.append("secret_store.cpp: 在途计数必须在 QtConcurrent::run 投递前递增")
+    # 20s 等待上限 + 退出 drain 总时限，避免后端卡死时无限拖住退出。
     if "deadline.start(20000)" not in secret:
         problems.append("secret_store.cpp: 凭据等待缺少 20s 超时上限")
     timeout_at = secret.find("if (!future.isFinished())")
-    unlock_at = secret.find("secretBusyMutex().unlock()")
     if timeout_at < 0:
         problems.append("secret_store.cpp: 缺少 future 超时分支")
-    elif 0 <= unlock_at < timeout_at:
-        # 唯一允许的 unlock 在 TaskGuard 析构（worker 线程），必须位于超时判断之前
-        # 的 RAII 类定义里；这里只禁止把 unlock 写进 runSecretTask 的等待函数体。
-        wait_at = secret.find("core::SecretCodec::Result runSecretTask")
-        if 0 <= wait_at < unlock_at:
-            problems.append("secret_store.cpp: 超时等待路径不得直接 unlock busyMutex")
+    elif re.search(r"secretBusySemaphore\(\)\.release", secret[timeout_at:]):
+        problems.append("secret_store.cpp: 超时等待路径不得手工归还 worker 持有的许可")
+    if "kMaxWaitMs" not in secret or "QElapsedTimer" not in secret:
+        problems.append("secret_store.cpp: waitForPending 必须有界等待（QElapsedTimer + kMaxWaitMs）")
     if "waitForPending" not in secret_h:
         problems.append("secret_store.h: 缺少 waitForPending() 声明")
-    drain_at = main_cpp.find("SecretStore::waitForPending()")
+    drain_at = main_cpp.find("SecretStore::waitForPending(")
     commit_at = main_cpp.find("commitNow()")
     if drain_at < 0 or commit_at < 0 or drain_at > commit_at:
         problems.append("main.cpp: 退出前须先 SecretStore::waitForPending() 再 commitNow()")
+
+    # --- A3：安装任务不得在宿主析构后继续写目录 ---
+    if "m_hostAlive" not in upgrade_h:
+        problems.append("upgrademanager.h: 缺少宿主存活令牌 m_hostAlive")
+    destructor = re.search(r"UpgradeManager::~UpgradeManager\(\)\s*\{([\s\S]*?)\n\}", upgrade)
+    if destructor is None or "m_hostAlive.reset()" not in destructor.group(1):
+        problems.append("upgrademanager.cpp: 析构时必须让宿主存活令牌失效")
+    if "std::weak_ptr<std::atomic<bool>> hostAlive" not in upgrade:
+        problems.append("upgrademanager.cpp: 安装任务只可弱捕获宿主存活令牌")
+    if "shouldAbort" not in install_h or "const std::function<bool()> &shouldAbort" not in install_h:
+        problems.append("update_install.h: publishStagedDirectoryWithOps 缺少 shouldAbort 写入边界检查")
+    if install_cpp.count("if (aborted())") < 3:
+        problems.append("update_install.cpp: 写入边界须逐处检查 aborted()")
+    if "publishStagedDirectoryWithOps(staging, targetDir," not in upgrade:
+        problems.append("upgrademanager.cpp: 安装任务须经带取消检查的 publishStagedDirectoryWithOps 落地")
 
     # --- P3-5：下载文件必须在业务 handler 前关闭 ---
     if "withFileFinalizer(m_redirect.wrap(request, business)" not in http:

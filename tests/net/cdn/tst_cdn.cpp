@@ -76,6 +76,8 @@ private slots:
     void controllerFailedToStartIsReported();
     void fakeProcessNeverSignalsStartedTimesOut();
     void lateFinishedFromOldGenerationIsIgnored();
+    // H2/M1：连续 apply 后旧进程对象必须被回收，不能每次切换都留下 QProcess。
+    void oldProcessIsReclaimedAfterRestart();
 };
 
 void CdnTest::parsesOneIpPerLine()
@@ -413,6 +415,42 @@ void CdnTest::lateFinishedFromOldGenerationIsIgnored()
     QCoreApplication::processEvents();
     QVERIFY(runtime.enabled());
     QCOMPARE(runtime.port(), quint16(9222));
+}
+
+void CdnTest::oldProcessIsReclaimedAfterRestart()
+{
+    // M1：每次配置切换都会 detach 旧 QProcess；finished 与 kill 兜底都必须
+    // 经 finalizeProcess() 回收，否则长期运行会无界累积已结束的进程对象。
+    net::cdn::Runtime runtime;
+    net::cdn::Controller controller(runtime, nullptr,
+                                    QCoreApplication::applicationFilePath());
+    QList<FakeProcess *> started;
+    controller.setProcessFactory([&](QObject *parent) {
+        auto *fake = new FakeProcess(parent);
+        started.append(fake);
+        return static_cast<QProcess *>(fake);
+    });
+    controller.setProcessStarter([](QProcess *process, const QString &, const QStringList &) {
+        static_cast<FakeProcess *>(process)->fireStarted();
+    });
+
+    net::cdn::Config first;
+    first.enabled = true;
+    first.port = 9123;
+    first.addresses = { QStringLiteral("1.2.3.4") };
+    controller.apply(first);
+    QVERIFY(waitFor([&]() { return started.size() == 1; }));
+    QPointer<QProcess> oldProcess = started.at(0);
+
+    net::cdn::Config second = first;
+    second.port = 9222;
+    controller.apply(second);
+    QVERIFY(waitFor([&]() { return started.size() == 2; }));
+    QVERIFY(waitFor([&]() { return runtime.enabled() && runtime.port() == 9222; }));
+    // deleteLater 的 DeferredDelete 在真实事件循环里会处理；这里显式投递。
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    QVERIFY(oldProcess.isNull());
+    controller.stop();
 }
 
 QTEST_MAIN(CdnTest)

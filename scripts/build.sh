@@ -11,7 +11,8 @@
 # 已验证可用的版本见 docs/qt-toolchain.md（Qt / MinGW 单一来源）。
 #
 # 用法：
-#   scripts/build.sh              # release 构建 + 跑测试 + 跑门禁
+#   scripts/build.sh              # release 全量构建 + 跑测试 + 跑门禁
+#   INCREMENTAL=1 scripts/build.sh # 增量构建（保留 build-* 与 qmake 配置），日常修复用
 #   CONFIG=debug scripts/build.sh # debug 构建（Q_ASSERT 生效）
 #   SKIP_BUILD=1 scripts/build.sh # 只跑门禁
 set -u
@@ -96,11 +97,17 @@ fail=0
 step() { printf '\n\033[1m== %s\033[0m\n' "$1"; }
 
 if [ "${SKIP_BUILD:-0}" != "1" ]; then
-    step "qmake (${CONFIG})"
-    rm -rf "${ROOT}/${BUILD_DIR}"
-    mkdir -p "${ROOT}/${BUILD_DIR}"
-    # shellcheck disable=SC2086
-    (cd "${ROOT}/${BUILD_DIR}" && qmake ../yunying.pro "CONFIG+=${CONFIG}" CONFIG-=debug_and_release) || exit 1
+    if [ "${INCREMENTAL:-0}" = "1" ] && [ -f "${ROOT}/${BUILD_DIR}/Makefile" ]; then
+        step "增量构建（${CONFIG}，保留构建目录与 qmake 配置）"
+    else
+        step "qmake (${CONFIG})"
+        if [ "${INCREMENTAL:-0}" != "1" ]; then
+            rm -rf "${ROOT}/${BUILD_DIR}"
+        fi
+        mkdir -p "${ROOT}/${BUILD_DIR}"
+        # shellcheck disable=SC2086
+        (cd "${ROOT}/${BUILD_DIR}" && qmake ../yunying.pro "CONFIG+=${CONFIG}" CONFIG-=debug_and_release) || exit 1
+    fi
 
     step "编译（警告数为 0 是我对这份代码的期望，勿新增）"
     (cd "${ROOT}/${BUILD_DIR}" && mingw32-make -j"${JOBS}" 2>&1 | tee build.log | grep -E "error:|warning:" ) && {

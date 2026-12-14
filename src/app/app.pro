@@ -26,6 +26,7 @@ win32-msvc* {
 }
 
 SOURCES += \
+    controllers/queryrequestbuilder.cpp \
     controllers/querysessioncontroller.cpp \
     controllers/cdnsettingscontroller.cpp \
     services/upgradelauncher.cpp \
@@ -87,6 +88,7 @@ SOURCES += \
     ../../lib/smtp/src/smtp.cpp \
 
 HEADERS += \
+    ../../include/app/controllers/queryrequestbuilder.h \
     ../../include/app/controllers/querysessioncontroller.h \
     ../../include/app/controllers/cdnsettingscontroller.h \
     ../../include/app/platform/secret_store.h \

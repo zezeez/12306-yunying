@@ -40,6 +40,8 @@ private slots:
     void publishReplacesExistingTarget();
     void publishKeepsPreviousVersionDirectory();
     void publishFailsWhenStagingIsMissing();
+    // A3：宿主已析构时写入边界必须止步，安装目录不能被半成品覆盖。
+    void publishAbortsAtWriteBoundaryWhenHostGone();
     void publishReportsRestoreFailureWhenBackupCannotBeRestored();
     void publishReportsCleanupFailureWhenBackupResidueCannotBeRemoved();
     void publishReportsCleanupFailureWhenRenamedBackupCannotBeRemoved();
@@ -220,6 +222,24 @@ void UpdateInstallTest::publishReportsCleanupFailureWhenRenamedBackupCannotBeRem
     QCOMPARE(result.detail, backup);
     QVERIFY(QFile::exists(QDir(target).filePath(QStringLiteral("new.txt"))));
     QVERIFY(QDir(backup).exists());
+}
+
+// A3：取消/析构后的落盘任务不得再动安装目录——写入边界检查先行。
+void UpdateInstallTest::publishAbortsAtWriteBoundaryWhenHostGone()
+{
+    const QString staging = QDir(m_root).filePath(QStringLiteral("staging"));
+    QVERIFY(writeFile(staging, QStringLiteral("new.txt"), QByteArray("new")).size() > 0);
+    const QString target = QDir(m_root).filePath(QStringLiteral("yuny_1.0"));
+    QVERIFY(writeFile(target, QStringLiteral("old.txt"), QByteArray("old")).size() > 0);
+
+    bool hostGone = true;
+    const auto result = core::update::publishStagedDirectoryWithOps(
+        staging, target, core::update::realInstallFsOps(), [&hostGone]() { return hostGone; });
+
+    QCOMPARE(result.verdict, core::update::InstallVerdict::StagingMissing);
+    QVERIFY(QDir(staging).exists());
+    QVERIFY(QFile::exists(QDir(target).filePath(QStringLiteral("old.txt"))));
+    QVERIFY(!QFile::exists(QDir(target).filePath(QStringLiteral("new.txt"))));
 }
 
 // 拷贝路径成功后，暂存目录删不掉：下次更新会误判目录状态，也要独立报出来。

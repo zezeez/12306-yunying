@@ -128,6 +128,11 @@ def fx_query_generation() -> None:
         "src/app/controllers/querysessioncontroller.cpp",
         "src/app/presentation/querypresenter.cpp",
         "src/app/shell/mainwindow.cpp",
+        "include/net/contracts/iqueryservice.h",
+        "include/net/query/queryticket.h",
+        "src/net/query/queryticket.cpp",
+        "include/app/controllers/queryrequestbuilder.h",
+        "tests/app/tst_flows.cpp",
     ]
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
@@ -145,6 +150,22 @@ def fx_query_generation() -> None:
         else:
             record("query_generation", "advance() 外裸自增必红", False,
                    "夹具锚点缺失，无法注入违规")
+        # A2：把 GUI 直调 net 占位重新塞回窗口，门禁必须拦下来。
+        with tempfile.TemporaryDirectory() as td2:
+            root2 = Path(td2)
+            _copy_files(root2, files)
+            window = root2 / "src/app/shell/mainwindow.cpp"
+            text = window.read_text(encoding="utf-8")
+            marker = "void MainWindow::queryTicket()"
+            if marker in text:
+                text = text.replace(marker,
+                                    marker + "\n    m_queryService->tryBeginTicketQuery();", 1)
+                window.write_text(text, encoding="utf-8")
+                record("query_generation", "GUI 直调 net 占位必红",
+                       _gate_exit("check_query_generation", root2) != 0)
+            else:
+                record("query_generation", "GUI 直调 net 占位必红", False,
+                       "夹具锚点缺失，无法注入违规")
 
 
 def fx_config_service() -> None:
@@ -181,6 +202,98 @@ def fx_config_service() -> None:
                    _gate_exit("check_config_service", root) != 0)
 
 
+def fx_process_latency() -> None:
+    files = [
+        "include/net/common/processlatency.h",
+        "src/net/query/queryticket.cpp",
+        "src/net/orderflow/candidateflowcontroller.cpp",
+        "tests/net/net/tst_net.cpp",
+    ]
+    # 未篡改最小集应绿。
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _copy_files(root, files)
+        record("process_latency", "未篡改最小集应绿",
+               _gate_exit("check_process_latency", root) == 0)
+
+    # 删掉 Analyse 守卫必红。
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _copy_files(root, files)
+        cpp = root / "src/net/query/queryticket.cpp"
+        text = cpp.read_text(encoding="utf-8")
+        anchor = (
+            '            net::ProcessLatencyGuard latency(logBus(),\n'
+            '                                             QStringLiteral("Analyse(analyzeBatch)"));\n')
+        if anchor in text:
+            cpp.write_text(text.replace(anchor, "", 1), encoding="utf-8")
+            record("process_latency", "删除 Analyse 守卫必红",
+                   _gate_exit("check_process_latency", root) != 0)
+        else:
+            record("process_latency", "删除 Analyse 守卫必红", False,
+                   "夹具锚点缺失")
+
+    # 把守卫挪到回包解析之前必红：A5 现在只覆盖 Analyse。
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _copy_files(root, files)
+        cpp = root / "src/net/query/queryticket.cpp"
+        text = cpp.read_text(encoding="utf-8")
+        scoped = (
+            '        {\n'
+            '            net::ProcessLatencyGuard latency(logBus(),\n'
+            '                                             QStringLiteral("Analyse(analyzeBatch)"));\n'
+            '            analysis.outcome = core::analysis::analyzeBatch(request);\n'
+            '        }\n')
+        moved = '    net::ProcessLatencyGuard latency(logBus(), QStringLiteral("Analyse(analyzeBatch)"));\n'
+        if scoped in text:
+            cpp.write_text(text.replace(scoped, "        analysis.outcome = core::analysis::analyzeBatch(request);\n", 1)
+                           .replace('    const QVariantMap data = varMap[QStringLiteral("data")].toMap();\n',
+                                    '    const QVariantMap data = varMap[QStringLiteral("data")].toMap();\n' + moved, 1),
+                           encoding="utf-8")
+            record("process_latency", "守卫覆盖解析阶段必红",
+                   _gate_exit("check_process_latency", root) != 0)
+        else:
+            record("process_latency", "守卫覆盖解析阶段必红", False,
+                   "夹具锚点缺失")
+
+    # 候补流程重新挂上守卫必红。
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _copy_files(root, files)
+        cpp = root / "src/net/orderflow/candidateflowcontroller.cpp"
+        text = cpp.read_text(encoding="utf-8")
+        anchor = "    return m_strategy.wrapReply<QNetworkReply>(std::move(handler));\n"
+        injected = (
+            "    return m_strategy.wrapReply<QNetworkReply>(\n"
+            "        [this, handler](QNetworkReply *reply) {\n"
+            '            net::ProcessLatencyGuard latency(logBus(), QStringLiteral("候补流程回包处理"));\n'
+            "            handler(reply);\n"
+            "        });\n")
+        if anchor in text:
+            cpp.write_text(text.replace(anchor, injected, 1), encoding="utf-8")
+            record("process_latency", "候补流程新增守卫必红",
+                   _gate_exit("check_process_latency", root) != 0)
+        else:
+            record("process_latency", "候补流程新增守卫必红", False,
+                   "夹具锚点缺失")
+
+    # 阈值从 10ms 改成 100ms 必红。
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _copy_files(root, files)
+        header = root / "include/net/common/processlatency.h"
+        text = header.read_text(encoding="utf-8")
+        if "Threshold(10)" in text:
+            header.write_text(text.replace("Threshold(10)", "Threshold(100)", 1),
+                              encoding="utf-8")
+            record("process_latency", "阈值改为 100ms 必红",
+                   _gate_exit("check_process_latency", root) != 0)
+        else:
+            record("process_latency", "阈值改为 100ms 必红", False,
+                   "夹具锚点缺失")
+
+
 def fx_net_thread_guard() -> None:
     files = [
         "include/core/config/appconfig.h",
@@ -200,6 +313,8 @@ def fx_net_thread_guard() -> None:
         "src/net/query/queryticket.cpp",
         "src/net/support/supportclient_misc.cpp",
         "src/net/support/supportclient_update.cpp",
+        "include/net/transport/httptransport.h",
+        "src/net/transport/httptransport.cpp",
         "src/net/transport/networkexecutor.cpp",
     ]
     with tempfile.TemporaryDirectory() as td:
@@ -218,6 +333,21 @@ def fx_net_thread_guard() -> None:
         else:
             record("net_thread_guard", "删除 submitFromQuery 守卫必红", False,
                    "夹具锚点缺失，无法定位守卫块")
+
+    # A4：删掉传输层 send 闸口必须红。
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _copy_files(root, files)
+        transport = root / "src/net/transport/httptransport.cpp"
+        text = transport.read_text(encoding="utf-8")
+        guard_block = '    if (!requireNetworkThread("send")) {\n        return nullptr;\n    }\n'
+        if guard_block in text:
+            transport.write_text(text.replace(guard_block, "", 1), encoding="utf-8")
+            record("net_thread_guard", "删除 send 统一线程闸口必红",
+                   _gate_exit("check_net_thread_guard", root) != 0)
+        else:
+            record("net_thread_guard", "删除 send 统一线程闸口必红", False,
+                   "夹具锚点缺失，无法定位 send 守卫块")
 
     # E3：名单来自接口而不是硬编码。删除 reportSessionLost 守卫必须红；
     # 接口新增 virtual void 命令却没实现也必须红，证明新入口会自动纳入扫描。
@@ -254,19 +384,19 @@ def fx_net_thread_guard() -> None:
                 record("net_thread_guard", f"删除 {Path(rel).name} 入口守卫必红",
                        _gate_exit("check_net_thread_guard", root) != 0)
 
-    # A6：OrderFlowService 的跨线程断言不能被悄悄删掉。
+    # A6/A4：OrderFlowService 的守卫委托不能被悄悄删掉（断言实现已在共享函数里）。
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
         _copy_files(root, files)
         header = root / "include/net/orderflow/orderflowimpl.h"
         text = header.read_text(encoding="utf-8")
-        anchor = "        Q_ASSERT_X(false, entry,\n"
+        anchor = '        return net::requireNetworkThread(this, entry, "OrderFlowService", m_log);\n'
         if anchor not in text:
-            record("net_thread_guard", "删除 OrderFlow 跨线程断言必红", False,
-                   "夹具锚点缺失，无法定位断言")
+            record("net_thread_guard", "删除 OrderFlow 守卫委托必红", False,
+                   "夹具锚点缺失，无法定位委托")
         else:
-            header.write_text(text.replace(anchor, "", 1), encoding="utf-8")
-            record("net_thread_guard", "删除 OrderFlow 跨线程断言必红",
+            header.write_text(text.replace(anchor, "        return true;\n", 1), encoding="utf-8")
+            record("net_thread_guard", "删除 OrderFlow 守卫委托必红",
                    _gate_exit("check_net_thread_guard", root) != 0)
 
     with tempfile.TemporaryDirectory() as td:
@@ -348,6 +478,7 @@ def fx_login_probe() -> None:
         "src/app/presentation/grabcontroller.cpp",
         "include/app/presentation/grabcontroller.h",
         "tests/app/fakes.h",
+        "src/net/networkstack.cpp",
     ]
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
@@ -478,6 +609,7 @@ def main() -> int:
     fx_query_generation()
     fx_config_service()
     fx_net_thread_guard()
+    fx_process_latency()
     fx_config_alias_write()
     fx_unregistered_gate()
     fx_widget_ownership()

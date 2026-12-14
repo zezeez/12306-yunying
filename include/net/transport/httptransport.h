@@ -4,6 +4,7 @@
 #include <functional>
 #include <memory>
 
+#include <QObject>
 #include <QPointer>
 #include <QUrl>
 
@@ -80,6 +81,11 @@ public:
     core::ReplyResult replyIsOk(QNetworkReply *reply, QVariantMap &varMap);
 
 private:
+    // A4：send 是所有请求进入 QNAM 的唯一咽喉，线程闸口放在这里覆盖最全。
+    // HttpTransport 本身不是 QObject，用构造期锚点对象表示网络线程归属。
+    bool requireNetworkThread(const char *entry) const;
+    QObject m_threadAnchor;
+
     // 给 reply 挂上流式落盘：数据直接写进文件，不进内存。
     // 挂在传输层而不是业务层，是为了让重定向重放出来的那个 reply 也一样落盘。
     void attachFileWriter(QNetworkReply *reply, const net::http::HttpRequest &request,

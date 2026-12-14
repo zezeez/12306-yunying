@@ -19,6 +19,7 @@
 #include "app/presentation/grabcontroller.h"
 #include "app/presentation/musiccontroller.h"
 #include "app/controllers/cdnsettingscontroller.h"
+#include "app/controllers/queryrequestbuilder.h"
 #include "app/views/dialogs/passengerdialog.h"
 #include "app/views/dialogs/trainnodialog.h"
 #include "app/views/dialogs/seattypedialog.h"
@@ -222,8 +223,8 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
                                          m_selection->selection(), m_logBus, this);
 
     // 查询轮次协议整体交给控制器：占位/代次/看门狗/cancel 都在它内部闭环。
-    // 三个窄回调分别接网络侧原子量占位、网络线程 cancel 与 presenter 代次登记。
-    m_querySession.setClaim([this]() { return m_queryService->tryBeginTicketQuery(); });
+    // A2：占位由控制器自己的原子量完成，GUI 不再直调 net 层对象；
+    // 只保留 cancel（投递网络线程）与 presenter 代次登记两个窄回调。
     m_querySession.setCancel([this]() {
         m_executor->post([service = m_queryService]() { service->cancelTicketQuery(); });
     });
@@ -521,7 +522,7 @@ void MainWindow::connectServiceEvents()
             delayChart, &LineChartView::update, Qt::QueuedConnection);
     connect(m_metrics, &NetMetrics::networkQualityUpdated,
             this, &MainWindow::updateNetQualityStatus, Qt::QueuedConnection);
-    connect(m_queryService, &IQueryService::infoMessage, this,
+    connect(m_queryService, &IQueryService::queryFailed, this,
             [this](const core::FeedbackMessage &feedback) {
                 // 严重程度由发送方给出，不再靠中文关键字猜测。
                 const bool isError = feedback.severity == core::FeedbackSeverity::Error;
@@ -543,6 +544,14 @@ void MainWindow::connectServiceEvents()
                     }
                     showInlineError(tr("查询失败"), feedback.text);
                 }
+                showToast(feedback);
+                m_logBus->post(feedback.text);
+            },
+            Qt::QueuedConnection);
+    // M2：乘车人提示与查询轮无关，只展示，绝不能 settle() 或清忙态——
+    // 否则查询在途时一条无关提示会停掉看门狗，回包丢失后抢票轮次静默卡死。
+    connect(m_queryService, &IQueryService::passengerNotice, this,
+            [this](const core::FeedbackMessage &feedback) {
                 showToast(feedback);
                 m_logBus->post(feedback.text);
             },
@@ -1153,34 +1162,20 @@ void MainWindow::queryTicket()
         if (generation != 0) {
             // 发起查询时就把这一轮要用的选择/配置冻结成值：回包线程直接用它分析，
             // 不会在半路回读界面控件，也不需要 GUI 事后再通知一次。
-            core::analysis::AnalysisRequest input;
-            input.generation = generation;
-            input.date = uc.tourDate;
-            input.seatTypes = m_selection->selection()->seatTypes();
-            input.trains = m_selection->selection()->trainSet();
-            input.candidateSnapshot.context = buildSelectionContext();
-            input.ticketSnapshot.context = input.candidateSnapshot.context;
-
             // P1-2：只有真正进入 Grabbing 才按抓票语义分析/下单。
             // Pending/WaitingLogin 期间手动查询（含 F5）按普通余票查询处理，
             // 排队期绝不能因 canBooking>0 在预定时刻前下单。
             const bool grabbing = (m_grab != nullptr && m_grab->isGrabbing());
+            // A1：冻结请求的全部输入交给纯函数构建；窗口只保留控件读取与 UI 副作用。
+            const auto input = app::buildQueryRequest(
+                *m_config, buildSelectionContext(), generation, grabbing,
+                m_appController->candidateSucceeded());
             if (!grabbing && m_statusPanel != nullptr) {
                 m_statusPanel->setFlowState(tr("查询中"));
             }
             if (!grabbing && m_resultSummary != nullptr) {
                 m_resultSummary->setText(tr("查询中…"));
             }
-            const bool candidateEnabled = grabbing && (*m_config).candidateSetting.isCandidate;
-            const bool onlyCandidate = candidateEnabled && (*m_config).candidateSetting.onlyCandidate;
-            input.grabMode = grabbing;
-            input.wantTicket = grabbing && !onlyCandidate;
-            // 候补一旦兑现就不再进入候补分析：后续查询结果若继续产出候选，会重新
-            // candidateEntry 下第二笔候补单。购票路径（wantTicket）不受影响。
-            input.wantCandidate = core::analysis::wantCandidateAnalysis(
-                candidateEnabled, m_appController->candidateSucceeded());
-            input.candidateFirst = candidateEnabled && (*m_config).candidateSetting.prioCandidate;
-            input.onlyCandidate = onlyCandidate;
 
             // 查询态：条件区禁用并显示“查询中…”，结果区清空并显示占位；
             // 抢票中每一轮自动查询不闪表，沿用上一轮结果。
@@ -1205,7 +1200,8 @@ void MainWindow::updateRefreshHint()
     }
     if (m_grab != nullptr && m_grab->isActive()) {
         m_query->setRefreshHint(tr("抢票中暂停"));
-    } else if (m_queryService != nullptr && m_queryService->isTicketQueryInFlight()) {
+    } else if (m_querySession.roundActive()) {
+        // A2：在途状态读 app 侧轮次控制器，不再直调 net 对象的查询方法。
         m_query->setRefreshHint(tr("查询中延后"));
     } else {
         const int remaining = qMax(0, QDateTime::currentDateTime().secsTo(m_nextRefreshAt));

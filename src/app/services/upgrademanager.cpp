@@ -51,6 +51,8 @@ UpgradeManager::~UpgradeManager()
     if (m_cancelToken) {
         m_cancelToken->store(true, std::memory_order_release);
     }
+    // A3：宿主令牌先失效——安装任务的弱引用立刻解不到宿主，写入边界会止步。
+    m_hostAlive.reset();
     if (m_installWatcher) {
         m_installWatcher->disconnect(this);
     }
@@ -629,7 +631,8 @@ void UpgradeManager::extractFinished(int exitCode, QProcess::ExitStatus status)
                 completeInstall(package, targetDir, previousDirName);
             });
     const auto installToken = m_cancelToken;
-    watcher->setFuture(QtConcurrent::run([staging, targetDir, installToken]() {
+    const std::weak_ptr<std::atomic<bool>> hostAlive = m_hostAlive;
+    watcher->setFuture(QtConcurrent::run([staging, targetDir, installToken, hostAlive]() {
         // 取消/析构后排队的任务：不碰安装目录。finished 回调会因状态已非
         // Installing 而走清理分支，不会把"取消"误报成安装失败弹窗。
         if (installToken->load(std::memory_order_acquire)) {
@@ -639,7 +642,15 @@ void UpgradeManager::extractFinished(int exitCode, QProcess::ExitStatus status)
             cancelled.targetDir = targetDir;
             return cancelled;
         }
-        return core::update::publishStagedDirectory(staging, targetDir);
+        // A3：宿主析构后 weak.lock() 失败；publishStagedDirectoryWithOps 会在
+        // 每个破坏性写入边界再查一次，封堵"任务过了起点、管理器已析构"的窗口。
+        const auto shouldAbort = [hostAlive]() {
+            const auto alive = hostAlive.lock();
+            return !alive || alive->load(std::memory_order_acquire);
+        };
+        return core::update::publishStagedDirectoryWithOps(staging, targetDir,
+                                                           core::update::realInstallFsOps(),
+                                                           shouldAbort);
     }));
 }
 

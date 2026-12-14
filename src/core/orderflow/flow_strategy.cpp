@@ -53,7 +53,12 @@ void FlowStrategy::scheduleRetry(int delayMs, const std::function<void()>& actio
     // 状态来自注入的状态机读取器，策略对象不认识具体状态枚举。
     const int stateAtSchedule = m_stateProvider ? m_stateProvider() : -1;
     const auto onTimeout = [this, captured, stateAtSchedule, action]() {
-        stopRetry();
+        // M4：绝不在自己的超时回调里 delete 计时器。先从活动槽移出并延后
+        // 析构；action() 里即使重置 FlowTimer，也不会在回调栈上销毁当前对象。
+        if (m_retryTimer) {
+            m_retryTimer->stop();
+            m_retiredTimers.push_back(std::move(m_retryTimer));
+        }
         if (!m_epoch.isCurrent(captured)) {
             reportStaleReply();
             return;
@@ -70,6 +75,8 @@ void FlowStrategy::scheduleRetry(int delayMs, const std::function<void()>& actio
 
 void FlowStrategy::stopRetry()
 {
+    // 上一次回调移出的计时器此时已不在自己的回调栈上，可以安全析构。
+    m_retiredTimers.clear();
     if (!m_retryTimer) {
         return;
     }

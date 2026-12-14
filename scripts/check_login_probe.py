@@ -53,8 +53,21 @@ def main() -> int:
     gc = strip_comments((root / "src/app/presentation/grabcontroller.cpp").read_text(encoding="utf-8"))
     gc_h = strip_comments((root / "include/app/presentation/grabcontroller.h").read_text(encoding="utf-8"))
     fakes = strip_comments((root / "tests/app/fakes.h").read_text(encoding="utf-8"))
+    stack = strip_comments((root / "src/net/networkstack.cpp").read_text(encoding="utf-8"))
 
     problems: list[str] = []
+
+    # M3：登录态丢失时，订单/候补任一在跑都必须推到失败终态。
+    # handleError() 内部已对两条流程各自 failIfActive()，守卫里不得再按订单状态过滤。
+    lost_at = stack.find("&ILoginService::loginStateLost")
+    if lost_at < 0:
+        problems.append("networkstack.cpp: 缺少 loginStateLost 连接")
+    else:
+        lost_body = stack[lost_at:lost_at + 500]
+        if "isBusy()" not in lost_body or "handleError()" not in lost_body:
+            problems.append("networkstack.cpp: loginStateLost 须在 isBusy() 时调用 handleError()")
+        if "orderState()" in lost_body:
+            problems.append("networkstack.cpp: loginStateLost 守卫不得再按 orderState() 过滤（候补会被漏掉）")
 
     # 1. 接口 + getLoginConf 拒绝即回事实。
     if "void loginProbeRejected()" not in contract:

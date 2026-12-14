@@ -43,9 +43,20 @@ void HttpTransport::setRedirectTargetAllowed(RedirectTargetAllowed predicate)
 
 HttpTransport::~HttpTransport() = default;
 
+bool HttpTransport::requireNetworkThread(const char *entry) const
+{
+    return net::requireNetworkThread(&m_threadAnchor, entry, "HttpTransport", logBus());
+}
+
 QNetworkReply *HttpTransport::send(const net::http::HttpRequest &request,
                                     const ReplyHandler &business)
 {
+    // A4：唯一咽喉的统一闸口。QNAM 不是线程安全的，任何跨线程调用都在此拒绝，
+    // 不再依赖每个 ProtocolClient 子类各自记得守卫（新增客户端也能覆盖）。
+    if (!requireNetworkThread("send")) {
+        return nullptr;
+    }
+
     using namespace net::http;
 
     QNetworkRequest netRequest;

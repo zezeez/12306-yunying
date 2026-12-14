@@ -42,6 +42,8 @@ check_login_probe.py
 check_query_generation.py
 check_net_thread_guard.py
 check_business_error.py
+check_flow_timer_contract.py
+check_process_latency.py
 check_shutdown_and_commit.py
 check_frozen_train_purity.py
 check_config_injection.py

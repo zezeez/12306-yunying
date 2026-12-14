@@ -23,8 +23,9 @@ QMutex gStateMutex;
 bool gTrackReads = false;
 QStringList gTrackedKeys;
 // guard 期间被抑制的写入（见 config_store.h 的 SuppressedWrite）：诊断用，不重放。
-// 抑制计数本身已移入 AppConfig（全局，与活模型同生命周期），不再用 thread_local。
-thread_local QList<ConfigStore::SuppressedWrite> gSuppressedWrites;
+// A6：诊断列表与抑制计数一样是进程级的，必须有所有线程都可见的生命周期；
+// thread_local 会让"某线程写入、另一线程取诊断"永远读不到。统一由 gStateMutex 保护。
+QList<ConfigStore::SuppressedWrite> gSuppressedWrites;
 // 解不开的秘密键（进程级）：磁盘上的原密文要原样保留，见 ConfigStore::isUndecodableSecret。
 QSet<QString> gUndecodableSecrets;
 
@@ -241,8 +242,11 @@ void ConfigStore::setValue(const QString &key, const QVariant &value)
             // 静默吞掉正是要修的行为：显式告警并收集，让调用方/测试能看见。
             qWarning().noquote() << "config key" << key
                        << "is not model-owned - write suppressed inside ConfigWriteGuard";
-            gSuppressedWrites.append(ConfigStore::SuppressedWrite{
-                key, ConfigStore::SuppressedWrite::Op::Set });
+            {
+                QMutexLocker locker(&gStateMutex);
+                gSuppressedWrites.append(ConfigStore::SuppressedWrite{
+                    key, ConfigStore::SuppressedWrite::Op::Set });
+            }
         }
         return;
     }
@@ -324,8 +328,11 @@ void ConfigStore::remove(const QString &key)
     if (m_syncModel && AppConfig::isWriteSuspended()) {
         qWarning().noquote() << "config key" << key
                    << "remove suppressed inside ConfigWriteGuard";
-        gSuppressedWrites.append(ConfigStore::SuppressedWrite{
-            key, ConfigStore::SuppressedWrite::Op::Remove });
+        {
+            QMutexLocker locker(&gStateMutex);
+            gSuppressedWrites.append(ConfigStore::SuppressedWrite{
+                key, ConfigStore::SuppressedWrite::Op::Remove });
+        }
         return;
     }
     m_settings.remove(key);
@@ -372,6 +379,7 @@ QStringList ConfigStore::takeTrackedKeys()
 
 QList<ConfigStore::SuppressedWrite> ConfigStore::takeSuppressedWrites()
 {
+    QMutexLocker locker(&gStateMutex);
     QList<SuppressedWrite> writes = gSuppressedWrites;
     gSuppressedWrites.clear();
     return writes;

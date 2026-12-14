@@ -76,7 +76,7 @@ private:
     // 这样上一轮（含重定向重放）的迟到回包只会看到自己那一份输入/取消标记，
     // 不会读到下一轮的数据，也不会释放下一轮占用的单飞名额（评审 H1）。
     struct TicketQueryContext {
-        quint64 token = 0;                          // 单调递增的请求身份
+        // 身份由 shared_ptr 唯一确定（A6：不再维护重复的 token 不变式）。
         core::analysis::AnalysisRequest input;      // 界面发起时冻结的输入
         bool canceled = false;                      // 只由网络线程读写
         net::http::RequestHandlePtr handle;         // 当前活动 hop 的 reply
@@ -115,16 +115,14 @@ private:
 
     // 余票轮询的单飞状态：上一次查询没回来之前不再发新请求。
     // 抓票定时器的间隔可能短于一次慢请求，旧结果乱序回来会覆盖新结果。
-    // 用原子量是因为界面线程要先 tryBeginTicketQuery() 同步占位，
+    // 原子量用于 net 内部防重入（直调路径/测试）；GUI 侧占位已上移到
+    // app::QuerySessionController，正常路径不会从界面线程调用这里，
     // 避免"请求被丢弃但代次已推进"。取值见 queryticket.cpp 的
     // TicketQueryState（0 空闲 / 1 已占位 / 2 在途）。
     std::atomic<int> m_ticketQueryState{0};
-    // 本轮查询的分析输入：界面发起时冻结，回包解析后在同一线程补齐车次行并分析。
-    core::analysis::AnalysisRequest m_pendingAnalysis;
-    // 单调递增的请求 token 与当前在途请求的上下文，都只由网络线程读写。
+    // 当前在途请求的上下文，只由网络线程读写。
     // 回包 handler 按值持有 context 的 shared_ptr，因此能校验"这是不是当前
     // 这一轮"，并在取消/新查询覆盖后安全地识别迟到回包。
-    quint64 m_nextTicketToken = 1;
     TicketQueryContextPtr m_activeTicketQuery;
 };
 

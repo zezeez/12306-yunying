@@ -42,7 +42,8 @@ public:
     // 单测里只构造 ConfigStore、没有 AppConfig，就退化成纯持久化行为。
     static bool instanceExists();
 
-    // 任意线程可用：当前是否界面线程。QCoreApplication 未建立时（纯单测）按界面线程处理。
+    // 任意线程可用：当前是否界面线程。QCoreApplication 未建立时（纯单测）
+    // 以首次调用线程为界面线程；其他线程一律拒绝，避免绕过"仅 GUI"断言（A6）。
     static bool isGuiThread();
 
     // 写入抑制：原来放在 ConfigStore 的 thread_local 里，但活模型是全局单例，

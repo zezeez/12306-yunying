@@ -1,4 +1,5 @@
 #include <QtTest/QtTest>
+#include <QtConcurrent/QtConcurrentRun>
 
 #include <QCoreApplication>
 #include <QDateTime>
@@ -20,13 +21,16 @@
 #include <utility>
 #include <atomic>
 #include <memory>
+#include <chrono>
 
 #include "core/protocol/http_reply.h"
 #include "core/protocol/request_params.h"
 #include "core/config/configdata.h"
 #include "core/log/log_bus.h"
 #include "core/domain/train_identify_key.h"
+#include "net/common/processlatency.h"
 #include "net/query/queryprotocolstate.h"
+#include "net/orderflow/qt_flow_timer.h"
 #include "net/transport/cookieapi.h"
 #include "net/transport/httptransport.h"
 #include "net/transport/tempfileregistry.h"
@@ -86,6 +90,12 @@ private slots:
     // 评审 13：用假 HTTP 回包驱动 claim/cancel 交错顺序，验证单飞名额与轮次身份。
     void ticketQueryCancelReleasesClaimAndDropsLateReply();
     void ticketQueryCancelThenReclaimUsesFreshGeneration();
+    // M4：回调里销毁定时器实现不得 UAF（接口契约的运行时验证）。
+    void flowTimerCanBeDestroyedInsideItsOwnCallback();
+    // A4：传输层唯一咽喉必须拒绝跨线程 send。
+    void httpTransportRejectsCrossThreadSend();
+    // A5：Analyse 耗时守卫超阈值才告警，未超阈值不刷屏。
+    void processLatencyGuardWarnsOnlyWhenThresholdExceeded();
 
     // 评审 7：注入的 provider 必须被真正使用——请求带的是快照里的日期/站码，
     // 而不是静默回退的默认空值。
@@ -912,7 +922,7 @@ QTimer *debounceTimerOf(CookieAPI &jar)
 void TestNet::ticketQueryCancelReleasesClaimAndDropsLateReply()
 {
     // 评审 13：claim → 发查询 → cancel → 迟到回包。取消必须立刻释放单飞名额，
-    // 且旧 context 的迟到回包不得产生事实（infoMessage），也不得再占/放名额。
+    // 且旧 context 的迟到回包不得产生事实（queryFailed），也不得再占/放名额。
     GatedHttpServer server;
     QVERIFY(server.listen(QHostAddress::LocalHost, 0));
 
@@ -923,13 +933,13 @@ void TestNet::ticketQueryCancelReleasesClaimAndDropsLateReply()
     IQueryService *query = stack.query();
     QVERIFY(query != nullptr);
 
-    // status=false 的回包走 infoMessage 分支，便于断言"旧回包被丢弃"。
+    // status=false 的回包走 queryFailed 分支，便于断言"旧回包被丢弃"。
     server.enqueue({ 200, QByteArray("OK"), QByteArray(),
                      QByteArray("{\"status\":false,\"messages\":[\"late-round\"]}"),
                      QByteArray() });
 
     QList<core::FeedbackMessage> messages;
-    connect(query, &IQueryService::infoMessage, query,
+    connect(query, &IQueryService::queryFailed, query,
             [&](const core::FeedbackMessage &m) { messages.append(m); });
 
     core::analysis::AnalysisRequest input;
@@ -948,7 +958,7 @@ void TestNet::ticketQueryCancelReleasesClaimAndDropsLateReply()
     QVERIFY(query->tryBeginTicketQuery());
     QVERIFY(!query->tryBeginTicketQuery());
 
-    // 迟到回包送达：旧 context 已被取消，不得触发 infoMessage，也不得释放新名额。
+    // 迟到回包送达：旧 context 已被取消，不得触发 queryFailed，也不得释放新名额。
     QVERIFY(server.releaseOne());
     QTest::qWait(100);
     QCOMPARE(messages.size(), 0);
@@ -977,7 +987,7 @@ void TestNet::ticketQueryCancelThenReclaimUsesFreshGeneration()
                      QByteArray() });
 
     QList<core::FeedbackMessage> messages;
-    connect(query, &IQueryService::infoMessage, query,
+    connect(query, &IQueryService::queryFailed, query,
             [&](const core::FeedbackMessage &m) { messages.append(m); });
 
     core::analysis::AnalysisRequest input;
@@ -1948,6 +1958,61 @@ void TestNet::executorHookRefusalIsDiagnosed()
     QMetaObject::invokeMethod(executor, &QObject::deleteLater, Qt::BlockingQueuedConnection);
     worker.quit();
     worker.wait();
+}
+
+void TestNet::flowTimerCanBeDestroyedInsideItsOwnCallback()
+{
+    auto timer = std::make_unique<net::orderflow::QtFlowTimer>(nullptr);
+    QPointer<net::orderflow::QtFlowTimer> weak = timer.get();
+    bool fired = false;
+    timer->scheduleOneShot(0, [&]() {
+        fired = true;
+        // 模拟 FlowStrategy 在超时回调里重置 FlowTimer：实现对象在自身
+        // 回调栈上析构；QtFlowTimer 必须先移出 action，之后不碰成员。
+        timer.reset();
+    });
+    QVERIFY(waitFor([&]() { return fired && weak.isNull(); }));
+}
+
+void TestNet::httpTransportRejectsCrossThreadSend()
+{
+#ifdef QT_NO_DEBUG
+    core::LogBus log;
+    NetMetrics metrics;
+    HttpTransport http(metrics, log);
+    const QUrl url(QStringLiteral("http://127.0.0.1:1/"));
+    QFuture<QNetworkReply *> future = QtConcurrent::run([&]() {
+        return http.send(HttpRequest::get(url), [](QNetworkReply *) {});
+    });
+    future.waitForFinished();
+    QVERIFY(future.result() == nullptr);
+#else
+    QSKIP("debug 构建下 Q_ASSERT_X 会终止进程；跨线程守卫仅在 release 用例验证");
+#endif
+}
+
+void TestNet::processLatencyGuardWarnsOnlyWhenThresholdExceeded()
+{
+    core::LogBus log;
+    QStringList lines;
+    connect(&log, &core::LogBus::messageLogged, this,
+            [&lines](const QDateTime &, const QString &message) { lines << message; });
+
+    // 阈值 0：任何耗时都算超出，析构时必须产生一条含流程名的告警。
+    {
+        net::ProcessLatencyGuard guard(log, QStringLiteral("单测流程"),
+                                       std::chrono::milliseconds(0));
+    }
+    QCOMPARE(lines.size(), 1);
+    QVERIFY(lines.at(0).contains(QStringLiteral("单测流程")));
+    QVERIFY(lines.at(0).contains(QStringLiteral("处理耗时")));
+
+    // 大阈值：正常处理不产生日志，避免高频回包刷屏。
+    {
+        net::ProcessLatencyGuard guard(log, QStringLiteral("安静流程"),
+                                       std::chrono::milliseconds(60000));
+    }
+    QCOMPARE(lines.size(), 1);
 }
 
 QTEST_MAIN(TestNet)

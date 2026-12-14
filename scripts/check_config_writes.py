@@ -248,6 +248,30 @@ def main() -> int:
                     violations.append((rel, lineno, "net layer read live config via data()",
                                        "use AppConfig::snapshot() instead"))
 
+    # A6：GUI 线程断言不得让无 QCoreApplication 的辅助线程绕过；
+    # 抑制写入诊断必须进程级可见（原来 thread_local 只在写入线程可见）。
+    app_cpp_raw = (root / "src/core/config/appconfig.cpp").read_text(encoding="utf-8")
+    app_cpp = strip_code(app_cpp_raw)
+    if "app == nullptr ||" in app_cpp:
+        violations.append(("src/core/config/appconfig.cpp", 0,
+                           "onGuiThread: 无 QCoreApplication 时任意线程都算 GUI",
+                           "must pin the first calling thread instead"))
+    if "static QThread *const noAppGuiThread" not in app_cpp:
+        violations.append(("src/core/config/appconfig.cpp", 0,
+                           "onGuiThread: 缺少无 app 场景的界面线程锚点",
+                           "A6 requires a single noAppGuiThread"))
+    store_cpp = (root / "src/core/config/config_store.cpp").read_text(encoding="utf-8")
+    if "thread_local QList<ConfigStore::SuppressedWrite>" in store_cpp:
+        violations.append(("src/core/config/config_store.cpp", 0,
+                           "takeSuppressedWrites: thread_local 诊断列表跨线程不可见",
+                           "use process-wide list guarded by gStateMutex"))
+    take = re.search(r"QList<ConfigStore::SuppressedWrite> ConfigStore::takeSuppressedWrites\(\)"
+                     r"\s*\{([\s\S]{0,300}?)\n\}", store_cpp)
+    if take is None or "QMutexLocker locker(&gStateMutex)" not in take.group(1):
+        violations.append(("src/core/config/config_store.cpp", 0,
+                           "takeSuppressedWrites: 读取未加 gStateMutex",
+                           "guard the process-wide list"))
+
     if violations:
         print(f"CONFIG WRITE VIOLATIONS ({len(violations)}) across {scanned} files\n")
         for rel, lineno, kind, line in violations:

@@ -5,6 +5,7 @@
 #include "core/domain/literals.h"
 #include "core/selection/analysis_batch.h"
 #include "net/common/endpoints.h"
+#include "net/common/processlatency.h"
 #include <QFile>
 #include <QUrl>
 #include <QNetworkReply>
@@ -103,8 +104,8 @@ void QueryTicket::leftTicketInitReply(QNetworkReply *reply)
 
 namespace {
 
-// m_ticketQueryState 的三个取值。界面线程先 Claimed，网络线程收到投递后
-// 转 InFlight，回包（无论成败）回到 Idle。
+// m_ticketQueryState 的三个取值。A2 后正常路径由 app 侧控制器占位，net 这里
+// 只从 Idle 收到投递后转 InFlight；Claimed 仅保留给 net 自测/直调路径。
 enum TicketQueryState : int {
     TicketQueryIdle = 0,
     TicketQueryClaimed = 1,
@@ -122,7 +123,7 @@ bool QueryTicket::requireNetworkThread(const char *entry) const
 
 bool QueryTicket::tryBeginTicketQuery()
 {
-    // 只从 Idle 抢占：在途或已被占位都拒绝。界面线程调用，实现只碰原子量。
+    // 只从 Idle 抢占：在途或已被占位都拒绝。net 内部/测试探针，只碰原子量。
     int expected = TicketQueryIdle;
     return m_ticketQueryState.compare_exchange_strong(
         expected, TicketQueryClaimed, std::memory_order_acq_rel);
@@ -136,7 +137,7 @@ void QueryTicket::queryTicket(const core::analysis::AnalysisRequest &input)
 
     // 单飞：轮询间隔可能短于一次慢请求，叠加的请求会让旧结果覆盖新结果，
     // 也容易被 12306 限流。上一轮没回来就跳过这一拍。
-    // 正常路径已由界面线程占位（Claimed）；这里补上"直接调用"的路径。
+    // A2 后正常路径从 Idle 直接转 InFlight；Claimed 兼容 net 自测的直调路径。
     int expected = TicketQueryClaimed;
     if (!m_ticketQueryState.compare_exchange_strong(
             expected, TicketQueryInFlight, std::memory_order_acq_rel)) {
@@ -150,7 +151,6 @@ void QueryTicket::queryTicket(const core::analysis::AnalysisRequest &input)
     // 上一轮的迟到回包（尤其是重定向重放）带着自己的 context 进来，身份
     // 不匹配就会被拒，不会读到本轮输入，也不会释放本轮的名额。
     auto ctx = std::make_shared<TicketQueryContext>();
-    ctx->token = m_nextTicketToken++;
     ctx->input = input;                 // 冻结界面在发起时的选择
     ctx->handle = std::make_shared<net::http::RequestHandle>();
     m_activeTicketQuery = std::move(ctx);
@@ -171,7 +171,7 @@ void QueryTicket::queryTicket(const core::analysis::AnalysisRequest &input)
     HttpRequest request = HttpRequest::query(url, headers,
                                              net::http::queryCookieScope(uc.anonymousQuery));
     request.handle = active->handle;
-    // handler 捕获的是这一轮的 context，不是类成员：即使 token 已失效，迟到
+    // handler 捕获的是这一轮的 context，不是类成员：即使身份已失效，迟到
     // 回包也只会被 queryTicketReply 拒绝，绝不会污染新的一轮。
     http().send(request, [this, active](QNetworkReply *reply_) {
         queryTicketReply(active, reply_);
@@ -211,7 +211,7 @@ void QueryTicket::queryTicketReply(const TicketQueryContextPtr &ctx, QNetworkRep
     // 重定向重放的迟到回包、已取消请求的 abort 回调、被新一轮覆盖的旧回包，
     // 都会带着不同的 context 进来 —— 直接拒绝，绝不碰名额、状态或其他轮次。
     const TicketQueryContextPtr active = m_activeTicketQuery;
-    if (!active || active != ctx || active->token != ctx->token) {
+    if (!active || active != ctx) {
         return;
     }
     // 走到这里就是本轮的唯一终态：释放名额，让下一拍轮询能进来。
@@ -229,7 +229,7 @@ void QueryTicket::queryTicketReply(const TicketQueryContextPtr &ctx, QNetworkRep
     const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
     if (!replyCheck.isOk()) {
         // 失败也是一条事实：带级别与可重试标志发给界面，由它清忙态并落横幅。
-        emit infoMessage(core::FeedbackMessage{_("查询失败：%1").arg(replyCheck.detail),
+        emit queryFailed(core::FeedbackMessage{_("查询失败：%1").arg(replyCheck.detail),
                                                core::FeedbackSeverity::Error,
                                                replyCheck.isRetryable()});
         return;
@@ -241,7 +241,7 @@ void QueryTicket::queryTicketReply(const TicketQueryContextPtr &ctx, QNetworkRep
         QStringList messages = varMap[QStringLiteral("messages")].toStringList();
         if (!messages.isEmpty()) {
             logMessage(_("查询失败，原因: %1").arg(messages[0]));
-            emit infoMessage(core::FeedbackMessage{messages[0], core::FeedbackSeverity::Error,
+            emit queryFailed(core::FeedbackMessage{messages[0], core::FeedbackSeverity::Error,
                                                    true});
         }
         QString queryUri = varMap[_("c_url")].toString();
@@ -288,7 +288,13 @@ void QueryTicket::queryTicketReply(const TicketQueryContextPtr &ctx, QNetworkRep
         const QVector<core::Passenger> passengers = sessionData.passengers();
         request.ticketSnapshot.context.allPassengers = passengers;
         request.candidateSnapshot.context.allPassengers = passengers;
-        analysis.outcome = core::analysis::analyzeBatch(request);
+        // A5：只记录 Analyse（analyzeBatch）本身的耗时；解析、选行与快照补齐
+        // 不计入。守卫在该作用域末尾析构，超过 10ms 经 LogBus 告警。
+        {
+            net::ProcessLatencyGuard latency(logBus(),
+                                             QStringLiteral("Analyse(analyzeBatch)"));
+            analysis.outcome = core::analysis::analyzeBatch(request);
+        }
     }
     emit ticketAnalysisReady(analysis);
 }
@@ -440,7 +446,7 @@ void QueryTicket::getPassengerInfoReply(QNetworkReply *reply)
     emit passengerListsUpdated(selectedPassengerItems, unselectedPassengerItems);
     QString message = data[QStringLiteral("notify_for_gat")].toString();
     if (!message.isEmpty()) {
-        emit infoMessage(core::FeedbackMessage{message, core::FeedbackSeverity::Info, false});
+        emit passengerNotice(core::FeedbackMessage{message, core::FeedbackSeverity::Info, false});
     }
 }
 
