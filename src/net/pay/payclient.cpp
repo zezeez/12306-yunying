@@ -5,6 +5,7 @@
 #include "lib/base64/include/base64.h"
 #include "net/common/endpoints.h"
 #include "net/orderflow/flowcontroller.h"
+#include "net/stun/stunclient.h"
 #include "net/transport/httptransport.h"
 #include "net/transport/tempfileregistry.h"
 #include "core/protocol/request_params.h"
@@ -64,10 +65,11 @@ QStringList bankIds()
 } // namespace
 
 PayClient::PayClient(HttpTransport &http, NetMetrics &metrics, core::LogBus &log,
-                     net::TempFileRegistry &tempFiles)
+                     net::TempFileRegistry &tempFiles, net::StunClient &stun)
     : IPayService()
     , net::ProtocolClient(http, metrics, log)
     , m_tempFiles(tempFiles)
+    , m_stun(stun)
 {
     qRegisterMetaType<PayFlowState>("core::payflow::PayFlowState");
 
@@ -250,27 +252,19 @@ void PayClient::payAfterCandidateSucceeded()
 
 void PayClient::requestPublicIp()
 {
-    QUrl url(_("https://ifconfig.me/ip"));
-    QList<std::pair<QString, QString>> headers;
-    headers.append(std::pair<QString, QString>(_("upgrade-insecure-"), _("1")));
-
-    // ifconfig.me 返回 text/plain：不能走 replyIsOk()，否则会把上一次的 IP 覆盖成空。
-    http().send(HttpRequest::anonymousGet(url, headers),
-                [this](QNetworkReply *reply_) { getMyPublicIpReply(reply_); });
+    // 改用 STUN Binding 请求取公网映射地址，替代过去的 ifconfig.me HTTP 查询：
+    // STUN 是标准协议、响应带事务 ID 校验，且不需要第三方 HTTP 服务。
+    // 回调在 STUN 组件所在线程（网络线程）触发，与状态机同线程。
+    m_stun.fetch([this](const QString &ip) { onPublicIpReady(ip); });
 }
 
-void PayClient::getMyPublicIpReply(QNetworkReply *reply)
+void PayClient::onPublicIpReady(const QString &ip)
 {
-    if (reply->error() != QNetworkReply::NoError) {
-        logMessage(core::logLine() << "get public ip failed:" << reply->errorString());
+    if (ip.isEmpty()) {
+        logMessage(core::logLine() << "get public ip failed:" << _("STUN 未返回公网地址"));
     } else {
-        const QString ip = QString::fromUtf8(reply->readAll()).trimmed();
-        if (ip.isEmpty()) {
-            logMessage(core::logLine() << "get public ip failed: empty body");
-        } else {
-            m_warmPublicIp = ip;
-            m_context.publicIp = ip;
-        }
+        m_warmPublicIp = ip;
+        m_context.publicIp = ip;
     }
     // IP 取不到也继续走收银台：为空时用户还能去官网/APP 完成支付。
     if (m_flow.isActive()) {

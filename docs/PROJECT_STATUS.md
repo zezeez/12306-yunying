@@ -6,11 +6,11 @@
 > 这份清单存在的理由：评审 finding 14 指出文档里的数字没有生成机制，
 > 正在退化成不可信的「历史快照」。
 
-生成时的提交：`8bbefbb`
+生成时的提交：`d7239fa`
 
 ## 测试
 
-- 测试套件数：**26**（权威源 `tests/tests.pro` 的 SUBDIRS）
+- 测试套件数：**27**（权威源 `tests/tests.pro` 的 SUBDIRS）
   - `app`
   - `app/completer`
   - `app/notify`
@@ -37,6 +37,7 @@
   - `net/download`
   - `net/endpoints`
   - `net/net`
+  - `net/stun`
 - 未接线测试套件：**0**
 
 > 用例数不写在这里：它需要真正跑一遍测试才有意义，

@@ -52,6 +52,7 @@ SOURCES += \
     query/midstation.cpp \
     login/loginclient.cpp \
     pay/payclient.cpp \
+    stun/stunclient.cpp \
     query/queryticket.cpp \
     orderflow/flowcontroller.cpp \
     orderflow/qt_flow_timer.cpp \
@@ -86,6 +87,9 @@ HEADERS += \
     ../../include/net/transport/tempfileregistry.h \
     ../../include/net/login/loginclient.h \
     ../../include/net/pay/payclient.h \
+    ../../include/net/stun/stunprotocol.h \
+    ../../include/net/stun/stunclient.h \
+    ../../include/net/stun/stunservers.h \
     ../../include/net/contracts/isupportservice.h \
     ../../include/net/contracts/iloginservice.h \
     ../../include/net/contracts/iqueryservice.h \

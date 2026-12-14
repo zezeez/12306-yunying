@@ -41,6 +41,7 @@ namespace net {
 
 class NetworkExecutor;
 class QueryProtocolState;
+class StunClient;
 class TempFileRegistry;
 
 namespace cdn {
@@ -149,6 +150,8 @@ private:
     std::unique_ptr<cdn::Controller> m_cdnProxy;
     int m_cdnGeneration = 0;
     std::unique_ptr<HttpTransport> m_http;
+    // STUN 查询器由 m_pay 持有引用；声明在 m_pay 之前保证先构造、后析构。
+    std::unique_ptr<StunClient> m_stun;
     std::unique_ptr<QueryTicket> m_query;
     std::unique_ptr<SupportClient> m_support;
     std::unique_ptr<PayClient> m_pay;

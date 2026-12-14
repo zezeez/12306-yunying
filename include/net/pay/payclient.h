@@ -9,7 +9,7 @@
 
 class QNetworkReply;
 
-namespace net { class TempFileRegistry; }
+namespace net { class StunClient; class TempFileRegistry; }
 
 // 支付域：未完成订单查询与续付、支付页初始化、网页收银台，以及候补（cxxx）
 // 对应的排队与支付检查。纯协议层，不碰 UI。
@@ -21,7 +21,7 @@ class PayClient : public IPayService, public net::ProtocolClient
     Q_OBJECT
 public:
     PayClient(HttpTransport &http, NetMetrics &metrics, core::LogBus &log,
-              net::TempFileRegistry &tempFiles);
+              net::TempFileRegistry &tempFiles, net::StunClient &stun);
 
     // IPayService
     void queryNoCompleteOrder() override;
@@ -59,7 +59,7 @@ private:
     void requestNoCompleteOrder();
 
     // 回包 → 事实 → 事件
-    void getMyPublicIpReply(QNetworkReply *reply);
+    void onPublicIpReady(const QString &ip);
     void queryNoCompleteOrderReply(QNetworkReply *reply);
     void payNoCompleteOrderReply(QNetworkReply *reply);
     void payOrderInitReply(QNetworkReply *reply);
@@ -74,6 +74,7 @@ private:
     void publishPaymentPage(const QByteArray &html);
 
     net::TempFileRegistry &m_tempFiles;
+    net::StunClient &m_stun;
     core::payflow::PayFlow m_flow;
     core::payflow::PayContext m_context;
     // 本轮下单的服务端令牌副本。只在支付域内使用，不再读 SessionData 大对象。

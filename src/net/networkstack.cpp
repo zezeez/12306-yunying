@@ -14,6 +14,7 @@
 #include "net/common/netmetrics.h"
 #include "net/orderflow/orderflowimpl.h"
 #include "net/pay/payclient.h"
+#include "net/stun/stunclient.h"
 #include "net/query/queryticket.h"
 #include "net/support/supportclient.h"
 #include "net/transport/tempfileregistry.h"
@@ -108,7 +109,8 @@ NetworkStack::NetworkStack(core::LogBus &logBus, net::PresentationMessages messa
         }));
 
     m_support.reset(new SupportClient(*m_http, *m_metrics, m_logBus, *m_session));
-    m_pay.reset(new PayClient(*m_http, *m_metrics, m_logBus, *m_tempFiles));
+    m_stun.reset(new StunClient(m_logBus, this));
+    m_pay.reset(new PayClient(*m_http, *m_metrics, m_logBus, *m_tempFiles, *m_stun));
     m_login.reset(new LoginClient(*m_http, *m_metrics, m_logBus, *m_session, *m_state));
     m_orderFlow.reset(new OrderFlowService(*m_http, *m_metrics, m_logBus, *m_session, *m_state,
                                            *m_login, *m_query, *m_pay, m_messages));
@@ -427,6 +429,10 @@ void NetworkStack::shutdown()
     if (m_http) {
         m_http->abortAll();
     }
+    // STUN 异步回调会打到 m_pay；先取消，确保回调不会在 PayClient 析构后触发。
+    if (m_stun) {
+        m_stun->abort();
+    }
 
     // 3) 按「消费者 → 生产者」的顺序销毁协议对象。
     //    显式 reset 而不是依赖 QObject 父子析构：父子析构发生在传输层之后，
@@ -435,6 +441,7 @@ void NetworkStack::shutdown()
     m_orderFlow.reset();
     m_login.reset();
     m_pay.reset();
+    m_stun.reset();
     m_support.reset();
 
     // 4) 传输层与中间站查询最后销毁：它们的回调都捕获了上面的协议对象。
