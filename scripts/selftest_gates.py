@@ -28,7 +28,9 @@ Exit code 0 = 全部夹具符合预期, 1 = 有夹具失效。
 from __future__ import annotations
 
 import importlib.util
+import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -108,6 +110,9 @@ def _gate_exit(gate: str, root: Path) -> int:
         [sys.executable, str(SCRIPTS / f"{gate}.py"), "--root", str(root)],
         capture_output=True, text=True, encoding="utf-8", errors="replace",
     )
+    if os.environ.get("SELFTEST_DEBUG") and proc.returncode != 0:
+        print(f"--- {gate} exit={proc.returncode} ---")
+        print((proc.stdout or "") + (proc.stderr or ""))
     return proc.returncode
 
 
@@ -769,6 +774,66 @@ def fx_release_packaging() -> None:
                    _gate_exit("check_release_packaging", root) != 0)
 
 
+def _copy_repo(root: Path) -> None:
+    """把工作树复制到夹具目录（排除构建产物），供门禁进程端到端读取。"""
+    for entry in ROOT.iterdir():
+        if entry.name.startswith(("build-", ".git", ".workbuddy")):
+            continue
+        if entry.name == "node_modules":
+            continue
+        dst = root / entry.name
+        if entry.is_dir():
+            shutil.copytree(entry, dst, dirs_exist_ok=True)
+        elif entry.is_file():
+            shutil.copy2(entry, dst)
+
+
+def fx_end_to_end_gates() -> None:
+    """F38：对仍以模块函数直测的门禁补真实进程夹具。
+
+    过去 38 个夹具里只有少数调用门禁进程，其余把片段喂给 check_text()，
+    main() 的扫描范围/退出码变化不会被发现。这里对 7 个门禁做完整仓库
+    复制：先在未篡改副本上跑进程应绿，再注入违规源码跑进程必须红。
+    """
+    cases = [
+        ("check_flow_strategy", "src/net/orderflow/orderflowimpl.cpp", None,
+         "void f37E2e() { m_queryOrderTimer->start(); }\n", ""),
+        ("check_redaction", "src/net/transport/httptransport.cpp", None,
+         "void f38E2e() { printf(\"%s\", body); }\n", ""),
+        ("check_layers", "src/core/config/config_store.cpp", None,
+         "#include \"../app/shell/mainwindow.h\"\n", ""),
+        ("check_cdn_lifetime_deep", "src/net/cdn/cdnproxy.cpp", None,
+         "void f38E2e() { waitForFinished(); }\n", ""),
+        ("check_config_writes", "src/app/shell/mainwindow.cpp", None,
+         "QSettings f38E2eRogue;\n", ""),
+        ("check_widget_ownership", "include/app/views/dialogs/settingdialog.h", None,
+         "    QGridLayout f38E2eGrid;\n", ""),
+        ("project_status", "tests/tests.pro", "app/widgets",
+         "app/not_widgets", ""),
+    ]
+    for gate, rel, anchor, injection, replacement in cases:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _copy_repo(root)
+            baseline = _gate_exit(gate, root)
+            record(f"{gate}_e2e", "端到端基线应绿", baseline == 0)
+
+            target = root / rel
+            if not target.exists():
+                record(f"{gate}_e2e", "端到端违规必红", False, f"夹具缺文件 {rel}")
+                continue
+            text = target.read_text(encoding="utf-8", errors="replace")
+            if anchor is None:
+                mutated = text + "\n" + injection
+            elif anchor not in text:
+                record(f"{gate}_e2e", "端到端违规必红", False, "夹具锚点缺失")
+                continue
+            else:
+                mutated = text.replace(anchor, injection, 1)
+            target.write_text(mutated, encoding="utf-8")
+            record(f"{gate}_e2e", "端到端违规必红", _gate_exit(gate, root) != 0)
+
+
 def main() -> int:
     fx_flow_strategy()
     fx_redaction()
@@ -786,6 +851,7 @@ def main() -> int:
     fx_project_status_subdirs()
     fx_shutdown_commit()
     fx_release_packaging()
+    fx_end_to_end_gates()
 
     failed = [r for r in RESULTS if not r[1]]
     for name, ok, detail in RESULTS:

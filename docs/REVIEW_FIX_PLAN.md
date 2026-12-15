@@ -513,7 +513,7 @@ python scripts/run_gates.py
 | P3 | R3-F35 | F35 | check_layers 前缀匹配可绕过 | `scripts/check_layers.py` | **已修复（批次F10，include 先归一化并经源码树索引解析；目录按路径段匹配、文件名精确匹配；相对路径绕过与 application/ 误命中均补夹具）** |
 | P3 | R3-F36 | F36 | 网络线程边界测试实际 QSKIP | `include/net/common/protocolclient.h`、`tests/net/net/tst_net.cpp` | **已修复（批次F6，判定/拒绝决策可安全求值，debug/release 均跑真实跨线程断言；release 另验 send 咽喉；QSKIP 已删除）** |
 | P3 | R3-F37 | F37 | check_net_thread_guard 只匹配 virtual void | `scripts/check_net_thread_guard.py`、`include/net/contracts/iqueryservice.h` | **已修复（批次F7，解析所有非 const 纯虚命令 + 非虚 public 入口；原子探针用 `NET_THREAD_EXEMPT` 显式豁免；自测补两条负向夹具）** |
-| P3 | R3-F38 | F38 | selftest_gates 夹具重实现逻辑，38 项仅 7 项端到端 | `scripts/selftest_gates.py:30-60` | 待修复 |
+| P3 | R3-F38 | F38 | selftest_gates 夹具重实现逻辑，38 项仅 7 项端到端 | `scripts/selftest_gates.py` | **已修复（批次F11，新增 7 组/14 条门禁进程端到端夹具：完整仓库副本基线应绿、注入违规必红；夹具总数 63→77）** |
 | P3 | R3-F39 | F39 | build.sh set -u、tee\|grep 吞失败、增量不清产物 | `scripts/build.sh` | **已修复（批次F8，`set -euo pipefail` + make/测试退出码独立记账；增量新鲜度覆盖 include/src/tests；Qt 路径转换不因 cygpath 失败中断）** |
 | P3 | R3-F40 | F40 | 发布门禁只在 ubuntu verify，win/mac job 不跑门禁 | `.github/workflows/release.yml`、`scripts/check_release_packaging.py` | **已修复（批次F8，三平台打包 job 均在本地 checkout 上复读 `scripts/run_gates.py`；发布包门禁固化该约束并补负向夹具）** |
 | P3 | R3-F41 | F41 | R2-H3 检查靠子串/构造顺序硬编码 | `scripts/check_settingdialog_wiring.py` | **已修复（批次F9，按函数体/构造 initializer 解析顺序；fail-fast 接受多种写法；校验 7 个设置页共享通知服务；自测补 2 条夹具）** |
@@ -611,7 +611,7 @@ python scripts/run_gates.py
 - **F35/F43**：已把 `check_layers.py` 的 include 判定改为先 `normalize_include()`（消掉 `./`、`..`、`include/` 前缀并按源码树索引解析成仓库相对路径），目录规则用路径段匹配、文件名规则精确匹配；删除空置的 `GRANDFATHERED` 与 `layer_of()` 永不返回的 `app` 规则；`AppConfig` 标识符豁免从 config/session 整目录收窄到 5 个明确实现文件；传递闭包中 core/net 触及 MainWindow 也按违规处理。
 - **F36**：已复现默认构建走 `QSKIP`（release 才验 send）。修复后 `isOnNetworkThread()` 与 `allowedOnNetworkThread()` 是独立可测的决策入口，debug/release 都在 `httpTransportRejectsCrossThreadSend()` 中执行真实跨线程判定与日志断言，仅 `Q_ASSERT_X` 的终止行为限定 release 覆盖。
 - **F37**：已改为解析所有 `= 0` 纯虚声明中的非 const 命令，不再限返回 `void`；`MidTrainQuery` 等非虚 public 入口从头文件自动提取；`tryBeginTicketQuery()` 这类只碰原子量的探针用 `NET_THREAD_EXEMPT` 注释显式豁免，避免把任意线程安全的观察器误判为网络命令。
-- **F38**：`selftest_gates.py:30-47` importlib 加载真实模块，但夹具多为喂 check_text() 片段，38 项仅约 7 项端到端；增加真实门禁进程调用。
+- **F38**：已在 `selftest_gates.py` 增加 `_copy_repo()` 与 7 组端到端进程夹具（flow_strategy/redaction/layers/cdn_lifetime_deep/config_writes/widget_ownership/project_status）。每组在完整仓库副本上先跑门禁进程确认基线绿，再注入真实违规源码确认同一进程红；同时保留 `SELFTEST_DEBUG=1` 输出失败门禁详情的能力。夹具总数由 63 增至 77。
 - **F39**：已改为 `set -euo pipefail`；`make | tee` 的退出码独立保存，warning/error 只作为记账条件而非吞掉失败；QtTest 的非零退出码也纳入 `fail`。增量新鲜度检查从“套件自身 cpp”扩展到 `include/src/tests` 的 cpp/h，命中即强制重建该套件；`cygpath` 失败不再因 `set -e` 误中断。
 - **F40**：Linux/Windows/macOS 三个打包 job 均在各自 checkout 后复读 `scripts/run_gates.py`，不再只依赖 ubuntu `verify` job；`check_release_packaging.py` 把这一点纳入平台规则，并在 `selftest_gates.py` 中补了“删除打包 job 门禁步骤必红”的端到端夹具。
 - **F41**：已改为按 `MainWindow` 构造函数体/initializer 与 `createDockWidget()` 函数体解析初始化顺序；`SettingDialog` 构造期 fail-fast 接受 Q_ASSERT/Q_CHECK_PTR/qFatal/throw/早退 guard 等多种写法，release guard 必须真实早退，并逐个校验 7 个设置页都收到同一个 `m_notifications`。
