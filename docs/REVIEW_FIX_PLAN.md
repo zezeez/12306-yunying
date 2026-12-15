@@ -510,7 +510,7 @@ python scripts/run_gates.py
 | P3 | R3-F34 | F34 | single-flight 逻辑 app/net 两处重复实现 | `src/net/query/queryticket.cpp`、`src/app/controllers/querysessioncontroller.cpp` | **注记已补强（批次F5，接口头明确两层职责边界：app 决定是否发起、net 决定是否执行）** |
 | P3 | R3-F25 | F25 | waitForPending 后 commitNow 顺序冗余（降级注记） | `src/app/main.cpp:233-234` | **注记已补强（批次F5，说明两步职责与不可交换顺序）** |
 | P3 | R3-F17 | F17 | UPDATE_CHECK_ENABLED 0 使更新链路休眠，缺陷无测试压力 | `include/version.h:15` | **注记已补强（批次F5，明确打开开关前必须保持 F01 的结构门禁与安装单测全绿）** |
-| P3 | R3-F35 | F35 | check_layers 前缀匹配可绕过 | `scripts/check_layers.py:38,73-90` | 待修复 |
+| P3 | R3-F35 | F35 | check_layers 前缀匹配可绕过 | `scripts/check_layers.py` | **已修复（批次F10，include 先归一化并经源码树索引解析；目录按路径段匹配、文件名精确匹配；相对路径绕过与 application/ 误命中均补夹具）** |
 | P3 | R3-F36 | F36 | 网络线程边界测试实际 QSKIP | `include/net/common/protocolclient.h`、`tests/net/net/tst_net.cpp` | **已修复（批次F6，判定/拒绝决策可安全求值，debug/release 均跑真实跨线程断言；release 另验 send 咽喉；QSKIP 已删除）** |
 | P3 | R3-F37 | F37 | check_net_thread_guard 只匹配 virtual void | `scripts/check_net_thread_guard.py`、`include/net/contracts/iqueryservice.h` | **已修复（批次F7，解析所有非 const 纯虚命令 + 非虚 public 入口；原子探针用 `NET_THREAD_EXEMPT` 显式豁免；自测补两条负向夹具）** |
 | P3 | R3-F38 | F38 | selftest_gates 夹具重实现逻辑，38 项仅 7 项端到端 | `scripts/selftest_gates.py:30-60` | 待修复 |
@@ -518,7 +518,7 @@ python scripts/run_gates.py
 | P3 | R3-F40 | F40 | 发布门禁只在 ubuntu verify，win/mac job 不跑门禁 | `.github/workflows/release.yml`、`scripts/check_release_packaging.py` | **已修复（批次F8，三平台打包 job 均在本地 checkout 上复读 `scripts/run_gates.py`；发布包门禁固化该约束并补负向夹具）** |
 | P3 | R3-F41 | F41 | R2-H3 检查靠子串/构造顺序硬编码 | `scripts/check_settingdialog_wiring.py` | **已修复（批次F9，按函数体/构造 initializer 解析顺序；fail-fast 接受多种写法；校验 7 个设置页共享通知服务；自测补 2 条夹具）** |
 | P3 | R3-F42 | F42 | check_ui_boundary 覆盖不足 | `scripts/check_ui_boundary.py` | **已修复（批次F9，补齐 CDN 设置页共 7 个；public 数据成员通用识别；presenter 禁任意 Dialog/QMessageBox/ui->；设置页禁本地 QSettings/ConfigStore）** |
-| P3 | R3-F43 | F43 | check_layers 死规则/过宽豁免 | `scripts/check_layers.py:90,113,136,709` | 待修复 |
+| P3 | R3-F43 | F43 | check_layers 死规则/过宽豁免 | `scripts/check_layers.py` | **已修复（批次F10，删除空置 GRANDFATHERED 与不可达 app 规则；AppConfig 豁免改为 5 个明确实现文件；传递闭包对 core/net 的 MainWindow 依赖不再静默放过）** |
 
 （共 42 项：P0×1 / P1×12 / P2×14 / P3×15；报告总览写 P1×9/P2×23/P3×9，系分类口径差异——本表按报告正文实际编号归类，R2 已知项按报告「已知」标注计入对应级别。）
 
@@ -608,7 +608,7 @@ python scripts/run_gates.py
 
 #### 静态检查与测试缺口（F35–F43）
 
-- **F35/F43**：`check_layers.py:38 INCLUDE_RE` 对路径前缀匹配、`:73-90` 目录豁免、`:113/136/709` 多处白名单，可被相对路径/别名绕过，含死规则与过宽豁免。改为解析真实 include 目标并收窄豁免。
+- **F35/F43**：已把 `check_layers.py` 的 include 判定改为先 `normalize_include()`（消掉 `./`、`..`、`include/` 前缀并按源码树索引解析成仓库相对路径），目录规则用路径段匹配、文件名规则精确匹配；删除空置的 `GRANDFATHERED` 与 `layer_of()` 永不返回的 `app` 规则；`AppConfig` 标识符豁免从 config/session 整目录收窄到 5 个明确实现文件；传递闭包中 core/net 触及 MainWindow 也按违规处理。
 - **F36**：已复现默认构建走 `QSKIP`（release 才验 send）。修复后 `isOnNetworkThread()` 与 `allowedOnNetworkThread()` 是独立可测的决策入口，debug/release 都在 `httpTransportRejectsCrossThreadSend()` 中执行真实跨线程判定与日志断言，仅 `Q_ASSERT_X` 的终止行为限定 release 覆盖。
 - **F37**：已改为解析所有 `= 0` 纯虚声明中的非 const 命令，不再限返回 `void`；`MidTrainQuery` 等非虚 public 入口从头文件自动提取；`tryBeginTicketQuery()` 这类只碰原子量的探针用 `NET_THREAD_EXEMPT` 注释显式豁免，避免把任意线程安全的观察器误判为网络命令。
 - **F38**：`selftest_gates.py:30-47` importlib 加载真实模块，但夹具多为喂 check_text() 片段，38 项仅约 7 项端到端；增加真实门禁进程调用。

@@ -547,6 +547,23 @@ def fx_layers() -> None:
     record("layers", "core 实例化 QThread 必红", hit_bad)
     record("layers", "QThread 静态调用应绿", not hit_good)
 
+    # F35/F43：相对/含 include/ 前缀的拼写必须归一化为同一条层规则路径。
+    record("layers", "相对 include 归一化",
+           m.normalize_include("../app/shell/mainwindow.h") == "app/shell/mainwindow.h")
+    record("layers", "include 前缀归一化",
+           m.normalize_include("include/../net/orderflow/orderflowimpl.h")
+           == "net/orderflow/orderflowimpl.h")
+    record("layers", "目录豁免按路径段匹配",
+           m.path_matches("app/views/dialogs/x.h", "app/")
+           and not m.path_matches("application/views/x.h", "app/"))
+    record("layers", "文件名规则不误命中后缀",
+           not m.path_matches("app/shell/mainwindow.hpp", "mainwindow.h"))
+    bypass = m.header_layer_violation(
+        "core", "../app/shell/mainwindow.h", None, "src/core/config/config_store.cpp")
+    record("layers", "相对 include 绕过必红", bool(bypass))
+    record("layers", "AppConfig 豁免不含 session 目录",
+           "src/core/session/sessiondata.cpp" not in m.APP_CONFIG_IMPL_FILES)
+
 
 def fx_cdn_lifetime_deep() -> None:
     """GATES-6：跨行/[=]/[&] 捕获 + 逐函数代次校验。"""

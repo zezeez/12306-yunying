@@ -22,6 +22,12 @@ an unstated "guarantee":
   * The CDN Prober's in-flight socket lifetime is covered by the separate
     check_cdn_lifetime_deep.py gate, not by check_cdn_callback_lifetime.py.
 
+F35/F43：include 先经 normalize_include() 归一化（去掉 ./、..、include/ 前缀并
+按源码树解析成仓库相对路径）再判层；目录规则按路径段匹配，`application/x.h`
+不再命中 `app/`，`mainwindow.h` 也不再命中 `mainwindow.hpp`。删除了空置的
+GRANDFATHERED 白名单和 layer_of() 永不返回的 "app" 规则；AppConfig 标识符
+豁免收窄到 5 个明确的实现协作文件。
+
 注释和字符串字面量在扫描前会被剥掉，避免"注释里提了一句 MainWindow"就判违规。
 
 Run:  python scripts/check_layers.py [--root DIR]
@@ -77,7 +83,6 @@ FORBIDDEN = {
     "ui": ("app/shell/mainwindow.h", "net/orderflow/orderflowimpl.h",
            "net/support/supportclient.h", "net/pay/payclient.h", "net/login/loginclient.h",
            "net/query/queryticket.h"),
-    "app": ("app/views/", "mainwindow.h"),
     # 工具箱只依赖 core：能用它的地方都应该能把它摘下来单独编。
     "utils": ("app/views/", "app/shell/", "net/", "mainwindow.h"),
     # tests 可以链接 netlib，也可以编译 app 的 flow / state（它们没有控件依赖，
@@ -93,7 +98,7 @@ WIDGET_TEST_DIRS = ("tests/app/widgets/",)
 
 def forbidden_for(layer: str, rel: str) -> tuple[str, ...]:
     rules = FORBIDDEN.get(layer, ())
-    if layer == "tests" and rel.startswith(WIDGET_TEST_DIRS):
+    if layer == "tests" and any(path_matches(rel, d) for d in WIDGET_TEST_DIRS):
         return tuple(item for item in rules if item != "app/views/")
     return rules
 
@@ -111,8 +116,16 @@ NET_FORBIDDEN_HEADERS = ("core/config/appconfig.h",)
 # "AppConfig" 这个标识符本身合法——但仅限定义处。评审第 12 条指出过去的写法
 # 会把整个 DATA_LAYER 从**所有**标识符检查里摘出去（连 QWidget/MainWindow 都不查），
 # 于是形成"已保证 core 纯净"的错觉。现在豁免收窄到单个标识符，其余照常扫。
-DATA_LAYER = ("include/core/config/", "src/core/config/",
-              "include/core/session/", "src/core/session/")
+# F43：目录级豁免太宽（config/ 与 session/ 整个目录都免检 AppConfig）。
+# 现在只豁免 AppConfig 的定义点与三个明确的实现协作文件；session 目录与其它
+# core 文件照常检查所有标识符。
+APP_CONFIG_IMPL_FILES = frozenset({
+    "include/core/config/appconfig.h",
+    "src/core/config/appconfig.cpp",
+    "src/core/config/config_service.cpp",
+    "src/core/config/config_store.cpp",
+    "src/core/config/configdata.cpp",
+})
 DATA_LAYER_EXEMPT_IDENTS = frozenset({"AppConfig"})
 
 # QT_CORE_HEADERS 之所以仍留着 QObject/QTimer，是因为 core 有两处已接受的例外，
@@ -161,9 +174,6 @@ UI_NET_ALLOWED = frozenset({
     # 不含任何实现或可变状态。措辞由 app 层提供（见 app/main.cpp 组合根）。
     "net/common/presentationmessages.h",
 })
-
-# Headers that are allowed although they live in another layer (shrink over time).
-GRANDFATHERED = set()
 
 # 组合根：整个程序里只有它认识 net 的全部具体类型（NetworkStack 与六个域客户端），
 # 也只有它负责按依赖顺序构造网络线程里的对象图。允许它包含任何 net 头。
@@ -456,6 +466,42 @@ def is_qt(header: str) -> bool:
     return head.startswith("Q") or header.startswith("Qt")
 
 
+def normalize_include(header: str, index: dict[str, str] | None = None) -> str:
+    """把 include 拼写归一化为仓库相对路径。
+
+    F35：过去直接拿 `#include` 原文做 startswith 判定，`../app/...`、`./net/...`
+    甚至 `include/../app/...` 都能绕过目录规则。这里先消掉 ./ 与 ..，再按源码树
+    索引解析；`include/net/x.h` 统一收敛到 `net/x.h`。无法解析的第三方头保持
+    规范化后的拼写，继续按 Qt/标准库白名单处理。
+    """
+    h = header.replace("\\", "/").strip()
+    parts: list[str] = []
+    for seg in h.split("/"):
+        if not seg or seg == ".":
+            continue
+        if seg == "..":
+            if parts:
+                parts.pop()
+            continue
+        parts.append(seg)
+    h = "/".join(parts)
+    if index is not None:
+        h = index.get(h, h)
+    if h.startswith("include/"):
+        h = h[len("include/"):]
+    return h
+
+
+def path_matches(path: str, rule: str) -> bool:
+    """目录规则按路径段匹配，文件名规则按文件名精确匹配（F35/F43）。"""
+    p = path.replace("\\", "/")
+    r = rule.replace("\\", "/")
+    if r.endswith("/"):
+        r = r.rstrip("/")
+        return p == r or p.startswith(r + "/")
+    return p == r or p.endswith("/" + r)
+
+
 def resolve_index(root: str) -> dict[str, str]:
     """Map an #include spelling to the repo-relative header it resolves to."""
     index: dict[str, str] = {}
@@ -475,15 +521,18 @@ def resolve_index(root: str) -> dict[str, str]:
 def header_layer_violation(layer: str, header: str, resolved: str | None,
                            rel: str) -> str | None:
     """Same rules as the direct-include scan, reused for transitive edges."""
-    if header in GRANDFATHERED:
-        return None
+    header = normalize_include(header)
     if header == MAINWINDOW_HEADER:
-        return None  # direct use of mainwindow.h is checked separately
-    if layer in ("ui", "app") and header.startswith("net/") and header not in UI_NET_ALLOWED:
+        # ui/app 的直接使用由直接扫描单独判；core/net/tests 经传递闭包碰到它
+        # 同样是跨层耦合，不能在传递检查里静默放过。
+        if layer in ("ui", "app"):
+            return None
+        return f"reaches '{header}': layer must not reach MainWindow"
+    if layer in ("ui", "app") and path_matches(header, "net/") and header not in UI_NET_ALLOWED:
         return f"reaches '{header}': ui may only use net interfaces"
     if layer == "net" and header in NET_FORBIDDEN_HEADERS:
         return f"reaches '{header}': net must not reach the AppConfig singleton"
-    if header.startswith(forbidden_for(layer, rel)):
+    if any(path_matches(header, rule) for rule in forbidden_for(layer, rel)):
         return f"reaches '{header}' across the layer boundary"
     if layer == "core" and is_qt(header) and header not in QT_CORE_HEADERS:
         return f"reaches '{header}', which is not a QtCore header"
@@ -500,7 +549,8 @@ def transitive_violations(root: str, includes: dict[str, list[str]]) -> list[tup
         if layer is None or rel in COMPOSITION_ROOT:
             continue
         # (header spelling, resolved path, chain so far)
-        stack = [(h, index.get(h), [h]) for h in headers]
+        stack = [(normalize_include(h), index.get(normalize_include(h)), [normalize_include(h)])
+                 for h in headers]
         seen: set[str] = set()
         while stack:
             header, resolved, chain = stack.pop()
@@ -648,6 +698,7 @@ def main() -> int:
 
     violations: list[tuple[str, str]] = []
     includes: dict[str, list[str]] = {}
+    index = resolve_index(root)
     scanned = 0
 
     for dirpath, dirnames, filenames in os.walk(root):
@@ -668,18 +719,19 @@ def main() -> int:
                 continue
 
             # include 行去掉注释后再读；字符串里出现的 #include 不算。
+            # F35：先归一化拼写，后续所有规则都只看仓库相对路径。
             no_comments = strip_code(text, drop_literals=False)
-            found_headers = INCLUDE_RE.findall(no_comments)
+            found_headers = [normalize_include(h, index)
+                             for h in INCLUDE_RE.findall(no_comments)]
             includes[rel] = found_headers
             for header in (() if rel in COMPOSITION_ROOT else found_headers):
-                if header in GRANDFATHERED:
-                    continue
                 if header == MAINWINDOW_HEADER:
                     if rel not in MAINWINDOW_INCLUDERS:
                         violations.append(
                             (rel, f"include '{header}' couples a widget to MainWindow"))
                     continue
-                if layer in ("ui", "app") and header.startswith("net/") and header not in UI_NET_ALLOWED:
+                if (layer in ("ui", "app") and path_matches(header, "net/")
+                        and header not in UI_NET_ALLOWED):
                     violations.append(
                         (rel, f"include '{header}': ui may only use net interfaces"))
                     continue
@@ -688,7 +740,8 @@ def main() -> int:
                         (rel, f"include '{header}': net uses the injected ConfigSnapshot, "
                               "not the AppConfig singleton"))
                     continue
-                if header.startswith(forbidden_for(layer, rel)):
+                if any(path_matches(header, rule)
+                       for rule in forbidden_for(layer, rel)):
                     violations.append((rel, f"include '{header}' crosses layer boundary"))
                     continue
                 if layer == "core" and is_qt(header) and header not in QT_CORE_HEADERS:
@@ -697,17 +750,18 @@ def main() -> int:
                 if layer == "core":
                     if header in QT_CORE_HEADERS or header in STD_HEADERS:
                         continue
-                    if header.startswith(("core/", "lib/")):
+                    if path_matches(header, "core/") or path_matches(header, "lib/"):
                         continue
-                    if header.startswith(("app/", "net/", "12306.h")):
+                    if any(path_matches(header, rule)
+                           for rule in ("app/", "net/", "12306.h")):
                         violations.append((rel, f"include '{header}' not available to core"))
                     continue
 
             if layer == "core":
                 code = strip_code(text, drop_literals=True)
                 for ident in CORE_FORBIDDEN_IDENTS:
-                    # DATA_LAYER 只豁免自己的定义符号，不是整目录免检（评审第 12 条）。
-                    if ident in DATA_LAYER_EXEMPT_IDENTS and rel.startswith(DATA_LAYER):
+                    # F43：只豁免 5 个明确的 AppConfig 定义/协作文件，不再整目录免检。
+                    if ident in DATA_LAYER_EXEMPT_IDENTS and rel in APP_CONFIG_IMPL_FILES:
                         continue
                     if re.search(r"\b" + re.escape(ident) + r"\b", code):
                         violations.append((rel, f"references '{ident}'"))
