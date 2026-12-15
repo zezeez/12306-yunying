@@ -330,6 +330,10 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
             m_flowView, &app::FlowView::showConfirmation);
     connect(m_update, &app::UpdateFlow::errorOccurred,
             m_flowView, &app::FlowView::showError);
+    // F32/R2-A2：状态面板必须先于任何捕获它的 lambda 构造。旧顺序里
+    // m_session 的 loginStateChanged 回调捕获了尚未初始化的 m_statusPanel，
+    // 登录状态在两者之间到达即为空指针解引用。
+    m_statusPanel = new StatusBarPanel(statusBar(), this);
     // 登录态与登录页切换：网络信号与状态迁移在 flow 里，控件在 FlowView 里。
     m_session = new app::SessionFlow(m_executor, m_loginService, this);
     m_session->setGrabActiveChecker([this]() { return m_grab != nullptr && m_grab->isActive(); });
@@ -345,7 +349,6 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
             m_flowView, &app::FlowView::showLoginPage);
     connect(m_session, &app::SessionFlow::confirmationRequested,
             m_flowView, &app::FlowView::showConfirmation);
-    m_statusPanel = new StatusBarPanel(statusBar(), this);
     connect(m_statusPanel, &StatusBarPanel::loginRequested, m_session, &app::SessionFlow::showLogin);
     connect(m_statusPanel, &StatusBarPanel::logoutRequested, m_session, &app::SessionFlow::logout);
 

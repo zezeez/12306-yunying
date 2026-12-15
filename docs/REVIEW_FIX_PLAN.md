@@ -497,10 +497,10 @@ python scripts/run_gates.py
 | P2 | R3-F15 | F15 | 回退指针无消费方；markHealthy 时机过早 | `src/app/services/updaterollback.cpp:31`、`src/app/main.cpp:213` | **已修复（批次A，指针消费方留注记）** |
 | P2 | R3-F11 | F11 | 定时抢票跨年/int 溢出 | `src/app/presentation/grabcontroller.cpp:239-248` | **已修复（批次E，目标日期早于今天推断为次年，millis clamp 到 INT_MAX）** |
 | P2 | R3-F27 | F27 | 本地音乐 QUrl(musicFile) 路径构造错误 | `src/app/presentation/musiccontroller.cpp:87-88` | **已修复（批次E，改用 QUrl::fromLocalFile）** |
-| P2 | R3-F28 | F28 | 登录框切回二维码页发非法事件，二维码不刷新 | `src/app/views/dialogs/logindialog.cpp:233-252,569,593` | 待修复 |
-| P2 | R3-F31 | F31 | 站点列表嵌套 exec() 无 single-flight | `src/app/presentation/flowview.cpp:176` | 待修复 |
-| P2 | R3-F32 | F32 | 构造顺序：lambda 捕获未构造的 m_statusPanel | `src/app/shell/mainwindow.cpp:334-338,348` | 待修复（=R2-A2） |
-| P2 | R3-F29 | F29 | getLoginConf 失败/空数据未区分探测失败与未登录 | `src/net/login/loginclient.cpp:646-668` | 待修复（≈R2-A1） |
+| P2 | R3-F28 | F28 | 登录框切回二维码页发非法事件，二维码不刷新 | `src/app/views/dialogs/logindialog.cpp:233-252,569,593` | **已修复（批次F2，离开二维码页即清 `m_qrCodeReady`，切回走 createQrCode）** |
+| P2 | R3-F31 | F31 | 站点列表嵌套 exec() 无 single-flight | `src/app/presentation/flowview.cpp:176` | **已修复（批次F2，RAII single-flight 闸门拒绝重入）** |
+| P2 | R3-F32 | F32 | 构造顺序：lambda 捕获未构造的 m_statusPanel | `src/app/shell/mainwindow.cpp:334-338,348` | **已修复（批次F2，状态面板先于 SessionFlow 构造；R2-A2 组合根注入仍为架构债）** |
+| P2 | R3-F29 | F29 | getLoginConf 失败/空数据未区分探测失败与未登录 | `src/net/login/loginclient.cpp:646-668` | **已修复（批次F2，新增 `loginProbeFailed` 事实、Failed 终态与等待方脱离；登录探测门禁同步）** |
 | P2 | R3-F10 | F10 | 查询失败信号无 generation，旧轮结算新轮 | `src/net/query/queryticket.cpp:208-299`、`include/net/contracts/iqueryservice.h:103` | **已修复（批次F1，`queryFailed(gen,msg)` + `settle(gen)` 身份校验；tst_net/tst_flows + 查询代次门禁同步）** |
 | P2 | R3-F30 | F30 | UI 状态绕过 schema 直接 QSettings | `src/app/shell/mainwindow.cpp:905,940`、`settingdialog.cpp:144-172` | 待修复 |
 | P2 | R3-F20 | F20 | CDN 单线程逐地址阻塞 + 头部上限检查不全 | `cdnproxy/main.cpp:79-82,132-136` | 待修复（≈P2-A5） |

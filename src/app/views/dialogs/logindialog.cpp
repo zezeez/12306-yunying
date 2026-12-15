@@ -244,6 +244,10 @@ void LoginDialog::tabIndexChanged(int index)
         return;
     }
 
+    // F28：离开二维码页时 Poll 已被取消，界面上这张码不再可续用；必须同步清掉
+    // "已就绪"标记，否则切回来会投递 Idle 下非法的 resumeQrPolling()，既不刷新图
+    // 也拿不到新码。回到二维码页会走 createQrCode() 重新取码。
+    m_qrCodeReady = false;
     // P1-5：切到密码/短信页：先退出扫码态回 Idle，使 BeginPassword/BeginSms
     // 入口可达；否则状态停在 PollingQr，点"登录"被状态机拒绝且无回执，按钮
     // 永久停在"登录中…"。exitQrPolling 内部会先 CancelQrPoll 作废在途回包。

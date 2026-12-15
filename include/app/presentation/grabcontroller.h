@@ -15,7 +15,7 @@ class ILoginService;
 class IOrderFlowService;
 class QTimer;
 class SelectionModel;
-namespace core { class LogBus; }
+namespace core { class LogBus; struct FeedbackMessage; }
 
 namespace app {
 
@@ -114,6 +114,8 @@ private:
     // 普通启动与定时到点共用的 preflight：先探测登录态，确认已登录再抓票。
     void beginGrabWithLoginProbe();
     void onLoginConfProbed(bool isLogin);
+    // F29：探测失败（HTTP/空数据）不是"未登录"，只脱离等待并提示重试。
+    void onLoginProbeFailed(const core::FeedbackMessage &message);
     // A3：登录探测被状态机拒绝时的即时处理（脱离 WaitingLogin）。
     void onLoginProbeRejected();
     // A3：登录探测 10s 超时兜底；超时后状态回 Idle，迟到回包按状态隔离丢弃。

@@ -17,6 +17,8 @@ SessionFlow::SessionFlow(net::NetworkExecutor *executor, ILoginService *login, Q
             this, &SessionFlow::onLoginSucceeded, Qt::QueuedConnection);
     connect(m_login, &ILoginService::loginConfProbed,
             this, &SessionFlow::onLoginConfProbed, Qt::QueuedConnection);
+    connect(m_login, &ILoginService::loginProbeFailed,
+            this, &SessionFlow::onLoginProbeFailed, Qt::QueuedConnection);
     connect(m_login, &ILoginService::loginStateLost,
             this, &SessionFlow::onLoginExpired, Qt::QueuedConnection);
     connect(m_login, &ILoginService::logoutSucceeded,
@@ -44,6 +46,14 @@ void SessionFlow::onLoginConfProbed(bool isLogin)
     if (!isLogin) {
         showLogin();
     }
+}
+
+void SessionFlow::onLoginProbeFailed(const core::FeedbackMessage &message)
+{
+    // F29：不把"探测失败"伪装成"未登录"；提示保留失败原因，界面仍给出
+    // 登录入口作为恢复手段，避免启动时卡在没有控件的等待态。
+    emit statusMessage(message.text);
+    showLogin();
 }
 
 void SessionFlow::onLoginSucceeded()

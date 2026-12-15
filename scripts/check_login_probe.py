@@ -127,9 +127,23 @@ def main() -> int:
             if "stop()" not in branch:
                 problems.append("grabcontroller.cpp: onLoginConfProbed 的 !isLogin 分支须调用 stop() 脱离 WaitingLogin")
 
-    # fakes 提供拒绝模拟，便于测试。
-    if "emitLoginProbeRejected" not in fakes:
-        problems.append("tests/app/fakes.h: 缺少 emitLoginProbeRejected() 测试辅助")
+    # F29：探测失败（HTTP/空数据）必须走独立事实，不得伪装成"未登录"。
+    if "void loginProbeFailed(" not in contract:
+        problems.append("iloginservice.h: 缺少 loginProbeFailed(core::FeedbackMessage) 事实信号")
+    reply = func_body(client, r"void LoginClient::getLoginConfReply\(QNetworkReply \*reply\)")
+    if reply is None:
+        problems.append("loginclient.cpp: 找不到 getLoginConfReply() 实现")
+    else:
+        if reply.count("emit loginProbeFailed(") < 2:
+            problems.append("loginclient.cpp: HTTP 错误与空数据都须 emit loginProbeFailed()（F29）")
+        if "emit loginConfProbed(false)" in reply:
+            problems.append("loginclient.cpp: 探测失败路径不得伪装成 loginConfProbed(false)（F29）")
+    for slot in ("onLoginProbeFailed",):
+        sb = func_body(gc, rf"void GrabController::{slot}\(")
+        if sb is None or "stop()" not in sb:
+            problems.append(f"grabcontroller.cpp: {slot} 须脱离 WaitingLogin 并调用 stop()（F29）")
+    if "emitLoginProbeFailed" not in fakes:
+        problems.append("tests/app/fakes.h: 缺少 emitLoginProbeFailed() 测试辅助")
 
     if problems:
         print("LOGIN_PROBE VIOLATIONS:")

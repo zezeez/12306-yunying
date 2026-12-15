@@ -32,6 +32,11 @@ public:
     void emitLoginConf(bool isLogin) { emit loginConfProbed(isLogin); }
     // A3：模拟登录状态机拒绝探测入口。
     void emitLoginProbeRejected() { emit loginProbeRejected(); }
+    // F29：模拟探测失败（HTTP/空数据），与 emitLoginConf(false) 明确分开。
+    void emitLoginProbeFailed(const QString &text)
+    {
+        emit loginProbeFailed(core::FeedbackMessage{text, core::FeedbackSeverity::Error, true});
+    }
     void reportSessionLost() override { ++sessionLostCalls; }
     void onLogin() override {}
     void onSmsVerificationLogin(const QString &) override {}

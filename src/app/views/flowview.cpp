@@ -130,6 +130,17 @@ void FlowView::showVersionDialog(const QString &title, const QString &message,
 
 void FlowView::showStopStationTable(const QString &title, const core::StopStationTable &stopTable)
 {
+    // F31：single-flight。exec() 会重入事件循环，期间同一回包链可能再次投递
+    // 本站表格；重复打开会叠出多层模态循环。用 RAII 保证异常/提前返回也复位。
+    if (m_stopStationDialogOpen) {
+        return;
+    }
+    m_stopStationDialogOpen = true;
+    struct DialogGuard {
+        bool &flag;
+        ~DialogGuard() { flag = false; }
+    } guard{m_stopStationDialogOpen};
+
     const QVector<core::StopStationRow> &rows = stopTable.rows;
     if (rows.isEmpty()) {
         return;

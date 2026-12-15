@@ -34,6 +34,7 @@ private slots:
     void grabPendingIsDistinctFromGrabbing();
     void pendingFixedTimeProbesLoginBeforeGrabbing();
     void loginProbeRejectionLeavesWaitingLogin();   // A3
+    void loginProbeFailureLeavesWaitingLogin();      // F29
     void loginProbeTimeoutLeavesWaitingLogin();      // A3
     void stopStationFlowOnlyEmitsIntent();
     void updateFlowDefersDownloadToConfirmation();
@@ -358,6 +359,48 @@ void FlowTest::loginProbeRejectionLeavesWaitingLogin()
     QTRY_COMPARE(login.loginConfCalls, 1);
 
     login.emitLoginProbeRejected();
+    QCOMPARE(grab.state(), app::GrabState::Idle);
+    QVERIFY(!grab.isActive());
+    QCOMPARE(loginRequired, 1);
+    QCOMPARE(order.snapshotCalls, 0);
+}
+
+void FlowTest::loginProbeFailureLeavesWaitingLogin()
+{
+    // F29：探测失败（HTTP/空数据）不是"未登录"，但必须像拒绝/超时一样脱离
+    // WaitingLogin；否则界面会一直停在"正在检查登录状态"。
+    ConfigData config;
+    config.userConfig.staFromCode = QStringLiteral("VNP");
+    config.userConfig.staToName = QStringLiteral("北京南");
+    config.userConfig.tourDate = QStringLiteral("2026-12-04");
+
+    SelectionModel selection;
+    selection.setPassengers(QStringList{QStringLiteral("乘客甲")});
+    selection.setSeatTypes({QStringLiteral("二等座")});
+    const core::TrainIdentifyKey train(QStringLiteral("G1"),
+                                        QStringLiteral("北京南"),
+                                        QStringLiteral("上海虹桥"));
+    selection.setTrains({train}, {train});
+
+    FakeLoginService login;
+    FakeOrderFlowService order;
+    net::NetworkExecutor executor;
+    app::GrabController grab(&executor, &login, &order, &config, &selection, nullptr);
+
+    FlowConfirmation answer;
+    connect(&grab, &app::GrabController::confirmationRequested, &grab,
+            [&answer](const QString &, const QString &, FlowPromptStyle,
+                      const FlowConfirmation &onYes) { answer = onYes; });
+    int loginRequired = 0;
+    connect(&grab, &app::GrabController::loginRequired, &grab,
+            [&loginRequired]() { ++loginRequired; });
+
+    grab.toggle();
+    answer(true);
+    QCOMPARE(grab.state(), app::GrabState::WaitingLogin);
+    QTRY_COMPARE(login.loginConfCalls, 1);
+
+    login.emitLoginProbeFailed(QStringLiteral("探测超时"));
     QCOMPARE(grab.state(), app::GrabState::Idle);
     QVERIFY(!grab.isActive());
     QCOMPARE(loginRequired, 1);

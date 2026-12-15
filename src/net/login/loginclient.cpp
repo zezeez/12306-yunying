@@ -715,8 +715,12 @@ void LoginClient::getLoginConfReply(QNetworkReply *reply)
     if (!replyCheck.isOk()) {
         m_loginConf.reset();
         if (m_flow.state() == LoginProbingConf) {
-            emit loginConfProbed(false);
-            advance(eventOf(judgeLoginConfReply(false, false, false)));
+            // F29：探测失败不是"未登录"。发布独立的失败事实，并把状态机收进
+            // Failed 终态，避免在途状态滞留后迟到回包再次改结论。
+            emit loginProbeFailed(core::FeedbackMessage{
+                _("登录状态探测失败：%1").arg(replyCheck.detail),
+                core::FeedbackSeverity::Error, true});
+            advance(LoginFlowEvent::Failed);
         }
         return;
     }
@@ -726,8 +730,11 @@ void LoginClient::getLoginConfReply(QNetworkReply *reply)
         // 没有 data 就不能拿上一次的 isLogin 冒充本次结论；旧开关也必须清掉。
         m_loginConf.reset();
         if (m_flow.state() == LoginProbingConf) {
-            emit loginConfProbed(false);
-            advance(eventOf(judgeLoginConfReply(false, false, false)));
+            // F29：同 HTTP 错误，空数据也只是"探测没拿到结论"，不是未登录。
+            emit loginProbeFailed(core::FeedbackMessage{
+                _("登录状态探测失败：服务端未返回登录信息"),
+                core::FeedbackSeverity::Error, true});
+            advance(LoginFlowEvent::Failed);
         }
         return;
     }

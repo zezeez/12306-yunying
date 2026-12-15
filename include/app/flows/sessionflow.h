@@ -9,6 +9,7 @@
 #include <functional>
 
 namespace net { class NetworkExecutor; }
+namespace core { struct FeedbackMessage; }
 class ILoginService;
 
 namespace app {
@@ -45,6 +46,8 @@ signals:
 
 private:
     void onLoginConfProbed(bool isLogin);
+    // F29：探测失败只说明"没拿到结论"，提示文案与"未登录"分开。
+    void onLoginProbeFailed(const core::FeedbackMessage &message);
     void onLogoutSucceeded();
     void showMainWindow();
 

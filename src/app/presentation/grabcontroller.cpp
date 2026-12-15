@@ -40,6 +40,9 @@ GrabController::GrabController(net::NetworkExecutor *executor, ILoginService *lo
     // 避免把启动时的那次探测误当成"定时到点后的确认"。
     connect(m_login, &ILoginService::loginConfProbed,
             this, &GrabController::onLoginConfProbed);
+    // F29：探测失败是独立事实，不并入"未登录"，但同样要脱离 WaitingLogin。
+    connect(m_login, &ILoginService::loginProbeFailed,
+            this, &GrabController::onLoginProbeFailed);
     // A3：状态机拒绝探测入口时立即回事实，避免 WaitingLogin 永久等待。
     connect(m_login, &ILoginService::loginProbeRejected,
             this, &GrabController::onLoginProbeRejected);
@@ -202,6 +205,19 @@ void GrabController::onLoginConfProbed(bool isLogin)
         return;
     }
     enterGrabMode();
+}
+
+void GrabController::onLoginProbeFailed(const core::FeedbackMessage &message)
+{
+    // F29：网络/空数据只是没拿到结论，不能说"未登录"；但等待方必须脱离
+    // WaitingLogin，否则 10s 超时之前界面一直停在"正在检查登录状态"。
+    if (m_state != GrabState::WaitingLogin) {
+        return;
+    }
+    m_loginProbeTimer->stop();
+    postLog(message.text);
+    emit loginRequired();
+    stop();
 }
 
 void GrabController::onLoginProbeRejected()

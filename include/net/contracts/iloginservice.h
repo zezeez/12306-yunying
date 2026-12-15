@@ -6,6 +6,7 @@
 
 #include "core/domain/login_stage.h"
 #include "core/login/login_fsm.h"
+#include "core/protocol/feedback.h"
 #include "core/protocol/qrcode.h"
 
 // 登录域对界面的唯一接口：扫码/短信/UAM 的启动入口，以及登录态与二维码状态的回调。
@@ -52,6 +53,9 @@ signals:
     // 启动/重探的 getLoginConf 已回包：isLogin=true 表示当前已登录，
     // false 表示未登录。只发布探测结果，不代表登录态"失效"（那是 loginStateLost）。
     void loginConfProbed(bool isLogin);
+    // F29：探测本身失败（HTTP 错误 / data 为空）与"服务端明确未登录"是两种事实。
+    // 失败不发布 loginConfProbed(false)，避免界面误判为未登录；等待方据此脱离等待。
+    void loginProbeFailed(const core::FeedbackMessage &message);
     // A3：getLoginConf 被登录状态机拒绝（例如正处于扫码轮询等在途态）时发布，
     // 让发起方（抢票前置探测）能立即脱离等待，而不是永远等一个不会到达的回包。
     void loginProbeRejected();

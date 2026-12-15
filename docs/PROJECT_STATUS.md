@@ -6,7 +6,7 @@
 > 这份清单存在的理由：评审 finding 14 指出文档里的数字没有生成机制，
 > 正在退化成不可信的「历史快照」。
 
-生成时的提交：`df8baec`
+生成时的提交：`2914c5b`
 
 ## 测试
 
@@ -51,7 +51,7 @@
 
 | 文件 | 行数 |
 | --- | ---: |
-| `src/app/shell/mainwindow.cpp` | 1594 |
+| `src/app/shell/mainwindow.cpp` | 1597 |
 | `include/app/shell/mainwindow.h` | 269 |
 | `src/app/views/dialogs/settingdialog.cpp` | 219 |
 | `include/app/views/dialogs/settingdialog.h` | 100 |
@@ -72,7 +72,7 @@
 
 ## net 契约信号
 
-- 契约头里的 `void ...(` 声明数（含信号与非信号方法）：**41**
+- 契约头里的 `void ...(` 声明数（含信号与非信号方法）：**42**
 
 > 事实信号与 UI 命令信号的逐条清单见 `docs/ARCHITECTURE.md` 的 net 契约一节。
 
