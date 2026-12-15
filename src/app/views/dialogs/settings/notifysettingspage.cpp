@@ -126,28 +126,27 @@ void NotifySettingsPage::build(QTabWidget *tab)
             }
         }
     });
-    connect(authCodeLe, &QLineEdit::textChanged, this,
-            [this](const QString& text)
-            {
-                core::ConfigService& setting = m_settings;
-                const bool keep = m_config->notifySetting.emailNotify.keepAuthCode;
-                if (keep && !text.trimmed().isEmpty())
-                {
-                    // 加密在持久化层完成，模型里始终是明文。
-                    setting.setValue(core::kEmailNotifyAuthCode, text.trimmed());
-                }
-                else
-                {
-                    // R2-L7：清空授权码（keep=true 但文本为空）与取消"记住授权码"
-                    // 都必须真正删除已落盘的密文。旧实现在 keep=true + 空文本时
-                    // 两个分支都不命中，退出时 saveToStore() 又把旧码写回磁盘。
-                    setting.remove(core::kEmailNotifyAuthCode);
-                }
-            });
+    // N03：授权码是秘密键。每敲一个字符就 setValue 会在 macOS/Linux 上拉起一次
+    // 钥匙串子进程 + 嵌套事件循环（20s 上限），并且 busy 期间的写入会被静默丢弃。
+    // 改为编辑结束（失焦/回车）才持久化一次；"记住"关闭或文本为空则真正删除密文。
+    connect(authCodeLe, &QLineEdit::editingFinished, this, [this, authCodeLe]() {
+        core::ConfigService &setting = m_settings;
+        const QString text = authCodeLe->text().trimmed();
+        const bool keep = m_config->notifySetting.emailNotify.keepAuthCode;
+        if (keep && !text.isEmpty()) {
+            // 加密在持久化层完成，模型里始终是明文。
+            setting.setValue(core::kEmailNotifyAuthCode, text);
+        } else {
+            // R2-L7：清空授权码（keep=true 但文本为空）与取消"记住授权码"
+            // 都必须真正删除已落盘的密文，避免退出时 saveToStore() 又写回磁盘。
+            setting.remove(core::kEmailNotifyAuthCode);
+        }
+    });
     // 模型里的授权码已经是明文（解密在 ConfigData::loadFromStore() 里做），
-    // 这里直接读模型，不要再 unprotect 一次。
+    // 这里直接读模型，不要再 unprotect 一次。回填时屏蔽信号，不把存量值当新输入写回。
     const QString authCode = m_config->notifySetting.emailNotify.authCode;
     if (!authCode.isEmpty()) {
+        const QSignalBlocker blocker(authCodeLe);
         authCodeLe->setText(authCode);
     }
     QString text;
@@ -289,10 +288,20 @@ void NotifySettingsPage::build(QTabWidget *tab)
                             true).value<bool>();
     useSsl->setChecked(checked);
     vlayout->addWidget(useSsl);
-    connect(keepAuthCodeCB, &QCheckBox::toggled, this, [this] (bool checked) {
+    connect(keepAuthCodeCB, &QCheckBox::toggled, this, [this, authCodeLe] (bool checked) {
         core::ConfigService &setting = m_settings;
         setting.setValue(core::kEmailNotifyKeepAuthCode, checked);
-        if (!checked) {
+        if (checked) {
+            // N47：先输入授权码、再勾选"记住"时，输入内容此前只停在编辑框（改为
+            // editingFinished 后才写模型/磁盘）。这里把当前文本立即落库，避免
+            // 界面显示有码但模型为空、测试发送失败。
+            const QString text = authCodeLe->text().trimmed();
+            if (!text.isEmpty()) {
+                setting.setValue(core::kEmailNotifyAuthCode, text);
+            } else {
+                setting.remove(core::kEmailNotifyAuthCode);
+            }
+        } else {
             setting.remove(core::kEmailNotifyAuthCode);
         }
     });

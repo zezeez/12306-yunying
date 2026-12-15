@@ -838,6 +838,54 @@ def fx_release_packaging() -> None:
     mutate_case("复制系统 p7zip 包装脚本必红", n53_old, n53_new)
 
 
+def fx_secret_settings() -> None:
+    """N02/N37/N01-N81/N03/N47/N67：秘密删除、退出 drain、设置页持久化契约。"""
+    files = [
+        "src/core/config/config_store.cpp",
+        "src/app/main.cpp",
+        "include/app/platform/secret_store.h",
+        "src/app/views/dialogs/settings/notifysettingspage.cpp",
+        "src/app/views/dialogs/settings/wxnotifysettingspage.cpp",
+    ]
+    store_rel = "src/core/config/config_store.cpp"
+    original_store = (ROOT / store_rel).read_text(encoding="utf-8")
+
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _copy_files(root, files)
+        record("secret_settings", "未篡改最小集应绿",
+               _gate_exit("check_secret_settings", root) == 0)
+
+    def bad_case(label: str, rel: str, old: str, new: str, count: int = 1) -> None:
+        base = (ROOT / rel).read_text(encoding="utf-8")
+        if old not in base:
+            record("secret_settings", label, False, "夹具锚点缺失")
+            return
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _copy_files(root, files)
+            (root / rel).write_text(base.replace(old, new, count), encoding="utf-8")
+            record("secret_settings", label,
+                   _gate_exit("check_secret_settings", root) != 0)
+
+    # N37：删掉缓存清理（两处都删，gate 要求函数体内 >=2 处）。
+    bad_case("remove 不清缓存必红", store_rel,
+             "clearSecretProtectCache(key);\n", "", count=2)
+    # N02：写保护分支退回静默丢弃。
+    bad_case("guard 静默丢弃删除必红", store_rel,
+             "AppConfig::noteExternalWrite(key, resetTo, /*scheduleCommit=*/false);",
+             "gSuppressedWrites.append(ConfigStore::SuppressedWrite{ key, ConfigStore::SuppressedWrite::Op::Remove });")
+    # N02：去掉 revision 捕获（替换 currentRevision() 取值）。
+    bad_case("删除缺 revision 守卫必红", store_rel,
+             "const quint64 revisionBeforeRemove = m_syncModel ? AppConfig::currentRevision() : 0;",
+             "const quint64 revisionBeforeRemove = 0;")
+
+    wx_rel = "src/app/views/dialogs/settings/wxnotifysettingspage.cpp"
+    bad_case("取消记住 SendKey 不删键必红", wx_rel,
+             "            setting.remove(core::kWxNotifySendKey);\n        }\n    });\n    QHBoxLayout *outhlayout",
+             "            (void)0;\n        }\n    });\n    QHBoxLayout *outhlayout")
+
+
 def _copy_repo(root: Path) -> None:
     """把工作树复制到夹具目录（排除构建产物），供门禁进程端到端读取。"""
     for entry in ROOT.iterdir():
@@ -919,6 +967,7 @@ def main() -> int:
     fx_public_ip_cache()
     fx_shutdown_commit()
     fx_release_packaging()
+    fx_secret_settings()
     fx_end_to_end_gates()
 
     failed = [r for r in RESULTS if not r[1]]

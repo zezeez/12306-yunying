@@ -11,6 +11,7 @@
 #include <QWidget>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include "app/services/notificationservice.h"
 
 
@@ -36,10 +37,16 @@ void WxNotifySettingsPage::build(QTabWidget *tab)
     linkla->setOpenExternalLinks(true);
     QCheckBox *keepSendKeyCb = new QCheckBox(tr("记住SendKey"));
     QLineEdit *sendKeyLe = new QLineEdit;
-    connect(sendKeyLe, &QLineEdit::textChanged, this, [this, sendKeyLe] () {
+    // 编辑始终镜像到模型（本次发送立即生效），但只在"记住"勾选时落盘：
+    // 秘密键每敲一个字符都 setValue 会在 macOS/Linux 每键拉起钥匙串子进程 +
+    // 嵌套事件循环。改为编辑结束才写一次，是否落盘由 keepSendKey 门控。
+    connect(sendKeyLe, &QLineEdit::editingFinished, this, [this, sendKeyLe] () {
+        core::ConfigService &setting = m_settings;
+        const QString text = sendKeyLe->text().trimmed();
         if (m_config->notifySetting.wxNotify.keepSendKey) {
-            core::ConfigService &setting = m_settings;
-            setting.setValue(core::kWxNotifySendKey, sendKeyLe->text().trimmed());
+            setting.setValue(core::kWxNotifySendKey, text);
+        } else {
+            setting.remove(core::kWxNotifySendKey);
         }
     });
     sendKeyLe->setPlaceholderText(tr("这里粘贴SendKey"));
@@ -49,9 +56,24 @@ void WxNotifySettingsPage::build(QTabWidget *tab)
     hlayout->addWidget(sendKeyLe);
     hlayout->addStretch();
 
-    connect(keepSendKeyCb, &QCheckBox::toggled, this, [this] (bool checked) {
+    connect(keepSendKeyCb, &QCheckBox::toggled, this, [this, sendKeyLe] (bool checked) {
         core::ConfigService &setting = m_settings;
         setting.setValue(core::kWxNotifyKeepSendKey, checked);
+        if (checked) {
+            // 先输入后勾选：把当前编辑框文本立即落库，避免界面有码、模型为空。
+            const QString text = sendKeyLe->text().trimmed();
+            if (!text.isEmpty()) {
+                setting.setValue(core::kWxNotifySendKey, text);
+            }
+        } else {
+            // N67：取消"记住 SendKey"必须清空输入框并删除已落盘的明文键，
+            // 否则仍用旧 key 发通知、明文继续留盘。
+            {
+                const QSignalBlocker blocker(sendKeyLe);
+                sendKeyLe->clear();
+            }
+            setting.remove(core::kWxNotifySendKey);
+        }
     });
     QHBoxLayout *outhlayout = new QHBoxLayout;
     QVBoxLayout *vlayout = new QVBoxLayout;
@@ -84,6 +106,8 @@ void WxNotifySettingsPage::build(QTabWidget *tab)
     keepSendKeyCb->setChecked(checked);
     if (checked) {
         QString text = setting.value(core::kWxNotifySendKey, QString()).value<QString>();
+        // N03：回填是存量值，不是用户输入，屏蔽信号避免把旧值当新输入写回。
+        const QSignalBlocker blocker(sendKeyLe);
         sendKeyLe->setText(text);
     }
     checked = setting.value(core::kWxNotifyEnable, false).value<bool>();

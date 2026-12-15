@@ -58,6 +58,10 @@ public:
     // busy 许可已归还、最终整份提交里的 secret 全部 writesToDisk=true。
     // 不经事件循环——a.exec() 返回后仍可靠；等待有上限，超时经 logBus 诊断。
     static void waitForPending(core::LogBus *logBus = nullptr);
+
+    // N01/N81：是否存在在途凭据任务。退出提交 commitNow() 本身会为秘密键
+    // 派生新的 protect/remove 任务；调用方据此在提交后再 drain，直到无新任务。
+    static bool hasPendingTasks();
 };
 
 } // namespace app

@@ -36,6 +36,16 @@ QSet<QString> gUndecodableSecrets;
 // 绝不拿旧后端加密的密文当新后端的结果写盘。
 QHash<QString, QPair<const SecretCodec *, QPair<QString, QString>>> gSecretProtectCache;
 
+// N37：删除秘密键时必须同时作废 (明文→密文) 缓存。否则后端条目已被 codec->remove()
+// 删掉，而再次 setValue 同一明文会命中旧缓存、把悬空的 keychain/libsecret 标记
+// 写回 QSettings，下次启动解不开。调用方不得在持 gStateMutex 时进入 codec->remove()
+// 的嵌套事件循环，故这里只做一次短临界区的容器删除。
+void clearSecretProtectCache(const QString &key)
+{
+    QMutexLocker locker(&gStateMutex);
+    gSecretProtectCache.remove(key);
+}
+
 } // namespace
 
 QVariant coerceConfigValue(const ConfigField &field, const QVariant &value)
@@ -381,42 +391,75 @@ void ConfigStore::remove(const QString &key)
                    << "removed from a non-GUI thread - remove refused (nothing changed)";
         return;
     }
-    // 删除没法只"同步模型不落盘"：模型退回默认值后，下次 commit 会把默认值写回磁盘，
-    // 等于删除失败。所以 guard 下完整跳过，但不再静默——显式告警并收集供诊断。
+    const ConfigBinding *binding = findConfigBinding(key);
+    const ConfigField *field = findConfigField(key);
+    // 删除也是"对模型的写入"：把模型里的对应字段退回 schema 默认值，
+    // 否则退出时的整份提交会把刚删掉的秘密又写回磁盘。
+    // 归一化不能省：动态默认键（候补日期）的 schema 默认是无效 QVariant，直接写回
+    // 会让模型变成空串；派生键（grab_ticket_time）的 "" 也解不出时间。
+    QVariant resetTo;
+    if (field != nullptr) {
+        resetTo = binding != nullptr
+            ? normalizedDefaultOf(*binding, effectiveDefaultValue(*field))
+            : effectiveDefaultValue(*field);
+    }
+
+    // N02：guard 下删除不再静默丢弃。模型持有的键先把模型退回默认值（不安排提交），
+    // 外层 commitNow() 收口后 m_commitPending 会重跑 saveToStore()——那时模型等于
+    // 默认值，saveToStore 会走 store.remove(key) 真正删盘，即"删除意图"的合并回放；
+    // 若嵌套循环期间用户又输入了新值，模型已是最新，回放按最后意图保留新值。
+    // 无 setter 的 UI 自管键无处同步，保持告警 + 诊断收集（不写盘、不改模型）。
     if (m_syncModel && AppConfig::isWriteSuspended()) {
-        qWarning().noquote() << "config key" << key
-                   << "remove suppressed inside ConfigWriteGuard";
-        {
-            QMutexLocker locker(&gStateMutex);
-            gSuppressedWrites.append(ConfigStore::SuppressedWrite{
-                key, ConfigStore::SuppressedWrite::Op::Remove });
+        if (binding != nullptr && binding->set != nullptr && resetTo.isValid()) {
+            if (binding->secret) {
+                clearSecretProtectCache(key);
+            }
+            AppConfig::noteExternalWrite(key, resetTo, /*scheduleCommit=*/false);
+        } else {
+            qWarning().noquote() << "config key" << key
+                       << "remove suppressed inside ConfigWriteGuard";
+            {
+                QMutexLocker locker(&gStateMutex);
+                gSuppressedWrites.append(ConfigStore::SuppressedWrite{
+                    key, ConfigStore::SuppressedWrite::Op::Remove });
+            }
         }
         return;
     }
+
+    // N02：codec->remove() 在 macOS/Linux 会进嵌套事件循环等钥匙串进程；期间用户
+    // 若重新输入同一键（setValue 经 noteExternalWrite 递增 revision），返回后若仍
+    // 按陈旧意图删盘 + 退回默认值，就会抹掉刚输入的新值。先记版本，返回后比对。
+    const quint64 revisionBeforeRemove = m_syncModel ? AppConfig::currentRevision() : 0;
+
     // R2-L8/F22：秘密键删除时同步清掉系统凭据后端里的条目。此前只删 QSettings，
     // 钥匙串/Secret Service 里的明文永久残留。删除失败不阻断配置文件键的移除
     // （配置文件已不再引用它），但经 codec 记日志由 app 层报告。
-    const ConfigBinding *removedBinding = findConfigBinding(key);
-    if (removedBinding != nullptr && removedBinding->secret) {
+    if (binding != nullptr && binding->secret) {
         if (const core::SecretCodec *codec = core::secretCodec()) {
             codec->remove(key);
         }
+        // N37：后端条目已删，作废 (明文→密文) 缓存，避免随后重存同一明文时
+        // 把悬空的 keychain:v1:/libsecret:v1: 标记写回磁盘。
+        clearSecretProtectCache(key);
     }
+
+    const bool modelRewrittenInNestedLoop =
+        m_syncModel && revisionBeforeRemove != 0
+        && AppConfig::currentRevision() != revisionBeforeRemove;
+    if (modelRewrittenInNestedLoop) {
+        // 嵌套循环里用户重新输入了该键：新值已同步进模型（并落盘），本次删除
+        // 按"最后意图"作废，不能再删盘或把模型退回默认值。
+        qWarning().noquote() << "config key" << key
+                   << "remove ignored - value was rewritten during secret removal";
+        return;
+    }
+
     m_settings.remove(key);
     if (!m_syncModel) {
         return;
     }
-    // 删除也是"对模型的写入"：把模型里的对应字段退回 schema 默认值，
-    // 否则退出时的整份提交会把刚删掉的秘密又写回磁盘。
-    const ConfigField *field = findConfigField(key);
     if (field != nullptr) {
-        // 同步模型时同样要归一化：动态默认键（候补日期）的 schema 默认值是无效
-        // QVariant，直接写回会让模型变成空串；派生键（grab_ticket_time）的 ""
-        // 也解不出时间。两者都要先搬到 getter 的表示空间再喂回 setter。
-        const ConfigBinding *binding = findConfigBinding(key);
-        const QVariant resetTo = binding != nullptr
-            ? normalizedDefaultOf(*binding, effectiveDefaultValue(*field))
-            : effectiveDefaultValue(*field);
         AppConfig::noteExternalWrite(key, resetTo);
     }
 }

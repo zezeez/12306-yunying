@@ -243,6 +243,14 @@ int main(int argc, char *argv[])
     // 把仍在飞 protect 的密文写成半成品。
     app::SecretStore::waitForPending(&logBus);
     AppConfig::instance().commitNow();
+    // N01/N81：commitNow() 的整份提交会为每个秘密键调用 ConfigStore::remove/
+    // setValue，在 macOS/Linux 上这些又派生新的异步 protect/remove 任务（尤其
+    // "取消记住"删默认值秘密键的 remove，每次提交都会触发）。drain 之后再提交、
+    // 提交又派生任务的竞态会让 worker 未结束 main() 就返回。这里循环 drain 到
+    // 无新任务为止，并设上限防后端卡死时无限拖住退出。
+    for (int round = 0; round < 3 && app::SecretStore::hasPendingTasks(); ++round) {
+        app::SecretStore::waitForPending(&logBus);
+    }
 
     return rc;
 }

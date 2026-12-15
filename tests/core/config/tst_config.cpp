@@ -152,6 +152,47 @@ public:
 
 CountingSecretCodec g_countingSecretCodec;
 
+// N02/N37：remove() 在 codec->remove() 的嵌套循环里被用户重新输入同键打断时，
+// 删除必须按"最后意图"作废；同时 remove 后缓存必须失效，重存同一明文要重新 protect。
+class RemoveRewriteSecretCodec : public core::SecretCodec
+{
+public:
+    mutable int protectCalls = 0;
+    mutable int removeCalls = 0;
+    QString rewriteKey;
+    QString rewritePlain;
+    bool rewriteOnce = false;
+    mutable bool rewritten = false;
+
+    Result protect(const QString &key, const QString &plain) const override
+    {
+        Q_UNUSED(key)
+        ++protectCalls;
+        return Result{QStringLiteral("enc:") + plain, true, QString()};
+    }
+    Result unprotect(const QString &key, const QString &stored) const override
+    {
+        Q_UNUSED(key)
+        if (!stored.startsWith(QStringLiteral("enc:"))) {
+            return Result{stored, true, QString()};
+        }
+        return Result{stored.mid(4), true, QString()};
+    }
+    bool remove(const QString &key) const override
+    {
+        Q_UNUSED(key)
+        ++removeCalls;
+        if (rewriteOnce && !rewritten) {
+            rewritten = true;
+            core::ConfigStore nested;
+            nested.setValue(rewriteKey, rewritePlain);
+        }
+        return true;
+    }
+};
+
+RemoveRewriteSecretCodec g_removeRewriteCodec;
+
 // R2-H2：在 protect() 里一次性经另一个 ConfigStore 重入写同键的新明文，
 // 模拟钥匙串嵌套事件循环里用户继续输入。外层 setValue 持有旧 coerced，
 // 若返回后用旧值回写模型/磁盘，逐字输入就会被截断成首字符。
@@ -253,6 +294,8 @@ private slots:
     void secretIsNotProtectedWhenRememberUnchecked();
     void nestedInputIsNotOverwrittenByStaleProtect();
     void unchangedSecretIsNotReProtected();
+    void removeInvalidatesProtectCache();
+    void removeYieldsToNestedRewrite();
 
 private:
     QTemporaryDir m_dir;
@@ -1511,6 +1554,65 @@ void ConfigTest::unchangedSecretIsNotReProtected()
     data.loginInfo.passwd = QStringLiteral("hunter3");
     data.saveToStore();
     QCOMPARE(counting.protectCalls, 2);
+}
+
+// N37：删除秘密键后必须作废 (明文→密文) 缓存。否则随后重存同一明文会命中
+// 旧缓存、把已被 codec->remove() 删掉的 keychain/libsecret 标记写回磁盘。
+void ConfigTest::removeInvalidatesProtectCache()
+{
+    const QString key = QString::fromLatin1(core::kLoginPasswd);
+    {
+        core::ConfigStore store;
+        store.remove(key);
+        store.sync();
+    }
+    rememberCredentials();
+
+    RemoveRewriteSecretCodec codec;
+    ScopedCodec scoped(&codec);
+    core::ConfigStore store;
+    store.setValue(key, QStringLiteral("reuse-me"));
+    QCOMPARE(codec.protectCalls, 1);
+
+    // 同一明文重存：命中缓存，不重复 protect。
+    store.setValue(key, QStringLiteral("reuse-me"));
+    QCOMPARE(codec.protectCalls, 1);
+
+    // 删除后端条目后，缓存必须失效；再存同一明文必须重新 protect。
+    store.remove(key);
+    QCOMPARE(codec.removeCalls, 1);
+    store.setValue(key, QStringLiteral("reuse-me"));
+    QCOMPARE(codec.protectCalls, 2);
+}
+
+// N02：codec->remove() 在 macOS/Linux 会跑嵌套事件循环；期间用户重新输入同键
+// 时（revision 变化），删除必须按"最后意图"作废，不能删盘或把模型退回默认值。
+void ConfigTest::removeYieldsToNestedRewrite()
+{
+    const QString key = QString::fromLatin1(core::kLoginPasswd);
+    AppConfig &appConfig = AppConfig::instance();
+    Q_UNUSED(appConfig)
+    rememberCredentials();
+
+    RemoveRewriteSecretCodec codec;
+    codec.rewriteKey = key;
+    codec.rewritePlain = QStringLiteral("new-value-from-nested-loop");
+    codec.rewriteOnce = true;
+    ScopedCodec scoped(&codec);
+
+    core::ConfigStore store;
+    store.setValue(key, QStringLiteral("old-value"));
+    store.remove(key);
+
+    // 嵌套循环里重新写入的新值必须留下来，而不是被删除退回默认。
+    QCOMPARE(codec.removeCalls, 1);
+    QVERIFY(codec.rewritten);
+    {
+        core::ConfigStore::ConfigWriteGuard guard;
+        const QVariant live = store.value(key);
+        QCOMPARE(live.toString(), QStringLiteral("new-value-from-nested-loop"));
+    }
+    QVERIFY(store.contains(key));
 }
 
 QTEST_GUILESS_MAIN(ConfigTest)

@@ -51,6 +51,7 @@ check_frozen_train_purity.py
 check_config_injection.py
 check_type_codes.py
 check_public_ip_cache.py
+check_secret_settings.py
 selftest_redaction.py
 selftest_log_sinks.py
 selftest_gates.py

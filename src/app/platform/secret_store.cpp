@@ -164,6 +164,11 @@ void SecretStore::waitForPending(core::LogBus *logBus)
     }
 }
 
+bool SecretStore::hasPendingTasks()
+{
+    return inFlightCount().load(std::memory_order_acquire) > 0;
+}
+
 core::SecretCodec::Result SecretStore::protect(const QString &key, const QString &plain)
 {
     if (plain.isEmpty()) {
