@@ -29,6 +29,7 @@
 #include "core/log/log_bus.h"
 #include "core/domain/train_identify_key.h"
 #include "net/common/processlatency.h"
+#include "net/common/protocolclient.h"
 #include "net/query/queryprotocolstate.h"
 #include "net/orderflow/qt_flow_timer.h"
 #include "net/transport/cookieapi.h"
@@ -92,7 +93,8 @@ private slots:
     void ticketQueryCancelThenReclaimUsesFreshGeneration();
     // M4：回调里销毁定时器实现不得 UAF（接口契约的运行时验证）。
     void flowTimerCanBeDestroyedInsideItsOwnCallback();
-    // A4：传输层唯一咽喉必须拒绝跨线程 send。
+    // A4/F36：线程判定本身在 debug/release 都跑；send 的完整拒绝路径
+    // 只在 release 下追加执行，避免 debug 断言终止测试进程。
     void httpTransportRejectsCrossThreadSend();
     // A5：Analyse 耗时守卫超阈值才告警，未超阈值不刷屏。
     void processLatencyGuardWarnsOnlyWhenThresholdExceeded();
@@ -2036,19 +2038,51 @@ void TestNet::flowTimerCanBeDestroyedInsideItsOwnCallback()
 
 void TestNet::httpTransportRejectsCrossThreadSend()
 {
-#ifdef QT_NO_DEBUG
     core::LogBus log;
+    QStringList diagnostics;
+    connect(&log, &core::LogBus::messageLogged, this,
+            [&diagnostics](const QDateTime &, const QString &message) {
+                diagnostics << message;
+            });
+
+    QObject mainThreadAnchor;
+    QVERIFY(net::isOnNetworkThread(&mainThreadAnchor));
+    QVERIFY(!net::isOnNetworkThread(nullptr));
+
+    // F36：显式工作线程 + 阻塞队列投递，避免把任务悄悄跑回主线程而让
+    // “跨线程”测试名存实亡。先验证不带 Q_ASSERT_X 的决策函数在
+    // debug/release 都能拒绝并记录诊断。
+    QThread worker;
+    worker.start();
+    QObject workerContext;
+    workerContext.moveToThread(&worker);
+
+    bool decision = true;
+    QMetaObject::invokeMethod(&workerContext, [&]() {
+        decision = net::allowedOnNetworkThread(&mainThreadAnchor, "send", "HttpTransport", log);
+    }, Qt::BlockingQueuedConnection);
+    QVERIFY(!decision);
+    QCoreApplication::processEvents();
+    QVERIFY2(diagnostics.join(QStringLiteral("\n")).contains(
+                 QStringLiteral("HttpTransport 入口 send 被跨线程调用")),
+             "跨线程拒绝必须留下可诊断日志");
+
+#ifdef QT_NO_DEBUG
+    // release 下额外走完整 send 咽喉：Q_ASSERT_X 不会终止进程，
+    // 可直接验证跨线程请求不会进入 QNAM。
     NetMetrics metrics;
     HttpTransport http(metrics, log);
     const QUrl url(QStringLiteral("http://127.0.0.1:1/"));
-    QFuture<QNetworkReply *> future = QtConcurrent::run([&]() {
-        return http.send(HttpRequest::get(url), [](QNetworkReply *) {});
-    });
-    future.waitForFinished();
-    QVERIFY(future.result() == nullptr);
-#else
-    QSKIP("debug 构建下 Q_ASSERT_X 会终止进程；跨线程守卫仅在 release 用例验证");
+    QNetworkReply *reply = nullptr;
+    QMetaObject::invokeMethod(&workerContext, [&]() {
+        reply = http.send(HttpRequest::get(url), [](QNetworkReply *) {});
+    }, Qt::BlockingQueuedConnection);
+    QVERIFY(reply == nullptr);
 #endif
+
+    worker.quit();
+    worker.wait();
+    workerContext.moveToThread(QThread::currentThread());
 }
 
 void TestNet::processLatencyGuardWarnsOnlyWhenThresholdExceeded()

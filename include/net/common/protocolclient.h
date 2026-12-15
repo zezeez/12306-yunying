@@ -53,15 +53,34 @@ private:
 // A4：网络域唯一的运行时线程守卫实现。ProtocolClient 派生类、OrderFlowService
 // 门面与 HttpTransport 全部委托到这里，不再各自复制一份比较/断言/日志代码。
 // context 必须是属于网络线程的对象；HttpTransport 不是 QObject，用线程锚成员。
+// F36：把线程判定与日志/断言副作用拆开。纯谓词和拒绝决策在 debug/release
+// 两种构建下都能被测试安全调用；只有 Q_ASSERT_X 终止进程的行为仍只允许在
+// release 用例里通过 HttpTransport::send 的完整路径验证。
+inline bool isOnNetworkThread(const QObject *context)
+{
+    return context != nullptr && QThread::currentThread() == context->thread();
+}
+
+// 返回是否允许继续；跨线程调用只在此处记日志并给出 false，不做断言。
+// requireNetworkThread() 在 false 分支额外触发 debug 断言。
+inline bool allowedOnNetworkThread(const QObject *context, const char *entry,
+                                   const char *className, core::LogBus &log)
+{
+    if (isOnNetworkThread(context)) {
+        return true;
+    }
+    log.post(QStringLiteral("%1 入口 %2 被跨线程调用，已拒绝")
+                 .arg(QString::fromLatin1(className), QString::fromLatin1(entry)));
+    return false;
+}
+
 inline bool requireNetworkThread(const QObject *context, const char *entry,
                                  const char *className, core::LogBus &log)
 {
-    if (QThread::currentThread() == context->thread()) {
+    if (allowedOnNetworkThread(context, entry, className, log)) {
         return true;
     }
     Q_ASSERT_X(false, entry, "网络域命令必须经 NetworkExecutor::post() 投递到网络线程");
-    log.post(QStringLiteral("%1 入口 %2 被跨线程调用，已拒绝")
-                 .arg(QString::fromLatin1(className), QString::fromLatin1(entry)));
     return false;
 }
 
