@@ -208,12 +208,18 @@ void CandidateFlowController::entry(const struct CandidateDateInfo &dInfo)
     // 在途订单的轮询回包照常受理。这才是两条流程各自一个 generation 的模型。
     m_strategy.beginEpoch();
     // 每次进入候补流程都从干净的上下文开始，避免上一轮的 reserve_no 残留。
-    // 注意 clear() 不动 candidateInfo：跨日期车次是跨多次 candidateEntry 累积的。
+    // 注意 clear() 不动 candidateInfo：跨日期车次是跨多次 candidateEntry 累积的，
+    // Resume 正是靠它保留上一轮已确认的日期进度。
     m_context.clear();
 
-    if (event == core::orderflow::CandidateEvent::Begin) {
-        m_context.setValue(flowkeys::kCandidateDate, QVariant::fromValue(dInfo));
-    }
+    // F12：把配置/选择的冻结放在唯一入口 entry()，不再依赖 applyEvent 里的
+    // isActive() 门禁——那个条件在入口态恒真/在途态恒假，既脆弱又掩盖语义。
+    // Begin 与 Resume 都是"以这一刻的选择开始/继续一轮"，此后界面改选择不生效。
+    m_context.config = configSnapshot();
+    m_context.selection = m_pendingSelection;
+    m_context.setValue(flowkeys::kCandidateDate, QVariant::fromValue(dInfo));
+    // 轮次暂存随入口重建；Resume 保留的是 candidateInfo，而不是上一轮的临时重试计数。
+    m_round = std::make_unique<core::orderflow::CandidateRoundState>();
     applyEvent(event);
 }
 
@@ -240,16 +246,8 @@ void CandidateFlowController::failIfActive()
 core::orderflow::DispatchResult CandidateFlowController::applyEvent(
     core::orderflow::CandidateEvent event)
 {
-    // Begin 与 Resume 都是"开一轮候补"，同样在派发前冻结配置、选择快照与轮次暂存。
-    if ((event == core::orderflow::CandidateEvent::Begin
-         || event == core::orderflow::CandidateEvent::Resume)
-        && !m_flow.isActive()) {
-        m_context.config = configSnapshot();
-        // 选择快照随这一轮冻结：流程期间界面再改选择也不影响本轮，
-        // 下一轮重新开始时才会用上新的那一份。
-        m_context.selection = m_pendingSelection;
-        m_round = std::make_unique<core::orderflow::CandidateRoundState>();
-    }
+    // F12：配置/选择/轮次暂存的冻结统一由 entry() 在派发 Begin/Resume 前完成；
+    // applyEvent 只负责派发与诊断，不再用 isActive() 猜"这是不是新一轮"。
     const core::orderflow::DispatchResult result = m_flow.dispatch(event, m_context);
     reportDispatchResult(_("候补"), static_cast<int>(event),
                          event == core::orderflow::CandidateEvent::None, result);

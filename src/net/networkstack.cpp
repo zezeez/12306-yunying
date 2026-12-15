@@ -392,6 +392,13 @@ void NetworkStack::setQueryBaseUrlForTest(const QString &url)
     if (m_state) {
         m_state->setLeftTicketUrl(url);
     }
+    // F26：测试用本地 fake server 不属于 12306 白名单；仅这个显式测试入口
+    // 把该 host 加入 Session Cookie 白名单，生产路径完全不受影响。
+    if (m_http) {
+        const QString host = QUrl(url).host();
+        m_http->setSessionCookieHostAllowed(
+            [host](const QString &candidate) { return candidate.compare(host, Qt::CaseInsensitive) == 0; });
+    }
 }
 
 void NetworkStack::shutdown()

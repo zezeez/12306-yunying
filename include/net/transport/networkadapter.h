@@ -6,6 +6,7 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QObject>
+#include <QString>
 #include <QUrl>
 #include <functional>
 
@@ -21,6 +22,10 @@ class NetworkAdapter : public QObject
     Q_OBJECT
 public:
     typedef std::function<void(QNetworkReply *)> ReplyHandler;
+    // F26：Session 作用域的 JSESSIONID 只允许发往 12306 主机。测试可注入
+    // 本地 fake server 的 host；生产保持默认白名单，不因重定向把会话带到别处。
+    using SessionCookieHostAllowed = std::function<bool(const QString &)>;
+    void setSessionCookieHostAllowed(SessionCookieHostAllowed predicate);
 
     // log 透传给内部 CookieJar：Cookie 落盘失败要走同一个日志出口。
     // cdnRuntime 非空时给 QNAM 安装专用代理工厂；空指针保持原有直连行为。
@@ -69,6 +74,8 @@ private:
     core::LogBus *m_log = nullptr;
     // 逻辑 const：去重标记只影响诊断日志，不改变请求语义。
     mutable bool m_loggedMissingSnapshot = false;
+    mutable bool m_loggedDisallowedSessionHost = false;
+    SessionCookieHostAllowed m_sessionCookieHostAllowed;
     bool m_shuttingDown = false;
     QMap<QNetworkReply *, ReplyHandler> handlers;
     QMap<QNetworkReply *, net::http::CookieScope> replyScopes;

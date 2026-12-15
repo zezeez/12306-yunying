@@ -29,6 +29,9 @@
 //   * A2：tryBeginTicketQuery() / isTicketQueryInFlight() 虽只碰原子量，
 //     已退化为 net 内部执行期状态与测试探针——GUI 单飞名额由 app 侧
 //     QuerySessionController 持有，界面代码不得直调这两个方法；
+//   * F34：两处 single-flight 是刻意的双层防御，不是重复实现：app 侧名额
+//     决定"要不要发这一轮"，net 侧原子量决定"这一条命令能否真的执行"。
+//     两者职责不同，禁止把任一侧改成对另一侧的远程查询。
 //   * 所有信号都以 QueuedConnection 语义跨到界面线程（载荷是 core 值类型）。
 //
 // 载荷一律是 core 里的值类型：协议回包在 net 层就解包成有名字的字段，

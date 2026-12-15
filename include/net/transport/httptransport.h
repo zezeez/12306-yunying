@@ -73,6 +73,12 @@ public:
 
     // 仅供本地 fake server 测试注入目标判定；生产路径保持默认白名单不变。
     void setRedirectTargetAllowed(RedirectTargetAllowed predicate);
+    // 仅供本地 fake server 测试放宽 Session Cookie 主机白名单（F26）；
+    // 生产默认只允许 12306 主机，避免跨主机带走匿名 JSESSIONID。
+    void setSessionCookieHostAllowed(NetworkAdapter::SessionCookieHostAllowed predicate)
+    {
+        networkAdapter.setSessionCookieHostAllowed(std::move(predicate));
+    }
 
     // 统一的响应结论。调用方一律用 result.isOk()/isRedirect()/isRetryable()
     // 判断，不再用 int 猜语义。

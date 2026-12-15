@@ -3,6 +3,7 @@
 #include <QNetworkAccessManager>
 #include <QNetworkCookie>
 #include <QNetworkCookieJar>
+#include <QStringList>
 
 #include "net/cdn/cdnproxy.h"
 #include "net/transport/cookieapi.h"
@@ -11,6 +12,8 @@
 #include "net/common/useragent.h"
 #include "core/domain/literals.h"
 #include "core/log/log_bus.h"
+
+#include <utility>
 
 NetworkAdapter::NetworkAdapter(core::LogBus *log, net::cdn::Runtime *cdnRuntime)
     : manager(new QNetworkAccessManager(this))
@@ -36,7 +39,25 @@ bool isSessionCookie(const QNetworkCookie &cookie)
     return cookie.name().compare("JSESSIONID", Qt::CaseInsensitive) == 0;
 }
 
+// F26：与重定向白名单同源的精确主机表。不使用后缀匹配，
+// 避免 evil-12306.cn 之类的域名拿到匿名 JSESSIONID。
+bool defaultSessionCookieHostAllowed(const QString &host)
+{
+    static const QStringList allowed{
+        QStringLiteral("kyfw.12306.cn"),
+        QStringLiteral("epay.12306.cn"),
+        QStringLiteral("www.12306.cn"),
+        QStringLiteral("12306.cn"),
+    };
+    return allowed.contains(host, Qt::CaseInsensitive);
+}
+
 } // namespace
+
+void NetworkAdapter::setSessionCookieHostAllowed(SessionCookieHostAllowed predicate)
+{
+    m_sessionCookieHostAllowed = std::move(predicate);
+}
 
 void NetworkAdapter::setHeaders(QNetworkRequest &request, const QUrl &url,
                                 const QUrl &referer,
@@ -65,6 +86,17 @@ void NetworkAdapter::setHeaders(QNetworkRequest &request, const QUrl &url,
             if (m_log != nullptr && !m_loggedMissingSnapshot) {
                 m_log->post(_("匿名会话未捕获：Session 查询已失败关闭，不复用登录 JSESSIONID"));
                 m_loggedMissingSnapshot = true;
+            }
+            return;
+        }
+        // F26：即使快照存在，也只能发给 12306 主机；跨主机请求宁可不带 Cookie。
+        const SessionCookieHostAllowed &allowed = m_sessionCookieHostAllowed
+            ? m_sessionCookieHostAllowed
+            : SessionCookieHostAllowed(defaultSessionCookieHostAllowed);
+        if (!allowed(url.host())) {
+            if (m_log != nullptr && !m_loggedDisallowedSessionHost) {
+                m_log->post(_("Session Cookie 目标主机不在白名单，已拒绝携带 JSESSIONID"));
+                m_loggedDisallowedSessionHost = true;
             }
             return;
         }

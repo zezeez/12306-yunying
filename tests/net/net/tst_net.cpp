@@ -125,6 +125,7 @@ private slots:
     void queryRequestCarriesSessionCookie();
     void sessionScopeFiltersLoginCookies();
     void sessionReplyDoesNotPolluteLoginJar();
+    void sessionCookieHostWhitelistDropsCrossHost(); // F26
     // R1-B5.3：记住登录重启后显式引导、no-op 条件、失败关闭。
     void anonymousBootstrapAfterRememberedLoginRestart();
     void anonymousBootstrapSkippedWhenDisabledOrSnapshotPresent();
@@ -1387,6 +1388,9 @@ void TestNet::sessionScopeFiltersLoginCookies()
     NetMetrics metrics;
     HttpTransport http(metrics, log);
     const QUrl url(QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
+    // F26：本地 fake server 需显式放宽 Session Cookie 主机白名单。
+    http.setSessionCookieHostAllowed(
+        [](const QString &host) { return host == QLatin1String("127.0.0.1"); });
     int calls = 0;
     bool captured = false;
     bool rejectedWhenLoggedIn = true;
@@ -1474,6 +1478,9 @@ void TestNet::sessionReplyDoesNotPolluteLoginJar()
     NetMetrics metrics;
     HttpTransport http(metrics, log);
     const QUrl url(QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
+    // F26：本地 fake server 需显式放宽 Session Cookie 主机白名单。
+    http.setSessionCookieHostAllowed(
+        [](const QString &host) { return host == QLatin1String("127.0.0.1"); });
     int calls = 0;
     bool captured = false;
     for (int i = 0; i < 3; ++i) {
@@ -1518,6 +1525,40 @@ void TestNet::sessionReplyDoesNotPolluteLoginJar()
              "刷新后的 Session 查询仍不得携带登录态");
 }
 
+void TestNet::sessionCookieHostWhitelistDropsCrossHost()
+{
+    // F26：即使匿名快照存在，Session 作用域也不得把 JSESSIONID 发到白名单外
+    // 的主机。这里用本地 fake server 充当"跨主机"，且故意不注入测试白名单。
+    QFile::remove(netCacheCookiesPath());
+    RedirectHttpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+    const QByteArray json = QByteArray("{\"status\":true}");
+    server.enqueue({200, QByteArray("OK"), QByteArray(), json,
+                    QByteArray("JSESSIONID=ANON1; Path=/; HttpOnly")});
+    server.enqueue({200, QByteArray("OK"), QByteArray(), json});
+
+    core::LogBus log;
+    NetMetrics metrics;
+    HttpTransport http(metrics, log);
+    const QUrl url(QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
+    int calls = 0;
+    bool captured = false;
+    http.send(HttpRequest::get(url), [&](QNetworkReply *) {
+        captured = http.captureAnonymousSession();
+        ++calls;
+    });
+    QVERIFY(waitFor([&]() { return calls >= 1; }));
+    QVERIFY(captured);
+    QCOMPARE(http.anonymousSessionId(), QByteArray("ANON1"));
+
+    http.send(HttpRequest::query(url, {}, net::http::CookieScope::Session),
+              [&](QNetworkReply *) { ++calls; });
+    QVERIFY(waitFor([&]() { return calls >= 2; }));
+    QCOMPARE(server.requests().size(), 2);
+    QVERIFY2(!server.requests().at(1).cookie.contains("JSESSIONID"),
+             "Session Cookie 只能发给 12306 白名单主机，跨主机必须失败关闭");
+}
+
 // R1-B5.3：记住登录重启后内存快照为空，captureAnonymousSession() 必然被
 // tk/uamtk 拒绝。组合根显式引导后，第一发 Session 查询必须带新匿名 JSESSIONID，
 // 且引导请求本身零 Cookie——绝不把持久化登录态发到 LEFTTICKETINIT。
@@ -1543,6 +1584,8 @@ void TestNet::anonymousBootstrapAfterRememberedLoginRestart()
         QVERIFY(http.anonymousSessionId().isEmpty());
 
         http.setBootstrapUrl(url);  // 引导请求指向本地 fake server 而非真实域名
+        http.setSessionCookieHostAllowed(
+            [](const QString &host) { return host == QLatin1String("127.0.0.1"); });
         http.establishAnonymousSession(true);
         QVERIFY(waitFor([&]() { return http.anonymousSessionId() == QByteArray("ANONNEW"); }));
         QVERIFY(!http.anonymousBootstrapInFlight());
@@ -1617,6 +1660,8 @@ void TestNet::anonymousBootstrapFailureFailsClosed()
         const QUrl url(QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
 
         http.setBootstrapUrl(url);  // 引导请求指向本地 fake server 而非真实域名
+        http.setSessionCookieHostAllowed(
+            [](const QString &host) { return host == QLatin1String("127.0.0.1"); });
         http.establishAnonymousSession(true);
         QVERIFY(waitFor([&]() {
             return server.requests().size() >= 1 && !http.anonymousBootstrapInFlight();
@@ -1653,6 +1698,8 @@ void TestNet::sessionScopeWithoutAnonymousSnapshotFailsClosed()
         NetMetrics metrics;
         HttpTransport http(metrics, log);
         const QUrl url(QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
+        http.setSessionCookieHostAllowed(
+            [](const QString &host) { return host == QLatin1String("127.0.0.1"); });
         int calls = 0;
         http.send(HttpRequest::get(url), [&](QNetworkReply *) { ++calls; });
         QVERIFY(waitFor([&]() { return calls >= 1; }));

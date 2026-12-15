@@ -287,6 +287,13 @@ def check_texts(texts: dict[str, str]) -> list[str]:
             if method not in text:
                 violations.append(f"{label}: 缺少 {method}() 转发通道")
 
+    adapter = strip_comments(texts.get("adapter", ""))
+    if "defaultSessionCookieHostAllowed" not in adapter or "!allowed(url.host())" not in adapter:
+        violations.append(
+            "networkadapter.cpp: F26 Session Cookie 必须校验目标主机白名单（12306 精确匹配）")
+    if "setSessionCookieHostAllowed" not in adapter_h:
+        violations.append("networkadapter.h: 缺少 F26 的 Session Cookie 主机白名单注入缝")
+
     loginclient = strip_comments(texts.get("loginclient", ""))
     if "captureAnonymousSession()" not in loginclient:
         violations.append("loginclient.cpp: 登录流程未捕获匿名 JSESSIONID 快照")
@@ -320,7 +327,8 @@ def check_texts(texts: dict[str, str]) -> list[str]:
                  "anonymousBootstrapAfterRememberedLoginRestart",
                  "anonymousBootstrapSkippedWhenDisabledOrSnapshotPresent",
                  "anonymousBootstrapFailureFailsClosed",
-                 "sessionScopeWithoutAnonymousSnapshotFailsClosed"):
+                 "sessionScopeWithoutAnonymousSnapshotFailsClosed",
+                 "sessionCookieHostWhitelistDropsCrossHost"):
         if case not in net_test:
             violations.append(f"tst_net.cpp: 缺少 {case} 用例")
     if "JSESSIONID=ABC123" not in net_test or "tk=LOGINTOKEN" not in net_test:
@@ -379,6 +387,7 @@ def fixture() -> dict[str, str]:
             }
         """,
         "adapter": """
+            bool defaultSessionCookieHostAllowed(const QString &host) { return host == "kyfw.12306.cn"; }
             bool isSessionCookie(const QNetworkCookie &cookie) {
                 return cookie.name().compare("JSESSIONID", Qt::CaseInsensitive) == 0;
             }
@@ -386,6 +395,9 @@ def fixture() -> dict[str, str]:
                 if (cookies == net::http::CookieScope::Session) {
                     QByteArray sessionId = anonymousSessionId();
                     if (sessionId.isEmpty()) {
+                        return;
+                    }
+                    if (!allowed(url.host())) {
                         return;
                     }
                     request.setRawHeader("Cookie", "JSESSIONID=" + sessionId);
@@ -424,6 +436,7 @@ def fixture() -> dict[str, str]:
             bool captureAnonymousSession();
             QByteArray anonymousSessionId() const;
             void clearAnonymousSession();
+            void setSessionCookieHostAllowed(SessionCookieHostAllowed predicate);
         """,
         "cookieapi_h": """
             bool captureAnonymousSession();
@@ -508,6 +521,7 @@ bool CookieAPI::captureAnonymousSession() {
             void anonymousBootstrapSkippedWhenDisabledOrSnapshotPresent() {}
             void anonymousBootstrapFailureFailsClosed() {}
             void sessionScopeWithoutAnonymousSnapshotFailsClosed() {}
+            void sessionCookieHostWhitelistDropsCrossHost() {}
         """,
         "classifier": """
             _("%1: 12306响应异常，可能此设备已暂时被限制访问").arg(url);
@@ -546,6 +560,8 @@ def selftest() -> bool:
          "adjusted.setAttribute(QNetworkRequest::CookieSaveControlAttribute, QNetworkRequest::Manual);\n", ""),
         ("回包刷新快照被删", "adapter",
          "refreshAnonymousSession(reply);", "ignoreReply(reply);"),
+        ("F26 主机白名单被删", "adapter",
+         "if (!allowed(url.host())) {\n                        return;\n                    }\n", ""),
         ("快照刷新入口被删", "cookieapi_h",
          "void setAnonymousSessionId(const QByteArray &id)", "void setStub(const QByteArray &id)"),
         ("防污染测试被删", "net_test",

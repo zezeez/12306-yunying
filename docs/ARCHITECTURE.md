@@ -608,6 +608,11 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
 
 ## 7. 已知债务
 
+- F33/F34/F25（组合根注记）：`NetworkStack` 裸指针只在 `main.cpp` 的单一删除点释放，
+  GUI 侧捕获的是域接口视图，所有投递都排在 `delete mainWindow` 之前；app/net 两处
+  single-flight 是刻意的分层防御（前者决定是否发起、后者决定是否执行）；退出期
+  `SecretStore::waitForPending()` 与 `AppConfig::commitNow()` 顺序不可交换，前者归还
+  busy 许可，后者才做整份写盘。
 - 更新链：`include/version.h` 的清单地址已改为 **HTTPS + 固定域名**，不再有明文 HTTP
   端点或"允许明文"例外；下载主机白名单、强制摘要匹配、"无摘要也放行"分支已删除、
   版本回滚保护都已就位（fail-closed）。`UPDATE_CHECK_ENABLED` 目前为 0，因为更新服务

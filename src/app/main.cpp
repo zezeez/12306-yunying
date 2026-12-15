@@ -227,6 +227,8 @@ int main(int argc, char *argv[])
     // NetworkStack 拥有 QNetworkAccessManager / CookieJar / QTimer，必须在它的
     // 所属线程里析构。接收者 netContext 在整个调用期间存活，回调返回后才随
     // 线程收尾释放——删的是另一个对象，不是接收者自己。
+    // F33：这里是可审计的唯一删除点。GUI 侧捕获的 stack 只是域接口视图，
+    // 所有投递都在 delete mainWindow 之前排入 executor；删除后不再有新投递。
     QMetaObject::invokeMethod(netContext, [stack]() { delete stack; }, Qt::BlockingQueuedConnection);
 
     // 统一顺序：先停事件循环、等线程结束；上下文对象由 finished → deleteLater
@@ -236,6 +238,9 @@ int main(int argc, char *argv[])
 
     // 配置最后一次落盘：先同步 drain 在途凭据任务（a.exec() 已停，不能再靠
     // 事件循环释放 busyMutex），再整份提交，保证"界面点过的每一项"都等于磁盘上的值。
+    // F25：两步不是冗余——waitForPending 只归还 secret 的 busy 许可并让最后
+    // 一次 protect 结果可观测；commitNow 负责配置/凭据整份写盘。顺序反过来会
+    // 把仍在飞 protect 的密文写成半成品。
     app::SecretStore::waitForPending(&logBus);
     AppConfig::instance().commitNow();
 
