@@ -129,17 +129,18 @@ void NotifySettingsPage::build(QTabWidget *tab)
     connect(authCodeLe, &QLineEdit::textChanged, this,
             [this](const QString& text)
             {
-                const ConfigData * configData = m_config;
-                if (configData->notifySetting.emailNotify.keepAuthCode && !text.isEmpty())
+                core::ConfigService& setting = m_settings;
+                const bool keep = m_config->notifySetting.emailNotify.keepAuthCode;
+                if (keep && !text.trimmed().isEmpty())
                 {
-                    core::ConfigService& setting = m_settings;
                     // 加密在持久化层完成，模型里始终是明文。
                     setting.setValue(core::kEmailNotifyAuthCode, text.trimmed());
                 }
-                else if (!configData->notifySetting.emailNotify.keepAuthCode)
+                else
                 {
-                    // 取消"记住授权码"时立刻删掉已落盘的密文（旧实现只改布尔值）。
-                    core::ConfigService& setting = m_settings;
+                    // R2-L7：清空授权码（keep=true 但文本为空）与取消"记住授权码"
+                    // 都必须真正删除已落盘的密文。旧实现在 keep=true + 空文本时
+                    // 两个分支都不命中，退出时 saveToStore() 又把旧码写回磁盘。
                     setting.remove(core::kEmailNotifyAuthCode);
                 }
             });

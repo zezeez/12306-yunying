@@ -207,6 +207,26 @@ core::SecretCodec::Result SecretStore::unprotect(const QString &key, const QStri
         backend->blocksOnExternalProcess(), QStringLiteral("读取凭据"));
 }
 
+core::SecretCodec::Result SecretStore::removeSecret(const QString &key)
+{
+    // R2-L8/F22：删除系统凭据后端里的条目。当前平台的可写后端就是当初写入的
+    // 后端（同一进程/平台不会中途换后端），用它删除即可；DPAPI 等自包含后端
+    // 的 remove() 是 no-op 成功——它们没有独立条目，删配置文件就够了。
+    const SecretBackend *backend = writableSecretBackend();
+    if (backend == nullptr) {
+        return failure(QStringLiteral("本机没有可用的凭据保管后端，无法删除凭据条目"));
+    }
+    return runSecretTask(
+        [backend, key]() -> core::SecretCodec::Result {
+            QString error;
+            if (!backend->remove(key, &error)) {
+                return failure(error.isEmpty() ? QStringLiteral("删除凭据条目失败") : error);
+            }
+            return core::SecretCodec::Result();
+        },
+        backend->blocksOnExternalProcess(), QStringLiteral("删除凭据"));
+}
+
 QString SecretStore::backendName()
 {
     const SecretBackend *backend = writableSecretBackend();
@@ -239,6 +259,16 @@ public:
                                .arg(secretDisplayName(key), result.error));
         }
         return result;
+    }
+
+    bool remove(const QString &key) const override
+    {
+        const Result result = SecretStore::removeSecret(key);
+        if (!result.ok && m_logBus) {
+            m_logBus->post(QStringLiteral("%1凭据条目删除失败：%2")
+                               .arg(secretDisplayName(key), result.error));
+        }
+        return result.ok;
     }
 
 private:

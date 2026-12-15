@@ -354,6 +354,10 @@ bool CandidateFlowController::prepareCandidateSuccess(const QString &reserve_no)
 
 bool CandidateFlowController::completeExistingCandidateSuccess()
 {
+    // R2-L1：ExistingOrder 成功也是终态，必须像 completeCandidateSuccess() 一样
+    // 清掉本轮候补暂存。否则下一轮若 diffDateTrain 非空，entryEvent() 会选 Resume，
+    // 沿用旧日期条目并跳过 checkFace/提交/乘客初始化。
+    m_context.clearCandidate();
     emit candidateFinished(true, true);
     endRound();
     return true;

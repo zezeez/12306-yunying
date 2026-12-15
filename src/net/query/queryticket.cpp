@@ -243,6 +243,12 @@ void QueryTicket::queryTicketReply(const TicketQueryContextPtr &ctx, QNetworkRep
             logMessage(_("查询失败，原因: %1").arg(messages[0]));
             emit queryFailed(core::FeedbackMessage{messages[0], core::FeedbackSeverity::Error,
                                                    true});
+        } else {
+            // R2-L3/F06：status=false 且 messages 为空时也必须发终态事实。
+            // 旧实现只在 messages 非空时发 queryFailed，空消息时界面保持"查询中"
+            // 直到 15s 看门狗误报超时。这里给出默认文案，立即清忙态。
+            emit queryFailed(core::FeedbackMessage{_("余票查询未成功，请重试"),
+                                                   core::FeedbackSeverity::Error, true});
         }
         QString queryUri = varMap[_("c_url")].toString();
         int idx = static_cast<int>(queryUri.indexOf('?'));

@@ -54,6 +54,16 @@ public:
 
     // 完整落盘串 → 明文。失败时 error 给出原因。
     virtual bool unprotect(QString *plain, const QString &key, const QString &stored, QString *error) const = 0;
+
+    // 彻底删除系统凭据后端里该键的条目（R2-L8/F22）。默认 no-op 成功：
+    // 自包含密文后端（DPAPI）与只读历史后端没有独立条目可删；有外部条目的
+    // Keychain / libsecret 必须覆盖为真正的删除命令。
+    virtual bool remove(const QString &key, QString *error) const
+    {
+        (void)key;
+        (void)error;
+        return true;
+    }
 };
 
 // 全部已知后端（含本机不可用的），按写入优先级排列。

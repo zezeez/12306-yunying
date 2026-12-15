@@ -73,12 +73,18 @@ PayClient::PayClient(HttpTransport &http, NetMetrics &metrics, core::LogBus &log
 {
     qRegisterMetaType<PayFlowState>("core::payflow::PayFlowState");
 
-    // 失败事实只有一个出口：终态钩子收口 Referer 与日志，回包函数不再各自清理。
-    m_flow.setTerminalHandler([this](PayFlowState, core::FailureCategory category) {
+    // 失败事实只有一个出口：终态钩子收口 Referer、日志与用户可见结局，
+    // 回包函数不再各自清理。
+    m_flow.setTerminalHandler([this](PayFlowState state, core::FailureCategory category) {
         if (category != core::FailureCategory::None && !m_context.failureDetail.isEmpty()) {
             logMessage(m_context.failureDetail);
         }
         this->http().resetRefererUrl();
+        // R2-L6/PAY-H1：支付终态必须用户可见。此前只写日志（LogDock 默认隐藏），
+        // 失败完全静默。统一在这里 emit 结局事实，GUI 负责呈现。
+        emit paymentFinished(state,
+                             QString::fromLatin1(core::failureCategoryName(category)),
+                             m_context.failureDetail);
     });
 
     const auto clearRound = [this](PayContext &context) {
@@ -297,6 +303,8 @@ void PayClient::queryNoCompleteOrderReply(QNetworkReply *reply)
     if (verdict == PayReplyVerdict::NoPending) {
         logMessage(_("当前没有待支付的订单"));
         advance(PayFlowEvent::NoPendingOrder);
+        // R2-L6/PAY-H1：NoPending 回 PayIdle 不进终态钩子，单独补结局事实。
+        emit paymentFinished(m_flow.state(), QString(), _("当前没有待支付的订单"));
         return;
     }
 
@@ -513,6 +521,11 @@ void PayClient::payWebBusinessReply(QNetworkReply *reply)
         break;
     case PayPageVerdict::NoPage:
         advance(PayFlowEvent::NoPage);
+        // R2-L6/PAY-H1：NoPage 回 PayIdle 不进终态钩子，单独发可见失败事实。
+        emit paymentFinished(m_flow.state(),
+                             QString::fromLatin1(core::failureCategoryName(
+                                 core::FailureCategory::Protocol)),
+                             _("收银台没有返回可打开的支付页面，请稍后重试或手动支付"));
         break;
     case PayPageVerdict::TransportFailed:
         // 保留传输层分类与短说明，不把网络故障伪装成"无收银台"。
@@ -576,6 +589,8 @@ void PayClient::cqueryQueueReply(QNetworkReply *reply)
     if (verdict == PayReplyVerdict::NoPending) {
         logMessage(_("当前没有待支付的候补订单"));
         advance(PayFlowEvent::NoPendingOrder);
+        // R2-L6/PAY-H1：同上，NoPending 不进终态钩子，补结局事实。
+        emit paymentFinished(m_flow.state(), QString(), _("当前没有待支付的候补订单"));
         return;
     }
     m_context.reserveNo = reserveNo;

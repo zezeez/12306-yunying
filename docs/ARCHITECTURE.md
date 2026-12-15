@@ -342,8 +342,8 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
 | --- | --- |
 | `ILoginService` | `loginSucceeded` / `logoutSucceeded` / `loginConfProbed(bool)` / `loginProbeRejected` / `qrCodeLoginAvailable(bool)` / `qrCodeLoadingChanged(bool)` / `qrCodeReceived(core::QrCodePayload)` / `qrCodeStatusChanged(int)` / `loginStageChanged(core::LoginStage)` / `loginFlowStateChanged(core::loginflow::LoginFlowState)` / `loginFlowRejected(QString)` / `smsRequestAccepted` / `loginReminderChanged(QString)` / `loginStateLost` / `loginMessage(QString)` |
 | `IQueryService` | `ticketAnalysisReady(core::analysis::TicketQueryAnalysis)` / `stopStationResultReceived(core::StopStationTable)` / `passengerListsUpdated(QList<core::Passenger> 选中, QList<core::Passenger> 未选)` / `saleTimeStationsReceived(core::SaleTimeStations)` / `saleTimeCatalogReceived(core::SaleTimeCatalog)` / `relayTimeListReceived(core::RelayTimeList)` / `sessionExpired` / `queryFailed(core::FeedbackMessage)` / `passengerNotice(core::FeedbackMessage)` |
-| `IOrderFlowService` | `orderSucceeded` / `candidateFinished` / `flowTerminated(core::orderflow::FlowTermination)` / `ticketedNoticeReady(core::notify::TicketedNotice)` |
-| `IPayService` | `paymentPageReady(QUrl)` / `paymentStateChanged(core::payflow::PayFlowState)` |
+| `IOrderFlowService` | `orderSucceeded` / `candidateFinished` / `candidateBlocked` / `flowTerminated(core::orderflow::FlowTermination)` / `ticketedNoticeReady(core::notify::TicketedNotice)` |
+| `IPayService` | `paymentPageReady(QUrl)` / `paymentStateChanged(core::payflow::PayFlowState)` / `paymentFinished(core::payflow::PayFlowState, QString, QString)` |
 | `ISupportService` | `wxNotifyReplyReceived(core::WxNotifyReply)` / `wxNotifyStatusReceived(core::WxNotifyStatus)` / `updateInfoReceived(core::UpdateInfo)` / `downloadProgressInitialized` / `downloadFailed` / `downloadFinished` / `downloadProgressUpdated` / `stationNamesReceived(StationDirectory)` / `midStationNotificationReady(net::MidStationNotice,QUrl)` |
 
 三条规则：

@@ -54,6 +54,13 @@ signals:
 
     // 状态推进的事实。网络线程发出，界面侧按 Qt::AutoConnection 接收。
     void paymentStateChanged(core::payflow::PayFlowState state);
+
+    // R2-L6/PAY-H1：一次支付轮的**结局**事实。终态钩子与 NoPage/NoPendingOrder
+    // 等"回 PayIdle 不进终态"的分支都发它，界面据此给出可见结果——此前支付失败
+    // 只写日志（LogDock 默认隐藏），用户完全无感知。category 是 failureCategoryName()
+    // 的文本，state 是本轮最终所处状态。
+    void paymentFinished(core::payflow::PayFlowState state, const QString &category,
+                         const QString &detail);
 };
 
 #endif // NET_IPAYSERVICE_H

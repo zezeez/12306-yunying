@@ -2,7 +2,7 @@
 
 > **最新状态（2026-12-14）**：来源《云映（12306 客户端）代码评审报告》，问题编号 H1–H2 / M1–M4 / A1–A6，共 12 项；**12 项全部实施并通过测试/门禁**。其中 A5 经两次需求收敛后定为「只记录 Analyse（analyzeBatch）耗时，超 10ms 告警」并完成。见下方「2026-12-14 新一轮评审修复计划」与「实施记录」。
 > 历史计划（2026-12-09）：来源 A1–A11、T1–T11，见本文件第 0–9 节。
-> 追加计划（2026-12-14 第二轮）：R2-H1–H3 / R2-M7–M8 / R2-L1–L3 / R2-L6–L8 / R2-A1–A2，共 13 项；**P0 三项（R2-H1/H2/H3）已修复并提交（`d7239fa`），其余 10 项待修复**；编号与上一轮 H/M/A 隔离，见「第二轮评审修复计划（R2）」章节。
+> 追加计划（2026-12-14 第二轮）：R2-H1–H3 / R2-M7–M8 / R2-L1–L3 / R2-L6–L8 / R2-A1–A2，共 13 项；**P0 三项（R2-H1/H2/H3）已修复（`d7239fa`）；M7/M8 批次B 已修、L1–L3/L6–L8 批次C 已修；A1/A2 部分缓解（架构债保留）**；编号与上一轮 H/M/A 隔离，见「第二轮评审修复计划（R2）」章节。
 > 追加计划（2026-12-15 支付域专项）：报告编号 P-H1–H3 / P-M1–M5 / P-L1–L4，共 12 项，本节映射为 `PAY-` 前缀；**已逐条核对当前代码，全部待修复（仅计划，未改代码）**，见「支付域专项修复计划（PAY）」章节。`PAY-H1` 与 `R2-L6` 同源、`PAY-H1/M1/M2` 的静默面属于 `R2-A1`，已交叉引用。
 > 追加计划（2026-12-15 全项目评审）：报告编号 F01–F43（F16 被反驳剔除，实为 42 项），本节映射为 `R3-F` 前缀；**已逐条核对当前代码，全部待修复（仅计划，未改代码）**，见「第三轮全项目评审修复计划（R3）」章节。R3 与 R2/PAY 多处同源，已交叉引用。**五套编号（H/M/A、R2、PAY、R3-F、历史 A/T）相互独立，请勿混用。**
 
@@ -186,14 +186,14 @@ CONFIG=debug scripts/build.sh
 | P0 | R2-H3 | `SettingDialog` 早于 `NotificationService` 构造，7 个页面持有 `nullptr` | 已修复 |
 | P1 | R2-M7 | `reportSessionLost` 清空匿名快照后无重建路径 | **已修复（批次B，=R3-F05）** |
 | P1 | R2-M8 | 启动匿名引导快照被并发的 `initLoginCookie` 失败回包清空 | **已修复（批次B，=R3-F04）** |
-| P1 | R2-L1 | ExistingOrder 成功路径漏清 `candidateInfo`，下一轮误走 Resume | 待修复 |
-| P1 | R2-L2 | 混合模式“已有待支付候补订单”每轮重复 `checkFace` | 待修复 |
-| P1 | R2-L3 | 余票 `status=false` 且 `messages` 为空时无终态事实，等 15s 假超时 | 待修复 |
-| P1 | R2-L6 | `paymentStateChanged` 无消费者，支付失败在界面无可见结果 | 待修复 |
-| P1 | R2-L7 | `keepAuthCode=true` 时清空授权码无效，旧码仍发信 | 待修复 |
-| P1 | R2-L8 | 取消记住/删除秘密键只删 QSettings，钥匙串条目永久残留 | 待修复 |
-| P2 | R2-A1 | “无终态/静默失败”跨多域系统性缺失，缺统一终态事实 | 待修复 |
-| P2 | R2-A2 | MainWindow 隐式组装二十余组件，构造顺序缺陷且缺接线测试 | 待修复 |
+| P1 | R2-L1 | ExistingOrder 成功路径漏清 `candidateInfo`，下一轮误走 Resume | **已修复（批次C，=R3-F07）** |
+| P1 | R2-L2 | 混合模式“已有待支付候补订单”每轮重复 `checkFace` | **已修复（批次C，=R3-F08，新增 `candidateBlocked` 会话级事实）** |
+| P1 | R2-L3 | 余票 `status=false` 且 `messages` 为空时无终态事实，等 15s 假超时 | **已修复（批次C，=R3-F06，空消息补默认 `queryFailed`）** |
+| P1 | R2-L6 | `paymentStateChanged` 无消费者，支付失败在界面无可见结果 | **已修复（批次C，=R3-F09=PAY-H1，新增 `paymentFinished` 出口）** |
+| P1 | R2-L7 | `keepAuthCode=true` 时清空授权码无效，旧码仍发信 | **已修复（批次C，空文本走 `remove`）** |
+| P1 | R2-L8 | 取消记住/删除秘密键只删 QSettings，钥匙串条目永久残留 | **已修复（批次C，=R3-F22，`SecretCodec/Backend::remove`）** |
+| P2 | R2-A1 | “无终态/静默失败”跨多域系统性缺失，缺统一终态事实 | 部分缓解（批次B/C 已为登录/支付补可见出口；跨域统一信号接口作为架构债保留） |
+| P2 | R2-A2 | MainWindow 隐式组装二十余组件，构造顺序缺陷且缺接线测试 | 部分缓解（R2-H3 已修构造顺序；完整组合根注入重构作为架构债保留） |
 
 ### P0 — 高危
 
@@ -343,7 +343,7 @@ python scripts/run_gates.py
 
 | 优先级 | 编号 | 报告编号 | 问题 | 当前位置 | 状态 |
 |---|---|---|---|---|---|
-| P0 | PAY-H1 | P-H1 | 支付失败 / 无收银台 / 无待支付单无用户可见出口 | `src/net/pay/payclient.cpp:76-82,170-185`、`src/app/shell/mainwindow.cpp:591-597,659,923-924` | 待修复（合并 R2-L6） |
+| P0 | PAY-H1 | P-H1 | 支付失败 / 无收银台 / 无待支付单无用户可见出口 | `src/net/pay/payclient.cpp:76-82,170-185`、`src/app/shell/mainwindow.cpp:591-597,659,923-924` | **已修复（批次C，=R2-L6=R3-F09；新增 `paymentFinished` 结局出口，终态钩子 + NoPage/NoPending 三处统一 emit，GUI 状态栏+日志 dock 消费）** |
 | P0 | PAY-H2 | P-H2 | 手动支付被默认关闭的 activePay 拦截 | `src/net/pay/payclient.cpp:90-99,123-126,146-149`、`src/core/config/config_schema.cpp:60` | 待修复 |
 | P0 | PAY-H3 | P-H3 | IP 失败回包先到，`IpReady` 被自环吞掉，卡在 `PayWaitingIp` | `src/net/pay/payclient.cpp:253-273,406-429,646-665`、`src/core/payflow/payflow.cpp:90-93,128-131` | 待修复 |
 | P1 | PAY-M1 | P-M1 | 收银台回包判定盲区：错误吞成 NoPage，错误页当成成功 | `src/core/payflow/payflow.cpp:43-56`、`src/net/pay/payclient.cpp:497-529` | 待修复 |
@@ -483,13 +483,13 @@ python scripts/run_gates.py
 | P1 | R3-F21 | F21 | CdnSettingsController 跨线程 QPointer TOCTOU | `src/app/controllers/cdnsettingscontroller.cpp:55-74` | **已修复（批次B，P2-A3 残留）** |
 | P1 | R3-F18 | F18 | 发布包缺 cdnproxy 与 7za，发行版 CDN/更新不可用 | `cdnproxy/cdnproxy.pro:9`、`.github/workflows/release.yml:147,262,346` | **已修复（批次A）** |
 | P1 | R3-F03 | F03 | 登录失败仅 logMessage，无终态信号 | `src/net/login/loginclient.cpp`、`include/net/contracts/iloginservice.h` | **已修复（批次B，复用 loginMessage 出口；≈R2-A1）** |
-| P1 | R3-F08 | F08 | 混合模式「已有待支付候补单」每轮重复 candidateFinished | `src/net/orderflow/candidateflowcontroller_replies.cpp:187-193,221` | 待修复（=R2-L2） |
-| P1 | R3-F09 | F09 | `paymentStateChanged` 零消费者，支付失败界面不可见 | `src/net/pay/payclient.cpp:76-82,183` | 待修复（=R2-L6=PAY-H1） |
+| P1 | R3-F08 | F08 | 混合模式「已有待支付候补单」每轮重复 candidateFinished | `src/net/orderflow/candidateflowcontroller_replies.cpp:187-193,221` | **已修复（批次C，=R2-L2，新增 `candidateBlocked` 会话级事实）** |
+| P1 | R3-F09 | F09 | `paymentStateChanged` 零消费者，支付失败界面不可见 | `src/net/pay/payclient.cpp:76-82,183` | **已修复（批次C，=R2-L6=PAY-H1）** |
 | P1 | R3-F04 | F04 | 启动匿名引导被 initLoginCookie 失败回包清空 | `src/net/login/loginclient.cpp:351-358` | **已修复（批次B，=R2-M8）** |
 | P1 | R3-F05 | F05 | 匿名快照清空后无重建路径 | `candidateflowcontroller_replies.cpp:221` 链路 | **已修复（批次B，reportSessionLost 重建；=R2-M7）** |
-| P1 | R3-F06 | F06 | 余票 status=false 且 messages 空静默，等 15s 假超时 | `src/net/query/queryticket.cpp:239-254` | 待修复（=R2-L3） |
-| P1 | R3-F07 | F07 | ExistingOrder 成功不清 candidateInfo，下轮误走 Resume | `src/net/orderflow/candidateflowcontroller.cpp:355-358` | 待修复（=R2-L1） |
-| P1 | R3-F22 | F22 | 删除秘密键只删 QSettings，凭据后端残留 | `src/core/config/config_store.cpp:333-370`、`include/app/platform/secretbackend.h:53-56` | 待修复（=R2-L8） |
+| P1 | R3-F06 | F06 | 余票 status=false 且 messages 空静默，等 15s 假超时 | `src/net/query/queryticket.cpp:239-254` | **已修复（批次C，=R2-L3）** |
+| P1 | R3-F07 | F07 | ExistingOrder 成功不清 candidateInfo，下轮误走 Resume | `src/net/orderflow/candidateflowcontroller.cpp:355-358` | **已修复（批次C，=R2-L1）** |
+| P1 | R3-F22 | F22 | 删除秘密键只删 QSettings，凭据后端残留 | `src/core/config/config_store.cpp:333-370`、`include/app/platform/secretbackend.h:53-56` | **已修复（批次C，=R2-L8）** |
 | P2 | R3-F23 | F23 | 不可解码密文被空串覆盖销毁 | `src/core/config/config_store.cpp:273-316`、`src/core/config/configdata.cpp:140-142` | 待修复 |
 | P2 | R3-F24 | F24 | 每次提交重新加密全部秘密，嵌套事件循环卡顿 | `src/core/config/configdata.cpp:86-124`、`src/app/platform/secret_store.cpp` | 待修复 |
 | P2 | R3-F13 | F13 | 支付轮次未冻结配置（requireActivePay 读实时） | `src/net/pay/payclient.cpp:84-99` | 待修复（≈PAY-M4） |

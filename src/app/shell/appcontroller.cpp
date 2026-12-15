@@ -66,6 +66,10 @@ AppController::AppController(ILoginService *login, IQueryService *query,
             m_candidateSucceeded = false;
         }
     });
+    // R2-L2：混合模式遇到「已有待支付候补订单」是稳定状态，本次会话内不再
+    // 尝试候补；新一轮抓票由上面的 grabStateChanged(true) 复位。
+    connect(m_orderFlow, &IOrderFlowService::candidateBlocked, this,
+            [this]() { m_candidateSucceeded = true; });
     connect(m_orderFlow, &IOrderFlowService::candidateFinished, this,
             [this](bool succeeded, bool onlyCandidate) {
                 // 候补兑现即拿到票：本次会话后续查询结果不再进入候补分析，

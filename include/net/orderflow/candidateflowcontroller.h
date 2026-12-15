@@ -62,6 +62,9 @@ public:
 
 signals:
     void candidateFinished(bool succeeded, bool onlyCandidate);
+    // R2-L2：混合模式下「已有待支付候补单」的会话级阻断事实。发一次后本会话
+    // 不再重复投递 candidateEntry，直到下一轮抓票（grabStateChanged(true)）复位。
+    void candidateBlocked();
     // 终态事实：候补这一条流程进入失败/取消终态时统一发一次。
     // 以前候补失败完全没有对外通知，人证核验未通过、排队超过余票、
     // 重试预算耗尽都不告诉界面，界面于是继续抓票。

@@ -279,6 +279,40 @@ public:
         *plain = value;
         return true;
     }
+
+    bool remove(const QString &key, QString *error) const override
+    {
+        QProcess process;
+        process.start(QStringLiteral("security"),
+                      QStringList{QStringLiteral("delete-generic-password"),
+                                  QStringLiteral("-a"), key,
+                                  QStringLiteral("-s"), QString::fromLatin1(kServiceName)});
+        if (!process.waitForStarted(kStartTimeoutMs)) {
+            if (error) {
+                *error = QStringLiteral("无法启动 security 命令");
+            }
+            return false;
+        }
+        if (!process.waitForFinished(kFinishTimeoutMs)) {
+            process.kill();
+            process.waitForFinished(2000);
+            if (error) {
+                *error = QStringLiteral("删除 macOS 钥匙串条目超时");
+            }
+            return false;
+        }
+        // 条目不存在（secNotFound）= 已经删除，按幂等成功处理。
+        if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
+            const QByteArray err = process.readAllStandardError();
+            if (!err.contains("SecKeychainSearchCopyNext") && !err.contains("not found")) {
+                if (error) {
+                    *error = QStringLiteral("删除 macOS 钥匙串条目失败");
+                }
+                return false;
+            }
+        }
+        return true;
+    }
 };
 
 const KeychainBackend gKeychainBackend;
@@ -401,6 +435,40 @@ public:
             return false;
         }
         *plain = value;
+        return true;
+    }
+
+    bool remove(const QString &key, QString *error) const override
+    {
+        QProcess process;
+        process.start(QStringLiteral("secret-tool"),
+                      QStringList{QStringLiteral("clear"),
+                                  QStringLiteral("service"), QString::fromLatin1(kServiceName),
+                                  QStringLiteral("account"), key});
+        if (!process.waitForStarted(kStartTimeoutMs)) {
+            if (error) {
+                *error = QStringLiteral("无法启动 secret-tool 命令");
+            }
+            return false;
+        }
+        if (!process.waitForFinished(kFinishTimeoutMs)) {
+            process.kill();
+            process.waitForFinished(2000);
+            if (error) {
+                *error = QStringLiteral("删除 Secret Service 条目超时");
+            }
+            return false;
+        }
+        // secret-tool clear 对不存在的条目返回 0（幂等），非零时视为失败。
+        if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
+            if (error) {
+                *error = QString::fromLocal8Bit(process.readAllStandardError()).trimmed();
+                if (error->isEmpty()) {
+                    *error = QStringLiteral("删除 Secret Service 条目失败");
+                }
+            }
+            return false;
+        }
         return true;
     }
 };

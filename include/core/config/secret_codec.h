@@ -43,6 +43,15 @@ public:
 
     // 落盘串 → 明文。失败时 ok=false（换机器/换用户/数据损坏都会走到这里）。
     virtual Result unprotect(const QString &key, const QString &stored) const = 0;
+
+    // 从系统凭据后端彻底删除该键（R2-L8/F22）。默认 no-op 成功：
+    // 自包含密文后端（DPAPI/旧 SM4）没有独立条目，假实现也不必覆盖。
+    // 有外部条目的后端（Keychain/libsecret）必须覆盖它真正删除。
+    virtual bool remove(const QString &key) const
+    {
+        (void)key;
+        return true;
+    }
 };
 
 /// 安装实现（传 nullptr 卸载）。不接管所有权，实现方必须保证生命周期覆盖进程。

@@ -350,6 +350,15 @@ void ConfigStore::remove(const QString &key)
         }
         return;
     }
+    // R2-L8/F22：秘密键删除时同步清掉系统凭据后端里的条目。此前只删 QSettings，
+    // 钥匙串/Secret Service 里的明文永久残留。删除失败不阻断配置文件键的移除
+    // （配置文件已不再引用它），但经 codec 记日志由 app 层报告。
+    const ConfigBinding *removedBinding = findConfigBinding(key);
+    if (removedBinding != nullptr && removedBinding->secret) {
+        if (const core::SecretCodec *codec = core::secretCodec()) {
+            codec->remove(key);
+        }
+    }
     m_settings.remove(key);
     if (!m_syncModel) {
         return;

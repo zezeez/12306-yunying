@@ -595,6 +595,22 @@ void MainWindow::connectServiceEvents()
             formatOutput(_("打开支付页面失败，请前往12306网站或12306手机APP完成支付"));
         }
     }, Qt::QueuedConnection);
+    // R2-L6/PAY-H1：支付结局必须用户可见。旧实现支付失败只写 LogDock（默认
+    // 隐藏），用户点"支付未支付订单"后界面毫无反应。这里把结局送到状态栏并
+    // 自动展开日志栏，category 非空（失败）时额外提示。
+    connect(m_payService, &IPayService::paymentFinished, this,
+            [this](core::payflow::PayFlowState, const QString &category, const QString &detail) {
+                const QString text = category.isEmpty()
+                                         ? detail
+                                         : QStringLiteral("[%1] %2").arg(category, detail);
+                if (!text.isEmpty()) {
+                    statusBar()->showMessage(text, 15000);
+                    formatOutput(text);
+                    if (m_logDockWidget != nullptr && !m_logDockWidget->isVisible()) {
+                        m_logDockWidget->setVisible(true);
+                    }
+                }
+            }, Qt::QueuedConnection);
     // B10：net 只给事实值与原始链接；标题、正文（含 HTML）、图标都在这里决定。
     connect(m_supportService, &ISupportService::midStationNotificationReady,
             this, [this](const net::MidStationNotice &notice, const QUrl &url) {

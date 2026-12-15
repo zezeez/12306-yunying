@@ -189,8 +189,12 @@ CandidateEvent CandidateFlowController::processCheckFaceReply(QNetworkReply *rep
                 return core::orderflow::CandidateEvent::ExistingOrder;
             }
             // 混合模式下告诉界面：本轮候补已有待支付单、不再继续候补。
-            // 只发结束事实，不清「候补购票」配置——那是用户的持久选择。
+            // R2-L2：额外发 candidateBlocked() 作为会话级稳定事实，让 app 层
+            // 在本次会话余下的查询里不再重复投递 candidateEntry（避免每轮
+            // 重复 checkFace/flowTerminated）。只发结束事实，不清「候补购票」
+            // 配置——那是用户的持久选择。
             emit candidateFinished(false, false);
+            emit candidateBlocked();
             const auto decision = handleCandidateCheck(businessReply(replyCheck,
                 core::FailureCategory::BusinessRejected, _("已有待支付候补订单")),
                 flowkeys::kRetryCheckFace, _("候补人证核验"));

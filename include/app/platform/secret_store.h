@@ -40,6 +40,10 @@ public:
     // 还原明文。无法解密（换用户/换机器/数据损坏/别的平台保管）时返回失败。
     static core::SecretCodec::Result unprotect(const QString &key, const QString &stored);
 
+    // R2-L8/F22：彻底删除系统凭据后端里该键的条目（取消记住密码/授权码时）。
+    // 自包含后端（DPAPI）无独立条目，no-op 成功；Keychain/libsecret 真正删除。
+    static core::SecretCodec::Result removeSecret(const QString &key);
+
     // 把实现装进 core::setSecretCodec()，让 core 的配置装载能解出明文。
     // 必须在任何 ConfigData::loadFromStore() 之前调用（main() 一开始就调）。
     //

@@ -57,6 +57,11 @@ signals:
     // 值对象承载，模板与本地化归 app 层。
     void orderSucceeded();
     void candidateFinished(bool succeeded, bool onlyCandidate);
+    // R2-L2：混合模式下候补因「已有待支付候补订单」被服务端拒绝时发布。
+    // 这是稳定状态（不能靠重试解决），AppController 据此在本次会话内关闭
+    // 候补分析，直到新一轮抓票（grabStateChanged(true)）复位。与 candidateFinished
+    // 分开是为了不把普通失败/会话失效也误判为「永久阻塞」。
+    void candidateBlocked();
     // 终态事实：订单或候补任一条流程进入失败/取消终态时统一发一次。
     //
     // 失败原因由状态机的终态钩子带出来（会话失效 / 瞬时 / 业务拒绝 /
