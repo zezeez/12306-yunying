@@ -1,0 +1,177 @@
+#!/usr/bin/env python3
+"""守住新一轮评审 N09/N84/N82/N83/N85 的时钟契约。
+
+N09/N84：Ntp 的 udp socket 父对象化、析构/clearUdp 收口，旧 socket 排队信号用
+         sender()==udp 隔离，超时从 syncTime 立即启动且接 errorOccurred。
+N82：Linux 写系统时钟用 UTC epoch（不 mktime 本地时间），毫秒换纳秒用乘法。
+N83：抢票横幅用 QElapsedTimer 单调计时，pending→false 停 1Hz 定时器。
+N85：RTT 采样用单调时钟（steady_clock），负值钳制，样本累加用 qint64。
+
+用法：python scripts/check_clock_contract.py [--root DIR]
+退出码 0 = 通过；1 = 违规。
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+from pathlib import Path
+
+
+def strip_comments(text: str) -> str:
+    out: list[str] = []
+    i, n = 0, len(text)
+    in_line = in_block = False
+    quote = ""
+    while i < n:
+        c = text[i]
+        nxt = text[i + 1] if i + 1 < n else ""
+        if in_line:
+            if c == "\n":
+                in_line = False
+                out.append(c)
+            i += 1
+            continue
+        if in_block:
+            if c == "*" and nxt == "/":
+                in_block = False
+                i += 2
+                continue
+            if c == "\n":
+                out.append(c)
+            i += 1
+            continue
+        if quote:
+            if c == "\\":
+                i += 2
+                continue
+            if c == quote:
+                quote = ""
+            i += 1
+            continue
+        if c == "/" and nxt == "/":
+            in_line = True
+            i += 2
+            continue
+        if c == "/" and nxt == "*":
+            in_block = True
+            i += 2
+            continue
+        if c in ('"', "'"):
+            quote = c
+            i += 1
+            continue
+        out.append(c)
+        i += 1
+    return "".join(out)
+
+
+def function_body(text: str, signature: str) -> str:
+    m = re.search(re.escape(signature) + r"\s*\([^)]*\)\s*(?:const\s*)?\{", text)
+    if m is None:
+        return ""
+    start = m.end()
+    depth = 1
+    i = start
+    while i < len(text) and depth > 0:
+        if text[i] == "{":
+            depth += 1
+        elif text[i] == "}":
+            depth -= 1
+        i += 1
+    return text[start:i - 1]
+
+
+def findings(root: Path) -> list[str]:
+    problems: list[str] = []
+
+    # N09/N84：Ntp udp 所有权与排队信号隔离。
+    ntp = strip_comments((root / "lib/ntp/src/ntp.cpp").read_text(encoding="utf-8"))
+    setup = function_body(ntp, "void Ntp::setupUdp")
+    if "new QUdpSocket(this)" not in setup:
+        problems.append("ntp.cpp setupUdp: udp 未父对象化（N09）")
+    if "errorOccurred" not in setup:
+        problems.append("ntp.cpp setupUdp: 未接 errorOccurred，连接失败无法收口（N84）")
+    clear = function_body(ntp, "void Ntp::clearUdp")
+    if "disconnect()" not in clear:
+        problems.append("ntp.cpp clearUdp: 未断开旧 socket 信号（N84）")
+    for sig in ("void Ntp::receive", "void Ntp::socketStateChanged"):
+        body = function_body(ntp, sig)
+        if "sender() != udp" not in body or "!udp" not in body:
+            problems.append(f"ntp.cpp {sig}: 未隔离旧 socket 排队信号（N84）")
+    sync = function_body(ntp, "void Ntp::syncTime")
+    start_pos = sync.find("m_timeout->start")
+    connect_pos = sync.find("connectToHost")
+    if start_pos < 0 or (connect_pos >= 0 and start_pos > connect_pos):
+        problems.append("ntp.cpp syncTime: 超时未在 connectToHost 前立即启动（N84）")
+
+    # N82：Linux 写时钟用 UTC epoch + 毫秒乘 1e6。
+    sysutil = strip_comments((root / "src/app/platform/sysutil.cpp").read_text(encoding="utf-8"))
+    setbody = function_body(sysutil, "bool SysUtil::setSysTime")
+    if "toUTC().toSecsSinceEpoch()" not in setbody or "mktime(" in setbody:
+        problems.append("sysutil.cpp: 未用 UTC epoch（mktime 本地时间有 DST 偏移）（N82）")
+    if "tv_nsec" not in setbody or "1000000" not in setbody or "/ 1e6" in setbody:
+        problems.append("sysutil.cpp: 纳秒换算错误（未乘 1e6）（N82）")
+
+    # N83：单调横幅计时 + pending 取消停表。
+    mw_h = (root / "include/app/shell/mainwindow.h").read_text(encoding="utf-8")
+    if "QElapsedTimer m_grabElapsed" not in mw_h or "m_grabStartedAt" in mw_h:
+        problems.append("mainwindow.h: 横幅计时未改用 QElapsedTimer（N83）")
+    mw = strip_comments((root / "src/app/shell/mainwindow.cpp").read_text(encoding="utf-8"))
+    banner = function_body(mw, "void MainWindow::updateGrabBanner")
+    if "m_grabElapsed.elapsed()" not in banner or "qMax(0" not in banner:
+        problems.append("mainwindow.cpp updateGrabBanner: 未用单调计时/未钳负（N83）")
+    # pendingStateChanged 的两个分支：pending 时启动，非 pending 时停表。
+    pending_block = ""
+    pm = re.search(r"connect\(m_grab, &app::GrabController::pendingStateChanged,"
+                   r"[\s\S]{0,1200}?\n    \}\);", mw)
+    if pm is None:
+        problems.append("mainwindow.cpp: 找不到 pendingStateChanged 连接（N83）")
+    else:
+        pending_block = pm.group(0)
+        if "m_grabElapsed.restart()" not in pending_block:
+            problems.append("mainwindow.cpp pendingStateChanged: pending 未重置单调计时（N83）")
+        # 必须存在 else 分支停表。
+        if "else" not in pending_block or "m_grabBannerTimer->stop()" not in pending_block:
+            problems.append("mainwindow.cpp pendingStateChanged: 取消未停 1Hz 横幅定时器（N83）")
+
+    # N85：RTT 单调时钟 + qint64 累加 + 负值钳制。
+    rtt = strip_comments((root / "src/net/transport/rtt_tracker.cpp").read_text(encoding="utf-8"))
+    if "steady_clock" not in rtt:
+        problems.append("rtt_tracker.cpp: RTT 未用 steady_clock 单调时钟（N85）")
+    if "QDateTime::currentDateTime" in rtt:
+        problems.append("rtt_tracker.cpp: RTT 仍用墙钟计时（N85）")
+    if re.search(r"\bint\s+total\s*=", rtt):
+        problems.append("rtt_tracker.cpp: 样本累加仍用 int（N85）")
+    finish = function_body(rtt, "int RttTracker::finish")
+    if "qMax<qint64>(0" not in finish:
+        problems.append("rtt_tracker.cpp finish: 负 RTT 未钳制（N85）")
+
+    return problems
+
+
+def selftest() -> bool:
+    probe = "void f() { int x = 1; }"
+    return "int x = 1;" in function_body(probe, "void f")
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="校验时钟契约")
+    ap.add_argument("--root", default=".")
+    args = ap.parse_args()
+    root = Path(args.root).resolve()
+    if not selftest():
+        return 1
+    problems = findings(root)
+    if problems:
+        print(f"CLOCK CONTRACT VIOLATIONS ({len(problems)}):")
+        for p in problems:
+            print("  " + p)
+        return 1
+    print("OK: NTP socket/UTC 写钟/单调横幅/RTT 单调采样契约完整")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

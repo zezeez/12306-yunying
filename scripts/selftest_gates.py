@@ -930,6 +930,42 @@ def fx_session_lifecycle() -> None:
              "    endRound();\n}")
 
 
+def fx_clock_contract() -> None:
+    """N09/N84/N82/N83/N85：NTP socket/UTC 写钟/单调横幅/RTT 单调采样。"""
+    files = [
+        "lib/ntp/src/ntp.cpp",
+        "src/app/platform/sysutil.cpp",
+        "include/app/shell/mainwindow.h",
+        "src/app/shell/mainwindow.cpp",
+        "src/net/transport/rtt_tracker.cpp",
+    ]
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _copy_files(root, files)
+        record("clock_contract", "未篡改最小集应绿",
+               _gate_exit("check_clock_contract", root) == 0)
+
+    def bad_case(label: str, rel: str, old: str, new: str) -> None:
+        base = (ROOT / rel).read_text(encoding="utf-8")
+        if old not in base:
+            record("clock_contract", label, False, "夹具锚点缺失")
+            return
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _copy_files(root, files)
+            (root / rel).write_text(base.replace(old, new, 1), encoding="utf-8")
+            record("clock_contract", label,
+                   _gate_exit("check_clock_contract", root) != 0)
+
+    bad_case("udp 退回无父对象必红", "lib/ntp/src/ntp.cpp",
+             "udp = new QUdpSocket(this);", "udp = new QUdpSocket;")
+    bad_case("写钟退回 mktime 必红", "src/app/platform/sysutil.cpp",
+             "newTime.toUTC().toSecsSinceEpoch()", "mktime(&time_tm)")
+    bad_case("RTT 退回墙钟必红", "src/net/transport/rtt_tracker.cpp",
+             "m_started.insert(reply, steadyNowMs());",
+             "m_started.insert(reply, QDateTime::currentDateTime().toMSecsSinceEpoch());")
+
+
 def _copy_repo(root: Path) -> None:
     """把工作树复制到夹具目录（排除构建产物），供门禁进程端到端读取。"""
     for entry in ROOT.iterdir():
@@ -1013,6 +1049,7 @@ def main() -> int:
     fx_release_packaging()
     fx_secret_settings()
     fx_session_lifecycle()
+    fx_clock_contract()
     fx_end_to_end_gates()
 
     failed = [r for r in RESULTS if not r[1]]

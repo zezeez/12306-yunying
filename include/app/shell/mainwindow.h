@@ -16,6 +16,7 @@
 #include <QLabel>
 #include <QDate>
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <QtNetwork/QNetworkReply>
 #include <QTextBrowser>
 #include <QTableWidget>
@@ -189,7 +190,8 @@ private:
     QPushButton *m_inlineCancelPb = nullptr;
     FlowConfirmation m_pendingConfirmation;
     bool m_inlineIsError = false;
-    QTime m_grabStartedAt;
+    // N83：抢票横幅用单调时钟计时，QTime 在跨午夜时 secsTo 会翻成负值。
+    QElapsedTimer m_grabElapsed;
     int m_grabRounds = 0;
     int m_grabIntervalMs = 1000;
     // 窗口底部浮出的非阻塞提示（成功/失败都走它），几秒后自动消失。

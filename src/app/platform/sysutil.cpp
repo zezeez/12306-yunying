@@ -56,22 +56,17 @@ bool SysUtil::setSysTime(const QDateTime &newTime, core::LogBus *logBus)
     }
     return true;
 #else
-    std::tm time_tm = { };
-    time_tm.tm_year = newTime.date().year() - 1900;  // 年份从1900开始
-    time_tm.tm_mon = newTime.date().month() - 1;     // 月份从0开始（0-11）
-    time_tm.tm_mday = newTime.date().day();          // 日期从1开始
-    time_tm.tm_hour = newTime.time().hour();         // 0-23小时
-    time_tm.tm_min = newTime.time().minute();        // 分钟0-59
-    time_tm.tm_sec = newTime.time().second();        // 秒数0-59
-    time_tm.tm_isdst = 0;                            // 不是夏令时
-
-    // 将tm结构转换为time_t
-    time_t now = mktime(&time_tm);
+    // N82：newTime 的 date()/time() 字段是本地墙钟。旧实现把它们塞进 std::tm
+    // 再强制 tm_isdst=0 用 mktime 解释，夏令时期间会把 epoch 拨快/拨慢 1 小时。
+    // 直接让 Qt 按本地时区换算成 UTC epoch，彻底绕开 mktime 的 DST 判定。
+    const qint64 epochSec = newTime.toUTC().toSecsSinceEpoch();
 
     // 设置系统时间
     struct timespec ts;
-    ts.tv_sec = now;
-    ts.tv_nsec = newTime.time().msec() / 1e6;
+    ts.tv_sec = static_cast<time_t>(epochSec);
+    // N82：msec() 是 0..999 的毫秒，换成纳秒要乘 1e6；旧的 / 1e6 是整数除法恒为 0，
+    // 毫秒精度被整个丢掉。
+    ts.tv_nsec = static_cast<long>(newTime.time().msec()) * 1000000L;
 
     // clock_settime 成功返回 0。
     if (clock_settime(CLOCK_REALTIME, &ts) < 0) {

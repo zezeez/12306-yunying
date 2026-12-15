@@ -32,7 +32,9 @@ Ntp::Ntp(QObject *parent) : QObject(parent)
 
 Ntp::~Ntp()
 {
-
+    // N09：udp 已挂到 this 名下，父对象析构会自动回收；这里仍显式收口，
+    // 断开所有排队信号，避免析构过程里迟到的 readyRead 触碰半死的成员。
+    clearUdp();
 }
 
 void Ntp::setLogBus(core::LogBus *bus)
@@ -50,11 +52,18 @@ void Ntp::postMessage(const QString &message)
 void Ntp::setupUdp()
 {
     if (!udp) {
-        udp = new QUdpSocket;
+        // N09：udp 归 Ntp 所有，随 Ntp 一起销毁，不再泄漏一个进程级常驻 socket。
+        udp = new QUdpSocket(this);
         connect(udp, &QUdpSocket::readyRead,
                 this, &Ntp::receive);
         connect(udp, &QUdpSocket::stateChanged,
                 this, &Ntp::socketStateChanged);
+        // N84：连接/解析失败（DNS 不通、目标拒绝）也要立刻收口，否则只能等
+        // Connected 才 send()→启动超时，连接建立不了就永远卡住。
+        connect(udp, &QUdpSocket::errorOccurred, this, [this](QAbstractSocket::SocketError) {
+            postMessage(_("从服务器同步时间失败，网络连接错误"));
+            clearUdp();
+        });
     }
 }
 
@@ -62,9 +71,13 @@ void Ntp::clearUdp()
 {
     m_timeout->stop();
     if (udp) {
-        udp->disconnectFromHost();
-        udp->deleteLater();
+        QUdpSocket *stale = udp;
+        // N84：先把成员置空再断开——旧 socket 可能已有排队的 readyRead/stateChanged，
+        // 必须在回调进来之前切断，且回调里用 sender()==udp 再判一次身份。
         udp = nullptr;
+        stale->disconnect();          // 断开该 socket 发出的全部信号
+        stale->disconnectFromHost();
+        stale->deleteLater();
     }
 }
 
@@ -78,6 +91,9 @@ void Ntp::syncTime(const QString &server)
     clearUdp();
     serverV4 = server;
     setupUdp();
+    // N84：超时从发起连接的这一刻开始计时，而不是等到 Connected 之后 send() 才启动；
+    // 连接建立不了（DNS 不通、主机不可达）也必须能在超时后收口。
+    m_timeout->start(kReplyTimeoutMs);
     udp->connectToHost(serverV4, NTPPORT);
 }
 
@@ -110,7 +126,8 @@ void Ntp::send()
 
 void Ntp::receive()
 {
-    if (!udp) {
+    // N84：丢弃旧 socket 排队信号——它们属于上一次请求，origin 对不上当前这一次。
+    if (!udp || sender() != udp) {
         return;
     }
     const QByteArray reply = udp->readAll();
@@ -156,6 +173,10 @@ void Ntp::receive()
 
 void Ntp::socketStateChanged(QAbstractSocket::SocketState state)
 {
+    // N84：旧 socket 的 stateChanged 不得触发本次请求的 send()。
+    if (!udp || sender() != udp) {
+        return;
+    }
     if (state == QAbstractSocket::ConnectedState) {
         send();
     }

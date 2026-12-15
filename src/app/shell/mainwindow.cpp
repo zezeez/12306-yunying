@@ -415,7 +415,7 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
         if (active) {
             // 新一轮抢票：次数与计时从头开始，横幅持续可见。
             m_grabRounds = 0;
-            m_grabStartedAt = QTime::currentTime();
+            m_grabElapsed.restart();
             if (m_grabBannerTimer != nullptr) {
                 m_grabBannerTimer->start();
             }
@@ -441,11 +441,20 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
         applyGrabButton(pending);
         if (pending) {
             m_statusPanel->setFlowState(tr("等待起售"));
-            m_grabStartedAt = QTime::currentTime();
+            m_grabElapsed.restart();
             if (m_grabBannerTimer != nullptr) {
                 m_grabBannerTimer->start();
             }
             updateGrabBanner();
+        } else {
+            // N83：定时抢票取消（pending→false 但未进入抓票）后，1Hz 横幅定时器
+            // 此前没人停，会一直空转。这里统一收口：非活跃态停表并隐藏横幅。
+            if (m_grabBannerTimer != nullptr) {
+                m_grabBannerTimer->stop();
+            }
+            if (m_grabBanner != nullptr) {
+                m_grabBanner->hide();
+            }
         }
     });
     connect(m_grab, &app::GrabController::validationFailed, this,
@@ -1461,7 +1470,8 @@ void MainWindow::updateGrabBanner()
         m_grabBanner->hide();
         return;
     }
-    const int elapsed = m_grabStartedAt.secsTo(QTime::currentTime());
+    // N83：单调时钟毫秒差，跨午夜不会翻负；qMax 兜底防御任何异常回拨。
+    const int elapsed = qMax(0, static_cast<int>(m_grabElapsed.elapsed() / 1000));
     const QString runtime = QStringLiteral("%1:%2:%3")
                                 .arg(elapsed / 3600, 2, 10, QLatin1Char('0'))
                                 .arg((elapsed / 60) % 60, 2, 10, QLatin1Char('0'))
