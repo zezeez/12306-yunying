@@ -97,11 +97,11 @@ QString NotificationService::ticketedMessage(const core::notify::TicketedNotice 
                                              bool activePay)
 {
     if (notice.kind == core::notify::TicketedKind::Candidate) {
-        if (activePay) {
-            return QCoreApplication::translate("NotificationService",
-                                               "候补订单提交成功，候补订单号：%1")
-                .arg(notice.reserveNo);
-        }
+        // PAY-M4：无论 activePay 开关如何都保留支付截止提醒。此前开关为 true 时
+        // 删掉提醒，但自动唤起支付可能失败/被静默吞掉（PAY-H1），用户既没看到
+        // 支付页也没被提醒，候补单 30 分钟后自动取消。提醒是安全兜底，不该随
+        // 「是否自动打开支付页」这一实时口径变化。activePay 参数保留仅为接口兼容。
+        (void)activePay;
         return QCoreApplication::translate(
                    "NotificationService",
                    "候补订单提交成功，候补订单号：%1，为避免订单超时取消，请您尽快完成支付")

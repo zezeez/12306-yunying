@@ -326,6 +326,14 @@ void NetworkStack::cancelCdnTests()
 
 void NetworkStack::wireDomainCollaboration()
 {
+    // PAY-M5：支付域识别到 isRelogin / 登录页 HTML 时，经此回调触发登录域
+    // 统一收尾（清匿名快照、重建、引导重登）。三方同在网络线程，同步调用安全。
+    m_pay->setSessionLostNotifier([this]() {
+        if (m_login) {
+            m_login->reportSessionLost();
+        }
+    });
+
     // 登录成功 → 拉乘车人、取公网 IP、初始化余票接口。
     // 过去这三步写在 LoginClient::loginSuccess() 里，登录域因此认识查票域和支付域。
     connect(m_login.get(), &ILoginService::loginSucceeded, this, [this]() {

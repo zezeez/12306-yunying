@@ -292,7 +292,11 @@ void PayFlowTest::verdictsCoverReplyBranches()
 
     QCOMPARE(judgePayWebBusinessReply(transportFailed, false, false),
              PayPageVerdict::TransportFailed);
-    QCOMPARE(judgePayWebBusinessReply(httpError, false, false), PayPageVerdict::NoPage);
+    // PAY-M1：HTTP 错误/重定向超限等不再静默吞成 NoPage，必须走失败终态。
+    QCOMPARE(judgePayWebBusinessReply(httpError, false, false), PayPageVerdict::Failed);
+    core::ReplyResult redirectLimit;
+    redirectLimit.kind = core::ReplyKind::RedirectLimit;
+    QCOMPARE(judgePayWebBusinessReply(redirectLimit, false, false), PayPageVerdict::Failed);
     QCOMPARE(judgePayWebBusinessReply(ok, false, false), PayPageVerdict::NoPage);
     QCOMPARE(judgePayWebBusinessReply(ok, true, true), PayPageVerdict::Failed);
     QCOMPARE(judgePayWebBusinessReply(ok, true, false), PayPageVerdict::PageReady);

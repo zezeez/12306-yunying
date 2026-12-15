@@ -43,6 +43,14 @@ QString businessFailureMessage(const QVariantMap &varMap)
     return text;
 }
 
+// PAY-M5：/payOrder/init 等端点正常回包是 HTML，但会话失效时 12306 会回
+// 登录页（含 /otn/login/init）。门禁要求这些端点只做传输层检查，不能按 JSON
+// 解析；这里在传输检查通过后扫描正文特征，把登录页识别成会话失效。
+bool looksLikeLoginPage(const QByteArray &body)
+{
+    return body.contains("/otn/login/init") || body.contains("login/init");
+}
+
 QStringList bankIds()
 {
     // 对应 PayMethodE，顺序即配置里的下标，不能重排。
@@ -195,6 +203,40 @@ void PayClient::fail(core::FailureCategory category, const QString &detail)
     advance(PayFlowEvent::Failed);
 }
 
+bool PayClient::rejectQueryBusinessFailure(const QVariantMap &varMap,
+                                           const core::ReplyResult &replyCheck,
+                                           const QString &fallbackDetail)
+{
+    // PAY-M2：查询类回包先看业务状态再判「有没有订单」。顶层 status=false、
+    // messages、data.isRelogin 此前被忽略，登录失效/系统忙被折成「没有待支付
+    // 订单」，用户误以为无单、真实订单却超时取消。
+    const QVariantMap data = varMap.value(_("data")).toMap();
+    const QString message = businessFailureMessage(varMap);
+    const bool statusFalse = varMap.contains(_("status")) && !varMap.value(_("status")).toBool();
+    const bool relogin = data.value(_("isRelogin")).toBool();
+    if (!statusFalse && message.isEmpty() && !relogin) {
+        return false;
+    }
+    const QString detail = message.isEmpty() ? fallbackDetail : message;
+    core::ReplyResult classified;
+    if (relogin) {
+        // businessReply 是 FlowController 的 protected 方法，PayClient 不是它的子类。
+        // 会话失效类别是确定的，直接构造事实即可，无需借业务分类器的文案匹配。
+        classified = replyCheck;
+        classified.kind = core::ReplyKind::BusinessError;
+        classified.category = core::FailureCategory::SessionExpired;
+        classified.detail = detail;
+    } else {
+        classified = FlowController::classifyBusinessReply(replyCheck, detail);
+    }
+    // PAY-M5：会话失效时通知登录域统一收尾（清空匿名快照、重探、引导重登）。
+    if (classified.category == core::FailureCategory::SessionExpired && m_sessionLostNotifier) {
+        m_sessionLostNotifier();
+    }
+    fail(classified.category, detail);
+    return true;
+}
+
 core::payflow::PayFlowState PayClient::payState() const
 {
     return m_flow.state();
@@ -219,6 +261,10 @@ void PayClient::queryNoCompleteOrder()
     if (!requireNetworkThread("queryNoCompleteOrder")) {
         return;
     }
+    // R3-F14/PAY-M4：手动续付没有本轮新下单，清掉上次遗留的提交令牌，
+    // 避免把陈旧 REPEAT_SUBMIT_TOKEN 发给网关。自动直付路径由订单成功时
+    // setSubmitToken 注入新令牌，不走这里，不受影响。
+    m_submitToken.clear();
     advance(PayFlowEvent::BeginOrder);
 }
 
@@ -227,6 +273,7 @@ void PayClient::cqueryQueue()
     if (!requireNetworkThread("cqueryQueue")) {
         return;
     }
+    m_submitToken.clear();
     advance(PayFlowEvent::BeginCandidate);
 }
 
@@ -299,6 +346,10 @@ void PayClient::queryNoCompleteOrderReply(QNetworkReply *reply)
         return;
     }
 
+    // PAY-M2：先分流业务错误/会话失效，再判有没有订单。
+    if (rejectQueryBusinessFailure(varMap, replyCheck, _("查询待支付订单失败"))) {
+        return;
+    }
     const QVariantList dbList = varMap.value(_("data")).toMap().value(_("orderDBList")).toList();
     const PayReplyVerdict verdict = judgeNoCompleteOrderReply(true, !dbList.isEmpty());
     if (verdict == PayReplyVerdict::NoPending) {
@@ -383,6 +434,14 @@ void PayClient::payOrderInitReply(QNetworkReply *reply)
         fail(replyCheck.category, _("支付初始化失败，已停止本次支付流程。"));
         return;
     }
+    // PAY-M5：会话失效时这里回的是登录页 HTML，不能当初始化成功放行到下一步。
+    if (looksLikeLoginPage(reply->readAll())) {
+        if (m_sessionLostNotifier) {
+            m_sessionLostNotifier();
+        }
+        fail(core::FailureCategory::SessionExpired, _("登录态已失效，请重新登录后再支付"));
+        return;
+    }
     advance(PayFlowEvent::Succeeded);
 }
 
@@ -420,15 +479,18 @@ void PayClient::payCheckNewReply(QNetworkReply *reply)
         fail(replyCheck.category, _("主动唤起支付失败"));
         return;
     }
-    // 12306 业务层拒绝（如「系统忙，请稍后重试」）会回 HTTP 200 + status=false，
-    // 但没有 data/payForm。若不拦这里，空 payForm 会被当成成功往下走，掩盖真实原因。
-    if (varMap.contains(_("status")) && !varMap.value(_("status")).toBool()) {
-        const QString message = businessFailureMessage(varMap);
-        const core::ReplyResult business = FlowController::classifyBusinessReply(replyCheck, message);
-        fail(business.category, message.isEmpty() ? _("主动唤起支付失败") : message);
+    // PAY-M2/M5：业务拒绝、会话失效、空 payForm 统一在此识别，不能靠下一状态
+    // requestPayWebBusiness 才报「缺少 tranData」——那会把登录失效/系统忙错分类。
+    if (rejectQueryBusinessFailure(varMap, replyCheck, _("主动唤起支付失败"))) {
         return;
     }
-    m_context.payForm = varMap.value(_("data")).toMap().value(_("payForm")).toMap();
+    const QVariantMap payForm = varMap.value(_("data")).toMap().value(_("payForm")).toMap();
+    // PAY-M5：payForm/tranData 缺失属明确失败，前置拦截而非 fail-open 到下一步。
+    if (payForm.value(_("tranData")).toString().isEmpty()) {
+        fail(core::FailureCategory::Protocol, _("支付表单数据缺失，支付中止"));
+        return;
+    }
+    m_context.payForm = payForm;
     advance(PayFlowEvent::Succeeded);
     // PAY-H3：IP 与 payForm 谁先到都行。补发条件用 ipCompleted（成功/失败
     // 都置位）而非 hasPublicIp()：IP 失败回包先到时曾命中其他状态的自环被吞掉，
@@ -514,7 +576,10 @@ void PayClient::payWebBusinessReply(QNetworkReply *reply)
     // 这里只做传输层检查、原样读取正文；走 replyIsOk()/parseJson() 会把合法
     // 支付页误判成「非 JSON 响应」，打错误日志并给 EBADREPLY 计数。
     const core::ReplyResult replyCheck = http().checkReplyOk(reply);
-    const QByteArray contentType = reply->rawHeader("Content-Type");
+    // PAY-M1：Content-Type 大小写归一并去空白。网关常回 "Text/Html; charset=utf-8"
+    // 这类大小写/参数变体，旧的区分大小写前缀判断会把完整支付页误判成 NoPage。
+    const QByteArray contentType =
+        reply->rawHeader("Content-Type").trimmed().toLower();
     const bool isHtmlPage = replyCheck.isOk() && contentType.startsWith("text/html");
     const QByteArray html = replyCheck.isOk() ? reply->readAll() : QByteArray();
     const PayPageVerdict verdict =
@@ -541,8 +606,13 @@ void PayClient::payWebBusinessReply(QNetworkReply *reply)
                                          : replyCheck.detail);
         break;
     case PayPageVerdict::Failed:
-        fail(core::FailureCategory::BusinessRejected,
-             _("支付出错：服务器返回数据为空，请前往12306网站或12306手机APP完成支付"));
+        // PAY-M1：HTTP 4xx/5xx、重定向超限、JSON/编码异常都落到这里。
+        // 保留传输层分类（5xx/429 常为 Transient），并给出用户可见的短说明，
+        // 不再硬编码成 BusinessRejected 或静默吞掉。
+        fail(replyCheck.isOk() ? core::FailureCategory::Protocol : replyCheck.category,
+             replyCheck.detail.isEmpty()
+                 ? _("支付出错，请前往12306网站或12306手机APP完成支付")
+                 : replyCheck.detail);
         break;
     }
 }
@@ -552,15 +622,18 @@ void PayClient::publishPaymentPage(const QByteArray &html)
     const QString cachePath = getAppCachePath();
     QTemporaryFile *tempFile = new QTemporaryFile(cachePath + _("/XXXXXX.html"));
     if (tempFile->open()) {
-        const int written = static_cast<int>(tempFile->write(html));
+        const qint64 written = tempFile->write(html);
         tempFile->close();
-        m_tempFiles.add(tempFile, kTempFileLifetimeMs);
-        if (written > 0) {
+        // PAY-L1：短写/不完整写入不能再当成功打开——否则用户看到半个支付页。
+        // 未写满的全部按失败处理并交给 registry 立即回收（空/残文件不长期残留）。
+        if (written == html.size() && written > 0) {
+            m_tempFiles.add(tempFile, kTempFileLifetimeMs);
             m_context.pageUrl = QUrl::fromLocalFile(tempFile->fileName());
             advance(PayFlowEvent::Succeeded);
             return;
         }
-        logMessage(_("无法写入数据到文件，请前往12306网站或12306手机APP完成支付"));
+        logMessage(_("无法完整写入支付页面数据，请前往12306网站或12306手机APP完成支付"));
+        delete tempFile; // 析构即删除残文件，不进登记表
     } else {
         logMessage(_("打开支付页面失败，请前往12306网站或12306手机APP完成支付"));
         delete tempFile;
@@ -584,6 +657,11 @@ void PayClient::cqueryQueueReply(QNetworkReply *reply)
     const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
     if (!replyCheck.isOk()) {
         fail(replyCheck.category, _("查询待支付候补订单失败"));
+        return;
+    }
+    // PAY-M2：顶层 status/messages/isRelogin 先分流；data.status 是候补单状态，
+    // 由 judgeCandidateQueueReply 判定，二者不混淆。
+    if (rejectQueryBusinessFailure(varMap, replyCheck, _("查询待支付候补订单失败"))) {
         return;
     }
     const QVariantMap data = varMap[_("data")].toMap();
@@ -652,6 +730,14 @@ void PayClient::cpayOrderInitReply(QNetworkReply *reply)
         fail(replyCheck.category, _("候补支付初始化失败"));
         return;
     }
+    // PAY-M5：同普通支付，登录页 HTML 视为会话失效。
+    if (looksLikeLoginPage(reply->readAll())) {
+        if (m_sessionLostNotifier) {
+            m_sessionLostNotifier();
+        }
+        fail(core::FailureCategory::SessionExpired, _("登录态已失效，请重新登录后再支付"));
+        return;
+    }
     advance(PayFlowEvent::Succeeded);
 }
 
@@ -672,14 +758,16 @@ void PayClient::cpayCheckReply(QNetworkReply *reply)
         fail(replyCheck.category, _("候补支付检查失败"));
         return;
     }
-    // 同普通支付：status=false + 无 payForm 是业务拒绝，不能当成成功往下走。
-    if (varMap.contains(_("status")) && !varMap.value(_("status")).toBool()) {
-        const QString message = businessFailureMessage(varMap);
-        const core::ReplyResult business = FlowController::classifyBusinessReply(replyCheck, message);
-        fail(business.category, message.isEmpty() ? _("候补支付检查失败") : message);
+    // PAY-M2/M5：同普通支付，业务拒绝/会话失效/空 payForm 统一前置识别。
+    if (rejectQueryBusinessFailure(varMap, replyCheck, _("候补支付检查失败"))) {
         return;
     }
-    m_context.payForm = varMap.value(_("data")).toMap().value(_("payForm")).toMap();
+    const QVariantMap payForm = varMap.value(_("data")).toMap().value(_("payForm")).toMap();
+    if (payForm.value(_("tranData")).toString().isEmpty()) {
+        fail(core::FailureCategory::Protocol, _("候补支付表单数据缺失，支付中止"));
+        return;
+    }
+    m_context.payForm = payForm;
     advance(PayFlowEvent::Succeeded);
     // PAY-H3：同 payCheckNewReply，IP 失败先到也要补发，避免候补直连卡死。
     if (m_context.ipCompleted || m_context.hasPublicIp()) {

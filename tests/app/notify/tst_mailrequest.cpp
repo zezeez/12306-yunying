@@ -285,8 +285,10 @@ void MailRequestTest::ticketedMessageIsRenderedInAppLayer()
     const QString candidateMessage = app::NotificationService::ticketedMessage(notice, false);
     QVERIFY(candidateMessage.contains(QStringLiteral("CB20261208")));
     QVERIFY(candidateMessage.contains(QStringLiteral("候补订单提交成功")));
-    QVERIFY(!app::NotificationService::ticketedMessage(notice, true)
-                 .contains(QStringLiteral("尽快完成支付")));
+    // PAY-M4：activePay 只影响是否自动打开支付页，不代表支付一定完成（页面可能
+    // 打开失败）；候补通知无论开关状态都必须保留支付截止提醒，否则用户无感知。
+    QVERIFY(app::NotificationService::ticketedMessage(notice, true)
+                .contains(QStringLiteral("尽快完成支付")));
 }
 
 void MailRequestTest::ticketedMailHtmlEscapesClientData()

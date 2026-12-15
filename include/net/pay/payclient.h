@@ -7,6 +7,8 @@
 #include <QObject>
 #include <QString>
 
+#include <functional>
+
 class QNetworkReply;
 
 namespace net { class StunClient; class TempFileRegistry; }
@@ -32,6 +34,13 @@ public:
     void setSubmitToken(const QString &token) override;
     core::payflow::PayFlowState payState() const override;
 
+    // PAY-M5：会话失效通知钩子。由 NetworkStack 注入指向 LoginClient::reportSessionLost，
+    // 使支付域识别到 isRelogin/登录 HTML 后能触发登录域统一收尾（同网络线程同步调用）。
+    void setSessionLostNotifier(std::function<void()> notifier)
+    {
+        m_sessionLostNotifier = std::move(notifier);
+    }
+
 private:
     using PayFlowState = core::payflow::PayFlowState;
     using PayFlowEvent = core::payflow::PayFlowEvent;
@@ -44,6 +53,11 @@ private:
     // 状态推进的唯一出口：解析函数只给事件，DispatchResult 在这里统一收口。
     void advance(PayFlowEvent event);
     void fail(core::FailureCategory category, const QString &detail);
+    // PAY-M2：查询类回包的业务失败分流（status=false / messages / isRelogin）。
+    // 返回 true 表示已识别为业务失败并 fail()，调用方须立即 return。
+    bool rejectQueryBusinessFailure(const QVariantMap &varMap,
+                                    const core::ReplyResult &replyCheck,
+                                    const QString &fallbackDetail);
     void attach(PayFlowState from, PayFlowEvent event, PayFlowState to, const PayFlowAction& action);
 
     // 状态机边上的动作：只发本步请求，不直接调用下一步。
@@ -81,6 +95,8 @@ private:
     QString m_submitToken;
     // 登录成功后预热的公网 IP：它不属于某一轮支付，进程内可跨轮复用。
     QString m_warmPublicIp;
+    // PAY-M5：会话失效通知钩子（见 setSessionLostNotifier）。
+    std::function<void()> m_sessionLostNotifier;
 };
 
 #endif // NET_PAYCLIENT_H

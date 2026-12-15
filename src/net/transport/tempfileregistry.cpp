@@ -30,6 +30,12 @@ void TempFileRegistry::sweep()
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     for (auto it = m_files.begin(); it != m_files.end();) {
         if (it->deadlineMs != 0 && it->deadlineMs <= now) {
+            // PAY-L1：Windows 上浏览器/杀软占用可能让删除失败。先显式 remove()
+            // 并检查结果：失败就保留条目等下次重试，不能抹掉登记让残文件永久遗留。
+            if (!it->file->remove()) {
+                ++it;
+                continue;
+            }
             delete it->file;
             it = m_files.erase(it);
         } else {

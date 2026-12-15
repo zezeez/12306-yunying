@@ -346,15 +346,15 @@ python scripts/run_gates.py
 | P0 | PAY-H1 | P-H1 | 支付失败 / 无收银台 / 无待支付单无用户可见出口 | `src/net/pay/payclient.cpp:76-82,170-185`、`src/app/shell/mainwindow.cpp:591-597,659,923-924` | **已修复（批次C，=R2-L6=R3-F09；新增 `paymentFinished` 结局出口，终态钩子 + NoPage/NoPending 三处统一 emit，GUI 状态栏+日志 dock 消费）** |
 | P0 | PAY-H2 | P-H2 | 手动支付被默认关闭的 activePay 拦截 | `src/net/pay/payclient.cpp:90-99,123-126,146-149`、`src/core/config/config_schema.cpp:60` | **已修复（批次D1，移除两条手动成功边的 requireActivePay；开关仅约束自动唤起路径）** |
 | P0 | PAY-H3 | P-H3 | IP 失败回包先到，`IpReady` 被自环吞掉，卡在 `PayWaitingIp` | `src/net/pay/payclient.cpp:253-273,406-429,646-665`、`src/core/payflow/payflow.cpp:90-93,128-131` | **已修复（批次D1，PayContext 新增 ipCompleted 锁存，成功/失败都置位；两处补发条件改用锁存；tst_payflow 15→16 + check_pay_flow 结构门禁）** |
-| P1 | PAY-M1 | P-M1 | 收银台回包判定盲区：错误吞成 NoPage，错误页当成成功 | `src/core/payflow/payflow.cpp:43-56`、`src/net/pay/payclient.cpp:497-529` | 待修复 |
-| P1 | PAY-M2 | P-M2 | 查询回包忽略 status/messages/isRelogin，业务错误当无订单 | `src/net/pay/payclient.cpp:286-314,562-584`、`src/core/payflow/payflow.cpp:7-13,23-33` | 待修复（先复验候补端点） |
+| P1 | PAY-M1 | P-M1 | 收银台回包判定盲区：错误吞成 NoPage，错误页当成成功 | `src/core/payflow/payflow.cpp:43-56`、`src/net/pay/payclient.cpp:497-529` | **已修复（批次D2，judge 按 ReplyKind 分流 HTTP/重定向/JSON 错误→Failed 并透传 category；Content-Type 大小写归一；tst_payflow 修正固化断言。假成功强校验因误杀风险保留注记）** |
+| P1 | PAY-M2 | P-M2 | 查询回包忽略 status/messages/isRelogin，业务错误当无订单 | `src/net/pay/payclient.cpp:286-314,562-584`、`src/core/payflow/payflow.cpp:7-13,23-33` | **已修复（批次D2，rejectQueryBusinessFailure 统一分流 status/messages/isRelogin；候补 data.status 仍由 judge 判；check_pay_flow 结构门禁）** |
 | P1 | PAY-M3 | P-M3 | 支付机忙时 `payAfter*Succeeded` 被静默拒绝 | `src/net/pay/payclient.cpp:170-185,237-251`、`src/core/payflow/payflow.cpp:104-114` | 待修复（报告修复段落归此） |
-| P1 | PAY-M4 | P-M4 | activePay 三处口径不一致；候补通知删掉支付截止提醒 | `src/net/orderflow/orderflowcontroller.cpp:194,291-292`、`candidateflowcontroller.cpp:279,386-387`、`src/app/services/notificationservice.cpp:96-108,177-182` | 待修复 |
-| P1 | PAY-M5 | P-M5 | 支付域不识别会话失效；payCheckNew 步骤级 fail-open | `src/net/pay/payclient.cpp:365-378,406-429,625-665` | 待修复 |
-| P2 | PAY-L1 | P-L1 | 支付页临时文件惰性回收、删除失败吞掉、短写当成功 | `src/net/transport/tempfileregistry.cpp:13-47`、`src/net/pay/payclient.cpp:531-551` | 待修复 |
-| P2 | PAY-L2 | P-L2 | `Cancelled`/`PayCancelled` 死路径，无取消入口 | `src/core/payflow/payflow.cpp:97-100`、`include/net/contracts/ipayservice.h` | 待修复（先复验可达性） |
+| P1 | PAY-M4 | P-M4 | activePay 三处口径不一致；候补通知删掉支付截止提醒 | `src/net/orderflow/orderflowcontroller.cpp:194,291-292`、`candidateflowcontroller.cpp:279,386-387`、`src/app/services/notificationservice.cpp:96-108,177-182` | **已修复（批次D2，候补通知始终保留支付提醒；H2 已移除手动边实时检查、自动路径用冻结快照；手动查询入口清陈旧 token；更新 tst_mailrequest 断言）** |
+| P1 | PAY-M5 | P-M5 | 支付域不识别会话失效；payCheckNew 步骤级 fail-open | `src/net/pay/payclient.cpp:365-378,406-429,625-665` | **已修复（批次D2，isRelogin 判 SessionExpired 并注入 notifier→LoginClient::reportSessionLost；payForm/tranData 前置校验；payOrderInit/cpayOrderInit 扫描登录页 HTML）** |
+| P2 | PAY-L1 | P-L1 | 支付页临时文件惰性回收、删除失败吞掉、短写当成功 | `src/net/transport/tempfileregistry.cpp:13-47`、`src/net/pay/payclient.cpp:531-551` | **已修复（批次D2，written==size 校验、残文件即删；sweep remove() 失败保留条目重试）** |
+| P2 | PAY-L2 | P-L2 | `Cancelled`/`PayCancelled` 死路径，无取消入口 | `src/core/payflow/payflow.cpp:97-100`、`include/net/contracts/ipayservice.h` | 注记保留（权衡：关停路径若在支付页生成后取消会破坏用户支付；PAY-H3 锁存已消除主卡死场景，取消入口需 UI 配合单独排期） |
 | P2 | PAY-L3 | P-L3 | payMethod 无下界校验，负值导致 `banks[-1]` | `src/core/config/config_bindings.cpp:180-185`、`src/net/pay/payclient.cpp:475-489` | **已修复（批次D1，绑定 setter clamp 到 [0,EPAYMETHODMAX)，取用点再次 clamp）** |
-| P2 | PAY-L4 | P-L4 | 测试与门禁盲区，固化缺陷断言 | `tests/core/payflow/tst_payflow.cpp:263-272`、`scripts/check_pay_flow.py:69-87,130-178` | 待修复（贯穿各批） |
+| P2 | PAY-L4 | P-L4 | 测试与门禁盲区，固化缺陷断言 | `tests/core/payflow/tst_payflow.cpp:263-272`、`scripts/check_pay_flow.py:69-87,130-178` | **已修复（批次D1/D2，check_pay_flow 增 IP 锁存/查询业务分流结构门禁+selftest 夹具，tst_payflow 修正 HttpStatusError→Failed 并补用例，tst_mailrequest 断言同步）** |
 
 ### P0 — 立即
 
@@ -492,8 +492,8 @@ python scripts/run_gates.py
 | P1 | R3-F22 | F22 | 删除秘密键只删 QSettings，凭据后端残留 | `src/core/config/config_store.cpp:333-370`、`include/app/platform/secretbackend.h:53-56` | **已修复（批次C，=R2-L8）** |
 | P2 | R3-F23 | F23 | 不可解码密文被空串覆盖销毁 | `src/core/config/config_store.cpp:273-316`、`src/core/config/configdata.cpp:140-142` | 待修复 |
 | P2 | R3-F24 | F24 | 每次提交重新加密全部秘密，嵌套事件循环卡顿 | `src/core/config/configdata.cpp:86-124`、`src/app/platform/secret_store.cpp` | 待修复 |
-| P2 | R3-F13 | F13 | 支付轮次未冻结配置（requireActivePay 读实时） | `src/net/pay/payclient.cpp:84-99` | 待修复（≈PAY-M4） |
-| P2 | R3-F14 | F14 | clearRound 不清 m_submitToken，可能重用旧令牌 | `src/net/pay/payclient.cpp:84-89` | 待修复 |
+| P2 | R3-F13 | F13 | 支付轮次未冻结配置（requireActivePay 读实时） | `src/net/pay/payclient.cpp:84-99` | **已修复（批次D1/D2，requireActivePay 守卫移除，自动路径用控制器冻结快照）** |
+| P2 | R3-F14 | F14 | clearRound 不清 m_submitToken，可能重用旧令牌 | `src/net/pay/payclient.cpp:84-89` | **已修复（批次D2，手动续付入口清空陈旧令牌，自动直付保留订单成功时注入的新令牌）** |
 | P2 | R3-F15 | F15 | 回退指针无消费方；markHealthy 时机过早 | `src/app/services/updaterollback.cpp:31`、`src/app/main.cpp:213` | **已修复（批次A，指针消费方留注记）** |
 | P2 | R3-F11 | F11 | 定时抢票跨年/int 溢出 | `src/app/presentation/grabcontroller.cpp:239-248` | 待修复 |
 | P2 | R3-F27 | F27 | 本地音乐 QUrl(musicFile) 路径构造错误 | `src/app/presentation/musiccontroller.cpp:87-88` | 待修复 |

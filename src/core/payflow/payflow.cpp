@@ -43,13 +43,18 @@ PayReplyVerdict judgeCandidatePayReply(bool replyOk, bool status, bool flag)
 PayPageVerdict judgePayWebBusinessReply(const core::ReplyResult &replyCheck,
                                         bool isHtmlPage, bool bodyEmpty)
 {
-    // 传输失败（超时/断连/拒绝）必须走失败终态并保留底层错误；
-    // 旧实现把 !replyOk 一律归到 NoPage，用户看到的是"没有收银台"而不是网络故障。
+    // PAY-M1：按 ReplyKind 分流，不再把一切异常吞成 NoPage。
+    // 传输失败（超时/断连/拒绝）保留底层错误走独立终态。
     if (replyCheck.kind == core::ReplyKind::TransportError) {
         return PayPageVerdict::TransportFailed;
     }
-    // HTTP/JSON 回包说明这一轮没有收银台，不是业务失败。
-    if (!replyCheck.isOk() || !isHtmlPage) {
+    // HTTP 4xx/5xx、重定向超限、JSON/编码异常都是真实失败，必须带 category
+    // 进入失败终态；旧实现把它们归成 NoPage 静默回 Idle，用户看不到原因。
+    if (!replyCheck.isOk()) {
+        return PayPageVerdict::Failed;
+    }
+    // 2xx 但正文不是 HTML：没有可打开的收银台页面（含 2xx JSON 业务失败）。
+    if (!isHtmlPage) {
         return PayPageVerdict::NoPage;
     }
     return bodyEmpty ? PayPageVerdict::Failed : PayPageVerdict::PageReady;

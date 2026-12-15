@@ -87,6 +87,24 @@ def check_html_body_replies(text: str) -> list[tuple[int, str]]:
     return findings
 
 
+def check_query_business_guard(text: str) -> list[tuple[int, str]]:
+    """PAY-M2/L4：两个查询回包在判「有没有订单」前必须分流业务失败/会话失效。
+
+    否则 status=false / isRelogin 被折成 NoPending，用户误以为无单。
+    """
+    findings: list[tuple[int, str]] = []
+    for name in ("queryNoCompleteOrderReply", "cqueryQueueReply"):
+        match = re.search(rf"void\s+PayClient::{name}\s*\(QNetworkReply\s*\*reply\)\s*\{{", text)
+        if not match:
+            continue
+        body = function_body(text, match.end() - 1)
+        code = re.sub(r"//[^\n]*", "", body)
+        if "rejectQueryBusinessFailure" not in code:
+            lineno = text.count("\n", 0, match.start()) + 1
+            findings.append((lineno, f"{name}() 必须先调 rejectQueryBusinessFailure 分流业务失败（PAY-M2）"))
+    return findings
+
+
 def check_ip_completed_latch(text: str) -> list[tuple[int, str]]:
     """PAY-H3：payForm 到达后的 IpReady 补发条件必须含 ipCompleted 锁存。
 
@@ -160,6 +178,20 @@ def selftest() -> bool:
     if not check_ip_completed_latch(ip_bad):
         print("SELFTEST: missed ip_completed latch regression")
         ok = False
+    q_good = (
+        "void PayClient::queryNoCompleteOrderReply(QNetworkReply *reply) {\n"
+        "    if (rejectQueryBusinessFailure(varMap, replyCheck, _(\"x\"))) return;\n}\n"
+    )
+    q_bad = (
+        "void PayClient::queryNoCompleteOrderReply(QNetworkReply *reply) {\n"
+        "    judgeNoCompleteOrderReply(true, !dbList.isEmpty());\n}\n"
+    )
+    if check_query_business_guard(q_good):
+        print("SELFTEST: false positive on query business guard")
+        ok = False
+    if not check_query_business_guard(q_bad):
+        print("SELFTEST: missed query business guard regression")
+        ok = False
     return ok
 
 
@@ -186,6 +218,9 @@ def findings_for(root: Path) -> list[tuple[str, str]]:
             findings.append((rel, f"L{lineno}: {reason}"))
         # PAY-H3：IP 失败先到的锁存不能被改回只看 hasPublicIp。
         for lineno, reason in check_ip_completed_latch(text):
+            findings.append((rel, f"L{lineno}: {reason}"))
+        # PAY-M2/L4：查询回包必须分流业务失败/会话失效。
+        for lineno, reason in check_query_business_guard(text):
             findings.append((rel, f"L{lineno}: {reason}"))
     else:
         findings.append(("src/net/pay/payclient.cpp", "missing file"))
