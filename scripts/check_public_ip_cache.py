@@ -5,7 +5,8 @@
 STUN——同一个 IP 被反复查询。现在 requestPublicIp() 在缓存有效期内直接复用，
 不再重取。本门禁锁住这条不变量，防止回归到「每笔必取」或短路写错：
 
-  1. core/payflow/payflow.h 有正的 TTL 常量 kPublicIpCacheTtlMs 与纯判定函数
+  1. core/payflow/payflow.h 的 TTL 常量 kPublicIpCacheTtlMs 求值恰为 30 分钟
+     （1800000 ms，允许 30 * 60 * 1000 一类的正整数乘法写法），并有纯判定函数
      publicIpCacheFresh(ip, fetchedAt, now, ttl)，判定要求 IP 非空、时间戳有效、
      now 不早于取到时刻且未超 TTL（溢出/回拨不命中）；
   2. payclient.h 有 m_warmPublicIpAtMs 时间戳成员；
@@ -28,8 +29,25 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 TTL_NAME = "kPublicIpCacheTtlMs"
+# 缓存有效期锁定为 30 分钟：改动此值须同步 payflow.h、架构文档与本门禁夹具。
+EXPECTED_TTL_MS = 30 * 60 * 1000
 PREDICATE = "publicIpCacheFresh"
 STAMP_MEMBER = "m_warmPublicIpAtMs"
+
+
+def eval_ttl(expr: str) -> int | None:
+    """只对「正整数常量表达式」求值（如 30 * 60 * 1000），不执行任意代码。
+
+    返回 None 表示表达式不是可静态求值的正整数乘法式。这样既能让源码保留
+    `30 * 60 * 1000` 这种可读写法，又能精确锁定最终毫秒数，防止 TTL 悄悄漂移。
+    """
+    expr = expr.strip()
+    if not re.fullmatch(r"\d+(?:\s*\*\s*\d+)*", expr):
+        return None
+    value = 1
+    for factor in re.split(r"\s*\*\s*", expr):
+        value *= int(factor)
+    return value
 
 
 def function_body(text: str, signature: re.Pattern) -> str | None:
@@ -61,16 +79,20 @@ def strip_comments(text: str) -> str:
 
 
 def check_header(text: str) -> list[str]:
-    """payflow.h：TTL 常量为正、判定函数四个边界条件齐全。"""
+    """payflow.h：TTL 常量求值恰为 30 分钟、判定函数四个边界条件齐全。"""
     problems: list[str] = []
     code = strip_comments(text)
     ttl = re.search(r"constexpr\s+qint64\s+" + TTL_NAME + r"\s*=\s*([^;]+);", code)
     if not ttl:
         problems.append("payflow.h: 缺少 kPublicIpCacheTtlMs 常量")
     else:
-        expr = ttl.group(1).strip()
-        if re.fullmatch(r"\d+", expr) and int(expr) <= 0:
-            problems.append("payflow.h: kPublicIpCacheTtlMs 必须为正数")
+        value = eval_ttl(ttl.group(1))
+        if value is None:
+            problems.append("payflow.h: kPublicIpCacheTtlMs 必须是可静态求值的正整数表达式")
+        elif value != EXPECTED_TTL_MS:
+            problems.append(
+                f"payflow.h: kPublicIpCacheTtlMs 必须为 30 分钟（{EXPECTED_TTL_MS} ms），"
+                f"当前求得 {value} ms")
 
     pred = function_body(code, re.compile(r"bool\s+" + PREDICATE + r"\s*\("))
     if pred is None:
@@ -166,7 +188,7 @@ def findings_for(root: Path) -> list[tuple[str, str]]:
 def selftest() -> bool:
     ok = True
     good_header = (
-        "constexpr qint64 " + TTL_NAME + " = 5 * 60 * 1000;\n"
+        "constexpr qint64 " + TTL_NAME + " = 30 * 60 * 1000;\n"
         "inline bool " + PREDICATE + "(const QString &ip, qint64 fetchedAtMs, qint64 nowMs, qint64 ttlMs = " + TTL_NAME + ")\n"
         "{\n"
         "    return !ip.isEmpty() && fetchedAtMs > 0 && nowMs >= fetchedAtMs\n"
@@ -179,6 +201,16 @@ def selftest() -> bool:
         ok = False
     if not check_header(bad_header):
         print("SELFTEST: missed missing clock-rollback guard")
+        ok = False
+
+    # TTL 漂移（如改回 5 分钟 / 非正整数表达式）必须被锁定为红灯。
+    drifted = check_header(good_header.replace("30 * 60 * 1000", "5 * 60 * 1000"))
+    if not any("30 分钟" in message for message in drifted):
+        print("SELFTEST: missed TTL drift to 5 minutes")
+        ok = False
+    opaque = check_header(good_header.replace("30 * 60 * 1000", "someRuntimeValue()"))
+    if not any("正整数表达式" in message for message in opaque):
+        print("SELFTEST: missed non-static TTL expression")
         ok = False
 
     good_req = (

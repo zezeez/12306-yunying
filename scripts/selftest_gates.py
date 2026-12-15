@@ -618,7 +618,7 @@ def fx_public_ip_cache() -> None:
     """公网 IP 缓存：漏短路/漏时间戳/重入 advance 都必须被门禁抓住。"""
     m = load("check_public_ip_cache")
     good_header = (
-        "constexpr qint64 kPublicIpCacheTtlMs = 5 * 60 * 1000;\n"
+        "constexpr qint64 kPublicIpCacheTtlMs = 30 * 60 * 1000;\n"
         "inline bool publicIpCacheFresh(const QString &ip, qint64 fetchedAtMs, qint64 nowMs, qint64 ttlMs = kPublicIpCacheTtlMs)\n"
         "{\n"
         "    return !ip.isEmpty() && fetchedAtMs > 0 && nowMs >= fetchedAtMs\n"
@@ -629,7 +629,10 @@ def fx_public_ip_cache() -> None:
     record("public_ip_cache", "缺时钟回拨判定必红",
            bool(m.check_header(good_header.replace("nowMs >= fetchedAtMs", "nowMs != fetchedAtMs"))))
     record("public_ip_cache", "TTL 非正数必红",
-           bool(m.check_header(good_header.replace("= 5 * 60 * 1000", "= 0"))))
+           bool(m.check_header(good_header.replace("= 30 * 60 * 1000", "= 0"))))
+    record("public_ip_cache", "TTL 漂移回 5 分钟必红",
+           any("30 分钟" in message
+               for message in m.check_header(good_header.replace("30 * 60 * 1000", "5 * 60 * 1000"))))
 
     good_req = (
         "void PayClient::requestPublicIp()\n{\n"

@@ -592,7 +592,7 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
    的回包只把结果派成事件，下一步请求全挂在边的动作上，失败与 Referer 清理只在终态钩子
    做一次。`scripts/check_pay_flow.py` 守着「回包不直接发请求」这条边界。
    公网 IP 在登录成功后由 `NetworkStack` 触发 `PayClient::warmPublicIp()` 经 STUN 预热一次；
-   此后 `requestPublicIp()` 在 `kPublicIpCacheTtlMs`（5 分钟）内直接复用 `m_warmPublicIp`，
+   此后 `requestPublicIp()` 在 `kPublicIpCacheTtlMs`（30 分钟）内直接复用 `m_warmPublicIp`，
    不再为每笔支付重跑 STUN。判定是纯函数 `core::payflow::publicIpCacheFresh()`（IP 非空、
    时间戳有效、now 不早于取到时刻且未超 TTL），缓存命中只填 `publicIp`/`ipCompleted`
    锁存，绝不在状态机动作里同步 `advance(IpReady)`（会重入；推进仍由 payForm 回包的补发逻辑负责）。

@@ -96,7 +96,7 @@ PayReplyVerdict judgeCandidatePayReply(bool replyOk, bool status, bool flag);
 
 // 公网 IP 预热缓存的有效期（毫秒）。登录成功后 STUN 取一次，之后每笔支付
 // 在有效期内直接复用，避免同一 IP 被反复查询；过期后再取一次刷新。
-constexpr qint64 kPublicIpCacheTtlMs = 5 * 60 * 1000; // 5 分钟
+constexpr qint64 kPublicIpCacheTtlMs = 30 * 60 * 1000; // 30 分钟
 
 // 缓存是否可直接复用。纯函数：ip 非空、取到时间有效（>0 且不晚于 now）、
 // 且未超过 ttlMs 才命中。now 由调用方传入（用单调/墙钟取决于调用点），
