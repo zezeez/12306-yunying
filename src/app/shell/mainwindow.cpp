@@ -498,6 +498,14 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     m_appController = new app::AppController(
         m_loginService, m_queryService, m_orderFlow, m_supportService,
         m_grab, m_music, m_notifications, m_config, this);
+    // N33：终态失败原因的三个落点——toast 即时提示、日志留痕、状态栏驻留。
+    // AppController 只翻译事实，具体展示在这里完成，避免它反向依赖 MainWindow。
+    connect(m_appController, &app::AppController::flowFailed, this,
+            [this](const core::FeedbackMessage &feedback) {
+                showToast(feedback);
+                statusBar()->showMessage(feedback.text, 15000);
+                m_logBus->post(feedback.text);
+            });
 
     restoreQueryConditionUi();
 

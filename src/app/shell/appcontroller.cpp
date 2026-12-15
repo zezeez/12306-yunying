@@ -4,12 +4,34 @@
 #include "app/presentation/grabcontroller.h"
 #include "app/presentation/musiccontroller.h"
 #include "core/config/appconfig.h"
+#include "core/protocol/http_reply.h"
 #include "net/contracts/iloginservice.h"
 #include "net/contracts/iqueryservice.h"
 #include "net/contracts/isupportservice.h"
 #include "net/contracts/iorderflowservice.h"
 
 namespace app {
+namespace {
+
+// N33：失败类别到界面严重程度的映射。纯函数，便于门禁与单测锁定，
+// 界面不再靠中文文案猜严重程度。
+core::FeedbackSeverity severityOf(core::FailureCategory category)
+{
+    switch (category) {
+    case core::FailureCategory::SessionExpired:
+    case core::FailureCategory::BusinessRejected:
+        return core::FeedbackSeverity::Warning;
+    case core::FailureCategory::Transient:
+    case core::FailureCategory::Protocol:
+    case core::FailureCategory::Fatal:
+        return core::FeedbackSeverity::Error;
+    case core::FailureCategory::None:
+    default:
+        return core::FeedbackSeverity::Info;
+    }
+}
+
+} // namespace
 
 AppController::AppController(ILoginService *login, IQueryService *query,
                              IOrderFlowService *orderFlow, ISupportService *support,
@@ -48,13 +70,26 @@ AppController::AppController(ILoginService *login, IQueryService *query,
                 if (termination.outcome != core::orderflow::FlowOutcome::Failed) {
                     return;
                 }
+                // N33：category/detail 必须有 app 消费者。失败原因按类别分级后
+                // 发给 MainWindow，统一落到 toast、日志与状态栏；这里不直接碰 UI，
+                // 仍然只做「事实 → 界面动作」的翻译。
+                if (!termination.detail.isEmpty()) {
+                    core::FeedbackMessage feedback;
+                    feedback.text = termination.detail;
+                    feedback.severity = severityOf(termination.category);
+                    Q_EMIT flowFailed(feedback);
+                }
                 if (termination.kind == core::orderflow::FlowKind::Order) {
                     m_grab->stopGrab();
                     return;
                 }
-                // 候补失败：只有「只候补不购票」模式下才停抓票。
-                // 两种模式并存时候补失败后订单流程还要继续，界面只关候补视图。
-                if (m_config->candidateSetting.onlyCandidate) {
+                // N33：候补失败要不要停抓票，读终止事实自带的本轮冻结快照，
+                // 不读 m_config 这个可被用户中途改写的实时配置。快照缺失属于
+                // 异常路径，保守停抓票，避免「按新配置继续刷与本轮无关的车次」。
+                const bool onlyCandidate = termination.config
+                    ? termination.config->candidateSetting.onlyCandidate
+                    : true;
+                if (onlyCandidate) {
                     m_grab->stopGrab();
                 }
             });

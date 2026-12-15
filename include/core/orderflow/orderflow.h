@@ -70,6 +70,10 @@ struct FlowTermination {
     core::FailureCategory category = core::FailureCategory::None;
     // 给用户看的短说明：不含证件号、token 等敏感内容。
     QString detail;
+    // N33：本轮冻结的配置快照。终态事实的消费者必须用它做本轮决策，
+    // 不能读可被用户中途改写的实时配置——那样会出现「前半轮按旧配置、
+    // 后半轮按新配置」的决策撕裂。
+    std::shared_ptr<const ConfigData> config;
 };
 
 // 状态机只接收「这一步的结果」，不接收「下一步是哪个状态」。

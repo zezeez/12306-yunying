@@ -334,6 +334,8 @@ void CandidateFlowController::onTerminal(core::orderflow::CandidateFlowState sta
     if (failed && termination.detail.isEmpty()) {
         termination.detail = _("候补失败");
     }
+    // N33：带上本轮冻结的配置快照，供 app 层用「本轮配置」而非实时配置决策。
+    termination.config = m_context.config;
     emit flowTerminated(termination);
 
     // 轮次内状态随终态销毁：下一轮读到的是一份全新的空暂存。

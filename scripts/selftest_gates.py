@@ -1009,6 +1009,51 @@ def fx_ui_freeze_leaks() -> None:
              "QButtonGroup *btnGroup = new QButtonGroup;")
 
 
+def fx_termination_contract() -> None:
+    """N33：终态事实三出口 + 冻结快照决策，失败原因不得无人消费。"""
+    files = [
+        "include/core/orderflow/orderflow.h",
+        "src/net/orderflow/orderflowcontroller.cpp",
+        "src/net/orderflow/candidateflowcontroller.cpp",
+        "include/app/shell/appcontroller.h",
+        "src/app/shell/appcontroller.cpp",
+        "src/app/shell/mainwindow.cpp",
+    ]
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _copy_files(root, files)
+        record("termination_contract", "未篡改最小集应绿",
+               _gate_exit("check_termination_contract", root) == 0)
+
+    def bad_case(label: str, rel: str, old: str, new: str) -> None:
+        base = (ROOT / rel).read_text(encoding="utf-8")
+        if old not in base:
+            record("termination_contract", label, False, "夹具锚点缺失")
+            return
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _copy_files(root, files)
+            (root / rel).write_text(base.replace(old, new, 1), encoding="utf-8")
+            record("termination_contract", label,
+                   _gate_exit("check_termination_contract", root) != 0)
+
+    bad_case("订单终态不带冻结快照必红", "src/net/orderflow/orderflowcontroller.cpp",
+             "    termination.config = m_context.config;\n", "")
+    bad_case("候补决策回读实时配置必红", "src/app/shell/appcontroller.cpp",
+             "termination.config->candidateSetting.onlyCandidate",
+             "m_config->candidateSetting.onlyCandidate")
+    bad_case("失败原因不发信号必红", "src/app/shell/appcontroller.cpp",
+             "                    Q_EMIT flowFailed(feedback);\n", "")
+    # showToast(feedback) 在主窗口出现多次，用 connect 起的唯一多行锚点。
+    bad_case("失败原因不落 toast 必红", "src/app/shell/mainwindow.cpp",
+             "    connect(m_appController, &app::AppController::flowFailed, this,\n"
+             "            [this](const core::FeedbackMessage &feedback) {\n"
+             "                showToast(feedback);",
+             "    connect(m_appController, &app::AppController::flowFailed, this,\n"
+             "            [this](const core::FeedbackMessage &feedback) {\n"
+             "                (void)0;")
+
+
 def _copy_repo(root: Path) -> None:
     """把工作树复制到夹具目录（排除构建产物），供门禁进程端到端读取。"""
     for entry in ROOT.iterdir():
@@ -1094,6 +1139,7 @@ def main() -> int:
     fx_session_lifecycle()
     fx_clock_contract()
     fx_ui_freeze_leaks()
+    fx_termination_contract()
     fx_end_to_end_gates()
 
     failed = [r for r in RESULTS if not r[1]]

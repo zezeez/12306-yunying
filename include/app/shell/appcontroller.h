@@ -3,6 +3,8 @@
 
 #include <QObject>
 
+#include "core/protocol/feedback.h"
+
 class ConfigData;
 class ILoginService;
 class IOrderFlowService;
@@ -32,6 +34,11 @@ public:
     // 本次抓票会话里候补是否已经兑现。成功后供查询组装处关闭 wantCandidate，
     // 避免后续查询结果再次进入候补分析、重复下候补单。新一轮抓票开始时复位。
     bool candidateSucceeded() const { return m_candidateSucceeded; }
+
+signals:
+    // N33：失败终态的用户可见原因。category 决定严重程度，detail 是 net 层
+    // 给出的不含敏感信息的短说明；由 MainWindow 统一落到 toast/日志/状态栏。
+    void flowFailed(const core::FeedbackMessage &feedback);
 
 private:
     ILoginService *m_login = nullptr;

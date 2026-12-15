@@ -262,6 +262,9 @@ void OrderFlowController::onTerminal(core::orderflow::OrderFlowState state,
     if (failed && termination.detail.isEmpty()) {
         termination.detail = _("购票失败");
     }
+    // N33：带上本轮冻结的配置快照，供 app 层用「本轮配置」而非实时配置决策。
+    // 必须在 m_context.clear() 之前拷贝（clear 会 reset 掉 config）。
+    termination.config = m_context.config;
     emit flowTerminated(termination);
 
     // 轮次内状态随终态销毁：下一轮读到的是一份全新的空暂存。
