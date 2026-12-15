@@ -60,3 +60,17 @@ void SessionData::setUamtk(const QString &tk)
     uamtk = tk;
 }
 
+void SessionData::clearPassengers()
+{
+    passenger.clear();
+    djPassenger.clear();
+}
+
+void SessionData::clearSessionState()
+{
+    // N36：只清账号相关的共享数据；车站码表是跨账号的本地目录缓存，保留。
+    clearPassengers();
+    apptk.clear();
+    uamtk.clear();
+}
+

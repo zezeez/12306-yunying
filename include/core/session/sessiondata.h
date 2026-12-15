@@ -22,6 +22,14 @@ public:
     QString getUamtk() const;
     void setUamtk(const QString &tk);
 
+    // N36：注销/登录失效时清空跨会话共享数据。车站码表是本地目录缓存，
+    // 与账号无关，保留；乘车人名册、apptk/uamtk 属于上一账号，必须清掉，
+    // 否则下一账号的查询分析/下单会复用上一账号的凭据与乘车人。
+    void clearSessionState();
+    // getPassengerInfoReply 入口先清旧乘车人再按结果写入：只动名册，
+    // 不能碰 apptk/uamtk（下单流程还要用），否则清掉正在用的登录令牌。
+    void clearPassengers();
+
     // 车站名称缓存文件路径（原先是 net/common/endpoints.h 里依赖隐式局部变量 station_version 的宏）
     QString stationNameFilePath() const;
 

@@ -52,6 +52,16 @@ LoginClient::LoginClient(HttpTransport &http, NetMetrics &metrics, core::LogBus 
         advance(LoginFlowEvent::PollQr);
     });
 
+    // N18/N30：取码退避定时器成员化。singleShot，回调冻结排定时轮次与状态——
+    // 切页/注销/新一轮后 m_roundSerial 已变或状态已离开取码态，陈旧回调直接丢弃。
+    m_qrRetryTimer.setSingleShot(true);
+    QObject::connect(&m_qrRetryTimer, &QTimer::timeout, this, [this]() {
+        if (isStaleRound(m_qrRetrySerial) || m_flow.state() != LoginFetchingQr) {
+            return;
+        }
+        advance(LoginFlowEvent::RetryQr);
+    });
+
     // 这两个类型要跨线程送到界面线程：排队连接必须先注册过。
     qRegisterMetaType<core::LoginStage>("core::LoginStage");
     qRegisterMetaType<core::QrCodePayload>("core::QrCodePayload");
@@ -60,15 +70,21 @@ LoginClient::LoginClient(HttpTransport &http, NetMetrics &metrics, core::LogBus 
     // 失败/取消只有一个收尾出口：停保活、收起扫码 loading、写失败日志。
     m_flow.setTerminalHandler([this](LoginFlowState state, core::FailureCategory category) {
         m_keepLoginTimer.stop();
-        cancelQrPoll(m_context);
+        cancelQrPoll(m_context);   // 内含 cancelQrRetry()
         emit qrCodeLoadingChanged(false);
-        if (state == LoginFailed && category != core::FailureCategory::None &&
-            !m_context.failureDetail.isEmpty()) {
+        if (state == LoginFailed) {
+            // N31/N62：终态失败是唯一的失败事实出口，必须有类别与非空文案。
+            // webLogin/logout/超时等路径此前不设 failureDetail，导致静默失败、
+            // busy 永不复位（按钮卡在"登录中…"）。这里统一兜底。
+            if (category == core::FailureCategory::None) {
+                m_context.failureCategory = core::FailureCategory::Transient;
+            }
+            if (m_context.failureDetail.isEmpty()) {
+                m_context.failureDetail = _("登录失败，请稍后重试");
+            }
             logMessage(m_context.failureDetail);
-            // F03/R2-A1：终态失败必须用户可见——旧实现只写日志（LogDock 默认
-            // 隐藏），登录按钮停在"登录中…"且无任何提示。loginMessage 已有
-            // GUI 消费者（弹窗 + 复位 busy），复用它作为失败结局出口，避免
-            // 新信号与跨线程元类型注册。
+            // F03/R2-A1：loginMessage 已有 GUI 消费者（弹窗 + 复位 busy），
+            // 复用它作为失败结局出口，避免新信号与跨线程元类型注册。
             emit loginMessage(m_context.failureDetail);
         }
     });
@@ -91,6 +107,8 @@ void LoginClient::reportSessionLost()
     const bool anonymousQuery =
         configSnapshot()->value(QLatin1String(core::kQueryTicketAnonymousQuery)).toBool();
     http().establishAnonymousSession(anonymousQuery);
+    // N36：登录失效即丢弃上一账号的乘车人/令牌，避免重新登录后复用。
+    m_session.clearSessionState();
     emit loginStateLost();
 
     // 能调用本函数的只有保活定时器与下单/候补失效回包，二者都以登录态为前提，
@@ -234,8 +252,10 @@ void LoginClient::setupFlow()
     // 扫码：取码退避两段动作分开，定时器回来的是 RetryQr，不会再次排定时器。
     attach(LoginFetchingQr, LoginFlowEvent::ScheduleQrRetry, LoginFetchingQr,
            [this](LoginContext &context) {
-               QTimer::singleShot(1000 * context.qrRetry, this,
-                                  [this]() { advance(LoginFlowEvent::RetryQr); });
+               // N18/N30：用成员定时器 + 轮次冻结取代未追踪的 singleShot。
+               cancelQrRetry();
+               m_qrRetrySerial = m_roundSerial;
+               m_qrRetryTimer.start(1000 * context.qrRetry);
                return true;
            });
     attach(LoginFetchingQr, LoginFlowEvent::RetryQr, LoginFetchingQr,
@@ -331,6 +351,8 @@ void LoginClient::beginRound(LoginContext &context)
     // F02：轮次代次自增——此前发出的所有登录步骤回包到此失效，回包到达时
     // 由各自 lambda 按 isStaleRound() 丢弃，无法推进新一轮。
     ++m_roundSerial;
+    // N18/N30：新一轮必须先停掉上一轮排定的取码退避定时器。
+    cancelQrRetry();
     // 新一轮开始前先作废上一轮的扫码轮询：上一轮的定时器与在途回包
     // 都不得落进新轮次的上下文。
     cancelQrPoll(context);
@@ -477,9 +499,15 @@ void LoginClient::scheduleQrPoll(LoginContext &context)
     m_qrPollTimer.start(core::loginflow::qrPollDelayMs(context.qrPollBackoff));
 }
 
+void LoginClient::cancelQrRetry()
+{
+    m_qrRetryTimer.stop();
+}
+
 void LoginClient::cancelQrPoll(LoginContext &)
 {
     m_qrPollTimer.stop();
+    cancelQrRetry();
     // 作废这一代：已经发出的 checkqr 回包到达时会被当作迟到回包丢弃。
     ++m_qrPollSerial;
 }
@@ -505,6 +533,10 @@ void LoginClient::logout()
     // F02：登出即作废所有在途登录步骤回包，避免旧回包在登出过程中把状态机
     // 推回登录态。登出自己的回包不走 round serial（它是收尾流程）。
     ++m_roundSerial;
+    // N18/N30：注销立即停掉取码退避，避免陈旧 RetryQr 在新会话里触发建码。
+    cancelQrRetry();
+    // N28/N36：注销即丢弃上一账号的共享会话数据（乘车人/令牌）。
+    m_session.clearSessionState();
     advance(LoginFlowEvent::BeginLogout);
 }
 
@@ -824,10 +856,13 @@ void LoginClient::uamPasswordReply(QNetworkReply *reply)
     const int resultCode = response[_("result_code")].toInt();
     const QString message = response[_("result_message")].toString();
     const LoginVerdict verdict = judgeUamPasswordReply(replyCheck.isOk(), resultCode);
-    // 登录成功不弹窗：101（密码过久未改）与其它失败/待处理码都不是 Proceed，
+    // 登录成功不弹窗：101（密码过久未改）与其它待处理码都不是 Proceed，
     // 仍在守卫内发布提示；result_code=0 的成功回包一律不占 loginMessage。
+    // N31/N62：Failed 文案交给终态钩子统一发，避免与 failureDetail 重复弹窗。
     if (verdict != LoginVerdict::Proceed) {
-        if (resultCode == 101) {
+        if (verdict == LoginVerdict::Failed) {
+            // 终态钩子是失败事实的唯一出口，这里不再发 loginMessage。
+        } else if (resultCode == 101) {
             emit loginMessage(_("您的密码很久没有修改了，为降低安全风险，请重新设置密码后再登录"));
         } else if (!message.isEmpty()) {
             emit loginMessage(message);
@@ -855,6 +890,13 @@ void LoginClient::smsLoginReply(QNetworkReply *reply)
 void LoginClient::webLoginReply(QNetworkReply *reply)
 {
     const core::ReplyResult replyCheck = http().checkReplyOk(reply);
+    if (!replyCheck.isOk()) {
+        // N31/N62：网络失败也要有终态事实，终态钩子据此复位 busy + 提示。
+        m_context.failureCategory = replyCheck.category != core::FailureCategory::None
+            ? replyCheck.category : core::FailureCategory::Transient;
+        m_context.failureDetail = replyCheck.detail.isEmpty()
+            ? _("统一认证登录失败，请稍后重试") : replyCheck.detail;
+    }
     advance(eventOf(judgeWebLoginReply(replyCheck.isOk())));
 }
 
@@ -868,9 +910,9 @@ void LoginClient::uamtkReply(QNetworkReply *reply)
     if (replyCheck.isOk() && resultCode == 0 && !apptk.isEmpty()) {
         m_session.setApptk(apptk);
         m_context.apptk = apptk;
-    } else if (!message.isEmpty()) {
-        emit loginMessage(message);
     }
+    // N31/N62：失败文案由终态钩子统一发（见 failureDetail），这里不再直接
+    // emit loginMessage，否则错误回包会顺序弹出两次模态框。
     const LoginVerdict verdict = judgeUamtkReply(replyCheck.isOk(), resultCode, !apptk.isEmpty());
     if (verdict == LoginVerdict::Failed) {
         m_context.failureCategory = core::FailureCategory::SessionExpired;
@@ -885,11 +927,7 @@ void LoginClient::uamAuthClientReply(QNetworkReply *reply)
     const core::ReplyResult replyCheck = http().replyIsOk(reply, response);
     const int resultCode = response[_("result_code")].toInt();
     const QString message = response[_("result_message")].toString();
-    if (!replyCheck.isOk() || resultCode != 0) {
-        if (!message.isEmpty()) {
-            emit loginMessage(message);
-        }
-    }
+    // N31/N62：失败文案由终态钩子统一发，避免重复弹窗（见 failureDetail）。
     const LoginVerdict verdict = judgeClientAuthReply(replyCheck.isOk(), resultCode);
     if (verdict == LoginVerdict::Failed) {
         m_context.failureCategory = core::FailureCategory::SessionExpired;
@@ -905,6 +943,8 @@ void LoginClient::qrFetchReply(QNetworkReply *reply)
     const int resultCode = response[_("result_code")].toInt();
     if (replyCheck.isOk() && resultCode == 0) {
         const core::QrCodePayload payload = core::QrCodePayload::parse(response);
+        // 这一次取码成功，排定的退避重试已无必要，先停表（N18/N30）。
+        cancelQrRetry();
         // 轮询标识必须来自这一次取码回包：空 uuid 的 checkqr 会被服务端
         // 当成已失效，界面刚显示二维码就跳“二维码已失效”。
         m_context.qrUuid = payload.uuid;
@@ -966,6 +1006,13 @@ void LoginClient::smsSendReply(QNetworkReply *reply)
 void LoginClient::logoutReply(QNetworkReply *reply)
 {
     const core::ReplyResult replyCheck = http().checkReplyOk(reply);
+    if (!replyCheck.isOk()) {
+        // N31/N62：登出失败也是终态事实，终态钩子据此复位 busy + 提示。
+        m_context.failureCategory = replyCheck.category != core::FailureCategory::None
+            ? replyCheck.category : core::FailureCategory::Transient;
+        m_context.failureDetail = replyCheck.detail.isEmpty()
+            ? _("注销失败，请稍后重试") : replyCheck.detail;
+    }
     advance(eventOf(judgeLogoutReply(replyCheck.isOk())));
 }
 

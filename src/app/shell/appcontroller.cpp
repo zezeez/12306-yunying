@@ -26,10 +26,15 @@ AppController::AppController(ILoginService *login, IQueryService *query,
     , m_notifications(notifications)
     , m_config(config)
 {
-    // 所有动作都是幂等入口：排队期间用户手动切换也不会被反向翻转。
-    connect(m_login, &ILoginService::loginStateLost, this, [this]() {
+    // N28：注销/登录失效是完整会话拆卸点——停抓票定时器、停订单与候补流程。
+    // 这些都是幂等入口，重复触发安全；SessionData 的清理在 net 域 LoginClient
+    // 的 logout()/reportSessionLost() 里完成（网络线程独占）。
+    auto teardownSession = [this]() {
         m_grab->stopGrab();
-    });
+        m_orderFlow->stopTicketFlows();
+    };
+    connect(m_login, &ILoginService::loginStateLost, this, teardownSession);
+    connect(m_login, &ILoginService::logoutSucceeded, this, teardownSession);
     connect(m_query, &IQueryService::sessionExpired, this, [this]() {
         m_grab->stopGrab();
     });

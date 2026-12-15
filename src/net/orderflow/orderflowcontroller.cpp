@@ -156,6 +156,10 @@ void OrderFlowController::stopAndReset()
     m_flow.reset();
     // 换代次：作废本流程在途的回包。
     m_strategy.invalidateEpoch();
+    // N34：停止/注销时清空上下文，尤其 REPEAT_SUBMIT_TOKEN 等服务端令牌——
+    // 否则账号 A 的令牌会残留到账号 B 登录后发出的 getPassengerInfo 请求里。
+    m_context.clear();
+    endRound();
 }
 
 core::orderflow::DispatchResult OrderFlowController::applyEvent(core::orderflow::OrderEvent event)
@@ -261,6 +265,9 @@ void OrderFlowController::onTerminal(core::orderflow::OrderFlowState state,
     emit flowTerminated(termination);
 
     // 轮次内状态随终态销毁：下一轮读到的是一份全新的空暂存。
+    // N34：终态后也清上下文（含 repeatSubmitToken），避免跨账号令牌残留；
+    // termination 已复制出所需事实，这里清 m_context 不影响本次通知。
+    m_context.clear();
     endRound();
 }
 

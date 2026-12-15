@@ -370,6 +370,9 @@ void QueryTicket::getPassengerInfo()
 
 void QueryTicket::getPassengerInfoReply(QNetworkReply *reply)
 {
+    // N36：先清旧乘车人再按本次结果写入。此前失败/超时/空数据直接 return，
+    // 上一账号的名册仍留在 sessionData 里被查询分析复用（B 看到 A 的乘车人）。
+    sessionData.clearPassengers();
     QVariantMap varMap;
     const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
     if (!replyCheck.isOk())

@@ -886,6 +886,50 @@ def fx_secret_settings() -> None:
              "            (void)0;\n        }\n    });\n    QHBoxLayout *outhlayout")
 
 
+def fx_session_lifecycle() -> None:
+    """N18/N28/N31/N34/N36：QR 定时器、失败事实、注销拆卸、上下文清理。"""
+    files = [
+        "src/net/login/loginclient.cpp",
+        "include/net/login/loginclient.h",
+        "src/app/shell/appcontroller.cpp",
+        "src/net/orderflow/orderflowcontroller.cpp",
+        "include/core/session/sessiondata.h",
+        "src/net/query/queryticket.cpp",
+    ]
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _copy_files(root, files)
+        record("session_lifecycle", "未篡改最小集应绿",
+               _gate_exit("check_session_lifecycle", root) == 0)
+
+    def bad_case(label: str, rel: str, old: str, new: str) -> None:
+        base = (ROOT / rel).read_text(encoding="utf-8")
+        if old not in base:
+            record("session_lifecycle", label, False, "夹具锚点缺失")
+            return
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _copy_files(root, files)
+            (root / rel).write_text(base.replace(old, new, 1), encoding="utf-8")
+            record("session_lifecycle", label,
+                   _gate_exit("check_session_lifecycle", root) != 0)
+
+    client_rel = "src/net/login/loginclient.cpp"
+    bad_case("QR 重试退回 singleShot 必红", client_rel,
+             "m_qrRetryTimer.start(1000 * context.qrRetry);",
+             "QTimer::singleShot(1000 * context.qrRetry, this, [this]() { advance(LoginFlowEvent::RetryQr); });")
+    bad_case("uamtk 失败重复弹窗必红", client_rel,
+             "    const LoginVerdict verdict = judgeUamtkReply(replyCheck.isOk(), resultCode, !apptk.isEmpty());",
+             "    if (!replyCheck.isOk()) { emit loginMessage(message); }\n    const LoginVerdict verdict = judgeUamtkReply(replyCheck.isOk(), resultCode, !apptk.isEmpty());")
+    app_rel = "src/app/shell/appcontroller.cpp"
+    bad_case("注销不拆订单流程必红", app_rel,
+             "connect(m_login, &ILoginService::logoutSucceeded, this, teardownSession);", "")
+    order_rel = "src/net/orderflow/orderflowcontroller.cpp"
+    bad_case("订单终态不清上下文必红", order_rel,
+             "    m_context.clear();\n    endRound();\n}",
+             "    endRound();\n}")
+
+
 def _copy_repo(root: Path) -> None:
     """把工作树复制到夹具目录（排除构建产物），供门禁进程端到端读取。"""
     for entry in ROOT.iterdir():
@@ -968,6 +1012,7 @@ def main() -> int:
     fx_shutdown_commit()
     fx_release_packaging()
     fx_secret_settings()
+    fx_session_lifecycle()
     fx_end_to_end_gates()
 
     failed = [r for r in RESULTS if not r[1]]
