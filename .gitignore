@@ -14,7 +14,7 @@ object_script.*.Release
 object_script.*.Debug
 *_plugin_import.cpp
 /.qmake.cache
-/.qmake.stash
+.qmake.stash
 *.pro.user
 *.pro.user.*
 *.qbs.user
@@ -48,6 +48,9 @@ config.xml
 # 本地构建目录与安装日志（qmake 影子构建产物，不入库）
 /build/
 /build-*/
+# 独立工具（如 tools/stun-test）就地影子构建的 release/debug 目录
+/tools/*/release/
+/tools/*/debug/
 aqtinstall.log
 
 # 本地 Agent 工作数据（项目相关，不入库）
