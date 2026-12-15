@@ -195,9 +195,11 @@ void StunTest::defaultServerList()
     }
     const QStringList expected{
         QStringLiteral("stun.l.google.com:19302"),
+        QStringLiteral("stun1.l.google.com:19302"),
         QStringLiteral("stun2.l.google.com:19302"),
         QStringLiteral("stun3.l.google.com:19302"),
         QStringLiteral("stun4.l.google.com:19302"),
+        QStringLiteral("stun.cloudflare.com:3478"),
         QStringLiteral("stun.miwifi.com:3478"),
     };
     QCOMPARE(endpoints, expected);

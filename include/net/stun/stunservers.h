@@ -2,7 +2,7 @@
 #define NET_STUN_STUNSERVERS_H
 
 // 默认 STUN 服务器清单，net 域组件与独立验证工具共用，避免两边漂移。
-// 顺序即故障转移顺序：Google 的四个域名回包快且稳定，放在前面；
+// 顺序即故障转移顺序：Google 的五个域名与 Cloudflare 回包快且稳定，放在前面；
 // 小米的 stun.miwifi.com 会间歇丢 UDP 包，放在最后兜底。
 
 #include <QList>
@@ -22,9 +22,11 @@ inline QList<ServerSpec> defaultServers()
 {
     return QList<ServerSpec>{
         { QStringLiteral("stun.l.google.com"), 19302 },
+        { QStringLiteral("stun1.l.google.com"), 19302 },
         { QStringLiteral("stun2.l.google.com"), 19302 },
         { QStringLiteral("stun3.l.google.com"), 19302 },
         { QStringLiteral("stun4.l.google.com"), 19302 },
+        { QStringLiteral("stun.cloudflare.com"), 3478 },
         { QStringLiteral("stun.miwifi.com"), 3478 },
     };
 }
