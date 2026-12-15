@@ -691,6 +691,33 @@ def fx_shutdown_commit() -> None:
                               "        return;"))
 
 
+def fx_release_packaging() -> None:
+    """F40：三个发布 job 必须各自复读门禁，不能只靠 verify job。"""
+    files = [".github/workflows/release.yml", "src/app/services/upgrademanager.cpp"]
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _copy_files(root, files)
+        record("release_packaging", "未篡改工作流应绿",
+               _gate_exit("check_release_packaging", root) == 0)
+
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _copy_files(root, files)
+        yml = root / ".github/workflows/release.yml"
+        text = yml.read_text(encoding="utf-8")
+        anchor = ("      - name: Architecture gates\n"
+                  "        run: python3 scripts/run_gates.py\n\n"
+                  "      - name: Get version from tag")
+        if anchor not in text:
+            record("release_packaging", "打包 job 删除本 job 门禁必红", False,
+                   "夹具锚点缺失，无法定位 Linux job 门禁步骤")
+        else:
+            yml.write_text(text.replace(anchor, "      - name: Get version from tag", 1),
+                           encoding="utf-8")
+            record("release_packaging", "打包 job 删除本 job 门禁必红",
+                   _gate_exit("check_release_packaging", root) != 0)
+
+
 def main() -> int:
     fx_flow_strategy()
     fx_redaction()
@@ -707,6 +734,7 @@ def main() -> int:
     fx_cdn_lifetime_deep()
     fx_project_status_subdirs()
     fx_shutdown_commit()
+    fx_release_packaging()
 
     failed = [r for r in RESULTS if not r[1]]
     for name, ok, detail in RESULTS:

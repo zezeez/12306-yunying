@@ -514,8 +514,8 @@ python scripts/run_gates.py
 | P3 | R3-F36 | F36 | 网络线程边界测试实际 QSKIP | `include/net/common/protocolclient.h`、`tests/net/net/tst_net.cpp` | **已修复（批次F6，判定/拒绝决策可安全求值，debug/release 均跑真实跨线程断言；release 另验 send 咽喉；QSKIP 已删除）** |
 | P3 | R3-F37 | F37 | check_net_thread_guard 只匹配 virtual void | `scripts/check_net_thread_guard.py`、`include/net/contracts/iqueryservice.h` | **已修复（批次F7，解析所有非 const 纯虚命令 + 非虚 public 入口；原子探针用 `NET_THREAD_EXEMPT` 显式豁免；自测补两条负向夹具）** |
 | P3 | R3-F38 | F38 | selftest_gates 夹具重实现逻辑，38 项仅 7 项端到端 | `scripts/selftest_gates.py:30-60` | 待修复 |
-| P3 | R3-F39 | F39 | build.sh set -u、tee\|grep 吞失败、增量不清产物 | `scripts/build.sh:18,113` | 待修复 |
-| P3 | R3-F40 | F40 | 发布门禁只在 ubuntu verify，win/mac job 不跑门禁 | `.github/workflows/release.yml:26-27,70,181,282` | 待修复 |
+| P3 | R3-F39 | F39 | build.sh set -u、tee\|grep 吞失败、增量不清产物 | `scripts/build.sh` | **已修复（批次F8，`set -euo pipefail` + make/测试退出码独立记账；增量新鲜度覆盖 include/src/tests；Qt 路径转换不因 cygpath 失败中断）** |
+| P3 | R3-F40 | F40 | 发布门禁只在 ubuntu verify，win/mac job 不跑门禁 | `.github/workflows/release.yml`、`scripts/check_release_packaging.py` | **已修复（批次F8，三平台打包 job 均在本地 checkout 上复读 `scripts/run_gates.py`；发布包门禁固化该约束并补负向夹具）** |
 | P3 | R3-F41 | F41 | R2-H3 检查靠子串/构造顺序硬编码 | `scripts/check_settingdialog_wiring.py:81-103` | 待修复 |
 | P3 | R3-F42 | F42 | check_ui_boundary 覆盖不足 | `scripts/check_ui_boundary.py:142-166` | 待修复 |
 | P3 | R3-F43 | F43 | check_layers 死规则/过宽豁免 | `scripts/check_layers.py:90,113,136,709` | 待修复 |
@@ -612,8 +612,8 @@ python scripts/run_gates.py
 - **F36**：已复现默认构建走 `QSKIP`（release 才验 send）。修复后 `isOnNetworkThread()` 与 `allowedOnNetworkThread()` 是独立可测的决策入口，debug/release 都在 `httpTransportRejectsCrossThreadSend()` 中执行真实跨线程判定与日志断言，仅 `Q_ASSERT_X` 的终止行为限定 release 覆盖。
 - **F37**：已改为解析所有 `= 0` 纯虚声明中的非 const 命令，不再限返回 `void`；`MidTrainQuery` 等非虚 public 入口从头文件自动提取；`tryBeginTicketQuery()` 这类只碰原子量的探针用 `NET_THREAD_EXEMPT` 注释显式豁免，避免把任意线程安全的观察器误判为网络命令。
 - **F38**：`selftest_gates.py:30-47` importlib 加载真实模块，但夹具多为喂 check_text() 片段，38 项仅约 7 项端到端；增加真实门禁进程调用。
-- **F39**：`build.sh:18 set -u` 无 `-e -o pipefail`，`:113 make | tee | grep` 吞掉构建/测试失败；增量构建不清理旧产物。改 `set -euo pipefail`、分离日志与判定、增量前校验产物新鲜度。
-- **F40**：`release.yml:26-27` verify 只在 ubuntu 跑门禁，win(`:181`)/mac(`:282`) job 仅 `needs: verify` 不复读门禁；三平台各跑一次门禁或在产物后再校验。
+- **F39**：已改为 `set -euo pipefail`；`make | tee` 的退出码独立保存，warning/error 只作为记账条件而非吞掉失败；QtTest 的非零退出码也纳入 `fail`。增量新鲜度检查从“套件自身 cpp”扩展到 `include/src/tests` 的 cpp/h，命中即强制重建该套件；`cygpath` 失败不再因 `set -e` 误中断。
+- **F40**：Linux/Windows/macOS 三个打包 job 均在各自 checkout 后复读 `scripts/run_gates.py`，不再只依赖 ubuntu `verify` job；`check_release_packaging.py` 把这一点纳入平台规则，并在 `selftest_gates.py` 中补了“删除打包 job 门禁步骤必红”的端到端夹具。
 - **F41**：`check_settingdialog_wiring.py:81-103` 靠构造顺序与 `Q_ASSERT(m_notifications != nullptr)` 子串硬编码；改为语义检查。
 - **F42**：`check_ui_boundary.py:142-166` 只盯 trainTypeShowVec 等少数名字，覆盖不足。
 

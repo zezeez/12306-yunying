@@ -9,7 +9,9 @@ cdnproxy（本地 CONNECT 代理助手）与 7za（更新解压助手）都不�
 本门禁静态校验 .github/workflows/release.yml 三个平台 job 段都：
   1. 拷贝 cdnproxy（Windows: cdnproxy.exe，Linux/macOS: cdnproxy）；
   2. 拷贝 7za（Windows: 7za.exe，Linux/macOS: 7za）；
-  3. 对缺失产物做 fail-fast（test/throw），不允许静默漏包。
+  3. 对缺失产物做 fail-fast（test/throw），不允许静默漏包；
+  4. F40：在本 job 的 checkout 上复读 scripts/run_gates.py，不能只靠
+     verify job——手动重发旧 tag 时 verify 与打包 checkout 可能不同源。
 同时校验 upgrademanager.cpp 确实按程序目录查找 7za——防止「打包了但
 代码换个地方找」的新漂移。
 
@@ -25,9 +27,12 @@ from pathlib import Path
 
 # (显示名, job 起始标记, 该段必须出现的 token)
 PLATFORM_RULES = [
-    ("Linux", "build-and-publish-linux-appimage:", ["cdnproxy", "7za", "test -n", "exit 1"]),
-    ("Windows", "build-and-publish-windows:", ["cdnproxy.exe", "7za.exe", "throw"]),
-    ("macOS", "build-and-publish-macos:", ["cdnproxy", "7za", "test -n"]),
+    ("Linux", "build-and-publish-linux-appimage:",
+     ["cdnproxy", "7za", "test -n", "exit 1", "python3 scripts/run_gates.py"]),
+    ("Windows", "build-and-publish-windows:",
+     ["cdnproxy.exe", "7za.exe", "throw", "python scripts/run_gates.py"]),
+    ("macOS", "build-and-publish-macos:",
+     ["cdnproxy", "7za", "test -n", "python3 scripts/run_gates.py"]),
 ]
 
 

@@ -15,7 +15,7 @@
 #   INCREMENTAL=1 scripts/build.sh # 增量构建（保留 build-* 与 qmake 配置），日常修复用
 #   CONFIG=debug scripts/build.sh # debug 构建（Q_ASSERT 生效）
 #   SKIP_BUILD=1 scripts/build.sh # 只跑门禁
-set -u
+set -euo pipefail
 
 CONFIG="${CONFIG:-release}"
 BUILD_DIR="build-${CONFIG}"
@@ -28,8 +28,10 @@ to_posix_path() {
     local p="$1"
     if command -v cygpath >/dev/null 2>&1; then
         local converted
-        converted="$(cygpath -u "$p" 2>/dev/null)" && [ -n "$converted" ] && {
-            printf '%s' "$converted"; return 0; }
+        if converted="$(cygpath -u "$p" 2>/dev/null)" && [ -n "$converted" ]; then
+            printf '%s' "$converted"
+            return 0
+        fi
     fi
     if [[ "$p" =~ ^([A-Za-z]):[\\/](.*)$ ]]; then
         local drive rest
@@ -110,11 +112,22 @@ if [ "${SKIP_BUILD:-0}" != "1" ]; then
     fi
 
     step "编译（警告数为 0 是我对这份代码的期望，勿新增）"
-    (cd "${ROOT}/${BUILD_DIR}" && mingw32-make -j"${JOBS}" 2>&1 | tee build.log | grep -E "error:|warning:" ) && {
+    # F39：make 的退出码必须独立判定。旧写法把 tee|grep 放进管道末尾，
+    # grep 无匹配（即没有 warning）时返回 1，反而把构建成功吞成"未触发告警"；
+    # 配合 pipefail 后，make 失败也不能再被 tee 的成功码掩盖。
+    make_status=0
+    (
+        cd "${ROOT}/${BUILD_DIR}"
+        mingw32-make -j"${JOBS}" 2>&1 | tee build.log
+    ) || make_status=$?
+    if grep -qE "error:|warning:" "${ROOT}/${BUILD_DIR}/build.log"; then
         echo "构建输出里出现 error/warning，见 ${BUILD_DIR}/build.log"
         fail=1
-    }
-    grep -q "error:" "${ROOT}/${BUILD_DIR}/build.log" && fail=1
+    fi
+    if [ "${make_status}" -ne 0 ]; then
+        echo "编译命令失败（exit ${make_status}），见 ${BUILD_DIR}/build.log"
+        fail=1
+    fi
 
     step "单元测试"
     # 套件按 core/net 分组后是两层；构建目录里可能残留旧结构的 exe（本机
@@ -135,9 +148,12 @@ if [ "${SKIP_BUILD:-0}" != "1" ]; then
             continue
         fi
         exe="${exes[0]}"
-        # 清理整个 build 目录被本机安全策略拦下时，增量构建可能留下旧 exe；
-        # 源码比 exe 新就强制重建该套件，绝不用陈旧二进制报通过。
-        if [ -n "$(find "${ROOT}/tests/${suite}" -maxdepth 1 -name '*.cpp' -newer "${exe}" -print -quit)" ]; then
+        # F39：增量构建可能留下旧 exe。旧检查只看套件自身 .cpp，头文件
+        # 或其它源码变动后会拿陈旧二进制报通过；这里把 include/src/测试源码
+        # 一起纳入新鲜度判定，命中就强制重建该套件。
+        stale_sources="$(find "${ROOT}/include" "${ROOT}/src" "${ROOT}/tests/${suite}" \
+            -type f \( -name '*.cpp' -o -name '*.h' \) -newer "${exe}" -print -quit 2>/dev/null || true)"
+        if [ -n "${stale_sources}" ]; then
             (cd "${exe_dir}" && mingw32-make -B >/dev/null 2>&1) || {
                 printf '%-32s %s\n' "${suite}" "源码较新但重建失败"
                 fail=1
@@ -147,9 +163,13 @@ if [ "${SKIP_BUILD:-0}" != "1" ]; then
         name="$(basename "$exe")"
         # Qt 6 在 Windows 下不一定把 QtTest 结果写到 stdout，显式落到文件再读。
         log="${name%.exe}.log"
-        (cd "$(dirname "$exe")" && "./${name}" -o "${log},txt" >/dev/null 2>&1)
+        test_status=0
+        (cd "$(dirname "$exe")" && "./${name}" -o "${log},txt" >/dev/null 2>&1) || test_status=$?
+        if [ "${test_status}" -ne 0 ]; then
+            fail=1
+        fi
         out="$(cat "$(dirname "$exe")/${log}" 2>/dev/null || true)"
-        totals="$(printf '%s\n' "$out" | grep -E "^Totals:" | tail -1)"
+        totals="$(printf '%s\n' "$out" | grep -E "^Totals:" | tail -1 || true)"
         printf '%-32s %s\n' "$name" "${totals:-无 Totals 输出}"
         printf '%s\n' "$out" | grep -qE "^(FAIL!|QFATAL)" && fail=1
         printf '%s\n' "$out" | grep -q "^Totals:.* 0 failed" || fail=1

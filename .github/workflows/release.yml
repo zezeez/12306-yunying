@@ -76,7 +76,12 @@ jobs:
           fetch-depth: 0    # 获取完整历史记录，包括标签信息
           # 手动触发时拉输入 tag 的代码；tag push 时 github.ref 即该 tag
           ref: ${{ inputs.tag || github.ref }}
-          
+
+      # F40：verify job 绿不等于本 job 拿到的 tag/提交一定绿（手动重发旧 tag
+      # 时尤其如此）。每个打包 job 在本地 checkout 上复读同一份门禁清单。
+      - name: Architecture gates
+        run: python3 scripts/run_gates.py
+
       - name: Get version from tag
         id: get_version
         env:
@@ -209,7 +214,12 @@ jobs:
           fetch-depth: 0    # 获取完整历史记录，包括标签信息
           # 手动触发时拉输入 tag 的代码；tag push 时 github.ref 即该 tag
           ref: ${{ inputs.tag || github.ref }}
-      
+
+      # F40：Windows job 同样复读门禁，避免只依赖 verify job 的跨平台盲区。
+      - name: Architecture gates
+        shell: bash
+        run: python scripts/run_gates.py
+
       - name: Get version from tag
         id: get_version
         shell: bash
@@ -321,7 +331,11 @@ jobs:
           fetch-depth: 0    # 获取完整历史记录，包括标签信息
           # 手动触发时拉输入 tag 的代码；tag push 时 github.ref 即该 tag
           ref: ${{ inputs.tag || github.ref }}
-          
+
+      # F40：macOS job 同样复读门禁，三平台共用 scripts/gates.txt 唯一清单。
+      - name: Architecture gates
+        run: python3 scripts/run_gates.py
+
       - name: Get version from tag
         id: get_version
         env:
