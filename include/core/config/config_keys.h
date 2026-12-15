@@ -88,6 +88,19 @@ constexpr const char *kTrainTravelTimeShort = "train/travel_time_short";
 constexpr const char *kWxNotifyEnable = "wx_notify/enable";
 constexpr const char *kWxNotifyKeepSendKey = "wx_notify/keep_send_key";
 constexpr const char *kWxNotifySendKey = "wx_notify/send_key";
+
+// F30：UI 状态也必须有注册键。键名保留原来的 QSettings group/key 路径，
+// 老用户配置无需迁移；view 只经 ConfigService 读写，不再各自构造 QSettings。
+constexpr const char *kMainWindowGeometry = "MainWindow/geometry";
+constexpr const char *kMainWindowSplitter = "MainWindow/splitter";
+constexpr const char *kMainWindowDetailColumns = "MainWindow/detailColumns";
+constexpr const char *kMainWindowTableHeader = "MainWindow/tableHeader";
+constexpr const char *kMainWindowLogVisible = "MainWindow/logVisible";
+constexpr const char *kMainWindowListVisible = "MainWindow/listVisible";
+constexpr const char *kMainWindowAutoRefresh = "MainWindow/autoRefresh";
+constexpr const char *kMainWindowAutoRefreshSeconds = "MainWindow/autoRefreshSeconds";
+constexpr const char *kSettingsDialogGeometry = "SettingsDialog/geometry";
+constexpr const char *kSettingsDialogTabIndex = "SettingsDialog/tabIndex";
 }
 
 #endif // CORE_DATA_CONFIG_KEYS_H

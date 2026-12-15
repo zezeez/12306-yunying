@@ -256,6 +256,31 @@ def main() -> int:
         violations.append(("src/core/config/appconfig.cpp", 0,
                            "onGuiThread: 无 QCoreApplication 时任意线程都算 GUI",
                            "must pin the first calling thread instead"))
+    # F30：UI 状态键也必须注册。主窗口/设置对话框不再各自构造 QSettings，
+    # 全部经 ConfigService + config_keys.h 常量读写；这里把边界固定下来。
+    ui_keys = {
+        "src/app/shell/mainwindow.cpp": (
+            "kMainWindowGeometry", "kMainWindowSplitter", "kMainWindowDetailColumns",
+            "kMainWindowTableHeader", "kMainWindowLogVisible", "kMainWindowListVisible",
+            "kMainWindowAutoRefresh", "kMainWindowAutoRefreshSeconds",
+        ),
+        "src/app/views/dialogs/settingdialog.cpp": (
+            "kSettingsDialogGeometry", "kSettingsDialogTabIndex",
+        ),
+    }
+    for rel, keys in ui_keys.items():
+        ui_path = root / rel
+        if not ui_path.exists():
+            continue
+        ui_code = strip_code(ui_path.read_text(encoding="utf-8", errors="replace"))
+        if re.search(r"\bQSettings\b", ui_code):
+            violations.append((rel, 0, "F30: UI 状态不得直连 QSettings",
+                               "use ConfigService + registered k* key"))
+        for key in keys:
+            if key not in ui_code:
+                violations.append((rel, 0, f"F30: 缺少注册键 {key} 的使用",
+                                   "UI 状态键必须来自 config_keys.h"))
+
     if "static QThread *const noAppGuiThread" not in app_cpp:
         violations.append(("src/core/config/appconfig.cpp", 0,
                            "onGuiThread: 缺少无 app 场景的界面线程锚点",

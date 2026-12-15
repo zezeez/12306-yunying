@@ -13,7 +13,10 @@ enum class ConfigValueType
     Bool,
     Int,
     String,
-    StringList
+    StringList,
+    // UI 几何/表头/分隔条状态是 QByteArray；仍必须注册键并走 ConfigStore，
+    // 否则 view 会各自写 QSettings，键名散落且没有类型校验（F30）。
+    ByteArray
 };
 
 // 一条配置的声明：键（指向 config_keys.h 里的常量）、类型、默认值。

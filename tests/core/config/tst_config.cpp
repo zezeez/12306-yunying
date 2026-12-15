@@ -284,6 +284,17 @@ void ConfigTest::loaderCoversEverySchemaKey()
         QStringLiteral("cdn_proxy/enabled"),
         QStringLiteral("cdn_proxy/ip_list"),
         QStringLiteral("cdn_proxy/port"),
+        // F30：UI 几何/表头状态由 view 经 ConfigService 自管，不进 ConfigData。
+        QStringLiteral("MainWindow/geometry"),
+        QStringLiteral("MainWindow/splitter"),
+        QStringLiteral("MainWindow/detailColumns"),
+        QStringLiteral("MainWindow/tableHeader"),
+        QStringLiteral("MainWindow/logVisible"),
+        QStringLiteral("MainWindow/listVisible"),
+        QStringLiteral("MainWindow/autoRefresh"),
+        QStringLiteral("MainWindow/autoRefreshSeconds"),
+        QStringLiteral("SettingsDialog/geometry"),
+        QStringLiteral("SettingsDialog/tabIndex"),
     };
 
     QSet<QString> declared;
@@ -371,6 +382,10 @@ void ConfigTest::schemaKeysMatchDeclaredConstants()
         core::kTrainEndHour, core::kTrainEndMinute, core::kTrainPreferD, core::kTrainPreferG,
         core::kTrainPreferTimeRange, core::kTrainStrictStartTime, core::kTrainStrictTrain, core::kTrainSufficientTicket,
         core::kTrainTravelTimeShort, core::kWxNotifyEnable, core::kWxNotifyKeepSendKey, core::kWxNotifySendKey,
+        core::kMainWindowGeometry, core::kMainWindowSplitter, core::kMainWindowDetailColumns,
+        core::kMainWindowTableHeader, core::kMainWindowLogVisible, core::kMainWindowListVisible,
+        core::kMainWindowAutoRefresh, core::kMainWindowAutoRefreshSeconds,
+        core::kSettingsDialogGeometry, core::kSettingsDialogTabIndex,
     };
     QCOMPARE(declared.size(), int(core::configFields().size()));
     QSet<QString> declaredKeys;
@@ -410,6 +425,9 @@ void ConfigTest::storeRoundTripsEachType()
     store.setValue(core::kSettingTimeServer, QStringLiteral("ntp.example.com"));
     store.setValue(core::kSeatTypeSelectedSeatType,
                    QStringList{QStringLiteral("硬卧"), QStringLiteral("软卧")});
+    // F30：UI 状态二进制块也要能原样往返（含 \0，防止被按字符串截断）。
+    const QByteArray geometryBytes(QByteArray::fromHex("010003000000ff"));
+    store.setValue(core::kMainWindowGeometry, geometryBytes);
     store.sync();
 
     QCOMPARE(store.value(core::kGrabSettingGrabShort).toBool(), false);
@@ -417,6 +435,7 @@ void ConfigTest::storeRoundTripsEachType()
     QCOMPARE(store.value(core::kSettingTimeServer).toString(), QStringLiteral("ntp.example.com"));
     QCOMPARE(store.value(core::kSeatTypeSelectedSeatType).toStringList(),
              (QStringList{QStringLiteral("硬卧"), QStringLiteral("软卧")}));
+    QCOMPARE(store.value(core::kMainWindowGeometry).toByteArray(), geometryBytes);
 }
 
 void ConfigTest::nonNumericIntIsIgnored()

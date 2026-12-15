@@ -8,6 +8,7 @@
 #include "app/views/dialogs/settings/paysettingspage.h"
 #include "app/views/dialogs/settings/settingspage.h"
 #include "app/views/dialogs/settings/wxnotifysettingspage.h"
+#include "core/config/config_keys.h"
 
 #include <QDialogButtonBox>
 #include <QCloseEvent>
@@ -16,7 +17,6 @@
 #include <QLabel>
 #include <QListWidget>
 #include <QScrollArea>
-#include <QSettings>
 #include <QSignalBlocker>
 #include <QTabWidget>
 #include <QVBoxLayout>
@@ -141,15 +141,14 @@ void SettingDialog::setUp()
     setWindowTitle(tr("设置"));
     setMinimumSize(720, 520);
 
-    QSettings settings;
-    settings.beginGroup(QStringLiteral("SettingsDialog"));
-    const QByteArray geometry = settings.value(QStringLiteral("geometry")).toByteArray();
+    // F30：UI 状态也走注册键 + ConfigService，键路径与旧 QSettings 一致。
+    const QByteArray geometry = m_settings.value(core::kSettingsDialogGeometry).toByteArray();
     if (!geometry.isEmpty()) {
         restoreGeometry(geometry);
     } else {
         resize(880, 620);
     }
-    const int lastIndex = settings.value(QStringLiteral("tabIndex"), 0).toInt();
+    const int lastIndex = m_settings.value(core::kSettingsDialogTabIndex).toInt();
     if (lastIndex >= 0 && lastIndex < m_tabWidget->count()) {
         m_tabWidget->setCurrentIndex(lastIndex);
     }
@@ -158,18 +157,14 @@ void SettingDialog::setUp()
         const QSignalBlocker blocker(m_categoryList);
         m_categoryList->setCurrentRow(m_tabWidget->currentIndex());
     }
-    settings.endGroup();
 }
 
 void SettingDialog::closeEvent(QCloseEvent *event)
 {
-    QSettings settings;
-    settings.beginGroup(QStringLiteral("SettingsDialog"));
-    settings.setValue(QStringLiteral("geometry"), saveGeometry());
+    m_settings.setValue(core::kSettingsDialogGeometry, saveGeometry());
     if (m_tabWidget != nullptr) {
-        settings.setValue(QStringLiteral("tabIndex"), m_tabWidget->currentIndex());
+        m_settings.setValue(core::kSettingsDialogTabIndex, m_tabWidget->currentIndex());
     }
-    settings.endGroup();
     QDialog::closeEvent(event);
 }
 

@@ -129,6 +129,16 @@ QVariant coerceConfigValue(const ConfigField &field, const QVariant &value)
             return value.toStringList();
         }
         break;
+    case ConfigValueType::ByteArray:
+        if (value.typeId() == QMetaType::QByteArray) {
+            return value;
+        }
+        if (value.typeId() == QMetaType::QString) {
+            // QSettings 的 ini 后端可能把二进制状态读回成 Latin1 字符串；
+            // 原样转回字节，别用 toBase64()——那会改变既有用户配置的含义。
+            return value.toString().toLatin1();
+        }
+        break;
     }
     qWarning() << "config" << field.key << "cannot be converted to" << configTypeName(field.type)
                << "-ignored";

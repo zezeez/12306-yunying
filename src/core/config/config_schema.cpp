@@ -94,6 +94,18 @@ const QList<ConfigField> &configFields()
         { kWxNotifyEnable, ConfigValueType::Bool, QVariant(false) },
         { kWxNotifyKeepSendKey, ConfigValueType::Bool, QVariant(true) },
         { kWxNotifySendKey, ConfigValueType::String, QVariant(QString::fromLatin1("")) },
+        // F30：UI 状态键。ByteArray 保存 QMainWindow/QHeaderView 的二进制状态，
+        // 老版本写下的 QSettings 值可直接复用（键路径与旧 group/key 一致）。
+        { kMainWindowGeometry, ConfigValueType::ByteArray, QVariant(QByteArray()) },
+        { kMainWindowSplitter, ConfigValueType::ByteArray, QVariant(QByteArray()) },
+        { kMainWindowDetailColumns, ConfigValueType::Bool, QVariant(false) },
+        { kMainWindowTableHeader, ConfigValueType::ByteArray, QVariant(QByteArray()) },
+        { kMainWindowLogVisible, ConfigValueType::Bool, QVariant(true) },
+        { kMainWindowListVisible, ConfigValueType::Bool, QVariant(true) },
+        { kMainWindowAutoRefresh, ConfigValueType::Bool, QVariant(false) },
+        { kMainWindowAutoRefreshSeconds, ConfigValueType::Int, QVariant(15) },
+        { kSettingsDialogGeometry, ConfigValueType::ByteArray, QVariant(QByteArray()) },
+        { kSettingsDialogTabIndex, ConfigValueType::Int, QVariant(0) },
     };
     return fields;
 }
@@ -135,6 +147,8 @@ QString configTypeName(ConfigValueType type)
         return _("string");
     case ConfigValueType::StringList:
         return _("stringlist");
+    case ConfigValueType::ByteArray:
+        return _("bytearray");
     }
     return _("unknown");
 }

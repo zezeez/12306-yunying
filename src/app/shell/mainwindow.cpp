@@ -24,6 +24,7 @@
 #include "app/views/dialogs/trainnodialog.h"
 #include "app/views/dialogs/seattypedialog.h"
 #include "app/views/dialogs/seatdialog.h"
+#include "core/config/config_keys.h"
 #include "core/config/config_store.h"
 #include "core/domain/literals.h"
 #include "core/domain/submit_draft.h"
@@ -63,7 +64,6 @@
 #include <QDockWidget>
 #include <QSplitter>
 #include <QToolButton>
-#include <QSettings>
 #include <QSignalBlocker>
 #include <QFrame>
 #include <QHeaderView>
@@ -925,63 +925,61 @@ void MainWindow::createCentralWidget()
 
 void MainWindow::restoreUiState()
 {
-    QSettings settings;
-    settings.beginGroup(QStringLiteral("MainWindow"));
-    const QByteArray geometry = settings.value(QStringLiteral("geometry")).toByteArray();
+    // F30：UI 状态键统一注册，读写都经 ConfigService；键名与旧 QSettings
+    // group/key 完全一致，老配置无需迁移。
+    const QByteArray geometry = m_configService.value(core::kMainWindowGeometry).toByteArray();
     if (!geometry.isEmpty()) {
         restoreGeometry(geometry);
     }
-    const QByteArray splitterState = settings.value(QStringLiteral("splitter")).toByteArray();
+    const QByteArray splitterState = m_configService.value(core::kMainWindowSplitter).toByteArray();
     if (m_splitter != nullptr && !splitterState.isEmpty()) {
         m_splitter->restoreState(splitterState);
     }
     if (m_table != nullptr) {
-        if (settings.contains(QStringLiteral("detailColumns"))) {
-            m_table->setDetailMode(settings.value(QStringLiteral("detailColumns")).toBool());
+        if (m_configService.contains(core::kMainWindowDetailColumns)) {
+            m_table->setDetailMode(m_configService.value(core::kMainWindowDetailColumns).toBool());
         }
         // 表头宽度与排序列最后恢复：setDetailMode 会套默认宽度，
         // 之后再用 saveState 覆盖成用户上次拖动/点击的结果。
-        m_table->restoreHeaderState(settings.value(QStringLiteral("tableHeader")).toByteArray());
+        m_table->restoreHeaderState(
+            m_configService.value(core::kMainWindowTableHeader).toByteArray());
     }
-    if (m_logDockWidget != nullptr && settings.contains(QStringLiteral("logVisible"))) {
-        m_logDockWidget->setVisible(settings.value(QStringLiteral("logVisible")).toBool());
+    if (m_logDockWidget != nullptr && m_configService.contains(core::kMainWindowLogVisible)) {
+        m_logDockWidget->setVisible(m_configService.value(core::kMainWindowLogVisible).toBool());
     }
-    if (m_listToggle != nullptr && settings.contains(QStringLiteral("listVisible"))) {
-        const bool visible = settings.value(QStringLiteral("listVisible")).toBool();
+    if (m_listToggle != nullptr && m_configService.contains(core::kMainWindowListVisible)) {
+        const bool visible = m_configService.value(core::kMainWindowListVisible).toBool();
         m_listUserVisible = visible;
         m_listToggle->setChecked(visible);
     }
     if (m_query != nullptr) {
-        m_query->setAutoRefresh(settings.value(QStringLiteral("autoRefresh"), false).toBool(),
-                                settings.value(QStringLiteral("autoRefreshSeconds"), 15).toInt());
+        m_query->setAutoRefresh(m_configService.value(core::kMainWindowAutoRefresh).toBool(),
+                                m_configService.value(core::kMainWindowAutoRefreshSeconds).toInt());
     }
-    settings.endGroup();
 }
 
 void MainWindow::saveUiState()
 {
-    QSettings settings;
-    settings.beginGroup(QStringLiteral("MainWindow"));
-    settings.setValue(QStringLiteral("geometry"), saveGeometry());
+    // F30：与 restoreUiState 共用同一份注册键，写入也只经 ConfigService。
+    m_configService.setValue(core::kMainWindowGeometry, saveGeometry());
     if (m_splitter != nullptr) {
-        settings.setValue(QStringLiteral("splitter"), m_splitter->saveState());
+        m_configService.setValue(core::kMainWindowSplitter, m_splitter->saveState());
     }
     if (m_table != nullptr) {
-        settings.setValue(QStringLiteral("detailColumns"), m_table->isDetailMode());
-        settings.setValue(QStringLiteral("tableHeader"), m_table->saveHeaderState());
+        m_configService.setValue(core::kMainWindowDetailColumns, m_table->isDetailMode());
+        m_configService.setValue(core::kMainWindowTableHeader, m_table->saveHeaderState());
     }
     if (m_logDockWidget != nullptr) {
-        settings.setValue(QStringLiteral("logVisible"), m_logDockWidget->isVisible());
+        m_configService.setValue(core::kMainWindowLogVisible, m_logDockWidget->isVisible());
     }
     if (m_listToggle != nullptr) {
         // 记用户的偏好而不是"窄窗口临时折叠"的瞬时状态。
-        settings.setValue(QStringLiteral("listVisible"), m_listUserVisible);
+        m_configService.setValue(core::kMainWindowListVisible, m_listUserVisible);
     }
     if (m_query != nullptr) {
-        settings.setValue(QStringLiteral("autoRefresh"), m_query->autoRefreshEnabled());
-        settings.setValue(QStringLiteral("autoRefreshSeconds"), m_query->autoRefreshSeconds());
+        m_configService.setValue(core::kMainWindowAutoRefresh, m_query->autoRefreshEnabled());
+        m_configService.setValue(core::kMainWindowAutoRefreshSeconds, m_query->autoRefreshSeconds());
     }
-    settings.endGroup();
 }
 
 void MainWindow::createUiComponent()
