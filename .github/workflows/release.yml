@@ -117,8 +117,19 @@ jobs:
         run: |
           sudo apt-get update
           # sudo apt-get install libgl1-mesa-dev libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-xinerama0 libzstd-dev
-          sudo apt install desktop-file-utils libva2 libva-drm2 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-xinerama0 libxcb-composite0 libxcb-cursor0 libxcb-damage0 libxcb-dpms0 libxcb-dri2-0 libxcb-dri3-0 libxcb-ewmh2 libxcb-glx0 libxcb-present0 libxcb-randr0 libxcb-record0 libxcb-render0 libxcb-res0 libxcb-screensaver0 libxcb-shape0 libxcb-shm0 libxcb-sync1 libxcb-util1 libxkbcommon-x11-0
-      
+          sudo apt install desktop-file-utils libva2 libva-drm2 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-xinerama0 libxcb-composite0 libxcb-cursor0 libxcb-damage0 libxcb-dpms0 libxcb-dri2-0 libxcb-dri3-0 libxcb-ewmh2 libxcb-glx0 libxcb-present0 libxcb-randr0 libxcb-record0 libxcb-render0 libxcb-res0 libxcb-screensaver0 libxcb-shape0 libxcb-shm0 libxcb-sync1 libxcb-util1 libxkbcommon-x11-0 p7zip-full
+
+      - name: "Fetch 7za (update extractor)"
+        run: |
+          set -e
+          # 7za 是更新解压助手，必须与主程序同目录分发（upgrademanager 按程序目录查找）。
+          # 用系统 p7zip 提供的 7z 可执行文件，复制为 7za 以匹配代码约定。
+          SEVENZ="$(command -v 7z || command -v 7za || true)"
+          test -n "$SEVENZ" || { echo "7z not available after p7zip-full install" >&2; exit 1; }
+          cp "$SEVENZ" ./7za
+          chmod +x ./7za
+          ./7za i | head -n 2
+
       - name: Build project
         run: |
             # 这里添加你的构建命令
@@ -145,6 +156,17 @@ jobs:
           # SUBDIRS 工程的可执行文件落在 src/app，不再假设仓库根有 yuny。
           mkdir -p AppDir/usr/bin
           cp src/app/release/yuny AppDir/usr/bin/yuny
+          # F18：发布包须带本地 CONNECT 代理助手（cdnproxy）与更新解压助手（7za），
+          # 两者都按「主程序所在目录」查找。缺任何一个都会让发行版相应功能不可用。
+          # 用 find 兼容源内/影子构建两种产物布局，找不到即失败，避免静默漏包。
+          CDN_BIN="$(find . -type f -name cdnproxy -perm -u+x -not -path './AppDir/*' | head -n 1)"
+          test -n "$CDN_BIN" || { echo "cdnproxy not found in build outputs" >&2; exit 1; }
+          cp "$CDN_BIN" AppDir/usr/bin/cdnproxy
+          chmod +x AppDir/usr/bin/cdnproxy
+          # 7za 由 CI 下载（见 "Fetch 7za" 步骤），Linux 用官方静态包。
+          test -f ./7za || { echo "7za not fetched" >&2; exit 1; }
+          cp ./7za AppDir/usr/bin/7za
+          chmod +x AppDir/usr/bin/7za
           cp resources/images/yy.png yuny.png
           cat > yuny.desktop <<'EOF'
           [Desktop Entry]
@@ -261,6 +283,17 @@ jobs:
           New-Item -ItemType Directory -Path $pkg | Out-Null
           Copy-Item "src\app\release\yuny.exe" $pkg
           Copy-Item "resources\images\ticket.ico" "$pkg\yuny.ico"
+          # F18：cdnproxy 与 7za 都按主程序目录查找，必须随包分发。
+          # 用递归查找兼容源内/影子构建布局，找不到即失败，避免静默漏包。
+          $cdn = Get-ChildItem -Path . -Recurse -Filter cdnproxy.exe -File |
+                 Where-Object { $_.FullName -notlike "*\$pkg\*" } | Select-Object -First 1
+          if (-not $cdn) { throw "cdnproxy.exe not found in build outputs" }
+          Copy-Item $cdn.FullName $pkg
+          # 7-Zip 官方 7za.exe 独立可执行包（extra），下载后校验存在。
+          Invoke-WebRequest -Uri "https://www.7-zip.org/a/7za920.zip" -OutFile 7za.zip
+          Expand-Archive -Path 7za.zip -DestinationPath ./7za-bin -Force
+          Copy-Item "./7za-bin/7za.exe" "$pkg\7za.exe"
+          if (-not (Test-Path "$pkg\7za.exe")) { throw "7za.exe not packaged" }
           # 图标已由 app.pro 的 RC_ICONS 编译进 exe，windeployqt 没有 --icon 选项。
           windeployqt --release --no-translations "$pkg\yuny.exe"
           Compress-Archive -Path "$pkg\*" -DestinationPath "$pkg.zip"
@@ -346,6 +379,18 @@ jobs:
           APP_DIR=src/app/yuny.app
           test -d "$APP_DIR"
           "${Qt6_DIR}/bin/macdeployqt" "$APP_DIR"
+          # F18：cdnproxy 与 7za 按 applicationDirPath() 查找，App bundle 下即 Contents/MacOS。
+          MACOS_DIR="$APP_DIR/Contents/MacOS"
+          CDN_BIN="$(find . -type f -name cdnproxy -perm -u+x -not -path "$APP_DIR/*" | head -n 1)"
+          test -n "$CDN_BIN" || { echo "cdnproxy not found in build outputs" >&2; exit 1; }
+          cp "$CDN_BIN" "$MACOS_DIR/cdnproxy"
+          chmod +x "$MACOS_DIR/cdnproxy"
+          # 7za：用 Homebrew 安装的 p7zip 提供，复制为 7za 匹配代码约定。
+          brew install p7zip >/dev/null 2>&1 || true
+          SEVENZ="$(command -v 7za || command -v 7z || true)"
+          test -n "$SEVENZ" || { echo "7za not available after p7zip install" >&2; exit 1; }
+          cp "$SEVENZ" "$MACOS_DIR/7za"
+          chmod +x "$MACOS_DIR/7za"
           rm -rf dmgroot
           mkdir -p dmgroot
           cp -R "$APP_DIR" dmgroot/

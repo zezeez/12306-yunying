@@ -20,6 +20,7 @@
 #include <QDateTime>
 #include <QSplashScreen>
 #include <QScreen>
+#include <QTimer>
 #include <QTimeZone>
 
 #include "app/platform/sysutil.h"
@@ -209,8 +210,13 @@ int main(int argc, char *argv[])
 
     // 走到"确认可用"：本次更新到此才算真的走完。
     // 在这之前崩溃，下次启动会按待确认标记回滚——所以这个标记必须等到
-    // 这一刻才清。
-    app::UpdateRollback::markHealthy(installRoot, currentVersionDir);
+    // 事件循环真正跑起来、首帧渲染之后再清。
+    // F15：旧实现在 show() 后、exec() 前就 markHealthy，主窗口首帧初始化
+    // 崩溃时还没进事件循环就已被认定健康，回滚标记被过早清掉。用 singleShot(0)
+    // 把确认推迟到事件循环首个事件处理（此时首帧已渲染），崩溃则标记保留待回滚。
+    QTimer::singleShot(0, &a, [installRoot, currentVersionDir]() {
+        app::UpdateRollback::markHealthy(installRoot, currentVersionDir);
+    });
 
     const int rc = a.exec();
 

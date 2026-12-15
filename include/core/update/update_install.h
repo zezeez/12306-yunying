@@ -3,7 +3,9 @@
 
 #include <QString>
 
+#include <atomic>
 #include <functional>
+#include <memory>
 
 namespace core::update {
 
@@ -85,7 +87,15 @@ struct InstallFsOps {
     std::function<bool(const QString &, const QString &)> copyFile;
 };
 // A3：shouldAbort 在每个破坏性写入边界前被调用；返回 true 表示宿主已析构或
-// 本轮已取消，函数立即以 StagingMissing 终态返回，不再改安装目录。
+// 本轮已取消（应当中止），函数立即以 StagingMissing 终态返回，不再改安装目录。
+//
+// hostAliveShouldAbort 把「宿主存活令牌 → 是否中止」的判定收敛成一处纯函数：
+// 令牌是 shared_ptr<atomic<bool>>，true 表示宿主存活；宿主析构时 reset()，
+// weak_ptr.lock() 失败；也可在退出前显式 store(false) 主动叫停安装。
+// 返回 true 的条件是「宿主已析构（weak 失效）或显式置为 false」。
+// 注意语义方向：宿主存活时必须返回 false（继续安装），切勿写反。
+bool hostAliveShouldAbort(const std::weak_ptr<std::atomic<bool>> &hostAlive);
+
 InstallResult publishStagedDirectoryWithOps(const QString &stagingDir, const QString &targetDir,
                                             const InstallFsOps &ops,
                                             const std::function<bool()> &shouldAbort = {});

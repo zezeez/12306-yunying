@@ -18,6 +18,14 @@ const char kPendingPrefix[] = "v1:";
 
 } // namespace
 
+bool hostAliveShouldAbort(const std::weak_ptr<std::atomic<bool>> &hostAlive)
+{
+    const auto alive = hostAlive.lock();
+    // 宿主已析构（weak 失效）或显式置 false → 中止；宿主存活（true）→ 继续安装。
+    // 曾在此处误写为 alive->load()（存活时返回 true），导致安装必失败，故抽出单测锁语义。
+    return !alive || !alive->load(std::memory_order_acquire);
+}
+
 // 真实文件系统操作。生产路径和注入用例的默认值都从这里取，
 // 避免"测试走假实现、线上走另一套流程"的分叉。
 // A3：调用方需要在写入边界附加取消检查，因此这是公开接口而非匿名实现。

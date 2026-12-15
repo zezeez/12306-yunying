@@ -4,6 +4,9 @@
 #include <QFile>
 #include <QTemporaryDir>
 
+#include <atomic>
+#include <memory>
+
 #include "core/update/update_install.h"
 
 namespace {
@@ -40,6 +43,10 @@ private slots:
     void publishReplacesExistingTarget();
     void publishKeepsPreviousVersionDirectory();
     void publishFailsWhenStagingIsMissing();
+    // A3：宿主存活令牌 → 是否中止的三态语义（F01 语义反转回归）。
+    void hostAliveShouldAbortWhenHostAliveIsTrue();
+    void hostAliveShouldAbortWhenTokenExplicitlyCleared();
+    void hostAliveShouldAbortWhenHostDestroyed();
     // A3：宿主已析构时写入边界必须止步，安装目录不能被半成品覆盖。
     void publishAbortsAtWriteBoundaryWhenHostGone();
     void publishReportsRestoreFailureWhenBackupCannotBeRestored();
@@ -149,6 +156,40 @@ void UpdateInstallTest::publishFailsWhenStagingIsMissing()
     QCOMPARE(result.verdict, core::update::InstallVerdict::StagingMissing);
     // 解压失败不该留下一个空目录：它看起来像装好了，实际什么都没装。
     QVERIFY(!QDir(target).exists());
+}
+
+// F01：宿主存活（令牌为 true）时绝不中止——这是曾被写反的那一态。
+// 写反会让 publishStagedDirectoryWithOps 在第一个写入边界就返回 StagingMissing，
+// 宿主正常运行时更新 100% 失败。
+void UpdateInstallTest::hostAliveShouldAbortWhenHostAliveIsTrue()
+{
+    auto token = std::make_shared<std::atomic<bool>>(true);
+    std::weak_ptr<std::atomic<bool>> weak = token;
+    QVERIFY(!core::update::hostAliveShouldAbort(weak));
+    // 重复调用仍为继续，确认无状态残留。
+    QVERIFY(!core::update::hostAliveShouldAbort(weak));
+}
+
+// 退出前主动置 false：即使 shared_ptr 还活着，也应判定为中止。
+void UpdateInstallTest::hostAliveShouldAbortWhenTokenExplicitlyCleared()
+{
+    auto token = std::make_shared<std::atomic<bool>>(true);
+    std::weak_ptr<std::atomic<bool>> weak = token;
+    token->store(false, std::memory_order_release);
+    QVERIFY(core::update::hostAliveShouldAbort(weak));
+}
+
+// 宿主析构（shared_ptr 释放）后 weak.lock() 失败：判定为中止。
+void UpdateInstallTest::hostAliveShouldAbortWhenHostDestroyed()
+{
+    std::weak_ptr<std::atomic<bool>> weak;
+    {
+        auto token = std::make_shared<std::atomic<bool>>(true);
+        weak = token;
+        QVERIFY(!core::update::hostAliveShouldAbort(weak));
+    }
+    QVERIFY(weak.expired());
+    QVERIFY(core::update::hostAliveShouldAbort(weak));
 }
 
 // 拷贝失败 + 旧版本也恢复不回去：必须报 RestoreFailed，不能降级成普通拷贝失败。

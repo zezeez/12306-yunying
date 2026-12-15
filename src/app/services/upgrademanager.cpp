@@ -645,8 +645,7 @@ void UpgradeManager::extractFinished(int exitCode, QProcess::ExitStatus status)
         // A3：宿主析构后 weak.lock() 失败；publishStagedDirectoryWithOps 会在
         // 每个破坏性写入边界再查一次，封堵"任务过了起点、管理器已析构"的窗口。
         const auto shouldAbort = [hostAlive]() {
-            const auto alive = hostAlive.lock();
-            return !alive || alive->load(std::memory_order_acquire);
+            return core::update::hostAliveShouldAbort(hostAlive);
         };
         return core::update::publishStagedDirectoryWithOps(staging, targetDir,
                                                            core::update::realInstallFsOps(),

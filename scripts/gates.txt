@@ -46,6 +46,7 @@ check_flow_timer_contract.py
 check_process_latency.py
 check_settingdialog_wiring.py
 check_shutdown_and_commit.py
+check_release_packaging.py
 check_frozen_train_purity.py
 check_config_injection.py
 check_type_codes.py

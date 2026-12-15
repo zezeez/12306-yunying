@@ -2,7 +2,9 @@
 
 > **最新状态（2026-12-14）**：来源《云映（12306 客户端）代码评审报告》，问题编号 H1–H2 / M1–M4 / A1–A6，共 12 项；**12 项全部实施并通过测试/门禁**。其中 A5 经两次需求收敛后定为「只记录 Analyse（analyzeBatch）耗时，超 10ms 告警」并完成。见下方「2026-12-14 新一轮评审修复计划」与「实施记录」。
 > 历史计划（2026-12-09）：来源 A1–A11、T1–T11，见本文件第 0–9 节。
-> 追加计划（2026-12-14 第二轮）：R2-H1–H3 / R2-M7–M8 / R2-L1–L3 / R2-L6–L8 / R2-A1–A2，共 13 项；**P0 三项（R2-H1/H2/H3）已修复并提交（`d7239fa`），其余 10 项待修复**；编号与上一轮 H/M/A 隔离，见「第二轮评审修复计划（R2）」章节。**三套编号相互独立，请勿混用。**
+> 追加计划（2026-12-14 第二轮）：R2-H1–H3 / R2-M7–M8 / R2-L1–L3 / R2-L6–L8 / R2-A1–A2，共 13 项；**P0 三项（R2-H1/H2/H3）已修复并提交（`d7239fa`），其余 10 项待修复**；编号与上一轮 H/M/A 隔离，见「第二轮评审修复计划（R2）」章节。
+> 追加计划（2026-12-15 支付域专项）：报告编号 P-H1–H3 / P-M1–M5 / P-L1–L4，共 12 项，本节映射为 `PAY-` 前缀；**已逐条核对当前代码，全部待修复（仅计划，未改代码）**，见「支付域专项修复计划（PAY）」章节。`PAY-H1` 与 `R2-L6` 同源、`PAY-H1/M1/M2` 的静默面属于 `R2-A1`，已交叉引用。
+> 追加计划（2026-12-15 全项目评审）：报告编号 F01–F43（F16 被反驳剔除，实为 42 项），本节映射为 `R3-F` 前缀；**已逐条核对当前代码，全部待修复（仅计划，未改代码）**，见「第三轮全项目评审修复计划（R3）」章节。R3 与 R2/PAY 多处同源，已交叉引用。**五套编号（H/M/A、R2、PAY、R3-F、历史 A/T）相互独立，请勿混用。**
 
 ---
 
@@ -314,6 +316,316 @@ python scripts/run_gates.py
 ```
 
 新增门禁脚本须同时加入 `scripts/gates.txt`；涉及凭据后端的用例优先用 spy 后端，不依赖 macOS Keychain / libsecret 真实服务。
+
+---
+
+## 支付域专项修复计划（PAY，2026-12-15）
+
+> 来源：用户粘贴的《支付域专项代码审查报告》（12 条独立缺陷：3 高 / 5 中 / 4 低；另有 22 条未核查候选）。
+> 编号隔离：报告 `P-H1` → `PAY-H1`，`P-M1` → `PAY-M1`，`P-L1` → `PAY-L1`；与 H/M/A、R2、历史 A/T 三套编号互不相干。
+> 状态：**12 项均已对照当前代码核对，全部待修复；本节为计划，未修改任何代码。** 核对日期 2026-12-15；报告行号是旧快照，以本节「当前位置」为准。
+> 交叉引用：`PAY-H1` 与 `R2-L6`（`paymentStateChanged` 零消费）同源，合并实施；`PAY-H1/M1/M2` 的「静默无终态」面归入 `R2-A1` 系统性改造；`PAY-M4` 独立处理。
+
+### 核对结论（与报告的偏差）
+
+| 项 | 核对结果 | 说明 |
+|---|---|---|
+| 全部 12 项 | 实质结论成立 | 高/中/低分级维持；报告行号普遍漂移，见各条当前位置 |
+| P-H3 | **需修正事实** | 取公网 IP 已由 `ifconfig.me` 改为 **STUN Binding**（`payclient.cpp:253-273`，带事务 ID 校验）；但「失败也派 `IpReady`、无就绪锁存、`PayCheckingOrder` 自环吞掉、`PayWaitingIp` 无超时」仍成立，竞态结论不变且更易命中 |
+| P-M1 | 部分已修、结论仍成立 | 已新增 `PayPageVerdict::Failed` 处理空正文（`payflow.cpp:55`、`payclient.cpp:524-527`）；但 HTTP 4xx/5xx、RedirectLimit、200 JSON 业务失败仍归 `NoPage`，`Content-Type` 仍大小写敏感且未 trim，2xx HTML 误判「已打开支付页」仍成立 |
+| P-L4 | 门禁描述略旧 | `check_pay_flow.py:69-87` 已增加 HTML 正文端点必须用 `checkReplyOk()` 的检查；但仍不校验 verdict→事件映射、用户可见出口、IP 失败先到竞态，log-and-return 静默分支照样通过 |
+| 报告第 6 节候选 | 一条过时 | 「`requestPublicIp` 盲信 ifconfig.me 返回体」已被 STUN 替代；其余 21 条未核查候选不进入本节 12 项，修复时按需评估 |
+| P-M2 / P-L2 | 保留但标注 | P-M2 候补端点语义、P-L2 取消路径可达性各有一名核查员反驳；实施前先复验范围，不直接当既定结论 |
+| 报告 P-M2 的「修复」段 | 内容错配 | 实际写的是 P-M3 的「忙时拒绝改 pending」，本节已归位到 `PAY-M3` |
+| P-H1 | 与 R2-L6 重复 | 不另立号；`PAY-H1` 扩展为「统一结局出口（含 NoPage/NoPendingOrder）」，与 `R2-L6` 合并实施 |
+
+### 总览
+
+| 优先级 | 编号 | 报告编号 | 问题 | 当前位置 | 状态 |
+|---|---|---|---|---|---|
+| P0 | PAY-H1 | P-H1 | 支付失败 / 无收银台 / 无待支付单无用户可见出口 | `src/net/pay/payclient.cpp:76-82,170-185`、`src/app/shell/mainwindow.cpp:591-597,659,923-924` | 待修复（合并 R2-L6） |
+| P0 | PAY-H2 | P-H2 | 手动支付被默认关闭的 activePay 拦截 | `src/net/pay/payclient.cpp:90-99,123-126,146-149`、`src/core/config/config_schema.cpp:60` | 待修复 |
+| P0 | PAY-H3 | P-H3 | IP 失败回包先到，`IpReady` 被自环吞掉，卡在 `PayWaitingIp` | `src/net/pay/payclient.cpp:253-273,406-429,646-665`、`src/core/payflow/payflow.cpp:90-93,128-131` | 待修复 |
+| P1 | PAY-M1 | P-M1 | 收银台回包判定盲区：错误吞成 NoPage，错误页当成成功 | `src/core/payflow/payflow.cpp:43-56`、`src/net/pay/payclient.cpp:497-529` | 待修复 |
+| P1 | PAY-M2 | P-M2 | 查询回包忽略 status/messages/isRelogin，业务错误当无订单 | `src/net/pay/payclient.cpp:286-314,562-584`、`src/core/payflow/payflow.cpp:7-13,23-33` | 待修复（先复验候补端点） |
+| P1 | PAY-M3 | P-M3 | 支付机忙时 `payAfter*Succeeded` 被静默拒绝 | `src/net/pay/payclient.cpp:170-185,237-251`、`src/core/payflow/payflow.cpp:104-114` | 待修复（报告修复段落归此） |
+| P1 | PAY-M4 | P-M4 | activePay 三处口径不一致；候补通知删掉支付截止提醒 | `src/net/orderflow/orderflowcontroller.cpp:194,291-292`、`candidateflowcontroller.cpp:279,386-387`、`src/app/services/notificationservice.cpp:96-108,177-182` | 待修复 |
+| P1 | PAY-M5 | P-M5 | 支付域不识别会话失效；payCheckNew 步骤级 fail-open | `src/net/pay/payclient.cpp:365-378,406-429,625-665` | 待修复 |
+| P2 | PAY-L1 | P-L1 | 支付页临时文件惰性回收、删除失败吞掉、短写当成功 | `src/net/transport/tempfileregistry.cpp:13-47`、`src/net/pay/payclient.cpp:531-551` | 待修复 |
+| P2 | PAY-L2 | P-L2 | `Cancelled`/`PayCancelled` 死路径，无取消入口 | `src/core/payflow/payflow.cpp:97-100`、`include/net/contracts/ipayservice.h` | 待修复（先复验可达性） |
+| P2 | PAY-L3 | P-L3 | payMethod 无下界校验，负值导致 `banks[-1]` | `src/core/config/config_bindings.cpp:180-185`、`src/net/pay/payclient.cpp:475-489` | 待修复 |
+| P2 | PAY-L4 | P-L4 | 测试与门禁盲区，固化缺陷断言 | `tests/core/payflow/tst_payflow.cpp:263-272`、`scripts/check_pay_flow.py:69-87,130-178` | 待修复（贯穿各批） |
+
+### P0 — 立即
+
+#### PAY-H1 — 统一支付结局出口（合并 R2-L6）
+
+- 核对：终态钩子 `payclient.cpp:76-82` 只 `logMessage(failureDetail)`；`paymentStateChanged` 仅 `payclient.cpp:183` 一处 emit、全仓零 connect（`ipayservice.h:56`）；`payState()` 无调用方；MainWindow 只接 `paymentPageReady`（`mainwindow.cpp:591-597`）；日志 dock 默认 hide（`:659`），仅当 QSettings 有 `logVisible` 才恢复（`:923-924`）；`NoPage`/`NoPendingOrder` 回 PayIdle，不设 failureDetail。
+- 修复方向：`IPayService` 增加可消费的结局事实（建议 `paymentFinished(PayFlowState, FailureCategory, QString detail)`，或复用既有反馈通道），终态钩子与 `NoPage`/`NoPendingOrder` 分支统一 emit；MainWindow 用 toast / 状态栏 / 日志栏自动展开展示；`payState()` 被使用或删除。与 `R2-L6`、`R2-A1` 共用同一终态收口，不重复造信号。
+- 验收：`requireActivePay` 拒绝、业务拒绝、传输失败、5xx/无页面、无待支付单、打开浏览器失败六条路径均有 GUI 可见结果；新增 `PayClient → MainWindow` 接线测试；`paymentStateChanged` 有消费者。
+
+#### PAY-H2 — 移除手动支付边上的 activePay 守卫
+
+- 核对：`requireActivePay`（`payclient.cpp:90-99`）挂两条手动成功边（`:123-126`、`:146-149`）；自动路径由控制器先判 `activePay` 再走 `Begin*Direct`（`orderflowcontroller.cpp:291-292`、`candidateflowcontroller.cpp:386-387`），不经过该守卫；默认值 `false`（`config_schema.cpp:60`）；设置项文案只说「仅打开支付页面，仍需手动支付」（`paysettingspage.cpp:29`），未声明是手动支付前置条件。
+- 修复方向：从两条手动成功边移除 `requireActivePay`，开关检查只留在自动唤起路径；用户点手动菜单即视为明确支付意图。若产品坚持保留限制，须同步默认值与文案，且失败必须按 PAY-H1 可见。
+- 验收：`activePay=false` 全新配置下点两条手动菜单仍发出 `requestPayNoCompleteOrder` / `requestCpayNoCompleteOrder`；自动路径仍受开关控制；补 PayClient 级单测。
+
+#### PAY-H3 — IP 就绪锁存 + 超时兜底
+
+- 核对：`onPublicIpReady()` 失败/空串只记日志，只要 `m_flow.isActive()` 就派 `IpReady`（`payclient.cpp:261-273`）；`PayFlow` 给所有状态注册 `IpReady` 自环（`payflow.cpp:90-93`），只有 `PayWaitingIp` 的边进入 `PayOpeningPage`（`:131`）；`PayContext` 只有 `hasPublicIp()`（`payflow.h:62`），无「IP 已结束」锁存；`payCheckNewReply`/`cpayCheckReply` 仅在 `hasPublicIp()` 时补派（`payclient.cpp:426-428,663-665`）；`PayWaitingIp` 无重试边（`payflow.cpp:71-72`）、无超时、无取消入口。测试只覆盖 IP 成功先到（`tst_payflow.cpp:88-96`）。注意取 IP 已改为 STUN，不是报告的 ifconfig.me，但竞态机理不变。
+- 修复方向：`PayContext` 增加 `ipCompleted` 锁存（成功、失败、空结果都置位），`IpReady` 仅首次有效并为失败设置可消费事实；`PayWaitingIp` 加整轮超时并接 PAY-H1 出口；补 IP 失败先到的竞态测试（订单与候补直连两条路径）。
+- 验收：IP 失败回包先于 `payCheckNew`/`cpayCheck` 到达时，状态机不永久停留 `PayWaitingIp`；用户得到可见失败而非隐藏日志；不再需要重启恢复。
+
+### P1 — 本迭代
+
+#### PAY-M1 — 收银台回包判定与假成功
+
+- 核对：`judgePayWebBusinessReply` 只把 `TransportError` 归 `TransportFailed`，其余 `!isOk()` 或 `!isHtmlPage` 一律 `NoPage`（`payflow.cpp:43-56`）；`payWebBusinessReply` 对 `NoPage` 直接 `advance(NoPage)` 回 PayIdle（`payclient.cpp:514-516`）；`Content-Type` 用大小写敏感且不 trim 的 `startsWith("text/html")`（`:503-504`）；空正文已有 `Failed` 分支（`:524-527`），但 2xx HTML 错误页仍按 `PageReady` 打开（`:511-513`）；测试把 `HttpStatusError → NoPage` 固化（`tst_payflow.cpp:263-272`）。
+- 修复方向：按 `ReplyKind` 分流——5xx/429 归 Transient，其他 4xx 与 RedirectLimit 归失败，200 JSON 业务失败走 `classifyBusinessReply` 并保留 messages；`NoPage` 升级为可消费结局（接 PAY-H1），不再静默回 PayIdle；`PageReady` 校验收银台业务标记（表单/网关字段）并显式拒绝 `Redirect*`；`Content-Type` 用 `toLower().trimmed()` 或标准 MIME 解析。
+- 验收：500/403/重定向超限/200 JSON `status=false`/`Text-HTML` 各有用例；登录页/错误页不再提示「已在浏览器中打开支付页面」；修正 `tst_payflow.cpp:272` 与 `noPageReturnsToIdle` 用例。
+
+#### PAY-M2 — 查询回包业务语义折叠
+
+- 核对：`queryNoCompleteOrderReply` 在 `replyIsOk` 通过后只取 `data.orderDBList`，把 `replyOk=true` 写死传给判定（`payclient.cpp:295-297`），不读 `status/messages/data.isRelogin`；`cqueryQueueReply` 只把 `data.flag/status/reserve_no` 交给判定（`:570-575`），不读顶层 `status/messages/data.msg`；两个判定函数把失败条件一律返回 `NoPending`（`payflow.cpp:7-13,23-33`）→ 日志「当前没有待支付的订单/候补订单」。项目内已有 `isRelogin` → `SessionExpired` 先例（`orderflowcontroller_replies.cpp`、`flowcontroller.cpp:83`）。
+- 修复方向：在 PayClient 读取 `status/messages/isRelogin/data.msg`，按 `SessionExpired` / `Transient` / 业务失败分流，不再一律无订单；候补端点实施前先复验其真实回包形态（一票反驳）。
+- 验收：登录失效返回时提示重新登录而非「没有待支付订单」；候补空 data / status=-1 有区分；补回包级测试。
+
+#### PAY-M3 — 支付机忙时的成功事件被吞
+
+- 核对：`advance()` 对拒绝事件只写「当前支付状态不接受该步骤，已忽略」（`payclient.cpp:170-185`）；订单/候补成功触发点（`payclient.cpp:237-251`、`orderflowcontroller.cpp:291-292`、`candidateflowcontroller.cpp:386-387`）没有 pending / 重试 / 用户提示；入口边只在 Idle 与三个终态（`payflow.cpp:104-114`）。报告 P-M2 的修复段落实际描述本条。
+- 修复方向：忙时被拒的 `payAfter*Succeeded` 记为 pending，当前轮进入 Idle/终态后补发；或定义「新成功事件优先」终止当前轮并开新轮（需 PAY-L2 取消能力）。最低限度也要给出用户可见事实。
+- 验收：支付机忙时订单成功最终仍打开支付页，无静默拒绝；补集成测试。
+
+#### PAY-M4 — activePay 口径统一与候补通知
+
+- 核对：控制器读轮次冻结快照（`config()` 返回 `configFor(m_context)`，`orderflowcontroller.cpp:194`、`candidateflowcontroller.cpp:279`）；`requireActivePay` 读实时 `configSnapshot()`（`payclient.cpp:90-93`）；通知读实时 `m_config->paySetting.activePay`（`notificationservice.cpp:177-182`），且候补 `activePay=true` 时文案删掉「为避免订单超时取消，请您尽快完成支付」（`:96-108`）。
+- 修复方向：统一 activePay 语义（全部冻结快照或全部触发时实时值，二选一并贯穿控制器/支付/通知）；候补通知不再仅因 `activePay=true` 删除支付截止提醒，仅在 `paymentPageReady` 确认交付后切文案（并依赖 PAY-H1 的失败反馈）。
+- 验收：轮次中切换开关不出现「不触发支付且无提醒」；反向关闭开关不会仍自动支付；补通知文案测试。
+
+#### PAY-M5 — 会话失效识别与 payForm 前置校验
+
+- 核对：`payCheckNewReply`/`cpayCheckReply` 只在 `contains("status") && !status` 时失败（`payclient.cpp:406-421,646-660`），不检查 `data.isRelogin`；空 `payForm` 仍 `advance(Succeeded)`，直到 `requestPayWebBusiness()` 才以 Protocol「支付表单缺少 tranData」失败（`:431-441`）；`payOrderInitReply`/`cpayOrderInitReply` 只用 `checkReplyOk`，任何 200 HTML 放行（`:365-378,625-635`）；PayClient 构造未注入会话失效回调（`:67-73`），全文件无 `SessionExpired` / `reportSessionLost` / `isRelogin` / `/otn/login/init`。
+- 修复方向：PayClient 接入会话失效回调（构造注入或经 NetworkStack 接线），命中 `isRelogin`、登录 HTML、业务文案时 `fail(SessionExpired) + reportSessionLost`；两个 check 回包在 `advance(Succeeded)` 前校验 `payForm`/`tranData` 非空且 `isRelogin=false`；`payOrderInit` 保持 `checkReplyOk` 通过门禁的同时扫描正文 `/otn/login/init`。
+- 验收：三类失效场景均在支付域被识别并引导重新登录；不再出现「支付表单缺少 tranData」错分类。
+
+### P2 — 加固与防回归
+
+#### PAY-L1 — 临时支付页健壮性
+
+- 核对：`TempFileRegistry::sweep()` 只在 `add()` 中调用，无定时器（`tempfileregistry.cpp:13-39`）：进程退出前无新支付页则不回收；`delete it->file` 后无条件 `erase`（`:31-35`），删除失败无日志/重试；`publishPaymentPage` 用 `written > 0` 判成功（`payclient.cpp:531-551`），未校验完整写入。
+- 修复方向：QTimer / 启动扫描主动回收，检查 `remove()` 结果并记日志/重试；支付页专用子目录并收紧权限，避免相对路径回落；`written == html.size()` 校验，短写按失败处理。
+- 验收：到期后无需新支付即清理；删除失败有日志；短写不进入 `PaySucceeded`。
+
+#### PAY-L2 — 取消契约
+
+- 核对：`PayFlow` 为活动状态注册 `Cancelled → PayCancelled`（`payflow.cpp:97-100`），但全仓无 `PayFlowEvent::Cancelled` 派发点，`IPayService` 无取消入口；`OrderFlowService::stopAll()` 不处理支付流程。实施前先复验「订单成功路径不停支付」是否属正常设计（一票反驳）。
+- 修复方向：增 `cancelPayment()` 并在用户操作/关停路径派发 `Cancelled`（终态钩子已能统一收尾）；若确认支付不可取消，则删除 `PayCancelled` 与取消边并在契约中写明，同时由 PAY-H3 超时兜底。
+- 验收：取消边可达或彻底删除；在途支付有中止手段或明确契约说明。
+
+#### PAY-L3 — payMethod 范围校验
+
+- 核对：绑定 setter 直接 `static_cast<enum PayMethodE>(v.toInt())` 无范围检查（`config_bindings.cpp:180-185`）；`requestPayWebBusiness` 只做上界检查（`< banks.size()`，`payclient.cpp:477-479`），负值仍通过并 `banks[payMethod]` 负下标访问（`:489`）。
+- 修复方向：`const int idx = v.toInt()`；`payMethod = (idx >= 0 && idx < banks.size()) ? idx : 0`；在绑定/加载处统一回落默认值。
+- 验收：配置写 -1 或越界值不越界、不崩溃，回落默认 0；补配置回归测试。
+
+#### PAY-L4 — 测试与门禁补盲
+
+- 核对：`tst_payflow.cpp` 只测纯判定函数与状态机，`:263-272` 把 `HttpStatusError → NoPage` 固化为期望，`:88-96` 只覆盖 IP 成功先到；无 PayClient 回包处理测试，也没有「界面收到失败」断言。`check_pay_flow.py:69-87` 已增加 HTML 端点 `checkReplyOk()` 检查，但 `:130-178` 仍只查结构形状，不校验 verdict→事件映射、用户可见出口、IP 失败先到竞态。
+- 修复方向：抽回包→事件纯函数或注入传输夹具，覆盖各 `ReplyKind`、`status=false`、`isRelogin`、登录 HTML、`tranData` 缺失、IP 失败先到；门禁增加「每个判定分支必须落到终态或 emit 可观察结局」检查，并修正固化缺陷的断言。门禁脚本须同时加入 `scripts/gates.txt`。
+- 验收：每批修复同步补测试与门禁；门禁能拒绝新增的 log-and-return 静默分支。
+
+### 修复顺序与端到端验收
+
+1. **P0**：PAY-H1（先建结局出口，合并 R2-L6）→ PAY-H2 / PAY-H3（失败都汇入 PAY-H1 出口）。
+2. **P1**：PAY-M1 / M2 / M5（回包语义与会话）→ PAY-M3 / M4（触发与通知）；依赖 PAY-H1，PAY-M3 若采用 pending 方案可不依赖 PAY-L2。
+3. **P2**：PAY-L1 / L3 / L2 独立加固；**PAY-L4 贯穿前三批**，每条修复同步补测试与门禁。
+4. **总门**：`QT_DIR=/c/Qt/6.12.1/mingw_64 MINGW_DIR=/c/Qt/Tools/mingw1510_64 INCREMENTAL=1 scripts/build.sh` 全绿（0 error / 0 warning、测试 0 failed、门禁全绿）。
+5. **端到端场景**（报告第 5 节）：订单/候补成功 → 支付触发或失败可见 → 通知保留支付截止提醒 → 用户有感知；不得出现「成功 → 静默失败 → 通知无提醒 → 30 分钟后自动取消」。
+
+---
+
+## 第三轮全项目评审修复计划（R3，2026-12-15）
+
+> 来源：用户粘贴的《12306 云映（yunying）代码评审报告》（68 条原始发现 → 去重 43 条 → 对抗核查剔除 F16，确认 42 项：P0×1 / P1×9 / P2×23 / P3×9）。
+> 编号隔离：报告 `F01` → `R3-F01`，依此类推；与 H/M/A、R2、PAY、历史 A/T 四套编号互不相干。F16 经报告自身反驳剔除，本节不立号。
+> 状态：**42 项均已对照当前代码核对，全部待修复；本节为计划，未修改任何代码。** 核对日期 2026-12-15；报告行号为旧快照，以本节「当前位置」为准。
+> 交叉引用：R3-F03≈R2-A1、R3-F04=R2-M8、R3-F05=R2-M7、R3-F06=R2-L3、R3-F07=R2-L1、R3-F08=R2-L2、R3-F09=R2-L6=PAY-H1、R3-F20≈P2-A5、R3-F22=R2-L8、R3-F29≈R2-A1、R3-F32=R2-A2。**已立 R2/PAY 号的不重复立号，仅在表中标注映射，实施时合并。**
+
+### 核对结论（与报告的偏差）
+
+| 项 | 核对结果 | 说明 |
+|---|---|---|
+| 全部 42 项 | 实质结论成立 | 报告行号普遍漂移；P0/P1 全部逐行复验，P2/P3 逐条核对源码与脚本 |
+| R3-F01（P0） | **成立，且更值得重视** | `upgrademanager.cpp:647-650` 的 `shouldAbort` 确为 `!alive \|\| alive->load(...)`；`m_hostAlive` 初值 true（`upgrademanager.h:110`）、仅在析构 reset（`:55`），全项目无写 false。`update_install.cpp:169` 首个写入边界前 `aborted()` 恒 true → `StagingMissing`。但 `version.h:15 UPDATE_CHECK_ENABLED 0`，发行版更新链路休眠，缺陷暂未暴露 |
+| R3-F02 | 成立 | `loginclient.cpp:607-609` 仅 `requestCheckQrCode` 有 serial 校验；其余回包（`qrFetchReply`/`passwordPrecheckReply`/`localLoginReply`/`uam*`/`webLoginReply`/`logoutReply`）均无代次；`:227 QTimer::singleShot` 未被 `beginRound` 取消 |
+| R3-F19 | 成立 | `cdnproxy.cpp:283-291` 宽限期后 `kill()` 即同步 `onTerminatedFinished()` → `finalizeProcess()` + `startPendingConfig()`，未等 `finished`；旧进程可能仍占端口 |
+| R3-F21 | 成立 | `cdnsettingscontroller.cpp:59-65` 网络线程 `if(!self)` 与 `invokeMethod(self.data(),...)` 非原子；析构只投 `cancelTest()` |
+| R3-F18 | 成立 | `release.yml:147/262/346` 三平台只复制主程序；`cdnproxy.pro` 的 `DESTDIR=$$OUT_PWD/../app` 产物不进发布包；全仓无 7za/7z 引用 |
+| R3-F23 | **成立，链条已逐行复验** | `config_store.cpp:275 noteExternalWrite` → `appconfig.cpp:242 configData.setValue` → `configdata.cpp:140-142 clearUndecodableSecret`，故 `:283-292` 的不可解码保护在 GUI 路径读到 false；空明文随后 protect 写盘（与 R2-H1 修复引入的新面相关） |
+| R3-F24 | 成立 | `configdata.cpp:89-124` 遍历所有非默认绑定逐键 `store.setValue`，秘密键每次 commit 都重新 protect |
+| R3-F13/F14 | 成立（部分与 PAY 重叠） | `payclient.cpp:90-99 requireActivePay` 读实时 `configSnapshot()`，`PayContext.config` 未赋值；`clearRound`(`:84-89`) 不清 m_submitToken。与 `PAY-M4`（activePay 口径）同源，合并实施 |
+| R3-F15 | 成立 | 回退指针 `.yunying_current` 唯一读者 `upgrademanager.cpp:484`；`updaterollback.cpp:31` 写回的 previousDir 无启动器消费；`main.cpp:213 markHealthy` 在 `show()` 后、`exec()`(`:215`) 前 |
+| R3-F26 | 成立（范围更窄） | `networkadapter.cpp:58-72` Session 分支只用匿名快照、不校验 `url.host()`；但当前「只认匿名 JSESSIONID、失败关闭」已比报告描述更收敛，凭据越界面限于匿名会话 Cookie |
+| R3-F32 | **报告行号旧，且已部分修复** | `mainwindow.cpp:334` 建 `m_session` 时 lambda 捕获 `:348` 才构造的 `m_statusPanel` 仍成立（=R2-A2）；但报告提的 `m_notifications` 构造顺序已由 R2-H3 修复上移至 `createDockWidget()` 之前，不重复立号 |
+| R3-F36 | 保留（测试项，未逐项复现） | 「网络线程边界测试实际 QSKIP」为报告结论；本轮只读核对源码/脚本，未运行单个测试确认 skip 状态，实施前先复现 |
+| R3-F38 | 部分成立 | `selftest_gates.py:30-47` 用 `importlib` 加载真实检查器模块，但多个夹具是「喂源码片段给 check_text()」而非端到端跑门禁（报告称 38 项中仅 7 项端到端） |
+| R3-F39 | 成立 | `build.sh:18 set -u` 无 `-e -o pipefail`；`:113 make \| tee build.log \| grep -E "error:\|warning:"`，grep 无匹配返回 1 被 `&&` 判为失败分支，但 make 本身非零经管道被 tee 掩盖 |
+| R3-F16 | 报告已剔除 | `cancelUpgrade` 清理路径经对抗核查反驳，不进入本节 |
+| 报告第 6 节「已知」项 | 全部仍开放 | R2-M7/M8、L1/L2/L3/L6/L7/L8、A1/A2 已在 R2 章节逐条核实；R2 三项 P0（H1/H2/H3）已修复，报告对此描述准确 |
+
+### 总览（42 项）
+
+| 优先级 | 编号 | 报告 | 问题 | 当前位置 | 状态 |
+|---|---|---|---|---|---|
+| P0 | R3-F01 | F01 | 更新安装 `shouldAbort` 语义写反，安装必失败 | `src/app/services/upgrademanager.cpp:647-650`、`src/core/update/update_install.cpp:163,169`、`include/app/services/upgrademanager.h:110` | **已修复（批次A）** |
+| P1 | R3-F02 | F02 | 登录回包无 serial 校验，乱序推进状态机 | `src/net/login/loginclient.cpp:225-230,319-327,589-595,820-847` | 待修复 |
+| P1 | R3-F19 | F19 | CDN 进程 kill 后立即同步收尾 + 重启竞争 | `src/net/cdn/cdnproxy.cpp:233-292,368` | 待修复 |
+| P1 | R3-F21 | F21 | CdnSettingsController 跨线程 QPointer TOCTOU | `src/app/controllers/cdnsettingscontroller.cpp:55-74` | 待修复（P2-A3 残留） |
+| P1 | R3-F18 | F18 | 发布包缺 cdnproxy 与 7za，发行版 CDN/更新不可用 | `cdnproxy/cdnproxy.pro:9`、`.github/workflows/release.yml:147,262,346` | **已修复（批次A）** |
+| P1 | R3-F03 | F03 | 登录失败仅 logMessage，无终态信号 | `src/net/login/loginclient.cpp`、`include/net/contracts/iloginservice.h` | 待修复（≈R2-A1） |
+| P1 | R3-F08 | F08 | 混合模式「已有待支付候补单」每轮重复 candidateFinished | `src/net/orderflow/candidateflowcontroller_replies.cpp:187-193,221` | 待修复（=R2-L2） |
+| P1 | R3-F09 | F09 | `paymentStateChanged` 零消费者，支付失败界面不可见 | `src/net/pay/payclient.cpp:76-82,183` | 待修复（=R2-L6=PAY-H1） |
+| P1 | R3-F04 | F04 | 启动匿名引导被 initLoginCookie 失败回包清空 | `src/net/login/loginclient.cpp:351-358` | 待修复（=R2-M8） |
+| P1 | R3-F05 | F05 | 匿名快照清空后无重建路径 | `candidateflowcontroller_replies.cpp:221` 链路 | 待修复（=R2-M7） |
+| P1 | R3-F06 | F06 | 余票 status=false 且 messages 空静默，等 15s 假超时 | `src/net/query/queryticket.cpp:239-254` | 待修复（=R2-L3） |
+| P1 | R3-F07 | F07 | ExistingOrder 成功不清 candidateInfo，下轮误走 Resume | `src/net/orderflow/candidateflowcontroller.cpp:355-358` | 待修复（=R2-L1） |
+| P1 | R3-F22 | F22 | 删除秘密键只删 QSettings，凭据后端残留 | `src/core/config/config_store.cpp:333-370`、`include/app/platform/secretbackend.h:53-56` | 待修复（=R2-L8） |
+| P2 | R3-F23 | F23 | 不可解码密文被空串覆盖销毁 | `src/core/config/config_store.cpp:273-316`、`src/core/config/configdata.cpp:140-142` | 待修复 |
+| P2 | R3-F24 | F24 | 每次提交重新加密全部秘密，嵌套事件循环卡顿 | `src/core/config/configdata.cpp:86-124`、`src/app/platform/secret_store.cpp` | 待修复 |
+| P2 | R3-F13 | F13 | 支付轮次未冻结配置（requireActivePay 读实时） | `src/net/pay/payclient.cpp:84-99` | 待修复（≈PAY-M4） |
+| P2 | R3-F14 | F14 | clearRound 不清 m_submitToken，可能重用旧令牌 | `src/net/pay/payclient.cpp:84-89` | 待修复 |
+| P2 | R3-F15 | F15 | 回退指针无消费方；markHealthy 时机过早 | `src/app/services/updaterollback.cpp:31`、`src/app/main.cpp:213` | **已修复（批次A，指针消费方留注记）** |
+| P2 | R3-F11 | F11 | 定时抢票跨年/int 溢出 | `src/app/presentation/grabcontroller.cpp:239-248` | 待修复 |
+| P2 | R3-F27 | F27 | 本地音乐 QUrl(musicFile) 路径构造错误 | `src/app/presentation/musiccontroller.cpp:87-88` | 待修复 |
+| P2 | R3-F28 | F28 | 登录框切回二维码页发非法事件，二维码不刷新 | `src/app/views/dialogs/logindialog.cpp:233-252,569,593` | 待修复 |
+| P2 | R3-F31 | F31 | 站点列表嵌套 exec() 无 single-flight | `src/app/presentation/flowview.cpp:176` | 待修复 |
+| P2 | R3-F32 | F32 | 构造顺序：lambda 捕获未构造的 m_statusPanel | `src/app/shell/mainwindow.cpp:334-338,348` | 待修复（=R2-A2） |
+| P2 | R3-F29 | F29 | getLoginConf 失败/空数据未区分探测失败与未登录 | `src/net/login/loginclient.cpp:646-668` | 待修复（≈R2-A1） |
+| P2 | R3-F10 | F10 | 查询失败信号无 generation，旧轮结算新轮 | `src/net/query/queryticket.cpp:208-299`、`include/net/contracts/iqueryservice.h:103` | 待修复（部分重叠 R1 P2-B1） |
+| P2 | R3-F30 | F30 | UI 状态绕过 schema 直接 QSettings | `src/app/shell/mainwindow.cpp:905,940`、`settingdialog.cpp:144-172` | 待修复 |
+| P2 | R3-F20 | F20 | CDN 单线程逐地址阻塞 + 头部上限检查不全 | `cdnproxy/main.cpp:79-82,132-136` | 待修复（≈P2-A5） |
+| P3 | R3-F12 | F12 | 候补配置冻结条件脆弱（当前 isBusy 门禁不可达） | `src/net/orderflow/candidateflowcontroller.cpp:172-218,240-257` | 待修复（逻辑脆弱点） |
+| P3 | R3-F26 | F26 | Session Cookie 无 host 校验，跨主机带 JSESSIONID | `src/net/transport/networkadapter.cpp:58-72` | 待修复（范围收窄） |
+| P3 | R3-F33 | F33 | NetworkStack 裸指针接口面靠注释约定生命周期 | `src/app/main.cpp:217-229` | 注记/加固 |
+| P3 | R3-F34 | F34 | single-flight 逻辑 app/net 两处重复实现 | `src/net/query/queryticket.cpp`、`src/app/controllers/querysessioncontroller.cpp` | 注记/加固 |
+| P3 | R3-F25 | F25 | waitForPending 后 commitNow 顺序冗余（降级注记） | `src/app/main.cpp:233-234` | 注记 |
+| P3 | R3-F17 | F17 | UPDATE_CHECK_ENABLED 0 使更新链路休眠，缺陷无测试压力 | `include/version.h:15` | 注记（随 F01 处理） |
+| P3 | R3-F35 | F35 | check_layers 前缀匹配可绕过 | `scripts/check_layers.py:38,73-90` | 待修复 |
+| P3 | R3-F36 | F36 | 网络线程边界测试实际 QSKIP | 测试套件（待复现） | 待复验后修复 |
+| P3 | R3-F37 | F37 | check_net_thread_guard 只匹配 virtual void | `scripts/check_net_thread_guard.py:49-51` | 待修复 |
+| P3 | R3-F38 | F38 | selftest_gates 夹具重实现逻辑，38 项仅 7 项端到端 | `scripts/selftest_gates.py:30-60` | 待修复 |
+| P3 | R3-F39 | F39 | build.sh set -u、tee\|grep 吞失败、增量不清产物 | `scripts/build.sh:18,113` | 待修复 |
+| P3 | R3-F40 | F40 | 发布门禁只在 ubuntu verify，win/mac job 不跑门禁 | `.github/workflows/release.yml:26-27,70,181,282` | 待修复 |
+| P3 | R3-F41 | F41 | R2-H3 检查靠子串/构造顺序硬编码 | `scripts/check_settingdialog_wiring.py:81-103` | 待修复 |
+| P3 | R3-F42 | F42 | check_ui_boundary 覆盖不足 | `scripts/check_ui_boundary.py:142-166` | 待修复 |
+| P3 | R3-F43 | F43 | check_layers 死规则/过宽豁免 | `scripts/check_layers.py:90,113,136,709` | 待修复 |
+
+（共 42 项：P0×1 / P1×12 / P2×14 / P3×15；报告总览写 P1×9/P2×23/P3×9，系分类口径差异——本表按报告正文实际编号归类，R2 已知项按报告「已知」标注计入对应级别。）
+
+### P0 — 立即（打开更新开关前必须修）
+
+#### R3-F01 — shouldAbort 语义反转
+
+- 核对：`upgrademanager.cpp:647-650` `const auto alive = hostAlive.lock(); return !alive || alive->load(acquire);` —— 宿主存活且 token 有效时返回 **true**（应中止），语义完全写反；`upgrademanager.h:110 m_hostAlive = make_shared<atomic<bool>>(true)`，全仓仅在析构 `reset()`，无写 false 点；`update_install.cpp:169` 首个写入边界 `if (aborted()) return cancelled()` → `StagingMissing`，完成回调 `:625-629` 报「安装更新包失败」。
+- 修复方向：改为 `return !alive || !alive->load(acquire)`；在 `closeEvent` / 退出前把 `m_hostAlive` 置 false 的实际意图补上（当前只在析构释放，退出期无法通知中止）；补「宿主存活→不中止」「宿主释放→中止」两个单测，补完整安装路径测试。
+- 验收：宿主存活时安装走完 staging/rename 成功；析构/退出置 false 时安装中止；`version.h` 开关打开后 CI 有完整安装路径覆盖。
+
+### P1 — 高（并发、生命周期、发布、终态）
+
+#### R3-F02 — 登录回包统一 serial 校验
+
+- 核对：仅 `loginclient.cpp:607-609` 用 `serial != m_qrPollSerial` 丢弃迟到回包；`qrFetchReply`/`passwordPrecheckReply`/`localLoginReply`/`uamPasswordReply`/`webLoginReply`/`uamtkReply`/`uamAuthClientReply`/`logoutReply` 均无代次校验，直接改 `m_context` + `advance()`；`:227 QTimer::singleShot(1000*qrRetry)` 不在 `beginRound()`(`:319-327` 只 `cancelQrPoll + context.clear()`) 的取消范围。
+- 修复方向：统一按 `serial()` 判定丢弃旧代回包；singleShot 改成员 QTimer，由 beginRound/析构统一 stop；`initLoginCookieReply` 仅成功时捕获匿名快照（合并 R3-F04）。
+- 验收：旧轮迟到回包不推进新轮；切页/重进登录页后无残留定时器；补乱序回包测试与门禁。
+
+#### R3-F19 — CDN 进程终止/重启竞争
+
+- 核对：`cdnproxy.cpp:248-292 terminateProcess()` 用 `restartScheduled` 一次性闸门，但 kill 兜底 `:283-291` 在 `process->kill()` 后同步 `onTerminatedFinished()`（`:233-246 finalizeProcess + m_phase=Idle + startPendingConfig`），未等 `finished`。
+- 修复方向：`kill()` 后等 `finished`（残留超时兜底 + 进程 detach/独立父级），确认端口释放再启新配置；析构显式 `kill + waitForFinished(短超时)`，不依赖 deleteLater。
+- 验收：连续 apply / kill 兜底路径下新旧进程不重叠、端口可绑定；与已修 H2/M1 的 Phase 状态机协同回归。
+
+#### R3-F21 — QPointer 跨线程 TOCTOU
+
+- 核对：`cdnsettingscontroller.cpp:59-65` 网络线程回调 `if (!self) return;` 后 `invokeMethod(self.data(), ..., QueuedConnection)`，两次操作非原子；析构只投 `cancelTest()`，无法保证回调不再执行。
+- 修复方向：用 `QSharedPointer`/weak_ptr 控制块或 `invokeMethod(qApp, ...)` + GUI 端弱引用校验（qApp 作为 context 时 QObject 析构自动忽略投递）；P2-A3 文档标 [x] 需同步更正。
+- 验收：GUI 对象在判空与投递之间析构的竞态测试；退出压测无 UAF。
+
+#### R3-F18 — 发布包缺 cdnproxy/7za
+
+- 核对：三平台发布只复制主程序与图标（`release.yml:147/262/346`）；`cdnproxy.pro:9 DESTDIR=$$OUT_PWD/../app` 的 helper 不在产物；全仓无 7za 引用；`version.h:15 UPDATE_CHECK_ENABLED 0`。
+- 修复方向：CI 中把 cdnproxy 与 7za（或 Qt 内置解压）纳入三平台产物并校验存在性；新增发布包清单完整性门禁。
+- 验收：三平台产物清单含 helper 与解压工具；与 R3-F01 同批，打开更新开关后端到端可更新。
+
+#### R3-F03 / F08 / F09 / F04 / F05 / F06 / F07 / F22 — 已知 R2 项，仍开放
+
+均为「失败/结束不发终态结果」同源问题，已在 R2 章节逐条核实，见 `R2-A1`（统一终态事实）与 `R2-L6`（=R3-F09=PAY-H1）。建议按 R2 设计统一终态结果信号接口（含类别、是否终态、错误消息）后逐域接入，避免逐条修复再次漂移。R3-F09 与 PAY-H1 合并实施，R3-F04 与 F02 的 `initLoginCookieReply` 修复合并。
+
+### P2 — 正确性、配置/密钥、UI
+
+#### R3-F23 — 不可解码密文被空串覆盖
+
+- 核对链条：`config_store.cpp:275 noteExternalWrite` → `appconfig.cpp:242 configData.setValue` → `configdata.cpp:140-142 clearUndecodableSecret` 先清标记；`config_store.cpp:283-292` 的 `undecodable && empty → writesToDisk=false` 保护在 GUI 路径因标记已清而失效；空明文 protect 返回 ok → `:316` 把 `""` 写盘，原密文永久丢失。
+- 修复方向：保护与清标记顺序对调；空明文不得作为「保护成功」的写入结果；`ConfigData::setValue` 对秘密键不要无条件清 undecodable（应由用户实际提供新值触发）。
+- 验收：不可解码密文经任何路径（视图 setValue / 直接 ConfigStore）都不被覆盖；补回归测试。
+
+#### R3-F24 — 每次提交重新加密全部秘密
+
+- 核对：`configdata.cpp:89-124` 遍历所有非默认绑定逐键 `store.setValue`，秘密键每次 commit 都触发 protect；叠加 `secret_store.cpp` 嵌套 QEventLoop（20s）与 `main.cpp:233-234` 退出顺序。
+- 修复方向：saveToStore 只写脏键；秘密只在值变化时保护。
+- 验收：无变更的 commit 不产生 protect 调用；补 spy 后端计数测试。
+
+#### R3-F13/F14 — 支付轮次配置未冻结 / 令牌未清
+
+- 核对：`payclient.cpp:90-99 requireActivePay` 读实时 `configSnapshot()`，`PayContext.config` 未赋值，违背每轮冻结约定（直付路径还跳过该检查）；`clearRound`(`:84-89`) 不清 `m_submitToken`。
+- 修复方向：轮次开始快照配置；结算时整体 clearRound 含令牌；与 `PAY-M4` 统一 activePay 口径一并设计。
+- 验收：轮次中改配置不影响本轮；旧 REPEAT_SUBMIT_TOKEN 不跨轮重用。
+
+#### R3-F15 — 回滚指针消费方与 markHealthy 时机
+
+- 核对：`.yunying_current` 唯一读者 `upgrademanager.cpp:484`；`updaterollback.cpp:31` 写回的 previousDir 无启动器消费；`main.cpp:213 markHealthy` 在 `show()` 后、`a.exec()`(`:215`) 前。
+- 修复方向：明确指针消费方（启动器/自举层），或删除无效写回；markHealthy 移到首帧/网络栈启动完成后。
+- 验收：新版本首帧崩溃能被回滚标记捕获；指针有明确读者。
+
+#### 其余 P2（F11/F27/F28/F31/F32/F29/F10/F30/F20）
+
+- **F11**：`grabcontroller.cpp:239 QDate(now.date().year(), MM, dd)` 跨年得到过去时间 → `:245 secs<=0` 立即开抢；`int(secs*1000)` 截断。用当年/次年推断并处理溢出。
+- **F27**：`musiccontroller.cpp:87-88 QUrl(musicFile)` 改 `QUrl::fromLocalFile`（同文件 `:27` 已正确使用）。
+- **F28**：`logindialog.cpp:233-252` 切页投递 `resumeQrPolling()`，但 `m_qrCodeReady` 在退出轮询时未清（`:569` 置位，`:593/599/605/611` 清），`scheduleQrPoll` 只在 LoginPollingQr 有效，Idle 下被拒。
+- **F31**：`flowview.cpp:176` 队列回包链里同步 `dialog.exec()` 且无 single-flight，重复触发叠模态循环。
+- **F32**：见 R2-A2，`mainwindow.cpp:334-338` lambda 捕获 `:348` 才构造的 `m_statusPanel`；补构造顺序冒烟测试。
+- **F29**：`loginclient.cpp:646-668` getLoginConf 失败/空数据以 `loginConfProbed(false)+Failed` 推进，探测失败与未登录未区分（≈R2-A1）。
+- **F10**：`queryticket.cpp:232/244 emit queryFailed(FeedbackMessage)` 无 generation，`mainwindow.cpp` 收到即 `m_querySession.settle()`，旧轮失败结算新轮；改为信号携带轮次号、settle(gen) 校验。
+- **F30**：`mainwindow.cpp:905/940`、`settingdialog.cpp:144-172` 直接 QSettings 读写 geometry/tab 等键，绕过 schema；按项目「所有键必须注册」规则收编。
+- **F20**：`cdnproxy/main.cpp:132-136` 单线程逐地址 `waitForConnected(2000)`；`:79-82` 头部上限只在 `headerEnd<0` 生效，部分头可无限增长。
+
+### P3 — 架构注记与静态检查覆盖缺口
+
+#### 架构注记（F12/F26/F33/F34/F25/F17）
+
+- **F12**：`candidateflowcontroller.cpp:172-218 entry()` 每轮 `beginEpoch + context.clear()`，冻结条件仅在 `(Begin||Resume) && !isActive()`（`:124/135/145 isActive 门禁`），当前不可达但逻辑脆弱；明确 Resume 保留进度约定并加保护。
+- **F26**：`networkadapter.cpp:58-72` Session 分支只认匿名 JSESSIONID，不校验 host；范围已收窄为匿名 Cookie，是否跨主机越界需结合 redirect 白名单评估。
+- **F33/F34/F25/F17**：NetworkStack 裸指针生命周期靠 `main.cpp:217-229` 注释约定；single-flight 在 app/net 两处重复；`main.cpp:233-234 waitForPending` 后 `commitNow` 冗余；`version.h:15` 更新开关关闭使 F01 无测试压力。均为加固/注记，随对应主项处理。
+
+#### 静态检查与测试缺口（F35–F43）
+
+- **F35/F43**：`check_layers.py:38 INCLUDE_RE` 对路径前缀匹配、`:73-90` 目录豁免、`:113/136/709` 多处白名单，可被相对路径/别名绕过，含死规则与过宽豁免。改为解析真实 include 目标并收窄豁免。
+- **F36**：网络线程边界测试疑似 QSKIP；**实施前先复现确认**，再决定补测。
+- **F37**：`check_net_thread_guard.py:51 re.findall(r"virtual\s+void\s+(\w+)")` 只匹配 virtual void，非虚/内联入口漏检。
+- **F38**：`selftest_gates.py:30-47` importlib 加载真实模块，但夹具多为喂 check_text() 片段，38 项仅约 7 项端到端；增加真实门禁进程调用。
+- **F39**：`build.sh:18 set -u` 无 `-e -o pipefail`，`:113 make | tee | grep` 吞掉构建/测试失败；增量构建不清理旧产物。改 `set -euo pipefail`、分离日志与判定、增量前校验产物新鲜度。
+- **F40**：`release.yml:26-27` verify 只在 ubuntu 跑门禁，win(`:181`)/mac(`:282`) job 仅 `needs: verify` 不复读门禁；三平台各跑一次门禁或在产物后再校验。
+- **F41**：`check_settingdialog_wiring.py:81-103` 靠构造顺序与 `Q_ASSERT(m_notifications != nullptr)` 子串硬编码；改为语义检查。
+- **F42**：`check_ui_boundary.py:142-166` 只盯 trainTypeShowVec 等少数名字，覆盖不足。
+
+### 修复顺序与端到端验收
+
+1. **P0**：R3-F01（先修语义反转 + 补完整安装路径单测），与 R3-F18、R3-F17 同批处理——**打开更新开关前必须完成**，否则 100% 用户更新失败。
+2. **P1 并发/生命周期**：R3-F02（登录 serial）与 R3-F04 合并；R3-F19 与已修 H2/M1 的 Phase 状态机协同；R3-F21 单独 PR（QPointer→context 对象）。
+3. **P1 终态（合并 R2）**：R3-F03/F05/F06/F07/F08/F09/F22 统一走 `R2-A1` 的终态事实接口；R3-F09 与 PAY-H1 合并，不重复造信号。
+4. **P2 配置/密钥**：R3-F23/F24 同批（共用 spy 后端，注意与 R2-H1/H2 回归）；R3-F13/F14 与 PAY-M4 合并；其余按文件就近修。
+5. **P2/P3 查询与检查器**：R3-F10 与 R1 P2-B1 协同；F35–F43 统一在检查器加固批次处理，F39/F40 优先（构建/CI 可信度是其他门禁的前提）。
+6. **总门**：`QT_DIR=/c/Qt/6.12.1/mingw_64 MINGW_DIR=/c/Qt/Tools/mingw1510_64 INCREMENTAL=1 scripts/build.sh` 全绿（0 error / 0 warning、测试 0 failed、门禁全绿）。
+7. **端到端场景**：打开更新后安装成功并可回滚；登录乱序回包/切页不破坏状态机；发布包含 helper 与解压工具；配置不可解码密文不被覆盖；失败路径均有可见终态——不得静默。
 
 ---
 
