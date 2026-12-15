@@ -127,13 +127,25 @@ jobs:
       - name: "Fetch 7za (update extractor)"
         run: |
           set -e
-          # 7za 是更新解压助手，必须与主程序同目录分发（upgrademanager 按程序目录查找）。
-          # 用系统 p7zip 提供的 7z 可执行文件，复制为 7za 以匹配代码约定。
-          SEVENZ="$(command -v 7z || command -v 7za || true)"
-          test -n "$SEVENZ" || { echo "7z not available after p7zip-full install" >&2; exit 1; }
-          cp "$SEVENZ" ./7za
+          # N53：绝不能用系统 p7zip 的 /usr/bin/7z——那是内部 exec /usr/lib/p7zip/7z
+          # 的 shell 包装脚本，复制进包后用户机器没装 p7zip 就解不开更新包。
+          # 下载官方 7-Zip 静态二进制（7zzs 全静态，无 libstdc++ 依赖），重命名为
+          # 7za 匹配 upgrademanager 的查找约定。
+          curl -sSL -o 7z-linux.tar.xz "https://github.com/ip7z/7zip/releases/download/23.01/7z2301-linux-x64.tar.xz"
+          tar -xJf 7z-linux.tar.xz 7zzs
+          cp 7zzs ./7za
           chmod +x ./7za
+          # 确认为真二进制而非脚本包装（ELF 魔数）。
+          head -c 4 ./7za | grep -q ELF || { echo "7za is not a standalone ELF binary" >&2; exit 1; }
           ./7za i | head -n 2
+          # 真实解压冒烟：自建归档再用产物 7za x 解包，验证更新解压链路可用。
+          printf 'N53-smoke' > /tmp/7za-smoke.txt
+          ./7za a -y /tmp/7za-smoke.7z /tmp/7za-smoke.txt >/dev/null
+          rm -f /tmp/7za-smoke.txt
+          rm -rf /tmp/7za-smoke-out
+          ./7za x -y -o/tmp/7za-smoke-out /tmp/7za-smoke.7z >/dev/null
+          grep -q 'N53-smoke' /tmp/7za-smoke-out/7za-smoke.txt || { echo "7za x smoke test failed" >&2; exit 1; }
+          rm -rf /tmp/7za-smoke.7z /tmp/7za-smoke-out
 
       - name: Build project
         run: |
@@ -158,9 +170,13 @@ jobs:
       - name: "📦 Create AppImage"
         run: |
           set -e
-          # SUBDIRS 工程的可执行文件落在 src/app，不再假设仓库根有 yuny。
+          # N51：SUBDIRS 工程的 app 目标未设 DESTDIR，单配置 Unix 构建产物在
+          # src/app/yuny（源内构建）或影子构建的等价位置，并非 release 子目录。
+          # 用 find 定位真实产物（与 cdnproxy 一致），找不到即失败，避免写死路径。
           mkdir -p AppDir/usr/bin
-          cp src/app/release/yuny AppDir/usr/bin/yuny
+          YUNY_BIN="$(find . -type f -name yuny -perm -u+x -not -path './AppDir/*' -not -path './yuny-x86_64*' | head -n 1)"
+          test -n "$YUNY_BIN" || { echo "yuny executable not found in build outputs" >&2; exit 1; }
+          cp "$YUNY_BIN" AppDir/usr/bin/yuny
           # F18：发布包须带本地 CONNECT 代理助手（cdnproxy）与更新解压助手（7za），
           # 两者都按「主程序所在目录」查找。缺任何一个都会让发行版相应功能不可用。
           # 用 find 兼容源内/影子构建两种产物布局，找不到即失败，避免静默漏包。
@@ -399,12 +415,20 @@ jobs:
           test -n "$CDN_BIN" || { echo "cdnproxy not found in build outputs" >&2; exit 1; }
           cp "$CDN_BIN" "$MACOS_DIR/cdnproxy"
           chmod +x "$MACOS_DIR/cdnproxy"
-          # 7za：用 Homebrew 安装的 p7zip 提供，复制为 7za 匹配代码约定。
-          brew install p7zip >/dev/null 2>&1 || true
-          SEVENZ="$(command -v 7za || command -v 7z || true)"
-          test -n "$SEVENZ" || { echo "7za not available after p7zip install" >&2; exit 1; }
-          cp "$SEVENZ" "$MACOS_DIR/7za"
+          # N53：与 Linux 一致，用官方独立二进制而非系统 p7zip 包装脚本，
+          # 避免用户机器没装 p7zip 时更新解压失败。mac 归档里的 7zz 改名 7za。
+          curl -sSL -o 7z-mac.tar.xz "https://github.com/ip7z/7zip/releases/download/23.01/7z2301-mac.tar.xz"
+          tar -xJf 7z-mac.tar.xz 7zz
+          cp 7zz "$MACOS_DIR/7za"
           chmod +x "$MACOS_DIR/7za"
+          # 真实解压冒烟：自建归档再用产物解包，验证更新解压链路可用。
+          printf 'N53-smoke' > /tmp/7za-smoke.txt
+          "$MACOS_DIR/7za" a -y /tmp/7za-smoke.7z /tmp/7za-smoke.txt >/dev/null
+          rm -f /tmp/7za-smoke.txt
+          rm -rf /tmp/7za-smoke-out
+          "$MACOS_DIR/7za" x -y -o/tmp/7za-smoke-out /tmp/7za-smoke.7z >/dev/null
+          grep -q 'N53-smoke' /tmp/7za-smoke-out/7za-smoke.txt || { echo "7za x smoke test failed" >&2; exit 1; }
+          rm -rf /tmp/7za-smoke.7z /tmp/7za-smoke-out
           rm -rf dmgroot
           mkdir -p dmgroot
           cp -R "$APP_DIR" dmgroot/

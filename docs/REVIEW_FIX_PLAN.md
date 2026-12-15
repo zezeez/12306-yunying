@@ -4,7 +4,8 @@
 > 历史计划（2026-12-09）：来源 A1–A11、T1–T11，见本文件第 0–9 节。
 > 追加计划（2026-12-14 第二轮）：R2-H1–H3 / R2-M7–M8 / R2-L1–L3 / R2-L6–L8 / R2-A1–A2，共 13 项；**P0 三项（R2-H1/H2/H3）已修复（`d7239fa`）；M7/M8 批次B 已修、L1–L3/L6–L8 批次C 已修；A1/A2 部分缓解（架构债保留）**；编号与上一轮 H/M/A 隔离，见「第二轮评审修复计划（R2）」章节。
 > 追加计划（2026-12-15 支付域专项）：报告编号 P-H1–H3 / P-M1–M5 / P-L1–L4，共 12 项，本节映射为 `PAY-` 前缀；**11 项已修复并通过增量构建/全测试/门禁，`PAY-L2` 经权衡保留为架构债注记**，见「支付域专项修复计划（PAY）」章节。`PAY-H1` 与 `R2-L6` 同源、`PAY-H1/M1/M2` 的静默面归入 `R2-A1`，已交叉引用。
-> 追加计划（2026-12-15 全项目评审）：报告编号 F01–F43（F16 被反驳剔除，实为 42 项），本节映射为 `R3-F` 前缀；**42 项均已实施或按评审结论补强注记，全部批次通过增量构建、全测试与 42/42 门禁**，见「第三轮全项目评审修复计划（R3）」章节。R3 与 R2/PAY 多处同源，已交叉引用。**五套编号（H/M/A、R2、PAY、R3-F、历史 A/T）相互独立，请勿混用。**
+> 追加计划（2026-12-15 全项目评审）：报告编号 F01–F43（F16 被反驳剔除，实为 42 项），本节映射为 `R3-F` 前缀；**42 项均已实施或按评审结论补强注记，全部批次通过增量构建、全测试与 42/42 门禁**，见「第三轮全项目评审修复计划（R3）」章节。R3 与 R2/PAY 多处同源，已交叉引用。
+> 追加计划（2026-12-15 第三轮后新发现）：报告编号 N01–N85 中的 21 组新发现，本节保持 `N` 前缀；按发布/配置密钥/登录会话/时钟/UI 泄漏分 A–E 五个批次实施，见「第三轮后新发现修复计划（N）」章节。**六套编号（H/M/A、R2、PAY、R3-F、历史 A/T、N）相互独立，请勿混用。**
 
 ---
 
@@ -626,6 +627,79 @@ python scripts/run_gates.py
 5. **P2/P3 查询与检查器**：R3-F10 与 R1 P2-B1 协同；F35–F43 统一在检查器加固批次处理，F39/F40 优先（构建/CI 可信度是其他门禁的前提）。
 6. **总门**：`QT_DIR=/c/Qt/6.12.1/mingw_64 MINGW_DIR=/c/Qt/Tools/mingw1510_64 INCREMENTAL=1 scripts/build.sh` 全绿（0 error / 0 warning、测试 0 failed、门禁全绿）。
 7. **端到端场景**：打开更新后安装成功并可回滚；登录乱序回包/切页不破坏状态机；发布包含 helper 与解压工具；配置不可解码密文不被覆盖；失败路径均有可见终态——不得静默。
+
+---
+
+## 第三轮后新发现修复计划（N，2026-12-15）
+
+> 来源：第三轮全项目评审后新一轮审阅报告，编号 N01–N85 中的 21 组新发现（含“新发现”与“仍未闭环”两类）。行号为报告快照位置，实施时按当前代码核对。
+> 状态：**登记完成，按 A–E 五批推进；每批增量构建 + 全测试 + 门禁全绿后提交。**
+> 同源提示：N31/N62 与 R3-F03/F08 同源；N18/N30 与 R3-F02 同源；N63 与 R1-P1-3 同源；N01/N81 与 R3-F25/R2 退出提交同源。均在本轮统一闭环。
+
+### 总览（21 组）
+
+| 批次 | 编号 | 问题 | 优先级 |
+|------|------|------|--------|
+| A 发布 | N51 | Linux AppImage 写死 `src/app/release/yuny`，实际单配置 Unix 产物在 `src/app/yuny`，`cp` 必失败 | P0 |
+| A 发布 | N53 | 7za 提取器复制 `command -v 7z`（p7zip 包装脚本）进包，最小容器缺系统 p7zip 时更新必失败 | P0 |
+| B 配置密钥 | N02 | `ConfigStore::remove` 写保护下静默丢弃且无 revision 保护，凭据删除可被嵌套循环覆盖 | P1 |
+| B 配置密钥 | N37 | `remove` 不清理 `gSecretProtectCache`，取消记住后重存同明文写回悬空钥匙串标记 | P1 |
+| B 配置密钥 | N01/N81 | 退出 `waitForPending` 后 `commitNow()` 又派生异步密钥任务，drain 竞态 | P1 |
+| B 配置密钥 | N03 | 授权码 `textChanged` 每键写秘密键 + 回填触发写 + busy 期静默丢弃 | P2 |
+| B 配置密钥 | N47 | 先输入后勾选「记住授权码」不写模型/磁盘 | P2 |
+| B 配置密钥 | N67 | 取消「记住 SendKey」从不删除已存键，旧 key 继续留盘/发通知 | P2 |
+| C 登录会话 | N18/N30 | QR 重试 `QTimer::singleShot` 未追踪，切页/登录后注入陈旧 `RetryQr` | P1 |
+| C 登录会话 | N28 | 注销不停止抢票/订单/候补/支付，旧会话后台继续轮询 | P1 |
+| C 登录会话 | N31/N62 | 登录失败事实缺失+重复弹窗；busy 无复位出口卡「登录中…」 | P1 |
+| C 登录会话 | N34 | 订单终态不清 `m_context`，`REPEAT_SUBMIT_TOKEN` 跨账号泄漏 | P1 |
+| C 登录会话 | N36 | 注销/登录失败不清 `SessionData`，B 复用 A 的乘车人/apptk | P1 |
+| D 时钟 | N09/N84 | `Ntp` udp socket 无父对象泄漏、旧 socket 排队信号误伤新 socket、超时仅连接后启动 | P2 |
+| D 时钟 | N82 | `sysutil` 用本地时间填 `tm` 致夏令时拨快 1h，`tv_nsec` 整数除法丢失毫秒 | P2 |
+| D 时钟 | N83 | 抢票横幅 `QTime::secsTo` 跨午夜变负，定时抢票取消后 1Hz 定时器不停 | P2 |
+| D 时钟 | N85 | RTT 用墙钟计时，校时拨钟产生坏样本，`int total` 溢出 | P3 |
+| E UI/泄漏 | N63 | `DoubleListWidget` 双击绕过抢票冻结 | P1 |
+| E UI/泄漏 | N66 | `traintablecontroller::present` 抢票中仍改 `SelectionModel` | P3 |
+| E UI/泄漏 | N12 | `NotifyManager` 置顶控件无父对象泄漏、退出残留 | P3 |
+| E UI/泄漏 | N16 | 6 处 `new QButtonGroup` / 对话框无父对象常驻泄漏 | P3 |
+
+### 批次 A — 发布（N51/N53）
+
+- **N51**：`release.yml` 的 AppImage 步骤写死 `cp src/app/release/yuny`；`src/app/app.pro` 未设 `DESTDIR`，单配置 Unix 构建产物为 `src/app/yuny`。改为像 `cdnproxy` 一样 `find` 可执行主程序（`test -n` 失败即中止），并在 `check_release_packaging.py` 按“实际产物定位方式”校验，不再接受写死 release 路径。
+- **N53**：`Fetch 7za` 步骤 `command -v 7z || command -v 7za` 在 Ubuntu 选中 p7zip 的包装脚本；改为优先复制独立 `7za`（`/usr/bin/7za`）或官方静态包，并在最小容器对产物跑真实 `7za x` 冒烟。门禁同步校验。
+
+### 批次 B — 配置与密钥（N02/N37/N01-N81/N03/N47/N67）
+
+- **N02/N37**：`remove()` 与 `setValue()` 对称——捕获 revision、嵌套事件循环后比对；删除意图不静默丢弃，排队并在提交结束后按“最后一次意图”合并回放；`codec->remove()` 后在 `gStateMutex` 下清理 `gSecretProtectCache` 对应条目。
+- **N01/N81**：退出路径 `commitNow()` 后循环 `waitForPending()` 至无新任务；从缓存根因减少重复 protect/remove。
+- **N03/N47**：授权码改 `editingFinished`/失焦持久化，回填用 `QSignalBlocker`；勾选「记住」时把当前编辑框文本写入模型再置标志。
+- **N67**：取消「记住 SendKey」时清空输入框并 `remove(kWxNotifySendKey)`，编辑镜像模型、持久化门控。
+
+### 批次 C — 登录会话生命周期（N18/N28/N31/N34/N36/N62）
+
+- **N18/N30**：`ScheduleQrRetry` 改为 `LoginClient` 成员 `QTimer`，`beginRound/cancelQrPoll/exitQrPolling/logout/终态/析构`统一 `stop()`，回调查 `m_roundSerial`。
+- **N28**：`logoutSucceeded/loginStateChanged(false)` 作为完整会话拆卸点，停抢票定时器、取消订单/候补/支付、清 `SessionData` 与 round 状态。
+- **N31/N62**：所有失败分支统一 `failureCategory` + 非空 detail，终态钩子作唯一失败出口，移除回包内重复 `loginMessage`；GUI busy 在所有终态复位。
+- **N34/N36**：订单终态/成功/stopAndReset/注销清 `m_context`；`SessionData` 在注销/登录失效及 `getPassengerInfoReply` 入口先清后写。
+
+### 批次 D — 时钟（N09/N82/N83/N84/N85）
+
+- **N09/N84**：`udp` 父对象化/析构删除；`clearUdp()` 先 `disconnect` 并校验 `sender()==udp`；`syncTime` 立即启动超时并接 `errorOccurred`。
+- **N82**：`toUTC().toSecsSinceEpoch()/timegm` 求纪元秒；纳秒 `qint64(msec)*1000000`。
+- **N83**：`QElapsedTimer` 单调计时 + `qMax(0,…)`；非活跃态停表。
+- **N85**：RTT 改单调时钟（`QElapsedTimer`/`steady_clock`），钳制负值，累加用 `qint64`。
+
+### 批次 E — UI 冻结与泄漏（N12/N16/N63/N66）
+
+- **N63**：`DoubleListWidget` 所有修改方法（含双击、`*All`、拖放）入口加 `if (!isEdit) return;`，补冻结测试。
+- **N66**：`present()` 用 `if (!grabbing && !m_flowActive)` 包住所选模型更新。
+- **N12/N16**：`Notify` 控件、`QButtonGroup` 父对象化或析构统一清理，早退分支 `delete`。
+
+### 修复顺序与端到端验收
+
+1. **批次 A**（发布可信度）→ **B**（配置/密钥）→ **C**（登录/会话）→ **D**（时钟）→ **E**（UI/泄漏），由易到难、风险隔离。
+2. 每批：`QT_DIR=/c/Qt/6.12.1/mingw_64 MINGW_DIR=/c/Qt/Tools/mingw1510_64 INCREMENTAL=1 scripts/build.sh` 全绿（0 error / 0 warning、全测试 0 failed、门禁全绿、自检夹具全过），随后提交。
+3. 门禁用“实际行为/结构边界”校验，避免子串硬编码；每批补对应自检夹具（违规必红、正确不误报）。
+4. 总门：五批完成后 `docs/PROJECT_STATUS.md` 与代码现状一致，工作区干净。
 
 ---
 

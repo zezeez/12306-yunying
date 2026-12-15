@@ -793,7 +793,7 @@ def fx_shutdown_commit() -> None:
 
 
 def fx_release_packaging() -> None:
-    """F40：三个发布 job 必须各自复读门禁，不能只靠 verify job。"""
+    """F40/N51/N53：发布 job 复读门禁 + 产物路径/解压器来源正确。"""
     files = [".github/workflows/release.yml", "src/app/services/upgrademanager.cpp"]
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
@@ -801,22 +801,41 @@ def fx_release_packaging() -> None:
         record("release_packaging", "未篡改工作流应绿",
                _gate_exit("check_release_packaging", root) == 0)
 
-    with tempfile.TemporaryDirectory() as td:
-        root = Path(td)
-        _copy_files(root, files)
-        yml = root / ".github/workflows/release.yml"
-        text = yml.read_text(encoding="utf-8")
-        anchor = ("      - name: Architecture gates\n"
-                  "        run: python3 scripts/run_gates.py\n\n"
-                  "      - name: Get version from tag")
-        if anchor not in text:
-            record("release_packaging", "打包 job 删除本 job 门禁必红", False,
-                   "夹具锚点缺失，无法定位 Linux job 门禁步骤")
-        else:
-            yml.write_text(text.replace(anchor, "      - name: Get version from tag", 1),
-                           encoding="utf-8")
-            record("release_packaging", "打包 job 删除本 job 门禁必红",
+    def mutate_case(label: str, old: str, new: str) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _copy_files(root, files)
+            yml = root / ".github/workflows/release.yml"
+            text = yml.read_text(encoding="utf-8")
+            if old not in text:
+                record("release_packaging", label, False, "夹具锚点缺失")
+                return
+            yml.write_text(text.replace(old, new, 1), encoding="utf-8")
+            record("release_packaging", label,
                    _gate_exit("check_release_packaging", root) != 0)
+
+    gate_anchor = ("      - name: Architecture gates\n"
+                   "        run: python3 scripts/run_gates.py\n\n"
+                   "      - name: Get version from tag")
+    mutate_case("打包 job 删除本 job 门禁必红", gate_anchor,
+                "      - name: Get version from tag")
+
+    # N51：把 find 定位改回写死 release 路径，门禁必红。
+    n51_old = ('          YUNY_BIN="$(find . -type f -name yuny -perm -u+x '
+               "-not -path './AppDir/*' -not -path './yuny-x86_64*' | head -n 1)\"\n"
+               '          test -n "$YUNY_BIN" || { echo "yuny executable not found in build outputs" >&2; exit 1; }\n'
+               '          cp "$YUNY_BIN" AppDir/usr/bin/yuny')
+    n51_new = "          cp src/app/release/yuny AppDir/usr/bin/yuny"
+    mutate_case("写死 release/yuny 产物路径必红", n51_old, n51_new)
+
+    # N53：把官方静态下载改回 command -v 包装脚本，门禁必红。
+    n53_old = ('          curl -sSL -o 7z-linux.tar.xz "https://github.com/ip7z/7zip/releases/download/23.01/7z2301-linux-x64.tar.xz"\n'
+               "          tar -xJf 7z-linux.tar.xz 7zzs\n"
+               "          cp 7zzs ./7za\n"
+               "          chmod +x ./7za")
+    n53_new = ('          SEVENZ="$(command -v 7z || command -v 7za || true)"\n'
+               '          cp "$SEVENZ" ./7za')
+    mutate_case("复制系统 p7zip 包装脚本必红", n53_old, n53_new)
 
 
 def _copy_repo(root: Path) -> None:
