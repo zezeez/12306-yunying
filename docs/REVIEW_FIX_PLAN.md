@@ -512,7 +512,7 @@ python scripts/run_gates.py
 | P3 | R3-F17 | F17 | UPDATE_CHECK_ENABLED 0 使更新链路休眠，缺陷无测试压力 | `include/version.h:15` | **注记已补强（批次F5，明确打开开关前必须保持 F01 的结构门禁与安装单测全绿）** |
 | P3 | R3-F35 | F35 | check_layers 前缀匹配可绕过 | `scripts/check_layers.py:38,73-90` | 待修复 |
 | P3 | R3-F36 | F36 | 网络线程边界测试实际 QSKIP | `include/net/common/protocolclient.h`、`tests/net/net/tst_net.cpp` | **已修复（批次F6，判定/拒绝决策可安全求值，debug/release 均跑真实跨线程断言；release 另验 send 咽喉；QSKIP 已删除）** |
-| P3 | R3-F37 | F37 | check_net_thread_guard 只匹配 virtual void | `scripts/check_net_thread_guard.py:49-51` | 待修复 |
+| P3 | R3-F37 | F37 | check_net_thread_guard 只匹配 virtual void | `scripts/check_net_thread_guard.py`、`include/net/contracts/iqueryservice.h` | **已修复（批次F7，解析所有非 const 纯虚命令 + 非虚 public 入口；原子探针用 `NET_THREAD_EXEMPT` 显式豁免；自测补两条负向夹具）** |
 | P3 | R3-F38 | F38 | selftest_gates 夹具重实现逻辑，38 项仅 7 项端到端 | `scripts/selftest_gates.py:30-60` | 待修复 |
 | P3 | R3-F39 | F39 | build.sh set -u、tee\|grep 吞失败、增量不清产物 | `scripts/build.sh:18,113` | 待修复 |
 | P3 | R3-F40 | F40 | 发布门禁只在 ubuntu verify，win/mac job 不跑门禁 | `.github/workflows/release.yml:26-27,70,181,282` | 待修复 |
@@ -610,7 +610,7 @@ python scripts/run_gates.py
 
 - **F35/F43**：`check_layers.py:38 INCLUDE_RE` 对路径前缀匹配、`:73-90` 目录豁免、`:113/136/709` 多处白名单，可被相对路径/别名绕过，含死规则与过宽豁免。改为解析真实 include 目标并收窄豁免。
 - **F36**：已复现默认构建走 `QSKIP`（release 才验 send）。修复后 `isOnNetworkThread()` 与 `allowedOnNetworkThread()` 是独立可测的决策入口，debug/release 都在 `httpTransportRejectsCrossThreadSend()` 中执行真实跨线程判定与日志断言，仅 `Q_ASSERT_X` 的终止行为限定 release 覆盖。
-- **F37**：`check_net_thread_guard.py:51 re.findall(r"virtual\s+void\s+(\w+)")` 只匹配 virtual void，非虚/内联入口漏检。
+- **F37**：已改为解析所有 `= 0` 纯虚声明中的非 const 命令，不再限返回 `void`；`MidTrainQuery` 等非虚 public 入口从头文件自动提取；`tryBeginTicketQuery()` 这类只碰原子量的探针用 `NET_THREAD_EXEMPT` 注释显式豁免，避免把任意线程安全的观察器误判为网络命令。
 - **F38**：`selftest_gates.py:30-47` importlib 加载真实模块，但夹具多为喂 check_text() 片段，38 项仅约 7 项端到端；增加真实门禁进程调用。
 - **F39**：`build.sh:18 set -u` 无 `-e -o pipefail`，`:113 make | tee | grep` 吞掉构建/测试失败；增量构建不清理旧产物。改 `set -euo pipefail`、分离日志与判定、增量前校验产物新鲜度。
 - **F40**：`release.yml:26-27` verify 只在 ubuntu 跑门禁，win(`:181`)/mac(`:282`) job 仅 `needs: verify` 不复读门禁；三平台各跑一次门禁或在产物后再校验。

@@ -4,9 +4,10 @@
 1. net 域提供唯一的 requireNetworkThread(context, entry, className, log) 实现，
    ProtocolClient/OrderFlowService/HttpTransport 全部委托它，不留复制版本；
    PayClient/QueryTicket/LoginClient/SupportClient/MidTrainQuery 都经它守卫命令入口；
-2. 各门面的命令入口清单从 I*Service 契约的 virtual void 声明自动提取，入口函数体内
-   必须调用 requireNetworkThread；MidTrainQuery 的值成员 QTimer 不经 NetworkStack 转调，
-   start/stop 仍按固定入口守卫；
+2. 各门面的命令入口清单从 I*Service 契约的**所有非 const 纯虚声明**自动提取
+   （不再只认 virtual void；返回 bool/QString 等命令同样纳入），函数体内必须调用
+   requireNetworkThread；只碰原子量的观察/占位入口用 NET_THREAD_EXEMPT 显式豁免。
+   MidTrainQuery 等非虚入口从其 public 区声明自动提取，不再硬编码 start/stop；
 3. NetworkExecutor 的 beforePostHook 是构造期常量（无 setBeforePostHook/CAS），
    返回 bool 表达"投递前准备是否被拒绝"，供调度器记录诊断；
 4. AppConfig::s_instance 是 std::atomic（不是裸指针）。
@@ -46,9 +47,70 @@ def func_body(text: str, header_re: str) -> str | None:
     return None
 
 
+DECL_NAME_RE = re.compile(
+    r"\b(?:virtual\s+)?(?:[A-Za-z_][\w:<>,*&\s]*?\s+)?([A-Za-z_]\w*)\s*\([^()]*(?:\([^()]*\)[^()]*)*\)"
+    r"\s*(const\s*)?$",
+    re.S,
+)
+
+
 def command_entries(iface_text: str) -> list[str]:
-    """从契约接口抽取 virtual void 命令；const 查询与信号不在其中。"""
-    return re.findall(r"virtual\s+void\s+(\w+)\s*\(", iface_text)
+    """从契约接口抽取所有非 const 纯虚命令。
+
+    F37：旧实现只认 `virtual void`，返回 bool/QString 的命令会被漏掉。现在按
+    `= 0` 结尾识别纯虚声明，const 观察器与显式标记 NET_THREAD_EXEMPT 的原子
+    探针排除；注释必须原样传入，否则豁免标记会被提前剥掉。
+    """
+    entries: list[str] = []
+    for chunk in iface_text.split(";"):
+        if "virtual" not in chunk or "NET_THREAD_EXEMPT" in chunk:
+            continue
+        decl = strip_comments(chunk).strip()
+        if not re.search(r"=\s*0\s*$", decl):
+            continue
+        m = re.search(
+            r"\bvirtual\s+(?:[A-Za-z_][\w:<>,*&\s]*?\s+)?([A-Za-z_]\w*)\s*\(",
+            decl,
+            re.S,
+        )
+        if m is None:
+            continue
+        name = m.group(1)
+        # `const = 0` 是只读观察器，不是命令入口。
+        if re.search(r"\bconst\s*=\s*0\s*$", decl):
+            continue
+        if name not in entries:
+            entries.append(name)
+    return entries
+
+
+def public_command_entries(header_text: str, class_name: str) -> list[str]:
+    """从非接口头的 public 区抽取非虚命令（F37）。
+
+    构造函数/析构函数、using、带函数体的内联 getter 以及 const 观察器排除。
+    这样 MidTrainQuery::start/stop 这类非虚入口新增时会自动纳入门禁。
+    """
+    block = re.search(
+        r"\bpublic\s*:([\s\S]*?)(?=\b(?:private|protected|signals)\s*:|$)", header_text
+    )
+    if block is None:
+        return []
+    entries: list[str] = []
+    for chunk in block.group(1).split(";"):
+        decl = strip_comments(chunk).strip()
+        if not decl or decl.startswith("~") or "using" in decl or "typedef" in decl:
+            continue
+        if "{" in decl or "}" in decl:
+            continue
+        m = DECL_NAME_RE.search(decl)
+        if m is None or m.group(1) == class_name:
+            continue
+        if m.group(2):
+            continue
+        name = m.group(1)
+        if name not in entries:
+            entries.append(name)
+    return entries
 
 
 def main() -> int:
@@ -69,7 +131,8 @@ def main() -> int:
     pay = strip_comments((root / "src/net/pay/payclient.cpp").read_text(encoding="utf-8"))
     query = strip_comments((root / "src/net/query/queryticket.cpp").read_text(encoding="utf-8"))
     mid = strip_comments((root / "src/net/query/midstation.cpp").read_text(encoding="utf-8"))
-    mid_h = strip_comments((root / "include/net/query/midstation.h").read_text(encoding="utf-8"))
+    mid_h_raw = (root / "include/net/query/midstation.h").read_text(encoding="utf-8")
+    mid_h = strip_comments(mid_h_raw)
     of_cpp = strip_comments((root / "src/net/orderflow/orderflowimpl.cpp").read_text(encoding="utf-8"))
     of_h = strip_comments((root / "include/net/orderflow/orderflowimpl.h").read_text(encoding="utf-8"))
 
@@ -90,12 +153,13 @@ def main() -> int:
         problems.append("midstation.h: MidTrainQuery 缺少 requireNetworkThread 声明")
 
     # 2. 各门面的命令入口守卫。
-    # P2-E3：入口清单全部从契约接口的 virtual void 声明自动提取（不再硬编码名单）——
+    # P2-E3/F37：入口清单全部从契约接口的非 const 纯虚声明自动提取（不再硬编码名单）——
     # 新增命令入口却忘加守卫时门禁自动覆盖；const 查询、原子占位/观察器不是命令，
     # 不纳入名单。Login/Support/Pay/Query 均为 ProtocolClient 门面，
     # OrderFlowService 见 2b（自带守卫）。
     def check_contract_entries(label: str, iface_path: str, impl_sources: list[tuple[str, str]]) -> None:
-        iface_text = strip_comments((root / iface_path).read_text(encoding="utf-8"))
+        # 传原文：NET_THREAD_EXEMPT 标记在注释里，先 strip 就看不见了。
+        iface_text = (root / iface_path).read_text(encoding="utf-8")
         for entry in command_entries(iface_text):
             found = False
             for src_label, src in impl_sources:
@@ -122,10 +186,16 @@ def main() -> int:
     check_contract_entries(
         "QueryTicket", "include/net/contracts/iqueryservice.h",
         [("queryticket.cpp", query)])
-    for entry in ("start", "stop"):
+    # F37：非虚命令入口从头文件 public 区自动提取；新增 start/stop 同类入口
+    # 时不再依赖这里的硬编码名单。
+    for entry in public_command_entries(mid_h_raw, "MidTrainQuery"):
         body = func_body(mid, rf"void MidTrainQuery::{entry}\(")
-        if body is None or "requireNetworkThread" not in body:
+        if body is None:
+            problems.append(f"midstation.cpp: 找不到非虚命令入口 {entry}()")
+        elif "requireNetworkThread" not in body:
             problems.append(f"midstation.cpp: MidTrainQuery::{entry}() 缺少守卫")
+    if not public_command_entries(mid_h_raw, "MidTrainQuery"):
+        problems.append("midstation.h: 未提取到 MidTrainQuery 的非虚命令入口（检查解析规则）")
 
     # 2b. P2 补充项：OrderFlowService 门面不是 ProtocolClient 子类，但同样只在
     # 网络线程改状态机。检查其自带 requireNetworkThread 守卫 + 各命令入口调用。

@@ -468,6 +468,41 @@ def fx_net_thread_guard() -> None:
             record("net_thread_guard", "接口新增命令无实现必红",
                    _gate_exit("check_net_thread_guard", root) != 0)
 
+    # F37：非 void 纯虚命令也必须自动纳入入口清单。
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _copy_files(root, files)
+        iface = root / "include/net/contracts/iloginservice.h"
+        text = iface.read_text(encoding="utf-8")
+        anchor = "    virtual void reportSessionLost() = 0;\n"
+        if anchor not in text:
+            record("net_thread_guard", "接口新增非 void 命令必红", False,
+                   "夹具锚点缺失，无法定位接口入口")
+        else:
+            iface.write_text(text.replace(
+                anchor,
+                anchor + "    virtual bool f37NonVoidCommand() = 0;\n",
+                1), encoding="utf-8")
+            record("net_thread_guard", "接口新增非 void 命令必红",
+                   _gate_exit("check_net_thread_guard", root) != 0)
+
+    # F37：非虚公共入口（MidTrainQuery::start/stop 同类）也必须自动纳入。
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _copy_files(root, files)
+        header = root / "include/net/query/midstation.h"
+        text = header.read_text(encoding="utf-8")
+        anchor = "    void stop();\n"
+        if anchor not in text:
+            record("net_thread_guard", "新增非虚命令入口必红", False,
+                   "夹具锚点缺失，无法定位 public 入口")
+        else:
+            header.write_text(text.replace(
+                anchor, anchor + "    void f37NonVirtualCommand();\n", 1),
+                encoding="utf-8")
+            record("net_thread_guard", "新增非虚命令入口必红",
+                   _gate_exit("check_net_thread_guard", root) != 0)
+
 
 def fx_layers() -> None:
     m = load("check_layers")
