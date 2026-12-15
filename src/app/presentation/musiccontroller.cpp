@@ -84,8 +84,11 @@ void MusicController::play()
                             && !(*m_config).generalSetting.customMusicPath.isEmpty()
                         ? (*m_config).generalSetting.customMusicPath
                         : (*m_config).generalSetting.musicPath;
-    if (m_player->source() != QUrl(musicFile)) {
-        m_player->setSource(QUrl(musicFile));
+    // F27：本地文件路径必须按 fromLocalFile 构造 URL；QUrl(路径) 会把 Windows
+    // 盘符当 scheme、中文/空格路径不编码，导致播放失败。
+    const QUrl fileUrl = QUrl::fromLocalFile(musicFile);
+    if (m_player->source() != fileUrl) {
+        m_player->setSource(fileUrl);
     }
     m_player->play();
 }

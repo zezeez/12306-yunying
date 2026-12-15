@@ -252,6 +252,7 @@ private slots:
     void credentialsAreNotWrittenBeforeDebouncedCommit();
     void secretIsNotProtectedWhenRememberUnchecked();
     void nestedInputIsNotOverwrittenByStaleProtect();
+    void unchangedSecretIsNotReProtected();
 
 private:
     QTemporaryDir m_dir;
@@ -1461,6 +1462,36 @@ void ConfigTest::nestedInputIsNotOverwrittenByStaleProtect()
     core::ConfigStore store;
     store.setValue(key, oldAuth);
     appConfig.commitNow();
+}
+
+// F24：整份提交对未变化的秘密不应重复调用凭据后端 protect（macOS/Linux 上
+// 每次 protect 都是一次嵌套事件循环 + 20s 超时，反复提交会卡顿、留退出尾巴）。
+void ConfigTest::unchangedSecretIsNotReProtected()
+{
+    const QString key = QString::fromLatin1(core::kLoginPasswd);
+    {
+        core::ConfigStore store;
+        store.remove(key);
+        store.sync();
+    }
+
+    CountingSecretCodec counting;
+    ScopedCodec codec(&counting);
+
+    ConfigData data;
+    data.loginInfo.keepPasswd = true;
+    data.loginInfo.passwd = QStringLiteral("hunter2");
+    data.saveToStore();
+    QCOMPARE(counting.protectCalls, 1);
+
+    // 同一明文再次整份提交：命中缓存，不再触碰后端。
+    data.saveToStore();
+    QCOMPARE(counting.protectCalls, 1);
+
+    // 明文变化才重新 protect。
+    data.loginInfo.passwd = QStringLiteral("hunter3");
+    data.saveToStore();
+    QCOMPARE(counting.protectCalls, 2);
 }
 
 QTEST_GUILESS_MAIN(ConfigTest)

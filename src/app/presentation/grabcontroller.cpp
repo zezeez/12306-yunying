@@ -9,6 +9,7 @@
 #include <QStringList>
 
 #include <algorithm>
+#include <climits>
 #include <random>
 
 #include "app/state/selectionmodel.h"
@@ -236,7 +237,16 @@ bool GrabController::scheduleFixedTime()
     QDateTime end(now);
     QStringList dateList = (*m_config).grabSetting.grabTicketDate.split('-');
     if (dateList.size() > 1) {
-        end.setDate(QDate(now.date().year(), dateList[0].toInt(), dateList[1].toInt()));
+        const int month = dateList[0].toInt();
+        const int day = dateList[1].toInt();
+        int year = now.date().year();
+        QDate target(year, month, day);
+        // F11：12 月配置 1 月日期时，QDate 落在已过去的当年 -> secs<=0 立即开抢。
+        // 推断为次年同月日（若 2/29 在次年无效，midnight 回退由 QDate 处理）。
+        if (target.isValid() && target < now.date()) {
+            target = QDate(year + 1, month, day);
+        }
+        end.setDate(target.isValid() ? target : now.date());
     }
     end.setTime(QTime((*m_config).grabSetting.grabTicketHour,
                       (*m_config).grabSetting.grabTicketMinute,
@@ -245,7 +255,10 @@ bool GrabController::scheduleFixedTime()
     if (secs <= 0) {
         return false;
     }
-    m_fixedTimer->start(int(secs * 1000));
+    // F11：secs*1000 可能超出 int（跨年可到一年），clamp 到 QTimer 可接受上限，
+    // 避免 int 溢出成负数导致定时器立即触发。
+    const qint64 millis = qMin(secs * 1000, qint64(INT_MAX));
+    m_fixedTimer->start(static_cast<int>(millis));
     // 按时刻触发是 fixedTimeGrab 这一件事，不碰 grab_mode：
     // 用户选的轮询节奏与本次排队时间互不覆盖。
     postLog(_("定时抢票已排队，触发时间%1；刷票模式保持不变")

@@ -490,13 +490,13 @@ python scripts/run_gates.py
 | P1 | R3-F06 | F06 | 余票 status=false 且 messages 空静默，等 15s 假超时 | `src/net/query/queryticket.cpp:239-254` | **已修复（批次C，=R2-L3）** |
 | P1 | R3-F07 | F07 | ExistingOrder 成功不清 candidateInfo，下轮误走 Resume | `src/net/orderflow/candidateflowcontroller.cpp:355-358` | **已修复（批次C，=R2-L1）** |
 | P1 | R3-F22 | F22 | 删除秘密键只删 QSettings，凭据后端残留 | `src/core/config/config_store.cpp:333-370`、`include/app/platform/secretbackend.h:53-56` | **已修复（批次C，=R2-L8）** |
-| P2 | R3-F23 | F23 | 不可解码密文被空串覆盖销毁 | `src/core/config/config_store.cpp:273-316`、`src/core/config/configdata.cpp:140-142` | 待修复 |
-| P2 | R3-F24 | F24 | 每次提交重新加密全部秘密，嵌套事件循环卡顿 | `src/core/config/configdata.cpp:86-124`、`src/app/platform/secret_store.cpp` | 待修复 |
+| P2 | R3-F23 | F23 | 不可解码密文被空串覆盖销毁 | `src/core/config/config_store.cpp:273-316`、`src/core/config/configdata.cpp:140-142` | **已修复（批次E，在 noteExternalWrite 清标记前读取 undecodable 状态，空明文不再覆盖原密文）** |
+| P2 | R3-F24 | F24 | 每次提交重新加密全部秘密，嵌套事件循环卡顿 | `src/core/config/configdata.cpp:86-124`、`src/app/platform/secret_store.cpp` | **已修复（批次E，(codec,明文)→密文缓存，明文未变复用密文不再 protect；codec 变更自动失效；tst_config 47→48）** |
 | P2 | R3-F13 | F13 | 支付轮次未冻结配置（requireActivePay 读实时） | `src/net/pay/payclient.cpp:84-99` | **已修复（批次D1/D2，requireActivePay 守卫移除，自动路径用控制器冻结快照）** |
 | P2 | R3-F14 | F14 | clearRound 不清 m_submitToken，可能重用旧令牌 | `src/net/pay/payclient.cpp:84-89` | **已修复（批次D2，手动续付入口清空陈旧令牌，自动直付保留订单成功时注入的新令牌）** |
 | P2 | R3-F15 | F15 | 回退指针无消费方；markHealthy 时机过早 | `src/app/services/updaterollback.cpp:31`、`src/app/main.cpp:213` | **已修复（批次A，指针消费方留注记）** |
-| P2 | R3-F11 | F11 | 定时抢票跨年/int 溢出 | `src/app/presentation/grabcontroller.cpp:239-248` | 待修复 |
-| P2 | R3-F27 | F27 | 本地音乐 QUrl(musicFile) 路径构造错误 | `src/app/presentation/musiccontroller.cpp:87-88` | 待修复 |
+| P2 | R3-F11 | F11 | 定时抢票跨年/int 溢出 | `src/app/presentation/grabcontroller.cpp:239-248` | **已修复（批次E，目标日期早于今天推断为次年，millis clamp 到 INT_MAX）** |
+| P2 | R3-F27 | F27 | 本地音乐 QUrl(musicFile) 路径构造错误 | `src/app/presentation/musiccontroller.cpp:87-88` | **已修复（批次E，改用 QUrl::fromLocalFile）** |
 | P2 | R3-F28 | F28 | 登录框切回二维码页发非法事件，二维码不刷新 | `src/app/views/dialogs/logindialog.cpp:233-252,569,593` | 待修复 |
 | P2 | R3-F31 | F31 | 站点列表嵌套 exec() 无 single-flight | `src/app/presentation/flowview.cpp:176` | 待修复 |
 | P2 | R3-F32 | F32 | 构造顺序：lambda 捕获未构造的 m_statusPanel | `src/app/shell/mainwindow.cpp:334-338,348` | 待修复（=R2-A2） |

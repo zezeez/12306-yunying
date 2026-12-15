@@ -28,6 +28,13 @@ QStringList gTrackedKeys;
 QList<ConfigStore::SuppressedWrite> gSuppressedWrites;
 // 解不开的秘密键（进程级）：磁盘上的原密文要原样保留，见 ConfigStore::isUndecodableSecret。
 QSet<QString> gUndecodableSecrets;
+// F24：秘密键最近一次成功保护的 (明文 → 密文) 缓存。saveToStore() 每次整份提交
+// 都为所有秘密键重新 protect，在 macOS/Linux 上会为每个键跑一次嵌套事件循环
+// 等钥匙串/DPAPI，造成卡顿与退出尾巴。明文没变就复用上次密文，不再调用后端。
+// 明文本来就以明文存在于活模型里，缓存不增加暴露面。
+// 值里带 codec 指针：切换后端（测试/热插拔）后缓存自动失效，
+// 绝不拿旧后端加密的密文当新后端的结果写盘。
+QHash<QString, QPair<const SecretCodec *, QPair<QString, QString>>> gSecretProtectCache;
 
 } // namespace
 
@@ -266,6 +273,17 @@ void ConfigStore::setValue(const QString &key, const QVariant &value)
         writesToDisk = false;
     }
 
+    // PAY/F23：不可解码标记必须在 noteExternalWrite 之前读取。noteExternalWrite
+    // 会经 ConfigData::setValue 清掉该标记（把写入视为"用户重新给了值"），
+    // 若放到它之后读，GUI 路径上 undecodable 恒为 false，保护形同虚设，空明文
+    // 会被 protectSecret("") 当成成功写盘，原密文永久丢失。
+    const bool secretWrite = binding != nullptr && binding->secret && writesToDisk;
+    bool undecodable = false;
+    if (secretWrite) {
+        QMutexLocker locker(&gStateMutex);
+        undecodable = gUndecodableSecrets.contains(key);
+    }
+
     // R2-H2：先把本次明文同步进模型，再保护。protectSecret() 在 macOS/Linux
     // 会跑嵌套事件循环等待钥匙串进程；期间后续按键会重入本函数、用更新的值
     // 再次同步模型。先写模型保证它始终跟随最新输入；记录此刻版本用于返回后
@@ -279,28 +297,43 @@ void ConfigStore::setValue(const QString &key, const QVariant &value)
     // R2-H1：只有确实要落盘时才调用 protectSecret。未勾选"记住密码/授权码"
     // 时 writesToDisk=false，绝不能碰系统凭据后端——否则 macOS/Linux 上仍会
     // 把明文写进钥匙串、弹授权框。模型同步已在上方完成，本次登录照常可用。
-    if (binding != nullptr && binding->secret && writesToDisk) {
-        bool undecodable = false;
-        {
-            QMutexLocker locker(&gStateMutex);
-            undecodable = gUndecodableSecrets.contains(key);
-        }
+    if (secretWrite) {
         if (undecodable && coerced.toString().isEmpty()) {
             qWarning().noquote() << "config secret" << key
                        << "keeps its unreadable ciphertext (no new value)";
             writesToDisk = false;
         } else {
-            const auto encoded = protectSecret(key, coerced.toString());
-            if (!encoded.ok) {
-                qWarning().noquote() << "config secret" << key
-                           << "not persisted:" << encoded.error;
-                writesToDisk = false;
+            const QString plain = coerced.toString();
+            // F24：明文未变则复用上次密文，不再为每个整份提交都跑一次钥匙串/DPAPI
+            // protect（macOS/Linux 上是嵌套事件循环 + 20s 超时）。
+            const SecretCodec *codecNow = secretCodec();
+            QString cachedCipher;
+            bool cacheHit = false;
+            {
+                QMutexLocker locker(&gStateMutex);
+                const auto it = gSecretProtectCache.constFind(key);
+                if (it != gSecretProtectCache.constEnd() &&
+                    it->first == codecNow && it->second.first == plain) {
+                    cachedCipher = it->second.second;
+                    cacheHit = true;
+                }
+            }
+            if (cacheHit) {
+                onDisk = QVariant(cachedCipher);
             } else {
-                onDisk = QVariant(encoded.value);
-                // 写成功即表示用户重新给了凭据：这个键不再"解不开"。
-                {
-                    QMutexLocker locker(&gStateMutex);
-                    gUndecodableSecrets.remove(key);
+                const auto encoded = protectSecret(key, plain);
+                if (!encoded.ok) {
+                    qWarning().noquote() << "config secret" << key
+                               << "not persisted:" << encoded.error;
+                    writesToDisk = false;
+                } else {
+                    onDisk = QVariant(encoded.value);
+                    {
+                        QMutexLocker locker(&gStateMutex);
+                        gSecretProtectCache.insert(key, qMakePair(codecNow, qMakePair(plain, encoded.value)));
+                        // 写成功即表示用户重新给了凭据：这个键不再"解不开"。
+                        gUndecodableSecrets.remove(key);
+                    }
                 }
             }
         }
