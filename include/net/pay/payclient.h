@@ -87,6 +87,9 @@ private:
     // 支付页缓存文件的写入结果也要变成事件，不能只写日志后让状态机停在原地。
     void publishPaymentPage(const QByteArray &html);
 
+    // PAY-M3：支付机忙时被拒的自动唤起意图挂起到下一轮，Idle/终态后补发。
+    void flushPendingAutoPay();
+
     net::TempFileRegistry &m_tempFiles;
     net::StunClient &m_stun;
     core::payflow::PayFlow m_flow;
@@ -97,6 +100,8 @@ private:
     QString m_warmPublicIp;
     // PAY-M5：会话失效通知钩子（见 setSessionLostNotifier）。
     std::function<void()> m_sessionLostNotifier;
+    // PAY-M3：忙时被拒的自动唤起意图（0=无，1=订单成功，2=候补成功）。
+    int m_pendingAutoPay = 0;
 };
 
 #endif // NET_PAYCLIENT_H

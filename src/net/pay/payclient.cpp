@@ -194,6 +194,12 @@ void PayClient::advance(PayFlowEvent event)
     if (result != DispatchResult::Rejected) {
         emit paymentStateChanged(m_flow.state());
     }
+    // PAY-M3：本轮落到空闲/终态后，补发此前被拒的自动唤起意图。用 queued
+    // 投递避免在 dispatch/终态钩子的调用栈内递归进入下一轮状态机。
+    if (m_pendingAutoPay != 0 && !m_flow.isActive()) {
+        QMetaObject::invokeMethod(this, &PayClient::flushPendingAutoPay,
+                                  Qt::QueuedConnection);
+    }
 }
 
 void PayClient::fail(core::FailureCategory category, const QString &detail)
@@ -290,6 +296,13 @@ void PayClient::payAfterOrderSucceeded()
     if (!requireNetworkThread("payAfterOrderSucceeded")) {
         return;
     }
+    // PAY-M3：支付机忙时若直接 advance，BeginOrderDirect 会被状态机 Rejected
+    // 并静默丢弃，用户出票成功却永远等不到支付页。挂起意图，待本轮 Idle/终态后补发。
+    if (m_flow.isActive()) {
+        m_pendingAutoPay = 1;
+        logMessage(_("当前正在处理另一笔支付，订单支付将在其完成后自动继续"));
+        return;
+    }
     advance(PayFlowEvent::BeginOrderDirect);
 }
 
@@ -298,7 +311,30 @@ void PayClient::payAfterCandidateSucceeded()
     if (!requireNetworkThread("payAfterCandidateSucceeded")) {
         return;
     }
+    if (m_flow.isActive()) {
+        m_pendingAutoPay = 2;
+        logMessage(_("当前正在处理另一笔支付，候补订单支付将在其完成后自动继续"));
+        return;
+    }
     advance(PayFlowEvent::BeginCandidateDirect);
+}
+
+void PayClient::flushPendingAutoPay()
+{
+    if (m_pendingAutoPay == 0) {
+        return;
+    }
+    // 只在回到空闲/终态时补发；补发前先清标志，避免递归重入再次触发。
+    if (m_flow.isActive()) {
+        return;
+    }
+    const int pending = m_pendingAutoPay;
+    m_pendingAutoPay = 0;
+    if (pending == 1) {
+        advance(PayFlowEvent::BeginOrderDirect);
+    } else if (pending == 2) {
+        advance(PayFlowEvent::BeginCandidateDirect);
+    }
 }
 
 void PayClient::requestPublicIp()
