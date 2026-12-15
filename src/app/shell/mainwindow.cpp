@@ -378,7 +378,7 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     connect(playMusicPb, &QPushButton::clicked, m_music, &app::MusicController::toggle);
 
     // 抢票状态机与界面解耦：控制器只发信号，按钮文案/面板禁用/进度条都在这里接线。
-    m_grab = new app::GrabController(m_executor, m_loginService, m_orderFlow, m_config,
+    m_grab = new app::GrabController(m_executor, m_orderFlow, m_config,
                                      m_selection->selection(), m_logBus, this);
     m_grab->setShowPriceProvider([this]() { return m_showTicketPrice; });
     // P1-1：抢票停止时统一走 QuerySessionController 的轮次失效（推进代次+cancel），
@@ -400,11 +400,6 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     connect(grabTicketPb, &QPushButton::clicked, m_grab, &app::GrabController::toggle);
     connect(m_grab, &app::GrabController::confirmationRequested,
             m_flowView, &app::FlowView::showConfirmation);
-    // 启动前的登录探测失败：明确告知用户，并把登录页摆出来，而不是静默停住。
-    connect(m_grab, &app::GrabController::loginRequired, this, [this]() {
-        m_flowView->showError(tr("抢票未启动"), tr("登录态已失效，请先登录后再开始抢票。"));
-        m_session->showLogin();
-    });
     connect(m_selection->selection(), &SelectionModel::passengersChanged,
             this, [this]() { m_selection->clearFieldErrors(); });
     connect(m_selection->selection(), &SelectionModel::trainsChanged,
@@ -1194,7 +1189,7 @@ void MainWindow::queryTicket()
             // 发起查询时就把这一轮要用的选择/配置冻结成值：回包线程直接用它分析，
             // 不会在半路回读界面控件，也不需要 GUI 事后再通知一次。
             // P1-2：只有真正进入 Grabbing 才按抓票语义分析/下单。
-            // Pending/WaitingLogin 期间手动查询（含 F5）按普通余票查询处理，
+            // Pending 期间手动查询（含 F5）按普通余票查询处理，
             // 排队期绝不能因 canBooking>0 在预定时刻前下单。
             const bool grabbing = (m_grab != nullptr && m_grab->isGrabbing());
             // A1：冻结请求的全部输入交给纯函数构建；窗口只保留控件读取与 UI 副作用。

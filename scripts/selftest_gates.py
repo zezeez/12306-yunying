@@ -12,12 +12,12 @@
 覆盖门禁：
   - check_query_generation  (GATES-2 replace 架空 → advance() 结构检查)
   - check_flow_strategy     (GATES-3 \b 边界 → 显式 lookaround)
-  - check_login_probe       (CPL-5 漏 onLoginConfProbed 第三分支)
+  - check_login_probe       (抢票前置登录探测残留必红)
   - check_config_service    (CPL-2 只扫 views → 整个 app)
   - check_redaction         (CPL-1 漏 printf 家族 / cdnproxy 不在范围)
   - check_layers            (CPL-3 放行 QThread → 所有权检查)
   - check_net_thread_guard  (P2 补充 OrderFlowService 入口守卫)
-  - check_login_probe       (CPL-5 第三分支 stop() 检查)
+  - check_login_probe       (反向锁定：GrabController 无探测符号)
   - check_cdn_lifetime_deep (GATES-6 跨行/[=] 捕获 + 逐函数代次校验)
   - project_status          (GATES-10 套件数以 SUBDIRS 为准、漏接线失败)
   - check_shutdown_and_commit (P3-3 进度框主窗宿主 / P3-4 取消退出统一清理口)
@@ -665,7 +665,7 @@ def fx_public_ip_cache() -> None:
 
 
 def fx_login_probe() -> None:
-    """CPL-5：验证门禁确实检查 onLoginConfProbed 未登录分支的 stop()。"""
+    """抢票前不再探测登录态：GrabController 残留探测符号必须被门禁抓住。"""
     files = [
         "include/net/contracts/iloginservice.h",
         "src/net/login/loginclient.cpp",
@@ -673,26 +673,21 @@ def fx_login_probe() -> None:
         "include/app/presentation/grabcontroller.h",
         "tests/app/fakes.h",
         "src/net/networkstack.cpp",
+        "src/app/main.cpp",
+        "src/app/shell/mainwindow.cpp",
     ]
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
         _copy_files(root, files)
         record("login_probe", "未篡改最小集应绿",
                _gate_exit("check_login_probe", root) == 0)
-        # 删除 onLoginConfProbed 里未登录分支的 stop()，门禁必须红。
+        # 往 GrabController 注入被移除的前置探测符号，门禁必须红。
         gc = root / "src/app/presentation/grabcontroller.cpp"
         text = gc.read_text(encoding="utf-8")
-        marker = "void GrabController::onLoginConfProbed"
-        m = re.search(r"void GrabController::onLoginConfProbed\([\s\S]{0,500}?\n\}", text)
-        if m:
-            body = m.group(0)
-            new_body = re.sub(r"\bstop\(\)\s*;", "", body)
-            gc.write_text(text.replace(body, new_body, 1), encoding="utf-8")
-            record("login_probe", "删除未登录分支 stop() 必红",
-                   _gate_exit("check_login_probe", root) != 0)
-        else:
-            record("login_probe", "删除未登录分支 stop() 必红", False,
-                   "夹具锚点缺失")
+        gc.write_text(text + "\nvoid GrabController::legacyProbe() { getLoginConf(); }\n",
+                      encoding="utf-8")
+        record("login_probe", "抢票侧残留 getLoginConf 必红",
+               _gate_exit("check_login_probe", root) != 0)
 
 
 def fx_config_alias_write() -> None:

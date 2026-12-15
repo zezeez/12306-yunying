@@ -11,11 +11,10 @@
 
 class ConfigData;
 namespace net { class NetworkExecutor; }
-class ILoginService;
 class IOrderFlowService;
 class QTimer;
 class SelectionModel;
-namespace core { class LogBus; struct FeedbackMessage; }
+namespace core { class LogBus; }
 
 namespace app {
 
@@ -28,9 +27,12 @@ namespace app {
 enum class GrabState {
     Idle,          // 未开始
     Pending,       // 定时抢票已排队：按钮显示「停止」，但查询条件仍可改
-    WaitingLogin,  // 到点/确认后先探测登录态，确认可登录才抓票（fail-closed）
     Grabbing,      // 正在抓票
 };
+
+// 登录态不再在抢票前单独探测：5 分钟保活定时器持续维护登录态，且下单/候补
+// 流程的第一步（requestCheckUser / chechFace）会在登录失效时要求重新登录。
+
 
 // 抢票状态机：开始/停止、定时抢票、各刷票模式的轮询间隔、维护窗口避让。
 //
@@ -46,7 +48,7 @@ public:
     //
     // log 是日志总线：控制器不再自己声明 logMessage 信号，所有提示统一
     // 走 core::LogBus，日志只有一个出口（见 ARCHITECTURE.md）。
-    GrabController(net::NetworkExecutor *executor, ILoginService *login, IOrderFlowService *orderFlow, const ConfigData *config, SelectionModel *selection,
+    GrabController(net::NetworkExecutor *executor, IOrderFlowService *orderFlow, const ConfigData *config, SelectionModel *selection,
                    core::LogBus *log, QObject *parent = nullptr);
 
     // 三态状态机：调用方按需要问「现在是什么状态」，不用自己猜。
@@ -55,7 +57,7 @@ public:
     bool isGrabbing() const { return m_state == GrabState::Grabbing; }
     // 定时抢票已排队：还没开始抓，但已经进入抓票流程。
     bool isPending() const { return m_state == GrabState::Pending; }
-    // 抓票已启动（含排队与登录探测）：界面据此进入/退出抓票模式。
+    // 抓票已启动（含排队）：界面据此进入/退出抓票模式。
     bool isActive() const { return m_state != GrabState::Idle; }
     // 余票/票价是界面状态，不再从配置模型读取；由主窗口注入当前值。
     void setShowPriceProvider(std::function<bool()> provider) { m_showPriceProvider = std::move(provider); }
@@ -70,9 +72,6 @@ public:
     // 调用本方法结算挂起的确认（状态回 Idle），使下次 start() 能重新弹框。
     void rejectPendingConfirmation();
     bool confirmationPending() const { return m_confirmation == ConfirmationState::Pending; }
-
-    // A3：登录探测看门狗超时（毫秒）。默认 10s；测试可缩短以免拖慢套件。
-    void setLoginProbeTimeoutMs(int ms);
 
 public slots:
     // 界面入口：现在是空闲就开始，否则就是停。
@@ -94,8 +93,6 @@ signals:
                                FlowPromptStyle style, const FlowConfirmation &onYes);
     // 抓票期间把票价显示切回余票。
     void switchPriceDisplayRequested();
-    // 启动前的登录探测失败：抢票没有开始，需要用户先登录。
-    void loginRequired();
     // 启动前校验未通过：field 是 from/to/passenger/train/seat，界面据此聚焦并高亮。
     void validationFailed(const QString &field, const QString &message);
     void progressMaximumChanged(int maximum);
@@ -111,15 +108,6 @@ private:
     // 定时抢票排队：返回 true 表示已进入排队（Pending），false 表示直接开抓。
     bool scheduleFixedTime();
     void startAfterConfirmation();
-    // 普通启动与定时到点共用的 preflight：先探测登录态，确认已登录再抓票。
-    void beginGrabWithLoginProbe();
-    void onLoginConfProbed(bool isLogin);
-    // F29：探测失败（HTTP/空数据）不是"未登录"，只脱离等待并提示重试。
-    void onLoginProbeFailed(const core::FeedbackMessage &message);
-    // A3：登录探测被状态机拒绝时的即时处理（脱离 WaitingLogin）。
-    void onLoginProbeRejected();
-    // A3：登录探测 10s 超时兜底；超时后状态回 Idle，迟到回包按状态隔离丢弃。
-    void onLoginProbeTimeout();
     // 把这一轮的选择一次性投递给网络线程：乘车人、席别与车次必须是同一份。
     void publishSelectionSnapshot();
     // 轮询计时器到点：按当前刷票模式算间隔并发一次查询。
@@ -130,8 +118,6 @@ private:
     QString grabPromptHtml() const;
 
     net::NetworkExecutor *m_executor = nullptr;
-
-    ILoginService *m_login = nullptr;
 
     // 日志总线：提示统一从这里出去，控制器不再自己声明 logMessage 信号。
     core::LogBus *m_log = nullptr;
@@ -144,9 +130,6 @@ private:
     QTimer *m_fixedTimer = nullptr;
     QTimer *m_progressTimer = nullptr;
     QTimer *m_skipMaintenanceTimer = nullptr;
-    // A3：登录探测的超时兜底定时器（单次触发）。代次由 WaitingLogin 状态本身
-    // 承担：超时后回 Idle，迟到回包在 onLoginConfProbed 处因状态不符被丢弃。
-    QTimer *m_loginProbeTimer = nullptr;
 
     // 抢票的三个状态：空闲 / 定时排队 / 正在抓。
     GrabState m_state = GrabState::Idle;

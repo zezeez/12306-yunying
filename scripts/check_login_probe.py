@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
-"""A3 门禁：抢票登录前置探测不得永久卡在 WaitingLogin。
+"""登录探测门禁：协议事实完整 + 抢票前不再重复探测登录态。
 
-三处修复必须同时在位：
-1. ILoginService 发布 loginProbeRejected 事实；LoginClient::getLoginConf 在
-   !canBeginConf() 时立即 emit，而不是静默丢弃；
-2. LoginProbingConf/Succeeded 边补发 loginConfProbed(true)（已登录探测结论）；
-3. GrabController 连接拒绝事实 + 10s 超时看门狗，回包/拒绝/超时都脱离 WaitingLogin。
+两类检查：
+1. 登录探测协议仍须完整（启动探测、二维码登录等仍依赖它）：
+   - ILoginService 发布 loginProbeRejected；LoginClient::getLoginConf 在
+     !canBeginConf() 时立即 emit，而不是静默丢弃；
+   - LoginProbingConf/Succeeded 边补发 loginConfProbed(true)；
+   - 探测失败（HTTP/空数据）走 loginProbeFailed，不伪装成未登录。
+2. 抢票/下单/候补启动前不再单独探测登录态：5 分钟保活维护登录态，失效时
+   由下单/候补流程第一步（requestCheckUser / chechFace）要求重新登录。
+   GrabController 不得再持有 ILoginService、WaitingLogin 状态、探测看门狗或
+   loginRequired 信号；getLoginConf 只应由启动时调用。
 
 Run:  python scripts/check_login_probe.py [--root DIR]
 Exit code 0 = clean, 1 = violations found.
@@ -88,44 +93,24 @@ def main() -> int:
         if "emit loginConfProbed(true)" not in eb:
             problems.append("loginclient.cpp: 已登录探测须 emit loginConfProbed(true)")
 
-    # 3. GrabController 拒绝连接 + 超时看门狗 + 两处收尾。
-    if "loginProbeRejected" not in gc:
-        problems.append("grabcontroller.cpp: 未连接 loginProbeRejected 事实")
-    if "onLoginProbeRejected" not in gc_h or "onLoginProbeTimeout" not in gc_h:
-        problems.append("grabcontroller.h: 缺少 onLoginProbeRejected / onLoginProbeTimeout 槽")
-    if "m_loginProbeTimer->start()" not in gc:
-        problems.append("grabcontroller.cpp: beginGrabWithLoginProbe 须启动超时看门狗")
-    if "setLoginProbeTimeoutMs" not in gc_h:
-        problems.append("grabcontroller.h: 缺少可注入的 setLoginProbeTimeoutMs（测试用）")
-    # CPL-5：注释称"三个终局"但原来只查两个，漏了 onLoginConfProbed 的未登录分支。
-    # 三个终局都要脱离 WaitingLogin（stop + loginRequired）。
-    for slot in ("onLoginProbeRejected", "onLoginProbeTimeout"):
-        sb = func_body(gc, rf"void GrabController::{slot}\(\)")
-        if sb is None or "stop()" not in sb:
-            problems.append(f"grabcontroller.cpp: {slot} 须调用 stop() 脱离 WaitingLogin")
-    # 第三个终局：onLoginConfProbed 的 !isLogin 分支也必须 stop()。
-    cb = func_body(gc, r"void GrabController::onLoginConfProbed\(bool isLogin\)")
-    if cb is None:
-        problems.append("grabcontroller.cpp: 缺少 onLoginConfProbed(bool) 定义")
-    else:
-        # 定位 !isLogin 分支体，确认其中调用 stop()。
-        neg = re.search(r"if\s*\(\s*!\s*isLogin\s*\)\s*\{", cb)
-        if neg is None:
-            problems.append("grabcontroller.cpp: onLoginConfProbed 缺少 !isLogin 分支")
-        else:
-            depth = 0
-            end = None
-            for i in range(neg.end() - 1, len(cb)):
-                if cb[i] == "{":
-                    depth += 1
-                elif cb[i] == "}":
-                    depth -= 1
-                    if depth == 0:
-                        end = i
-                        break
-            branch = cb[neg.end():end] if end is not None else ""
-            if "stop()" not in branch:
-                problems.append("grabcontroller.cpp: onLoginConfProbed 的 !isLogin 分支须调用 stop() 脱离 WaitingLogin")
+    # 3. 抢票/下单/候补启动前不得再探测登录态（反向锁定）。
+    #    5 分钟保活 + 流程首步 checkUser/chechFace 已覆盖登录失效，重复探测
+    #    只会引入 WaitingLogin 卡死面，因此这些符号必须从 GrabController 消失。
+    forbidden_probe = (
+        "WaitingLogin", "getLoginConf", "m_loginProbeTimer", "loginRequired",
+        "setLoginProbeTimeoutMs", "ILoginService", "onLoginConfProbed",
+        "onLoginProbeRejected", "onLoginProbeFailed", "onLoginProbeTimeout",
+        "beginGrabWithLoginProbe",
+    )
+    for token in forbidden_probe:
+        if token in gc or token in gc_h:
+            problems.append(f"grabcontroller: 不应残留前置登录探测符号 {token}")
+    main_c = strip_comments((root / "src/app/shell/mainwindow.cpp").read_text(encoding="utf-8"))
+    if "GrabController::loginRequired" in main_c:
+        problems.append("mainwindow.cpp: 不应再连接 GrabController::loginRequired")
+    app_main = strip_comments((root / "src/app/main.cpp").read_text(encoding="utf-8"))
+    if "login()->getLoginConf()" not in app_main:
+        problems.append("main.cpp: 启动探测须保留（5 分钟保活的初值来源）")
 
     # F29：探测失败（HTTP/空数据）必须走独立事实，不得伪装成"未登录"。
     if "void loginProbeFailed(" not in contract:
@@ -138,10 +123,6 @@ def main() -> int:
             problems.append("loginclient.cpp: HTTP 错误与空数据都须 emit loginProbeFailed()（F29）")
         if "emit loginConfProbed(false)" in reply:
             problems.append("loginclient.cpp: 探测失败路径不得伪装成 loginConfProbed(false)（F29）")
-    for slot in ("onLoginProbeFailed",):
-        sb = func_body(gc, rf"void GrabController::{slot}\(")
-        if sb is None or "stop()" not in sb:
-            problems.append(f"grabcontroller.cpp: {slot} 须脱离 WaitingLogin 并调用 stop()（F29）")
     if "emitLoginProbeFailed" not in fakes:
         problems.append("tests/app/fakes.h: 缺少 emitLoginProbeFailed() 测试辅助")
 
@@ -150,7 +131,7 @@ def main() -> int:
         for p in problems:
             print("  " + p)
         return 1
-    print("OK: 登录探测具备拒绝回事实 + 已登录结论 + 超时兜底")
+    print("OK: 登录探测协议完整，且抢票前不再重复探测登录态")
     return 0
 
 

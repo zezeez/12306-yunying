@@ -32,10 +32,7 @@ private slots:
     void grabWaitsForViewConfirmation();
     void grabStopNeedsNoConfirmation();
     void grabPendingIsDistinctFromGrabbing();
-    void pendingFixedTimeProbesLoginBeforeGrabbing();
-    void loginProbeRejectionLeavesWaitingLogin();   // A3
-    void loginProbeFailureLeavesWaitingLogin();      // F29
-    void loginProbeTimeoutLeavesWaitingLogin();      // A3
+    void pendingFixedTimeGrabsWithoutLoginProbe();
     void stopStationFlowOnlyEmitsIntent();
     void updateFlowDefersDownloadToConfirmation();
     void updateFlowRejectsBadManifest();
@@ -125,10 +122,9 @@ void FlowTest::grabWaitsForViewConfirmation()
                                          QStringLiteral("北京南"),
                                          QStringLiteral("上海虹桥"))});
 
-    FakeLoginService login;
     FakeOrderFlowService order;
     net::NetworkExecutor executor;
-    app::GrabController grab(&executor, &login, &order, &config, &selection, nullptr);
+    app::GrabController grab(&executor, &order, &config, &selection, nullptr);
 
     int confirmations = 0;
     FlowConfirmation answer;
@@ -159,10 +155,8 @@ void FlowTest::grabWaitsForViewConfirmation()
     grab.toggle();
     QCOMPARE(confirmations, 2);
     answer(true);
-    // 普通启动也要先等登录探测回包，确认已登录才进入抓票。
-    QCOMPARE(grab.state(), app::GrabState::WaitingLogin);
-    QTRY_COMPARE(login.loginConfCalls, 1);
-    login.emitLoginConf(true);
+    // 确认后直接进入抓票，不再单独探测登录态。
+    QVERIFY(grab.isGrabbing());
     QCOMPARE(stateChanges, 1);
     QVERIFY(lastActive);
     QVERIFY(grab.isGrabbing());
@@ -185,10 +179,9 @@ void FlowTest::grabStopNeedsNoConfirmation()
                                          QStringLiteral("北京南"),
                                          QStringLiteral("上海虹桥"))});
 
-    FakeLoginService login;
     FakeOrderFlowService order;
     net::NetworkExecutor executor;
-    app::GrabController grab(&executor, &login, &order, &config, &selection, nullptr);
+    app::GrabController grab(&executor, &order, &config, &selection, nullptr);
 
     int confirmations = 0;
     FlowConfirmation answer;
@@ -202,7 +195,6 @@ void FlowTest::grabStopNeedsNoConfirmation()
     grab.toggle();
     QCOMPARE(confirmations, 1);
     answer(true);
-    login.emitLoginConf(true);
     QVERIFY(grab.isGrabbing());
 
     grab.toggle();
@@ -236,10 +228,9 @@ void FlowTest::grabPendingIsDistinctFromGrabbing()
                                         QStringLiteral("上海虹桥"));
     selection.setTrains(QList<core::TrainIdentifyKey>{train}, QSet<core::TrainIdentifyKey>{train});
 
-    FakeLoginService login;
     FakeOrderFlowService order;
     net::NetworkExecutor executor;
-    app::GrabController grab(&executor, &login, &order, &config, &selection, nullptr);
+    app::GrabController grab(&executor, &order, &config, &selection, nullptr);
 
     FlowConfirmation answer;
     connect(&grab, &app::GrabController::confirmationRequested, &grab,
@@ -268,9 +259,9 @@ void FlowTest::grabPendingIsDistinctFromGrabbing()
     QCOMPARE(order.stopCalls, 0);
 }
 
-// H5：定时抢票到点不能跳过登录探测。旧实现直接 enterGrabMode()，
-// 未登录时第一个查询拿到 sessionExpired，用户看到的是"到点什么都没发生"。
-void FlowTest::pendingFixedTimeProbesLoginBeforeGrabbing()
+// 定时抢票到点直接进入抓票：登录态由 5 分钟保活维护，不再单独探测；
+// 失效时由下单/候补流程第一步（requestCheckUser / chechFace）要求重新登录。
+void FlowTest::pendingFixedTimeGrabsWithoutLoginProbe()
 {
     ConfigData config;
     config.userConfig.staFromCode = QStringLiteral("VNP");
@@ -290,167 +281,24 @@ void FlowTest::pendingFixedTimeProbesLoginBeforeGrabbing()
                                         QStringLiteral("上海虹桥"));
     selection.setTrains(QList<core::TrainIdentifyKey>{train}, QSet<core::TrainIdentifyKey>{train});
 
-    FakeLoginService login;
     FakeOrderFlowService order;
     net::NetworkExecutor executor;
-    app::GrabController grab(&executor, &login, &order, &config, &selection, nullptr);
+    app::GrabController grab(&executor, &order, &config, &selection, nullptr);
 
     FlowConfirmation answer;
     connect(&grab, &app::GrabController::confirmationRequested, &grab,
             [&answer](const QString &, const QString &, FlowPromptStyle,
                       const FlowConfirmation &onYes) { answer = onYes; });
-    int loginRequired = 0;
-    connect(&grab, &app::GrabController::loginRequired, &grab,
-            [&loginRequired]() { ++loginRequired; });
 
     grab.toggle();
     answer(true);
     QCOMPARE(grab.state(), app::GrabState::Pending);
-    QCOMPARE(login.loginConfCalls, 0);
     QCOMPARE(order.snapshotCalls, 0);
 
-    // 到点后先探测登录：状态是 WaitingLogin，还没开始轮询。
-    QTRY_COMPARE_WITH_TIMEOUT(login.loginConfCalls, 1, 6000);
-    QCOMPARE(grab.state(), app::GrabState::WaitingLogin);
-    QVERIFY(!grab.isGrabbing());
-    QCOMPARE(order.snapshotCalls, 0);
-
-    // 未登录是显式终态：明确提示，不进入抓票，不会自己重试。
-    login.emitLoginConf(false);
-    QCOMPARE(grab.state(), app::GrabState::Idle);
-    QVERIFY(!grab.isActive());
-    QCOMPARE(loginRequired, 1);
-    QCOMPARE(order.snapshotCalls, 0);
-}
-
-void FlowTest::loginProbeRejectionLeavesWaitingLogin()
-{
-    // A3：登录状态机拒绝探测入口时，抢票必须立即脱离 WaitingLogin，
-    // 而不是永远停在"正在检查登录状态"。
-    ConfigData config;
-    config.userConfig.staFromCode = QStringLiteral("VNP");
-    config.userConfig.staToName = QStringLiteral("北京南");
-    config.userConfig.tourDate = QStringLiteral("2026-12-04");
-
-    SelectionModel selection;
-    selection.setPassengers(QStringList{QStringLiteral("乘客甲")});
-    selection.setSeatTypes({QStringLiteral("二等座")});
-    const core::TrainIdentifyKey train(QStringLiteral("G1"),
-                                        QStringLiteral("北京南"),
-                                        QStringLiteral("上海虹桥"));
-    selection.setTrains({train}, {train});
-
-    FakeLoginService login;
-    FakeOrderFlowService order;
-    net::NetworkExecutor executor;
-    app::GrabController grab(&executor, &login, &order, &config, &selection, nullptr);
-
-    FlowConfirmation answer;
-    connect(&grab, &app::GrabController::confirmationRequested, &grab,
-            [&answer](const QString &, const QString &, FlowPromptStyle,
-                      const FlowConfirmation &onYes) { answer = onYes; });
-    int loginRequired = 0;
-    connect(&grab, &app::GrabController::loginRequired, &grab,
-            [&loginRequired]() { ++loginRequired; });
-
-    grab.toggle();
-    answer(true);
-    QCOMPARE(grab.state(), app::GrabState::WaitingLogin);
-    QTRY_COMPARE(login.loginConfCalls, 1);
-
-    login.emitLoginProbeRejected();
-    QCOMPARE(grab.state(), app::GrabState::Idle);
-    QVERIFY(!grab.isActive());
-    QCOMPARE(loginRequired, 1);
-    QCOMPARE(order.snapshotCalls, 0);
-}
-
-void FlowTest::loginProbeFailureLeavesWaitingLogin()
-{
-    // F29：探测失败（HTTP/空数据）不是"未登录"，但必须像拒绝/超时一样脱离
-    // WaitingLogin；否则界面会一直停在"正在检查登录状态"。
-    ConfigData config;
-    config.userConfig.staFromCode = QStringLiteral("VNP");
-    config.userConfig.staToName = QStringLiteral("北京南");
-    config.userConfig.tourDate = QStringLiteral("2026-12-04");
-
-    SelectionModel selection;
-    selection.setPassengers(QStringList{QStringLiteral("乘客甲")});
-    selection.setSeatTypes({QStringLiteral("二等座")});
-    const core::TrainIdentifyKey train(QStringLiteral("G1"),
-                                        QStringLiteral("北京南"),
-                                        QStringLiteral("上海虹桥"));
-    selection.setTrains({train}, {train});
-
-    FakeLoginService login;
-    FakeOrderFlowService order;
-    net::NetworkExecutor executor;
-    app::GrabController grab(&executor, &login, &order, &config, &selection, nullptr);
-
-    FlowConfirmation answer;
-    connect(&grab, &app::GrabController::confirmationRequested, &grab,
-            [&answer](const QString &, const QString &, FlowPromptStyle,
-                      const FlowConfirmation &onYes) { answer = onYes; });
-    int loginRequired = 0;
-    connect(&grab, &app::GrabController::loginRequired, &grab,
-            [&loginRequired]() { ++loginRequired; });
-
-    grab.toggle();
-    answer(true);
-    QCOMPARE(grab.state(), app::GrabState::WaitingLogin);
-    QTRY_COMPARE(login.loginConfCalls, 1);
-
-    login.emitLoginProbeFailed(QStringLiteral("探测超时"));
-    QCOMPARE(grab.state(), app::GrabState::Idle);
-    QVERIFY(!grab.isActive());
-    QCOMPARE(loginRequired, 1);
-    QCOMPARE(order.snapshotCalls, 0);
-}
-
-void FlowTest::loginProbeTimeoutLeavesWaitingLogin()
-{
-    // A3：探测请求丢失 / 回包不到达时，10s 看门狗（测试缩短）必须脱离 WaitingLogin。
-    ConfigData config;
-    config.userConfig.staFromCode = QStringLiteral("VNP");
-    config.userConfig.staToName = QStringLiteral("北京南");
-    config.userConfig.tourDate = QStringLiteral("2026-12-04");
-
-    SelectionModel selection;
-    selection.setPassengers(QStringList{QStringLiteral("乘客甲")});
-    selection.setSeatTypes({QStringLiteral("二等座")});
-    const core::TrainIdentifyKey train(QStringLiteral("G1"),
-                                        QStringLiteral("北京南"),
-                                        QStringLiteral("上海虹桥"));
-    selection.setTrains({train}, {train});
-
-    FakeLoginService login;
-    FakeOrderFlowService order;
-    net::NetworkExecutor executor;
-    app::GrabController grab(&executor, &login, &order, &config, &selection, nullptr);
-    grab.setLoginProbeTimeoutMs(60);
-
-    FlowConfirmation answer;
-    connect(&grab, &app::GrabController::confirmationRequested, &grab,
-            [&answer](const QString &, const QString &, FlowPromptStyle,
-                      const FlowConfirmation &onYes) { answer = onYes; });
-    int loginRequired = 0;
-    connect(&grab, &app::GrabController::loginRequired, &grab,
-            [&loginRequired]() { ++loginRequired; });
-
-    grab.toggle();
-    answer(true);
-    QCOMPARE(grab.state(), app::GrabState::WaitingLogin);
-    QTRY_COMPARE(login.loginConfCalls, 1);
-
-    // 不回包：看门狗触发后回到 Idle。
-    QTRY_COMPARE_WITH_TIMEOUT(grab.state(), app::GrabState::Idle, 2000);
-    QVERIFY(!grab.isActive());
-    QCOMPARE(loginRequired, 1);
-    QCOMPARE(order.snapshotCalls, 0);
-
-    // 超时后迟到的回包不得重新推进状态。
-    login.emitLoginConf(true);
-    QCOMPARE(grab.state(), app::GrabState::Idle);
+    // 到点直接进 Grabbing：没有前置登录探测这一步。
+    QTRY_COMPARE_WITH_TIMEOUT(grab.state(), app::GrabState::Grabbing, 6000);
+    QVERIFY(grab.isGrabbing());
+    QCOMPARE(order.snapshotCalls, 1);
 }
 
 void FlowTest::stopStationFlowOnlyEmitsIntent()

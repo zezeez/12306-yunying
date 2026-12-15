@@ -546,6 +546,11 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   **不要**让后台回调调 `toggle()`：旧实现里维护避让定时器直接调 `toggle()`，
   于是后台 tick 获得了「从停止翻成启动」的能力——第一次触发是停止，4 小时后再次触发就变成了启动。
   「停止」的意图也不要走 `toggle()`：主窗口的停止请求调的是幂等的 `stopGrab()`。
+  **启动前不单独探测登录态**：登录态由 `LoginClient` 的 5 分钟保活定时器持续维护；即便
+  登录失效，下单流程首步 `requestCheckUser`（`processCheckUserReply`）与候补首步
+  `chechFace()` 都会 `reportSessionLost()` 并要求重新登录。因此 `GrabController` 不持有
+  `ILoginService`、`getLoginConf()` 只在程序启动时调用一次，不再有 `WaitingLogin` 等待态
+  与探测看门狗。`scripts/check_login_probe.py` 反向锁住这条边界。
 - **配置装载只有一个入口。** `ConfigData::loadFromStore()`（`src/core/config/configdata.cpp`）
   在 `AppConfig` 构造时被调用一次，把 `ConfigStore` 里的键装进内存快照；界面构造控件时只
   负责把当前值显示出来并接好信号，不再「靠用户打开过设置页」来初始化字段。结构体字段的

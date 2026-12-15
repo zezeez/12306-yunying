@@ -394,9 +394,9 @@ void LoginClient::getLoginConf()
     if (!requireNetworkThread("getLoginConf")) {
         return;
     }
-    // A3：状态机在扫码轮询等在途态时 BeginConf 没有出边，advance 会静默拒绝，
-    // 请求根本不发、回包永不到达——抢票前置探测会永久卡在 WaitingLogin。
-    // 这里在入口先判守卫：不能进入探测就立即发布拒绝事实，让发起方脱离等待。
+    // 状态机在扫码轮询等在途态时 BeginConf 没有出边，advance 会静默拒绝，
+    // 请求根本不发、回包永不到达。这里在入口先判守卫：不能进入探测就立即
+    // 发布拒绝事实，让启动自检/登录页等探测发起方不必空等。
     if (!m_flow.canBeginConf()) {
         emit loginProbeRejected();
         return;
