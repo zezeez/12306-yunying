@@ -7,10 +7,16 @@
 #include <QObject>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QTimer>
 
 #include <cstdio>
 
 namespace {
+
+// F20：CONNECT 头超过 8 KiB 直接拒绝。判定基于 "\r\n\r\n" 的位置，
+// 而不是整个 pending 大小，避免已建立隧道后正常的请求体被误杀。
+constexpr int kMaxHeaderBytes = 8192;
+constexpr int kConnectTimeoutMs = 2000;
 
 struct Tunnel
 {
@@ -18,6 +24,8 @@ struct Tunnel
     QTcpSocket *upstream = nullptr;
     QByteArray pending;
     int nextIndex = 0;
+    // F20：并行探测所有候选地址；首个连上的胜出，其余立即撤销。
+    QHash<QTcpSocket *, int> attempts;
 };
 
 // 只做透明 CONNECT 隧道：不解密、不缓存、不改 Host/SNI。命中目标域名后按
@@ -76,10 +84,13 @@ private:
 
         tunnel->pending.append(tunnel->client->readAll());
         const int headerEnd = static_cast<int>(tunnel->pending.indexOf("\r\n\r\n"));
+        // F20：无论头是否完整，先按头的实际长度限流；头未结束时也不能无限攒。
+        const int headerBytes = headerEnd < 0 ? tunnel->pending.size() : headerEnd + 4;
+        if (headerBytes > kMaxHeaderBytes) {
+            reject(tunnel, "HTTP/1.1 431 Request Header Fields Too Large\r\n\r\n");
+            return;
+        }
         if (headerEnd < 0) {
-            if (tunnel->pending.size() > 8192) {
-                reject(tunnel, "HTTP/1.1 431 Request Header Fields Too Large\r\n\r\n");
-            }
             return;
         }
 
@@ -99,48 +110,90 @@ private:
             return;
         }
 
-        if (!connectUpstream(tunnel)) {
-            reject(tunnel, "HTTP/1.1 502 Bad Gateway\r\n\r\n");
+        // 成功/失败都通过 acceptUpstream/dropAttempt 的异步事实收口。
+        connectUpstream(tunnel);
+    }
+
+    // F20：并行、非阻塞地连接所有候选地址。旧实现逐地址 waitForConnected(2s)
+    // 会阻塞整个代理事件循环；N 个坏地址串行等待最长 2N 秒。
+    void connectUpstream(Tunnel *tunnel)
+    {
+        if (m_addresses.isEmpty()) {
             return;
         }
+        for (int offset = 0; offset < m_addresses.size(); ++offset) {
+            const int index = (tunnel->nextIndex + offset) % m_addresses.size();
+            auto *socket = new QTcpSocket(this);
+            tunnel->attempts.insert(socket, index);
+            // 以 socket 自身为 context：撤销/析构后回调自动失效，不需要 QPointer。
+            connect(socket, &QTcpSocket::connected, socket, [this, tunnel, socket, index]() {
+                acceptUpstream(tunnel, socket, index);
+            });
+            connect(socket, &QTcpSocket::errorOccurred, socket, [this, tunnel, socket]() {
+                dropAttempt(tunnel, socket, true);
+            });
+            QTimer::singleShot(kConnectTimeoutMs, socket, [this, tunnel, socket]() {
+                dropAttempt(tunnel, socket, true);
+            });
+            socket->connectToHost(m_addresses.at(index), net::cdn::kTargetPort);
+        }
+    }
+
+    void dropAttempt(Tunnel *tunnel, QTcpSocket *socket, bool rejectWhenAllFail)
+    {
+        if (!tunnel->attempts.contains(socket)) {
+            return;
+        }
+        tunnel->attempts.remove(socket);
+        socket->disconnect();
+        socket->abort();
+        socket->deleteLater();
+        if (rejectWhenAllFail && tunnel->upstream == nullptr && tunnel->attempts.isEmpty()
+            && m_tunnels.contains(tunnel->client)) {
+            reject(tunnel, "HTTP/1.1 502 Bad Gateway\r\n\r\n");
+        }
+    }
+
+    void acceptUpstream(Tunnel *tunnel, QTcpSocket *socket, int index)
+    {
+        if (!tunnel->attempts.contains(socket) || tunnel->upstream != nullptr
+            || !m_tunnels.contains(tunnel->client)) {
+            dropAttempt(tunnel, socket, false);
+            return;
+        }
+        // 胜出者保留，其余候选一律撤销，避免后续回包互相抢写。
+        const QList<QTcpSocket *> others = tunnel->attempts.keys();
+        for (QTcpSocket *other : others) {
+            if (other != socket) {
+                dropAttempt(tunnel, other, false);
+            }
+        }
+        tunnel->attempts.remove(socket);
+        tunnel->upstream = socket;
+        tunnel->nextIndex = (index + 1) % m_addresses.size();
 
         tunnel->client->write("HTTP/1.1 200 Connection Established\r\n"
                               "Proxy-Agent: yunying-cdn-proxy\r\n\r\n");
-        connect(tunnel->upstream, &QTcpSocket::readyRead, this, [this, tunnel]() {
+        connect(socket, &QTcpSocket::readyRead, socket, [this, tunnel]() {
             if (m_tunnels.contains(tunnel->client)) {
                 tunnel->client->write(tunnel->upstream->readAll());
             }
         });
-        connect(tunnel->upstream, &QTcpSocket::disconnected, this, [this, tunnel]() {
+        connect(socket, &QTcpSocket::disconnected, socket, [this, tunnel]() {
             if (m_tunnels.contains(tunnel->client)) {
                 tunnel->client->disconnectFromHost();
             }
         });
-        connect(tunnel->upstream, &QTcpSocket::errorOccurred, this, [this, tunnel]() {
+        connect(socket, &QTcpSocket::errorOccurred, socket, [this, tunnel]() {
             cleanup(tunnel);
         });
 
-        const QByteArray rest = tunnel->pending.mid(headerEnd + 4);
+        const QByteArray rest = tunnel->pending.mid(static_cast<int>(
+            tunnel->pending.indexOf("\r\n\r\n")) + 4);
         tunnel->pending.clear();
         if (!rest.isEmpty()) {
-            tunnel->upstream->write(rest);
+            socket->write(rest);
         }
-    }
-
-    bool connectUpstream(Tunnel *tunnel)
-    {
-        for (int offset = 0; offset < m_addresses.size(); ++offset) {
-            const int index = (tunnel->nextIndex + offset) % m_addresses.size();
-            auto *upstream = new QTcpSocket(this);
-            upstream->connectToHost(m_addresses.at(index), net::cdn::kTargetPort);
-            if (upstream->waitForConnected(2000)) {
-                tunnel->upstream = upstream;
-                tunnel->nextIndex = (index + 1) % m_addresses.size();
-                return true;
-            }
-            upstream->deleteLater();
-        }
-        return false;
     }
 
     void reject(Tunnel *tunnel, const QByteArray &response)
@@ -157,6 +210,14 @@ private:
             return;
         }
         m_tunnels.remove(tunnel->client);
+        // F20：撤销所有未胜出的连接尝试；它们仍可能稍后 connected。
+        const QList<QTcpSocket *> attempts = tunnel->attempts.keys();
+        for (QTcpSocket *socket : attempts) {
+            socket->disconnect();
+            socket->abort();
+            socket->deleteLater();
+        }
+        tunnel->attempts.clear();
         if (tunnel->upstream != nullptr) {
             tunnel->upstream->disconnect();
             tunnel->upstream->abort();

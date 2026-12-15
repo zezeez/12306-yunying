@@ -503,7 +503,7 @@ python scripts/run_gates.py
 | P2 | R3-F29 | F29 | getLoginConf 失败/空数据未区分探测失败与未登录 | `src/net/login/loginclient.cpp:646-668` | **已修复（批次F2，新增 `loginProbeFailed` 事实、Failed 终态与等待方脱离；登录探测门禁同步）** |
 | P2 | R3-F10 | F10 | 查询失败信号无 generation，旧轮结算新轮 | `src/net/query/queryticket.cpp:208-299`、`include/net/contracts/iqueryservice.h:103` | **已修复（批次F1，`queryFailed(gen,msg)` + `settle(gen)` 身份校验；tst_net/tst_flows + 查询代次门禁同步）** |
 | P2 | R3-F30 | F30 | UI 状态绕过 schema 直接 QSettings | `src/app/shell/mainwindow.cpp:905,940`、`settingdialog.cpp:144-172` | **已修复（批次F3，10 个 UI 键注册进 schema，新增 ByteArray 类型，窗口/设置对话框改走 ConfigService；配置写入门禁固化）** |
-| P2 | R3-F20 | F20 | CDN 单线程逐地址阻塞 + 头部上限检查不全 | `cdnproxy/main.cpp:79-82,132-136` | 待修复（≈P2-A5） |
+| P2 | R3-F20 | F20 | CDN 单线程逐地址阻塞 + 头部上限检查不全 | `cdnproxy/main.cpp:79-82,132-136` | **已修复（批次F4，并行非阻塞连接+胜出撤销，CONNECT 头按结束符位置限流；CDN 门禁固化）** |
 | P3 | R3-F12 | F12 | 候补配置冻结条件脆弱（当前 isBusy 门禁不可达） | `src/net/orderflow/candidateflowcontroller.cpp:172-218,240-257` | 待修复（逻辑脆弱点） |
 | P3 | R3-F26 | F26 | Session Cookie 无 host 校验，跨主机带 JSESSIONID | `src/net/transport/networkadapter.cpp:58-72` | 待修复（范围收窄） |
 | P3 | R3-F33 | F33 | NetworkStack 裸指针接口面靠注释约定生命周期 | `src/app/main.cpp:217-229` | 注记/加固 |
