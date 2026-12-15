@@ -180,7 +180,11 @@ const QList<ConfigBinding> &configBindings()
         { kPaySettingPayMethod,
           [](const ConfigData &d) -> QVariant { return QVariant(int(d.paySetting.payMethod)); },
           [](ConfigData &d, const QVariant &v) {
-              d.paySetting.payMethod = static_cast<enum PayMethodE>(v.toInt());
+              // PAY-L3：配置文件可能被手工编辑/损坏，负值或越界值会让
+              // banks[payMethod] 负下标越界（release UB）。统一 clamp 到枚举范围内。
+              const int raw = v.toInt();
+              const int clamped = (raw >= 0 && raw < EPAYMETHODMAX) ? raw : EALIPAY;
+              d.paySetting.payMethod = static_cast<enum PayMethodE>(clamped);
           },
           false },
 

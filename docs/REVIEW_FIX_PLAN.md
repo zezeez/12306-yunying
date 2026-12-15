@@ -344,8 +344,8 @@ python scripts/run_gates.py
 | 优先级 | 编号 | 报告编号 | 问题 | 当前位置 | 状态 |
 |---|---|---|---|---|---|
 | P0 | PAY-H1 | P-H1 | 支付失败 / 无收银台 / 无待支付单无用户可见出口 | `src/net/pay/payclient.cpp:76-82,170-185`、`src/app/shell/mainwindow.cpp:591-597,659,923-924` | **已修复（批次C，=R2-L6=R3-F09；新增 `paymentFinished` 结局出口，终态钩子 + NoPage/NoPending 三处统一 emit，GUI 状态栏+日志 dock 消费）** |
-| P0 | PAY-H2 | P-H2 | 手动支付被默认关闭的 activePay 拦截 | `src/net/pay/payclient.cpp:90-99,123-126,146-149`、`src/core/config/config_schema.cpp:60` | 待修复 |
-| P0 | PAY-H3 | P-H3 | IP 失败回包先到，`IpReady` 被自环吞掉，卡在 `PayWaitingIp` | `src/net/pay/payclient.cpp:253-273,406-429,646-665`、`src/core/payflow/payflow.cpp:90-93,128-131` | 待修复 |
+| P0 | PAY-H2 | P-H2 | 手动支付被默认关闭的 activePay 拦截 | `src/net/pay/payclient.cpp:90-99,123-126,146-149`、`src/core/config/config_schema.cpp:60` | **已修复（批次D1，移除两条手动成功边的 requireActivePay；开关仅约束自动唤起路径）** |
+| P0 | PAY-H3 | P-H3 | IP 失败回包先到，`IpReady` 被自环吞掉，卡在 `PayWaitingIp` | `src/net/pay/payclient.cpp:253-273,406-429,646-665`、`src/core/payflow/payflow.cpp:90-93,128-131` | **已修复（批次D1，PayContext 新增 ipCompleted 锁存，成功/失败都置位；两处补发条件改用锁存；tst_payflow 15→16 + check_pay_flow 结构门禁）** |
 | P1 | PAY-M1 | P-M1 | 收银台回包判定盲区：错误吞成 NoPage，错误页当成成功 | `src/core/payflow/payflow.cpp:43-56`、`src/net/pay/payclient.cpp:497-529` | 待修复 |
 | P1 | PAY-M2 | P-M2 | 查询回包忽略 status/messages/isRelogin，业务错误当无订单 | `src/net/pay/payclient.cpp:286-314,562-584`、`src/core/payflow/payflow.cpp:7-13,23-33` | 待修复（先复验候补端点） |
 | P1 | PAY-M3 | P-M3 | 支付机忙时 `payAfter*Succeeded` 被静默拒绝 | `src/net/pay/payclient.cpp:170-185,237-251`、`src/core/payflow/payflow.cpp:104-114` | 待修复（报告修复段落归此） |
@@ -353,7 +353,7 @@ python scripts/run_gates.py
 | P1 | PAY-M5 | P-M5 | 支付域不识别会话失效；payCheckNew 步骤级 fail-open | `src/net/pay/payclient.cpp:365-378,406-429,625-665` | 待修复 |
 | P2 | PAY-L1 | P-L1 | 支付页临时文件惰性回收、删除失败吞掉、短写当成功 | `src/net/transport/tempfileregistry.cpp:13-47`、`src/net/pay/payclient.cpp:531-551` | 待修复 |
 | P2 | PAY-L2 | P-L2 | `Cancelled`/`PayCancelled` 死路径，无取消入口 | `src/core/payflow/payflow.cpp:97-100`、`include/net/contracts/ipayservice.h` | 待修复（先复验可达性） |
-| P2 | PAY-L3 | P-L3 | payMethod 无下界校验，负值导致 `banks[-1]` | `src/core/config/config_bindings.cpp:180-185`、`src/net/pay/payclient.cpp:475-489` | 待修复 |
+| P2 | PAY-L3 | P-L3 | payMethod 无下界校验，负值导致 `banks[-1]` | `src/core/config/config_bindings.cpp:180-185`、`src/net/pay/payclient.cpp:475-489` | **已修复（批次D1，绑定 setter clamp 到 [0,EPAYMETHODMAX)，取用点再次 clamp）** |
 | P2 | PAY-L4 | P-L4 | 测试与门禁盲区，固化缺陷断言 | `tests/core/payflow/tst_payflow.cpp:263-272`、`scripts/check_pay_flow.py:69-87,130-178` | 待修复（贯穿各批） |
 
 ### P0 — 立即

@@ -25,6 +25,7 @@ private slots:
     void reentryClearsRoundContext();
     void verdictsCoverReplyBranches();
     void rebirthFromSucceeded();
+    void ipCompletedLatchSurvivesFailureAndResetsOnClear();
 };
 
 void PayFlowTest::orderFlowReachesPage()
@@ -234,6 +235,28 @@ void PayFlowTest::reentryClearsRoundContext()
     QVERIFY(context.sequenceNo.isEmpty());
     QVERIFY(context.payForm.isEmpty());
     QVERIFY(context.publicIp.isEmpty());
+    // PAY-H3：IP 完成锁存也必须随新一轮清空，不能跨轮残留造成误补发。
+    QVERIFY(!context.ipCompleted);
+}
+
+// PAY-H3：IP 失败（publicIp 为空）也算「阶段完成」。payCheckNew/cpayCheck
+// 到达 PayWaitingIp 后据此补发 IpReady；这里验证锁存与 publicIp 可独立，
+// 且 clear() 会同时复位两者——这是「失败 IP 先到不卡死」的数据基础。
+void PayFlowTest::ipCompletedLatchSurvivesFailureAndResetsOnClear()
+{
+    PayContext context;
+    QVERIFY(!context.ipCompleted);
+    QVERIFY(!context.hasPublicIp());
+
+    // 失败回包：IP 为空但阶段完成。
+    context.ipCompleted = true;
+    QVERIFY(context.ipCompleted);
+    QVERIFY(!context.hasPublicIp()); // 成功/失败可区分：锁存不依赖 publicIp
+
+    // 新一轮清空后必须回到未就绪。
+    context.clear();
+    QVERIFY(!context.ipCompleted);
+    QVERIFY(!context.hasPublicIp());
 }
 
 void PayFlowTest::verdictsCoverReplyBranches()

@@ -87,6 +87,27 @@ def check_html_body_replies(text: str) -> list[tuple[int, str]]:
     return findings
 
 
+def check_ip_completed_latch(text: str) -> list[tuple[int, str]]:
+    """PAY-H3：payForm 到达后的 IpReady 补发条件必须含 ipCompleted 锁存。
+
+    只看 hasPublicIp() 会在「IP 失败回包先到」时卡死：那个 IpReady 被其他
+    状态的自环吞掉后，进入 PayWaitingIp 再无人补发。锁存事实与之解耦。
+    """
+    findings: list[tuple[int, str]] = []
+    for name in ("payCheckNewReply", "cpayCheckReply"):
+        match = re.search(rf"void\s+PayClient::{name}\s*\(QNetworkReply\s*\*reply\)\s*\{{", text)
+        if not match:
+            continue
+        body = function_body(text, match.end() - 1)
+        code = re.sub(r"//[^\n]*", "", body)
+        # 该函数里出现补发IpReady时，条件必须引用 ipCompleted。
+        if re.search(r"advance\s*\(\s*PayFlowEvent::IpReady\s*\)", code):
+            if "ipCompleted" not in code:
+                lineno = text.count("\n", 0, match.start()) + 1
+                findings.append((lineno, f"{name}() 补发 IpReady 的条件必须含 ipCompleted 锁存（PAY-H3）"))
+    return findings
+
+
 def selftest() -> bool:
     good = [
         "void PayClient::payOrderInitReply(QNetworkReply *reply) {\n"
@@ -115,6 +136,15 @@ def selftest() -> bool:
         "void PayClient::payOrderInitReply(QNetworkReply *reply) {\n"
         "    advance(PayFlowEvent::Succeeded);\n}\n",
     ]
+    ip_good = (
+        "void PayClient::payCheckNewReply(QNetworkReply *reply) {\n"
+        "    if (m_context.ipCompleted || m_context.hasPublicIp()) "
+        "advance(PayFlowEvent::IpReady);\n}\n"
+    )
+    ip_bad = (
+        "void PayClient::payCheckNewReply(QNetworkReply *reply) {\n"
+        "    if (m_context.hasPublicIp()) advance(PayFlowEvent::IpReady);\n}\n"
+    )
     ok = True
     for snippet in good:
         if check_html_body_replies(snippet):
@@ -124,6 +154,12 @@ def selftest() -> bool:
         if not check_html_body_replies(snippet):
             print(f"SELFTEST: missed regression: {snippet}")
             ok = False
+    if check_ip_completed_latch(ip_good):
+        print("SELFTEST: false positive on ip_completed latch")
+        ok = False
+    if not check_ip_completed_latch(ip_bad):
+        print("SELFTEST: missed ip_completed latch regression")
+        ok = False
     return ok
 
 
@@ -147,6 +183,9 @@ def findings_for(root: Path) -> list[tuple[str, str]]:
         # HTML 正文端点只能用 checkReplyOk()；parseJson() 会把合法 text/html
         # 误报成「非 JSON 响应」、误计 EBADREPLY，还会误停支付流程。
         for lineno, reason in check_html_body_replies(text):
+            findings.append((rel, f"L{lineno}: {reason}"))
+        # PAY-H3：IP 失败先到的锁存不能被改回只看 hasPublicIp。
+        for lineno, reason in check_ip_completed_latch(text):
             findings.append((rel, f"L{lineno}: {reason}"))
     else:
         findings.append(("src/net/pay/payclient.cpp", "missing file"))

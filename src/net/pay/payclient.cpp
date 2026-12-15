@@ -93,16 +93,10 @@ PayClient::PayClient(HttpTransport &http, NetMetrics &metrics, core::LogBus &log
         context.publicIp = m_warmPublicIp;
         return true;
     };
-    const auto requireActivePay = [this](PayContext &context) {
-        const net::ProtocolClient::ConfigSnapshot config = configSnapshot();
-        if (!config->paySetting.activePay) {
-            context.failureCategory = core::FailureCategory::BusinessRejected;
-            context.failureDetail =
-                _("当前没有开启主动唤起支付，请先在'设置->支付设置'中开启主动唤起支付并选择支付方式");
-            return false;
-        }
-        return true;
-    };
+    // PAY-H2：手动菜单（查询未完成订单/待支付候补单）不再被 activePay 开关拦截。
+    // 用户主动点「支付未支付订单」即明确的支付意图；开关只约束「自动唤起」
+    // 路径（订单/候补成功后由控制器判 activePay 再走 Begin*Direct）。移走守卫
+    // 后，全新安装（activePay=false）也能通过手动菜单完成支付。
     const auto startOrderDirect = [this, clearRound](PayContext &context) {
         return clearRound(context) && (requestPublicIp(), requestPayCheckNew(), true);
     };
@@ -127,8 +121,10 @@ PayClient::PayClient(HttpTransport &http, NetMetrics &metrics, core::LogBus &log
 
     // 动作只负责发本步请求。返回 false 时状态机自己走失败边并跑终态钩子。
     attach(PayQueryingOrder, PayFlowEvent::Succeeded, PayStartingOrder,
-           [this, requireActivePay](PayContext &context) {
-               return requireActivePay(context) && (requestPayNoCompleteOrder(), true);
+           [this](PayContext &) {
+               // PAY-H2：手动菜单查到订单后直接发支付请求，不再受自动唤起开关约束。
+               requestPayNoCompleteOrder();
+               return true;
            });
     attach(PayStartingOrder, PayFlowEvent::Succeeded, PayInitializingOrder,
            [this](PayContext &) {
@@ -150,8 +146,10 @@ PayClient::PayClient(HttpTransport &http, NetMetrics &metrics, core::LogBus &log
            });
 
     attach(PayQueryingCandidate, PayFlowEvent::Succeeded, PayStartingCandidate,
-           [this, requireActivePay](PayContext &context) {
-               return requireActivePay(context) && (requestCpayNoCompleteOrder(), true);
+           [this](PayContext &) {
+               // PAY-H2：同普通订单，候补手动菜单不再受 activePay 守卫拦截。
+               requestCpayNoCompleteOrder();
+               return true;
            });
     attach(PayStartingCandidate, PayFlowEvent::Succeeded, PayInitializingCandidate,
            [this](PayContext &) {
@@ -266,6 +264,9 @@ void PayClient::requestPublicIp()
 
 void PayClient::onPublicIpReady(const QString &ip)
 {
+    // PAY-H3：无论取到与否，IP 阶段都算结束。STUN 组件有总预算超时，回调
+    // 一定到达；早到/迟到都用这一锁存事实收敛，杜绝 PayWaitingIp 卡死。
+    m_context.ipCompleted = true;
     if (ip.isEmpty()) {
         logMessage(core::logLine() << "get public ip failed:" << _("STUN 未返回公网地址"));
     } else {
@@ -429,9 +430,11 @@ void PayClient::payCheckNewReply(QNetworkReply *reply)
     }
     m_context.payForm = varMap.value(_("data")).toMap().value(_("payForm")).toMap();
     advance(PayFlowEvent::Succeeded);
-    // IP 与 payForm 谁先到都行：已经在手上的 IP 立刻把流程推到收银台，
-    // 后到的 IP 回包只会命中自环，不会重复发请求。
-    if (m_context.hasPublicIp()) {
+    // PAY-H3：IP 与 payForm 谁先到都行。补发条件用 ipCompleted（成功/失败
+    // 都置位）而非 hasPublicIp()：IP 失败回包先到时曾命中其他状态的自环被吞掉，
+    // 若这里还看 publicIp 就再没人补发，PayWaitingIp 永久卡死。预热 IP 成功时
+    // hasPublicIp() 仍为真，一并放行。
+    if (m_context.ipCompleted || m_context.hasPublicIp()) {
         advance(PayFlowEvent::IpReady);
     }
 }
@@ -482,8 +485,11 @@ bool PayClient::requestPayWebBusiness()
 
     const QStringList banks = bankIds();
     const net::ProtocolClient::ConfigSnapshot config = configSnapshot();
-    const int payMethod = config->paySetting.payMethod < banks.size()
-                              ? static_cast<int>(config->paySetting.payMethod)
+    // PAY-L3：payMethod 来自配置绑定（枚举由 int 强转），损坏/手改的配置可能是
+    // 负值。旧判断只查上界 < banks.size()，负值照样通过并导致 banks[-1] 越界。
+    const int configuredMethod = static_cast<int>(config->paySetting.payMethod);
+    const int payMethod = (configuredMethod >= 0 && configuredMethod < banks.size())
+                              ? configuredMethod
                               : 0;
 
     param.put(_("tranData"), core::Encoded(m_context.payForm[_("tranData")].toByteArray().toPercentEncoding()));
@@ -675,7 +681,8 @@ void PayClient::cpayCheckReply(QNetworkReply *reply)
     }
     m_context.payForm = varMap.value(_("data")).toMap().value(_("payForm")).toMap();
     advance(PayFlowEvent::Succeeded);
-    if (m_context.hasPublicIp()) {
+    // PAY-H3：同 payCheckNewReply，IP 失败先到也要补发，避免候补直连卡死。
+    if (m_context.ipCompleted || m_context.hasPublicIp()) {
         advance(PayFlowEvent::IpReady);
     }
 }
