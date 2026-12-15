@@ -231,7 +231,8 @@ void Controller::onProcessFinished(QProcess *process, int generation)
 }
 
 void Controller::onTerminatedFinished(QPointer<QProcess> process,
-                                      const std::shared_ptr<bool> &restartScheduled)
+                                      const std::shared_ptr<bool> &restartScheduled,
+                                      bool fromKillFallback)
 {
     if (!restartScheduled || *restartScheduled) {
         return;
@@ -241,7 +242,21 @@ void Controller::onTerminatedFinished(QPointer<QProcess> process,
     finalizeProcess(process);
     m_restartScheduled.reset();
     m_phase = Phase::Idle;
-    // H2：启动动作只从这里进入——旧进程已确认退出，端口已释放。
+    // H2：启动动作只从这里进入——旧进程已退出，端口已释放。
+    // F19：kill 兜底路径下进程是刚被强杀（TerminateProcess 异步），端口可能
+    // 尚未释放；立即启动新进程会绑定失败。延后一拍再启动，让 OS 回收端口，
+    // finished 信号路径则已确认进程退出，可立即启动。
+    if (fromKillFallback) {
+        // 用 generation 快照防止这之间的新 apply/stop 让延迟启动误触发。
+        const int generation = m_generation;
+        QTimer::singleShot(0, this, [this, generation]() {
+            if (generation != m_generation) {
+                return;
+            }
+            startPendingConfig();
+        });
+        return;
+    }
     startPendingConfig();
 }
 
@@ -287,7 +302,8 @@ void Controller::terminateProcess()
         }
         process->kill();
         // kill 可能异步才发 finished；若 fake 不发，这里补一次收口。
-        onTerminatedFinished(process, restartScheduled);
+        // F19：标记来自 kill 兜底，收口后延后一拍再启动新进程，避开端口竞争。
+        onTerminatedFinished(process, restartScheduled, /*fromKillFallback=*/true);
     });
 }
 

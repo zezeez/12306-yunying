@@ -66,10 +66,19 @@ def main() -> int:
             problems.append("cdnsettingscontroller.cpp: m_tester 的 done lambda 捕获列表缺失")
         elif re.search(r"(?<!\w)this(?!\w)", done.group(1)):
             problems.append("cdnsettingscontroller.cpp: done lambda 不得裸捕获 this（须用 QPointer self）")
-        if body.count("if (!self") < 2:
-            problems.append("cdnsettingscontroller.cpp: QPointer self 需网络线程侧与界面线程侧两道判空")
+        # F21：两种合法方案——
+        #   (a) 旧方案：invokeMethod(self.data(), ...) + 网络侧/界面侧两道判空；
+        #   (b) 新方案（更稳）：invokeMethod(qApp, ...) 以应用对象为 context，QObject
+        #       析构时 Qt 自动丢弃排队事件，避免 self 判空与 self.data() 之间的 TOCTOU，
+        #       只需界面侧一道判空。
+        uses_qapp_context = re.search(r"invokeMethod\(\s*qApp\s*,", body) is not None
+        if uses_qapp_context:
+            if "if (!self" not in body:
+                problems.append("cdnsettingscontroller.cpp: qApp context 方案仍需界面侧 QPointer 判空")
+        elif body.count("if (!self") < 2:
+            problems.append("cdnsettingscontroller.cpp: 旧 self.data() 方案需网络侧与界面侧两道判空")
         if "Qt::QueuedConnection" not in body:
-            problems.append("cdnsettingscontroller.cpp: done 须经 invokeMethod 排回控制器所属线程")
+            problems.append("cdnsettingscontroller.cpp: done 须经 invokeMethod 排回界面线程")
 
     # 发送端：控制器接口 + 析构调用 + 窗口析构转发 + 组合根注入 + NetworkStack 实现。
     if "setTestCanceller" not in ctrl_h:

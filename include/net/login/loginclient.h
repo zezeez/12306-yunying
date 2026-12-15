@@ -110,6 +110,11 @@ private:
     QTimer m_qrPollTimer;
     // 每次发出 checkqr 递增；暂停/离开扫码态也递增，使在途回包成为迟到回包。
     quint64 m_qrPollSerial = 0;
+    // F02：登录轮次代次。beginRound（新一轮登录）/logout 时递增；每个属于
+    // 登录流程的请求在发送时冻结当前代次，回包到达时若代次已变说明已被新轮
+    // 抢占，直接丢弃，避免上一轮迟到回包推进新一轮状态机。
+    quint64 m_roundSerial = 0;
+    bool isStaleRound(quint64 serial) const { return serial != m_roundSerial; }
     core::loginflow::LoginFlow m_flow;
     LoginContext m_context;
     // 界面投递的短信码：入口动作会先清轮次上下文，先存在这里再灌进新轮次。

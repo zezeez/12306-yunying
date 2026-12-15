@@ -130,6 +130,8 @@ private slots:
     void anonymousBootstrapSkippedWhenDisabledOrSnapshotPresent();
     void anonymousBootstrapFailureFailsClosed();
     void sessionScopeWithoutAnonymousSnapshotFailsClosed();
+    // F04/R2-M8：capture 失败（无 JSESSIONID / 失败回包）不得擦除已捕获的匿名快照。
+    void captureFailureDoesNotEraseAnonymousSnapshot();
     void rttMapClearedWithoutCheckResult();
     void refererDoesNotMutateSharedState();
 
@@ -2013,6 +2015,35 @@ void TestNet::processLatencyGuardWarnsOnlyWhenThresholdExceeded()
                                        std::chrono::milliseconds(60000));
     }
     QCOMPARE(lines.size(), 1);
+}
+
+// F04/R2-M8：captureAnonymousSession() 找不到 JSESSIONID 时只表示"本次没捕到"，
+// 不得清空此前已成功建立的匿名快照——清空职责唯一收敛到 clearAnonymousSession()。
+void TestNet::captureFailureDoesNotEraseAnonymousSnapshot()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    CookieAPI cookies(nullptr, dir.path());
+
+    // 先植入一个匿名 JSESSIONID 并捕获。
+    QList<QNetworkCookie> anon;
+    anon.append(QNetworkCookie("JSESSIONID", "ANON-keep"));
+    QVERIFY(cookies.setCookiesFromUrl(anon, QUrl(QStringLiteral("http://kyfw.12306.cn/"))));
+    QVERIFY(cookies.captureAnonymousSession());
+    QCOMPARE(cookies.anonymousSessionId(), QByteArray("ANON-keep"));
+
+    // 模拟失败回包：Jar 里没有 JSESSIONID，但仍有登录态 Cookie（tk）——
+    // 这一分支旧实现会 clear，把刚建立的快照擦掉。
+    QVERIFY(cookies.deleteCookiesFromUrl(QUrl(QStringLiteral("http://kyfw.12306.cn/"))));
+    QList<QNetworkCookie> loggedIn;
+    loggedIn.append(QNetworkCookie("tk", "LOGINTOKEN"));
+    QVERIFY(cookies.setCookiesFromUrl(loggedIn, QUrl(QStringLiteral("http://kyfw.12306.cn/"))));
+    QVERIFY(!cookies.captureAnonymousSession());
+    QCOMPARE(cookies.anonymousSessionId(), QByteArray("ANON-keep"));
+
+    // 只有显式 clearAnonymousSession() 才清空。
+    cookies.clearAnonymousSession();
+    QVERIFY(cookies.anonymousSessionId().isEmpty());
 }
 
 QTEST_MAIN(TestNet)

@@ -184,8 +184,8 @@ CONFIG=debug scripts/build.sh
 | P0 | R2-H1 | 未勾选“记住密码”仍调用 `protectSecret`，明文进系统钥匙串 | 已修复 |
 | P0 | R2-H2 | 凭据保护期间嵌套事件循环重入，旧 `coerced` 覆盖新输入 | 已修复 |
 | P0 | R2-H3 | `SettingDialog` 早于 `NotificationService` 构造，7 个页面持有 `nullptr` | 已修复 |
-| P1 | R2-M7 | `reportSessionLost` 清空匿名快照后无重建路径 | 待修复 |
-| P1 | R2-M8 | 启动匿名引导快照被并发的 `initLoginCookie` 失败回包清空 | 待修复 |
+| P1 | R2-M7 | `reportSessionLost` 清空匿名快照后无重建路径 | **已修复（批次B，=R3-F05）** |
+| P1 | R2-M8 | 启动匿名引导快照被并发的 `initLoginCookie` 失败回包清空 | **已修复（批次B，=R3-F04）** |
 | P1 | R2-L1 | ExistingOrder 成功路径漏清 `candidateInfo`，下一轮误走 Resume | 待修复 |
 | P1 | R2-L2 | 混合模式“已有待支付候补订单”每轮重复 `checkFace` | 待修复 |
 | P1 | R2-L3 | 余票 `status=false` 且 `messages` 为空时无终态事实，等 15s 假超时 | 待修复 |
@@ -478,15 +478,15 @@ python scripts/run_gates.py
 | 优先级 | 编号 | 报告 | 问题 | 当前位置 | 状态 |
 |---|---|---|---|---|---|
 | P0 | R3-F01 | F01 | 更新安装 `shouldAbort` 语义写反，安装必失败 | `src/app/services/upgrademanager.cpp:647-650`、`src/core/update/update_install.cpp:163,169`、`include/app/services/upgrademanager.h:110` | **已修复（批次A）** |
-| P1 | R3-F02 | F02 | 登录回包无 serial 校验，乱序推进状态机 | `src/net/login/loginclient.cpp:225-230,319-327,589-595,820-847` | 待修复 |
-| P1 | R3-F19 | F19 | CDN 进程 kill 后立即同步收尾 + 重启竞争 | `src/net/cdn/cdnproxy.cpp:233-292,368` | 待修复 |
-| P1 | R3-F21 | F21 | CdnSettingsController 跨线程 QPointer TOCTOU | `src/app/controllers/cdnsettingscontroller.cpp:55-74` | 待修复（P2-A3 残留） |
+| P1 | R3-F02 | F02 | 登录回包无 serial 校验，乱序推进状态机 | `src/net/login/loginclient.cpp:225-230,319-327,589-595,820-847` | **已修复（批次B）** |
+| P1 | R3-F19 | F19 | CDN 进程 kill 后立即同步收尾 + 重启竞争 | `src/net/cdn/cdnproxy.cpp:233-292,368` | **已修复（批次B）** |
+| P1 | R3-F21 | F21 | CdnSettingsController 跨线程 QPointer TOCTOU | `src/app/controllers/cdnsettingscontroller.cpp:55-74` | **已修复（批次B，P2-A3 残留）** |
 | P1 | R3-F18 | F18 | 发布包缺 cdnproxy 与 7za，发行版 CDN/更新不可用 | `cdnproxy/cdnproxy.pro:9`、`.github/workflows/release.yml:147,262,346` | **已修复（批次A）** |
-| P1 | R3-F03 | F03 | 登录失败仅 logMessage，无终态信号 | `src/net/login/loginclient.cpp`、`include/net/contracts/iloginservice.h` | 待修复（≈R2-A1） |
+| P1 | R3-F03 | F03 | 登录失败仅 logMessage，无终态信号 | `src/net/login/loginclient.cpp`、`include/net/contracts/iloginservice.h` | **已修复（批次B，复用 loginMessage 出口；≈R2-A1）** |
 | P1 | R3-F08 | F08 | 混合模式「已有待支付候补单」每轮重复 candidateFinished | `src/net/orderflow/candidateflowcontroller_replies.cpp:187-193,221` | 待修复（=R2-L2） |
 | P1 | R3-F09 | F09 | `paymentStateChanged` 零消费者，支付失败界面不可见 | `src/net/pay/payclient.cpp:76-82,183` | 待修复（=R2-L6=PAY-H1） |
-| P1 | R3-F04 | F04 | 启动匿名引导被 initLoginCookie 失败回包清空 | `src/net/login/loginclient.cpp:351-358` | 待修复（=R2-M8） |
-| P1 | R3-F05 | F05 | 匿名快照清空后无重建路径 | `candidateflowcontroller_replies.cpp:221` 链路 | 待修复（=R2-M7） |
+| P1 | R3-F04 | F04 | 启动匿名引导被 initLoginCookie 失败回包清空 | `src/net/login/loginclient.cpp:351-358` | **已修复（批次B，=R2-M8）** |
+| P1 | R3-F05 | F05 | 匿名快照清空后无重建路径 | `candidateflowcontroller_replies.cpp:221` 链路 | **已修复（批次B，reportSessionLost 重建；=R2-M7）** |
 | P1 | R3-F06 | F06 | 余票 status=false 且 messages 空静默，等 15s 假超时 | `src/net/query/queryticket.cpp:239-254` | 待修复（=R2-L3） |
 | P1 | R3-F07 | F07 | ExistingOrder 成功不清 candidateInfo，下轮误走 Resume | `src/net/orderflow/candidateflowcontroller.cpp:355-358` | 待修复（=R2-L1） |
 | P1 | R3-F22 | F22 | 删除秘密键只删 QSettings，凭据后端残留 | `src/core/config/config_store.cpp:333-370`、`include/app/platform/secretbackend.h:53-56` | 待修复（=R2-L8） |

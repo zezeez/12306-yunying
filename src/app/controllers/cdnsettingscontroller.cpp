@@ -3,6 +3,7 @@
 #include "core/config/config_keys.h"
 #include "core/config/config_service.h"
 
+#include <QCoreApplication>
 #include <QMetaObject>
 #include <QPointer>
 
@@ -53,16 +54,15 @@ void CdnSettingsController::testNodes(const QString &ipText)
     if (!m_tester) {
         return;
     }
-    // 回调在网络线程触发，可能晚于窗口析构。用 QPointer 保护本控制器：
-    // 第一道闸在网络线程判活，invokeMethod 以本对象为接收者排回它所属的界面线程，
-    // 若投递窗口期内本对象析构，Qt 会丢弃排队事件；界面线程内再判活一次。
+    // 回调在网络线程触发，可能晚于窗口析构。F21/R2-A3 残留竞态：旧实现
+    // 在网络线程先 if(!self) 判活，再 invokeMethod(self.data(), ...)，两次
+    // 操作非原子——GUI 线程可能在间隙完成析构，self.data() 变成悬空指针。
+    // 改为以 qApp 作为 invocation context：QObject 析构时 Qt 自动丢弃指向它的
+    // 排队事件，不依赖裸指针；界面线程执行时再用 QPointer 弱引用判活一次。
     QPointer<CdnSettingsController> self(this);
     m_tester(ipText, [self](const QStringList &available, const QStringList &rejected) {
-        if (!self) {
-            return;
-        }
         QMetaObject::invokeMethod(
-            self.data(),
+            qApp,
             [self, available, rejected]() {
                 if (!self) {
                     return;

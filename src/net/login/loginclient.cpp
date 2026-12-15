@@ -5,6 +5,7 @@
 #include <QTimer>
 #include <QUrl>
 
+#include "core/config/config_keys.h"
 #include "core/domain/literals.h"
 #include "core/login/login_flow.h"
 #include "core/session/loginconf.h"
@@ -64,6 +65,11 @@ LoginClient::LoginClient(HttpTransport &http, NetMetrics &metrics, core::LogBus 
         if (state == LoginFailed && category != core::FailureCategory::None &&
             !m_context.failureDetail.isEmpty()) {
             logMessage(m_context.failureDetail);
+            // F03/R2-A1：终态失败必须用户可见——旧实现只写日志（LogDock 默认
+            // 隐藏），登录按钮停在"登录中…"且无任何提示。loginMessage 已有
+            // GUI 消费者（弹窗 + 复位 busy），复用它作为失败结局出口，避免
+            // 新信号与跨线程元类型注册。
+            emit loginMessage(m_context.failureDetail);
         }
     });
 
@@ -79,8 +85,12 @@ void LoginClient::reportSessionLost()
         return;
     }
     // 登录态失效意味着接下来会重新登录并换发 JSESSIONID，旧快照作废。
-    // 下一轮 initLoginCookie/登录入口会重新捕获匿名会话。
+    // F05/R2-M7：清空后必须重建——此前 initLoginCookie 只在启动调用一次，
+    // 清空后没有任何路径重建匿名会话，Session 作用域查询会持续失败关闭直到重启。
     http().clearAnonymousSession();
+    const bool anonymousQuery =
+        configSnapshot()->value(QLatin1String(core::kQueryTicketAnonymousQuery)).toBool();
+    http().establishAnonymousSession(anonymousQuery);
     emit loginStateLost();
 
     // 能调用本函数的只有保活定时器与下单/候补失效回包，二者都以登录态为前提，
@@ -318,6 +328,9 @@ void LoginClient::fail(core::FailureCategory category, const QString &detail)
 
 void LoginClient::beginRound(LoginContext &context)
 {
+    // F02：轮次代次自增——此前发出的所有登录步骤回包到此失效，回包到达时
+    // 由各自 lambda 按 isStaleRound() 丢弃，无法推进新一轮。
+    ++m_roundSerial;
     // 新一轮开始前先作废上一轮的扫码轮询：上一轮的定时器与在途回包
     // 都不得落进新轮次的上下文。
     cancelQrPoll(context);
@@ -350,7 +363,13 @@ void LoginClient::initLoginCookie()
 
 void LoginClient::initLoginCookieReply(QNetworkReply *reply)
 {
-    http().checkReplyOk(reply);
+    const core::ReplyResult replyCheck = http().checkReplyOk(reply);
+    if (!replyCheck.isOk()) {
+        // F04/R2-M8：失败回包不得捕获匿名会话。旧实现忽略状态无条件
+        // capture，失败回包 Body 里没有 JSESSIONID 时会擦掉刚刚成功建立的
+        // 匿名快照，导致后续 Session 作用域查询持续失败关闭。
+        return;
+    }
     // /resources/login.html 是匿名会话入口：此刻 Jar 里还没有登录态 Cookie，
     // 快照它的 JSESSIONID。登录成功后 12306 会换发新值覆盖 Jar，但匿名快照
     // 保留下来，供 Session 作用域的余票查询使用。
@@ -483,6 +502,9 @@ void LoginClient::logout()
     if (!requireNetworkThread("logout")) {
         return;
     }
+    // F02：登出即作废所有在途登录步骤回包，避免旧回包在登出过程中把状态机
+    // 推回登录态。登出自己的回包不走 round serial（它是收尾流程）。
+    ++m_roundSerial;
     advance(LoginFlowEvent::BeginLogout);
 }
 
@@ -490,7 +512,11 @@ void LoginClient::requestLoginConf()
 {
     ReqParam param;
     QUrl url = QStringLiteral(LOGINCONFURL);
-    http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { getLoginConfReply(reply_); });
+    const quint64 serial = m_roundSerial;
+    http().send(HttpRequest::post(url, param), [this, serial](QNetworkReply *reply_) {
+        if (isStaleRound(serial)) { return; }
+        getLoginConfReply(reply_);
+    });
 }
 
 void LoginClient::requestUamtkStatic()
@@ -498,25 +524,35 @@ void LoginClient::requestUamtkStatic()
     ReqParam data;
     QUrl url(QStringLiteral(PASSPORT_APPTK_STATIC));
     data.put(_("appid"), _(PASSPORT_APPID));
-    http().send(HttpRequest::post(url, data), [this](QNetworkReply *reply_) { uamtkStaticReply(reply_); });
+    const quint64 serial = m_roundSerial;
+    http().send(HttpRequest::post(url, data), [this, serial](QNetworkReply *reply_) {
+        if (isStaleRound(serial)) { return; }
+        uamtkStaticReply(reply_);
+    });
 }
 
 void LoginClient::requestPasswordStep()
 {
     const QPair<QString, QString> cred = credentials();
+    const quint64 serial = m_roundSerial;
     if (m_context.uam) {
         ReqParam param;
         param.put(_("username"), cred.first);
         param.put(_("appid"), _(PASSPORT_APPID));
         QUrl url(QStringLiteral(CHECK_LOGIN_PASSPORT_URL));
-        http().send(HttpRequest::post(url, param),
-                    [this](QNetworkReply *reply_) { passwordPrecheckReply(reply_); });
+        http().send(HttpRequest::post(url, param), [this, serial](QNetworkReply *reply_) {
+            if (isStaleRound(serial)) { return; }
+            passwordPrecheckReply(reply_);
+        });
         return;
     }
     ReqParam param;
     core::loginflow::fillLocalLoginParams(param, cred.first, cred.second);
     QUrl url = QStringLiteral(LOGINAYSNSUGGEST);
-    http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { localLoginReply(reply_); });
+    http().send(HttpRequest::post(url, param), [this, serial](QNetworkReply *reply_) {
+        if (isStaleRound(serial)) { return; }
+        localLoginReply(reply_);
+    });
 }
 
 void LoginClient::requestUamPassword()
@@ -528,8 +564,11 @@ void LoginClient::requestUamPassword()
     headers.push_back(std::pair("isPasswordCopy", QLatin1String("")));
     headers.push_back(std::pair("appFlag", QLatin1String("")));
     QUrl url = QStringLiteral(PASSPORT_LOGIN);
-    http().send(HttpRequest::post(url, param, headers),
-                [this](QNetworkReply *reply_) { uamPasswordReply(reply_); });
+    const quint64 serial = m_roundSerial;
+    http().send(HttpRequest::post(url, param, headers), [this, serial](QNetworkReply *reply_) {
+        if (isStaleRound(serial)) { return; }
+        uamPasswordReply(reply_);
+    });
 }
 
 void LoginClient::requestSmsLogin()
@@ -538,17 +577,23 @@ void LoginClient::requestSmsLogin()
     ReqParam param;
     core::loginflow::fillSmsLoginParams(param, cred.first, cred.second,
                                         m_context.smsCode, m_context.uam);
+    const quint64 serial = m_roundSerial;
     if (m_context.uam) {
         QList<std::pair<QString, QString>> headers;
         headers.push_back(std::pair("isPasswordCopy", QLatin1String("")));
         headers.push_back(std::pair("appFlag", QLatin1String("")));
-        QUrl url = QStringLiteral(PASSPORT_LOGIN);
-        http().send(HttpRequest::post(url, param, headers),
-                    [this](QNetworkReply *reply_) { smsLoginReply(reply_); });
+        QUrl url(QStringLiteral(PASSPORT_LOGIN));
+        http().send(HttpRequest::post(url, param, headers), [this, serial](QNetworkReply *reply_) {
+            if (isStaleRound(serial)) { return; }
+            smsLoginReply(reply_);
+        });
         return;
     }
     QUrl url = QStringLiteral(LOGINAYSNSUGGEST);
-    http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { smsLoginReply(reply_); });
+    http().send(HttpRequest::post(url, param), [this, serial](QNetworkReply *reply_) {
+        if (isStaleRound(serial)) { return; }
+        smsLoginReply(reply_);
+    });
 }
 
 void LoginClient::requestSmsCode()
@@ -558,7 +603,11 @@ void LoginClient::requestSmsCode()
     param.put(_("username"), credentials().first);
     param.put(_("castNum"), m_context.smsIdCardTail);
     QUrl url = QStringLiteral(SMS_VERIFICATION);
-    http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { smsSendReply(reply_); });
+    const quint64 serial = m_roundSerial;
+    http().send(HttpRequest::post(url, param), [this, serial](QNetworkReply *reply_) {
+        if (isStaleRound(serial)) { return; }
+        smsSendReply(reply_);
+    });
 }
 
 void LoginClient::requestWebLogin()
@@ -566,8 +615,12 @@ void LoginClient::requestWebLogin()
     ReqParam param;
     core::loginflow::fillWebLoginParams(param);
     QUrl url(QStringLiteral(USERLOGIN));
+    const quint64 serial = m_roundSerial;
     // JS 用 POST 表单（_json_att）而不是 GET 来建立 /otn 会话。
-    http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { webLoginReply(reply_); });
+    http().send(HttpRequest::post(url, param), [this, serial](QNetworkReply *reply_) {
+        if (isStaleRound(serial)) { return; }
+        webLoginReply(reply_);
+    });
 }
 
 void LoginClient::requestUamtk()
@@ -575,7 +628,11 @@ void LoginClient::requestUamtk()
     QUrl url(QStringLiteral(PASSPORT_UAMTK));
     ReqParam param;
     param.put(_("appid"), _(PASSPORT_APPID));
-    http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { uamtkReply(reply_); });
+    const quint64 serial = m_roundSerial;
+    http().send(HttpRequest::post(url, param), [this, serial](QNetworkReply *reply_) {
+        if (isStaleRound(serial)) { return; }
+        uamtkReply(reply_);
+    });
 }
 
 void LoginClient::requestUamAuthClient(const QString &apptk)
@@ -583,7 +640,11 @@ void LoginClient::requestUamAuthClient(const QString &apptk)
     QUrl url(_(UAMAUTHCLIENT));
     ReqParam param;
     param.put(_("tk"), apptk);
-    http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { uamAuthClientReply(reply_); });
+    const quint64 serial = m_roundSerial;
+    http().send(HttpRequest::post(url, param), [this, serial](QNetworkReply *reply_) {
+        if (isStaleRound(serial)) { return; }
+        uamAuthClientReply(reply_);
+    });
 }
 
 void LoginClient::requestCreateQrCode()
@@ -591,7 +652,11 @@ void LoginClient::requestCreateQrCode()
     ReqParam data;
     QUrl url = QStringLiteral(QR64);
     data.put(_("appid"), _(PASSPORT_APPID));
-    http().send(HttpRequest::post(url, data), [this](QNetworkReply *reply_) { qrFetchReply(reply_); });
+    const quint64 serial = m_roundSerial;
+    http().send(HttpRequest::post(url, data), [this, serial](QNetworkReply *reply_) {
+        if (isStaleRound(serial)) { return; }
+        qrFetchReply(reply_);
+    });
 }
 
 void LoginClient::requestCheckQrCode(const QString &uuid)

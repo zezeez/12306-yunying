@@ -119,7 +119,8 @@ private:
     // 旧进程终止完成（finished 或 kill 兜底）的统一收口：回收对象、回到 Idle、
     // 再启动待应用配置。restartScheduled 防止同一进程重复触发。
     void onTerminatedFinished(QPointer<QProcess> process,
-                              const std::shared_ptr<bool> &restartScheduled);
+                              const std::shared_ptr<bool> &restartScheduled,
+                              bool fromKillFallback = false);
     // 统一回收：断连、清指针、deleteLater。finished 与 kill 兜底都必须走这里（M1）。
     void finalizeProcess(const QPointer<QProcess> &process);
     // 启动新进程的实际动作（从 apply 抽出，供 finished 回调复用）。

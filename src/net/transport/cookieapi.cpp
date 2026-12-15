@@ -234,7 +234,9 @@ bool CookieAPI::captureAnonymousSession()
             return true;
         }
     }
-    m_anonymousSessionId.clear();
+    // F04/R2-M8：无 JSESSIONID 时不清空已有快照。清空职责唯一收敛到
+    // clearAnonymousSession()（登录态失效时显式调用）；capture 失败只表示
+    // "本次没捕到"，不应擦掉此前已成功建立的匿名会话。
     return false;
 }
 
