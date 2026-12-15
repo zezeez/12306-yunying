@@ -15,7 +15,10 @@ TrainNoDialog::addTrain/addSelectedTrain、SeatDialog::getChoosed*，并以裸�
     薄壳：只留一个 ConfigStore 成员、六个分区指针和几个转发接口；
   * 车型显隐归「一般设置」分区所有，是 private + 只读快照，勾选框只能经
     setTrainTypeVisible() 写；
-  * MainWindow 的成员全部 private，只能经窄方法交互。
+  * F42：不再只盯 trainTypeShowVec 等少数名字——设置分区头里的任何 public
+    数据成员、任何本地 QSettings/ConfigStore 构造都违规；MainWindow 的
+    public 区按 C++ 声明形式通用识别；presenter 禁止任何对话框/消息框/ui-> 直连；
+  * 设置分区清单从真实代码补全为 7 个（含 CDN 页），不再漏扫。
 
 Run:  python scripts/check_ui_boundary.py [--root DIR]
 Exit code 0 = clean, 1 = violations found.
@@ -29,14 +32,20 @@ import sys
 from pathlib import Path
 
 PRESENTER_FORBIDDEN = re.compile(
-    r"\bTrainNoDialog\b|\bSeatDialog\b"
+    r"\b[A-Z]\w*Dialog\b|\bQMessageBox\b|\.ui\s*->"
     r"|\b(?:addTrain|addSelectedTrain|hasTrain|getChoosedSeats|getChoosedBeds|"
     r"getTrainNoMap)\s*\("
 )
 OLD_TRAIN_TYPES = re.compile(r"\btrainTypeShowVec\s*\[")
-PUBLIC_TRAIN_TYPE_FIELD = re.compile(r"\bQVector<bool>\s+trainTypeShowVec\b")
-LOCAL_STORE = re.compile(r"\bcore::ConfigStore\s+(?:setting|serverSetting)\s*;")
+LOCAL_STORE = re.compile(
+    r"\bcore::ConfigStore\s+\w+\s*;|\bQSettings\s+\w+\s*(?:\(|;)"
+)
 DIALOG_INCLUDE = re.compile(r'#\s*include\s*[<"]app/views/dialogs/')
+DATA_MEMBER_RE = re.compile(
+    r"^\s*(?:[A-Za-z_][\w:<>,*&\s]*?\s+)+([A-Za-z_]\w*)\s*(?:=\s*[^;]*)?;\s*$"
+)
+ACCESS_RE = re.compile(r"^\s*(public|private|protected)\s*(slots\s*)?:\s*$")
+SIGNAL_RE = re.compile(r"^\s*(?:Q_SIGNALS|signals)\s*:\s*$")
 
 PRESENTER_CALLBACKS = (
     "setTrainExistsChecker",
@@ -44,23 +53,12 @@ PRESENTER_CALLBACKS = (
     "setSeatChoiceReader",
     "setTrainNoMapReader",
 )
-MEMBER_NAMES = (
-    "SettingDialog *settingDialog",
-    "QPushButton *grabTicketPb",
-    "BarChartView *statChart",
-    "Ntp ntp",
-    "QueryPresenter *m_presenter",
-    "NetworkExecutor *m_executor",
-    "ConfigData *m_config",
-    "NotifyManager *notifyMng",
-    "bool m_showTicketPrice",
-)
-
-# 设置页的六个分区（实现文件在 src/app/views/dialogs/settings/ 下）。
+# F42：设置分区共 7 个（旧清单漏掉 CDN 页，导致该页的边界从未被扫描）。
 SETTINGS_PAGES = (
     "generalsettingspage",
     "grabsettingspage",
     "candidatesettingspage",
+    "cdnsettingspage",
     "notifysettingspage",
     "wxnotifysettingspage",
     "paysettingspage",
@@ -116,6 +114,37 @@ def strip_code(text: str) -> str:
     return "".join(out)
 
 
+def public_data_members(code: str, class_marker: str | None = None) -> list[tuple[int, str]]:
+    """扫描 public 区里的数据成员声明（F42：不再按名字白名单）。
+
+    方法声明带括号、using/typedef/Q_OBJECT 都不是数据成员；private/protected/
+    signals 区忽略。class_marker 用于把扫描范围限定到指定类体。
+    """
+    start = code.find(class_marker) if class_marker else 0
+    if class_marker and start < 0:
+        return []
+    end = code.find("\n};", start)
+    segment = code[start:end if end > 0 else len(code)]
+    offset = start
+    access = ""
+    found: list[tuple[int, str]] = []
+    for lineno, line in enumerate(segment.splitlines(), 1):
+        stripped = line.strip()
+        access_match = ACCESS_RE.match(line)
+        if access_match:
+            access = access_match.group(1)
+            continue
+        if SIGNAL_RE.match(line):
+            access = "signals"
+            continue
+        if access != "public" or stripped.startswith(("using ", "typedef ", "Q_OBJECT")):
+            continue
+        m = DATA_MEMBER_RE.match(line)
+        if m:
+            found.append((offset + lineno, m.group(1)))
+    return found
+
+
 def check_presenter(raw: str, header: bool = False) -> list[str]:
     findings: list[str] = []
     code = strip_code(raw)
@@ -141,8 +170,8 @@ def check_settings_shell(raw: str, header: bool) -> list[str]:
         if OLD_TRAIN_TYPES.search(line):
             findings.append(f"old public trainTypeShowVec write at line {lineno}")
     if header:
-        if PUBLIC_TRAIN_TYPE_FIELD.search(code):
-            findings.append("trainTypeShowVec must not be a public field")
+        for lineno, name in public_data_members(code):
+            findings.append(f"SettingDialog public data member at line {lineno}: {name}")
         if "QVector<bool> visibleTrainTypes() const" not in code:
             findings.append("visibleTrainTypes() read-only accessor is missing")
         if "core::ConfigService &m_settings" not in code:
@@ -162,8 +191,8 @@ def check_settings_page(raw: str, header: bool, label: str,
         if OLD_TRAIN_TYPES.search(line):
             findings.append(f"{label}: old public trainTypeShowVec write at line {lineno}")
     if header:
-        if PUBLIC_TRAIN_TYPE_FIELD.search(code):
-            findings.append(f"{label}: trainTypeShowVec must not be a public field")
+        for lineno, name in public_data_members(code):
+            findings.append(f"{label}: public data member at line {lineno}: {name}")
     else:
         if LOCAL_STORE.search(code):
             findings.append(f"{label}: must not construct local ConfigStore instances")
@@ -188,18 +217,11 @@ def check_mainwindow(raw: str, is_header: bool) -> list[str]:
     code = strip_code(raw)
     if is_header:
         start = code.find("class MainWindow")
-        end = code.find("\n};", start)
-        if start < 0 or end < 0:
+        if start < 0 or code.find("\n};", start) < 0:
             return ["cannot locate class MainWindow"]
-        access = ""
-        for lineno, line in enumerate(code[start:end].splitlines(), 1):
-            header = re.match(r"\s*(public|private|protected)\s+slots\s*:", line)
-            plain = re.match(r"\s*(public|private|protected)\s*:", line)
-            if header or plain:
-                access = (header or plain).group(1)
-                continue
-            if any(name in line for name in MEMBER_NAMES) and access != "private":
-                findings.append(f"MainWindow member is {access} at line {lineno}: {line.strip()}")
+        # F42：不再按 MEMBER_NAMES 白名单点名，public 区任意数据成员都违规。
+        for lineno, name in public_data_members(code, "class MainWindow"):
+            findings.append(f"MainWindow public data member at line {lineno}: {name}")
     else:
         if "settingDialog->trainTypeShowVec" in code:
             findings.append("MainWindow must read train types via visibleTrainTypes()")
@@ -215,6 +237,8 @@ def selftest() -> bool:
         "m_trainNoDialog->addTrain(desc, no);",
         "m_seatDialog->getChoosedBeds(BEDLOW);",
         "TrainNoDialog *dialog = nullptr;",
+        'QMessageBox::warning(nullptr, "x", "y");',
+        "ui->tableWidget->clear();",
     ]
     callbacks = ("void setTrainExistsChecker(); void setTrainAutoAdder(); "
                  "void setSeatChoiceReader(); void setTrainNoMapReader();")
@@ -233,7 +257,8 @@ def selftest() -> bool:
         if found:
             print(f"SELFTEST presenter(good): {snippet} -> {found}")
             ok = False
-    bad_settings = "core::ConfigStore setting;\ntrainTypeShowVec['G'] = checked ? 1 : 0;"
+    bad_settings = ("core::ConfigStore setting;\nQSettings local(\"x\");\n"
+                    "trainTypeShowVec['G'] = checked ? 1 : 0;")
     good_settings = "core::ConfigService &setting = m_settings;\nsetTrainTypeVisible('G', checked);"
     if not check_settings_page(bad_settings, False, "test"):
         print("SELFTEST: missed local ConfigStore / old vector write")
@@ -241,15 +266,18 @@ def selftest() -> bool:
     if check_settings_page(good_settings, False, "test"):
         print("SELFTEST: false positive on shared ConfigStore")
         ok = False
-    bad_shell = "QVector<bool> trainTypeShowVec;"
+    bad_shell = ("public:\n"
+                 "QVector<bool> visibleTrainTypes() const;\n"
+                 "core::ConfigService &m_settings;\n"
+                 "int m_publicState;")
     if not check_settings_shell(bad_shell, True):
-        print("SELFTEST: missed public trainTypeShowVec field")
+        print("SELFTEST: missed generic public data member in setting shell")
         ok = False
     good_shell = "QVector<bool> visibleTrainTypes() const;\ncore::ConfigService &m_settings;"
     if check_settings_shell(good_shell, True):
         print("SELFTEST: false positive on read-only accessor + shared store")
         ok = False
-    bad_window = "class MainWindow : public QMainWindow\n{\npublic:\n    ConfigData *m_config;\n};"
+    bad_window = "class MainWindow : public QMainWindow\n{\npublic:\n    int m_newPublicState;\n};"
     good_window = "class MainWindow : public QMainWindow\n{\nprivate:\n    ConfigData *m_config;\n};"
     if not check_mainwindow(bad_window, True):
         print("SELFTEST: missed public MainWindow member")

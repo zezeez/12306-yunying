@@ -254,6 +254,40 @@ def fx_settingdialog_wiring() -> None:
         else:
             record("settingdialog_wiring", "缺非空断言必红", False, "夹具锚点缺失")
 
+    # F41：换成另一种 fail-fast 写法也应通过，证明门禁不再锁死 Q_ASSERT 子串。
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _copy_files(root, files)
+        sd = root / "src/app/views/dialogs/settingdialog.cpp"
+        text = sd.read_text(encoding="utf-8")
+        anchor = "Q_ASSERT(m_notifications != nullptr);"
+        if anchor not in text:
+            record("settingdialog_wiring", "等价 fail-fast 写法应绿", False, "夹具锚点缺失")
+        else:
+            sd.write_text(text.replace(
+                anchor,
+                'if (!m_notifications) { qFatal("NotificationService is required"); }',
+                1), encoding="utf-8")
+            record("settingdialog_wiring", "等价 fail-fast 写法应绿",
+                   _gate_exit("check_settingdialog_wiring", root) == 0)
+
+    # F41：任一设置页没拿到同一个通知服务必须报红。
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _copy_files(root, files)
+        sd = root / "src/app/views/dialogs/settingdialog.cpp"
+        text = sd.read_text(encoding="utf-8")
+        anchor = "new app::GeneralSettingsPage(m_settings, m_config, m_notifications, this);"
+        if anchor not in text:
+            record("settingdialog_wiring", "设置页漏传通知服务必红", False, "夹具锚点缺失")
+        else:
+            sd.write_text(text.replace(
+                anchor,
+                "new app::GeneralSettingsPage(m_settings, m_config, nullptr, this);",
+                1), encoding="utf-8")
+            record("settingdialog_wiring", "设置页漏传通知服务必红",
+                   _gate_exit("check_settingdialog_wiring", root) != 0)
+
 
 def fx_process_latency() -> None:
     files = [

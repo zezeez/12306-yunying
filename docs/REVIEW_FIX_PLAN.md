@@ -516,8 +516,8 @@ python scripts/run_gates.py
 | P3 | R3-F38 | F38 | selftest_gates 夹具重实现逻辑，38 项仅 7 项端到端 | `scripts/selftest_gates.py:30-60` | 待修复 |
 | P3 | R3-F39 | F39 | build.sh set -u、tee\|grep 吞失败、增量不清产物 | `scripts/build.sh` | **已修复（批次F8，`set -euo pipefail` + make/测试退出码独立记账；增量新鲜度覆盖 include/src/tests；Qt 路径转换不因 cygpath 失败中断）** |
 | P3 | R3-F40 | F40 | 发布门禁只在 ubuntu verify，win/mac job 不跑门禁 | `.github/workflows/release.yml`、`scripts/check_release_packaging.py` | **已修复（批次F8，三平台打包 job 均在本地 checkout 上复读 `scripts/run_gates.py`；发布包门禁固化该约束并补负向夹具）** |
-| P3 | R3-F41 | F41 | R2-H3 检查靠子串/构造顺序硬编码 | `scripts/check_settingdialog_wiring.py:81-103` | 待修复 |
-| P3 | R3-F42 | F42 | check_ui_boundary 覆盖不足 | `scripts/check_ui_boundary.py:142-166` | 待修复 |
+| P3 | R3-F41 | F41 | R2-H3 检查靠子串/构造顺序硬编码 | `scripts/check_settingdialog_wiring.py` | **已修复（批次F9，按函数体/构造 initializer 解析顺序；fail-fast 接受多种写法；校验 7 个设置页共享通知服务；自测补 2 条夹具）** |
+| P3 | R3-F42 | F42 | check_ui_boundary 覆盖不足 | `scripts/check_ui_boundary.py` | **已修复（批次F9，补齐 CDN 设置页共 7 个；public 数据成员通用识别；presenter 禁任意 Dialog/QMessageBox/ui->；设置页禁本地 QSettings/ConfigStore）** |
 | P3 | R3-F43 | F43 | check_layers 死规则/过宽豁免 | `scripts/check_layers.py:90,113,136,709` | 待修复 |
 
 （共 42 项：P0×1 / P1×12 / P2×14 / P3×15；报告总览写 P1×9/P2×23/P3×9，系分类口径差异——本表按报告正文实际编号归类，R2 已知项按报告「已知」标注计入对应级别。）
@@ -614,8 +614,8 @@ python scripts/run_gates.py
 - **F38**：`selftest_gates.py:30-47` importlib 加载真实模块，但夹具多为喂 check_text() 片段，38 项仅约 7 项端到端；增加真实门禁进程调用。
 - **F39**：已改为 `set -euo pipefail`；`make | tee` 的退出码独立保存，warning/error 只作为记账条件而非吞掉失败；QtTest 的非零退出码也纳入 `fail`。增量新鲜度检查从“套件自身 cpp”扩展到 `include/src/tests` 的 cpp/h，命中即强制重建该套件；`cygpath` 失败不再因 `set -e` 误中断。
 - **F40**：Linux/Windows/macOS 三个打包 job 均在各自 checkout 后复读 `scripts/run_gates.py`，不再只依赖 ubuntu `verify` job；`check_release_packaging.py` 把这一点纳入平台规则，并在 `selftest_gates.py` 中补了“删除打包 job 门禁步骤必红”的端到端夹具。
-- **F41**：`check_settingdialog_wiring.py:81-103` 靠构造顺序与 `Q_ASSERT(m_notifications != nullptr)` 子串硬编码；改为语义检查。
-- **F42**：`check_ui_boundary.py:142-166` 只盯 trainTypeShowVec 等少数名字，覆盖不足。
+- **F41**：已改为按 `MainWindow` 构造函数体/initializer 与 `createDockWidget()` 函数体解析初始化顺序；`SettingDialog` 构造期 fail-fast 接受 Q_ASSERT/Q_CHECK_PTR/qFatal/throw/早退 guard 等多种写法，release guard 必须真实早退，并逐个校验 7 个设置页都收到同一个 `m_notifications`。
+- **F42**：已把设置分区清单从 6 个补到 7 个（含遗漏的 CDN 页），public 数据成员改为按 C++ 声明形式通用识别；presenter 禁任意 `*Dialog`、`QMessageBox`、`ui->` 直连；设置页/local shell 禁本地 `QSettings`/`core::ConfigStore`。
 
 ### 修复顺序与端到端验收
 
