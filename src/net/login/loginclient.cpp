@@ -718,6 +718,9 @@ void LoginClient::requestLogout()
 
 void LoginClient::finishLogin()
 {
+    // 登录成功在运行日志留痕。只走日志总线（logMessage），不经 loginMessage——
+    // 后者在 GUI 侧是弹窗出口，成功不该弹窗（见 check_login_flow.py）。
+    logMessage(_("已登录"));
     emit loginSucceeded();
     initMy12306Api();
     if (!m_keepLoginTimer.isActive()) {
