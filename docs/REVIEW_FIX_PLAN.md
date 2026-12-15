@@ -633,7 +633,7 @@ python scripts/run_gates.py
 ## 第三轮后新发现修复计划（N，2026-12-15）
 
 > 来源：第三轮全项目评审后新一轮审阅报告，编号 N01–N85 中的 21 组新发现（含“新发现”与“仍未闭环”两类）。行号为报告快照位置，实施时按当前代码核对。
-> 状态：**A/B/C 已实现并提交（分别对应 9c27202 / 30d4110 / a424ddd），D 时钟、E UI/泄漏待推进；每批增量构建 + 全测试 + 门禁全绿后提交。**
+> 状态：**A–E 五批全部实现并提交**（A=9c27202、B=30d4110、C=a424ddd、D=45d372c、E=4df127f）。每批均增量构建全绿（0 error/0 warning、27 suites 0 failed、门禁全绿、自检夹具全过）。门禁数 43→47，新增 check_secret_settings / check_session_lifecycle / check_clock_contract / check_ui_freeze_leaks。第三轮后新发现 21 组问题全部闭环。**
 > 同源提示：N31/N62 与 R3-F03/F08 同源；N18/N30 与 R3-F02 同源；N63 与 R1-P1-3 同源；N01/N81 与 R3-F25/R2 退出提交同源。均在本轮统一闭环。
 
 ### 总览（21 组）
