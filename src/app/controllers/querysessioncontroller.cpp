@@ -123,6 +123,17 @@ void QuerySessionController::settle()
     releaseClaim();
 }
 
+bool QuerySessionController::settle(quint64 generation)
+{
+    // F10：失败回包也带轮次身份。必须同时满足「轮仍活跃」与「代次一致」，
+    // 否则既可能是旧轮迟到事实，也可能是同一轮重复的 queryFailed。
+    if (!m_roundActive || !accepts(generation)) {
+        return false;
+    }
+    settle();
+    return true;
+}
+
 bool QuerySessionController::watchdogActive() const
 {
     return m_watchdog != nullptr && m_watchdog->isActive();

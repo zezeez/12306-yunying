@@ -53,6 +53,9 @@ public:
 
     // 回包终态到达（成功/失败）：停看门狗，不推进代次（结果已被 presenter 接受）。
     void settle();
+    // F10：带轮次身份的失败终态。只有 generation 与当前活跃轮一致时才收口；
+    // 旧轮失败不得停新轮看门狗或清新轮忙态。返回是否受理。
+    bool settle(quint64 generation);
 
     // 终态身份判定：只有当前轮的回包才被接受。
     bool accepts(quint64 generation) const { return generation != 0 && generation == m_generation; }

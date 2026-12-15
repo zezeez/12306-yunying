@@ -100,7 +100,9 @@ signals:
     // GUI 曾把每条 infoMessage 都当作本轮查询结束并停掉看门狗，导致查询
     // 在途时的乘车人提示误停超时保护。拆成两个信号后，只有 queryFailed
     // 才允许 settle/清忙态。
-    void queryFailed(const core::FeedbackMessage &message);
+    // F10：失败事实必须携带本轮 generation；界面用 QuerySessionController::settle(gen)
+    // 校验身份，旧轮失败不得结算新轮（成功路径的 analysis.generation 同理）。
+    void queryFailed(quint64 generation, const core::FeedbackMessage &message);
     // 非查询轮的提示（如乘车人列表 notify_for_gat），只展示，不影响查询状态。
     void passengerNotice(const core::FeedbackMessage &message);
 };

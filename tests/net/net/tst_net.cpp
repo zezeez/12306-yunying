@@ -941,8 +941,12 @@ void TestNet::ticketQueryCancelReleasesClaimAndDropsLateReply()
                      QByteArray() });
 
     QList<core::FeedbackMessage> messages;
+    QList<quint64> failedGenerations;
     connect(query, &IQueryService::queryFailed, query,
-            [&](const core::FeedbackMessage &m) { messages.append(m); });
+            [&](quint64 generation, const core::FeedbackMessage &m) {
+                failedGenerations.append(generation);
+                messages.append(m);
+            });
 
     core::analysis::AnalysisRequest input;
     input.generation = 1;
@@ -989,8 +993,12 @@ void TestNet::ticketQueryCancelThenReclaimUsesFreshGeneration()
                      QByteArray() });
 
     QList<core::FeedbackMessage> messages;
+    QList<quint64> failedGenerations;
     connect(query, &IQueryService::queryFailed, query,
-            [&](const core::FeedbackMessage &m) { messages.append(m); });
+            [&](quint64 generation, const core::FeedbackMessage &m) {
+                failedGenerations.append(generation);
+                messages.append(m);
+            });
 
     core::analysis::AnalysisRequest input;
     input.generation = 7;
@@ -1009,6 +1017,9 @@ void TestNet::ticketQueryCancelThenReclaimUsesFreshGeneration()
     QVERIFY(waitFor([&]() { return !messages.isEmpty(); }));
     QCOMPARE(messages.size(), 1);
     QCOMPARE(messages.first().text, QStringLiteral("fresh-round"));
+    // F10：失败事实必须携带发起该轮的 generation，供界面拒绝旧轮结算。
+    QCOMPARE(failedGenerations.size(), 1);
+    QCOMPARE(failedGenerations.first(), quint64(7));
     QVERIFY(!query->isTicketQueryInFlight());
 
     stack.shutdown();

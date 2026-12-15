@@ -229,7 +229,8 @@ void QueryTicket::queryTicketReply(const TicketQueryContextPtr &ctx, QNetworkRep
     const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
     if (!replyCheck.isOk()) {
         // 失败也是一条事实：带级别与可重试标志发给界面，由它清忙态并落横幅。
-        emit queryFailed(core::FeedbackMessage{_("查询失败：%1").arg(replyCheck.detail),
+        emit queryFailed(ctx->input.generation,
+                         core::FeedbackMessage{_("查询失败：%1").arg(replyCheck.detail),
                                                core::FeedbackSeverity::Error,
                                                replyCheck.isRetryable()});
         return;
@@ -241,13 +242,15 @@ void QueryTicket::queryTicketReply(const TicketQueryContextPtr &ctx, QNetworkRep
         QStringList messages = varMap[QStringLiteral("messages")].toStringList();
         if (!messages.isEmpty()) {
             logMessage(_("查询失败，原因: %1").arg(messages[0]));
-            emit queryFailed(core::FeedbackMessage{messages[0], core::FeedbackSeverity::Error,
+            emit queryFailed(ctx->input.generation,
+                             core::FeedbackMessage{messages[0], core::FeedbackSeverity::Error,
                                                    true});
         } else {
             // R2-L3/F06：status=false 且 messages 为空时也必须发终态事实。
             // 旧实现只在 messages 非空时发 queryFailed，空消息时界面保持"查询中"
             // 直到 15s 看门狗误报超时。这里给出默认文案，立即清忙态。
-            emit queryFailed(core::FeedbackMessage{_("余票查询未成功，请重试"),
+            emit queryFailed(ctx->input.generation,
+                             core::FeedbackMessage{_("余票查询未成功，请重试"),
                                                    core::FeedbackSeverity::Error, true});
         }
         QString queryUri = varMap[_("c_url")].toString();

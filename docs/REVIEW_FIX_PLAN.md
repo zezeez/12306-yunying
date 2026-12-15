@@ -501,7 +501,7 @@ python scripts/run_gates.py
 | P2 | R3-F31 | F31 | 站点列表嵌套 exec() 无 single-flight | `src/app/presentation/flowview.cpp:176` | 待修复 |
 | P2 | R3-F32 | F32 | 构造顺序：lambda 捕获未构造的 m_statusPanel | `src/app/shell/mainwindow.cpp:334-338,348` | 待修复（=R2-A2） |
 | P2 | R3-F29 | F29 | getLoginConf 失败/空数据未区分探测失败与未登录 | `src/net/login/loginclient.cpp:646-668` | 待修复（≈R2-A1） |
-| P2 | R3-F10 | F10 | 查询失败信号无 generation，旧轮结算新轮 | `src/net/query/queryticket.cpp:208-299`、`include/net/contracts/iqueryservice.h:103` | 待修复（部分重叠 R1 P2-B1） |
+| P2 | R3-F10 | F10 | 查询失败信号无 generation，旧轮结算新轮 | `src/net/query/queryticket.cpp:208-299`、`include/net/contracts/iqueryservice.h:103` | **已修复（批次F1，`queryFailed(gen,msg)` + `settle(gen)` 身份校验；tst_net/tst_flows + 查询代次门禁同步）** |
 | P2 | R3-F30 | F30 | UI 状态绕过 schema 直接 QSettings | `src/app/shell/mainwindow.cpp:905,940`、`settingdialog.cpp:144-172` | 待修复 |
 | P2 | R3-F20 | F20 | CDN 单线程逐地址阻塞 + 头部上限检查不全 | `cdnproxy/main.cpp:79-82,132-136` | 待修复（≈P2-A5） |
 | P3 | R3-F12 | F12 | 候补配置冻结条件脆弱（当前 isBusy 门禁不可达） | `src/net/orderflow/candidateflowcontroller.cpp:172-218,240-257` | 待修复（逻辑脆弱点） |

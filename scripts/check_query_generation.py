@@ -59,14 +59,17 @@ def main() -> int:
         problems.append("tst_flows.cpp: 缺少请求构建器的纯逻辑用例")
 
     # M2：查询失败与乘车人提示必须拆成两个信号，GUI 只能对前者 settle/清忙态。
-    if "void queryFailed(" not in iface or "void passengerNotice(" not in iface:
-        problems.append("iqueryservice.h: 缺少 queryFailed/passengerNotice 拆分信号")
+    if "void queryFailed(quint64 generation" not in iface or "void passengerNotice(" not in iface:
+        problems.append("iqueryservice.h: 缺少带 generation 的 queryFailed / passengerNotice 拆分信号")
     if "void infoMessage(" in iface:
         problems.append("iqueryservice.h: 不得保留混用语义的 infoMessage 信号")
     if "emit infoMessage(" in queryticket:
         problems.append("queryticket.cpp: 不得再 emit 混用语义的 infoMessage")
     if "emit queryFailed(" not in queryticket or "emit passengerNotice(" not in queryticket:
         problems.append("queryticket.cpp: 查询失败与乘车人提示须分别 emit 对应信号")
+    failed_emits = re.findall(r"emit queryFailed\(([\s\S]{0,120}?)\);", queryticket)
+    if any(not arg.strip().startswith("ctx->input.generation") for arg in failed_emits):
+        problems.append("queryticket.cpp: 每条 queryFailed 都必须携带 ctx->input.generation（F10）")
     notice_at = mw.find("&IQueryService::passengerNotice")
     if notice_at < 0:
         problems.append("mainwindow.cpp: 缺少 passengerNotice 连接")
@@ -78,9 +81,18 @@ def main() -> int:
     if failed_at < 0:
         problems.append("mainwindow.cpp: 缺少 queryFailed 连接")
     else:
-        failed_body = mw[failed_at:failed_at + 500]
-        if "settle()" not in failed_body or "setQueryBusy(false)" not in failed_body:
-            problems.append("mainwindow.cpp: queryFailed 处理器须停看门狗并清查询忙态")
+        failed_body = mw[failed_at:failed_at + 900]
+        guard_at = failed_body.find("if (!m_querySession.settle(generation))")
+        busy_at = failed_body.find("setQueryBusy(false)")
+        # 校验分支本身就调用 settle(generation)；不再允许无条件 settle()。
+        if guard_at < 0 or busy_at < 0 or guard_at >= busy_at or "m_querySession.settle();" in failed_body:
+            problems.append(
+                "mainwindow.cpp: queryFailed 须先用 settle(generation) 校验身份，再清查询忙态（F10）"
+            )
+    if "bool QuerySessionController::settle(quint64 generation)" not in qsc_cpp:
+        problems.append("querysessioncontroller.cpp: 缺少带代次身份的 settle(generation)（F10）")
+    if "bool settle(quint64 generation)" not in qsc_h:
+        problems.append("querysessioncontroller.h: 缺少 settle(quint64) 声明（F10）")
 
     # A6：请求身份只由 shared_ptr 唯一确定；死成员与重复 token 不变式都已删除。
     for stale in ("m_pendingAnalysis", "m_nextTicketToken", "quint64 token = 0"):

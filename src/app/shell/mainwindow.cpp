@@ -530,11 +530,15 @@ void MainWindow::connectServiceEvents()
     connect(m_metrics, &NetMetrics::networkQualityUpdated,
             this, &MainWindow::updateNetQualityStatus, Qt::QueuedConnection);
     connect(m_queryService, &IQueryService::queryFailed, this,
-            [this](const core::FeedbackMessage &feedback) {
+            [this](quint64 generation, const core::FeedbackMessage &feedback) {
+                // F10：只有当前活跃轮的失败事实才能结算；旧轮迟到失败不得停掉
+                // 新轮看门狗、清掉新轮忙态或弹出属于上一轮的提示。
+                if (!m_querySession.settle(generation)) {
+                    return;
+                }
                 // 严重程度由发送方给出，不再靠中文关键字猜测。
                 const bool isError = feedback.severity == core::FeedbackSeverity::Error;
-                // 收到网络侧事实即停看门狗；代次不变（结果去向由 presenter 决定）。
-                m_querySession.settle();
+                // 收到本轮网络侧事实即停看门狗；代次不变（结果去向由 presenter 决定）。
                 if (m_query != nullptr) {
                     m_query->setQueryRetry(isError || feedback.retryable);
                     m_query->setQueryBusy(false);

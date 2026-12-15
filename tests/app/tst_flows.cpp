@@ -881,8 +881,12 @@ void FlowTest::querySessionClaimsAndNotifies()
     QCOMPARE(sunkGeneration, g1);
     QVERIFY(session.watchdogActive());
 
+    // F10：旧轮失败事实不得结算当前轮；带身份的 settle 只受理活跃匹配轮。
+    QVERIFY(!session.settle(g1 - 1));
+    QVERIFY(session.watchdogActive());
     // settle：停表并归还名额，但代次不变、不投 cancel。
-    session.settle();
+    QVERIFY(session.settle(g1));
+    QVERIFY(!session.settle(g1)); // 同一轮的重复失败不得再次结算
     QVERIFY(!session.watchdogActive());
     QCOMPARE(cancels, 0);
     QCOMPARE(session.generation(), g1);
