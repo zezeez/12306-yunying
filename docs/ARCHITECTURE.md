@@ -3,7 +3,7 @@
 本文记录 12306 云映客户端的模块划分、依赖规则与关键设计决策。改动代码前请先读一遍，
 尤其是「依赖规则」与「不变量」两节，`scripts/check_layers.py` 会在 CI 里校验前者。
 
-> **关于本文里的数字**：测试套件数、门禁数、被盯住文件的行数这类量化断言，
+> **关于本文里的数字**：测试套件数、门禁数这类量化断言，
 > 事实来源是 `docs/PROJECT_STATUS.md`（由 `python scripts/project_status.py --write`
 > 生成，CI 会检查它是否与代码一致）。本文里出现的行数与用例数属于历史批次记录，
 > 描述的是当时那一次改动的结果，不是当前快照。
@@ -777,8 +777,8 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   写表格、同步「已选车次」并发出 `logMessage()` 汇总；车型显隐与抢票状态由主窗口用
   `setShowTypesProvider()` / `setGrabActiveChecker()` 注入，控制器不认识设置页或抓票控制器。
   `MainWindow::updateTableView` 与 47 行渲染逻辑一起删除，主窗口只留一条
-  「`rowsReady` → `present()`」的延迟调度。`MainWindow` 到 609 行（第十二批当时的历史值；
-  当前行数见 `docs/PROJECT_STATUS.md`，由门禁守着）。
+  「`rowsReady` → `present()`」的延迟调度。`MainWindow` 到 609 行（第十二批当时的历史值，
+  非当前快照；量化现状见 `docs/PROJECT_STATUS.md`）。
   第十二批之后，界面与订单/候补的耦合再收一层：新增 `IOrderFlowService`
   （`include/net/contracts/iorderflowservice.h`），只暴露界面真正驱动的 11 个入口
   （选人/选席快照、启动、停止、状态查询），`OrderFlowService` 实现它，

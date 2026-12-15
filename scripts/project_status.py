@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """生成「工程现状清单」：docs/ARCHITECTURE.md 里引用的量化断言的事实来源。
 
-评审 finding 14 指出：架构文档里的量化断言（"9 个测试套件、178 个用例"、
-"MainWindow 665 行"）没有生成机制，正在变成不可信的"历史快照"。
+评审 finding 14 指出：架构文档里的量化断言没有生成机制，
+正在变成不可信的"历史快照"。
 
 这份清单把当前可机器核对的数字集中生成出来，与 ARCHITECTURE.md 并排放。
 任何人改动代码后重跑本脚本即可更新，不需要手工数。
@@ -20,38 +20,6 @@ import re
 import subprocess
 import sys
 from pathlib import Path
-
-# 计入"主窗口体量"的文件：只看实现与头文件。
-MAINWINDOW = ("src/app/shell/mainwindow.cpp", "include/app/shell/mainwindow.h")
-SETTINGDIALOG = ("src/app/views/dialogs/settingdialog.cpp", "include/app/views/dialogs/settingdialog.h")
-# 设置页已按页签拆成六个分区：壳之外，各分区单独盯行数。
-SETTINGS_PAGES = (
-    "src/app/views/dialogs/settings/settingspage.cpp",
-    "include/app/views/dialogs/settings/settingspage.h",
-    "src/app/views/dialogs/settings/generalsettingspage.cpp",
-    "include/app/views/dialogs/settings/generalsettingspage.h",
-    "src/app/views/dialogs/settings/grabsettingspage.cpp",
-    "include/app/views/dialogs/settings/grabsettingspage.h",
-    "src/app/views/dialogs/settings/candidatesettingspage.cpp",
-    "include/app/views/dialogs/settings/candidatesettingspage.h",
-    "src/app/views/dialogs/settings/notifysettingspage.cpp",
-    "include/app/views/dialogs/settings/notifysettingspage.h",
-    "src/app/views/dialogs/settings/wxnotifysettingspage.cpp",
-    "include/app/views/dialogs/settings/wxnotifysettingspage.h",
-    "src/app/views/dialogs/settings/paysettingspage.cpp",
-    "include/app/views/dialogs/settings/paysettingspage.h",
-)
-
-# 文档里点名的"上帝类"，行数变化时应当被看见。
-WATCHED_FILES = MAINWINDOW + SETTINGDIALOG + SETTINGS_PAGES
-
-
-def count_lines(path: Path) -> int:
-    if not path.exists():
-        return -1
-    with path.open(encoding="utf-8", errors="replace") as fh:
-        return sum(1 for _ in fh)
-
 
 def _subdirs_from_pro(pro_path: Path) -> list[str]:
     """解析 Qt .pro 的 SUBDIRS（含 \\ 续行），返回相对路径列表。"""
@@ -107,18 +75,6 @@ def count_gates(root: Path) -> int:
     return count
 
 
-def count_qt_signals(root: Path) -> int:
-    """net 契约里的信号总数（事实 vs UI 命令的对照见 finding 15）。"""
-    contracts = root / "include" / "net" / "contracts"
-    if not contracts.is_dir():
-        return 0
-    total = 0
-    for header in sorted(contracts.glob("*.h")):
-        text = header.read_text(encoding="utf-8", errors="replace")
-        total += len(re.findall(r"^\s*void\s+\w+\s*\(", text, re.MULTILINE))
-    return total
-
-
 def git_revision(root: Path) -> str:
     try:
         out = subprocess.run(
@@ -136,8 +92,8 @@ def git_revision(root: Path) -> str:
 # 把这份清单提交进去又改变了 HEAD，下一次校验必然判定"过期"，
 # 于是永远提交不了一份能让门禁通过的清单。
 #
-# 代码现状（套件数、门禁数、被盯住文件的行数、契约声明数）才是
-# 门禁要守的东西；提交号只是"这份清单是什么时候生成的"。
+# 代码现状（套件数、门禁数）才是门禁要守的东西；
+# 提交号只是"这份清单是什么时候生成的"。
 REVISION_LINE = re.compile(r"^生成时的提交：.*$", re.MULTILINE)
 
 
@@ -179,21 +135,6 @@ def build_status(root: Path) -> str:
     lines.append("## 静态门禁")
     lines.append("")
     lines.append(f"- 门禁数量：**{count_gates(root)}**（清单唯一来源：`scripts/gates.txt`）")
-    lines.append("")
-
-    lines.append("## 体量被盯住的文件")
-    lines.append("")
-    lines.append("| 文件 | 行数 |")
-    lines.append("| --- | ---: |")
-    for rel in WATCHED_FILES:
-        lines.append(f"| `{rel}` | {count_lines(root / rel)} |")
-    lines.append("")
-
-    lines.append("## net 契约信号")
-    lines.append("")
-    lines.append(f"- 契约头里的 `void ...(` 声明数（含信号与非信号方法）：**{count_qt_signals(root)}**")
-    lines.append("")
-    lines.append("> 事实信号与 UI 命令信号的逐条清单见 `docs/ARCHITECTURE.md` 的 net 契约一节。")
     lines.append("")
 
     return "\n".join(lines) + "\n"

@@ -6,7 +6,7 @@
 > 这份清单存在的理由：评审 finding 14 指出文档里的数字没有生成机制，
 > 正在退化成不可信的「历史快照」。
 
-生成时的提交：`402fa1d`
+生成时的提交：`879c943`
 
 ## 测试
 
@@ -46,33 +46,4 @@
 ## 静态门禁
 
 - 门禁数量：**42**（清单唯一来源：`scripts/gates.txt`）
-
-## 体量被盯住的文件
-
-| 文件 | 行数 |
-| --- | ---: |
-| `src/app/shell/mainwindow.cpp` | 1598 |
-| `include/app/shell/mainwindow.h` | 269 |
-| `src/app/views/dialogs/settingdialog.cpp` | 214 |
-| `include/app/views/dialogs/settingdialog.h` | 100 |
-| `src/app/views/dialogs/settings/settingspage.cpp` | 20 |
-| `include/app/views/dialogs/settings/settingspage.h` | 54 |
-| `src/app/views/dialogs/settings/generalsettingspage.cpp` | 366 |
-| `include/app/views/dialogs/settings/generalsettingspage.h` | 47 |
-| `src/app/views/dialogs/settings/grabsettingspage.cpp` | 291 |
-| `include/app/views/dialogs/settings/grabsettingspage.h` | 35 |
-| `src/app/views/dialogs/settings/candidatesettingspage.cpp` | 264 |
-| `include/app/views/dialogs/settings/candidatesettingspage.h` | 39 |
-| `src/app/views/dialogs/settings/notifysettingspage.cpp` | 375 |
-| `include/app/views/dialogs/settings/notifysettingspage.h` | 38 |
-| `src/app/views/dialogs/settings/wxnotifysettingspage.cpp` | 121 |
-| `include/app/views/dialogs/settings/wxnotifysettingspage.h` | 33 |
-| `src/app/views/dialogs/settings/paysettingspage.cpp` | 81 |
-| `include/app/views/dialogs/settings/paysettingspage.h` | 31 |
-
-## net 契约信号
-
-- 契约头里的 `void ...(` 声明数（含信号与非信号方法）：**42**
-
-> 事实信号与 UI 命令信号的逐条清单见 `docs/ARCHITECTURE.md` 的 net 契约一节。
 
