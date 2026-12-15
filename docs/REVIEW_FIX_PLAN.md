@@ -633,10 +633,10 @@ python scripts/run_gates.py
 ## 第三轮后新发现修复计划（N，2026-12-15）
 
 > 来源：第三轮全项目评审后新一轮审阅报告，编号 N01–N85 中的 21 组新发现（含“新发现”与“仍未闭环”两类）。行号为报告快照位置，实施时按当前代码核对。
-> 状态：**A–E 五批全部实现并提交**（A=9c27202、B=30d4110、C=a424ddd、D=45d372c、E=4df127f）。每批均增量构建全绿（0 error/0 warning、27 suites 0 failed、门禁全绿、自检夹具全过）。门禁数 43→47，新增 check_secret_settings / check_session_lifecycle / check_clock_contract / check_ui_freeze_leaks。第三轮后新发现 21 组问题全部闭环。**
+> 状态：**A–E 五批 + 补充批次 F 全部实现并提交**（A=9c27202、B=30d4110、C=a424ddd、D=45d372c、E=4df127f、F=6875f69）。每批均增量构建全绿（0 error/0 warning、27 suites 0 failed、门禁全绿、自检夹具全过）。门禁数 43→48，新增 check_secret_settings / check_session_lifecycle / check_clock_contract / check_ui_freeze_leaks / check_termination_contract。第三轮后新发现 21 组问题与后续 N33 全部闭环。**
 > 同源提示：N31/N62 与 R3-F03/F08 同源；N18/N30 与 R3-F02 同源；N63 与 R1-P1-3 同源；N01/N81 与 R3-F25/R2 退出提交同源。均在本轮统一闭环。
 
-### 总览（21 组）
+### 总览（22 组）
 
 | 批次 | 编号 | 问题 | 优先级 |
 |------|------|------|--------|
@@ -661,6 +661,7 @@ python scripts/run_gates.py
 | E UI/泄漏 | N66 | `traintablecontroller::present` 抢票中仍改 `SelectionModel` | P3 |
 | E UI/泄漏 | N12 | `NotifyManager` 置顶控件无父对象泄漏、退出残留 | P3 |
 | E UI/泄漏 | N16 | 6 处 `new QButtonGroup` / 对话框无父对象常驻泄漏 | P3 |
+| F 终态消费 | N33 | `FlowTermination` 的 category/detail 无 app 消费者；停抓票读实时配置而非本轮冻结快照 | P2 |
 
 ### 批次 A — 发布（N51/N53）
 
@@ -694,9 +695,14 @@ python scripts/run_gates.py
 - **N66**：`present()` 用 `if (!grabbing && !m_flowActive)` 包住所选模型更新。
 - **N12/N16**：`Notify` 控件、`QButtonGroup` 父对象化或析构统一清理，早退分支 `delete`。
 
+### 补充批次 F — 终态事实消费（N33）
+
+- **N33 失败原因无消费者**：`FlowTermination` 新增 `std::shared_ptr<const ConfigData> config`，订单与候补两条 `onTerminal()` 在 `m_context.clear()` 之前把本轮冻结快照拷入终止事实；`AppController` 新增 `flowFailed(FeedbackMessage)` 信号，按 `category` 经纯函数映射严重程度、`detail` 作为不含敏感信息的文案发出；`MainWindow` 统一落到 **toast / 日志 / 状态栏** 三个出口。AppController 仍只翻译事实，不反向依赖 MainWindow。
+- **N33 决策读实时配置**：候补失败是否停抓票改读 `termination.config->candidateSetting.onlyCandidate`（本轮冻结快照），不再读可被中途改写的 `m_config`；快照缺失属异常路径，保守停抓票。新增 `check_termination_contract.py` 锁定上述契约，并补 5 个负向自检夹具（不带快照 / 回读实时配置 / 不发信号 / 不落 toast）。
+
 ### 修复顺序与端到端验收
 
-1. **批次 A**（发布可信度）→ **B**（配置/密钥）→ **C**（登录/会话）→ **D**（时钟）→ **E**（UI/泄漏），由易到难、风险隔离。
+1. **批次 A**（发布可信度）→ **B**（配置/密钥）→ **C**（登录/会话）→ **D**（时钟）→ **E**（UI/泄漏）→ **F**（终态事实消费），由易到难、风险隔离。
 2. 每批：`QT_DIR=/c/Qt/6.12.1/mingw_64 MINGW_DIR=/c/Qt/Tools/mingw1510_64 INCREMENTAL=1 scripts/build.sh` 全绿（0 error / 0 warning、全测试 0 failed、门禁全绿、自检夹具全过），随后提交。
 3. 门禁用“实际行为/结构边界”校验，避免子串硬编码；每批补对应自检夹具（违规必红、正确不误报）。
 4. 总门：五批完成后 `docs/PROJECT_STATUS.md` 与代码现状一致，工作区干净。
