@@ -11,6 +11,7 @@ class NotifyManager : public QObject
     Q_OBJECT
 public:
     explicit NotifyManager( QObject *parent = 0);
+    ~NotifyManager() override;
 
     void notify(const QString &title, const QString &body, const QString &icon, const QString url);
     void setMaxCount(int count);

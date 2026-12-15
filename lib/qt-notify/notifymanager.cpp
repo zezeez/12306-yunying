@@ -23,6 +23,18 @@ NotifyManager::NotifyManager(QObject *parent): QObject(parent),
 
 }
 
+NotifyManager::~NotifyManager()
+{
+    // N12：Notify 是置顶顶层窗（无父对象），QObject 父子机制回收不到。
+    // 管理器析构时统一清掉仍在显示的弹窗，避免退出残留与进程级泄漏。
+    for (Notify *n : notifyList) {
+        n->disconnect(this);
+        delete n;
+    }
+    notifyList.clear();
+    dataQueue.clear();
+}
+
 void NotifyManager::notify(const QString &title, const QString &body, const QString &icon, const QString url)
 {
     dataQueue.enqueue(NotifyData(icon, title, body, url));
@@ -89,6 +101,8 @@ void NotifyManager::showNext()
 
     QList<QScreen *> screen = QGuiApplication::screens();
     if (screen.isEmpty()) {
+        // N12：早退分支也必须回收刚 new 出来的置顶控件，否则无屏幕环境泄漏。
+        delete notify;
         return;
     }
     QRect rect = screen[0]->geometry();

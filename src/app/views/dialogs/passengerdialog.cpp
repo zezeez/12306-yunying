@@ -55,7 +55,7 @@ void PassengerDialog::setUp()
     outvLayout->addWidget(dListWidget);
 
     QVBoxLayout *vLayout4 = new QVBoxLayout;
-    QButtonGroup *btnGroup = new QButtonGroup;
+    QButtonGroup *btnGroup = new QButtonGroup(this);
     QLabel *label = new QLabel(tr("余票不足时："));
     vLayout4->addWidget(label);
     QRadioButton *rbPartial = new QRadioButton(tr("部分提交（按选中乘车人的顺序）"));

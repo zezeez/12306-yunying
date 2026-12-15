@@ -69,7 +69,7 @@ void TrainNoDialog::setUp()
 
     font.setPointSize(10);
     QVBoxLayout *vLayout4 = new QVBoxLayout;
-    QButtonGroup *btnGroup = new QButtonGroup;
+    QButtonGroup *btnGroup = new QButtonGroup(this);
     QRadioButton *rb = new QRadioButton(tr("按选中车次的顺序提交"));
     rb->setFont(font);
     connect(rb, &QRadioButton::toggled, this, [&](bool checked) {
@@ -109,7 +109,7 @@ void TrainNoDialog::setUp()
     QRadioButton *preferXGRb = new QRadioButton(tr("X/G优先提交"));
     QRadioButton *preferTKRb = new QRadioButton(tr("T/K优先提交"));
     QRadioButton *timeRangeRb = new QRadioButton(tr("以下时间段优先提交"));
-    QButtonGroup *btnGroup2 = new QButtonGroup;
+    QButtonGroup *btnGroup2 = new QButtonGroup(this);
 
     connect(suffientRb, &QRadioButton::toggled, this, [=](bool checked) {
         defaultRb->setEnabled(checked);

@@ -140,6 +140,9 @@ QListWidgetItem *DoubleListWidget::findItemByKey(QListWidget *list, const QVaria
 
 void DoubleListWidget::addLeftItem(const QString &text, enum Qt::MatchFlag flag)
 {
+    if (!isEdit) {
+        return;
+    }
     QListWidgetItem *item = firstMatch(rightListWidget, text, flag);
     if (item == nullptr) {
         item = new QListWidgetItem;
@@ -153,6 +156,9 @@ void DoubleListWidget::addLeftItem(const QString &text, enum Qt::MatchFlag flag)
 
 void DoubleListWidget::addLeftItem(const QString &text, const QVariant &key)
 {
+    if (!isEdit) {
+        return;
+    }
     // 对侧若已有同一身份，按键搬回左侧，不留第二份。
     // 这里绝不按展示串回退：同名不同证件/票种是两个人，必须各自成条。
     QListWidgetItem *item = findItemByKey(rightListWidget, key);
@@ -170,6 +176,9 @@ void DoubleListWidget::addLeftItem(const QString &text, const QVariant &key)
 
 void DoubleListWidget::delLeftItem(const QString &text, enum Qt::MatchFlag flag)
 {
+    if (!isEdit) {
+        return;
+    }
     QList<QListWidgetItem *> itemList = leftListWidget->findItems(text, flag);
     if (itemList.isEmpty()) {
         return;
@@ -179,6 +188,9 @@ void DoubleListWidget::delLeftItem(const QString &text, enum Qt::MatchFlag flag)
 
 void DoubleListWidget::addLeftItem(QListWidgetItem *item)
 {
+    if (!isEdit) {
+        return;
+    }
     leftListWidget->addItem(item);
     leftListWidget->setCurrentItem(item);
     updateMoveEnable();
@@ -187,6 +199,9 @@ void DoubleListWidget::addLeftItem(QListWidgetItem *item)
 
 void DoubleListWidget::delLeftItem(QListWidgetItem *item)
 {
+    if (!isEdit) {
+        return;
+    }
     leftListWidget->takeItem(leftListWidget->row(item));
     delete item;
     updateMoveEnable();
@@ -195,6 +210,9 @@ void DoubleListWidget::delLeftItem(QListWidgetItem *item)
 
 void DoubleListWidget::addRightItem(const QString &text,  enum Qt::MatchFlag flag)
 {
+    if (!isEdit) {
+        return;
+    }
     QListWidgetItem *item = firstMatch(leftListWidget, text, flag);
     if (item == nullptr) {
         item = new QListWidgetItem;
@@ -207,6 +225,9 @@ void DoubleListWidget::addRightItem(const QString &text,  enum Qt::MatchFlag fla
 
 void DoubleListWidget::addRightItem(const QString &text, const QVariant &key)
 {
+    if (!isEdit) {
+        return;
+    }
     // 对侧若已有同一身份，按键搬到右侧，不留第二份。
     // 这里绝不按展示串回退：同名不同证件/票种是两个人，必须各自成条。
     QListWidgetItem *item = findItemByKey(leftListWidget, key);
@@ -224,6 +245,9 @@ void DoubleListWidget::addRightItem(const QString &text, const QVariant &key)
 
 void DoubleListWidget::delRightItem(const QString &text, enum Qt::MatchFlag flag)
 {
+    if (!isEdit) {
+        return;
+    }
     QList<QListWidgetItem *> itemList = rightListWidget->findItems(text, flag);
     if (itemList.isEmpty()) {
         return;
@@ -233,6 +257,9 @@ void DoubleListWidget::delRightItem(const QString &text, enum Qt::MatchFlag flag
 
 void DoubleListWidget::addRightItem(QListWidgetItem *item)
 {
+    if (!isEdit) {
+        return;
+    }
     rightListWidget->addItem(item);
     rightListWidget->setCurrentItem(item);
     updateMoveEnable();
@@ -241,6 +268,9 @@ void DoubleListWidget::addRightItem(QListWidgetItem *item)
 
 void DoubleListWidget::delRightItem(QListWidgetItem *item)
 {
+    if (!isEdit) {
+        return;
+    }
     rightListWidget->takeItem(rightListWidget->row(item));
     delete item;
     updateMoveEnable();
@@ -263,6 +293,9 @@ QList<QListWidgetItem*> DoubleListWidget::findRightItem(const QString& text, enu
 
 bool DoubleListWidget::moveLeftItemToRight(const QString &text, enum Qt::MatchFlag flag)
 {
+    if (!isEdit) {
+        return false;
+    }
     QList<QListWidgetItem *> itemList = leftListWidget->findItems(text, flag);
     if (itemList.isEmpty()) {
         // 没找到不算错误：调用方还要再用别的匹配串试一次。
@@ -277,6 +310,9 @@ bool DoubleListWidget::moveLeftItemToRight(const QString &text, enum Qt::MatchFl
 
 bool DoubleListWidget::moveRightItemToLeft(const QString &text, enum Qt::MatchFlag flag)
 {
+    if (!isEdit) {
+        return false;
+    }
     QList<QListWidgetItem *> itemList = rightListWidget->findItems(text, flag);
     if (itemList.isEmpty()) {
         return false;
@@ -290,6 +326,9 @@ bool DoubleListWidget::moveRightItemToLeft(const QString &text, enum Qt::MatchFl
 
 bool DoubleListWidget::moveLeftItemToRightByKey(const QVariant &key)
 {
+    if (!isEdit) {
+        return false;
+    }
     QListWidgetItem *item = findItemByKey(leftListWidget, key);
     if (item == nullptr) {
         return false;
@@ -309,6 +348,9 @@ bool DoubleListWidget::moveLeftItemToRightByKey(const QVariant &key)
 
 bool DoubleListWidget::moveRightItemToLeftByKey(const QVariant &key)
 {
+    if (!isEdit) {
+        return false;
+    }
     QListWidgetItem *item = findItemByKey(rightListWidget, key);
     if (item == nullptr) {
         return false;
@@ -327,6 +369,9 @@ bool DoubleListWidget::moveRightItemToLeftByKey(const QVariant &key)
 
 void DoubleListWidget::moveCurrentLeftItemToRight()
 {
+    if (!isEdit) {
+        return;
+    }
     QListWidgetItem *leftItem = leftListWidget->currentItem();
 
     if (leftItem) {
@@ -358,6 +403,9 @@ void DoubleListWidget::moveCurrentLeftItemToRight()
 
 void DoubleListWidget::moveCurrentLeftItemToRightAll()
 {
+    if (!isEdit) {
+        return;
+    }
     if (leftListWidget->count()) {
         leftListWidget->setCurrentRow(leftListWidget->count() - 1);
         while (leftListWidget->count()) {
@@ -377,6 +425,9 @@ void DoubleListWidget::moveCurrentLeftItemToRightAll()
 
 void DoubleListWidget::moveCurrentRightItemToLeft()
 {
+    if (!isEdit) {
+        return;
+    }
     QListWidgetItem *rightItem = rightListWidget->currentItem();
 
     if (rightItem) {
@@ -406,6 +457,9 @@ void DoubleListWidget::moveCurrentRightItemToLeft()
 
 void DoubleListWidget::moveCurrentRightItemToLeftAll()
 {
+    if (!isEdit) {
+        return;
+    }
     if (rightListWidget->count()) {
         rightListWidget->setCurrentRow(rightListWidget->count() - 1);
         while (rightListWidget->count()) {
@@ -425,6 +479,9 @@ void DoubleListWidget::moveCurrentRightItemToLeftAll()
 
 void DoubleListWidget::moveRightItemUp()
 {
+    if (!isEdit) {
+        return;
+    }
     QListWidgetItem *item = rightListWidget->currentItem();
     if (item) {
         int row = rightListWidget->row(item);
@@ -440,6 +497,9 @@ void DoubleListWidget::moveRightItemUp()
 
 void DoubleListWidget::moveRightItemDown()
 {
+    if (!isEdit) {
+        return;
+    }
     QListWidgetItem *item = rightListWidget->currentItem();
     if (item) {
         int row = rightListWidget->row(item);
@@ -454,6 +514,9 @@ void DoubleListWidget::moveRightItemDown()
 
 void DoubleListWidget::clearLeftList()
 {
+    if (!isEdit) {
+        return;
+    }
     if (leftListWidget->count()) {
         leftListWidget->setCurrentRow(leftListWidget->count() - 1);
         while (leftListWidget->count()) {
@@ -467,6 +530,9 @@ void DoubleListWidget::clearLeftList()
 
 void DoubleListWidget::clearRightList()
 {
+    if (!isEdit) {
+        return;
+    }
     if (rightListWidget->count()) {
         rightListWidget->setCurrentRow(rightListWidget->count() - 1);
         while (rightListWidget->count()) {
@@ -480,6 +546,9 @@ void DoubleListWidget::clearRightList()
 
 void DoubleListWidget::clearList()
 {
+    if (!isEdit) {
+        return;
+    }
     clearLeftList();
     clearRightList();
     emit listCountChanged(0, 0);

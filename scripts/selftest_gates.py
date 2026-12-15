@@ -966,6 +966,49 @@ def fx_clock_contract() -> None:
              "m_started.insert(reply, QDateTime::currentDateTime().toMSecsSinceEpoch());")
 
 
+def fx_ui_freeze_leaks() -> None:
+    """N63/N66/N12/N16：列表冻结、选模守卫、通知析构、QButtonGroup 所有权。"""
+    files = [
+        "src/app/views/widgets/doublelistwidget.cpp",
+        "src/app/presentation/traintablecontroller.cpp",
+        "lib/qt-notify/notifymanager.cpp",
+        "lib/qt-notify/notifymanager.h",
+        "src/app/views/dialogs/passengerdialog.cpp",
+        "src/app/views/dialogs/trainnodialog.cpp",
+        "src/app/views/dialogs/seattypedialog.cpp",
+        "src/app/views/dialogs/settings/grabsettingspage.cpp",
+        "src/app/views/dialogs/settings/notifysettingspage.cpp",
+        "src/app/views/widgets/querypanel.cpp",
+    ]
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _copy_files(root, files)
+        record("ui_freeze_leaks", "未篡改最小集应绿",
+               _gate_exit("check_ui_freeze_leaks", root) == 0)
+
+    def bad_case(label: str, rel: str, old: str, new: str) -> None:
+        base = (ROOT / rel).read_text(encoding="utf-8")
+        if old not in base:
+            record("ui_freeze_leaks", label, False, "夹具锚点缺失")
+            return
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _copy_files(root, files)
+            (root / rel).write_text(base.replace(old, new, 1), encoding="utf-8")
+            record("ui_freeze_leaks", label,
+                   _gate_exit("check_ui_freeze_leaks", root) != 0)
+
+    bad_case("移动去掉冻结守卫必红", "src/app/views/widgets/doublelistwidget.cpp",
+             "void DoubleListWidget::moveCurrentLeftItemToRight()\n{\n    if (!isEdit) {",
+             "void DoubleListWidget::moveCurrentLeftItemToRight()\n{\n    if (false) {")
+    bad_case("present 去掉 grabbing 守卫必红", "src/app/presentation/traintablecontroller.cpp",
+             "if (m_selection != nullptr && !grabbing && !m_flowActive) {",
+             "if (m_selection != nullptr) {")
+    bad_case("QButtonGroup 去掉父对象必红", "src/app/views/dialogs/passengerdialog.cpp",
+             "QButtonGroup *btnGroup = new QButtonGroup(this);",
+             "QButtonGroup *btnGroup = new QButtonGroup;")
+
+
 def _copy_repo(root: Path) -> None:
     """把工作树复制到夹具目录（排除构建产物），供门禁进程端到端读取。"""
     for entry in ROOT.iterdir():
@@ -1050,6 +1093,7 @@ def main() -> int:
     fx_secret_settings()
     fx_session_lifecycle()
     fx_clock_contract()
+    fx_ui_freeze_leaks()
     fx_end_to_end_gates()
 
     failed = [r for r in RESULTS if not r[1]]

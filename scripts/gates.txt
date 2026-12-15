@@ -54,6 +54,7 @@ check_public_ip_cache.py
 check_secret_settings.py
 check_session_lifecycle.py
 check_clock_contract.py
+check_ui_freeze_leaks.py
 selftest_redaction.py
 selftest_log_sinks.py
 selftest_gates.py

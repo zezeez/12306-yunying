@@ -55,7 +55,7 @@ void NotifySettingsPage::build(QTabWidget *tab)
     QVBoxLayout *vlayout = new QVBoxLayout;
     QRadioButton *easyRb = new QRadioButton(tr("简易"));
     QRadioButton *advanceRb = new QRadioButton(tr("高级"));
-    QButtonGroup *bg = new QButtonGroup;
+    QButtonGroup *bg = new QButtonGroup(this);
     bg->addButton(easyRb);
     bg->addButton(advanceRb);
     QHBoxLayout *hlayout = new QHBoxLayout;

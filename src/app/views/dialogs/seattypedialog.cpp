@@ -105,7 +105,7 @@ void SeatTypeDialog::setUp()
     outvLayout->addWidget(dListWidget);
 
     QVBoxLayout *vLayout4 = new QVBoxLayout;
-    QButtonGroup *btnGroup = new QButtonGroup;
+    QButtonGroup *btnGroup = new QButtonGroup(this);
     QRadioButton *rb = new QRadioButton(tr("按选中席别的顺序提交"));
     connect(rb, &QRadioButton::toggled, this, [&](bool checked) {
         core::ConfigService &setting = m_configService;

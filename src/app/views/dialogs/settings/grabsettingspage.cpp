@@ -145,7 +145,7 @@ void GrabSettingsPage::build(QTabWidget *tab)
     vlayout->addLayout(hlayout1);
     vlayout->addStretch();
 
-    QButtonGroup *btnGroup = new QButtonGroup;
+    QButtonGroup *btnGroup = new QButtonGroup(this);
     QGroupBox *gbox = new QGroupBox(tr("刷票模式"));
     vlayout1 = new QVBoxLayout;
     shortRb = new QRadioButton(tr("默认模式(3秒)"));

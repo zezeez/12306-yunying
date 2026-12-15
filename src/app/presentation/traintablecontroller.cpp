@@ -231,9 +231,10 @@ bool TrainTableController::present(const core::TicketQueryResult &queryResult)
                        ? tr("该区间暂无车次，试试相邻日期或车站")
                        : QString());
 
-    // “可选车次”与表格同一批数据；抢票中不碰它，避免拖慢抢票。
+    // “可选车次”与表格同一批数据；抢票中不碰它，避免拖慢抢票，更不能在冻结
+    // 快照之后重写 SelectionModel（N66：分析/下单用冻结快照，实时写模型会分叉）。
     // 只写选择模型，不再直接操作具体对话框的字段。
-    if (m_selection != nullptr) {
+    if (m_selection != nullptr && !grabbing && !m_flowActive) {
         QList<core::TrainChoice> choices;
         for (const core::TrainRow &row : result.rows) {
             if (row.listable) {

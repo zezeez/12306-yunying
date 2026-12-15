@@ -134,6 +134,9 @@ private slots:
     // 对话框的 syncSelection 必须把 Passenger 写进选择模型：同名不同票种
     // 是两个人，顺序变化也要写回（提交按选中顺序）。
     void passengerSyncWritesPassengersToModel();
+    // N63：抢票冻结期所有用户搬移入口（含双击汇入的 moveCurrent/*All）必须
+    // 成为 no-op；setContent 是纯渲染，冻结期仍可刷新，不被冻结误伤。
+    void frozenDoubleListRejectsAllMutations();
 };
 
 void TstWidgets::reorderEmitsOrderChangedOnlyWhenMoved()
@@ -469,6 +472,56 @@ void TstWidgets::passengerSyncWritesPassengersToModel()
     dialog.addUnSelectedPassenger(student);
     QCOMPARE(model.passengerItems().size(), 1);
     QVERIFY(model.passengerItems().first() == adult);
+}
+
+void TstWidgets::frozenDoubleListRejectsAllMutations()
+{
+    DoubleListWidget list;
+    TrainKeys::install(&list);
+    TrainKeys::setContent(&list, contentOf({QStringLiteral("G1"), QStringLiteral("G2")}),
+                          contentOf({QStringLiteral("G3")}));
+
+    QSignalSpy countSpy(&list, &DoubleListWidget::listCountChanged);
+    QSignalSpy orderSpy(&list, &DoubleListWidget::listOrderChanged);
+
+    list.setDisableEdit();
+
+    // 双击汇入的搬移、*All、排序、增删全部成为 no-op。
+    list.setLeftCurrentRow(0);
+    list.moveCurrentLeftItemToRight();
+    list.moveCurrentLeftItemToRightAll();
+    list.setRightCurrentRow(0);
+    list.moveCurrentRightItemToLeft();
+    list.moveCurrentRightItemToLeftAll();
+    list.moveRightItemUp();
+    list.moveRightItemDown();
+    list.addLeftItem(QStringLiteral("G9"), Qt::MatchExactly);
+    list.addRightItem(QStringLiteral("G8"), Qt::MatchExactly);
+    list.clearLeftList();
+    list.clearRightList();
+    list.clearList();
+    QVERIFY(!TrainKeys::moveLeftItemToRightByKey(
+        &list, core::trainLabel(QStringLiteral("G1"), kFrom, kTo)));
+    QVERIFY(!TrainKeys::moveRightItemToLeftByKey(
+        &list, core::trainLabel(QStringLiteral("G3"), kFrom, kTo)));
+
+    QCOMPARE(list.leftListCount(), size_t(2));
+    QCOMPARE(list.rightListCount(), size_t(1));
+    QCOMPARE(countSpy.count(), 0);
+    QCOMPARE(orderSpy.count(), 0);
+
+    // 纯渲染 setContent 不受冻结影响（冻结期仍要能刷新显示）。
+    TrainKeys::setContent(&list, contentOf({QStringLiteral("A1")}),
+                          contentOf({QStringLiteral("A2"), QStringLiteral("A3")}));
+    QCOMPARE(list.leftListCount(), size_t(1));
+    QCOMPARE(list.rightListCount(), size_t(2));
+
+    // 解冻后搬移恢复。
+    list.setEnableEdit();
+    list.setLeftCurrentRow(0);
+    list.moveCurrentLeftItemToRight();
+    QCOMPARE(list.leftListCount(), size_t(0));
+    QCOMPARE(list.rightListCount(), size_t(3));
 }
 
 int main(int argc, char *argv[])
