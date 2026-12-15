@@ -27,6 +27,8 @@ inline QList<ServerSpec> defaultServers()
         { QStringLiteral("stun3.l.google.com"), 19302 },
         { QStringLiteral("stun4.l.google.com"), 19302 },
         { QStringLiteral("stun.cloudflare.com"), 3478 },
+        // stun:stun.chat.bilibili.com:3478 —— 只存 host/port，scheme 不进 DNS 解析。
+        { QStringLiteral("stun.chat.bilibili.com"), 3478 },
         { QStringLiteral("stun.miwifi.com"), 3478 },
     };
 }

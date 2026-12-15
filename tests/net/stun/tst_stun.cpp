@@ -200,6 +200,7 @@ void StunTest::defaultServerList()
         QStringLiteral("stun3.l.google.com:19302"),
         QStringLiteral("stun4.l.google.com:19302"),
         QStringLiteral("stun.cloudflare.com:3478"),
+        QStringLiteral("stun.chat.bilibili.com:3478"),
         QStringLiteral("stun.miwifi.com:3478"),
     };
     QCOMPARE(endpoints, expected);
