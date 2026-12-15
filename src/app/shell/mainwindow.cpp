@@ -678,8 +678,8 @@ void MainWindow::createDockWidget()
     // 不再外包 logContainer，widget() 返回的就是 LogDock 本身。
     m_logDockWidget->setWidget(m_logDock);
     addDockWidget(Qt::BottomDockWidgetArea, m_logDockWidget);
-    // 默认折叠；用户可从「显示 → 运行日志」或拖拽标题栏展开。
-    m_logDockWidget->hide();
+    // 可见性统一交给 restoreUiState() 按配置决定：默认显示运行日志，
+    // 用户上次主动折叠过的偏好由 kMainWindowLogVisible 记住并恢复。
 
     settingDialog = new SettingDialog(m_notifications, m_config, m_configService, this);
     settingDialog->setUp();
@@ -944,8 +944,11 @@ void MainWindow::restoreUiState()
         m_table->restoreHeaderState(
             m_configService.value(core::kMainWindowTableHeader).toByteArray());
     }
-    if (m_logDockWidget != nullptr && m_configService.contains(core::kMainWindowLogVisible)) {
-        m_logDockWidget->setVisible(m_configService.value(core::kMainWindowLogVisible).toBool());
+    if (m_logDockWidget != nullptr) {
+        // 默认显示运行日志：value() 在键不存在时回落到 schema 默认值 true；
+        // 用户上次主动折叠过则由 saveUiState() 写入的 false 尊重其偏好。
+        m_logDockWidget->setVisible(
+            m_configService.value(core::kMainWindowLogVisible, true).toBool());
     }
     if (m_listToggle != nullptr && m_configService.contains(core::kMainWindowListVisible)) {
         const bool visible = m_configService.value(core::kMainWindowListVisible).toBool();
