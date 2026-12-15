@@ -277,6 +277,49 @@ def sms_timing_findings(texts: dict[str, str]) -> list[str]:
     return findings
 
 
+SUCCESS_GUARD_RE = re.compile(r"if\s*\(\s*verdict\s*!=\s*LoginVerdict::Proceed\s*\)")
+# 这两个回包里会被界面弹成 QMessageBox 的 loginMessage 发布点。
+SUCCESS_POPUP_EMITS = {
+    "localLoginReply": (
+        "emit loginMessage(outcome.otherMessage)",
+        "emit loginMessage(outcome.notice)",
+    ),
+    "uamPasswordReply": ("emit loginMessage(message)",),
+}
+
+
+def success_popup_findings(texts: dict[str, str]) -> list[str]:
+    """登录成功不得弹窗：成功事实走 loginSucceeded / 状态栏，不占 loginMessage。
+
+    localLoginReply / uamPasswordReply 仍可用 loginMessage 发布失败与 UAM 提示，
+    但这些发布点必须在 ``verdict != LoginVerdict::Proceed`` 守卫内，否则服务端
+    成功回包里的文案（如 otherMsg）会被界面弹成模态框挡住主界面。
+    """
+    findings: list[str] = []
+    client = texts.get("client", "")
+    for name, fragments in SUCCESS_POPUP_EMITS.items():
+        match = re.search(
+            rf"void\s+LoginClient::{name}\s*\([^)]*\)\s*\{{", client)
+        if match is None:
+            continue  # shape_findings() 已负责报告缺失的回包
+        body = function_body(client, match.end() - 1)
+        present = [frag for frag in fragments if frag in body]
+        if not present:
+            continue
+        guard = SUCCESS_GUARD_RE.search(body)
+        if guard is None:
+            findings.append(
+                f"{name}(): loginMessage popup publishes must be guarded by "
+                "verdict != LoginVerdict::Proceed")
+            continue
+        guard_body = function_body(body, guard.end() - 1)
+        for frag in present:
+            if frag not in guard_body:
+                findings.append(
+                    f"{name}(): '{frag}' must be inside the non-success guard")
+    return findings
+
+
 def check_texts(texts: dict[str, str]) -> list[str]:
     findings: list[str] = []
     for key, patterns in MUST_HAVE.items():
@@ -296,6 +339,8 @@ def check_texts(texts: dict[str, str]) -> list[str]:
                 findings.append(f"{FILES[key]}: missing preemption guard {fragment}")
     findings.extend(f"src/net/login/loginclient.cpp: {reason}"
                     for reason in shape_findings(texts.get("client", "")))
+    findings.extend(f"src/net/login/loginclient.cpp: {reason}"
+                    for reason in success_popup_findings(texts))
     findings.extend(reprobe_findings(texts))
     findings.extend(sms_timing_findings(texts))
     return findings
@@ -481,6 +526,42 @@ def selftest() -> bool:
         "void LoginDialog::smsRefreshLimit() { smsCountdownTimer->start(); } ")
     if not check_texts(bad):
         print("SELFTEST: missed countdown started before SMS acceptance")
+        return False
+
+    # 登录成功不得弹窗：成功路径无守卫地发 loginMessage 必须报红。
+    bad = dict(good)
+    bad["client"] = good["client"].replace(
+        "void LoginClient::localLoginReply(QNetworkReply *reply) {\n"
+        "                advance(LoginFlowEvent::Succeeded);\n"
+        "            }",
+        "void LoginClient::localLoginReply(QNetworkReply *reply) {\n"
+        "                emit loginMessage(outcome.otherMessage);\n"
+        "                advance(LoginFlowEvent::Succeeded);\n"
+        "            }")
+    if not success_popup_findings(bad):
+        print("SELFTEST: missed unguarded success popup in localLoginReply")
+        return False
+
+    bad = dict(good)
+    bad["client"] = ("void LoginClient::uamPasswordReply(QNetworkReply *reply) {\n"
+                     "    emit loginMessage(message);\n"
+                     "    advance(LoginFlowEvent::Succeeded);\n"
+                     "}")
+    if not success_popup_findings(bad):
+        print("SELFTEST: missed unguarded success popup in uamPasswordReply")
+        return False
+
+    guarded = {
+        "client": ("void LoginClient::localLoginReply(QNetworkReply *reply) {\n"
+                   "    if (verdict != LoginVerdict::Proceed) {\n"
+                   "        emit loginMessage(outcome.otherMessage);\n"
+                   "        emit loginMessage(outcome.notice);\n"
+                   "    }\n"
+                   "    advance(LoginFlowEvent::Succeeded);\n"
+                   "}")
+    }
+    if success_popup_findings(guarded):
+        print("SELFTEST: false positive on guarded failure popup")
         return False
     return True
 

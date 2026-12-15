@@ -797,14 +797,19 @@ void LoginClient::localLoginReply(QNetworkReply *reply)
     const core::ReplyResult replyCheck = http().replyIsOk(reply, response);
     const core::loginflow::LocalLoginReply outcome =
         core::loginflow::parseLocalLoginReply(response);
-    if (!outcome.otherMessage.isEmpty()) {
-        emit loginMessage(outcome.otherMessage);
-    }
-    if (!outcome.notice.isEmpty()) {
-        emit loginMessage(outcome.notice);
-    }
     const LoginVerdict verdict =
         replyCheck.isOk() ? judgeLocalLoginReply(outcome) : LoginVerdict::Failed;
+    // 登录成功不再弹窗：成功事实由 loginSucceeded 与状态栏"已登陆"表达。
+    // otherMsg / notice 是失败或需要统一认证的提示，只在非成功分支发布；
+    // 界面把 loginMessage 弹成 QMessageBox，成功路径发出去就会挡住主界面。
+    if (verdict != LoginVerdict::Proceed) {
+        if (!outcome.otherMessage.isEmpty()) {
+            emit loginMessage(outcome.otherMessage);
+        }
+        if (!outcome.notice.isEmpty()) {
+            emit loginMessage(outcome.notice);
+        }
+    }
     if (verdict == LoginVerdict::Failed && outcome.notice.isEmpty()) {
         m_context.failureCategory = core::FailureCategory::BusinessRejected;
         m_context.failureDetail = _("登录失败，请检查账号密码或验证码");
@@ -818,15 +823,19 @@ void LoginClient::uamPasswordReply(QNetworkReply *reply)
     const core::ReplyResult replyCheck = http().replyIsOk(reply, response);
     const int resultCode = response[_("result_code")].toInt();
     const QString message = response[_("result_message")].toString();
-    if (resultCode == 101) {
-        emit loginMessage(_("您的密码很久没有修改了，为降低安全风险，请重新设置密码后再登录"));
-    } else if (!message.isEmpty()) {
-        emit loginMessage(message);
+    const LoginVerdict verdict = judgeUamPasswordReply(replyCheck.isOk(), resultCode);
+    // 登录成功不弹窗：101（密码过久未改）与其它失败/待处理码都不是 Proceed，
+    // 仍在守卫内发布提示；result_code=0 的成功回包一律不占 loginMessage。
+    if (verdict != LoginVerdict::Proceed) {
+        if (resultCode == 101) {
+            emit loginMessage(_("您的密码很久没有修改了，为降低安全风险，请重新设置密码后再登录"));
+        } else if (!message.isEmpty()) {
+            emit loginMessage(message);
+        }
     }
     if (message.startsWith(_("用户名或密码错误"))) {
         emit loginStageChanged(core::LoginStage::UserNamePassword);
     }
-    const LoginVerdict verdict = judgeUamPasswordReply(replyCheck.isOk(), resultCode);
     if (verdict == LoginVerdict::Failed) {
         m_context.failureCategory = core::FailureCategory::BusinessRejected;
         m_context.failureDetail = message;
