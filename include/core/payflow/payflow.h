@@ -94,6 +94,20 @@ PayReplyVerdict judgeCandidateQueueReply(bool replyOk, bool hasFlag, int status,
                                          bool hasReserveNo);
 PayReplyVerdict judgeCandidatePayReply(bool replyOk, bool status, bool flag);
 
+// 公网 IP 预热缓存的有效期（毫秒）。登录成功后 STUN 取一次，之后每笔支付
+// 在有效期内直接复用，避免同一 IP 被反复查询；过期后再取一次刷新。
+constexpr qint64 kPublicIpCacheTtlMs = 5 * 60 * 1000; // 5 分钟
+
+// 缓存是否可直接复用。纯函数：ip 非空、取到时间有效（>0 且不晚于 now）、
+// 且未超过 ttlMs 才命中。now 由调用方传入（用单调/墙钟取决于调用点），
+// 便于单测在无需真实等待的情况下覆盖命中/过期/时钟回拨边界。
+inline bool publicIpCacheFresh(const QString &ip, qint64 fetchedAtMs,
+                               qint64 nowMs, qint64 ttlMs = kPublicIpCacheTtlMs)
+{
+    return !ip.isEmpty() && fetchedAtMs > 0 && nowMs >= fetchedAtMs
+           && (nowMs - fetchedAtMs) < ttlMs;
+}
+
 // 收银台回包的特殊之处：12306 把可用的支付页当作 text/html 返回，不走 JSON 解析。
 // 判定只看传输是否成功、正文是否为非空 HTML；这个事实集中在一处。
 enum class PayPageVerdict {

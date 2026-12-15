@@ -26,6 +26,7 @@ private slots:
     void verdictsCoverReplyBranches();
     void rebirthFromSucceeded();
     void ipCompletedLatchSurvivesFailureAndResetsOnClear();
+    void publicIpCacheFreshness();
 };
 
 void PayFlowTest::orderFlowReachesPage()
@@ -314,6 +315,31 @@ void PayFlowTest::rebirthFromSucceeded()
     QCOMPARE(flow.dispatch(PayFlowEvent::BeginCandidate, context), DispatchResult::Accepted);
     QCOMPARE(flow.state(), PayQueryingCandidate);
     QVERIFY(flow.isActive());
+}
+
+void PayFlowTest::publicIpCacheFreshness()
+{
+    const QString ip = QStringLiteral("203.0.113.7");
+    const qint64 fetched = 10'000'000;
+
+    // 空 IP 永不命中；时间戳未记录（0）不命中。
+    QVERIFY(!publicIpCacheFresh(QString(), fetched, fetched));
+    QVERIFY(!publicIpCacheFresh(ip, 0, fetched));
+
+    // 边界内命中：刚取到、TTL 内任意时刻。
+    QVERIFY(publicIpCacheFresh(ip, fetched, fetched));
+    QVERIFY(publicIpCacheFresh(ip, fetched, fetched + kPublicIpCacheTtlMs - 1));
+
+    // TTL 到期那一刻起不命中（严格小于 ttl）。
+    QVERIFY(!publicIpCacheFresh(ip, fetched, fetched + kPublicIpCacheTtlMs));
+    QVERIFY(!publicIpCacheFresh(ip, fetched, fetched + kPublicIpCacheTtlMs + 1));
+
+    // 时钟回拨（now 早于取到时刻）不命中，避免用未来时间戳长期复用。
+    QVERIFY(!publicIpCacheFresh(ip, fetched, fetched - 1));
+
+    // 自定义 TTL 生效。
+    QVERIFY(publicIpCacheFresh(ip, fetched, fetched + 999, 1000));
+    QVERIFY(!publicIpCacheFresh(ip, fetched, fetched + 1000, 1000));
 }
 
 QTEST_MAIN(PayFlowTest)

@@ -591,6 +591,12 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
    订单/候补成功后的直接唤起四条入口与合流后的「等公网 IP → 收银台」尾段；`PayClient`
    的回包只把结果派成事件，下一步请求全挂在边的动作上，失败与 Referer 清理只在终态钩子
    做一次。`scripts/check_pay_flow.py` 守着「回包不直接发请求」这条边界。
+   公网 IP 在登录成功后由 `NetworkStack` 触发 `PayClient::warmPublicIp()` 经 STUN 预热一次；
+   此后 `requestPublicIp()` 在 `kPublicIpCacheTtlMs`（5 分钟）内直接复用 `m_warmPublicIp`，
+   不再为每笔支付重跑 STUN。判定是纯函数 `core::payflow::publicIpCacheFresh()`（IP 非空、
+   时间戳有效、now 不早于取到时刻且未超 TTL），缓存命中只填 `publicIp`/`ipCompleted`
+   锁存，绝不在状态机动作里同步 `advance(IpReady)`（会重入；推进仍由 payForm 回包的补发逻辑负责）。
+   `scripts/check_public_ip_cache.py` 守着这条短路契约。
 4. **`Analysis` 去 UI 化。** 原先 `src/analysis.cpp` 里 `extern MainWindow *w` 直接操作界面与
    全局配置；现在输入是纯值的 `core::SelectionContext`（席别、已选车次、乘客、配置快照、
    冻结车次集合），调用点只剩主窗口、中间站窗口与订单流程实现。

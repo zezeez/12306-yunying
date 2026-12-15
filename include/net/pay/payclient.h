@@ -98,6 +98,9 @@ private:
     QString m_submitToken;
     // 登录成功后预热的公网 IP：它不属于某一轮支付，进程内可跨轮复用。
     QString m_warmPublicIp;
+    // 预热 IP 的取到时刻（QDateTime::currentMSecsSinceEpoch()）。
+    // 0 表示还没有可用缓存；与 kPublicIpCacheTtlMs 一起决定支付时是否重取。
+    qint64 m_warmPublicIpAtMs = 0;
     // PAY-M5：会话失效通知钩子（见 setSessionLostNotifier）。
     std::function<void()> m_sessionLostNotifier;
     // PAY-M3：忙时被拒的自动唤起意图（0=无，1=订单成功，2=候补成功）。

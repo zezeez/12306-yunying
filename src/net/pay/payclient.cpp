@@ -10,6 +10,7 @@
 #include "net/transport/tempfileregistry.h"
 #include "core/protocol/request_params.h"
 
+#include <QDateTime>
 #include <QDomDocument>
 #include <QNetworkReply>
 #include <QRegularExpression>
@@ -339,6 +340,20 @@ void PayClient::flushPendingAutoPay()
 
 void PayClient::requestPublicIp()
 {
+    // 缓存短路：登录成功 prewarm 取到的公网 IP 在有效期内直接复用，
+    // 同一 IP 不再为每笔支付重跑一次 STUN。判定是纯函数，时间由本处取。
+    // 命中时只填本轮上下文的 IP 事实并置 IP 阶段锁存；绝不在状态机动作里
+    // 同步 advance(IpReady)——payForm 可能还没到，且会造成 dispatch 重入。
+    // 后续 payCheckNewReply/cpayCheckReply 的 (ipCompleted || hasPublicIp())
+    // 补发逻辑负责把流程推进到 PayOpeningPage。
+    if (publicIpCacheFresh(m_warmPublicIp, m_warmPublicIpAtMs,
+                           QDateTime::currentMSecsSinceEpoch())) {
+        logMessage(_("复用缓存的公网 IP，跳过 STUN 查询"));
+        m_context.publicIp = m_warmPublicIp;
+        m_context.ipCompleted = true;
+        return;
+    }
+
     // 改用 STUN Binding 请求取公网映射地址，替代过去的 ifconfig.me HTTP 查询：
     // STUN 是标准协议、响应带事务 ID 校验，且不需要第三方 HTTP 服务。
     // 回调在 STUN 组件所在线程（网络线程）触发，与状态机同线程。
@@ -354,6 +369,7 @@ void PayClient::onPublicIpReady(const QString &ip)
         logMessage(core::logLine() << "get public ip failed:" << _("STUN 未返回公网地址"));
     } else {
         m_warmPublicIp = ip;
+        m_warmPublicIpAtMs = QDateTime::currentMSecsSinceEpoch();
         m_context.publicIp = ip;
     }
     // IP 取不到也继续走收银台：为空时用户还能去官网/APP 完成支付。

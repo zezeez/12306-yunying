@@ -614,6 +614,53 @@ def fx_project_status_subdirs() -> None:
                bool(m.unwired_test_suites(root)))
 
 
+def fx_public_ip_cache() -> None:
+    """公网 IP 缓存：漏短路/漏时间戳/重入 advance 都必须被门禁抓住。"""
+    m = load("check_public_ip_cache")
+    good_header = (
+        "constexpr qint64 kPublicIpCacheTtlMs = 5 * 60 * 1000;\n"
+        "inline bool publicIpCacheFresh(const QString &ip, qint64 fetchedAtMs, qint64 nowMs, qint64 ttlMs = kPublicIpCacheTtlMs)\n"
+        "{\n"
+        "    return !ip.isEmpty() && fetchedAtMs > 0 && nowMs >= fetchedAtMs\n"
+        "           && (nowMs - fetchedAtMs) < ttlMs;\n"
+        "}\n"
+    )
+    record("public_ip_cache", "合法缓存判定应绿", not m.check_header(good_header))
+    record("public_ip_cache", "缺时钟回拨判定必红",
+           bool(m.check_header(good_header.replace("nowMs >= fetchedAtMs", "nowMs != fetchedAtMs"))))
+    record("public_ip_cache", "TTL 非正数必红",
+           bool(m.check_header(good_header.replace("= 5 * 60 * 1000", "= 0"))))
+
+    good_req = (
+        "void PayClient::requestPublicIp()\n{\n"
+        "    if (publicIpCacheFresh(m_warmPublicIp, m_warmPublicIpAtMs, QDateTime::currentMSecsSinceEpoch())) {\n"
+        "        m_context.publicIp = m_warmPublicIp;\n"
+        "        m_context.ipCompleted = true;\n"
+        "        return;\n"
+        "    }\n"
+        "    m_stun.fetch([](const QString &) {});\n"
+        "}\n"
+        "void PayClient::onPublicIpReady(const QString &ip)\n{\n"
+        "    m_warmPublicIp = ip;\n"
+        "    m_warmPublicIpAtMs = QDateTime::currentMSecsSinceEpoch();\n"
+        "}\n"
+    )
+    record("public_ip_cache", "合法短路应绿", not m.check_client_source(good_req))
+    record("public_ip_cache", "命中仍重取必红",
+           bool(m.check_client_source(good_req.replace(
+               "        m_context.publicIp = m_warmPublicIp;\n",
+               "        m_stun.fetch([](const QString &) {});\n"))))
+    record("public_ip_cache", "缺 return 必红",
+           bool(m.check_client_source(good_req.replace("        return;\n", ""))))
+    record("public_ip_cache", "同步 advance 必红",
+           bool(m.check_client_source(good_req.replace(
+               "        m_context.ipCompleted = true;\n",
+               "        m_context.ipCompleted = true;\n        advance(PayFlowEvent::IpReady);\n"))))
+    record("public_ip_cache", "缺时间戳记录必红",
+           bool(m.check_client_source(good_req.replace(
+               "    m_warmPublicIpAtMs = QDateTime::currentMSecsSinceEpoch();\n", ""))))
+
+
 def fx_login_probe() -> None:
     """CPL-5：验证门禁确实检查 onLoginConfProbed 未登录分支的 stop()。"""
     files = [
@@ -808,6 +855,9 @@ def fx_end_to_end_gates() -> None:
          "QSettings f38E2eRogue;\n", ""),
         ("check_widget_ownership", "include/app/views/dialogs/settingdialog.h", None,
          "    QGridLayout f38E2eGrid;\n", ""),
+        ("check_public_ip_cache", "src/net/pay/payclient.cpp",
+         "void PayClient::requestPublicIp()",
+         "void PayClient::requestPublicIp_DISABLED()", ""),
         ("project_status", "tests/tests.pro", "app/widgets",
          "app/not_widgets", ""),
     ]
@@ -849,6 +899,7 @@ def main() -> int:
     fx_login_probe()
     fx_cdn_lifetime_deep()
     fx_project_status_subdirs()
+    fx_public_ip_cache()
     fx_shutdown_commit()
     fx_release_packaging()
     fx_end_to_end_gates()
