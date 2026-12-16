@@ -401,7 +401,11 @@ void LoginFlowTest::verdictsFollowBrowserCapture()
     local.accepted = false;
     QCOMPARE(judgeLocalLoginReply(local), LoginVerdict::Failed);
 
-    QCOMPARE(judgePasswordPrecheckReply(true, 0, 0), LoginVerdict::Proceed);
+    // N26：前置校验 0 只代表"可以去提交 web/login"，绝不能等于登录成功；
+    // 1/2 需滑块/图形验证（尚未接入前明确失败），3 才是要短信。
+    QCOMPARE(judgePasswordPrecheckReply(true, 0, 0), LoginVerdict::UamPrechecked);
+    QCOMPARE(judgePasswordPrecheckReply(true, 0, 1), LoginVerdict::Failed);
+    QCOMPARE(judgePasswordPrecheckReply(true, 0, 2), LoginVerdict::Failed);
     QCOMPARE(judgePasswordPrecheckReply(true, 0, 3), LoginVerdict::NeedSms);
     QCOMPARE(judgePasswordPrecheckReply(false, 0, 0), LoginVerdict::Failed);
     QCOMPARE(judgePasswordPrecheckReply(true, 1, 0), LoginVerdict::Failed);
@@ -443,6 +447,7 @@ void LoginFlowTest::verdictsFollowBrowserCapture()
     QCOMPARE(judgeLogoutReply(false), LoginVerdict::Failed);
 
     QCOMPARE(eventOf(LoginVerdict::Proceed), LoginFlowEvent::Succeeded);
+    QCOMPARE(eventOf(LoginVerdict::UamPrechecked), LoginFlowEvent::UamPrechecked);
     QCOMPARE(eventOf(LoginVerdict::Retry), LoginFlowEvent::ScheduleQrRetry);
     QCOMPARE(eventOf(LoginVerdict::Ignore), LoginFlowEvent::None);
     QCOMPARE(eventOf(LoginVerdict::Failed), LoginFlowEvent::Failed);

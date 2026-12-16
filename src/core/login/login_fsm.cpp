@@ -25,9 +25,13 @@ LoginVerdict judgePasswordPrecheckReply(bool replyOk, int resultCode, int loginC
     }
     switch (loginCheckCode) {
     case 0:
+        // 前置校验通过 ≠ 已登录：必须去提交 web/login（N26）。
+        return LoginVerdict::UamPrechecked;
     case 1:
     case 2:
-        return LoginVerdict::Proceed;
+        // JS 在这两个码要先过滑块/图形验证才会提交密码，且都不算成功。
+        // 滑块子系统落地前先明确拒绝，绝不复用"前置即成功"的错误路径。
+        return LoginVerdict::Failed;
     case 3:
         return LoginVerdict::NeedSms;
     default:
@@ -151,6 +155,7 @@ LoginFlowEvent eventOf(LoginVerdict verdict)
     case LoginVerdict::Proceed:     return LoginFlowEvent::Succeeded;
     case LoginVerdict::PollAgain:   return LoginFlowEvent::ScheduleQrPoll;
     case LoginVerdict::NeedUam:     return LoginFlowEvent::NeedUam;
+    case LoginVerdict::UamPrechecked: return LoginFlowEvent::UamPrechecked;
     case LoginVerdict::NeedSms:     return LoginFlowEvent::NeedSms;
     case LoginVerdict::NoSession:   return LoginFlowEvent::NoSession;
     case LoginVerdict::SessionLost: return LoginFlowEvent::SessionLost;

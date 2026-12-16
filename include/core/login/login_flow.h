@@ -26,15 +26,15 @@ LocalLoginReply parseLocalLoginReply(const QVariantMap &reply);
 void fillLocalLoginParams(RequestParams &params, const QString &userName,
                           const QString &plainPassword);
 
-// 统一认证登录：JS 直接把密码原文交给 /passport/web/login（走 HTTPS），
-// 不能再套本地登录的 SM4 包装。
+// 统一认证登录：/passport/web/login 的密码与 JS 一致——'@' + SM4-ECB(明文) 再整体
+// 表单编码，并补齐 sessionId/sig/if_check_slide_passcode_token/scene/checkMode/randCode
+// 空字段（N26 修复前发的是明文，且缺这些字段）。
 void fillUamLoginParams(RequestParams &params, const QString &userName,
                         const QString &plainPassword);
 
-// 短信验证：UAM 与本地两条链路的公共参数，密码编码按各自契约分流。
+// 短信验证：UAM 与本地两条链路的公共参数，密码编码一致（'@'+SM4-ECB）。
 void fillSmsLoginParams(RequestParams &params, const QString &userName,
-                        const QString &plainPassword, const QString &smsCode,
-                        bool uam);
+                        const QString &plainPassword, const QString &smsCode);
 
 // /otn/login/userLogin：JS 用 POST 表单提交，表单体只有一个 _json_att。
 void fillWebLoginParams(RequestParams &params);

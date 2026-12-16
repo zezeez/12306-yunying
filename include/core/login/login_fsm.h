@@ -101,6 +101,10 @@ enum class LoginVerdict {
     Proceed,     // Succeeded
     PollAgain,   // ScheduleQrPoll：扫码仍在等待，按退避安排下一次探测
     NeedUam,
+    // checkLoginVerify 前置校验通过（login_check_code==0）：这只是"可以去提交
+    // web/login"，不是登录成功。N26 修复前被错当成 Proceed→LoginSucceeded，
+    // 密码从未提交就宣布已登录。映射到 LoginFlowEvent::UamPrechecked。
+    UamPrechecked,
     NeedSms,
     NoSession,
     SessionLost,

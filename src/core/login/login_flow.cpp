@@ -61,14 +61,22 @@ void fillLocalLoginParams(RequestParams &params, const QString &userName,
 void fillUamLoginParams(RequestParams &params, const QString &userName,
                         const QString &plainPassword)
 {
+    // N26：/passport/web/login 的密码必须与 JS 一致——'@' + SM4-ECB(明文) 后整体
+    // 表单编码（jQuery 会把 '@' 变成 %40、把 base64 的 +/= 转义）。此前发的是明文，
+    // 既不符合契约也永远拿不到 result_code==0。
+    params.put(QStringLiteral("sessionId"), QString());
+    params.put(QStringLiteral("sig"), QString());
+    params.put(QStringLiteral("if_check_slide_passcode_token"), QString());
+    params.put(QStringLiteral("scene"), QString());
+    params.put(QStringLiteral("checkMode"), QString());
+    params.put(QStringLiteral("randCode"), QString());
     params.put(QStringLiteral("username"), userName);
-    params.put(QStringLiteral("password"), plainPassword);
+    params.put(QStringLiteral("password"), Encoded(encodedLocalPassword(plainPassword)));
     params.put(QStringLiteral("appid"), kAppId);
 }
 
 void fillSmsLoginParams(RequestParams &params, const QString &userName,
-                        const QString &plainPassword, const QString &smsCode,
-                        bool uam)
+                        const QString &plainPassword, const QString &smsCode)
 {
     params.put(QStringLiteral("sessionId"), QString());
     params.put(QStringLiteral("sig"), QString());
@@ -77,11 +85,9 @@ void fillSmsLoginParams(RequestParams &params, const QString &userName,
     params.put(QStringLiteral("checkMode"), QStringLiteral("0"));
     params.put(QStringLiteral("randCode"), smsCode);
     params.put(QStringLiteral("username"), userName);
-    if (uam) {
-        params.put(QStringLiteral("password"), plainPassword);
-    } else {
-        params.put(QStringLiteral("password"), Encoded(encodedLocalPassword(plainPassword)));
-    }
+    // N26：无论走本地 loginAysnSuggestKF 还是 UAM /passport/web/login，
+    // JS 对密码都是 '@' + SM4-ECB(明文) 再整体表单编码，两条链路一致。
+    params.put(QStringLiteral("password"), Encoded(encodedLocalPassword(plainPassword)));
     params.put(QStringLiteral("appid"), kAppId);
 }
 

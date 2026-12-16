@@ -608,7 +608,7 @@ void LoginClient::requestSmsLogin()
     const QPair<QString, QString> cred = credentials();
     ReqParam param;
     core::loginflow::fillSmsLoginParams(param, cred.first, cred.second,
-                                        m_context.smsCode, m_context.uam);
+                                        m_context.smsCode);
     const quint64 serial = m_roundSerial;
     if (m_context.uam) {
         QList<std::pair<QString, QString>> headers;
@@ -806,6 +806,12 @@ void LoginClient::passwordPrecheckReply(QNetworkReply *reply)
     if (verdict == LoginVerdict::Failed) {
         m_context.failureCategory = core::FailureCategory::BusinessRejected;
         m_context.failureDetail = response[_("result_message")].toString();
+        // 1/2 需要滑块/图形验证后才提交密码；滑块子系统尚未接入，
+        // 明确告知用户而非伪造登录成功（N26 修复前正是这里把 0/1/2 当成功）。
+        if (m_context.failureDetail.isEmpty() &&
+            (loginCheckCode == 1 || loginCheckCode == 2)) {
+            m_context.failureDetail = _("该账号需要先完成滑块/图形验证，请在网页登录后重试");
+        }
     }
     advance(eventOf(verdict));
 }

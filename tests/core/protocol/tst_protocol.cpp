@@ -44,8 +44,8 @@ private slots:
 
     void parsesLocalLoginReplyFromBrowserCapture();
     void localLoginParamsUseSm4Wrapper();
-    void uamLoginParamsCarryPlainPassword();
-    void smsLoginParamsFollowSelectedFlow();
+    void uamLoginParamsEncryptPasswordAndCarryJsFields();
+    void smsLoginParamsEncryptPassword();
     void webLoginParamsCarryJsonAtt();
     void validatesCredentialsLike12306Page();
 };
@@ -439,30 +439,34 @@ void ProtocolPayloadTest::localLoginParamsUseSm4Wrapper()
     QVERIFY(!body.contains(QStringLiteral("password=123456789")));
 }
 
-void ProtocolPayloadTest::uamLoginParamsCarryPlainPassword()
+void ProtocolPayloadTest::uamLoginParamsEncryptPasswordAndCarryJsFields()
 {
+    // N26：/passport/web/login 的密码必须 '@'+SM4-ECB(明文) 再整体编码（'@'→%40），
+    // 且补齐 JS 0 分支字段；绝不能是明文原文。
     core::RequestParams params;
     core::loginflow::fillUamLoginParams(params, QStringLiteral("testuser123"),
                                         QStringLiteral("123456789"));
-    QCOMPARE(params.toString(),
-             QStringLiteral("username=testuser123&password=123456789&appid=otn"));
+    const QString body = params.toString();
+    QVERIFY(body.contains(QStringLiteral("username=testuser123")));
+    QVERIFY(body.contains(QStringLiteral("appid=otn")));
+    QVERIFY(body.contains(QStringLiteral("password=%40")));
+    QVERIFY(!body.contains(QStringLiteral("password=123456789")));
+    QVERIFY(body.contains(QStringLiteral("if_check_slide_passcode_token=")));
+    QVERIFY(body.contains(QStringLiteral("scene=")));
+    QVERIFY(body.contains(QStringLiteral("checkMode=")));
+    QVERIFY(body.contains(QStringLiteral("randCode=")));
 }
 
-void ProtocolPayloadTest::smsLoginParamsFollowSelectedFlow()
+void ProtocolPayloadTest::smsLoginParamsEncryptPassword()
 {
+    // N26：UAM 与本地两条短信链路对密码编码一致，均为 '@'+SM4-ECB，不再是明文。
     core::RequestParams uam;
     core::loginflow::fillSmsLoginParams(uam, QStringLiteral("testuser123"),
                                         QStringLiteral("123456789"),
-                                        QStringLiteral("654321"), true);
+                                        QStringLiteral("654321"));
     QVERIFY(uam.toString().contains(QStringLiteral("randCode=654321")));
-    QVERIFY(uam.toString().contains(QStringLiteral("password=123456789&appid=otn")));
-
-    core::RequestParams local;
-    core::loginflow::fillSmsLoginParams(local, QStringLiteral("testuser123"),
-                                        QStringLiteral("123456789"),
-                                        QStringLiteral("654321"), false);
-    QVERIFY(!local.toString().contains(QStringLiteral("password=123456789")));
-    QVERIFY(local.toString().contains(QStringLiteral("password=%40")));
+    QVERIFY(uam.toString().contains(QStringLiteral("password=%40")));
+    QVERIFY(!uam.toString().contains(QStringLiteral("password=123456789")));
 }
 
 void ProtocolPayloadTest::webLoginParamsCarryJsonAtt()
