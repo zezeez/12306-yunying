@@ -6,16 +6,14 @@
 #include "core/log/log_bus.h"
 
 #include <QElapsedTimer>
-#include <QEventLoop>
-#include <QFuture>
-#include <QFutureWatcher>
-#include <QSemaphore>
+#include <QMutex>
+#include <QMutexLocker>
+#include <QQueue>
 #include <QThread>
-#include <QTimer>
-#include <QtConcurrent>
+#include <QWaitCondition>
 
-#include <atomic>
 #include <functional>
+#include <memory>
 
 namespace app {
 
@@ -41,132 +39,160 @@ core::SecretCodec::Result failure(const QString &error)
     return result;
 }
 
-// 非 Windows 平台的钥匙串后端要 fork 外部命令（security / secret-tool），
-// 系统可能弹出授权对话框，最长会卡十几秒。DPAPI 是进程内调用，可以留在
-// 调用线程；其它后端把任务交给 QtConcurrent 工作线程，调用线程用局部事件
-// 循环等待——界面仍能重绘与响应输入，而不是整窗冻住。
+// 非 Windows 平台的钥匙串后端要 fork 外部命令（security / secret-tool），系统可能弹出
+// 授权对话框，最长会卡十几秒。DPAPI 是进程内调用，可以留在调用线程；其它后端把任务交给
+// 一条**专用串行工作线程**，调用线程用**条件变量有界等待**结果。
 //
-// busySemaphore 是重入护栏：嵌套事件循环期间用户可能再次触发保存/读取，
-// 第二次调用直接失败而不是并发拉起两个钥匙串进程。
+// 族A 架构整改（S2 第一步）：旧实现在 GUI 线程把任务 offload 到 QtConcurrent 后，用一个
+// 嵌套 QEventLoop 等结果——等待期间会派发事件，用户的重入 setValue 因此能改写活模型，
+// 这正是写丢失、嵌套输入覆盖等并发缺陷的源头。去掉嵌套事件循环后：
+//   * 等待期间 GUI 不派发任何事件 → 重入无从发生，不再需要 busy 许可 / 跨线程归还守卫；
+//   * 所有 offload 凭据任务在这一条 worker 线程上串行执行 → 真正的「单写者」；
+//   * 提交/退出只等待队列清空（QWaitCondition 条件变量），契合评审提出的目标。
+// 代价：GUI 在外部凭据调用期间会阻塞（上限 kOffloadTimeoutMs），不再重绘——这是用
+// 「等待期间的响应性」换「无重入的并发正确性」，与评审的取舍一致。
 //
-// 评审 H2：旧实现在 loop 退出后无条件 unlock()——超时分支意味着 worker 仍在
-// 跑（或卡死），守卫却已释放，下一次配置提交会再 fork 一个钥匙串进程，互斥
-// 承诺当场失效。
+// 线程原语一律用 Qt（QThread/QMutex/QWaitCondition），与本仓其余并发代码一致，且不引入
+// std::thread 在 MinGW 下对 winpthread 的额外链接依赖。
 //
-// 评审 H1（2026-12-14）：H2 的修法把 unlock 交给 worker 里的 RAII 守卫，但
-// 用 QMutex 实现即「GUI 线程加锁、worker 线程解锁」，Qt 明确规定这是未定义
-// 行为（Windows 下 SRWLock 可能损坏内部状态）。改为 QSemaphore：tryAcquire()
-// 在 GUI 线程取得许可，worker 析构时 release() 归还，两个动作都不绑定线程。
-//
-// P2-A1：守卫与 QFuture 本身绑定而不依赖事件循环——a.exec() 返回后退出期
-// 正在飞的那次 protect() 仍会由 worker 归还许可；waitForPending() 同步 drain
-// 在途任务，保证 commitNow() 前没有残留 worker 持有许可。
-
-QSemaphore &secretBusySemaphore()
-{
-    static QSemaphore semaphore(1);
-    return semaphore;
-}
-
-// 在途任务计数：GUI 线程在投递前 +1，waitForPending() 据此同步 drain。
-// 计数递增必须早于 QtConcurrent::run——否则任务已入队但尚未开始执行时，
-// 退出路径会看到 0 而提前返回，与尚未启动的 worker 发生静态对象析构竞争。
-std::atomic<int> &inFlightCount()
-{
-    static std::atomic<int> count{0};
-    return count;
-}
-
-// worker 结束时的 RAII 守卫：无论正常完成还是异常路径，析构都归还许可并
-// 递减在途计数。QSemaphore::release() 允许在任意线程调用，不经事件循环。
-class TaskGuard
+// 一条 job 由调用方与 worker 以 shared_ptr 共同持有：即便调用方超时返回，worker 仍持有该
+// job，完成后安全写入并递减在途计数，不会对已析构的栈对象产生悬空引用。
+class SecretWorker : public QThread
 {
 public:
-    ~TaskGuard()
+    // 进程存活期常驻的单例串行工作线程。以堆上泄漏方式常驻（不在退出时析构 QThread，
+    // 避免运行中线程被析构的断言/UB）；退出时的在途任务由 waitForPending() 先行 drain。
+    static SecretWorker &self()
     {
-        secretBusySemaphore().release(1);
-        inFlightCount().fetch_sub(1, std::memory_order_acq_rel);
+        static SecretWorker *worker = new SecretWorker();
+        return *worker;
     }
+
+    // 把 fn 交给 worker 串行执行；调用线程用条件变量有界等待结果。返回 true 表示已完成并
+    // 写入 *out。超时返回 false：任务仍在队列里、由 worker 稍后完成（结果丢弃），调用方据此报"超时"。
+    bool submit(const std::function<core::SecretCodec::Result()> &fn,
+                core::SecretCodec::Result *out, qint64 timeoutMs)
+    {
+        auto job = std::make_shared<Job>();
+        job->fn = fn;
+        {
+            QMutexLocker locker(&m_mutex);
+            m_queue.enqueue(job);
+            ++m_pending;
+            m_workReady.wakeOne();
+        }
+
+        QMutexLocker locker(&m_mutex);
+        QElapsedTimer waited;
+        waited.start();
+        while (!job->done) {
+            const qint64 remaining = timeoutMs - waited.elapsed();
+            if (remaining <= 0) {
+                break;
+            }
+            m_resultReady.wait(&m_mutex, static_cast<unsigned long>(remaining));
+        }
+        const bool finished = job->done;
+        if (finished && out != nullptr) {
+            *out = job->result;
+        }
+        return finished;
+    }
+
+    // 是否仍有排队或正在执行的 offload 任务。退出 drain 与 N01/N81 的 hasPendingTasks 用它。
+    bool hasPending()
+    {
+        QMutexLocker locker(&m_mutex);
+        return m_pending > 0;
+    }
+
+protected:
+    void run() override
+    {
+        for (;;) {
+            std::shared_ptr<Job> job;
+            {
+                QMutexLocker locker(&m_mutex);
+                while (m_queue.isEmpty()) {
+                    m_workReady.wait(&m_mutex);
+                }
+                job = m_queue.dequeue();
+            }
+            core::SecretCodec::Result result;
+            try {
+                result = job->fn();
+            } catch (...) {
+                result = core::SecretCodec::Result{
+                    QString(), false, QStringLiteral("凭据工作线程异常")};
+            }
+            {
+                QMutexLocker locker(&m_mutex);
+                job->result = result;
+                job->done = true;
+                --m_pending;
+                m_resultReady.wakeAll();
+            }
+        }
+    }
+
+private:
+    struct Job
+    {
+        std::function<core::SecretCodec::Result()> fn;
+        core::SecretCodec::Result result;
+        bool done = false;
+    };
+
+    SecretWorker() { start(); }
+
+    QMutex m_mutex;
+    QWaitCondition m_workReady;   // worker 等待新任务
+    QWaitCondition m_resultReady; // 调用方等待结果 / 退出等待队列清空
+    QQueue<std::shared_ptr<Job>> m_queue;
+    int m_pending = 0;
 };
+
+// offload 等待上限：与旧实现的 20s 一致，后端卡死时不让调用线程无限期阻塞。
+constexpr qint64 kOffloadTimeoutMs = 20000;
 
 core::SecretCodec::Result runSecretTask(const std::function<core::SecretCodec::Result()> &task,
                                         bool offloadFromGuiThread,
                                         const QString &operation)
 {
+    // 同步后端（DPAPI）或非界面线程：直接在调用线程执行，不经过 worker。
+    // 非界面线程本就是并发的凭据读取方（见 tst_secret 并发用例），内联执行即可。
     if (!offloadFromGuiThread || !AppConfig::isGuiThread()) {
         return task();
     }
-
-    if (!secretBusySemaphore().tryAcquire(1)) {
-        return failure(QStringLiteral("凭据服务正忙，请稍后重试（%1）").arg(operation));
-    }
-
-    // 计数在 GUI 侧、投递之前递增，封堵「任务已入队但 worker 尚未启动」窗口。
-    inFlightCount().fetch_add(1, std::memory_order_acq_rel);
-
-    // 守卫随 future 一起交给 worker：RAII 在 worker 线程末尾归还许可，超时
-    // 不会提前放开互斥，a.exec() 退出也不会让许可悬挂。
-    QFuture<core::SecretCodec::Result> future;
-    try {
-        future = QtConcurrent::run([task]() -> core::SecretCodec::Result {
-            TaskGuard guard;
-            return task();
-        });
-    } catch (...) {
-        // 线程池资源错误：没有 worker 接手，许可与计数必须在此对称归还。
-        secretBusySemaphore().release(1);
-        inFlightCount().fetch_sub(1, std::memory_order_acq_rel);
-        return failure(QStringLiteral("无法启动凭据工作线程（%1）").arg(operation));
-    }
-
-    // GUI 线程只做有界的等待：正常完成或超时后退出局部事件循环。超时返回
-    // 失败，但 worker 仍持有 TaskGuard，直到它自己结束。
-    QFutureWatcher<core::SecretCodec::Result> waitWatcher;
-    QEventLoop loop;
-    QObject::connect(&waitWatcher, &QFutureWatcherBase::finished, &loop, &QEventLoop::quit);
-    waitWatcher.setFuture(future);
-    QTimer deadline;
-    deadline.setSingleShot(true);
-    QObject::connect(&deadline, &QTimer::timeout, &loop, &QEventLoop::quit);
-    deadline.start(20000);
-    // 快路径：future 在 setFuture 前已完成时，finished 不会驱动尚未启动的 loop。
-    if (!future.isFinished()) {
-        loop.exec();
-    }
-
-    if (!future.isFinished()) {
+    core::SecretCodec::Result out;
+    if (!SecretWorker::self().submit(task, &out, kOffloadTimeoutMs)) {
         return failure(QStringLiteral("%1超时，请检查系统凭据服务").arg(operation));
     }
-    try {
-        return future.result();
-    } catch (...) {
-        return failure(QStringLiteral("%1工作线程异常").arg(operation));
-    }
+    return out;
 }
 
 } // namespace
 
 void SecretStore::waitForPending(core::LogBus *logBus)
 {
-    // 退出阶段调用：有界自旋等待在途 worker 结束（它们不依赖 GUI 事件循环
-    // 即可归还许可）。上限取后端自身超时（20s）再加 10s 余量，避免后端卡死
-    // 时进程退出被无限拖住。DPAPI 同步后端不走 offload，计数恒为 0，立即返回。
+    // 退出阶段调用：有界自旋等待在途 worker 任务结束（worker 不依赖 GUI 事件循环即可
+    // 完成并递减在途计数）。上限取后端自身超时（20s）再加余量，避免后端卡死时进程退出
+    // 被无限拖住。DPAPI 同步后端不走 offload，恒无在途任务，立即返回。
     constexpr qint64 kMaxWaitMs = 30000;
     QElapsedTimer elapsed;
     elapsed.start();
-    while (inFlightCount().load(std::memory_order_acquire) > 0
-           && elapsed.elapsed() < kMaxWaitMs) {
+    SecretWorker &worker = SecretWorker::self();
+    while (worker.hasPending() && elapsed.elapsed() < kMaxWaitMs) {
         QThread::msleep(2);
     }
-    if (inFlightCount().load(std::memory_order_acquire) > 0 && logBus != nullptr) {
-        logBus->post(QStringLiteral("凭据服务退出等待超时，仍有 %1 个在途任务")
-                         .arg(inFlightCount().load(std::memory_order_acquire)));
+    if (worker.hasPending() && logBus != nullptr) {
+        logBus->post(QStringLiteral("凭据服务退出等待超时，仍有在途任务未结束"));
     }
 }
 
 bool SecretStore::hasPendingTasks()
 {
-    return inFlightCount().load(std::memory_order_acquire) > 0;
+    return SecretWorker::self().hasPending();
 }
 
 core::SecretCodec::Result SecretStore::protect(const QString &key, const QString &plain)

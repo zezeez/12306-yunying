@@ -7,11 +7,15 @@ finding 3（UpgradeManager GUI 线程忙等）：
   * 线程池里的校验/安装任务必须携带取消令牌并在动手前检查——取消/析构
     只置位令牌，排队任务跳过，且 lambda 不得捕获 this。
 
-finding 4（秘密编解码的嵌套事件循环重入）：
-  * commitNow() 在 saveToStore() 期间必须持有 ConfigWriteGuard，把嵌套循环
-    里的写入收进活模型，不与整份搬运交错写 QSettings。
-  * noteExternalWrite() 在 m_committing 时标记 m_commitPending，保证被 guard
-    收进来的模型改动在外层收口后补提交落盘。
+finding 4 / 族A（秘密编解码：去嵌套事件循环 → 串行单写者 + 条件变量）：
+  * secret_store.cpp 不得再出现嵌套 QEventLoop 或 per-call QtConcurrent::run：offload
+    凭据任务改由一条专用串行工作线程执行，调用线程用条件变量（QWaitCondition /
+    std::condition_variable）有界等待。等待期间不派发事件 → 重入的 setValue 无从发生，
+    这正是评审族A指出的并发缺陷源头的消除。
+  * 串行 worker 必须有界超时（kOffloadTimeoutMs），退出 drain 有界（QElapsedTimer + kMaxWaitMs）；
+    main.cpp 退出前先 SecretStore::waitForPending() 再 commitNow()。
+  * commitNow() 仍保留 saveToStore() 期间的 ConfigWriteGuard（写挂起收口）。
+  * noteExternalWrite() 在 m_committing 时标记 m_commitPending，保证提交期间的改动补落盘。
 
 用法：
     python scripts/check_shutdown_and_commit.py [--root DIR]
@@ -52,33 +56,27 @@ def main() -> int:
 
     problems: list[str] = []
 
-    # --- A1/H1（退出期凭据落盘 + 跨线程许可）---
-    # H1：GUI 线程 tryAcquire、worker 线程 release，不能用 QMutex——后者要求
-    # 同一线程解锁，跨线程 unlock 是 Qt 明确的未定义行为。
-    if "QSemaphore" not in secret or "QMutex" in secret:
-        problems.append("secret_store.cpp: 凭据护栏须用 QSemaphore，不得用跨线程解锁的 QMutex")
-    if "class TaskGuard" not in secret or "~TaskGuard()" not in secret:
-        problems.append("secret_store.cpp: 缺少随 worker 结束归还许可的 TaskGuard RAII")
-    if not re.search(r"~TaskGuard\(\)\s*\{[^}]*secretBusySemaphore\(\)\.release", secret):
-        problems.append("secret_store.cpp: TaskGuard 析构必须 release secretBusySemaphore")
-    if not re.search(r"tryAcquire\s*\(\s*1\s*\)", secret):
-        problems.append("secret_store.cpp: GUI 线程须用 tryAcquire 取得凭据许可")
-    add_at = secret.find("inFlightCount().fetch_add(1")
-    run_at = secret.find("QtConcurrent::run")
-    if add_at < 0 or run_at < 0 or add_at > run_at:
-        problems.append("secret_store.cpp: 在途计数必须在 QtConcurrent::run 投递前递增")
-    # 20s 等待上限 + 退出 drain 总时限，避免后端卡死时无限拖住退出。
-    if "deadline.start(20000)" not in secret:
-        problems.append("secret_store.cpp: 凭据等待缺少 20s 超时上限")
-    timeout_at = secret.find("if (!future.isFinished())")
-    if timeout_at < 0:
-        problems.append("secret_store.cpp: 缺少 future 超时分支")
-    elif re.search(r"secretBusySemaphore\(\)\.release", secret[timeout_at:]):
-        problems.append("secret_store.cpp: 超时等待路径不得手工归还 worker 持有的许可")
+    # --- 族A：秘密编解码去嵌套事件循环 → 串行单写者 + 条件变量 ---
+    # 根因消除断言：绝不能再出现嵌套 QEventLoop，也不再用 per-call QtConcurrent::run；
+    # offload 任务改由一条串行 worker 线程 + 条件变量有界等待执行。
+    if "QEventLoop" in secret or "loop.exec" in secret:
+        problems.append("secret_store.cpp: 不得再使用嵌套 QEventLoop（族A 并发缺陷源头）")
+    if "QtConcurrent::run" in secret:
+        problems.append("secret_store.cpp: 不得再用 per-call QtConcurrent::run offload 凭据任务")
+    if "class SecretWorker" not in secret:
+        problems.append("secret_store.cpp: 缺少串行单写者 SecretWorker")
+    if "QWaitCondition" not in secret or "QThread" not in secret:
+        problems.append("secret_store.cpp: worker 须用 QThread + QWaitCondition 有界等待结果")
+    # worker 取任务与调用方等待结果都由同一把锁保护，done 标志在锁内翻转、并递减在途计数。
+    if "job->done = true" not in secret or "--m_pending" not in secret:
+        problems.append("secret_store.cpp: worker 完成须置 done 并递减在途计数（供 drain）")
+    # offload 有界超时上限，避免后端卡死时无限拖住调用线程。
+    if "kOffloadTimeoutMs" not in secret:
+        problems.append("secret_store.cpp: 凭据 offload 缺少有界超时上限（kOffloadTimeoutMs）")
+    if "waitForPending" not in secret_h or "hasPendingTasks" not in secret_h:
+        problems.append("secret_store.h: 缺少 waitForPending()/hasPendingTasks() 声明")
     if "kMaxWaitMs" not in secret or "QElapsedTimer" not in secret:
         problems.append("secret_store.cpp: waitForPending 必须有界等待（QElapsedTimer + kMaxWaitMs）")
-    if "waitForPending" not in secret_h:
-        problems.append("secret_store.h: 缺少 waitForPending() 声明")
     drain_at = main_cpp.find("SecretStore::waitForPending(")
     commit_at = main_cpp.find("commitNow()")
     if drain_at < 0 or commit_at < 0 or drain_at > commit_at:
