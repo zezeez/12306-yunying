@@ -21,10 +21,17 @@ permissions:
 
 jobs:
   # 发布前的闸门：门禁与测试不过，就不许出包。
-  # 评审 finding 13 指出"发布流水线完全不跑测试与门禁，tag 可以发布一个
-  # 测试未通过的提交" —— 打包 job 现在都 needs 这个 job。
+  # 评审 finding 13 指出"发布流水线完全不跑测试与门禁" —— 打包 job 都 needs 这个 job。
+  # 体系整改 S1：评审第五节指出"发布只在 Ubuntu 跑单测"，Windows/macOS 的回归
+  # 到发布阶段不可见。verify 改为三平台矩阵，与 build.yml 同一套平台命令，
+  # 门禁 + 构建 + 单测在三平台都跑；fail-fast 关闭，让所有平台的失败一次性可见。
   verify:
-    runs-on: ubuntu-latest
+    name: Verify on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -39,31 +46,56 @@ jobs:
           version: '6.12.1'
           # PyPI aqt 3.3.0 不支持 Qt 6.11+ 新布局，固定到含修复的 commit
           aqtsource: 'git+https://github.com/miurahr/aqtinstall.git@f577008ecefe'
-          host: 'linux'
+          host: ${{ startsWith(matrix.os, 'macos') && 'mac' || startsWith(matrix.os, 'windows') && 'windows' || 'linux' }}
           target: 'desktop'
           modules: 'qtcharts qtmultimedia'
 
-      - name: Install build dependencies
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt install -y libgl1-mesa-dev libxkbcommon-x11-0 libxcb-icccm4 \
             libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-xinerama0 \
             libzstd-dev libva2 libva-drm2
 
-      # 门禁清单只有一份（scripts/gates.txt），与 PR CI 完全一致。
-      - name: Architecture gates
+      # 仅在 Windows 上设置 MSVC 2022（Qt 6.12.1 官方只提供 msvc2022_64）
+      - name: Setup MSVC 2022 (Windows only)
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+          toolset: 14.4  # MSVC 2022 (v143)
+
+      # 门禁清单只有一份（scripts/gates.txt），三平台都跑，与 PR CI 完全一致。
+      - name: Architecture gates (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: python scripts/run_gates.py
+
+      - name: Architecture gates (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
         run: python3 scripts/run_gates.py
 
       - name: Configure with qmake
         run: qmake . CONFIG+=Release
 
-      - name: Build
-        run: make -j2
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        run: nmake
+
+      - name: Build (Unix)
+        if: runner.os != 'Windows'
+        run: make
 
       # 与 build.yml 完全一致：qmake 的 testcase CONFIG 原生生成 check target，
-      # 跨平台（Linux/macOS make、Windows nmake），失败即非零退出码。
-      # 不再手写 find + Totals 文本匹配，避免两处逻辑漂移。
-      - name: Run unit tests
+      # 三平台都跑单测（Linux/macOS make、Windows nmake），失败即非零退出码。
+      - name: Run unit tests (Windows)
+        if: runner.os == 'Windows'
+        run: nmake check
+
+      - name: Run unit tests (Unix)
+        if: runner.os != 'Windows'
         run: make check
 
   build-and-publish-linux-appimage:
