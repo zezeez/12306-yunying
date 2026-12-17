@@ -1,4 +1,5 @@
 #include "lib/base64/include/base64.h"
+#include <array>
 
 char *encode_base64(const uint8_t *in, size_t len)
 {
@@ -34,52 +35,49 @@ char *encode_base64(const uint8_t *in, size_t len)
     return out;
 }
 
-#define DICTPOS(k, v) \
-if ((k) >= 'A' && (k) <= 'Z') { \
-        v = (k) - 'A'; \
-} else if ((k) >= 'a' && (k) <= 'z') { \
-        v = (k) - 'a' + 26; \
-} else if ((k) >= '0' && (k) <= '9'){ \
-        v = (k) - '0' + 52; \
-} else if ((k) == '+') { \
-        v = 62; \
-} else if ((k) == '/') { \
-        v = 63; \
-} else { \
-        v = 64; \
-}
-
 uint8_t *decode_base64(const char *in, size_t len, size_t *olen)
 {
-    const char *dict = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=";
+    static constexpr std::array<uint8_t, 128> dict = [] {
+        std::array<uint8_t, 128> d{};
+        for (std::size_t i = 0; i < d.size(); ++i) d[i] = 127;   // 替代 d.fill(127)
+        for (int c = 'A'; c <= 'Z'; ++c) d[c] = static_cast<uint8_t>(c - 'A');
+        for (int c = 'a'; c <= 'z'; ++c) d[c] = static_cast<uint8_t>(c - 'a' + 26);
+        for (int c = '0'; c <= '9'; ++c) d[c] = static_cast<uint8_t>(c - '0' + 52);
+        d['+'] = 62; d['/'] = 63; d['='] = 64;
+        return d;
+    }();
+
     size_t out_len = 0;
-    size_t i, j;
+    size_t i;
     uint8_t c1, c2;
     *olen = 0;
+
     if ((len & 0x3) != 0) {
         return nullptr;
     }
+
     for (i = 0; i < len; i++) {
-        for (j = 0; j < 65; j++) {
-            if (in[i] == dict[j]) {
-                break;
-            }
+        const uint8_t u = static_cast<uint8_t>(in[i]);
+        if (u >= dict.size()) {
+            return nullptr;
         }
-        if (j == 65) {
+        if (dict[u] == 127) {
             return nullptr;
         }
     }
     uint8_t *out = new uint8_t[len];
     for (i = 0; i < len; i += 4) {
-        DICTPOS(in[i], c1);
-        DICTPOS(in[i + 1], c2);
+        // 前置检查已保证每个字节转成 uint8_t 后都 < dict.size()，
+        // 这里显式转成 uint8_t 再索引，避免 signed char 为负时被隐式放大成巨大下标。
+        c1 = dict[static_cast<uint8_t>(in[i])];
+        c2 = dict[static_cast<uint8_t>(in[i + 1])];
         out[out_len++] = (c1 << 2) | (c2 >> 4);
         c1 = c2;
-        DICTPOS(in[i + 2], c2);
+        c2 = dict[static_cast<uint8_t>(in[i + 2])];
         if (c2 != 64) {
             out[out_len++] = ((c1 & 0xf) << 4) | (c2 >> 2);
             c1 = c2;
-            DICTPOS(in[i + 3], c2);
+            c2 = dict[static_cast<uint8_t>(in[i + 3])];
             if (c2 != 64) {
                 out[out_len++] = ((c1 & 0x3) << 6) | c2;
             }
