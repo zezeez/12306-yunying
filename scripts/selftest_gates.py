@@ -1055,16 +1055,34 @@ def fx_termination_contract() -> None:
 
 
 def _copy_repo(root: Path) -> None:
-    """把工作树复制到夹具目录（排除构建产物），供门禁进程端到端读取。"""
+    """把工作树复制到夹具目录（排除构建产物），供门禁进程端到端读取。
+
+    门禁做纯文本扫描，只需源码/脚本/配置这些文本文件。只复制这些文件，
+    避免把 1GB+ 的 PDB/OBJ/ILK 反复复制进临时根（E2E 夹具过去因此超时）。
+    """
+    SKIP_DIRS = {"build", "node_modules", ".git", ".workbuddy"}
+    SKIP_EXTS = {
+        ".pdb", ".obj", ".ilk", ".lib", ".exe", ".dll", ".idb", ".exp",
+        ".pch", ".tlog", ".o", ".a", ".so", ".dylib", ".debug", ".release",
+        ".idx", ".mp3", ".wav", ".png", ".jpg", ".jpeg", ".gif", ".ico",
+        ".bmp", ".webp", ".qmake.stash",
+    }
     for entry in ROOT.iterdir():
-        if entry.name.startswith(("build-", ".git", ".workbuddy")):
-            continue
-        if entry.name == "node_modules":
+        if entry.name in SKIP_DIRS or entry.name.startswith("build-"):
             continue
         dst = root / entry.name
         if entry.is_dir():
-            shutil.copytree(entry, dst, dirs_exist_ok=True)
+            for src in entry.rglob("*"):
+                if not src.is_file():
+                    continue
+                if src.suffix.lower() in SKIP_EXTS:
+                    continue
+                target = dst / src.relative_to(entry)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, target)
         elif entry.is_file():
+            if entry.suffix.lower() in SKIP_EXTS:
+                continue
             shutil.copy2(entry, dst)
 
 
@@ -1072,8 +1090,11 @@ def fx_end_to_end_gates() -> None:
     """F38：对仍以模块函数直测的门禁补真实进程夹具。
 
     过去 38 个夹具里只有少数调用门禁进程，其余把片段喂给 check_text()，
-    main() 的扫描范围/退出码变化不会被发现。这里对 7 个门禁做完整仓库
-    复制：先在未篡改副本上跑进程应绿，再注入违规源码跑进程必须红。
+    main() 的扫描范围/退出码变化不会被发现。这里对 8 个门禁做进程级夹具：
+    在未篡改副本上跑进程应绿，再注入违规源码跑进程必须红。
+
+    只复制一次最小工作树供全部 case 复用；每个 case 注入前备份目标文件、
+    跑完恢复，避免上一个 case 的违规污染下一个 case 的基线。
     """
     cases = [
         ("check_flow_strategy", "src/net/orderflow/orderflowimpl.cpp", None,
@@ -1094,27 +1115,33 @@ def fx_end_to_end_gates() -> None:
         ("project_status", "tests/tests.pro", "app/widgets",
          "app/not_widgets", ""),
     ]
-    for gate, rel, anchor, injection, replacement in cases:
-        with tempfile.TemporaryDirectory() as td:
-            root = Path(td)
-            _copy_repo(root)
-            baseline = _gate_exit(gate, root)
-            record(f"{gate}_e2e", "端到端基线应绿", baseline == 0)
-
+    # 复制一次最小工作树，全部 case 串行复用（copy 成本高，且各 case 只改一个文件）。
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _copy_repo(root)
+        for gate, rel, anchor, injection, replacement in cases:
             target = root / rel
             if not target.exists():
-                record(f"{gate}_e2e", "端到端违规必红", False, f"夹具缺文件 {rel}")
+                record(f"{gate}_e2e", "端到端基线应绿", False, f"夹具缺文件 {rel}")
                 continue
-            text = target.read_text(encoding="utf-8", errors="replace")
-            if anchor is None:
-                mutated = text + "\n" + injection
-            elif anchor not in text:
-                record(f"{gate}_e2e", "端到端违规必红", False, "夹具锚点缺失")
-                continue
-            else:
-                mutated = text.replace(anchor, injection, 1)
-            target.write_text(mutated, encoding="utf-8")
-            record(f"{gate}_e2e", "端到端违规必红", _gate_exit(gate, root) != 0)
+
+            original = target.read_text(encoding="utf-8", errors="replace")
+            try:
+                baseline = _gate_exit(gate, root)
+                record(f"{gate}_e2e", "端到端基线应绿", baseline == 0)
+
+                if anchor is None:
+                    mutated = original + "\n" + injection
+                elif anchor not in original:
+                    record(f"{gate}_e2e", "端到端违规必红", False, "夹具锚点缺失")
+                    continue
+                else:
+                    mutated = original.replace(anchor, injection, 1)
+                target.write_text(mutated, encoding="utf-8")
+                record(f"{gate}_e2e", "端到端违规必红", _gate_exit(gate, root) != 0)
+            finally:
+                # 无论成功/失败/锚点缺失都还原，保证下一个 case 的基线干净。
+                target.write_text(original, encoding="utf-8")
 
 
 def main() -> int:
