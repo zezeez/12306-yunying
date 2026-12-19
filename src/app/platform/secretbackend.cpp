@@ -174,6 +174,9 @@ const DpapiBackend gDpapiBackend;
 #include <CoreFoundation/CoreFoundation.h>
 #include <Security/Security.h>
 
+// baseQuery()/CFDataCreate() 返回 nullptr 都是 CoreFoundation 分配失败，
+// 用 SecBase.h 的 errSecAllocate（-108, memory allocation error）上报；
+// Security.framework 里没有 errSecUnknown 这个常量。
 class KeychainBackend : public SecretBackend
 {
 public:
@@ -192,7 +195,7 @@ public:
     {
         CFMutableDictionaryRef query = baseQuery(key);
         if (query == nullptr) {
-            setError(error, QStringLiteral("构造钥匙串查询失败"), errSecUnknown);
+            setError(error, QStringLiteral("构造钥匙串查询失败"), errSecAllocate);
             return false;
         }
         // 对应 CLI 的 -U：先删旧条目。errSecItemNotFound 属正常（首次写入）。
@@ -207,7 +210,7 @@ public:
                                       reinterpret_cast<const UInt8 *>(dataBytes.constData()),
                                       static_cast<CFIndex>(dataBytes.size()));
         if (data == nullptr) {
-            setError(error, QStringLiteral("构造钥匙串数据失败"), errSecUnknown);
+            setError(error, QStringLiteral("构造钥匙串数据失败"), errSecAllocate);
             CFRelease(query);
             return false;
         }
@@ -242,7 +245,7 @@ public:
         }
         CFMutableDictionaryRef query = baseQuery(entry);
         if (query == nullptr) {
-            setError(error, QStringLiteral("构造钥匙串查询失败"), errSecUnknown);
+            setError(error, QStringLiteral("构造钥匙串查询失败"), errSecAllocate);
             return false;
         }
         CFDictionarySetValue(query, kSecReturnData, kCFBooleanTrue);
@@ -288,7 +291,7 @@ public:
     {
         CFMutableDictionaryRef query = baseQuery(key);
         if (query == nullptr) {
-            setError(error, QStringLiteral("构造钥匙串查询失败"), errSecUnknown);
+            setError(error, QStringLiteral("构造钥匙串查询失败"), errSecAllocate);
             return false;
         }
         const OSStatus status = SecItemDelete(query);
