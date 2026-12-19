@@ -1506,6 +1506,13 @@ void MainWindow::requestCdnDnsResolve()
     }
 }
 
+void MainWindow::requestCdnNodeLocations()
+{
+    if (settingDialog != nullptr) {
+        settingDialog->requestCdnNodeLocations();
+    }
+}
+
 MainWindow::~MainWindow()
 {
     // A4/T1：在窗口仍存活时先清掉网络侧在途探测回调。转发给控制器（它是本窗口

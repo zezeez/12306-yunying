@@ -35,14 +35,24 @@ QString parseIpLocation(const QByteArray &body)
         return QString();
     }
     const QJsonObject obj = doc.object();
-    const QString city = jsonString(obj, "cityName");
+    const QString state = jsonString(obj, "stateProv");
+    // db-ip 免费接口 v2 的字段是 city（见 https://db-ip.com/api/free.php）：
+    // {"stateProv":"California","city":"Mountain View"}。旧实现误读 cityName
+    // 导致城市恒为空；这里以 city 为准，cityName 仅作兼容回退。
+    QString city = jsonString(obj, "city");
+    if (city.isEmpty()) {
+        city = jsonString(obj, "cityName");
+    }
     const QString country = jsonString(obj, "countryName");
     const QString code = jsonString(obj, "countryCode");
-    if (!city.isEmpty() && !country.isEmpty()) {
-        return city + QStringLiteral(", ") + country;
+    if (!state.isEmpty() && !city.isEmpty()) {
+        return state + QStringLiteral(" - ") + city;
     }
     if (!city.isEmpty()) {
         return city;
+    }
+    if (!state.isEmpty()) {
+        return state;
     }
     if (!country.isEmpty()) {
         return country;

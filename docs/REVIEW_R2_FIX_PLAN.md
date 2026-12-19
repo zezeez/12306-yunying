@@ -613,7 +613,9 @@ qmake ... "DEFINES+=NET_CDN_DNS_IPV6"
 |---|---|
 | 节点下拉框 | `CdnSettingsPage` 新增 `QComboBox m_ipCombo`（objectName `cdnNodeCombo`）；DNS 结果与测试通过 IP 都经 `addAddressesToCombo()` 按裸地址去重追加，编辑框保持纯手动测试输入，不再接收自动回填。首项自动选中但不触发 `cdnConfigChanged`，不自动重启代理。 |
 | 选中 IP 持久化 | 新增配置键 `kCdnProxySelectedIp`，并在 `config_schema.cpp` / `config_bindings.cpp` 注册为 UI 自管 String 键（实测发现只加常量会被 `ConfigStore::setValue()` 以"未声明"拒绝，已补注册并把该条件纳入门禁）。切换下拉项立即写入配置并触发 `cdnConfigChanged`；`applyConfig()` 和启动恢复只读这个键，不再从 `kCdnProxyIpList` 取 IP，因此 cdnproxy 只拿当前选中的那一个 IP。 |
-| 位置查询 | 新增 `include/net/cdn/iplocation.h` + `src/net/cdn/iplocation.cpp`：`parseIpLocation()` 从 db-ip JSON 取 city/country（RFC 风格回退到 code）；`IpLocationResolver` 在网络线程并发请求每台 IP，3 秒硬超时、`RoundToken` 代次过滤迟到回包、可注入 `Fetcher` 做确定性单测。`NetworkStack` 持有 `m_ipLocation`，暴露 `resolveIpLocations()` / `cancelIpLocationResolve()`，shutdown 与析构按逆序回收。 |
+| 位置查询 | 新增 `include/net/cdn/iplocation.h` + `src/net/cdn/iplocation.cpp`：`parseIpLocation()` 从 db-ip JSON 取 `stateProv` / `city`，按 `stateProv - city` 显示；缺字段时依次退化为 city、stateProv、countryName、countryCode。`IpLocationResolver` 在网络线程并发请求每台 IP，3 秒硬超时、`RoundToken` 代次过滤迟到回包、可注入 `Fetcher` 做确定性单测。`NetworkStack` 持有 `m_ipLocation`，暴露 `resolveIpLocations()` / `cancelIpLocationResolve()`，shutdown 与析构按逆序回收。 |
+| 显示格式与字段修正 | 位置格式改为 `stateProv - city`（缺 city 时退化为 city、stateProv 等）。实测发现 db-ip 免费接口 v2 字段是 `city`（见 db-ip.com/api/free.php，样例 `{"stateProv":"California","city":"Mountain View"}`），旧实现误读 `cityName` 导致城市恒为空——已改为读 `city`，`cityName` 仅作兼容回退，`city` 优先。 |
+| 恢复首项补查位置 | `build()` 从 `kCdnProxySelectedIp` 恢复首项时只 `addItem(纯 IP)`，此时 MainWindow 尚未连接位置转发信号，故首项长期无位置文字。新增 `CdnSettingsPage::pendingLocationIps()`（以 `itemText == itemData` 判定未带位置）与 `requestLocationsForPending()`，DNS/测试回包统一改走该入口；经 `SettingDialog::requestCdnNodeLocations()` → `MainWindow::requestCdnNodeLocations()`，由 `main.cpp` 在首帧后无条件触发一次补查（CDN 关闭时恢复项仍在框内）。每次补查覆盖全部待定位条目，避免 `RoundToken` 作废旧代次时漏项。 |
 | 信号链 | `cdnLocationRequested` 从页面经 `SettingDialog` → `MainWindow` → `CdnSettingsController::requestIpLocations()` 投递到网络线程；回包经 `qApp` invocation context + `QPointer` + 代次校验回界面线程，`ipLocationReady` 原路返回并调用 `updateDnsAddressLocation()` 按 IP 更新条目文本。 |
 | API 直连 | db-ip 域名不在 CDN 代理白名单里，位置查询走 `QNetworkAccessManager` 直连；不复用 Proxy Factory，避免"用待探测节点去查询该节点位置"的循环依赖。 |
 | 门禁/测试 | `check_cdn_dns.py` 扩展为节点下拉框/位置查询/选中 IP 契约（含 appendDnsAddresses 不得触碰编辑框、applyConfig 不得读 kCdnProxyIpList）；`selftest_gates.py` 新增端到端违规必红夹具；`tst_cdn` 新增 `dnsParseIpLocation()` 与 `dnsIpLocationResolverAggregates()`。 |
@@ -625,3 +627,30 @@ qmake ... "DEFINES+=NET_CDN_DNS_IPV6"
 - **IPv6 宏开启**：临时定义 `NET_CDN_DNS_IPV6` 后全量 `nmake` 退出码 0，`tst_cdn` 23/23；随后已移除宏并恢复默认构建，再次全量 `nmake` 退出码 0、`tst_cdn` 23/23。
 - **范围说明**：db-ip 的真实网络响应未在本机联网验证；位置解析与批量聚合通过可注入 `Fetcher` 的确定性单测覆盖。
 - 日志：`build/r2_build_node_selection.log`、`build/r2_build_node_selection_ipv6_on.log`、`build/r2_build_node_selection_restore.log`、`build/r2_build_node_selection_final.log`、`build/r2_tests_node_selection_final_summary.txt`、`build/r2_tests_node_selection_final.log`。
+
+**验证结果（第七批：位置字段与恢复首项补查）**
+
+- **字段修正**：`parseIpLocation()` 改读 db-ip 的 `city`（`cityName` 仅兼容回退，`city` 优先）；判别性回归用例用只有 `city` 的报文，旧代码会丢城市。
+- **恢复首项**：新增 `pendingLocationIps()` / `requestLocationsForPending()`，经 SettingDialog → MainWindow 由 `main.cpp` 首帧后无条件补查一次位置；DNS/测试回包统一走该入口，避免代次作废漏项。
+- **门禁/夹具**：`check_cdn_dns.py` 新增 city 字段与恢复首项补查链路检查；`selftest_gates.py` 新增「位置字段退回 cityName 必红」「漏掉恢复首项位置补查必红」两条夹具。
+- **单测**：`tst_cdn::dnsParseIpLocation` 更新为 `city` 字段，并补 `city` 优先于 `cityName` 的断言。
+- 日志：`build/r2_build_location_format.log`、`build/r2_tests_location_format_summary.txt`。
+
+### 9.11 启动期登录请求被 CDN 清缓存中断（OperationCanceledError 5）
+
+**现象**：CDN 开启时启动，日志出现 `CDN 代理进程已启动，等待就绪握手` 之后，`login.html` / `leftTicket/init` / `login/conf` 三个请求同时 `请求响应异常，错误号：5，Operation canceled`，紧接着 `登录失败，请稍后重试`；约 50 ms 后才 `CDN 代理已就绪`。
+
+**根因链**（经最小 Qt 程序实证，`build/_probe_clearcache`）：
+- `main.cpp` 向网络线程先后投递两批任务：先 `applyCdn()`（进入 `applyCdnConfig` 启动异步 TLS 探测），紧接 `initLoginCookie()` / `getLoginConf()` / `leftTicketInit()` 三个登录初始化请求。
+- `applyCdnConfig` 里有两处 `m_http->clearConnectionCache()`：探测前（原 246 行）与探测完成回调（原 279 行）。探测完成回调在数百 ms 后执行，恰好落在三个登录请求在途期间。
+- **Qt 6.12 的 `QNetworkAccessManager::clearConnectionCache()` 会销毁 QNAM 内部网络线程**（`destroyThread()`），从而把此刻所有在途请求以 `QNetworkReply::OperationCanceledError`（错误 5）中断——不是只清"空闲连接"。最小实验：本地 server 挂起不响应 → GET 在途 → 调 `clearConnectionCache()` → 立即收到 `errorOccurred: 5`。
+- 日志时间完全吻合：探测完成 11.212 → 登录请求取消 11.226–11.242 → 代理就绪 11.279。
+
+**修复**：
+- 删除 `applyCdnConfig` 中两处 `clearConnectionCache()` 调用，不再用会中断在途请求的 API 来"清连接"。
+- 依赖 `ProxyFactory` 在每个请求发起时动态读取 `Runtime`：代理切换后新请求自然走本地代理；Qt 连接缓存键含 proxy，探测期直连连接不会被复用到代理请求，因此无需清缓存。
+- `HttpTransport` / `NetworkAdapter` 的 `clearConnectionCache()` 透传方法保留（无生产调用者，供将来合法场景使用），调用点仅在 `networkstack.cpp` 被移除。
+
+**门禁/夹具**：`check_cdn_dns.py` 新增 `applyCdnConfig` 函数体内禁止 `clearConnectionCache` 的检查；`selftest_gates.py` 新增「重引入 clearConnectionCache 必红」夹具（向 applyCdnConfig 注入该调用后门禁必须变红）。
+
+**验证（第八批）**：门禁 **54/54**；夹具 **141/141**；全量 `nmake` 退出码 0；31 套件、676 用例 0 失败。

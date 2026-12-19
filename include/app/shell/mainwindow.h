@@ -118,6 +118,10 @@ public:
     // 启动时（CDN 已开启）触发一次 DNS 解析；由组合根在启动完成后调用。
     void requestCdnDnsResolve();
 
+    // 启动完成后为下拉框内尚未带位置的条目（含从 kCdnProxySelectedIp 恢复的
+    // 首项）补查一次地理位置；由组合根在首帧之后调用。
+    void requestCdnNodeLocations();
+
 public slots:
 
 protected:

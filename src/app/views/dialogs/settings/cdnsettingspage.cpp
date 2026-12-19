@@ -176,10 +176,10 @@ void CdnSettingsPage::showTestResult(const QStringList &available, const QString
 {
     // 测试通过的 IP 进下拉单选框，并走同一条地理位置查询链路；
     // 未通过的只在结果里显示，不入框。
-    const QStringList added = addAddressesToCombo(available);
-    if (!added.isEmpty()) {
-        emit cdnLocationRequested(added);
-    }
+    addAddressesToCombo(available);
+    // 查「所有还没带位置文字的条目」而非仅本次新增，避免与启动补查/上一批
+    // 查询互相作废代次时把首项或新增项漏掉。
+    requestLocationsForPending();
     if (m_testResult == nullptr) {
         return;
     }
@@ -205,11 +205,10 @@ void CdnSettingsPage::appendDnsAddresses(const QStringList &addresses)
 {
     // DNS 结果只进下拉单选框：编辑框保持用户手动输入，不被自动回写。
     const QStringList added = addAddressesToCombo(addresses);
-    if (added.isEmpty()) {
-        return;
-    }
-    emit cdnLocationRequested(added);
-    if (m_testResult != nullptr) {
+    // 统一查「所有还没带位置文字的条目」：既含本次新增，也含 build() 阶段
+    // 从配置恢复、尚未补查位置的首项。
+    requestLocationsForPending();
+    if (m_testResult != nullptr && !added.isEmpty()) {
         m_testResult->setText(tr("DNS 解析完成：新增 %1 个可选节点（点击“应用节点”生效）。")
                                   .arg(added.size()));
     }
@@ -265,6 +264,31 @@ QString CdnSettingsPage::currentSelectedIp() const
     }
     const int index = m_ipCombo->currentIndex();
     return index < 0 ? QString() : m_ipCombo->itemData(index).toString();
+}
+
+QStringList CdnSettingsPage::pendingLocationIps() const
+{
+    QStringList pending;
+    if (m_ipCombo == nullptr) {
+        return pending;
+    }
+    for (int i = 0; i < m_ipCombo->count(); ++i) {
+        const QString ip = m_ipCombo->itemData(i).toString();
+        // 位置回填后条目文本变成「ip - 位置」，与 itemData（纯 IP）不同。
+        // 文本仍等于纯 IP 说明还没带位置，需要（重新）查询。
+        if (!ip.isEmpty() && m_ipCombo->itemText(i) == ip) {
+            pending.append(ip);
+        }
+    }
+    return pending;
+}
+
+void CdnSettingsPage::requestLocationsForPending()
+{
+    const QStringList pending = pendingLocationIps();
+    if (!pending.isEmpty()) {
+        emit cdnLocationRequested(pending);
+    }
 }
 
 void CdnSettingsPage::refreshControlsEnabled()

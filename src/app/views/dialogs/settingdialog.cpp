@@ -229,6 +229,13 @@ void SettingDialog::updateCdnIpLocation(const QMap<QString, QString> &locations)
     }
 }
 
+void SettingDialog::requestCdnNodeLocations()
+{
+    if (m_cdnPage != nullptr) {
+        m_cdnPage->requestLocationsForPending();
+    }
+}
+
 QVector<bool> SettingDialog::visibleTrainTypes() const
 {
     return m_generalPage != nullptr ? m_generalPage->visibleTrainTypes() : QVector<bool>();

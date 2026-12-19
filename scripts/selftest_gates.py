@@ -1244,6 +1244,63 @@ def fx_cdn_dns() -> None:
                    _gate_exit("check_cdn_dns", root6) != 0)
         else:
             record("cdn_dns", "选中 IP 漏注册 schema 必红", False, "夹具锚点缺失")
+    # 违规六：位置格式退回「city, country」（不是 stateProv - city）。
+    with tempfile.TemporaryDirectory() as td7:
+        root7 = Path(td7)
+        _copy_files(root7, files)
+        loc = root7 / "src/net/cdn/iplocation.cpp"
+        text = loc.read_text(encoding="utf-8")
+        if 'QStringLiteral(" - ")' in text:
+            text = text.replace('QStringLiteral(" - ")',
+                                'QStringLiteral(", ")', 1)
+            loc.write_text(text, encoding="utf-8")
+            record("cdn_dns", "位置格式退回 city, country 必红",
+                   _gate_exit("check_cdn_dns", root7) != 0)
+        else:
+            record("cdn_dns", "位置格式退回 city, country 必红", False, "夹具锚点缺失")
+    # 违规七：位置字段读回 cityName（db-ip 免费接口实际返回 city，城市恒为空）。
+    with tempfile.TemporaryDirectory() as td8:
+        root8 = Path(td8)
+        _copy_files(root8, files)
+        loc = root8 / "src/net/cdn/iplocation.cpp"
+        text = loc.read_text(encoding="utf-8")
+        if 'jsonString(obj, "city")' in text:
+            text = text.replace('jsonString(obj, "city")',
+                                'jsonString(obj, "cityName")', 1)
+            loc.write_text(text, encoding="utf-8")
+            record("cdn_dns", "位置字段退回 cityName 必红",
+                   _gate_exit("check_cdn_dns", root8) != 0)
+        else:
+            record("cdn_dns", "位置字段退回 cityName 必红", False, "夹具锚点缺失")
+    # 违规八：恢复首项漏掉位置补查链路（requestCdnNodeLocations 被摘掉）。
+    with tempfile.TemporaryDirectory() as td9:
+        root9 = Path(td9)
+        _copy_files(root9, files)
+        main = root9 / "src/app/main.cpp"
+        text = main.read_text(encoding="utf-8")
+        if "mainWindow->requestCdnNodeLocations()" in text:
+            text = text.replace("mainWindow->requestCdnNodeLocations();",
+                                "/* location trigger dropped */", 1)
+            main.write_text(text, encoding="utf-8")
+            record("cdn_dns", "漏掉恢复首项位置补查必红",
+                   _gate_exit("check_cdn_dns", root9) != 0)
+        else:
+            record("cdn_dns", "漏掉恢复首项位置补查必红", False, "夹具锚点缺失")
+    # 违规九：applyCdnConfig 里重新引入 clearConnectionCache（会中断在途登录请求）。
+    with tempfile.TemporaryDirectory() as td10:
+        root10 = Path(td10)
+        _copy_files(root10, files)
+        ns = root10 / "src/net/networkstack.cpp"
+        text = ns.read_text(encoding="utf-8")
+        anchor = "    if (m_cdnProxy) {\n        m_cdnProxy->stop();\n    }\n"
+        if anchor in text:
+            text = text.replace(anchor,
+                                anchor + "    if (m_http) { m_http->clearConnectionCache(); }\n", 1)
+            ns.write_text(text, encoding="utf-8")
+            record("cdn_dns", "重引入 clearConnectionCache 必红",
+                   _gate_exit("check_cdn_dns", root10) != 0)
+        else:
+            record("cdn_dns", "重引入 clearConnectionCache 必红", False, "夹具锚点缺失")
 
 
 def fx_end_to_end_gates() -> None:

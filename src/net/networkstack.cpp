@@ -239,11 +239,16 @@ void NetworkStack::applyCdnConfig(bool enabled, int port, const QString &ipText)
     }
 
     // 探测期间一律直连：旧代理先停，未验证的 IP 不先接流量。
+    // 关键：这里与探测完成回调都不得调用 QNetworkAccessManager::clearConnectionCache()。
+    // 该 API 会销毁 QNAM 的内部网络线程，把此刻所有在途请求以
+    // QNetworkReply::OperationCanceledError（错误 5）中断——启动期紧跟本投递之后的
+    // 登录初始化请求（login.html / login/conf / leftTicketInit）就是这样被误杀，
+    // 表现为日志里"CDN 代理进程已启动"之后三个 12306 请求同时 Operation canceled、
+    // 紧接着"登录失败"。ProxyFactory 在每个请求发起时动态读取 Runtime，切换后
+    // 新请求自然走新通道；Qt 连接缓存的键含 proxy，直连连接不会被复用到代理请求，
+    // 因此无需清缓存，也绝不该用会中断在途请求的 API 来"清连接"。
     if (m_cdnProxy) {
         m_cdnProxy->stop();
-    }
-    if (m_http) {
-        m_http->clearConnectionCache();
     }
     if (!config.enabled) {
         return;
@@ -274,10 +279,9 @@ void NetworkStack::applyCdnConfig(bool enabled, int port, const QString &ipText)
         if (m_cdnProxy) {
             m_cdnProxy->apply(tested);
         }
-        // 切换节点后不许复用探测期间建立的直连连接。
-        if (m_http) {
-            m_http->clearConnectionCache();
-        }
+        // 不在这里清连接缓存：clearConnectionCache() 会销毁 QNAM 内部网络线程，
+        // 中断此刻所有在途请求。ProxyFactory 按请求动态查询 Runtime，新请求
+        // 自然走代理，无需（也不能）在这里清缓存。
     });
 }
 

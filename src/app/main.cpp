@@ -260,6 +260,15 @@ int main(int argc, char *argv[])
         });
     }
 
+    // 从 kCdnProxySelectedIp 恢复的首项在 build() 阶段只 addItem 了纯 IP，
+    // 当时 MainWindow 尚未连接位置转发信号，无法补查。首帧之后统一为所有
+    // 未带位置的条目（含该首项）补查一次地理位置；CDN 关闭时该项仍在框里，
+    // 因此无条件触发。后续 DNS/测试回包会再查一次全部待定位项，代次作废
+    // 旧查询，但每次都覆盖全部，不会漏项。
+    QTimer::singleShot(0, mainWindow, [mainWindow]() {
+        mainWindow->requestCdnNodeLocations();
+    });
+
     const int rc = a.exec();
 
     // 先收界面对象：组件的定时器与连接还引用着域接口指针，等网络栈删掉再析构

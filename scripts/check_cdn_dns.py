@@ -4,10 +4,13 @@
 检查项：
   1. dns_a.h/.cpp：12 台公共 DNS、kyfw.12306.cn、A/AAAA（宏可选）解析边界与代次；
   2. iplocation.h/.cpp：db-ip 端点、JSON 位置解析、可注入 Fetcher、代次与超时；
-  3. NetworkStack：DNS 与位置查询的网络线程入口/取消入口齐全；
+  3. NetworkStack：DNS 与位置查询的网络线程入口/取消入口齐全；applyCdnConfig
+     不得调用 clearConnectionCache（会中断在途登录请求，见 9.11 节）；
   4. CdnSettingsPage：DNS 与测试通过 IP 只进下拉框，编辑框不再接收自动结果；
-     选中 IP 持久化到 kCdnProxySelectedIp，且真正投递给 cdnproxy；
+     选中 IP 持久化到 kCdnProxySelectedIp，且真正投递给 cdnproxy；未带位置文字
+     的条目（含 kCdnProxySelectedIp 恢复的首项）统一走 requestLocationsForPending；
   5. 信号链：页面 → SettingDialog → MainWindow → CdnSettingsController 双向打通；
+     启动完成后触发一次恢复首项的位置补查；
   6. tst_cdn 含 DNS 与位置查询的运行时用例。
 
 用法：python scripts/check_cdn_dns.py [--root DIR]
@@ -104,6 +107,13 @@ def findings(root: Path) -> list[str]:
                       "m_round.begin()", "m_round.isCurrent", "onFetched"):
             if token not in li:
                 problems.append(f"iplocation.cpp 缺少位置查询契约 {token}")
+        if 'jsonString(obj, "stateProv")' not in li:
+            problems.append("iplocation.cpp 未读取 db-ip 的 stateProv 字段")
+        # db-ip 免费接口字段是 city；读 cityName会让城市恒为空。
+        if 'jsonString(obj, "city")' not in li:
+            problems.append("iplocation.cpp 未读取 db-ip 的 city 字段（cityName 是错的）")
+        if 'QStringLiteral(" - ")' not in li:
+            problems.append("iplocation.cpp 位置格式不是 stateProv - city")
 
     net_pro = (root / "src/net/netlib.pro").read_text(encoding="utf-8")
     for token in ("cdn/dns_a.cpp", "cdn/iplocation.cpp",
@@ -118,6 +128,15 @@ def findings(root: Path) -> list[str]:
                   "resolveIpLocations", "cancelIpLocationResolve", "m_ipLocation"):
         if token not in stack:
             problems.append(f"networkstack.cpp 缺少 {token}")
+    # R2-9.11：applyCdnConfig 里任何 clearConnectionCache() 都会销毁 QNAM 内部
+    # 网络线程，把启动期在途的登录初始化请求以 OperationCanceledError(5) 中断。
+    # 两条路径（探测前直连、探测完成回调）都禁止再出现该调用。
+    apply_cdn = function_body(strip_comments(stack),
+                              r"void NetworkStack::applyCdnConfig\s*\(")
+    if apply_cdn is None:
+        problems.append("networkstack.cpp 缺少 applyCdnConfig 实现")
+    elif "clearConnectionCache" in apply_cdn:
+        problems.append("applyCdnConfig 不得调用 clearConnectionCache（会中断在途登录请求）")
 
     # ---------- 4. 配置键 ----------
     keys = (root / "include/core/config/config_keys.h").read_text(encoding="utf-8")
@@ -139,12 +158,15 @@ def findings(root: Path) -> list[str]:
         problems.append("cdnsettingspage.h 缺少 QComboBox 成员 m_ipCombo")
     if "cdnLocationRequested" not in page_h:
         problems.append("cdnsettingspage.h 缺少 cdnLocationRequested 信号")
+    for token in ("requestLocationsForPending", "pendingLocationIps"):
+        if token not in page_h:
+            problems.append(f"cdnsettingspage.h 缺少 {token}（恢复首项补查位置契约）")
 
     append = function_body(page, r"void CdnSettingsPage::appendDnsAddresses\s*\(")
     if append is None:
         problems.append("cdnsettingspage.cpp 缺少 appendDnsAddresses 实现")
     else:
-        for token in ("addAddressesToCombo", "cdnLocationRequested"):
+        for token in ("addAddressesToCombo", "requestLocationsForPending"):
             if token not in append:
                 problems.append(f"appendDnsAddresses 缺少 {token}")
         for token in ("m_ipEdit", "kCdnProxyIpList", "cdnConfigChanged"):
@@ -157,8 +179,21 @@ def findings(root: Path) -> list[str]:
     else:
         if "addAddressesToCombo(available)" not in tested:
             problems.append("showTestResult 未把测试通过 IP 加入下拉框")
-        if "cdnLocationRequested" not in tested:
+        if "requestLocationsForPending" not in tested:
             problems.append("showTestResult 未请求位置查询")
+
+    pending = function_body(page, r"QStringList CdnSettingsPage::pendingLocationIps\s*\(")
+    if pending is None:
+        problems.append("cdnsettingspage.cpp 缺少 pendingLocationIps 实现")
+    else:
+        if "itemText" not in pending or "itemData" not in pending:
+            problems.append("pendingLocationIps 必须以 itemText==itemData 判定未带位置")
+
+    reqpending = function_body(page, r"void CdnSettingsPage::requestLocationsForPending\s*\(")
+    if reqpending is None:
+        problems.append("cdnsettingspage.cpp 缺少 requestLocationsForPending 实现")
+    elif "cdnLocationRequested" not in reqpending:
+        problems.append("requestLocationsForPending 未发 cdnLocationRequested")
 
     addfn = function_body(page, r"QStringList CdnSettingsPage::addAddressesToCombo\s*\(")
     if addfn is None:
@@ -213,14 +248,25 @@ def findings(root: Path) -> list[str]:
         if token not in main_cpp:
             problems.append(f"main.cpp 缺少位置查询/选中 IP 注入 {token}")
     mw = (root / "src/app/shell/mainwindow.cpp").read_text(encoding="utf-8")
-    for token in ("cdnEnabledFromOff", "cdnLocationRequested", "ipLocationReady"):
+    for token in ("cdnEnabledFromOff", "cdnLocationRequested", "ipLocationReady",
+                  "MainWindow::requestCdnNodeLocations"):
         if token not in mw:
             problems.append(f"MainWindow 未接通 {token}")
+    mw_h = (root / "include/app/shell/mainwindow.h").read_text(encoding="utf-8")
+    if "requestCdnNodeLocations" not in mw_h:
+        problems.append("MainWindow 未声明 requestCdnNodeLocations")
     sd_h = (root / "include/app/views/dialogs/settingdialog.h").read_text(encoding="utf-8")
     sd_cpp = (root / "src/app/views/dialogs/settingdialog.cpp").read_text(encoding="utf-8")
     for token in ("cdnLocationRequested", "updateCdnIpLocation"):
         if token not in sd_h or token not in sd_cpp:
             problems.append(f"SettingDialog 未接通 {token}")
+    if "requestCdnNodeLocations" not in sd_h or "requestCdnNodeLocations" not in sd_cpp:
+        problems.append("SettingDialog 未接通 requestCdnNodeLocations（恢复首项补查位置链路）")
+    if "m_cdnPage->requestLocationsForPending()" not in sd_cpp:
+        problems.append("SettingDialog 未调用 m_cdnPage->requestLocationsForPending()")
+    # 启动完成后必须无条件触发一次补查（恢复首项在 CDN 关闭时也要有位置文字）。
+    if "mainWindow->requestCdnNodeLocations()" not in main_cpp:
+        problems.append("main.cpp 启动完成处未触发恢复首项的位置补查")
 
     # ---------- 8. 运行时用例 ----------
     test = (root / "tests/net/cdn/tst_cdn.cpp").read_text(encoding="utf-8")

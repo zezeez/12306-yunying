@@ -37,6 +37,13 @@ public:
     // 地理位置查询结束：更新对应 IP 的下拉框条目文本。
     void updateDnsAddressLocation(const QString &ip, const QString &location);
 
+    // 为下拉框内所有「尚未带位置文字」的条目请求一次地理位置。
+    // 启动完成后由主窗口调用：从 kCdnProxySelectedIp 恢复的首项在 build()
+    // 阶段只 addItem 了纯 IP（当时 MainWindow 尚未连接转发信号），必须在这里
+    // 补查一次。DNS/测试回包也走同一入口，保证每次都覆盖全部待定位条目，
+    // 避免 RoundToken 作废旧代次时把首项或新增项漏掉。
+    void requestLocationsForPending();
+
 signals:
     // 需要重启/停止本地代理子进程；由 SettingDialog 转给主窗口投递到网络线程。
     void cdnConfigChanged();
@@ -54,6 +61,8 @@ private:
     // 把地址追加进下拉单选框（按 IP 去重），返回本次实际新增的 IP。
     QStringList addAddressesToCombo(const QStringList &addresses);
     QString currentSelectedIp() const;
+    // 条目文本仍是纯 IP（等于 itemData）即视为尚未带位置文字。
+    QStringList pendingLocationIps() const;
     void refreshSummary();
     void refreshControlsEnabled();
 

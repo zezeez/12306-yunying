@@ -699,8 +699,22 @@ void CdnTest::dnsResolverAggregatesAndDeduplicates()
 
 void CdnTest::dnsParseIpLocation()
 {
-    const QByteArray full = R"({"ip":"1.2.3.4","countryCode":"CN","countryName":"China","cityName":"Beijing"})";
-    QCOMPARE(net::cdn::parseIpLocation(full), QStringLiteral("Beijing, China"));
+    // db-ip 免费接口 v2 返回的字段是 city（不是 cityName）。此前误读 cityName
+    // 会让城市恒为空：这里用只有 city 的报文作为判别性回归用例。
+    const QByteArray full = R"({"ip":"1.2.3.4","countryCode":"CN","countryName":"China","stateProv":"Beijing","city":"Beijing"})";
+    QCOMPARE(net::cdn::parseIpLocation(full), QStringLiteral("Beijing - Beijing"));
+    QCOMPARE(net::cdn::parseIpLocation(R"({"stateProv":"Guangdong","city":"Shenzhen"})"),
+             QStringLiteral("Guangdong - Shenzhen"));
+    QCOMPARE(net::cdn::parseIpLocation(R"({"city":"Beijing"})"),
+             QStringLiteral("Beijing"));
+    // cityName 仅作兼容回退：无 city 字段时仍能取到城市。
+    QCOMPARE(net::cdn::parseIpLocation(R"({"stateProv":"Guangdong","cityName":"Shenzhen"})"),
+             QStringLiteral("Guangdong - Shenzhen"));
+    // city 优先于 cityName（两者都在时以 db-ip 的 city 为准）。
+    QCOMPARE(net::cdn::parseIpLocation(R"({"stateProv":"Guangdong","city":"Shenzhen","cityName":"Old"})"),
+             QStringLiteral("Guangdong - Shenzhen"));
+    QCOMPARE(net::cdn::parseIpLocation(R"({"stateProv":"Beijing"})"),
+             QStringLiteral("Beijing"));
     QCOMPARE(net::cdn::parseIpLocation(R"({"countryName":"China"})"),
              QStringLiteral("China"));
     QCOMPARE(net::cdn::parseIpLocation(R"({"countryCode":"CN"})"),
@@ -715,7 +729,7 @@ void CdnTest::dnsIpLocationResolverAggregates()
             const QString target = url.toString();
             QByteArray body;
             if (target.contains(QStringLiteral("1.2.3.4"))) {
-                body = R"({"cityName":"Beijing","countryName":"China"})";
+                body = R"({"countryName":"China","stateProv":"Beijing","city":"Beijing"})";
             } else if (target.contains(QStringLiteral("5.6.7.8"))) {
                 body = R"({"countryName":"China"})";
             } else {
@@ -734,7 +748,7 @@ void CdnTest::dnsIpLocationResolverAggregates()
                    });
     QVERIFY(waitFor([&]() { return delivered; }, 2000));
     QCOMPARE(collected.value(QStringLiteral("1.2.3.4")),
-             QStringLiteral("Beijing, China"));
+             QStringLiteral("Beijing - Beijing"));
     QCOMPARE(collected.value(QStringLiteral("5.6.7.8")),
              QStringLiteral("China"));
 }

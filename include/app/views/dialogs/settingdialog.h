@@ -62,6 +62,9 @@ public slots:
     // 地理位置查询结束（已在界面线程）：更新下拉框对应条目。
     void updateCdnIpLocation(const QMap<QString, QString> &locations);
 
+    // 启动完成后为下拉框内尚未带位置的条目（含从配置恢复的首项）补查一次位置。
+    void requestCdnNodeLocations();
+
 signals:
     // 时间服务器变更后请求主窗口重新对时（应用级动作，不归设置页做）。
     void timeSyncRequested();

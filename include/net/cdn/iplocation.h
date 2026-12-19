@@ -27,7 +27,8 @@ namespace cdn {
 inline const char kIpLocationEndpoint[] = "http://api.db-ip.com/v2/free/";
 
 // 纯函数：从 db-ip 的 JSON 正文里提取可展示的位置文本。
-// 优先城市 + 国家，其次国家名，最后国家码；字段缺失或 JSON 非法时返回空串。
+// 免费接口 v2 字段为 city（非 cityName）；优先「stateProv - city」，缺字段时
+// 依次退化为城市、州/省、国家名、国家码；JSON 非法或全部字段缺失时返回空串。
 QString parseIpLocation(const QByteArray &body);
 
 // 网络线程持有的 IP 地理位置查询器：一批 DNS 结果进来后并发查询 db-ip，
