@@ -26,8 +26,11 @@ namespace {
 const char kServiceName[] = "yunying";
 
 // 外部命令的超时。凭据保管是本地操作，不该让界面等太久。
+// 仅 Linux 的 secret-tool 子进程路径用到；其它平台不编译这两个常量以保持零告警。
+#ifdef Q_OS_LINUX
 constexpr int kStartTimeoutMs = 5000;
 constexpr int kFinishTimeoutMs = 15000;
+#endif
 
 // ---------------------------------------------------------------------------
 // Windows：DPAPI
@@ -625,6 +628,9 @@ const ForeignBackend &foreignDpapi()
 }
 #endif
 
+// macOS 上真正的钥匙串后端已编译进来，这个占位函数在 macOS 没有调用点，
+// 只在 Windows / Linux 用作"本机没有该后端"的占位；非 macOS 才编，保持零告警。
+#ifndef Q_OS_MACOS
 const ForeignBackend &foreignKeychain()
 {
     static const ForeignBackend backend(
@@ -632,7 +638,10 @@ const ForeignBackend &foreignKeychain()
         QStringLiteral("这条凭据由 macOS 钥匙串保管，本机没有对应的保管后端"));
     return backend;
 }
+#endif
 
+// 同理：libsecret 占位只在非 Linux 平台有调用点。
+#ifndef Q_OS_LINUX
 const ForeignBackend &foreignLibsecret()
 {
     static const ForeignBackend backend(
@@ -640,6 +649,7 @@ const ForeignBackend &foreignLibsecret()
         QStringLiteral("这条凭据由 Linux Secret Service 保管，本机没有对应的保管后端"));
     return backend;
 }
+#endif
 
 } // namespace
 
