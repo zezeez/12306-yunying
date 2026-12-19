@@ -365,11 +365,18 @@ void QueryTicket::getPassengerInfo()
         }
     }
 
+    // R2-P1-10：冻结本轮会话代次。logout/登录失效会让 clearSessionState 递增
+    // epoch，旧账号的迟到回包在入口发现失配即丢弃。
+    m_passengerEpoch = sessionData.sessionEpoch();
     http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { getPassengerInfoReply(reply_); });
 }
 
 void QueryTicket::getPassengerInfoReply(QNetworkReply *reply)
 {
+    // R2-P1-10：旧会话的迟到回包不得覆盖新账号乘车人、不得误发 sessionExpired。
+    if (m_passengerEpoch != sessionData.sessionEpoch()) {
+        return;
+    }
     // N36：先清旧乘车人再按本次结果写入。此前失败/超时/空数据直接 return，
     // 上一账号的名册仍留在 sessionData 里被查询分析复用（B 看到 A 的乘车人）。
     sessionData.clearPassengers();

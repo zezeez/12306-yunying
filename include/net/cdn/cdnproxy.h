@@ -1,6 +1,7 @@
 #ifndef NET_CDN_CDNPROXY_H
 #define NET_CDN_CDNPROXY_H
 
+#include <QByteArray>
 #include <QList>
 #include <QNetworkProxy>
 #include <QObject>
@@ -29,6 +30,11 @@ inline constexpr char kTargetHost[] = "kyfw.12306.cn";
 inline constexpr quint16 kTargetPort = 443;
 inline constexpr quint16 kDefaultProxyPort = 8899;
 inline constexpr int kMaxAddresses = 64;
+
+// R2-P1-07：助手 listen 成功后向 stdout 输出的就绪握手前缀（"READY <port>"）。
+// Controller 只有解析到本轮端口的 READY 才把 runtime 置 enabled，消除
+// "started 已到但助手尚未 listen"时 QNAM 连接被拒的窗口。
+inline constexpr char kReadyToken[] = "READY";
 
 struct Config
 {
@@ -104,6 +110,10 @@ public:
     // 用来模拟"启动失败"与"挂起不响应"两条路径。
     using ProcessStarter = std::function<void(QProcess *, const QString &, const QStringList &)>;
     void setProcessStarter(ProcessStarter starter) { m_processStarter = std::move(starter); }
+    // stdout 读取注入：默认读真实 QProcess stdout。测试用假进程无法向 QProcess
+    // 内部缓冲塞数据时，注入返回预设 READY 文本，验证就绪握手（R2-P1-07）。
+    using StdoutReader = std::function<QByteArray(QProcess *, quint16)>;
+    void setStdoutReader(StdoutReader reader) { m_stdoutReader = std::move(reader); }
     // 启动超时可注入，测试不必真的等 3 秒。
     void setStartTimeoutMs(int ms) { m_startTimeoutMs = ms; }
 
@@ -121,6 +131,10 @@ private:
     void onTerminatedFinished(QPointer<QProcess> process,
                               const std::shared_ptr<bool> &restartScheduled,
                               bool fromKillFallback = false);
+    // R2-P1-05：kill 后轮询确认进程真正退出再收口，避免 deleteLater 触发
+    // ~QProcess 隐式 waitForFinished 阻塞网络线程、或新进程抢占未释放的端口。
+    void waitAfterKill(const QPointer<QProcess> &process,
+                       const std::shared_ptr<bool> &restartScheduled);
     // 统一回收：断连、清指针、deleteLater。finished 与 kill 兜底都必须走这里（M1）。
     void finalizeProcess(const QPointer<QProcess> &process);
     // 启动新进程的实际动作（从 apply 抽出，供 finished 回调复用）。
@@ -146,8 +160,13 @@ private:
     int m_generation = 0;
     // 启动超时：started 到达即撤销；超时则 kill 掉未就绪的进程。
     QTimer *m_startTimer = nullptr;
+    // R2-P1-05：kill 兜底后的轮询已等待毫秒数，每次 terminateProcess 重置。
+    int m_killWaitElapsed = 0;
+    // R2-P1-07：助手 stdout 的按行缓冲，处理 READY 握手的分片到达。
+    QByteArray m_stdoutBuffer;
     ProcessFactory m_processFactory;
     ProcessStarter m_processStarter;
+    StdoutReader m_stdoutReader;
     int m_startTimeoutMs = 0;  // 0 表示用默认 kStartTimeoutMs
 };
 

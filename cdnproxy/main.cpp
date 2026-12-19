@@ -48,8 +48,14 @@ public:
         if (!m_server.listen(QHostAddress::LocalHost, port)) {
             std::printf("cdnproxy: listen failed: %s\n",
                         qPrintable(m_server.errorString()));
+            std::fflush(stdout);
             return false;
         }
+        // R2-P1-07：listen 真正成功后才输出就绪握手。Controller 解析到它才
+        // 把 runtime 置 enabled，避免 started 早于 listen 时连接被拒。
+        std::printf("%s %u\n", net::cdn::kReadyToken,
+                    static_cast<unsigned>(m_server.serverPort()));
+        std::fflush(stdout);
         return true;
     }
 

@@ -11,6 +11,10 @@ class IOrderFlowService;
 class IQueryService;
 class ISupportService;
 
+namespace net {
+class NetworkExecutor;
+}
+
 namespace app {
 
 class GrabController;
@@ -25,11 +29,14 @@ class AppController : public QObject
 {
     Q_OBJECT
 public:
+    // executor：必须注入网络线程调度器。注销/登录失效时 stopTicketFlows() 属于
+    // 网络域入口，禁止在 GUI 线程直调（debug 断言中止、release 静默丢弃），
+    // 必须经 executor->post() 投递到网络线程（R2-P0-01）。
     explicit AppController(ILoginService *login, IQueryService *query,
                            IOrderFlowService *orderFlow, ISupportService *support,
                            GrabController *grab, MusicController *music,
                            NotificationService *notifications, const ConfigData *config,
-                           QObject *parent = nullptr);
+                           net::NetworkExecutor *executor, QObject *parent = nullptr);
 
     // 本次抓票会话里候补是否已经兑现。成功后供查询组装处关闭 wantCandidate，
     // 避免后续查询结果再次进入候补分析、重复下候补单。新一轮抓票开始时复位。
@@ -49,6 +56,7 @@ private:
     MusicController *m_music = nullptr;
     NotificationService *m_notifications = nullptr;
     const ConfigData *m_config = nullptr;
+    net::NetworkExecutor *m_executor = nullptr;
     // 运行时候补成功标志：不受持久化配置影响，只表示"本次会话已拿到候补票"。
     bool m_candidateSucceeded = false;
 };

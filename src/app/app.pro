@@ -185,3 +185,6 @@ include(../../common.pri)
 
 # SecretStore 用 DPAPI 保护本地密码/授权码（Windows 上需要 crypt32）
 win32: LIBS += -lcrypt32
+
+# macOS 钥匙串后端改用原生 SecItem API（R2-P0-02），需链接 Security/CoreFoundation。
+macx: LIBS += -framework Security -framework CoreFoundation

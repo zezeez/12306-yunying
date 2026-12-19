@@ -63,13 +63,16 @@ def command_entries(iface_text: str) -> list[str]:
     """
     entries: list[str] = []
     for chunk in iface_text.split(";"):
-        if "virtual" not in chunk or "NET_THREAD_EXEMPT" in chunk:
+        if "NET_THREAD_EXEMPT" in chunk:
             continue
         decl = strip_comments(chunk).strip()
+        # R2-P2-06：不再硬性要求 "virtual" 字面量。C++ 派生接口里省略 virtual
+        # 的纯虚声明仍是虚函数（基类已 virtual），旧门禁会漏掉这些命令入口。
+        # 纯虚的可靠特征是 `= 0` 结尾，const 观察器在下面单独排除。
         if not re.search(r"=\s*0\s*$", decl):
             continue
         m = re.search(
-            r"\bvirtual\s+(?:[A-Za-z_][\w:<>,*&\s]*?\s+)?([A-Za-z_]\w*)\s*\(",
+            r"\b(?:virtual\s+)?(?:[A-Za-z_][\w:<>,*&\s]*?\s+)?([A-Za-z_]\w*)\s*\(",
             decl,
             re.S,
         )
@@ -113,7 +116,26 @@ def public_command_entries(header_text: str, class_name: str) -> list[str]:
     return entries
 
 
+def selftest() -> bool:
+    """R2-P2-06：自检纯虚入口提取对省略 virtual 的声明同样生效。"""
+    probe = (
+        "class IFace {\n"
+        "public:\n"
+        "    virtual void withVirtual() = 0;\n"
+        "    void withoutVirtual() = 0;\n"       # 派生接口省略 virtual，仍是纯虚
+        "    virtual int observer() const = 0;\n"  # const 观察器，不是命令
+        "    virtual void concrete() {}\n"          # 有函数体，非纯虚
+        "};\n"
+    )
+    entries = command_entries(probe)
+    return ("withVirtual" in entries and "withoutVirtual" in entries
+            and "observer" not in entries and "concrete" not in entries)
+
+
 def main() -> int:
+    if not selftest():
+        print("SELFTEST FAILED: command_entries missed pure-virtual entries")
+        return 1
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default=".")
     args = ap.parse_args()

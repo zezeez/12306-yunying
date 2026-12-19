@@ -361,6 +361,17 @@ void NetworkStack::wireDomainCollaboration()
             m_orderFlow->handleError();
         }
     });
+
+    // R2-P0-01 兜底：logoutSucceeded 在网络侧原本没有任何停止入口，app 层的
+    // teardownSession 只能在 GUI 线程经 executor 投递停流程；release 下若
+    // GrabController 非 Grabbing 态，stopGrab() 不会顺带投递停止。这里在网络线程
+    // 内补一条幂等停止（stopTicketFlows 本身幂等），确保注销后流程不滞留中间态。
+    // 本 lambda 随 m_login（网络对象）在网络线程同步执行，守卫不会拒绝。
+    connect(m_login.get(), &ILoginService::logoutSucceeded, this, [this]() {
+        if (m_orderFlow) {
+            m_orderFlow->stopTicketFlows();
+        }
+    });
 }
 
 void NetworkStack::restartMidStationQuery(const QList<core::TrainIdentifyKey> &selectedTrains,
@@ -452,8 +463,11 @@ void NetworkStack::shutdown()
     // 3) 按「消费者 → 生产者」的顺序销毁协议对象。
     //    显式 reset 而不是依赖 QObject 父子析构：父子析构发生在传输层之后，
     //    lambda 捕获的 this 已经是悬空的。
-    m_query.reset();
+    // R2-P2-05：OrderFlowService 持有 QueryTicket 引用（构造时注入 *m_query），
+    // 是消费者；必须先于生产者 QueryTicket 析构，否则其析构/在途回调可能碰到
+    // 已释放的 m_query。旧顺序 m_query 先 reset 违反"消费者→生产者"。
     m_orderFlow.reset();
+    m_query.reset();
     m_login.reset();
     m_pay.reset();
     m_stun.reset();

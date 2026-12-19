@@ -3,6 +3,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QSaveFile>
 #include <QStringList>
 
 namespace core::update {
@@ -15,6 +16,34 @@ const char kBackupSuffix[] = ".old";
 // 待确认标记的落盘格式前缀。带版本号：格式将来要改时，旧版本读不懂就
 // 当作"没有标记"，不会解析出半个含义。
 const char kPendingPrefix[] = "v1:";
+
+// R2-P1-02：版本指针与待确认标记都是"回滚保护"的依据，绝不能写一半。
+// QSaveFile 先写同目录临时文件再原子 rename；失败时 commit() 返回 false，
+// 原文件保持不变。写失败必须让调用方中止升级，而不是只记日志后继续。
+bool writeAtomic(const QString &path, const QByteArray &payload, QString *error)
+{
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly)) {
+        if (error) {
+            *error = file.errorString();
+        }
+        return false;
+    }
+    if (file.write(payload) != payload.size()) {
+        if (error) {
+            *error = file.errorString();
+        }
+        file.cancelWriting();
+        return false;
+    }
+    if (!file.commit()) {
+        if (error) {
+            *error = file.errorString();
+        }
+        return false;
+    }
+    return true;
+}
 
 } // namespace
 
@@ -290,23 +319,7 @@ QString versionPointerPath(const QString &installRoot)
 
 bool writeVersionPointer(const QString &installRoot, const QString &dirName, QString *error)
 {
-    QFile file(versionPointerPath(installRoot));
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        if (error) {
-            *error = file.errorString();
-        }
-        return false;
-    }
-    const QByteArray payload = dirName.toUtf8() + '\n';
-    if (file.write(payload) != payload.size()) {
-        if (error) {
-            *error = file.errorString();
-        }
-        file.close();
-        return false;
-    }
-    file.close();
-    return true;
+    return writeAtomic(versionPointerPath(installRoot), dirName.toUtf8() + '\n', error);
 }
 
 QString readVersionPointer(const QString &installRoot)
@@ -333,24 +346,9 @@ bool writePendingUpdate(const QString &installRoot, const PendingUpdate &pending
         }
         return false;
     }
-    QFile file(pendingUpdatePath(installRoot));
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        if (error) {
-            *error = file.errorString();
-        }
-        return false;
-    }
     const QByteArray payload = QByteArray(kPendingPrefix) + pending.targetDir.toUtf8() + '\n' +
                                pending.previousDir.toUtf8() + '\n';
-    if (file.write(payload) != payload.size()) {
-        if (error) {
-            *error = file.errorString();
-        }
-        file.close();
-        return false;
-    }
-    file.close();
-    return true;
+    return writeAtomic(pendingUpdatePath(installRoot), payload, error);
 }
 
 PendingUpdate readPendingUpdate(const QString &installRoot)

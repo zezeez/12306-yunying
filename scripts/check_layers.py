@@ -53,7 +53,7 @@ def is_generated(name: str) -> bool:
 # 这样 QWidget、QtNetwork、QtGui 都会被抓到，而不是只防字面量 "QWidget"。
 QT_CORE_HEADERS = frozenset({
     "QAtomicInt", "QAtomicInteger", "QByteArray", "QChar", "QCoreApplication", "QDate", "QDateTime",
-    "QCryptographicHash", "QDebug", "QDir", "QElapsedTimer", "QFile", "QFileInfo", "QHash",
+    "QCryptographicHash", "QDebug", "QDir", "QElapsedTimer", "QFile", "QFileInfo", "QSaveFile", "QHash",
     "QIODevice", "QJsonArray", "QJsonDocument", "QJsonObject", "QJsonValue",
     "QList", "QMap", "QMetaObject", "QMetaType", "QMutex", "QMutexLocker", "QMultiHash",
     "QObject", "QPair", "QPointer", "QRandomGenerator", "QReadLocker",

@@ -254,4 +254,6 @@ void LogDock::wireLogBus(core::LogBus *bus)
 {
     connect(bus, &core::LogBus::messageLogged, this, &LogDock::onBusMessage,
             Qt::QueuedConnection);
+    // R2-P1-14：订阅接上后回放启动早期（回滚提示、凭据解密失败等）暂存的日志。
+    bus->flushBuffered();
 }

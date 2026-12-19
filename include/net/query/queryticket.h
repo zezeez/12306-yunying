@@ -93,6 +93,8 @@ private:
     void queryTicketReply(const TicketQueryContextPtr &ctx, QNetworkReply *reply);
     void queryTrainStopStationReply(QNetworkReply *reply);
     void getPassengerInfoReply(QNetworkReply *reply);
+    // R2-P1-10：发起乘车人请求时冻结的会话代次，回包入口校验未变才处理。
+    quint64 m_passengerEpoch = 0;
     void queryScNameReply(QNetworkReply *reply);
     void queryAllCacheSaleTimeReply(QNetworkReply *reply);
     void queryLcTimeReply(QNetworkReply *reply);

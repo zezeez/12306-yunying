@@ -8,6 +8,8 @@
 #include <QVariantMap>
 #include <QVector>
 
+#include <cstdint>
+
 class SessionData
 {
 public:
@@ -29,6 +31,11 @@ public:
     // getPassengerInfoReply 入口先清旧乘车人再按结果写入：只动名册，
     // 不能碰 apptk/uamtk（下单流程还要用），否则清掉正在用的登录令牌。
     void clearPassengers();
+
+    // R2-P1-10：会话级代次。clearSessionState()（logout/登录失效）会递增它。
+    // 跨域异步回包在发起时冻结 epoch，入口校验未变才处理，避免旧账号迟到
+    // 回包覆盖新会话数据（乘车人、保活、STUN 等）。
+    quint64 sessionEpoch() const { return m_sessionEpoch; }
 
     // 车站名称缓存文件路径（原先是 net/common/endpoints.h 里依赖隐式局部变量 station_version 的宏）
     QString stationNameFilePath() const;
@@ -59,6 +66,8 @@ private:
     QVector<PassengerInfo> djPassenger;
     QString apptk;
     QString uamtk;
+    // R2-P1-10：会话代次，仅网络线程访问；clearSessionState 时递增。
+    quint64 m_sessionEpoch = 0;
 };
 
 #endif // APP_DATA_SESSIONDATA_H

@@ -328,6 +328,11 @@ RDataWKS::~RDataWKS()
 
 void RDataWKS::decode(Buffer &buffer, const uint size)
 {
+    // R2-P3-07：WKS 的合法 RDATA 至少 5 字节（4 字节 IPv4 + 1 字节 protocol）。
+    // size<5 时 size-5 会无符号下溢成约 42 亿，导致 getBytes 越界读穿消息缓冲。
+    if (size < 5) {
+        throw (Exception("Invalid WKS RDATA size"));
+    }
     // get ip address
     const char *data = buffer.getBytes(4);
     for (uint i = 0; i < 4; i++)
@@ -340,8 +345,8 @@ void RDataWKS::decode(Buffer &buffer, const uint size)
     mBitmapSize = size - 5;
     data = buffer.getBytes(mBitmapSize);
 
-    // allocate new memory
-    mBitmap = new char[size];
+    // allocate new memory：按位图实际大小分配，而非整个 size（含前 5 字节）。
+    mBitmap = new char[mBitmapSize];
 
     // copy rdata
     std::memcpy(mBitmap, data, mBitmapSize);
@@ -443,6 +448,12 @@ std::string RDataNAPTR::asString()
 /////////// RDataSRV /////////////////
 void RDataSRV::decode(Buffer &buffer, const uint size)
 {
+    // R2-P3-07：SRV 合法 RDATA 至少 7 字节（6 字节 priority/weight/port + 至少
+    // 一个根标签 0x00）。size<6 时 size-6 会无符号下溢成约 42 亿，while 恒真
+    // 会读穿 RDATA 边界；size==6 时循环不执行、mTarget 为空，两次 pop_back 是 UB。
+    if (size < 7) {
+        throw (Exception("Invalid SRV RDATA size"));
+    }
     mPriority = buffer.get16bits();
     mWeight = buffer.get16bits();
     mPort = buffer.get16bits();
@@ -453,8 +464,15 @@ void RDataSRV::decode(Buffer &buffer, const uint size)
         mTarget.append(buffer.getDnsCharacterString());
         mTarget.append(".");
     }
-    mTarget.pop_back();
-    mTarget.pop_back();
+    // 正常名字最后会多出两个点，两次 pop_back 去掉它们。但 target 为根域名
+    // "."（RFC 2782 允许，表示服务不可用）时 mTarget 只有一点，第二次 pop_back
+    // 会对空串操作（UB）。逐次判空后再删。
+    if (!mTarget.empty()) {
+        mTarget.pop_back();
+    }
+    if (!mTarget.empty()) {
+        mTarget.pop_back();
+    }
 }
 
 void RDataSRV::encode(Buffer &buffer)
@@ -534,7 +552,10 @@ void ResourceRecord::decode(Buffer &buffer)
                 mRData = new RDataA();
                 break;
             case RDATA_WKS:
-                mRData = new RDataA();
+                // R2-P3-07：此前误实例化为 RDataA，导致任何含 WKS 记录的应答
+                // 解析失败（RDataA 只读 4 字节，字节数校验必然不等），且
+                // RDataWKS 整个类成了死代码。
+                mRData = new RDataWKS();
                 break;
             case RDATA_AAAA:
                 mRData = new RDataAAAA();

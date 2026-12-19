@@ -17,6 +17,13 @@ class QNetworkReply;
 // app 层只依赖这个接口：QNetworkReply、临时文件登记、车站名落盘等传输细节
 // 仍留在实现（SupportClient）里。信号定义在接口上，实现类直接 emit 继承来的
 // 信号，界面因此不必为了 connect 而 include `net/support/supportclient.h`。
+//
+// 线程契约（R2-P2-01，调用点不再靠猜）：
+//   * 网络线程：所有命令入口（checkUpdate/downloadFile/cancelDownload/
+//     sendWxNotify/queryWxNotifyStatus 等）。界面必须经 NetworkExecutor::post()
+//     投递；实现内每个入口都有 requireNetworkThread 守卫，release 下跨线程
+//     调用被拒绝（仅留诊断日志），不会静默执行。
+//   * 所有信号以 QueuedConnection 语义跨到界面线程（载荷是 core 值类型）。
 class ISupportService : public QObject
 {
     Q_OBJECT

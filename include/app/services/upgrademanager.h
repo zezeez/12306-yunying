@@ -51,6 +51,10 @@ public:
     // cancel/析构只置位，任务在真正动手前自查；令牌按值传进 lambda，工作线程
     // 不持有 this，迟到结果也进不了状态机。
     void resetCancelToken();
+    // R2-P1-01：单调递增轮次号。download/digest/install 的异步回调按值捕获
+    // 发起时的轮次，入口先校验 roundId == m_round；上一轮取消后新一轮复用
+    // 同一状态时，旧轮的迟到回调不会误作用到新一轮（状态检查单独不足以区分）。
+    quint64 currentRound() const { return m_round; }
     void downloadProgress(qint64 bytesReceived, qint64 bytesTotal);
     void downloadFailed(const QUrl &url);
     // 下载完成：给出落盘文件的路径（不再传整包内容）。
@@ -105,6 +109,11 @@ private:
     // Cancel 时只置位，任务在动手前检查；工作线程不捕获 this，对象析构后
     // 即便任务还没排到，也不会解引用已析构的 UpgradeManager。
     std::shared_ptr<std::atomic<bool>> m_cancelToken = std::make_shared<std::atomic<bool>>(false);
+    // R2-P1-01：单调递增轮次号，只在 GUI 线程读写；异步回调按值捕获比对。
+    quint64 m_round = 0;
+    // 安装阶段冻结的轮次：doUpgrade 时存，extractFinished 创建 install watcher
+    // 时按值捕获（解压是异步的，不能用当时的 m_round）。
+    quint64 m_installRound = 0;
     // A3：宿主存活令牌。安装任务只捕获 weak_ptr，在每个写入边界检查；
     // 析构时 reset 让 weak.lock() 失败，即使取消令牌设置稍晚也不会继续写目录。
     std::shared_ptr<std::atomic<bool>> m_hostAlive = std::make_shared<std::atomic<bool>>(true);

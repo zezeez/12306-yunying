@@ -87,13 +87,19 @@ def main() -> int:
             continue
         # 每个门禁单独跑：一份门禁崩溃不该让后面的门禁被跳过。
         # 统一转发 --root：子门禁据此决定扫描范围。
-        proc = subprocess.run(
-            [sys.executable, str(script), "--root", str(root)],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-        )
+        try:
+            proc = subprocess.run(
+                [sys.executable, str(script), "--root", str(root)],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=120,  # 单个门禁卡死不能拖住整套门禁（评审 P3.2）
+            )
+        except subprocess.TimeoutExpired:
+            print(f"[FAIL] {gate}: 超时（>120s）")
+            failed.append(gate)
+            continue
         if proc.returncode == 0:
             print(f"[ OK ] {gate}")
         else:
@@ -111,13 +117,18 @@ def main() -> int:
 
     # 现状清单是否与代码一致：架构文档的量化断言以 docs/PROJECT_STATUS.md
     # 为准，清单过期说明有人改了代码却没更新它（评审 finding 14）。
-    status = subprocess.run(
-        [sys.executable, str(script_dir / "project_status.py"), "--root", str(root), "--check"],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-    )
+    try:
+        status = subprocess.run(
+            [sys.executable, str(script_dir / "project_status.py"), "--root", str(root), "--check"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=120,
+        )
+    except subprocess.TimeoutExpired:
+        print("[FAIL] 工程现状清单检查超时（>120s）")
+        return 1
     if status.returncode != 0:
         print()
         print("[FAIL] 工程现状清单已过期")

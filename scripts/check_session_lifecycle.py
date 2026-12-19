@@ -123,13 +123,21 @@ def findings(root: Path) -> list[str]:
         if "failureDetail" not in body:
             problems.append(f"loginclient.cpp {reply}: 失败未写 failureDetail（N31/N62）")
 
-    # N28：注销/失效拆卸点同时停抓票与订单/候补。
+    # N28 / R2-P0-01：注销/失效拆卸点同时停抓票与订单/候补。
+    # stopTicketFlows() 是网络域入口，禁止 GUI 线程直调；必须经 executor->post
+    # 投递到网络线程，且会话信号必须显式 QueuedConnection。
     app = strip_comments((root / "src/app/shell/appcontroller.cpp").read_text(encoding="utf-8"))
     for sig in ("ILoginService::logoutSucceeded", "ILoginService::loginStateLost"):
         if sig not in app:
             problems.append(f"appcontroller.cpp: 未连接 {sig}（N28）")
-    if "stopTicketFlows()" not in app:
-        problems.append("appcontroller.cpp: 注销/失效未停订单与候补流程（N28）")
+        if re.search(re.escape(sig) + r"[\s\S]{0,160}?Qt::QueuedConnection", app) is None:
+            problems.append(f"appcontroller.cpp: {sig} 未显式 Qt::QueuedConnection（R2-P0-01）")
+    # 禁止在 GUI 线程直调 m_orderFlow->stopTicketFlows()
+    if re.search(r"m_orderFlow\s*->\s*stopTicketFlows\s*\(", app):
+        problems.append("appcontroller.cpp: 存在 GUI 线程直调 stopTicketFlows（R2-P0-01）")
+    # 必须经 executor->post 投递（闭包内捕获 orderFlow 再调用）
+    if re.search(r"m_executor\s*->\s*post\s*\(\s*\[[\s\S]{0,200}?stopTicketFlows\s*\(\s*\)", app) is None:
+        problems.append("appcontroller.cpp: stopTicketFlows 未投递到网络线程（R2-P0-01）")
 
     # N34：订单终态/stopAndReset 清上下文。
     order = strip_comments((root / "src/net/orderflow/orderflowcontroller.cpp").read_text(encoding="utf-8"))
@@ -155,7 +163,19 @@ def findings(root: Path) -> list[str]:
 
 def selftest() -> bool:
     probe = "void f() { if (x) { g(); } }"
-    return "g();" in function_body(probe, "void f")
+    if "g();" not in function_body(probe, "void f"):
+        return False
+    # R2-P0-01：自检新增的线程契约断言本身有效。
+    good = "connect(m_login, &ILoginService::logoutSucceeded, this, teardownSession, Qt::QueuedConnection);\n" \
+           "m_executor->post([orderFlow = m_orderFlow]() { orderFlow->stopTicketFlows(); });"
+    bad = "m_orderFlow->stopTicketFlows();"
+    if re.search(r"m_orderFlow\s*->\s*stopTicketFlows\s*\(", good):
+        return False
+    if re.search(r"m_executor\s*->\s*post\s*\(\s*\[[\s\S]{0,200}?stopTicketFlows\s*\(\s*\)", bad):
+        return False
+    if re.search(r"m_executor\s*->\s*post\s*\(\s*\[[\s\S]{0,200}?stopTicketFlows\s*\(\s*\)", good) is None:
+        return False
+    return True
 
 
 def main() -> int:

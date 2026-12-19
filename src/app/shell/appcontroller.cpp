@@ -9,6 +9,7 @@
 #include "net/contracts/iqueryservice.h"
 #include "net/contracts/isupportservice.h"
 #include "net/contracts/iorderflowservice.h"
+#include "net/transport/networkexecutor.h"
 
 namespace app {
 namespace {
@@ -37,7 +38,7 @@ AppController::AppController(ILoginService *login, IQueryService *query,
                              IOrderFlowService *orderFlow, ISupportService *support,
                              GrabController *grab, MusicController *music,
                              NotificationService *notifications, const ConfigData *config,
-                             QObject *parent)
+                             net::NetworkExecutor *executor, QObject *parent)
     : QObject(parent)
     , m_login(login)
     , m_query(query)
@@ -47,16 +48,26 @@ AppController::AppController(ILoginService *login, IQueryService *query,
     , m_music(music)
     , m_notifications(notifications)
     , m_config(config)
+    , m_executor(executor)
 {
     // N28：注销/登录失效是完整会话拆卸点——停抓票定时器、停订单与候补流程。
     // 这些都是幂等入口，重复触发安全；SessionData 的清理在 net 域 LoginClient
     // 的 logout()/reportSessionLost() 里完成（网络线程独占）。
+    //
+    // R2-P0-01：stopTicketFlows() 是网络域入口，首行 requireNetworkThread 在 debug
+    // 下断言中止、release 下静默丢弃。本 lambda 由 loginStateLost/logoutSucceeded
+    // 经 AutoConnection（收发跨线程→Queued）投递到 GUI 线程执行，因此必须把网络域
+    // 调用再经 executor->post() 投回网络线程，禁止在 GUI 线程直调。
     auto teardownSession = [this]() {
         m_grab->stopGrab();
-        m_orderFlow->stopTicketFlows();
+        if (m_executor != nullptr) {
+            m_executor->post([orderFlow = m_orderFlow]() { orderFlow->stopTicketFlows(); });
+        }
     };
-    connect(m_login, &ILoginService::loginStateLost, this, teardownSession);
-    connect(m_login, &ILoginService::logoutSucceeded, this, teardownSession);
+    connect(m_login, &ILoginService::loginStateLost, this, teardownSession,
+            Qt::QueuedConnection);
+    connect(m_login, &ILoginService::logoutSucceeded, this, teardownSession,
+            Qt::QueuedConnection);
     connect(m_query, &IQueryService::sessionExpired, this, [this]() {
         m_grab->stopGrab();
     });

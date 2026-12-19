@@ -97,7 +97,11 @@ void ConfigData::saveToStore() const
         if (!loginInfo.keepPasswd &&
             (key == QLatin1String(core::kLoginPasswd) ||
              key == QLatin1String(core::kLoginUsername))) {
-            store.remove(key);
+            // R2-P1-13：磁盘上没有就不删——ConfigStore::remove 对秘密键会调
+            // codec->remove（macOS/Linux 上跑外部钥匙串命令，GUI 最长阻塞 20s）。
+            if (store.contains(key)) {
+                store.remove(key);
+            }
             continue;
         }
         // 解不开的秘密键原样保留：整份提交既不能把它当成"没设置过"删掉，
@@ -117,7 +121,12 @@ void ConfigData::saveToStore() const
             defaultValue = core::normalizedDefaultOf(binding, core::effectiveDefaultValue(*field));
         }
         if (defaultValue.isValid() && modelValue == defaultValue) {
-            store.remove(key);
+            // R2-P1-13：默认秘密键（kLoginPasswd / kEmailNotifyAuthCode）在每次
+            // 整份提交都会被判成"等于默认值"而 remove；磁盘上本就没有该键时
+            // 跳过，避免反复触发 codec->remove 的外部钥匙串命令阻塞 GUI。
+            if (store.contains(key)) {
+                store.remove(key);
+            }
             continue;
         }
         // 秘密字段由持久化层负责加密（ConfigStore::setValue），模型里只有明文。
@@ -135,9 +144,11 @@ bool ConfigData::setValue(const QString &key, const QVariant &value)
         return false;
     }
     binding->set(*this, value);
-    // 用户重新给了秘密：这个键不再"解不开"，整份提交会照常把它写回磁盘。
-    // （此前解不开的那份密文已经作废，理应被新值替换。）
-    if (binding->secret) {
+    // R2-P1-12：只有用户真正给了新秘密（非空）才清 undecodable 标记。
+    // 空值 setValue（界面编辑框清空/反序列化 coerced 为空串）清标会让 300ms 后
+    // 的整份提交把"解不开的旧密文"当成默认空值删盘——换机器/换用户后那份
+    // 原密文本可人工恢复，却永久丢失。空值保持标记，saveToStore 会原样保留。
+    if (binding->secret && !value.toString().isEmpty()) {
         core::ConfigStore::clearUndecodableSecret(key);
     }
     refreshDerived();

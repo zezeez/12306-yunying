@@ -171,6 +171,14 @@ void CandidateFlowController::addSeatType(QChar code)
 
 void CandidateFlowController::entry(const struct CandidateDateInfo &dInfo)
 {
+    // R2-P1-11：WaitingDiffDate 是活跃的跨日期在途态——此时在途的跨日期查询
+    // 回包尚未收齐，另一份迟到的普通查询结果又调用 candidateEntry 会走 Begin
+    // 边，entry() 里的 beginEpoch/clear/重建 m_round 会把在途回包的代次作废，
+    // 导致流程被反复打回、重走候选提交。该状态的合法推进只由跨日期查询回包
+    // 自己的 Succeeded 边驱动，不接受查询驱动的重复 entry。
+    if (state() == core::orderflow::CandidateFlowWaitingDiffDate) {
+        return;
+    }
     // 事件由状态机的可用边决定：WaitingDiffDate 只有 Begin 边，
     // 按"有没有改签日期数据"反推事件会永远选 Resume，被状态机拒掉，
     // 流程就永久停在那里。状态白名单也不用手写，转移表自己说了算。

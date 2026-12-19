@@ -39,7 +39,19 @@ public:
                                   Q_ARG(int, code),
                                   Q_ARG(QProcess::ExitStatus, status));
     }
+    // R2-P1-07：触发 stdout 就绪可读。内容由 Controller 的 StdoutReader 注入点
+    // 提供（假进程无法向 QProcess 内部缓冲写数据）。
+    void fireReadyRead()
+    {
+        QMetaObject::invokeMethod(this, "readyReadStandardOutput", Qt::QueuedConnection);
+    }
 };
+
+// 测试用 stdout reader：返回本轮端口的 READY 握手文本。
+QByteArray readyTextFor(QProcess *, quint16 port)
+{
+    return QByteArray(net::cdn::kReadyToken) + ' ' + QByteArray::number(port) + '\n';
+}
 
 template <typename Predicate>
 bool waitFor(Predicate predicate, int waitMs = 2000)
@@ -392,8 +404,10 @@ void CdnTest::lateFinishedFromOldGenerationIsIgnored()
         started.append(fake);
         return static_cast<QProcess *>(fake);
     });
+    controller.setStdoutReader(readyTextFor);
     controller.setProcessStarter([&](QProcess *process, const QString &, const QStringList &) {
         static_cast<FakeProcess *>(process)->fireStarted();
+        static_cast<FakeProcess *>(process)->fireReadyRead();
     });
 
     net::cdn::Config first;
@@ -430,8 +444,10 @@ void CdnTest::oldProcessIsReclaimedAfterRestart()
         started.append(fake);
         return static_cast<QProcess *>(fake);
     });
+    controller.setStdoutReader(readyTextFor);
     controller.setProcessStarter([](QProcess *process, const QString &, const QStringList &) {
         static_cast<FakeProcess *>(process)->fireStarted();
+        static_cast<FakeProcess *>(process)->fireReadyRead();
     });
 
     net::cdn::Config first;

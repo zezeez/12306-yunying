@@ -20,6 +20,9 @@ namespace {
 // 启动/终止都不阻塞网络线程：用定时器兜底，超时才 kill。
 constexpr int kStartTimeoutMs = 3000;
 constexpr int kTerminateGraceMs = 1500;
+// R2-P1-05：kill 后轮询确认进程退出的节奏与预算。
+constexpr int kKillPollMs = 20;
+constexpr int kKillWaitBudgetMs = 2000;
 } // namespace
 
 Config parseConfig(const QString &ipText, bool enabled, int port, QString *error)
@@ -263,6 +266,7 @@ void Controller::onTerminatedFinished(QPointer<QProcess> process,
 void Controller::terminateProcess()
 {
     ++m_generation;
+    m_killWaitElapsed = 0;
     clearStartTimeout();
     QPointer<QProcess> process = m_process;
     m_process = nullptr;
@@ -301,9 +305,38 @@ void Controller::terminateProcess()
             return;
         }
         process->kill();
-        // kill 可能异步才发 finished；若 fake 不发，这里补一次收口。
-        // F19：标记来自 kill 兜底，收口后延后一拍再启动新进程，避开端口竞争。
+        // R2-P1-05：kill 是异步的（Windows TerminateProcess 不保证立即退出）。
+        // 绝不能在这里立即 finalizeProcess——那会对仍在运行的 QProcess 调
+        // deleteLater，~QProcess 隐式 kill()+waitForFinished(30000) 阻塞网络线程，
+        // 且新进程可能在旧进程尚未释放端口时就启动。
+        // 改为轮询确认真正退出（或等 finished 信号）后再收口。
+        waitAfterKill(process, restartScheduled);
+    });
+}
+
+void Controller::waitAfterKill(const QPointer<QProcess> &process,
+                               const std::shared_ptr<bool> &restartScheduled)
+{
+    if (!restartScheduled || *restartScheduled) {
+        // finished 信号已先一步收口，无需重复。
+        return;
+    }
+    if (!process || process->state() == QProcess::NotRunning) {
+        // 确认退出后才收口：finished 信号路径已确认，kill 轮询在这里确认。
         onTerminatedFinished(process, restartScheduled, /*fromKillFallback=*/true);
+        return;
+    }
+    // 每 20ms 轮询一次，最多 kKillWaitBudgetMs；超时也收口（避免永久卡 Stopping），
+    // 但此时进程可能仍存活——由 finalizeProcess 的 deleteLater 兜底回收。
+    // 正常路径下进程会在几毫秒内退出，不会走到超时。
+    const int elapsed = m_killWaitElapsed;
+    if (elapsed >= kKillWaitBudgetMs) {
+        onTerminatedFinished(process, restartScheduled, /*fromKillFallback=*/true);
+        return;
+    }
+    m_killWaitElapsed = elapsed + kKillPollMs;
+    QTimer::singleShot(kKillPollMs, this, [this, process, restartScheduled]() {
+        waitAfterKill(process, restartScheduled);
     });
 }
 
@@ -381,12 +414,20 @@ void Controller::startProcess(const Config &config)
 
     ++m_generation;
     const int generation = m_generation;
-    QProcess *process = m_processFactory ? m_processFactory(this) : new QProcess(this);
+    // R2-P1-06：生产 QProcess 绝不挂 Controller 为父对象。挂父对象时，~Controller
+    // 经 ~QObject 同步删除仍在运行的子 QProcess，Qt 内部执行 kill()+waitForFinished(30000)，
+    // 在网络线程阻塞 30s（违反"绝不 waitFor*"契约）。生命周期完全由 finished/kill
+    // 状态机 + finalizeProcess 的 deleteLater 管理。测试注入的 fake 仍可用 parent 持有。
+    QProcess *process = m_processFactory ? m_processFactory(this) : new QProcess();
     process->setProcessChannelMode(QProcess::MergedChannels);
     // QPointer 捕获：进程被回收后回调里判空，绝不碰悬空指针。
     QPointer<QProcess> weak = process;
     m_process = weak;
     m_phase = Phase::Running;
+    // 按值冻结本轮参数，供各异步回调捕获（apply 返回后 config 已失效）。
+    const quint16 startedPort = config.port;
+    const int addressCount = config.addresses.size();
+    m_stdoutBuffer.clear();
 
     QObject::connect(process, &QProcess::errorOccurred, this,
                      [this, weak, generation](QProcess::ProcessError error) {
@@ -409,26 +450,43 @@ void Controller::startProcess(const Config &config)
         onProcessFinished(weak.data(), generation);
     });
     QObject::connect(process, &QProcess::readyReadStandardOutput, this,
-                     [this, weak, generation]() {
+                     [this, weak, generation, startedPort]() {
         if (generation != m_generation || weak != m_process || !weak) {
             return;
         }
-        const QString text = QString::fromUtf8(weak->readAllStandardOutput()).trimmed();
-        writeLog(QObject::tr("CDN 代理：%1").arg(text));
+        // R2-P1-07：先按行解析助手的就绪握手；只有匹配本轮端口的 READY 才
+        // 置 enabled。其余输出照常写日志。分行缓冲，处理 stdout 分片。
+        const QByteArray chunk = m_stdoutReader
+            ? m_stdoutReader(weak.data(), startedPort)
+            : weak->readAllStandardOutput();
+        m_stdoutBuffer.append(chunk);
+        int newline = m_stdoutBuffer.indexOf('\n');
+        while (newline >= 0) {
+            const QByteArray line = m_stdoutBuffer.left(newline).trimmed();
+            m_stdoutBuffer.remove(0, newline + 1);
+            const QByteArray token(net::cdn::kReadyToken);
+            if (line.startsWith(token) && line.mid(token.size()).trimmed()
+                    == QByteArray::number(startedPort)) {
+                m_runtime.setState(true, startedPort);
+                m_lastError.clear();
+                writeLog(QObject::tr("CDN 代理已就绪：127.0.0.1:%1").arg(startedPort));
+                clearStartTimeout();
+            } else if (!line.isEmpty()) {
+                writeLog(QObject::tr("CDN 代理：%1")
+                             .arg(QString::fromUtf8(line)));
+            }
+            newline = m_stdoutBuffer.indexOf('\n');
+        }
     });
-    // started 到达即撤销启动超时；代次不符说明本轮已被新配置取代。
-    // 按值捕获 port/节点数，避免 apply 返回后引用失效。
-    const quint16 startedPort = config.port;
-    const int addressCount = config.addresses.size();
+    // R2-P1-07：started 只表示子进程被创建，不代表助手已 listen。这里不再
+    // 置 enabled——真正的就绪由上面的 stdout READY 握手确认。started 仍用于
+    // 记录"进程已起来"并重置超时起点（超时改由 READY 撤销）。
     QObject::connect(process, &QProcess::started, this,
                      [this, weak, generation, startedPort, addressCount]() {
         if (generation != m_generation || weak != m_process) {
             return;
         }
-        clearStartTimeout();
-        m_runtime.setState(true, startedPort);
-        m_lastError.clear();
-        writeLog(QObject::tr("CDN 代理已启动：127.0.0.1:%1，节点 %2 个")
+        writeLog(QObject::tr("CDN 代理进程已启动，等待就绪握手：127.0.0.1:%1，节点 %2 个")
                      .arg(startedPort).arg(addressCount));
     });
 
@@ -441,8 +499,9 @@ void Controller::startProcess(const Config &config)
     } else {
         process->start(program, args);
     }
-    // 注意：这里不 waitForStarted。runtime 等 started 信号到达才置 true；
-    // 探测结束后若进程还没起来，QNAM 保持直连，不会连到尚未监听的端口。
+    // 注意：这里不 waitForStarted。runtime 等助手的 stdout READY 握手到达才
+    // 置 true（R2-P1-07），确保 listen 真正完成后 QNAM 才把域名导向本地代理；
+    // 握手超时走 terminateProcess，QNAM 期间保持直连，不会连到未监听的端口。
 }
 
 } // namespace net::cdn

@@ -686,7 +686,10 @@ void LoginClient::requestCreateQrCode()
     data.put(_("appid"), _(PASSPORT_APPID));
     const quint64 serial = m_roundSerial;
     http().send(HttpRequest::post(url, data), [this, serial](QNetworkReply *reply_) {
-        if (isStaleRound(serial)) { return; }
+        // R2-P1-09：仅轮次校验不够——从 LoginFetchingQr 经 ExitQr 回 Idle 时
+        // m_roundSerial 不变，在途取码回包仍会通过并推进 Idle 状态机。补状态守卫：
+        // 只有仍在取码态的回包才处理，离开取码态后一律丢弃。
+        if (isStaleRound(serial) || m_flow.state() != LoginFetchingQr) { return; }
         qrFetchReply(reply_);
     });
 }

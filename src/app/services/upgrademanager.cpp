@@ -77,6 +77,9 @@ UpgradeManager::~UpgradeManager()
 void UpgradeManager::resetCancelToken()
 {
     m_cancelToken = std::make_shared<std::atomic<bool>>(false);
+    // R2-P1-01：新一轮换轮次号。旧轮的异步回调按值捕获旧号，入口校验时失配
+    // 即丢弃，不会作用到新一轮；与取消令牌一起构成"取消即作废"的完整语义。
+    ++m_round;
 }
 
 QString UpgradeManager::fileNameFromUrl(const QString &url)
@@ -267,6 +270,12 @@ void UpgradeManager::downloadProgress(qint64 bytesReceived, qint64 bytesTotal)
 
 void UpgradeManager::downloadFailed(const QUrl &url)
 {
+    // R2-P1-01：URL 身份校验——上一轮取消后，旧 URL 的失败回包可能排队到
+    // 新一轮（新一轮可能用不同地址）。非本轮地址的失败不打断当前流程。
+    if (!upgradeUrl.isEmpty() && url.url() != upgradeUrl) {
+        postLog(_("忽略非本轮更新地址的失败回包：%1").arg(url.host()));
+        return;
+    }
     // 取消后网络层仍可能投递失败回调：它不是本轮的新结果，忽略。
     if (!m_state.fail()) {
         return;
@@ -355,15 +364,19 @@ void UpgradeManager::downloadFinished(const QUrl &url, const QString &filePath)
     const QString expected = expectedSha256;
     auto *watcher = new QFutureWatcher<bool>(this);
     m_digestWatcher = watcher;
+    // R2-P1-01：捕获发起时的轮次号。取消后再开新一轮时 m_round 已变，
+    // 旧轮的迟到回调即使撞上新一轮的 Verifying 状态也会因轮次失配被丢弃。
+    const quint64 roundId = m_round;
     connect(watcher, &QFutureWatcher<bool>::finished, this,
-            [this, watcher, filePath]() {
+            [this, watcher, filePath, roundId]() {
                 const bool ok = watcher->result();
                 watcher->deleteLater();
                 if (m_digestWatcher == watcher) {
                     m_digestWatcher = nullptr;
                 }
-                // 取消/失败后迟到的校验结果：删包，不继续安装。
-                if (m_state.state() != app::UpgradeState::Verifying) {
+                // 取消/失败/新一轮后迟到的校验结果：删包，不继续安装。
+                // 轮次失配与状态检查都要判：状态可能被新一轮复用，轮次不会。
+                if (roundId != m_round || m_state.state() != app::UpgradeState::Verifying) {
                     discardArtifacts(filePath, QString());
                     return;
                 }
@@ -480,6 +493,8 @@ void UpgradeManager::doUpgrade(const QString &fileName)
     m_pendingPackage = fileName;
     m_stagingDir = staging;
     m_targetDir = targetDir;
+    // R2-P1-01：冻结本轮轮次，供异步 install watcher 回调校验身份。
+    m_installRound = m_round;
     // 上一版本的目录名：更新失败时据此回滚。旧目录本身不删除。
     m_previousDirName = core::update::readVersionPointer(root);
 
@@ -609,16 +624,19 @@ void UpgradeManager::extractFinished(int exitCode, QProcess::ExitStatus status)
 
     auto *watcher = new QFutureWatcher<core::update::InstallResult>(this);
     m_installWatcher = watcher;
+    // R2-P1-01：捕获 doUpgrade 时冻结的轮次。旧轮 install 回调迟到时轮次失配，
+    // 只清理本轮回调自带的包/暂存路径，绝不触发 completeInstall 写版本指针。
+    const quint64 roundId = m_installRound;
     connect(watcher, &QFutureWatcher<core::update::InstallResult>::finished, this,
-            [this, watcher, package, staging, targetDir, previousDirName]() {
+            [this, watcher, package, staging, targetDir, previousDirName, roundId]() {
                 const core::update::InstallResult install = watcher->result();
                 watcher->deleteLater();
                 if (m_installWatcher == watcher) {
                     m_installWatcher = nullptr;
                 }
-                // 理论上安装阶段已禁用取消；若仍被置为终态，清理暂存与下载包，
-                // 不启动新版本。
-                if (m_state.state() != app::UpgradeState::Installing) {
+                // 轮次失配或状态被置为非 Installing：清理暂存与下载包，
+                // 不启动新版本、不污染新一轮的落地。
+                if (roundId != m_round || m_state.state() != app::UpgradeState::Installing) {
                     discardArtifacts(package, staging);
                     return;
                 }
@@ -658,21 +676,38 @@ void UpgradeManager::completeInstall(const QString &package, const QString &targ
 {
     const QString root = installRoot();
 
-    // 记录"当前应当运行的版本"：新版本起不来时据此回滚。
-    QString pointerError;
-    if (!core::update::writeVersionPointer(root, QDir(targetDir).dirName(), &pointerError)) {
-        postLog(_("无法记录当前版本指针：%1").arg(pointerError));
-    }
-
-    // 从这里到新版本"确认可用"之间是悬着的：新版本可能起不来。
-    // 把这段悬空期记在磁盘上——新版本走到可用时会清掉它；下次启动时它还在，
-    // 就说明上一次更新没有走完，启动对账会按它退回旧版本。
+    // R2-P1-02：先写"待确认标记"成功，再写版本指针。顺序反了会在两步之间
+    // 留下"指针已指向新版本、却没有回滚标记"的窗口：新版本起不来时无从回滚。
+    // 从这里到新版本"确认可用"之间是悬着的：新版本走到可用时清掉标记；下次
+    // 启动时标记还在，就说明上次没走完，启动对账按它退回旧版本。
     core::update::PendingUpdate pending;
     pending.targetDir = QDir(targetDir).dirName();
     pending.previousDir = previousDirName;
     QString pendingError;
     if (!core::update::writePendingUpdate(root, pending, &pendingError)) {
-        postLog(_("无法记录待确认更新：%1").arg(pendingError));
+        // fail-closed：标记写不出来就没有回滚保护，绝不启动新版本。
+        postLog(_("无法记录待确认更新，已中止启动：%1").arg(pendingError));
+        m_state.fail();
+        discardArtifacts(package, QString());
+        upgradeFinished();
+        QMessageBox::warning(qobject_cast<QWidget *>(parent()), tr("更新失败"),
+                             tr("无法记录回滚标记，已保留当前版本，更新未完成。"));
+        return;
+    }
+
+    // 记录"当前应当运行的版本"：新版本起不来时据此回滚。
+    QString pointerError;
+    if (!core::update::writeVersionPointer(root, QDir(targetDir).dirName(), &pointerError)) {
+        // 指针写不出来：pending 已落盘但指针仍指向旧版本。清掉 pending 保持
+        // 一致（否则启动对账会把一个从未真正切换的版本当失败回滚），中止启动。
+        postLog(_("无法记录当前版本指针，已中止启动：%1").arg(pointerError));
+        core::update::clearPendingUpdate(root);
+        m_state.fail();
+        discardArtifacts(package, QString());
+        upgradeFinished();
+        QMessageBox::warning(qobject_cast<QWidget *>(parent()), tr("更新失败"),
+                             tr("无法记录当前版本，已保留当前版本，更新未完成。"));
+        return;
     }
 
     m_state.finish();

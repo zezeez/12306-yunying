@@ -263,6 +263,14 @@ std::string Buffer::getDnsDomainName(const bool compressionAllowed)
         throw (Exception("Decoding of domain failed because labels compression contains endless loop of links"));
     }
 
+    // R2-P3-07：异常路径（压缩指针越界、标签过长、递归内抛错）过去不会弹出
+    // mLinkPos，同一 Buffer 续解时会把旧位置误判为压缩环。用 RAII 守卫保证
+    // 无论正常返回还是抛异常都恢复栈。
+    struct LinkPosGuard {
+        std::vector<uint> &stack;
+        ~LinkPosGuard() { if (!stack.empty()) stack.pop_back(); }
+    } guard{mLinkPos};
+
     // read domain name from buffer
     bool buffEnded = (uint)(mBufferPtr - mBuffer) >= mBufferSize;
     while (!buffEnded)
@@ -323,7 +331,7 @@ std::string Buffer::getDnsDomainName(const bool compressionAllowed)
         }
     }
     */
-    mLinkPos.pop_back();
+    // mLinkPos 由上面的 LinkPosGuard 在返回时弹出（含异常路径）。
 
     if (domain.length() > MAX_DOMAIN_LEN)
         throw(Exception("Decoding of domain name failed - domain name is too long."));
@@ -480,8 +488,10 @@ void Buffer::checkAvailableSpace(const uint additionalSpace)
     // get position in buffer
     uint bufferPos = (uint)(mBufferPtr - mBuffer);
 
-    // check if we are inside buffer
-    if ((bufferPos + additionalSpace) > mBufferSize)
+    // R2-P3-07：原来写 (bufferPos + additionalSpace) > mBufferSize，当
+    // additionalSpace 接近 UINT_MAX（由 size-5 / size-6 下溢喂进来）时 uint
+    // 加法回绕绕过检查。改为减法形式，无回绕风险。
+    if (bufferPos > mBufferSize || additionalSpace > (mBufferSize - bufferPos))
         throw(Exception("Try to read behind buffer"));
 }
 

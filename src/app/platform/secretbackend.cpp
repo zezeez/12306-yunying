@@ -160,13 +160,20 @@ const DpapiBackend gDpapiBackend;
 // macOS：Keychain
 //
 // 明文存进登录钥匙串，配置文件里只留条目名（base64 后的配置键名）。
-// 通过系统自带的 security 命令访问，不链接 Security.framework：
-// 命令行接口在所有 macOS 版本上都在，行为也稳定。
 //
-// 密码不经过进程参数：security 的 -w 放在命令末尾且不带值时，它从标准输入
-// 读密码——密码因此不会出现在 ps 输出里。
+// R2-P0-02：改用原生 Security.framework 的 SecItem API。此前用 security CLI
+// 的 `add-generic-password -w`（不带值）从 stdin 读密码，真实行为是交互式
+// 两次提示，GUI 下保存凭据失败/超时；且退出码/英文错误字面量判定脆弱。
+// 原生 API 参数化传入密码（不经 ps、不经 stdin）、按 OSStatus 精确判定，
+// 且与 CLI 写入的条目同 service/account，可互相读取（向后兼容）。
+//
+// 仍保留 blocksOnExternalProcess()=true：SecItem 在钥匙串锁定时也可能弹出
+// 授权提示，禁止在 GUI 线程同步执行，SecretStore 会把它挪到工作线程。
 // ---------------------------------------------------------------------------
 #ifdef Q_OS_MACOS
+#include <CoreFoundation/CoreFoundation.h>
+#include <Security/Security.h>
+
 class KeychainBackend : public SecretBackend
 {
 public:
@@ -174,48 +181,42 @@ public:
     QString prefix() const override { return QStringLiteral("keychain:v1:"); }
     bool blocksOnExternalProcess() const override { return true; }
 
+    // 原生 API 随系统库提供，本机始终可用；保留接口形状供统一协商。
     bool isAvailable(QString *reason = nullptr) const override
     {
-        if (QStandardPaths::findExecutable(QStringLiteral("security")).isEmpty()) {
-            if (reason) {
-                *reason = QStringLiteral("系统命令 security 不可用，无法使用 macOS 钥匙串");
-            }
-            return false;
-        }
+        Q_UNUSED(reason)
         return true;
     }
 
     bool protect(QString *out, const QString &key, const QString &plain, QString *error) const override
     {
-        QProcess process;
-        process.start(QStringLiteral("security"),
-                      QStringList{QStringLiteral("add-generic-password"), QStringLiteral("-U"),
-                                  QStringLiteral("-a"), key,
-                                  QStringLiteral("-s"), QString::fromLatin1(kServiceName),
-                                  QStringLiteral("-w")});
-        if (!process.waitForStarted(kStartTimeoutMs)) {
-            if (error) {
-                *error = QStringLiteral("无法启动 security 命令");
-            }
+        CFMutableDictionaryRef query = baseQuery(key);
+        if (query == nullptr) {
+            setError(error, QStringLiteral("构造钥匙串查询失败"), errSecUnknown);
             return false;
         }
-        process.write(plain.toUtf8());
-        process.closeWriteChannel();
-        if (!process.waitForFinished(kFinishTimeoutMs)) {
-            process.kill();
-            process.waitForFinished(2000);
-            if (error) {
-                *error = QStringLiteral("写入 macOS 钥匙串超时");
-            }
+        // 对应 CLI 的 -U：先删旧条目。errSecItemNotFound 属正常（首次写入）。
+        OSStatus status = SecItemDelete(query);
+        if (status != errSecSuccess && status != errSecItemNotFound) {
+            setError(error, QStringLiteral("覆盖钥匙串条目失败"), status);
+            CFRelease(query);
             return false;
         }
-        if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
-            if (error) {
-                *error = QString::fromLocal8Bit(process.readAllStandardError()).trimmed();
-                if (error->isEmpty()) {
-                    *error = QStringLiteral("写入 macOS 钥匙串失败");
-                }
-            }
+        const QByteArray dataBytes = plain.toUtf8();
+        CFDataRef data = CFDataCreate(nullptr,
+                                      reinterpret_cast<const UInt8 *>(dataBytes.constData()),
+                                      static_cast<CFIndex>(dataBytes.size()));
+        if (data == nullptr) {
+            setError(error, QStringLiteral("构造钥匙串数据失败"), errSecUnknown);
+            CFRelease(query);
+            return false;
+        }
+        CFDictionarySetValue(query, kSecValueData, data);
+        CFRelease(data);
+        status = SecItemAdd(query, nullptr);
+        CFRelease(query);
+        if (status != errSecSuccess) {
+            setError(error, QStringLiteral("写入 macOS 钥匙串失败"), status);
             return false;
         }
         // 配置里只留条目名，明文留在钥匙串。
@@ -239,37 +240,40 @@ public:
             }
             return false;
         }
-        QProcess process;
-        process.start(QStringLiteral("security"),
-                      QStringList{QStringLiteral("find-generic-password"),
-                                  QStringLiteral("-a"), entry,
-                                  QStringLiteral("-s"), QString::fromLatin1(kServiceName),
-                                  QStringLiteral("-w")});
-        if (!process.waitForStarted(kStartTimeoutMs)) {
-            if (error) {
-                *error = QStringLiteral("无法启动 security 命令");
+        CFMutableDictionaryRef query = baseQuery(entry);
+        if (query == nullptr) {
+            setError(error, QStringLiteral("构造钥匙串查询失败"), errSecUnknown);
+            return false;
+        }
+        CFDictionarySetValue(query, kSecReturnData, kCFBooleanTrue);
+        CFDictionarySetValue(query, kSecMatchLimit, kSecMatchLimitOne);
+        CFTypeRef result = nullptr;
+        const OSStatus status = SecItemCopyMatching(query, &result);
+        CFRelease(query);
+        if (status != errSecSuccess) {
+            // errSecItemNotFound（换机器、换用户）与真实错误分开报告。
+            if (status == errSecItemNotFound) {
+                if (error) {
+                    *error = QStringLiteral("macOS 钥匙串里没有这条凭据");
+                }
+            } else {
+                setError(error, QStringLiteral("读取 macOS 钥匙串失败"), status);
             }
             return false;
         }
-        if (!process.waitForFinished(kFinishTimeoutMs)) {
-            process.kill();
-            process.waitForFinished(2000);
-            if (error) {
-                *error = QStringLiteral("读取 macOS 钥匙串超时");
-            }
-            return false;
-        }
-        if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
-            // 条目不存在（换机器、换用户）也会走到这里。
+        if (result == nullptr) {
             if (error) {
                 *error = QStringLiteral("macOS 钥匙串里没有这条凭据");
             }
             return false;
         }
-        QString value = QString::fromUtf8(process.readAllStandardOutput());
-        while (value.endsWith(QLatin1Char('\n')) || value.endsWith(QLatin1Char('\r'))) {
-            value.chop(1);
-        }
+        CFDataRef data = static_cast<CFDataRef>(result);
+        const char *bytes = reinterpret_cast<const char *>(CFDataGetBytePtr(data));
+        const CFIndex length = CFDataGetLength(data);
+        QString value = (bytes != nullptr && length > 0)
+            ? QString::fromUtf8(bytes, static_cast<int>(length))
+            : QString();
+        CFRelease(data);
         if (value.isEmpty()) {
             if (error) {
                 *error = QStringLiteral("macOS 钥匙串里没有这条凭据");
@@ -282,36 +286,61 @@ public:
 
     bool remove(const QString &key, QString *error) const override
     {
-        QProcess process;
-        process.start(QStringLiteral("security"),
-                      QStringList{QStringLiteral("delete-generic-password"),
-                                  QStringLiteral("-a"), key,
-                                  QStringLiteral("-s"), QString::fromLatin1(kServiceName)});
-        if (!process.waitForStarted(kStartTimeoutMs)) {
-            if (error) {
-                *error = QStringLiteral("无法启动 security 命令");
-            }
+        CFMutableDictionaryRef query = baseQuery(key);
+        if (query == nullptr) {
+            setError(error, QStringLiteral("构造钥匙串查询失败"), errSecUnknown);
             return false;
         }
-        if (!process.waitForFinished(kFinishTimeoutMs)) {
-            process.kill();
-            process.waitForFinished(2000);
-            if (error) {
-                *error = QStringLiteral("删除 macOS 钥匙串条目超时");
-            }
+        const OSStatus status = SecItemDelete(query);
+        CFRelease(query);
+        // R2-P1-15：只有 errSecItemNotFound 视为幂等成功，其余 OSStatus 上抛，
+        // 不再依赖英文错误字面量（locale 变化会误判）。
+        if (status != errSecSuccess && status != errSecItemNotFound) {
+            setError(error, QStringLiteral("删除 macOS 钥匙串条目失败"), status);
             return false;
-        }
-        // 条目不存在（secNotFound）= 已经删除，按幂等成功处理。
-        if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
-            const QByteArray err = process.readAllStandardError();
-            if (!err.contains("SecKeychainSearchCopyNext") && !err.contains("not found")) {
-                if (error) {
-                    *error = QStringLiteral("删除 macOS 钥匙串条目失败");
-                }
-                return false;
-            }
         }
         return true;
+    }
+
+private:
+    // 构造含 class/account/service 的查询字典；调用方负责 CFRelease。
+    static CFMutableDictionaryRef baseQuery(const QString &key)
+    {
+        const QByteArray accountBytes = key.toUtf8();
+        CFStringRef account = CFStringCreateWithCString(
+            nullptr, accountBytes.constData(), kCFStringEncodingUTF8);
+        CFStringRef service = CFStringCreateWithCString(
+            nullptr, kServiceName, kCFStringEncodingUTF8);
+        CFMutableDictionaryRef query = CFDictionaryCreateMutable(
+            nullptr, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+        const bool ok = (query != nullptr && account != nullptr && service != nullptr);
+        if (ok) {
+            CFDictionarySetValue(query, kSecClass, kSecClassGenericPassword);
+            CFDictionarySetValue(query, kSecAttrAccount, account);
+            CFDictionarySetValue(query, kSecAttrService, service);
+        }
+        if (account != nullptr) {
+            CFRelease(account);
+        }
+        if (service != nullptr) {
+            CFRelease(service);
+        }
+        if (!ok) {
+            // 任何一段构造失败都不能返回"空字典"，否则 SecItemAdd 会写到无
+            // account/service 的条目上，污染钥匙串且永远读不回来。
+            if (query != nullptr) {
+                CFRelease(query);
+            }
+            return nullptr;
+        }
+        return query;
+    }
+
+    static void setError(QString *error, const QString &prefix, OSStatus status)
+    {
+        if (error != nullptr) {
+            *error = prefix + QStringLiteral("（OSStatus %1）").arg(static_cast<int>(status));
+        }
     }
 };
 

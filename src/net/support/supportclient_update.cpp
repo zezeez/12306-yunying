@@ -93,6 +93,7 @@ void SupportClient::downloadFile(const QString &fileUrl)
     }
     QUrl url(fileUrl);
     m_downloadPath.clear();
+    // R2-P1-08：新一轮的 reply 指针会替换 downloadReply，旧回包因身份不符被丢弃。
 
     const QString dir = downloadDirectory();
     if (!QDir().mkpath(dir)) {
@@ -120,6 +121,12 @@ void SupportClient::downloadFile(const QString &fileUrl)
 
 void SupportClient::downloadFileReply(QNetworkReply *reply)
 {
+    // R2-P1-08：只认当前这一轮的回包。取消后新 downloadFile 会把 downloadReply
+    // 指向新 reply；旧轮回包到达时指针不匹配，直接忽略——它携带的 m_downloadPath
+    // 语义已属于新轮，绝不能拿旧回包去删新文件、删新路径或误报新轮失败。
+    if (reply != downloadReply.data()) {
+        return;
+    }
     // 落盘失败、写盘出错、超过大小上限：这几种情况 reply 的 error 都不是
     // NoError，checkReplyOk 会把它们判成失败。
     const core::ReplyResult replyCheck = http().checkReplyOk(reply);

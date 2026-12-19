@@ -5,6 +5,9 @@
 #include <QDebug>
 #include <QObject>
 #include <QString>
+#include <QVector>
+
+#include <QMutex>
 
 namespace core {
 
@@ -63,8 +66,23 @@ public:
     explicit LogBus(QObject *parent = nullptr);
     void post(const QString &message);
 
+    // R2-P1-14：界面订阅者接上后调用，按序回放启动早期（无接收者时）暂存的
+    // 日志。回放保留生产端时间戳；缓冲区上限见实现，超出丢弃最旧的。
+    void flushBuffered();
+
 signals:
     void messageLogged(const QDateTime &timestamp, const QString &message);
+
+private:
+    struct Entry {
+        QDateTime timestamp;
+        QString message;
+    };
+    // 无接收者时暂存；post 可来自网络线程，缓冲受 mutex 保护。
+    QMutex m_bufferMutex;
+    QVector<Entry> m_buffer;
+    // flushBuffered() 调用后置位，表示界面已订阅；之后 post 直接 emit。
+    bool m_flushed = false;
 };
 
 }

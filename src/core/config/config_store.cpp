@@ -436,11 +436,16 @@ void ConfigStore::remove(const QString &key)
     // 钥匙串/Secret Service 里的明文永久残留。删除失败不阻断配置文件键的移除
     // （配置文件已不再引用它），但经 codec 记日志由 app 层报告。
     if (binding != nullptr && binding->secret) {
-        if (const core::SecretCodec *codec = core::secretCodec()) {
-            codec->remove(key);
+        // R2-P1-13：磁盘上没有该键时不碰系统凭据后端。saveToStore 的每次整份
+        // 提交都会对默认秘密键调用 remove，若这里无条件 codec->remove，
+        // macOS/Linux 上就会反复跑外部钥匙串命令阻塞 GUI（最长 20s）。
+        if (m_settings.contains(key)) {
+            if (const core::SecretCodec *codec = core::secretCodec()) {
+                codec->remove(key);
+            }
         }
-        // N37：后端条目已删，作废 (明文→密文) 缓存，避免随后重存同一明文时
-        // 把悬空的 keychain:v1:/libsecret:v1: 标记写回磁盘。
+        // N37：作废 (明文→密文) 缓存，避免随后重存同一明文时把悬空的
+        // keychain:v1:/libsecret:v1: 标记写回磁盘。
         clearSecretProtectCache(key);
     }
 

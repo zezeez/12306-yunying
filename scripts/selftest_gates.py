@@ -922,8 +922,14 @@ def fx_session_lifecycle() -> None:
              "    const LoginVerdict verdict = judgeUamtkReply(replyCheck.isOk(), resultCode, !apptk.isEmpty());",
              "    if (!replyCheck.isOk()) { emit loginMessage(message); }\n    const LoginVerdict verdict = judgeUamtkReply(replyCheck.isOk(), resultCode, !apptk.isEmpty());")
     app_rel = "src/app/shell/appcontroller.cpp"
-    bad_case("注销不拆订单流程必红", app_rel,
-             "connect(m_login, &ILoginService::logoutSucceeded, this, teardownSession);", "")
+    # R2-P0-01：注销拆卸必须经 executor->post 投递网络域入口，且会话信号
+    # 显式 QueuedConnection。把 post 形式改成 GUI 线程直调应被门禁拦截。
+    bad_case("注销在 GUI 线程直调 stopTicketFlows 必红", app_rel,
+             "m_executor->post([orderFlow = m_orderFlow]() { orderFlow->stopTicketFlows(); });",
+             "m_orderFlow->stopTicketFlows();")
+    bad_case("会话信号未显式 QueuedConnection 必红", app_rel,
+             "connect(m_login, &ILoginService::logoutSucceeded, this, teardownSession,\n            Qt::QueuedConnection);",
+             "connect(m_login, &ILoginService::logoutSucceeded, this, teardownSession);")
     order_rel = "src/net/orderflow/orderflowcontroller.cpp"
     bad_case("订单终态不清上下文必红", order_rel,
              "    m_context.clear();\n    endRound();\n}",

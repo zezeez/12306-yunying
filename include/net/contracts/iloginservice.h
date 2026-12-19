@@ -18,6 +18,16 @@
 // 支持扫码登录、二维码是否就绪。界面自己决定这些事实要呈现成什么样子
 // （弹窗还是切页签、二维码区要不要露出来）——见 ARCHITECTURE.md 的
 // 「网络不发 UI 命令」规则。
+//
+// 线程契约（R2-P2-01，调用点不再靠猜）：
+//   * 网络线程：所有命令入口（initLoginCookie/getLoginConf/onLogin/
+//     onSmsVerificationLogin/createQrCode/pauseQrPolling/resumeQrPolling/
+//     exitQrPolling/logout 等）。界面必须经 NetworkExecutor::post() 投递；
+//     实现内每个入口都有 requireNetworkThread 守卫，release 下也不会静默
+//     跨线程执行（仅留诊断日志），调用方无从感知时以拒绝为准。
+//   * 状态查询（currentStage 等只读原子/枚举）可从界面线程读取，但不得
+//     据此做并发判断——最终裁决在网络线程状态机内完成。
+//   * 所有信号以 QueuedConnection 语义跨到界面线程（载荷是 core 值类型）。
 class ILoginService : public QObject
 {
     Q_OBJECT

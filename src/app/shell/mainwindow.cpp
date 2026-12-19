@@ -497,7 +497,7 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     // m_notifications 已在 createDockWidget() 之前构造（R2-H3）。
     m_appController = new app::AppController(
         m_loginService, m_queryService, m_orderFlow, m_supportService,
-        m_grab, m_music, m_notifications, m_config, this);
+        m_grab, m_music, m_notifications, m_config, m_executor, this);
     // N33：终态失败原因的三个落点——toast 即时提示、日志留痕、状态栏驻留。
     // AppController 只翻译事实，具体展示在这里完成，避免它反向依赖 MainWindow。
     connect(m_appController, &app::AppController::flowFailed, this,
