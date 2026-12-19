@@ -177,8 +177,8 @@ int main(int argc, char *argv[])
     };
     mainWindow->setCdnTestCanceller(cancelCdnTest);
 
-    // CDN DNS 解析（kyfw.12306.cn 的 A 记录）：投递到网络线程，结果回调在网络线程
-    // 触发后由 CdnSettingsController 排回界面线程追加到节点编辑框。
+    // CDN DNS 解析（kyfw.12306.cn 的地址记录）：投递到网络线程，结果回调在网络线程
+    // 触发后由 CdnSettingsController 排回界面线程追加到可选节点下拉框。
     const auto resolveCdnDns = [stack](std::function<void(QStringList)> done) {
         stack->executor()->post([stack, done]() {
             stack->resolveCdnAddresses(done);
@@ -190,10 +190,25 @@ int main(int argc, char *argv[])
     };
     mainWindow->setCdnDnsCanceller(cancelCdnDns);
 
+    // 下拉框新增 IP（DNS 解析 / 测试通过）的地理位置查询：同样投递到网络线程；
+    // api.db-ip.com 不在 CDN 代理白名单里，查询本身走直连。
+    const auto resolveIpLocations = [stack](
+        const QStringList &ips,
+        std::function<void(const QMap<QString, QString> &)> done) {
+        stack->executor()->post([stack, ips, done]() {
+            stack->resolveIpLocations(ips, done);
+        });
+    };
+    mainWindow->setCdnIpLocationResolver(resolveIpLocations);
+    const auto cancelIpLocations = [stack]() {
+        stack->executor()->post([stack]() { stack->cancelIpLocationResolve(); });
+    };
+    mainWindow->setCdnIpLocationCanceller(cancelIpLocations);
+
     // 按上次保存的配置恢复：关闭状态也会走一次，确保运行时不残留旧代理。
     applyCdn(configService.value(core::kCdnProxyEnabled, false).toBool(),
              configService.value(core::kCdnProxyPort, 8899).toInt(),
-             configService.value(core::kCdnProxyIpList, QString()).toString());
+             configService.value(core::kCdnProxySelectedIp, QString()).toString());
 
     mainWindow->setWindowTitle(QObject::tr("云映 ") + QObject::tr(THISVERSION));
     mainWindow->setWindowIcon(QIcon(_(":/icon/images/ticket.ico")));
@@ -235,8 +250,8 @@ int main(int argc, char *argv[])
         });
     });
 
-    // CDN 启动时若配置为开启，启动完成后解析一次 kyfw.12306.cn 的 A 记录，
-    // 把节点补进设置页编辑框（只填入显示，不自动重启代理）。
+    // CDN 启动时若配置为开启，启动完成后解析一次 kyfw.12306.cn 的地址记录，
+    // 把节点补进设置页下拉框（只填入显示，不自动重启代理）。
     // 排在首帧之后，避免与启动握手抢占网络线程；由窗口在 GUI 线程触发，
     // controller 内部再经 executor 投递到网络线程。
     if (configService.value(core::kCdnProxyEnabled, false).toBool()) {

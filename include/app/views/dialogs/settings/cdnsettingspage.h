@@ -6,13 +6,16 @@
 #include <QStringList>
 
 class QCheckBox;
+class QComboBox;
 class QLabel;
 class QPlainTextEdit;
 class QSpinBox;
 
 namespace app {
 
-// CDN 节点调度设置：开关、代理端口与一行一个的 IP 列表。
+// CDN 节点调度设置：开关、代理端口、手动测试 IP 列表与可选节点下拉框。
+// 编辑框只服务「测试节点」；DNS 解析与测试通过的 IP 进下拉单选框，
+// 当前选中项才是真正投递给 cdnproxy 的唯一 IP。
 // 本页只做控件与 ConfigService 的绑定；解析 IP、拉起/停止子进程都在 net 层。
 class CdnSettingsPage : public SettingsPage
 {
@@ -23,12 +26,16 @@ public:
 
     void build(QTabWidget *tab) override;
 
-    // 网络线程探测结束后由主窗口把结果投递回界面线程显示。
+    // 网络线程探测结束后由主窗口把结果投递回界面线程显示：
+    // available 追加到下拉框（去重）并请求地理位置；rejected 只显示。
     void showTestResult(const QStringList &available, const QStringList &rejected);
 
-    // 启动时 / CDN 由关到开时 DNS 解析出的 A 记录：追加去重到 IP 列表。
-    // 只更新编辑框与配置，不触碰正在运行的代理（由用户手动「应用节点」）。
+    // 启动时 / CDN 由关到开时 DNS 解析出的地址：只追加到下拉框，
+    // 不回写编辑框、不触碰正在运行的代理（由用户手动「应用节点」）。
     void appendDnsAddresses(const QStringList &addresses);
+
+    // 地理位置查询结束：更新对应 IP 的下拉框条目文本。
+    void updateDnsAddressLocation(const QString &ip, const QString &location);
 
 signals:
     // 需要重启/停止本地代理子进程；由 SettingDialog 转给主窗口投递到网络线程。
@@ -40,12 +47,19 @@ signals:
     // 「测试节点」只探测、不改动正在运行的代理；由主窗口投递到网络线程。
     void cdnTestRequested(const QString &ipText);
 
+    // 新进入下拉框的 IP 需要查询地理位置；由对话框转发给控制器投递到网络线程。
+    void cdnLocationRequested(const QStringList &ips);
+
 private:
+    // 把地址追加进下拉单选框（按 IP 去重），返回本次实际新增的 IP。
+    QStringList addAddressesToCombo(const QStringList &addresses);
+    QString currentSelectedIp() const;
     void refreshSummary();
     void refreshControlsEnabled();
 
     QCheckBox *m_enableCb = nullptr;
     QSpinBox *m_portSb = nullptr;
+    QComboBox *m_ipCombo = nullptr;
     QPlainTextEdit *m_ipEdit = nullptr;
     QLabel *m_summary = nullptr;
     QLabel *m_testResult = nullptr;

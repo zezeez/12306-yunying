@@ -1,6 +1,7 @@
 #ifndef APP_CONTROLLERS_CDNSETTINGSCONTROLLER_H
 #define APP_CONTROLLERS_CDNSETTINGSCONTROLLER_H
 
+#include <QMap>
 #include <QObject>
 #include <QStringList>
 
@@ -29,6 +30,10 @@ public:
     // DNS 解析：把回调投递到网络线程执行，回调在网络线程触发。
     using DnsResolver = std::function<void(std::function<void(QStringList)>)>;
     using DnsCanceller = std::function<void()>;
+    // IP 地理位置批量查询：同样投递到网络线程，结果按 IP 索引。
+    using IpLocationResolver = std::function<void(
+        const QStringList &, std::function<void(const QMap<QString, QString> &)>)>;
+    using IpLocationCanceller = std::function<void()>;
 
     explicit CdnSettingsController(core::ConfigService *config, QObject *parent = nullptr);
     ~CdnSettingsController() override;
@@ -38,6 +43,8 @@ public:
     void setTestCanceller(TestCanceller canceller);
     void setDnsResolver(DnsResolver resolver);
     void setDnsCanceller(DnsCanceller canceller);
+    void setIpLocationResolver(IpLocationResolver resolver);
+    void setIpLocationCanceller(IpLocationCanceller canceller);
 
 public slots:
     // 配置变更意图：读当前配置三键，交给 applier 投递到网络线程。
@@ -51,12 +58,16 @@ public slots:
     void requestDnsAddresses();
     // 取消在途 DNS 解析（析构时也会调用）。
     void cancelDns();
+    // 为一批 IP（DNS 结果 / 测试通过节点）查询地理位置，结果按 IP 更新下拉框。
+    void requestIpLocations(const QStringList &ips);
 
 signals:
     // 探测结束，已在界面线程；窗口把它转发给设置对话框。
     void testFinished(const QStringList &available, const QStringList &rejected);
-    // DNS 解析结束，已在界面线程；窗口把它转发给设置对话框追加到 IP 列表。
+    // DNS 解析结束，已在界面线程；窗口把它转发给设置对话框追加到下拉框。
     void dnsAddressesReady(const QStringList &addresses);
+    // 地理位置查询结束，已在界面线程；窗口转发给设置对话框更新对应条目。
+    void ipLocationReady(const QMap<QString, QString> &locations);
 
 private:
     core::ConfigService *m_config = nullptr;
@@ -65,10 +76,14 @@ private:
     TestCanceller m_testCanceller;
     DnsResolver m_dnsResolver;
     DnsCanceller m_dnsCanceller;
+    IpLocationResolver m_ipLocationResolver;
+    IpLocationCanceller m_ipLocationCanceller;
     // R2-P3-03：测试代次。连续点"测试节点"时旧探测的迟到回包不得覆盖新一轮结果。
     core::flow::RoundToken m_test;
     // DNS 代次：启动解析与手动开启可能并发，旧回包不得覆盖新一轮。
     core::flow::RoundToken m_dns;
+    // 地理位置代次：DNS 与测试通过都可能发查询，旧回包不得覆盖新条目。
+    core::flow::RoundToken m_location;
 };
 
 } // namespace app

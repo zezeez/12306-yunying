@@ -48,6 +48,7 @@ class TempFileRegistry;
 namespace cdn {
 class Controller;
 class DnsResolver;
+class IpLocationResolver;
 class Prober;
 class Runtime;
 }
@@ -127,6 +128,14 @@ public:
     // 取消在途的 CDN DNS 解析（窗口析构时投递，先清回调再销毁网络栈）。
     void cancelCdnDnsResolve();
 
+    // DNS 结果 / 测试通过节点的位置查询：向 db-ip 批量查询，结果按 IP 回调；
+    // 必须在网络线程调用，done 也由本线程触发，由组合根投回界面线程。
+    void resolveIpLocations(const QStringList &ips,
+                            std::function<void(const QMap<QString, QString> &)> done);
+
+    // 取消在途的位置查询（窗口析构与关停时投递）。
+    void cancelIpLocationResolve();
+
     // 经停/中间站查询的重启入口：查票域只声明接口，实际执行者是 MidTrainQuery。
     void restartMidStationQuery(const QList<core::TrainIdentifyKey> &selectedTrains,
                                 const QMap<QString, QString> &trainNoMap,
@@ -157,6 +166,7 @@ private:
     std::unique_ptr<cdn::Prober> m_cdnProber;
     std::unique_ptr<cdn::Prober> m_cdnTestProber;
     std::unique_ptr<cdn::DnsResolver> m_cdnDns;
+    std::unique_ptr<cdn::IpLocationResolver> m_ipLocation;
     std::unique_ptr<cdn::Controller> m_cdnProxy;
     core::flow::RoundToken m_cdnGeneration;
     std::unique_ptr<HttpTransport> m_http;

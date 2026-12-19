@@ -104,6 +104,8 @@ const QList<ConfigBinding> &configBindings()
         // CDN 代理只在设置页与网络层之间流转，不进 ConfigData 快照。
         { kCdnProxyEnabled, nullptr, nullptr, false },
         { kCdnProxyIpList, nullptr, nullptr, false },
+        // 下拉框选中项与 ip_list 一样是 UI 自管键，不进 ConfigData 快照。
+        { kCdnProxySelectedIp, nullptr, nullptr, false },
         { kCdnProxyPort, nullptr, nullptr, false },
 
         // 通知：邮箱

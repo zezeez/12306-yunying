@@ -1153,14 +1153,22 @@ def fx_cdn_dns() -> None:
     files = [
         "include/net/cdn/dns_a.h",
         "src/net/cdn/dns_a.cpp",
+        "include/net/cdn/iplocation.h",
+        "src/net/cdn/iplocation.cpp",
         "src/net/netlib.pro",
         "src/net/networkstack.cpp",
+        "include/core/config/config_keys.h",
+        "src/core/config/config_schema.cpp",
+        "src/core/config/config_bindings.cpp",
         "src/app/views/dialogs/settings/cdnsettingspage.cpp",
+        "include/app/views/dialogs/settings/cdnsettingspage.h",
         "include/app/controllers/cdnsettingscontroller.h",
         "src/app/controllers/cdnsettingscontroller.cpp",
         "src/app/main.cpp",
         "src/app/shell/mainwindow.cpp",
-        "include/app/views/dialogs/settings/cdnsettingspage.h",
+        "include/app/shell/mainwindow.h",
+        "include/app/views/dialogs/settingdialog.h",
+        "src/app/views/dialogs/settingdialog.cpp",
         "tests/net/cdn/tst_cdn.cpp",
     ]
     with tempfile.TemporaryDirectory() as td:
@@ -1174,7 +1182,7 @@ def fx_cdn_dns() -> None:
         _copy_files(root2, files)
         page = root2 / "src/app/views/dialogs/settings/cdnsettingspage.cpp"
         text = page.read_text(encoding="utf-8")
-        marker = "void CdnSettingsPage::appendDnsAddresses("
+        marker = "void CdnSettingsPage::appendDnsAddresses(const QStringList &addresses)\n{"
         if marker in text:
             text = text.replace(marker,
                                 marker + "\n    emit cdnConfigChanged();", 1)
@@ -1209,6 +1217,33 @@ def fx_cdn_dns() -> None:
                    _gate_exit("check_cdn_dns", root4) != 0)
         else:
             record("cdn_dns", "漏掉 AAAA 解析必红", False, "夹具锚点缺失")
+    # 违规四：代理 IP 又从编辑框名单读取（丢掉下拉框单选语义）。
+    with tempfile.TemporaryDirectory() as td5:
+        root5 = Path(td5)
+        _copy_files(root5, files)
+        ctrl = root5 / "src/app/controllers/cdnsettingscontroller.cpp"
+        text = ctrl.read_text(encoding="utf-8")
+        if "core::kCdnProxySelectedIp" in text:
+            text = text.replace("core::kCdnProxySelectedIp", "core::kCdnProxyIpList", 1)
+            ctrl.write_text(text, encoding="utf-8")
+            record("cdn_dns", "回退到编辑框 IP 必红",
+                   _gate_exit("check_cdn_dns", root5) != 0)
+        else:
+            record("cdn_dns", "回退到编辑框 IP 必红", False, "夹具锚点缺失")
+    # 违规五：选中 IP 键只声明常量、不注册 schema（写入会被 ConfigStore 拒绝）。
+    with tempfile.TemporaryDirectory() as td6:
+        root6 = Path(td6)
+        _copy_files(root6, files)
+        schema = root6 / "src/core/config/config_schema.cpp"
+        text = schema.read_text(encoding="utf-8")
+        if "kCdnProxySelectedIp, ConfigValueType::String" in text:
+            text = text.replace("kCdnProxySelectedIp, ConfigValueType::String",
+                                "kCdnProxySelectedIp, ConfigValueType::Bool", 1)
+            schema.write_text(text, encoding="utf-8")
+            record("cdn_dns", "选中 IP 漏注册 schema 必红",
+                   _gate_exit("check_cdn_dns", root6) != 0)
+        else:
+            record("cdn_dns", "选中 IP 漏注册 schema 必红", False, "夹具锚点缺失")
 
 
 def fx_end_to_end_gates() -> None:

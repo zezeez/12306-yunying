@@ -5,6 +5,7 @@
 #include "core/config/configdata.h"
 
 #include <QCheckBox>
+#include <QComboBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPlainTextEdit>
@@ -40,6 +41,14 @@ void CdnSettingsPage::build(QTabWidget *tab)
     portRow->addWidget(m_portSb);
     portRow->addStretch();
 
+    m_ipCombo = new QComboBox;
+    m_ipCombo->setObjectName(QStringLiteral("cdnNodeCombo"));
+    m_ipCombo->setToolTip(tr("DNS 解析或测试通过的 CDN 节点；选中项作为代理 IP"));
+
+    QHBoxLayout *nodeRow = new QHBoxLayout;
+    nodeRow->addWidget(new QLabel(tr("可选 CDN 节点")));
+    nodeRow->addWidget(m_ipCombo, 1);
+
     m_ipEdit = new QPlainTextEdit;
     m_ipEdit->setPlaceholderText(tr("每行一个 IP，例如：\n1.2.3.4\n2001:db8::1"));
     m_ipEdit->setMinimumHeight(150);
@@ -70,7 +79,7 @@ void CdnSettingsPage::build(QTabWidget *tab)
         refreshControlsEnabled();
         refreshSummary();
         emit cdnConfigChanged();
-        // 从关到开：触发一次 DNS 地址解析，把节点补进编辑框。
+        // 从关到开：触发一次 DNS 地址解析，把节点补进下拉单选框。
         // 初始化时 QSignalBlocker 已挡住 toggled，不会在构建期误触发。
         if (checked) {
             emit cdnEnabledFromOff();
@@ -86,6 +95,20 @@ void CdnSettingsPage::build(QTabWidget *tab)
         setting.setValue(core::kCdnProxyIpList, m_ipEdit->toPlainText());
         refreshSummary();
     });
+    connect(m_ipCombo, qOverload<int>(&QComboBox::currentIndexChanged), this,
+            [this](int index) {
+                if (index < 0) {
+                    return;
+                }
+                const QString ip = currentSelectedIp();
+                if (ip.isEmpty()) {
+                    return;
+                }
+                core::ConfigService &setting = m_settings;
+                setting.setValue(core::kCdnProxySelectedIp, ip);
+                // 用户主动切换节点：立即让 cdnproxy 切到新 IP。
+                emit cdnConfigChanged();
+            });
     connect(testPb, &QPushButton::clicked, this, [this]() {
         const QString text = m_ipEdit->toPlainText();
         m_settings.setValue(core::kCdnProxyIpList, text);
@@ -103,6 +126,10 @@ void CdnSettingsPage::build(QTabWidget *tab)
     connect(applyPb, &QPushButton::clicked, this, [this]() {
         core::ConfigService &setting = m_settings;
         setting.setValue(core::kCdnProxyIpList, m_ipEdit->toPlainText());
+        const QString ip = currentSelectedIp();
+        if (!ip.isEmpty()) {
+            setting.setValue(core::kCdnProxySelectedIp, ip);
+        }
         emit cdnConfigChanged();
     });
 
@@ -111,9 +138,15 @@ void CdnSettingsPage::build(QTabWidget *tab)
         const QSignalBlocker enableBlock(m_enableCb);
         const QSignalBlocker portBlock(m_portSb);
         const QSignalBlocker ipBlock(m_ipEdit);
+        const QSignalBlocker comboBlock(m_ipCombo);
         m_enableCb->setChecked(setting.value(core::kCdnProxyEnabled, false).toBool());
         m_portSb->setValue(setting.value(core::kCdnProxyPort, 8899).toInt());
         m_ipEdit->setPlainText(setting.value(core::kCdnProxyIpList, QString()).toString());
+        // 上次选中的节点直接作为第 0 项恢复；初始化不触发配置写入/代理重启。
+        const QString selected = setting.value(core::kCdnProxySelectedIp, QString()).toString();
+        if (!selected.isEmpty()) {
+            m_ipCombo->addItem(selected, selected);
+        }
     }
     refreshControlsEnabled();
     refreshSummary();
@@ -122,7 +155,8 @@ void CdnSettingsPage::build(QTabWidget *tab)
     layout->addWidget(hint);
     layout->addWidget(m_enableCb);
     layout->addLayout(portRow);
-    layout->addWidget(new QLabel(tr("CDN 节点 IP（每行一个）")));
+    layout->addLayout(nodeRow);
+    layout->addWidget(new QLabel(tr("手动测试 IP（每行一个，只用于测试节点）")));
     layout->addWidget(m_ipEdit);
     layout->addWidget(m_summary);
     layout->addWidget(m_testResult);
@@ -140,6 +174,12 @@ void CdnSettingsPage::build(QTabWidget *tab)
 
 void CdnSettingsPage::showTestResult(const QStringList &available, const QStringList &rejected)
 {
+    // 测试通过的 IP 进下拉单选框，并走同一条地理位置查询链路；
+    // 未通过的只在结果里显示，不入框。
+    const QStringList added = addAddressesToCombo(available);
+    if (!added.isEmpty()) {
+        emit cdnLocationRequested(added);
+    }
     if (m_testResult == nullptr) {
         return;
     }
@@ -163,42 +203,68 @@ void CdnSettingsPage::showTestResult(const QStringList &available, const QString
 
 void CdnSettingsPage::appendDnsAddresses(const QStringList &addresses)
 {
-    if (m_ipEdit == nullptr || addresses.isEmpty()) {
+    // DNS 结果只进下拉单选框：编辑框保持用户手动输入，不被自动回写。
+    const QStringList added = addAddressesToCombo(addresses);
+    if (added.isEmpty()) {
         return;
     }
-    // 解析已有行（保留注释与空行），按「去掉行内注释后的裸地址」去重，
-    // 新解析结果追加到末尾。只改编辑框：其 textChanged 会同步写 kCdnProxyIpList，
-    // 不触发 cdnConfigChanged，因此不会重启代理。
-    QStringList lines = m_ipEdit->toPlainText().split(QLatin1Char('\n'));
-    QSet<QString> seen;
-    for (const QString &line : lines) {
-        const QString trimmed = line.trimmed();
-        if (!trimmed.isEmpty() && !trimmed.startsWith(QLatin1Char('#'))) {
-            seen.insert(trimmed);
+    emit cdnLocationRequested(added);
+    if (m_testResult != nullptr) {
+        m_testResult->setText(tr("DNS 解析完成：新增 %1 个可选节点（点击“应用节点”生效）。")
+                                  .arg(added.size()));
+    }
+}
+
+void CdnSettingsPage::updateDnsAddressLocation(const QString &ip, const QString &location)
+{
+    if (m_ipCombo == nullptr || ip.isEmpty() || location.isEmpty()) {
+        return;
+    }
+    for (int i = 0; i < m_ipCombo->count(); ++i) {
+        if (m_ipCombo->itemData(i).toString() == ip) {
+            m_ipCombo->setItemText(i, QStringLiteral("%1 - %2").arg(ip, location));
+            break;
         }
     }
-    int added = 0;
+}
+
+QStringList CdnSettingsPage::addAddressesToCombo(const QStringList &addresses)
+{
+    QStringList added;
+    if (m_ipCombo == nullptr) {
+        return added;
+    }
+    core::ConfigService &setting = m_settings;
+    QSet<QString> seen;
+    for (int i = 0; i < m_ipCombo->count(); ++i) {
+        seen.insert(m_ipCombo->itemData(i).toString());
+    }
     for (const QString &address : addresses) {
-        const QString trimmed = address.trimmed();
-        if (trimmed.isEmpty() || seen.contains(trimmed)) {
+        const QString ip = address.trimmed();
+        if (ip.isEmpty() || seen.contains(ip)) {
             continue;
         }
-        seen.insert(trimmed);
-        lines.append(trimmed);
-        ++added;
+        seen.insert(ip);
+        m_ipCombo->addItem(ip, ip);
+        added.append(ip);
     }
-    if (added == 0) {
-        return;
+    if (!added.isEmpty() && m_ipCombo->currentIndex() < 0) {
+        // 首项自动选中但不触发 cdnConfigChanged：与旧行为一致，不自动重启代理。
+        const QSignalBlocker comboBlock(m_ipCombo);
+        m_ipCombo->setCurrentIndex(0);
+        setting.setValue(core::kCdnProxySelectedIp, m_ipCombo->itemData(0).toString());
     }
-    const QSignalBlocker ipBlock(m_ipEdit);
-    m_ipEdit->setPlainText(lines.join(QLatin1Char('\n')));
-    // QSignalBlocker 期间 textChanged 不触发，这里显式写一次配置。
-    m_settings.setValue(core::kCdnProxyIpList, m_ipEdit->toPlainText());
     refreshSummary();
-    if (m_testResult != nullptr) {
-        m_testResult->setText(tr("DNS 解析完成：新增 %1 个节点（点击“应用节点”生效）。")
-                                  .arg(added));
+    return added;
+}
+
+QString CdnSettingsPage::currentSelectedIp() const
+{
+    if (m_ipCombo == nullptr) {
+        return QString();
     }
+    const int index = m_ipCombo->currentIndex();
+    return index < 0 ? QString() : m_ipCombo->itemData(index).toString();
 }
 
 void CdnSettingsPage::refreshControlsEnabled()
@@ -206,6 +272,9 @@ void CdnSettingsPage::refreshControlsEnabled()
     const bool enabled = m_enableCb != nullptr && m_enableCb->isChecked();
     if (m_portSb != nullptr) {
         m_portSb->setEnabled(enabled);
+    }
+    if (m_ipCombo != nullptr) {
+        m_ipCombo->setEnabled(enabled);
     }
     if (m_ipEdit != nullptr) {
         m_ipEdit->setEnabled(enabled);
@@ -225,8 +294,12 @@ void CdnSettingsPage::refreshSummary()
             ++count;
         }
     }
-    m_summary->setText(tr("已填写 %1 个节点；点击“应用节点”后会先做 TLS 可用性测试"
-                          "（3 秒超时），只有可用节点交给代理。").arg(count));
+    const QString selected = currentSelectedIp();
+    m_summary->setText(tr("可选节点 %1 个，当前选中：%2；手动测试 IP %3 个。"
+                          "点击“应用节点”后代理只使用选中项。")
+                           .arg(m_ipCombo != nullptr ? m_ipCombo->count() : 0)
+                           .arg(selected.isEmpty() ? tr("无") : selected)
+                           .arg(count));
 }
 
 } // namespace app

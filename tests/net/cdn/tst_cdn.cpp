@@ -14,6 +14,7 @@
 #include "net/cdn/cdnprobe.h"
 #include "net/cdn/cdnproxy.h"
 #include "net/cdn/dns_a.h"
+#include "net/cdn/iplocation.h"
 
 namespace {
 
@@ -165,6 +166,10 @@ private slots:
     void dnsParseARecordsAndBoundaries();
     void dnsAaaaFormatCompressesZeroRun();
     void dnsResolverAggregatesAndDeduplicates();
+
+    // CDN 节点下拉框的地理位置查询：JSON 解析与批量注入回包。
+    void dnsParseIpLocation();
+    void dnsIpLocationResolverAggregates();
 };
 
 void CdnTest::parsesOneIpPerLine()
@@ -690,6 +695,48 @@ void CdnTest::dnsResolverAggregatesAndDeduplicates()
     collected.sort();
     expected.sort();
     QCOMPARE(collected, expected);
+}
+
+void CdnTest::dnsParseIpLocation()
+{
+    const QByteArray full = R"({"ip":"1.2.3.4","countryCode":"CN","countryName":"China","cityName":"Beijing"})";
+    QCOMPARE(net::cdn::parseIpLocation(full), QStringLiteral("Beijing, China"));
+    QCOMPARE(net::cdn::parseIpLocation(R"({"countryName":"China"})"),
+             QStringLiteral("China"));
+    QCOMPARE(net::cdn::parseIpLocation(R"({"countryCode":"CN"})"),
+             QStringLiteral("CN"));
+    QVERIFY(net::cdn::parseIpLocation("not json").isEmpty());
+}
+
+void CdnTest::dnsIpLocationResolverAggregates()
+{
+    net::cdn::IpLocationResolver::Fetcher fetcher =
+        [](const QUrl &url, std::function<void(QByteArray, bool)> done) {
+            const QString target = url.toString();
+            QByteArray body;
+            if (target.contains(QStringLiteral("1.2.3.4"))) {
+                body = R"({"cityName":"Beijing","countryName":"China"})";
+            } else if (target.contains(QStringLiteral("5.6.7.8"))) {
+                body = R"({"countryName":"China"})";
+            } else {
+                body = "not json";
+            }
+            QTimer::singleShot(0, [done, body]() { done(body, true); });
+        };
+    net::cdn::IpLocationResolver resolver(nullptr, fetcher, 500);
+
+    QMap<QString, QString> collected;
+    bool delivered = false;
+    resolver.start({ QStringLiteral("1.2.3.4"), QStringLiteral("5.6.7.8") },
+                   [&](const QMap<QString, QString> &locations) {
+                       collected = locations;
+                       delivered = true;
+                   });
+    QVERIFY(waitFor([&]() { return delivered; }, 2000));
+    QCOMPARE(collected.value(QStringLiteral("1.2.3.4")),
+             QStringLiteral("Beijing, China"));
+    QCOMPARE(collected.value(QStringLiteral("5.6.7.8")),
+             QStringLiteral("China"));
 }
 
 QTEST_MAIN(CdnTest)

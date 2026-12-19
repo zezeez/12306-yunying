@@ -1,17 +1,14 @@
 #!/usr/bin/env python3
-"""守住 CDN DNS A/AAAA 地址回填契约（启动完成 / CDN 由关到开各解析一次）。
+"""守住 CDN DNS / 节点下拉框 / IP 地理位置回填契约。
 
 检查项：
-  1. dns_a.h 提供 12 台公共 DNS 清单、kyfw.12306.cn 查询目标、纯函数
-     buildAQuery/buildAaaaQuery/parseARecords/parseAddressRecords 与可注入
-     Querier 的 DnsResolver；
-  2. dns_a.cpp 在 NET_CDN_DNS_IPV6 宏下解析 A(1) 与 AAAA(28)，默认只收 A；
-     做边界校验（skipName 限跳 / RDLENGTH 4 与 16 字节校验 / 事务号匹配），
-     用 RoundToken 代次过滤迟到回包；
-  3. CdnSettingsPage 追加去重（只填编辑框+配置，不触发 cdnConfigChanged）；
-  4. 两个触发点：启动完成（main.cpp 双 timer 后，仅 CDN 开启）与 CDN 从关到开
-     （cdnEnabledFromOff 信号链）；
-  5. tst_cdn 含解析边界与汇总去重的运行时用例。
+  1. dns_a.h/.cpp：12 台公共 DNS、kyfw.12306.cn、A/AAAA（宏可选）解析边界与代次；
+  2. iplocation.h/.cpp：db-ip 端点、JSON 位置解析、可注入 Fetcher、代次与超时；
+  3. NetworkStack：DNS 与位置查询的网络线程入口/取消入口齐全；
+  4. CdnSettingsPage：DNS 与测试通过 IP 只进下拉框，编辑框不再接收自动结果；
+     选中 IP 持久化到 kCdnProxySelectedIp，且真正投递给 cdnproxy；
+  5. 信号链：页面 → SettingDialog → MainWindow → CdnSettingsController 双向打通；
+  6. tst_cdn 含 DNS 与位置查询的运行时用例。
 
 用法：python scripts/check_cdn_dns.py [--root DIR]
 退出码 0 = 通过；1 = 违规。
@@ -30,22 +27,35 @@ def strip_comments(text: str) -> str:
     return text
 
 
+def function_body(text: str, header_re: str) -> str | None:
+    m = re.search(header_re, text)
+    if m is None:
+        return None
+    brace = text.find("{", m.end())
+    if brace < 0:
+        return None
+    depth = 0
+    for i in range(brace, len(text)):
+        if text[i] == "{":
+            depth += 1
+        elif text[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return text[brace + 1:i]
+    return None
+
+
 def findings(root: Path) -> list[str]:
     problems: list[str] = []
 
+    # ---------- 1. DNS 解析器 ----------
     h = root / "include/net/cdn/dns_a.h"
     cpp = root / "src/net/cdn/dns_a.cpp"
-    if not h.exists():
-        problems.append("include/net/cdn/dns_a.h 不存在")
-    if not cpp.exists():
-        problems.append("src/net/cdn/dns_a.cpp 不存在")
-    if problems:
+    if not h.exists() or not cpp.exists():
+        problems.append("dns_a.h / dns_a.cpp 不存在")
         return problems
-
     header = strip_comments(h.read_text(encoding="utf-8"))
     impl = strip_comments(cpp.read_text(encoding="utf-8"))
-
-    # 1. 查询目标与 12 台服务器清单
     if '"kyfw.12306.cn"' not in header:
         problems.append("dns_a.h 查询目标必须是 kyfw.12306.cn")
     for token in ("buildAQuery", "buildAaaaQuery", "parseARecords",
@@ -56,7 +66,6 @@ def findings(root: Path) -> list[str]:
             problems.append(f"dns_a.h 缺少 {token}")
     if "kCdnDnsQueriesPerServer = 1" not in header:
         problems.append("dns_a.h 必须默认关闭 IPv6（每服务器 1 条查询）")
-    # 服务器清单至少 12 个字面量地址
     server_block = header[header.find("dnsServers"):]
     server_block = server_block[:server_block.find("}")]
     ips = re.findall(r'QStringLiteral\("(\d+\.\d+\.\d+\.\d+)"\)', server_block)
@@ -65,8 +74,6 @@ def findings(root: Path) -> list[str]:
     for must in ("8.8.8.8", "114.114.114.114", "223.6.6.6", "1.2.4.8", "210.2.4.8"):
         if must not in ips:
             problems.append(f"dnsServers 缺少历史地址 {must}")
-
-    # 2. 解析边界与代次
     for token in ("skipName", "maxJumps", "readU16", "rdlength", "kMaxPacketBytes",
                   "m_round.begin()", "m_ids.contains"):
         if token not in impl:
@@ -77,69 +84,156 @@ def findings(root: Path) -> list[str]:
         if token not in impl:
             problems.append(f"dns_a.cpp 缺少 A/AAAA 双栈契约 {token}")
 
-    # netlib 必须编译 dns_a.cpp
-    net_pro = (root / "src/net/netlib.pro").read_text(encoding="utf-8")
-    if "cdn/dns_a.cpp" not in net_pro:
-        problems.append("netlib.pro 未编译 cdn/dns_a.cpp")
+    # ---------- 2. IP 地理位置查询 ----------
+    loc_h = root / "include/net/cdn/iplocation.h"
+    loc_cpp = root / "src/net/cdn/iplocation.cpp"
+    if not loc_h.exists() or not loc_cpp.exists():
+        problems.append("iplocation.h / iplocation.cpp 不存在")
+    else:
+        loc_raw = loc_h.read_text(encoding="utf-8")
+        lh = strip_comments(loc_raw)
+        li = strip_comments(loc_cpp.read_text(encoding="utf-8"))
+        for token in ("kIpLocationEndpoint", "parseIpLocation",
+                      "class IpLocationResolver", "Fetcher", "RoundToken",
+                      "cancel()"):
+            if token not in lh:
+                problems.append(f"iplocation.h 缺少 {token}")
+        if "http://api.db-ip.com/v2/free/" not in loc_raw:
+            problems.append("iplocation.h 端点不是 db-ip free API")
+        for token in ("QJsonDocument", "QJsonObject", "QNetworkAccessManager",
+                      "m_round.begin()", "m_round.isCurrent", "onFetched"):
+            if token not in li:
+                problems.append(f"iplocation.cpp 缺少位置查询契约 {token}")
 
-    # 3. NetworkStack 暴露投递入口
+    net_pro = (root / "src/net/netlib.pro").read_text(encoding="utf-8")
+    for token in ("cdn/dns_a.cpp", "cdn/iplocation.cpp",
+                  "../../include/net/cdn/dns_a.h",
+                  "../../include/net/cdn/iplocation.h"):
+        if token not in net_pro:
+            problems.append(f"netlib.pro 未编译/声明 {token}")
+
+    # ---------- 3. NetworkStack 入口 ----------
     stack = (root / "src/net/networkstack.cpp").read_text(encoding="utf-8")
-    for token in ("resolveCdnAddresses", "cancelCdnDnsResolve", "m_cdnDns"):
+    for token in ("resolveCdnAddresses", "cancelCdnDnsResolve", "m_cdnDns",
+                  "resolveIpLocations", "cancelIpLocationResolve", "m_ipLocation"):
         if token not in stack:
             problems.append(f"networkstack.cpp 缺少 {token}")
 
-    # 4. 追加去重：只改编辑框 + 显式写配置，不触发 cdnConfigChanged
+    # ---------- 4. 配置键 ----------
+    keys = (root / "include/core/config/config_keys.h").read_text(encoding="utf-8")
+    if "kCdnProxySelectedIp" not in keys:
+        problems.append("config_keys.h 缺少 kCdnProxySelectedIp")
+    # 只有常量还不够：ConfigStore::setValue() 对未注册键直接拒绝写入。
+    schema = (root / "src/core/config/config_schema.cpp").read_text(encoding="utf-8")
+    bindings = (root / "src/core/config/config_bindings.cpp").read_text(encoding="utf-8")
+    if "kCdnProxySelectedIp, ConfigValueType::String" not in schema:
+        problems.append("config_schema.cpp 缺少 kCdnProxySelectedIp 的 String 条目")
+    if "{ kCdnProxySelectedIp, nullptr, nullptr, false }" not in bindings:
+        problems.append("config_bindings.cpp 缺少 kCdnProxySelectedIp 的 UI 自管绑定")
+
+    # ---------- 5. 设置页：DNS / 测试通过只进下拉框 ----------
     page = strip_comments((root / "src/app/views/dialogs/settings/cdnsettingspage.cpp")
                           .read_text(encoding="utf-8"))
-    m = re.search(r"void CdnSettingsPage::appendDnsAddresses\([^)]*\)\s*\{([\s\S]*?)\n\}", page)
-    if m is None:
+    page_h = (root / "include/app/views/dialogs/settings/cdnsettingspage.h").read_text(encoding="utf-8")
+    if "QComboBox *m_ipCombo" not in page_h:
+        problems.append("cdnsettingspage.h 缺少 QComboBox 成员 m_ipCombo")
+    if "cdnLocationRequested" not in page_h:
+        problems.append("cdnsettingspage.h 缺少 cdnLocationRequested 信号")
+
+    append = function_body(page, r"void CdnSettingsPage::appendDnsAddresses\s*\(")
+    if append is None:
         problems.append("cdnsettingspage.cpp 缺少 appendDnsAddresses 实现")
     else:
-        body = m.group(1)
-        if "seen.contains" not in body or "lines.append" not in body:
-            problems.append("appendDnsAddresses 未做追加去重")
-        if "QSignalBlocker" not in body:
-            problems.append("appendDnsAddresses 必须用 QSignalBlocker 抑制 textChanged")
-        if "cdnConfigChanged" in body:
-            problems.append("appendDnsAddresses 不得触发 cdnConfigChanged（不能自动重启代理）")
+        for token in ("addAddressesToCombo", "cdnLocationRequested"):
+            if token not in append:
+                problems.append(f"appendDnsAddresses 缺少 {token}")
+        for token in ("m_ipEdit", "kCdnProxyIpList", "cdnConfigChanged"):
+            if token in append:
+                problems.append(f"appendDnsAddresses 不得触碰 {token}")
 
-    # 5. controller 的信号/代次/QPointer 保护
+    tested = function_body(page, r"void CdnSettingsPage::showTestResult\s*\(")
+    if tested is None:
+        problems.append("cdnsettingspage.cpp 缺少 showTestResult 实现")
+    else:
+        if "addAddressesToCombo(available)" not in tested:
+            problems.append("showTestResult 未把测试通过 IP 加入下拉框")
+        if "cdnLocationRequested" not in tested:
+            problems.append("showTestResult 未请求位置查询")
+
+    addfn = function_body(page, r"QStringList CdnSettingsPage::addAddressesToCombo\s*\(")
+    if addfn is None:
+        problems.append("cdnsettingspage.cpp 缺少 addAddressesToCombo 实现")
+    else:
+        for token in ("seen.contains", "addItem", "QSignalBlocker",
+                      "kCdnProxySelectedIp"):
+            if token not in addfn:
+                problems.append(f"addAddressesToCombo 缺少 {token}")
+        if "cdnConfigChanged" in addfn:
+            problems.append("addAddressesToCombo 不得自动重启代理")
+
+    locfn = function_body(page, r"void CdnSettingsPage::updateDnsAddressLocation\s*\(")
+    if locfn is None:
+        problems.append("cdnsettingspage.cpp 缺少 updateDnsAddressLocation 实现")
+    else:
+        for token in ("itemData", "setItemText"):
+            if token not in locfn:
+                problems.append(f"updateDnsAddressLocation 缺少 {token}")
+
+    # ---------- 6. 控制器：选中 IP 与位置信号 ----------
     ctrl_h = (root / "include/app/controllers/cdnsettingscontroller.h").read_text(encoding="utf-8")
     ctrl_cpp = strip_comments((root / "src/app/controllers/cdnsettingscontroller.cpp")
                               .read_text(encoding="utf-8"))
-    for token in ("dnsAddressesReady", "requestDnsAddresses", "cancelDns", "DnsResolver"):
+    for token in ("dnsAddressesReady", "requestDnsAddresses", "cancelDns",
+                  "DnsResolver", "ipLocationReady", "requestIpLocations",
+                  "setIpLocationResolver", "setIpLocationCanceller"):
         if token not in ctrl_h:
             problems.append(f"cdnsettingscontroller.h 缺少 {token}")
     for token in ("QPointer<CdnSettingsController>", "m_dns.begin()",
-                  "m_dns.isCurrent(serial)", "qApp"):
+                  "m_dns.isCurrent(serial)", "m_location.begin()",
+                  "m_location.isCurrent(serial)", "qApp"):
         if token not in ctrl_cpp:
             problems.append(f"cdnsettingscontroller.cpp 缺少跨线程/代次守卫 {token}")
+    apply = function_body(ctrl_cpp, r"void CdnSettingsController::applyConfig\s*\(")
+    if apply is None:
+        problems.append("controller 缺少 applyConfig 实现")
+    else:
+        if "kCdnProxySelectedIp" not in apply:
+            problems.append("applyConfig 必须从 kCdnProxySelectedIp 读取代理 IP")
+        if "kCdnProxyIpList" in apply:
+            problems.append("applyConfig 不得再从编辑框 kCdnProxyIpList 读取代理 IP")
 
-    # 6. 两个触发点
+    # ---------- 7. 信号链与组合根 ----------
     main_cpp = strip_comments((root / "src/app/main.cpp").read_text(encoding="utf-8"))
     if "requestCdnDnsResolve()" not in main_cpp:
         problems.append("main.cpp 启动完成处未触发 DNS 解析")
     if "kCdnProxyEnabled, false).toBool()" not in main_cpp:
         problems.append("main.cpp 启动 DNS 解析未按 CDN 开启状态判定")
+    for token in ("setCdnIpLocationResolver", "cancelIpLocationResolve()",
+                  "kCdnProxySelectedIp, QString()).toString()"):
+        if token not in main_cpp:
+            problems.append(f"main.cpp 缺少位置查询/选中 IP 注入 {token}")
     mw = (root / "src/app/shell/mainwindow.cpp").read_text(encoding="utf-8")
-    if "cdnEnabledFromOff" not in mw:
-        problems.append("MainWindow 未接 CDN 从关到开的 DNS 触发")
-    page_h = (root / "include/app/views/dialogs/settings/cdnsettingspage.h").read_text(encoding="utf-8")
-    if "cdnEnabledFromOff" not in page_h:
-        problems.append("CdnSettingsPage 缺少 cdnEnabledFromOff 信号")
+    for token in ("cdnEnabledFromOff", "cdnLocationRequested", "ipLocationReady"):
+        if token not in mw:
+            problems.append(f"MainWindow 未接通 {token}")
+    sd_h = (root / "include/app/views/dialogs/settingdialog.h").read_text(encoding="utf-8")
+    sd_cpp = (root / "src/app/views/dialogs/settingdialog.cpp").read_text(encoding="utf-8")
+    for token in ("cdnLocationRequested", "updateCdnIpLocation"):
+        if token not in sd_h or token not in sd_cpp:
+            problems.append(f"SettingDialog 未接通 {token}")
 
-    # 7. 运行时用例
+    # ---------- 8. 运行时用例 ----------
     test = (root / "tests/net/cdn/tst_cdn.cpp").read_text(encoding="utf-8")
     for case in ("dnsQueryEncodesNameAndType", "dnsParseARecordsAndBoundaries",
-                 "dnsAaaaFormatCompressesZeroRun",
-                 "dnsResolverAggregatesAndDeduplicates"):
+                 "dnsAaaaFormatCompressesZeroRun", "dnsResolverAggregatesAndDeduplicates",
+                 "dnsParseIpLocation", "dnsIpLocationResolverAggregates"):
         if case not in test:
-            problems.append(f"tst_cdn.cpp 缺少 DNS 用例 {case}")
+            problems.append(f"tst_cdn.cpp 缺少用例 {case}")
     return problems
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="检查 CDN DNS A/AAAA 地址回填契约")
+    ap = argparse.ArgumentParser(description="检查 CDN DNS/节点下拉框/位置回填契约")
     ap.add_argument("--root", default=str(Path(__file__).resolve().parent.parent))
     args = ap.parse_args()
     problems = findings(Path(args.root).resolve())
@@ -148,7 +242,7 @@ def main() -> int:
         for item in problems:
             print("  " + item)
         return 1
-    print("OK: CDN DNS A/AAAA 地址查询/解析/回填/触发契约完整")
+    print("OK: CDN DNS/节点下拉框/位置回填契约完整")
     return 0
 
 

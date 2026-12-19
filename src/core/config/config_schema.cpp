@@ -29,6 +29,7 @@ const QList<ConfigField> &configFields()
         { kCandidateSettingPrioCandidate, ConfigValueType::Bool, QVariant(false) },
         { kCdnProxyEnabled, ConfigValueType::Bool, QVariant(false) },
         { kCdnProxyIpList, ConfigValueType::String, QVariant(QString::fromLatin1("")) },
+        { kCdnProxySelectedIp, ConfigValueType::String, QVariant(QString::fromLatin1("")) },
         { kCdnProxyPort, ConfigValueType::Int, QVariant(8899) },
         { kEmailNotifyAdvanceMode, ConfigValueType::Bool, QVariant(false) },
         { kEmailNotifyAuthCode, ConfigValueType::String, QVariant(QString::fromLatin1("")) },

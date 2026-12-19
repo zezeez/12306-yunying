@@ -82,6 +82,8 @@ void SettingDialog::setUp()
             this, &SettingDialog::cdnEnabledFromOff);
     connect(m_cdnPage, &app::CdnSettingsPage::cdnTestRequested,
             this, &SettingDialog::cdnTestRequested);
+    connect(m_cdnPage, &app::CdnSettingsPage::cdnLocationRequested,
+            this, &SettingDialog::cdnLocationRequested);
 
     m_generalPage->build(m_tabWidget);
     m_grabPage->build(m_tabWidget);
@@ -214,6 +216,16 @@ void SettingDialog::appendCdnDnsAddresses(const QStringList &addresses)
 {
     if (m_cdnPage != nullptr) {
         m_cdnPage->appendDnsAddresses(addresses);
+    }
+}
+
+void SettingDialog::updateCdnIpLocation(const QMap<QString, QString> &locations)
+{
+    if (m_cdnPage == nullptr) {
+        return;
+    }
+    for (auto it = locations.constBegin(); it != locations.constEnd(); ++it) {
+        m_cdnPage->updateDnsAddressLocation(it.key(), it.value());
     }
 }
 

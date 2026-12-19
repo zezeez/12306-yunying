@@ -601,3 +601,27 @@ qmake ... "DEFINES+=NET_CDN_DNS_IPV6"
 - **宏开启**：临时加宏后全量 `nmake` 退出码 0；`tst_cdn` **21/21**，其中 AAAA 查询/QTYPE、RFC 5952 格式化和 A+AAAA 聚合用例均实际执行并通过；随后已移除临时宏并恢复默认构建。
 - **门禁**：**54/54 全部通过**；**135/135 夹具符合预期**（新增「漏掉 AAAA 解析必红」）。
 - 日志：`build/r2_build_ipv6_macro_default.log`、`build/r2_build_ipv6_macro_on.log`、`build/r2_build_ipv6_macro_restore.log`、`build/r2_tests_ipv6_default.log`、`build/r2_tests_ipv6_default_summary.txt`。
+
+### 9.10 CDN 节点下拉单选与 IP 地理位置回填（2026-12-19）
+
+> 用户要求：CDN 设置页新增下拉单选框；DNS 解析出的 IP 不再回写编辑框，
+> 改为加入下拉框；解析到 IP 后请求 `http://api.db-ip.com/v2/free/` 查询地理位置，
+> 更新到对应条目；送给 cdnproxy 的 IP 只取下拉框当前选中项。
+> 后续补充：编辑框里手动测试且结果 available 的 IP，也要追加进下拉框并查询位置。
+
+| 环节 | 改动 |
+|---|---|
+| 节点下拉框 | `CdnSettingsPage` 新增 `QComboBox m_ipCombo`（objectName `cdnNodeCombo`）；DNS 结果与测试通过 IP 都经 `addAddressesToCombo()` 按裸地址去重追加，编辑框保持纯手动测试输入，不再接收自动回填。首项自动选中但不触发 `cdnConfigChanged`，不自动重启代理。 |
+| 选中 IP 持久化 | 新增配置键 `kCdnProxySelectedIp`，并在 `config_schema.cpp` / `config_bindings.cpp` 注册为 UI 自管 String 键（实测发现只加常量会被 `ConfigStore::setValue()` 以"未声明"拒绝，已补注册并把该条件纳入门禁）。切换下拉项立即写入配置并触发 `cdnConfigChanged`；`applyConfig()` 和启动恢复只读这个键，不再从 `kCdnProxyIpList` 取 IP，因此 cdnproxy 只拿当前选中的那一个 IP。 |
+| 位置查询 | 新增 `include/net/cdn/iplocation.h` + `src/net/cdn/iplocation.cpp`：`parseIpLocation()` 从 db-ip JSON 取 city/country（RFC 风格回退到 code）；`IpLocationResolver` 在网络线程并发请求每台 IP，3 秒硬超时、`RoundToken` 代次过滤迟到回包、可注入 `Fetcher` 做确定性单测。`NetworkStack` 持有 `m_ipLocation`，暴露 `resolveIpLocations()` / `cancelIpLocationResolve()`，shutdown 与析构按逆序回收。 |
+| 信号链 | `cdnLocationRequested` 从页面经 `SettingDialog` → `MainWindow` → `CdnSettingsController::requestIpLocations()` 投递到网络线程；回包经 `qApp` invocation context + `QPointer` + 代次校验回界面线程，`ipLocationReady` 原路返回并调用 `updateDnsAddressLocation()` 按 IP 更新条目文本。 |
+| API 直连 | db-ip 域名不在 CDN 代理白名单里，位置查询走 `QNetworkAccessManager` 直连；不复用 Proxy Factory，避免"用待探测节点去查询该节点位置"的循环依赖。 |
+| 门禁/测试 | `check_cdn_dns.py` 扩展为节点下拉框/位置查询/选中 IP 契约（含 appendDnsAddresses 不得触碰编辑框、applyConfig 不得读 kCdnProxyIpList）；`selftest_gates.py` 新增端到端违规必红夹具；`tst_cdn` 新增 `dnsParseIpLocation()` 与 `dnsIpLocationResolverAggregates()`。 |
+
+**验证结果（第六批）**
+
+- **门禁**：**54/54 全部通过**；**137/137 夹具符合预期**（新增「选中 IP 漏注册 schema 必红」）；`PROJECT_STATUS.md` 与代码一致。
+- **默认构建**：全量 `nmake` 退出码 0；31 套件、**676 用例 0 失败**（上批 674 + 新增 2 条）；`tst_cdn` 23/23、`tst_config` 50/50。
+- **IPv6 宏开启**：临时定义 `NET_CDN_DNS_IPV6` 后全量 `nmake` 退出码 0，`tst_cdn` 23/23；随后已移除宏并恢复默认构建，再次全量 `nmake` 退出码 0、`tst_cdn` 23/23。
+- **范围说明**：db-ip 的真实网络响应未在本机联网验证；位置解析与批量聚合通过可注入 `Fetcher` 的确定性单测覆盖。
+- 日志：`build/r2_build_node_selection.log`、`build/r2_build_node_selection_ipv6_on.log`、`build/r2_build_node_selection_restore.log`、`build/r2_build_node_selection_final.log`、`build/r2_tests_node_selection_final_summary.txt`、`build/r2_tests_node_selection_final.log`。

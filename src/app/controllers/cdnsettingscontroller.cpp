@@ -49,6 +49,16 @@ void CdnSettingsController::setDnsCanceller(DnsCanceller canceller)
     m_dnsCanceller = std::move(canceller);
 }
 
+void CdnSettingsController::setIpLocationResolver(IpLocationResolver resolver)
+{
+    m_ipLocationResolver = std::move(resolver);
+}
+
+void CdnSettingsController::setIpLocationCanceller(IpLocationCanceller canceller)
+{
+    m_ipLocationCanceller = std::move(canceller);
+}
+
 void CdnSettingsController::applyConfig()
 {
     if (!m_configApplier || m_config == nullptr) {
@@ -56,8 +66,10 @@ void CdnSettingsController::applyConfig()
     }
     const bool enabled = m_config->value(core::kCdnProxyEnabled, false).toBool();
     const int port = m_config->value(core::kCdnProxyPort, 8899).toInt();
-    const QString ips = m_config->value(core::kCdnProxyIpList, QString()).toString();
-    m_configApplier(enabled, port, ips);
+    // 真正投递给 cdnproxy 的只有下拉单选框当前选中的那一个 IP（见设置页
+    // 对 kCdnProxySelectedIp 的写入）；编辑框只保留给「测试节点」手动输入。
+    const QString selectedIp = m_config->value(core::kCdnProxySelectedIp, QString()).toString();
+    m_configApplier(enabled, port, selectedIp);
 }
 
 void CdnSettingsController::testNodes(const QString &ipText)
@@ -125,9 +137,35 @@ void CdnSettingsController::requestDnsAddresses()
 void CdnSettingsController::cancelDns()
 {
     m_dns.invalidate();
+    m_location.invalidate();
     if (m_dnsCanceller) {
         m_dnsCanceller();
     }
+    if (m_ipLocationCanceller) {
+        m_ipLocationCanceller();
+    }
+}
+
+void CdnSettingsController::requestIpLocations(const QStringList &ips)
+{
+    if (!m_ipLocationResolver || ips.isEmpty()) {
+        return;
+    }
+    // 与 DNS/探测同构：网络线程回调 → qApp invocation context → 界面线程
+    // QPointer 判活 + RoundToken 代次校验，旧批次不得覆盖新条目。
+    const quint64 serial = m_location.begin();
+    QPointer<CdnSettingsController> self(this);
+    m_ipLocationResolver(ips, [self, serial](const QMap<QString, QString> &locations) {
+        QMetaObject::invokeMethod(
+            qApp,
+            [self, serial, locations]() {
+                if (!self || !self->m_location.isCurrent(serial)) {
+                    return;
+                }
+                emit self->ipLocationReady(locations);
+            },
+            Qt::QueuedConnection);
+    });
 }
 
 } // namespace app

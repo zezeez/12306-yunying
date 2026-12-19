@@ -233,6 +233,12 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
                     settingDialog->appendCdnDnsAddresses(addresses);
                 }
             });
+    connect(m_cdnController, &app::CdnSettingsController::ipLocationReady,
+            this, [this](const QMap<QString, QString> &locations) {
+                if (settingDialog != nullptr) {
+                    settingDialog->updateCdnIpLocation(locations);
+                }
+            });
 
     // 停止请求只表达「该停了」：调幂等的 stopGrab()，不走 toggle()。
     // toggle() 是界面入口，会按当前状态决定启动还是停止——用它来表达
@@ -653,6 +659,8 @@ void MainWindow::connectServiceEvents()
             m_cdnController, &app::CdnSettingsController::requestDnsAddresses);
     connect(settingDialog, &SettingDialog::cdnTestRequested,
             m_cdnController, &app::CdnSettingsController::testNodes);
+    connect(settingDialog, &SettingDialog::cdnLocationRequested,
+            m_cdnController, &app::CdnSettingsController::requestIpLocations);
 }
 
 void MainWindow::updateLatencyChart(int d)
@@ -1472,6 +1480,22 @@ void MainWindow::setCdnDnsCanceller(std::function<void()> canceller)
 {
     if (m_cdnController != nullptr) {
         m_cdnController->setDnsCanceller(std::move(canceller));
+    }
+}
+
+void MainWindow::setCdnIpLocationResolver(
+    std::function<void(const QStringList &,
+                       std::function<void(const QMap<QString, QString> &)>)> resolver)
+{
+    if (m_cdnController != nullptr) {
+        m_cdnController->setIpLocationResolver(std::move(resolver));
+    }
+}
+
+void MainWindow::setCdnIpLocationCanceller(std::function<void()> canceller)
+{
+    if (m_cdnController != nullptr) {
+        m_cdnController->setIpLocationCanceller(std::move(canceller));
     }
 }
 

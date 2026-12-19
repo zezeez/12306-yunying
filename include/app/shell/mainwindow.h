@@ -110,6 +110,11 @@ public:
     void setCdnDnsResolver(std::function<void(std::function<void(QStringList)>)> resolver);
     void setCdnDnsCanceller(std::function<void()> canceller);
 
+    // 由组合根注入：把下拉框新增 IP 的地理位置查询投递到网络线程。
+    void setCdnIpLocationResolver(std::function<void(
+        const QStringList &, std::function<void(const QMap<QString, QString> &)>)> resolver);
+    void setCdnIpLocationCanceller(std::function<void()> canceller);
+
     // 启动时（CDN 已开启）触发一次 DNS 解析；由组合根在启动完成后调用。
     void requestCdnDnsResolve();
 

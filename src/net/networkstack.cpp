@@ -3,6 +3,7 @@
 #include "net/cdn/cdnproxy.h"
 #include "net/cdn/cdnprobe.h"
 #include "net/cdn/dns_a.h"
+#include "net/cdn/iplocation.h"
 #include "net/transport/httptransport.h"
 #include "net/contracts/iloginservice.h"
 #include "net/contracts/ipayservice.h"
@@ -87,6 +88,9 @@ NetworkStack::NetworkStack(core::LogBus &logBus, net::PresentationMessages messa
     m_cdnProber.reset(new cdn::Prober(&m_logBus, cdn::Prober::Probe(), cdn::kProbeTimeoutMs, this));
     m_cdnTestProber.reset(new cdn::Prober(&m_logBus, cdn::Prober::Probe(), cdn::kProbeTimeoutMs, this));
     m_cdnDns.reset(new cdn::DnsResolver(&m_logBus, cdn::DnsResolver::Querier(), 3000, this));
+    m_ipLocation.reset(new cdn::IpLocationResolver(&m_logBus,
+                                                   cdn::IpLocationResolver::Fetcher(),
+                                                   3000, this));
     m_cdnProxy.reset(new cdn::Controller(*m_cdnRuntime, &m_logBus, QString(), this));
 
     m_http.reset(new HttpTransport(*m_metrics, m_logBus, m_cdnRuntime.get()));
@@ -352,6 +356,34 @@ void NetworkStack::cancelCdnDnsResolve()
     }
 }
 
+void NetworkStack::resolveIpLocations(
+    const QStringList &ips,
+    std::function<void(const QMap<QString, QString> &)> done)
+{
+    if (QThread::currentThread() != thread()) {
+        m_logBus.post(QStringLiteral("CDN IP 地理位置入口被跨线程调用，已拒绝（应由 NetworkExecutor::post 投递）"));
+        return;
+    }
+    if (!m_ipLocation) {
+        if (done) {
+            done(QMap<QString, QString>());
+        }
+        return;
+    }
+    m_ipLocation->start(ips, std::move(done));
+}
+
+void NetworkStack::cancelIpLocationResolve()
+{
+    if (QThread::currentThread() != thread()) {
+        m_logBus.post(QStringLiteral("取消 CDN IP 地理位置入口被跨线程调用，已拒绝（应由 NetworkExecutor::post 投递）"));
+        return;
+    }
+    if (m_ipLocation) {
+        m_ipLocation->cancel();
+    }
+}
+
 void NetworkStack::wireDomainCollaboration()
 {
     // PAY-M5：支付域识别到 isRelogin / 登录页 HTML 时，经此回调触发登录域
@@ -510,6 +542,9 @@ void NetworkStack::shutdown()
     if (m_cdnDns) {
         m_cdnDns->cancel();
     }
+    if (m_ipLocation) {
+        m_ipLocation->cancel();
+    }
     if (m_cdnProxy) {
         m_cdnProxy->stop();
     }
@@ -552,6 +587,7 @@ void NetworkStack::shutdown()
     m_cdnProber.reset();
     m_cdnTestProber.reset();
     m_cdnDns.reset();
+    m_ipLocation.reset();
     m_cdnRuntime.reset();
     m_tempFiles.reset();
     m_session.reset();

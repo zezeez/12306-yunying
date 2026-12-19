@@ -19,6 +19,8 @@ constexpr const char *kCandidateSettingOnlyCandidate = "candidate_setting/only_c
 constexpr const char *kCandidateSettingPrioCandidate = "candidate_setting/prio_candidate";
 constexpr const char *kCdnProxyEnabled = "cdn_proxy/enabled";
 constexpr const char *kCdnProxyIpList = "cdn_proxy/ip_list";
+// 下拉单选框当前选中的 CDN 节点；真正投递给 cdnproxy 的唯一 IP 来源。
+constexpr const char *kCdnProxySelectedIp = "cdn_proxy/selected_ip";
 constexpr const char *kCdnProxyPort = "cdn_proxy/port";
 constexpr const char *kEmailNotifyAdvanceMode = "email_notify/advance_mode";
 constexpr const char *kEmailNotifyAuthCode = "email_notify/auth_code";

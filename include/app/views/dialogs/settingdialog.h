@@ -2,6 +2,7 @@
 #define SETTINGDIALOG_H
 
 #include <QDialog>
+#include <QMap>
 #include <QStringList>
 #include <QVector>
 
@@ -55,8 +56,11 @@ public slots:
     // 节点探测结束（已在界面线程）：把可用/不可用清单回写 CDN 设置页。
     void showCdnTestResult(const QStringList &available, const QStringList &rejected);
 
-    // DNS 解析出的 A 记录（已在界面线程）：追加到 CDN 节点编辑框。
+    // DNS 解析出的地址（已在界面线程）：追加到 CDN 节点下拉框。
     void appendCdnDnsAddresses(const QStringList &addresses);
+
+    // 地理位置查询结束（已在界面线程）：更新下拉框对应条目。
+    void updateCdnIpLocation(const QMap<QString, QString> &locations);
 
 signals:
     // 时间服务器变更后请求主窗口重新对时（应用级动作，不归设置页做）。
@@ -73,6 +77,9 @@ signals:
 
     // CDN 开关从关到开：主窗口触发一次 DNS A 记录解析。
     void cdnEnabledFromOff();
+
+    // 新进入下拉框的 IP（DNS 解析 / 测试通过）需要查询地理位置。
+    void cdnLocationRequested(const QStringList &ips);
 
     // CDN 设置页请求测试节点：只探测，不改动正在运行的代理。
     void cdnTestRequested(const QString &ipText);
