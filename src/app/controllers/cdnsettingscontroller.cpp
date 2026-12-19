@@ -21,6 +21,7 @@ CdnSettingsController::~CdnSettingsController()
     // 与随后 main() 里的 delete stack 在同一网络线程按 FIFO 执行，先取消回调、
     // 再销毁网络栈——不再依赖 NetworkStack 那个太晚的 cancel。
     cancelTest();
+    cancelDns();
 }
 
 void CdnSettingsController::setConfigApplier(ConfigApplier applier)
@@ -36,6 +37,16 @@ void CdnSettingsController::setTester(Tester tester)
 void CdnSettingsController::setTestCanceller(TestCanceller canceller)
 {
     m_testCanceller = std::move(canceller);
+}
+
+void CdnSettingsController::setDnsResolver(DnsResolver resolver)
+{
+    m_dnsResolver = std::move(resolver);
+}
+
+void CdnSettingsController::setDnsCanceller(DnsCanceller canceller)
+{
+    m_dnsCanceller = std::move(canceller);
 }
 
 void CdnSettingsController::applyConfig()
@@ -85,6 +96,37 @@ void CdnSettingsController::cancelTest()
     m_test.invalidate();
     if (m_testCanceller) {
         m_testCanceller();
+    }
+}
+
+void CdnSettingsController::requestDnsAddresses()
+{
+    if (!m_dnsResolver) {
+        return;
+    }
+    // 与 testNodes 同样的跨线程守卫：回调在网络线程触发，用 qApp 作 invocation
+    // context（QObject 析构时 Qt 自动丢弃指向它的排队事件），界面线程执行时
+    // 再用 QPointer 判活 + 代次校验，旧回包不得覆盖新一轮结果。
+    const quint64 serial = m_dns.begin();
+    QPointer<CdnSettingsController> self(this);
+    m_dnsResolver([self, serial](const QStringList &addresses) {
+        QMetaObject::invokeMethod(
+            qApp,
+            [self, serial, addresses]() {
+                if (!self || !self->m_dns.isCurrent(serial)) {
+                    return;
+                }
+                emit self->dnsAddressesReady(addresses);
+            },
+            Qt::QueuedConnection);
+    });
+}
+
+void CdnSettingsController::cancelDns()
+{
+    m_dns.invalidate();
+    if (m_dnsCanceller) {
+        m_dnsCanceller();
     }
 }
 

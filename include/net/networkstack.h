@@ -47,6 +47,7 @@ class TempFileRegistry;
 
 namespace cdn {
 class Controller;
+class DnsResolver;
 class Prober;
 class Runtime;
 }
@@ -119,6 +120,13 @@ public:
     // 网络线程仍持有指向窗口的 done。必须在网络线程调用。
     void cancelCdnTests();
 
+    // CDN 启动时向公共 DNS 查 kyfw.12306.cn 的 A 记录；结果按值回调，
+    // 由组合根投递回界面线程。由组合根经 executor() 投递，网络线程执行。
+    void resolveCdnAddresses(std::function<void(QStringList)> done);
+
+    // 取消在途的 CDN DNS 解析（窗口析构时投递，先清回调再销毁网络栈）。
+    void cancelCdnDnsResolve();
+
     // 经停/中间站查询的重启入口：查票域只声明接口，实际执行者是 MidTrainQuery。
     void restartMidStationQuery(const QList<core::TrainIdentifyKey> &selectedTrains,
                                 const QMap<QString, QString> &trainNoMap,
@@ -148,6 +156,7 @@ private:
     std::unique_ptr<cdn::Runtime> m_cdnRuntime;
     std::unique_ptr<cdn::Prober> m_cdnProber;
     std::unique_ptr<cdn::Prober> m_cdnTestProber;
+    std::unique_ptr<cdn::DnsResolver> m_cdnDns;
     std::unique_ptr<cdn::Controller> m_cdnProxy;
     core::flow::RoundToken m_cdnGeneration;
     std::unique_ptr<HttpTransport> m_http;

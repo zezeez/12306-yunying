@@ -9,6 +9,7 @@
 #include <QLabel>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QSet>
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QTabWidget>
@@ -69,6 +70,11 @@ void CdnSettingsPage::build(QTabWidget *tab)
         refreshControlsEnabled();
         refreshSummary();
         emit cdnConfigChanged();
+        // 从关到开：触发一次 DNS 地址解析，把节点补进编辑框。
+        // 初始化时 QSignalBlocker 已挡住 toggled，不会在构建期误触发。
+        if (checked) {
+            emit cdnEnabledFromOff();
+        }
     });
     connect(m_portSb, qOverload<int>(&QSpinBox::valueChanged), this, [this](int port) {
         core::ConfigService &setting = m_settings;
@@ -153,6 +159,46 @@ void CdnSettingsPage::showTestResult(const QStringList &available, const QString
     }
     m_testResult->setText(tr("测试完成：%1/%2 可用：%3")
                               .arg(available.size()).arg(total).arg(brief(available)));
+}
+
+void CdnSettingsPage::appendDnsAddresses(const QStringList &addresses)
+{
+    if (m_ipEdit == nullptr || addresses.isEmpty()) {
+        return;
+    }
+    // 解析已有行（保留注释与空行），按「去掉行内注释后的裸地址」去重，
+    // 新解析结果追加到末尾。只改编辑框：其 textChanged 会同步写 kCdnProxyIpList，
+    // 不触发 cdnConfigChanged，因此不会重启代理。
+    QStringList lines = m_ipEdit->toPlainText().split(QLatin1Char('\n'));
+    QSet<QString> seen;
+    for (const QString &line : lines) {
+        const QString trimmed = line.trimmed();
+        if (!trimmed.isEmpty() && !trimmed.startsWith(QLatin1Char('#'))) {
+            seen.insert(trimmed);
+        }
+    }
+    int added = 0;
+    for (const QString &address : addresses) {
+        const QString trimmed = address.trimmed();
+        if (trimmed.isEmpty() || seen.contains(trimmed)) {
+            continue;
+        }
+        seen.insert(trimmed);
+        lines.append(trimmed);
+        ++added;
+    }
+    if (added == 0) {
+        return;
+    }
+    const QSignalBlocker ipBlock(m_ipEdit);
+    m_ipEdit->setPlainText(lines.join(QLatin1Char('\n')));
+    // QSignalBlocker 期间 textChanged 不触发，这里显式写一次配置。
+    m_settings.setValue(core::kCdnProxyIpList, m_ipEdit->toPlainText());
+    refreshSummary();
+    if (m_testResult != nullptr) {
+        m_testResult->setText(tr("DNS 解析完成：新增 %1 个节点（点击“应用节点”生效）。")
+                                  .arg(added));
+    }
 }
 
 void CdnSettingsPage::refreshControlsEnabled()

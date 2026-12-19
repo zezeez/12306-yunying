@@ -78,6 +78,8 @@ void SettingDialog::setUp()
             this, &SettingDialog::optionalSettingChanged);
     connect(m_cdnPage, &app::CdnSettingsPage::cdnConfigChanged,
             this, &SettingDialog::cdnConfigChanged);
+    connect(m_cdnPage, &app::CdnSettingsPage::cdnEnabledFromOff,
+            this, &SettingDialog::cdnEnabledFromOff);
     connect(m_cdnPage, &app::CdnSettingsPage::cdnTestRequested,
             this, &SettingDialog::cdnTestRequested);
 
@@ -205,6 +207,13 @@ void SettingDialog::showCdnTestResult(const QStringList &available, const QStrin
 {
     if (m_cdnPage != nullptr) {
         m_cdnPage->showTestResult(available, rejected);
+    }
+}
+
+void SettingDialog::appendCdnDnsAddresses(const QStringList &addresses)
+{
+    if (m_cdnPage != nullptr) {
+        m_cdnPage->appendDnsAddresses(addresses);
     }
 }
 

@@ -227,6 +227,12 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
                     settingDialog->showCdnTestResult(available, rejected);
                 }
             });
+    connect(m_cdnController, &app::CdnSettingsController::dnsAddressesReady,
+            this, [this](const QStringList &addresses) {
+                if (settingDialog != nullptr) {
+                    settingDialog->appendCdnDnsAddresses(addresses);
+                }
+            });
 
     // 停止请求只表达「该停了」：调幂等的 stopGrab()，不走 toggle()。
     // toggle() 是界面入口，会按当前状态决定启动还是停止——用它来表达
@@ -643,6 +649,8 @@ void MainWindow::connectServiceEvents()
     // 已在构造函数里接到设置页，Qt 连接会在对话框析构时自动断开。
     connect(settingDialog, &SettingDialog::cdnConfigChanged,
             m_cdnController, &app::CdnSettingsController::applyConfig);
+    connect(settingDialog, &SettingDialog::cdnEnabledFromOff,
+            m_cdnController, &app::CdnSettingsController::requestDnsAddresses);
     connect(settingDialog, &SettingDialog::cdnTestRequested,
             m_cdnController, &app::CdnSettingsController::testNodes);
 }
@@ -1452,12 +1460,35 @@ void MainWindow::setCdnTestCanceller(std::function<void()> canceller)
     }
 }
 
+void MainWindow::setCdnDnsResolver(
+    std::function<void(std::function<void(QStringList)>)> resolver)
+{
+    if (m_cdnController != nullptr) {
+        m_cdnController->setDnsResolver(std::move(resolver));
+    }
+}
+
+void MainWindow::setCdnDnsCanceller(std::function<void()> canceller)
+{
+    if (m_cdnController != nullptr) {
+        m_cdnController->setDnsCanceller(std::move(canceller));
+    }
+}
+
+void MainWindow::requestCdnDnsResolve()
+{
+    if (m_cdnController != nullptr) {
+        m_cdnController->requestDnsAddresses();
+    }
+}
+
 MainWindow::~MainWindow()
 {
     // A4/T1：在窗口仍存活时先清掉网络侧在途探测回调。转发给控制器（它是本窗口
     // 子对象，先于 delete stack 析构）；控制器析构里也会再调一次，幂等。
     if (m_cdnController != nullptr) {
         m_cdnController->cancelTest();
+        m_cdnController->cancelDns();
     }
     delete ui;
 }

@@ -177,6 +177,19 @@ int main(int argc, char *argv[])
     };
     mainWindow->setCdnTestCanceller(cancelCdnTest);
 
+    // CDN DNS 解析（kyfw.12306.cn 的 A 记录）：投递到网络线程，结果回调在网络线程
+    // 触发后由 CdnSettingsController 排回界面线程追加到节点编辑框。
+    const auto resolveCdnDns = [stack](std::function<void(QStringList)> done) {
+        stack->executor()->post([stack, done]() {
+            stack->resolveCdnAddresses(done);
+        });
+    };
+    mainWindow->setCdnDnsResolver(resolveCdnDns);
+    const auto cancelCdnDns = [stack]() {
+        stack->executor()->post([stack]() { stack->cancelCdnDnsResolve(); });
+    };
+    mainWindow->setCdnDnsCanceller(cancelCdnDns);
+
     // 按上次保存的配置恢复：关闭状态也会走一次，确保运行时不残留旧代理。
     applyCdn(configService.value(core::kCdnProxyEnabled, false).toBool(),
              configService.value(core::kCdnProxyPort, 8899).toInt(),
@@ -221,6 +234,16 @@ int main(int argc, char *argv[])
             app::UpdateRollback::markHealthy(installRoot, currentVersionDir);
         });
     });
+
+    // CDN 启动时若配置为开启，启动完成后解析一次 kyfw.12306.cn 的 A 记录，
+    // 把节点补进设置页编辑框（只填入显示，不自动重启代理）。
+    // 排在首帧之后，避免与启动握手抢占网络线程；由窗口在 GUI 线程触发，
+    // controller 内部再经 executor 投递到网络线程。
+    if (configService.value(core::kCdnProxyEnabled, false).toBool()) {
+        QTimer::singleShot(0, mainWindow, [mainWindow]() {
+            mainWindow->requestCdnDnsResolve();
+        });
+    }
 
     const int rc = a.exec();
 

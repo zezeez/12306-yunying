@@ -550,3 +550,54 @@ post 回网络线程下单」。绕这一圈只为 presenter 要读 GUI 独占�
 抢票高频轮询下通常可接受；这是本次收敛换取「下单决策不回 GUI」的语义代价。
 
 **确认状态（2026-12-19）**：用户已明确确认接受该行为变更，按现行实现保留，无需回退或调整。
+
+### 9.8 CDN 启动时 DNS A 记录回填（新功能，2026-12-19）
+
+> 用户要求：CDN 打开时启动完成后、以及从关到开时，向给定 12 台公共 DNS
+> 服务器查询 `kyfw.12306.cn` 的 A 记录，结果追加去重填入 CDN 设置页编辑框。
+> 已确认三项语义：查询域名 `kyfw.12306.cn`、追加去重、只填入显示不自动应用。
+
+**问题**：历史上（`e60520a`）有 `ServerIp::dnsAnswer("kyfw.12306.cn")` 向同一组
+DNS 服务器查 A 记录回填 CDN 节点，但重构后被移出构建（`lib/dns` 未接入任何 .pro）。
+需要在新分层架构下恢复该功能，且不引入当年第三方库的解析边界风险。
+
+| 环节 | 改动 |
+|---|---|
+| net 层解析器 | 新增 `include/net/cdn/dns_a.h` + `src/net/cdn/dns_a.cpp`：纯函数 `buildAQuery()` / `parseARecords()`（严格边界：域名限跳防压缩环、RDLENGTH 4 字节校验、RCODE 读低字节低 4 位、事务号匹配防串台），`DnsResolver` 用 `RoundToken` 代次过滤迟到回包、可注入 `Querier` 便于单测。生产路径 `QUdpSocket` 向 12 台发查询、3 秒硬超时统一收口。服务器清单与查询域名原样保留历史值。 |
+| 网络栈 | `NetworkStack` 持有 `m_cdnDns`，暴露 `resolveCdnAddresses()` / `cancelCdnDnsResolve()`，均校验网络线程；shutdown 与析构按「消费者→生产者」逆序回收。 |
+| GUI 编排 | `CdnSettingsController` 加 `DnsResolver`/`DnsCanceller` 注入、`requestDnsAddresses()` / `cancelDns()`、`dnsAddressesReady` 信号；回包用 `QPointer` + `qApp` invocation context + `RoundToken` 代次三重保护，与 testFinished 同构。`CdnSettingsPage::appendDnsAddresses()` 用 `QSignalBlocker` 抑制 textChanged、显式写一次 `kCdnProxyIpList`，按地址去重追加，不触发 `cdnConfigChanged`（不自动重启代理）。 |
+| 两个触发点 | 启动完成：`main.cpp` 首帧 markHealthy 之后，`kCdnProxyEnabled` 为真时投递一次；CDN 从关到开：`CdnSettingsPage` 勾选回调发 `cdnEnabledFromOff()` → SettingDialog 转发 → MainWindow → controller。 |
+| 门禁/测试 | 新增 `check_cdn_dns.py`（服务器清单/查询目标/解析边界/代次/双触发点/追加去重/运行时用例）+ 3 条夹具；`tst_cdn` 新增 3 例。 |
+
+**验证结果（第五批）**
+
+- **门禁**：**54/54 全部通过**；**134/134 夹具符合预期**；`PROJECT_STATUS.md` 已重生成。
+- **全量构建**：`nmake -f Makefile` → **退出码 0**。
+- **运行时单测**：31 套件、**673 用例 0 失败**（上批 670 + 新增 3 条）；`tst_cdn` 20/20。汇总：`build/r2_tests_dns_summary.txt`，完整日志：`build/r2_tests_dns.log`。
+- 测试过程中发现并修复两处真实解析缺陷：RR 记录漏跳 4 字节 TTL（把 TTL 高 16 位误当 RDLENGTH）、RCODE 误读高字节（应读低字节低 4 位）。这两处若不带单测极易把合法应答误判为无记录。
+
+### 9.9 CDN DNS IPv6（AAAA）编译期开关（2026-12-19）
+
+> 用户要求：在 9.8 的 A 记录回填基础上支持 IPv6，但由宏在编译时指定，默认不开。
+
+| 环节 | 改动 |
+|---|---|
+| 编译开关 | `NET_CDN_DNS_IPV6`：qmake 命令行加 `DEFINES+=NET_CDN_DNS_IPV6` 才启用。未定义时 `kCdnDnsQueriesPerServer = 1`，`buildAaaaQuery()` 恒返回空，`parseAddressRecords()` 等价 `parseARecords()`，`DnsResolver` 每台服务器只发 A 查询，行为与 9.8 完全一致。 |
+| 双栈路径 | 定义宏后 `kCdnDnsQueriesPerServer = 2`：同一轮对每台服务器各发 A(QTYPE=1) 与 AAAA(QTYPE=28)，同一 `QUdpSocket`/注入缝汇总；事务号按「先领号再发查询」分配，避免同步回调导致 A/AAAA 撞号；`parseAddressRecords()` 收 A（RDLENGTH=4）与 AAAA（RDLENGTH=16），IPv6 文本按 RFC 5952 压缩零段。 |
+| 回填 | `dnsAddressesReady` 仍是单个 `QStringList`；GUI 侧 `CdnSettingsPage::appendDnsAddresses()` 原本就按裸地址去重、接受 IPv6 文本，无需改动即可把 IPv4/IPv6 一起追加到编辑框。 |
+| 门禁/测试 | `check_cdn_dns.py` 同时守住宏存在、默认每服务器 1 条查询、宏开启时 2 条查询、A/AAAA 解析边界；`selftest_gates.py` 新增「漏掉 AAAA 解析必红」夹具；`tst_cdn` 按宏分别断言 AAAA 构造/解析/格式化与聚合结果。 |
+
+**启用方式**：
+
+```bash
+qmake ... "DEFINES+=NET_CDN_DNS_IPV6"
+```
+
+或在对应 `.pro` 里加一行 `DEFINES += NET_CDN_DNS_IPV6`。默认构建不加这行即可。
+
+**验证结果**
+
+- **默认关闭**：全量 `nmake` 退出码 0；31 套件、**674 用例 0 失败**（新增 1 条 AAAA 格式化用例，关闭时直接返回）；`tst_cdn` 21/21。
+- **宏开启**：临时加宏后全量 `nmake` 退出码 0；`tst_cdn` **21/21**，其中 AAAA 查询/QTYPE、RFC 5952 格式化和 A+AAAA 聚合用例均实际执行并通过；随后已移除临时宏并恢复默认构建。
+- **门禁**：**54/54 全部通过**；**135/135 夹具符合预期**（新增「漏掉 AAAA 解析必红」）。
+- 日志：`build/r2_build_ipv6_macro_default.log`、`build/r2_build_ipv6_macro_on.log`、`build/r2_build_ipv6_macro_restore.log`、`build/r2_tests_ipv6_default.log`、`build/r2_tests_ipv6_default_summary.txt`。

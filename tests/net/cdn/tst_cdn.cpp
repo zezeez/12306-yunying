@@ -13,6 +13,7 @@
 
 #include "net/cdn/cdnprobe.h"
 #include "net/cdn/cdnproxy.h"
+#include "net/cdn/dns_a.h"
 
 namespace {
 
@@ -64,6 +65,74 @@ bool waitFor(Predicate predicate, int waitMs = 2000)
     return predicate();
 }
 
+// 构造一条 DNS 应答：header + question + 若干 A / AAAA 记录。
+// ipv6 为每条 16 字节的 AAAA RDATA；question 固定 A，解析按 Answer 的
+// TYPE 分流，不依赖 question（与生产解析器行为一致）。
+QByteArray makeAddressResponse(quint16 id, const QString &name,
+                               const QStringList &ipv4,
+                               const QList<QByteArray> &ipv6)
+{
+    QByteArray p;
+    const auto put16 = [&p](quint16 v) {
+        p.append(char((v >> 8) & 0xFF));
+        p.append(char(v & 0xFF));
+    };
+    put16(id);
+    put16(0x8180);          // QR=1, RD=1, RA=1, RCODE=0
+    put16(1);               // QDCOUNT
+    put16(quint16(ipv4.size() + ipv6.size()));
+    put16(0);
+    put16(0);
+    // question
+    for (const QByteArray &label : name.toLower().toLatin1().split('.')) {
+        p.append(char(label.size()));
+        p.append(label);
+    }
+    p.append(char(0));
+    put16(1);               // QTYPE A
+    put16(1);               // QCLASS IN
+    // answers：用压缩指针 0xC00C 指向 question 起始处
+    for (const QString &addr : ipv4) {
+        p.append(char(0xC0));
+        p.append(char(0x0C));
+        put16(1);           // TYPE A
+        put16(1);           // CLASS IN
+        put16(0);           // TTL 高 16 位
+        put16(30);          // TTL 低 16 位
+        put16(4);           // RDLENGTH
+        for (const QByteArray &octet : addr.toLatin1().split('.')) {
+            p.append(char(octet.toInt()));
+        }
+    }
+    for (const QByteArray &addr : ipv6) {
+        p.append(char(0xC0));
+        p.append(char(0x0C));
+        put16(28);          // TYPE AAAA
+        put16(1);           // CLASS IN
+        put16(0);           // TTL 高 16 位
+        put16(30);          // TTL 低 16 位
+        put16(16);          // RDLENGTH
+        p.append(addr);
+    }
+    return p;
+}
+
+QByteArray makeAResponse(quint16 id, const QString &name, const QStringList &answers)
+{
+    return makeAddressResponse(id, name, answers, QList<QByteArray>());
+}
+
+// 从查询报文里取 QTYPE，便于注入路径按 A / AAAA 回不同答案。
+quint16 queryTypeOf(const QByteArray &query)
+{
+    const int qnameEnd = query.indexOf(char(0), 12);
+    if (qnameEnd < 0 || qnameEnd + 4 >= query.size()) {
+        return 0;
+    }
+    return quint16((quint8(query.at(qnameEnd + 1)) << 8)
+                   | quint8(query.at(qnameEnd + 2)));
+}
+
 } // namespace
 
 class CdnTest : public QObject
@@ -90,6 +159,12 @@ private slots:
     void lateFinishedFromOldGenerationIsIgnored();
     // H2/M1：连续 apply 后旧进程对象必须被回收，不能每次切换都留下 QProcess。
     void oldProcessIsReclaimedAfterRestart();
+
+    // CDN DNS：A/AAAA 查询报文/解析/去重与代次契约。
+    void dnsQueryEncodesNameAndType();
+    void dnsParseARecordsAndBoundaries();
+    void dnsAaaaFormatCompressesZeroRun();
+    void dnsResolverAggregatesAndDeduplicates();
 };
 
 void CdnTest::parsesOneIpPerLine()
@@ -467,6 +542,154 @@ void CdnTest::oldProcessIsReclaimedAfterRestart()
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     QVERIFY(oldProcess.isNull());
     controller.stop();
+}
+
+void CdnTest::dnsQueryEncodesNameAndType()
+{
+    const QByteArray query = net::cdn::buildAQuery(0x1234, QStringLiteral("kyfw.12306.cn"));
+    QVERIFY(!query.isEmpty());
+    // header：ID(0x1234) / flags 0x0100 / QD=1 / AN=NS=AR=0
+    QCOMPARE(quint8(query.at(0)), quint8(0x12));
+    QCOMPARE(quint8(query.at(1)), quint8(0x34));
+    QCOMPARE(quint8(query.at(2)), quint8(0x01));
+    QCOMPARE(quint8(query.at(5)), quint8(0x01));
+    // QNAME 结束符后的 QTYPE/QCLASS 必须是 A/IN
+    const int qnameEnd = query.indexOf(char(0), 12);
+    QVERIFY(qnameEnd > 12);
+    QCOMPARE(quint8(query.at(qnameEnd + 1)), quint8(0));
+    QCOMPARE(quint8(query.at(qnameEnd + 2)), quint8(1)); // QTYPE A = 00 01
+    QCOMPARE(quint8(query.at(qnameEnd + 3)), quint8(0));
+    QCOMPARE(quint8(query.at(qnameEnd + 4)), quint8(1)); // QCLASS IN = 00 01
+
+#if defined(NET_CDN_DNS_IPV6)
+    // AAAA 查询：QTYPE = 28(0x001C)，其余字段与 A 查询一致。
+    const QByteArray aaaa = net::cdn::buildAaaaQuery(0x5678, QStringLiteral("kyfw.12306.cn"));
+    QVERIFY(!aaaa.isEmpty());
+    QCOMPARE(quint8(aaaa.at(0)), quint8(0x56));
+    QCOMPARE(quint8(aaaa.at(1)), quint8(0x78));
+    const int aaaaNameEnd = aaaa.indexOf(char(0), 12);
+    QVERIFY(aaaaNameEnd > 12);
+    QCOMPARE(quint8(aaaa.at(aaaaNameEnd + 1)), quint8(0));
+    QCOMPARE(quint8(aaaa.at(aaaaNameEnd + 2)), quint8(28)); // QTYPE AAAA = 00 1C
+    QCOMPARE(quint8(aaaa.at(aaaaNameEnd + 3)), quint8(0));
+    QCOMPARE(quint8(aaaa.at(aaaaNameEnd + 4)), quint8(1)); // QCLASS IN
+#else
+    // 默认关闭 IPv6：AAAA 查询构造入口恒返回空。
+    QVERIFY(net::cdn::buildAaaaQuery(0x5678, QStringLiteral("kyfw.12306.cn")).isEmpty());
+#endif
+
+    // 非法域名（空 label / 超长）返回空报文。
+    QVERIFY(net::cdn::buildAQuery(1, QString()).isEmpty());
+    QVERIFY(net::cdn::buildAQuery(1, QStringLiteral("a..b")).isEmpty());
+    QVERIFY(net::cdn::buildAaaaQuery(1, QString()).isEmpty());
+    QVERIFY(net::cdn::buildAaaaQuery(1, QStringLiteral("a..b")).isEmpty());
+}
+
+void CdnTest::dnsParseARecordsAndBoundaries()
+{
+    const QString host = QStringLiteral("kyfw.12306.cn");
+    const QByteArray good = makeAResponse(7, host,
+                                          { QStringLiteral("1.2.3.4"),
+                                            QStringLiteral("5.6.7.8"),
+                                            QStringLiteral("1.2.3.4") });
+    // 事务号匹配 + 去重 + 保持顺序
+    QCOMPARE(net::cdn::parseARecords(good, 7, host),
+             QStringList({ QStringLiteral("1.2.3.4"), QStringLiteral("5.6.7.8") }));
+    // 事务号不匹配必须丢弃（防串台）
+    QVERIFY(net::cdn::parseARecords(good, 8, host).isEmpty());
+    // 截断报文不得越界读取
+    for (int cut = 0; cut < good.size(); ++cut) {
+        const QByteArray truncated = good.left(cut);
+        // 只要求不崩溃；结果可以是空或部分合法记录。
+        (void)net::cdn::parseARecords(truncated, 7, host);
+    }
+    // RCODE 非 0（NXDOMAIN）无有效记录
+    QByteArray nx = good;
+    nx[3] = char(0x83);
+    QVERIFY(net::cdn::parseARecords(nx, 7, host).isEmpty());
+
+    // 同一份应答里同时含 A 与 AAAA：旧口径只收 IPv4，新口径两者都收。
+    const QByteArray mixed = makeAddressResponse(
+        9, host,
+        { QStringLiteral("1.2.3.4") },
+        { QByteArray::fromHex("20010db8000000000000000000000001") });
+    QCOMPARE(net::cdn::parseARecords(mixed, 9, host),
+             QStringList({ QStringLiteral("1.2.3.4") }));
+#if defined(NET_CDN_DNS_IPV6)
+    QCOMPARE(net::cdn::parseAddressRecords(mixed, 9, host),
+             QStringList({ QStringLiteral("1.2.3.4"),
+                           QStringLiteral("2001:db8::1") }));
+#else
+    QCOMPARE(net::cdn::parseAddressRecords(mixed, 9, host),
+             QStringList({ QStringLiteral("1.2.3.4") }));
+#endif
+    // 新口径同样受事务号与 RCODE 约束
+    QVERIFY(net::cdn::parseAddressRecords(mixed, 10, host).isEmpty());
+    for (int cut = 0; cut < mixed.size(); ++cut) {
+        (void)net::cdn::parseAddressRecords(mixed.left(cut), 9, host);
+    }
+}
+
+void CdnTest::dnsAaaaFormatCompressesZeroRun()
+{
+#if !defined(NET_CDN_DNS_IPV6)
+    return; // 默认未开启 IPv6：AAAA 格式化用例不参与默认构建
+#else
+    const QString host = QStringLiteral("kyfw.12306.cn");
+    const QList<QByteArray> addresses = {
+        QByteArray::fromHex("00000000000000000000000000000000"), // ::
+        QByteArray::fromHex("00000000000000000000000000000001"), // ::1
+        QByteArray::fromHex("20010db8000000000000000000000001"), // 2001:db8::1
+        QByteArray::fromHex("20010db8000100000000000000000001"), // 2001:db8:1::1
+        QByteArray::fromHex("20010db8000100020003000400050006"), // 无压缩
+    };
+    const QByteArray packet = makeAddressResponse(11, host, QStringList(), addresses);
+    QCOMPARE(net::cdn::parseAddressRecords(packet, 11, host),
+             QStringList({ QStringLiteral("::"),
+                           QStringLiteral("::1"),
+                           QStringLiteral("2001:db8::1"),
+                           QStringLiteral("2001:db8:1::1"),
+                           QStringLiteral("2001:db8:1:2:3:4:5:6") }));
+#endif
+}
+
+void CdnTest::dnsResolverAggregatesAndDeduplicates()
+{
+    // 注入 querier：按查询报文的 QTYPE 回 A / AAAA 答案，含重叠地址。
+    // 默认 12 台 × 1 类查询；开 IPv6 后 12 台 × 2 类查询。
+    net::cdn::DnsResolver resolver(nullptr,
+        [](quint16 id, const QString &, const QByteArray &query,
+           std::function<void(const QByteArray &)> done) {
+            const QString host = QStringLiteral("kyfw.12306.cn");
+            const bool isAaaa = queryTypeOf(query) == 28;
+            QByteArray packet;
+            if (isAaaa) {
+                packet = makeAddressResponse(id, host, QStringList(), {
+                    QByteArray::fromHex("20010db8000000000000000000000001"),
+                    QByteArray::fromHex("20010db8000000000000000000000002"),
+                });
+            } else {
+                packet = makeAddressResponse(id, host, {
+                    QStringLiteral("10.0.0.1"), QStringLiteral("10.0.0.2"),
+                }, QList<QByteArray>());
+            }
+            QTimer::singleShot(0, [done, packet]() { done(packet); });
+        }, 500);
+
+    QStringList collected;
+    resolver.start([&](const QStringList &addresses) {
+        collected = addresses;
+    });
+    QVERIFY(waitFor([&]() { return !collected.isEmpty(); }, 3000));
+    // 回包到达顺序不确定；按集合语义比较去重结果。
+    QStringList expected = { QStringLiteral("10.0.0.1"),
+                             QStringLiteral("10.0.0.2") };
+#if defined(NET_CDN_DNS_IPV6)
+    expected << QStringLiteral("2001:db8::1") << QStringLiteral("2001:db8::2");
+#endif
+    collected.sort();
+    expected.sort();
+    QCOMPARE(collected, expected);
 }
 
 QTEST_MAIN(CdnTest)

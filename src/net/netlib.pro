@@ -49,6 +49,7 @@ SOURCES += \
     transport/cookieapi.cpp \
     cdn/cdnproxy.cpp \
     cdn/cdnprobe.cpp \
+    cdn/dns_a.cpp \
     query/midstation.cpp \
     login/loginclient.cpp \
     pay/payclient.cpp \
@@ -99,6 +100,7 @@ HEADERS += \
     ../../include/net/transport/cookieapi.h \
     ../../include/net/cdn/cdnproxy.h \
     ../../include/net/cdn/cdnprobe.h \
+    ../../include/net/cdn/dns_a.h \
     ../../include/net/query/midstation.h \
     ../../include/net/query/queryticket.h \
     ../../include/net/contracts/iorderflowservice.h \

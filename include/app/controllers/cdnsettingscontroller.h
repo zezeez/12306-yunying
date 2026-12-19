@@ -26,6 +26,9 @@ public:
     using ConfigApplier = std::function<void(bool, int, QString)>;
     using Tester = std::function<void(QString, std::function<void(QStringList, QStringList)>)>;
     using TestCanceller = std::function<void()>;
+    // DNS 解析：把回调投递到网络线程执行，回调在网络线程触发。
+    using DnsResolver = std::function<void(std::function<void(QStringList)>)>;
+    using DnsCanceller = std::function<void()>;
 
     explicit CdnSettingsController(core::ConfigService *config, QObject *parent = nullptr);
     ~CdnSettingsController() override;
@@ -33,6 +36,8 @@ public:
     void setConfigApplier(ConfigApplier applier);
     void setTester(Tester tester);
     void setTestCanceller(TestCanceller canceller);
+    void setDnsResolver(DnsResolver resolver);
+    void setDnsCanceller(DnsCanceller canceller);
 
 public slots:
     // 配置变更意图：读当前配置三键，交给 applier 投递到网络线程。
@@ -41,18 +46,29 @@ public slots:
     void testNodes(const QString &ipText);
     // 取消在途探测（析构时也会调用）。
     void cancelTest();
+    // 请求 DNS 解析 kyfw.12306.cn 的地址记录（默认 A，编译开启时含 AAAA；
+    // 启动完成 / CDN 从关到开时调用）。
+    void requestDnsAddresses();
+    // 取消在途 DNS 解析（析构时也会调用）。
+    void cancelDns();
 
 signals:
     // 探测结束，已在界面线程；窗口把它转发给设置对话框。
     void testFinished(const QStringList &available, const QStringList &rejected);
+    // DNS 解析结束，已在界面线程；窗口把它转发给设置对话框追加到 IP 列表。
+    void dnsAddressesReady(const QStringList &addresses);
 
 private:
     core::ConfigService *m_config = nullptr;
     ConfigApplier m_configApplier;
     Tester m_tester;
     TestCanceller m_testCanceller;
+    DnsResolver m_dnsResolver;
+    DnsCanceller m_dnsCanceller;
     // R2-P3-03：测试代次。连续点"测试节点"时旧探测的迟到回包不得覆盖新一轮结果。
     core::flow::RoundToken m_test;
+    // DNS 代次：启动解析与手动开启可能并发，旧回包不得覆盖新一轮。
+    core::flow::RoundToken m_dns;
 };
 
 } // namespace app

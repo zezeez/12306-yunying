@@ -55,6 +55,9 @@ public slots:
     // 节点探测结束（已在界面线程）：把可用/不可用清单回写 CDN 设置页。
     void showCdnTestResult(const QStringList &available, const QStringList &rejected);
 
+    // DNS 解析出的 A 记录（已在界面线程）：追加到 CDN 节点编辑框。
+    void appendCdnDnsAddresses(const QStringList &addresses);
+
 signals:
     // 时间服务器变更后请求主窗口重新对时（应用级动作，不归设置页做）。
     void timeSyncRequested();
@@ -67,6 +70,9 @@ signals:
 
     // CDN 配置变了：主窗口把启用状态、端口和 IP 文本投递到网络线程。
     void cdnConfigChanged();
+
+    // CDN 开关从关到开：主窗口触发一次 DNS A 记录解析。
+    void cdnEnabledFromOff();
 
     // CDN 设置页请求测试节点：只探测，不改动正在运行的代理。
     void cdnTestRequested(const QString &ipText);

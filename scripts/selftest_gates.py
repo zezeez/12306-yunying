@@ -1149,6 +1149,68 @@ def fx_flow_convergence() -> None:
                    "夹具锚点缺失")
 
 
+def fx_cdn_dns() -> None:
+    files = [
+        "include/net/cdn/dns_a.h",
+        "src/net/cdn/dns_a.cpp",
+        "src/net/netlib.pro",
+        "src/net/networkstack.cpp",
+        "src/app/views/dialogs/settings/cdnsettingspage.cpp",
+        "include/app/controllers/cdnsettingscontroller.h",
+        "src/app/controllers/cdnsettingscontroller.cpp",
+        "src/app/main.cpp",
+        "src/app/shell/mainwindow.cpp",
+        "include/app/views/dialogs/settings/cdnsettingspage.h",
+        "tests/net/cdn/tst_cdn.cpp",
+    ]
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _copy_files(root, files)
+        record("cdn_dns", "未篡改最小集应绿",
+               _gate_exit("check_cdn_dns", root) == 0)
+    # 违规一：appendDnsAddresses 触发 cdnConfigChanged（等于自动重启代理）。
+    with tempfile.TemporaryDirectory() as td2:
+        root2 = Path(td2)
+        _copy_files(root2, files)
+        page = root2 / "src/app/views/dialogs/settings/cdnsettingspage.cpp"
+        text = page.read_text(encoding="utf-8")
+        marker = "void CdnSettingsPage::appendDnsAddresses("
+        if marker in text:
+            text = text.replace(marker,
+                                marker + "\n    emit cdnConfigChanged();", 1)
+            page.write_text(text, encoding="utf-8")
+            record("cdn_dns", "自动应用节点必红",
+                   _gate_exit("check_cdn_dns", root2) != 0)
+        else:
+            record("cdn_dns", "自动应用节点必红", False, "夹具锚点缺失")
+    # 违规二：启动触发只判断关闭状态（漏掉开启时的解析）。
+    with tempfile.TemporaryDirectory() as td3:
+        root3 = Path(td3)
+        _copy_files(root3, files)
+        main = root3 / "src/app/main.cpp"
+        text = main.read_text(encoding="utf-8")
+        if "requestCdnDnsResolve()" in text:
+            text = text.replace("requestCdnDnsResolve();", "/* dns trigger dropped */", 1)
+            main.write_text(text, encoding="utf-8")
+            record("cdn_dns", "漏掉启动触发必红",
+                   _gate_exit("check_cdn_dns", root3) != 0)
+        else:
+            record("cdn_dns", "漏掉启动触发必红", False, "夹具锚点缺失")
+    # 违规三：只查 A、漏掉 AAAA 解析（退回到不支持 IPv6 的旧行为）。
+    with tempfile.TemporaryDirectory() as td4:
+        root4 = Path(td4)
+        _copy_files(root4, files)
+        impl = root4 / "src/net/cdn/dns_a.cpp"
+        text = impl.read_text(encoding="utf-8")
+        if "type == kTypeAaaa" in text:
+            text = text.replace("type == kTypeAaaa", "type == 0", 1)
+            impl.write_text(text, encoding="utf-8")
+            record("cdn_dns", "漏掉 AAAA 解析必红",
+                   _gate_exit("check_cdn_dns", root4) != 0)
+        else:
+            record("cdn_dns", "漏掉 AAAA 解析必红", False, "夹具锚点缺失")
+
+
 def fx_end_to_end_gates() -> None:
     """F38：对仍以模块函数直测的门禁补真实进程夹具。
 
@@ -1186,6 +1248,8 @@ def fx_end_to_end_gates() -> None:
          "restoreBackup()", "/* cancellation restore removed */", ""),
         ("check_flow_convergence", "src/net/query/queryticket.cpp",
          "emit flowCommandsReady(commands);", "/* flow commands dropped */", ""),
+        ("check_cdn_dns", "src/net/cdn/dns_a.cpp",
+         "m_round.begin()", "/* round token dropped */", ""),
         ("project_status", "tests/tests.pro", "app/widgets",
          "app/not_widgets", ""),
     ]
@@ -1242,6 +1306,7 @@ def main() -> int:
     fx_ui_freeze_leaks()
     fx_termination_contract()
     fx_flow_convergence()
+    fx_cdn_dns()
     fx_end_to_end_gates()
 
     failed = [r for r in RESULTS if not r[1]]

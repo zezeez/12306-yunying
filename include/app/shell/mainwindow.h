@@ -106,6 +106,13 @@ public:
     // 指向本窗口的 std::function（NetworkStack 的 cancel 来得太晚）。
     void setCdnTestCanceller(std::function<void()> canceller);
 
+    // 由组合根注入：把 DNS A 记录查询投递到网络线程，结果回调再投回界面线程。
+    void setCdnDnsResolver(std::function<void(std::function<void(QStringList)>)> resolver);
+    void setCdnDnsCanceller(std::function<void()> canceller);
+
+    // 启动时（CDN 已开启）触发一次 DNS 解析；由组合根在启动完成后调用。
+    void requestCdnDnsResolve();
+
 public slots:
 
 protected:

@@ -61,6 +61,7 @@ check_notification_flow.py
 check_request_tokens.py
 check_install_root.py
 check_flow_convergence.py
+check_cdn_dns.py
 selftest_redaction.py
 selftest_log_sinks.py
 selftest_gates.py

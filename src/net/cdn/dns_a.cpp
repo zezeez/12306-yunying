@@ -1,0 +1,521 @@
+#include "net/cdn/dns_a.h"
+
+#include "core/log/log_bus.h"
+#include "net/common/protocolclient.h" // net::requireNetworkThread 共享守卫
+
+#include <QHostAddress>
+#include <QNetworkDatagram>
+#include <QPointer>
+#include <QTimer>
+
+#include <algorithm>
+
+namespace net {
+namespace cdn {
+namespace {
+
+constexpr quint16 kDnsPort = 53;
+constexpr int kMaxPacketBytes = 4096; // 公用 UDP DNS 应答上限；超出即拒收
+constexpr quint16 kTypeA = 1;
+constexpr quint16 kClassIn = 1;
+#if defined(NET_CDN_DNS_IPV6)
+constexpr quint16 kTypeAaaa = 28;
+#endif
+
+// 大端读取：所有偏移访问都先校验剩余字节数，越界返回 false。
+bool readU16(const QByteArray &buf, int offset, quint16 &out)
+{
+    if (offset < 0 || offset + 2 > buf.size()) {
+        return false;
+    }
+    const auto *p = reinterpret_cast<const uchar *>(buf.constData());
+    out = static_cast<quint16>((p[offset] << 8) | p[offset + 1]);
+    return true;
+}
+
+// 跳过一段 DNS 域名（label 序列，0 结束，支持 0xC0 压缩指针）。
+// 返回跳过的字节数；越界、label 超长、压缩指针环或跳到报文外返回 -1。
+// 压缩指针最多跟 16 跳，防止恶意环导致死循环。
+int skipName(const QByteArray &buf, int offset, int maxJumps = 16)
+{
+    int pos = offset;
+    int jumps = 0;
+    bool jumped = false;
+    int bytesConsumed = 0;
+    while (pos >= 0 && pos < buf.size()) {
+        const uchar len = static_cast<uchar>(buf.at(pos));
+        if ((len & 0xC0) == 0xC0) {
+            if (pos + 1 >= buf.size()) {
+                return -1;
+            }
+            const int pointer = ((len & 0x3F) << 8) | static_cast<uchar>(buf.at(pos + 1));
+            if (pointer >= buf.size() || pointer >= offset || ++jumps > maxJumps) {
+                // 指针不得指向报文外、不得回跳形成环（NXDOMAIN 构造常见手法）。
+                return -1;
+            }
+            if (!jumped) {
+                bytesConsumed = pos + 2 - offset;
+                jumped = true;
+            }
+            pos = pointer;
+            continue;
+        }
+        if (len & 0xC0) {
+            return -1; // 保留位非法
+        }
+        pos += 1 + len;
+        if (pos > buf.size()) {
+            return -1;
+        }
+        if (!jumped) {
+            bytesConsumed = pos - offset;
+        }
+        if (len == 0) {
+            return bytesConsumed;
+        }
+    }
+    return -1;
+}
+
+// 把点分域名编码成 DNS label 序列；单 label 超 63 字节或总长超 255 返回空。
+QByteArray encodeName(const QString &host)
+{
+    const QByteArray ascii = host.toLower().toLatin1();
+    if (ascii.isEmpty() || ascii.size() > 253) {
+        return {};
+    }
+    QByteArray out;
+    for (const QByteArray &label : ascii.split('.')) {
+        if (label.isEmpty() || label.size() > 63) {
+            return {};
+        }
+        out.append(static_cast<char>(label.size()));
+        out.append(label);
+    }
+    out.append(static_cast<char>(0));
+    return out;
+}
+
+// 构造标准查询报文；A 与 AAAA 只差 QTYPE，其余字段完全一致。
+QByteArray buildQuery(quint16 id, const QString &host, quint16 qtype)
+{
+    const QByteArray name = encodeName(host);
+    if (name.isEmpty()) {
+        return {};
+    }
+    QByteArray packet;
+    packet.reserve(12 + name.size() + 4);
+    const auto put16 = [&packet](quint16 v) {
+        packet.append(static_cast<char>((v >> 8) & 0xFF));
+        packet.append(static_cast<char>(v & 0xFF));
+    };
+    put16(id);      // ID
+    put16(0x0100);  // RD=1，标准查询
+    put16(1);       // QDCOUNT
+    put16(0);       // ANCOUNT
+    put16(0);       // NSCOUNT
+    put16(0);       // ARCOUNT
+    packet.append(name);
+    put16(qtype);   // QTYPE = A(1) 或 AAAA(28)
+    put16(kClassIn);
+    return packet;
+}
+
+#if defined(NET_CDN_DNS_IPV6)
+// 16 字节 AAAA RDATA → RFC 5952 文本：小写十六进制、去掉前导零、
+// 最长连续零段（长度 >= 2）压缩成 ::；调用方已保证 offset+16 不越界。
+QString formatIpv6(const QByteArray &buf, int offset)
+{
+    quint16 words[8] = {};
+    for (int i = 0; i < 8; ++i) {
+        const int at = offset + i * 2;
+        words[i] = static_cast<quint16>((static_cast<uchar>(buf.at(at)) << 8)
+                                        | static_cast<uchar>(buf.at(at + 1)));
+    }
+    int bestStart = -1;
+    int bestLen = 0;
+    for (int i = 0; i < 8;) {
+        if (words[i] != 0) {
+            ++i;
+            continue;
+        }
+        int j = i;
+        while (j < 8 && words[j] == 0) {
+            ++j;
+        }
+        if (j - i > bestLen) {
+            bestStart = i;
+            bestLen = j - i;
+        }
+        i = j;
+    }
+    if (bestLen < 2) {
+        bestStart = -1; // 单段 0 不压缩，避免产出歧义写法
+    }
+    QString out;
+    for (int i = 0; i < 8; ++i) {
+        if (bestStart == i) {
+            out += QStringLiteral("::");
+            i += bestLen - 1;
+            continue;
+        }
+        if (!out.isEmpty() && !out.endsWith(QLatin1Char(':'))) {
+            out += QLatin1Char(':');
+        }
+        out += QString::number(words[i], 16);
+    }
+    return out;
+}
+#endif // NET_CDN_DNS_IPV6
+
+} // namespace
+
+QByteArray buildAQuery(quint16 id, const QString &host)
+{
+    return buildQuery(id, host, kTypeA);
+}
+
+QByteArray buildAaaaQuery(quint16 id, const QString &host)
+{
+#if defined(NET_CDN_DNS_IPV6)
+    return buildQuery(id, host, kTypeAaaa);
+#else
+    Q_UNUSED(id)
+    Q_UNUSED(host)
+    return {};
+#endif
+}
+
+namespace {
+
+// A-only 与 A/AAAA 两种口径共用同一套边界校验；includeAaaa 决定是否收 AAAA。
+QStringList parseRecords(const QByteArray &packet, quint16 queryId,
+                         const QString &queryName, bool includeAaaa)
+{
+#if !defined(NET_CDN_DNS_IPV6)
+    Q_UNUSED(includeAaaa)
+#endif
+    QStringList result;
+    if (packet.isEmpty() || packet.size() > kMaxPacketBytes) {
+        return result;
+    }
+    quint16 id = 0;
+    if (!readU16(packet, 0, id) || id != queryId) {
+        return result; // 事务号不匹配：不是本轮这条查询的回包
+    }
+    if (packet.size() < 4) {
+        return result;
+    }
+    const uchar flagsHi = static_cast<uchar>(packet.at(2));
+    const uchar flagsLo = static_cast<uchar>(packet.at(3));
+    if ((flagsHi & 0x80) == 0) {
+        return result; // QR=0，不是应答
+    }
+    if (flagsLo & 0x0F) {
+        return result; // RCODE 在低字节低 4 位：非 0 = NXDOMAIN/SERVFAIL 等
+    }
+
+    quint16 qdcount = 0, ancount = 0;
+    if (!readU16(packet, 4, qdcount) || !readU16(packet, 6, ancount)) {
+        return result;
+    }
+    if (qdcount == 0 || ancount == 0) {
+        return result;
+    }
+
+    // 跳过 Question 段（不解析其内容，只按边界跳过）。
+    int pos = 12;
+    for (quint16 i = 0; i < qdcount; ++i) {
+        const int skipped = skipName(packet, pos);
+        if (skipped < 0) {
+            return result;
+        }
+        pos += skipped;
+        if (pos + 4 > packet.size()) {
+            return result;
+        }
+        pos += 4; // QTYPE + QCLASS
+    }
+
+    // 解析 Answer 段：只收 CLASS=IN 且 RDLENGTH 与类型匹配的 A/AAAA。
+    for (quint16 i = 0; i < ancount; ++i) {
+        const int nameSkipped = skipName(packet, pos);
+        if (nameSkipped < 0) {
+            return result;
+        }
+        pos += nameSkipped;
+        quint16 type = 0, clazz = 0, rdlength = 0;
+        // RR 布局：TYPE(2) CLASS(2) TTL(4) RDLENGTH(2) RDATA。
+        // RDLENGTH 在 pos+8，不能把 TTL 高 16 位当成长度。
+        if (!readU16(packet, pos, type) || !readU16(packet, pos + 2, clazz)
+            || !readU16(packet, pos + 8, rdlength)) {
+            return result;
+        }
+        pos += 10;
+        if (pos + rdlength > packet.size()) {
+            return result;
+        }
+        if (clazz == kClassIn && type == kTypeA && rdlength == 4) {
+            const QString addr = QStringLiteral("%1.%2.%3.%4")
+                                     .arg(static_cast<uchar>(packet.at(pos)))
+                                     .arg(static_cast<uchar>(packet.at(pos + 1)))
+                                     .arg(static_cast<uchar>(packet.at(pos + 2)))
+                                     .arg(static_cast<uchar>(packet.at(pos + 3)));
+            if (!result.contains(addr)) {
+                result.append(addr);
+            }
+#if defined(NET_CDN_DNS_IPV6)
+        } else if (includeAaaa && clazz == kClassIn && type == kTypeAaaa
+                   && rdlength == 16) {
+            const QString addr = formatIpv6(packet, pos);
+            if (!result.contains(addr)) {
+                result.append(addr);
+            }
+#endif
+        }
+        pos += rdlength;
+    }
+    // queryName 仅用于校验查询意图；报文里 Question 的 owner 可能是别名，
+    // 事务号已把回包绑定到本查询，故这里不再强制字符串相等。
+    Q_UNUSED(queryName)
+    return result;
+}
+
+} // namespace
+
+QStringList parseARecords(const QByteArray &packet, quint16 queryId,
+                          const QString &queryName)
+{
+    return parseRecords(packet, queryId, queryName, false);
+}
+
+QStringList parseAddressRecords(const QByteArray &packet, quint16 queryId,
+                                const QString &queryName)
+{
+#if defined(NET_CDN_DNS_IPV6)
+    return parseRecords(packet, queryId, queryName, true);
+#else
+    return parseARecords(packet, queryId, queryName);
+#endif
+}
+
+DnsResolver::DnsResolver(core::LogBus *log, Querier querier, int timeoutMs, QObject *parent)
+    : QObject(parent)
+    , m_log(log)
+    , m_querier(std::move(querier))
+    , m_timeoutMs(timeoutMs > 0 ? timeoutMs : 3000)
+{
+}
+
+DnsResolver::~DnsResolver()
+{
+    cancel();
+}
+
+bool DnsResolver::requireNetworkThread(const char *entry) const
+{
+    if (net::isOnNetworkThread(this)) {
+        return true;
+    }
+    // 跨线程调用只记日志并拒绝；DnsResolver 允许注入空 log（单测路径），
+    // 因此不能直接用只接受 LogBus& 的 requireNetworkThread()。
+    if (m_log != nullptr) {
+        m_log->post(QStringLiteral("DnsResolver 入口 %1 被跨线程调用，已拒绝")
+                        .arg(QString::fromLatin1(entry)));
+    }
+    return false;
+}
+
+void DnsResolver::start(Result done)
+{
+    if (!requireNetworkThread("start")) {
+        return;
+    }
+    cancel();
+    m_done = std::move(done);
+    m_active = true;
+    const quint64 round = m_round.begin();
+    const QStringList servers = dnsServers();
+    m_ids.clear();
+    m_ids.reserve(servers.size() * kCdnDnsQueriesPerServer);
+    m_addresses.clear();
+    const QString host = QString::fromLatin1(kDnsQueryHost);
+    const quint16 base = static_cast<quint16>(round);
+    // 同一轮里各类查询及不同服务器的事务号必须互异；quint16 回绕时也只
+    // 跳过已用号，避免 round 截断后偶发撞号。
+    const auto claimId = [this, base]() {
+        quint16 id = base;
+        while (m_ids.contains(id)) {
+            id = static_cast<quint16>(id + 1);
+        }
+        m_ids.append(id);
+        return id;
+    };
+
+    const QPointer<DnsResolver> self(this);
+    if (m_querier) {
+        // 注入路径：每台服务器一个事务号（开 IPv6 后两个），按 id 匹配回包。
+        m_pending = servers.size() * kCdnDnsQueriesPerServer;
+        for (int i = 0; i < servers.size(); ++i) {
+            // 先领完本服务器所有号再发查询：即便注入的 querier 同步回调，
+            // 也不会让 AAAA 查询复用已被移除的 A 事务号。
+            const quint16 idA = claimId();
+#if defined(NET_CDN_DNS_IPV6)
+            const quint16 idAaaa = claimId();
+#endif
+            const QByteArray queryA = buildAQuery(idA, host);
+#if defined(NET_CDN_DNS_IPV6)
+            const QByteArray queryAaaa = buildAaaaQuery(idAaaa, host);
+#endif
+            m_querier(idA, servers.at(i), queryA,
+                      [self, i, idA](const QByteArray &packet) {
+                          if (self) {
+                              self->onReply(i, idA, packet);
+                          }
+                      });
+#if defined(NET_CDN_DNS_IPV6)
+            m_querier(idAaaa, servers.at(i), queryAaaa,
+                      [self, i, idAaaa](const QByteArray &packet) {
+                          if (self) {
+                              self->onReply(i, idAaaa, packet);
+                          }
+                      });
+#endif
+        }
+        if (m_pending == 0) {
+            finalizeRound();
+        }
+        return;
+    }
+
+    // 生产路径：一个 UDP socket 汇总；开 IPv6 后同一 socket 也发 AAAA 查询。
+    if (m_socket != nullptr) {
+        m_socket->deleteLater();
+        m_socket = nullptr;
+    }
+    m_socket = new QUdpSocket(this);
+    m_pending = servers.size() * kCdnDnsQueriesPerServer;
+    for (int i = 0; i < servers.size(); ++i) {
+        const quint16 idA = claimId();
+#if defined(NET_CDN_DNS_IPV6)
+        const quint16 idAaaa = claimId();
+#endif
+        const QByteArray queryA = buildAQuery(idA, host);
+#if defined(NET_CDN_DNS_IPV6)
+        const QByteArray queryAaaa = buildAaaaQuery(idAaaa, host);
+#endif
+        if (queryA.isEmpty()) {
+            --m_pending;
+        } else {
+            m_socket->writeDatagram(queryA, QHostAddress(servers.at(i)), kDnsPort);
+        }
+#if defined(NET_CDN_DNS_IPV6)
+        if (queryAaaa.isEmpty()) {
+            --m_pending;
+        } else {
+            m_socket->writeDatagram(queryAaaa, QHostAddress(servers.at(i)), kDnsPort);
+        }
+#endif
+    }
+    QObject::connect(m_socket, &QUdpSocket::readyRead, this, [self]() {
+        if (!self || !self->m_socket) {
+            return;
+        }
+        while (self->m_socket->hasPendingDatagrams()) {
+            const QNetworkDatagram datagram = self->m_socket->receiveDatagram();
+            self->onReply(-1, 0, datagram.data());
+        }
+    });
+
+    // 硬超时：到点就用已收集到的结果收口，不让慢服务器拖住网络线程。
+    auto *timer = new QTimer(this);
+    timer->setSingleShot(true);
+    timer->setInterval(m_timeoutMs);
+    QObject::connect(timer, &QTimer::timeout, this, [self, timer]() {
+        timer->stop();
+        timer->deleteLater();
+        if (self) {
+            self->finalizeRound();
+        }
+    });
+    timer->start();
+}
+
+void DnsResolver::onReply(int serverIndex, quint16 id, const QByteArray &packet)
+{
+    if (!m_active) {
+        return;
+    }
+    // 生产路径没有外部 id，从报文头读；注入路径用传入的事务号。
+    quint16 effectiveId = id;
+    if (serverIndex < 0) {
+        quint16 parsed = 0;
+        if (!readU16(packet, 0, parsed)) {
+            return;
+        }
+        effectiveId = parsed;
+    }
+    if (!m_ids.contains(effectiveId)) {
+        return; // 不属于本轮任何一条查询
+    }
+    const QStringList found = parseAddressRecords(packet, effectiveId,
+                                                  QString::fromLatin1(kDnsQueryHost));
+    for (const QString &address : found) {
+        if (!m_addresses.contains(address)) {
+            m_addresses.append(address);
+        }
+    }
+    // 注入路径按查询计数（2N 条）；生产路径由硬超时统一收口（datagram 可能乱序/重复）。
+    if (serverIndex >= 0) {
+        --m_pending;
+        m_ids.removeAll(effectiveId);
+        if (m_pending <= 0) {
+            finalizeRound();
+        }
+    }
+}
+
+void DnsResolver::finalizeRound()
+{
+    if (!m_active) {
+        return;
+    }
+    m_active = false;
+    m_ids.clear();
+    if (m_socket != nullptr) {
+        QObject::disconnect(m_socket, nullptr, nullptr, nullptr);
+        m_socket->abort();
+        m_socket->deleteLater();
+        m_socket = nullptr;
+    }
+    Result done = std::move(m_done);
+    m_done = {};
+    QStringList addresses = m_addresses;
+    m_addresses.clear();
+    if (m_log != nullptr) {
+        m_log->post(QStringLiteral("CDN DNS 解析 %1：得到 %2 条地址记录（A/AAAA）")
+                        .arg(QString::fromLatin1(kDnsQueryHost)).arg(addresses.size()));
+    }
+    if (done) {
+        done(addresses);
+    }
+}
+
+void DnsResolver::cancel()
+{
+    m_round.invalidate();
+    m_active = false;
+    m_pending = 0;
+    m_ids.clear();
+    m_addresses.clear();
+    m_done = {};
+    if (m_socket != nullptr) {
+        QObject::disconnect(m_socket, nullptr, nullptr, nullptr);
+        m_socket->abort();
+        m_socket->deleteLater();
+        m_socket = nullptr;
+    }
+}
+
+} // namespace cdn
+} // namespace net
