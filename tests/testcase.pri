@@ -24,7 +24,7 @@ INCLUDEPATH += $$PWD/../include
 # 注意用 contains()：qmake 6.8 里裸 `NET_TESTS {` 形式的条件作用域会被
 # 静默跳过（变量存在但块不执行），踩过一次。
 contains(NET_TESTS, 1) {
-    QT += network xml
+    QT += network xml concurrent
     # tests/net/net 在两层子目录，tests/app 在一层；库路径按套件深度算。
     contains(APP_TESTS, 1) {
         TESTS_SRC_PREFIX = ../..

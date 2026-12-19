@@ -4,8 +4,9 @@
 退出顺序是 delete mainWindow → 之后才在网络线程 delete NetworkStack，
 中间窗口里网络线程仍可能触发 done。本门禁只守这两处，缺一不可：
 
-1. 接收端：CdnSettingsController::testNodes 的 done 回调不裸捕获 this，
-   必须用 QPointer<CdnSettingsController> 双重判空并经 invokeMethod 排回所属线程；
+1. 接收端：CdnSettingsController::testNodes 的 done 回调用 std::shared_ptr<
+   std::atomic<bool>> 存活令牌判活并经 invokeMethod 排回界面线程（禁用 QPointer——
+   其副本会在网络线程构造/析构，争用 QObject guard 链表）；
 2. 发送端：窗口析构先转发控制器 cancelTest()，控制器析构再经组合根注入的
    canceller 投递 cancelCdnTests()，NetworkStack 提供 cancelCdnTests() 窄接口。
    （评审 #11 把 CDN 编排从 MainWindow 移到 CdnSettingsController，门禁随之更新。）
@@ -51,34 +52,33 @@ def main() -> int:
     problems: list[str] = []
 
     # 接收端（评审 #11 已移到 CdnSettingsController::testNodes）：
-    # done 回调不得裸捕获 this，须用 QPointer<CdnSettingsController> 双重判空。
-    m = re.search(r"void CdnSettingsController::testNodes\([^)]*\)\s*\{([\s\S]{0,900}?)\n\}", ctrl)
+    # done 回调排回界面线程时，必须用线程安全的存活令牌判活后再解引用 this。
+    # 不再接受 QPointer：QPointer 指向界面线程对象，其副本却在网络线程被构造/析构，
+    # 会与界面线程的析构争用 QObject guard 链表（数据竞争 / 漏置空 → 悬空 emit）。
+    # 正确做法是 std::shared_ptr<std::atomic<bool>> 存活令牌（跨线程引用计数原子安全），
+    # 析构首行 store(false)，界面线程执行 emit 前 load 判活（与析构同线程天然串行）。
+    m = re.search(r"void CdnSettingsController::testNodes\([^)]*\)\s*\{([\s\S]{0,1200}?)\n\}", ctrl)
     if m is None:
         problems.append("cdnsettingscontroller.cpp: 找不到 CdnSettingsController::testNodes 回调")
     else:
         body = m.group(1)
-        if "QPointer<CdnSettingsController>" not in body:
-            problems.append("cdnsettingscontroller.cpp: CDN 测试回调须用 QPointer<CdnSettingsController> 捕获 self")
         if "m_tester(ipText" not in body:
             problems.append("cdnsettingscontroller.cpp: CDN 测试回调应调用 m_tester(ipText, ...)")
-        done = re.search(r"m_tester\(ipText,\s*\[([^\]]*)\]", body)
-        if done is None:
-            problems.append("cdnsettingscontroller.cpp: m_tester 的 done lambda 捕获列表缺失")
-        elif re.search(r"(?<!\w)this(?!\w)", done.group(1)):
-            problems.append("cdnsettingscontroller.cpp: done lambda 不得裸捕获 this（须用 QPointer self）")
-        # F21：两种合法方案——
-        #   (a) 旧方案：invokeMethod(self.data(), ...) + 网络侧/界面侧两道判空；
-        #   (b) 新方案（更稳）：invokeMethod(qApp, ...) 以应用对象为 context，QObject
-        #       析构时 Qt 自动丢弃排队事件，避免 self 判空与 self.data() 之间的 TOCTOU，
-        #       只需界面侧一道判空。
-        uses_qapp_context = re.search(r"invokeMethod\(\s*qApp\s*,", body) is not None
-        if uses_qapp_context:
-            if "if (!self" not in body:
-                problems.append("cdnsettingscontroller.cpp: qApp context 方案仍需界面侧 QPointer 判空")
-        elif body.count("if (!self") < 2:
-            problems.append("cdnsettingscontroller.cpp: 旧 self.data() 方案需网络侧与界面侧两道判空")
+        # 存活令牌守卫（取代旧 QPointer 双重判空）。
+        if "std::shared_ptr<std::atomic<bool>>" not in body:
+            problems.append("cdnsettingscontroller.cpp: CDN 测试回调须用 std::shared_ptr<std::atomic<bool>> 存活令牌判活")
+        if re.search(r"(?<!\w)this(?!\w)", body) and "load(std::memory_order" not in body and "->load(" not in body:
+            problems.append("cdnsettingscontroller.cpp: 捕获 this 的跨线程回调必须在 emit 前 load 存活令牌判活")
+        # 明确禁止退回 QPointer 跨线程搬运。
+        if "QPointer<CdnSettingsController>" in body:
+            problems.append("cdnsettingscontroller.cpp: 禁用 QPointer<CdnSettingsController> 跨线程守卫（副本在工作线程构造/析构会争用 guard 链表），改用存活令牌")
+        if not re.search(r"invokeMethod\(\s*qApp\s*,", body):
+            problems.append("cdnsettingscontroller.cpp: done 回调应以 qApp 为 context 排回界面线程")
         if "Qt::QueuedConnection" not in body:
             problems.append("cdnsettingscontroller.cpp: done 须经 invokeMethod 排回界面线程")
+    # 控制器头声明存活令牌成员，析构首行置 false。
+    if "std::shared_ptr<std::atomic<bool>>" not in ctrl_h:
+        problems.append("cdnsettingscontroller.h: 缺少存活令牌成员 std::shared_ptr<std::atomic<bool>>")
 
     # 发送端：控制器接口 + 析构调用 + 窗口析构转发 + 组合根注入 + NetworkStack 实现。
     if "setTestCanceller" not in ctrl_h:
@@ -86,6 +86,8 @@ def main() -> int:
     ctrl_dtor = re.search(r"CdnSettingsController::~CdnSettingsController\(\)\s*\{([\s\S]{0,400}?)\}", ctrl)
     if ctrl_dtor is None or "cancelTest()" not in ctrl_dtor.group(1):
         problems.append("cdnsettingscontroller.cpp: 控制器析构须先调用 cancelTest()")
+    if ctrl_dtor is None or "store(false" not in ctrl_dtor.group(1):
+        problems.append("cdnsettingscontroller.cpp: 控制器析构首行须置存活令牌 store(false)")
     if "setCdnTestCanceller" not in mw_h:
         problems.append("mainwindow.h: 缺少 setCdnTestCanceller() 注入接口")
     dtor = re.search(r"MainWindow::~MainWindow\(\)\s*\{([\s\S]{0,400}?)\}", mw)
@@ -106,7 +108,7 @@ def main() -> int:
         for p in problems:
             print("  " + p)
         return 1
-    print("OK: CDN 测试回调具备 QPointer 双重判空 + 析构期取消接口")
+    print("OK: CDN 测试回调具备存活令牌判活 + 析构期取消接口")
     return 0
 
 

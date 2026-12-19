@@ -37,8 +37,8 @@ public:
     // R2-P2-14：静态，仅用 QFile + LogBus，可在工作线程调用（整表写盘不阻塞网络线程）。
     static void saveStationNameFile(const QString &fileName, const QByteArray &text,
                                     core::LogBus *log);
-    // R2-P2-14：工作线程解析完成后，把结果发布回网络线程（QPointer 守卫），
-    // 避免在网络线程同步做整表解析 + 建目录写盘阻塞协议定时器。
+    // R2-P2-14：工作线程解析完成后，把结果经 QFutureWatcher 送回本对象所属的
+    // 网络线程再 emit，避免在网络线程同步做整表解析 + 建目录写盘阻塞协议定时器。
     void emitStationNames(const StationDirectory &dir);
 
     // 微信通知

@@ -8,13 +8,15 @@
 #include "core/flow/request_token.h"
 
 #include <functional>
+#include <atomic>
+#include <memory>
 
 namespace core { class ConfigService; }
 
 namespace app {
 
 // CDN 设置编排（评审 11）：把散在 MainWindow 里的三段连接、三个回调注入、
-// 跨线程 QPointer 双重判空与 invokeMethod 排队，全部收进本控制器。
+// 跨线程存活令牌判活与 invokeMethod 排队，全部收进本控制器。
 //
 // 它不认识任何 QWidget：探测结果通过 testFinished 信号发出，由窗口转发给
 // 设置对话框（Qt 连接会在对话框析构时自动断开，因此不会悬空）。读配置与
@@ -84,6 +86,12 @@ private:
     core::flow::RoundToken m_dns;
     // 地理位置代次：DNS 与测试通过都可能发查询，旧回包不得覆盖新条目。
     core::flow::RoundToken m_location;
+    // 跨线程存活令牌：网络线程回包把结果排回界面线程 emit 前，用它判活。
+    // 用 std::shared_ptr<std::atomic<bool>> 而非 QPointer——QPointer 指向 GUI 线程
+    // 对象却在网络线程拷贝/析构其副本，会与 GUI 线程的析构争用 QObject guard 链表。
+    // shared_ptr 副本的引用计数是原子操作、跨线程安全；析构首行 store(false)，
+    // 而判活 + emit 都在界面线程执行，与本对象析构天然串行，不存在判活后又被析构的窗口。
+    std::shared_ptr<std::atomic<bool>> m_alive = std::make_shared<std::atomic<bool>>(true);
 };
 
 } // namespace app

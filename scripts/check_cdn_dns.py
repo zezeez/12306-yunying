@@ -223,11 +223,13 @@ def findings(root: Path) -> list[str]:
                   "setIpLocationResolver", "setIpLocationCanceller"):
         if token not in ctrl_h:
             problems.append(f"cdnsettingscontroller.h 缺少 {token}")
-    for token in ("QPointer<CdnSettingsController>", "m_dns.begin()",
+    for token in ("std::shared_ptr<std::atomic<bool>>", "->load(", "m_dns.begin()",
                   "m_dns.isCurrent(serial)", "m_location.begin()",
                   "m_location.isCurrent(serial)", "qApp"):
         if token not in ctrl_cpp:
             problems.append(f"cdnsettingscontroller.cpp 缺少跨线程/代次守卫 {token}")
+    if "QPointer<CdnSettingsController>" in ctrl_cpp:
+        problems.append("cdnsettingscontroller.cpp: 禁用 QPointer 跨线程守卫，改用存活令牌 std::shared_ptr<std::atomic<bool>>")
     apply = function_body(ctrl_cpp, r"void CdnSettingsController::applyConfig\s*\(")
     if apply is None:
         problems.append("controller 缺少 applyConfig 实现")

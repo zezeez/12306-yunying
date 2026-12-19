@@ -8,13 +8,11 @@
 #include "net/common/endpoints.h"
 #include "core/domain/station_name_version.h"
 
-#include <QCoreApplication>
 #include <QFile>
+#include <QFutureWatcher>
 #include <QNetworkReply>
-#include <QThreadPool>
-#include <QRunnable>
-#include <QPointer>
 #include <QUrl>
+#include <QtConcurrent/QtConcurrentRun>
 #include "net/transport/httptransport.h"
 
 using net::http::HttpRequest;
@@ -45,29 +43,34 @@ void SupportClient::getStationNameTxtReply(QNetworkReply *reply)
     if (text.isEmpty()) {
         return;
     }
-    // R2-P2-14：整表解析 + 建目录写临时文件此前在回包线程（网络线程）同步执行，
-    // 会阻塞协议定时器与跨域回包。挪到线程池工作线程：解析与写盘都在这里完成，
-    // 结果经 QPointer 守卫投递回本对象所在线程再 emit，避免对象已析构的悬空 emit。
+    // R2-P2-14：整表解析 + 建目录写盘此前在回包线程（网络线程）同步执行，
+    // 会阻塞协议定时器与跨域回包。挪到线程池工作线程：解析与写盘都在那里完成。
+    //
+    // 结果送回网络线程改用 QFutureWatcher（工程既有的同类范式，见 UpgradeManager
+    // 的安装回调）：watcher 以 this 为父、随本对象一起在网络线程析构，Qt 会在析构时
+    // 自动断开与 future 的连接——回包/解析再迟到也只是找不到 watcher，绝不会悬空 emit。
+    // finished 信号在 watcher 所属线程（网络线程）触发，正好满足 emitStationNames 的
+    // 线程契约。旧写法在网络线程建 QPointer、在工作线程拷贝/析构其副本、再投到 qApp
+    // （界面线程）emit，既踩了 QPointer guard 链表的跨线程数据竞争，又发错了线程。
     const QString fileName = m_session.stationNameFilePath();
     const bool shouldSave = !QFile::exists(fileName);
-    QPointer<SupportClient> guard(this);
     core::LogBus *logPtr = &logBus();
-    QRunnable *task = QRunnable::create([guard, text, fileName, shouldSave, logPtr]() {
+
+    auto *watcher = new QFutureWatcher<StationDirectory>(this);
+    connect(watcher, &QFutureWatcher<StationDirectory>::finished, this,
+            [this, watcher]() {
+                const StationDirectory dir = watcher->result();
+                watcher->deleteLater();
+                emitStationNames(dir);
+            });
+    watcher->setFuture(QtConcurrent::run([text, fileName, shouldSave, logPtr]() {
         const StationDirectory dir = parseStationDirectory(text);
         if (shouldSave) {
             // saveStationNameFile 只用 QFile + LogBus，不碰线程亲和对象，工作线程调用安全。
             SupportClient::saveStationNameFile(fileName, text, logPtr);
         }
-        // 以 qApp 为 context（进程级存活）：即便工作线程执行到这里时本对象
-        // 已在网络线程析构，也不会把已失效的 QObject 当 context 传入。
-        // 真正的存活判断在 qApp 线程（GUI）的 lambda 内用 QPointer 完成。
-        QMetaObject::invokeMethod(QCoreApplication::instance(), [guard, dir]() {
-            if (guard) {
-                guard->emitStationNames(dir);
-            }
-        }, Qt::QueuedConnection);
-    });
-    QThreadPool::globalInstance()->start(task);
+        return dir;
+    }));
 }
 
 void SupportClient::emitStationNames(const StationDirectory &dir)

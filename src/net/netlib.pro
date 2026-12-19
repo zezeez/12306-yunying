@@ -1,6 +1,6 @@
 # transport + protocol layer: HTTP plumbing, cookies, 12306 request/response
 # handling. Depends on corelib only; nothing in here may touch UI classes.
-QT += core network xml
+QT += core network xml concurrent
 
 TEMPLATE = lib
 CONFIG += staticlib c++17
