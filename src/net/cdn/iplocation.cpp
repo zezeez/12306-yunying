@@ -35,7 +35,8 @@ QString parseIpLocation(const QByteArray &body)
         return QString();
     }
     const QJsonObject obj = doc.object();
-    const QString state = jsonString(obj, "stateProv");
+    // 这些局部变量保持非 const：末尾 return 时可隐式 move，避免多一次深拷贝。
+    QString state = jsonString(obj, "stateProv");
     // db-ip 免费接口 v2 的字段是 city（见 https://db-ip.com/api/free.php）：
     // {"stateProv":"California","city":"Mountain View"}。旧实现误读 cityName
     // 导致城市恒为空；这里以 city 为准，cityName 仅作兼容回退。
@@ -43,8 +44,8 @@ QString parseIpLocation(const QByteArray &body)
     if (city.isEmpty()) {
         city = jsonString(obj, "cityName");
     }
-    const QString country = jsonString(obj, "countryName");
-    const QString code = jsonString(obj, "countryCode");
+    QString country = jsonString(obj, "countryName");
+    QString code = jsonString(obj, "countryCode");
     if (!state.isEmpty() && !city.isEmpty()) {
         return state + QStringLiteral(" - ") + city;
     }
@@ -107,7 +108,7 @@ void IpLocationResolver::start(const QStringList &ips, Result done)
             unique.append(ip);
         }
     }
-    m_pending = unique.size();
+    m_pending = static_cast<int>(unique.size());
     if (m_pending == 0) {
         finalizeRound();
         return;
@@ -122,7 +123,7 @@ void IpLocationResolver::fetch(const QUrl &url, quint64 serial, const QString &i
 {
     const QPointer<IpLocationResolver> self(this);
     if (m_fetcher) {
-        m_fetcher(url, [self, serial, ip](QByteArray body, bool ok) {
+        m_fetcher(url, [self, serial, ip](const QByteArray &body, bool ok) {
             if (self) {
                 self->onFetched(ip, serial, body, ok);
             }
@@ -151,7 +152,7 @@ void IpLocationResolver::fetch(const QUrl &url, quint64 serial, const QString &i
     // once 防止超时 abort 触发 finished 后同一 IP 被计数两次。
     const auto once = std::make_shared<bool>(false);
     QObject::connect(timer, &QTimer::timeout, this,
-                     [self, reply, timer, serial, ip, once]() {
+                     [self, reply, serial, ip, once]() {
                          if (!self || *once) {
                              return;
                          }
