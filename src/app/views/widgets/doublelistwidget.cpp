@@ -101,6 +101,11 @@ DoubleListWidget::DoubleListWidget(QWidget *widget): QWidget(widget)
     connect(rightListWidget, &QListWidget::itemDoubleClicked, this,
             [this]() { moveCurrentRightItemToLeft(); });
 
+    // 上移/下移是否可用取决于右列当前行：用户改选、搬移或重绘后都要重算，
+    // 否则按钮会一直停在构造时的禁用态。
+    connect(rightListWidget, &QListWidget::currentRowChanged,
+            this, &DoubleListWidget::updateMoveEnable);
+
     isEdit = true;
 }
 
@@ -675,12 +680,7 @@ void DoubleListWidget::setDisableEdit()
 void DoubleListWidget::setEnableEdit()
 {
     isEdit = true;
-    toLeftButton->setEnabled(rightListWidget->count() != 0);
-    toLeftButtonAll->setEnabled(rightListWidget->count() != 0);
-    toRightButton->setEnabled(leftListWidget->count() != 0);
-    toRightButtonAll->setEnabled(leftListWidget->count() != 0);
-    upButton->setEnabled(true);
-    downButton->setEnabled(true);
+    updateMoveEnable();
 }
 
 int DoubleListWidget::listMinimumWidth() const
@@ -773,12 +773,17 @@ QList<QVariant> DoubleListWidget::rightListKeys() const
 
 void DoubleListWidget::updateMoveEnable()
 {
-    if (isEdit) {
-        toLeftButton->setEnabled(rightListWidget->count() != 0);
-        toLeftButtonAll->setEnabled(rightListWidget->count() != 0);
-        toRightButton->setEnabled(leftListWidget->count() != 0);
-        toRightButtonAll->setEnabled(leftListWidget->count() != 0);
+    if (!isEdit) {
+        return;
     }
+    toLeftButton->setEnabled(rightListWidget->count() != 0);
+    toLeftButtonAll->setEnabled(rightListWidget->count() != 0);
+    toRightButton->setEnabled(leftListWidget->count() != 0);
+    toRightButtonAll->setEnabled(leftListWidget->count() != 0);
+    // 上移/下移只在右列确有选中行、且该行还有相邻行时可用。
+    const int row = rightListWidget->currentRow();
+    upButton->setEnabled(row > 0);
+    downButton->setEnabled(row >= 0 && row < rightListWidget->count() - 1);
 }
 
 void DoubleListWidget::setLeftCurrentRow(int row)

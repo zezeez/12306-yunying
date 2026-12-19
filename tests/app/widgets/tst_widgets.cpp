@@ -1,5 +1,6 @@
 #include <QApplication>
 #include <QLineEdit>
+#include <QPushButton>
 #include <QSignalSpy>
 #include <QStringList>
 #include <QTabWidget>
@@ -110,6 +111,8 @@ private slots:
     // 上移/下移只改顺序：必须发 listOrderChanged，不能发 listCountChanged；
     // 到头之后不再发。
     void reorderEmitsOrderChangedOnlyWhenMoved();
+    // 上移/下移按钮不能停在构造时的禁用态：随右列选中行启用，点击真的改顺序。
+    void reorderButtonsFollowRightSelection();
     // 用户排好的顺序要写回模型——抢票提交用的就是 trainList() 的顺序。
     void reorderWritesThroughToModel();
     // 外部灌入新车次触发按快照重绘时，要保留用户排好的顺序，不能被旧模型顺序改回去。
@@ -172,6 +175,57 @@ void TstWidgets::reorderEmitsOrderChangedOnlyWhenMoved()
     // 当前项现在已在底部，再下移不改变顺序。
     list.moveRightItemDown();
     QCOMPARE(orderSpy.count(), 2);
+}
+
+void TstWidgets::reorderButtonsFollowRightSelection()
+{
+    DoubleListWidget list;
+    TrainKeys::install(&list);
+    TrainKeys::setContent(&list, QList<QPair<QString, core::TrainIdentifyKey> >(),
+                          contentOf({QStringLiteral("G1"), QStringLiteral("G2"),
+                                     QStringLiteral("G3")}));
+
+    QPushButton *up = nullptr;
+    QPushButton *down = nullptr;
+    const QList<QPushButton *> buttons = list.findChildren<QPushButton *>();
+    for (QPushButton *button : buttons) {
+        if (button->accessibleName() == QStringLiteral("上移")) {
+            up = button;
+        } else if (button->accessibleName() == QStringLiteral("下移")) {
+            down = button;
+        }
+    }
+    QVERIFY(up != nullptr);
+    QVERIFY(down != nullptr);
+
+    // 中间行两个方向都可用；顶行只能下移，底行只能上移。
+    list.setRightCurrentRow(1);
+    QVERIFY(up->isEnabled());
+    QVERIFY(down->isEnabled());
+    list.setRightCurrentRow(0);
+    QVERIFY(!up->isEnabled());
+    QVERIFY(down->isEnabled());
+    list.setRightCurrentRow(2);
+    QVERIFY(up->isEnabled());
+    QVERIFY(!down->isEnabled());
+
+    // 按钮点击必须真的搬动条目并广播顺序变化（回归点：按钮曾被永久禁用）。
+    list.setRightCurrentRow(1);
+    QSignalSpy orderSpy(&list, &DoubleListWidget::listOrderChanged);
+    up->click();
+    QCOMPARE(orderSpy.count(), 1);
+    QCOMPARE(trainCodes(TrainKeys::rightListKeys(&list)),
+             QStringList({QStringLiteral("G2"), QStringLiteral("G1"),
+                          QStringLiteral("G3")}));
+    QVERIFY(!up->isEnabled()); // 已被移到顶行
+
+    // 冻结期两个按钮都禁用，解冻后按当前行恢复。
+    list.setDisableEdit();
+    QVERIFY(!up->isEnabled());
+    QVERIFY(!down->isEnabled());
+    list.setEnableEdit();
+    QVERIFY(!up->isEnabled());
+    QVERIFY(down->isEnabled());
 }
 
 void TstWidgets::reorderWritesThroughToModel()
