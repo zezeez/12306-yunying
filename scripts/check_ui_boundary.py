@@ -50,8 +50,6 @@ SIGNAL_RE = re.compile(r"^\s*(?:Q_SIGNALS|signals)\s*:\s*$")
 PRESENTER_CALLBACKS = (
     "setTrainExistsChecker",
     "setTrainAutoAdder",
-    "setSeatChoiceReader",
-    "setTrainNoMapReader",
 )
 # F42：设置分区共 7 个（旧清单漏掉 CDN 页，导致该页的边界从未被扫描）。
 SETTINGS_PAGES = (
@@ -240,11 +238,10 @@ def selftest() -> bool:
         'QMessageBox::warning(nullptr, "x", "y");',
         "ui->tableWidget->clear();",
     ]
-    callbacks = ("void setTrainExistsChecker(); void setTrainAutoAdder(); "
-                 "void setSeatChoiceReader(); void setTrainNoMapReader();")
+    callbacks = ("void setTrainExistsChecker(); void setTrainAutoAdder();")
     good_presenter = [
         "m_trainAutoAdder(desc, no, label);",
-        "m_seatChoiceReader(seatType);",
+        "buildFlowCommands(analysis, request);",
         "// TrainNoDialog 已不在 presenter 里出现。",
     ]
     for snippet in bad_presenter:

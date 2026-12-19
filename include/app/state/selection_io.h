@@ -1,19 +1,14 @@
 #ifndef APP_UI_SELECTION_IO_H
 #define APP_UI_SELECTION_IO_H
 
-#include <QString>
+#include "core/selection/seat_choice.h"
 
 namespace app {
 
-// 查询分析器在界面线程读走的一份选座快照。它只是值，不持有任何控件指针，
-// 因此可以安全地投递到后续的命令里；控件仍在 SelectionPanel 手里。
-struct SeatChoice
-{
-    QString seats;
-    int bedLow = 0;
-    int bedMiddle = 0;
-    int bedHigh = 0;
-};
+// 选座快照现在是 core 值类型（见 core/selection/seat_choice.h）：查询发起时
+// 随 AnalysisRequest 冻结，网络线程据此直接组装下单命令。这里保留 app 别名，
+// 界面的读写代码与测试不必改动，同一份结构贯穿界面与网络两层。
+using SeatChoice = core::SeatChoice;
 
 } // namespace app
 

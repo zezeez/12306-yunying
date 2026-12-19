@@ -23,11 +23,13 @@ namespace app {
 //
 // grabbing：是否处于真抢票（Pending 的手动查询按普通查询处理）。
 // candidateSucceeded：候补是否已兑现，兑现后不再产出候补分析。
+// requeryMidStation：本轮是否允许在分析未命中时补查经停站（一次性，消费后清零）。
 core::analysis::AnalysisRequest buildQueryRequest(const ConfigData &config,
                                                   const core::SelectionContext &selection,
                                                   quint64 generation,
                                                   bool grabbing,
-                                                  bool candidateSucceeded);
+                                                  bool candidateSucceeded,
+                                                  bool requeryMidStation);
 
 } // namespace app
 

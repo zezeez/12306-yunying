@@ -55,9 +55,12 @@ CALLERS = {
         r"=\s*sessionData\.passenger(?:s\(\))?",
         r"\.allPassengers\s*=\s*passengers",
     ),
-    "src/app/presentation/querypresenter.cpp": (
+    # 收敛后 discoveredSeatTypes 的消费者从 presenter 移到 core 的纯函数：
+    # buildFlowCommands 在回包线程把发现的席别打包进 FlowCommands，由 NetworkStack
+    # 统一投递给订单流。仍只有一条回写路径，只是位置从 GUI 改到网络线程。
+    "src/core/selection/analysis_batch.cpp": (
         r"\.discoveredSeatTypes",
-        r"->addCandidateSeatType\s*\(",
+        r"candidateSeatTypes\s*=",
     ),
     "src/net/orderflow/candidateflowcontroller_replies.cpp": (
         r"candidateResult\s*\.\s*discoveredSeatTypes",

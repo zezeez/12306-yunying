@@ -11,9 +11,11 @@
 #include "app/state/selectionmodel.h"
 #include "app/state/upgradestatemachine.h"
 #include "core/config/configdata.h"
+#include "core/domain/train_fields.h"
 #include "core/log/log_bus.h"
 #include "core/protocol/stopstation.h"
 #include "core/protocol/updateinfo.h"
+#include "core/selection/analysis_batch.h"
 #include "core/selection/selection_context.h"
 #include "net/transport/networkexecutor.h"
 
@@ -47,6 +49,7 @@ private slots:
     void querySessionClaimsAndNotifies();
     // A1：请求组装是纯函数，不依赖 QWidget。
     void queryRequestBuilderFreezesConfigAndSelection();
+    void flowCommandsBuiltFromFrozenSelection();
     void upgradeLauncherStartsDetached();
 };
 
@@ -845,8 +848,15 @@ void FlowTest::queryRequestBuilderFreezesConfigAndSelection()
 
     core::SelectionContext selection;
     selection.seatTypes = { QStringLiteral("A"), QStringLiteral("F") };
+    // 收敛：选座与车次号映射在发起时冻结，随请求进网络线程组装下单命令。
+    core::SeatChoice choice;
+    choice.seats = QStringLiteral("3A");
+    choice.bedLow = 1;
+    selection.seatChoices.insert(QLatin1Char('M'), choice);
+    selection.trainNoMap.insert(QStringLiteral("G1"), QStringLiteral("24000000G1"));
 
-    const auto request = app::buildQueryRequest(config, selection, 7, true, false);
+    const auto request =
+        app::buildQueryRequest(config, selection, 7, true, false, true);
     QCOMPARE(request.generation, quint64(7));
     QCOMPARE(request.date, QStringLiteral("2026-12-20"));
     QCOMPARE(request.seatTypes, selection.seatTypes);
@@ -856,14 +866,78 @@ void FlowTest::queryRequestBuilderFreezesConfigAndSelection()
     QVERIFY(!request.onlyCandidate);
     QCOMPARE(request.candidateSnapshot.context.seatTypes, selection.seatTypes);
     QCOMPARE(request.ticketSnapshot.context.seatTypes, selection.seatTypes);
+    // 冻结字段逐值断言：presenter 不再参与，网络线程只读这些值。
+    QCOMPARE(request.seatChoices.value(QLatin1Char('M')).seats, QStringLiteral("3A"));
+    QCOMPARE(request.seatChoices.value(QLatin1Char('M')).bedLow, 1);
+    QCOMPARE(request.trainNoMap.value(QStringLiteral("G1")), QStringLiteral("24000000G1"));
+    QVERIFY(request.requeryMidStation);
 
     // 候补已兑现时不再产出候选分析；非抢票时按普通查询处理。
-    const auto afterCandidate = app::buildQueryRequest(config, selection, 8, true, true);
+    const auto afterCandidate =
+        app::buildQueryRequest(config, selection, 8, true, true, false);
     QVERIFY(!afterCandidate.wantCandidate);
-    const auto manual = app::buildQueryRequest(config, selection, 9, false, false);
+    const auto manual =
+        app::buildQueryRequest(config, selection, 9, false, false, false);
     QVERIFY(!manual.grabMode);
     QVERIFY(!manual.wantTicket);
     QVERIFY(!manual.wantCandidate);
+    QVERIFY(!manual.requeryMidStation);
+}
+
+void FlowTest::flowCommandsBuiltFromFrozenSelection()
+{
+    // 收敛的可执行验证：下单命令的选座来自发起时冻结的 AnalysisRequest，
+    // 而不是回读界面。用纯函数构造命令，断言席别/选座/床铺逐值取自冻结快照。
+    core::analysis::AnalysisRequest request;
+    request.date = QStringLiteral("2026-12-20");
+    core::SeatChoice choice;
+    choice.seats = QStringLiteral("6A");
+    choice.bedLow = 2;
+    choice.bedMiddle = 3;
+    choice.bedHigh = 4;
+    request.seatChoices.insert(QLatin1Char('M'), choice);
+    request.trainNoMap.insert(QStringLiteral("G2"), QStringLiteral("24000000G2"));
+
+    core::analysis::TicketQueryAnalysis analysis;
+    analysis.generation = 11;
+    analysis.outcome.ticketAttempted = true;
+    analysis.outcome.ticket.train.valid = true;
+    analysis.outcome.ticket.train.index = 0;
+    analysis.outcome.ticket.submit.submitTicketInfo = QStringLiteral("new-ticket");
+    analysis.outcome.ticket.submit.oldPassengerTicketInfo = QStringLiteral("old-ticket");
+    analysis.outcome.ticket.submit.seatTypes.append(
+        { QStringLiteral("张三"), QLatin1Char('M') });
+    // 选中车次行：字段下标由 core 的 TrainInfoEnum 定义。
+    QStringList row;
+    row.resize(ETRAININFOMAX);
+    row[ESTATIONTRAINCODE] = QStringLiteral("G2");
+    row[ETRAINNO] = QStringLiteral("G2");
+    row[ESECRETSTR] = QStringLiteral("secret");
+    row[EYPINFO] = QStringLiteral("yp");
+    analysis.availableTrain.append(row);
+
+    const core::analysis::FlowCommands commands =
+        core::analysis::buildFlowCommands(analysis, request);
+    QVERIFY(commands.hasSubmit);
+    QCOMPARE(commands.generation, quint64(11));
+    QCOMPARE(commands.submitDraft.trainCode, QStringLiteral("G2"));
+    QCOMPARE(commands.submitDraft.date, QStringLiteral("2026-12-20"));
+    QCOMPARE(commands.submitDraft.secretStr, QStringLiteral("secret"));
+    QCOMPARE(commands.submitSeatType, QLatin1Char('M'));
+    QCOMPARE(commands.submitSeats, QStringLiteral("6A"));
+    QCOMPARE(commands.submitBedLow, 2);
+    QCOMPARE(commands.submitBedMiddle, 3);
+    QCOMPARE(commands.submitBedHigh, 4);
+    QVERIFY(!commands.hasCandidateEntry);
+    QVERIFY(!commands.hasMidStationRequery);
+
+    // 冻结快照里没有席别时，选座回落为空——不会回读界面。
+    request.seatChoices.clear();
+    const core::analysis::FlowCommands noSeat =
+        core::analysis::buildFlowCommands(analysis, request);
+    QVERIFY(noSeat.hasSubmit);
+    QVERIFY(noSeat.submitSeats.isEmpty());
+    QCOMPARE(noSeat.submitBedLow, 0);
 }
 
 QTEST_MAIN(FlowTest)

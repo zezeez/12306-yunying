@@ -108,6 +108,10 @@ signals:
     void queryFailed(quint64 generation, const core::FeedbackMessage &message);
     // 非查询轮的提示（如乘车人列表 notify_for_gat），只展示，不影响查询状态。
     void passengerNotice(const core::FeedbackMessage &message);
+    // 收敛：回包分析完成后，网络线程直接从冻结输入组装出下单/候补/补查命令，
+    // 由 IQueryService 发布。NetworkStack 在网络线程内直连 OrderFlowService，
+    // 不再绕回 GUI 读选座快照再 post 回来。GUI 只消费 ticketAnalysisReady 做渲染。
+    void flowCommandsReady(const core::analysis::FlowCommands &commands);
 };
 
 #endif // NET_IQUERYSERVICE_H

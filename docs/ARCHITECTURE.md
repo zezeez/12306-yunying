@@ -341,7 +341,7 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
 | 契约 | 事实信号 |
 | --- | --- |
 | `ILoginService` | `loginSucceeded` / `logoutSucceeded` / `loginConfProbed(bool)` / `loginProbeFailed(core::FeedbackMessage)` / `loginProbeRejected` / `qrCodeLoginAvailable(bool)` / `qrCodeLoadingChanged(bool)` / `qrCodeReceived(core::QrCodePayload)` / `qrCodeStatusChanged(int)` / `loginStageChanged(core::LoginStage)` / `loginFlowStateChanged(core::loginflow::LoginFlowState)` / `loginFlowRejected(QString)` / `smsRequestAccepted` / `loginReminderChanged(QString)` / `loginStateLost` / `loginMessage(QString)` |
-| `IQueryService` | `ticketAnalysisReady(core::analysis::TicketQueryAnalysis)` / `stopStationResultReceived(core::StopStationTable)` / `passengerListsUpdated(QList<core::Passenger> 选中, QList<core::Passenger> 未选)` / `saleTimeStationsReceived(core::SaleTimeStations)` / `saleTimeCatalogReceived(core::SaleTimeCatalog)` / `relayTimeListReceived(core::RelayTimeList)` / `sessionExpired` / `queryFailed(quint64 generation, core::FeedbackMessage)` / `passengerNotice(core::FeedbackMessage)` |
+| `IQueryService` | `ticketAnalysisReady(core::analysis::TicketQueryAnalysis)` / `flowCommandsReady(core::analysis::FlowCommands)` / `stopStationResultReceived(core::StopStationTable)` / `passengerListsUpdated(QList<core::Passenger> 选中, QList<core::Passenger> 未选)` / `saleTimeStationsReceived(core::SaleTimeStations)` / `saleTimeCatalogReceived(core::SaleTimeCatalog)` / `relayTimeListReceived(core::RelayTimeList)` / `sessionExpired` / `queryFailed(quint64 generation, core::FeedbackMessage)` / `passengerNotice(core::FeedbackMessage)` |
 | `IOrderFlowService` | `orderSucceeded` / `candidateFinished` / `candidateBlocked` / `flowTerminated(core::orderflow::FlowTermination)` / `ticketedNoticeReady(core::notify::TicketedNotice)` |
 | `IPayService` | `paymentPageReady(QUrl)` / `paymentStateChanged(core::payflow::PayFlowState)` / `paymentFinished(core::payflow::PayFlowState, QString, QString)` |
 | `ISupportService` | `wxNotifyReplyReceived(core::WxNotifyReply)` / `wxNotifyStatusReceived(core::WxNotifyStatus)` / `updateInfoReceived(core::UpdateInfo)` / `downloadProgressInitialized` / `downloadFailed` / `downloadFinished` / `downloadProgressUpdated` / `stationNamesReceived(StationDirectory)` / `midStationNotificationReady(net::MidStationNotice,QUrl)` |
@@ -355,6 +355,11 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   `qrCodeLoginAvailable(bool)`（服务端支不支持扫码）、`loginStageChanged`
   （当前要哪种凭据）、`paymentPageReady`（网关页面已就绪）、
   `sessionExpired`（登录态失效）、`midStationNotificationReady`（提醒已产生）。
+- **`flowCommandsReady` 也是事实而非命令**：它声明"回包分析后，用这一轮冻结
+  的选择应当发起这些下单/候补/补查动作"，由 `NetworkStack` 在同一网络线程内
+  翻译成 `IOrderFlowService` 调用。界面发起查询时把选座、车次号映射、补查标志
+  随 `AnalysisRequest` 冻结，网络线程据此直接组装命令；GUI 的 `QueryPresenter`
+  只消费 `ticketAnalysisReady` 做渲染/文案/终态，不再回读界面快照 post 回来。
   界面拿到事实后自己决定怎么呈现；事实是幂等的，重复收到也不会翻出第二种状态
   （旧实现里 `hideQrCodeTab`/`showQrCodeTab` 靠 `tabWidget->count()` 兜底，
   是"恰好不翻"的巧合，不是保证）。

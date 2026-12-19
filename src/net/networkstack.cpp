@@ -334,6 +334,47 @@ void NetworkStack::wireDomainCollaboration()
         }
     });
 
+    // 收敛：查票回包分析完成后，网络线程直接执行下单/候补/补查命令。
+    // 命令载荷来自发起查询时冻结的输入，不再回 GUI 读选座快照。三方（查票、
+    // 订单流、经停查询）都在网络线程，用 DirectConnection 同步执行；代次过滤
+    // 已在 QueryTicket 回包入口完成，迟到命令不会到达这里。
+    connect(m_query.get(), &IQueryService::flowCommandsReady, this,
+            [this](const core::analysis::FlowCommands &commands) {
+                if (!m_orderFlow) {
+                    return;
+                }
+                const auto runCandidate = [&]() {
+                    for (QChar code : commands.candidateSeatTypes) {
+                        m_orderFlow->addCandidateSeatType(code);
+                    }
+                    if (commands.hasCandidateEntry) {
+                        m_orderFlow->candidateEntry(commands.candidateEntry);
+                    }
+                };
+                const auto runSubmit = [&]() {
+                    if (commands.hasSubmit) {
+                        m_orderFlow->submitFromQuery(
+                            commands.submitDraft, commands.submitSeatType,
+                            commands.submitSeats, commands.submitBedLow,
+                            commands.submitBedMiddle, commands.submitBedHigh);
+                    }
+                    if (commands.hasMidStationRequery) {
+                        restartMidStationQuery(
+                            commands.midSelectedTrains, commands.midTrainNoMap,
+                            commands.midSelectedSeatTypes, commands.midPassengerCount);
+                    }
+                };
+                // 顺序与原来的 presenter 一致：候补优先时先候补，否则先选车。
+                if (commands.candidateFirst) {
+                    runCandidate();
+                    runSubmit();
+                } else {
+                    runSubmit();
+                    runCandidate();
+                }
+            },
+            Qt::DirectConnection);
+
     // 登录成功 → 拉乘车人、取公网 IP、初始化余票接口。
     // 过去这三步写在 LoginClient::loginSuccess() 里，登录域因此认识查票域和支付域。
     connect(m_login.get(), &ILoginService::loginSucceeded, this, [this]() {

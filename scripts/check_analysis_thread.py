@@ -148,8 +148,13 @@ def main() -> int:
             violations.append("presenter must consume onTicketAnalysisReady()")
         if "m_analysisGeneration" not in code:
             violations.append("presenter must drop stale results by generation")
-        if "m_executor->post" not in code:
-            violations.append("presenter must still post ticket/seat actions to the net thread")
+        # 收敛后 presenter 不再 post 下单/候补命令：命令由 net 回包线程
+        # 经 flowCommandsReady 直接执行。presenter 只消费分析结果做渲染/文案。
+        for banned in ("m_executor->post", "submitFromQuery", "candidateEntry",
+                       "addCandidateSeatType", "restartMidStationQuery"):
+            if banned in code:
+                violations.append(f"presenter must not dispatch order commands ({banned}); "
+                                  "net thread does it via flowCommandsReady")
 
     mainwindow = root / MAINWINDOW
     if not mainwindow.is_file():
@@ -178,6 +183,10 @@ def main() -> int:
             violations.append("queryTicketReply must analyze the reply before emitting")
         if "emit ticketAnalysisReady" not in reply:
             violations.append("queryTicketReply must publish TicketQueryAnalysis")
+        if "buildFlowCommands(analysis, ctx->input)" not in reply:
+            violations.append("queryTicketReply must build flow commands from the frozen input")
+        if "emit flowCommandsReady" not in reply:
+            violations.append("queryTicketReply must publish flow commands on the net thread")
         if "ticketQueryResultReceived" in code:
             violations.append("raw result signal must be replaced by the analyzed result")
 

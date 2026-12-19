@@ -212,6 +212,9 @@ private:
 
     // 备注列（预订按钮）的绘制代理：单元格用样式画按钮，不再每行创建一个 QPushButton。
     app::QueryPresenter *m_presenter = nullptr;
+    // 换站/换日期后下一轮查询允许补查经停站的一次性标志。冻结查询时读取并清零，
+    // 随 AnalysisRequest 进网络线程，由 buildFlowCommands 决定是否真的补查。
+    bool m_requeryMidStation = true;
 
     // 单例只在构造时取一次，之后一律走成员：调用点短了，替换成注入时也只改这两行。
     net::NetworkExecutor *m_executor = nullptr;

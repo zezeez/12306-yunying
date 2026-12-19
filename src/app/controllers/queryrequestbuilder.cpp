@@ -10,7 +10,8 @@ core::analysis::AnalysisRequest buildQueryRequest(const ConfigData &config,
                                                   const core::SelectionContext &selection,
                                                   quint64 generation,
                                                   bool grabbing,
-                                                  bool candidateSucceeded)
+                                                  bool candidateSucceeded,
+                                                  bool requeryMidStation)
 {
     core::analysis::AnalysisRequest input;
     input.generation = generation;
@@ -19,6 +20,11 @@ core::analysis::AnalysisRequest buildQueryRequest(const ConfigData &config,
     input.trains = selection.selectedTrainSet;
     input.candidateSnapshot.context = selection;
     input.ticketSnapshot.context = selection;
+    // 收敛：把下单/候补/补查所需的界面选择随查询一起冻结。网络线程分析后
+    // 直接用这些值组装命令，不再回 GUI 读选座快照与车次号映射。
+    input.seatChoices = selection.seatChoices;
+    input.trainNoMap = selection.trainNoMap;
+    input.requeryMidStation = requeryMidStation;
 
     // P1-2：只有真正进入 Grabbing 才按抓票语义分析/下单。
     // Pending 期间手动查询（含 F5）按普通余票查询处理，

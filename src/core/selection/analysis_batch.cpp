@@ -5,6 +5,8 @@
 #include "core/protocol/train_row_fields.h"
 #include "core/selection/analysis.h"
 
+#include <utility>
+
 namespace core {
 namespace analysis {
 
@@ -62,6 +64,82 @@ AnalysisOutcome analyzeBatch(const AnalysisRequest &request)
         }
     }
     return outcome;
+}
+
+FlowCommands buildFlowCommands(const TicketQueryAnalysis &analysis,
+                               const AnalysisRequest &request)
+{
+    FlowCommands commands;
+    commands.generation = analysis.generation;
+    commands.candidateFirst = analysis.outcome.candidateFirst;
+
+    const AnalysisOutcome &outcome = analysis.outcome;
+    const QVector<QStringList> &availableTrain = analysis.availableTrain;
+
+    // 候补命令：发现的席别一次统一提交，命中候选则入队。
+    if (outcome.candidateAttempted) {
+        commands.candidateSeatTypes = outcome.candidate.discoveredSeatTypes;
+        if (outcome.candidate.hasCandidate) {
+            commands.hasCandidateEntry = true;
+            commands.candidateEntry = outcome.candidate.candidateInfo;
+        }
+    }
+
+    // 购票命令：从分析选中的车次行 + 冻结的选座快照组装草稿。
+    // 全部输入来自 analysis 与 request 两个值对象，不读界面、不读全局。
+    if (outcome.ticketAttempted) {
+        const AnalysisResult &analysisResult = outcome.ticket;
+        const int trainNoIdx =
+            analysisResult.hasSelectedTrain() ? analysisResult.train.index : -1;
+        if (trainNoIdx >= 0 && trainNoIdx < availableTrain.size()) {
+            const SubmitInfo &submit = analysisResult.submit;
+            if (!submit.submitTicketInfo.isEmpty() && !submit.oldPassengerTicketInfo.isEmpty()) {
+                const QStringList &row = availableTrain[trainNoIdx];
+                SubmitTicketDraft &draft = commands.submitDraft;
+                draft.trainCode = row[ESTATIONTRAINCODE];
+                draft.trainNo = row[ETRAINNO];
+                draft.secretStr = row[ESECRETSTR];
+                draft.ypDetailInfo = row[EYPINFO];
+                draft.date = request.date;
+                const StationCodeMap &stationMap = analysis.result.stationMap;
+                draft.startSTationName = stationMap.value(row[ESTARTSTATIONTELECODE]);
+                draft.endStationName = stationMap.value(row[EENDSTATIONTELECODE]);
+                draft.fromStationCode = row[EFROMSTATIONTELECODE];
+                draft.fromStationName = stationMap.value(row[EFROMSTATIONTELECODE]);
+                draft.toStationCode = row[ETOSTATIONTELECODE];
+                draft.toStationName = stationMap.value(row[ETOSTATIONTELECODE]);
+                draft.fromTime = row[ESTARTTIME];
+                draft.toTime = row[EARRIVETIME];
+                draft.travelTime = row[ESPENDTIME];
+                draft.submitSeatType = submit.seatTypes;
+                draft.passengerTicketInfo = submit.submitTicketInfo;
+                draft.oldPassengerTicketInfo = submit.oldPassengerTicketInfo;
+                draft.bedLevelInfo = row[EBEDLEVELINFO];
+                draft.seatDiscountInfo = row[ESEATDISCOUNTINFO];
+
+                // 选座快照按席别码从发起时冻结的 seatChoices 里取，不再回 GUI 读。
+                commands.hasSubmit = true;
+                commands.submitSeatType =
+                    submit.seatTypes.isEmpty() ? QChar() : submit.seatTypes.first().second;
+                const core::SeatChoice choice =
+                    request.seatChoices.value(commands.submitSeatType, core::SeatChoice());
+                commands.submitSeats = choice.seats;
+                commands.submitBedLow = choice.bedLow;
+                commands.submitBedMiddle = choice.bedMiddle;
+                commands.submitBedHigh = choice.bedHigh;
+            }
+        } else if (request.ticketSnapshot.context.grabSetting.queryMidStation &&
+                   request.requeryMidStation) {
+            // 分析未命中且本轮允许补查：用发起时冻结的选择组装经停查询命令。
+            commands.hasMidStationRequery = true;
+            commands.midSelectedTrains = request.ticketSnapshot.context.selectedTrainList;
+            commands.midTrainNoMap = request.trainNoMap;
+            commands.midSelectedSeatTypes = request.seatTypes;
+            commands.midPassengerCount = request.ticketSnapshot.context.passengers.size();
+        }
+    }
+
+    return commands;
 }
 
 } // namespace analysis

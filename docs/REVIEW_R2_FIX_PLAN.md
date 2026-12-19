@@ -519,3 +519,32 @@
   2. `currentRound()` 仍直接返回 `Epoch` → 改 `m_round.value()`；`ToastPresenter` 调 `style()` 缺 `<QStyle>` → 补包含；
   3. `main.cpp` 双层 zero timer 外层 lambda 未捕获 `&a` → 显式捕获。
 - **运行时单测**：31 个测试二进制全部运行 → **31 套件全通过、669 用例 0 失败**（第二批 665 + 新增 4 条；`tst_net` 103/103、`tst_update_install` 27/27、`tst_flows` 22/22、`tst_cdn` 17/17）。汇总：`build/r2_tests_r3_summary.txt`，完整日志：`build/r2_tests_r3.log`。
+
+### 9.7 下单/候补命令收敛到回包线程（第四批，2026-12-19）
+
+> 用户给出线程闭环分析后明确要求「实施收敛改造」。
+> 本批改动尚未提交；是否提交由用户另行决定。
+
+**问题**：下单/候补流程自身的回包已在网络线程闭环，但查询回包仍是
+「回包线程分析 → QueuedConnection 到 GUI presenter → 读选座/车次号映射 →
+post 回网络线程下单」。绕这一圈只为 presenter 要读 GUI 独占的选择快照。
+
+**改造**：把「分析后是否提交」的决策数据在查询发起时冻结进 `AnalysisRequest`，
+网络线程分析后直接组装并执行下单/候补/补查命令，GUI 只保留渲染/文案/终态。
+
+| 环节 | 改动 |
+|---|---|
+| 冻结输入 | `SeatChoice` 下沉到 `core/selection/seat_choice.h`（app 层保留别名）；`SelectionContext` 与 `AnalysisRequest` 新增 `seatChoices` / `trainNoMap` / `requeryMidStation`。`MainWindow::buildSelectionContext()` 按值冻结选座与车次号映射；补查标志一次性消费后随查询进网络线程。 |
+| 纯函数 | `core/selection/analysis_batch.cpp` 新增 `buildFlowCommands(analysis, request)`：从分析 outcome + 冻结输入产出 `FlowCommands`（候选席别、候补入队、购票草稿+选座、经停补查），按 `candidateFirst` 排序。选座只读 `request.seatChoices.value()`，不再回读界面。 |
+| 网络线程执行 | `QueryTicket::queryTicketReply()` 在 emit 分析结果后调用纯函数，`emit flowCommandsReady(commands)`；`NetworkStack::wireDomainCollaboration()` 用 `Qt::DirectConnection` 在同线程直连 `OrderFlowService` 的 `addCandidateSeatType` / `candidateEntry` / `submitFromQuery` 与 `restartMidStationQuery`。 |
+| Presenter 瘦身 | `QueryPresenter` 删除全部下单/候补/补查命令的组装与 post，移除 `setSeatChoiceReader` / `setTrainNoMapReader`；只保留代次过滤、渲染、文案、终态、增开列车与停抓票意图。 |
+| 门禁/测试 | 新增 `check_flow_convergence.py`（冻结字段/纯函数/直连/presenter 无 post 四类断言）与 3 条夹具；更新 `check_analysis_thread.py`、`check_analysis_purity.py`、`check_ui_boundary.py`、`check_net_contract.py`、`ARCHITECTURE.md` 契约表；`tst_flows` 新增 `flowCommandsBuiltFromFrozenSelection()` 并把构建器用例扩为冻结字段逐值断言。 |
+
+**验证结果（第四批）**
+
+- **门禁**：**53/53 全部通过**；**129/129 夹具符合预期**；`PROJECT_STATUS.md` 已重生成并与代码一致。
+- **全量构建**：`nmake -f Makefile` → **退出码 0**（无新增编译回归）。
+- **运行时单测**：31 套件、**670 用例 0 失败**（第三批 669 + 新增 1 条）；`tst_flows` 23/23、`tst_net` 103/103、`tst_widgets` 16/16。汇总：`build/r2_tests_r4_summary.txt`，完整日志：`build/r2_tests_r4.log`。
+
+**行为变更说明**：查询发起后到本轮回包前，用户改选座/选人不再对本轮下单生效（要等下一轮查询）。
+抢票高频轮询下通常可接受；这是本次收敛换取「下单决策不回 GUI」的语义代价，需产品侧确认。

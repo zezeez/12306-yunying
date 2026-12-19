@@ -2,15 +2,19 @@
 #define CORE_SELECTION_ANALYSIS_BATCH_H
 
 #include <QList>
+#include <QMap>
 #include <QMetaType>
 #include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QVector>
 
+#include "core/domain/candidate_info.h"
+#include "core/domain/submit_draft.h"
 #include "core/domain/train_identify_key.h"
 #include "core/protocol/ticketqueryresult.h"
 #include "core/selection/analysis_result.h"
+#include "core/selection/seat_choice.h"
 #include "core/selection/selection_snapshot.h"
 
 namespace core {
@@ -47,6 +51,13 @@ struct AnalysisRequest
     QString date;
     QList<QString> seatTypes;
     QSet<core::TrainIdentifyKey> trains;
+
+    // 收敛：下单/候补/补查命令所需的界面选择，在发起查询时按值冻结进来。
+    // 网络线程分析完成后直接用这些值组装命令，不再回 GUI 读快照。
+    QMap<QChar, core::SeatChoice> seatChoices;   // 席别码 → 选座/铺
+    QMap<QString, QString> trainNoMap;           // 车次号 → 12306 内部编号
+    // 本轮是否允许在分析未命中时补查经停站（查询条件变化后由界面置起）。
+    bool requeryMidStation = false;
 
     SelectionSnapshot candidateSnapshot;
     SelectionSnapshot ticketSnapshot;
@@ -89,8 +100,55 @@ struct TicketQueryAnalysis
 // 纯函数：按 request 里的先后与短路规则跑分析，不读全局、不回调、不写界面。
 AnalysisOutcome analyzeBatch(const AnalysisRequest &request);
 
+// 下单/候补/补查命令的冻结值对象：网络线程在回包分析后由 buildFlowCommands()
+// 一次产出，直接投递给订单流与经停查询，不再回 GUI 读界面状态。
+// 一个结构同时承载所有命令，是按 outcome.candidateFirst 决定的先后顺序执行的
+// 一组动作；字段的 has* 标志表示这一项是否要执行。
+struct FlowCommands
+{
+    quint64 generation = 0;
+    // 候补优先时先执行候补命令，否则先执行购票命令。
+    bool candidateFirst = false;
+
+    // 候补发现的席别（一次统一 addCandidateSeatType）。
+    QVector<QChar> candidateSeatTypes;
+    // 候补入队命令。
+    bool hasCandidateEntry = false;
+    CandidateDateInfo candidateEntry;
+
+    // 购票提交命令：draft + 冻结的选座快照。
+    bool hasSubmit = false;
+    SubmitTicketDraft submitDraft;
+    QChar submitSeatType;
+    QString submitSeats;
+    int submitBedLow = 0;
+    int submitBedMiddle = 0;
+    int submitBedHigh = 0;
+
+    // 经停补查命令：分析未命中且本轮允许补查时产出。
+    bool hasMidStationRequery = false;
+    QList<core::TrainIdentifyKey> midSelectedTrains;
+    QMap<QString, QString> midTrainNoMap;
+    QList<QString> midSelectedSeatTypes;
+    int midPassengerCount = 0;
+
+    bool empty() const
+    {
+        return candidateSeatTypes.isEmpty() && !hasCandidateEntry && !hasSubmit &&
+               !hasMidStationRequery;
+    }
+};
+
+// 纯函数：把回包分析结果与发起时冻结的输入翻译成一组命令。
+// 不读全局、不碰控件、不投递；只消费 analysis 与 request 两个值对象。
+// 所有界面选择（选座、车次号映射、选车/选人）都来自 request 的冻结快照。
+FlowCommands buildFlowCommands(const TicketQueryAnalysis &analysis,
+                               const AnalysisRequest &request);
+
 } // namespace analysis
 } // namespace core
+
+Q_DECLARE_METATYPE(core::analysis::FlowCommands)
 
 Q_DECLARE_METATYPE(core::analysis::TicketQueryAnalysis)
 

@@ -28,9 +28,12 @@ namespace core { class LogBus; }
 
 namespace app {
 
-// 查询结果的分派器：把「解析 → 抢票分析 → 提交草稿 → 经停补查」从窗口里挪出来。
-// 它不碰任何控件：界面侧的文本、选座和车次列表都由宿主注入窄回调，presenter
-// 只处理数据并发信号。这样它既不依赖 MainWindow，也不持对话框裸指针。
+// 查询结果的分派器：把「解析结果 → 渲染 → 文案 → 终态」留在界面线程。
+// 它不碰任何控件：界面侧的文本、车次列表都由宿主注入窄回调，presenter 只处理数据并发信号。
+//
+// 收敛：下单/候补/补查命令已不在本类组装。查询发起时界面选择被冻结进
+// AnalysisRequest，网络线程在回包分析后由 buildFlowCommands() 直接产出命令并
+// 经 NetworkStack 同步执行。本类只消费 ticketAnalysisReady 做渲染、日志与终态。
 class QueryPresenter : public QObject {
     Q_OBJECT
 
@@ -41,10 +44,8 @@ public:
     // 结构化字段生成，presenter 与下拉列表用的是同一组字段，不靠展示文本对齐。
     using TrainExistsChecker = std::function<bool(const core::TrainIdentifyKey &trainKey)>;
     using TrainAutoAdder = std::function<void(const core::TrainChoice &choice)>;
-    using SeatChoiceReader = std::function<SeatChoice(QChar seatType)>;
-    using TrainNoMapReader = std::function<QMap<QString, QString>()>;
 
-    // log 是日志总线：presenter 不再自己声明 logMessage 信号，所有提示统一走
+    // log 是日志总线：presenter 不自己声明 logMessage 信号，所有提示统一走
     // core::LogBus，日志只有一个出口（见 ARCHITECTURE.md）。
     explicit QueryPresenter(net::NetworkExecutor *executor, IQueryService *query, IOrderFlowService *orderFlow, const ConfigData *config, SelectionModel *selection,
                             core::LogBus *log, QObject *parent = nullptr);
@@ -54,17 +55,12 @@ public:
     // 界面发起查询时登记代次；回包带着同一代次回来，早于此的迟到结果直接丢弃。
     void setAnalysisGeneration(quint64 generation);
 
-    // 以下四项由 SelectionPanel 提供：presenter 只拿值/发指令，不知道对话框的存在。
+    // 以下两项由 SelectionPanel 提供：presenter 只发控件意图，不知道对话框的存在。
     void setTrainExistsChecker(TrainExistsChecker checker);
     void setTrainAutoAdder(TrainAutoAdder adder);
-    void setSeatChoiceReader(SeatChoiceReader reader);
-    void setTrainNoMapReader(TrainNoMapReader reader);
-
-    // 出发站/到达站/日期变化后，下一轮查询需要重新查一次经停站。
-    void setRequeryMidStation(bool requery);
 
 public slots:
-    // 回包线程已经算完分析；这里只消费值对象：渲染、文案、提交草稿与补查。
+    // 回包线程已经算完分析；这里只消费值对象：渲染、文案、终态。
     void onTicketAnalysisReady(const core::analysis::TicketQueryAnalysis &analysis);
 
 signals:
@@ -79,10 +75,10 @@ signals:
 private:
     void requestGrabStop();
 
+    // 保留构造参数以维持组合根/测试的装配形状，但收敛后命令不经本类投递，
+    // 这几个依赖已不再参与分派（仅 m_orderFlow 读原子状态、m_config 读文案）。
     net::NetworkExecutor *m_executor = nullptr;
-
     IQueryService *m_query = nullptr;
-
     IOrderFlowService *m_orderFlow = nullptr;
     const ConfigData *m_config = nullptr;
     SelectionModel *m_selection = nullptr;
@@ -94,10 +90,7 @@ private:
     TrainAutoAddFilter m_trainAutoAddFilter;
     TrainExistsChecker m_trainExists;
     TrainAutoAdder m_trainAutoAdder;
-    SeatChoiceReader m_seatChoiceReader;
-    TrainNoMapReader m_trainNoMapReader;
 
-    bool m_requeryMidStation = true;
     // 只在界面线程读写：界面发起查询时登记代次，旧回包按代次丢弃。
     core::flow::RoundToken m_analysisGeneration;
 

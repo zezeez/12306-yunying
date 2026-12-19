@@ -1099,6 +1099,56 @@ def _copy_repo(root: Path) -> None:
             shutil.copy2(entry, dst)
 
 
+def fx_flow_convergence() -> None:
+    files = [
+        "include/core/selection/analysis_batch.h",
+        "src/core/selection/analysis_batch.cpp",
+        "include/core/selection/selection_context.h",
+        "src/app/presentation/querypresenter.cpp",
+        "include/app/presentation/querypresenter.h",
+        "src/net/query/queryticket.cpp",
+        "include/net/contracts/iqueryservice.h",
+        "src/net/networkstack.cpp",
+        "src/app/controllers/queryrequestbuilder.cpp",
+        "src/app/shell/mainwindow.cpp",
+    ]
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _copy_files(root, files)
+        record("flow_convergence", "未篡改最小集应绿",
+               _gate_exit("check_flow_convergence", root) == 0)
+    # 违规一：presenter 重新 post 下单命令（回 GUI 往返回潮）。
+    with tempfile.TemporaryDirectory() as td2:
+        root2 = Path(td2)
+        _copy_files(root2, files)
+        pres = root2 / "src/app/presentation/querypresenter.cpp"
+        text = pres.read_text(encoding="utf-8")
+        marker = "void QueryPresenter::onTicketAnalysisReady("
+        if marker in text:
+            text = text.replace(marker,
+                                marker + "\n    m_executor->post([]() {});", 1)
+            pres.write_text(text, encoding="utf-8")
+            record("flow_convergence", "presenter 回 post 命令必红",
+                   _gate_exit("check_flow_convergence", root2) != 0)
+        else:
+            record("flow_convergence", "presenter 回 post 命令必红", False,
+                   "夹具锚点缺失")
+    # 违规二：选座不再从冻结快照读取（改回动态读界面）。
+    with tempfile.TemporaryDirectory() as td3:
+        root3 = Path(td3)
+        _copy_files(root3, files)
+        batch = root3 / "src/core/selection/analysis_batch.cpp"
+        text = batch.read_text(encoding="utf-8")
+        if "request.seatChoices.value" in text:
+            text = text.replace("request.seatChoices.value", "dynamicSeatChoice.value", 1)
+            batch.write_text(text, encoding="utf-8")
+            record("flow_convergence", "选座不读冻结快照必红",
+                   _gate_exit("check_flow_convergence", root3) != 0)
+        else:
+            record("flow_convergence", "选座不读冻结快照必红", False,
+                   "夹具锚点缺失")
+
+
 def fx_end_to_end_gates() -> None:
     """F38：对仍以模块函数直测的门禁补真实进程夹具。
 
@@ -1134,6 +1184,8 @@ def fx_end_to_end_gates() -> None:
          "core::flow::RoundToken m_ip", "quint64 m_ipSerial = 0", ""),
         ("check_install_root", "src/core/update/update_install.cpp",
          "restoreBackup()", "/* cancellation restore removed */", ""),
+        ("check_flow_convergence", "src/net/query/queryticket.cpp",
+         "emit flowCommandsReady(commands);", "/* flow commands dropped */", ""),
         ("project_status", "tests/tests.pro", "app/widgets",
          "app/not_widgets", ""),
     ]
@@ -1189,6 +1241,7 @@ def main() -> int:
     fx_clock_contract()
     fx_ui_freeze_leaks()
     fx_termination_contract()
+    fx_flow_convergence()
     fx_end_to_end_gates()
 
     failed = [r for r in RESULTS if not r[1]]

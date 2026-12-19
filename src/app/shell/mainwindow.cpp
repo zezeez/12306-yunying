@@ -166,9 +166,8 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
             m_table->clearRows();
             m_table->setPlaceholder(tr("查询条件已变更，请重新查询"));
         }
-        if (m_presenter != nullptr) {
-            m_presenter->setRequeryMidStation(true);
-        }
+        // 换站/换日期：下一轮查询允许补查经停站（一次性，冻结查询时消费）。
+        m_requeryMidStation = true;
     });
 
     // 主行动按钮属于右侧“抢票清单”，不再混进查询条件行。
@@ -234,13 +233,13 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     // 「停止」就等于把意图交给接收方去猜。
     m_presenter->setGrabStopRequest([this]() { if (m_grab != nullptr) { m_grab->stopGrab(); } });
     m_presenter->setTrainAutoAddFilter([this](const QString &startTime) { return m_table->canAddNewTrain(startTime); });
-    // 控件读写留在 SelectionPanel：presenter 只拿到这四个窄回调。
+    // 控件读写留在 SelectionPanel：presenter 只拿到这两个渲染窄回调。
+    // 选座/车次号映射不再经回调回读——它们在 buildSelectionContext() 里随
+    // 查询冻结进 AnalysisRequest，由网络线程直接组装下单命令。
     m_presenter->setTrainExistsChecker([this](const core::TrainIdentifyKey &key) { return m_selection->hasTrain(key); });
     m_presenter->setTrainAutoAdder([this](const core::TrainChoice &choice) {
         m_selection->autoAddTrain(choice);
     });
-    m_presenter->setSeatChoiceReader([this](QChar seatType) { return m_selection->seatChoice(seatType); });
-    m_presenter->setTrainNoMapReader([this]() { return m_selection->trainNoMap(); });
     connect(m_presenter, &app::QueryPresenter::clearRowsRequested, this, [this]() {
         m_table->clearRows();
         // 清行（零结果等）时收起上一轮的筛选提示，避免旧提示残留。
@@ -296,7 +295,8 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     notifyMng = new NotifyManager(this);
     notifyMng->setCloseMode(ECLOSEMANUAL);
 
-    m_presenter->setRequeryMidStation(true);
+    // 收敛：选座快照与车次号映射在 buildSelectionContext() 里随查询冻结，
+    // presenter 不再需要回读界面的窄回调。
 
     // FlowView 把抢票确认/运行期错误转成结果区非模态条；版本信息等阻断性
     // 决策仍走它内部的模态框。
@@ -1165,9 +1165,11 @@ void MainWindow::queryTicket()
             // 排队期绝不能因 canBooking>0 在预定时刻前下单。
             const bool grabbing = (m_grab != nullptr && m_grab->isGrabbing());
             // A1：冻结请求的全部输入交给纯函数构建；窗口只保留控件读取与 UI 副作用。
+            const bool requeryMidStation = m_requeryMidStation;
+            m_requeryMidStation = false;
             const auto input = app::buildQueryRequest(
                 *m_config, buildSelectionContext(), generation, grabbing,
-                m_appController->candidateSucceeded());
+                m_appController->candidateSucceeded(), requeryMidStation);
             if (!grabbing && m_statusPanel != nullptr) {
                 m_statusPanel->setFlowState(tr("查询中"));
             }
@@ -1385,10 +1387,15 @@ core::SelectionContext MainWindow::buildSelectionContext()
     // 结构化身份，展示串仅供摘要使用，算法不拿它反查人。
     ctx.grabSetting = (*m_config).grabSetting;
     ctx.candidateSetting = (*m_config).candidateSetting;
+    // 收敛：下单/候补/补查命令所需的界面选择在这里按值冻结，随查询进网络线程。
+    // 网络线程分析后直接用它们组装命令，不再回 GUI 读选座快照与车次号映射。
+    const SelectionSnapshot snap = m_selection->selection()->snapshot();
+    ctx.seatChoices = snap.seatChoices;
+    ctx.trainNoMap = snap.trainNoMap;
     // 冻结车次不在这里填：它是网络线程独占的权威状态，由 QueryTicket 在
     // 回包分析前从 FrozenTrain 取一份值快照填入 SelectionContext。
-    // 快照里没有回调：分析只产出事实，发现的候补席别由 QueryPresenter
-    // 在 analyzeCandidate() 返回后统一投递给 orderFlow，日志措辞由
+    // 快照里没有回调：分析只产出事实，发现的候补席别由 QueryTicket 在
+    // buildFlowCommands() 里统一打包给订单流，日志措辞由
     // app::analysisMessages 翻译。
     return ctx;
 }

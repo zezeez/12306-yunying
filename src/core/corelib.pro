@@ -95,6 +95,7 @@ HEADERS += \
     ../../include/core/domain/login_stage.h \
     ../../include/core/domain/submit_draft.h \
     ../../include/core/selection/selection_context.h \
+    ../../include/core/selection/seat_choice.h \
     ../../include/core/domain/grabselection.h \
     ../../include/core/protocol/request_params.h \
     ../../include/core/protocol/http_reply.h \

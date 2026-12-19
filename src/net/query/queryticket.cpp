@@ -36,6 +36,7 @@ QueryTicket::QueryTicket(HttpTransport &http, NetMetrics &metrics, core::LogBus 
     // 回包里算好的分析结果要排队送到界面线程，必须注册为元类型。
     qRegisterMetaType<core::analysis::TicketQueryAnalysis>(
         "core::analysis::TicketQueryAnalysis");
+    qRegisterMetaType<core::analysis::FlowCommands>("core::analysis::FlowCommands");
     // 冻结车次变化要跨线程送到界面线程，键是结构化类型，必须注册过。
     qRegisterMetaType<core::TrainIdentifyKey>("core::TrainIdentifyKey");
     // 这几个载荷也是结构化类型，同样要注册过，否则排队连接会静默丢掉信号。
@@ -306,6 +307,14 @@ void QueryTicket::queryTicketReply(const TicketQueryContextPtr &ctx, QNetworkRep
         }
     }
     emit ticketAnalysisReady(analysis);
+    // 收敛：命令组装与执行都留在网络线程。analysis 与冻结的 ctx->input 都是
+    // 纯值，buildFlowCommands 不回读界面；NetworkStack 在本线程内直连订单流。
+    // 非抢票（grabMode=false）时 outcome 不会 attempt，自然产出空命令。
+    const core::analysis::FlowCommands commands =
+        core::analysis::buildFlowCommands(analysis, ctx->input);
+    if (!commands.empty()) {
+        emit flowCommandsReady(commands);
+    }
 }
 
 void QueryTicket::queryTrainStopStation(const QList<QString> &args, enum QUERYTYPE queryType)

@@ -2,6 +2,7 @@
 #define CORE_ANALYSIS_SELECTION_CONTEXT_H
 
 #include <QList>
+#include <QMap>
 #include <QSet>
 #include <QString>
 #include <QStringList>
@@ -10,6 +11,7 @@
 #include "core/domain/grab_setting.h"
 #include "core/domain/passenger.h"
 #include "core/domain/train_identify_key.h"
+#include "core/selection/seat_choice.h"
 
 namespace core {
 
@@ -51,6 +53,11 @@ struct SelectionContext
     // 冻结车次快照：调用方在分析开始前从自己的冻结表拷出一份值集合。
     // 算法只读它，不回写、不查询外部状态。
     QSet<TrainIdentifyKey> frozenTrains;
+
+    // 收敛：下单/候补/补查命令所需的界面选择，在查询发起时冻结进来。
+    // 网络线程据此直接组装命令，不再回 GUI 读选座与车次号映射。
+    QMap<QChar, core::SeatChoice> seatChoices;   // 席别码 → 选座/铺
+    QMap<QString, QString> trainNoMap;           // 车次号 → 12306 内部编号
 
     bool trainFrozen(const TrainIdentifyKey &trainKey) const
     {
