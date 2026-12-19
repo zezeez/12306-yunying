@@ -931,9 +931,9 @@ void MainWindow::restoreUiState()
     }
     if (m_logDockWidget != nullptr) {
         // 默认显示运行日志：value() 在键不存在时回落到 schema 默认值 true；
-        // 用户上次主动折叠过则由 saveUiState() 写入的 false 尊重其偏好。
-        m_logDockWidget->setVisible(
-            m_configService.value(core::kMainWindowLogVisible, true).toBool());
+        // 用户上次主动关掉则由 saveUiState() 写入的 false 尊重其偏好。
+        m_logUserVisible = m_configService.value(core::kMainWindowLogVisible, true).toBool();
+        m_logDockWidget->setVisible(m_logUserVisible);
     }
     if (m_listToggle != nullptr && m_configService.contains(core::kMainWindowListVisible)) {
         const bool visible = m_configService.value(core::kMainWindowListVisible).toBool();
@@ -958,7 +958,9 @@ void MainWindow::saveUiState()
         m_configService.setValue(core::kMainWindowTableHeader, m_table->saveHeaderState());
     }
     if (m_logDockWidget != nullptr) {
-        m_configService.setValue(core::kMainWindowLogVisible, m_logDockWidget->isVisible());
+        // 记用户偏好而不是当前 isVisible()：支付结局/查看日志链接会把 dock 临时
+        // 展开，存瞬时状态会把用户上次主动关掉的偏好覆盖成"开启"而丢失。
+        m_configService.setValue(core::kMainWindowLogVisible, m_logUserVisible);
     }
     if (m_listToggle != nullptr) {
         // 记用户的偏好而不是"窄窗口临时折叠"的瞬时状态。
@@ -1046,13 +1048,24 @@ void MainWindow::createUiComponent()
 
     action = new QAction(tr("运行日志"), this);
     action->setCheckable(true);
-    action->setChecked(m_logDockWidget != nullptr && m_logDockWidget->isVisible());
-    connect(action, &QAction::toggled, this, [this](bool visible) {
+    action->setChecked(m_logUserVisible);
+    // triggered 只在用户点菜单时发；setChecked 回写勾选不会触发它。
+    // 用 toggled 会把 visibilityChanged 的自动展开误当成用户改了偏好。
+    connect(action, &QAction::triggered, this, [this](bool visible) {
+        m_logUserVisible = visible;
         if (m_logDockWidget != nullptr) {
             m_logDockWidget->setVisible(visible);
         }
     });
-    connect(m_logDockWidget, &QDockWidget::visibilityChanged, action, &QAction::setChecked);
+    connect(m_logDockWidget, &QDockWidget::visibilityChanged, this,
+            [this, action](bool visible) {
+                action->setChecked(visible);
+                // 标题栏 X 关闭是明确的用户意图；自动展开（visible=true）不改偏好。
+                // 主窗口自身不可见时的联动隐藏也不算用户选择。
+                if (!visible && isVisible()) {
+                    m_logUserVisible = false;
+                }
+            });
     menu->addAction(action);
 
     action = new QAction(tr("显示全部席别列"), this);

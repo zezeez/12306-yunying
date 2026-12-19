@@ -281,6 +281,24 @@ def main() -> int:
                 violations.append((rel, 0, f"F30: 缺少注册键 {key} 的使用",
                                    "UI 状态键必须来自 config_keys.h"))
 
+    # 运行日志显隐：落盘的是用户偏好，不是 dock 的瞬时 isVisible()。
+    # 支付结局与"查看日志"链接会把 dock 临时展开；若存瞬时状态，用户主动
+    # 关掉日志的偏好会在那次会话退出时被覆盖成"开启"。
+    mw_rel = "src/app/shell/mainwindow.cpp"
+    mw_path = root / mw_rel
+    if mw_path.exists() and "kMainWindowLogVisible" in mw_path.read_text(encoding="utf-8"):
+        mw_code = strip_code(mw_path.read_text(encoding="utf-8"))
+        mw_h = root / "include/app/shell/mainwindow.h"
+        if not mw_h.exists() or "m_logUserVisible" not in strip_code(
+                mw_h.read_text(encoding="utf-8")):
+            violations.append(("include/app/shell/mainwindow.h", 0,
+                               "日志显隐须有独立的 m_logUserVisible 偏好成员",
+                               "track user preference separately from isVisible()"))
+        if "setValue(core::kMainWindowLogVisible, m_logUserVisible)" not in mw_code:
+            violations.append((mw_rel, 0,
+                               "kMainWindowLogVisible 必须写 m_logUserVisible",
+                               "do not persist transient QDockWidget::isVisible()"))
+
     # R2-P2-11：锚点可用 QThread* 裸指针，或更安全的 Qt::HANDLE 线程 id（值语义，
     # 线程退出后不悬空）。两者都满足"单一无 app 界面线程锚点"的语义。
     has_anchor = ("static QThread *const noAppGuiThread" in app_cpp or
