@@ -1,0 +1,20 @@
+# LeakSanitizer (LSan) suppressions for yunying / cdnproxy
+#
+# 这些条目过滤的是系统库 / Qt 平台插件在进程退出时故意保留的全局缓存，
+# 属于误报（不是本工程代码的泄漏）：
+#   - GTK3 平台主题插件 libqgtk3.so 触发 fontconfig / pango / gtk 缓存
+#   - Wayland 客户端触发 xkbcommon keymap 缓存
+# 用法见 README 或 Qt Creator Run 环境变量 ASAN_OPTIONS。
+#
+# LSan 的 leak: 规则匹配调用栈帧里的模块名 / 函数名子串。
+leak:libfontconfig.so
+leak:libpango-1.0.so
+leak:libpangoft2-1.0.so
+leak:libpangocairo-1.0.so
+leak:libharfbuzz.so
+leak:libgtk-3.so
+leak:libgobject-2.0.so
+leak:libglib-2.0.so
+leak:libqgtk3.so
+leak:libxkbcommon.so
+leak:libQt6WaylandClient.so
