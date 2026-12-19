@@ -106,10 +106,10 @@ quint64 QuerySessionController::expireWatchdog()
     return abortRound();
 }
 
-quint64 QuerySessionController::stopRound()
+quint64 QuerySessionController::stopRound(bool retry)
 {
     const quint64 generation = abortRound();
-    emit roundStopped();
+    emit roundStopped(retry);
     return generation;
 }
 

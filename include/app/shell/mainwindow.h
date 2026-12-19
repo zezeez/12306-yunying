@@ -178,7 +178,9 @@ public:
 private:
     // 查询轮次进入超时/停止终态后的界面收口（协议状态已由控制器处理）。
     void finishQueryAsTimedOut();
-    void finishQueryAsStopped();
+    // retry=true 是用户主动停查询（文案"查询已停止，点击重试"）；false 是
+    // 抢票流程终止顺带作废查询轮，按钮应回到"查询"。
+    void finishQueryAsStopped(bool retry);
 
     // 组件与依赖只由窗口自己接线；外部只能通过上面的窄方法与之交互。
     Ui::MainWindow *ui;

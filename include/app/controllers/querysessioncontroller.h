@@ -49,8 +49,12 @@ public:
     // 看门狗到期：推进代次使迟到回包失效、投递 cancel，返回新 generation。
     quint64 expireWatchdog();
 
-    // 用户主动停止：推进代次、投递 cancel，返回新 generation。
-    quint64 stopRound();
+    // 停止查询轮：推进代次、投递 cancel，返回新 generation。
+    // retry 决定界面把查询按钮落到"重试"还是"查询"：
+    //   用户主动点"停止查询"传 true（上一轮被自己中断）；
+    //   抢票流程终止（下单/候补成功、失败、会话失效等）导致的轮次作废传 false
+    //   ——查询本身没失败，不能再让按钮停在"重试"。
+    quint64 stopRound(bool retry = true);
 
     // 回包终态到达（成功/失败）：停看门狗，不推进代次（结果已被 presenter 接受）。
     void settle();
@@ -71,8 +75,8 @@ public:
 signals:
     // 看门狗到期：窗口负责解除忙态、落超时提示（协议状态已由本控制器收口）。
     void watchdogTimedOut();
-    // 用户停止：窗口负责解除忙态、落"已停止"提示。
-    void roundStopped();
+    // 查询轮被停止：窗口负责解除忙态；retry 决定按钮文案与提示落点。
+    void roundStopped(bool retry);
 
 private:
     // A2：单飞名额只由 app 侧持有；tryClaim 失败时整轮不得发生。

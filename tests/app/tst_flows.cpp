@@ -755,12 +755,16 @@ void FlowTest::querySessionClaimsAndNotifies()
     quint64 sunkGeneration = 0;
     int watchdogSignals = 0;
     int stoppedSignals = 0;
+    bool lastStopRetry = false;
     session.setCancel([&cancels]() { ++cancels; });
     session.setGenSink([&sunkGeneration](quint64 g) { sunkGeneration = g; });
     connect(&session, &app::QuerySessionController::watchdogTimedOut,
             [&watchdogSignals]() { ++watchdogSignals; });
     connect(&session, &app::QuerySessionController::roundStopped,
-            [&stoppedSignals]() { ++stoppedSignals; });
+            [&stoppedSignals, &lastStopRetry](bool retry) {
+                ++stoppedSignals;
+                lastStopRetry = retry;
+            });
 
     // 抢到 app 侧名额才推进代次并登记给 presenter；看门狗启动。
     const quint64 g1 = session.beginRound();
@@ -791,6 +795,8 @@ void FlowTest::querySessionClaimsAndNotifies()
     QCOMPARE(sunkGeneration, g2);
     QCOMPARE(cancels, 1);
     QCOMPARE(stoppedSignals, 1);
+    // 用户主动停止默认落"重试"。
+    QVERIFY(lastStopRetry);
     QVERIFY(!session.accepts(g1));
     QVERIFY(session.accepts(g2));
 
@@ -808,6 +814,13 @@ void FlowTest::querySessionClaimsAndNotifies()
     const quint64 g4 = session.beginRound();
     QCOMPARE(g4, quint64(5));
     QVERIFY(session.watchdogActive());
+
+    // 下单成功等流程终止作废在途查询轮时传 false：信号必须带出"不落重试"，
+    // 窗口据此把查询按钮复位为"查询"（此前统一落"重试"，按钮回不去）。
+    const quint64 g5 = session.stopRound(false);
+    QCOMPARE(g5, quint64(6));
+    QCOMPARE(stoppedSignals, 2);
+    QVERIFY(!lastStopRetry);
 }
 
 // M9/H3：启动策略走 detached，成功返回 pid、失败返回 0；不保留进程实例。

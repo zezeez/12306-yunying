@@ -146,7 +146,7 @@ def fx_query_generation() -> None:
                _gate_exit("check_query_generation", root) == 0)
         cpp = root / "src/app/controllers/querysessioncontroller.cpp"
         text = cpp.read_text(encoding="utf-8")
-        marker = "quint64 QuerySessionController::stopRound()\n{\n"
+        marker = "quint64 QuerySessionController::stopRound(bool retry)\n{\n"
         if marker in text:
             text = text.replace(marker, marker + "    ++m_generation;\n", 1)
             cpp.write_text(text, encoding="utf-8")

@@ -217,7 +217,7 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     connect(&m_querySession, &app::QuerySessionController::watchdogTimedOut,
             this, [this]() { finishQueryAsTimedOut(); });
     connect(&m_querySession, &app::QuerySessionController::roundStopped,
-            this, [this]() { finishQueryAsStopped(); });
+            this, [this](bool retry) { finishQueryAsStopped(retry); });
 
     // CDN 编排控制器：窗口只把组合根注入转交它，并把探测结果转发给设置页。
     m_cdnController = new app::CdnSettingsController(&m_configService, this);
@@ -376,7 +376,9 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     m_grab->setShowPriceProvider([this]() { return m_showTicketPrice; });
     // P1-1：抢票停止时统一走 QuerySessionController 的轮次失效（推进代次+cancel），
     // 与「停止查询」入口共用同一套协议，杜绝两个语义分叉的停止所有者。
-    m_grab->setRoundStopper([this]() { m_querySession.stopRound(); });
+    // 停止抢票（用户点停止、下单/候补成功、失败、会话失效等）只是把在途查询轮
+    // 作废，查询本身没失败。传 false 让按钮回到"查询"，不要误落"重试"。
+    m_grab->setRoundStopper([this]() { m_querySession.stopRound(false); });
     // 主行动按钮的三种文案与颜色：开始（主色）/ 抢票中（危险色）/ 等待起售（危险色，可取消）。
     const auto applyGrabButton = [this](bool pending) {
         const bool active = (m_grab != nullptr && m_grab->isActive());
@@ -1244,16 +1246,18 @@ void MainWindow::stopQuery()
     m_querySession.stopRound();
 }
 
-void MainWindow::finishQueryAsStopped()
+void MainWindow::finishQueryAsStopped(bool retry)
 {
     if (m_query != nullptr) {
-        m_query->setQueryRetry(true);
+        m_query->setQueryRetry(retry);
         m_query->setQueryBusy(false);
     }
     if (m_statusPanel != nullptr && (m_grab == nullptr || !m_grab->isActive())) {
         m_statusPanel->setFlowState(tr("空闲"));
     }
-    if (m_resultSummary != nullptr) {
+    // 只有用户主动停查询才提示"点击重试"；流程终止导致查询轮作废时保留
+    // 原摘要（下单成功另有通知/日志），别覆盖成误导性的"查询已停止"。
+    if (retry && m_resultSummary != nullptr) {
         m_resultSummary->setText(tr("查询已停止，点击重试"));
     }
 }
