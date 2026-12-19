@@ -497,3 +497,25 @@
   最终日志：`build/r2_build3.log`。
 - **运行时单测**：31 个测试二进制全部运行 → **31 套件全通过、665 用例 0 失败**（第一批 664 + 新增 `markShutdownSerializesWithInFlightPost` 1 条）；汇总：`build/r2_tests_summary.txt`，完整日志：`build/r2_tests.log`。直接相关：`tst_net` 101/101、`tst_smtp` 全通过、`tst_flows` 22/22、`tst_cdn` 17/17。
 - **构建临时脚本**：`build/_r2_build.bat` 仅用于本机手动注入环境，保留在 build 目录，不属源码改动。
+
+### 9.6 续修五项（第三批，2026-12-19）
+
+> 用户明确要求继续修：R2-P1-03、R2-P2-02、R2-P3-01、R2-P3-03、R2-P3-04。
+> 本批改动尚未提交；是否提交由用户另行决定。
+
+| 任务 | 状态 | 关键改动 |
+|---|---|---|
+| R2-P3-04 | ✅ | `cdnproxy.pro` 产物从构建根改到 `$$shadowed($$PWD/../src/app)`；`tests/core/sm4/sm4.pro` 改走 `testcase.pri` 链接 corelib，不再重复编译 sm4/base64；`README.md` 不再硬编码套件/用例/门禁数字，改为指向 `PROJECT_STATUS.md` 与脚本清单。新增 `check_build_layout.py` 锁住布局。 |
+| R2-P3-03 | ✅ | 补齐 `WxNotifyReply`/`WxNotifyStatus` 的 `requestId`，`ISupportService` 两个通知命令接收请求号；`NotificationService` 按 `requestId` 丢弃迟到回执并用 `QPointer` 保护跨线程投递；`UpdateFlow` 加确认框 single-flight；`markHealthy` 推到两级 zero timer（首帧之后）。新增 `check_notification_flow.py`。 |
+| R2-P2-02 | ✅ | 新增 `core/flow/request_token.h`：`RoundToken`、`Epoch` 别名、`SingleFlight`；`FlowEpoch` 改兼容别名。Login/Pay/Query/CDN/CDNProxy/HttpTransport/SessionData/QuerySession/CdnSettings/UpgradeManager/QueryPresenter/SupportClient 全部从裸 serial/atomic bool 迁移到统一抽象。`tst_net` 新增 `roundTokenFreezeAndInvalidate()`、`singleFlightClaimsOnlyOne()`。新增 `check_request_tokens.py`。 |
+| R2-P1-03 | ✅ | `update_install.h/.cpp` 新增 `InstallRootLayout` 与可注入 `installRootFrom()`：Windows 版本目录父级、Linux AppImage 用户数据目录、macOS `.app` 外部用户可写目录；安装中止路径在备份建立后恢复旧版本。`tst_update_install` 新增布局与中止恢复用例。新增 `check_install_root.py`。真机三平台发布环境仍需外部确认。 |
+| R2-P3-01 | ✅ | MainWindow 上帝对象拆分：新增 `mainwindow_parts.h/.cpp`，下沉 `ToastPresenter`、`InlinePromptView`、`AutoRefreshController`、`GrabBannerPresenter` 四个职责；主窗口只保留控件摆放与意图转发，移除 toast 队列/确认回调/刷新计时/抢票横幅计时等 18 个高 churn 成员。`check_clock_contract.py` 的 N83 断言同步迁移到 presenter，并补“横幅退回墙钟”“pending 取消不停表”两条夹具。 |
+
+**验证结果（第三批）**
+
+- **门禁**：`python scripts/run_gates.py --root .` → **52/52 全部通过**；`python scripts/selftest_gates.py` → **124/124 夹具符合预期**。
+- **全量构建**：顶层 `nmake -f Makefile`（Debug，MSVC 14.52 + SDK 10.0.26100 + Qt 6.12.1 手动环境注入）→ **退出码 0**。构建中修复 3 处回归：
+  1. `GrabBannerPresenter` 的 `QElapsedTimer` 值成员只有前向声明 → 改为完整头 `<QElapsedTimer>`；
+  2. `currentRound()` 仍直接返回 `Epoch` → 改 `m_round.value()`；`ToastPresenter` 调 `style()` 缺 `<QStyle>` → 补包含；
+  3. `main.cpp` 双层 zero timer 外层 lambda 未捕获 `&a` → 显式捕获。
+- **运行时单测**：31 个测试二进制全部运行 → **31 套件全通过、669 用例 0 失败**（第二批 665 + 新增 4 条；`tst_net` 103/103、`tst_update_install` 27/27、`tst_flows` 22/22、`tst_cdn` 17/17）。汇总：`build/r2_tests_r3_summary.txt`，完整日志：`build/r2_tests_r3.log`。

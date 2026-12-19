@@ -2,6 +2,7 @@
 #define APP_DATA_SESSIONDATA_H
 
 #include "core/domain/passenger.h"
+#include "core/flow/request_token.h"
 #include <QByteArray>
 #include <QHash>
 #include <QString>
@@ -35,7 +36,7 @@ public:
     // R2-P1-10：会话级代次。clearSessionState()（logout/登录失效）会递增它。
     // 跨域异步回包在发起时冻结 epoch，入口校验未变才处理，避免旧账号迟到
     // 回包覆盖新会话数据（乘车人、保活、STUN 等）。
-    quint64 sessionEpoch() const { return m_sessionEpoch; }
+    quint64 sessionEpoch() const { return m_sessionEpoch.value(); }
 
     // 车站名称缓存文件路径（原先是 net/common/endpoints.h 里依赖隐式局部变量 station_version 的宏）
     QString stationNameFilePath() const;
@@ -67,7 +68,7 @@ private:
     QString apptk;
     QString uamtk;
     // R2-P1-10：会话代次，仅网络线程访问；clearSessionState 时递增。
-    quint64 m_sessionEpoch = 0;
+    core::flow::Epoch m_sessionEpoch;
 };
 
 #endif // APP_DATA_SESSIONDATA_H

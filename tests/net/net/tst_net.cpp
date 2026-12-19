@@ -26,6 +26,7 @@
 #include <mutex>
 #include <condition_variable>
 
+#include "core/flow/request_token.h"
 #include "core/protocol/http_reply.h"
 #include "core/protocol/request_params.h"
 #include "core/config/configdata.h"
@@ -114,6 +115,9 @@ private slots:
     void networkStackLifetimeStaysInOwningThread();
     // E8/GATES-9：在途请求/定时器未收口时析构，连续 20 次须稳定。
     void destructsWithInFlightWorkStress();
+    // R2-P2-02：统一代次三件套与单飞名额的语义由可执行用例锁定。
+    void roundTokenFreezeAndInvalidate();
+    void singleFlightClaimsOnlyOne();
 
     // 真正走 QNAM 的重定向测试：本地 HTTP 服务对 POST /login 回 302，
     // 验证传输层按原方法重放、body 保留、业务 handler 只收到最终响应。
@@ -621,6 +625,42 @@ void TestNet::markShutdownSerializesWithInFlightPost()
     QMetaObject::invokeMethod(executor, &QObject::deleteLater, Qt::BlockingQueuedConnection);
     worker.quit();
     worker.wait();
+}
+
+void TestNet::roundTokenFreezeAndInvalidate()
+{
+    core::flow::RoundToken token;
+    const auto first = token.begin();
+    QVERIFY(token.isCurrent(first));
+
+    // 冻结当前值：set 不推进代次，旧 token 仍有效。
+    core::flow::RoundToken frozen;
+    frozen.set(first);
+    QVERIFY(frozen.isCurrent(first));
+
+    // 新一轮开始 / 取消都作废全部在途 token。
+    const auto second = token.begin();
+    QVERIFY(token.isStale(first));
+    QVERIFY(token.isCurrent(second));
+    token.invalidate();
+    QVERIFY(token.isStale(second));
+}
+
+void TestNet::singleFlightClaimsOnlyOne()
+{
+    core::flow::SingleFlight flight;
+    QVERIFY(!flight.claimed());
+    QVERIFY(flight.tryClaim());
+    QVERIFY(flight.claimed());
+    QVERIFY(!flight.tryClaim());
+    flight.release();
+    QVERIFY(!flight.claimed());
+    QVERIFY(flight.tryClaim());
+    {
+        core::flow::SingleFlight::Guard guard(flight);
+        QVERIFY(flight.claimed());
+    }
+    QVERIFY(!flight.claimed());
 }
 
 // main.cpp 用「QThread::finished -> deleteLater」释放网络线程上下文对象：

@@ -14,6 +14,8 @@
 #include <memory>
 #include <optional>
 
+#include "core/flow/request_token.h"
+
 class QNetworkProxyQuery;
 class QProcess;
 class QTimer;
@@ -154,10 +156,10 @@ private:
     // P1-9：重启时先把新配置挂起，等旧进程 finished 后再启动；
     // 避免 Windows 下 terminate() 对无窗口 GUI 进程无效、旧进程仍占端口导致新进程失败。
     std::optional<Config> m_pendingConfig;
-    int m_pendingGeneration = 0;
+    core::flow::RoundToken m_pendingGeneration;
     QString m_lastError;
     // 进程代次：apply/stop 递增，回调捕获代次，过期事件一律忽略。
-    int m_generation = 0;
+    core::flow::RoundToken m_generation;
     // 启动超时：started 到达即撤销；超时则 kill 掉未就绪的进程。
     QTimer *m_startTimer = nullptr;
     // R2-P1-05：kill 兜底后的轮询已等待毫秒数，每次 terminateProcess 重置。

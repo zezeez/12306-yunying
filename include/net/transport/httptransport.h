@@ -8,6 +8,7 @@
 #include <QPointer>
 #include <QUrl>
 
+#include "core/flow/request_token.h"
 #include "net/common/protocolclient.h"
 #include "net/transport/http_request.h"
 #include "net/transport/limitedfilewriter.h"
@@ -62,7 +63,7 @@ public:
     // 引导只从 LEFTTICKETINIT 的原始 Set-Cookie 读 JSESSIONID 写内存快照，
     // 不调用 captureAnonymousSession()、不读写共享 Jar。
     void establishAnonymousSession(bool anonymousQuery);
-    bool anonymousBootstrapInFlight() const { return m_bootstrapInFlight; }
+    bool anonymousBootstrapInFlight() const { return m_bootstrap.claimed(); }
 
     // 仅供本地 fake server 测试注入引导目标；生产保持默认 LEFTTICKETINIT。
     // 默认空 QUrl 表示走真实的 LEFTTICKETINIT。
@@ -104,7 +105,7 @@ private:
         std::shared_ptr<QPointer<net::LimitedFileWriter>> writer);
 
     NetworkAdapter networkAdapter;
-    bool m_bootstrapInFlight = false;
+    core::flow::SingleFlight m_bootstrap;
     QUrl m_bootstrapUrl;  // 空 = 生产默认 LEFTTICKETINIT；测试可指向本地 server
     net::http::RefererPolicy m_referer;
     net::http::RttTracker m_rtt;

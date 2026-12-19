@@ -9,6 +9,7 @@
 #include <functional>
 #include <memory>
 
+#include "core/flow/request_token.h"
 #include "net/common/presentationmessages.h"
 #include "net/common/protocolclient.h"
 #include "core/domain/train_identify_key.h"
@@ -148,7 +149,7 @@ private:
     std::unique_ptr<cdn::Prober> m_cdnProber;
     std::unique_ptr<cdn::Prober> m_cdnTestProber;
     std::unique_ptr<cdn::Controller> m_cdnProxy;
-    int m_cdnGeneration = 0;
+    core::flow::RoundToken m_cdnGeneration;
     std::unique_ptr<HttpTransport> m_http;
     // STUN 查询器由 m_pay 持有引用；声明在 m_pay 之前保证先构造、后析构。
     std::unique_ptr<StunClient> m_stun;

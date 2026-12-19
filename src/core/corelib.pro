@@ -72,6 +72,7 @@ SOURCES += \
     update/ed25519.cpp
 
 HEADERS += \
+    ../../include/core/flow/request_token.h \
     ../../include/core/log/log_bus.h \
     ../../include/core/orderflow/orderflow.h \
     ../../include/core/orderflow/flow_context.h \
@@ -89,6 +90,7 @@ HEADERS += \
     ../../include/core/domain/train_identify_key.h \
     ../../include/core/domain/clock_skew.h \
     ../../include/core/domain/station_directory.h \
+    ../../include/core/domain/station_name_version.h \
     ../../include/core/domain/literals.h \
     ../../include/core/domain/login_stage.h \
     ../../include/core/domain/submit_draft.h \
@@ -136,6 +138,7 @@ HEADERS += \
     ../../include/core/protocol/stopstation.h \
     ../../include/core/protocol/updateinfo.h \
     ../../include/core/protocol/wxnotify.h \
+    ../../include/core/protocol/feedback.h \
     ../../include/core/notify/ticketed_notice.h \
     ../../include/core/config/appconfig.h \
     ../../include/core/config/config_service.h \

@@ -28,6 +28,11 @@ void UpdateFlow::showUpdateInfo(const core::UpdateInfo &info)
     if (!info.hasUpdate()) {
         return;
     }
+    // 上一个确认框还在等用户时，新回包只做丢弃：此时再写 m_upgrade 会改掉
+    // 用户正在看的那次更新，再 emit 一次会叠出第二个对话框。
+    if (m_confirmationPending) {
+        return;
+    }
 
     const QString version = info.version;
     const QString downloadUrl = info.downloadUrl;
@@ -73,9 +78,14 @@ void UpdateFlow::showUpdateInfo(const core::UpdateInfo &info)
     msg += _("更新日志：\n") + info.changeLog + _("\n");
 
     QPointer<UpdateFlow> guard(this);
+    m_confirmationPending = true;
     emit confirmationRequested(_("版本更新"), msg, FlowPromptStyle::VersionInfo,
                                [guard](bool yes) {
-                                   if (yes && guard) {
+                                   if (!guard) {
+                                       return;
+                                   }
+                                   guard->m_confirmationPending = false;
+                                   if (yes) {
                                        guard->confirm();
                                    }
                                });
@@ -83,6 +93,7 @@ void UpdateFlow::showUpdateInfo(const core::UpdateInfo &info)
 
 void UpdateFlow::confirm()
 {
+    m_confirmationPending = false;
     m_upgrade->prepareUpgrade();
 }
 

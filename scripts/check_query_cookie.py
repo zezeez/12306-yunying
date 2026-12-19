@@ -222,7 +222,7 @@ def check_texts(texts: dict[str, str]) -> list[str]:
             violations.append(
                 "establishAnonymousSession(): 必须检查匿名快照为空这个前提"
             )
-        if not re.search(r"if\s*\(\s*m_bootstrapInFlight\s*\)", establish):
+        if not re.search(r"if\s*\(\s*!\s*m_bootstrap\.tryClaim\(\)\s*\)", establish):
             violations.append("establishAnonymousSession(): 必须 single-flight")
         if "anonymousSessionBootstrap(" not in establish or "LEFTTICKETINIT" not in establish:
             violations.append(
@@ -470,11 +470,10 @@ bool CookieAPI::captureAnonymousSession() {
                 if (!anonymousQuery || !networkAdapter.anonymousSessionId().isEmpty()) {
                     return;
                 }
-                if (m_bootstrapInFlight) { return; }
-                m_bootstrapInFlight = true;
+                if (!m_bootstrap.tryClaim()) { return; }
                 const QUrl url(QStringLiteral(LEFTTICKETINIT));
                 send(net::http::HttpRequest::anonymousSessionBootstrap(url), [this](QNetworkReply *reply) {
-                    m_bootstrapInFlight = false;
+                    m_bootstrap.release();
                     for (const auto &pair : reply->rawHeaderPairs()) {
                         if (pair.first.compare("Set-Cookie", Qt::CaseInsensitive) != 0) { continue; }
                         networkAdapter.setAnonymousSessionId(pair.second);
@@ -588,7 +587,7 @@ def selftest() -> bool:
          "const QByteArray loginSessionId;"),
         ("引导漏判配置开关", "transport", "!anonymousQuery || ", ""),
         ("引导失去 single-flight", "transport",
-         "if (m_bootstrapInFlight) { return; }", "if (false) { return; }"),
+         "if (!m_bootstrap.tryClaim()) { return; }", "if (false) { return; }"),
         ("组合根无条件引导", "main", "if (anonymousQuery) {", "if (true) {"),
         ("开关变更未接引导", "main", "setAnonymousQueryBootstrapApplier", "setUnusedApplier"),
         ("引导用例被删", "net_test",

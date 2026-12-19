@@ -32,6 +32,8 @@ signals:
 
 private:
     IUpgradeController *m_upgrade = nullptr;
+    // 版本确认框的 single-flight：重复回包不得改写控制器字段或再弹一次框。
+    bool m_confirmationPending = false;
 };
 
 } // namespace app

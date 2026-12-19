@@ -1,9 +1,10 @@
 #ifndef APP_CONTROLLERS_QUERYSESSIONCONTROLLER_H
 #define APP_CONTROLLERS_QUERYSESSIONCONTROLLER_H
 
+#include "core/flow/request_token.h"
+
 #include <QObject>
 
-#include <atomic>
 #include <cstdint>
 #include <functional>
 
@@ -58,9 +59,12 @@ public:
     bool settle(quint64 generation);
 
     // 终态身份判定：只有当前轮的回包才被接受。
-    bool accepts(quint64 generation) const { return generation != 0 && generation == m_generation; }
+    bool accepts(quint64 generation) const
+    {
+        return generation != 0 && m_generation.isCurrent(generation);
+    }
 
-    quint64 generation() const { return m_generation; }
+    quint64 generation() const { return m_generation.value(); }
     bool roundActive() const { return m_roundActive; }
     bool watchdogActive() const;
 
@@ -79,11 +83,11 @@ private:
     // 收尾：归还名额 + 推进代次 + 停表 + 投递 cancel，供 expire/stop 共用。
     quint64 abortRound();
 
-    std::atomic<bool> m_claimHeld{false};
+    core::flow::SingleFlight m_flight;
     Cancel m_cancel;
     GenSink m_genSink;
     QTimer *m_watchdog = nullptr;
-    quint64 m_generation = 0;
+    core::flow::RoundToken m_generation;
     bool m_roundActive = false;
 };
 

@@ -61,7 +61,7 @@ void CdnSettingsController::testNodes(const QString &ipText)
     // 排队事件，不依赖裸指针；界面线程执行时再用 QPointer 弱引用判活一次。
     // R2-P3-03：冻结本次测试代次。取消或新一轮测试会递增，旧回包到达时
     // 发现 serial 已过期即丢弃，不会把旧结果画到新测试上。
-    const quint64 serial = m_testSerial.fetch_add(1, std::memory_order_acq_rel) + 1;
+    const quint64 serial = m_test.begin();
     QPointer<CdnSettingsController> self(this);
     m_tester(ipText, [self, serial](const QStringList &available, const QStringList &rejected) {
         QMetaObject::invokeMethod(
@@ -70,7 +70,7 @@ void CdnSettingsController::testNodes(const QString &ipText)
                 if (!self) {
                     return;
                 }
-                if (serial != self->m_testSerial.load(std::memory_order_acquire)) {
+                if (!self->m_test.isCurrent(serial)) {
                     return;
                 }
                 emit self->testFinished(available, rejected);
@@ -82,7 +82,7 @@ void CdnSettingsController::testNodes(const QString &ipText)
 void CdnSettingsController::cancelTest()
 {
     // R2-P3-03：作废在途测试代次，使迟到回包被丢弃。
-    m_testSerial.fetch_add(1, std::memory_order_acq_rel);
+    m_test.invalidate();
     if (m_testCanceller) {
         m_testCanceller();
     }

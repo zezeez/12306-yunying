@@ -342,7 +342,7 @@ void PayClient::requestPublicIp()
 {
     // R2-P2-10：每次请求冻结一个代次。缓存短路分支也会递增，使上一轮
     // 在途 STUN 回调立即作废——否则它会锁存本轮 ipCompleted 绕过 IP 等待。
-    const quint64 serial = ++m_ipSerial;
+    const quint64 serial = m_ip.begin();
     // 缓存短路：登录成功 prewarm 取到的公网 IP 在有效期内直接复用，
     // 同一 IP 不再为每笔支付重跑一次 STUN。判定是纯函数，时间由本处取。
     // 命中时只填本轮上下文的 IP 事实并置 IP 阶段锁存；绝不在状态机动作里

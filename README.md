@@ -87,8 +87,8 @@ make check                       # Windows (MSVC): nmake check
 python scripts/run_gates.py      # 部分 Windows 环境需使用 python3
 ```
 
-- 测试：22 个 QtTest 套件，最近一次全量验证 462 个用例全部通过。
-- 门禁：22 项静态检查；清单唯一维护在 [`scripts/gates.txt`](scripts/gates.txt)，本地脚本、CI 与发布流水线读取同一份文件。
+- 测试：套件数以 [`docs/PROJECT_STATUS.md`](docs/PROJECT_STATUS.md) 为准（权威源 `tests/tests.pro` 的 SUBDIRS），用例数由 `scripts/build.sh` 的全量测试环节输出，不在 README 固化历史值。
+- 门禁：数量以 [`docs/PROJECT_STATUS.md`](docs/PROJECT_STATUS.md) 为准；清单唯一维护在 [`scripts/gates.txt`](scripts/gates.txt)，本地脚本、CI 与发布流水线读取同一份文件。
 - 门禁覆盖分层依赖、契约载荷、凭据与日志脱敏、配置写入口与类型转换、登录/订单/支付状态机形状、席别查询复杂度、站名补全结构、运行日志诊断契约、Qt 控件所有权与余票查询 Cookie 三态等约束。
 
 ## 代码结构

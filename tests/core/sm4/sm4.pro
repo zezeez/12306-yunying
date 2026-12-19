@@ -1,18 +1,11 @@
-QT += core testlib
-QT -= gui
-
-CONFIG += console c++17 testcase
-CONFIG -= app_bundle
-
-TEMPLATE = app
+# QtTest suite; SM4/base64 are compiled once into corelib, so this suite
+# must not duplicate those objects (tests/testcase.pri links corelib).
 TARGET = tst_sm4
 
-# The SM4 helpers live in lib/, outside corelib, so the suite compiles them directly.
-INCLUDEPATH += ../../..
+# 测试源码按仓库根路径 include lib/*/include，repo 根需进搜索路径。
+INCLUDEPATH += $$PWD/../../..
 
 SOURCES += \
-    tst_sm4.cpp \
-    ../../../lib/sm4/src/sm4.cpp \
-    ../../../lib/base64/src/base64.cpp
+    tst_sm4.cpp
 
-include(../../../common.pri)
+include(../../testcase.pri)

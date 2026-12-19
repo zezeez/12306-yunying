@@ -1,6 +1,7 @@
 #ifndef NET_PAYCLIENT_H
 #define NET_PAYCLIENT_H
 
+#include "core/flow/request_token.h"
 #include "net/contracts/ipayservice.h"
 #include "net/common/protocolclient.h"
 
@@ -104,8 +105,8 @@ private:
     qint64 m_warmPublicIpAtMs = 0;
     // R2-P2-10：每次 requestPublicIp() 递增，回包按冻结的 serial 校验，
     // 作废上一轮遗留的 STUN 回调，避免其锁存本轮 ipCompleted 绕过 IP 等待。
-    quint64 m_ipSerial = 0;
-    bool isStaleIpRound(quint64 serial) const { return serial != m_ipSerial; }
+    core::flow::RoundToken m_ip;
+    bool isStaleIpRound(quint64 serial) const { return m_ip.isStale(serial); }
     // PAY-M5：会话失效通知钩子（见 setSessionLostNotifier）。
     std::function<void()> m_sessionLostNotifier;
     // PAY-M3：忙时被拒的自动唤起意图（0=无，1=订单成功，2=候补成功）。

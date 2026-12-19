@@ -34,8 +34,11 @@ public:
     virtual void checkUpdate() = 0;
     virtual void downloadFile(const QString &fileUrl) = 0;
     virtual void cancelDownload() = 0;
-    virtual void sendWxNotify(const QString &sendKey, const QString &msg) = 0;
-    virtual void queryWxNotifyStatus(const QString &pushId, const QString &readKey) = 0;
+    // requestId 由界面层分配并随回执原样带回：迟到回包只能影响发起它的那一轮。
+    virtual void sendWxNotify(const QString &sendKey, const QString &msg,
+                              quint64 requestId) = 0;
+    virtual void queryWxNotifyStatus(const QString &pushId, const QString &readKey,
+                                     quint64 requestId) = 0;
 
 signals:
     // 微信通知发送回执（是否受理、轮询用的凭据）。

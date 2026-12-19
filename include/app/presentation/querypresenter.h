@@ -12,6 +12,7 @@
 #include <functional>
 
 #include "app/state/selection_io.h"
+#include "core/flow/request_token.h"
 #include "core/domain/train_description.h"
 #include "core/domain/train_identify_key.h"
 #include "core/selection/selection_context.h"
@@ -98,7 +99,7 @@ private:
 
     bool m_requeryMidStation = true;
     // 只在界面线程读写：界面发起查询时登记代次，旧回包按代次丢弃。
-    quint64 m_analysisGeneration = 0;
+    core::flow::RoundToken m_analysisGeneration;
 
     // 统一出口：日志总线可能没注入（例如不关心提示的测试），此时静默丢弃。
     void postLog(const QString &message) const;

@@ -74,6 +74,6 @@ void SessionData::clearSessionState()
     uamtk.clear();
     // R2-P1-10：会话作废，递增代次。发起时冻结旧 epoch 的跨域异步回包
     // （乘车人/保活/STUN）在入口比对时发现失配，会被丢弃。
-    ++m_sessionEpoch;
+    m_sessionEpoch.invalidate();
 }
 

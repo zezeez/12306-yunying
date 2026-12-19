@@ -216,8 +216,8 @@ void NetworkStack::applyCdnConfig(bool enabled, int port, const QString &ipText)
     }
 
     // 每次配置变化都作废上一轮探测：迟到的结果不能启动已经关掉的代理。
-    ++m_cdnGeneration;
-    const int generation = m_cdnGeneration;
+    m_cdnGeneration.invalidate();
+    const std::uint64_t generation = m_cdnGeneration.value();
     if (m_cdnProber) {
         m_cdnProber->cancel();
     }
@@ -253,7 +253,7 @@ void NetworkStack::applyCdnConfig(bool enabled, int port, const QString &ipText)
     }
 
     m_cdnProber->start(config.addresses, [this, generation, config](const QStringList &available) {
-        if (generation != m_cdnGeneration || m_shutdown) {
+        if (!m_cdnGeneration.isCurrent(generation) || m_shutdown) {
             return;
         }
         cdn::Config tested = config;
@@ -431,7 +431,7 @@ void NetworkStack::shutdown()
     }
     // 先作废探测并停本地代理子进程：迟到结果不能再拉起代理，
     // 后续请求必须走直连，不能再连到即将消失的端口。
-    ++m_cdnGeneration;
+    m_cdnGeneration.invalidate();
     if (m_cdnProber) {
         m_cdnProber->cancel();
     }

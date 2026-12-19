@@ -4,7 +4,9 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QSaveFile>
+#include <QStandardPaths>
 #include <QStringList>
+#include <QtGlobal>
 
 namespace core::update {
 
@@ -108,11 +110,49 @@ bool copyDirectoryCheckedWithOps(const QString &from, const QString &to,
 
 } // namespace
 
+QString installRootFrom(const QString &applicationDirPath,
+                        InstallRootLayout layout,
+                        const QString &userDataRoot)
+{
+    if (layout == InstallRootLayout::VersionedSibling) {
+        // 程序跑在自己的版本目录里（yuny_1.0/yuny.exe），版本目录的上一级
+        // 才是所有版本共用的根。Windows 发布布局保持旧行为，确保旧安装可升级。
+        return QDir::cleanPath(QDir(applicationDirPath).absolutePath() + QStringLiteral("/.."));
+    }
+
+    QString base = userDataRoot;
+    if (base.isEmpty()) {
+        if (layout == InstallRootLayout::AppImageUserData) {
+            // XDG_DATA_HOME 优先；QStandardPaths 在 Linux 上就是读它。
+            base = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
+        } else {
+            base = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+        }
+    }
+    if (base.isEmpty()) {
+        // 标准路径也取不到时给一个确定性兜底，不退回只读的程序目录。
+        base = QDir::homePath() + QStringLiteral("/.local/share");
+    }
+    return QDir::cleanPath(base + QStringLiteral("/yuny/updates"));
+}
+
 QString installRootFrom(const QString &applicationDirPath)
 {
-    // 程序跑在自己的版本目录里（yuny_1.0/yuny.exe），版本目录的上一级
-    // 才是所有版本共用的根。
-    return QDir::cleanPath(QDir(applicationDirPath).absolutePath() + QStringLiteral("/.."));
+#if defined(Q_OS_LINUX)
+    // AppImage 挂载在 /tmp/.mount_*，只读；APPIMAGE 是官方运行时注入的环境变量。
+    if (!qEnvironmentVariableIsEmpty("APPIMAGE")) {
+        return installRootFrom(applicationDirPath, InstallRootLayout::AppImageUserData);
+    }
+    return installRootFrom(applicationDirPath, InstallRootLayout::VersionedSibling);
+#elif defined(Q_OS_MACOS)
+    // 只有真正跑在签名 .app 包里才避开包内写入；命令行/测试二进制仍用旧布局。
+    if (QDir::cleanPath(applicationDirPath).contains(QStringLiteral(".app/Contents/MacOS"))) {
+        return installRootFrom(applicationDirPath, InstallRootLayout::MacAppSupport);
+    }
+    return installRootFrom(applicationDirPath, InstallRootLayout::VersionedSibling);
+#else
+    return installRootFrom(applicationDirPath, InstallRootLayout::VersionedSibling);
+#endif
 }
 
 namespace {
@@ -218,6 +258,20 @@ InstallResult publishStagedDirectoryWithOps(const QString &stagingDir, const QSt
     // 后面无论成功还是失败，这个备份都能用来恢复。
     const QString backup = targetDir + QLatin1String(kBackupSuffix);
     const bool hadTarget = QDir(targetDir).exists();
+    // 备份一旦建立，后续任何中止/失败都必须把旧版本挪回去；否则用户既没装上
+    // 新版本，也失去了当前能用的旧版本。恢复失败单独上报 RestoreFailed。
+    const auto restoreBackup = [&]() -> bool {
+        if (!hadTarget || !QDir(backup).exists()) {
+            return true;
+        }
+        if (ops.renamePath(backup, targetDir)) {
+            return true;
+        }
+        result.verdict = InstallVerdict::RestoreFailed;
+        result.detail = QStringList{backup, targetDir, QStringLiteral("install cancelled")}
+                            .join(QLatin1Char('|'));
+        return false;
+    };
     if (hadTarget) {
         // P3-6：备份目录里残留的是上一次失败的半成品，移除失败就不能安全地
         // 把当前版本挪走——否则备份与半成品混在一起，恢复时无从判断哪个可用。
@@ -241,6 +295,9 @@ InstallResult publishStagedDirectoryWithOps(const QString &stagingDir, const QSt
 
     // 同卷 rename 是原子的：要么整个目录换过去，要么什么都没变。
     if (aborted()) {
+        if (!restoreBackup()) {
+            return result;
+        }
         return cancelled();
     }
     if (ops.renamePath(stagingDir, targetDir)) {
@@ -255,6 +312,9 @@ InstallResult publishStagedDirectoryWithOps(const QString &stagingDir, const QSt
 
     // 跨卷：退化成逐文件拷贝，每一步都检查结果。
     if (aborted()) {
+        if (!restoreBackup()) {
+            return result;
+        }
         return cancelled();
     }
     QString failed;

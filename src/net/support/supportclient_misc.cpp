@@ -90,21 +90,27 @@ void SupportClient::saveStationNameFile(const QString &fileName, const QByteArra
     }
 }
 
-void SupportClient::sendWxNotify(const QString &sendKey, const QString &msg)
+void SupportClient::sendWxNotify(const QString &sendKey, const QString &msg,
+                                 quint64 requestId)
 {
     if (!requireNetworkThread("sendWxNotify")) {
         return;
     }
+    m_wxSend.set(requestId);
     QUrl url(_("https://sctapi.ftqq.com/") + sendKey + _(".send"));
     ReqParam param;
     param.put(_("title"), core::Encoded(_("云映状态通知").toUtf8().toPercentEncoding()));
     param.put(_("desp"), core::Encoded(msg.toUtf8().toPercentEncoding()));
     param.put(_("short"), core::Encoded(_("您有一条需要关注的消息").toUtf8().toPercentEncoding()));
-    http().send(HttpRequest::anonymousPost(url, param), [this](QNetworkReply *reply_) { sendWxNotifyReply(reply_); });
+    http().send(HttpRequest::anonymousPost(url, param),
+                [this, requestId](QNetworkReply *reply_) { sendWxNotifyReply(reply_, requestId); });
 }
 
-void SupportClient::sendWxNotifyReply(QNetworkReply *reply)
+void SupportClient::sendWxNotifyReply(QNetworkReply *reply, quint64 requestId)
 {
+    if (m_wxSend.isStale(requestId)) {
+        return;
+    }
     QVariantMap varMap;
     const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
     if (!replyCheck.isOk()) {
@@ -113,20 +119,29 @@ void SupportClient::sendWxNotifyReply(QNetworkReply *reply)
     }
 
     // 回执在 net 层解包成 core::WxNotifyReply：界面不再自己摸 "data" → "errno"。
-    emit wxNotifyReplyReceived(core::WxNotifyReply::parse(varMap));
+    // 请求号来自发起时冻结的闭包，不是当前成员值，旧回包不会被贴上新一轮的号。
+    core::WxNotifyReply result = core::WxNotifyReply::parse(varMap);
+    result.requestId = requestId;
+    emit wxNotifyReplyReceived(result);
 }
 
-void SupportClient::queryWxNotifyStatus(const QString &pushId, const QString &readKey)
+void SupportClient::queryWxNotifyStatus(const QString &pushId, const QString &readKey,
+                                        quint64 requestId)
 {
     if (!requireNetworkThread("queryWxNotifyStatus")) {
         return;
     }
+    m_wxStatus.set(requestId);
     QUrl url(_("https://sctapi.ftqq.com/push?id=") + pushId + _("&readkey=") + readKey);
-    http().send(HttpRequest::anonymousGet(url), [this](QNetworkReply *reply_) { queryWxNotifyStatusReply(reply_); });
+    http().send(HttpRequest::anonymousGet(url),
+                [this, requestId](QNetworkReply *reply_) { queryWxNotifyStatusReply(reply_, requestId); });
 }
 
-void SupportClient::queryWxNotifyStatusReply(QNetworkReply *reply)
+void SupportClient::queryWxNotifyStatusReply(QNetworkReply *reply, quint64 requestId)
 {
+    if (m_wxStatus.isStale(requestId)) {
+        return;
+    }
     QVariantMap varMap;
     const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
     if (!replyCheck.isOk()) {
@@ -134,7 +149,9 @@ void SupportClient::queryWxNotifyStatusReply(QNetworkReply *reply)
         return;
     }
     // 状态在 net 层解包成 core::WxNotifyStatus（wxstatus 那层 JSON 也在这里解）。
-    emit wxNotifyStatusReceived(core::WxNotifyStatus::parse(varMap));
+    core::WxNotifyStatus result = core::WxNotifyStatus::parse(varMap);
+    result.requestId = requestId;
+    emit wxNotifyStatusReceived(result);
 }
 
 SupportClient::SupportClient(HttpTransport &http, NetMetrics &metrics, core::LogBus &log,

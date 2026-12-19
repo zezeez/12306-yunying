@@ -592,11 +592,11 @@ def fx_cdn_lifetime_deep() -> None:
            not detect("connect(t,[self,g](){});"))
     # 逐函数代次校验：删掉某函数内的代次比较必须被检出。
     m = load("check_cdn_lifetime_deep")
-    sample = ("void Controller::onProcessFinished(QProcess *p, int generation)\n{\n"
-              "    if (generation != m_generation || p != m_process) {\n        return;\n    }\n}\n")
+    sample = ("void Controller::onProcessFinished(QProcess *p, std::uint64_t generation)\n{\n"
+              "    if (!m_generation.isCurrent(generation) || p != m_process) {\n        return;\n    }\n}\n")
     body = m.function_body(sample, r"void Controller::onProcessFinished\(")
     record("cdn_lifetime_deep", "逐函数代次校验定位",
-           body is not None and bool(re.search(r"generation\s*!=\s*m_generation", body)))
+           body is not None and bool(re.search(r"!\s*m_generation\.isCurrent\(generation\)", body)))
 
 
 def fx_project_status_subdirs() -> None:
@@ -942,7 +942,9 @@ def fx_clock_contract() -> None:
         "lib/ntp/src/ntp.cpp",
         "src/app/platform/sysutil.cpp",
         "include/app/shell/mainwindow.h",
+        "include/app/shell/mainwindow_parts.h",
         "src/app/shell/mainwindow.cpp",
+        "src/app/shell/mainwindow_parts.cpp",
         "src/net/transport/rtt_tracker.cpp",
     ]
     with tempfile.TemporaryDirectory() as td:
@@ -967,6 +969,11 @@ def fx_clock_contract() -> None:
              "udp = new QUdpSocket(this);", "udp = new QUdpSocket;")
     bad_case("写钟退回 mktime 必红", "src/app/platform/sysutil.cpp",
              "newTime.toUTC().toSecsSinceEpoch()", "mktime(&time_tm)")
+    bad_case("横幅退回墙钟必红", "src/app/shell/mainwindow_parts.cpp",
+             "m_grabElapsed.elapsed()", "QDateTime::currentDateTime().toMSecsSinceEpoch()")
+    bad_case("pending 取消不停表必红", "src/app/shell/mainwindow_parts.cpp",
+             "void GrabBannerPresenter::endPending()\n{\n    stop();\n}",
+             "void GrabBannerPresenter::endPending()\n{\n}")
     bad_case("RTT 退回墙钟必红", "src/net/transport/rtt_tracker.cpp",
              "m_started.insert(reply, steadyNowMs());",
              "m_started.insert(reply, QDateTime::currentDateTime().toMSecsSinceEpoch());")
@@ -1118,6 +1125,15 @@ def fx_end_to_end_gates() -> None:
         ("check_public_ip_cache", "src/net/pay/payclient.cpp",
          "void PayClient::requestPublicIp()",
          "void PayClient::requestPublicIp_DISABLED()", ""),
+        ("check_build_layout", "cdnproxy/cdnproxy.pro",
+         "DESTDIR = $$APP_OUT_DIR/debug",
+         "DESTDIR = $$OUT_PWD/../app", ""),
+        ("check_notification_flow", "src/app/flows/updateflow.cpp",
+         "if (m_confirmationPending)", "if (false) /* m_confirmationPending */", ""),
+        ("check_request_tokens", "include/net/pay/payclient.h",
+         "core::flow::RoundToken m_ip", "quint64 m_ipSerial = 0", ""),
+        ("check_install_root", "src/core/update/update_install.cpp",
+         "restoreBackup()", "/* cancellation restore removed */", ""),
         ("project_status", "tests/tests.pro", "app/widgets",
          "app/not_widgets", ""),
     ]

@@ -50,7 +50,7 @@ void QueryPresenter::setGrabStopRequest(GrabStopRequest request)
 void QueryPresenter::setAnalysisGeneration(quint64 generation)
 {
     // 界面发起查询时登记；更早发出的回包即使晚到也不会触发动作。
-    m_analysisGeneration = generation;
+    m_analysisGeneration.set(generation);
 }
 
 void QueryPresenter::setTrainAutoAddFilter(TrainAutoAddFilter filter)
@@ -93,10 +93,10 @@ void QueryPresenter::requestGrabStop()
 void QueryPresenter::onTicketAnalysisReady(const core::analysis::TicketQueryAnalysis &analysis)
 {
     // 分析已经在回包线程完成；这里只消费值对象，不再投递分析命令。
-    if (analysis.generation < m_analysisGeneration) {
+    if (analysis.generation < m_analysisGeneration.value()) {
         return;
     }
-    m_analysisGeneration = analysis.generation + 1;
+    m_analysisGeneration.set(analysis.generation + 1);
 
     const core::TicketQueryResult &result = analysis.result;
     const UserConfig &uc = (*m_config).getUserConfig();

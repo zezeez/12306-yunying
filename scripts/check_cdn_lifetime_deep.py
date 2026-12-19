@@ -134,7 +134,8 @@ def main() -> int:
         if body is None:
             problems.append(f"cdnproxy.cpp: 无法定位 Controller::{fn}() 函数体")
             continue
-        if not re.search(r"generation\s*!=\s*m_generation", body):
+        if not re.search(r"(?:generation\s*!=\s*m_generation|!\s*m_generation\.isCurrent\(generation\))",
+                         body):
             problems.append(f"cdnproxy.cpp: {fn}() 回调缺少 generation != m_generation 代次校验")
         if not re.search(r"(?:weak|process)\s*!=\s*m_process", body):
             problems.append(f"cdnproxy.cpp: {fn}() 回调缺少 process != m_process 身份校验")

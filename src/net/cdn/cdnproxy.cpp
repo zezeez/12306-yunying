@@ -139,7 +139,7 @@ Controller::~Controller()
 {
     // 析构仍在网络线程：只 terminate + disconnect，绝不 waitFor*。
     // 正在终止的旧进程（m_process 已置空）也必须收掉，否则端口与管道句柄泄漏。
-    ++m_generation;
+    m_generation.invalidate();
     clearStartTimeout();
     QPointer<QProcess> process = m_process ? m_process : m_terminatingProcess;
     if (process) {
@@ -188,7 +188,7 @@ void Controller::scheduleStartTimeout(QProcess *process, int generation)
     }
     // 只认本代进程：过期进程即使迟迟不 started，也不能误杀新进程。
     QObject::connect(m_startTimer, &QTimer::timeout, this, [this, process, generation]() {
-        if (generation != m_generation || process != m_process) {
+        if (!m_generation.isCurrent(generation) || process != m_process) {
             return;
         }
         m_lastError = QObject::tr("CDN 代理子进程启动超时：%1").arg(programPath());
@@ -218,7 +218,7 @@ void Controller::finalizeProcess(const QPointer<QProcess> &process)
 void Controller::onProcessFinished(QProcess *process, int generation)
 {
     // 报告点名的缺陷：旧进程晚退时不得改写新代理的 runtime。
-    if (generation != m_generation || process != m_process) {
+    if (!m_generation.isCurrent(generation) || process != m_process) {
         return;
     }
     clearStartTimeout();
@@ -251,9 +251,9 @@ void Controller::onTerminatedFinished(QPointer<QProcess> process,
     // finished 信号路径则已确认进程退出，可立即启动。
     if (fromKillFallback) {
         // 用 generation 快照防止这之间的新 apply/stop 让延迟启动误触发。
-        const int generation = m_generation;
+        const std::uint64_t generation = m_generation.value();
         QTimer::singleShot(0, this, [this, generation]() {
-            if (generation != m_generation) {
+            if (!m_generation.isCurrent(generation)) {
                 return;
             }
             startPendingConfig();
@@ -265,7 +265,7 @@ void Controller::onTerminatedFinished(QPointer<QProcess> process,
 
 void Controller::terminateProcess()
 {
-    ++m_generation;
+    m_generation.invalidate();
     m_killWaitElapsed = 0;
     clearStartTimeout();
     QPointer<QProcess> process = m_process;
@@ -351,7 +351,7 @@ void Controller::startPendingConfig()
         return;
     }
     // 被后续 apply/stop 取代（generation 已变）则丢弃这次待应用配置。
-    if (m_pendingGeneration != m_generation) {
+    if (!m_pendingGeneration.isCurrent(m_generation.value())) {
         m_pendingConfig.reset();
         m_phase = Phase::Idle;
         return;
@@ -397,7 +397,7 @@ void Controller::apply(const Config &config)
     // P1-9：先把新配置挂起，再终止旧进程。startPendingConfig 会在旧进程
     // finished（或 kill 兜底）后才真正启动，避免 Windows 下旧助手未退、端口被占。
     m_pendingConfig = config;
-    m_pendingGeneration = m_generation + 1; // terminateProcess 会 ++m_generation
+    m_pendingGeneration.set(m_generation.value() + 1); // terminateProcess 会作废当前代次
     terminateProcess();
 }
 
@@ -412,8 +412,8 @@ void Controller::startProcess(const Config &config)
         return;
     }
 
-    ++m_generation;
-    const int generation = m_generation;
+    m_generation.invalidate();
+    const std::uint64_t generation = m_generation.value();
     // R2-P1-06：生产 QProcess 绝不挂 Controller 为父对象。挂父对象时，~Controller
     // 经 ~QObject 同步删除仍在运行的子 QProcess，Qt 内部执行 kill()+waitForFinished(30000)，
     // 在网络线程阻塞 30s（违反"绝不 waitFor*"契约）。生命周期完全由 finished/kill
@@ -431,7 +431,7 @@ void Controller::startProcess(const Config &config)
 
     QObject::connect(process, &QProcess::errorOccurred, this,
                      [this, weak, generation](QProcess::ProcessError error) {
-        if (generation != m_generation || weak != m_process) {
+        if (!m_generation.isCurrent(generation) || weak != m_process) {
             return;
         }
         if (error == QProcess::Crashed || error == QProcess::FailedToStart) {
@@ -451,7 +451,7 @@ void Controller::startProcess(const Config &config)
     });
     QObject::connect(process, &QProcess::readyReadStandardOutput, this,
                      [this, weak, generation, startedPort]() {
-        if (generation != m_generation || weak != m_process || !weak) {
+        if (!m_generation.isCurrent(generation) || weak != m_process || !weak) {
             return;
         }
         // R2-P1-07：先按行解析助手的就绪握手；只有匹配本轮端口的 READY 才
@@ -483,7 +483,7 @@ void Controller::startProcess(const Config &config)
     // 记录"进程已起来"并重置超时起点（超时改由 READY 撤销）。
     QObject::connect(process, &QProcess::started, this,
                      [this, weak, generation, startedPort, addressCount]() {
-        if (generation != m_generation || weak != m_process) {
+        if (!m_generation.isCurrent(generation) || weak != m_process) {
             return;
         }
         writeLog(QObject::tr("CDN 代理进程已启动，等待就绪握手：127.0.0.1:%1，节点 %2 个")

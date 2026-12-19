@@ -79,7 +79,7 @@ void UpgradeManager::resetCancelToken()
     m_cancelToken = std::make_shared<std::atomic<bool>>(false);
     // R2-P1-01：新一轮换轮次号。旧轮的异步回调按值捕获旧号，入口校验时失配
     // 即丢弃，不会作用到新一轮；与取消令牌一起构成"取消即作废"的完整语义。
-    ++m_round;
+    m_round.invalidate();
 }
 
 QString UpgradeManager::fileNameFromUrl(const QString &url)
@@ -366,7 +366,7 @@ void UpgradeManager::downloadFinished(const QUrl &url, const QString &filePath)
     m_digestWatcher = watcher;
     // R2-P1-01：捕获发起时的轮次号。取消后再开新一轮时 m_round 已变，
     // 旧轮的迟到回调即使撞上新一轮的 Verifying 状态也会因轮次失配被丢弃。
-    const quint64 roundId = m_round;
+    const quint64 roundId = m_round.value();
     connect(watcher, &QFutureWatcher<bool>::finished, this,
             [this, watcher, filePath, roundId]() {
                 const bool ok = watcher->result();
@@ -376,7 +376,7 @@ void UpgradeManager::downloadFinished(const QUrl &url, const QString &filePath)
                 }
                 // 取消/失败/新一轮后迟到的校验结果：删包，不继续安装。
                 // 轮次失配与状态检查都要判：状态可能被新一轮复用，轮次不会。
-                if (roundId != m_round || m_state.state() != app::UpgradeState::Verifying) {
+                if (!m_round.isCurrent(roundId) || m_state.state() != app::UpgradeState::Verifying) {
                     discardArtifacts(filePath, QString());
                     return;
                 }
@@ -494,7 +494,7 @@ void UpgradeManager::doUpgrade(const QString &fileName)
     m_stagingDir = staging;
     m_targetDir = targetDir;
     // R2-P1-01：冻结本轮轮次，供异步 install watcher 回调校验身份。
-    m_installRound = m_round;
+    m_installRound.set(m_round.value());
     // 上一版本的目录名：更新失败时据此回滚。旧目录本身不删除。
     m_previousDirName = core::update::readVersionPointer(root);
 
@@ -626,7 +626,7 @@ void UpgradeManager::extractFinished(int exitCode, QProcess::ExitStatus status)
     m_installWatcher = watcher;
     // R2-P1-01：捕获 doUpgrade 时冻结的轮次。旧轮 install 回调迟到时轮次失配，
     // 只清理本轮回调自带的包/暂存路径，绝不触发 completeInstall 写版本指针。
-    const quint64 roundId = m_installRound;
+    const quint64 roundId = m_installRound.value();
     connect(watcher, &QFutureWatcher<core::update::InstallResult>::finished, this,
             [this, watcher, package, staging, targetDir, previousDirName, roundId]() {
                 const core::update::InstallResult install = watcher->result();
@@ -636,7 +636,7 @@ void UpgradeManager::extractFinished(int exitCode, QProcess::ExitStatus status)
                 }
                 // 轮次失配或状态被置为非 Installing：清理暂存与下载包，
                 // 不启动新版本、不污染新一轮的落地。
-                if (roundId != m_round || m_state.state() != app::UpgradeState::Installing) {
+                if (!m_round.isCurrent(roundId) || m_state.state() != app::UpgradeState::Installing) {
                     discardArtifacts(package, staging);
                     return;
                 }

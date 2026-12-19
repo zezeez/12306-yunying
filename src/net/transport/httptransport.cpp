@@ -160,7 +160,7 @@ void HttpTransport::abortAll()
     m_rtt.abortAll();
     networkAdapter.abortAllReplies();
     // 在途引导被 abort 后不会有回包，必须放开 single-flight 名额。
-    m_bootstrapInFlight = false;
+    m_bootstrap.release();
 }
 
 void HttpTransport::clearConnectionCache()
@@ -195,7 +195,7 @@ void HttpTransport::clearAnonymousSession()
 
 void HttpTransport::establishAnonymousSession(bool anonymousQuery)
 {
-    // R2-P2-12：本入口会读写 m_bootstrapInFlight 与匿名快照，必须在触碰成员前
+    // R2-P2-12：本入口会读写 m_bootstrap 单飞名额与匿名快照，必须在触碰成员前
     // 先过线程闸口。旧实现把守卫藏在 send() 里：跨线程调用时成员已被改写，
     // 而 send() 因闸口返回 nullptr、回调永不触发，single-flight 名额永久卡死。
     if (!requireNetworkThread("establishAnonymousSession")) {
@@ -208,17 +208,16 @@ void HttpTransport::establishAnonymousSession(bool anonymousQuery)
     }
     // single-flight：引导在途时直接返回，不阻塞网络线程；此时快照仍为空，
     // 到达的 Session 查询由 setHeaders() 失败关闭。
-    if (m_bootstrapInFlight) {
+    if (!m_bootstrap.tryClaim()) {
         return;
     }
-    m_bootstrapInFlight = true;
     const QUrl url = m_bootstrapUrl.isEmpty()
                          ? QUrl(QStringLiteral(LEFTTICKETINIT))
                          : m_bootstrapUrl;
     QNetworkReply *bootstrapReply = send(
         net::http::HttpRequest::anonymousSessionBootstrap(url),
         [this](QNetworkReply *reply) {
-             m_bootstrapInFlight = false;
+             m_bootstrap.release();
              const bool transportOk = reply->error() == QNetworkReply::NoError;
              const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
              if (!transportOk || status != 200) {
@@ -246,7 +245,7 @@ void HttpTransport::establishAnonymousSession(bool anonymousQuery)
     // R2-P2-12：send() 若未能发起（闸口拒绝/底层错误返回 nullptr），回调永不触发，
     // 必须在此显式释放 single-flight 名额，否则本次进程再不会重试引导。
     if (bootstrapReply == nullptr) {
-        m_bootstrapInFlight = false;
+        m_bootstrap.release();
         logMessage(_("匿名会话引导未能发起请求，已释放在途名额"));
     }
 }

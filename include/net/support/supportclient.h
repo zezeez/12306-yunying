@@ -1,6 +1,7 @@
 #ifndef NET_SUPPORTCLIENT_H
 #define NET_SUPPORTCLIENT_H
 
+#include "core/flow/request_token.h"
 #include "net/contracts/isupportservice.h"
 #include "net/common/protocolclient.h"
 #include <QObject>
@@ -41,10 +42,12 @@ public:
     void emitStationNames(const StationDirectory &dir);
 
     // 微信通知
-    void sendWxNotify(const QString &sendKey, const QString &msg) override;
-    void sendWxNotifyReply(QNetworkReply *reply);
-    void queryWxNotifyStatus(const QString &pushId, const QString &readKey) override;
-    void queryWxNotifyStatusReply(QNetworkReply *reply);
+    void sendWxNotify(const QString &sendKey, const QString &msg,
+                      quint64 requestId) override;
+    void sendWxNotifyReply(QNetworkReply *reply, quint64 requestId);
+    void queryWxNotifyStatus(const QString &pushId, const QString &readKey,
+                             quint64 requestId) override;
+    void queryWxNotifyStatusReply(QNetworkReply *reply, quint64 requestId);
 
     // 检查更新与下载
     void checkUpdate() override;
@@ -66,6 +69,9 @@ private:
     static QString fileNameFromUrl(const QUrl &url);
 
     SessionData &m_session;
+    // 当前微信通知轮次：回包打上发起时的请求号，避免旧回执串到新一轮。
+    core::flow::RoundToken m_wxSend;
+    core::flow::RoundToken m_wxStatus;
     QPointer<QNetworkReply> downloadReply;
     // 落盘路径：下载完成时把路径交给界面层，不再传整包内容。
     QString m_downloadPath;

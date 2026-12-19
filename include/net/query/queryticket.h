@@ -8,6 +8,7 @@
 #include <memory>
 
 #include "core/domain/passenger.h"
+#include "core/flow/request_token.h"
 #include "core/protocol/ticketqueryresult.h"
 #include "core/selection/analysis_batch.h"
 #include "net/contracts/iqueryservice.h"
@@ -102,10 +103,10 @@ private:
     // R2-P2-10：纯展示类查询（经停/起售/临客）各走一条代次。快速切换车次时
     // 旧回包到达即丢弃，避免迟到结果覆盖用户当前的选择。每条通道独立，
     // 避免一条通道的新请求误伤另一条通道的在途回包。
-    quint64 m_stopStationSerial = 0;
-    quint64 m_saleTimeStationsSerial = 0;
-    quint64 m_saleTimeCatalogSerial = 0;
-    quint64 m_relayTimeSerial = 0;
+    core::flow::RoundToken m_stopStation;
+    core::flow::RoundToken m_saleTimeStations;
+    core::flow::RoundToken m_saleTimeCatalog;
+    core::flow::RoundToken m_relayTime;
 
     SessionData &sessionData;
     net::QueryProtocolState &m_state;

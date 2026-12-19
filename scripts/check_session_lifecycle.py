@@ -96,9 +96,9 @@ def findings(root: Path) -> list[str]:
     # N18/N30：不得再有未追踪 singleShot(RetryQr)，必须成员定时器 + serial 校验。
     if "QTimer::singleShot" in client and "RetryQr" in client:
         problems.append("loginclient.cpp: 仍用未追踪的 QTimer::singleShot 排 RetryQr（N18/N30）")
-    if "m_qrRetryTimer" not in h or "m_qrRetrySerial" not in h:
+    if "m_qrRetryTimer" not in h or "core::flow::RoundToken m_qrRetry" not in h:
         problems.append("loginclient.h: 缺成员取码退避定时器/serial（N18/N30）")
-    if "isStaleRound(m_qrRetrySerial)" not in client:
+    if "isStaleRound(m_qrRetry.value())" not in client:
         problems.append("loginclient.cpp: 取码重试回调未校验轮次 serial（N18/N30）")
     for sig in ("void LoginClient::beginRound", "void LoginClient::logout"):
         body = function_body(client, sig)

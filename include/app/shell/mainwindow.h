@@ -15,9 +15,6 @@
 #include <QDialog>
 #include <QLabel>
 #include <QDate>
-#include <QDateTime>
-#include <QElapsedTimer>
-#include <QtNetwork/QNetworkReply>
 #include <QTextBrowser>
 #include <QTableWidget>
 #include <QMap>
@@ -39,7 +36,6 @@ class NotifyManager;
 class QDockWidget;
 class QSplitter;
 class QToolButton;
-class QTimer;
 class QWidget;
 
 class AppConfig;
@@ -47,7 +43,14 @@ class ConfigData;
 namespace net { class NetworkExecutor; }
 class NetMetrics;
 namespace core { class LogBus; class ConfigService; }
-namespace app { class AppController; class NotificationService; }
+namespace app {
+class AppController;
+class AutoRefreshController;
+class GrabBannerPresenter;
+class InlinePromptView;
+class NotificationService;
+class ToastPresenter;
+}
 class ISupportService;
 class ILoginService;
 class IPayService;
@@ -180,30 +183,13 @@ private:
     // 结果区底部提示：本轮结果被筛选条件过滤掉车次时常驻显示，提醒用户
     // “看到的不是全部车次”。由 present() 的返回值（shownCount != totalCount）驱动显隐。
     QLabel *m_filterAppliedLabel = nullptr;
-    // 主区域常驻抢票状态条：抢票中/等待起售 + 次数 + 下次 + 已运行时长。
-    QLabel *m_grabBanner = nullptr;
-    QTimer *m_grabBannerTimer = nullptr;
-    // 结果区顶部非模态条：抢票确认（默认"取消"）与可关闭的错误横幅共用。
-    QWidget *m_inlinePrompt = nullptr;
-    QLabel *m_inlinePromptLabel = nullptr;
-    QPushButton *m_inlineAcceptPb = nullptr;
-    QPushButton *m_inlineCancelPb = nullptr;
-    FlowConfirmation m_pendingConfirmation;
-    bool m_inlineIsError = false;
-    // N83：抢票横幅用单调时钟计时，QTime 在跨午夜时 secsTo 会翻成负值。
-    QElapsedTimer m_grabElapsed;
-    int m_grabRounds = 0;
-    int m_grabIntervalMs = 1000;
-    // 窗口底部浮出的非阻塞提示（成功/失败都走它），几秒后自动消失。
-    QLabel *m_toast = nullptr;
-    QTimer *m_toastTimer = nullptr;
-    // 连续提示排队：超过 3 条合并成一条"N 条新消息"，避免后一条覆盖前一条。
-    QList<core::FeedbackMessage> m_toastQueue;
-    core::FeedbackMessage m_currentToast;
-    // 查询条自动刷新：空闲时按用户设定的间隔查询，抢票/查询在途一律跳过。
-    QTimer *m_autoRefreshTimer = nullptr;
-    QTimer *m_refreshHintTimer = nullptr;
-    QDateTime m_nextRefreshAt;
+    // 四个高 churn 的界面职责已下沉到独立 presenter/controller：
+    // 抢票横幅（单调计时）、非模态确认条、轻提示队列、自动刷新节拍。
+    // MainWindow 只保留摆放控件与转发表态，不再持有它们的定时器/队列状态。
+    app::GrabBannerPresenter *m_grabBannerPresenter = nullptr;
+    app::InlinePromptView *m_inlinePromptView = nullptr;
+    app::ToastPresenter *m_toastPresenter = nullptr;
+    app::AutoRefreshController *m_autoRefresh = nullptr;
     // 查询轮次协议（claim / 代次 / 看门狗 / cancel）归 QuerySessionController；
     // 窗口只响应它的信号更新界面，不再持有定时器或协议状态。
     int m_queryCount = 0;

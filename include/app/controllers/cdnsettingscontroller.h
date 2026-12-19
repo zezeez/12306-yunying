@@ -3,7 +3,8 @@
 
 #include <QObject>
 #include <QStringList>
-#include <atomic>
+
+#include "core/flow/request_token.h"
 
 #include <functional>
 
@@ -51,7 +52,7 @@ private:
     Tester m_tester;
     TestCanceller m_testCanceller;
     // R2-P3-03：测试代次。连续点"测试节点"时旧探测的迟到回包不得覆盖新一轮结果。
-    std::atomic<quint64> m_testSerial{0};
+    core::flow::RoundToken m_test;
 };
 
 } // namespace app

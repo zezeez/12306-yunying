@@ -49,6 +49,8 @@ private slots:
     void hostAliveShouldAbortWhenHostDestroyed();
     // A3：宿主已析构时写入边界必须止步，安装目录不能被半成品覆盖。
     void publishAbortsAtWriteBoundaryWhenHostGone();
+    // R2-P1-03：备份建立后中止，旧版本必须原样恢复。
+    void publishAbortAfterBackupRestoresOldVersion();
     void publishReportsRestoreFailureWhenBackupCannotBeRestored();
     void publishReportsCleanupFailureWhenBackupResidueCannotBeRemoved();
     void publishReportsCleanupFailureWhenRenamedBackupCannotBeRemoved();
@@ -63,6 +65,7 @@ private slots:
     void pendingUpdateCanBeCleared();
     void pendingUpdateRejectsUnknownFormat();
     void installRootIsParentOfVersionDir();
+    void installRootLayoutsAvoidReadOnlyAppDirs();
     void pathContainmentRejectsEscape();
 
 private:
@@ -283,6 +286,26 @@ void UpdateInstallTest::publishAbortsAtWriteBoundaryWhenHostGone()
     QVERIFY(!QFile::exists(QDir(target).filePath(QStringLiteral("new.txt"))));
 }
 
+void UpdateInstallTest::publishAbortAfterBackupRestoresOldVersion()
+{
+    const QString staging = QDir(m_root).filePath(QStringLiteral("staging"));
+    QVERIFY(writeFile(staging, QStringLiteral("new.txt"), QByteArray("new")).size() > 0);
+    const QString target = QDir(m_root).filePath(QStringLiteral("yuny_1.0"));
+    QVERIFY(writeFile(target, QStringLiteral("old.txt"), QByteArray("old")).size() > 0);
+    const QString backup = target + QStringLiteral(".old");
+
+    // 第一次 abort 检查在备份前，必须放行；备份一建立就中止，验证恢复路径。
+    const auto result = core::update::publishStagedDirectoryWithOps(
+        staging, target, core::update::realInstallFsOps(),
+        [&backup]() { return QDir(backup).exists(); });
+
+    QCOMPARE(result.verdict, core::update::InstallVerdict::StagingMissing);
+    QVERIFY(QFile::exists(QDir(target).filePath(QStringLiteral("old.txt"))));
+    QVERIFY(!QFile::exists(QDir(target).filePath(QStringLiteral("new.txt"))));
+    QVERIFY(!QDir(backup).exists());
+    QVERIFY(QDir(staging).exists());
+}
+
 // 拷贝路径成功后，暂存目录删不掉：下次更新会误判目录状态，也要独立报出来。
 void UpdateInstallTest::publishReportsCleanupFailureWhenStagingRemovalFails()
 {
@@ -419,6 +442,26 @@ void UpdateInstallTest::installRootIsParentOfVersionDir()
     const QString root = core::update::installRootFrom(
         QDir(m_root).filePath(QStringLiteral("yuny_1.0")));
     QCOMPARE(root, QDir(m_root).absolutePath());
+}
+
+void UpdateInstallTest::installRootLayoutsAvoidReadOnlyAppDirs()
+{
+    const QString appDir = QDir(m_root).filePath(QStringLiteral("yuny.app/Contents/MacOS"));
+    const QString dataRoot = QDir(m_root).filePath(QStringLiteral("user-data"));
+
+    const QString appImage = core::update::installRootFrom(
+        appDir, core::update::InstallRootLayout::AppImageUserData, dataRoot);
+    const QString macApp = core::update::installRootFrom(
+        appDir, core::update::InstallRootLayout::MacAppSupport, dataRoot);
+    QCOMPARE(appImage, QDir(dataRoot).filePath(QStringLiteral("yuny/updates")));
+    QCOMPARE(macApp, appImage);
+    // 两种只读布局都不得把版本目录写回 .app 包内。
+    QVERIFY(!appImage.contains(QStringLiteral(".app/")));
+    QVERIFY(!macApp.contains(QStringLiteral(".app/")));
+
+    const QString legacy = core::update::installRootFrom(
+        appDir, core::update::InstallRootLayout::VersionedSibling, dataRoot);
+    QCOMPARE(legacy, QDir::cleanPath(QDir(appDir).absolutePath() + QStringLiteral("/..")));
 }
 
 // 落地路径必须在 canonical root 之内：../ 逃出、前缀冒充、根目录本身

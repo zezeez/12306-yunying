@@ -15,10 +15,22 @@ namespace core::update {
 // 正常更新包在几十 MB 量级，256 MB 足够宽松。
 constexpr qint64 kMaxUpdatePackageBytes = 256LL * 1024 * 1024;
 
-// 安装根目录：程序所在目录的上一级（每个版本一个子目录）。
-//
-// 这个算法必须只有一处：版本指针、待确认标记、更新落地都指着同一个根，
-// 两处各算一遍迟早会算出两个不同的根。
+// 安装根目录的布局。默认实现按平台和启动形态选择，测试可用显式布局
+// 在三平台上都验证同一套路径语义，而不必真的装到只读 AppImage 挂载里。
+enum class InstallRootLayout {
+    VersionedSibling,   // Windows / 普通桌面安装：版本目录的上一级
+    AppImageUserData,   // Linux AppImage：程序目录只读，版本放用户数据目录
+    MacAppSupport,      // macOS 签名 .app：不写包内，放 ~/Library/Application Support
+};
+
+// 安装根目录：版本指针、待确认标记、更新落地都只能指同一个根。
+// userDataRoot 非空时作为用户数据根（测试注入）；为空时按平台取标准路径。
+QString installRootFrom(const QString &applicationDirPath,
+                        InstallRootLayout layout,
+                        const QString &userDataRoot = QString());
+
+// 默认布局：Windows 保持旧行为；Linux 仅在 AppImage 下改用用户数据目录；
+// macOS 的 .app 包改用用户可写位置，避免写坏签名包。
 QString installRootFrom(const QString &applicationDirPath);
 
 // 候选路径是否严格位于安装根目录之内。

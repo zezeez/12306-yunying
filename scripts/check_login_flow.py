@@ -47,12 +47,12 @@ MUST_HAVE = {
         r"void LoginClient::requestWebLogin[\s\S]{0,400}HttpRequest::post\(url, param\)",
         r"QStringLiteral\(USERLOGIN\)",
         # F02：轮次代次校验——beginRound/logout 递增，轮次内回包按代次丢弃迟到包。
-        r"\+\+m_roundSerial",
-        r"const quint64 serial = m_roundSerial",
+        r"m_round\.invalidate\(\)",
+        r"const quint64 serial = m_round\.value\(\)",
         r"if \(isStaleRound\(serial\)\) \{ return; \}",
     ],
     "client_h": [
-        r"quint64 m_roundSerial = 0",
+        r"core::flow::RoundToken m_round",
         r"bool isStaleRound\(quint64 serial\) const",
     ],
     "contract": [
@@ -398,13 +398,13 @@ def selftest() -> bool:
                 if (advance(LoginFlowEvent::SmsRequested)) emit smsRequestAccepted();
             }
             void LoginClient::beginRound(LoginContext &context) {
-                ++m_roundSerial;
+                m_round.invalidate();
                 cancelQrPoll(context);
                 context.clear();
                 context.config = configSnapshot();
             }
             void LoginClient::requestUamtk() {
-                const quint64 serial = m_roundSerial;
+                const quint64 serial = m_round.value();
                 http().send(HttpRequest::post(url, param), [this, serial](QNetworkReply *r) {
                     if (isStaleRound(serial)) { return; }
                     uamtkReply(r);
@@ -412,8 +412,8 @@ def selftest() -> bool:
             }
         """,
         "client_h": ("void reportSessionLost() override; "
-                     "quint64 m_roundSerial = 0; "
-                     "bool isStaleRound(quint64 serial) const { return serial != m_roundSerial; }"),
+                     "core::flow::RoundToken m_round; "
+                     "bool isStaleRound(quint64 serial) const { return m_round.isStale(serial); }"),
         "order_replies": "m_login.reportSessionLost();",
         "candidate_replies": "m_login.reportSessionLost();",
         "fsm_impl": """

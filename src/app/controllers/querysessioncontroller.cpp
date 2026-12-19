@@ -29,12 +29,12 @@ bool QuerySessionController::tryClaim()
 {
     // A2：单飞名额从 net 上移到 app。exchange 返回旧值，false 才说明抢到；
     // 与 net 侧原子量脱钩后，GUI 不再有任何跨线程直调网络对象的入口。
-    return !m_claimHeld.exchange(true, std::memory_order_acq_rel);
+    return m_flight.tryClaim();
 }
 
 void QuerySessionController::releaseClaim()
 {
-    m_claimHeld.store(false, std::memory_order_release);
+    m_flight.release();
 }
 
 void QuerySessionController::setCancel(Cancel cancel)
@@ -56,12 +56,12 @@ void QuerySessionController::setWatchdogIntervalMs(int ms)
 
 quint64 QuerySessionController::advance()
 {
-    ++m_generation;
+    const quint64 generation = m_generation.begin();
     m_roundActive = true;
     if (m_genSink) {
-        m_genSink(m_generation);
+        m_genSink(generation);
     }
-    return m_generation;
+    return generation;
 }
 
 quint64 QuerySessionController::beginRound()

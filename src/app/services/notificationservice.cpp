@@ -10,6 +10,7 @@
 #include "net/transport/networkexecutor.h"
 
 #include <QCoreApplication>
+#include <QPointer>
 #include <QStringList>
 #include <QTimer>
 
@@ -266,13 +267,21 @@ void NotificationService::sendWxNotify(const QString &message)
         return;
     }
     const QString key = m_config->notifySetting.wxNotify.sendKey;
-    m_executor->post([support = m_support, key, message]() {
-        support->sendWxNotify(key, message);
+    const quint64 requestId = ++m_wxRequestId;
+    QPointer<ISupportService> support(m_support);
+    m_executor->post([support, key, message, requestId]() {
+        // 网络栈可能先于投递被拆掉：QPointer 判活后才发命令。
+        if (support) {
+            support->sendWxNotify(key, message, requestId);
+        }
     });
 }
 
 void NotificationService::onWxNotifyReply(const core::WxNotifyReply &reply)
 {
+    if (reply.requestId != m_wxRequestId) {
+        return;
+    }
     if (reply.errorCode != 0) {
         const QString message = _("消息发送失败：") + reply.errorText;
         log(message);
@@ -281,15 +290,22 @@ void NotificationService::onWxNotifyReply(const core::WxNotifyReply &reply)
     }
     const QString pushId = reply.pushId;
     const QString readKey = reply.readKey;
-    QTimer::singleShot(3000, this, [this, pushId, readKey]() {
-        m_executor->post([support = m_support, pushId, readKey]() {
-            support->queryWxNotifyStatus(pushId, readKey);
+    const quint64 requestId = reply.requestId;
+    QPointer<ISupportService> support(m_support);
+    QTimer::singleShot(3000, this, [this, support, pushId, readKey, requestId]() {
+        m_executor->post([support, pushId, readKey, requestId]() {
+            if (support) {
+                support->queryWxNotifyStatus(pushId, readKey, requestId);
+            }
         });
     });
 }
 
 void NotificationService::onWxNotifyStatus(const core::WxNotifyStatus &status)
 {
+    if (status.requestId != m_wxRequestId) {
+        return;
+    }
     if (status.errorCode != 0) {
         const QString message = _("消息发送失败：") + status.errorText;
         log(message);

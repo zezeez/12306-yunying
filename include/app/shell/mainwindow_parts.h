@@ -1,0 +1,143 @@
+#ifndef APP_SHELL_MAINWINDOW_PARTS_H
+#define APP_SHELL_MAINWINDOW_PARTS_H
+
+#include <QDateTime>
+#include <QElapsedTimer>
+#include <QList>
+#include <QObject>
+#include <QPointer>
+
+#include <functional>
+#include <utility>
+
+#include "app/flows/flow_signals.h"
+#include "core/protocol/feedback.h"
+
+class QLabel;
+class QPushButton;
+class QTimer;
+class QWidget;
+
+namespace app {
+
+// 底部浮出式轻提示：队列/合并/4 秒收口都在这里，MainWindow 只转发意图。
+class ToastPresenter : public QObject
+{
+    Q_OBJECT
+public:
+    ToastPresenter(QLabel *label, QWidget *host, QObject *parent = nullptr);
+
+    void show(const core::FeedbackMessage &message);
+    void showNow(const core::FeedbackMessage &message);
+    void relocate();
+    bool isShowing() const;
+
+signals:
+    void linkActivated(const QString &link);
+
+private slots:
+    void onTimeout();
+
+private:
+    QPointer<QLabel> m_label;
+    QPointer<QWidget> m_host;
+    QTimer *m_toastTimer = nullptr;
+    QList<core::FeedbackMessage> m_toastQueue;
+    core::FeedbackMessage m_currentToast;
+};
+
+// 结果区顶部非模态确认/错误条：挂起回调只在 presenter 内结算，
+// 避免 MainWindow 在错误覆盖确认时漏掉 cb(false) 导致抢票永久失效。
+class InlinePromptView : public QObject
+{
+    Q_OBJECT
+public:
+    InlinePromptView(QWidget *prompt, QLabel *label, QPushButton *accept,
+                     QPushButton *cancel, QObject *parent = nullptr);
+
+    void setRejectHook(std::function<void()> hook);
+    void showConfirmation(const QString &title, const QString &question,
+                          FlowPromptStyle style, const FlowConfirmation &onYes);
+    void showError(const QString &title, const QString &message);
+    void hide();
+
+signals:
+    void accepted();
+    void cancelled();
+    void logRequested();
+
+private:
+    void settlePending(bool yes);
+    void rejectPending();
+    void hideWidget();
+
+    QPointer<QWidget> m_inlinePrompt;
+    QPointer<QLabel> m_inlinePromptLabel;
+    QPointer<QPushButton> m_inlineAcceptPb;
+    QPointer<QPushButton> m_inlineCancelPb;
+    FlowConfirmation m_pendingConfirmation;
+    bool m_inlineIsError = false;
+    std::function<void()> m_rejectHook;
+};
+
+// 查询条自动刷新：节拍、倒计时提示与忙态跳过都收在这里；
+// MainWindow 只把 "该查了" 和提示文案接到面板。
+class AutoRefreshController : public QObject
+{
+    Q_OBJECT
+public:
+    explicit AutoRefreshController(QObject *parent = nullptr);
+
+    void configure(bool enabled, int seconds);
+    void setBusyState(bool grabActive, bool roundActive);
+
+signals:
+    void refreshDue();
+    void hintTextChanged(const QString &text);
+
+private slots:
+    void onRefreshTimeout();
+    void updateHint();
+
+private:
+    QTimer *m_autoRefreshTimer = nullptr;
+    QTimer *m_refreshHintTimer = nullptr;
+    QDateTime m_nextRefreshAt;
+    bool m_enabled = false;
+    int m_seconds = 0;
+    bool m_grabActive = false;
+    bool m_roundActive = false;
+};
+
+// 主区域抢票横幅：状态文案、轮次、下次刷新倒计时、单调时钟运行时长。
+class GrabBannerPresenter : public QObject
+{
+    Q_OBJECT
+public:
+    explicit GrabBannerPresenter(QLabel *banner, QObject *parent = nullptr);
+
+    void setStateProvider(std::function<bool()> active, std::function<bool()> pending);
+    void startRound();
+    void stop();
+    void beginPending();
+    void endPending();
+    void noteRound();
+    void noteInterval(int ms);
+    void refresh();
+
+    bool timerActive() const;
+    const QElapsedTimer &elapsed() const { return m_grabElapsed; }
+
+private:
+    QPointer<QLabel> m_grabBanner;
+    QTimer *m_grabBannerTimer = nullptr;
+    QElapsedTimer m_grabElapsed;
+    int m_grabRounds = 0;
+    int m_grabIntervalMs = 1000;
+    std::function<bool()> m_active;
+    std::function<bool()> m_pending;
+};
+
+} // namespace app
+
+#endif // APP_SHELL_MAINWINDOW_PARTS_H

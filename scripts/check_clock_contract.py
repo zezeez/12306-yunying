@@ -114,27 +114,32 @@ def findings(root: Path) -> list[str]:
     if "tv_nsec" not in setbody or "1000000" not in setbody or "/ 1e6" in setbody:
         problems.append("sysutil.cpp: 纳秒换算错误（未乘 1e6）（N82）")
 
-    # N83：单调横幅计时 + pending 取消停表。
-    mw_h = (root / "include/app/shell/mainwindow.h").read_text(encoding="utf-8")
-    if "QElapsedTimer m_grabElapsed" not in mw_h or "m_grabStartedAt" in mw_h:
-        problems.append("mainwindow.h: 横幅计时未改用 QElapsedTimer（N83）")
-    mw = strip_comments((root / "src/app/shell/mainwindow.cpp").read_text(encoding="utf-8"))
-    banner = function_body(mw, "void MainWindow::updateGrabBanner")
+    # N83：单调横幅计时 + pending 取消停表。计时状态已下沉到 GrabBannerPresenter。
+    parts_h = (root / "include/app/shell/mainwindow_parts.h").read_text(encoding="utf-8")
+    if "QElapsedTimer m_grabElapsed" not in parts_h or "m_grabStartedAt" in parts_h:
+        problems.append("mainwindow_parts.h: 横幅计时未改用 QElapsedTimer（N83）")
+    parts = strip_comments((root / "src/app/shell/mainwindow_parts.cpp").read_text(encoding="utf-8"))
+    banner = function_body(parts, "void GrabBannerPresenter::refresh")
     if "m_grabElapsed.elapsed()" not in banner or "qMax(0" not in banner:
-        problems.append("mainwindow.cpp updateGrabBanner: 未用单调计时/未钳负（N83）")
-    # pendingStateChanged 的两个分支：pending 时启动，非 pending 时停表。
-    pending_block = ""
+        problems.append("mainwindow_parts.cpp refresh: 未用单调计时/未钳负（N83）")
+    begin = function_body(parts, "void GrabBannerPresenter::beginPending")
+    if "m_grabElapsed.restart()" not in begin or "m_grabBannerTimer->start()" not in begin:
+        problems.append("mainwindow_parts.cpp beginPending: pending 未重置单调计时（N83）")
+    end = function_body(parts, "void GrabBannerPresenter::endPending")
+    if "stop()" not in end:
+        problems.append("mainwindow_parts.cpp endPending: 取消未停 1Hz 横幅定时器（N83）")
+    # MainWindow 只负责把 pending 两个分支转交给 presenter。
+    mw = strip_comments((root / "src/app/shell/mainwindow.cpp").read_text(encoding="utf-8"))
     pm = re.search(r"connect\(m_grab, &app::GrabController::pendingStateChanged,"
                    r"[\s\S]{0,1200}?\n    \}\);", mw)
     if pm is None:
         problems.append("mainwindow.cpp: 找不到 pendingStateChanged 连接（N83）")
     else:
         pending_block = pm.group(0)
-        if "m_grabElapsed.restart()" not in pending_block:
-            problems.append("mainwindow.cpp pendingStateChanged: pending 未重置单调计时（N83）")
-        # 必须存在 else 分支停表。
-        if "else" not in pending_block or "m_grabBannerTimer->stop()" not in pending_block:
-            problems.append("mainwindow.cpp pendingStateChanged: 取消未停 1Hz 横幅定时器（N83）")
+        if "->beginPending()" not in pending_block:
+            problems.append("mainwindow.cpp pendingStateChanged: pending 未转交 beginPending（N83）")
+        if "->endPending()" not in pending_block:
+            problems.append("mainwindow.cpp pendingStateChanged: 取消未转交 endPending（N83）")
 
     # N85：RTT 单调时钟 + qint64 累加 + 负值钳制。
     rtt = strip_comments((root / "src/net/transport/rtt_tracker.cpp").read_text(encoding="utf-8"))

@@ -118,9 +118,9 @@ def main() -> int:
         if "m_watchdog->start()" not in body:
             problems.append("querysessioncontroller.cpp: beginRound() 成功后须启动看门狗")
 
-    # A2：单飞名额由 app 侧原子量持有，GUI 不得直调 net 对象占位/查在途。
-    if "std::atomic<bool> m_claimHeld" not in qsc_h:
-        problems.append("querysessioncontroller.h: 单飞名额须由 app 侧原子量持有")
+    # A2：单飞名额由 app 侧统一 SingleFlight 持有，GUI 不得直调 net 对象占位。
+    if "core::flow::SingleFlight m_flight" not in qsc_h:
+        problems.append("querysessioncontroller.h: 单飞名额须由 core::flow::SingleFlight 持有")
     for method in ("abortRound", "settle"):
         m = re.search(
             rf"[\w:<>]+ QuerySessionController::{method}\(\)\s*\{{([\s\S]{{0,700}}?)\n\}}",
@@ -163,15 +163,14 @@ def main() -> int:
     if advance_body is None:
         problems.append("querysessioncontroller.cpp: 无法定位 advance() 方法体")
     else:
-        n_in_advance = len(re.findall(r"\+\+\s*m_generation|m_generation\s*\+\+",
-                                      advance_body.group(1)))
+        n_in_advance = len(re.findall(r"m_generation\.begin\(\)", advance_body.group(1)))
         if n_in_advance != 1:
             problems.append(
-                f"querysessioncontroller.cpp: advance() 内代次自增须恰好 1 处（当前 {n_in_advance}）"
+                f"querysessioncontroller.cpp: advance() 内统一代次推进须恰好 1 处（当前 {n_in_advance}）"
             )
         # 把 advance() 方法体整段剔除后再数，任何残留裸自增都判违规。
         outside = qsc_cpp.replace(advance_body.group(0), "", 1)
-        if re.search(r"\+\+\s*m_generation|m_generation\s*\+\+", outside):
+        if re.search(r"\+\+\s*m_generation|m_generation\s*\+\+|m_generation\.begin\(\)", outside):
             problems.append(
                 "querysessioncontroller.cpp: advance() 之外出现裸代次自增，"
                 "必须统一调用 advance()"
@@ -180,7 +179,7 @@ def main() -> int:
         problems.append("querysessioncontroller.h: 代次状态与 accepts() 判定须保留")
 
     # 3. presenter 保留代次过滤（迟到回包丢弃）。
-    if "analysis.generation < m_analysisGeneration" not in presenter:
+    if "analysis.generation < m_analysisGeneration.value()" not in presenter:
         problems.append("querypresenter.cpp: 必须保留 analysis.generation 代次过滤")
 
     if problems:

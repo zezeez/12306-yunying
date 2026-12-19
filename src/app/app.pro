@@ -85,6 +85,7 @@ SOURCES += \
     presentation/station_completion_index.cpp \
     presentation/station_hot_weights.cpp \
     presentation/station_usage_store.cpp \
+    shell/mainwindow_parts.cpp \
     ../../lib/smtp/src/smtp.cpp \
 
 HEADERS += \
@@ -94,6 +95,7 @@ HEADERS += \
     ../../include/app/platform/secret_store.h \
     ../../include/app/platform/secretbackend.h \
     ../../include/app/shell/appcontroller.h \
+    ../../include/app/shell/mainwindow_parts.h \
     ../../include/app/services/upgradelauncher.h \
     ../../include/app/services/notificationservice.h \
     ../../include/app/services/systemclock.h \

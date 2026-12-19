@@ -67,6 +67,8 @@ private:
 
     // 在途的邮件发送：每次发送一件独立的事，完成与超时各走同一条终止路径。
     app::MailRequestRegistry m_mailRequests;
+    // 微信通知轮次：发送回执与状态回包都按这个号过滤，迟到回包不改本轮结论。
+    quint64 m_wxRequestId = 0;
 };
 
 } // namespace app
