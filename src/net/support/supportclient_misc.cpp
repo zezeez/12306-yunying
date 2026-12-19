@@ -1,14 +1,19 @@
 #include "net/support/supportclient.h"
 #include "net/transport/httptransport.h"
 #include "core/session/sessiondata.h"
+#include "core/log/log_bus.h"
 #include "core/domain/literals.h"
 #include "core/domain/station_directory.h"
 #include "core/protocol/request_params.h"
 #include "net/common/endpoints.h"
 #include "core/domain/station_name_version.h"
 
+#include <QCoreApplication>
 #include <QFile>
 #include <QNetworkReply>
+#include <QThreadPool>
+#include <QRunnable>
+#include <QPointer>
 #include <QUrl>
 #include "net/transport/httptransport.h"
 
@@ -37,25 +42,51 @@ void SupportClient::getStationNameTxtReply(QNetworkReply *reply)
     }
     QByteArray text = reply->readAll();
 
-    if (!text.isEmpty()) {
-        // 正文在这里就解析成值类型：界面只拿结果，不再反向回灌码表。
-        emit stationNamesReceived(parseStationDirectory(text));
-        const QString fileName = m_session.stationNameFilePath();
-        if (!QFile::exists(fileName)) {
-            saveStationNameFile(fileName, text);
-        }
+    if (text.isEmpty()) {
+        return;
     }
+    // R2-P2-14：整表解析 + 建目录写临时文件此前在回包线程（网络线程）同步执行，
+    // 会阻塞协议定时器与跨域回包。挪到线程池工作线程：解析与写盘都在这里完成，
+    // 结果经 QPointer 守卫投递回本对象所在线程再 emit，避免对象已析构的悬空 emit。
+    const QString fileName = m_session.stationNameFilePath();
+    const bool shouldSave = !QFile::exists(fileName);
+    QPointer<SupportClient> guard(this);
+    core::LogBus *logPtr = &logBus();
+    QRunnable *task = QRunnable::create([guard, text, fileName, shouldSave, logPtr]() {
+        const StationDirectory dir = parseStationDirectory(text);
+        if (shouldSave) {
+            // saveStationNameFile 只用 QFile + LogBus，不碰线程亲和对象，工作线程调用安全。
+            SupportClient::saveStationNameFile(fileName, text, logPtr);
+        }
+        // 以 qApp 为 context（进程级存活）：即便工作线程执行到这里时本对象
+        // 已在网络线程析构，也不会把已失效的 QObject 当 context 传入。
+        // 真正的存活判断在 qApp 线程（GUI）的 lambda 内用 QPointer 完成。
+        QMetaObject::invokeMethod(QCoreApplication::instance(), [guard, dir]() {
+            if (guard) {
+                guard->emitStationNames(dir);
+            }
+        }, Qt::QueuedConnection);
+    });
+    QThreadPool::globalInstance()->start(task);
 }
 
-void SupportClient::saveStationNameFile(const QString &fileName, const QByteArray &text)
+void SupportClient::emitStationNames(const StationDirectory &dir)
+{
+    // 只在本对象所属线程（网络线程）被调用：信号经 QueuedConnection 过界面。
+    emit stationNamesReceived(dir);
+}
+
+void SupportClient::saveStationNameFile(const QString &fileName, const QByteArray &text,
+                                        core::LogBus *log)
 {
     QFile file(fileName);
 
     if (file.open(QFile::WriteOnly)) {
         file.write(text);
         file.close();
-    } else {
-        logMessage(core::logLine() << "Could not open file " << file.fileName() << " to write");
+    } else if (log != nullptr) {
+        // LogBus::post 自身会把跨线程调用排队回 LogBus 线程，工作线程直接调用安全。
+        log->post(core::logLine() << "Could not open file " << file.fileName() << " to write");
     }
 }
 

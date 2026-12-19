@@ -59,12 +59,18 @@ void CdnSettingsController::testNodes(const QString &ipText)
     // 操作非原子——GUI 线程可能在间隙完成析构，self.data() 变成悬空指针。
     // 改为以 qApp 作为 invocation context：QObject 析构时 Qt 自动丢弃指向它的
     // 排队事件，不依赖裸指针；界面线程执行时再用 QPointer 弱引用判活一次。
+    // R2-P3-03：冻结本次测试代次。取消或新一轮测试会递增，旧回包到达时
+    // 发现 serial 已过期即丢弃，不会把旧结果画到新测试上。
+    const quint64 serial = m_testSerial.fetch_add(1, std::memory_order_acq_rel) + 1;
     QPointer<CdnSettingsController> self(this);
-    m_tester(ipText, [self](const QStringList &available, const QStringList &rejected) {
+    m_tester(ipText, [self, serial](const QStringList &available, const QStringList &rejected) {
         QMetaObject::invokeMethod(
             qApp,
-            [self, available, rejected]() {
+            [self, serial, available, rejected]() {
                 if (!self) {
+                    return;
+                }
+                if (serial != self->m_testSerial.load(std::memory_order_acquire)) {
                     return;
                 }
                 emit self->testFinished(available, rejected);
@@ -75,6 +81,8 @@ void CdnSettingsController::testNodes(const QString &ipText)
 
 void CdnSettingsController::cancelTest()
 {
+    // R2-P3-03：作废在途测试代次，使迟到回包被丢弃。
+    m_testSerial.fetch_add(1, std::memory_order_acq_rel);
     if (m_testCanceller) {
         m_testCanceller();
     }

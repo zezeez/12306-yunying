@@ -340,6 +340,9 @@ void PayClient::flushPendingAutoPay()
 
 void PayClient::requestPublicIp()
 {
+    // R2-P2-10：每次请求冻结一个代次。缓存短路分支也会递增，使上一轮
+    // 在途 STUN 回调立即作废——否则它会锁存本轮 ipCompleted 绕过 IP 等待。
+    const quint64 serial = ++m_ipSerial;
     // 缓存短路：登录成功 prewarm 取到的公网 IP 在有效期内直接复用，
     // 同一 IP 不再为每笔支付重跑一次 STUN。判定是纯函数，时间由本处取。
     // 命中时只填本轮上下文的 IP 事实并置 IP 阶段锁存；绝不在状态机动作里
@@ -357,11 +360,16 @@ void PayClient::requestPublicIp()
     // 改用 STUN Binding 请求取公网映射地址，替代过去的 ifconfig.me HTTP 查询：
     // STUN 是标准协议、响应带事务 ID 校验，且不需要第三方 HTTP 服务。
     // 回调在 STUN 组件所在线程（网络线程）触发，与状态机同线程。
-    m_stun.fetch([this](const QString &ip) { onPublicIpReady(ip); });
+    m_stun.fetch([this, serial](const QString &ip) { onPublicIpReady(ip, serial); });
 }
 
-void PayClient::onPublicIpReady(const QString &ip)
+void PayClient::onPublicIpReady(const QString &ip, quint64 serial)
 {
+    // R2-P2-10：丢弃上一轮遗留的 STUN 回包。它携带旧 serial，若锁存本轮
+    // ipCompleted 会让本轮带着空/旧 IP 直冲收银台，绕过本轮 IP 等待。
+    if (isStaleIpRound(serial)) {
+        return;
+    }
     // PAY-H3：无论取到与否，IP 阶段都算结束。STUN 组件有总预算超时，回调
     // 一定到达；早到/迟到都用这一锁存事实收敛，杜绝 PayWaitingIp 卡死。
     m_context.ipCompleted = true;

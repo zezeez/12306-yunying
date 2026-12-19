@@ -70,7 +70,11 @@ def function_body(text: str, signature: re.Pattern) -> str | None:
 
 
 REQUEST_RE = re.compile(r"void\s+PayClient::requestPublicIp\s*\(\s*\)")
-IP_READY_RE = re.compile(r"void\s+PayClient::onPublicIpReady\s*\(\s*const\s+QString\s*&\s*ip\s*\)")
+# R2-P2-10：onPublicIpReady 增加代次形参（quint64 serial）用于丢弃旧轮回包；
+# 门禁只关心成功分支是否记录时间戳，故允许可选的第二参数。
+IP_READY_RE = re.compile(
+    r"void\s+PayClient::onPublicIpReady\s*\(\s*const\s+QString\s*&\s*ip"
+    r"\s*(?:,\s*quint64\s+serial\s*)?\)")
 
 
 def strip_comments(text: str) -> str:

@@ -484,6 +484,8 @@ void NetworkStack::shutdown()
     m_session.reset();
     m_state.reset();
     m_metrics.reset();
+    // R2-P2-04：开头的 markShutdown() 已与跨线程 post 共享临界区并保证
+    // 返回时没有 invokeMethod(this) 在途，此处 reset(executor) 销毁对象是安全的。
     m_executor.reset();
 }
 

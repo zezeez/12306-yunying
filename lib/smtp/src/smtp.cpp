@@ -5,6 +5,7 @@
 #include "lib/smtp/include/smtp.h"
 #include <fstream>
 #include <sstream>
+#include <algorithm>
 #include <string.h>
 
 namespace {
@@ -217,6 +218,25 @@ std::string base64Encode(char const* origSigned, size_t origLength)
     return s;
 }
 
+namespace {
+// R2-P3-02：RFC 2045 要求 base64 正文每行不超过 76 字符。长行会被部分服务器
+// 拒绝或截断，按 76 折行并加 CRLF。
+std::string foldBase64(const std::string &encoded)
+{
+    constexpr size_t kLine = 76;
+    std::string out;
+    out.reserve(encoded.size() + encoded.size() / kLine * 2);
+    for (size_t i = 0; i < encoded.size(); i += kLine) {
+        out.append(encoded, i, std::min(kLine, encoded.size() - i));
+        out += "\r\n";
+    }
+    if (out.empty()) {
+        out = "\r\n";
+    }
+    return out;
+}
+} // namespace
+
 void SmtpEmail::setDiagnosticSink(std::function<void(const QString &)> sink)
 {
     m_diagnosticSink = std::move(sink);
@@ -273,8 +293,8 @@ std::string SmtpEmail::getEmailBody()
     message << "Content-Transfer-Encoding: base64\r\n";
     message << "\r\n";                  //此处要加，不然邮件正文无内容
     encode = base64Encode(info.message.c_str(), info.message.length());
-    message << encode;
-    message << "\r\n\r\n";
+    message << foldBase64(encode);
+    message << "\r\n";
     message << "--Separator_ztq_111--\r\n";
     //---------------------文件部分处理--------------------------------------
 
@@ -296,10 +316,14 @@ std::string SmtpEmail::getEmailBody()
             message << "Content-Type: " << mimetype << "; name=\"" << filename << "\"\r\n";
             message << "Content-Transfer-Encoding: base64\r\n";
             message << "Content-Disposition: attachment; filename=\"" << filename << "\"\r\n\r\n";
-            message << fileContext + "\r\n\r\n";        //把读取到的文件内容以二进制形式发送
+            message << foldBase64(fileContext);        //把读取到的文件内容以二进制形式发送
+            message << "\r\n";
         }
     }
     //-----------------------------------------------------------
+    // R2-P3-02：multipart/mixed 容器必须有结束边界，否则邮件结构不完整，
+    // 部分客户端会把附件当成正文的一部分或判定 MIME 损坏。
+    message << "--Separator_ztq_000--\r\n";
     message << "\r\n.\r\n";
     return message.str();
 }
@@ -487,6 +511,9 @@ std::pair<enum SMTPSTATUS, std::string> SmtpEmail::smtpProtocolRun(const std::st
 {
     std::pair<enum SMTPSTATUS, std::string> ret;
     if (input.length() < 3) {
+        // R2-P3-02：不足 3 字节不是合法应答，走 EQUIT 但必须给出错误，
+        // 否则上层只看到状态切换却拿不到失败原因，错误被静默吞掉。
+        error = "Incomplete SMTP reply";
         ret = nextStatus[EQUIT]();
         status = ret.first;
         return ret;
@@ -605,6 +632,34 @@ void SimpleSmtpEmail::disconnect()
     sslSocket->close();
 }
 
+bool SimpleSmtpEmail::takeCompleteReply(std::string &replyOut)
+{
+    // R2-P3-02：SMTP 应答由一行或多行组成；续行形如 "250-..."，末行形如 "250 ..."。
+    // 只有凑齐"末行（第 4 字节为空格，或整行不足 4 字节）"才算一条完整应答。
+    // 逐行扫描，支持一次 readAll 到来多行、以及一行被拆成多次 readyRead。
+    int consumed = 0;
+    int lineStart = 0;
+    while (true) {
+        const int nl = rxBuffer.indexOf('\n', lineStart);
+        if (nl < 0) {
+            break;  // 最后一行还没收全，保留缓冲等下次
+        }
+        const int lineLen = nl - lineStart + 1;
+        const char *line = rxBuffer.constData() + lineStart;
+        // 末行判定：形如 "250 "（或 "250\r\n"）表示应答结束；"250-" 表示续行。
+        const bool hasFourth = lineLen >= 5;  // 至少有 "NNN?\n" 三个码+1 分隔符+换行
+        const bool finalLine = !hasFourth || line[3] == ' ' || line[3] == '\r';
+        consumed = nl + 1;
+        if (finalLine) {
+            replyOut.assign(rxBuffer.constData(), static_cast<size_t>(consumed));
+            rxBuffer.remove(0, consumed);
+            return true;
+        }
+        lineStart = nl + 1;
+    }
+    return false;
+}
+
 void SimpleSmtpEmail::readyRead()
 {
     // 会话已有结论（成功/失败/证书错误）后，服务器晚到的字节不再驱动协议，
@@ -614,32 +669,40 @@ void SimpleSmtpEmail::readyRead()
         sslSocket->readAll();
         return;
     }
-    std::pair<enum SMTPSTATUS, std::string> status;
-    std::string error;
-    QByteArray data = sslSocket->readAll();
-    status = smtpProtocolRun(data.toStdString(), error);
+    // R2-P3-02：先攒缓冲，逐条取出完整应答（含续行）再驱动状态机。
+    rxBuffer.append(sslSocket->readAll());
+    std::string reply;
+    while (takeCompleteReply(reply)) {
+        std::pair<enum SMTPSTATUS, std::string> status;
+        std::string error;
+        status = smtpProtocolRun(reply, error);
 
-    if (!status.second.empty()) {
-        sslSocket->write(QByteArray::fromStdString(status.second));
-    }
-
-    if (!error.empty()) {
-        int errIndex = data.indexOf("\r\n");
-        QByteArray errDetail;
-        if (errIndex > 4) {
-            errDetail = data.sliced(4, errIndex - 4);
+        if (!status.second.empty()) {
+            sslSocket->write(QByteArray::fromStdString(status.second));
         }
-        sessionFinished = true;
-        emit mailStateNotify(EMAILFAILED, QString::fromStdString(error),
-                             _("邮件发送失败，错误详情: %1, 错误描述：%2")
-                                 .arg(errDetail, QString::fromStdString(error)));
-    } else {
+
+        if (!error.empty()) {
+            const QByteArray data = QByteArray::fromStdString(reply);
+            const int errIndex = data.indexOf("\r\n");
+            QByteArray errDetail;
+            if (errIndex > 4) {
+                errDetail = data.sliced(4, errIndex - 4);
+            }
+            sessionFinished = true;
+            rxBuffer.clear();
+            emit mailStateNotify(EMAILFAILED, QString::fromStdString(error),
+                                 _("邮件发送失败，错误详情: %1, 错误描述：%2")
+                                     .arg(errDetail, QString::fromStdString(error)));
+            return;
+        }
         if (status.first == EEND) {
             bool success = mailSuccess();
             if (success) {
                 // 会话有了结论：之后服务器断开不再被当成失败。
                 sessionFinished = true;
+                rxBuffer.clear();
                 emit mailStateNotify(EMAILSUCCESS, "", "");
+                return;
             }
         }
     }

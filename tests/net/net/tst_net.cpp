@@ -22,6 +22,9 @@
 #include <atomic>
 #include <memory>
 #include <chrono>
+#include <thread>
+#include <mutex>
+#include <condition_variable>
 
 #include "core/protocol/http_reply.h"
 #include "core/protocol/request_params.h"
@@ -105,6 +108,8 @@ private slots:
 
     void executorHookRunsOnCallingThreadBeforeQueueing();
     void executorHookRefusalIsDiagnosed();
+    // R2-P2-04：markShutdown 与在途 post 共享临界区，杜绝 invokeMethod(this) 的 TOCTOU 悬空。
+    void markShutdownSerializesWithInFlightPost();
     void threadFinishedDeletesContextInOwningThread();
     void networkStackLifetimeStaysInOwningThread();
     // E8/GATES-9：在途请求/定时器未收口时析构，连续 20 次须稳定。
@@ -548,6 +553,71 @@ void TestNet::executorHookRunsOnCallingThreadBeforeQueueing()
     QCOMPARE(hookCalls, 1);
 
     // 在对象所属线程销毁，避免跨线程析构 QObject 的告警。
+    QMetaObject::invokeMethod(executor, &QObject::deleteLater, Qt::BlockingQueuedConnection);
+    worker.quit();
+    worker.wait();
+}
+
+// R2-P2-04：post() 持锁调用 beforePostHook 并 invokeMethod(this)；markShutdown()
+// 必须与之共享同一临界区。旧实现中 markShutdown 只置 atomic，会在钩子仍阻塞时
+// 立即返回——此时调用方 reset(executor) 会让 invokeMethod(this) 踩悬空 this。
+void TestNet::markShutdownSerializesWithInFlightPost()
+{
+    QThread worker;
+    worker.start();
+
+    std::mutex gate;
+    std::condition_variable cv;
+    bool hookEntered = false;
+    bool releaseHook = false;
+
+    net::NetworkExecutor *executor = new net::NetworkExecutor(
+        [&]() -> bool {
+            // 该钩子在 post() 持有 m_postMutex 时、于调用方线程执行。
+            std::unique_lock<std::mutex> lk(gate);
+            hookEntered = true;
+            cv.notify_all();
+            cv.wait(lk, [&]() { return releaseHook; });
+            return true;
+        });
+    executor->moveToThread(&worker);
+
+    // poster 线程调用跨线程 post → 持锁进入钩子并阻塞。
+    std::thread poster([&]() { executor->post([]() {}); });
+
+    {
+        std::unique_lock<std::mutex> lk(gate);
+        cv.wait(lk, [&]() { return hookEntered; });
+    }
+
+    // closer 线程关停：拿到与 post 同一把锁才算完成，故必须等 post 离开临界区。
+    std::atomic<bool> shutdownReturned{false};
+    std::thread closer([&]() {
+        executor->markShutdown();
+        shutdownReturned.store(true, std::memory_order_release);
+    });
+
+    QTest::qWait(50);
+    // 钩子仍被阻塞：markShutdown 不应返回（旧实现会在此立即返回，测试失败）。
+    QVERIFY(!shutdownReturned.load(std::memory_order_acquire));
+
+    // 放行钩子 → post 完成 invokeMethod 并放锁 → markShutdown 才能返回。
+    {
+        std::lock_guard<std::mutex> lk(gate);
+        releaseHook = true;
+    }
+    cv.notify_all();
+
+    poster.join();
+    closer.join();
+    QVERIFY(shutdownReturned.load(std::memory_order_acquire));
+
+    // 关停后投递被拒绝，任务不执行。
+    bool ran = false;
+    executor->post([&ran]() { ran = true; });
+    QCoreApplication::processEvents();
+    QVERIFY(!ran);
+
     QMetaObject::invokeMethod(executor, &QObject::deleteLater, Qt::BlockingQueuedConnection);
     worker.quit();
     worker.wait();

@@ -3,6 +3,7 @@
 
 #include <QObject>
 #include <QStringList>
+#include <atomic>
 
 #include <functional>
 
@@ -49,6 +50,8 @@ private:
     ConfigApplier m_configApplier;
     Tester m_tester;
     TestCanceller m_testCanceller;
+    // R2-P3-03：测试代次。连续点"测试节点"时旧探测的迟到回包不得覆盖新一轮结果。
+    std::atomic<quint64> m_testSerial{0};
 };
 
 } // namespace app

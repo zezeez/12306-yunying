@@ -281,7 +281,11 @@ def main() -> int:
                 violations.append((rel, 0, f"F30: 缺少注册键 {key} 的使用",
                                    "UI 状态键必须来自 config_keys.h"))
 
-    if "static QThread *const noAppGuiThread" not in app_cpp:
+    # R2-P2-11：锚点可用 QThread* 裸指针，或更安全的 Qt::HANDLE 线程 id（值语义，
+    # 线程退出后不悬空）。两者都满足"单一无 app 界面线程锚点"的语义。
+    has_anchor = ("static QThread *const noAppGuiThread" in app_cpp or
+                  "static const Qt::HANDLE noAppGuiThreadId" in app_cpp)
+    if not has_anchor:
         violations.append(("src/core/config/appconfig.cpp", 0,
                            "onGuiThread: 缺少无 app 场景的界面线程锚点",
                            "A6 requires a single noAppGuiThread"))

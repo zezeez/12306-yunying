@@ -7,6 +7,7 @@
 #include <QSslSocket>
 #include <functional>
 #include <QObject>
+#include <QByteArray>
 #include <queue>
 #include <cstdint>
 
@@ -158,5 +159,11 @@ private:
     // 一次会话只能有一个结论：成功之后服务器断开、失败之后又来一次 TLS 错误，
     // 都不该再报第二次——否则同一个发送会收到"成功"和"失败"两条互相矛盾的回执。
     bool sessionFinished = false;
+    // R2-P3-02：SMTP 应答按行分帧。TCP 可能把一行拆成多次 readyRead，
+    // 也可能一次带来多行（含 250- 续行）。先攒缓冲，凑齐一条完整应答再驱动状态机。
+    QByteArray rxBuffer;
+    // 从 rxBuffer 取出一条完整应答（含所有续行）；不足则原样保留、返回 false。
+    // 取出时从缓冲头部移除已消费字节。
+    bool takeCompleteReply(std::string &replyOut);
 };
 

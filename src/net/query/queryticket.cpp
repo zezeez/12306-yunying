@@ -324,11 +324,18 @@ void QueryTicket::queryTrainStopStation(const QList<QString> &args, enum QUERYTY
     argsStr = _("?train_no=%1&from_station_telecode=%2&to_station_telecode=%3&depart_date=%4")
                .arg(args[0], args[1], args[2], args[3]);
     url.setUrl(_(QEURYTRAINSTOPSTATION) + argsStr);
-    http().send(HttpRequest::get(url, queryType), [this](QNetworkReply *reply_) { queryTrainStopStationReply(reply_); });
+    // R2-P2-10：冻结本通道代次，迟到回包在入口按 serial 丢弃。
+    const quint64 serial = ++m_stopStationSerial;
+    http().send(HttpRequest::get(url, queryType), [this, serial](QNetworkReply *reply_) {
+        queryTrainStopStationReply(reply_, serial);
+    });
 }
 
-void QueryTicket::queryTrainStopStationReply(QNetworkReply *reply)
+void QueryTicket::queryTrainStopStationReply(QNetworkReply *reply, quint64 serial)
 {
+    if (serial != m_stopStationSerial) {
+        return;
+    }
     QVariantMap varMap;
     const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
     if (!replyCheck.isOk())
@@ -491,11 +498,17 @@ void QueryTicket::queryScName(const QString &staCode)
     QUrl url(_(QUERYSCNAME));
     ReqParam param;
     param.put(_("station_telecode"), staCode);
-    http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { queryScNameReply(reply_); });
+    const quint64 serial = ++m_saleTimeStationsSerial;
+    http().send(HttpRequest::post(url, param), [this, serial](QNetworkReply *reply_) {
+        queryScNameReply(reply_, serial);
+    });
 }
 
-void QueryTicket::queryScNameReply(QNetworkReply *reply)
+void QueryTicket::queryScNameReply(QNetworkReply *reply, quint64 serial)
 {
+    if (serial != m_saleTimeStationsSerial) {
+        return;
+    }
     QVariantMap varMap;
     const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
     if (!replyCheck.isOk()) {
@@ -512,11 +525,17 @@ void QueryTicket::queryAllCacheSaleTime()
 
     QUrl url(_(QUERYALLCACHESALETIME));
     ReqParam param;
-    http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { queryAllCacheSaleTimeReply(reply_); });
+    const quint64 serial = ++m_saleTimeCatalogSerial;
+    http().send(HttpRequest::post(url, param), [this, serial](QNetworkReply *reply_) {
+        queryAllCacheSaleTimeReply(reply_, serial);
+    });
 }
 
-void QueryTicket::queryAllCacheSaleTimeReply(QNetworkReply *reply)
+void QueryTicket::queryAllCacheSaleTimeReply(QNetworkReply *reply, quint64 serial)
 {
+    if (serial != m_saleTimeCatalogSerial) {
+        return;
+    }
     QVariantMap varMap;
     const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
     if (!replyCheck.isOk()) {
@@ -535,11 +554,17 @@ void QueryTicket::queryLcTime(const QString &staCode, const QString &date)
     ReqParam param;
     param.put(_("from_station_telecode"), staCode);
     param.put(_("trainDate"), date);
-    http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { queryLcTimeReply(reply_); });
+    const quint64 serial = ++m_relayTimeSerial;
+    http().send(HttpRequest::post(url, param), [this, serial](QNetworkReply *reply_) {
+        queryLcTimeReply(reply_, serial);
+    });
 }
 
-void QueryTicket::queryLcTimeReply(QNetworkReply *reply)
+void QueryTicket::queryLcTimeReply(QNetworkReply *reply, quint64 serial)
 {
+    if (serial != m_relayTimeSerial) {
+        return;
+    }
     QVariantMap varMap;
     const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
     if (!replyCheck.isOk()) {

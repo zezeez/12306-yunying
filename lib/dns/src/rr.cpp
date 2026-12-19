@@ -273,9 +273,25 @@ std::string RDataSOA::asString()
 void RDataTXT::decode(Buffer &buffer, const uint size)
 {
     mTexts.clear();
-    uint posStart = buffer.getPos();
-    while (buffer.getPos() - posStart < size)
-        mTexts.push_back(buffer.getDnsCharacterString());
+    const uint posStart = buffer.getPos();
+    // R2-P3-05：每条 character-string 的长度字节必须落在 RDATA 内，且它声明
+    // 的长度不得越过 RDATA 边界。旧实现只以"已读字节 < size"判循环，长度字节
+    // 声称的长度可能跨到相邻记录，造成越界读取/整条解析错乱。
+    while (buffer.getPos() - posStart < size) {
+        const uint remaining = size - (buffer.getPos() - posStart);
+        if (remaining < 1) {
+            break;
+        }
+        const uint stringLen = buffer.get8bits();
+        if (stringLen > remaining - 1) {
+            throw Exception("Invalid TXT character-string length");
+        }
+        if (stringLen == 0) {
+            mTexts.push_back(std::string());
+            continue;
+        }
+        mTexts.push_back(std::string(buffer.getBytes(stringLen), stringLen));
+    }
 }
 
 void RDataTXT::encode(Buffer &buffer)

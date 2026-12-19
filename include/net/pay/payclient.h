@@ -73,7 +73,8 @@ private:
     void requestNoCompleteOrder();
 
     // 回包 → 事实 → 事件
-    void onPublicIpReady(const QString &ip);
+    // R2-P2-10：携带发起时冻结的代次，旧轮遗留的 STUN 回包不得锁存本轮 ipCompleted。
+    void onPublicIpReady(const QString &ip, quint64 serial);
     void queryNoCompleteOrderReply(QNetworkReply *reply);
     void payNoCompleteOrderReply(QNetworkReply *reply);
     void payOrderInitReply(QNetworkReply *reply);
@@ -101,6 +102,10 @@ private:
     // 预热 IP 的取到时刻（QDateTime::currentMSecsSinceEpoch()）。
     // 0 表示还没有可用缓存；与 kPublicIpCacheTtlMs 一起决定支付时是否重取。
     qint64 m_warmPublicIpAtMs = 0;
+    // R2-P2-10：每次 requestPublicIp() 递增，回包按冻结的 serial 校验，
+    // 作废上一轮遗留的 STUN 回调，避免其锁存本轮 ipCompleted 绕过 IP 等待。
+    quint64 m_ipSerial = 0;
+    bool isStaleIpRound(quint64 serial) const { return serial != m_ipSerial; }
     // PAY-M5：会话失效通知钩子（见 setSessionLostNotifier）。
     std::function<void()> m_sessionLostNotifier;
     // PAY-M3：忙时被拒的自动唤起意图（0=无，1=订单成功，2=候补成功）。

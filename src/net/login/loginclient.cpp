@@ -741,7 +741,15 @@ void LoginClient::initMy12306Api()
 {
     QUrl url = QStringLiteral(INITMY12306API);
     ReqParam param;
-    http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { initMy12306ApiReply(reply_); });
+    // R2-P2-10：保活回包绑定发起时的登录轮次。logout/新一轮会递增
+    // m_roundSerial，旧账号的迟到保活回包不得再 reportSessionLost 清空新会话。
+    const quint64 serial = m_roundSerial;
+    http().send(HttpRequest::post(url, param), [this, serial](QNetworkReply *reply_) {
+        if (isStaleRound(serial)) {
+            return;
+        }
+        initMy12306ApiReply(reply_);
+    });
 }
 
 // 回包函数只做两件事：发布事实、派事件。下一步请求一律由状态机边动作发出。

@@ -152,6 +152,11 @@ void HttpTransport::attachFileWriter(
 
 void HttpTransport::abortAll()
 {
+    // R2-P2-12：abortAll 会改写在途 reply 与 single-flight 名额，必须在网络线程
+    // 执行；否则与 send()/回包并发会破坏 QNAM 与名额状态。
+    if (!requireNetworkThread("abortAll")) {
+        return;
+    }
     m_rtt.abortAll();
     networkAdapter.abortAllReplies();
     // 在途引导被 abort 后不会有回包，必须放开 single-flight 名额。
@@ -190,6 +195,12 @@ void HttpTransport::clearAnonymousSession()
 
 void HttpTransport::establishAnonymousSession(bool anonymousQuery)
 {
+    // R2-P2-12：本入口会读写 m_bootstrapInFlight 与匿名快照，必须在触碰成员前
+    // 先过线程闸口。旧实现把守卫藏在 send() 里：跨线程调用时成员已被改写，
+    // 而 send() 因闸口返回 nullptr、回调永不触发，single-flight 名额永久卡死。
+    if (!requireNetworkThread("establishAnonymousSession")) {
+        return;
+    }
     // 组合根传入当前配置；这里再防御性复核两个前提，避免调用方漏判：
     // 关闭时零请求，已有快照时零请求（含 second call 的 no-op）。
     if (!anonymousQuery || !networkAdapter.anonymousSessionId().isEmpty()) {
@@ -204,8 +215,9 @@ void HttpTransport::establishAnonymousSession(bool anonymousQuery)
     const QUrl url = m_bootstrapUrl.isEmpty()
                          ? QUrl(QStringLiteral(LEFTTICKETINIT))
                          : m_bootstrapUrl;
-    send(net::http::HttpRequest::anonymousSessionBootstrap(url),
-         [this](QNetworkReply *reply) {
+    QNetworkReply *bootstrapReply = send(
+        net::http::HttpRequest::anonymousSessionBootstrap(url),
+        [this](QNetworkReply *reply) {
              m_bootstrapInFlight = false;
              const bool transportOk = reply->error() == QNetworkReply::NoError;
              const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
@@ -231,6 +243,12 @@ void HttpTransport::establishAnonymousSession(bool anonymousQuery)
              }
              logMessage(_("匿名会话引导失败：回包未下发 JSESSIONID，Session 查询会失败关闭"));
          });
+    // R2-P2-12：send() 若未能发起（闸口拒绝/底层错误返回 nullptr），回调永不触发，
+    // 必须在此显式释放 single-flight 名额，否则本次进程再不会重试引导。
+    if (bootstrapReply == nullptr) {
+        m_bootstrapInFlight = false;
+        logMessage(_("匿名会话引导未能发起请求，已释放在途名额"));
+    }
 }
 
 core::ReplyResult HttpTransport::checkResult(QNetworkReply *reply)

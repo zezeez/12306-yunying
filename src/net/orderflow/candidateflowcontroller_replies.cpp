@@ -32,7 +32,7 @@ CandidateEvent CandidateFlowController::processDiffDateTicketReply(QNetworkReply
     QVariantMap varMap;
     const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
     if (!replyCheck.isOk()) {
-        const auto decision = handleCandidateCheck(replyCheck, flowkeys::kRetryCheckFace, _("候补跨日期查询"));
+        const auto decision = handleCandidateCheck(replyCheck, flowkeys::kRetryDiffDate, _("候补跨日期查询"));
         return decision.value_or(core::orderflow::CandidateEvent::Failed);
     }
     QVariantMap data = varMap[QStringLiteral("data")].toMap();
@@ -223,11 +223,12 @@ CandidateEvent CandidateFlowController::processCheckFaceReply(QNetworkReply *rep
     } else {
         logMessage(_("候补下单时遇到错误: 用户未登陆"));
         emit candidateFinished(false, config()->candidateSetting.onlyCandidate);
+        // R2-P2-10：reportSessionLost() 经 loginStateLost 同步重入本流程的
+        // failIfActive()→终态钩子，m_context 已被清空。此后不能再写 m_context
+        // 或再派发事件（失败原因已由 failIfActive 记录）。返回 None 避免把失败
+        // 原因写进已清空上下文、也避免对终态流程二次 dispatch。
         m_login.reportSessionLost();
-        const auto decision = handleCandidateCheck(businessReply(replyCheck,
-            core::FailureCategory::SessionExpired, _("候补用户未登录")),
-            flowkeys::kRetryCheckFace, _("候补人证核验"));
-        return decision.value_or(core::orderflow::CandidateEvent::Failed);
+        return core::orderflow::CandidateEvent::None;
     }
     return core::orderflow::CandidateEvent::None;
 }

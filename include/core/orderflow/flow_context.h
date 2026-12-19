@@ -28,6 +28,9 @@ inline constexpr char kRetryQueueCount[] = "retry.queueCount";
 inline constexpr char kRetryWaitOrder[] = "retry.waitOrder";
 inline constexpr char kRetryOrderResult[] = "retry.orderResult";
 inline constexpr char kRetryCheckFace[] = "retry.checkFace";
+// R2-P2-10：跨日期查询是独立于 checkFace 的步骤，单独占预算，
+// 避免两者的瞬时失败次数互相串账、过早耗尽重试。
+inline constexpr char kRetryDiffDate[] = "retry.diffDate";
 inline constexpr char kRetryCandidateInitPassengers[] = "retry.candidateInitPassengers";
 inline constexpr char kRetryCandidateQueue[] = "retry.candidateQueue";
 

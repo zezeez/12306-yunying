@@ -5,6 +5,7 @@
 
 #include <atomic>
 #include <functional>
+#include <mutex>
 
 namespace core { class LogBus; }
 
@@ -35,12 +36,18 @@ public:
     void post(std::function<void()> fn);
 
     // 关停门闩：之后投递进来的任务全部丢弃并告警（协议对象可能已经析构）。
+    // 返回时保证没有任何 post() 正停在 invokeMethod(this, ...) 的临界区里，
+    // 调用方随后销毁本对象是安全的（R2-P2-04）。
     void markShutdown();
 
 private:
     // 构造期常量：之后只读，线程安全由「构造完成即发布」保证。
     const std::function<bool()> m_beforePostHook;
     std::atomic<bool> m_shutdown{false};
+    // R2-P2-04：把 post() 的「检查门闩 + invokeMethod(this)」与 markShutdown()
+    // 串成同一临界区。markShutdown() 返回后不会再有对 this 的投递调用，
+    // 消除 TOCTOU 悬空。
+    std::mutex m_postMutex;
     core::LogBus *m_log = nullptr;
 };
 

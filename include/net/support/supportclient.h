@@ -13,6 +13,9 @@
 class QNetworkReply;
 class QByteArray;
 class SessionData;
+namespace core {
+class LogBus;
+}
 
 // 支撑域：检查更新、下载、IP 归属、微信通知、车站名文件。
 // 只借用传输、事件与日志，不持有协议状态；临时文件登记表由组合根注入。
@@ -30,7 +33,12 @@ public:
     // 车站名
     void getStationNameTxt();
     void getStationNameTxtReply(QNetworkReply *reply);
-    void saveStationNameFile(const QString &fileName, const QByteArray &text);
+    // R2-P2-14：静态，仅用 QFile + LogBus，可在工作线程调用（整表写盘不阻塞网络线程）。
+    static void saveStationNameFile(const QString &fileName, const QByteArray &text,
+                                    core::LogBus *log);
+    // R2-P2-14：工作线程解析完成后，把结果发布回网络线程（QPointer 守卫），
+    // 避免在网络线程同步做整表解析 + 建目录写盘阻塞协议定时器。
+    void emitStationNames(const StationDirectory &dir);
 
     // 微信通知
     void sendWxNotify(const QString &sendKey, const QString &msg) override;

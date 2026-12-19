@@ -451,10 +451,12 @@
 |---|---|
 | R2-P1-03 | `installRootFrom` 取程序目录父级。改 Linux AppImage 只读挂载 / macOS 签名 `.app` 兼容会破坏旧安装的版本目录向后兼容，且测试锁定现有行为，需三平台发布布局联调 + 迁移策略。 |
 | R2-P2-02 | 统一 Epoch/RoundToken/SingleFlight 抽象重构：涉及 9+ 处手写代次，属结构性重构，本轮用局部令牌修复了各具体缺陷（P1-01/08/10），未做全仓抽象统一。 |
-| R2-P2-04 | `NetworkExecutor::post` 的 TOCTOU：靠 `main.cpp` 先删窗口再删栈且无其他线程投递掩盖，属 low，需生命周期守卫专项。 |
-| R2-P2-11~15、R2-P3-01~06（除 P3-07） | 均为 low 级清理项（onGuiThread 悬空、httptransport 线程闸口、SecretCodec 原子、SMTP 分帧/MIME、MainWindow 拆分、通知回执、构建/CI），不影响本轮主要功能正确性，留待后续批次。 |
+| R2-P3-01 | MainWindow 上帝对象拆分（1611 行 / 91 connect / 67 私有成员）属结构性重构，需独立批次，不宜在本轮低风险收尾中改动。 |
+| R2-P3-03（剩余项） | `NotificationService` 通知回执关联与 `QPointer`、`UpdateFlow` 版本对话框 single-flight、`markHealthy` 首帧时机仍未改；本批仅修了 CDN 测试代次（见 9.5）。 |
+| R2-P3-04 | 构建/打包/CI 清理（cdnproxy `DESTDIR`、sm4.pro 绕行、头文件登记、文档历史值、未使用 include）未改，属工程配置批次。 |
+| R2-P3-06 | 对抗验证已否决的条目，明确不修（仅记录，避免重复讨论）。 |
 
-### 9.4 验证结果
+### 9.4 验证结果（第一批 Wave 0–3）
 
 - **语法检查**：全部 20+ 改动文件经 `cl.exe /Zs` 检查，无 error / warning（脚本 `build/_syntax_check*.bat`）。
 - **门禁**：`scripts/run_gates.py --root .` → **48/48 全部通过**；`selftest_gates.py` → **114/114 夹具符合预期**。
@@ -466,3 +468,32 @@
   - `tst_endpoints` 失败已解决：`tests/endpoints/debug/tst_endpoints.exe` 是 11-29 的**旧构建残留**（旧路径 `../src/net/...`，仅 5 个用例），当前 `tests.pro` 已无 `endpoints` 子项目（只有 `net/endpoints`），当前源码用正确路径 `../../../src/net/...`，有效测试 `tests/net/endpoints/debug/tst_endpoints.exe` 11/11 通过。清理残留目录 `build/.../tests/endpoints/` 后，全套 31 套件 664 用例全部通过。非本轮代码缺陷，属构建产物清理。
   - 另 `tst_net` 曾出现 1 次偶发 `QFATAL: QThread destroyed while still running`（并发时序），单独重跑 100/100 通过，不稳定复现（报告已提及此类测试依赖固定等待）。
 - **macOS 专属改动**（R2-P0-02、R2-P1-15）：本机为 Windows，无法编译验证，**必须经 macOS 构建 + 真机钥匙串集成测试确认**（此项仍为唯一需外部复核的残留风险）。
+
+### 9.5 续修剩余本机可验证项（第二批，2026-12-19）
+
+> 用户选择「本机可验证项」后继续修复的范围：R2-P2-04、R2-P2-10、R2-P2-11~15、R2-P3-02~05 中可在本机安全验证的条目。
+> 与 9.4 的第一批结果分开记录，避免把不同批次的构建/测试数字混为一谈。
+
+| 任务 | 状态 | 关键改动 |
+|---|---|---|
+| R2-P2-04 | ✅ | `NetworkExecutor::markShutdown()` 与跨线程 `post()` 共用 `m_postMutex` 串行化；`post()` 在锁内检查 shutdown 并 `invokeMethod(this, ...)`，闭包执行前二次校验；`NetworkStack::shutdown()` 依赖该 barrier 后安全 `reset()`。`tst_net` 新增 `markShutdownSerializesWithInFlightPost()` 压力测试。 |
+| R2-P2-10 | ✅ | Login 冻结 `m_roundSerial`；Pay 加 `m_ipSerial`；Query 四条通道独立 serial；候选 checkFace 会话失效后直接返回、不再回写已清空上下文；跨日期重试键改 `kRetryDiffDate`；`QtFlowTimer::onTimeout()` 先 `std::move(m_action)` 且 repeating 时放回，修复周期 action 丢失；订单成功清 context 核实已在 `onTerminal()` 无条件覆盖。 |
+| R2-P2-11 | ✅ | `AppConfig::onGuiThread()` 用 `Qt::HANDLE` 线程 id 锚点替代裸 `QThread*`，避免无 `QCoreApplication` 场景线程对象销毁后悬空；同步更新 `check_config_writes.py` 门禁字面量。 |
+| R2-P2-12 | ✅ | `HttpTransport::establishAnonymousSession()` 与 `abortAll()` 入口补 `requireNetworkThread()`；`send()` 返回 `nullptr` 时释放 `m_bootstrapInFlight`，避免 single-flight 永久卡死。 |
+| R2-P2-13 | ✅ | `SecretCodec` 全局指针改 `std::atomic<const SecretCodec*>`，release/acquire 语义。 |
+| R2-P2-14 | ✅ | `SupportClient::getStationNameTxtReply()` 用 `QThreadPool` + `QRunnable` 把整表解析与写盘移出网络线程；`QPointer` 守卫 + `QMetaObject::invokeMethod(qApp, ...)` 回到 GUI 线程 emit。`saveStationNameFile` 改静态并显式接收 `core::LogBus*`，避免工作线程 lambda 访问受保护成员。 |
+| R2-P2-15 | ✅ | `RttTracker` 的 QTimer 设父对象并在析构中 `stop()`/`disconnect()`；`OperationCanceledError` 与 3xx 重定向回包不计入质量样本。 |
+| R2-P3-02 | ✅ | SMTP 收包改 `rxBuffer` 累积 + `takeCompleteReply()` 逐条分帧（`250-` 续行 / `250 ` 末行）；不足 3 字节设 `error`；base64 每 76 字符折行，补 `multipart/mixed` 结束边界。 |
+| R2-P3-03（部分） | ✅ | `CdnSettingsController` 加 `m_testSerial`，`testNodes()` 冻结 serial、`cancelTest()` 递增作废旧回包。其余通知服务/版本对话框/markHealthy 项仍列 9.3 未决。 |
+| R2-P3-05（部分） | ✅ | `RDataTXT::decode()` 对每条 character-string 长度与 payload 做 RDATA 边界校验；base64 解码限制 `=` 只能出现在最后一组第 3/4 字符（拒绝 `xx=y`、`A===`、中部 `=`）。WKS/SRV/Buffer 项已在第一批修复。 |
+| 门禁同步 | ✅ | `check_config_writes.py` 接受新 `Qt::HANDLE` 锚点；`check_flow_timer_contract.py` 接受 move-then-restore 语义；`check_public_ip_cache.py` 接受 `onPublicIpReady(const QString&, quint64)` 新签名。 |
+
+**验证结果（第二批）**
+
+- **门禁**：`python scripts/run_gates.py --root .` → **48/48 全部通过**；`python scripts/selftest_gates.py` → **114/114 夹具符合预期**。
+- **全量构建**：顶层 `nmake -f Makefile`（Debug，MSVC 14.52 + SDK 10.0.26100 + Qt 6.12.1 手动环境注入）→ **退出码 0**。构建中修复 2 处回归：
+  1. `SupportClient::saveStationNameFile` 静态化后 lambda 内仍按非静态调用（C2352）→ 接入 `core::LogBus*` 参数；
+  2. 局部变量 `logBus` 遮蔽成员函数 `logBus()` → 改名 `logPtr`。
+  最终日志：`build/r2_build3.log`。
+- **运行时单测**：31 个测试二进制全部运行 → **31 套件全通过、665 用例 0 失败**（第一批 664 + 新增 `markShutdownSerializesWithInFlightPost` 1 条）；汇总：`build/r2_tests_summary.txt`，完整日志：`build/r2_tests.log`。直接相关：`tst_net` 101/101、`tst_smtp` 全通过、`tst_flows` 22/22、`tst_cdn` 17/17。
+- **构建临时脚本**：`build/_r2_build.bat` 仅用于本机手动注入环境，保留在 build 目录，不属源码改动。

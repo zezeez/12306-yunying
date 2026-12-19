@@ -21,8 +21,11 @@ bool onGuiThread()
     // A6：纯逻辑单测里没有 QCoreApplication。旧实现让任意线程都返回 true，
     // 辅助线程因此能绕过所有"仅 GUI"断言。现在把首次调用线程记为界面线程，
     // 其余线程一律拒绝；C++11 保证这个静态局部变量只初始化一次。
-    static QThread *const noAppGuiThread = QThread::currentThread();
-    return QThread::currentThread() == noAppGuiThread;
+    // R2-P2-11：存线程 id（Qt::HANDLE，值语义）而非 QThread* 裸指针。
+    // 裸指针在首个调用线程退出、QThread 对象销毁后悬空，地址复用还会让新线程
+    // 被误判为 GUI；线程 id 是不解引用的标识值，无悬空风险。
+    static const Qt::HANDLE noAppGuiThreadId = QThread::currentThreadId();
+    return QThread::currentThreadId() == noAppGuiThreadId;
 }
 
 }
