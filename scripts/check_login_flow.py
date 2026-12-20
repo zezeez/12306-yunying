@@ -113,6 +113,8 @@ SESSION_LOST_EDGE_RE = re.compile(
     r"attach\(LoginCheckingUam,\s*LoginFlowEvent::SessionLost")
 KEEPALIVE_REPLY_RE = re.compile(
     r"void\s+LoginClient::initMy12306ApiReply\s*\(QNetworkReply\s*\*reply\)\s*\{")
+QR_CHECK_REPLY_RE = re.compile(
+    r"void\s+LoginClient::qrCheckReply\s*\(QNetworkReply\s*\*reply\)\s*\{")
 ORDER_REPLY_KEY = "order_replies"
 CANDIDATE_REPLY_KEY = "candidate_replies"
 
@@ -277,6 +279,35 @@ def sms_timing_findings(texts: dict[str, str]) -> list[str]:
     return findings
 
 
+def qr_status_findings(texts: dict[str, str]) -> list[str]:
+    """checkqr 的 status=1 是瞬态事实，不能因 Content-Type 误判被吞掉。
+
+    replyIsOk()/parseJson() 会先按 Content-Type 判定正文是否为 JSON。12306 的
+    checkqr 偶发返回非 JSON Content-Type（但正文仍是合法 JSON），旧写法会把整包
+    判成 NotJson，导致界面收不到"已扫码"，二维码随后自然过期。这里要求传输层
+    只用 checkReplyOk()，正文一律按 JSON 宽容解析。
+    """
+    client = texts.get("client", "")
+    match = QR_CHECK_REPLY_RE.search(client)
+    if match is None:
+        return ["LoginClient::qrCheckReply() is missing"]
+    body = function_body(client, match.end() - 1)
+    findings: list[str] = []
+    if "http().checkReplyOk(reply)" not in body:
+        findings.append("qrCheckReply(): transport check must use checkReplyOk()")
+    if re.search(r"\breplyIsOk\s*\(|\bparseJson\s*\(", body):
+        findings.append("qrCheckReply(): must not gate status on Content-Type JSON parsing")
+    if "QJsonDocument::fromJson" not in body:
+        findings.append("qrCheckReply(): body must be parsed as JSON independent of Content-Type")
+    if "result_code" not in body:
+        findings.append("qrCheckReply(): must read result_code")
+    if "emit qrCodeStatusChanged" not in body:
+        findings.append("qrCheckReply(): must publish qrCodeStatusChanged")
+    if "judgeQrCheckReply(" not in body:
+        findings.append("qrCheckReply(): must dispatch verdict via judgeQrCheckReply()")
+    return findings
+
+
 SUCCESS_GUARD_RE = re.compile(r"if\s*\(\s*verdict\s*!=\s*LoginVerdict::Proceed\s*\)")
 # 这两个回包里会被界面弹成 QMessageBox 的 loginMessage 发布点。
 SUCCESS_POPUP_EMITS = {
@@ -343,6 +374,7 @@ def check_texts(texts: dict[str, str]) -> list[str]:
                     for reason in success_popup_findings(texts))
     findings.extend(reprobe_findings(texts))
     findings.extend(sms_timing_findings(texts))
+    findings.extend(qr_status_findings(texts))
     return findings
 
 
@@ -396,6 +428,25 @@ def selftest() -> bool:
             void LoginClient::sendSmsRequest(const QString &tail) {
                 m_context.smsIdCardTail = tail;
                 if (advance(LoginFlowEvent::SmsRequested)) emit smsRequestAccepted();
+            }
+            void LoginClient::qrCheckReply(QNetworkReply *reply) {
+                const core::ReplyResult replyCheck = http().checkReplyOk(reply);
+                int qrStatus = 0;
+                bool parsed = false;
+                if (replyCheck.isOk()) {
+                    QJsonParseError parseError;
+                    const QJsonDocument doc = QJsonDocument::fromJson(reply->readAll(), &parseError);
+                    if (parseError.error == QJsonParseError::NoError && doc.isObject()) {
+                        const QJsonObject top = doc.object();
+                        if (top.contains(_("result_code"))) {
+                            qrStatus = top.value(_("result_code")).toVariant().toInt();
+                            parsed = true;
+                        }
+                    }
+                }
+                const bool replyOk = replyCheck.isOk() && parsed;
+                if (replyOk) emit qrCodeStatusChanged(qrStatus);
+                advance(eventOf(judgeQrCheckReply(replyOk, qrStatus)));
             }
             void LoginClient::beginRound(LoginContext &context) {
                 m_round.invalidate();
@@ -526,6 +577,20 @@ def selftest() -> bool:
         "void LoginDialog::smsRefreshLimit() { smsCountdownTimer->start(); } ")
     if not check_texts(bad):
         print("SELFTEST: missed countdown started before SMS acceptance")
+        return False
+
+    bad = dict(good)
+    bad["client"] = good["client"].replace(
+        "http().checkReplyOk(reply)", "http().replyIsOk(reply, response)")
+    if not qr_status_findings(bad):
+        print("SELFTEST: missed checkqr gated by Content-Type JSON parsing")
+        return False
+
+    bad = dict(good)
+    bad["client"] = good["client"].replace(
+        "QJsonDocument::fromJson(reply->readAll(), &parseError)", "")
+    if not qr_status_findings(bad):
+        print("SELFTEST: missed checkqr body not parsed as JSON")
         return False
 
     # 登录成功不得弹窗：成功路径无守卫地发 loginMessage 必须报红。

@@ -1,5 +1,8 @@
 #include "net/login/loginclient.h"
 
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonParseError>
 #include <QMetaObject>
 #include <QNetworkReply>
 #include <QTimer>
@@ -989,12 +992,28 @@ void LoginClient::qrFetchReply(QNetworkReply *reply)
 
 void LoginClient::qrCheckReply(QNetworkReply *reply)
 {
-    QVariantMap response;
-    const core::ReplyResult replyCheck = http().replyIsOk(reply, response);
     // checkqr 的状态码在 result_code（字符串 "0"/"1"/"2"/"3"），没有 status 字段。
-    // 界面提示与状态机判定必须用同一个码，否则"已扫码/已确认"既显示不出来也不推进流程。
-    const int qrStatus = response[_("result_code")].toInt();
+    // 这里只让传输层检查依赖 HTTP/网络状态；正文按 JSON 宽容解析，不依赖
+    // Content-Type。之前的通用 JSON 入口会因偶发非 JSON Content-Type 把整包判失败，
+    // 把瞬态的 status=1 吞掉：界面不显示"已扫码"，用户不确认，二维码随后自然过期。
+    const core::ReplyResult replyCheck = http().checkReplyOk(reply);
+    int qrStatus = 0;
+    bool qrStatusParsed = false;
     if (replyCheck.isOk()) {
+        QJsonParseError parseError;
+        const QJsonDocument doc = QJsonDocument::fromJson(reply->readAll(), &parseError);
+        if (parseError.error == QJsonParseError::NoError && doc.isObject()) {
+            const QJsonObject top = doc.object();
+            if (top.contains(_("result_code"))) {
+                qrStatus = top.value(_("result_code")).toVariant().toInt();
+                qrStatusParsed = true;
+            }
+        }
+    }
+
+    // 界面提示与状态机判定必须用同一个码，否则"已扫码/已确认"既显示不出来也不推进流程。
+    const bool replyOk = replyCheck.isOk() && qrStatusParsed;
+    if (replyOk) {
         emit qrCodeStatusChanged(qrStatus);
         // 状态有进展（待扫→已扫）就重置退避，回到 1s 节奏；无变化才累加。
         if (qrStatus != m_context.lastQrStatus) {
@@ -1003,7 +1022,7 @@ void LoginClient::qrCheckReply(QNetworkReply *reply)
         }
     }
 
-    const LoginVerdict verdict = judgeQrCheckReply(replyCheck.isOk(), qrStatus);
+    const LoginVerdict verdict = judgeQrCheckReply(replyOk, qrStatus);
     if (verdict == LoginVerdict::PollAgain) {
         ++m_context.qrPollBackoff;
     }
