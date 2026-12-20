@@ -106,6 +106,24 @@ public:
         return m_pending > 0;
     }
 
+    // 有界等待在途队列清空，供退出 drain 使用。复用 m_resultReady：worker 每完成
+    // 一个 job 都会 wakeAll（见 run()），因此不会漏唤醒。与 submit() 的等待一样
+    // 在持锁状态下按谓词循环，期间不派发事件——退出阶段本就没有事件循环可依赖。
+    bool waitForIdle(qint64 timeoutMs)
+    {
+        QMutexLocker locker(&m_mutex);
+        QElapsedTimer waited;
+        waited.start();
+        while (m_pending > 0) {
+            const qint64 remaining = timeoutMs - waited.elapsed();
+            if (remaining <= 0) {
+                break;
+            }
+            m_resultReady.wait(&m_mutex, static_cast<unsigned long>(remaining));
+        }
+        return m_pending == 0;
+    }
+
 protected:
     void run() override
     {
@@ -175,17 +193,12 @@ core::SecretCodec::Result runSecretTask(const std::function<core::SecretCodec::R
 
 void SecretStore::waitForPending(core::LogBus *logBus)
 {
-    // 退出阶段调用：有界自旋等待在途 worker 任务结束（worker 不依赖 GUI 事件循环即可
-    // 完成并递减在途计数）。上限取后端自身超时（20s）再加余量，避免后端卡死时进程退出
-    // 被无限拖住。DPAPI 同步后端不走 offload，恒无在途任务，立即返回。
+    // 退出阶段调用：有界等待在途 worker 任务结束。worker 完成每个 job 都会 wakeAll
+    // m_resultReady，改在条件变量上阻塞即可，不再每 2ms 唤醒一次做空轮询。
+    // 上限取后端自身超时（20s）再加余量，避免后端卡死时进程退出被无限拖住。
+    // DPAPI 同步后端不走 offload，恒无在途任务，立即返回。
     constexpr qint64 kMaxWaitMs = 30000;
-    QElapsedTimer elapsed;
-    elapsed.start();
-    SecretWorker &worker = SecretWorker::self();
-    while (worker.hasPending() && elapsed.elapsed() < kMaxWaitMs) {
-        QThread::msleep(2);
-    }
-    if (worker.hasPending() && logBus != nullptr) {
+    if (!SecretWorker::self().waitForIdle(kMaxWaitMs) && logBus != nullptr) {
         logBus->post(QStringLiteral("凭据服务退出等待超时，仍有在途任务未结束"));
     }
 }
