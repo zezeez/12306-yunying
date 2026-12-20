@@ -33,11 +33,19 @@ TrainCandidateFilter::TrainCandidateFilter(const SelectionSnapshot &snapshot,
       m_selectedTrains(selectedTrains),
       m_trainCode(trainCode)
 {
+    // 一次算好每行的身份，后续 accepts/acceptsChecked 只读缓存。
+    m_labels.reserve(snapshot.trains.size());
+    for (int i = 0; i < snapshot.trains.size(); ++i) {
+        m_labels.append(trainLabelOf(snapshot, i));
+    }
 }
 
 core::TrainIdentifyKey TrainCandidateFilter::labelOf(int index) const
 {
-    return trainLabelOf(m_snapshot, index);
+    if (index < 0 || index >= m_labels.size()) {
+        return core::TrainIdentifyKey();
+    }
+    return m_labels.at(index);
 }
 
 bool TrainCandidateFilter::accepts(int index) const
@@ -142,43 +150,50 @@ TrainSelection TrainSelector::select(const SelectionSnapshot &snapshot, const Ti
 
     switch (rule) {
     case TrainRule::SufficientTicket: {
-        // 首选 X/G 或 T/K 与优先时间段。这些条件把候选全筛掉时，整轮重来一次（不带条件）。
-        // 旧实现用 goto again 回跳，这里是同一语义的两轮循环。
-        bool applyConditions = true;
-        while (true) {
-            int best = -1;
-            int bestCount = 0;
-            bool filteredByCondition = false;
-            for (int i = 0; i < snapshot.trains.size(); ++i) {
-                if (!filter.acceptsChecked(i)) {
-                    continue;
-                }
-                if (applyConditions && !filter.matchesPreference(i)) {
-                    filteredByCondition = true;
-                    continue;
-                }
-                const int total = countTickets(matrix, i, columns);
-                if (total > bestCount) {
-                    bestCount = total;
-                    best = i;
-                }
-            }
-            if (filteredByCondition && best < 0 && applyConditions) {
-                // 条件太紧：去掉条件再来一轮。
-                applyConditions = false;
+        // 首选 X/G 或 T/K 与优先时间段。条件把候选全筛掉时，旧实现去掉条件整表
+        // 重扫一遍（goto again）。这里在一遍里同时记两个最优：带条件的与不带
+        // 条件的，只在"带条件一个都没选上且确有候选被条件挡掉"时取后者，语义
+        // 与原两轮循环一致（含 total==0 不算选中、条件未挡掉就不回落）。
+        int bestWithCond = -1;
+        int bestWithCondCount = 0;
+        int bestAny = -1;
+        int bestAnyCount = 0;
+        bool filteredByCondition = false;
+        for (int i = 0; i < snapshot.trains.size(); ++i) {
+            if (!filter.acceptsChecked(i)) {
                 continue;
             }
-            if (best < 0) {
-                selection.failure = FailureReason::NoTrainMatched;
-                return selection;
+            const int total = countTickets(matrix, i, columns);
+            if (total > bestAnyCount) {
+                bestAnyCount = total;
+                bestAny = i;
             }
-            if (!partial && bestCount < passengerCount) {
-                selection.failure = FailureReason::NotEnoughTicket;
-                return selection;
+            if (!filter.matchesPreference(i)) {
+                filteredByCondition = true;
+                continue;
             }
-            selection.index = best;
+            if (total > bestWithCondCount) {
+                bestWithCondCount = total;
+                bestWithCond = i;
+            }
+        }
+        int best = bestWithCond;
+        int bestCount = bestWithCondCount;
+        if (best < 0 && filteredByCondition) {
+            // 条件太紧：等价旧实现去掉条件后的第二轮结果。
+            best = bestAny;
+            bestCount = bestAnyCount;
+        }
+        if (best < 0) {
+            selection.failure = FailureReason::NoTrainMatched;
             return selection;
         }
+        if (!partial && bestCount < passengerCount) {
+            selection.failure = FailureReason::NotEnoughTicket;
+            return selection;
+        }
+        selection.index = best;
+        return selection;
     }
     case TrainRule::SelectedOrder: {
         // 按用户勾选的顺序取第一趟够票的车；票不够时按余票最多取。

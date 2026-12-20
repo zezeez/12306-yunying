@@ -3,6 +3,7 @@
 
 #include <QSet>
 #include <QString>
+#include <QVector>
 
 #include <optional>
 
@@ -45,6 +46,10 @@ private:
     const TicketMatrix &m_matrix;
     const QSet<core::TrainIdentifyKey> &m_selectedTrains;
     QString m_trainCode;
+    // 每行的车次身份在构造时算一次；accepts/acceptsChecked 会对同一行反复
+    // 取键（冻结判断 + 勾选判断 + 两轮扫描），原先每次都要查两次站名表并拼
+    // 三个字段。快照在过滤器生命周期内不变，缓存是安全的。
+    QVector<core::TrainIdentifyKey> m_labels;
 };
 
 // 车次挑选。
