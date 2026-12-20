@@ -331,8 +331,15 @@ void TrainNoDialog::renderFromSnapshot()
     if (!m_selection || m_rendering || m_selfUpdating) {
         return;
     }
-    m_rendering = true;
     const SelectionSnapshot snap = m_selection->snapshot();
+    // 两列内容只由这三份数据决定；乘客/席别/座位等变化同样会发
+    // selectionChanged，但那不该重绘车次列表。指纹一致就直接跳过，
+    // 避免无谓地遍历 knownTrains 拼 left/right 再走一遍 setContent。
+    if (m_hasRendered && m_lastKnownTrains == snap.knownTrains
+        && m_lastTrains == snap.trains && m_lastTrainSet == snap.trainSet) {
+        return;
+    }
+    m_rendering = true;
     // 按快照就地刷新：复用现有 item 只改文本和键，不再 clear + 逐条 add。
     // 这样既保住 currentItem（连续移动能接着操作），也避免重建过程中产生
     // 一串列表信号；setContent 是纯输出，不发任何信号。
@@ -356,6 +363,10 @@ void TrainNoDialog::renderFromSnapshot()
     // "渲染 → 回写 → 模型规范化 → 视图与模型分叉"就重新打开了。
     updateSelectedTips(static_cast<int>(m_list->leftListCount()),
                        static_cast<int>(m_list->rightListCount()));
+    m_lastKnownTrains = snap.knownTrains;
+    m_lastTrains = snap.trains;
+    m_lastTrainSet = snap.trainSet;
+    m_hasRendered = true;
     m_rendering = false;
 }
 

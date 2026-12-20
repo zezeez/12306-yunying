@@ -2,6 +2,9 @@
 #define TRAINNODIALOG_H
 
 #include <QDialog>
+#include <QList>
+#include <QMap>
+#include <QSet>
 
 #include "app/views/widgets/doublelistwidget.h"
 #include "core/domain/train_description.h"
@@ -56,6 +59,12 @@ private:
     bool m_rendering = false;
     // syncSelection 写模型期间置位，标记"本轮变化的通知源是自己"。
     bool m_selfUpdating = false;
+    // 上一次渲染用到的车次数据。selectionChanged 也会因乘客/席别/座位等变化
+    // 发出，但那些不影响这两列的内容；指纹相同就跳过全量重绘。
+    QMap<core::TrainIdentifyKey, QString> m_lastKnownTrains;
+    QList<core::TrainIdentifyKey> m_lastTrains;
+    QSet<core::TrainIdentifyKey> m_lastTrainSet;
+    bool m_hasRendered = false;
 
     // 配置由调用方注入，对话框不再自取全局单例。
     const ConfigData *m_config = nullptr;
