@@ -42,10 +42,10 @@ void appendInsufficient(SeatSelection &selection)
 void pickSufficientFirst(const TicketMatrix &matrix, int trainIndex,
                           const QVector<int> &columns, int passengerCount, SeatSelection &selection)
 {
-    const QVector<int> &row = matrix[trainIndex];
+    const TicketMatrix::Row row = matrix[trainIndex];
     // 余票矩阵是只读输入：本次选择在本地预算上扣减，同一份解析结果重复调用
     // 得到相同答案（旧实现直接改矩阵，第二次调用会选到别的席别）。
-    QVector<int> budget = row;
+    QVector<int> budget = row.toVector();
 
     int ticketMax = 0;
     int ticketTypeMax = -1;
@@ -85,7 +85,7 @@ void pickSufficientFirst(const TicketMatrix &matrix, int trainIndex,
 void pickByOrder(const TicketMatrix &matrix, int trainIndex, const QVector<int> &columns,
                  int passengerCount, SeatSelection &selection)
 {
-    const QVector<int> &row = matrix[trainIndex];
+    const TicketMatrix::Row row = matrix[trainIndex];
     int remain = passengerCount;
     for (int column : columns) {
         const int count = row[column];
@@ -107,7 +107,7 @@ void pickByPriceOrder(const TicketMatrix &matrix, int trainIndex,
                       const QVector<int> &selectedColumns, const QVector<int> &priceColumns,
                       int passengerCount, SeatSelection &selection)
 {
-    const QVector<int> &row = matrix[trainIndex];
+    const TicketMatrix::Row row = matrix[trainIndex];
     int remain = passengerCount;
     for (int column : priceColumns) {
         if (!selectedColumns.contains(column)) {
@@ -154,7 +154,7 @@ SeatSelection SeatAllocator::select(const SelectionSnapshot &snapshot, const Tic
     if (trainIndex < 0 || trainIndex >= matrix.size()) {
         return selection;
     }
-    const QVector<int> &row = matrix[trainIndex];
+    const TicketMatrix::Row row = matrix[trainIndex];
     const QVector<int> columns = core::SeatTypeCatalog::ticketIndexesOfNames(seatTypes);
     const SeatRule rule = resolveRule(snapshot.context.grabSetting.seatTypePrio);
     selection.rule = rule;

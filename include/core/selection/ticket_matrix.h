@@ -6,17 +6,14 @@
 #include "core/domain/ticket_count.h"
 #include "core/domain/train_identify_key.h"
 #include "core/selection/selection_snapshot.h"
+#include "core/selection/ticket_matrix_data.h"
 
 namespace core {
 namespace analysis {
 
-// 余票矩阵：[车次下标][余票矩阵列号] → 余票数。
-//
-// 约定见 core::TicketCount：kPlenty 表示“有”（充足），kSoldOut 表示售罄，
-// kUnknown 表示没有这一席别的数据。
-// 它是**只读输入**：分析过程不扣减它，每个取票的步骤都在自己的预算副本上算，
-// 所以同一份快照重复分析得到同一份答案。
-using TicketMatrix = QVector<QVector<int>>;
+// 余票矩阵类型 TicketMatrix 定义在 ticket_matrix_data.h（扁平连续存储，
+// 约定见 core::TicketCount）。单独成头是为了让 AnalysisResult 能持有它，
+// 又不经由本头间接 include selection_snapshot.h 形成 include 环。
 
 // 从车次行构建余票矩阵。
 //

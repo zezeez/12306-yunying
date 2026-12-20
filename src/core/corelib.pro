@@ -111,6 +111,7 @@ HEADERS += \
     ../../include/core/selection/analysis_result.h \
     ../../include/core/selection/selection_snapshot.h \
     ../../include/core/selection/ticket_matrix.h \
+    ../../include/core/selection/ticket_matrix_data.h \
     ../../include/core/selection/train_selector.h \
     ../../include/core/selection/seat_allocator.h \
     ../../include/core/selection/submit_formatter.h \

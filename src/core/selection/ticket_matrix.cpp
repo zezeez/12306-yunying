@@ -13,11 +13,12 @@ TicketMatrix buildTicketMatrix(const QVector<TrainRowFields> &trains)
     // 不再在本文件里按"枚举值 - EGGNUM"现算。
     constexpr int kTicketColumns = core::SeatTypeCatalog::kTicketColumns;
 
-    TicketMatrix matrix(trains.size());
+    // 一次分配：rows * columns 个 int 全部初始化为 kSoldOut。
+    // 未登记显示名的列（如 EYBNUM）因此保持 0，与旧实现逐行初始化的语义一致。
+    TicketMatrix matrix(trains.size(), kTicketColumns);
+    const auto &fields = core::SeatTypeCatalog::namedFields();
     for (int i = 0; i < trains.size(); ++i) {
         const TrainRowFields &row = trains[i];
-        QVector<int> columns(kTicketColumns, core::TicketCount::kSoldOut);
-        const auto &fields = core::SeatTypeCatalog::namedFields();
         for (int field : fields) {
             const QString &text = row[field];
             int value = core::TicketCount::kUnknown;
@@ -29,23 +30,15 @@ TicketMatrix buildTicketMatrix(const QVector<TrainRowFields> &trains)
             } else if (!text.isEmpty() && text == QStringLiteral("无")) {
                 value = core::TicketCount::kSoldOut;
             }
-            columns[core::SeatTypeCatalog::ticketIndex(field)] = value;
+            matrix.set(i, core::SeatTypeCatalog::ticketIndex(field), value);
         }
-        matrix[i] = columns;
     }
     return matrix;
 }
 
 int ticketCountOf(const TicketMatrix &matrix, int trainIndex, int column)
 {
-    if (trainIndex < 0 || trainIndex >= matrix.size()) {
-        return core::TicketCount::kUnknown;
-    }
-    const QVector<int> &row = matrix[trainIndex];
-    if (column < 0 || column >= row.size()) {
-        return core::TicketCount::kUnknown;
-    }
-    return row[column];
+    return matrix.at(trainIndex, column);
 }
 
 int countTickets(const TicketMatrix &matrix, int trainIndex, const QVector<int> &columns)

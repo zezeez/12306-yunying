@@ -10,6 +10,7 @@
 #include "core/domain/ticket_count.h"
 #include "core/domain/train_identify_key.h"
 #include "core/protocol/train_row_fields.h"
+#include "core/selection/ticket_matrix_data.h"
 
 // 车次/席别选择算法的输出类型。
 //
@@ -122,7 +123,7 @@ struct AnalysisResult
     // 车次
     SelectedTrain train;
     // 余票矩阵：[车次下标][余票矩阵列号] → 余票数（见 core::TicketCount）
-    QVector<QVector<int>> ticketMatrix;
+    TicketMatrix ticketMatrix;
     // 席别分配
     QVector<SeatPick> seatPicks;
     // 提交串
