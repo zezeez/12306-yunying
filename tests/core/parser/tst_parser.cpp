@@ -1,5 +1,8 @@
 #include <QtTest>
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QTextStream>
 #include <QIODevice>
 
@@ -88,6 +91,27 @@ void TrainInfoParserTest::parsesQueryEnvelope()
     QVariantMap noStations;
     noStations.insert(QStringLiteral("result"), rawList);
     QVERIFY(core::TicketQueryResult::parse(noStations).isEmpty());
+
+    // 专用 JSON 路径与通用 QVariantMap 路径必须等价：同一份 data 节点解析出
+    // 相同的站名表与车次行。这正是余票查询走 parseDocument 的正确性依据。
+    QJsonObject dataNode;
+    QJsonObject stationNode;
+    stationNode.insert(QStringLiteral("BJP"), QStringLiteral("北京南"));
+    dataNode.insert(QStringLiteral("map"), stationNode);
+    QJsonArray resultNode;
+    resultNode.append(readFixture("ticket_normal.txt"));
+    dataNode.insert(QStringLiteral("result"), resultNode);
+    QJsonObject envelope;
+    envelope.insert(QStringLiteral("status"), true);
+    envelope.insert(QStringLiteral("data"), dataNode);
+
+    const core::TicketQueryResult fromDoc =
+        core::TicketQueryResult::parseDocument(QJsonDocument(envelope));
+    QCOMPARE(fromDoc.stationMap.size(), result.stationMap.size());
+    QCOMPARE(fromDoc.stationMap.value(QStringLiteral("BJP")), QStringLiteral("北京南"));
+    QCOMPARE(fromDoc.trains.size(), result.trains.size());
+    QCOMPARE(fromDoc.trains.first()[ESTATIONTRAINCODE], QStringLiteral("G101"));
+    QCOMPARE(fromDoc.trains.first()[ESTATIONTRAINCODE], result.trains.first()[ESTATIONTRAINCODE]);
 }
 
 QTEST_APPLESS_MAIN(TrainInfoParserTest)

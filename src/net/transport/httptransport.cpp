@@ -265,6 +265,12 @@ core::ReplyResult HttpTransport::replyIsOk(QNetworkReply *reply, QVariantMap &va
     return m_classifier.parseJson(reply, varMap);
 }
 
+core::ReplyResult HttpTransport::replyIsOkDocument(QNetworkReply *reply, QJsonDocument &doc,
+                                                   QVariantMap &varMap)
+{
+    return m_classifier.parseJsonDocument(reply, doc, varMap);
+}
+
 void HttpTransport::ignoreReply(QNetworkReply *reply)
 {
     (void)checkReplyOk(reply);

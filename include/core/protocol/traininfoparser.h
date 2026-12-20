@@ -43,6 +43,9 @@ public:
                         const TrainInfoParseOptions &options);
     static QVector<QStringList> parseList(const QVariantList &rawList,
                                           const TrainInfoParseOptions &options);
+    // 直接解析字符串行（QJsonArray 专用路径）：避免先转 QVariant 再 toString。
+    static QVector<QStringList> parseStringList(const QStringList &rawLines,
+                                                const TrainInfoParseOptions &options);
 };
 
 #endif // CORE_PROTOCOL_TRAININFOPARSER_H

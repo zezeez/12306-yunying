@@ -6,6 +6,7 @@
 #include "net/common/netmetrics.h"
 #include "net/transport/rtt_tracker.h"
 
+#include <QJsonDocument>
 #include <QVariantMap>
 
 namespace net::http {
@@ -21,7 +22,20 @@ public:
     // 只在传输层 Ok 时解析 JSON 并填充 varMap；非 Ok/Redirect 不解析 body。
     core::ReplyResult parseJson(QNetworkReply *reply, QVariantMap &varMap);
 
+    // 余票查询专用：与 parseJson 共用全部分类逻辑（transport/redirect/http/
+    // 非 JSON/JSON 错误/限流），只在成功路径把 QJsonDocument 原样交出，
+    // 避免把巨大的 data.result/data.map 整树转成 QVariant。
+    // varMap 仍填顶层小字段（status/messages/c_url 等调用方仍要读），
+    // 但不含 data 节点——调用方用 doc 直接解析 data。
+    core::ReplyResult parseJsonDocument(QNetworkReply *reply, QJsonDocument &doc,
+                                        QVariantMap &varMap);
+
 private:
+    // 共用分类主体：读 body、判非 JSON/JSON 错误、填 varMap 的载荷与错误分类。
+    // 成功时返回 Ok 并给出 jsonDoc；失败时 varMap 按既有规则填充。
+    core::ReplyResult classifyJsonBody(QNetworkReply *reply, const core::ReplyResult &check,
+                                       QJsonDocument &jsonDoc, QVariantMap &varMap);
+
     NetMetrics &m_metrics;
     core::LogBus &m_log;
     RttTracker &m_rtt;

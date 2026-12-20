@@ -7,6 +7,7 @@
 #include "net/common/endpoints.h"
 #include "net/common/processlatency.h"
 #include <QFile>
+#include <QJsonDocument>
 #include <QUrl>
 #include <QNetworkReply>
 #include <QThread>
@@ -226,8 +227,12 @@ void QueryTicket::queryTicketReply(const TicketQueryContextPtr &ctx, QNetworkRep
         return;
     }
 
+    // 余票查询专用解析：与 replyIsOk 共用全部分类逻辑，但成功路径直接交出
+    // QJsonDocument，不让巨大的 data.result/data.map 走 toVariant() 全树转换。
+    // varMap 仍填顶层小字段，下面的 status/messages/c_url 读取逻辑不变。
     QVariantMap varMap;
-    const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
+    QJsonDocument doc;
+    const core::ReplyResult replyCheck = http().replyIsOkDocument(reply, doc, varMap);
     if (!replyCheck.isOk()) {
         // 失败也是一条事实：带级别与可重试标志发给界面，由它清忙态并落横幅。
         emit queryFailed(ctx->input.generation,
@@ -262,8 +267,8 @@ void QueryTicket::queryTicketReply(const TicketQueryContextPtr &ctx, QNetworkRep
         }
         return;
     }
-    const QVariantMap data = varMap[QStringLiteral("data")].toMap();
-    const core::TicketQueryResult parsed = core::TicketQueryResult::parse(data);
+    // 直接从 JSON 文档解析 data 节点：不再把几百个车次行 + 站名表转成 QVariant 树。
+    const core::TicketQueryResult parsed = core::TicketQueryResult::parseDocument(doc);
 
     // 回包与分析在同一次调用里完成：先把这一份数据分成可预订/候选行，
     // 再补上界面发起查询时冻结的选择与配置，交给唯一的 analyzeBatch() 入口。

@@ -2,6 +2,7 @@
 #include "core/domain/literals.h"
 #include "net/transport/http_request.h"
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QJsonParseError>
 
 namespace net::http {
@@ -80,13 +81,10 @@ core::ReplyResult ReplyClassifier::classify(QNetworkReply *reply)
     return core::makeReplyResult(core::ReplyKind::Ok, 0, statusCodeInt);
 }
 
-core::ReplyResult ReplyClassifier::parseJson(QNetworkReply *reply, QVariantMap &varMap)
+core::ReplyResult ReplyClassifier::classifyJsonBody(QNetworkReply *reply,
+                                                     const core::ReplyResult &check,
+                                                     QJsonDocument &jsonDoc, QVariantMap &varMap)
 {
-    core::ReplyResult check = classify(reply);
-    if (!check.isOk()) {
-        return check;
-    }
-
     QJsonParseError error;
     const QByteArray content = reply->readAll();
     const QByteArray contentType = reply->rawHeader(_("Content-Type").toLatin1());
@@ -113,7 +111,7 @@ core::ReplyResult ReplyClassifier::parseJson(QNetworkReply *reply, QVariantMap &
         return result;
     }
 
-    const QJsonDocument jsonDoc = QJsonDocument::fromJson(content, &error);
+    jsonDoc = QJsonDocument::fromJson(content, &error);
     if (error.error != QJsonParseError::NoError || jsonDoc.isNull()) {
         const QString detail = QStringLiteral("服务器返回数据JSON解析错误，错误位置：%1，错误码：%2，错误描述：%3")
                                    .arg(error.offset).arg(error.error).arg(error.errorString());
@@ -123,8 +121,41 @@ core::ReplyResult ReplyClassifier::parseJson(QNetworkReply *reply, QVariantMap &
         return core::makeReplyResult(core::ReplyKind::MalformedJson, 0,
                                      check.httpStatus, detail);
     }
+    return check;
+}
 
+core::ReplyResult ReplyClassifier::parseJson(QNetworkReply *reply, QVariantMap &varMap)
+{
+    core::ReplyResult check = classify(reply);
+    if (!check.isOk()) {
+        return check;
+    }
+    QJsonDocument jsonDoc;
+    const core::ReplyResult result = classifyJsonBody(reply, check, jsonDoc, varMap);
+    if (!result.isOk()) {
+        return result;
+    }
     varMap = jsonDoc.toVariant().toMap();
+    return check;
+}
+
+core::ReplyResult ReplyClassifier::parseJsonDocument(QNetworkReply *reply, QJsonDocument &doc,
+                                                     QVariantMap &varMap)
+{
+    core::ReplyResult check = classify(reply);
+    if (!check.isOk()) {
+        return check;
+    }
+    const core::ReplyResult result = classifyJsonBody(reply, check, doc, varMap);
+    if (!result.isOk()) {
+        return result;
+    }
+    // 只物化顶层小字段：调用方仍按 varMap 读 status/messages/c_url，
+    // 巨大的 data 节点留在 doc 里，交给专用解析器直接读取。
+    const QJsonObject top = doc.object();
+    varMap.insert(_("status"), top.value(QStringLiteral("status")).toVariant());
+    varMap.insert(_("messages"), top.value(QStringLiteral("messages")).toVariant());
+    varMap.insert(_("c_url"), top.value(QStringLiteral("c_url")).toVariant());
     return check;
 }
 

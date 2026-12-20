@@ -86,6 +86,10 @@ public:
     core::ReplyResult checkResult(QNetworkReply *reply);
     core::ReplyResult checkReplyOk(QNetworkReply *reply);
     core::ReplyResult replyIsOk(QNetworkReply *reply, QVariantMap &varMap);
+    // 余票查询专用：与 replyIsOk 共用分类逻辑，但成功路径交出 QJsonDocument，
+    // 避免对大体积 data 节点做 toVariant() 全树转换。
+    core::ReplyResult replyIsOkDocument(QNetworkReply *reply, QJsonDocument &doc,
+                                        QVariantMap &varMap);
 
 private:
     // A4：send 是所有请求进入 QNAM 的唯一咽喉，线程闸口放在这里覆盖最全。
