@@ -321,6 +321,7 @@ void TrainTableController::applyShowType(bool showPrice)
 
 void TrainTableController::setDetailMode(bool detail)
 {
+    const bool wasDetail = m_detailMode;
     m_detailMode = detail;
     // 切换模式前记下用户调过的列宽：只给新出现的列套默认值，
     // 两模式下都可见的列保持用户宽度，不再"一切换就全部重设"。
@@ -340,6 +341,10 @@ void TrainTableController::setDetailMode(bool detail)
     }
     // 精简模式展示摘要列；完整模式已经有全部席别列，摘要反而重复。
     m_view->setColumnHidden(ESEATSUMMARYCOL, detail);
+    // 拉伸列要用默认宽度：切换模式时既不能还回上一模式被拉伸后的宽度，
+    // 也不能把当前模式的拉伸列当成用户调过的定宽恢复。
+    const int previousStretchColumn = wasDetail ? EREMARKCOL : ESEATSUMMARYCOL;
+    const int stretchColumn = detail ? EREMARKCOL : ESEATSUMMARYCOL;
     applyColumnWidths();
     if (header != nullptr) {
         for (int column = 0; column < ETRAINTABLECOLUMNENDTOTAL; ++column) {
@@ -347,12 +352,13 @@ void TrainTableController::setDetailMode(bool detail)
                 continue;
             }
             // 摘要列在两种模式下语义不同（完整模式宽度设为 0），单独处理。
-            if (column == ESEATSUMMARYCOL) {
+            if (column == ESEATSUMMARYCOL || column == previousStretchColumn
+                || column == stretchColumn) {
                 continue;
             }
             header->resizeSection(column, previousWidths[column]);
         }
-        header->setSectionResizeMode(EREMARKCOL, QHeaderView::Stretch);
+        applyStretchColumn();
     }
 }
 
@@ -377,12 +383,36 @@ void TrainTableController::restoreHeaderState(const QByteArray &state)
         m_view->setColumnHidden(column, !m_detailMode);
     }
     m_view->setColumnHidden(ESEATSUMMARYCOL, m_detailMode);
-    header->setSectionResizeMode(EREMARKCOL, QHeaderView::Stretch);
+    applyStretchColumn();
     // 恢复的排序列若有效，马上重排一次，保证行序与箭头一致。
     const int sortColumn = header->sortIndicatorSection();
     if (sortColumn >= 0 && sortColumn < ETRAINTABLECOLUMNENDTOTAL
         && m_model->rowCount() > 0) {
         m_view->sortByColumn(sortColumn, header->sortIndicatorOrder());
+    }
+}
+
+void TrainTableController::applyStretchColumn()
+{
+    QHeaderView *header = m_view->horizontalHeader();
+    if (header == nullptr) {
+        return;
+    }
+    // 先清掉历史残留的 Stretch：restoreState()/模式切换可能把上一模式的
+    // 拉伸列带过来，不清会让摘要列和备注列同时参与分配，表现随平台字体
+    // 度量与已保存的表头状态漂移。
+    for (int column = 0; column < ETRAINTABLECOLUMNENDTOTAL; ++column) {
+        if (header->sectionResizeMode(column) == QHeaderView::Stretch) {
+            header->setSectionResizeMode(column, QHeaderView::Interactive);
+        }
+    }
+
+    // 精简模式拉伸摘要列：它承载常用席别概览，多出来的宽度应该给它读内容。
+    // 完整模式下摘要列隐藏，才退回由备注列吸收剩余空间。
+    const int stretchColumn = (!m_detailMode && !m_view->isColumnHidden(ESEATSUMMARYCOL))
+                                  ? ESEATSUMMARYCOL : EREMARKCOL;
+    if (!m_view->isColumnHidden(stretchColumn)) {
+        header->setSectionResizeMode(stretchColumn, QHeaderView::Stretch);
     }
 }
 
@@ -392,7 +422,8 @@ void TrainTableController::applyColumnWidths()
     if (header == nullptr) {
         return;
     }
-    // 关键列给固定、可预期的宽度；席别列紧凑且居中；只有备注列吸收剩余空间。
+    // 关键列给固定、可预期的宽度；席别列紧凑且居中；剩余宽度由
+    // applyStretchColumn() 按显示模式统一分配，不写死在某一列上。
     // 窗口窄于总宽时出现横向滚动，而不是把 18 列一起压扁。
     const int compactWidth = 78;
     const int seatWidth = 76;
@@ -413,7 +444,7 @@ void TrainTableController::applyColumnWidths()
     // 摘要要能一眼扫完，给足宽度并用 tooltip 展示全文。
     header->resizeSection(ESEATSUMMARYCOL, m_detailMode ? 0 : 220);
     header->resizeSection(EREMARKCOL, 96);
-    header->setSectionResizeMode(EREMARKCOL, QHeaderView::Stretch);
+    applyStretchColumn();
 }
 
 void TrainTableController::setPlaceholder(const QString &text)

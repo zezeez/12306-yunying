@@ -22,6 +22,10 @@ DecorationRole（勾）/ BackgroundRole（浅蓝底）随之丢失；刷新只�
 选中集合 trainSet 没变、不会再 emit trainsChanged，所以 controller 的 showRows
 写完行后必须显式调一次 refreshSelectedRows()。
 
+第三道契约（2026-12-20）：列拉伸必须与平台无关。精简模式拉伸余票摘要列，
+完整模式摘要隐藏后才拉伸备注列；三处入口统一走 applyStretchColumn()，
+不允许再把备注列写死为 Stretch。
+
 用法：
     python scripts/check_table_refresh.py [--root DIR]
 退出码 0 = 通过；1 = 违规。
@@ -64,7 +68,85 @@ def show_rows_body(text: str, symbol: str = "TrainTableWidget::showRows") -> str
     return text[brace + 1 :]
 
 
+def stretch_problems(controller_code: str) -> list[str]:
+    """收紧列拉伸策略：精简模式拉伸余票摘要，完整模式才拉伸备注。
+
+    历史上 applyColumnWidths()/setDetailMode()/restoreHeaderState() 都把
+    EREMARKCOL 写死为 Stretch；表头状态恢复与平台字体度量又会让不同系统
+    出现不同拉伸列。现在统一由 applyStretchColumn() 按显示模式收口。
+    """
+    problems: list[str] = []
+    impl = show_rows_body(controller_code, "TrainTableController::applyStretchColumn")
+    if not impl:
+        return [f"{CONTROLLER}: 缺少 TrainTableController::applyStretchColumn() 函数体"]
+
+    for fragment in ("sectionResizeMode", "QHeaderView::Interactive", "QHeaderView::Stretch",
+                     "m_detailMode", "ESEATSUMMARYCOL", "EREMARKCOL", "isColumnHidden"):
+        if fragment not in impl:
+            problems.append(
+                f"{CONTROLLER}: applyStretchColumn() 缺少 {fragment}，无法按显示模式选择拉伸列")
+
+    for symbol in ("TrainTableController::setDetailMode",
+                   "TrainTableController::restoreHeaderState",
+                   "TrainTableController::applyColumnWidths"):
+        body = show_rows_body(controller_code, symbol)
+        if not body:
+            problems.append(f"{CONTROLLER}: 找不到 {symbol} 函数体")
+        elif "applyStretchColumn()" not in body:
+            problems.append(f"{CONTROLLER}: {symbol} 必须调用 applyStretchColumn()")
+
+    set_detail_body = show_rows_body(controller_code, "TrainTableController::setDetailMode")
+    if set_detail_body and ("wasDetail" not in set_detail_body
+                            or "previousStretchColumn" not in set_detail_body):
+        problems.append(
+            f"{CONTROLLER}: setDetailMode() 必须跳过上一模式被拉伸后的列宽，"
+            "否则切回后备注列仍保留历史宽度")
+
+    if "setSectionResizeMode(EREMARKCOL, QHeaderView::Stretch)" in controller_code:
+        problems.append(f"{CONTROLLER}: 不得再把备注列写死为 Stretch")
+    return problems
+
+
+def selftest() -> bool:
+    good = """
+        void TrainTableController::applyStretchColumn() {
+            for (int column = 0; column < ETRAINTABLECOLUMNENDTOTAL; ++column) {
+                if (header->sectionResizeMode(column) == QHeaderView::Stretch) {
+                    header->setSectionResizeMode(column, QHeaderView::Interactive);
+                }
+            }
+            const int stretchColumn = (!m_detailMode && !m_view->isColumnHidden(ESEATSUMMARYCOL))
+                                          ? ESEATSUMMARYCOL : EREMARKCOL;
+            header->setSectionResizeMode(stretchColumn, QHeaderView::Stretch);
+        }
+        void TrainTableController::setDetailMode(bool detail) {
+            const bool wasDetail = m_detailMode;
+            const int previousStretchColumn = wasDetail ? EREMARKCOL : ESEATSUMMARYCOL;
+            applyStretchColumn();
+        }
+        void TrainTableController::restoreHeaderState(const QByteArray &state) {
+            applyStretchColumn();
+        }
+        void TrainTableController::applyColumnWidths() { applyStretchColumn(); }
+    """
+    if stretch_problems(good):
+        print(f"SELFTEST: false positive on clean stretch policy: {stretch_problems(good)}")
+        return False
+
+    bad = good.replace(
+        "applyStretchColumn();\n        }\n        void TrainTableController::restoreHeaderState",
+        "header->setSectionResizeMode(EREMARKCOL, QHeaderView::Stretch);\n        }\n"
+        "        void TrainTableController::restoreHeaderState")
+    if not stretch_problems(bad):
+        print("SELFTEST: missed hardcoded remark stretch in setDetailMode")
+        return False
+    return True
+
+
 def main() -> int:
+    if not selftest():
+        return 1
+
     parser = argparse.ArgumentParser(description="检查查询结果表格刷新契约")
     parser.add_argument("--root", default=str(ROOT), help="仓库根目录")
     args = parser.parse_args()
@@ -110,10 +192,8 @@ def main() -> int:
     if not controller.exists():
         problems.append(f"{CONTROLLER}: 文件不存在")
     else:
-        controller_body = show_rows_body(
-            strip_comments(controller.read_text(encoding="utf-8", errors="replace")),
-            "TrainTableController::showRows",
-        )
+        controller_code = strip_comments(controller.read_text(encoding="utf-8", errors="replace"))
+        controller_body = show_rows_body(controller_code, "TrainTableController::showRows")
         if not controller_body:
             problems.append(f"{CONTROLLER}: 找不到 TrainTableController::showRows 函数体")
         if "m_writer->showRows" not in controller_body:
@@ -123,6 +203,7 @@ def main() -> int:
                 f"{CONTROLLER}: showRows 写行后必须调用 refreshSelectedRows，"
                 "否则刷新后车次列的勾丢失"
             )
+        problems.extend(stretch_problems(controller_code))
 
     if problems:
         print("FAIL: 查询结果表格刷新契约被破坏")
@@ -130,7 +211,7 @@ def main() -> int:
             print("  " + item)
         return 1
 
-    print("OK: showRows 先插入行再屏蔽信号，且刷新后重刷选中标记，表格可正常渲染")
+    print("OK: showRows 顺序、选中标记重刷与跨平台列拉伸策略均保持")
     return 0
 
 

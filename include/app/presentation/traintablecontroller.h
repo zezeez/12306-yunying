@@ -97,8 +97,10 @@ private:
     void selectRows(bool add);
     void toggleTrainAtRow(int row);
     void addTrainFromRemark(const QModelIndex &index);
-    // 混合列宽：关键列定宽，席别列紧凑，备注列吸收剩余宽度。
+    // 混合列宽：关键列定宽，席别列紧凑；精简模式由摘要列吸收剩余宽度，
+    // 完整模式下摘要列隐藏，才由备注列吸收。跨模式/恢复状态后统一收口。
     void applyColumnWidths();
+    void applyStretchColumn();
     void updateEmptyState();
     // 把“已加入抢票清单”的车次行标出来（背景 + 车次列对勾图标）。
     void refreshSelectedRows();
