@@ -55,6 +55,51 @@ QString shownText(const QModelIndex &index)
     return index.data(Qt::DisplayRole).toString();
 }
 
+// 一行渲染所需全部输入的指纹。字段拼进一个字节串后比较，任一字段变化都会
+// 让指纹不同；抢票轮次里绝大多数车次的余票没变，整行可直接跳过。
+// 用长度前缀分隔字段，避免 "1|23" 与 "12|3" 拼成同一个串。
+QByteArray rowFingerprint(const core::TrainRow &row)
+{
+    QByteArray out;
+    auto appendField = [&out](const QString &s) {
+        const QByteArray bytes = s.toUtf8();
+        out.append(QByteArray::number(bytes.size()));
+        out.append(':');
+        out.append(bytes);
+        out.append('|');
+    };
+    appendField(row.trainCode);
+    appendField(row.trainNo);
+    appendField(row.fromStationName);
+    appendField(row.toStationName);
+    appendField(row.fromStationCode);
+    appendField(row.toStationCode);
+    appendField(row.startTime);
+    appendField(row.arriveTime);
+    appendField(row.duration);
+    appendField(row.remark);
+    out.append(QByteArray::number(row.spendDays));
+    out.append('|');
+    const auto flags = {row.fromIsStart, row.toIsEnd, row.invalid, row.fuxing,
+                        row.zineng, row.donggan, row.remarkShowsButton};
+    for (bool flag : flags) {
+        out.append(flag ? '1' : '0');
+    }
+    out.append('|');
+    for (const core::TrainSeatCell &cell : row.seats) {
+        out.append(QByteArray::number(int(cell.bucket)));
+        out.append(':');
+        appendField(cell.text);
+        out.append(QByteArray::number(cell.candidateAllowed ? 1 : 0));
+        out.append(QByteArray::number(cell.hasText ? 1 : 0));
+        out.append(QByteArray::number(cell.hasPrice ? 1 : 0));
+        out.append(QByteArray::number(cell.showPrice ? 1 : 0));
+        out.append(QByteArray::number(cell.price, 'f', 2));
+        out.append(';');
+    }
+    return out;
+}
+
 // 余票摘要：把用户最常比较的席别压成一行，精简模式下不用横向滚动就能比价。
 // 只列有数据的席别（文本为 "--" 的不列），按"二等 → 一等 → 商务 → 卧铺 → 座票"排序。
 QString seatSummaryText(const core::TrainRow &row)
@@ -184,21 +229,55 @@ void TrainTableWidget::showRows(const core::TrainRowResult &result)
     m_model->setRowCount(rowCount);
     m_model->blockSignals(true);
 
-    // 用可比较的子类替换默认 item：显示文本与排序键分离，时间/历时/余票
-    // 按数值排序而不是按字符串。批量刷新时一次建好，后续只改数据和角色。
+    // 先按新数据顺序算指纹：指纹没变、且该行 item 已存在时，整行写入可跳过。
+    // 注意 setRowCount 扩容后新增行的 item 为空，必须补建 SortableTrainItem；
+    // 这里不能只看指纹——行是复用的，扩容出来的空行没有 item。
+    QVector<QByteArray> fingerprints;
+    fingerprints.reserve(rowCount);
+    for (const core::TrainRow &row : result.rows) {
+        fingerprints.append(rowFingerprint(row));
+    }
+    for (const core::TrainRow &row : result.invalidRows) {
+        fingerprints.append(rowFingerprint(row));
+    }
+
+    // 用可比较的子类填充空位：显示文本与排序键分离，时间/历时/余票按数值排序。
+    // 已存在的 item 直接复用（含其 BackgroundRole/DecorationRole 等角色），
+    // 不再每轮 new 一遍——否则 writeRow 里"值没变就不 setData"全部失效，
+    // 高频抢票时每秒产生近万次对象分配与析构。
+    bool hadMissingItem = false;
     for (int row = 0; row < rowCount; ++row) {
         for (int column = 0; column < ETRAINTABLECOLUMNENDTOTAL; ++column) {
-            m_model->setItem(row, column, new SortableTrainItem);
+            if (m_model->item(row, column) == nullptr) {
+                m_model->setItem(row, column, new SortableTrainItem);
+                hadMissingItem = true;
+            }
         }
     }
 
-    int rowIndex = 0;
-    for (const core::TrainRow &row : result.rows) {
-        writeRow(rowIndex++, row);
+    // 整表跳过判定：指纹按行序逐个比较。controller 在写完行后会 sortByColumn
+    // 重排模型行序，所以写入始终按 result 顺序覆盖 0..N，不能按行号局部跳过；
+    // 只有"整个结果集（含顺序）逐行都没变"时才可整表复用上一轮的 item 内容。
+    // 有空位被补建（首次渲染 / clearRows 后 / 扩容）时 item 是空的，必须写入。
+    bool unchanged = !hadMissingItem && m_rowFingerprints.size() == fingerprints.size();
+    if (unchanged) {
+        for (int i = 0; i < fingerprints.size(); ++i) {
+            if (m_rowFingerprints[i] != fingerprints[i]) {
+                unchanged = false;
+                break;
+            }
+        }
     }
-    for (const core::TrainRow &row : result.invalidRows) {
-        writeInvalidRow(rowIndex++, row);
+    if (!unchanged) {
+        int rowIndex = 0;
+        for (const core::TrainRow &row : result.rows) {
+            writeRow(rowIndex++, row);
+        }
+        for (const core::TrainRow &row : result.invalidRows) {
+            writeInvalidRow(rowIndex++, row);
+        }
     }
+    m_rowFingerprints = std::move(fingerprints);
 
     m_model->blockSignals(false);
     m_view->setUpdatesEnabled(true);

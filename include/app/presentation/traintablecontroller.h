@@ -3,11 +3,14 @@
 
 #include <QByteArray>
 #include <QObject>
+#include <QSet>
 #include <QStringList>
 #include <QVector>
 
 #include <functional>
 #include <utility>
+
+#include "core/domain/train_identify_key.h"
 
 class QTableView;
 class QWidget;
@@ -120,6 +123,13 @@ private:
 
     bool m_flowActive = false;
     bool m_detailMode = false;
+
+    // refreshSelectedRows 的增量缓存：记录上一次应用选中态时的选中集合与
+    // 行身份序列。两者都没变时跳过全表逐格写背景色/图标。
+    QSet<core::TrainIdentifyKey> m_lastAppliedSelection;
+    QVector<core::TrainIdentifyKey> m_lastAppliedRowKeys;
+    bool m_hasAppliedSelection = false;
+
     std::function<QVector<bool>()> m_showTypes;
     std::function<bool()> m_grabActive;
     std::function<bool()> m_showPriceProvider;

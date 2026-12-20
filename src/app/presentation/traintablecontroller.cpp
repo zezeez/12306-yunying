@@ -173,6 +173,8 @@ void TrainTableController::showRows(const core::TrainRowResult &result)
 void TrainTableController::clearRows()
 {
     m_model->removeRows(0, m_model->rowCount());
+    // 行已清空：让下一次 refreshSelectedRows 无条件重算，避免旧缓存让它跳过。
+    m_hasAppliedSelection = false;
     updateEmptyState();
 }
 
@@ -484,18 +486,31 @@ void TrainTableController::refreshSelectedRows()
         return;
     }
     const QSet<core::TrainIdentifyKey> &selected = m_selection->trainSet();
-    const QIcon checkIcon = QApplication::style()->standardIcon(QStyle::SP_DialogApplyButton);
-    const QBrush selectedBrush(QColor(232, 242, 252));
+
+    // 采集当前表格的行身份序列。排序会改变行序，所以按模型当前行序记录；
+    // 只有"选中集合 + 行身份序列"都与上次相同时，已有标记才仍然有效。
+    QVector<core::TrainIdentifyKey> rowKeys;
+    rowKeys.reserve(m_model->rowCount());
     for (int row = 0; row < m_model->rowCount(); ++row) {
         const QStandardItem *train = m_model->item(row, ETRAINNOCOL);
         const QStandardItem *from = m_model->item(row, EFROMSTATIONCOL);
         const QStandardItem *to = m_model->item(row, ETOSTATIONCOL);
         if (train == nullptr || from == nullptr || to == nullptr) {
+            rowKeys.append(core::TrainIdentifyKey());
             continue;
         }
-        const core::TrainIdentifyKey key =
-            core::trainLabel(train->text(), from->text(), to->text());
-        const bool isSelected = selected.contains(key);
+        rowKeys.append(core::trainLabel(train->text(), from->text(), to->text()));
+    }
+
+    if (m_hasAppliedSelection && selected == m_lastAppliedSelection
+        && rowKeys == m_lastAppliedRowKeys) {
+        return;
+    }
+
+    const QIcon checkIcon = QApplication::style()->standardIcon(QStyle::SP_DialogApplyButton);
+    const QBrush selectedBrush(QColor(232, 242, 252));
+    for (int row = 0; row < rowKeys.size(); ++row) {
+        const bool isSelected = !rowKeys[row].isEmpty() && selected.contains(rowKeys[row]);
         for (int column = 0; column < ETRAINTABLECOLUMNENDTOTAL; ++column) {
             const QModelIndex index = m_model->index(row, column);
             m_model->setData(index, isSelected ? QVariant(selectedBrush) : QVariant(),
@@ -505,6 +520,9 @@ void TrainTableController::refreshSelectedRows()
                          isSelected ? QVariant(checkIcon) : QVariant(),
                          Qt::DecorationRole);
     }
+    m_lastAppliedSelection = selected;
+    m_lastAppliedRowKeys = std::move(rowKeys);
+    m_hasAppliedSelection = true;
 }
 
 void TrainTableController::toggleTrainAtRow(int row)
