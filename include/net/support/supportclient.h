@@ -27,7 +27,10 @@ public:
     SupportClient(HttpTransport &http, NetMetrics &metrics, core::LogBus &log,
                   SessionData &session);
 
-    // 由组合根转交的事实发布入口：查票/经停域只给数据，不反过来持有支撑域。
+    // 由组合根转交的事实发布入口：查票/经停域只给路径或数据，不反过来持有支撑域。
+    // 本地缓存分支传路径：读盘 + 整表解析在线程池完成，不占用网络线程。
+    void publishStationNamesFromFile(const QString &filePath);
+    // 调用方已持有正文时的同步解析入口（例如测试注入）。
     void publishStationNames(const QByteArray &data);
     void publishNotification(const net::MidStationNotice &notice, const QUrl &url);
 

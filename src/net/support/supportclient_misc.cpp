@@ -171,9 +171,36 @@ SupportClient::SupportClient(HttpTransport &http, NetMetrics &metrics, core::Log
     qRegisterMetaType<net::MidStationNotice>("net::MidStationNotice");
 }
 
+void SupportClient::publishStationNamesFromFile(const QString &filePath)
+{
+    // 与远端 getStationNameTxtReply 共用同一条异步路径：读盘 + 整表解析都在线程池
+    // 工作线程完成，finished 回到本对象所属的网络线程再 emit，不阻塞协议定时器。
+    if (!requireNetworkThread("publishStationNamesFromFile")) {
+        return;
+    }
+
+    auto *watcher = new QFutureWatcher<StationDirectory>(this);
+    connect(watcher, &QFutureWatcher<StationDirectory>::finished, this,
+            [this, watcher]() {
+                const StationDirectory dir = watcher->result();
+                watcher->deleteLater();
+                // 文件打不开时工作线程返回空目录：与旧实现"打不开就不发布"一致。
+                if (!dir.isEmpty()) {
+                    emitStationNames(dir);
+                }
+            });
+    watcher->setFuture(QtConcurrent::run([filePath]() -> StationDirectory {
+        QFile file(filePath);
+        if (!file.open(QFile::ReadOnly)) {
+            return StationDirectory();
+        }
+        return parseStationDirectory(file.readAll());
+    }));
+}
+
 void SupportClient::publishStationNames(const QByteArray &data)
 {
-    // QueryTicket 从本地缓存读出来的正文也走同一条解析路径。
+    // 同步解析入口：仅用于调用方已持有正文且不介意在本线程解析的场景。
     emit stationNamesReceived(parseStationDirectory(data));
 }
 

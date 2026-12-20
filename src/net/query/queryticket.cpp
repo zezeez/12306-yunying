@@ -18,14 +18,14 @@ using net::http::HttpRequest;
 QueryTicket::QueryTicket(HttpTransport &http, NetMetrics &metrics, core::LogBus &log,
                          SessionData &sessionData, net::QueryProtocolState &state,
                          std::function<void()> requestStationNames,
-                         std::function<void(const QByteArray &)> publishStationNames,
+                         std::function<void(const QString &)> publishLocalStationNames,
                          std::function<QStringList()> selectionNames)
     : IQueryService(),
       net::ProtocolClient(http, metrics, log),
       sessionData(sessionData),
       m_state(state),
       m_requestStationNames(std::move(requestStationNames)),
-      m_publishStationNames(std::move(publishStationNames)),
+      m_publishLocalStationNames(std::move(publishLocalStationNames)),
       m_selectionNames(std::move(selectionNames))
 {
     // 排队连接需要这个类型：注册放在构造函数里，任何入口（含测试工具）
@@ -89,18 +89,16 @@ void QueryTicket::leftTicketInitReply(QNetworkReply *reply)
         }
     }
 
-    QFile f(sessionData.stationNameFilePath());
-    if (!f.exists()) {
+    // 本地缓存分支此前在网络线程读盘并把正文交给同步解析，与远端分支的
+    // QtConcurrent 卸载路径不一致。现在只把路径交给支撑域，读盘 + 整表解析
+    // 都在工作线程完成；回包线程只做一次 exists() 判断。
+    const QString stationFile = sessionData.stationNameFilePath();
+    if (!QFile::exists(stationFile)) {
         if (m_requestStationNames) {
             m_requestStationNames();
         }
-    } else {
-        if (f.open(QFile::ReadOnly)) {
-            if (m_publishStationNames) {
-                m_publishStationNames(f.readAll());
-            }
-            f.close();
-        }
+    } else if (m_publishLocalStationNames) {
+        m_publishLocalStationNames(stationFile);
     }
 }
 

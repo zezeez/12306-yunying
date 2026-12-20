@@ -105,9 +105,9 @@ NetworkStack::NetworkStack(core::LogBus &logBus, net::PresentationMessages messa
                 m_support->getStationNameTxt();
             }
         },
-        [this](const QByteArray &data) {
+        [this](const QString &filePath) {
             if (m_support) {
-                m_support->publishStationNames(data);
+                m_support->publishStationNamesFromFile(filePath);
             }
         },
         [this]() -> QStringList {
