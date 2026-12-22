@@ -3,6 +3,7 @@
 #include "core/log/log_bus.h"
 #include "net/common/protocolclient.h" // net::isOnNetworkThread 共享守卫
 
+#include <QDateTime>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonValue>
@@ -24,6 +25,13 @@ QString jsonString(const QJsonObject &obj, const char *key)
     const QJsonValue value = obj.value(QString::fromLatin1(key));
     return value.isString() ? value.toString().trimmed() : QString();
 }
+
+// #19：缓存有效期。成功结果 TTL 较长；失败/空结果短退避并指数增长，避免
+// db-ip 限流或临时故障时每次打开设置页都重发整批、白等 3 秒超时。
+constexpr qint64 kLocationCacheTtlMs = 30 * 60 * 1000;      // 成功：30 分钟
+constexpr qint64 kLocationFailBackoffMs = 60 * 1000;        // 失败：起步 60 秒
+constexpr qint64 kLocationFailBackoffMaxMs = 30 * 60 * 1000; // 失败：退避上限 30 分钟
+constexpr int kLocationFailBackoffCap = 5;                  // 退避指数上限（2^5=32 倍）
 
 } // namespace
 
@@ -59,6 +67,59 @@ QString parseIpLocation(const QByteArray &body)
         return country;
     }
     return code;
+}
+
+bool IpLocationResolver::cachedLocation(const QString &ip, QString *value) const
+{
+    const auto it = m_cache.constFind(ip);
+    if (it == m_cache.constEnd()) {
+        return false;
+    }
+    const LocationCacheEntry &entry = it.value();
+    const qint64 age = QDateTime::currentMSecsSinceEpoch() - entry.updatedMs;
+    if (age < 0) {
+        return false;
+    }
+    if (entry.failCount == 0) {
+        // 成功结果：value 非空且在 TTL 内可复用。
+        if (!entry.value.isEmpty() && age < kLocationCacheTtlMs) {
+            if (value != nullptr) {
+                *value = entry.value;
+            }
+            return true;
+        }
+        return false;
+    }
+    // 失败/空结果：退避窗口内直接复用空值，不再发请求。
+    int shift = entry.failCount - 1;
+    if (shift > kLocationFailBackoffCap) {
+        shift = kLocationFailBackoffCap;
+    }
+    const qint64 backoff = qMin(kLocationFailBackoffMs * (qint64(1) << shift),
+                                kLocationFailBackoffMaxMs);
+    if (age < backoff) {
+        if (value != nullptr) {
+            value->clear();
+        }
+        return true;
+    }
+    return false;
+}
+
+void IpLocationResolver::rememberResult(const QString &ip, const QString &value)
+{
+    LocationCacheEntry &entry = m_cache[ip];
+    entry.updatedMs = QDateTime::currentMSecsSinceEpoch();
+    if (!value.isEmpty()) {
+        entry.value = value;
+        entry.failCount = 0;
+    } else {
+        // 空结果（失败或 JSON 无字段）按失败退避，重置位置文本。
+        entry.value.clear();
+        if (entry.failCount < kLocationFailBackoffCap + 1) {
+            ++entry.failCount;
+        }
+    }
 }
 
 IpLocationResolver::IpLocationResolver(core::LogBus *log, Fetcher fetcher,
@@ -108,12 +169,25 @@ void IpLocationResolver::start(const QStringList &ips, Result done)
             unique.append(ip);
         }
     }
-    m_pending = static_cast<int>(unique.size());
+
+    // #19：命中缓存的 IP 直接复用（成功 TTL / 失败退避），不再发请求、不再白等超时。
+    // 只有未命中的 IP 才进入本轮网络查询；缓存命中项先写进结果集一并回调。
+    QStringList toFetch;
+    for (const QString &ip : unique) {
+        QString cached;
+        if (cachedLocation(ip, &cached)) {
+            m_locations.insert(ip, cached);
+        } else {
+            toFetch.append(ip);
+        }
+    }
+
+    m_pending = static_cast<int>(toFetch.size());
     if (m_pending == 0) {
         finalizeRound();
         return;
     }
-    for (const QString &ip : unique) {
+    for (const QString &ip : toFetch) {
         const QUrl url(QString::fromLatin1(kIpLocationEndpoint) + ip);
         fetch(url, serial, ip);
     }
@@ -184,7 +258,10 @@ void IpLocationResolver::onFetched(const QString &ip, quint64 serial,
     if (m_locations.contains(ip)) {
         return;
     }
-    m_locations.insert(ip, ok ? parseIpLocation(body) : QString());
+    // #19：成功与失败（含空结果）都写入缓存，成功 TTL / 失败退避，跨会话复用。
+    const QString value = ok ? parseIpLocation(body) : QString();
+    rememberResult(ip, value);
+    m_locations.insert(ip, value);
     if (--m_pending <= 0) {
         finalizeRound();
     }
