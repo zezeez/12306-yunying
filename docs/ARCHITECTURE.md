@@ -2600,5 +2600,93 @@ Flow 渲染边界（审查第 13 条）：
      `PE_IndicatorArrow*` 原语；而且本应用设了 QSS，Qt 用 `QStyleSheetStyle`
      完全接管 complex control，连 `drawComplexControl` 都不向代理转发（实测两种
      拦截均为 0 次调用）。QSS 里一旦声明 `::down-arrow` 又会自己接管该子控件，
-     代理更没机会。要纯代码绘制只能子类化四类控件重写 `paintEvent`，需改十几处
-     实例化点，代价大于收益，故不采用。
+  代理更没机会。要纯代码绘制只能子类化四类控件重写 `paintEvent`，需改十几处
+  实例化点，代价大于收益，故不采用。
+
+### 第五十二批：CDN 地域 DNS 预设（按省 + 运营商 / 海外组）
+- 需求 DSL：先预设不同地域的递归 DNS，在 CDN 页面选一个地域，用该地域 DNS 解析
+  `kyfw.12306.cn` 得到该地域的 CDN 节点，加入节点下拉框。原理是 12306 的 GSLB
+  依据递归 DNS 出口 IP 判断地域、返回就近节点。
+- 新增纯数据契约头 `include/net/contracts/cdn_dns_regions.h`：`CdnDnsRegion`（省名/稳定 key/
+  各运营商 DNS）+ `CdnDnsIspServers`（电信/联通/移动/海外）。内置 31 个省级行政区的
+  三家运营商 DNS（多源交叉取一致值）与一个海外组（8.8.8.8 / 9.9.9.9）。空 key 回退
+  到首项北京，未知 key 返回空。该头已按"纯数据契约"加入 `check_layers.py` 的 UI 白名单。
+- **移除历史 12 台公共 DNS**：删除 `dns_a.h` 的 `dnsServers()`；`DnsResolver::start(done, servers)`
+  只查传入的地域 DNS 组，空列表直接收口回调空结果，不再有公共 DNS 回退。
+  `dnsServersForRegion()` 成为唯一 DNS 来源。
+- 数据流：`CdnSettingsPage` 新增地域下拉框 `m_regionCombo`（填充地域名、itemData 存 key，
+  选中写 `kCdnDnsRegion` 并只发 `cdnRegionDnsRequested`、不自动启用代理）→ `SettingDialog`
+  → `MainWindow` → `CdnSettingsController::requestDnsAddresses()` 读 `kCdnDnsRegion` 经
+  `dnsServersForRegion()` 换算服务器组 → 注入的 resolver → `CdnFacade::resolveCdnDns(done, servers)`
+  → `NetworkStack::resolveCdnAddresses(done, servers)` → `DnsResolver::start(done, servers)`。
+  结果仍走 `dnsAddressesReady` → `appendCdnDnsAddresses` 入节点框，并补查地理位置。
+- 配置键 `kCdnDnsRegion`（String，默认空）已在 `config_keys.h` / `config_schema.cpp` /
+  `config_bindings.cpp` 三处注册，UI 自管不进快照。
+- **启动不再主动获取 CDN**：删除 `appruntime.cpp` 首帧后的 `requestCdnDnsResolve()` 触发；
+  DNS 解析改由用户在设置页选地域时触发。恢复首项的位置补查 `requestCdnNodeLocations()`
+  保留（地理位置查询不是节点获取）。
+- 门禁 `check_cdn_dns.py` 删去 12 台公共 DNS 断言，改为守地域表（31 省 + 海外、三家运营商、
+  海外 DNS）、`start()` 空列表直接收口、启动不得触发 DNS、地域信号链；`selftest_gates.py`
+  夹具同步（复制列表加新头、启动触发违规反转为"重引入必红"）。`tst_cdn` 新增
+  `dnsRegionTableHasAllProvincesAndIsp` / `dnsResolverUsesOnlyProvidedServers`。
+
+### 第五十三批：修复 DnsResolver 生产路径 readyRead 的 UAF 崩溃
+- 现象：实测崩溃堆栈 `QUdpSocket::hasPendingDatagrams` → `QAbstractSocket::isValid`
+  → `d_func()` → `QScopedPointer::get`，崩在 `dns_a.cpp` 的 readyRead lambda。
+- 根因：生产路径 `readyRead` lambda 的 `while (self->m_socket->hasPendingDatagrams())`
+  在循环体内 `onReply()`。最后一条有效应答使 `m_pending` 归零并触发 `finalizeRound()`，
+  后者把 `m_socket` abort + deleteLater 后置为 `nullptr`。循环回到条件判断时就在空指针
+  上调用 `hasPendingDatagrams()`。海外组只 2 台服务器（m_pending 小），两条应答同批到达
+  时更容易走到这条路径，把既有隐患暴露出来。
+- 修复：lambda 改为捕获 `round`，用局部 `const QPointer<QUdpSocket> socket = self->m_socket;`
+  持有本轮 socket，循环条件加 `socket && self->m_active && self->m_round.isCurrent(round)`。
+  `finalizeRound()` 置 `m_active=false` 后下一轮条件即短路退出；QPointer 在 socket 被真正
+  删除时自动置空，双保险杜绝空指针/悬空解引用，也防止旧 socket 残留数据串到新一轮。
+- 门禁：`check_cdn_dns.py` 禁止 readyRead 循环直接解引用 `self->m_socket`，要求局部 QPointer
+  + 代次/活动守卫；`selftest_gates.py` 新增"readyRead 直接解引用 socket 必红"夹具（144/144）。
+- 验证：`tst_cdn` 25 用例全过、全套 31 个测试二进制 680 用例全过；`run_gates` 54/54。
+
+### 第五十四批：CDN DNS 收口日志细化（诊断「0 条地址」）
+- 现象：用户选国内地域 DNS 解析 `kyfw.12306.cn` 得到 0 条地址，旧日志只说「得到 0 条」，
+  分不清是 DNS 服务器不可达还是应答报文中无 A/AAAA 记录。实测确认是网络环境：内网 DNS
+  （10.249.x.x）下国内运营商 DNS 的 UDP 53 直连全部超时，海外组 8.8.8.8 / 9.9.9.9 可通。
+  海外组能解析证明完整解析链路（发查询/事务号/CNAME/A 记录提取/回调）正常，非代码缺陷。
+- 改动：`DnsResolver` 新增 `m_queriesIssued`（本轮实际发出查询数，`claimId()` 处累计）；
+  `finalizeRound()` 在 `m_ids.clear()` 前先算 `unanswered = m_ids.size()`、`answered = 发出 - 未应答`，
+  收口日志改为「发出 N 条查询，应答 M / 无应答 K，得到 R 条地址记录（A/AAAA）」。
+  这样「全无应答」= 网络不可达，「有应答但 0 地址」= 解析/记录问题，一眼可辨。
+- 门禁：`check_cdn_dns.py` 要求收口日志含发出/应答/无应答/得到四段计数；`selftest_gates.py`
+  新增「收口日志缺诊断计数必红」夹具（145/145）。
+- 验证：`tst_cdn` 25/25、全套 31 二进制 680 用例全过、`run_gates` 54/54。
+- 说明：地域 DNS 方案依赖「能直连该地域递归 DNS」这一前提；受限网络（内网/代理拦截 UDP 53）
+  下国内组不可用属预期。未加系统 DNS 兜底或自定义 DNS 组（用户本轮仅选日志细化）。
+
+### 第五十五批：CDN 地域节点解析改为 HTTPDNS + UDP 直连双模式
+- 背景：用户要求「只要拿到该地区的 CDN 节点，速度次要」，且明确 CDN 节点有时效性、不能
+  静态预设。实测确认三个事实：
+  1) 省级运营商递归 DNS（219.141.136.10 等）有源 IP ACL，跨网查询静默 DROP，本机全超时；
+  2) 公共 DNS（114 / 阿里 / 腾讯 / 8.8.8.8 / 1.1.1.1）虽可达，但无论带哪个省市的 EDNS
+     Client Subnet，权威 DNS 都返回同一小撮 IP，无法按省市分化；
+  3) 腾讯 DNSPod 公开 HTTPDNS `http://119.29.29.29/d?dn=kyfw.12306.cn&ip=<客户端IP>` 走
+     HTTP 80 可达，传入不同省市运营商的代表 IP 会实时返回不同地区的 CDN 节点（北京/上海/
+     广东/浙江/江苏/四川/联通/移动均实测分化，93/93 组有效），且每次请求实时向权威查询，
+     无静态清单时效性问题。
+- 地域表扩展（`include/net/contracts/cdn_dns_regions.h`）：结构不变（31 省 × 电信/联通/移动
+  + 海外组），新增纯值类型 `CdnDnsQuery`、模式常量 `kCdnDnsModeHttpDns` / `kCdnDnsModeUdp`，
+  以及纯函数 `httpDnsClientIpForServer()`（从省级运营商 DNS 派生同 /24 段代表客户端 IP，
+  末段 50/51）、`httpDnsClientIpsForRegion()`、`cdnDnsQueryForRegion()`。海外组无省级归属，
+  两种模式都回退 UDP 直连 8.8.8.8 / 9.9.9.9。
+- 解析链路：`DnsResolver::start(Result, const net::CdnDnsQuery &)` 按模式分发到 `startHttpDns()`
+  或 `startUdp()`，两条路径共享 `RoundToken` 代次、3s 硬超时、事务号去重、`m_queriesIssued`
+  四段计数日志与收口逻辑；HTTPDNS 用并发 `QTcpSocket` + 局部 QPointer + 代次守卫，
+  `finishOne()` 统一收口，`cleanupHttpSockets()` 在 cancel/finalize 时统一回收。
+  `ICdnOperations` / `NetworkStack` / `CdnFacade` / `CdnSettingsController` / `MainWindow` /
+  `appruntime` 全链路改传 `CdnDnsQuery`。
+- 配置与 UI：新增 `kCdnDnsMode`（`cdn_proxy/dns_mode`，String，默认 `httpdns`）并四处注册
+  （keys/schema/bindings/tst_config）；设置页新增 `m_modeCombo`（`cdnModeCombo`）在 HTTPDNS
+  与 UDP 直连间切换，切换后按当前地域重新解析；与 `kCdnDnsRegion` 同为 UI 自管键。
+  收口日志带 `HTTPDNS` / `UDP` 模式标签。
+- 门禁与单测：`check_cdn_dns.py` 守双模式契约、模式配置键四处注册、UI 下拉框、start 分发；
+  `selftest_gates.py` 新增「移除 HTTPDNS 查询路径必红」夹具并更新日志锚点（146/146）；
+  `tst_cdn` 新增 `httpDnsClientIpsDerivedFromProvincialDns` /
+  `httpDnsRequestAndResponseParsing` / `cdnDnsQueryForRegionSwitchesMode`。

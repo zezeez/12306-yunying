@@ -2,6 +2,7 @@
 #define NET_CDN_DNS_A_H
 
 #include <QByteArray>
+#include <QHash>
 #include <QList>
 #include <QObject>
 #include <QString>
@@ -11,7 +12,9 @@
 #include <QtNetwork/QUdpSocket>
 
 #include "core/flow/request_token.h"
+#include "net/contracts/cdn_dns_regions.h"
 
+class QTcpSocket;
 class QTimer;
 
 namespace core { class LogBus; }
@@ -22,6 +25,16 @@ namespace cdn {
 // DNS 查询目标：CDN 调度只针对该主机；历史实现与之一致。
 inline const char kDnsQueryHost[] = "kyfw.12306.cn";
 
+// HTTPDNS 服务端：明文 HTTP 80，公开免鉴权接口，支持 ip 参数指定调度客户端。
+inline const char kHttpDnsHost[] = "119.29.29.29";
+inline constexpr quint16 kHttpDnsPort = 80;
+
+// 纯函数：构造 HTTPDNS 查询请求（只接受 IPv4/IPv6 字符，防请求行注入）。
+QByteArray buildHttpDnsRequest(const QString &clientIp);
+// 纯函数：解析 HTTPDNS 响应正文里分号分隔的 IPv4 地址列表，去重且保持顺序。
+// 自动剥离 HTTP 响应头；非法地址忽略。
+QStringList parseHttpDnsAddresses(const QByteArray &body);
+
 // 编译期开关：qmake 命令行加 DEFINES+=NET_CDN_DNS_IPV6 才启用 AAAA。
 // 默认不开：buildAaaaQuery 返回空、parseAddressRecords 等价 parseARecords、
 // DnsResolver 每台服务器只发 A 查询，行为与 9.8 节初始实现一致。
@@ -30,28 +43,6 @@ inline constexpr int kCdnDnsQueriesPerServer = 2;
 #else
 inline constexpr int kCdnDnsQueriesPerServer = 1;
 #endif
-
-// 公共 DNS 服务器清单（历史实现原样保留）。向每台都发一次 A 查询；
-// 定义 NET_CDN_DNS_IPV6 时再各发一次 AAAA，汇总 IPv4 + IPv6。
-// 单台失败不影响其它台。
-inline const QStringList &dnsServers()
-{
-    static const QStringList servers = {
-        QStringLiteral("1.2.4.8"),
-        QStringLiteral("8.8.8.8"),
-        QStringLiteral("114.114.114.114"),
-        QStringLiteral("223.6.6.6"),
-        QStringLiteral("4.2.2.1"),
-        QStringLiteral("61.132.163.68"),
-        QStringLiteral("221.130.33.60"),
-        QStringLiteral("203.133.1.6"),
-        QStringLiteral("119.29.29.29"),
-        QStringLiteral("202.101.224.69"),
-        QStringLiteral("114.114.115.115"),
-        QStringLiteral("210.2.4.8"),
-    };
-    return servers;
-}
 
 // 纯函数：构造一条标准地址查询报文（QDCOUNT=1，RD=1）。
 // buildAQuery 的 QTYPE=A(1)，buildAaaaQuery 的 QTYPE=AAAA(28)
@@ -71,14 +62,18 @@ QStringList parseARecords(const QByteArray &packet, quint16 queryId,
 QStringList parseAddressRecords(const QByteArray &packet, quint16 queryId,
                                 const QString &queryName);
 
-// 地址记录查询器：网络线程持有，向 dnsServers() 里的每台服务器发 A 查询；
-// 定义 NET_CDN_DNS_IPV6 时再各发一条 AAAA，汇总去重后回调。Querier 可注入
-// 以便单测注入确定性报文，不依赖真实网络。
+// 地址记录查询器：网络线程持有，按 net::CdnDnsQuery 描述发起一轮查询，
+// 汇总去重后一次性回调。支持两种模式：
+//   - httpdns（默认）：向 kHttpDnsHost:80 为每个代表客户端 IP 发一条 HTTP 查询，
+//     由 HTTPDNS 服务端按该省市运营商实时调度 GSLB；
+//   - udp：向 query.servers 中每台递归 DNS 发 A 查询（定义 NET_CDN_DNS_IPV6 时
+//     再各发一条 AAAA），直连省级运营商或海外 DNS。
+// 两种模式共享代次、硬超时、计数日志与收口逻辑。Querier 可注入以便单测注入
+// 确定性 UDP 报文，不依赖真实网络。
 //
 // 契约：
-//   - start() 先作废旧代次，旧回包（含迟到 datagram）一律丢弃；
-//   - 每类查询每服务器一个事务号（默认 N 个，开 IPv6 后 2N 个），
-//     回包按 id 与事务号匹配，杜绝串台；
+//   - start() 先作废旧代次，旧回包（含迟到 datagram / HTTP 响应）一律丢弃；
+//   - 每条查询一个事务号，回包按 id 匹配，杜绝串台；
 //   - 全部查询应答/超时后一次性回调；cancel()/析构后不再回调；
 //   - 查询与回调都在创建它的线程（网络线程）执行。
 class DnsResolver : public QObject
@@ -96,13 +91,21 @@ public:
                          int timeoutMs = 3000, QObject *parent = nullptr);
     ~DnsResolver() override;
 
-    // 发起一轮查询；重复调用作废旧轮。strategy 仅用于日志与测试标注。
-    void start(Result done);
+    // 发起一轮查询；重复调用作废旧轮。query 由调用方用
+    // net::cdnDnsQueryForRegion(regionKey, mode) 换算；无目标时直接回调空结果。
+    void start(Result done, const net::CdnDnsQuery &query = {});
     void cancel();
 
 private:
     bool requireNetworkThread(const char *entry) const;
+    void startUdp(const QStringList &servers, quint64 round);
+    void startHttpDns(const QStringList &clientIps, quint64 round);
+    void startTimeoutTimer(quint64 round);
+    void cleanupHttpSockets();
+    quint16 claimId();
+    void finishOne(quint16 id, const QStringList &found);
     void onReply(int serverIndex, quint16 id, const QByteArray &packet);
+    void onHttpReply(quint16 id, const QByteArray &body);
     void finalizeRound();
 
     core::LogBus *m_log = nullptr;
@@ -111,12 +114,17 @@ private:
     core::flow::RoundToken m_round;
     bool m_active = false;
     int m_pending = 0;
+    int m_queriesIssued = 0;        // 本轮发出的查询总数，用于收口日志区分「无应答」与「解析空」
+    QString m_mode;                 // 本轮解析模式，用于收口日志标识 HTTPDNS / UDP
     QList<quint16> m_ids;
     QStringList m_addresses;
     Result m_done;
-    QUdpSocket *m_socket = nullptr; // 生产路径的 UDP socket（注入 querier 时不创建）
+    QUdpSocket *m_socket = nullptr; // UDP 路径的 socket（注入 querier 时不创建）
+    QList<QTcpSocket *> m_httpSockets;              // HTTPDNS 路径的并发 TCP 连接
+    QHash<QTcpSocket *, QByteArray> m_httpBuffers;  // 每个连接的响应缓冲
     QTimer *m_timer = nullptr;      // 生产路径的硬超时定时器（成员化以便 cancel 时停止）
     quint64 m_roundToken = 0;       // 本轮代次：定时器回调据此丢弃旧轮次的迟到超时
+    quint16 m_idBase = 0;           // 本轮事务号起点，UDP 与 HTTPDNS 路径共用
 };
 
 } // namespace cdn

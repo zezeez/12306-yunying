@@ -3,6 +3,7 @@
 #include "core/config/config_keys.h"
 #include "core/config/config_service.h"
 #include "core/config/configdata.h"
+#include "net/contracts/cdn_dns_regions.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -41,6 +42,24 @@ void CdnSettingsPage::build(QTabWidget *tab)
     portRow->addWidget(new QLabel(tr("代理端口")));
     portRow->addWidget(m_portSb);
     portRow->addStretch();
+
+    m_modeCombo = new QComboBox;
+    m_modeCombo->setObjectName(QStringLiteral("cdnModeCombo"));
+    m_modeCombo->addItem(tr("HTTPDNS（推荐）"), QString::fromLatin1(net::kCdnDnsModeHttpDns));
+    m_modeCombo->addItem(tr("UDP 直连（高级）"), QString::fromLatin1(net::kCdnDnsModeUdp));
+    m_modeCombo->setToolTip(tr("HTTPDNS 走 80 端口按所选省份运营商实时调度节点，不受本地网络 "
+                               "对运营商 DNS 的限制；UDP 直连需本机允许直连该省递归 DNS"));
+
+    m_regionCombo = new QComboBox;
+    m_regionCombo->setObjectName(QStringLiteral("cdnRegionCombo"));
+    m_regionCombo->setToolTip(tr("按省份选择目标地域，含电信/联通/移动三家；"
+                                 "HTTPDNS 模式实时解析该地域 CDN 节点，UDP 模式直连该省递归 DNS"));
+
+    QHBoxLayout *regionRow = new QHBoxLayout;
+    regionRow->addWidget(new QLabel(tr("解析方式")));
+    regionRow->addWidget(m_modeCombo);
+    regionRow->addWidget(new QLabel(tr("地域")));
+    regionRow->addWidget(m_regionCombo, 1);
 
     m_ipCombo = new QComboBox;
     m_ipCombo->setObjectName(QStringLiteral("cdnNodeCombo"));
@@ -110,6 +129,34 @@ void CdnSettingsPage::build(QTabWidget *tab)
                 // 用户主动切换节点：立即让 cdnproxy 切到新 IP。
                 emit cdnConfigChanged();
             });
+    connect(m_regionCombo, qOverload<int>(&QComboBox::currentIndexChanged), this,
+            [this](int index) {
+                if (index < 0 || m_regionCombo == nullptr) {
+                    return;
+                }
+                const QString key = m_regionCombo->itemData(index).toString();
+                core::ConfigService &setting = m_settings;
+                setting.setValue(core::kCdnDnsRegion, key);
+                m_testResult->setText(tr("正在获取该地域 CDN 节点…"));
+                // 只解析节点、不自动启用代理；结果由 appendDnsAddresses 入框。
+                emit cdnRegionDnsRequested(key);
+            });
+    connect(m_modeCombo, qOverload<int>(&QComboBox::currentIndexChanged), this,
+            [this](int index) {
+                if (index < 0 || m_modeCombo == nullptr || m_regionCombo == nullptr) {
+                    return;
+                }
+                core::ConfigService &setting = m_settings;
+                setting.setValue(core::kCdnDnsMode, m_modeCombo->itemData(index).toString());
+                const int regionIndex = m_regionCombo->currentIndex();
+                const QString key = regionIndex < 0 ? QString()
+                    : m_regionCombo->itemData(regionIndex).toString();
+                if (m_testResult != nullptr) {
+                    m_testResult->setText(tr("正在按所选解析方式获取节点…"));
+                }
+                // 切换模式后按当前地域重新解析，不自动启用代理。
+                emit cdnRegionDnsRequested(key);
+            });
     connect(testPb, &QPushButton::clicked, this, [this]() {
         const QString text = m_ipEdit->toPlainText();
         m_settings.setValue(core::kCdnProxyIpList, text);
@@ -140,6 +187,31 @@ void CdnSettingsPage::build(QTabWidget *tab)
         const QSignalBlocker portBlock(m_portSb);
         const QSignalBlocker ipBlock(m_ipEdit);
         const QSignalBlocker comboBlock(m_ipCombo);
+        const QSignalBlocker regionBlock(m_regionCombo);
+        const QSignalBlocker modeBlock(m_modeCombo);
+        // 恢复解析模式：缺省 HTTPDNS。
+        const QString savedMode = setting.value(core::kCdnDnsMode,
+            QString::fromLatin1(net::kCdnDnsModeHttpDns)).toString();
+        int savedModeIndex = 0;
+        for (int i = 0; i < m_modeCombo->count(); ++i) {
+            if (m_modeCombo->itemData(i).toString() == savedMode) {
+                savedModeIndex = i;
+                break;
+            }
+        }
+        m_modeCombo->setCurrentIndex(savedModeIndex);
+        // 填充地域列表：显示名给用户，itemData 存稳定 key。
+        const QString savedRegion = setting.value(core::kCdnDnsRegion, QString()).toString();
+        int savedRegionIndex = 0;
+        int regionIndex = 0;
+        for (const net::CdnDnsRegion &region : net::cdnDnsRegions()) {
+            m_regionCombo->addItem(region.name, region.key);
+            if (region.key == savedRegion) {
+                savedRegionIndex = regionIndex;
+            }
+            ++regionIndex;
+        }
+        m_regionCombo->setCurrentIndex(savedRegionIndex);
         m_enableCb->setChecked(setting.value(core::kCdnProxyEnabled, false).toBool());
         m_portSb->setValue(setting.value(core::kCdnProxyPort, 8899).toInt());
         m_ipEdit->setPlainText(setting.value(core::kCdnProxyIpList, QString()).toString());
@@ -156,6 +228,7 @@ void CdnSettingsPage::build(QTabWidget *tab)
     layout->addWidget(hint);
     layout->addWidget(m_enableCb);
     layout->addLayout(portRow);
+    layout->addLayout(regionRow);
     layout->addLayout(nodeRow);
     layout->addWidget(new QLabel(tr("手动测试 IP（每行一个，只用于测试节点）")));
     layout->addWidget(m_ipEdit);
@@ -225,6 +298,13 @@ void CdnSettingsPage::updateDnsAddressLocation(const QString &ip, const QString 
             m_ipCombo->setItemText(i, QStringLiteral("%1 - %2").arg(ip, location));
             break;
         }
+    }
+}
+
+void CdnSettingsPage::showRegionDnsResult(const QString &message)
+{
+    if (m_testResult != nullptr) {
+        m_testResult->setText(message);
     }
 }
 
@@ -305,6 +385,12 @@ void CdnSettingsPage::refreshControlsEnabled()
     const bool enabled = m_enableCb != nullptr && m_enableCb->isChecked();
     if (m_portSb != nullptr) {
         m_portSb->setEnabled(enabled);
+    }
+    if (m_modeCombo != nullptr) {
+        m_modeCombo->setEnabled(enabled);
+    }
+    if (m_regionCombo != nullptr) {
+        m_regionCombo->setEnabled(enabled);
     }
     if (m_ipCombo != nullptr) {
         m_ipCombo->setEnabled(enabled);

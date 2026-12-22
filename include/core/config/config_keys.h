@@ -22,6 +22,10 @@ constexpr const char *kCdnProxyIpList = "cdn_proxy/ip_list";
 // 下拉单选框当前选中的 CDN 节点；真正投递给 cdnproxy 的唯一 IP 来源。
 constexpr const char *kCdnProxySelectedIp = "cdn_proxy/selected_ip";
 constexpr const char *kCdnProxyPort = "cdn_proxy/port";
+// CDN 地域选择：cdn_dns_regions.h 的 key（31 省 + 海外）；空串回退首项北京。
+constexpr const char *kCdnDnsRegion = "cdn_proxy/dns_region";
+// CDN 节点解析模式：httpdns（默认，走 80 端口按地域代表 IP 实时调度）/ udp（直连递归 DNS）。
+constexpr const char *kCdnDnsMode = "cdn_proxy/dns_mode";
 constexpr const char *kEmailNotifyAdvanceMode = "email_notify/advance_mode";
 constexpr const char *kEmailNotifyAuthCode = "email_notify/auth_code";
 constexpr const char *kEmailNotifyEmailEnableSsl = "email_notify/email_enable_ssl";

@@ -6,6 +6,7 @@
 #include <QHostAddress>
 #include <QNetworkDatagram>
 #include <QPointer>
+#include <QTcpSocket>
 #include <QTimer>
 
 #include <algorithm>
@@ -326,7 +327,7 @@ bool DnsResolver::requireNetworkThread(const char *entry) const
     return false;
 }
 
-void DnsResolver::start(Result done)
+void DnsResolver::start(Result done, const net::CdnDnsQuery &query)
 {
     if (!requireNetworkThread("start")) {
         return;
@@ -334,24 +335,28 @@ void DnsResolver::start(Result done)
     cancel();
     m_done = std::move(done);
     m_active = true;
+    m_queriesIssued = 0;
+    m_mode = query.mode;
     const quint64 round = m_round.begin();
     m_roundToken = round;
-    const QStringList servers = dnsServers();
+    m_idBase = static_cast<quint16>(round);
     m_ids.clear();
-    m_ids.reserve(servers.size() * kCdnDnsQueriesPerServer);
     m_addresses.clear();
+    if (query.mode == QLatin1String(kCdnDnsModeHttpDns) && !query.clientIps.isEmpty()) {
+        startHttpDns(query.clientIps, round);
+        return;
+    }
+    startUdp(query.servers, round);
+}
+
+void DnsResolver::startUdp(const QStringList &servers, quint64 round)
+{
+    if (servers.isEmpty()) {
+        finalizeRound();
+        return;
+    }
+    m_ids.reserve(servers.size() * kCdnDnsQueriesPerServer);
     const QString host = QString::fromLatin1(kDnsQueryHost);
-    const quint16 base = static_cast<quint16>(round);
-    // 同一轮里各类查询及不同服务器的事务号必须互异；quint16 回绕时也只
-    // 跳过已用号，避免 round 截断后偶发撞号。
-    const auto claimId = [this, base]() {
-        quint16 id = base;
-        while (m_ids.contains(id)) {
-            id = static_cast<quint16>(id + 1);
-        }
-        m_ids.append(id);
-        return id;
-    };
 
     const QPointer<DnsResolver> self(this);
     if (m_querier) {
@@ -418,16 +423,72 @@ void DnsResolver::start(Result done)
         }
 #endif
     }
-    QObject::connect(m_socket, &QUdpSocket::readyRead, this, [self]() {
-        if (!self || !self->m_socket) {
+    // 生产路径 readyRead：最后一条有效应答会在 onReply() 里触发 finalizeRound()，
+    // 把 m_socket abort()/deleteLater() 后置为 nullptr。旧实现在 while 条件里再次
+    // 解引用 self->m_socket，落在空指针上调用 hasPendingDatagrams() 而崩溃。
+    // 用局部 QPointer 持有本轮 socket + 逐轮校验代次/活动状态：
+    //   - QPointer 不随成员置空而悬空，对象被真正删除时自动置空；
+    //   - 代次校验保证 onReply 收口后立刻退出，旧 socket 残留数据不会串到新一轮。
+    QObject::connect(m_socket, &QUdpSocket::readyRead, this, [self, round]() {
+        if (!self || !self->m_active || !self->m_round.isCurrent(round)) {
             return;
         }
-        while (self->m_socket->hasPendingDatagrams()) {
-            const QNetworkDatagram datagram = self->m_socket->receiveDatagram();
+        const QPointer<QUdpSocket> socket = self->m_socket;
+        while (socket && self->m_active && self->m_round.isCurrent(round)
+               && socket->hasPendingDatagrams()) {
+            const QNetworkDatagram datagram = socket->receiveDatagram();
             self->onReply(-1, 0, datagram.data());
         }
     });
 
+    startTimeoutTimer(round);
+}
+
+void DnsResolver::startHttpDns(const QStringList &clientIps, quint64 round)
+{
+    const QPointer<DnsResolver> self(this);
+    m_pending = clientIps.size();
+    for (int i = 0; i < clientIps.size(); ++i) {
+        const quint16 id = claimId();
+        const QByteArray request = buildHttpDnsRequest(clientIps.at(i));
+        if (request.isEmpty()) {
+            --m_pending;
+            continue;
+        }
+        QTcpSocket *socket = new QTcpSocket(this);
+        m_httpSockets.append(socket);
+        m_httpBuffers.insert(socket, QByteArray());
+        QObject::connect(socket, &QTcpSocket::readyRead, this, [self, socket, id, round]() {
+            if (!self || !self->m_active || !self->m_round.isCurrent(round)) {
+                return;
+            }
+            auto it = self->m_httpBuffers.find(socket);
+            if (it != self->m_httpBuffers.end()) {
+                *it += socket->readAll();
+            }
+        });
+        // 同一条连接的断开与出错都可能触发：onHttpReply 用事务号去重保证幂等。
+        const auto finish = [self, socket, id, round]() {
+            if (!self || !self->m_active || !self->m_round.isCurrent(round)) {
+                return;
+            }
+            const QByteArray body = self->m_httpBuffers.take(socket);
+            self->onHttpReply(id, body);
+        };
+        QObject::connect(socket, &QTcpSocket::disconnected, this, finish);
+        QObject::connect(socket, &QTcpSocket::errorOccurred, this, finish);
+        socket->connectToHost(QHostAddress(QString::fromLatin1(kHttpDnsHost)), kHttpDnsPort);
+        socket->write(request);
+    }
+    if (m_pending <= 0) {
+        finalizeRound();
+        return;
+    }
+    startTimeoutTimer(round);
+}
+
+void DnsResolver::startTimeoutTimer(quint64 round)
+{
     // 硬超时：到点就用已收集到的结果收口，不让慢服务器拖住网络线程。
     // 定时器成员化：cancel()/新一轮 start() 会先停掉它，避免旧轮次的迟到超时
     // 终结新轮次；回调再用代次校验兜一层（同一事件循环里 deleteLater 尚未生效时）。
@@ -435,6 +496,7 @@ void DnsResolver::start(Result done)
         m_timer->stop();
         m_timer->deleteLater();
     }
+    const QPointer<DnsResolver> self(this);
     m_timer = new QTimer(this);
     m_timer->setSingleShot(true);
     m_timer->setInterval(m_timeoutMs);
@@ -444,6 +506,51 @@ void DnsResolver::start(Result done)
         }
     });
     m_timer->start();
+}
+
+void DnsResolver::cleanupHttpSockets()
+{
+    for (QTcpSocket *socket : m_httpSockets) {
+        QObject::disconnect(socket, nullptr, nullptr, nullptr);
+        socket->abort();
+        socket->deleteLater();
+    }
+    m_httpSockets.clear();
+    m_httpBuffers.clear();
+}
+
+quint16 DnsResolver::claimId()
+{
+    // 同一轮里各类查询及不同服务器的事务号必须互异；quint16 回绕时也只
+    // 跳过已用号，避免 round 截断后偶发撞号。
+    quint16 id = m_idBase;
+    while (m_ids.contains(id)) {
+        id = static_cast<quint16>(id + 1);
+    }
+    m_ids.append(id);
+    ++m_queriesIssued; // 每条实际发出的查询计一发，收口日志据此区分「无应答/解析空」
+    return id;
+}
+
+void DnsResolver::finishOne(quint16 id, const QStringList &found)
+{
+    if (!m_active || m_ids.removeAll(id) == 0) {
+        return;
+    }
+    for (const QString &address : found) {
+        if (!m_addresses.contains(address)) {
+            m_addresses.append(address);
+        }
+    }
+    --m_pending;
+    if (m_pending <= 0) {
+        finalizeRound();
+    }
+}
+
+void DnsResolver::onHttpReply(quint16 id, const QByteArray &body)
+{
+    finishOne(id, parseHttpDnsAddresses(body));
 }
 
 void DnsResolver::onReply(int serverIndex, quint16 id, const QByteArray &packet)
@@ -460,28 +567,11 @@ void DnsResolver::onReply(int serverIndex, quint16 id, const QByteArray &packet)
         }
         effectiveId = parsed;
     }
-    if (!m_ids.contains(effectiveId)) {
-        return; // 不属于本轮任何一条查询
-    }
     // 每条查询的事务号只计一次：同一 id 的重复 datagram（重传/环路）不得重复
-    // 累加地址、也不得重复递减 m_pending。removeAll 返回移除个数即"是否首次"。
-    if (m_ids.removeAll(effectiveId) == 0) {
-        return;
-    }
+    // 累加地址、也不得重复递减 m_pending。finishOne 用 removeAll 做幂等收口。
     const QStringList found = parseAddressRecords(packet, effectiveId,
                                                   QString::fromLatin1(kDnsQueryHost));
-    for (const QString &address : found) {
-        if (!m_addresses.contains(address)) {
-            m_addresses.append(address);
-        }
-    }
-    // 生产路径过去只靠硬超时收口，每次查询都等满 3 秒；现在收到一条有效应答
-    // 就递减，全部 id 都回包后提前结束，只有丢包的慢服务器才拖到硬超时。
-    // 注入路径原本就是这样计数，两条路径统一。
-    --m_pending;
-    if (m_pending <= 0) {
-        finalizeRound();
-    }
+    finishOne(effectiveId, found);
 }
 
 void DnsResolver::finalizeRound()
@@ -490,6 +580,11 @@ void DnsResolver::finalizeRound()
         return;
     }
     m_active = false;
+    // 收口前先算清计数：m_ids 里剩的是始终没有应答的查询（被超时收口丢弃），
+    // 发出数 - 未应答数 = 拿到应答的查询数。用于把「0 条地址」区分成
+    // 「全部查询无应答（网络不可达）」与「有应答但报文中没有 A/AAAA 记录」。
+    const int unanswered = m_ids.size();
+    const int answered = m_queriesIssued - unanswered;
     m_ids.clear();
     // 提前收口时停掉硬超时定时器，避免稍后超时回调再触发一次（代次校验也会挡）。
     if (m_timer != nullptr) {
@@ -503,13 +598,18 @@ void DnsResolver::finalizeRound()
         m_socket->deleteLater();
         m_socket = nullptr;
     }
+    cleanupHttpSockets();
     Result done = std::move(m_done);
     m_done = {};
     QStringList addresses = m_addresses;
     m_addresses.clear();
     if (m_log != nullptr) {
-        m_log->post(QStringLiteral("CDN DNS 解析 %1：得到 %2 条地址记录（A/AAAA）")
-                        .arg(QString::fromLatin1(kDnsQueryHost)).arg(addresses.size()));
+        const QString modeTag = m_mode == QLatin1String(kCdnDnsModeHttpDns)
+            ? QStringLiteral("HTTPDNS") : QStringLiteral("UDP");
+        m_log->post(QStringLiteral("CDN DNS 解析（%1）%2：发出 %3 条查询，应答 %4 / 无应答 %5，得到 %6 条地址记录（A/AAAA）")
+                        .arg(modeTag, QString::fromLatin1(kDnsQueryHost))
+                        .arg(m_queriesIssued).arg(answered).arg(unanswered)
+                        .arg(addresses.size()));
     }
     if (done) {
         done(addresses);
@@ -536,6 +636,45 @@ void DnsResolver::cancel()
         m_socket->deleteLater();
         m_socket = nullptr;
     }
+    cleanupHttpSockets();
+}
+
+QByteArray buildHttpDnsRequest(const QString &clientIp)
+{
+    if (clientIp.isEmpty()) {
+        return {};
+    }
+    for (QChar c : clientIp) {
+        if (!c.isDigit() && c != QLatin1Char('.') && c != QLatin1Char(':')) {
+            return {};
+        }
+    }
+    return QByteArray("GET /d?dn=") + QByteArray(kDnsQueryHost)
+           + QByteArray("&ip=") + clientIp.toUtf8()
+           + QByteArray(" HTTP/1.1\r\nHost: ") + QByteArray(kHttpDnsHost)
+           + QByteArray("\r\nConnection: close\r\n\r\n");
+}
+
+QStringList parseHttpDnsAddresses(const QByteArray &body)
+{
+    QStringList addresses;
+    const int headerEnd = body.indexOf("\r\n\r\n");
+    const QByteArray payload = headerEnd < 0 ? body : body.mid(headerEnd + 4);
+    const QString text = QString::fromUtf8(payload).trimmed();
+    for (const QString &token : text.split(QLatin1Char(';'), Qt::SkipEmptyParts)) {
+        const QString ip = token.trimmed();
+        if (ip.isEmpty()) {
+            continue;
+        }
+        const QHostAddress addr(ip);
+        if (addr.isNull() || addr.protocol() != QAbstractSocket::IPv4Protocol) {
+            continue;
+        }
+        if (!addresses.contains(ip)) {
+            addresses.append(ip);
+        }
+    }
+    return addresses;
 }
 
 } // namespace cdn

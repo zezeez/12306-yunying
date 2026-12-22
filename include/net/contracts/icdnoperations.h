@@ -6,6 +6,8 @@
 #include <QStringList>
 #include <functional>
 
+#include "net/contracts/cdn_dns_regions.h"
+
 namespace net {
 
 // CDN / 匿名会话相关操作的窄接口。
@@ -23,7 +25,9 @@ public:
     virtual void testCdnNodes(const QString &ipText,
                               std::function<void(QStringList, QStringList)> done) = 0;
     virtual void cancelCdnTests() = 0;
-    virtual void resolveCdnAddresses(std::function<void(QStringList)> done) = 0;
+    // query 描述 HTTPDNS 或 UDP 直连两种查询模式，由 cdn_dns_regions.h 换算。
+    virtual void resolveCdnAddresses(std::function<void(QStringList)> done,
+                                     const CdnDnsQuery &query = {}) = 0;
     virtual void cancelCdnDnsResolve() = 0;
     virtual void resolveIpLocations(
         const QStringList &ips,

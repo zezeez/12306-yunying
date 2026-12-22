@@ -6,6 +6,7 @@
 #include <QStringList>
 
 #include "core/flow/request_token.h"
+#include "net/contracts/cdn_dns_regions.h"
 
 #include <functional>
 #include <atomic>
@@ -30,7 +31,9 @@ public:
     using Tester = std::function<void(QString, std::function<void(QStringList, QStringList)>)>;
     using TestCanceller = std::function<void()>;
     // DNS 解析：把回调投递到网络线程执行，回调在网络线程触发。
-    using DnsResolver = std::function<void(std::function<void(QStringList)>)>;
+    // query 描述 HTTPDNS 或 UDP 直连两种模式，由 cdnDnsQueryForRegion 换算。
+    using DnsResolver = std::function<void(const net::CdnDnsQuery &,
+                                           std::function<void(QStringList)>)>;
     using DnsCanceller = std::function<void()>;
     // IP 地理位置批量查询：同样投递到网络线程，结果按 IP 索引。
     using IpLocationResolver = std::function<void(

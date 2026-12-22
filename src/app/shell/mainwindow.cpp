@@ -722,6 +722,13 @@ void MainWindow::connectServiceEvents()
             m_cdnController, &app::CdnSettingsController::testNodes);
     connect(settingDialog, &SettingDialog::cdnLocationRequested,
             m_cdnController, &app::CdnSettingsController::requestIpLocations);
+    // 用户选定地域：按该地域 DNS 解析节点，结果仍走 dnsAddressesReady → 下拉框。
+    connect(settingDialog, &SettingDialog::cdnRegionDnsRequested,
+            this, [this](const QString &regionKey) {
+                Q_UNUSED(regionKey)
+                // 地域 key 已由设置页写入 kCdnDnsRegion 配置，controller 从配置读取。
+                m_cdnController->requestDnsAddresses();
+            });
 }
 
 void MainWindow::updateLatencyChart(int d)
@@ -1744,7 +1751,7 @@ void MainWindow::setCdnTestCanceller(std::function<void()> canceller)
 }
 
 void MainWindow::setCdnDnsResolver(
-    std::function<void(std::function<void(QStringList)>)> resolver)
+    std::function<void(const net::CdnDnsQuery &, std::function<void(QStringList)>)> resolver)
 {
     if (m_cdnController != nullptr) {
         m_cdnController->setDnsResolver(std::move(resolver));

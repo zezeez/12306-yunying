@@ -2,6 +2,7 @@
 
 #include "core/config/config_keys.h"
 #include "core/config/config_service.h"
+#include "net/contracts/cdn_dns_regions.h"
 
 #include <QCoreApplication>
 #include <QMetaObject>
@@ -118,12 +119,21 @@ void CdnSettingsController::requestDnsAddresses()
     if (!m_dnsResolver) {
         return;
     }
+    // 按配置里选中的地域与解析模式构造查询描述。默认 httpdns：从该省电信/
+    // 联通/移动 DNS 派生同网段代表客户端 IP，由 HTTPDNS 实时调度该地域节点；
+    // 选 udp 时直连该地域递归 DNS；海外组在两种模式下都走 UDP 直连。
+    const QString defaultMode = QString::fromLatin1(net::kCdnDnsModeHttpDns);
+    const QString regionKey = m_config != nullptr
+        ? m_config->value(core::kCdnDnsRegion, QString()).toString() : QString();
+    const QString mode = m_config != nullptr
+        ? m_config->value(core::kCdnDnsMode, defaultMode).toString() : defaultMode;
+    const net::CdnDnsQuery query = net::cdnDnsQueryForRegion(regionKey, mode);
     // 与 testNodes 同样的跨线程守卫：回调在网络线程触发，用存活令牌判活，
     // 判活与 emit 都在界面线程执行（与析构串行），界面线程执行时再做代次校验，
     // 旧回包不得覆盖新一轮结果。
     const quint64 serial = m_dns.begin();
     const std::shared_ptr<std::atomic<bool>> alive = m_alive;
-    m_dnsResolver([this, alive, serial](const QStringList &addresses) {
+    m_dnsResolver(query, [this, alive, serial](const QStringList &addresses) {
         QMetaObject::invokeMethod(
             qApp,
             [this, alive, serial, addresses]() {

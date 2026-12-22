@@ -9,6 +9,8 @@
 #include <functional>
 #include <memory>
 
+#include "net/contracts/cdn_dns_regions.h"
+
 namespace net {
 class ICdnOperations;
 class NetworkExecutor;
@@ -43,7 +45,8 @@ public:
     void establishAnonymousQuery();
     void testCdn(const QString &ipText, std::function<void(QStringList, QStringList)> done);
     void cancelCdnTest();
-    void resolveCdnDns(std::function<void(QStringList)> done);
+    void resolveCdnDns(std::function<void(QStringList)> done,
+                       const net::CdnDnsQuery &query = {});
     void cancelCdnDns();
     void resolveIpLocations(const QStringList &ips,
                             std::function<void(const QMap<QString, QString> &)> done);

@@ -63,22 +63,15 @@ def findings(root: Path) -> list[str]:
         problems.append("dns_a.h 查询目标必须是 kyfw.12306.cn")
     for token in ("buildAQuery", "buildAaaaQuery", "parseARecords",
                   "parseAddressRecords", "class DnsResolver", "Querier",
-                  "RoundToken", "dnsServers", "NET_CDN_DNS_IPV6",
+                  "RoundToken", "NET_CDN_DNS_IPV6",
                   "kCdnDnsQueriesPerServer"):
         if token not in header:
             problems.append(f"dns_a.h 缺少 {token}")
     if "kCdnDnsQueriesPerServer = 1" not in header:
         problems.append("dns_a.h 必须默认关闭 IPv6（每服务器 1 条查询）")
-    server_block = header[header.find("dnsServers"):]
-    server_block = server_block[:server_block.find("}")]
-    ips = re.findall(r'QStringLiteral\("(\d+\.\d+\.\d+\.\d+)"\)', server_block)
-    if len(ips) < 12:
-        problems.append(f"dnsServers 清单不足 12 台（实际 {len(ips)}）")
-    if len(set(ips)) != len(ips):
-        problems.append("dnsServers 清单存在重复地址（同一台服务器会被查两次，浪费预算）")
-    for must in ("8.8.8.8", "114.114.114.114", "223.6.6.6", "1.2.4.8", "210.2.4.8"):
-        if must not in ips:
-            problems.append(f"dnsServers 缺少历史地址 {must}")
+    # 历史 12 台公共 DNS 清单已移除：dns_a.h 不得再内置公共 DNS 地址。
+    if "dnsServers()" in header or "inline const QStringList &dnsServers" in header:
+        problems.append("dns_a.h 不得再内置 dnsServers() 公共 DNS 清单（改由地域表提供）")
     for token in ("skipName", "maxJumps", "readU16", "rdlength", "kMaxPacketBytes",
                   "m_round.begin()", "m_ids.contains"):
         if token not in impl:
@@ -88,6 +81,83 @@ def findings(root: Path) -> list[str]:
                   "parseAddressRecords(packet"):
         if token not in impl:
             problems.append(f"dns_a.cpp 缺少 A/AAAA 双栈契约 {token}")
+    # 双模式解析：start 接受 CdnDnsQuery，HTTPDNS（默认）与 UDP 直连并存。
+    if "void DnsResolver::start(Result done, const net::CdnDnsQuery &query)" not in impl:
+        problems.append("dns_a.cpp 的 DnsResolver::start 必须接受 CdnDnsQuery 参数")
+    if "dnsServers()" in impl:
+        problems.append("dns_a.cpp 不得回退到 dnsServers()（公共 DNS 清单已移除）")
+    if "if (servers.isEmpty())" not in impl:
+        problems.append("dns_a.cpp 空服务器列表必须直接收口回调空结果")
+    for token in ("kHttpDnsHost", "kHttpDnsPort", "buildHttpDnsRequest",
+                  "parseHttpDnsAddresses", "startHttpDns", "startUdp",
+                  "cleanupHttpSockets", "onHttpReply"):
+        if token not in header or token not in impl:
+            problems.append(f"dns_a.h/.cpp 缺少 HTTPDNS/UDP 双模式契约 {token}")
+    if "void DnsResolver::startHttpDns" not in impl or "void DnsResolver::startUdp" not in impl:
+        problems.append("dns_a.cpp 必须同时实现 HTTPDNS 与 UDP 两条查询路径")
+    start_body = function_body(impl, r"void DnsResolver::start\s*\(")
+    if start_body is None:
+        problems.append("dns_a.cpp 缺少 DnsResolver::start 实现")
+    elif "startHttpDns(" not in start_body or "startUdp(" not in start_body:
+        problems.append("DnsResolver::start 必须按模式分发到 HTTPDNS 与 UDP 两条路径")
+    # readyRead 的 UAF 回归：onReply 可能在循环中触发 finalizeRound() 把 m_socket
+    # 置空并 deleteLater()。循环不得再直接解引用 self->m_socket，必须用局部
+    # QPointer 持有 + 每轮校验 active/round，否则空指针上调用 hasPendingDatagrams
+    # 会崩在 d_func()（实测堆栈）。
+    if "self->m_socket->hasPendingDatagrams()" in impl:
+        problems.append("dns_a.cpp readyRead 循环不得直接解引用 self->m_socket（UAF/空指针崩溃）")
+    for token in ("const QPointer<QUdpSocket> socket = self->m_socket;",
+                  "while (socket && self->m_active && self->m_round.isCurrent(round)",
+                  "socket->hasPendingDatagrams()",
+                  "[self, round]()"):
+        if token not in impl:
+            problems.append(f"dns_a.cpp readyRead 缺少 UAF 守卫 {token}")
+    # 收口日志必须区分「发出/应答/无应答/得到地址」，否则「0 条」分不清是
+    # DNS 服务器不可达（全部无应答）还是解析出的报文没有 A/AAAA 记录。
+    if "m_queriesIssued" not in header:
+        problems.append("dns_a.h 缺少 m_queriesIssued（收口日志计数）")
+    for token in ("m_queriesIssued = 0", "++m_queriesIssued",
+                  "const int unanswered = m_ids.size()",
+                  "const int answered = m_queriesIssued - unanswered",
+                  "发出 %3", "应答 %4", "无应答 %5", "得到 %6"):
+        if token not in impl:
+            problems.append(f"dns_a.cpp 收口日志缺少诊断计数 {token}")
+
+    # ---------- 1b. 地域 DNS 预设表 ----------
+    regions_h = root / "include/net/contracts/cdn_dns_regions.h"
+    if not regions_h.exists():
+        problems.append("缺少 include/net/contracts/cdn_dns_regions.h（地域 DNS 预设表）")
+    else:
+        rh = regions_h.read_text(encoding="utf-8")
+        rcode = strip_comments(rh)
+        for token in ("CdnDnsRegion", "CdnDnsIspServers", "CdnDnsQuery",
+                      "cdnDnsRegions", "dnsServersForRegion", "dnsIspServersForRegion",
+                      "kCdnDnsModeHttpDns", "kCdnDnsModeUdp",
+                      "httpDnsClientIpForServer", "httpDnsClientIpsForRegion",
+                      "cdnDnsQueryForRegion"):
+            if token not in rcode:
+                problems.append(f"cdn_dns_regions.h 缺少 {token}")
+        # 31 省 + 海外组 = 32 项；不再有「全国通用」公共 DNS 清单。
+        keys = re.findall(r'QStringLiteral\("([a-z]+)"\),\s*QStringLiteral', rh)
+        if len(keys) < 32:
+            problems.append(f"地域清单不足 32 项（实际 {len(keys)}，应含 31 省 + 海外）")
+        for must in ("beijing", "guangdong", "xinjiang", "overseas"):
+            if must not in keys:
+                problems.append(f"地域清单缺少 {must}")
+        if "全国通用" in rh or "全部公共 DNS" in rh:
+            problems.append("地域清单不得保留「全国通用」公共 DNS 兜底项")
+        # 三家运营商 + 海外 DNS。
+        for isp in ("电信", "联通", "移动"):
+            if f'QStringLiteral("{isp}")' not in rh:
+                problems.append(f"地域清单缺少运营商 {isp}")
+        for ip in ("8.8.8.8", "9.9.9.9"):
+            if ip not in rh:
+                problems.append(f"海外组缺少 DNS {ip}")
+
+    # 地域表必须注册进 netlib.pro 的 HEADERS。
+    net_pro = (root / "src/net/netlib.pro").read_text(encoding="utf-8")
+    if "cdn_dns_regions.h" not in net_pro:
+        problems.append("netlib.pro 未声明 cdn_dns_regions.h")
 
     # ---------- 2. IP 地理位置查询 ----------
     loc_h = root / "include/net/cdn/iplocation.h"
@@ -151,6 +221,27 @@ def findings(root: Path) -> list[str]:
         problems.append("config_schema.cpp 缺少 kCdnProxySelectedIp 的 String 条目")
     if "{ kCdnProxySelectedIp, nullptr, nullptr, false }" not in bindings:
         problems.append("config_bindings.cpp 缺少 kCdnProxySelectedIp 的 UI 自管绑定")
+    # 地域 DNS 选择键同样必须三处齐全。
+    if "kCdnDnsRegion" not in keys:
+        problems.append("config_keys.h 缺少 kCdnDnsRegion")
+    if "kCdnDnsRegion, ConfigValueType::String" not in schema:
+        problems.append("config_schema.cpp 缺少 kCdnDnsRegion 的 String 条目")
+    if "{ kCdnDnsRegion, nullptr, nullptr, false }" not in bindings:
+        problems.append("config_bindings.cpp 缺少 kCdnDnsRegion 的 UI 自管绑定")
+    # tst_config 的 schemaKeysMatchDeclaredConstants 用硬编码清单双向钉死漂移，
+    # 新增键必须同步进去，否则数量比对会失败。
+    cfg_test = (root / "tests/core/config/tst_config.cpp").read_text(encoding="utf-8")
+    if "core::kCdnDnsRegion" not in cfg_test:
+        problems.append("tst_config.cpp 的 declared 清单缺少 core::kCdnDnsRegion")
+    # 双模式配置键同样必须四处齐全。
+    if "kCdnDnsMode" not in keys:
+        problems.append("config_keys.h 缺少 kCdnDnsMode")
+    if "kCdnDnsMode, ConfigValueType::String" not in schema:
+        problems.append("config_schema.cpp 缺少 kCdnDnsMode 的 String 条目")
+    if "{ kCdnDnsMode, nullptr, nullptr, false }" not in bindings:
+        problems.append("config_bindings.cpp 缺少 kCdnDnsMode 的 UI 自管绑定")
+    if "core::kCdnDnsMode" not in cfg_test:
+        problems.append("tst_config.cpp 的 declared 清单缺少 core::kCdnDnsMode")
 
     # ---------- 5. 设置页：DNS / 测试通过只进下拉框 ----------
     page = strip_comments((root / "src/app/views/dialogs/settings/cdnsettingspage.cpp")
@@ -216,6 +307,23 @@ def findings(root: Path) -> list[str]:
             if token not in locfn:
                 problems.append(f"updateDnsAddressLocation 缺少 {token}")
 
+    # 地域与解析模式选择：页面须有下拉框成员与请求信号，build 时填充并恢复配置。
+    if "QComboBox *m_regionCombo" not in page_h:
+        problems.append("cdnsettingspage.h 缺少 QComboBox 成员 m_regionCombo")
+    if "QComboBox *m_modeCombo" not in page_h:
+        problems.append("cdnsettingspage.h 缺少 QComboBox 成员 m_modeCombo")
+    if "cdnRegionDnsRequested" not in page_h:
+        problems.append("cdnsettingspage.h 缺少 cdnRegionDnsRequested 信号")
+    build = function_body(page, r"void CdnSettingsPage::build\s*\(")
+    if build is None:
+        problems.append("cdnsettingspage.cpp 缺少 build 实现")
+    else:
+        for token in ("cdnDnsRegions", "kCdnDnsRegion", "m_regionCombo->addItem",
+                      "cdnModeCombo", "kCdnDnsMode", "kCdnDnsModeHttpDns",
+                      "kCdnDnsModeUdp"):
+            if token not in build:
+                problems.append(f"build 未填充地域/模式下拉框或恢复配置 {token}")
+
     # ---------- 6. 控制器：选中 IP 与位置信号 ----------
     ctrl_h = (root / "include/app/controllers/cdnsettingscontroller.h").read_text(encoding="utf-8")
     ctrl_cpp = strip_comments((root / "src/app/controllers/cdnsettingscontroller.cpp")
@@ -240,13 +348,25 @@ def findings(root: Path) -> list[str]:
             problems.append("applyConfig 必须从 kCdnProxySelectedIp 读取代理 IP")
         if "kCdnProxyIpList" in apply:
             problems.append("applyConfig 不得再从编辑框 kCdnProxyIpList 读取代理 IP")
+    # 双模式解析：resolver 签名带 CdnDnsQuery，requestDnsAddresses 读地域与模式换算。
+    if "const net::CdnDnsQuery &" not in ctrl_h:
+        problems.append("cdnsettingscontroller.h 的 DnsResolver 必须接受 CdnDnsQuery 参数")
+    reqdns = function_body(ctrl_cpp, r"void CdnSettingsController::requestDnsAddresses\s*\(")
+    if reqdns is None:
+        problems.append("controller 缺少 requestDnsAddresses 实现")
+    else:
+        for token in ("kCdnDnsRegion", "kCdnDnsMode", "cdnDnsQueryForRegion",
+                      "m_dnsResolver(query"):
+            if token not in reqdns:
+                problems.append(f"requestDnsAddresses 缺少 {token}")
 
     # ---------- 7. 信号链与组合根 ----------
     main_cpp = strip_comments((root / "src/app/shell/appruntime.cpp").read_text(encoding="utf-8"))
-    if "requestCdnDnsResolve()" not in main_cpp:
-        problems.append("appruntime.cpp 启动完成处未触发 DNS 解析")
-    if "kCdnProxyEnabled, false).toBool()" not in main_cpp:
-        problems.append("appruntime.cpp 启动 DNS 解析未按 CDN 开启状态判定")
+    # 启动时不主动获取 CDN：地域 DNS 解析只由用户选地域触发，appruntime 不得再调
+    # requestCdnDnsResolve()。恢复 caches 的 applyCdn 调用里仍有 kCdnProxyEnabled 判定，
+    # 故不再单独断言它。
+    if "requestCdnDnsResolve()" in main_cpp:
+        problems.append("appruntime.cpp 启动完成处不得触发 DNS 解析（改由用户选地域触发）")
     for token in ("setCdnIpLocationResolver", "cancelIpLocations()",
                   "kCdnProxySelectedIp, QString()).toString()"):
         if token not in main_cpp:
@@ -271,12 +391,24 @@ def findings(root: Path) -> list[str]:
     # 启动完成后必须无条件触发一次补查（恢复首项在 CDN 关闭时也要有位置文字）。
     if "mainWindow->requestCdnNodeLocations()" not in main_cpp:
         problems.append("appruntime.cpp 启动完成处未触发恢复首项的位置补查")
+    # 地域信号链：页面 → SettingDialog → MainWindow → 控制器。
+    if "cdnRegionDnsRequested" not in sd_h or "cdnRegionDnsRequested" not in sd_cpp:
+        problems.append("SettingDialog 未接通 cdnRegionDnsRequested")
+    if "cdnRegionDnsRequested" not in mw:
+        problems.append("MainWindow 未接通 cdnRegionDnsRequested")
+    if "requestDnsAddresses()" not in mw:
+        problems.append("MainWindow 未在地域选定后触发 requestDnsAddresses()")
+    if "resolveCdnDns(std::move(done), query)" not in main_cpp:
+        problems.append("appruntime.cpp 注入的 DNS resolver 未透传 query")
 
     # ---------- 8. 运行时用例 ----------
     test = (root / "tests/net/cdn/tst_cdn.cpp").read_text(encoding="utf-8")
     for case in ("dnsQueryEncodesNameAndType", "dnsParseARecordsAndBoundaries",
                  "dnsAaaaFormatCompressesZeroRun", "dnsResolverAggregatesAndDeduplicates",
-                 "dnsParseIpLocation", "dnsIpLocationResolverAggregates"):
+                 "dnsParseIpLocation", "dnsIpLocationResolverAggregates",
+                 "dnsRegionTableHasAllProvincesAndIsp", "dnsResolverUsesOnlyProvidedServers",
+                 "httpDnsClientIpsDerivedFromProvincialDns", "httpDnsRequestAndResponseParsing",
+                 "cdnDnsQueryForRegionSwitchesMode"):
         if case not in test:
             problems.append(f"tst_cdn.cpp 缺少用例 {case}")
     return problems

@@ -37,6 +37,9 @@ public:
     // 地理位置查询结束：更新对应 IP 的下拉框条目文本。
     void updateDnsAddressLocation(const QString &ip, const QString &location);
 
+    // 地域 DNS 解析结束：把该地域节点的解析提示写到结果标签。
+    void showRegionDnsResult(const QString &message);
+
     // 为下拉框内所有「尚未带位置文字」的条目请求一次地理位置。
     // 启动完成后由主窗口调用：从 kCdnProxySelectedIp 恢复的首项在 build()
     // 阶段只 addItem 了纯 IP（当时 MainWindow 尚未连接转发信号），必须在这里
@@ -57,6 +60,9 @@ signals:
     // 新进入下拉框的 IP 需要查询地理位置；由对话框转发给控制器投递到网络线程。
     void cdnLocationRequested(const QStringList &ips);
 
+    // 用户选定地域：由对话框转发给控制器，按该地域 DNS 解析节点（不自动启用代理）。
+    void cdnRegionDnsRequested(const QString &regionKey);
+
 private:
     // 把地址追加进下拉单选框（按 IP 去重），返回本次实际新增的 IP。
     QStringList addAddressesToCombo(const QStringList &addresses);
@@ -68,6 +74,8 @@ private:
 
     QCheckBox *m_enableCb = nullptr;
     QSpinBox *m_portSb = nullptr;
+    QComboBox *m_modeCombo = nullptr;
+    QComboBox *m_regionCombo = nullptr;
     QComboBox *m_ipCombo = nullptr;
     QPlainTextEdit *m_ipEdit = nullptr;
     QLabel *m_summary = nullptr;

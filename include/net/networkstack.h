@@ -122,9 +122,11 @@ public:
     // 网络线程仍持有指向窗口的 done。必须在网络线程调用。
     void cancelCdnTests() override;
 
-    // CDN 启动时向公共 DNS 查 kyfw.12306.cn 的 A 记录；结果按值回调，
-    // 由组合根投递回界面线程。由组合根经 executor() 投递，网络线程执行。
-    void resolveCdnAddresses(std::function<void(QStringList)> done) override;
+    // 按 query 描述解析 kyfw.12306.cn 的地址记录（HTTPDNS 或 UDP 直连）；
+    // 结果按值回调，由组合根投递回界面线程。由组合根经 executor() 投递，
+    // 网络线程执行。
+    void resolveCdnAddresses(std::function<void(QStringList)> done,
+                             const net::CdnDnsQuery &query = {}) override;
 
     // 取消在途的 CDN DNS 解析（窗口析构时投递，先清回调再销毁网络栈）。
     void cancelCdnDnsResolve() override;

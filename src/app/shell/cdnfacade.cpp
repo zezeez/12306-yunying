@@ -66,10 +66,11 @@ void CdnFacade::cancelCdnTest()
               /*allowDuringShutdown=*/true);
 }
 
-void CdnFacade::resolveCdnDns(std::function<void(QStringList)> done)
+void CdnFacade::resolveCdnDns(std::function<void(QStringList)> done,
+                              const net::CdnDnsQuery &query)
 {
-    postToNet([done = std::move(done)](net::ICdnOperations &ops) {
-        ops.resolveCdnAddresses(done);
+    postToNet([done = std::move(done), query](net::ICdnOperations &ops) {
+        ops.resolveCdnAddresses(done, query);
     });
 }
 

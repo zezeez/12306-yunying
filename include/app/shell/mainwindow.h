@@ -5,6 +5,7 @@
 #include "app/flows/flow_signals.h"
 #include "app/controllers/querysessioncontroller.h"
 #include "core/protocol/feedback.h"
+#include "net/contracts/cdn_dns_regions.h"
 #include "core/notify/ticketed_notice.h"
 #include "core/selection/selection_context.h"
 #include "core/selection/analysis_batch.h"
@@ -107,8 +108,9 @@ public:
     // 指向本窗口的 std::function（NetworkStack 的 cancel 来得太晚）。
     void setCdnTestCanceller(std::function<void()> canceller);
 
-    // 由组合根注入：把 DNS A 记录查询投递到网络线程，结果回调再投回界面线程。
-    void setCdnDnsResolver(std::function<void(std::function<void(QStringList)>)> resolver);
+    // 由组合根注入：把节点解析查询投递到网络线程，结果回调再投回界面线程。
+    void setCdnDnsResolver(
+        std::function<void(const net::CdnDnsQuery &, std::function<void(QStringList)>)> resolver);
     void setCdnDnsCanceller(std::function<void()> canceller);
 
     // 由组合根注入：把下拉框新增 IP 的地理位置查询投递到网络线程。

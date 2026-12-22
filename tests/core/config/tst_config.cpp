@@ -407,7 +407,7 @@ void ConfigTest::schemaKeysMatchDeclaredConstants()
         core::kCandidateSettingExtraDate, core::kCandidateSettingExtraDate2, core::kCandidateSettingExtraDate2En, core::kCandidateSettingExtraDateEn,
         core::kCandidateSettingExtraEndHour, core::kCandidateSettingExtraStartHour, core::kCandidateSettingForceCandidate, core::kCandidateSettingOnlyCandidate,
         core::kCandidateSettingPrioCandidate, core::kCdnProxyEnabled, core::kCdnProxyIpList,
-        core::kCdnProxySelectedIp, core::kCdnProxyPort,
+        core::kCdnProxySelectedIp, core::kCdnProxyPort, core::kCdnDnsRegion, core::kCdnDnsMode,
         core::kEmailNotifyAdvanceMode, core::kEmailNotifyAuthCode,
         core::kEmailNotifyEmailEnableSsl, core::kEmailNotifyEmailNotifyEn, core::kEmailNotifyEmailPort, core::kEmailNotifyEmailServer,
         core::kEmailNotifyKeepAuthCode, core::kEmailNotifyReceiverMailAddress, core::kEmailNotifySenderMailDdress, core::kGrabSettingAcceptNewTrain,

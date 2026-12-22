@@ -128,8 +128,8 @@ int AppRuntime::run()
         if (auto f = weakFacade.lock()) { f->cancelCdnTest(); }
     });
     mainWindow->setCdnDnsResolver(
-        [weakFacade](std::function<void(QStringList)> done) {
-            if (auto f = weakFacade.lock()) { f->resolveCdnDns(std::move(done)); }
+        [weakFacade](const net::CdnDnsQuery &query, std::function<void(QStringList)> done) {
+            if (auto f = weakFacade.lock()) { f->resolveCdnDns(std::move(done), query); }
         });
     mainWindow->setCdnDnsCanceller([weakFacade]() {
         if (auto f = weakFacade.lock()) { f->cancelCdnDns(); }
@@ -188,12 +188,7 @@ int AppRuntime::run()
         });
     });
 
-    // CDN 启动时若配置为开启，首帧后解析一次 kyfw.12306.cn 的地址记录。
-    if (configService.value(core::kCdnProxyEnabled, false).toBool()) {
-        QTimer::singleShot(0, mainWindow, [mainWindow]() {
-            mainWindow->requestCdnDnsResolve();
-        });
-    }
+    // 启动时不主动解析 CDN 节点：地域 DNS 解析改由用户在 CDN 设置页选定地域后触发。
     // 恢复首项在 build 阶段只 addItem 了纯 IP，首帧后统一补查地理位置。
     QTimer::singleShot(0, mainWindow, [mainWindow]() {
         mainWindow->requestCdnNodeLocations();

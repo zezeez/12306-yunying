@@ -1153,6 +1153,7 @@ def fx_cdn_dns() -> None:
     files = [
         "include/net/cdn/dns_a.h",
         "src/net/cdn/dns_a.cpp",
+        "include/net/contracts/cdn_dns_regions.h",
         "include/net/cdn/iplocation.h",
         "src/net/cdn/iplocation.cpp",
         "src/net/netlib.pro",
@@ -1170,6 +1171,7 @@ def fx_cdn_dns() -> None:
         "include/app/views/dialogs/settingdialog.h",
         "src/app/views/dialogs/settingdialog.cpp",
         "tests/net/cdn/tst_cdn.cpp",
+        "tests/core/config/tst_config.cpp",
     ]
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
@@ -1191,19 +1193,21 @@ def fx_cdn_dns() -> None:
                    _gate_exit("check_cdn_dns", root2) != 0)
         else:
             record("cdn_dns", "自动应用节点必红", False, "夹具锚点缺失")
-    # 违规二：启动触发只判断关闭状态（漏掉开启时的解析）。
+    # 违规二：重新引入启动期 DNS 解析（应改由用户选地域触发，启动时不得获取）。
     with tempfile.TemporaryDirectory() as td3:
         root3 = Path(td3)
         _copy_files(root3, files)
         main = root3 / "src/app/shell/appruntime.cpp"
         text = main.read_text(encoding="utf-8")
-        if "requestCdnDnsResolve()" in text:
-            text = text.replace("requestCdnDnsResolve();", "/* dns trigger dropped */", 1)
+        anchor = "    // 恢复首项在 build 阶段只 addItem 了纯 IP，首帧后统一补查地理位置。"
+        if anchor in text:
+            text = text.replace(anchor,
+                                "    mainWindow->requestCdnDnsResolve();\n" + anchor, 1)
             main.write_text(text, encoding="utf-8")
-            record("cdn_dns", "漏掉启动触发必红",
+            record("cdn_dns", "重引入启动 DNS 解析必红",
                    _gate_exit("check_cdn_dns", root3) != 0)
         else:
-            record("cdn_dns", "漏掉启动触发必红", False, "夹具锚点缺失")
+            record("cdn_dns", "重引入启动 DNS 解析必红", False, "夹具锚点缺失")
     # 违规三：只查 A、漏掉 AAAA 解析（退回到不支持 IPv6 的旧行为）。
     with tempfile.TemporaryDirectory() as td4:
         root4 = Path(td4)
@@ -1301,6 +1305,53 @@ def fx_cdn_dns() -> None:
                    _gate_exit("check_cdn_dns", root10) != 0)
         else:
             record("cdn_dns", "重引入 clearConnectionCache 必红", False, "夹具锚点缺失")
+    # 违规十：readyRead 循环退回直接解引用 self->m_socket（finalizeRound 置空后 UAF）。
+    with tempfile.TemporaryDirectory() as td11:
+        root11 = Path(td11)
+        _copy_files(root11, files)
+        impl = root11 / "src/net/cdn/dns_a.cpp"
+        text = impl.read_text(encoding="utf-8")
+        guarded = ("        const QPointer<QUdpSocket> socket = self->m_socket;\n"
+                   "        while (socket && self->m_active && self->m_round.isCurrent(round)\n"
+                   "               && socket->hasPendingDatagrams()) {\n"
+                   "            const QNetworkDatagram datagram = socket->receiveDatagram();")
+        plain = ("        while (self->m_socket->hasPendingDatagrams()) {\n"
+                 "            const QNetworkDatagram datagram = self->m_socket->receiveDatagram();")
+        if guarded in text:
+            text = text.replace(guarded, plain, 1)
+            impl.write_text(text, encoding="utf-8")
+            record("cdn_dns", "readyRead 直接解引用 socket 必红",
+                   _gate_exit("check_cdn_dns", root11) != 0)
+        else:
+            record("cdn_dns", "readyRead 直接解引用 socket 必红", False, "夹具锚点缺失")
+    # 违规十一：收口日志退回笼统的「得到 N 条」（丢掉发出/应答/无应答细分）。
+    with tempfile.TemporaryDirectory() as td12:
+        root12 = Path(td12)
+        _copy_files(root12, files)
+        impl = root12 / "src/net/cdn/dns_a.cpp"
+        text = impl.read_text(encoding="utf-8")
+        anchor = "发出 %3 条查询，应答 %4 / 无应答 %5，得到 %6 条地址记录"
+        if anchor in text:
+            text = text.replace(anchor, "得到 %2 条地址记录", 1)
+            impl.write_text(text, encoding="utf-8")
+            record("cdn_dns", "收口日志缺诊断计数必红",
+                   _gate_exit("check_cdn_dns", root12) != 0)
+        else:
+            record("cdn_dns", "收口日志缺诊断计数必红", False, "夹具锚点缺失")
+    # 违规十二：删掉 HTTPDNS 查询路径（只剩 UDP 直连必红）。
+    with tempfile.TemporaryDirectory() as td13:
+        root13 = Path(td13)
+        _copy_files(root13, files)
+        impl = root13 / "src/net/cdn/dns_a.cpp"
+        text = impl.read_text(encoding="utf-8")
+        anchor = "        startHttpDns(query.clientIps, round);\n        return;"
+        if anchor in text:
+            text = text.replace(anchor, "        // HTTPDNS path removed", 1)
+            impl.write_text(text, encoding="utf-8")
+            record("cdn_dns", "移除 HTTPDNS 查询路径必红",
+                   _gate_exit("check_cdn_dns", root13) != 0)
+        else:
+            record("cdn_dns", "移除 HTTPDNS 查询路径必红", False, "夹具锚点缺失")
 
 
 def fx_end_to_end_gates() -> None:

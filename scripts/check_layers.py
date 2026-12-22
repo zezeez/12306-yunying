@@ -163,6 +163,8 @@ UI_NET_ALLOWED = frozenset({
     "net/common/netmetrics.h",
     # CDN 窄接口：CdnFacade 用它替代裸 NetworkStack*，只有 8 个纯虚方法。
     "net/contracts/icdnoperations.h",
+    # CDN 地域 DNS 预设表：纯数据 + 纯函数，无实现或可变状态。
+    "net/contracts/cdn_dns_regions.h",
     "net/contracts/iorderflowservice.h",
     "net/contracts/isupportservice.h",
     "net/contracts/ipayservice.h",

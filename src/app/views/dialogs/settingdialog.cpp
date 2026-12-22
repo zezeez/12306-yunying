@@ -84,6 +84,8 @@ void SettingDialog::setUp()
             this, &SettingDialog::cdnTestRequested);
     connect(m_cdnPage, &app::CdnSettingsPage::cdnLocationRequested,
             this, &SettingDialog::cdnLocationRequested);
+    connect(m_cdnPage, &app::CdnSettingsPage::cdnRegionDnsRequested,
+            this, &SettingDialog::cdnRegionDnsRequested);
 
     m_generalPage->build(m_tabWidget);
     m_grabPage->build(m_tabWidget);
@@ -216,6 +218,13 @@ void SettingDialog::appendCdnDnsAddresses(const QStringList &addresses)
 {
     if (m_cdnPage != nullptr) {
         m_cdnPage->appendDnsAddresses(addresses);
+    }
+}
+
+void SettingDialog::showRegionDnsResult(const QString &message)
+{
+    if (m_cdnPage != nullptr) {
+        m_cdnPage->showRegionDnsResult(message);
     }
 }
 

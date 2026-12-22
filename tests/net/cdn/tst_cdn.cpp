@@ -15,6 +15,7 @@
 #include "net/cdn/cdnproxy.h"
 #include "net/cdn/dns_a.h"
 #include "net/cdn/iplocation.h"
+#include "net/contracts/cdn_dns_regions.h"
 
 namespace {
 
@@ -170,6 +171,14 @@ private slots:
     // CDN 节点下拉框的地理位置查询：JSON 解析与批量注入回包。
     void dnsParseIpLocation();
     void dnsIpLocationResolverAggregates();
+
+    // 地域 DNS 预设表：31 省三家运营商 + 海外组 + 按地域解析只查指定服务器。
+    void dnsRegionTableHasAllProvincesAndIsp();
+    void dnsResolverUsesOnlyProvidedServers();
+    // HTTPDNS 双模式：代表客户端 IP 派生、请求构造与响应解析、模式切换。
+    void httpDnsClientIpsDerivedFromProvincialDns();
+    void httpDnsRequestAndResponseParsing();
+    void cdnDnsQueryForRegionSwitchesMode();
 };
 
 void CdnTest::parsesOneIpPerLine()
@@ -682,9 +691,13 @@ void CdnTest::dnsResolverAggregatesAndDeduplicates()
         }, 500);
 
     QStringList collected;
+    // 显式传入 UDP 服务器组（公共 DNS 清单已移除，不再有默认回退）。
+    net::CdnDnsQuery query;
+    query.mode = QString::fromLatin1(net::kCdnDnsModeUdp);
+    query.servers = QStringList{ QStringLiteral("1.1.1.1"), QStringLiteral("2.2.2.2") };
     resolver.start([&](const QStringList &addresses) {
         collected = addresses;
-    });
+    }, query);
     QVERIFY(waitFor([&]() { return !collected.isEmpty(); }, 3000));
     // 回包到达顺序不确定；按集合语义比较去重结果。
     QStringList expected = { QStringLiteral("10.0.0.1"),
@@ -751,6 +764,151 @@ void CdnTest::dnsIpLocationResolverAggregates()
              QStringLiteral("Beijing - Beijing"));
     QCOMPARE(collected.value(QStringLiteral("5.6.7.8")),
              QStringLiteral("China"));
+}
+
+void CdnTest::dnsRegionTableHasAllProvincesAndIsp()
+{
+    const QVector<net::CdnDnsRegion> &regions = net::cdnDnsRegions();
+    // 31 省 + 海外组 = 32 项，无空 key 的「全国通用」公共 DNS 兜底项。
+    QVERIFY(regions.size() >= 32);
+    QCOMPARE(regions.first().key, QStringLiteral("beijing"));
+    for (const net::CdnDnsRegion &region : regions) {
+        QVERIFY2(!region.key.isEmpty(), qPrintable(region.name + QStringLiteral(" 的 key 为空")));
+    }
+
+    // 每省都要有电信/联通/移动三家，且每家至少一个 DNS。
+    int provinceWithAllIsp = 0;
+    for (const net::CdnDnsRegion &region : regions) {
+        QStringList ispNames;
+        for (const net::CdnDnsIspServers &isp : region.isps) {
+            ispNames << isp.isp;
+            QVERIFY2(!isp.servers.isEmpty(),
+                     qPrintable(region.name + QStringLiteral(" 的 ") + isp.isp + QStringLiteral(" 无 DNS")));
+        }
+        if (ispNames.contains(QStringLiteral("电信"))
+            && ispNames.contains(QStringLiteral("联通"))
+            && ispNames.contains(QStringLiteral("移动"))) {
+            ++provinceWithAllIsp;
+        }
+        QVERIFY2(!net::dnsServersForRegion(region.key).isEmpty(),
+                 qPrintable(region.name + QStringLiteral(" 合并 DNS 为空")));
+    }
+    QCOMPARE(provinceWithAllIsp, 31);
+
+    // 海外组：8.8.8.8 / 9.9.9.9。
+    const QStringList overseas = net::dnsServersForRegion(QStringLiteral("overseas"));
+    QVERIFY(overseas.contains(QStringLiteral("8.8.8.8")));
+    QVERIFY(overseas.contains(QStringLiteral("9.9.9.9")));
+
+    // 空 key 回退到首项（北京）；未知 key 返回空。
+    QVERIFY(!net::dnsServersForRegion(QString()).isEmpty());
+    QCOMPARE(net::dnsServersForRegion(QString()),
+             net::dnsServersForRegion(QStringLiteral("beijing")));
+    QVERIFY(net::dnsServersForRegion(QStringLiteral("__nope__")).isEmpty());
+}
+
+void CdnTest::dnsResolverUsesOnlyProvidedServers()
+{
+    // 注入 querier 记录被查询的服务器；只应查传入的 3 台。
+    const QStringList group = { QStringLiteral("1.1.1.1"),
+                                QStringLiteral("2.2.2.2"),
+                                QStringLiteral("3.3.3.3") };
+    QStringList queriedServers;
+    net::cdn::DnsResolver resolver(nullptr,
+        [&](quint16 id, const QString &server, const QByteArray &query,
+            std::function<void(const QByteArray &)> done) {
+            Q_UNUSED(query)
+            queriedServers << server;
+            const QString host = QStringLiteral("kyfw.12306.cn");
+            const QByteArray packet = makeAddressResponse(id, host,
+                QStringList{ QStringLiteral("10.9.8.7") }, QList<QByteArray>());
+            QTimer::singleShot(0, [done, packet]() { done(packet); });
+        }, 500);
+
+    QStringList collected;
+    net::CdnDnsQuery query;
+    query.mode = QString::fromLatin1(net::kCdnDnsModeUdp);
+    query.servers = group;
+    resolver.start([&](const QStringList &addresses) { collected = addresses; }, query);
+    QVERIFY(waitFor([&]() { return !collected.isEmpty(); }, 3000));
+
+    queriedServers.sort();
+    QStringList expected = group;
+    expected.sort();
+    QCOMPARE(queriedServers, expected);
+    QCOMPARE(collected, QStringList{ QStringLiteral("10.9.8.7") });
+}
+
+void CdnTest::httpDnsClientIpsDerivedFromProvincialDns()
+{
+    // 每省三家运营商都必须能从其 DNS 首项派生出同 /24 段的代表客户端 IP。
+    for (const net::CdnDnsRegion &region : net::cdnDnsRegions()) {
+        if (region.key == QLatin1String("overseas")) {
+            continue;
+        }
+        const QStringList clients = net::httpDnsClientIpsForRegion(region.key);
+        QCOMPARE(clients.size(), 3);
+        for (const net::CdnDnsIspServers &isp : region.isps) {
+            const QString dns = isp.servers.first();
+            const QString client = net::httpDnsClientIpForServer(dns);
+            QVERIFY2(!client.isEmpty(), qPrintable(region.name + isp.isp));
+            QCOMPARE(client.section(QLatin1Char('.'), 0, 2),
+                     dns.section(QLatin1Char('.'), 0, 2));
+            const int last = client.section(QLatin1Char('.'), 3).toInt();
+            QVERIFY(last == 50 || last == 51);
+            QVERIFY(clients.contains(client));
+        }
+    }
+    // 海外组与非法 IPv4 无代表客户端 IP。
+    QVERIFY(net::httpDnsClientIpsForRegion(QStringLiteral("overseas")).isEmpty());
+    QVERIFY(net::httpDnsClientIpForServer(QStringLiteral("not-an-ip")).isEmpty());
+    QVERIFY(net::httpDnsClientIpForServer(QStringLiteral("999.1.2.3")).isEmpty());
+}
+
+void CdnTest::httpDnsRequestAndResponseParsing()
+{
+    const QByteArray request = net::cdn::buildHttpDnsRequest(QStringLiteral("219.141.136.50"));
+    QVERIFY(request.startsWith("GET /d?dn=kyfw.12306.cn&ip=219.141.136.50 HTTP/1.1\r\n"));
+    QVERIFY(request.contains("Host: 119.29.29.29\r\n"));
+    QVERIFY(request.contains("Connection: close\r\n\r\n"));
+    // 防请求行注入。
+    QVERIFY(net::cdn::buildHttpDnsRequest(QStringLiteral("1.2.3.4 HTTP/1.1")).isEmpty());
+    QVERIFY(net::cdn::buildHttpDnsRequest(QString()).isEmpty());
+
+    const QByteArray body =
+        "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\n"
+        "180.163.117.194;117.68.54.99;180.163.117.194;;not-an-ip;::1";
+    const QStringList parsed = net::cdn::parseHttpDnsAddresses(body);
+    QCOMPARE(parsed, QStringList({ QStringLiteral("180.163.117.194"),
+                                   QStringLiteral("117.68.54.99") }));
+    QVERIFY(net::cdn::parseHttpDnsAddresses(QByteArray()).isEmpty());
+}
+
+void CdnTest::cdnDnsQueryForRegionSwitchesMode()
+{
+    const net::CdnDnsQuery http = net::cdnDnsQueryForRegion(
+        QStringLiteral("beijing"), QString::fromLatin1(net::kCdnDnsModeHttpDns));
+    QCOMPARE(http.mode, QLatin1String(net::kCdnDnsModeHttpDns));
+    QCOMPARE(http.clientIps.size(), 3);
+    QVERIFY(!http.servers.isEmpty());
+
+    const net::CdnDnsQuery udp = net::cdnDnsQueryForRegion(
+        QStringLiteral("beijing"), QString::fromLatin1(net::kCdnDnsModeUdp));
+    QCOMPARE(udp.mode, QLatin1String(net::kCdnDnsModeUdp));
+    QVERIFY(udp.clientIps.isEmpty());
+    QCOMPARE(udp.servers, http.servers);
+
+    // 海外组无省级运营商归属，两种模式都回退 UDP 直连 8.8.8.8 / 9.9.9.9。
+    const net::CdnDnsQuery overseas = net::cdnDnsQueryForRegion(QStringLiteral("overseas"), QString());
+    QCOMPARE(overseas.mode, QLatin1String(net::kCdnDnsModeUdp));
+    QVERIFY(overseas.clientIps.isEmpty());
+    QVERIFY(overseas.servers.contains(QStringLiteral("8.8.8.8")));
+    QVERIFY(overseas.servers.contains(QStringLiteral("9.9.9.9")));
+
+    // 未知 key 无目标，直接回调空结果。
+    const net::CdnDnsQuery unknown = net::cdnDnsQueryForRegion(QStringLiteral("__nope__"), QString());
+    QCOMPARE(unknown.mode, QLatin1String(net::kCdnDnsModeUdp));
+    QVERIFY(unknown.servers.isEmpty());
 }
 
 QTEST_MAIN(CdnTest)

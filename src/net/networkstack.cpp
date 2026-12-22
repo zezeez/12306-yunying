@@ -346,7 +346,8 @@ void NetworkStack::cancelCdnTests()
     }
 }
 
-void NetworkStack::resolveCdnAddresses(std::function<void(QStringList)> done)
+void NetworkStack::resolveCdnAddresses(std::function<void(QStringList)> done,
+                                        const net::CdnDnsQuery &query)
 {
     if (QThread::currentThread() != thread()) {
         m_logBus.post(QStringLiteral("CDN DNS 解析入口被跨线程调用，已拒绝（应由 NetworkExecutor::post 投递）"));
@@ -358,7 +359,7 @@ void NetworkStack::resolveCdnAddresses(std::function<void(QStringList)> done)
         }
         return;
     }
-    m_cdnDns->start(std::move(done));
+    m_cdnDns->start(std::move(done), query);
 }
 
 void NetworkStack::cancelCdnDnsResolve()

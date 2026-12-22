@@ -62,6 +62,9 @@ public slots:
     // 地理位置查询结束（已在界面线程）：更新下拉框对应条目。
     void updateCdnIpLocation(const QMap<QString, QString> &locations);
 
+    // 地域 DNS 解析提示（已在界面线程）：显示到 CDN 设置页。
+    void showRegionDnsResult(const QString &message);
+
     // 启动完成后为下拉框内尚未带位置的条目（含从配置恢复的首项）补查一次位置。
     void requestCdnNodeLocations();
 
@@ -86,6 +89,9 @@ signals:
 
     // CDN 设置页请求测试节点：只探测，不改动正在运行的代理。
     void cdnTestRequested(const QString &ipText);
+
+    // 用户选定地域 DNS：主窗口据此按该地域 DNS 解析节点并加入下拉框。
+    void cdnRegionDnsRequested(const QString &regionKey);
 
 protected:
     // 记住窗口尺寸与上次打开的页签；设置本身是即时保存的。
