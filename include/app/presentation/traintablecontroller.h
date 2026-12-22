@@ -82,7 +82,8 @@ public:
     void setPlaceholder(const QString &text);
     // 查询失败：空状态覆盖层切换为错误态（红字 + 可理解的失败原因）。
     void setQueryError(const QString &message);
-    // 发起查询：清空旧行并显示“正在查询…”。
+    // 发起查询：显示“正在查询…”。同条件刷新保留上一轮结果行，避免闪烁；
+    // 查询条件变化由 MainWindow 显式 clearRows() 后再调用本方法。
     void setQueryPending();
 
 signals:

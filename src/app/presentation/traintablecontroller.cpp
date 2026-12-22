@@ -464,7 +464,11 @@ void TrainTableController::setQueryError(const QString &message)
 
 void TrainTableController::setQueryPending()
 {
-    clearRows();
+    // #4：同条件刷新不再清空整张表。clearRows() 会删掉全部行、指纹和选中缓存，
+    // 回包后重建造成闪烁、滚动条跳动与选中态丢失；超时路径本就要求"保留上一轮结果"。
+    // 查询条件真正变化（换站/换日期）时，MainWindow 的 selectionChanged 已显式
+    // 调用 clearRows()，这里无需重复清表。表非空时占位文字不显示（updateEmptyState
+    // 仅在空表显示），查询进行中由状态栏与结果摘要提示，不会误盖旧数据。
     setPlaceholder(tr("正在查询…"));
 }
 
