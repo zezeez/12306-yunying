@@ -196,7 +196,7 @@ void NotifySettingsPage::build(QTabWidget *tab)
     vlayout->addLayout(hlayout);
 
     emailTestMsgLa = new QLabel;
-    emailTestMsgLa->setStyleSheet(_("color: red"));
+    emailTestMsgLa->setObjectName(QStringLiteral("formError"));
     vlayout->addWidget(emailTestMsgLa);
 
     // #6：编辑结束才写，避免逐键触发配置写入与 sync。

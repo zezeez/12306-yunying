@@ -789,8 +789,9 @@ void MainWindow::createCentralWidget()
 
     // 非模态确认/错误条：抢票确认默认焦点在"取消"，运行期错误可关闭并跳日志。
     // 与 toast 不同，它常驻结果区直到用户处理，不依赖 4 秒计时。
-    QWidget *inlinePrompt = new QWidget;
+    QFrame *inlinePrompt = new QFrame;
     inlinePrompt->setObjectName(QStringLiteral("inlinePrompt"));
+    inlinePrompt->setAttribute(Qt::WA_StyledBackground, true);
     QHBoxLayout *inlineLayout = new QHBoxLayout(inlinePrompt);
     inlineLayout->setContentsMargins(10, 6, 10, 6);
     inlineLayout->setSpacing(8);
@@ -1159,10 +1160,11 @@ bool MainWindow::hasStationNameCompleter()
 void MainWindow::queryTicket()
 {
     const UserConfig &uc = (*m_config).getUserConfig();
-    // 新一轮查询（或校验失败）先收起上一轮的筛选提示，等本轮结果回来再决定。
+    // 新一轮查询（或校验失败）先收起上一轮的筛选提示与错误条，等本轮结果再决定。
     if (m_filterAppliedLabel != nullptr) {
         m_filterAppliedLabel->hide();
     }
+    hideInlineError();
 
     if (uc.staFromCode.isEmpty()) {
         m_query->showValidationError(tr("请先填写出发站"));
@@ -1247,9 +1249,9 @@ void MainWindow::finishQueryAsTimedOut()
         m_statusPanel->setFlowState(tr("查询超时"));
     }
     if (m_resultSummary != nullptr) {
-        m_resultSummary->setText(tr("查询超时，点击重试"));
+        m_resultSummary->setText(tr("查询超时，请点击「重试」或按 F5 重试"));
     }
-    showToast({tr("查询超时，点击重试"), core::FeedbackSeverity::Error, true});
+    showToast({tr("查询超时"), core::FeedbackSeverity::Error, true});
 }
 
 void MainWindow::stopQuery()
@@ -1271,7 +1273,7 @@ void MainWindow::finishQueryAsStopped(bool retry)
     // 只有用户主动停查询才提示"点击重试"；流程终止导致查询轮作废时保留
     // 原摘要（下单成功另有通知/日志），别覆盖成误导性的"查询已停止"。
     if (retry && m_resultSummary != nullptr) {
-        m_resultSummary->setText(tr("查询已停止，点击重试"));
+        m_resultSummary->setText(tr("查询已停止，请点击「刷新」或按 F5 重试"));
     }
 }
 
@@ -1361,6 +1363,13 @@ void MainWindow::showInlineError(const QString &title, const QString &message)
 {
     if (m_inlinePromptView != nullptr) {
         m_inlinePromptView->showError(title, message);
+    }
+}
+
+void MainWindow::hideInlineError()
+{
+    if (m_inlinePromptView != nullptr) {
+        m_inlinePromptView->hideError();
     }
 }
 

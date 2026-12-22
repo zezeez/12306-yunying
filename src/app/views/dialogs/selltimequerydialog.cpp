@@ -21,7 +21,7 @@ SellTimeQueryDialog::SellTimeQueryDialog(net::NetworkExecutor *executor, IQueryS
     queryStaLe = new CompleteEdit(this);
     QPushButton *pb = new QPushButton(tr("查询"));
     msgLabel = new QLabel;
-    msgLabel->setStyleSheet(_("color: red"));
+    msgLabel->setObjectName(QStringLiteral("formError"));
     dispLabel = new QLabel;
     connect(pb, &QPushButton::clicked, this, &SellTimeQueryDialog::queryScName);
     hlayout->addWidget(la);

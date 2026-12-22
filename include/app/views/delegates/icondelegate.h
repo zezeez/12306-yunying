@@ -1,6 +1,7 @@
 #ifndef ICONDELEGATE_H
 #define ICONDELEGATE_H
 
+#include <QFont>
 #include <QPixmap>
 #include <QStyledItemDelegate>
 
@@ -21,6 +22,9 @@ private:
     QPixmap start;
     QPixmap pass;
     QPixmap end;
+    // 跨天 +N 角标字体缓存：paint 是 const，故 mutable；单独记像素字号作 key。
+    mutable QFont m_smallFontCache;
+    mutable int m_smallFontPx = -1;
 };
 
 #endif // ICONDELEGATE_H

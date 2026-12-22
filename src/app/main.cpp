@@ -8,10 +8,22 @@
 #include <QCoreApplication>
 #include <QFile>
 #include <QFont>
+#include <QLibraryInfo>
+#include <QLocale>
+#include <QTranslator>
 
 int main(int argc, char *argv[])
 {
     QApplication a(argc, argv);
+
+    // 标准按钮/标题用 Qt 自带简体中文翻译（Close/Yes/No/OK/Warning 等），
+    // 与中文界面一致。翻译器须活到事件循环结束，故挂在 application 上。
+    auto *qtTranslator = new QTranslator(&a);
+    if (qtTranslator->load(QLocale(QLocale::Chinese, QLocale::China),
+                           QStringLiteral("qtbase"), QStringLiteral("_"),
+                           QLibraryInfo::path(QLibraryInfo::TranslationsPath))) {
+        a.installTranslator(qtTranslator);
+    }
 
     // 全局字体：优先 Windows 常见中文字体，缺失时回落到 Qt 默认。
     // 控件只调整字重与字号，不再各自写死“宋体 9pt”。

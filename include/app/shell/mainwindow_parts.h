@@ -59,6 +59,8 @@ public:
     void showConfirmation(const QString &title, const QString &question,
                           FlowPromptStyle style, const FlowConfirmation &onYes);
     void showError(const QString &title, const QString &message);
+    // 仅当当前是错误提示时收起，不结算挂起的确认、不触发 reject hook。
+    void hideError();
     void hide();
 
 signals:
@@ -70,6 +72,7 @@ private:
     void settlePending(bool yes);
     void rejectPending();
     void hideWidget();
+    void applyErrorState();
 
     QPointer<QWidget> m_inlinePrompt;
     QPointer<QLabel> m_inlinePromptLabel;

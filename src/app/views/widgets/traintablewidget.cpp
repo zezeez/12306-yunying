@@ -225,6 +225,11 @@ void TrainTableWidget::applySeatColor(const QString &remain, QStandardItemModel 
     }
 }
 
+QBrush TrainTableWidget::priceBrush()
+{
+    return QBrush(kPriceOrange);
+}
+
 void TrainTableWidget::reset()
 {
     m_lastRows.clear();
@@ -325,7 +330,9 @@ void TrainTableWidget::writeRow(int rowIndex, const core::TrainRow &row)
     index = m_model->index(rowIndex, EFROMSTATIONCOL);
     if (shownText(index) != row.fromStationName) {
         m_model->setData(index, row.fromStationName, Qt::DisplayRole);
-        m_model->setData(index, row.fromStationName, Qt::ToolTipRole);
+        m_model->setData(index,
+                         row.fromStationName + (row.fromIsStart ? _("（始发站）") : _("（过路站）")),
+                         Qt::ToolTipRole);
         m_model->setData(index, QBrush(kTrainBlue), Qt::ForegroundRole);
         m_model->setData(index, font, Qt::FontRole);
         m_model->setData(index, row.fromIsStart, Qt::DecorationRole);
@@ -336,7 +343,9 @@ void TrainTableWidget::writeRow(int rowIndex, const core::TrainRow &row)
     index = m_model->index(rowIndex, ETOSTATIONCOL);
     if (shownText(index) != row.toStationName) {
         m_model->setData(index, row.toStationName, Qt::DisplayRole);
-        m_model->setData(index, row.toStationName, Qt::ToolTipRole);
+        m_model->setData(index,
+                         row.toStationName + (row.toIsEnd ? _("（终到站）") : _("（过路站）")),
+                         Qt::ToolTipRole);
         m_model->setData(index, QBrush(kTrainBlue), Qt::ForegroundRole);
         m_model->setData(index, font, Qt::FontRole);
         m_model->setData(index, row.toIsEnd, Qt::DecorationRole);
@@ -361,6 +370,14 @@ void TrainTableWidget::writeRow(int rowIndex, const core::TrainRow &row)
     // 跨天天数写到达时间列的 UserRole；抢票中不算（保持旧值）。
     if (row.spendDays >= 0) {
         m_model->setData(index, row.spendDays, Qt::UserRole);
+        // 保留 7pt“+N”这一 12306 惯例，但把完整语义补进 tooltip 与无障碍描述，
+        // 色弱/读屏用户也能知道是次日到达。
+        const QString arrivalTip = row.spendDays > 0
+            ? _("%1 到达（+%2 天）· 历时 %3").arg(row.arriveTime)
+                  .arg(row.spendDays).arg(row.duration)
+            : _("当日 %1 到达 · 历时 %2").arg(row.arriveTime).arg(row.duration);
+        m_model->setData(index, arrivalTip, Qt::ToolTipRole);
+        m_model->setData(index, arrivalTip, Qt::AccessibleDescriptionRole);
     }
     {
         const int arriveMinutes = trainClockSortKey(row.arriveTime);
@@ -408,7 +425,7 @@ void TrainTableWidget::writeRow(int rowIndex, const core::TrainRow &row)
             m_model->setData(index, cell.price, Qt::ToolTipRole);
             if (cell.showPrice) {
                 m_model->setData(index, cell.price, Qt::DisplayRole);
-                m_model->setData(index, QBrush(kPriceOrange), Qt::ForegroundRole);
+                m_model->setData(index, priceBrush(), Qt::ForegroundRole);
             }
         }
         setSortKey(m_model, index, trainSeatSortKey(shownText(index)));

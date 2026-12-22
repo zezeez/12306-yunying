@@ -6,6 +6,7 @@
 
 #include "core/selection/train_row.h"
 
+class QBrush;
 class QModelIndex;
 class QStandardItemModel;
 class QTableView;
@@ -37,6 +38,8 @@ public:
     // 所以暴露成静态函数。
     static void applySeatColor(const QString &remain, QStandardItemModel *model,
                                const QModelIndex &index, bool canCandidate);
+    // 票价文字色：显示票价切换与刷新路径共用同一色板，避免两套 token 漂移。
+    static QBrush priceBrush();
 
 private:
     void writeRow(int rowIndex, const core::TrainRow &row);

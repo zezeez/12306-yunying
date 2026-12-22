@@ -645,7 +645,7 @@ void LoginDialog::wireServiceEvents()
     }, Qt::QueuedConnection);
     connect(client, &ILoginService::loginMessage, this, [this](const QString &message) {
         setLoginBusy(false);
-        QMessageBox::warning(this, tr("Warning"), message, QMessageBox::Ok);
+        QMessageBox::warning(this, QObject::tr("警告"), message, QMessageBox::Ok);
     }, Qt::QueuedConnection);
     // P1-5：入口被状态机拒绝时必须有回执——复位 busy 并提示，
     // 否则按钮永久停在"登录中…"，用户无从知道这次登录根本没发出去。

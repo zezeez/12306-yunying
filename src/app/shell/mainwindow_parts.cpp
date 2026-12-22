@@ -131,10 +131,21 @@ void InlinePromptView::setRejectHook(std::function<void()> hook)
     m_rejectHook = std::move(hook);
 }
 
+void InlinePromptView::applyErrorState()
+{
+    if (!m_inlinePrompt) {
+        return;
+    }
+    m_inlinePrompt->setProperty("error", m_inlineIsError);
+    m_inlinePrompt->style()->unpolish(m_inlinePrompt);
+    m_inlinePrompt->style()->polish(m_inlinePrompt);
+}
+
 void InlinePromptView::hideWidget()
 {
     m_inlineIsError = false;
     if (m_inlinePrompt) {
+        applyErrorState();
         m_inlinePrompt->hide();
     }
 }
@@ -173,6 +184,7 @@ void InlinePromptView::showConfirmation(const QString &title, const QString &que
     m_inlineAcceptPb->setAccessibleName(m_inlineAcceptPb->text());
     m_inlineCancelPb->setText(tr("取消"));
     m_inlineCancelPb->setAccessibleName(tr("取消抢票"));
+    applyErrorState();
     m_inlinePrompt->show();
     // 有副作用的操作：默认焦点放在"取消"，避免顺手回车就启动抢票。
     m_inlineCancelPb->setFocus();
@@ -195,7 +207,20 @@ void InlinePromptView::showError(const QString &title, const QString &message)
     m_inlineAcceptPb->setAccessibleName(tr("查看日志"));
     m_inlineCancelPb->setText(tr("关闭"));
     m_inlineCancelPb->setAccessibleName(tr("关闭提示"));
+    applyErrorState();
     m_inlinePrompt->show();
+}
+
+void InlinePromptView::hideError()
+{
+    // 新查询开始/成功时收起上一次的错误条；错误态没有挂起确认，
+    // 直接隐藏即可，不能走 settlePending/rejectPending 误伤确认流程。
+    if (!m_inlineIsError) {
+        return;
+    }
+    if (m_inlinePrompt) {
+        hideWidget();
+    }
 }
 
 void InlinePromptView::hide()

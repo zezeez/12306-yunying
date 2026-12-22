@@ -87,7 +87,7 @@ void WxNotifySettingsPage::build(QTabWidget *tab)
     hlayout->addStretch();
     vlayout->addLayout(hlayout);
     wxNotifyLabel = new QLabel;
-    wxNotifyLabel->setStyleSheet(_("color: red"));
+    wxNotifyLabel->setObjectName(QStringLiteral("formError"));
     QPushButton *testPb = new QPushButton(tr("测试"));
     connect(testPb, &QPushButton::clicked, this, [this] () {
         QString msg = _("云映测试消息，收到此消息说明通知配置成功");

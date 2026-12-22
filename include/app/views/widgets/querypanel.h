@@ -100,6 +100,9 @@ private slots:
     void onSwapClicked();
 
 private:
+    void syncDateChips(const QDate &date);
+    void refreshQueryButtonAppearance();
+
     const ConfigData *m_config = nullptr;
     core::ConfigService &m_configService;
     StationDirectory *m_directory = nullptr;
@@ -120,6 +123,8 @@ private:
     QMenu *m_moreMenu = nullptr;
     QAction *m_autoRefreshAction = nullptr;
     QAction *m_showPriceAction = nullptr;
+    QAction *m_refreshStatusAction = nullptr;
+    QList<QAction *> m_refreshIntervalActions;
     bool m_compact = false;
     bool m_autoRefreshEnabled = false;
     int m_autoRefreshSeconds = 15;

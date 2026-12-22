@@ -140,6 +140,7 @@ private slots:
     void showInlineConfirmation(const QString &title, const QString &question,
                                 FlowPromptStyle style, const FlowConfirmation &onYes);
     void showInlineError(const QString &title, const QString &message);
+    void hideInlineError();
     void hideInlinePrompt();
 
 public:

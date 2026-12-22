@@ -292,7 +292,8 @@ void TrainTableController::setGrabActiveChecker(std::function<bool()> checker)
 void TrainTableController::applyShowType(bool showPrice)
 {
     const int rowCount = m_model->rowCount();
-    const QBrush orange = QBrush(QColor(238, 118, 33));
+    // 与 TrainTableWidget 刷新路径共用同一票价色板（#B45309），避免两套 token。
+    const QBrush orange = TrainTableWidget::priceBrush();
     const QBrush black = QBrush(QColor(0, 0, 0));
     // 价格写在 ToolTip、余票写在 WhatsThis：两个角色互为备份，
     // 切换显示模式时不需要重新查询。

@@ -8,6 +8,7 @@
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QAction>
+#include <QActionGroup>
 #include <QIcon>
 #include <QLabel>
 #include <QMenu>
@@ -29,16 +30,6 @@
 
 namespace app {
 namespace {
-
-// 站名补全弹窗的样式（原先在 setStationNameCompleter 里复制了三份）。
-const char *const kCompleterStyle =
-    "background-color: #F5F5F5;"
-    "color: #000000;"
-    "border: 1px solid #BEBEBE;"
-    "border-radius: 5px;"
-    "padding: 2px 2px 2px 2px;"
-    "min-width: 8px;"
-    "font: 13px \"Arial\";";
 
 QString dateStorageFormat()
 {
@@ -215,6 +206,9 @@ QueryPanel::QueryPanel(const ConfigData *config, StationDirectory *directory, co
     connect(m_refreshIntervalCb, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, [this](int index) {
         m_autoRefreshSeconds = m_refreshIntervalCb->itemData(index).toInt();
+        for (QAction *action : m_refreshIntervalActions) {
+            action->setChecked(action->data().toInt() == m_autoRefreshSeconds);
+        }
         if (m_autoRefreshEnabled) {
             emit autoRefreshChanged(true, m_autoRefreshSeconds);
         }
@@ -222,7 +216,7 @@ QueryPanel::QueryPanel(const ConfigData *config, StationDirectory *directory, co
 
     // 窄窗口收纳：菜单里的开关与面板按钮双向同步，功能不因隐藏而丢失。
     m_morePb = new QToolButton;
-    m_morePb->setText(tr("更多"));
+    m_morePb->setText(tr("更多 ▾"));
     m_morePb->setObjectName(QStringLiteral("moreButton"));
     m_morePb->setPopupMode(QToolButton::InstantPopup);
     m_morePb->setToolTip(tr("显示选项、自动刷新与扩展查询入口"));
@@ -232,6 +226,27 @@ QueryPanel::QueryPanel(const ConfigData *config, StationDirectory *directory, co
     m_autoRefreshAction->setCheckable(true);
     m_showPriceAction = m_moreMenu->addAction(tr("显示票价"));
     m_showPriceAction->setCheckable(true);
+    // 刷新间隔子菜单：窄窗下下拉框被收纳，这里必须能改间隔；
+    // 与下拉框双向同步，且与下拉框同用的是 m_autoRefreshSeconds。
+    QMenu *intervalMenu = m_moreMenu->addMenu(tr("刷新间隔"));
+    auto *intervalGroup = new QActionGroup(intervalMenu);
+    for (int seconds : {5, 10, 15, 30, 60}) {
+        QAction *action = intervalMenu->addAction(tr("%1秒").arg(seconds));
+        action->setCheckable(true);
+        action->setData(seconds);
+        action->setChecked(seconds == m_autoRefreshSeconds);
+        intervalGroup->addAction(action);
+        m_refreshIntervalActions.append(action);
+        connect(action, &QAction::triggered, this, [this, seconds]() {
+            const int index = m_refreshIntervalCb->findData(seconds);
+            if (index >= 0) {
+                m_refreshIntervalCb->setCurrentIndex(index);
+            }
+        });
+    }
+    // 状态项：显示 setRefreshHint 的实时文案，不可触发。
+    m_refreshStatusAction = m_moreMenu->addAction(tr("已关闭"));
+    m_refreshStatusAction->setEnabled(false);
     m_morePb->setMenu(m_moreMenu);
     m_morePb->hide();
     m_row->addWidget(m_morePb);
@@ -276,7 +291,7 @@ InputCompleter *QueryPanel::createCompleter(QObject *parent)
 {
     InputCompleter *completer = new InputCompleter(m_completionIndex, parent);
     completer->setCaseSensitivity(Qt::CaseInsensitive);
-    completer->popup()->setStyleSheet(QString::fromLatin1(kCompleterStyle));
+    // 弹窗继承全局 QListView 主题，不再内联一套旧样式（起售查询对话框同）。
     connect(completer, &InputCompleter::stationActivated,
             this, [this](const QByteArray &stationName) { recordStationUsage(stationName); });
     return completer;
@@ -342,11 +357,26 @@ void QueryPanel::restoreFromConfig()
         m_configService.setQueryDate(normalized);
     }
     m_dateDe->setDateRange(curDate, curDate.addDays(14));
-    const int days = curDate.daysTo(effectiveDate);
-    if (QAbstractButton *button = m_dateGroup->button(days)) {
-        button->setChecked(true);
-    }
+    syncDateChips(effectiveDate);
     clearValidationError();
+}
+
+void QueryPanel::syncDateChips(const QDate &date)
+{
+    const int days = QDate::currentDate().daysTo(date);
+    QAbstractButton *matched = m_dateGroup->button(days);
+    // 无匹配 chip（如选了“大后天”）时，临时关闭互斥把旧选中清掉，
+    // 否则日期框已是新日期、chip 却停在旧的高亮上。
+    const bool needsReset = !matched;
+    if (needsReset) {
+        m_dateGroup->setExclusive(false);
+    }
+    for (QAbstractButton *button : m_dateGroup->buttons()) {
+        button->setChecked(button == matched);
+    }
+    if (needsReset) {
+        m_dateGroup->setExclusive(true);
+    }
 }
 
 void QueryPanel::setFlowBusy(bool busy)
@@ -355,16 +385,39 @@ void QueryPanel::setFlowBusy(bool busy)
     updateControlEnabled();
 }
 
+void QueryPanel::refreshQueryButtonAppearance()
+{
+    // 忙态切危险按钮（红色 + 危险描边），让“再点一次会停止”一眼可见；
+    // 空闲恢复主色查询按钮。重试态文案/tooltip/读屏名统一带 F5。
+    const QString normalName = QStringLiteral("queryButton");
+    const QString dangerName = QStringLiteral("dangerButton");
+    if (m_queryPb->objectName() != (m_queryBusy ? dangerName : normalName)) {
+        m_queryPb->setObjectName(m_queryBusy ? dangerName : normalName);
+        m_queryPb->style()->unpolish(m_queryPb);
+        m_queryPb->style()->polish(m_queryPb);
+    }
+    if (m_queryBusy) {
+        m_queryPb->setText(tr("停止查询"));
+        m_queryPb->setToolTip(tr("放弃本轮查询（在途请求会被中止）"));
+        m_queryPb->setAccessibleName(tr("停止查询"));
+    } else if (m_queryRetry) {
+        m_queryPb->setText(tr("重试查询"));
+        m_queryPb->setToolTip(tr("重试查询（F5）"));
+        m_queryPb->setAccessibleName(tr("重试查询（F5）"));
+    } else {
+        m_queryPb->setText(tr("查询"));
+        m_queryPb->setToolTip(tr("按当前条件查询余票（F5）"));
+        m_queryPb->setAccessibleName(tr("查询（F5）"));
+    }
+}
+
 void QueryPanel::setQueryBusy(bool busy)
 {
     m_queryBusy = busy;
     if (busy) {
         m_queryRetry = false;
     }
-    m_queryPb->setText(busy ? tr("停止查询") : (m_queryRetry ? tr("重试") : tr("查询")));
-    m_queryPb->setToolTip(busy ? tr("放弃本轮查询（在途请求会被中止）")
-                               : tr("按当前条件查询余票（F5）"));
-    m_queryPb->setAccessibleName(busy ? tr("停止查询") : tr("查询"));
+    refreshQueryButtonAppearance();
     updateControlEnabled();
 }
 
@@ -372,8 +425,7 @@ void QueryPanel::setQueryRetry(bool retry)
 {
     m_queryRetry = retry;
     if (!m_queryBusy) {
-        m_queryPb->setText(retry ? tr("重试") : tr("查询"));
-        m_queryPb->setAccessibleName(retry ? tr("重试查询") : tr("查询"));
+        refreshQueryButtonAppearance();
     }
 }
 
@@ -460,6 +512,10 @@ void QueryPanel::setRefreshHint(const QString &text)
 {
     if (m_refreshHint != nullptr) {
         m_refreshHint->setText(text);
+    }
+    // 更多菜单里的状态项也要实时反映，窄窗下这是唯一可见的状态出口。
+    if (m_refreshStatusAction != nullptr) {
+        m_refreshStatusAction->setText(tr("自动刷新：%1").arg(text));
     }
 }
 
@@ -589,13 +645,9 @@ void QueryPanel::onDateChanged(const QDate &date)
     const QString text = date.toString(dateStorageFormat());
     core::ConfigService &setting = m_configService;
     setting.setValue(core::kQueryTicketTourDate, text);
-    // 日期框与三个快捷 chip 共用同一个状态：手动改日期时 chip 跟着变。
-    const int days = QDate::currentDate().daysTo(date);
-    if (QAbstractButton *button = m_dateGroup->button(days)) {
-        if (!button->isChecked()) {
-            button->setChecked(true);
-        }
-    }
+    // 日期框与三个快捷 chip 共用同一个状态：手动改日期时 chip 跟着变，
+    // 选了非快捷日期时旧 chip 取消高亮。
+    syncDateChips(date);
     clearValidationError();
     emit selectionChanged();
 }

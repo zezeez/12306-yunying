@@ -49,6 +49,8 @@ void paintStationCell(QPainter *painter,
     painter->save();
     painter->setRenderHint(QPainter::Antialiasing);       // 抗锯齿
     painter->setRenderHints(QPainter::SmoothPixmapTransform); // 平滑像素图变换
+    // 图标 16x16 垂直居中，不再从单元格顶部起画。
+    rect.setY(rect.y() + (rect.height() - 16) / 2);
     rect.setWidth(16);
     rect.setHeight(16);
     painter->drawPixmap(rect, isTerminal ? terminalIcon : passIcon);
@@ -85,9 +87,10 @@ void paintBadge(QPainter *painter,
     painter->save();
     QRect rect = opt.rect;
     rect.setLeft(rect.left() + offset);
-    rect.setTopLeft(QPoint(rect.x(), rect.y() + 2));
     rect.setWidth(16);
-    rect.setHeight(opt.rect.height() - 4);
+    // 徽标固定 16x16 并垂直居中，不再随行高拉伸成 16x26。
+    rect.setY(rect.y() + (rect.height() - 16) / 2);
+    rect.setHeight(16);
     painter->setRenderHint(QPainter::Antialiasing);       // 抗锯齿
     painter->setRenderHints(QPainter::SmoothPixmapTransform); // 平滑像素图变换
     painter->drawPixmap(rect, icon);
@@ -183,13 +186,16 @@ void IconDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, 
 
         const int spendDays = index.data(Qt::UserRole).toInt();
         if (spendDays > 0) {
-            // 7pt 小字只在跨天时出现；缓存为静态字体，避免每个可见行反复构造。
-            static const QFont smallFont([]() {
-                QFont font;
-                font.setPointSize(7);
-                return font;
-            }());
-            painter->setFont(smallFont);
+            // 跨天角标跟随表格字体，仅把字号压到约 7pt 并缓存，避免每行构造。
+            // 用 opt.font 的 family 而非独立默认字体，DPI/字体切换时与表格一致。
+            const int smallPx = qMax(7, QFontMetrics(opt.font).height() * 2 / 3);
+            if (m_smallFontPx != smallPx) {
+                QFont font = opt.font;
+                font.setPixelSize(smallPx);
+                m_smallFontCache = font;
+                m_smallFontPx = smallPx;
+            }
+            painter->setFont(m_smallFontCache);
             text = _("+%1").arg(spendDays);
             rect = painter->boundingRect(opt.rect.x() + opt.rect.width() - 18,
                                          opt.rect.y() - 5,

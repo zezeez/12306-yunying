@@ -86,6 +86,12 @@ QPushButton#linkButton:hover {
   color: #154D7D;
   text-decoration: underline;
 }
+QPushButton#linkButton:focus {
+  color: #0D3E68;
+  text-decoration: underline;
+  outline: 1px solid #1F6FB2;
+  outline-offset: 1px;
+}
 
 QSplitter::handle {
   background: #E3E8EF;
@@ -127,8 +133,12 @@ QPushButton:hover {
 QPushButton:pressed {
   background-color: #C3DEF6;
 }
+/* 键盘焦点：浅蓝底 + 亮蓝描边，与 hover 的灰蓝描边明显区分。
+   注意 ID 选择器（linkButton/chipButton/displayToggle/primaryButton 等）
+   优先级高于这里，各自必须单独写 :focus，否则焦点态被常态覆盖。 */
 QPushButton:focus {
-  border-color: #2F80C8;
+  background-color: #CFE3F7;
+  border-color: #1F6FB2;
   outline: none;
 }
 QPushButton:disabled {
@@ -155,7 +165,10 @@ QPushButton#queryButton:pressed {
 }
 QPushButton#primaryButton:focus,
 QPushButton#queryButton:focus {
-  border-color: #0D3E68;
+  background-color: #0D3E68;
+  border: 2px solid #0D3E68;
+  outline: 2px solid #8EBDE4;
+  outline-offset: 1px;
 }
 QPushButton#primaryButton:disabled,
 QPushButton#queryButton:disabled {
@@ -178,7 +191,10 @@ QPushButton#dangerButton:pressed {
   background-color: #7F1D1D;
 }
 QPushButton#dangerButton:focus {
-  border-color: #7F1D1D;
+  background-color: #7F1D1D;
+  border: 2px solid #7F1D1D;
+  outline: 2px solid #F4A9A9;
+  outline-offset: 1px;
 }
 QPushButton#dangerButton:disabled {
   background-color: #E7B4B4;
@@ -205,6 +221,12 @@ QToolButton {
 QToolButton:hover {
   background-color: #EAF3FC;
 }
+QToolButton:focus {
+  background-color: #CFE3F7;
+  border-color: #1F6FB2;
+  outline: 1px solid #1F6FB2;
+  outline-offset: 1px;
+}
 QToolButton:checked {
   background-color: #D7EAFB;
   border-color: #8EBDE4;
@@ -223,11 +245,17 @@ QLineEdit {
   selection-color: #10263A;
 }
 
-/* 伪状态必须分别写全：`QLineEdit:hover,focus` 里的 focus 不是有效选择器。 */
-QLineEdit:hover,
-QLineEdit:focus {
+/* 伪状态必须分别写全：`QLineEdit:hover,focus` 里的 focus 不是有效选择器。
+   限定 :enabled：禁用态不应再显示白底蓝边的“可用”外观。 */
+QLineEdit:hover:enabled,
+QLineEdit:focus:enabled {
     background-color: #F4F9FF;
     border-color: #66A9DE;
+}
+QLineEdit:disabled {
+    background-color: #EEF1F4;
+    color: #9AA7B4;
+    border-color: #DCE2E8;
 }
 
 QLineEdit[echoMode="2"] {
@@ -357,15 +385,6 @@ QTableView::item:selected:hover {
   color: #FFFFFF;
 }
 
-QTableView QTableCornerButton::section {
-  background: #E0EEEE;
-  border: 2px outset #E0EEEE;
-}
-
-QTableView::indicator:unchecked {
-  background-color: #d7d6d5;
-}
-
 QDockWidget {
   border: 1px solid #DCE6EF;
   color: #274B6D;
@@ -451,18 +470,18 @@ QListWidget#settingsCategories::item:hover:!selected {
 
 
 QMenu {
-  background-color: white;
-  margin: 2px; /* some spacing around the menu */
+  background-color: #FFFFFF;
+  border: 1px solid #DCE6EF;
+  border-radius: 6px;
+  margin: 2px;
 }
 
 QMenu::item {
-  padding: 2px 25px 2px 20px;
-  border: 1px solid transparent; /* reserve space for selection border */
+  padding: 5px 25px 5px 20px;
+  border: 1px solid transparent;
 }
 
 QMenu::item:selected {
-  /*border-color: darkblue;*/
-  /*background: rgba(100, 100, 100, 150);*/
   background-color: #2F80C8;
   color: #FFFFFF;
 }
@@ -478,8 +497,8 @@ QMenu::icon:checked { /* appearance of a 'checked' icon */
 }
 
 QMenu::separator {
-  height: 2px;
-  background: lightblue;
+  height: 1px;
+  background: #E3E8EF;
   margin-left: 10px;
   margin-right: 5px;
 }
@@ -490,41 +509,37 @@ QMenu::indicator {
 }
 
 QMenuBar {
-  background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                                    stop:0 lightgray, stop:1 darkgray);
+  background-color: #FFFFFF;
+  color: #274B6D;
 }
 
 QMenuBar::item {
-  spacing: 3px; /* spacing between menu bar items */
-  padding: 1px 4px;
+  spacing: 3px;
+  padding: 4px 10px;
   background: transparent;
   border-radius: 4px;
 }
 
-QMenuBar::item:selected { /* when selected using mouse or keyboard */
-  background: #a8a8a8;
+QMenuBar::item:selected {
+  background: #EAF3FC;
+  color: #16568C;
 }
 
 QMenuBar::item:pressed {
-  background: #888888;
+  background: #D7EAFB;
 }
 
 QProgressBar {
-    border: 2px solid grey;
-    border-radius: 5px;
+    border: 1px solid #DCE6EF;
+    border-radius: 4px;
     text-align: center;
+    background: #F2F8FE;
 }
 
 QProgressBar::chunk {
-    background-color: #05B8CC;
-    width: 20px;
+    background-color: #2F80C8;
+    border-radius: 4px;
 }
-
-/*QProgressBar::chunk {
-    background-color: #CD96CD;
-    width: 10px;
-    margin: 0.5px;
-}*/
 
 QTabWidget::pane { /* The tab widget frame */
     border-top: 2px solid #C2C7CB;
@@ -697,10 +712,11 @@ QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {
 }
 
 QToolTip {
-    border: 2px solid darkkhaki;
-    padding: 5px;
-    border-radius: 3px;
-    opacity: 200;
+    background-color: #FFFFFF;
+    color: #274B6D;
+    border: 1px solid #C7DCF0;
+    padding: 4px 8px;
+    border-radius: 4px;
 }
 
 /* QCalendarWidget：与主界面一致的蓝色扁平风格。
@@ -783,6 +799,21 @@ QLabel#fieldError {
     font-size: 12px;
 }
 
+/* 非模态确认/错误条：QFrame 容器统一背景，error 态走红色主题。
+   与 QLabel#tableEmptyState[error] 共享同一套错误色板。 */
+QFrame#inlinePrompt {
+    background: #EAF3FC;
+    border: 1px solid #C7DCF0;
+    border-radius: 6px;
+}
+QFrame#inlinePrompt[error="true"] {
+    background: #FEF2F2;
+    border: 1px solid #FECACA;
+}
+QFrame#inlinePrompt[error="true"] QLabel#inlinePromptLabel {
+    color: #B91C1C;
+}
+
 QLineEdit[error="true"],
 QDateEdit[error="true"],
 QComboBox[error="true"] {
@@ -828,6 +859,11 @@ QPushButton#chipButton:checked {
     color: #123B6D;
     font-weight: 600;
 }
+QPushButton#chipButton:focus {
+    border: 2px solid #2F80C8;
+    outline: 1px solid #2F80C8;
+    outline-offset: 1px;
+}
 
 QPushButton#displayToggle {
     min-width: 0;
@@ -846,6 +882,10 @@ QPushButton#displayToggle:checked {
 
 QPushButton#displayToggle:checked:hover {
     background: #1A5E99;
+}
+QPushButton#displayToggle:focus {
+    outline: 2px solid #2F80C8;
+    outline-offset: 1px;
 }
 
 /* ---------- 表格空状态 / 轻提示 ---------- */
