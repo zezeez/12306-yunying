@@ -29,6 +29,9 @@ public:
 
     // 写入行数据，返回本轮是否真正改写了行（false = 整表未变，可跳过排序）。
     bool showRows(const core::TrainRowResult &result);
+    // 模型行被外部清空（查询条件变更/查询失败）时重置缓存，
+    // 保证下一轮重建 item。
+    void reset();
 
     // 余票文本 → 颜色。switchTableTicketShowType() 从"票价"切回"余票"时也要用它重刷颜色，
     // 所以暴露成静态函数。
@@ -43,6 +46,8 @@ private:
     // 跳过整行写入，让"值没变就不 setData"从单元格级提升到行级，减少高频轮询下
     // 的角色写入；同时替代旧的 QByteArray 指纹，省去每行的多次小堆分配。
     QVector<core::TrainRow> m_lastRows;
+    // 上一轮写入的行数：只有在行数增长时才需要扫描并补建空 item。
+    int m_lastRowCount = 0;
 
     QTableView *m_view = nullptr;
     QStandardItemModel *m_model = nullptr;

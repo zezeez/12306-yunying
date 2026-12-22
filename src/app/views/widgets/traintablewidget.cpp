@@ -6,10 +6,11 @@
 
 #include <QtGlobal>
 
+#include <array>
+
 #include <QBrush>
 #include <QColor>
 #include <QFont>
-#include <QMap>
 #include <QStringList>
 #include <QModelIndex>
 #include <QStandardItem>
@@ -36,11 +37,19 @@ public:
     }
 };
 
+// 写前比较：QStandardItemModel::setData 即使写入相同值也会 emit dataChanged 并使
+// 布局失效。高频轮询里绝大多数排序键/类型位没变，比较后再写可省掉大量无效信号。
+void setDataIfChanged(QStandardItemModel *model, const QModelIndex &index,
+                      const QVariant &value, int role)
+{
+    if (model != nullptr && index.isValid() && model->data(index, role) != value) {
+        model->setData(index, value, role);
+    }
+}
+
 void setSortKey(QStandardItemModel *model, const QModelIndex &index, qint64 key)
 {
-    if (model != nullptr && index.isValid()) {
-        model->setData(index, key, ETRAINTABLESORTROLE);
-    }
+    setDataIfChanged(model, index, key, ETRAINTABLESORTROLE);
 }
 
 const QColor kGreen(27, 127, 59);        // 有余票：深绿，白底对比度 ≥ 4.5:1
@@ -99,15 +108,14 @@ bool rowEquals(const core::TrainRow &a, const core::TrainRow &b)
 // 只列有数据的席别（文本为 "--" 的不列），按"二等 → 一等 → 商务 → 卧铺 → 座票"排序。
 QString seatSummaryText(const core::TrainRow &row)
 {
-    static const QVector<core::PriceBucket> order = {
-        core::PriceBucket::Second,          core::PriceBucket::First,
-        core::PriceBucket::SpecialSeat,     core::PriceBucket::PremiumFirst,
-        core::PriceBucket::SoftSleeper,     core::PriceBucket::HardSleeper,
-        core::PriceBucket::DeluxeSoftSleeper, core::PriceBucket::SoftSeat,
-        core::PriceBucket::HardSeat,        core::PriceBucket::NoSeat,
-        core::PriceBucket::Other,
+    // 固定顺序的档位→标签表，按 PriceBucket 整数值直接索引。
+    // 旧实现每行构造一个 QMap<PriceBucket,QString>（红黑树节点堆分配）+ 两次
+    // QMap 查找；改为栈上定长数组，抢票高频刷新下省掉这些小分配。
+    struct BucketLabel {
+        core::PriceBucket bucket;
+        QString label;
     };
-    static const QMap<core::PriceBucket, QString> labels = {
+    static const BucketLabel kOrder[] = {
         {core::PriceBucket::Second, _("二等")},
         {core::PriceBucket::First, _("一等")},
         {core::PriceBucket::SpecialSeat, _("商务")},
@@ -120,17 +128,20 @@ QString seatSummaryText(const core::TrainRow &row)
         {core::PriceBucket::NoSeat, _("无座")},
         {core::PriceBucket::Other, _("其他")},
     };
-    QMap<core::PriceBucket, QString> byBucket;
+    constexpr int kBucketCount = int(core::PriceBucket::Other) + 1;
+    std::array<QString, kBucketCount> byBucket;
     for (const core::TrainSeatCell &cell : row.seats) {
-        if (cell.hasText && !cell.text.isEmpty() && cell.text != _("--")) {
-            byBucket.insert(cell.bucket, cell.text);
+        const int bucket = int(cell.bucket);
+        if (bucket >= 0 && bucket < kBucketCount && cell.hasText
+            && !cell.text.isEmpty() && cell.text != _("--")) {
+            byBucket[bucket] = cell.text;
         }
     }
     QStringList parts;
-    for (core::PriceBucket bucket : order) {
-        const auto it = byBucket.constFind(bucket);
-        if (it != byBucket.constEnd()) {
-            parts.append(labels.value(bucket) + _(":") + it.value());
+    for (const BucketLabel &entry : kOrder) {
+        const QString &text = byBucket[int(entry.bucket)];
+        if (!text.isEmpty()) {
+            parts.append(entry.label + _(":") + text);
         }
     }
     return parts.isEmpty() ? _("--") : parts.join(_("  "));
@@ -207,6 +218,12 @@ void TrainTableWidget::applySeatColor(const QString &remain, QStandardItemModel 
     }
 }
 
+void TrainTableWidget::reset()
+{
+    m_lastRows.clear();
+    m_lastRowCount = 0;
+}
+
 bool TrainTableWidget::showRows(const core::TrainRowResult &result)
 {
     if (m_view == nullptr || m_model == nullptr) {
@@ -236,15 +253,20 @@ bool TrainTableWidget::showRows(const core::TrainRowResult &result)
     // 已存在的 item 直接复用（含其 BackgroundRole/DecorationRole 等角色），
     // 不再每轮 new 一遍——否则 writeRow 里"值没变就不 setData"全部失效，
     // 高频抢票时每秒产生近万次对象分配与析构。
+    // 只有行数增长时才新增了没有 item 的行；行数不变/减少时 0..rowCount-1 的
+    // item 上一轮已建好，无需再全表扫描一遍（300 行 × 19 列 = 5700 次判空）。
     bool hadMissingItem = false;
-    for (int row = 0; row < rowCount; ++row) {
-        for (int column = 0; column < ETRAINTABLECOLUMNENDTOTAL; ++column) {
-            if (m_model->item(row, column) == nullptr) {
-                m_model->setItem(row, column, new SortableTrainItem);
-                hadMissingItem = true;
+    if (rowCount > m_lastRowCount) {
+        for (int row = 0; row < rowCount; ++row) {
+            for (int column = 0; column < ETRAINTABLECOLUMNENDTOTAL; ++column) {
+                if (m_model->item(row, column) == nullptr) {
+                    m_model->setItem(row, column, new SortableTrainItem);
+                    hadMissingItem = true;
+                }
             }
         }
     }
+    m_lastRowCount = rowCount;
 
     // 整表跳过判定：按行序逐行结构化比较。controller 在写完行后会 sortByColumn
     // 重排模型行序，所以写入始终按 result 顺序覆盖 0..N，不能按行号局部跳过；
@@ -365,7 +387,8 @@ void TrainTableWidget::writeRow(int rowIndex, const core::TrainRow &row)
             SETZINENG(type, row.zineng);
             SETDONGGAN(type, row.donggan);
         }
-        m_model->setData(index, type, Qt::UserRole);
+        // 值变了才写：类型位仍在每次 writeRow 中计算，角色残留防护不变。
+        setDataIfChanged(m_model, index, type, Qt::UserRole);
 
         if (cell.hasText && shownText(index) != cell.text) {
             m_model->setData(index, cell.text, Qt::DisplayRole);
@@ -386,9 +409,10 @@ void TrainTableWidget::writeRow(int rowIndex, const core::TrainRow &row)
 
     // 余票摘要：精简模式下唯一的一行概览。完整模式下列会被隐藏，但数据仍照写，
     // 这样用户在"显示全部席别列/精简"之间来回切时不需要重查。
+    // 摘要计算只做一次（旧代码在条件判断和赋值里各算一次，每次都构造 QMap + join）。
     index = m_model->index(rowIndex, ESEATSUMMARYCOL);
-    if (shownText(index) != seatSummaryText(row)) {
-        const QString summary = seatSummaryText(row);
+    const QString summary = seatSummaryText(row);
+    if (shownText(index) != summary) {
         m_model->setData(index, summary, Qt::DisplayRole);
         m_model->setData(index, summary, Qt::ToolTipRole);
         m_model->setData(index, QBrush(kDurationSlateGray), Qt::ForegroundRole);
@@ -400,12 +424,13 @@ void TrainTableWidget::writeRow(int rowIndex, const core::TrainRow &row)
     if (shownText(index) != row.remark) {
         m_model->setData(index, row.remark, Qt::DisplayRole);
     }
-    m_model->setData(index, row.trainCode, RemarkTrainCodeRole);
-    m_model->setData(index, row.fromStationName, RemarkFromStationRole);
-    m_model->setData(index, row.toStationName, RemarkToStationRole);
-    m_model->setData(index, row.remarkShowsButton, RemarkShowButtonRole);
-    m_model->setData(index, Qt::AlignCenter, Qt::TextAlignmentRole);
-    m_model->setData(index, row.remark.length() > 4 ? QVariant(row.remark) : QVariant(),
+    setDataIfChanged(m_model, index, row.trainCode, RemarkTrainCodeRole);
+    setDataIfChanged(m_model, index, row.fromStationName, RemarkFromStationRole);
+    setDataIfChanged(m_model, index, row.toStationName, RemarkToStationRole);
+    setDataIfChanged(m_model, index, row.remarkShowsButton, RemarkShowButtonRole);
+    setDataIfChanged(m_model, index, Qt::AlignCenter, Qt::TextAlignmentRole);
+    setDataIfChanged(m_model, index,
+                     row.remark.length() > 4 ? QVariant(row.remark) : QVariant(),
                      Qt::ToolTipRole);
 }
 

@@ -179,6 +179,11 @@ void TrainTableController::clearRows()
     m_model->removeRows(0, m_model->rowCount());
     // 行已清空：让下一次 refreshSelectedRows 无条件重算，避免旧缓存让它跳过。
     m_hasAppliedSelection = false;
+    // 同步重置 writer 的行缓存，否则下一轮行数未增长时会误判"item 已存在"，
+    // 跳过补建导致表格空白（模型行已被 removeRows 删除）。
+    if (m_writer != nullptr) {
+        m_writer->reset();
+    }
     updateEmptyState();
 }
 
