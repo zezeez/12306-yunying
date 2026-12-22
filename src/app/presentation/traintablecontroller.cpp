@@ -151,17 +151,21 @@ QTableView *TrainTableController::view() const
 
 void TrainTableController::showRows(const core::TrainRowResult &result)
 {
-    // QStandardItemModel 不会给后续覆盖的行自动重排：刷新前记下用户选的排序列，
-    // 写完行后显式再排一次，避免"表头箭头还在、行序却回到服务端顺序"。
-    QHeaderView *header = m_view->horizontalHeader();
-    const int sortColumn = header != nullptr ? header->sortIndicatorSection() : -1;
-    const Qt::SortOrder sortOrder = header != nullptr ? header->sortIndicatorOrder()
-                                                      : Qt::AscendingOrder;
     // 表格行数据与角色写入都交给 TrainTableWidget；这里只做转发，
-    // 保证"渲染入口"只有一个。
-    m_writer->showRows(result);
-    if (header != nullptr && sortColumn >= 0 && sortColumn < ETRAINTABLECOLUMNENDTOTAL) {
-        m_view->sortByColumn(sortColumn, sortOrder);
+    // 保证"渲染入口"只有一个。writer 返回本轮是否真正改写了行：
+    // 整表未变时行序保持上一轮排序结果，跳过排序省掉每轮 O(N log N) 比较。
+    const bool rowsChanged = m_writer->showRows(result);
+    if (rowsChanged) {
+        // QStandardItemModel 不会给覆盖的行自动重排：行重写后按表头箭头再排一次，
+        // 避免"表头箭头还在、行序却回到服务端顺序"。用户直接点表头改排序时 Qt
+        // 自身会重排，不依赖这里。
+        QHeaderView *header = m_view->horizontalHeader();
+        const int sortColumn = header != nullptr ? header->sortIndicatorSection() : -1;
+        const Qt::SortOrder sortOrder = header != nullptr ? header->sortIndicatorOrder()
+                                                          : Qt::AscendingOrder;
+        if (header != nullptr && sortColumn >= 0 && sortColumn < ETRAINTABLECOLUMNENDTOTAL) {
+            m_view->sortByColumn(sortColumn, sortOrder);
+        }
     }
     // 表格行是整体重建的：showRows 会把每列的 QStandardItem 换成新对象，
     // 旧 item 上的"勾"(DecorationRole)和浅蓝底(BackgroundRole)随之丢失。

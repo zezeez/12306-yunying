@@ -207,10 +207,10 @@ void TrainTableWidget::applySeatColor(const QString &remain, QStandardItemModel 
     }
 }
 
-void TrainTableWidget::showRows(const core::TrainRowResult &result)
+bool TrainTableWidget::showRows(const core::TrainRowResult &result)
 {
     if (m_view == nullptr || m_model == nullptr) {
-        return;
+        return false;
     }
 
     // 批量刷新：先插入行、再屏蔽信号，顺序不能颠倒。
@@ -272,6 +272,7 @@ void TrainTableWidget::showRows(const core::TrainRowResult &result)
 
     m_model->blockSignals(false);
     m_view->setUpdatesEnabled(true);
+    return !unchanged;
 }
 
 void TrainTableWidget::writeRow(int rowIndex, const core::TrainRow &row)
