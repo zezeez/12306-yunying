@@ -5,6 +5,7 @@
 #include "core/config/config_keys.h"
 #include "core/log/log_bus.h"
 
+#include <QAtomicPointer>
 #include <QElapsedTimer>
 #include <QMutex>
 #include <QMutexLocker>
@@ -60,11 +61,22 @@ core::SecretCodec::Result failure(const QString &error)
 class SecretWorker : public QThread
 {
 public:
-    // 进程存活期常驻的单例串行工作线程。以堆上泄漏方式常驻（不在退出时析构 QThread，
-    // 避免运行中线程被析构的断言/UB）；退出时的在途任务由 waitForPending() 先行 drain。
+    // #11：惰性创建。DPAPI 等同步后端不需要 offload，进程全程不创建 worker；
+    // 退出时的 waitForPending()/hasPendingTasks() 也不得为了"查询"而把线程拉起来。
+    // 只有真正有任务要 offload 时才创建（见 submitOffload）；创建后以堆上泄漏
+    // 方式常驻（不在退出时析构 QThread，避免运行中线程被析构的断言/UB）。
+    static SecretWorker *existing()
+    {
+        return s_instance.loadAcquire();
+    }
+
     static SecretWorker &self()
     {
-        static SecretWorker *worker = new SecretWorker();
+        SecretWorker *worker = s_instance.loadAcquire();
+        if (worker == nullptr) {
+            worker = new SecretWorker();
+            s_instance.storeRelease(worker);
+        }
         return *worker;
     }
 
@@ -161,7 +173,10 @@ private:
         bool done = false;
     };
 
+    // #11：只有 self() 首次真正需要 offload 时才 new + start；单纯查询不触发。
     SecretWorker() { start(); }
+
+    static QAtomicPointer<SecretWorker> s_instance;
 
     QMutex m_mutex;
     QWaitCondition m_workReady;   // worker 等待新任务
@@ -172,6 +187,8 @@ private:
 
 // offload 等待上限：与旧实现的 20s 一致，后端卡死时不让调用线程无限期阻塞。
 constexpr qint64 kOffloadTimeoutMs = 20000;
+
+QAtomicPointer<SecretWorker> SecretWorker::s_instance = nullptr;
 
 core::SecretCodec::Result runSecretTask(const std::function<core::SecretCodec::Result()> &task,
                                         bool offloadFromGuiThread,
@@ -198,14 +215,19 @@ void SecretStore::waitForPending(core::LogBus *logBus)
     // 上限取后端自身超时（20s）再加余量，避免后端卡死时进程退出被无限拖住。
     // DPAPI 同步后端不走 offload，恒无在途任务，立即返回。
     constexpr qint64 kMaxWaitMs = 30000;
-    if (!SecretWorker::self().waitForIdle(kMaxWaitMs) && logBus != nullptr) {
+    // #11：worker 未创建（同步后端全程没 offload）时无需等待，也不为了"查询"而
+    // 把线程拉起来。有界等待与超时日志保持原样。
+    SecretWorker *worker = SecretWorker::existing();
+    if (worker != nullptr && !worker->waitForIdle(kMaxWaitMs) && logBus != nullptr) {
         logBus->post(QStringLiteral("凭据服务退出等待超时，仍有在途任务未结束"));
     }
 }
 
 bool SecretStore::hasPendingTasks()
 {
-    return SecretWorker::self().hasPending();
+    // #11：未创建 worker 直接返回 false，不触发惰性创建。
+    SecretWorker *worker = SecretWorker::existing();
+    return worker != nullptr && worker->hasPending();
 }
 
 core::SecretCodec::Result SecretStore::protect(const QString &key, const QString &plain)

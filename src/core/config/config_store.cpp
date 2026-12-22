@@ -36,6 +36,38 @@ QSet<QString> gUndecodableSecrets;
 // 绝不拿旧后端加密的密文当新后端的结果写盘。
 QHash<QString, QPair<const SecretCodec *, QPair<QString, QString>>> gSecretProtectCache;
 
+// #11：解密方向的明文缓存，按 (codec, 密文) 索引。value() 每次读秘密键都会
+// decodeSecret()，macOS/Linux 上这是嵌套事件循环 + 最多 20s 后端等待；同一份
+// 密文在进程内被反复读取没有理由重复解密。密文里带 codec 指针，切换后端后
+// 缓存自动失效。解密成功后同时回填 protect 缓存（明文→密文），使启动后第一次
+// 整份提交不再对未变化的秘密键重复 protect。
+QHash<QString, QPair<const SecretCodec *, QString>> gSecretDecodeCache;
+
+// 带缓存的解密：命中 (codec, 密文) 直接返回明文；成功后回填两个方向的缓存。
+core::SecretCodec::Result decodeSecretCached(const QString &key, const QString &stored)
+{
+    const SecretCodec *codec = core::secretCodec();
+    if (codec == nullptr) {
+        // 没有装实现时保持原语义（core 单测可独立运行）。
+        return core::SecretCodec::Result{stored, true, QString()};
+    }
+    {
+        QMutexLocker locker(&gStateMutex);
+        const auto it = gSecretDecodeCache.constFind(stored);
+        if (it != gSecretDecodeCache.constEnd() && it->first == codec) {
+            return core::SecretCodec::Result{it->second, true, QString()};
+        }
+    }
+    const core::SecretCodec::Result decoded = core::decodeSecret(key, stored);
+    if (decoded.ok) {
+        QMutexLocker locker(&gStateMutex);
+        gSecretDecodeCache.insert(stored, qMakePair(codec, decoded.value));
+        // 回填 (明文→密文)：下次 setValue 同一明文直接复用这份密文，不再 protect。
+        gSecretProtectCache.insert(key, qMakePair(codec, qMakePair(decoded.value, stored)));
+    }
+    return decoded;
+}
+
 // N37：删除秘密键时必须同时作废 (明文→密文) 缓存。否则后端条目已被 codec->remove()
 // 删掉，而再次 setValue 同一明文会命中旧缓存、把悬空的 keychain/libsecret 标记
 // 写回 QSettings，下次启动解不开。调用方不得在持 gStateMutex 时进入 codec->remove()
@@ -44,6 +76,9 @@ void clearSecretProtectCache(const QString &key)
 {
     QMutexLocker locker(&gStateMutex);
     gSecretProtectCache.remove(key);
+    // #11：解密缓存按密文索引、无法按 key 反查；删除秘密键后清空整个明文缓存
+    // （条目数等于秘密键个数，代价很小），避免下次读到旧密文命中过期明文。
+    gSecretDecodeCache.clear();
 }
 
 } // namespace
@@ -204,7 +239,7 @@ QVariant ConfigStore::value(const QString &key, const QVariant &fallback) const
         if (binding != nullptr && binding->secret) {
             // 秘密字段：磁盘上只有密文，编解码只在持久化层做这一次。
             // value() 对外永远返回模型明文，调用方不需要（也不应该）自己解密。
-            const auto decoded = decodeSecret(key, stored.toString());
+            const auto decoded = decodeSecretCached(key, stored.toString());
             if (!decoded.ok) {
                 // 解不开必须显式报错：不能把密文/乱码静默当成"没设置密码"或
                 // "密码错误"交给调用方。
