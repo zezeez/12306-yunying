@@ -3,6 +3,7 @@
 #include "core/log/log_bus.h"
 
 #include <QCoreApplication>
+#include <QElapsedTimer>
 #include <QDir>
 #include <QFileInfo>
 #include <QHostAddress>
@@ -23,6 +24,10 @@ constexpr int kTerminateGraceMs = 1500;
 // R2-P1-05：kill 后轮询确认进程退出的节奏与预算。
 constexpr int kKillPollMs = 20;
 constexpr int kKillWaitBudgetMs = 2000;
+// #10：析构期有界等待辅助进程真正退出的预算。远小于 ~QProcess 隐式的
+// waitForFinished(30000)，保证网络线程退出不被拖成半分钟；Unix 上 SIGTERM
+// 通常几毫秒内结束，Windows 上 kill() 后也在几十毫秒内回收。
+constexpr int kDestructKillWaitMs = 1500;
 } // namespace
 
 Config parseConfig(const QString &ipText, bool enabled, int port, QString *error)
@@ -137,8 +142,13 @@ Controller::Controller(Runtime &runtime, core::LogBus *log, QString program, QOb
 
 Controller::~Controller()
 {
-    // 析构仍在网络线程：只 terminate + disconnect，绝不 waitFor*。
-    // 正在终止的旧进程（m_process 已置空）也必须收掉，否则端口与管道句柄泄漏。
+    // #10：析构发生网络线程退出期，事件循环即将停止——正常 stop() 依赖的
+    // finished/kill 兜底定时器不会再被派发。若这里直接 finalizeProcess()，
+    // deleteLater 的 DeferredDelete 要么永不执行（对象泄漏），要么在 ~QProcess
+    // 析构运行中的进程时隐式 kill()+waitForFinished(30000) 阻塞网络线程，而
+    // GUI 线程正卡在 BlockingQueuedConnection / netThread.wait() 上。
+    // 因此析构期先礼后兵：terminate() 给一个短宽限，仍未退出就 kill()，再用
+    // 有界轮询确认进程真正退出后才 deleteLater。预算远小于 30s 隐式等待。
     m_generation.invalidate();
     clearStartTimeout();
     QPointer<QProcess> process = m_process ? m_process : m_terminatingProcess;
@@ -146,6 +156,23 @@ Controller::~Controller()
         QObject::disconnect(process.data(), nullptr, nullptr, nullptr);
         if (process->state() != QProcess::NotRunning) {
             process->terminate();
+            QElapsedTimer waited;
+            waited.start();
+            while (process->state() != QProcess::NotRunning
+                   && !waited.hasExpired(kDestructKillWaitMs)) {
+                // 析构期没有事件循环驱动 finished 信号，只能短睡轮询 state()。
+                // msleep 只阻塞网络线程自身，不派发事件，不会重入其它回调。
+                QThread::msleep(kKillPollMs);
+            }
+            if (process->state() != QProcess::NotRunning) {
+                // 宽限期内 terminate 无响应（Windows 无窗口 GUI 助手常见），kill 兜底。
+                process->kill();
+                waited.restart();
+                while (process->state() != QProcess::NotRunning
+                       && !waited.hasExpired(kDestructKillWaitMs)) {
+                    QThread::msleep(kKillPollMs);
+                }
+            }
         }
         finalizeProcess(process);
     }

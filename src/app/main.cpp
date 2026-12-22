@@ -285,7 +285,13 @@ int main(int argc, char *argv[])
     // 统一顺序：先停事件循环、等线程结束；上下文对象由 finished → deleteLater
     // 在该线程的收尾阶段自行释放。主线程不再 delete 任何属于网络线程的对象。
     netThread.quit();
-    netThread.wait();
+    // #10：有界等待网络线程收尾，避免任何残留阻塞（如 CDN 子进程回收）把整个
+    // 进程退出无限期挂住；超时输出诊断后继续退出，不再无期限等待。
+    constexpr int kNetThreadWaitMs = 10000;
+    if (!netThread.wait(kNetThreadWaitMs)) {
+        logBus.post(QObject::tr("网络线程在 %1 ms 内未退出，进程继续执行退出流程")
+                        .arg(kNetThreadWaitMs));
+    }
 
     // 配置最后一次落盘：先同步 drain 在途凭据任务（a.exec() 已停，不能再靠
     // 事件循环释放 busyMutex），再整份提交，保证"界面点过的每一项"都等于磁盘上的值。
