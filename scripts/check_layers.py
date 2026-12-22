@@ -58,7 +58,7 @@ QT_CORE_HEADERS = frozenset({
     "QList", "QMap", "QMetaObject", "QMetaType", "QMutex", "QMutexLocker", "QMultiHash",
     "QObject", "QPair", "QPointer", "QRandomGenerator", "QReadLocker",
     "QReadWriteLock", "QRegularExpression", "QScopedPointer", "QSet",
-    "QSettings", "QSharedPointer", "QStandardPaths", "QString", "QStringList",
+    "QSettings", "QSharedPointer", "QStandardPaths", "QString", "QStringList", "QStringView",
     "QTextStream", "QThread", "QTime", "QTimer", "QUrl", "QUrlQuery",
     "QVariant", "QVariantList", "QVariantMap", "QVector", "QWriteLocker", "QtGlobal",
     "QXmlStreamReader", "QXmlStreamWriter",

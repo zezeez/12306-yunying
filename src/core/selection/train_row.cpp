@@ -10,6 +10,7 @@
 #include <QChar>
 #include <QHash>
 #include <QPair>
+#include <QStringView>
 #include <limits>
 #include <optional>
 
@@ -65,7 +66,7 @@ TrainSeatCell *ensureCellForBucket(TrainRow &row, core::PriceBucket bucket)
 // 非法格式返回 0，超大结果夹紧到 int 上限（调用方只拿 int）。
 namespace {
 
-bool parseClockPart(const QString &text, qint64 *out)
+bool parseClockPart(QStringView text, qint64 *out)
 {
     if (text.isEmpty()) {
         return false;
@@ -84,15 +85,19 @@ bool parseClockPart(const QString &text, qint64 *out)
     return true;
 }
 
-qint64 clockMinutes(const QString &text)
+// 只认"恰好两段"：必须有一个冒号、且两侧各一段。split(':') 的 KeepEmptyParts
+// 语义下 "12:" / ":30" / "12:30:45" 都因为段数 != 2 被拒，这里逐字扫描等价复刻：
+// 找到唯一冒号后，任一侧为空或整串还有第二个冒号都直接判非法，全程零分配。
+qint64 clockMinutes(QStringView text)
 {
-    const QStringList parts = text.split(QLatin1Char(':'));
-    if (parts.size() != 2) {
+    const qsizetype sep = text.indexOf(QLatin1Char(':'));
+    if (sep < 0 || text.indexOf(QLatin1Char(':'), sep + 1) >= 0) {
         return -1;
     }
     qint64 hours = 0;
     qint64 minutes = 0;
-    if (!parseClockPart(parts.at(0), &hours) || !parseClockPart(parts.at(1), &minutes)) {
+    if (!parseClockPart(text.left(sep), &hours)
+        || !parseClockPart(text.mid(sep + 1), &minutes)) {
         return -1;
     }
     if (minutes > 59) {
@@ -164,10 +169,12 @@ void buildSeatCells(TrainRow &row, const core::TrainRowFields &trainInfo)
 // 余票数 >= 3000 表示"无座"，其余落在字母对应的席别列上。
 void applyPrices(TrainRow &row, const QString &priceInfo, bool showPrice)
 {
+    // 10 字符一组的定长切片：视图 mid 不分配，替代 sliced() 的临时 QString。
+    const QStringView view(priceInfo);
     for (int j = 0; j + 10 <= priceInfo.size(); j += 10) {
         const QChar code = priceInfo.at(j);
-        const double price = priceInfo.sliced(j + 1, 5).toInt() / 10.0;
-        const int remaining = priceInfo.sliced(j + 6, 4).toInt();
+        const double price = view.mid(j + 1, 5).toInt() / 10.0;
+        const int remaining = view.mid(j + 6, 4).toInt();
         const std::optional<core::PriceBucket> bucket =
             core::SeatTypeCatalog::bucketOfPriceCode(code);
 

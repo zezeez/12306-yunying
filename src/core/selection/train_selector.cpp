@@ -5,8 +5,10 @@
 #include "core/domain/train_prefix.h"
 #include "core/domain/time_window.h"
 
+#include <QChar>
 #include <QHash>
 #include <QStringList>
+#include <QStringView>
 
 #include <climits>
 
@@ -23,6 +25,51 @@ bool timeInRange(const TrainPrioSetting &prio, int hour, int minute)
 }
 
 namespace analysis {
+
+namespace {
+
+// 复刻 QString::split(':', KeepEmptyParts) 取前两段 toInt 的语义：
+// 以第一个冒号切两段，任一段缺省视为 0（空串 toInt 亦为 0），零分配。
+void keepEmptyHourMinute(QStringView text, int *hour, int *minute)
+{
+    const qsizetype sep = text.indexOf(QLatin1Char(':'));
+    if (sep < 0) {
+        *hour = text.toInt();
+        *minute = 0;
+        return;
+    }
+    *hour = text.left(sep).toInt();
+    const qsizetype tail = text.indexOf(QLatin1Char(':'), sep + 1);
+    *minute = (tail < 0 ? text.mid(sep + 1) : text.mid(sep + 1, tail - sep - 1)).toInt();
+}
+
+// 复刻 split(':', SkipEmptyParts) 取前两段 toInt 的语义：跳空段、缺省 INT_MAX。
+void skipEmptyHourMinute(QStringView text, int *hour, int *minute)
+{
+    *hour = INT_MAX;
+    *minute = INT_MAX;
+    qsizetype from = 0;
+    int part = 0;
+    while (from <= text.size() && part < 2) {
+        const qsizetype sep = text.indexOf(QLatin1Char(':'), from);
+        const qsizetype end = sep < 0 ? text.size() : sep;
+        if (end > from) {
+            const int value = text.mid(from, end - from).toInt();
+            if (part == 0) {
+                *hour = value;
+            } else {
+                *minute = value;
+            }
+            ++part;
+        }
+        if (sep < 0) {
+            break;
+        }
+        from = sep + 1;
+    }
+}
+
+} // namespace
 
 TrainCandidateFilter::TrainCandidateFilter(const SelectionSnapshot &snapshot,
                                            const TicketMatrix &matrix,
@@ -87,9 +134,9 @@ bool TrainCandidateFilter::matchesPreference(int index) const
         return false;
     }
     if (prio.preferTimeRangePrio) {
-        const QStringList timeList = row[ESTARTTIME].split(":");
-        const int hour = !timeList.empty() ? timeList[0].toInt() : 0;
-        const int minute = timeList.size() > 1 ? timeList[1].toInt() : 0;
+        int hour = 0;
+        int minute = 0;
+        keepEmptyHourMinute(QStringView(row[ESTARTTIME]), &hour, &minute);
         if (!core::timeInRange(prio, hour, minute)) {
             return false;
         }
@@ -246,9 +293,9 @@ TrainSelection TrainSelector::select(const SelectionSnapshot &snapshot, const Ti
             const TrainRowFields &row = snapshot.trains[i];
             const int total = countTickets(matrix, i, columns);
             if (total >= passengerCount) {
-                const QStringList travel = row[ESPENDTIME].split(':', Qt::SkipEmptyParts);
-                const int hour = !travel.empty() ? travel[0].toInt() : INT_MAX;
-                const int minute = travel.size() > 1 ? travel[1].toInt() : INT_MAX;
+                int hour = INT_MAX;
+                int minute = INT_MAX;
+                skipEmptyHourMinute(QStringView(row[ESPENDTIME]), &hour, &minute);
                 if (hour < shortestHour || (hour == shortestHour && minute < shortestMinute)) {
                     shortestHour = hour;
                     shortestMinute = minute;

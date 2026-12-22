@@ -16,6 +16,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QBrush>
+#include <QChar>
 #include <QColor>
 #include <QCursor>
 #include <QEvent>
@@ -31,6 +32,7 @@
 #include <QStandardItem>
 #include <QStandardItemModel>
 #include <QStyle>
+#include <QStringView>
 #include <QTableView>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -202,13 +204,13 @@ bool TrainTableController::canAddNewTrain(const QString &trainTime) const
     if (m_config == nullptr || !m_config->grabSetting.acceptNewTrain) {
         return false;
     }
-    const QStringList hourMinStr = trainTime.split(':');
-    if (!hourMinStr.isEmpty()) {
-        const int hour = hourMinStr[0].toInt();
-        if (hour >= m_config->grabSetting.newTrainStartHour &&
-            hour <= m_config->grabSetting.newTrainEndHour) {
-            return true;
-        }
+    // 只需要小时：split(':') 的第一段 toInt（失败为 0）。视图扫描零分配。
+    const QStringView view(trainTime);
+    const qsizetype sep = view.indexOf(QLatin1Char(':'));
+    const int hour = (sep < 0 ? view : view.left(sep)).toInt();
+    if (hour >= m_config->grabSetting.newTrainStartHour &&
+        hour <= m_config->grabSetting.newTrainEndHour) {
+        return true;
     }
     return false;
 }

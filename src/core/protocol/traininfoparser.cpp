@@ -34,7 +34,7 @@ QVector<QStringList> TrainInfoParser::parseList(const QVariantList &rawList,
     for (const QVariant &raw : rawList) {
         QStringList trainInfo = parse(raw.toString());
         if (isValid(trainInfo, options)) {
-            parsed.push_back(trainInfo);
+            parsed.push_back(std::move(trainInfo));
         }
     }
     return parsed;

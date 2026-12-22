@@ -12,6 +12,7 @@
 #include <QColor>
 #include <QFont>
 #include <QStringList>
+#include <QStringView>
 #include <QModelIndex>
 #include <QStandardItem>
 #include <QStandardItemModel>
@@ -153,16 +154,22 @@ QString seatSummaryText(const core::TrainRow &row)
 
 int trainClockSortKey(const QString &clock)
 {
-    const QStringList parts = clock.split(QLatin1Char(':'));
-    if (parts.size() < 2) {
+    // 与 clockMinutes 不同：这里只要求前两段可解析，多余的段（"12:30:45"）忽略。
+    // 逐字扫描两个字段，保持 split + toInt(&ok) 的严格校验语义，零分配。
+    const QStringView view(clock);
+    const qsizetype sep = view.indexOf(QLatin1Char(':'));
+    if (sep < 0) {
         return -1;
     }
     bool ok = false;
-    const int hour = parts.at(0).toInt(&ok);
+    const int hour = view.left(sep).toInt(&ok);
     if (!ok) {
         return -1;
     }
-    const int minute = parts.at(1).toInt(&ok);
+    const qsizetype tail = view.indexOf(QLatin1Char(':'), sep + 1);
+    const QStringView minuteView =
+        tail < 0 ? view.mid(sep + 1) : view.mid(sep + 1, tail - sep - 1);
+    const int minute = minuteView.toInt(&ok);
     if (!ok) {
         return -1;
     }
