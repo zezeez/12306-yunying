@@ -5,6 +5,7 @@
 #include "core/domain/literals.h"
 
 #include <QApplication>
+#include <QtGlobal>
 #include <QFontMetrics>
 #include <QIcon>
 #include <QPainter>
@@ -95,43 +96,75 @@ void paintBadge(QPainter *painter,
 
 } // namespace
 
+namespace {
+// #20：QPixmap::scaled 返回新对象，原地调用不会改变原图——旧代码把返回值
+// 丢掉，start/pass/end 实际仍是原始尺寸。按设备像素比预缩放并保存返回值，
+// 绘制时不再逐格重复缩放；同时对 fu/zi/dong 也统一预缩放。
+QPixmap loadScaledIcon(const QString &path, int logicalSize)
+{
+    QPixmap pixmap;
+    pixmap.load(path);
+    if (pixmap.isNull()) {
+        return pixmap;
+    }
+    const qreal ratio = pixmap.devicePixelRatioF() > 0 ? pixmap.devicePixelRatioF() : 1.0;
+    const int pixelSize = qRound(logicalSize * ratio);
+    pixmap = pixmap.scaled(pixelSize, pixelSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    pixmap.setDevicePixelRatio(ratio);
+    return pixmap;
+}
+} // namespace
+
 IconDelegate::IconDelegate(QObject *parent)
     : QStyledItemDelegate(parent)
 {
-    fu.load(_(":/icon/images/fu.ico"));
-    zi.load(_(":/icon/images/zi.ico"));
-    dong.load(_(":/icon/images/dong.ico"));
-    start.load(_(":/icon/images/start.ico"));
-    start.scaled(16, 16);
-    pass.load(_(":/icon/images/pass.ico"));
-    pass.scaled(16, 16);
-    end.load(_(":/icon/images/end.ico"));
-    end.scaled(16, 16);
+    fu = loadScaledIcon(_(":/icon/images/fu.ico"), 16);
+    zi = loadScaledIcon(_(":/icon/images/zi.ico"), 16);
+    dong = loadScaledIcon(_(":/icon/images/dong.ico"), 16);
+    start = loadScaledIcon(_(":/icon/images/start.ico"), 16);
+    pass = loadScaledIcon(_(":/icon/images/pass.ico"), 16);
+    end = loadScaledIcon(_(":/icon/images/end.ico"), 16);
 }
 
 void IconDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const
 {
-    QStyleOptionViewItem opt = option;
-    initStyleOption(&opt, index);
-
+    // #20：initStyleOption 只在真正自绘的列里做。旧代码在 switch 前无条件调用，
+    // 而 EOTHERCOL 无徽标列与 default 列又用原始 option 走基类 paint——基类会
+    // 再 initStyleOption 一遍。走基类的分支现在完全不初始化，去掉重复。
+    const int column = index.column();
     bool isFu = false;
     bool isZi = false;
     bool isDong = false;
-    bool handled = false;
-    int type = 0;
-    int spendDays;
+    if (column == EOTHERCOL) {
+        const int type = index.data(Qt::UserRole).toInt();
+        isFu = ISFUXING(type);
+        isZi = ISZINENG(type);
+        isDong = ISDONGGAN(type);
+        if (!isFu && !isZi && !isDong) {
+            QStyledItemDelegate::paint(painter, option, index);
+            return;
+        }
+    } else if (column != EFROMSTATIONCOL && column != ETOSTATIONCOL
+               && column != EARRIVETIMECOL) {
+        QStyledItemDelegate::paint(painter, option, index);
+        return;
+    }
+
+    QStyleOptionViewItem opt = option;
+    initStyleOption(&opt, index);
+
     QString text;
     QRect rect;
     QPen pen(QColor(Qt::black), 1, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
 
-    switch (index.column()) {
+    switch (column) {
     case EFROMSTATIONCOL:
         paintStationCell(painter, opt, index, start, pass);
         break;
     case ETOSTATIONCOL:
         paintStationCell(painter, opt, index, end, pass);
         break;
-    case EARRIVETIMECOL:
+    case EARRIVETIMECOL: {
         paintItemBackground(painter, opt);
         text = index.data(Qt::DisplayRole).toString();
         painter->save();
@@ -148,11 +181,15 @@ void IconDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, 
                                      opt.rect.height(), Qt::AlignCenter, text);
         painter->drawText(rect, text);
 
-        spendDays = index.data(Qt::UserRole).toInt();
+        const int spendDays = index.data(Qt::UserRole).toInt();
         if (spendDays > 0) {
-            QFont font;
-            font.setPointSize(7);
-            painter->setFont(font);
+            // 7pt 小字只在跨天时出现；缓存为静态字体，避免每个可见行反复构造。
+            static const QFont smallFont([]() {
+                QFont font;
+                font.setPointSize(7);
+                return font;
+            }());
+            painter->setFont(smallFont);
             text = _("+%1").arg(spendDays);
             rect = painter->boundingRect(opt.rect.x() + opt.rect.width() - 18,
                                          opt.rect.y() - 5,
@@ -164,31 +201,20 @@ void IconDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, 
         }
         painter->restore();
         break;
+    }
     case EOTHERCOL:
-        type = index.data(Qt::UserRole).toInt();
-        isFu = ISFUXING(type);
-        isZi = ISZINENG(type);
-        isDong = ISDONGGAN(type);
-        // 有图标时走自绘分支（背景由 paintBadge 负责）；无图标时下面的
-        // !handled 走基类绘制，背景已由 QStyledItemDelegate::paint 负责。
+        // 有图标时走自绘分支（背景由 paintBadge 负责）；无图标列已在上面走基类。
         if (isFu) {
             paintBadge(painter, opt, fu, 0);
-            handled = true;
         }
         if (isZi) {
             paintBadge(painter, opt, zi, isFu ? 20 : 0);
-            handled = true;
         }
         if (isDong) {
             paintBadge(painter, opt, dong, (isFu ? 20 : 0) + (isZi ? 20 : 0));
-            handled = true;
-        }
-        if (!handled) {
-            QStyledItemDelegate::paint(painter, option, index);
         }
         break;
     default:
-        QStyledItemDelegate::paint(painter, option, index);
-        return;
+        break;
     }
 }
