@@ -12,6 +12,7 @@
 #include <QTextCharFormat>
 #include <QTextCursor>
 #include <QTextDocument>
+#include <QTimer>
 #include <QVBoxLayout>
 #include <utility>
 
@@ -62,6 +63,58 @@ void appendLogLine(QPlainTextEdit *edit, const QString &line, const QColor &colo
     }
 }
 
+// #3：过滤重放用单个游标批量插入，末尾只滚动一次。每行新建 QTextCursor/
+// QTextCharFormat 并逐行 ensureCursorVisible 在 5000 行时开销明显。
+void appendLogLinesBatch(QPlainTextEdit *edit,
+                         const std::deque<std::pair<QString, QColor>> &entries,
+                         const QString &mode, const QString &keyword,
+                         const QString (&errorWords)[4], const QString (&grabWords)[2])
+{
+    if (edit == nullptr) {
+        return;
+    }
+    QScrollBar *scrollBar = edit->verticalScrollBar();
+    const bool followTail = !edit->isVisible() || scrollBar == nullptr
+                            || scrollBar->value() >= scrollBar->maximum() - 2;
+
+    QTextCursor cursor(edit->document());
+    cursor.movePosition(QTextCursor::End);
+    QTextCharFormat colorFormat;
+    bool first = true;
+    for (const auto &entry : entries) {
+        const QString &line = entry.first;
+        bool matches = true;
+        if (mode == QStringLiteral("error")) {
+            matches = line.contains(errorWords[0]) || line.contains(errorWords[1])
+                      || line.contains(errorWords[2]) || line.contains(errorWords[3]);
+        } else if (mode == QStringLiteral("grab")) {
+            matches = line.contains(grabWords[0]) || line.contains(grabWords[1]);
+        }
+        if (matches && !keyword.isEmpty()) {
+            matches = line.contains(keyword, Qt::CaseInsensitive);
+        }
+        if (!matches) {
+            continue;
+        }
+        if (!first) {
+            cursor.insertBlock();
+        }
+        first = false;
+        const QColor &color = entry.second;
+        if (color.isValid()) {
+            colorFormat.setForeground(QBrush(color));
+            cursor.insertText(line, colorFormat);
+        } else {
+            // 无效颜色：跟随主题色，不设置 foreground。
+            cursor.insertText(line);
+        }
+    }
+    if (followTail) {
+        edit->setTextCursor(cursor);
+        edit->ensureCursorVisible();
+    }
+}
+
 } // namespace
 
 LogDock::LogDock(QWidget *parent)
@@ -100,7 +153,15 @@ LogDock::LogDock(QWidget *parent)
     toolbar->addWidget(m_searchLe, 1);
     connect(m_filterCb, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &LogDock::applyLogFilter);
-    connect(m_searchLe, &QLineEdit::textChanged, this, &LogDock::applyLogFilter);
+    // #3：搜索输入防抖——逐键重放 5000 行是主要卡顿源，改为停键 200ms 后重放一次。
+    m_searchDebounce = new QTimer(this);
+    m_searchDebounce->setSingleShot(true);
+    m_searchDebounce->setInterval(200);
+    connect(m_searchDebounce, &QTimer::timeout, this, &LogDock::onSearchDebounced);
+    connect(m_searchLe, &QLineEdit::textChanged, this, [this]() {
+        m_searchDebounce->start();
+    });
+    refreshFilterState();
 
     QPushButton *clearPb = new QPushButton(tr("清空日志"));
     clearPb->setToolTip(tr("清空运行日志，不影响历史提交"));
@@ -144,7 +205,13 @@ void LogDock::appendLog(const QString &text)
     const QString line = stampedLine(QDateTime::currentDateTime(), text);
     recordLine(line);
     if (m_isFlowBusy && m_isFlowBusy()) {
-        appendLogLine(m_historyBrowser, line, QColor());
+        m_pendingHistory.emplace_back(line, QColor());
+        while (m_pendingHistory.size() > 5000) {
+            m_pendingHistory.pop_front();
+        }
+        if (m_historyDialog != nullptr && m_historyDialog->isVisible()) {
+            appendLogLine(m_historyBrowser, line, QColor());
+        }
     }
 }
 
@@ -165,7 +232,13 @@ void LogDock::onBusMessage(const QDateTime &timestamp, const QString &text)
     }
     recordLine(line);
     if (m_isFlowBusy && m_isFlowBusy()) {
-        appendLogLine(m_historyBrowser, line, QColor());
+        m_pendingHistory.emplace_back(line, QColor());
+        while (m_pendingHistory.size() > 5000) {
+            m_pendingHistory.pop_front();
+        }
+        if (m_historyDialog != nullptr && m_historyDialog->isVisible()) {
+            appendLogLine(m_historyBrowser, line, QColor());
+        }
     }
 }
 
@@ -180,22 +253,39 @@ void LogDock::recordLine(const QString &line, const QColor &color)
     }
 }
 
+void LogDock::refreshFilterState()
+{
+    m_filterMode = m_filterCb != nullptr ? m_filterCb->currentData().toString()
+                                         : QStringLiteral("all");
+    m_filterKeyword = m_searchLe != nullptr ? m_searchLe->text().trimmed() : QString();
+    // #3：tr("失败") 等字符串与 trimmed() 关键字只算一次，避免每行重复构造。
+    m_errorWords[0] = tr("失败");
+    m_errorWords[1] = tr("错误");
+    m_errorWords[2] = tr("异常");
+    m_errorWords[3] = tr("超时");
+    m_grabWords[0] = tr("抢票");
+    m_grabWords[1] = tr("候补");
+}
+
 bool LogDock::lineMatchesFilter(const QString &line) const
 {
-    const QString mode = m_filterCb != nullptr ? m_filterCb->currentData().toString()
-                                               : QStringLiteral("all");
-    if (mode == QStringLiteral("error")) {
-        const bool isError = line.contains(tr("失败")) || line.contains(tr("错误"))
-                             || line.contains(tr("异常")) || line.contains(tr("超时"));
+    if (m_filterMode == QStringLiteral("error")) {
+        const bool isError = line.contains(m_errorWords[0]) || line.contains(m_errorWords[1])
+                             || line.contains(m_errorWords[2]) || line.contains(m_errorWords[3]);
         if (!isError) {
             return false;
         }
-    } else if (mode == QStringLiteral("grab")
-               && !(line.contains(tr("抢票")) || line.contains(tr("候补")))) {
+    } else if (m_filterMode == QStringLiteral("grab")
+               && !(line.contains(m_grabWords[0]) || line.contains(m_grabWords[1]))) {
         return false;
     }
-    const QString keyword = m_searchLe != nullptr ? m_searchLe->text().trimmed() : QString();
-    return keyword.isEmpty() || line.contains(keyword, Qt::CaseInsensitive);
+    return m_filterKeyword.isEmpty()
+           || line.contains(m_filterKeyword, Qt::CaseInsensitive);
+}
+
+void LogDock::onSearchDebounced()
+{
+    applyLogFilter();
 }
 
 void LogDock::applyLogFilter()
@@ -203,12 +293,12 @@ void LogDock::applyLogFilter()
     if (m_browser == nullptr) {
         return;
     }
+    // 过滤状态在重放入口刷新一次，recordLine 的增量匹配复用它。
+    refreshFilterState();
     m_browser->clear();
-    for (const auto &entry : m_logEntries) {
-        if (lineMatchesFilter(entry.first)) {
-            appendLogLine(m_browser, entry.first, entry.second);
-        }
-    }
+    // #3：单游标批量插入，末尾统一滚动一次，取代逐行 clear+append+ensureCursorVisible。
+    appendLogLinesBatch(m_browser, m_logEntries, m_filterMode, m_filterKeyword,
+                        m_errorWords, m_grabWords);
 }
 
 void LogDock::updateLatency(int d)
@@ -218,6 +308,11 @@ void LogDock::updateLatency(int d)
 
 void LogDock::showHistoryDialog()
 {
+    // #3：惰性渲染——隐藏期间累积的行在打开时一次性回填。
+    m_historyBrowser->clear();
+    for (const auto &entry : m_pendingHistory) {
+        appendLogLine(m_historyBrowser, entry.first, entry.second);
+    }
     m_historyDialog->show();
     m_historyDialog->raise();
     m_historyDialog->activateWindow();
@@ -227,6 +322,8 @@ void LogDock::clearLog()
 {
     m_browser->clear();
     m_logEntries.clear();
+    m_pendingHistory.clear();
+    m_historyBrowser->clear();
 }
 
 void LogDock::focusErrorLogs()
@@ -234,9 +331,12 @@ void LogDock::focusErrorLogs()
     if (m_filterCb != nullptr) {
         const int index = m_filterCb->findData(QStringLiteral("error"));
         if (index >= 0 && m_filterCb->currentIndex() != index) {
+            // currentIndexChanged 已连接 applyLogFilter，无需再手动重放一次。
             m_filterCb->setCurrentIndex(index);
+            return;
         }
     }
+    // 已经是错误过滤时仍需重放一次（可能关键字刚变化还没到防抖到期）。
     applyLogFilter();
 }
 

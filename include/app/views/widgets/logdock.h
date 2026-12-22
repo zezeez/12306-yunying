@@ -14,6 +14,7 @@ class QComboBox;
 class QDialog;
 class QLineEdit;
 class QPlainTextEdit;
+class QTimer;
 class LineChartView;
 
 // 日志区：运行日志、历史提交、时延曲线。
@@ -54,11 +55,15 @@ private slots:
     void onBusMessage(const QDateTime &timestamp, const QString &text);
     // 全部/只看错误/只看抢票 + 关键字搜索，重放已缓存的日志行。
     void applyLogFilter();
+    // #3：搜索框输入防抖到期后才重放日志（150–250ms）。
+    void onSearchDebounced();
 
 private:
     // 无效颜色表示普通日志：不写字符格式，跟随 QPlainTextEdit 的主题色。
     void recordLine(const QString &line, const QColor &color = QColor());
     bool lineMatchesFilter(const QString &line) const;
+    // #3：缓存当前筛选类别与规范化关键字，避免每行重复 tr()/trimmed()。
+    void refreshFilterState();
 
     QPlainTextEdit *m_browser = nullptr;
     QPlainTextEdit *m_historyBrowser = nullptr;
@@ -66,10 +71,18 @@ private:
     LineChartView *m_latencyChart = nullptr;
     QComboBox *m_filterCb = nullptr;
     QLineEdit *m_searchLe = nullptr;
+    QTimer *m_searchDebounce = nullptr;
+    // #3：缓存的筛选状态（refreshFilterState 更新）。
+    QString m_filterMode;
+    QString m_filterKeyword;
+    QString m_errorWords[4];
+    QString m_grabWords[2];
     // 原始日志行与颜色：过滤时按这份缓存重放，不丢失历史。
     // 无效颜色是普通日志的标记，重放时继续跟随主题色。
     // 用 deque：超过上限时从头弹出行是 O(1)，QVector::remove(0, n) 要搬移整段。
     std::deque<std::pair<QString, QColor>> m_logEntries;
+    // #3：历史窗口隐藏期间只累积行，打开时一次性渲染，避免后台逐行排版。
+    std::deque<std::pair<QString, QColor>> m_pendingHistory;
     std::function<bool()> m_isFlowBusy;
     bool m_showQueueLag = false;
 };
