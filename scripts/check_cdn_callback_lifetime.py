@@ -47,7 +47,7 @@ def main() -> int:
     ctrl_h = strip_comments((root / "include/app/controllers/cdnsettingscontroller.h").read_text(encoding="utf-8"))
     stack = strip_comments((root / "src/net/networkstack.cpp").read_text(encoding="utf-8"))
     stack_h = strip_comments((root / "include/net/networkstack.h").read_text(encoding="utf-8"))
-    main_cpp = strip_comments((root / "src/app/main.cpp").read_text(encoding="utf-8"))
+    main_cpp = strip_comments((root / "src/app/shell/appruntime.cpp").read_text(encoding="utf-8"))
 
     problems: list[str] = []
 
@@ -94,7 +94,7 @@ def main() -> int:
     if dtor is None or "m_cdnController->cancelTest()" not in dtor.group(1):
         problems.append("mainwindow.cpp: 析构函数须先转发 m_cdnController->cancelTest()")
     if "setCdnTestCanceller" not in main_cpp:
-        problems.append("main.cpp: 组合根须注入取消接口")
+        problems.append("appruntime.cpp: 组合根须注入取消接口")
     if "cancelCdnTests" not in stack_h:
         problems.append("networkstack.h: 缺少 cancelCdnTests() 声明")
     impl = re.search(r"void NetworkStack::cancelCdnTests\(\)\s*\{([\s\S]{0,500}?)\n\}", stack)

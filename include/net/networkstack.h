@@ -13,6 +13,7 @@
 #include "net/common/presentationmessages.h"
 #include "net/common/protocolclient.h"
 #include "core/domain/train_identify_key.h"
+#include "net/contracts/icdnoperations.h"
 
 class QTimer;
 class QThread;
@@ -67,8 +68,8 @@ class Runtime;
 //     这些 unique_ptr 持有的 QObject（QNAM/CookieJar/QTimer）在构造线程创建，
 //     亲和性属于该线程；跨线程析构既是 Qt 未定义行为，也会让 shutdown() 的
 //     BlockingQueuedConnection 在目标线程事件循环已停时死锁。
-//     组合根（app/main.cpp）负责把 new 与 delete 都投递到网络线程。
-class NetworkStack : public QObject
+//     组合根（app/shell/appruntime.cpp）负责把 new 与 delete 都投递到网络线程。
+class NetworkStack : public QObject, public net::ICdnOperations
 {
     Q_OBJECT
 public:
@@ -107,34 +108,34 @@ public:
     // 只把通过的 IP 交给本地 CONNECT 代理子进程；关闭时终止进程并恢复直连。
     // R1-B5.3：匿名查询开关开启时由组合根投递的一次性匿名引导（网络线程执行）。
     // 参数来自配置快照，方法内部再复核，关闭或已有快照时零请求。
-    void establishAnonymousSession(bool anonymousQuery);
+    void establishAnonymousSession(bool anonymousQuery) override;
 
-    void applyCdnConfig(bool enabled, int port, const QString &ipText);
+    void applyCdnConfig(bool enabled, int port, const QString &ipText) override;
 
     // 只探测不启用：设置页「测试节点」用。结果回调在调用线程触发，
     // 由组合根投递回界面线程显示，不改变正在运行的代理或连接缓存。
     void testCdnNodes(const QString &ipText,
-                      std::function<void(QStringList, QStringList)> done);
+                      std::function<void(QStringList, QStringList)> done) override;
 
     // A4/T1：取消在途的「测试节点」探测（只动测试 prober，不影响配置探测）。
     // 由组合根经 executor() 投递，窗口析构时先执行它清掉回调，避免窗口已删而
     // 网络线程仍持有指向窗口的 done。必须在网络线程调用。
-    void cancelCdnTests();
+    void cancelCdnTests() override;
 
     // CDN 启动时向公共 DNS 查 kyfw.12306.cn 的 A 记录；结果按值回调，
     // 由组合根投递回界面线程。由组合根经 executor() 投递，网络线程执行。
-    void resolveCdnAddresses(std::function<void(QStringList)> done);
+    void resolveCdnAddresses(std::function<void(QStringList)> done) override;
 
     // 取消在途的 CDN DNS 解析（窗口析构时投递，先清回调再销毁网络栈）。
-    void cancelCdnDnsResolve();
+    void cancelCdnDnsResolve() override;
 
     // DNS 结果 / 测试通过节点的位置查询：向 db-ip 批量查询，结果按 IP 回调；
     // 必须在网络线程调用，done 也由本线程触发，由组合根投回界面线程。
     void resolveIpLocations(const QStringList &ips,
-                            std::function<void(const QMap<QString, QString> &)> done);
+                            std::function<void(const QMap<QString, QString> &)> done) override;
 
     // 取消在途的位置查询（窗口析构与关停时投递）。
-    void cancelIpLocationResolve();
+    void cancelIpLocationResolve() override;
 
     // 经停/中间站查询的重启入口：查票域只声明接口，实际执行者是 MidTrainQuery。
     void restartMidStationQuery(const QList<core::TrainIdentifyKey> &selectedTrains,

@@ -58,7 +58,7 @@ FILES = {
     "httptransport_h": "include/net/transport/httptransport.h",
     "loginclient": "src/net/login/loginclient.cpp",
     "transport": "src/net/transport/httptransport.cpp",
-    "main": "src/app/main.cpp",
+    "main": "src/app/shell/appruntime.cpp",
     "net_test": "tests/net/net/tst_net.cpp",
     "classifier": "src/net/transport/reply_classifier.cpp",
     "config_keys": "include/core/config/config_keys.h",
@@ -252,10 +252,10 @@ def check_texts(texts: dict[str, str]) -> list[str]:
     if not re.search(r"if\s*\(\s*anonymousQuery\s*\)\s*\{[^}]*establishAnonymousSession\(true\)",
                      main, re.S):
         violations.append(
-            "main.cpp: 组合根只在 anonymous_query 为真时调用 establishAnonymousSession(true)"
+            "appruntime.cpp: 组合根只在 anonymous_query 为真时调用 establishAnonymousSession(true)"
         )
     if "setAnonymousQueryBootstrapApplier" not in main:
-        violations.append("main.cpp: 设置从关切到开时未接入匿名引导")
+        violations.append("appruntime.cpp: 设置从关切到开时未接入匿名引导")
 
     cookieapi_h = strip_comments(texts.get("cookieapi_h", ""))
     for method in ("captureAnonymousSession", "anonymousSessionId", "clearAnonymousSession"):

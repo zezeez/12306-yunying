@@ -108,9 +108,9 @@ def main() -> int:
     main_c = strip_comments((root / "src/app/shell/mainwindow.cpp").read_text(encoding="utf-8"))
     if "GrabController::loginRequired" in main_c:
         problems.append("mainwindow.cpp: 不应再连接 GrabController::loginRequired")
-    app_main = strip_comments((root / "src/app/main.cpp").read_text(encoding="utf-8"))
+    app_main = strip_comments((root / "src/app/shell/appruntime.cpp").read_text(encoding="utf-8"))
     if "login()->getLoginConf()" not in app_main:
-        problems.append("main.cpp: 启动探测须保留（5 分钟保活的初值来源）")
+        problems.append("appruntime.cpp: 启动探测须保留（5 分钟保活的初值来源）")
 
     # F29：探测失败（HTTP/空数据）必须走独立事实，不得伪装成"未登录"。
     if "void loginProbeFailed(" not in contract:

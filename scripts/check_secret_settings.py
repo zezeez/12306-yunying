@@ -126,11 +126,11 @@ def gate_findings(root: Path) -> list[str]:
             problems.append("config_store.cpp remove: 缺嵌套重写作废分支（N02）")
 
     # N01/N81：退出提交后再 drain 到无新任务。
-    main_cpp = strip_comments((root / "src/app/main.cpp").read_text(encoding="utf-8"))
+    main_cpp = strip_comments((root / "src/app/shell/appruntime.cpp").read_text(encoding="utf-8"))
     commit_at = main_cpp.find("commitNow()")
     drain_at = main_cpp.find("hasPendingTasks", commit_at if commit_at >= 0 else 0)
     if commit_at < 0 or drain_at < 0:
-        problems.append("main.cpp: commitNow() 后未循环 drain 新派生的凭据任务（N01/N81）")
+        problems.append("appruntime.cpp: commitNow() 后未循环 drain 新派生的凭据任务（N01/N81）")
     secret_h = (root / "include/app/platform/secret_store.h").read_text(encoding="utf-8")
     if "hasPendingTasks" not in secret_h:
         problems.append("secret_store.h: 缺少 hasPendingTasks() 声明（N01/N81）")

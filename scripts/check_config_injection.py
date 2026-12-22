@@ -3,7 +3,7 @@
 
 - net 层不 include core/config/appconfig.h，代码里也不出现 AppConfig:: 符号；
   类型统一用 net::ProtocolClient::ConfigSnapshot。
-- 投递前钩子与配置快照提供者由 app/main.cpp 组合根构造并注入 NetworkStack。
+- 投递前钩子与配置快照提供者由 app/shell/appruntime.cpp 组合根构造并注入 NetworkStack。
 - NetworkExecutor 的 beforePostHook 返回 bool；拒绝刷新快照时写 LogBus 诊断。
 - 评审 7：ProtocolClient::configSnapshot() 缺 provider / 空快照必须 qFatal 当场
   失败（release 生效），不得静默回落到默认 ConfigData；单测显式注入 provider。
@@ -52,19 +52,19 @@ def main() -> int:
     if snapshot_uses < 10:
         problems.append(f"net 层统一 ConfigSnapshot 类型的使用点过少（{snapshot_uses}）")
 
-    main_cpp = strip_comments((root / "src/app/main.cpp").read_text(encoding="utf-8"))
+    main_cpp = strip_comments((root / "src/app/shell/appruntime.cpp").read_text(encoding="utf-8"))
     for required in ("AppConfig::instance().ensureFresh()",
                      "AppConfig::instance().snapshot()",
                      "net::ProtocolClient::ConfigSnapshot"):
         if required not in main_cpp:
-            problems.append(f"main.cpp: 组合根缺少 {required} 装配")
+            problems.append(f"appruntime.cpp: 组合根缺少 {required} 装配")
     m = re.search(r"new net::NetworkStack\(([^;]*)\);", main_cpp)
     if m is None:
-        problems.append("main.cpp: 找不到 NetworkStack 构造装配")
+        problems.append("appruntime.cpp: 找不到 NetworkStack 构造装配")
     else:
         for required in ("configProvider", "beforePostHook"):
             if required not in m.group(1):
-                problems.append(f"main.cpp: NetworkStack 构造未注入 {required}")
+                problems.append(f"appruntime.cpp: NetworkStack 构造未注入 {required}")
 
     executor_h = strip_comments((root / "include/net/transport/networkexecutor.h").read_text(encoding="utf-8"))
     executor_cpp = strip_comments((root / "src/net/transport/networkexecutor.cpp").read_text(encoding="utf-8"))

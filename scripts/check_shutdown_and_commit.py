@@ -13,7 +13,7 @@ finding 4 / 族A（秘密编解码：去嵌套事件循环 → 串行单写者 +
     std::condition_variable）有界等待。等待期间不派发事件 → 重入的 setValue 无从发生，
     这正是评审族A指出的并发缺陷源头的消除。
   * 串行 worker 必须有界超时（kOffloadTimeoutMs），退出 drain 有界（QElapsedTimer + kMaxWaitMs）；
-    main.cpp 退出前先 SecretStore::waitForPending() 再 commitNow()。
+    appruntime.cpp 退出前先 SecretStore::waitForPending() 再 commitNow()。
   * commitNow() 仍保留 saveToStore() 期间的 ConfigWriteGuard（写挂起收口）。
   * noteExternalWrite() 在 m_committing 时标记 m_commitPending，保证提交期间的改动补落盘。
 
@@ -50,7 +50,7 @@ def main() -> int:
     secret_h = strip_comments((root / "include/app/platform/secret_store.h").read_text(encoding="utf-8"))
     install_h = strip_comments((root / "include/core/update/update_install.h").read_text(encoding="utf-8"))
     install_cpp = strip_comments((root / "src/core/update/update_install.cpp").read_text(encoding="utf-8"))
-    main_cpp = strip_comments((root / "src/app/main.cpp").read_text(encoding="utf-8"))
+    main_cpp = strip_comments((root / "src/app/shell/appruntime.cpp").read_text(encoding="utf-8"))
     http = strip_comments((root / "src/net/transport/httptransport.cpp").read_text(encoding="utf-8"))
     install = strip_comments((root / "src/core/update/update_install.cpp").read_text(encoding="utf-8"))
 
@@ -80,7 +80,7 @@ def main() -> int:
     drain_at = main_cpp.find("SecretStore::waitForPending(")
     commit_at = main_cpp.find("commitNow()")
     if drain_at < 0 or commit_at < 0 or drain_at > commit_at:
-        problems.append("main.cpp: 退出前须先 SecretStore::waitForPending() 再 commitNow()")
+        problems.append("appruntime.cpp: 退出前须先 SecretStore::waitForPending() 再 commitNow()")
 
     # --- A3：安装任务不得在宿主析构后继续写目录 ---
     if "m_hostAlive" not in upgrade_h:

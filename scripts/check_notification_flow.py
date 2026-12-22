@@ -6,7 +6,7 @@
   2. ISupportService 的发送/状态查询命令都接收 requestId；
   3. NotificationService 过滤过期回包，并用 QPointer 保护跨线程投递；
   4. UpdateFlow 的确认框有 single-flight，重复回包不改控制器字段；
-  5. main.cpp 用两级 zero timer 把 markHealthy 推到首帧之后。
+  5. appruntime.cpp 用两级 zero timer 把 markHealthy 推到首帧之后。
 
 用法：python scripts/check_notification_flow.py [--root DIR]
 退出码 0 = 通过；1 = 违规。
@@ -63,15 +63,15 @@ def findings(root: Path) -> list[str]:
         if "if (m_confirmationPending)" not in text:
             problems.append("UpdateFlow 缺少确认框 single-flight 守卫")
 
-    main = root / "src" / "app" / "main.cpp"
+    main = root / "src" / "app" / "shell" / "appruntime.cpp"
     if not main.exists():
-        problems.append("src/app/main.cpp 不存在")
+        problems.append("src/app/shell/appruntime.cpp 不存在")
     else:
         text = main.read_text(encoding="utf-8")
         if "QTimer::singleShot(0, mainWindow" not in text:
-            problems.append("main.cpp 未把首轮确认推到 show 事件之后")
+            problems.append("appruntime.cpp 未把首轮确认推到 show 事件之后")
         if "QTimer::singleShot(0, &a" not in text:
-            problems.append("main.cpp 未把 markHealthy 推到首帧 paint 之后")
+            problems.append("appruntime.cpp 未把 markHealthy 推到首帧 paint 之后")
 
     return problems
 

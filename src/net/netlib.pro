@@ -96,6 +96,7 @@ HEADERS += \
     ../../include/net/contracts/iloginservice.h \
     ../../include/net/contracts/iqueryservice.h \
     ../../include/net/contracts/ipayservice.h \
+    ../../include/net/contracts/icdnoperations.h \
     ../../include/net/support/supportclient.h \
     ../../include/net/transport/networkadapter.h \
     ../../include/net/transport/cookieapi.h \

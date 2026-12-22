@@ -5,7 +5,7 @@
 反向不检查——纯头类型（值对象、DTO、契约）允许没有对应 .cpp。
 
 白名单只有两类：
-  * main.cpp —— 唯一组合根，没有头；
+  * main.cpp —— 纯装配入口，没有头；启动/停机顺序在 appruntime.cpp（有头）；
   * 一个类按职责拆成多个 .cpp 的实现文件（supportclient_*、orderflow_*）。
 新增拆分实现时要么补同名私有头，要么显式加进 ALLOWED，避免目录再次漂移。
 

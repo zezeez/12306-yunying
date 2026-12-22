@@ -61,6 +61,8 @@ SOURCES += \
     views/dialogs/logindialog.cpp \
     main.cpp \
     shell/mainwindow.cpp \
+    shell/appruntime.cpp \
+    shell/cdnfacade.cpp \
     state/selectionmodel.cpp \
     state/upgradestatemachine.cpp \
     views/dialogs/passengerdialog.cpp \
@@ -127,6 +129,8 @@ HEADERS += \
     ../../include/app/views/flowview.h \
     ../../include/app/views/dialogs/logindialog.h \
     ../../include/app/shell/mainwindow.h \
+    ../../include/app/shell/appruntime.h \
+    ../../include/app/shell/cdnfacade.h \
     ../../include/app/state/selectionmodel.h \
     ../../include/app/state/upgradestatemachine.h \
     ../../include/app/state/selection_io.h \

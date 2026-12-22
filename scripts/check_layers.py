@@ -161,6 +161,8 @@ UI_NET_ALLOWED = frozenset({
     # 必须允许界面包含。
     "net/transport/networkexecutor.h",
     "net/common/netmetrics.h",
+    # CDN 窄接口：CdnFacade 用它替代裸 NetworkStack*，只有 8 个纯虚方法。
+    "net/contracts/icdnoperations.h",
     "net/contracts/iorderflowservice.h",
     "net/contracts/isupportservice.h",
     "net/contracts/ipayservice.h",
@@ -171,17 +173,19 @@ UI_NET_ALLOWED = frozenset({
     "net/common/querytype.h",
     "net/common/nettypes.h",
     # 展示层文案的注入契约：只有两个 std::function 与一个纯数据载荷，
-    # 不含任何实现或可变状态。措辞由 app 层提供（见 app/main.cpp 组合根）。
+    # 不含任何实现或可变状态。措辞由 app 层提供（见 app/shell/appruntime.cpp 组合根）。
     "net/common/presentationmessages.h",
 })
 
 # 组合根：整个程序里只有它认识 net 的全部具体类型（NetworkStack 与六个域客户端），
 # 也只有它负责按依赖顺序构造网络线程里的对象图。允许它包含任何 net 头。
-COMPOSITION_ROOT = frozenset({"src/app/main.cpp"})
+# A-1：main.cpp 退化为纯装配，启动/停机顺序迁到 appruntime.cpp；两者都是组合根。
+COMPOSITION_ROOT = frozenset({"src/app/main.cpp", "src/app/shell/appruntime.cpp"})
 
 # mainwindow.h 只能被它自己的实现和程序入口包含：其它 UI 文件要拿数据就走信号/注入。
 MAINWINDOW_HEADER = "app/shell/mainwindow.h"
-MAINWINDOW_INCLUDERS = {"src/app/shell/mainwindow.cpp", "src/app/main.cpp"}
+MAINWINDOW_INCLUDERS = {"src/app/shell/mainwindow.cpp", "src/app/main.cpp",
+                        "src/app/shell/appruntime.cpp"}
 
 # 架构契约护栏：不是"禁止跨层 include"，而是"别把已经拆开的东西再粘回去"。
 # 调度器是纯投递设施，配置刷新必须由组合根通过 beforePost 钩子注入；
@@ -598,7 +602,7 @@ def contract_guards(root: str) -> list[tuple[str, str]]:
 
     # 组合根的收尾顺序：netContext 是 invokeMethod 的接收者，不能在以它为接收者
     # 的回调里 delete 自己；统一交给 QThread::finished → deleteLater。
-    main_cpp = "src/app/main.cpp"
+    main_cpp = "src/app/shell/appruntime.cpp"
     full = os.path.join(root, main_cpp)
     if os.path.isfile(full):
         with open(full, encoding="utf-8", errors="replace") as fh:

@@ -242,15 +242,15 @@ def findings(root: Path) -> list[str]:
             problems.append("applyConfig 不得再从编辑框 kCdnProxyIpList 读取代理 IP")
 
     # ---------- 7. 信号链与组合根 ----------
-    main_cpp = strip_comments((root / "src/app/main.cpp").read_text(encoding="utf-8"))
+    main_cpp = strip_comments((root / "src/app/shell/appruntime.cpp").read_text(encoding="utf-8"))
     if "requestCdnDnsResolve()" not in main_cpp:
-        problems.append("main.cpp 启动完成处未触发 DNS 解析")
+        problems.append("appruntime.cpp 启动完成处未触发 DNS 解析")
     if "kCdnProxyEnabled, false).toBool()" not in main_cpp:
-        problems.append("main.cpp 启动 DNS 解析未按 CDN 开启状态判定")
-    for token in ("setCdnIpLocationResolver", "cancelIpLocationResolve()",
+        problems.append("appruntime.cpp 启动 DNS 解析未按 CDN 开启状态判定")
+    for token in ("setCdnIpLocationResolver", "cancelIpLocations()",
                   "kCdnProxySelectedIp, QString()).toString()"):
         if token not in main_cpp:
-            problems.append(f"main.cpp 缺少位置查询/选中 IP 注入 {token}")
+            problems.append(f"appruntime.cpp 缺少位置查询/选中 IP 注入 {token}")
     mw = (root / "src/app/shell/mainwindow.cpp").read_text(encoding="utf-8")
     for token in ("cdnEnabledFromOff", "cdnLocationRequested", "ipLocationReady",
                   "MainWindow::requestCdnNodeLocations"):
@@ -270,7 +270,7 @@ def findings(root: Path) -> list[str]:
         problems.append("SettingDialog 未调用 m_cdnPage->requestLocationsForPending()")
     # 启动完成后必须无条件触发一次补查（恢复首项在 CDN 关闭时也要有位置文字）。
     if "mainWindow->requestCdnNodeLocations()" not in main_cpp:
-        problems.append("main.cpp 启动完成处未触发恢复首项的位置补查")
+        problems.append("appruntime.cpp 启动完成处未触发恢复首项的位置补查")
 
     # ---------- 8. 运行时用例 ----------
     test = (root / "tests/net/cdn/tst_cdn.cpp").read_text(encoding="utf-8")

@@ -673,7 +673,7 @@ def fx_login_probe() -> None:
         "include/app/presentation/grabcontroller.h",
         "tests/app/fakes.h",
         "src/net/networkstack.cpp",
-        "src/app/main.cpp",
+        "src/app/shell/appruntime.cpp",
         "src/app/shell/mainwindow.cpp",
     ]
     with tempfile.TemporaryDirectory() as td:
@@ -842,7 +842,7 @@ def fx_secret_settings() -> None:
     """N02/N37/N01-N81/N03/N47/N67：秘密删除、退出 drain、设置页持久化契约。"""
     files = [
         "src/core/config/config_store.cpp",
-        "src/app/main.cpp",
+        "src/app/shell/appruntime.cpp",
         "include/app/platform/secret_store.h",
         "src/app/views/dialogs/settings/notifysettingspage.cpp",
         "src/app/views/dialogs/settings/wxnotifysettingspage.cpp",
@@ -1164,7 +1164,7 @@ def fx_cdn_dns() -> None:
         "include/app/views/dialogs/settings/cdnsettingspage.h",
         "include/app/controllers/cdnsettingscontroller.h",
         "src/app/controllers/cdnsettingscontroller.cpp",
-        "src/app/main.cpp",
+        "src/app/shell/appruntime.cpp",
         "src/app/shell/mainwindow.cpp",
         "include/app/shell/mainwindow.h",
         "include/app/views/dialogs/settingdialog.h",
@@ -1195,7 +1195,7 @@ def fx_cdn_dns() -> None:
     with tempfile.TemporaryDirectory() as td3:
         root3 = Path(td3)
         _copy_files(root3, files)
-        main = root3 / "src/app/main.cpp"
+        main = root3 / "src/app/shell/appruntime.cpp"
         text = main.read_text(encoding="utf-8")
         if "requestCdnDnsResolve()" in text:
             text = text.replace("requestCdnDnsResolve();", "/* dns trigger dropped */", 1)
@@ -1276,7 +1276,7 @@ def fx_cdn_dns() -> None:
     with tempfile.TemporaryDirectory() as td9:
         root9 = Path(td9)
         _copy_files(root9, files)
-        main = root9 / "src/app/main.cpp"
+        main = root9 / "src/app/shell/appruntime.cpp"
         text = main.read_text(encoding="utf-8")
         if "mainWindow->requestCdnNodeLocations()" in text:
             text = text.replace("mainWindow->requestCdnNodeLocations();",
