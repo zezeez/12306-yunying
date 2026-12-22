@@ -239,6 +239,10 @@ QStringList CdnSettingsPage::addAddressesToCombo(const QStringList &addresses)
     for (int i = 0; i < m_ipCombo->count(); ++i) {
         seen.insert(m_ipCombo->itemData(i).toString());
     }
+    // #9：整个填充过程屏蔽信号。空下拉框第一次 addItem 会自动选中第 0 项并
+    // 发出 currentIndexChanged，进而写 selectedIp 并触发一次探测/代理重建。
+    // 用户主动切换节点才应触发，填充阶段一律不触发。
+    const QSignalBlocker comboBlock(m_ipCombo);
     for (const QString &address : addresses) {
         const QString ip = address.trimmed();
         if (ip.isEmpty() || seen.contains(ip)) {
@@ -249,10 +253,14 @@ QStringList CdnSettingsPage::addAddressesToCombo(const QStringList &addresses)
         added.append(ip);
     }
     if (!added.isEmpty() && m_ipCombo->currentIndex() < 0) {
-        // 首项自动选中但不触发 cdnConfigChanged：与旧行为一致，不自动重启代理。
-        const QSignalBlocker comboBlock(m_ipCombo);
         m_ipCombo->setCurrentIndex(0);
-        setting.setValue(core::kCdnProxySelectedIp, m_ipCombo->itemData(0).toString());
+    }
+    // 首 item 落库但不触发 cdnConfigChanged：与旧行为一致，不自动重启代理。
+    if (!added.isEmpty() && setting.value(core::kCdnProxySelectedIp).toString().isEmpty()) {
+        const int index = m_ipCombo->currentIndex();
+        if (index >= 0) {
+            setting.setValue(core::kCdnProxySelectedIp, m_ipCombo->itemData(index).toString());
+        }
     }
     refreshSummary();
     return added;

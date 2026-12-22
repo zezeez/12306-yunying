@@ -221,13 +221,6 @@ void NetworkStack::applyCdnConfig(bool enabled, int port, const QString &ipText)
         return;
     }
 
-    // 每次配置变化都作废上一轮探测：迟到的结果不能启动已经关掉的代理。
-    m_cdnGeneration.invalidate();
-    const std::uint64_t generation = m_cdnGeneration.value();
-    if (m_cdnProber) {
-        m_cdnProber->cancel();
-    }
-
     // 关闭时不需要解析历史文本：避免旧配置里的无效 IP 每次启动都刷一条告警。
     cdn::Config config;
     if (enabled) {
@@ -236,6 +229,25 @@ void NetworkStack::applyCdnConfig(bool enabled, int port, const QString &ipText)
         if (!error.isEmpty()) {
             m_logBus.post(error);
         }
+    }
+
+    // #9：归一化后的配置与上一轮生效配置完全相同就直接返回。端口框多次点应用、
+    // 节点下拉框重复选中、启动恢复等路径不会再作废探测代次、停代理、重解析、
+    // 重启探测（Windows 上停代理子进程有最多 3.5s 的有界等待，重复重建代价高）。
+    if (m_cdnConfigInitialized && m_cdnConfigEnabled == config.enabled
+        && m_cdnConfigPort == config.port && m_cdnConfigAddresses == config.addresses) {
+        return;
+    }
+    m_cdnConfigInitialized = true;
+    m_cdnConfigEnabled = config.enabled;
+    m_cdnConfigPort = config.port;
+    m_cdnConfigAddresses = config.addresses;
+
+    // 每次配置真正变化才作废上一轮探测：迟到的结果不能启动已经关掉的代理。
+    m_cdnGeneration.invalidate();
+    const std::uint64_t generation = m_cdnGeneration.value();
+    if (m_cdnProber) {
+        m_cdnProber->cancel();
     }
 
     // 探测期间一律直连：旧代理先停，未验证的 IP 不先接流量。

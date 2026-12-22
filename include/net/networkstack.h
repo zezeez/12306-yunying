@@ -169,6 +169,12 @@ private:
     std::unique_ptr<cdn::IpLocationResolver> m_ipLocation;
     std::unique_ptr<cdn::Controller> m_cdnProxy;
     core::flow::RoundToken m_cdnGeneration;
+    // #9：上一轮已生效的归一化 CDN 配置。相同配置重复 apply 时直接返回，
+    // 避免作废探测代次、停代理、重新解析并重启探测（每次写配置都重建）。
+    bool m_cdnConfigInitialized = false;
+    bool m_cdnConfigEnabled = false;
+    quint16 m_cdnConfigPort = 0;
+    QStringList m_cdnConfigAddresses;
     std::unique_ptr<HttpTransport> m_http;
     // STUN 查询器由 m_pay 持有引用；声明在 m_pay 之前保证先构造、后析构。
     std::unique_ptr<StunClient> m_stun;
