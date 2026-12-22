@@ -53,7 +53,10 @@ CookieAPI::~CookieAPI()
     if (m_saveTimer) {
         m_saveTimer->stop();
     }
-    save();
+    // #21：仅在确有未落盘变更时补写，避免每次退出都无条件序列化+写盘。
+    if (m_dirty) {
+        save();
+    }
 }
 
 QByteArray CookieAPI::serialize(const QList<QNetworkCookie> &cookieList)
@@ -88,6 +91,18 @@ QByteArray CookieAPI::snapshot() const
     return serialize(allCookies());
 }
 
+void CookieAPI::markDirtyIfChanged() const
+{
+    // #21：只做一次序列化（修改后的快照），与上次落盘快照比较。
+    // 旧实现在每次修改前后各序列化一次，这里省掉修改前那次。
+    const QByteArray now = snapshot();
+    if (now == m_lastSavedSnapshot) {
+        return;
+    }
+    m_dirty = true;
+    scheduleSave();
+}
+
 void CookieAPI::scheduleSave() const
 {
     if (m_saveTimer) {
@@ -95,13 +110,6 @@ void CookieAPI::scheduleSave() const
         m_saveTimer->start();
     } else {
         save();
-    }
-}
-
-void CookieAPI::saveIfChanged(const QByteArray &before) const
-{
-    if (snapshot() != before) {
-        scheduleSave();
     }
 }
 
@@ -160,7 +168,11 @@ void CookieAPI::save() const
     }
     if (!file.commit()) {
         reportError(_("Cookie 文件写入失败，登录态可能无法保留：%1").arg(file.errorString()));
+        return;
     }
+    // 记录本次落盘内容：下次修改后只序列化一次即可判断是否需要写盘。
+    m_lastSavedSnapshot = content;
+    m_dirty = false;
 }
 
 void CookieAPI::reportError(const QString &message) const
@@ -173,11 +185,12 @@ void CookieAPI::reportError(const QString &message) const
 
 bool CookieAPI::setCookiesFromUrl(const QList<QNetworkCookie> &cookieList, const QUrl &url)
 {
-    const QByteArray before = snapshot();
     m_suppressNestedHooks = true;
     const bool accepted = QNetworkCookieJar::setCookiesFromUrl(cookieList, url);
     m_suppressNestedHooks = false;
-    saveIfChanged(before);
+    if (accepted) {
+        markDirtyIfChanged();
+    }
     return accepted;
 }
 
@@ -186,9 +199,10 @@ bool CookieAPI::insertCookie(const QNetworkCookie &cookie)
     if (m_suppressNestedHooks) {
         return QNetworkCookieJar::insertCookie(cookie);
     }
-    const QByteArray before = snapshot();
     const bool accepted = QNetworkCookieJar::insertCookie(cookie);
-    saveIfChanged(before);
+    if (accepted) {
+        markDirtyIfChanged();
+    }
     return accepted;
 }
 
@@ -197,9 +211,10 @@ bool CookieAPI::updateCookie(const QNetworkCookie &cookie)
     if (m_suppressNestedHooks) {
         return QNetworkCookieJar::updateCookie(cookie);
     }
-    const QByteArray before = snapshot();
     const bool accepted = QNetworkCookieJar::updateCookie(cookie);
-    saveIfChanged(before);
+    if (accepted) {
+        markDirtyIfChanged();
+    }
     return accepted;
 }
 
@@ -208,9 +223,10 @@ bool CookieAPI::deleteCookie(const QNetworkCookie &cookie)
     if (m_suppressNestedHooks) {
         return QNetworkCookieJar::deleteCookie(cookie);
     }
-    const QByteArray before = snapshot();
     const bool accepted = QNetworkCookieJar::deleteCookie(cookie);
-    saveIfChanged(before);
+    if (accepted) {
+        markDirtyIfChanged();
+    }
     return accepted;
 }
 
@@ -220,8 +236,10 @@ bool CookieAPI::captureAnonymousSession()
     // 已有登录态 Cookie 时，Jar 里的 JSESSIONID 是登录成功后换发的值，
     // 不能冒充匿名会话快照。
     for (const QNetworkCookie &cookie : cookies) {
-        const QByteArray name = cookie.name().toLower();
-        if (name == "tk" || name == "uamtk") {
+        // #21：compare(CaseInsensitive) 不产生 toLower() 的临时 QByteArray 分配。
+        const QByteArray name = cookie.name();
+        if (name.compare("tk", Qt::CaseInsensitive) == 0
+            || name.compare("uamtk", Qt::CaseInsensitive) == 0) {
             // 拒绝即可，不清空已有快照：清空只由 clearAnonymousSession()
             // 在登录态失效时显式负责，避免误调用破坏已捕获的匿名会话。
             return false;
@@ -253,8 +271,10 @@ QByteArray CookieAPI::loginSessionId() const
 bool CookieAPI::hasLoginCookies() const
 {
     for (const QNetworkCookie &cookie : allCookies()) {
-        const QByteArray name = cookie.name().toLower();
-        if (name == "tk" || name == "uamtk") {
+        // #21：免掉 toLower() 的临时分配，大小写无关比较直接用 compare。
+        const QByteArray name = cookie.name();
+        if (name.compare("tk", Qt::CaseInsensitive) == 0
+            || name.compare("uamtk", Qt::CaseInsensitive) == 0) {
             return true;
         }
     }
@@ -263,13 +283,14 @@ bool CookieAPI::hasLoginCookies() const
 
 bool CookieAPI::deleteCookiesFromUrl(const QUrl &url)
 {
-    const QByteArray before = snapshot();
     const QList<QNetworkCookie> matches = cookiesForUrl(url);
     bool accepted = false;
     for (const QNetworkCookie &cookie : matches) {
-        // 直接走基类删除，落盘由本函数统一做一次，避免每个 cookie 都触发一次快照比较。
+        // 直接走基类删除，落盘由本函数统一标记一次。
         accepted = QNetworkCookieJar::deleteCookie(cookie) || accepted;
     }
-    saveIfChanged(before);
+    if (accepted) {
+        markDirtyIfChanged();
+    }
     return accepted;
 }

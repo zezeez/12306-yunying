@@ -203,6 +203,11 @@ void NetworkAdapter::refreshAnonymousSession(QNetworkReply *reply) const
     if (jar == nullptr) {
         return;
     }
+    // #21：绝大多数回包不带 Set-Cookie，先用 O(1) 头判断短路，避免每个回包
+    // 都做两次全量 Cookie 扫描（loginSessionId / hasLoginCookies）。
+    if (!reply->hasRawHeader("Set-Cookie")) {
+        return;
+    }
     const QByteArray loginSessionId = jar->loginSessionId();
     const bool hasLoginCookies = jar->hasLoginCookies();
     const QByteArray current = jar->anonymousSessionId();

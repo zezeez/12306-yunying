@@ -34,8 +34,8 @@ public:
     // 把当前 Cookie 原子写入缓存目录（临时文件 + rename），失败时记警告。
     void save() const;
 
-    // 任何会改变 Cookie 集合的操作都重新取完整快照；只有快照真的变了才去抖落盘。
-    // 只比较数量会让"同名同数量、值/过期时间/属性刷新"永远不落盘。
+    // 会改变 Cookie 集合的操作只置脏标记并去抖落盘；不再为每次修改做
+    // 修改前/修改后两次全量序列化（那是网络线程上的一份大 QByteArray 拷贝）。
     bool setCookiesFromUrl(const QList<QNetworkCookie> &cookieList, const QUrl &url) override;
     bool insertCookie(const QNetworkCookie &cookie) override;
     bool updateCookie(const QNetworkCookie &cookie) override;
@@ -70,7 +70,9 @@ public:
 private:
     void load();
     void scheduleSave() const;
-    void saveIfChanged(const QByteArray &before) const;
+    // #21：修改后只序列化一次，与上次落盘快照比较；相同则不写盘。
+    // 旧实现要序列化两次（修改前 + 修改后），这里去掉修改前那次。
+    void markDirtyIfChanged() const;
     // 落盘失败统一从这里报，保证每条都走同一个日志出口。
     void reportError(const QString &message) const;
     static QByteArray serialize(const QList<QNetworkCookie> &cookieList);
@@ -80,6 +82,9 @@ private:
     // 匿名会话 JSESSIONID，纯内存，不进 allCookies()、不落盘。
     QByteArray m_anonymousSessionId;
     QTimer *m_saveTimer = nullptr;
+    // #21：上次成功落盘的快照。mutable 因为 markDirtyIfChanged()/save() 是 const。
+    mutable QByteArray m_lastSavedSnapshot;
+    mutable bool m_dirty = false;
     // 日志总线：落盘失败必须让用户看见（可为空表示调用方不关心）。
     core::LogBus *m_log = nullptr;
     // Qt 6 的 setCookiesFromUrl() 会回调 insertCookie/deleteCookie 虚方法，
