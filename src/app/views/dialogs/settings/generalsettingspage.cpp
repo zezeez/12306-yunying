@@ -171,10 +171,12 @@ void GeneralSettingsPage::build(QTabWidget *tab)
 
     QLabel *label = new QLabel(tr("出发时间: "));
     QSpinBox *sbTime = new QSpinBox;
+    sbTime->setKeyboardTracking(false); // #6：逐键提交会写配置并触发刷新
     sbTime->setMinimum(0);
     sbTime->setMaximum(23);
     QLabel *label1 = new QLabel(tr("点 - "));
     QSpinBox *sbTime1 = new QSpinBox;
+    sbTime1->setKeyboardTracking(false);
     sbTime1->setMinimum(1);
     sbTime1->setMaximum(24);
 

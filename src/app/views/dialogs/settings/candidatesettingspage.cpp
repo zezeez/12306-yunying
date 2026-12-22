@@ -78,10 +78,12 @@ void CandidateSettingsPage::build(QTabWidget *tab)
     QCheckBox *acceptNewTrainCB = new QCheckBox(tr("接受增开列车"));
 
     QSpinBox *sbox1 = new QSpinBox;
+    sbox1->setKeyboardTracking(false); // #6：逐键提交会写配置并触发刷新
     sbox1->setMinimum(0);
     sbox1->setMaximum(23);
     QLabel *label = new QLabel(tr("点 - "));
     QSpinBox *sbox2 = new QSpinBox;
+    sbox2->setKeyboardTracking(false);
     sbox2->setMinimum(1);
     sbox2->setMaximum(24);
     QLabel *label2 = new QLabel(tr("点"));

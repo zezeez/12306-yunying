@@ -711,9 +711,10 @@ void ConfigTest::perKeyWriteUpdatesLiveModelButNotSnapshot()
     QCOMPARE(appConfig.snapshot()->getGrabTicketSetting().frozenSeconds, 777);
 }
 
-// P3-2：写入契约承诺"每次 setValue 都落盘"。以前模型同步后提前 return，
+// P3-2：写入契约承诺"每次真实写入都落盘"。以前模型同步后提前 return，
 // 只靠 300ms 去抖提交；强杀会丢最后一段。这里用另一个 QSettings 实例直接读盘，
-// 不调用 store.sync()/commitNow()，锁定即时持久化承诺。
+// 不调用 store.sync()/commitNow()，锁定即时持久化承诺。值未变的写入会被跳过，
+// 但这里写入的是新值（before+991），必然落盘。
 void ConfigTest::setValueIsVisibleOnDiskImmediately()
 {
     core::ConfigStore store;

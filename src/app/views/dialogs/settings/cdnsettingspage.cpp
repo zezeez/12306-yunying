@@ -33,6 +33,7 @@ void CdnSettingsPage::build(QTabWidget *tab)
     m_enableCb->setToolTip(tr("仅对 kyfw.12306.cn 生效；URL、Host、SNI 与证书校验保持不变"));
 
     m_portSb = new QSpinBox;
+    m_portSb->setKeyboardTracking(false); // #6/#9：逐键提交会写配置并重建代理
     m_portSb->setRange(1, 65535);
     m_portSb->setToolTip(tr("本地代理监听端口，仅绑定 127.0.0.1"));
 

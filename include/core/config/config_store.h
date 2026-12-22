@@ -44,7 +44,8 @@ QVariant coerceConfigValue(const ConfigField &field, const QVariant &value);
 //   setValue(key, value)
 //     ├─ 按 schema 强制类型；非 GUI 线程在写盘前直接拒绝（见下）
 //     ├─ 秘密字段（登录密码、邮箱授权码）在这里加密后落盘，模型里永远只有明文
-//     ├─ 写入 QSettings 并 sync（每次 setValue 都落盘，这是单次写入的即时持久化）
+//     ├─ 写入 QSettings 并 sync（每次**真实**写入都落盘，即时持久化；值未变、
+//     │   writesToDisk=false 或模型在嵌套循环被改写时不写盘，也就不 sync）
 //     └─ 若键由 ConfigData 持有：同步更新内存模型，并安排一次去抖提交
 //        （AppConfig::touch()，300ms 内多次写入只触发一次 commitNow：
 //          一次整份 saveToStore + 一次快照发布；不保证"只写一次磁盘"）

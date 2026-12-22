@@ -97,6 +97,7 @@ void GrabSettingsPage::build(QTabWidget *tab)
     cb->setToolTip(tr("为防止频繁的无效提交，遇到订单提交失败时（缓存或其它原因）\n"
                       "冻结该车次在指定的时间内不再提交，谨慎关闭这项功能"));
     QSpinBox *sbox = new QSpinBox;
+    sbox->setKeyboardTracking(false); // #6：逐键提交会写配置并触发刷新
     sbox->setMinimum(30);
     sbox->setMaximum(3600);
     connect(sbox, &QSpinBox::valueChanged, this, [this] (int value) {
@@ -183,6 +184,7 @@ void GrabSettingsPage::build(QTabWidget *tab)
     btnGroup->addButton(fastIntervalRb);
 
     sbox = new QSpinBox;
+    sbox->setKeyboardTracking(false);
     customRb = new QRadioButton(tr("自定义(秒)"));
     connect(customRb, &QRadioButton::toggled, this, [this, sbox] (bool checked) {
         if (!checked) {
@@ -235,10 +237,12 @@ void GrabSettingsPage::build(QTabWidget *tab)
     QCheckBox *acceptNewTrainCB = new QCheckBox(tr("接受增开列车"));
 
     QSpinBox *sbox1 = new QSpinBox;
+    sbox1->setKeyboardTracking(false); // #6：逐键提交会写配置并触发刷新
     sbox1->setMinimum(0);
     sbox1->setMaximum(23);
     label = new QLabel(tr("点 - "));
     QSpinBox *sbox2 = new QSpinBox;
+    sbox2->setKeyboardTracking(false);
     sbox2->setMinimum(1);
     sbox2->setMaximum(24);
     QLabel *label2 = new QLabel(tr("点"));

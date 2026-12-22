@@ -103,7 +103,9 @@ void NotifySettingsPage::build(QTabWidget *tab)
             domainLe->setText(server);
         }
     });
-    connect(senderLe, &QLineEdit::textChanged, this, [=] (const QString &text) {
+    // #6：逐键写配置会触发 sync；改为编辑结束（失焦/回车）时才持久化一次。
+    connect(senderLe, &QLineEdit::editingFinished, this, [=] () {
+        const QString text = senderLe->text();
         const ConfigData *configData = m_config;
         const QString trimmed = text.trimmed();
         const bool easy = !configData->notifySetting.emailNotify.advanceMode;
@@ -152,9 +154,11 @@ void NotifySettingsPage::build(QTabWidget *tab)
     QString text;
     authCodeLe->setPlaceholderText(_("授权码"));
     authCodeLe->setEchoMode(QLineEdit::Password);
-    connect(recevierLe, &QLineEdit::textChanged, this,
-            [this](const QString& text)
+    // #6：编辑结束才写，避免每敲一个字符都触发配置写入与 sync。
+    connect(recevierLe, &QLineEdit::editingFinished, this,
+            [this, recevierLe]()
             {
+                const QString text = recevierLe->text();
                 // 收件人在 schema 里是 StringList，写进去的必须是列表；同时丢掉空项，
                 // 免得用户多打一个逗号就出现一个空收件人。
                 QStringList receivers;
@@ -195,11 +199,12 @@ void NotifySettingsPage::build(QTabWidget *tab)
     emailTestMsgLa->setStyleSheet(_("color: red"));
     vlayout->addWidget(emailTestMsgLa);
 
-    connect(domainLe, &QLineEdit::textChanged, this,
-            [this](const QString& text)
+    // #6：编辑结束才写，避免逐键触发配置写入与 sync。
+    connect(domainLe, &QLineEdit::editingFinished, this,
+            [this, domainLe]()
             {
                 core::ConfigService& setting = m_settings;
-                setting.setValue(core::kEmailNotifyEmailServer, text);
+                setting.setValue(core::kEmailNotifyEmailServer, domainLe->text());
             });
     text = setting.value(core::kEmailNotifyEmailServer,
                          QString()).value<QString>();
@@ -215,6 +220,7 @@ void NotifySettingsPage::build(QTabWidget *tab)
     hlayout->addWidget(smtpPortLa);
     QCheckBox *useSsl = new QCheckBox(tr("ssl加密发送"));
     QSpinBox *portSb = new QSpinBox;
+    portSb->setKeyboardTracking(false); // #6：逐键提交会写配置并 sync
     connect(portSb, &QSpinBox::valueChanged, this, [this] (int value) {
         core::ConfigService &setting = m_settings;
         setting.setValue(core::kEmailNotifyEmailPort, value);

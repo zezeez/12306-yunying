@@ -365,15 +365,26 @@ void ConfigStore::setValue(const QString &key, const QVariant &value)
     const bool modelRewrittenInNestedLoop =
         m_syncModel && revisionAfterModelWrite != 0
         && AppConfig::currentRevision() != revisionAfterModelWrite;
-    if (writesToDisk && !modelRewrittenInNestedLoop) {
+    // #6：真正落盘前先比较旧值。非秘密键的磁盘值与 coerced 同类型，归一化后
+    // 相等就没有写盘必要（输入框逐字触发时大多如此）；秘密键在磁盘上是密文，
+    // 无法与明文直接比较，保持不变。
+    bool valueUnchanged = false;
+    if (writesToDisk && !modelRewrittenInNestedLoop && !secretWrite
+        && m_settings.contains(key)) {
+        valueUnchanged = (coerceConfigValue(*field, m_settings.value(key)) == coerced);
+    }
+    if (writesToDisk && !modelRewrittenInNestedLoop && !valueUnchanged) {
         m_settings.setValue(key, onDisk);
     }
 
     // R2-H2：模型已在 protect 之前同步，不再用旧 coerced 回写——旧实现在
     // 嵌套循环返回后回写，会把逐字输入截断成首字符。
-    // P3-2：契约要求"每次 setValue 都落盘"，立即 sync 一次；去抖提交仍保留
-    // 用于发布新快照。syncModel=false 是全量搬运，由调用方循环末尾统一 sync。
-    if (m_syncModel) {
+    // P3-2：契约要求"每次真实写入都落盘"，发生写盘时立即 sync 一次；去抖提交
+    // 仍保留用于发布新快照。以下两种情形没有产生新字节，跳过 sync 是纯收益：
+    //   * writesToDisk=false（"记住密码"关闭，值只在内存模型中）
+    //   * modelRewrittenInNestedLoop / valueUnchanged（本次没有写盘）
+    // syncModel=false 是全量搬运，由调用方循环末尾统一 sync。
+    if (m_syncModel && writesToDisk && !modelRewrittenInNestedLoop && !valueUnchanged) {
         m_settings.sync();
     }
 }
