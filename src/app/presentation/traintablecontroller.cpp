@@ -27,6 +27,7 @@
 #include <QLabel>
 #include <QMenu>
 #include <QSet>
+#include <QSignalBlocker>
 #include <QStandardItem>
 #include <QStandardItemModel>
 #include <QStyle>
@@ -295,36 +296,47 @@ void TrainTableController::applyShowType(bool showPrice)
     // 切换显示模式时不需要重新查询。
     const int role = showPrice ? Qt::ToolTipRole : Qt::WhatsThisRole;
 
-    for (int i = 0; i < rowCount; i++) {
-        for (int j = ESPECIALSEATCOL; j < EREMARKCOL; j++) {
-            // 余票摘要是从席别状态推导出来的概览，不参与"余票/票价"切换。
-            if (j == ESEATSUMMARYCOL) {
-                continue;
-            }
-            const QModelIndex index = m_model->index(i, j);
-            const QVariant data = index.data(role);
-            if (data.isValid()) {
-                const QString text = data.toString();
-                if (text != '0' && text != _("--")) {
-                    m_model->setData(index, text, Qt::DisplayRole);
-                    m_model->setData(index, trainSeatSortKey(text), ETRAINTABLESORTROLE);
-                    if (showPrice) {
-                        m_model->setData(index, orange, Qt::ForegroundRole);
+    // 逐格 setData 会给每个座位单元格 emit dataChanged；切换显示模式时把整段
+    // 席别列的写入合并为一次重绘（与 refreshSelectedRows 同策略）。
+    {
+        QSignalBlocker blocker(m_model);
+        m_view->setUpdatesEnabled(false);
+        for (int i = 0; i < rowCount; i++) {
+            for (int j = ESPECIALSEATCOL; j < EREMARKCOL; j++) {
+                // 余票摘要是从席别状态推导出来的概览，不参与"余票/票价"切换。
+                if (j == ESEATSUMMARYCOL) {
+                    continue;
+                }
+                const QModelIndex index = m_model->index(i, j);
+                const QVariant data = index.data(role);
+                if (data.isValid()) {
+                    const QString text = data.toString();
+                    if (text != '0' && text != _("--")) {
+                        m_model->setData(index, text, Qt::DisplayRole);
+                        m_model->setData(index, trainSeatSortKey(text), ETRAINTABLESORTROLE);
+                        if (showPrice) {
+                            m_model->setData(index, orange, Qt::ForegroundRole);
+                        } else {
+                            const int type = index.data(Qt::UserRole).toInt();
+                            TrainTableWidget::applySeatColor(text, m_model, index, CANCANDIDATE(type));
+                        }
                     } else {
-                        const int type = index.data(Qt::UserRole).toInt();
-                        TrainTableWidget::applySeatColor(text, m_model, index, CANCANDIDATE(type));
+                        m_model->setData(index, "--", Qt::DisplayRole);
+                        m_model->setData(index, trainSeatSortKey(_("--")), ETRAINTABLESORTROLE);
+                        m_model->setData(index, black, Qt::ForegroundRole);
                     }
                 } else {
                     m_model->setData(index, "--", Qt::DisplayRole);
                     m_model->setData(index, trainSeatSortKey(_("--")), ETRAINTABLESORTROLE);
                     m_model->setData(index, black, Qt::ForegroundRole);
                 }
-            } else {
-                m_model->setData(index, "--", Qt::DisplayRole);
-                m_model->setData(index, trainSeatSortKey(_("--")), ETRAINTABLESORTROLE);
-                m_model->setData(index, black, Qt::ForegroundRole);
             }
         }
+        m_view->setUpdatesEnabled(true);
+    }
+    if (rowCount > 0) {
+        emit m_model->dataChanged(m_model->index(0, ESPECIALSEATCOL),
+                                  m_model->index(rowCount - 1, EREMARKCOL - 1));
     }
 }
 
@@ -553,16 +565,33 @@ void TrainTableController::refreshSelectedRows()
 
     const QIcon checkIcon = QApplication::style()->standardIcon(QStyle::SP_DialogApplyButton);
     const QBrush selectedBrush(QColor(232, 242, 252));
-    for (int row = 0; row < rowKeys.size(); ++row) {
-        const bool isSelected = !rowKeys[row].isEmpty() && selected.contains(rowKeys[row]);
-        for (int column = 0; column < ETRAINTABLECOLUMNENDTOTAL; ++column) {
-            const QModelIndex index = m_model->index(row, column);
-            m_model->setData(index, isSelected ? QVariant(selectedBrush) : QVariant(),
-                             Qt::BackgroundRole);
+    // 逐格 setData 会给每个单元格 emit dataChanged 并使布局失效；批量选择一次
+    // 刷新可到 300 行 × 19 列。屏蔽模型信号、关视图重绘，写完后只发一次覆盖
+    // 全表的 dataChanged，合并为一次重绘。
+    const bool rowsEmpty = rowKeys.isEmpty();
+    {
+        QSignalBlocker blocker(m_model);
+        m_view->setUpdatesEnabled(false);
+        for (int row = 0; row < rowKeys.size(); ++row) {
+            const bool isSelected = !rowKeys[row].isEmpty() && selected.contains(rowKeys[row]);
+            const QVariant background = isSelected ? QVariant(selectedBrush) : QVariant();
+            const QVariant decoration = isSelected ? QVariant(checkIcon) : QVariant();
+            for (int column = 0; column < ETRAINTABLECOLUMNENDTOTAL; ++column) {
+                const QModelIndex index = m_model->index(row, column);
+                if (m_model->data(index, Qt::BackgroundRole) != background) {
+                    m_model->setData(index, background, Qt::BackgroundRole);
+                }
+            }
+            const QModelIndex trainIndex = m_model->index(row, ETRAINNOCOL);
+            if (m_model->data(trainIndex, Qt::DecorationRole) != decoration) {
+                m_model->setData(trainIndex, decoration, Qt::DecorationRole);
+            }
         }
-        m_model->setData(m_model->index(row, ETRAINNOCOL),
-                         isSelected ? QVariant(checkIcon) : QVariant(),
-                         Qt::DecorationRole);
+        m_view->setUpdatesEnabled(true);
+    }
+    if (!rowsEmpty) {
+        emit m_model->dataChanged(m_model->index(0, 0),
+                                  m_model->index(rowKeys.size() - 1, ETRAINTABLECOLUMNENDTOTAL - 1));
     }
     m_lastAppliedSelection = selected;
     m_lastAppliedRowKeys = std::move(rowKeys);
@@ -654,6 +683,10 @@ QStringList TrainTableController::selectedStopStationArgs() const
 void TrainTableController::selectRows(bool add)
 {
     const QModelIndexList indexList = m_view->selectionModel()->selectedRows();
+    // 批量收集车次键后一次性提交：旧的逐行 selectTrain/unselectTrain 会让 N 行
+    // 触发 N 次 trainsChanged → N 次表格全表重刷 + N 次对话框重绘。
+    QList<core::TrainIdentifyKey> keys;
+    keys.reserve(indexList.size());
     for (const QModelIndex &index : indexList) {
         const QStandardItemModel *itemModel = static_cast<const QStandardItemModel *>(index.model());
         const QStandardItem *item = itemModel->item(index.row(), 0);
@@ -662,13 +695,22 @@ void TrainTableController::selectRows(bool add)
         if (item == nullptr || item1 == nullptr || item2 == nullptr) {
             continue;
         }
-        const core::TrainIdentifyKey label = core::trainLabel(item->text(), item1->text(), item2->text());
-        if (add) {
-            m_selection->selectTrain(label);
-        } else {
-            m_selection->unselectTrain(label);
-        }
+        keys.append(core::trainLabel(item->text(), item1->text(), item2->text()));
     }
+    if (keys.isEmpty()) {
+        return;
+    }
+    SelectionModel *model = m_selection->selection();
+    if (model == nullptr) {
+        return;
+    }
+    model->beginBatch();
+    if (add) {
+        model->selectTrains(keys);
+    } else {
+        model->unselectTrains(keys);
+    }
+    model->endBatch();
 }
 
 void TrainTableController::addTrainFromRemark(const QModelIndex &index)
