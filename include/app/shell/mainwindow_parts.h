@@ -92,6 +92,9 @@ public:
     explicit AutoRefreshController(QObject *parent = nullptr);
 
     void configure(bool enabled, int seconds);
+    // 状态提供者：每次 1Hz 刷新时实时读取 grab/round 忙态，避免 push 式
+    // setBusyState(false) 漏调用导致提示永久停在“查询中延后”。
+    void setStateProvider(std::function<bool()> grabActive, std::function<bool()> roundActive);
     void setBusyState(bool grabActive, bool roundActive);
 
 signals:
@@ -110,6 +113,8 @@ private:
     int m_seconds = 0;
     bool m_grabActive = false;
     bool m_roundActive = false;
+    std::function<bool()> m_grabActiveProvider;
+    std::function<bool()> m_roundActiveProvider;
 };
 
 // 主区域抢票横幅：状态文案、轮次、下次刷新倒计时、单调时钟运行时长。
@@ -119,7 +124,9 @@ class GrabBannerPresenter : public QObject
 public:
     explicit GrabBannerPresenter(QLabel *banner, QObject *parent = nullptr);
 
-    void setStateProvider(std::function<bool()> active, std::function<bool()> pending);
+    void setStateProvider(std::function<bool()> active, std::function<bool()> pending,
+                          std::function<int()> remainingSecs = {},
+                          std::function<QString()> targetText = {});
     void startRound();
     void stop();
     void beginPending();
@@ -139,6 +146,8 @@ private:
     int m_grabIntervalMs = 1000;
     std::function<bool()> m_active;
     std::function<bool()> m_pending;
+    std::function<int()> m_remainingSecs;
+    std::function<QString()> m_targetText;
 };
 
 } // namespace app

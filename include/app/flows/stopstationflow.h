@@ -35,12 +35,19 @@ public slots:
 
 signals:
     void stopStationResultReady(const QString &title, const core::StopStationTable &stopTable);
+    // P1-18：四种静默路径都给出非模态反馈；在途状态供界面显示加载态。
+    void failure(const QString &reason);
+    void queryBusyChanged(bool busy);
 
 private:
+    // P1-18：统一收口在途状态，成功/失败/空结果都走这里清忙态，避免漏清。
+    void settleQuery();
+
     net::NetworkExecutor *m_executor = nullptr;
     IQueryService *m_query = nullptr;
     const ConfigData *m_config = nullptr;
     SelectionReader m_selectionReader;
+    bool m_queryInFlight = false;
 };
 
 } // namespace app

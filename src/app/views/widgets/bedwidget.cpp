@@ -7,11 +7,15 @@
 
 BedWidget::BedWidget(QWidget *widget): QWidget(widget)
 {
+    const QString bedNames[3] = {_("上铺数量"), _("中铺数量"), _("下铺数量")};
     for (int i = 0; i < 3; i++) {
         bedNumSbox[i] = new QSpinBox;
         bedNumSbox[i]->setMinimum(0);
         bedNumSbox[i]->setMaximum(5);
         bedNumSbox[i]->setValue(0);
+        bedNumSbox[i]->setAccessibleName(bedNames[i]);
+        connect(bedNumSbox[i], QOverload<int>::of(&QSpinBox::valueChanged),
+                this, &BedWidget::bedsChanged);
     }
     QLabel *label = new QLabel;
     label->setText(_("上铺："));

@@ -5,6 +5,7 @@
 #include "app/flows/flow_signals.h"
 #include "app/controllers/querysessioncontroller.h"
 #include "core/protocol/feedback.h"
+#include "core/notify/ticketed_notice.h"
 #include "core/selection/selection_context.h"
 #include "core/selection/analysis_batch.h"
 #include "core/protocol/ticketqueryresult.h"
@@ -142,6 +143,9 @@ private slots:
     void showInlineError(const QString &title, const QString &message);
     void hideInlineError();
     void hideInlinePrompt();
+    // 出票/候补成功：显示常驻成功横幅，直到手动关闭。
+    void showTicketedBanner(const core::notify::TicketedNotice &notice);
+    void hideTicketedBanner();
 
 public:
     void createUiComponent();
@@ -202,6 +206,11 @@ private:
     // 结果区底部提示：本轮结果被筛选条件过滤掉车次时常驻显示，提醒用户
     // “看到的不是全部车次”。由 present() 的返回值（shownCount != totalCount）驱动显隐。
     QLabel *m_filterAppliedLabel = nullptr;
+    // 出票成功常驻横幅：显示车次/日期/席别摘要与支付引导，直到手动关闭。
+    QWidget *m_successBanner = nullptr;
+    QLabel *m_successBannerLabel = nullptr;
+    // 抢票中关窗确认：确认“停止并退出”后置位，避免二次 closeEvent 重复弹框。
+    bool m_closeConfirmed = false;
     // 四个高 churn 的界面职责已下沉到独立 presenter/controller：
     // 抢票横幅（单调计时）、非模态确认条、轻提示队列、自动刷新节拍。
     // MainWindow 只保留摆放控件与转发表态，不再持有它们的定时器/队列状态。

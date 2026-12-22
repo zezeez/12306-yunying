@@ -19,6 +19,11 @@ public:
     void clearSelectedBeds();
     int getChoosedBeds(enum BedPosition pos);
 
+signals:
+    // 任一铺位数量变化时发出，供 SeatDialog 转发 seatSelectionChanged，
+    // 让选择快照与清单摘要及时反映铺位偏好。
+    void bedsChanged();
+
 private:
     QSpinBox *bedNumSbox[3];
 };

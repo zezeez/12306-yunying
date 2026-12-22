@@ -142,6 +142,9 @@ AppController::AppController(ILoginService *login, IQueryService *query,
     // net 只给出票事实；文案、HTML 与渠道由 app 层的通知服务决定。
     connect(m_orderFlow, &IOrderFlowService::ticketedNoticeReady,
             m_notifications, &NotificationService::sendTicketedNotification, Qt::QueuedConnection);
+    // 同一事实再转发给主窗口显示常驻成功横幅（4 秒 toast 不足以承载支付引导）。
+    connect(m_orderFlow, &IOrderFlowService::ticketedNoticeReady,
+            this, &AppController::ticketedReady, Qt::QueuedConnection);
 }
 
 } // namespace app

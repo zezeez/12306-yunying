@@ -36,6 +36,7 @@ private slots:
     void grabPendingIsDistinctFromGrabbing();
     void pendingFixedTimeGrabsWithoutLoginProbe();
     void stopStationFlowOnlyEmitsIntent();
+    void stopStationFlowReportsFailuresAndBusy();
     void updateFlowDefersDownloadToConfirmation();
     void updateFlowRejectsBadManifest();
     void updateFlowRejectsInvalidVersion();
@@ -348,6 +349,84 @@ void FlowTest::stopStationFlowOnlyEmitsIntent()
     results = 0;
     flow.show(core::StopStationTable());
     QCOMPARE(results, 0);
+}
+
+void FlowTest::stopStationFlowReportsFailuresAndBusy()
+{
+    ConfigData config;
+    config.userConfig.tourDate = QStringLiteral("2026-12-04");
+    FakeQueryService query;
+    net::NetworkExecutor executor;
+    app::StopStationFlow flow(&executor, &query, &config);
+
+    QStringList selection;
+    flow.setSelectionReader([&selection]() { return selection; });
+
+    int failures = 0;
+    QList<bool> busy;
+    QString lastReason;
+    connect(&flow, &app::StopStationFlow::failure, &flow,
+            [&failures, &lastReason](const QString &reason) {
+                ++failures;
+                lastReason = reason;
+            });
+    connect(&flow, &app::StopStationFlow::queryBusyChanged, &flow,
+            [&busy](bool value) { busy.append(value); });
+
+    // 1) 未选中行：静默路径要有反馈，且不发请求。
+    flow.querySelected();
+    QCOMPARE(failures, 1);
+    QVERIFY(!lastReason.isEmpty());
+    QCOMPARE(query.stopStationCalls, 0);
+    QVERIFY(busy.isEmpty());
+
+    // 2) 未选日期：同样反馈，不发请求。
+    selection = {QStringLiteral("G1"), QStringLiteral("VNP"), QStringLiteral("VNP")};
+    config.userConfig.tourDate.clear();
+    flow.querySelected();
+    QCOMPARE(failures, 2);
+    QCOMPARE(query.stopStationCalls, 0);
+
+    // 3) 正常发起：进入在途，投递一次请求；在途重复触发不再发。
+    config.userConfig.tourDate = QStringLiteral("2026-12-04");
+    flow.querySelected();
+    QCOMPARE(failures, 2);
+    QCOMPARE(query.stopStationCalls, 1);
+    QCOMPARE(busy.size(), 1);
+    QVERIFY(busy.first());
+    flow.querySelected();
+    QCOMPARE(query.stopStationCalls, 1);
+
+    // 4) 网络失败：清在途并给出原因。
+    emit query.stopStationFailed(QStringLiteral("网络超时"));
+    QCOMPARE(failures, 3);
+    QCOMPARE(lastReason, QStringLiteral("网络超时"));
+    QCOMPARE(busy.size(), 2);
+    QVERIFY(!busy.last());
+
+    // 5) 空结果：同样反馈并清在途。先重新发起一轮。
+    flow.querySelected();
+    QCOMPARE(query.stopStationCalls, 2);
+    flow.show(core::StopStationTable());
+    QCOMPARE(failures, 4);
+    QVERIFY(!lastReason.isEmpty());
+    QCOMPARE(busy.size(), 4);
+    QVERIFY(!busy.last());
+
+    // 6) 非空结果：交付意图，不应产生失败反馈。
+    core::StopStationTable table;
+    core::StopStationRow row;
+    row.stationName = QStringLiteral("北京南");
+    table.rows.append(row);
+    flow.querySelected();
+    QCOMPARE(query.stopStationCalls, 3);
+    int intents = 0;
+    connect(&flow, &app::StopStationFlow::stopStationResultReady, &flow,
+            [&intents]() { ++intents; });
+    flow.show(table);
+    QCOMPARE(intents, 1);
+    QCOMPARE(failures, 4);
+    QVERIFY(!busy.last());
 }
 
 void FlowTest::updateFlowDefersDownloadToConfirmation()

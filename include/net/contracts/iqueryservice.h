@@ -83,6 +83,8 @@ signals:
     void ticketAnalysisReady(const core::analysis::TicketQueryAnalysis &analysis);
     // 经停站表已就绪。
     void stopStationResultReceived(const core::StopStationTable &table);
+    // P1-18：停靠站查询失败（HTTP/协议错误）的事实，供界面非模态提示。
+    void stopStationFailed(const QString &reason);
     // 乘车人发结构化值对象（姓名+证件号+票种身份），不再发拼出来的展示串。
     // 界面据此用 Passenger::operator== 判定"同一人"，同名成人/学生互不混淆；
     // 展示串由 Passenger::displayName() 统一生成。sessionData 里仍是同一批资料。

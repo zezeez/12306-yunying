@@ -486,6 +486,16 @@ void TrainTableController::setQueryError(const QString &message)
     updateEmptyState();
 }
 
+void TrainTableController::settleResultTableOnFailure(const QString &message)
+{
+    // 表非空（上一轮结果还在）时不动表，只在摘要/状态栏提示失败；
+    // 表为空时把“正在查询…”占位切成错误态，避免永久停在“正在查询…”。
+    const bool empty = m_model == nullptr || m_model->rowCount() == 0;
+    if (empty) {
+        setQueryError(message);
+    }
+}
+
 void TrainTableController::setQueryPending()
 {
     // #4：同条件刷新不再清空整张表。clearRows() 会删掉全部行、指纹和选中缓存，

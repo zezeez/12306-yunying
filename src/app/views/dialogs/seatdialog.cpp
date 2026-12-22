@@ -155,6 +155,9 @@ SeatDialog::SeatDialog(QWidget *parent) :
     tabWidget->addTab(widget, _("选座"));
 
     bedWidget = new BedWidget;
+    // 铺位数量变化必须转发选择变更，否则清单摘要与快照里的 bed* 停留在旧值。
+    connect(bedWidget, &BedWidget::bedsChanged,
+            this, &SeatDialog::seatSelectionChanged);
 
     QVBoxLayout *vlayout1 = new QVBoxLayout;
     vlayout1->addWidget(bedWidget);
@@ -285,6 +288,16 @@ int SeatDialog::selectedSeatCount() const
         max = t > max ? t : max;
     }
     return max;
+}
+
+int SeatDialog::selectedBedCount() const
+{
+    if (bedWidget == nullptr) {
+        return 0;
+    }
+    return bedWidget->getChoosedBeds(BEDHIGH)
+         + bedWidget->getChoosedBeds(BEDMIDDLE)
+         + bedWidget->getChoosedBeds(BEDLOW);
 }
 
 void SeatDialog::updateSelectedTips()

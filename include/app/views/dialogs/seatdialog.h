@@ -18,6 +18,7 @@ public:
     void updateSelectedTips();
     // 当前已选座位数（各席别取最大值）。乘客数不归本对话框管。
     int selectedSeatCount() const;
+    int selectedBedCount() const;
     void clearSelectedSeats();
     void clearSelectedBeds();
     QString getChoosedSeats(QChar seatType);

@@ -140,6 +140,10 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     // 自动刷新只发"该查了"的意图：由 queryTicket 统一判定忙态并决定是否发起，
     // 抢票轮询与手动查询共用一条路径，不在这里另开一条网络请求。
     m_autoRefresh = new app::AutoRefreshController(this);
+    // P1-10：忙态实时读取，查询结束提示立即恢复，不再依赖 push 漏调。
+    m_autoRefresh->setStateProvider(
+        [this]() { return m_grab != nullptr && m_grab->isActive(); },
+        [this]() { return m_querySession.roundActive(); });
     connect(m_autoRefresh, &app::AutoRefreshController::refreshDue, this, [this]() {
         if (!isTicketFlowBusy() && (m_grab == nullptr || !m_grab->isActive())
             && m_query != nullptr && m_query->autoRefreshEnabled()) {
@@ -194,6 +198,15 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
             m_stopStations, &app::StopStationFlow::querySelected);
     connect(m_stopStations, &app::StopStationFlow::stopStationResultReady,
             m_flowView, &app::FlowView::showStopStationTable);
+    // P1-18：停靠站查询的四类静默路径与网络失败都给出非模态反馈。
+    // 辅助功能失败不进结果区横幅，用 toast + 状态栏即可；忙态只在状态栏提示。
+    connect(m_stopStations, &app::StopStationFlow::failure, this, [this](const QString &reason) {
+        showToast({reason, core::FeedbackSeverity::Info, false});
+        statusBar()->showMessage(reason, 8000);
+    });
+    connect(m_stopStations, &app::StopStationFlow::queryBusyChanged, this, [this](bool busy) {
+        statusBar()->showMessage(busy ? tr("正在查询停靠站…") : tr("准备就绪"));
+    });
 
     // 查询结果分派器：解析/分析/提交草稿都在这里，窗口只接收“该渲染什么”。
     m_presenter = new app::QueryPresenter(m_executor, m_queryService, m_orderFlow, m_config,
@@ -365,8 +378,17 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     createUiComponent();
 
     m_music = new app::MusicController(m_config, this);
+    // 按钮文案跟随真实播放状态，不再无条件显示“停止音乐”。
+    playMusicPb->setText(m_music->isPlaying() ? tr("停止音乐") : tr("试听音乐"));
     connect(m_music, &app::MusicController::playingChanged, this, [this](bool playing) {
         playMusicPb->setText(playing ? tr("停止音乐") : tr("试听音乐"));
+    });
+    connect(m_music, &app::MusicController::playbackFailed, this, [this](const QString &reason) {
+        showToast({reason, core::FeedbackSeverity::Error, false});
+        statusBar()->showMessage(reason, 15000);
+        if (m_logBus != nullptr) {
+            m_logBus->post(reason);
+        }
     });
     connect(playMusicPb, &QPushButton::clicked, m_music, &app::MusicController::toggle);
 
@@ -498,7 +520,19 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
                 showToast(feedback);
                 statusBar()->showMessage(feedback.text, 15000);
                 m_logBus->post(feedback.text);
+                // P1-14：错误级失败给常驻终态（toast 4 秒后消失就没了），
+                // 带“查看日志”；抢票态同步标失败，不再停在“空闲”。
+                if (feedback.severity == core::FeedbackSeverity::Error) {
+                    showInlineError(tr("操作失败"), feedback.text);
+                    if (m_statusPanel != nullptr
+                        && (m_grab == nullptr || !m_grab->isActive())) {
+                        m_statusPanel->setFlowState(tr("抢票失败"));
+                    }
+                }
             });
+    // 出票/候补成功：常驻横幅 + 状态栏同步“出票成功”。
+    connect(m_appController, &app::AppController::ticketedReady,
+            this, &MainWindow::showTicketedBanner);
 
     restoreQueryConditionUi();
 
@@ -552,7 +586,10 @@ void MainWindow::connectServiceEvents()
                     m_query->setQueryBusy(false);
                 }
                 if (isError) {
-                    // 保留上一次的查询结果，只在摘要标出本次失败，避免白表。
+                    // 空表时把“正在查询…”占位切成错误态；非空表保留上一轮结果。
+                    if (m_table != nullptr) {
+                        m_table->settleResultTableOnFailure(feedback.text);
+                    }
                     if (m_resultSummary != nullptr) {
                         m_resultSummary->setText(
                             tr("更新失败 %1")
@@ -807,6 +844,30 @@ void MainWindow::createCentralWidget()
     inlinePrompt->hide();
     resultLayout->addWidget(inlinePrompt);
 
+    // 出票/候补成功常驻横幅：4 秒 toast 不足以承载支付引导，这里保留到手动关闭。
+    m_successBanner = new QFrame;
+    m_successBanner->setObjectName(QStringLiteral("successBanner"));
+    m_successBanner->setAttribute(Qt::WA_StyledBackground, true);
+    QHBoxLayout *successLayout = new QHBoxLayout(m_successBanner);
+    successLayout->setContentsMargins(10, 6, 10, 6);
+    successLayout->setSpacing(8);
+    m_successBannerLabel = new QLabel;
+    m_successBannerLabel->setObjectName(QStringLiteral("successBannerLabel"));
+    m_successBannerLabel->setWordWrap(true);
+    successLayout->addWidget(m_successBannerLabel, 1);
+    QPushButton *payPb = new QPushButton(tr("去支付"));
+    payPb->setObjectName(QStringLiteral("primaryButton"));
+    payPb->setToolTip(tr("打开 12306 官网订单页完成支付"));
+    connect(payPb, &QPushButton::clicked, this, []() {
+        QDesktopServices::openUrl(QUrl(_("https://kyfw.12306.cn/otn/leftTicket/init")));
+    });
+    QPushButton *dismissPb = new QPushButton(tr("稍后处理"));
+    connect(dismissPb, &QPushButton::clicked, this, &MainWindow::hideTicketedBanner);
+    successLayout->addWidget(dismissPb);
+    successLayout->addWidget(payPb);
+    m_successBanner->hide();
+    resultLayout->addWidget(m_successBanner);
+
     m_inlinePromptView = new app::InlinePromptView(
         inlinePrompt, inlinePromptLabel, inlineAcceptPb, inlineCancelPb, this);
     m_inlinePromptView->setRejectHook([this]() {
@@ -832,7 +893,13 @@ void MainWindow::createCentralWidget()
     m_grabBannerPresenter = new app::GrabBannerPresenter(grabBanner, this);
     m_grabBannerPresenter->setStateProvider(
         [this]() { return m_grab != nullptr && m_grab->isActive(); },
-        [this]() { return m_grab != nullptr && m_grab->isPending(); });
+        [this]() { return m_grab != nullptr && m_grab->isPending(); },
+        [this]() { return m_grab != nullptr ? m_grab->pendingRemainingSecs() : 0; },
+        [this]() {
+            return m_grab != nullptr
+                ? m_grab->pendingTarget().toString(QStringLiteral("hh:mm:ss"))
+                : QString();
+        });
 
     resultLayout->addWidget(m_table->viewHost(), 1);
 
@@ -1159,7 +1226,19 @@ bool MainWindow::hasStationNameCompleter()
 
 void MainWindow::queryTicket()
 {
+    // P0-1：焦点还在站名框里时 editingFinished 未触发，先强制提交编辑中的
+    // 站名再读模型，避免 F5/自动刷新/开始抢票按上一次的旧站执行。
+    // 解析失败（无效站名）已在面板内标红；此时不得清掉红标、也不得发查询。
+    const bool stationsCommitted =
+        m_query == nullptr || m_query->commitStationEdits();
     const UserConfig &uc = (*m_config).getUserConfig();
+    // 无效站名：提交未通过，面板已标红，直接阻止查询（旧码可能仍残留）。
+    if (!stationsCommitted) {
+        if (m_table != nullptr) {
+            m_table->setQueryError(tr("站名无效，请检查后重试"));
+        }
+        return;
+    }
     // 新一轮查询（或校验失败）先收起上一轮的筛选提示与错误条，等本轮结果再决定。
     if (m_filterAppliedLabel != nullptr) {
         m_filterAppliedLabel->hide();
@@ -1167,7 +1246,10 @@ void MainWindow::queryTicket()
     hideInlineError();
 
     if (uc.staFromCode.isEmpty()) {
-        m_query->showValidationError(tr("请先填写出发站"));
+        // 无效站名已由 onFromEdited 标红，不要覆盖成“请先填写”误导用户。
+        if (stationsCommitted) {
+            m_query->showValidationError(tr("请先填写出发站"));
+        }
         m_query->focusFromStation();
         if (m_table != nullptr) {
             m_table->setQueryError(tr("请先填写出发站"));
@@ -1176,14 +1258,19 @@ void MainWindow::queryTicket()
         return;
     }
     if (uc.staToName.isEmpty()) {
-        m_query->showValidationError(tr("请先填写到达站"));
+        if (stationsCommitted) {
+            m_query->showValidationError(tr("请先填写到达站"));
+        }
         if (m_table != nullptr) {
             m_table->setQueryError(tr("请先填写到达站"));
         }
         formatOutput(_("请先填写到达站！"));
         return;
     }
-    m_query->clearValidationError();
+    // 站名已成功提交（含本轮编辑）才清红标——避免无效站名被“清红后照旧查询”。
+    if (stationsCommitted) {
+        m_query->clearValidationError();
+    }
 
     if (!uc.staFromCode.isEmpty() && !uc.staToCode.isEmpty()) {
         // 单飞占位 / 代次推进 / 看门狗启表都由 QuerySessionController 在 beginRound
@@ -1240,7 +1327,10 @@ void MainWindow::finishQueryAsTimedOut()
 {
     // 网络层在预期时间内没给出任何事实：界面解除忙态。
     // 推进代次、登记代次、投递 cancel 已由控制器的看门狗在 emit 前完成；
-    // 不调用 setQueryError，保留上一轮结果。
+    // 空表时把占位切成超时错误态，非空表保留上一轮结果。
+    if (m_table != nullptr) {
+        m_table->settleResultTableOnFailure(tr("查询超时，请按 F5 重试"));
+    }
     if (m_query != nullptr) {
         m_query->setQueryRetry(true);
         m_query->setQueryBusy(false);
@@ -1272,8 +1362,13 @@ void MainWindow::finishQueryAsStopped(bool retry)
     }
     // 只有用户主动停查询才提示"点击重试"；流程终止导致查询轮作废时保留
     // 原摘要（下单成功另有通知/日志），别覆盖成误导性的"查询已停止"。
-    if (retry && m_resultSummary != nullptr) {
-        m_resultSummary->setText(tr("查询已停止，请点击「刷新」或按 F5 重试"));
+    if (retry) {
+        if (m_table != nullptr) {
+            m_table->settleResultTableOnFailure(tr("查询已停止，请按 F5 重试"));
+        }
+        if (m_resultSummary != nullptr) {
+            m_resultSummary->setText(tr("查询已停止，请点击「刷新」或按 F5 重试"));
+        }
     }
 }
 
@@ -1373,6 +1468,43 @@ void MainWindow::hideInlineError()
     }
 }
 
+void MainWindow::showTicketedBanner(const core::notify::TicketedNotice &notice)
+{
+    if (m_successBanner == nullptr || m_successBannerLabel == nullptr) {
+        return;
+    }
+    // 出票事实已冻结在 notice 里，文案在这里拼；只报事实，不猜支付截止时间。
+    QStringList parts;
+    parts << (notice.kind == core::notify::TicketedKind::Candidate
+                  ? tr("候补成功") : tr("出票成功"));
+    if (!notice.trainCode.isEmpty()) {
+        parts << notice.trainCode;
+    }
+    if (!notice.travelDate.isEmpty()) {
+        parts << notice.travelDate;
+    }
+    if (!notice.passengers.isEmpty()) {
+        parts << notice.passengers.join(QStringLiteral("、"));
+    }
+    if (!notice.reserveNo.isEmpty()) {
+        parts << tr("候补单号 %1").arg(notice.reserveNo);
+    }
+    const QString text = parts.join(tr(" · "));
+    m_successBannerLabel->setText(text);
+    m_successBannerLabel->setAccessibleName(text);
+    m_successBanner->show();
+    if (m_statusPanel != nullptr) {
+        m_statusPanel->setFlowState(tr("出票成功"));
+    }
+}
+
+void MainWindow::hideTicketedBanner()
+{
+    if (m_successBanner != nullptr) {
+        m_successBanner->hide();
+    }
+}
+
 void MainWindow::hideInlinePrompt()
 {
     if (m_inlinePromptView != nullptr) {
@@ -1389,6 +1521,27 @@ void MainWindow::updateGrabBanner()
 
 void MainWindow::closeEvent(QCloseEvent *event)
 {
+    // P0-7：抢票/等待起售期间关窗或 Ctrl+Q 必须有确认，默认留在抢票，
+    // 避免排队任务被静默丢弃。确认过后置位，保证只弹一次。
+    if (!m_closeConfirmed && m_grab != nullptr && m_grab->isActive()) {
+        const QString state = m_grab->isPending() ? tr("等待起售") : tr("正在抢票");
+        QMessageBox box(QMessageBox::Warning, tr("确认退出"),
+                        tr("当前%1。退出会停止抢票并丢弃排队任务。\n要继续抢票请点“继续抢票”，要退出请点“停止并退出”。")
+                            .arg(state),
+                        QMessageBox::NoButton, this);
+        QPushButton *stay = box.addButton(tr("继续抢票"), QMessageBox::AcceptRole);
+        QPushButton *quit = box.addButton(tr("停止并退出"), QMessageBox::DestructiveRole);
+        box.setDefaultButton(stay);
+        box.exec();
+        if (box.clickedButton() == stay) {
+            event->ignore();
+            return;
+        }
+        if (box.clickedButton() == quit) {
+            m_grab->stopGrab();
+            m_closeConfirmed = true;
+        }
+    }
     // 窗口尺寸、分栏比例、日志折叠与列显示都记下来，下次启动直接回到原位。
     saveUiState();
     event->accept();

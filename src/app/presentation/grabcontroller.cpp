@@ -181,12 +181,26 @@ bool GrabController::scheduleFixedTime()
     // F11：secs*1000 可能超出 int（跨年可到一年），clamp 到 QTimer 可接受上限，
     // 避免 int 溢出成负数导致定时器立即触发。
     const qint64 millis = qMin(secs * 1000, qint64(INT_MAX));
+    m_pendingTarget = end;  // P1-13：记录目标时刻供横幅显示倒计时
     m_fixedTimer->start(static_cast<int>(millis));
     // 按时刻触发是 fixedTimeGrab 这一件事，不碰 grab_mode：
     // 用户选的轮询节奏与本次排队时间互不覆盖。
     postLog(_("定时抢票已排队，触发时间%1；刷票模式保持不变")
                         .arg(end.toString(_("yyyy-MM-dd hh:mm:ss"))));
     return true;
+}
+
+QDateTime GrabController::pendingTarget() const
+{
+    return m_state == GrabState::Pending ? m_pendingTarget : QDateTime();
+}
+
+int GrabController::pendingRemainingSecs() const
+{
+    if (m_state != GrabState::Pending || !m_pendingTarget.isValid()) {
+        return 0;
+    }
+    return qMax(0LL, QDateTime::currentDateTime().secsTo(m_pendingTarget));
 }
 
 void GrabController::postLog(const QString &message) const

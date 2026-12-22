@@ -33,10 +33,13 @@ public slots:
 
 signals:
     void playingChanged(bool playing);
+    // 播放失败（文件不存在/解码失败）的事实，reason 不含敏感路径细节由拼接方给。
+    void playbackFailed(const QString &reason);
 
 private:
-    void play();
+    bool play();  // 成功启动返回 true；文件缺失返回 false（不置 playing 标志）
     void stop();
+    QString resolvedMusicPath() const;
 
     const ConfigData *m_config = nullptr;
     QMediaPlayer *m_player = nullptr;

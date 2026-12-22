@@ -379,6 +379,23 @@ void QueryPanel::syncDateChips(const QDate &date)
     }
 }
 
+bool QueryPanel::commitStationEdits()
+{
+    // 焦点还在编辑框里时 editingFinished 不会触发，模型仍是上一次提交的站名。
+    // 查询/抢票前强制把“文本与模型不一致”的框提交一次，避免按旧站执行。
+    const UserConfig &uc = m_config->getUserConfig();
+    if (m_fromLe->text().trimmed() != uc.staFromName) {
+        onFromEdited();
+    }
+    if (m_toLe->text().trimmed() != uc.staToName) {
+        onToEdited();
+    }
+    // 解析失败（Missing）会在 onFromEdited/onToEdited 里标红（m_errorField 非空）；
+    // 目录未就绪走的是 clearValidationError，不算失败——查询路径另有提示。
+    // 用校验状态而非三字码判断，避免把“目录暂未加载”误判成无效站名。
+    return m_errorField == nullptr;
+}
+
 void QueryPanel::setFlowBusy(bool busy)
 {
     m_flowBusy = busy;

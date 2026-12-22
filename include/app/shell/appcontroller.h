@@ -4,6 +4,7 @@
 #include <QObject>
 
 #include "core/protocol/feedback.h"
+#include "core/notify/ticketed_notice.h"
 
 class ConfigData;
 class ILoginService;
@@ -46,6 +47,8 @@ signals:
     // N33：失败终态的用户可见原因。category 决定严重程度，detail 是 net 层
     // 给出的不含敏感信息的短说明；由 MainWindow 统一落到 toast/日志/状态栏。
     void flowFailed(const core::FeedbackMessage &feedback);
+    // 出票/候补成功事实：主窗口据此显示常驻成功横幅（通知服务仍独立发通知）。
+    void ticketedReady(const core::notify::TicketedNotice &notice);
 
 private:
     ILoginService *m_login = nullptr;

@@ -352,6 +352,13 @@ void QueryTicket::queryTrainStopStationReply(QNetworkReply *reply, quint64 seria
     const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
     if (!replyCheck.isOk())
     {
+        // P1-18：失败也是事实。此前这里直接 return，界面一直停在"查看经停"
+        // 的静默态，既没有加载态也没有错误提示。带简短原因发出去，由界面
+        // 决定是否提示；detail 已经是安全的短说明，不含响应体/凭据。
+        const QString reason = replyCheck.detail.isEmpty()
+            ? _("停靠站查询失败")
+            : _("停靠站查询失败：%1").arg(replyCheck.detail);
+        emit stopStationFailed(reason);
         return;
     }
     //qDebug() << varMap;

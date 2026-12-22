@@ -1,6 +1,7 @@
 ﻿#ifndef APP_UI_WIDGET_GRABCONTROLLER_H
 #define APP_UI_WIDGET_GRABCONTROLLER_H
 
+#include <QDateTime>
 #include <QObject>
 #include <QString>
 
@@ -59,6 +60,9 @@ public:
     bool isPending() const { return m_state == GrabState::Pending; }
     // 抓票已启动（含排队）：界面据此进入/退出抓票模式。
     bool isActive() const { return m_state != GrabState::Idle; }
+    // P1-13：定时排队的目标时刻与剩余秒数，供横幅显示倒计时（Idle 返回空/0）。
+    QDateTime pendingTarget() const;
+    int pendingRemainingSecs() const;
     // 余票/票价是界面状态，不再从配置模型读取；由主窗口注入当前值。
     void setShowPriceProvider(std::function<bool()> provider) { m_showPriceProvider = std::move(provider); }
 
@@ -133,6 +137,7 @@ private:
 
     // 抢票的三个状态：空闲 / 定时排队 / 正在抓。
     GrabState m_state = GrabState::Idle;
+    QDateTime m_pendingTarget;  // 定时排队的目标开抢时刻（P1-13）
     // P1-4：确认条状态机，取代原来的裸布尔。任何覆盖/隐藏确认条的路径都必须
     // 把 Pending 结算为 Accepted/Rejected（并回调 onNo），避免标志永久悬挂。
     enum class ConfirmationState { Idle, Pending, Accepted, Rejected };

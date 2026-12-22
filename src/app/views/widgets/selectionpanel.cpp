@@ -400,9 +400,20 @@ void SelectionPanel::refreshSeatTips()
 {
     // 未选座显示"未选择（可选 N）"（N 随乘车人数变化，passengersChanged 会
     // 触发本函数）；已选显示 x/N。文案规则集中在 seatTipsText 里。
-    m_seatTips->setElidedText(
-        seatTipsText(m_seatDialog->selectedSeatCount(),
-                     static_cast<int>(m_selectionModel->passengers().size())));
+    QString text = seatTipsText(m_seatDialog->selectedSeatCount(),
+                                static_cast<int>(m_selectionModel->passengers().size()));
+    // 铺位偏好也要在摘要里可见，否则用户设了上/中/下铺却看不到任何反馈。
+    const int high = m_seatDialog->getChoosedBeds(BEDHIGH);
+    const int middle = m_seatDialog->getChoosedBeds(BEDMIDDLE);
+    const int low = m_seatDialog->getChoosedBeds(BEDLOW);
+    QStringList beds;
+    if (high > 0) { beds << QObject::tr("上铺×%1").arg(high); }
+    if (middle > 0) { beds << QObject::tr("中铺×%1").arg(middle); }
+    if (low > 0) { beds << QObject::tr("下铺×%1").arg(low); }
+    if (!beds.isEmpty()) {
+        text += QObject::tr("，%1").arg(beds.join(QStringLiteral(" ")));
+    }
+    m_seatTips->setElidedText(text);
 }
 
 void SelectionPanel::refreshSummaries()

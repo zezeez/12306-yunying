@@ -1,5 +1,6 @@
 #include "app/shell/mainwindow_parts.h"
 
+#include <QAccessible>
 #include <QElapsedTimer>
 #include <QLabel>
 #include <QPushButton>
@@ -25,6 +26,10 @@ ToastPresenter::ToastPresenter(QLabel *label, QWidget *host, QObject *parent)
     connect(m_toastTimer, &QTimer::timeout, this, &ToastPresenter::onTimeout);
     if (m_label) {
         connect(m_label, &QLabel::linkActivated, this, &ToastPresenter::linkActivated);
+        // 链接可键盘访问（Tab 聚焦 + 回车激活），不只鼠标可点。
+        m_label->setTextInteractionFlags(Qt::LinksAccessibleByKeyboard
+                                         | Qt::LinksAccessibleByMouse);
+        m_label->setFocusPolicy(Qt::TabFocus);
     }
 }
 
@@ -40,11 +45,20 @@ void ToastPresenter::show(const core::FeedbackMessage &message)
     }
     if (isShowing()) {
         // 正在显示：排队；超过 3 条后合并，避免连续消息互相覆盖。
+        // 合并时取最高严重度、保留可重试标志——否则连续错误被合并成 Info
+        // 后失去红色与 [重试]/[查看日志] 链接，用户再也够不到恢复入口。
         if (m_toastQueue.size() >= 2) {
             const int pending = m_toastQueue.size() + 1;
+            core::FeedbackSeverity worst = message.severity;
+            bool retryable = message.retryable;
+            for (const auto &queued : m_toastQueue) {
+                if (queued.severity == core::FeedbackSeverity::Error) {
+                    worst = core::FeedbackSeverity::Error;
+                }
+                retryable = retryable || queued.retryable;
+            }
             m_toastQueue.clear();
-            m_toastQueue.append({tr("%1 条新消息").arg(pending), core::FeedbackSeverity::Info,
-                                 false});
+            m_toastQueue.append({tr("%1 条新消息").arg(pending), worst, retryable});
         } else {
             m_toastQueue.append(message);
         }
@@ -76,6 +90,14 @@ void ToastPresenter::showNow(const core::FeedbackMessage &message)
     m_label->adjustSize();
     m_label->setMaximumWidth(qMax(240, (m_host ? m_host->width() : 800) - 80));
     m_label->adjustSize();
+    // 错误/可操作消息给更长阅读时间，避免链接还没看清就消失。
+    m_toastTimer->setInterval(isError || message.retryable ? 8000 : 4000);
+    m_label->setAccessibleName(message.text);
+    // 动态错误需主动通知辅助技术（P1-38），仅在可访问性启用时发。
+    if (QAccessible::isActive() && isError) {
+        QAccessibleEvent event(m_label, QAccessible::Alert);
+        QAccessible::updateAccessibility(&event);
+    }
     relocate();
     m_label->raise();
     m_label->show();
@@ -260,8 +282,17 @@ void AutoRefreshController::configure(bool enabled, int seconds)
     updateHint();
 }
 
+void AutoRefreshController::setStateProvider(std::function<bool()> grabActive,
+                                             std::function<bool()> roundActive)
+{
+    m_grabActiveProvider = std::move(grabActive);
+    m_roundActiveProvider = std::move(roundActive);
+    updateHint();
+}
+
 void AutoRefreshController::setBusyState(bool grabActive, bool roundActive)
 {
+    // 兼容旧 push 调用；有 provider 时 updateHint 以实时读取为准。
     m_grabActive = grabActive;
     m_roundActive = roundActive;
     updateHint();
@@ -282,9 +313,12 @@ void AutoRefreshController::updateHint()
     if (!m_enabled) {
         return;
     }
-    if (m_grabActive) {
+    // 有 provider 时实时读取，保证查询一结束提示立刻从“查询中延后”恢复。
+    const bool grabActive = m_grabActiveProvider ? m_grabActiveProvider() : m_grabActive;
+    const bool roundActive = m_roundActiveProvider ? m_roundActiveProvider() : m_roundActive;
+    if (grabActive) {
         emit hintTextChanged(tr("抢票中暂停"));
-    } else if (m_roundActive) {
+    } else if (roundActive) {
         emit hintTextChanged(tr("查询中延后"));
     } else {
         const int remaining = qMax(0, QDateTime::currentDateTime().secsTo(m_nextRefreshAt));
@@ -305,10 +339,14 @@ GrabBannerPresenter::GrabBannerPresenter(QLabel *banner, QObject *parent)
 }
 
 void GrabBannerPresenter::setStateProvider(std::function<bool()> active,
-                                           std::function<bool()> pending)
+                                           std::function<bool()> pending,
+                                           std::function<int()> remainingSecs,
+                                           std::function<QString()> targetText)
 {
     m_active = std::move(active);
     m_pending = std::move(pending);
+    m_remainingSecs = std::move(remainingSecs);
+    m_targetText = std::move(targetText);
 }
 
 void GrabBannerPresenter::startRound()
@@ -367,7 +405,25 @@ void GrabBannerPresenter::refresh()
                                 .arg((elapsed / 60) % 60, 2, 10, QLatin1Char('0'))
                                 .arg(elapsed % 60, 2, 10, QLatin1Char('0'));
     if (m_pending && m_pending()) {
-        m_grabBanner->setText(tr("等待起售（可取消） · 已等待 %1").arg(runtime));
+        // P1-13：显示目标开抢时刻；临近开抢（≤3 分钟）才显示倒计时，
+        // 避免长时间排队时每秒跳动的秒数喧宾夺主。
+        QString text = tr("等待起售 · 已等待 %1").arg(runtime);
+        if (m_targetText) {
+            const QString target = m_targetText();
+            if (!target.isEmpty()) {
+                text += tr(" · %1 开抢").arg(target);
+            }
+        }
+        if (m_remainingSecs) {
+            const int remaining = m_remainingSecs();
+            if (remaining > 0 && remaining <= 180) {
+                text += tr(" · 剩余 %1:%2:%3")
+                            .arg(remaining / 3600, 2, 10, QLatin1Char('0'))
+                            .arg((remaining / 60) % 60, 2, 10, QLatin1Char('0'))
+                            .arg(remaining % 60, 2, 10, QLatin1Char('0'));
+            }
+        }
+        m_grabBanner->setText(text);
     } else {
         const int period = qMax(1, m_grabIntervalMs / 1000);
         const int next = period - (elapsed % period);

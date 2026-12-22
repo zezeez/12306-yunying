@@ -1,6 +1,9 @@
 ﻿#include "app/presentation/musiccontroller.h"
 
 #include <QAudioOutput>
+#include <QCoreApplication>
+#include <QDir>
+#include <QFileInfo>
 #include <QMediaPlayer>
 #include <QTimer>
 #include <QUrl>
@@ -24,7 +27,20 @@ MusicController::MusicController(const ConfigData *config, QObject *parent)
     m_stopTimer->setSingleShot(true);
     connect(m_stopTimer, &QTimer::timeout, this, &MusicController::toggle);
 
-    m_player->setSource(QUrl::fromLocalFile((*m_config).generalSetting.musicPath));
+    // 解码/源错误：复位“正在播放”标志并发出可诊断事实，避免按钮停在“停止音乐”。
+    connect(m_player, &QMediaPlayer::errorOccurred, this,
+            [this](QMediaPlayer::Error error, const QString &errorString) {
+                Q_UNUSED(error)
+                if (m_playing) {
+                    m_playing = false;
+                    emit playingChanged(false);
+                }
+                emit playbackFailed(errorString.isEmpty() ? tr("提示音乐播放失败")
+                                                          : tr("提示音乐播放失败：%1")
+                                                                .arg(errorString));
+            });
+
+    m_player->setSource(QUrl::fromLocalFile(resolvedMusicPath()));
 }
 
 MusicController::~MusicController()
@@ -43,9 +59,8 @@ void MusicController::toggle()
         if (m_stopTimer->isActive()) {
             m_stopTimer->stop();
         }
-        play();
-        m_playing = true;
-        if ((*m_config).generalSetting.stopAfterTime) {
+        m_playing = play();
+        if (m_playing && (*m_config).generalSetting.stopAfterTime) {
             m_stopTimer->start(10 * 60 * 1000);
         }
     }
@@ -60,9 +75,8 @@ void MusicController::playMusic()
     if (m_stopTimer->isActive()) {
         m_stopTimer->stop();
     }
-    play();
-    m_playing = true;
-    if ((*m_config).generalSetting.stopAfterTime) {
+    m_playing = play();
+    if (m_playing && (*m_config).generalSetting.stopAfterTime) {
         m_stopTimer->start(10 * 60 * 1000);
     }
     emit playingChanged(m_playing);
@@ -78,12 +92,28 @@ void MusicController::stopMusic()
     emit playingChanged(m_playing);
 }
 
-void MusicController::play()
+QString MusicController::resolvedMusicPath() const
 {
-    QString musicFile = (*m_config).generalSetting.customMusic
-                            && !(*m_config).generalSetting.customMusicPath.isEmpty()
-                        ? (*m_config).generalSetting.customMusicPath
-                        : (*m_config).generalSetting.musicPath;
+    const auto &setting = (*m_config).generalSetting;
+    QString path = setting.customMusic && !setting.customMusicPath.isEmpty()
+                       ? setting.customMusicPath
+                       : setting.musicPath;
+    // 预设是相对路径 music/preset0.mp3：按应用目录解析，而不是工作目录。
+    if (!path.isEmpty() && QDir::isRelativePath(path)) {
+        path = QDir(QCoreApplication::applicationDirPath()).filePath(path);
+    }
+    return path;
+}
+
+bool MusicController::play()
+{
+    const QString musicFile = resolvedMusicPath();
+    // 文件不存在时直接给出事实，不等 QMediaPlayer 静默失败。
+    if (musicFile.isEmpty() || !QFileInfo::exists(musicFile)) {
+        emit playbackFailed(tr("找不到提示音乐文件：%1，请在 设置→一般设置 重新选择")
+                                .arg(musicFile));
+        return false;
+    }
     // F27：本地文件路径必须按 fromLocalFile 构造 URL；QUrl(路径) 会把 Windows
     // 盘符当 scheme、中文/空格路径不编码，导致播放失败。
     const QUrl fileUrl = QUrl::fromLocalFile(musicFile);
@@ -91,6 +121,7 @@ void MusicController::play()
         m_player->setSource(fileUrl);
     }
     m_player->play();
+    return true;
 }
 
 void MusicController::stop()
