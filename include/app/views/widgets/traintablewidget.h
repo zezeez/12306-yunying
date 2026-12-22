@@ -1,7 +1,6 @@
 #ifndef APP_UI_WIDGET_TRAINTABLEWIDGET_H
 #define APP_UI_WIDGET_TRAINTABLEWIDGET_H
 
-#include <QByteArray>
 #include <QObject>
 #include <QVector>
 
@@ -39,9 +38,10 @@ private:
     void writeRow(int rowIndex, const core::TrainRow &row);
     void writeInvalidRow(int rowIndex, const core::TrainRow &row);
 
-    // 上一轮写入的行内容指纹。逐行与 result 比较，完全相同的行跳过整行写入，
-    // 让"值没变就不 setData"从单元格级提升到行级，减少高频轮询下的角色写入。
-    QVector<QByteArray> m_rowFingerprints;
+    // 上一轮写入的行内容（隐式共享，拷贝廉价）。逐行结构化比较，完全相同的行
+    // 跳过整行写入，让"值没变就不 setData"从单元格级提升到行级，减少高频轮询下
+    // 的角色写入；同时替代旧的 QByteArray 指纹，省去每行的多次小堆分配。
+    QVector<core::TrainRow> m_lastRows;
 
     QTableView *m_view = nullptr;
     QStandardItemModel *m_model = nullptr;

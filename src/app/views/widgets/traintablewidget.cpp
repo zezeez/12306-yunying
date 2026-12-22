@@ -4,6 +4,8 @@
 #include "app/views/traintablecolumn.h"
 #include "core/domain/literals.h"
 
+#include <QtGlobal>
+
 #include <QBrush>
 #include <QColor>
 #include <QFont>
@@ -55,49 +57,42 @@ QString shownText(const QModelIndex &index)
     return index.data(Qt::DisplayRole).toString();
 }
 
-// 一行渲染所需全部输入的指纹。字段拼进一个字节串后比较，任一字段变化都会
-// 让指纹不同；抢票轮次里绝大多数车次的余票没变，整行可直接跳过。
-// 用长度前缀分隔字段，避免 "1|23" 与 "12|3" 拼成同一个串。
-QByteArray rowFingerprint(const core::TrainRow &row)
+// 一行渲染所需全部输入是否变化。早期实现把字段拼进一个 QByteArray 当指纹，
+// 每行要做上百次 toUtf8()/QByteArray::number() 小分配（300 行约 3.7 万次）。
+// 改为结构化逐字段比较：QString / QVector 都是隐式共享，缓存上一轮 TrainRow
+// 只是递增引用计数，比较时相同对象直接短路，绝大多数车次的整行写入可跳过。
+// 只比较 writeRow/writeInvalidRow 真正用到的字段；listable、seat.state 不写表格，
+// 不参与比较（与旧指纹的字段集合保持一致）。
+bool rowEquals(const core::TrainRow &a, const core::TrainRow &b)
 {
-    QByteArray out;
-    auto appendField = [&out](const QString &s) {
-        const QByteArray bytes = s.toUtf8();
-        out.append(QByteArray::number(bytes.size()));
-        out.append(':');
-        out.append(bytes);
-        out.append('|');
-    };
-    appendField(row.trainCode);
-    appendField(row.trainNo);
-    appendField(row.fromStationName);
-    appendField(row.toStationName);
-    appendField(row.fromStationCode);
-    appendField(row.toStationCode);
-    appendField(row.startTime);
-    appendField(row.arriveTime);
-    appendField(row.duration);
-    appendField(row.remark);
-    out.append(QByteArray::number(row.spendDays));
-    out.append('|');
-    const auto flags = {row.fromIsStart, row.toIsEnd, row.invalid, row.fuxing,
-                        row.zineng, row.donggan, row.remarkShowsButton};
-    for (bool flag : flags) {
-        out.append(flag ? '1' : '0');
+    if (a.trainCode != b.trainCode || a.trainNo != b.trainNo
+        || a.fromStationName != b.fromStationName || a.toStationName != b.toStationName
+        || a.fromStationCode != b.fromStationCode || a.toStationCode != b.toStationCode
+        || a.startTime != b.startTime || a.arriveTime != b.arriveTime
+        || a.duration != b.duration || a.remark != b.remark
+        || a.spendDays != b.spendDays
+        || a.fromIsStart != b.fromIsStart || a.toIsEnd != b.toIsEnd
+        || a.invalid != b.invalid || a.fuxing != b.fuxing
+        || a.zineng != b.zineng || a.donggan != b.donggan
+        || a.remarkShowsButton != b.remarkShowsButton) {
+        return false;
     }
-    out.append('|');
-    for (const core::TrainSeatCell &cell : row.seats) {
-        out.append(QByteArray::number(int(cell.bucket)));
-        out.append(':');
-        appendField(cell.text);
-        out.append(QByteArray::number(cell.candidateAllowed ? 1 : 0));
-        out.append(QByteArray::number(cell.hasText ? 1 : 0));
-        out.append(QByteArray::number(cell.hasPrice ? 1 : 0));
-        out.append(QByteArray::number(cell.showPrice ? 1 : 0));
-        out.append(QByteArray::number(cell.price, 'f', 2));
-        out.append(';');
+    if (a.seats.size() != b.seats.size()) {
+        return false;
     }
-    return out;
+    for (int i = 0; i < a.seats.size(); ++i) {
+        const core::TrainSeatCell &x = a.seats[i];
+        const core::TrainSeatCell &y = b.seats[i];
+        // 旧指纹把 price 格式化到两位小数再比较，这里用同样的"分"精度判定。
+        if (x.bucket != y.bucket || x.text != y.text
+            || x.candidateAllowed != y.candidateAllowed
+            || x.hasText != y.hasText || x.hasPrice != y.hasPrice
+            || x.showPrice != y.showPrice
+            || qAbs(x.price - y.price) >= 0.005) {
+            return false;
+        }
+    }
+    return true;
 }
 
 // 余票摘要：把用户最常比较的席别压成一行，精简模式下不用横向滚动就能比价。
@@ -229,17 +224,13 @@ void TrainTableWidget::showRows(const core::TrainRowResult &result)
     m_model->setRowCount(rowCount);
     m_model->blockSignals(true);
 
-    // 先按新数据顺序算指纹：指纹没变、且该行 item 已存在时，整行写入可跳过。
+    // 按新数据顺序缓存行（隐式共享，拷贝只递增引用计数）；上一轮相同行可跳过写入。
     // 注意 setRowCount 扩容后新增行的 item 为空，必须补建 SortableTrainItem；
-    // 这里不能只看指纹——行是复用的，扩容出来的空行没有 item。
-    QVector<QByteArray> fingerprints;
-    fingerprints.reserve(rowCount);
-    for (const core::TrainRow &row : result.rows) {
-        fingerprints.append(rowFingerprint(row));
-    }
-    for (const core::TrainRow &row : result.invalidRows) {
-        fingerprints.append(rowFingerprint(row));
-    }
+    // 这里不能只看内容是否相同——行是复用的，扩容出来的空行没有 item。
+    QVector<core::TrainRow> currentRows;
+    currentRows.reserve(rowCount);
+    currentRows.append(result.rows);
+    currentRows.append(result.invalidRows);
 
     // 用可比较的子类填充空位：显示文本与排序键分离，时间/历时/余票按数值排序。
     // 已存在的 item 直接复用（含其 BackgroundRole/DecorationRole 等角色），
@@ -255,14 +246,14 @@ void TrainTableWidget::showRows(const core::TrainRowResult &result)
         }
     }
 
-    // 整表跳过判定：指纹按行序逐个比较。controller 在写完行后会 sortByColumn
+    // 整表跳过判定：按行序逐行结构化比较。controller 在写完行后会 sortByColumn
     // 重排模型行序，所以写入始终按 result 顺序覆盖 0..N，不能按行号局部跳过；
     // 只有"整个结果集（含顺序）逐行都没变"时才可整表复用上一轮的 item 内容。
-    // 有空位被补建（首次渲染 / clearRows 后 / 扩容）时 item 是空的，必须写入。
-    bool unchanged = !hadMissingItem && m_rowFingerprints.size() == fingerprints.size();
+    // 有空位被补建（首次渲染 / 扩容）时 item 是空的，必须写入。
+    bool unchanged = !hadMissingItem && m_lastRows.size() == currentRows.size();
     if (unchanged) {
-        for (int i = 0; i < fingerprints.size(); ++i) {
-            if (m_rowFingerprints[i] != fingerprints[i]) {
+        for (int i = 0; i < currentRows.size(); ++i) {
+            if (!rowEquals(m_lastRows[i], currentRows[i])) {
                 unchanged = false;
                 break;
             }
@@ -277,7 +268,7 @@ void TrainTableWidget::showRows(const core::TrainRowResult &result)
             writeInvalidRow(rowIndex++, row);
         }
     }
-    m_rowFingerprints = std::move(fingerprints);
+    m_lastRows = std::move(currentRows);
 
     m_model->blockSignals(false);
     m_view->setUpdatesEnabled(true);
