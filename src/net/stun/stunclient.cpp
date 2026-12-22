@@ -7,6 +7,8 @@
 #include <QUdpSocket>
 #include <QThread>
 
+#include <utility>
+
 namespace net {
 namespace {
 
@@ -56,12 +58,32 @@ void StunClient::fetch(FetchCallback callback)
 
     m_callback = std::move(callback);
     m_pending = true;
+    // 最近成功的服务器轮到队首：国内网络下能拿到应答的服务器下次优先命中，
+    // 不必再从头把解析失败的域名逐个试一遍。
+    if (!m_lastGoodHost.isEmpty() && m_servers.size() > 1) {
+        for (int i = 1; i < m_servers.size(); ++i) {
+            if (m_servers.at(i).host == m_lastGoodHost) {
+                std::swap(m_servers[0], m_servers[i]);
+                break;
+            }
+        }
+    }
     m_serverIndex = 0;
     m_addressIndex = 0;
     m_addresses.clear();
     m_attempt = 0;
     ++m_generation;
     m_budget.start();
+
+    // 统一硬截止：覆盖 DNS、握手与等待全部阶段。DNS 阶段是异步 lookupHost，
+    // 若不单独起定时器，域名解析卡住时 startServer/startQuery/onTimeout 的
+    // elapsed 检查都等不到执行，预算形同虚设。
+    if (!m_deadlineTimer) {
+        m_deadlineTimer = new QTimer(this);
+        m_deadlineTimer->setSingleShot(true);
+        connect(m_deadlineTimer, &QTimer::timeout, this, &StunClient::onDeadline);
+    }
+    m_deadlineTimer->start(kTotalBudgetMs);
 
     if (m_servers.isEmpty()) {
         m_log.post(QStringLiteral("STUN 查询失败：服务器清单为空"));
@@ -230,6 +252,8 @@ void StunClient::onReadyRead()
                            .arg(m_servers.at(m_serverIndex).host)
                            .arg(m_serverPort)
                            .arg(ip));
+            // 记住成功的服务器：下次 fetch 优先用它，跳过前面解析失败的域名。
+            m_lastGoodHost = m_servers.at(m_serverIndex).host;
             finish(ip);
             return;
         }
@@ -271,6 +295,16 @@ void StunClient::nextAddress()
     startServer();
 }
 
+void StunClient::onDeadline()
+{
+    if (!m_pending) {
+        return;
+    }
+    // 统一截止时间到点：无论当前卡在 DNS、握手还是等待，立即收口。
+    m_log.post(QStringLiteral("STUN 查询超时（总预算 %1 ms，统一截止）").arg(kTotalBudgetMs));
+    finish(QString());
+}
+
 void StunClient::finish(const QString &ip)
 {
     if (!m_pending) {
@@ -279,6 +313,9 @@ void StunClient::finish(const QString &ip)
     m_pending = false;
     if (m_timer) {
         m_timer->stop();
+    }
+    if (m_deadlineTimer) {
+        m_deadlineTimer->stop();
     }
     closeSocket();
     FetchCallback callback = std::move(m_callback);
@@ -293,6 +330,9 @@ void StunClient::abort()
     ++m_generation; // 让在途 DNS 回调失效
     if (m_timer) {
         m_timer->stop();
+    }
+    if (m_deadlineTimer) {
+        m_deadlineTimer->stop();
     }
     closeSocket();
     if (!m_pending) {

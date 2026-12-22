@@ -27,12 +27,15 @@ namespace net {
 // 与 PayClient 一样只在网络线程使用——socket 与定时器在本对象所属线程创建，
 // 命令入口带线程守卫。NetworkStack 在网络线程构造并注入，shutdown() 里销毁。
 //
-// 默认按 stun::defaultServers() 的顺序做故障转移：Google 四台优先，
-// stun.miwifi.com 兜底。每台服务器会把 DNS 返回的地址都试一遍（小米有两个
-// A 记录且有丢包），全部失败才回调空串，由调用方决定如何降级（支付场景是
-// "IP 取不到也继续收银台"），不在本类里塞业务策略。
+// 默认按 stun::defaultServers() 的顺序做故障转移：国内可达的哔哩哔哩、
+// Cloudflare 优先，Google 五台随后，stun.miwifi.com 兜底。最近一次成功的
+// 服务器会轮到队首，下一次 fetch 优先用它。每台服务器会把 DNS 返回的地址
+// 都试一遍（小米有两个 A 记录且有丢包），全部失败才回调空串，由调用方决定
+// 如何降级（支付场景是"IP 取不到也继续收银台"），不在本类里塞业务策略。
 //
-// 整个 fetch 有 4 秒总预算，避免某台服务器连续超时把支付流程拖住。
+// 整个 fetch 有 4 秒总预算，由一个独立的截止时间定时器覆盖 DNS、握手和等待
+// 全部阶段——DNS 阶段是异步 lookupHost，没有其它定时器，必须单独兜底，否则
+// 域名解析卡住时总预算不生效，支付要白等 3-4 秒。
 class StunClient : public QObject
 {
     Q_OBJECT
@@ -64,6 +67,9 @@ public:
 private slots:
     void onReadyRead();
     void onTimeout();
+    // 覆盖 DNS / 握手 / 等待的统一硬截止：DNS 阶段（QHostInfo::lookupHost）没有
+    // 其它定时器，必须有一个独立计时器兜底，否则域名解析卡住时整次预算不生效。
+    void onDeadline();
 
 private:
     bool requireNetworkThread(const char *entry) const;
@@ -76,7 +82,9 @@ private:
     void closeSocket();
 
     core::LogBus &m_log;
-    const ServerList m_servers;
+    ServerList m_servers; // 非 const：fetch() 时把最近成功的服务器轮到队首
+    QString m_lastGoodHost; // 最近一次成功应答的服务器（本次进程内跨 fetch 复用）
+    QTimer *m_deadlineTimer = nullptr; // 覆盖 DNS+握手+等待的统一截止时间
     int m_serverIndex = 0;
     QList<QHostAddress> m_addresses; // 当前服务器 DNS 解析出的地址（IPv4 优先）
     int m_addressIndex = 0;

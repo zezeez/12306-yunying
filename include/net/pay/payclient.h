@@ -107,6 +107,12 @@ private:
     // 作废上一轮遗留的 STUN 回调，避免其锁存本轮 ipCompleted 绕过 IP 等待。
     core::flow::RoundToken m_ip;
     bool isStaleIpRound(quint64 serial) const { return m_ip.isStale(serial); }
+    // 单飞：登录预热与支付发起可能在同一次 STUN 查询上重叠。fetch() 会 abort
+    // 在途请求，因此并发调用共用同一次查询：第二个调用只推进代次，不重发 fetch，
+    // 回调按当前代次收敛，既不打断预热也让本轮拿到结果。
+    core::flow::SingleFlight m_ipFlight;
+    // 最近一次 STUN 失败的时刻（毫秒）；负缓存窗口内不再白等一整轮预算。
+    qint64 m_ipLastFailAtMs = 0;
     // PAY-M5：会话失效通知钩子（见 setSessionLostNotifier）。
     std::function<void()> m_sessionLostNotifier;
     // PAY-M3：忙时被拒的自动唤起意图（0=无，1=订单成功，2=候补成功）。

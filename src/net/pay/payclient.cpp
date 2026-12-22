@@ -29,6 +29,10 @@ namespace {
 // 长会话不再单调增长，又不会误删仍在展示的页面。
 constexpr int kTempFileLifetimeMs = 30 * 60 * 1000;
 
+// STUN 失败后的负缓存窗口：国内网络下失败往往连续发生，短时间内重复发起
+// 只会让每笔支付都白等 3-4 秒预算。窗口内直接用旧值（若有）收敛 IP 阶段。
+constexpr qint64 kIpNegativeCacheMs = 15 * 1000;
+
 // 与订单流程 plainServerMessage 同语义：12306 的 messages 偶尔带 HTML 标签，
 // 这里只做「取第一条 + 去标签」，不做任何文案判定——分类统一交给
 // FlowController::classifyBusinessReply()，避免「系统忙」等词散落多处。
@@ -340,9 +344,10 @@ void PayClient::flushPendingAutoPay()
 
 void PayClient::requestPublicIp()
 {
-    // R2-P2-10：每次请求冻结一个代次。缓存短路分支也会递增，使上一轮
+    // R2-P2-10：每次请求推进一个代次。缓存/负缓存短路分支也会递增，使上一轮
     // 在途 STUN 回调立即作废——否则它会锁存本轮 ipCompleted 绕过 IP 等待。
-    const quint64 serial = m_ip.begin();
+    // 单飞回调在触发时读 m_ip.value()，天然归属最新一轮，无需在此冻结 serial。
+    m_ip.begin();
     // 缓存短路：登录成功 prewarm 取到的公网 IP 在有效期内直接复用，
     // 同一 IP 不再为每笔支付重跑一次 STUN。判定是纯函数，时间由本处取。
     // 命中时只填本轮上下文的 IP 事实并置 IP 阶段锁存；绝不在状态机动作里
@@ -357,14 +362,35 @@ void PayClient::requestPublicIp()
         return;
     }
 
+    // 负缓存/旧值兜底：短时间内刚失败过，就不再让每笔支付白等一整轮预算。
+    // 有上次成功值时沿用它收敛 IP 阶段（支付页只是记录 merCustomIp）；
+    // 没有旧值则不能伪造 IP，落到下面真实查一次。
+    const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+    if (!m_warmPublicIp.isEmpty() && m_ipLastFailAtMs > 0
+        && nowMs - m_ipLastFailAtMs < kIpNegativeCacheMs) {
+        logMessage(_("公网 IP 近期查询失败，沿用上次成功值继续收银台"));
+        m_context.publicIp = m_warmPublicIp;
+        m_context.ipCompleted = true;
+        return;
+    }
+
+    // 单飞：登录预热与支付发起可能重叠。StunClient::fetch() 会 abort 在途请求，
+    // 并发再发一次会打断预热并重新等满预算。已有在途查询时共用它：本轮代次
+    // 已由 begin() 推进，回调在触发时读当前代次收敛，自然归属最新一轮。
+    if (!m_ipFlight.tryClaim()) {
+        return;
+    }
+
     // 改用 STUN Binding 请求取公网映射地址，替代过去的 ifconfig.me HTTP 查询：
     // STUN 是标准协议、响应带事务 ID 校验，且不需要第三方 HTTP 服务。
     // 回调在 STUN 组件所在线程（网络线程）触发，与状态机同线程。
-    m_stun.fetch([this, serial](const QString &ip) { onPublicIpReady(ip, serial); });
+    m_stun.fetch([this](const QString &ip) { onPublicIpReady(ip, m_ip.value()); });
 }
 
 void PayClient::onPublicIpReady(const QString &ip, quint64 serial)
 {
+    // 单飞名额随本次查询收敛而释放：后续请求可以重新发起 STUN。
+    m_ipFlight.release();
     // R2-P2-10：丢弃上一轮遗留的 STUN 回包。它携带旧 serial，若锁存本轮
     // ipCompleted 会让本轮带着空/旧 IP 直冲收银台，绕过本轮 IP 等待。
     if (isStaleIpRound(serial)) {
@@ -374,10 +400,13 @@ void PayClient::onPublicIpReady(const QString &ip, quint64 serial)
     // 一定到达；早到/迟到都用这一锁存事实收敛，杜绝 PayWaitingIp 卡死。
     m_context.ipCompleted = true;
     if (ip.isEmpty()) {
+        // 记下失败时刻供负缓存窗口使用：窗口内不再为同一失败白等预算。
+        m_ipLastFailAtMs = QDateTime::currentMSecsSinceEpoch();
         logMessage(core::logLine() << "get public ip failed:" << _("STUN 未返回公网地址"));
     } else {
         m_warmPublicIp = ip;
         m_warmPublicIpAtMs = QDateTime::currentMSecsSinceEpoch();
+        m_ipLastFailAtMs = 0;
         m_context.publicIp = ip;
     }
     // IP 取不到也继续走收银台：为空时用户还能去官网/APP 完成支付。

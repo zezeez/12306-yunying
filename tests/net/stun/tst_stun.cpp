@@ -193,15 +193,16 @@ void StunTest::defaultServerList()
     for (const net::stun::ServerSpec &server : servers) {
         endpoints.append(server.host + QStringLiteral(":") + QString::number(server.port));
     }
+    // 国内可达的服务器在前，避免 Google 域名在 DNS 阶段耗尽预算。
     const QStringList expected{
+        QStringLiteral("stun.chat.bilibili.com:3478"),
+        QStringLiteral("stun.cloudflare.com:3478"),
+        QStringLiteral("stun.miwifi.com:3478"),
         QStringLiteral("stun.l.google.com:19302"),
         QStringLiteral("stun1.l.google.com:19302"),
         QStringLiteral("stun2.l.google.com:19302"),
         QStringLiteral("stun3.l.google.com:19302"),
         QStringLiteral("stun4.l.google.com:19302"),
-        QStringLiteral("stun.cloudflare.com:3478"),
-        QStringLiteral("stun.chat.bilibili.com:3478"),
-        QStringLiteral("stun.miwifi.com:3478"),
     };
     QCOMPARE(endpoints, expected);
 }
