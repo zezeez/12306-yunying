@@ -127,7 +127,10 @@ void buildSeatCells(TrainRow &row, const core::TrainRowFields &trainInfo)
     const bool candidateTrain = trainInfo[ECANDIDATETRAINFLAG] == _("1");
     const QString& candidateLimit = trainInfo[ECANDIDATESEATLIMIT];
 
-    for (const auto &seatTypeData : core::SeatTypeCatalog::displayBuckets()) {
+    const auto &buckets = core::SeatTypeCatalog::displayBuckets();
+    // #14：每行固定 11 个席别格，预留容量避免 append 反复扩容。
+    row.seats.reserve(buckets.size());
+    for (const auto &seatTypeData : buckets) {
         const core::PriceBucket bucket = seatTypeData.first;
         const TrainInfoEnum field = seatTypeData.second;
 
@@ -205,7 +208,8 @@ QString remarkOf(const core::TrainRowFields &trainInfo)
 }
 
 TrainRow rowFromTrain(const core::TrainRowFields &trainInfo, const core::StationCodeMap &stationMap,
-                      const TrainRowRequest &request)
+                      const TrainRowRequest &request, bool isFunXing, bool isZiNeng,
+                      bool isDongGan)
 {
     TrainRow row;
     row.trainCode = trainInfo[ESTATIONTRAINCODE].isEmpty() ? _("--")
@@ -222,10 +226,11 @@ TrainRow rowFromTrain(const core::TrainRowFields &trainInfo, const core::Station
     row.duration = trainInfo[ESPENDTIME];
     row.remark = remarkOf(trainInfo);
     row.spendDays = request.wantExtras ? spendDaysOf(trainInfo) : -1;
-    const QStringList typeFlags = trainInfo[EDWFLAG].split('#');
-    row.fuxing = typeFlags.size() > 1 && typeFlags.at(1) == _("1");
-    row.zineng = !typeFlags.isEmpty() && typeFlags.first() == _("5");
-    row.donggan = typeFlags.size() > 5 && typeFlags.at(5) == _("D");
+    // #14：EDWFLAG 的三个标志在 build() 里做类型过滤时已解析一次，这里直接复用，
+    // 不再对同一字段 split('#') 第二遍。
+    row.fuxing = isFunXing;
+    row.zineng = isZiNeng;
+    row.donggan = isDongGan;
     row.listable = request.wantExtras;
 
     buildSeatCells(row, trainInfo);
@@ -259,6 +264,9 @@ TrainRowResult TrainRowBuilder::build(const QVector<QStringList> &trains,
     TrainRowResult result;
     result.totalCount = static_cast<int>(trains.size());
     result.shownCount = static_cast<int>(trains.size());
+    // #14：结果容器预留容量，避免 300 行 append 反复扩容搬移。
+    result.rows.reserve(trains.size());
+    result.invalidRows.reserve(trains.size());
 
     for (const QStringList &rawTrain : trains) {
         // 字段不全的响应直接跳过，宁可少一行也不读越界。
@@ -331,7 +339,8 @@ TrainRowResult TrainRowBuilder::build(const QVector<QStringList> &trains,
             continue;
         }
 
-        result.rows.append(rowFromTrain(trainInfo, stationMap, request));
+        result.rows.append(rowFromTrain(trainInfo, stationMap, request,
+                                        isFunXing, isZiNeng, isDongGan));
     }
 
     return result;
