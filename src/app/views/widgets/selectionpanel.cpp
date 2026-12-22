@@ -256,8 +256,12 @@ bool SelectionPanel::hasTrain(const core::TrainIdentifyKey &trainKey) const
 
 void SelectionPanel::autoAddTrain(const core::TrainChoice &choice)
 {
+    // #17：一次增开要改「已知车次」和「选中集合」两处，各自都会 flushDirty。
+    // 包进批处理，把两次 trainsChanged/selectionChanged 合并为一次刷新。
+    m_selectionModel->beginBatch();
     m_selectionModel->addKnownTrain(choice);
     m_selectionModel->selectTrains({choice.label()});
+    m_selectionModel->endBatch();
 }
 
 void SelectionPanel::addTrains(const QList<core::TrainChoice> &choices)

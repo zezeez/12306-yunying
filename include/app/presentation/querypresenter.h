@@ -93,6 +93,8 @@ private:
 
     // 只在界面线程读写：界面发起查询时登记代次，旧回包按代次丢弃。
     core::flow::RoundToken m_analysisGeneration;
+    // #17：本轮已自动增开的车次键，避免同一回包里重复构造/增开同一车次。
+    QSet<core::TrainIdentifyKey> m_autoAddedThisRound;
 
     // 统一出口：日志总线可能没注入（例如不关心提示的测试），此时静默丢弃。
     void postLog(const QString &message) const;

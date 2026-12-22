@@ -115,20 +115,30 @@ void QueryPresenter::onTicketAnalysisReady(const core::analysis::TicketQueryAnal
     }
 
     // 增开列车自动加入：回包已经筛好可预订行，界面只做控件意图，不再重复筛一遍。
+    // #17：先做时间窗过滤（acceptNewTrain=false 时 filter 恒 false，整轮直接跳过），
+    // 只对通过的车次构造 TrainChoice + 查存在性，避免每轮为所有可订车次做无用功。
+    m_autoAddedThisRound.clear();
     if (analysis.grabMode && m_trainAutoAddFilter && m_trainExists && m_trainAutoAdder) {
         for (const QStringList &trainInfo : analysis.availableTrain) {
+            const QString &startTime = trainInfo[ESTARTTIME];
+            if (!m_trainAutoAddFilter(startTime)) {
+                continue;
+            }
             core::TrainChoice choice;
             choice.code = trainInfo[ESTATIONTRAINCODE];
             choice.from = staFromName;
             choice.to = staToName;
-            choice.startTime = trainInfo[ESTARTTIME];
+            choice.startTime = startTime;
             choice.arriveTime = trainInfo[EARRIVETIME];
             choice.duration = trainInfo[ESPENDTIME];
             choice.trainNo = trainInfo[ETRAINNO];
-            if (!m_trainExists(choice.label()) &&
-                m_trainAutoAddFilter(trainInfo[ESTARTTIME])) {
-                m_trainAutoAdder(choice);
+            const core::TrainIdentifyKey key = choice.label();
+            // 同一回包里同一车次只增开一次；且已在可选列表里的跳过。
+            if (m_autoAddedThisRound.contains(key) || m_trainExists(key)) {
+                continue;
             }
+            m_autoAddedThisRound.insert(key);
+            m_trainAutoAdder(choice);
         }
     }
 
