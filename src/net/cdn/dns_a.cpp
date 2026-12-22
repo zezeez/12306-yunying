@@ -335,6 +335,7 @@ void DnsResolver::start(Result done)
     m_done = std::move(done);
     m_active = true;
     const quint64 round = m_round.begin();
+    m_roundToken = round;
     const QStringList servers = dnsServers();
     m_ids.clear();
     m_ids.reserve(servers.size() * kCdnDnsQueriesPerServer);
@@ -428,17 +429,21 @@ void DnsResolver::start(Result done)
     });
 
     // 硬超时：到点就用已收集到的结果收口，不让慢服务器拖住网络线程。
-    auto *timer = new QTimer(this);
-    timer->setSingleShot(true);
-    timer->setInterval(m_timeoutMs);
-    QObject::connect(timer, &QTimer::timeout, this, [self, timer]() {
-        timer->stop();
-        timer->deleteLater();
-        if (self) {
+    // 定时器成员化：cancel()/新一轮 start() 会先停掉它，避免旧轮次的迟到超时
+    // 终结新轮次；回调再用代次校验兜一层（同一事件循环里 deleteLater 尚未生效时）。
+    if (m_timer != nullptr) {
+        m_timer->stop();
+        m_timer->deleteLater();
+    }
+    m_timer = new QTimer(this);
+    m_timer->setSingleShot(true);
+    m_timer->setInterval(m_timeoutMs);
+    QObject::connect(m_timer, &QTimer::timeout, this, [self, round]() {
+        if (self && self->m_round.isCurrent(round) && self->m_active) {
             self->finalizeRound();
         }
     });
-    timer->start();
+    m_timer->start();
 }
 
 void DnsResolver::onReply(int serverIndex, quint16 id, const QByteArray &packet)
@@ -458,6 +463,11 @@ void DnsResolver::onReply(int serverIndex, quint16 id, const QByteArray &packet)
     if (!m_ids.contains(effectiveId)) {
         return; // 不属于本轮任何一条查询
     }
+    // 每条查询的事务号只计一次：同一 id 的重复 datagram（重传/环路）不得重复
+    // 累加地址、也不得重复递减 m_pending。removeAll 返回移除个数即"是否首次"。
+    if (m_ids.removeAll(effectiveId) == 0) {
+        return;
+    }
     const QStringList found = parseAddressRecords(packet, effectiveId,
                                                   QString::fromLatin1(kDnsQueryHost));
     for (const QString &address : found) {
@@ -465,13 +475,12 @@ void DnsResolver::onReply(int serverIndex, quint16 id, const QByteArray &packet)
             m_addresses.append(address);
         }
     }
-    // 注入路径按查询计数（2N 条）；生产路径由硬超时统一收口（datagram 可能乱序/重复）。
-    if (serverIndex >= 0) {
-        --m_pending;
-        m_ids.removeAll(effectiveId);
-        if (m_pending <= 0) {
-            finalizeRound();
-        }
+    // 生产路径过去只靠硬超时收口，每次查询都等满 3 秒；现在收到一条有效应答
+    // 就递减，全部 id 都回包后提前结束，只有丢包的慢服务器才拖到硬超时。
+    // 注入路径原本就是这样计数，两条路径统一。
+    --m_pending;
+    if (m_pending <= 0) {
+        finalizeRound();
     }
 }
 
@@ -482,6 +491,12 @@ void DnsResolver::finalizeRound()
     }
     m_active = false;
     m_ids.clear();
+    // 提前收口时停掉硬超时定时器，避免稍后超时回调再触发一次（代次校验也会挡）。
+    if (m_timer != nullptr) {
+        m_timer->stop();
+        m_timer->deleteLater();
+        m_timer = nullptr;
+    }
     if (m_socket != nullptr) {
         QObject::disconnect(m_socket, nullptr, nullptr, nullptr);
         m_socket->abort();
@@ -509,6 +524,12 @@ void DnsResolver::cancel()
     m_ids.clear();
     m_addresses.clear();
     m_done = {};
+    // 取消也要停掉硬超时定时器，否则它会带着旧代次继续存活直到触发。
+    if (m_timer != nullptr) {
+        m_timer->stop();
+        m_timer->deleteLater();
+        m_timer = nullptr;
+    }
     if (m_socket != nullptr) {
         QObject::disconnect(m_socket, nullptr, nullptr, nullptr);
         m_socket->abort();

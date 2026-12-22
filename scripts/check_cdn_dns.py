@@ -74,6 +74,8 @@ def findings(root: Path) -> list[str]:
     ips = re.findall(r'QStringLiteral\("(\d+\.\d+\.\d+\.\d+)"\)', server_block)
     if len(ips) < 12:
         problems.append(f"dnsServers 清单不足 12 台（实际 {len(ips)}）")
+    if len(set(ips)) != len(ips):
+        problems.append("dnsServers 清单存在重复地址（同一台服务器会被查两次，浪费预算）")
     for must in ("8.8.8.8", "114.114.114.114", "223.6.6.6", "1.2.4.8", "210.2.4.8"):
         if must not in ips:
             problems.append(f"dnsServers 缺少历史地址 {must}")

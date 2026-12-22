@@ -12,6 +12,8 @@
 
 #include "core/flow/request_token.h"
 
+class QTimer;
+
 namespace core { class LogBus; }
 
 namespace net {
@@ -45,7 +47,7 @@ inline const QStringList &dnsServers()
         QStringLiteral("203.133.1.6"),
         QStringLiteral("119.29.29.29"),
         QStringLiteral("202.101.224.69"),
-        QStringLiteral("221.130.33.60"),
+        QStringLiteral("114.114.115.115"),
         QStringLiteral("210.2.4.8"),
     };
     return servers;
@@ -113,6 +115,8 @@ private:
     QStringList m_addresses;
     Result m_done;
     QUdpSocket *m_socket = nullptr; // 生产路径的 UDP socket（注入 querier 时不创建）
+    QTimer *m_timer = nullptr;      // 生产路径的硬超时定时器（成员化以便 cancel 时停止）
+    quint64 m_roundToken = 0;       // 本轮代次：定时器回调据此丢弃旧轮次的迟到超时
 };
 
 } // namespace cdn
