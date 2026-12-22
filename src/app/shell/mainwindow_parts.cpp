@@ -349,6 +349,26 @@ void GrabBannerPresenter::setStateProvider(std::function<bool()> active,
     m_targetText = std::move(targetText);
 }
 
+void GrabBannerPresenter::setActionButton(QPushButton *button, std::function<void()> onTriggered,
+                                           const QString &pendingText, const QString &activeText,
+                                           QWidget *host)
+{
+    m_actionButton = button;
+    m_actionHost = host;
+    m_onAction = std::move(onTriggered);
+    m_actionPendingText = pendingText;
+    m_actionActiveText = activeText;
+    if (button != nullptr) {
+        button->setObjectName(QStringLiteral("dangerButton"));
+        QObject::connect(button, &QPushButton::clicked, this, [this]() {
+            if (m_onAction) {
+                m_onAction();
+            }
+        });
+        button->hide();
+    }
+}
+
 void GrabBannerPresenter::startRound()
 {
     m_grabRounds = 0;
@@ -361,6 +381,12 @@ void GrabBannerPresenter::stop()
     m_grabBannerTimer->stop();
     if (m_grabBanner) {
         m_grabBanner->hide();
+    }
+    if (m_actionButton) {
+        m_actionButton->hide();
+    }
+    if (m_actionHost) {
+        m_actionHost->hide();
     }
 }
 
@@ -396,6 +422,9 @@ void GrabBannerPresenter::refresh()
         if (m_grabBanner) {
             m_grabBanner->hide();
         }
+        if (m_actionButton) {
+            m_actionButton->hide();
+        }
         return;
     }
     // N83：单调时钟毫秒差，跨午夜不会翻负；qMax 兜底防御任何异常回拨。
@@ -404,7 +433,11 @@ void GrabBannerPresenter::refresh()
                                 .arg(elapsed / 3600, 2, 10, QLatin1Char('0'))
                                 .arg((elapsed / 60) % 60, 2, 10, QLatin1Char('0'))
                                 .arg(elapsed % 60, 2, 10, QLatin1Char('0'));
-    if (m_pending && m_pending()) {
+    const bool pending = (m_pending && m_pending());
+    if (m_actionButton) {
+        m_actionButton->setText(pending ? m_actionPendingText : m_actionActiveText);
+    }
+    if (pending) {
         // P1-13：显示目标开抢时刻；临近开抢（≤3 分钟）才显示倒计时，
         // 避免长时间排队时每秒跳动的秒数喧宾夺主。
         QString text = tr("等待起售 · 已等待 %1").arg(runtime);
@@ -434,6 +467,12 @@ void GrabBannerPresenter::refresh()
     }
     m_grabBanner->show();
     m_grabBanner->raise();
+    if (m_actionHost) {
+        m_actionHost->show();
+    }
+    if (m_actionButton) {
+        m_actionButton->show();
+    }
 }
 
 } // namespace app

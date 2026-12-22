@@ -890,6 +890,15 @@ QPushButton#displayToggle:focus {
 
 /* ---------- 表格空状态 / 轻提示 ---------- */
 
+/* P0-2：表格下方常驻操作提示，弱化但不隐藏。 */
+QLabel#tableHint {
+    color: #6B7280;
+    background: #F7F9FB;
+    border-top: 1px solid #E3E8EF;
+    font-size: 11px;
+    padding: 4px 8px;
+}
+
 QLabel#tableEmptyState {
     color: #6B7280;
     background: transparent;
@@ -903,6 +912,45 @@ QLabel#tableEmptyState[error="true"] {
     border: 1px solid #FECACA;
     border-radius: 6px;
     margin: 24px;
+}
+
+/* P1-34/P1-35：图表空态与合计说明。 */
+QLabel#chartEmptyState {
+    color: #6B7280;
+    font-size: 13px;
+}
+QLabel#chartSummary {
+    color: #374151;
+    background: #F7F9FB;
+    border-radius: 4px;
+    padding: 4px 8px;
+    font-size: 12px;
+}
+
+/* P1-36：日志过滤命中计数。 */
+QLabel#logCountLabel {
+    color: #6B7280;
+    font-size: 11px;
+    min-width: 88px;
+}
+
+/* P1-22：选座弹窗内已选汇总。 */
+QLabel#seatSummaryLabel {
+    color: #1F6FB2;
+    background: #EAF3FC;
+    border-radius: 4px;
+    padding: 5px 8px;
+    font-size: 12px;
+}
+
+/* P1-16：抢票中选择冻结的琥珀色提示行。 */
+QLabel#grabLockHint {
+    color: #92400E;
+    background: #FFFBEB;
+    border: 1px solid #FDE68A;
+    border-radius: 4px;
+    padding: 6px 8px;
+    font-size: 12px;
 }
 
 /* 出票成功常驻横幅：绿色主题，与错误态红色区分。 */

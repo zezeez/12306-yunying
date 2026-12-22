@@ -153,6 +153,8 @@ public:
     // 顶栏 + 查询条 + 左右分栏（结果表格 / 抢票清单）+ 底部日志。
     void createCentralWidget();
     void restoreUiState();
+    // P0-3：把恢复出的几何钳制进可用工作区，避免多显示器/分辨率变化后出屏。
+    void clampToScreen();
     void saveUiState();
     void restoreQueryConditionUi();
     void syncTime();          // 自动路径：受“同步服务器时间”开关控制

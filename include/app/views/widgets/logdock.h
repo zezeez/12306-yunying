@@ -12,6 +12,7 @@ namespace core { class LogBus; }
 
 class QComboBox;
 class QDialog;
+class QLabel;
 class QLineEdit;
 class QPlainTextEdit;
 class QTimer;
@@ -62,6 +63,8 @@ private:
     // 无效颜色表示普通日志：不写字符格式，跟随 QPlainTextEdit 的主题色。
     void recordLine(const QString &line, const QColor &color = QColor());
     bool lineMatchesFilter(const QString &line) const;
+    // P1-36：过滤后刷新"显示 N / 5000"计数与"没有匹配"占位。
+    void refreshFilterFeedback();
     // #3：缓存当前筛选类别与规范化关键字，避免每行重复 tr()/trimmed()。
     void refreshFilterState();
 
@@ -71,6 +74,7 @@ private:
     LineChartView *m_latencyChart = nullptr;
     QComboBox *m_filterCb = nullptr;
     QLineEdit *m_searchLe = nullptr;
+    QLabel *m_countLabel = nullptr;    // P1-36：显示 N / 5000 条
     QTimer *m_searchDebounce = nullptr;
     // #3：缓存的筛选状态（refreshFilterState 更新）。
     QString m_filterMode;

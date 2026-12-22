@@ -4,6 +4,7 @@
 #include <QDateTime>
 #include <QObject>
 #include <QString>
+#include <QStringList>
 
 #include "app/flows/flow_signals.h"
 
@@ -99,6 +100,9 @@ signals:
     void switchPriceDisplayRequested();
     // 启动前校验未通过：field 是 from/to/passenger/train/seat，界面据此聚焦并高亮。
     void validationFailed(const QString &field, const QString &message);
+    // P1-4：一次收集全部缺失项。fields 是 from/to/passenger/train/seat 的子集，
+    // 界面据此一次性标红所有缺项；message 已含"还差 N 项"的完整说明。
+    void validationFailedMulti(const QStringList &fields, const QString &message);
     void progressMaximumChanged(int maximum);
     void progressResetRequested();
     void progressStepRequested(int step);

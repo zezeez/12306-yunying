@@ -75,6 +75,8 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QCloseEvent>
+#include <QGuiApplication>
+#include <QScreen>
 #include "core/selection/analysis.h"
 #include <QTableWidget>
 #include <QCheckBox>
@@ -372,8 +374,9 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
 
     createDockWidget();
     createCentralWidget();
-    // 先把上次的窗口/分栏/列显示恢复好，再建菜单：菜单的勾选状态据此初始化。
-    resize(QSize(1200, 800));
+    // P0-3：几何初始化统一交给 restoreUiState——有已保存几何就恢复并钳制到
+    // 屏幕内，没有才按 availableGeometry 计算安全尺寸并居中。这里不再无条件
+    // resize(1200,800)，否则小屏（768p/150% 缩放）首帧必然出屏。
     restoreUiState();
     createUiComponent();
 
@@ -445,10 +448,17 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
             m_selection->passengerDialog()->enterGrabTicketMode();
             m_selection->seatTypeDialog()->enterGrabTicketMode();
             m_selection->trainNoDialog()->enterGrabTicketMode();
+            // P1-16：选座/选铺对话框纳入同一冻结协议。
+            if (m_selection->seatDialog() != nullptr) {
+                m_selection->seatDialog()->enterGrabTicketMode();
+            }
         } else {
             m_selection->passengerDialog()->exitGrabTicketMode();
             m_selection->seatTypeDialog()->exitGrabTicketMode();
             m_selection->trainNoDialog()->exitGrabTicketMode();
+            if (m_selection->seatDialog() != nullptr) {
+                m_selection->seatDialog()->exitGrabTicketMode();
+            }
         }
     });
     connect(m_grab, &app::GrabController::pendingStateChanged, this,
@@ -468,20 +478,32 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
             }
         }
     });
-    connect(m_grab, &app::GrabController::validationFailed, this,
-            [this](const QString &field, const QString &message) {
+    connect(m_grab, &app::GrabController::validationFailedMulti, this,
+            [this](const QStringList &fields, const QString &message) {
         showToast({message, core::FeedbackSeverity::Error, false});
-        // 缺项来自右侧清单时，先展开被折叠/窄窗口隐藏的清单再聚焦对应行。
-        if (field == QLatin1String("passenger") || field == QLatin1String("train")
-            || field == QLatin1String("seat")) {
+        // P1-4：一次性标红所有缺项，再展开清单并聚焦第一处。
+        const bool hasListField = fields.contains(QLatin1String("passenger"))
+                               || fields.contains(QLatin1String("train"))
+                               || fields.contains(QLatin1String("seat"));
+        if (hasListField) {
             if (m_listToggle != nullptr && !m_listToggle->isChecked()) {
                 m_listToggle->setChecked(true);
             }
-            m_selection->focusField(field);
-        } else if (field == QLatin1String("from")) {
+            for (const QString &field : fields) {
+                if (field == QLatin1String("passenger") || field == QLatin1String("train")
+                    || field == QLatin1String("seat")) {
+                    // focusField 会先清旧红标并聚焦弹出对应对话框；
+                    // 之后再 markMissing 一次标红全部缺项（顺序不能反）。
+                    m_selection->focusField(field);
+                    break;
+                }
+            }
+            m_selection->markMissing(fields);
+        }
+        if (fields.contains(QLatin1String("from"))) {
             m_query->showValidationError(message, nullptr);
             m_query->focusFromStation();
-        } else if (field == QLatin1String("to")) {
+        } else if (fields.contains(QLatin1String("to"))) {
             m_query->showValidationError(message, nullptr);
         }
     });
@@ -885,12 +907,29 @@ void MainWindow::createCentralWidget()
         }
     });
 
-    QLabel *grabBanner = new QLabel;
+    // P1-1：横幅自带停止/取消按钮，窄窗折叠抢票清单后仍有唯一停止入口。
+    QFrame *grabBannerBar = new QFrame;
+    grabBannerBar->setObjectName(QStringLiteral("grabBannerBar"));
+    QHBoxLayout *grabBannerLayout = new QHBoxLayout(grabBannerBar);
+    grabBannerLayout->setContentsMargins(0, 0, 0, 0);
+    grabBannerLayout->setSpacing(6);
+    QLabel *grabBanner = new QLabel(grabBannerBar);
     grabBanner->setObjectName(QStringLiteral("grabBanner"));
     grabBanner->setWordWrap(true);
     grabBanner->hide();
-    resultLayout->addWidget(grabBanner);
+    QPushButton *grabBannerStop = new QPushButton(grabBannerBar);
+    grabBannerStop->setObjectName(QStringLiteral("dangerButton"));
+    grabBannerStop->setFixedHeight(30);
+    grabBannerStop->hide();
+    grabBannerLayout->addWidget(grabBanner, 1);
+    grabBannerLayout->addWidget(grabBannerStop);
+    grabBannerBar->hide();
+    resultLayout->addWidget(grabBannerBar);
     m_grabBannerPresenter = new app::GrabBannerPresenter(grabBanner, this);
+    m_grabBannerPresenter->setActionButton(
+        grabBannerStop,
+        [this]() { if (m_grab != nullptr) { m_grab->stopGrab(); } },
+        tr("取消排队"), tr("停止抢票"), grabBannerBar);
     m_grabBannerPresenter->setStateProvider(
         [this]() { return m_grab != nullptr && m_grab->isActive(); },
         [this]() { return m_grab != nullptr && m_grab->isPending(); },
@@ -976,13 +1015,70 @@ void MainWindow::createCentralWidget()
     // 收进 QuerySessionController（默认 15000ms），窗口不再持有定时器。
 }
 
+void MainWindow::clampToScreen()
+{
+    // P0-3：恢复的几何可能来自更大的显示器或已被移走的屏幕；只保证窗口
+    // 左上角与尺寸落在某个可用工作区里，不改变用户上次的尺寸与位置偏好。
+    QScreen *screen = QGuiApplication::screenAt(frameGeometry().center());
+    if (screen == nullptr) {
+        screen = QGuiApplication::primaryScreen();
+    }
+    if (screen == nullptr) {
+        return;
+    }
+    const QRect avail = screen->availableGeometry();
+    QRect geo = frameGeometry();
+    const int maxW = qMax(320, avail.width());
+    const int maxH = qMax(240, avail.height());
+    if (geo.width() > maxW) {
+        geo.setWidth(maxW);
+    }
+    if (geo.height() > maxH) {
+        geo.setHeight(maxH);
+    }
+    if (geo.right() > avail.right()) {
+        geo.moveRight(avail.right());
+    }
+    if (geo.bottom() > avail.bottom()) {
+        geo.moveBottom(avail.bottom());
+    }
+    if (geo.left() < avail.left()) {
+        geo.moveLeft(avail.left());
+    }
+    if (geo.top() < avail.top()) {
+        geo.moveTop(avail.top());
+    }
+    if (geo != frameGeometry()) {
+        setGeometry(geo);
+    }
+}
+
 void MainWindow::restoreUiState()
 {
     // F30：UI 状态键统一注册，读写都经 ConfigService；键名与旧 QSettings
     // group/key 完全一致，老配置无需迁移。
     const QByteArray geometry = m_configService.value(core::kMainWindowGeometry).toByteArray();
     if (!geometry.isEmpty()) {
+        // P0-3：恢复上次的几何后只做屏幕内钳制，不再 move() 覆盖用户位置。
         restoreGeometry(geometry);
+        clampToScreen();
+    } else {
+        // 首次启动：按可用工作区（去掉任务栏）算安全尺寸，小屏直接最大化。
+        QScreen *screen = QGuiApplication::primaryScreen();
+        if (screen != nullptr) {
+            const QRect avail = screen->availableGeometry();
+            const int w = qMin(1200, avail.width() - 40);
+            const int h = qMin(800, avail.height() - 40);
+            if (w < 640 || h < 480) {
+                showMaximized();
+            } else {
+                resize(w, h);
+                move(avail.x() + (avail.width() - w) / 2,
+                     avail.y() + (avail.height() - h) / 2);
+            }
+        } else {
+            resize(QSize(1200, 800));
+        }
     }
     const QByteArray splitterState = m_configService.value(core::kMainWindowSplitter).toByteArray();
     if (m_splitter != nullptr && !splitterState.isEmpty()) {

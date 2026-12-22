@@ -5,6 +5,7 @@
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QTabWidget>
 #include <QPixmap>
 #include <QLabel>
@@ -135,12 +136,16 @@ SeatDialog::SeatDialog(QWidget *parent) :
     vlayout->addLayout(hlayout2);
     vlayout->addStretch();
 
+    // P1-22：清空只清当前席别、扁平次级放左；确定为主按钮并 setDefault。
     QHBoxLayout *hLayout1 = new QHBoxLayout;
     hLayout1->addStretch();
-    QPushButton *pb = new QPushButton(tr("清空"));
-    connect(pb, &QPushButton::clicked, this, &SeatDialog::clearSelectedSeats);
+    QPushButton *pb = new QPushButton(tr("清空当前席别"));
+    pb->setObjectName(QStringLiteral("linkButton"));
+    connect(pb, &QPushButton::clicked, this, &SeatDialog::clearCurrentSeatType);
     hLayout1->addWidget(pb);
     pb = new QPushButton(tr("确定"));
+    pb->setObjectName(QStringLiteral("primaryButton"));
+    pb->setDefault(true);
     connect(pb, &QPushButton::clicked, this, &SeatDialog::hide);
     hLayout1->addWidget(pb);
     hLayout1->addStretch();
@@ -156,8 +161,10 @@ SeatDialog::SeatDialog(QWidget *parent) :
 
     bedWidget = new BedWidget;
     // 铺位数量变化必须转发选择变更，否则清单摘要与快照里的 bed* 停留在旧值。
-    connect(bedWidget, &BedWidget::bedsChanged,
-            this, &SeatDialog::seatSelectionChanged);
+    connect(bedWidget, &BedWidget::bedsChanged, this, [this]() {
+        refreshSelectionSummary();
+        emit seatSelectionChanged();
+    });
 
     QVBoxLayout *vlayout1 = new QVBoxLayout;
     vlayout1->addWidget(bedWidget);
@@ -165,11 +172,14 @@ SeatDialog::SeatDialog(QWidget *parent) :
     hlayout1 = new QHBoxLayout;
     hlayout1->addStretch();
     pb = new QPushButton;
-    pb->setText(_("清空"));
+    pb->setText(_("清空铺位"));
+    pb->setObjectName(QStringLiteral("linkButton"));
     connect(pb, &QPushButton::clicked, this, &SeatDialog::clearSelectedBeds);
     hlayout1->addWidget(pb);
     pb = new QPushButton;
     pb->setText(_("确定"));
+    pb->setObjectName(QStringLiteral("primaryButton"));
+    pb->setDefault(true);
     connect(pb, &QPushButton::clicked, this, &SeatDialog::hide);
     hlayout1->addWidget(pb);
     hlayout1->addStretch();
@@ -180,10 +190,66 @@ SeatDialog::SeatDialog(QWidget *parent) :
     tabWidget->addTab(widget, _("选铺"));
     tabWidget->setCurrentIndex(0);
 
+    // P1-22：弹窗内已选汇总固定在底部，切换席别/选座时实时刷新。
+    m_summaryLabel = new QLabel;
+    m_summaryLabel->setObjectName(QStringLiteral("seatSummaryLabel"));
+    m_summaryLabel->setWordWrap(true);
+
+    // P1-16：抢票中锁定提示。放在对话框主布局底部，默认隐藏。
+    m_lockHint = new QLabel(_("抢票进行中，选择已锁定；请先停止抢票再修改"));
+    m_lockHint->setObjectName(QStringLiteral("grabLockHint"));
+    m_lockHint->setWordWrap(true);
+    m_lockHint->hide();
+
+    QVBoxLayout *rootLayout = new QVBoxLayout;
     hlayout = new QHBoxLayout;
     hlayout->addWidget(tabWidget);
-    setLayout(hlayout);
+    rootLayout->addLayout(hlayout);
+    rootLayout->addWidget(m_summaryLabel);
+    rootLayout->addWidget(m_lockHint);
+    setLayout(rootLayout);
     resize(300, 280);
+    refreshSelectionSummary();
+    refreshSeatTypeCounts();
+}
+
+void SeatDialog::enterGrabTicketMode()
+{
+    // 禁用所有选座/选铺/清空入口，并给出可见原因，避免"双击静默失效"。
+    seatTypeCB->setEnabled(false);
+    for (ClickLabel *seat : seatVCL) {
+        if (seat != nullptr) {
+            seat->setEnabled(false);
+        }
+    }
+    if (bedWidget != nullptr) {
+        bedWidget->setEnabled(false);
+    }
+    for (QPushButton *button : findChildren<QPushButton *>()) {
+        button->setEnabled(false);
+    }
+    if (m_lockHint != nullptr) {
+        m_lockHint->show();
+    }
+}
+
+void SeatDialog::exitGrabTicketMode()
+{
+    seatTypeCB->setEnabled(true);
+    for (ClickLabel *seat : seatVCL) {
+        if (seat != nullptr) {
+            seat->setEnabled(true);
+        }
+    }
+    if (bedWidget != nullptr) {
+        bedWidget->setEnabled(true);
+    }
+    for (QPushButton *button : findChildren<QPushButton *>()) {
+        button->setEnabled(true);
+    }
+    if (m_lockHint != nullptr) {
+        m_lockHint->hide();
+    }
 }
 
 SeatDialog::~SeatDialog()
@@ -303,7 +369,72 @@ int SeatDialog::selectedBedCount() const
 void SeatDialog::updateSelectedTips()
 {
     // 只报告"选了几座"；"占乘客总数的几分之几"由 SelectionPanel::refreshSeatTips() 合成。
+    refreshSelectionSummary();
+    refreshSeatTypeCounts();
     emit seatSelectionChanged();
+}
+
+void SeatDialog::refreshSelectionSummary()
+{
+    if (m_summaryLabel == nullptr) {
+        return;
+    }
+    const QStringList &names = seatTypeNames();
+    QStringList parts;
+    for (int t = 0; t < SEATTYPEMAX && t < names.size(); ++t) {
+        int count = 0;
+        for (int j = 0; j < 10; ++j) {
+            if (seatSelected[t * 10 + j]) {
+                ++count;
+            }
+        }
+        if (count > 0) {
+            parts.append(QStringLiteral("%1 %2席").arg(names[t]).arg(count));
+        }
+    }
+    const int beds = selectedBedCount();
+    if (beds > 0) {
+        parts.append(QStringLiteral("%1 %2铺").arg(_("铺位")).arg(beds));
+    }
+    m_summaryLabel->setText(parts.isEmpty()
+                                ? _("当前未选择座位或铺位")
+                                : _("已选：") + parts.join(_("、")));
+}
+
+void SeatDialog::refreshSeatTypeCounts()
+{
+    // 席别下拉项带已选数：0 项不显示计数，避免常态视觉噪音。
+    const QStringList &names = seatTypeNames();
+    const int current = seatTypeCB->currentIndex();
+    for (int t = 0; t < SEATTYPEMAX && t < names.size(); ++t) {
+        int count = 0;
+        for (int j = 0; j < 10; ++j) {
+            if (seatSelected[t * 10 + j]) {
+                ++count;
+            }
+        }
+        const QString text = count > 0 ? QStringLiteral("%1 (%2)").arg(names[t]).arg(count)
+                                       : names[t];
+        if (seatTypeCB->itemText(t) != text) {
+            seatTypeCB->setItemText(t, text);
+        }
+    }
+    const QSignalBlocker blocker(seatTypeCB);
+    seatTypeCB->setCurrentIndex(current);
+}
+
+void SeatDialog::clearCurrentSeatType()
+{
+    const int index = seatTypeCB->currentIndex();
+    if (index < 0 || index >= SEATTYPEMAX) {
+        return;
+    }
+    for (int j = 0; j < 10; ++j) {
+        seatSelected[index * 10 + j] = false;
+    }
+    // 只重绘当前页的座位格；其它席别的选择不动。
+    showSeatType(index);
+    updateSelectedTips();
 }
 
 void SeatDialog::clearSelectedSeats()
@@ -318,7 +449,8 @@ void SeatDialog::clearSelectedSeats()
     for (int i = 10; i < 50; i++) {
         seatSelected[i] = false;
     }
-    emit seatSelectionChanged();
+    showSeatType(seatTypeCB->currentIndex());
+    updateSelectedTips();
 }
 
 void SeatDialog::clearSelectedBeds()

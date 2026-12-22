@@ -1,14 +1,18 @@
 #include "app/views/widgets/logdock.h"
 
 #include <QBrush>
+#include <QColor>
 #include <QComboBox>
 #include <QDateTime>
 #include <QDialog>
 #include <QHBoxLayout>
+#include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollBar>
+#include <QShortcut>
+#include <QKeySequence>
 #include <QTextCharFormat>
 #include <QTextCursor>
 #include <QTextDocument>
@@ -146,11 +150,36 @@ LogDock::LogDock(QWidget *parent)
     m_filterCb->setToolTip(tr("日志级别过滤"));
     m_filterCb->setAccessibleName(tr("日志过滤"));
     m_searchLe = new QLineEdit;
-    m_searchLe->setPlaceholderText(tr("搜索日志"));
+    m_searchLe->setPlaceholderText(tr("搜索日志（Ctrl+L）"));
     m_searchLe->setToolTip(tr("按关键字过滤日志"));
     m_searchLe->setAccessibleName(tr("搜索日志"));
+    // P1-36：一键清除搜索关键字。
+    m_searchLe->setClearButtonEnabled(true);
     toolbar->addWidget(m_filterCb);
     toolbar->addWidget(m_searchLe, 1);
+
+    // P1-36：清除过滤条件（级别回"全部" + 清空关键字）。
+    QPushButton *clearFilterPb = new QPushButton(tr("清除过滤"));
+    clearFilterPb->setObjectName(QStringLiteral("linkButton"));
+    clearFilterPb->setToolTip(tr("恢复显示全部日志"));
+    connect(clearFilterPb, &QPushButton::clicked, this, [this]() {
+        if (m_searchLe != nullptr) {
+            m_searchLe->clear();
+        }
+        if (m_filterCb != nullptr) {
+            const int allIndex = m_filterCb->findData(QStringLiteral("all"));
+            if (allIndex >= 0) {
+                m_filterCb->setCurrentIndex(allIndex);
+            }
+        }
+        applyLogFilter();
+    });
+    toolbar->addWidget(clearFilterPb);
+
+    // P1-36：命中计数与无匹配占位。
+    m_countLabel = new QLabel(tr("显示 0 / 0 条"));
+    m_countLabel->setObjectName(QStringLiteral("logCountLabel"));
+    toolbar->addWidget(m_countLabel);
     connect(m_filterCb, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &LogDock::applyLogFilter);
     // #3：搜索输入防抖——逐键重放 5000 行是主要卡顿源，改为停键 200ms 后重放一次。
@@ -198,6 +227,15 @@ LogDock::LogDock(QWidget *parent)
     hlayout->addStretch();
     vlayout->addLayout(hlayout);
     m_historyDialog->setLayout(vlayout);
+
+    // P1-36：Ctrl+L 聚焦日志搜索框。
+    auto *searchShortcut = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_L), this);
+    connect(searchShortcut, &QShortcut::activated, this, [this]() {
+        if (m_searchLe != nullptr) {
+            m_searchLe->setFocus();
+            m_searchLe->selectAll();
+        }
+    });
 }
 
 void LogDock::appendLog(const QString &text)
@@ -299,6 +337,27 @@ void LogDock::applyLogFilter()
     // #3：单游标批量插入，末尾统一滚动一次，取代逐行 clear+append+ensureCursorVisible。
     appendLogLinesBatch(m_browser, m_logEntries, m_filterMode, m_filterKeyword,
                         m_errorWords, m_grabWords);
+    refreshFilterFeedback();
+}
+
+void LogDock::refreshFilterFeedback()
+{
+    if (m_browser == nullptr) {
+        return;
+    }
+    const int shown = m_browser->document()->blockCount();
+    const int total = static_cast<int>(m_logEntries.size());
+    if (m_countLabel != nullptr) {
+        m_countLabel->setText(tr("显示 %1 / %2 条").arg(shown).arg(total));
+    }
+    // 无命中时给可见占位，不再只剩一片空白让用户以为日志丢了。
+    if (shown == 0 && total > 0) {
+        QTextCursor cursor(m_browser->document());
+        cursor.movePosition(QTextCursor::End);
+        QTextCharFormat hint;
+        hint.setForeground(QBrush(QColor(0x9A, 0xA7, 0xB4)));
+        cursor.insertText(tr("没有匹配的日志，试试清除过滤或换个关键字"), hint);
+    }
 }
 
 void LogDock::updateLatency(int d)
@@ -328,6 +387,29 @@ void LogDock::clearLog()
 
 void LogDock::focusErrorLogs()
 {
+    // P1-36：先看错误过滤是否真有命中。此前无条件切到"只看错误"，
+    // 当目标错误的中文关键字不在日志里时会切出一片空白，用户以为日志丢了。
+    refreshFilterState();
+    bool hasError = false;
+    for (const auto &entry : m_logEntries) {
+        const QString &line = entry.first;
+        if (line.contains(m_errorWords[0]) || line.contains(m_errorWords[1])
+            || line.contains(m_errorWords[2]) || line.contains(m_errorWords[3])) {
+            hasError = true;
+            break;
+        }
+    }
+    if (!hasError) {
+        // 没有错误行：回退到"全部"，避免空白；搜索框保持现状供继续查找。
+        if (m_filterCb != nullptr) {
+            const int allIndex = m_filterCb->findData(QStringLiteral("all"));
+            if (allIndex >= 0) {
+                m_filterCb->setCurrentIndex(allIndex);
+            }
+        }
+        applyLogFilter();
+        return;
+    }
     if (m_filterCb != nullptr) {
         const int index = m_filterCb->findData(QStringLiteral("error"));
         if (index >= 0 && m_filterCb->currentIndex() != index) {

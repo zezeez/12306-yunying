@@ -103,7 +103,9 @@ VarCodeLabel::~VarCodeLabel()
 ClickLabel::ClickLabel(QWidget *parent) :
     QLabel(parent)
 {
-
+    // P0-9：自绘可点控件原本只能用鼠标，键盘用户完全够不到。
+    setFocusPolicy(Qt::StrongFocus);
+    setAttribute(Qt::WA_Hover, true);
 }
 
 ClickLabel::~ClickLabel()
@@ -115,6 +117,17 @@ void ClickLabel::mousePressEvent(QMouseEvent *ev)
 {
     QLabel::mousePressEvent(ev);
     emit clicked(static_cast<int>(ev->position().x()), static_cast<int>(ev->position().y()));
+}
+
+void ClickLabel::keyPressEvent(QKeyEvent *ev)
+{
+    if (ev->key() == Qt::Key_Space || ev->key() == Qt::Key_Enter
+        || ev->key() == Qt::Key_Return) {
+        emit clicked(-1, -1);
+        ev->accept();
+        return;
+    }
+    QLabel::keyPressEvent(ev);
 }
 
 CheckedLabel::CheckedLabel(QWidget *parent) : ClickLabel(parent)
@@ -133,6 +146,15 @@ void CheckedLabel::mousePressEvent(QMouseEvent *ev)
 {
     checkedIndicator.show();
     ClickLabel::mousePressEvent(ev);
+}
+
+void CheckedLabel::keyPressEvent(QKeyEvent *ev)
+{
+    if (ev->key() == Qt::Key_Space || ev->key() == Qt::Key_Enter
+        || ev->key() == Qt::Key_Return) {
+        checkedIndicator.show();
+    }
+    ClickLabel::keyPressEvent(ev);
 }
 
 void CheckedLabel::setChecked(bool checked)

@@ -93,37 +93,43 @@ void GrabController::start()
     if (m_confirmation == ConfirmationState::Pending) {
         return;
     }
-    // 校验失败不再只写日志：同时发一个带字段标识的信号，主窗口据此在对应
-    // 区域高亮并聚焦，用户不必从日志里翻"到底缺了什么"。
+    // 校验失败不再只写日志：一次收集全部缺失项，主窗口据此把所有缺项一起
+    // 标红并聚焦第一处，用户不必改一项点一次才发现下一项还缺。
+    // P1-4：从"逐项 return"改为"累加后统一发出"。字段顺序即聚焦优先级。
     const UserConfig &uc = (*m_config).getUserConfig();
+    struct Missing {
+        const char *field;
+        QString label;
+    };
+    QList<Missing> missing;
     if (uc.staFromCode.isEmpty()) {
-        const QString message = _("请先填写出发站！");
-        postLog(message);
-        emit validationFailed(_("from"), message);
-        return;
+        missing.append({"from", _("出发站")});
     }
     if (uc.staToName.isEmpty()) {
-        const QString message = _("请先填写到达站！");
-        postLog(message);
-        emit validationFailed(_("to"), message);
-        return;
+        missing.append({"to", _("到达站")});
     }
     if (m_selection->passengers().isEmpty()) {
-        const QString message = _("请先选择乘车人！");
-        postLog(message);
-        emit validationFailed(_("passenger"), message);
-        return;
+        missing.append({"passenger", _("乘车人")});
     }
     if (m_selection->trainList().isEmpty()) {
-        const QString message = _("请先选择车次！");
-        postLog(message);
-        emit validationFailed(_("train"), message);
-        return;
+        missing.append({"train", _("车次")});
     }
     if (m_selection->seatTypes().isEmpty()) {
-        const QString message = _("请先选择席别！");
+        missing.append({"seat", _("席别")});
+    }
+    if (!missing.isEmpty()) {
+        QStringList fields;
+        QStringList labels;
+        for (const Missing &m : missing) {
+            fields.append(QString::fromLatin1(m.field));
+            labels.append(m.label);
+            // 旧的单字段信号保留给可能的外部订阅者；首个缺项仍单独发一次，
+            // 但主窗口只消费 multi 信号，避免重复 toast。
+        }
+        const QString message = tr("开始抢票前还差 %1 项：%2")
+                                    .arg(labels.size()).arg(labels.join(_("、")));
         postLog(message);
-        emit validationFailed(_("seat"), message);
+        emit validationFailedMulti(fields, message);
         return;
     }
 

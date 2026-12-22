@@ -40,6 +40,8 @@ public:
                                const QModelIndex &index, bool canCandidate);
     // 票价文字色：显示票价切换与刷新路径共用同一色板，避免两套 token 漂移。
     static QBrush priceBrush();
+    // 余票摘要的固定灰：切换"显示票价"时摘要不跟着变色，保持中性。
+    static QBrush summaryBrush();
 
 private:
     void writeRow(int rowIndex, const core::TrainRow &row);

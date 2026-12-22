@@ -351,6 +351,28 @@ void SelectionPanel::focusField(const QString &field)
     }
 }
 
+void SelectionPanel::markMissing(const QStringList &fields)
+{
+    // P1-4：先清旧红标，再按本次缺项一次性全标红——此前每轮只标一处，
+    // 用户修好第一处才发现第二处还缺。
+    clearFieldErrors();
+    for (const QString &field : fields) {
+        QLabel *target = nullptr;
+        if (field == QLatin1String("passenger")) {
+            target = m_passengerTips;
+        } else if (field == QLatin1String("train")) {
+            target = m_trainTips;
+        } else if (field == QLatin1String("seat")) {
+            target = m_seatTypeTips;
+        }
+        if (target != nullptr) {
+            target->setProperty("error", true);
+            target->style()->unpolish(target);
+            target->style()->polish(target);
+        }
+    }
+}
+
 void SelectionPanel::clearFieldErrors()
 {
     for (QLabel *tips : {m_passengerTips, m_trainTips, m_seatTypeTips, m_seatTips}) {

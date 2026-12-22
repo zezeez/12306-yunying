@@ -42,6 +42,18 @@
 
 namespace app {
 
+namespace {
+// P0-2：精简模式的席别信息全部由摘要列承载（含票价的 priceMode），
+// 因此只保留"其他"列可见——它携带车种位，表头筛选与余票/票价切换都读这一列，
+// 不能隐藏。其余席别列在精简模式全部收起，固定宽度从 1136px 降到约 660px。
+QList<int> compactHiddenColumns()
+{
+    return {ESPECIALSEATCOL, EPRIFIRSTPRISEATCOL, EFIRSTPRISEATCOL,
+            ESECONDPRISEATCOL, EADVSOFTCROUCHCOL, ESOFTCROUCHCOL,
+            EHARDCROUCHCOL, ESOFTSEATCOL, EHARDSEATCOL, ENOSEATCOL};
+}
+} // namespace
+
 TrainTableController::TrainTableController(SelectionPanel *selection, const ConfigData *config, core::LogBus *log, QObject *parent)
     : QObject(parent), m_selection(selection), m_config(config), m_log(log)
 {
@@ -51,6 +63,12 @@ TrainTableController::TrainTableController(SelectionPanel *selection, const Conf
     viewLayout->setContentsMargins(0, 0, 0, 0);
     m_view = new QTableView(m_viewHost);
     viewLayout->addWidget(m_view);
+    // P0-2：常驻操作提示。此前"单击高亮/双击加入"的区别没有任何可见说明，
+    // 精简模式又收起了席别列，更需要一句话告诉用户怎么把车次加入清单。
+    m_hintLabel = new QLabel(tr("双击行或按空格加入/取消抢票清单 · 单击仅高亮当前行 · 右键可批量选中"), m_viewHost);
+    m_hintLabel->setObjectName(QStringLiteral("tableHint"));
+    m_hintLabel->setWordWrap(true);
+    viewLayout->addWidget(m_hintLabel);
     m_model = new QStandardItemModel(m_view);
     m_view->verticalHeader()->setDefaultSectionSize(30);
     m_view->verticalHeader()->setSectionResizeMode(QHeaderView::Fixed);
@@ -306,14 +324,19 @@ void TrainTableController::applyShowType(bool showPrice)
         m_view->setUpdatesEnabled(false);
         for (int i = 0; i < rowCount; i++) {
             for (int j = ESPECIALSEATCOL; j < EREMARKCOL; j++) {
-                // 余票摘要是从席别状态推导出来的概览，不参与"余票/票价"切换。
-                if (j == ESEATSUMMARYCOL) {
-                    continue;
-                }
+                // P0-2：精简模式隐藏席别列后，摘要是唯一概览载体，必须跟着
+                // "余票/票价"切换。它把余票放 WhatsThis、票价放 ToolTip，
+                // 与席别列共用同一 role 约定；只是配色保持固定灰，不套票价橙。
+                const bool isSummary = (j == ESEATSUMMARYCOL);
                 const QModelIndex index = m_model->index(i, j);
                 const QVariant data = index.data(role);
                 if (data.isValid()) {
                     const QString text = data.toString();
+                    if (isSummary) {
+                        m_model->setData(index, text, Qt::DisplayRole);
+                        m_model->setData(index, TrainTableWidget::summaryBrush(), Qt::ForegroundRole);
+                        continue;
+                    }
                     if (text != '0' && text != _("--")) {
                         m_model->setData(index, text, Qt::DisplayRole);
                         m_model->setData(index, trainSeatSortKey(text), ETRAINTABLESORTROLE);
@@ -356,11 +379,9 @@ void TrainTableController::setDetailMode(bool detail)
             previousWidths[column] = header->sectionSize(column);
         }
     }
-    // 精简模式只隐藏“决策时很少比较”的席别列；模型列序不变，
+    // 精简模式只留"其他"席别列；余票/票价都由摘要列承载。模型列序不变，
     // 因此 ButtonDelegate、价格档位和停靠站查询都不受影响。
-    const QList<int> compactHidden = {ESPECIALSEATCOL, EPRIFIRSTPRISEATCOL,
-                                      EADVSOFTCROUCHCOL, ESOFTSEATCOL};
-    for (int column : compactHidden) {
+    for (int column : compactHiddenColumns()) {
         m_view->setColumnHidden(column, !detail);
     }
     // 精简模式展示摘要列；完整模式已经有全部席别列，摘要反而重复。
@@ -400,10 +421,8 @@ void TrainTableController::restoreHeaderState(const QByteArray &state)
     }
     header->restoreState(state);
     // saveState 也保存了列的隐藏位；恢复后按当前显示模式重新对齐，
-    // 避免历史状态把精简模式下的低频席别列又显示出来。
-    const QList<int> compactHidden = {ESPECIALSEATCOL, EPRIFIRSTPRISEATCOL,
-                                      EADVSOFTCROUCHCOL, ESOFTSEATCOL};
-    for (int column : compactHidden) {
+    // 避免历史状态把精简模式下应收起的席别列又显示出来。
+    for (int column : compactHiddenColumns()) {
         m_view->setColumnHidden(column, !m_detailMode);
     }
     m_view->setColumnHidden(ESEATSUMMARYCOL, m_detailMode);
@@ -449,16 +468,16 @@ void TrainTableController::applyColumnWidths()
     // 关键列给固定、可预期的宽度；席别列紧凑且居中；剩余宽度由
     // applyStretchColumn() 按显示模式统一分配，不写死在某一列上。
     // 窗口窄于总宽时出现横向滚动，而不是把 18 列一起压扁。
-    const int compactWidth = 78;
+    const int compactWidth = 72;
     const int seatWidth = 76;
     for (int column = 0; column < ETRAINTABLECOLUMNENDTOTAL; ++column) {
         header->setSectionResizeMode(column, QHeaderView::Interactive);
     }
-    header->resizeSection(ETRAINNOCOL, 82);
+    header->resizeSection(ETRAINNOCOL, 78);
     header->resizeSection(EFROMSTATIONCOL, 96);
     header->resizeSection(ETOSTATIONCOL, 96);
-    header->resizeSection(ESTARTTIMECOL, 78);
-    header->resizeSection(EARRIVETIMECOL, 78);
+    header->resizeSection(ESTARTTIMECOL, 72);
+    header->resizeSection(EARRIVETIMECOL, 72);
     header->resizeSection(EUSEDTIMECOL, compactWidth);
     for (int column = ESPECIALSEATCOL; column < EREMARKCOL; ++column) {
         if (column != ESEATSUMMARYCOL) {

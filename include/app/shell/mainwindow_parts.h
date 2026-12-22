@@ -127,6 +127,11 @@ public:
     void setStateProvider(std::function<bool()> active, std::function<bool()> pending,
                           std::function<int()> remainingSecs = {},
                           std::function<QString()> targetText = {});
+    // P1-1：横幅自带停止/取消按钮，清单折叠时仍能停抢票。
+    // 按钮显隐与文案跟随横幅状态；回调只在点击时触发（幂等 stopGrab）。
+    void setActionButton(QPushButton *button, std::function<void()> onTriggered,
+                         const QString &pendingText, const QString &activeText,
+                         QWidget *host = nullptr);
     void startRound();
     void stop();
     void beginPending();
@@ -140,6 +145,11 @@ public:
 
 private:
     QPointer<QLabel> m_grabBanner;
+    QPointer<QPushButton> m_actionButton;
+    QPointer<QWidget> m_actionHost;   // 容器：横幅与按钮一起显隐，避免留空条
+    std::function<void()> m_onAction;
+    QString m_actionPendingText;
+    QString m_actionActiveText;
     QTimer *m_grabBannerTimer = nullptr;
     QElapsedTimer m_grabElapsed;
     int m_grabRounds = 0;

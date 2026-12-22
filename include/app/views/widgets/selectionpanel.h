@@ -105,6 +105,8 @@ public:
     // 抢票校验失败时高亮对应行并打开其编辑面板，field 为 passenger/train/seat。
     void focusField(const QString &field);
     void clearFieldErrors();
+    // P1-4：一次标红全部缺失项（fields 同 focusField 的字段命名）。
+    void markMissing(const QStringList &fields);
 
     // 设置页改了候补/支付开关后由外部调用：清单只重读配置刷新状态文字。
     void refreshOptionalState();

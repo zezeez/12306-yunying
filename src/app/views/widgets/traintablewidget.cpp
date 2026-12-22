@@ -107,7 +107,8 @@ bool rowEquals(const core::TrainRow &a, const core::TrainRow &b)
 
 // 余票摘要：把用户最常比较的席别压成一行，精简模式下不用横向滚动就能比价。
 // 只列有数据的席别（文本为 "--" 的不列），按"二等 → 一等 → 商务 → 卧铺 → 座票"排序。
-QString seatSummaryText(const core::TrainRow &row)
+// priceMode=true 时列价格而非余票数：精简模式隐藏席别列后，"显示票价"仍要能读到价。
+QString seatSummaryText(const core::TrainRow &row, bool priceMode = false)
 {
     // 固定顺序的档位→标签表，按 PriceBucket 整数值直接索引。
     // 旧实现每行构造一个 QMap<PriceBucket,QString>（红黑树节点堆分配）+ 两次
@@ -133,8 +134,14 @@ QString seatSummaryText(const core::TrainRow &row)
     std::array<QString, kBucketCount> byBucket;
     for (const core::TrainSeatCell &cell : row.seats) {
         const int bucket = int(cell.bucket);
-        if (bucket >= 0 && bucket < kBucketCount && cell.hasText
-            && !cell.text.isEmpty() && cell.text != _("--")) {
+        if (bucket < 0 || bucket >= kBucketCount) {
+            continue;
+        }
+        if (priceMode) {
+            if (cell.hasPrice) {
+                byBucket[bucket] = QString::number(cell.price, 'f', 1);
+            }
+        } else if (cell.hasText && !cell.text.isEmpty() && cell.text != _("--")) {
             byBucket[bucket] = cell.text;
         }
     }
@@ -228,6 +235,11 @@ void TrainTableWidget::applySeatColor(const QString &remain, QStandardItemModel 
 QBrush TrainTableWidget::priceBrush()
 {
     return QBrush(kPriceOrange);
+}
+
+QBrush TrainTableWidget::summaryBrush()
+{
+    return QBrush(kDurationSlateGray);
 }
 
 void TrainTableWidget::reset()
@@ -433,12 +445,23 @@ void TrainTableWidget::writeRow(int rowIndex, const core::TrainRow &row)
 
     // 余票摘要：精简模式下唯一的一行概览。完整模式下列会被隐藏，但数据仍照写，
     // 这样用户在"显示全部席别列/精简"之间来回切时不需要重查。
-    // 摘要计算只做一次（旧代码在条件判断和赋值里各算一次，每次都构造 QMap + join）。
+    // P0-2：精简模式隐藏了席别列，摘要必须同时承载余票与票价两份文本——
+    // 余票放 WhatsThis、票价放 ToolTip，与席别列共用同一套角色约定，
+    // applyShowType() 切换"显示票价"时摘要跟着切换，票价不会因为列隐藏而消失。
     index = m_model->index(rowIndex, ESEATSUMMARYCOL);
     const QString summary = seatSummaryText(row);
+    const QString priceSummary = seatSummaryText(row, true);
     if (shownText(index) != summary) {
-        m_model->setData(index, summary, Qt::DisplayRole);
-        m_model->setData(index, summary, Qt::ToolTipRole);
+        bool showPrice = false;
+        for (const core::TrainSeatCell &cell : row.seats) {
+            if (cell.hasPrice) {
+                showPrice = cell.showPrice;
+                break;
+            }
+        }
+        m_model->setData(index, showPrice ? priceSummary : summary, Qt::DisplayRole);
+        m_model->setData(index, priceSummary, Qt::ToolTipRole);
+        m_model->setData(index, summary, Qt::WhatsThisRole);
         m_model->setData(index, QBrush(kDurationSlateGray), Qt::ForegroundRole);
         m_model->setData(index, Qt::AlignCenter, Qt::TextAlignmentRole);
     }

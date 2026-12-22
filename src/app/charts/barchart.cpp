@@ -1,8 +1,11 @@
 #include "app/charts/barchart.h"
 #include "core/domain/literals.h"
+#include <QCursor>
 #include <QFrame>
 #include <QGraphicsLayout>
+#include <QLabel>
 #include <QMargins>
+#include <QToolTip>
 #include <QVBoxLayout>
 
 
@@ -40,20 +43,12 @@ BarChartView::BarChartView(QWidget *parent) : QDialog(parent)
         chart->layout()->setContentsMargins(0, 0, 0, 0);
     }
 
-    QStringList hours = {
-        _("1"),
-        _("2"),
-        _("3"),
-        _("4"),
-        _("5"),
-        _("6"),
-        _("7"),
-        _("8"),
-        _("9"),
-        _("10"),
-        _("11"),
-        _("12"),
-    };
+    // P1-35：横轴用"现在/1 小时前/…"表达语义，不再是无意义的 1..12。
+    QStringList hours;
+    hours << _("现在");
+    for (int i = 1; i < 12; ++i) {
+        hours << QStringLiteral("%1 %2").arg(i).arg(_("小时前"));
+    }
     for (int i = 0; i < dataSet.size(); i++) {
         for (int j = 0; j < hours.size(); j++) {
             *dataSet[i] << 0;
@@ -61,7 +56,7 @@ BarChartView::BarChartView(QWidget *parent) : QDialog(parent)
     }
     axisX = new QBarCategoryAxis;
     axisX->append(hours);
-    axisX->setTitleText(_("过去/小时"));
+    axisX->setTitleText(_("时间"));
     axisX->setGridLineVisible(false);
     chart->addAxis(axisX, Qt::AlignBottom);
     series->attachAxis(axisX);
@@ -77,6 +72,14 @@ BarChartView::BarChartView(QWidget *parent) : QDialog(parent)
     chart->legend()->setVisible(true);
     chart->legend()->setAlignment(Qt::AlignBottom);
 
+    // P1-35：悬停显示"序列：N 次"。
+    connect(series, &QBarSeries::hovered, this, &BarChartView::showBarTooltip);
+
+    // P1-35：提交/候补是总量，与失败计数共用纵轴会压扁异常柱；
+    // 改由说明文字给出合计，柱形只表达各序列绝对值。
+    m_summaryLabel = new QLabel(_("近 12 小时：提交 0 次、候补 0 次、失败合计 0 次"));
+    m_summaryLabel->setObjectName(QStringLiteral("chartSummary"));
+
     view = new QChartView(chart);
     view->setRenderHint(QPainter::Antialiasing);
     // QChartView 默认无边框；外层布局边距也归零，让图表铺满控件。
@@ -86,8 +89,33 @@ BarChartView::BarChartView(QWidget *parent) : QDialog(parent)
     vlayout->setContentsMargins(4, 4, 4, 4);
     vlayout->setSpacing(0);
     vlayout->addWidget(view);
+    vlayout->addWidget(m_summaryLabel);
     setLayout(vlayout);
+    setWindowTitle(_("异常统计"));
     resize(600, 400);
+}
+
+void BarChartView::showBarTooltip(bool hovered, int index, QBarSet *barset)
+{
+    if (!hovered || barset == nullptr || index < 0 || index >= barset->count()) {
+        QToolTip::hideText();
+        return;
+    }
+    QToolTip::showText(QCursor::pos(),
+                       QStringLiteral("%1：%2 次")
+                           .arg(barset->label()).arg(static_cast<int>(barset->at(index))),
+                       view);
+}
+
+void BarChartView::refreshSummary(const QVector<int> &data)
+{
+    if (m_summaryLabel == nullptr || data.size() < 6) {
+        return;
+    }
+    // data 顺序：提交/失败提交/候补/失败候补/网络异常/错误应答。
+    const int failures = data[1] + data[3] + data[4] + data[5];
+    m_summaryLabel->setText(tr("近 12 小时：提交 %1 次、候补 %2 次、失败合计 %3 次")
+                                .arg(data[0]).arg(data[2]).arg(failures));
 }
 
 BarChartView::~BarChartView()
@@ -135,5 +163,6 @@ void BarChartView::update(QVector<int> &d)
         }
     }
     axisY->setRange(0, valueMax > 10 ? valueMax + 1 : 10);
+    refreshSummary(d);
     //view->update();
 }

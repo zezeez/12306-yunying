@@ -40,6 +40,9 @@ public:
 
 protected:
     void mousePressEvent(QMouseEvent *ev) override;
+    // P0-9：自绘可点控件补键盘可达性——焦点可见 + Space/Enter 触发，
+    // 与真实按钮的交互契约对齐（点击槽都忽略坐标，键盘传 -1 即可）。
+    void keyPressEvent(QKeyEvent *ev) override;
 Q_SIGNALS:
     void clicked(int x, int y);
 };
@@ -55,6 +58,7 @@ public:
 
 protected:
     void mousePressEvent(QMouseEvent *ev) override;
+    void keyPressEvent(QKeyEvent *ev) override;
     //virtual void paintEvent(QPaintEvent* event) override;
 
 private:

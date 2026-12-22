@@ -30,7 +30,6 @@
 #include <QIcon>
 #include <QMetaObject>
 #include <QObject>
-#include <QScreen>
 #include <QStringList>
 #include <QThread>
 #include <QTimer>
@@ -152,12 +151,9 @@ int AppRuntime::run()
     mainWindow->setWindowTitle(QObject::tr("云映 ") + QObject::tr(THISVERSION));
     mainWindow->setWindowIcon(QIcon(_(":/icon/images/ticket.ico")));
 
-    const QList<QScreen *> screen = QGuiApplication::screens();
-    if (!screen.isEmpty()) {
-        const QRect rect = screen[0]->geometry();
-        mainWindow->move((rect.width() - mainWindow->width()) / 2,
-                         (rect.height() - mainWindow->height()) / 2);
-    }
+    // P0-3：窗口几何已由 MainWindow::restoreUiState() 统一处理（首次按
+    // availableGeometry 居中/最大化，恢复后只做屏幕内钳制）。组合根这里
+    // 不再无条件 move()，否则每次启动都覆盖用户上次保存的位置。
 
     // 启动只按配置快照决定一次：开启匿名查询且快照为空时才发引导请求。
     // 登录重启后 captureAnonymousSession() 必然拒绝，必须显式引导。

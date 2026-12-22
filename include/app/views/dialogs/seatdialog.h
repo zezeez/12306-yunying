@@ -20,21 +20,32 @@ public:
     int selectedSeatCount() const;
     int selectedBedCount() const;
     void clearSelectedSeats();
+    // P1-22：只清当前席别（不再静默清空全部）。
+    void clearCurrentSeatType();
     void clearSelectedBeds();
     QString getChoosedSeats(QChar seatType);
     int getChoosedBeds(enum BedPosition pos);
+    // P1-16：抢票中选择冻结——禁用选座/选铺/清空并显示琥珀色提示行。
+    void enterGrabTicketMode();
+    void exitGrabTicketMode();
 
 signals:
     // 已选座数变化：主窗口据此拼"已选 x/乘客数"并写标签。
     void seatSelectionChanged();
 
 private:
+    // P1-22：弹窗内已选汇总 + 席别下拉项带已选数。
+    void refreshSelectionSummary();
+    void refreshSeatTypeCounts();
+
     QVector<QPair<QChar, QVector<int>>> seatsVec;
     QComboBox *seatTypeCB;
     QVector<QLabel *> seatDescLB;
     QVector<ClickLabel *> seatVCL;
     QVector<bool> seatSelected;
     BedWidget *bedWidget;
+    QLabel *m_lockHint = nullptr;      // P1-16：抢票中锁定提示行
+    QLabel *m_summaryLabel = nullptr;  // P1-22：已选汇总
 };
 
 #endif // SEATDIALOG_H

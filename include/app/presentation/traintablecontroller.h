@@ -113,6 +113,7 @@ private:
 
     QWidget *m_viewHost = nullptr;
     QTableView *m_view = nullptr;
+    QLabel *m_hintLabel = nullptr;   // P0-2：表格下方的常驻操作提示
     QLabel *m_emptyLabel = nullptr;
     QStandardItemModel *m_model = nullptr;
     QMenu *m_rightMenu = nullptr;
