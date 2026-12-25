@@ -32,20 +32,61 @@ class FakeProcess : public QProcess
 public:
     using QProcess::QProcess;
 
+    // M-14：维护独立生命周期状态，配合 Controller::setProcessLifecycleForTest
+    // 让 Controller 的 state/terminate/kill 真正进入 Running、宽限与强杀路径。
+    QProcess::ProcessState fakeState() const { return m_state; }
+    QProcess::ExitStatus fakeExitStatus() const { return m_exitStatus; }
+    int fakeExitCode() const { return m_exitCode; }
+    int terminateCalls() const { return m_terminateCalls; }
+    int killCalls() const { return m_killCalls; }
+    void setExitOnTerminate(bool enabled) { m_exitOnTerminate = enabled; }
+    void setExitOnKill(bool enabled) { m_exitOnKill = enabled; }
+    void setAutoFinishOnExit(bool enabled) { m_autoFinishOnExit = enabled; }
+
+    void fakeTerminate()
+    {
+        ++m_terminateCalls;
+        if (m_exitOnTerminate) {
+            markExited(0, NormalExit);
+        }
+    }
+    void fakeKill()
+    {
+        ++m_killCalls;
+        if (m_exitOnKill) {
+            markExited(1, CrashExit);
+        }
+    }
+    // 仅改状态、不发 finished：用于复现「kill 后进程未立即退出」与「迟到信号」。
+    void markExited(int code = 0, ExitStatus status = NormalExit)
+    {
+        m_state = QProcess::NotRunning;
+        m_exitCode = code;
+        m_exitStatus = status;
+        if (m_autoFinishOnExit) {
+            fireFinished(code, status);
+        }
+    }
+
     void fireStarted()
     {
+        m_state = QProcess::Running;
         QMetaObject::invokeMethod(this, "started", Qt::QueuedConnection);
     }
     void fireFailed(ProcessError error)
     {
+        m_state = QProcess::NotRunning;
         QMetaObject::invokeMethod(this, "errorOccurred", Qt::QueuedConnection,
                                   Q_ARG(QProcess::ProcessError, error));
     }
     void fireFinished(int code = 0, ExitStatus status = NormalExit)
     {
-        QMetaObject::invokeMethod(this, "finished", Qt::QueuedConnection,
-                                  Q_ARG(int, code),
-                                  Q_ARG(QProcess::ExitStatus, status));
+        m_state = QProcess::NotRunning;
+        m_exitCode = code;
+        m_exitStatus = status;
+        // finished / errorOccurred 不带 QPrivateSignal，派生类可直接发射；
+        // 用 invokeMethod 按名字调用在 Qt 6.12 下不会激活连接（曾令 finished 路径假绿）。
+        Q_EMIT finished(code, status);
     }
     // R2-P1-07：触发 stdout 就绪可读。内容由 Controller 的 StdoutReader 注入点
     // 提供（假进程无法向 QProcess 内部缓冲写数据）。
@@ -53,7 +94,29 @@ public:
     {
         QMetaObject::invokeMethod(this, "readyReadStandardOutput", Qt::QueuedConnection);
     }
+
+private:
+    QProcess::ProcessState m_state = QProcess::NotRunning;
+    QProcess::ExitStatus m_exitStatus = QProcess::NormalExit;
+    int m_exitCode = 0;
+    int m_terminateCalls = 0;
+    int m_killCalls = 0;
+    bool m_exitOnTerminate = true;
+    bool m_exitOnKill = true;
+    bool m_autoFinishOnExit = true;
 };
+
+// M-14：把 FakeProcess 状态机挂到 Controller 的生命周期适配层。
+void installFakeLifecycle(net::cdn::Controller &controller)
+{
+    controller.setProcessLifecycleForTest({
+        [](QProcess *p) { return static_cast<FakeProcess *>(p)->fakeState(); },
+        [](QProcess *p) { static_cast<FakeProcess *>(p)->fakeTerminate(); },
+        [](QProcess *p) { static_cast<FakeProcess *>(p)->fakeKill(); },
+        [](QProcess *p) { return static_cast<FakeProcess *>(p)->fakeExitStatus(); },
+        [](QProcess *p) { return static_cast<FakeProcess *>(p)->fakeExitCode(); },
+    });
+}
 
 // 测试用 stdout reader：返回本轮端口的 READY 握手文本。
 QByteArray readyTextFor(QProcess *, quint16 port)
@@ -168,6 +231,11 @@ private slots:
     void oldProcessIsReclaimedAfterRestart();
     // M-04：kill 预算耗尽后不得回收存活进程或启动新进程争用端口。
     void killBudgetExhaustionNeverStartsSecondProcess();
+    // M-14：生命周期适配层驱动的真实终止/宽限/kill/迟到信号/崩溃用例。
+    void terminateWithinGraceRestartsWithoutKill();
+    void terminateGraceExpiresThenKillFallbackRestarts();
+    void lateFinishedFromKilledProcessDoesNotDoubleRestart();
+    void naturalCrashReportsErrorAndResetsState();
 
     // CDN DNS：A/AAAA 查询报文/解析/去重与代次契约。
     void dnsQueryEncodesNameAndType();
@@ -985,21 +1053,21 @@ void CdnTest::dnsUdpRejectsSpoofedSourceAndQuestion()
 
 void CdnTest::killBudgetExhaustionNeverStartsSecondProcess()
 {
-    // M-04：用可注入的进程状态确定性复现「kill 预算耗尽后旧进程仍存活」。
+    // M-04 / M-14：通过真实生命周期适配层复现「宽限后 kill，但旧进程仍存活」。
     // 此时绝不能 deleteLater 旧 QProcess，也绝不能启动新代理争用端口。
     net::cdn::Runtime runtime;
     net::cdn::Controller controller(runtime, nullptr,
                                     QCoreApplication::applicationFilePath());
     controller.setTerminateGraceMsForTest(10);
-    controller.setKillWaitBudgetMs(0); // 预算耗尽即刻判定，无需等 2 秒
-    bool fakeAlive = true;
-    controller.setProcessStateProbeForTest([&](QProcess *) {
-        return fakeAlive ? QProcess::Running : QProcess::NotRunning;
-    });
+    controller.setKillWaitBudgetMs(20); // 20ms 预算耗尽后转低频轮询
+    installFakeLifecycle(controller);
 
     QList<FakeProcess *> spawned;
     controller.setProcessFactory([&](QObject *parent) {
         auto *fake = new FakeProcess(parent);
+        fake->setExitOnTerminate(false);
+        fake->setExitOnKill(false);
+        fake->setAutoFinishOnExit(false);
         spawned.append(fake);
         return static_cast<QProcess *>(fake);
     });
@@ -1018,13 +1086,204 @@ void CdnTest::killBudgetExhaustionNeverStartsSecondProcess()
     controller.stop();
     controller.apply(config); // 终止期间请求新配置
     // grace 到期后 kill + waitAfterKill 预算耗尽；旧进程仍报告 Running。
+    QVERIFY(waitFor([&]() { return spawned.at(0)->killCalls() == 1; }, 1000));
     QTest::qWait(80);
     QCOMPARE(spawned.size(), 1); // 绝不启动第二个进程
     QVERIFY(!first.isNull());    // 绝不对存活进程 deleteLater
+    QCOMPARE(spawned.at(0)->terminateCalls(), 1);
+    QCOMPARE(spawned.at(0)->killCalls(), 1);
 
-    // 旧进程真正退出后，待应用配置才允许收口并启动新进程。
-    fakeAlive = false;
+    // 旧进程真正退出后，低频轮询发现 NotRunning，待应用配置才允许收口并启动新进程。
+    spawned.at(0)->markExited();
     QVERIFY(waitFor([&]() { return spawned.size() == 2; }, 2000));
+    controller.stop();
+}
+
+void CdnTest::terminateWithinGraceRestartsWithoutKill()
+{
+    // M-14：terminate() 在宽限期内令进程正常退出，finished 立即收口并重启，
+    // 绝不触发 kill 兜底。
+    net::cdn::Runtime runtime;
+    net::cdn::Controller controller(runtime, nullptr,
+                                    QCoreApplication::applicationFilePath());
+    controller.setTerminateGraceMsForTest(300);
+    installFakeLifecycle(controller);
+    controller.setStdoutReader(readyTextFor);
+
+    QList<FakeProcess *> spawned;
+    controller.setProcessFactory([&](QObject *parent) {
+        auto *fake = new FakeProcess(parent);
+        spawned.append(fake);
+        return static_cast<QProcess *>(fake);
+    });
+    controller.setProcessStarter([](QProcess *process, const QString &, const QStringList &) {
+        static_cast<FakeProcess *>(process)->fireStarted();
+        static_cast<FakeProcess *>(process)->fireReadyRead();
+    });
+
+    net::cdn::Config first;
+    first.enabled = true;
+    first.port = 9123;
+    first.addresses = { QStringLiteral("1.2.3.4") };
+    controller.apply(first);
+    QVERIFY(waitFor([&]() { return runtime.enabled() && runtime.port() == 9123; }));
+
+    net::cdn::Config second = first;
+    second.port = 9222;
+    // terminate 成功后旧进程会被 finalizeProcess 回收，计数须在事件循环派发前读取。
+    controller.apply(second);
+    QCOMPARE(spawned.at(0)->terminateCalls(), 1);
+    QCOMPARE(spawned.at(0)->killCalls(), 0);
+    QVERIFY(waitFor([&]() { return runtime.enabled() && runtime.port() == 9222; }));
+    QCOMPARE(spawned.size(), 2);
+    controller.stop();
+}
+
+void CdnTest::terminateGraceExpiresThenKillFallbackRestarts()
+{
+    // M-14：terminate() 无效时宽限计时到期才 kill；kill 后由 waitAfterKill
+    // 轮询确认 state()==NotRunning，再经 fromKillFallback 延迟一拍启动新进程。
+    net::cdn::Runtime runtime;
+    net::cdn::Controller controller(runtime, nullptr,
+                                    QCoreApplication::applicationFilePath());
+    controller.setTerminateGraceMsForTest(40);
+    controller.setKillWaitBudgetMs(300);
+    installFakeLifecycle(controller);
+    controller.setStdoutReader(readyTextFor);
+
+    QList<FakeProcess *> spawned;
+    controller.setProcessFactory([&](QObject *parent) {
+        auto *fake = new FakeProcess(parent);
+        if (spawned.isEmpty()) {
+            fake->setExitOnTerminate(false);
+            fake->setAutoFinishOnExit(false); // 不发 finished，强制走 waitAfterKill 轮询
+        }
+        spawned.append(fake);
+        return static_cast<QProcess *>(fake);
+    });
+    controller.setProcessStarter([](QProcess *process, const QString &, const QStringList &) {
+        static_cast<FakeProcess *>(process)->fireStarted();
+        static_cast<FakeProcess *>(process)->fireReadyRead();
+    });
+
+    net::cdn::Config first;
+    first.enabled = true;
+    first.port = 9123;
+    first.addresses = { QStringLiteral("1.2.3.4") };
+    controller.apply(first);
+    QVERIFY(waitFor([&]() { return runtime.enabled() && runtime.port() == 9123; }));
+    QPointer<QProcess> oldProcess = spawned.at(0);
+
+    net::cdn::Config second = first;
+    second.port = 9222;
+    QElapsedTimer elapsed;
+    elapsed.start();
+    controller.apply(second);
+    QCOMPARE(spawned.at(0)->terminateCalls(), 1);
+    QCOMPARE(spawned.at(0)->killCalls(), 0); // 宽限期未到不得强杀
+    QVERIFY(waitFor([&]() { return spawned.at(0)->killCalls() == 1; }, 1000));
+    QVERIFY2(elapsed.elapsed() >= 30, "必须在宽限期后才 kill，不得立即强杀");
+    QVERIFY(waitFor([&]() {
+        return spawned.size() == 2 && runtime.enabled() && runtime.port() == 9222;
+    }, 2000));
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    QVERIFY(oldProcess.isNull());
+    controller.stop();
+}
+
+void CdnTest::lateFinishedFromKilledProcessDoesNotDoubleRestart()
+{
+    // M-14：fromKillFallback 延迟重启后，被 kill 的旧进程迟到的 finished
+    // 不得再次收口、启动第三个进程或改写新代 runtime。
+    net::cdn::Runtime runtime;
+    net::cdn::Controller controller(runtime, nullptr,
+                                    QCoreApplication::applicationFilePath());
+    controller.setTerminateGraceMsForTest(10);
+    installFakeLifecycle(controller);
+    controller.setStdoutReader(readyTextFor);
+
+    controller.setKillWaitBudgetMs(300);
+    QList<FakeProcess *> spawned;
+    controller.setProcessFactory([&](QObject *parent) {
+        auto *fake = new FakeProcess(parent);
+        if (spawned.isEmpty()) {
+            fake->setExitOnTerminate(false);
+            fake->setExitOnKill(false); // kill 后仍存活，等待迟到的 finished 竞态
+            fake->setAutoFinishOnExit(false);
+        }
+        spawned.append(fake);
+        return static_cast<QProcess *>(fake);
+    });
+    controller.setProcessStarter([](QProcess *process, const QString &, const QStringList &) {
+        static_cast<FakeProcess *>(process)->fireStarted();
+        static_cast<FakeProcess *>(process)->fireReadyRead();
+    });
+
+    net::cdn::Config first;
+    first.enabled = true;
+    first.port = 9123;
+    first.addresses = { QStringLiteral("1.2.3.4") };
+    controller.apply(first);
+    QVERIFY(waitFor([&]() { return runtime.enabled() && runtime.port() == 9123; }));
+
+    net::cdn::Config second = first;
+    second.port = 9222;
+    controller.apply(second);
+    QVERIFY(waitFor([&]() { return spawned.at(0)->killCalls() == 1; }, 1000));
+    // kill 之后迟到的 finished 与 waitAfterKill 轮询竞态：一次性闸门只允许收口一次。
+    spawned.at(0)->markExited(1, QProcess::CrashExit);
+    spawned.at(0)->fireFinished(1, QProcess::CrashExit);
+    QVERIFY(waitFor([&]() {
+        return spawned.size() == 2 && runtime.enabled() && runtime.port() == 9222;
+    }, 2000));
+    QTest::qWait(60);
+    QCOMPARE(spawned.size(), 2);
+    QVERIFY(runtime.enabled());
+    QCOMPARE(runtime.port(), quint16(9222));
+    controller.stop();
+}
+
+void CdnTest::naturalCrashReportsErrorAndResetsState()
+{
+    // M-14：自然崩溃走 onProcessFinished 异常退出分支：上报 lastError、
+    // 回落 runtime、回收残留进程，且状态机回到 Idle 允许后续重新启用。
+    net::cdn::Runtime runtime;
+    net::cdn::Controller controller(runtime, nullptr,
+                                    QCoreApplication::applicationFilePath());
+    installFakeLifecycle(controller);
+    controller.setStdoutReader(readyTextFor);
+
+    QList<FakeProcess *> spawned;
+    controller.setProcessFactory([&](QObject *parent) {
+        auto *fake = new FakeProcess(parent);
+        spawned.append(fake);
+        return static_cast<QProcess *>(fake);
+    });
+    controller.setProcessStarter([](QProcess *process, const QString &, const QStringList &) {
+        static_cast<FakeProcess *>(process)->fireStarted();
+        static_cast<FakeProcess *>(process)->fireReadyRead();
+    });
+
+    net::cdn::Config config;
+    config.enabled = true;
+    config.port = 9123;
+    config.addresses = { QStringLiteral("1.2.3.4") };
+    controller.apply(config);
+    QVERIFY(waitFor([&]() { return runtime.enabled() && runtime.port() == 9123; }));
+    QPointer<QProcess> first = spawned.first();
+
+    spawned.at(0)->fireFinished(1, QProcess::CrashExit);
+    QVERIFY(waitFor([&]() { return controller.lastError().contains(QStringLiteral("退出")); }));
+    QVERIFY(!runtime.enabled());
+    QVERIFY(!controller.isRunning());
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    QVERIFY(first.isNull());
+
+    // Idle 恢复后重新 apply 应能再次启动。
+    controller.apply(config);
+    QVERIFY(waitFor([&]() {
+        return spawned.size() == 2 && runtime.enabled() && runtime.port() == 9123;
+    }, 2000));
     controller.stop();
 }
 

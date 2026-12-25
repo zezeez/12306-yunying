@@ -156,7 +156,7 @@ Controller::~Controller()
     if (process) {
         QObject::disconnect(process.data(), nullptr, nullptr, nullptr);
         if (stateOf(process.data()) != QProcess::NotRunning) {
-            process->kill();
+            killOf(process.data());
             process->waitForFinished(kDestructKillWaitMs);
         }
         // 已确认退出（或本就未运行）；析构期没有事件循环处理 DeferredDelete，
@@ -183,7 +183,52 @@ QProcess::ProcessState Controller::stateOf(QProcess *process) const
     if (process == nullptr) {
         return QProcess::NotRunning;
     }
-    return m_processStateProbe ? m_processStateProbe(process) : process->state();
+    if (m_processStateProbe) {
+        return m_processStateProbe(process);
+    }
+    return m_processLifecycle.state ? m_processLifecycle.state(process) : process->state();
+}
+
+void Controller::terminateOf(QProcess *process) const
+{
+    if (process == nullptr) {
+        return;
+    }
+    if (m_processLifecycle.terminate) {
+        m_processLifecycle.terminate(process);
+    } else {
+        process->terminate();
+    }
+}
+
+void Controller::killOf(QProcess *process) const
+{
+    if (process == nullptr) {
+        return;
+    }
+    if (m_processLifecycle.kill) {
+        m_processLifecycle.kill(process);
+    } else {
+        process->kill();
+    }
+}
+
+QProcess::ExitStatus Controller::exitStatusOf(QProcess *process) const
+{
+    if (process == nullptr) {
+        return QProcess::NormalExit;
+    }
+    return m_processLifecycle.exitStatus ? m_processLifecycle.exitStatus(process)
+                                         : process->exitStatus();
+}
+
+int Controller::exitCodeOf(QProcess *process) const
+{
+    if (process == nullptr) {
+        return 0;
+    }
+    return m_processLifecycle.exitCode ? m_processLifecycle.exitCode(process)
+                                       : process->exitCode();
 }
 
 QString Controller::programPath() const
@@ -248,9 +293,11 @@ void Controller::onProcessFinished(QProcess *process, int generation)
         return;
     }
     clearStartTimeout();
-    if (process->exitStatus() != QProcess::NormalExit || process->exitCode() != 0) {
+    const QProcess::ExitStatus status = exitStatusOf(process);
+    const int code = exitCodeOf(process);
+    if (status != QProcess::NormalExit || code != 0) {
         m_lastError = QObject::tr("CDN 代理子进程退出：code=%1 status=%2")
-                          .arg(process->exitCode()).arg(int(process->exitStatus()));
+                          .arg(code).arg(int(status));
     }
     m_runtime.setState(false, m_runtime.port());
     writeLog(m_lastError);
@@ -324,7 +371,7 @@ void Controller::terminateProcess()
         onTerminatedFinished(process, restartScheduled);
         return;
     }
-    process->terminate();
+    terminateOf(process.data());
     // 事件驱动兜底：宽限期后仍存活才 kill（Windows GUI 助手对 terminate 无响应）。
     const int graceMs = m_terminateGraceMs > 0 ? m_terminateGraceMs : kTerminateGraceMs;
     QTimer::singleShot(graceMs, this,
@@ -332,7 +379,7 @@ void Controller::terminateProcess()
         if (!process || stateOf(process.data()) == QProcess::NotRunning) {
             return;
         }
-        process->kill();
+        killOf(process.data());
         // Qt6 QProcess::kill() 返回 void，无法直接检查返回值；kill 是异步的
         // （Windows TerminateProcess 不保证立即退出），后续由 waitAfterKill
         // 轮询确认 state()==NotRunning 或等待 finished 信号。

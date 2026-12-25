@@ -127,6 +127,21 @@ public:
     void setProcessStateProbeForTest(ProcessStateProbe probe) {
         m_processStateProbe = std::move(probe);
     }
+    // M-14：进程生命周期适配层（state/terminate/kill/exitStatus/exitCode）。
+    // 生产路径直接委托 QProcess；单测注入 FakeProcess 的状态机，使 Running 状态、
+    // 宽限计时、kill 兜底、waitAfterKill 轮询与异常退出判定都真正执行，
+    // 不再恒走 NotRunning 快捷分支或 NormalExit/0 的默认分支。
+    struct ProcessLifecycle
+    {
+        std::function<QProcess::ProcessState(QProcess *)> state;
+        std::function<void(QProcess *)> terminate;
+        std::function<void(QProcess *)> kill;
+        std::function<QProcess::ExitStatus(QProcess *)> exitStatus;
+        std::function<int(QProcess *)> exitCode;
+    };
+    void setProcessLifecycleForTest(ProcessLifecycle lifecycle) {
+        m_processLifecycle = std::move(lifecycle);
+    }
 
 private:
     // H2：显式区分「没有进程」与「旧进程正在终止」。空指针不能兼任两者，
@@ -135,6 +150,10 @@ private:
 
     void writeLog(const QString &message) const;
     QProcess::ProcessState stateOf(QProcess *process) const;
+    void terminateOf(QProcess *process) const;
+    void killOf(QProcess *process) const;
+    QProcess::ExitStatus exitStatusOf(QProcess *process) const;
+    int exitCodeOf(QProcess *process) const;
     // 事件驱动终止：terminate() 后靠 finished / 超时兜底 kill，绝不在网络线程 waitFor*。
     void terminateProcess();
     void onProcessFinished(QProcess *process, int generation);
@@ -178,6 +197,7 @@ private:
     int m_terminateGraceMs = 0;        // 0 表示用默认 kTerminateGraceMs
     int m_killWaitBudgetMs = 0;        // 0 表示用默认 kKillWaitBudgetMs
     ProcessStateProbe m_processStateProbe;
+    ProcessLifecycle m_processLifecycle;
     // R2-P1-07：助手 stdout 的按行缓冲，处理 READY 握手的分片到达。
     QByteArray m_stdoutBuffer;
     ProcessFactory m_processFactory;

@@ -599,6 +599,90 @@ def fx_cdn_lifetime_deep() -> None:
            body is not None and bool(re.search(r"!\s*m_generation\.isCurrent\(generation\)", body)))
 
 
+def fx_cdn_termination_mutations() -> None:
+    """M-14：整段删除宽限/kill/轮询/延迟重启与 FakeProcess 生命周期必红。"""
+    files = [
+        "include/net/cdn/cdnprobe.h",
+        "include/net/cdn/cdnproxy.h",
+        "src/net/cdn/cdnprobe.cpp",
+        "src/net/cdn/cdnproxy.cpp",
+        "cdnproxy/main.cpp",
+        "tests/net/cdn/tst_cdn.cpp",
+    ]
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _copy_files(root, files)
+        record("cdn_lifetime_deep_m14", "未篡改最小集应绿",
+               _gate_exit("check_cdn_lifetime_deep", root) == 0)
+
+    def bad_case(label: str, rel: str, old: str, new: str) -> None:
+        base = (ROOT / rel).read_text(encoding="utf-8")
+        if old not in base:
+            record("cdn_lifetime_deep_m14", label, False, "夹具锚点缺失")
+            return
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _copy_files(root, files)
+            (root / rel).write_text(base.replace(old, new, 1), encoding="utf-8")
+            record("cdn_lifetime_deep_m14", label,
+                   _gate_exit("check_cdn_lifetime_deep", root) != 0)
+
+    m = load("check_cdn_lifetime_deep")
+    proxy = (ROOT / "src/net/cdn/cdnproxy.cpp").read_text(encoding="utf-8")
+    term = m.function_body(proxy, r"void Controller::terminateProcess\(")
+    if term is None:
+        record("cdn_lifetime_deep_m14", "定位 terminateProcess 函数体", False)
+    else:
+        anchor = "    terminateOf(process.data());"
+        cut = term.find(anchor)
+        if cut < 0:
+            record("cdn_lifetime_deep_m14", "整段删除宽限与 kill 必红", False, "夹具锚点缺失")
+        else:
+            bad_case("整段删除宽限与 kill 必红", "src/net/cdn/cdnproxy.cpp",
+                     term[cut:term.rfind("}")], "    return;\n")
+    wait = m.function_body(proxy, r"void Controller::waitAfterKill\(")
+    if wait is None:
+        record("cdn_lifetime_deep_m14", "定位 waitAfterKill 函数体", False)
+    else:
+        anchor = "    m_killWaitElapsed = elapsed + kKillPollMs;"
+        cut = wait.find(anchor)
+        if cut < 0:
+            record("cdn_lifetime_deep_m14", "删除 kill 后轮询必红", False, "夹具锚点缺失")
+        else:
+            bad_case("删除 kill 后轮询必红", "src/net/cdn/cdnproxy.cpp",
+                     wait[cut:wait.rfind("}")], "    return;\n")
+    terminated = m.function_body(proxy, r"void Controller::onTerminatedFinished\(")
+    if terminated is None:
+        record("cdn_lifetime_deep_m14", "定位 onTerminatedFinished 函数体", False)
+    else:
+        anchor = "        QTimer::singleShot(0, this, [this, generation]() {"
+        cut = terminated.find(anchor)
+        end = terminated.find("        return;\n    }", cut)
+        if cut < 0 or end < 0:
+            record("cdn_lifetime_deep_m14", "删除 fromKillFallback 延迟重启必红", False,
+                   "夹具锚点缺失")
+        else:
+            bad_case("删除 fromKillFallback 延迟重启必红", "src/net/cdn/cdnproxy.cpp",
+                     terminated[cut:end], "        startPendingConfig();\n")
+    bad_case("异常退出判定退回 QProcess 内部状态必红", "src/net/cdn/cdnproxy.cpp",
+             "    const QProcess::ExitStatus status = exitStatusOf(process);\n"
+             "    const int code = exitCodeOf(process);",
+             "    const QProcess::ExitStatus status = process->exitStatus();\n"
+             "    const int code = process->exitCode();")
+    bad_case("FakeProcess 不装生命周期适配必红", "tests/net/cdn/tst_cdn.cpp",
+             "    controller.setProcessLifecycleForTest({\n"
+             "        [](QProcess *p) { return static_cast<FakeProcess *>(p)->fakeState(); },\n"
+             "        [](QProcess *p) { static_cast<FakeProcess *>(p)->fakeTerminate(); },\n"
+             "        [](QProcess *p) { static_cast<FakeProcess *>(p)->fakeKill(); },\n"
+             "        [](QProcess *p) { return static_cast<FakeProcess *>(p)->fakeExitStatus(); },\n"
+             "        [](QProcess *p) { return static_cast<FakeProcess *>(p)->fakeExitCode(); },\n"
+             "    });",
+             "    Q_UNUSED(controller); // M-14 lifecycle adapter removed")
+    bad_case("删除 kill 后延迟重启用例必红", "tests/net/cdn/tst_cdn.cpp",
+             "void CdnTest::terminateGraceExpiresThenKillFallbackRestarts()",
+             "void CdnTest::terminateGraceExpiresThenKillFallbackRestarts_DISABLED()")
+
+
 def fx_project_status_subdirs() -> None:
     """GATES-10：漏接线套件必须失败。"""
     m = load("project_status")
@@ -1444,6 +1528,7 @@ def main() -> int:
     fx_layers()
     fx_login_probe()
     fx_cdn_lifetime_deep()
+    fx_cdn_termination_mutations()
     fx_project_status_subdirs()
     fx_public_ip_cache()
     fx_shutdown_commit()

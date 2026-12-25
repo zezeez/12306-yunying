@@ -150,13 +150,21 @@ def main() -> int:
             problems.append(f"cdnproxy.cpp: {fn}() 回调缺少 generation != m_generation 代次校验")
         if not re.search(r"(?:weak|process)\s*!=\s*m_process", body):
             problems.append(f"cdnproxy.cpp: {fn}() 回调缺少 process != m_process 身份校验")
+        # M-14：异常退出判定须走适配层，否则假进程恒为 NormalExit/0。
+        if fn == "onProcessFinished":
+            for token in ("exitStatusOf(process)", "exitCodeOf(process)"):
+                if token not in body:
+                    problems.append(f"cdnproxy.cpp: onProcessFinished 缺少适配层 {token}")
 
     # 6. 评审 13：启动失败/挂起两条路径此前只靠门禁、没有运行时用例。
     #    锁定Controller 的可注入缝（假进程 + 不启动 + 短超时），否则单测会静默失效。
+    #    M-14：另锁定 state/terminate/kill 生命周期适配层，防止假进程恒为 NotRunning。
     for required in ("ProcessFactory", "setProcessFactory", "ProcessStarter",
-                     "setProcessStarter", "setStartTimeoutMs"):
+                     "setProcessStarter", "setStartTimeoutMs", "ProcessLifecycle",
+                     "setProcessLifecycleForTest", "terminateOf", "killOf",
+                     "exitStatusOf", "exitCodeOf"):
         if required not in proxy_h:
-            problems.append(f"cdnproxy.h: 缺少 {required}（启动失败/挂起用例的注入缝）")
+            problems.append(f"cdnproxy.h: 缺少 {required}（启动失败/挂起与生命周期注入缝）")
     if "m_processFactory ? m_processFactory(this)" not in proxy:
         problems.append("cdnproxy.cpp: apply() 必须优先使用注入的进程工厂")
     if "m_processStarter" not in proxy or "m_processStarter(process" not in proxy:
@@ -220,17 +228,47 @@ def main() -> int:
         if stop_guard < 0 or start_at < 0 or stop_guard > start_at:
             problems.append(
                 "cdnproxy.cpp: terminateProcess 只能在非 Stopping 时同步启动待应用配置")
+        # M-14：整段删除宽限计时/kill 兜底（只剩 NotRunning 快捷分支）必须被检出。
+        for token in ("terminateOf(process.data())", "QTimer::singleShot(graceMs",
+                      "killOf(process.data())", "waitAfterKill(process, restartScheduled)"):
+            if token not in term_body:
+                problems.append(f"cdnproxy.cpp: terminateProcess 缺少终止逻辑 {token}")
     if "Q_ASSERT(m_process == nullptr)" not in proxy:
         problems.append("cdnproxy.cpp: startPendingConfig 缺少 m_process 为空的入口断言")
 
+    # M-14：kill 后轮询确认与 fromKillFallback 延迟重启同样不得被整段删除。
+    if wait_body is not None:
+        for token in ("onTerminatedFinished(process, restartScheduled, true)",
+                      "QTimer::singleShot(kKillPollMs"):
+            if token not in wait_body:
+                problems.append(f"cdnproxy.cpp: waitAfterKill 缺少 kill 轮询逻辑 {token}")
+    terminated_body = function_body(proxy, r"void Controller::onTerminatedFinished\(")
+    if terminated_body is None:
+        problems.append("cdnproxy.cpp: 无法定位 onTerminatedFinished() 函数体")
+    else:
+        for token in ("fromKillFallback", "QTimer::singleShot(0"):
+            if token not in terminated_body:
+                problems.append(f"cdnproxy.cpp: onTerminatedFinished 缺少延迟重启逻辑 {token}")
+
     # 9. 评审 13：在途 socket 析构要用真实 TLS 路径验证，锁定测试存在。
+    #    M-14：FakeProcess 必须维护真实状态机并挂入生命周期适配层，
+    #    防止终止/强杀/延迟重启用例退化为恒 NotRunning 的假绿。
     tests = (root / "tests/net/cdn/tst_cdn.cpp").read_text(encoding="utf-8", errors="replace")
     for case in ("destroyWithInFlightSocketIsSafe", "controllerFailedToStartIsReported",
                  "fakeProcessNeverSignalsStartedTimesOut", "lateFinishedFromOldGenerationIsIgnored",
                  "oldProcessIsReclaimedAfterRestart",
-                 "killBudgetExhaustionNeverStartsSecondProcess"):
-        if case not in tests:
-            problems.append(f"tests/net/cdn/tst_cdn.cpp: 缺少评审 13 用例 {case}")
+                 "killBudgetExhaustionNeverStartsSecondProcess",
+                 "terminateWithinGraceRestartsWithoutKill",
+                 "terminateGraceExpiresThenKillFallbackRestarts",
+                 "lateFinishedFromKilledProcessDoesNotDoubleRestart",
+                 "naturalCrashReportsErrorAndResetsState"):
+        # M-14：按用例定义签名匹配，避免把用例改名追加后缀仍被子串误判为存在。
+        if not re.search(rf"void CdnTest::{re.escape(case)}\s*\(", tests):
+            problems.append(f"tests/net/cdn/tst_cdn.cpp: 缺少评审 13 / M-14 用例 {case}")
+    for token in ("installFakeLifecycle", "fakeState()", "fakeTerminate()", "fakeKill()",
+                  "fakeExitStatus()", "fakeExitCode()", "setProcessLifecycleForTest({"):
+        if token not in tests:
+            problems.append(f"tests/net/cdn/tst_cdn.cpp: FakeProcess 生命周期适配缺失 {token}")
 
     if problems:
         print("CDN_LIFETIME_DEEP VIOLATIONS:")
