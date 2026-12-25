@@ -30,6 +30,11 @@ public:
     void clearUnSelectedPassenger();
     void clearSelectedPassenger();
     void clearPassenger();
+    // 刷新回包：保留用户已排好的选中顺序，新增项追加到末尾；空态/失败由调用方提示。
+    void applyPassengerLists(const QList<core::Passenger> &selected,
+                             const QList<core::Passenger> &unselected);
+    // 刷新按钮忙碌态与恢复。
+    void setRefreshBusy(bool busy);
     void moveUpPassenger();
     void moveDownPassenger();
     void enterGrabTicketMode();
@@ -56,6 +61,7 @@ private:
     // 配置由调用方注入，对话框不再自取全局单例。
     const ConfigData *m_config = nullptr;
     core::ConfigService &m_configService;
+    bool m_refreshBusy = false;
 };
 
 #endif // PASSENGERDIALOG_H

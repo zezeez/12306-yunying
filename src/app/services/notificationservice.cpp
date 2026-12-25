@@ -198,7 +198,9 @@ void NotificationService::sendMail(const QString &content)
         || m_config->notifySetting.emailNotify.authCode.isEmpty()
         || m_config->notifySetting.emailNotify.receiverEmailAddress.isEmpty()
         || m_config->notifySetting.emailNotify.emailServer.isEmpty()) {
-        log(_("邮件通知配置不完整，未发送"));
+        const QString reason = _("邮件通知配置不完整，未发送：请检查发件人、授权码、收件人与SMTP服务器");
+        log(reason);
+        emit mailStatus(reason);
         return;
     }
     sendMailWork(content);
@@ -262,8 +264,16 @@ void NotificationService::sendMailWork(const QString &content)
 
 void NotificationService::sendWxNotify(const QString &message)
 {
-    if (!m_config->notifySetting.wxNotify.enable
-        || m_config->notifySetting.wxNotify.sendKey.isEmpty()) {
+    if (!m_config->notifySetting.wxNotify.enable) {
+        const QString reason = _("微信通知未启用，请先在设置中启用");
+        log(reason);
+        emit wxNotifyStatus(reason);
+        return;
+    }
+    if (m_config->notifySetting.wxNotify.sendKey.isEmpty()) {
+        const QString reason = _("未填写 SendKey，无法发送微信通知");
+        log(reason);
+        emit wxNotifyStatus(reason);
         return;
     }
     const QString key = m_config->notifySetting.wxNotify.sendKey;

@@ -85,7 +85,8 @@ void SessionFlow::logout()
     if (m_grabActive && m_grabActive()) {
         QPointer<SessionFlow> guard(this);
         emit confirmationRequested(
-            tr("确认注销吗？"), _("当前正处于抢票模式，注销后将无法抢票！"),
+            tr("确认注销吗？"),
+            _("当前正处于抢票模式，注销将停止抢票并取消候补排队！"),
             FlowPromptStyle::Warning,
             [guard](bool yes) {
                 if (yes && guard) {

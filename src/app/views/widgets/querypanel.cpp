@@ -322,6 +322,25 @@ void QueryPanel::installCompleters(const StationDirectory &dir)
         ? dir.codeByName.value(uc.staToName) : uc.staToCode;
     if (fromCode != uc.staFromCode || toCode != uc.staToCode) {
         m_configService.setStationCodes(fromCode, toCode);
+        // 目录就绪补齐三字码后，清掉此前的"目录尚未加载"提示并通知订阅者重算条件。
+        clearValidationError();
+        emit selectionChanged();
+    }
+}
+
+void QueryPanel::refreshStationCodesFromDirectory()
+{
+    const UserConfig &uc = m_config->getUserConfig();
+    const QString fromCode = uc.staFromName.isEmpty()
+        ? QString() : m_directory->codeByName.value(uc.staFromName);
+    const QString toCode = uc.staToName.isEmpty()
+        ? QString() : m_directory->codeByName.value(uc.staToName);
+    if (fromCode != uc.staFromCode || toCode != uc.staToCode) {
+        m_configService.setStationCodes(fromCode, toCode);
+        clearValidationError();
+        emit selectionChanged();
+    } else {
+        clearValidationError();
     }
 }
 
@@ -394,6 +413,38 @@ bool QueryPanel::commitStationEdits()
     // 目录未就绪走的是 clearValidationError，不算失败——查询路径另有提示。
     // 用校验状态而非三字码判断，避免把“目录暂未加载”误判成无效站名。
     return m_errorField == nullptr;
+}
+
+bool QueryPanel::prepareQueryCondition()
+{
+    const bool committed = commitStationEdits();
+    const UserConfig &uc = m_config->getUserConfig();
+    const bool directoryReady = !m_directory->isEmpty();
+
+    if (!committed) {
+        return false;
+    }
+    if (uc.staFromName.trimmed().isEmpty()) {
+        showValidationError(tr("请先填写出发站"), m_fromLe);
+        return false;
+    }
+    if (uc.staToName.trimmed().isEmpty()) {
+        showValidationError(tr("请先填写到达站"), m_toLe);
+        return false;
+    }
+    if (uc.staFromCode.isEmpty() || uc.staToCode.isEmpty()) {
+        if (!directoryReady) {
+            // 目录异步加载中：不是用户的输入错误，不报"请先填写"，目录就绪后自动重解析。
+            showValidationError(tr("车站目录尚未加载完成，请稍候重试"), nullptr);
+            postLog(_("车站目录尚未加载完成，暂无法解析出发/到达站三字码"));
+        } else {
+            showValidationError(tr("未能识别车站三字码，请重新选择出发站或到达站"),
+                                uc.staFromCode.isEmpty() ? m_fromLe : m_toLe);
+        }
+        return false;
+    }
+    clearValidationError();
+    return true;
 }
 
 void QueryPanel::setFlowBusy(bool busy)
@@ -674,8 +725,9 @@ void QueryPanel::onSwapClicked()
     clearValidationError();
     const UserConfig &uc = m_config->getUserConfig();
 
-    const QString from = m_fromLe->text();
-    m_fromLe->setText(m_toLe->text());
+    const QString from = m_fromLe->text().trimmed();
+    const QString to = m_toLe->text().trimmed();
+    m_fromLe->setText(to);
     m_toLe->setText(from);
 
     // 站名经 ConfigService 单一入口交换（绑定表同步模型），用局部变量保存交换前的
@@ -686,11 +738,27 @@ void QueryPanel::onSwapClicked()
     setting.setValue(core::kQueryTicketFromStationName, fromName);
     setting.setValue(core::kQueryTicketToStationName, toName);
 
-    // 交换后的两个站名都要重新解析，且必须区分"目录没到"和"站名真的不存在"。
-    // 目录未就绪时先把站名交换落盘，三字码留空，等 installCompleters() 补齐；
-    // 不能把启动时序误报成用户的输入错误。
+    // 交换后的两个站名都要重新解析，且必须区分"没填"、"目录没到"和"站名真的不存在"。
     const StationCodeResolution fromResolved = resolveStationCode(*m_directory, fromName);
     const StationCodeResolution toResolved = resolveStationCode(*m_directory, toName);
+    if (fromResolved.status == StationCodeStatus::Empty
+        || toResolved.status == StationCodeStatus::Empty) {
+        // 单侧为空：只解析非空那一侧，保留它原有的三字码，不能顺手清空有效站码。
+        const QString fromCode = fromResolved.status == StationCodeStatus::Found
+                                     ? fromResolved.code : QString();
+        const QString toCode = toResolved.status == StationCodeStatus::Found
+                                   ? toResolved.code : QString();
+        m_configService.setStationCodes(fromCode, toCode);
+        m_lastFromCode = fromCode;
+        m_lastToCode = toCode;
+        postLog(_("已交换站名；空的三字码留空，有效侧三字码保持不变"));
+        if (!fromCode.isEmpty() || !toCode.isEmpty()) {
+            emit selectionChanged();
+        }
+        return;
+    }
+    // 目录未就绪时先把站名交换落盘，三字码留空，等 installCompleters() 补齐；
+    // 不能把启动时序误报成用户的输入错误。
     if (fromResolved.status == StationCodeStatus::DirectoryNotReady
         || toResolved.status == StationCodeStatus::DirectoryNotReady) {
         m_configService.setStationCodes(QString(), QString());

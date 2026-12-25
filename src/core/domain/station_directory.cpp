@@ -6,7 +6,10 @@ StationCodeResolution resolveStationCode(const StationDirectory &dir, const QStr
 {
     // 目录靠网络异步到达；空目录时 codeByName 的"查不到"没有任何诊断价值，
     // 必须和"目录已加载但确实没这个站"区分开，否则启动期会把合法站名误报成错误。
-    if (dir.isEmpty() || name.isEmpty()) {
+    if (name.trimmed().isEmpty()) {
+        return {StationCodeStatus::Empty, {}};
+    }
+    if (dir.isEmpty()) {
         return {StationCodeStatus::DirectoryNotReady, {}};
     }
 

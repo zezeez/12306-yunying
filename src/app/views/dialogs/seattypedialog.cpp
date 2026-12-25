@@ -61,6 +61,12 @@ void SeatTypeDialog::setUp()
     emit selectedTipsChanged(tips);
 
     connect(dListWidget, &DoubleListWidget::listCountChanged, this, &SeatTypeDialog::updateSelectedTips);
+    // H4：上移/下移只改顺序，不发 listCountChanged；必须单独接 listOrderChanged，
+    // 才能把新顺序写回选择模型与持久化配置，否则抢票确认栏与 SeatAllocator 仍按旧顺序执行。
+    connect(dListWidget, &DoubleListWidget::listOrderChanged, this, [this]() {
+        updateSelectedTips(static_cast<int>(dListWidget->leftListCount()),
+                           static_cast<int>(dListWidget->rightListCount()));
+    });
     syncSelection();
 
 #if 0
@@ -156,7 +162,12 @@ void SeatTypeDialog::setUp()
     outvLayout->addLayout(vLayout4);
 
     QPushButton *pb = new QPushButton(tr("确定"));
-    connect(pb, &QPushButton::clicked, this, &SeatTypeDialog::hide);
+    connect(pb, &QPushButton::clicked, this, [this]() {
+        // 关闭前再同步一次，兜住任何绕过列表信号的程序化改动。
+        syncSelection();
+        persistSelection();
+        hide();
+    });
     QHBoxLayout *hLayout1 = new QHBoxLayout;
     hLayout1->addStretch();
     hLayout1->addWidget(pb);
@@ -178,10 +189,16 @@ void SeatTypeDialog::updateSelectedTips(int leftCount, int rightCount)
     QString tips = tr("已选%1/%2").arg(rightCount).arg(leftCount + rightCount);
     emit selectedTipsChanged(tips);
     syncSelection();
-    if (m_selection) {
-        core::ConfigService &setting = m_configService;
-        setting.setValue(core::kSeatTypeSelectedSeatType, m_selection->seatTypes().toList());
+    persistSelection();
+}
+
+void SeatTypeDialog::persistSelection()
+{
+    if (!m_selection) {
+        return;
     }
+    core::ConfigService &setting = m_configService;
+    setting.setValue(core::kSeatTypeSelectedSeatType, m_selection->seatTypes().toList());
 }
 
 void SeatTypeDialog::syncSelection()

@@ -406,28 +406,34 @@ void QueryTicket::getPassengerInfoReply(QNetworkReply *reply)
     // N36：先清旧乘车人再按本次结果写入。此前失败/超时/空数据直接 return，
     // 上一账号的名册仍留在 sessionData 里被查询分析复用（B 看到 A 的乘车人）。
     sessionData.clearPassengers();
+    // H7：所有失败/空态都给界面一个可见事实与刷新终态，不再静默 return。
+    auto fail = [this](const QString &message, core::FeedbackSeverity severity) {
+        logMessage(message);
+        emit passengerNotice(core::FeedbackMessage{message, severity, false});
+        emit passengerRefreshFinished(false);
+    };
     QVariantMap varMap;
     const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
     if (!replyCheck.isOk())
     {
+        fail(_("获取乘车人失败：") + replyCheck.detail, core::FeedbackSeverity::Error);
         return;
     }
-    //qDebug() << varMap;
     bool status = varMap[QStringLiteral("status")].toBool();
     if (!status) {
-        logMessage(_("获取乘车人失败，status为false"));
+        fail(_("获取乘车人失败，status为false"), core::FeedbackSeverity::Error);
         return;
     }
     QVariantMap data = varMap[QStringLiteral("data")].toMap();
     if (data.isEmpty()) {
-        logMessage(_("获取乘车人失败，数据为空"));
+        fail(_("获取乘车人失败，数据为空"), core::FeedbackSeverity::Error);
         return;
     }
     bool isExist = data[QStringLiteral("isExist")].toBool();
     if (!isExist) {
         QString exMsg = data[_("exMsg")].toString();
-        if (!exMsg.isEmpty()) {
-            logMessage(_("获取乘车人失败，原因：%1").arg(exMsg));
+        if (exMsg.isEmpty()) {
+            exMsg = _("获取乘车人失败，请重新登录后再试");
         }
         bool noLogin = data[_("noLogin")].toBool();
         if (noLogin) {
@@ -435,11 +441,13 @@ void QueryTicket::getPassengerInfoReply(QNetworkReply *reply)
             // 要不要停抓票，由 app 层各自决定（见 AppController）。
             emit sessionExpired();
         }
+        fail(_("获取乘车人失败，原因：%1").arg(exMsg),
+             noLogin ? core::FeedbackSeverity::Warning : core::FeedbackSeverity::Error);
         return;
     }
     QVariantList list = data[QStringLiteral("normal_passengers")].toList();
     if (list.isEmpty()) {
-        logMessage(_("乘车人列表为空"));
+        fail(_("乘车人列表为空，请确认账号下已添加乘车人"), core::FeedbackSeverity::Info);
         return;
     }
     //qDebug() << list;
@@ -489,6 +497,7 @@ void QueryTicket::getPassengerInfoReply(QNetworkReply *reply)
         }
     }
     emit passengerListsUpdated(selectedPassengerItems, unselectedPassengerItems);
+    emit passengerRefreshFinished(true);
     QString message = data[QStringLiteral("notify_for_gat")].toString();
     if (!message.isEmpty()) {
         emit passengerNotice(core::FeedbackMessage{message, core::FeedbackSeverity::Info, false});

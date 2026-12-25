@@ -12,6 +12,7 @@
 #include <QBrush>
 #include <QColor>
 #include <QFont>
+#include <QHash>
 #include <QStringList>
 #include <QStringView>
 #include <QModelIndex>
@@ -142,10 +143,15 @@ QString seatSummaryText(const core::TrainRow &row, bool priceMode = false)
     };
     constexpr int kBucketCount = int(core::PriceBucket::Other) + 1;
     std::array<QString, kBucketCount> byBucket;
+    bool hasAvailableSeat = false;
     for (const core::TrainSeatCell &cell : row.seats) {
         const int bucket = int(cell.bucket);
         if (bucket < 0 || bucket >= kBucketCount) {
             continue;
+        }
+        if (cell.hasText && !cell.text.isEmpty() && cell.text != _("--")
+            && cell.text != _("无") && cell.text != _("候补")) {
+            hasAvailableSeat = true;
         }
         if (priceMode) {
             if (cell.hasPrice) {
@@ -162,7 +168,52 @@ QString seatSummaryText(const core::TrainRow &row, bool priceMode = false)
             parts.append(entry.label + _(":") + text);
         }
     }
-    return parts.isEmpty() ? _("--") : parts.join(_("  "));
+    if (parts.isEmpty()) {
+        return _("--");
+    }
+    // H6：票价模式不能抹平余票状态，无票时显式带出"无票"提示。
+    if (priceMode && !hasAvailableSeat) {
+        parts.append(_("无票"));
+    }
+    return parts.join(_("  "));
+}
+
+// 稳定行标识：模型按表头排序后行序与结果序不同，必须按身份匹配再写整行角色。
+QString rowStableKey(const core::TrainRow &row)
+{
+    return row.trainCode + QLatin1Char('|') + row.fromStationName + QLatin1Char('|')
+        + row.toStationName + QLatin1Char('|') + row.startTime + QLatin1Char('|')
+        + row.trainNo;
+}
+
+QString modelRowStableKey(const QStandardItemModel *model, int row)
+{
+    const QStandardItem *train = model->item(row, ETRAINNOCOL);
+    const QStandardItem *from = model->item(row, EFROMSTATIONCOL);
+    const QStandardItem *to = model->item(row, ETOSTATIONCOL);
+    const QStandardItem *start = model->item(row, ESTARTTIMECOL);
+    if (train == nullptr || from == nullptr || to == nullptr || start == nullptr) {
+        return QString();
+    }
+    return train->text() + QLatin1Char('|') + from->text() + QLatin1Char('|')
+        + to->text() + QLatin1Char('|') + start->text() + QLatin1Char('|')
+        + train->data(Qt::UserRole).toString();
+}
+
+// 摘要列数值排序键：余票模式汇总各席别余票权重，票价模式汇总价格总分。
+qint64 summarySortKey(const core::TrainRow &row, bool priceMode)
+{
+    qint64 total = 0;
+    for (const core::TrainSeatCell &cell : row.seats) {
+        if (priceMode) {
+            if (cell.hasPrice) {
+                total += qRound64(cell.price * 10);
+            }
+        } else if (cell.hasText) {
+            total += trainSeatSortKey(cell.text);
+        }
+    }
+    return total;
 }
 
 } // namespace
@@ -258,7 +309,7 @@ void TrainTableWidget::reset()
     m_lastRowCount = 0;
 }
 
-bool TrainTableWidget::showRows(const core::TrainRowResult &result)
+bool TrainTableWidget::showRows(const core::TrainRowResult &result, bool showPrice)
 {
     if (m_view == nullptr || m_model == nullptr) {
         return false;
@@ -316,12 +367,40 @@ bool TrainTableWidget::showRows(const core::TrainRowResult &result)
         }
     }
     if (!unchanged) {
-        int rowIndex = 0;
-        for (const core::TrainRow &row : result.rows) {
-            writeRow(rowIndex++, row);
+        // H6：模型行序可能已被表头排序打乱，按稳定标识把新数据写回对应行，
+        // 而不是按结果下标覆盖——否则图标、提示、颜色与排序角色会串到别的车次。
+        QHash<QString, int> newIndexByKey;
+        newIndexByKey.reserve(currentRows.size());
+        for (int i = 0; i < currentRows.size(); ++i) {
+            newIndexByKey.insert(rowStableKey(currentRows[i]), i);
         }
-        for (const core::TrainRow &row : result.invalidRows) {
-            writeInvalidRow(rowIndex++, row);
+        QVector<bool> written(currentRows.size(), false);
+        QVector<int> freeRows;
+        auto writeByIndex = [this, &currentRows, &result, showPrice](int modelRow, int idx) {
+            const core::TrainRow &row = currentRows.at(idx);
+            if (idx < result.rows.size()) {
+                writeRow(modelRow, row, showPrice);
+            } else {
+                writeInvalidRow(modelRow, row);
+            }
+        };
+        for (int modelRow = 0; modelRow < rowCount; ++modelRow) {
+            const QString key = modelRowStableKey(m_model, modelRow);
+            auto it = newIndexByKey.constFind(key);
+            if (it != newIndexByKey.constEnd() && !key.isEmpty() && !written[it.value()]) {
+                const int idx = it.value();
+                writeByIndex(modelRow, idx);
+                written[idx] = true;
+            } else {
+                freeRows.append(modelRow);
+            }
+        }
+        int freePos = 0;
+        for (int idx = 0; idx < currentRows.size() && freePos < freeRows.size(); ++idx) {
+            if (written[idx]) {
+                continue;
+            }
+            writeByIndex(freeRows.at(freePos++), idx);
         }
     }
     m_lastRows = std::move(currentRows);
@@ -331,7 +410,7 @@ bool TrainTableWidget::showRows(const core::TrainRowResult &result)
     return !unchanged;
 }
 
-void TrainTableWidget::writeRow(int rowIndex, const core::TrainRow &row)
+void TrainTableWidget::writeRow(int rowIndex, const core::TrainRow &row, bool showPrice)
 {
     // 字体统一跟视图走，车次列只加粗，不再逐格写死“宋体 9pt”。
     QFont font = m_view != nullptr ? m_view->font() : QFont();
@@ -470,19 +549,18 @@ void TrainTableWidget::writeRow(int rowIndex, const core::TrainRow &row)
     const QString summary = seatSummaryText(row);
     const QString priceSummary = seatSummaryText(row, true);
     if (shownText(index) != summary) {
-        bool showPrice = false;
-        for (const core::TrainSeatCell &cell : row.seats) {
-            if (cell.hasPrice) {
-                showPrice = cell.showPrice;
-                break;
-            }
-        }
         m_model->setData(index, showPrice ? priceSummary : summary, Qt::DisplayRole);
         m_model->setData(index, priceSummary, Qt::ToolTipRole);
         m_model->setData(index, summary, Qt::WhatsThisRole);
         m_model->setData(index, QBrush(kDurationSlateGray), Qt::ForegroundRole);
         m_model->setData(index, Qt::AlignCenter, Qt::TextAlignmentRole);
     }
+    // 摘要列数值排序键：余票/票价各自独立保存，applyShowType 切换时按模式切换并重排。
+    setDataIfChanged(m_model, index, summarySortKey(row, false), ESEATSUMMARYAVAILSORTROLE);
+    setDataIfChanged(m_model, index, summarySortKey(row, true), ESEATSUMMARYPRICESORTROLE);
+    setDataIfChanged(m_model, index,
+                     showPrice ? summarySortKey(row, true) : summarySortKey(row, false),
+                     ETRAINTABLESORTROLE);
 
     // 备注列：只写数据和角色，按钮由 ButtonDelegate 画。
     index = m_model->index(rowIndex, EREMARKCOL);

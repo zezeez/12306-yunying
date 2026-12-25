@@ -59,6 +59,8 @@ public:
     void reset() { m_flow.reset(); }
     // 「取消全部」里对本流程做的事：停计时器与重试排期、复位状态机、作废在途回包。
     void stopAndReset();
+    // 会话拆卸（注销/登录失效）：清空上一账号的待用选择快照。
+    void clearPendingSelection();
 
 signals:
     void candidateFinished(bool succeeded, bool onlyCandidate);

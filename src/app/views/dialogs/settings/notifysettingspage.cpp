@@ -16,6 +16,8 @@
 #include <QRadioButton>
 #include <QSignalBlocker>
 #include <QSpinBox>
+#include <QTimer>
+#include <QRegularExpression>
 #include "core/domain/email_address.h"
 #include "app/services/notificationservice.h"
 #include <QGroupBox>
@@ -159,19 +161,32 @@ void NotifySettingsPage::build(QTabWidget *tab)
             [this, recevierLe]()
             {
                 const QString text = recevierLe->text();
-                // 收件人在 schema 里是 StringList，写进去的必须是列表；同时丢掉空项，
-                // 免得用户多打一个逗号就出现一个空收件人。
+                // 占位符提示用全角"，"，用户也可能用分号/空格分隔：全部支持，
+                // 并逐地址校验，任一非法就不覆盖已保存的有效列表且给出可见提示。
+                static const QRegularExpression sep(QStringLiteral("[,，;；\\s]+"));
+                const QStringList tokens = text.split(sep, Qt::SkipEmptyParts);
                 QStringList receivers;
-                const QStringList address = text.split(QLatin1Char(','));
-                for (const QString& addr : address)
-                {
+                QString invalid;
+                for (const QString &addr : tokens) {
                     const QString trimmed = addr.trimmed();
-                    if (!trimmed.isEmpty())
-                    {
-                        receivers.append(trimmed);
+                    const int at = trimmed.indexOf(QLatin1Char('@'));
+                    if (at <= 0 || at == trimmed.size() - 1
+                        || trimmed.indexOf(QLatin1Char('@'), at + 1) >= 0
+                        || trimmed.contains(QLatin1Char(' '))) {
+                        if (invalid.isEmpty()) {
+                            invalid = trimmed;
+                        }
+                        continue;
                     }
+                    receivers.append(trimmed);
                 }
-                core::ConfigService& setting = m_settings;
+                if (!invalid.isEmpty()) {
+                    emailTestMsgLa->setText(
+                        tr("收件人地址“%1”格式不正确，请按中英文逗号或分号分隔后重试").arg(invalid));
+                    return;
+                }
+                emailTestMsgLa->clear();
+                core::ConfigService &setting = m_settings;
                 setting.setValue(core::kEmailNotifyReceiverMailAddress, receivers);
             });
     // 从已经装载好的模型取（而不是再从 store 读一次原始类型），编辑框里显示
@@ -308,6 +323,12 @@ void NotifySettingsPage::build(QTabWidget *tab)
                 setting.remove(core::kEmailNotifyAuthCode);
             }
         } else {
+            // 与微信 SendKey 对称：取消"记住"立即清空输入框并删除密文，
+            // 避免出现"界面有码、模型为空、测试发送静默失败"的分叉。
+            {
+                const QSignalBlocker blocker(authCodeLe);
+                authCodeLe->clear();
+            }
             setting.remove(core::kEmailNotifyAuthCode);
         }
     });
@@ -353,6 +374,20 @@ void NotifySettingsPage::build(QTabWidget *tab)
     }
     QHBoxLayout *hlayout1 = new QHBoxLayout;
     QPushButton *testMail = new QPushButton(tr("测试发送"));
+    m_testMailPb = testMail;
+    // 邮件会话超时是 15s，这里留 5s 余量兜底，避免回执丢失时按钮永久禁用。
+    m_testMailTimer = new QTimer(this);
+    m_testMailTimer->setSingleShot(true);
+    m_testMailTimer->setInterval(20 * 1000);
+    connect(m_testMailTimer, &QTimer::timeout, this, [this]() {
+        if (m_testMailPb) {
+            m_testMailPb->setEnabled(true);
+            m_testMailPb->setText(tr("测试发送"));
+        }
+        if (emailTestMsgLa) {
+            emailTestMsgLa->setText(tr("测试发送超时，请检查网络或 SMTP 配置后重试"));
+        }
+    });
     connect(testMail, &QPushButton::clicked, this, &NotifySettingsPage::sendTestMail);
     testMail->setToolTip(tr("您稍后将收到主题为'云映状态通知'的邮件"));
     hlayout1->addStretch();
@@ -371,20 +406,40 @@ void NotifySettingsPage::build(QTabWidget *tab)
 
 void NotifySettingsPage::sendTestMail()
 {
-    // 投递交给通知服务，本页只负责触发。
-    if (m_notifications != nullptr) {
-        m_notifications->sendTestMail();
+    // 投递交给通知服务，本页只负责触发；发送期间禁用按钮防止并发多封测试邮件。
+    if (m_notifications == nullptr) {
+        return;
     }
+    if (m_testMailPb) {
+        m_testMailPb->setEnabled(false);
+        m_testMailPb->setText(tr("发送中…"));
+    }
+    if (m_testMailTimer) {
+        m_testMailTimer->start();
+    }
+    if (emailTestMsgLa) {
+        emailTestMsgLa->setText(tr("正在发送测试邮件…"));
+    }
+    m_notifications->sendTestMail();
 }
 
 void NotifySettingsPage::wireServiceEvents()
 {
-    // 邮件投递回执由服务发出，这里只把它显示到状态标签上。
+    // 邮件投递回执由服务发出，这里显示到状态标签并解除测试按钮忙碌态。
     if (m_notifications == nullptr || emailTestMsgLa == nullptr) {
         return;
     }
-    connect(m_notifications, &app::NotificationService::mailStatus,
-            emailTestMsgLa, &QLabel::setText, Qt::QueuedConnection);
+    connect(m_notifications, &app::NotificationService::mailStatus, this,
+            [this](const QString &status) {
+                emailTestMsgLa->setText(status);
+                if (m_testMailTimer) {
+                    m_testMailTimer->stop();
+                }
+                if (m_testMailPb) {
+                    m_testMailPb->setEnabled(true);
+                    m_testMailPb->setText(tr("测试发送"));
+                }
+            }, Qt::QueuedConnection);
 }
 
 } // namespace app

@@ -19,6 +19,7 @@
 #include "core/domain/literals.h"
 #include "core/domain/user_config.h"
 #include "core/domain/grab_setting.h"
+#include "core/domain/grab_fixed_time.h"
 #include "core/domain/train_description.h"
 #include "net/transport/networkexecutor.h"
 #include "net/contracts/iorderflowservice.h"
@@ -45,6 +46,13 @@ GrabController::GrabController(net::NetworkExecutor *executor, IOrderFlowService
     connect(m_fixedTimer, &QTimer::timeout, this, [this]() {
         m_fixedTimer->stop();
         if (m_state != GrabState::Pending) {
+            return;
+        }
+        // 定时器单次最长只能等 INT_MAX ms（约 24.8 天）：未到目标时刻就续接下一段，
+        // 绝不无条件触发，也不把目标时刻截断到 INT_MAX。
+        const qint64 remainingMs = QDateTime::currentDateTime().msecsTo(m_pendingTarget);
+        if (remainingMs > 0) {
+            m_fixedTimer->start(static_cast<int>(qMin(remainingMs, qint64(INT_MAX))));
             return;
         }
         // 排队到点直接进入抓票：登录态由 5 分钟保活维护，失效时下单/候补
@@ -154,45 +162,37 @@ void GrabController::startAfterConfirmation()
         emit pendingStateChanged(true);
         return;
     }
+    if ((*m_config).grabSetting.fixedTimeGrab) {
+        // 目标时间非法或已过去：绝不能退化成"立即开抢"，必须给出可见错误并阻止启动。
+        const QString message = tr("定时抢票的目标时间无效或已过去，请重新设置日期和时间");
+        postLog(message);
+        emit validationFailedMulti({QStringLiteral("time")}, message);
+        return;
+    }
     enterGrabMode();
 }
 
 bool GrabController::scheduleFixedTime()
 {
-    if (!(*m_config).grabSetting.fixedTimeGrab) {
+    const GrabTicketSetting &setting = (*m_config).grabSetting;
+    if (!setting.fixedTimeGrab) {
         return false;
     }
-    QDateTime now = QDateTime::currentDateTime();
-    QDateTime end(now);
-    QStringList dateList = (*m_config).grabSetting.grabTicketDate.split('-');
-    if (dateList.size() > 1) {
-        const int month = dateList[0].toInt();
-        const int day = dateList[1].toInt();
-        int year = now.date().year();
-        QDate target(year, month, day);
-        // F11：12 月配置 1 月日期时，QDate 落在已过去的当年 -> secs<=0 立即开抢。
-        // 推断为次年同月日（若 2/29 在次年无效，midnight 回退由 QDate 处理）。
-        if (target.isValid() && target < now.date()) {
-            target = QDate(year + 1, month, day);
-        }
-        end.setDate(target.isValid() ? target : now.date());
-    }
-    end.setTime(QTime((*m_config).grabSetting.grabTicketHour,
-                      (*m_config).grabSetting.grabTicketMinute,
-                      (*m_config).grabSetting.grabTicketSecond));
-    const qint64 secs = now.secsTo(end);
-    if (secs <= 0) {
+    const QDateTime now = QDateTime::currentDateTime();
+    const QDateTime end = core::grabFixedTarget(
+        setting.grabTicketDate, setting.grabTicketHour,
+        setting.grabTicketMinute, setting.grabTicketSecond, now);
+    if (!end.isValid() || end <= now) {
         return false;
     }
-    // F11：secs*1000 可能超出 int（跨年可到一年），clamp 到 QTimer 可接受上限，
-    // 避免 int 溢出成负数导致定时器立即触发。
-    const qint64 millis = qMin(secs * 1000, qint64(INT_MAX));
-    m_pendingTarget = end;  // P1-13：记录目标时刻供横幅显示倒计时
-    m_fixedTimer->start(static_cast<int>(millis));
+    const qint64 remainingMs = now.msecsTo(end);
+    m_pendingTarget = end;  // P1-13：记录完整目标时刻供横幅显示日期与倒计时
+    // 分段排程：每段不超过 INT_MAX ms，到点回调校验剩余时间后继续排下一段。
+    m_fixedTimer->start(static_cast<int>(qMin(remainingMs, qint64(INT_MAX))));
     // 按时刻触发是 fixedTimeGrab 这一件事，不碰 grab_mode：
     // 用户选的轮询节奏与本次排队时间互不覆盖。
     postLog(_("定时抢票已排队，触发时间%1；刷票模式保持不变")
-                        .arg(end.toString(_("yyyy-MM-dd hh:mm:ss"))));
+                        .arg(end.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"))));
     return true;
 }
 
@@ -395,10 +395,17 @@ QString GrabController::grabPromptHtml() const
     }
     prompt += _("定时抢票：");
     if ((*m_config).grabSetting.fixedTimeGrab) {
-        prompt += _("<b>%1 %2:%3:%4</b><br><br>").arg((*m_config).grabSetting.grabTicketDate)
-                      .arg((*m_config).grabSetting.grabTicketHour, 2, 10, QLatin1Char('0'))
-                      .arg((*m_config).grabSetting.grabTicketMinute, 2, 10, QLatin1Char('0'))
-                      .arg((*m_config).grabSetting.grabTicketSecond, 2, 10, QLatin1Char('0'));
+        const GrabTicketSetting &gs = (*m_config).grabSetting;
+        const QDateTime target = core::grabFixedTarget(
+            gs.grabTicketDate, gs.grabTicketHour, gs.grabTicketMinute, gs.grabTicketSecond,
+            QDateTime::currentDateTime());
+        if (!target.isValid() || target <= QDateTime::currentDateTime()) {
+            prompt += _("<b>目标时间已过期，请先在设置中重新选择</b><br><br>");
+        } else {
+            // 确认栏只展示规范化后的完整日期时刻，绝不拼接 "0 HH:MM:SS" 之类的原始值。
+            prompt += _("<b>%1</b><br><br>")
+                          .arg(target.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")));
+        }
     } else {
         prompt += _("未启用<br><br>");
     }

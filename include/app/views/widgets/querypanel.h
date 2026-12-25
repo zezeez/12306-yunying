@@ -65,6 +65,11 @@ public:
     // 查询/抢票前强制提交编辑框中尚未 editingFinished 的站名，返回两站是否
     // 都已解析成功（码非空；目录未就绪时不算错误）。避免按旧站名执行。
     bool commitStationEdits();
+    // 查询、F5、Ctrl+Enter、抢票、候补的统一入口：提交编辑 + 校验出发/到达站
+    // 以及三字码是否已就绪；失败时就地显示可见错误并返回 false。
+    bool prepareQueryCondition();
+    // 站名目录异步就绪后重解析两站三字码并清除"目录未就绪"类旧提示。
+    void refreshStationCodesFromDirectory();
     // true 表示抓票流程进行中：查询条件与切换按钮一并禁用。
     void setFlowBusy(bool busy);
     // 查询请求在途：条件区禁用，查询按钮转为“停止查询”且保持可用；

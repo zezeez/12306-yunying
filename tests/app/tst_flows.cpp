@@ -35,6 +35,7 @@ private slots:
     void grabStopNeedsNoConfirmation();
     void grabPendingIsDistinctFromGrabbing();
     void pendingFixedTimeGrabsWithoutLoginProbe();
+    void fixedTimeExpiredNeverStartsGrabbing();
     void stopStationFlowOnlyEmitsIntent();
     void stopStationFlowReportsFailuresAndBusy();
     void updateFlowDefersDownloadToConfirmation();
@@ -303,6 +304,53 @@ void FlowTest::pendingFixedTimeGrabsWithoutLoginProbe()
     QTRY_COMPARE_WITH_TIMEOUT(grab.state(), app::GrabState::Grabbing, 6000);
     QVERIFY(grab.isGrabbing());
     QCOMPARE(order.snapshotCalls, 1);
+}
+
+// H1：过期日期/时刻必须阻止启动并给出可见错误，绝不退化成"立即开抢"或排到明年。
+void FlowTest::fixedTimeExpiredNeverStartsGrabbing()
+{
+    ConfigData config;
+    config.userConfig.staFromCode = QStringLiteral("VNP");
+    config.userConfig.staFromName = QStringLiteral("北京南");
+    config.userConfig.staToName = QStringLiteral("上海虹桥");
+    config.userConfig.staToCode = QStringLiteral("AOH");
+    config.grabSetting.fixedTimeGrab = true;
+    config.grabSetting.grabTicketDate =
+        QDate::currentDate().addDays(-2).toString(QStringLiteral("yyyy-MM-dd"));
+    config.grabSetting.grabTicketHour = 8;
+    config.grabSetting.grabTicketMinute = 0;
+    config.grabSetting.grabTicketSecond = 0;
+
+    SelectionModel selection;
+    selection.setPassengers(QStringList{QStringLiteral("乘客甲")});
+    selection.setSeatTypes({QStringLiteral("二等座")});
+    const core::TrainIdentifyKey train(QStringLiteral("G1"),
+                                        QStringLiteral("北京南"),
+                                        QStringLiteral("上海虹桥"));
+    selection.setTrains(QList<core::TrainIdentifyKey>{train}, QSet<core::TrainIdentifyKey>{train});
+
+    FakeOrderFlowService order;
+    net::NetworkExecutor executor;
+    app::GrabController grab(&executor, &order, &config, &selection, nullptr);
+    FlowConfirmation answer;
+    connect(&grab, &app::GrabController::confirmationRequested, &grab,
+            [&answer](const QString &, const QString &, FlowPromptStyle,
+                      const FlowConfirmation &onYes) { answer = onYes; });
+    QStringList failedFields;
+    QString failedMessage;
+    connect(&grab, &app::GrabController::validationFailedMulti, &grab,
+            [&](const QStringList &fields, const QString &message) {
+                failedFields = fields;
+                failedMessage = message;
+            });
+
+    grab.toggle();
+    answer(true);
+    QCOMPARE(grab.state(), app::GrabState::Idle);
+    QVERIFY(!grab.isActive());
+    QVERIFY(failedFields.contains(QStringLiteral("time")));
+    QVERIFY(!failedMessage.isEmpty());
+    QCOMPARE(order.snapshotCalls, 0);
 }
 
 void FlowTest::stopStationFlowOnlyEmitsIntent()

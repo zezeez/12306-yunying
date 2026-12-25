@@ -98,6 +98,8 @@ public:
     void clearSelectedTrains();
     // 换查询条件：显式清空已选车次与车次号映射并广播。
     void clearForQueryChange();
+    // 注销/会话失效：清掉上一账号在弹窗与选择模型里的全部残留。
+    void clearForSessionChange();
     app::SeatChoice seatChoice(QChar seatType) const;
     QMap<QString, QString> trainNoMap() const;
 

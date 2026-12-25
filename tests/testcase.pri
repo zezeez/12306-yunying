@@ -87,6 +87,8 @@ contains(APP_WIDGET_TESTS, 1) {
         $$PWD/../include/app/views/widgets/querypanel.h \
         $$PWD/../include/app/views/dialogs/trainnodialog.h \
         $$PWD/../include/app/views/dialogs/passengerdialog.h \
+        $$PWD/../include/app/views/dialogs/seattypedialog.h \
+        $$PWD/../include/app/views/dialogs/settings/grabsettingspage.h \
         $$PWD/../include/app/views/dialogs/settings/settingspage.h \
         $$PWD/../include/app/views/dialogs/settings/paysettingspage.h \
         $$PWD/../include/app/views/dialogs/settings/cdnsettingspage.h \
@@ -101,6 +103,8 @@ contains(APP_WIDGET_TESTS, 1) {
         $$PWD/../src/app/views/widgets/querypanel.cpp \
         $$PWD/../src/app/views/dialogs/trainnodialog.cpp \
         $$PWD/../src/app/views/dialogs/passengerdialog.cpp \
+        $$PWD/../src/app/views/dialogs/seattypedialog.cpp \
+        $$PWD/../src/app/views/dialogs/settings/grabsettingspage.cpp \
         $$PWD/../src/app/views/dialogs/settings/settingspage.cpp \
         $$PWD/../src/app/views/dialogs/settings/paysettingspage.cpp \
         $$PWD/../src/app/views/dialogs/settings/cdnsettingspage.cpp \

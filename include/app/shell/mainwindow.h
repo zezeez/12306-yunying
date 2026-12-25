@@ -135,6 +135,8 @@ private slots:
     void about();
     void onlineHelp();
     void queryTicket();
+    // 抢票统一入口：先做站名/三字码校验，再进入 GrabController::toggle()。
+    void toggleGrabWithValidation();
     // 每秒刷新自动刷新行的倒计时/暂停原因。
     void updateRefreshHint();
     // 点击"停止查询"：作废在途结果并中止网络请求。

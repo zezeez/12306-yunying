@@ -77,6 +77,8 @@ SelectionPanel::SelectionPanel(net::NetworkExecutor *executor, IQueryService *qu
     // 命令，这里是它唯一的消费者。
     connect(m_query, &IQueryService::sessionExpired,
             m_passengerDialog, &PassengerDialog::hide, Qt::QueuedConnection);
+    connect(m_query, &IQueryService::sessionExpired,
+            this, &SelectionPanel::clearForSessionChange, Qt::QueuedConnection);
 
     // 标签由选择区自己维护；“已选座位”还要知道乘客人数，因此由这里合成。
     // 对话框只广播"选择变了"；摘要统一由选择模型合成，行内直接显示姓名/车次。
@@ -304,6 +306,14 @@ void SelectionPanel::clearSelectedTrains()
 void SelectionPanel::clearForQueryChange()
 {
     m_selectionModel->clearForNewQuery();
+}
+
+void SelectionPanel::clearForSessionChange()
+{
+    m_passengerDialog->clearPassenger();
+    m_selectionModel->clearForSessionChange();
+    pushSelectedPassengersToNet();
+    refreshSummaries();
 }
 
 app::SeatChoice SelectionPanel::seatChoice(QChar seatType) const

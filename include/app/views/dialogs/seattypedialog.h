@@ -41,6 +41,8 @@ public:
 private:
     // 列表变化时把结果写进选择模型；主窗口不再反向查询本对话框。
     void syncSelection();
+    // 把当前顺序与选择写回持久化配置（数量变化与顺序变化共用）。
+    void persistSelection();
 
     SelectionModel *m_selection = nullptr;
 

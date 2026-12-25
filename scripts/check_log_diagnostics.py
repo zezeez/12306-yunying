@@ -97,7 +97,7 @@ def check_texts(texts: dict[str, str]) -> list[str]:
             problems.append(f"{handler}(): 目录未就绪分支必须在 Missing 判定之前")
 
     dir_h = texts.get("dir_h", "")
-    for fragment in ("enum class StationCodeStatus", "DirectoryNotReady",
+    for fragment in ("enum class StationCodeStatus", "Empty", "DirectoryNotReady",
                      "Found", "Missing", "StationCodeResolution",
                      "resolveStationCode("):
         if fragment not in dir_h:
@@ -292,7 +292,7 @@ def selftest() -> bool:
             }
         """,
         "dir_h": """
-            enum class StationCodeStatus { DirectoryNotReady, Found, Missing };
+            enum class StationCodeStatus { Empty, DirectoryNotReady, Found, Missing };
             struct StationCodeResolution { StationCodeStatus status; QString code; };
             StationCodeResolution resolveStationCode(const StationDirectory &dir, const QString &name);
         """,

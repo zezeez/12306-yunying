@@ -117,7 +117,10 @@ TrainTableController::TrainTableController(SelectionPanel *selection, const Conf
     m_emptyLabel->setWordWrap(true);
     m_emptyLabel->setAttribute(Qt::WA_TransparentForMouseEvents);
     m_emptyLabel->hide();
+    // H5：键盘事件可能落在 viewport（QAbstractScrollArea 的焦点代理）或 m_view 本身，
+    // 两处都装过滤器，并在 eventFilter 中同时接受两种 watched。
     m_view->viewport()->installEventFilter(this);
+    m_view->installEventFilter(this);
     setPlaceholder(tr("输入出发站和到达站后点击查询"));
 
     // 选择区变化时同步行内标记，让“已加入抢票清单”在表格里也看得见。
@@ -177,7 +180,8 @@ void TrainTableController::showRows(const core::TrainRowResult &result)
     // 表格行数据与角色写入都交给 TrainTableWidget；这里只做转发，
     // 保证"渲染入口"只有一个。writer 返回本轮是否真正改写了行：
     // 整表未变时行序保持上一轮排序结果，跳过排序省掉每轮 O(N log N) 比较。
-    const bool rowsChanged = m_writer->showRows(result);
+    const bool rowsChanged = m_writer->showRows(
+        result, m_showPriceProvider ? m_showPriceProvider() : false);
     if (rowsChanged) {
         // QStandardItemModel 不会给覆盖的行自动重排：行重写后按表头箭头再排一次，
         // 避免"表头箭头还在、行序却回到服务端顺序"。用户直接点表头改排序时 Qt
@@ -357,11 +361,17 @@ void TrainTableController::applyShowType(bool showPrice)
                 const QVariant data = index.data(role);
                 if (data.isValid()) {
                     const QString text = data.toString();
-                    if (isSummary) {
-                        m_model->setData(index, text, Qt::DisplayRole);
-                        m_model->setData(index, TrainTableWidget::summaryBrush(), Qt::ForegroundRole);
-                        continue;
+                if (isSummary) {
+                    m_model->setData(index, text, Qt::DisplayRole);
+                    m_model->setData(index, TrainTableWidget::summaryBrush(), Qt::ForegroundRole);
+                    const int keyRole = showPrice ? ESEATSUMMARYPRICESORTROLE
+                                                  : ESEATSUMMARYAVAILSORTROLE;
+                    const QVariant key = index.data(keyRole);
+                    if (key.isValid()) {
+                        m_model->setData(index, key, ETRAINTABLESORTROLE);
                     }
+                    continue;
+                }
                     if (text != '0' && text != _("--")) {
                         m_model->setData(index, text, Qt::DisplayRole);
                         m_model->setData(index, trainSeatSortKey(text), ETRAINTABLESORTROLE);
@@ -388,6 +398,12 @@ void TrainTableController::applyShowType(bool showPrice)
     if (rowCount > 0) {
         emit m_model->dataChanged(m_model->index(0, ESPECIALSEATCOL),
                                   m_model->index(rowCount - 1, EREMARKCOL - 1));
+        // H6：切换余票/票价后按当前表头箭头重排，避免箭头与行序背离。
+        QHeaderView *header = m_view->horizontalHeader();
+        const int sortColumn = header != nullptr ? header->sortIndicatorSection() : -1;
+        if (header != nullptr && sortColumn >= 0 && sortColumn < ETRAINTABLECOLUMNENDTOTAL) {
+            m_view->sortByColumn(sortColumn, header->sortIndicatorOrder());
+        }
     }
 }
 
@@ -571,13 +587,14 @@ void TrainTableController::updateEmptyState()
 
 bool TrainTableController::eventFilter(QObject *watched, QEvent *event)
 {
-    if (m_view != nullptr && watched == m_view->viewport()
-        && event->type() == QEvent::Resize && m_emptyLabel != nullptr) {
+    const bool isViewEvent = m_view != nullptr
+        && (watched == m_view || watched == m_view->viewport());
+    if (isViewEvent && event->type() == QEvent::Resize && m_emptyLabel != nullptr) {
         m_emptyLabel->setGeometry(m_view->viewport()->rect());
     }
     // 键盘可达：空格/回车切换当前行，Esc 清空选择，不只依赖鼠标双击与右键菜单。
-    if (m_view != nullptr && watched == m_view->viewport()
-        && event->type() == QEvent::KeyPress && m_selection != nullptr) {
+    // 返回 true 消费事件，避免 Space 被默认行选择消费、避免同一按键被两层过滤器重复处理。
+    if (isViewEvent && event->type() == QEvent::KeyPress && m_selection != nullptr) {
         const int key = static_cast<QKeyEvent *>(event)->key();
         if (key == Qt::Key_Space || key == Qt::Key_Return || key == Qt::Key_Enter) {
             const QModelIndex index = m_view->currentIndex();
@@ -586,6 +603,10 @@ bool TrainTableController::eventFilter(QObject *watched, QEvent *event)
                 return true;
             }
         } else if (key == Qt::Key_Escape) {
+            // 冻结态屏蔽 Esc：绝不能让误按清空本次下单快照里的车次。
+            if (m_flowActive) {
+                return true;
+            }
             m_selection->clearSelectedTrains();
             return true;
         }

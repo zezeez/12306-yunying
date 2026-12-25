@@ -16,7 +16,9 @@
 #include <QRadioButton>
 #include <QButtonGroup>
 #include <QGroupBox>
+#include <QLabel>
 #include <QTimeEdit>
+#include <QTimer>
 #include <QSignalBlocker>
 #include <QScopedValueRollback>
 
@@ -108,8 +110,23 @@ void TrainNoDialog::setUp()
     QRadioButton *defaultRb = new QRadioButton(tr("默认"));
     QRadioButton *preferXGRb = new QRadioButton(tr("X/G优先提交"));
     QRadioButton *preferTKRb = new QRadioButton(tr("T/K优先提交"));
-    QRadioButton *timeRangeRb = new QRadioButton(tr("以下时间段优先提交"));
+    m_timeRangeRb = new QRadioButton(tr("以下时间段优先提交"));
+    QRadioButton *timeRangeRb = m_timeRangeRb;
     QButtonGroup *btnGroup2 = new QButtonGroup(this);
+    // H8：只有"余票充足"且选中"以下时间段优先提交"时，两个时间编辑框才可编辑；
+    // 其余规则下修改会被忽略，必须禁用并给出可见说明，避免用户误以为生效。
+    const auto refreshTimeEditsEnabled = [this, timeRangeRb, suffientRb]() {
+        const bool enabled = suffientRb->isChecked() && timeRangeRb->isChecked();
+        if (m_timeEdit1 != nullptr) {
+            m_timeEdit1->setEnabled(enabled);
+        }
+        if (m_timeEdit2 != nullptr) {
+            m_timeEdit2->setEnabled(enabled);
+        }
+        if (m_windowHint != nullptr && !enabled) {
+            m_windowHint->hide();
+        }
+    };
 
     connect(suffientRb, &QRadioButton::toggled, this, [=](bool checked) {
         defaultRb->setEnabled(checked);
@@ -118,6 +135,7 @@ void TrainNoDialog::setUp()
         timeRangeRb->setEnabled(checked);
         core::ConfigService &setting = m_configService;
         setting.setValue(core::kTrainSufficientTicket, checked);
+        refreshTimeEditsEnabled();
     });
     checked = setting.value(core::kTrainSufficientTicket, true).value<bool>();
     suffientRb->setChecked(checked);
@@ -171,9 +189,10 @@ void TrainNoDialog::setUp()
     btnGroup2->addButton(preferTKRb);
     vLayout5->addWidget(preferTKRb);
 
-    connect(timeRangeRb, &QRadioButton::toggled, this, [this](bool checked) {
+    connect(timeRangeRb, &QRadioButton::toggled, this, [this, refreshTimeEditsEnabled](bool checked) {
         core::ConfigService &setting = m_configService;
         setting.setValue(core::kTrainPreferTimeRange, checked);
+        refreshTimeEditsEnabled();
     });
     checked = setting.value(core::kTrainPreferTimeRange, false).value<bool>();
     timeRangeRb->setChecked(checked);
@@ -189,6 +208,24 @@ void TrainNoDialog::setUp()
     QHBoxLayout *hLayout2 = new QHBoxLayout;
     QTimeEdit *timeEdit1 = new QTimeEdit;
     QTimeEdit *timeEdit2 = new QTimeEdit;
+    m_timeEdit1 = timeEdit1;
+    m_timeEdit2 = timeEdit2;
+    m_windowHint = new QLabel;
+    m_windowHint->setObjectName(QStringLiteral("settingsHint"));
+    m_windowHint->setWordWrap(true);
+    m_windowHint->hide();
+    m_windowHintTimer = new QTimer(this);
+    m_windowHintTimer->setSingleShot(true);
+    m_windowHintTimer->setInterval(5000);
+    connect(m_windowHintTimer, &QTimer::timeout, m_windowHint, &QLabel::hide);
+    const auto showWindowShiftHint = [this](const QString &text) {
+        if (m_windowHint == nullptr) {
+            return;
+        }
+        m_windowHint->setText(text);
+        m_windowHint->show();
+        m_windowHintTimer->start();
+    };
     // 区间规则（夹取、跨日、小时回绕）全在 core::TimeWindow：控件只把两个
     // QTime 交给 DTO，再按规范化结果回填，杜绝 QTime(24, x) 与 endHour=24。
     auto applyWindow = [this, timeEdit1, timeEdit2](const core::TimeWindow &window) {
@@ -198,7 +235,8 @@ void TrainNoDialog::setUp()
         timeEdit2->setTime(core::endTimeOf(window));
         m_configService.setTrainTimeWindow(window);
     };
-    connect(timeEdit1, &QDateTimeEdit::timeChanged, this, [this, applyWindow] (QTime time) {
+    connect(timeEdit1, &QDateTimeEdit::timeChanged, this,
+            [this, applyWindow, showWindowShiftHint](QTime time) {
         const core::TimeWindow current = m_configService.trainTimeWindow();
         core::TimeWindow next = core::normalizeTimeWindow(
             time.hour(), time.minute(), current.endHour, current.endMinute);
@@ -207,25 +245,28 @@ void TrainNoDialog::setUp()
         if (!next.crossesMidnight && time >= core::endTimeOf(next)) {
             next = core::normalizeTimeWindow(next.beginHour, next.beginMinute,
                                              core::nextHour(time.hour()), next.endMinute);
+            showWindowShiftHint(tr("起点已追上终点，结束时间自动顺延一小时"));
         }
         applyWindow(next);
     });
 
-    connect(timeEdit2, &QDateTimeEdit::timeChanged, this, [this, applyWindow] (QTime time) {
+    connect(timeEdit2, &QDateTimeEdit::timeChanged, this,
+            [this, applyWindow, showWindowShiftHint](QTime time) {
         const core::TimeWindow current = m_configService.trainTimeWindow();
         core::TimeWindow next = core::normalizeTimeWindow(
             current.beginHour, current.beginMinute, time.hour(), time.minute());
         if (!next.crossesMidnight && time <= core::beginTimeOf(next)) {
             next = core::normalizeTimeWindow(core::previousHour(time.hour()), next.beginMinute,
                                              next.endHour, next.endMinute);
+            showWindowShiftHint(tr("终点早于起点，开始时间自动回退一小时"));
         }
         applyWindow(next);
     });
-    timeEdit1->setDisplayFormat(QStringLiteral("hh:mm"));
-    timeEdit1->setTime(QTime(8, 0));
+    // H8：先读恢复值，再用 QSignalBlocker 回填；绝不能先写死 08:00/12:00
+    // 触发 timeChanged 把用户偏好覆盖掉。
+    timeEdit1->setDisplayFormat(QStringLiteral("HH:mm"));
     timeEdit1->setMaximumTime(QTime(23, 59, 0));
-    timeEdit2->setDisplayFormat(QStringLiteral("hh:mm"));
-    timeEdit2->setTime(QTime(12, 0));
+    timeEdit2->setDisplayFormat(QStringLiteral("HH:mm"));
     timeEdit2->setMaximumTime(QTime(23, 59, 0));
     timeEdit2->setMinimumTime(QTime(0, 0, 0));
     const core::TimeWindow restored = m_configService.trainTimeWindow();
@@ -235,11 +276,13 @@ void TrainNoDialog::setUp()
         timeEdit1->setTime(core::beginTimeOf(restored));
         timeEdit2->setTime(core::endTimeOf(restored));
     }
+    refreshTimeEditsEnabled();
 
     hLayout2->addWidget(timeEdit1);
     QLabel *label = new QLabel(QStringLiteral("-"));
     hLayout2->addWidget(label);
     hLayout2->addWidget(timeEdit2);
+    hLayout2->addWidget(m_windowHint, 1);
     hLayout2->addStretch();
     hLayout2->setContentsMargins(30, 2, 2, 2);
     QGroupBox *groupBox = new QGroupBox;

@@ -103,7 +103,50 @@ void PassengerDialog::setUp()
 
 void PassengerDialog::refreshPassengerInfo()
 {
+    if (m_refreshBusy || !isEnabled()) {
+        return;
+    }
+    m_refreshBusy = true;
+    setRefreshBusy(true);
     m_executor->post([query = m_query]() { query->getPassengerInfo(); });
+}
+
+void PassengerDialog::setRefreshBusy(bool busy)
+{
+    m_refreshBusy = busy;
+    if (refreshPassengerPb != nullptr) {
+        refreshPassengerPb->setEnabled(!busy);
+        refreshPassengerPb->setText(busy ? tr("刷新中…") : tr("刷新"));
+    }
+}
+
+void PassengerDialog::applyPassengerLists(const QList<core::Passenger> &selected,
+                                          const QList<core::Passenger> &unselected)
+{
+    // 先记下用户手动排好的已选顺序；刷新回包只带来名单，不该把它覆盖成配置顺序。
+    QList<core::Passenger> previousSelected;
+    for (const QVariant &key : dListWidget->rightListKeys()) {
+        previousSelected.append(key.value<core::Passenger>());
+    }
+    QList<core::Passenger> orderedSelected;
+    for (const core::Passenger &p : previousSelected) {
+        if (selected.contains(p) && !orderedSelected.contains(p)) {
+            orderedSelected.append(p);
+        }
+    }
+    for (const core::Passenger &p : selected) {
+        if (!orderedSelected.contains(p)) {
+            orderedSelected.append(p);
+        }
+    }
+    clearPassenger();
+    for (const core::Passenger &p : orderedSelected) {
+        addSelectedPassenger(p);
+    }
+    for (const core::Passenger &p : unselected) {
+        addUnSelectedPassenger(p);
+    }
+    setRefreshBusy(false);
 }
 
 void PassengerDialog::updateSelectedTips(int leftCount, int rightCount)

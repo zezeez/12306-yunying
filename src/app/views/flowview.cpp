@@ -95,6 +95,9 @@ void FlowView::showConfirmation(const QString &title, const QString &question,
                                        : QMessageBox::Information;
     QMessageBox box(icon, title, question, QMessageBox::Yes | QMessageBox::No, m_window);
     box.setTextFormat(style == FlowPromptStyle::Question ? Qt::RichText : Qt::AutoText);
+    // H7：有副作用的确认（如注销放弃排队）默认必须落在"No"，回车不能误注销。
+    box.setDefaultButton(QMessageBox::No);
+    box.setEscapeButton(QMessageBox::No);
     const bool yes = box.exec() == QMessageBox::Yes;
     if (onYes) {
         onYes(yes);

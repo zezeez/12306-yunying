@@ -3,8 +3,12 @@
 
 #include "app/views/dialogs/settings/settingspage.h"
 
+#include <QPointer>
+
 class QLabel;
+class QPushButton;
 class QTabWidget;
+class QTimer;
 
 namespace app {
 
@@ -26,6 +30,8 @@ public:
 
 private:
     QLabel *wxNotifyLabel = nullptr;
+    QPointer<QPushButton> m_testPb;
+    QTimer *m_testTimer = nullptr;
 };
 
 } // namespace app

@@ -5,6 +5,9 @@
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QRadioButton>
+#include <QSpinBox>
+#include <QTimeEdit>
 #include <QSignalSpy>
 #include <QStringList>
 #include <QTabWidget>
@@ -13,8 +16,10 @@
 
 #include "app/state/selectionmodel.h"
 #include "app/views/dialogs/passengerdialog.h"
+#include "app/views/dialogs/seattypedialog.h"
 #include "app/views/dialogs/trainnodialog.h"
 #include "app/views/dialogs/settings/cdnsettingspage.h"
+#include "app/views/dialogs/settings/grabsettingspage.h"
 #include "app/views/dialogs/settings/paysettingspage.h"
 #include "app/views/widgets/customlabel.h"
 #include "app/views/widgets/doublelistwidget.h"
@@ -147,6 +152,12 @@ private slots:
     // N63：抢票冻结期所有用户搬移入口（含双击汇入的 moveCurrent/*All）必须
     // 成为 no-op；setContent 是纯渲染，冻结期仍可刷新，不被冻结误伤。
     void frozenDoubleListRejectsAllMutations();
+    // H1：定时抢票载入时规范化哨兵日期/旧时间，并让子控件启用态与各自开关一致。
+    void grabSettingsPageNormalizesLegacyDateAndEnabledStates();
+    // H4：已选席别上移/下移必须写回选择模型与持久化配置。
+    void seatTypeOrderChangeWritesModelAndConfig();
+    // H8：时间段优先设置不得被初始值覆盖，且仅在规则激活时可编辑。
+    void trainNoDialogRestoresTimeWindowWithoutReset();
 };
 
 void TstWidgets::reorderEmitsOrderChangedOnlyWhenMoved()
@@ -664,6 +675,126 @@ void TstWidgets::frozenDoubleListRejectsAllMutations()
     list.moveCurrentLeftItemToRight();
     QCOMPARE(list.leftListCount(), size_t(0));
     QCOMPARE(list.rightListCount(), size_t(3));
+}
+
+void TstWidgets::grabSettingsPageNormalizesLegacyDateAndEnabledStates()
+{
+    ConfigData config;
+    core::ConfigService service;
+    service.setValue(core::kGrabSettingGrabTicketDate, QStringLiteral("0"));
+    service.setValue(core::kGrabSettingGrabTicketTime, QStringLiteral("09:30:00"));
+    service.setValue(core::kGrabSettingGrabFixedTime, false);
+    service.setValue(core::kGrabSettingAutoFrozenTrain, false);
+    service.setValue(core::kGrabSettingAcceptNewTrain, true);
+
+    QTabWidget tabs;
+    app::GrabSettingsPage page(service, &config);
+    page.build(&tabs);
+
+    // SettingsPage 是 QObject，控件挂在传入的 QTabWidget 页签里。
+    auto *dateCombo = tabs.findChild<QComboBox *>(QStringLiteral("grabTicketDateCombo"));
+    auto *timeEdit = tabs.findChild<QTimeEdit *>(QStringLiteral("grabTicketTimeEdit"));
+    QVERIFY(dateCombo != nullptr);
+    QVERIFY(timeEdit != nullptr);
+    const QString expectedDate = QDate::currentDate().addDays(1).toString(
+        QStringLiteral("yyyy-MM-dd"));
+    QCOMPARE(dateCombo->currentData().toString(), expectedDate);
+    QCOMPARE(service.value(core::kGrabSettingGrabTicketDate).toString(), expectedDate);
+    QCOMPARE(service.value(core::kGrabSettingGrabTicketTime).toString(),
+             QStringLiteral("09:30:00"));
+    QCOMPARE(timeEdit->displayFormat(), QStringLiteral("HH:mm:ss"));
+    QVERIFY(!dateCombo->isEnabled());
+    QVERIFY(!timeEdit->isEnabled());
+    // 自动冻结秒数框由 autoFrozenTrain 决定，不随 fixedTimeGrab 误启。
+    const QList<QSpinBox *> spins = tabs.findChildren<QSpinBox *>();
+    bool frozenChecked = false;
+    bool acceptNewTrainChecked = false;
+    for (QCheckBox *cb : tabs.findChildren<QCheckBox *>()) {
+        if (cb->text() == QStringLiteral("自动冻结")) {
+            frozenChecked = cb->isChecked();
+        } else if (cb->text() == QStringLiteral("接受增开列车")) {
+            acceptNewTrainChecked = cb->isChecked();
+        }
+    }
+    QVERIFY(!frozenChecked);
+    QVERIFY(acceptNewTrainChecked);
+    QCOMPARE(spins.size(), 4);
+    QVERIFY(!spins[0]->isEnabled());    // 自动冻结秒数
+    QVERIFY(!spins[1]->isEnabled());    // 自定义刷票秒数
+    QVERIFY(spins[2]->isEnabled());     // 增开列车起始小时
+    QVERIFY(spins[3]->isEnabled());     // 增开列车结束小时
+
+    for (QCheckBox *cb : tabs.findChildren<QCheckBox *>()) {
+        if (cb->text() == QStringLiteral("定时抢票")) {
+            cb->setChecked(true);
+        } else if (cb->text() == QStringLiteral("自动冻结")) {
+            cb->setChecked(true);
+        }
+    }
+    QVERIFY(dateCombo->isEnabled());
+    QVERIFY(timeEdit->isEnabled());
+    QVERIFY(spins[0]->isEnabled());
+}
+
+void TstWidgets::seatTypeOrderChangeWritesModelAndConfig()
+{
+    ConfigData config;
+    core::ConfigService service;
+    service.setValue(core::kSeatTypeSelectedSeatType,
+                     QStringList{QStringLiteral("二等座"), QStringLiteral("一等座")});
+    SelectionModel model;
+    QTabWidget tabs;
+    SeatTypeDialog dialog(&model, &config, service);
+    dialog.setUp();
+    const QStringList initialOrder{QStringLiteral("二等座"), QStringLiteral("一等座")};
+    const QStringList reordered{QStringLiteral("一等座"), QStringLiteral("二等座")};
+    QCOMPARE(model.seatTypes(), initialOrder);
+
+    dialog.dListWidget->setRightCurrentRow(1);
+    dialog.dListWidget->moveRightItemUp();
+    QCOMPARE(model.seatTypes(), reordered);
+    QCOMPARE(service.value(core::kSeatTypeSelectedSeatType).toStringList(), reordered);
+}
+
+void TstWidgets::trainNoDialogRestoresTimeWindowWithoutReset()
+{
+    ConfigData config;
+    core::ConfigService service;
+    core::TimeWindow saved;
+    saved.beginHour = 22;
+    saved.beginMinute = 30;
+    saved.endHour = 23;
+    saved.endMinute = 45;
+    service.setTrainTimeWindow(saved);
+    // 显式固定规则选择，避免测试 QSettings 里的历史值影响启用态断言。
+    service.setValue(core::kTrainSufficientTicket, true);
+    service.setValue(core::kTrainPreferTimeRange, false);
+
+    SelectionModel model;
+    TrainNoDialog dialog(&model, &config, service);
+    dialog.setUp();
+    QCOMPARE(service.trainTimeWindow().beginHour, 22);
+    QCOMPARE(service.trainTimeWindow().beginMinute, 30);
+    QCOMPARE(service.trainTimeWindow().endHour, 23);
+    QCOMPARE(service.trainTimeWindow().endMinute, 45);
+
+    const QList<QTimeEdit *> edits = dialog.findChildren<QTimeEdit *>();
+    QCOMPARE(edits.size(), 2);
+    QCOMPARE(edits[0]->time(), QTime(22, 30));
+    QCOMPARE(edits[1]->time(), QTime(23, 45));
+    QVERIFY(!edits[0]->isEnabled());
+    QVERIFY(!edits[1]->isEnabled());
+
+    for (QRadioButton *rb : dialog.findChildren<QRadioButton *>()) {
+        if (rb->text() == QStringLiteral("以下时间段优先提交")) {
+            rb->setChecked(true);
+            break;
+        }
+    }
+    QVERIFY(edits[0]->isEnabled());
+    QVERIFY(edits[1]->isEnabled());
+    QCOMPARE(service.trainTimeWindow().beginHour, 22);
+    QCOMPARE(service.trainTimeWindow().endMinute, 45);
 }
 
 int main(int argc, char *argv[])

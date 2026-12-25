@@ -270,3 +270,17 @@ void SelectionModel::clearForNewQuery()
     m_trainNoMap.clear();
     markDirty(DirtyTrains | DirtyKnown);
 }
+
+void SelectionModel::clearForSessionChange()
+{
+    beginBatch();
+    setPassengers(QList<core::Passenger>{});
+    setSeatTypes({});
+    m_trainList.clear();
+    m_trainSet.clear();
+    m_knownTrains.clear();
+    m_trainNoMap.clear();
+    m_seatChoices.clear();
+    markDirty(DirtyTrains | DirtyKnown | DirtySeats);
+    endBatch();
+}

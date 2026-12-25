@@ -3,8 +3,12 @@
 
 #include "app/views/dialogs/settings/settingspage.h"
 
+#include <QPointer>
+
 class QLabel;
+class QPushButton;
 class QTabWidget;
+class QTimer;
 
 namespace app {
 
@@ -31,6 +35,8 @@ public slots:
 
 private:
     QLabel *emailTestMsgLa = nullptr;
+    QPointer<QPushButton> m_testMailPb;
+    QTimer *m_testMailTimer = nullptr;
 };
 
 } // namespace app

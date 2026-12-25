@@ -29,7 +29,7 @@ public:
     explicit TrainTableWidget(QTableView *view, QObject *parent = nullptr);
 
     // 写入行数据，返回本轮是否真正改写了行（false = 整表未变，可跳过排序）。
-    bool showRows(const core::TrainRowResult &result);
+    bool showRows(const core::TrainRowResult &result, bool showPrice = false);
     // 模型行被外部清空（查询条件变更/查询失败）时重置缓存，
     // 保证下一轮重建 item。
     void reset();
@@ -44,7 +44,7 @@ public:
     static QBrush summaryBrush();
 
 private:
-    void writeRow(int rowIndex, const core::TrainRow &row);
+    void writeRow(int rowIndex, const core::TrainRow &row, bool showPrice);
     void writeInvalidRow(int rowIndex, const core::TrainRow &row);
 
     // 上一轮写入的行内容（隐式共享，拷贝廉价）。逐行结构化比较，完全相同的行

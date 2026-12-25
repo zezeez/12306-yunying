@@ -12,6 +12,7 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QSignalBlocker>
+#include <QTimer>
 #include "app/services/notificationservice.h"
 
 
@@ -89,10 +90,32 @@ void WxNotifySettingsPage::build(QTabWidget *tab)
     wxNotifyLabel = new QLabel;
     wxNotifyLabel->setObjectName(QStringLiteral("formError"));
     QPushButton *testPb = new QPushButton(tr("测试"));
+    m_testPb = testPb;
+    m_testTimer = new QTimer(this);
+    m_testTimer->setSingleShot(true);
+    m_testTimer->setInterval(10 * 1000);
+    connect(m_testTimer, &QTimer::timeout, this, [this]() {
+        if (m_testPb) {
+            m_testPb->setEnabled(true);
+            m_testPb->setText(tr("测试"));
+        }
+        if (wxNotifyLabel) {
+            wxNotifyLabel->setText(tr("测试发送超时，请检查网络或 SendKey 后重试"));
+        }
+    });
     connect(testPb, &QPushButton::clicked, this, [this] () {
+        if (m_notifications == nullptr) {
+            return;
+        }
+        if (m_testPb) {
+            m_testPb->setEnabled(false);
+            m_testPb->setText(tr("发送中…"));
+        }
+        if (m_testTimer) {
+            m_testTimer->start();
+        }
         QString msg = _("云映测试消息，收到此消息说明通知配置成功");
         m_notifications->sendWxNotify(msg);
-        wxNotifyLabel->clear();
     });
     connect(enableCB, &QCheckBox::toggled, this, [=] (bool checked) {
         core::ConfigService &setting = m_settings;
@@ -138,8 +161,17 @@ void WxNotifySettingsPage::wireServiceEvents()
     if (m_notifications == nullptr || wxNotifyLabel == nullptr) {
         return;
     }
-    connect(m_notifications, &app::NotificationService::wxNotifyStatus,
-            wxNotifyLabel, &QLabel::setText, Qt::QueuedConnection);
+    connect(m_notifications, &app::NotificationService::wxNotifyStatus, this,
+            [this](const QString &status) {
+                wxNotifyLabel->setText(status);
+                if (m_testTimer) {
+                    m_testTimer->stop();
+                }
+                if (m_testPb) {
+                    m_testPb->setEnabled(true);
+                    m_testPb->setText(tr("测试"));
+                }
+            }, Qt::QueuedConnection);
 }
 
 } // namespace app

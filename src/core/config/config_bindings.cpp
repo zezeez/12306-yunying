@@ -153,6 +153,8 @@ const QList<ConfigBinding> &configBindings()
         CFG_MODE_FLAG(kGrabSettingGrabRandom, ERANDOM),
         CFG_INT(kGrabSettingGrabSeconds, grabSetting.grabIntervalSeconds),
         CFG_MODE_FLAG(kGrabSettingGrabShort, ESHORTINTERVAL),
+        // 历史 "0" 哨兵与 "MM-dd" 由 GrabSettingsPage 载入时规范化并写回；
+        // 绑定层保持纯往返，避免动态"明天"破坏 schema 默认值的往返契约。
         CFG_STR(kGrabSettingGrabTicketDate, grabSetting.grabTicketDate),
         { kGrabSettingGrabTicketTime,
           [](const ConfigData &d) -> QVariant { return QVariant(grabTicketTimeText(d)); },

@@ -43,6 +43,10 @@ int columnOfPriceBucket(core::PriceBucket bucket);
 // 数值排序键放在独立角色里：显示文本保持“08:00/4小时38分/有”，
 // 排序时比较的是分钟数或余票数量，不能让 QStandardItem 按字符串比。
 constexpr int ETRAINTABLESORTROLE = Qt::UserRole + 60;
+// 余票摘要列在"余票/票价"两种展示模式下的数值排序键：
+// 切换展示模式时据此更新 ETRAINTABLESORTROLE，再按当前表头箭头重排。
+constexpr int ESEATSUMMARYAVAILSORTROLE = Qt::UserRole + 61;
+constexpr int ESEATSUMMARYPRICESORTROLE = Qt::UserRole + 62;
 // "HH:mm" → 从 0 点起的分钟数；非法值返回 -1。
 int trainClockSortKey(const QString &clock);
 // 席别单元格文本 → 可比较的数值：有票 > 候补 > 无票 > "--"。

@@ -15,6 +15,7 @@
 #include <QSignalBlocker>
 #include <QTimeEdit>
 #include "core/domain/grab_setting.h"
+#include "core/domain/grab_fixed_time.h"
 #include <QGroupBox>
 #include <QComboBox>
 #include <QSpinBox>
@@ -32,57 +33,68 @@ GrabSettingsPage::GrabSettingsPage(core::ConfigService &settings, const ConfigDa
 void GrabSettingsPage::build(QTabWidget *tab)
 {
     QWidget *widget = new QWidget;
-    //QHBoxLayout *hLayout = new QHBoxLayout;
-    //QVBoxLayout *vLayout = new QVBoxLayout;
     core::ConfigService &setting = m_settings;
-    QStringList dates;
     const ConfigData *configData = m_config;
-    //QGridLayout *gLayout = new QGridLayout;
+    // 构建期由各控件的 QSignalBlocker 抑制无谓回写，但规范化后的日期/时间
+    // 必须真正写回配置（AppConfig 下会同步模型与延迟落盘），不能挂在写保护里。
+    const QDate curDate = QDate::currentDate();
+    const QString dateFmt = QString::fromLatin1(core::kGrabTicketDateStorageFormat);
+    const QString timeFmt = QStringLiteral("HH:mm:ss");
+
     QCheckBox *grabTicketCB = new QCheckBox(tr("定时抢票"));
     QComboBox *cbox = new QComboBox;
-    QDate curDate = QDate::currentDate();
-    for (int i = 0; i < 5; i++) {
-        dates.append(curDate.addDays(i).toString(_("MM-dd")));
+    cbox->setObjectName(QStringLiteral("grabTicketDateCombo"));
+    cbox->setToolTip(tr("定时抢票的起抢日期（yyyy-MM-dd）"));
+    for (int i = 0; i < 5; ++i) {
+        const QString iso = curDate.addDays(i).toString(dateFmt);
+        cbox->addItem(iso, iso);
     }
-    cbox->addItems(dates);
-    QString text = setting.value(core::kGrabSettingGrabTicketDate, 0).value<QString>();
-    connect(cbox, &QComboBox::currentTextChanged, this,
-            [this](const QString& text)
-            {
-                core::ConfigService& setting = m_settings;
-                setting.setValue(core::kGrabSettingGrabTicketDate, text);
-            });
-    cbox->setCurrentText(text);
     QTimeEdit *timeEdit = new QTimeEdit;
-    connect(grabTicketCB, &QCheckBox::toggled, this, [=] (bool checked) {
-        timeEdit->setEnabled(checked);
-        cbox->setEnabled(checked);
-        // 这个键只表示"按时刻触发"，与下面的"刷票模式"无关。
-        core::ConfigService &setting = m_settings;
-        setting.setValue(core::kGrabSettingGrabFixedTime, checked);
-    });
-    connect(timeEdit, &QTimeEdit::timeChanged, this, [=] (QTime time) {
-        core::ConfigService &setting = m_settings;
-        setting.setValue(core::kGrabSettingGrabTicketTime, time.toString(_("hh:mm:ss")));
-    });
-    QString timeStr = setting.value(core::kGrabSettingGrabTicketTime, QString()).value<QString>();
-    QTime setTime = QTime::fromString(timeStr, _("hh:mm:ss"));
-    QTime curTime = QTime::currentTime();
-    if (!setTime.isValid()) {
-        timeEdit->setTime(curTime.addSecs(3600));
-    } else {
-        if (cbox->currentIndex() == 0 && setTime < curTime) {
-            cbox->setCurrentIndex(1);
-        } else {
-            timeEdit->setTime(setTime);
-        }
-    }
+    timeEdit->setObjectName(QStringLiteral("grabTicketTimeEdit"));
+    timeEdit->setDisplayFormat(timeFmt);
 
-    bool checked = setting.value(core::kGrabSettingGrabFixedTime, false).value<bool>();
-    grabTicketCB->setChecked(checked);
-    cbox->setEnabled(checked);
-    timeEdit->setEnabled(checked);
-    timeEdit->setDisplayFormat(_("hh:mm:ss"));
+    // 一次性规范化日期与时间：哨兵 "0"、旧 MM-dd、过期的今天时刻都不残留到配置里。
+    const QString storedDate = core::normalizeGrabTicketDate(
+        setting.value(core::kGrabSettingGrabTicketDate, QString()).toString(), curDate);
+    const QString storedTime = setting.value(core::kGrabSettingGrabTicketTime, QString()).toString();
+    QTime setTime = QTime::fromString(storedTime, timeFmt);
+    if (!setTime.isValid()) {
+        setTime = QTime::fromString(storedTime, QStringLiteral("hh:mm:ss"));
+    }
+    const QTime curTime = QTime::currentTime();
+    if (!setTime.isValid()) {
+        setTime = curTime.addSecs(3600);
+    }
+    QString effectiveDate = storedDate;
+    if (effectiveDate == curDate.toString(dateFmt) && setTime <= curTime) {
+        effectiveDate = curDate.addDays(1).toString(dateFmt);
+    }
+    if (cbox->findData(effectiveDate) < 0) {
+        cbox->addItem(effectiveDate, effectiveDate);
+    }
+    cbox->setCurrentIndex(cbox->findData(effectiveDate));
+    timeEdit->setTime(setTime);
+    setting.setValue(core::kGrabSettingGrabTicketDate, effectiveDate);
+    setting.setValue(core::kGrabSettingGrabTicketTime, setTime.toString(timeFmt));
+
+    connect(cbox, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+            [this, cbox](int index) {
+                if (index < 0) {
+                    return;
+                }
+                m_settings.setValue(core::kGrabSettingGrabTicketDate,
+                                    cbox->itemData(index).toString());
+            });
+    connect(timeEdit, &QTimeEdit::timeChanged, this, [this](const QTime &time) {
+        m_settings.setValue(core::kGrabSettingGrabTicketTime,
+                            time.toString(QStringLiteral("HH:mm:ss")));
+    });
+    connect(grabTicketCB, &QCheckBox::toggled, this, [this](bool checked) {
+        // 这个键只表示"按时刻触发"，与下面的"刷票模式"无关。
+        m_settings.setValue(core::kGrabSettingGrabFixedTime, checked);
+    });
+    grabTicketCB->setChecked(setting.value(core::kGrabSettingGrabFixedTime, false).value<bool>());
+
     QVBoxLayout *vlayout = new QVBoxLayout;
     QVBoxLayout *vlayout1 = new QVBoxLayout;
     QHBoxLayout *hlayout = new QHBoxLayout;
@@ -93,54 +105,43 @@ void GrabSettingsPage::build(QTabWidget *tab)
     hlayout->addStretch();
     vlayout1->addLayout(hlayout);
 
-    QCheckBox *cb = new QCheckBox(tr("自动冻结"));
-    cb->setToolTip(tr("为防止频繁的无效提交，遇到订单提交失败时（缓存或其它原因）\n"
-                      "冻结该车次在指定的时间内不再提交，谨慎关闭这项功能"));
-    QSpinBox *sbox = new QSpinBox;
-    sbox->setKeyboardTracking(false); // #6：逐键提交会写配置并触发刷新
-    sbox->setMinimum(30);
-    sbox->setMaximum(3600);
-    connect(sbox, &QSpinBox::valueChanged, this, [this] (int value) {
-        core::ConfigService &setting = m_settings;
-        setting.setValue(core::kGrabSettingFrozenSeconds, value);
+    QCheckBox *autoFrozenCb = new QCheckBox(tr("自动冻结"));
+    autoFrozenCb->setToolTip(tr("为防止频繁的无效提交，遇到订单提交失败时（缓存或其它原因）\n"
+                                "冻结该车次在指定的时间内不再提交，谨慎关闭这项功能"));
+    QSpinBox *frozenSb = new QSpinBox;
+    frozenSb->setKeyboardTracking(false); // #6：逐键提交会写配置并触发刷新
+    frozenSb->setMinimum(30);
+    frozenSb->setMaximum(3600);
+    frozenSb->setValue(setting.value(core::kGrabSettingFrozenSeconds, 120).value<int>());
+    connect(frozenSb, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int value) {
+        m_settings.setValue(core::kGrabSettingFrozenSeconds, value);
     });
-    int secs = setting.value(core::kGrabSettingFrozenSeconds, 120).value<int>();
-    sbox->setValue(secs);
-    sbox->setEnabled(checked);
-    connect(cb, &QCheckBox::toggled, this, [this, sbox] (bool checked) {
-        core::ConfigService &setting = m_settings;
-        setting.setValue(core::kGrabSettingAutoFrozenTrain, checked);
-        sbox->setEnabled(checked);
+    connect(autoFrozenCb, &QCheckBox::toggled, this, [this](bool checked) {
+        m_settings.setValue(core::kGrabSettingAutoFrozenTrain, checked);
     });
-    checked = setting.value(core::kGrabSettingAutoFrozenTrain, true).value<bool>();
-    cb->setChecked(checked);
+    autoFrozenCb->setChecked(setting.value(core::kGrabSettingAutoFrozenTrain, true).value<bool>());
+    QLabel *frozenLabel = new QLabel(tr("秒"));
     hlayout = new QHBoxLayout;
-    hlayout->addWidget(cb);
-    hlayout->addWidget(sbox);
-    QLabel *label = new QLabel;
-    label->setText(tr("秒"));
-    hlayout->addWidget(label);
+    hlayout->addWidget(autoFrozenCb);
+    hlayout->addWidget(frozenSb);
+    hlayout->addWidget(frozenLabel);
     hlayout->addStretch();
     vlayout1->addLayout(hlayout);
 
-    cb = new QCheckBox(tr("无票时自动查询沿途车站"));
+    QCheckBox *cb = new QCheckBox(tr("无票时自动查询沿途车站"));
     cb->setToolTip(tr("中间车站有票时则提示"));
-    connect(cb, &QCheckBox::toggled, this, [this] (bool checked) {
-        core::ConfigService &setting = m_settings;
-        setting.setValue(core::kGrabSettingQueryMidStation, checked);
+    connect(cb, &QCheckBox::toggled, this, [this](bool checked) {
+        m_settings.setValue(core::kGrabSettingQueryMidStation, checked);
     });
-    checked = setting.value(core::kGrabSettingQueryMidStation, false).value<bool>();
-    cb->setChecked(checked);
+    cb->setChecked(setting.value(core::kGrabSettingQueryMidStation, false).value<bool>());
     vlayout1->addWidget(cb);
 
     cb = new QCheckBox(tr("学生票"));
     cb->setToolTip(tr("如果乘车人是学生，则购买学生票"));
-    connect(cb, &QCheckBox::toggled, this, [this] (bool checked) {
-        core::ConfigService &setting = m_settings;
-        setting.setValue(core::kGrabSettingIsStudent, checked);
+    connect(cb, &QCheckBox::toggled, this, [this](bool checked) {
+        m_settings.setValue(core::kGrabSettingIsStudent, checked);
     });
-    checked = setting.value(core::kGrabSettingIsStudent, false).value<bool>();
-    cb->setChecked(checked);
+    cb->setChecked(setting.value(core::kGrabSettingIsStudent, false).value<bool>());
     vlayout1->addWidget(cb);
     hlayout1->addLayout(vlayout1);
     vlayout->addLayout(hlayout1);
@@ -183,7 +184,7 @@ void GrabSettingsPage::build(QTabWidget *tab)
     vlayout1->addWidget(fastIntervalRb);
     btnGroup->addButton(fastIntervalRb);
 
-    sbox = new QSpinBox;
+    QSpinBox *sbox = new QSpinBox;
     sbox->setKeyboardTracking(false);
     customRb = new QRadioButton(tr("自定义(秒)"));
     connect(customRb, &QRadioButton::toggled, this, [this, sbox] (bool checked) {
@@ -204,8 +205,8 @@ void GrabSettingsPage::build(QTabWidget *tab)
         setting.setValue(core::kGrabSettingGrabSeconds, value);
     });
 
-    secs = setting.value(core::kGrabSettingGrabSeconds, 3).value<int>();
-    sbox->setValue(secs);
+    const int grabSecs = setting.value(core::kGrabSettingGrabSeconds, 3).value<int>();
+    sbox->setValue(grabSecs);
     // 初始选中项只反映模型，不触发上面的写盘回调。
     {
         QSignalBlocker shortBlocker(shortRb);
@@ -240,7 +241,7 @@ void GrabSettingsPage::build(QTabWidget *tab)
     sbox1->setKeyboardTracking(false); // #6：逐键提交会写配置并触发刷新
     sbox1->setMinimum(0);
     sbox1->setMaximum(23);
-    label = new QLabel(tr("点 - "));
+    QLabel *label = new QLabel(tr("点 - "));
     QSpinBox *sbox2 = new QSpinBox;
     sbox2->setKeyboardTracking(false);
     sbox2->setMinimum(1);
@@ -267,16 +268,37 @@ void GrabSettingsPage::build(QTabWidget *tab)
     hour = setting.value(core::kGrabSettingNewTrainEndHour, 24).value<int>();
     sbox2->setValue(hour);
 
-    connect(acceptNewTrainCB, &QCheckBox::toggled, this, [=] (bool checked) {
+    connect(acceptNewTrainCB, &QCheckBox::toggled, this, [this](bool checked) {
         // 抢票流程读的是 grabSetting.acceptNewTrain，候选流程读 candidateSetting，
         // 两个开关分别持久化到各自的键。
-        sbox1->setEnabled(checked);
-        sbox2->setEnabled(checked);
-        core::ConfigService &setting = m_settings;
-        setting.setValue(core::kGrabSettingAcceptNewTrain, checked);
+        m_settings.setValue(core::kGrabSettingAcceptNewTrain, checked);
     });
-    checked = setting.value(core::kGrabSettingAcceptNewTrain, false).value<bool>();
-    acceptNewTrainCB->setChecked(checked);
+    acceptNewTrainCB->setChecked(
+        setting.value(core::kGrabSettingAcceptNewTrain, false).value<bool>());
+
+    // 所有子控件的启用态只由这一个函数决定，避免初值取自错误的布尔变量。
+    const auto refreshEnabled = [=]() {
+        const bool fixedTime = grabTicketCB->isChecked();
+        cbox->setEnabled(fixedTime);
+        timeEdit->setEnabled(fixedTime);
+        const bool frozen = autoFrozenCb->isChecked();
+        frozenSb->setEnabled(frozen);
+        frozenLabel->setEnabled(frozen);
+        const bool acceptNewTrain = acceptNewTrainCB->isChecked();
+        sbox1->setEnabled(acceptNewTrain);
+        sbox2->setEnabled(acceptNewTrain);
+        sbox->setEnabled(customRb->isChecked());
+    };
+    refreshEnabled();
+    // 所有影响子控件启用态的开关都汇入同一个刷新函数，避免初值与运行期分叉。
+    connect(grabTicketCB, &QCheckBox::toggled, this,
+            [refreshEnabled](bool) { refreshEnabled(); });
+    connect(autoFrozenCb, &QCheckBox::toggled, this,
+            [refreshEnabled](bool) { refreshEnabled(); });
+    connect(acceptNewTrainCB, &QCheckBox::toggled, this,
+            [refreshEnabled](bool) { refreshEnabled(); });
+    connect(customRb, &QRadioButton::toggled, this,
+            [refreshEnabled](bool) { refreshEnabled(); });
 
     hlayout1 = new QHBoxLayout;
     hlayout1->addWidget(acceptNewTrainCB);

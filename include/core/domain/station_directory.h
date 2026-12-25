@@ -27,6 +27,7 @@ struct StationDirectory {
 // 站名→三字码的解析结果。目录是异步加载的："目录还没到"和"目录里有但没这个站名"
 // 是两件完全不同的事——前者是启动时序，不能报成用户的输入错误。
 enum class StationCodeStatus {
+    Empty,             // 输入为空：用户还没填站名，不是目录问题
     DirectoryNotReady, // 目录尚未加载完成，解析结果不可信
     Found,             // 找到站名，code 有效
     Missing,           // 目录已就绪，但确实没有这个站名

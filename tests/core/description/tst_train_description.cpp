@@ -198,7 +198,9 @@ void TrainDescriptionTest::stationCodeDistinguishesDirectoryNotReadyFromMissing(
     QVERIFY(missing.code.isEmpty());
 
     const StationCodeResolution emptyName = resolveStationCode(dir, QString());
-    QCOMPARE(emptyName.status, StationCodeStatus::DirectoryNotReady);
+    QCOMPARE(emptyName.status, StationCodeStatus::Empty);
+    const StationCodeResolution emptyNamePending = resolveStationCode(empty, QString());
+    QCOMPARE(emptyNamePending.status, StationCodeStatus::Empty);
 }
 
 void TrainDescriptionTest::stationCodeResolvesKnownName()

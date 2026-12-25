@@ -46,6 +46,7 @@ SOURCES += \
     domain/smtp_directory.cpp \
     domain/time_window.cpp \
     domain/query_date.cpp \
+    domain/grab_fixed_time.cpp \
     domain/seat_type_catalog.cpp \
     domain/train_type_filter.cpp \
     selection/analysis.cpp \
@@ -127,6 +128,7 @@ HEADERS += \
     ../../include/core/domain/price_bucket.h \
     ../../include/core/domain/user_config.h \
     ../../include/core/domain/grab_setting.h \
+    ../../include/core/domain/grab_fixed_time.h \
     ../../include/core/domain/candidate_info.h \
     ../../include/core/domain/notify_setting.h \
     ../../include/core/domain/pay_setting.h \

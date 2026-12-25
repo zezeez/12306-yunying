@@ -117,7 +117,15 @@ void SupportClient::sendWxNotifyReply(QNetworkReply *reply, quint64 requestId)
     QVariantMap varMap;
     const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
     if (!replyCheck.isOk()) {
-        logMessage(_("消息发送失败：未知原因"));
+        const QString reason = replyCheck.detail.isEmpty()
+                                   ? _("消息发送失败：未知原因")
+                                   : _("消息发送失败：") + replyCheck.detail;
+        logMessage(reason);
+        core::WxNotifyReply failure;
+        failure.requestId = requestId;
+        failure.errorCode = -1;
+        failure.errorText = reason;
+        emit wxNotifyReplyReceived(failure);
         return;
     }
 
@@ -148,7 +156,15 @@ void SupportClient::queryWxNotifyStatusReply(QNetworkReply *reply, quint64 reque
     QVariantMap varMap;
     const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
     if (!replyCheck.isOk()) {
-        logMessage(_("消息发送失败：未知原因"));
+        const QString reason = replyCheck.detail.isEmpty()
+                                   ? _("消息发送失败：未知原因")
+                                   : _("消息发送失败：") + replyCheck.detail;
+        logMessage(reason);
+        core::WxNotifyStatus failure;
+        failure.requestId = requestId;
+        failure.errorCode = -1;
+        failure.errorText = reason;
+        emit wxNotifyStatusReceived(failure);
         return;
     }
     // 状态在 net 层解包成 core::WxNotifyStatus（wxstatus 那层 JSON 也在这里解）。

@@ -161,6 +161,11 @@ void CandidateFlowController::stopAndReset()
     m_strategy.invalidateEpoch();
 }
 
+void CandidateFlowController::clearPendingSelection()
+{
+    m_pendingSelection = GrabSelection{};
+}
+
 void CandidateFlowController::addSeatType(QChar code)
 {
     QVector<QChar> &codes = m_context.candidateInfo.allSeatType;

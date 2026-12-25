@@ -73,6 +73,8 @@ public slots:
     void setSeatChoice(QChar seatType, const app::SeatChoice &choice);
     // 换站/换日期：显式清空右侧选择与本次查询的车次映射，并广播。
     void clearForNewQuery();
+    // 注销/会话失效：清空上一账号的乘车人、席别、车次与选座全部选择状态。
+    void clearForSessionChange();
 
 signals:
     void passengersChanged();

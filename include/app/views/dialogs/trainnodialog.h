@@ -11,6 +11,10 @@
 
 class SelectionModel;
 class ConfigData;
+class QLabel;
+class QRadioButton;
+class QTimeEdit;
+class QTimer;
 namespace core { class ConfigService; }
 
 // 车次选择对话框：SelectionModel 的一份视图。
@@ -69,6 +73,11 @@ private:
     // 配置由调用方注入，对话框不再自取全局单例。
     const ConfigData *m_config = nullptr;
     core::ConfigService &m_configService;
+    QRadioButton *m_timeRangeRb = nullptr;
+    QTimeEdit *m_timeEdit1 = nullptr;
+    QTimeEdit *m_timeEdit2 = nullptr;
+    QLabel *m_windowHint = nullptr;
+    QTimer *m_windowHintTimer = nullptr;
 };
 
 #endif // TRAINNODIALOG_H

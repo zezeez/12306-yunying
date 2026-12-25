@@ -361,6 +361,11 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     m_session->setGrabActiveChecker([this]() { return m_grab != nullptr && m_grab->isActive(); });
     connect(m_session, &app::SessionFlow::loginStateChanged, this, [this](bool isLogin) {
         m_statusPanel->setLoginState(isLogin);
+        if (!isLogin && m_selection != nullptr) {
+            // H7：注销/会话失效时清掉上一账号的乘客弹窗与选择状态，
+            // 防止新账号回包按旧名单同名自动勾选。
+            m_selection->clearForSessionChange();
+        }
     });
     connect(m_session, &app::SessionFlow::statusMessage, this, [this](const QString &message) {
         statusBar()->showMessage(message);
@@ -431,7 +436,7 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
             grabTicketPb->style()->polish(grabTicketPb);
         }
     };
-    connect(grabTicketPb, &QPushButton::clicked, m_grab, &app::GrabController::toggle);
+    connect(grabTicketPb, &QPushButton::clicked, this, &MainWindow::toggleGrabWithValidation);
     connect(m_grab, &app::GrabController::confirmationRequested,
             m_flowView, &app::FlowView::showConfirmation);
     connect(m_selection->selection(), &SelectionModel::passengersChanged,
@@ -519,6 +524,8 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
             m_query->focusFromStation();
         } else if (fields.contains(QLatin1String("to"))) {
             m_query->showValidationError(message, nullptr);
+        } else if (fields.contains(QLatin1String("time")) && settingDialog != nullptr) {
+            settingDialog->showSettingsPage(QStringLiteral("grab"));
         }
     });
     connect(m_grab, &app::GrabController::queryDue, this, [this]() {
@@ -642,9 +649,16 @@ void MainWindow::connectServiceEvents()
             Qt::QueuedConnection);
     // M2：乘车人提示与查询轮无关，只展示，绝不能 settle() 或清忙态——
     // 否则查询在途时一条无关提示会停掉看门狗，回包丢失后抢票轮次静默卡死。
+    connect(m_queryService, &IQueryService::passengerRefreshFinished, this,
+            [this](bool) {
+                if (m_selection != nullptr) {
+                    m_selection->passengerDialog()->setRefreshBusy(false);
+                }
+            }, Qt::QueuedConnection);
     connect(m_queryService, &IQueryService::passengerNotice, this,
             [this](const core::FeedbackMessage &feedback) {
                 showToast(feedback);
+                statusBar()->showMessage(feedback.text, 8000);
                 m_logBus->post(feedback.text);
             },
             Qt::QueuedConnection);
@@ -652,6 +666,12 @@ void MainWindow::connectServiceEvents()
             [this](const StationDirectory &directory) {
                 if (!hasStationNameCompleter()) {
                     setStationNameCompleter(directory);
+                } else {
+                    // 目录就绪后重解析三字码并清除旧的"目录尚未加载"错误，不让提示卡死。
+                    m_query->refreshStationCodesFromDirectory();
+                    if (m_stationDir.isEmpty()) {
+                        m_stationDir = directory;
+                    }
                 }
             },
             Qt::QueuedConnection);
@@ -665,14 +685,9 @@ void MainWindow::connectServiceEvents()
     // 载荷是结构化 Passenger，界面按身份值搬移，不再按展示串猜人。
     connect(m_queryService, &IQueryService::passengerListsUpdated, this,
             [this](const QList<core::Passenger> &selected, const QList<core::Passenger> &unselected) {
-        m_selection->passengerDialog()->clearPassenger();
-        for (const core::Passenger &passenger : selected) {
-            m_selection->passengerDialog()->addSelectedPassenger(passenger);
-        }
-        for (const core::Passenger &passenger : unselected) {
-            m_selection->passengerDialog()->addUnSelectedPassenger(passenger);
-        }
-    }, Qt::QueuedConnection);
+                // H7：刷新后保留用户在弹窗里手动排好的选中顺序，并用名单结果解除忙碌态。
+                m_selection->passengerDialog()->applyPassengerLists(selected, unselected);
+            }, Qt::QueuedConnection);
     connect(m_payService, &IPayService::paymentPageReady, this, [this](const QUrl &url) {
         if (QDesktopServices::openUrl(url)) {
             formatOutput(_("已在浏览器中打开支付页面，请在浏览器中完成支付"));
@@ -963,7 +978,7 @@ void MainWindow::createCentralWidget()
         [this]() { return m_grab != nullptr ? m_grab->pendingRemainingSecs() : 0; },
         [this]() {
             return m_grab != nullptr
-                ? m_grab->pendingTarget().toString(QStringLiteral("hh:mm:ss"))
+                ? m_grab->pendingTarget().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"))
                 : QString();
         });
 
@@ -1202,11 +1217,7 @@ void MainWindow::createUiComponent()
     action = new QAction(tr("开始/停止抢票"), this);
     action->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Return));
     action->setStatusTip(tr("开始或停止抢票（Ctrl+Enter）"));
-    connect(action, &QAction::triggered, this, [this]() {
-        if (m_grab != nullptr) {
-            m_grab->toggle();
-        }
-    });
+    connect(action, &QAction::triggered, this, &MainWindow::toggleGrabWithValidation);
     menu->addAction(action);
 
     action = new QAction(tr("聚焦出发站"), this);
@@ -1355,53 +1366,42 @@ bool MainWindow::hasStationNameCompleter()
     return m_query->hasCompleter();
 }
 
-void MainWindow::queryTicket()
+void MainWindow::toggleGrabWithValidation()
 {
-    // P0-1：焦点还在站名框里时 editingFinished 未触发，先强制提交编辑中的
-    // 站名再读模型，避免 F5/自动刷新/开始抢票按上一次的旧站执行。
-    // 解析失败（无效站名）已在面板内标红；此时不得清掉红标、也不得发查询。
-    const bool stationsCommitted =
-        m_query == nullptr || m_query->commitStationEdits();
-    const UserConfig &uc = (*m_config).getUserConfig();
-    // 无效站名：提交未通过，面板已标红，直接阻止查询（旧码可能仍残留）。
-    if (!stationsCommitted) {
+    if (m_grab == nullptr) {
+        return;
+    }
+    // 已在抢票/排队时，点击就是停止，不需要再校验站名。
+    if (m_grab->isActive()) {
+        m_grab->stopGrab();
+        return;
+    }
+    // 与查询/F5/自动刷新共用同一套出发/到达站与三字码校验，避免抢票入口绕过校验空转。
+    if (m_query != nullptr && !m_query->prepareQueryCondition()) {
         if (m_table != nullptr) {
-            m_table->setQueryError(tr("站名无效，请检查后重试"));
+            m_table->setQueryError(tr("站名无效或站点目录尚未就绪，请检查后重试"));
         }
         return;
     }
+    m_grab->toggle();
+}
+
+void MainWindow::queryTicket()
+{
+    // P0-1/H3：统一入口提交编辑中的站名并校验两站三字码；
+    // 目录未就绪与用户输入错误分别提示，绝不按旧站码发查询。
+    if (m_query != nullptr && !m_query->prepareQueryCondition()) {
+        if (m_table != nullptr) {
+            m_table->setQueryError(tr("站名无效或站点目录尚未就绪，请检查后重试"));
+        }
+        return;
+    }
+    const UserConfig &uc = (*m_config).getUserConfig();
     // 新一轮查询（或校验失败）先收起上一轮的筛选提示与错误条，等本轮结果再决定。
     if (m_filterAppliedLabel != nullptr) {
         m_filterAppliedLabel->hide();
     }
     hideInlineError();
-
-    if (uc.staFromCode.isEmpty()) {
-        // 无效站名已由 onFromEdited 标红，不要覆盖成“请先填写”误导用户。
-        if (stationsCommitted) {
-            m_query->showValidationError(tr("请先填写出发站"));
-        }
-        m_query->focusFromStation();
-        if (m_table != nullptr) {
-            m_table->setQueryError(tr("请先填写出发站"));
-        }
-        formatOutput(_("请先填写出发站！"));
-        return;
-    }
-    if (uc.staToName.isEmpty()) {
-        if (stationsCommitted) {
-            m_query->showValidationError(tr("请先填写到达站"));
-        }
-        if (m_table != nullptr) {
-            m_table->setQueryError(tr("请先填写到达站"));
-        }
-        formatOutput(_("请先填写到达站！"));
-        return;
-    }
-    // 站名已成功提交（含本轮编辑）才清红标——避免无效站名被“清红后照旧查询”。
-    if (stationsCommitted) {
-        m_query->clearValidationError();
-    }
 
     if (!uc.staFromCode.isEmpty() && !uc.staToCode.isEmpty()) {
         // 单飞占位 / 代次推进 / 看门狗启表都由 QuerySessionController 在 beginRound
