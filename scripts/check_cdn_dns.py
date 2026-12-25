@@ -77,8 +77,8 @@ def findings(root: Path) -> list[str]:
         if token not in impl:
             problems.append(f"dns_a.cpp 缺少边界/代次契约 {token}")
     for token in ("NET_CDN_DNS_IPV6", "kCdnDnsQueriesPerServer",
-                  "kTypeAaaa", "type == kTypeAaaa", "rdlength == 16",
-                  "parseAddressRecords(packet"):
+                  "kTypeAaaa", "clazz == kClassIn && type == kTypeAaaa", "rdlength == 16",
+                  "QStringList parseAddressRecords(const QByteArray &packet"):
         if token not in impl:
             problems.append(f"dns_a.cpp 缺少 A/AAAA 双栈契约 {token}")
     # 双模式解析：start 接受 CdnDnsQuery，HTTPDNS（默认）与 UDP 直连并存。
@@ -104,6 +104,15 @@ def findings(root: Path) -> list[str]:
     # 置空并 deleteLater()。循环不得再直接解引用 self->m_socket，必须用局部
     # QPointer 持有 + 每轮校验 active/round，否则空指针上调用 hasPendingDatagrams
     # 会崩在 d_func()（实测堆栈）。
+    # M-01/M-02：UDP 生产路径防伪造/防垃圾包契约。
+    for token in ("QRandomGenerator", "checkQuestion", "m_expected",
+                  "datagram.senderAddress()", "datagram.senderPort()",
+                  "normalizeAddress", "readU16(datagram.data(), 0, id)", "if (!valid)",
+                  "parseRecords(packet, id"):
+        if token not in impl:
+            problems.append(f"dns_a.cpp 缺少 UDP 安全校验契约 {token}")
+    if "onReply(-1, 0," in impl:
+        problems.append("dns_a.cpp 生产回包不得从报文头自证事务号")
     if "self->m_socket->hasPendingDatagrams()" in impl:
         problems.append("dns_a.cpp readyRead 循环不得直接解引用 self->m_socket（UAF/空指针崩溃）")
     for token in ("const QPointer<QUdpSocket> socket = self->m_socket;",
@@ -209,6 +218,11 @@ def findings(root: Path) -> list[str]:
         problems.append("networkstack.cpp 缺少 applyCdnConfig 实现")
     elif "clearConnectionCache" in apply_cdn:
         problems.append("applyCdnConfig 不得调用 clearConnectionCache（会中断在途登录请求）")
+    # M-05：缓存只记已生效配置，短路前必须确认代理仍在生效，失败探测须清缓存。
+    for token in ("proxyActive", "m_cdnProxy->isRunning()", "m_cdnRuntime->enabled()",
+                  "m_cdnConfigInitialized = false", "m_cdnConfigInitialized = true"):
+        if token not in apply_cdn:
+            problems.append(f"applyCdnConfig 缺少已生效配置缓存契约 {token}")
 
     # ---------- 4. 配置键 ----------
     keys = (root / "include/core/config/config_keys.h").read_text(encoding="utf-8")
@@ -406,11 +420,15 @@ def findings(root: Path) -> list[str]:
     for case in ("dnsQueryEncodesNameAndType", "dnsParseARecordsAndBoundaries",
                  "dnsAaaaFormatCompressesZeroRun", "dnsResolverAggregatesAndDeduplicates",
                  "dnsParseIpLocation", "dnsIpLocationResolverAggregates",
-                 "dnsRegionTableHasAllProvincesAndIsp", "dnsResolverUsesOnlyProvidedServers",
+                 "dnsResolverUsesOnlyProvidedServers", "dnsUdpRejectsSpoofedSourceAndQuestion",
+                 "dnsRegionTableHasAllProvincesAndIsp",
                  "httpDnsClientIpsDerivedFromProvincialDns", "httpDnsRequestAndResponseParsing",
                  "cdnDnsQueryForRegionSwitchesMode"):
         if case not in test:
             problems.append(f"tst_cdn.cpp 缺少用例 {case}")
+    net_test = (root / "tests/net/net/tst_net.cpp").read_text(encoding="utf-8")
+    if "networkStackRetriesSameCdnConfigAfterProbeFailure" not in net_test:
+        problems.append("tst_net.cpp 缺少 M-05 用例 networkStackRetriesSameCdnConfigAfterProbeFailure")
     return problems
 
 

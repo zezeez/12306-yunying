@@ -6,6 +6,7 @@
 #include <QNetworkProxy>
 #include <QObject>
 #include <QPointer>
+#include <QProcess>
 #include <QString>
 #include <QStringList>
 
@@ -118,6 +119,14 @@ public:
     void setStdoutReader(StdoutReader reader) { m_stdoutReader = std::move(reader); }
     // 启动超时可注入，测试不必真的等 3 秒。
     void setStartTimeoutMs(int ms) { m_startTimeoutMs = ms; }
+    // M-04：终止宽限与 kill 等待预算可注入，测试不必真的等 1.5s / 2s。
+    void setTerminateGraceMsForTest(int ms) { m_terminateGraceMs = ms; }
+    void setKillWaitBudgetMs(int ms) { m_killWaitBudgetMs = ms; }
+    // 单测专用：伪造 QProcess::state()，确定性复现「kill 后进程仍存活」路径。
+    using ProcessStateProbe = std::function<QProcess::ProcessState(QProcess *)>;
+    void setProcessStateProbeForTest(ProcessStateProbe probe) {
+        m_processStateProbe = std::move(probe);
+    }
 
 private:
     // H2：显式区分「没有进程」与「旧进程正在终止」。空指针不能兼任两者，
@@ -125,6 +134,7 @@ private:
     enum class Phase { Idle, Stopping, Running };
 
     void writeLog(const QString &message) const;
+    QProcess::ProcessState stateOf(QProcess *process) const;
     // 事件驱动终止：terminate() 后靠 finished / 超时兜底 kill，绝不在网络线程 waitFor*。
     void terminateProcess();
     void onProcessFinished(QProcess *process, int generation);
@@ -164,6 +174,10 @@ private:
     QTimer *m_startTimer = nullptr;
     // R2-P1-05：kill 兜底后的轮询已等待毫秒数，每次 terminateProcess 重置。
     int m_killWaitElapsed = 0;
+    bool m_killWaitWarned = false;     // M-04：预算耗尽告警只写一次
+    int m_terminateGraceMs = 0;        // 0 表示用默认 kTerminateGraceMs
+    int m_killWaitBudgetMs = 0;        // 0 表示用默认 kKillWaitBudgetMs
+    ProcessStateProbe m_processStateProbe;
     // R2-P1-07：助手 stdout 的按行缓冲，处理 READY 握手的分片到达。
     QByteArray m_stdoutBuffer;
     ProcessFactory m_processFactory;

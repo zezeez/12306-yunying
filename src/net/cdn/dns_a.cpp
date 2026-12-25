@@ -6,6 +6,7 @@
 #include <QHostAddress>
 #include <QNetworkDatagram>
 #include <QPointer>
+#include <QRandomGenerator>
 #include <QTcpSocket>
 #include <QTimer>
 
@@ -18,10 +19,30 @@ namespace {
 constexpr quint16 kDnsPort = 53;
 constexpr int kMaxPacketBytes = 4096; // 公用 UDP DNS 应答上限；超出即拒收
 constexpr quint16 kTypeA = 1;
-constexpr quint16 kClassIn = 1;
-#if defined(NET_CDN_DNS_IPV6)
 constexpr quint16 kTypeAaaa = 28;
-#endif
+constexpr quint16 kClassIn = 1;
+
+// Qt6 在 Windows 双栈 socket 上会把 IPv4 回包的来源报成 ::ffff:a.b.c.d，
+// 与 QHostAddress("a.b.c.d") 的 operator== 不等；规范化后再比对，避免误拒真实回包。
+QHostAddress normalizeAddress(const QHostAddress &addr)
+{
+    if (addr.protocol() == QAbstractSocket::IPv6Protocol) {
+        const Q_IPV6ADDR v6 = addr.toIPv6Address();
+        bool mapped = true;
+        for (int i = 0; i < 10; ++i) {
+            if (v6[i] != 0) {
+                mapped = false;
+                break;
+            }
+        }
+        if (mapped && v6[10] == 0xFF && v6[11] == 0xFF) {
+            const quint32 ipv4 = (quint32(v6[12]) << 24) | (quint32(v6[13]) << 16)
+                               | (quint32(v6[14]) << 8) | quint32(v6[15]);
+            return QHostAddress(ipv4);
+        }
+    }
+    return addr;
+}
 
 // 大端读取：所有偏移访问都先校验剩余字节数，越界返回 false。
 bool readU16(const QByteArray &buf, int offset, quint16 &out)
@@ -189,13 +210,55 @@ QByteArray buildAaaaQuery(quint16 id, const QString &host)
 
 namespace {
 
+uchar asciiLower(uchar c)
+{
+    return (c >= 'A' && c <= 'Z') ? static_cast<uchar>(c - 'A' + 'a') : c;
+}
+
+// 校验 Question 段：QNAME 必须与期望查询一致（忽略 ASCII 大小写、禁止压缩指针），
+// QCLASS=IN，QTYPE 匹配期望类型；pos 推进到 Answer 段起始。
+bool checkQuestion(const QByteArray &packet, int &pos, const QString &queryName,
+                   int expectedQType, bool includeAaaa)
+{
+    const QByteArray expectedName = encodeName(queryName);
+    if (expectedName.isEmpty() || pos + expectedName.size() + 4 > packet.size()) {
+        return false;
+    }
+    for (int i = 0; i < expectedName.size(); ++i) {
+        if (asciiLower(static_cast<uchar>(packet.at(pos + i)))
+            != static_cast<uchar>(expectedName.at(i))) {
+            return false;
+        }
+    }
+    pos += expectedName.size();
+    quint16 qtype = 0, qclass = 0;
+    if (!readU16(packet, pos, qtype) || !readU16(packet, pos + 2, qclass)
+        || qclass != kClassIn) {
+        return false;
+    }
+    const bool typeOk = expectedQType > 0
+        ? (qtype == expectedQType)
+        : (qtype == kTypeA || (includeAaaa && qtype == kTypeAaaa));
+    if (!typeOk) {
+        return false;
+    }
+    pos += 4; // QTYPE + QCLASS
+    return true;
+}
+
 // A-only 与 A/AAAA 两种口径共用同一套边界校验；includeAaaa 决定是否收 AAAA。
+// expectedQType > 0 时要求 Question 的 QTYPE 与之精确一致（生产路径按事务号绑定）。
+// valid 输出报文结构是否合法：非法报文不得消耗 pending；合法 NODATA 应答 valid=true。
 QStringList parseRecords(const QByteArray &packet, quint16 queryId,
-                         const QString &queryName, bool includeAaaa)
+                         const QString &queryName, bool includeAaaa,
+                         int expectedQType, bool *valid)
 {
 #if !defined(NET_CDN_DNS_IPV6)
     Q_UNUSED(includeAaaa)
 #endif
+    if (valid != nullptr) {
+        *valid = false;
+    }
     QStringList result;
     if (packet.isEmpty() || packet.size() > kMaxPacketBytes) {
         return result;
@@ -220,22 +283,14 @@ QStringList parseRecords(const QByteArray &packet, quint16 queryId,
     if (!readU16(packet, 4, qdcount) || !readU16(packet, 6, ancount)) {
         return result;
     }
-    if (qdcount == 0 || ancount == 0) {
-        return result;
+    if (qdcount != 1) {
+        return result; // 标准应答只回显本轮那一条 Question
     }
 
-    // 跳过 Question 段（不解析其内容，只按边界跳过）。
+    // 严格校验 Question 的 QNAME/QTYPE/QCLASS，防止伪造或串台答案进入节点列表。
     int pos = 12;
-    for (quint16 i = 0; i < qdcount; ++i) {
-        const int skipped = skipName(packet, pos);
-        if (skipped < 0) {
-            return result;
-        }
-        pos += skipped;
-        if (pos + 4 > packet.size()) {
-            return result;
-        }
-        pos += 4; // QTYPE + QCLASS
+    if (!checkQuestion(packet, pos, queryName, expectedQType, includeAaaa)) {
+        return result;
     }
 
     // 解析 Answer 段：只收 CLASS=IN 且 RDLENGTH 与类型匹配的 A/AAAA。
@@ -276,9 +331,9 @@ QStringList parseRecords(const QByteArray &packet, quint16 queryId,
         }
         pos += rdlength;
     }
-    // queryName 仅用于校验查询意图；报文里 Question 的 owner 可能是别名，
-    // 事务号已把回包绑定到本查询，故这里不再强制字符串相等。
-    Q_UNUSED(queryName)
+    if (valid != nullptr) {
+        *valid = true;
+    }
     return result;
 }
 
@@ -287,14 +342,14 @@ QStringList parseRecords(const QByteArray &packet, quint16 queryId,
 QStringList parseARecords(const QByteArray &packet, quint16 queryId,
                           const QString &queryName)
 {
-    return parseRecords(packet, queryId, queryName, false);
+    return parseRecords(packet, queryId, queryName, false, kTypeA, nullptr);
 }
 
 QStringList parseAddressRecords(const QByteArray &packet, quint16 queryId,
                                 const QString &queryName)
 {
 #if defined(NET_CDN_DNS_IPV6)
-    return parseRecords(packet, queryId, queryName, true);
+    return parseRecords(packet, queryId, queryName, true, 0, nullptr);
 #else
     return parseARecords(packet, queryId, queryName);
 #endif
@@ -339,8 +394,8 @@ void DnsResolver::start(Result done, const net::CdnDnsQuery &query)
     m_mode = query.mode;
     const quint64 round = m_round.begin();
     m_roundToken = round;
-    m_idBase = static_cast<quint16>(round);
     m_ids.clear();
+    m_expected.clear();
     m_addresses.clear();
     if (query.mode == QLatin1String(kCdnDnsModeHttpDns) && !query.clientIps.isEmpty()) {
         startHttpDns(query.clientIps, round);
@@ -366,24 +421,26 @@ void DnsResolver::startUdp(const QStringList &servers, quint64 round)
             // 先领完本服务器所有号再发查询：即便注入的 querier 同步回调，
             // 也不会让 AAAA 查询复用已被移除的 A 事务号。
             const quint16 idA = claimId();
+            m_expected.insert(idA, ExpectedQuery{ servers.at(i), kTypeA });
 #if defined(NET_CDN_DNS_IPV6)
             const quint16 idAaaa = claimId();
+            m_expected.insert(idAaaa, ExpectedQuery{ servers.at(i), kTypeAaaa });
 #endif
             const QByteArray queryA = buildAQuery(idA, host);
 #if defined(NET_CDN_DNS_IPV6)
             const QByteArray queryAaaa = buildAaaaQuery(idAaaa, host);
 #endif
             m_querier(idA, servers.at(i), queryA,
-                      [self, i, idA](const QByteArray &packet) {
+                      [self, idA](const QByteArray &packet) {
                           if (self) {
-                              self->onReply(i, idA, packet);
+                              self->onReply(idA, packet);
                           }
                       });
 #if defined(NET_CDN_DNS_IPV6)
             m_querier(idAaaa, servers.at(i), queryAaaa,
-                      [self, i, idAaaa](const QByteArray &packet) {
+                      [self, idAaaa](const QByteArray &packet) {
                           if (self) {
-                              self->onReply(i, idAaaa, packet);
+                              self->onReply(idAaaa, packet);
                           }
                       });
 #endif
@@ -403,8 +460,10 @@ void DnsResolver::startUdp(const QStringList &servers, quint64 round)
     m_pending = servers.size() * kCdnDnsQueriesPerServer;
     for (int i = 0; i < servers.size(); ++i) {
         const quint16 idA = claimId();
+        m_expected.insert(idA, ExpectedQuery{ servers.at(i), kTypeA });
 #if defined(NET_CDN_DNS_IPV6)
         const quint16 idAaaa = claimId();
+        m_expected.insert(idAaaa, ExpectedQuery{ servers.at(i), kTypeAaaa });
 #endif
         const QByteArray queryA = buildAQuery(idA, host);
 #if defined(NET_CDN_DNS_IPV6)
@@ -412,21 +471,24 @@ void DnsResolver::startUdp(const QStringList &servers, quint64 round)
 #endif
         if (queryA.isEmpty()) {
             --m_pending;
+            m_expected.remove(idA);
         } else {
-            m_socket->writeDatagram(queryA, QHostAddress(servers.at(i)), kDnsPort);
+            m_socket->writeDatagram(queryA, QHostAddress(servers.at(i)), m_dnsPort);
         }
 #if defined(NET_CDN_DNS_IPV6)
         if (queryAaaa.isEmpty()) {
             --m_pending;
+            m_expected.remove(idAaaa);
         } else {
-            m_socket->writeDatagram(queryAaaa, QHostAddress(servers.at(i)), kDnsPort);
+            m_socket->writeDatagram(queryAaaa, QHostAddress(servers.at(i)), m_dnsPort);
         }
 #endif
     }
-    // 生产路径 readyRead：最后一条有效应答会在 onReply() 里触发 finalizeRound()，
-    // 把 m_socket abort()/deleteLater() 后置为 nullptr。旧实现在 while 条件里再次
-    // 解引用 self->m_socket，落在空指针上调用 hasPendingDatagrams() 而崩溃。
-    // 用局部 QPointer 持有本轮 socket + 逐轮校验代次/活动状态：
+    // 生产路径 readyRead：只接受来自本轮 servers:m_dnsPort、事务号已登记、
+    // 且 Question 与期望查询一致的应答；伪造/垃圾报文不得消耗 pending。
+    // 最后一条有效应答会在 onReply() 里触发 finalizeRound()，把 m_socket
+    // abort()/deleteLater() 后置为 nullptr。用局部 QPointer 持有本轮 socket +
+    // 逐轮校验代次/活动状态：
     //   - QPointer 不随成员置空而悬空，对象被真正删除时自动置空；
     //   - 代次校验保证 onReply 收口后立刻退出，旧 socket 残留数据不会串到新一轮。
     QObject::connect(m_socket, &QUdpSocket::readyRead, this, [self, round]() {
@@ -437,7 +499,19 @@ void DnsResolver::startUdp(const QStringList &servers, quint64 round)
         while (socket && self->m_active && self->m_round.isCurrent(round)
                && socket->hasPendingDatagrams()) {
             const QNetworkDatagram datagram = socket->receiveDatagram();
-            self->onReply(-1, 0, datagram.data());
+            const QHostAddress sender = datagram.senderAddress();
+            quint16 id = 0;
+            if (sender.isNull() || datagram.senderPort() != self->m_dnsPort
+                || !readU16(datagram.data(), 0, id)) {
+                continue;
+            }
+            const auto expected = self->m_expected.constFind(id);
+            if (expected == self->m_expected.cend()
+                || normalizeAddress(QHostAddress(expected->server))
+                       != normalizeAddress(sender)) {
+                continue; // 来源或事务号不属于本轮查询：不得消耗 pending
+            }
+            self->onReply(id, datagram.data());
         }
     });
 
@@ -521,12 +595,12 @@ void DnsResolver::cleanupHttpSockets()
 
 quint16 DnsResolver::claimId()
 {
-    // 同一轮里各类查询及不同服务器的事务号必须互异；quint16 回绕时也只
-    // 跳过已用号，避免 round 截断后偶发撞号。
-    quint16 id = m_idBase;
-    while (m_ids.contains(id)) {
-        id = static_cast<quint16>(id + 1);
-    }
+    // 事务号不可预测：不再由轮次计数器派生（首轮 2、后续 4、6…），
+    // 改用密码学安全随机源；同轮内仍须互异，避免回绕撞号。
+    quint16 id = 0;
+    do {
+        id = static_cast<quint16>(QRandomGenerator::global()->bounded(0x10000));
+    } while (m_ids.contains(id));
     m_ids.append(id);
     ++m_queriesIssued; // 每条实际发出的查询计一发，收口日志据此区分「无应答/解析空」
     return id;
@@ -537,6 +611,7 @@ void DnsResolver::finishOne(quint16 id, const QStringList &found)
     if (!m_active || m_ids.removeAll(id) == 0) {
         return;
     }
+    m_expected.remove(id);
     for (const QString &address : found) {
         if (!m_addresses.contains(address)) {
             m_addresses.append(address);
@@ -553,25 +628,27 @@ void DnsResolver::onHttpReply(quint16 id, const QByteArray &body)
     finishOne(id, parseHttpDnsAddresses(body));
 }
 
-void DnsResolver::onReply(int serverIndex, quint16 id, const QByteArray &packet)
+void DnsResolver::onReply(quint16 id, const QByteArray &packet)
 {
     if (!m_active) {
         return;
     }
-    // 生产路径没有外部 id，从报文头读；注入路径用传入的事务号。
-    quint16 effectiveId = id;
-    if (serverIndex < 0) {
-        quint16 parsed = 0;
-        if (!readU16(packet, 0, parsed)) {
-            return;
-        }
-        effectiveId = parsed;
+    // 事务号必须来自本轮 claimId() 的期望表；非法或已消解的报文不得解析、
+    // 更不得消耗 pending（此前生产路径从报文前两字节读 id 导致校验恒真）。
+    const auto expected = m_expected.constFind(id);
+    if (expected == m_expected.cend()) {
+        return;
+    }
+    bool valid = false;
+    const QStringList found = parseRecords(packet, id, QString::fromLatin1(kDnsQueryHost),
+                                           expected->qtype == kTypeAaaa,
+                                           expected->qtype, &valid);
+    if (!valid) {
+        return; // Question/Answer 校验失败：忽略，等真实回包或超时收口
     }
     // 每条查询的事务号只计一次：同一 id 的重复 datagram（重传/环路）不得重复
     // 累加地址、也不得重复递减 m_pending。finishOne 用 removeAll 做幂等收口。
-    const QStringList found = parseAddressRecords(packet, effectiveId,
-                                                  QString::fromLatin1(kDnsQueryHost));
-    finishOne(effectiveId, found);
+    finishOne(id, found);
 }
 
 void DnsResolver::finalizeRound()
@@ -586,6 +663,7 @@ void DnsResolver::finalizeRound()
     const int unanswered = m_ids.size();
     const int answered = m_queriesIssued - unanswered;
     m_ids.clear();
+    m_expected.clear();
     // 提前收口时停掉硬超时定时器，避免稍后超时回调再触发一次（代次校验也会挡）。
     if (m_timer != nullptr) {
         m_timer->stop();
@@ -622,6 +700,7 @@ void DnsResolver::cancel()
     m_active = false;
     m_pending = 0;
     m_ids.clear();
+    m_expected.clear();
     m_addresses.clear();
     m_done = {};
     // 取消也要停掉硬超时定时器，否则它会带着旧代次继续存活直到触发。

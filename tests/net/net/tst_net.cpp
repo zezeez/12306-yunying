@@ -90,6 +90,8 @@ private slots:
     void networkStackExposesNarrowDependencies();
     void frozenTrainStaysPureValueWithNetDrivenTimer();
     void networkStackIgnoresPostAfterShutdown();
+    // M-05：同配置探测失败/助手未就绪时，缓存不得短路后续重试。
+    void networkStackRetriesSameCdnConfigAfterProbeFailure();
     void ticketQueryClaimIsSingleFlight();
 
     // 评审 13：用假 HTTP 回包驱动 claim/cancel 交错顺序，验证单飞名额与轮次身份。
@@ -2246,6 +2248,37 @@ void TestNet::captureFailureDoesNotEraseAnonymousSnapshot()
     // 只有显式 clearAnonymousSession() 才清空。
     cookies.clearAnonymousSession();
     QVERIFY(cookies.anonymousSessionId().isEmpty());
+}
+
+void TestNet::networkStackRetriesSameCdnConfigAfterProbeFailure()
+{
+    core::LogBus bus;
+    net::NetworkStack stack(bus, {}, testConfigProvider());
+    int probeCalls = 0;
+    bool allowSuccess = false;
+    stack.setCdnProbeForTest([&](const QString &, int,
+                                 const std::function<void(bool)> &done) {
+        ++probeCalls;
+        const bool ok = allowSuccess;
+        QTimer::singleShot(0, [done, ok]() { done(ok); });
+    });
+
+    const QString ip = QStringLiteral("203.0.113.10");
+    // 首轮探测失败：缓存不得写入本次请求配置。
+    stack.applyCdnConfig(true, 8899, ip);
+    QVERIFY(waitFor([&]() { return probeCalls == 1; }));
+    QTest::qWait(20);
+    // 同配置重试必须重新探测（旧实现在缓存短路处直接 return）。
+    stack.applyCdnConfig(true, 8899, ip);
+    QVERIFY(waitFor([&]() { return probeCalls == 2; }));
+    QTest::qWait(20);
+
+    // 网络恢复后同配置再次重试，探测通过并交给 Controller。
+    allowSuccess = true;
+    stack.applyCdnConfig(true, 8899, ip);
+    QVERIFY(waitFor([&]() { return probeCalls == 3; }));
+    QTest::qWait(20);
+    stack.shutdown();
 }
 
 QTEST_MAIN(TestNet)

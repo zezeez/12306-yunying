@@ -75,7 +75,7 @@ qmake yunying.pro CONFIG+=release CONFIG-=debug_and_release
 make -j8          # Windows (MSVC): nmake；Windows (MinGW): mingw32-make
 ```
 
-构建完成后，Windows（MSVC）的产物在 `src/app/release/yuny.exe`；Unix / MinGW 单配置构建在 `src/app/yuny`（MinGW 为 `yuny.exe`）。`cdnproxy` 会自动落在主程序同目录。
+构建完成后，Windows（MSVC）的产物在 `src/app/release/yuny.exe`；Unix / MinGW 单配置构建在 `src/app/yuny`（MinGW 为 `yuny.exe`）。`cdnproxy` 会自动落在主程序同目录（MSVC 多配置在 `src/app/release/`，MinGW 单配置在 `src/app/`）。
 
 Windows + MinGW 可以用一键脚本完成「重新生成 Makefile → 编译 → 全量测试 → 全部静态门禁」：
 

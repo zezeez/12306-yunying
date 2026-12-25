@@ -32,8 +32,12 @@ def findings(root: Path) -> list[str]:
             problems.append("cdnproxy.pro 仍写死 DESTDIR=$$OUT_PWD/../app（源内构建污染仓库 app/）")
         if "$$shadowed($$PWD/../src/app)" not in text:
             problems.append("cdnproxy.pro 未用 shadowed(src/app) 对齐主程序产物目录")
-        if "win32" not in text or "DESTDIR = $$APP_OUT_DIR/debug" not in text:
+        if ("contains(CONFIG, debug_and_release)" not in text
+                or "DESTDIR = $$APP_OUT_DIR/debug" not in text
+                or "DESTDIR = $$APP_OUT_DIR/release" not in text):
             problems.append("cdnproxy.pro 缺少 Windows debug_and_release 的 DESTDIR 分流")
+        if "else: DESTDIR = $$APP_OUT_DIR" not in text:
+            problems.append("cdnproxy.pro 单配置构建须把 cdnproxy 放到 $$APP_OUT_DIR（与主程序同目录）")
 
     sm4 = root / "tests" / "core" / "sm4" / "sm4.pro"
     if not sm4.exists():

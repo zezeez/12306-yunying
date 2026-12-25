@@ -4,11 +4,13 @@
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFileInfo>
+#include <QNetworkDatagram>
 #include <QNetworkProxy>
 #include <QNetworkProxyQuery>
 #include <QPointer>
 #include <QProcess>
 #include <QSslSocket>
+#include <QUdpSocket>
 #include <QTimer>
 
 #include "net/cdn/cdnprobe.h"
@@ -68,11 +70,11 @@ bool waitFor(Predicate predicate, int waitMs = 2000)
 }
 
 // 构造一条 DNS 应答：header + question + 若干 A / AAAA 记录。
-// ipv6 为每条 16 字节的 AAAA RDATA；question 固定 A，解析按 Answer 的
-// TYPE 分流，不依赖 question（与生产解析器行为一致）。
+// ipv6 为每条 16 字节的 AAAA RDATA；qtype 为 Question 的 QTYPE（默认 A）。
 QByteArray makeAddressResponse(quint16 id, const QString &name,
                                const QStringList &ipv4,
-                               const QList<QByteArray> &ipv6)
+                               const QList<QByteArray> &ipv6,
+                               quint16 qtype = 1)
 {
     QByteArray p;
     const auto put16 = [&p](quint16 v) {
@@ -91,7 +93,7 @@ QByteArray makeAddressResponse(quint16 id, const QString &name,
         p.append(label);
     }
     p.append(char(0));
-    put16(1);               // QTYPE A
+    put16(qtype);           // QTYPE
     put16(1);               // QCLASS IN
     // answers：用压缩指针 0xC00C 指向 question 起始处
     for (const QString &addr : ipv4) {
@@ -161,12 +163,16 @@ private slots:
     void lateFinishedFromOldGenerationIsIgnored();
     // H2/M1：连续 apply 后旧进程对象必须被回收，不能每次切换都留下 QProcess。
     void oldProcessIsReclaimedAfterRestart();
+    // M-04：kill 预算耗尽后不得回收存活进程或启动新进程争用端口。
+    void killBudgetExhaustionNeverStartsSecondProcess();
 
     // CDN DNS：A/AAAA 查询报文/解析/去重与代次契约。
     void dnsQueryEncodesNameAndType();
     void dnsParseARecordsAndBoundaries();
     void dnsAaaaFormatCompressesZeroRun();
     void dnsResolverAggregatesAndDeduplicates();
+    // M-01/M-02：生产 UDP 路径来源/Question 校验与非法报文不消耗 pending。
+    void dnsUdpRejectsSpoofedSourceAndQuestion();
 
     // CDN 节点下拉框的地理位置查询：JSON 解析与批量注入回包。
     void dnsParseIpLocation();
@@ -681,11 +687,11 @@ void CdnTest::dnsResolverAggregatesAndDeduplicates()
                 packet = makeAddressResponse(id, host, QStringList(), {
                     QByteArray::fromHex("20010db8000000000000000000000001"),
                     QByteArray::fromHex("20010db8000000000000000000000002"),
-                });
+                }, queryTypeOf(query));
             } else {
                 packet = makeAddressResponse(id, host, {
                     QStringLiteral("10.0.0.1"), QStringLiteral("10.0.0.2"),
-                }, QList<QByteArray>());
+                }, QList<QByteArray>(), queryTypeOf(query));
             }
             QTimer::singleShot(0, [done, packet]() { done(packet); });
         }, 500);
@@ -909,6 +915,112 @@ void CdnTest::cdnDnsQueryForRegionSwitchesMode()
     const net::CdnDnsQuery unknown = net::cdnDnsQueryForRegion(QStringLiteral("__nope__"), QString());
     QCOMPARE(unknown.mode, QLatin1String(net::kCdnDnsModeUdp));
     QVERIFY(unknown.servers.isEmpty());
+}
+
+void CdnTest::dnsUdpRejectsSpoofedSourceAndQuestion()
+{
+    // M-01/M-02：生产 UDP 路径必须丢弃伪造来源、垃圾报文与 Question 不符的应答，
+    // 且这些非法报文不得消耗 pending；只有真实期望服务器的合法回包才能收口。
+    QUdpSocket fakeServer;
+    QVERIFY(fakeServer.bind(QHostAddress::LocalHost, 0));
+    const quint16 port = fakeServer.localPort();
+
+    net::cdn::DnsResolver resolver(nullptr, {}, 500);
+    resolver.setDnsPortForTest(port);
+    QStringList collected;
+    int callbacks = 0;
+    net::CdnDnsQuery query;
+    query.mode = QString::fromLatin1(net::kCdnDnsModeUdp);
+    query.servers = { QStringLiteral("127.0.0.1") };
+    resolver.start([&](const QStringList &addresses) {
+        collected = addresses;
+        ++callbacks;
+    }, query);
+
+    QVERIFY(waitFor([&]() { return fakeServer.hasPendingDatagrams(); }));
+    const QNetworkDatagram req = fakeServer.receiveDatagram();
+    const QByteArray queryPacket = req.data();
+    QVERIFY(queryPacket.size() >= 12);
+    // 事务号由随机源生成，不随轮次固定递增。
+    const quint16 id = quint16((quint8(queryPacket.at(0)) << 8) | quint8(queryPacket.at(1)));
+    const QString host = QStringLiteral("kyfw.12306.cn");
+    const QByteArray good = makeAddressResponse(id, host, { QStringLiteral("203.0.113.7") },
+                                                 QList<QByteArray>());
+    QCOMPARE(net::cdn::parseARecords(good, id, host),
+             QStringList({ QStringLiteral("203.0.113.7") }));
+
+    // 1) 任意 2 字节垃圾包（旧实现靠它就能消解 pending）。
+    fakeServer.writeDatagram(QByteArray("\x00\x00", 2), QHostAddress::LocalHost, req.senderPort());
+    // 2) 事务号命中但 Question 的 QNAME 不符。
+    const QByteArray wrongName = makeAddressResponse(id, QStringLiteral("evil.example.com"),
+                                                     { QStringLiteral("198.51.100.9") },
+                                                     QList<QByteArray>());
+    fakeServer.writeDatagram(wrongName, QHostAddress::LocalHost, req.senderPort());
+    // 3) 应答来源端口非本轮 DNS 端口（用另一个本地 socket 发送合法内容）。
+    QUdpSocket wrongSource;
+    QVERIFY(wrongSource.bind(QHostAddress::LocalHost, 0));
+    QVERIFY(wrongSource.localPort() != port);
+    wrongSource.writeDatagram(good, QHostAddress::LocalHost, req.senderPort());
+    QCoreApplication::processEvents();
+    QTest::qWait(60);
+    QCoreApplication::processEvents();
+    QCOMPARE(callbacks, 0); // 非法报文不得消解 pending
+
+    // 4) 合法回包（正确来源、ID、Question）才收口。
+    QCOMPARE(fakeServer.writeDatagram(good, QHostAddress::LocalHost, req.senderPort()),
+             qint64(good.size()));
+    QVERIFY(waitFor([&]() { return callbacks == 1; }));
+    QCOMPARE(collected, QStringList({ QStringLiteral("203.0.113.7") }));
+
+    // 5) 重复合法回包不得二次回调。
+    fakeServer.writeDatagram(good, QHostAddress::LocalHost, req.senderPort());
+    QTest::qWait(60);
+    QCOMPARE(callbacks, 1);
+}
+
+void CdnTest::killBudgetExhaustionNeverStartsSecondProcess()
+{
+    // M-04：用可注入的进程状态确定性复现「kill 预算耗尽后旧进程仍存活」。
+    // 此时绝不能 deleteLater 旧 QProcess，也绝不能启动新代理争用端口。
+    net::cdn::Runtime runtime;
+    net::cdn::Controller controller(runtime, nullptr,
+                                    QCoreApplication::applicationFilePath());
+    controller.setTerminateGraceMsForTest(10);
+    controller.setKillWaitBudgetMs(0); // 预算耗尽即刻判定，无需等 2 秒
+    bool fakeAlive = true;
+    controller.setProcessStateProbeForTest([&](QProcess *) {
+        return fakeAlive ? QProcess::Running : QProcess::NotRunning;
+    });
+
+    QList<FakeProcess *> spawned;
+    controller.setProcessFactory([&](QObject *parent) {
+        auto *fake = new FakeProcess(parent);
+        spawned.append(fake);
+        return static_cast<QProcess *>(fake);
+    });
+    controller.setProcessStarter([](QProcess *process, const QString &, const QStringList &) {
+        static_cast<FakeProcess *>(process)->fireStarted();
+    });
+
+    net::cdn::Config config;
+    config.enabled = true;
+    config.port = 9123;
+    config.addresses = { QStringLiteral("1.2.3.4") };
+    controller.apply(config);
+    QVERIFY(waitFor([&]() { return spawned.size() == 1; }));
+    QPointer<QProcess> first = spawned.first();
+
+    controller.stop();
+    controller.apply(config); // 终止期间请求新配置
+    // grace 到期后 kill + waitAfterKill 预算耗尽；旧进程仍报告 Running。
+    QTest::qWait(80);
+    QCOMPARE(spawned.size(), 1); // 绝不启动第二个进程
+    QVERIFY(!first.isNull());    // 绝不对存活进程 deleteLater
+
+    // 旧进程真正退出后，待应用配置才允许收口并启动新进程。
+    fakeAlive = false;
+    QVERIFY(waitFor([&]() { return spawned.size() == 2; }, 2000));
+    controller.stop();
 }
 
 QTEST_MAIN(CdnTest)

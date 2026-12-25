@@ -3,7 +3,6 @@
 #include "core/log/log_bus.h"
 
 #include <QCoreApplication>
-#include <QElapsedTimer>
 #include <QDir>
 #include <QFileInfo>
 #include <QHostAddress>
@@ -24,10 +23,12 @@ constexpr int kTerminateGraceMs = 1500;
 // R2-P1-05：kill 后轮询确认进程退出的节奏与预算。
 constexpr int kKillPollMs = 20;
 constexpr int kKillWaitBudgetMs = 2000;
-// #10：析构期有界等待辅助进程真正退出的预算。远小于 ~QProcess 隐式的
-// waitForFinished(30000)，保证网络线程退出不被拖成半分钟；Unix 上 SIGTERM
-// 通常几毫秒内结束，Windows 上 kill() 后也在几十毫秒内回收。
+// #10 / M-03：析构期有界等待辅助进程真正退出的预算。远小于 ~QProcess 隐式的
+// waitForFinished(30000)，保证网络线程退出不被拖成半分钟；Windows 上 kill() 后
+// 实测几十毫秒内回收。
 constexpr int kDestructKillWaitMs = 1500;
+// M-04：kill 预算耗尽后的低频轮询间隔（不再高频空转，也不启动新进程）。
+constexpr int kKillPollExpiredMs = 200;
 } // namespace
 
 Config parseConfig(const QString &ipText, bool enabled, int port, QString *error)
@@ -142,39 +143,29 @@ Controller::Controller(Runtime &runtime, core::LogBus *log, QString program, QOb
 
 Controller::~Controller()
 {
-    // #10：析构发生网络线程退出期，事件循环即将停止——正常 stop() 依赖的
-    // finished/kill 兜底定时器不会再被派发。若这里直接 finalizeProcess()，
-    // deleteLater 的 DeferredDelete 要么永不执行（对象泄漏），要么在 ~QProcess
-    // 析构运行中的进程时隐式 kill()+waitForFinished(30000) 阻塞网络线程，而
-    // GUI 线程正卡在 BlockingQueuedConnection / netThread.wait() 上。
-    // 因此析构期先礼后兵：terminate() 给一个短宽限，仍未退出就 kill()，再用
-    // 有界轮询确认进程真正退出后才 deleteLater。预算远小于 30s 隐式等待。
+    // #10 / M-03：析构发生网络线程退出期，事件循环即将停止——正常 stop() 依赖的
+    // finished/kill 兜底定时器不会再被派发，且 QProcess::state() 依赖事件派发更新，
+    // 旧实现两段 1500ms msleep 轮询永远看不到 NotRunning，预算必然空转耗尽，
+    // 让 GUI 线程在退出时固定卡顿约 3 秒。
+    // 因此析构期直接 kill() 后用有界 waitForFinished(kDestructKillWaitMs) 同步确认
+    // 退出（仅在析构期允许有界等待，事件循环路径仍严禁 waitFor*）。预算远小于
+    // ~QProcess 隐式的 waitForFinished(30000)。
     m_generation.invalidate();
     clearStartTimeout();
     QPointer<QProcess> process = m_process ? m_process : m_terminatingProcess;
     if (process) {
         QObject::disconnect(process.data(), nullptr, nullptr, nullptr);
-        if (process->state() != QProcess::NotRunning) {
-            process->terminate();
-            QElapsedTimer waited;
-            waited.start();
-            while (process->state() != QProcess::NotRunning
-                   && !waited.hasExpired(kDestructKillWaitMs)) {
-                // 析构期没有事件循环驱动 finished 信号，只能短睡轮询 state()。
-                // msleep 只阻塞网络线程自身，不派发事件，不会重入其它回调。
-                QThread::msleep(kKillPollMs);
-            }
-            if (process->state() != QProcess::NotRunning) {
-                // 宽限期内 terminate 无响应（Windows 无窗口 GUI 助手常见），kill 兜底。
-                process->kill();
-                waited.restart();
-                while (process->state() != QProcess::NotRunning
-                       && !waited.hasExpired(kDestructKillWaitMs)) {
-                    QThread::msleep(kKillPollMs);
-                }
-            }
+        if (stateOf(process.data()) != QProcess::NotRunning) {
+            process->kill();
+            process->waitForFinished(kDestructKillWaitMs);
         }
-        finalizeProcess(process);
+        // 已确认退出（或本就未运行）；析构期没有事件循环处理 DeferredDelete，
+        // 无父对象的生产 QProcess 直接 delete，避免残留对象。
+        if (process->parent() == nullptr) {
+            delete process.data();
+        } else {
+            finalizeProcess(process);
+        }
     }
     m_restartScheduled.reset();
     m_runtime.setState(false, m_runtime.port());
@@ -185,6 +176,14 @@ void Controller::writeLog(const QString &message) const
     if (m_log != nullptr && !message.isEmpty()) {
         m_log->post(message);
     }
+}
+
+QProcess::ProcessState Controller::stateOf(QProcess *process) const
+{
+    if (process == nullptr) {
+        return QProcess::NotRunning;
+    }
+    return m_processStateProbe ? m_processStateProbe(process) : process->state();
 }
 
 QString Controller::programPath() const
@@ -294,6 +293,7 @@ void Controller::terminateProcess()
 {
     m_generation.invalidate();
     m_killWaitElapsed = 0;
+    m_killWaitWarned = false;
     clearStartTimeout();
     QPointer<QProcess> process = m_process;
     m_process = nullptr;
@@ -319,24 +319,26 @@ void Controller::terminateProcess()
                      [this, process, restartScheduled](int, QProcess::ExitStatus) {
         onTerminatedFinished(process, restartScheduled);
     });
-    if (process->state() == QProcess::NotRunning) {
+    if (stateOf(process.data()) == QProcess::NotRunning) {
         // 已退出：finished 不会再到达，直接触发一次收口。
         onTerminatedFinished(process, restartScheduled);
         return;
     }
     process->terminate();
     // 事件驱动兜底：宽限期后仍存活才 kill（Windows GUI 助手对 terminate 无响应）。
-    QTimer::singleShot(kTerminateGraceMs, this,
+    const int graceMs = m_terminateGraceMs > 0 ? m_terminateGraceMs : kTerminateGraceMs;
+    QTimer::singleShot(graceMs, this,
                        [this, process, restartScheduled]() {
-        if (!process || process->state() == QProcess::NotRunning) {
+        if (!process || stateOf(process.data()) == QProcess::NotRunning) {
             return;
         }
         process->kill();
-        // R2-P1-05：kill 是异步的（Windows TerminateProcess 不保证立即退出）。
+        // Qt6 QProcess::kill() 返回 void，无法直接检查返回值；kill 是异步的
+        // （Windows TerminateProcess 不保证立即退出），后续由 waitAfterKill
+        // 轮询确认 state()==NotRunning 或等待 finished 信号。
         // 绝不能在这里立即 finalizeProcess——那会对仍在运行的 QProcess 调
         // deleteLater，~QProcess 隐式 kill()+waitForFinished(30000) 阻塞网络线程，
         // 且新进程可能在旧进程尚未释放端口时就启动。
-        // 改为轮询确认真正退出（或等 finished 信号）后再收口。
         waitAfterKill(process, restartScheduled);
     });
 }
@@ -348,17 +350,31 @@ void Controller::waitAfterKill(const QPointer<QProcess> &process,
         // finished 信号已先一步收口，无需重复。
         return;
     }
-    if (!process || process->state() == QProcess::NotRunning) {
+    if (!process) {
+        // 句柄已丢失：保持 Stopping，绝不启动新进程。
+        return;
+    }
+    if (stateOf(process.data()) == QProcess::NotRunning) {
         // 确认退出后才收口：finished 信号路径已确认，kill 轮询在这里确认。
         onTerminatedFinished(process, restartScheduled, /*fromKillFallback=*/true);
         return;
     }
-    // 每 20ms 轮询一次，最多 kKillWaitBudgetMs；超时也收口（避免永久卡 Stopping），
-    // 但此时进程可能仍存活——由 finalizeProcess 的 deleteLater 兜底回收。
-    // 正常路径下进程会在几毫秒内退出，不会走到超时。
+    // 每 20ms 轮询一次，最多 kKillWaitBudgetMs。M-04：预算耗尽绝不收口，
+    // 因为此时进程仍存活——deleteLater 会触发 ~QProcess 隐式 30s 等待，
+    // 且新助手会与占端口的旧进程冲突。保持 Stopping 与句柄，改低频轮询等待
+    // finished 或 state() 变为 NotRunning。
+    const int budget = m_killWaitBudgetMs > 0 ? m_killWaitBudgetMs : kKillWaitBudgetMs;
     const int elapsed = m_killWaitElapsed;
-    if (elapsed >= kKillWaitBudgetMs) {
-        onTerminatedFinished(process, restartScheduled, /*fromKillFallback=*/true);
+    if (elapsed >= budget) {
+        if (!m_killWaitWarned) {
+            m_killWaitWarned = true;
+            m_lastError = QObject::tr("CDN 代理子进程未能退出，暂停重启以避免端口冲突");
+            writeLog(m_lastError);
+        }
+        QTimer::singleShot(kKillPollExpiredMs, this,
+                           [this, process, restartScheduled]() {
+            waitAfterKill(process, restartScheduled);
+        });
         return;
     }
     m_killWaitElapsed = elapsed + kKillPollMs;
@@ -400,7 +416,7 @@ void Controller::stop()
 
 bool Controller::isRunning() const
 {
-    return m_process != nullptr && m_process->state() != QProcess::NotRunning;
+    return stateOf(m_process.data()) != QProcess::NotRunning;
 }
 
 QString Controller::lastError() const

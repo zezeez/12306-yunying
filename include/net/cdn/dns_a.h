@@ -55,8 +55,9 @@ QByteArray buildAaaaQuery(quint16 id, const QString &host);
 // parseARecords 只收 A（点分 IPv4），保留给既有调用与测试；
 // parseAddressRecords 在开启 IPv6 时同时收 A 与 AAAA（RFC 5952 压缩格式），
 // 关闭时与 parseARecords 等价。
-// 只接受与 queryId / queryName 对应的应答；做完整边界校验，任何越界即停止
-// 并返回已收集到的合法记录，绝不越界读取（评审二轮 DNS/TXT 边界要求的延伸）。
+// 只接受与 queryId / queryName / 期望 QTYPE 对应的应答（严格校验 Question 段），
+// 做完整边界校验，任何越界或非法报文即停止并返回，绝不越界读取
+// （评审二轮 DNS/TXT 边界要求的延伸）。
 QStringList parseARecords(const QByteArray &packet, quint16 queryId,
                           const QString &queryName);
 QStringList parseAddressRecords(const QByteArray &packet, quint16 queryId,
@@ -73,7 +74,8 @@ QStringList parseAddressRecords(const QByteArray &packet, quint16 queryId,
 //
 // 契约：
 //   - start() 先作废旧代次，旧回包（含迟到 datagram / HTTP 响应）一律丢弃；
-//   - 每条查询一个事务号，回包按 id 匹配，杜绝串台；
+//   - 每条查询一个随机事务号，回包按 id 绑定期望服务器/QTYPE 并校验来源
+//     （servers:53）与 Question 段，杜绝伪造/串台且非法报文不消耗 pending；
 //   - 全部查询应答/超时后一次性回调；cancel()/析构后不再回调；
 //   - 查询与回调都在创建它的线程（网络线程）执行。
 class DnsResolver : public QObject
@@ -96,7 +98,17 @@ public:
     void start(Result done, const net::CdnDnsQuery &query = {});
     void cancel();
 
+    // 单测专用：把 UDP 查询目标端口从 53 改到回环测试端口，便于本地 QUdpSocket
+    // 验证来源地址/端口校验；生产路径始终使用 53。
+    void setDnsPortForTest(quint16 port) { m_dnsPort = port; }
+
 private:
+    // 本轮某条查询的期望：事务号 → 目标服务器与 QTYPE，用于校验 UDP 回包来源与意图。
+    struct ExpectedQuery {
+        QString server;
+        quint16 qtype = 0;
+    };
+
     bool requireNetworkThread(const char *entry) const;
     void startUdp(const QStringList &servers, quint64 round);
     void startHttpDns(const QStringList &clientIps, quint64 round);
@@ -104,7 +116,7 @@ private:
     void cleanupHttpSockets();
     quint16 claimId();
     void finishOne(quint16 id, const QStringList &found);
-    void onReply(int serverIndex, quint16 id, const QByteArray &packet);
+    void onReply(quint16 id, const QByteArray &packet);
     void onHttpReply(quint16 id, const QByteArray &body);
     void finalizeRound();
 
@@ -117,6 +129,7 @@ private:
     int m_queriesIssued = 0;        // 本轮发出的查询总数，用于收口日志区分「无应答」与「解析空」
     QString m_mode;                 // 本轮解析模式，用于收口日志标识 HTTPDNS / UDP
     QList<quint16> m_ids;
+    QHash<quint16, ExpectedQuery> m_expected; // 事务号 → 期望服务器与 QTYPE
     QStringList m_addresses;
     Result m_done;
     QUdpSocket *m_socket = nullptr; // UDP 路径的 socket（注入 querier 时不创建）
@@ -124,7 +137,7 @@ private:
     QHash<QTcpSocket *, QByteArray> m_httpBuffers;  // 每个连接的响应缓冲
     QTimer *m_timer = nullptr;      // 生产路径的硬超时定时器（成员化以便 cancel 时停止）
     quint64 m_roundToken = 0;       // 本轮代次：定时器回调据此丢弃旧轮次的迟到超时
-    quint16 m_idBase = 0;           // 本轮事务号起点，UDP 与 HTTPDNS 路径共用
+    quint16 m_dnsPort = 53;         // UDP 查询/应答端口，仅在单测中注入改写
 };
 
 } // namespace cdn

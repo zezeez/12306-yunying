@@ -9,12 +9,17 @@ CONFIG += c++17
 INCLUDEPATH += $$PWD/../include $$PWD/..
 
 # 产物必须和主程序同目录：源内构建落在 src/app，影子构建落在对应的
-# shadowed(src/app)。Windows 的 debug_and_release 还要再进 debug/release 子目录，
-# 否则 cdnproxy 会落到 build/<shadow>/app 污染构建根，运行时又找不到助手。
+# shadowed(src/app)。只有 Windows 的 debug_and_release 多配置才再进 debug/release
+# 子目录；README/build.sh 的 MinGW 单配置（CONFIG-=debug_and_release）下 yuny.exe
+# 直接在 APP_OUT_DIR，助手若进 release/ 子目录就会找不到。
 APP_OUT_DIR = $$shadowed($$PWD/../src/app)
 win32 {
-    CONFIG(debug, debug|release): DESTDIR = $$APP_OUT_DIR/debug
-    else: DESTDIR = $$APP_OUT_DIR/release
+    contains(CONFIG, debug_and_release) {
+        CONFIG(debug, debug|release): DESTDIR = $$APP_OUT_DIR/debug
+        else: DESTDIR = $$APP_OUT_DIR/release
+    } else {
+        DESTDIR = $$APP_OUT_DIR
+    }
 } else {
     DESTDIR = $$APP_OUT_DIR
 }

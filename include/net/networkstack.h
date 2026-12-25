@@ -149,6 +149,11 @@ public:
     // claim/cancel 交错。生产路径不调用，仅由 tst_net 的竞态用例使用。
     void setQueryBaseUrlForTest(const QString &url);
 
+    // 单测专用：把配置探测换成可控假探测，验证同配置失败重试不被缓存短路。
+    using CdnProbeHook = std::function<void(const QString &, int,
+                                            const std::function<void(bool)> &)>;
+    void setCdnProbeForTest(CdnProbeHook probe);
+
     // 幂等：停定时器 → 取消在途请求 → 按「消费者 → 生产者」顺序销毁协议对象 →
     // 最后销毁传输层与中间站查询。顺序有测试守着（tests/net/net/tst_net.cpp）。
     void shutdown();
@@ -172,8 +177,8 @@ private:
     std::unique_ptr<cdn::IpLocationResolver> m_ipLocation;
     std::unique_ptr<cdn::Controller> m_cdnProxy;
     core::flow::RoundToken m_cdnGeneration;
-    // #9：上一轮已生效的归一化 CDN 配置。相同配置重复 apply 时直接返回，
-    // 避免作废探测代次、停代理、重新解析并重启探测（每次写配置都重建）。
+    // #9 / M-05：上一轮探测通过且已提交给代理的归一化 CDN 配置。
+    // 只有相同配置且代理确实生效时才短路；探测失败/助手退出后绝不缓存请求配置。
     bool m_cdnConfigInitialized = false;
     bool m_cdnConfigEnabled = false;
     quint16 m_cdnConfigPort = 0;

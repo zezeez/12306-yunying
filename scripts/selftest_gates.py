@@ -1171,6 +1171,7 @@ def fx_cdn_dns() -> None:
         "include/app/views/dialogs/settingdialog.h",
         "src/app/views/dialogs/settingdialog.cpp",
         "tests/net/cdn/tst_cdn.cpp",
+        "tests/net/net/tst_net.cpp",
         "tests/core/config/tst_config.cpp",
     ]
     with tempfile.TemporaryDirectory() as td:
@@ -1214,8 +1215,9 @@ def fx_cdn_dns() -> None:
         _copy_files(root4, files)
         impl = root4 / "src/net/cdn/dns_a.cpp"
         text = impl.read_text(encoding="utf-8")
-        if "type == kTypeAaaa" in text:
-            text = text.replace("type == kTypeAaaa", "type == 0", 1)
+        if "clazz == kClassIn && type == kTypeAaaa" in text:
+            text = text.replace("clazz == kClassIn && type == kTypeAaaa",
+                                "clazz == kClassIn && type == 0", 1)
             impl.write_text(text, encoding="utf-8")
             record("cdn_dns", "漏掉 AAAA 解析必红",
                    _gate_exit("check_cdn_dns", root4) != 0)

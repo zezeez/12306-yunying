@@ -115,10 +115,21 @@ def main() -> int:
                     f"cdnprobe.cpp:{line_no}: 延迟回调不得用 [=]/[&] 隐式捕获 this，"
                     "须具名捕获 QPointer self")
 
-    # 4. Controller 网络线程禁止 waitFor*（注释已剔除）。
+    # 4. 事件循环路径禁止 waitFor*；仅析构期允许有界 waitForFinished（M-03）。
+    #    析构期没有事件循环，QProcess::state() 不会随事件刷新，msleep 轮询
+    #    state() 必然空转耗尽预算；kill() 后有界 waitForFinished 几十毫秒收口。
+    dtor_body = function_body(proxy, r"Controller::~Controller\(")
+    if dtor_body is None:
+        problems.append("cdnproxy.cpp: 无法定位 Controller::~Controller() 实现")
+    elif ("waitForFinished(kDestructKillWaitMs)" not in dtor_body
+          or "QThread::msleep" in dtor_body):
+        problems.append(
+            "cdnproxy.cpp: 析构期须 kill() 后有界 waitForFinished(kDestructKillWaitMs)，"
+            "不得 msleep 轮询 state()")
+    event_loop_code = proxy.replace(dtor_body or "", "")
     for name in ("waitForStarted", "waitForFinished"):
-        if name in proxy:
-            problems.append(f"cdnproxy.cpp: 网络线程禁止 {name}")
+        if name in event_loop_code:
+            problems.append(f"cdnproxy.cpp: 网络线程事件循环路径禁止 {name}")
 
     # 5. 代次与进程身份双重校验。
     if "m_generation" not in proxy_h:
@@ -162,6 +173,26 @@ def main() -> int:
     if "void Controller::onTerminatedFinished" not in proxy:
         problems.append("cdnproxy.cpp: 缺少旧进程终止完成收口 onTerminatedFinished()")
 
+    # M-04：kill 预算耗尽不得回收存活进程或启动新进程，须保持 Stopping 低频轮询。
+    for required in ("setKillWaitBudgetMs", "setTerminateGraceMsForTest",
+                     "setProcessStateProbeForTest", "m_killWaitWarned"):
+        if required not in proxy_h:
+            problems.append(f"cdnproxy.h: 缺少 {required}（M-04 注入/告警契约）")
+    wait_body = function_body(proxy, r"void Controller::waitAfterKill\(")
+    if wait_body is None:
+        problems.append("cdnproxy.cpp: 无法定位 Controller::waitAfterKill() 实现")
+    else:
+        exhausted = wait_body.find("elapsed >= budget")
+        if exhausted < 0:
+            problems.append("cdnproxy.cpp: waitAfterKill 缺少预算耗尽判定")
+        else:
+            tail = wait_body[exhausted:]
+            for banned in ("onTerminatedFinished", "finalizeProcess", "startPendingConfig"):
+                if banned in tail:
+                    problems.append(f"cdnproxy.cpp: waitAfterKill 预算耗尽分支禁止 {banned}")
+            if "QTimer::singleShot(kKillPollExpiredMs" not in tail:
+                problems.append("cdnproxy.cpp: 预算耗尽后须低频轮询等待进程真正退出")
+
     # F20：独立 cdnproxy helper 的 CONNECT 阶段同样不得阻塞事件循环；
     # 头长上限必须按 "\r\n\r\n" 位置判定，而不是等攒满才检查。
     helper = root / "cdnproxy/main.cpp"
@@ -189,7 +220,8 @@ def main() -> int:
     tests = (root / "tests/net/cdn/tst_cdn.cpp").read_text(encoding="utf-8", errors="replace")
     for case in ("destroyWithInFlightSocketIsSafe", "controllerFailedToStartIsReported",
                  "fakeProcessNeverSignalsStartedTimesOut", "lateFinishedFromOldGenerationIsIgnored",
-                 "oldProcessIsReclaimedAfterRestart"):
+                 "oldProcessIsReclaimedAfterRestart",
+                 "killBudgetExhaustionNeverStartsSecondProcess"):
         if case not in tests:
             problems.append(f"tests/net/cdn/tst_cdn.cpp: 缺少评审 13 用例 {case}")
 

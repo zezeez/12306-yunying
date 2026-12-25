@@ -231,17 +231,26 @@ void NetworkStack::applyCdnConfig(bool enabled, int port, const QString &ipText)
         }
     }
 
-    // #9：归一化后的配置与上一轮生效配置完全相同就直接返回。端口框多次点应用、
-    // 节点下拉框重复选中、启动恢复等路径不会再作废探测代次、停代理、重解析、
-    // 重启探测（Windows 上停代理子进程有最多 3.5s 的有界等待，重复重建代价高）。
-    if (m_cdnConfigInitialized && m_cdnConfigEnabled == config.enabled
-        && m_cdnConfigPort == config.port && m_cdnConfigAddresses == config.addresses) {
+    // #9 / M-05：缓存只记录「已生效配置」而非「本次请求配置」，并且只有在代理
+    // 确实处于生效状态时才短路。端口框多次点应用、节点下拉框重复选中、启动恢复
+    // 等路径不会重复探测重启；而探测失败、助手找不到/崩溃/被杀后再次点「应用节点」
+    // 必须重新探测重启，绝不静默返回。
+    const bool sameConfig = m_cdnConfigInitialized && m_cdnConfigEnabled == config.enabled
+        && m_cdnConfigPort == config.port && m_cdnConfigAddresses == config.addresses;
+    const bool proxyActive = !config.enabled
+        || (m_cdnProxy != nullptr && m_cdnProxy->isRunning()
+            && m_cdnRuntime != nullptr && m_cdnRuntime->enabled());
+    if (sameConfig && proxyActive) {
         return;
     }
-    m_cdnConfigInitialized = true;
-    m_cdnConfigEnabled = config.enabled;
-    m_cdnConfigPort = config.port;
-    m_cdnConfigAddresses = config.addresses;
+
+    // 直连配置无需探测，可立即认定为已生效；启用配置要等探测通过后才写缓存。
+    if (!config.enabled) {
+        m_cdnConfigInitialized = true;
+        m_cdnConfigEnabled = false;
+        m_cdnConfigPort = config.port;
+        m_cdnConfigAddresses.clear();
+    }
 
     // 每次配置真正变化才作废上一轮探测：迟到的结果不能启动已经关掉的代理。
     m_cdnGeneration.invalidate();
@@ -269,6 +278,10 @@ void NetworkStack::applyCdnConfig(bool enabled, int port, const QString &ipText)
     m_logBus.post(QObject::tr("正在测试 %1 个 CDN 节点（每个最长 %2 ms）...")
                       .arg(config.addresses.size()).arg(cdn::kProbeTimeoutMs));
     if (!m_cdnProber) {
+        m_cdnConfigInitialized = true;
+        m_cdnConfigEnabled = config.enabled;
+        m_cdnConfigPort = config.port;
+        m_cdnConfigAddresses = config.addresses;
         if (m_cdnProxy) {
             m_cdnProxy->apply(config);
         }
@@ -283,8 +296,16 @@ void NetworkStack::applyCdnConfig(bool enabled, int port, const QString &ipText)
         tested.addresses = available;
         if (available.isEmpty()) {
             tested.enabled = false;
+            // 探测失败不能把请求配置写进缓存，否则网络恢复后重试会被短路吞掉。
+            m_cdnConfigInitialized = false;
             m_logBus.post(QObject::tr("没有可用的 CDN 节点，请求保持直连"));
         } else {
+            // 探测通过并即将提交给 Controller，才把这份配置记为已生效。
+            // Controller 若随后启动失败，其 runtime 仍为 false，下次 apply 不会短路。
+            m_cdnConfigInitialized = true;
+            m_cdnConfigEnabled = true;
+            m_cdnConfigPort = tested.port;
+            m_cdnConfigAddresses = available;
             m_logBus.post(QObject::tr("CDN 节点测试通过：启用 %1 个可用节点")
                               .arg(available.size()));
         }
@@ -528,6 +549,12 @@ void NetworkStack::setQueryBaseUrlForTest(const QString &url)
         m_http->setSessionCookieHostAllowed(
             [host](const QString &candidate) { return candidate.compare(host, Qt::CaseInsensitive) == 0; });
     }
+}
+
+void NetworkStack::setCdnProbeForTest(CdnProbeHook probe)
+{
+    m_cdnProber.reset(new cdn::Prober(&m_logBus, std::move(probe),
+                                      cdn::kProbeTimeoutMs, this));
 }
 
 void NetworkStack::shutdown()
