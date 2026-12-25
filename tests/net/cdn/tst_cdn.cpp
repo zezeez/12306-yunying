@@ -15,6 +15,8 @@
 #include <QUdpSocket>
 #include <QTimer>
 
+#include <memory>
+
 #include "core/log/log_bus.h"
 #include "net/cdn/cdnprobe.h"
 #include "net/cdn/cdnproxy.h"
@@ -37,22 +39,29 @@ public:
     QProcess::ProcessState fakeState() const { return m_state; }
     QProcess::ExitStatus fakeExitStatus() const { return m_exitStatus; }
     int fakeExitCode() const { return m_exitCode; }
-    int terminateCalls() const { return m_terminateCalls; }
-    int killCalls() const { return m_killCalls; }
+    // 计数放在可共享的堆对象里：Controller 收口后会 deleteLater 旧 QProcess，
+    // 测试持有 counters() 的 shared_ptr 即可在进程被回收后继续安全读计数。
+    struct Counters {
+        int terminateCalls = 0;
+        int killCalls = 0;
+    };
+    std::shared_ptr<Counters> counters() const { return m_counters; }
+    int terminateCalls() const { return m_counters->terminateCalls; }
+    int killCalls() const { return m_counters->killCalls; }
     void setExitOnTerminate(bool enabled) { m_exitOnTerminate = enabled; }
     void setExitOnKill(bool enabled) { m_exitOnKill = enabled; }
     void setAutoFinishOnExit(bool enabled) { m_autoFinishOnExit = enabled; }
 
     void fakeTerminate()
     {
-        ++m_terminateCalls;
+        ++m_counters->terminateCalls;
         if (m_exitOnTerminate) {
             markExited(0, NormalExit);
         }
     }
     void fakeKill()
     {
-        ++m_killCalls;
+        ++m_counters->killCalls;
         if (m_exitOnKill) {
             markExited(1, CrashExit);
         }
@@ -99,8 +108,7 @@ private:
     QProcess::ProcessState m_state = QProcess::NotRunning;
     QProcess::ExitStatus m_exitStatus = QProcess::NormalExit;
     int m_exitCode = 0;
-    int m_terminateCalls = 0;
-    int m_killCalls = 0;
+    const std::shared_ptr<Counters> m_counters = std::make_shared<Counters>();
     bool m_exitOnTerminate = true;
     bool m_exitOnKill = true;
     bool m_autoFinishOnExit = true;
@@ -1152,11 +1160,13 @@ void CdnTest::terminateGraceExpiresThenKillFallbackRestarts()
     controller.setStdoutReader(readyTextFor);
 
     QList<FakeProcess *> spawned;
+    std::shared_ptr<FakeProcess::Counters> firstCounters;
     controller.setProcessFactory([&](QObject *parent) {
         auto *fake = new FakeProcess(parent);
         if (spawned.isEmpty()) {
             fake->setExitOnTerminate(false);
             fake->setAutoFinishOnExit(false); // 不发 finished，强制走 waitAfterKill 轮询
+            firstCounters = fake->counters();
         }
         spawned.append(fake);
         return static_cast<QProcess *>(fake);
@@ -1179,9 +1189,11 @@ void CdnTest::terminateGraceExpiresThenKillFallbackRestarts()
     QElapsedTimer elapsed;
     elapsed.start();
     controller.apply(second);
-    QCOMPARE(spawned.at(0)->terminateCalls(), 1);
-    QCOMPARE(spawned.at(0)->killCalls(), 0); // 宽限期未到不得强杀
-    QVERIFY(waitFor([&]() { return spawned.at(0)->killCalls() == 1; }, 1000));
+    QCOMPARE(firstCounters->terminateCalls, 1);
+    QCOMPARE(firstCounters->killCalls, 0); // 宽限期未到不得强杀
+    // 收口路径会对旧 FakeProcess 调 deleteLater，processEvents 派发 DeferredDelete
+    // 后 spawned.at(0) 即悬空；通过共享计数读强杀次数，避免 use-after-free。
+    QVERIFY(waitFor([&]() { return firstCounters->killCalls == 1; }, 1000));
     QVERIFY2(elapsed.elapsed() >= 30, "必须在宽限期后才 kill，不得立即强杀");
     QVERIFY(waitFor([&]() {
         return spawned.size() == 2 && runtime.enabled() && runtime.port() == 9222;
