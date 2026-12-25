@@ -10,9 +10,12 @@
 #include <QPointer>
 #include <QProcess>
 #include <QSslSocket>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QUdpSocket>
 #include <QTimer>
 
+#include "core/log/log_bus.h"
 #include "net/cdn/cdnprobe.h"
 #include "net/cdn/cdnproxy.h"
 #include "net/cdn/dns_a.h"
@@ -184,6 +187,8 @@ private slots:
     // HTTPDNS 双模式：代表客户端 IP 派生、请求构造与响应解析、模式切换。
     void httpDnsClientIpsDerivedFromProvincialDns();
     void httpDnsRequestAndResponseParsing();
+    // M-06：HTTPDNS 响应长度上限、2xx/Content-Length/chunked 完整性与失败计数。
+    void httpDnsResponseCompleteness();
     void cdnDnsQueryForRegionSwitchesMode();
 };
 
@@ -1021,6 +1026,81 @@ void CdnTest::killBudgetExhaustionNeverStartsSecondProcess()
     fakeAlive = false;
     QVERIFY(waitFor([&]() { return spawned.size() == 2; }, 2000));
     controller.stop();
+}
+
+void CdnTest::httpDnsResponseCompleteness()
+{
+    QStringList ips;
+    const QByteArray okLength = "HTTP/1.1 200 OK\r\nContent-Length: 20\r\n\r\n"
+                                "1.2.3.4;5.6.7.8;1.2.3.4";
+    QVERIFY(net::cdn::parseHttpDnsResponse(okLength, false, ips));
+    QCOMPARE(ips, QStringList({ QStringLiteral("1.2.3.4"), QStringLiteral("5.6.7.8") }));
+    QVERIFY(!net::cdn::parseHttpDnsResponse(
+        "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n1.2.3.4", true, ips));
+    QVERIFY(!net::cdn::parseHttpDnsResponse(
+        "HTTP/1.1 502 Bad Gateway\r\nContent-Length: 7\r\n\r\n1.2.3.4", true, ips));
+    const QByteArray chunked = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
+                               "7\r\n1.2.3.4\r\n8\r\n;5.6.7.8\r\n0\r\n\r\n";
+    QVERIFY(net::cdn::parseHttpDnsResponse(chunked, false, ips));
+    QCOMPARE(ips, QStringList({ QStringLiteral("1.2.3.4"), QStringLiteral("5.6.7.8") }));
+    QVERIFY(!net::cdn::parseHttpDnsResponse(
+        "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n7\r\n1.2.3.4\r\n", true, ips));
+
+    // 注入本地假 HTTPDNS 端点：验证连接拒绝、非 2xx、chunked 与超限的收口计数。
+    auto runCase = [&](const QByteArray &reply, bool listen,
+                       const QStringList &expectedIps, const QString &expectedLog) {
+        QTcpServer server;
+        quint16 port = 1;
+        if (listen) {
+            QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+            port = server.serverPort();
+        }
+        core::LogBus log;
+        QString lastLog;
+        connect(&log, &core::LogBus::messageLogged, this,
+                [&](const QDateTime &, const QString &msg) {
+                    if (msg.contains(QStringLiteral("CDN DNS 解析"))) {
+                        lastLog = msg;
+                    }
+                });
+        net::cdn::DnsResolver resolver(&log, {}, 1500);
+        resolver.setHttpDnsEndpointForTest(QStringLiteral("127.0.0.1"), port);
+        QStringList collected;
+        int callbacks = 0;
+        net::CdnDnsQuery query;
+        query.mode = QString::fromLatin1(net::kCdnDnsModeHttpDns);
+        query.clientIps = { QStringLiteral("1.2.3.4") };
+        resolver.start([&](const QStringList &addresses) {
+            collected = addresses;
+            ++callbacks;
+        }, query);
+        if (listen) {
+            QVERIFY(waitFor([&]() { return server.hasPendingConnections(); }));
+            QTcpSocket *peer = server.nextPendingConnection();
+            QVERIFY(peer != nullptr);
+            peer->write(reply);
+            peer->flush();
+            // 给客户端一个事件循环批次读完响应再 FIN，避免回环 TCP 直接 RST。
+            QTimer::singleShot(20, peer, [peer]() { peer->disconnectFromHost(); });
+        }
+        QVERIFY(waitFor([&]() { return callbacks == 1; }, 3000));
+        QCOMPARE(collected, expectedIps);
+        QVERIFY2(lastLog.contains(expectedLog), qPrintable(lastLog));
+    };
+
+    // 连接不可达（REJECT 或超时丢弃）都必须计入「无应答」而非「应答」；
+    // 两者区别只在失败细分计数（REJECT 记失败 1、超时丢弃记失败 0）。
+    runCase(QByteArray(), false, QStringList(),
+            QStringLiteral("发出 1 条查询，应答 0 / 无应答 1，得到 0 条地址记录"));
+    runCase(chunked, true, QStringList({ QStringLiteral("1.2.3.4"), QStringLiteral("5.6.7.8") }),
+            QStringLiteral("发出 1 条查询，应答 1 / 无应答 0，得到 2 条地址记录（A/AAAA，失败 0）"));
+    runCase("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 7\r\n\r\n1.2.3.4", true,
+            QStringList(),
+            QStringLiteral("发出 1 条查询，应答 0 / 无应答 1，得到 0 条地址记录（A/AAAA，失败 1）"));
+    const QByteArray oversized = QByteArray("HTTP/1.1 200 OK\r\nContent-Length: 70000\r\n\r\n")
+                                 + QByteArray(70000, 'x');
+    runCase(oversized, true, QStringList(),
+            QStringLiteral("发出 1 条查询，应答 0 / 无应答 1，得到 0 条地址记录（A/AAAA，失败 1）"));
 }
 
 QTEST_MAIN(CdnTest)

@@ -1,5 +1,9 @@
 #include <QApplication>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QLabel>
 #include <QLineEdit>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSignalSpy>
 #include <QStringList>
@@ -10,6 +14,7 @@
 #include "app/state/selectionmodel.h"
 #include "app/views/dialogs/passengerdialog.h"
 #include "app/views/dialogs/trainnodialog.h"
+#include "app/views/dialogs/settings/cdnsettingspage.h"
 #include "app/views/dialogs/settings/paysettingspage.h"
 #include "app/views/widgets/customlabel.h"
 #include "app/views/widgets/doublelistwidget.h"
@@ -127,6 +132,8 @@ private slots:
     // E14：两个曾经触发堆损坏的控件必须能构造/析构并挂进布局树。
     void multiAreaLabelConstructsAndOwnsLayout();
     void paySettingsPageBuildsIntoLayout();
+    // M-11/M-12/M-13 与第 11 条：CDN 设置页终态反馈、关闭态可测试与选中语义。
+    void cdnSettingsPageStateAndTerminalFeedback();
     // D1/D2/D3：查询面板状态一致性。
     void autoRefreshRestorePublishesFactEvenWhileBlocked();
     void showPriceToggledSignalFollowsMenuAction();
@@ -374,6 +381,87 @@ void TstWidgets::paySettingsPageBuildsIntoLayout()
     QWidget *pageWidget = tabs.widget(0);
     QVERIFY(pageWidget != nullptr);
     QVERIFY(pageWidget->layout() != nullptr);
+}
+
+void TstWidgets::cdnSettingsPageStateAndTerminalFeedback()
+{
+    ConfigData config;
+    core::ConfigService service;
+    QTabWidget tabs;
+    app::CdnSettingsPage page(service, &config, nullptr);
+    page.build(&tabs);
+    QWidget *root = tabs.widget(0);
+    QVERIFY(root != nullptr);
+
+    QCheckBox *enableCb = root->findChild<QCheckBox *>();
+    QComboBox *ipCombo = root->findChild<QComboBox *>(QStringLiteral("cdnNodeCombo"));
+    QPlainTextEdit *ipEdit = root->findChild<QPlainTextEdit *>();
+    QVERIFY(enableCb != nullptr && ipCombo != nullptr && ipEdit != nullptr);
+    QPushButton *testPb = nullptr;
+    QPushButton *applyPb = nullptr;
+    for (QPushButton *pb : root->findChildren<QPushButton *>()) {
+        if (pb->text() == QStringLiteral("测试节点")) {
+            testPb = pb;
+        } else if (pb->text() == QStringLiteral("应用节点")) {
+            applyPb = pb;
+        }
+    }
+    QVERIFY(testPb != nullptr && applyPb != nullptr);
+    // 布局添加顺序：hint → m_summary → m_testResult，三者共用 settingsHint 样式名。
+    const QList<QLabel *> hints = root->findChildren<QLabel *>(QStringLiteral("settingsHint"));
+    QVERIFY(hints.size() >= 3);
+    QLabel *result = hints.at(2);
+
+    // M-13：默认关闭态仍可编辑、测试；按钮可用，不会出现「输入全禁用但按钮可点」的死路。
+    QVERIFY(!enableCb->isChecked());
+    QVERIFY(ipEdit->isEnabled() && testPb->isEnabled() && applyPb->isEnabled());
+
+    QSignalSpy changed(&page, &app::CdnSettingsPage::cdnConfigChanged);
+    QSignalSpy testReq(&page, &app::CdnSettingsPage::cdnTestRequested);
+    QSignalSpy enabledFromOff(&page, &app::CdnSettingsPage::cdnEnabledFromOff);
+
+    ipEdit->setPlainText(QStringLiteral("1.2.3.4"));
+    testPb->click();
+    QCOMPARE(testReq.size(), 1);
+    QCOMPARE(changed.size(), 0);
+    QCOMPARE(service.value(core::kCdnProxyEnabled, true).toBool(), false);
+
+    // M-11/M-12：空结果与全部重复都必须写终态，不能停在「正在获取…」。
+    page.appendDnsAddresses(QStringList());
+    QVERIFY(result->text().contains(QStringLiteral("未获取到节点")));
+    page.appendDnsAddresses({ QStringLiteral("1.2.3.4"), QStringLiteral("5.6.7.8") });
+    QVERIFY(result->text().contains(QStringLiteral("新增 2 个")));
+    QCOMPARE(service.value(core::kCdnProxySelectedIp).toString(), QStringLiteral("1.2.3.4"));
+    QCOMPARE(changed.size(), 0);
+    page.appendDnsAddresses({ QStringLiteral("1.2.3.4") });
+    QVERIFY(result->text().contains(QStringLiteral("均已在列表中")));
+
+    // 第 11 条：新解析结果自动选中首条新节点并同步 selected_ip，但不自动应用。
+    page.appendDnsAddresses({ QStringLiteral("9.9.9.9") });
+    QCOMPARE(service.value(core::kCdnProxySelectedIp).toString(), QStringLiteral("9.9.9.9"));
+    QCOMPARE(ipCombo->currentData().toString(), QStringLiteral("9.9.9.9"));
+    QCOMPARE(changed.size(), 0);
+    // 下拉切换同样只改选中项，生效统一由「应用节点」触发。
+    ipCombo->setCurrentIndex(0);
+    QCOMPARE(service.value(core::kCdnProxySelectedIp).toString(), QStringLiteral("1.2.3.4"));
+    QCOMPARE(changed.size(), 0);
+    applyPb->click();
+    QCOMPARE(changed.size(), 0); // 关闭态只保存配置
+    QCOMPARE(service.value(core::kCdnProxyEnabled, true).toBool(), false);
+
+    enableCb->setChecked(true);
+    QCOMPARE(service.value(core::kCdnProxyEnabled, false).toBool(), true);
+    QCOMPARE(changed.size(), 1);
+    QCOMPARE(enabledFromOff.size(), 1);
+
+    // 无可用节点时勾选启用必须回滚，避免复选框与配置分叉。
+    service.setValue(core::kCdnProxySelectedIp, QString());
+    enableCb->setChecked(false);
+    QCOMPARE(changed.size(), 2);
+    enableCb->setChecked(true);
+    QVERIFY(!enableCb->isChecked());
+    QCOMPARE(service.value(core::kCdnProxyEnabled, true).toBool(), false);
+    QCOMPARE(changed.size(), 2);
 }
 
 namespace {

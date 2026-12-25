@@ -71,6 +71,8 @@ signals:
     void testFinished(const QStringList &available, const QStringList &rejected);
     // DNS 解析结束，已在界面线程；窗口把它转发给设置对话框追加到下拉框。
     void dnsAddressesReady(const QStringList &addresses);
+    // M-11/M-12：在途 DNS 被取消，窗口据此结束设置页的「正在获取…」文案。
+    void dnsCancelled();
     // 地理位置查询结束，已在界面线程；窗口转发给设置对话框更新对应条目。
     void ipLocationReady(const QMap<QString, QString> &locations);
 

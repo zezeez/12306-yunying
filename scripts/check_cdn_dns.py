@@ -111,6 +111,14 @@ def findings(root: Path) -> list[str]:
                   "parseRecords(packet, id"):
         if token not in impl:
             problems.append(f"dns_a.cpp 缺少 UDP 安全校验契约 {token}")
+    # M-06：HTTPDNS 响应 64 KiB 硬上限、2xx/Content-Length/chunked 完整性、
+    # 连接失败计入无应答而非应答；正常 FIN 的 RemoteHostClosedError 不得误判失败。
+    for token in ("kMaxHttpResponseBytes", "parseHttpDnsResponse",
+                  "m_failed", "RemoteHostClosedError", "失败 %7"):
+        if token not in impl:
+            problems.append(f"dns_a.cpp 缺少 M-06 HTTPDNS 响应完整性契约 {token}")
+    if "parseHttpDnsResponse" not in header:
+        problems.append("dns_a.h 缺少 parseHttpDnsResponse 声明")
     if "onReply(-1, 0," in impl:
         problems.append("dns_a.cpp 生产回包不得从报文头自证事务号")
     if "self->m_socket->hasPendingDatagrams()" in impl:
@@ -273,12 +281,33 @@ def findings(root: Path) -> list[str]:
     if append is None:
         problems.append("cdnsettingspage.cpp 缺少 appendDnsAddresses 实现")
     else:
-        for token in ("addAddressesToCombo", "requestLocationsForPending"):
+        for token in ("addAddressesToCombo", "requestLocationsForPending",
+                      "addresses.isEmpty()", "added.isEmpty()", "DNS 解析完成"):
             if token not in append:
                 problems.append(f"appendDnsAddresses 缺少 {token}")
         for token in ("m_ipEdit", "kCdnProxyIpList", "cdnConfigChanged"):
             if token in append:
                 problems.append(f"appendDnsAddresses 不得触碰 {token}")
+    # M-11/M-12：空结果/全部重复都要写终态；取消与重开窗口清理「正在获取…」。
+    sd_cpp_text = (root / "src/app/views/dialogs/settingdialog.cpp").read_text(encoding="utf-8")
+    if "clearStaleProgress" not in page_h or "clearStaleProgress" not in sd_cpp_text:
+        problems.append("设置页/对话框缺少 clearStaleProgress（重开时清理残留进度文案）")
+    ctrl_h = (root / "include/app/controllers/cdnsettingscontroller.h").read_text(encoding="utf-8")
+    ctrl_cpp = (root / "src/app/controllers/cdnsettingscontroller.cpp").read_text(encoding="utf-8")
+    if "dnsCancelled" not in ctrl_h or "emit dnsCancelled()" not in ctrl_cpp:
+        problems.append("cdnsettingscontroller 缺少 dnsCancelled 信号（取消 DNS 须给终态）")
+    # M-13：关闭态仍可编辑、测试；缺节点时勾选启用必须回滚；按钮纳入成员管理。
+    enabled_body = function_body(page, r"void CdnSettingsPage::refreshControlsEnabled\s*\(")
+    if enabled_body is None or ("m_testPb->setEnabled(true)" not in enabled_body
+                                or "m_applyPb->setEnabled(true)" not in enabled_body):
+        problems.append("cdnsettingspage.cpp 关闭态须保持测试/应用按钮与配置控件可用")
+    if "m_enableCb->setChecked(false)" not in page:
+        problems.append("cdnsettingspage.cpp 缺节点时勾选启用须回滚复选框")
+    # 第 11 条：新节点自动选中首条新增并同步 selected_ip，切换与应用收敛为按钮生效。
+    if "m_ipCombo->findData(added.first())" not in page:
+        problems.append("addAddressesToCombo 须自动选中首条新增节点并同步 selected_ip")
+    if "setting.setValue(core::kCdnProxySelectedIp, ip);" not in page:
+        problems.append("下拉框切换节点须同步 selected_ip 且不自动触发 cdnConfigChanged")
 
     tested = function_body(page, r"void CdnSettingsPage::showTestResult\s*\(")
     if tested is None:
@@ -421,6 +450,7 @@ def findings(root: Path) -> list[str]:
                  "dnsAaaaFormatCompressesZeroRun", "dnsResolverAggregatesAndDeduplicates",
                  "dnsParseIpLocation", "dnsIpLocationResolverAggregates",
                  "dnsResolverUsesOnlyProvidedServers", "dnsUdpRejectsSpoofedSourceAndQuestion",
+                 "httpDnsResponseCompleteness",
                  "dnsRegionTableHasAllProvincesAndIsp",
                  "httpDnsClientIpsDerivedFromProvincialDns", "httpDnsRequestAndResponseParsing",
                  "cdnDnsQueryForRegionSwitchesMode"):

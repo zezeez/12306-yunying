@@ -74,12 +74,11 @@ void CdnSettingsPage::build(QTabWidget *tab)
     m_ipEdit->setMinimumHeight(150);
     m_ipEdit->setToolTip(tr("留空表示不使用节点；# 开头的行会被忽略"));
 
-    QPushButton *testPb = new QPushButton(tr("测试节点"));
-    testPb->setToolTip(tr("只测试不启用：按 kyfw.12306.cn 校验证书，3 秒超时"));
+    m_testPb = new QPushButton(tr("测试节点"));
+    m_testPb->setToolTip(tr("只测试不启用：按 kyfw.12306.cn 校验证书，3 秒超时"));
 
-    QPushButton *applyPb = new QPushButton(tr("应用节点"));
-    applyPb->setToolTip(tr("先测试节点可用性（按 kyfw.12306.cn 校验证书，3 秒超时），"
-                           "测试完成后用可用节点重启本地代理"));
+    m_applyPb = new QPushButton(tr("应用节点"));
+    m_applyPb->setToolTip(tr("把当前选中节点投递给本地代理；未启用时仅保存配置，不自动启动代理"));
 
     m_summary = new QLabel;
     m_summary->setObjectName(QStringLiteral("settingsHint"));
@@ -95,6 +94,21 @@ void CdnSettingsPage::build(QTabWidget *tab)
 
     connect(m_enableCb, &QCheckBox::toggled, this, [this](bool checked) {
         core::ConfigService &setting = m_settings;
+        if (checked) {
+            // M-13：没有可用选中节点时拒绝启用，避免勾选态与 enabled=true 落盘
+            // 但代理无法启动（parseConfig 拒绝）的状态分叉。
+            const QString selectedIp =
+                setting.value(core::kCdnProxySelectedIp, QString()).toString().trimmed();
+            if (selectedIp.isEmpty()) {
+                const QSignalBlocker block(m_enableCb);
+                m_enableCb->setChecked(false);
+                refreshControlsEnabled();
+                if (m_testResult != nullptr) {
+                    m_testResult->setText(tr("请先解析或选择可用节点，再启用 CDN 节点调度。"));
+                }
+                return;
+            }
+        }
         setting.setValue(core::kCdnProxyEnabled, checked);
         refreshControlsEnabled();
         refreshSummary();
@@ -102,7 +116,12 @@ void CdnSettingsPage::build(QTabWidget *tab)
         // 从关到开：触发一次 DNS 地址解析，把节点补进下拉单选框。
         // 初始化时 QSignalBlocker 已挡住 toggled，不会在构建期误触发。
         if (checked) {
+            if (m_testResult != nullptr) {
+                m_testResult->setText(tr("正在按所选解析方式获取节点…"));
+            }
             emit cdnEnabledFromOff();
+        } else if (m_testResult != nullptr) {
+            m_testResult->setText(tr("已关闭 CDN 节点调度，请求恢复直连。"));
         }
     });
     connect(m_portSb, qOverload<int>(&QSpinBox::valueChanged), this, [this](int port) {
@@ -126,8 +145,12 @@ void CdnSettingsPage::build(QTabWidget *tab)
                 }
                 core::ConfigService &setting = m_settings;
                 setting.setValue(core::kCdnProxySelectedIp, ip);
-                // 用户主动切换节点：立即让 cdnproxy 切到新 IP。
-                emit cdnConfigChanged();
+                refreshSummary();
+                // 第 11 条：切换只改选中项，真正生效统一由「应用节点」按钮触发，
+                // 避免"选择即生效"与"点击应用节点生效"两套语义并存。
+                if (m_testResult != nullptr) {
+                    m_testResult->setText(tr("已选中节点 %1，点击“应用节点”生效。").arg(ip));
+                }
             });
     connect(m_regionCombo, qOverload<int>(&QComboBox::currentIndexChanged), this,
             [this](int index) {
@@ -157,7 +180,7 @@ void CdnSettingsPage::build(QTabWidget *tab)
                 // 切换模式后按当前地域重新解析，不自动启用代理。
                 emit cdnRegionDnsRequested(key);
             });
-    connect(testPb, &QPushButton::clicked, this, [this]() {
+    connect(m_testPb, &QPushButton::clicked, this, [this]() {
         const QString text = m_ipEdit->toPlainText();
         m_settings.setValue(core::kCdnProxyIpList, text);
         const QStringList lines = text.split(QLatin1Char('\n'));
@@ -171,14 +194,23 @@ void CdnSettingsPage::build(QTabWidget *tab)
         m_testResult->setText(tr("正在测试 %1 个节点…").arg(count));
         emit cdnTestRequested(text);
     });
-    connect(applyPb, &QPushButton::clicked, this, [this]() {
+    connect(m_applyPb, &QPushButton::clicked, this, [this]() {
         core::ConfigService &setting = m_settings;
         setting.setValue(core::kCdnProxyIpList, m_ipEdit->toPlainText());
         const QString ip = currentSelectedIp();
         if (!ip.isEmpty()) {
             setting.setValue(core::kCdnProxySelectedIp, ip);
         }
-        emit cdnConfigChanged();
+        refreshSummary();
+        // M-13：未启用时只保存配置，不写 enabled=true、不触发代理重建。
+        if (m_enableCb != nullptr && m_enableCb->isChecked()) {
+            emit cdnConfigChanged();
+            if (m_testResult != nullptr) {
+                m_testResult->setText(tr("已应用节点 %1。").arg(ip.isEmpty() ? tr("无") : ip));
+            }
+        } else if (m_testResult != nullptr) {
+            m_testResult->setText(tr("CDN 未启用，已保存节点配置；勾选“启用 CDN 节点调度”后生效。"));
+        }
     });
 
     core::ConfigService &setting = m_settings;
@@ -236,8 +268,8 @@ void CdnSettingsPage::build(QTabWidget *tab)
     layout->addWidget(m_testResult);
     QHBoxLayout *buttonRow = new QHBoxLayout;
     buttonRow->addStretch();
-    buttonRow->addWidget(testPb);
-    buttonRow->addWidget(applyPb);
+    buttonRow->addWidget(m_testPb);
+    buttonRow->addWidget(m_applyPb);
     layout->addLayout(buttonRow);
     layout->addStretch();
 
@@ -282,9 +314,30 @@ void CdnSettingsPage::appendDnsAddresses(const QStringList &addresses)
     // 统一查「所有还没带位置文字的条目」：既含本次新增，也含 build() 阶段
     // 从配置恢复、尚未补查位置的首项。
     requestLocationsForPending();
-    if (m_testResult != nullptr && !added.isEmpty()) {
-        m_testResult->setText(tr("DNS 解析完成：新增 %1 个可选节点（点击“应用节点”生效）。")
-                                  .arg(added.size()));
+    // M-11/M-12：无论有无新增都必须写终态，否则空结果/全部重复会让文案
+    // 永久停在「正在获取…」。
+    if (m_testResult == nullptr) {
+        return;
+    }
+    const QString selected = currentSelectedIp();
+    const QString selectedText = selected.isEmpty() ? tr("无") : selected;
+    if (addresses.isEmpty()) {
+        m_testResult->setText(tr("DNS 解析完成：未获取到节点，请检查网络或解析方式。"));
+    } else if (added.isEmpty()) {
+        m_testResult->setText(tr("DNS 解析完成：%1 个节点均已在列表中，当前选中：%2；"
+                                 "可在下拉框切换并点“应用节点”。")
+                                  .arg(addresses.size()).arg(selectedText));
+    } else {
+        m_testResult->setText(tr("DNS 解析完成：新增 %1 个可选节点，已选中：%2"
+                                 "（点击“应用节点”生效）。")
+                                  .arg(added.size()).arg(selectedText));
+    }
+}
+
+void CdnSettingsPage::clearStaleProgress()
+{
+    if (m_testResult != nullptr && m_testResult->text().contains(QStringLiteral("正在"))) {
+        m_testResult->setText(tr("DNS 解析未完成，可重新选择地域或解析方式重试。"));
     }
 }
 
@@ -332,14 +385,16 @@ QStringList CdnSettingsPage::addAddressesToCombo(const QStringList &addresses)
         m_ipCombo->addItem(ip, ip);
         added.append(ip);
     }
-    if (!added.isEmpty() && m_ipCombo->currentIndex() < 0) {
-        m_ipCombo->setCurrentIndex(0);
-    }
-    // 首 item 落库但不触发 cdnConfigChanged：与旧行为一致，不自动重启代理。
-    if (!added.isEmpty() && setting.value(core::kCdnProxySelectedIp).toString().isEmpty()) {
-        const int index = m_ipCombo->currentIndex();
-        if (index >= 0) {
-            setting.setValue(core::kCdnProxySelectedIp, m_ipCombo->itemData(index).toString());
+    if (!added.isEmpty()) {
+        // 第 11 条：新解析出的节点自动选中首条新增项并同步 selected_ip，
+        // 但绝不触发 cdnConfigChanged（生效统一由「应用节点」按钮完成）。
+        const int firstAdded = m_ipCombo->findData(added.first());
+        if (firstAdded >= 0) {
+            m_ipCombo->setCurrentIndex(firstAdded);
+        }
+        const QString selected = currentSelectedIp();
+        if (!selected.isEmpty()) {
+            setting.setValue(core::kCdnProxySelectedIp, selected);
         }
     }
     refreshSummary();
@@ -382,21 +437,29 @@ void CdnSettingsPage::requestLocationsForPending()
 
 void CdnSettingsPage::refreshControlsEnabled()
 {
-    const bool enabled = m_enableCb != nullptr && m_enableCb->isChecked();
+    // M-13：把「配置可编辑/可测试」与「代理已启用」拆开。关闭态仍可编辑端口、
+    // 地域、解析方式、节点并测试/解析；只有勾选启用才写 enabled=true 并启动代理。
+    // testPb / applyPb 也纳入统一管理，杜绝按钮可点但输入全禁用的死路。
     if (m_portSb != nullptr) {
-        m_portSb->setEnabled(enabled);
+        m_portSb->setEnabled(true);
     }
     if (m_modeCombo != nullptr) {
-        m_modeCombo->setEnabled(enabled);
+        m_modeCombo->setEnabled(true);
     }
     if (m_regionCombo != nullptr) {
-        m_regionCombo->setEnabled(enabled);
+        m_regionCombo->setEnabled(true);
     }
     if (m_ipCombo != nullptr) {
-        m_ipCombo->setEnabled(enabled);
+        m_ipCombo->setEnabled(true);
     }
     if (m_ipEdit != nullptr) {
-        m_ipEdit->setEnabled(enabled);
+        m_ipEdit->setEnabled(true);
+    }
+    if (m_testPb != nullptr) {
+        m_testPb->setEnabled(true);
+    }
+    if (m_applyPb != nullptr) {
+        m_applyPb->setEnabled(true);
     }
 }
 

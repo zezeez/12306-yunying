@@ -9,6 +9,7 @@ class QCheckBox;
 class QComboBox;
 class QLabel;
 class QPlainTextEdit;
+class QPushButton;
 class QSpinBox;
 
 namespace app {
@@ -26,12 +27,16 @@ public:
 
     void build(QTabWidget *tab) override;
 
+    // M-11/M-12：重新打开设置窗口时清理上次残留的「正在获取…」文案。
+    void clearStaleProgress();
+
     // 网络线程探测结束后由主窗口把结果投递回界面线程显示：
     // available 追加到下拉框（去重）并请求地理位置；rejected 只显示。
     void showTestResult(const QStringList &available, const QStringList &rejected);
 
-    // 启动时 / CDN 由关到开时 DNS 解析出的地址：只追加到下拉框，
-    // 不回写编辑框、不触碰正在运行的代理（由用户手动「应用节点」）。
+    // 启动时 / CDN 由关到开时 DNS 解析出的地址：只追加到下拉框并自动选中首条
+    // 新节点，不回写编辑框、不触碰正在运行的代理（生效统一由「应用节点」完成）。
+    // 无论有无新增都会写入终态文案，避免「正在获取…」永久残留。
     void appendDnsAddresses(const QStringList &addresses);
 
     // 地理位置查询结束：更新对应 IP 的下拉框条目文本。
@@ -78,6 +83,8 @@ private:
     QComboBox *m_regionCombo = nullptr;
     QComboBox *m_ipCombo = nullptr;
     QPlainTextEdit *m_ipEdit = nullptr;
+    QPushButton *m_testPb = nullptr;
+    QPushButton *m_applyPb = nullptr;
     QLabel *m_summary = nullptr;
     QLabel *m_testResult = nullptr;
 };

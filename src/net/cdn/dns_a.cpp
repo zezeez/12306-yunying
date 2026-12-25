@@ -18,6 +18,7 @@ namespace {
 
 constexpr quint16 kDnsPort = 53;
 constexpr int kMaxPacketBytes = 4096; // 公用 UDP DNS 应答上限；超出即拒收
+constexpr int kMaxHttpResponseBytes = 64 * 1024; // M-06：HTTPDNS 响应硬上限
 constexpr quint16 kTypeA = 1;
 constexpr quint16 kTypeAaaa = 28;
 constexpr quint16 kClassIn = 1;
@@ -360,6 +361,7 @@ DnsResolver::DnsResolver(core::LogBus *log, Querier querier, int timeoutMs, QObj
     , m_log(log)
     , m_querier(std::move(querier))
     , m_timeoutMs(timeoutMs > 0 ? timeoutMs : 3000)
+    , m_httpDnsPort(kHttpDnsPort)
 {
 }
 
@@ -391,6 +393,7 @@ void DnsResolver::start(Result done, const net::CdnDnsQuery &query)
     m_done = std::move(done);
     m_active = true;
     m_queriesIssued = 0;
+    m_failed = 0;
     m_mode = query.mode;
     const quint64 round = m_round.begin();
     m_roundToken = round;
@@ -537,21 +540,53 @@ void DnsResolver::startHttpDns(const QStringList &clientIps, quint64 round)
                 return;
             }
             auto it = self->m_httpBuffers.find(socket);
-            if (it != self->m_httpBuffers.end()) {
-                *it += socket->readAll();
+            if (it == self->m_httpBuffers.end()) {
+                return;
+            }
+            *it += socket->readAll();
+            if (it->size() > kMaxHttpResponseBytes) {
+                // M-06：超过 64 KiB 直接中止并记为失败，防止超时前无限增长。
+                self->m_httpBuffers.remove(socket);
+                self->onHttpReply(id, QStringList(), false);
+                socket->abort();
             }
         });
         // 同一条连接的断开与出错都可能触发：onHttpReply 用事务号去重保证幂等。
-        const auto finish = [self, socket, id, round]() {
+        // M-06：按「完整 2xx 响应」而非信号类型判定成功。正常 FIN 也会触发
+        // RemoteHostClosedError，故按 eof 处理；连接拒绝/重置等计为失败，
+        // 不得消耗为「应答」而让收口日志与诊断语义相反。
+        const auto finish = [self, socket, id, round](bool eof, bool hadError) {
             if (!self || !self->m_active || !self->m_round.isCurrent(round)) {
                 return;
             }
-            const QByteArray body = self->m_httpBuffers.take(socket);
-            self->onHttpReply(id, body);
+            if (eof && !hadError) {
+                // FIN 与最后一段数据可能在同一事件循环批次到达：收口前再读一次，
+                // 避免 buffer 尚空就把完整响应误判为连接失败。
+                auto it = self->m_httpBuffers.find(socket);
+                if (it != self->m_httpBuffers.end()) {
+                    *it += socket->readAll();
+                    if (it->size() > kMaxHttpResponseBytes) {
+                        self->m_httpBuffers.remove(socket);
+                        self->onHttpReply(id, QStringList(), false);
+                        socket->abort();
+                        return;
+                    }
+                }
+            }
+            const QByteArray raw = self->m_httpBuffers.take(socket);
+            QStringList addresses;
+            const bool ok = !hadError && parseHttpDnsResponse(raw, eof, addresses);
+            self->onHttpReply(id, addresses, ok);
         };
-        QObject::connect(socket, &QTcpSocket::disconnected, this, finish);
-        QObject::connect(socket, &QTcpSocket::errorOccurred, this, finish);
-        socket->connectToHost(QHostAddress(QString::fromLatin1(kHttpDnsHost)), kHttpDnsPort);
+        QObject::connect(socket, &QTcpSocket::disconnected, this, [finish]() {
+            finish(true, false);
+        });
+        QObject::connect(socket, &QTcpSocket::errorOccurred, this, [finish, socket]() {
+            const bool remoteClosed =
+                socket->error() == QAbstractSocket::RemoteHostClosedError;
+            finish(remoteClosed, !remoteClosed);
+        });
+        socket->connectToHost(QHostAddress(m_httpDnsHost), m_httpDnsPort);
         socket->write(request);
     }
     if (m_pending <= 0) {
@@ -606,12 +641,15 @@ quint16 DnsResolver::claimId()
     return id;
 }
 
-void DnsResolver::finishOne(quint16 id, const QStringList &found)
+void DnsResolver::finishOne(quint16 id, const QStringList &found, bool answered)
 {
     if (!m_active || m_ids.removeAll(id) == 0) {
         return;
     }
     m_expected.remove(id);
+    if (!answered) {
+        ++m_failed;
+    }
     for (const QString &address : found) {
         if (!m_addresses.contains(address)) {
             m_addresses.append(address);
@@ -623,9 +661,9 @@ void DnsResolver::finishOne(quint16 id, const QStringList &found)
     }
 }
 
-void DnsResolver::onHttpReply(quint16 id, const QByteArray &body)
+void DnsResolver::onHttpReply(quint16 id, const QStringList &addresses, bool answered)
 {
-    finishOne(id, parseHttpDnsAddresses(body));
+    finishOne(id, addresses, answered);
 }
 
 void DnsResolver::onReply(quint16 id, const QByteArray &packet)
@@ -657,10 +695,10 @@ void DnsResolver::finalizeRound()
         return;
     }
     m_active = false;
-    // 收口前先算清计数：m_ids 里剩的是始终没有应答的查询（被超时收口丢弃），
-    // 发出数 - 未应答数 = 拿到应答的查询数。用于把「0 条地址」区分成
-    // 「全部查询无应答（网络不可达）」与「有应答但报文中没有 A/AAAA 记录」。
-    const int unanswered = m_ids.size();
+    // 收口前先算清计数：m_ids 里剩的是超时未收口的查询，m_failed 是明确
+    // 连接/响应失败的查询，二者共同计入「无应答」；发出数 - 无应答数 = 有效应答数。
+    // 用于把「0 条地址」区分成「查询不可达/失败」与「有应答但无 A/AAAA 记录」。
+    const int unanswered = m_ids.size() + m_failed;
     const int answered = m_queriesIssued - unanswered;
     m_ids.clear();
     m_expected.clear();
@@ -684,10 +722,10 @@ void DnsResolver::finalizeRound()
     if (m_log != nullptr) {
         const QString modeTag = m_mode == QLatin1String(kCdnDnsModeHttpDns)
             ? QStringLiteral("HTTPDNS") : QStringLiteral("UDP");
-        m_log->post(QStringLiteral("CDN DNS 解析（%1）%2：发出 %3 条查询，应答 %4 / 无应答 %5，得到 %6 条地址记录（A/AAAA）")
+        m_log->post(QStringLiteral("CDN DNS 解析（%1）%2：发出 %3 条查询，应答 %4 / 无应答 %5，得到 %6 条地址记录（A/AAAA，失败 %7）")
                         .arg(modeTag, QString::fromLatin1(kDnsQueryHost))
                         .arg(m_queriesIssued).arg(answered).arg(unanswered)
-                        .arg(addresses.size()));
+                        .arg(addresses.size()).arg(m_failed));
     }
     if (done) {
         done(addresses);
@@ -734,11 +772,10 @@ QByteArray buildHttpDnsRequest(const QString &clientIp)
            + QByteArray("\r\nConnection: close\r\n\r\n");
 }
 
-QStringList parseHttpDnsAddresses(const QByteArray &body)
+// 从 HTTPDNS 正文里提取分号分隔的 IPv4 地址，去重且保持顺序。
+QStringList extractIpv4Addresses(const QByteArray &payload)
 {
     QStringList addresses;
-    const int headerEnd = body.indexOf("\r\n\r\n");
-    const QByteArray payload = headerEnd < 0 ? body : body.mid(headerEnd + 4);
     const QString text = QString::fromUtf8(payload).trimmed();
     for (const QString &token : text.split(QLatin1Char(';'), Qt::SkipEmptyParts)) {
         const QString ip = token.trimmed();
@@ -754,6 +791,111 @@ QStringList parseHttpDnsAddresses(const QByteArray &body)
         }
     }
     return addresses;
+}
+
+bool parseHttpDnsResponse(const QByteArray &raw, bool eof, QStringList &addresses)
+{
+    addresses.clear();
+    const int headerEnd = raw.indexOf("\r\n\r\n");
+    if (headerEnd < 0) {
+        return false; // 响应头未收齐
+    }
+    const int lineEnd = raw.indexOf("\r\n");
+    if (lineEnd < 0 || lineEnd >= headerEnd) {
+        return false;
+    }
+    const QByteArray status = raw.left(lineEnd);
+    if (!status.startsWith("HTTP/1.0 ") && !status.startsWith("HTTP/1.1 ")) {
+        return false;
+    }
+    const QList<QByteArray> parts = status.split(' ');
+    bool statusOk = false;
+    const int code = parts.size() >= 2 ? parts.at(1).toInt(&statusOk) : 0;
+    if (!statusOk || code < 200 || code > 299) {
+        return false; // 非 2xx（含代理错误页）不得当作有效应答
+    }
+
+    qint64 contentLength = -1;
+    bool chunked = false;
+    const QByteArray headers = raw.mid(lineEnd + 2, headerEnd - (lineEnd + 2));
+    for (const QByteArray &line : headers.split('\n')) {
+        const QByteArray trimmed = line.trimmed();
+        const int colon = trimmed.indexOf(':');
+        if (colon < 0) {
+            continue;
+        }
+        const QByteArray key = trimmed.left(colon).trimmed().toLower();
+        const QByteArray value = trimmed.mid(colon + 1).trimmed();
+        if (key == "content-length") {
+            bool lengthOk = false;
+            const qlonglong parsed = value.toLongLong(&lengthOk);
+            if (!lengthOk || parsed < 0 || parsed > kMaxHttpResponseBytes) {
+                return false;
+            }
+            contentLength = parsed;
+        } else if (key == "transfer-encoding") {
+            if (value.toLower().contains("chunked")) {
+                chunked = true;
+            }
+        }
+    }
+
+    const QByteArray rawPayload = raw.mid(headerEnd + 4);
+    if (chunked) {
+        QByteArray decoded;
+        int pos = 0;
+        while (true) {
+            const int crlf = rawPayload.indexOf("\r\n", pos);
+            if (crlf < 0) {
+                return false;
+            }
+            const QByteArray sizeToken =
+                rawPayload.mid(pos, crlf - pos).split(';').first().trimmed();
+            bool sizeOk = false;
+            const qint64 chunkSize = sizeToken.toLongLong(&sizeOk, 16);
+            if (!sizeOk || chunkSize < 0) {
+                return false;
+            }
+            pos = crlf + 2;
+            if (chunkSize == 0) {
+                // 终止块后应紧跟 \r\n（允许尾部头）。
+                if (rawPayload.indexOf("\r\n", pos) < 0) {
+                    return false;
+                }
+                addresses = extractIpv4Addresses(decoded);
+                return true;
+            }
+            if (chunkSize > kMaxHttpResponseBytes - decoded.size()
+                || pos + chunkSize + 2 > rawPayload.size()) {
+                return false;
+            }
+            decoded.append(rawPayload.constData() + pos, static_cast<int>(chunkSize));
+            if (rawPayload.at(pos + chunkSize) != '\r'
+                || rawPayload.at(pos + chunkSize + 1) != '\n') {
+                return false;
+            }
+            pos += static_cast<int>(chunkSize) + 2;
+        }
+    }
+    if (contentLength >= 0) {
+        if (rawPayload.size() < contentLength) {
+            return false; // 声明长度未收齐
+        }
+        addresses = extractIpv4Addresses(rawPayload.left(static_cast<int>(contentLength)));
+        return true;
+    }
+    // 无长度信息时，只有连接正常结束才能确认正文完整。
+    if (!eof) {
+        return false;
+    }
+    addresses = extractIpv4Addresses(rawPayload);
+    return true;
+}
+
+QStringList parseHttpDnsAddresses(const QByteArray &body)
+{
+    QStringList addresses;
+    return parseHttpDnsResponse(body, true, addresses) ? addresses : QStringList();
 }
 
 } // namespace cdn

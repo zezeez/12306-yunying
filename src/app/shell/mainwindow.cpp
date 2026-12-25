@@ -743,6 +743,12 @@ void MainWindow::connectServiceEvents()
                 // 地域 key 已由设置页写入 kCdnDnsRegion 配置，controller 从配置读取。
                 m_cdnController->requestDnsAddresses();
             });
+    // M-11/M-12：取消在途 DNS 时给设置页一个终态，避免「正在获取…」残留。
+    connect(m_cdnController, &app::CdnSettingsController::dnsCancelled,
+            settingDialog, [this]() {
+                settingDialog->showRegionDnsResult(
+                    settingDialog->tr("DNS 解析已取消，可重新选择地域或解析方式重试。"));
+            });
 }
 
 void MainWindow::updateLatencyChart(int d)

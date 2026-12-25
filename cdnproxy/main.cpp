@@ -16,14 +16,22 @@ namespace {
 // F20：CONNECT 头超过 8 KiB 直接拒绝。判定基于 "\r\n\r\n" 的位置，
 // 而不是整个 pending 大小，避免已建立隧道后正常的请求体被误杀。
 constexpr int kMaxHeaderBytes = 8192;
+constexpr int kMaxPendingPayloadBytes = 64 * 1024; // M-07：连接阶段后续字节上限
 constexpr int kConnectTimeoutMs = 2000;
 
 struct Tunnel
 {
+    enum class State {
+        ReadingHeader,
+        Connecting,
+        Connected,
+        Rejected
+    };
     QTcpSocket *client = nullptr;
     QTcpSocket *upstream = nullptr;
     QByteArray pending;
     int nextIndex = 0;
+    State state = State::ReadingHeader;
     // F20：并行探测所有候选地址；首个连上的胜出，其余立即撤销。
     QHash<QTcpSocket *, int> attempts;
 };
@@ -83,48 +91,68 @@ private:
         if (!m_tunnels.contains(tunnel->client)) {
             return;
         }
-        if (tunnel->upstream != nullptr) {
+        if (tunnel->state == Tunnel::State::Connected) {
             tunnel->upstream->write(tunnel->client->readAll());
+            return;
+        }
+        if (tunnel->state == Tunnel::State::Rejected) {
+            tunnel->client->readAll(); // 已拒绝，丢弃后续字节
             return;
         }
 
         tunnel->pending.append(tunnel->client->readAll());
-        const int headerEnd = static_cast<int>(tunnel->pending.indexOf("\r\n\r\n"));
-        // F20：无论头是否完整，先按头的实际长度限流；头未结束时也不能无限攒。
-        const int headerBytes = headerEnd < 0 ? tunnel->pending.size() : headerEnd + 4;
-        if (headerBytes > kMaxHeaderBytes) {
-            reject(tunnel, "HTTP/1.1 431 Request Header Fields Too Large\r\n\r\n");
-            return;
-        }
-        if (headerEnd < 0) {
+        if (tunnel->state == Tunnel::State::ReadingHeader) {
+            const int headerEnd = static_cast<int>(tunnel->pending.indexOf("\r\n\r\n"));
+            // F20：无论头是否完整，先按头的实际长度限流；头未结束时也不能无限攒。
+            const int headerBytes = headerEnd < 0 ? tunnel->pending.size() : headerEnd + 4;
+            if (headerBytes > kMaxHeaderBytes) {
+                reject(tunnel, "HTTP/1.1 431 Request Header Fields Too Large\r\n\r\n");
+                return;
+            }
+            if (headerEnd < 0) {
+                return;
+            }
+
+            QByteArray firstLine = tunnel->pending.left(static_cast<int>(tunnel->pending.indexOf('\n')));
+            if (firstLine.endsWith('\r')) {
+                firstLine.chop(1);
+            }
+            const QList<QByteArray> parts = firstLine.split(' ');
+            const QString authority = parts.size() >= 2
+                ? QString::fromLatin1(parts.at(1))
+                : QString();
+            const QString expected = QLatin1String(net::cdn::kTargetHost) + QLatin1Char(':')
+                + QString::number(net::cdn::kTargetPort);
+            if (parts.isEmpty() || parts.at(0) != "CONNECT"
+                || authority.compare(expected, Qt::CaseInsensitive) != 0) {
+                reject(tunnel, "HTTP/1.1 403 Forbidden\r\n\r\n");
+                return;
+            }
+
+            // 头只解析一次：余下字节全部视为隧道 payload，连接阶段不得重入建连。
+            tunnel->pending.remove(0, headerEnd + 4);
+            tunnel->state = Tunnel::State::Connecting;
+            connectUpstream(tunnel);
             return;
         }
 
-        QByteArray firstLine = tunnel->pending.left(static_cast<int>(tunnel->pending.indexOf('\n')));
-        if (firstLine.endsWith('\r')) {
-            firstLine.chop(1);
+        // Connecting：只缓存头之后的 payload，并设上限防止资源放大。
+        if (tunnel->pending.size() > kMaxPendingPayloadBytes) {
+            reject(tunnel, "HTTP/1.1 413 Payload Too Large\r\n\r\n");
         }
-        const QList<QByteArray> parts = firstLine.split(' ');
-        const QString authority = parts.size() >= 2
-            ? QString::fromLatin1(parts.at(1))
-            : QString();
-        const QString expected = QLatin1String(net::cdn::kTargetHost) + QLatin1Char(':')
-            + QString::number(net::cdn::kTargetPort);
-        if (parts.isEmpty() || parts.at(0) != "CONNECT"
-            || authority.compare(expected, Qt::CaseInsensitive) != 0) {
-            reject(tunnel, "HTTP/1.1 403 Forbidden\r\n\r\n");
-            return;
-        }
-
-        // 成功/失败都通过 acceptUpstream/dropAttempt 的异步事实收口。
-        connectUpstream(tunnel);
     }
 
     // F20：并行、非阻塞地连接所有候选地址。旧实现逐地址 waitForConnected(2s)
     // 会阻塞整个代理事件循环；N 个坏地址串行等待最长 2N 秒。
+    // M-07：连接阶段已有在途尝试时禁止重入，否则额外 readyRead 会成倍建连。
     void connectUpstream(Tunnel *tunnel)
     {
+        if (tunnel->state != Tunnel::State::Connecting || tunnel->upstream != nullptr
+            || !tunnel->attempts.isEmpty()) {
+            return;
+        }
         if (m_addresses.isEmpty()) {
+            reject(tunnel, "HTTP/1.1 502 Bad Gateway\r\n\r\n");
             return;
         }
         for (int offset = 0; offset < m_addresses.size(); ++offset) {
@@ -176,6 +204,7 @@ private:
         }
         tunnel->attempts.remove(socket);
         tunnel->upstream = socket;
+        tunnel->state = Tunnel::State::Connected;
         tunnel->nextIndex = (index + 1) % m_addresses.size();
 
         tunnel->client->write("HTTP/1.1 200 Connection Established\r\n"
@@ -194,20 +223,37 @@ private:
             cleanup(tunnel);
         });
 
-        const QByteArray rest = tunnel->pending.mid(static_cast<int>(
-            tunnel->pending.indexOf("\r\n\r\n")) + 4);
+        // 头已在上一步从 pending 中移除，余下全是 payload。
+        const QByteArray rest = tunnel->pending;
         tunnel->pending.clear();
         if (!rest.isEmpty()) {
             socket->write(rest);
         }
     }
 
+    // M-07：拒绝后立即摘除隧道并撤销全部候选，防止后续 readyRead 重入。
     void reject(Tunnel *tunnel, const QByteArray &response)
     {
-        if (m_tunnels.contains(tunnel->client)) {
-            tunnel->client->write(response);
-            tunnel->client->disconnectFromHost();
+        if (!m_tunnels.contains(tunnel->client)) {
+            return;
         }
+        tunnel->state = Tunnel::State::Rejected;
+        m_tunnels.remove(tunnel->client);
+        const QList<QTcpSocket *> attempts = tunnel->attempts.keys();
+        for (QTcpSocket *socket : attempts) {
+            socket->disconnect();
+            socket->abort();
+            socket->deleteLater();
+        }
+        tunnel->attempts.clear();
+        QTcpSocket *client = tunnel->client;
+        client->disconnect();
+        client->write(response);
+        client->flush();
+        client->disconnectFromHost();
+        client->deleteLater();
+        tunnel->client = nullptr;
+        delete tunnel;
     }
 
     void cleanup(Tunnel *tunnel)

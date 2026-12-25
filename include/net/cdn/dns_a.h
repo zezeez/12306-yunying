@@ -34,6 +34,10 @@ QByteArray buildHttpDnsRequest(const QString &clientIp);
 // 纯函数：解析 HTTPDNS 响应正文里分号分隔的 IPv4 地址列表，去重且保持顺序。
 // 自动剥离 HTTP 响应头；非法地址忽略。
 QStringList parseHttpDnsAddresses(const QByteArray &body);
+// M-06：严格解析 HTTPDNS 响应：要求完整 2xx、支持 Content-Length 与 chunked，
+// 不完整（eof 为连接正常结束且无长度信息时才算完整）或非 2xx 返回 false。
+// 总响应长度由调用方限制在 kMaxHttpResponseBytes 以内。
+bool parseHttpDnsResponse(const QByteArray &raw, bool eof, QStringList &addresses);
 
 // 编译期开关：qmake 命令行加 DEFINES+=NET_CDN_DNS_IPV6 才启用 AAAA。
 // 默认不开：buildAaaaQuery 返回空、parseAddressRecords 等价 parseARecords、
@@ -101,6 +105,12 @@ public:
     // 单测专用：把 UDP 查询目标端口从 53 改到回环测试端口，便于本地 QUdpSocket
     // 验证来源地址/端口校验；生产路径始终使用 53。
     void setDnsPortForTest(quint16 port) { m_dnsPort = port; }
+    // 单测专用：把 HTTPDNS 端点指向本地假 HTTP 服务，验证响应上限与完整性判定。
+    void setHttpDnsEndpointForTest(const QString &host, quint16 port)
+    {
+        m_httpDnsHost = host;
+        m_httpDnsPort = port;
+    }
 
 private:
     // 本轮某条查询的期望：事务号 → 目标服务器与 QTYPE，用于校验 UDP 回包来源与意图。
@@ -115,9 +125,9 @@ private:
     void startTimeoutTimer(quint64 round);
     void cleanupHttpSockets();
     quint16 claimId();
-    void finishOne(quint16 id, const QStringList &found);
+    void finishOne(quint16 id, const QStringList &found, bool answered = true);
     void onReply(quint16 id, const QByteArray &packet);
-    void onHttpReply(quint16 id, const QByteArray &body);
+    void onHttpReply(quint16 id, const QStringList &addresses, bool answered);
     void finalizeRound();
 
     core::LogBus *m_log = nullptr;
@@ -127,6 +137,7 @@ private:
     bool m_active = false;
     int m_pending = 0;
     int m_queriesIssued = 0;        // 本轮发出的查询总数，用于收口日志区分「无应答」与「解析空」
+    int m_failed = 0;               // M-06：连接/响应失败数，计入「无应答」并在日志中单列
     QString m_mode;                 // 本轮解析模式，用于收口日志标识 HTTPDNS / UDP
     QList<quint16> m_ids;
     QHash<quint16, ExpectedQuery> m_expected; // 事务号 → 期望服务器与 QTYPE
@@ -138,6 +149,8 @@ private:
     QTimer *m_timer = nullptr;      // 生产路径的硬超时定时器（成员化以便 cancel 时停止）
     quint64 m_roundToken = 0;       // 本轮代次：定时器回调据此丢弃旧轮次的迟到超时
     quint16 m_dnsPort = 53;         // UDP 查询/应答端口，仅在单测中注入改写
+    QString m_httpDnsHost = QString::fromLatin1(kHttpDnsHost);
+    quint16 m_httpDnsPort = kHttpDnsPort;
 };
 
 } // namespace cdn

@@ -12,6 +12,7 @@ class ConfigData;
 class QTabWidget;
 class QListWidget;
 class QCloseEvent;
+class QShowEvent;
 
 namespace app {
 class NotificationService;
@@ -96,6 +97,8 @@ signals:
 protected:
     // 记住窗口尺寸与上次打开的页签；设置本身是即时保存的。
     void closeEvent(QCloseEvent *event) override;
+    // M-11/M-12：重新打开时清理上次残留的「正在获取…」文案。
+    void showEvent(QShowEvent *event) override;
 
 private:
     // 配置写入仍只有 ConfigService 一个入口；六个分区共用这一个实例，

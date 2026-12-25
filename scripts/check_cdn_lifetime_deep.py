@@ -204,6 +204,13 @@ def main() -> int:
             problems.append("cdnproxy/main.cpp: F20 须按 CONNECT 头长度限流（非 pending 总长）")
         if "tunnel->attempts" not in helper_code:
             problems.append("cdnproxy/main.cpp: F20 须并行连接候选地址并在胜出后撤销其余尝试")
+        # M-07：CONNECT 头只解析一次，连接阶段额外 readyRead 不得重入建连；
+        # reject 后立即摘除隧道，payload 缓存须有上限。
+        for token in ("Tunnel::State::Connecting", "Tunnel::State::Connected",
+                      "Tunnel::State::Rejected", "kMaxPendingPayloadBytes",
+                      "tunnel->attempts.isEmpty()", "tunnel->state = Tunnel::State::Rejected"):
+            if token not in helper_code:
+                problems.append(f"cdnproxy/main.cpp: M-07 缺少 CONNECT 重入防护 {token}")
     term_body = function_body(proxy, r"void Controller::terminateProcess\(")
     if term_body is None:
         problems.append("cdnproxy.cpp: 无法定位 terminateProcess() 函数体")

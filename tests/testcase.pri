@@ -89,6 +89,7 @@ contains(APP_WIDGET_TESTS, 1) {
         $$PWD/../include/app/views/dialogs/passengerdialog.h \
         $$PWD/../include/app/views/dialogs/settings/settingspage.h \
         $$PWD/../include/app/views/dialogs/settings/paysettingspage.h \
+        $$PWD/../include/app/views/dialogs/settings/cdnsettingspage.h \
         $$PWD/../include/app/presentation/station_completion_index.h \
         $$PWD/../include/app/presentation/station_hot_weights.h \
         $$PWD/../include/app/presentation/station_usage_store.h \
@@ -102,6 +103,7 @@ contains(APP_WIDGET_TESTS, 1) {
         $$PWD/../src/app/views/dialogs/passengerdialog.cpp \
         $$PWD/../src/app/views/dialogs/settings/settingspage.cpp \
         $$PWD/../src/app/views/dialogs/settings/paysettingspage.cpp \
+        $$PWD/../src/app/views/dialogs/settings/cdnsettingspage.cpp \
         $$PWD/../src/app/presentation/station_completion_index.cpp \
         $$PWD/../src/app/presentation/station_hot_weights.cpp \
         $$PWD/../src/app/presentation/station_usage_store.cpp \

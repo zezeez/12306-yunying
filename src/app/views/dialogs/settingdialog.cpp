@@ -17,6 +17,7 @@
 #include <QLabel>
 #include <QListWidget>
 #include <QScrollArea>
+#include <QShowEvent>
 #include <QSignalBlocker>
 #include <QTabWidget>
 #include <QVBoxLayout>
@@ -172,6 +173,14 @@ void SettingDialog::closeEvent(QCloseEvent *event)
         m_settings.setValue(core::kSettingsDialogTabIndex, m_tabWidget->currentIndex());
     }
     QDialog::closeEvent(event);
+}
+
+void SettingDialog::showEvent(QShowEvent *event)
+{
+    QDialog::showEvent(event);
+    if (m_cdnPage != nullptr) {
+        m_cdnPage->clearStaleProgress();
+    }
 }
 
 // 设置页只展示通知服务的状态，投递本身不挂在对话框生命周期上。

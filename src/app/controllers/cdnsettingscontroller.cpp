@@ -156,6 +156,7 @@ void CdnSettingsController::cancelDns()
     if (m_ipLocationCanceller) {
         m_ipLocationCanceller();
     }
+    emit dnsCancelled();
 }
 
 void CdnSettingsController::requestIpLocations(const QStringList &ips)
