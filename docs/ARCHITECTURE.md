@@ -2690,3 +2690,148 @@ Flow 渲染边界（审查第 13 条）：
   `selftest_gates.py` 新增「移除 HTTPDNS 查询路径必红」夹具并更新日志锚点（146/146）；
   `tst_cdn` 新增 `httpDnsClientIpsDerivedFromProvincialDns` /
   `httpDnsRequestAndResponseParsing` / `cdnDnsQueryForRegionSwitchesMode`。
+
+### 第五十六批：CDN 地域节点解析改为 ECS UDP DNS（省 × 运营商代表网段）
+- 背景：用户要求「把 cdnDnsRegions 换成每个省份每个运营商一个代表网段，用 ECS 的 UDP DNS
+  查询报文向 119.29.29.29 / 223.5.5.5 查询」。实测确认：EDNS0 OPT 的 NAME 必须是单字节
+  根标签 `0x00`（写成两字节 `0x00 0x00` 会让 119.29.29.29 静默丢弃）；规范编码后，两台
+  公共 DNS 均按 ECS 返回分化的 CDN 节点（北京电信 `219.141.136.0/24` →
+  `101.96.159.x / 180.163.117.194`，广东电信 `202.96.128.0/24` →
+  `113.96.132.73 / 119.147.118.144`），且应答的 Additional 段回显 OPT 记录。
+- 地域表（`include/net/contracts/cdn_dns_regions.h`）：`CdnDnsIspServers` 改为
+  `CdnDnsIspSubnet`（运营商 + 一个 IPv4 CIDR），31 省 × 电信/联通/移动共 93 条 `/24`
+  代表网段（沿用原省级运营商递归 DNS 所在 /24），末尾保留海外组（空网段、不带 ECS）。
+  新增 `cdnDnsServers()`（119.29.29.29 / 223.5.5.5）、`dnsIspSubnetsForRegion()`、
+  `ecsSubnetsForRegion()`；`CdnDnsQuery` 简化为 `subnets` + `servers`，
+  `cdnDnsQueryForRegion(key)` 统一构造 ECS 查询描述。
+- 查询链路（`dns_a.h/.cpp`）：移除 HTTPDNS 路径（HTTP 80 TCP、响应解析、模式配置键与
+  UI 下拉框）；`buildAQuery` / `buildAaaaQuery` 增加可选 `ecsSubnet` 参数，
+  `appendEcsOpt()` 按 RFC 7871 追加 EDNS0 OPT + ECS 选项（OPTION-CODE=8、FAMILY=1、
+  SOURCE PREFIX-LENGTH=24、SCOPE=0、ADDRESS=前 3 字节，主机位清零），ARCOUNT=1，
+  UDP 载荷上限 1232；非法 CIDR 直接拒绝发包。
+  `DnsResolver::startUdp()` 对每台服务器 × 每个代表网段发一条带 ECS 的查询，
+  海外组发不带 ECS 的普通查询；保留随机事务号、来源/Question 校验、QPointer 防 UAF、
+  代次与 3s 硬超时、四段收口计数日志（模式标签 `ECS` / `UDP`）。
+- 配置与 UI：删除 `kCdnDnsMode`（keys/schema/bindings/tst_config 四处）与
+  `m_modeCombo`；设置页仅保留地域下拉框，收口文案统一为 ECS 解析提示。
+- 门禁与单测：`check_cdn_dns.py` 改为守 93 条 /24、两台 ECS 公共 DNS、OPT/ECS 编码、
+  禁用 HTTPDNS 残余与 kCdnDnsMode；`selftest_gates.py` 违规十二改为「UDP 查询丢失 ECS
+  选项必红」（153/153）；`tst_cdn` 替换为 `ecsSubnetsDerivedFromProvincialIsp` /
+  `ecsDnsQueryEncodesEdnsClientSubnet` / `cdnDnsQueryForRegionUsesEcsAndPublicServers` /
+  `dnsResolverSendsEcsQueriesToServers`（35/35）。
+
+### 第五十七批：移除海外组并补充地域建议值提示
+
+- 用户要求「去掉海外组，tooltips 增加说明地域仅为建议值，cdn 节点以实际获取的为准」。
+- `include/net/contracts/cdn_dns_regions.h`：删除 `overseas` / 「海外」地域条目，`cdnDnsRegions()`
+  仅保留 31 个省级行政区（93 条 /24 代表网段）；`CdnDnsIspSubnet::isp` 与
+  `ecsSubnetsForRegion()` 去掉海外分支，未知 key（含已移除的 `overseas`）直接返回空。
+- `src/app/views/dialogs/settings/cdnsettingspage.cpp`：地域下拉框与可选 CDN 节点下拉框的
+  tooltip 均补充「地域仅为建议值，CDN 节点以实际获取的为准」；`check_cdn_dns.py` 同步守
+  31 项地域表、禁止海外组与两条 tooltip 文案。
+- 注释与单测同步：`config_keys.h`、`dns_a.h/.cpp`、`cdnsettingscontroller.cpp` 去掉海外组表述；
+  `tst_cdn` 断言 `regions.size() == 31`、`overseas` 不再匹配任何地域。
+
+### 第五十八批：代表网段归属交叉核验与纠偏
+
+- 用户反馈「部分地域网段是错的，比如 218.30.19.0/24 实际上是北京的网段」（db-ip 归属
+  `Beijing / ChinaNet Backbone Network`）。原表以公开省级运营商递归 DNS 所在 /24 直接推导，
+  但部分 DNS 已迁址或地理库归属变化，导致 ECS 计税走错地域。
+- 校验口径：下载 ip2region 原始分省运营商库 `ipv4_source.txt`（国家|省|市|运营商），
+  生成 93 个「省 × 运营商」的精确 /24 候选池；再用 ip-api 批量接口与 db-ip 逐条核验
+  地理归属，关键争议段以 ipinfo.io 复核。首轮 93 条中 db-ip 与 ip-api 一致标出 25 条误归外省。
+- 替换 22 条误判网段，包括陕西电信 `218.30.19.0/24` → `218.30.160.0/24`（ip2region /
+  ip-api / ipinfo 三方一致：陕西西安 AS4134）、宁夏电信 `202.100.0.0/24` →
+  `202.100.114.0/24`、西藏电信 `202.98.224.0/24` → `202.98.239.0/24`、甘肃电信
+  `202.100.64.0/24` → `202.100.66.0/24`、海南联通 `211.97.96.0/24` → `113.58.134.0/24`
+  及 17 条移动段。替换后 93 条网段互不重复，ip2region 全部 93/93 判本省本运营商，
+  ip-api 90/93 判本省本运营商。
+- 剩余西藏/青海/宁夏 3 条移动段被 ip-api / db-ip 统一归广东（AS9808 集团出口的粗粒度
+  归属），已遍历三省 ip2region 移动候选池均无国际库判本省者；ip2region 与 ipinfo.io
+  均判其为本省本运营商，故保留并在头注释中说明数据源口径。
+- `tst_cdn` 增加 93 条网段全局唯一性与陕西电信归属回归断言；`check_cdn_dns.py` 改为仅扫
+  代码段统计子网数、守唯一性与禁止 `218.30.19.0/24` 回归。
+
+### 第五十九批：ECS 代表网段归属口径统一为 ipcn.chacuo.net
+
+- 按用户指定，省 × 运营商代表网段的归属以 `ipcn.chacuo.net` 的运营商分省表
+  （`i_CHINANET` / `i_UNICOM` / `i_CMNET`）为唯一仲裁口径，不再跨库反复比对；
+  头注释同步说明数据来源。
+- 按该表核验 93 条网段，仅 2 条不在对应省与运营商区间内，已替换：
+  天津电信 `219.150.32.0/24` → `219.150.64.0/24`、
+  陕西电信 `218.30.160.0/24` → `61.134.1.0/24`。
+  替换后 93 条互不重复且 93/93 全部落入 ipcn 对应省/运营商区间。
+- `tst_cdn` 与 `check_cdn_dns.py` 的归属回归断言同步更新为天津电信
+  `219.150.64.0/24`、陕西电信 `61.134.1.0/24`，继续禁止误用归属北京的
+  `218.30.19.0/24`。
+
+### 第六十批：按用户指定收紧 4 条代表网段
+
+- 按用户指定更新 4 条 ECS 代表网段（均落在 ipcn.chacuo.net 对应省/运营商区间内）：
+  陕西移动 `111.18.104.0/24` → `39.137.10.0/24`、
+  甘肃移动 `111.11.180.0/24` → `36.138.246.0/24`、
+  天津电信 `219.150.64.0/24` → `123.150.0.0/24`、
+  陕西电信 `61.134.1.0/24` → `113.132.0.0/24`。
+- `tst_cdn` 与 `check_cdn_dns.py` 同步回归断言，并禁止再误用归属北京的
+  `218.30.19.0/24` 与 `111.18.104.0/24`。
+
+### 第六十一批：移动运营商不再使用 111.* 代表网段
+
+- 按 ipcn.chacuo.net 的 `移动|广西` / `移动|海南` 区间替换最后 2 条移动 `111.*` 段：
+  广西移动 `111.58.138.0/24` → `39.137.138.0/24`、
+  海南移动 `111.29.108.0/24` → `39.134.136.0/24`。
+  至此 93 条中移动运营商已无 111 网段，且全部落在 ipcn 对应省/运营商区间内。
+- `tst_cdn` 增加「移动代表网段不得以 111. 开头」全表断言与广西/海南新段断言；
+  `check_cdn_dns.py` 同步禁止移动 111.* 回归。
+
+### 第六十二批：IP 地理位置查询多接口回退链
+
+- `iplocation.h/.cpp` 的地理位置查询从单一 db-ip 扩展为 4 接口按序回退：
+  `http://api.db-ip.com/v2/free/` → `http://ip-api.com/json/`（fields 限定）
+  → `https://ipwho.is/` → `https://ipinfo.io/<ip>/json`。
+- 主接口 db-ip 免费额度耗尽时返回 HTTP 200 + `{"errorCode":"OVER_QUERY_LIMIT"}`，
+  解析为空同样视为失败；任一接口无应答、超时、HTTP/网络出错或解析结果为空时
+  请求下一接口，直到取得非空位置或回退链耗尽才收口该 IP。
+- 新增 `parseIpApiLocation` / `parseIpWhoIsLocation` / `parseIpInfoLocation`
+  与统一 `formatLocation`，位置文本仍为「区域 - 城市」；备选接口单次超时上限
+  1.5 秒（主接口 3 秒）。代次、取消、成功 TTL / 失败负缓存契约保持不变。
+- `tst_cdn` 新增 `dnsIpLocationFallbackChain` 与备选接口解析断言；`check_cdn_dns.py`
+  守回退链契约，`selftest_gates.py` 新增「移除多接口回退必红」夹具；README
+  与 `networkstack.h` 同步说明。
+
+### 第六十三批：恢复 HTTP DNS 为备选方案，UI 可选 DNS ECS / HTTP DNS
+
+- 背景：ECS UDP DNS 作为主方案保留，但部分网络环境封锁 UDP 53；恢复旧版 HTTPDNS
+  作为备选方案，设置页「解析方式」提供「DNS ECS」（默认）与「HTTP DNS」两项。
+- `cdn_dns_regions.h` 恢复模式常量 `kCdnDnsModeEcs` / `kCdnDnsModeHttpDns` 与
+  `CdnDnsQuery::mode` / `clientIps`；新增 `httpDnsClientIpForSubnet()` 从 93 条 ECS
+  代表网段派生末段 50 的同网段代表客户端 IP，`httpDnsClientIpsForRegion()` 按地域
+  聚合三家运营商；`cdnDnsQueryForRegion(key, mode)` 按模式构造 ECS 或 HTTPDNS 描述。
+- `dns_a.h/.cpp` 恢复 HTTPDNS 路径：`kHttpDnsHost = 119.29.29.29:80`、
+  `buildHttpDnsRequest()`、`parseHttpDnsResponse()`（2xx / Content-Length / chunked /
+  64 KiB 上限）、`startHttpDns()` 并发 `QTcpSocket`、`cleanupHttpSockets()`、
+  `setHttpDnsEndpointForTest()`；`DnsResolver::start()` 按 `query.mode` 分发到
+  `startHttpDns` 或 `startUdp`，收口日志模式标签区分 `ECS` / `HTTPDNS` / `UDP`。
+- 配置与 UI：恢复 `kCdnDnsMode`（`cdn_proxy/dns_mode`，默认 `ecs`）在 keys/schema/
+  bindings/tst_config 四处注册；设置页恢复 `m_modeCombo`（`cdnModeCombo`）与切换重解析，
+  地域与节点 tooltip 均保留「地域仅为建议值，CDN 节点以实际获取的为准」；控制器按
+  地域 + 模式构造查询描述。
+- 门禁与单测：`tst_cdn` 恢复 4 个 HTTPDNS 用例并适配网段派生（40/40）；
+  `check_cdn_dns.py` 改为守 ECS + HTTPDNS 双路径、双模式配置键与 UI 下拉框；
+  `selftest_gates.py` 新增「移除 HTTPDNS 备选路径必红」夹具（156/156）。
+
+### 第六十四批：IP 归属查询移除 db-ip 并追加运营商
+
+- 用户要求位置文本直接拼上运营商、不再使用 db-ip v2 free（免费接口不返回 ISP/ASN
+  且额度易耗尽）。`iplocation.h/.cpp` 删除 `kIpLocationEndpoint` 与 `parseIpLocation`，
+  回退链收敛为 `http://ip-api.com/json/` → `https://ipwho.is/` → `https://ipinfo.io/<ip>/json`。
+- `ip-api` 的 `fields` 增加 `isp,org,as`；新增 `pickIsp()` 按 `isp → org → as` 取非空
+  运营商：`parseIpApiLocation` 读顶层字段，`parseIpWhoIsLocation` 读 `connection` 子对象，
+  `parseIpInfoLocation` 读 `org`。`formatLocation()` 在「区域 - 城市」文本后拼
+  ` · 运营商`，无运营商时只输出位置文本。
+- 首接口超时仍为 `m_timeoutMs`（3 秒），后续接口上限 1.5 秒；代次、取消、成功 TTL /
+  失败负缓存与回退语义不变。
+- `tst_cdn` 重写位置解析与回退链用例；`check_cdn_dns.py` 禁止 db-ip 与 `parseIpLocation`
+  回归、守 `isp,org,as` 与运营商拼接；`selftest_gates.py` 新增「位置文本丢失运营商拼接
+  必红」「恢复 db-ip 免费接口必红」「ip-api 未申请运营商字段必红」（159/159）；
+  README 同步说明。

@@ -107,7 +107,7 @@ const QList<ConfigBinding> &configBindings()
         // 下拉框选中项与 ip_list 一样是 UI 自管键，不进 ConfigData 快照。
         { kCdnProxySelectedIp, nullptr, nullptr, false },
         { kCdnProxyPort, nullptr, nullptr, false },
-        // 地域与解析模式同样只由设置页自管，不进 ConfigData 快照。
+        // 地域选择与解析模式同样只由设置页自管，不进 ConfigData 快照。
         { kCdnDnsRegion, nullptr, nullptr, false },
         { kCdnDnsMode, nullptr, nullptr, false },
 

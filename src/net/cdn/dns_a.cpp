@@ -18,10 +18,11 @@ namespace {
 
 constexpr quint16 kDnsPort = 53;
 constexpr int kMaxPacketBytes = 4096; // 公用 UDP DNS 应答上限；超出即拒收
-constexpr int kMaxHttpResponseBytes = 64 * 1024; // M-06：HTTPDNS 响应硬上限
+constexpr int kMaxHttpResponseBytes = 64 * 1024; // HTTPDNS 响应硬上限
 constexpr quint16 kTypeA = 1;
 constexpr quint16 kTypeAaaa = 28;
 constexpr quint16 kClassIn = 1;
+constexpr quint16 kTypeOpt = 41; // EDNS0 OPT 伪记录
 
 // Qt6 在 Windows 双栈 socket 上会把 IPv4 回包的来源报成 ::ffff:a.b.c.d，
 // 与 QHostAddress("a.b.c.d") 的 operator== 不等；规范化后再比对，避免误拒真实回包。
@@ -43,6 +44,13 @@ QHostAddress normalizeAddress(const QHostAddress &addr)
         }
     }
     return addr;
+}
+
+// 大端写入 16 位字段。
+void put16(QByteArray &buf, quint16 v)
+{
+    buf.append(static_cast<char>((v >> 8) & 0xFF));
+    buf.append(static_cast<char>(v & 0xFF));
 }
 
 // 大端读取：所有偏移访问都先校验剩余字节数，越界返回 false。
@@ -119,28 +127,104 @@ QByteArray encodeName(const QString &host)
     return out;
 }
 
-// 构造标准查询报文；A 与 AAAA 只差 QTYPE，其余字段完全一致。
-QByteArray buildQuery(quint16 id, const QString &host, quint16 qtype)
+// RFC 7871 EDNS Client Subnet 参数：IPv4 前缀长度与有效地址字节。
+struct EcsSubnet {
+    quint8 prefix = 0;
+    QByteArray address;
+};
+
+// 严格解析 IPv4 CIDR（a.b.c.p/len，len 1..32）；主机位清零，仅保留前缀字节。
+bool parseEcsSubnet(const QString &cidr, EcsSubnet &out)
+{
+    const QStringList parts = cidr.split(QLatin1Char('/'));
+    if (parts.size() != 2) {
+        return false;
+    }
+    bool ok = false;
+    const int prefix = parts.at(1).toInt(&ok);
+    if (!ok || prefix < 1 || prefix > 32) {
+        return false;
+    }
+    const QStringList octets = parts.at(0).split(QLatin1Char('.'));
+    if (octets.size() != 4) {
+        return false;
+    }
+    QByteArray addr;
+    addr.reserve(4);
+    for (const QString &octet : octets) {
+        if (octet.isEmpty() || octet.size() > 3) {
+            return false;
+        }
+        bool numOk = false;
+        const int v = octet.toInt(&numOk);
+        if (!numOk || v < 0 || v > 255) {
+            return false;
+        }
+        addr.append(static_cast<char>(v));
+    }
+    const int bytes = (prefix + 7) / 8;
+    const int rem = prefix % 8;
+    if (rem != 0) {
+        addr[bytes - 1] =
+            static_cast<char>(static_cast<uchar>(addr.at(bytes - 1)) & (0xFF << (8 - rem)));
+    }
+    out.prefix = static_cast<quint8>(prefix);
+    out.address = addr.left(bytes);
+    return true;
+}
+
+// 在查询报文末尾追加 EDNS0 OPT 伪记录与 ECS 选项（RFC 7871 §6），
+// 并把 ARCOUNT 置 1。非法 CIDR 返回 false。
+bool appendEcsOpt(QByteArray &packet, const QString &subnet)
+{
+    EcsSubnet ecs;
+    if (!parseEcsSubnet(subnet, ecs)) {
+        return false;
+    }
+    QByteArray option;
+    put16(option, kEcsOptionCode); // OPTION-CODE = 8 (ECS)
+    put16(option, static_cast<quint16>(4 + ecs.address.size()));
+    put16(option, 1); // FAMILY = 1 (IPv4)
+    option.append(static_cast<char>(ecs.prefix)); // SOURCE PREFIX-LENGTH
+    option.append(static_cast<char>(0));          // SCOPE PREFIX-LENGTH = 0（客户端提示）
+    option.append(ecs.address);
+
+    // OPT RR：NAME=0（根标签 1 字节）, TYPE=41, CLASS=UDP 载荷上限,
+    // TTL=扩展 RCODE/VERSION/DO, RDLENGTH
+    packet.append(static_cast<char>(0));
+    put16(packet, kTypeOpt);
+    put16(packet, kEcsUdpPayloadSize);
+    put16(packet, 0); // TTL 高 16 位
+    put16(packet, 0); // TTL 低 16 位
+    put16(packet, static_cast<quint16>(option.size()));
+    packet.append(option);
+    packet[10] = 0; // ARCOUNT 高 16 位
+    packet[11] = 1; // ARCOUNT 低 16 位
+    return true;
+}
+
+// 构造标准查询报文；A 与 AAAA 只差 QTYPE，ecsSubnet 非空时追加 ECS OPT。
+QByteArray buildQuery(quint16 id, const QString &host, quint16 qtype,
+                      const QString &ecsSubnet)
 {
     const QByteArray name = encodeName(host);
     if (name.isEmpty()) {
         return {};
     }
     QByteArray packet;
-    packet.reserve(12 + name.size() + 4);
-    const auto put16 = [&packet](quint16 v) {
-        packet.append(static_cast<char>((v >> 8) & 0xFF));
-        packet.append(static_cast<char>(v & 0xFF));
-    };
-    put16(id);      // ID
-    put16(0x0100);  // RD=1，标准查询
-    put16(1);       // QDCOUNT
-    put16(0);       // ANCOUNT
-    put16(0);       // NSCOUNT
-    put16(0);       // ARCOUNT
+    packet.reserve(12 + name.size() + 4 + 32);
+    put16(packet, id);      // ID
+    put16(packet, 0x0100);  // RD=1，标准查询
+    put16(packet, 1);       // QDCOUNT
+    put16(packet, 0);       // ANCOUNT
+    put16(packet, 0);       // NSCOUNT
+    put16(packet, 0);       // ARCOUNT（追加 OPT 后置 1）
     packet.append(name);
-    put16(qtype);   // QTYPE = A(1) 或 AAAA(28)
-    put16(kClassIn);
+    put16(packet, qtype);   // QTYPE = A(1) 或 AAAA(28)
+    put16(packet, kClassIn);
+    if (!ecsSubnet.isEmpty() && !appendEcsOpt(packet, ecsSubnet)) {
+        return {};
+    }
     return packet;
 }
 
@@ -193,18 +277,19 @@ QString formatIpv6(const QByteArray &buf, int offset)
 
 } // namespace
 
-QByteArray buildAQuery(quint16 id, const QString &host)
+QByteArray buildAQuery(quint16 id, const QString &host, const QString &ecsSubnet)
 {
-    return buildQuery(id, host, kTypeA);
+    return buildQuery(id, host, kTypeA, ecsSubnet);
 }
 
-QByteArray buildAaaaQuery(quint16 id, const QString &host)
+QByteArray buildAaaaQuery(quint16 id, const QString &host, const QString &ecsSubnet)
 {
 #if defined(NET_CDN_DNS_IPV6)
-    return buildQuery(id, host, kTypeAaaa);
+    return buildQuery(id, host, kTypeAaaa, ecsSubnet);
 #else
     Q_UNUSED(id)
     Q_UNUSED(host)
+    Q_UNUSED(ecsSubnet)
     return {};
 #endif
 }
@@ -294,7 +379,8 @@ QStringList parseRecords(const QByteArray &packet, quint16 queryId,
         return result;
     }
 
-    // 解析 Answer 段：只收 CLASS=IN 且 RDLENGTH 与类型匹配的 A/AAAA。
+    // 解析 Answer 段：只收 CLASS=IN 且 RDLENGTH 与类型匹配的 A/AAAA，
+    // 忽略 Authority/Additional 段（含服务器回显的 OPT 记录）。
     for (quint16 i = 0; i < ancount; ++i) {
         const int nameSkipped = skipName(packet, pos);
         if (nameSkipped < 0) {
@@ -395,6 +481,7 @@ void DnsResolver::start(Result done, const net::CdnDnsQuery &query)
     m_queriesIssued = 0;
     m_failed = 0;
     m_mode = query.mode;
+    m_usedEcs = !query.subnets.isEmpty();
     const quint64 round = m_round.begin();
     m_roundToken = round;
     m_ids.clear();
@@ -404,49 +491,57 @@ void DnsResolver::start(Result done, const net::CdnDnsQuery &query)
         startHttpDns(query.clientIps, round);
         return;
     }
-    startUdp(query.servers, round);
+    startUdp(query, round);
 }
 
-void DnsResolver::startUdp(const QStringList &servers, quint64 round)
+void DnsResolver::startUdp(const net::CdnDnsQuery &query, quint64 round)
 {
-    if (servers.isEmpty()) {
+    if (query.servers.isEmpty()) {
         finalizeRound();
         return;
     }
-    m_ids.reserve(servers.size() * kCdnDnsQueriesPerServer);
+    // 每个服务器 × 每个 ECS 代表网段各发一条查询；subnets 为空时每服务器
+    // 只发一条不带 ECS 的普通查询。
+    const QStringList subnets =
+        query.subnets.isEmpty() ? QStringList{ QString() } : query.subnets;
+    const int totalQueries = query.servers.size() * subnets.size()
+                             * kCdnDnsQueriesPerServer;
+    m_ids.reserve(totalQueries);
     const QString host = QString::fromLatin1(kDnsQueryHost);
 
     const QPointer<DnsResolver> self(this);
     if (m_querier) {
-        // 注入路径：每台服务器一个事务号（开 IPv6 后两个），按 id 匹配回包。
-        m_pending = servers.size() * kCdnDnsQueriesPerServer;
-        for (int i = 0; i < servers.size(); ++i) {
-            // 先领完本服务器所有号再发查询：即便注入的 querier 同步回调，
-            // 也不会让 AAAA 查询复用已被移除的 A 事务号。
-            const quint16 idA = claimId();
-            m_expected.insert(idA, ExpectedQuery{ servers.at(i), kTypeA });
+        // 注入路径：每条查询一个事务号（开 IPv6 后两个），按 id 匹配回包。
+        m_pending = totalQueries;
+        for (const QString &server : query.servers) {
+            for (const QString &subnet : subnets) {
+                // 先领完本条查询所有号再发查询：即便注入的 querier 同步回调，
+                // 也不会让 AAAA 查询复用已被移除的 A 事务号。
+                const quint16 idA = claimId();
+                m_expected.insert(idA, ExpectedQuery{ server, kTypeA });
 #if defined(NET_CDN_DNS_IPV6)
-            const quint16 idAaaa = claimId();
-            m_expected.insert(idAaaa, ExpectedQuery{ servers.at(i), kTypeAaaa });
+                const quint16 idAaaa = claimId();
+                m_expected.insert(idAaaa, ExpectedQuery{ server, kTypeAaaa });
 #endif
-            const QByteArray queryA = buildAQuery(idA, host);
+                const QByteArray queryA = buildAQuery(idA, host, subnet);
 #if defined(NET_CDN_DNS_IPV6)
-            const QByteArray queryAaaa = buildAaaaQuery(idAaaa, host);
+                const QByteArray queryAaaa = buildAaaaQuery(idAaaa, host, subnet);
 #endif
-            m_querier(idA, servers.at(i), queryA,
-                      [self, idA](const QByteArray &packet) {
-                          if (self) {
-                              self->onReply(idA, packet);
-                          }
-                      });
+                m_querier(idA, server, queryA,
+                          [self, idA](const QByteArray &packet) {
+                              if (self) {
+                                  self->onReply(idA, packet);
+                              }
+                          });
 #if defined(NET_CDN_DNS_IPV6)
-            m_querier(idAaaa, servers.at(i), queryAaaa,
-                      [self, idAaaa](const QByteArray &packet) {
-                          if (self) {
-                              self->onReply(idAaaa, packet);
-                          }
-                      });
+                m_querier(idAaaa, server, queryAaaa,
+                          [self, idAaaa](const QByteArray &packet) {
+                              if (self) {
+                                  self->onReply(idAaaa, packet);
+                              }
+                          });
 #endif
+            }
         }
         if (m_pending == 0) {
             finalizeRound();
@@ -460,32 +555,35 @@ void DnsResolver::startUdp(const QStringList &servers, quint64 round)
         m_socket = nullptr;
     }
     m_socket = new QUdpSocket(this);
-    m_pending = servers.size() * kCdnDnsQueriesPerServer;
-    for (int i = 0; i < servers.size(); ++i) {
-        const quint16 idA = claimId();
-        m_expected.insert(idA, ExpectedQuery{ servers.at(i), kTypeA });
+    m_pending = totalQueries;
+    for (const QString &server : query.servers) {
+        const QHostAddress address(server);
+        for (const QString &subnet : subnets) {
+            const quint16 idA = claimId();
+            m_expected.insert(idA, ExpectedQuery{ server, kTypeA });
 #if defined(NET_CDN_DNS_IPV6)
-        const quint16 idAaaa = claimId();
-        m_expected.insert(idAaaa, ExpectedQuery{ servers.at(i), kTypeAaaa });
+            const quint16 idAaaa = claimId();
+            m_expected.insert(idAaaa, ExpectedQuery{ server, kTypeAaaa });
 #endif
-        const QByteArray queryA = buildAQuery(idA, host);
+            const QByteArray queryA = buildAQuery(idA, host, subnet);
 #if defined(NET_CDN_DNS_IPV6)
-        const QByteArray queryAaaa = buildAaaaQuery(idAaaa, host);
+            const QByteArray queryAaaa = buildAaaaQuery(idAaaa, host, subnet);
 #endif
-        if (queryA.isEmpty()) {
-            --m_pending;
-            m_expected.remove(idA);
-        } else {
-            m_socket->writeDatagram(queryA, QHostAddress(servers.at(i)), m_dnsPort);
+            if (queryA.isEmpty() || address.isNull()) {
+                --m_pending;
+                m_expected.remove(idA);
+            } else {
+                m_socket->writeDatagram(queryA, address, m_dnsPort);
+            }
+#if defined(NET_CDN_DNS_IPV6)
+            if (queryAaaa.isEmpty() || address.isNull()) {
+                --m_pending;
+                m_expected.remove(idAaaa);
+            } else {
+                m_socket->writeDatagram(queryAaaa, address, m_dnsPort);
+            }
+#endif
         }
-#if defined(NET_CDN_DNS_IPV6)
-        if (queryAaaa.isEmpty()) {
-            --m_pending;
-            m_expected.remove(idAaaa);
-        } else {
-            m_socket->writeDatagram(queryAaaa, QHostAddress(servers.at(i)), m_dnsPort);
-        }
-#endif
     }
     // 生产路径 readyRead：只接受来自本轮 servers:m_dnsPort、事务号已登记、
     // 且 Question 与期望查询一致的应答；伪造/垃圾报文不得消耗 pending。
@@ -518,6 +616,10 @@ void DnsResolver::startUdp(const QStringList &servers, quint64 round)
         }
     });
 
+    if (m_pending == 0) {
+        finalizeRound();
+        return;
+    }
     startTimeoutTimer(round);
 }
 
@@ -545,14 +647,14 @@ void DnsResolver::startHttpDns(const QStringList &clientIps, quint64 round)
             }
             *it += socket->readAll();
             if (it->size() > kMaxHttpResponseBytes) {
-                // M-06：超过 64 KiB 直接中止并记为失败，防止超时前无限增长。
+                // 超过 64 KiB 直接中止并记为失败，防止超时前无限增长。
                 self->m_httpBuffers.remove(socket);
                 self->onHttpReply(id, QStringList(), false);
                 socket->abort();
             }
         });
         // 同一条连接的断开与出错都可能触发：onHttpReply 用事务号去重保证幂等。
-        // M-06：按「完整 2xx 响应」而非信号类型判定成功。正常 FIN 也会触发
+        // 按「完整 2xx 响应」而非信号类型判定成功。正常 FIN 也会触发
         // RemoteHostClosedError，故按 eof 处理；连接拒绝/重置等计为失败，
         // 不得消耗为「应答」而让收口日志与诊断语义相反。
         const auto finish = [self, socket, id, round](bool eof, bool hadError) {
@@ -721,7 +823,8 @@ void DnsResolver::finalizeRound()
     m_addresses.clear();
     if (m_log != nullptr) {
         const QString modeTag = m_mode == QLatin1String(kCdnDnsModeHttpDns)
-            ? QStringLiteral("HTTPDNS") : QStringLiteral("UDP");
+            ? QStringLiteral("HTTPDNS")
+            : (m_usedEcs ? QStringLiteral("ECS") : QStringLiteral("UDP"));
         m_log->post(QStringLiteral("CDN DNS 解析（%1）%2：发出 %3 条查询，应答 %4 / 无应答 %5，得到 %6 条地址记录（A/AAAA，失败 %7）")
                         .arg(modeTag, QString::fromLatin1(kDnsQueryHost))
                         .arg(m_queriesIssued).arg(answered).arg(unanswered)

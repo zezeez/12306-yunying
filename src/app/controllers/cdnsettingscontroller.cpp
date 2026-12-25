@@ -119,10 +119,11 @@ void CdnSettingsController::requestDnsAddresses()
     if (!m_dnsResolver) {
         return;
     }
-    // 按配置里选中的地域与解析模式构造查询描述。默认 httpdns：从该省电信/
-    // 联通/移动 DNS 派生同网段代表客户端 IP，由 HTTPDNS 实时调度该地域节点；
-    // 选 udp 时直连该地域递归 DNS；海外组在两种模式下都走 UDP 直连。
-    const QString defaultMode = QString::fromLatin1(net::kCdnDnsModeHttpDns);
+    // 按配置里选中的地域与解析模式构造查询描述。默认 ecs：取该省电信/联通/
+    // 移动的代表网段，向 119.29.29.29 / 223.5.5.5 发带 ECS 选项的 UDP DNS 查询；
+    // 备选 httpdns：用同网段代表客户端 IP 调 HTTP 80 接口。地域仅是调度建议值，
+    // 实际节点以 DNS 实时返回为准。
+    const QString defaultMode = QString::fromLatin1(net::kCdnDnsModeEcs);
     const QString regionKey = m_config != nullptr
         ? m_config->value(core::kCdnDnsRegion, QString()).toString() : QString();
     const QString mode = m_config != nullptr

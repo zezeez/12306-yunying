@@ -1348,7 +1348,7 @@ def fx_cdn_dns() -> None:
                    _gate_exit("check_cdn_dns", root7) != 0)
         else:
             record("cdn_dns", "位置格式退回 city, country 必红", False, "夹具锚点缺失")
-    # 违规七：位置字段读回 cityName（db-ip 免费接口实际返回 city，城市恒为空）。
+    # 违规七：位置字段读回 cityName（ip-api / ipwho.is 实际返回 city，城市恒为空）。
     with tempfile.TemporaryDirectory() as td8:
         root8 = Path(td8)
         _copy_files(root8, files)
@@ -1424,20 +1424,76 @@ def fx_cdn_dns() -> None:
                    _gate_exit("check_cdn_dns", root12) != 0)
         else:
             record("cdn_dns", "收口日志缺诊断计数必红", False, "夹具锚点缺失")
-    # 违规十二：删掉 HTTPDNS 查询路径（只剩 UDP 直连必红）。
+    # 违规十二：UDP 查询报文退回不带 ECS 选项（必红）。
     with tempfile.TemporaryDirectory() as td13:
         root13 = Path(td13)
         _copy_files(root13, files)
         impl = root13 / "src/net/cdn/dns_a.cpp"
         text = impl.read_text(encoding="utf-8")
+        anchor = "const QByteArray queryA = buildAQuery(idA, host, subnet);"
+        if anchor in text:
+            text = text.replace(anchor, "const QByteArray queryA = buildAQuery(idA, host);")
+            impl.write_text(text, encoding="utf-8")
+            record("cdn_dns", "UDP 查询丢失 ECS 选项必红",
+                   _gate_exit("check_cdn_dns", root13) != 0)
+        else:
+            record("cdn_dns", "UDP 查询丢失 ECS 选项必红", False, "夹具锚点缺失")
+    # 违规十三：移除 HTTPDNS 备选路径（必红）。
+    with tempfile.TemporaryDirectory() as td14:
+        root14 = Path(td14)
+        _copy_files(root14, files)
+        impl = root14 / "src/net/cdn/dns_a.cpp"
+        text = impl.read_text(encoding="utf-8")
         anchor = "        startHttpDns(query.clientIps, round);\n        return;"
         if anchor in text:
             text = text.replace(anchor, "        // HTTPDNS path removed", 1)
             impl.write_text(text, encoding="utf-8")
-            record("cdn_dns", "移除 HTTPDNS 查询路径必红",
-                   _gate_exit("check_cdn_dns", root13) != 0)
+            record("cdn_dns", "移除 HTTPDNS 备选路径必红",
+                   _gate_exit("check_cdn_dns", root14) != 0)
         else:
-            record("cdn_dns", "移除 HTTPDNS 查询路径必红", False, "夹具锚点缺失")
+            record("cdn_dns", "移除 HTTPDNS 备选路径必红", False, "夹具锚点缺失")
+    # 违规十四：位置文本丢掉运营商拼接（必红）。
+    with tempfile.TemporaryDirectory() as td15:
+        root15 = Path(td15)
+        _copy_files(root15, files)
+        loc = root15 / "src/net/cdn/iplocation.cpp"
+        text = loc.read_text(encoding="utf-8")
+        anchor = 'text += QStringLiteral(" · ") + isp;'
+        if anchor in text:
+            text = text.replace(anchor, "// isp dropped", 1)
+            loc.write_text(text, encoding="utf-8")
+            record("cdn_dns", "位置文本丢失运营商拼接必红",
+                   _gate_exit("check_cdn_dns", root15) != 0)
+        else:
+            record("cdn_dns", "位置文本丢失运营商拼接必红", False, "夹具锚点缺失")
+    # 违规十五：恢复 db-ip 免费接口（必红）。
+    with tempfile.TemporaryDirectory() as td16:
+        root16 = Path(td16)
+        _copy_files(root16, files)
+        loc = root16 / "include/net/cdn/iplocation.h"
+        text = loc.read_text(encoding="utf-8")
+        anchor = '        { QStringLiteral("http://ip-api.com/json/"),'
+        if anchor in text:
+            text = text.replace(anchor,
+                '        { QStringLiteral("http://api.db-ip.com/v2/free/"), QString(), nullptr },\n' + anchor, 1)
+            loc.write_text(text, encoding="utf-8")
+            record("cdn_dns", "恢复 db-ip 免费接口必红",
+                   _gate_exit("check_cdn_dns", root16) != 0)
+        else:
+            record("cdn_dns", "恢复 db-ip 免费接口必红", False, "夹具锚点缺失")
+    # 违规十六：ip-api 的 fields 丢掉运营商字段（必红）。
+    with tempfile.TemporaryDirectory() as td17:
+        root17 = Path(td17)
+        _copy_files(root17, files)
+        loc = root17 / "include/net/cdn/iplocation.h"
+        text = loc.read_text(encoding="utf-8")
+        if "isp,org,as" in text:
+            text = text.replace("isp,org,as", "regionName,city", 1)
+            loc.write_text(text, encoding="utf-8")
+            record("cdn_dns", "ip-api 未申请运营商字段必红",
+                   _gate_exit("check_cdn_dns", root17) != 0)
+        else:
+            record("cdn_dns", "ip-api 未申请运营商字段必红", False, "夹具锚点缺失")
 
 
 def fx_end_to_end_gates() -> None:
@@ -1482,6 +1538,8 @@ def fx_end_to_end_gates() -> None:
          "emit flowCommandsReady(commands);", "/* flow commands dropped */", ""),
         ("check_cdn_dns", "src/net/cdn/dns_a.cpp",
          "m_round.begin()", "/* round token dropped */", ""),
+        ("check_cdn_dns", "src/net/cdn/iplocation.cpp",
+         "fetch(ip, serial, provider + 1)", "/* fallback removed */", ""),
         ("project_status", "tests/tests.pro", "app/widgets",
          "app/not_widgets", ""),
     ]

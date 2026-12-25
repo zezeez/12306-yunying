@@ -122,7 +122,7 @@ public:
     // 网络线程仍持有指向窗口的 done。必须在网络线程调用。
     void cancelCdnTests() override;
 
-    // 按 query 描述解析 kyfw.12306.cn 的地址记录（HTTPDNS 或 UDP 直连）；
+    // 按 query 描述解析 kyfw.12306.cn 的地址记录（ECS UDP DNS 或 HTTPDNS 备选）；
     // 结果按值回调，由组合根投递回界面线程。由组合根经 executor() 投递，
     // 网络线程执行。
     void resolveCdnAddresses(std::function<void(QStringList)> done,
@@ -131,7 +131,7 @@ public:
     // 取消在途的 CDN DNS 解析（窗口析构时投递，先清回调再销毁网络栈）。
     void cancelCdnDnsResolve() override;
 
-    // DNS 结果 / 测试通过节点的位置查询：向 db-ip 批量查询，结果按 IP 回调；
+    // DNS 结果 / 测试通过节点的位置查询：按多接口回退链批量查询，结果按 IP 回调；
     // 必须在网络线程调用，done 也由本线程触发，由组合根投回界面线程。
     void resolveIpLocations(const QStringList &ips,
                             std::function<void(const QMap<QString, QString> &)> done) override;

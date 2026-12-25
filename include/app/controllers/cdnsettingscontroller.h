@@ -31,7 +31,7 @@ public:
     using Tester = std::function<void(QString, std::function<void(QStringList, QStringList)>)>;
     using TestCanceller = std::function<void()>;
     // DNS 解析：把回调投递到网络线程执行，回调在网络线程触发。
-    // query 描述 HTTPDNS 或 UDP 直连两种模式，由 cdnDnsQueryForRegion 换算。
+    // query 描述 ECS 代表网段与服务器，或 HTTPDNS 代表客户端 IP，由 cdnDnsQueryForRegion 换算。
     using DnsResolver = std::function<void(const net::CdnDnsQuery &,
                                            std::function<void(QStringList)>)>;
     using DnsCanceller = std::function<void()>;

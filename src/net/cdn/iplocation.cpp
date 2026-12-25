@@ -26,47 +26,107 @@ QString jsonString(const QJsonObject &obj, const char *key)
     return value.isString() ? value.toString().trimmed() : QString();
 }
 
-// #19：缓存有效期。成功结果 TTL 较长；失败/空结果短退避并指数增长，避免
-// db-ip 限流或临时故障时每次打开设置页都重发整批、白等 3 秒超时。
-constexpr qint64 kLocationCacheTtlMs = 30 * 60 * 1000;      // 成功：30 分钟
-constexpr qint64 kLocationFailBackoffMs = 60 * 1000;        // 失败：起步 60 秒
-constexpr qint64 kLocationFailBackoffMaxMs = 30 * 60 * 1000; // 失败：退避上限 30 分钟
-constexpr int kLocationFailBackoffCap = 5;                  // 退避指数上限（2^5=32 倍）
+// 三个接口统一输出「区域 - 城市 · 运营商」，缺字段时位置依次退化为城市、区域、
+// 国家名、国家码；无运营商信息时只输出位置文本。
+QString formatLocation(const QString &state, const QString &city,
+                       const QString &country, const QString &code,
+                       const QString &isp)
+{
+    QString text;
+    if (!state.isEmpty() && !city.isEmpty()) {
+        text = state + QStringLiteral(" - ") + city;
+    } else if (!city.isEmpty()) {
+        text = city;
+    } else if (!state.isEmpty()) {
+        text = state;
+    } else if (!country.isEmpty()) {
+        text = country;
+    } else {
+        text = code;
+    }
+    if (!text.isEmpty() && !isp.isEmpty()) {
+        text += QStringLiteral(" · ") + isp;
+    }
+    return text;
+}
 
-} // namespace
+// 运营商字段按 isp → org → as 依次取非空值；不同接口提供的字段粒度不同。
+QString pickIsp(const QString &isp, const QString &org, const QString &as)
+{
+    if (!isp.isEmpty()) {
+        return isp;
+    }
+    if (!org.isEmpty()) {
+        return org;
+    }
+    return as;
+}
 
-QString parseIpLocation(const QByteArray &body)
+QJsonObject parseObject(const QByteArray &body)
 {
     QJsonParseError parseError;
     const QJsonDocument doc = QJsonDocument::fromJson(body, &parseError);
     if (parseError.error != QJsonParseError::NoError || !doc.isObject()) {
+        return QJsonObject();
+    }
+    return doc.object();
+}
+
+// #19：缓存有效期。成功结果 TTL 较长；失败/空结果短退避并指数增长，避免
+// 多接口限流或临时故障时每次打开设置页都重发整批、白等超时。
+constexpr qint64 kLocationCacheTtlMs = 30 * 60 * 1000;      // 成功：30 分钟
+constexpr qint64 kLocationFailBackoffMs = 60 * 1000;        // 失败：起步 60 秒
+constexpr qint64 kLocationFailBackoffMaxMs = 30 * 60 * 1000; // 失败：退避上限 30 分钟
+constexpr int kLocationFailBackoffCap = 5;                  // 退避指数上限（2^5=32 倍）
+constexpr int kFallbackTimeoutMs = 1500;                    // 备选接口单次超时上限
+
+} // namespace
+
+QString parseIpApiLocation(const QByteArray &body)
+{
+    const QJsonObject obj = parseObject(body);
+    if (obj.isEmpty() || jsonString(obj, "status") != QLatin1String("success")) {
         return QString();
     }
-    const QJsonObject obj = doc.object();
-    // 这些局部变量保持非 const：末尾 return 时可隐式 move，避免多一次深拷贝。
-    QString state = jsonString(obj, "stateProv");
-    // db-ip 免费接口 v2 的字段是 city（见 https://db-ip.com/api/free.php）：
-    // {"stateProv":"California","city":"Mountain View"}。旧实现误读 cityName
-    // 导致城市恒为空；这里以 city 为准，cityName 仅作兼容回退。
-    QString city = jsonString(obj, "city");
-    if (city.isEmpty()) {
-        city = jsonString(obj, "cityName");
+    const QString state = jsonString(obj, "regionName");
+    const QString city = jsonString(obj, "city");
+    const QString country = jsonString(obj, "country");
+    const QString isp = pickIsp(jsonString(obj, "isp"),
+                                jsonString(obj, "org"),
+                                jsonString(obj, "as"));
+    return formatLocation(state, city, country, QString(), isp);
+}
+
+QString parseIpWhoIsLocation(const QByteArray &body)
+{
+    const QJsonObject obj = parseObject(body);
+    const QJsonValue success = obj.value(QStringLiteral("success"));
+    if (obj.isEmpty() || !success.isBool() || !success.toBool()) {
+        return QString();
     }
-    QString country = jsonString(obj, "countryName");
-    QString code = jsonString(obj, "countryCode");
-    if (!state.isEmpty() && !city.isEmpty()) {
-        return state + QStringLiteral(" - ") + city;
+    const QString state = jsonString(obj, "region");
+    const QString city = jsonString(obj, "city");
+    const QString country = jsonString(obj, "country");
+    // ipwho.is 的运营商信息在 connection 子对象里：isp / org / as。
+    const QJsonObject conn = obj.value(QStringLiteral("connection")).toObject();
+    const QString isp = pickIsp(jsonString(conn, "isp"),
+                                jsonString(conn, "org"),
+                                jsonString(conn, "as"));
+    return formatLocation(state, city, country, QString(), isp);
+}
+
+QString parseIpInfoLocation(const QByteArray &body)
+{
+    const QJsonObject obj = parseObject(body);
+    if (obj.isEmpty()) {
+        return QString();
     }
-    if (!city.isEmpty()) {
-        return city;
-    }
-    if (!state.isEmpty()) {
-        return state;
-    }
-    if (!country.isEmpty()) {
-        return country;
-    }
-    return code;
+    const QString state = jsonString(obj, "region");
+    const QString city = jsonString(obj, "city");
+    const QString code = jsonString(obj, "country");
+    // ipinfo.io 免费接口在 org 中给出 ASN 与运营商，如 "AS4134 CHINANET-BACKBONE"。
+    const QString isp = jsonString(obj, "org");
+    return formatLocation(state, city, QString(), code, isp);
 }
 
 bool IpLocationResolver::cachedLocation(const QString &ip, QString *value) const
@@ -114,7 +174,7 @@ void IpLocationResolver::rememberResult(const QString &ip, const QString &value)
         entry.value = value;
         entry.failCount = 0;
     } else {
-        // 空结果（失败或 JSON 无字段）按失败退避，重置位置文本。
+        // 空结果（全部接口失败或均无位置字段）按失败退避，重置位置文本。
         entry.value.clear();
         if (entry.failCount < kLocationFailBackoffCap + 1) {
             ++entry.failCount;
@@ -188,24 +248,31 @@ void IpLocationResolver::start(const QStringList &ips, Result done)
         return;
     }
     for (const QString &ip : toFetch) {
-        const QUrl url(QString::fromLatin1(kIpLocationEndpoint) + ip);
-        fetch(url, serial, ip);
+        fetch(ip, serial, 0);
     }
 }
 
-void IpLocationResolver::fetch(const QUrl &url, quint64 serial, const QString &ip)
+void IpLocationResolver::fetch(const QString &ip, quint64 serial, int provider)
 {
+    const QList<IpLocationEndpoint> &endpoints = ipLocationEndpoints();
+    if (provider < 0 || provider >= endpoints.size()) {
+        onFetched(ip, serial, provider, QByteArray(), false);
+        return;
+    }
+    const IpLocationEndpoint &endpoint = endpoints.at(provider);
+    const QUrl url(endpoint.urlPrefix + ip + endpoint.urlSuffix);
+    const int timeoutMs = provider == 0 ? m_timeoutMs : qMin(m_timeoutMs, kFallbackTimeoutMs);
     const QPointer<IpLocationResolver> self(this);
     if (m_fetcher) {
-        m_fetcher(url, [self, serial, ip](const QByteArray &body, bool ok) {
+        m_fetcher(url, [self, serial, ip, provider](const QByteArray &body, bool ok) {
             if (self) {
-                self->onFetched(ip, serial, body, ok);
+                self->onFetched(ip, serial, provider, body, ok);
             }
         });
         return;
     }
     if (m_manager == nullptr) {
-        onFetched(ip, serial, QByteArray(), false);
+        onFetched(ip, serial, provider, QByteArray(), false);
         return;
     }
 
@@ -214,28 +281,28 @@ void IpLocationResolver::fetch(const QUrl &url, quint64 serial, const QString &i
                          QNetworkRequest::NoLessSafeRedirectPolicy);
     QNetworkReply *reply = m_manager->get(request);
     if (reply == nullptr) {
-        onFetched(ip, serial, QByteArray(), false);
+        onFetched(ip, serial, provider, QByteArray(), false);
         return;
     }
     m_replies.append(reply);
 
     auto *timer = new QTimer(this);
     timer->setSingleShot(true);
-    timer->setInterval(m_timeoutMs);
+    timer->setInterval(timeoutMs);
     m_timers.append(timer);
     // once 防止超时 abort 触发 finished 后同一 IP 被计数两次。
     const auto once = std::make_shared<bool>(false);
     QObject::connect(timer, &QTimer::timeout, this,
-                     [self, reply, serial, ip, once]() {
+                     [self, reply, serial, ip, provider, once]() {
                          if (!self || *once) {
                              return;
                          }
                          *once = true;
                          reply->abort();
-                         self->onFetched(ip, serial, QByteArray(), false);
+                         self->onFetched(ip, serial, provider, QByteArray(), false);
                      });
     QObject::connect(reply, &QNetworkReply::finished, this,
-                     [self, reply, timer, serial, ip, once]() {
+                     [self, reply, timer, serial, ip, provider, once]() {
                          if (!self || *once) {
                              return;
                          }
@@ -243,12 +310,12 @@ void IpLocationResolver::fetch(const QUrl &url, quint64 serial, const QString &i
                          timer->stop();
                          const QByteArray body = reply->readAll();
                          const bool ok = reply->error() == QNetworkReply::NoError;
-                         self->onFetched(ip, serial, body, ok);
+                         self->onFetched(ip, serial, provider, body, ok);
                      });
     timer->start();
 }
 
-void IpLocationResolver::onFetched(const QString &ip, quint64 serial,
+void IpLocationResolver::onFetched(const QString &ip, quint64 serial, int provider,
                                    const QByteArray &body, bool ok)
 {
     if (!m_active || !m_round.isCurrent(serial)) {
@@ -258,8 +325,21 @@ void IpLocationResolver::onFetched(const QString &ip, quint64 serial,
     if (m_locations.contains(ip)) {
         return;
     }
+    const QList<IpLocationEndpoint> &endpoints = ipLocationEndpoints();
+    const bool hasParser = provider >= 0 && provider < endpoints.size()
+        && endpoints.at(provider).parse != nullptr;
+    const QString value = ok && hasParser ? endpoints.at(provider).parse(body) : QString();
+    if (value.isEmpty() && provider + 1 < endpoints.size()) {
+        // 无应答、HTTP/网络出错或返回空位置时，请求下一接口；m_pending 不递减，
+        // 直到取得位置或回退链耗尽才收口该 IP。
+        if (m_log != nullptr) {
+            m_log->post(QStringLiteral("CDN IP 地理位置查询回退：%1 第 %2 接口无有效位置")
+                            .arg(ip).arg(provider + 1));
+        }
+        fetch(ip, serial, provider + 1);
+        return;
+    }
     // #19：成功与失败（含空结果）都写入缓存，成功 TTL / 失败退避，跨会话复用。
-    const QString value = ok ? parseIpLocation(body) : QString();
     rememberResult(ip, value);
     m_locations.insert(ip, value);
     if (--m_pending <= 0) {

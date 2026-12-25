@@ -32,7 +32,7 @@ const QList<ConfigField> &configFields()
         { kCdnProxySelectedIp, ConfigValueType::String, QVariant(QString::fromLatin1("")) },
         { kCdnProxyPort, ConfigValueType::Int, QVariant(8899) },
         { kCdnDnsRegion, ConfigValueType::String, QVariant(QString::fromLatin1("")) },
-        { kCdnDnsMode, ConfigValueType::String, QVariant(QString::fromLatin1("httpdns")) },
+        { kCdnDnsMode, ConfigValueType::String, QVariant(QString::fromLatin1("ecs")) },
         { kEmailNotifyAdvanceMode, ConfigValueType::Bool, QVariant(false) },
         { kEmailNotifyAuthCode, ConfigValueType::String, QVariant(QString::fromLatin1("")) },
         { kEmailNotifyEmailEnableSsl, ConfigValueType::Bool, QVariant(true) },

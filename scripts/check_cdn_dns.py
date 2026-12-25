@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""守住 CDN DNS / 节点下拉框 / IP 地理位置回填契约。
+"""守住 CDN ECS DNS / 节点下拉框 / IP 地理位置回填契约。
 
 检查项：
-  1. dns_a.h/.cpp：12 台公共 DNS、kyfw.12306.cn、A/AAAA（宏可选）解析边界与代次；
-  2. iplocation.h/.cpp：db-ip 端点、JSON 位置解析、可注入 Fetcher、代次与超时；
+  1. dns_a.h/.cpp：kyfw.12306.cn、EDNS Client Subnet（RFC 7871）UDP 查询报文（默认）、
+     HTTPDNS 备选路径、A/AAAA（宏可选）解析边界与代次；
+  2. iplocation.h/.cpp：ip-api/ipwho.is/ipinfo.io 回退链（不使用 db-ip）、JSON 位置与
+     运营商解析、可注入 Fetcher、代次与超时；
   3. NetworkStack：DNS 与位置查询的网络线程入口/取消入口齐全；applyCdnConfig
      不得调用 clearConnectionCache（会中断在途登录请求，见 9.11 节）；
   4. CdnSettingsPage：DNS 与测试通过 IP 只进下拉框，编辑框不再接收自动结果；
@@ -11,7 +13,7 @@
      的条目（含 kCdnProxySelectedIp 恢复的首项）统一走 requestLocationsForPending；
   5. 信号链：页面 → SettingDialog → MainWindow → CdnSettingsController 双向打通；
      启动完成后触发一次恢复首项的位置补查；
-  6. tst_cdn 含 DNS 与位置查询的运行时用例。
+  6. tst_cdn 含 ECS DNS 与位置查询的运行时用例。
 
 用法：python scripts/check_cdn_dns.py [--root DIR]
 退出码 0 = 通过；1 = 违规。
@@ -64,7 +66,8 @@ def findings(root: Path) -> list[str]:
     for token in ("buildAQuery", "buildAaaaQuery", "parseARecords",
                   "parseAddressRecords", "class DnsResolver", "Querier",
                   "RoundToken", "NET_CDN_DNS_IPV6",
-                  "kCdnDnsQueriesPerServer"):
+                  "kCdnDnsQueriesPerServer", "kEcsUdpPayloadSize",
+                  "kEcsOptionCode"):
         if token not in header:
             problems.append(f"dns_a.h 缺少 {token}")
     if "kCdnDnsQueriesPerServer = 1" not in header:
@@ -81,25 +84,36 @@ def findings(root: Path) -> list[str]:
                   "QStringList parseAddressRecords(const QByteArray &packet"):
         if token not in impl:
             problems.append(f"dns_a.cpp 缺少 A/AAAA 双栈契约 {token}")
-    # 双模式解析：start 接受 CdnDnsQuery，HTTPDNS（默认）与 UDP 直连并存。
+    # ECS UDP 查询：start 接受 CdnDnsQuery，在 OPT 记录里带 EDNS Client Subnet。
     if "void DnsResolver::start(Result done, const net::CdnDnsQuery &query)" not in impl:
         problems.append("dns_a.cpp 的 DnsResolver::start 必须接受 CdnDnsQuery 参数")
     if "dnsServers()" in impl:
         problems.append("dns_a.cpp 不得回退到 dnsServers()（公共 DNS 清单已移除）")
-    if "if (servers.isEmpty())" not in impl:
+    if "if (query.servers.isEmpty())" not in impl:
         problems.append("dns_a.cpp 空服务器列表必须直接收口回调空结果")
+    for token in ("kTypeOpt", "parseEcsSubnet", "appendEcsOpt", "kEcsOptionCode",
+                  "buildAQuery(idA, host, subnet)", "startUdp(query, round)",
+                  "m_usedEcs", "失败 %7"):
+        if token not in impl:
+            problems.append(f"dns_a.cpp 缺少 ECS UDP 查询契约 {token}")
+    # HTTPDNS 为备选方案：两条查询路径必须并存。
     for token in ("kHttpDnsHost", "kHttpDnsPort", "buildHttpDnsRequest",
-                  "parseHttpDnsAddresses", "startHttpDns", "startUdp",
-                  "cleanupHttpSockets", "onHttpReply"):
+                  "parseHttpDnsAddresses", "parseHttpDnsResponse",
+                  "startHttpDns", "cleanupHttpSockets", "onHttpReply",
+                  "QTcpSocket"):
         if token not in header or token not in impl:
-            problems.append(f"dns_a.h/.cpp 缺少 HTTPDNS/UDP 双模式契约 {token}")
-    if "void DnsResolver::startHttpDns" not in impl or "void DnsResolver::startUdp" not in impl:
-        problems.append("dns_a.cpp 必须同时实现 HTTPDNS 与 UDP 两条查询路径")
+            problems.append(f"dns_a.h/.cpp 缺少 HTTPDNS 备选契约 {token}")
+    if "setHttpDnsEndpointForTest" not in header:
+        problems.append("dns_a.h 缺少 setHttpDnsEndpointForTest（HTTPDNS 单测注入缝）")
+    for token in ("kMaxHttpResponseBytes", "kCdnDnsModeHttpDns"):
+        if token not in impl:
+            problems.append(f"dns_a.cpp 缺少 HTTPDNS 备选契约 {token}")
     start_body = function_body(impl, r"void DnsResolver::start\s*\(")
     if start_body is None:
         problems.append("dns_a.cpp 缺少 DnsResolver::start 实现")
-    elif "startHttpDns(" not in start_body or "startUdp(" not in start_body:
-        problems.append("DnsResolver::start 必须按模式分发到 HTTPDNS 与 UDP 两条路径")
+    elif ("startUdp(query, round)" not in start_body
+          or "startHttpDns(query.clientIps, round)" not in start_body):
+        problems.append("DnsResolver::start 必须分发到 ECS UDP 与 HTTPDNS 两条查询路径")
     # readyRead 的 UAF 回归：onReply 可能在循环中触发 finalizeRound() 把 m_socket
     # 置空并 deleteLater()。循环不得再直接解引用 self->m_socket，必须用局部
     # QPointer 持有 + 每轮校验 active/round，否则空指针上调用 hasPendingDatagrams
@@ -111,14 +125,6 @@ def findings(root: Path) -> list[str]:
                   "parseRecords(packet, id"):
         if token not in impl:
             problems.append(f"dns_a.cpp 缺少 UDP 安全校验契约 {token}")
-    # M-06：HTTPDNS 响应 64 KiB 硬上限、2xx/Content-Length/chunked 完整性、
-    # 连接失败计入无应答而非应答；正常 FIN 的 RemoteHostClosedError 不得误判失败。
-    for token in ("kMaxHttpResponseBytes", "parseHttpDnsResponse",
-                  "m_failed", "RemoteHostClosedError", "失败 %7"):
-        if token not in impl:
-            problems.append(f"dns_a.cpp 缺少 M-06 HTTPDNS 响应完整性契约 {token}")
-    if "parseHttpDnsResponse" not in header:
-        problems.append("dns_a.h 缺少 parseHttpDnsResponse 声明")
     if "onReply(-1, 0," in impl:
         problems.append("dns_a.cpp 生产回包不得从报文头自证事务号")
     if "self->m_socket->hasPendingDatagrams()" in impl:
@@ -140,36 +146,55 @@ def findings(root: Path) -> list[str]:
         if token not in impl:
             problems.append(f"dns_a.cpp 收口日志缺少诊断计数 {token}")
 
-    # ---------- 1b. 地域 DNS 预设表 ----------
+    # ---------- 1b. 地域 ECS 代表网段表 ----------
     regions_h = root / "include/net/contracts/cdn_dns_regions.h"
     if not regions_h.exists():
-        problems.append("缺少 include/net/contracts/cdn_dns_regions.h（地域 DNS 预设表）")
+        problems.append("缺少 include/net/contracts/cdn_dns_regions.h（地域 ECS 代表网段表）")
     else:
         rh = regions_h.read_text(encoding="utf-8")
         rcode = strip_comments(rh)
-        for token in ("CdnDnsRegion", "CdnDnsIspServers", "CdnDnsQuery",
-                      "cdnDnsRegions", "dnsServersForRegion", "dnsIspServersForRegion",
-                      "kCdnDnsModeHttpDns", "kCdnDnsModeUdp",
-                      "httpDnsClientIpForServer", "httpDnsClientIpsForRegion",
-                      "cdnDnsQueryForRegion"):
+        for token in ("CdnDnsRegion", "CdnDnsIspSubnet", "CdnDnsQuery",
+                      "cdnDnsRegions", "cdnDnsServers", "dnsIspSubnetsForRegion",
+                      "ecsSubnetsForRegion", "cdnDnsQueryForRegion",
+                      "kCdnDnsModeEcs", "kCdnDnsModeHttpDns",
+                      "httpDnsClientIpForSubnet", "httpDnsClientIpsForRegion"):
             if token not in rcode:
                 problems.append(f"cdn_dns_regions.h 缺少 {token}")
-        # 31 省 + 海外组 = 32 项；不再有「全国通用」公共 DNS 清单。
+        # 31 省，无海外组，无「全国通用」公共 DNS 清单。
         keys = re.findall(r'QStringLiteral\("([a-z]+)"\),\s*QStringLiteral', rh)
-        if len(keys) < 32:
-            problems.append(f"地域清单不足 32 项（实际 {len(keys)}，应含 31 省 + 海外）")
-        for must in ("beijing", "guangdong", "xinjiang", "overseas"):
+        if len(keys) != 31:
+            problems.append(f"地域清单应为 31 项（实际 {len(keys)}，31 省）")
+        for must in ("beijing", "guangdong", "xinjiang"):
             if must not in keys:
                 problems.append(f"地域清单缺少 {must}")
+        if "overseas" in keys or "海外" in rh:
+            problems.append("地域清单不得保留海外组")
         if "全国通用" in rh or "全部公共 DNS" in rh:
             problems.append("地域清单不得保留「全国通用」公共 DNS 兜底项")
-        # 三家运营商 + 海外 DNS。
+        # 每省每运营商一个 /24 代表网段，共 93 条，互不重复；只扫代码段避免注释误计。
+        subnets = re.findall(r'QStringLiteral\("(\d{1,3}(?:\.\d{1,3}){3}/24)"\)', rcode)
+        if len(subnets) != 93 or len(set(subnets)) != 93:
+            problems.append(f"代表网段应为 93 条且互不重复（31 省 × 3 运营商），实际 {len(subnets)} / 去重 {len(set(subnets))}")
+        # 归属回归（以 ipcn.chacuo.net 运营商分省表为准）：
+        # 218.30.19.0/24 与 111.18.104.0/24 实际归属北京，不得作为陕西代表网段；
+        # 移动运营商不再使用 111.* 段（广西/海南已换为 ipcn 本省 39.* 段）。
+        required = ("113.132.0.0/24", "39.137.10.0/24",
+                    "36.138.246.0/24", "123.150.0.0/24",
+                    "39.137.138.0/24", "39.134.136.0/24")
+        if ("218.30.19.0/24" in rcode or "111.18.104.0/24" in rcode
+                or "111.58.138.0/24" in rcode or "111.29.108.0/24" in rcode
+                or re.search(r'QStringLiteral\("移动"\),\s*QStringLiteral\("111\.', rcode)
+                or any(sub not in rcode for sub in required)):
+            problems.append("陕西电信须为 113.132.0.0/24、陕西移动 39.137.10.0/24、"
+                            "甘肃移动 36.138.246.0/24、天津电信 123.150.0.0/24，"
+                            "不得再误用归属北京的 218.30.19.0/24 与 111.18.104.0/24")
+        # 三家运营商 + ECS 公共递归 DNS。
         for isp in ("电信", "联通", "移动"):
             if f'QStringLiteral("{isp}")' not in rh:
                 problems.append(f"地域清单缺少运营商 {isp}")
-        for ip in ("8.8.8.8", "9.9.9.9"):
+        for ip in ("119.29.29.29", "223.5.5.5"):
             if ip not in rh:
-                problems.append(f"海外组缺少 DNS {ip}")
+                problems.append(f"ECS 公共递归 DNS 缺少 {ip}")
 
     # 地域表必须注册进 netlib.pro 的 HEADERS。
     net_pro = (root / "src/net/netlib.pro").read_text(encoding="utf-8")
@@ -185,24 +210,40 @@ def findings(root: Path) -> list[str]:
         loc_raw = loc_h.read_text(encoding="utf-8")
         lh = strip_comments(loc_raw)
         li = strip_comments(loc_cpp.read_text(encoding="utf-8"))
-        for token in ("kIpLocationEndpoint", "parseIpLocation",
-                      "class IpLocationResolver", "Fetcher", "RoundToken",
-                      "cancel()"):
+        for token in ("parseIpApiLocation", "parseIpWhoIsLocation",
+                      "parseIpInfoLocation", "IpLocationEndpoint",
+                      "ipLocationEndpoints", "class IpLocationResolver",
+                      "Fetcher", "RoundToken", "cancel()"):
             if token not in lh:
                 problems.append(f"iplocation.h 缺少 {token}")
-        if "http://api.db-ip.com/v2/free/" not in loc_raw:
-            problems.append("iplocation.h 端点不是 db-ip free API")
+        if "api.db-ip.com" in loc_raw or "api.db-ip.com" in li:
+            problems.append("iplocation.h/.cpp 不得再使用 db-ip 免费接口")
+        if "parseIpLocation" in lh or "parseIpLocation" in li:
+            problems.append("iplocation.h/.cpp 不得保留 db-ip 解析器 parseIpLocation")
+        for endpoint in ("http://ip-api.com/json/", "https://ipwho.is/",
+                         "https://ipinfo.io/"):
+            if endpoint not in loc_raw:
+                problems.append(f"iplocation.h 缺少地理位置接口 {endpoint}")
+        if "isp,org,as" not in loc_raw:
+            problems.append("iplocation.h 的 ip-api fields 未申请 isp,org,as 运营商字段")
         for token in ("QJsonDocument", "QJsonObject", "QNetworkAccessManager",
-                      "m_round.begin()", "m_round.isCurrent", "onFetched"):
+                      "m_round.begin()", "m_round.isCurrent", "onFetched",
+                      "fetch(ip, serial, provider + 1)", "kFallbackTimeoutMs"):
             if token not in li:
                 problems.append(f"iplocation.cpp 缺少位置查询契约 {token}")
-        if 'jsonString(obj, "stateProv")' not in li:
-            problems.append("iplocation.cpp 未读取 db-ip 的 stateProv 字段")
-        # db-ip 免费接口字段是 city；读 cityName会让城市恒为空。
-        if 'jsonString(obj, "city")' not in li:
-            problems.append("iplocation.cpp 未读取 db-ip 的 city 字段（cityName 是错的）")
         if 'QStringLiteral(" - ")' not in li:
-            problems.append("iplocation.cpp 位置格式不是 stateProv - city")
+            problems.append("iplocation.cpp 位置格式不是「区域 - 城市」")
+        if 'QStringLiteral(" · ")' not in li or "pickIsp" not in li:
+            problems.append("iplocation.cpp 未把运营商直接拼在位置文本后面")
+        for token in ('jsonString(obj, "regionName")', 'jsonString(obj, "status")',
+                      'jsonString(obj, "city")', 'jsonString(obj, "isp")',
+                      'jsonString(obj, "org")', 'jsonString(conn, "isp")',
+                      '"connection"', '"success"'):
+            if token not in li:
+                problems.append(f"iplocation.cpp 缺少位置/运营商解析契约 {token}")
+        api_body = function_body(li, r"QString parseIpApiLocation\s*\(")
+        if api_body is None or 'jsonString(obj, "city")' not in api_body:
+            problems.append("iplocation.cpp 未读取 ip-api 的 city 字段")
 
     net_pro = (root / "src/net/netlib.pro").read_text(encoding="utf-8")
     for token in ("cdn/dns_a.cpp", "cdn/iplocation.cpp",
@@ -255,7 +296,7 @@ def findings(root: Path) -> list[str]:
     cfg_test = (root / "tests/core/config/tst_config.cpp").read_text(encoding="utf-8")
     if "core::kCdnDnsRegion" not in cfg_test:
         problems.append("tst_config.cpp 的 declared 清单缺少 core::kCdnDnsRegion")
-    # 双模式配置键同样必须四处齐全。
+    # 解析模式：DNS ECS 默认 + HTTP DNS 备选，必须三处齐全。
     if "kCdnDnsMode" not in keys:
         problems.append("config_keys.h 缺少 kCdnDnsMode")
     if "kCdnDnsMode, ConfigValueType::String" not in schema:
@@ -350,7 +391,7 @@ def findings(root: Path) -> list[str]:
             if token not in locfn:
                 problems.append(f"updateDnsAddressLocation 缺少 {token}")
 
-    # 地域与解析模式选择：页面须有下拉框成员与请求信号，build 时填充并恢复配置。
+    # 地域选择：页面须有下拉框成员与请求信号，build 时填充并恢复配置。
     if "QComboBox *m_regionCombo" not in page_h:
         problems.append("cdnsettingspage.h 缺少 QComboBox 成员 m_regionCombo")
     if "QComboBox *m_modeCombo" not in page_h:
@@ -361,11 +402,19 @@ def findings(root: Path) -> list[str]:
     if build is None:
         problems.append("cdnsettingspage.cpp 缺少 build 实现")
     else:
-        for token in ("cdnDnsRegions", "kCdnDnsRegion", "m_regionCombo->addItem",
-                      "cdnModeCombo", "kCdnDnsMode", "kCdnDnsModeHttpDns",
-                      "kCdnDnsModeUdp"):
+        for token in ("cdnDnsRegions", "kCdnDnsRegion", "m_regionCombo->addItem"):
             if token not in build:
-                problems.append(f"build 未填充地域/模式下拉框或恢复配置 {token}")
+                problems.append(f"build 未填充地域下拉框或恢复配置 {token}")
+        for token in ("cdnModeCombo", "kCdnDnsModeEcs", "kCdnDnsModeHttpDns",
+                      "DNS ECS", "HTTP DNS", "kCdnDnsMode"):
+            if token not in build:
+                problems.append(f"build 未填充解析方式下拉框（DNS ECS / HTTP DNS）{token}")
+        if build.count("地域仅为建议值，CDN 节点以实际获取的为准") < 2:
+            problems.append("地域与节点下拉框 tooltip 均须说明「地域仅为建议值，CDN 节点以实际获取的为准」")
+        for name in ("m_modeCombo", "m_regionCombo", "m_ipCombo"):
+            pos = build.find(name + "->setToolTip(")
+            if pos >= 0 and "\\n" not in build[pos:pos + 400]:
+                problems.append(f"{name} 的长 tooltip 未换行")
 
     # ---------- 6. 控制器：选中 IP 与位置信号 ----------
     ctrl_h = (root / "include/app/controllers/cdnsettingscontroller.h").read_text(encoding="utf-8")
@@ -391,7 +440,7 @@ def findings(root: Path) -> list[str]:
             problems.append("applyConfig 必须从 kCdnProxySelectedIp 读取代理 IP")
         if "kCdnProxyIpList" in apply:
             problems.append("applyConfig 不得再从编辑框 kCdnProxyIpList 读取代理 IP")
-    # 双模式解析：resolver 签名带 CdnDnsQuery，requestDnsAddresses 读地域与模式换算。
+    # ECS 解析：resolver 签名带 CdnDnsQuery，requestDnsAddresses 读地域换算。
     if "const net::CdnDnsQuery &" not in ctrl_h:
         problems.append("cdnsettingscontroller.h 的 DnsResolver 必须接受 CdnDnsQuery 参数")
     reqdns = function_body(ctrl_cpp, r"void CdnSettingsController::requestDnsAddresses\s*\(")
@@ -449,10 +498,15 @@ def findings(root: Path) -> list[str]:
     for case in ("dnsQueryEncodesNameAndType", "dnsParseARecordsAndBoundaries",
                  "dnsAaaaFormatCompressesZeroRun", "dnsResolverAggregatesAndDeduplicates",
                  "dnsParseIpLocation", "dnsIpLocationResolverAggregates",
+                 "dnsIpLocationFallbackChain",
                  "dnsResolverUsesOnlyProvidedServers", "dnsUdpRejectsSpoofedSourceAndQuestion",
+                 "dnsRegionTableHasAllProvincesAndIsp", "ecsSubnetsDerivedFromProvincialIsp",
+                 "ecsDnsQueryEncodesEdnsClientSubnet",
+                 "cdnDnsQueryForRegionUsesEcsAndPublicServers",
+                 "dnsResolverSendsEcsQueriesToServers",
+                 "httpDnsClientIpsDerivedFromProvincialSubnets",
+                 "httpDnsRequestAndResponseParsing",
                  "httpDnsResponseCompleteness",
-                 "dnsRegionTableHasAllProvincesAndIsp",
-                 "httpDnsClientIpsDerivedFromProvincialDns", "httpDnsRequestAndResponseParsing",
                  "cdnDnsQueryForRegionSwitchesMode"):
         if case not in test:
             problems.append(f"tst_cdn.cpp 缺少用例 {case}")

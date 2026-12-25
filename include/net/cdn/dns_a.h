@@ -25,7 +25,7 @@ namespace cdn {
 // DNS 查询目标：CDN 调度只针对该主机；历史实现与之一致。
 inline const char kDnsQueryHost[] = "kyfw.12306.cn";
 
-// HTTPDNS 服务端：明文 HTTP 80，公开免鉴权接口，支持 ip 参数指定调度客户端。
+// HTTPDNS 服务端（备选模式）：明文 HTTP 80，公开免鉴权接口，支持 ip 参数指定调度客户端。
 inline const char kHttpDnsHost[] = "119.29.29.29";
 inline constexpr quint16 kHttpDnsPort = 80;
 
@@ -34,14 +34,18 @@ QByteArray buildHttpDnsRequest(const QString &clientIp);
 // 纯函数：解析 HTTPDNS 响应正文里分号分隔的 IPv4 地址列表，去重且保持顺序。
 // 自动剥离 HTTP 响应头；非法地址忽略。
 QStringList parseHttpDnsAddresses(const QByteArray &body);
-// M-06：严格解析 HTTPDNS 响应：要求完整 2xx、支持 Content-Length 与 chunked，
+// 严格解析 HTTPDNS 响应：要求完整 2xx、支持 Content-Length 与 chunked，
 // 不完整（eof 为连接正常结束且无长度信息时才算完整）或非 2xx 返回 false。
 // 总响应长度由调用方限制在 kMaxHttpResponseBytes 以内。
 bool parseHttpDnsResponse(const QByteArray &raw, bool eof, QStringList &addresses);
 
+// EDNS0 建议 UDP 载荷（RFC 8467）；ECS 选项码（RFC 7871）。
+inline constexpr quint16 kEcsUdpPayloadSize = 1232;
+inline constexpr quint16 kEcsOptionCode = 8;
+
 // 编译期开关：qmake 命令行加 DEFINES+=NET_CDN_DNS_IPV6 才启用 AAAA。
 // 默认不开：buildAaaaQuery 返回空、parseAddressRecords 等价 parseARecords、
-// DnsResolver 每台服务器只发 A 查询，行为与 9.8 节初始实现一致。
+// DnsResolver 每条查询只发 A 记录，行为与 9.8 节初始实现一致。
 #if defined(NET_CDN_DNS_IPV6)
 inline constexpr int kCdnDnsQueriesPerServer = 2;
 #else
@@ -51,9 +55,13 @@ inline constexpr int kCdnDnsQueriesPerServer = 1;
 // 纯函数：构造一条标准地址查询报文（QDCOUNT=1，RD=1）。
 // buildAQuery 的 QTYPE=A(1)，buildAaaaQuery 的 QTYPE=AAAA(28)
 // （未定义 NET_CDN_DNS_IPV6 时后者恒返回空）。
-// id 为 16 位事务号；host 为点分域名。返回空表示 host 非法。
-QByteArray buildAQuery(quint16 id, const QString &host);
-QByteArray buildAaaaQuery(quint16 id, const QString &host);
+// id 为 16 位事务号；host 为点分域名；ecsSubnet 为可选 IPv4 CIDR 代表网段
+// （如 219.141.136.0/24），非空时在 Additional 段追加 EDNS0 OPT + ECS 选项；
+// host 非法或 ecsSubnet 非法时返回空。
+QByteArray buildAQuery(quint16 id, const QString &host,
+                       const QString &ecsSubnet = QString());
+QByteArray buildAaaaQuery(quint16 id, const QString &host,
+                          const QString &ecsSubnet = QString());
 
 // 纯函数：解析 DNS 应答报文里的地址记录，去重且保持出现顺序。
 // parseARecords 只收 A（点分 IPv4），保留给既有调用与测试；
@@ -69,15 +77,16 @@ QStringList parseAddressRecords(const QByteArray &packet, quint16 queryId,
 
 // 地址记录查询器：网络线程持有，按 net::CdnDnsQuery 描述发起一轮查询，
 // 汇总去重后一次性回调。支持两种模式：
-//   - httpdns（默认）：向 kHttpDnsHost:80 为每个代表客户端 IP 发一条 HTTP 查询，
-//     由 HTTPDNS 服务端按该省市运营商实时调度 GSLB；
-//   - udp：向 query.servers 中每台递归 DNS 发 A 查询（定义 NET_CDN_DNS_IPV6 时
-//     再各发一条 AAAA），直连省级运营商或海外 DNS。
+//   - ecs（默认）：向 query.servers（119.29.29.29 / 223.5.5.5）的 UDP 53 为每个
+//     代表网段发一条带 EDNS Client Subnet（RFC 7871）的查询报文；subnets 为空时
+//     每服务器只发一条不带 ECS 的普通查询。
+//   - httpdns（备选）：向 kHttpDnsHost:80 为每个代表客户端 IP 发一条 HTTP 查询，
+//     由 HTTPDNS 服务端按该省市运营商实时调度 GSLB。
 // 两种模式共享代次、硬超时、计数日志与收口逻辑。Querier 可注入以便单测注入
 // 确定性 UDP 报文，不依赖真实网络。
 //
 // 契约：
-//   - start() 先作废旧代次，旧回包（含迟到 datagram / HTTP 响应）一律丢弃；
+//   - start() 先作废旧代次，旧回包（含迟到 datagram）一律丢弃；
 //   - 每条查询一个随机事务号，回包按 id 绑定期望服务器/QTYPE 并校验来源
 //     （servers:53）与 Question 段，杜绝伪造/串台且非法报文不消耗 pending；
 //   - 全部查询应答/超时后一次性回调；cancel()/析构后不再回调；
@@ -120,7 +129,7 @@ private:
     };
 
     bool requireNetworkThread(const char *entry) const;
-    void startUdp(const QStringList &servers, quint64 round);
+    void startUdp(const net::CdnDnsQuery &query, quint64 round);
     void startHttpDns(const QStringList &clientIps, quint64 round);
     void startTimeoutTimer(quint64 round);
     void cleanupHttpSockets();
@@ -137,8 +146,9 @@ private:
     bool m_active = false;
     int m_pending = 0;
     int m_queriesIssued = 0;        // 本轮发出的查询总数，用于收口日志区分「无应答」与「解析空」
-    int m_failed = 0;               // M-06：连接/响应失败数，计入「无应答」并在日志中单列
-    QString m_mode;                 // 本轮解析模式，用于收口日志标识 HTTPDNS / UDP
+    int m_failed = 0;               // 连接/响应失败数，计入「无应答」并在日志中单列
+    QString m_mode;                 // 本轮解析模式，用于收口日志标识 ECS / HTTPDNS
+    bool m_usedEcs = false;         // 本轮是否携带 ECS 选项，用于收口日志标识
     QList<quint16> m_ids;
     QHash<quint16, ExpectedQuery> m_expected; // 事务号 → 期望服务器与 QTYPE
     QStringList m_addresses;

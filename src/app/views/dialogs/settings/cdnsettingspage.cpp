@@ -45,15 +45,20 @@ void CdnSettingsPage::build(QTabWidget *tab)
 
     m_modeCombo = new QComboBox;
     m_modeCombo->setObjectName(QStringLiteral("cdnModeCombo"));
-    m_modeCombo->addItem(tr("HTTPDNS（推荐）"), QString::fromLatin1(net::kCdnDnsModeHttpDns));
-    m_modeCombo->addItem(tr("UDP 直连（高级）"), QString::fromLatin1(net::kCdnDnsModeUdp));
-    m_modeCombo->setToolTip(tr("HTTPDNS 走 80 端口按所选省份运营商实时调度节点，不受本地网络 "
-                               "对运营商 DNS 的限制；UDP 直连需本机允许直连该省递归 DNS"));
+    m_modeCombo->addItem(tr("DNS ECS"), QString::fromLatin1(net::kCdnDnsModeEcs));
+    m_modeCombo->addItem(tr("HTTP DNS"), QString::fromLatin1(net::kCdnDnsModeHttpDns));
+    m_modeCombo->setToolTip(tr("DNS ECS 为默认方案：向 119.29.29.29 / 223.5.5.5\n"
+                               "发带 ECS 的 UDP DNS 查询\n"
+                               "HTTP DNS 为备选方案：走 HTTP 80 接口\n"
+                               "按代表客户端 IP 实时调度\n"
+                               "地域仅为建议值，CDN 节点以实际获取的为准"));
 
     m_regionCombo = new QComboBox;
     m_regionCombo->setObjectName(QStringLiteral("cdnRegionCombo"));
-    m_regionCombo->setToolTip(tr("按省份选择目标地域，含电信/联通/移动三家；"
-                                 "HTTPDNS 模式实时解析该地域 CDN 节点，UDP 模式直连该省递归 DNS"));
+    m_regionCombo->setToolTip(tr("按省份选择目标地域，含电信/联通/移动三家代表网段\n"
+                                 "DNS ECS 用网段构造 ECS 报文\n"
+                                 "HTTP DNS 用同网段代表客户端 IP\n"
+                                 "地域仅为建议值，CDN 节点以实际获取的为准"));
 
     QHBoxLayout *regionRow = new QHBoxLayout;
     regionRow->addWidget(new QLabel(tr("解析方式")));
@@ -63,7 +68,8 @@ void CdnSettingsPage::build(QTabWidget *tab)
 
     m_ipCombo = new QComboBox;
     m_ipCombo->setObjectName(QStringLiteral("cdnNodeCombo"));
-    m_ipCombo->setToolTip(tr("DNS 解析或测试通过的 CDN 节点；选中项作为代理 IP"));
+    m_ipCombo->setToolTip(tr("DNS 解析或测试通过的 CDN 节点；选中项作为代理 IP\n"
+                             "地域仅为建议值，CDN 节点以实际获取的为准"));
 
     QHBoxLayout *nodeRow = new QHBoxLayout;
     nodeRow->addWidget(new QLabel(tr("可选 CDN 节点")));
@@ -221,9 +227,9 @@ void CdnSettingsPage::build(QTabWidget *tab)
         const QSignalBlocker comboBlock(m_ipCombo);
         const QSignalBlocker regionBlock(m_regionCombo);
         const QSignalBlocker modeBlock(m_modeCombo);
-        // 恢复解析模式：缺省 HTTPDNS。
+        // 恢复解析模式：缺省 DNS ECS。
         const QString savedMode = setting.value(core::kCdnDnsMode,
-            QString::fromLatin1(net::kCdnDnsModeHttpDns)).toString();
+            QString::fromLatin1(net::kCdnDnsModeEcs)).toString();
         int savedModeIndex = 0;
         for (int i = 0; i < m_modeCombo->count(); ++i) {
             if (m_modeCombo->itemData(i).toString() == savedMode) {
@@ -438,7 +444,7 @@ void CdnSettingsPage::requestLocationsForPending()
 void CdnSettingsPage::refreshControlsEnabled()
 {
     // M-13：把「配置可编辑/可测试」与「代理已启用」拆开。关闭态仍可编辑端口、
-    // 地域、解析方式、节点并测试/解析；只有勾选启用才写 enabled=true 并启动代理。
+    // 解析方式、地域、节点并测试/解析；只有勾选启用才写 enabled=true 并启动代理。
     // testPb / applyPb 也纳入统一管理，杜绝按钮可点但输入全禁用的死路。
     if (m_portSb != nullptr) {
         m_portSb->setEnabled(true);
