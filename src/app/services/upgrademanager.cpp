@@ -74,6 +74,18 @@ UpgradeManager::~UpgradeManager()
     upgradeFinished();
 }
 
+bool UpgradeManager::eventFilter(QObject *watched, QEvent *event)
+{
+    if (watched == updatePd && event->type() == QEvent::Close
+        && m_state.state() == app::UpgradeState::Installing) {
+        // 安装落地阶段禁止 X/Esc 隐藏进度框，避免"已经换了一半"却看不到进度。
+        const auto reason = tr("正在安装更新，完成后将自动重启，暂不能关闭窗口");
+        postLog(reason);
+        return true;
+    }
+    return QObject::eventFilter(watched, event);
+}
+
 void UpgradeManager::resetCancelToken()
 {
     m_cancelToken = std::make_shared<std::atomic<bool>>(false);
@@ -176,6 +188,7 @@ void UpgradeManager::prepareUpgrade()
         // 在事件循环的下一轮，closeEvent 已安全返回。
         connect(updatePd, &QProgressDialog::canceled, this, &UpgradeManager::cancelUpgrade,
                 Qt::QueuedConnection);
+        updatePd->installEventFilter(this);
     }
     downloadFileName = fileNameFromUrl(upgradeUrl);
     updatePd->setRange(0, 100);
@@ -619,7 +632,7 @@ void UpgradeManager::extractFinished(int exitCode, QProcess::ExitStatus status)
     // 被中断；取消入口另有防御。
     if (updatePd) {
         updatePd->setCancelButton(nullptr);
-        updatePd->setLabelText(_("正在安装更新..."));
+        updatePd->setLabelText(_("正在安装更新，完成后将自动重启..."));
     }
 
     auto *watcher = new QFutureWatcher<core::update::InstallResult>(this);

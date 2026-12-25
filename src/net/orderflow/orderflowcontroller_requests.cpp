@@ -124,6 +124,10 @@ QString OrderFlowController::getCommitSeatStr()
 {
     QString selectedSeats;
     const core::orderflow::OrderRoundState &state = currentRound();
+    auto notice = [this](const QString &msg) {
+        logMessage(msg);
+        emit seatSelectionNotice(msg);
+    };
 
     if (state.canChooseSeats && !state.chooseSeat.isEmpty() &&
         !orderDraft().submitSeatType.isEmpty()) {
@@ -139,24 +143,25 @@ QString OrderFlowController::getCommitSeatStr()
             selectedSeats = orderCommand().seatType == isSame ? orderCommand().seats : QString();
             if (selectedSeats.size() > orderDraft().submitSeatType.size() * 2) {
                 selectedSeats.truncate(orderDraft().submitSeatType.size() * 2);
-                logMessage(_("提交选座%1，实际座位号以系统出票结果为准").arg(selectedSeats));
+                notice(_("提交选座%1（超出乘车人数的座位已截断），实际座位号以系统出票结果为准")
+                           .arg(selectedSeats));
             } else {
                 if (selectedSeats.size() < orderDraft().submitSeatType.size() * 2) {
                     if (selectedSeats.isEmpty()) {
-                        logMessage(_("本次席别未选座，将由系统随机分配座位"));
+                        notice(_("本次席别未选座，将由系统随机分配座位"));
                     } else {
-                        logMessage(_("已选座人数少于提交人数，本次提交不选座，将由系统随机分配座位"));
+                        notice(_("已选座人数少于提交人数，本次提交不选座，将由系统随机分配座位"));
                         selectedSeats.clear();
                     }
                 } else {
-                    logMessage(_("提交选座%1，实际座位号以系统出票结果为准").arg(selectedSeats));
+                    notice(_("提交选座%1，实际座位号以系统出票结果为准").arg(selectedSeats));
                 }
             }
         } else {
-            logMessage(_("本次提交暂不支持选座，如已选座，将忽略"));
+            notice(_("本次提交暂不支持选座，如已选座，将忽略"));
         }
     } else {
-        logMessage(_("本次列车暂不支持选座，如已选座，将忽略"));
+        notice(_("本次列车暂不支持选座，如已选座，将忽略"));
     }
 
     return selectedSeats;
@@ -184,8 +189,12 @@ QString OrderFlowController::getCommitBedStr()
             bedPos[1] = 0;
         }
         int choosedBedNum = bedPos[0] + bedPos[1] + bedPos[2];
+        auto notice = [this](const QString &msg) {
+            logMessage(msg);
+            emit seatSelectionNotice(msg);
+        };
         if (choosedBedNum && choosedBedNum < commitBeds) {
-            logMessage(_("已选铺人数少于提交人数，本次提交不选铺，将由系统随机分配卧铺"));
+            notice(_("已选铺人数少于提交人数，本次提交不选铺，将由系统随机分配卧铺"));
         } else if (choosedBedNum && commitBeds) {
             if (bedPos[0] < commitBeds) {
                 bedStr.append(QString::number(bedPos[0]));
@@ -208,10 +217,10 @@ QString OrderFlowController::getCommitBedStr()
                 msg.append(_(" 上铺"));
             }
             msg.append(_("，实际选铺以系统出票结果为准"));
-            logMessage(msg);
+            notice(msg);
         } else {
             bedStr = _("000");
-            logMessage(_("本次席别未选铺，将由系统随机分配卧铺"));
+            notice(_("本次席别未选铺，将由系统随机分配卧铺"));
         }
     } else {
         bedStr = _("000");

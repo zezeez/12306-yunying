@@ -71,6 +71,8 @@ signals:
     // 出票事实已就绪：net 不生成中文提示、不拼邮件 HTML；
     // 由 app 层 NotificationService 决定文案、模板、渠道与本地化。
     void ticketedNoticeReady(const core::notify::TicketedNotice &notice);
+    // 选座/选铺被截断或忽略时给界面一个可见事实（只记日志用户看不到）。
+    void seatSelectionNotice(const QString &message);
 };
 
 #endif // NET_ORDERFLOW_IORDERFLOWSERVICE_H

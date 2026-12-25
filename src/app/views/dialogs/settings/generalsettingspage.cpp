@@ -16,6 +16,7 @@
 #include <QPushButton>
 #include <QSpinBox>
 #include <QDateTime>
+#include <QSignalBlocker>
 
 namespace app {
 
@@ -63,69 +64,46 @@ void GeneralSettingsPage::build(QTabWidget *tab)
     QCheckBox *cbNTrain = new QCheckBox(tr("N-快速"));
     QCheckBox *cbVTrain = new QCheckBox(tr("V-普速"));
     QCheckBox *cbYTrain = new QCheckBox(tr("Y-旅游"));
-    connect(cbOTrain, &QCheckBox::toggled, this, [=](bool checked) {
-        setTrainTypeVisible('O', checked);
+    // 15 个车型开关与字符键一一对应。按用户要求，本项筛选只作为本次运行的
+    // 内存视图状态，不持久化（因此也不写任何配置键），仅修正三态同步与过滤逻辑。
+    const QVector<QPair<QCheckBox *, char>> typeBoxes = {
+        {cbFuxingTrain, '1'}, {cbZiNengTrain, '5'}, {cbDongGanTrain, 'd'},
+        {cbGTrain, 'G'}, {cbDTrain, 'D'}, {cbCTrain, 'C'},
+        {cbZTrain, 'Z'}, {cbTTrain, 'T'}, {cbKTrain, 'K'},
+        {cbOTrain, 'O'}, {cbXTrain, 'X'}, {cbSTrain, 'S'},
+        {cbNTrain, 'N'}, {cbVTrain, 'V'}, {cbYTrain, 'Y'},
+    };
+    auto syncAllState = [this, cbAll, typeBoxes]() {
+        int checkedCount = 0;
+        for (const auto &entry : typeBoxes) {
+            if (entry.first->isChecked()) {
+                ++checkedCount;
+            }
+        }
+        const QSignalBlocker blocker(cbAll);
+        cbAll->setTristate(true);
+        cbAll->setCheckState(checkedCount == typeBoxes.size() ? Qt::Checked
+                             : checkedCount == 0 ? Qt::Unchecked : Qt::PartiallyChecked);
+    };
+    for (const auto &entry : typeBoxes) {
+        connect(entry.first, &QCheckBox::toggled, this, [=](bool checked) {
+            setTrainTypeVisible(entry.second, checked);
+            syncAllState();
+        });
+    }
+    connect(cbAll, &QCheckBox::clicked, this, [=](bool checked) {
+        for (const auto &entry : typeBoxes) {
+            const QSignalBlocker blocker(entry.first);
+            entry.first->setChecked(checked);
+            setTrainTypeVisible(entry.second, checked);
+        }
+        syncAllState();
     });
-    connect(cbXTrain, &QCheckBox::toggled, this, [=](bool checked) {
-        setTrainTypeVisible('X', checked);
-    });
-    connect(cbSTrain, &QCheckBox::toggled, this, [=](bool checked) {
-        setTrainTypeVisible('S', checked);
-    });
-    connect(cbNTrain, &QCheckBox::toggled, this, [=](bool checked) {
-        setTrainTypeVisible('N', checked);
-    });
-    connect(cbVTrain, &QCheckBox::toggled, this, [=](bool checked) {
-        setTrainTypeVisible('V', checked);
-    });
-    connect(cbYTrain, &QCheckBox::toggled, this, [=](bool checked) {
-        setTrainTypeVisible('Y', checked);
-    });
-    connect(cbKTrain, &QCheckBox::toggled, this, [=](bool checked) {
-        setTrainTypeVisible('K', checked);
-    });
-    connect(cbTTrain, &QCheckBox::toggled, this, [=](bool checked) {
-        setTrainTypeVisible('T', checked);
-    });
-    connect(cbZTrain, &QCheckBox::toggled, this, [=](bool checked) {
-        setTrainTypeVisible('Z', checked);
-    });
-    connect(cbCTrain, &QCheckBox::toggled, this, [=](bool checked) {
-        setTrainTypeVisible('C', checked);
-    });
-    connect(cbDTrain, &QCheckBox::toggled, this, [=](bool checked) {
-        setTrainTypeVisible('D', checked);
-    });
-    connect(cbGTrain, &QCheckBox::toggled, this, [=](bool checked) {
-        setTrainTypeVisible('G', checked);
-    });
-    connect(cbZiNengTrain, &QCheckBox::toggled, this, [=](bool checked) {
-        setTrainTypeVisible('5', checked);
-    });
-    connect(cbFuxingTrain, &QCheckBox::toggled, this, [=](bool checked) {
-        setTrainTypeVisible('1', checked);
-    });
-    connect(cbDongGanTrain, &QCheckBox::toggled, this, [=](bool checked) {
-        setTrainTypeVisible('d', checked);
-    });
-    connect(cbAll, &QCheckBox::toggled, this, [=](bool checked) {
-        cbFuxingTrain->setChecked(checked);
-        cbZiNengTrain->setChecked(checked);
-        cbDongGanTrain->setChecked(checked);
-        cbGTrain->setChecked(checked);
-        cbDTrain->setChecked(checked);
-        cbCTrain->setChecked(checked);
-        cbZTrain->setChecked(checked);
-        cbTTrain->setChecked(checked);
-        cbKTrain->setChecked(checked);
-        cbOTrain->setChecked(checked);
-        cbXTrain->setChecked(checked);
-        cbSTrain->setChecked(checked);
-        cbNTrain->setChecked(checked);
-        cbVTrain->setChecked(checked);
-        cbYTrain->setChecked(checked);
-    });
-    cbAll->setChecked(true);
+    m_trainTypeShowVec.fill(true);
+    for (const auto &entry : typeBoxes) {
+        entry.first->setChecked(true);
+    }
+    syncAllState();
     hLayout->addWidget(cbAll);
     hLayout->addWidget(cbFuxingTrain);
     hLayout->addWidget(cbZiNengTrain);

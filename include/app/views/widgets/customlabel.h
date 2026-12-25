@@ -79,6 +79,8 @@ public:
     int areaHeight() const;
     void setAreaPixmap(int area, const QString &file);
     void setAreasPixmap(const QStringList &files);
+    // 为键盘/读屏用户给每个支付方式格子提供文字名称与选中态描述。
+    void setAreaAccessibleName(int area, const QString &name);
     void show();
     void hide();
     void areaClicked();

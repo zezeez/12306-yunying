@@ -56,6 +56,8 @@ public:
     // 发起时的轮次，入口先校验 roundId == m_round；上一轮取消后新一轮复用
     // 同一状态时，旧轮的迟到回调不会误作用到新一轮（状态检查单独不足以区分）。
     quint64 currentRound() const { return m_round.value(); }
+    // 安装阶段屏蔽进度框的 X/Esc 关闭，避免半安装状态被隐藏。
+    bool eventFilter(QObject *watched, QEvent *event) override;
     void downloadProgress(qint64 bytesReceived, qint64 bytesTotal);
     void downloadFailed(const QUrl &url);
     // 下载完成：给出落盘文件的路径（不再传整包内容）。

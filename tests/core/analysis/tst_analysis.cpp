@@ -2486,6 +2486,21 @@ void AnalysisTest::trainTypeFilterEmptyMeansShowEverything()
     QCOMPARE(filtered.shownCount, 1);
     QCOMPARE(filtered.rows.at(0).trainCode, QStringLiteral("G1"));
 
+    // M1：显式"全不选"必须隐藏全部车型，不能回落成"全部显示"；
+    // 且取消单一字头时不能因 'O' 仍勾选而放行。
+    QVector<bool> noneVisible(128, false);
+    core::TrainRowRequest noneReq;
+    noneReq.types = core::TrainTypeFilter::fromVisibilityVector(noneVisible);
+    QVERIFY(!noneReq.types.showsEverything());
+    QCOMPARE(core::TrainRowBuilder::build(trains, stationMap(), noneReq).shownCount, 0);
+
+    QVector<bool> noG(128, true);
+    noG['G'] = false;
+    noG['O'] = true;
+    core::TrainRowRequest noGReq;
+    noGReq.types = core::TrainTypeFilter::fromVisibilityVector(noG);
+    QCOMPARE(core::TrainRowBuilder::build(trains, stationMap(), noGReq).shownCount, 2);
+
     // setVisible 可逆：隐藏后再放出来回到"全部显示"。
     core::TrainTypeFilter toggled = core::TrainTypeFilter::all();
     toggled.setVisible(QChar('K'), false);

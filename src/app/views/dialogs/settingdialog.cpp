@@ -19,6 +19,8 @@
 #include <QScrollArea>
 #include <QShowEvent>
 #include <QSignalBlocker>
+#include <QGuiApplication>
+#include <QScreen>
 #include <QTabWidget>
 #include <QVBoxLayout>
 
@@ -146,14 +148,54 @@ void SettingDialog::setUp()
     vLayout->addWidget(buttons);
 
     setWindowTitle(tr("设置"));
-    setMinimumSize(720, 520);
+    // M17：小屏/高缩放下 520 的最小高度会把底部 Close 挤出屏幕。
+    QScreen *screen = QGuiApplication::screenAt(parentWidget() != nullptr
+                                                    ? parentWidget()->geometry().center()
+                                                    : QPoint());
+    if (screen == nullptr) {
+        screen = QGuiApplication::primaryScreen();
+    }
+    const QRect avail = screen != nullptr ? screen->availableGeometry() : QRect();
+    const int maxMinHeight = avail.height() > 0 ? qMax(240, avail.height() - 40) : 400;
+    const int minHeight = qMin(400, maxMinHeight);
+    setMinimumSize(qMin(720, avail.width() > 0 ? qMax(320, avail.width() - 40) : 720), minHeight);
 
     // F30：UI 状态也走注册键 + ConfigService，键路径与旧 QSettings 一致。
     const QByteArray geometry = m_settings.value(core::kSettingsDialogGeometry).toByteArray();
     if (!geometry.isEmpty()) {
         restoreGeometry(geometry);
     } else {
-        resize(880, 620);
+        const int w = avail.width() > 0 ? qMin(880, qMax(minimumWidth(), avail.width() - 40)) : 880;
+        const int h = avail.height() > 0 ? qMin(620, qMax(minHeight, avail.height() - 40)) : 620;
+        resize(w, h);
+        if (avail.isValid()) {
+            move(avail.x() + (avail.width() - w) / 2, avail.y() + (avail.height() - h) / 2);
+        }
+    }
+    // 恢复的几何可能来自更大的显示器：只做屏幕内钳制，不改用户尺寸偏好。
+    if (avail.isValid()) {
+        QRect geo = frameGeometry();
+        if (geo.width() > avail.width()) {
+            geo.setWidth(avail.width());
+        }
+        if (geo.height() > avail.height()) {
+            geo.setHeight(avail.height());
+        }
+        if (geo.right() > avail.right()) {
+            geo.moveRight(avail.right());
+        }
+        if (geo.bottom() > avail.bottom()) {
+            geo.moveBottom(avail.bottom());
+        }
+        if (geo.left() < avail.left()) {
+            geo.moveLeft(avail.left());
+        }
+        if (geo.top() < avail.top()) {
+            geo.moveTop(avail.top());
+        }
+        if (geo != frameGeometry()) {
+            setGeometry(geo);
+        }
     }
     const int lastIndex = m_settings.value(core::kSettingsDialogTabIndex).toInt();
     if (lastIndex >= 0 && lastIndex < m_tabWidget->count()) {

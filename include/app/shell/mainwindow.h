@@ -215,6 +215,10 @@ private:
     // 出票成功常驻横幅：显示车次/日期/席别摘要与支付引导，直到手动关闭。
     QWidget *m_successBanner = nullptr;
     QLabel *m_successBannerLabel = nullptr;
+    QPushButton *m_successBannerPayPb = nullptr;
+    core::notify::TicketedKind m_lastTicketedKind = core::notify::TicketedKind::Order;
+    QTimer *m_payPageTimer = nullptr;
+    bool m_payQueryBusy = false;
     // 抢票中关窗确认：确认“停止并退出”后置位，避免二次 closeEvent 重复弹框。
     bool m_closeConfirmed = false;
     // 四个高 churn 的界面职责已下沉到独立 presenter/controller：

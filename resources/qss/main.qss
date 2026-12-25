@@ -210,6 +210,41 @@ QPushButton#secondaryButton {
 QPushButton#secondaryButton:hover {
   background-color: #EAF3FC;
 }
+QPushButton#secondaryButton:pressed {
+  background-color: #D7EAFB;
+}
+QPushButton#secondaryButton:disabled {
+  background-color: #F2F5F8;
+  color: #9AA7B4;
+  border-color: #E3E8EF;
+}
+QPushButton#secondaryButton:focus {
+  outline: 2px solid #2F80C8;
+  outline-offset: 1px;
+}
+QPushButton#linkButton:disabled {
+  color: #9AA7B4;
+  text-decoration: none;
+}
+
+/* 自绘可点座位与支付方式：焦点/悬停/选中必须有可见轮廓，不只靠图标。 */
+ClickLabel, CheckedLabel {
+  border: 1px solid transparent;
+  border-radius: 4px;
+}
+ClickLabel:hover, CheckedLabel:hover {
+  border-color: #8EBDE4;
+  background-color: #EAF3FC;
+}
+ClickLabel:focus, CheckedLabel:focus {
+  border: 2px solid #2F80C8;
+  outline: 1px solid #2F80C8;
+  outline-offset: 1px;
+}
+ClickLabel[selected="true"] {
+  border-color: #1F6FB2;
+  background-color: #D7EAFB;
+}
 
 QToolButton {
   background-color: #FFFFFF;

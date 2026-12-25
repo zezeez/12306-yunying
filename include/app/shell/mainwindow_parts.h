@@ -138,6 +138,8 @@ public:
     void endPending();
     void noteRound();
     void noteInterval(int ms);
+    // 下单/候补提交中：暂停轮次计数并显示"提交中/候选中"。
+    void setFlowBusyProvider(std::function<bool()> provider);
     void refresh();
 
     bool timerActive() const;
@@ -158,6 +160,7 @@ private:
     std::function<bool()> m_pending;
     std::function<int()> m_remainingSecs;
     std::function<QString()> m_targetText;
+    std::function<bool()> m_flowBusy;
 };
 
 } // namespace app

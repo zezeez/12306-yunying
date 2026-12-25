@@ -28,6 +28,8 @@ public:
     // P1-16：抢票中选择冻结——禁用选座/选铺/清空并显示琥珀色提示行。
     void enterGrabTicketMode();
     void exitGrabTicketMode();
+    // 传入当前乘车人数：弹窗内显示 "已选 x/N" 并对超出人数给出可见提示。
+    void setPassengerCount(int count);
 
 signals:
     // 已选座数变化：主窗口据此拼"已选 x/乘客数"并写标签。
@@ -46,6 +48,7 @@ private:
     BedWidget *bedWidget;
     QLabel *m_lockHint = nullptr;      // P1-16：抢票中锁定提示行
     QLabel *m_summaryLabel = nullptr;  // P1-22：已选汇总
+    int m_passengerCount = 0;
 };
 
 #endif // SEATDIALOG_H

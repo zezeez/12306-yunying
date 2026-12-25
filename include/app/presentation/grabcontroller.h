@@ -91,6 +91,11 @@ signals:
     void grabStateChanged(bool active);
     // 定时抢票已排队（按钮显示“停止”，但查询条件仍可改）。
     void pendingStateChanged(bool pending);
+    // 定时排队到点、真正进入抓票前发出：界面可重新校验站名/条件，
+    // 若回调里调用 stopGrab() 取消，控制器据此中止进入抓票。
+    void beforeGrabEntered();
+    // 维护时段自动让位（或当前正处于维护窗口）：给出可见原因，不能只回到空闲。
+    void maintenanceStopped(const QString &reason);
     // 到点该发一次查询请求。
     void queryDue();
     // 开始抓票前的确认：只把文案与回传回调交给 view，控制器不弹框。

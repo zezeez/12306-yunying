@@ -297,7 +297,9 @@ TrainRowResult TrainRowBuilder::build(const QVector<QStringList> &trains,
         const bool matchedSpecial = (request.typeShown('5') && isZiNeng)
                                     || (request.typeShown('1') && isFunXing)
                                     || (request.typeShown('d') && isDongGan);
-        if (!matchedSpecial && !request.typeShown(prefix) && !request.typeShown('O')) {
+        // 字头分组已由 trainFilterKey 把未识别字头映射到 'O'；不能再叠加
+        // !typeShown('O')，否则取消任意单一字头时仍会被"其他"开关放行。
+        if (!matchedSpecial && !request.typeShown(prefix)) {
             --result.shownCount;
             continue;
         }

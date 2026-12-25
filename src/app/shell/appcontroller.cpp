@@ -132,11 +132,12 @@ AppController::AppController(ILoginService *login, IQueryService *query,
                 // 候补结束（成功或失败）都不改「候补购票」配置：那是用户的持久
                 // 选择，清掉会导致下次启动候补设置丢失。防重复候补由上面的
                 // m_candidateSucceeded 运行时标志负责，无需回写配置。
+                // 混合模式下候补兑现同样是拿到票，提示音不能只对"只候补"生效。
+                if (succeeded && m_config->generalSetting.playMusic) {
+                    m_music->playMusic();
+                }
                 if (onlyCandidate) {
                     m_grab->stopGrab();
-                    if (succeeded && m_config->generalSetting.playMusic) {
-                        m_music->playMusic();
-                    }
                 }
             });
     // net 只给出票事实；文案、HTML 与渠道由 app 层的通知服务决定。
@@ -145,6 +146,10 @@ AppController::AppController(ILoginService *login, IQueryService *query,
     // 同一事实再转发给主窗口显示常驻成功横幅（4 秒 toast 不足以承载支付引导）。
     connect(m_orderFlow, &IOrderFlowService::ticketedNoticeReady,
             this, &AppController::ticketedReady, Qt::QueuedConnection);
+    connect(m_orderFlow, &IOrderFlowService::seatSelectionNotice, this,
+            [this](const QString &message) {
+                emit userNotice(core::FeedbackMessage{message, core::FeedbackSeverity::Info, false});
+            }, Qt::QueuedConnection);
 }
 
 } // namespace app

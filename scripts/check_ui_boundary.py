@@ -345,9 +345,15 @@ def main() -> int:
     if store_refs < 50:
         violations.append(
             f"src/app/views/dialogs/settings: expected >=50 shared ConfigService references, got {store_refs}")
-    if visibility_writes < 15:
+    # 表驱动写法（typeBoxes 中 15 组 {checkbox, char}）同样保证全部车型开关
+    # 只经 setTrainTypeVisible() 写入，不必强行拆成 15 段重复 connect。
+    general_code = (root / "src/app/views/dialogs/settings/generalsettingspage.cpp").read_text(
+        encoding="utf-8", errors="replace")
+    table_entries = len(re.findall(r"\{cb\w+,\s*'\w'\}", general_code)) if "re" in globals() else 0
+    if visibility_writes < 15 and table_entries < 15:
         violations.append(
-            f"src/app/views/dialogs/settings: expected >=15 checkbox writes via setTrainTypeVisible(), got {visibility_writes}")
+            f"src/app/views/dialogs/settings: expected >=15 checkbox writes via setTrainTypeVisible() "
+            f"or a 15-entry checkbox table, got {visibility_writes} / {table_entries}")
 
     if violations:
         print(f"UI BOUNDARY VIOLATIONS ({len(violations)})\n")

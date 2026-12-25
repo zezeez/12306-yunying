@@ -59,6 +59,8 @@ SeatDialog::SeatDialog(QWidget *parent) :
         seatDescLB[i] = new QLabel(desc[i]);
         seatDescLB[i]->setAlignment(Qt::AlignCenter);
         seatVCL[i] = new ClickLabel;
+        seatVCL[i]->setAccessibleName(desc[i] + QStringLiteral(" 1排 座位"));
+        seatVCL[i]->setAccessibleDescription(QStringLiteral("未选"));
         connect(seatVCL[i], &ClickLabel::clicked, this, [=] () {
             QPixmap px;
             int index = seatTypeCB->currentIndex();
@@ -69,13 +71,14 @@ SeatDialog::SeatDialog(QWidget *parent) :
             // 20-29 特等座
             // 30-39 商务座
             // 40-49 优选一等座
-            if (seatSelected[index * 10 + i]) {
-                px.load(_(":/icon/images/choosed_seat.png"));
-                seatVCL[i]->setPixmap(px);
-            } else {
-                px.load(_(":/icon/images/unchoosed_seat.png"));
-                seatVCL[i]->setPixmap(px);
-            }
+            const bool chosen = seatSelected[index * 10 + i];
+            px.load(chosen ? _(":/icon/images/choosed_seat.png")
+                           : _(":/icon/images/unchoosed_seat.png"));
+            seatVCL[i]->setPixmap(px);
+            seatVCL[i]->setProperty("selected", chosen);
+            seatVCL[i]->setAccessibleDescription(chosen ? tr("已选") : tr("未选"));
+            seatVCL[i]->style()->unpolish(seatVCL[i]);
+            seatVCL[i]->style()->polish(seatVCL[i]);
             updateSelectedTips();
         });
         vlayout = new QVBoxLayout;
@@ -99,6 +102,8 @@ SeatDialog::SeatDialog(QWidget *parent) :
         seatDescLB[i + 5] = new QLabel(desc[i]);
         seatDescLB[i + 5]->setAlignment(Qt::AlignCenter);
         seatVCL[i + 5] = new ClickLabel;
+        seatVCL[i + 5]->setAccessibleName(desc[i] + QStringLiteral(" 2排 座位"));
+        seatVCL[i + 5]->setAccessibleDescription(QStringLiteral("未选"));
         connect(seatVCL[i + 5], &ClickLabel::clicked, this, [=] () {
             QPixmap px;
             int index = seatTypeCB->currentIndex();
@@ -109,13 +114,14 @@ SeatDialog::SeatDialog(QWidget *parent) :
             // 20-29 特等座
             // 30-39 商务座
             // 40-49 优选一等座
-            if (seatSelected[index * 10 + i + 5]) {
-                px.load(_(":/icon/images/choosed_seat.png"));
-                seatVCL[i + 5]->setPixmap(px);
-            } else {
-                px.load(_(":/icon/images/unchoosed_seat.png"));
-                seatVCL[i + 5]->setPixmap(px);
-            }
+            const bool chosen = seatSelected[index * 10 + i + 5];
+            px.load(chosen ? _(":/icon/images/choosed_seat.png")
+                           : _(":/icon/images/unchoosed_seat.png"));
+            seatVCL[i + 5]->setPixmap(px);
+            seatVCL[i + 5]->setProperty("selected", chosen);
+            seatVCL[i + 5]->setAccessibleDescription(chosen ? tr("已选") : tr("未选"));
+            seatVCL[i + 5]->style()->unpolish(seatVCL[i + 5]);
+            seatVCL[i + 5]->style()->polish(seatVCL[i + 5]);
             updateSelectedTips();
         });
         vlayout = new QVBoxLayout;
@@ -396,9 +402,22 @@ void SeatDialog::refreshSelectionSummary()
     if (beds > 0) {
         parts.append(QStringLiteral("%1 %2铺").arg(_("铺位")).arg(beds));
     }
+    if (m_passengerCount > 0) {
+        const int chosen = selectedSeatCount();
+        parts.prepend(tr("已选 %1/%2 人").arg(chosen).arg(m_passengerCount));
+        if (chosen > m_passengerCount) {
+            parts.append(tr("座位数超出乘车人数，超出部分将忽略"));
+        }
+    }
     m_summaryLabel->setText(parts.isEmpty()
                                 ? _("当前未选择座位或铺位")
-                                : _("已选：") + parts.join(_("、")));
+                                : parts.join(_(" · ")));
+}
+
+void SeatDialog::setPassengerCount(int count)
+{
+    m_passengerCount = qMax(0, count);
+    refreshSelectionSummary();
 }
 
 void SeatDialog::refreshSeatTypeCounts()

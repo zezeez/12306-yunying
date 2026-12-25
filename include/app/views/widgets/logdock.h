@@ -85,6 +85,7 @@ private:
     // 无效颜色是普通日志的标记，重放时继续跟随主题色。
     // 用 deque：超过上限时从头弹出行是 O(1)，QVector::remove(0, n) 要搬移整段。
     std::deque<std::pair<QString, QColor>> m_logEntries;
+    int m_shownCount = 0;   // 当前筛选命中数（由增删行增量维护，不数文档块）
     // #3：历史窗口隐藏期间只累积行，打开时一次性渲染，避免后台逐行排版。
     std::deque<std::pair<QString, QColor>> m_pendingHistory;
     std::function<bool()> m_isFlowBusy;

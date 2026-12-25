@@ -540,6 +540,7 @@ void QueryTicket::queryScNameReply(QNetworkReply *reply, quint64 serial)
     QVariantMap varMap;
     const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
     if (!replyCheck.isOk()) {
+        emit saleTimeQueryFailed(_("起售车站查询失败：") + replyCheck.detail);
         return;
     }
     emit saleTimeStationsReceived(core::SaleTimeStations::parse(varMap));
@@ -567,6 +568,7 @@ void QueryTicket::queryAllCacheSaleTimeReply(QNetworkReply *reply, quint64 seria
     QVariantMap varMap;
     const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
     if (!replyCheck.isOk()) {
+        emit saleTimeQueryFailed(_("起售时间查询失败：") + replyCheck.detail);
         return;
     }
     emit saleTimeCatalogReceived(core::SaleTimeCatalog::parse(varMap));
@@ -596,6 +598,7 @@ void QueryTicket::queryLcTimeReply(QNetworkReply *reply, quint64 serial)
     QVariantMap varMap;
     const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
     if (!replyCheck.isOk()) {
+        emit saleTimeQueryFailed(_("同城换乘时间查询失败：") + replyCheck.detail);
         return;
     }
     // 同城换乘时刻表在 net 层解包：界面不再自己取 from/to/relay_time 三个键。

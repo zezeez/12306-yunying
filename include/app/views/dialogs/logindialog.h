@@ -75,6 +75,7 @@ public:
     QLineEdit *idCardNumLe;
     QLineEdit *smsLe;
     QPushButton *smsPb;
+    QPushButton *smsBackPb = nullptr;
     ClickLabel *qrCodeLabel;
     QLabel *tipsLabel;
     QLabel *remindLabel1;

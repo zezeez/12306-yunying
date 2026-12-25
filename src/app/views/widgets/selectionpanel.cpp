@@ -409,12 +409,18 @@ void SelectionPanel::refreshOptionalSummaries()
     const bool candidate = m_configService->value(core::kCandidateSettingCandidateTicket, false).toBool();
     QString candidateText = candidate ? QObject::tr("启用") : QObject::tr("未启用");
     if (candidate) {
+        QStringList modes;
         if (m_configService->value(core::kCandidateSettingOnlyCandidate, false).toBool()) {
-            candidateText += QObject::tr(" · 只候补");
-        } else if (m_configService->value(core::kCandidateSettingPrioCandidate, false).toBool()) {
-            candidateText += QObject::tr(" · 优先候补");
-        } else if (m_configService->value(core::kCandidateSettingForceCandidate, false).toBool()) {
-            candidateText += QObject::tr(" · 强制候补");
+            modes << QObject::tr("只候补");
+        }
+        if (m_configService->value(core::kCandidateSettingPrioCandidate, false).toBool()) {
+            modes << QObject::tr("优先候补");
+        }
+        if (m_configService->value(core::kCandidateSettingForceCandidate, false).toBool()) {
+            modes << QObject::tr("强制候补");
+        }
+        if (!modes.isEmpty()) {
+            candidateText += QObject::tr(" · %1").arg(modes.join(QStringLiteral("/")));
         }
     }
     m_candidateStatus->setElidedText(candidateText);
@@ -432,8 +438,9 @@ void SelectionPanel::refreshSeatTips()
 {
     // 未选座显示"未选择（可选 N）"（N 随乘车人数变化，passengersChanged 会
     // 触发本函数）；已选显示 x/N。文案规则集中在 seatTipsText 里。
-    QString text = seatTipsText(m_seatDialog->selectedSeatCount(),
-                                static_cast<int>(m_selectionModel->passengers().size()));
+    const int passengerCount = static_cast<int>(m_selectionModel->passengers().size());
+    m_seatDialog->setPassengerCount(passengerCount);
+    QString text = seatTipsText(m_seatDialog->selectedSeatCount(), passengerCount);
     // 铺位偏好也要在摘要里可见，否则用户设了上/中/下铺却看不到任何反馈。
     const int high = m_seatDialog->getChoosedBeds(BEDHIGH);
     const int middle = m_seatDialog->getChoosedBeds(BEDMIDDLE);

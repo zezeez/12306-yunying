@@ -3,6 +3,7 @@
 #include "core/domain/literals.h"
 #include <QVBoxLayout>
 #include <QPushButton>
+#include <QTimer>
 #include "net/transport/networkexecutor.h"
 #include "net/contracts/iqueryservice.h"
 #include "net/contracts/iqueryservice.h"
@@ -20,6 +21,13 @@ SellTimeQueryDialog::SellTimeQueryDialog(net::NetworkExecutor *executor, IQueryS
     QLabel *la = new QLabel(tr("起售车站: "));
     queryStaLe = new CompleteEdit(this);
     QPushButton *pb = new QPushButton(tr("查询"));
+    m_queryPb = pb;
+    m_queryTimer = new QTimer(this);
+    m_queryTimer->setSingleShot(true);
+    m_queryTimer->setInterval(12 * 1000);
+    connect(m_queryTimer, &QTimer::timeout, this, [this]() {
+        finishQuery(tr("查询超时，请检查网络后重试"));
+    });
     msgLabel = new QLabel;
     msgLabel->setObjectName(QStringLiteral("formError"));
     dispLabel = new QLabel;
@@ -68,14 +76,31 @@ QString SellTimeQueryDialog::getInputStaCode()
     return staCode;
 }
 
+void SellTimeQueryDialog::finishQuery(const QString &message)
+{
+    m_queryTimer->stop();
+    if (m_queryPb != nullptr) {
+        m_queryPb->setEnabled(true);
+        m_queryPb->setText(tr("查询"));
+    }
+    if (!message.isEmpty()) {
+        msgLabel->setText(message);
+    }
+}
+
 void SellTimeQueryDialog::queryScName()
 {
     cityStaName.clear();
     dispLabel->clear();
     QString staCode = getInputStaCode();
     if (staCode.isEmpty()) {
+        finishQuery();
         return;
     }
+    m_queryPb->setEnabled(false);
+    m_queryPb->setText(tr("查询中…"));
+    msgLabel->setText(tr("正在查询起售时间…"));
+    m_queryTimer->start();
     const QString& code = staCode;
     m_executor->post([query = m_query, code]() { query->queryScName(code); });
 }
@@ -83,7 +108,7 @@ void SellTimeQueryDialog::queryScName()
 void SellTimeQueryDialog::queryScNameReply(const core::SaleTimeStations &stations)
 {
     if (stations.isEmpty()) {
-        msgLabel->setText(_("暂无查询结果"));
+        finishQuery(_("暂无查询结果"));
         return;
     }
     cityStaName = stations.codeToName;
@@ -100,11 +125,11 @@ void SellTimeQueryDialog::queryAllCacheSaleTimeReply(const core::SaleTimeCatalog
     QString dispMsg;
     int count = 0;
     if (!catalog.ok) {
-        msgLabel->setText(_("查询失败，返回结果错误"));
+        finishQuery(_("查询失败，返回结果错误"));
         return;
     }
     if (catalog.isEmpty()) {
-        msgLabel->setText(_("暂无查询结果"));
+        finishQuery(_("暂无查询结果"));
         return;
     }
     // 只显示刚才查询的那几个车站：起售时刻表是全站的，界面按查询范围取。
@@ -146,8 +171,10 @@ void SellTimeQueryDialog::queryLcTimeReply(const core::RelayTimeList &relays)
     QString dispMsg;
     int count = 0;
     if (relays.isEmpty()) {
+        finishQuery();
         return;
     }
+    finishQuery();
     //qDebug() << cityStaName;
     dispMsg += _("\n\n同城换乘时间参考: \n");
     for (const core::RelayTimeEntry &entry : relays.entries) {
@@ -192,4 +219,6 @@ void SellTimeQueryDialog::wireServiceEvents()
             this, &SellTimeQueryDialog::queryAllCacheSaleTimeReply, Qt::QueuedConnection);
     connect(query, &IQueryService::relayTimeListReceived,
             this, &SellTimeQueryDialog::queryLcTimeReply, Qt::QueuedConnection);
+    connect(query, &IQueryService::saleTimeQueryFailed, this,
+            [this](const QString &reason) { finishQuery(reason); }, Qt::QueuedConnection);
 }

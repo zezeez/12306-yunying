@@ -101,9 +101,12 @@ void BarChartView::showBarTooltip(bool hovered, int index, QBarSet *barset)
         QToolTip::hideText();
         return;
     }
+    const QStringList hours = axisX->categories();
+    const QString hour = index < hours.size() ? hours.at(index) : QString();
     QToolTip::showText(QCursor::pos(),
-                       QStringLiteral("%1：%2 次")
-                           .arg(barset->label()).arg(static_cast<int>(barset->at(index))),
+                       tr("%1 · %2：%3 次")
+                           .arg(hour, barset->label())
+                           .arg(static_cast<int>(barset->at(index))),
                        view);
 }
 

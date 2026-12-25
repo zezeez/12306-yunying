@@ -30,6 +30,8 @@ OrderFlowService::OrderFlowService(HttpTransport &http, NetMetrics &metrics, cor
             &IOrderFlowService::flowTerminated);
     connect(&m_order, &OrderFlowController::ticketedNoticeReady, this,
             &IOrderFlowService::ticketedNoticeReady);
+    connect(&m_order, &OrderFlowController::seatSelectionNotice, this,
+            &IOrderFlowService::seatSelectionNotice);
     connect(&m_candidate, &CandidateFlowController::candidateFinished, this,
             &IOrderFlowService::candidateFinished);
     connect(&m_candidate, &CandidateFlowController::candidateBlocked, this,

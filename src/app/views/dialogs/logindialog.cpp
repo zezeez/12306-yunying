@@ -127,8 +127,24 @@ void LoginDialog::setUp()
     smsPb->setMinimumHeight(20);
     smsLe->setMinimumHeight(20);
     idCardNumLe->setMinimumHeight(20);
+    smsBackPb = new QPushButton(tr("返回密码登录"));
+    smsBackPb->setObjectName(QStringLiteral("linkButton"));
+    smsBackPb->hide();
+    // M9：短信阶段提供明确返回出口，避免用户被困在验证码页。
+    connect(smsBackPb, &QPushButton::clicked, this, [this]() {
+        if (smsCountdownTimer != nullptr) {
+            smsCountdownTimer->stop();
+            smsCountdownTimer->deleteLater();
+            smsCountdownTimer = nullptr;
+        }
+        remindLabel2->clear();
+        setLoginBusy(false);
+        hideSmsVerification();
+        showUserNamePasswd();
+    });
     hLayout->addWidget(smsLe);
     hLayout->addWidget(smsPb);
+    hLayout->addWidget(smsBackPb);
     //vLayout->addSpacing(20);
     vLayout->addWidget(idCardNumLe);
     //vLayout->addSpacing(10);
@@ -198,6 +214,14 @@ void LoginDialog::setUp()
     tipsLabel = new QLabel;
     qrCodeLabel->setAlignment(Qt::AlignCenter);
     tipsLabel->setAlignment(Qt::AlignCenter);
+    tipsLabel->setObjectName(QStringLiteral("qrTips"));
+    tipsLabel->setTextInteractionFlags(Qt::LinksAccessibleByMouse | Qt::LinksAccessibleByKeyboard);
+    tipsLabel->setFocusPolicy(Qt::TabFocus);
+    connect(tipsLabel, &QLabel::linkActivated, this, [this](const QString &link) {
+        if (link == QStringLiteral("refresh")) {
+            qrCodeLabelClicked();
+        }
+    });
     vLayout = new QVBoxLayout;
     vLayout->addWidget(qrCodeLabel);
     vLayout->addWidget(tipsLabel);
@@ -357,6 +381,9 @@ void LoginDialog::showSmsVerification()
     smsLe->show();
     smsPb->setDisabled(true);
     smsPb->show();
+    if (smsBackPb != nullptr) {
+        smsBackPb->show();
+    }
     selectPasswordTab();
     vLayout->setAlignment(Qt::AlignHCenter);
 }
@@ -371,6 +398,9 @@ void LoginDialog::hideSmsVerification()
     idCardNumLe->hide();
     smsLe->hide();
     smsPb->hide();
+    if (smsBackPb != nullptr) {
+        smsBackPb->hide();
+    }
     selectPasswordTab();
 }
 
@@ -588,8 +618,8 @@ void LoginDialog::updateQrCodeStatus(int status)
     case 0:
         break;
     case 1:
-        pixMap.load(QStringLiteral(":/icon/images/login-success.png"));
-        qrCodeLabel->setPixmap(pixMap);
+        // 尚未授权，不能显示"登录成功"图标；保持二维码并只更新提示文字。
+        tipsLabel->setTextFormat(Qt::PlainText);
         tipsLabel->setText(tr("已扫码，请在12306 APP上点击确认"));
         break;
     case 2:
@@ -599,19 +629,22 @@ void LoginDialog::updateQrCodeStatus(int status)
     case 3:
         pixMap.load(QStringLiteral(":/icon/images/qrcode_invalid.png"));
         qrCodeLabel->setPixmap(pixMap);
-        tipsLabel->setText(tr("二维码已失效，点击刷新"));
+        tipsLabel->setTextFormat(Qt::RichText);
+        tipsLabel->setText(tr("<a href='refresh' style='color:#1F6FB2'>二维码已失效，点击刷新</a>"));
         m_qrCodeReady = false;
         break;
     case 5:
         pixMap.load(QStringLiteral(":/icon/images/qrcode_invalid.png"));
         qrCodeLabel->setPixmap(pixMap);
-        tipsLabel->setText(tr("系统错误，点击刷新"));
+        tipsLabel->setTextFormat(Qt::RichText);
+        tipsLabel->setText(tr("<a href='refresh' style='color:#1F6FB2'>系统错误，点击刷新</a>"));
         m_qrCodeReady = false;
         break;
     default:
         pixMap.load(QStringLiteral(":/icon/images/qrcode_invalid.png"));
         qrCodeLabel->setPixmap(pixMap);
-        tipsLabel->setText(tr("二维码已失效，点击刷新"));
+        tipsLabel->setTextFormat(Qt::RichText);
+        tipsLabel->setText(tr("<a href='refresh' style='color:#1F6FB2'>二维码已失效，点击刷新</a>"));
         m_qrCodeReady = false;
         break;
     }
@@ -645,7 +678,17 @@ void LoginDialog::wireServiceEvents()
     }, Qt::QueuedConnection);
     connect(client, &ILoginService::loginMessage, this, [this](const QString &message) {
         setLoginBusy(false);
+        // M9：校验/登录失败不得把未验证的凭据留在磁盘上。
+        m_configService.remove(core::kLoginPasswd);
         QMessageBox::warning(this, QObject::tr("警告"), message, QMessageBox::Ok);
+    }, Qt::QueuedConnection);
+    connect(client, &ILoginService::loginSucceeded, this, [this]() {
+        // 登录成功后才真正落盘记住的凭据（失败路径已删除）。
+        if (keepPasswdCB != nullptr && keepPasswdCB->isChecked()
+            && !userNameLe->text().trimmed().isEmpty() && !passwdLe->text().isEmpty()) {
+            m_configService.setCredentials(core::LoginCredentials::fromRawInput(
+                userNameLe->text(), passwdLe->text()));
+        }
     }, Qt::QueuedConnection);
     // P1-5：入口被状态机拒绝时必须有回执——复位 busy 并提示，
     // 否则按钮永久停在"登录中…"，用户无从知道这次登录根本没发出去。

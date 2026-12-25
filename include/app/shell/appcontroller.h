@@ -49,6 +49,8 @@ signals:
     void flowFailed(const core::FeedbackMessage &feedback);
     // 出票/候补成功事实：主窗口据此显示常驻成功横幅（通知服务仍独立发通知）。
     void ticketedReady(const core::notify::TicketedNotice &notice);
+    // 选座/选铺被截断或忽略的可见提示（Info 级，不停止抢票）。
+    void userNotice(const core::FeedbackMessage &feedback);
 
 private:
     ILoginService *m_login = nullptr;

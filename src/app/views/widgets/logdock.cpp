@@ -131,6 +131,9 @@ LogDock::LogDock(QWidget *parent)
 
     m_latencyChart = new LineChartView;
     m_latencyChart->legendHide();
+    m_latencyChart->setTitle(tr("时延统计"));
+    m_latencyChart->setXSeriesTitle(tr("过去 4.5 小时"));
+    m_latencyChart->setYSeriesTitle(tr("ms"));
 
     QHBoxLayout *contentRow = new QHBoxLayout;
     contentRow->setSpacing(0);
@@ -221,7 +224,11 @@ LogDock::LogDock(QWidget *parent)
     vlayout->addWidget(m_historyBrowser);
     QHBoxLayout *hlayout = new QHBoxLayout;
     QPushButton *historyClearPb = new QPushButton(tr("清空"));
-    connect(historyClearPb, &QPushButton::clicked, m_historyBrowser, &QPlainTextEdit::clear);
+    connect(historyClearPb, &QPushButton::clicked, this, [this]() {
+        // 历史窗口的清空必须同步清数据源，否则重开时旧行复活。
+        m_pendingHistory.clear();
+        m_historyBrowser->clear();
+    });
     hlayout->addStretch();
     hlayout->addWidget(historyClearPb);
     hlayout->addStretch();
@@ -282,13 +289,22 @@ void LogDock::onBusMessage(const QDateTime &timestamp, const QString &text)
 
 void LogDock::recordLine(const QString &line, const QColor &color)
 {
+    const bool matches = lineMatchesFilter(line);
     m_logEntries.emplace_back(line, color);
+    if (matches) {
+        ++m_shownCount;
+    }
     while (m_logEntries.size() > 5000) {
+        const auto &front = m_logEntries.front();
+        if (lineMatchesFilter(front.first)) {
+            --m_shownCount;
+        }
         m_logEntries.pop_front();
     }
-    if (lineMatchesFilter(line)) {
+    if (matches) {
         appendLogLine(m_browser, line, color);
     }
+    refreshFilterFeedback();
 }
 
 void LogDock::refreshFilterState()
@@ -334,6 +350,12 @@ void LogDock::applyLogFilter()
     // 过滤状态在重放入口刷新一次，recordLine 的增量匹配复用它。
     refreshFilterState();
     m_browser->clear();
+    m_shownCount = 0;
+    for (const auto &entry : m_logEntries) {
+        if (lineMatchesFilter(entry.first)) {
+            ++m_shownCount;
+        }
+    }
     // #3：单游标批量插入，末尾统一滚动一次，取代逐行 clear+append+ensureCursorVisible。
     appendLogLinesBatch(m_browser, m_logEntries, m_filterMode, m_filterKeyword,
                         m_errorWords, m_grabWords);
@@ -342,22 +364,15 @@ void LogDock::applyLogFilter()
 
 void LogDock::refreshFilterFeedback()
 {
-    if (m_browser == nullptr) {
+    if (m_browser == nullptr || m_countLabel == nullptr) {
         return;
     }
-    const int shown = m_browser->document()->blockCount();
     const int total = static_cast<int>(m_logEntries.size());
-    if (m_countLabel != nullptr) {
-        m_countLabel->setText(tr("显示 %1 / %2 条").arg(shown).arg(total));
-    }
-    // 无命中时给可见占位，不再只剩一片空白让用户以为日志丢了。
-    if (shown == 0 && total > 0) {
-        QTextCursor cursor(m_browser->document());
-        cursor.movePosition(QTextCursor::End);
-        QTextCharFormat hint;
-        hint.setForeground(QBrush(QColor(0x9A, 0xA7, 0xB4)));
-        cursor.insertText(tr("没有匹配的日志，试试清除过滤或换个关键字"), hint);
-    }
+    // 用真实条目计数，绝不把"没有匹配"占位写进文档（否则零命中变成 1/N 且污染复制）。
+    m_countLabel->setText(tr("显示 %1 / %2 条").arg(m_shownCount).arg(total));
+    m_countLabel->setToolTip(m_shownCount == 0 && total > 0
+                                 ? tr("没有匹配的日志，试试清除过滤或换个关键字")
+                                 : tr("按级别过滤与关键字搜索后的命中数"));
 }
 
 void LogDock::updateLatency(int d)
@@ -381,8 +396,9 @@ void LogDock::clearLog()
 {
     m_browser->clear();
     m_logEntries.clear();
-    m_pendingHistory.clear();
-    m_historyBrowser->clear();
+    m_shownCount = 0;
+    // "清空日志"只清当前运行日志，保留 m_pendingHistory 供"历史提交"查看。
+    refreshFilterFeedback();
 }
 
 void LogDock::focusErrorLogs()

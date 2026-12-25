@@ -245,7 +245,7 @@ const QList<ConfigBinding> &configBindings()
         // 通知：微信
         CFG_BOOL(kWxNotifyEnable, notifySetting.wxNotify.enable),
         CFG_BOOL(kWxNotifyKeepSendKey, notifySetting.wxNotify.keepSendKey),
-        CFG_STR(kWxNotifySendKey, notifySetting.wxNotify.sendKey),
+        CFG_SECRET_STR(kWxNotifySendKey, notifySetting.wxNotify.sendKey),
 
         // F30：UI 状态由 view 自管，ConfigData 不持有字段；绑定表登记这些键，
         // 明确声明「已注册但不属于领域模型」，保存时不会被整份搬运误写。

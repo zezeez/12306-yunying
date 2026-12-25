@@ -411,6 +411,11 @@ void GrabBannerPresenter::noteInterval(int ms)
     m_grabIntervalMs = ms;
 }
 
+void GrabBannerPresenter::setFlowBusyProvider(std::function<bool()> provider)
+{
+    m_flowBusy = std::move(provider);
+}
+
 bool GrabBannerPresenter::timerActive() const
 {
     return m_grabBannerTimer != nullptr && m_grabBannerTimer->isActive();
@@ -457,6 +462,9 @@ void GrabBannerPresenter::refresh()
             }
         }
         m_grabBanner->setText(text);
+    } else if (m_flowBusy && m_flowBusy()) {
+        // 提交/候补阻塞期间停止计次，避免横幅显示"下次 Ns"误导用户。
+        m_grabBanner->setText(tr("提交中/候选中 · 等待结果 · 已运行 %1").arg(runtime));
     } else {
         const int period = qMax(1, m_grabIntervalMs / 1000);
         const int next = period - (elapsed % period);

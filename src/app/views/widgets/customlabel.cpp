@@ -252,6 +252,19 @@ void MultiAreaLabel::setAreasPixmap(const QStringList &files)
     }
 }
 
+void MultiAreaLabel::setAreaAccessibleName(int area, const QString &name)
+{
+    if (area < 0 || area >= count) {
+        return;
+    }
+    areaList[area]->setAccessibleName(name);
+    areaList[area]->setToolTip(name);
+    areaList[area]->setAccessibleDescription(tr("未选"));
+    connect(areaList[area], &CheckedLabel::clicked, this, [this, area]() {
+        areaList[area]->setAccessibleDescription(tr("已选"));
+    });
+}
+
 void MultiAreaLabel::show()
 {
     // 本 widget 现在是布局里的实际项：既要显示自己，也要显示旗下格子，
@@ -276,8 +289,10 @@ void MultiAreaLabel::areaClicked()
     for (int i = 0; i < count; i++) {
         if (areaList[i] != l) {
             areaList[i]->setChecked(false);
+            areaList[i]->setAccessibleDescription(tr("未选"));
         } else {
             areaSel = i;
+            areaList[i]->setAccessibleDescription(tr("已选"));
         }
     }
     emit clicked(areaSel);

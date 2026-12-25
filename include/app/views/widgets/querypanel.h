@@ -75,6 +75,8 @@ public:
     // 查询请求在途：条件区禁用，查询按钮转为“停止查询”且保持可用；
     // 回包或失败后恢复。retry=true 时按钮显示“重试”，提示上一轮未成功。
     void setQueryBusy(bool busy);
+    // 抢票轮询中的查询按钮：不可点、不显示"停止查询"，避免误点中止单轮。
+    void setGrabPolling(bool polling);
     void setQueryRetry(bool retry);
     void setShowPriceLabel(bool showPrice);
     // Ctrl+F：把焦点移到出发站并全选，便于直接重输站名。
@@ -110,6 +112,7 @@ private slots:
 private:
     void syncDateChips(const QDate &date);
     void refreshQueryButtonAppearance();
+    void syncMoreMenuFromState();
 
     const ConfigData *m_config = nullptr;
     core::ConfigService &m_configService;
@@ -148,6 +151,7 @@ private:
     bool m_flowBusy = false;
     bool m_queryBusy = false;
     bool m_queryRetry = false;
+    bool m_grabPolling = false;
 
     // 日志总线：提示统一从这里出去，面板不再自己声明 logMessage 信号。
     core::LogBus *m_log = nullptr;

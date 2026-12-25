@@ -95,6 +95,11 @@ DoubleListWidget::DoubleListWidget(QWidget *widget): QWidget(widget)
     hlayout->addLayout(vLayout3);
     setLayout(hlayout);
 
+    // 两列当前行变化都刷新移动按钮启用态，避免"有内容但无选中行"时点击静默失效。
+    connect(leftListWidget, &QListWidget::currentItemChanged, this,
+            [this](QListWidgetItem *, QListWidgetItem *) { updateMoveEnable(); });
+    connect(rightListWidget, &QListWidget::currentItemChanged, this,
+            [this](QListWidgetItem *, QListWidgetItem *) { updateMoveEnable(); });
     // 双击条目即可移动，不必再去点小箭头按钮。
     connect(leftListWidget, &QListWidget::itemDoubleClicked, this,
             [this]() { moveCurrentLeftItemToRight(); });
@@ -615,6 +620,12 @@ void DoubleListWidget::setContent(
     focusByKey(leftListWidget, leftKey);
     focusByKey(rightListWidget, rightKey);
 
+    if (leftListWidget->count() > 0 && leftListWidget->currentRow() < 0) {
+        leftListWidget->setCurrentRow(0);
+    }
+    if (rightListWidget->count() > 0 && rightListWidget->currentRow() < 0) {
+        rightListWidget->setCurrentRow(0);
+    }
     updateMoveEnable();
     // 纯输出：不在这里发 listCountChanged。调用方（renderFromSnapshot）包了
     // QSignalBlocker 并自己刷新摘要；若这里再发信号，等价于把刚画出来的列表
@@ -776,9 +787,10 @@ void DoubleListWidget::updateMoveEnable()
     if (!isEdit) {
         return;
     }
-    toLeftButton->setEnabled(rightListWidget->count() != 0);
+    // 单箭头按钮必须有选中行才可用；全量箭头按列表是否非空启用。
+    toLeftButton->setEnabled(rightListWidget->currentItem() != nullptr);
     toLeftButtonAll->setEnabled(rightListWidget->count() != 0);
-    toRightButton->setEnabled(leftListWidget->count() != 0);
+    toRightButton->setEnabled(leftListWidget->currentItem() != nullptr);
     toRightButtonAll->setEnabled(leftListWidget->count() != 0);
     // 上移/下移只在右列确有选中行、且该行还有相邻行时可用。
     const int row = rightListWidget->currentRow();

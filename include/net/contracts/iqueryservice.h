@@ -112,6 +112,8 @@ signals:
     void passengerNotice(const core::FeedbackMessage &message);
     // 乘车人刷新终态：无论成功/失败/空态都发一次，界面据此解除刷新按钮忙碌态。
     void passengerRefreshFinished(bool ok);
+    // 起售时间/同城换乘查询失败或超时（链路上任一环节失败都发一次）。
+    void saleTimeQueryFailed(const QString &reason);
     // 收敛：回包分析完成后，网络线程直接从冻结输入组装出下单/候补/补查命令，
     // 由 IQueryService 发布。NetworkStack 在网络线程内直连 OrderFlowService，
     // 不再绕回 GUI 读选座快照再 post 回来。GUI 只消费 ticketAnalysisReady 做渲染。

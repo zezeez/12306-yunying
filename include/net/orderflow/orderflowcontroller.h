@@ -55,6 +55,7 @@ signals:
     // 且其中两处发生在「决定要不要重试」之前，界面会先收到失败、流程还在跑。
     void flowTerminated(const core::orderflow::FlowTermination &termination);
     void ticketedNoticeReady(const core::notify::TicketedNotice &notice);
+    void seatSelectionNotice(const QString &message);
 
 private:
     void configureMachine();

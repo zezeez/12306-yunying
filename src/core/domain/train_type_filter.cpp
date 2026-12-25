@@ -48,17 +48,22 @@ TrainTypeFilter TrainTypeFilter::only(const QVector<QChar> &visibleTypes)
 
 TrainTypeFilter TrainTypeFilter::fromVisibilityVector(const QVector<bool> &visible)
 {
+    // 空向量表示"未配置/无过滤器"，必须显示全部（与默认构造一致）；
+    // 非空向量表示用户显式设过勾选，即便全 false 也要隐藏全部车型，
+    // 不能再回落到 only(空) 的"全部显示"语义。
     if (visible.isEmpty()) {
         return TrainTypeFilter();
     }
-    QVector<QChar> types;
-    for (int i = 0; i < visible.size(); ++i) {
-        if (visible.at(i)) {
-            types.append(QChar(ushort(i)));
+    TrainTypeFilter filter;
+    const auto &universe = trainTypeUniverse();
+    for (const QChar &type : universe) {
+        const int index = type.unicode();
+        const bool shown = index < visible.size() && visible.at(index);
+        if (!shown) {
+            filter.setVisible(type, false);
         }
     }
-    // 全为 true（含越界字符）时 only() 不会隐藏任何合法车型，语义与"全部显示"一致。
-    return only(types);
+    return filter;
 }
 
 void TrainTypeFilter::setVisible(QChar type, bool visible)

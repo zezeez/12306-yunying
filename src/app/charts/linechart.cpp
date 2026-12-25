@@ -21,8 +21,9 @@ LineChartView::LineChartView(QWidget *parent) : QDialog(parent)
     valueMax = 0;
     valueMaxIndex = 0;
 
+    // -1 表示尚未采样：未采样槽不绘成 0 ms，避免看起来像"掉线"。
     for (int i = 0; i < 9; i++) {
-        data << QPointF(i, 0);
+        data << QPointF(i, -1);
     }
 
     *series << data;
@@ -57,7 +58,7 @@ LineChartView::LineChartView(QWidget *parent) : QDialog(parent)
     // "N 分钟前"，避免旧实现的 0..8 无语义刻度。
     connect(series, &QLineSeries::hovered, this, &LineChartView::showPointTooltip);
 
-    m_emptyLabel = new QLabel(_("暂无数据（每 30 分钟采样一次）"), view);
+    m_emptyLabel = new QLabel(_("暂无数据（每 30 分钟采样一次，单位 ms）"), view);
     m_emptyLabel->setObjectName(QStringLiteral("chartEmptyState"));
     m_emptyLabel->setAlignment(Qt::AlignCenter);
     m_emptyLabel->setAttribute(Qt::WA_TransparentForMouseEvents);
@@ -147,26 +148,24 @@ void LineChartView::update(int d)
         m_hasSample = true;
         refreshEmptyState();
     }
-    series->clear();
     for (int i = static_cast<int>(data.size() - 1); i > 0; i--) {
         data[i].setY(data[i - 1].y());
     }
     data[0].setY(d);
-    *series << data;
+    // 只绘制真实采样点，未采样槽保持断线而非 0 ms。
+    series->clear();
+    QVector<QPointF> sampled;
+    for (const QPointF &point : data) {
+        if (point.y() >= 0) {
+            sampled.append(point);
+        }
+    }
+    *series << sampled;
 
-    if (d > valueMax) {
-        valueMax = d;
-    } else {
-        valueMaxIndex++;
-        if (valueMaxIndex > data.size()) {
-            valueMax = 0;
-            valueMaxIndex = 0;
-            for (int i = 0; i < data.size(); i++) {
-                if (data[i].y() > valueMax) {
-                    valueMax = static_cast<int>(data[i].y());
-                    valueMaxIndex = i;
-                }
-            }
+    valueMax = 0;
+    for (const QPointF &point : sampled) {
+        if (point.y() > valueMax) {
+            valueMax = static_cast<int>(point.y());
         }
     }
     QList<QAbstractAxis *> absSeries = chart->axes(Qt::Vertical);

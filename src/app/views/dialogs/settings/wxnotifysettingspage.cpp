@@ -38,6 +38,18 @@ void WxNotifySettingsPage::build(QTabWidget *tab)
     linkla->setOpenExternalLinks(true);
     QCheckBox *keepSendKeyCb = new QCheckBox(tr("记住SendKey"));
     QLineEdit *sendKeyLe = new QLineEdit;
+    sendKeyLe->setEchoMode(QLineEdit::Password);
+    sendKeyLe->setAccessibleName(tr("SendKey"));
+    QPushButton *sendKeyToggle = new QPushButton(tr("显示"));
+    sendKeyToggle->setObjectName(QStringLiteral("linkButton"));
+    sendKeyToggle->setCheckable(true);
+    sendKeyToggle->setToolTip(tr("显示或隐藏 SendKey"));
+    sendKeyToggle->setAccessibleName(tr("显示或隐藏 SendKey"));
+    sendKeyToggle->setMinimumWidth(44);
+    connect(sendKeyToggle, &QPushButton::toggled, this, [sendKeyLe, sendKeyToggle](bool shown) {
+        sendKeyLe->setEchoMode(shown ? QLineEdit::Normal : QLineEdit::Password);
+        sendKeyToggle->setText(shown ? tr("隐藏") : tr("显示"));
+    });
     // 编辑始终镜像到模型（本次发送立即生效），但只在"记住"勾选时落盘：
     // 秘密键每敲一个字符都 setValue 会在 macOS/Linux 每键拉起钥匙串子进程 +
     // 嵌套事件循环。改为编辑结束才写一次，是否落盘由 keepSendKey 门控。
@@ -55,6 +67,7 @@ void WxNotifySettingsPage::build(QTabWidget *tab)
     QHBoxLayout *hlayout = new QHBoxLayout;
     hlayout->addWidget(la);
     hlayout->addWidget(sendKeyLe);
+    hlayout->addWidget(sendKeyToggle);
     hlayout->addStretch();
 
     connect(keepSendKeyCb, &QCheckBox::toggled, this, [this, sendKeyLe] (bool checked) {

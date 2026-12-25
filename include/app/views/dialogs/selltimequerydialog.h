@@ -12,6 +12,8 @@
 namespace net { class NetworkExecutor; }
 class IQueryService;
 class ConfigData;
+class QPushButton;
+class QTimer;
 
 class SellTimeQueryDialog : public QDialog
 {
@@ -42,7 +44,10 @@ private:
     QLabel *msgLabel;
     QLabel *dispLabel;
     CompleteEdit *queryStaLe;
+    QPushButton *m_queryPb = nullptr;
+    QTimer *m_queryTimer = nullptr;
     QMap<QString, QString> cityStaName;
+    void finishQuery(const QString &message = QString());
 
     // 配置由调用方注入，对话框不再自取全局单例。
     const ConfigData *m_config = nullptr;

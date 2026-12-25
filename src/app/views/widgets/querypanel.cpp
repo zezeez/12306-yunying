@@ -464,7 +464,11 @@ void QueryPanel::refreshQueryButtonAppearance()
         m_queryPb->style()->unpolish(m_queryPb);
         m_queryPb->style()->polish(m_queryPb);
     }
-    if (m_queryBusy) {
+    if (m_grabPolling) {
+        m_queryPb->setText(tr("抢票轮询中"));
+        m_queryPb->setToolTip(tr("抢票自动轮询，无需手动停止"));
+        m_queryPb->setAccessibleName(tr("抢票轮询中"));
+    } else if (m_queryBusy) {
         m_queryPb->setText(tr("停止查询"));
         m_queryPb->setToolTip(tr("放弃本轮查询（在途请求会被中止）"));
         m_queryPb->setAccessibleName(tr("停止查询"));
@@ -484,9 +488,32 @@ void QueryPanel::setQueryBusy(bool busy)
     m_queryBusy = busy;
     if (busy) {
         m_queryRetry = false;
+        m_grabPolling = false;
     }
     refreshQueryButtonAppearance();
     updateControlEnabled();
+}
+
+void QueryPanel::setGrabPolling(bool polling)
+{
+    m_grabPolling = polling && m_queryBusy;
+    refreshQueryButtonAppearance();
+    updateControlEnabled();
+}
+
+void QueryPanel::syncMoreMenuFromState()
+{
+    if (m_autoRefreshAction != nullptr) {
+        const QSignalBlocker blocker(m_autoRefreshAction);
+        m_autoRefreshAction->setChecked(m_autoRefreshPb != nullptr && m_autoRefreshPb->isChecked());
+    }
+    if (m_showPriceAction != nullptr) {
+        const QSignalBlocker blocker(m_showPriceAction);
+        m_showPriceAction->setChecked(m_showTypePb != nullptr && m_showTypePb->isChecked());
+    }
+    if (m_refreshStatusAction != nullptr && m_refreshHint != nullptr) {
+        m_refreshStatusAction->setText(tr("自动刷新：%1").arg(m_refreshHint->text()));
+    }
 }
 
 void QueryPanel::setQueryRetry(bool retry)
@@ -507,8 +534,8 @@ void QueryPanel::updateControlEnabled()
     m_todayPb->setEnabled(enabled);
     m_tomorrowPb->setEnabled(enabled);
     m_afterPb->setEnabled(enabled);
-    // 查询按钮在忙态下仍用于“停止”，不能跟着条件区一起禁用。
-    m_queryPb->setEnabled(m_queryBusy || !m_flowBusy);
+    // 查询按钮在手动查询忙态下用于“停止”；抢票轮询中不可点。
+    m_queryPb->setEnabled(!m_grabPolling && (m_queryBusy || !m_flowBusy));
     m_showTypePb->setEnabled(enabled);
     // 自动刷新开关始终可改：查询慢或抢票中时用户也必须能关掉它。
     m_autoRefreshPb->setEnabled(true);
@@ -556,6 +583,7 @@ void QueryPanel::setShowPriceLabel(bool showPrice)
     const QSignalBlocker blocker(m_showTypePb);
     m_showTypePb->setChecked(showPrice);
     m_showTypePb->setText(tr("显示票价"));
+    syncMoreMenuFromState();
 }
 
 void QueryPanel::setAutoRefresh(bool enabled, int seconds)
@@ -574,6 +602,7 @@ void QueryPanel::setAutoRefresh(bool enabled, int seconds)
     // 显式发布一次事实，否则 MainWindow 的 autoRefreshChanged 处理器不执行，
     // 界面显示"自动刷新已开启"但定时器从不启动。
     emit autoRefreshChanged(m_autoRefreshEnabled, m_autoRefreshSeconds);
+    syncMoreMenuFromState();
 }
 
 void QueryPanel::setRefreshHint(const QString &text)
@@ -609,6 +638,7 @@ void QueryPanel::setCompact(bool compact)
     if (m_morePb != nullptr) {
         m_morePb->setVisible(compact);
     }
+    syncMoreMenuFromState();
 }
 
 void QueryPanel::postLog(const QString &message) const

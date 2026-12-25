@@ -52,6 +52,14 @@ void PaySettingsPage::build(QTabWidget *tab)
                             ":/icon/images/bank_wk.png"
     };
     mlabel->setAreasPixmap(bankFiles);
+    const QStringList bankNames = {
+        _("支付宝"), _("微信"), _("中国银联"), _("工商银行"),
+        _("农业银行"), _("中国银行"), _("建设银行"), _("招商银行"),
+        _("邮储银行"), _("交通银行"), _("中铁网络"), _("网银支付")
+    };
+    for (int i = 0; i < bankNames.size() && i < mlabel->areaCount(); ++i) {
+        mlabel->setAreaAccessibleName(i, bankNames.at(i));
+    }
     connect(mlabel, &MultiAreaLabel::clicked, this, [this, mlabel]() {
         const int areaSel = mlabel->areaSelected();
         if (areaSel < EPAYMETHODMAX) {

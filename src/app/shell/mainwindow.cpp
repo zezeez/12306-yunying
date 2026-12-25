@@ -269,6 +269,11 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     });
     connect(m_presenter, &app::QueryPresenter::clearRowsRequested, this, [this]() {
         m_table->clearRows();
+        // 零结果也是正常终态：显式切换到空结果占位与摘要，不能停在"正在查询…"。
+        m_table->setPlaceholder(tr("该区间暂无车次，试试相邻日期或车站"));
+        if (m_resultSummary != nullptr) {
+            m_resultSummary->setText(tr("共查询到 0 趟车次"));
+        }
         // 清行（零结果等）时收起上一轮的筛选提示，避免旧提示残留。
         if (m_filterAppliedLabel != nullptr) {
             m_filterAppliedLabel->hide();
@@ -330,7 +335,7 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     statChart = new BarChartView(this);
     delayChart = new LineChartView(this);
     delayChart->setTitle(_("时延统计"));
-    delayChart->setXSeriesTitle(_("过去/小时"));
+    delayChart->setXSeriesTitle(_("过去 4.5 小时"));
     delayChart->setYSeriesTitle(_("ms"));
 
     notifyMng = new NotifyManager(this);
@@ -495,6 +500,9 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
             if (m_grabBannerPresenter != nullptr) {
                 m_grabBannerPresenter->endPending();
             }
+            if (m_statusPanel != nullptr && !m_grab->isActive()) {
+                m_statusPanel->setFlowState(tr("空闲"));
+            }
         }
     });
     connect(m_grab, &app::GrabController::validationFailedMulti, this,
@@ -529,11 +537,21 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
         }
     });
     connect(m_grab, &app::GrabController::queryDue, this, [this]() {
-        if (m_grabBannerPresenter != nullptr) {
-            m_grabBannerPresenter->noteRound();
-        }
+        // 轮次计数在真正发出查询请求时记一次（见 queryTicket），这里只触发查询。
         queryTicket();
     });
+    connect(m_grab, &app::GrabController::beforeGrabEntered, this, [this]() {
+        if (m_query != nullptr && !m_query->prepareQueryCondition()) {
+            const QString reason = tr("排队到点后站名校验未通过，已取消本次抢票");
+            showToast({reason, core::FeedbackSeverity::Error, false});
+            m_grab->stopGrab();
+        }
+    });
+    connect(m_grab, &app::GrabController::maintenanceStopped, this,
+            [this](const QString &reason) {
+                showToast({reason, core::FeedbackSeverity::Info, false});
+                statusBar()->showMessage(reason, 15000);
+            });
     connect(m_grab, &app::GrabController::switchPriceDisplayRequested, this, [this]() {
         switchTicketShowType();
     });
@@ -576,6 +594,11 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     // 出票/候补成功：常驻横幅 + 状态栏同步“出票成功”。
     connect(m_appController, &app::AppController::ticketedReady,
             this, &MainWindow::showTicketedBanner);
+    connect(m_appController, &app::AppController::userNotice, this,
+            [this](const core::FeedbackMessage &feedback) {
+                showToast(feedback);
+                statusBar()->showMessage(feedback.text, 8000);
+            });
 
     restoreQueryConditionUi();
 
@@ -689,10 +712,23 @@ void MainWindow::connectServiceEvents()
                 m_selection->passengerDialog()->applyPassengerLists(selected, unselected);
             }, Qt::QueuedConnection);
     connect(m_payService, &IPayService::paymentPageReady, this, [this](const QUrl &url) {
-        if (QDesktopServices::openUrl(url)) {
-            formatOutput(_("已在浏览器中打开支付页面，请在浏览器中完成支付"));
-        } else {
-            formatOutput(_("打开支付页面失败，请前往12306网站或12306手机APP完成支付"));
+        m_payQueryBusy = false;
+        if (m_payPageTimer != nullptr) {
+            m_payPageTimer->stop();
+        }
+        if (m_successBannerPayPb != nullptr) {
+            m_successBannerPayPb->setEnabled(true);
+            m_successBannerPayPb->setText(tr("去支付"));
+        }
+        const bool opened = QDesktopServices::openUrl(url);
+        const QString message = opened
+            ? _("已在浏览器中打开支付页面，请在浏览器中完成支付")
+            : _("打开支付页面失败，请前往12306网站或12306手机APP完成支付");
+        formatOutput(message);
+        showToast({message, opened ? core::FeedbackSeverity::Info : core::FeedbackSeverity::Error,
+                   !opened});
+        if (!opened && m_logDockWidget != nullptr) {
+            m_logDockWidget->setVisible(true);
         }
     }, Qt::QueuedConnection);
     // R2-L6/PAY-H1：支付结局必须用户可见。旧实现支付失败只写 LogDock（默认
@@ -706,6 +742,16 @@ void MainWindow::connectServiceEvents()
                 if (!text.isEmpty()) {
                     statusBar()->showMessage(text, 15000);
                     formatOutput(text);
+                    m_payQueryBusy = false;
+                    if (m_payPageTimer != nullptr) {
+                        m_payPageTimer->stop();
+                    }
+                    if (m_successBannerPayPb != nullptr) {
+                        m_successBannerPayPb->setEnabled(true);
+                        m_successBannerPayPb->setText(tr("去支付"));
+                    }
+                    showToast({text, category.isEmpty() ? core::FeedbackSeverity::Info
+                                                       : core::FeedbackSeverity::Error, false});
                     if (m_logDockWidget != nullptr && !m_logDockWidget->isVisible()) {
                         m_logDockWidget->setVisible(true);
                     }
@@ -920,10 +966,39 @@ void MainWindow::createCentralWidget()
     m_successBannerLabel->setWordWrap(true);
     successLayout->addWidget(m_successBannerLabel, 1);
     QPushButton *payPb = new QPushButton(tr("去支付"));
+    m_successBannerPayPb = payPb;
     payPb->setObjectName(QStringLiteral("primaryButton"));
-    payPb->setToolTip(tr("打开 12306 官网订单页完成支付"));
-    connect(payPb, &QPushButton::clicked, this, []() {
-        QDesktopServices::openUrl(QUrl(_("https://kyfw.12306.cn/otn/leftTicket/init")));
+    payPb->setToolTip(tr("复用 12306 支付链路打开待支付订单页"));
+    m_payPageTimer = new QTimer(this);
+    m_payPageTimer->setSingleShot(true);
+    m_payPageTimer->setInterval(12 * 1000);
+    connect(m_payPageTimer, &QTimer::timeout, this, [this]() {
+        if (m_successBannerPayPb != nullptr) {
+            m_successBannerPayPb->setEnabled(true);
+            m_successBannerPayPb->setText(tr("去支付"));
+        }
+        showToast({tr("获取支付页面超时，请重试或前往 12306 官网订单页"),
+                   core::FeedbackSeverity::Error, false});
+    });
+    connect(payPb, &QPushButton::clicked, this, [this, payPb]() {
+        payPb->setEnabled(false);
+        payPb->setText(tr("获取支付页…"));
+        m_payPageTimer->start();
+        showToast({tr("正在获取支付页面…"), core::FeedbackSeverity::Info, false});
+        statusBar()->showMessage(tr("正在获取支付页面…"), 8000);
+        if (m_executor != nullptr && m_payService != nullptr) {
+            // 按通知类型走现有支付链路：候补兑现查候补待支付订单，普通出票查未支付订单。
+            const bool candidate = m_lastTicketedKind == core::notify::TicketedKind::Candidate;
+            m_executor->post([pay = m_payService, candidate]() {
+                if (candidate) {
+                    pay->cqueryQueue();
+                } else {
+                    pay->queryNoCompleteOrder();
+                }
+            });
+        } else {
+            QDesktopServices::openUrl(QUrl(_("https://kyfw.12306.cn/otn/order/queryOrder")));
+        }
     });
     QPushButton *dismissPb = new QPushButton(tr("稍后处理"));
     connect(dismissPb, &QPushButton::clicked, this, &MainWindow::hideTicketedBanner);
@@ -981,6 +1056,8 @@ void MainWindow::createCentralWidget()
                 ? m_grab->pendingTarget().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"))
                 : QString();
         });
+    m_grabBannerPresenter->setFlowBusyProvider(
+        [this]() { return isTicketFlowBusy(); });
 
     resultLayout->addWidget(m_table->viewHost(), 1);
 
@@ -1236,22 +1313,30 @@ void MainWindow::createUiComponent()
     // M1：不再用 connect 的 context object（m_payService）隐式把 lambda
     // 投递到网络线程——那会绕过 NetworkExecutor 的关闭闩锁与 beforePostHook。
     // 统一显式走 post()，调用点一眼可见"命令去了网络线程"。
+    const auto triggerPayQuery = [this](bool candidate) {
+        if (m_payQueryBusy || m_executor == nullptr || m_payService == nullptr) {
+            return;
+        }
+        m_payQueryBusy = true;
+        const QString hint = candidate ? tr("正在获取候补待支付订单…") : tr("正在获取待支付订单…");
+        showToast({hint, core::FeedbackSeverity::Info, false});
+        statusBar()->showMessage(hint, 8000);
+        m_executor->post([pay = m_payService, candidate]() {
+            if (candidate) {
+                pay->cqueryQueue();
+            } else {
+                pay->queryNoCompleteOrder();
+            }
+        });
+    };
     action = new QAction(tr("&支付未支付的订单"), this);
     action->setStatusTip(tr("支付未支付的订单"));
-    connect(action, &QAction::triggered, this, [this]() {
-        if (m_executor != nullptr && m_payService != nullptr) {
-            m_executor->post([pay = m_payService]() { pay->queryNoCompleteOrder(); });
-        }
-    });
+    connect(action, &QAction::triggered, this, [triggerPayQuery]() { triggerPayQuery(false); });
     menu->addAction(action);
 
     action = new QAction(tr("&支付未支付的候补订单"), this);
     action->setStatusTip(tr("支付未支付的候补订单"));
-    connect(action, &QAction::triggered, this, [this]() {
-        if (m_executor != nullptr && m_payService != nullptr) {
-            m_executor->post([pay = m_payService]() { pay->cqueryQueue(); });
-        }
-    });
+    connect(action, &QAction::triggered, this, [triggerPayQuery]() { triggerPayQuery(true); });
     menu->addAction(action);
 
     menu = menuBar()->addMenu(tr("&显示"));
@@ -1310,6 +1395,16 @@ void MainWindow::createUiComponent()
 
     menu = menuBar()->addMenu(tr("&帮助"));
 
+#if UPDATE_CHECK_ENABLED
+    action = new QAction(tr("检查更新..."), this);
+    action->setStatusTip(tr("立即检查是否有新版本"));
+    connect(action, &QAction::triggered, this, [this]() {
+        if (m_executor != nullptr && m_supportService != nullptr) {
+            m_executor->post([support = m_supportService]() { support->checkUpdate(); });
+        }
+    });
+    menu->addAction(action);
+#endif
     action = new QAction(tr("在线帮助..."), this);
     action->setStatusTip(tr("跳转到在线页面查看帮助"));
     connect(action, &QAction::triggered, this, &MainWindow::onlineHelp);
@@ -1431,6 +1526,9 @@ void MainWindow::queryTicket()
             // 查询态：条件区禁用并显示“查询中…”，结果区清空并显示占位；
             // 抢票中每一轮自动查询不闪表，沿用上一轮结果。
             m_query->setQueryBusy(true);
+            if (grabbing) {
+                m_query->setGrabPolling(true);
+            }
             if (!grabbing && m_table != nullptr) {
                 m_table->setQueryPending();
             }
@@ -1438,6 +1536,9 @@ void MainWindow::queryTicket()
             // 代次登记已由控制器的 genSink 在 beginRound 内完成（更早发出的
             // 回包即使晚到也不会触发动作）；看门狗也在其中启动。
             m_executor->post([query = m_queryService, input]() { query->queryTicket(input); });
+            if (m_grabBannerPresenter != nullptr) {
+                m_grabBannerPresenter->noteRound();
+            }
         }
     } else {
         formatOutput(_("出发站或到达站的站点识别码为空！"));
@@ -1604,15 +1705,23 @@ void MainWindow::showTicketedBanner(const core::notify::TicketedNotice &notice)
     if (m_successBanner == nullptr || m_successBannerLabel == nullptr) {
         return;
     }
-    // 出票事实已冻结在 notice 里，文案在这里拼；只报事实，不猜支付截止时间。
+    m_lastTicketedKind = notice.kind;
+    const bool candidate = notice.kind == core::notify::TicketedKind::Candidate;
+    // M7：统一口径为"待支付"，避免横幅/状态栏/通知互相矛盾；只报事实，不臆造截止时间。
     QStringList parts;
-    parts << (notice.kind == core::notify::TicketedKind::Candidate
-                  ? tr("候补成功") : tr("出票成功"));
+    parts << (candidate ? tr("候补兑现成功（待支付），请于 30 分钟内完成支付")
+                        : tr("出票成功（待支付），请尽快完成支付"));
     if (!notice.trainCode.isEmpty()) {
         parts << notice.trainCode;
     }
     if (!notice.travelDate.isEmpty()) {
         parts << notice.travelDate;
+    }
+    if (!notice.candidateDates.isEmpty()) {
+        parts << tr("候选日期 %1").arg(notice.candidateDates.join(QStringLiteral("、")));
+    }
+    if (!notice.candidateTrains.isEmpty()) {
+        parts << tr("候选车次 %1").arg(notice.candidateTrains.join(QStringLiteral("、")));
     }
     if (!notice.passengers.isEmpty()) {
         parts << notice.passengers.join(QStringLiteral("、"));
@@ -1625,7 +1734,7 @@ void MainWindow::showTicketedBanner(const core::notify::TicketedNotice &notice)
     m_successBannerLabel->setAccessibleName(text);
     m_successBanner->show();
     if (m_statusPanel != nullptr) {
-        m_statusPanel->setFlowState(tr("出票成功"));
+        m_statusPanel->setFlowState(candidate ? tr("候补待支付") : tr("出票待支付"));
     }
 }
 

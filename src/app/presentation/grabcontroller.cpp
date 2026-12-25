@@ -55,6 +55,11 @@ GrabController::GrabController(net::NetworkExecutor *executor, IOrderFlowService
             m_fixedTimer->start(static_cast<int>(qMin(remainingMs, qint64(INT_MAX))));
             return;
         }
+        // 到点先让界面重校验条件；若界面在回调里 stopGrab()，这里立即收口。
+        emit beforeGrabEntered();
+        if (m_state != GrabState::Pending) {
+            return;
+        }
         // 排队到点直接进入抓票：登录态由 5 分钟保活维护，失效时下单/候补
         // 流程第一步（requestCheckUser / chechFace）会要求重新登录。
         emit pendingStateChanged(false);
@@ -69,13 +74,19 @@ GrabController::GrabController(net::NetworkExecutor *executor, IOrderFlowService
     m_skipMaintenanceTimer = new QTimer(this);
     m_skipMaintenanceTimer->setSingleShot(true);
     connect(m_skipMaintenanceTimer, &QTimer::timeout, this, [this]() {
-        // 维护窗口只做维护：停掉这一轮并把避让计时重新挂上。
+        // 维护窗口只做维护：停掉这一轮；只有确实停掉活跃抢票才重新挂避让计时。
         // 旧实现在这里调 toggle()，后台 tick 因此获得了「从停止翻成启动」的
         // 能力：第一次触发是停止，4 小时后再次触发就变成了启动。
+        const bool wasActive = isActive();
         stop();
-        // 12306 每日 23:30 后维护，避开后按 4 小时重新计时。
-        m_skipMaintenanceTimer->setInterval(60 * 60 * 4 * 1000);
-        m_skipMaintenanceTimer->start();
+        const QString reason = tr("已进入 12306 维护时段，抢票已暂停，请稍后重新开始");
+        postLog(reason);
+        emit maintenanceStopped(reason);
+        if (wasActive) {
+            // 12306 每日 23:30 后维护，避开后按 4 小时重新计时。
+            m_skipMaintenanceTimer->setInterval(60 * 60 * 4 * 1000);
+            m_skipMaintenanceTimer->start();
+        }
     });
 }
 
@@ -334,10 +345,15 @@ void GrabController::scheduleMaintenanceGuard()
     }
 
     qint64 interval = cur.secsTo(end);
-    if (interval > 0) {
-        m_skipMaintenanceTimer->setInterval(int(interval * 1000));
-        m_skipMaintenanceTimer->start();
+    if (interval <= 0) {
+        const QString reason = tr("当前处于 12306 维护时段，暂不启动抢票");
+        postLog(reason);
+        emit maintenanceStopped(reason);
+        stop();
+        return;
     }
+    m_skipMaintenanceTimer->setInterval(int(interval * 1000));
+    m_skipMaintenanceTimer->start();
 }
 
 void GrabController::doGrabTicket()
