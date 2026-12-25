@@ -124,8 +124,9 @@ def findings(root: Path) -> list[str]:
         problems.append("doublelistwidget.cpp setContent: 纯渲染被冻结守卫误伤（N63）")
 
     # N66：present 的 SelectionModel 更新受 !grabbing && !m_flowActive 守卫。
+    # P1-32 起 present() 改为返回 TrainTablePresentInfo，按函数名匹配避免返回类型变化误报。
     tt = strip_comments((root / "src/app/presentation/traintablecontroller.cpp").read_text(encoding="utf-8"))
-    present = function_body(tt, "bool TrainTableController::present")
+    present = function_body(tt, "TrainTableController::present")
     m = re.search(r"if \(m_selection != nullptr && !grabbing && !m_flowActive\)\s*\{[\s\S]*?addTrains", present)
     if m is None:
         problems.append("traintablecontroller.cpp present: SelectionModel 更新未受 grabbing/flow 守卫（N66）")

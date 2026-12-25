@@ -10,7 +10,8 @@ enum RemarkCellRole {
     RemarkTrainCodeRole = Qt::UserRole + 100,
     RemarkFromStationRole,
     RemarkToStationRole,
-    RemarkShowButtonRole      // 该单元格是否按按钮绘制（无效车次为 false，退回普通文字）
+    RemarkShowButtonRole,     // 该单元格是否按按钮绘制（无效车次为 false，退回普通文字）
+    RemarkSelectedRole        // P1-31：该行是否已加入抢票清单，按钮显示"已选"并支持反向取消
 };
 
 class QAbstractItemView;

@@ -277,20 +277,34 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     connect(m_presenter, &app::QueryPresenter::rowsReady, this,
             [this](const core::TicketQueryResult &queryResult) {
                 // 让出一次事件循环：先更新查询计数，再渲染整张表。
-                // present() 返回本轮是否触发了筛选过滤，据此显示/隐藏常驻提示。
+                // P1-32：present() 返回展示/过滤统计与已启用条件，统一驱动摘要与筛选提示。
                 QTimer::singleShot(0, m_table, [this, queryResult]() {
-                    const bool filtered = m_table->present(queryResult);
+                    const app::TrainTablePresentInfo info = m_table->present(queryResult);
+                    ++m_queryCount;
+                    if (m_resultSummary != nullptr) {
+                        m_resultSummary->setText(
+                            tr("更新于 %1 · 第 %2 次 · 显示 %3/%4 趟")
+                                .arg(QTime::currentTime().toString(QStringLiteral("HH:mm:ss")))
+                                .arg(m_queryCount)
+                                .arg(info.shown)
+                                .arg(info.total));
+                    }
                     if (m_filterAppliedLabel != nullptr) {
-                        m_filterAppliedLabel->setVisible(filtered);
+                        if (info.filtered) {
+                            const QString filters = info.activeFilters.isEmpty()
+                                ? tr("筛选条件")
+                                : info.activeFilters.join(QStringLiteral(" · "));
+                            m_filterAppliedLabel->setText(
+                                tr("已隐藏 %1 趟：%2 · <a href=\"adjust\" "
+                                   "style=\"color:#92400E;text-decoration:underline;\">调整</a>")
+                                    .arg(info.total - info.shown)
+                                    .arg(filters));
+                            m_filterAppliedLabel->setVisible(true);
+                        } else {
+                            m_filterAppliedLabel->hide();
+                        }
                     }
                 });
-                ++m_queryCount;
-                if (m_resultSummary != nullptr) {
-                    m_resultSummary->setText(
-                        tr("更新于 %1 · 第 %2 次")
-                            .arg(QTime::currentTime().toString(QStringLiteral("HH:mm:ss")))
-                            .arg(m_queryCount));
-                }
                 // 清忙态/停看门狗不在这里做：交给唯一的 querySettled 终态处理器，
                 // 这样零结果、下单成功丢弃等路径也能收口（评审 H4）。
             });
@@ -949,11 +963,19 @@ void MainWindow::createCentralWidget()
 
     resultLayout->addWidget(m_table->viewHost(), 1);
 
-    // 结果被筛选条件过滤掉车次时常驻提示，提醒"看到的不是全部车次"。
-    // 放在表格之后（resultLayout 末尾），由 present() 的返回值驱动显隐。
+    // P1-32：结果被筛选过滤掉车次时常驻提示，写明隐藏趟数与具体条件，
+    // 并给"调整"链接直达设置页筛选分组；由 present() 的返回值驱动显隐与文案。
     m_filterAppliedLabel = new QLabel(tr("筛选条件已应用"));
     m_filterAppliedLabel->setObjectName(QStringLiteral("filterAppliedLabel"));
     m_filterAppliedLabel->setAlignment(Qt::AlignCenter);
+    m_filterAppliedLabel->setTextFormat(Qt::RichText);
+    m_filterAppliedLabel->setOpenExternalLinks(false);
+    connect(m_filterAppliedLabel, &QLabel::linkActivated, this,
+            [this](const QString &link) {
+                if (link == QLatin1String("adjust") && settingDialog != nullptr) {
+                    settingDialog->showSettingsPage(QStringLiteral("general"));
+                }
+            });
     m_filterAppliedLabel->hide();
     resultLayout->addWidget(m_filterAppliedLabel);
 

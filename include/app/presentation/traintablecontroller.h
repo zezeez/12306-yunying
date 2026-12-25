@@ -33,6 +33,15 @@ namespace app {
 
 class TrainTableWidget;
 
+// P1-32：present() 的渲染结果。界面据此写摘要与筛选提示，
+// 不再只靠一个 bool 猜"是不是有车次被过滤"。
+struct TrainTablePresentInfo {
+    bool filtered = false;       // shown != total
+    int shown = 0;               // 过滤后展示的车次数（含运行图调整行）
+    int total = 0;               // 回包车次总数
+    QStringList activeFilters;   // 本轮生效的筛选条件描述（时间/车型/同城站）
+};
+
 // 车次表格：视图、模型、两个代理、右键菜单和“余票/票价”两种显示模式都在这里。
 // 主窗口只负责把表格放进布局，业务侧只说要渲染哪些行。
 class TrainTableController : public QObject
@@ -60,9 +69,9 @@ public:
     void setFlowActive(bool active);
     // 渲染一批查询结果：过滤、写表格、同步“已选车次”、汇总日志。
     // 抢票中或已有流程在跑时只写表格行，跳过耗时的统计。
-    // 返回值：本轮是否有车次被筛选条件过滤掉（shownCount != totalCount），
-    // 供主窗口控制“筛选条件已应用”提示；无配置时返回 false。
-    bool present(const core::TicketQueryResult &queryResult);
+    // 返回值：本轮展示/过滤统计与已启用条件，供主窗口写结果摘要与筛选提示；
+    // 无配置时返回全 0 且 filtered=false。
+    TrainTablePresentInfo present(const core::TicketQueryResult &queryResult);
     // 按“余票/票价”模式重写全部席别单元格。
     void applyShowType(bool showPrice);
     // 默认精简列：隐藏低频席别列，保留关键决策列；“显示全部席别列”可切回完整 18 列。
@@ -100,6 +109,7 @@ private:
     void createRightMenu();
     void selectRows(bool add);
     void toggleTrainAtRow(int row);
+    void toggleTrain(const core::TrainIdentifyKey &key);
     void addTrainFromRemark(const QModelIndex &index);
     // 混合列宽：关键列定宽，席别列紧凑；精简模式由摘要列吸收剩余宽度，
     // 完整模式下摘要列隐藏，才由备注列吸收。跨模式/恢复状态后统一收口。

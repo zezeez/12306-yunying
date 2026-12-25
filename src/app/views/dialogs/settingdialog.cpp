@@ -190,7 +190,8 @@ void SettingDialog::showSettingsPage(const QString &pageKey)
     if (m_tabWidget == nullptr) {
         return;
     }
-    const QString needle = pageKey == QLatin1String("candidate") ? tr("候补")
+    const QString needle = pageKey == QLatin1String("general") ? tr("一般设置")
+                         : pageKey == QLatin1String("candidate") ? tr("候补")
                          : pageKey == QLatin1String("pay") ? tr("支付")
                          : pageKey == QLatin1String("cdn") ? tr("CDN设置")
                          : QString();

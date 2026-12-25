@@ -13,6 +13,8 @@
 #include "core/domain/train_description.h"
 #include "core/log/log_bus.h"
 
+#include <algorithm>
+
 #include <QAction>
 #include <QApplication>
 #include <QBrush>
@@ -233,10 +235,11 @@ bool TrainTableController::canAddNewTrain(const QString &trainTime) const
     return false;
 }
 
-bool TrainTableController::present(const core::TicketQueryResult &queryResult)
+TrainTablePresentInfo TrainTableController::present(const core::TicketQueryResult &queryResult)
 {
+    TrainTablePresentInfo info;
     if (m_config == nullptr) {
-        return false;
+        return info;
     }
     const UserConfig &uc = (*m_config).getUserConfig();
 
@@ -277,12 +280,34 @@ bool TrainTableController::present(const core::TicketQueryResult &queryResult)
         m_selection->finishAddingTrains();
     }
 
-    // 本轮是否有车次被过滤：shownCount（过滤后）与 totalCount（回包总数）不等即为是。
-    const bool filtered = result.shownCount != result.totalCount;
-    if (!request.wantExtras) {
-        return filtered;
+    // P1-32：shown/total 与"本轮生效的筛选条件"同源取自本次 request，
+    // 与 core::TrainRowBuilder::build 的三道过滤一一对应，避免提示与过滤漂移。
+    info.shown = result.shownCount;
+    info.total = result.totalCount;
+    info.filtered = result.shownCount != result.totalCount;
+    if (request.startHour != 0 || request.endHour != 24) {
+        info.activeFilters.append(
+            tr("出发时段 %1:00–%2:00")
+                .arg(request.startHour, 2, 10, QLatin1Char('0'))
+                .arg(request.endHour, 2, 10, QLatin1Char('0')));
     }
-    if (!filtered) {
+    if (!request.types.showsEverything()) {
+        QStringList hiddenTypes;
+        for (const QChar &type : request.types.hiddenTypes()) {
+            hiddenTypes.append(QString(type));
+        }
+        std::sort(hiddenTypes.begin(), hiddenTypes.end());
+        info.activeFilters.append(tr("隐藏车型 %1").arg(hiddenTypes.join(QStringLiteral("/"))));
+    }
+    if (request.filterSameCityStation && !request.fromStationName.isEmpty()
+        && !request.toStationName.isEmpty()) {
+        info.activeFilters.append(tr("过滤同城站"));
+    }
+
+    if (!request.wantExtras) {
+        return info;
+    }
+    if (!info.filtered) {
         postLog(_("%1->%2(%3) 共查询到 %4 趟车次, 可预订 %5 趟车次")
                             .arg(uc.staFromName, uc.staToName, uc.tourDate)
                             .arg(result.totalCount)
@@ -294,7 +319,7 @@ bool TrainTableController::present(const core::TicketQueryResult &queryResult)
                             .arg(result.totalCount - result.shownCount)
                             .arg(result.bookableCount));
     }
-    return filtered;
+    return info;
 }
 
 void TrainTableController::setShowTypesProvider(std::function<QVector<bool>()> provider)
@@ -618,6 +643,13 @@ void TrainTableController::refreshSelectedRows()
             if (m_model->data(trainIndex, Qt::DecorationRole) != decoration) {
                 m_model->setData(trainIndex, decoration, Qt::DecorationRole);
             }
+            // P1-31：备注列"预订"按钮与抢票清单共用同一状态；已加入显示"已选"，
+            // 让"单击高亮"与"加入清单"这两套选中态在行内也能一眼区分。
+            const QModelIndex remarkIndex = m_model->index(row, EREMARKCOL);
+            const QVariant selectedRole = isSelected ? QVariant(true) : QVariant(false);
+            if (m_model->data(remarkIndex, RemarkSelectedRole) != selectedRole) {
+                m_model->setData(remarkIndex, selectedRole, RemarkSelectedRole);
+            }
         }
         m_view->setUpdatesEnabled(true);
     }
@@ -632,13 +664,7 @@ void TrainTableController::refreshSelectedRows()
 
 void TrainTableController::toggleTrainAtRow(int row)
 {
-    // P1-3：抓票/排队期间冻结一切选择入口（双击与键盘切换都汇入此处），
-    // 否则分析用实时选择、下单用冻结快照会分叉：双击取消唯一车次导致空转，
-    // 双击新增不在确认框中的车次则被分析选中并下单。
-    if (m_flowActive) {
-        return;
-    }
-    if (row < 0 || m_selection == nullptr) {
+    if (row < 0) {
         return;
     }
     const QStandardItem *train = m_model->item(row, ETRAINNOCOL);
@@ -647,8 +673,17 @@ void TrainTableController::toggleTrainAtRow(int row)
     if (train == nullptr || from == nullptr || to == nullptr) {
         return;
     }
-    const core::TrainIdentifyKey key =
-        core::trainLabel(train->text(), from->text(), to->text());
+    toggleTrain(core::trainLabel(train->text(), from->text(), to->text()));
+}
+
+void TrainTableController::toggleTrain(const core::TrainIdentifyKey &key)
+{
+    // P1-3：抓票/排队期间冻结一切选择入口（双击、空格、备注按钮都汇入此处），
+    // 否则分析用实时选择、下单用冻结快照会分叉：双击取消唯一车次导致空转，
+    // 双击新增不在确认框中的车次则被分析选中并下单。
+    if (m_flowActive || key.isEmpty() || m_selection == nullptr) {
+        return;
+    }
     if (m_selection->trainSet().contains(key)) {
         m_selection->unselectTrain(key);
     } else {
@@ -747,14 +782,14 @@ void TrainTableController::selectRows(bool add)
 
 void TrainTableController::addTrainFromRemark(const QModelIndex &index)
 {
-    // P1-3：抓票期间冻结备注列"加入"入口（delegate 已禁用按钮，此处双保险）。
-    if (m_flowActive || !index.isValid()) {
+    // P1-31：备注按钮与双击/空格同语义——已加入时点击即取消，未加入时点击加入。
+    // P1-3：抓票期间冻结入口（delegate 已禁用按钮，此处双保险）。
+    if (!index.isValid()) {
         return;
     }
-    m_selection->selectTrain(
-        core::trainLabel(index.data(RemarkTrainCodeRole).toString(),
-                         index.data(RemarkFromStationRole).toString(),
-                         index.data(RemarkToStationRole).toString()));
+    toggleTrain(core::trainLabel(index.data(RemarkTrainCodeRole).toString(),
+                                 index.data(RemarkFromStationRole).toString(),
+                                 index.data(RemarkToStationRole).toString()));
 }
 
 } // namespace app

@@ -7,6 +7,7 @@
 #include <QtGlobal>
 
 #include <array>
+#include <limits>
 
 #include <QBrush>
 #include <QColor>
@@ -23,6 +24,9 @@ namespace app {
 
 namespace {
 
+// P1-33：运行图调整行的排序键哨兵；升序排序时一律置底。
+constexpr qint64 kInvalidRowSortKey = std::numeric_limits<qint64>::max();
+
 // 只重写比较规则：显示文本仍是原字符串，数值键放在独立角色里。
 class SortableTrainItem : public QStandardItem
 {
@@ -31,6 +35,12 @@ public:
     {
         const QVariant left = data(ETRAINTABLESORTROLE);
         const QVariant right = other.data(ETRAINTABLESORTROLE);
+        // 置底行优先于文本比较：车次/站名/备注列没有数值排序键，也必须能置底。
+        const bool leftBottom = left.isValid() && left.toLongLong() == kInvalidRowSortKey;
+        const bool rightBottom = right.isValid() && right.toLongLong() == kInvalidRowSortKey;
+        if (leftBottom != rightBottom) {
+            return rightBottom;
+        }
         if (left.isValid() && right.isValid()) {
             return left.toLongLong() < right.toLongLong();
         }
@@ -426,19 +436,27 @@ void TrainTableWidget::writeRow(int rowIndex, const core::TrainRow &row)
         // 值变了才写：类型位仍在每次 writeRow 中计算，角色残留防护不变。
         setDataIfChanged(m_model, index, type, Qt::UserRole);
 
-        if (cell.hasText && shownText(index) != cell.text) {
-            m_model->setData(index, cell.text, Qt::DisplayRole);
-            applySeatColor(cell.text, m_model, index, cell.candidateAllowed);
-            m_model->setData(index, cell.text, Qt::WhatsThisRole);
-            m_model->setData(index, Qt::AlignCenter, Qt::TextAlignmentRole);
+        if (cell.hasText) {
+            if (shownText(index) != cell.text) {
+                m_model->setData(index, cell.text, Qt::DisplayRole);
+                applySeatColor(cell.text, m_model, index, cell.candidateAllowed);
+                m_model->setData(index, cell.text, Qt::WhatsThisRole);
+                m_model->setData(index, Qt::AlignCenter, Qt::TextAlignmentRole);
+            }
+        } else {
+            // P1-33：只有票价、没有余票文本的席别不能残留上一轮的余票备份。
+            setDataIfChanged(m_model, index, QVariant(), Qt::WhatsThisRole);
         }
 
         if (cell.hasPrice) {
-            m_model->setData(index, cell.price, Qt::ToolTipRole);
+            setDataIfChanged(m_model, index, cell.price, Qt::ToolTipRole);
             if (cell.showPrice) {
                 m_model->setData(index, cell.price, Qt::DisplayRole);
                 m_model->setData(index, priceBrush(), Qt::ForegroundRole);
             }
+        } else {
+            // P1-33：缺价席别必须清掉复用 item 上上一轮残留的价格 tooltip。
+            setDataIfChanged(m_model, index, QVariant(), Qt::ToolTipRole);
         }
         setSortKey(m_model, index, trainSeatSortKey(shownText(index)));
     }
@@ -483,38 +501,50 @@ void TrainTableWidget::writeRow(int rowIndex, const core::TrainRow &row)
 
 void TrainTableWidget::writeInvalidRow(int rowIndex, const core::TrainRow &row)
 {
-    QModelIndex index = m_model->index(rowIndex, ETRAINNOCOL);
-    if (shownText(index) != row.trainCode) {
-        m_model->setData(index, row.trainCode, Qt::DisplayRole);
-        m_model->setData(index, Qt::AlignCenter, Qt::TextAlignmentRole);
-        m_model->setData(index, row.trainCode, Qt::ToolTipRole);
+    // P1-33：表格行 item 在 setRowCount 后复用。运行图调整行必须把每一列的所有
+    // 角色清干净，否则上一轮有效车次画的车型徽标(UserRole)、起终点图标
+    // (DecorationRole)、选中勾/BackgroundRole、加粗字体、价格 tooltip 与排序键
+    // 都会残留到暂停发售的行上。
+    const QString tip = _("列车运行图调整，暂停发售");
+    const QFont neutralFont = m_view != nullptr ? m_view->font() : QFont();
+    const QBrush muted(kGray);
+    for (int column = 0; column < ETRAINTABLECOLUMNENDTOTAL; ++column) {
+        const QModelIndex index = m_model->index(rowIndex, column);
+        QString display = _("--");
+        if (column == ETRAINNOCOL) {
+            display = row.trainCode;
+        } else if (column == EFROMSTATIONCOL) {
+            display = row.fromStationName;
+        } else if (column == ETOSTATIONCOL) {
+            display = row.toStationName;
+        } else if (column == EREMARKCOL) {
+            display = row.remark;
+        }
+
+        setDataIfChanged(m_model, index, display, Qt::DisplayRole);
+        setDataIfChanged(m_model, index, Qt::AlignCenter, Qt::TextAlignmentRole);
+        setDataIfChanged(m_model, index, muted, Qt::ForegroundRole);
+        setDataIfChanged(m_model, index, neutralFont, Qt::FontRole);
+        setDataIfChanged(m_model, index, tip, Qt::ToolTipRole);
+        setDataIfChanged(m_model, index, QVariant(), Qt::WhatsThisRole);
+        setDataIfChanged(m_model, index, QVariant(), Qt::AccessibleDescriptionRole);
+        // IconDelegate：起/终点列 DecorationRole=false 画中性过站图标；
+        // 其他列清空，避免残留"已选"对勾；EOTHERCOL 清掉 UserRole 车型位。
+        setDataIfChanged(m_model, index,
+                         (column == EFROMSTATIONCOL || column == ETOSTATIONCOL)
+                             ? QVariant(false) : QVariant(),
+                         Qt::DecorationRole);
+        setDataIfChanged(m_model, index, 0, Qt::UserRole);
+        setSortKey(m_model, index, kInvalidRowSortKey);
+        setDataIfChanged(m_model, index, QVariant(), Qt::BackgroundRole);
     }
 
-    index = m_model->index(rowIndex, EFROMSTATIONCOL);
-    if (shownText(index) != row.fromStationName) {
-        m_model->setData(index, row.fromStationName, Qt::DisplayRole);
-        m_model->setData(index, row.fromStationName, Qt::ToolTipRole);
-    }
-
-    index = m_model->index(rowIndex, ETOSTATIONCOL);
-    if (shownText(index) != row.toStationName) {
-        m_model->setData(index, row.toStationName, Qt::DisplayRole);
-        m_model->setData(index, row.toStationName, Qt::ToolTipRole);
-    }
-
-    // 运行图调整：时间到备注前的所有列一律 "--"（含余票摘要）。
-    for (int column = ESTARTTIMECOL; column < EREMARKCOL; ++column) {
-        index = m_model->index(rowIndex, column);
-        m_model->setData(index, _("--"), Qt::DisplayRole);
-        m_model->setData(index, Qt::AlignCenter, Qt::TextAlignmentRole);
-        m_model->setData(index, QBrush(kBlack), Qt::ForegroundRole);
-    }
-
-    index = m_model->index(rowIndex, EREMARKCOL);
-    m_model->setData(index, false, RemarkShowButtonRole);
-    m_model->setData(index, row.remark, Qt::DisplayRole);
-    m_model->setData(index, Qt::AlignCenter, Qt::TextAlignmentRole);
-    m_model->setData(index, row.remark, Qt::ToolTipRole);
+    const QModelIndex remark = m_model->index(rowIndex, EREMARKCOL);
+    setDataIfChanged(m_model, remark, false, RemarkShowButtonRole);
+    setDataIfChanged(m_model, remark, false, RemarkSelectedRole);
+    setDataIfChanged(m_model, remark, QVariant(), RemarkTrainCodeRole);
+    setDataIfChanged(m_model, remark, QVariant(), RemarkFromStationRole);
+    setDataIfChanged(m_model, remark, QVariant(), RemarkToStationRole);
 }
 
 } // namespace app
