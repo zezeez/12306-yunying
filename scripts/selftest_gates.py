@@ -1029,6 +1029,9 @@ def fx_clock_contract() -> None:
         "include/app/shell/mainwindow_parts.h",
         "src/app/shell/mainwindow.cpp",
         "src/app/shell/mainwindow_parts.cpp",
+        "src/app/views/widgets/logdock.cpp",
+        "src/app/charts/linechart.cpp",
+        "include/app/charts/linechart.h",
         "src/net/transport/rtt_tracker.cpp",
     ]
     with tempfile.TemporaryDirectory() as td:
@@ -1061,6 +1064,15 @@ def fx_clock_contract() -> None:
     bad_case("RTT 退回墙钟必红", "src/net/transport/rtt_tracker.cpp",
              "m_started.insert(reply, steadyNowMs());",
              "m_started.insert(reply, QDateTime::currentDateTime().toMSecsSinceEpoch());")
+    bad_case("时延横轴文案退回 4.5 小时必红", "src/app/shell/mainwindow.cpp",
+             'delayChart->setXSeriesTitle(_("过去 4 小时"));',
+             'delayChart->setXSeriesTitle(_("过去 4.5 小时"));')
+    bad_case("内嵌时延图退回时间刻度必红", "src/app/views/widgets/logdock.cpp",
+             'm_latencyChart->setXSeriesTitle(tr("最近 9 次采样"));',
+             'm_latencyChart->setXSeriesTitle(tr("过去 4 小时"));')
+    bad_case("内嵌时延图漏设 PerSample 必红", "src/app/views/widgets/logdock.cpp",
+             "m_latencyChart->setBucketMode(LineChartView::BucketMode::PerSample);",
+             "m_latencyChart->setBucketMode(LineChartView::BucketMode::Time30Min);")
 
 
 def fx_ui_freeze_leaks() -> None:

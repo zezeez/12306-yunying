@@ -54,11 +54,12 @@ LineChartView::LineChartView(QWidget *parent) : QDialog(parent)
     view = new QChartView(chart);
     view->setRenderHint(QPainter::Antialiasing);
     view->setFrameShape(QFrame::NoFrame);
-    // P1-34：悬停显示"时间 · N ms"。横轴每格 30 分钟，点 index 换算成
-    // "N 分钟前"，避免旧实现的 0..8 无语义刻度。
+    // P1-34：悬停显示"时间 · N ms"。横轴语义由 setBucketMode 指定：
+    // Time30Min 时 index 换算成「N 分钟前」，PerSample 时换算成「第 N 次前」，
+    // 避免旧实现的 0..8 无语义刻度。
     connect(series, &QLineSeries::hovered, this, &LineChartView::showPointTooltip);
 
-    m_emptyLabel = new QLabel(_("暂无数据（每 30 分钟采样一次，单位 ms）"), view);
+    m_emptyLabel = new QLabel(view);
     m_emptyLabel->setObjectName(QStringLiteral("chartEmptyState"));
     m_emptyLabel->setAlignment(Qt::AlignCenter);
     m_emptyLabel->setAttribute(Qt::WA_TransparentForMouseEvents);
@@ -72,6 +73,7 @@ LineChartView::LineChartView(QWidget *parent) : QDialog(parent)
     setLayout(vlayout);
     setWindowTitle(_("时延统计"));
     resize(600, 400);
+    refreshBucketLabels();
     refreshEmptyState();
 }
 
@@ -81,9 +83,12 @@ void LineChartView::showPointTooltip(const QPointF &point, bool hovered)
         QToolTip::hideText();
         return;
     }
-    const int minutesAgo = qMax(0, static_cast<int>(point.x())) * 30;
+    const int index = qMax(0, static_cast<int>(point.x()));
+    const QString when = m_bucketMode == BucketMode::Time30Min
+        ? tr("%1 分钟前").arg(index * 30)
+        : (index == 0 ? tr("最新") : tr("第 %1 次前").arg(index));
     QToolTip::showText(QCursor::pos(),
-                       tr("%1 分钟前 · %2 ms").arg(minutesAgo).arg(point.y()),
+                       tr("%1 · %2 ms").arg(when).arg(point.y()),
                        view);
 }
 
@@ -119,12 +124,32 @@ void LineChartView::setTitle(const QString &title)
     chart->setTitle(title);
 }
 
+void LineChartView::setBucketMode(BucketMode mode)
+{
+    m_bucketMode = mode;
+    refreshBucketLabels();
+}
+
 void LineChartView::setXSeriesTitle(const QString &title)
 {
+    m_xTitle = title;
+    refreshBucketLabels();
+}
+
+void LineChartView::refreshBucketLabels()
+{
+    // 横轴标题、空态提示与 tooltip 共用同一横轴口径，且与 setter 调用顺序无关。
     QList<QAbstractAxis *> absSeries = chart->axes(Qt::Horizontal);
     if (!absSeries.isEmpty()) {
-        // P1-34：横轴口径与刻度对齐——每格 30 分钟，明确写进标题。
-        absSeries[0]->setTitleText(title + _("（每格 30 分钟）"));
+        const QString suffix = m_bucketMode == BucketMode::Time30Min
+            ? _("（每格 30 分钟）") : QString();
+        absSeries[0]->setTitleText(m_xTitle + suffix);
+    }
+    if (m_emptyLabel != nullptr) {
+        m_emptyLabel->setText(
+            m_bucketMode == BucketMode::Time30Min
+                ? _("暂无数据（每 30 分钟采样一次，单位 ms）")
+                : _("暂无数据（每次 12306 请求记录一次，单位 ms）"));
     }
 }
 

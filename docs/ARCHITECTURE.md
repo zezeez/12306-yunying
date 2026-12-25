@@ -2835,3 +2835,18 @@ Flow 渲染边界（审查第 13 条）：
   回归、守 `isp,org,as` 与运营商拼接；`selftest_gates.py` 新增「位置文本丢失运营商拼接
   必红」「恢复 db-ip 免费接口必红」「ip-api 未申请运营商字段必红」（159/159）；
   README 同步说明。
+
+### 第六十五批：时延图区分 30 分钟均值桶与逐请求样本两种横轴口径
+
+- 修正「过去 4.5 小时」：9 个采样槽 `0..8` 是 8 个 30 分钟间隔 = 过去 4 小时；
+  进一步核对发现两个 `LineChartView` 实例的数据节拍并不相同：
+  - `MainWindow::delayChart` 由 `NetMetrics::delayUpdated` 驱动，来自 `RttTracker`
+    每 30 分钟对所有成功 RTT 求均值，故横轴为 30 分钟均值桶，标题「过去 4 小时（每格 30 分钟）」；
+  - `LogDock::m_latencyChart` 由 `NetMetrics::networkQualityUpdated` 驱动，
+    `RttTracker::finish()` 每个成功请求都发一次，故横轴为「最近 9 次采样」，与 30 分钟无关。
+- `linechart.h/.cpp` 新增 `BucketMode { Time30Min, PerSample }` 与 `setBucketMode()`，
+  由 `refreshBucketLabels()` 统一维护横轴标题后缀、空态文案与悬停读数
+  （「N 分钟前」/「最新 · 第 N 次前」），与 setter 调用顺序无关；`mainwindow.cpp`
+  显式设定 `Time30Min`，`logdock.cpp` 设定 `PerSample` 并把标题改为「最近 9 次采样」。
+- `check_clock_contract.py` 守两条数据链与双口径文案；`selftest_gates.py` 新增
+  「内嵌时延图退回时间刻度必红」「内嵌时延图漏设 PerSample 必红」（162/162）。

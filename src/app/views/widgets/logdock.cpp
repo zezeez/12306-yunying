@@ -130,9 +130,11 @@ LogDock::LogDock(QWidget *parent)
     m_browser->document()->setMaximumBlockCount(5000);  // 长时间挂机时限制日志行数
 
     m_latencyChart = new LineChartView;
+    // 日志面板内嵌图由 networkQualityUpdated 逐请求驱动，不是 30 分钟均值桶。
+    m_latencyChart->setBucketMode(LineChartView::BucketMode::PerSample);
     m_latencyChart->legendHide();
     m_latencyChart->setTitle(tr("时延统计"));
-    m_latencyChart->setXSeriesTitle(tr("过去 4.5 小时"));
+    m_latencyChart->setXSeriesTitle(tr("最近 9 次采样"));
     m_latencyChart->setYSeriesTitle(tr("ms"));
 
     QHBoxLayout *contentRow = new QHBoxLayout;

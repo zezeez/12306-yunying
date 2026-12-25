@@ -153,6 +153,42 @@ def findings(root: Path) -> list[str]:
     if "qMax<qint64>(0" not in finish:
         problems.append("rtt_tracker.cpp finish: 负 RTT 未钳制（N85）")
 
+    # 时延统计横轴：两条数据源节拍不同，LineChartView 必须按 BucketMode 区分。
+    #   Time30Min：delayUpdated 由 rtt_tracker 每 30 分钟聚合一次，9 槽 = 4 小时；
+    #   PerSample：networkQualityUpdated 每请求一次，9 槽 = 最近 9 次采样。
+    if "30 * 60 * 1000" not in rtt:
+        problems.append("rtt_tracker.cpp: 时延采样间隔不是 30 分钟")
+    chart_raw = (root / "src/app/charts/linechart.cpp").read_text(encoding="utf-8")
+    chart = strip_comments(chart_raw)
+    for token in ("setRange(0, 8)", "BucketMode::Time30Min",
+                  "setBucketMode", "refreshBucketLabels"):
+        if token not in chart:
+            problems.append(f"linechart.cpp: 时延横轴契约缺失 {token}")
+    chart_h = (root / "include/app/charts/linechart.h").read_text(encoding="utf-8")
+    if "enum class BucketMode { Time30Min, PerSample }" not in chart_h:
+        problems.append("linechart.h: 缺少 Time30Min / PerSample 双横轴口径枚举")
+    for token in ('setLabelFormat("%u")', "（每格 30 分钟）", "分钟前",
+                  "第 %1 次前", "每次 12306 请求记录一次"):
+        if token not in chart_raw:
+            problems.append(f"linechart.cpp: 时延横轴文案/刻度缺失 {token}")
+
+    mw_text = (root / "src/app/shell/mainwindow.cpp").read_text(encoding="utf-8")
+    if "setBucketMode(LineChartView::BucketMode::Time30Min)" not in mw_text:
+        problems.append("mainwindow.cpp: delayChart 未设置 Time30Min 横轴口径")
+    if 'setXSeriesTitle(_("过去 4 小时"))' not in mw_text:
+        problems.append("mainwindow.cpp: delayChart 横轴标题应为「过去 4 小时」")
+    if "过去 4.5 小时" in mw_text:
+        problems.append("mainwindow.cpp: delayChart 不得写「过去 4.5 小时」")
+
+    dock_text = (root / "src/app/views/widgets/logdock.cpp").read_text(encoding="utf-8")
+    if "setBucketMode(LineChartView::BucketMode::PerSample)" not in dock_text:
+        problems.append("logdock.cpp: 内嵌时延图未设置 PerSample 横轴口径")
+    if 'setXSeriesTitle(tr("最近 9 次采样"))' not in dock_text:
+        problems.append("logdock.cpp: 内嵌时延图横轴标题应为「最近 9 次采样」")
+    for forbidden in ("过去 4 小时", "过去 4.5 小时"):
+        if forbidden in dock_text:
+            problems.append(f"logdock.cpp: 内嵌时延图不是时间刻度，不得写「{forbidden}」")
+
     return problems
 
 

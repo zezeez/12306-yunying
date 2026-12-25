@@ -12,9 +12,15 @@ class LineChartView : public QDialog
 {
     Q_OBJECT
 public:
+    // 横轴语义：同一视图有两条不同节拍的数据源。
+    //   Time30Min：每 30 分钟一个均值桶（NetMetrics::delayUpdated，9 桶 = 4 小时）；
+    //   PerSample：每格一次 12306 请求 RTT 样本（NetMetrics::networkQualityUpdated）。
+    enum class BucketMode { Time30Min, PerSample };
+
     LineChartView(QWidget *parent = nullptr);
     ~LineChartView();
     void setTitle(const QString &title);
+    void setBucketMode(BucketMode mode);
     void setXSeriesTitle(const QString &title);
     void setYSeriesTitle(const QString &title);
     void legendHide();
@@ -26,6 +32,7 @@ private:
     // P1-34：悬停读数 tooltip + 首个采样前的空态提示。
     void showPointTooltip(const QPointF &point, bool hovered);
     void refreshEmptyState();
+    void refreshBucketLabels();
 
     QLineSeries *series;
     QChart *chart;
@@ -35,6 +42,8 @@ private:
     QVector<QPointF> data;
     QLabel *m_emptyLabel = nullptr;
     bool m_hasSample = false;
+    BucketMode m_bucketMode = BucketMode::Time30Min;
+    QString m_xTitle;
     int valueMax;
     int valueMaxIndex;
 };

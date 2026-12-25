@@ -334,8 +334,9 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
 
     statChart = new BarChartView(this);
     delayChart = new LineChartView(this);
+    delayChart->setBucketMode(LineChartView::BucketMode::Time30Min);
     delayChart->setTitle(_("时延统计"));
-    delayChart->setXSeriesTitle(_("过去 4.5 小时"));
+    delayChart->setXSeriesTitle(_("过去 4 小时"));
     delayChart->setYSeriesTitle(_("ms"));
 
     notifyMng = new NotifyManager(this);
