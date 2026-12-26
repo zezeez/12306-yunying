@@ -535,6 +535,7 @@ void TrainTableWidget::writeRow(int rowIndex, const core::TrainRow &row, bool sh
             SETDONGGAN(type, row.donggan);
         }
         // 值变了才写：类型位仍在每次 writeRow 中计算，角色残留防护不变。
+        const int previousType = m_model->data(index, Qt::UserRole).toInt();
         setDataIfChanged(m_model, index, type, Qt::UserRole);
 
         if (cell.hasText) {
@@ -542,6 +543,11 @@ void TrainTableWidget::writeRow(int rowIndex, const core::TrainRow &row, bool sh
                 m_model->setData(index, cell.text, Qt::DisplayRole);
                 applySeatColor(cell.text, m_model, index, cell.candidateAllowed);
                 m_model->setData(index, Qt::AlignCenter, Qt::TextAlignmentRole);
+            } else if (CANCANDIDATE(previousType) != cell.candidateAllowed
+                       && !(cell.showPrice && cell.hasPrice)) {
+                // L79：文本仍是“候补”但可候补位翻转时重刷前景色（灰 <-> 橙），
+                // 除非当前正在显示票价（票价前景色由下方 hasPrice 分支统一写）。
+                applySeatColor(cell.text, m_model, index, cell.candidateAllowed);
             }
             setDataIfChanged(m_model, index, cell.text, Qt::WhatsThisRole);
             setDataIfChanged(m_model, index, cell.text, ESEATAVAILBACKUPROLE);

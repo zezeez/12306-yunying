@@ -43,11 +43,13 @@ BarChartView::BarChartView(QWidget *parent) : QDialog(parent)
         chart->layout()->setContentsMargins(0, 0, 0, 0);
     }
 
-    // P1-35：横轴用"现在/1 小时前/…"表达语义，不再是无意义的 1..12。
+    // L65：窄窗下“1 小时前”等长标签会被 Qt 截断成歧义的“1...”。
+    // 横轴刻度改短标签“现在 / 1h…11h”，由横轴标题“小时前”承载单位，
+    // 并设最小尺寸避免继续拖窄；摘要与悬停仍用完整时段文案（hourBucketFullText）。
     QStringList hours;
     hours << _("现在");
     for (int i = 1; i < 12; ++i) {
-        hours << QStringLiteral("%1 %2").arg(i).arg(_("小时前"));
+        hours << QStringLiteral("%1h").arg(i);
     }
     for (int i = 0; i < dataSet.size(); i++) {
         for (int j = 0; j < hours.size(); j++) {
@@ -56,7 +58,7 @@ BarChartView::BarChartView(QWidget *parent) : QDialog(parent)
     }
     axisX = new QBarCategoryAxis;
     axisX->append(hours);
-    axisX->setTitleText(_("时间"));
+    axisX->setTitleText(_("小时前"));
     axisX->setGridLineVisible(false);
     chart->addAxis(axisX, Qt::AlignBottom);
     series->attachAxis(axisX);
@@ -94,7 +96,13 @@ BarChartView::BarChartView(QWidget *parent) : QDialog(parent)
     setLayout(vlayout);
     refreshSummary();
     setWindowTitle(_("异常统计"));
-    resize(600, 400);
+    setMinimumSize(720, 420);
+    resize(720, 420);
+}
+
+QString BarChartView::hourBucketFullText(int index) const
+{
+    return index <= 0 ? tr("现在") : tr("%1 小时前").arg(index);
 }
 
 void BarChartView::showBarTooltip(bool hovered, int index, QBarSet *barset)
@@ -103,8 +111,7 @@ void BarChartView::showBarTooltip(bool hovered, int index, QBarSet *barset)
         QToolTip::hideText();
         return;
     }
-    const QStringList hours = axisX->categories();
-    const QString hour = index < hours.size() ? hours.at(index) : QString();
+    const QString hour = hourBucketFullText(index);
     QToolTip::showText(QCursor::pos(),
                        tr("%1 · %2：%3 次")
                            .arg(hour, barset->label())
@@ -132,7 +139,7 @@ void BarChartView::refreshSummary()
                              + static_cast<int>(dataSet[4]->at(j))
                              + static_cast<int>(dataSet[5]->at(j));
         lines << tr("%1：提交 %2 次、候补 %3 次、失败合计 %4 次")
-                     .arg(j < hours.size() ? hours.at(j) : QString::number(j))
+                     .arg(j < hours.size() ? hourBucketFullText(j) : QString::number(j))
                      .arg(submitted)
                      .arg(pending)
                      .arg(failures);

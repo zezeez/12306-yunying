@@ -192,7 +192,6 @@ MultiAreaLabel::MultiAreaLabel(QWidget *parent, int areaCount, int areaWidth, in
     int row = 0, col = 0;
     for (int i = 0; i < areaCount; i++) {
         areaList[i] = new CheckedLabel(this);
-        areaList[i]->setChecked(false);
         connect(areaList[i], &CheckedLabel::clicked, this, &MultiAreaLabel::areaClicked);
         gridlayout->addWidget(areaList[i], row, col);
         col++;
@@ -201,7 +200,8 @@ MultiAreaLabel::MultiAreaLabel(QWidget *parent, int areaCount, int areaWidth, in
             col = 0;
         }
     }
-    areaList[0]->setChecked(true);
+    // L64：初始 areaSel=0，经 syncSelectionState 统一同步勾选图与读屏描述。
+    syncSelectionState();
     setLayout(gridlayout);
 }
 
@@ -266,9 +266,8 @@ void MultiAreaLabel::setAreaAccessibleName(int area, const QString &name)
     }
     areaList[area]->setAccessibleName(name);
     areaList[area]->setToolTip(name);
-    // 描述统一由 CheckedLabel::setChecked 派生，不再另挂只写“已选”的局部 lambda。
-    areaList[area]->setAccessibleDescription(
-        areaList[area]->property("selected").toBool() ? tr("已选") : tr("未选"));
+    // 描述统一与 areaSel 保持一致（同步选中态时由 syncSelectionState 再统一刷新）。
+    areaList[area]->setAccessibleDescription(area == areaSel ? tr("已选") : tr("未选"));
 }
 
 void MultiAreaLabel::show()
@@ -292,14 +291,11 @@ void MultiAreaLabel::hide()
 void MultiAreaLabel::areaClicked()
 {
     CheckedLabel *l = dynamic_cast<CheckedLabel *>(sender());
-    for (int i = 0; i < count; i++) {
-        if (areaList[i] != l) {
-            areaList[i]->setChecked(false);
-        } else {
-            areaSel = i;
-            areaList[i]->setChecked(true);
-        }
+    const int idx = areaList.indexOf(l);
+    if (idx >= 0) {
+        areaSel = idx;
     }
+    syncSelectionState();
     emit clicked(areaSel);
 }
 
@@ -310,14 +306,21 @@ QGridLayout *MultiAreaLabel::layout()
 
 void MultiAreaLabel::setAreaSelected(int area)
 {
-    // 程序化选中必须同步 areaSel：否则 areaSelected() 仍返回旧值，
-    // 下一次点击回调里读到的就是过期的支付方式/格子索引。
+    // 程序化选中必须同步 areaSel 与各格无障碍描述：否则读屏会把所有格子读成“未选”。
     if (area >= 0 && area < count) {
-        for (int i = 0; i < count; i++) {
-            areaList[i]->setChecked(false);
-        }
-        areaList[area]->setChecked(true);
         areaSel = area;
+        syncSelectionState();
+    }
+}
+
+void MultiAreaLabel::syncSelectionState()
+{
+    for (int i = 0; i < count && i < areaList.size(); ++i) {
+        if (areaList[i] != nullptr) {
+            // CheckedLabel::setChecked 一并同步勾选覆盖图、selected 属性、
+            // accessibleDescription（已选/未选）与 QSS unpolish/polish。
+            areaList[i]->setChecked(i == areaSel);
+        }
     }
 }
 

@@ -59,6 +59,7 @@
 #include "app/views/widgets/selectionpanel.h"
 #include "core/config/appconfig.h"
 #include "core/config/config_keys.h"
+#include "core/domain/pay_setting.h"
 #include "core/config/config_service.h"
 #include "core/config/configdata.h"
 #include "core/domain/passenger.h"
@@ -284,6 +285,9 @@ private slots:
     void tableRefreshSelectionRemapAndSortStayConsistent();
     void selectionPanelInteractiveSummariesButtonsAndPush();
     void applyShowTypeKeepsInvalidRowsIntact();
+    void paySettingsPageBankNamesAndCurrentTitleSync();
+    void seatCandidateFlipRefreshesColorInWriteRow();
+    void lineChartHidesEmptyLegendByDefault();
     void tableSortMigratesWhenColumnHiddenAndKnownTrainsReplaced();
     void queryPanelCompactMoreMenuIncludesExtraActionAndSyncsEnabled();
     void selectionSummaryPreservesTrainOrderAndBrackets();
@@ -2465,6 +2469,168 @@ void TstWidgets::selectionDialogsShowGrabLockHintAndStrategyNextRoundTooltips()
             QVERIFY(rb->toolTip().isEmpty());
         }
     }
+}
+
+void TstWidgets::paySettingsPageBankNamesAndCurrentTitleSync()
+{
+    ConfigData config;
+    core::ConfigService service;
+    // 预设开启主动唤起支付 + 默认选中第 10 项（中铁银通卡枚举）。
+    service.setValue(core::kPaySettingActivePay, true);
+    service.setValue(core::kPaySettingPayMethod, static_cast<int>(EZHONGTIEYTPAY));
+
+    QTabWidget tabs;
+    app::PaySettingsPage page(service, &config, nullptr);
+    page.build(&tabs);
+    QWidget *root = tabs.widget(0);
+    QVERIFY(root != nullptr);
+
+    MultiAreaLabel *mlabel = root->findChild<MultiAreaLabel *>(QStringLiteral("payMethodAreas"));
+    QLabel *title = root->findChild<QLabel *>(QStringLiteral("payMethodTitle"));
+    QCheckBox *activeCb = root->findChild<QCheckBox *>(QStringLiteral("activePayCheckBox"));
+    QVERIFY(mlabel != nullptr && title != nullptr && activeCb != nullptr);
+    QCOMPARE(mlabel->areaCount(), static_cast<int>(EPAYMETHODMAX));
+    QCOMPARE(mlabel->areaSelected(), static_cast<int>(EZHONGTIEYTPAY));
+    QCOMPARE(title->text(), QStringLiteral("支付方式（当前：中铁银通）"));
+    QVERIFY(!title->isHidden());
+
+    const auto findArea = [mlabel](const QString &name) -> CheckedLabel * {
+        for (CheckedLabel *l : mlabel->findChildren<CheckedLabel *>()) {
+            if (l->accessibleName() == name) {
+                return l;
+            }
+        }
+        return nullptr;
+    };
+
+    CheckedLabel *zt = findArea(QStringLiteral("中铁银通"));
+    CheckedLabel *visa = findArea(QStringLiteral("VISA 国际卡"));
+    QVERIFY(zt != nullptr && visa != nullptr);
+    QCOMPARE(zt->toolTip(), QStringLiteral("中铁银通"));
+    QCOMPARE(visa->toolTip(), QStringLiteral("VISA 国际卡"));
+    QVERIFY(!findArea(QStringLiteral("中铁网络")));
+    QVERIFY(!findArea(QStringLiteral("网银支付")));
+    QVERIFY(zt->property("selected").toBool());
+    QCOMPARE(zt->accessibleDescription(), QStringLiteral("已选"));
+    QVERIFY(!visa->property("selected").toBool());
+    QCOMPARE(visa->accessibleDescription(), QStringLiteral("未选"));
+
+    // 点击 VISA 国际卡 -> 配置写入 EVISAPAY、可见标题和全部格子的读屏描述同步更新。
+    QTest::mouseClick(visa, Qt::LeftButton, Qt::NoModifier, QPoint(5, 5));
+    QCOMPARE(service.value(core::kPaySettingPayMethod).toInt(), static_cast<int>(EVISAPAY));
+    QCOMPARE(title->text(), QStringLiteral("支付方式（当前：VISA 国际卡）"));
+    QCOMPARE(visa->accessibleDescription(), QStringLiteral("已选"));
+    QCOMPARE(zt->accessibleDescription(), QStringLiteral("未选"));
+    int selectedCount = 0;
+    for (CheckedLabel *l : mlabel->findChildren<CheckedLabel *>()) {
+        if (l->accessibleDescription() == QStringLiteral("已选")) {
+            ++selectedCount;
+        }
+    }
+    QCOMPARE(selectedCount, 1);
+
+    // 程序化选中同样走 syncSelectionState，不让描述停留在旧值。
+    mlabel->setAreaSelected(EZHONGTIEYTPAY);
+    QCOMPARE(zt->accessibleDescription(), QStringLiteral("已选"));
+    QCOMPARE(visa->accessibleDescription(), QStringLiteral("未选"));
+
+    // 关闭主动唤起支付时标题与图标栅格一起隐藏。
+    activeCb->setChecked(false);
+    QVERIFY(mlabel->isHidden());
+    QVERIFY(title->isHidden());
+    activeCb->setChecked(true);
+    QVERIFY(!mlabel->isHidden());
+    QVERIFY(!title->isHidden());
+}
+
+void TstWidgets::seatCandidateFlipRefreshesColorInWriteRow()
+{
+    ConfigData config;
+    core::LogBus log;
+    app::TrainTableController controller(nullptr, &config, &log, nullptr);
+    bool showPrice = false;
+    controller.setShowPriceProvider([&showPrice]() { return showPrice; });
+    controller.view()->resize(900, 400);
+
+    core::TrainRow row;
+    row.trainCode = QStringLiteral("G123");
+    row.trainNo = QStringLiteral("NO123");
+    row.fromStationName = QStringLiteral("北京");
+    row.toStationName = QStringLiteral("上海");
+    row.startTime = QStringLiteral("08:00");
+    row.duration = QStringLiteral("04:00");
+
+    core::TrainSeatCell seat;
+    seat.bucket = core::PriceBucket::Second;
+    seat.text = QStringLiteral("候补");
+    seat.hasText = true;
+    seat.hasPrice = true;
+    seat.price = 100.0;
+    seat.candidateAllowed = false;
+    row.seats = {seat};
+
+    core::TrainRowResult result;
+    result.rows = {row};
+    result.totalCount = 1;
+    result.shownCount = 1;
+    controller.showRows(result);
+
+    QAbstractItemModel *model = controller.view()->model();
+    int modelRow = -1;
+    int seatCol = -1;
+    for (int r = 0; r < model->rowCount(); ++r) {
+        if (model->data(model->index(r, ETRAINNOCOL), Qt::DisplayRole).toString() == QLatin1String("G123")) {
+            modelRow = r;
+        }
+        for (int c = ESPECIALSEATCOL; c < EREMARKCOL; ++c) {
+            if (model->data(model->index(r, c), Qt::DisplayRole).toString() == QStringLiteral("候补")) {
+                seatCol = c;
+            }
+        }
+    }
+    QVERIFY(modelRow >= 0 && seatCol >= 0);
+    const QModelIndex idx = model->index(modelRow, seatCol);
+
+    // 初始不可候补：“候补”文字为灰色 kGray。
+    QCOMPARE(model->data(idx, Qt::ForegroundRole).value<QBrush>().color(), QColor(95, 107, 122));
+
+    // 文本仍是“候补”但 candidateAllowed 翻转为 true：颜色必须刷新为橙色 kOrange。
+    row.seats[0].candidateAllowed = true;
+    result.rows = {row};
+    controller.showRows(result);
+    QCOMPARE(model->data(idx, Qt::DisplayRole).toString(), QStringLiteral("候补"));
+    QCOMPARE(model->data(idx, Qt::ForegroundRole).value<QBrush>().color(), QColor(161, 74, 8));
+
+    // 再翻回不可候补：回到灰色。
+    row.seats[0].candidateAllowed = false;
+    result.rows = {row};
+    controller.showRows(result);
+    QCOMPARE(model->data(idx, Qt::ForegroundRole).value<QBrush>().color(), QColor(95, 107, 122));
+
+    // 若处于“显示票价且有价”模式，前景色应交给票价色管理而不是席别余票色。
+    showPrice = true;
+    row.seats[0].showPrice = true;
+    row.seats[0].candidateAllowed = false;
+    row.seats[0].price = 168.0;
+    result.rows = {row};
+    controller.showRows(result);
+    row.seats[0].candidateAllowed = true;
+    result.rows = {row};
+    controller.showRows(result);
+    QCOMPARE(model->data(idx, Qt::ForegroundRole).value<QBrush>().color(),
+             app::TrainTableWidget::priceBrush().color());
+}
+
+void TstWidgets::lineChartHidesEmptyLegendByDefault()
+{
+    // L66：独立对话框不调用 legendHide() 也不得露出空图例。
+    LineChartView chart;
+    QChartView *cv = chart.findChild<QChartView *>();
+    QVERIFY(cv != nullptr && cv->chart() != nullptr);
+    QVERIFY(!cv->chart()->legend()->isVisible());
+    chart.setTitle(QStringLiteral("时延统计"));
+    chart.setXSeriesTitle(QStringLiteral("过去 4 小时"));
+    QVERIFY(!cv->chart()->legend()->isVisible());
 }
 
 int main(int argc, char *argv[])

@@ -280,6 +280,72 @@ def findings_from_texts(texts: dict[str, str]) -> list[str]:
     if "LinksAccessibleByKeyboard" not in wx or "setBuddy" not in wx:
         problems.append("wxnotifysettingspage.cpp: 链接须键盘可达并配置 setBuddy（M32）")
 
+    # ---- L44：键盘焦点可见（用 border-color/border，不依赖 Qt 对多数控件无效的 outline）----
+    if "#2f80c8" in qss.lower():
+        problems.append("main.qss: 仍残留 4.16:1 的 #2F80C8 焦点/选中色（L44/L57）")
+    if re.search(r"(?<![-\w])outline\s*:\s*none\s*;", rule_body_for(qss, "QListView")):
+        problems.append("main.qss QListView: 不得用 outline:none 隐藏焦点指示（L44）")
+
+    light_focus_selectors = [
+        "QPushButton#linkButton:focus",
+        "QPushButton#secondaryButton:focus",
+        "QPushButton#displayToggle:focus",
+        "QToolButton:focus",
+        "QListView:focus",
+        "QTextEdit:focus",
+        "QPlainTextEdit:focus",
+        "QLineEdit:focus:enabled",
+        "QTabBar::tab:focus",
+    ]
+    for sel in light_focus_selectors:
+        body = rule_body_for(qss, sel)
+        bcol = decl_hex(body, "border-color") or decl_hex(body, "border")
+        bad_outline = re.search(r"(?<![-\w])outline\s*:\s*(?!\s*none\b)[^;]+", body)
+        min_bg_ratio = min(contrast_ratio(bcol, bg) for bg in ("#FFFFFF", "#F4F9FF", "#EDF3F9")) \
+            if bcol else 0.0
+        if not bcol or min_bg_ratio < 3.0 or bad_outline:
+            problems.append(
+                f"main.qss {sel}: 须有可见边框焦点色（在浅底 >=3:1，不得只靠 outline）（L44）")
+
+    for sel in ("ClickLabel:focus", "CheckedLabel:focus"):
+        body = rule_body_for(qss, sel)
+        bcol = decl_hex(body, "border") or decl_hex(body, "border-color")
+        if not bcol or contrast_ratio(bcol, "#FFFFFF") < 3.0 \
+                or contrast_ratio(bcol, "#D7EAFB") < 3.0:
+            problems.append(f"main.qss {sel}: 焦点边框在选中浅蓝底上须 >=3:1（L44）")
+
+    for sel in ("QPushButton#primaryButton:focus", "QPushButton#queryButton:focus",
+                "QPushButton#displayToggle:checked:focus"):
+        body = rule_body_for(qss, sel)
+        bcol = decl_hex(body, "border") or decl_hex(body, "border-color")
+        fbg = rule_bg(body) or "#1F6FB2"
+        if not bcol or contrast_ratio(bcol, fbg) < 3.0 or contrast_ratio(bcol, "#FFFFFF") < 3.0:
+            problems.append(f"main.qss {sel}: 深色按钮焦点边框在按钮面与页面底均须 >=3:1（L44）")
+
+    toast_focus_border = decl_hex(rule_body_for(qss, "QLabel#toast:focus"), "border-color") \
+        or decl_hex(rule_body_for(qss, "QLabel#toast:focus"), "border")
+    if not toast_focus_border \
+            or contrast_ratio(toast_focus_border, toast_bg) < 3.0 \
+            or contrast_ratio(toast_focus_border, toast_err_bg) < 3.0:
+        problems.append("main.qss QLabel#toast:focus: 焦点边框在普通/错误 Toast 底上均须 >=3:1（L44）")
+
+    # ---- L46：下拉箭头 menu-indicator 不被全局隐藏，且各按钮单独有图标与尺寸 ----
+    if "none" in rule_body_for(qss, "QToolButton::menu-indicator"):
+        problems.append("main.qss: 不得全局隐藏 QToolButton::menu-indicator（L46）")
+    for ind_sel in ("QToolButton#moreButton::menu-indicator",
+                    "QToolButton#headerMoreButton::menu-indicator",
+                    "QCalendarWidget QToolButton#qt_calendar_monthbutton::menu-indicator"):
+        ibody = rule_body_for(qss, ind_sel)
+        im = re.search(r"(?<![-\w])image\s*:\s*([^;]+);", ibody)
+        if not im or "url(" not in im.group(1) or "none" in im.group(1) \
+                or not re.search(r"(?<![-\w])width\s*:\s*\d+", ibody) \
+                or not re.search(r"(?<![-\w])height\s*:\s*\d+", ibody):
+            problems.append(f"main.qss {ind_sel}: 须配置可见下拉箭头 image 与 width/height（L46）")
+    if "更多 ▾" in qp:
+        problems.append('querypanel.cpp: “更多”按钮不得写死 ▾ 文案（改用 menu-indicator）（L46）')
+    if "headerMoreButton" not in mw:
+        problems.append("mainwindow.cpp: 顶部更多按钮须设置 objectName headerMoreButton（L46）")
+
     # ---- M33：HiDPI 取图与缩放取整 ----
     policy_pos = main.find("setHighDpiScaleFactorRoundingPolicy")
     app_pos = main.find("QApplication a(")
@@ -334,13 +400,31 @@ QComboBox QAbstractItemView { border: 1px solid #748CA6; }
 QTextEdit, QPlainTextEdit { border: 1px solid #748CA6; }
 QToolTip { border: 1px solid #748CA6; }
 QCalendarWidget QSpinBox { border: 1px solid #748CA6; }
-QTableView { selection-background-color: #2470B3; selection-color: #FFFFFF; }
-QTableView::item:selected:hover { background: #2470B3; color: #FFFFFF; }
-QListView::item:selected:active { background: #2470B3; color: #FFFFFF; }
-QListWidget#settingsCategories::item:selected { background: #2470B3; color: #FFFFFF; }
-QMenu::item:selected { background-color: #2470B3; color: #FFFFFF; }
-QCalendarWidget QTableView { selection-background-color: #2470B3; selection-color: #FFFFFF; }
-QCalendarWidget QTableView::item:selected { background: #2470B3; color: #FFFFFF; }
+QTableView { selection-background-color: #1F6FB2; selection-color: #FFFFFF; }
+QTableView::item:selected:hover { background: #1F6FB2; color: #FFFFFF; }
+QListView::item:selected:active { background: #1F6FB2; color: #FFFFFF; }
+QListWidget#settingsCategories::item:selected { background: #1F6FB2; color: #FFFFFF; }
+QMenu::item:selected { background-color: #1F6FB2; color: #FFFFFF; }
+QCalendarWidget QTableView { selection-background-color: #1F6FB2; selection-color: #FFFFFF; }
+QCalendarWidget QTableView::item:selected { background: #1F6FB2; color: #FFFFFF; }
+QListView { border: 1px solid #C9D6E2; }
+QListView:focus { border-color: #1F6FB2; }
+QPushButton#linkButton:focus { border-color: #1F6FB2; }
+QPushButton#secondaryButton:focus { border-color: #1F6FB2; }
+QPushButton#displayToggle:focus { border-color: #1F6FB2; }
+QToolButton:focus { border-color: #1F6FB2; }
+QTextEdit:focus { border-color: #1F6FB2; }
+QPlainTextEdit:focus { border-color: #1F6FB2; }
+QLineEdit:focus:enabled { border-color: #1F6FB2; }
+QTabBar::tab:focus { border: 2px solid #1F6FB2; }
+ClickLabel:focus { border: 2px solid #0D3E68; }
+CheckedLabel:focus { border: 2px solid #0D3E68; }
+QPushButton#primaryButton:focus { background-color: #5B9BD5; border: 2px solid #0D3E68; }
+QPushButton#queryButton:focus { background-color: #5B9BD5; border: 2px solid #0D3E68; }
+QPushButton#displayToggle:checked:focus { background-color: #5B9BD5; border: 2px solid #0D3E68; }
+QToolButton#moreButton::menu-indicator { width: 12px; height: 12px; image: url(":/icon/images/arrow_drop_down@14px.png"); }
+QToolButton#headerMoreButton::menu-indicator { width: 12px; height: 12px; image: url(":/icon/images/arrow_drop_down@14px.png"); }
+QCalendarWidget QToolButton#qt_calendar_monthbutton::menu-indicator { width: 12px; height: 12px; image: url(":/icon/images/arrow_drop_down@14px.png"); }
 QScrollBar:horizontal { background: #EDF3F9; }
 QScrollBar::handle:horizontal { background: #748CA6; }
 QScrollBar:vertical { background: #EDF3F9; }
@@ -387,7 +471,7 @@ void QueryPanel::showValidationError(const QString &message, QWidget *field, boo
         "main": good_main,
         "parts": good_parts,
         "querypanel": good_qp,
-        "mainwindow": "connect(m_query, &app::QueryPanel::validationToastRequested, this, [this](auto m){ showToast(m); }); m_filterAppliedLabel->setTextInteractionFlags(Qt::LinksAccessibleByKeyboard); m_filterAppliedLabel->setFocusPolicy(Qt::TabFocus);",
+        "mainwindow": "moreBtn->setObjectName(QStringLiteral(\"headerMoreButton\")); connect(m_query, &app::QueryPanel::validationToastRequested, this, [this](auto m){ showToast(m); }); m_filterAppliedLabel->setTextInteractionFlags(Qt::LinksAccessibleByKeyboard); m_filterAppliedLabel->setFocusPolicy(Qt::TabFocus);",
         "wxpage": "linkla->setTextInteractionFlags(Qt::LinksAccessibleByKeyboard); wxNotifyLabel->setBuddy(sendKeyLe);",
         "icondelegate": "auto d = opt.widget->devicePixelRatioF(); auto pm = icon.pixmap(s);",
         "seatdialog": "QPixmap px = QIcon(path).pixmap(size); auto r = w->devicePixelRatioF();",
@@ -402,7 +486,13 @@ void QueryPanel::showValidationError(const QString &message, QWidget *field, boo
     cases = [
         ("M5 禁用态低对比", ("qss", "color: #475569;", "color: #F2F6FA;")),
         ("M8 chip 禁用态缺失", ("qss", "QPushButton#chipButton:disabled", "QPushButton#chipButton:only-when-needed")),
-        ("M10 选中态回退 #2F80C8", ("qss", "selection-background-color: #2470B3;", "selection-background-color: #2F80C8;")),
+        ("M10 选中态回退 #2F80C8", ("qss", "selection-background-color: #1F6FB2;", "selection-background-color: #2F80C8;")),
+        ("L44 分类列表 outline none 隐藏焦点", ("qss", "QListView { border: 1px solid #C9D6E2; }", "QListView { outline: none; border: 1px solid #C9D6E2; }")),
+        ("L44 输入框焦点只靠 outline", ("qss", "QLineEdit:focus:enabled { border-color: #1F6FB2; }", "QLineEdit:focus:enabled { outline: 2px solid #2F80C8; }")),
+        ("L44 Toast 焦点边框在红底对比不足", ("qss", "QLabel#toast:focus { border-color: #8EBDE4; }", "QLabel#toast:focus { border-color: #FF0000; }")),
+        ("L46 全局隐藏 menu-indicator 回潮", ("qss", "QToolButton#moreButton::menu-indicator {", "QToolButton::menu-indicator { image: none; } QToolButton#moreButton::menu-indicator {")),
+        ("L46 日历月份箭头缺 image", ("qss", "QCalendarWidget QToolButton#qt_calendar_monthbutton::menu-indicator { width: 12px; height: 12px; image: url(\":/icon/images/arrow_drop_down@14px.png\"); }", "QCalendarWidget QToolButton#qt_calendar_monthbutton::menu-indicator { width: 12px; height: 12px; }")),
+        ("L46 顶部更多按钮缺 objectName", ("mainwindow", "headerMoreButton", "otherButton")),
         ("M10 分类色回退", ("traintable", "const QColor kGray(95, 107, 122);", "const QColor kGray(107, 114, 128);")),
         ("M11 边框回退", ("qss", "QLineEdit { border: 1px solid #748CA6;", "QLineEdit { border: 1px solid #C7DCF0;")),
         ("M11 outline 无效属性", ("qss", "QLineEdit { border:", "QLineEdit { outline: 2px solid red; border:")),

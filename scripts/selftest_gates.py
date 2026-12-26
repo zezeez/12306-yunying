@@ -1202,6 +1202,132 @@ def fx_interaction_state() -> None:
                  'm_table->setQueryError(tr("站名无效或站点目录尚未就绪，请检查后重试"));')
 
 
+def fx_ui_boundary() -> None:
+    """L71：check_ui_boundary 子进程夹具——同行 public、brace-init/auto/new 本地存储、自动发现。"""
+    files = [
+        "include/app/presentation/querypresenter.h",
+        "src/app/presentation/querypresenter.cpp",
+        "include/app/views/dialogs/settingdialog.h",
+        "src/app/views/dialogs/settingdialog.cpp",
+        "include/app/views/dialogs/settings/settingspage.h",
+        "src/app/views/dialogs/settings/settingspage.cpp",
+        "include/app/shell/mainwindow.h",
+        "src/app/shell/mainwindow.cpp",
+    ]
+    h_dir = ROOT / "include/app/views/dialogs/settings"
+    c_dir = ROOT / "src/app/views/dialogs/settings"
+    page_stems = sorted(p.stem for p in h_dir.glob("*settingspage.h") if p.stem != "settingspage")
+    for stem in page_stems:
+        files.append(f"include/app/views/dialogs/settings/{stem}.h")
+        files.append(f"src/app/views/dialogs/settings/{stem}.cpp")
+    files = sorted(set(files))
+
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _copy_files(root, files)
+        record("ui_boundary", "真实最小集子进程基线应绿", _gate_exit("check_ui_boundary", root) == 0)
+
+    def mutate_case(label: str, rel: str, old: str, new: str, count: int = 1) -> None:
+        base = (ROOT / rel).read_text(encoding="utf-8")
+        if old not in base:
+            record("ui_boundary", label, False, "夹具锚点缺失")
+            return
+        with tempfile.TemporaryDirectory() as t2:
+            r2 = Path(t2)
+            _copy_files(r2, files)
+            (r2 / rel).write_text(base.replace(old, new, count), encoding="utf-8")
+            record("ui_boundary", label, _gate_exit("check_ui_boundary", r2) != 0)
+
+    page_rel = "src/app/views/dialogs/settings/paysettingspage.cpp"
+    page_base = (ROOT / page_rel).read_text(encoding="utf-8")
+    for name, snippet in [
+        ("brace-init QSettings 漏检修复验证", 'QSettings s{QStringLiteral("org"), QStringLiteral("app")};'),
+        ("core::ConfigStore brace-init 漏检修复验证", "core::ConfigStore s{};"),
+        ("auto new QSettings 漏检修复验证", 'auto s = new QSettings("org", "app");'),
+        ("成员指针 new ConfigStore 漏检修复验证", 'm_extraStore = new core::ConfigStore(path);'),
+        ("auto 直接初始化 QSettings 漏检修复验证", 'auto s = QSettings("org", "app");'),
+    ]:
+        with tempfile.TemporaryDirectory() as t2:
+            r2 = Path(t2)
+            _copy_files(r2, files)
+            (r2 / page_rel).write_text(page_base + "\nnamespace { void fx_" + str(abs(hash(name)))[:8]
+                                       + "() {\n    " + snippet + "\n} }\n", encoding="utf-8")
+            record("ui_boundary", name, _gate_exit("check_ui_boundary", r2) != 0)
+
+    # public: 与成员声明同行 -> 子进程必红
+    h_rel = "include/app/views/dialogs/settings/paysettingspage.h"
+    h_base = (ROOT / h_rel).read_text(encoding="utf-8")
+    marker = "class PaySettingsPage"
+    if marker in h_base:
+        with tempfile.TemporaryDirectory() as t2:
+            r2 = Path(t2)
+            _copy_files(r2, files)
+            pos = h_base.find("{", h_base.find(marker)) + 1
+            mutated = h_base[:pos] + "\npublic: int m_inlinePublicLeak;" + h_base[pos:]
+            (r2 / h_rel).write_text(mutated, encoding="utf-8")
+            record("ui_boundary", "同行 public: 成员声明子进程必红",
+                   _gate_exit("check_ui_boundary", r2) != 0)
+    else:
+        record("ui_boundary", "同行 public: 成员声明子进程必红", False, "夹具锚点缺失")
+
+    # MainWindow 同行 public: -> 子进程必红
+    mw_rel = "include/app/shell/mainwindow.h"
+    mw_base = (ROOT / mw_rel).read_text(encoding="utf-8")
+    mw_pos = mw_base.find("{", mw_base.find("class MainWindow")) + 1
+    with tempfile.TemporaryDirectory() as t2:
+        r2 = Path(t2)
+        _copy_files(r2, files)
+        mutated = mw_base[:mw_pos] + "\npublic: bool m_inlineShellLeak = false;" + mw_base[mw_pos:]
+        (r2 / mw_rel).write_text(mutated, encoding="utf-8")
+        record("ui_boundary", "MainWindow 同行 public 成员子进程必红",
+               _gate_exit("check_ui_boundary", r2) != 0)
+
+    # 从 SettingDialog::setUp 删除一页构造 -> 游离页面发现失败必红
+    sd_rel = "src/app/views/dialogs/settingdialog.cpp"
+    sd_base = (ROOT / sd_rel).read_text(encoding="utf-8")
+    mutate_case("setUp 摘除一页后目录游离文件必红", sd_rel,
+                "m_payPage = new app::PaySettingsPage(m_settings, m_config, m_notifications, this);",
+                "")
+
+    # 自动发现第 8 个设置页：干净页应绿，违规新页（无需改任何硬编码清单）必红
+    for tag, body_extra, expect_green in [
+        ("clean", "core::ConfigService &setting = m_settings; (void)setting;", True),
+        ("dirty", 'QSettings s{QStringLiteral("org"), QStringLiteral("app")};', False),
+    ]:
+        with tempfile.TemporaryDirectory() as t2:
+            r2 = Path(t2)
+            _copy_files(r2, files)
+            (r2 / "include/app/views/dialogs/settings/futuresettingspage.h").write_text(
+                "#pragma once\nnamespace app { class FuturePageSettingsPage {\npublic:\n    void build();\n}; }\n",
+                encoding="utf-8")
+            # 类名须以 SettingsPage 结尾才能被 setUp 正则识别：FutureSettingsPage
+            (r2 / "include/app/views/dialogs/settings/futuresettingspage.h").write_text(
+                "#pragma once\nnamespace app { class FutureSettingsPage {\npublic:\n    void build();\n}; }\n",
+                encoding="utf-8")
+            (r2 / "src/app/views/dialogs/settings/futuresettingspage.cpp").write_text(
+                "#include \"app/views/dialogs/settings/futuresettingspage.h\"\n"
+                "namespace app {\nvoid FutureSettingsPage::build() {\n"
+                "    core::ConfigService &setting = m_settings;\n    (void)setting;\n"
+                + ("    QSettings s{QStringLiteral(\"org\"), QStringLiteral(\"app\")};\n" if not expect_green else "")
+                + "}\n}\n",
+                encoding="utf-8")
+            new_sd = sd_base.replace(
+                "m_payPage = new app::PaySettingsPage(",
+                "m_payPage = new app::PaySettingsPage(", 1)
+            # 在 setUp 中追加 new app::FutureSettingsPage(...)（复制 payPage 构造并替换类名）
+            new_sd = new_sd.replace(
+                "m_payPage = new app::PaySettingsPage(m_settings, m_config, m_notifications, this);",
+                "m_payPage = new app::PaySettingsPage(m_settings, m_config, m_notifications, this);\n"
+                "    auto *futurePage = new app::FutureSettingsPage(m_settings, m_config, m_notifications, this);\n"
+                "    (void)futurePage;", 1)
+            (r2 / sd_rel).write_text(new_sd, encoding="utf-8")
+            green_ok = (_gate_exit("check_ui_boundary", r2) == 0)
+            label = ("新发现干净第 8 设置页子进程应绿" if expect_green
+                     else "新发现违规第 8 设置页（未改清单）子进程必红")
+            record("ui_boundary", label, green_ok if expect_green else not green_ok)
+            _ = body_extra
+
+
 def fx_termination_contract() -> None:
     """N33：终态事实三出口 + 冻结快照决策，失败原因不得无人消费。"""
     files = [
@@ -1692,6 +1818,7 @@ def main() -> int:
     fx_clock_contract()
     fx_ui_freeze_leaks()
     fx_interaction_state()
+    fx_ui_boundary()
     fx_termination_contract()
     fx_flow_convergence()
     fx_cdn_dns()

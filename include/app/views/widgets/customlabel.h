@@ -87,6 +87,8 @@ public:
     QGridLayout *layout();
     void setAreaSelected(int area);
     int areaSelected() const;
+    // L64：按 areaSel 统一刷新各格勾选图、selected 属性与 accessibleDescription。
+    void syncSelectionState();
 
 Q_SIGNALS:
     void clicked(int area);

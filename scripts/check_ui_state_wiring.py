@@ -183,7 +183,7 @@ def findings_from_texts(texts: dict[str, str]) -> list[str]:
 
     # M29：统计按时间段逐行显示，不做跨桶合计。
     summary = function_body(bc, "void BarChartView::refreshSummary")
-    if not summary or "dataSet[" not in summary or "hours.at(j)" not in summary:
+    if not summary or "dataSet[" not in summary or "hourBucketFullText(j)" not in summary:
         problems.append("barchart.cpp refreshSummary(): 必须按时间段逐行显示（M29）")
     if "observedHours" in summary or "totals[" in summary:
         problems.append("barchart.cpp refreshSummary(): 不得做跨桶合计（M29）")
@@ -298,7 +298,7 @@ def selftest() -> bool:
                 for (int j = 0; j < buckets; ++j) {
                     const int submitted = static_cast<int>(dataSet[0]->at(j));
                     lines << tr("%1：提交 %2 次、失败合计 %3 次")
-                                 .arg(hours.at(j)).arg(submitted).arg(failures);
+                                 .arg(hourBucketFullText(j)).arg(submitted).arg(failures);
                 }
                 m_summaryLabel->setText(lines.join(QLatin1Char('\\n')));
             }
@@ -374,10 +374,10 @@ def selftest() -> bool:
         return False
 
     bad_bc = dict(good)
-    # 回退形态：改回对本拍小时增量 data 求合计（没有 dataSet[ 与 hours.at(j)）。
+    # 回退形态：改回对本拍小时增量 data 求合计（没有 dataSet[ 与 hourBucketFullText(j)）。
     bad_bc["barchart"] = bad_bc["barchart"].replace(
         "const int submitted = static_cast<int>(dataSet[0]->at(j));",
-        "const int submitted = d[i];").replace("hours.at(j)", "QString::number(j)")
+        "const int submitted = d[i];").replace("hourBucketFullText(j)", "QString::number(j)")
     if not any("refreshSummary()" in p for p in findings_from_texts(bad_bc)):
         print("SELFTEST: 漏检统计口径回退（未按时间段逐行显示）")
         return False

@@ -908,6 +908,7 @@ void MainWindow::createCentralWidget()
     topLayout->addWidget(settingsPb);
 
     QToolButton *moreBtn = new QToolButton;
+    moreBtn->setObjectName(QStringLiteral("headerMoreButton"));
     moreBtn->setText(tr("更多"));
     moreBtn->setPopupMode(QToolButton::InstantPopup);
     moreBtn->setToolButtonStyle(Qt::ToolButtonTextOnly);

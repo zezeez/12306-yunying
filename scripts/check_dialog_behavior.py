@@ -73,6 +73,9 @@ PATHS = {
     "grabdomain": "include/core/domain/grab_setting.h",
     "qss": "resources/qss/main.qss",
     "tests": "tests/app/widgets/tst_widgets.cpp",
+    "barchart": "src/app/charts/barchart.cpp",
+    "paypage": "src/app/views/dialogs/settings/paysettingspage.cpp",
+    "traintable": "src/app/views/widgets/traintablewidget.cpp",
 }
 
 
@@ -219,9 +222,47 @@ def findings_from_texts(raw: dict[str, str]) -> list[str]:
                  "completerPopupEnterEscTabBehave",
                  "seatVisualSyncAcrossTypeSwitchAndClear",
                  "selectionDialogsUseInstantEffectWording",
-                 "grabAcceptNewTrainSeparatedIntoScopeGroup"):
+                 "grabAcceptNewTrainSeparatedIntoScopeGroup",
+                 "paySettingsPageBankNamesAndCurrentTitleSync",
+                 "seatCandidateFlipRefreshesColorInWriteRow",
+                 "lineChartHidesEmptyLegendByDefault"):
         if case not in tests:
-            problems.append(f"tst_widgets.cpp: 缺少 D 组回归用例 {case}()")
+            problems.append(f"tst_widgets.cpp: 缺少回归用例 {case}()")
+
+    # ---- L58：日志零命中覆盖层、placeholder、导出与历史窗口最小尺寸 ----
+    ld = texts["logdock"]
+    if "logFilterEmptyHint" not in ld or "positionFilterEmptyLabel()" not in ld \
+            or 'setPlaceholderText(tr("暂无运行日志"))' not in ld:
+        problems.append("logdock.cpp: 须有过滤零命中覆盖层与运行日志 placeholder（L58）")
+    rff = function_body(ld, "void LogDock::refreshFilterFeedback")
+    if "positionFilterEmptyLabel()" not in rff or "setText(" in rff and "m_browser->setText" in rff:
+        problems.append("logdock.cpp refreshFilterFeedback(): 须刷新零命中覆盖层且不污染日志文档（L58）")
+    if "logHistoryExportButton" not in ld or "QFileDialog::getSaveFileName" not in ld \
+            or "setMinimumSize(720, 480)" not in ld:
+        problems.append("logdock.cpp: 历史提交窗口须支持导出与合理默认/最小尺寸（L58）")
+
+    # ---- L65：柱状图短标签、单位横轴标题与最小尺寸 ----
+    bc = texts["barchart"]
+    if "QStringLiteral(\"%1h\")" not in bc or 'axisX->setTitleText(_("小时前"))' not in bc \
+            or "setMinimumSize(720, 420)" not in bc:
+        problems.append("barchart.cpp: 横轴须用短标签“现在/%1h”、标题“小时前”并设最小尺寸（L65）")
+
+    # ---- L66：时延图构造末尾隐藏空图例 ----
+    lc_ctor = function_body(lc, "LineChartView::LineChartView")
+    if "chart->legend()->hide();" not in lc_ctor:
+        problems.append("linechart.cpp 构造函数: 末尾须调用 chart->legend()->hide()（L66）")
+
+    # ---- L64 / L76：MultiAreaLabel 同步入口、可见当前方式标题与表驱动名称 ----
+    pp = texts["paypage"]
+    if "kPayBanks" not in pp or "QT_TR_NOOP(\"中铁银通\")" not in pp \
+            or "QT_TR_NOOP(\"VISA 国际卡\")" not in pp or "中铁网络" in pp or "网银支付" in pp.replace("QT_TR_NOOP(\"网银支付\")", ""):
+        problems.append("paysettingspage.cpp: 后两项须按 PayMethodE 表驱动命名为中铁银通/VISA 国际卡（L76）")
+    if "payMethodTitle" not in pp or "支付方式（当前：%1）" not in pp:
+        problems.append("paysettingspage.cpp: 支付方式栅格上方须有可见“当前”标题（L64）")
+
+    tt = function_body(texts["traintable"], "TrainTableWidget::writeRow")
+    if "CANCANDIDATE(previousType) != cell.candidateAllowed" not in tt or "applySeatColor" not in tt:
+        problems.append("traintablewidget.cpp writeRow(): 文本不变但候补位翻转时须重刷前景色（L79）")
 
     return problems
 
@@ -232,9 +273,21 @@ def selftest() -> bool:
             void LineChartView::reject() { if (!isWindow()) { return; } QDialog::reject(); }
             void LineChartView::keyPressEvent(QKeyEvent *e) { if (!isWindow() && e->key() == Qt::Key_Escape) { e->accept(); return; } QDialog::keyPressEvent(e); }
             void LineChartView::setup() { series->setPointsVisible(true); series->setMarkerSize(5); absSeries[0]->setRange(-0.5, 8.5); }
+            LineChartView::LineChartView(QWidget *p) { chart->legend()->hide(); }
         """,
         "linechart_h": "void reject() override; void keyPressEvent(QKeyEvent *event) override;",
-        "logdock": "m_latencyChart->setWindowFlags(Qt::Widget);",
+        "logdock": """
+            void LogDock::setup() {
+                m_latencyChart->setWindowFlags(Qt::Widget);
+                const char *n = "logFilterEmptyHint"; (void)n;
+                m_browser->setPlaceholderText(tr("暂无运行日志"));
+                setMinimumSize(720, 480);
+                historyExport->setObjectName(QStringLiteral("logHistoryExportButton"));
+                QFileDialog::getSaveFileName();
+            }
+            void LogDock::positionFilterEmptyLabel() {}
+            void LogDock::refreshFilterFeedback() { positionFilterEmptyLabel(); }
+        """,
         "completer": """
             void InputCompleter::update(const QByteArray &w) { complete(); setCurrentRow(0); popup()->setCurrentIndex(first); }
             void CompleteEdit::insertCompletion(const QString &c) { setText(c); emit editingFinished(); }
@@ -281,6 +334,23 @@ def selftest() -> bool:
             void seatVisualSyncAcrossTypeSwitchAndClear();
             void selectionDialogsUseInstantEffectWording();
             void grabAcceptNewTrainSeparatedIntoScopeGroup();
+            void paySettingsPageBankNamesAndCurrentTitleSync();
+            void seatCandidateFlipRefreshesColorInWriteRow();
+            void lineChartHidesEmptyLegendByDefault();
+        """,
+        "barchart": """
+            QString barCategories() { return QStringLiteral("%1h"); }
+            void BarChartView::setup() { axisX->setTitleText(_("小时前")); setMinimumSize(720, 420); }
+        """,
+        "paypage": """
+            struct S { const char *n; };
+            const S kPayBanks[] = { {"EZHONGTIEYTPAY"}, {"EVISAPAY"} };
+            void f() { tr("支付方式（当前：%1）"); payMethodTitle; const char *a = QT_TR_NOOP("中铁银通"); const char *b = QT_TR_NOOP("VISA 国际卡"); (void)a; (void)b; }
+        """,
+        "traintable": """
+            void TrainTableWidget::writeRow() {
+                if (CANCANDIDATE(previousType) != cell.candidateAllowed) { applySeatColor(); }
+            }
         """,
     }
     base = findings_from_texts(good)
@@ -307,6 +377,14 @@ def selftest() -> bool:
          "scopeLayout->addLayout(hlayout1); gbox->setLayout(vlayout1);",
          "vlayout1->addLayout(hlayout1); gbox->setLayout(vlayout1);"),
         ("M28 默认截止小时退回 1", "schema", "QVariant(24)", "QVariant(1)"),
+        ("L66 图例未隐藏", "linechart", "chart->legend()->hide();", "chart->legend()->show();"),
+        ("L58 覆盖层未刷新", "logdock", "void LogDock::refreshFilterFeedback() { positionFilterEmptyLabel(); }",
+         "void LogDock::refreshFilterFeedback() {}"),
+        ("L65 长标签回潮无最小宽", "barchart", "setMinimumSize(720, 420);", ""),
+        ("L76 中铁银通名称回错", "paypage", 'QT_TR_NOOP("中铁银通")', 'QT_TR_NOOP("中铁网络")'),
+        ("L64 可见当前标题缺失", "paypage", "支付方式（当前：%1）", "支付方式"),
+        ("L79 候补翻转不重刷颜色", "traintable", "CANCANDIDATE(previousType) != cell.candidateAllowed", "false"),
+        ("回归用例被删必红", "tests", "seatCandidateFlipRefreshesColorInWriteRow", "removedRegressionTest"),
     ]
     for name, key, old, new in cases:
         if old not in good[key]:

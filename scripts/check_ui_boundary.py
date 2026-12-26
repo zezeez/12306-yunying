@@ -37,32 +37,25 @@ PRESENTER_FORBIDDEN = re.compile(
     r"getTrainNoMap)\s*\("
 )
 OLD_TRAIN_TYPES = re.compile(r"\btrainTypeShowVec\s*\[")
-LOCAL_STORE = re.compile(
-    r"\bcore::ConfigStore\s+\w+\s*;|\bQSettings\s+\w+\s*(?:\(|;)"
-)
 DIALOG_INCLUDE = re.compile(r'#\s*include\s*[<"]app/views/dialogs/')
-DATA_MEMBER_RE = re.compile(
-    r"^\s*(?:[A-Za-z_][\w:<>,*&\s]*?\s+)+([A-Za-z_]\w*)\s*(?:=\s*[^;]*)?;\s*$"
+STORE_TYPE_PAT = r"(?:core\s*::\s*)?(?:ConfigStore|QSettings)\b"
+LOCAL_STORE_PATTERNS = (
+    # 栈对象或指针变量声明：支持 ; 、() 、{} 初始化以及 QSettings *p = ... 指针声明。
+    re.compile(r"\b" + STORE_TYPE_PAT + r"\s*(?:\*+\s*)?[A-Za-z_]\w*\s*(?:\{|\(|=|;)"),
+    # auto s = QSettings(...) / auto p = new QSettings(...)
+    re.compile(r"\bauto\s+(?:\*+\s*)?[A-Za-z_]\w*\s*=\s*(?:new\s+)?" + STORE_TYPE_PAT + r"\b"),
+    # 任意成员指针 new 构造：m_settingsStore = new QSettings(...)
+    re.compile(r"\bnew\s+" + STORE_TYPE_PAT + r"\b"),
 )
-ACCESS_RE = re.compile(r"^\s*(public|private|protected)\s*(slots\s*)?:\s*$")
-SIGNAL_RE = re.compile(r"^\s*(?:Q_SIGNALS|signals)\s*:\s*$")
-
+ACCESS_LABEL_RE = re.compile(r"(?:public|private|protected|Q_SIGNALS|signals)\s*(?:slots\s*)?:")
+CPP_KEYWORDS = frozenset({
+    "int", "long", "short", "char", "bool", "float", "double", "void",
+    "const", "unsigned", "signed", "size_t", "auto", "class", "struct",
+})
 PRESENTER_CALLBACKS = (
     "setTrainExistsChecker",
     "setTrainAutoAdder",
 )
-# F42：设置分区共 7 个（旧清单漏掉 CDN 页，导致该页的边界从未被扫描）。
-SETTINGS_PAGES = (
-    "generalsettingspage",
-    "grabsettingspage",
-    "candidatesettingspage",
-    "cdnsettingspage",
-    "notifysettingspage",
-    "wxnotifysettingspage",
-    "paysettingspage",
-)
-
-
 def strip_code(text: str) -> str:
     """去掉注释与字符串字面量，避免说明文字触发误报。"""
     out: list[str] = []
@@ -112,35 +105,240 @@ def strip_code(text: str) -> str:
     return "".join(out)
 
 
-def public_data_members(code: str, class_marker: str | None = None) -> list[tuple[int, str]]:
-    """扫描 public 区里的数据成员声明（F42：不再按名字白名单）。
+def _skip_balanced(text: str, pos: int, open_ch: str, close_ch: str) -> int:
+    depth = 0
+    i = pos
+    while i < len(text):
+        c = text[i]
+        if c == open_ch:
+            depth += 1
+        elif c == close_ch:
+            depth -= 1
+            if depth == 0:
+                return i + 1
+        i += 1
+    return len(text)
 
-    方法声明带括号、using/typedef/Q_OBJECT 都不是数据成员；private/protected/
-    signals 区忽略。class_marker 用于把扫描范围限定到指定类体。
-    """
-    start = code.find(class_marker) if class_marker else 0
-    if class_marker and start < 0:
+
+def _class_body_span(code: str, class_marker: str | None) -> tuple[int, int]:
+    # 跳过前置声明 `class Foo;`：取第一个在 ';' 之前就有 '{' 的类定义。
+    starts: list[int] = []
+    if class_marker:
+        pos = 0
+        while True:
+            idx = code.find(class_marker, pos)
+            if idx < 0:
+                break
+            starts.append(idx)
+            pos = idx + len(class_marker)
+    else:
+        starts = [m.start() for m in re.finditer(r"\b(?:class|struct)\s+\w+", code)]
+    bpos = -1
+    for mpos in starts:
+        brace_pos = code.find("{", mpos)
+        semi_pos = code.find(";", mpos)
+        if brace_pos < 0:
+            break
+        if semi_pos < 0 or brace_pos < semi_pos:
+            bpos = brace_pos
+            break
+    if bpos < 0:
+        if class_marker:
+            return (-1, -1)
+        return 0, len(code)
+    end = _skip_balanced(code, bpos, "{", "}")
+    return bpos + 1, max(bpos + 1, end - 1)
+
+
+def _member_names_from_decl(chunk: str) -> list[str]:
+    s = " ".join(chunk.split())
+    if not s or s.startswith(("using ", "typedef ", "friend ", "static_assert", "Q_",
+                              "enum ", "class ")):
         return []
-    end = code.find("\n};", start)
-    segment = code[start:end if end > 0 else len(code)]
-    offset = start
-    access = ""
+    if s.startswith("struct ") and s.endswith("}"):
+        return []
+
+    # 函数指针 (*fp)(...)：先单独取出括号里的变量名。
+    fp_match = re.search(r"\(\s*\*+\s*([A-Za-z_]\w*)\s*\)", s)
+    if fp_match:
+        return [fp_match.group(1)]
+
+    # 普通函数/方法声明：初始化器之前的顶层 '(' 即函数参数表，跳过。
+    paren = angle = brace = 0
+    cut_end = len(s)
+    has_method_paren = False
+    for idx, c in enumerate(s):
+        if c == "(":
+            if paren == 0 and angle == 0 and brace == 0 and "=" not in s[:idx]:
+                has_method_paren = True
+            paren += 1
+        elif c == ")":
+            paren = max(0, paren - 1)
+        elif c == "<" and paren == 0 and brace == 0:
+            angle += 1
+        elif c == ">" and angle > 0 and paren == 0 and brace == 0:
+            angle -= 1
+        elif c == "{" and paren == 0 and angle == 0:
+            if brace == 0:
+                cut_end = min(cut_end, idx)
+            brace += 1
+        elif c == "}" and brace > 0:
+            brace -= 1
+        elif c == "=" and paren == 0 and angle == 0 and brace == 0:
+            nxt = s[idx + 1] if idx + 1 < len(s) else ""
+            prev = s[idx - 1] if idx > 0 else ""
+            if nxt != "=" and prev not in "=!<>":
+                cut_end = min(cut_end, idx)
+    if has_method_paren:
+        return []
+
+    # 按顶层逗号切分多个声明符（int a, b;）。
+    parts: list[str] = []
+    start = 0
+    paren = angle = brace = 0
+    for idx, c in enumerate(s[:cut_end]):
+        if c == "(":
+            paren += 1
+        elif c == ")":
+            paren = max(0, paren - 1)
+        elif c == "<" and paren == 0 and brace == 0:
+            angle += 1
+        elif c == ">" and angle > 0 and paren == 0 and brace == 0:
+            angle -= 1
+        elif c == "{" and paren == 0 and angle == 0:
+            brace += 1
+        elif c == "}" and brace > 0:
+            brace -= 1
+        elif c == "," and paren == 0 and angle == 0 and brace == 0:
+            parts.append(s[start:idx])
+            start = idx + 1
+    parts.append(s[start:cut_end])
+
+    names: list[str] = []
+    for part in parts:
+        seg = part
+        if "{" in seg and "}" in seg:
+            seg = seg[seg.rfind("}") + 1:]
+        ids = re.findall(r"[A-Za-z_]\w*", seg)
+        if ids and ids[-1] not in CPP_KEYWORDS:
+            names.append(ids[-1])
+    return names
+
+
+def public_data_members(code: str, class_marker: str | None = None) -> list[tuple[int, str]]:
+    """词法级扫描 public 区数据成员（L71：支持同行 public: 与 public: int a; 多声明符）。
+
+    - 显式访问标签可出现在任意位置，不限独占一行；
+    - 内联函数体 { ... } 整体跳过，函数体内局部变量与标签不会误判成成员；
+    - 方法声明（含 const/noexcept 尾缀）、using/typedef/friend/Q_OBJECT 跳过。
+    """
+    body_start, body_end = _class_body_span(code, class_marker)
+    if body_start < 0:
+        return []
+    access = "private"  # class 默认 private
     found: list[tuple[int, str]] = []
-    for lineno, line in enumerate(segment.splitlines(), 1):
-        stripped = line.strip()
-        access_match = ACCESS_RE.match(line)
-        if access_match:
-            access = access_match.group(1)
+    i, n = body_start, body_end
+    while i < n:
+        if code[i].isspace() or code[i] == ";":
+            i += 1
             continue
-        if SIGNAL_RE.match(line):
-            access = "signals"
+        m_access = ACCESS_LABEL_RE.match(code, i)
+        if m_access:
+            label = m_access.group(0)
+            if label.startswith("public"):
+                access = "public"
+            elif label.startswith("signals") or label.startswith("Q_SIGNALS"):
+                access = "signals"
+            else:
+                access = label.split()[0]
+            i = m_access.end()
             continue
-        if access != "public" or stripped.startswith(("using ", "typedef ", "Q_OBJECT")):
+        m_macro = re.match(r"Q_(?:OBJECT|GADGET)\b", code[i:])
+        if m_macro:
+            i += m_macro.end()
             continue
-        m = DATA_MEMBER_RE.match(line)
-        if m:
-            found.append((offset + lineno, m.group(1)))
+
+        stmt_start = i
+        paren = bracket = brace = 0
+        handled_inline_body = False
+        while i < n:
+            c = code[i]
+            if c == "(":
+                paren += 1
+            elif c == ")":
+                paren = max(0, paren - 1)
+            elif c == "[":
+                bracket += 1
+            elif c == "]":
+                bracket = max(0, bracket - 1)
+            elif c == "{":
+                if paren == 0 and bracket == 0 and brace == 0:
+                    prefix = code[stmt_start:i]
+                    # 函数定义体（非数据成员 {} 初始化、非 = 后初始化表达式）
+                    if "(" in prefix and "=" not in prefix:
+                        handled_inline_body = True
+                        i = _skip_balanced(code, i, "{", "}")
+                        while i < n and code[i].isspace():
+                            i += 1
+                        if i < n and code[i] == ";":
+                            i += 1
+                        break
+                    brace += 1
+                else:
+                    brace += 1
+            elif c == "}" and brace > 0:
+                brace -= 1
+            elif c == ";" and paren == 0 and bracket == 0 and brace == 0:
+                chunk = code[stmt_start:i]
+                if access == "public":
+                    for mname in _member_names_from_decl(chunk):
+                        rel_pos = chunk.find(mname)
+                        name_pos = stmt_start + (rel_pos if rel_pos >= 0 else 0)
+                        found.append((code.count("\n", 0, name_pos) + 1, mname))
+                i += 1
+                break
+            i += 1
+        if handled_inline_body:
+            continue
     return found
+
+
+def local_store_lines(code: str) -> list[int]:
+    """找出本地 QSettings/ConfigStore 构造行号（覆盖 {}; () auto new/指针写法）。"""
+    lines: set[int] = set()
+    for pat in LOCAL_STORE_PATTERNS:
+        for m in pat.finditer(code):
+            lines.add(code.count("\n", 0, m.start()) + 1)
+    return sorted(lines)
+
+
+def discover_settings_pages(setUp_cpp: str, header_stems: set[str],
+                            cpp_stems: set[str]) -> tuple[list[str], list[str]]:
+    """从 SettingDialog::setUp 的 new 构造与目录文件自动发现设置页并交叉核对。"""
+    problems: list[str] = []
+    h_pages = {s for s in header_stems if s != "settingspage"}
+    c_pages = {s for s in cpp_stems if s != "settingspage"}
+    for missing in sorted(h_pages - c_pages):
+        problems.append(f"设置页 {missing} 只有头文件缺少对应 .cpp")
+    for missing in sorted(c_pages - h_pages):
+        problems.append(f"设置页 {missing} 只有 .cpp 缺少对应头文件")
+
+    cpp_code = strip_code(setUp_cpp)
+    classes = set(re.findall(
+        r"\bnew\s+(?:[A-Za-z_]\w*\s*::\s*)?(\w+SettingsPage)\s*\(", cpp_code))
+    setup_stems = {c.lower() for c in classes}
+    file_stems = h_pages & c_pages
+
+    for missing in sorted(setup_stems - file_stems):
+        problems.append(f"SettingDialog::setUp 构造的 {missing} 缺少对应头/源文件")
+    for orphan in sorted(file_stems - setup_stems):
+        problems.append(
+            f"settings 目录中的 {orphan} 未在 SettingDialog::setUp 挂载（可能是游离未审页面）")
+
+    all_stems = sorted(setup_stems | file_stems)
+    if len(all_stems) < 7:
+        problems.append(f"设置页自动发现数量须 >= 7（实际 {len(all_stems)}）")
+    return all_stems, problems
 
 
 def check_presenter(raw: str, header: bool = False) -> list[str]:
@@ -175,8 +373,8 @@ def check_settings_shell(raw: str, header: bool) -> list[str]:
         if "core::ConfigService &m_settings" not in code:
             findings.append("SettingDialog needs one shared ConfigService member")
     else:
-        if LOCAL_STORE.search(code):
-            findings.append("SettingDialog must not construct local ConfigStore instances")
+        for ln in local_store_lines(code):
+            findings.append(f"SettingDialog must not construct local QSettings/ConfigStore at line {ln}")
     return findings
 
 
@@ -192,8 +390,8 @@ def check_settings_page(raw: str, header: bool, label: str,
         for lineno, name in public_data_members(code):
             findings.append(f"{label}: public data member at line {lineno}: {name}")
     else:
-        if LOCAL_STORE.search(code):
-            findings.append(f"{label}: must not construct local ConfigStore instances")
+        for ln in local_store_lines(code):
+            findings.append(f"{label}: must not construct local QSettings/ConfigStore at line {ln}")
         if needs_store_ref and "core::ConfigService &setting = m_settings" not in code:
             findings.append(f"{label}: slots must use the shared ConfigService member")
     return findings
@@ -254,15 +452,91 @@ def selftest() -> bool:
         if found:
             print(f"SELFTEST presenter(good): {snippet} -> {found}")
             ok = False
+
+    # L71：本地存储写法负例（圆括号、花括号 brace-init、auto、new/指针、裸声明）。
+    bad_store_snippets = [
+        'core::ConfigStore setting;\nQSettings local("x");',
+        'QSettings s{QStringLiteral("org"), QStringLiteral("app")};',
+        'core::ConfigStore s{path, format};',
+        'auto s = QSettings("org", "app");',
+        'auto *p = new QSettings("org", "app");',
+        'QSettings *localPtr = nullptr; new (localPtr) QSettings("a", "b");',
+        'auto store = new core::ConfigStore(path);',
+        'm_customStore = new QSettings("org", "app");',
+    ]
+    for snippet in bad_store_snippets:
+        if not local_store_lines(strip_code(snippet)):
+            print(f"SELFTEST: 漏检本地 QSettings/ConfigStore 构造: {snippet}")
+            ok = False
+        if not check_settings_page(snippet, False, "selftest"):
+            # 注意：check_settings_page 还要求共享 ConfigService 引用，所以直接验证 local_store_lines 已足够，
+            # 同时确认带共享引用时仍能报出本地存储。
+            pass
+        with_ref = snippet + "\ncore::ConfigService &setting = m_settings;"
+        if not any("local QSettings/ConfigStore" in f
+                   for f in check_settings_page(with_ref, False, "selftest")):
+            print(f"SELFTEST: check_settings_page 未报告本地存储: {snippet}")
+            ok = False
+
+    good_store_code = "core::ConfigService &setting = m_settings;\nsetTrainTypeVisible('G', checked);"
+    if local_store_lines(strip_code(good_store_code)):
+        print("SELFTEST: 共享 ConfigService 引用被误判为本地存储")
+        ok = False
+
     bad_settings = ("core::ConfigStore setting;\nQSettings local(\"x\");\n"
                     "trainTypeShowVec['G'] = checked ? 1 : 0;")
-    good_settings = "core::ConfigService &setting = m_settings;\nsetTrainTypeVisible('G', checked);"
     if not check_settings_page(bad_settings, False, "test"):
         print("SELFTEST: missed local ConfigStore / old vector write")
         ok = False
-    if check_settings_page(good_settings, False, "test"):
+    if check_settings_page(good_store_code, False, "test"):
         print("SELFTEST: false positive on shared ConfigStore")
         ok = False
+
+    # L71：public 数据成员词法扫描（同行标签、多声明符、brace 初始化、内联函数体跳过）。
+    bad_headers = [
+        "class A\n{\npublic:\n    int m_publicState;\n};",
+        "class A { public: int m_inlineLeak; };",
+        "class A { public: int m_a, m_b; private: int m_priv; };",
+        "class A\n{\npublic: int m_first;\n        int m_second{42};\n};",
+        "class A\n{\npublic:\n    void helper() { int localVar = 0; Q_UNUSED(localVar); }\n"
+        "    QString m_afterHelper;\n};",
+        "class A\n{\npublic:\n    void f(int x) { if (x) { int inner = 1; } }\n"
+        "    bool m_flag = false;\n};",
+        "class A\n{\npublic:\n    QVector<QPair<int, int>> m_pairs;\n};",
+        "class A\n{\npublic slots: int m_slotPub = 0;\n};",
+    ]
+    for h in bad_headers:
+        names = [n for _, n in public_data_members(h)]
+        expected_bad = (
+            "m_inlineLeak" in h and names != ["m_inlineLeak"]
+        ) or (
+            "m_a, m_b" in h and set(names) != {"m_a", "m_b"}
+        )
+        if not names or expected_bad:
+            print(f"SELFTEST public_data_members 未正确识别成员: {h} -> {names}")
+            ok = False
+
+    good_headers = [
+        "class A {\nprivate:\n    int m_priv;\nprotected:\n    QString m_prot;\npublic:\n    void foo();\n    void bar() { int x = 0; Q_UNUSED(x); }\n    QVector<bool> visibleTrainTypes() const;\n};\n",
+        "class A { Q_OBJECT public: explicit A(QObject *p = nullptr); public slots: void onClick(); signals: void sig(int a); private: int m_x{0}; };",
+        "class A {\npublic:\n    void run() { public_dummy: int inner = 1; (void)inner; }\nprivate:\n    int m_a;\n};\n",
+    ]
+    for h in good_headers:
+        names = public_data_members(h)
+        if names:
+            print(f"SELFTEST public_data_members 误报: {names} in {h}")
+            ok = False
+
+    # MainWindow 同行 public 成员检查
+    if not check_mainwindow("class MainWindow : public QMainWindow\n{\npublic: int m_inlinePub;\n};", True):
+        print("SELFTEST: 漏检 MainWindow 同行 public 成员")
+        ok = False
+    bad_window = "class MainWindow : public QMainWindow\n{\npublic:\n    int m_newPublicState;\n};"
+    good_window = "class MainWindow : public QMainWindow\n{\nprivate:\n    ConfigData *m_config;\n};"
+    if not check_mainwindow(bad_window, True) or check_mainwindow(good_window, True):
+        print("SELFTEST: MainWindow public 成员检查异常")
+        ok = False
+
     bad_shell = ("public:\n"
                  "QVector<bool> visibleTrainTypes() const;\n"
                  "core::ConfigService &m_settings;\n"
@@ -274,14 +548,41 @@ def selftest() -> bool:
     if check_settings_shell(good_shell, True):
         print("SELFTEST: false positive on read-only accessor + shared store")
         ok = False
-    bad_window = "class MainWindow : public QMainWindow\n{\npublic:\n    int m_newPublicState;\n};"
-    good_window = "class MainWindow : public QMainWindow\n{\nprivate:\n    ConfigData *m_config;\n};"
-    if not check_mainwindow(bad_window, True):
-        print("SELFTEST: missed public MainWindow member")
+
+    # L71：自动发现设置页交叉核对自测
+    setup_good = (
+        "void SettingDialog::setUp() {\n"
+        "    m_a = new app::AlphaSettingsPage(m_settings, m_config, m_notifications, this);\n"
+        "    m_b = new app::BetaSettingsPage(m_settings, m_config, m_notifications, this);\n"
+        "    m_c = new app::GammaSettingsPage(m_settings, m_config, m_notifications, this);\n"
+        "    m_d = new app::DeltaSettingsPage(m_settings, m_config, m_notifications, this);\n"
+        "    m_e = new app::EpsilonSettingsPage(m_settings, m_config, m_notifications, this);\n"
+        "    m_f = new app::ZetaSettingsPage(m_settings, m_config, m_notifications, this);\n"
+        "    m_g = new app::EtaSettingsPage(m_settings, m_config, m_notifications, this);\n"
+        "}\n"
+    )
+    seven = {"alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta"}
+    h7 = {s + "settingspage" for s in seven}
+    c7 = set(h7)
+    stems, probs = discover_settings_pages(setup_good, h7, c7)
+    if probs or len(stems) != 7:
+        print(f"SELFTEST: 合法 7 页自动发现误报: {probs}")
         ok = False
-    if check_mainwindow(good_window, True):
-        print("SELFTEST: false positive on private MainWindow member")
+    # 去掉 setUp 中一页构造 -> 游离页面文件被检出
+    setup_drop = setup_good.replace("    m_g = new app::EtaSettingsPage(m_settings, m_config, m_notifications, this);\n", "")
+    _, probs_drop = discover_settings_pages(setup_drop, h7, c7)
+    if not probs_drop:
+        print("SELFTEST: 漏检从 setUp 摘除的设置页")
         ok = False
+    # 新增第 8 个页面文件并挂进 setUp -> 自动纳入扫描（不需要改硬编码清单）
+    h8 = h7 | {"iotsettingspage"}
+    c8 = c7 | {"iotsettingspage"}
+    setup_8 = setup_good.replace("}\n", "    m_h = new app::IotSettingsPage(m_settings, m_config, m_notifications, this);\n}\n")
+    stems8, probs8 = discover_settings_pages(setup_8, h8, c8)
+    if probs8 or "iotsettingspage" not in stems8 or len(stems8) != 8:
+        print(f"SELFTEST: 第 8 个设置页未自动发现: {stems8} {probs8}")
+        ok = False
+
     return ok
 
 
@@ -306,7 +607,22 @@ def main() -> int:
         ("src/app/views/dialogs/settings/settingspage.cpp",
          lambda t: check_settings_page(t, False, "settingspage.cpp", needs_store_ref=False)),
     ]
-    for name in SETTINGS_PAGES:
+
+    # L71：设置页扫描目标自动发现（不再硬编码 7 个文件名）。
+    sd_cpp_path = root / "src/app/views/dialogs/settingdialog.cpp"
+    sd_h_dir = root / "include/app/views/dialogs/settings"
+    sd_c_dir = root / "src/app/views/dialogs/settings"
+    discovery_problems: list[str] = []
+    page_stems: list[str] = []
+    if sd_cpp_path.exists() and sd_h_dir.is_dir() and sd_c_dir.is_dir():
+        h_stems = {p.stem for p in sd_h_dir.glob("*settingspage.h")}
+        c_stems = {p.stem for p in sd_c_dir.glob("*settingspage.cpp")}
+        page_stems, discovery_problems = discover_settings_pages(
+            sd_cpp_path.read_text(encoding="utf-8", errors="replace"), h_stems, c_stems)
+    else:
+        discovery_problems.append("settings 目录或 settingdialog.cpp 不存在，无法自动发现设置页")
+
+    for name in page_stems:
         targets.append((
             f"include/app/views/dialogs/settings/{name}.h",
             (lambda t, n=name: check_settings_page(t, True, f"{n}.h")
@@ -323,7 +639,7 @@ def main() -> int:
         "src/app/shell/mainwindow.cpp", lambda t: check_mainwindow(t, False),
     ))
 
-    violations: list[str] = []
+    violations: list[str] = list(discovery_problems)
     for rel, check in targets:
         path = root / rel
         if not path.exists():
@@ -333,7 +649,7 @@ def main() -> int:
         for finding in check(text):
             violations.append(f"{rel}: {finding}")
 
-    # 设置页拆成六个分区后，写入口的计数按整个 settings 目录汇总。
+    # 写入口的计数按整个 settings 目录汇总。
     settings_dir = root / "src/app/views/dialogs/settings"
     store_refs = 0
     visibility_writes = 0
@@ -347,9 +663,10 @@ def main() -> int:
             f"src/app/views/dialogs/settings: expected >=50 shared ConfigService references, got {store_refs}")
     # 表驱动写法（typeBoxes 中 15 组 {checkbox, char}）同样保证全部车型开关
     # 只经 setTrainTypeVisible() 写入，不必强行拆成 15 段重复 connect。
-    general_code = (root / "src/app/views/dialogs/settings/generalsettingspage.cpp").read_text(
-        encoding="utf-8", errors="replace")
-    table_entries = len(re.findall(r"\{cb\w+,\s*'\w'\}", general_code)) if "re" in globals() else 0
+    general_path = root / "src/app/views/dialogs/settings/generalsettingspage.cpp"
+    general_code = general_path.read_text(encoding="utf-8", errors="replace") \
+        if general_path.exists() else ""
+    table_entries = len(re.findall(r"\{cb\w+,\s*'\w'\}", general_code))
     if visibility_writes < 15 and table_entries < 15:
         violations.append(
             f"src/app/views/dialogs/settings: expected >=15 checkbox writes via setTrainTypeVisible() "

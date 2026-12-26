@@ -86,6 +86,9 @@ LineChartView::LineChartView(QWidget *parent) : QDialog(parent)
     resize(600, 400);
     refreshBucketLabels();
     refreshEmptyState();
+    // L66：单序列时延图不显示未命名空图例（内嵌与独立对话框统一在构造末尾隐藏，
+    // 不能只在 LogDock 内嵌处 legendHide，也不能只 setName 改文字）。
+    chart->legend()->hide();
 }
 
 void LineChartView::showPointTooltip(const QPointF &point, bool hovered)

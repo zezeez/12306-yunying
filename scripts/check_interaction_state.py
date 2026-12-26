@@ -139,6 +139,10 @@ def findings_from_texts(texts: dict[str, str]) -> list[str]:
     need("QMessageBox" in clear_blk and "setDefaultButton(cancelPb)" in clear_blk
          and "setAutoDefault(false)" in clear_blk and "m_pendingHistory.clear()" in clear_blk,
          "L50: 历史清空须二次确认、默认取消、autoDefault=false 且同步清数据源")
+    main_clear_blk = slice_between(logd, "logClearButton", "logExportButton", 3000)
+    need("QMessageBox" in main_clear_blk and "setDefaultButton(cancelPb)" in main_clear_blk
+         and "setAutoDefault(false)" in main_clear_blk and "clearLog()" in main_clear_blk,
+         "L58: 运行日志清空须二次确认、默认取消、autoDefault=false 并调用 clearLog()")
     sh = function_body(logd, "LogDock::showHistoryDialog")
     need("setPlainText(" in sh and "appendLogLine(" not in sh and "setWindowTitle" not in sh,
          "L50: 历史窗口须批量一次性回填（setPlainText）而非逐行 appendLogLine")
@@ -163,7 +167,9 @@ def findings_from_texts(texts: dict[str, str]) -> list[str]:
          and "unpolish" in sc and "polish" in sc,
          "L53: CheckedLabel::setChecked 须同步 selected 属性/无障碍描述/polish")
     sa = function_body(cl, "MultiAreaLabel::setAreaSelected")
-    need("setChecked(" in sa, "L53: setAreaSelected 须经 setChecked 同步全部格子")
+    ssync = function_body(cl, "MultiAreaLabel::syncSelectionState")
+    need("syncSelectionState()" in sa and "setChecked(" in (sa + ssync),
+         "L53/L64: setAreaSelected 须经 syncSelectionState/setChecked 同步全部格子")
     saan = function_body(cl, "MultiAreaLabel::setAreaAccessibleName")
     need('areaList[area]->setAccessibleDescription(tr("未选"));' not in saan,
          "L53: setAreaAccessibleName 不得无条件把已选描述覆盖为未选")
@@ -289,6 +295,9 @@ GOOD: dict[str, str] = {
     """,
     "logdock": """
         void ctor() {
+            mainClearPb->setObjectName(QStringLiteral("logClearButton"));
+            { QMessageBox box; box.setDefaultButton(cancelPb); cancelPb->setAutoDefault(false); clearLog(); }
+            logExport->setObjectName(QStringLiteral("logExportButton"));
             m_historyDialog->setWindowTitle(tr("历史提交记录"));
             m_historyBrowser->setPlaceholderText(tr("暂无历史提交记录"));
             historyClearPb->setObjectName(QStringLiteral("logHistoryClearButton"));
@@ -321,7 +330,8 @@ GOOD: dict[str, str] = {
             setProperty("selected", checked); setAccessibleDescription(checked ? a : b);
             style()->unpolish(this); style()->polish(this);
         }
-        void MultiAreaLabel::setAreaSelected(int area) { areaList[area]->setChecked(true); }
+        void MultiAreaLabel::setAreaSelected(int area) { areaSel = area; syncSelectionState(); }
+        void MultiAreaLabel::syncSelectionState() { for (int i=0;i<count;i++) areaList[i]->setChecked(i == areaSel); }
         void MultiAreaLabel::setAreaAccessibleName(int area, const QString &name) {
             areaList[area]->setAccessibleDescription(areaList[area]->property("selected").toBool() ? a : b);
         }

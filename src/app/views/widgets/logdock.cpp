@@ -5,6 +5,9 @@
 #include <QComboBox>
 #include <QDateTime>
 #include <QDialog>
+#include <QDir>
+#include <QFile>
+#include <QFileDialog>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -17,6 +20,7 @@
 #include <QTextCharFormat>
 #include <QTextCursor>
 #include <QTextDocument>
+#include <QTextStream>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <utility>
@@ -128,7 +132,18 @@ LogDock::LogDock(QWidget *parent)
     m_browser = new QPlainTextEdit;
     m_browser->setObjectName(QStringLiteral("logBrowser"));
     m_browser->setReadOnly(true);
+    m_browser->setPlaceholderText(tr("暂无运行日志"));
     m_browser->document()->setMaximumBlockCount(5000);  // 长时间挂机时限制日志行数
+
+    // L58：参照 LineChartView 的 m_emptyLabel，过滤零命中提示用透明点击穿透的覆盖层，
+    // 不写进文档（避免“显示 1 / N 条”假象和复制污染）。颜色走 QSS #logFilterEmptyHint。
+    m_filterEmptyLabel = new QLabel(m_browser->viewport());
+    m_filterEmptyLabel->setObjectName(QStringLiteral("logFilterEmptyHint"));
+    m_filterEmptyLabel->setAlignment(Qt::AlignCenter);
+    m_filterEmptyLabel->setWordWrap(true);
+    m_filterEmptyLabel->setAttribute(Qt::WA_TransparentForMouseEvents);
+    m_filterEmptyLabel->hide();
+    m_browser->viewport()->installEventFilter(this);
 
     m_latencyChart = new LineChartView;
     // M7：LineChartView 继承 QDialog（默认带 Qt::Window 标志），直接塞进布局仍是窗口类型，
@@ -202,10 +217,39 @@ LogDock::LogDock(QWidget *parent)
     refreshFilterState();
 
     QPushButton *clearPb = new QPushButton(tr("清空日志"));
-    clearPb->setToolTip(tr("清空运行日志，不影响历史提交"));
+    clearPb->setObjectName(QStringLiteral("logClearButton"));
+    clearPb->setToolTip(tr("清空运行日志，不影响历史提交（操作前确认）"));
     clearPb->setAccessibleName(tr("清空运行日志"));
-    connect(clearPb, &QPushButton::clicked, this, &LogDock::clearLog);
+    connect(clearPb, &QPushButton::clicked, this, [this]() {
+        if (m_logEntries.empty()) {
+            clearLog();
+            return;
+        }
+        QMessageBox box(QMessageBox::Warning, tr("清空运行日志"),
+                        tr("确定要清空当前 %1 条运行日志吗？（不影响历史提交记录）")
+                            .arg(static_cast<int>(m_logEntries.size())),
+                        QMessageBox::NoButton, this);
+        QPushButton *cancelPb = box.addButton(tr("取消"), QMessageBox::RejectRole);
+        QPushButton *okPb = box.addButton(tr("确认清空"), QMessageBox::DestructiveRole);
+        cancelPb->setAutoDefault(false);
+        okPb->setAutoDefault(false);
+        box.setDefaultButton(cancelPb);
+        cancelPb->setDefault(true);
+        box.exec();
+        if (box.clickedButton() == okPb) {
+            clearLog();
+        }
+    });
     toolbar->addWidget(clearPb);
+
+    QPushButton *exportLogPb = new QPushButton(tr("导出日志"));
+    exportLogPb->setObjectName(QStringLiteral("logExportButton"));
+    exportLogPb->setToolTip(tr("把当前显示的日志导出到文本文件"));
+    exportLogPb->setAccessibleName(tr("导出运行日志"));
+    connect(exportLogPb, &QPushButton::clicked, this, [this]() {
+        exportTextToFile(QStringLiteral("yunying-log.txt"), m_browser->toPlainText(), this);
+    });
+    toolbar->addWidget(exportLogPb);
 
     QPushButton *historyPb = new QPushButton(tr("历史提交"));
     historyPb->setToolTip(tr("查看抢票/候补期间的历史提交记录"));
@@ -223,7 +267,8 @@ LogDock::LogDock(QWidget *parent)
     m_historyDialog = new QDialog(this);
     m_historyDialog->setObjectName(QStringLiteral("logHistoryDialog"));
     m_historyDialog->setWindowTitle(tr("历史提交记录"));
-    m_historyDialog->resize(860, 520);
+    m_historyDialog->setMinimumSize(720, 480);
+    m_historyDialog->resize(960, 600);
     m_historyBrowser = new QPlainTextEdit;
     m_historyBrowser->setObjectName(QStringLiteral("logHistoryBrowser"));
     m_historyBrowser->setReadOnly(true);
@@ -263,7 +308,22 @@ LogDock::LogDock(QWidget *parent)
         m_historyBrowser->clear();
         refreshHistoryDialogTitle();
     });
+    QPushButton *historyExportPb = new QPushButton(tr("导出"));
+    historyExportPb->setObjectName(QStringLiteral("logHistoryExportButton"));
+    historyExportPb->setToolTip(tr("把全部历史提交记录导出到文本文件"));
+    historyExportPb->setAccessibleName(tr("导出历史提交记录"));
+    historyExportPb->setEnabled(false);
+    connect(historyExportPb, &QPushButton::clicked, this, [this]() {
+        QStringList lines;
+        lines.reserve(static_cast<int>(m_pendingHistory.size()));
+        for (const auto &entry : m_pendingHistory) {
+            lines.append(entry.first);
+        }
+        exportTextToFile(QStringLiteral("yunying-history.txt"),
+                         lines.join(QLatin1Char('\n')), m_historyDialog);
+    });
     hlayout->addStretch();
+    hlayout->addWidget(historyExportPb);
     hlayout->addWidget(historyClearPb);
     hlayout->addStretch();
     vlayout->addLayout(hlayout);
@@ -277,6 +337,17 @@ LogDock::LogDock(QWidget *parent)
             m_searchLe->selectAll();
         }
     });
+    positionFilterEmptyLabel();
+    refreshHistoryDialogTitle();
+}
+
+bool LogDock::eventFilter(QObject *watched, QEvent *event)
+{
+    if (event != nullptr && event->type() == QEvent::Resize
+            && m_browser != nullptr && watched == m_browser->viewport()) {
+        positionFilterEmptyLabel();
+    }
+    return QWidget::eventFilter(watched, event);
 }
 
 void LogDock::appendLog(const QString &text)
@@ -290,6 +361,7 @@ void LogDock::appendLog(const QString &text)
         }
         if (m_historyDialog != nullptr && m_historyDialog->isVisible()) {
             appendLogLine(m_historyBrowser, line, QColor());
+            refreshHistoryDialogTitle();
         }
     }
 }
@@ -317,6 +389,7 @@ void LogDock::onBusMessage(const QDateTime &timestamp, const QString &text)
         }
         if (m_historyDialog != nullptr && m_historyDialog->isVisible()) {
             appendLogLine(m_historyBrowser, line, QColor());
+            refreshHistoryDialogTitle();
         }
     }
 }
@@ -407,6 +480,53 @@ void LogDock::refreshFilterFeedback()
     m_countLabel->setToolTip(m_shownCount == 0 && total > 0
                                  ? tr("没有匹配的日志，试试清除过滤或换个关键字")
                                  : tr("按级别过滤与关键字搜索后的命中数"));
+    positionFilterEmptyLabel();
+}
+
+void LogDock::positionFilterEmptyLabel()
+{
+    if (m_filterEmptyLabel == nullptr || m_browser == nullptr) {
+        return;
+    }
+    m_filterEmptyLabel->setGeometry(m_browser->viewport()->rect());
+    // 过滤零命中才盖覆盖层；整体为空交给 QPlainTextEdit 原生 placeholderText 显示，
+    // 两者不会叠字。
+    if (m_shownCount == 0 && !m_logEntries.empty()) {
+        m_filterEmptyLabel->setText(tr("没有匹配的日志，试试清除过滤或换个关键字"));
+        m_filterEmptyLabel->show();
+        m_filterEmptyLabel->raise();
+    } else {
+        m_filterEmptyLabel->hide();
+    }
+}
+
+void LogDock::exportTextToFile(const QString &defaultName, const QString &content,
+                               QWidget *parentWidget)
+{
+    const QString suggested = QDir::homePath() + QLatin1Char('/') + defaultName;
+    const QString path = QFileDialog::getSaveFileName(
+        parentWidget, tr("导出日志"), suggested,
+        tr("文本文件 (*.txt *.log);;所有文件 (*)"));
+    if (path.isEmpty()) {
+        return;
+    }
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        QMessageBox::warning(parentWidget, tr("导出日志失败"),
+                             tr("无法写入文件：%1\n%2").arg(path, file.errorString()));
+        return;
+    }
+    QTextStream out(&file);
+    out << content;
+    if (!content.endsWith(QLatin1Char('\n'))) {
+        out << QLatin1Char('\n');
+    }
+    out.flush();
+    if (file.error() != QFileDevice::NoError) {
+        QMessageBox::warning(parentWidget, tr("导出日志失败"),
+                             tr("写入文件时出错：%1").arg(file.errorString()));
+    }
+    file.close();
 }
 
 void LogDock::updateLatency(int d)
@@ -420,6 +540,11 @@ void LogDock::refreshHistoryDialogTitle()
         m_historyDialog->setWindowTitle(m_pendingHistory.empty()
             ? tr("历史提交记录（空）")
             : tr("历史提交记录（%1 条）").arg(static_cast<int>(m_pendingHistory.size())));
+        QPushButton *exportPb = m_historyDialog->findChild<QPushButton *>(
+            QStringLiteral("logHistoryExportButton"));
+        if (exportPb != nullptr) {
+            exportPb->setEnabled(!m_pendingHistory.empty());
+        }
     }
 }
 

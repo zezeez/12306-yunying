@@ -12,6 +12,7 @@ namespace core { class LogBus; }
 
 class QComboBox;
 class QDialog;
+class QEvent;
 class QLabel;
 class QLineEdit;
 class QPlainTextEdit;
@@ -51,6 +52,9 @@ public:
     // 打开后日志形如 "...消息 (+123ms)"，用于核对事件队列是否积压；核对完关掉即可。
     void setShowQueueLag(bool show);
 
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override;
+
 private slots:
     // 总线消息携带生产端时间戳，显示时不得改用当前时刻。
     void onBusMessage(const QDateTime &timestamp, const QString &text);
@@ -75,8 +79,12 @@ private:
     QComboBox *m_filterCb = nullptr;
     QLineEdit *m_searchLe = nullptr;
     QLabel *m_countLabel = nullptr;    // P1-36：显示 N / 5000 条
+    QLabel *m_filterEmptyLabel = nullptr;  // L58：零命中覆盖层（不进文档，不污染复制）
     QTimer *m_searchDebounce = nullptr;
     void refreshHistoryDialogTitle();
+    // L58：参照 LineChartView::refreshEmptyState 的过滤零命中覆盖层定位与显隐。
+    void positionFilterEmptyLabel();
+    void exportTextToFile(const QString &defaultName, const QString &content, QWidget *parentWidget);
     // #3：缓存的筛选状态（refreshFilterState 更新）。
     QString m_filterMode;
     QString m_filterKeyword;

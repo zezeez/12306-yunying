@@ -23,6 +23,8 @@ private:
     // P1-35：悬停读数 + 按时间段逐行显示的说明文字（M29）。
     void showBarTooltip(bool hovered, int index, QBarSet *barset);
     void refreshSummary();
+    // L65：横轴显示短标签，摘要/悬停仍用完整“N 小时前”文案。
+    QString hourBucketFullText(int index) const;
 
     QVector<QBarSet *> dataSet;
     QBarSeries *series;

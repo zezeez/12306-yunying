@@ -3,6 +3,16 @@
 #include <QApplication>
 #include <QAction>
 #include <QDockWidget>
+#include <QBarCategoryAxis>
+#include <QToolButton>
+#include <QMenu>
+#include <QImage>
+#include <QHBoxLayout>
+#include <QFile>
+#include <QComboBox>
+#include <QChartView>
+#include <QChart>
+#include <QCalendarWidget>
 #include <QGuiApplication>
 #include <QKeySequence>
 #include <QLabel>
@@ -15,6 +25,7 @@
 #include <QTimer>
 #include <QWidget>
 
+#include "app/charts/barchart.h"
 #include "app/presentation/traintablecontroller.h"
 #include "app/shell/mainwindow.h"
 #include "app/shell/mainwindow_parts.h"
@@ -173,6 +184,9 @@ private slots:
     void versionDialogEscCloseAndEnterAllSettleFalse();
     void validationFailureKeepsNonEmptyResultTableRows();
     void historyDialogClearsOnlyAfterConfirmAndBatchLoads();
+    void barChartShortLabelsMinimumSizeAndFullSummary();
+    void logFilterOverlayMainClearConfirmAndHistoryExport();
+    void moreButtonsAndCalendarIndicatorRenderArrows();
 };
 
 void ShellSmokeTest::constructRestoresClampedGeometryAndShellContracts()
@@ -585,6 +599,190 @@ void ShellSmokeTest::historyDialogClearsOnlyAfterConfirmAndBatchLoads()
     dock.showHistoryDialog();
     QVERIFY(browser->toPlainText().isEmpty());
     historyDialog->close();
+}
+
+void ShellSmokeTest::barChartShortLabelsMinimumSizeAndFullSummary()
+{
+    BarChartView chart;
+    QChartView *cv = chart.findChild<QChartView *>();
+    QVERIFY(cv != nullptr && cv->chart() != nullptr);
+    const QList<QAbstractAxis *> axes = cv->chart()->axes(Qt::Horizontal);
+    QVERIFY(!axes.isEmpty());
+    QBarCategoryAxis *axisX = qobject_cast<QBarCategoryAxis *>(axes.first());
+    QVERIFY(axisX != nullptr);
+
+    QStringList expected;
+    expected << QStringLiteral("现在");
+    for (int i = 1; i < 12; ++i) {
+        expected << QStringLiteral("%1h").arg(i);
+    }
+    QCOMPARE(axisX->categories(), expected);
+    QCOMPARE(axisX->titleText(), QStringLiteral("小时前"));
+    QCOMPARE(chart.minimumSize(), QSize(720, 420));
+
+    QLabel *summary = chart.findChild<QLabel *>(QStringLiteral("chartSummary"));
+    QVERIFY(summary != nullptr);
+    const QStringList lines = summary->text().split(QLatin1Char('\n'));
+    QCOMPARE(lines.size(), 12);
+    QVERIFY(lines.at(0).startsWith(QStringLiteral("现在：提交")));
+    QVERIFY(lines.at(1).startsWith(QStringLiteral("1 小时前：提交")));
+    QVERIFY(lines.at(11).startsWith(QStringLiteral("11 小时前：提交")));
+}
+
+void ShellSmokeTest::logFilterOverlayMainClearConfirmAndHistoryExport()
+{
+    LogDock dock;
+    dock.resize(820, 340);
+    dock.show();
+    QApplication::processEvents();
+
+    QPlainTextEdit *browser = dock.findChild<QPlainTextEdit *>(QStringLiteral("logBrowser"));
+    QLabel *overlay = dock.findChild<QLabel *>(QStringLiteral("logFilterEmptyHint"));
+    QLabel *countLabel = dock.findChild<QLabel *>(QStringLiteral("logCountLabel"));
+    QVERIFY(browser != nullptr && overlay != nullptr && countLabel != nullptr);
+    QVERIFY(!overlay->isVisible());
+    QVERIFY(!browser->placeholderText().isEmpty());
+
+    dock.appendLog(QStringLiteral("info one"));
+    dock.appendLog(QStringLiteral("info two"));
+    dock.appendLog(QStringLiteral("info three"));
+    QCOMPARE(browser->document()->blockCount(), 3);
+    QVERIFY(!overlay->isVisible());
+
+    QComboBox *filterCb = nullptr;
+    for (QComboBox *cb : dock.findChildren<QComboBox *>()) {
+        if (cb->findData(QStringLiteral("error")) >= 0) {
+            filterCb = cb;
+            break;
+        }
+    }
+    QVERIFY(filterCb != nullptr);
+    filterCb->setCurrentIndex(filterCb->findData(QStringLiteral("error")));
+    QApplication::processEvents();
+
+    // 过滤零命中：覆盖层显示但不写入文档，文档仍为空、计数为 0 / 3。
+    QVERIFY(overlay->isVisible());
+    QVERIFY(overlay->text().contains(QStringLiteral("没有匹配")));
+    QCOMPARE(browser->toPlainText(), QString());
+    QVERIFY(countLabel->text().contains(QStringLiteral("0 / 3")));
+    QCOMPARE(overlay->geometry(), browser->viewport()->rect());
+
+    // 缩放后覆盖层仍跟随 viewport。
+    dock.resize(880, 380);
+    QApplication::processEvents();
+    QCOMPARE(overlay->geometry(), browser->viewport()->rect());
+
+    filterCb->setCurrentIndex(filterCb->findData(QStringLiteral("all")));
+    QApplication::processEvents();
+    QVERIFY(!overlay->isVisible());
+    QVERIFY(!browser->toPlainText().isEmpty());
+
+    // 主运行日志“清空日志”按钮：取消保留、确认清空。
+    QPushButton *clearPb = dock.findChild<QPushButton *>(QStringLiteral("logClearButton"));
+    QVERIFY(clearPb != nullptr);
+    clickModalButtonByTextLater(QStringLiteral("取消"));
+    clearPb->click();
+    QCOMPARE(browser->document()->blockCount(), 3);
+    clickModalButtonByTextLater(QStringLiteral("确认清空"));
+    clearPb->click();
+    QVERIFY(browser->toPlainText().isEmpty());
+    QVERIFY(!overlay->isVisible());
+
+    // 历史提交窗口：合理默认尺寸/最小尺寸、标题、空态 placeholder 与导出按钮状态。
+    QDialog *hd = dock.findChild<QDialog *>(QStringLiteral("logHistoryDialog"));
+    QPlainTextEdit *hb = dock.findChild<QPlainTextEdit *>(QStringLiteral("logHistoryBrowser"));
+    QPushButton *exportPb = dock.findChild<QPushButton *>(QStringLiteral("logHistoryExportButton"));
+    QVERIFY(hd != nullptr && hb != nullptr && exportPb != nullptr);
+    QVERIFY(hd->minimumSize().width() >= 720 && hd->minimumSize().height() >= 480);
+    QVERIFY(!hb->placeholderText().isEmpty());
+    dock.showHistoryDialog();
+    QVERIFY(hd->windowTitle().contains(QStringLiteral("历史提交记录")));
+    QVERIFY(!exportPb->isEnabled());
+    hd->hide();
+
+    dock.setFlowBusyChecker([]() { return true; });
+    dock.appendLog(QStringLiteral("submit-payload"));
+    dock.showHistoryDialog();
+    QVERIFY(hd->isVisible());
+    QVERIFY(hd->windowTitle().contains(QStringLiteral("1")));
+    QVERIFY(exportPb->isEnabled());
+    QVERIFY(hd->width() >= 900 && hd->height() >= 540);
+    hd->close();
+}
+
+void ShellSmokeTest::moreButtonsAndCalendarIndicatorRenderArrows()
+{
+    QFile f(QStringLiteral(":/res/main.qss"));
+    QVERIFY(f.open(QFile::ReadOnly));
+    const QString qss = QString::fromUtf8(f.readAll());
+    QVERIFY(!qss.contains(QStringLiteral("image: none")));
+    QVERIFY(qss.contains(QStringLiteral("QToolButton#moreButton::menu-indicator")));
+    QVERIFY(qss.contains(QStringLiteral("QToolButton#headerMoreButton::menu-indicator")));
+    QVERIFY(qss.contains(QStringLiteral("QTabBar::tab:focus")));
+    QVERIFY(qss.contains(QStringLiteral("QPlainTextEdit:focus")));
+
+    QWidget host;
+    host.setStyleSheet(qss);
+    host.resize(640, 160);
+    QHBoxLayout *lay = new QHBoxLayout(&host);
+
+    QToolButton *b1 = new QToolButton(&host);
+    b1->setObjectName(QStringLiteral("moreButton"));
+    b1->setText(QStringLiteral("更多"));
+    b1->setPopupMode(QToolButton::InstantPopup);
+    QMenu *m1 = new QMenu(b1);
+    m1->addAction(QStringLiteral("a"));
+    b1->setMenu(m1);
+    lay->addWidget(b1);
+
+    QToolButton *b2 = new QToolButton(&host);
+    b2->setObjectName(QStringLiteral("headerMoreButton"));
+    b2->setText(QStringLiteral("更多"));
+    b2->setPopupMode(QToolButton::InstantPopup);
+    QMenu *m2 = new QMenu(b2);
+    m2->addAction(QStringLiteral("b"));
+    b2->setMenu(m2);
+    lay->addWidget(b2);
+
+    QCalendarWidget *cal = new QCalendarWidget(&host);
+    lay->addWidget(cal);
+    host.show();
+    QApplication::processEvents();
+
+    const auto countDarkPixelsInBand = [](const QImage &img, int xStart, int xEnd) {
+        int count = 0;
+        for (int y = 0; y < img.height(); ++y) {
+            for (int x = qMax(0, xStart); x < qMin(img.width(), xEnd); ++x) {
+                if (qRed(img.pixel(x, y)) < 220) {
+                    ++count;
+                }
+            }
+        }
+        return count;
+    };
+
+    for (QToolButton *btn : {b1, b2}) {
+        QVERIFY(btn->menu() != nullptr);
+        QVERIFY(!btn->text().contains(QChar(0x25BE)));  // ▾ 由 ::menu-indicator 画，不写进文案
+        btn->setFixedSize(btn->sizeHint().expandedTo(QSize(96, 32)));
+        QApplication::processEvents();
+        const QImage img = btn->grab().toImage().convertToFormat(QImage::Format_RGB32);
+        // menu-indicator 规则：width 12、right 5（留 2px 余量扫描右侧 20px 带内右侧区域）。
+        const int dark = countDarkPixelsInBand(img, img.width() - 20, img.width() - 3);
+        QVERIFY2(dark >= 6, qPrintable(QStringLiteral("button %1 indicator dark pixels=%2 size=%3x%4")
+                                         .arg(btn->objectName()).arg(dark)
+                                         .arg(img.width()).arg(img.height())));
+    }
+
+    QToolButton *monthBtn = cal->findChild<QToolButton *>(QStringLiteral("qt_calendar_monthbutton"));
+    QVERIFY(monthBtn != nullptr);
+    monthBtn->setText(QStringLiteral("1"));  // 排除文字干扰，右带内深色像素只能来自下拉箭头
+    monthBtn->updateGeometry();
+    QApplication::processEvents();
+    const QImage mImg = monthBtn->grab().toImage().convertToFormat(QImage::Format_RGB32);
+    const int mDark = countDarkPixelsInBand(mImg, mImg.width() - 20, mImg.width() - 1);
+    QVERIFY2(mDark >= 4, qPrintable(QStringLiteral("month indicator dark pixels=%1 size=%2x%3")
+                                      .arg(mDark).arg(mImg.width()).arg(mImg.height())));
 }
 
 int main(int argc, char *argv[])

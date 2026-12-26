@@ -232,7 +232,8 @@ QueryPanel::QueryPanel(const ConfigData *config, StationDirectory *directory, co
 
     // 窄窗口收纳：菜单里的开关与面板按钮双向同步，功能不因隐藏而丢失。
     m_morePb = new QToolButton;
-    m_morePb->setText(tr("更多 ▾"));
+    // L46：下拉箭头交给 QToolButton 的 ::menu-indicator 绘制，文案不再写死“▾”。
+    m_morePb->setText(tr("更多"));
     m_morePb->setObjectName(QStringLiteral("moreButton"));
     m_morePb->setPopupMode(QToolButton::InstantPopup);
     m_morePb->setToolTip(tr("显示选项、自动刷新与扩展查询入口"));
@@ -294,7 +295,7 @@ void QueryPanel::appendWidget(QWidget *w)
     m_row->addWidget(w);
     if (w != nullptr) {
         m_extraWidgets.append(w);
-        // L55：窄窗收纳时隐藏了扩展控件，必须在“更多 ▾”里提供同等入口。
+        // L55：窄窗收纳时隐藏了扩展控件，必须在“更多”菜单里提供同等入口。
         if (m_moreMenu != nullptr && !m_extraWidgetActions.contains(w)) {
             if (!m_extraMenuSeparatorAdded) {
                 m_moreMenu->addSeparator();
