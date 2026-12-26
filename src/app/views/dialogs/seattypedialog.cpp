@@ -161,6 +161,13 @@ void SeatTypeDialog::setUp()
 
     outvLayout->addLayout(vLayout4);
 
+    // L60：抢票中席别锁定提示与策略下一轮生效说明。
+    m_lockHint = new QLabel(tr("抢票进行中，席别选择已锁定；席别策略的修改将于下一轮生效"), this);
+    m_lockHint->setObjectName(QStringLiteral("grabLockHint"));
+    m_lockHint->setWordWrap(true);
+    m_lockHint->hide();
+    outvLayout->addWidget(m_lockHint);
+
     // M25：即时生效弹窗改文案“完成”+ settingsHint，不提供“取消”误导撤销预期。
     QLabel *closeHint = new QLabel(tr("更改即时生效，关闭即可"), this);
     closeHint->setObjectName(QStringLiteral("settingsHint"));
@@ -226,9 +233,22 @@ void SeatTypeDialog::syncSelection()
 void SeatTypeDialog::enterGrabTicketMode()
 {
     dListWidget->setDisableEdit();
+    if (m_lockHint != nullptr) {
+        m_lockHint->show();
+    }
+    for (QRadioButton *rb : findChildren<QRadioButton *>()) {
+        rb->setAttribute(Qt::WA_AlwaysShowToolTips, true);
+        rb->setToolTip(tr("策略选项即时保存，当前修改将于下一轮生效（本轮已按快照冻结）"));
+    }
 }
 
 void SeatTypeDialog::exitGrabTicketMode()
 {
     dListWidget->setEnableEdit();
+    if (m_lockHint != nullptr) {
+        m_lockHint->hide();
+    }
+    for (QRadioButton *rb : findChildren<QRadioButton *>()) {
+        rb->setToolTip(QString());
+    }
 }

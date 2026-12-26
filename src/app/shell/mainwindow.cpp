@@ -753,8 +753,9 @@ void MainWindow::connectServiceEvents()
             ? _("已在浏览器中打开支付页面，请在浏览器中完成支付")
             : _("打开支付页面失败，请前往12306网站或12306手机APP完成支付");
         formatOutput(message);
+        // L47：支付页打开失败的重试必须重新请求/打开支付页，不能回落成查余票。
         showToast({message, opened ? core::FeedbackSeverity::Info : core::FeedbackSeverity::Error,
-                   !opened});
+                   !opened, core::ToastAction::RetryPaymentPage});
         if (!opened && m_logDockWidget != nullptr) {
             m_logDockWidget->setVisible(true);
         }
@@ -951,7 +952,10 @@ void MainWindow::createCentralWidget()
     m_resultSummary->setObjectName(QStringLiteral("resultSummary"));
     QPushButton *refreshPb = new QPushButton(tr("刷新"));
     refreshPb->setObjectName(QStringLiteral("linkButton"));
-    refreshPb->setToolTip(tr("立即刷新余票（F5）"));
+    // L42：链接样式按钮也保证足够的点击热区与键盘可聚焦轮廓。
+    refreshPb->setMinimumSize(56, 28);
+    refreshPb->setCursor(Qt::PointingHandCursor);
+    refreshPb->setToolTip(tr("立即刷新余票（F5）；查询或抢票进行中会提示"));
     refreshPb->setAccessibleName(tr("刷新余票"));
     connect(refreshPb, &QPushButton::clicked, this, &MainWindow::queryTicket);
     resultHeader->addWidget(resultTitle);
@@ -1004,33 +1008,15 @@ void MainWindow::createCentralWidget()
     m_payPageTimer->setSingleShot(true);
     m_payPageTimer->setInterval(12 * 1000);
     connect(m_payPageTimer, &QTimer::timeout, this, [this]() {
+        m_payQueryBusy = false;
         if (m_successBannerPayPb != nullptr) {
             m_successBannerPayPb->setEnabled(true);
             m_successBannerPayPb->setText(tr("去支付"));
         }
         showToast({tr("获取支付页面超时，请重试或前往 12306 官网订单页"),
-                   core::FeedbackSeverity::Error, false});
+                   core::FeedbackSeverity::Error, true, core::ToastAction::RetryPaymentPage});
     });
-    connect(payPb, &QPushButton::clicked, this, [this, payPb]() {
-        payPb->setEnabled(false);
-        payPb->setText(tr("获取支付页…"));
-        m_payPageTimer->start();
-        showToast({tr("正在获取支付页面…"), core::FeedbackSeverity::Info, false});
-        statusBar()->showMessage(tr("正在获取支付页面…"), 8000);
-        if (m_executor != nullptr && m_payService != nullptr) {
-            // 按通知类型走现有支付链路：候补兑现查候补待支付订单，普通出票查未支付订单。
-            const bool candidate = m_lastTicketedKind == core::notify::TicketedKind::Candidate;
-            m_executor->post([pay = m_payService, candidate]() {
-                if (candidate) {
-                    pay->cqueryQueue();
-                } else {
-                    pay->queryNoCompleteOrder();
-                }
-            });
-        } else {
-            QDesktopServices::openUrl(QUrl(_("https://kyfw.12306.cn/otn/order/queryOrder")));
-        }
-    });
+    connect(payPb, &QPushButton::clicked, this, &MainWindow::requestPaymentPage);
     QPushButton *dismissPb = new QPushButton(tr("稍后处理"));
     connect(dismissPb, &QPushButton::clicked, this, &MainWindow::hideTicketedBanner);
     successLayout->addWidget(dismissPb);
@@ -1177,6 +1163,8 @@ void MainWindow::createCentralWidget()
             [this](const QString &link) {
                 if (link == QStringLiteral("retry")) {
                     queryTicket();
+                } else if (link == QStringLiteral("retry-payment")) {
+                    requestPaymentPage();
                 } else if (link == QStringLiteral("log")) {
                     if (m_logDock != nullptr) {
                         m_logDock->focusErrorLogs();
@@ -1512,6 +1500,37 @@ bool MainWindow::hasStationNameCompleter()
     return m_query->hasCompleter();
 }
 
+void MainWindow::requestPaymentPage()
+{
+    // L47：去支付按钮与 Toast“重试（支付页）”共用同一入口，防止重试错查余票。
+    if (m_payQueryBusy) {
+        return;
+    }
+    m_payQueryBusy = true;
+    if (m_successBannerPayPb != nullptr) {
+        m_successBannerPayPb->setEnabled(false);
+        m_successBannerPayPb->setText(tr("获取支付页…"));
+    }
+    if (m_payPageTimer != nullptr) {
+        m_payPageTimer->start();
+    }
+    showToast({tr("正在获取支付页面…"), core::FeedbackSeverity::Info, false});
+    statusBar()->showMessage(tr("正在获取支付页面…"), 8000);
+    if (m_executor != nullptr && m_payService != nullptr) {
+        const bool candidate = m_lastTicketedKind == core::notify::TicketedKind::Candidate;
+        m_executor->post([pay = m_payService, candidate]() {
+            if (candidate) {
+                pay->cqueryQueue();
+            } else {
+                pay->queryNoCompleteOrder();
+            }
+        });
+    } else {
+        m_payQueryBusy = false;
+        QDesktopServices::openUrl(QUrl(_("https://kyfw.12306.cn/otn/order/queryOrder")));
+    }
+}
+
 void MainWindow::toggleGrabWithValidation()
 {
     if (m_grab == nullptr) {
@@ -1524,9 +1543,12 @@ void MainWindow::toggleGrabWithValidation()
     }
     // 与查询/F5/自动刷新共用同一套出发/到达站与三字码校验，避免抢票入口绕过校验空转。
     if (m_query != nullptr && !m_query->prepareQueryCondition()) {
+        // L70：校验失败保留上一轮非空结果（字段标红与提示已由 prepareQueryCondition 给出），
+        // 不再 setQueryError 清表导致右侧清单与表格失配。
         if (m_table != nullptr) {
-            m_table->setQueryError(tr("站名无效或站点目录尚未就绪，请检查后重试"));
+            m_table->settleResultTableOnFailure(tr("站名无效或站点目录尚未就绪，请检查后重试"));
         }
+        statusBar()->showMessage(tr("站名校验未通过，已保留上次查询结果"), 5000);
         return;
     }
     m_grab->toggle();
@@ -1543,9 +1565,10 @@ void MainWindow::queryTicket()
         return;
     }
     if (m_query != nullptr && !m_query->prepareQueryCondition(!autoRefresh)) {
-        // 自动刷新遇到无效草稿时静默跳过本拍，不调用 setQueryError 清掉现有结果。
+        // 自动刷新遇到无效草稿时静默跳过本拍；手动查询（L70）保留非空旧结果。
         if (!autoRefresh && m_table != nullptr) {
-            m_table->setQueryError(tr("站名无效或站点目录尚未就绪，请检查后重试"));
+            m_table->settleResultTableOnFailure(tr("站名无效或站点目录尚未就绪，请检查后重试"));
+            statusBar()->showMessage(tr("站名校验未通过，已保留上次查询结果"), 5000);
         }
         return;
     }
@@ -1595,6 +1618,16 @@ void MainWindow::queryTicket()
             if (m_grabBannerPresenter != nullptr) {
                 m_grabBannerPresenter->noteRound();
             }
+        } else if (!autoRefresh) {
+            // L42：手动刷新/点击标题栏“刷新”被单飞或抢票轮询挡下时给出可见反馈，
+            // 不再静默无反应；自动刷新拍被跳过仍静默，避免定时 Toast 刷屏。
+            const QString busyHint = (m_grab != nullptr && m_grab->isActive())
+                                         ? tr("抢票轮询进行中，手动刷新已跳过，请稍后再试")
+                                         : (m_querySession.roundActive()
+                                                ? tr("查询进行中，请稍候…")
+                                                : tr("当前查询流程繁忙，请稍候再试"));
+            showToast({busyHint, core::FeedbackSeverity::Info, false});
+            statusBar()->showMessage(busyHint, 3000);
         }
     } else {
         formatOutput(_("出发站或到达站的站点识别码为空！"));
@@ -1875,6 +1908,11 @@ void MainWindow::closeEvent(QCloseEvent *event)
                         QMessageBox::NoButton, this);
         QPushButton *stay = box.addButton(tr("继续抢票"), QMessageBox::AcceptRole);
         QPushButton *quit = box.addButton(tr("停止并退出"), QMessageBox::DestructiveRole);
+        // L45：主次/危险动作视觉分级；保留默认按钮为“继续抢票”。
+        stay->setObjectName(QStringLiteral("secondaryButton"));
+        quit->setObjectName(QStringLiteral("dangerButton"));
+        stay->setAutoDefault(false);
+        quit->setAutoDefault(false);
         box.setDefaultButton(stay);
         box.exec();
         if (box.clickedButton() == stay) {

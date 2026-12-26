@@ -8,6 +8,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollBar>
@@ -220,19 +221,47 @@ LogDock::LogDock(QWidget *parent)
 
     // 历史提交窗口：和运行日志分开保留，抢票期间才有内容。
     m_historyDialog = new QDialog(this);
+    m_historyDialog->setObjectName(QStringLiteral("logHistoryDialog"));
+    m_historyDialog->setWindowTitle(tr("历史提交记录"));
+    m_historyDialog->resize(860, 520);
     m_historyBrowser = new QPlainTextEdit;
     m_historyBrowser->setObjectName(QStringLiteral("logHistoryBrowser"));
     m_historyBrowser->setReadOnly(true);
+    m_historyBrowser->setPlaceholderText(tr("暂无历史提交记录；抢票/候补提交后会汇总在这里"));
     m_historyBrowser->document()->setMaximumBlockCount(5000);
 
     QVBoxLayout *vlayout = new QVBoxLayout;
     vlayout->addWidget(m_historyBrowser);
     QHBoxLayout *hlayout = new QHBoxLayout;
     QPushButton *historyClearPb = new QPushButton(tr("清空"));
+    historyClearPb->setObjectName(QStringLiteral("logHistoryClearButton"));
+    historyClearPb->setToolTip(tr("清空全部历史提交记录（操作前会再次确认）"));
+    historyClearPb->setAccessibleName(tr("清空历史提交记录"));
     connect(historyClearPb, &QPushButton::clicked, this, [this]() {
+        if (m_pendingHistory.empty()) {
+            m_historyBrowser->clear();
+            refreshHistoryDialogTitle();
+            return;
+        }
+        // L50：清空历史不可恢复，必须二次确认且默认“取消”、按钮不抢回车默认。
+        QMessageBox box(QMessageBox::Warning, tr("清空历史提交记录"),
+                        tr("确定要清空全部 %1 条历史提交记录吗？此操作不可恢复。")
+                            .arg(static_cast<int>(m_pendingHistory.size())),
+                        QMessageBox::NoButton, m_historyDialog);
+        QPushButton *cancelPb = box.addButton(tr("取消"), QMessageBox::RejectRole);
+        QPushButton *okPb = box.addButton(tr("确认清空"), QMessageBox::DestructiveRole);
+        cancelPb->setAutoDefault(false);
+        okPb->setAutoDefault(false);
+        box.setDefaultButton(cancelPb);
+        cancelPb->setDefault(true);
+        box.exec();
+        if (box.clickedButton() != okPb) {
+            return;
+        }
         // 历史窗口的清空必须同步清数据源，否则重开时旧行复活。
         m_pendingHistory.clear();
         m_historyBrowser->clear();
+        refreshHistoryDialogTitle();
     });
     hlayout->addStretch();
     hlayout->addWidget(historyClearPb);
@@ -385,12 +414,31 @@ void LogDock::updateLatency(int d)
     m_latencyChart->update(d);
 }
 
+void LogDock::refreshHistoryDialogTitle()
+{
+    if (m_historyDialog != nullptr) {
+        m_historyDialog->setWindowTitle(m_pendingHistory.empty()
+            ? tr("历史提交记录（空）")
+            : tr("历史提交记录（%1 条）").arg(static_cast<int>(m_pendingHistory.size())));
+    }
+}
+
 void LogDock::showHistoryDialog()
 {
-    // #3：惰性渲染——隐藏期间累积的行在打开时一次性回填。
-    m_historyBrowser->clear();
-    for (const auto &entry : m_pendingHistory) {
-        appendLogLine(m_historyBrowser, entry.first, entry.second);
+    // L50：惰性渲染——隐藏期间累积的行在打开时一次性批量回填，
+    // 不再逐行 appendLogLine 触发 5000 次文本游标/布局更新。
+    refreshHistoryDialogTitle();
+    if (m_historyBrowser != nullptr) {
+        QStringList lines;
+        lines.reserve(static_cast<int>(m_pendingHistory.size()));
+        for (const auto &entry : m_pendingHistory) {
+            lines.append(entry.first);
+        }
+        m_historyBrowser->setUpdatesEnabled(false);
+        m_historyBrowser->setPlainText(lines.join(QLatin1Char('\n')));
+        m_historyBrowser->setUpdatesEnabled(true);
+        m_historyBrowser->verticalScrollBar()->setValue(
+            m_historyBrowser->verticalScrollBar()->maximum());
     }
     m_historyDialog->show();
     m_historyDialog->raise();

@@ -78,6 +78,7 @@ private:
     QTimeEdit *m_timeEdit2 = nullptr;
     QLabel *m_windowHint = nullptr;
     QTimer *m_windowHintTimer = nullptr;
+    QLabel *m_lockHint = nullptr;   // L60：抢票中锁定与策略下一轮生效说明
 };
 
 #endif // TRAINNODIALOG_H

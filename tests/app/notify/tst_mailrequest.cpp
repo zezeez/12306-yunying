@@ -2,6 +2,10 @@
 
 #include <QApplication>
 #include <QCheckBox>
+#include <QCloseEvent>
+#include <QComboBox>
+#include <QMessageBox>
+#include <QTimer>
 #include <QGuiApplication>
 #include <QLabel>
 #include <QPushButton>
@@ -93,6 +97,7 @@ private slots:
     // M35/M36：真实 SettingDialog 构建与非空 NotificationService 信号接线测试。
     void settingDialogBuildsSevenPagesAndSyncsCategory();
     void settingDialogWireServiceEventsDeliversServiceSignals();
+    void cdnNodeDirtyHighlightAndCloseReminderAreConsistent();
 
 private:
     // 一个不会连服务器的会话：只用来占住会话指针。
@@ -439,6 +444,88 @@ void MailRequestTest::settingDialogWireServiceEventsDeliversServiceSignals()
     emit notifications.wxNotifyStatus(QStringLiteral("微信通知发送失败"));
     QTRY_COMPARE_WITH_TIMEOUT(wxLabel->text(), QStringLiteral("微信通知发送失败"), 3000);
     QCOMPARE(wxLabel->property("state").toString(), QStringLiteral("error"));
+}
+
+void MailRequestTest::cdnNodeDirtyHighlightAndCloseReminderAreConsistent()
+{
+    ConfigData config;
+    core::ConfigService settings;
+    settings.setValue(core::kSettingsDialogTabIndex, 0);
+    settings.setValue(core::kSettingsDialogGeometry, QByteArray());
+    core::LogBus log;
+    app::NotificationService notifications(nullptr, nullptr, &config, &log);
+
+    SettingDialog dialog(&notifications, &config, settings);
+    dialog.setUp();
+
+    bool shellHintOk = false;
+    for (QLabel *lab : dialog.findChildren<QLabel *>(QStringLiteral("settingsHint"), Qt::FindDirectChildrenOnly)) {
+        if (lab->text().contains(QStringLiteral("带“应用”按钮的项需点击后生效"))) {
+            shellHintOk = true;
+        }
+    }
+    QVERIFY(shellHintOk);
+
+    QComboBox *cdnCombo = dialog.findChild<QComboBox *>(QStringLiteral("cdnNodeCombo"));
+    QPushButton *applyPb = dialog.findChild<QPushButton *>(QStringLiteral("cdnApplyButton"));
+    QVERIFY(cdnCombo != nullptr && applyPb != nullptr);
+    if (cdnCombo->count() < 2) {
+        dialog.appendCdnDnsAddresses(QStringList{QStringLiteral("1.1.1.1"), QStringLiteral("2.2.2.2")});
+    }
+    QVERIFY(cdnCombo->count() >= 2);
+    QVERIFY(!applyPb->property("dirty").toBool());
+
+    QSignalSpy cdnChangedSpy(&dialog, &SettingDialog::cdnConfigChanged);
+    const int changedBefore = cdnChangedSpy.count();
+    const int otherIndex = (cdnCombo->currentIndex() + 1) % cdnCombo->count();
+    cdnCombo->setCurrentIndex(otherIndex);
+    // 方案 B：切下拉只写配置并标 dirty，不自动触发代理重启；提示“应用后生效”。
+    QCOMPARE(cdnChangedSpy.count(), changedBefore);
+    QVERIFY(applyPb->property("dirty").toBool());
+
+    // 点击应用：dirty 清除；CDN 启用时投递一次 cdnConfigChanged。
+    for (QCheckBox *cb : dialog.findChildren<QCheckBox *>()) {
+        if (cb->text().contains(QStringLiteral("启用 CDN"))) {
+            cb->setChecked(true);
+        }
+    }
+    const int beforeApply = cdnChangedSpy.count();
+    applyPb->click();
+    QVERIFY(!applyPb->property("dirty").toBool());
+    QCOMPARE(cdnChangedSpy.count(), beforeApply + 1);
+
+    // 未应用时关窗：默认按钮是“返回应用”，点它后窗口保持打开；点“仍要关闭”才关闭。
+    const int indexBefore = cdnCombo->currentIndex();
+    cdnCombo->setCurrentIndex((indexBefore + 1) % cdnCombo->count());
+    QVERIFY(applyPb->property("dirty").toBool());
+    dialog.show();
+
+    QTimer::singleShot(0, []() {
+        QWidget *modal = QApplication::activeModalWidget();
+        if (modal == nullptr) return;
+        for (QPushButton *b : modal->findChildren<QPushButton *>()) {
+            if (b->text() == QStringLiteral("返回应用")) {
+                b->click();
+                return;
+            }
+        }
+    });
+    QVERIFY(!dialog.close());
+    QVERIFY(dialog.isVisible());
+    QVERIFY(applyPb->property("dirty").toBool());
+
+    QTimer::singleShot(0, []() {
+        QWidget *modal = QApplication::activeModalWidget();
+        if (modal == nullptr) return;
+        for (QPushButton *b : modal->findChildren<QPushButton *>()) {
+            if (b->text() == QStringLiteral("仍要关闭")) {
+                b->click();
+                return;
+            }
+        }
+    });
+    QVERIFY(dialog.close());
+    QVERIFY(!dialog.isVisible());
 }
 
 int main(int argc, char *argv[])

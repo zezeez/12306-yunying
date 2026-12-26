@@ -9,6 +9,7 @@ namespace net { class NetworkExecutor; }
 class IQueryService;
 class SelectionModel;
 class ConfigData;
+class QLabel;
 namespace core { class ConfigService; }
 
 class PassengerDialog : public QDialog
@@ -62,6 +63,7 @@ private:
     const ConfigData *m_config = nullptr;
     core::ConfigService &m_configService;
     bool m_refreshBusy = false;
+    QLabel *m_lockHint = nullptr;   // L60：抢票中锁定与策略下一轮生效说明
 };
 
 #endif // PASSENGERDIALOG_H

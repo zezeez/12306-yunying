@@ -288,6 +288,11 @@ void SelectionPanel::addTrains(const QList<core::TrainChoice> &choices)
     m_selectionModel->endBatch();
 }
 
+void SelectionPanel::replaceKnownTrains(const QList<core::TrainChoice> &choices)
+{
+    m_selectionModel->replaceKnownTrains(choices);
+}
+
 void SelectionPanel::finishAddingTrains()
 {
     if (m_trainNoDialog) {
@@ -485,11 +490,11 @@ void SelectionPanel::refreshSummaries()
                                              .arg(passengers.size())
                                              .arg(brief(passengers)));
 
+    // L56：按用户选择顺序原样输出 trainKeyText（自带完整括号），不再删左括号或字典序重排。
     QStringList trains;
-    for (const core::TrainIdentifyKey &key : m_selectionModel->trainSet()) {
-        trains.append(core::trainKeyText(key).remove(QLatin1Char('(')));
+    for (const core::TrainIdentifyKey &key : m_selectionModel->trainList()) {
+        trains.append(core::trainKeyText(key));
     }
-    trains.sort();
     m_trainTips->setElidedText(trains.isEmpty()
                                    ? checklistUnselectedText(m_trainNoDialog->candidateCount())
                                    : QObject::tr("已选 %1 趟：%2").arg(trains.size()).arg(brief(trains)));

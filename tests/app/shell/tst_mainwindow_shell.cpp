@@ -8,18 +8,30 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenuBar>
+#include <QMessageBox>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScreen>
+#include <QTimer>
 #include <QWidget>
 
+#include "app/presentation/traintablecontroller.h"
 #include "app/shell/mainwindow.h"
 #include "app/shell/mainwindow_parts.h"
+#include "app/views/dialogs/logindialog.h"
+#include "app/views/flowview.h"
+#include "app/views/widgets/logdock.h"
 #include "app/views/widgets/querypanel.h"
+#include "app/views/traintablecolumn.h"
+#include "app/flows/flow_signals.h"
 #include "core/config/config_keys.h"
 #include "core/config/config_service.h"
 #include "core/config/configdata.h"
+#include "core/domain/station_directory.h"
+#include "core/domain/train_fields.h"
 #include "core/log/log_bus.h"
 #include "core/payflow/payflow.h"
+#include "core/protocol/ticketqueryresult.h"
 #include "net/common/netmetrics.h"
 #include "net/contracts/ipayservice.h"
 #include "net/contracts/isupportservice.h"
@@ -43,8 +55,10 @@ public:
 class FakePayService : public IPayService
 {
 public:
-    void queryNoCompleteOrder() override {}
-    void cqueryQueue() override {}
+    int queryNoCompleteOrderCalls = 0;
+    int cqueryQueueCalls = 0;
+    void queryNoCompleteOrder() override { ++queryNoCompleteOrderCalls; }
+    void cqueryQueue() override { ++cqueryQueueCalls; }
     void warmPublicIp() override {}
     void payAfterOrderSucceeded() override {}
     void payAfterCandidateSucceeded() override {}
@@ -66,6 +80,84 @@ QAction *findActionByShortcut(QObject *root, const QKeySequence &seq)
     }
     return nullptr;
 }
+
+class BusyOrderFlowService : public FakeOrderFlowService
+{
+public:
+    bool busyFlag = false;
+    bool isBusy() const override { return busyFlag; }
+};
+
+StationDirectory shellStationDirectory()
+{
+    StationDirectory directory;
+    directory.codeByName.insert(QStringLiteral("北京"), QStringLiteral("VAP"));
+    directory.codeByName.insert(QStringLiteral("上海"), QStringLiteral("SHH"));
+    directory.entries.append({QByteArrayLiteral("北京"), QByteArrayLiteral("VAP"),
+                              QByteArrayLiteral("beijing"), QByteArrayLiteral("bj")});
+    directory.entries.append({QByteArrayLiteral("上海"), QByteArrayLiteral("SHH"),
+                              QByteArrayLiteral("shanghai"), QByteArrayLiteral("sh")});
+    return directory;
+}
+
+void configureStations(ConfigData &config)
+{
+    config.userConfig.staFromName = QStringLiteral("北京");
+    config.userConfig.staToName = QStringLiteral("上海");
+    config.setStationCodes(QStringLiteral("VAP"), QStringLiteral("SHH"));
+}
+
+QStringList shellRawTrain(const QString &code, const QString &startTime)
+{
+    QStringList train;
+    train.resize(int(ETRAININFOMAX));
+    train[ESECRETSTR] = QStringLiteral("secret-") + code;
+    train[ETRAINNO] = QStringLiteral("train-no-") + code;
+    train[ESTATIONTRAINCODE] = code;
+    train[ESTARTSTATIONTELECODE] = QStringLiteral("BJP");
+    train[EENDSTATIONTELECODE] = QStringLiteral("SHH");
+    train[EFROMSTATIONTELECODE] = QStringLiteral("BJP");
+    train[ETOSTATIONTELECODE] = QStringLiteral("SHH");
+    train[ESTARTTIME] = startTime;
+    train[EARRIVETIME] = QStringLiteral("12:00");
+    train[ESPENDTIME] = QStringLiteral("04:00");
+    train[ECANWEBBUY] = QStringLiteral("Y");
+    train[EDWFLAG] = QStringLiteral("5#0#0#0#0#0");
+    for (int field = int(EGGNUM); field < int(EYPEX); ++field) {
+        train[field] = QStringLiteral("*");
+    }
+    train[EZENUM] = QStringLiteral("有");
+    return train;
+}
+
+bool hasButtonWithText(QObject *root, const QString &text)
+{
+    if (root == nullptr) {
+        return false;
+    }
+    for (QPushButton *b : root->findChildren<QPushButton *>()) {
+        if (b->text() == text) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void clickModalButtonByTextLater(const QString &text)
+{
+    QTimer::singleShot(0, [text]() {
+        QWidget *modal = QApplication::activeModalWidget();
+        if (modal == nullptr) {
+            return;
+        }
+        for (QPushButton *b : modal->findChildren<QPushButton *>()) {
+            if (b->text() == text) {
+                b->click();
+                return;
+            }
+        }
+    });
+}
 } // namespace
 
 class ShellSmokeTest : public QObject
@@ -75,6 +167,12 @@ class ShellSmokeTest : public QObject
 private slots:
     void constructRestoresClampedGeometryAndShellContracts();
     void toastPositionsAtHostBottomCenterOnFirstShowAndQueue();
+    void refreshLinkBusyShowsToastAndHasLargerHitArea();
+    void toastPaymentRetryLinkUsesPaymentAction();
+    void sessionExpiredReportsSessionLossAndRestoresLoginButton();
+    void versionDialogEscCloseAndEnterAllSettleFalse();
+    void validationFailureKeepsNonEmptyResultTableRows();
+    void historyDialogClearsOnlyAfterConfirmAndBatchLoads();
 };
 
 void ShellSmokeTest::constructRestoresClampedGeometryAndShellContracts()
@@ -211,6 +309,282 @@ void ShellSmokeTest::toastPositionsAtHostBottomCenterOnFirstShowAndQueue()
     QVERIFY(label.pos() != QPoint(0, 0));
     QVERIFY(label.y() > host.height() / 2);
     host.hide();
+}
+
+void ShellSmokeTest::refreshLinkBusyShowsToastAndHasLargerHitArea()
+{
+    ConfigData config;
+    core::ConfigService configService;
+    core::LogBus logBus;
+    configService.setValue(core::kMainWindowGeometry, QByteArray());
+    configureStations(config);
+
+    net::NetworkExecutor executor;
+    NetMetrics metrics;
+    FakeSupportService support;
+    FakeLoginService login;
+    FakePayService pay;
+    FakeQueryService query;
+    BusyOrderFlowService orderFlow;
+
+    MainWindow window(&executor, &metrics, &logBus, &support, &login, &pay,
+                      &query, &orderFlow, &config, configService, nullptr);
+    window.setStationNameCompleter(shellStationDirectory());
+    window.show();
+
+    QPushButton *refreshPb = nullptr;
+    for (QPushButton *b : window.findChildren<QPushButton *>(QStringLiteral("linkButton"))) {
+        if (b->text() == QStringLiteral("刷新")) {
+            refreshPb = b;
+            break;
+        }
+    }
+    QVERIFY(refreshPb != nullptr);
+    QVERIFY(refreshPb->minimumWidth() >= 50);
+    QVERIFY(refreshPb->minimumHeight() >= 26);
+
+    QLabel *toast = window.findChild<QLabel *>(QStringLiteral("toast"));
+    QVERIFY(toast != nullptr);
+
+    // 闲态点击刷新：发起正常查询（FakeQueryService 不回包，保持 roundActive=true），无忙态提示。
+    refreshPb->click();
+    QVERIFY(!toast->text().contains(QStringLiteral("进行中，请稍候")));
+
+    // 第二轮：上一轮查询在途 -> 手动刷新撞上 generation==0，给可见 Toast 提示。
+    refreshPb->click();
+    QVERIFY(!toast->isHidden());
+    QVERIFY(toast->text().contains(QStringLiteral("进行中")) || toast->text().contains(QStringLiteral("繁忙")));
+
+    window.hide();
+}
+
+void ShellSmokeTest::toastPaymentRetryLinkUsesPaymentAction()
+{
+    // 先直接验证 ToastPresenter 对 RetryPaymentPage 生成专用 href。
+    QWidget host;
+    host.resize(700, 500);
+    QLabel toastLabel(&host);
+    host.show();
+    app::ToastPresenter presenter(&toastLabel, &host);
+    presenter.show(core::FeedbackMessage{QStringLiteral("打开支付页面失败"),
+                                         core::FeedbackSeverity::Error, true,
+                                         core::ToastAction::RetryPaymentPage});
+    QVERIFY(toastLabel.text().contains(QStringLiteral("retry-payment")));
+    host.hide();
+
+    ConfigData config;
+    core::ConfigService configService;
+    core::LogBus logBus;
+    configService.setValue(core::kMainWindowGeometry, QByteArray());
+
+    net::NetworkExecutor executor;
+    NetMetrics metrics;
+    FakeSupportService support;
+    FakeLoginService login;
+    FakePayService pay;
+    FakeQueryService query;
+    FakeOrderFlowService orderFlow;
+
+    MainWindow window(&executor, &metrics, &logBus, &support, &login, &pay,
+                      &query, &orderFlow, &config, configService, nullptr);
+    QLabel *toast = window.findChild<QLabel *>(QStringLiteral("toast"));
+    QVERIFY(toast != nullptr);
+    // 点击 Toast 的“重试（支付页）”链接应重新请求支付页而非余票查询。
+    emit toast->linkActivated(QStringLiteral("retry-payment"));
+    QCOMPARE(pay.queryNoCompleteOrderCalls, 1);
+    QCOMPARE(pay.cqueryQueueCalls, 0);
+}
+
+void ShellSmokeTest::sessionExpiredReportsSessionLossAndRestoresLoginButton()
+{
+    ConfigData config;
+    core::ConfigService configService;
+    core::LogBus logBus;
+    configService.setValue(core::kMainWindowGeometry, QByteArray());
+
+    net::NetworkExecutor executor;
+    NetMetrics metrics;
+    FakeSupportService support;
+    FakeLoginService login;
+    FakePayService pay;
+    FakeQueryService query;
+    FakeOrderFlowService orderFlow;
+
+    MainWindow window(&executor, &metrics, &logBus, &support, &login, &pay,
+                      &query, &orderFlow, &config, configService, nullptr);
+    window.show();
+
+    // 生产启动时 SessionFlow::setUp() 会先初始化登录弹窗控件；这里补齐同样的前置步骤。
+    LoginDialog *loginDialog = window.findChild<LoginDialog *>();
+    QVERIFY(loginDialog != nullptr);
+    loginDialog->setUp();
+
+    // 模拟已登录成功：SessionFlow 切登录按钮为“注销”。
+    emit login.loginSucceeded();
+    QTRY_VERIFY_WITH_TIMEOUT(hasButtonWithText(&window, QStringLiteral("注销")), 3000);
+
+    // L49：乘车人查询发现 sessionExpired -> AppController 停抓票并向网络线程投递 reportSessionLost。
+    emit query.sessionExpired();
+    QTRY_COMPARE_WITH_TIMEOUT(login.sessionLostCalls, 1, 3000);
+
+    // LoginClient::reportSessionLost 随后发出 loginStateLost -> 界面切回“登录”而非停在“注销”。
+    emit login.loginStateLost();
+    QTRY_VERIFY_WITH_TIMEOUT(!hasButtonWithText(&window, QStringLiteral("注销"))
+                             && hasButtonWithText(&window, QStringLiteral("登录")), 3000);
+
+    window.hide();
+}
+
+void ShellSmokeTest::versionDialogEscCloseAndEnterAllSettleFalse()
+{
+    ConfigData config;
+    core::ConfigService service;
+    net::NetworkExecutor executor;
+    FakeLoginService login;
+    QWidget host;
+    host.resize(640, 480);
+    host.show();
+
+    app::FlowView flow(&executor, &login, &config, service, &host);
+
+    // 1. Esc 取消
+    bool called = false;
+    bool yes = true;
+    QTimer::singleShot(0, []() {
+        if (QWidget *m = QApplication::activeModalWidget()) {
+            QTest::keyClick(m, Qt::Key_Escape);
+        }
+    });
+    flow.showConfirmation(QStringLiteral("版本更新"), QStringLiteral("是否升级？"),
+                          FlowPromptStyle::VersionInfo,
+                          [&called, &yes](bool v) { called = true; yes = v; });
+    QVERIFY(called);
+    QVERIFY(!yes);
+
+    // 2. X 关闭（QDialog::close 等价）
+    called = false;
+    yes = true;
+    QTimer::singleShot(0, []() {
+        if (QWidget *m = QApplication::activeModalWidget()) {
+            m->close();
+        }
+    });
+    flow.showConfirmation(QStringLiteral("版本更新"), QStringLiteral("是否升级？"),
+                          FlowPromptStyle::VersionInfo,
+                          [&called, &yes](bool v) { called = true; yes = v; });
+    QVERIFY(called);
+    QVERIFY(!yes);
+
+    // 3. Enter 默认落在“否”上
+    called = false;
+    yes = true;
+    QTimer::singleShot(0, []() {
+        if (QWidget *m = QApplication::activeModalWidget()) {
+            bool sawDefaultNo = false;
+            for (QPushButton *b : m->findChildren<QPushButton *>()) {
+                if (b->text() == QStringLiteral("否") && b->isDefault()) {
+                    sawDefaultNo = true;
+                }
+            }
+            QVERIFY(sawDefaultNo);
+            QTest::keyClick(m, Qt::Key_Return);
+        }
+    });
+    flow.showConfirmation(QStringLiteral("版本更新"), QStringLiteral("是否升级？"),
+                          FlowPromptStyle::VersionInfo,
+                          [&called, &yes](bool v) { called = true; yes = v; });
+    QVERIFY(called);
+    QVERIFY(!yes);
+    host.hide();
+}
+
+void ShellSmokeTest::validationFailureKeepsNonEmptyResultTableRows()
+{
+    ConfigData config;
+    core::ConfigService configService;
+    core::LogBus logBus;
+    configService.setValue(core::kMainWindowGeometry, QByteArray());
+    configureStations(config);
+
+    net::NetworkExecutor executor;
+    NetMetrics metrics;
+    FakeSupportService support;
+    FakeLoginService login;
+    FakePayService pay;
+    FakeQueryService query;
+    BusyOrderFlowService orderFlow;
+
+    MainWindow window(&executor, &metrics, &logBus, &support, &login, &pay,
+                      &query, &orderFlow, &config, configService, nullptr);
+    window.setStationNameCompleter(shellStationDirectory());
+    window.show();
+
+    app::TrainTableController *table = window.findChild<app::TrainTableController *>();
+    QVERIFY(table != nullptr);
+    core::TicketQueryResult qr;
+    qr.stationMap.insert(QStringLiteral("BJP"), QStringLiteral("北京"));
+    qr.stationMap.insert(QStringLiteral("SHH"), QStringLiteral("上海"));
+    qr.trains.append(shellRawTrain(QStringLiteral("G123"), QStringLiteral("08:00")));
+    table->present(qr);
+    const int rowsBefore = table->view()->model()->rowCount();
+    QVERIFY(rowsBefore >= 1);
+
+    // L70：手动查询把站名改成非法值 -> 校验失败但表格保留上一轮非空结果。
+    QLineEdit *fromEdit = window.findChild<QLineEdit *>(QStringLiteral("fromStationEdit"));
+    QVERIFY(fromEdit != nullptr);
+    fromEdit->setText(QStringLiteral("不存在的车站XYZ123"));
+    QPushButton *queryPb = window.findChild<QPushButton *>(QStringLiteral("queryButton"));
+    QVERIFY(queryPb != nullptr);
+    queryPb->click();
+
+    QCOMPARE(table->view()->model()->rowCount(), rowsBefore);
+    QLabel *errorLabel = window.findChild<QLabel *>(QStringLiteral("fieldError"));
+    QVERIFY(errorLabel != nullptr);
+    QVERIFY(!errorLabel->text().isEmpty());
+    window.hide();
+}
+
+void ShellSmokeTest::historyDialogClearsOnlyAfterConfirmAndBatchLoads()
+{
+    LogDock dock;
+    dock.setFlowBusyChecker([]() { return true; });
+    for (int i = 0; i < 120; ++i) {
+        dock.appendLog(QStringLiteral("submit-line-%1").arg(i));
+    }
+
+    QDialog *historyDialog = dock.findChild<QDialog *>(QStringLiteral("logHistoryDialog"));
+    QPlainTextEdit *browser = dock.findChild<QPlainTextEdit *>(QStringLiteral("logHistoryBrowser"));
+    QPushButton *clearPb = dock.findChild<QPushButton *>(QStringLiteral("logHistoryClearButton"));
+    QVERIFY(historyDialog != nullptr && browser != nullptr && clearPb != nullptr);
+
+    dock.showHistoryDialog();
+    // 批量 setPlainText 一次性回填 120 行，无逐行重放多出的空块。
+    QCOMPARE(browser->document()->blockCount(), 120);
+    QVERIFY(historyDialog->windowTitle().contains(QStringLiteral("120")));
+    historyDialog->hide();
+
+    // 隐藏期间新增 30 行，重开一次批量回填 150 行。
+    for (int i = 120; i < 150; ++i) {
+        dock.appendLog(QStringLiteral("submit-line-%1").arg(i));
+    }
+    dock.showHistoryDialog();
+    QCOMPARE(browser->document()->blockCount(), 150);
+    QVERIFY(historyDialog->windowTitle().contains(QStringLiteral("150")));
+
+    // 取消清空：默认按钮为“取消”，点击后历史原样保留。
+    clickModalButtonByTextLater(QStringLiteral("取消"));
+    clearPb->click();
+    QCOMPARE(browser->document()->blockCount(), 150);
+    QVERIFY(historyDialog->isVisible());
+
+    // 确认清空：数据源与视图同步清空，重开不复活。
+    clickModalButtonByTextLater(QStringLiteral("确认清空"));
+    clearPb->click();
+    QVERIFY(browser->toPlainText().isEmpty());
+    historyDialog->close();
+    dock.showHistoryDialog();
+    QVERIFY(browser->toPlainText().isEmpty());
+    historyDialog->close();
 }
 
 int main(int argc, char *argv[])

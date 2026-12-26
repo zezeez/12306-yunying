@@ -8,6 +8,7 @@
 #include "core/session/sessiondata.h"
 #include "app/state/selectionmodel.h"
 #include <QWidget>
+#include <QColor>
 #include <QListWidget>
 #include <QLabel>
 #include <QVBoxLayout>
@@ -296,6 +297,13 @@ void TrainNoDialog::setUp()
     outvLayout->addLayout(hLayout2);
     outvLayout->addStretch();
 
+    // L60：抢票中列表锁定原因 + 策略/时间段修改下一轮生效说明。
+    m_lockHint = new QLabel(tr("抢票进行中，车次选择已锁定；提交策略与优先时间段的修改将于下一轮生效"), this);
+    m_lockHint->setObjectName(QStringLiteral("grabLockHint"));
+    m_lockHint->setWordWrap(true);
+    m_lockHint->hide();
+    outvLayout->addWidget(m_lockHint);
+
     // M25：与 SettingDialog 一致标明即时生效，按钮用“完成”而非“确定”。
     QLabel *closeHint = new QLabel(tr("更改即时生效，关闭即可"), this);
     closeHint->setObjectName(QStringLiteral("settingsHint"));
@@ -404,11 +412,32 @@ void TrainNoDialog::renderFromSnapshot()
     }
     QList<QPair<QString, core::TrainIdentifyKey> > right;
     for (const core::TrainIdentifyKey &key : snap.trains) {
-        right.append(qMakePair(snap.knownTrains.value(key), key));
+        // L69：本轮结果里已没有该车次时仍保留选中项，但用身份文本兜底显示并追加提示。
+        const bool listable = snap.knownTrains.contains(key);
+        const QString base = listable ? snap.knownTrains.value(key) : core::trainKeyText(key);
+        right.append(qMakePair(listable ? base : base + tr("（本轮无此车次）"), key));
     }
     {
         const QSignalBlocker blocker(m_list);
         TrainKeys::setContent(m_list, left, right);
+    }
+    if (QListWidget *rightList = m_list->findChild<QListWidget *>(QStringLiteral("doubleListRight"))) {
+        const int rows = qMin(rightList->count(), snap.trains.size());
+        for (int i = 0; i < rows; ++i) {
+            QListWidgetItem *item = rightList->item(i);
+            if (item == nullptr) {
+                continue;
+            }
+            const bool listable = snap.knownTrains.contains(snap.trains.at(i));
+            if (!listable) {
+                // 只标灰提示，不禁用条目——用户仍可把它移回左侧取消选中。
+                item->setForeground(QBrush(QColor(QStringLiteral("#475569"))));
+                item->setToolTip(tr("本轮查询结果中无此车次；已保留选中，可移回左侧取消"));
+            } else {
+                item->setData(Qt::ForegroundRole, QVariant());
+                item->setToolTip(item->text());
+            }
+        }
     }
     // 重绘只是输出：m_rendering 保持到 updateSelectedTips 结束，里面的
     // syncSelection 会直接返回，不会拿刚画出来的列表再反写一次模型——否则
@@ -446,9 +475,33 @@ void TrainNoDialog::syncSelection()
 void TrainNoDialog::enterGrabTicketMode()
 {
     m_list->setDisableEdit();
+    if (m_lockHint != nullptr) {
+        m_lockHint->show();
+    }
+    for (QRadioButton *rb : findChildren<QRadioButton *>()) {
+        rb->setAttribute(Qt::WA_AlwaysShowToolTips, true);
+        rb->setToolTip(tr("策略选项即时保存，当前修改将于下一轮生效（本轮已按快照冻结）"));
+    }
+    for (QTimeEdit *edit : {m_timeEdit1, m_timeEdit2}) {
+        if (edit != nullptr) {
+            edit->setAttribute(Qt::WA_AlwaysShowToolTips, true);
+            edit->setToolTip(tr("时间段策略修改将于下一轮生效"));
+        }
+    }
 }
 
 void TrainNoDialog::exitGrabTicketMode()
 {
     m_list->setEnableEdit();
+    if (m_lockHint != nullptr) {
+        m_lockHint->hide();
+    }
+    for (QRadioButton *rb : findChildren<QRadioButton *>()) {
+        rb->setToolTip(QString());
+    }
+    for (QTimeEdit *edit : {m_timeEdit1, m_timeEdit2}) {
+        if (edit != nullptr) {
+            edit->setToolTip(QString());
+        }
+    }
 }

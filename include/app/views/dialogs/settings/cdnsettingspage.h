@@ -52,6 +52,9 @@ public:
     // 避免 RoundToken 作废旧代次时把首项或新增项漏掉。
     void requestLocationsForPending();
 
+    // L61：是否有已选节点但尚未点击“应用节点”的更改（关窗提醒用）。
+    bool hasUnappliedChanges() const;
+
 signals:
     // 需要重启/停止本地代理子进程；由 SettingDialog 转给主窗口投递到网络线程。
     void cdnConfigChanged();
@@ -76,6 +79,7 @@ private:
     QStringList pendingLocationIps() const;
     void refreshSummary();
     void refreshControlsEnabled();
+    void setApplyDirty(bool dirty);
 
     QCheckBox *m_enableCb = nullptr;
     QSpinBox *m_portSb = nullptr;

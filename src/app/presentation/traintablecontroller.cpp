@@ -227,6 +227,13 @@ void TrainTableController::setFlowActive(bool active)
         m_remarkDelegate->setButtonsEnabled(!active);
     }
     m_view->setContextMenuPolicy(active ? Qt::NoContextMenu : Qt::CustomContextMenu);
+    // L52：常驻提示随锁定态同步说明原因，不再一边禁用表内按钮一边承诺可双击加入。
+    if (m_hintLabel != nullptr) {
+        m_hintLabel->setText(active
+            ? tr("抢票进行中，表格选择已锁定（双击/空格/表内预订按钮暂不可用）；停止抢票后可修改清单")
+            : tr("双击行或按空格加入/取消抢票清单 · 单击仅高亮当前行 · 右键可批量选中"));
+        m_hintLabel->setProperty("locked", active);
+    }
 }
 
 bool TrainTableController::canAddNewTrain(const QString &trainTime) const
@@ -283,7 +290,8 @@ TrainTablePresentInfo TrainTableController::present(const core::TicketQueryResul
                 choices.append(row.choice());
             }
         }
-        m_selection->addTrains(choices);
+        // L69：可选集合与本轮结果同源——先整体替换再收尾，旧的可选车次不会只增不删。
+        m_selection->replaceKnownTrains(choices);
         m_selection->finishAddingTrains();
     }
 
@@ -474,6 +482,35 @@ void TrainTableController::setDetailMode(bool detail)
         }
         applyStretchColumn();
     }
+    reconcileSortColumn();
+}
+
+void TrainTableController::reconcileSortColumn()
+{
+    if (m_view == nullptr || m_view->horizontalHeader() == nullptr) {
+        return;
+    }
+    QHeaderView *header = m_view->horizontalHeader();
+    const int sortColumn = header->sortIndicatorSection();
+    if (sortColumn < 0 || sortColumn >= ETRAINTABLECOLUMNENDTOTAL
+        || !m_view->isColumnHidden(sortColumn)) {
+        return;
+    }
+    // L54：席别列在精简模式被收起时，不能把排序箭头悄悄换成摘要列（摘要文本排序
+    // 与席别数值排序语义不同）；迁到恒可见的“车次”列并保持升降序。
+    int target = ETRAINNOCOL;
+    if (m_view->isColumnHidden(target)) {
+        target = -1;
+        for (int column = 0; column < ETRAINTABLECOLUMNENDTOTAL; ++column) {
+            if (!m_view->isColumnHidden(column)) {
+                target = column;
+                break;
+            }
+        }
+    }
+    if (target >= 0) {
+        m_view->sortByColumn(target, header->sortIndicatorOrder());
+    }
 }
 
 QByteArray TrainTableController::saveHeaderState() const
@@ -496,6 +533,7 @@ void TrainTableController::restoreHeaderState(const QByteArray &state)
     }
     m_view->setColumnHidden(ESEATSUMMARYCOL, m_detailMode);
     applyStretchColumn();
+    reconcileSortColumn();
     // 恢复的排序列若有效，马上重排一次，保证行序与箭头一致。
     const int sortColumn = header->sortIndicatorSection();
     if (sortColumn >= 0 && sortColumn < ETRAINTABLECOLUMNENDTOTAL

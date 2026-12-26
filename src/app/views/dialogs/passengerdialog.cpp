@@ -83,6 +83,13 @@ void PassengerDialog::setUp()
 
     outvLayout->addLayout(vLayout4);
 
+    // L60：抢票中除列表禁用外给出显式原因，并说明策略修改在下一轮生效。
+    m_lockHint = new QLabel(tr("抢票进行中，乘车人选择已锁定；提交策略的修改将于下一轮生效"), this);
+    m_lockHint->setObjectName(QStringLiteral("grabLockHint"));
+    m_lockHint->setWordWrap(true);
+    m_lockHint->hide();
+    outvLayout->addWidget(m_lockHint);
+
     QHBoxLayout *hLayout1 = new QHBoxLayout;
     hLayout1->addStretch();
     refreshPassengerPb = new QPushButton(tr("刷新"));
@@ -198,10 +205,25 @@ void PassengerDialog::enterGrabTicketMode()
 {
     dListWidget->setDisableEdit();
     refreshPassengerPb->setEnabled(false);
+    refreshPassengerPb->setToolTip(tr("抢票进行中已暂停刷新乘车人，停止抢票后可刷新"));
+    if (m_lockHint != nullptr) {
+        m_lockHint->show();
+    }
+    for (QRadioButton *rb : findChildren<QRadioButton *>()) {
+        rb->setAttribute(Qt::WA_AlwaysShowToolTips, true);
+        rb->setToolTip(tr("策略选项即时保存，当前修改将于下一轮生效（本轮已按快照冻结）"));
+    }
 }
 
 void PassengerDialog::exitGrabTicketMode()
 {
     dListWidget->setEnableEdit();
     refreshPassengerPb->setEnabled(true);
+    refreshPassengerPb->setToolTip(tr("若左侧乘车人未显示请刷新一遍"));
+    if (m_lockHint != nullptr) {
+        m_lockHint->hide();
+    }
+    for (QRadioButton *rb : findChildren<QRadioButton *>()) {
+        rb->setToolTip(QString());
+    }
 }

@@ -294,6 +294,29 @@ void QueryPanel::appendWidget(QWidget *w)
     m_row->addWidget(w);
     if (w != nullptr) {
         m_extraWidgets.append(w);
+        // L55：窄窗收纳时隐藏了扩展控件，必须在“更多 ▾”里提供同等入口。
+        if (m_moreMenu != nullptr && !m_extraWidgetActions.contains(w)) {
+            if (!m_extraMenuSeparatorAdded) {
+                m_moreMenu->addSeparator();
+                m_extraMenuSeparatorAdded = true;
+            }
+            const QPushButton *pb = qobject_cast<const QPushButton *>(w);
+            QString label = pb != nullptr ? pb->text() : w->accessibleName();
+            if (label.isEmpty()) {
+                label = w->toolTip();
+            }
+            QAction *action = m_moreMenu->addAction(label);
+            action->setEnabled(w->isEnabled());
+            m_extraWidgetActions.insert(w, action);
+            connect(action, &QAction::triggered, this, [w]() {
+                if (w == nullptr || !w->isEnabled()) {
+                    return;
+                }
+                if (QAbstractButton *b = qobject_cast<QAbstractButton *>(w)) {
+                    b->click();
+                }
+            });
+        }
     }
 }
 
@@ -566,6 +589,19 @@ void QueryPanel::syncMoreMenuFromState()
     if (m_refreshStatusAction != nullptr && m_refreshHint != nullptr) {
         m_refreshStatusAction->setText(tr("自动刷新：%1").arg(m_refreshHint->text()));
     }
+    for (auto it = m_extraWidgetActions.begin(); it != m_extraWidgetActions.end(); ++it) {
+        QWidget *w = it.key();
+        QAction *action = it.value();
+        if (w == nullptr || action == nullptr) {
+            continue;
+        }
+        const QPushButton *pb = qobject_cast<const QPushButton *>(w);
+        const QString label = pb != nullptr ? pb->text() : w->accessibleName();
+        if (!label.isEmpty() && action->text() != label) {
+            action->setText(label);
+        }
+        action->setEnabled(w->isEnabled());
+    }
 }
 
 void QueryPanel::setQueryRetry(bool retry)
@@ -595,6 +631,10 @@ void QueryPanel::updateControlEnabled()
     for (QWidget *w : m_extraWidgets) {
         if (w != nullptr) {
             w->setEnabled(enabled);
+            // 更多菜单里的扩展入口同步启用态，不出现菜单可点但控件被禁用的分叉。
+            if (QAction *action = m_extraWidgetActions.value(w, nullptr)) {
+                action->setEnabled(enabled);
+            }
         }
     }
 }

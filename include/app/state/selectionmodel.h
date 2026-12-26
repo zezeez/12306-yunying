@@ -66,6 +66,9 @@ public slots:
                    const QSet<core::TrainIdentifyKey> &trainSet);
     // 一次加入一趟可选车次：展示文本与车次号映射同时进来。
     void addKnownTrain(const core::TrainChoice &choice);
+    // L69：按本轮 listable 结果整体替换可选车次集合，剔除已不在结果中的旧候选，
+    // 不改动已选集合（本轮消失的已选车次保留并在视图标灰“本轮无此车次”）。
+    void replaceKnownTrains(const QList<core::TrainChoice> &choices);
     void selectTrains(const QList<core::TrainIdentifyKey> &keys);
     void unselectTrains(const QList<core::TrainIdentifyKey> &keys);
     void selectAllKnownTrains();

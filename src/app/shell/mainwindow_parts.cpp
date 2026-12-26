@@ -50,15 +50,34 @@ void ToastPresenter::show(const core::FeedbackMessage &message)
         if (m_toastQueue.size() >= 2) {
             const int pending = m_toastQueue.size() + 1;
             core::FeedbackSeverity worst = message.severity;
-            bool retryable = message.retryable;
-            for (const auto &queued : m_toastQueue) {
-                if (queued.severity == core::FeedbackSeverity::Error) {
+            // 只有所有可重试项的动作完全一致时才保留“重试”，否则退化为“查看日志”，
+            // 避免把支付页重试混进余票查询。
+            bool allSameAction = true;
+            bool firstActionSet = false;
+            bool anyRetryable = false;
+            core::ToastAction commonAction = message.toastAction;
+            auto collect = [&](const core::FeedbackMessage &m) {
+                if (m.severity == core::FeedbackSeverity::Error) {
                     worst = core::FeedbackSeverity::Error;
                 }
-                retryable = retryable || queued.retryable;
+                if (!m.retryable) {
+                    return;
+                }
+                anyRetryable = true;
+                if (!firstActionSet) {
+                    commonAction = m.toastAction;
+                    firstActionSet = true;
+                } else if (m.toastAction != commonAction) {
+                    allSameAction = false;
+                }
+            };
+            collect(message);
+            for (const auto &queued : m_toastQueue) {
+                collect(queued);
             }
+            const bool retryable = anyRetryable && allSameAction;
             m_toastQueue.clear();
-            m_toastQueue.append({tr("%1 条新消息").arg(pending), worst, retryable});
+            m_toastQueue.append({tr("%1 条新消息").arg(pending), worst, retryable, commonAction});
         } else {
             m_toastQueue.append(message);
         }
@@ -81,7 +100,11 @@ void ToastPresenter::showNow(const core::FeedbackMessage &message)
     const QColor linkColor = isError ? QColor(QStringLiteral("#FFFFFF"))
                                      : QColor(QStringLiteral("#8EBDE4"));
     if (message.retryable || isError) {
-        const QString action = message.retryable ? QStringLiteral("retry") : QStringLiteral("log");
+        const QString action = !message.retryable
+                                   ? QStringLiteral("log")
+                                   : (message.toastAction == core::ToastAction::RetryPaymentPage
+                                          ? QStringLiteral("retry-payment")
+                                          : QStringLiteral("retry"));
         const QString label = message.retryable ? tr("重试") : tr("查看日志");
         m_label->setTextFormat(Qt::RichText);
         m_label->setText(tr("%1 <a href='%2' style='color:%3; text-decoration:underline; font-weight:bold;'>[%4]</a>")

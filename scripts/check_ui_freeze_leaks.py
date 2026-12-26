@@ -146,8 +146,8 @@ def findings(root: Path) -> list[str]:
         problems.append("passengerdialog.cpp: enter/exitGrabTicketMode 未同步冻结/解冻 dListWidget（M38）")
 
     # N66：present 的 SelectionModel 更新受 !grabbing && !m_flowActive 守卫。
-    # M38：限定在该 if 块的作用域内部匹配，addTrains 与 finishAddingTrains 都必须在
-    # 同一个守卫块内，禁止正则跨过闭合大括号匹配到块外代码。
+    # M38/L69：限定在该 if 块的作用域内部匹配，replaceKnownTrains 与 finishAddingTrains
+    # 都必须在同一个守卫块内，禁止正则跨过闭合大括号匹配到块外代码。
     tt = strip_comments((root / "src/app/presentation/traintablecontroller.cpp").read_text(encoding="utf-8"))
     present = function_body(tt, "TrainTableController::present")
     guard_pat = re.compile(
@@ -155,12 +155,12 @@ def findings(root: Path) -> list[str]:
     guarded_ok = False
     for gm in guard_pat.finditer(present):
         block = _brace_block(present, gm.end() - 1)
-        if "addTrains" in block and "finishAddingTrains" in block:
+        if "replaceKnownTrains" in block and "finishAddingTrains" in block:
             guarded_ok = True
             break
     if not guarded_ok:
         problems.append(
-            "traintablecontroller.cpp present: addTrains/finishAddingTrains 须同在 grabbing/flow 守卫 if 块内（N66/M38）")
+            "traintablecontroller.cpp present: replaceKnownTrains/finishAddingTrains 须同在 grabbing/flow 守卫 if 块内（N66/M38/L69）")
 
     # N12：NotifyManager 析构 + 无屏幕早退 delete。
     nm = strip_comments((root / "lib/qt-notify/notifymanager.cpp").read_text(encoding="utf-8"))

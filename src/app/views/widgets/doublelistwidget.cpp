@@ -728,6 +728,21 @@ bool DoubleListWidget::disableEdit() const
 void DoubleListWidget::setDisableEdit()
 {
     isEdit = false;
+    // L60：禁用的六枚箭头按钮与列表在悬停/键盘聚焦时给出锁定原因（Qt 默认可对禁用控件出提示，
+    // 显式打开 WA_AlwaysShowToolTips 更稳妥），解冻后恢复原提示。
+    const QString suffix = tr("（抢票进行中已锁定，停止抢票后可修改）");
+    for (QWidget *w : {static_cast<QWidget *>(toLeftButton), static_cast<QWidget *>(toLeftButtonAll),
+                       static_cast<QWidget *>(toRightButton), static_cast<QWidget *>(toRightButtonAll),
+                       static_cast<QWidget *>(upButton), static_cast<QWidget *>(downButton),
+                       static_cast<QWidget *>(leftListWidget), static_cast<QWidget *>(rightListWidget)}) {
+        if (w == nullptr) {
+            continue;
+        }
+        w->setAttribute(Qt::WA_AlwaysShowToolTips, true);
+        if (!w->toolTip().contains(suffix)) {
+            w->setToolTip(w->toolTip() + suffix);
+        }
+    }
     toLeftButton->setEnabled(false);
     toLeftButtonAll->setEnabled(false);
     toRightButton->setEnabled(false);
@@ -739,6 +754,15 @@ void DoubleListWidget::setDisableEdit()
 void DoubleListWidget::setEnableEdit()
 {
     isEdit = true;
+    const QString suffix = tr("（抢票进行中已锁定，停止抢票后可修改）");
+    for (QWidget *w : {static_cast<QWidget *>(toLeftButton), static_cast<QWidget *>(toLeftButtonAll),
+                       static_cast<QWidget *>(toRightButton), static_cast<QWidget *>(toRightButtonAll),
+                       static_cast<QWidget *>(upButton), static_cast<QWidget *>(downButton),
+                       static_cast<QWidget *>(leftListWidget), static_cast<QWidget *>(rightListWidget)}) {
+        if (w != nullptr && w->toolTip().endsWith(suffix)) {
+            w->setToolTip(w->toolTip().left(w->toolTip().size() - suffix.size()));
+        }
+    }
     updateMoveEnable();
 }
 

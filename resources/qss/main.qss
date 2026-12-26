@@ -105,11 +105,12 @@ QLabel#checklistValue {
 
 QPushButton#linkButton {
   background: transparent;
-  border: none;
+  border: 1px solid transparent;
+  border-radius: 4px;
   color: #1F6FB2;
-  min-width: 0;
-  min-height: 0;
-  padding: 2px 4px;
+  min-width: 52px;
+  min-height: 26px;
+  padding: 3px 8px;
 }
 QPushButton#linkButton:hover {
   color: #154D7D;
@@ -166,6 +167,11 @@ QPushButton:focus {
   border-color: #1F6FB2;
   outline: none;
 }
+/* 默认按钮有清晰描边（尤其退出确认框的“继续抢票”），不只靠 autoDefault 猜。 */
+QPushButton:default {
+  border: 2px solid #1F6FB2;
+  font-weight: 600;
+}
 QPushButton:disabled {
   background-color: #EEF1F4;
   border-color: #DCE2E8;
@@ -180,6 +186,16 @@ QPushButton#queryButton {
   color: #FFFFFF;
   font-weight: 600;
 }
+QPushButton#cdnApplyButton[dirty="true"] {
+  background-color: #FEF3C7;
+  border: 2px solid #B45309;
+  color: #78350F;
+  font-weight: 600;
+}
+QPushButton#cdnApplyButton[dirty="true"]:hover {
+  background-color: #FDE68A;
+}
+
 QPushButton#primaryButton:hover,
 QPushButton#queryButton:hover {
   background-color: #1A5E99;
@@ -266,8 +282,9 @@ ClickLabel:focus, CheckedLabel:focus {
   outline: 1px solid #2F80C8;
   outline-offset: 1px;
 }
-ClickLabel[selected="true"] {
-  border-color: #1F6FB2;
+ClickLabel[selected="true"],
+CheckedLabel[selected="true"] {
+  border: 2px solid #1F6FB2;
   background-color: #D7EAFB;
 }
 

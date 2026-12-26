@@ -71,6 +71,12 @@ AppController::AppController(ILoginService *login, IQueryService *query,
             Qt::QueuedConnection);
     connect(m_query, &IQueryService::sessionExpired, this, [this]() {
         m_grab->stopGrab();
+        // L49：乘车人刷新等查询侧发现登录失效时，除停抓票外还要清登录会话并广播
+        // loginStateLost，让 SessionFlow 把登录按钮从“注销”切回未登录态。
+        // reportSessionLost() 有 requireNetworkThread 守卫，必须经 executor 投回网络线程。
+        if (m_executor != nullptr && m_login != nullptr) {
+            m_executor->post([login = m_login]() { login->reportSessionLost(); });
+        }
     });
     // 终态事实是唯一的失败入口：订单或候补走到失败终态时各发一次，
     // 失败原因（会话失效/瞬时/业务拒绝/协议错误）由 net 层带出来。

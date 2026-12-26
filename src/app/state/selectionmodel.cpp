@@ -194,6 +194,27 @@ void SelectionModel::addKnownTrain(const core::TrainChoice &choice)
     markDirty(DirtyKnown);
 }
 
+void SelectionModel::replaceKnownTrains(const QList<core::TrainChoice> &choices)
+{
+    QMap<core::TrainIdentifyKey, QString> nextKnown;
+    QMap<QString, QString> nextTrainNo;
+    for (const core::TrainChoice &choice : choices) {
+        const core::TrainIdentifyKey key = choice.label();
+        if (key.isEmpty()) {
+            continue;
+        }
+        nextKnown.insert(key, choice.displayLabel());
+        nextTrainNo.insert(choice.code, choice.trainNo);
+    }
+    if (nextKnown == m_knownTrains && nextTrainNo == m_trainNoMap) {
+        return;
+    }
+    m_knownTrains = nextKnown;
+    m_trainNoMap = nextTrainNo;
+    // m_trainList / m_trainSet 保持不变：已选车次不因本轮结果消失而丢选。
+    markDirty(DirtyKnown);
+}
+
 void SelectionModel::selectTrains(const QList<core::TrainIdentifyKey> &keys)
 {
     bool changed = false;

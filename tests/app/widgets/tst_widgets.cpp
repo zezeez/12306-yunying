@@ -8,12 +8,18 @@
 #include <QLibraryInfo>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QPlainTextEdit>
+#include <QToolButton>
 #include <QPushButton>
 #include <QHeaderView>
 #include <QTableView>
 #include <QStandardItemModel>
 #include <QGroupBox>
+#include <QHelpEvent>
+#include <QImage>
+#include <QMouseEvent>
+#include <QPainter>
 #include <QChartView>
 #include <QLineSeries>
 #include <QValueAxis>
@@ -278,6 +284,12 @@ private slots:
     void tableRefreshSelectionRemapAndSortStayConsistent();
     void selectionPanelInteractiveSummariesButtonsAndPush();
     void applyShowTypeKeepsInvalidRowsIntact();
+    void tableSortMigratesWhenColumnHiddenAndKnownTrainsReplaced();
+    void queryPanelCompactMoreMenuIncludesExtraActionAndSyncsEnabled();
+    void selectionSummaryPreservesTrainOrderAndBrackets();
+    void buttonDelegateTooltipsAndHoverPressedSelectedColorsWork();
+    void payMultiAreaLabelSelectionSyncsPropertyAndAccessibility();
+    void selectionDialogsShowGrabLockHintAndStrategyNextRoundTooltips();
 };
 
 void TstWidgets::reorderEmitsOrderChangedOnlyWhenMoved()
@@ -2113,6 +2125,345 @@ void TstWidgets::applyShowTypeKeepsInvalidRowsIntact()
         QCOMPARE(model->data(idx, Qt::ForegroundRole).value<QBrush>().color(), it.value().color);
         QCOMPARE(model->data(idx, Qt::ToolTipRole).toString(), it.value().tip);
         QCOMPARE(model->data(idx, ETRAINTABLESORTROLE).toLongLong(), it.value().sortKey);
+    }
+}
+
+void TstWidgets::tableSortMigratesWhenColumnHiddenAndKnownTrainsReplaced()
+{
+    ConfigData config;
+    core::ConfigService configService;
+    configService.setValue(core::kCandidateSettingCandidateTicket, false);
+    configService.setValue(core::kPaySettingActivePay, false);
+    net::NetworkExecutor executor;
+    FakeQueryService query;
+    RecordingOrderFlowService orderFlow;
+    SelectionPanel panel(&executor, &query, &orderFlow, &config, configService, nullptr);
+    panel.setUp();
+    core::LogBus log;
+    app::TrainTableController controller(&panel, &config, &log, nullptr);
+    controller.setShowPriceProvider([]() { return false; });
+    controller.view()->resize(1000, 500);
+    controller.setDetailMode(true);
+
+    core::TicketQueryResult qr1;
+    qr1.stationMap.insert(QStringLiteral("BJP"), QStringLiteral("北京"));
+    qr1.stationMap.insert(QStringLiteral("SHH"), QStringLiteral("上海"));
+    qr1.trains.append(makeWidgetTestRawTrain(QStringLiteral("G103"), QStringLiteral("09:00")));
+    qr1.trains.append(makeWidgetTestRawTrain(QStringLiteral("G101"), QStringLiteral("07:00")));
+    controller.present(qr1);
+
+    const core::TrainIdentifyKey keyG101 = core::trainLabel(QStringLiteral("G101"),
+                                                           QStringLiteral("北京"), QStringLiteral("上海"));
+    const core::TrainIdentifyKey keyG103 = core::trainLabel(QStringLiteral("G103"),
+                                                           QStringLiteral("北京"), QStringLiteral("上海"));
+    QVERIFY(panel.selection()->knownTrains().contains(keyG101));
+    QVERIFY(panel.selection()->knownTrains().contains(keyG103));
+
+    QSignalSpy knownSpy(panel.selection(), &SelectionModel::knownTrainsChanged);
+    panel.selectTrain(keyG101);
+
+    // L69：第二轮只剩 G103（比如时段/类型筛选后 listable 集合变小），旧候选被剔除，
+    // 但已选的 G101 保留选中并在车次弹窗标灰“本轮无此车次”。
+    core::TicketQueryResult qr2;
+    qr2.stationMap = qr1.stationMap;
+    qr2.trains.append(makeWidgetTestRawTrain(QStringLiteral("G103"), QStringLiteral("09:00")));
+    controller.present(qr2);
+
+    QVERIFY(knownSpy.count() >= 1);
+    QVERIFY(panel.selection()->knownTrains().contains(keyG103));
+    QVERIFY(!panel.selection()->knownTrains().contains(keyG101));
+    QVERIFY(panel.selection()->trainSet().contains(keyG101));
+
+    // 模型 knownTrains 变化同步发 selectionChanged，TrainNoDialog 已自动 renderFromSnapshot。
+    TrainNoDialog *dialog = panel.trainNoDialog();
+    QListWidget *rightList = dialog->findChild<QListWidget *>(QStringLiteral("doubleListRight"));
+    QVERIFY(rightList != nullptr);
+    QListWidgetItem *keptItem = nullptr;
+    for (int i = 0; i < rightList->count(); ++i) {
+        if (rightList->item(i)->text().contains(QStringLiteral("G101"))) {
+            keptItem = rightList->item(i);
+        }
+    }
+    QVERIFY(keptItem != nullptr);
+    QVERIFY(keptItem->text().contains(QStringLiteral("本轮无此车次")));
+    QVERIFY(keptItem->flags() & Qt::ItemIsEnabled);
+    QVERIFY(keptItem->text().contains(QStringLiteral("G101")));
+
+    // 再次回到可选集合：灰色/后缀提示随快照指纹变化解除。
+    controller.present(qr1);
+    bool foundBack = false;
+    for (int i = 0; i < rightList->count(); ++i) {
+        QListWidgetItem *it = rightList->item(i);
+        if (it->text().contains(QStringLiteral("G101"))) {
+            foundBack = true;
+            QVERIFY(!it->text().contains(QStringLiteral("本轮无此车次")));
+        }
+    }
+    QVERIFY(foundBack);
+
+    // L54：席别列排序后切精简模式，排序列迁到可见的 ETRAINNOCOL，不换成摘要列。
+    controller.view()->sortByColumn(ESECONDPRISEATCOL, Qt::DescendingOrder);
+    QHeaderView *header = controller.view()->horizontalHeader();
+    QCOMPARE(header->sortIndicatorSection(), ESECONDPRISEATCOL);
+
+    controller.setDetailMode(false);
+    QVERIFY(controller.view()->isColumnHidden(ESECONDPRISEATCOL));
+    const int migratedColumn = header->sortIndicatorSection();
+    QVERIFY(!controller.view()->isColumnHidden(migratedColumn));
+    QCOMPARE(migratedColumn, ETRAINNOCOL);
+    QCOMPARE(header->sortIndicatorOrder(), Qt::DescendingOrder);
+
+    // 恢复表头状态路径：恢复一个排序列被隐藏的表头状态同样收敛。
+    header->setSortIndicator(ESECONDPRISEATCOL, Qt::AscendingOrder);
+    const QByteArray compactState = controller.saveHeaderState();
+    controller.setDetailMode(true);
+    QVERIFY(!controller.view()->isColumnHidden(ESECONDPRISEATCOL));
+    controller.setDetailMode(false);
+    controller.restoreHeaderState(compactState);
+    const int restoredColumn = header->sortIndicatorSection();
+    QVERIFY(!controller.view()->isColumnHidden(restoredColumn));
+    QCOMPARE(restoredColumn, ETRAINNOCOL);
+}
+
+void TstWidgets::queryPanelCompactMoreMenuIncludesExtraActionAndSyncsEnabled()
+{
+    QueryPanelFixture f;
+    QPushButton extra(QStringLiteral("起售查询"));
+    extra.setAccessibleName(QStringLiteral("起售查询"));
+    f.panel.appendWidget(&extra);
+
+    QToolButton *morePb = f.panel.widget()->findChild<QToolButton *>(QStringLiteral("moreButton"));
+    QVERIFY(morePb != nullptr);
+    QMenu *moreMenu = morePb->menu();
+    QVERIFY(moreMenu != nullptr);
+
+    QAction *extraAction = nullptr;
+    for (QAction *a : moreMenu->actions()) {
+        if (a->text() == QStringLiteral("起售查询")) {
+            extraAction = a;
+        }
+    }
+    QVERIFY(extraAction != nullptr);
+
+    f.panel.setCompact(true);
+    QVERIFY(extra.isHidden());
+    QVERIFY(!morePb->isHidden());
+
+    // 菜单触发等价点击原按钮（原按钮即使隐藏也可通过 click 触发其信号）。
+    QSignalSpy clickedSpy(&extra, &QPushButton::clicked);
+    extraAction->trigger();
+    QCOMPARE(clickedSpy.count(), 1);
+
+    // 忙态下菜单入口与按钮启用态一致同步，解禁后恢复。
+    f.panel.setQueryBusy(true);
+    QVERIFY(!extra.isEnabled());
+    QVERIFY(!extraAction->isEnabled());
+    f.panel.setQueryBusy(false);
+    QVERIFY(extra.isEnabled());
+    QVERIFY(extraAction->isEnabled());
+}
+
+void TstWidgets::selectionSummaryPreservesTrainOrderAndBrackets()
+{
+    ConfigData config;
+    core::ConfigService configService;
+    configService.setValue(core::kCandidateSettingCandidateTicket, false);
+    configService.setValue(core::kPaySettingActivePay, false);
+    net::NetworkExecutor executor;
+    FakeQueryService query;
+    RecordingOrderFlowService orderFlow;
+    SelectionPanel panel(&executor, &query, &orderFlow, &config, configService, nullptr);
+    panel.setUp();
+
+    const core::TrainIdentifyKey g2 = core::trainLabel(QStringLiteral("G200"),
+                                                       QStringLiteral("北京南"), QStringLiteral("上海虹桥"));
+    const core::TrainIdentifyKey g1 = core::trainLabel(QStringLiteral("G100"),
+                                                       QStringLiteral("天津南"), QStringLiteral("南京南"));
+    // 用户先选 G200 再选 G100：字典序是 G100 在前，原顺序应为 G200 在前。
+    panel.selectTrain(g2);
+    panel.selectTrain(g1);
+
+    const QList<QLabel *> values = panel.widget()->findChildren<QLabel *>(QStringLiteral("checklistValue"));
+    QCOMPARE(values.size(), 6);
+    const QString tip = values.at(1)->toolTip();
+    const int pos2 = tip.indexOf(QStringLiteral("G200"));
+    const int pos1 = tip.indexOf(QStringLiteral("G100"));
+    QVERIFY(pos2 >= 0 && pos1 >= 0);
+    QVERIFY2(pos2 < pos1, qPrintable(QStringLiteral("expected G200 before G100 in: %1").arg(tip)));
+    QVERIFY(tip.contains(QStringLiteral("G200 (北京南 上海虹桥)")));
+    QVERIFY(tip.contains(QStringLiteral("G100 (天津南 南京南)")));
+    // 旧的 remove('(') 会留下裸右括号 “北京南 上海虹桥)”。
+    QVERIFY(!tip.contains(QStringLiteral(" 北京南 上海虹桥)")));
+    QVERIFY(!tip.contains(QStringLiteral(" 天津南 南京南)")));
+}
+
+void TstWidgets::buttonDelegateTooltipsAndHoverPressedSelectedColorsWork()
+{
+    QTableView view;
+    QStandardItemModel model(1, 1);
+    QStandardItem item(QStringLiteral("预订"));
+    item.setData(true, RemarkShowButtonRole);
+    item.setData(false, RemarkSelectedRole);
+    model.setItem(0, 0, &item);
+    view.setModel(&model);
+    ButtonDelegate delegate(&view);
+
+    auto paintColor = [&](const QStyleOptionViewItem &option) {
+        QImage image(96, 32, QImage::Format_ARGB32);
+        image.fill(Qt::white);
+        QPainter painter(&image);
+        delegate.paint(&painter, option, model.index(0, 0));
+        painter.end();
+        // x=6 处于圆角按钮内、文字左侧外侧，代表按钮底色。
+        return QColor::fromRgba(image.pixel(6, 16));
+    };
+
+    QStyleOptionViewItem normalOpt;
+    normalOpt.rect = QRect(0, 0, 96, 32);
+    normalOpt.state = QStyle::State_Enabled | QStyle::State_Raised;
+    normalOpt.font = view.font();
+    normalOpt.palette = view.palette();
+    normalOpt.widget = &view;
+
+    const QColor normalBg = paintColor(normalOpt);
+    QStyleOptionViewItem hoverOpt = normalOpt;
+    hoverOpt.state |= QStyle::State_MouseOver;
+    const QColor hoverBg = paintColor(hoverOpt);
+    QVERIFY(hoverBg != normalBg);
+
+    item.setData(true, RemarkSelectedRole);
+    const QColor selectedBg = paintColor(normalOpt);
+    item.setData(false, RemarkSelectedRole);
+    QVERIFY(selectedBg != normalBg);
+
+    // 按下态：MouseButtonPress 后背景变为按下色；在非按钮格释放也清掉 m_pressed。
+    QMouseEvent press(QEvent::MouseButtonPress, QPointF(10, 10), QPointF(100, 100),
+                      Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    delegate.editorEvent(&press, &model, normalOpt, model.index(0, 0));
+    const QColor pressedBg = paintColor(normalOpt);
+    QVERIFY(pressedBg != normalBg);
+    QVERIFY(pressedBg != hoverBg);
+
+    QStandardItem otherItem(QStringLiteral("--"));
+    otherItem.setData(false, RemarkShowButtonRole);
+    model.insertRow(1);
+    model.setItem(1, 0, &otherItem);
+    QMouseEvent releaseOther(QEvent::MouseButtonRelease, QPointF(5, 5), QPointF(105, 105),
+                             Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+    QStyleOptionViewItem otherOpt = normalOpt;
+    otherOpt.rect = QRect(0, 32, 96, 32);
+    delegate.editorEvent(&releaseOther, &model, otherOpt, model.index(1, 0));
+    const QColor afterReleaseBg = paintColor(normalOpt);
+    QCOMPARE(afterReleaseBg, normalBg);
+
+    // 禁用态：helpEvent 返回 true 给出原因提示，点击不触发信号。
+    delegate.setButtonsEnabled(false);
+    QSignalSpy clickSpy(&delegate, &ButtonDelegate::clicked);
+    QMouseEvent pressDisabled(QEvent::MouseButtonPress, QPointF(10, 10), QPointF(100, 100),
+                              Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QVERIFY(!delegate.editorEvent(&pressDisabled, &model, normalOpt, model.index(0, 0)));
+    QCOMPARE(clickSpy.count(), 0);
+    QHelpEvent help(QEvent::ToolTip, QPoint(10, 10), QPoint(30, 30));
+    QVERIFY(delegate.helpEvent(&help, &view, normalOpt, model.index(0, 0)));
+    // 解锁时按下残留被清空。
+    delegate.setButtonsEnabled(true);
+    QCOMPARE(paintColor(normalOpt), normalBg);
+}
+
+void TstWidgets::payMultiAreaLabelSelectionSyncsPropertyAndAccessibility()
+{
+    MultiAreaLabel mlabel(nullptr, 4, 64, 64);
+    for (int i = 0; i < 4; ++i) {
+        mlabel.setAreaAccessibleName(i, QStringLiteral("方式%1").arg(i));
+    }
+
+    auto checkSelection = [&](int expectedIndex) {
+        const QList<CheckedLabel *> labels = mlabel.findChildren<CheckedLabel *>();
+        QCOMPARE(labels.size(), 4);
+        int selectedCount = 0;
+        for (int i = 0; i < labels.size(); ++i) {
+            const bool prop = labels.at(i)->property("selected").toBool();
+            const QString desc = labels.at(i)->accessibleDescription();
+            if (i == expectedIndex) {
+                QVERIFY(prop);
+                QCOMPARE(desc, QStringLiteral("已选"));
+                ++selectedCount;
+            } else {
+                QVERIFY(!prop);
+                QCOMPARE(desc, QStringLiteral("未选"));
+            }
+        }
+        QCOMPARE(selectedCount, 1);
+    };
+
+    mlabel.setAreaSelected(2);
+    QCOMPARE(mlabel.areaSelected(), 2);
+    checkSelection(2);
+
+    mlabel.setAreaSelected(0);
+    checkSelection(0);
+
+    // 鼠标点击另一格也同步 selected 属性与描述，不只移动勾选覆盖图。
+    const QList<CheckedLabel *> labels = mlabel.findChildren<CheckedLabel *>();
+    QTest::mouseClick(labels.at(3), Qt::LeftButton, Qt::NoModifier, QPoint(10, 10));
+    QCOMPARE(mlabel.areaSelected(), 3);
+    checkSelection(3);
+}
+
+void TstWidgets::selectionDialogsShowGrabLockHintAndStrategyNextRoundTooltips()
+{
+    SelectionModel model;
+    ConfigData config;
+    core::ConfigService service;
+
+    SeatTypeDialog seatType(&model, &config, service);
+    seatType.setUp();
+    PassengerDialog passenger(nullptr, nullptr, &model, &config, service);
+    passenger.setUp();
+    TrainNoDialog trainNo(&model, &config, service);
+    trainNo.setUp();
+
+    const auto enterLock = [](QDialog *d) {
+        if (auto *w = qobject_cast<SeatTypeDialog *>(d)) w->enterGrabTicketMode();
+        else if (auto *p = qobject_cast<PassengerDialog *>(d)) p->enterGrabTicketMode();
+        else if (auto *t = qobject_cast<TrainNoDialog *>(d)) t->enterGrabTicketMode();
+    };
+    const auto exitLock = [](QDialog *d) {
+        if (auto *w = qobject_cast<SeatTypeDialog *>(d)) w->exitGrabTicketMode();
+        else if (auto *p = qobject_cast<PassengerDialog *>(d)) p->exitGrabTicketMode();
+        else if (auto *t = qobject_cast<TrainNoDialog *>(d)) t->exitGrabTicketMode();
+    };
+    const QList<QDialog *> dialogs = {&seatType, &passenger, &trainNo};
+    for (QDialog *d : dialogs) {
+        QLabel *hint = d->findChild<QLabel *>(QStringLiteral("grabLockHint"));
+        QVERIFY2(hint != nullptr, qPrintable(d->windowTitle()));
+        QVERIFY(hint->isHidden());
+        enterLock(d);
+        QVERIFY(!hint->isHidden());
+        QVERIFY(hint->text().contains(QStringLiteral("下一轮")));
+
+        // DoubleList 禁用按钮带锁定原因 tooltip。
+        int lockedButtonTips = 0;
+        for (QPushButton *b : d->findChildren<QPushButton *>(QStringLiteral("iconButton"))) {
+            if (!b->isEnabled() && b->toolTip().contains(QStringLiteral("已锁定"))) {
+                ++lockedButtonTips;
+            }
+        }
+        QVERIFY(lockedButtonTips >= 4);
+
+        int strategyTips = 0;
+        for (QRadioButton *rb : d->findChildren<QRadioButton *>()) {
+            if (rb->toolTip().contains(QStringLiteral("下一轮"))) {
+                ++strategyTips;
+            }
+        }
+        QVERIFY(strategyTips >= 2);
+
+        exitLock(d);
+        QVERIFY(hint->isHidden());
+        for (QRadioButton *rb : d->findChildren<QRadioButton *>()) {
+            QVERIFY(rb->toolTip().isEmpty());
+        }
     }
 }
 

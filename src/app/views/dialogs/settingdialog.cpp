@@ -12,10 +12,13 @@
 
 #include <QDialogButtonBox>
 #include <QCloseEvent>
+#include <QComboBox>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QListWidget>
+#include <QMessageBox>
+#include <QPushButton>
 #include <QScrollArea>
 #include <QShowEvent>
 #include <QSignalBlocker>
@@ -138,7 +141,8 @@ void SettingDialog::setUp()
     contentLayout->addWidget(m_tabWidget, 1);
 
     QVBoxLayout *vLayout = new QVBoxLayout(this);
-    QLabel *hint = new QLabel(tr("设置会即时保存；修改后关闭本窗口即可。"), this);
+    // L61：多数页即时保存，但 CDN「应用节点」等显式应用项需点击后生效，顶部说明不得误导。
+    QLabel *hint = new QLabel(tr("各页修改即时保存；带“应用”按钮的项需点击后生效"), this);
     hint->setObjectName(QStringLiteral("settingsHint"));
     vLayout->addWidget(hint);
     vLayout->addLayout(contentLayout, 1);
@@ -210,6 +214,35 @@ void SettingDialog::setUp()
 
 void SettingDialog::closeEvent(QCloseEvent *event)
 {
+    // L61（方案 B）：CDN 有未应用节点时关窗提醒；默认“返回应用”，只有明确选“仍要关闭”才放行。
+    if (m_cdnPage != nullptr && m_cdnPage->hasUnappliedChanges()) {
+        QMessageBox box(QMessageBox::Warning, tr("有未应用的 CDN 节点"),
+                        tr("CDN 节点选择已修改，但尚未点击“应用节点”，关闭窗口不会生效。\n"
+                           "要现在返回点击“应用节点”吗？"),
+                        QMessageBox::NoButton, this);
+        QPushButton *stayPb = box.addButton(tr("返回应用"), QMessageBox::RejectRole);
+        QPushButton *closePb = box.addButton(tr("仍要关闭"), QMessageBox::DestructiveRole);
+        stayPb->setAutoDefault(false);
+        closePb->setAutoDefault(false);
+        box.setDefaultButton(stayPb);
+        stayPb->setDefault(true);
+        box.exec();
+        if (box.clickedButton() != closePb) {
+            // 切到 CDN 页方便用户直接点“应用节点”。
+            if (m_tabWidget != nullptr) {
+                for (int i = 0; i < m_tabWidget->count(); ++i) {
+                    QWidget *pageWidget = m_tabWidget->widget(i);
+                    if (pageWidget != nullptr
+                        && pageWidget->findChild<QComboBox *>(QStringLiteral("cdnNodeCombo")) != nullptr) {
+                        m_tabWidget->setCurrentIndex(i);
+                        break;
+                    }
+                }
+            }
+            event->ignore();
+            return;
+        }
+    }
     m_settings.setValue(core::kSettingsDialogGeometry, saveGeometry());
     if (m_tabWidget != nullptr) {
         m_settings.setValue(core::kSettingsDialogTabIndex, m_tabWidget->currentIndex());

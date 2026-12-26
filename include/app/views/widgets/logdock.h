@@ -76,6 +76,7 @@ private:
     QLineEdit *m_searchLe = nullptr;
     QLabel *m_countLabel = nullptr;    // P1-36：显示 N / 5000 条
     QTimer *m_searchDebounce = nullptr;
+    void refreshHistoryDialogTitle();
     // #3：缓存的筛选状态（refreshFilterState 更新）。
     QString m_filterMode;
     QString m_filterKeyword;

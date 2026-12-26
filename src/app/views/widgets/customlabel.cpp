@@ -1,5 +1,6 @@
 #include "app/views/widgets/customlabel.h"
 #include <QKeyEvent>
+#include <QStyle>
 
 VarCodeLabel::VarCodeLabel(QWidget *parent) :
     QLabel(parent), area(9)
@@ -135,6 +136,7 @@ CheckedLabel::CheckedLabel(QWidget *parent) : ClickLabel(parent)
     checkedIndicator.setParent(this);
     //checkedIndicator.setFixedSize(64, 64);
     checkedIndicator.setPixmap(QPixmap(QStringLiteral(":/icon/images/selected.svg")));
+    setChecked(false);
 }
 
 CheckedLabel::~CheckedLabel()
@@ -144,7 +146,8 @@ CheckedLabel::~CheckedLabel()
 
 void CheckedLabel::mousePressEvent(QMouseEvent *ev)
 {
-    checkedIndicator.show();
+    // L53：点击也统一走 setChecked(true)，同步勾选图标、selected 属性与无障碍描述。
+    setChecked(true);
     ClickLabel::mousePressEvent(ev);
 }
 
@@ -152,18 +155,22 @@ void CheckedLabel::keyPressEvent(QKeyEvent *ev)
 {
     if (ev->key() == Qt::Key_Space || ev->key() == Qt::Key_Enter
         || ev->key() == Qt::Key_Return) {
-        checkedIndicator.show();
+        setChecked(true);
     }
     ClickLabel::keyPressEvent(ev);
 }
 
 void CheckedLabel::setChecked(bool checked)
 {
-    if (checked) {
-        checkedIndicator.show();
-    } else {
-        checkedIndicator.hide();
+    // L53：勾选图只是视觉覆盖；动态属性 selected、无障碍描述与 QSS 刷新必须同步。
+    checkedIndicator.setVisible(checked);
+    setProperty("selected", checked);
+    setAccessibleDescription(checked ? tr("已选") : tr("未选"));
+    if (style() != nullptr) {
+        style()->unpolish(this);
+        style()->polish(this);
     }
+    update();
 }
 
 void CheckedLabel::reSetCheckedPos()
@@ -259,10 +266,9 @@ void MultiAreaLabel::setAreaAccessibleName(int area, const QString &name)
     }
     areaList[area]->setAccessibleName(name);
     areaList[area]->setToolTip(name);
-    areaList[area]->setAccessibleDescription(tr("未选"));
-    connect(areaList[area], &CheckedLabel::clicked, this, [this, area]() {
-        areaList[area]->setAccessibleDescription(tr("已选"));
-    });
+    // 描述统一由 CheckedLabel::setChecked 派生，不再另挂只写“已选”的局部 lambda。
+    areaList[area]->setAccessibleDescription(
+        areaList[area]->property("selected").toBool() ? tr("已选") : tr("未选"));
 }
 
 void MultiAreaLabel::show()
@@ -289,10 +295,9 @@ void MultiAreaLabel::areaClicked()
     for (int i = 0; i < count; i++) {
         if (areaList[i] != l) {
             areaList[i]->setChecked(false);
-            areaList[i]->setAccessibleDescription(tr("未选"));
         } else {
             areaSel = i;
-            areaList[i]->setAccessibleDescription(tr("已选"));
+            areaList[i]->setChecked(true);
         }
     }
     emit clicked(areaSel);

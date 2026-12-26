@@ -95,6 +95,8 @@ public:
     bool hasTrain(const core::TrainIdentifyKey &trainKey) const;
     void autoAddTrain(const core::TrainChoice &choice);
     void addTrains(const QList<core::TrainChoice> &choices);
+    // L69：用本轮可预订/可见车次整体替换可选集合（保留已选）。
+    void replaceKnownTrains(const QList<core::TrainChoice> &choices);
     void finishAddingTrains();
     void selectTrain(const core::TrainIdentifyKey &trainKey);
     void unselectTrain(const core::TrainIdentifyKey &trainKey);

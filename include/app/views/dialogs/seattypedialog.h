@@ -9,6 +9,7 @@
 
 class SelectionModel;
 class ConfigData;
+class QLabel;
 namespace core { class ConfigService; }
 
 class SeatTypeDialog : public QDialog
@@ -49,6 +50,7 @@ private:
     // 配置由调用方注入，对话框不再自取全局单例。
     const ConfigData *m_config = nullptr;
     core::ConfigService &m_configService;
+    QLabel *m_lockHint = nullptr;   // L60：抢票中锁定与策略下一轮生效说明
 };
 
 #endif // SEATTYPEDIALOG_H

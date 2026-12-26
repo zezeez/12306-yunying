@@ -14,6 +14,7 @@
 #include <QSet>
 #include <QSignalBlocker>
 #include <QSpinBox>
+#include <QStyle>
 #include <QTabWidget>
 #include <QVBoxLayout>
 #include <QWidget>
@@ -84,6 +85,8 @@ void CdnSettingsPage::build(QTabWidget *tab)
     m_testPb->setToolTip(tr("只测试不启用：按 kyfw.12306.cn 校验证书，3 秒超时"));
 
     m_applyPb = new QPushButton(tr("应用节点"));
+    m_applyPb->setObjectName(QStringLiteral("cdnApplyButton"));
+    m_applyPb->setProperty("dirty", false);
     m_applyPb->setToolTip(tr("把当前选中节点投递给本地代理；未启用时仅保存配置，不自动启动代理"));
 
     m_summary = new QLabel;
@@ -154,6 +157,8 @@ void CdnSettingsPage::build(QTabWidget *tab)
                 refreshSummary();
                 // 第 11 条：切换只改选中项，真正生效统一由「应用节点」按钮触发，
                 // 避免"选择即生效"与"点击应用节点生效"两套语义并存。
+                // L61：切换节点只写选中配置，标记应用按钮为未应用态以强调还需点击应用。
+                setApplyDirty(true);
                 if (m_testResult != nullptr) {
                     m_testResult->setText(tr("已选中节点 %1，点击“应用节点”生效。").arg(ip));
                 }
@@ -208,6 +213,7 @@ void CdnSettingsPage::build(QTabWidget *tab)
             setting.setValue(core::kCdnProxySelectedIp, ip);
         }
         refreshSummary();
+        setApplyDirty(false);
         // M-13：未启用时只保存配置，不写 enabled=true、不触发代理重建。
         if (m_enableCb != nullptr && m_enableCb->isChecked()) {
             emit cdnConfigChanged();
@@ -338,6 +344,31 @@ void CdnSettingsPage::appendDnsAddresses(const QStringList &addresses)
                                  "（点击“应用节点”生效）。")
                                   .arg(added.size()).arg(selectedText));
     }
+}
+
+bool CdnSettingsPage::hasUnappliedChanges() const
+{
+    return m_applyPb != nullptr && m_applyPb->property("dirty").toBool();
+}
+
+void CdnSettingsPage::setApplyDirty(bool dirty)
+{
+    if (m_applyPb == nullptr) {
+        return;
+    }
+    if (m_applyPb->property("dirty").toBool() == dirty) {
+        return;
+    }
+    m_applyPb->setProperty("dirty", dirty);
+    m_applyPb->setAccessibleDescription(dirty ? tr("有尚未应用的节点更改") : QString());
+    m_applyPb->setToolTip(dirty
+        ? tr("节点已切换但尚未应用；点击“应用节点”后新节点才会生效")
+        : tr("把当前选中节点投递给本地代理；未启用时仅保存配置，不自动启动代理"));
+    if (m_applyPb->style() != nullptr) {
+        m_applyPb->style()->unpolish(m_applyPb);
+        m_applyPb->style()->polish(m_applyPb);
+    }
+    m_applyPb->update();
 }
 
 void CdnSettingsPage::clearStaleProgress()

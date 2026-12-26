@@ -4,11 +4,12 @@
 #include <QApplication>
 #include <QColor>
 #include <QFontMetrics>
+#include <QHelpEvent>
 #include <QMouseEvent>
 #include <QPainter>
-#include <QPalette>
+#include <QPen>
 #include <QStyle>
-#include <QStyleOptionButton>
+#include <QToolTip>
 
 ButtonDelegate::ButtonDelegate(QAbstractItemView *view, QObject *parent)
     : QStyledItemDelegate(parent)
@@ -22,6 +23,8 @@ void ButtonDelegate::setButtonsEnabled(bool enabled)
         return;
     }
     m_buttonsEnabled = enabled;
+    // 禁用时立即丢弃按下态，避免解锁后残留“按下中”或把旧释放当点击。
+    m_pressed = QPersistentModelIndex();
     if (m_view) {
         m_view->viewport()->update();
     }
@@ -38,37 +41,85 @@ void ButtonDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option
     // P1-31：按钮与抢票清单共用同一选中态。已加入时显示"已选"并用浅蓝底区分，
     // 点击后反向取消；未加入时仍是 12306 的"预订"文案。
     const bool selected = index.data(RemarkSelectedRole).toBool();
-    QStyleOptionButton btn;
-    btn.rect = option.rect.adjusted(1, 1, -1, -1);
-    btn.text = QFontMetrics(option.font).elidedText(
-        selected ? tr("已选") : index.data(Qt::DisplayRole).toString(),
-        Qt::ElideRight, qMax(0, btn.rect.width() - 8));
-    btn.state = QStyle::State_Raised;
-    if (selected) {
-        btn.state |= QStyle::State_On;
-        btn.palette.setColor(QPalette::Button, QColor(232, 242, 252));
-        btn.palette.setColor(QPalette::ButtonText, QColor(18, 59, 109));
-    }
-    if (m_buttonsEnabled && (index.flags() & Qt::ItemIsEnabled)) {
-        btn.state |= QStyle::State_Enabled;
-    }
-    if (option.state & QStyle::State_MouseOver) {
-        btn.state |= QStyle::State_MouseOver;
-    }
-    if (m_pressed.isValid() && m_pressed == index) {
-        btn.state |= QStyle::State_Sunken;
+    const bool enabled = m_buttonsEnabled && (index.flags() & Qt::ItemIsEnabled);
+    const bool hovered = enabled && (option.state & QStyle::State_MouseOver);
+    const bool pressed = enabled && m_pressed.isValid() && m_pressed == index;
+
+    // L52：自绘背景/描边/文字，不再依赖平台 QStyle 对 palette/State_On 的处理
+    // （部分原生样式忽略自定义 Button 色，导致悬停/按下/选中底色不生效）。
+    QColor background(QStringLiteral("#FFFFFF"));
+    QColor border(QStringLiteral("#8BA3BE"));
+    QColor textColor(QStringLiteral("#16568C"));
+    bool bold = false;
+
+    if (!enabled) {
+        background = QColor(QStringLiteral("#EEF2F6"));
+        border = QColor(QStringLiteral("#CBD5E1"));
+        textColor = QColor(QStringLiteral("#475569"));
+    } else if (pressed) {
+        background = QColor(QStringLiteral("#B9D9F5"));
+        border = QColor(QStringLiteral("#16568C"));
+        textColor = QColor(QStringLiteral("#0D3E68"));
+        bold = true;
+    } else if (hovered && selected) {
+        background = QColor(QStringLiteral("#C7E0FA"));
+        border = QColor(QStringLiteral("#1F6FB2"));
+        textColor = QColor(QStringLiteral("#123B6D"));
+    } else if (selected) {
+        background = QColor(QStringLiteral("#DCEBFC"));
+        border = QColor(QStringLiteral("#1F6FB2"));
+        textColor = QColor(QStringLiteral("#123B6D"));
+    } else if (hovered) {
+        background = QColor(QStringLiteral("#EAF3FC"));
+        border = QColor(QStringLiteral("#1F6FB2"));
+        textColor = QColor(QStringLiteral("#123B6D"));
     }
 
-    QStyle *style = option.widget ? option.widget->style() : QApplication::style();
-    style->drawControl(QStyle::CE_PushButton, &btn, painter, option.widget);
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing, true);
+    const QRectF box = QRectF(option.rect).adjusted(2.0, 2.0, -2.0, -2.0);
+    painter->setPen(QPen(border, 1.0));
+    painter->setBrush(background);
+    painter->drawRoundedRect(box, 4.0, 4.0);
+
+    QFont font = option.font;
+    if (bold || selected) {
+        font.setBold(true);
+    }
+    painter->setFont(font);
+    painter->setPen(textColor);
+    const QString label = selected ? tr("已选") : index.data(Qt::DisplayRole).toString();
+    const QString text = QFontMetrics(font).elidedText(label, Qt::ElideRight,
+                                                      qMax(0, qRound(box.width()) - 8));
+    painter->drawText(box, Qt::AlignCenter, text);
+    painter->restore();
 }
 
 bool ButtonDelegate::editorEvent(QEvent *event, QAbstractItemModel *model,
                                  const QStyleOptionViewItem &option,
                                  const QModelIndex &index)
 {
+    if (event->type() == QEvent::Leave) {
+        if (m_pressed.isValid()) {
+            m_pressed = QPersistentModelIndex();
+            if (m_view) {
+                m_view->viewport()->update();
+            }
+        }
+        return false;
+    }
+
+    // 释放事件即使落在非按钮格/已禁用格上，也必须清掉按下索引，防止残留。
+    const bool leftRelease = event->type() == QEvent::MouseButtonRelease
+                             && static_cast<QMouseEvent *>(event)->button() == Qt::LeftButton;
+
     if (!index.data(RemarkShowButtonRole).toBool() || !m_buttonsEnabled ||
         !(model->flags(index) & Qt::ItemIsEnabled)) {
+        if (leftRelease && m_pressed.isValid()) {
+            m_pressed = QPersistentModelIndex();
+            repaintCell(option);
+            return true;
+        }
         return false;
     }
 
@@ -79,20 +130,42 @@ bool ButtonDelegate::editorEvent(QEvent *event, QAbstractItemModel *model,
             repaintCell(option);
             return true;
         }
-    } else if (event->type() == QEvent::MouseButtonRelease) {
-        QMouseEvent *me = static_cast<QMouseEvent *>(event);
-        if (me->button() == Qt::LeftButton) {
-            const bool wasPressed = (m_pressed == index);
-            m_pressed = QPersistentModelIndex();
-            repaintCell(option);
-            if (wasPressed && option.rect.contains(me->position().toPoint())) {
-                emit clicked(index);
-            }
-            return true;
+    } else if (leftRelease) {
+        const bool wasPressed = (m_pressed == index);
+        m_pressed = QPersistentModelIndex();
+        repaintCell(option);
+        if (wasPressed && option.rect.contains(static_cast<QMouseEvent *>(event)->position().toPoint())) {
+            emit clicked(index);
         }
+        return true;
     }
 
     return QStyledItemDelegate::editorEvent(event, model, option, index);
+}
+
+bool ButtonDelegate::helpEvent(QHelpEvent *event, QAbstractItemView *view,
+                               const QStyleOptionViewItem &option,
+                               const QModelIndex &index)
+{
+    if (event == nullptr || event->type() != QEvent::ToolTip
+        || !index.data(RemarkShowButtonRole).toBool()) {
+        return QStyledItemDelegate::helpEvent(event, view, option, index);
+    }
+
+    // L52：悬停提示按真实状态给出原因/动作，禁用不再无解释、文案不再自相矛盾。
+    QString tip;
+    if (!m_buttonsEnabled || !(index.flags() & Qt::ItemIsEnabled)) {
+        tip = tr("抢票进行中已锁定，表内按钮暂不可点；请先停止抢票再修改清单");
+    } else if (index.data(RemarkSelectedRole).toBool()) {
+        tip = tr("已加入抢票清单；点击将此车次移出清单");
+    } else {
+        tip = tr("未加入清单；点击将该车次加入抢票清单");
+    }
+    if (view != nullptr) {
+        QToolTip::showText(event->globalPos(), tip, view);
+        event->accept();
+    }
+    return true;
 }
 
 void ButtonDelegate::repaintCell(const QStyleOptionViewItem &option)

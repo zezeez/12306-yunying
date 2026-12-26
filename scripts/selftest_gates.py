@@ -1143,11 +1143,11 @@ def fx_ui_freeze_leaks() -> None:
              "void DoubleListWidget::clearList()\n{\n    if (!isEdit) {\n    }\n    return;")
     # M38：N66 不得跨闭合大括号匹配到守卫块外。
     bad_case("finishAddingTrains 移出守卫块必红", "src/app/presentation/traintablecontroller.cpp",
-             "m_selection->addTrains(choices);\n        m_selection->finishAddingTrains();\n    }",
-             "m_selection->addTrains(choices);\n    }\n    m_selection->finishAddingTrains();")
-    bad_case("addTrains 跨闭合大括号放在守卫外必红", "src/app/presentation/traintablecontroller.cpp",
-             "m_selection->addTrains(choices);\n        m_selection->finishAddingTrains();\n    }",
-             "m_selection->finishAddingTrains();\n    }\n    m_selection->addTrains(choices);")
+             "m_selection->replaceKnownTrains(choices);\n        m_selection->finishAddingTrains();\n    }",
+             "m_selection->replaceKnownTrains(choices);\n    }\n    m_selection->finishAddingTrains();")
+    bad_case("replaceKnownTrains 跨闭合大括号放在守卫外必红", "src/app/presentation/traintablecontroller.cpp",
+             "m_selection->replaceKnownTrains(choices);\n        m_selection->finishAddingTrains();\n    }",
+             "m_selection->finishAddingTrains();\n    }\n    m_selection->replaceKnownTrains(choices);")
     bad_case("PassengerDialog 清空绕过受守卫 dListWidget 必红", "src/app/views/dialogs/passengerdialog.cpp",
              "dListWidget->clearList();", "dListWidget->update();")
     bad_case("present 去掉 grabbing 守卫必红", "src/app/presentation/traintablecontroller.cpp",
@@ -1156,6 +1156,50 @@ def fx_ui_freeze_leaks() -> None:
     bad_case("QButtonGroup 去掉父对象必红", "src/app/views/dialogs/passengerdialog.cpp",
              "QButtonGroup *btnGroup = new QButtonGroup(this);",
              "QButtonGroup *btnGroup = new QButtonGroup;")
+
+
+def fx_interaction_state() -> None:
+    """L 组交互与状态残留门禁：真实源码最小副本 --root 基线应绿，根因回退必红。"""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("cis_mod", SCRIPTS / "check_interaction_state.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    files = sorted(set(mod.PATHS.values()))
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _copy_files(root, files)
+        record("interaction_state", "真实最小集基线应绿", _gate_exit("check_interaction_state", root) == 0)
+
+        def bad_case(label: str, rel: str, old: str, new: str) -> None:
+            base = (ROOT / rel).read_text(encoding="utf-8")
+            if old not in base:
+                record("interaction_state", label, False, "夹具锚点缺失")
+                return
+            with tempfile.TemporaryDirectory() as t2:
+                r2 = Path(t2)
+                _copy_files(r2, files)
+                (r2 / rel).write_text(base.replace(old, new, 1), encoding="utf-8")
+                record("interaction_state", label, _gate_exit("check_interaction_state", r2) != 0)
+
+        bad_case("L42 去掉手动忙态提示必红", "src/app/shell/mainwindow.cpp",
+                 "else if (!autoRefresh) {", "else if (false) {")
+        bad_case("L47 retry-payment 链接改调余票查询必红", "src/app/shell/mainwindow.cpp",
+                 'if (link == QStringLiteral("retry-payment")) {\n                    requestPaymentPage();',
+                 'if (link == QStringLiteral("retry-payment")) {\n                    queryTicket();')
+        bad_case("L49 绕过 executor 直接 reportSessionLost 必红", "src/app/shell/appcontroller.cpp",
+                 "m_executor->post([login = m_login]() { login->reportSessionLost(); });",
+                 "m_login->reportSessionLost();")
+        bad_case("L50 去掉清空默认取消按钮必红", "src/app/views/widgets/logdock.cpp",
+                 "box.setDefaultButton(cancelPb);", "")
+        bad_case("L53 去掉 selected 动态属性必红", "src/app/views/widgets/customlabel.cpp",
+                 'setProperty("selected", checked);', "")
+        bad_case("L54 去掉表头恢复的排序迁移必红", "src/app/presentation/traintablecontroller.cpp",
+                 "    reconcileSortColumn();\n    // 恢复的排序列若有效", "    // 恢复的排序列若有效")
+        bad_case("L69 退回只增不删 addTrains 必红", "src/app/presentation/traintablecontroller.cpp",
+                 "m_selection->replaceKnownTrains(choices);", "m_selection->addTrains(choices);")
+        bad_case("L70 校验失败退回 setQueryError 清表必红", "src/app/shell/mainwindow.cpp",
+                 'm_table->settleResultTableOnFailure(tr("站名无效或站点目录尚未就绪，请检查后重试"));',
+                 'm_table->setQueryError(tr("站名无效或站点目录尚未就绪，请检查后重试"));')
 
 
 def fx_termination_contract() -> None:
@@ -1647,6 +1691,7 @@ def main() -> int:
     fx_session_lifecycle()
     fx_clock_contract()
     fx_ui_freeze_leaks()
+    fx_interaction_state()
     fx_termination_contract()
     fx_flow_convergence()
     fx_cdn_dns()
