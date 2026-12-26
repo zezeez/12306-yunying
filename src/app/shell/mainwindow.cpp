@@ -203,6 +203,11 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     });
     m_table->setGrabActiveChecker([this]() { return m_grab != nullptr && m_grab->isActive(); });
     m_table->setShowPriceProvider([this]() { return m_showTicketPrice; });
+    connect(m_table, &app::TrainTableController::filterAdjustRequested, this, [this]() {
+        if (settingDialog != nullptr) {
+            settingDialog->showSettingsPage(QStringLiteral("general"));
+        }
+    });
     m_stopStations = new app::StopStationFlow(m_executor, m_queryService, m_config, this);
     m_stopStations->setSelectionReader([this]() { return m_table->selectedStopStationArgs(); });
     connect(m_table, &app::TrainTableController::stopStationRequested,
@@ -537,8 +542,10 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
                                || fields.contains(QLatin1String("train"))
                                || fields.contains(QLatin1String("seat"));
         if (hasListField) {
-            if (m_listToggle != nullptr && !m_listToggle->isChecked()) {
-                m_listToggle->setChecked(true);
+            if (!m_listUserVisible) {
+                // 恢复用户偏好并把开关同步为勾选（若仍处窄窗，具体缺项弹窗仍由 focusField 展开）。
+                m_listUserVisible = true;
+                syncListPanelVisibility(false);
             }
             for (const QString &field : fields) {
                 if (field == QLatin1String("passenger") || field == QLatin1String("train")
@@ -885,11 +892,9 @@ void MainWindow::createCentralWidget()
     m_listToggle->setToolTip(tr("显示/隐藏右侧抢票清单"));
     m_listToggle->setAccessibleName(tr("显示或隐藏抢票清单"));
     connect(m_listToggle, &QToolButton::toggled, this, [this](bool visible) {
-        // 用户主动切换才算偏好；窄窗口自动折叠不改偏好。
+        // 用户主动切换只改偏好；实际显隐统一交给 syncListPanelVisibility() 推导。
         m_listUserVisible = visible;
-        if (m_listPanel != nullptr) {
-            m_listPanel->setVisible(visible);
-        }
+        syncListPanelVisibility(false);
     });
     topLayout->addWidget(m_listToggle);
 
@@ -1117,6 +1122,19 @@ void MainWindow::createCentralWidget()
     m_filterAppliedLabel->hide();
     resultLayout->addWidget(m_filterAppliedLabel);
 
+    // M19：开始/停止抢票固定在结果区底部动作栏，不随右侧清单折叠而消失，
+    // 窄窗口下文案（等待起售/停止抢票）与进度状态依然可见可点。
+    QFrame *grabActionBar = new QFrame(resultPanel);
+    grabActionBar->setObjectName(QStringLiteral("grabActionBar"));
+    QHBoxLayout *grabActionLayout = new QHBoxLayout(grabActionBar);
+    grabActionLayout->setContentsMargins(0, 4, 0, 0);
+    grabActionLayout->setSpacing(8);
+    grabTicketPb->setMinimumWidth(148);
+    grabActionLayout->addWidget(grabTicketPb);
+    grabActionLayout->addStretch(1);
+    grabActionLayout->addWidget(playMusicPb);
+    resultLayout->addWidget(grabActionBar);
+
     m_splitter->addWidget(resultPanel);
 
     m_listPanel = new QWidget;
@@ -1132,14 +1150,6 @@ void MainWindow::createCentralWidget()
     listLayout->addWidget(listTitle);
     listLayout->addWidget(m_selection->widget());
     listLayout->addStretch(1);
-
-    QFrame *separator = new QFrame;
-    separator->setObjectName(QStringLiteral("listSeparator"));
-    separator->setFrameShape(QFrame::HLine);
-    separator->setFrameShadow(QFrame::Plain);
-    listLayout->addWidget(separator);
-    listLayout->addWidget(grabTicketPb);
-    listLayout->addWidget(playMusicPb);
 
     m_splitter->addWidget(m_listPanel);
     m_splitter->setStretchFactor(0, 1);
@@ -1267,10 +1277,11 @@ void MainWindow::restoreUiState()
         m_logDockWidget->setVisible(m_logUserVisible);
     }
     if (m_listToggle != nullptr && m_configService.contains(core::kMainWindowListVisible)) {
-        const bool visible = m_configService.value(core::kMainWindowListVisible).toBool();
-        m_listUserVisible = visible;
-        m_listToggle->setChecked(visible);
+        m_listUserVisible = m_configService.value(core::kMainWindowListVisible).toBool();
     }
+    m_uiRestored = true;
+    // 在几何恢复与偏好读入都完成后统一推导一次，收敛 restoreGeometry 触发的 resizeEvent。
+    syncListPanelVisibility(false);
     if (m_query != nullptr) {
         m_query->setAutoRefresh(m_configService.value(core::kMainWindowAutoRefresh).toBool(),
                                 m_configService.value(core::kMainWindowAutoRefreshSeconds).toInt());
@@ -1665,6 +1676,44 @@ void MainWindow::switchTicketShowType()
 
 
 
+void MainWindow::syncListPanelVisibility(bool allowToast)
+{
+    // M19：统一由“窗口宽度 + 用户偏好”推导清单显隐，避免 restoreGeometry 期间
+    // resizeEvent 与用户偏好回写顺序不一致。开关保持勾选表达用户偏好，
+    // 窄窗折叠状态由文案/tooltip 显式呈现。
+    constexpr int kCompactWidth = 1100;
+    const bool compact = width() < kCompactWidth;
+    const bool wasPanelVisible = m_listPanel != nullptr && m_listPanel->isVisible();
+    m_listAutoCollapsed = compact && m_listUserVisible;
+
+    if (m_listPanel != nullptr) {
+        m_listPanel->setVisible(m_listUserVisible && !compact);
+    }
+    if (m_listToggle != nullptr) {
+        const QSignalBlocker blocker(m_listToggle);
+        m_listToggle->setChecked(m_listUserVisible);
+        m_listToggle->setText(compact && m_listUserVisible ? tr("清单·窄窗折叠") : tr("清单"));
+        m_listToggle->setToolTip(
+            compact && m_listUserVisible
+                ? tr("窄窗口下已临时折叠清单，窗口拉宽后自动恢复；开始抢票按钮固定在底部")
+                : tr("显示/隐藏右侧抢票清单"));
+        m_listToggle->setAccessibleName(
+            compact && m_listUserVisible
+                ? tr("抢票清单在窄窗口下已折叠，用户偏好仍为显示")
+                : tr("显示或隐藏抢票清单"));
+    }
+
+    // 一次性 Toast：运行中用户把窗口拉窄触发了真实折叠时提示一次（每次会话最多一条），
+    // 启动期 restoreGeometry 触发的窄窗不弹 Toast 打扰用户。
+    if (allowToast && m_uiRestored && compact && m_listUserVisible
+        && wasPanelVisible && !m_listCollapseToastShown && m_toastPresenter != nullptr) {
+        m_listCollapseToastShown = true;
+        showToast({tr("窄窗口已临时折叠右侧清单；开始抢票可随时按 Ctrl+Enter，"
+                      "或使用底部「开始抢票」按钮和「操作」菜单"),
+                   core::FeedbackSeverity::Info, false});
+    }
+}
+
 void MainWindow::resizeEvent(QResizeEvent *event)
 {
     QMainWindow::resizeEvent(event);
@@ -1676,26 +1725,7 @@ void MainWindow::resizeEvent(QResizeEvent *event)
     if (m_query != nullptr) {
         m_query->setCompact(width() < kCompactWidth);
     }
-    if (width() < kCompactWidth && !m_listAutoCollapsed) {
-        m_listAutoCollapsed = true;
-        if (m_listPanel != nullptr && m_listPanel->isVisible()) {
-            m_listPanel->hide();
-        }
-        if (m_listToggle != nullptr && m_listToggle->isChecked()) {
-            const QSignalBlocker blocker(m_listToggle);
-            m_listToggle->setChecked(false);
-        }
-    } else if (width() >= kCompactWidth && m_listAutoCollapsed) {
-        m_listAutoCollapsed = false;
-        const bool restore = m_listUserVisible;
-        if (m_listToggle != nullptr) {
-            const QSignalBlocker blocker(m_listToggle);
-            m_listToggle->setChecked(restore);
-        }
-        if (m_listPanel != nullptr) {
-            m_listPanel->setVisible(restore);
-        }
-    }
+    syncListPanelVisibility(true);
 
     if (m_toastPresenter != nullptr) {
         m_toastPresenter->relocate();

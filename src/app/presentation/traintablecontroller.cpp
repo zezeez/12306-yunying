@@ -116,6 +116,12 @@ TrainTableController::TrainTableController(SelectionPanel *selection, const Conf
     m_emptyLabel->setAlignment(Qt::AlignCenter);
     m_emptyLabel->setWordWrap(true);
     m_emptyLabel->setAttribute(Qt::WA_TransparentForMouseEvents);
+    // 默认对鼠标透明；带“调整筛选”链接的占位由 updateEmptyState 改回可交互。
+    connect(m_emptyLabel, &QLabel::linkActivated, this, [this](const QString &link) {
+        if (link == QLatin1String("adjustFilter")) {
+            emit filterAdjustRequested();
+        }
+    });
     m_emptyLabel->hide();
     // H5：键盘事件可能落在 viewport（QAbstractScrollArea 的焦点代理）或 m_view 本身，
     // 两处都装过滤器，并在 eventFilter 中同时接受两种 watched。
@@ -266,9 +272,6 @@ TrainTablePresentInfo TrainTableController::present(const core::TicketQueryResul
     const core::TrainRowResult result =
         core::TrainRowBuilder::build(queryResult.trains, queryResult.stationMap, request);
     showRows(result);
-    setPlaceholder(result.rows.empty() && result.invalidRows.empty()
-                       ? tr("该区间暂无车次，试试相邻日期或车站")
-                       : QString());
 
     // “可选车次”与表格同一批数据；抢票中不碰它，避免拖慢抢票，更不能在冻结
     // 快照之后重写 SelectionModel（N66：分析/下单用冻结快照，实时写模型会分叉）。
@@ -306,6 +309,16 @@ TrainTablePresentInfo TrainTableController::present(const core::TicketQueryResul
     if (request.filterSameCityStation && !request.fromStationName.isEmpty()
         && !request.toStationName.isEmpty()) {
         info.activeFilters.append(tr("过滤同城站"));
+    }
+
+    // M4：三态占位——无结果显示区间无车；服务端有车次但全被筛选隐藏时给出筛选原因
+    // 与“调整筛选”入口；有展示行时隐藏空态覆盖层。（查询失败走 setQueryError 错误态。）
+    if (!result.rows.empty() || !result.invalidRows.empty()) {
+        setPlaceholder(QString());
+    } else if (result.totalCount > 0 && result.shownCount == 0) {
+        setFilteredEmptyPlaceholder(info.activeFilters);
+    } else {
+        setPlaceholder(tr("该区间暂无车次，试试相邻日期或车站"));
     }
 
     if (!request.wantExtras) {
@@ -353,17 +366,23 @@ void TrainTableController::applyShowType(bool showPrice)
         m_view->setUpdatesEnabled(false);
         for (int i = 0; i < rowCount; i++) {
             for (int j = ESPECIALSEATCOL; j < EREMARKCOL; j++) {
-                // P0-2：精简模式隐藏席别列后，摘要是唯一概览载体，必须跟着
-                // "余票/票价"切换。它把余票放 WhatsThis、票价放 ToolTip，
-                // 与席别列共用同一 role 约定；只是配色保持固定灰，不套票价橙。
-                const bool isSummary = (j == ESEATSUMMARYCOL);
                 const QModelIndex index = m_model->index(i, j);
-                const QVariant data = index.data(role);
-                if (data.isValid()) {
-                    const QString text = data.toString();
-                if (isSummary) {
+                if (j == ESEATSUMMARYCOL) {
+                    // M17：摘要按独立角色取余票/票价摘要，ToolTip 同步成切换后的当前摘要，
+                    // 配色也随状态变化（余票按有票/候补/无票着色，票价用价格色）。
+                    // 运行图调整行 WhatsThis 为空，保持其 "--" 与弱化色不覆盖。
+                    if (!index.data(Qt::WhatsThisRole).isValid()) {
+                        continue;
+                    }
+                    const QString text = showPrice
+                        ? index.data(ESEATSUMMARYPRICEROLE).toString()
+                        : index.data(Qt::WhatsThisRole).toString();
+                    const QBrush summaryColor = showPrice
+                        ? TrainTableWidget::priceBrush()
+                        : index.data(ESEATSUMMARYAVAILBRUSHROLE).value<QBrush>();
                     m_model->setData(index, text, Qt::DisplayRole);
-                    m_model->setData(index, TrainTableWidget::summaryBrush(), Qt::ForegroundRole);
+                    m_model->setData(index, text, Qt::ToolTipRole);
+                    m_model->setData(index, summaryColor, Qt::ForegroundRole);
                     const int keyRole = showPrice ? ESEATSUMMARYPRICESORTROLE
                                                   : ESEATSUMMARYAVAILSORTROLE;
                     const QVariant key = index.data(keyRole);
@@ -372,6 +391,9 @@ void TrainTableController::applyShowType(bool showPrice)
                     }
                     continue;
                 }
+                const QVariant data = index.data(role);
+                if (data.isValid()) {
+                    const QString text = data.toString();
                     if (text != '0' && text != _("--")) {
                         m_model->setData(index, text, Qt::DisplayRole);
                         m_model->setData(index, trainSeatSortKey(text), ETRAINTABLESORTROLE);
@@ -525,8 +547,8 @@ void TrainTableController::applyColumnWidths()
             header->resizeSection(column, seatWidth);
         }
     }
-    // 摘要要能一眼扫完，给足宽度并用 tooltip 展示全文。
-    header->resizeSection(ESEATSUMMARYCOL, m_detailMode ? 0 : 220);
+    // M17：摘要要装下“二等:有 一等:无 …”约 250–280px 内容；默认给到 280px，超出部分省略 + tooltip 全文。
+    header->resizeSection(ESEATSUMMARYCOL, m_detailMode ? 0 : 280);
     header->resizeSection(EREMARKCOL, 96);
     applyStretchColumn();
 }
@@ -535,6 +557,22 @@ void TrainTableController::setPlaceholder(const QString &text)
 {
     m_placeholder = text;
     m_hasError = false;
+    m_placeholderRich = false;
+    updateEmptyState();
+}
+
+void TrainTableController::setFilteredEmptyPlaceholder(const QStringList &activeFilters)
+{
+    QString detail;
+    if (!activeFilters.isEmpty()) {
+        detail = tr("<br><span style=\"font-size:12px;\">生效筛选：%1</span>")
+                     .arg(activeFilters.join(QStringLiteral(" · ")).toHtmlEscaped());
+    }
+    m_placeholder = tr("当前筛选条件下无车次%1<br><a href=\"adjustFilter\" "
+                       "style=\"color:#1F6FB2;text-decoration:underline;font-weight:bold;\">调整筛选</a>")
+                        .arg(detail);
+    m_hasError = false;
+    m_placeholderRich = true;
     updateEmptyState();
 }
 
@@ -543,6 +581,7 @@ void TrainTableController::setQueryError(const QString &message)
     clearRows();
     m_placeholder = message.isEmpty() ? tr("查询失败，请稍后重试") : message;
     m_hasError = true;
+    m_placeholderRich = false;
     updateEmptyState();
 }
 
@@ -572,7 +611,17 @@ void TrainTableController::updateEmptyState()
         return;
     }
     const bool empty = m_model == nullptr || m_model->rowCount() == 0;
+    m_emptyLabel->setTextFormat(m_placeholderRich ? Qt::RichText : Qt::PlainText);
     m_emptyLabel->setText(m_placeholder);
+    // 只有带“调整筛选”链接时才接收鼠标与键盘焦点；普通占位仍鼠标透明不挡视图。
+    m_emptyLabel->setAttribute(Qt::WA_TransparentForMouseEvents, !m_placeholderRich);
+    m_emptyLabel->setTextInteractionFlags(
+        m_placeholderRich ? (Qt::LinksAccessibleByKeyboard | Qt::LinksAccessibleByMouse)
+                          : Qt::NoTextInteraction);
+    m_emptyLabel->setFocusPolicy(m_placeholderRich ? Qt::TabFocus : Qt::NoFocus);
+    if (m_placeholderRich) {
+        m_emptyLabel->setAccessibleName(tr("当前筛选条件下无车次。按回车打开筛选设置"));
+    }
     if (m_emptyLabel->property("error").toBool() != m_hasError) {
         m_emptyLabel->setProperty("error", m_hasError);
         m_emptyLabel->style()->unpolish(m_emptyLabel);

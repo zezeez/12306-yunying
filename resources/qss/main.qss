@@ -61,6 +61,17 @@ QFrame#listSeparator {
   max-height: 1px;
 }
 
+QFrame#grabActionBar {
+  background: transparent;
+  border: none;
+}
+
+QLabel#listEmptyHint {
+  color: #5B6B7C;
+  background: transparent;
+  font-size: 12px;
+}
+
 QLabel#checklistName {
   color: #5B6B7C;
 }

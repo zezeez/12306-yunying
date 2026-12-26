@@ -100,7 +100,15 @@ contains(APP_WIDGET_TESTS, 1) {
         $$PWD/../include/app/state/selectionmodel.h \
         $$PWD/../include/net/contracts/iloginservice.h \
         $$PWD/../include/net/contracts/iqueryservice.h \
-        $$PWD/../include/net/transport/networkexecutor.h
+        $$PWD/../include/net/transport/networkexecutor.h \
+        $$PWD/../include/app/views/traintablecolumn.h \
+        $$PWD/../include/app/views/widgets/traintablewidget.h \
+        $$PWD/../include/app/presentation/traintablecontroller.h \
+        $$PWD/../include/app/views/delegates/icondelegate.h \
+        $$PWD/../include/app/views/delegates/buttondelegate.h \
+        $$PWD/../include/app/views/widgets/selectionpanel.h \
+        $$PWD/../include/app/views/dialogs/seatdialog.h \
+        $$PWD/../include/app/views/widgets/bedwidget.h
     SOURCES += \
         $$PWD/../src/app/views/widgets/doublelistwidget.cpp \
         $$PWD/../src/app/views/widgets/customlabel.cpp \
@@ -119,7 +127,15 @@ contains(APP_WIDGET_TESTS, 1) {
         $$PWD/../src/app/presentation/station_hot_weights.cpp \
         $$PWD/../src/app/presentation/station_usage_store.cpp \
         $$PWD/../src/app/state/selectionmodel.cpp \
-        $$PWD/../src/net/transport/networkexecutor.cpp
+        $$PWD/../src/net/transport/networkexecutor.cpp \
+        $$PWD/../src/app/views/traintablecolumn.cpp \
+        $$PWD/../src/app/views/widgets/traintablewidget.cpp \
+        $$PWD/../src/app/presentation/traintablecontroller.cpp \
+        $$PWD/../src/app/views/delegates/icondelegate.cpp \
+        $$PWD/../src/app/views/delegates/buttondelegate.cpp \
+        $$PWD/../src/app/views/widgets/selectionpanel.cpp \
+        $$PWD/../src/app/views/dialogs/seatdialog.cpp \
+        $$PWD/../src/app/views/widgets/bedwidget.cpp
 }
 
 !contains(APP_TESTS, 1) {

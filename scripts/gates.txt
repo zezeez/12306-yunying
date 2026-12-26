@@ -57,6 +57,7 @@ check_clock_contract.py
 check_ui_freeze_leaks.py
 check_ui_state_wiring.py
 check_visual_accessibility.py
+check_layout_responsive.py
 check_termination_contract.py
 check_build_layout.py
 check_notification_flow.py

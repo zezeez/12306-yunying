@@ -240,9 +240,13 @@ private:
     bool m_flowFailure = false;
     // M16：区分自动刷新拍与手动查询，自动刷新不提交草稿、不清空结果表。
     bool m_autoRefreshQuery = false;
-    // 窗口过窄时自动折叠右侧清单；记住用户的手动偏好，宽回来时恢复。
+    // 窗口过窄时自动折叠右侧清单；m_listUserVisible 只表达用户偏好（也是持久化值），
+    // 面板实际显隐始终由 syncListPanelVisibility() 按“宽度 + 偏好”统一推导。
     bool m_listUserVisible = true;
     bool m_listAutoCollapsed = false;
+    bool m_uiRestored = false;
+    bool m_listCollapseToastShown = false;
+    void syncListPanelVisibility(bool allowToast);
     // 运行日志的"用户偏好"，与 dock 的瞬时 isVisible() 分开：
     // 支付结局/查看日志链接会自动展开 dock，但那是临时查看，不该覆盖偏好并落盘，
     // 否则用户关掉日志后下一次又被自动展开写回"开启"。

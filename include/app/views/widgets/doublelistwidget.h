@@ -7,6 +7,7 @@
 #include <QListWidget>
 #include <QPushButton>
 #include <QLabel>
+#include <QPointer>
 #include <QHBoxLayout>
 #include <functional>
 
@@ -109,9 +110,13 @@ Q_SIGNALS:
     // 但顺序本身也是选择的一部分（"按选中车次的顺序提交"），必须写回模型。
     void listOrderChanged();
 
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override;
+
 private:
     QListWidgetItem *findItemByKey(QListWidget *list, const QVariant &key) const;
     void updateMoveEnable();
+    void refreshEmptyHints();
 
     QListWidget *leftListWidget;
     QListWidget *rightListWidget;
@@ -123,6 +128,8 @@ private:
     QPushButton *toRightButtonAll;
     QLabel *leftTitleLabel;
     QLabel *rightTitleLabel;
+    QPointer<QLabel> leftEmptyLabel;
+    QPointer<QLabel> rightEmptyLabel;
     QHBoxLayout *hlayout;
     bool isEdit;
     KeyOps m_keyOps;

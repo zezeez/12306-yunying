@@ -27,15 +27,19 @@ class ElidedLabel : public QLabel
 {
 public:
     explicit ElidedLabel(const QString &text = QString(), QWidget *parent = nullptr);
-    // 保存全文并按当前宽度重新省略；全文同时设为 tooltip 供悬停查看。
+    // 保存全文并按当前宽度重新省略；tooltip 同时保留完整文本（以及 setHint 的说明）。
     void setElidedText(const QString &text);
+    // M21：追加操作说明到 tooltip，不覆盖完整文本（旧代码直接 setToolTip 导致看不到全文）。
+    void setHint(const QString &hint);
 
 protected:
     void resizeEvent(QResizeEvent *event) override;
 
 private:
     void applyElide();
+    void updateTooltip();
     QString m_fullText;
+    QString m_hint;
 };
 
 class SelectionModel;

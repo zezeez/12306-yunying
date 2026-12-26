@@ -38,8 +38,20 @@ ElidedLabel::ElidedLabel(const QString &text, QWidget *parent)
 void ElidedLabel::setElidedText(const QString &text)
 {
     m_fullText = text;
-    setToolTip(text);
+    updateTooltip();
     applyElide();
+}
+
+void ElidedLabel::setHint(const QString &hint)
+{
+    m_hint = hint;
+    updateTooltip();
+}
+
+void ElidedLabel::updateTooltip()
+{
+    setToolTip(m_hint.isEmpty() ? m_fullText
+                                : tr("%1\n%2").arg(m_fullText, m_hint));
 }
 
 void ElidedLabel::applyElide()
@@ -424,13 +436,13 @@ void SelectionPanel::refreshOptionalSummaries()
         }
     }
     m_candidateStatus->setElidedText(candidateText);
-    m_candidateStatus->setToolTip(QObject::tr("开关在设置页；“编辑”可调整候补参数"));
+    m_candidateStatus->setHint(QObject::tr("开关在设置页；“编辑”可调整候补参数"));
     m_candidateStatus->setAccessibleName(QObject::tr("候补购票状态，%1").arg(candidateText));
 
     const bool pay = m_configService->value(core::kPaySettingActivePay, false).toBool();
     const QString payText = pay ? QObject::tr("启用 · 打开支付页") : QObject::tr("未启用");
     m_payStatus->setElidedText(payText);
-    m_payStatus->setToolTip(QObject::tr("开关在设置页；“编辑”可选择支付方式"));
+    m_payStatus->setHint(QObject::tr("开关在设置页；“编辑”可选择支付方式"));
     m_payStatus->setAccessibleName(QObject::tr("主动支付状态，%1").arg(payText));
 }
 

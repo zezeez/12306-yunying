@@ -47,6 +47,10 @@ constexpr int ETRAINTABLESORTROLE = Qt::UserRole + 60;
 // 切换展示模式时据此更新 ETRAINTABLESORTROLE，再按当前表头箭头重排。
 constexpr int ESEATSUMMARYAVAILSORTROLE = Qt::UserRole + 61;
 constexpr int ESEATSUMMARYPRICESORTROLE = Qt::UserRole + 62;
+// M17：票价摘要文本与余票摘要配色独立存角色，让 ToolTipRole 始终只放“当前显示的摘要”，
+// 而 applyShowType() 切换余票/票价时仍有完整数据源与配色可切。
+constexpr int ESEATSUMMARYPRICEROLE = Qt::UserRole + 63;
+constexpr int ESEATSUMMARYAVAILBRUSHROLE = Qt::UserRole + 64;
 // "HH:mm" → 从 0 点起的分钟数；非法值返回 -1。
 int trainClockSortKey(const QString &clock);
 // 席别单元格文本 → 可比较的数值：有票 > 候补 > 无票 > "--"。

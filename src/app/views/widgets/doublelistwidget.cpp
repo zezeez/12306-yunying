@@ -1,4 +1,8 @@
 #include "app/views/widgets/doublelistwidget.h"
+#include <QAbstractItemModel>
+#include <QEvent>
+#include <QKeyEvent>
+#include <QResizeEvent>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QVariant>
@@ -27,6 +31,8 @@ DoubleListWidget::DoubleListWidget(QWidget *widget): QWidget(widget)
     leftListWidget = new QListWidget;
     rightTitleLabel = new QLabel;
     rightListWidget = new QListWidget;
+    leftListWidget->setObjectName(QStringLiteral("doubleListLeft"));
+    rightListWidget->setObjectName(QStringLiteral("doubleListRight"));
 
     QVBoxLayout *vLayout = new QVBoxLayout;
     leftTitleLabel->setFont(font);
@@ -83,6 +89,18 @@ DoubleListWidget::DoubleListWidget(QWidget *widget): QWidget(widget)
     toLeftButtonAll->setEnabled(false);
     vLayout2->addWidget(toLeftButtonAll);
 
+    // M20：六枚箭头统一套 #iconButton（紧凑方钮、图标 20px、固定 28×28），
+    // 不再走全局 min-width:4em 变成约 79×32 的大按钮。
+    for (QPushButton *b : {toRightButton, toLeftButton, upButton, downButton,
+                           toRightButtonAll, toLeftButtonAll}) {
+        b->setObjectName(QStringLiteral("iconButton"));
+        b->setIconSize(QSize(20, 20));
+        b->setFixedSize(28, 28);
+        b->setFocusPolicy(Qt::TabFocus);
+    }
+
+    leftListWidget->setToolTip(tr("左侧列表：选中后按 → 或双击加入右侧"));
+    rightListWidget->setToolTip(tr("右侧列表：按 ← 移回左侧；Alt+↑/↓ 调整顺序"));
 
     QVBoxLayout *vLayout3 = new QVBoxLayout;
     rightTitleLabel->setFont(font);
@@ -111,12 +129,42 @@ DoubleListWidget::DoubleListWidget(QWidget *widget): QWidget(widget)
     connect(rightListWidget, &QListWidget::currentRowChanged,
             this, &DoubleListWidget::updateMoveEnable);
 
+    // M20：空列表占位文案（直接叠在各自 viewport 上，对鼠标透明不挡点击）与
+    // 键盘方向键支持（左列 → 加入、右列 ← 移回、右列 Alt+↑/↓ 排序）。
+    leftEmptyLabel = new QLabel(tr("暂无可选项目"), leftListWidget->viewport());
+    rightEmptyLabel = new QLabel(tr("尚未选择，从左侧加入"), rightListWidget->viewport());
+    for (QLabel *hint : {leftEmptyLabel, rightEmptyLabel}) {
+        hint->setObjectName(QStringLiteral("listEmptyHint"));
+        hint->setAlignment(Qt::AlignCenter);
+        hint->setWordWrap(true);
+        hint->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+    }
+    auto hookList = [this](QListWidget *list) {
+        list->installEventFilter(this);
+        list->viewport()->installEventFilter(this);
+        QAbstractItemModel *model = list->model();
+        connect(model, &QAbstractItemModel::rowsInserted, this, [this]() { refreshEmptyHints(); });
+        connect(model, &QAbstractItemModel::rowsRemoved, this, [this]() { refreshEmptyHints(); });
+        connect(model, &QAbstractItemModel::modelReset, this, [this]() { refreshEmptyHints(); });
+    };
+    hookList(leftListWidget);
+    hookList(rightListWidget);
+    refreshEmptyHints();
+
     isEdit = true;
 }
 
 DoubleListWidget::~DoubleListWidget()
 {
-
+    // 子控件（模型/占位标签）由基类析构逐个销毁；销毁模型时可能发出 rowsRemoved 等信号，
+    // 提前断开模型发到本对象的连接，避免析构中途回调访问正在拆除的子对象。
+    // 限定 receiver=this（不做无参 disconnect 通配），不影响 QListWidget 内部视图与 destroyed 信号。
+    if (leftListWidget != nullptr && leftListWidget->model() != nullptr) {
+        QObject::disconnect(leftListWidget->model(), nullptr, this, nullptr);
+    }
+    if (rightListWidget != nullptr && rightListWidget->model() != nullptr) {
+        QObject::disconnect(rightListWidget->model(), nullptr, this, nullptr);
+    }
 }
 
 QHBoxLayout *DoubleListWidget::layout() const
@@ -796,6 +844,60 @@ void DoubleListWidget::updateMoveEnable()
     const int row = rightListWidget->currentRow();
     upButton->setEnabled(row > 0);
     downButton->setEnabled(row >= 0 && row < rightListWidget->count() - 1);
+}
+
+void DoubleListWidget::refreshEmptyHints()
+{
+    struct HintEntry { QPointer<QLabel> hint; QPointer<QListWidget> list; };
+    for (const HintEntry &entry : {HintEntry{leftEmptyLabel, leftListWidget},
+                                   HintEntry{rightEmptyLabel, rightListWidget}}) {
+        if (entry.hint.isNull() || entry.list.isNull()) {
+            continue;
+        }
+        QWidget *vp = entry.list->viewport();
+        entry.hint->setGeometry(vp->rect().adjusted(8, 4, -8, -4));
+        entry.hint->setVisible(entry.list->count() == 0);
+        if (entry.hint->isVisible()) {
+            entry.hint->raise();
+        }
+    }
+}
+
+bool DoubleListWidget::eventFilter(QObject *watched, QEvent *event)
+{
+    if (event->type() == QEvent::Resize) {
+        for (QListWidget *list : {leftListWidget, rightListWidget}) {
+            if (watched == list->viewport()) {
+                refreshEmptyHints();
+                break;
+            }
+        }
+    } else if (event->type() == QEvent::KeyPress && isEdit) {
+        auto *key = static_cast<QKeyEvent *>(event);
+        const int k = key->key();
+        const Qt::KeyboardModifiers mods = key->modifiers();
+        const bool fromLeft = (watched == leftListWidget || watched == leftListWidget->viewport());
+        const bool fromRight = (watched == rightListWidget || watched == rightListWidget->viewport());
+        if (fromLeft && k == Qt::Key_Right && mods == Qt::NoModifier) {
+            moveCurrentLeftItemToRight();
+            return true;
+        }
+        if (fromRight) {
+            if (k == Qt::Key_Left && mods == Qt::NoModifier) {
+                moveCurrentRightItemToLeft();
+                return true;
+            }
+            if (mods.testFlag(Qt::AltModifier) && (k == Qt::Key_Up || k == Qt::Key_Down)) {
+                if (k == Qt::Key_Up) {
+                    moveRightItemUp();
+                } else {
+                    moveRightItemDown();
+                }
+                return true;
+            }
+        }
+    }
+    return QWidget::eventFilter(watched, event);
 }
 
 void DoubleListWidget::setLeftCurrentRow(int row)

@@ -5,6 +5,9 @@
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QHeaderView>
+#include <QTableView>
+#include <QStandardItemModel>
 #include <QRadioButton>
 #include <QSpinBox>
 #include <QTimeEdit>
@@ -15,6 +18,9 @@
 #include <QtTest>
 
 #include "app/state/selectionmodel.h"
+#include "app/presentation/traintablecontroller.h"
+#include "app/views/traintablecolumn.h"
+#include "app/views/widgets/traintablewidget.h"
 #include "app/views/dialogs/logindialog.h"
 #include "app/views/dialogs/passengerdialog.h"
 #include "app/views/dialogs/selltimequerydialog.h"
@@ -34,6 +40,9 @@
 #include "core/domain/passenger.h"
 #include "core/domain/station_directory.h"
 #include "core/domain/train_description.h"
+#include "core/domain/train_fields.h"
+#include "core/selection/train_row.h"
+#include "core/protocol/ticketqueryresult.h"
 #include "core/log/log_bus.h"
 #include "core/protocol/saletime.h"
 #include "net/contracts/iloginservice.h"
@@ -228,6 +237,14 @@ private slots:
     void qrPanelFourStatesAndBusyTabSwitch();
     // M32：手动提交校验失败聚焦出错框 + 发 Toast；被动编辑标红不抢焦点。
     void validationSubmitFocusesFieldWithoutStealingOnEdit();
+    // M20：六箭头按钮 #iconButton 28×28 + 空列表占位 + 方向键移动/排序。
+    void doubleListArrowButtonsAndKeyboardShortcuts();
+    // M21：ElidedLabel 提示同时含完整文本与说明。
+    void elidedLabelTooltipKeepsFullTextWithHint();
+    // M17：摘要 ToolTip 显示当前摘要、票价摘要角色同步更新、配色按余票状态且切模式同步。
+    void summaryTooltipRolesAndColorStayInSync();
+    // M4：筛选全隐藏占位与区间真无车占位区分，且带可调用的“调整筛选”链接。
+    void filterAllHiddenShowsAdjustPlaceholder();
 };
 
 void TstWidgets::reorderEmitsOrderChangedOnlyWhenMoved()
@@ -1153,6 +1170,276 @@ void TstWidgets::validationSubmitFocusesFieldWithoutStealingOnEdit()
     QVERIFY(errLabel->buddy() == toEdit);
 
     f.panel.widget()->hide();
+}
+
+namespace {
+
+QStringList makeWidgetTestRawTrain(const QString &trainCode, const QString &startTime)
+{
+    QStringList train;
+    train.resize(int(ETRAININFOMAX));
+    train[ESECRETSTR] = QStringLiteral("secret-") + trainCode;
+    train[ETRAINNO] = QStringLiteral("train-no-") + trainCode;
+    train[ESTATIONTRAINCODE] = trainCode;
+    train[ESTARTSTATIONTELECODE] = QStringLiteral("BJP");
+    train[EENDSTATIONTELECODE] = QStringLiteral("SHH");
+    train[EFROMSTATIONTELECODE] = QStringLiteral("BJP");
+    train[ETOSTATIONTELECODE] = QStringLiteral("SHH");
+    train[ESTARTTIME] = startTime;
+    train[EARRIVETIME] = QStringLiteral("12:00");
+    train[ESPENDTIME] = QStringLiteral("04:00");
+    train[ECANWEBBUY] = QStringLiteral("Y");
+    train[EDWFLAG] = QStringLiteral("5#0#0#0#0#0");
+    for (int field = int(EGGNUM); field < int(EYPEX); ++field) {
+        train[field] = QStringLiteral("*");
+    }
+    train[EZENUM] = QStringLiteral("有");
+    return train;
+}
+
+} // namespace
+
+void TstWidgets::doubleListArrowButtonsAndKeyboardShortcuts()
+{
+    DoubleListWidget list;
+    list.resize(420, 220);
+    const QList<QPushButton *> buttons = list.findChildren<QPushButton *>();
+    QCOMPARE(buttons.size(), 6);
+    for (QPushButton *b : buttons) {
+        QCOMPARE(b->objectName(), QStringLiteral("iconButton"));
+        QCOMPARE(b->iconSize(), QSize(20, 20));
+        QCOMPARE(b->minimumWidth(), 28);
+        QCOMPARE(b->maximumWidth(), 28);
+        QCOMPARE(b->minimumHeight(), 28);
+        QCOMPARE(b->maximumHeight(), 28);
+        QVERIFY(!b->accessibleName().isEmpty());
+        QVERIFY(!b->isHidden()); // 初始禁用但仍灰色可见
+    }
+
+    QListWidget *leftList = list.findChild<QListWidget *>(QStringLiteral("doubleListLeft"));
+    QListWidget *rightList = list.findChild<QListWidget *>(QStringLiteral("doubleListRight"));
+    QVERIFY(leftList != nullptr && rightList != nullptr);
+    QCoreApplication::processEvents();
+    const QList<QLabel *> hints = list.findChildren<QLabel *>(QStringLiteral("listEmptyHint"));
+    QCOMPARE(hints.size(), 2);
+    int initialVisible = 0;
+    for (QLabel *h : hints) {
+        if (!h->isHidden()) {
+            ++initialVisible;
+        }
+    }
+    QCOMPARE(initialVisible, 2);
+
+    list.addLeftItem(QStringLiteral("条目A"), Qt::MatchExactly);
+    list.addLeftItem(QStringLiteral("条目B"), Qt::MatchExactly);
+    QCoreApplication::processEvents();
+    QVERIFY(!leftList->isHidden());
+    QCOMPARE(leftList->count(), 2);
+    // 左列非空、右列空：只剩右侧空态占位。
+    int visibleCount = 0;
+    for (QLabel *h : hints) {
+        if (!h->isHidden()) {
+            ++visibleCount;
+            QCOMPARE(h->parentWidget(), rightList->viewport());
+        }
+    }
+    QCOMPARE(visibleCount, 1);
+
+    // 键盘：左列按 → 移当前行到右列；右列按 Alt+↓ 调序、按 ← 移回左列。
+    list.setLeftCurrentRow(0);
+    QKeyEvent keyRight(QEvent::KeyPress, Qt::Key_Right, Qt::NoModifier);
+    QCoreApplication::sendEvent(leftList->viewport(), &keyRight);
+    QCOMPARE(leftList->count(), 1);
+    QCOMPARE(rightList->count(), 1);
+
+    QKeyEvent keyRight2(QEvent::KeyPress, Qt::Key_Right, Qt::NoModifier);
+    list.setLeftCurrentRow(0);
+    QCoreApplication::sendEvent(leftList->viewport(), &keyRight2);
+    QCOMPARE(rightList->count(), 2);
+    // 两件都移到右侧：左列为空显示左占位，右列非空不显示右占位。
+    QCOMPARE(leftList->count(), 0);
+    for (QLabel *h : hints) {
+        if (h->parentWidget() == leftList->viewport()) {
+            QVERIFY(!h->isHidden());
+        } else {
+            QVERIFY(h->isHidden());
+        }
+    }
+
+    // 把 currentRow 放到右列第 2 行后用 Alt+Up 上移一位。
+    list.setRightCurrentRow(1);
+    const QString firstBefore = rightList->item(0)->text();
+    const QString secondBefore = rightList->item(1)->text();
+    QKeyEvent altUp(QEvent::KeyPress, Qt::Key_Up, Qt::AltModifier);
+    QCoreApplication::sendEvent(rightList->viewport(), &altUp);
+    QCOMPARE(rightList->item(0)->text(), secondBefore);
+    QCOMPARE(rightList->item(1)->text(), firstBefore);
+
+    QKeyEvent keyLeft(QEvent::KeyPress, Qt::Key_Left, Qt::NoModifier);
+    QCoreApplication::sendEvent(rightList->viewport(), &keyLeft);
+    QCOMPARE(rightList->count(), 1);
+    QCOMPARE(leftList->count(), 1);
+}
+
+void TstWidgets::elidedLabelTooltipKeepsFullTextWithHint()
+{
+    ElidedLabel label(QStringLiteral("启用 · 优先候补"));
+    label.setHint(QStringLiteral("开关在设置页；“编辑”可调整候补参数"));
+    QVERIFY(label.toolTip().contains(QStringLiteral("启用 · 优先候补")));
+    QVERIFY(label.toolTip().contains(QStringLiteral("开关在设置页")));
+
+    label.setElidedText(QStringLiteral("启用 · 优先候补 · 强制候补"));
+    QVERIFY(label.toolTip().contains(QStringLiteral("启用 · 优先候补 · 强制候补")));
+    QVERIFY(label.toolTip().contains(QStringLiteral("开关在设置页")));
+
+    // 空说明时回退为纯完整文本。
+    label.setHint(QString());
+    QCOMPARE(label.toolTip(), QStringLiteral("启用 · 优先候补 · 强制候补"));
+}
+
+void TstWidgets::summaryTooltipRolesAndColorStayInSync()
+{
+    core::TrainRow row;
+    row.trainCode = QStringLiteral("G1");
+    row.trainNo = QStringLiteral("NO1");
+    row.fromStationName = QStringLiteral("北京");
+    row.toStationName = QStringLiteral("上海");
+    row.startTime = QStringLiteral("08:00");
+    row.arriveTime = QStringLiteral("12:00");
+    row.duration = QStringLiteral("04:00");
+
+    core::TrainSeatCell second;
+    second.bucket = core::PriceBucket::Second;
+    second.text = QStringLiteral("有");
+    second.hasText = true;
+    second.hasPrice = true;
+    second.price = 553.0;
+
+    core::TrainSeatCell first;
+    first.bucket = core::PriceBucket::First;
+    first.text = QStringLiteral("无");
+    first.hasText = true;
+    first.hasPrice = true;
+    first.price = 933.0;
+    row.seats = {second, first};
+
+    core::TrainRowResult result;
+    result.rows = {row};
+    result.totalCount = 1;
+    result.shownCount = 1;
+
+    QStandardItemModel model;
+    QTableView view;
+    view.setModel(&model);
+    app::TrainTableWidget writer(&view);
+
+    QVERIFY(writer.showRows(result, false));
+    const QModelIndex sidx = model.index(0, ESEATSUMMARYCOL);
+    QVERIFY(sidx.isValid());
+    const QString summaryText = sidx.data(Qt::DisplayRole).toString();
+    QVERIFY(summaryText.contains(QStringLiteral("二等")));
+    // 余票模式 ToolTip 显示当前摘要（不再是票价），且有余票色（绿）而非统一灰。
+    QCOMPARE(sidx.data(Qt::ToolTipRole).toString(), summaryText);
+    QVERIFY(sidx.data(Qt::ForegroundRole).value<QBrush>().color() != QColor(95, 107, 122));
+
+    // 改“一等”价格（文本仍为“无”，摘要文本不变但 priceSummary 变了）：价格摘要角色必须同步。
+    row.seats[1].price = 888.0;
+    result.rows = {row};
+    QVERIFY(writer.showRows(result, false));
+    QCOMPARE(sidx.data(Qt::DisplayRole).toString(), summaryText);
+    QCOMPARE(sidx.data(Qt::ToolTipRole).toString(), summaryText);
+    QVERIFY(sidx.data(ESEATSUMMARYPRICEROLE).toString().contains(QStringLiteral("888")));
+
+    const QColor availColor = sidx.data(Qt::ForegroundRole).value<QBrush>().color();
+    // 全“无”时余票摘要配色与有票不同（不再是统一灰，且随余票状态变化）。
+    core::TrainSeatCell none = second;
+    none.text = QStringLiteral("无");
+    row.seats[0] = none;
+    result.rows = {row};
+    QVERIFY(writer.showRows(result, false));
+    const QColor soldOutColor = sidx.data(Qt::ForegroundRole).value<QBrush>().color();
+    QVERIFY(soldOutColor != availColor);
+    // 颜色值为对比度加深后的状态色（M10 门禁保证对比度，这里核对常量色板）。
+    QCOMPARE(soldOutColor, QColor(95, 107, 122));
+    QCOMPARE(availColor, QColor(23, 114, 53));
+
+    // 控制器侧：applyShowType 切换时 ToolTip 跟着当前模式更新。
+    ConfigData config;
+    core::LogBus log;
+    app::TrainTableController controller(nullptr, &config, &log, nullptr);
+    controller.setShowPriceProvider([]() { return false; });
+    row.seats[0] = second;
+    result.rows = {row};
+    controller.showRows(result);
+    QAbstractItemModel *cmodel = controller.view()->model();
+    const QModelIndex cidx = cmodel->index(0, ESEATSUMMARYCOL);
+    controller.applyShowType(true);
+    const QString priceShown = cidx.data(Qt::DisplayRole).toString();
+    QVERIFY(priceShown.contains(QStringLiteral("888")));
+    QCOMPARE(cidx.data(Qt::ToolTipRole).toString(), priceShown);
+    controller.applyShowType(false);
+    const QString availShown = cidx.data(Qt::DisplayRole).toString();
+    QCOMPARE(availShown, summaryText);
+    QCOMPARE(cidx.data(Qt::ToolTipRole).toString(), availShown);
+}
+
+void TstWidgets::filterAllHiddenShowsAdjustPlaceholder()
+{
+    ConfigData config;
+    config.generalSetting.startTimeRange1 = 20;
+    config.generalSetting.startTimeRange2 = 22;
+    config.generalSetting.filterSameCityStation = false;
+    config.userConfig.staFromName = QStringLiteral("北京");
+    config.userConfig.staToName = QStringLiteral("上海");
+    core::LogBus log;
+    app::TrainTableController controller(nullptr, &config, &log, nullptr);
+    controller.setShowPriceProvider([]() { return false; });
+
+    QTableView *view = controller.view();
+    view->resize(800, 400);
+    QLabel *emptyLabel = view->viewport()->findChild<QLabel *>(QStringLiteral("tableEmptyState"));
+    QVERIFY(emptyLabel != nullptr);
+
+    core::TicketQueryResult qr;
+    qr.stationMap.insert(QStringLiteral("BJP"), QStringLiteral("北京"));
+    qr.stationMap.insert(QStringLiteral("SHH"), QStringLiteral("上海"));
+    qr.trains.append(makeWidgetTestRawTrain(QStringLiteral("G123"), QStringLiteral("08:00")));
+
+    // 1. 服务端有 1 趟车但全部被时段筛选隐藏 → 筛选空态 + 可键盘/鼠标点“调整筛选”。
+    const app::TrainTablePresentInfo info = controller.present(qr);
+    QCOMPARE(info.total, 1);
+    QCOMPARE(info.shown, 0);
+    QVERIFY(info.filtered);
+    QVERIFY(!emptyLabel->isHidden());
+    QVERIFY(emptyLabel->text().contains(QStringLiteral("当前筛选条件下无车次")));
+    QVERIFY(emptyLabel->text().contains(QStringLiteral("href=\"adjustFilter\"")));
+    QVERIFY((emptyLabel->textInteractionFlags() & Qt::LinksAccessibleByKeyboard) != 0);
+    QVERIFY(!emptyLabel->property("error").toBool());
+
+    QSignalSpy filterSpy(&controller, &app::TrainTableController::filterAdjustRequested);
+    emit emptyLabel->linkActivated(QStringLiteral("adjustFilter"));
+    QCOMPARE(filterSpy.count(), 1);
+
+    // 2. 放宽时段后同一批车次正常展示 → 空态收起。
+    config.generalSetting.startTimeRange1 = 0;
+    config.generalSetting.startTimeRange2 = 24;
+    const app::TrainTablePresentInfo shownInfo = controller.present(qr);
+    QCOMPARE(shownInfo.shown, 1);
+    QVERIFY(emptyLabel->isHidden());
+
+    // 3. 服务端本身零车次 → “该区间暂无车次”普通文本占位。
+    qr.trains.clear();
+    const app::TrainTablePresentInfo emptyInfo = controller.present(qr);
+    QCOMPARE(emptyInfo.total, 0);
+    QVERIFY(!emptyLabel->isHidden());
+    QVERIFY(emptyLabel->text().contains(QStringLiteral("该区间暂无车次")));
+    QVERIFY(!emptyLabel->text().contains(QStringLiteral("href=")));
+
+    // 4. 查询失败走错误态（红字 error 属性）。
+    controller.setQueryError(QStringLiteral("查询超时，请按 F5 重试"));
+    QVERIFY(!emptyLabel->isHidden());
+    QVERIFY(emptyLabel->property("error").toBool());
+    QCOMPARE(emptyLabel->text(), QStringLiteral("查询超时，请按 F5 重试"));
 }
 
 int main(int argc, char *argv[])

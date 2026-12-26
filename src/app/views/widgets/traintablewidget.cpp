@@ -179,6 +179,32 @@ QString seatSummaryText(const core::TrainRow &row, bool priceMode = false)
     return parts.join(_("  "));
 }
 
+// M17：摘要配色与席别单元格状态一致——有票绿、数字/可候补橙、全“无”或“--”灰。
+QBrush summaryAvailBrush(const core::TrainRow &row)
+{
+    bool hasAvailable = false;
+    bool hasNonEmpty = false;
+    for (const core::TrainSeatCell &cell : row.seats) {
+        if (!cell.hasText || cell.text.isEmpty() || cell.text == _("--")) {
+            continue;
+        }
+        if (cell.text == _("无")) {
+            continue;
+        }
+        hasNonEmpty = true;
+        if (cell.text == _("有") || cell.text.toInt() > 0) {
+            hasAvailable = true;
+        }
+    }
+    if (hasAvailable) {
+        return QBrush(kGreen);
+    }
+    if (hasNonEmpty) {
+        return QBrush(kOrange);
+    }
+    return QBrush(kGray);
+}
+
 // 稳定行标识：模型按表头排序后行序与结果序不同，必须按身份匹配再写整行角色。
 QString rowStableKey(const core::TrainRow &row)
 {
@@ -297,11 +323,6 @@ void TrainTableWidget::applySeatColor(const QString &remain, QStandardItemModel 
 QBrush TrainTableWidget::priceBrush()
 {
     return QBrush(kPriceOrange);
-}
-
-QBrush TrainTableWidget::summaryBrush()
-{
-    return QBrush(kDurationSlateGray);
 }
 
 void TrainTableWidget::reset()
@@ -541,21 +562,23 @@ void TrainTableWidget::writeRow(int rowIndex, const core::TrainRow &row, bool sh
         setSortKey(m_model, index, trainSeatSortKey(shownText(index)));
     }
 
-    // 余票摘要：精简模式下唯一的一行概览。完整模式下列会被隐藏，但数据仍照写，
-    // 这样用户在"显示全部席别列/精简"之间来回切时不需要重查。
-    // P0-2：精简模式隐藏了席别列，摘要必须同时承载余票与票价两份文本——
-    // 余票放 WhatsThis、票价放 ToolTip，与席别列共用同一套角色约定，
-    // applyShowType() 切换"显示票价"时摘要跟着切换，票价不会因为列隐藏而消失。
+    // M17：角色写入必须移出“文本是否变化”守卫——余票文本不变但票价变了时，
+    // 旧写法不更新摘要角色，导致 ToolTip/模式切换仍是旧票价。这里用 setDataIfChanged
+    // 做幂等比较写入，值没变时本身也不会多发 dataChanged。
+    // 角色约定：WhatsThis = 余票摘要，ESEATSUMMARYPRICEROLE = 票价摘要，
+    // ToolTip = 当前显示的摘要（完整文本，供窄列悬停读全），Display = 当前模式摘要。
     index = m_model->index(rowIndex, ESEATSUMMARYCOL);
     const QString summary = seatSummaryText(row);
     const QString priceSummary = seatSummaryText(row, true);
-    if (shownText(index) != summary) {
-        m_model->setData(index, showPrice ? priceSummary : summary, Qt::DisplayRole);
-        m_model->setData(index, priceSummary, Qt::ToolTipRole);
-        m_model->setData(index, summary, Qt::WhatsThisRole);
-        m_model->setData(index, QBrush(kDurationSlateGray), Qt::ForegroundRole);
-        m_model->setData(index, Qt::AlignCenter, Qt::TextAlignmentRole);
-    }
+    const QString currentSummary = showPrice ? priceSummary : summary;
+    const QBrush availBrush = summaryAvailBrush(row);
+    setDataIfChanged(m_model, index, currentSummary, Qt::DisplayRole);
+    setDataIfChanged(m_model, index, currentSummary, Qt::ToolTipRole);
+    setDataIfChanged(m_model, index, summary, Qt::WhatsThisRole);
+    setDataIfChanged(m_model, index, priceSummary, ESEATSUMMARYPRICEROLE);
+    setDataIfChanged(m_model, index, availBrush, ESEATSUMMARYAVAILBRUSHROLE);
+    setDataIfChanged(m_model, index, showPrice ? priceBrush() : availBrush, Qt::ForegroundRole);
+    setDataIfChanged(m_model, index, Qt::AlignCenter, Qt::TextAlignmentRole);
     // 摘要列数值排序键：余票/票价各自独立保存，applyShowType 切换时按模式切换并重排。
     setDataIfChanged(m_model, index, summarySortKey(row, false), ESEATSUMMARYAVAILSORTROLE);
     setDataIfChanged(m_model, index, summarySortKey(row, true), ESEATSUMMARYPRICESORTROLE);

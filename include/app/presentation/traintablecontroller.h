@@ -89,6 +89,8 @@ public:
     bool canAddNewTrain(const QString &trainTime) const;
     // 空表时的占位文案（未查询 / 查询中 / 无结果）。
     void setPlaceholder(const QString &text);
+    // M4：服务端有车次但被筛选条件全部隐藏时的占位（含“调整筛选”可点链接）。
+    void setFilteredEmptyPlaceholder(const QStringList &activeFilters);
     // 查询失败：空状态覆盖层切换为错误态（红字 + 可理解的失败原因）。
     void setQueryError(const QString &message);
     // 失败/超时/停止收尾：仅当表为空时把“正在查询…”占位换成错误态；
@@ -100,6 +102,8 @@ public:
 
 signals:
     void stopStationRequested();
+    // M4：空态占位里的“调整筛选”链接被点击/回车触发。
+    void filterAdjustRequested();
 
 protected:
     // 视口尺寸变化时把空状态覆盖层重新铺满。
@@ -131,6 +135,7 @@ private:
     TrainTableWidget *m_writer = nullptr;
     QString m_placeholder;
     bool m_hasError = false;
+    bool m_placeholderRich = false;
 
     SelectionPanel *m_selection = nullptr;
     const ConfigData *m_config = nullptr;
