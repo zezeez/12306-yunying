@@ -11,6 +11,7 @@
 #include <QActionGroup>
 #include <QIcon>
 #include <QLabel>
+#include <QAccessible>
 #include <QMenu>
 #include <QPushButton>
 #include <QToolButton>
@@ -80,6 +81,8 @@ QueryPanel::QueryPanel(const ConfigData *config, StationDirectory *directory, co
     m_row->addWidget(label = new QLabel(tr("出发")));
     label->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     m_row->addWidget(m_fromLe = new CompleteEdit);
+    m_fromLe->setObjectName(QStringLiteral("fromStationEdit"));
+    label->setBuddy(m_fromLe);
     m_fromLe->setPlaceholderText(_("简拼/全拼/汉字"));
     m_fromLe->setToolTip(tr("出发站，可输入简拼/全拼/汉字（Ctrl+F）"));
     m_fromLe->setAccessibleName(tr("出发站"));
@@ -102,6 +105,8 @@ QueryPanel::QueryPanel(const ConfigData *config, StationDirectory *directory, co
     m_row->addWidget(label = new QLabel(tr("到达")));
     label->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     m_row->addWidget(m_toLe = new CompleteEdit);
+    m_toLe->setObjectName(QStringLiteral("toStationEdit"));
+    label->setBuddy(m_toLe);
     m_toLe->setPlaceholderText(_("简拼/全拼/汉字"));
     m_toLe->setToolTip(tr("到达站，可输入简拼/全拼/汉字"));
     m_toLe->setAccessibleName(tr("到达站"));
@@ -438,24 +443,34 @@ bool QueryPanel::prepareQueryCondition(bool commitEdits)
     const bool directoryReady = !m_directory->isEmpty();
 
     if (!committed) {
+        // commitStationEdits() 已标红具体出错框；手动提交在此补焦点迁移与简短 Toast，
+        // 避免重复再发一次 Alert（onFromEdited/onToEdited 内已发过）。
+        if (commitEdits) {
+            if (m_errorField != nullptr) {
+                m_errorField->show();
+                m_errorField->raise();
+                m_errorField->setFocus(Qt::OtherFocusReason);
+            }
+            emit validationToastRequested(m_errorLabel->text());
+        }
         return false;
     }
     if (uc.staFromName.trimmed().isEmpty()) {
-        showValidationError(tr("请先填写出发站"), m_fromLe);
+        showValidationError(tr("请先填写出发站"), m_fromLe, commitEdits);
         return false;
     }
     if (uc.staToName.trimmed().isEmpty()) {
-        showValidationError(tr("请先填写到达站"), m_toLe);
+        showValidationError(tr("请先填写到达站"), m_toLe, commitEdits);
         return false;
     }
     if (uc.staFromCode.isEmpty() || uc.staToCode.isEmpty()) {
         if (!directoryReady) {
             // 目录异步加载中：不是用户的输入错误，不报"请先填写"，目录就绪后自动重解析。
-            showValidationError(tr("车站目录尚未加载完成，请稍候重试"), nullptr);
+            showValidationError(tr("车站目录尚未加载完成，请稍候重试"), nullptr, commitEdits);
             postLog(_("车站目录尚未加载完成，暂无法解析出发/到达站三字码"));
         } else {
             showValidationError(tr("未能识别车站三字码，请重新选择出发站或到达站"),
-                                uc.staFromCode.isEmpty() ? m_fromLe : m_toLe);
+                                uc.staFromCode.isEmpty() ? m_fromLe : m_toLe, commitEdits);
         }
         return false;
     }
@@ -583,7 +598,7 @@ void QueryPanel::repolish(QWidget *widget)
     widget->update();
 }
 
-void QueryPanel::showValidationError(const QString &message, QWidget *field)
+void QueryPanel::showValidationError(const QString &message, QWidget *field, bool focusField)
 {
     if (m_errorField != nullptr && m_errorField != field) {
         m_errorField->setProperty("error", false);
@@ -594,8 +609,25 @@ void QueryPanel::showValidationError(const QString &message, QWidget *field)
         m_errorField->setProperty("error", true);
         repolish(m_errorField);
     }
+    // M32：错误标签与出错控件建立 buddy 关系，并写进无障碍名称（不只靠红色区分）。
+    m_errorLabel->setBuddy(field);
     m_errorLabel->setText(message);
     m_errorLabel->setVisible(!message.isEmpty());
+    if (message.isEmpty()) {
+        return;
+    }
+    if (QAccessible::isActive()) {
+        QAccessibleEvent event(m_errorLabel, QAccessible::Alert);
+        QAccessible::updateAccessibility(&event);
+    }
+    if (focusField) {
+        if (m_errorField != nullptr) {
+            m_errorField->show();
+            m_errorField->raise();
+            m_errorField->setFocus(Qt::OtherFocusReason);
+        }
+        emit validationToastRequested(message);
+    }
 }
 
 void QueryPanel::clearValidationError()

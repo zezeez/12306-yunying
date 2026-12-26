@@ -84,7 +84,10 @@ public:
     // Ctrl+F：把焦点移到出发站并全选，便于直接重输站名。
     void focusFromStation();
     // 就地校验：红字提示 + 对应输入框的 error 属性，不再只写日志。
-    void showValidationError(const QString &message, QWidget *field = nullptr);
+    // focusField=true（手动提交路径）时把焦点移到出错控件并发简短 Toast 请求；
+    // editingFinished / 自动刷新路径保持 false，避免边输入边抢焦点。
+    void showValidationError(const QString &message, QWidget *field = nullptr,
+                             bool focusField = false);
     void clearValidationError();
     // 自动刷新：开关与间隔由主窗口持久化，面板只负责呈现与发意图。
     void setAutoRefresh(bool enabled, int seconds);
@@ -104,6 +107,8 @@ signals:
     void autoRefreshChanged(bool enabled, int seconds);
     // 出发站/到达站/日期发生变化：主窗口据此清空已选车次并重新查询中间站。
     void selectionChanged();
+    // 手动提交校验失败时请求一条简短 Toast（主窗口统一负责 Toast 呈现与队列）。
+    void validationToastRequested(const QString &message);
 
 private slots:
     void onFromEdited();

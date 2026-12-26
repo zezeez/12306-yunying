@@ -226,6 +226,8 @@ private slots:
     void saleTimeQueryGenerationGuardsLateReplies();
     // M24：扫码面板四态、刷新入口与忙碌中禁止切页签。
     void qrPanelFourStatesAndBusyTabSwitch();
+    // M32：手动提交校验失败聚焦出错框 + 发 Toast；被动编辑标红不抢焦点。
+    void validationSubmitFocusesFieldWithoutStealingOnEdit();
 };
 
 void TstWidgets::reorderEmitsOrderChangedOnlyWhenMoved()
@@ -1116,6 +1118,41 @@ void TstWidgets::qrPanelFourStatesAndBusyTabSwitch()
     QCoreApplication::processEvents();
     QVERIFY(dialog.tipsLabel->text().contains(QStringLiteral("已取消")));
     QVERIFY(!dialog.qrRefreshPb->isHidden());
+}
+
+void TstWidgets::validationSubmitFocusesFieldWithoutStealingOnEdit()
+{
+    QueryPanelFixture f;
+    f.panel.widget()->show();
+    f.panel.widget()->activateWindow();
+    QCoreApplication::processEvents();
+
+    f.config.userConfig.staFromName.clear();
+    f.config.userConfig.staFromCode.clear();
+    QLineEdit *fromEdit = f.panel.widget()->findChild<QLineEdit *>(QStringLiteral("fromStationEdit"));
+    QLineEdit *toEdit = f.panel.widget()->findChild<QLineEdit *>(QStringLiteral("toStationEdit"));
+    QPushButton *queryPb = f.panel.widget()->findChild<QPushButton *>(QStringLiteral("queryButton"));
+    QLabel *errLabel = f.panel.widget()->findChild<QLabel *>(QStringLiteral("fieldError"));
+    QVERIFY(fromEdit != nullptr && toEdit != nullptr && queryPb != nullptr && errLabel != nullptr);
+    fromEdit->clear();
+
+    QSignalSpy toastSpy(&f.panel, &app::QueryPanel::validationToastRequested);
+    QVERIFY(!f.panel.prepareQueryCondition(true));
+    QTRY_VERIFY(QApplication::focusWidget() == fromEdit || fromEdit->hasFocus());
+    QVERIFY(errLabel->isVisible());
+    QVERIFY(!errLabel->text().isEmpty());
+    QCOMPARE(errLabel->buddy(), fromEdit);
+    QCOMPARE(toastSpy.count(), 1);
+
+    // 被动编辑完成标红（focusField=false）不得把焦点拽回输入框，也不再刷 Toast。
+    queryPb->setFocus(Qt::TabFocusReason);
+    QCoreApplication::processEvents();
+    f.panel.showValidationError(QStringLiteral("未找到到达站"), toEdit, false);
+    QVERIFY(QApplication::focusWidget() != toEdit);
+    QCOMPARE(toastSpy.count(), 1);
+    QVERIFY(errLabel->buddy() == toEdit);
+
+    f.panel.widget()->hide();
 }
 
 int main(int argc, char *argv[])

@@ -63,7 +63,7 @@ LineChartView::LineChartView(QWidget *parent) : QDialog(parent)
     m_emptyLabel->setObjectName(QStringLiteral("chartEmptyState"));
     m_emptyLabel->setAlignment(Qt::AlignCenter);
     m_emptyLabel->setAttribute(Qt::WA_TransparentForMouseEvents);
-    m_emptyLabel->setStyleSheet(QStringLiteral("color:#6B7280;background:transparent;"));
+    // 颜色与字号统一由 main.qss 的 QLabel#chartEmptyState 提供，不再写内联色值（M12）。
 
     QVBoxLayout *vlayout = new QVBoxLayout;
     // 留 4px 让 QSS 的圆角描边不被 QChartView 盖住。

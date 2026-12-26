@@ -34,8 +34,13 @@ void WxNotifySettingsPage::build(QTabWidget *tab)
                       "接扫码关注获得SendKey，并将SendKey填入下方的\n"
                       "输入框中。如失效请重新获取SendKey"));
     QLabel *linkla = new QLabel;
-    linkla->setText(_("<a href=\"https://sct.ftqq.com/login\">点我</a>"));
+    linkla->setText(_("<a href=\"https://sct.ftqq.com/login\">点我获取 SendKey</a>"));
     linkla->setOpenExternalLinks(true);
+    // M32：链接支持 Tab 聚焦与键盘激活，并给出自解释的无障碍名称。
+    linkla->setTextInteractionFlags(Qt::LinksAccessibleByKeyboard | Qt::TextBrowserInteraction);
+    linkla->setFocusPolicy(Qt::TabFocus);
+    linkla->setAccessibleName(tr("点我获取 SendKey，打开 Server 酱登录页"));
+    msgla->setBuddy(linkla);
     QCheckBox *keepSendKeyCb = new QCheckBox(tr("记住SendKey"));
     QLineEdit *sendKeyLe = new QLineEdit;
     sendKeyLe->setEchoMode(QLineEdit::Password);
@@ -102,6 +107,7 @@ void WxNotifySettingsPage::build(QTabWidget *tab)
     vlayout->addLayout(hlayout);
     wxNotifyLabel = new QLabel;
     wxNotifyLabel->setObjectName(QStringLiteral("formError"));
+    wxNotifyLabel->setBuddy(sendKeyLe);
     QPushButton *testPb = new QPushButton(tr("测试"));
     m_testPb = testPb;
     m_testTimer = new QTimer(this);

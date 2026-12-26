@@ -75,18 +75,27 @@ void ToastPresenter::showNow(const core::FeedbackMessage &message)
     m_currentToast = message;
     const bool isError = message.severity == core::FeedbackSeverity::Error;
     m_label->setProperty("error", isError);
+    // M9：Qt 富文本不支持 CSS 的 color:inherit（会回落黑字或调色板 Link 蓝，在
+    // #B91C1C / #1F2937 底上对比度仅 1.3–3.3:1）。链接显式用高对比色 + 下划线 + 加粗，
+    // 并同步 QPalette::Link / LinkVisited，避免样式重算回落到默认蓝色。
+    const QColor linkColor = isError ? QColor(QStringLiteral("#FFFFFF"))
+                                     : QColor(QStringLiteral("#8EBDE4"));
     if (message.retryable || isError) {
         const QString action = message.retryable ? QStringLiteral("retry") : QStringLiteral("log");
         const QString label = message.retryable ? tr("重试") : tr("查看日志");
         m_label->setTextFormat(Qt::RichText);
-        m_label->setText(tr("%1 <a href='%2' style='text-decoration:none;color:inherit'>[%3]</a>")
-                             .arg(message.text.toHtmlEscaped(), action, label));
+        m_label->setText(tr("%1 <a href='%2' style='color:%3; text-decoration:underline; font-weight:bold;'>[%4]</a>")
+                             .arg(message.text.toHtmlEscaped(), action, linkColor.name(), label));
     } else {
         m_label->setTextFormat(Qt::PlainText);
         m_label->setText(message.text);
     }
     m_label->style()->unpolish(m_label);
     m_label->style()->polish(m_label);
+    QPalette toastPalette = m_label->palette();
+    toastPalette.setColor(QPalette::Link, linkColor);
+    toastPalette.setColor(QPalette::LinkVisited, linkColor);
+    m_label->setPalette(toastPalette);
     m_label->adjustSize();
     m_label->setMaximumWidth(qMax(240, (m_host ? m_host->width() : 800) - 80));
     m_label->adjustSize();

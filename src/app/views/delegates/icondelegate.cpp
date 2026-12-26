@@ -100,33 +100,44 @@ void paintBadge(QPainter *painter,
 } // namespace
 
 namespace {
-// #20：QPixmap::scaled 返回新对象，原地调用不会改变原图——旧代码把返回值
-// 丢掉，start/pass/end 实际仍是原始尺寸。按设备像素比预缩放并保存返回值，
-// 绘制时不再逐格重复缩放；同时对 fu/zi/dong 也统一预缩放。
-QPixmap loadScaledIcon(const QString &path, int logicalSize)
+// M33：只在 DPR 变化时按物理像素请求 QIcon 并回填 DPR，缓存结果供后续 paint 复用。
+// 源 ICO 为 32×32：16 逻辑像素在 2x 屏上请求 32 物理像素正好 1:1 命中源像素。
+QPixmap iconAtDpi(const QIcon &icon, int logicalSize, qreal dpr)
 {
-    QPixmap pixmap;
-    pixmap.load(path);
-    if (pixmap.isNull()) {
-        return pixmap;
+    const qreal ratio = dpr > 0 ? dpr : 1.0;
+    const int pixelSize = qMax(1, qRound(logicalSize * ratio));
+    QPixmap pixmap = icon.pixmap(QSize(pixelSize, pixelSize), QIcon::Normal, QIcon::Off);
+    if (!pixmap.isNull()) {
+        pixmap.setDevicePixelRatio(ratio);
     }
-    const qreal ratio = pixmap.devicePixelRatioF() > 0 ? pixmap.devicePixelRatioF() : 1.0;
-    const int pixelSize = qRound(logicalSize * ratio);
-    pixmap = pixmap.scaled(pixelSize, pixelSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-    pixmap.setDevicePixelRatio(ratio);
     return pixmap;
 }
 } // namespace
 
 IconDelegate::IconDelegate(QObject *parent)
     : QStyledItemDelegate(parent)
+    , m_fuIcon(QStringLiteral(":/icon/images/fu.ico"))
+    , m_ziIcon(QStringLiteral(":/icon/images/zi.ico"))
+    , m_dongIcon(QStringLiteral(":/icon/images/dong.ico"))
+    , m_startIcon(QStringLiteral(":/icon/images/start.ico"))
+    , m_passIcon(QStringLiteral(":/icon/images/pass.ico"))
+    , m_endIcon(QStringLiteral(":/icon/images/end.ico"))
 {
-    fu = loadScaledIcon(_(":/icon/images/fu.ico"), 16);
-    zi = loadScaledIcon(_(":/icon/images/zi.ico"), 16);
-    dong = loadScaledIcon(_(":/icon/images/dong.ico"), 16);
-    start = loadScaledIcon(_(":/icon/images/start.ico"), 16);
-    pass = loadScaledIcon(_(":/icon/images/pass.ico"), 16);
-    end = loadScaledIcon(_(":/icon/images/end.ico"), 16);
+}
+
+void IconDelegate::ensureIconsForDpi(qreal dpr) const
+{
+    const qreal ratio = dpr > 0 ? dpr : 1.0;
+    if (qAbs(ratio - m_iconDpi) < 0.0001) {
+        return;
+    }
+    m_fuPm = iconAtDpi(m_fuIcon, 16, ratio);
+    m_ziPm = iconAtDpi(m_ziIcon, 16, ratio);
+    m_dongPm = iconAtDpi(m_dongIcon, 16, ratio);
+    m_startPm = iconAtDpi(m_startIcon, 16, ratio);
+    m_passPm = iconAtDpi(m_passIcon, 16, ratio);
+    m_endPm = iconAtDpi(m_endIcon, 16, ratio);
+    m_iconDpi = ratio;
 }
 
 void IconDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const
@@ -160,12 +171,15 @@ void IconDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, 
     QRect rect;
     QPen pen(QColor(Qt::black), 1, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
 
+    const qreal dpr = opt.widget != nullptr ? opt.widget->devicePixelRatioF() : 1.0;
+    ensureIconsForDpi(dpr);
+
     switch (column) {
     case EFROMSTATIONCOL:
-        paintStationCell(painter, opt, index, start, pass);
+        paintStationCell(painter, opt, index, m_startPm, m_passPm);
         break;
     case ETOSTATIONCOL:
-        paintStationCell(painter, opt, index, end, pass);
+        paintStationCell(painter, opt, index, m_endPm, m_passPm);
         break;
     case EARRIVETIMECOL: {
         paintItemBackground(painter, opt);
@@ -211,13 +225,13 @@ void IconDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, 
     case EOTHERCOL:
         // 有图标时走自绘分支（背景由 paintBadge 负责）；无图标列已在上面走基类。
         if (isFu) {
-            paintBadge(painter, opt, fu, 0);
+            paintBadge(painter, opt, m_fuPm, 0);
         }
         if (isZi) {
-            paintBadge(painter, opt, zi, isFu ? 20 : 0);
+            paintBadge(painter, opt, m_ziPm, isFu ? 20 : 0);
         }
         if (isDong) {
-            paintBadge(painter, opt, dong, (isFu ? 20 : 0) + (isZi ? 20 : 0));
+            paintBadge(painter, opt, m_dongPm, (isFu ? 20 : 0) + (isZi ? 20 : 0));
         }
         break;
     default:

@@ -8,11 +8,25 @@
 #include <QSignalBlocker>
 #include <QTabWidget>
 #include <QPixmap>
+#include <QIcon>
 #include <QLabel>
 #include <QComboBox>
 #define SEATTYPEMAX 5
 
 namespace {
+
+// M33：座位源图 32×32，按控件当前 DPR 请求对应物理像素并回填 DPR，避免高 DPI 下按 1x 模糊拉伸。
+QPixmap seatPixmap(QWidget *widget, bool chosen)
+{
+    const QString path = chosen ? _(":/icon/images/choosed_seat.png")
+                                : _(":/icon/images/unchoosed_seat.png");
+    const qreal ratio = widget != nullptr && widget->devicePixelRatioF() > 0
+        ? widget->devicePixelRatioF() : 1.0;
+    const int pixelSize = qMax(1, qRound(32 * ratio));
+    QPixmap px = QIcon(path).pixmap(QSize(pixelSize, pixelSize), QIcon::Normal, QIcon::Off);
+    px.setDevicePixelRatio(ratio);
+    return px;
+}
 
 // 选座页的展示次序；提交码从席别表按名字取，不再在 switch 里抄一份。
 const QStringList &seatTypeNames()
@@ -72,8 +86,7 @@ SeatDialog::SeatDialog(QWidget *parent) :
             // 30-39 商务座
             // 40-49 优选一等座
             const bool chosen = seatSelected[index * 10 + i];
-            px.load(chosen ? _(":/icon/images/choosed_seat.png")
-                           : _(":/icon/images/unchoosed_seat.png"));
+            px = seatPixmap(seatVCL[i], chosen);
             seatVCL[i]->setPixmap(px);
             seatVCL[i]->setProperty("selected", chosen);
             seatVCL[i]->setAccessibleDescription(chosen ? tr("已选") : tr("未选"));
@@ -115,8 +128,7 @@ SeatDialog::SeatDialog(QWidget *parent) :
             // 30-39 商务座
             // 40-49 优选一等座
             const bool chosen = seatSelected[index * 10 + i + 5];
-            px.load(chosen ? _(":/icon/images/choosed_seat.png")
-                           : _(":/icon/images/unchoosed_seat.png"));
+            px = seatPixmap(seatVCL[i + 5], chosen);
             seatVCL[i + 5]->setPixmap(px);
             seatVCL[i + 5]->setProperty("selected", chosen);
             seatVCL[i + 5]->setAccessibleDescription(chosen ? tr("已选") : tr("未选"));
@@ -265,9 +277,8 @@ SeatDialog::~SeatDialog()
 
 void SeatDialog::showSeatType(int index)
 {
-    QPixmap px, px2;
-    px.load(_(":/icon/images/unchoosed_seat.png"));
-    px2.load(_(":/icon/images/choosed_seat.png"));
+    const QPixmap px = seatPixmap(this, false);
+    const QPixmap px2 = seatPixmap(this, true);
 
     for (int i = 0; i < seatVCL.size(); i++) {
         seatVCL[i]->hide();
@@ -458,8 +469,7 @@ void SeatDialog::clearCurrentSeatType()
 
 void SeatDialog::clearSelectedSeats()
 {
-    QPixmap px;
-    px.load(_(":/icon/images/unchoosed_seat.png"));
+    const QPixmap px = seatPixmap(this, false);
 
     for (int i = 0; i < 10; i++) {
         seatSelected[i] = false;

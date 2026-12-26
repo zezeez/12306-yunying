@@ -139,6 +139,10 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     connect(m_query, &app::QueryPanel::queryRequested, this, &MainWindow::queryTicket);
     connect(m_query, &app::QueryPanel::queryStopRequested, this, &MainWindow::stopQuery);
     connect(m_query, &app::QueryPanel::showTypeToggled, this, &MainWindow::switchTicketShowType);
+    connect(m_query, &app::QueryPanel::validationToastRequested, this,
+            [this](const QString &message) {
+        showToast({message, core::FeedbackSeverity::Warning, false});
+    });
     // 自动刷新只发"该查了"的意图：由 queryTicket 统一判定忙态并决定是否发起，
     // 抢票轮询与手动查询共用一条路径，不在这里另开一条网络请求。
     m_autoRefresh = new app::AutoRefreshController(this);
@@ -309,6 +313,9 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
                                    "style=\"color:#92400E;text-decoration:underline;\">调整</a>")
                                     .arg(info.total - info.shown)
                                     .arg(filters));
+                            m_filterAppliedLabel->setAccessibleName(
+                                tr("已隐藏 %1 趟：%2。按回车调整筛选条件")
+                                    .arg(info.total - info.shown).arg(filters));
                             m_filterAppliedLabel->setVisible(true);
                         } else {
                             m_filterAppliedLabel->hide();
@@ -1097,6 +1104,10 @@ void MainWindow::createCentralWidget()
     m_filterAppliedLabel->setAlignment(Qt::AlignCenter);
     m_filterAppliedLabel->setTextFormat(Qt::RichText);
     m_filterAppliedLabel->setOpenExternalLinks(false);
+    // M32：“调整”链接键盘可达（Tab 聚焦 + 回车激活）。
+    m_filterAppliedLabel->setTextInteractionFlags(Qt::LinksAccessibleByKeyboard
+                                                  | Qt::TextBrowserInteraction);
+    m_filterAppliedLabel->setFocusPolicy(Qt::TabFocus);
     connect(m_filterAppliedLabel, &QLabel::linkActivated, this,
             [this](const QString &link) {
                 if (link == QLatin1String("adjust") && settingDialog != nullptr) {

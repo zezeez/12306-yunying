@@ -64,9 +64,10 @@ void setSortKey(QStandardItemModel *model, const QModelIndex &index, qint64 key)
     setDataIfChanged(model, index, key, ETRAINTABLESORTROLE);
 }
 
-const QColor kGreen(27, 127, 59);        // 有余票：深绿，白底对比度 ≥ 4.5:1
-const QColor kGray(107, 114, 128);       // 无/不可候补
-const QColor kOrange(180, 83, 9);        // 有数字余票：深橙
+// M10：同时考虑白底与“已选”浅蓝底 #E8F2FC，三者对比度均 ≥ 4.7:1。
+const QColor kGreen(23, 114, 53);        // 有余票：#177235，#E8F2FC 上 5.30:1
+const QColor kGray(95, 107, 122);        // 无/不可候补：#5F6B7A，#E8F2FC 上 4.79:1
+const QColor kOrange(161, 74, 8);        // 有数字余票：#A14A08，#E8F2FC 上 5.30:1
 const QColor kPriceOrange(180, 83, 9);   // 票价
 const QColor kBlack(0, 0, 0);
 const QColor kTrainBlue(21, 101, 192);   // 车次/站名

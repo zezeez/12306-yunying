@@ -2,6 +2,7 @@
 #define ICONDELEGATE_H
 
 #include <QFont>
+#include <QIcon>
 #include <QPixmap>
 #include <QStyledItemDelegate>
 
@@ -16,12 +17,13 @@ public:
                const QModelIndex &index) const override;
 
 private:
-    QPixmap fu;
-    QPixmap zi;
-    QPixmap dong;
-    QPixmap start;
-    QPixmap pass;
-    QPixmap end;
+    // M33：绘制时按控件当前 DPR 刷新缓存（只在 DPR 变化时重取图，普通每格 paint 零分配），
+    // 避免缓存固定 1x 位图导致高 DPI 模糊，也避免逐格 setDevicePixelRatio 触发分离拷贝。
+    void ensureIconsForDpi(qreal dpr) const;
+
+    QIcon m_fuIcon, m_ziIcon, m_dongIcon, m_startIcon, m_passIcon, m_endIcon;
+    mutable qreal m_iconDpi = 0;
+    mutable QPixmap m_fuPm, m_ziPm, m_dongPm, m_startPm, m_passPm, m_endPm;
     // 跨天 +N 角标字体缓存：paint 是 const，故 mutable；单独记像素字号作 key。
     mutable QFont m_smallFontCache;
     mutable int m_smallFontPx = -1;
