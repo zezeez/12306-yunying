@@ -37,6 +37,7 @@ SOURCES += \
     charts/linechart.cpp \
     shell/appcontroller.cpp \
     services/notificationservice.cpp \
+    services/qti18n.cpp \
     services/systemclock.cpp \
     views/widgets/bedwidget.cpp \
     views/delegates/buttondelegate.cpp \
@@ -100,6 +101,7 @@ HEADERS += \
     ../../include/app/shell/mainwindow_parts.h \
     ../../include/app/services/upgradelauncher.h \
     ../../include/app/services/notificationservice.h \
+    ../../include/app/services/qti18n.h \
     ../../include/app/services/systemclock.h \
     ../../include/app/services/iupgradecontroller.h \
     ../../include/app/services/updaterollback.h \

@@ -123,6 +123,7 @@ contains(APP_WIDGET_TESTS, 1) {
         $$PWD/../src/app/views/dialogs/settings/grabsettingspage.cpp \
         $$PWD/../src/app/views/dialogs/settings/settingspage.cpp \
         $$PWD/../src/app/views/dialogs/settings/paysettingspage.cpp \
+        $$PWD/../src/app/services/qti18n.cpp \
         $$PWD/../src/app/views/dialogs/settings/cdnsettingspage.cpp \
         $$PWD/../src/app/presentation/station_completion_index.cpp \
         $$PWD/../src/app/presentation/station_hot_weights.cpp \

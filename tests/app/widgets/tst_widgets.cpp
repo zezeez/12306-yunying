@@ -1,6 +1,11 @@
 #include <QApplication>
+#include <QAbstractButton>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDialogButtonBox>
+#include <QDir>
+#include <QFileInfo>
+#include <QLibraryInfo>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
@@ -17,10 +22,15 @@
 #include <QTimeEdit>
 #include <QSignalSpy>
 #include <QStringList>
+#include <QTemporaryDir>
+#include <QTranslator>
 #include <QTabWidget>
 #include <QVBoxLayout>
 #include <QtTest>
 
+#include <memory>
+
+#include "app/services/qti18n.h"
 #include "app/state/selectionmodel.h"
 #include "app/presentation/traintablecontroller.h"
 #include "app/views/traintablecolumn.h"
@@ -262,6 +272,7 @@ private slots:
     void selectionDialogsUseInstantEffectWording();
     // M28：抢票页“接受增开列车（抢票）”归在抢票范围分组并标明作用域。
     void grabAcceptNewTrainSeparatedIntoScopeGroup();
+    void qtTranslatorLoadFromDirAndMissingDirReturnsNull();
 };
 
 void TstWidgets::reorderEmitsOrderChangedOnlyWhenMoved()
@@ -1702,6 +1713,63 @@ void TstWidgets::grabAcceptNewTrainSeparatedIntoScopeGroup()
     QCOMPARE(service.value(core::kGrabSettingAcceptNewTrain).toBool(), true);
     cb->setChecked(false);
     QCOMPARE(service.value(core::kGrabSettingAcceptNewTrain).toBool(), false);
+}
+
+void TstWidgets::qtTranslatorLoadFromDirAndMissingDirReturnsNull()
+{
+    // 搜索目录至少包含 <程序目录>/translations 结尾的候选，且非空。
+    const QStringList searchDirs = app::qtTranslatorSearchDirs();
+    QVERIFY(!searchDirs.isEmpty());
+    bool hasTranslationsLeaf = false;
+    for (const QString &d : searchDirs) {
+        if (d.endsWith(QLatin1String("/translations"))) {
+            hasTranslationsLeaf = true;
+        }
+    }
+    QVERIFY(hasTranslationsLeaf);
+
+    // 找到 Qt 安装自带的真实 qtbase_zh_CN.qm 作为测试源文件。
+    QString qmSrc;
+    for (const QString &dir : QLibraryInfo::paths(QLibraryInfo::TranslationsPath)) {
+        const QString candidate = QDir(dir).filePath(QStringLiteral("qtbase_zh_CN.qm"));
+        if (QFileInfo::exists(candidate)) {
+            qmSrc = candidate;
+            break;
+        }
+    }
+    QVERIFY2(!qmSrc.isEmpty(), "Qt installation must ship qtbase_zh_CN.qm for M31 verification");
+
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    const QString pkgTranslations = tmp.path() + QStringLiteral("/pkg/translations");
+    QVERIFY(QDir().mkpath(pkgTranslations));
+    QVERIFY(QFile::copy(qmSrc, pkgTranslations + QStringLiteral("/qtbase_zh_CN.qm")));
+    const QString emptyDir = tmp.path() + QStringLiteral("/empty/translations");
+    QVERIFY(QDir().mkpath(emptyDir));
+
+    // 纯空目录加载失败返回 nullptr，不遗留半初始化翻译器。
+    QVERIFY(!app::loadQtBaseTranslator(QStringList{emptyDir}));
+
+    // 首目录失败时继续尝试后续 <pkg>/translations 候选并成功命中。
+    QString loadedFile;
+    std::unique_ptr<QTranslator> tr =
+        app::loadQtBaseTranslator(QStringList{emptyDir, pkgTranslations}, &loadedFile);
+    QVERIFY(tr != nullptr);
+    QVERIFY(QFileInfo::exists(loadedFile));
+
+    // 安装后 Qt 标准按钮 QDialogButtonBox::Close 显示中文而不是英文 Close。
+    QCoreApplication::installTranslator(tr.get());
+    QString closeText;
+    {
+        QDialogButtonBox box(QDialogButtonBox::Close);
+        QAbstractButton *btn = box.button(QDialogButtonBox::Close);
+        QVERIFY(btn != nullptr);
+        closeText = btn->text();
+    }
+    QCoreApplication::removeTranslator(tr.get());
+    QVERIFY(!closeText.isEmpty());
+    QVERIFY(closeText != QLatin1String("Close"));
+    QVERIFY(closeText.contains(QChar(0x5173))); // “关”
 }
 
 int main(int argc, char *argv[])

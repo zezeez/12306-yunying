@@ -69,3 +69,4 @@ check_cdn_dns.py
 selftest_redaction.py
 selftest_log_sinks.py
 selftest_gates.py
+check_i18n_packaging.py

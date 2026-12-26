@@ -353,7 +353,15 @@ jobs:
           Copy-Item "./7za-bin/7za.exe" "$pkg\7za.exe"
           if (-not (Test-Path "$pkg\7za.exe")) { throw "7za.exe not packaged" }
           # 图标已由 app.pro 的 RC_ICONS 编译进 exe，windeployqt 没有 --icon 选项。
-          windeployqt --release --no-translations "$pkg\yuny.exe"
+          # M31：不能传 --no-translations——Qt 标准按钮（Close 等）依赖 qtbase_zh_CN.qm。
+          windeployqt --release "$pkg\yuny.exe"
+          New-Item -ItemType Directory -Force -Path "$pkg\translations" | Out-Null
+          if (-not (Test-Path "$pkg\translations\qtbase_zh_CN.qm")) {
+              $qtBinDir = Split-Path (Get-Command windeployqt).Source -Parent
+              $qtPrefix = Split-Path $qtBinDir -Parent
+              Copy-Item (Join-Path $qtPrefix "translations\qtbase_zh_CN.qm") "$pkg\translations\"
+          }
+          if (-not (Test-Path "$pkg\translations\qtbase_zh_CN.qm")) { throw "qtbase_zh_CN.qm not packaged" }
           Compress-Archive -Path "$pkg\*" -DestinationPath "$pkg.zip"
 
       - name: Publish release
@@ -441,6 +449,14 @@ jobs:
           APP_DIR=src/app/yuny.app
           test -d "$APP_DIR"
           "${Qt6_DIR}/bin/macdeployqt" "$APP_DIR"
+          # M31：确保 Qt 中文翻译随包分发到 Contents/Resources/translations，
+          # main.cpp 同时搜索 QLibraryInfo 路径与该目录，加载失败写 LogBus。
+          mkdir -p "$APP_DIR/Contents/Resources/translations"
+          if [ ! -f "$APP_DIR/Contents/Resources/translations/qtbase_zh_CN.qm" ]; then
+            QT_PREFIX="$(cd "$(dirname "${Qt6_DIR}/bin/macdeployqt")/.." && pwd)"
+            cp "$QT_PREFIX/translations/qtbase_zh_CN.qm" "$APP_DIR/Contents/Resources/translations/"
+          fi
+          test -f "$APP_DIR/Contents/Resources/translations/qtbase_zh_CN.qm" || { echo "qtbase_zh_CN.qm not packaged" >&2; exit 1; }
           # F18：cdnproxy 与 7za 按 applicationDirPath() 查找，App bundle 下即 Contents/MacOS。
           MACOS_DIR="$APP_DIR/Contents/MacOS"
           CDN_BIN="$(find . -type f -name cdnproxy -perm -u+x -not -path "$APP_DIR/*" | head -n 1)"
