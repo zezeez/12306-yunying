@@ -76,9 +76,10 @@ BarChartView::BarChartView(QWidget *parent) : QDialog(parent)
     connect(series, &QBarSeries::hovered, this, &BarChartView::showBarTooltip);
 
     // P1-35：提交/候补是总量，与失败计数共用纵轴会压扁异常柱；
-    // 改由说明文字给出合计，柱形只表达各序列绝对值。
-    m_summaryLabel = new QLabel(_("近 12 小时：提交 0 次、候补 0 次、失败合计 0 次"));
+    // 柱形只表达各序列绝对值，说明文字按时间段逐行给出读数（M29）。
+    m_summaryLabel = new QLabel(_("暂无记录"));
     m_summaryLabel->setObjectName(QStringLiteral("chartSummary"));
+    m_summaryLabel->setAlignment(Qt::AlignLeft | Qt::AlignTop);
 
     view = new QChartView(chart);
     view->setRenderHint(QPainter::Antialiasing);
@@ -91,6 +92,7 @@ BarChartView::BarChartView(QWidget *parent) : QDialog(parent)
     vlayout->addWidget(view);
     vlayout->addWidget(m_summaryLabel);
     setLayout(vlayout);
+    refreshSummary();
     setWindowTitle(_("异常统计"));
     resize(600, 400);
 }
@@ -110,15 +112,36 @@ void BarChartView::showBarTooltip(bool hovered, int index, QBarSet *barset)
                        view);
 }
 
-void BarChartView::refreshSummary(const QVector<int> &data)
+void BarChartView::refreshSummary()
 {
-    if (m_summaryLabel == nullptr || data.size() < 6) {
+    if (m_summaryLabel == nullptr || dataSet.size() < 6) {
         return;
     }
-    // data 顺序：提交/失败提交/候补/失败候补/网络异常/错误应答。
-    const int failures = data[1] + data[3] + data[4] + data[5];
-    m_summaryLabel->setText(tr("近 12 小时：提交 %1 次、候补 %2 次、失败合计 %3 次")
-                                .arg(data[0]).arg(data[2]).arg(failures));
+    // M29：不做跨桶合计，每个时间段单独显示——
+    // 一行一个时段（提交/候补/失败合计），按“现在”→“N 小时前”排列；
+    // 空时段（全 0）也占行，保持 12 行与图表横轴一一对应。
+    const QStringList hours = axisX != nullptr ? axisX->categories() : QStringList();
+    QStringList lines;
+    const int buckets = qMin(hours.size(), dataSet[0]->count());
+    for (int j = 0; j < buckets; ++j) {
+        // 序列顺序：提交/失败提交/候补/失败候补/网络异常/错误应答。
+        const int submitted = static_cast<int>(dataSet[0]->at(j));
+        const int pending = static_cast<int>(dataSet[2]->at(j));
+        const int failures = static_cast<int>(dataSet[1]->at(j))
+                             + static_cast<int>(dataSet[3]->at(j))
+                             + static_cast<int>(dataSet[4]->at(j))
+                             + static_cast<int>(dataSet[5]->at(j));
+        lines << tr("%1：提交 %2 次、候补 %3 次、失败合计 %4 次")
+                     .arg(j < hours.size() ? hours.at(j) : QString::number(j))
+                     .arg(submitted)
+                     .arg(pending)
+                     .arg(failures);
+    }
+    if (lines.isEmpty()) {
+        m_summaryLabel->setText(tr("暂无记录"));
+        return;
+    }
+    m_summaryLabel->setText(lines.join(QLatin1Char('\n')));
 }
 
 BarChartView::~BarChartView()
@@ -166,6 +189,6 @@ void BarChartView::update(QVector<int> &d)
         }
     }
     axisY->setRange(0, valueMax > 10 ? valueMax + 1 : 10);
-    refreshSummary(d);
+    refreshSummary();
     //view->update();
 }

@@ -26,12 +26,12 @@ public:
     void wireServiceEvents();
     QString getInputStaCode();
     void queryScName();
-    // 三个回包都已经是有名字有类型的载荷：本对话框不再解析协议字符串。
-    void queryScNameReply(const core::SaleTimeStations &stations);
-    void queryAllCacheSaleTime();
-    void queryAllCacheSaleTimeReply(const core::SaleTimeCatalog &catalog);
-    void queryLcTime();
-    void queryLcTimeReply(const core::RelayTimeList &relays);
+    // 三个回包都已经是有名字有类型的载荷，并携带本轮代次：本对话框不再解析协议字符串。
+    void queryScNameReply(quint64 generation, const core::SaleTimeStations &stations);
+    void queryAllCacheSaleTime(quint64 generation);
+    void queryAllCacheSaleTimeReply(quint64 generation, const core::SaleTimeCatalog &catalog);
+    void queryLcTime(quint64 generation);
+    void queryLcTimeReply(quint64 generation, const core::RelayTimeList &relays);
     void setQueryText(const QString &text);
     void setCompleter(InputCompleter *ic);
     // 站名→站码在界面侧解析，不再跨线程读网络层的会话表。
@@ -47,7 +47,11 @@ private:
     QPushButton *m_queryPb = nullptr;
     QTimer *m_queryTimer = nullptr;
     QMap<QString, QString> cityStaName;
-    void finishQuery(const QString &message = QString());
+    // M23：每轮查询自增代次，超时/回包先比对代次；站名与站码在发请求时冻结。
+    quint64 m_queryGeneration = 0;
+    QString m_stationNameSnapshot;
+    QString m_staCodeSnapshot;
+    void finishQuery(const QString &message = QString(), quint64 generation = 0);
 
     // 配置由调用方注入，对话框不再自取全局单例。
     const ConfigData *m_config = nullptr;

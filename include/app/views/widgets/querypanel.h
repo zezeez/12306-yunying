@@ -67,7 +67,9 @@ public:
     bool commitStationEdits();
     // 查询、F5、Ctrl+Enter、抢票、候补的统一入口：提交编辑 + 校验出发/到达站
     // 以及三字码是否已就绪；失败时就地显示可见错误并返回 false。
-    bool prepareQueryCondition();
+    bool prepareQueryCondition(bool commitEdits = true);
+    // 出发/到达站输入框或补全弹层是否处于编辑中（自动刷新跳过本拍）。
+    bool isEditingStation() const;
     // 站名目录异步就绪后重解析两站三字码并清除"目录未就绪"类旧提示。
     void refreshStationCodesFromDirectory();
     // true 表示抓票流程进行中：查询条件与切换按钮一并禁用。

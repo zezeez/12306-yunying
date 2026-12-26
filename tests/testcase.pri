@@ -86,6 +86,7 @@ contains(APP_WIDGET_TESTS, 1) {
         $$PWD/../include/app/views/widgets/completeredit.h \
         $$PWD/../include/app/views/widgets/querypanel.h \
         $$PWD/../include/app/views/dialogs/logindialog.h \
+        $$PWD/../include/app/views/dialogs/selltimequerydialog.h \
         $$PWD/../include/app/views/dialogs/trainnodialog.h \
         $$PWD/../include/app/views/dialogs/passengerdialog.h \
         $$PWD/../include/app/views/dialogs/seattypedialog.h \
@@ -97,13 +98,16 @@ contains(APP_WIDGET_TESTS, 1) {
         $$PWD/../include/app/presentation/station_hot_weights.h \
         $$PWD/../include/app/presentation/station_usage_store.h \
         $$PWD/../include/app/state/selectionmodel.h \
-        $$PWD/../include/net/contracts/iloginservice.h
+        $$PWD/../include/net/contracts/iloginservice.h \
+        $$PWD/../include/net/contracts/iqueryservice.h \
+        $$PWD/../include/net/transport/networkexecutor.h
     SOURCES += \
         $$PWD/../src/app/views/widgets/doublelistwidget.cpp \
         $$PWD/../src/app/views/widgets/customlabel.cpp \
         $$PWD/../src/app/views/widgets/completeredit.cpp \
         $$PWD/../src/app/views/widgets/querypanel.cpp \
         $$PWD/../src/app/views/dialogs/logindialog.cpp \
+        $$PWD/../src/app/views/dialogs/selltimequerydialog.cpp \
         $$PWD/../src/app/views/dialogs/trainnodialog.cpp \
         $$PWD/../src/app/views/dialogs/passengerdialog.cpp \
         $$PWD/../src/app/views/dialogs/seattypedialog.cpp \
@@ -114,7 +118,8 @@ contains(APP_WIDGET_TESTS, 1) {
         $$PWD/../src/app/presentation/station_completion_index.cpp \
         $$PWD/../src/app/presentation/station_hot_weights.cpp \
         $$PWD/../src/app/presentation/station_usage_store.cpp \
-        $$PWD/../src/app/state/selectionmodel.cpp
+        $$PWD/../src/app/state/selectionmodel.cpp \
+        $$PWD/../src/net/transport/networkexecutor.cpp
 }
 
 !contains(APP_TESTS, 1) {

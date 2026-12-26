@@ -14,14 +14,15 @@
 namespace app {
 namespace {
 
-// N33：失败类别到界面严重程度的映射。纯函数，便于门禁与单测锁定，
+// N33/M13：失败类别到界面严重程度的映射。纯函数，便于门禁与单测锁定，
 // 界面不再靠中文文案猜严重程度。
+// flowTerminated(Failed) 已是终态事实：会话失效与业务拒绝同样必须按 Error
+// 落常驻失败提示（仅 4 秒 toast 会让未盯着屏幕的用户完全错过失败原因）。
 core::FeedbackSeverity severityOf(core::FailureCategory category)
 {
     switch (category) {
     case core::FailureCategory::SessionExpired:
     case core::FailureCategory::BusinessRejected:
-        return core::FeedbackSeverity::Warning;
     case core::FailureCategory::Transient:
     case core::FailureCategory::Protocol:
     case core::FailureCategory::Fatal:

@@ -517,7 +517,7 @@ void QueryTicket::restartMidStationQuery(const QList<core::TrainIdentifyKey> &se
     }
 }
 
-void QueryTicket::queryScName(const QString &staCode)
+void QueryTicket::queryScName(const QString &staCode, quint64 generation)
 {
     if (!requireNetworkThread("queryScName")) {
         return;
@@ -527,12 +527,13 @@ void QueryTicket::queryScName(const QString &staCode)
     ReqParam param;
     param.put(_("station_telecode"), staCode);
     const quint64 serial = m_saleTimeStations.begin();
-    http().send(HttpRequest::post(url, param), [this, serial](QNetworkReply *reply_) {
-        queryScNameReply(reply_, serial);
-    });
+    http().send(HttpRequest::post(url, param),
+                [this, serial, generation](QNetworkReply *reply_) {
+                    queryScNameReply(reply_, serial, generation);
+                });
 }
 
-void QueryTicket::queryScNameReply(QNetworkReply *reply, quint64 serial)
+void QueryTicket::queryScNameReply(QNetworkReply *reply, quint64 serial, quint64 generation)
 {
     if (!m_saleTimeStations.isCurrent(serial)) {
         return;
@@ -540,13 +541,13 @@ void QueryTicket::queryScNameReply(QNetworkReply *reply, quint64 serial)
     QVariantMap varMap;
     const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
     if (!replyCheck.isOk()) {
-        emit saleTimeQueryFailed(_("起售车站查询失败：") + replyCheck.detail);
+        emit saleTimeQueryFailed(generation, _("起售车站查询失败：") + replyCheck.detail);
         return;
     }
-    emit saleTimeStationsReceived(core::SaleTimeStations::parse(varMap));
+    emit saleTimeStationsReceived(generation, core::SaleTimeStations::parse(varMap));
 }
 
-void QueryTicket::queryAllCacheSaleTime()
+void QueryTicket::queryAllCacheSaleTime(quint64 generation)
 {
     if (!requireNetworkThread("queryAllCacheSaleTime")) {
         return;
@@ -555,12 +556,14 @@ void QueryTicket::queryAllCacheSaleTime()
     QUrl url(_(QUERYALLCACHESALETIME));
     ReqParam param;
     const quint64 serial = m_saleTimeCatalog.begin();
-    http().send(HttpRequest::post(url, param), [this, serial](QNetworkReply *reply_) {
-        queryAllCacheSaleTimeReply(reply_, serial);
-    });
+    http().send(HttpRequest::post(url, param),
+                [this, serial, generation](QNetworkReply *reply_) {
+                    queryAllCacheSaleTimeReply(reply_, serial, generation);
+                });
 }
 
-void QueryTicket::queryAllCacheSaleTimeReply(QNetworkReply *reply, quint64 serial)
+void QueryTicket::queryAllCacheSaleTimeReply(QNetworkReply *reply, quint64 serial,
+                                             quint64 generation)
 {
     if (!m_saleTimeCatalog.isCurrent(serial)) {
         return;
@@ -568,13 +571,13 @@ void QueryTicket::queryAllCacheSaleTimeReply(QNetworkReply *reply, quint64 seria
     QVariantMap varMap;
     const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
     if (!replyCheck.isOk()) {
-        emit saleTimeQueryFailed(_("起售时间查询失败：") + replyCheck.detail);
+        emit saleTimeQueryFailed(generation, _("起售时间查询失败：") + replyCheck.detail);
         return;
     }
-    emit saleTimeCatalogReceived(core::SaleTimeCatalog::parse(varMap));
+    emit saleTimeCatalogReceived(generation, core::SaleTimeCatalog::parse(varMap));
 }
 
-void QueryTicket::queryLcTime(const QString &staCode, const QString &date)
+void QueryTicket::queryLcTime(const QString &staCode, const QString &date, quint64 generation)
 {
     if (!requireNetworkThread("queryLcTime")) {
         return;
@@ -585,12 +588,13 @@ void QueryTicket::queryLcTime(const QString &staCode, const QString &date)
     param.put(_("from_station_telecode"), staCode);
     param.put(_("trainDate"), date);
     const quint64 serial = m_relayTime.begin();
-    http().send(HttpRequest::post(url, param), [this, serial](QNetworkReply *reply_) {
-        queryLcTimeReply(reply_, serial);
-    });
+    http().send(HttpRequest::post(url, param),
+                [this, serial, generation](QNetworkReply *reply_) {
+                    queryLcTimeReply(reply_, serial, generation);
+                });
 }
 
-void QueryTicket::queryLcTimeReply(QNetworkReply *reply, quint64 serial)
+void QueryTicket::queryLcTimeReply(QNetworkReply *reply, quint64 serial, quint64 generation)
 {
     if (!m_relayTime.isCurrent(serial)) {
         return;
@@ -598,11 +602,11 @@ void QueryTicket::queryLcTimeReply(QNetworkReply *reply, quint64 serial)
     QVariantMap varMap;
     const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
     if (!replyCheck.isOk()) {
-        emit saleTimeQueryFailed(_("同城换乘时间查询失败：") + replyCheck.detail);
+        emit saleTimeQueryFailed(generation, _("同城换乘时间查询失败：") + replyCheck.detail);
         return;
     }
     // 同城换乘时刻表在 net 层解包：界面不再自己取 from/to/relay_time 三个键。
-    emit relayTimeListReceived(core::RelayTimeList::parse(varMap));
+    emit relayTimeListReceived(generation, core::RelayTimeList::parse(varMap));
 }
 
 void QueryTicket::installStationDirectory(const StationDirectory &dir)

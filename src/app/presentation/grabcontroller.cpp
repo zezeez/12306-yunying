@@ -301,7 +301,11 @@ void GrabController::enterGrabMode()
         emit switchPriceDisplayRequested();
     }
 
-    scheduleMaintenanceGuard();
+    // M14：维护窗口内守护函数会停表并返回 false；绝不能继续发
+    // grabStateChanged(true) 让界面锁进"虚假抢票中"。
+    if (!scheduleMaintenanceGuard() || m_state != GrabState::Grabbing) {
+        return;
+    }
     emit grabStateChanged(true);
 }
 
@@ -328,7 +332,7 @@ void GrabController::exitGrabMode()
     emit grabStateChanged(false);
 }
 
-void GrabController::scheduleMaintenanceGuard()
+bool GrabController::scheduleMaintenanceGuard()
 {
     QDateTime cur = QDateTime::currentDateTime();
     QDateTime end = cur;
@@ -350,10 +354,11 @@ void GrabController::scheduleMaintenanceGuard()
         postLog(reason);
         emit maintenanceStopped(reason);
         stop();
-        return;
+        return false;
     }
     m_skipMaintenanceTimer->setInterval(int(interval * 1000));
     m_skipMaintenanceTimer->start();
+    return true;
 }
 
 void GrabController::doGrabTicket()

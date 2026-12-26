@@ -6,7 +6,6 @@
 #include <QTimer>
 #include "net/transport/networkexecutor.h"
 #include "net/contracts/iqueryservice.h"
-#include "net/contracts/iqueryservice.h"
 #include "core/config/appconfig.h"
 #include "core/session/sessiondata.h"
 
@@ -25,9 +24,6 @@ SellTimeQueryDialog::SellTimeQueryDialog(net::NetworkExecutor *executor, IQueryS
     m_queryTimer = new QTimer(this);
     m_queryTimer->setSingleShot(true);
     m_queryTimer->setInterval(12 * 1000);
-    connect(m_queryTimer, &QTimer::timeout, this, [this]() {
-        finishQuery(tr("查询超时，请检查网络后重试"));
-    });
     msgLabel = new QLabel;
     msgLabel->setObjectName(QStringLiteral("formError"));
     dispLabel = new QLabel;
@@ -76,8 +72,12 @@ QString SellTimeQueryDialog::getInputStaCode()
     return staCode;
 }
 
-void SellTimeQueryDialog::finishQuery(const QString &message)
+void SellTimeQueryDialog::finishQuery(const QString &message, quint64 generation)
 {
+    // M23：旧代的超时/回包/失败不得改写新一轮的按钮、文案与结果。
+    if (generation != 0 && generation != m_queryGeneration) {
+        return;
+    }
     m_queryTimer->stop();
     if (m_queryPb != nullptr) {
         m_queryPb->setEnabled(true);
@@ -90,46 +90,68 @@ void SellTimeQueryDialog::finishQuery(const QString &message)
 
 void SellTimeQueryDialog::queryScName()
 {
+    const quint64 generation = ++m_queryGeneration;
     cityStaName.clear();
     dispLabel->clear();
-    QString staCode = getInputStaCode();
+    const QString staCode = getInputStaCode();
     if (staCode.isEmpty()) {
-        finishQuery();
+        finishQuery(QString(), generation);
         return;
     }
-    m_queryPb->setEnabled(false);
+    // 发请求时冻结本轮站名与站码：中途改输入框不影响在途回包链。
+    m_stationNameSnapshot = queryStaLe->text().trimmed();
+    m_staCodeSnapshot = staCode;
+    // 在途时保持按钮可点：用户再次点击以新代次重查，旧代超时/回包按代次丢弃（M23）。
+    m_queryPb->setEnabled(true);
     m_queryPb->setText(tr("查询中…"));
-    msgLabel->setText(tr("正在查询起售时间…"));
+    msgLabel->setText(tr("正在查询 %1 起售时间…").arg(m_stationNameSnapshot));
+    // 旧代超时连接先断开，避免多次点击累积多个超时回调。
+    m_queryTimer->disconnect(this);
+    connect(m_queryTimer, &QTimer::timeout, this, [this, generation]() {
+        finishQuery(tr("查询超时，请检查网络后重试"), generation);
+    });
     m_queryTimer->start();
-    const QString& code = staCode;
-    m_executor->post([query = m_query, code]() { query->queryScName(code); });
+    const QString code = staCode;
+    m_executor->post([query = m_query, code, generation]() {
+        query->queryScName(code, generation);
+    });
 }
 
-void SellTimeQueryDialog::queryScNameReply(const core::SaleTimeStations &stations)
+void SellTimeQueryDialog::queryScNameReply(quint64 generation,
+                                           const core::SaleTimeStations &stations)
 {
+    if (generation != m_queryGeneration) {
+        return;
+    }
     if (stations.isEmpty()) {
-        finishQuery(_("暂无查询结果"));
+        finishQuery(_("暂无查询结果"), generation);
         return;
     }
     cityStaName = stations.codeToName;
-    queryAllCacheSaleTime();
+    queryAllCacheSaleTime(generation);
 }
 
-void SellTimeQueryDialog::queryAllCacheSaleTime()
+void SellTimeQueryDialog::queryAllCacheSaleTime(quint64 generation)
 {
-    m_executor->post([query = m_query]() { query->queryAllCacheSaleTime(); });
+    m_executor->post([query = m_query, generation]() {
+        query->queryAllCacheSaleTime(generation);
+    });
 }
 
-void SellTimeQueryDialog::queryAllCacheSaleTimeReply(const core::SaleTimeCatalog &catalog)
+void SellTimeQueryDialog::queryAllCacheSaleTimeReply(quint64 generation,
+                                                     const core::SaleTimeCatalog &catalog)
 {
+    if (generation != m_queryGeneration) {
+        return;
+    }
     QString dispMsg;
     int count = 0;
     if (!catalog.ok) {
-        finishQuery(_("查询失败，返回结果错误"));
+        finishQuery(_("查询失败，返回结果错误"), generation);
         return;
     }
     if (catalog.isEmpty()) {
-        finishQuery(_("暂无查询结果"));
+        finishQuery(_("暂无查询结果"), generation);
         return;
     }
     // 只显示刚才查询的那几个车站：起售时刻表是全站的，界面按查询范围取。
@@ -146,13 +168,12 @@ void SellTimeQueryDialog::queryAllCacheSaleTimeReply(const core::SaleTimeCatalog
         }
     }
     dispLabel->setText(dispMsg);
-    queryLcTime();
+    queryLcTime(generation);
 }
 
-void SellTimeQueryDialog::queryLcTime()
+void SellTimeQueryDialog::queryLcTime(quint64 generation)
 {
-    QString staCode = getInputStaCode();
-    if (staCode.isEmpty()) {
+    if (generation != m_queryGeneration || m_staCodeSnapshot.isEmpty()) {
         return;
     }
 
@@ -162,19 +183,25 @@ void SellTimeQueryDialog::queryLcTime()
     } else {
         date = QDate::currentDate().toString(_("yyyyMMdd"));
     }
-    const QString& code = staCode;
-    m_executor->post([query = m_query, code, date]() { query->queryLcTime(code, date); });
+    const QString code = m_staCodeSnapshot;
+    m_executor->post([query = m_query, code, date, generation]() {
+        query->queryLcTime(code, date, generation);
+    });
 }
 
-void SellTimeQueryDialog::queryLcTimeReply(const core::RelayTimeList &relays)
+void SellTimeQueryDialog::queryLcTimeReply(quint64 generation,
+                                           const core::RelayTimeList &relays)
 {
+    if (generation != m_queryGeneration) {
+        return;
+    }
     QString dispMsg;
     int count = 0;
     if (relays.isEmpty()) {
-        finishQuery();
+        finishQuery(QString(), generation);
         return;
     }
-    finishQuery();
+    finishQuery(QString(), generation);
     //qDebug() << cityStaName;
     dispMsg += _("\n\n同城换乘时间参考: \n");
     for (const core::RelayTimeEntry &entry : relays.entries) {
@@ -220,5 +247,7 @@ void SellTimeQueryDialog::wireServiceEvents()
     connect(query, &IQueryService::relayTimeListReceived,
             this, &SellTimeQueryDialog::queryLcTimeReply, Qt::QueuedConnection);
     connect(query, &IQueryService::saleTimeQueryFailed, this,
-            [this](const QString &reason) { finishQuery(reason); }, Qt::QueuedConnection);
+            [this](quint64 generation, const QString &reason) {
+                finishQuery(reason, generation);
+            }, Qt::QueuedConnection);
 }

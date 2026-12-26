@@ -41,10 +41,11 @@ public:
     void installStationDirectory(const StationDirectory &dir) override;
     QString stationCode(const QString &stationName) const override;
     // 起售时间：单站 / 全量缓存。
-    void queryScName(const QString &staCode) override;
-    void queryAllCacheSaleTime() override;
+    void queryScName(const QString &staCode, quint64 generation) override;
+    void queryAllCacheSaleTime(quint64 generation) override;
     // 临客时刻。
-    void queryLcTime(const QString &staCode, const QString &date) override;
+    void queryLcTime(const QString &staCode, const QString &date,
+                     quint64 generation) override;
     void restartMidStationQuery(const QList<core::TrainIdentifyKey> &selectedTrains,
                                 const QMap<QString, QString> &trainNoMap,
                                 const QList<QString> &selectedSeatType,
@@ -96,9 +97,9 @@ private:
     void getPassengerInfoReply(QNetworkReply *reply);
     // R2-P1-10：发起乘车人请求时冻结的会话代次，回包入口校验未变才处理。
     quint64 m_passengerEpoch = 0;
-    void queryScNameReply(QNetworkReply *reply, quint64 serial);
-    void queryAllCacheSaleTimeReply(QNetworkReply *reply, quint64 serial);
-    void queryLcTimeReply(QNetworkReply *reply, quint64 serial);
+    void queryScNameReply(QNetworkReply *reply, quint64 serial, quint64 generation);
+    void queryAllCacheSaleTimeReply(QNetworkReply *reply, quint64 serial, quint64 generation);
+    void queryLcTimeReply(QNetworkReply *reply, quint64 serial, quint64 generation);
 
     // R2-P2-10：纯展示类查询（经停/起售/临客）各走一条代次。快速切换车次时
     // 旧回包到达即丢弃，避免迟到结果覆盖用户当前的选择。每条通道独立，

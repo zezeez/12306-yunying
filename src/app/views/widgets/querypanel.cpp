@@ -415,9 +415,25 @@ bool QueryPanel::commitStationEdits()
     return m_errorField == nullptr;
 }
 
-bool QueryPanel::prepareQueryCondition()
+bool QueryPanel::isEditingStation() const
 {
-    const bool committed = commitStationEdits();
+    const auto editing = [](const CompleteEdit *edit) {
+        if (edit == nullptr) {
+            return false;
+        }
+        if (edit->hasFocus()) {
+            return true;
+        }
+        const QCompleter *comp = edit->completer();
+        return comp != nullptr && comp->popup() != nullptr && comp->popup()->isVisible();
+    };
+    return editing(m_fromLe) || editing(m_toLe);
+}
+
+bool QueryPanel::prepareQueryCondition(bool commitEdits)
+{
+    // M16：自动刷新走 commitEdits=false，只读已提交模型，不提交草稿、不抢焦点。
+    const bool committed = commitEdits ? commitStationEdits() : true;
     const UserConfig &uc = m_config->getUserConfig();
     const bool directoryReady = !m_directory->isEmpty();
 

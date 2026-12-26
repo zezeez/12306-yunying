@@ -20,9 +20,9 @@ public:
     ~BarChartView();
     void update(QVector<int> &data);
 private:
-    // P1-35：悬停读数 + 提交/候补/失败合计说明文字。
+    // P1-35：悬停读数 + 按时间段逐行显示的说明文字（M29）。
     void showBarTooltip(bool hovered, int index, QBarSet *barset);
-    void refreshSummary(const QVector<int> &data);
+    void refreshSummary();
 
     QVector<QBarSet *> dataSet;
     QBarSeries *series;

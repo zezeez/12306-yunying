@@ -150,18 +150,9 @@ void FlowView::showVersionDialog(const QString &title, const QString &message,
     yes.setObjectName(QStringLiteral("primaryButton"));
     QPushButton no(tr("否"), &dialog);
     no.setObjectName(QStringLiteral("secondaryButton"));
-    connect(&yes, &QPushButton::clicked, &dialog, [&dialog, &onYes]() {
-        dialog.accept();
-        if (onYes) {
-            onYes(true);
-        }
-    });
-    connect(&no, &QPushButton::clicked, &dialog, [&dialog, &onYes]() {
-        dialog.reject();
-        if (onYes) {
-            onYes(false);
-        }
-    });
+    no.setDefault(true);
+    connect(&yes, &QPushButton::clicked, &dialog, [&dialog]() { dialog.accept(); });
+    connect(&no, &QPushButton::clicked, &dialog, [&dialog]() { dialog.reject(); });
 
     QHBoxLayout hlayout;
     hlayout.addStretch();
@@ -172,7 +163,12 @@ void FlowView::showVersionDialog(const QString &title, const QString &message,
 
     // 对话框底色、卡片与按钮全部复用 main.qss，不再写内联颜色。
     dialog.resize(360, 300);
-    dialog.exec();
+    // M34：Esc/X 关闭走 QDialog::Rejected；只有 exec() 返回 Accepted 才算同意，
+    // 否则 onYes 永不结算、m_confirmationPending 永久挂起。
+    const int rc = dialog.exec();
+    if (onYes) {
+        onYes(rc == QDialog::Accepted);
+    }
 }
 
 void FlowView::showStopStationTable(const QString &title, const core::StopStationTable &stopTable)

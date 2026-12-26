@@ -10,6 +10,7 @@
 #include <QTabWidget>
 
 #include "core/domain/login_stage.h"
+#include "core/login/login_fsm.h"
 #include "core/protocol/qrcode.h"
 
 namespace net { class NetworkExecutor; }
@@ -50,6 +51,8 @@ public:
     // 二维码已就绪：图片与轮询标识都在载荷里，不再自己摸字符串键。
     void showLoadedQrCode(const core::QrCodePayload &payload);
     void updateQrCodeStatus(int status);
+    // 登录状态机终态事实：失败/取消时在扫码面板给出可见闭环。
+    void applyLoginFlowState(core::loginflow::LoginFlowState state);
 
     // 事实 → 呈现：这三件事以前是网络层直接指挥界面做的动作，
     // 现在网络层只说"处于什么状态"，怎么摆由本对话框决定。
@@ -78,6 +81,7 @@ public:
     QPushButton *smsBackPb = nullptr;
     ClickLabel *qrCodeLabel;
     QLabel *tipsLabel;
+    QPushButton *qrRefreshPb = nullptr;
     QLabel *remindLabel1;
     QLabel *remindLabel2;
     QPushButton *loginPb;
@@ -90,6 +94,8 @@ public:
     // 当前表单是否是短信验证码阶段：决定忙碌结束后按钮该叫“登陆”还是“提交”。
     bool m_smsStage = false;
     bool m_loginBusy = false;
+    // M24：记住非忙碌时的页签，登录请求在途时禁止切页签。
+    int m_tabIndex = 0;
     // 组装点注入，不再从单例取。
     net::NetworkExecutor *m_executor = nullptr;
     ILoginService *m_login = nullptr;

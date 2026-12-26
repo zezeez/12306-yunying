@@ -127,7 +127,9 @@ private:
     void doGrabTicket();
     // 统一出口：日志总线可能没注入（例如不关心提示的测试），此时静默丢弃。
     void postLog(const QString &message) const;
-    void scheduleMaintenanceGuard();
+    // 返回 true 表示已安排维护避让定时器、可以进入抢票；
+    // 返回 false 表示正处于维护窗口且本轮已停表，调用方必须早退。
+    bool scheduleMaintenanceGuard();
     QString grabPromptHtml() const;
 
     net::NetworkExecutor *m_executor = nullptr;

@@ -144,7 +144,8 @@ private slots:
     // 结果区顶部非模态确认/错误条，替代抢票场景下的阻塞式模态框。
     void showInlineConfirmation(const QString &title, const QString &question,
                                 FlowPromptStyle style, const FlowConfirmation &onYes);
-    void showInlineError(const QString &title, const QString &message);
+    void showInlineError(const QString &title, const QString &message,
+                         bool terminalFlowFailure = false);
     void hideInlineError();
     void hideInlinePrompt();
     // 出票/候补成功：显示常驻成功横幅，直到手动关闭。
@@ -192,6 +193,9 @@ private:
     // retry=true 是用户主动停查询（文案"查询已停止，点击重试"）；false 是
     // 抢票流程终止顺带作废查询轮，按钮应回到"查询"。
     void finishQueryAsStopped(bool retry);
+    // M15：状态栏流程状态的唯一派生入口；所有入口只更新输入并调用 refreshFlowState()。
+    QString deriveFlowState() const;
+    void refreshFlowState();
 
     // 组件与依赖只由窗口自己接线；外部只能通过上面的窄方法与之交互。
     Ui::MainWindow *ui;
@@ -231,6 +235,11 @@ private:
     // 查询轮次协议（claim / 代次 / 看门狗 / cancel）归 QuerySessionController；
     // 窗口只响应它的信号更新界面，不再持有定时器或协议状态。
     int m_queryCount = 0;
+    bool m_grabPending = false;
+    // M13：终态失败常驻标志；手动停止/新一轮抢票/用户关闭失败横幅时清除。
+    bool m_flowFailure = false;
+    // M16：区分自动刷新拍与手动查询，自动刷新不提交草稿、不清空结果表。
+    bool m_autoRefreshQuery = false;
     // 窗口过窄时自动折叠右侧清单；记住用户的手动偏好，宽回来时恢复。
     bool m_listUserVisible = true;
     bool m_listAutoCollapsed = false;

@@ -219,6 +219,13 @@ void LoginDialog::setUp()
     vLayout = new QVBoxLayout;
     vLayout->addWidget(qrCodeLabel);
     vLayout->addWidget(tipsLabel);
+    // M24：扫码面板显式刷新入口，失效/拒绝/取消后用户可立即重取二维码。
+    qrRefreshPb = new QPushButton(tr("刷新二维码"));
+    qrRefreshPb->setObjectName(QStringLiteral("linkButton"));
+    qrRefreshPb->setAccessibleName(tr("刷新二维码"));
+    qrRefreshPb->hide();
+    connect(qrRefreshPb, &QPushButton::clicked, this, &LoginDialog::qrCodeLabelClicked);
+    vLayout->addWidget(qrRefreshPb, 0, Qt::AlignCenter);
     vLayout->setAlignment(Qt::AlignCenter);
     qrCodeWidget = new QWidget;
     qrCodeWidget->setLayout(vLayout);
@@ -251,6 +258,20 @@ void LoginDialog::setUp()
 
 void LoginDialog::tabIndexChanged(int index)
 {
+    if (m_loginBusy) {
+        // M24：登录/取码请求在途时不许切页签，避免忙碌态与在途二维码请求被误清。
+        QSignalBlocker blocker(tabWidget);
+        tabWidget->setCurrentIndex(m_tabIndex);
+        const QString reason = tr("登录请求处理中，请稍候切换");
+        if (m_tabIndex == 1) {
+            tipsLabel->setTextFormat(Qt::PlainText);
+            tipsLabel->setText(reason);
+        } else {
+            remindLabel2->setText(reason);
+        }
+        return;
+    }
+    m_tabIndex = index;
     if (index == 1) {
         // 用户回到扫码页：已有二维码就请求状态机恢复轮询（是否排期由它决定），
         // 还没有则发起一次取码。视图不碰定时器。
@@ -604,9 +625,15 @@ void LoginDialog::setQrCodeLoading(bool loading)
 {
     if (loading) {
         showLoadingQrCode();
+        if (qrRefreshPb != nullptr) {
+            qrRefreshPb->hide();
+        }
         return;
     }
     stopLoadingQrCode();
+    if (qrRefreshPb != nullptr && tabWidget->currentIndex() == 1 && !m_qrCodeReady) {
+        qrRefreshPb->show();
+    }
 }
 
 void LoginDialog::showLoadedQrCode(const core::QrCodePayload &payload)
@@ -622,7 +649,11 @@ void LoginDialog::showLoadedQrCode(const core::QrCodePayload &payload)
     QPixmap pixMap;
     pixMap.loadFromData(payload.image);
     label->setPixmap(pixMap);
+    tipsLabel->setTextFormat(Qt::PlainText);
     tipsLabel->setText(tr("打开12306手机APP扫描二维码"));
+    if (qrRefreshPb != nullptr) {
+        qrRefreshPb->hide();
+    }
     m_qrCodeReady = true;
     // 轮询由网络层的状态机在"取码成功"边上自行排期；界面只消费这张图。
     Q_UNUSED(payload.uuid);
@@ -637,39 +668,66 @@ void LoginDialog::updateQrCodeStatus(int status)
     // 2：登录成功，（已识别且已授权）、
     // 3：已失效、
     // 5系统异常
+    // M24：扫码面板四态（加载/待扫/已扫待确认/失效或失败）各有明确文案与刷新入口。
     switch (status) {
     case 0:
+        tipsLabel->setTextFormat(Qt::PlainText);
+        tipsLabel->setText(tr("等待扫码，请使用 12306 APP 扫描二维码"));
+        if (qrRefreshPb != nullptr) {
+            qrRefreshPb->hide();
+        }
         break;
     case 1:
         // 尚未授权，不能显示"登录成功"图标；保持二维码并只更新提示文字。
         tipsLabel->setTextFormat(Qt::PlainText);
         tipsLabel->setText(tr("已扫码，请在12306 APP上点击确认"));
+        if (qrRefreshPb != nullptr) {
+            qrRefreshPb->hide();
+        }
         break;
     case 2:
         // 手机端已授权：停止呈现二维码。停表与推进流程是状态机的事。
+        tipsLabel->setTextFormat(Qt::PlainText);
+        tipsLabel->setText(tr("已在手机端确认，正在完成登录…"));
         m_qrCodeReady = false;
+        if (qrRefreshPb != nullptr) {
+            qrRefreshPb->hide();
+        }
         break;
     case 3:
-        pixMap.load(QStringLiteral(":/icon/images/qrcode_invalid.png"));
-        qrCodeLabel->setPixmap(pixMap);
-        tipsLabel->setTextFormat(Qt::RichText);
-        tipsLabel->setText(tr("<a href='refresh' style='color:#1F6FB2'>二维码已失效，点击刷新</a>"));
-        m_qrCodeReady = false;
-        break;
     case 5:
-        pixMap.load(QStringLiteral(":/icon/images/qrcode_invalid.png"));
-        qrCodeLabel->setPixmap(pixMap);
-        tipsLabel->setTextFormat(Qt::RichText);
-        tipsLabel->setText(tr("<a href='refresh' style='color:#1F6FB2'>系统错误，点击刷新</a>"));
-        m_qrCodeReady = false;
-        break;
     default:
         pixMap.load(QStringLiteral(":/icon/images/qrcode_invalid.png"));
         qrCodeLabel->setPixmap(pixMap);
         tipsLabel->setTextFormat(Qt::RichText);
-        tipsLabel->setText(tr("<a href='refresh' style='color:#1F6FB2'>二维码已失效，点击刷新</a>"));
+        tipsLabel->setText(status == 5
+            ? tr("<a href='refresh' style='color:#1F6FB2'>系统错误，点击刷新</a>")
+            : tr("<a href='refresh' style='color:#1F6FB2'>二维码已失效，点击刷新</a>"));
         m_qrCodeReady = false;
+        if (qrRefreshPb != nullptr) {
+            qrRefreshPb->show();
+        }
         break;
+    }
+}
+
+void LoginDialog::applyLoginFlowState(core::loginflow::LoginFlowState state)
+{
+    // M24：FSM 失败/取消终态必须在扫码面板可见，并允许立即重试。
+    if (state != core::loginflow::LoginFailed && state != core::loginflow::LoginCancelled) {
+        return;
+    }
+    setLoginBusy(false);
+    if (tabWidget->currentIndex() != 1) {
+        return;
+    }
+    tipsLabel->setTextFormat(Qt::PlainText);
+    tipsLabel->setText(state == core::loginflow::LoginCancelled
+                           ? tr("扫码登录已取消，点击“刷新二维码”重试")
+                           : tr("登录失败，请刷新二维码或改用密码登录"));
+    m_qrCodeReady = false;
+    if (qrRefreshPb != nullptr) {
+        qrRefreshPb->show();
     }
 }
 
@@ -692,6 +750,8 @@ void LoginDialog::wireServiceEvents()
     connect(client, &ILoginService::qrCodeReceived, this, &LoginDialog::showLoadedQrCode,
             Qt::QueuedConnection);
     connect(client, &ILoginService::qrCodeStatusChanged, this, &LoginDialog::updateQrCodeStatus, Qt::QueuedConnection);
+    connect(client, &ILoginService::loginFlowStateChanged, this, &LoginDialog::applyLoginFlowState,
+            Qt::QueuedConnection);
     connect(client, &ILoginService::loginReminderChanged, this, [this](const QString &message) {
         remindLabel2->setText(message);
         // 有回执就说明这一次请求已经结束，按钮必须能再次点击。
@@ -724,6 +784,15 @@ void LoginDialog::wireServiceEvents()
             smsPb->setText(tr("获取验证码"));
             smsPb->setEnabled(idCardNumLe->text().trimmed().length() == 4);
         }
-        remindLabel2->setText(tr("当前登录状态不接受该操作（%1），请重试").arg(event));
+        const QString reason = tr("当前登录状态不接受该操作（%1），请重试").arg(event);
+        remindLabel2->setText(reason);
+        if (tabWidget->currentIndex() == 1) {
+            tipsLabel->setTextFormat(Qt::PlainText);
+            tipsLabel->setText(reason);
+            m_qrCodeReady = false;
+            if (qrRefreshPb != nullptr) {
+                qrRefreshPb->show();
+            }
+        }
     }, Qt::QueuedConnection);
 }

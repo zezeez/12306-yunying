@@ -17,6 +17,7 @@
 #include "app/state/selectionmodel.h"
 #include "app/views/dialogs/logindialog.h"
 #include "app/views/dialogs/passengerdialog.h"
+#include "app/views/dialogs/selltimequerydialog.h"
 #include "app/views/dialogs/seattypedialog.h"
 #include "app/views/dialogs/trainnodialog.h"
 #include "app/views/dialogs/settings/cdnsettingspage.h"
@@ -34,20 +35,14 @@
 #include "core/domain/station_directory.h"
 #include "core/domain/train_description.h"
 #include "core/log/log_bus.h"
+#include "core/protocol/saletime.h"
 #include "net/contracts/iloginservice.h"
+#include "net/contracts/iqueryservice.h"
 #include "net/transport/networkexecutor.h"
 
 // 键语义走模板适配层，控件本身不认识任何业务类型。
 using TrainKeys = DoubleListKeyAdapter<core::TrainIdentifyKey>;
 using PassengerKeys = DoubleListKeyAdapter<core::Passenger>;
-
-// 控件套件只编 views 与 corelib，不编 netlib。PassengerDialog 的刷新按钮
-// 持有一个 NetworkExecutor 指针，但本套件的用例不会点它；给链接器一个空投递，
-// 避免为了一个不发生的调用把整个网络层拖进控件测试（若将来给本套件加
-// NET_TESTS=1，需要删掉这个定义）。
-namespace net {
-void NetworkExecutor::post(std::function<void()>) {}
-} // namespace net
 
 // ILoginService 的最小假实现：只提供信号接线所需元对象，命令入口都是空操作。
 class FakeLoginServiceForWidgetsTest : public ILoginService
@@ -69,6 +64,43 @@ public:
     {
         return core::loginflow::LoginIdle;
     }
+};
+
+// IQueryService 的最小假实现：记录起售时间链路的代次与冻结站码，便于断言。
+class FakeQueryServiceForWidgetsTest : public IQueryService
+{
+    Q_OBJECT
+public:
+    quint64 lastScNameGeneration = 0;
+    quint64 lastCatalogGeneration = 0;
+    quint64 lastLcTimeGeneration = 0;
+    QString lastLcTimeCode;
+
+    void leftTicketInit() override {}
+    void queryTicket(const core::analysis::AnalysisRequest &) override {}
+    bool tryBeginTicketQuery() override { return false; }
+    void cancelTicketQuery() override {}
+    bool isTicketQueryInFlight() const override { return false; }
+    void queryTrainStopStation(const QList<QString> &, QUERYTYPE) override {}
+    void getPassengerInfo() override {}
+    void installStationDirectory(const StationDirectory &) override {}
+    QString stationCode(const QString &) const override { return {}; }
+    void queryScName(const QString &, quint64 generation) override
+    {
+        lastScNameGeneration = generation;
+    }
+    void queryAllCacheSaleTime(quint64 generation) override
+    {
+        lastCatalogGeneration = generation;
+    }
+    void queryLcTime(const QString &staCode, const QString &, quint64 generation) override
+    {
+        lastLcTimeCode = staCode;
+        lastLcTimeGeneration = generation;
+    }
+    void restartMidStationQuery(const QList<core::TrainIdentifyKey> &,
+                                const QMap<QString, QString> &,
+                                const QList<QString> &, int) override {}
 };
 
 namespace {
@@ -188,6 +220,12 @@ private slots:
     void smsBackDuringCountdownRestoresButtonOnReentry();
     // H2：reset() 同样要停掉倒计时并清掉残留的短信输入与错误提示。
     void smsResetClearsCountdownAndStaleFields();
+    // M16：自动刷新跳过站名编辑，且按已提交条件查询、不提交草稿。
+    void autoRefreshSkipsStationEditingAndKeepsCommittedCondition();
+    // M23：起售时间查询代次保护，迟到回包/失败不改写新一轮，站码快照冻结。
+    void saleTimeQueryGenerationGuardsLateReplies();
+    // M24：扫码面板四态、刷新入口与忙碌中禁止切页签。
+    void qrPanelFourStatesAndBusyTabSwitch();
 };
 
 void TstWidgets::reorderEmitsOrderChangedOnlyWhenMoved()
@@ -876,7 +914,8 @@ void TstWidgets::smsBackDuringCountdownRestoresButtonOnReentry()
     ConfigData config;
     core::ConfigService service;
     FakeLoginServiceForWidgetsTest login;
-    LoginDialog dialog(nullptr, &login, &config, service);
+    net::NetworkExecutor executor;
+    LoginDialog dialog(&executor, &login, &config, service);
     dialog.setUp();
     dialog.wireServiceEvents();
 
@@ -921,7 +960,8 @@ void TstWidgets::smsResetClearsCountdownAndStaleFields()
     ConfigData config;
     core::ConfigService service;
     FakeLoginServiceForWidgetsTest login;
-    LoginDialog dialog(nullptr, &login, &config, service);
+    net::NetworkExecutor executor;
+    LoginDialog dialog(&executor, &login, &config, service);
     dialog.setUp();
     dialog.wireServiceEvents();
 
@@ -940,6 +980,142 @@ void TstWidgets::smsResetClearsCountdownAndStaleFields()
     QVERIFY(dialog.idCardNumLe->text().isEmpty());
     QVERIFY(dialog.smsLe->text().isEmpty());
     QVERIFY(dialog.remindLabel2->text().isEmpty());
+}
+
+void TstWidgets::autoRefreshSkipsStationEditingAndKeepsCommittedCondition()
+{
+    QueryPanelFixture f;
+    f.directory.codeByName.insert(QStringLiteral("北京"), QStringLiteral("VAP"));
+    f.directory.codeByName.insert(QStringLiteral("上海"), QStringLiteral("SHH"));
+    f.directory.entries.append({QByteArrayLiteral("北京"), QByteArrayLiteral("VAP"),
+                                QByteArrayLiteral("beijing"), QByteArrayLiteral("bj")});
+    f.directory.entries.append({QByteArrayLiteral("上海"), QByteArrayLiteral("SHH"),
+                                QByteArrayLiteral("shanghai"), QByteArrayLiteral("sh")});
+    f.config.userConfig.staFromName = QStringLiteral("北京");
+    f.config.userConfig.staToName = QStringLiteral("上海");
+    f.config.setStationCodes(QStringLiteral("VAP"), QStringLiteral("SHH"));
+    f.panel.restoreFromConfig();
+
+    QLineEdit *fromEdit = f.panel.widget()->findChild<QLineEdit *>();
+    QVERIFY(fromEdit != nullptr);
+    QCOMPARE(f.config.getUserConfig().staFromCode, QStringLiteral("VAP"));
+    QVERIFY(!f.panel.isEditingStation());
+
+    // 用户正在改站名但未选补全（草稿无效、焦点还在输入框）：自动刷新跳过本拍。
+    f.panel.widget()->show();
+    fromEdit->setFocus();
+    fromEdit->setText(QStringLiteral("无效草稿"));
+    QCoreApplication::processEvents();
+    QVERIFY(f.panel.isEditingStation());
+    QVERIFY(f.panel.prepareQueryCondition(false));
+    QCOMPARE(f.config.getUserConfig().staFromCode, QStringLiteral("VAP"));
+    QCOMPARE(f.config.getUserConfig().staFromName, QStringLiteral("北京"));
+    QCOMPARE(fromEdit->text(), QStringLiteral("无效草稿"));
+
+    fromEdit->clearFocus();
+    QVERIFY(!f.panel.isEditingStation());
+    QCOMPARE(fromEdit->text(), QStringLiteral("无效草稿"));
+    // 手动查询仍会提交草稿并检测到无效站名（不因自动刷新语义而放过）。
+    QVERIFY(!f.panel.prepareQueryCondition(true));
+}
+
+void TstWidgets::saleTimeQueryGenerationGuardsLateReplies()
+{
+    ConfigData config;
+    FakeQueryServiceForWidgetsTest query;
+    net::NetworkExecutor executor;
+    SellTimeQueryDialog dialog(&executor, &query, &config);
+    dialog.setStationCodeResolver([](const QString &) { return QStringLiteral("VAP"); });
+    dialog.setQueryText(QStringLiteral("北京"));
+    dialog.wireServiceEvents();
+    QPushButton *queryPb = dialog.findChild<QPushButton *>();
+    QVERIFY(queryPb != nullptr);
+
+    // 12 秒内再次点击查询：代次自增，旧代超时/回包不得结算新一轮。
+    queryPb->click();
+    QCOMPARE(query.lastScNameGeneration, quint64(1));
+    queryPb->click();
+    QCOMPARE(query.lastScNameGeneration, quint64(2));
+    QCOMPARE(queryPb->text(), QStringLiteral("查询中…"));
+    QVERIFY(queryPb->isEnabled());
+
+    // 查询在途时用户改了输入框，但本轮冻结的是发请求时的站码快照。
+    dialog.setQueryText(QStringLiteral("上海"));
+
+    core::SaleTimeStations stations;
+    stations.codeToName.insert(QStringLiteral("VAP"), QStringLiteral("北京"));
+    emit query.saleTimeStationsReceived(1, stations);
+    QCoreApplication::processEvents();
+    QCOMPARE(queryPb->text(), QStringLiteral("查询中…"));
+    QCOMPARE(query.lastCatalogGeneration, quint64(0));
+
+    // 旧代失败也不能改写新轮按钮。
+    emit query.saleTimeQueryFailed(1, QStringLiteral("旧轮失败"));
+    QCoreApplication::processEvents();
+    QCOMPARE(queryPb->text(), QStringLiteral("查询中…"));
+
+    emit query.saleTimeStationsReceived(2, stations);
+    QCoreApplication::processEvents();
+    QCOMPARE(query.lastCatalogGeneration, quint64(2));
+
+    core::SaleTimeCatalog catalog;
+    catalog.ok = true;
+    catalog.saleTimeByStationCode.insert(QStringLiteral("VAP"), QStringLiteral("1430"));
+    emit query.saleTimeCatalogReceived(2, catalog);
+    QCoreApplication::processEvents();
+    QCOMPARE(query.lastLcTimeGeneration, quint64(2));
+    QCOMPARE(query.lastLcTimeCode, QStringLiteral("VAP"));
+
+    emit query.relayTimeListReceived(2, core::RelayTimeList{});
+    QCoreApplication::processEvents();
+    QVERIFY(queryPb->isEnabled());
+    QCOMPARE(queryPb->text(), QStringLiteral("查询"));
+}
+
+void TstWidgets::qrPanelFourStatesAndBusyTabSwitch()
+{
+    ConfigData config;
+    core::ConfigService service;
+    FakeLoginServiceForWidgetsTest login;
+    net::NetworkExecutor executor;
+    LoginDialog dialog(&executor, &login, &config, service);
+    dialog.setUp();
+    dialog.wireServiceEvents();
+    dialog.selectQrCodeTab();
+    QCOMPARE(dialog.tabWidget->currentIndex(), 1);
+    QVERIFY(dialog.qrRefreshPb != nullptr);
+
+    // 加载态：有“加载中…”文案，刷新入口隐藏。
+    dialog.setQrCodeLoading(true);
+    QCOMPARE(dialog.tipsLabel->text(), QStringLiteral("加载中..."));
+    QVERIFY(dialog.qrRefreshPb->isHidden());
+    dialog.setQrCodeLoading(false);
+    QVERIFY(!dialog.qrRefreshPb->isHidden());
+
+    // 忙碌中切换页签被弹回，不误清忙碌态。
+    dialog.setLoginBusy(true);
+    dialog.selectPasswordTab();
+    QCOMPARE(dialog.tabWidget->currentIndex(), 1);
+    QVERIFY(dialog.tipsLabel->text().contains(QStringLiteral("登录请求处理中")));
+    dialog.setLoginBusy(false);
+
+    // 已扫待确认态。
+    emit login.qrCodeStatusChanged(1);
+    QCoreApplication::processEvents();
+    QVERIFY(dialog.tipsLabel->text().contains(QStringLiteral("已扫码")));
+    QVERIFY(dialog.qrRefreshPb->isHidden());
+
+    // 失效态：给出链接文案与刷新按钮。
+    emit login.qrCodeStatusChanged(3);
+    QCoreApplication::processEvents();
+    QVERIFY(dialog.tipsLabel->text().contains(QStringLiteral("二维码已失效")));
+    QVERIFY(!dialog.qrRefreshPb->isHidden());
+
+    // 状态机取消终态：可见闭环，可重试。
+    emit login.loginFlowStateChanged(core::loginflow::LoginCancelled);
+    QCoreApplication::processEvents();
+    QVERIFY(dialog.tipsLabel->text().contains(QStringLiteral("已取消")));
+    QVERIFY(!dialog.qrRefreshPb->isHidden());
 }
 
 int main(int argc, char *argv[])

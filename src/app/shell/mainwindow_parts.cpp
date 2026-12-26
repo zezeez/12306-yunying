@@ -130,12 +130,13 @@ void ToastPresenter::onTimeout()
 // InlinePromptView
 // ---------------------------------------------------------------------------
 InlinePromptView::InlinePromptView(QWidget *prompt, QLabel *label, QPushButton *accept,
-                                   QPushButton *cancel, QObject *parent)
+                                   QPushButton *cancel, QPushButton *retry, QObject *parent)
     : QObject(parent)
     , m_inlinePrompt(prompt)
     , m_inlinePromptLabel(label)
     , m_inlineAcceptPb(accept)
     , m_inlineCancelPb(cancel)
+    , m_inlineRetryPb(retry)
 {
     connect(m_inlineAcceptPb, &QPushButton::clicked, this, [this]() {
         if (m_inlineIsError) {
@@ -145,7 +146,19 @@ InlinePromptView::InlinePromptView(QWidget *prompt, QLabel *label, QPushButton *
         }
         settlePending(true);
     });
-    connect(m_inlineCancelPb, &QPushButton::clicked, this, [this]() { settlePending(false); });
+    connect(m_inlineCancelPb, &QPushButton::clicked, this, [this]() {
+        if (m_inlineIsError) {
+            hideWidget();
+            return;
+        }
+        settlePending(false);
+    });
+    if (m_inlineRetryPb != nullptr) {
+        connect(m_inlineRetryPb, &QPushButton::clicked, this, [this]() {
+            hideWidget();
+            emit reloginRequested();
+        });
+    }
 }
 
 void InlinePromptView::setRejectHook(std::function<void()> hook)
@@ -165,10 +178,17 @@ void InlinePromptView::applyErrorState()
 
 void InlinePromptView::hideWidget()
 {
+    const bool wasError = m_inlineIsError;
     m_inlineIsError = false;
     if (m_inlinePrompt) {
         applyErrorState();
         m_inlinePrompt->hide();
+    }
+    if (m_inlineRetryPb != nullptr) {
+        m_inlineRetryPb->hide();
+    }
+    if (wasError) {
+        emit errorDismissed();
     }
 }
 
@@ -212,7 +232,8 @@ void InlinePromptView::showConfirmation(const QString &title, const QString &que
     m_inlineCancelPb->setFocus();
 }
 
-void InlinePromptView::showError(const QString &title, const QString &message)
+void InlinePromptView::showError(const QString &title, const QString &message,
+                                 bool terminalFlowFailure)
 {
     // 确认条被错误提示覆盖时，必须以 cb(false) 结算挂起的确认，
     // 否则 GrabController 的确认标志永不复位，「开始抢票」本次运行永久失效。
@@ -229,8 +250,17 @@ void InlinePromptView::showError(const QString &title, const QString &message)
     m_inlineAcceptPb->setAccessibleName(tr("查看日志"));
     m_inlineCancelPb->setText(tr("关闭"));
     m_inlineCancelPb->setAccessibleName(tr("关闭提示"));
+    if (m_inlineRetryPb != nullptr) {
+        // M13：终态失败常驻横幅提供“重新登录/重试”，普通查询错误不出现。
+        m_inlineRetryPb->setVisible(terminalFlowFailure);
+    }
     applyErrorState();
     m_inlinePrompt->show();
+}
+
+bool InlinePromptView::hasVisibleError() const
+{
+    return m_inlineIsError && m_inlinePrompt && m_inlinePrompt->isVisible();
 }
 
 void InlinePromptView::hideError()

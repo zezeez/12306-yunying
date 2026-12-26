@@ -103,9 +103,9 @@ public:
     void getPassengerInfo() override {}
     void installStationDirectory(const StationDirectory &) override {}
     QString stationCode(const QString &) const override { return {}; }
-    void queryScName(const QString &) override {}
-    void queryAllCacheSaleTime() override {}
-    void queryLcTime(const QString &, const QString &) override {}
+    void queryScName(const QString &, quint64) override {}
+    void queryAllCacheSaleTime(quint64) override {}
+    void queryLcTime(const QString &, const QString &, quint64) override {}
     void restartMidStationQuery(const QList<core::TrainIdentifyKey> &, const QMap<QString, QString> &,
                                 const QList<QString> &, int) override {}
 };

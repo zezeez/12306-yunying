@@ -53,20 +53,26 @@ class InlinePromptView : public QObject
     Q_OBJECT
 public:
     InlinePromptView(QWidget *prompt, QLabel *label, QPushButton *accept,
-                     QPushButton *cancel, QObject *parent = nullptr);
+                     QPushButton *cancel, QPushButton *retry = nullptr,
+                     QObject *parent = nullptr);
 
     void setRejectHook(std::function<void()> hook);
     void showConfirmation(const QString &title, const QString &question,
                           FlowPromptStyle style, const FlowConfirmation &onYes);
-    void showError(const QString &title, const QString &message);
+    // terminalFlowFailure=true 时展示“重新登录/重试”动作，并把错误条标记为终态失败。
+    void showError(const QString &title, const QString &message,
+                   bool terminalFlowFailure = false);
     // 仅当当前是错误提示时收起，不结算挂起的确认、不触发 reject hook。
     void hideError();
     void hide();
+    bool hasVisibleError() const;
 
 signals:
     void accepted();
     void cancelled();
     void logRequested();
+    void reloginRequested();
+    void errorDismissed();
 
 private:
     void settlePending(bool yes);
@@ -78,6 +84,7 @@ private:
     QPointer<QLabel> m_inlinePromptLabel;
     QPointer<QPushButton> m_inlineAcceptPb;
     QPointer<QPushButton> m_inlineCancelPb;
+    QPointer<QPushButton> m_inlineRetryPb;
     FlowConfirmation m_pendingConfirmation;
     bool m_inlineIsError = false;
     std::function<void()> m_rejectHook;
