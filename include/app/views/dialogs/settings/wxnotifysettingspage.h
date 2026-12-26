@@ -5,6 +5,7 @@
 
 #include <QPointer>
 
+class QCheckBox;
 class QLabel;
 class QPushButton;
 class QTabWidget;
@@ -32,6 +33,7 @@ private:
     QLabel *wxNotifyLabel = nullptr;
     QPointer<QPushButton> m_testPb;
     QTimer *m_testTimer = nullptr;
+    QPointer<QCheckBox> m_enableCb;
 };
 
 } // namespace app

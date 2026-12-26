@@ -160,7 +160,8 @@ def findings(root: Path) -> list[str]:
         problems.append("rtt_tracker.cpp: 时延采样间隔不是 30 分钟")
     chart_raw = (root / "src/app/charts/linechart.cpp").read_text(encoding="utf-8")
     chart = strip_comments(chart_raw)
-    for token in ("setRange(0, 8)", "BucketMode::Time30Min",
+    # M30：横轴两侧各留半格（-0.5..8.5），避免 x=0 采样点标记被裁半。
+    for token in ("setRange(-0.5, 8.5)", "BucketMode::Time30Min",
                   "setBucketMode", "refreshBucketLabels"):
         if token not in chart:
             problems.append(f"linechart.cpp: 时延横轴契约缺失 {token}")

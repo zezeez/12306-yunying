@@ -296,7 +296,16 @@ void TrainNoDialog::setUp()
     outvLayout->addLayout(hLayout2);
     outvLayout->addStretch();
 
-    QPushButton *pb = new QPushButton(tr("确定"));
+    // M25：与 SettingDialog 一致标明即时生效，按钮用“完成”而非“确定”。
+    QLabel *closeHint = new QLabel(tr("更改即时生效，关闭即可"), this);
+    closeHint->setObjectName(QStringLiteral("settingsHint"));
+    closeHint->setWordWrap(true);
+    outvLayout->addWidget(closeHint);
+
+    QPushButton *pb = new QPushButton(tr("完成"));
+    pb->setObjectName(QStringLiteral("primaryButton"));
+    pb->setDefault(true);
+    pb->setAccessibleName(tr("完成并关闭车次选择"));
     connect(pb, &QPushButton::clicked, this, &TrainNoDialog::hide);
     QHBoxLayout *hLayout1 = new QHBoxLayout;
     hLayout1->addStretch();

@@ -6,6 +6,7 @@
 #include <QMargins>
 #include <QToolTip>
 #include <QVBoxLayout>
+#include <QKeyEvent>
 #include "core/domain/literals.h"
 #include <QLegendMarker>
 #include "app/charts/linechart.h"
@@ -16,6 +17,9 @@ LineChartView::LineChartView(QWidget *parent) : QDialog(parent)
     // 让 QSS 的圆角描边生效（QWidget 子类默认不绘制样式表背景）。
     setAttribute(Qt::WA_StyledBackground, true);
     series = new QLineSeries;
+    // M30：QLineSeries 默认 pointsVisible=false，单个采样点画不出任何点；开启标记点保证单点可见。
+    series->setPointsVisible(true);
+    series->setMarkerSize(5);
     chart = new QChart;
 
     valueMax = 0;
@@ -40,7 +44,14 @@ LineChartView::LineChartView(QWidget *parent) : QDialog(parent)
     }
     QList<QAbstractAxis *> absSeries = chart->axes(Qt::Horizontal);
     if (!absSeries.isEmpty()) {
-        absSeries[0]->setRange(0, 8);
+        // M30：两侧各留半格，避免 x=0（最新采样）的标记点被左边界裁掉一半。
+        // 刻度锚点固定在 0，负边界只作留白、不产生负刻度。
+        absSeries[0]->setRange(-0.5, 8.5);
+        auto *xAxis = qobject_cast<QValueAxis *>(absSeries[0]);
+        if (xAxis != nullptr) {
+            xAxis->setTickAnchor(0);
+            xAxis->setTickInterval(2);
+        }
         absSeries[0]->setGridLineVisible(false);
         static_cast<QValueAxis *>(absSeries[0])->setLabelFormat("%u");
     }
@@ -119,6 +130,25 @@ void LineChartView::resizeEvent(QResizeEvent *event)
     }
 }
 
+void LineChartView::reject()
+{
+    if (!isWindow()) {
+        return;
+    }
+    QDialog::reject();
+}
+
+void LineChartView::keyPressEvent(QKeyEvent *event)
+{
+    if (!isWindow() && event != nullptr && event->key() == Qt::Key_Escape) {
+        // 内嵌在日志区里不是顶层弹窗：吞掉 Esc（accept 阻止继续冒泡到父窗口），
+        // 同时 reject() 兜底拦截任何走 QDialog::reject() 的关闭路径。
+        event->accept();
+        return;
+    }
+    QDialog::keyPressEvent(event);
+}
+
 void LineChartView::setTitle(const QString &title)
 {
     chart->setTitle(title);
@@ -195,7 +225,8 @@ void LineChartView::update(int d)
     }
     QList<QAbstractAxis *> absSeries = chart->axes(Qt::Vertical);
     if (!absSeries.isEmpty()) {
-        absSeries[0]->setRange(0, valueMax > 100 ? valueMax + 1 : 100);
+        // 顶部多留一点余量，避免最高点的标记圆被裁切。
+        absSeries[0]->setRange(0, valueMax > 100 ? valueMax + 5 : 100);
     }
     //view->update();
 }

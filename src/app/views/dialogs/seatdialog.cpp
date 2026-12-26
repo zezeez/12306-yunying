@@ -73,25 +73,18 @@ SeatDialog::SeatDialog(QWidget *parent) :
         seatDescLB[i] = new QLabel(desc[i]);
         seatDescLB[i]->setAlignment(Qt::AlignCenter);
         seatVCL[i] = new ClickLabel;
+        seatVCL[i]->setObjectName(QStringLiteral("seatSlot%1").arg(i));
         seatVCL[i]->setAccessibleName(desc[i] + QStringLiteral(" 1排 座位"));
         seatVCL[i]->setAccessibleDescription(QStringLiteral("未选"));
+        seatVCL[i]->setProperty("selected", false);
         connect(seatVCL[i], &ClickLabel::clicked, this, [=] () {
-            QPixmap px;
-            int index = seatTypeCB->currentIndex();
-            Q_ASSERT(index < SEATTYPEMAX);
+            const int index = seatTypeCB->currentIndex();
+            if (index < 0 || index >= SEATTYPEMAX) {
+                return;
+            }
+            // 0-9 一等座；10-19 二等座；20-29 特等座；30-39 商务座；40-49 优选一等座
             seatSelected[index * 10 + i] = !seatSelected[index * 10 + i];
-            // 0-9 一等座
-            // 10-19 二等座
-            // 20-29 特等座
-            // 30-39 商务座
-            // 40-49 优选一等座
-            const bool chosen = seatSelected[index * 10 + i];
-            px = seatPixmap(seatVCL[i], chosen);
-            seatVCL[i]->setPixmap(px);
-            seatVCL[i]->setProperty("selected", chosen);
-            seatVCL[i]->setAccessibleDescription(chosen ? tr("已选") : tr("未选"));
-            seatVCL[i]->style()->unpolish(seatVCL[i]);
-            seatVCL[i]->style()->polish(seatVCL[i]);
+            syncSeatVisual();
             updateSelectedTips();
         });
         vlayout = new QVBoxLayout;
@@ -115,25 +108,17 @@ SeatDialog::SeatDialog(QWidget *parent) :
         seatDescLB[i + 5] = new QLabel(desc[i]);
         seatDescLB[i + 5]->setAlignment(Qt::AlignCenter);
         seatVCL[i + 5] = new ClickLabel;
+        seatVCL[i + 5]->setObjectName(QStringLiteral("seatSlot%1").arg(i + 5));
         seatVCL[i + 5]->setAccessibleName(desc[i] + QStringLiteral(" 2排 座位"));
         seatVCL[i + 5]->setAccessibleDescription(QStringLiteral("未选"));
+        seatVCL[i + 5]->setProperty("selected", false);
         connect(seatVCL[i + 5], &ClickLabel::clicked, this, [=] () {
-            QPixmap px;
-            int index = seatTypeCB->currentIndex();
-            Q_ASSERT(index < SEATTYPEMAX);
+            const int index = seatTypeCB->currentIndex();
+            if (index < 0 || index >= SEATTYPEMAX) {
+                return;
+            }
             seatSelected[index * 10 + i + 5] = !seatSelected[index * 10 + i + 5];
-            // 0-9 一等座
-            // 10-19 二等座
-            // 20-29 特等座
-            // 30-39 商务座
-            // 40-49 优选一等座
-            const bool chosen = seatSelected[index * 10 + i + 5];
-            px = seatPixmap(seatVCL[i + 5], chosen);
-            seatVCL[i + 5]->setPixmap(px);
-            seatVCL[i + 5]->setProperty("selected", chosen);
-            seatVCL[i + 5]->setAccessibleDescription(chosen ? tr("已选") : tr("未选"));
-            seatVCL[i + 5]->style()->unpolish(seatVCL[i + 5]);
-            seatVCL[i + 5]->style()->polish(seatVCL[i + 5]);
+            syncSeatVisual();
             updateSelectedTips();
         });
         vlayout = new QVBoxLayout;
@@ -154,16 +139,23 @@ SeatDialog::SeatDialog(QWidget *parent) :
     vlayout->addLayout(hlayout2);
     vlayout->addStretch();
 
-    // P1-22：清空只清当前席别、扁平次级放左；确定为主按钮并 setDefault。
+    // M25：本弹窗为即时写入架构（不改事务语义），按钮写“完成”并提示即时生效，
+    // 避免“确定/取消”让用户误以为 Esc/关闭可以撤销。
+    QLabel *seatHint = new QLabel(tr("更改即时生效，关闭即可"), this);
+    seatHint->setObjectName(QStringLiteral("settingsHint"));
+    seatHint->setWordWrap(true);
+    vlayout->addWidget(seatHint);
+
     QHBoxLayout *hLayout1 = new QHBoxLayout;
     hLayout1->addStretch();
     QPushButton *pb = new QPushButton(tr("清空当前席别"));
     pb->setObjectName(QStringLiteral("linkButton"));
     connect(pb, &QPushButton::clicked, this, &SeatDialog::clearCurrentSeatType);
     hLayout1->addWidget(pb);
-    pb = new QPushButton(tr("确定"));
+    pb = new QPushButton(tr("完成"));
     pb->setObjectName(QStringLiteral("primaryButton"));
     pb->setDefault(true);
+    pb->setAccessibleName(tr("完成并关闭选座"));
     connect(pb, &QPushButton::clicked, this, &SeatDialog::hide);
     hLayout1->addWidget(pb);
     hLayout1->addStretch();
@@ -187,6 +179,11 @@ SeatDialog::SeatDialog(QWidget *parent) :
     QVBoxLayout *vlayout1 = new QVBoxLayout;
     vlayout1->addWidget(bedWidget);
 
+    QLabel *bedHint = new QLabel(tr("更改即时生效，关闭即可"), this);
+    bedHint->setObjectName(QStringLiteral("settingsHint"));
+    bedHint->setWordWrap(true);
+    vlayout1->addWidget(bedHint);
+
     hlayout1 = new QHBoxLayout;
     hlayout1->addStretch();
     pb = new QPushButton;
@@ -195,9 +192,10 @@ SeatDialog::SeatDialog(QWidget *parent) :
     connect(pb, &QPushButton::clicked, this, &SeatDialog::clearSelectedBeds);
     hlayout1->addWidget(pb);
     pb = new QPushButton;
-    pb->setText(_("确定"));
+    pb->setText(_("完成"));
     pb->setObjectName(QStringLiteral("primaryButton"));
     pb->setDefault(true);
+    pb->setAccessibleName(tr("完成并关闭选铺"));
     connect(pb, &QPushButton::clicked, this, &SeatDialog::hide);
     hlayout1->addWidget(pb);
     hlayout1->addStretch();
@@ -227,6 +225,7 @@ SeatDialog::SeatDialog(QWidget *parent) :
     rootLayout->addWidget(m_lockHint);
     setLayout(rootLayout);
     resize(300, 280);
+    syncSeatVisual();
     refreshSelectionSummary();
     refreshSeatTypeCounts();
 }
@@ -277,86 +276,46 @@ SeatDialog::~SeatDialog()
 
 void SeatDialog::showSeatType(int index)
 {
-    const QPixmap px = seatPixmap(this, false);
-    const QPixmap px2 = seatPixmap(this, true);
-
-    for (int i = 0; i < seatVCL.size(); i++) {
-        seatVCL[i]->hide();
-        seatDescLB[i]->hide();
+    for (int i = 0; i < 10; i++) {
+        bool visible = true;
+        switch (index) {
+        case 0: // 一等座：原布局 1/6 座位格不显示
+        case 4: // 优选一等座
+            visible = (i != 1 && i != 6);
+            break;
+        case 1: // 二等座
+            visible = true;
+            break;
+        case 2: // 特等座
+        case 3: // 商务座
+            visible = (i != 1 && i != 6 && i != 3 && i != 8);
+            break;
+        default:
+            visible = false;
+            break;
+        }
+        seatVCL[i]->setVisible(visible);
+        seatDescLB[i]->setVisible(visible);
     }
-    switch (index) {
-    // 一等座
-    case 0:
-        for (int i = 0; i < 10; i++) {
-            if (i != 1 && i != 6) {
-                if (seatSelected[i]) {
-                    seatVCL[i]->setPixmap(px2);
-                } else {
-                    seatVCL[i]->setPixmap(px);
-                }
-                seatVCL[i]->show();
-                seatDescLB[i]->show();
-            }
+    syncSeatVisual();
+}
+
+void SeatDialog::syncSeatVisual()
+{
+    const int typeIndex = seatTypeCB->currentIndex();
+    for (int i = 0; i < 10; ++i) {
+        ClickLabel *seat = seatVCL.value(i);
+        if (seat == nullptr) {
+            continue;
         }
-        break;
-    // 二等座
-    case 1:
-        for (int i = 0; i < 10; i++) {
-            if (seatSelected[i + 10]) {
-                seatVCL[i]->setPixmap(px2);
-            } else {
-                seatVCL[i]->setPixmap(px);
-            }
-            seatVCL[i]->show();
-            seatDescLB[i]->show();
-        }
-        break;
-    // 特等座
-    case 2:
-        for (int i = 0; i < 10; i++) {
-            if (i != 1 && i != 6 &&
-                i != 3 && i != 8) {
-                if (seatSelected[i + 20]) {
-                    seatVCL[i]->setPixmap(px2);
-                } else {
-                    seatVCL[i]->setPixmap(px);
-                }
-                seatVCL[i]->show();
-                seatDescLB[i]->show();
-            }
-        }
-        break;
-    // 商务座
-    case 3:
-        for (int i = 0; i < 10; i++) {
-            if (i != 1 && i != 6 &&
-                i != 3 && i != 8) {
-                if (seatSelected[i + 30]) {
-                    seatVCL[i]->setPixmap(px2);
-                } else {
-                    seatVCL[i]->setPixmap(px);
-                }
-                seatVCL[i]->show();
-                seatDescLB[i]->show();
-            }
-        }
-        break;
-    // 优选一等座
-    case 4:
-        for (int i = 0; i < 10; i++) {
-            if (i != 1 && i != 6) {
-                if (seatSelected[i + 40]) {
-                    seatVCL[i]->setPixmap(px2);
-                } else {
-                    seatVCL[i]->setPixmap(px);
-                }
-                seatVCL[i]->show();
-                seatDescLB[i]->show();
-            }
-        }
-        break;
-    default:
-        break;
+        const bool chosen = typeIndex >= 0 && typeIndex < SEATTYPEMAX
+                            && seatSelected.value(typeIndex * 10 + i, false);
+        seat->setPixmap(seatPixmap(seat, chosen));
+        seat->setProperty("selected", chosen);
+        seat->setAccessibleDescription(chosen ? tr("已选") : tr("未选"));
+        seat->style()->unpolish(seat);
+        seat->style()->polish(seat);
+        seat->update();
     }
 }
 
@@ -462,23 +421,8 @@ void SeatDialog::clearCurrentSeatType()
     for (int j = 0; j < 10; ++j) {
         seatSelected[index * 10 + j] = false;
     }
-    // 只重绘当前页的座位格；其它席别的选择不动。
+    // 先复位全部视觉/无障碍状态（由 showSeatType → syncSeatVisual 统一重算），其它席别选择不动。
     showSeatType(index);
-    updateSelectedTips();
-}
-
-void SeatDialog::clearSelectedSeats()
-{
-    const QPixmap px = seatPixmap(this, false);
-
-    for (int i = 0; i < 10; i++) {
-        seatSelected[i] = false;
-        seatVCL[i]->setPixmap(px);
-    }
-    for (int i = 10; i < 50; i++) {
-        seatSelected[i] = false;
-    }
-    showSeatType(seatTypeCB->currentIndex());
     updateSelectedTips();
 }
 

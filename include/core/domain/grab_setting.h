@@ -71,7 +71,8 @@ struct CandidateSetting {
     QString extraCandidateDate;
     QString extraCandidateDate2;
     int extraCandidateStartHour = 0;
-    int extraCandidateEndHour = 1;
+    // M28：与抢票页默认增开列车时段 0-24 点保持一致（原默认 1 导致只接受 00-01 点增开车）。
+    int extraCandidateEndHour = 24;
 };
 
 struct GrabTicketSetting {

@@ -22,7 +22,7 @@ const QList<ConfigField> &configFields()
         { kCandidateSettingExtraDate2, ConfigValueType::String, QVariant() }, // 动态默认：当天日期
         { kCandidateSettingExtraDate2En, ConfigValueType::Bool, QVariant(false) },
         { kCandidateSettingExtraDateEn, ConfigValueType::Bool, QVariant(false) },
-        { kCandidateSettingExtraEndHour, ConfigValueType::Int, QVariant(1) },
+        { kCandidateSettingExtraEndHour, ConfigValueType::Int, QVariant(24) },
         { kCandidateSettingExtraStartHour, ConfigValueType::Int, QVariant(0) },
         { kCandidateSettingForceCandidate, ConfigValueType::Bool, QVariant(false) },
         { kCandidateSettingOnlyCandidate, ConfigValueType::Bool, QVariant(false) },

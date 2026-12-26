@@ -54,6 +54,9 @@ public:
     InputCompleter *completer() const { return c; }
 
 protected:
+    // Tab/Backtab 在 QWidget::event 里就会先触发焦点切换，不进 keyPressEvent，
+    // 因此弹层打开时的 Tab 须在 event() 提前拦截。
+    bool event(QEvent *e) override;
     void keyPressEvent(QKeyEvent *event) override;
     void inputMethodEvent(QInputMethodEvent *event) override;
 

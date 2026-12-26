@@ -130,6 +130,9 @@ LogDock::LogDock(QWidget *parent)
     m_browser->document()->setMaximumBlockCount(5000);  // 长时间挂机时限制日志行数
 
     m_latencyChart = new LineChartView;
+    // M7：LineChartView 继承 QDialog（默认带 Qt::Window 标志），直接塞进布局仍是窗口类型，
+    // isWindow() 仍为 true。内嵌到日志区必须显式改为 Qt::Widget 子控件，Esc/reject 才不会隐藏它。
+    m_latencyChart->setWindowFlags(Qt::Widget);
     // 日志面板内嵌图由 networkQualityUpdated 逐请求驱动，不是 30 分钟均值桶。
     m_latencyChart->setBucketMode(LineChartView::BucketMode::PerSample);
     m_latencyChart->legendHide();

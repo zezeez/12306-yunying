@@ -89,7 +89,15 @@ void PassengerDialog::setUp()
     connect(refreshPassengerPb, &QPushButton::clicked, this, &PassengerDialog::refreshPassengerInfo);
     refreshPassengerPb->setToolTip(tr("若左侧乘车人未显示请刷新一遍"));
     hLayout1->addWidget(refreshPassengerPb);
-    QPushButton *pb = new QPushButton(tr("确定"));
+    // M25：即时生效语义明示，不用“确定”暗示取消可撤销。
+    QLabel *closeHint = new QLabel(tr("更改即时生效，关闭即可"), this);
+    closeHint->setObjectName(QStringLiteral("settingsHint"));
+    closeHint->setWordWrap(true);
+    outvLayout->addWidget(closeHint);
+    QPushButton *pb = new QPushButton(tr("完成"));
+    pb->setObjectName(QStringLiteral("primaryButton"));
+    pb->setDefault(true);
+    pb->setAccessibleName(tr("完成并关闭乘车人选择"));
     connect(pb, &QPushButton::clicked, this, &PassengerDialog::hide);
     hLayout1->addWidget(pb);
     hLayout1->addStretch();

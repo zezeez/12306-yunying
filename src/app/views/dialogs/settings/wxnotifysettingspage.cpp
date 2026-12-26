@@ -12,9 +12,41 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QSignalBlocker>
+#include <QStyle>
 #include <QTimer>
 #include "app/services/notificationservice.h"
 
+namespace {
+
+// M26：状态标签按动态属性 state（error/success/pending）着色并刷新样式。
+void setWxTestStatus(QLabel *label, const QString &text, const char *state)
+{
+    if (label == nullptr) {
+        return;
+    }
+    label->setProperty("state", state);
+    label->setText(text);
+    label->style()->unpolish(label);
+    label->style()->polish(label);
+}
+
+const char *wxStatusState(const QString &status)
+{
+    if (status.contains(QStringLiteral("成功"))) {
+        return "success";
+    }
+    static const char *kErrorWords[] = {
+        "失败", "未启用", "未填写", "无法", "无效", "未知", "请先", "错误"
+    };
+    for (const char *word : kErrorWords) {
+        if (status.contains(QString::fromUtf8(word))) {
+            return "error";
+        }
+    }
+    return "pending";
+}
+
+} // namespace
 
 namespace app {
 
@@ -63,6 +95,11 @@ void WxNotifySettingsPage::build(QTabWidget *tab)
         const QString text = sendKeyLe->text().trimmed();
         if (m_config->notifySetting.wxNotify.keepSendKey) {
             setting.setValue(core::kWxNotifySendKey, text);
+        } else if (!text.isEmpty()) {
+            // M26：未勾选“记住”时仍把当前 SendKey 同步进内存模型供本次测试使用，
+            // 但 guard 期间不落盘；不能用 remove()，否则内存值也会被清空。
+            core::ConfigService::ConfigWriteGuard guard;
+            setting.setValue(core::kWxNotifySendKey, text);
         } else {
             setting.remove(core::kWxNotifySendKey);
         }
@@ -106,25 +143,40 @@ void WxNotifySettingsPage::build(QTabWidget *tab)
     hlayout->addStretch();
     vlayout->addLayout(hlayout);
     wxNotifyLabel = new QLabel;
-    wxNotifyLabel->setObjectName(QStringLiteral("formError"));
+    wxNotifyLabel->setObjectName(QStringLiteral("notifyTestStatus"));
+    wxNotifyLabel->setProperty("state", QStringLiteral("pending"));
+    wxNotifyLabel->setWordWrap(true);
     wxNotifyLabel->setBuddy(sendKeyLe);
     QPushButton *testPb = new QPushButton(tr("测试"));
     m_testPb = testPb;
     m_testTimer = new QTimer(this);
     m_testTimer->setSingleShot(true);
-    m_testTimer->setInterval(10 * 1000);
+    // M26：实际链路是 POST + 3s 等待 + GET，10s 过短；放宽到 20s。
+    m_testTimer->setInterval(20 * 1000);
     connect(m_testTimer, &QTimer::timeout, this, [this]() {
+        const bool enabled = m_enableCb != nullptr && m_enableCb->isChecked();
         if (m_testPb) {
-            m_testPb->setEnabled(true);
+            m_testPb->setEnabled(enabled);
             m_testPb->setText(tr("测试"));
         }
-        if (wxNotifyLabel) {
-            wxNotifyLabel->setText(tr("测试发送超时，请检查网络或 SendKey 后重试"));
-        }
+        // 超时不等于发送失败：给出“已提交未确认”的待定态而不是断言超时失败。
+        setWxTestStatus(wxNotifyLabel, tr("已提交，未能确认送达状态"), "pending");
     });
-    connect(testPb, &QPushButton::clicked, this, [this] () {
+    connect(testPb, &QPushButton::clicked, this, [this, sendKeyLe, enableCB] () {
         if (m_notifications == nullptr) {
+            setWxTestStatus(wxNotifyLabel, tr("通知服务未就绪，无法发送测试消息"), "error");
             return;
+        }
+        const QString key = sendKeyLe->text().trimmed();
+        if (key.isEmpty()) {
+            setWxTestStatus(wxNotifyLabel, tr("请先填写 SendKey 再测试"), "error");
+            sendKeyLe->setFocus();
+            return;
+        }
+        {
+            // 同步当前编辑框 SendKey 到内存模型（不强制落盘，尊重“记住”开关）。
+            core::ConfigService::ConfigWriteGuard guard;
+            m_settings.setValue(core::kWxNotifySendKey, key);
         }
         if (m_testPb) {
             m_testPb->setEnabled(false);
@@ -133,9 +185,11 @@ void WxNotifySettingsPage::build(QTabWidget *tab)
         if (m_testTimer) {
             m_testTimer->start();
         }
+        setWxTestStatus(wxNotifyLabel, tr("正在发送测试消息…"), "pending");
         QString msg = _("云映测试消息，收到此消息说明通知配置成功");
         m_notifications->sendWxNotify(msg);
     });
+    m_enableCb = enableCB;
     connect(enableCB, &QCheckBox::toggled, this, [=] (bool checked) {
         core::ConfigService &setting = m_settings;
         setting.setValue(core::kWxNotifyEnable, checked);
@@ -182,12 +236,12 @@ void WxNotifySettingsPage::wireServiceEvents()
     }
     connect(m_notifications, &app::NotificationService::wxNotifyStatus, this,
             [this](const QString &status) {
-                wxNotifyLabel->setText(status);
+                setWxTestStatus(wxNotifyLabel, status, wxStatusState(status));
                 if (m_testTimer) {
                     m_testTimer->stop();
                 }
                 if (m_testPb) {
-                    m_testPb->setEnabled(true);
+                    m_testPb->setEnabled(m_enableCb != nullptr && m_enableCb->isChecked());
                     m_testPb->setText(tr("测试"));
                 }
             }, Qt::QueuedConnection);

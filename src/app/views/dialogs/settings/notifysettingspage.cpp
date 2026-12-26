@@ -18,11 +18,65 @@
 #include <QSpinBox>
 #include <QTimer>
 #include <QRegularExpression>
+#include <QStyle>
 #include "core/domain/email_address.h"
 #include "app/services/notificationservice.h"
 #include <QGroupBox>
 
+namespace {
 
+// M26：通知状态标签按动态属性 state（error/success/pending）着色，并同步刷新 QSS。
+void setNotifyStatus(QLabel *label, const QString &text, const char *state)
+{
+    if (label == nullptr) {
+        return;
+    }
+    label->setProperty("state", state);
+    label->setText(text);
+    label->style()->unpolish(label);
+    label->style()->polish(label);
+}
+
+// NotificationService 的回执是纯 QString：按固定结果词映射到视觉状态。
+const char *notifyStatusState(const QString &status)
+{
+    if (status.contains(QStringLiteral("成功"))) {
+        return "success";
+    }
+    static const char *kErrorWords[] = {
+        "失败", "未启用", "未填写", "不完整", "无法", "无效", "超时", "格式不正确", "错误", "请"
+    };
+    for (const char *word : kErrorWords) {
+        if (status.contains(QString::fromUtf8(word))) {
+            return "error";
+        }
+    }
+    return "pending";
+}
+
+bool parseReceiversInput(const QString &text, QStringList &receivers, QString &invalid)
+{
+    static const QRegularExpression sep(QStringLiteral("[,，;；\\s]+"));
+    const QStringList tokens = text.split(sep, Qt::SkipEmptyParts);
+    receivers.clear();
+    invalid.clear();
+    for (const QString &addr : tokens) {
+        const QString trimmed = addr.trimmed();
+        const int at = trimmed.indexOf(QLatin1Char('@'));
+        if (at <= 0 || at == trimmed.size() - 1
+            || trimmed.indexOf(QLatin1Char('@'), at + 1) >= 0
+            || trimmed.contains(QLatin1Char(' '))) {
+            if (invalid.isEmpty()) {
+                invalid = trimmed;
+            }
+            continue;
+        }
+        receivers.append(trimmed);
+    }
+    return invalid.isEmpty() && !receivers.isEmpty();
+}
+
+} // namespace
 namespace app {
 
 NotifySettingsPage::NotifySettingsPage(core::ConfigService &settings, const ConfigData *config,
@@ -48,6 +102,7 @@ void NotifySettingsPage::build(QTabWidget *tab)
         _("@88.com")
     };
     QCheckBox *notifyEmailCB = new QCheckBox(tr("启用邮件通知"));
+    m_enableCb = notifyEmailCB;
     connect(notifyEmailCB, &QCheckBox::toggled, this, [=] (bool checked) {
         core::ConfigService &setting = m_settings;
         setting.setValue(core::kEmailNotifyEmailNotifyEn, checked);
@@ -69,8 +124,10 @@ void NotifySettingsPage::build(QTabWidget *tab)
     hlayout = new QHBoxLayout;
     QLineEdit *senderLe = new QLineEdit;
     QLineEdit *authCodeLe = new QLineEdit;
+    m_authCodeLe = authCodeLe;
     QCheckBox *keepAuthCodeCB = new QCheckBox(tr("记住授权码"));
     QLineEdit *recevierLe = new QLineEdit;
+    m_receiverLe = recevierLe;
     QLineEdit *domainLe = new QLineEdit;
     recevierLe->setPlaceholderText(tr("需要@xxx后缀，多个收件人以，分隔"));
     recevierLe->setToolTip(_("收件人可以填发件人自己"));
@@ -140,9 +197,14 @@ void NotifySettingsPage::build(QTabWidget *tab)
         if (keep && !text.isEmpty()) {
             // 加密在持久化层完成，模型里始终是明文。
             setting.setValue(core::kEmailNotifyAuthCode, text);
+        } else if (!text.isEmpty()) {
+            // M26：未勾选“记住授权码”时，测试发送同样要用界面当前输入的授权码。
+            // 用 ConfigWriteGuard 只同步内存模型、不写盘，避免 remove() 把内存值也抹掉。
+            core::ConfigService::ConfigWriteGuard guard;
+            setting.setValue(core::kEmailNotifyAuthCode, text);
         } else {
-            // R2-L7：清空授权码（keep=true 但文本为空）与取消"记住授权码"
-            // 都必须真正删除已落盘的密文，避免退出时 saveToStore() 又写回磁盘。
+            // R2-L7：清空授权码与取消"记住授权码"都必须删除已落盘的密文，
+            // 避免退出时 saveToStore() 又写回磁盘。
             setting.remove(core::kEmailNotifyAuthCode);
         }
     });
@@ -156,39 +218,11 @@ void NotifySettingsPage::build(QTabWidget *tab)
     QString text;
     authCodeLe->setPlaceholderText(_("授权码"));
     authCodeLe->setEchoMode(QLineEdit::Password);
-    // #6：编辑结束才写，避免每敲一个字符都触发配置写入与 sync。
-    connect(recevierLe, &QLineEdit::editingFinished, this,
-            [this, recevierLe]()
-            {
-                const QString text = recevierLe->text();
-                // 占位符提示用全角"，"，用户也可能用分号/空格分隔：全部支持，
-                // 并逐地址校验，任一非法就不覆盖已保存的有效列表且给出可见提示。
-                static const QRegularExpression sep(QStringLiteral("[,，;；\\s]+"));
-                const QStringList tokens = text.split(sep, Qt::SkipEmptyParts);
-                QStringList receivers;
-                QString invalid;
-                for (const QString &addr : tokens) {
-                    const QString trimmed = addr.trimmed();
-                    const int at = trimmed.indexOf(QLatin1Char('@'));
-                    if (at <= 0 || at == trimmed.size() - 1
-                        || trimmed.indexOf(QLatin1Char('@'), at + 1) >= 0
-                        || trimmed.contains(QLatin1Char(' '))) {
-                        if (invalid.isEmpty()) {
-                            invalid = trimmed;
-                        }
-                        continue;
-                    }
-                    receivers.append(trimmed);
-                }
-                if (!invalid.isEmpty()) {
-                    emailTestMsgLa->setText(
-                        tr("收件人地址“%1”格式不正确，请按中英文逗号或分号分隔后重试").arg(invalid));
-                    return;
-                }
-                emailTestMsgLa->clear();
-                core::ConfigService &setting = m_settings;
-                setting.setValue(core::kEmailNotifyReceiverMailAddress, receivers);
-            });
+    // #6：编辑结束才写，避免逐键触发配置写入与 sync。
+    // M26：与测试发送共用 validateReceivers()；非法时不覆盖已保存列表并给出可见错误。
+    connect(recevierLe, &QLineEdit::editingFinished, this, [this]() {
+        validateReceivers(true);
+    });
     // 从已经装载好的模型取（而不是再从 store 读一次原始类型），编辑框里显示
     // 逗号分隔的字符串。
     recevierLe->setText(
@@ -211,7 +245,9 @@ void NotifySettingsPage::build(QTabWidget *tab)
     vlayout->addLayout(hlayout);
 
     emailTestMsgLa = new QLabel;
-    emailTestMsgLa->setObjectName(QStringLiteral("formError"));
+    emailTestMsgLa->setObjectName(QStringLiteral("notifyTestStatus"));
+    emailTestMsgLa->setProperty("state", QStringLiteral("pending"));
+    emailTestMsgLa->setWordWrap(true);
     vlayout->addWidget(emailTestMsgLa);
 
     // #6：编辑结束才写，避免逐键触发配置写入与 sync。
@@ -381,12 +417,11 @@ void NotifySettingsPage::build(QTabWidget *tab)
     m_testMailTimer->setInterval(20 * 1000);
     connect(m_testMailTimer, &QTimer::timeout, this, [this]() {
         if (m_testMailPb) {
-            m_testMailPb->setEnabled(true);
+            m_testMailPb->setEnabled(m_enableCb != nullptr && m_enableCb->isChecked());
             m_testMailPb->setText(tr("测试发送"));
         }
-        if (emailTestMsgLa) {
-            emailTestMsgLa->setText(tr("测试发送超时，请检查网络或 SMTP 配置后重试"));
-        }
+        // M26：超时只代表未在窗口内收到确认回执，不能断言 SMTP 失败。
+        setNotifyStatus(emailTestMsgLa, tr("已提交，未能确认送达状态"), "pending");
     });
     connect(testMail, &QPushButton::clicked, this, &NotifySettingsPage::sendTestMail);
     testMail->setToolTip(tr("您稍后将收到主题为'云映状态通知'的邮件"));
@@ -394,6 +429,25 @@ void NotifySettingsPage::build(QTabWidget *tab)
     hlayout1->addWidget(testMail);
     hlayout1->addStretch();
     vlayout->addLayout(hlayout1);
+
+    // M26：按“启用邮件通知”复选框启停本页字段与测试入口，初始态同样生效。
+    const QList<QWidget *> fieldWidgets = {
+        easyRb, advanceRb, senderLe, domainCB, authCodeLe, recevierLe,
+        domainLe, useSsl, portSb, keepAuthCodeCB
+    };
+    const auto refreshEmailEnabled = [this, notifyEmailCB, fieldWidgets]() {
+        const bool enabled = notifyEmailCB->isChecked();
+        for (QWidget *w : fieldWidgets) {
+            w->setEnabled(enabled);
+        }
+        if (m_testMailPb) {
+            const bool busy = m_testMailTimer != nullptr && m_testMailTimer->isActive();
+            m_testMailPb->setEnabled(enabled && !busy);
+        }
+    };
+    connect(notifyEmailCB, &QCheckBox::toggled, this, refreshEmailEnabled);
+    refreshEmailEnabled();
+
     vlayout->addStretch();
     hlayout = new QHBoxLayout;
     hlayout->addLayout(vlayout);
@@ -404,11 +458,47 @@ void NotifySettingsPage::build(QTabWidget *tab)
     tab->addTab(widget, tr("邮件通知"));
 }
 
+bool NotifySettingsPage::validateReceivers(bool reportError)
+{
+    QStringList receivers;
+    QString invalid;
+    const QString text = m_receiverLe != nullptr ? m_receiverLe->text() : QString();
+    if (!parseReceiversInput(text, receivers, invalid)) {
+        if (reportError) {
+            if (!invalid.isEmpty()) {
+                setNotifyStatus(emailTestMsgLa,
+                                tr("收件人地址“%1”格式不正确，请按中英文逗号或分号分隔后重试").arg(invalid),
+                                "error");
+            } else {
+                setNotifyStatus(emailTestMsgLa, tr("请先填写有效的收件人邮箱地址"), "error");
+            }
+        }
+        // 非法新列表不覆盖模型里已保存的旧收件人（仅作常规通知兜底）；
+        // sendTestMail 收到 false 直接返回，绝不会静默拿旧列表发测试邮件。
+        return false;
+    }
+    m_settings.setValue(core::kEmailNotifyReceiverMailAddress, receivers);
+    return true;
+}
+
 void NotifySettingsPage::sendTestMail()
 {
     // 投递交给通知服务，本页只负责触发；发送期间禁用按钮防止并发多封测试邮件。
     if (m_notifications == nullptr) {
+        setNotifyStatus(emailTestMsgLa, tr("通知服务未就绪，无法发送测试邮件"), "error");
         return;
+    }
+    // M26：入口先校验当前收件人编辑框，不把“只在 editingFinished 校验”留给时序。
+    if (!validateReceivers(true)) {
+        return;
+    }
+    if (m_authCodeLe != nullptr) {
+        const QString code = m_authCodeLe->text().trimmed();
+        if (!code.isEmpty()) {
+            // 确保当前输入框中的授权码进入内存模型供本次测试使用（不强制落盘）。
+            core::ConfigService::ConfigWriteGuard guard;
+            m_settings.setValue(core::kEmailNotifyAuthCode, code);
+        }
     }
     if (m_testMailPb) {
         m_testMailPb->setEnabled(false);
@@ -417,9 +507,7 @@ void NotifySettingsPage::sendTestMail()
     if (m_testMailTimer) {
         m_testMailTimer->start();
     }
-    if (emailTestMsgLa) {
-        emailTestMsgLa->setText(tr("正在发送测试邮件…"));
-    }
+    setNotifyStatus(emailTestMsgLa, tr("正在发送测试邮件…"), "pending");
     m_notifications->sendTestMail();
 }
 
@@ -431,12 +519,12 @@ void NotifySettingsPage::wireServiceEvents()
     }
     connect(m_notifications, &app::NotificationService::mailStatus, this,
             [this](const QString &status) {
-                emailTestMsgLa->setText(status);
+                setNotifyStatus(emailTestMsgLa, status, notifyStatusState(status));
                 if (m_testMailTimer) {
                     m_testMailTimer->stop();
                 }
                 if (m_testMailPb) {
-                    m_testMailPb->setEnabled(true);
+                    m_testMailPb->setEnabled(m_enableCb != nullptr && m_enableCb->isChecked());
                     m_testMailPb->setText(tr("测试发送"));
                 }
             }, Qt::QueuedConnection);

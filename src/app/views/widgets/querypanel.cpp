@@ -165,6 +165,17 @@ QueryPanel::QueryPanel(const ConfigData *config, StationDirectory *directory, co
             emit queryRequested();
         }
     });
+    // M18：站名框回车（含补全提交后的 returnPressed）发起查询；抢票/查询中不打断在途轮询。
+    connect(m_fromLe, &CompleteEdit::returnPressed, this, [this]() {
+        if (!m_queryBusy) {
+            emit queryRequested();
+        }
+    });
+    connect(m_toLe, &CompleteEdit::returnPressed, this, [this]() {
+        if (!m_queryBusy) {
+            emit queryRequested();
+        }
+    });
 
     addSeparator();
 

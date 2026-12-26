@@ -5,7 +5,9 @@
 
 #include <QPointer>
 
+class QCheckBox;
 class QLabel;
+class QLineEdit;
 class QPushButton;
 class QTabWidget;
 class QTimer;
@@ -34,9 +36,15 @@ public slots:
     void sendTestMail();
 
 private:
+    // 解析并校验收件人输入；valid 时写入配置，非法时不覆盖已有非空列表。
+    bool validateReceivers(bool reportError);
+
     QLabel *emailTestMsgLa = nullptr;
     QPointer<QPushButton> m_testMailPb;
     QTimer *m_testMailTimer = nullptr;
+    QLineEdit *m_receiverLe = nullptr;
+    QLineEdit *m_authCodeLe = nullptr;
+    QCheckBox *m_enableCb = nullptr;
 };
 
 } // namespace app

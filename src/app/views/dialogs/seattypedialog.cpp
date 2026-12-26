@@ -161,7 +161,16 @@ void SeatTypeDialog::setUp()
 
     outvLayout->addLayout(vLayout4);
 
-    QPushButton *pb = new QPushButton(tr("确定"));
+    // M25：即时生效弹窗改文案“完成”+ settingsHint，不提供“取消”误导撤销预期。
+    QLabel *closeHint = new QLabel(tr("更改即时生效，关闭即可"), this);
+    closeHint->setObjectName(QStringLiteral("settingsHint"));
+    closeHint->setWordWrap(true);
+    outvLayout->addWidget(closeHint);
+
+    QPushButton *pb = new QPushButton(tr("完成"));
+    pb->setObjectName(QStringLiteral("primaryButton"));
+    pb->setDefault(true);
+    pb->setAccessibleName(tr("完成并关闭席别选择"));
     connect(pb, &QPushButton::clicked, this, [this]() {
         // 关闭前再同步一次，兜住任何绕过列表信号的程序化改动。
         syncSelection();

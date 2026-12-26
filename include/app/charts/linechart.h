@@ -25,8 +25,14 @@ public:
     void setYSeriesTitle(const QString &title);
     void legendHide();
     void update(int d);
+
+public slots:
+    // M7：内嵌进日志 dock 时图表是子控件（!isWindow()），Esc 不得走 QDialog::reject() 隐藏图表。
+    void reject() override;
+
 protected:
     void resizeEvent(QResizeEvent *event) override;
+    void keyPressEvent(QKeyEvent *event) override;
 
 private:
     // P1-34：悬停读数 tooltip + 首个采样前的空态提示。

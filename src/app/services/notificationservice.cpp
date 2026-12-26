@@ -323,7 +323,11 @@ void NotificationService::onWxNotifyStatus(const core::WxNotifyStatus &status)
         return;
     }
     if (!status.hasStatus) {
-        // 服务端没给状态内容：状态未知，不当成失败。
+        // 服务端没给状态内容：状态未知，不当成失败，但也不能静默返回——
+        // 界面测试按钮在等回执，必须给出“已提交未确认”的可见状态并释放按钮（M26）。
+        const QString message = _("已提交，未能确认送达状态");
+        log(message);
+        emit wxNotifyStatus(message);
         return;
     }
     if (!status.statusParsed) {

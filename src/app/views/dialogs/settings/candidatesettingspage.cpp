@@ -75,7 +75,12 @@ void CandidateSettingsPage::build(QTabWidget *tab)
     });
     checked = setting.value(core::kCandidateSettingAcceptNoSeat, false).value<bool>();
     noSeatCB->setChecked(checked);
-    QCheckBox *acceptNewTrainCB = new QCheckBox(tr("接受增开列车"));
+    // M28：与抢票页同名不同键的开关做明确区分，并说明作用域。
+    QCheckBox *acceptNewTrainCB = new QCheckBox(tr("接受增开列车（候补）"));
+    acceptNewTrainCB->setObjectName(QStringLiteral("candidateAcceptNewTrainCb"));
+    acceptNewTrainCB->setToolTip(tr("仅在提交候补订单时接受增开列车（candidate_setting/accept_new_train）。\n"
+                                    "与“抢票设置”里的“接受增开列车（抢票）”互不共用开关；"
+                                    "下方时段仅在勾选本项后生效。"));
 
     QSpinBox *sbox1 = new QSpinBox;
     sbox1->setKeyboardTracking(false); // #6：逐键提交会写配置并触发刷新
@@ -104,10 +109,16 @@ void CandidateSettingsPage::build(QTabWidget *tab)
         }
         setting.setValue(core::kCandidateSettingExtraEndHour, value);
     });
-    int hour = setting.value(core::kCandidateSettingExtraEndHour, 1).value<int>();
-    sbox2->setValue(hour);
-    hour = setting.value(core::kCandidateSettingExtraStartHour, 0).value<int>();
-    sbox1->setValue(hour);
+    // M28：先回填起始小时再回填截止小时，且回填期屏蔽信号——
+    // 原先先 setValue(end=24) 后 setValue(start=8) 会触发 valueChanged 互纠回调把 end 改写成 9。
+    {
+        const QSignalBlocker blockStart(sbox1);
+        const QSignalBlocker blockEnd(sbox2);
+        int hour = setting.value(core::kCandidateSettingExtraStartHour, 0).value<int>();
+        sbox1->setValue(hour);
+        hour = setting.value(core::kCandidateSettingExtraEndHour, 24).value<int>();
+        sbox2->setValue(hour);
+    }
 
     connect(acceptNewTrainCB, &QCheckBox::toggled, this, [=] (bool checked) {
         sbox1->setEnabled(checked && candidateEnabled());

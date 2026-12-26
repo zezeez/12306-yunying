@@ -280,18 +280,31 @@ void GeneralSettingsPage::build(QTabWidget *tab)
     });
 
     QCheckBox *customCb = new QCheckBox(tr("自定义"));
+    customCb->setAccessibleName(tr("自定义提示音乐"));
     QLineEdit *customLe = new QLineEdit;
-    QPushButton *customPb = new QPushButton(tr("选择..."));
+    customLe->setObjectName(QStringLiteral("customMusicPathEdit"));
+    customLe->setReadOnly(true);
+    customLe->setPlaceholderText(tr("未选择自定义音乐文件"));
+    customLe->setToolTip(tr("当前保存的自定义提示音乐完整路径（只读）"));
+    customLe->setAccessibleName(tr("自定义提示音乐路径"));
+    QPushButton *customPb = new QPushButton(tr("选择"));
+    customPb->setObjectName(QStringLiteral("customMusicChooseButton"));
+    customPb->setAccessibleName(tr("选择自定义提示音乐文件"));
+    QPushButton *clearCustomPb = new QPushButton(tr("清除"));
+    clearCustomPb->setObjectName(QStringLiteral("customMusicClearButton"));
+    clearCustomPb->setAccessibleName(tr("清除自定义提示音乐路径"));
+    QLabel *customHint = new QLabel;
+    customHint->setObjectName(QStringLiteral("settingsHint"));
+    customHint->setWordWrap(true);
     QCheckBox *stopPlayCB = new QCheckBox(tr("10分钟后停止播放"));
     connect(stopPlayCB, &QCheckBox::toggled, this, [this] (bool checked) {
         core::ConfigService &setting = m_settings;
         setting.setValue(core::kSettingStopAfterTime, checked);
     });
-    connect(promptMusicCb, &QCheckBox::toggled, this, [=] (bool checked) {
+    connect(promptMusicCb, &QCheckBox::toggled, this, [this, musicListCb, stopPlayCB, customCb] (bool checked) {
         musicListCb->setEnabled(checked);
         stopPlayCB->setEnabled(checked);
         customCb->setEnabled(checked);
-        customPb->setEnabled(checked && customCb->isChecked());
         core::ConfigService &setting = m_settings;
         setting.setValue(core::kSettingPlayMusic, checked);
     });
@@ -309,30 +322,72 @@ void GeneralSettingsPage::build(QTabWidget *tab)
     hlayout->addStretch();
     vLayout->addLayout(hlayout);
 
-    connect(customCb, &QCheckBox::toggled, this, [=] (bool checked) {
-        customPb->setEnabled(checked && promptMusicCb->isChecked());
+    connect(customCb, &QCheckBox::toggled, this, [this] (bool checked) {
         core::ConfigService &setting = m_settings;
         setting.setValue(core::kSettingCustomMusic, checked);
     });
     connect(customPb, &QPushButton::clicked, this, [=] () {
-        QString fileName = QFileDialog::getOpenFileName(tab,
-                                                tr("打开文件"), "./", tr("*.mp3 *.wav"));
+        // M27：修正 Qt 文件过滤器语法（原 "*.mp3 *.wav" 不是合法过滤器分组），
+        // 且取消文件选择（返回空串）时必须保留已保存路径、绝不能写回空值。
+        const QString fileName = QFileDialog::getOpenFileName(
+            tab, tr("选择提示音乐文件"), QStringLiteral("./"),
+            tr("音频文件 (*.mp3 *.wav);;MP3 文件 (*.mp3);;WAV 文件 (*.wav)"));
+        if (fileName.isEmpty()) {
+            return;
+        }
         customLe->setText(fileName);
+        customLe->setToolTip(fileName);
         core::ConfigService &setting = m_settings;
         setting.setValue(core::kSettingCustomMusicPath, fileName);
+        // 用户显式挑选了自定义音乐，自动勾选“自定义”使其生效。
+        customCb->setChecked(true);
     });
-    customLe->setEnabled(false);
+    connect(clearCustomPb, &QPushButton::clicked, this, [=] () {
+        customLe->clear();
+        customLe->setToolTip(tr("当前保存的自定义提示音乐完整路径（只读）"));
+        core::ConfigService &setting = m_settings;
+        setting.setValue(core::kSettingCustomMusicPath, QString());
+    });
     checked = setting.value(core::kSettingCustomMusic, false).value<bool>();
     customCb->setChecked(checked);
     text = setting.value(core::kSettingCustomMusicPath, QString()).value<QString>();
     customLe->setText(text);
+    if (!text.isEmpty()) {
+        customLe->setToolTip(text);
+    }
+
+    // 统一推导自定义音乐区启用态与提示文案：
+    // “不勾选自定义先点选择”的说明仅在提示音乐总开关关闭时出现；开启总开关后未勾选自定义也可先选文件。
+    const auto refreshCustomMusicUi = [=]() {
+        const bool playMusic = promptMusicCb->isChecked();
+        const bool custom = customCb->isChecked();
+        customLe->setEnabled(true);
+        customPb->setEnabled(playMusic);
+        clearCustomPb->setEnabled(!customLe->text().isEmpty());
+        if (!playMusic) {
+            customPb->setToolTip(tr("请先勾选“播放提示音乐”开启总开关，再选择自定义音乐"));
+            customHint->setText(tr("提示音乐总开关未开启：请先勾选上方“播放提示音乐”；开启后即使不勾选“自定义”也可先点“选择”。"));
+        } else if (!custom) {
+            customPb->setToolTip(tr("可先点“选择”挑选音乐文件，勾选“自定义”后生效"));
+            customHint->setText(tr("可先点“选择”挑选音乐文件（选择后自动勾选“自定义”）；取消选择不会清空已保存路径。"));
+        } else {
+            customPb->setToolTip(tr("重新选择自定义提示音乐文件（.mp3 / .wav）"));
+            customHint->setText(tr("更改即时生效；点“清除”可移除已保存的自定义音乐路径（不影响预设铃声）。"));
+        }
+    };
+    connect(promptMusicCb, &QCheckBox::toggled, this, [refreshCustomMusicUi](bool) { refreshCustomMusicUi(); });
+    connect(customCb, &QCheckBox::toggled, this, [refreshCustomMusicUi](bool) { refreshCustomMusicUi(); });
+    connect(customLe, &QLineEdit::textChanged, this, [refreshCustomMusicUi](const QString &) { refreshCustomMusicUi(); });
+    refreshCustomMusicUi();
 
     hlayout = new QHBoxLayout;
     hlayout->addWidget(customCb);
     hlayout->addWidget(customLe);
     hlayout->addWidget(customPb);
+    hlayout->addWidget(clearCustomPb);
     hlayout->addStretch();
     vLayout->addLayout(hlayout);
+    vLayout->addWidget(customHint);
     vLayout->addWidget(stopPlayCB);
 
 

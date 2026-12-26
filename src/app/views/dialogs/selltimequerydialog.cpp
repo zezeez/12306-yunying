@@ -28,6 +28,8 @@ SellTimeQueryDialog::SellTimeQueryDialog(net::NetworkExecutor *executor, IQueryS
     msgLabel->setObjectName(QStringLiteral("formError"));
     dispLabel = new QLabel;
     connect(pb, &QPushButton::clicked, this, &SellTimeQueryDialog::queryScName);
+    // M18：起售查询同样使用 CompleteEdit，回车提交当前补全后直接发起查询。
+    connect(queryStaLe, &QLineEdit::returnPressed, this, &SellTimeQueryDialog::queryScName);
     hlayout->addWidget(la);
     hlayout->addWidget(queryStaLe);
     hlayout->addWidget(pb);

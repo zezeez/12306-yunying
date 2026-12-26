@@ -8,6 +8,10 @@
 #include <QHeaderView>
 #include <QTableView>
 #include <QStandardItemModel>
+#include <QGroupBox>
+#include <QChartView>
+#include <QLineSeries>
+#include <QValueAxis>
 #include <QRadioButton>
 #include <QSpinBox>
 #include <QTimeEdit>
@@ -23,7 +27,10 @@
 #include "app/views/widgets/traintablewidget.h"
 #include "app/views/dialogs/logindialog.h"
 #include "app/views/dialogs/passengerdialog.h"
+#include "app/views/dialogs/seatdialog.h"
 #include "app/views/dialogs/selltimequerydialog.h"
+#include "app/charts/linechart.h"
+#include "app/presentation/station_completion_index.h"
 #include "app/views/dialogs/seattypedialog.h"
 #include "app/views/dialogs/trainnodialog.h"
 #include "app/views/dialogs/settings/cdnsettingspage.h"
@@ -245,6 +252,16 @@ private slots:
     void summaryTooltipRolesAndColorStayInSync();
     // M4：筛选全隐藏占位与区间真无车占位区分，且带可调用的“调整筛选”链接。
     void filterAllHiddenShowsAdjustPlaceholder();
+    // M7/M30：内嵌时延图 Esc 不隐藏图表；单采样点显示标记点且横轴两侧留白。
+    void lineChartEmbeddedEscDoesNotHideAndSinglePointVisible();
+    // M18：补全弹层显式选中首行；Enter 提交并发起查询，Esc 只关弹层，Tab 提交并转焦点。
+    void completerPopupEnterEscTabBehave();
+    // M22：选座切席别/清空同步座位图标、selected 属性与无障碍描述；按钮改“完成”。
+    void seatVisualSyncAcrossTypeSwitchAndClear();
+    // M25：四个即时生效选择弹窗不再写“确定”，均有 settingsHint 提示且提供“完成”。
+    void selectionDialogsUseInstantEffectWording();
+    // M28：抢票页“接受增开列车（抢票）”归在抢票范围分组并标明作用域。
+    void grabAcceptNewTrainSeparatedIntoScopeGroup();
 };
 
 void TstWidgets::reorderEmitsOrderChangedOnlyWhenMoved()
@@ -799,7 +816,8 @@ void TstWidgets::grabSettingsPageNormalizesLegacyDateAndEnabledStates()
     for (QCheckBox *cb : tabs.findChildren<QCheckBox *>()) {
         if (cb->text() == QStringLiteral("自动冻结")) {
             frozenChecked = cb->isChecked();
-        } else if (cb->text() == QStringLiteral("接受增开列车")) {
+        } else if (cb->objectName() == QStringLiteral("grabAcceptNewTrainCb")
+                   || cb->text() == QStringLiteral("接受增开列车")) {
             acceptNewTrainChecked = cb->isChecked();
         }
     }
@@ -1440,6 +1458,250 @@ void TstWidgets::filterAllHiddenShowsAdjustPlaceholder()
     QVERIFY(!emptyLabel->isHidden());
     QVERIFY(emptyLabel->property("error").toBool());
     QCOMPARE(emptyLabel->text(), QStringLiteral("查询超时，请按 F5 重试"));
+}
+
+void TstWidgets::lineChartEmbeddedEscDoesNotHideAndSinglePointVisible()
+{
+    QWidget host;
+    QVBoxLayout *layout = new QVBoxLayout(&host);
+    LineChartView chart(&host);
+    chart.setWindowFlags(Qt::Widget); // 与 LogDock 内嵌一致：去掉 QDialog 默认的 Qt::Window 标志
+    layout->addWidget(&chart);
+    host.show();
+    chart.show();
+    QCoreApplication::processEvents();
+    QVERIFY(chart.isVisible());
+    QVERIFY(!chart.isWindow());
+
+    // 内嵌态：Esc 与 reject() 都不能把嵌在日志区里的图表藏起来。
+    QTest::keyClick(&chart, Qt::Key_Escape);
+    QCoreApplication::processEvents();
+    QVERIFY(chart.isVisible());
+    QVERIFY(host.isVisible());
+    chart.reject();
+    QVERIFY(chart.isVisible());
+
+    // 单采样点：必须开启 pointsVisible + markerSize，并留出横轴半格余量避免左边界裁切。
+    chart.update(42);
+    QChartView *cv = chart.findChild<QChartView *>();
+    QVERIFY(cv != nullptr && cv->chart() != nullptr);
+    QLineSeries *ls = qobject_cast<QLineSeries *>(cv->chart()->series().value(0));
+    QVERIFY(ls != nullptr);
+    QVERIFY(ls->pointsVisible());
+    QCOMPARE(ls->markerSize(), qreal(5));
+    QCOMPARE(ls->points().size(), 1);
+    QValueAxis *ax = qobject_cast<QValueAxis *>(cv->chart()->axes(Qt::Horizontal).value(0));
+    QVERIFY(ax != nullptr);
+    QVERIFY(ax->min() < 0.0);
+    QVERIFY(ax->max() > 8.0);
+
+    // 独立窗口态：Esc/reject 仍可正常关闭窗口。
+    LineChartView topLevel;
+    topLevel.show();
+    QVERIFY(topLevel.isWindow());
+    topLevel.reject();
+    QVERIFY(!topLevel.isVisible());
+}
+
+void TstWidgets::completerPopupEnterEscTabBehave()
+{
+    QueryPanelFixture f;
+    f.directory.entries.append(StationEntry{
+        QStringLiteral("北京").toUtf8(), QByteArray("VAP"), QByteArray("beijing"), QByteArray("bj")});
+    f.directory.entries.append(StationEntry{
+        QStringLiteral("白集").toUtf8(), QByteArray("BJI"), QByteArray("baiji"), QByteArray("bj")});
+    f.directory.codeByName.insert(QStringLiteral("北京"), QStringLiteral("VAP"));
+    f.directory.codeByName.insert(QStringLiteral("白集"), QStringLiteral("BJI"));
+    f.panel.installCompleters(f.directory);
+    f.panel.widget()->show();
+    CompleteEdit *fromEdit =
+        f.panel.widget()->findChild<CompleteEdit *>(QStringLiteral("fromStationEdit"));
+    QVERIFY(fromEdit != nullptr);
+    fromEdit->setFocus();
+    QCoreApplication::processEvents();
+
+    QTest::keyClicks(fromEdit, QStringLiteral("bj"));
+    QCoreApplication::processEvents();
+    InputCompleter *ic = fromEdit->completer();
+    QVERIFY(ic != nullptr && ic->popup() != nullptr && ic->popup()->isVisible());
+    QVERIFY(ic->popup()->currentIndex().isValid());
+    QCOMPARE(ic->popup()->currentIndex().row(), 0);
+    QVERIFY(ic->popup()->selectionModel()->hasSelection());
+
+    const QString firstDisplay =
+        ic->completionModel()->data(ic->completionModel()->index(0, 0), Qt::DisplayRole).toString();
+    const QString expectedName = firstDisplay.section(QLatin1Char(' '), 0, 0);
+    QVERIFY(!expectedName.isEmpty());
+
+    // Enter：直接提交第 0 行（无需先按 Down），关弹层并落模型。
+    QSignalSpy returnSpy(fromEdit, &QLineEdit::returnPressed);
+    QTest::keyClick(fromEdit, Qt::Key_Return);
+    QCoreApplication::processEvents();
+    QVERIFY(!ic->popup()->isVisible());
+    QCOMPARE(fromEdit->text(), expectedName);
+    QCOMPARE(returnSpy.count(), 1);
+    QCOMPARE(AppConfig::instance().data().getUserConfig().staFromName, expectedName);
+
+    // Esc：只收起弹层、保留已输入文本。
+    fromEdit->setFocus();
+    fromEdit->selectAll();
+    QTest::keyClicks(fromEdit, QStringLiteral("bj"));
+    QCoreApplication::processEvents();
+    QVERIFY(ic->popup()->isVisible());
+    const QString beforeEsc = fromEdit->text();
+    QTest::keyClick(fromEdit, Qt::Key_Escape);
+    QCoreApplication::processEvents();
+    QVERIFY(!ic->popup()->isVisible());
+    QCOMPARE(fromEdit->text(), beforeEsc);
+
+    // QDialog（起售查询）里：弹层 Esc 不关对话框；Tab 关弹层并正常移动焦点。
+    ConfigData sdConfig;
+    FakeQueryServiceForWidgetsTest sdQuery;
+    net::NetworkExecutor sdExecutor;
+    SellTimeQueryDialog sd(&sdExecutor, &sdQuery, &sdConfig);
+    sd.setCompleter(new InputCompleter(StationCompletionIndex::build(f.directory), &sd));
+    sd.show();
+    CompleteEdit *le = sd.findChild<CompleteEdit *>();
+    QVERIFY(le != nullptr && le->completer() != nullptr);
+    le->setFocus();
+    QCoreApplication::processEvents();
+    QTest::keyClicks(le, QStringLiteral("bj"));
+    QCoreApplication::processEvents();
+    QVERIFY(le->completer()->popup()->isVisible());
+    QTest::keyClick(le, Qt::Key_Escape);
+    QCoreApplication::processEvents();
+    QVERIFY(!le->completer()->popup()->isVisible());
+    QVERIFY(sd.isVisible());
+
+    le->selectAll();
+    QTest::keyClicks(le, QStringLiteral("bj"));
+    QCoreApplication::processEvents();
+    QVERIFY(le->completer()->popup()->isVisible());
+    QTest::keyClick(le, Qt::Key_Tab);
+    QCoreApplication::processEvents();
+    QVERIFY(!le->completer()->popup()->isVisible());
+    QVERIFY(QApplication::focusWidget() != le);
+    sd.hide();
+    f.panel.widget()->hide();
+}
+
+void TstWidgets::seatVisualSyncAcrossTypeSwitchAndClear()
+{
+    SeatDialog dialog;
+    dialog.show();
+    QComboBox *typeCb = nullptr;
+    for (QComboBox *cb : dialog.findChildren<QComboBox *>()) {
+        if (cb->findText(QStringLiteral("二等座")) >= 0) {
+            typeCb = cb;
+            break;
+        }
+    }
+    QVERIFY(typeCb != nullptr);
+    typeCb->setCurrentIndex(1);
+    ClickLabel *slot0 = dialog.findChild<ClickLabel *>(QStringLiteral("seatSlot0"));
+    ClickLabel *slot2 = dialog.findChild<ClickLabel *>(QStringLiteral("seatSlot2"));
+    QVERIFY(slot0 != nullptr && slot2 != nullptr);
+
+    // 选中二等座 1A（slot0）：属性、图标态、无障碍描述同步为已选。
+    QTest::mouseClick(slot0, Qt::LeftButton);
+    QCOMPARE(slot0->property("selected").toBool(), true);
+    QCOMPARE(slot0->accessibleDescription(), QStringLiteral("已选"));
+
+    // 切到特等座（slot0 隐藏），再切一等座（slot0 显示但未选）：视觉与无障碍必须跟随新席别。
+    typeCb->setCurrentIndex(2);
+    QCOMPARE(slot0->property("selected").toBool(), false);
+    QCOMPARE(slot0->accessibleDescription(), QStringLiteral("未选"));
+    typeCb->setCurrentIndex(0);
+    QVERIFY(!slot0->isHidden() || slot0->property("selected").toBool() == false);
+    typeCb->setCurrentIndex(1);
+    QCOMPARE(slot0->property("selected").toBool(), true);
+
+    // 清空当前席别后：模型清空，selected 属性与无障碍描述一并复位。
+    QPushButton *clearBtn = nullptr;
+    for (QPushButton *pb : dialog.findChildren<QPushButton *>()) {
+        if (pb->text() == QStringLiteral("清空当前席别")) {
+            clearBtn = pb;
+            break;
+        }
+    }
+    QVERIFY(clearBtn != nullptr);
+    clearBtn->click();
+    QCOMPARE(slot0->property("selected").toBool(), false);
+    QCOMPARE(slot0->accessibleDescription(), QStringLiteral("未选"));
+    dialog.hide();
+}
+
+void TstWidgets::selectionDialogsUseInstantEffectWording()
+{
+    auto verifySemantics = [](QDialog &d, int expectedDoneButtons) {
+        int okTextCount = 0;
+        int doneCount = 0;
+        for (QPushButton *pb : d.findChildren<QPushButton *>()) {
+            if (pb->text() == QStringLiteral("确定")) {
+                ++okTextCount;
+            }
+            if (pb->text() == QStringLiteral("完成")) {
+                ++doneCount;
+            }
+        }
+        QCOMPARE(okTextCount, 0);
+        QCOMPARE(doneCount, expectedDoneButtons);
+        bool foundHint = false;
+        for (QLabel *lab : d.findChildren<QLabel *>(QStringLiteral("settingsHint"))) {
+            if (lab->text() == QStringLiteral("更改即时生效，关闭即可")) {
+                foundHint = true;
+            }
+        }
+        QVERIFY(foundHint);
+    };
+
+    SeatDialog seat;
+    verifySemantics(seat, 2);
+
+    SelectionModel model;
+    ConfigData config;
+    core::ConfigService service;
+    SeatTypeDialog seatType(&model, &config, service);
+    seatType.setUp();
+    verifySemantics(seatType, 1);
+
+    PassengerDialog passenger(nullptr, nullptr, &model, &config, service);
+    passenger.setUp();
+    verifySemantics(passenger, 1);
+
+    TrainNoDialog trainNo(&model, &config, service);
+    trainNo.setUp();
+    verifySemantics(trainNo, 1);
+}
+
+void TstWidgets::grabAcceptNewTrainSeparatedIntoScopeGroup()
+{
+    ConfigData config;
+    core::ConfigService service;
+    app::GrabSettingsPage page(service, &config, nullptr);
+    QTabWidget tab;
+    page.build(&tab);
+
+    QCheckBox *cb = tab.findChild<QCheckBox *>(QStringLiteral("grabAcceptNewTrainCb"));
+    QVERIFY(cb != nullptr);
+    QCOMPARE(cb->text(), QStringLiteral("接受增开列车（抢票）"));
+    QVERIFY(cb->toolTip().contains(QStringLiteral("抢票")));
+    QVERIFY(cb->toolTip().contains(QStringLiteral("候补")));
+
+    QGroupBox *group = nullptr;
+    for (QWidget *w = cb->parentWidget(); w != nullptr; w = w->parentWidget()) {
+        group = qobject_cast<QGroupBox *>(w);
+        if (group != nullptr) {
+            break;
+        }
+    }
+    QVERIFY(group != nullptr);
+    QCOMPARE(group->title(), QStringLiteral("抢票范围"));
+
+    cb->setChecked(true);
+    QCOMPARE(service.value(core::kGrabSettingAcceptNewTrain).toBool(), true);
+    cb->setChecked(false);
+    QCOMPARE(service.value(core::kGrabSettingAcceptNewTrain).toBool(), false);
 }
 
 int main(int argc, char *argv[])

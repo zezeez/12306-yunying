@@ -78,7 +78,7 @@ contains(APP_TESTS, 1) {
 # 控件级测试：编译 views/ 里真正持有 QWidget 的类（车次对话框、双列列表）。
 # 套件自己在 main() 里把 QT_QPA_PLATFORM 设成 offscreen，CI 无显示服务器也能跑。
 contains(APP_WIDGET_TESTS, 1) {
-    QT += widgets
+    QT += widgets charts
     INCLUDEPATH += $$PWD/../include $$PWD/..
     HEADERS += \
         $$PWD/../include/app/views/widgets/doublelistwidget.h \
@@ -108,7 +108,8 @@ contains(APP_WIDGET_TESTS, 1) {
         $$PWD/../include/app/views/delegates/buttondelegate.h \
         $$PWD/../include/app/views/widgets/selectionpanel.h \
         $$PWD/../include/app/views/dialogs/seatdialog.h \
-        $$PWD/../include/app/views/widgets/bedwidget.h
+        $$PWD/../include/app/views/widgets/bedwidget.h \
+        $$PWD/../include/app/charts/linechart.h
     SOURCES += \
         $$PWD/../src/app/views/widgets/doublelistwidget.cpp \
         $$PWD/../src/app/views/widgets/customlabel.cpp \
@@ -135,7 +136,8 @@ contains(APP_WIDGET_TESTS, 1) {
         $$PWD/../src/app/views/delegates/buttondelegate.cpp \
         $$PWD/../src/app/views/widgets/selectionpanel.cpp \
         $$PWD/../src/app/views/dialogs/seatdialog.cpp \
-        $$PWD/../src/app/views/widgets/bedwidget.cpp
+        $$PWD/../src/app/views/widgets/bedwidget.cpp \
+        $$PWD/../src/app/charts/linechart.cpp
 }
 
 !contains(APP_TESTS, 1) {

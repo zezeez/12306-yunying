@@ -235,7 +235,12 @@ void GrabSettingsPage::build(QTabWidget *tab)
     hlayout1->addWidget(sbox);
     hlayout1->addStretch();
     vlayout1->addLayout(hlayout1);
-    QCheckBox *acceptNewTrainCB = new QCheckBox(tr("接受增开列车"));
+    // M28：抢票增开列车属于“车次/范围”而非“刷票模式”，移出刷票分组并标明作用域。
+    QCheckBox *acceptNewTrainCB = new QCheckBox(tr("接受增开列车（抢票）"));
+    acceptNewTrainCB->setObjectName(QStringLiteral("grabAcceptNewTrainCb"));
+    acceptNewTrainCB->setToolTip(tr("仅在抢票流程中接受增开列车（grab_setting/accept_new_train）。\n"
+                                    "与“候补设置”里的“接受增开列车（候补）”互不共用开关；"
+                                    "勾选后在右侧时段内接受增开车。"));
 
     QSpinBox *sbox1 = new QSpinBox;
     sbox1->setKeyboardTracking(false); // #6：逐键提交会写配置并触发刷新
@@ -307,9 +312,19 @@ void GrabSettingsPage::build(QTabWidget *tab)
     hlayout1->addWidget(sbox2);
     hlayout1->addWidget(label2);
     hlayout1->addStretch();
-    vlayout1->addLayout(hlayout1);
+    sbox1->setToolTip(tr("接受增开列车的起始小时（0-23 点）"));
+    sbox2->setToolTip(tr("接受增开列车的截止小时（1-24 点，默认 0-24 全天）"));
+
+    // 归到独立的“抢票范围”分组，不再混进刷票模式分组。
+    QGroupBox *scopeBox = new QGroupBox(tr("抢票范围"));
+    scopeBox->setObjectName(QStringLiteral("grabScopeGroup"));
+    QVBoxLayout *scopeLayout = new QVBoxLayout;
+    scopeLayout->addLayout(hlayout1);
+    scopeBox->setLayout(scopeLayout);
+
     gbox->setLayout(vlayout1);
     vlayout->addWidget(gbox);
+    vlayout->addWidget(scopeBox);
     widget->setLayout(vlayout);
     tab->addTab(widget, tr("抢票设置"));
 }

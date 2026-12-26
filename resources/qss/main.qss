@@ -842,6 +842,24 @@ QLabel#fieldError {
     font-size: 12px;
 }
 
+/* M26：通知测试状态标签不再借用纯红 formError，按 state 动态属性着色。 */
+QLabel#notifyTestStatus {
+    color: #5B6B7C;
+    font-size: 12px;
+}
+QLabel#notifyTestStatus[state="error"] {
+    color: #B91C1C;
+    font-size: 12px;
+}
+QLabel#notifyTestStatus[state="success"] {
+    color: #177235;
+    font-size: 12px;
+}
+QLabel#notifyTestStatus[state="pending"] {
+    color: #16568C;
+    font-size: 12px;
+}
+
 /* 非模态确认/错误条：QFrame 容器统一背景，error 态走红色主题。
    与 QLabel#tableEmptyState[error] 共享同一套错误色板。 */
 QFrame#inlinePrompt {
