@@ -69,67 +69,98 @@ def strip_comments(text: str) -> str:
     return "".join(out)
 
 
-def function_body(text: str, signature: str) -> str:
-    m = re.search(re.escape(signature) + r"\s*\([^)]*\)\s*(?:const\s*)?\{", text)
-    if m is None:
+def _brace_block(text: str, open_pos: int) -> str:
+    """从 open_pos 的 '{' 提取到配对 '}' 的内部文本（不跨块）。"""
+    if open_pos < 0 or open_pos >= len(text) or text[open_pos] != "{":
         return ""
-    start = m.end()
     depth = 1
-    i = start
+    i = open_pos + 1
     while i < len(text) and depth > 0:
         if text[i] == "{":
             depth += 1
         elif text[i] == "}":
             depth -= 1
         i += 1
-    return text[start:i - 1]
+    return text[open_pos + 1:i - 1] if depth == 0 else ""
+
+
+def function_body(text: str, signature: str) -> str:
+    m = re.search(re.escape(signature) + r"\s*\([^)]*\)\s*(?:const\s*)?\{", text)
+    if m is None:
+        return ""
+    return _brace_block(text, m.end() - 1)
+
+
+def function_bodies(text: str, qualified_name: str) -> list[str]:
+    """按 Class::method 限定名提取全部重载的函数体（M38：不再只看第一个重载）。"""
+    pat = re.compile(r"(?<![\w:])" + re.escape(qualified_name) + r"\s*\([^)]*\)\s*(?:const\s*)?\{")
+    return [_brace_block(text, m.end() - 1) for m in pat.finditer(text)]
 
 
 def findings(root: Path) -> list[str]:
     problems: list[str] = []
 
     # N63：所有改条目/顺序的入口必须 isEdit 守卫。
+    # M38：按 Class::method 遍历全部重载（最少重载数保底防漏检），守卫须位于
+    # 函数体开头且块内确实 return（防空壳 if (!isEdit) {} 绕过）。
     dl = strip_comments((root / "src/app/views/widgets/doublelistwidget.cpp").read_text(encoding="utf-8"))
-    mutators = [
-        "void DoubleListWidget::addLeftItem",
-        "void DoubleListWidget::delLeftItem",
-        "void DoubleListWidget::addRightItem",
-        "void DoubleListWidget::delRightItem",
-        "bool DoubleListWidget::moveLeftItemToRight",
-        "bool DoubleListWidget::moveRightItemToLeft",
-        "bool DoubleListWidget::moveLeftItemToRightByKey",
-        "bool DoubleListWidget::moveRightItemToLeftByKey",
-        "void DoubleListWidget::moveCurrentLeftItemToRight",
-        "void DoubleListWidget::moveCurrentLeftItemToRightAll",
-        "void DoubleListWidget::moveCurrentRightItemToLeft",
-        "void DoubleListWidget::moveCurrentRightItemToLeftAll",
-        "void DoubleListWidget::moveRightItemUp",
-        "void DoubleListWidget::moveRightItemDown",
-        "void DoubleListWidget::clearLeftList",
-        "void DoubleListWidget::clearRightList",
-        "void DoubleListWidget::clearList",
-    ]
-    for sig in mutators:
-        body = function_body(dl, sig)
-        if not body:
-            problems.append(f"doublelistwidget.cpp: 找不到 {sig}（N63）")
-        elif "if (!isEdit)" not in body.split("\n", 2)[0] + body[:80]:
-            # 守卫必须在函数体开头附近
-            head = body[:80]
-            if "if (!isEdit)" not in head:
-                problems.append(f"doublelistwidget.cpp {sig}: 入口未做 isEdit 冻结守卫（N63）")
+    mutators = {
+        "addLeftItem": 3, "delLeftItem": 2, "addRightItem": 3, "delRightItem": 2,
+        "moveLeftItemToRight": 1, "moveRightItemToLeft": 1,
+        "moveLeftItemToRightByKey": 1, "moveRightItemToLeftByKey": 1,
+        "moveCurrentLeftItemToRight": 1, "moveCurrentLeftItemToRightAll": 1,
+        "moveCurrentRightItemToLeft": 1, "moveCurrentRightItemToLeftAll": 1,
+        "moveRightItemUp": 1, "moveRightItemDown": 1,
+        "clearLeftList": 1, "clearRightList": 1, "clearList": 1,
+    }
+    guard_re = re.compile(r"^\s*if\s*\(\s*!isEdit\s*\)\s*\{[^{}]*\breturn\b")
+    for method, min_overloads in mutators.items():
+        qual = f"DoubleListWidget::{method}"
+        bodies = function_bodies(dl, qual)
+        if len(bodies) < min_overloads:
+            problems.append(
+                f"doublelistwidget.cpp: {qual} 只找到 {len(bodies)} 个重载（预期至少 {min_overloads} 个，M38）")
+        for index, body in enumerate(bodies):
+            if not guard_re.match(body):
+                problems.append(
+                    f"doublelistwidget.cpp {qual} 重载#{index + 1}: 入口未做有效 isEdit 冻结守卫（N63/M38）")
     # setContent 不得被 isEdit 误伤（纯渲染）。
     sc = function_body(dl, "void DoubleListWidget::setContent")
     if "if (!isEdit)" in sc:
         problems.append("doublelistwidget.cpp setContent: 纯渲染被冻结守卫误伤（N63）")
 
+    # M38：PassengerDialog 的变更入口也必须走受 isEdit 守卫的 DoubleListWidget，
+    # 不得绕过 dListWidget 直接改内部 QListWidget，且抢票冻结入口必须同步冻结/解冻。
+    pd_code = strip_comments((root / "src/app/views/dialogs/passengerdialog.cpp").read_text(encoding="utf-8"))
+    for sig, token in (
+        ("void PassengerDialog::addSelectedPassenger", "dListWidget"),
+        ("void PassengerDialog::addUnSelectedPassenger", "dListWidget"),
+        ("void PassengerDialog::clearPassenger", "dListWidget->clearList("),
+    ):
+        body = function_body(pd_code, sig)
+        if not body or token not in body or "leftListWidget" in body or "rightListWidget" in body:
+            problems.append(f"passengerdialog.cpp {sig}: 未委托受守卫的 dListWidget（N63/M38）")
+    enter_body = function_body(pd_code, "void PassengerDialog::enterGrabTicketMode")
+    exit_body = function_body(pd_code, "void PassengerDialog::exitGrabTicketMode")
+    if "setDisableEdit()" not in enter_body or "setEnableEdit()" not in exit_body:
+        problems.append("passengerdialog.cpp: enter/exitGrabTicketMode 未同步冻结/解冻 dListWidget（M38）")
+
     # N66：present 的 SelectionModel 更新受 !grabbing && !m_flowActive 守卫。
-    # P1-32 起 present() 改为返回 TrainTablePresentInfo，按函数名匹配避免返回类型变化误报。
+    # M38：限定在该 if 块的作用域内部匹配，addTrains 与 finishAddingTrains 都必须在
+    # 同一个守卫块内，禁止正则跨过闭合大括号匹配到块外代码。
     tt = strip_comments((root / "src/app/presentation/traintablecontroller.cpp").read_text(encoding="utf-8"))
     present = function_body(tt, "TrainTableController::present")
-    m = re.search(r"if \(m_selection != nullptr && !grabbing && !m_flowActive\)\s*\{[\s\S]*?addTrains", present)
-    if m is None:
-        problems.append("traintablecontroller.cpp present: SelectionModel 更新未受 grabbing/flow 守卫（N66）")
+    guard_pat = re.compile(
+        r"if\s*\(\s*m_selection\s*!=\s*nullptr\s*&&\s*!grabbing\s*&&\s*!m_flowActive\s*\)\s*\{")
+    guarded_ok = False
+    for gm in guard_pat.finditer(present):
+        block = _brace_block(present, gm.end() - 1)
+        if "addTrains" in block and "finishAddingTrains" in block:
+            guarded_ok = True
+            break
+    if not guarded_ok:
+        problems.append(
+            "traintablecontroller.cpp present: addTrains/finishAddingTrains 须同在 grabbing/flow 守卫 if 块内（N66/M38）")
 
     # N12：NotifyManager 析构 + 无屏幕早退 delete。
     nm = strip_comments((root / "lib/qt-notify/notifymanager.cpp").read_text(encoding="utf-8"))

@@ -100,6 +100,7 @@ contains(APP_WIDGET_TESTS, 1) {
         $$PWD/../include/app/state/selectionmodel.h \
         $$PWD/../include/net/contracts/iloginservice.h \
         $$PWD/../include/net/contracts/iqueryservice.h \
+        $$PWD/../include/net/contracts/iorderflowservice.h \
         $$PWD/../include/net/transport/networkexecutor.h \
         $$PWD/../include/app/views/traintablecolumn.h \
         $$PWD/../include/app/views/widgets/traintablewidget.h \
@@ -139,6 +140,35 @@ contains(APP_WIDGET_TESTS, 1) {
         $$PWD/../src/app/views/dialogs/seatdialog.cpp \
         $$PWD/../src/app/views/widgets/bedwidget.cpp \
         $$PWD/../src/app/charts/linechart.cpp
+}
+
+# SettingDialog 全量设置页（M35/M36）：供带真实 NotificationService 的接线测试复用。
+# 单独开关而不直接展开 APP_WIDGET_TESTS，避免通知测试重复编译二十余个无关控件源文件。
+contains(SETTING_DIALOG_TESTS, 1) {
+    QT += widgets
+    INCLUDEPATH += $$PWD/../include $$PWD/..
+    HEADERS += \
+        $$PWD/../include/app/views/widgets/customlabel.h \
+        $$PWD/../include/app/views/dialogs/settingdialog.h \
+        $$PWD/../include/app/views/dialogs/settings/settingspage.h \
+        $$PWD/../include/app/views/dialogs/settings/generalsettingspage.h \
+        $$PWD/../include/app/views/dialogs/settings/grabsettingspage.h \
+        $$PWD/../include/app/views/dialogs/settings/candidatesettingspage.h \
+        $$PWD/../include/app/views/dialogs/settings/cdnsettingspage.h \
+        $$PWD/../include/app/views/dialogs/settings/notifysettingspage.h \
+        $$PWD/../include/app/views/dialogs/settings/wxnotifysettingspage.h \
+        $$PWD/../include/app/views/dialogs/settings/paysettingspage.h
+    SOURCES += \
+        $$PWD/../src/app/views/widgets/customlabel.cpp \
+        $$PWD/../src/app/views/dialogs/settingdialog.cpp \
+        $$PWD/../src/app/views/dialogs/settings/settingspage.cpp \
+        $$PWD/../src/app/views/dialogs/settings/generalsettingspage.cpp \
+        $$PWD/../src/app/views/dialogs/settings/grabsettingspage.cpp \
+        $$PWD/../src/app/views/dialogs/settings/candidatesettingspage.cpp \
+        $$PWD/../src/app/views/dialogs/settings/cdnsettingspage.cpp \
+        $$PWD/../src/app/views/dialogs/settings/notifysettingspage.cpp \
+        $$PWD/../src/app/views/dialogs/settings/wxnotifysettingspage.cpp \
+        $$PWD/../src/app/views/dialogs/settings/paysettingspage.cpp
 }
 
 !contains(APP_TESTS, 1) {

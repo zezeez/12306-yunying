@@ -91,15 +91,26 @@ FORBIDDEN = {
     "tests": ("app/views/", "app/shell/", "mainwindow.h"),
 }
 
-# 控件级测试必须真正构造视图，才能验证信号接线、焦点与顺序写回；只有这个
-# 目录豁免 "tests 不得 include app/views"，其余 suites 维持原约束。
-WIDGET_TEST_DIRS = ("tests/app/widgets/",)
+# 控件级测试必须真正构造视图，才能验证信号接线、焦点与顺序写回；以下目录
+# 豁免 "tests 不得 include app/views"（notify 测 SettingDialog 接线，shell 测主窗口壳层），
+# 其余 suites 维持原约束。
+WIDGET_TEST_DIRS = ("tests/app/widgets/", "tests/app/notify/", "tests/app/shell/")
+
+# M35：主窗口壳层 smoke 测试的唯一职责就是构造 MainWindow；仅豁免 tests/app/shell/
+# 引用 app/shell/ 与 mainwindow.h，普通测试与其他层照旧禁止耦合 MainWindow。
+SHELL_TEST_DIRS = ("tests/app/shell/",)
+
+
+def is_shell_test(rel: str) -> bool:
+    return any(path_matches(rel, d) for d in SHELL_TEST_DIRS)
 
 
 def forbidden_for(layer: str, rel: str) -> tuple[str, ...]:
     rules = FORBIDDEN.get(layer, ())
     if layer == "tests" and any(path_matches(rel, d) for d in WIDGET_TEST_DIRS):
-        return tuple(item for item in rules if item != "app/views/")
+        rules = tuple(item for item in rules if item != "app/views/")
+    if layer == "tests" and is_shell_test(rel):
+        rules = tuple(item for item in rules if item not in ("app/shell/", "mainwindow.h"))
     return rules
 
 # Identifiers that must not leak into the pure core.
@@ -531,7 +542,7 @@ def header_layer_violation(layer: str, header: str, resolved: str | None,
     if header == MAINWINDOW_HEADER:
         # ui/app 的直接使用由直接扫描单独判；core/net/tests 经传递闭包碰到它
         # 同样是跨层耦合，不能在传递检查里静默放过。
-        if layer in ("ui", "app"):
+        if layer in ("ui", "app") or (layer == "tests" and is_shell_test(rel)):
             return None
         return f"reaches '{header}': layer must not reach MainWindow"
     if layer in ("ui", "app") and path_matches(header, "net/") and header not in UI_NET_ALLOWED:
@@ -732,7 +743,7 @@ def main() -> int:
             includes[rel] = found_headers
             for header in (() if rel in COMPOSITION_ROOT else found_headers):
                 if header == MAINWINDOW_HEADER:
-                    if rel not in MAINWINDOW_INCLUDERS:
+                    if rel not in MAINWINDOW_INCLUDERS and not (layer == "tests" and is_shell_test(rel)):
                         violations.append(
                             (rel, f"include '{header}' couples a widget to MainWindow"))
                     continue

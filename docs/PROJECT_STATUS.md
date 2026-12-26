@@ -6,16 +6,17 @@
 > 这份清单存在的理由：评审 finding 14 指出文档里的数字没有生成机制，
 > 正在退化成不可信的「历史快照」。
 
-生成时的提交：`2949bbb`
+生成时的提交：`32ab057`
 
 ## 测试
 
-- 测试套件数：**27**（权威源 `tests/tests.pro` 的 SUBDIRS）
+- 测试套件数：**28**（权威源 `tests/tests.pro` 的 SUBDIRS）
   - `app`
   - `app/completer`
   - `app/notify`
   - `app/rollback`
   - `app/secret`
+  - `app/shell`
   - `app/smtp`
   - `app/widgets`
   - `core/analysis`

@@ -179,6 +179,46 @@ def check_text(mainwindow: str, settingdialog: str) -> list[str]:
     return problems
 
 
+COVERAGE_FILES = {
+    "notify_pro": "tests/app/notify/notify.pro",
+    "testcase_pri": "tests/testcase.pri",
+    "notify_test": "tests/app/notify/tst_mailrequest.cpp",
+    "tests_pro": "tests/tests.pro",
+    "shell_test": "tests/app/shell/tst_mainwindow_shell.cpp",
+}
+
+
+def coverage_problems(texts: dict[str, str]) -> list[str]:
+    """M35/M36：防“只留门禁不跑真实接线测试”的回潮（测试与目标接线必须存在）。"""
+    problems: list[str] = []
+    notify_pro = texts["notify_pro"]
+    for token in ("NET_TESTS = 1", "SETTING_DIALOG_TESTS = 1",
+                  "notificationservice.cpp", "smtp.cpp"):
+        if token not in notify_pro:
+            problems.append(f"notify.pro: 缺少 {token}（M35/M36）")
+    pri = texts["testcase_pri"]
+    block_start = pri.find("contains(SETTING_DIALOG_TESTS, 1)")
+    block = pri[block_start:block_start + 2200] if block_start >= 0 else ""
+    for token in ("settingdialog.cpp", "generalsettingspage.cpp", "notifysettingspage.cpp",
+                  "wxnotifysettingspage.cpp", "QT += widgets"):
+        if token not in block:
+            problems.append(f"testcase.pri SETTING_DIALOG_TESTS 块缺少 {token}（M35）")
+    test_src = texts["notify_test"]
+    for token in ("settingDialogWireServiceEventsDeliversServiceSignals",
+                  "wireServiceEvents()", "NotificationService", "emit notifications.mailStatus"):
+        if token not in test_src:
+            problems.append(f"tst_mailrequest.cpp: 缺少真实接线测试要素 {token}（M36）")
+    tests_pro = texts["tests_pro"]
+    for token in ("app/notify", "app/shell"):
+        if token not in tests_pro:
+            problems.append(f"tests.pro SUBDIRS 缺少 {token}（M35）")
+    shell_test = texts["shell_test"]
+    for token in ("MainWindow window(", "clampToScreen()", "Qt::CTRL | Qt::Key_F", "logDock"):
+        if token not in shell_test:
+            problems.append(f"tst_mainwindow_shell.cpp: 缺少壳层 smoke 要素 {token}（M35）")
+    return problems
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default=".")
@@ -200,6 +240,11 @@ def main() -> int:
     mw = strip_comments(mw_path.read_text(encoding="utf-8", errors="replace"))
     sd = strip_comments(sd_path.read_text(encoding="utf-8", errors="replace"))
     problems = check_text(mw, sd)
+    cov_texts = {}
+    for key, rel in COVERAGE_FILES.items():
+        p = root / rel
+        cov_texts[key] = p.read_text(encoding="utf-8", errors="replace") if p.exists() else ""
+    problems.extend(coverage_problems(cov_texts))
     if problems:
         print("FAIL: R2-H3 SettingDialog 接线契约被破坏")
         for p in problems:

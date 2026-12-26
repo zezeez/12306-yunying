@@ -1,11 +1,22 @@
 #include <QtTest>
 
+#include <QApplication>
+#include <QCheckBox>
+#include <QGuiApplication>
+#include <QLabel>
+#include <QPushButton>
+#include <QScreen>
 #include <QSignalSpy>
 #include <QStringList>
+#include <QTabWidget>
+#include <QListWidget>
 #include <QVector>
 
 #include "app/services/mailrequestregistry.h"
 #include "app/services/notificationservice.h"
+#include "app/views/dialogs/settingdialog.h"
+#include "core/config/config_keys.h"
+#include "core/config/config_service.h"
 #include "core/config/configdata.h"
 #include "core/log/log_bus.h"
 
@@ -78,6 +89,10 @@ private slots:
     // net 只给事实：文案与 HTML 由 app 层生成，且不启动网络栈即可测试。
     void ticketedMessageIsRenderedInAppLayer();
     void ticketedMailHtmlEscapesClientData();
+
+    // M35/M36：真实 SettingDialog 构建与非空 NotificationService 信号接线测试。
+    void settingDialogBuildsSevenPagesAndSyncsCategory();
+    void settingDialogWireServiceEventsDeliversServiceSignals();
 
 private:
     // 一个不会连服务器的会话：只用来占住会话指针。
@@ -318,6 +333,125 @@ void MailRequestTest::ticketedMailHtmlEscapesClientData()
     QVERIFY(candidateHtml.contains(QStringLiteral("候补车票")));
 }
 
-QTEST_MAIN(MailRequestTest)
+namespace {
+// 找某页签下的通知状态标签（SettingDialog 两个页签的 label objectName 都是 notifyTestStatus）。
+QLabel *statusLabelInTab(QTabWidget *tabs, const QString &tabTextPart)
+{
+    for (int i = 0; i < tabs->count(); ++i) {
+        if (tabs->tabText(i).contains(tabTextPart)) {
+            return tabs->widget(i)->findChild<QLabel *>(QStringLiteral("notifyTestStatus"));
+        }
+    }
+    return nullptr;
+}
+} // namespace
+
+void MailRequestTest::settingDialogBuildsSevenPagesAndSyncsCategory()
+{
+    ConfigData config;
+    core::ConfigService settings;
+    settings.setValue(core::kSettingsDialogTabIndex, 0);
+    settings.setValue(core::kSettingsDialogGeometry, QByteArray());
+    core::LogBus log;
+    app::NotificationService notifications(nullptr, nullptr, &config, &log);
+
+    SettingDialog dialog(&notifications, &config, settings);
+    dialog.setUp();
+
+    QTabWidget *tabs = dialog.findChild<QTabWidget *>(QStringLiteral("settingsTabs"));
+    QListWidget *categories = dialog.findChild<QListWidget *>(QStringLiteral("settingsCategories"));
+    QVERIFY(tabs != nullptr);
+    QVERIFY(categories != nullptr);
+    QCOMPARE(tabs->count(), 7);
+    QCOMPARE(categories->count(), tabs->count());
+
+    // 左侧分类列表与页签双向同步。
+    categories->setCurrentRow(5);
+    QCOMPARE(tabs->currentIndex(), 5);
+    tabs->setCurrentIndex(2);
+    QCOMPARE(categories->currentRow(), 2);
+
+    // 最小尺寸与默认尺寸钳制在当前屏幕可用工作区内。
+    QScreen *screen = QGuiApplication::primaryScreen();
+    QVERIFY(screen != nullptr);
+    const QRect avail = screen->availableGeometry();
+    QVERIFY(dialog.minimumWidth() <= avail.width());
+    QVERIFY(dialog.minimumHeight() <= avail.height());
+}
+
+void MailRequestTest::settingDialogWireServiceEventsDeliversServiceSignals()
+{
+    ConfigData config;
+    core::ConfigService settings;
+    settings.setValue(core::kSettingsDialogTabIndex, 0);
+    settings.setValue(core::kEmailNotifyEmailNotifyEn, true);
+    core::LogBus log;
+    app::NotificationService notifications(nullptr, nullptr, &config, &log);
+
+    SettingDialog wired(&notifications, &config, settings);
+    wired.setUp();
+    wired.wireServiceEvents();
+
+    // 反面对照：未调用 wireServiceEvents() 的对话框不应收到页面更新。
+    SettingDialog unwired(&notifications, &config, settings);
+    unwired.setUp();
+
+    QTabWidget *wiredTabs = wired.findChild<QTabWidget *>(QStringLiteral("settingsTabs"));
+    QTabWidget *unwiredTabs = unwired.findChild<QTabWidget *>(QStringLiteral("settingsTabs"));
+    QVERIFY(wiredTabs != nullptr && unwiredTabs != nullptr);
+    QLabel *mailLabel = statusLabelInTab(wiredTabs, QStringLiteral("邮件通知"));
+    QLabel *wxLabel = statusLabelInTab(wiredTabs, QStringLiteral("微信通知"));
+    QLabel *unwiredMail = statusLabelInTab(unwiredTabs, QStringLiteral("邮件通知"));
+    QLabel *unwiredWx = statusLabelInTab(unwiredTabs, QStringLiteral("微信通知"));
+    QVERIFY(mailLabel && wxLabel && unwiredMail && unwiredWx);
+    const QString initialUnwiredMail = unwiredMail->text();
+    const QString initialUnwiredWx = unwiredWx->text();
+
+    // 启用邮件复选框真实存在并勾选（回执到达后测试按钮按启用态恢复可点）。
+    QCheckBox *mailEnable = nullptr;
+    for (QCheckBox *cb : wired.findChildren<QCheckBox *>()) {
+        if (cb->text() == QStringLiteral("启用邮件通知")) {
+            mailEnable = cb;
+            break;
+        }
+    }
+    QVERIFY(mailEnable != nullptr);
+    mailEnable->setChecked(true);
+
+    // 真实 NotificationService 实例发出邮件回执信号（QueuedConnection 投递到控件）。
+    emit notifications.mailStatus(QStringLiteral("邮件通知发送成功"));
+    QTRY_COMPARE_WITH_TIMEOUT(mailLabel->text(), QStringLiteral("邮件通知发送成功"), 3000);
+    QCOMPARE(mailLabel->property("state").toString(), QStringLiteral("success"));
+    // 未接线的反面对照对话框保持原文案不变，证明变化来自 wireServiceEvents 接线。
+    QCOMPARE(unwiredMail->text(), initialUnwiredMail);
+
+    emit notifications.mailStatus(QStringLiteral("邮件通知发送失败，错误详情：认证失败"));
+    QTRY_COMPARE_WITH_TIMEOUT(mailLabel->text(),
+                              QStringLiteral("邮件通知发送失败，错误详情：认证失败"), 3000);
+    QCOMPARE(mailLabel->property("state").toString(), QStringLiteral("error"));
+
+    // 微信通知回执信号同样到达微信设置页控件。
+    emit notifications.wxNotifyStatus(QStringLiteral("微信通知发送成功"));
+    QTRY_COMPARE_WITH_TIMEOUT(wxLabel->text(), QStringLiteral("微信通知发送成功"), 3000);
+    QCOMPARE(wxLabel->property("state").toString(), QStringLiteral("success"));
+    QCOMPARE(unwiredWx->text(), initialUnwiredWx);
+
+    emit notifications.wxNotifyStatus(QStringLiteral("微信通知发送失败"));
+    QTRY_COMPARE_WITH_TIMEOUT(wxLabel->text(), QStringLiteral("微信通知发送失败"), 3000);
+    QCOMPARE(wxLabel->property("state").toString(), QStringLiteral("error"));
+}
+
+int main(int argc, char *argv[])
+{
+    // 控件用例纳入本套件后固定 offscreen 平台，保证无显示服务器的 CI 可运行。
+    if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM")) {
+        qputenv("QT_QPA_PLATFORM", QByteArrayLiteral("offscreen"));
+    }
+    QApplication app(argc, argv);
+    QCoreApplication::setOrganizationName(QStringLiteral("12306-yunying-tests"));
+    QCoreApplication::setApplicationName(QStringLiteral("tst_mailrequest"));
+    MailRequestTest testCase;
+    return QTest::qExec(&testCase, argc, argv);
+}
 
 #include "tst_mailrequest.moc"

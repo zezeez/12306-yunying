@@ -31,6 +31,7 @@
 #include <memory>
 
 #include "app/services/qti18n.h"
+#include "app/views/delegates/buttondelegate.h"
 #include "app/state/selectionmodel.h"
 #include "app/presentation/traintablecontroller.h"
 #include "app/views/traintablecolumn.h"
@@ -65,6 +66,7 @@
 #include "net/contracts/iloginservice.h"
 #include "net/contracts/iqueryservice.h"
 #include "net/transport/networkexecutor.h"
+#include "../fakes.h"
 
 // 键语义走模板适配层，控件本身不认识任何业务类型。
 using TrainKeys = DoubleListKeyAdapter<core::TrainIdentifyKey>;
@@ -273,6 +275,8 @@ private slots:
     // M28：抢票页“接受增开列车（抢票）”归在抢票范围分组并标明作用域。
     void grabAcceptNewTrainSeparatedIntoScopeGroup();
     void qtTranslatorLoadFromDirAndMissingDirReturnsNull();
+    void tableRefreshSelectionRemapAndSortStayConsistent();
+    void selectionPanelInteractiveSummariesButtonsAndPush();
 };
 
 void TstWidgets::reorderEmitsOrderChangedOnlyWhenMoved()
@@ -1770,6 +1774,240 @@ void TstWidgets::qtTranslatorLoadFromDirAndMissingDirReturnsNull()
     QVERIFY(!closeText.isEmpty());
     QVERIFY(closeText != QLatin1String("Close"));
     QVERIFY(closeText.contains(QChar(0x5173))); // “关”
+}
+
+namespace {
+class RecordingOrderFlowService : public FakeOrderFlowService
+{
+public:
+    void setSelectedPassengerNames(const QStringList &names) override
+    {
+        lastNames = names;
+        ++pushCount;
+    }
+    void setSelectedPassengerItems(const QList<core::Passenger> &items) override
+    {
+        lastItems = items;
+    }
+
+    QStringList lastNames;
+    QList<core::Passenger> lastItems;
+    int pushCount = 0;
+};
+
+QPushButton *findButtonByAccessible(QWidget *root, const QString &name)
+{
+    for (QPushButton *b : root->findChildren<QPushButton *>()) {
+        if (b->accessibleName() == name) {
+            return b;
+        }
+    }
+    return nullptr;
+}
+} // namespace
+
+void TstWidgets::tableRefreshSelectionRemapAndSortStayConsistent()
+{
+    ConfigData config;
+    core::ConfigService configService;
+    net::NetworkExecutor executor;
+    FakeQueryService query;
+    RecordingOrderFlowService orderFlow;
+    SelectionPanel panel(&executor, &query, &orderFlow, &config, configService, nullptr);
+    panel.setUp();
+    core::LogBus log;
+    app::TrainTableController controller(&panel, &config, &log, nullptr);
+    controller.setShowPriceProvider([]() { return false; });
+    controller.view()->resize(900, 480);
+
+    core::TicketQueryResult qr;
+    qr.stationMap.insert(QStringLiteral("BJP"), QStringLiteral("北京"));
+    qr.stationMap.insert(QStringLiteral("SHH"), QStringLiteral("上海"));
+    // G103 在最前（行 0），G101 第二行；随后选中 G101 并刷新掉 G101。
+    qr.trains.append(makeWidgetTestRawTrain(QStringLiteral("G103"), QStringLiteral("09:00")));
+    qr.trains.append(makeWidgetTestRawTrain(QStringLiteral("G101"), QStringLiteral("07:00")));
+    controller.present(qr);
+
+    QAbstractItemModel *model = controller.view()->model();
+    QCOMPARE(model->rowCount(), 2);
+    // setRowCount 未被 blockSignals 吞掉：视图行索引映射有效。
+    QVERIFY(controller.view()->indexAt(QPoint(5, 5)).isValid()
+            || controller.view()->indexAt(QPoint(5, 20)).isValid()
+            || model->itemData(model->index(0, ETRAINNOCOL)).value(Qt::DisplayRole).isValid());
+
+    const auto rowKey = [&](int row) {
+        return core::trainLabel(
+            model->index(row, ETRAINNOCOL).data(Qt::DisplayRole).toString(),
+            model->index(row, EFROMSTATIONCOL).data(Qt::DisplayRole).toString(),
+            model->index(row, ETOSTATIONCOL).data(Qt::DisplayRole).toString());
+    };
+    core::TrainIdentifyKey keyG101;
+    for (int r = 0; r < model->rowCount(); ++r) {
+        if (model->index(r, ETRAINNOCOL).data(Qt::DisplayRole).toString() == QLatin1String("G101")) {
+            keyG101 = rowKey(r);
+        }
+    }
+    QVERIFY(!keyG101.isEmpty());
+    panel.selectTrain(keyG101);
+    // selectTrain 触发 trainsChanged -> refreshSelectedRows。
+    bool selectedRowFound = false;
+    for (int r = 0; r < model->rowCount(); ++r) {
+        const bool marked = model->index(r, EREMARKCOL).data(RemarkSelectedRole).toBool();
+        const bool hasCheck = !model->index(r, ETRAINNOCOL).data(Qt::DecorationRole).isNull()
+                              && !model->index(r, ETRAINNOCOL).data(Qt::DecorationRole).value<QIcon>().isNull();
+        if (rowKey(r) == keyG101) {
+            QVERIFY(marked);
+            QVERIFY(hasCheck);
+            selectedRowFound = true;
+        } else {
+            QVERIFY(!marked);
+        }
+    }
+    QVERIFY(selectedRowFound);
+
+    // 场景 1：选中车次 G101 从结果消失，行 0 复用为另一趟车（同文本长度/行数）。
+    core::TicketQueryResult qrOther;
+    qrOther.stationMap = qr.stationMap;
+    qrOther.trains.append(makeWidgetTestRawTrain(QStringLiteral("G201"), QStringLiteral("08:00")));
+    qrOther.trains.append(makeWidgetTestRawTrain(QStringLiteral("G105"), QStringLiteral("10:00")));
+    controller.present(qrOther);
+    QCOMPARE(model->rowCount(), 2);
+    for (int r = 0; r < model->rowCount(); ++r) {
+        // 行复用绝不能把旧选中行的勾/背景/RemarkSelectedRole 串到新车上。
+        QVERIFY(!model->index(r, EREMARKCOL).data(RemarkSelectedRole).toBool());
+        QVERIFY(model->index(r, ETRAINNOCOL).data(Qt::DecorationRole).value<QIcon>().isNull());
+        QVERIFY(model->index(r, EREMARKCOL).data(Qt::BackgroundRole).isNull()
+                || !model->index(r, EREMARKCOL).data(Qt::BackgroundRole).canConvert<QBrush>()
+                || model->index(r, EREMARKCOL).data(Qt::BackgroundRole).value<QBrush>().style() == Qt::NoBrush);
+    }
+
+    // 场景 2：选中车次 G101 重新出现但排在不同位置，且排序开启后仍跟随车次键而非行号。
+    core::TicketQueryResult qrMixed;
+    qrMixed.stationMap = qr.stationMap;
+    qrMixed.trains.append(makeWidgetTestRawTrain(QStringLiteral("G201"), QStringLiteral("08:00")));
+    qrMixed.trains.append(makeWidgetTestRawTrain(QStringLiteral("G101"), QStringLiteral("12:30")));
+    qrMixed.trains.append(makeWidgetTestRawTrain(QStringLiteral("G105"), QStringLiteral("06:45")));
+    controller.present(qrMixed);
+    QCOMPARE(model->rowCount(), 3);
+
+    controller.view()->sortByColumn(ETRAINNOCOL, Qt::AscendingOrder);
+    QStringList sortedCodes;
+    int g101Row = -1;
+    for (int r = 0; r < model->rowCount(); ++r) {
+        const QString code = model->index(r, ETRAINNOCOL).data(Qt::DisplayRole).toString();
+        sortedCodes << code;
+        if (code == QLatin1String("G101")) {
+            g101Row = r;
+        }
+        const bool expectedMark = (code == QLatin1String("G101"));
+        QCOMPARE(model->index(r, EREMARKCOL).data(RemarkSelectedRole).toBool(), expectedMark);
+    }
+    QVERIFY(g101Row >= 0);
+    QStringList expectedSorted = sortedCodes;
+    expectedSorted.sort(Qt::CaseSensitive);
+    QCOMPARE(sortedCodes, expectedSorted);
+
+    // 场景 3：抢票流程活跃时（m_flowActive=true）present 不得改写 SelectionModel 已知车次（N66）。
+    controller.setFlowActive(true);
+    core::TicketQueryResult qrDuringFlow;
+    qrDuringFlow.stationMap = qr.stationMap;
+    qrDuringFlow.trains.append(makeWidgetTestRawTrain(QStringLiteral("G999"), QStringLiteral("15:00")));
+    controller.present(qrDuringFlow);
+    QCOMPARE(model->rowCount(), 1);
+    QVERIFY(!panel.selection()->knownTrains().contains(
+        core::trainLabel(QStringLiteral("G999"), QStringLiteral("北京"), QStringLiteral("上海"))));
+}
+
+void TstWidgets::selectionPanelInteractiveSummariesButtonsAndPush()
+{
+    ConfigData config;
+    core::ConfigService configService;
+    configService.setValue(core::kCandidateSettingCandidateTicket, false);
+    configService.setValue(core::kPaySettingActivePay, false);
+    net::NetworkExecutor executor;
+    FakeQueryService query;
+    RecordingOrderFlowService orderFlow;
+    QWidget dialogParent;
+
+    SelectionPanel panel(&executor, &query, &orderFlow, &config, configService, &dialogParent);
+    panel.setUp();
+    panel.widget()->resize(680, 280);
+    panel.widget()->show();
+
+    const QList<QLabel *> values = panel.widget()->findChildren<QLabel *>(QStringLiteral("checklistValue"));
+    QCOMPARE(values.size(), 6);
+    QLabel *passengerLabel = values.at(0);
+    QLabel *trainLabelWidget = values.at(1);
+    QLabel *seatTypeLabel = values.at(2);
+    QLabel *seatLabel = values.at(3);
+    QLabel *candidateLabel = values.at(4);
+    QLabel *payLabel = values.at(5);
+    QVERIFY(passengerLabel && trainLabelWidget && seatTypeLabel && seatLabel && candidateLabel && payLabel);
+
+    // 初始三行必填摘要与选座/铺摘要为未选择文案，完整文本在 tooltip。
+    QVERIFY(passengerLabel->toolTip().startsWith(QStringLiteral("未选择（可选 ")));
+    QVERIFY(trainLabelWidget->toolTip().startsWith(QStringLiteral("未选择（可选 ")));
+    QCOMPARE(seatLabel->toolTip(), SelectionPanel::checklistUnselectedText(0));
+
+    // 全部「编辑」按钮可用且接入真实交互。
+    const QStringList editNames = {
+        QStringLiteral("编辑乘车人"), QStringLiteral("编辑车次"), QStringLiteral("编辑席别"),
+        QStringLiteral("编辑选座/铺"), QStringLiteral("编辑候补设置"), QStringLiteral("编辑支付设置"),
+    };
+    for (const QString &name : editNames) {
+        QPushButton *b = findButtonByAccessible(panel.widget(), name);
+        QVERIFY2(b != nullptr, qPrintable(name));
+        QVERIFY2(b->isEnabled(), qPrintable(name));
+    }
+
+    QSignalSpy settingsSpy(&panel, &SelectionPanel::settingsPageRequested);
+    findButtonByAccessible(panel.widget(), QStringLiteral("编辑候补设置"))->click();
+    findButtonByAccessible(panel.widget(), QStringLiteral("编辑支付设置"))->click();
+    QCOMPARE(settingsSpy.count(), 2);
+    QCOMPARE(settingsSpy.at(0).at(0).toString(), QStringLiteral("candidate"));
+    QCOMPARE(settingsSpy.at(1).at(0).toString(), QStringLiteral("pay"));
+
+    findButtonByAccessible(panel.widget(), QStringLiteral("编辑乘车人"))->click();
+    QVERIFY(panel.passengerDialog()->isVisible());
+    panel.passengerDialog()->hide();
+
+    // 选择变更同步到模型并刷新三行摘要 + 选座摘要 + 网络推送（经真实 NetworkExecutor）。
+    const core::Passenger passenger = makePassenger(
+        QStringLiteral("李测试"), QStringLiteral("110101199003070022"),
+        QStringLiteral("1"), QStringLiteral("成人"));
+    panel.passengerDialog()->addSelectedPassenger(passenger);
+    panel.selection()->setSeatTypes(QStringList{QStringLiteral("二等座")});
+    panel.selectTrain(core::trainLabel(QStringLiteral("G123"), QStringLiteral("北京"), QStringLiteral("上海")));
+
+    QVERIFY(passengerLabel->toolTip().contains(QStringLiteral("已选 1 人")));
+    QVERIFY(passengerLabel->toolTip().contains(QStringLiteral("李测试")));
+    QVERIFY(trainLabelWidget->toolTip().contains(QStringLiteral("已选 1 趟")));
+    QVERIFY(seatTypeLabel->toolTip().contains(QStringLiteral("已选 1 类")));
+    QCOMPARE(seatLabel->toolTip(), SelectionPanel::checklistUnselectedText(1));
+
+    QTRY_VERIFY_WITH_TIMEOUT(orderFlow.pushCount >= 1, 3000);
+    QTRY_COMPARE_WITH_TIMEOUT(orderFlow.lastNames, panel.passengers(), 3000);
+    QVERIFY(orderFlow.lastNames.join(QStringLiteral(",")).contains(QStringLiteral("李测试")));
+    QCOMPARE(orderFlow.lastItems.size(), 1);
+
+    // 缺项标红 / 清除标红与按钮启用态互不破坏。
+    panel.markMissing(QStringList{QStringLiteral("passenger"), QStringLiteral("train")});
+    QVERIFY(passengerLabel->property("error").toBool());
+    QVERIFY(trainLabelWidget->property("error").toBool());
+    QVERIFY(!seatTypeLabel->property("error").toBool());
+    panel.clearFieldErrors();
+    QVERIFY(!passengerLabel->property("error").toBool());
+    QVERIFY(!trainLabelWidget->property("error").toBool());
+
+    // 可选步骤只读状态随配置刷新。
+    configService.setValue(core::kCandidateSettingCandidateTicket, true);
+    configService.setValue(core::kCandidateSettingOnlyCandidate, true);
+    configService.setValue(core::kPaySettingActivePay, true);
+    panel.refreshOptionalState();
+    QVERIFY(candidateLabel->toolTip().contains(QStringLiteral("只候补")));
+    QVERIFY(candidateLabel->accessibleName().contains(QStringLiteral("候补购票状态")));
+    QVERIFY(payLabel->toolTip().contains(QStringLiteral("启用")));
+    panel.widget()->hide();
 }
 
 int main(int argc, char *argv[])

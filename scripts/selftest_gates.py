@@ -212,6 +212,12 @@ def fx_settingdialog_wiring() -> None:
     files = [
         "src/app/shell/mainwindow.cpp",
         "src/app/views/dialogs/settingdialog.cpp",
+        # M35/M36：coverage_problems 还要求真实测试文件与目标接线存在。
+        "tests/app/notify/notify.pro",
+        "tests/testcase.pri",
+        "tests/app/notify/tst_mailrequest.cpp",
+        "tests/tests.pro",
+        "tests/app/shell/tst_mainwindow_shell.cpp",
     ]
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
@@ -258,6 +264,24 @@ def fx_settingdialog_wiring() -> None:
                    _gate_exit("check_settingdialog_wiring", root) != 0)
         else:
             record("settingdialog_wiring", "缺非空断言必红", False, "夹具锚点缺失")
+
+    # M35/M36：把测试目标或接线测试从仓库拿掉必须报红，不能只靠静态门禁。
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _copy_files(root, files)
+        pro = root / "tests/app/notify/notify.pro"
+        pro.write_text(pro.read_text(encoding="utf-8").replace("SETTING_DIALOG_TESTS = 1", ""),
+                       encoding="utf-8")
+        record("settingdialog_wiring", "M35/notify 目标摘掉 SettingDialog 必红",
+               _gate_exit("check_settingdialog_wiring", root) != 0)
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        _copy_files(root, files)
+        tcpp = root / "tests/app/notify/tst_mailrequest.cpp"
+        tcpp.write_text(tcpp.read_text(encoding="utf-8").replace(
+            "emit notifications.mailStatus", "// removed emit"), encoding="utf-8")
+        record("settingdialog_wiring", "M36/移除真实 NotificationService 信号发射必红",
+               _gate_exit("check_settingdialog_wiring", root) != 0)
 
     # F41：换成另一种 fail-fast 写法也应通过，证明门禁不再锁死 Q_ASSERT 子串。
     with tempfile.TemporaryDirectory() as td:
@@ -1110,6 +1134,22 @@ def fx_ui_freeze_leaks() -> None:
     bad_case("移动去掉冻结守卫必红", "src/app/views/widgets/doublelistwidget.cpp",
              "void DoubleListWidget::moveCurrentLeftItemToRight()\n{\n    if (!isEdit) {",
              "void DoubleListWidget::moveCurrentLeftItemToRight()\n{\n    if (false) {")
+    # M38：非首个重载漏守卫也必须被捕获（旧门禁只查第一个 addLeftItem）。
+    bad_case("第二个 addLeftItem 重载漏守卫必红", "src/app/views/widgets/doublelistwidget.cpp",
+             "void DoubleListWidget::addLeftItem(const QString &text, const QVariant &key)\n{\n    if (!isEdit) {",
+             "void DoubleListWidget::addLeftItem(const QString &text, const QVariant &key)\n{\n    if (true) {")
+    bad_case("空壳冻结守卫块不返回必红", "src/app/views/widgets/doublelistwidget.cpp",
+             "void DoubleListWidget::clearList()\n{\n    if (!isEdit) {\n        return;\n    }",
+             "void DoubleListWidget::clearList()\n{\n    if (!isEdit) {\n    }\n    return;")
+    # M38：N66 不得跨闭合大括号匹配到守卫块外。
+    bad_case("finishAddingTrains 移出守卫块必红", "src/app/presentation/traintablecontroller.cpp",
+             "m_selection->addTrains(choices);\n        m_selection->finishAddingTrains();\n    }",
+             "m_selection->addTrains(choices);\n    }\n    m_selection->finishAddingTrains();")
+    bad_case("addTrains 跨闭合大括号放在守卫外必红", "src/app/presentation/traintablecontroller.cpp",
+             "m_selection->addTrains(choices);\n        m_selection->finishAddingTrains();\n    }",
+             "m_selection->finishAddingTrains();\n    }\n    m_selection->addTrains(choices);")
+    bad_case("PassengerDialog 清空绕过受守卫 dListWidget 必红", "src/app/views/dialogs/passengerdialog.cpp",
+             "dListWidget->clearList();", "dListWidget->update();")
     bad_case("present 去掉 grabbing 守卫必红", "src/app/presentation/traintablecontroller.cpp",
              "if (m_selection != nullptr && !grabbing && !m_flowActive) {",
              "if (m_selection != nullptr) {")
