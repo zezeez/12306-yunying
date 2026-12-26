@@ -107,9 +107,12 @@ void ToastPresenter::showNow(const core::FeedbackMessage &message)
         QAccessibleEvent event(m_label, QAccessible::Alert);
         QAccessible::updateAccessibility(&event);
     }
+    // M40：先 show 再 relocate（relocate 本身不再以 isVisible 早退），杜绝首弹落在
+    // 默认 (0,0) 压住品牌与查询栏；再补一次 adjustSize + relocate 覆盖长文本换行尺寸。
+    m_label->adjustSize();
+    m_label->show();
     relocate();
     m_label->raise();
-    m_label->show();
     if (m_toastTimer) {
         m_toastTimer->start();
     }
@@ -117,9 +120,11 @@ void ToastPresenter::showNow(const core::FeedbackMessage &message)
 
 void ToastPresenter::relocate()
 {
-    if (!m_label || !m_host || !m_label->isVisible()) {
+    // M40：只判空指针，不以 isVisible() 早退，保证首次弹出与队列下一条都能正确定位。
+    if (!m_label || !m_host) {
         return;
     }
+    m_label->adjustSize();
     m_label->move(qMax(8, (m_host->width() - m_label->width()) / 2),
                   qMax(8, m_host->height() - m_label->height() - 24));
 }

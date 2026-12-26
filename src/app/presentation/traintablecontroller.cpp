@@ -355,9 +355,9 @@ void TrainTableController::applyShowType(bool showPrice)
     // 与 TrainTableWidget 刷新路径共用同一票价色板（#B45309），避免两套 token。
     const QBrush orange = TrainTableWidget::priceBrush();
     const QBrush black = QBrush(QColor(0, 0, 0));
-    // 价格写在 ToolTip、余票写在 WhatsThis：两个角色互为备份，
-    // 切换显示模式时不需要重新查询。
-    const int role = showPrice ? Qt::ToolTipRole : Qt::WhatsThisRole;
+    // M41：价格/余票分别读专用备份角色 ESEATPRICEBACKUPROLE / ESEATAVAILBACKUPROLE，
+    // 切换显示模式不需要重新查询，也不再借用 ToolTip/WhatsThis 存票价备份。
+    const int role = showPrice ? ESEATPRICEBACKUPROLE : ESEATAVAILBACKUPROLE;
 
     // 逐格 setData 会给每个座位单元格 emit dataChanged；切换显示模式时把整段
     // 席别列的写入合并为一次重绘（与 refreshSelectedRows 同策略）。
@@ -365,6 +365,12 @@ void TrainTableController::applyShowType(bool showPrice)
         QSignalBlocker blocker(m_model);
         m_view->setUpdatesEnabled(false);
         for (int i = 0; i < rowCount; i++) {
+            // M41：运行图调整（暂停发售）无效行整行跳过——显示、弱化配色、提示与
+            // kInvalidRowSortKey 沉底排序键都不随余票/票价切换被改写。
+            if (m_model->data(m_model->index(i, ETRAINNOCOL), ETRAINTABLESORTROLE).toLongLong()
+                == kInvalidRowSortKey) {
+                continue;
+            }
             for (int j = ESPECIALSEATCOL; j < EREMARKCOL; j++) {
                 const QModelIndex index = m_model->index(i, j);
                 if (j == ESEATSUMMARYCOL) {

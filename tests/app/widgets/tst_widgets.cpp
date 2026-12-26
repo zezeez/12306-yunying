@@ -277,6 +277,7 @@ private slots:
     void qtTranslatorLoadFromDirAndMissingDirReturnsNull();
     void tableRefreshSelectionRemapAndSortStayConsistent();
     void selectionPanelInteractiveSummariesButtonsAndPush();
+    void applyShowTypeKeepsInvalidRowsIntact();
 };
 
 void TstWidgets::reorderEmitsOrderChangedOnlyWhenMoved()
@@ -2008,6 +2009,111 @@ void TstWidgets::selectionPanelInteractiveSummariesButtonsAndPush()
     QVERIFY(candidateLabel->accessibleName().contains(QStringLiteral("候补购票状态")));
     QVERIFY(payLabel->toolTip().contains(QStringLiteral("启用")));
     panel.widget()->hide();
+}
+
+void TstWidgets::applyShowTypeKeepsInvalidRowsIntact()
+{
+    ConfigData config;
+    core::LogBus log;
+    app::TrainTableController controller(nullptr, &config, &log, nullptr);
+    controller.setShowPriceProvider([]() { return false; });
+    controller.view()->resize(900, 400);
+
+    core::TrainRow validRow;
+    validRow.trainCode = QStringLiteral("G1");
+    validRow.trainNo = QStringLiteral("NO1");
+    validRow.fromStationName = QStringLiteral("北京");
+    validRow.toStationName = QStringLiteral("上海");
+    validRow.startTime = QStringLiteral("08:00");
+    validRow.duration = QStringLiteral("04:00");
+    core::TrainSeatCell seat;
+    seat.bucket = core::PriceBucket::Second;
+    seat.text = QStringLiteral("有");
+    seat.hasText = true;
+    seat.hasPrice = true;
+    seat.price = 553.0;
+    validRow.seats = {seat};
+
+    core::TrainRow invalidRow;
+    invalidRow.trainCode = QStringLiteral("G9");
+    invalidRow.trainNo = QStringLiteral("NO9");
+    invalidRow.fromStationName = QStringLiteral("北京");
+    invalidRow.toStationName = QStringLiteral("上海");
+    invalidRow.invalid = true;
+    invalidRow.remark = QStringLiteral("列车运行图调整");
+
+    core::TrainRowResult result;
+    result.rows = {validRow};
+    result.invalidRows = {invalidRow};
+    result.totalCount = 2;
+    result.shownCount = 2;
+    controller.showRows(result);
+
+    QAbstractItemModel *model = controller.view()->model();
+    QCOMPARE(model->rowCount(), 2);
+    int invalidModelRow = -1;
+    int validSeatCol = -1;
+    for (int r = 0; r < model->rowCount(); ++r) {
+        if (model->data(model->index(r, ETRAINNOCOL), Qt::DisplayRole).toString() == QLatin1String("G9")) {
+            invalidModelRow = r;
+        }
+        for (int c = ESPECIALSEATCOL; c < EREMARKCOL; ++c) {
+            if (model->data(model->index(r, c), Qt::DisplayRole).toString() == QStringLiteral("有")) {
+                validSeatCol = c;
+            }
+        }
+    }
+    QVERIFY(invalidModelRow >= 0);
+    QVERIFY(validSeatCol > 0);
+
+    struct Snapshot {
+        QString display;
+        QColor color;
+        QString tip;
+        qlonglong sortKey = 0;
+    };
+    QHash<int, Snapshot> before;
+    for (int c = ESPECIALSEATCOL; c < EREMARKCOL; ++c) {
+        const QModelIndex idx = model->index(invalidModelRow, c);
+        Snapshot s;
+        s.display = model->data(idx, Qt::DisplayRole).toString();
+        s.color = model->data(idx, Qt::ForegroundRole).value<QBrush>().color();
+        s.tip = model->data(idx, Qt::ToolTipRole).toString();
+        s.sortKey = model->data(idx, ETRAINTABLESORTROLE).toLongLong();
+        before.insert(c, s);
+        QCOMPARE(s.display, QStringLiteral("--"));
+        QCOMPARE(s.sortKey, static_cast<qlonglong>(kInvalidRowSortKey));
+        QVERIFY(s.tip.contains(QStringLiteral("暂停发售")));
+    }
+
+    // 开启显示票价：无效行每个席别列显示、配色、提示与沉底排序键全部保持原样。
+    controller.applyShowType(true);
+    for (auto it = before.begin(); it != before.end(); ++it) {
+        const QModelIndex idx = model->index(invalidModelRow, it.key());
+        QCOMPARE(model->data(idx, Qt::DisplayRole).toString(), it.value().display);
+        QCOMPARE(model->data(idx, Qt::ForegroundRole).value<QBrush>().color(), it.value().color);
+        QCOMPARE(model->data(idx, Qt::ToolTipRole).toString(), it.value().tip);
+        QCOMPARE(model->data(idx, ETRAINTABLESORTROLE).toLongLong(), it.value().sortKey);
+    }
+    // 普通席别列确实切到了票价（证明切换本身生效，不是整表被跳过）。
+    bool priceShown = false;
+    for (int r = 0; r < model->rowCount(); ++r) {
+        const QString t = model->data(model->index(r, validSeatCol), Qt::DisplayRole).toString();
+        if (t.contains(QStringLiteral("553"))) {
+            priceShown = true;
+        }
+    }
+    QVERIFY(priceShown);
+
+    // 切回余票：无效行也不得变成普通黑色 “--” 或丢失沉底排序键。
+    controller.applyShowType(false);
+    for (auto it = before.begin(); it != before.end(); ++it) {
+        const QModelIndex idx = model->index(invalidModelRow, it.key());
+        QCOMPARE(model->data(idx, Qt::DisplayRole).toString(), it.value().display);
+        QCOMPARE(model->data(idx, Qt::ForegroundRole).value<QBrush>().color(), it.value().color);
+        QCOMPARE(model->data(idx, Qt::ToolTipRole).toString(), it.value().tip);
+        QCOMPARE(model->data(idx, ETRAINTABLESORTROLE).toLongLong(), it.value().sortKey);
+    }
 }
 
 int main(int argc, char *argv[])

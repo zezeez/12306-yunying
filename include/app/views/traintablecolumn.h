@@ -1,6 +1,8 @@
 #ifndef APP_VIEWS_TRAIN_TABLE_COLUMN_H
 #define APP_VIEWS_TRAIN_TABLE_COLUMN_H
 
+#include <limits>
+
 #include <QString>
 #include <QVariant>
 
@@ -51,6 +53,13 @@ constexpr int ESEATSUMMARYPRICESORTROLE = Qt::UserRole + 62;
 // 而 applyShowType() 切换余票/票价时仍有完整数据源与配色可切。
 constexpr int ESEATSUMMARYPRICEROLE = Qt::UserRole + 63;
 constexpr int ESEATSUMMARYAVAILBRUSHROLE = Qt::UserRole + 64;
+// M41：席别票价/余票备份独立角色，不再借用 Qt::ToolTipRole / Qt::WhatsThisRole，
+// 避免与单元格提示或无效行提示文本互相污染。
+constexpr int ESEATPRICEBACKUPROLE = Qt::UserRole + 65;
+constexpr int ESEATAVAILBACKUPROLE = Qt::UserRole + 66;
+// P1-33/M41：运行图调整（暂停发售）无效行的排序键哨兵，升序排序一律置底；
+// 无效行各席位列排序键都是它，applyShowType() 据此整行跳过。
+constexpr qint64 kInvalidRowSortKey = std::numeric_limits<qint64>::max();
 // "HH:mm" → 从 0 点起的分钟数；非法值返回 -1。
 int trainClockSortKey(const QString &clock);
 // 席别单元格文本 → 可比较的数值：有票 > 候补 > 无票 > "--"。

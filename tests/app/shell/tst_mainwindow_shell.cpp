@@ -13,6 +13,7 @@
 #include <QWidget>
 
 #include "app/shell/mainwindow.h"
+#include "app/shell/mainwindow_parts.h"
 #include "app/views/widgets/querypanel.h"
 #include "core/config/config_keys.h"
 #include "core/config/config_service.h"
@@ -73,6 +74,7 @@ class ShellSmokeTest : public QObject
 
 private slots:
     void constructRestoresClampedGeometryAndShellContracts();
+    void toastPositionsAtHostBottomCenterOnFirstShowAndQueue();
 };
 
 void ShellSmokeTest::constructRestoresClampedGeometryAndShellContracts()
@@ -165,6 +167,50 @@ void ShellSmokeTest::constructRestoresClampedGeometryAndShellContracts()
         window.close();
         window.hide();
     }
+}
+
+void ShellSmokeTest::toastPositionsAtHostBottomCenterOnFirstShowAndQueue()
+{
+    QWidget host;
+    host.resize(900, 620);
+    QLabel label(&host);
+    label.setObjectName(QStringLiteral("toast"));
+    label.setWordWrap(true);
+    label.hide();
+    // QLabel::isVisible() 要求祖先宿主也可见；offscreen 下同样先显示宿主。
+    host.show();
+    QCOMPARE(label.pos(), QPoint(0, 0)); // 默认未布局位置正是回归前首弹落点
+
+    app::ToastPresenter presenter(&label, &host);
+    const auto expectedPos = [&]() {
+        return QPoint(qMax(8, (host.width() - label.width()) / 2),
+                      qMax(8, host.height() - label.height() - 24));
+    };
+
+    // 首次弹出（隐藏态调用 showNow）：必须直接落在宿主底部居中而非 (0,0) 左上角。
+    presenter.show(core::FeedbackMessage{QStringLiteral("查询失败：网络超时，请稍后重试"),
+                                         core::FeedbackSeverity::Error, false});
+    QVERIFY(label.isVisible());
+    QCOMPARE(label.pos(), expectedPos());
+    QVERIFY(label.y() > host.height() / 2);
+    QVERIFY(label.y() + label.height() <= host.height());
+
+    // 窄窗 + 长文案换行：relocate 后仍在宿主底部且水平居中。
+    host.resize(420, 480);
+    presenter.relocate();
+    QCOMPARE(label.pos(), expectedPos());
+    QVERIFY(label.x() >= 8);
+    QVERIFY(label.y() > host.height() / 2);
+    QVERIFY(label.y() + label.height() <= host.height());
+
+    // 队列切换路径（onTimeout 先 hide 再单拍 showNow）：同样不能落回 (0,0)。
+    presenter.show(core::FeedbackMessage{QStringLiteral("第二条排队提示"), core::FeedbackSeverity::Info, false});
+    QMetaObject::invokeMethod(&presenter, "onTimeout", Qt::DirectConnection);
+    QTRY_VERIFY_WITH_TIMEOUT(label.isVisible(), 3000);
+    QTRY_COMPARE_WITH_TIMEOUT(label.pos(), expectedPos(), 3000);
+    QVERIFY(label.pos() != QPoint(0, 0));
+    QVERIFY(label.y() > host.height() / 2);
+    host.hide();
 }
 
 int main(int argc, char *argv[])

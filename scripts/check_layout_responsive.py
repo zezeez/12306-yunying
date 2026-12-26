@@ -117,11 +117,36 @@ def findings_from_texts(texts: dict[str, str]) -> list[str]:
     if "WA_TransparentForMouseEvents, !m_placeholderRich" not in ues:
         problems.append("traintablecontroller.cpp updateEmptyState(): 链接占位须可点击（M4）")
 
+    # M40：Toast 首次弹出与队列切换后都必须定位到宿主底部居中，不得停在 (0,0)。
+    parts = strip_comments(texts.get("parts", ""))
+    reloc = function_body(parts, "void ToastPresenter::relocate")
+    if "isVisible()" in reloc or "move(" not in reloc or "m_host->width()" not in reloc \
+            or "m_host->height()" not in reloc:
+        problems.append("mainwindow_parts.cpp relocate(): 不得按 isVisible 早退，须按宿主尺寸计算位置（M40）")
+    sn = function_body(parts, "void ToastPresenter::showNow")
+    show_at = sn.rfind("m_label->show()")
+    rel_at = sn.rfind("relocate()")
+    if show_at < 0 or rel_at < show_at:
+        problems.append("mainwindow_parts.cpp showNow(): 须在 m_label->show() 之后调用 relocate()（M40）")
+
+    # M41：applyShowType 跳过无效行（kInvalidRowSortKey）且读专用席别备份角色。
+    ast = function_body(tc, "void TrainTableController::applyShowType")
+    if "kInvalidRowSortKey" not in ast or "ETRAINTABLESORTROLE" not in ast or "continue;" not in ast:
+        problems.append("traintablecontroller.cpp applyShowType(): 须跳过 kInvalidRowSortKey 无效行（M41）")
+    if "ESEATPRICEBACKUPROLE" not in ast or "ESEATAVAILBACKUPROLE" not in ast \
+            or "showPrice ? Qt::ToolTipRole" in ast:
+        problems.append("traintablecontroller.cpp applyShowType(): 席别备份须用专用角色而非 ToolTipRole（M41）")
+    tw = texts.get("traintablewidget", "")
+    wr = function_body(tw, "void TrainTableWidget::writeRow")
+    if "ESEATPRICEBACKUPROLE" not in wr or "ESEATAVAILBACKUPROLE" not in wr:
+        problems.append("traintablewidget.cpp writeRow(): 须写入席别票价/余票备份角色（M41）")
+
     return problems
 
 
 PATHS = {
     "mainwindow": "src/app/shell/mainwindow.cpp",
+    "parts": "src/app/shell/mainwindow_parts.cpp",
     "traintablewidget": "src/app/views/widgets/traintablewidget.cpp",
     "traintablecontroller": "src/app/presentation/traintablecontroller.cpp",
     "doublelist": "src/app/views/widgets/doublelistwidget.cpp",
@@ -147,11 +172,17 @@ def selftest() -> bool:
             void MainWindow::restoreUiState() { m_uiRestored = true; syncListPanelVisibility(false); }
             void f() { QHBoxLayout *l = new QHBoxLayout; l->addWidget(grabTicketPb); grabActionBar->setObjectName("grabActionBar"); }
         """,
+        "parts": """
+            void ToastPresenter::showNow(const S &m) { m_label->adjustSize(); m_label->show(); relocate(); m_label->raise(); }
+            void ToastPresenter::relocate() { if (!m_label || !m_host) return; m_label->move(qMax(8, (m_host->width() - m_label->width()) / 2), qMax(8, m_host->height() - m_label->height() - 24)); }
+        """,
         "traintablewidget": """
             void TrainTableWidget::writeRow() {
                 setDataIfChanged(m_model, index, currentSummary, Qt::ToolTipRole);
                 setDataIfChanged(m_model, index, summary, Qt::WhatsThisRole);
                 setDataIfChanged(m_model, index, priceSummary, ESEATSUMMARYPRICEROLE);
+                setDataIfChanged(m_model, index, p, ESEATPRICEBACKUPROLE);
+                setDataIfChanged(m_model, index, a, ESEATAVAILBACKUPROLE);
             }
         """,
         "traintablecontroller": """
@@ -161,7 +192,7 @@ def selftest() -> bool:
             }
             void TrainTableController::setQueryError() { m_hasError = true; }
             void TrainTableController::updateEmptyState() { m_emptyLabel->setAttribute(Qt::WA_TransparentForMouseEvents, !m_placeholderRich); }
-            void TrainTableController::applyShowType() { if (j == ESEATSUMMARYCOL) { x(ESEATSUMMARYPRICEROLE); } }
+            void TrainTableController::applyShowType() { if (m_model->data(m_model->index(i, ETRAINNOCOL), ETRAINTABLESORTROLE).toLongLong() == kInvalidRowSortKey) continue; int role = showPrice ? ESEATPRICEBACKUPROLE : ESEATAVAILBACKUPROLE; if (j == ESEATSUMMARYCOL) { x(ESEATSUMMARYPRICEROLE); } }
             void TrainTableController::applyColumnWidths() { header->resizeSection(ESEATSUMMARYCOL, m_detailMode ? 0 : 280); }
         """,
         "doublelist": """
@@ -188,6 +219,15 @@ def selftest() -> bool:
         ("M20 漏 iconButton", "doublelist", 'b->setObjectName(QStringLiteral("iconButton"));', ""),
         ("M21 静态覆盖 tooltip", "selectionpanel", "m_hint = h;", "m_candidateStatus->setToolTip(h);"),
         ("M4 去掉筛选空态分支", "traintablecontroller", "setFilteredEmptyPlaceholder(info.activeFilters);", ""),
+        ("M40 relocate 加回 isVisible 早退", "parts",
+         "if (!m_label || !m_host) return;", "if (!m_label || !m_host || !m_label->isVisible()) return;"),
+        ("M40 relocate 放回 show 之前", "parts",
+         "m_label->show(); relocate();", "relocate(); m_label->show();"),
+        ("M41 去掉无效行跳过", "traintablecontroller",
+         "if (m_model->data(m_model->index(i, ETRAINNOCOL), ETRAINTABLESORTROLE).toLongLong() == kInvalidRowSortKey) continue;", ""),
+        ("M41 席别读回 ToolTipRole", "traintablecontroller",
+         "int role = showPrice ? ESEATPRICEBACKUPROLE : ESEATAVAILBACKUPROLE;",
+         "int role = showPrice ? Qt::ToolTipRole : Qt::WhatsThisRole;"),
     ]
     for name, key, old, new in cases:
         if old not in good[key]:

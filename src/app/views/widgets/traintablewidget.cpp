@@ -25,8 +25,8 @@ namespace app {
 
 namespace {
 
-// P1-33：运行图调整行的排序键哨兵；升序排序时一律置底。
-constexpr qint64 kInvalidRowSortKey = std::numeric_limits<qint64>::max();
+// P1-33：运行图调整行的排序键哨兵 kInvalidRowSortKey 统一定义在 traintablecolumn.h，
+// 与 applyShowType() 的无效行跳过判断共用同一常量。
 
 // 只重写比较规则：显示文本仍是原字符串，数值键放在独立角色里。
 class SortableTrainItem : public QStandardItem
@@ -541,23 +541,27 @@ void TrainTableWidget::writeRow(int rowIndex, const core::TrainRow &row, bool sh
             if (shownText(index) != cell.text) {
                 m_model->setData(index, cell.text, Qt::DisplayRole);
                 applySeatColor(cell.text, m_model, index, cell.candidateAllowed);
-                m_model->setData(index, cell.text, Qt::WhatsThisRole);
                 m_model->setData(index, Qt::AlignCenter, Qt::TextAlignmentRole);
             }
+            setDataIfChanged(m_model, index, cell.text, Qt::WhatsThisRole);
+            setDataIfChanged(m_model, index, cell.text, ESEATAVAILBACKUPROLE);
         } else {
             // P1-33：只有票价、没有余票文本的席别不能残留上一轮的余票备份。
             setDataIfChanged(m_model, index, QVariant(), Qt::WhatsThisRole);
+            setDataIfChanged(m_model, index, QVariant(), ESEATAVAILBACKUPROLE);
         }
 
         if (cell.hasPrice) {
             setDataIfChanged(m_model, index, cell.price, Qt::ToolTipRole);
+            setDataIfChanged(m_model, index, cell.price, ESEATPRICEBACKUPROLE);
             if (cell.showPrice) {
                 m_model->setData(index, cell.price, Qt::DisplayRole);
                 m_model->setData(index, priceBrush(), Qt::ForegroundRole);
             }
         } else {
-            // P1-33：缺价席别必须清掉复用 item 上上一轮残留的价格 tooltip。
+            // P1-33：缺价席别必须清掉复用 item 上上一轮残留的价格 tooltip 与票价备份。
             setDataIfChanged(m_model, index, QVariant(), Qt::ToolTipRole);
+            setDataIfChanged(m_model, index, QVariant(), ESEATPRICEBACKUPROLE);
         }
         setSortKey(m_model, index, trainSeatSortKey(shownText(index)));
     }
@@ -629,6 +633,8 @@ void TrainTableWidget::writeInvalidRow(int rowIndex, const core::TrainRow &row)
         setDataIfChanged(m_model, index, neutralFont, Qt::FontRole);
         setDataIfChanged(m_model, index, tip, Qt::ToolTipRole);
         setDataIfChanged(m_model, index, QVariant(), Qt::WhatsThisRole);
+        setDataIfChanged(m_model, index, QVariant(), ESEATPRICEBACKUPROLE);
+        setDataIfChanged(m_model, index, QVariant(), ESEATAVAILBACKUPROLE);
         setDataIfChanged(m_model, index, QVariant(), Qt::AccessibleDescriptionRole);
         // IconDelegate：起/终点列 DecorationRole=false 画中性过站图标；
         // 其他列清空，避免残留"已选"对勾；EOTHERCOL 清掉 UserRole 车型位。
