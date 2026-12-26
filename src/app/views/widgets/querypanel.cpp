@@ -450,6 +450,13 @@ bool QueryPanel::prepareQueryCondition()
 void QueryPanel::setFlowBusy(bool busy)
 {
     m_flowBusy = busy;
+    if (!busy && m_grabPolling) {
+        // H1/H3：抢票流程结束必须清掉轮询态，否则主查询按钮永久灰态停在
+        // “抢票轮询中”（禁用提示还说“无需手动停止”）。不能在 setQueryBusy(false)
+        // 里无条件清：抢票轮间隙依赖它保留轮询文案。
+        m_grabPolling = false;
+        refreshQueryButtonAppearance();
+    }
     updateControlEnabled();
 }
 
@@ -488,6 +495,9 @@ void QueryPanel::setQueryBusy(bool busy)
     m_queryBusy = busy;
     if (busy) {
         m_queryRetry = false;
+        m_grabPolling = false;
+    } else if (!m_flowBusy && m_grabPolling) {
+        // 抢票已结束但最后一轮查询在途：结算时也不该再把按钮写回轮询态。
         m_grabPolling = false;
     }
     refreshQueryButtonAppearance();

@@ -101,6 +101,8 @@ public:
 private:
     // 停掉"加载中"的转圈动画（不动已经画出来的二维码）。
     void stopLoadingQrCode();
+    // 统一复位短信验证 UI：停倒计时、恢复“获取验证码”文案与启用态、清错误提示。
+    void resetSmsUi();
 };
 
 #endif // LOGINDIALOG_H

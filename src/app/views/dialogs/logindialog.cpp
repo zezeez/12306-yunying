@@ -22,7 +22,6 @@
 #include <QCheckBox>
 #include <QRect>
 #include <QMovie>
-#include <QHostInfo>
 #include <QComboBox>
 #include <QLayout>
 #include "version.h"
@@ -132,12 +131,7 @@ void LoginDialog::setUp()
     smsBackPb->hide();
     // M9：短信阶段提供明确返回出口，避免用户被困在验证码页。
     connect(smsBackPb, &QPushButton::clicked, this, [this]() {
-        if (smsCountdownTimer != nullptr) {
-            smsCountdownTimer->stop();
-            smsCountdownTimer->deleteLater();
-            smsCountdownTimer = nullptr;
-        }
-        remindLabel2->clear();
+        resetSmsUi();
         setLoginBusy(false);
         hideSmsVerification();
         showUserNamePasswd();
@@ -325,6 +319,26 @@ void LoginDialog::smsRefreshLimit()
     m_executor->post([login = m_login, smsIdCard]() { login->sendSmsRequest(smsIdCard); });
 }
 
+void LoginDialog::resetSmsUi()
+{
+    // H2：倒计时中途返回/复位时必须停表并把按钮恢复成“获取验证码”，
+    // 否则 idCardNumLeTextChanged() 因文案不是“获取验证码”而永久禁用按钮。
+    if (smsCountdownTimer != nullptr) {
+        smsCountdownTimer->stop();
+        smsCountdownTimer->deleteLater();
+        smsCountdownTimer = nullptr;
+    }
+    smsCountdown = 0;
+    if (smsPb != nullptr) {
+        smsPb->setText(tr("获取验证码"));
+        // 与 idCardNumLeTextChanged() 同口径：证件号后 4 位就绪即可点。
+        smsPb->setEnabled(idCardNumLe != nullptr && idCardNumLe->text().length() == 4);
+    }
+    if (remindLabel2 != nullptr) {
+        remindLabel2->clear();
+    }
+}
+
 void LoginDialog::startSmsCountdown()
 {
     // 每次接受重建一份倒计时：先回收上一轮，避免多个 timer 并发改写按钮文案。
@@ -365,6 +379,9 @@ void LoginDialog::idCardNumLeTextChanged(const QString &text)
 
 void LoginDialog::showSmsVerification()
 {
+    // H2：再次进入验证码阶段时先把上一轮残留的倒计时/文案/错误提示清干净。
+    resetSmsUi();
+
     QWidget *widget = tabWidget->widget(0);
     QVBoxLayout *vLayout = static_cast<QVBoxLayout *>(widget->layout());
 
@@ -379,7 +396,6 @@ void LoginDialog::showSmsVerification()
     idCardNumLe->show();
     idCardNumLe->setFocus();
     smsLe->show();
-    smsPb->setDisabled(true);
     smsPb->show();
     if (smsBackPb != nullptr) {
         smsBackPb->show();
@@ -390,6 +406,7 @@ void LoginDialog::showSmsVerification()
 
 void LoginDialog::hideSmsVerification()
 {
+    resetSmsUi();
     m_smsStage = false;
     loginPb->setText(tr("登录"));
     disconnect(loginPb, &QPushButton::clicked, nullptr, nullptr);
@@ -499,9 +516,15 @@ bool LoginDialog::verifyInput()
 
 void LoginDialog::reset()
 {
+    resetSmsUi();
     setLoginBusy(false);
     remindLabel1->clear();
-    remindLabel2->clear();
+    if (smsLe != nullptr) {
+        smsLe->clear();
+    }
+    if (idCardNumLe != nullptr) {
+        idCardNumLe->clear();
+    }
     if (tabWidget->currentIndex() == 0) {
         hideSmsVerification();
         showUserNamePasswd();

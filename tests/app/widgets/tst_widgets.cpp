@@ -15,6 +15,7 @@
 #include <QtTest>
 
 #include "app/state/selectionmodel.h"
+#include "app/views/dialogs/logindialog.h"
 #include "app/views/dialogs/passengerdialog.h"
 #include "app/views/dialogs/seattypedialog.h"
 #include "app/views/dialogs/trainnodialog.h"
@@ -33,6 +34,7 @@
 #include "core/domain/station_directory.h"
 #include "core/domain/train_description.h"
 #include "core/log/log_bus.h"
+#include "net/contracts/iloginservice.h"
 #include "net/transport/networkexecutor.h"
 
 // 键语义走模板适配层，控件本身不认识任何业务类型。
@@ -46,6 +48,28 @@ using PassengerKeys = DoubleListKeyAdapter<core::Passenger>;
 namespace net {
 void NetworkExecutor::post(std::function<void()>) {}
 } // namespace net
+
+// ILoginService 的最小假实现：只提供信号接线所需元对象，命令入口都是空操作。
+class FakeLoginServiceForWidgetsTest : public ILoginService
+{
+    Q_OBJECT
+public:
+    void initLoginCookie() override {}
+    void getLoginConf() override {}
+    void onLogin() override {}
+    void onSmsVerificationLogin(const QString &) override {}
+    void createQrCode() override {}
+    void pauseQrPolling() override {}
+    void resumeQrPolling() override {}
+    void exitQrPolling() override {}
+    void sendSmsRequest(const QString &) override {}
+    void logout() override {}
+    void reportSessionLost() override {}
+    core::loginflow::LoginFlowState loginFlowState() const override
+    {
+        return core::loginflow::LoginIdle;
+    }
+};
 
 namespace {
 
@@ -158,6 +182,12 @@ private slots:
     void seatTypeOrderChangeWritesModelAndConfig();
     // H8：时间段优先设置不得被初始值覆盖，且仅在规则激活时可编辑。
     void trainNoDialogRestoresTimeWindowWithoutReset();
+    // H1/H3：抢票开始 → 轮询 → 停止后，主查询按钮恢复 enabled 与“查询”文案。
+    void grabPollingClearedWhenGrabStops();
+    // H2：短信倒计时中返回密码登录，再进入验证码阶段时按钮不得停在旧数字且永久禁用。
+    void smsBackDuringCountdownRestoresButtonOnReentry();
+    // H2：reset() 同样要停掉倒计时并清掉残留的短信输入与错误提示。
+    void smsResetClearsCountdownAndStaleFields();
 };
 
 void TstWidgets::reorderEmitsOrderChangedOnlyWhenMoved()
@@ -795,6 +825,121 @@ void TstWidgets::trainNoDialogRestoresTimeWindowWithoutReset()
     QVERIFY(edits[1]->isEnabled());
     QCOMPARE(service.trainTimeWindow().beginHour, 22);
     QCOMPARE(service.trainTimeWindow().endMinute, 45);
+}
+
+void TstWidgets::grabPollingClearedWhenGrabStops()
+{
+    QueryPanelFixture f;
+    QPushButton *queryPb = f.panel.widget()->findChild<QPushButton *>(
+        QStringLiteral("queryButton"));
+    QVERIFY(queryPb != nullptr);
+    QCOMPARE(queryPb->text(), QStringLiteral("查询"));
+    QVERIFY(queryPb->isEnabled());
+
+    // 抢票启动：流程忙但首轮尚未发出，按钮禁用、文案仍是“查询”。
+    f.panel.setFlowBusy(true);
+    QVERIFY(!queryPb->isEnabled());
+
+    // 首轮轮询发出：文案切为“抢票轮询中”，禁用且提示“无需手动停止”。
+    f.panel.setQueryBusy(true);
+    f.panel.setGrabPolling(true);
+    QCOMPARE(queryPb->text(), QStringLiteral("抢票轮询中"));
+    QCOMPARE(queryPb->toolTip(), QStringLiteral("抢票自动轮询，无需手动停止"));
+    QVERIFY(!queryPb->isEnabled());
+
+    // 单轮结算后仍在抢票流程中：轮间隙必须保留轮询态，
+    // 不允许在 setQueryBusy(false) 里无条件清 m_grabPolling。
+    f.panel.setQueryBusy(false);
+    QCOMPARE(queryPb->text(), QStringLiteral("抢票轮询中"));
+    QVERIFY(!queryPb->isEnabled());
+
+    // 停止抢票：按钮必须恢复“查询”且可点（H1/H3）。
+    f.panel.setFlowBusy(false);
+    QCOMPARE(queryPb->text(), QStringLiteral("查询"));
+    QCOMPARE(queryPb->toolTip(), QStringLiteral("按当前条件查询余票（F5）"));
+    QVERIFY(queryPb->isEnabled());
+
+    // 另一条真实时序：stopRound 的 roundStopped 先结算末轮查询，
+    // grabStateChanged(false) 随后到达；MainWindow 显式 setGrabPolling(false)。
+    f.panel.setFlowBusy(true);
+    f.panel.setQueryBusy(true);
+    f.panel.setGrabPolling(true);
+    f.panel.setQueryBusy(false);
+    f.panel.setGrabPolling(false);
+    f.panel.setFlowBusy(false);
+    QCOMPARE(queryPb->text(), QStringLiteral("查询"));
+    QVERIFY(queryPb->isEnabled());
+}
+
+void TstWidgets::smsBackDuringCountdownRestoresButtonOnReentry()
+{
+    ConfigData config;
+    core::ConfigService service;
+    FakeLoginServiceForWidgetsTest login;
+    LoginDialog dialog(nullptr, &login, &config, service);
+    dialog.setUp();
+    dialog.wireServiceEvents();
+
+    // 进入短信验证阶段：按钮初始为“获取验证码”，未填证件号后 4 位时禁用。
+    dialog.applyLoginStage(core::LoginStage::SmsVerification);
+    QVERIFY(!dialog.smsPb->isHidden());
+    QCOMPARE(dialog.smsPb->text(), QStringLiteral("获取验证码"));
+    QVERIFY(!dialog.smsPb->isEnabled());
+
+    dialog.idCardNumLe->setText(QStringLiteral("1234"));
+    QVERIFY(dialog.smsPb->isEnabled());
+
+    // 点击获取验证码，收到状态机接受事实后才启动倒计时（B4 接线）。
+    dialog.smsRefreshLimit();
+    emit login.smsRequestAccepted();
+    QCoreApplication::processEvents();
+    QCOMPARE(dialog.smsPb->text(), QStringLiteral("60"));
+    QVERIFY(!dialog.smsPb->isEnabled());
+    QVERIFY(dialog.smsCountdownTimer != nullptr);
+
+    // 模拟倒计时走到 47 秒、且界面有一条错误提示时点“返回密码登录”。
+    dialog.smsCountdown = 47;
+    dialog.smsPb->setText(QStringLiteral("47"));
+    dialog.remindLabel2->setText(QStringLiteral("旧提示"));
+    dialog.smsBackPb->click();
+    QVERIFY(dialog.smsCountdownTimer == nullptr);
+    QCOMPARE(dialog.smsPb->text(), QStringLiteral("获取验证码"));
+    QVERIFY(dialog.remindLabel2->text().isEmpty());
+    QVERIFY(dialog.smsPb->isHidden());
+
+    // 改用密码登录后再次进入短信阶段：按钮不得停在旧数字，且证件号已就绪时应可点。
+    dialog.applyLoginStage(core::LoginStage::UserNamePassword);
+    dialog.applyLoginStage(core::LoginStage::SmsVerification);
+    QVERIFY(!dialog.smsPb->isHidden());
+    QCOMPARE(dialog.smsPb->text(), QStringLiteral("获取验证码"));
+    QVERIFY(dialog.smsPb->isEnabled());
+    QVERIFY(dialog.smsCountdownTimer == nullptr);
+}
+
+void TstWidgets::smsResetClearsCountdownAndStaleFields()
+{
+    ConfigData config;
+    core::ConfigService service;
+    FakeLoginServiceForWidgetsTest login;
+    LoginDialog dialog(nullptr, &login, &config, service);
+    dialog.setUp();
+    dialog.wireServiceEvents();
+
+    dialog.applyLoginStage(core::LoginStage::SmsVerification);
+    dialog.idCardNumLe->setText(QStringLiteral("4321"));
+    dialog.smsLe->setText(QStringLiteral("123456"));
+    dialog.smsRefreshLimit();
+    emit login.smsRequestAccepted();
+    QCoreApplication::processEvents();
+    QVERIFY(dialog.smsCountdownTimer != nullptr);
+
+    dialog.reset();
+    QVERIFY(dialog.smsCountdownTimer == nullptr);
+    QCOMPARE(dialog.smsPb->text(), QStringLiteral("获取验证码"));
+    QVERIFY(!dialog.smsPb->isEnabled());
+    QVERIFY(dialog.idCardNumLe->text().isEmpty());
+    QVERIFY(dialog.smsLe->text().isEmpty());
+    QVERIFY(dialog.remindLabel2->text().isEmpty());
 }
 
 int main(int argc, char *argv[])

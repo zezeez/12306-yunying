@@ -454,6 +454,12 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     connect(m_grab, &app::GrabController::grabStateChanged, this, [this, applyGrabButton](bool active) {
         applyGrabButton(false);
         m_query->setFlowBusy(active);
+        if (!active) {
+            // H1/H3：抢票终止（手动停止/出票/失败/维护）时同步解除轮询态，
+            // 否则主查询按钮停在“抢票轮询中”并永久禁用。这里显式双向收口，
+            // 也覆盖 stopRound 先于 grabStateChanged(false) 发出、末轮查询仍在途的场景。
+            m_query->setGrabPolling(false);
+        }
         m_table->setFlowActive(active);
         m_statusPanel->setFlowState(active ? tr("抢票中") : tr("空闲"));
         m_statusPanel->setProgressVisible(active);
