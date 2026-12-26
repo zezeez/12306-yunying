@@ -21,6 +21,7 @@
 #include <QStyle>
 #include "core/domain/email_address.h"
 #include "app/services/notificationservice.h"
+#include <QFormLayout>
 #include <QGroupBox>
 
 namespace {
@@ -228,21 +229,31 @@ void NotifySettingsPage::build(QTabWidget *tab)
     recevierLe->setText(
         m_config->notifySetting.emailNotify.receiverEmailAddress.join(QLatin1Char(',')));
 
+    // L63：通知页改用 QFormLayout 并右对齐标签，避免简易/高级切换时标签错位。
+    QFormLayout *emailForm = new QFormLayout;
+    emailForm->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    emailForm->setHorizontalSpacing(10);
+    emailForm->setVerticalSpacing(8);
+
     QLabel *label = new QLabel(tr("发件人"));
-    hlayout->addWidget(label);
-    hlayout->addWidget(senderLe);
-    hlayout->addWidget(domainCB);
-    vlayout->addLayout(hlayout);
+    label->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    label->setBuddy(senderLe);
+    QWidget *senderField = new QWidget;
+    QHBoxLayout *senderRow = new QHBoxLayout(senderField);
+    senderRow->setContentsMargins(0, 0, 0, 0);
+    senderRow->addWidget(senderLe, 1);
+    senderRow->addWidget(domainCB, 0);
+    emailForm->addRow(label, senderField);
+
     label = new QLabel(tr("授权码"));
-    hlayout = new QHBoxLayout;
-    hlayout->addWidget(label);
-    hlayout->addWidget(authCodeLe);
-    vlayout->addLayout(hlayout);
-    hlayout = new QHBoxLayout;
+    label->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    label->setBuddy(authCodeLe);
+    emailForm->addRow(label, authCodeLe);
+
     label = new QLabel(tr("收件人"));
-    hlayout->addWidget(label);
-    hlayout->addWidget(recevierLe);
-    vlayout->addLayout(hlayout);
+    label->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    label->setBuddy(recevierLe);
+    emailForm->addRow(label, recevierLe);
 
     emailTestMsgLa = new QLabel;
     emailTestMsgLa->setObjectName(QStringLiteral("notifyTestStatus"));
@@ -260,16 +271,13 @@ void NotifySettingsPage::build(QTabWidget *tab)
     text = setting.value(core::kEmailNotifyEmailServer,
                          QString()).value<QString>();
     domainLe->setText(text);
-    QLabel *smtpDomailLa = new QLabel(tr("smtp域名"));
-
-    hlayout = new QHBoxLayout;
-    hlayout->addWidget(smtpDomailLa);
-    hlayout->addWidget(domainLe);
-    vlayout->addLayout(hlayout);
-    QLabel *smtpPortLa = new QLabel(tr("smtp端口"));
-    hlayout = new QHBoxLayout;
-    hlayout->addWidget(smtpPortLa);
-    QCheckBox *useSsl = new QCheckBox(tr("ssl加密发送"));
+    QLabel *smtpDomailLa = new QLabel(tr("SMTP 服务器"));
+    smtpDomailLa->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    smtpDomailLa->setBuddy(domainLe);
+    emailForm->addRow(smtpDomailLa, domainLe);
+    QLabel *smtpPortLa = new QLabel(tr("SMTP 端口"));
+    smtpPortLa->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    QCheckBox *useSsl = new QCheckBox(tr("SSL 加密发送"));
     QSpinBox *portSb = new QSpinBox;
     portSb->setKeyboardTracking(false); // #6：逐键提交会写配置并 sync
     connect(portSb, &QSpinBox::valueChanged, this, [this] (int value) {
@@ -281,11 +289,12 @@ void NotifySettingsPage::build(QTabWidget *tab)
     portSb->setMinimum(1);
     portSb->setMaximum(65535);
     portSb->setValue(value);
-    portSb->setMinimumWidth(60);
+    portSb->setMinimumWidth(80);
+    portSb->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
     portSb->setAlignment(Qt::AlignRight);
-    hlayout->addWidget(portSb);
-    hlayout->addStretch();
-    vlayout->addLayout(hlayout);
+    smtpPortLa->setBuddy(portSb);
+    emailForm->addRow(smtpPortLa, portSb);
+    vlayout->addLayout(emailForm);
     smtpDomailLa->hide();
     domainLe->hide();
     smtpPortLa->hide();
@@ -425,9 +434,9 @@ void NotifySettingsPage::build(QTabWidget *tab)
     });
     connect(testMail, &QPushButton::clicked, this, &NotifySettingsPage::sendTestMail);
     testMail->setToolTip(tr("您稍后将收到主题为'云映状态通知'的邮件"));
+    // L63：操作按钮统一右对齐，不再在表单列内居中。
     hlayout1->addStretch();
     hlayout1->addWidget(testMail);
-    hlayout1->addStretch();
     vlayout->addLayout(hlayout1);
 
     // M26：按“启用邮件通知”复选框启停本页字段与测试入口，初始态同样生效。

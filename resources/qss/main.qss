@@ -1158,6 +1158,19 @@ QLabel#settingsHint {
     padding: 4px 2px 8px 2px;
 }
 
+QLabel#sellTimeStatusLabel {
+    color: #274B6D;
+}
+
+QLabel#candidateStrategyHint,
+QLabel#candidateDateDuplicateHint {
+    color: #274B6D;
+}
+
+QLabel#candidateDateDuplicateHint[state="error"] {
+    color: #B91C1C;
+}
+
 QScrollArea {
     border: none;
     background: transparent;

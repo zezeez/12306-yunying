@@ -6,4 +6,6 @@ APP_WIDGET_TESTS = 1
 
 SOURCES += tst_widgets.cpp
 
+RESOURCES += ../../../resources/resources.qrc
+
 include(../../testcase.pri)

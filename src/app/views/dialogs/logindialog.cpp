@@ -784,7 +784,8 @@ void LoginDialog::wireServiceEvents()
             smsPb->setText(tr("获取验证码"));
             smsPb->setEnabled(idCardNumLe->text().trimmed().length() == 4);
         }
-        const QString reason = tr("当前登录状态不接受该操作（%1），请重试").arg(event);
+        // L67：event 是内部枚举名（如 SmsRequested），不向用户拼写；仅上面分支用于区分验证码按钮复位。
+        const QString reason = tr("当前登录状态暂不接受该操作，请稍后重试");
         remindLabel2->setText(reason);
         if (tabWidget->currentIndex() == 1) {
             tipsLabel->setTextFormat(Qt::PlainText);

@@ -7,6 +7,7 @@
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPlainTextEdit>
@@ -39,10 +40,7 @@ void CdnSettingsPage::build(QTabWidget *tab)
     m_portSb->setRange(1, 65535);
     m_portSb->setToolTip(tr("本地代理监听端口，仅绑定 127.0.0.1"));
 
-    QHBoxLayout *portRow = new QHBoxLayout;
-    portRow->addWidget(new QLabel(tr("代理端口")));
-    portRow->addWidget(m_portSb);
-    portRow->addStretch();
+    m_portSb->setAccessibleName(tr("代理端口"));
 
     m_modeCombo = new QComboBox;
     m_modeCombo->setObjectName(QStringLiteral("cdnModeCombo"));
@@ -61,20 +59,15 @@ void CdnSettingsPage::build(QTabWidget *tab)
                                  "HTTP DNS 用同网段代表客户端 IP\n"
                                  "地域仅为建议值，CDN 节点以实际获取的为准"));
 
-    QHBoxLayout *regionRow = new QHBoxLayout;
-    regionRow->addWidget(new QLabel(tr("解析方式")));
-    regionRow->addWidget(m_modeCombo);
-    regionRow->addWidget(new QLabel(tr("地域")));
-    regionRow->addWidget(m_regionCombo, 1);
+    m_modeCombo->setAccessibleName(tr("解析方式"));
+    m_regionCombo->setAccessibleName(tr("地域"));
 
     m_ipCombo = new QComboBox;
     m_ipCombo->setObjectName(QStringLiteral("cdnNodeCombo"));
     m_ipCombo->setToolTip(tr("DNS 解析或测试通过的 CDN 节点；选中项作为代理 IP\n"
                              "地域仅为建议值，CDN 节点以实际获取的为准"));
 
-    QHBoxLayout *nodeRow = new QHBoxLayout;
-    nodeRow->addWidget(new QLabel(tr("可选 CDN 节点")));
-    nodeRow->addWidget(m_ipCombo, 1);
+    m_ipCombo->setAccessibleName(tr("可选 CDN 节点"));
 
     m_ipEdit = new QPlainTextEdit;
     m_ipEdit->setPlaceholderText(tr("每行一个 IP，例如：\n1.2.3.4\n2001:db8::1"));
@@ -268,13 +261,31 @@ void CdnSettingsPage::build(QTabWidget *tab)
     refreshControlsEnabled();
     refreshSummary();
 
+    // L63：CDN 表单改 QFormLayout，标签统一右对齐并与字段 buddy 关联。
+    QFormLayout *form = new QFormLayout;
+    form->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    form->setHorizontalSpacing(10);
+    form->setVerticalSpacing(8);
+    const auto addFormRow = [form](const QString &text, QWidget *field) {
+        QLabel *label = new QLabel(text);
+        label->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        label->setBuddy(field);
+        form->addRow(label, field);
+    };
+    addFormRow(tr("代理端口"), m_portSb);
+    addFormRow(tr("解析方式"), m_modeCombo);
+    addFormRow(tr("地域"), m_regionCombo);
+    addFormRow(tr("可选 CDN 节点"), m_ipCombo);
+
+    m_ipEdit->setAccessibleName(tr("手动测试 IP"));
+    QLabel *ipListLabel = new QLabel(tr("手动测试 IP（每行一个，只用于测试节点）"));
+    ipListLabel->setBuddy(m_ipEdit);
+
     QVBoxLayout *layout = new QVBoxLayout;
     layout->addWidget(hint);
     layout->addWidget(m_enableCb);
-    layout->addLayout(portRow);
-    layout->addLayout(regionRow);
-    layout->addLayout(nodeRow);
-    layout->addWidget(new QLabel(tr("手动测试 IP（每行一个，只用于测试节点）")));
+    layout->addLayout(form);
+    layout->addWidget(ipListLabel);
     layout->addWidget(m_ipEdit);
     layout->addWidget(m_summary);
     layout->addWidget(m_testResult);

@@ -11,6 +11,7 @@
 #include <QWidget>
 #include <QComboBox>
 #include <QFileDialog>
+#include <QGridLayout>
 #include <QGroupBox>
 #include <QLineEdit>
 #include <QPushButton>
@@ -46,7 +47,6 @@ void GeneralSettingsPage::build(QTabWidget *tab)
     QWidget *widget = new QWidget;
     QVBoxLayout *vLayout = new QVBoxLayout;
     QVBoxLayout *vlayout1 = new QVBoxLayout;
-    QHBoxLayout *hLayout = new QHBoxLayout;
     QCheckBox *cbAll = new QCheckBox(tr("全选"));
     QCheckBox *cbFuxingTrain = new QCheckBox(tr("复兴"));
     QCheckBox *cbZiNengTrain = new QCheckBox(tr("智能"));
@@ -104,32 +104,26 @@ void GeneralSettingsPage::build(QTabWidget *tab)
         entry.first->setChecked(true);
     }
     syncAllState();
-    hLayout->addWidget(cbAll);
-    hLayout->addWidget(cbFuxingTrain);
-    hLayout->addWidget(cbZiNengTrain);
-    hLayout->addWidget(cbDongGanTrain);
-    hLayout->addWidget(cbGTrain);
-    hLayout->addWidget(cbDTrain);
-    hLayout->addWidget(cbCTrain);
-    hLayout->addWidget(cbZTrain);
-    hLayout->addWidget(cbTTrain);
-    hLayout->addWidget(cbKTrain);
-    hLayout->addWidget(cbOTrain);
-    hLayout->setSpacing(10);
-    //hLayout->setMargin(5);
-    hLayout->addStretch(1);
-    vlayout1->addLayout(hLayout);
-
-    // 新增字头单独一行，避免十几个复选框挤在同一行。
-    QHBoxLayout *hLayout2 = new QHBoxLayout;
-    hLayout2->addWidget(cbXTrain);
-    hLayout2->addWidget(cbSTrain);
-    hLayout2->addWidget(cbNTrain);
-    hLayout2->addWidget(cbVTrain);
-    hLayout2->addWidget(cbYTrain);
-    hLayout2->setSpacing(10);
-    hLayout2->addStretch(1);
-    vlayout1->addLayout(hLayout2);
+    // L63：全选 + 15 个车型改用 QGridLayout（首行 6 个，后续每行 5 个），窄窗不溢出。
+    cbAll->setObjectName(QStringLiteral("trainTypeAllCb"));
+    cbAll->setAccessibleName(tr("全选车型"));
+    QGridLayout *typeGrid = new QGridLayout;
+    typeGrid->setHorizontalSpacing(14);
+    typeGrid->setVerticalSpacing(6);
+    typeGrid->addWidget(cbAll, 0, 0);
+    // 行布局按 6/5/5 排列：第 0 行放全选与前 5 个车型，其余 10 个分两行各 5 个。
+    const QVector<QPoint> gridSlots = {
+        QPoint(0, 1), QPoint(0, 2), QPoint(0, 3), QPoint(0, 4), QPoint(0, 5),
+        QPoint(1, 0), QPoint(1, 1), QPoint(1, 2), QPoint(1, 3), QPoint(1, 4),
+        QPoint(2, 0), QPoint(2, 1), QPoint(2, 2), QPoint(2, 3), QPoint(2, 4),
+    };
+    for (int i = 0; i < typeBoxes.size() && i < gridSlots.size(); ++i) {
+        typeGrid->addWidget(typeBoxes.at(i).first, gridSlots.at(i).y(), gridSlots.at(i).x());
+    }
+    for (int col = 0; col < 6; ++col) {
+        typeGrid->setColumnStretch(col, col == 5 ? 1 : 0);
+    }
+    vlayout1->addLayout(typeGrid);
 
     // 初值来自已装载的配置，不能在这里硬写 24，否则每次打开设置页都会把用户的选择覆盖掉。
     const ConfigData *configData = m_config;
@@ -177,7 +171,10 @@ void GeneralSettingsPage::build(QTabWidget *tab)
         setting.setValue(core::kSettingDepartureEndHour, value);
     });
     QLabel *label2 = new QLabel(tr("点"));
-    hLayout = new QHBoxLayout;
+    label->setBuddy(sbTime);
+    sbTime->setAccessibleName(tr("出发时间起始小时"));
+    sbTime1->setAccessibleName(tr("出发时间截止小时"));
+    QHBoxLayout *hLayout = new QHBoxLayout;
     hLayout->addWidget(label);
     hLayout->addWidget(sbTime);
     hLayout->addWidget(label1);
@@ -248,7 +245,8 @@ void GeneralSettingsPage::build(QTabWidget *tab)
                 emit timeSyncRequested();
             });
 
-    QGroupBox *groupBox = new QGroupBox;
+    QGroupBox *groupBox = new QGroupBox(tr("时间同步"));
+    timeServerCb->setAccessibleName(tr("时间服务器"));
     QHBoxLayout *hlayout = new QHBoxLayout;
     hlayout->addWidget(cb);
     hlayout->addWidget(timeServerCb);

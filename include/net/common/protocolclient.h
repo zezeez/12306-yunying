@@ -41,7 +41,7 @@ protected:
     NetMetrics &metrics() const { return m_metrics; }
     // 逻辑 const：m_log 是引用成员，写日志不改变本对象状态；
     // 线程护栏等 const 方法也需要记录拒绝调用。
-    void logMessage(const QString &message) const { m_log.post(message); }
+    void logMessage(const QString &message, int level = core::LogBus::LevelInfo) const { m_log.post(message, level); }
     core::LogBus &logBus() const { return m_log; }
     void netStatInc(NETHELPERSTAT stat) { m_metrics.inc(stat); }
 

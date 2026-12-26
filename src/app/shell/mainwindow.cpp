@@ -41,6 +41,7 @@
 #include "net/transport/networkexecutor.h"
 #include "net/common/netmetrics.h"
 #include "core/log/log_bus.h"
+#include "core/protocol/http_reply.h"
 #include "net/contracts/isupportservice.h"
 #include "net/contracts/iloginservice.h"
 #include "net/contracts/ipayservice.h"
@@ -432,7 +433,7 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
         showToast({reason, core::FeedbackSeverity::Error, false});
         statusBar()->showMessage(reason, 15000);
         if (m_logBus != nullptr) {
-            m_logBus->post(reason);
+            m_logBus->post(reason, core::LogBus::LevelError);
         }
     });
     connect(playMusicPb, &QPushButton::clicked, m_music, &app::MusicController::toggle);
@@ -614,7 +615,8 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
             [this](const core::FeedbackMessage &feedback) {
                 showToast(feedback);
                 statusBar()->showMessage(feedback.text, 15000);
-                m_logBus->post(feedback.text);
+                m_logBus->post(feedback.text, feedback.severity == core::FeedbackSeverity::Error
+                                                  ? core::LogBus::LevelError : core::LogBus::LevelInfo);
                 if (feedback.severity == core::FeedbackSeverity::Error) {
                     showInlineError(tr("抢票失败"), feedback.text, true);
                     m_flowFailure = true;
@@ -695,7 +697,8 @@ void MainWindow::connectServiceEvents()
                     showInlineError(tr("查询失败"), feedback.text);
                 }
                 showToast(feedback);
-                m_logBus->post(feedback.text);
+                m_logBus->post(feedback.text, feedback.severity == core::FeedbackSeverity::Error
+                                                  ? core::LogBus::LevelError : core::LogBus::LevelInfo);
             },
             Qt::QueuedConnection);
     // M2：乘车人提示与查询轮无关，只展示，绝不能 settle() 或清忙态——
@@ -710,7 +713,8 @@ void MainWindow::connectServiceEvents()
             [this](const core::FeedbackMessage &feedback) {
                 showToast(feedback);
                 statusBar()->showMessage(feedback.text, 8000);
-                m_logBus->post(feedback.text);
+                m_logBus->post(feedback.text, feedback.severity == core::FeedbackSeverity::Error
+                                                  ? core::LogBus::LevelError : core::LogBus::LevelInfo);
             },
             Qt::QueuedConnection);
     connect(m_supportService, &ISupportService::stationNamesReceived, this,
@@ -765,12 +769,23 @@ void MainWindow::connectServiceEvents()
     // 自动展开日志栏，category 非空（失败）时额外提示。
     connect(m_payService, &IPayService::paymentFinished, this,
             [this](core::payflow::PayFlowState, const QString &category, const QString &detail) {
-                const QString text = category.isEmpty()
-                                         ? detail
-                                         : QStringLiteral("[%1] %2").arg(category, detail);
+                // L67：状态栏/Toast 只展示中文映射文案；原始枚举 token（如 session-expired）只写日志。
+                const bool failed = !category.isEmpty();
+                const QString mapped = failed ? app::paymentFailureUserText(category) : QString();
+                const bool detailIsToken = !detail.isEmpty() && detail == category;
+                const QString text = failed
+                    ? (detail.isEmpty() || detailIsToken ? mapped
+                                                       : QStringLiteral("%1：%2").arg(mapped, detail))
+                    : detail;
                 if (!text.isEmpty()) {
+                    if (m_logBus != nullptr) {
+                        const QString logLine = failed
+                            ? QStringLiteral("[%1] %2").arg(category, detail.isEmpty() ? mapped : detail)
+                            : detail;
+                        m_logBus->post(logLine, failed ? core::LogBus::LevelError
+                                                       : core::LogBus::LevelInfo);
+                    }
                     statusBar()->showMessage(text, 15000);
-                    formatOutput(text);
                     m_payQueryBusy = false;
                     if (m_payPageTimer != nullptr) {
                         m_payPageTimer->stop();
@@ -1317,8 +1332,8 @@ void MainWindow::createUiComponent()
     menu->addAction(action);
     */
 
-    action = new QAction(tr("&退出..."), this);
-    action->setShortcut(tr("Ctrl+Q"));
+    action = new QAction(tr("&退出…"), this);
+    action->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Q));
     action->setStatusTip(tr("退出程序"));
     connect(action, &QAction::triggered, this, &MainWindow::close);
     menu->addAction(action);
@@ -1411,24 +1426,24 @@ void MainWindow::createUiComponent()
 
     menu->addSeparator();
 
-    action = new QAction(tr("&历史提交..."), this);
+    action = new QAction(tr("&历史提交…"), this);
     action->setStatusTip(tr("查看历史提交记录"));
     connect(action, &QAction::triggered, m_logDock, &LogDock::showHistoryDialog);
     menu->addAction(action);
 
-    action = new QAction(tr("&设置..."), this);
+    action = new QAction(tr("&设置…"), this);
     action->setStatusTip(tr("打开设置界面"));
     connect(action, &QAction::triggered, settingDialog, &SettingDialog::show);
     menu->addAction(action);
 
     menu = menuBar()->addMenu(tr("&统计"));
 
-    action = new QAction(tr("异常..."), this);
+    action = new QAction(tr("异常…"), this);
     action->setStatusTip(tr("显示异常统计图"));
     connect(action, &QAction::triggered, statChart, &BarChartView::show);
     menu->addAction(action);
 
-    action = new QAction(tr("时延..."), this);
+    action = new QAction(tr("时延…"), this);
     action->setStatusTip(tr("显示时延统计图"));
     connect(action, &QAction::triggered, delayChart, &LineChartView::show);
     menu->addAction(action);
@@ -1436,7 +1451,7 @@ void MainWindow::createUiComponent()
     menu = menuBar()->addMenu(tr("&帮助"));
 
 #if UPDATE_CHECK_ENABLED
-    action = new QAction(tr("检查更新..."), this);
+    action = new QAction(tr("检查更新…"), this);
     action->setStatusTip(tr("立即检查是否有新版本"));
     connect(action, &QAction::triggered, this, [this]() {
         if (m_executor != nullptr && m_supportService != nullptr) {
@@ -1445,15 +1460,15 @@ void MainWindow::createUiComponent()
     });
     menu->addAction(action);
 #endif
-    action = new QAction(tr("在线帮助..."), this);
+    action = new QAction(tr("在线帮助…"), this);
     action->setStatusTip(tr("跳转到在线页面查看帮助"));
     connect(action, &QAction::triggered, this, &MainWindow::onlineHelp);
     menu->addAction(action);
-    action = new QAction(tr("关于..."), this);
+    action = new QAction(tr("关于…"), this);
     action->setStatusTip(tr("显示版本信息"));
     connect(action, &QAction::triggered, this, &MainWindow::about);
     menu->addAction(action);
-    action = new QAction(tr("关于Qt..."), this);
+    action = new QAction(tr("关于Qt…"), this);
     action->setStatusTip(tr("显示Qt版本信息"));
     connect(action, &QAction::triggered, qApp, &QApplication::aboutQt);
     menu->addAction(action);
@@ -1990,12 +2005,19 @@ void MainWindow::formatWithColorOutput(const QString &output, const QColor color
 
 void MainWindow::about()
 {
-    QMessageBox::about(this, tr("关于云映"),
-                       tr("<p>云映客户端版本 " THISVERSION "</p>"
-                          "<p>本程序<a href=\"https://www.op9.top\">云映</a>仅限于个人使用，不可用于商业用途</p>"
-                          "<p>本软件完全由个人靠业余时间开发，作者承诺软件不会上传或存储任何个人隐私信息，并且作者不会通过软件非法获利，请放心使用.</p>"
-                          "<p>获取帮助&&问题反馈请发送邮件至gethelp@88.com</p>"
-                          ));
+    // L75：去掉 &&、半角句号与“仅限个人使用”（与 README 的 GPL-3.0 声明保持一致），邮箱支持点击。
+    const QString text = tr(
+        "<p>云映客户端版本 %1</p>"
+        "<p>本程序基于 GPL-3.0 协议开源，使用与分发请遵守开源许可证约定（官网：<a href=\"https://www.op9.top\">云映</a>）。</p>"
+        "<p>本软件由个人利用业余时间开发，作者承诺不会通过软件上传或存储任何个人隐私信息，也不会通过软件非法获利，请放心使用。</p>"
+        "<p>获取帮助与问题反馈：<a href=\"mailto:gethelp@88.com\">gethelp@88.com</a></p>")
+        .arg(QStringLiteral(THISVERSION));
+    QMessageBox box(QMessageBox::Information, tr("关于云映"), text, QMessageBox::Ok, this);
+    if (QLabel *label = box.findChild<QLabel *>(QStringLiteral("qt_msgbox_label"))) {
+        label->setOpenExternalLinks(true);
+        label->setTextInteractionFlags(Qt::LinksAccessibleByMouse | Qt::LinksAccessibleByKeyboard);
+    }
+    box.exec();
 }
 
 void MainWindow::onlineHelp()

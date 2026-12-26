@@ -1,6 +1,8 @@
 ﻿#include "app/views/dialogs/selltimequerydialog.h"
 #include <QDate>
 #include "core/domain/literals.h"
+#include <QIcon>
+#include <QScrollArea>
 #include <QVBoxLayout>
 #include <QPushButton>
 #include <QTimer>
@@ -15,31 +17,55 @@ SellTimeQueryDialog::SellTimeQueryDialog(net::NetworkExecutor *executor, IQueryS
     , m_query(query)
 {
     m_config = config;
+    setWindowTitle(tr("起售时间查询"));
+    setWindowIcon(QIcon(QStringLiteral(":/icon/images/ticket.ico")));
+    setAccessibleName(tr("起售时间查询对话框"));
     QVBoxLayout *vlayout = new QVBoxLayout;
     QHBoxLayout *hlayout = new QHBoxLayout;
     QLabel *la = new QLabel(tr("起售车站: "));
     queryStaLe = new CompleteEdit(this);
+    queryStaLe->setObjectName(QStringLiteral("sellTimeStationEdit"));
+    queryStaLe->setAccessibleName(tr("起售车站"));
+    la->setBuddy(queryStaLe);
     QPushButton *pb = new QPushButton(tr("查询"));
+    pb->setObjectName(QStringLiteral("sellTimeQueryButton"));
+    pb->setAccessibleName(tr("查询起售时间"));
+    // 唯一 Enter 路径走 returnPressed -> queryScName；关闭 autoDefault 防止 QDialog
+    // 默认按钮与 returnPressed 叠加造成重复查询（L68：只保留单一触发链）。
+    pb->setAutoDefault(false);
+    pb->setDefault(false);
     m_queryPb = pb;
     m_queryTimer = new QTimer(this);
     m_queryTimer->setSingleShot(true);
     m_queryTimer->setInterval(12 * 1000);
     msgLabel = new QLabel;
-    msgLabel->setObjectName(QStringLiteral("formError"));
+    // L59：状态文案使用中性深色，不再套用 formError 红色错误样式。
+    msgLabel->setObjectName(QStringLiteral("sellTimeStatusLabel"));
+    msgLabel->setWordWrap(true);
     dispLabel = new QLabel;
+    dispLabel->setObjectName(QStringLiteral("sellTimeResultLabel"));
+    dispLabel->setWordWrap(true);
+    dispLabel->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+    dispLabel->setAccessibleName(tr("起售查询结果"));
     connect(pb, &QPushButton::clicked, this, &SellTimeQueryDialog::queryScName);
     // M18：起售查询同样使用 CompleteEdit，回车提交当前补全后直接发起查询。
     connect(queryStaLe, &QLineEdit::returnPressed, this, &SellTimeQueryDialog::queryScName);
     hlayout->addWidget(la);
-    hlayout->addWidget(queryStaLe);
+    hlayout->addWidget(queryStaLe, 1);
     hlayout->addWidget(pb);
     hlayout->addStretch();
     vlayout->addLayout(hlayout);
     vlayout->addWidget(msgLabel);
-    vlayout->addWidget(dispLabel);
-    vlayout->addStretch();
+
+    // L59：结果放进可滚动区域并允许换行/复制，长结果不再撑大对话框。
+    QScrollArea *resultScroll = new QScrollArea(this);
+    resultScroll->setObjectName(QStringLiteral("sellTimeResultScroll"));
+    resultScroll->setWidgetResizable(true);
+    resultScroll->setWidget(dispLabel);
+    vlayout->addWidget(resultScroll, 1);
     setLayout(vlayout);
-    resize(450, 300);
+    setMinimumSize(480, 360);
+    resize(560, 420);
 }
 
 SellTimeQueryDialog::~SellTimeQueryDialog()
@@ -215,7 +241,8 @@ void SellTimeQueryDialog::queryLcTimeReply(quint64 generation,
         dispMsg += _("%1->%2(%3): ").arg(staFromName, staToName,
                                          entry.fromStationCode != entry.toStationCode ? _("同城") : _("站内"));
         int hours, minutes;
-        hours = entry.relayMinutes > 60 ? entry.relayMinutes / 60 : 0;
+        // L77：整除而非 >60 判断，恰好 60 分钟显示“1小时0分钟”而非“0分钟”。
+        hours = entry.relayMinutes / 60;
         minutes = entry.relayMinutes % 60;
         dispMsg += hours > 0 ? _("%1小时%2分钟").arg(hours).arg(minutes) + _("    "): _("%1分钟").arg(minutes) + _("    ");
         count++;

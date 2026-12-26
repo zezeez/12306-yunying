@@ -250,6 +250,16 @@ void SettingDialog::closeEvent(QCloseEvent *event)
     QDialog::closeEvent(event);
 }
 
+void SettingDialog::done(int result)
+{
+    // L78：Esc 走 reject()→done() 不触发 closeEvent；在 done() 保存确保三路都落盘。
+    if (m_tabWidget != nullptr) {
+        m_settings.setValue(core::kSettingsDialogGeometry, saveGeometry());
+        m_settings.setValue(core::kSettingsDialogTabIndex, m_tabWidget->currentIndex());
+    }
+    QDialog::done(result);
+}
+
 void SettingDialog::showEvent(QShowEvent *event)
 {
     QDialog::showEvent(event);

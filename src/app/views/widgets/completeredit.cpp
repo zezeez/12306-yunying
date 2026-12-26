@@ -9,7 +9,28 @@
 #include <QStringList>
 #include <utility>
 
+// L51：占位行置 NoItemFlags（灰显、不可选中），鼠标与键盘都不会把它当成站名提交。
+class StationCompletionModel : public QStringListModel
+{
+public:
+    explicit StationCompletionModel(QObject *parent = nullptr) : QStringListModel(parent) {}
+    void setPlaceholder(bool placeholder) { m_placeholder = placeholder; }
+    Qt::ItemFlags flags(const QModelIndex &index) const override
+    {
+        if (m_placeholder && index.row() == 0) {
+            return Qt::NoItemFlags;
+        }
+        return QStringListModel::flags(index);
+    }
+
+private:
+    bool m_placeholder = false;
+};
+
 namespace {
+// L51：弹层最小宽度 260px，长站名不再被 100–110px 的输入框宽度截断。
+constexpr int kPopupMinWidth = 260;
+
 // 取弹层当前高亮行（无高亮回退第 0 行）的展示文本，供 Enter/Tab 提交。
 QString popupCompletionText(InputCompleter *c)
 {
@@ -25,18 +46,27 @@ QString popupCompletionText(InputCompleter *c)
     if (row < 0 || row >= cm->rowCount()) {
         row = 0;
     }
-    return cm->data(cm->index(row, c->completionColumn()), Qt::DisplayRole).toString();
+    const QModelIndex idx = cm->index(row, c->completionColumn());
+    if (!cm->flags(idx).testFlag(Qt::ItemIsEnabled) || c->isPlaceholderVisible()) {
+        return QString();
+    }
+    return cm->data(idx, Qt::DisplayRole).toString();
 }
 } // namespace
 
 InputCompleter::InputCompleter(std::shared_ptr<const StationCompletionIndex> index, QObject *parent)
     : QCompleter(parent),
       m_index(std::move(index)),
-      m_model(this)
+      m_model(new StationCompletionModel(this))
 {
     // 候选已经由 StationCompletionIndex 过滤，不能再让 QCompleter 按输入前缀二次过滤。
-    setModel(&m_model);
+    setModel(m_model);
     setCompletionMode(QCompleter::UnfilteredPopupCompletion);
+}
+
+QString InputCompleter::placeholderText() const
+{
+    return tr("无匹配车站，请更换关键字");
 }
 
 InputCompleter::~InputCompleter() = default;
@@ -48,14 +78,29 @@ void InputCompleter::update(const QByteArray &word)
         return;
     }
     m_word = word;
-    m_model.setStringList(m_index ? m_index->complete(word) : QStringList{});
+    QStringList items = m_index ? m_index->complete(word) : QStringList{};
+    // L51：输入非空但零匹配时也弹出不可选中占位项，而不是静默收起弹层。
+    m_placeholder = !word.isEmpty() && items.isEmpty();
+    m_model->setPlaceholder(m_placeholder);
+    if (m_placeholder) {
+        items.append(placeholderText());
+    }
+    m_model->setStringList(items);
     // 没有关联输入控件时没有可弹出的位置（单测/无界面场景）。
     if (widget())
     {
+        if (popup() != nullptr) {
+            popup()->setMinimumWidth(kPopupMinWidth);
+        }
+        if (word.isEmpty() && items.isEmpty()) {
+            popup()->hide();
+            return;
+        }
         complete();
         // M18：UnfilteredPopupCompletion 在 complete() 里用 setCurrentIndex(idx, false)
         // 只设 currentIndex、不做选中（NoUpdate），用户看不到真正选中态。这里显式选中第 0 行。
-        if (popup() != nullptr && popup()->isVisible() && m_model.rowCount() > 0) {
+        if (popup() != nullptr && popup()->isVisible() && m_model->rowCount() > 0
+            && !m_placeholder) {
             const QModelIndex first = completionModel()->index(0, 0);
             setCurrentRow(0);
             if (first.isValid()) {
@@ -92,6 +137,9 @@ void CompleteEdit::setCompleter(InputCompleter *completer)
     }
 
     c->setWidget(this);
+    if (c->popup() != nullptr) {
+        c->popup()->setMinimumWidth(kPopupMinWidth);
+    }
     connect(c, qOverload<const QString &>(&InputCompleter::activated),
             this, &CompleteEdit::insertCompletion);
 }
@@ -119,6 +167,10 @@ void CompleteEdit::onTextEdited(const QString &text)
 
 void CompleteEdit::insertCompletion(const QString &completion)
 {
+    // L51：占位提示绝不写回输入框，也不触发查询/编辑完成。
+    if (completion.isEmpty() || (c != nullptr && completion == c->placeholderText())) {
+        return;
+    }
     if (c)
     {
         c->noteActivated(completion);

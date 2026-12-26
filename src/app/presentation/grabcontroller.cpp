@@ -431,36 +431,34 @@ QString GrabController::grabPromptHtml() const
         prompt += _("未启用<br><br>");
     }
 
-    prompt += _("日期：%1<br>").arg((*m_config).userConfig.tourDate);
-    prompt += _("起始站：%1<br>").arg((*m_config).userConfig.staFromName);
-    prompt += _("到达站：%1<br><br>").arg((*m_config).userConfig.staToName);
-    prompt += _("乘车人：");
+    // L74：确认栏是 RichText，所有插值字段必须 toHtmlEscaped()；车次直接复用
+    // 与选择面板一致的纯文本摘要 core::trainKeyText（不删括号、不用 trainLabelBody）。
+    prompt += tr("日期：%1<br>").arg((*m_config).userConfig.tourDate.toHtmlEscaped());
+    prompt += tr("起始站：%1<br>").arg((*m_config).userConfig.staFromName.toHtmlEscaped());
+    prompt += tr("到达站：%1<br><br>").arg((*m_config).userConfig.staToName.toHtmlEscaped());
+
     const QList<QString> &passengers = m_selection->passengers();
-    for (const auto &p : passengers) {
-        prompt += p + _("、");
-    }
-    prompt.truncate(prompt.length() - 1);
+    prompt += tr("乘车人：%1").arg(passengers.join(tr("、")).toHtmlEscaped());
 
-    prompt += _("<br>席别：");
     const QList<QString> &seatType = m_selection->seatTypes();
-    for (const auto &s : seatType) {
-        prompt += s + _("、");
-    }
-    prompt.truncate(prompt.length() - 1);
+    prompt += tr("<br>席别：%1").arg(seatType.join(tr("、")).toHtmlEscaped());
 
-    prompt += _("<br>车次：");
     const QList<core::TrainIdentifyKey> &train = m_selection->trainList();
-    int count = static_cast<int>(qMin(train.size(), 50));
+    const int count = static_cast<int>(qMin(train.size(), 50));
+    QStringList trainSummaries;
+    trainSummaries.reserve(count);
     for (int i = 0; i < count; i++) {
-        // 车次身份是结构化的，可读文本由 core 生成：这里不再自己拼串。
-        QString s = core::trainKeyText(train[i]);
-        prompt += s.remove('(') + _("、");
+        // 车次身份是结构化的，可读文本由 core 生成：自带完整括号，与 selectionpanel 共享。
+        trainSummaries.append(core::trainKeyText(train[i]));
     }
+    QString trainLine = trainSummaries.join(tr("、"));
     if (count < train.size()) {
-        prompt += _("...(更多已隐藏)");
+        if (!trainLine.isEmpty()) {
+            trainLine += tr("、");
+        }
+        trainLine += tr("…（更多已隐藏）");
     }
-    prompt.truncate(prompt.length() - 1);
-    prompt += _("<br>");
+    prompt += tr("<br>车次：%1<br>").arg(trainLine.toHtmlEscaped());
     return prompt;
 }
 

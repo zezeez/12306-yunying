@@ -19,6 +19,7 @@
 #include <QLineEdit>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QStatusBar>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScreen>
@@ -30,6 +31,22 @@
 #include "app/shell/mainwindow.h"
 #include "app/shell/mainwindow_parts.h"
 #include "app/views/dialogs/logindialog.h"
+#include "app/views/dialogs/settingdialog.h"
+#include "app/views/dialogs/settings/candidatesettingspage.h"
+#include "app/views/dialogs/settings/generalsettingspage.h"
+#include "app/views/dialogs/settings/notifysettingspage.h"
+#include "app/views/dialogs/settings/cdnsettingspage.h"
+#include "app/presentation/analysismessages.h"
+#include <QFormLayout>
+#include <QGridLayout>
+#include <QScrollArea>
+#include <QGroupBox>
+#include <QCheckBox>
+#include <QDateEdit>
+#include "app/services/notificationservice.h"
+#include <QAbstractButton>
+#include <QMessageBox>
+#include <QTabWidget>
 #include "app/views/flowview.h"
 #include "app/views/widgets/logdock.h"
 #include "app/views/widgets/querypanel.h"
@@ -187,6 +204,12 @@ private slots:
     void barChartShortLabelsMinimumSizeAndFullSummary();
     void logFilterOverlayMainClearConfirmAndHistoryExport();
     void moreButtonsAndCalendarIndicatorRenderArrows();
+    void logBusLevelDrivesOnlyErrorFilter();
+    void settingDialogEscPersistsGeometryAndLastTab();
+    void paymentFailureAndAboutUseUserFacingText();
+    void candidatePageLabelsHintsAndDuplicateRule();
+    void settingsPagesGridAndRightAlignedFormLayouts();
+    void paymentFailureUserTextChineseMapping();
 };
 
 void ShellSmokeTest::constructRestoresClampedGeometryAndShellContracts()
@@ -783,6 +806,368 @@ void ShellSmokeTest::moreButtonsAndCalendarIndicatorRenderArrows()
     const int mDark = countDarkPixelsInBand(mImg, mImg.width() - 20, mImg.width() - 1);
     QVERIFY2(mDark >= 4, qPrintable(QStringLiteral("month indicator dark pixels=%1 size=%2x%3")
                                       .arg(mDark).arg(mImg.width()).arg(mImg.height())));
+}
+
+void ShellSmokeTest::logBusLevelDrivesOnlyErrorFilter()
+{
+    core::LogBus bus;
+    LogDock dock;
+    dock.resize(820, 340);
+    dock.wireLogBus(&bus);
+    dock.show();
+    QApplication::processEvents();
+
+    QPlainTextEdit *browser = dock.findChild<QPlainTextEdit *>(QStringLiteral("logBrowser"));
+    QLabel *countLabel = dock.findChild<QLabel *>(QStringLiteral("logCountLabel"));
+    QVERIFY(browser != nullptr && countLabel != nullptr);
+
+    // L48：真实错误文案不含“失败/错误/异常/超时”四个词，靠 LogBus 级别命中。
+    bus.post(QStringLiteral("候补结果缺少候补单号"), core::LogBus::LevelError);
+    // 反向样本：普通信息里恰好含“错误”二字，不得被误判为错误。
+    bus.post(QStringLiteral("提示：这是一条含错误二字的普通说明"), core::LogBus::LevelInfo);
+    QApplication::processEvents();
+
+    QComboBox *filterCb = nullptr;
+    for (QComboBox *cb : dock.findChildren<QComboBox *>()) {
+        if (cb->findData(QStringLiteral("error")) >= 0) {
+            filterCb = cb;
+        }
+    }
+    QVERIFY(filterCb != nullptr);
+    filterCb->setCurrentIndex(filterCb->findData(QStringLiteral("error")));
+    QApplication::processEvents();
+
+    const QString shown = browser->toPlainText();
+    QVERIFY2(shown.contains(QStringLiteral("候补结果缺少候补单号")), qPrintable(shown));
+    QVERIFY2(!shown.contains(QStringLiteral("普通说明")), qPrintable(shown));
+    QVERIFY(countLabel->text().contains(QStringLiteral("1 / 2")));
+
+    // focusErrorLogs：有结构化 Error 时切到只看错误，且能找到这条无关键词错误。
+    dock.clearLog();
+    QApplication::processEvents();
+    filterCb->setCurrentIndex(filterCb->findData(QStringLiteral("all")));
+    bus.post(QStringLiteral("普通信息两条之一"), core::LogBus::LevelInfo);
+    bus.post(QStringLiteral("普通信息两条之二"), core::LogBus::LevelInfo);
+    QApplication::processEvents();
+    dock.focusErrorLogs();
+    QApplication::processEvents();
+    QCOMPARE(filterCb->currentData().toString(), QStringLiteral("all"));
+
+    bus.post(QStringLiteral("缺少关键回包字段"), core::LogBus::LevelError);
+    QApplication::processEvents();
+    dock.focusErrorLogs();
+    QApplication::processEvents();
+    QCOMPARE(filterCb->currentData().toString(), QStringLiteral("error"));
+    QVERIFY(browser->toPlainText().contains(QStringLiteral("缺少关键回包字段")));
+    dock.hide();
+}
+
+void ShellSmokeTest::settingDialogEscPersistsGeometryAndLastTab()
+{
+    ConfigData config;
+    core::ConfigService settings;
+    core::LogBus logBus;
+    net::NetworkExecutor executor;
+    app::NotificationService notifications(&executor, nullptr, &config, &logBus);
+
+    const int targetTab = 3;
+    {
+        SettingDialog dialog(&notifications, &config, settings);
+        dialog.setUp();
+        dialog.resize(780, 520);
+        dialog.move(120, 130);
+        dialog.show();
+        QTabWidget *tabs = dialog.findChild<QTabWidget *>(QStringLiteral("settingsTabs"));
+        QVERIFY(tabs != nullptr && tabs->count() > targetTab);
+        tabs->setCurrentIndex(targetTab);
+        QApplication::processEvents();
+
+        // L78：Esc 走 reject()→done()，不触发 closeEvent，也必须落盘几何与页签。
+        QTest::keyClick(&dialog, Qt::Key_Escape);
+        QApplication::processEvents();
+        QVERIFY(!dialog.isVisible());
+        QCOMPARE(settings.value(core::kSettingsDialogTabIndex).toInt(), targetTab);
+        const QByteArray savedGeo = settings.value(core::kSettingsDialogGeometry).toByteArray();
+        QVERIFY(!savedGeo.isEmpty());
+    }
+
+    SettingDialog reopened(&notifications, &config, settings);
+    reopened.setUp();
+    QTabWidget *tabs2 = reopened.findChild<QTabWidget *>(QStringLiteral("settingsTabs"));
+    QVERIFY(tabs2 != nullptr);
+    QCOMPARE(tabs2->currentIndex(), targetTab);
+}
+
+void ShellSmokeTest::paymentFailureAndAboutUseUserFacingText()
+{
+    ConfigData config;
+    core::ConfigService configService;
+    core::LogBus logBus;
+    net::NetworkExecutor executor;
+    NetMetrics metrics;
+    FakeSupportService support;
+    FakeLoginService login;
+    FakePayService pay;
+    FakeQueryService query;
+    FakeOrderFlowService orderFlow;
+
+    QList<QPair<QString, int>> busEntries;
+    connect(&logBus, &core::LogBus::messageLogged, &logBus,
+            [&busEntries](const QDateTime &, const QString &msg, int level) {
+                busEntries.append(qMakePair(msg, level));
+            });
+
+    MainWindow window(&executor, &metrics, &logBus, &support, &login, &pay,
+                      &query, &orderFlow, &config, configService, nullptr);
+    window.show();
+    QApplication::processEvents();
+
+    QLabel *toast = window.findChild<QLabel *>(QStringLiteral("toast"));
+    QVERIFY(toast != nullptr);
+
+    emit pay.paymentFinished(core::payflow::PayIdle, QStringLiteral("session-expired"),
+                             QStringLiteral("登录状态已失效"));
+    QApplication::processEvents();
+    QString statusMsg = window.statusBar()->currentMessage();
+    QVERIFY(!statusMsg.isEmpty());
+    QVERIFY(!statusMsg.contains(QStringLiteral("session-expired")));
+    QVERIFY(!statusMsg.contains(QStringLiteral("[session-expired]")));
+    QVERIFY(!toast->text().contains(QStringLiteral("session-expired")));
+    QVERIFY(window.statusBar()->currentMessage().contains(QStringLiteral("登录")));
+
+    // 原始枚举 token 只出现在诊断日志中，且带结构化 Error 级别。
+    bool rawTokenLoggedAsError = false;
+    for (const auto &entry : busEntries) {
+        if (entry.first.contains(QStringLiteral("session-expired"))
+            && entry.second >= core::LogBus::LevelError) {
+            rawTokenLoggedAsError = true;
+        }
+    }
+    QVERIFY(rawTokenLoggedAsError);
+
+    emit pay.paymentFinished(core::payflow::PayIdle, QStringLiteral("transient"), QString());
+    QApplication::processEvents();
+    statusMsg = window.statusBar()->currentMessage();
+    QVERIFY(statusMsg.contains(QStringLiteral("网络")));
+    QVERIFY(!statusMsg.contains(QStringLiteral("transient")));
+    QVERIFY(!toast->text().contains(QStringLiteral("transient")));
+
+    // L67：快捷键用 QKeySequence 规范化，菜单省略号统一为 …，不再混用三个半角点。
+    QAction *quitAction = findActionByShortcut(&window, QKeySequence(Qt::CTRL | Qt::Key_Q));
+    QVERIFY(quitAction != nullptr);
+    const QList<QAction *> menuActions = window.findChildren<QAction *>();
+    QVERIFY(menuActions.size() > 5);
+    for (QAction *a : menuActions) {
+        QVERIFY2(!a->text().contains(QStringLiteral("...")), qPrintable(a->text()));
+    }
+
+    // L75：关于对话框文案与 GPL-3.0 一致、无字面 && / 半角句号，mailto 可点击。
+    bool aboutChecked = false;
+    QTimer timer;
+    timer.setSingleShot(true);
+    connect(&timer, &QTimer::timeout, &window, [&window, &aboutChecked]() {
+        for (QWidget *w : QApplication::topLevelWidgets()) {
+            QMessageBox *box = qobject_cast<QMessageBox *>(w);
+            if (box == nullptr || !box->isVisible()) {
+                continue;
+            }
+            QLabel *label = box->findChild<QLabel *>(QStringLiteral("qt_msgbox_label"));
+            if (label != nullptr) {
+                const QString html = label->text();
+                aboutChecked = html.contains(QStringLiteral("mailto:gethelp@88.com"))
+                               && html.contains(QStringLiteral("GPL-3.0"))
+                               && html.contains(QStringLiteral("获取帮助与问题反馈"))
+                               && !html.contains(QStringLiteral("&&"))
+                               && !html.contains(QStringLiteral("仅限于个人使用"))
+                               && !html.contains(QStringLiteral("使用."));
+                QVERIFY(label->openExternalLinks());
+            }
+            box->close();
+        }
+    });
+    timer.start(50);
+    QAction *aboutAction = nullptr;
+    for (QAction *a : window.findChildren<QAction *>()) {
+        if (a->text() == QStringLiteral("关于…")) aboutAction = a;
+    }
+    QVERIFY(aboutAction != nullptr);
+    aboutAction->trigger();
+    QVERIFY(aboutChecked);
+}
+
+
+
+void ShellSmokeTest::candidatePageLabelsHintsAndDuplicateRule()
+{
+    ConfigData config;
+    const QDate today = QDate::currentDate();
+    config.userConfig.tourDate = today.addDays(2).toString(QStringLiteral("yyyy-MM-dd"));
+    core::ConfigService service;
+    service.setValue(core::kCandidateSettingCandidateTicket, true);
+    service.setValue(core::kCandidateSettingExtraDateEn, true);
+    service.setValue(core::kCandidateSettingExtraDate2En, true);
+    service.setValue(core::kCandidateSettingExtraDate,
+                     today.addDays(3).toString(QStringLiteral("yyyy-MM-dd")));
+    service.setValue(core::kCandidateSettingExtraDate2,
+                     today.addDays(4).toString(QStringLiteral("yyyy-MM-dd")));
+
+    QTabWidget tabs;
+    app::CandidateSettingsPage page(service, &config, nullptr);
+    page.build(&tabs);
+    QWidget *root = tabs.widget(0);
+    QVERIFY(root != nullptr);
+
+    QGroupBox *group = nullptr;
+    for (QGroupBox *g : root->findChildren<QGroupBox *>()) {
+        if (g->title() == QStringLiteral("候补策略")) {
+            group = g;
+        }
+    }
+    QVERIFY(group != nullptr);
+    QComboBox *endCombo = root->findChild<QComboBox *>(QStringLiteral("candidateEndTimeCombo"));
+    QVERIFY(endCombo != nullptr && group->isAncestorOf(endCombo));
+
+    QCheckBox *cb1 = root->findChild<QCheckBox *>(QStringLiteral("extraCandidateDate1Cb"));
+    QCheckBox *cb2 = root->findChild<QCheckBox *>(QStringLiteral("extraCandidateDate2Cb"));
+    QDateEdit *d1 = root->findChild<QDateEdit *>(QStringLiteral("extraCandidateDate1Edit"));
+    QDateEdit *d2 = root->findChild<QDateEdit *>(QStringLiteral("extraCandidateDate2Edit"));
+    QLabel *dupHint = root->findChild<QLabel *>(QStringLiteral("candidateDateDuplicateHint"));
+    QLabel *strategyHint = root->findChild<QLabel *>(QStringLiteral("candidateStrategyHint"));
+    QVERIFY(cb1 && cb2 && d1 && d2 && dupHint && strategyHint);
+    QCOMPARE(cb1->text(), QStringLiteral("额外候补日期 1："));
+    QCOMPARE(cb2->text(), QStringLiteral("额外候补日期 2："));
+    for (QCheckBox *cb : root->findChildren<QCheckBox *>()) {
+        QVERIFY(!cb->text().contains(QStringLiteral("顺位")));
+        QVERIFY(!cb->text().contains(QStringLiteral("额外的候补日期：")));
+    }
+    for (const char *obj : {"onlyCandidateCb", "prioCandidateCb", "forceCandidateCb"}) {
+        QCheckBox *cb = root->findChild<QCheckBox *>(QString::fromLatin1(obj));
+        QVERIFY(cb != nullptr);
+        QVERIFY(!cb->toolTip().isEmpty());
+        QVERIFY(!cb->accessibleDescription().isEmpty());
+    }
+    QVERIFY(strategyHint->text().contains(QStringLiteral("并非三选一")));
+
+    // 初始无重复：非错误态。
+    QCOMPARE(dupHint->property("state").toString(), QStringLiteral("pending"));
+
+    // 日期 1 与乘车日期相同 -> 明确提示将被忽略。
+    d1->setDate(today.addDays(2));
+    QApplication::processEvents();
+    QCOMPARE(dupHint->property("state").toString(), QStringLiteral("error"));
+    QVERIFY(dupHint->text().contains(QStringLiteral("额外候补日期 1 与乘车日期相同")));
+
+    // 日期 2 与日期 1 取值相同 -> 日期 2 被忽略（后端非顺位，但去重真实存在）。
+    d1->setDate(today.addDays(3));
+    d2->setDate(today.addDays(3));
+    QApplication::processEvents();
+    QCOMPARE(dupHint->property("state").toString(), QStringLiteral("error"));
+    QVERIFY(dupHint->text().contains(QStringLiteral("额外候补日期 2 与额外候补日期 1 相同")));
+
+    // 改成互不相同的非乘车日 -> 恢复普通说明。
+    d2->setDate(today.addDays(4));
+    QApplication::processEvents();
+    QCOMPARE(dupHint->property("state").toString(), QStringLiteral("pending"));
+}
+
+void ShellSmokeTest::settingsPagesGridAndRightAlignedFormLayouts()
+{
+    ConfigData config;
+    core::ConfigService service;
+
+    {
+        QTabWidget tabs;
+        app::GeneralSettingsPage page(service, &config, nullptr);
+        page.build(&tabs);
+        QWidget *root = tabs.widget(0);
+        QVERIFY(root != nullptr);
+        QCheckBox *allCb = root->findChild<QCheckBox *>(QStringLiteral("trainTypeAllCb"));
+        QVERIFY(allCb != nullptr);
+        QGridLayout *grid = nullptr;
+        for (QGridLayout *g : root->findChildren<QGridLayout *>()) {
+            if (g->indexOf(allCb) >= 0) {
+                grid = g;
+            }
+        }
+        QVERIFY(grid != nullptr && grid->rowCount() >= 3);
+        int row = -1, col = -1, rspan = 0, cspan = 0;
+        grid->getItemPosition(grid->indexOf(allCb), &row, &col, &rspan, &cspan);
+        QCOMPARE(row, 0);
+        QCOMPARE(col, 0);
+        // 窄宽（640px）下车型网格不发生横向重叠。
+        root->resize(640, 500);
+        grid->activate();
+        QCheckBox *other = nullptr;
+        for (QCheckBox *cb : root->findChildren<QCheckBox *>()) {
+            if (cb != allCb && grid->indexOf(cb) >= 0) {
+                if (!other || cb->mapTo(root, QPoint(0, 0)).x() > other->mapTo(root, QPoint(0, 0)).x()) {
+                    other = cb;
+                }
+            }
+        }
+        QVERIFY(other != nullptr);
+        QVERIFY(other->mapTo(root, QPoint(0, 0)).x() >= allCb->mapTo(root, QPoint(0, 0)).x());
+    }
+
+    {
+        QTabWidget tabs;
+        app::NotifySettingsPage page(service, &config, nullptr);
+        page.build(&tabs);
+        QWidget *root = tabs.widget(0);
+        QVERIFY(root != nullptr && root->findChild<QFormLayout *>() != nullptr);
+        for (const char *txt : {"发件人", "授权码", "收件人", "SMTP 服务器", "SMTP 端口"}) {
+            QLabel *found = nullptr;
+            for (QLabel *la : root->findChildren<QLabel *>()) {
+                if (la->text() == QString::fromUtf8(txt)) {
+                    found = la;
+                }
+            }
+            QVERIFY2(found != nullptr, txt);
+            QVERIFY(found->alignment() & Qt::AlignRight);
+            QVERIFY(found->buddy() != nullptr);
+        }
+    }
+
+    {
+        QTabWidget tabs;
+        app::CdnSettingsPage page(service, &config, nullptr);
+        page.build(&tabs);
+        QWidget *root = tabs.widget(0);
+        QVERIFY(root != nullptr && root->findChild<QFormLayout *>() != nullptr);
+        for (const char *txt : {"代理端口", "解析方式", "地域", "可选 CDN 节点"}) {
+            QLabel *found = nullptr;
+            for (QLabel *la : root->findChildren<QLabel *>()) {
+                if (la->text() == QString::fromUtf8(txt)) {
+                    found = la;
+                }
+            }
+            QVERIFY2(found != nullptr, txt);
+            QVERIFY(found->alignment() & Qt::AlignRight);
+            QVERIFY(found->buddy() != nullptr);
+        }
+    }
+}
+
+void ShellSmokeTest::paymentFailureUserTextChineseMapping()
+{
+    const char *tokens[] = {"transient", "session-expired", "business-rejected",
+                            "protocol", "fatal", "unknown-token", "session_expired_v2"};
+    for (const char *raw : tokens) {
+        const QString token = QString::fromLatin1(raw);
+        const QString text = app::paymentFailureUserText(token);
+        QVERIFY(!text.isEmpty());
+        QVERIFY(!text.contains(token));
+        bool hasHan = false;
+        for (const QChar &ch : text) {
+            if (ch.unicode() >= 0x4E00 && ch.unicode() <= 0x9FFF) {
+                hasHan = true;
+                break;
+            }
+        }
+        QVERIFY2(hasHan, qPrintable(text));
+    }
+    QVERIFY(app::paymentFailureUserText(QStringLiteral("session-expired")).contains(QStringLiteral("登录")));
+    QVERIFY(app::paymentFailureUserText(QStringLiteral("transient")).contains(QStringLiteral("超时")));
 }
 
 int main(int argc, char *argv[])

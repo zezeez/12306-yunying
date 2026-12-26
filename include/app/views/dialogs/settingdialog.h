@@ -51,6 +51,9 @@ public:
     QVector<bool> visibleTrainTypes() const;
 
 public slots:
+    // L78：Close/X/Esc 三路汇聚点，统一保存窗口几何与上次页签。
+    void done(int result) override;
+
     // 清单里的「编辑」请求：直接落到对应页签并打开窗口。
     void showSettingsPage(const QString &pageKey);
 

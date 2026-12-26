@@ -41,11 +41,13 @@ FlowController::CheckDecision FlowController::classifyCheckFailure(core::orderfl
         return CheckDecision::Proceed;
     }
     const QString category = QString::fromLatin1(core::failureCategoryName(check.category));
+    // L48：步骤失败写入结构化 Error 级别，原始类别 token 仅留在日志供诊断。
     logMessage(_("%1步骤[%2]失败：%3 / %4%5")
                    .arg(strategy.domain(), stageName,
                         QString::fromLatin1(core::replyKindName(check.kind)),
                         category,
-                        check.detail.isEmpty() ? QString() : _("（%1）").arg(check.detail)));
+                        check.detail.isEmpty() ? QString() : _("（%1）").arg(check.detail)),
+               core::LogBus::LevelError);
 
     // 重定向只是"本次响应不算数"，不是失败；最终响应会回到同一个 handler。
     if (check.isRedirect()) {

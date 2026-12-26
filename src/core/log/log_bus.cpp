@@ -15,7 +15,7 @@ LogBus::LogBus(QObject *parent) : QObject(parent)
 {
 }
 
-void LogBus::post(const QString &message)
+void LogBus::post(const QString &message, int level)
 {
     // 时间戳必须在生产端（post 调用线程）取：跨线程排队后 UI 忙时多条日志
     // 会挤在同一处理时刻，用接收时刻会丢失真实顺序。
@@ -28,29 +28,29 @@ void LogBus::post(const QString &message)
         // 才暂存——此时 emit 等于永久丢弃。一旦有人订阅（含测试直接 connect），
         // 立即 emit，保持 LogBus 一贯的"订阅即得"语义。
         QMutexLocker locker(&m_bufferMutex);
-        if (!m_flushed && receivers(SIGNAL(messageLogged(QDateTime,QString))) == 0) {
+        if (!m_flushed && receivers(SIGNAL(messageLogged(QDateTime,QString,int))) == 0) {
             if (m_buffer.size() >= kMaxBufferedLogs) {
                 m_buffer.removeFirst();
             }
-            m_buffer.append(Entry{timestamp, message});
+            m_buffer.append(Entry{timestamp, message, level});
             return;
         }
         locker.unlock();
-        emit messageLogged(timestamp, message);
+        emit messageLogged(timestamp, message, level);
         return;
     }
-    QMetaObject::invokeMethod(this, [this, timestamp, message]() {
+    QMetaObject::invokeMethod(this, [this, timestamp, message, level]() {
         // 跨线程排队的日志落到 LogBus 线程后，按同一规则判订阅者。
         QMutexLocker locker(&m_bufferMutex);
-        if (!m_flushed && receivers(SIGNAL(messageLogged(QDateTime,QString))) == 0) {
+        if (!m_flushed && receivers(SIGNAL(messageLogged(QDateTime,QString,int))) == 0) {
             if (m_buffer.size() >= kMaxBufferedLogs) {
                 m_buffer.removeFirst();
             }
-            m_buffer.append(Entry{timestamp, message});
+            m_buffer.append(Entry{timestamp, message, level});
             return;
         }
         locker.unlock();
-        emit messageLogged(timestamp, message);
+        emit messageLogged(timestamp, message, level);
     }, Qt::QueuedConnection);
 }
 
@@ -67,9 +67,9 @@ void LogBus::flushBuffered()
         m_flushed = true;
         pending.swap(m_buffer);
     }
-    // 按生产顺序回放，保留生产端时间戳。
+    // 按生产顺序回放，保留生产端时间戳与结构化级别。
     for (const Entry &entry : pending) {
-        emit messageLogged(entry.timestamp, entry.message);
+        emit messageLogged(entry.timestamp, entry.message, entry.level);
     }
 }
 

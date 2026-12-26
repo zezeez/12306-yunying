@@ -68,7 +68,7 @@ PATHS = {
     "notifysvc": "src/app/services/notificationservice.cpp",
     "generalpage": "src/app/views/dialogs/settings/generalsettingspage.cpp",
     "grabpage": "src/app/views/dialogs/settings/grabsettingspage.cpp",
-    "candpage": "src/app/views/dialogs/settings/candidatesettingspage.cpp",
+        "candpage": "src/app/views/dialogs/settings/candidatesettingspage.cpp",
     "schema": "src/core/config/config_schema.cpp",
     "grabdomain": "include/core/domain/grab_setting.h",
     "qss": "resources/qss/main.qss",
@@ -76,6 +76,16 @@ PATHS = {
     "barchart": "src/app/charts/barchart.cpp",
     "paypage": "src/app/views/dialogs/settings/paysettingspage.cpp",
     "traintable": "src/app/views/widgets/traintablewidget.cpp",
+    "settingdialog_h": "include/app/views/dialogs/settingdialog.h",
+    "settingdialog": "src/app/views/dialogs/settingdialog.cpp",
+    "cdnpage": "src/app/views/dialogs/settings/cdnsettingspage.cpp",
+    "mw": "src/app/shell/mainwindow.cpp",
+    "logindlg": "src/app/views/dialogs/logindialog.cpp",
+    "grabctrl": "src/app/presentation/grabcontroller.cpp",
+    "msgmap": "src/app/presentation/analysismessages.cpp",
+    "bus_h": "include/core/log/log_bus.h",
+    "logdock_h": "include/app/views/widgets/logdock.h",
+    "tests_shell": "tests/app/shell/tst_mainwindow_shell.cpp",
 }
 
 
@@ -264,6 +274,117 @@ def findings_from_texts(raw: dict[str, str]) -> list[str]:
     if "CANCANDIDATE(previousType) != cell.candidateAllowed" not in tt or "applySeatColor" not in tt:
         problems.append("traintablewidget.cpp writeRow(): 文本不变但候补位翻转时须重刷前景色（L79）")
 
+
+    # ---- L51：补全弹层最小宽度 260 与无匹配占位项 ----
+    ce_t = texts["completer"]
+    ce_upd2 = function_body(ce_t, "void InputCompleter::update")
+    if "kPopupMinWidth = 260" not in ce_t or "setMinimumWidth(kPopupMinWidth)" not in ce_t:
+        problems.append("completeredit.cpp: 补全弹层须设最小宽度 260（L51）")
+    if "m_placeholder" not in ce_upd2 or "placeholderText()" not in ce_upd2:
+        problems.append("completeredit.cpp update(): 无匹配时须显示占位项（L51）")
+
+    # ---- L59 / L68 / L77：起售对话框标题/图标/buddy/滚动可选中换行/中性状态与换乘整除 ----
+    st_t = texts["selltime"]
+    for token in ('setWindowTitle(tr("起售时间查询"))', "setWindowIcon(", "setBuddy(queryStaLe)",
+                  "QScrollArea", "setWordWrap(true)", "TextSelectableByMouse",
+                  "TextSelectableByKeyboard"):
+        if token not in st_t:
+            problems.append(f"selltimequerydialog.cpp: 缺少 {token}（L59/L68）")
+    if '"formError"' in st_t or "m_queryPb->click(" in st_t:
+        problems.append("selltimequerydialog.cpp: 状态不得套用 formError，且不得叠加 query 按钮 click（L59/L68）")
+    lt = function_body(st_t, "void SellTimeQueryDialog::queryLcTimeReply")
+    if "entry.relayMinutes / 60" not in lt or "entry.relayMinutes > 60" in lt:
+        problems.append("selltimequerydialog.cpp queryLcTimeReply(): 小时须用 relayMinutes / 60 整除（L77）")
+
+    # ---- L68：历史提交对话框标题与浏览器 accessibleName ----
+    ld_t = texts["logdock"]
+    if 'm_historyDialog->setWindowTitle(tr("历史提交记录"))' not in ld_t \
+            or "m_historyBrowser->setAccessibleName(" not in ld_t:
+        problems.append("logdock.cpp: 历史提交对话框须有窗口标题与浏览器 accessibleName（L68）")
+
+    # ---- L62：候补页额外日期命名、策略说明/互斥提示、分组标题与真实忽略规则 ----
+    cd_t = texts["candpage"]
+    if 'tr("额外候补日期 1：")' not in cd_t or 'tr("额外候补日期 2：")' not in cd_t \
+            or "额外的候补日期：" in cd_t or "顺位" in cd_t:
+        problems.append("candidatesettingspage.cpp: 两个额外日期须命名为额外候补日期 1/2，禁称顺位（L62）")
+    if "QGroupBox(tr(\"候补策略\"))" not in cd_t or "outLayout->addLayout(hlayout)" in cd_t:
+        problems.append("candidatesettingspage.cpp: 分组须有标题“候补策略”且截止时间移入分组内（L62）")
+    if not all(tok in cd_t for tok in ("onlyCandidateCB->setToolTip", "prioCandidateCB->setToolTip",
+                                     "forceCandidateCB->setToolTip", "candidateStrategyHint")):
+        problems.append("candidatesettingspage.cpp: 三个策略复选框须各有说明与互斥关系提示（L62）")
+    if "d1 == tourDate" not in cd_t or "d2 == d1" not in cd_t or "candidateDateDuplicateHint" not in cd_t:
+        problems.append("candidatesettingspage.cpp: 重复日期提示须按 tourDate / 日期 1 真实规则校验（L62）")
+
+    # ---- L63：General 车型网格与 Notify/CDN QFormLayout 右对齐标签、按钮右对齐 ----
+    gp_t = texts["generalpage"]
+    if "QGridLayout" not in gp_t or "typeGrid->addWidget(cbAll" not in gp_t or 'tr("时间同步")' not in gp_t:
+        problems.append("generalsettingspage.cpp: 车型须用 QGridLayout 排列并补分组标题（L63）")
+    mp_t = texts["mailpage"]
+    if "QFormLayout" not in mp_t or "setLabelAlignment(Qt::AlignRight" not in mp_t \
+            or "label->setAlignment(Qt::AlignRight" not in mp_t \
+            or "hlayout1->addWidget(testMail);\n    hlayout1->addStretch();" in mp_t:
+        problems.append("notifysettingspage.cpp: 须用 QFormLayout 右对齐标签且测试按钮右对齐（L63）")
+    cdn_t = texts["cdnpage"]
+    if "QFormLayout" not in cdn_t or "setLabelAlignment(Qt::AlignRight" not in cdn_t \
+            or "label->setBuddy(field)" not in cdn_t:
+        problems.append("cdnsettingspage.cpp: 须用 QFormLayout 右对齐标签并绑定 buddy（L63）")
+
+    # ---- L78：SettingDialog 在 done() 汇聚点保存窗口位置与页签 ----
+    if "void done(int result) override;" not in texts["settingdialog_h"]:
+        problems.append("settingdialog.h: 须声明 done(int) override（L78）")
+    done_b = function_body(texts["settingdialog"], "void SettingDialog::done")
+    if "kSettingsDialogGeometry" not in done_b or "kSettingsDialogTabIndex" not in done_b:
+        problems.append("settingdialog.cpp done(): 须写入 kSettingsDialogGeometry 与 kSettingsDialogTabIndex（L78）")
+
+    # ---- L67：支付/登录失败用户文案、快捷键与省略号/术语 ----
+    mw_t = texts["mw"]
+    pf_pos = mw_t.find("paymentFinished")
+    pf_blk = mw_t[pf_pos:pf_pos + 1500] if pf_pos >= 0 else ""
+    if "paymentFailureUserText" not in mw_t or "paymentFailureUserText" not in pf_blk:
+        problems.append("mainwindow.cpp: paymentFinished 须经 paymentFailureUserText 映射中文（L67）")
+    if 'tr("Ctrl+Q")' in mw_t or "QKeySequence(Qt::CTRL | Qt::Key_Q)" not in mw_t \
+            or 'tr("...")' in mw_t or '..."' in "".join(
+                line for line in mw_t.splitlines() if "new QAction(tr(" in line):
+        problems.append("mainwindow.cpp: 快捷键须用 QKeySequence(Qt::CTRL|Qt::Key_Q) 且菜单省略号统一为 …（L67）")
+    ldg = texts["logindlg"]
+    if "当前登录状态暂不接受该操作" not in ldg or "不接受该操作（%1）" in ldg:
+        problems.append("logindialog.cpp: loginFlowRejected 不得向用户拼内部 event token（L67）")
+    mm = texts["msgmap"]
+    if not all(tok in mm for tok in ("paymentFailureUserText", "session-expired", "transient",
+                                    "business-rejected")):
+        problems.append("analysismessages.cpp: paymentFailureUserText 须覆盖各 FailureCategory 中文文案（L67）")
+
+    # ---- L74：开始抢票确认栏括号与富文本转义 ----
+    gph = function_body(texts["grabctrl"], "QString GrabController::grabPromptHtml")
+    if "core::trainKeyText(train[i])" not in gph or "remove(" in gph or "trainLabelBody" in gph:
+        problems.append("grabcontroller.cpp grabPromptHtml(): 须直接用 trainKeyText 完整括号摘要且禁删括号（L74）")
+    if ".toHtmlEscaped()" not in gph:
+        problems.append("grabcontroller.cpp grabPromptHtml(): 所有插值字段须 toHtmlEscaped（L74）")
+
+    # ---- L75：关于对话框措辞、全角标点与 mailto ----
+    ab_b = function_body(mw_t, "void MainWindow::about")
+    if not all(tok in ab_b for tok in ("GPL-3.0", "mailto:gethelp@88.com", "获取帮助与问题反馈")):
+        problems.append("mainwindow.cpp about(): 须与 GPL-3.0 一致并含 mailto 与获取帮助文案（L75）")
+    if "&&" in ab_b or "仅限于个人使用" in ab_b or "使用." in ab_b:
+        problems.append("mainwindow.cpp about(): 不得含字面 &&、半角句号或仅限个人使用旧措辞（L75）")
+
+    # ---- L48：LogBus 结构化级别驱动只看错误过滤 ----
+    if "LevelError" not in texts["bus_h"] or "int level" not in texts["bus_h"]:
+        problems.append("log_bus.h: LogBus 须提供 LevelError 级别常量并在信号携带 level（L48）")
+    lmf = function_body(ld_t, "bool LogDock::lineMatchesFilter")
+    if "LevelError" not in lmf:
+        problems.append("logdock.cpp lineMatchesFilter(): 只看错误须按 LogBus 级别过滤（L48）")
+
+    for slot in ("completerPopupMinWidthAndNoMatchPlaceholder",
+                 "sellTimeDialogPresentationAndRelayHourBoundary"):
+        if slot not in texts["tests"]:
+            problems.append(f"tst_widgets.cpp: 缺少 {slot} 回归用例")
+    for slot in ("candidatePageLabelsHintsAndDuplicateRule",
+                 "settingsPagesGridAndRightAlignedFormLayouts",
+                 "paymentFailureUserTextChineseMapping"):
+        if slot not in texts["tests_shell"]:
+            problems.append(f"tst_mainwindow_shell.cpp: 缺少 {slot} 回归用例")
+
     return problems
 
 
@@ -277,6 +398,8 @@ def selftest() -> bool:
         """,
         "linechart_h": "void reject() override; void keyPressEvent(QKeyEvent *event) override;",
         "logdock": """
+            bool LogDock::lineMatchesFilter(const QString &line, int level) const { if (m_filterMode == "error") return level >= core::LogBus::LevelError; return true; }
+            void setupHistory() { m_historyDialog->setWindowTitle(tr("历史提交记录")); m_historyBrowser->setAccessibleName(tr("历史提交记录列表")); }
             void LogDock::setup() {
                 m_latencyChart->setWindowFlags(Qt::Widget);
                 const char *n = "logFilterEmptyHint"; (void)n;
@@ -289,7 +412,7 @@ def selftest() -> bool:
             void LogDock::refreshFilterFeedback() { positionFilterEmptyLabel(); }
         """,
         "completer": """
-            void InputCompleter::update(const QByteArray &w) { complete(); setCurrentRow(0); popup()->setCurrentIndex(first); }
+            constexpr int kPopupMinWidth = 260; void InputCompleter::update(const QByteArray &w) { complete(); setCurrentRow(0); popup()->setCurrentIndex(first); popup()->setMinimumWidth(kPopupMinWidth); if (empty) { m_placeholder = true; items.append(placeholderText()); } }
             void CompleteEdit::insertCompletion(const QString &c) { setText(c); emit editingFinished(); }
             void CompleteEdit::keyPressEvent(QKeyEvent *e) {
                 switch (e->key()) {
@@ -300,7 +423,15 @@ def selftest() -> bool:
             bool CompleteEdit::event(QEvent *e) { if (Qt::Key_Tab || Qt::Key_Backtab) { c->popup()->hide(); } return QLineEdit::event(e); }
         """,
         "querypanel": "connect(m_fromLe, &CompleteEdit::returnPressed, this, []() {});",
-        "selltime": "queryStaLe->setCompleter(ic); connect(queryStaLe, &QLineEdit::returnPressed, this, &SellTimeQueryDialog::queryScName);",
+        "selltime": """
+            void setup() {
+                queryStaLe->setCompleter(ic); connect(queryStaLe, &QLineEdit::returnPressed, this, &SellTimeQueryDialog::queryScName);
+                setWindowTitle(tr("起售时间查询")); setWindowIcon(icn); la->setBuddy(queryStaLe);
+                QScrollArea *sc = new QScrollArea; msgLabel->setObjectName("sellTimeStatusLabel"); msgLabel->setWordWrap(true);
+                dispLabel->setWordWrap(true); dispLabel->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+            }
+            void SellTimeQueryDialog::queryLcTimeReply() { hours = entry.relayMinutes / 60; minutes = entry.relayMinutes % 60; }
+        """,
         "seat": """
             void SeatDialog::syncSeatVisual() { seat->setPixmap(px); seat->setProperty("selected", chosen); seat->setAccessibleDescription(d); seat->style()->unpolish(seat); seat->style()->polish(seat); }
             void SeatDialog::showSeatType(int index) { syncSeatVisual(); }
@@ -315,16 +446,24 @@ def selftest() -> bool:
             bool NotifySettingsPage::validateReceivers(bool r) { if (bad) { return false; } return true; }
             void NotifySettingsPage::sendTestMail() { if (!validateReceivers(true)) return; m_notifications->sendTestMail(); }
             void build() { emailTestMsgLa->setObjectName(QStringLiteral("notifyTestStatus")); w->setEnabled(enabled); validateReceivers(true); ConfigWriteGuard g; notifyEmailCB; setText(tr("已提交，未能确认送达状态")); }
+            QFormLayout *f = new QFormLayout; f->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter); label->setAlignment(Qt::AlignRight);
+            hlayout1->addStretch(); hlayout1->addWidget(testMail);
         """,
         "wxpage": 'wxNotifyLabel->setObjectName(QStringLiteral("notifyTestStatus")); m_testTimer->setInterval(20 * 1000); setText(tr("已提交，未能确认送达状态")); ConfigWriteGuard g;',
         "notifysvc": 'void NotificationService::onWxNotifyStatus(const S &status) { if (!status.hasStatus) { emit wxNotifyStatus(m); return; } }',
         "generalpage": """
+            QGridLayout *typeGrid = new QGridLayout; typeGrid->addWidget(cbAll, 0, 0); new QGroupBox(tr("时间同步"));
             customLe->setReadOnly(true); customMusicClearButton; customHint; bool playMusic = true;
             QFileDialog::getOpenFileName(tab, tr("选择"), "./", tr("音频 (*.mp3 *.wav);;MP3 (*.mp3)"));
             if (fileName.isEmpty()) { return; }
         """,
         "grabpage": 'tr("接受增开列车（抢票）"); tr("抢票范围"); scopeLayout->addLayout(hlayout1); gbox->setLayout(vlayout1);',
-        "candpage": 'tr("接受增开列车（候补）"); kCandidateSettingExtraEndHour, 24; const QSignalBlocker blockStart(sbox1); sbox1->setValue(a); sbox2->setValue(b);',
+        "candpage": '''tr("接受增开列车（候补）"); kCandidateSettingExtraEndHour, 24; const QSignalBlocker blockStart(sbox1); sbox1->setValue(a); sbox2->setValue(b);
+            QGroupBox *gb = new QGroupBox(tr("候补策略")); extraCandidateDateCB = new QCheckBox(tr("额外候补日期 1：")); extraCandidateDateCB2 = new QCheckBox(tr("额外候补日期 2："));
+            onlyCandidateCB->setToolTip(a); prioCandidateCB->setToolTip(b); forceCandidateCB->setToolTip(c); candidateStrategyHint->setText(d);
+            refreshDuplicateHint = [&]() { if (d1 == tourDate || d2 == d1) candidateDateDuplicateHint->setText(msg); };
+            vlayout->addLayout(hlayout); groupBox->setLayout(hlayout);
+        ''',
         "schema": "{ kCandidateSettingExtraEndHour, ConfigValueType::Int, QVariant(24) },",
         "grabdomain": "int extraCandidateEndHour = 24;",
         "qss": 'QLabel#notifyTestStatus {} QLabel#notifyTestStatus[state="error"] {} QLabel#notifyTestStatus[state="success"] {} QLabel#notifyTestStatus[state="pending"] {}',
@@ -337,6 +476,8 @@ def selftest() -> bool:
             void paySettingsPageBankNamesAndCurrentTitleSync();
             void seatCandidateFlipRefreshesColorInWriteRow();
             void lineChartHidesEmptyLegendByDefault();
+            void completerPopupMinWidthAndNoMatchPlaceholder();
+            void sellTimeDialogPresentationAndRelayHourBoundary();
         """,
         "barchart": """
             QString barCategories() { return QStringLiteral("%1h"); }
@@ -352,6 +493,31 @@ def selftest() -> bool:
                 if (CANCANDIDATE(previousType) != cell.candidateAllowed) { applySeatColor(); }
             }
         """,
+        "settingdialog_h": "public slots: void done(int result) override;",
+        "settingdialog": "void SettingDialog::done(int result) { m_settings.setValue(kSettingsDialogGeometry, saveGeometry()); m_settings.setValue(kSettingsDialogTabIndex, m_tabWidget->currentIndex()); }",
+        "cdnpage": 'QFormLayout *form = new QFormLayout; form->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter); label->setAlignment(Qt::AlignRight); label->setBuddy(field);',
+        "mw": """
+            void setupPay() {
+                connect(m_payService, &IPayService::paymentFinished, this, [this](auto st, const QString &category, const QString &detail) {
+                    const QString mapped = app::paymentFailureUserText(category); showToast(mapped); statusBar()->showMessage(mapped); m_logBus->post(mapped);
+                }, Qt::QueuedConnection);
+            }
+            void menus() { action = new QAction(tr("&退出…"), this); action->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Q)); }
+            void MainWindow::about() {
+                tr("<p>本程序基于 GPL-3.0 协议开源。</p>\n<p>获取帮助与问题反馈：<a href=\"mailto:gethelp@88.com\">gethelp@88.com</a></p>");
+            }
+        """,
+        "logindlg": 'const QString reason = tr("当前登录状态暂不接受该操作，请稍后重试");',
+        "grabctrl": """
+            QString GrabController::grabPromptHtml() const {
+                prompt += tr("日期：%1").arg(date.toHtmlEscaped());
+                for (int i = 0; i < count; i++) { trainSummaries.append(core::trainKeyText(train[i])); }
+            }
+        """,
+        "msgmap": 'QString paymentFailureUserText(const QString &c) { if (c == QLatin1String("transient")) return x; if (c == QLatin1String("session-expired")) return y; if (c == QLatin1String("business-rejected")) return z; }',
+        "bus_h": "static constexpr int LevelError = 2; void messageLogged(const QDateTime &timestamp, const QString &message, int level);",
+        "logdock_h": "",
+        "tests_shell": "void candidatePageLabelsHintsAndDuplicateRule(); void settingsPagesGridAndRightAlignedFormLayouts(); void paymentFailureUserTextChineseMapping();",
     }
     base = findings_from_texts(good)
     if base:
@@ -385,6 +551,24 @@ def selftest() -> bool:
         ("L64 可见当前标题缺失", "paypage", "支付方式（当前：%1）", "支付方式"),
         ("L79 候补翻转不重刷颜色", "traintable", "CANCANDIDATE(previousType) != cell.candidateAllowed", "false"),
         ("回归用例被删必红", "tests", "seatCandidateFlipRefreshesColorInWriteRow", "removedRegressionTest"),
+        ("L51 弹层最小宽度丢失", "completer", "kPopupMinWidth = 260", "kPopupMinWidth = 100"),
+        ("L51 无匹配占位项删除", "completer", "items.append(placeholderText())", ""),
+        ("L59 状态红样式回潮", "selltime", '"sellTimeStatusLabel"', '"formError"'),
+        ("L59 结果不可选中", "selltime", "TextSelectableByMouse", "NoTextSelection"),
+        ("L77 60分钟整除回退", "selltime", "entry.relayMinutes / 60", "entry.relayMinutes > 60 ? entry.relayMinutes / 60 : 0"),
+        ("L62 日期命名重名回潮", "candpage", 'tr("额外候补日期 2：")', 'tr("额外候补日期 1：")'),
+        ("L62 截止时间游离", "candpage", "vlayout->addLayout(hlayout); groupBox->setLayout(hlayout);", "groupBox->setLayout(hlayout); outLayout->addLayout(hlayout);"),
+        ("L63 Notify标签不右对齐", "mailpage", "label->setAlignment(Qt::AlignRight)", "label->setAlignment(Qt::AlignLeft)"),
+        ("L63 CDN改回HBox无表单", "cdnpage", "QFormLayout *form = new QFormLayout;", "QHBoxLayout *form = new QHBoxLayout;"),
+        ("L78 done未存页签", "settingdialog", "kSettingsDialogTabIndex", "kOtherKey"),
+        ("L67 支付token直出", "mw", "paymentFailureUserText(category)", "category"),
+        ("L67 快捷键写死字符串", "mw", "QKeySequence(Qt::CTRL | Qt::Key_Q)", 'tr("Ctrl+Q")'),
+        ("L67 登录拼event", "logindlg", "当前登录状态暂不接受该操作", "当前登录状态不接受该操作（%1）"),
+        ("L74 恢复删左括号", "grabctrl", "trainSummaries.append(core::trainKeyText(train[i]));", "trainSummaries.append(core::trainKeyText(train[i]).remove('('));"),
+        ("L74 去掉HTML转义", "grabctrl", "date.toHtmlEscaped()", "date"),
+        ("L75 恢复仅限个人使用", "mw", "GPL-3.0 协议开源", "仅限于个人使用 GPL-3.0"),
+        ("L48 改回中文词猜错误", "logdock", "return level >= core::LogBus::LevelError", "return line.contains(QStringLiteral(\"失败\"))"),
+        ("回归用例被删必红2", "tests_shell", "paymentFailureUserTextChineseMapping", "removedAnotherRegressionTest"),
     ]
     for name, key, old, new in cases:
         if old not in good[key]:

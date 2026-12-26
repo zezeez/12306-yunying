@@ -11,6 +11,7 @@
 class QInputMethodEvent;
 class QKeyEvent;
 class StationCompletionIndex;
+class StationCompletionModel;
 
 // 站名输入补全器。
 //
@@ -29,6 +30,9 @@ public:
 
     void update(const QByteArray &word);
     QString word() const { return QString::fromUtf8(m_word); }
+    // L51：无匹配时弹层显示的不可选中占位项文案。
+    QString placeholderText() const;
+    bool isPlaceholderVisible() const { return m_placeholder; }
 
     // 用户选中候选项时把站名交出去，由持有者记录使用次数。
     void noteActivated(const QString &completion);
@@ -38,7 +42,8 @@ signals:
 
 private:
     std::shared_ptr<const StationCompletionIndex> m_index;
-    QStringListModel m_model;
+    StationCompletionModel *m_model = nullptr;
+    bool m_placeholder = false;
     QByteArray m_word;
 };
 

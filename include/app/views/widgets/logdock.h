@@ -32,9 +32,9 @@ public:
     explicit LogDock(QWidget *parent = nullptr);
 
     // 带时间戳追加一条运行日志（时间戳取当前时刻；用于 UI 线程同步调用）。
-    void appendLog(const QString &text);
+    void appendLog(const QString &text, int level = 0);
     // 带颜色追加（用于需要强调的提示）。
-    void appendColorLog(const QString &text, const QColor &color);
+    void appendColorLog(const QString &text, const QColor &color, int level = 0);
 
     void updateLatency(int d);
     void showHistoryDialog();
@@ -56,17 +56,22 @@ protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
 
 private slots:
-    // 总线消息携带生产端时间戳，显示时不得改用当前时刻。
-    void onBusMessage(const QDateTime &timestamp, const QString &text);
+    // 总线消息携带生产端时间戳与级别，显示时不得改用当前时刻或按文案猜级别。
+    void onBusMessage(const QDateTime &timestamp, const QString &text, int level);
     // 全部/只看错误/只看抢票 + 关键字搜索，重放已缓存的日志行。
     void applyLogFilter();
     // #3：搜索框输入防抖到期后才重放日志（150–250ms）。
     void onSearchDebounced();
 
 private:
+    struct LogEntry {
+        QString line;
+        QColor color;
+        int level = 0;
+    };
     // 无效颜色表示普通日志：不写字符格式，跟随 QPlainTextEdit 的主题色。
-    void recordLine(const QString &line, const QColor &color = QColor());
-    bool lineMatchesFilter(const QString &line) const;
+    void recordLine(const QString &line, const QColor &color = QColor(), int level = 0);
+    bool lineMatchesFilter(const QString &line, int level) const;
     // P1-36：过滤后刷新"显示 N / 5000"计数与"没有匹配"占位。
     void refreshFilterFeedback();
     // #3：缓存当前筛选类别与规范化关键字，避免每行重复 tr()/trimmed()。
@@ -88,12 +93,11 @@ private:
     // #3：缓存的筛选状态（refreshFilterState 更新）。
     QString m_filterMode;
     QString m_filterKeyword;
-    QString m_errorWords[4];
     QString m_grabWords[2];
-    // 原始日志行与颜色：过滤时按这份缓存重放，不丢失历史。
+    // 原始日志行、颜色与级别：过滤时按这份缓存重放，不丢失历史。
     // 无效颜色是普通日志的标记，重放时继续跟随主题色。
     // 用 deque：超过上限时从头弹出行是 O(1)，QVector::remove(0, n) 要搬移整段。
-    std::deque<std::pair<QString, QColor>> m_logEntries;
+    std::deque<LogEntry> m_logEntries;
     int m_shownCount = 0;   // 当前筛选命中数（由增删行增量维护，不数文档块）
     // #3：历史窗口隐藏期间只累积行，打开时一次性渲染，避免后台逐行排版。
     std::deque<std::pair<QString, QColor>> m_pendingHistory;

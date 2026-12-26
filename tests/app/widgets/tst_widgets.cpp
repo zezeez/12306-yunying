@@ -53,6 +53,7 @@
 #include "app/views/dialogs/settings/cdnsettingspage.h"
 #include "app/views/dialogs/settings/grabsettingspage.h"
 #include "app/views/dialogs/settings/paysettingspage.h"
+#include <QScrollArea>
 #include "app/views/widgets/customlabel.h"
 #include "app/views/widgets/doublelistwidget.h"
 #include "app/views/widgets/querypanel.h"
@@ -288,6 +289,8 @@ private slots:
     void paySettingsPageBankNamesAndCurrentTitleSync();
     void seatCandidateFlipRefreshesColorInWriteRow();
     void lineChartHidesEmptyLegendByDefault();
+    void completerPopupMinWidthAndNoMatchPlaceholder();
+    void sellTimeDialogPresentationAndRelayHourBoundary();
     void tableSortMigratesWhenColumnHiddenAndKnownTrainsReplaced();
     void queryPanelCompactMoreMenuIncludesExtraActionAndSyncsEnabled();
     void selectionSummaryPreservesTrainOrderAndBrackets();
@@ -2632,6 +2635,129 @@ void TstWidgets::lineChartHidesEmptyLegendByDefault()
     chart.setXSeriesTitle(QStringLiteral("过去 4 小时"));
     QVERIFY(!cv->chart()->legend()->isVisible());
 }
+
+void TstWidgets::completerPopupMinWidthAndNoMatchPlaceholder()
+{
+    StationDirectory dir;
+    dir.entries.append({QByteArray("北京"), QByteArray("VAP"), QByteArray("beijing"), QByteArray("bj")});
+    dir.entries.append({QByteArray("北京南"), QByteArray("VNP"), QByteArray("beijingnan"), QByteArray("bjn")});
+
+    CompleteEdit edit;
+    InputCompleter *ic = new InputCompleter(StationCompletionIndex::build(dir), &edit);
+    edit.setCompleter(ic);
+    edit.resize(105, 28);
+    edit.show();
+    edit.setFocus();
+    QApplication::processEvents();
+
+    QTest::keyClicks(&edit, QStringLiteral("bj"));
+    QApplication::processEvents();
+    QVERIFY(ic->popup() != nullptr && ic->popup()->isVisible());
+    QVERIFY(ic->popup()->minimumWidth() >= 260);
+    QVERIFY(ic->popup()->width() >= 260);
+    QVERIFY(!ic->isPlaceholderVisible());
+
+    // 零匹配时弹出占位项，但占位项不可选中、Enter 不会把它写回输入框。
+    edit.selectAll();
+    QTest::keyClicks(&edit, QStringLiteral("zzzznotfound"));
+    QApplication::processEvents();
+    QVERIFY(!edit.text().isEmpty());
+    QVERIFY(ic->isPlaceholderVisible());
+    QVERIFY(ic->popup()->isVisible());
+    QCOMPARE(ic->completionModel()->rowCount(), 1);
+    const QModelIndex placeholderIdx = ic->completionModel()->index(0, 0);
+    QVERIFY(!(ic->completionModel()->flags(placeholderIdx) & Qt::ItemIsSelectable));
+
+    const QString typed = edit.text();
+    QTest::keyClick(&edit, Qt::Key_Return);
+    QApplication::processEvents();
+    QCOMPARE(edit.text(), typed);
+    QVERIFY(!ic->popup()->isVisible());
+
+    // 即使外部误发 activated 占位文案，也不会污染输入框或触发站名提交。
+    emit ic->activated(ic->placeholderText());
+    QCOMPARE(edit.text(), typed);
+
+    // 恢复有匹配前缀后恢复正常可选候选。
+    edit.setFocus();
+    edit.selectAll();
+    QTest::keyClicks(&edit, QStringLiteral("bj"));
+    QApplication::processEvents();
+    QVERIFY(!ic->isPlaceholderVisible());
+    QVERIFY(ic->completionModel()->rowCount() >= 2);
+    QVERIFY(ic->completionModel()->flags(ic->completionModel()->index(0, 0)) & Qt::ItemIsSelectable);
+    edit.hide();
+}
+
+void TstWidgets::sellTimeDialogPresentationAndRelayHourBoundary()
+{
+    ConfigData config;
+    FakeQueryServiceForWidgetsTest query;
+    net::NetworkExecutor executor;
+    SellTimeQueryDialog dialog(&executor, &query, &config);
+
+    QCOMPARE(dialog.windowTitle(), QStringLiteral("起售时间查询"));
+    QVERIFY(!dialog.windowIcon().isNull());
+    CompleteEdit *edit = dialog.findChild<CompleteEdit *>(QStringLiteral("sellTimeStationEdit"));
+    QLabel *statusLabel = dialog.findChild<QLabel *>(QStringLiteral("sellTimeStatusLabel"));
+    QLabel *resultLabel = dialog.findChild<QLabel *>(QStringLiteral("sellTimeResultLabel"));
+    QScrollArea *scroll = dialog.findChild<QScrollArea *>(QStringLiteral("sellTimeResultScroll"));
+    QVERIFY(edit != nullptr && statusLabel != nullptr && resultLabel != nullptr && scroll != nullptr);
+    QVERIFY(scroll->isAncestorOf(resultLabel));
+    QVERIFY(!edit->accessibleName().isEmpty());
+    QVERIFY(edit->parentWidget() != nullptr);
+    bool buddyFound = false;
+    for (QLabel *la : dialog.findChildren<QLabel *>()) {
+        if (la->text().contains(QStringLiteral("起售车站"))) {
+            buddyFound = la->buddy() == edit;
+        }
+    }
+    QVERIFY(buddyFound);
+
+    QVERIFY(statusLabel->objectName() != QStringLiteral("formError"));
+    QVERIFY(statusLabel->wordWrap());
+    QVERIFY(resultLabel->wordWrap());
+    QVERIFY(resultLabel->textInteractionFlags() & Qt::TextSelectableByMouse);
+    QVERIFY(resultLabel->textInteractionFlags() & Qt::TextSelectableByKeyboard);
+    QVERIFY(!resultLabel->isWindow());
+    QVERIFY(dialog.minimumWidth() >= 450);
+
+    // Enter 只触发一轮查询（不会叠加默认按钮 click 导致重复 generation 跳两次）。
+    dialog.setStationCodeResolver([](const QString &) { return QStringLiteral("VAP"); });
+    dialog.setQueryText(QStringLiteral("北京"));
+    dialog.show();
+    edit->setFocus();
+    QApplication::processEvents();
+    QTest::keyClick(edit, Qt::Key_Return);
+    QApplication::processEvents();
+    QCOMPARE(query.lastScNameGeneration, quint64(1));
+
+    // L77：0/59/60/61/120 分钟格式化为 0分钟 / 59分钟 / 1小时0分钟 / 1小时1分钟 / 2小时0分钟。
+    core::SaleTimeStations stations;
+    stations.codeToName.insert(QStringLiteral("VAP"), QStringLiteral("北京"));
+    stations.codeToName.insert(QStringLiteral("SHH"), QStringLiteral("北京南"));
+    dialog.queryScNameReply(1, stations);
+
+    core::RelayTimeList relays;
+    const int minutes[] = {0, 59, 60, 61, 120};
+    for (int m : minutes) {
+        core::RelayTimeEntry e;
+        e.fromStationCode = QStringLiteral("VAP");
+        e.toStationCode = QStringLiteral("SHH");
+        e.relayMinutes = m;
+        relays.entries.append(e);
+    }
+    dialog.queryLcTimeReply(1, relays);
+    const QString out = resultLabel->text();
+    QVERIFY2(out.contains(QStringLiteral(": 0分钟    ")), qPrintable(out));
+    QVERIFY2(out.contains(QStringLiteral(": 59分钟    ")), qPrintable(out));
+    QVERIFY2(out.contains(QStringLiteral(": 1小时0分钟    ")), qPrintable(out));
+    QVERIFY2(out.contains(QStringLiteral(": 1小时1分钟    ")), qPrintable(out));
+    QVERIFY2(out.contains(QStringLiteral(": 2小时0分钟    ")), qPrintable(out));
+    dialog.hide();
+}
+
+
 
 int main(int argc, char *argv[])
 {

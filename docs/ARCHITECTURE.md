@@ -216,47 +216,20 @@ Windows 用 `windeployqt`、macOS 用 `macdeployqt`、Linux 用 `linuxdeploy --p
 make check
 ```
 
-会依次构建并运行八套测试：
+会构建并运行 `tests/tests.pro` 中 `SUBDIRS` 声明的全部测试套件（当前套件清单与数量
+以 `tests/tests.pro` 的 `SUBDIRS` 为权威源，汇总快照见 `docs/PROJECT_STATUS.md`，由
+`python scripts/project_status.py` 生成并由 CI 校验）。单套测试内包含多少用例，以各套件
+`tst_*.cpp` 的测试槽实际声明为准（例如跨域流程测试 `tests/app/tst_flows.cpp` 的 private slots）。
 
-- `tests/parser`：车次信息解析。
-- `tests/orderflow`：状态机事件与转移、`FlowContext` 读写、`DispatchResult` 语义、
-  终态钩子只跑一次、`setAction()` 拒绝没有 Failed 边的状态。
-- `tests/description`：车次身份（字段相等性、哈希、排序、可打印）与展示文本拼装。
-- `tests/requestparams`：表单体拼装、`Encoded`/Raw 语义与一次成型序列化。
-- `tests/config`：配置 schema 唯一性与常量一致性、默认值、读写往返、未声明键被拒绝，
-  以及**完整性**——遍历 `configFields()` 的每个键，开启 `ConfigStore::setReadTrackingEnabled()`
-  后跑一遍 `ConfigData::loadFromStore()`，断言每个键都被读过（白名单只列界面自己负责的
-  `uiOwned` 键）。新增配置项忘了在 `loadFromStore()` 里读，这套测试会直接失败。
-- `tests/analysis`：车次/席别选择算法（`src/core/selection/`，拆成
-  `ticket_matrix` / `train_selector` / `seat_allocator` / `submit_formatter` 四个单元，
-  `analysis.cpp` 只做编排）。
-  53 个用例覆盖 `timeInRange` 边界、席别名/列号/提交码映射、五种席别优先级规则与它们的
-  先后顺序、车次选择（余票充足 / 按选中顺序 / 历时最短 / 发车时间）加 `preferG`/`preferD`/
-  时间段回退、`partialSubmit` 开与关、冻结车次回调、学生票票种转换、无座提交码回退、
-  提交串字段格式、`mayCandidate` 的收集与 `ECANDIDATESEATLIMIT` 限流，
-  以及**三份席别名单（选择名单 / 余票字段 / 价格顺序）由 `SeatTypeCatalog` 派生**、
-  **四条车次规则共享同一条候选过滤流水线**、**车次规则只有一条解析路径**。
-  夹具复用
-  `tests/fixtures/ticket_normal.txt`（真实 56 字段记录）。测试不碰 GUI 与网络：全部输入经
-  `core::SelectionSnapshot` 注入，断言针对结构化事实（选了哪条规则、取了几张票、
-  余票够不够），不比对界面文案。
-- `tests/sm4`：加密层。GB/T 32907 标准向量（单块与一百万轮）、字符串往返（空串、1/15/16/17/
-  100/1000 字节、UTF-8 中文）、短密钥补零与长密钥截断、非法密文被拒绝（"AAAA"、"===="、
-  非 16 字节倍数、padding 越界），以及 base64 对 1/2/3/4/5 字节输入的编解码往返。
-  SM4 与 base64 在 `lib/` 不在 corelib 里，这套测试直接编译这两个 cpp。
-- `tests/endpoints`：对 `src/net` 的源码做静态断言——`confirmSingle()` 必须用
-  `CONFIRMSINGLE`、`confirmSingleForQueue()` 必须用 `CONFIRMSINGLEFORQUEUE`、重定向次数有上限。
-- `tests/net`：net 层的行为单测（`tests/net/net`），直接链接 `netlib`。
-  覆盖响应分类（传输层判定与内容判定分开、4xx/5xx 不被当成断网）、重定向重放
-  保留 method 与 body、Cookie 落盘与恢复、公网 IP 的匿名探测不带 Cookie。
-- `tests/download`：流式落盘的端到端测试（本地 TCP 服务器）：大小上限中止、
-  404 不写盘、重定向只写最终 200。
-- `tests/updateinstall`：更新包落地的单测——同卷 staging + 原子 rename、
-  跨卷拷贝失败不留半成品、版本指针与待确认标记的往返。
-- `tests/clock`：时钟偏差判定的单测（NTP 应答的 origin 回显、层级、偏差上限）。
-- `tests/secret`：平台凭据后端的单测（无可用后端时不落盘、解不开的密文保留原样）。
-- `tests/rollback`：启动对账的单测（待确认标记指向别的版本时退回旧版本）。
-- `tests/notify`：邮件请求注册表的单测（独立会话、请求号、完成与超时共用幂等终止）。
+按目录分组（仅作结构导览，不作为完整清单）：
+
+- `tests/core/`：协议与表单体解析、状态机转移、车次身份与展示文本、配置 schema 与完整性
+  （遍历 `configFields()` 校验每个键都被 `ConfigData::loadFromStore()` 读取）、车次/席别
+  选择算法、加密与时钟/密钥/回滚等领域单测。
+- `tests/net/`：net 层行为单测（响应分类、重定向重放、Cookie 隔离与恢复、DNS/CDN、
+  流式下载与端点静态断言等），直接链接 `netlib`。
+- `tests/app/`：Presenter/Controller/Flow 与各控件、对话框、主窗口外壳的 QtTest 测试，
+  使用假 service / 假 view 与 `QT_QPA_PLATFORM=offscreen` 运行。
 
 测试数据通过 `QFINDTESTDATA` 按源码位置查找，因此可在任意构建目录下运行。
 CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` 与分层校验。

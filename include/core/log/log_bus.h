@@ -63,20 +63,26 @@ class LogBus : public QObject
     Q_OBJECT
 
 public:
+    // L48：结构化日志级别，让“只看错误”按级别过滤而不是猜中文关键词。
+    static constexpr int LevelInfo = 0;
+    static constexpr int LevelWarning = 1;
+    static constexpr int LevelError = 2;
+
     explicit LogBus(QObject *parent = nullptr);
-    void post(const QString &message);
+    void post(const QString &message, int level = LevelInfo);
 
     // R2-P1-14：界面订阅者接上后调用，按序回放启动早期（无接收者时）暂存的
     // 日志。回放保留生产端时间戳；缓冲区上限见实现，超出丢弃最旧的。
     void flushBuffered();
 
 signals:
-    void messageLogged(const QDateTime &timestamp, const QString &message);
+    void messageLogged(const QDateTime &timestamp, const QString &message, int level);
 
 private:
     struct Entry {
         QDateTime timestamp;
         QString message;
+        int level = LevelInfo;
     };
     // 无接收者时暂存；post 可来自网络线程，缓冲受 mutex 保护。
     QMutex m_bufferMutex;

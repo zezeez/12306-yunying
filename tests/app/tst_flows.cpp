@@ -12,6 +12,7 @@
 #include "app/state/upgradestatemachine.h"
 #include "core/config/configdata.h"
 #include "core/domain/train_fields.h"
+#include "core/domain/train_description.h"
 #include "core/log/log_bus.h"
 #include "core/protocol/stopstation.h"
 #include "core/protocol/updateinfo.h"
@@ -32,6 +33,7 @@ private slots:
     void sessionStateTransitions();
     void sessionLogoutNeedsConfirmationWhileGrabbing();
     void grabWaitsForViewConfirmation();
+    void grabConfirmationEscapesFieldsAndKeepsTrainParentheses();
     void grabStopNeedsNoConfirmation();
     void grabPendingIsDistinctFromGrabbing();
     void pendingFixedTimeGrabsWithoutLoginProbe();
@@ -167,6 +169,55 @@ void FlowTest::grabWaitsForViewConfirmation()
     QVERIFY(grab.isGrabbing());
     QCOMPARE(order.snapshotCalls, 1);
 }
+
+void FlowTest::grabConfirmationEscapesFieldsAndKeepsTrainParentheses()
+{
+    ConfigData config;
+    config.userConfig.staFromCode = QStringLiteral("VNP");
+    config.userConfig.staToCode = QStringLiteral("SHH");
+    config.userConfig.staFromName = QStringLiteral("北<b>京");
+    config.userConfig.staToName = QStringLiteral("上海&南");
+    config.userConfig.tourDate = QStringLiteral("2026-12-04");
+
+    SelectionModel selection;
+    selection.setPassengers(QStringList{QStringLiteral("张三<&>")});
+    selection.setSeatTypes({QStringLiteral("二等座")});
+    const core::TrainIdentifyKey key(QStringLiteral("G1"), QStringLiteral("北京南"),
+                                     QStringLiteral("上海虹桥"));
+    selection.setTrains({key}, {key});
+
+    FakeOrderFlowService order;
+    net::NetworkExecutor executor;
+    app::GrabController grab(&executor, &order, &config, &selection, nullptr);
+
+    QString question;
+    FlowConfirmation answer;
+    connect(&grab, &app::GrabController::confirmationRequested, &grab,
+            [&question, &answer](const QString &, const QString &q, FlowPromptStyle,
+                                 const FlowConfirmation &onYes) {
+                question = q;
+                answer = onYes;
+            });
+    grab.toggle();
+    QVERIFY(!question.isEmpty());
+
+    // L74：车次保留完整左右括号（与 core::trainKeyText 一致），不残留裸右括号。
+    const QString expectedTrain = core::trainKeyText(key);
+    QVERIFY(question.contains(expectedTrain));
+    QVERIFY(!question.contains(QStringLiteral("G1 北京南 上海虹桥)")));
+
+    // 乘车人、站名等用户/服务端字段插值已 HTML 转义，注入标记不会成为标签。
+    QVERIFY(question.contains(QStringLiteral("张三&lt;&amp;&gt;")));
+    QVERIFY(!question.contains(QStringLiteral("张三<&>")));
+    QVERIFY(question.contains(QStringLiteral("北&lt;b&gt;京")));
+    QVERIFY(!question.contains(QStringLiteral("北<b>京")));
+    QVERIFY(question.contains(QStringLiteral("上海&amp;南")));
+
+    if (answer) {
+        answer(false);
+    }
+}
+
 
 void FlowTest::grabStopNeedsNoConfirmation()
 {

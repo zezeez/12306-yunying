@@ -131,4 +131,24 @@ QString midStationMessage(const net::MidStationNotice &notice)
     return message;
 }
 
+QString paymentFailureUserText(const QString &categoryName)
+{
+    if (categoryName == QLatin1String("transient")) {
+        return _("网络繁忙或连接超时，请稍后重试");
+    }
+    if (categoryName == QLatin1String("session-expired")) {
+        return _("登录状态已失效，请重新登录后再试");
+    }
+    if (categoryName == QLatin1String("business-rejected")) {
+        return _("支付请求被业务规则拒绝，请前往 12306 网站或手机 APP 核对订单");
+    }
+    if (categoryName == QLatin1String("protocol")) {
+        return _("支付响应数据异常，请前往 12306 网站或手机 APP 核对订单状态");
+    }
+    if (categoryName == QLatin1String("fatal")) {
+        return _("支付请求未能完成，请稍后重试或前往 12306 网站支付");
+    }
+    return _("支付未完成，请稍后重试或前往 12306 网站核对订单");
+}
+
 }  // namespace app

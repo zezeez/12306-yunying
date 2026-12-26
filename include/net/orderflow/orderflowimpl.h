@@ -77,7 +77,7 @@ private:
     // 显式停止全部：两条流程各派发 Cancelled、停各自的计时器、复位状态机并
     // 同时作废两边的在途回包。只有「取消全部」走这里，单条流程的启动不碰对方。
     void stopAll();
-    void logMessage(const QString &message) { m_log.post(message); }
+    void logMessage(const QString &message, int level = core::LogBus::LevelInfo) { m_log.post(message, level); }
 
     core::LogBus &m_log;
     OrderFlowController m_order;

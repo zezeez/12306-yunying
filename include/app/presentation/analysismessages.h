@@ -23,6 +23,10 @@ QStringList candidateMessages(const core::analysis::CandidateResult &result);
 // 中间站通知的正文（含界面用的 HTML 标记）。
 QString midStationMessage(const net::MidStationNotice &notice);
 
+// L67：把 paymentFinished 带来的 failureCategoryName() token（如 session-expired）
+// 翻译成用户可读中文。原始 token 只写诊断日志，状态栏/Toast 只展示本映射结果。
+QString paymentFailureUserText(const QString &categoryName);
+
 } // namespace app
 
 #endif // APP_PRESENTATION_ANALYSISMESSAGES_H

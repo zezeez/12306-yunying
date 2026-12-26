@@ -162,7 +162,7 @@ def findings(root: Path) -> list[str]:
         for token, label in (
             ("showToast(feedback)", "toast"),
             ("statusBar()->showMessage(feedback.text", "状态栏"),
-            ("m_logBus->post(feedback.text)", "日志"),
+            ("m_logBus->post(feedback.text", "日志"),
         ):
             if token not in mw_lam:
                 problems.append(f"mainwindow.cpp: 失败原因未落{label}（N33）")

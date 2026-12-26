@@ -90,7 +90,7 @@ PayClient::PayClient(HttpTransport &http, NetMetrics &metrics, core::LogBus &log
     // 回包函数不再各自清理。
     m_flow.setTerminalHandler([this](PayFlowState state, core::FailureCategory category) {
         if (category != core::FailureCategory::None && !m_context.failureDetail.isEmpty()) {
-            logMessage(m_context.failureDetail);
+            logMessage(m_context.failureDetail, core::LogBus::LevelError);
         }
         this->http().resetRefererUrl();
         // R2-L6/PAY-H1：支付终态必须用户可见。此前只写日志（LogDock 默认隐藏），

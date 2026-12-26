@@ -85,7 +85,7 @@ LoginClient::LoginClient(HttpTransport &http, NetMetrics &metrics, core::LogBus 
             if (m_context.failureDetail.isEmpty()) {
                 m_context.failureDetail = _("登录失败，请稍后重试");
             }
-            logMessage(m_context.failureDetail);
+            logMessage(m_context.failureDetail, core::LogBus::LevelError);
             // F03/R2-A1：loginMessage 已有 GUI 消费者（弹窗 + 复位 busy），
             // 复用它作为失败结局出口，避免新信号与跨线程元类型注册。
             emit loginMessage(m_context.failureDetail);
