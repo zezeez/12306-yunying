@@ -220,6 +220,11 @@ jobs:
           test -f ./7za || { echo "7za not fetched" >&2; exit 1; }
           cp ./7za AppDir/usr/bin/7za
           chmod +x AppDir/usr/bin/7za
+          # 预设提示音乐按 applicationDirPath()/music/presetX.mp3 查找，
+          # AppImage 内主程序位于 usr/bin/yuny，须把 music/ 放进 AppDir/usr/bin。
+          mkdir -p AppDir/usr/bin/music
+          cp -r music/. AppDir/usr/bin/music/
+          test -f AppDir/usr/bin/music/preset0.mp3 || { echo "music presets not packaged" >&2; exit 1; }
           cp resources/images/yy.png yuny.png
           cat > yuny.desktop <<'EOF'
           [Desktop Entry]
@@ -362,6 +367,9 @@ jobs:
               Copy-Item (Join-Path $qtPrefix "translations\qtbase_zh_CN.qm") "$pkg\translations\"
           }
           if (-not (Test-Path "$pkg\translations\qtbase_zh_CN.qm")) { throw "qtbase_zh_CN.qm not packaged" }
+          # 预设提示音乐按 applicationDirPath()/music/presetX.mp3 查找，放 yuny.exe 同级 music/。
+          Copy-Item "music" "$pkg\music" -Recurse
+          if (-not (Test-Path "$pkg\music\preset0.mp3")) { throw "music presets not packaged" }
           Compress-Archive -Path "$pkg\*" -DestinationPath "$pkg.zip"
 
       - name: Publish release
@@ -463,6 +471,11 @@ jobs:
           test -n "$CDN_BIN" || { echo "cdnproxy not found in build outputs" >&2; exit 1; }
           cp "$CDN_BIN" "$MACOS_DIR/cdnproxy"
           chmod +x "$MACOS_DIR/cdnproxy"
+          # macOS 的 applicationDirPath() 是 Contents/MacOS（不是 Resources），
+          # 预设提示音乐放 Contents/MacOS/music，避免打包后按相对路径找不到 mp3。
+          mkdir -p "$MACOS_DIR/music"
+          cp -r music/. "$MACOS_DIR/music/"
+          test -f "$MACOS_DIR/music/preset0.mp3" || { echo "music presets not packaged" >&2; exit 1; }
           # N53：与 Linux 一致，用官方独立二进制而非系统 p7zip 包装脚本，
           # 避免用户机器没装 p7zip 时更新解压失败。mac 归档里的 7zz 改名 7za。
           curl -sSL -o 7z-mac.tar.xz "https://github.com/ip7z/7zip/releases/download/23.01/7z2301-mac.tar.xz"

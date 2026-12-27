@@ -19,7 +19,9 @@ N53：Linux/macOS 曾用 `command -v 7z || command -v 7za` 选中系统 p7zip �
   2. 每个打包 job 在本 job checkout 上复读 scripts/run_gates.py（F40）；
   3. Linux 段用 find + test -n 定位 yuny，不出现写死的 release/yuny cp（N51）；
   4. Linux/macOS 解压器来自官方 7-Zip 归档下载，不出现 `command -v 7z...` 复制
-     包装脚本，且含真实 `7za x` 冒烟（N53）。
+     包装脚本，且含真实 `7za x` 冒烟（N53）；
+  5. 三个平台均把 music/ 复制到 applicationDirPath() 对应的 music/ 目录并对缺失
+     preset0.mp3 fail-fast（预设提示音乐在包里可用）。
 同时校验 upgrademanager.cpp 确实按程序目录查找 7za。
 
 用法：python scripts/check_release_packaging.py [--root DIR]
@@ -35,11 +37,14 @@ from pathlib import Path
 # (显示名, job 起始标记, 该段必须出现的 token)
 PLATFORM_RULES = [
     ("Linux", "build-and-publish-linux-appimage:",
-     ["cdnproxy", "7za", "test -n", "exit 1", "python3 scripts/run_gates.py"]),
+     ["cdnproxy", "7za", "test -n", "exit 1", "python3 scripts/run_gates.py",
+      "cp -r music/. AppDir/usr/bin/music/", "AppDir/usr/bin/music/preset0.mp3"]),
     ("Windows", "build-and-publish-windows:",
-     ["cdnproxy.exe", "7za.exe", "throw", "python scripts/run_gates.py"]),
+     ["cdnproxy.exe", "7za.exe", "throw", "python scripts/run_gates.py",
+      'Copy-Item "music" "$pkg\\music" -Recurse', 'Test-Path "$pkg\\music\\preset0.mp3"']),
     ("macOS", "build-and-publish-macos:",
-     ["cdnproxy", "7za", "test -n", "python3 scripts/run_gates.py"]),
+     ["cdnproxy", "7za", "test -n", "python3 scripts/run_gates.py",
+      'cp -r music/. "$MACOS_DIR/music/"', 'test -f "$MACOS_DIR/music/preset0.mp3"']),
 ]
 
 
@@ -136,7 +141,7 @@ def main() -> int:
             print(p, file=sys.stderr)
         return 1
 
-    print("release packaging OK: cdnproxy + 7za present, yuny/7za sources correct")
+    print("release packaging OK: cdnproxy + 7za + music presets present, yuny/7za sources correct")
     return 0
 
 

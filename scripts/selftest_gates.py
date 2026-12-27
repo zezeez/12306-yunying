@@ -946,6 +946,14 @@ def fx_release_packaging() -> None:
                '          cp "$SEVENZ" ./7za')
     mutate_case("复制系统 p7zip 包装脚本必红", n53_old, n53_new)
 
+    # 预设音乐漏打包必红（三个平台至少覆盖 macOS/Windows 路径校验与拷贝动作）
+    mutate_case("Windows 漏打包 music 目录必红",
+                '          Copy-Item "music" "$pkg\\music" -Recurse\n',
+                '')
+    mutate_case("macOS 漏打包 music 目录必红",
+                '          cp -r music/. "$MACOS_DIR/music/"\n',
+                '')
+
 
 def fx_secret_settings() -> None:
     """N02/N37/N01-N81/N03/N47/N67：秘密删除、退出 drain、设置页持久化契约。"""
