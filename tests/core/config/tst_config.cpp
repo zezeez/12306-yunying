@@ -341,6 +341,8 @@ void ConfigTest::loaderCoversEverySchemaKey()
         QStringLiteral("MainWindow/autoRefreshSeconds"),
         QStringLiteral("SettingsDialog/geometry"),
         QStringLiteral("SettingsDialog/tabIndex"),
+        // 外观主题：main.cpp 启动读、通用设置页写，均走 ConfigService，不进 ConfigData。
+        QStringLiteral("Appearance/Theme"),
     };
 
     QSet<QString> declared;
@@ -406,6 +408,7 @@ void ConfigTest::schemaKeysMatchDeclaredConstants()
     // 每个常量都要有 schema 条目，schema 里的每个键也都要有对应常量。漏写一个常量
     // 会让数量对不上，把漂移钉死在测试里。
     const QList<QByteArray> declared = {
+        core::kAppearanceTheme,
         core::kCandidateSettingAcceptNewTrain, core::kCandidateSettingAcceptNoSeat, core::kCandidateSettingCandidateTicket, core::kCandidateSettingEndCandidateIndex,
         core::kCandidateSettingExtraDate, core::kCandidateSettingExtraDate2, core::kCandidateSettingExtraDate2En, core::kCandidateSettingExtraDateEn,
         core::kCandidateSettingExtraEndHour, core::kCandidateSettingExtraStartHour, core::kCandidateSettingForceCandidate, core::kCandidateSettingOnlyCandidate,
@@ -417,7 +420,7 @@ void ConfigTest::schemaKeysMatchDeclaredConstants()
         core::kGrabSettingAutoFrozenTrain, core::kGrabSettingFrozenSeconds, core::kGrabSettingGrabCustom, core::kGrabSettingGrabFixedTime,
         core::kGrabSettingGrabMode, core::kGrabSettingGrabRandom, core::kGrabSettingGrabSeconds, core::kGrabSettingGrabShort, core::kGrabSettingGrabTicketDate,
         core::kGrabSettingGrabTicketTime, core::kGrabSettingIsStudent, core::kGrabSettingNewTrainEndHour, core::kGrabSettingNewTrainStartHour,
-        core::kGrabSettingQueryMidStation, core::kLoginKeepPasswd, core::kLoginPasswd, core::kLoginUsername,
+        core::kGrabSettingQueryMidStation, core::kGrabSettingSilentCarMode, core::kLoginKeepPasswd, core::kLoginPasswd, core::kLoginUsername,
         core::kPaySettingActivePay, core::kPaySettingPayMethod, core::kQueryTicketAnonymousQuery,
         core::kQueryTicketFromStationName, core::kQueryTicketToStationName,
         core::kQueryTicketTourDate, core::kSeatTypePriceHighSeatType, core::kSeatTypePriceLowSeatType, core::kSeatTypePriceLowSufficient,

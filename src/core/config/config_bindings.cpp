@@ -208,6 +208,11 @@ const QList<ConfigBinding> &configBindings()
         CFG_STR(kQueryTicketToStationName, userConfig.staToName),
         CFG_STR(kQueryTicketTourDate, userConfig.tourDate),
 
+        // 外观主题：main.cpp 启动时读、通用设置页写，双方都经 ConfigService，
+        // 不进 ConfigData（与已选席别同类的界面自管键）。schema 里登记
+        // 是为了让 ConfigService 接受写入。
+        { kAppearanceTheme, nullptr, nullptr, false },
+
         // 席别优先级
         CFG_BOOL(kSeatTypePriceHighSeatType, grabSetting.seatTypePrio.priceHighSeatTypePrio),
         CFG_BOOL(kSeatTypePriceLowSeatType, grabSetting.seatTypePrio.priceLowSeatTypePrio),
