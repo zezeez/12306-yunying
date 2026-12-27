@@ -203,22 +203,31 @@ def main() -> int:
 
     # F20：独立 cdnproxy helper 的 CONNECT 阶段同样不得阻塞事件循环；
     # 头长上限必须按 "\r\n\r\n" 位置判定，而不是等攒满才检查。
-    helper = root / "cdnproxy/main.cpp"
+    # 转发逻辑已抽到 net::cdn::ConnectProxy（助手与单测共用），契约随之跟到新文件。
+    helper = root / "src/net/cdn/connectproxy.cpp"
     if helper.exists():
         helper_code = strip_comments(helper.read_text(encoding="utf-8", errors="replace"))
         if "waitForConnected" in helper_code:
-            problems.append("cdnproxy/main.cpp: F20 禁止逐地址 waitForConnected 阻塞代理线程")
+            problems.append("connectproxy.cpp: F20 禁止逐地址 waitForConnected 阻塞代理线程")
         if "headerBytes > kMaxHeaderBytes" not in helper_code:
-            problems.append("cdnproxy/main.cpp: F20 须按 CONNECT 头长度限流（非 pending 总长）")
+            problems.append("connectproxy.cpp: F20 须按 CONNECT 头长度限流（非 pending 总长）")
         if "tunnel->attempts" not in helper_code:
-            problems.append("cdnproxy/main.cpp: F20 须并行连接候选地址并在胜出后撤销其余尝试")
+            problems.append("connectproxy.cpp: F20 须并行连接候选地址并在胜出后撤销其余尝试")
         # M-07：CONNECT 头只解析一次，连接阶段额外 readyRead 不得重入建连；
         # reject 后立即摘除隧道，payload 缓存须有上限。
         for token in ("Tunnel::State::Connecting", "Tunnel::State::Connected",
                       "Tunnel::State::Rejected", "kMaxPendingPayloadBytes",
                       "tunnel->attempts.isEmpty()", "tunnel->state = Tunnel::State::Rejected"):
             if token not in helper_code:
-                problems.append(f"cdnproxy/main.cpp: M-07 缺少 CONNECT 重入防护 {token}")
+                problems.append(f"connectproxy.cpp: M-07 缺少 CONNECT 重入防护 {token}")
+        # H-1：对端正常关闭（FIN）必须走优雅收尾，不能 abort 丢弃写缓冲。
+        if "RemoteHostClosedError" not in helper_code:
+            problems.append("connectproxy.cpp: H-1 须区分对端正常关闭（RemoteHostClosedError）")
+        if "flushAndHalfClose" not in helper_code:
+            problems.append("connectproxy.cpp: H-1 须先 flush 写缓冲再半关闭，不能直接 abort/close")
+        # 客户端→上游方向必须有转发分支（CONNECT 之后的请求体/TLS 握手）。
+        if "forwardPendingToUpstream" not in helper_code:
+            problems.append("connectproxy.cpp: 客户端方向须把 CONNECT 之后的 payload 转发给上游")
     term_body = function_body(proxy, r"void Controller::terminateProcess\(")
     if term_body is None:
         problems.append("cdnproxy.cpp: 无法定位 terminateProcess() 函数体")

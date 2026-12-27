@@ -48,6 +48,7 @@ SOURCES += \
     transport/networkadapter.cpp \
     transport/cookieapi.cpp \
     cdn/cdnproxy.cpp \
+    cdn/connectproxy.cpp \
     cdn/cdnprobe.cpp \
     cdn/dns_a.cpp \
     cdn/iplocation.cpp \
@@ -102,6 +103,7 @@ HEADERS += \
     ../../include/net/transport/networkadapter.h \
     ../../include/net/transport/cookieapi.h \
     ../../include/net/cdn/cdnproxy.h \
+    ../../include/net/cdn/connectproxy.h \
     ../../include/net/cdn/cdnprobe.h \
     ../../include/net/cdn/dns_a.h \
     ../../include/net/cdn/iplocation.h \

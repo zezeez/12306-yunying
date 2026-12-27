@@ -29,6 +29,11 @@ win32: CONFIG -= console
 win32: CONFIG += windows
 
 SOURCES += \
-    main.cpp
+    main.cpp \
+    ../src/net/cdn/connectproxy.cpp
+
+# 头文件列入 HEADERS 才能生成 moc（ConnectProxy 带 listenFailed 信号）。
+HEADERS += \
+    ../include/net/cdn/connectproxy.h
 
 include(../common.pri)

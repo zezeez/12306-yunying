@@ -20,6 +20,7 @@
 #include "core/log/log_bus.h"
 #include "net/cdn/cdnprobe.h"
 #include "net/cdn/cdnproxy.h"
+#include "net/cdn/connectproxy.h"
 #include "net/cdn/dns_a.h"
 #include "net/cdn/iplocation.h"
 #include "net/contracts/cdn_dns_regions.h"
@@ -272,6 +273,11 @@ private slots:
     // HTTPDNS 响应长度上限、2xx/Content-Length/chunked 完整性与失败计数。
     void httpDnsResponseCompleteness();
     void cdnDnsQueryForRegionSwitchesMode();
+
+    // H-1：CONNECT 代理的关闭语义与双向转发（端到端）。
+    void connectProxyForwardsAllBytesWhenUpstreamClosesImmediately();
+    void connectProxyForwardsClientPayloadBeforeClientClose();
+    void connectProxyRejectsNonTargetAuthority();
 };
 
 void CdnTest::parsesOneIpPerLine()
@@ -1682,6 +1688,128 @@ void CdnTest::httpDnsResponseCompleteness()
                                  + QByteArray(70000, 'x');
     runCase(oversized, true, QStringList(),
             QStringLiteral("发出 1 条查询，应答 0 / 无应答 1，得到 0 条地址记录（A/AAAA，失败 1）"));
+}
+
+// H-1：上游写完立即 FIN（正常关闭）时，客户端必须收到全部字节。
+// 旧实现把 RemoteHostClosedError 当错误 cleanup() → abort()，写缓冲被丢弃，
+// 响应被截断（本地复现：15/15 全部丢 0 字节）。
+void CdnTest::connectProxyForwardsAllBytesWhenUpstreamClosesImmediately()
+{
+    QTcpServer upstream;
+    QVERIFY(upstream.listen(QHostAddress::LocalHost, 0));
+    const quint16 upstreamPort = upstream.serverPort();
+    const QByteArray payload(100000, 'A');
+    QObject::connect(&upstream, &QTcpServer::newConnection, [&upstream, payload]() {
+        QTcpSocket *socket = upstream.nextPendingConnection();
+        socket->write(payload);
+        // 写完立刻半关闭：数据段与 FIN 背靠背到达，正是被截断的触发条件。
+        socket->disconnectFromHost();
+    });
+
+    net::cdn::ConnectProxy proxy;
+    QVERIFY(proxy.start(0, QStringList({ QStringLiteral("127.0.0.1") }), upstreamPort));
+    QVERIFY(proxy.serverPort() != 0);
+
+    QTcpSocket client;
+    client.connectToHost(QHostAddress::LocalHost, proxy.serverPort());
+    // 代理与客户端同进程：必须让事件循环转起来，代理才会接受连接/转发。
+    QElapsedTimer timer;
+    timer.start();
+    while (client.state() != QAbstractSocket::ConnectedState && timer.elapsed() < 3000) {
+        QTest::qWait(10);
+    }
+    QVERIFY(client.state() == QAbstractSocket::ConnectedState);
+    const QByteArray authority = QByteArray("kyfw.12306.cn:") + QByteArray::number(upstreamPort);
+    client.write("CONNECT " + authority + " HTTP/1.1\r\n\r\n");
+
+    QByteArray buffer;
+    timer.restart();
+    while (!buffer.contains("\r\n\r\n") && timer.elapsed() < 3000) {
+        QTest::qWait(10);
+        buffer += client.readAll();
+    }
+    QVERIFY2(buffer.startsWith("HTTP/1.1 200"), qPrintable(buffer));
+    // 读响应头时可能连带读到负载字节（同一 TCP 段），要把余下的部分还给负载缓冲。
+    const int headerEndIndex = buffer.indexOf("\r\n\r\n");
+    QByteArray received = buffer.mid(headerEndIndex + 4);
+    buffer = buffer.left(headerEndIndex + 4);
+
+    timer.restart();
+    while (received.size() < payload.size() && timer.elapsed() < 5000) {
+        QTest::qWait(10);
+        received += client.readAll();
+    }
+    received += client.readAll();
+    QCOMPARE(received.size(), payload.size());
+    QCOMPARE(received, payload);
+}
+
+// H-1：客户端方向同样不能截断——客户端发完请求立即关闭时，
+// 上游必须收到完整请求体（旧实现 abort() 丢弃代理写缓冲）。
+void CdnTest::connectProxyForwardsClientPayloadBeforeClientClose()
+{
+    QTcpServer upstream;
+    QVERIFY(upstream.listen(QHostAddress::LocalHost, 0));
+    const quint16 upstreamPort = upstream.serverPort();
+    const QByteArray request(40000, 'R');
+    QByteArray receivedByUpstream;
+    QObject::connect(&upstream, &QTcpServer::newConnection, [&upstream, &receivedByUpstream]() {
+        QTcpSocket *socket = upstream.nextPendingConnection();
+        QObject::connect(socket, &QTcpSocket::readyRead, socket,
+                         [socket, &receivedByUpstream]() {
+                             receivedByUpstream += socket->readAll();
+                         });
+    });
+
+    net::cdn::ConnectProxy proxy;
+    QVERIFY(proxy.start(0, QStringList({ QStringLiteral("127.0.0.1") }), upstreamPort));
+
+    QTcpSocket client;
+    client.connectToHost(QHostAddress::LocalHost, proxy.serverPort());
+    QElapsedTimer timer;
+    timer.start();
+    while (client.state() != QAbstractSocket::ConnectedState && timer.elapsed() < 3000) {
+        QTest::qWait(10);
+    }
+    QVERIFY(client.state() == QAbstractSocket::ConnectedState);
+    const QByteArray authority = QByteArray("kyfw.12306.cn:") + QByteArray::number(upstreamPort);
+    client.write("CONNECT " + authority + " HTTP/1.1\r\n\r\n" + request);
+    // 客户端立刻半关闭：代理必须把已收到的请求体转发给上游，而不是 abort 丢弃。
+    client.disconnectFromHost();
+
+    timer.restart();
+    while (receivedByUpstream.size() < request.size() && timer.elapsed() < 5000) {
+        QTest::qWait(10);
+    }
+    QCOMPARE(receivedByUpstream.size(), request.size());
+    QCOMPARE(receivedByUpstream, request);
+}
+
+// 非目标域名的 CONNECT 必须被拒（403），隧道不建立。
+void CdnTest::connectProxyRejectsNonTargetAuthority()
+{
+    QTcpServer upstream;
+    QVERIFY(upstream.listen(QHostAddress::LocalHost, 0));
+    net::cdn::ConnectProxy proxy;
+    QVERIFY(proxy.start(0, QStringList({ QStringLiteral("127.0.0.1") }), upstream.serverPort()));
+
+    QTcpSocket client;
+    client.connectToHost(QHostAddress::LocalHost, proxy.serverPort());
+    QElapsedTimer timer;
+    timer.start();
+    while (client.state() != QAbstractSocket::ConnectedState && timer.elapsed() < 3000) {
+        QTest::qWait(10);
+    }
+    QVERIFY(client.state() == QAbstractSocket::ConnectedState);
+    client.write("CONNECT example.com:443 HTTP/1.1\r\n\r\n");
+
+    QByteArray buffer;
+    timer.restart();
+    while (!buffer.contains("403") && timer.elapsed() < 3000) {
+        QTest::qWait(10);
+        buffer += client.readAll();
+    }
+    QVERIFY2(buffer.contains("403 Forbidden"), qPrintable(buffer));
 }
 
 QTEST_MAIN(CdnTest)
