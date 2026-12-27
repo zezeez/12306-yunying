@@ -988,14 +988,19 @@ void MainWindow::createCentralWidget()
     m_splitter->setObjectName(QStringLiteral("mainSplitter"));
     m_splitter->setChildrenCollapsible(false);
 
+    // QSS 用 "QWidget#resultPanel QPushButton#linkButton" 收紧标题行里的链接按钮热区，改名需同步。
     QWidget *resultPanel = new QWidget;
+    resultPanel->setObjectName(QStringLiteral("resultPanel"));
     QVBoxLayout *resultLayout = new QVBoxLayout(resultPanel);
     resultLayout->setContentsMargins(8, 8, 4, 0);
     resultLayout->setSpacing(6);
     QHBoxLayout *resultHeader = new QHBoxLayout;
     resultHeader->setSpacing(8);
     QLabel *resultTitle = new QLabel(tr("余票结果"));
-    resultTitle->setObjectName(QStringLiteral("panelTitle"));
+    // 余票结果是表格上方的说明性标题，不是面板主标题：套 #panelTitle 的 14px 粗体加
+    // 2/4px 上下 padding 会让这一行比 30px 的车次行还高。独立 objectName 后在 QSS 里
+    // 收成常规字重、无 padding，垂直预算还给车次列表。
+    resultTitle->setObjectName(QStringLiteral("resultPanelTitle"));
     m_resultSummary = new QLabel(tr("尚未查询"));
     m_resultSummary->setObjectName(QStringLiteral("resultSummary"));
     QPushButton *refreshPb = new QPushButton(tr("刷新"));

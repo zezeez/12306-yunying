@@ -56,6 +56,14 @@ QLabel#panelTitle {
   padding: 2px 0 4px 0;
 }
 
+/* 余票结果标题：紧贴表格的说明性文字，不加粗、不吃额外行高，
+   与右侧面板主标题 #panelTitle 区分开（后者保持粗体分块）。 */
+QLabel#resultPanelTitle {
+  color: #DCE6F2;
+  font-size: 13px;
+  padding: 0;
+}
+
 QFrame#listSeparator {
   color: #E3E8EF;
   max-height: 1px;
@@ -1234,6 +1242,15 @@ QScrollArea#listChecklistScroll > QWidget > QWidget {
 QScrollArea#listChecklistScroll QPushButton#linkButton {
     min-height: 20px;
     padding: 2px 6px;
+}
+
+/* 余票结果标题行只有一行预算：#linkButton 基础规则的 26px 内容最小高 + 3px 上下 padding
+   + 1px 上下边框会算出 34px 实高，比 30px 的车次行还高，标题行因此白吃掉一行多。
+   这里收紧结果面板内链接按钮的内容盒；代码侧显式 setMinimumSize(56, 28) 仍是最终高度，
+   点击热区不缩水（L42）。 */
+QWidget#resultPanel QPushButton#linkButton {
+    min-height: 18px;
+    padding: 2px 8px;
 }
 
 QTabWidget::pane {
