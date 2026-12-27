@@ -398,16 +398,9 @@ void GeneralSettingsPage::build(QTabWidget *tab)
     QCheckBox *promptMusicCb = new QCheckBox(tr("提示音乐"));
     QComboBox *musicListCb = new QComboBox;
     QStringList musicList = {
-                             _("预设1"),
+        _("预设1"),
         _("预设2"),
-        _("预设3"),
-        _("预设4"),
-        _("预设5"),
-        _("预设6"),
-        _("预设7"),
-        _("预设8"),
-        _("预设9"),
-        _("预设10")
+        _("预设3")
     };
     musicListCb->addItems(musicList);
     connect(musicListCb, &QComboBox::currentIndexChanged, this, [this] (int index) {
