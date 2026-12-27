@@ -51,6 +51,7 @@
 #include "app/views/dialogs/seatdialog.h"
 #include "app/views/dialogs/selltimequerydialog.h"
 #include "app/charts/linechart.h"
+#include "app/charts/barchart.h"
 #include "app/views/dialogs/frozentraindialog.h"
 #include <QTableWidget>
 #include "app/views/widgets/dpiaware.h"
@@ -3281,13 +3282,35 @@ void TstWidgets::darkThemeResourceAndApplySwitch()
 
     // 切换到暗色：调色板与 currentDark 状态翻转并发通知；随后恢复浅色，
     // 避免影响后续/全局样式（main() 里的 QSS 警告哨兵也在盯着暗色变体）。
+    // 先创建图表再切暗色：验证 darkChanged 信号能即时把内层 QChartView 背景从白底
+    // 刷成与容器一致的暗色 #1F2933，切回浅色恢复 #FFFFFF，轴文字与网格同步可读。
+    LineChartView lineChart;
+    BarChartView barChart;
+    QChartView *lineView = lineChart.findChild<QChartView *>();
+    QChartView *barView = barChart.findChild<QChartView *>();
+    QVERIFY(lineView != nullptr && barView != nullptr);
+    QCOMPARE(lineView->chart()->backgroundBrush().color(), QColor(QStringLiteral("#FFFFFF")));
+    QCOMPARE(barView->chart()->backgroundBrush().color(), QColor(QStringLiteral("#FFFFFF")));
+
     QSignalSpy darkSpy(&app::theme::Notifier::instance(), &app::theme::Notifier::darkChanged);
     app::theme::applyTheme(*qApp, Mode::Dark, nullptr);
     QVERIFY(app::theme::currentDark());
     QCOMPARE(darkSpy.count(), 1);
     QCOMPARE(darkSpy.constFirst().value(0).toBool(), true);
     QCOMPARE(qApp->palette().color(QPalette::Window), QColor(QStringLiteral("#171D26")));
+    QCOMPARE(lineView->chart()->backgroundBrush().color(), QColor(QStringLiteral("#1F2933")));
+    QCOMPARE(barView->chart()->backgroundBrush().color(), QColor(QStringLiteral("#1F2933")));
+    QCOMPARE(lineView->backgroundBrush().color(), QColor(QStringLiteral("#1F2933")));
+    QCOMPARE(barView->backgroundBrush().color(), QColor(QStringLiteral("#1F2933")));
+    const QList<QAbstractAxis *> barAxes = barView->chart()->axes(Qt::Horizontal)
+                                            + barView->chart()->axes(Qt::Vertical);
+    for (QAbstractAxis *axis : barAxes) {
+        QCOMPARE(axis->labelsColor(), QColor(QStringLiteral("#C9D6E4")));
+    }
+    QCOMPARE(barView->chart()->legend()->labelColor(), QColor(QStringLiteral("#C9D6E4")));
     app::theme::applyTheme(*qApp, Mode::Light, nullptr);
+    QCOMPARE(lineView->chart()->backgroundBrush().color(), QColor(QStringLiteral("#FFFFFF")));
+    QCOMPARE(barView->chart()->backgroundBrush().color(), QColor(QStringLiteral("#FFFFFF")));
     QVERIFY(!app::theme::currentDark());
     QCOMPARE(darkSpy.count(), 2);
     QCOMPARE(darkSpy.constLast().value(0).toBool(), false);

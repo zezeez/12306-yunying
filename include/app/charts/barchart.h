@@ -25,6 +25,8 @@ private:
     void refreshSummary();
     // L65：横轴显示短标签，摘要/悬停仍用完整“N 小时前”文案。
     QString hourBucketFullText(int index) const;
+    // 按当前明暗主题同步图表背景、网格、轴文字、标题与图例颜色。
+    void applyThemeColors(bool dark);
 
     QVector<QBarSet *> dataSet;
     QBarSeries *series;

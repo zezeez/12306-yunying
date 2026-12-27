@@ -42,6 +42,8 @@ private:
     void refreshBucketLabels();
     // I90：图表下方常驻“最新/均值/最高”摘要，悬停不再是唯一读数。
     void refreshSummary();
+    // 按当前明暗主题同步图表背景、网格、轴文字与标题颜色（订阅 darkChanged 即时刷新）。
+    void applyThemeColors(bool dark);
 
     QLineSeries *series;
     QChart *chart;

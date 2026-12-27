@@ -69,17 +69,8 @@ BarChartView::BarChartView(QWidget *parent) : QDialog(parent)
     axisY->setRange(0, 30);
     axisY->setLabelFormat(_("%d"));
     axisY->setTitleText(_("次数（窗口内最大值定标）"));
-    // I90：仅开 Y 轴浅色水平网格。#12：网格颜色跟随主题，切换即时刷新。
+    // I90：仅开 Y 轴水平网格；背景、网格与文字颜色由 applyThemeColors 统一按主题设置。
     axisY->setGridLineVisible(true);
-    axisY->setGridLineColor(QColor(app::theme::currentDark() ? QStringLiteral("#3A4552")
-                                                             : QStringLiteral("#E5E7EB")));
-    connect(&app::theme::Notifier::instance(), &app::theme::Notifier::darkChanged,
-            this, [this](bool dark) {
-        if (axisY != nullptr) {
-            axisY->setGridLineColor(dark ? QStringLiteral("#3A4552")
-                                         : QStringLiteral("#E5E7EB"));
-        }
-    });
     chart->addAxis(axisY, Qt::AlignLeft);
     series->attachAxis(axisY);
 
@@ -99,6 +90,9 @@ BarChartView::BarChartView(QWidget *parent) : QDialog(parent)
     view->setRenderHint(QPainter::Antialiasing);
     // QChartView 默认无边框；外层布局边距也归零，让图表铺满控件。
     view->setFrameShape(QFrame::NoFrame);
+    applyThemeColors(app::theme::currentDark());
+    connect(&app::theme::Notifier::instance(), &app::theme::Notifier::darkChanged,
+            this, &BarChartView::applyThemeColors);
     QVBoxLayout *vlayout = new QVBoxLayout;
     // 留 4px 让 QSS 的圆角描边不被 QChartView 盖住。
     vlayout->setContentsMargins(4, 4, 4, 4);
@@ -165,6 +159,34 @@ void BarChartView::refreshSummary()
     setAccessibleDescription(summary);
     if (view != nullptr) {
         view->setAccessibleDescription(summary);
+    }
+}
+
+void BarChartView::applyThemeColors(bool dark)
+{
+    if (chart == nullptr) {
+        return;
+    }
+    // 暗色背景与 main-dark.qss 的 BarChartView 容器底色（#1F2933）一致，避免 Qt Charts 默认白底。
+    const QColor bgColor(dark ? QStringLiteral("#1F2933") : QStringLiteral("#FFFFFF"));
+    const QColor textColor(dark ? QStringLiteral("#C9D6E4") : QStringLiteral("#274B6D"));
+    const QColor gridColor(dark ? QStringLiteral("#3A4552") : QStringLiteral("#E5E7EB"));
+    chart->setBackgroundBrush(QBrush(bgColor));
+    if (view != nullptr) {
+        view->setBackgroundBrush(QBrush(bgColor));
+    }
+    chart->setTitleBrush(QBrush(textColor));
+    if (chart->legend() != nullptr) {
+        chart->legend()->setLabelColor(textColor);
+    }
+    for (QAbstractAxis *axis : {static_cast<QAbstractAxis *>(axisX), static_cast<QAbstractAxis *>(axisY)}) {
+        if (axis != nullptr) {
+            axis->setLabelsColor(textColor);
+            axis->setTitleBrush(QBrush(textColor));
+        }
+    }
+    if (axisY != nullptr) {
+        axisY->setGridLineColor(gridColor);
     }
 }
 

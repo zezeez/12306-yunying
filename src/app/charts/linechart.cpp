@@ -60,22 +60,9 @@ LineChartView::LineChartView(QWidget *parent) : QDialog(parent)
     absSeries = chart->axes(Qt::Vertical);
     if (!absSeries.isEmpty()) {
         absSeries[0]->setRange(0, 100);
-        // I90：仅开 Y 轴浅色水平网格，方便不悬停也能读数。
-        // #12：网格颜色跟随主题（暗色用 #3A4552），切换主题经 Notifier 即时刷新。
+        // I90：仅开 Y 轴水平网格，方便不悬停也能读数；颜色由 applyThemeColors 跟随主题设置。
         absSeries[0]->setGridLineVisible(true);
-        absSeries[0]->setGridLineColor(QColor(app::theme::currentDark()
-                                                  ? QStringLiteral("#3A4552")
-                                                  : QStringLiteral("#E5E7EB")));
         static_cast<QValueAxis *>(absSeries[0])->setLabelFormat("%u");
-        connect(&app::theme::Notifier::instance(), &app::theme::Notifier::darkChanged,
-                this, [this](bool dark) {
-            QList<QAbstractAxis *> vAxes = chart != nullptr ? chart->axes(Qt::Vertical)
-                                                            : QList<QAbstractAxis *>();
-            if (!vAxes.isEmpty()) {
-                vAxes[0]->setGridLineColor(dark ? QStringLiteral("#3A4552")
-                                                : QStringLiteral("#E5E7EB"));
-            }
-        });
     }
 
     view = new QChartView(chart);
@@ -84,8 +71,11 @@ LineChartView::LineChartView(QWidget *parent) : QDialog(parent)
     // 修复图表残留像素点：QLineSeries 高频更新时默认 MinimalViewportUpdate 的脏矩形
     // 容易漏掉标记点/折线的抗锯齿边缘像素；时延图面积小，直接全视口重绘保证每次画干净。
     view->setViewportUpdateMode(QGraphicsView::MinimalViewportUpdate);
-    // 显式不透明白底，与 main.qss 中 LineChartView 的 #FFFFFF 背景一致，避免半透明底叠出残影。
-    chart->setBackgroundBrush(QColor(QStringLiteral("#FFFFFF")));
+    // 背景与文字颜色跟随主题：浅色 #FFFFFF（与 main.qss 一致），暗色 #1F2933（与 main-dark.qss
+    // 容器底色一致），避免暗色下内层 QChart 仍是纯白底。切换主题经 Notifier 即时刷新。
+    applyThemeColors(app::theme::currentDark());
+    connect(&app::theme::Notifier::instance(), &app::theme::Notifier::darkChanged,
+            this, &LineChartView::applyThemeColors);
     // P1-34：悬停显示"时间 · N ms"。横轴语义由 setBucketMode 指定：
     // Time30Min 时 index 换算成「N 分钟前」，PerSample 时换算成「第 N 次前」，
     // 避免旧实现的 0..8 无语义刻度。
@@ -153,6 +143,35 @@ void LineChartView::refreshEmptyState()
         m_emptyLabel->setGeometry(view->rect());
         m_emptyLabel->show();
         m_emptyLabel->raise();
+    }
+}
+
+void LineChartView::applyThemeColors(bool dark)
+{
+    if (chart == nullptr) {
+        return;
+    }
+    const QColor bgColor(dark ? QStringLiteral("#1F2933") : QStringLiteral("#FFFFFF"));
+    const QColor textColor(dark ? QStringLiteral("#C9D6E4") : QStringLiteral("#274B6D"));
+    const QColor gridColor(dark ? QStringLiteral("#3A4552") : QStringLiteral("#E5E7EB"));
+    chart->setBackgroundBrush(QBrush(bgColor));
+    if (view != nullptr) {
+        view->setBackgroundBrush(QBrush(bgColor));
+    }
+    chart->setTitleBrush(QBrush(textColor));
+    if (chart->legend() != nullptr) {
+        chart->legend()->setLabelColor(textColor);
+    }
+    const QList<QAbstractAxis *> hAxes = chart->axes(Qt::Horizontal);
+    const QList<QAbstractAxis *> vAxes = chart->axes(Qt::Vertical);
+    for (QAbstractAxis *axis : hAxes + vAxes) {
+        if (axis != nullptr) {
+            axis->setLabelsColor(textColor);
+            axis->setTitleBrush(QBrush(textColor));
+        }
+    }
+    if (!vAxes.isEmpty() && vAxes.first() != nullptr) {
+        vAxes.first()->setGridLineColor(gridColor);
     }
 }
 
