@@ -210,6 +210,10 @@ SelectionPanel::SelectionPanel(net::NetworkExecutor *executor, IQueryService *qu
         emit settingsPageRequested(QStringLiteral("pay"));
     });
 
+    // 清单外层是 widgetResizable 的滚动容器：不给最后一行下面留空白行，富余高度会均摊到
+    // 这 8 个数据行上，行间距被拉大、清单看起来散成一屏。尾行吃掉全部多余高度，行贴顶排布。
+    gLayout->setRowStretch(gLayout->rowCount(), 1);
+
     // 初始文案由合成逻辑统一产出，避免写死值与规则漂移；seat 未选时显示
     // "未选择（可选 N）"，N 随乘车人数变化（passengersChanged 已连接刷新）。
     refreshSummaries();
