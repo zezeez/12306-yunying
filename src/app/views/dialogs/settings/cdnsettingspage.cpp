@@ -287,6 +287,7 @@ void CdnSettingsPage::build(QTabWidget *tab)
         const QString selected = setting.value(core::kCdnProxySelectedIp, QString()).toString();
         if (!selected.isEmpty()) {
             m_ipCombo->addItem(selected, selected);
+            m_ipComboIndex.insert(selected, 0);
         }
     }
     refreshControlsEnabled();
@@ -436,11 +437,17 @@ void CdnSettingsPage::updateDnsAddressLocation(const QString &ip, const QString 
     if (m_ipCombo == nullptr || ip.isEmpty() || location.isEmpty()) {
         return;
     }
-    for (int i = 0; i < m_ipCombo->count(); ++i) {
-        if (m_ipCombo->itemData(i).toString() == ip) {
-            m_ipCombo->setItemText(i, QStringLiteral("%1 - %2").arg(ip, location));
-            break;
-        }
+    // L-19：用 IP→索引哈希直达条目，替代逐条线性扫描——地理位置回包逐 IP 到达，
+    // 旧实现每条回包都全表扫描，一批 n 条就是 O(n²)。哈希命中后再核对一次
+    // itemData，防御索引漂移（正常情况下条目只增不删，索引始终有效）。
+    const auto it = m_ipComboIndex.constFind(ip);
+    if (it == m_ipComboIndex.cend()) {
+        return;
+    }
+    const int i = it.value();
+    if (i >= 0 && i < m_ipCombo->count()
+        && m_ipCombo->itemData(i).toString() == ip) {
+        m_ipCombo->setItemText(i, QStringLiteral("%1 - %2").arg(ip, location));
     }
 }
 
@@ -500,9 +507,10 @@ QStringList CdnSettingsPage::addAddressesToCombo(const QStringList &addresses)
         return added;
     }
     core::ConfigService &setting = m_settings;
+    // L-19：去重集合直接用 IP→索引哈希，不再每次全表扫描下拉框。
     QSet<QString> seen;
-    for (int i = 0; i < m_ipCombo->count(); ++i) {
-        seen.insert(m_ipCombo->itemData(i).toString());
+    for (auto it = m_ipComboIndex.cbegin(); it != m_ipComboIndex.cend(); ++it) {
+        seen.insert(it.key());
     }
     // #9：整个填充过程屏蔽信号。空下拉框第一次 addItem 会自动选中第 0 项并
     // 发出 currentIndexChanged，进而写 selectedIp 并触发一次探测/代理重建。
@@ -515,6 +523,7 @@ QStringList CdnSettingsPage::addAddressesToCombo(const QStringList &addresses)
         }
         seen.insert(ip);
         m_ipCombo->addItem(ip, ip);
+        m_ipComboIndex.insert(ip, m_ipCombo->count() - 1);
         added.append(ip);
     }
     if (!added.isEmpty()) {

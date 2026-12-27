@@ -322,6 +322,8 @@ private slots:
     void cdnSettingsPageStatusAndEmptyApplyBlocked();
     // M-6：下拉切换只是「待选」，已应用节点只由「应用节点」按钮改写。
     void cdnSelectionStaysPendingUntilApplied();
+    // L-19：位置回包按 IP→索引哈希直达条目更新。
+    void cdnLocationUpdateHitsComboByIndex();
     // M-7：应用终态回传——页面必须渲染真实状态而非固定「已提交成功」。
     void cdnApplyResultRendersRealTerminalState();
     // I85/I93：DPI 尺寸钳制纯函数与无障碍 Alert 事件。
@@ -3005,6 +3007,45 @@ void TstWidgets::cdnSelectionStaysPendingUntilApplied()
     // 点击「应用节点」才落盘已应用节点。
     apply->click();
     QCOMPARE(settings.value(core::kCdnProxySelectedIp).toString(), QStringLiteral("2.2.2.2"));
+}
+
+// L-19：位置回包用 IP→索引哈希直达条目，未知 IP 的回包不产生新条目。
+void TstWidgets::cdnLocationUpdateHitsComboByIndex()
+{
+    ConfigData config;
+    core::ConfigService settings;
+    // 上一个用例可能已把已应用节点写进持久化配置；build() 会把它恢复成首项，
+    // 先清空保证条目数从 0 开始计。
+    settings.setValue(core::kCdnProxySelectedIp, QString());
+    app::CdnSettingsPage page(settings, &config, nullptr);
+    QTabWidget tabs;
+    page.build(&tabs);
+    QWidget *root = tabs.widget(0);
+    QVERIFY(root != nullptr);
+    QComboBox *combo = root->findChild<QComboBox *>(QStringLiteral("cdnNodeCombo"));
+    QVERIFY(combo != nullptr);
+
+    page.appendDnsAddresses({ QStringLiteral("10.0.0.5"),
+                              QStringLiteral("10.0.0.6") });
+    QCOMPARE(combo->count(), 2);
+
+    // 位置回包只更新对应条目：文本按「IP - 位置」渲染。
+    page.updateDnsAddressLocation(QStringLiteral("10.0.0.5"),
+                                  QStringLiteral("江苏 - 南京 · 电信"));
+    const int idx = combo->findData(QStringLiteral("10.0.0.5"));
+    QVERIFY(idx >= 0);
+    QCOMPARE(combo->itemText(idx),
+             QStringLiteral("10.0.0.5 - 江苏 - 南京 · 电信"));
+    // 相邻条目不受影响。
+    QCOMPARE(combo->itemText(combo->findData(QStringLiteral("10.0.0.6"))),
+             QStringLiteral("10.0.0.6"));
+
+    // 未知 IP 的回包不产生新条目、不改任何现有文本。
+    const QString before = combo->itemText(idx);
+    page.updateDnsAddressLocation(QStringLiteral("99.99.99.99"),
+                                  QStringLiteral("不存在的节点"));
+    QCOMPARE(combo->itemText(idx), before);
+    QCOMPARE(combo->findData(QStringLiteral("99.99.99.99")), -1);
 }
 
 void TstWidgets::dpiClampPixelsAndAccessibleAlert()

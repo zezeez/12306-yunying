@@ -3,6 +3,7 @@
 
 #include "app/views/dialogs/settings/settingspage.h"
 
+#include <QHash>
 #include <QStringList>
 
 #include "net/contracts/cdn_apply_result.h"
@@ -98,6 +99,9 @@ private:
     QComboBox *m_modeCombo = nullptr;
     QComboBox *m_regionCombo = nullptr;
     QComboBox *m_ipCombo = nullptr;
+    // L-19：IP → 下拉框条目索引。条目只增不删，索引长期有效；
+    // updateDnsAddressLocation 用它替代逐条线性扫描（每批位置回包 O(n²) → O(n)）。
+    QHash<QString, int> m_ipComboIndex;
     QPlainTextEdit *m_ipEdit = nullptr;
     QPushButton *m_testPb = nullptr;
     QPushButton *m_applyPb = nullptr;
