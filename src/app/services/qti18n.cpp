@@ -79,7 +79,6 @@ bool installQtChineseTranslator(QApplication &app, core::LogBus &logBus)
     }
     translator->setParent(&app);
     app.installTranslator(translator.get());
-    logBus.post(QStringLiteral("Qt 简体中文翻译已加载：%1").arg(loadedFile));
     translator.release();
     return true;
 }

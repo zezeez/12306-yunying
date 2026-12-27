@@ -54,7 +54,6 @@ void configureLogFont(QPlainTextEdit *edit)
                       QStringLiteral("DejaVu Sans Mono"), QStringLiteral("monospace")});
     font.setPointSizeF(9.5);
     edit->setFont(font);
-    edit->setLineWrapMode(QPlainTextEdit::NoWrap);
     edit->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
 }
 

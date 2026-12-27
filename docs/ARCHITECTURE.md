@@ -13,9 +13,9 @@
 代码按依赖方向分三层，箭头不可逆：
 
 ```
-corelib (静态库)  ←  netlib (静态库)  ←  app (可执行文件)
-                        ↑
-                      tests
+corelib (静态库)  ←  netlib (静态库)  ←  applib (app 层静态库)  ←  app/yuny (仅组合根)
+                        ↑                      ↑
+                        └────────────────── tests
 ```
 
 | 层 | 目录 | 内容 | 允许依赖 |
@@ -169,7 +169,7 @@ lib/                    内置库（base64、dns、ntp、smtp、sm4、qt-notify�
 
 ## 2. 构建
 
-顶层 `yunying.pro` 是 SUBDIRS 工程，构建顺序固定为 corelib → netlib → app → tests：
+顶层 `yunying.pro` 是 SUBDIRS 工程，构建顺序固定为 corelib → netlib → cdnproxy / applib → app → tests：
 
 ```
 qmake          # 生成顶层 Makefile
@@ -177,7 +177,10 @@ make -j8       # 或 Windows 下的 nmake / mingw32-make
 ```
 
 各子工程的入口：`src/core/corelib.pro`（静态库 `corelib`）、`src/net/netlib.pro`
-（静态库 `netlib`）、`src/app/app.pro`（主程序 `yuny`）、`tests/tests.pro`（测试）。
+（静态库 `netlib`）、`src/applib/applib.pro`（app 层静态库 `applib`，收录 `src/app/`
+下除 `main.cpp`/`appruntime.cpp`/`cdnfacade.cpp` 外的全部实现及 `smtp`/`ntp`/`qt-notify`，
+主程序 `yuny` 与所有测试统一链接它，测试不再重复编译 app 源文件）、`src/app/app.pro`
+（主程序 `yuny`，仅组合根 + 可执行文件资源）、`tests/tests.pro`（测试）。
 用 Qt Creator 打开顶层 `yunying.pro` 即可，不要单独打开子工程。
 
 所有子工程都 `include` 了根目录的 `common.pri`：在 GCC/Clang 下把
@@ -550,9 +553,10 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
 
 ## 6. 关键决策
 
-1. **四个 qmake 子工程，不引入 CMake。** CI 已有 qmake 矩阵构建，换构建系统会同时失去本机与
+1. **使用 qmake 子工程，不引入 CMake。** CI 已有 qmake 矩阵构建，换构建系统会同时失去本机与
    CI 的可验证性。拆出 `netlib` 让「协议/传输」与「界面」在**链接期**分属不同目标：corelib
-   不链接任何子工程，netlib 只链接 corelib，app 链接 netlib 与 corelib。三个子工程共用
+   不链接任何子工程，netlib 只链接 corelib，applib 链接 netlib 与 corelib，app（`yuny`）
+   只保留组合根并链接 applib、netlib 与 corelib。三个子工程共用
    `include/` 根，跨层 include 在编译期仍能解析——真正拦住它的是 `scripts/check_layers.py`
    静态门禁（含 `.pro` 的链接方向与 `lib/` 编译归属检查），不是预处理器。`lib/sm4` 与
    `lib/base64` 只在 corelib 编译一次，netlib 与 app 通过 corelib 取符号。

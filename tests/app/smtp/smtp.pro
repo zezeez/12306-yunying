@@ -1,14 +1,9 @@
 TARGET = tst_smtp
 
-# lib/smtp 是可复用组件：地址里的 CR/LF 必须在库入口就被拒绝。
+# lib/smtp 的 smtp.cpp 已编入 applib，本套件直接链接验证 CR/LF 拒绝规则。
 QT += network
 INCLUDEPATH += $$PWD/../../../include $$PWD/../../..
 
-SOURCES += \
-    tst_smtp.cpp \
-    ../../../lib/smtp/src/smtp.cpp
-
-HEADERS += \
-    ../../../lib/smtp/include/smtp.h
+SOURCES += tst_smtp.cpp
 
 include(../../testcase.pri)

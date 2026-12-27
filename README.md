@@ -65,7 +65,7 @@
 | 编译器 | MSVC 2022 / MinGW 15 / GCC / Clang，需支持 C++17 |
 | Python | 3.x，运行静态门禁与现状清单脚本时使用 |
 
-顶层 `yunying.pro` 是 `SUBDIRS` 工程，构建顺序固定为 `corelib → netlib → app → tests`：
+顶层 `yunying.pro` 是 `SUBDIRS` 工程，构建顺序固定为 `corelib → netlib → applib（与 cdnproxy）→ app → tests`（app 层实现统一编入静态库 `applib`，主程序与测试共享链接）：
 
 ```bash
 git clone https://github.com/zezeez/12306-yunying.git
@@ -86,6 +86,7 @@ TOOLCHAIN=mingw QT_DIR=/path/to/qt MINGW_DIR=/path/to/mingw scripts/build.sh
 CONFIG=debug scripts/build.sh                       # 启用 Q_ASSERT 的调试构建
 INCREMENTAL=1 scripts/build.sh                      # 增量构建，保留构建目录与 qmake 配置
 SKIP_BUILD=1 scripts/build.sh                       # 跳过编译与测试，只跑静态门禁
+scripts/build.sh -h                                 # 查看全部环境变量与用法说明（支持 --help）
 ```
 
 可用 `BUILD_DIR` 指定构建目录（默认 `build-${CONFIG}`，混用 MinGW/MSVC 时脚本会拒绝复用旧目录）、`JOBS` 控制并行度（MSVC 下转为 `CL=/MP` 并行编译）、`PYTHON` 指定解释器。编译告警策略：MinGW 与 Unix 下零告警才通过（当前基线为零告警），MSVC 下因 `/W4` 历史告警尚未清零默认只统计不判失败（`ALLOW_WARNINGS=0` 可收紧）。

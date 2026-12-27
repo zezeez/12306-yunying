@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # 一键构建 + 测试 + 静态门禁。
+# 用法：scripts/build.sh [-h|--help]（构建参数全部通过环境变量传入，见 -h 输出）。
 #
 # 支持三类工具链（自动检测，也可强制指定）：
 #   - mingw  ：Windows + MinGW（make 程序 mingw32-make），Qt 为 win32-g++ 构建
@@ -39,7 +40,68 @@ CONFIG="${CONFIG:-release}"
 JOBS="${JOBS:-8}"
 TOOLCHAIN="${TOOLCHAIN:-}"
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="${BUILD_SH_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+
+print_help() {
+    cat <<EOF
+用法: scripts/build.sh [选项]
+
+自动检测编译工具链（也可强制指定），依次执行编译 → 静态门禁 → 全部测试套件。
+除 -h/--help 外不接受位置参数，构建行为全部通过环境变量配置。
+
+选项:
+  -h, --help                 打印本帮助并退出（不执行构建）
+
+环境变量:
+  TOOLCHAIN=mingw|msvc|native  强制工具链（默认自动检测）
+  QT_DIR=/path/to/qt          Qt 安装目录（含 bin/qmake），按 qmake 自动识别工具链
+  MINGW_DIR=/path/to/mingw    MinGW 工具链根目录（MinGW 模式用，缺省从 g++ 自动定位）
+  VS_DIR=/path/to/vs          Visual Studio 安装根目录（MSVC 模式用，含 VC/Tools/MSVC）
+  WIN_SDK_DIR=/path/to/sdk    Windows SDK 根目录（默认 C:/Program Files (x86)/Windows Kits/10）
+  WIN_SDK_VERSION=10.0.xxxxx.0  指定 Windows SDK 版本（默认取目录中最新版本）
+  CONFIG=release|debug        构建类型（默认 release）
+  BUILD_DIR=dir               构建输出目录（默认 build-\${CONFIG}）
+  JOBS=8                      并行编译数（默认取 CPU 核数；MSVC 优先用 jom 跨目标并行）
+  USE_JOM=0                   MSVC 下禁用 jom、回退 nmake + CL=-MP<N>
+  JOM=/path/to/jom            指定 jom 可执行文件（默认自动在 PATH 与 Qt Tools 下查找）
+  INCREMENTAL=1               增量构建，保留已有构建目录与 qmake 配置
+  SKIP_BUILD=1                跳过编译与测试，只跑静态门禁
+  SKIP_GATES=1                跳过静态门禁
+  ALLOW_WARNINGS=0|1          有编译警告是否放行（默认 MSVC=1、MinGW/native=0）
+  PYTHON=/path/to/python      指定运行静态门禁的 Python 解释器
+
+示例:
+  scripts/build.sh
+  TOOLCHAIN=msvc JOBS=12 scripts/build.sh
+  QT_DIR=/path/to/qt CONFIG=debug INCREMENTAL=1 scripts/build.sh
+  SKIP_BUILD=1 scripts/build.sh
+EOF
+}
+
+for arg in "$@"; do
+    case "$arg" in
+        -h|--help)
+            print_help
+            exit 0
+            ;;
+        *)
+            echo "错误：不支持的参数 '${arg}'。构建选项请用环境变量传入；运行 scripts/build.sh -h 查看说明。" >&2
+            exit 2
+            ;;
+    esac
+done
+
+# 防运行期改写保护：bash 按字节偏移边读边执行脚本，若构建途中源文件被编辑（哪怕在别处插入几行），
+# 后续读取会从错位偏移开始解析，报莫名其妙的 syntax error（如 unexpected token 'FAIL!'）。
+# 复制一份自身到临时文件执行副本，源文件中途被改也不影响本次运行；跑完清理副本并原样透传退出码。
+if [ -z "${BUILD_SH_RUNNING_COPY:-}" ]; then
+    _script_copy="$(mktemp "${TMPDIR:-/tmp}/yunying-build-XXXXXX.sh")" || exit 1
+    cp "${BASH_SOURCE[0]}" "${_script_copy}" || { rm -f "${_script_copy}"; exit 1; }
+    _copy_rc=0
+    ( BUILD_SH_RUNNING_COPY=1 BUILD_SH_ROOT="${ROOT}" bash "${_script_copy}" "$@" ) || _copy_rc=$?
+    rm -f "${_script_copy}"
+    exit "${_copy_rc}"
+fi
 
 uname_s="$(uname -s)"
 case "${uname_s}" in
@@ -352,14 +414,6 @@ run_make() {
     esac
 }
 
-# 强制重建（测试 exe 比源码旧但 Makefile 认为已是最新时用）。
-run_make_force() {
-    case "$MAKE_KIND" in
-        nmake)        MSYS2_ARG_CONV_EXCL='*' nmake /NOLOGO /A ;;
-        mingw32-make) mingw32-make -B ;;
-        *)            make -B ;;
-    esac
-}
 
 # 编译输出里的错误/警告判定（不同编译器格式不同）。
 # MinGW: "file.cpp:12:3: error: ..." / "warning: ..."
@@ -379,7 +433,7 @@ build_has_errors() {
 build_warnings() {
     # grep 无匹配返回 1，在 set -o pipefail + set -e 下会让 $( ) 赋值直接退出脚本，必须 || true。
     if [ "$MAKE_KIND" = "nmake" ]; then
-        grep -aE "warning C[0-9]+" "$1" | sort | uniq | wc -l || true
+        grep -aE "warning (C|LNK)[0-9]+" "$1" | sort | uniq | wc -l || true
     else
         grep -acE "warning:" "$1" || true
     fi
@@ -420,7 +474,7 @@ if [ "${SKIP_BUILD:-0}" != "1" ]; then
             rm -rf "${ROOT}/${BUILD_DIR}"
         fi
         mkdir -p "${ROOT}/${BUILD_DIR}"
-        (cd "${ROOT}/${BUILD_DIR}" && qmake ../yunying.pro "CONFIG+=${CONFIG}" CONFIG-=debug_and_release) || exit 1
+        (cd "${ROOT}/${BUILD_DIR}" && qmake "${ROOT}/yunying.pro" "CONFIG+=${CONFIG}" CONFIG-=debug_and_release) || exit 1
     fi
     printf '%s\n' "$TOOLCHAIN" > "$stamp"
 
@@ -428,11 +482,35 @@ if [ "${SKIP_BUILD:-0}" != "1" ]; then
     # F39：make 的退出码必须独立判定（不能放进管道末尾被 grep/tee 的成功码掩盖）。
     make_status=0
     if [ "$MAKE_KIND" = "nmake" ]; then
-        # nmake 本身单线程，/MP 让 cl 并行编译多个源文件。
+        # nmake 自身串行调度子目录（28 个测试目标会一个个排队编链）；jom 可跨子目标
+        # 并行执行 moc/cl/link。USE_JOM=0 可强制回退 nmake；JOM=/path/to/jom 可指定路径。
+        jom_bin=""
+        if [ "${USE_JOM:-1}" != "0" ]; then
+            qt_bins="$(dirname "$(command -v qmake)")"
+            for cand in "${JOM:-}" jom \
+                        "${qt_bins}/../../../Tools/QtCreator/bin/jom/jom.exe" \
+                        "${qt_bins}/../../Tools/QtCreator/bin/jom/jom.exe" \
+                        "${qt_bins}/../Tools/QtCreator/bin/jom/jom.exe"; do
+                [ -n "${cand}" ] || continue
+                if command -v "${cand}" >/dev/null 2>&1; then
+                    jom_bin="${cand}"
+                    break
+                elif [ -x "${cand}" ]; then
+                    jom_bin="${cand}"
+                    break
+                fi
+            done
+        fi
         (
             cd "${ROOT}/${BUILD_DIR}"
-            export CL="${MSVC_CL_FLAGS} ${CL:-}"
-            MSYS2_ARG_CONV_EXCL='*' nmake /NOLOGO 2>&1 | tee build.log
+            if [ -n "${jom_bin}" ]; then
+                # jom 已在任务层并行，CL 的 -MP 只保留小并发避免线程过订阅。
+                export CL="-MP2"
+                MSYS2_ARG_CONV_EXCL='*' "${jom_bin}" /NOLOGO /J "${JOBS}" 2>&1 | tee build.log
+            else
+                export CL="${MSVC_CL_FLAGS} ${CL:-}"
+                MSYS2_ARG_CONV_EXCL='*' nmake /NOLOGO 2>&1 | tee build.log
+            fi
         ) || make_status=$?
     else
         (
@@ -485,23 +563,41 @@ if [ "${SKIP_BUILD:-0}" != "1" ]; then
             continue
         fi
         exe="${exes[0]}"
-        # F39：增量构建可能留下旧 exe。旧检查只看套件自身 .cpp，头文件
-        # 或其它源码变动后会拿陈旧二进制报通过；这里把 include/src/测试源码
-        # 一起纳入新鲜度判定，命中就强制重建该套件。
+        # 防陈旧二进制漏编：把 include/src/测试源码纳入新鲜度检查，发现源文件比 exe 新时
+        # 补跑一次【普通增量 make】（由 Makefile 精确重编受影响 obj；不重跑无关源文件）。
+        # 不再用 nmake /A 或 make -B：-B//A 会在主 make 刚编完后再强制全量重编该套件，
+        # 且连 Makefile 规则一起强制重生成，表现为“make 编完又跑一遍 qmake 再重编”。
         stale_sources="$(find "${ROOT}/include" "${ROOT}/src" "${ROOT}/tests/${suite}" \
             -type f \( -name '*.cpp' -o -name '*.h' \) -newer "${exe}" -print -quit 2>/dev/null || true)"
         if [ -n "${stale_sources}" ]; then
-            (cd "${exe_dir}" && run_make_force >/dev/null 2>&1) || {
-                printf '%-32s %s\n' "${suite}" "源码较新但重建失败"
-                fail=1
-                continue
-            }
+            if [ "$MAKE_KIND" = "nmake" ]; then
+                (cd "${exe_dir}" && run_make >/dev/null 2>&1) || {
+                    printf '%-32s %s\n' "${suite}" "增量补编失败"
+                    fail=1
+                    continue
+                }
+            else
+                (cd "${exe_dir}" && run_make -j"${JOBS}" >/dev/null 2>&1) || {
+                    printf '%-32s %s\n' "${suite}" "增量补编失败"
+                    fail=1
+                    continue
+                }
+            fi
         fi
         name="$(basename "$exe")"
         # Windows 下 QtTest 不一定把结果写到 stdout，统一显式落到文件再读。
         log="${name}.log"
+        # 测试临时目录统一放在构建目录内（自建、权限与构建产物一致），避免外部 TEMP
+        # 不可写或权限域不同时 QTemporaryDir 失败、整组用例在 initTestCase 被跳过。
+        test_tmp="${ROOT}/${BUILD_DIR}/.test-tmp"
+        mkdir -p "${test_tmp}"
         test_status=0
-        (cd "$(dirname "$exe")" && "./${name}" -o "${log},txt" >/dev/null 2>&1) || test_status=$?
+        if [ "${PLATFORM}" = "windows" ]; then
+            test_tmp_win="$(to_win_path "${test_tmp}")"
+            (cd "$(dirname "$exe")" && TMP="${test_tmp_win}" TEMP="${test_tmp_win}" "./${name}" -o "${log},txt" >/dev/null 2>&1) || test_status=$?
+        else
+            (cd "$(dirname "$exe")" && TMPDIR="${test_tmp}" "./${name}" -o "${log},txt" >/dev/null 2>&1) || test_status=$?
+        fi
         if [ "${test_status}" -ne 0 ]; then
             fail=1
         fi

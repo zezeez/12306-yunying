@@ -213,6 +213,7 @@ def fx_settingdialog_wiring() -> None:
         "src/app/shell/mainwindow.cpp",
         "src/app/views/dialogs/settingdialog.cpp",
         # M35/M36：coverage_problems 还要求真实测试文件与目标接线存在。
+        "src/applib/applib.pro",
         "tests/app/notify/notify.pro",
         "tests/testcase.pri",
         "tests/app/notify/tst_mailrequest.cpp",

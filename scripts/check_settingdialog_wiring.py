@@ -180,6 +180,7 @@ def check_text(mainwindow: str, settingdialog: str) -> list[str]:
 
 
 COVERAGE_FILES = {
+    "applib_pro": "src/applib/applib.pro",
     "notify_pro": "tests/app/notify/notify.pro",
     "testcase_pri": "tests/testcase.pri",
     "notify_test": "tests/app/notify/tst_mailrequest.cpp",
@@ -192,17 +193,20 @@ def coverage_problems(texts: dict[str, str]) -> list[str]:
     """M35/M36：防“只留门禁不跑真实接线测试”的回潮（测试与目标接线必须存在）。"""
     problems: list[str] = []
     notify_pro = texts["notify_pro"]
-    for token in ("NET_TESTS = 1", "SETTING_DIALOG_TESTS = 1",
-                  "notificationservice.cpp", "smtp.cpp"):
+    for token in ("NET_TESTS = 1", "SETTING_DIALOG_TESTS = 1"):
         if token not in notify_pro:
             problems.append(f"notify.pro: 缺少 {token}（M35/M36）")
+    applib_pro = texts["applib_pro"]
+    for token in ("notificationservice.cpp", "smtp.cpp", "settingdialog.cpp",
+                  "generalsettingspage.cpp", "notifysettingspage.cpp",
+                  "wxnotifysettingspage.cpp"):
+        if token not in applib_pro:
+            problems.append(f"applib.pro 缺少 {token}（M35/M36）")
     pri = texts["testcase_pri"]
     block_start = pri.find("contains(SETTING_DIALOG_TESTS, 1)")
-    block = pri[block_start:block_start + 2200] if block_start >= 0 else ""
-    for token in ("settingdialog.cpp", "generalsettingspage.cpp", "notifysettingspage.cpp",
-                  "wxnotifysettingspage.cpp", "QT += widgets"):
-        if token not in block:
-            problems.append(f"testcase.pri SETTING_DIALOG_TESTS 块缺少 {token}（M35）")
+    block = pri[block_start:block_start + 600] if block_start >= 0 else ""
+    if "QT += widgets" not in block:
+        problems.append("testcase.pri SETTING_DIALOG_TESTS 块缺少 QT += widgets（M35）")
     test_src = texts["notify_test"]
     for token in ("settingDialogWireServiceEventsDeliversServiceSignals",
                   "wireServiceEvents()", "NotificationService", "emit notifications.mailStatus"):

@@ -10,7 +10,7 @@
     QTranslator::load 返回值受检；installQtChineseTranslator 成功/失败均写 LogBus。
   - main.cpp：经 installQtChineseTranslator 加载翻译；LogBus 只声明一次且早于翻译加载；
     QSS 打开失败 else 分支写 logBus.post(...)。
-  - app.pro 收录 qti18n.cpp/qti18n.h；控件测试含 M31 回归用例。
+  - applib.pro 收录 qti18n.cpp/qti18n.h；控件测试含 M31 回归用例。
 
 用法：python scripts/check_i18n_packaging.py [--root DIR]
 退出码 0 = 通过；1 = 违规。
@@ -66,7 +66,7 @@ PATHS = {
     "qti18n": "src/app/services/qti18n.cpp",
     "theme": "src/app/services/theme.cpp",
     "main": "src/app/main.cpp",
-    "app_pro": "src/app/app.pro",
+    "app_pro": "src/applib/applib.pro",
     "tests": "tests/app/widgets/tst_widgets.cpp",
 }
 
@@ -135,7 +135,7 @@ def findings_from_texts(raw: dict[str, str]) -> list[str]:
 
     # ---- 工程与测试接线 ----
     if "services/qti18n.cpp" not in raw["app_pro"] or "services/qti18n.h" not in raw["app_pro"]:
-        problems.append("app.pro: 未收录 services/qti18n.cpp 或 qti18n.h（M31）")
+        problems.append("applib.pro: 未收录 services/qti18n.cpp 或 qti18n.h（M31）")
     if "qtTranslatorLoadFromDirAndMissingDirReturnsNull" not in raw["tests"]:
         problems.append("tst_widgets.cpp: 缺少 M31 Qt 翻译加载回归测试（M31）")
 
@@ -200,7 +200,7 @@ int main(int argc, char *argv[]) {
         ("main LogBus 声明晚于翻译加载", "main",
          "core::LogBus logBus;\n    app::installQtChineseTranslator(a, logBus);",
          "app::installQtChineseTranslator(a, logBus);\n    core::LogBus logBus;"),
-        ("app.pro 漏编 qti18n.cpp", "app_pro", "services/qti18n.cpp", "services/other.cpp"),
+        ("applib.pro 漏编 qti18n.cpp", "app_pro", "services/qti18n.cpp", "services/other.cpp"),
         ("漏 M31 测试", "tests", "qtTranslatorLoadFromDirAndMissingDirReturnsNull", "removed"),
     ]
     for name, key, old, new in cases:

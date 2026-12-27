@@ -642,6 +642,7 @@ def pro_shape_findings(root: str) -> list[tuple[str, str]]:
         "core": os.path.join(root, "src/core/corelib.pro"),
         "net": os.path.join(root, "src/net/netlib.pro"),
         "app": os.path.join(root, "src/app/app.pro"),
+        "applib": os.path.join(root, "src/applib/applib.pro"),
     }
     for layer, path in pro_files.items():
         if not os.path.isfile(path):
@@ -660,13 +661,13 @@ def pro_shape_findings(root: str) -> list[tuple[str, str]]:
         findings.append(("src/core/corelib.pro",
                          "sm4/base64 must be compiled once into corelib so netlib and app "
                          "share the same symbols"))
-    for layer in ("net", "app"):
+    for layer in ("net", "app", "applib"):
         body = text_of(layer)
         for symbol in ("lib/sm4/src/sm4.cpp", "lib/base64/src/base64.cpp"):
             if symbol in body:
-                findings.append((f"src/{layer}/{layer}lib.pro" if layer == "net"
-                                 else "src/app/app.pro",
-                                 f"'{symbol}' belongs to corelib only"))
+                label = {"net": "src/net/netlib.pro", "app": "src/app/app.pro",
+                         "applib": "src/applib/applib.pro"}[layer]
+                findings.append((label, f"'{symbol}' belongs to corelib only"))
 
     if re.search(r"(?m)^\s*LIBS\s*\+=", core_pro):
         findings.append(("src/core/corelib.pro", "corelib must not link any other project library"))
@@ -675,6 +676,10 @@ def pro_shape_findings(root: str) -> list[tuple[str, str]]:
     if not (("-lnetlib" in app_pro or "netlib.lib" in app_pro)
             and ("-lcorelib" in app_pro or "corelib.lib" in app_pro)):
         findings.append(("src/app/app.pro", "app must link netlib and corelib"))
+    applib_pro = text_of("applib")
+    if not (("-lnetlib" in applib_pro or "netlib.lib" in applib_pro)
+            and ("-lcorelib" in applib_pro or "corelib.lib" in applib_pro)):
+        findings.append(("src/applib/applib.pro", "applib must link netlib and corelib"))
     return findings
 
 

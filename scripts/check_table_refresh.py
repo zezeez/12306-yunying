@@ -141,13 +141,13 @@ def selftest() -> bool:
         print("SELFTEST: missed hardcoded remark stretch in setDetailMode")
         return False
 
-    good_pri = "contains(APP_WIDGET_TESTS, 1) {\n traintablewidget.cpp traintablecontroller.cpp\n}\n"
+    good_pri = "SOURCES += traintablewidget.cpp traintablecontroller.cpp\n"
     good_tests = "void tableRefreshSelectionRemapAndSortStayConsistent() { RemarkSelectedRole sortByColumn setFlowActive(true) }"
     if coverage_problems(good_pri, good_tests):
         print("SELFTEST: false positive on clean runtime table test coverage")
         return False
     if not coverage_problems(good_pri.replace("traintablecontroller.cpp", ""), good_tests):
-        print("SELFTEST: missed controller removed from APP_WIDGET_TESTS")
+        print("SELFTEST: missed controller removed from applib.pro")
         return False
     if not coverage_problems(good_pri, good_tests.replace("RemarkSelectedRole", "")):
         print("SELFTEST: missed RemarkSelectedRole assertion removal")
@@ -155,15 +155,12 @@ def selftest() -> bool:
     return True
 
 
-def coverage_problems(pri_text: str, tests_text: str) -> list[str]:
+def coverage_problems(applib_text: str, tests_text: str) -> list[str]:
     """M37：表格运行时刷新/选中重映射测试不得只停留在文档或静态子串门禁里。"""
     problems: list[str] = []
-    start = pri_text.find("contains(APP_WIDGET_TESTS, 1)")
-    end = pri_text.find("contains(SETTING_DIALOG_TESTS, 1)", start + 1) if start >= 0 else -1
-    block = pri_text[start:end if end > 0 else None] if start >= 0 else ""
     for token in ("traintablewidget.cpp", "traintablecontroller.cpp"):
-        if token not in block:
-            problems.append(f"testcase.pri APP_WIDGET_TESTS 未编入 {token}（M37）")
+        if token not in applib_text:
+            problems.append(f"applib.pro 未编入 {token}（M37）")
     for token in ("tableRefreshSelectionRemapAndSortStayConsistent", "RemarkSelectedRole",
                   "sortByColumn", "setFlowActive(true)"):
         if token not in tests_text:
@@ -233,11 +230,11 @@ def main() -> int:
             )
         problems.extend(stretch_problems(controller_code))
 
-    pri_path = root / "tests/testcase.pri"
+    applib_path = root / "src/applib/applib.pro"
     tests_path = root / "tests/app/widgets/tst_widgets.cpp"
-    pri_text = pri_path.read_text(encoding="utf-8", errors="replace") if pri_path.exists() else ""
+    applib_text = applib_path.read_text(encoding="utf-8", errors="replace") if applib_path.exists() else ""
     tests_text = tests_path.read_text(encoding="utf-8", errors="replace") if tests_path.exists() else ""
-    problems.extend(coverage_problems(pri_text, tests_text))
+    problems.extend(coverage_problems(applib_text, tests_text))
 
     if problems:
         print("FAIL: 查询结果表格刷新契约被破坏")

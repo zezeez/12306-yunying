@@ -1420,8 +1420,9 @@ void ShellSmokeTest::logDockMonospaceNoWrapErrorColorAndSearchHighlight()
     QPlainTextEdit *browser = dock.findChild<QPlainTextEdit *>(QStringLiteral("logBrowser"));
     QPlainTextEdit *history = dock.findChild<QPlainTextEdit *>(QStringLiteral("logHistoryBrowser"));
     QVERIFY(browser != nullptr && history != nullptr);
-    QCOMPARE(browser->lineWrapMode(), QPlainTextEdit::NoWrap);
-    QCOMPARE(history->lineWrapMode(), QPlainTextEdit::NoWrap);
+    // 日志默认按控件宽度软换行（logdock 不再强制 NoWrap），长行便于直接阅读。
+    QCOMPARE(browser->lineWrapMode(), QPlainTextEdit::WidgetWidth);
+    QCOMPARE(history->lineWrapMode(), QPlainTextEdit::WidgetWidth);
     QCOMPARE(browser->horizontalScrollBarPolicy(), Qt::ScrollBarAsNeeded);
     QVERIFY(browser->font().family().contains(QStringLiteral("Mono"), Qt::CaseInsensitive)
             || browser->font().family().contains(QStringLiteral("Consolas"), Qt::CaseInsensitive));

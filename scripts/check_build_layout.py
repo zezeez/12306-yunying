@@ -65,6 +65,26 @@ def findings(root: Path) -> list[str]:
         if missing:
             problems.append("corelib.pro HEADERS 漏登记: " + ", ".join(missing))
 
+    applib = root / "src" / "applib" / "applib.pro"
+    if not applib.exists():
+        problems.append("src/applib/applib.pro 不存在（app 层静态库唯一编译归属）")
+    else:
+        applib_text = applib.read_text(encoding="utf-8")
+        for token in ("controllers/queryrequestbuilder.cpp", "shell/mainwindow.cpp",
+                      "views/dialogs/settingdialog.cpp"):
+            if token not in applib_text:
+                problems.append(f"applib.pro 未收录 {token}")
+        yunying_pro = (root / "yunying.pro").read_text(encoding="utf-8") if (root / "yunying.pro").exists() else ""
+        if "applib" not in yunying_pro:
+            problems.append("yunying.pro SUBDIRS 未接入 applib")
+        # 测试目标与 testcase.pri 不得再直接编译 src/app 下的实现文件（组合根测试除外）
+        test_files = [root / "tests/testcase.pri"] + list((root / "tests").rglob("*.pro"))
+        for pro_file in test_files:
+            text = pro_file.read_text(encoding="utf-8", errors="replace")
+            for hit in re.findall(r"[\w./$-]*src/app/[\w./-]+\.cpp", text):
+                problems.append(
+                    f"{pro_file.relative_to(root)} 重复编译 {hit}（应由 applib 统一提供）")
+
     mainwindow_h = root / "include" / "app" / "shell" / "mainwindow.h"
     if mainwindow_h.exists():
         text = mainwindow_h.read_text(encoding="utf-8")
