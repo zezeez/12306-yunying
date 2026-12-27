@@ -104,6 +104,14 @@ public:
     QString lastError() const;
     QString programPath() const;
 
+    // M-7：代理生命周期观察者。ready=true 只在本轮配置的子进程完成 READY
+    // 握手时发出（含热更新后助手的再次 READY 确认）；ready=false 在找不到
+    // 助手/启动失败/就绪超时/子进程异常退出时发出。detail 是事实性原因。
+    // 显式 stop() 与配置替换引发的终止不通知——那些不是失败。
+    // 只在网络线程调用。
+    using StateNotifier = std::function<void(bool ready, const QString &detail)>;
+    void setStateNotifier(StateNotifier notifier) { m_stateNotifier = std::move(notifier); }
+
     // 测试注入点：返回由其所属父对象持有的 QProcess，供假进程模拟"启动失败/挂起"。
     // 返回空则用真实 QProcess（生产路径）。程序路径仍走 programPath() 的存在性检查，
     // 因此注入的假进程不改变 QFileInfo::exists 的前置条件。
@@ -153,6 +161,8 @@ private:
     enum class Phase { Idle, Stopping, Running };
 
     void writeLog(const QString &message) const;
+    // M-7：把生命周期事件转发给 m_stateNotifier（观察者缺失时零开销跳过）。
+    void notifyState(bool ready, const QString &detail) const;
     QProcess::ProcessState stateOf(QProcess *process) const;
     void terminateOf(QProcess *process) const;
     void killOf(QProcess *process) const;
@@ -208,6 +218,8 @@ private:
     // 子进程当前监听的端口：配置变化时端口不变才走管道热更新，不重启助手。
     quint16 m_childPort = 0;
     ConfigSender m_configSender;
+    // M-7：生命周期观察者（见 setStateNotifier）。
+    StateNotifier m_stateNotifier;
     // R2-P1-07：助手 stdout 的按行缓冲，处理 READY 握手的分片到达。
     QByteArray m_stdoutBuffer;
     ProcessFactory m_processFactory;

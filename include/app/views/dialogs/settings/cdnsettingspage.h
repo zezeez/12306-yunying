@@ -5,6 +5,8 @@
 
 #include <QStringList>
 
+#include "net/contracts/cdn_apply_result.h"
+
 class QCheckBox;
 class QComboBox;
 class QLabel;
@@ -44,6 +46,11 @@ public:
 
     // 地域 DNS 解析结束：把该地域节点的解析提示写到结果标签。
     void showRegionDnsResult(const QString &message);
+
+    // M-7：CDN 配置应用的真实终态（已在界面线程）。取代旧实现「已提交成功」
+    // 的固定文案：Disabled/ParseError/ProbeFailed/ProbePassed/Applied/
+    // StartFailed 各自如实渲染，失败带原因。
+    void showApplyResult(const net::CdnApplyResult &result);
 
     // 为下拉框内所有「尚未带位置文字」的条目请求一次地理位置。
     // 启动完成后由主窗口调用：从 kCdnProxySelectedIp 恢复的首项在 build()

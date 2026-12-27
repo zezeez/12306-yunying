@@ -6,6 +6,7 @@
 #include <QStringList>
 #include <functional>
 
+#include "net/contracts/cdn_apply_result.h"
 #include "net/contracts/cdn_dns_regions.h"
 
 namespace net {
@@ -21,7 +22,11 @@ public:
     virtual ~ICdnOperations() = default;
 
     virtual void establishAnonymousSession(bool anonymousQuery) = 0;
-    virtual void applyCdnConfig(bool enabled, int port, const QString &ipText) = 0;
+    // M-7：done 在网络线程触发，报告配置应用的真实终态（Disabled/ParseError/
+    // ProbeFailed/ProbePassed → Applied 或 StartFailed）。可为空——启动恢复等
+    // 不关心结果的调用方保持旧行为。
+    virtual void applyCdnConfig(bool enabled, int port, const QString &ipText,
+                                std::function<void(const CdnApplyResult &)> done = {}) = 0;
     virtual void testCdnNodes(const QString &ipText,
                               std::function<void(QStringList, QStringList)> done) = 0;
     virtual void cancelCdnTests() = 0;

@@ -25,6 +25,8 @@ CdnSettingsController::~CdnSettingsController()
     // 再销毁网络栈——不再依赖 NetworkStack 那个太晚的 cancel。
     cancelTest();
     cancelDns();
+    // M-7：作废在途应用代次，迟到的应用终态不再发往已析构的控制器。
+    m_apply.invalidate();
 }
 
 void CdnSettingsController::setConfigApplier(ConfigApplier applier)
@@ -72,7 +74,24 @@ void CdnSettingsController::applyConfig()
     // 真正投递给 cdnproxy 的只有下拉单选框当前选中的那一个 IP（见设置页
     // 对 kCdnProxySelectedIp 的写入）；编辑框只保留给「测试节点」手动输入。
     const QString selectedIp = m_config->value(core::kCdnProxySelectedIp, QString()).toString();
-    m_configApplier(enabled, port, selectedIp);
+    // M-7：冻结本次应用代次。done 在网络线程触发，可能晚于窗口/控制器析构：
+    // 用存活令牌判活 + 应用代次校验（均与析构串行或在界面线程执行），旧应用
+    // 的迟到终态不得覆盖新一轮结果。终态恰好回传一次（ProbePassed 之后由
+    // 代理 READY/失败观察者补报 Applied/StartFailed）。
+    const quint64 serial = m_apply.begin();
+    const std::shared_ptr<std::atomic<bool>> alive = m_alive;
+    m_configApplier(enabled, port, selectedIp,
+                    [this, alive, serial](const net::CdnApplyResult &result) {
+        QMetaObject::invokeMethod(
+            qApp,
+            [this, alive, serial, result]() {
+                if (!alive->load(std::memory_order_acquire) || !m_apply.isCurrent(serial)) {
+                    return;
+                }
+                emit cdnApplyFinished(result);
+            },
+            Qt::QueuedConnection);
+    });
 }
 
 void CdnSettingsController::testNodes(const QString &ipText)

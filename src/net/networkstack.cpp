@@ -93,6 +93,10 @@ NetworkStack::NetworkStack(core::LogBus &logBus, net::PresentationMessages messa
                                                    cdn::IpLocationResolver::Fetcher(),
                                                    3000, this));
     m_cdnProxy.reset(new cdn::Controller(*m_cdnRuntime, &m_logBus, QString(), this));
+    // M-7：代理生命周期观察者。READY → Applied；找不到助手/启动失败/超时/
+    // 异常退出 → StartFailed。代次校验与一次性消费由 onCdnProxyStateChanged 负责。
+    m_cdnProxy->setStateNotifier(
+        [this](bool ready, const QString &detail) { onCdnProxyStateChanged(ready, detail); });
 
     m_http.reset(new HttpTransport(*m_metrics, m_logBus, m_cdnRuntime.get()));
 
@@ -215,20 +219,53 @@ void NetworkStack::establishAnonymousSession(bool anonymousQuery)
     m_http->establishAnonymousSession(anonymousQuery);
 }
 
-void NetworkStack::applyCdnConfig(bool enabled, int port, const QString &ipText)
+void NetworkStack::finishCdnApply(std::uint64_t serial, CdnApplyResult::Status status,
+                                  const QStringList &addresses, const QString &detail)
+{
+    // 代次校验后取走并清空：终态恰好回传一次，后续迟到事件无处可去。
+    if (!m_cdnApplyDone || !m_cdnApplyToken.isCurrent(serial)) {
+        return;
+    }
+    auto done = std::move(m_cdnApplyDone);
+    m_cdnApplyDone = nullptr;
+    done(CdnApplyResult{status, addresses, detail});
+}
+
+void NetworkStack::onCdnProxyStateChanged(bool ready, const QString &detail)
+{
+    // 只回应「已报 ProbePassed、正在等代理收口」的那一轮应用。done 已被
+    // finishCdnApply 取走（或其他轮次）时这里是空操作。
+    if (!m_cdnApplyDone || m_cdnProxyWaitSerial == 0) {
+        return;
+    }
+    const std::uint64_t serial = m_cdnProxyWaitSerial;
+    m_cdnProxyWaitSerial = 0;
+    finishCdnApply(serial,
+                   ready ? CdnApplyResult::Status::Applied
+                         : CdnApplyResult::Status::StartFailed,
+                   m_cdnConfigAddresses, detail);
+}
+
+void NetworkStack::applyCdnConfig(bool enabled, int port, const QString &ipText,
+                                  std::function<void(const CdnApplyResult &)> done)
 {
     if (QThread::currentThread() != thread()) {
         m_logBus.post(QStringLiteral("CDN 配置入口被跨线程调用，已拒绝（应由 NetworkExecutor::post 投递）"));
         return;
     }
 
+    // M-7：新一轮应用作废旧轮次；探测/代理失败后重试绝不因代次过期被吞。
+    m_cdnApplyDone = std::move(done);
+    const std::uint64_t applySerial = m_cdnApplyToken.begin();
+    m_cdnProxyWaitSerial = 0;
+
     // 关闭时不需要解析历史文本：避免旧配置里的无效 IP 每次启动都刷一条告警。
     cdn::Config config;
+    QString parseError;
     if (enabled) {
-        QString error;
-        config = cdn::parseConfig(ipText, true, port, &error);
-        if (!error.isEmpty()) {
-            m_logBus.post(error);
+        config = cdn::parseConfig(ipText, true, port, &parseError);
+        if (!parseError.isEmpty()) {
+            m_logBus.post(parseError);
         }
     }
 
@@ -245,6 +282,12 @@ void NetworkStack::applyCdnConfig(bool enabled, int port, const QString &ipText)
     // 于是「禁用」请求会与缓存的禁用态相同而命中短路：在途探测没被取消，
     // 探测完成后回调仍属当前代次，代理被静默启动（界面却显示已关闭）。
     if (sameConfig && proxyActive && !m_cdnProbePending) {
+        // M-7：配置确实已生效，报告真实状态而非「已提交」。
+        finishCdnApply(applySerial,
+                       config.enabled ? CdnApplyResult::Status::Applied
+                                      : CdnApplyResult::Status::Disabled,
+                       config.enabled ? m_cdnConfigAddresses : QStringList(),
+                       QString());
         return;
     }
 
@@ -278,6 +321,12 @@ void NetworkStack::applyCdnConfig(bool enabled, int port, const QString &ipText)
         m_cdnProxy->stop();
     }
     if (!config.enabled) {
+        // M-7：关闭与解析失败在这里区分——parseConfig 非法时 config.enabled
+        // 已被置 false，但错误文本非空。
+        finishCdnApply(applySerial,
+                       enabled ? CdnApplyResult::Status::ParseError
+                               : CdnApplyResult::Status::Disabled,
+                       QStringList(), parseError);
         return;
     }
 
@@ -288,14 +337,18 @@ void NetworkStack::applyCdnConfig(bool enabled, int port, const QString &ipText)
         m_cdnConfigEnabled = config.enabled;
         m_cdnConfigPort = config.port;
         m_cdnConfigAddresses = config.addresses;
+        // M-7：先挂等待标记再提交代理（同步失败可直接消费终态），再报 ProbePassed。
+        m_cdnProxyWaitSerial = applySerial;
         if (m_cdnProxy) {
             m_cdnProxy->apply(config);
         }
+        finishCdnApply(applySerial, CdnApplyResult::Status::ProbePassed,
+                       config.addresses, QString());
         return;
     }
 
     m_cdnProbePending = true;
-    m_cdnProber->start(config.addresses, [this, generation, config](const QStringList &available) {
+    m_cdnProber->start(config.addresses, [this, generation, applySerial, config](const QStringList &available) {
         if (!m_cdnGeneration.isCurrent(generation) || m_shutdown) {
             return;
         }
@@ -307,6 +360,9 @@ void NetworkStack::applyCdnConfig(bool enabled, int port, const QString &ipText)
             // 探测失败不能把请求配置写进缓存，否则网络恢复后重试会被短路吞掉。
             m_cdnConfigInitialized = false;
             m_logBus.post(QObject::tr("没有可用的 CDN 节点，请求保持直连"));
+            // M-7：探测失败是真实终态，回传给设置页而不是只写日志。
+            finishCdnApply(applySerial, CdnApplyResult::Status::ProbeFailed,
+                           QStringList(), QString());
         } else {
             // 探测通过并即将提交给 Controller，才把这份配置记为已生效。
             // Controller 若随后启动失败，其 runtime 仍为 false，下次 apply 不会短路。
@@ -317,8 +373,18 @@ void NetworkStack::applyCdnConfig(bool enabled, int port, const QString &ipText)
             m_logBus.post(QObject::tr("CDN 节点测试通过：启用 %1 个可用节点")
                               .arg(available.size()));
         }
+        if (!available.isEmpty()) {
+            // M-7：先挂等待标记再提交代理——若代理同步失败（如助手不存在），
+            // StartFailed 立即消费本轮终态；否则 ProbePassed 先报，等 READY
+            // 或失败观察者补报 Applied / StartFailed。
+            m_cdnProxyWaitSerial = applySerial;
+        }
         if (m_cdnProxy) {
             m_cdnProxy->apply(tested);
+        }
+        if (!available.isEmpty()) {
+            finishCdnApply(applySerial, CdnApplyResult::Status::ProbePassed,
+                           available, QString());
         }
         // 不在这里清连接缓存：clearConnectionCache() 会销毁 QNAM 内部网络线程，
         // 中断此刻所有在途请求。ProxyFactory 按请求动态查询 Runtime，新请求

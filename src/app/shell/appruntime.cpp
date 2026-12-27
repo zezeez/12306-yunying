@@ -113,8 +113,11 @@ int AppRuntime::run()
     const std::weak_ptr<app::CdnFacade> weakFacade = facade;
 
     mainWindow->setCdnConfigApplier(
-        [weakFacade](bool enabled, int port, const QString &ipText) {
-            if (auto f = weakFacade.lock()) { f->applyCdn(enabled, port, ipText); }
+        [weakFacade](bool enabled, int port, const QString &ipText,
+                     std::function<void(net::CdnApplyResult)> done) {
+            if (auto f = weakFacade.lock()) {
+                f->applyCdn(enabled, port, ipText, std::move(done));
+            }
         });
     mainWindow->setAnonymousQueryBootstrapApplier([weakFacade]() {
         if (auto f = weakFacade.lock()) { f->establishAnonymousQuery(); }

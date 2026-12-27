@@ -9,6 +9,7 @@
 #include <functional>
 #include <memory>
 
+#include "net/contracts/cdn_apply_result.h"
 #include "net/contracts/cdn_dns_regions.h"
 
 namespace net {
@@ -41,7 +42,10 @@ public:
     void shutdown();
 
     // 与 MainWindow 的八个注入点一一对应。
-    void applyCdn(bool enabled, int port, const QString &ipText);
+    // M-7：done 在网络线程触发，报告配置应用的真实终态（Disabled/ParseError/
+    // ProbeFailed/ProbePassed → Applied/StartFailed）；由调用方排回界面线程。
+    void applyCdn(bool enabled, int port, const QString &ipText,
+                  std::function<void(net::CdnApplyResult)> done = {});
     void establishAnonymousQuery();
     void testCdn(const QString &ipText, std::function<void(QStringList, QStringList)> done);
     void cancelCdnTest();

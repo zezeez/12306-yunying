@@ -76,6 +76,7 @@
 #include "core/protocol/ticketqueryresult.h"
 #include "core/log/log_bus.h"
 #include "core/protocol/saletime.h"
+#include "net/contracts/cdn_apply_result.h"
 #include "net/contracts/iloginservice.h"
 #include "net/contracts/iqueryservice.h"
 #include "net/transport/networkexecutor.h"
@@ -321,6 +322,8 @@ private slots:
     void cdnSettingsPageStatusAndEmptyApplyBlocked();
     // M-6：下拉切换只是「待选」，已应用节点只由「应用节点」按钮改写。
     void cdnSelectionStaysPendingUntilApplied();
+    // M-7：应用终态回传——页面必须渲染真实状态而非固定「已提交成功」。
+    void cdnApplyResultRendersRealTerminalState();
     // I85/I93：DPI 尺寸钳制纯函数与无障碍 Alert 事件。
     void dpiClampPixelsAndAccessibleAlert();
     // #12：暗色 QSS 变体随包分发、主题模式换算往返一致、applyTheme 切换生效。
@@ -2915,6 +2918,59 @@ void TstWidgets::cdnSettingsPageStatusAndEmptyApplyBlocked()
     page.showTestResult({QStringLiteral("1.2.3.4")}, {});
     QVERIFY(testPb->isEnabled() && apply->isEnabled());
     QCOMPARE(status->property("state").toString(), QStringLiteral("success"));
+}
+
+void TstWidgets::cdnApplyResultRendersRealTerminalState()
+{
+    // M-7：网络层回传的终态（Disabled/ParseError/ProbeFailed/ProbePassed/
+    // Applied/StartFailed）各自如实渲染，失败必须带原因。
+    ConfigData config;
+    core::ConfigService settings;
+    app::CdnSettingsPage page(settings, &config, nullptr);
+    QTabWidget tabs;
+    page.build(&tabs);
+    QWidget *root = tabs.widget(0);
+    QVERIFY(root != nullptr);
+    QLabel *status = root->findChild<QLabel *>(QStringLiteral("cdnTestResult"));
+    QVERIFY(status != nullptr);
+
+    const auto apply = [&](net::CdnApplyResult::Status s, const QStringList &addresses,
+                           const QString &detail) {
+        net::CdnApplyResult result;
+        result.status = s;
+        result.addresses = addresses;
+        result.detail = detail;
+        page.showApplyResult(result);
+        return qMakePair(status->property("state").toString(), status->text());
+    };
+
+    auto out = apply(net::CdnApplyResult::Status::Disabled, {}, QString());
+    QCOMPARE(out.first, QStringLiteral("success"));
+    QVERIFY2(out.second.contains(QStringLiteral("恢复直连")), qPrintable(out.second));
+
+    out = apply(net::CdnApplyResult::Status::ParseError, {}, QStringLiteral("地址非法"));
+    QCOMPARE(out.first, QStringLiteral("error"));
+    QVERIFY2(out.second.contains(QStringLiteral("地址非法")), qPrintable(out.second));
+
+    out = apply(net::CdnApplyResult::Status::ProbeFailed, {}, QString());
+    QCOMPARE(out.first, QStringLiteral("error"));
+    QVERIFY2(out.second.contains(QStringLiteral("没有可用节点")), qPrintable(out.second));
+
+    out = apply(net::CdnApplyResult::Status::ProbePassed,
+                { QStringLiteral("1.2.3.4") }, QString());
+    QCOMPARE(out.first, QStringLiteral("pending"));
+    QVERIFY2(out.second.contains(QStringLiteral("1.2.3.4")), qPrintable(out.second));
+
+    out = apply(net::CdnApplyResult::Status::Applied,
+                { QStringLiteral("1.2.3.4") }, QString());
+    QCOMPARE(out.first, QStringLiteral("success"));
+    QVERIFY2(out.second.contains(QStringLiteral("已生效")), qPrintable(out.second));
+
+    out = apply(net::CdnApplyResult::Status::StartFailed, {},
+                QStringLiteral("找不到 CDN 代理子进程"));
+    QCOMPARE(out.first, QStringLiteral("error"));
+    QVERIFY2(out.second.contains(QStringLiteral("找不到 CDN 代理子进程")),
+             qPrintable(out.second));
 }
 
 void TstWidgets::cdnSelectionStaysPendingUntilApplied()

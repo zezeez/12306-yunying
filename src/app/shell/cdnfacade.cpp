@@ -40,10 +40,11 @@ void CdnFacade::postToNet(std::function<void(net::ICdnOperations &)> fn,
     });
 }
 
-void CdnFacade::applyCdn(bool enabled, int port, const QString &ipText)
+void CdnFacade::applyCdn(bool enabled, int port, const QString &ipText,
+                         std::function<void(net::CdnApplyResult)> done)
 {
-    postToNet([enabled, port, ipText](net::ICdnOperations &ops) {
-        ops.applyCdnConfig(enabled, port, ipText);
+    postToNet([enabled, port, ipText, done = std::move(done)](net::ICdnOperations &ops) {
+        ops.applyCdnConfig(enabled, port, ipText, done);
     });
 }
 

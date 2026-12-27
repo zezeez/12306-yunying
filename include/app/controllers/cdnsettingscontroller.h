@@ -6,6 +6,7 @@
 #include <QStringList>
 
 #include "core/flow/request_token.h"
+#include "net/contracts/cdn_apply_result.h"
 #include "net/contracts/cdn_dns_regions.h"
 
 #include <functional>
@@ -27,7 +28,10 @@ class CdnSettingsController : public QObject
     Q_OBJECT
 
 public:
-    using ConfigApplier = std::function<void(bool, int, QString)>;
+    // M-7：applier 携带结果回调，done 在网络线程触发；控制器负责用存活令牌
+    // 判活、按应用代次校验后把终态排回界面线程发出 cdnApplyFinished。
+    using ConfigApplier = std::function<void(bool, int, QString,
+        std::function<void(net::CdnApplyResult)>)>;
     using Tester = std::function<void(QString, std::function<void(QStringList, QStringList)>)>;
     using TestCanceller = std::function<void()>;
     // DNS 解析：把回调投递到网络线程执行，回调在网络线程触发。
@@ -75,6 +79,8 @@ signals:
     void dnsCancelled();
     // 地理位置查询结束，已在界面线程；窗口转发给设置对话框更新对应条目。
     void ipLocationReady(const QMap<QString, QString> &locations);
+    // M-7：CDN 配置应用的真实终态，已在界面线程；窗口转发给设置对话框。
+    void cdnApplyFinished(const net::CdnApplyResult &result);
 
 private:
     core::ConfigService *m_config = nullptr;
@@ -91,6 +97,9 @@ private:
     core::flow::RoundToken m_dns;
     // 地理位置代次：DNS 与测试通过都可能发查询，旧回包不得覆盖新条目。
     core::flow::RoundToken m_location;
+    // M-7：应用代次。连续点「应用节点」/开关/改端口时旧应用的迟到终态不得覆盖
+    // 新一轮结果；析构时一并作废。
+    core::flow::RoundToken m_apply;
     // 跨线程存活令牌：网络线程回包把结果排回界面线程 emit 前，用它判活。
     // 用 std::shared_ptr<std::atomic<bool>> 而非 QPointer——QPointer 指向 GUI 线程
     // 对象却在网络线程拷贝/析构其副本，会与 GUI 线程的析构争用 QObject guard 链表。

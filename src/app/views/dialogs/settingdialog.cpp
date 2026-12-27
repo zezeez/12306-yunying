@@ -349,6 +349,13 @@ void SettingDialog::showRegionDnsResult(const QString &message)
     }
 }
 
+void SettingDialog::showCdnApplyResult(const net::CdnApplyResult &result)
+{
+    if (m_cdnPage != nullptr) {
+        m_cdnPage->showApplyResult(result);
+    }
+}
+
 void SettingDialog::updateCdnIpLocation(const QMap<QString, QString> &locations)
 {
     if (m_cdnPage == nullptr) {

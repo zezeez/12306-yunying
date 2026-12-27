@@ -280,6 +280,11 @@ private slots:
     void controllerAppliesConfigOverPipeWithoutRestartingChild();
     void connectProxyAppliesNewAddressesWithoutRestart();
 
+    // M-7：生命周期观察者——READY/启动失败/就绪超时/异常退出如实上报。
+    void controllerStateNotifierReportsReadyThenExit();
+    void controllerStateNotifierReportsStartTimeout();
+    void controllerStateNotifierReportsFailedToStart();
+
     // H-1：CONNECT 代理的关闭语义与双向转发（端到端）。
     void connectProxyForwardsAllBytesWhenUpstreamClosesImmediately();
     void connectProxyForwardsClientPayloadBeforeClientClose();
@@ -1748,6 +1753,113 @@ void CdnTest::controllerAppliesConfigOverPipeWithoutRestartingChild()
     config.port = 9124;
     controller.apply(config);
     QVERIFY2(terminateCalls >= 1, "端口变化必须重启子进程（要重新 listen）");
+}
+
+// M-7：READY 握手与子进程异常退出都要通知状态观察者——这是配置应用
+// 「Applied / StartFailed」终态的唯一事实来源。
+void CdnTest::controllerStateNotifierReportsReadyThenExit()
+{
+    net::cdn::Runtime runtime;
+    net::cdn::Controller controller(runtime, nullptr, QCoreApplication::applicationFilePath());
+    installFakeLifecycle(controller);
+    controller.setStdoutReader(readyTextFor);
+    controller.setStartTimeoutMs(30000);
+    QList<QPair<bool, QString>> events;
+    controller.setStateNotifier([&events](bool ready, const QString &detail) {
+        events.append({ready, detail});
+    });
+
+    FakeProcess *fake = nullptr;
+    controller.setProcessFactory([&](QObject *parent) {
+        fake = new FakeProcess(parent);
+        return static_cast<QProcess *>(fake);
+    });
+    controller.setProcessStarter([](QProcess *process, const QString &, const QStringList &) {
+        static_cast<FakeProcess *>(process)->fireStarted();
+    });
+
+    net::cdn::Config config;
+    config.enabled = true;
+    config.port = 9123;
+    config.addresses = { QStringLiteral("5.6.7.8") };
+    controller.apply(config);
+    QVERIFY(waitFor([&]() { return fake != nullptr; }));
+    // READY 握手 → notify(true)。
+    fake->fireReadyRead();
+    QVERIFY(waitFor([&]() { return events.size() == 1; }));
+    QVERIFY(events.at(0).first);
+    QVERIFY2(events.at(0).second.isEmpty(), "READY 通知不带失败原因");
+
+    // 子进程异常退出 → notify(false) 且带原因。
+    fake->fireFinished(2, QProcess::CrashExit);
+    QVERIFY(waitFor([&]() { return events.size() == 2; }));
+    QVERIFY2(!events.at(1).first, "异常退出必须上报失败");
+    QVERIFY(!events.at(1).second.isEmpty());
+}
+
+// M-7：就绪握手超时（started 到达但 READY 一直不来）是 StartFailed 事实。
+void CdnTest::controllerStateNotifierReportsStartTimeout()
+{
+    net::cdn::Runtime runtime;
+    net::cdn::Controller controller(runtime, nullptr, QCoreApplication::applicationFilePath());
+    installFakeLifecycle(controller);
+    controller.setStartTimeoutMs(60);
+    QList<QPair<bool, QString>> events;
+    controller.setStateNotifier([&events](bool ready, const QString &detail) {
+        events.append({ready, detail});
+    });
+
+    FakeProcess *fake = nullptr;
+    controller.setProcessFactory([&](QObject *parent) {
+        fake = new FakeProcess(parent);
+        return static_cast<QProcess *>(fake);
+    });
+    controller.setProcessStarter([](QProcess *process, const QString &, const QStringList &) {
+        static_cast<FakeProcess *>(process)->fireStarted();
+    });
+
+    net::cdn::Config config;
+    config.enabled = true;
+    config.port = 9123;
+    config.addresses = { QStringLiteral("5.6.7.8") };
+    controller.apply(config);
+    QVERIFY(waitFor([&]() {
+        return events.size() == 1 && !events.at(0).first;
+    }, 4000));
+    QVERIFY2(events.at(0).second.contains(QStringLiteral("启动超时")),
+             qPrintable(events.at(0).second));
+}
+
+// M-7：FailedToStart（助手拉不起来）也要通知观察者。
+void CdnTest::controllerStateNotifierReportsFailedToStart()
+{
+    net::cdn::Runtime runtime;
+    net::cdn::Controller controller(runtime, nullptr, QCoreApplication::applicationFilePath());
+    installFakeLifecycle(controller);
+    QList<QPair<bool, QString>> events;
+    controller.setStateNotifier([&events](bool ready, const QString &detail) {
+        events.append({ready, detail});
+    });
+
+    FakeProcess *fake = nullptr;
+    controller.setProcessFactory([&](QObject *parent) {
+        fake = new FakeProcess(parent);
+        return static_cast<QProcess *>(fake);
+    });
+    controller.setProcessStarter([](QProcess *process, const QString &, const QStringList &) {
+        static_cast<FakeProcess *>(process)->fireFailed(QProcess::FailedToStart);
+    });
+
+    net::cdn::Config config;
+    config.enabled = true;
+    config.port = 9123;
+    config.addresses = { QStringLiteral("5.6.7.8") };
+    controller.apply(config);
+    QVERIFY(waitFor([&]() {
+        return events.size() == 1 && !events.at(0).first;
+    }, 4000));
+    QVERIFY2(events.at(0).second.contains(QStringLiteral("异常")),
+             qPrintable(events.at(0).second));
 }
 
 // 助手侧：管道下发的地址热更新立即生效，新连接使用新节点，且不重启监听。

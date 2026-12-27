@@ -444,6 +444,47 @@ void CdnSettingsPage::updateDnsAddressLocation(const QString &ip, const QString 
     }
 }
 
+void CdnSettingsPage::showApplyResult(const net::CdnApplyResult &result)
+{
+    if (m_testResult == nullptr) {
+        return;
+    }
+    using Status = net::CdnApplyResult::Status;
+    const auto brief = [](const QStringList &items) {
+        const QString head = QStringList(items.mid(0, 5)).join(QLatin1String(", "));
+        return items.size() > 5 ? tr("%1 等 %2 个").arg(head).arg(items.size()) : head;
+    };
+    switch (result.status) {
+    case Status::Disabled:
+        setCdnStatus(m_testResult,
+                     tr("已关闭 CDN 节点调度：代理已停止，请求恢复直连。"), "success");
+        break;
+    case Status::ParseError:
+        setCdnStatus(m_testResult,
+                     tr("CDN 配置未生效：%1").arg(result.detail), "error");
+        break;
+    case Status::ProbeFailed:
+        setCdnStatus(m_testResult,
+                     tr("节点探测失败：没有可用节点，当前保持直连；可重新解析或"
+                        "手动测试后再应用。"), "error");
+        break;
+    case Status::ProbePassed:
+        setCdnStatus(m_testResult,
+                     tr("节点 %1 探测通过，已提交本地代理，等待就绪确认…")
+                         .arg(brief(result.addresses)), "pending");
+        break;
+    case Status::Applied:
+        setCdnStatus(m_testResult,
+                     tr("CDN 已生效：本地代理就绪，正在经节点 %1 转发。")
+                         .arg(brief(result.addresses)), "success");
+        break;
+    case Status::StartFailed:
+        setCdnStatus(m_testResult,
+                     tr("CDN 代理启动失败：%1").arg(result.detail), "error");
+        break;
+    }
+}
+
 void CdnSettingsPage::showRegionDnsResult(const QString &message)
 {
     setCdnBusy(false);

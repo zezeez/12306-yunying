@@ -5,6 +5,7 @@
 #include "app/flows/flow_signals.h"
 #include "app/controllers/querysessioncontroller.h"
 #include "core/protocol/feedback.h"
+#include "net/contracts/cdn_apply_result.h"
 #include "net/contracts/cdn_dns_regions.h"
 #include "core/notify/ticketed_notice.h"
 #include "core/selection/selection_context.h"
@@ -95,7 +96,10 @@ public:
     void setUp();
 
     // 由组合根注入：把 CDN 配置投递到网络线程。界面不认识 NetworkStack 实体。
-    void setCdnConfigApplier(std::function<void(bool, int, QString)> applier);
+    // M-7：done 在网络线程触发，报告 CDN 配置应用的真实终态；控制器负责排回
+    // 界面线程并发出 cdnApplyFinished。
+    void setCdnConfigApplier(std::function<void(bool, int, QString,
+        std::function<void(net::CdnApplyResult)>)> applier);
 
     // R1-B5.3：匿名查询从关切到开时，由组合根投递一次匿名引导。
     void setAnonymousQueryBootstrapApplier(std::function<void()> applier);

@@ -270,6 +270,14 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
                     settingDialog->updateCdnIpLocation(locations);
                 }
             });
+    // M-7：配置应用的真实终态回传到设置页（Disabled/解析错误/探测失败/
+    // 探测通过待就绪/已生效/启动失败）。
+    connect(m_cdnController, &app::CdnSettingsController::cdnApplyFinished,
+            this, [this](const net::CdnApplyResult &result) {
+                if (settingDialog != nullptr) {
+                    settingDialog->showCdnApplyResult(result);
+                }
+            });
 
     // 停止请求只表达「该停了」：调幂等的 stopGrab()，不走 toggle()。
     // toggle() 是界面入口，会按当前状态决定启动还是停止——用它来表达
@@ -2153,7 +2161,8 @@ void MainWindow::setAnonymousQueryBootstrapApplier(std::function<void()> applier
     m_anonymousQueryBootstrapApplier = std::move(applier);
 }
 
-void MainWindow::setCdnConfigApplier(std::function<void(bool, int, QString)> applier)
+void MainWindow::setCdnConfigApplier(std::function<void(bool, int, QString,
+    std::function<void(net::CdnApplyResult)>)> applier)
 {
     if (m_cdnController != nullptr) {
         m_cdnController->setConfigApplier(std::move(applier));

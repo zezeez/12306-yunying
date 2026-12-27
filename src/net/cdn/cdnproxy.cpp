@@ -200,6 +200,13 @@ void Controller::writeLog(const QString &message) const
     }
 }
 
+void Controller::notifyState(bool ready, const QString &detail) const
+{
+    if (m_stateNotifier) {
+        m_stateNotifier(ready, detail);
+    }
+}
+
 QProcess::ProcessState Controller::stateOf(QProcess *process) const
 {
     if (process == nullptr) {
@@ -286,6 +293,8 @@ void Controller::scheduleStartTimeout(QProcess *process, int generation)
         }
         m_lastError = QObject::tr("CDN 代理子进程启动超时：%1").arg(programPath());
         writeLog(m_lastError);
+        // M-7：把超时事实报给观察者（NetworkStack 转成 StartFailed 终态）。
+        notifyState(false, m_lastError);
         // 超时仍走事件驱动终止：不 waitForFinished。
         terminateProcess();
     });
@@ -324,6 +333,10 @@ void Controller::onProcessFinished(QProcess *process, int generation)
     m_runtime.setState(false, m_runtime.port());
     m_childPort = 0;
     writeLog(m_lastError);
+    // M-7：Running 期的子进程退出（含自身异常退出）对等待方是失败事实。
+    // 显式 stop()/配置替换不走这里（terminateProcess 已断开并重接回调）。
+    notifyState(false, m_lastError.isEmpty()
+        ? QObject::tr("CDN 代理子进程已退出") : m_lastError);
     finalizeProcess(process);
     m_phase = Phase::Idle;
     startPendingConfig();
@@ -577,6 +590,8 @@ void Controller::startProcess(const Config &config)
     if (!QFileInfo::exists(program)) {
         m_lastError = QObject::tr("找不到 CDN 代理子进程：%1").arg(program);
         writeLog(m_lastError);
+        // M-7：助手不存在等于启动失败，报告给观察者。
+        notifyState(false, m_lastError);
         m_phase = Phase::Idle;
         return;
     }
@@ -608,6 +623,8 @@ void Controller::startProcess(const Config &config)
             m_lastError = QObject::tr("CDN 代理子进程异常（错误码 %1）").arg(int(error));
             m_runtime.setState(false, m_runtime.port());
             writeLog(m_lastError);
+            // M-7：启动失败/崩溃是 StartFailed 事实。
+            notifyState(false, m_lastError);
             // FailedToStart 时进程根本没起来，finished 可能不来：统一回收局部 process。
             clearStartTimeout();
             finalizeProcess(weak);
@@ -640,6 +657,8 @@ void Controller::startProcess(const Config &config)
                 m_runtime.setState(true, startedPort);
                 m_lastError.clear();
                 writeLog(QObject::tr("CDN 代理已就绪：127.0.0.1:%1").arg(startedPort));
+                // M-7：READY 是 Applied 终态（含热更新 SET 后的再次确认）。
+                notifyState(true, QString());
                 clearStartTimeout();
             } else if (!line.isEmpty()) {
                 writeLog(QObject::tr("CDN 代理：%1")

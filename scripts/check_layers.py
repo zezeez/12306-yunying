@@ -176,6 +176,8 @@ UI_NET_ALLOWED = frozenset({
     "net/contracts/icdnoperations.h",
     # CDN 地域 DNS 预设表：纯数据 + 纯函数，无实现或可变状态。
     "net/contracts/cdn_dns_regions.h",
+    # M-7：CDN 配置应用的真实终态（枚举 + 值结构体），无实现或可变状态。
+    "net/contracts/cdn_apply_result.h",
     "net/contracts/iorderflowservice.h",
     "net/contracts/isupportservice.h",
     "net/contracts/ipayservice.h",

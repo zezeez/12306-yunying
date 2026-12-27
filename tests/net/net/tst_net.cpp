@@ -92,6 +92,8 @@ private slots:
     void networkStackIgnoresPostAfterShutdown();
     // M-05：同配置探测失败/助手未就绪时，缓存不得短路后续重试。
     void networkStackRetriesSameCdnConfigAfterProbeFailure();
+    // M-7：applyCdnConfig 必须把真实终态回传给 done。
+    void cdnApplyConfigReportsRealResultToDone();
     void ticketQueryClaimIsSingleFlight();
 
     // 评审 13：用假 HTTP 回包驱动 claim/cancel 交错顺序，验证单飞名额与轮次身份。
@@ -2278,6 +2280,66 @@ void TestNet::networkStackRetriesSameCdnConfigAfterProbeFailure()
     stack.applyCdnConfig(true, 8899, ip);
     QVERIFY(waitFor([&]() { return probeCalls == 3; }));
     QTest::qWait(20);
+    stack.shutdown();
+}
+
+// M-7：applyCdnConfig 的真实终态必须回传给 done——解析错误、关闭、探测失败、
+// 探测通过后等代理启动终态，全链路只报事实，不谎报成功。
+void TestNet::cdnApplyConfigReportsRealResultToDone()
+{
+    core::LogBus bus;
+    net::NetworkStack stack(bus, {}, testConfigProvider());
+    int probeCalls = 0;
+    std::function<void(bool)> releaseProbe;
+    stack.setCdnProbeForTest([&](const QString &, int,
+                                 const std::function<void(bool)> &done) {
+        ++probeCalls;
+        releaseProbe = done; // 挂起探测，等测试显式放行
+    });
+
+    using Status = net::CdnApplyResult::Status;
+    QList<net::CdnApplyResult> results;
+    const auto done = [&results](const net::CdnApplyResult &result) {
+        results.append(result);
+    };
+
+    // 解析错误：立即终态 ParseError（配置非法，代理按既有契约被停掉）。
+    stack.applyCdnConfig(true, 8899, QStringLiteral("not-an-ip"), done);
+    QCOMPARE(results.size(), 1);
+    QCOMPARE(results.at(0).status, Status::ParseError);
+    QVERIFY(!results.at(0).detail.isEmpty());
+
+    // 关闭：立即终态 Disabled。
+    stack.applyCdnConfig(false, 8899, QString(), done);
+    QCOMPARE(results.size(), 2);
+    QCOMPARE(results.at(1).status, Status::Disabled);
+
+    // 探测失败：终态 ProbeFailed（保持直连，不写缓存）。
+    stack.applyCdnConfig(true, 8899, QStringLiteral("203.0.113.10"), done);
+    QVERIFY(waitFor([&]() { return probeCalls == 1; }));
+    releaseProbe(false);
+    QVERIFY(waitFor([&]() { return results.size() == 3; }));
+    QCOMPARE(results.at(2).status, Status::ProbeFailed);
+    QVERIFY(results.at(2).addresses.isEmpty());
+
+    // 探测通过：提交代理。助手不存在（多数测试环境）时同步 StartFailed；
+    // 否则先 ProbePassed，再由 READY / 失败观察者补报 Applied / StartFailed。
+    stack.applyCdnConfig(true, 8899, QStringLiteral("203.0.113.10"), done);
+    QVERIFY(waitFor([&]() { return probeCalls == 2; }));
+    releaseProbe(true);
+    QVERIFY(waitFor([&]() {
+        return results.size() == 4
+            && (results.at(3).status == Status::ProbePassed
+                || results.at(3).status == Status::StartFailed);
+    }));
+    if (results.at(3).status == Status::ProbePassed) {
+        QCOMPARE(results.at(3).addresses,
+                 QStringList({ QStringLiteral("203.0.113.10") }));
+        QVERIFY(waitFor([&]() { return results.size() == 5; }, 8000));
+        QVERIFY2(results.at(4).status == Status::Applied
+                     || results.at(4).status == Status::StartFailed,
+                 "探测通过后必须补报代理启动终态");
+    }
     stack.shutdown();
 }
 

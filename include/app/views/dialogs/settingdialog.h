@@ -7,6 +7,7 @@
 #include <QVector>
 
 #include "core/config/config_service.h"
+#include "net/contracts/cdn_apply_result.h"
 
 class ConfigData;
 class QTabWidget;
@@ -68,6 +69,9 @@ public slots:
 
     // 地域 DNS 解析提示（已在界面线程）：显示到 CDN 设置页。
     void showRegionDnsResult(const QString &message);
+
+    // M-7：CDN 配置应用的真实终态（已在界面线程）：显示到 CDN 设置页。
+    void showCdnApplyResult(const net::CdnApplyResult &result);
 
     // 启动完成后为下拉框内尚未带位置的条目（含从配置恢复的首项）补查一次位置。
     void requestCdnNodeLocations();

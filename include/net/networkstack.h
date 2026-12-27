@@ -110,7 +110,11 @@ public:
     // 参数来自配置快照，方法内部再复核，关闭或已有快照时零请求。
     void establishAnonymousSession(bool anonymousQuery) override;
 
-    void applyCdnConfig(bool enabled, int port, const QString &ipText) override;
+    // M-7：done 在网络线程触发，报告配置应用的真实终态；探测通过但代理尚未
+    // 就绪时先报 ProbePassed，随后由 Controller 的状态观察者补报 Applied /
+    // StartFailed。done 为空时保持旧「只写日志」行为（启动恢复路径）。
+    void applyCdnConfig(bool enabled, int port, const QString &ipText,
+                        std::function<void(const CdnApplyResult &)> done = {}) override;
 
     // 只探测不启用：设置页「测试节点」用。结果回调在调用线程触发，
     // 由组合根投递回界面线程显示，不改变正在运行的代理或连接缓存。
@@ -161,6 +165,13 @@ public:
 private:
     void wireDomainCollaboration();
 
+    // M-7：把一次 CDN 配置应用的真实终态交给 done（代次校验后取走并清空，
+    // 保证终态恰好回传一次）。serial 来自 m_cdnApplyToken。
+    void finishCdnApply(std::uint64_t serial, CdnApplyResult::Status status,
+                        const QStringList &addresses, const QString &detail);
+    // Controller 生命周期观察者（M-7）：READY → Applied，失败 → StartFailed。
+    void onCdnProxyStateChanged(bool ready, const QString &detail);
+
     core::LogBus &m_logBus;
     net::PresentationMessages m_messages;
     std::unique_ptr<NetworkExecutor> m_executor;
@@ -186,6 +197,12 @@ private:
     // M-3：启用探测在途标记。禁用请求不得因「缓存里本来就是禁用态」而短路，
     // 否则在途探测不会被取消，探测通过后会把代理静默启动起来。
     bool m_cdnProbePending = false;
+    // M-7：配置应用结果回传。m_cdnApplyToken 作废旧应用轮次；done 恰好消费一次。
+    // m_cdnProxyWaitSerial 非 0 表示本轮已报 ProbePassed、还在等代理 READY/失败
+    // 的异步终态（只在探测通过提交 Controller 后置位）。
+    std::function<void(const CdnApplyResult &)> m_cdnApplyDone;
+    core::flow::RoundToken m_cdnApplyToken;
+    std::uint64_t m_cdnProxyWaitSerial = 0;
     std::unique_ptr<HttpTransport> m_http;
     // STUN 查询器由 m_pay 持有引用；声明在 m_pay 之前保证先构造、后析构。
     std::unique_ptr<StunClient> m_stun;
