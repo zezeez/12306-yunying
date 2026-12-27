@@ -77,17 +77,18 @@ make -j8          # Windows (MSVC): nmake；Windows (MinGW): mingw32-make
 
 构建完成后，Windows（MSVC）的产物在 `src/app/release/yuny.exe`；Unix / MinGW 单配置构建在 `src/app/yuny`（MinGW 为 `yuny.exe`）。`cdnproxy` 会自动落在主程序同目录（MSVC 多配置在 `src/app/release/`，MinGW 单配置在 `src/app/`）。
 
-Windows + MinGW 可以用一键脚本完成「重新生成 Makefile → 编译 → 全量测试 → 全部静态门禁」：
+一键脚本支持 Windows（MinGW / MSVC）、Linux 与 macOS，完成「qmake 配置 → 编译 → 全量测试 → 全部静态门禁」。默认自动检测工具链（Windows 上同时装有 MinGW/MSVC 两套 Qt 时优先 MinGW，也可指定）：
 
 ```bash
-scripts/build.sh
-QT_DIR=/path/to/qt MINGW_DIR=/path/to/mingw scripts/build.sh
-CONFIG=debug scripts/build.sh     # 启用 Q_ASSERT 的调试构建
-INCREMENTAL=1 scripts/build.sh    # 增量构建，保留 build-* 与 qmake 配置
-SKIP_BUILD=1 scripts/build.sh     # 跳过编译与测试，只跑静态门禁
+scripts/build.sh                                    # 自动检测工具链
+TOOLCHAIN=msvc scripts/build.sh                     # 强制 MSVC（自动探测 VS / Windows SDK，无需 vcvars）
+TOOLCHAIN=mingw QT_DIR=/path/to/qt MINGW_DIR=/path/to/mingw scripts/build.sh
+CONFIG=debug scripts/build.sh                       # 启用 Q_ASSERT 的调试构建
+INCREMENTAL=1 scripts/build.sh                      # 增量构建，保留构建目录与 qmake 配置
+SKIP_BUILD=1 scripts/build.sh                       # 跳过编译与测试，只跑静态门禁
 ```
 
-可用 `JOBS` 控制并行度、`PYTHON` 指定解释器；脚本对编译告警按失败处理，当前基线为零告警。
+可用 `BUILD_DIR` 指定构建目录（默认 `build-${CONFIG}`，混用 MinGW/MSVC 时脚本会拒绝复用旧目录）、`JOBS` 控制并行度（MSVC 下转为 `CL=/MP` 并行编译）、`PYTHON` 指定解释器。编译告警策略：MinGW 与 Unix 下零告警才通过（当前基线为零告警），MSVC 下因 `/W4` 历史告警尚未清零默认只统计不判失败（`ALLOW_WARNINGS=0` 可收紧）。
 
 > 📌 **构建小贴士**：所有 `.pro` / `.pri` 文件必须是纯 ASCII——Windows 上 qmake 按本地代码页读取，中文注释会导致整份工程被解析为空。新增或删除源文件后记得重新执行 `qmake`；旧的构建目录如果残留了过期 Makefile，换一个干净的构建目录最省事。
 

@@ -20,7 +20,10 @@
 
 - `.github/workflows/build.yml`、`release.yml` 的 `version:` 必须等于「CI 目标版本」。
 - `README.md` 环境表须同时列出「CI 目标版本」与「本地已验证版本」。
-- `scripts/build.sh` 不再硬编码版本路径，从 PATH 探测（见文件头注释）。
+- `scripts/build.sh` 不硬编码 Qt 版本路径，从 `QT_DIR` / PATH / 常见安装根目录探测 qmake，
+  并用 `qmake -query QMAKE_SPEC` 区分 MinGW（`win32-g++`）、MSVC（`win32-msvc`）与 Unix native；
+  支持 `TOOLCHAIN=mingw|msvc|native` 显式指定。MSVC 侧直接探测 VS 目录（`VS_DIR` / `vswhere` /
+  默认安装目录）与 Windows SDK 目录拼 `INCLUDE`/`LIB`，不依赖 `vcvars64.bat`。
 
 修改版本时：先改本文件，再同步上述引用，最后跑
 `python scripts/check_qt_version_consistency.py` 确认无漂移。
