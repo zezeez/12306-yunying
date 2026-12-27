@@ -183,6 +183,9 @@ private:
     bool m_cdnConfigEnabled = false;
     quint16 m_cdnConfigPort = 0;
     QStringList m_cdnConfigAddresses;
+    // M-3：启用探测在途标记。禁用请求不得因「缓存里本来就是禁用态」而短路，
+    // 否则在途探测不会被取消，探测通过后会把代理静默启动起来。
+    bool m_cdnProbePending = false;
     std::unique_ptr<HttpTransport> m_http;
     // STUN 查询器由 m_pay 持有引用；声明在 m_pay 之前保证先构造、后析构。
     std::unique_ptr<StunClient> m_stun;

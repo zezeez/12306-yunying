@@ -319,6 +319,8 @@ private slots:
     void lineChartReverseAxisGridSummaryAndCap();
     // I87：CDN 无选中节点时阻断应用、请求期间按钮禁用、状态语义色。
     void cdnSettingsPageStatusAndEmptyApplyBlocked();
+    // M-6：下拉切换只是「待选」，已应用节点只由「应用节点」按钮改写。
+    void cdnSelectionStaysPendingUntilApplied();
     // I85/I93：DPI 尺寸钳制纯函数与无障碍 Alert 事件。
     void dpiClampPixelsAndAccessibleAlert();
     // #12：暗色 QSS 变体随包分发、主题模式换算往返一致、applyTheme 切换生效。
@@ -612,21 +614,26 @@ void TstWidgets::cdnSettingsPageStateAndTerminalFeedback()
     QVERIFY(result->text().contains(QStringLiteral("未获取到节点")));
     page.appendDnsAddresses({ QStringLiteral("1.2.3.4"), QStringLiteral("5.6.7.8") });
     QVERIFY(result->text().contains(QStringLiteral("新增 2 个")));
-    QCOMPARE(service.value(core::kCdnProxySelectedIp).toString(), QStringLiteral("1.2.3.4"));
+    // M-6：自动选中只是「待选」，不改写「已应用节点」。
+    QCOMPARE(service.value(core::kCdnProxySelectedIp).toString(), QString());
+    QCOMPARE(ipCombo->currentData().toString(), QStringLiteral("1.2.3.4"));
     QCOMPARE(changed.size(), 0);
     page.appendDnsAddresses({ QStringLiteral("1.2.3.4") });
     QVERIFY(result->text().contains(QStringLiteral("均已在列表中")));
 
-    // 第 11 条：新解析结果自动选中首条新节点并同步 selected_ip，但不自动应用。
+    // 第 11 条 + M-6：没有已应用节点时自动选中首条新节点；已应用节点不被顶掉，
+    // 且任何自动选中都不落盘。
     page.appendDnsAddresses({ QStringLiteral("9.9.9.9") });
-    QCOMPARE(service.value(core::kCdnProxySelectedIp).toString(), QStringLiteral("9.9.9.9"));
+    QCOMPARE(service.value(core::kCdnProxySelectedIp).toString(), QString());
     QCOMPARE(ipCombo->currentData().toString(), QStringLiteral("9.9.9.9"));
     QCOMPARE(changed.size(), 0);
-    // 下拉切换同样只改选中项，生效统一由「应用节点」触发。
+    // 下拉切换同样只改待选状态，生效统一由「应用节点」触发。
     ipCombo->setCurrentIndex(0);
-    QCOMPARE(service.value(core::kCdnProxySelectedIp).toString(), QStringLiteral("1.2.3.4"));
+    QCOMPARE(service.value(core::kCdnProxySelectedIp).toString(), QString());
     QCOMPARE(changed.size(), 0);
     applyPb->click();
+    // 只有点击「应用节点」才把选中节点写成「已应用节点」。
+    QCOMPARE(service.value(core::kCdnProxySelectedIp).toString(), QStringLiteral("1.2.3.4"));
     QCOMPARE(changed.size(), 0); // 关闭态只保存配置
     QCOMPARE(service.value(core::kCdnProxyEnabled, true).toBool(), false);
 
@@ -2908,6 +2915,40 @@ void TstWidgets::cdnSettingsPageStatusAndEmptyApplyBlocked()
     page.showTestResult({QStringLiteral("1.2.3.4")}, {});
     QVERIFY(testPb->isEnabled() && apply->isEnabled());
     QCOMPARE(status->property("state").toString(), QStringLiteral("success"));
+}
+
+void TstWidgets::cdnSelectionStaysPendingUntilApplied()
+{
+    // M-6：切换下拉框或自动补入新节点都不得改写「已应用节点」——
+    // 否则改端口/切启用/重启会把尚未确认的选择悄悄带上线。
+    ConfigData config;
+    core::ConfigService settings;
+    settings.setValue(core::kCdnProxySelectedIp, QStringLiteral("1.1.1.1"));
+    app::CdnSettingsPage page(settings, &config, nullptr);
+    QTabWidget tabs;
+    page.build(&tabs);
+    QWidget *root = tabs.widget(0);
+    QVERIFY(root != nullptr);
+    QComboBox *combo = root->findChild<QComboBox *>(QStringLiteral("cdnNodeCombo"));
+    QPushButton *apply = root->findChild<QPushButton *>(QStringLiteral("cdnApplyButton"));
+    QVERIFY(combo != nullptr && apply != nullptr);
+    QCOMPARE(combo->currentText(), QStringLiteral("1.1.1.1"));
+
+    // DNS 回包补入新节点：不得顶掉已应用节点，也不得改写持久化键。
+    page.appendDnsAddresses({ QStringLiteral("2.2.2.2") });
+    QCOMPARE(settings.value(core::kCdnProxySelectedIp).toString(), QStringLiteral("1.1.1.1"));
+    QCOMPARE(combo->currentText(), QStringLiteral("1.1.1.1"));
+
+    // 手动切换：只改待选状态，持久化键不变，并标记「未应用」。
+    const int index = combo->findData(QStringLiteral("2.2.2.2"));
+    QVERIFY(index >= 0);
+    combo->setCurrentIndex(index);
+    QCOMPARE(settings.value(core::kCdnProxySelectedIp).toString(), QStringLiteral("1.1.1.1"));
+    QVERIFY(page.hasUnappliedChanges());
+
+    // 点击「应用节点」才落盘已应用节点。
+    apply->click();
+    QCOMPARE(settings.value(core::kCdnProxySelectedIp).toString(), QStringLiteral("2.2.2.2"));
 }
 
 void TstWidgets::dpiClampPixelsAndAccessibleAlert()

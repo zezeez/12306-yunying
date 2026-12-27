@@ -240,7 +240,10 @@ void NetworkStack::applyCdnConfig(bool enabled, int port, const QString &ipText)
     const bool proxyActive = !config.enabled
         || (m_cdnProxy != nullptr && m_cdnProxy->isRunning()
             && m_cdnRuntime != nullptr && m_cdnRuntime->enabled());
-    if (sameConfig && proxyActive) {
+    // M-3：启用探测在途时不能短路。缓存里的「已生效配置」在探测通过前不变，
+    // 于是「禁用」请求会与缓存的禁用态相同而命中短路：在途探测没被取消，
+    // 探测完成后回调仍属当前代次，代理被静默启动（界面却显示已关闭）。
+    if (sameConfig && proxyActive && !m_cdnProbePending) {
         return;
     }
 
@@ -258,6 +261,8 @@ void NetworkStack::applyCdnConfig(bool enabled, int port, const QString &ipText)
     if (m_cdnProber) {
         m_cdnProber->cancel();
     }
+    // 探测已被取消：清标记，禁用态后续请求可正常短路。
+    m_cdnProbePending = false;
 
     // 探测期间一律直连：旧代理先停，未验证的 IP 不先接流量。
     // 关键：这里与探测完成回调都不得调用 QNetworkAccessManager::clearConnectionCache()。
@@ -288,10 +293,12 @@ void NetworkStack::applyCdnConfig(bool enabled, int port, const QString &ipText)
         return;
     }
 
+    m_cdnProbePending = true;
     m_cdnProber->start(config.addresses, [this, generation, config](const QStringList &available) {
         if (!m_cdnGeneration.isCurrent(generation) || m_shutdown) {
             return;
         }
+        m_cdnProbePending = false;
         cdn::Config tested = config;
         tested.addresses = available;
         if (available.isEmpty()) {

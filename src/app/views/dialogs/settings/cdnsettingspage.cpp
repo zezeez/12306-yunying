@@ -168,12 +168,13 @@ void CdnSettingsPage::build(QTabWidget *tab)
                 if (ip.isEmpty()) {
                     return;
                 }
-                core::ConfigService &setting = m_settings;
-                setting.setValue(core::kCdnProxySelectedIp, ip);
+                // M-6：切换只改下拉的待选状态，不写 kCdnProxySelectedIp。
+                // 「已应用节点」只由「应用节点」按钮改写：否则改端口/切启用/重启
+                // 都会把尚未确认的选择悄悄带上线（界面说未生效，实际已换节点）。
                 refreshSummary();
                 // 第 11 条：切换只改选中项，真正生效统一由「应用节点」按钮触发，
                 // 避免"选择即生效"与"点击应用节点生效"两套语义并存。
-                // L61：切换节点只写选中配置，标记应用按钮为未应用态以强调还需点击应用。
+                // L61：切换节点只标记应用按钮为未应用态以强调还需点击应用。
                 setApplyDirty(true);
                 setCdnStatus(m_testResult,
                              tr("已选中节点 %1，点击“应用节点”生效。").arg(ip), "pending");
@@ -472,16 +473,19 @@ QStringList CdnSettingsPage::addAddressesToCombo(const QStringList &addresses)
         added.append(ip);
     }
     if (!added.isEmpty()) {
-        // 第 11 条：新解析出的节点自动选中首条新增项并同步 selected_ip，
-        // 但绝不触发 cdnConfigChanged（生效统一由「应用节点」按钮完成）。
-        const int firstAdded = m_ipCombo->findData(added.first());
-        if (firstAdded >= 0) {
-            m_ipCombo->setCurrentIndex(firstAdded);
+        // M-6：自动选中只在「还没有已应用节点」时发生；有已应用节点时保留原选择，
+        // 只把新节点补进列表。旧实现无条件选中首条新增项并改写持久化键，
+        // 会把用户已应用的节点顶掉（界面/配置/运行态三者错位）。
+        const QString applied = setting.value(core::kCdnProxySelectedIp, QString())
+                                    .toString().trimmed();
+        const bool hasApplied = !applied.isEmpty() && m_ipCombo->findData(applied) >= 0;
+        if (!hasApplied) {
+            const int firstAdded = m_ipCombo->findData(added.first());
+            if (firstAdded >= 0) {
+                m_ipCombo->setCurrentIndex(firstAdded);
+            }
         }
-        const QString selected = currentSelectedIp();
-        if (!selected.isEmpty()) {
-            setting.setValue(core::kCdnProxySelectedIp, selected);
-        }
+        // 无论是否自动选中都不写持久化键：生效统一由「应用节点」按钮完成。
     }
     refreshSummary();
     return added;

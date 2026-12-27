@@ -272,6 +272,8 @@ private slots:
     void httpDnsRequestAndResponseParsing();
     // HTTPDNS 响应长度上限、2xx/Content-Length/chunked 完整性与失败计数。
     void httpDnsResponseCompleteness();
+    // M-4：完整响应已收齐但对端不关连接时也必须收口（不能等硬超时丢地址）。
+    void httpDnsCompleteResponseWithoutCloseIsAccepted();
     void cdnDnsQueryForRegionSwitchesMode();
 
     // 父子管道通信：配置变化通过 stdin 下发，子进程不重启。
@@ -1771,6 +1773,43 @@ void CdnTest::connectProxyAppliesNewAddressesWithoutRestart()
         buffer += client.readAll();
     }
     QVERIFY2(buffer.contains("502 Bad Gateway"), qPrintable(buffer));
+}
+
+// M-4：HTTPDNS 服务端返回完整响应后保持连接（keep-alive / 忽略
+// Connection: close）：解析器必须在收到完整响应时就收口，不能等到硬超时
+// 把已收齐的地址当「无应答」丢掉。
+void CdnTest::httpDnsCompleteResponseWithoutCloseIsAccepted()
+{
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+    QObject::connect(&server, &QTcpServer::newConnection, [&server]() {
+        QTcpSocket *socket = server.nextPendingConnection();
+        socket->write("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n"
+                      "Content-Length: 15\r\n\r\n1.2.3.4;5.6.7.8");
+        socket->flush();
+        // 故意不关闭连接。
+    });
+
+    net::cdn::DnsResolver resolver(nullptr, {}, 3000);
+    resolver.setHttpDnsEndpointForTest(QStringLiteral("127.0.0.1"), server.serverPort());
+
+    net::CdnDnsQuery query;
+    query.mode = QString::fromLatin1(net::kCdnDnsModeHttpDns);
+    query.clientIps = QStringList({ QStringLiteral("219.141.136.50") });
+    QStringList got;
+    bool done = false;
+    resolver.start([&](const QStringList &addresses) {
+        got = addresses;
+        done = true;
+    }, query);
+
+    QElapsedTimer timer;
+    timer.start();
+    while (!done && timer.elapsed() < 2500) {
+        QTest::qWait(10);
+    }
+    QVERIFY2(done, "完整响应但连接不关闭时也必须收口");
+    QCOMPARE(got, QStringList({ QStringLiteral("1.2.3.4"), QStringLiteral("5.6.7.8") }));
 }
 
 // H-1：上游写完立即 FIN（正常关闭）时，客户端必须收到全部字节。

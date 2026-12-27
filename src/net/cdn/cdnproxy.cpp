@@ -369,6 +369,24 @@ void Controller::terminateProcess()
                      [this, process, restartScheduled](int, QProcess::ExitStatus) {
         onTerminatedFinished(process, restartScheduled);
     });
+    // M-2：终止途中旧进程可能异步报 FailedToStart（Qt 对 FailedToStart 只发
+    // errorOccurred、不发 finished）。错误信号不能被一并断开，否则控制器永远
+    // 停在 Phase::Stopping，pending 配置再也起不来，只能重启应用。
+    QObject::connect(process.data(), &QProcess::errorOccurred, this,
+                     [this, process, restartScheduled](QProcess::ProcessError error) {
+        if (!restartScheduled || *restartScheduled) {
+            return;
+        }
+        if (error != QProcess::FailedToStart && error != QProcess::Crashed) {
+            return;
+        }
+        *restartScheduled = true;
+        clearStartTimeout();
+        finalizeProcess(process);
+        m_restartScheduled.reset();
+        m_phase = Phase::Idle;
+        startPendingConfig();
+    });
     if (stateOf(process.data()) == QProcess::NotRunning) {
         // 已退出：finished 不会再到达，直接触发一次收口。
         onTerminatedFinished(process, restartScheduled);
@@ -379,7 +397,13 @@ void Controller::terminateProcess()
     const int graceMs = m_terminateGraceMs > 0 ? m_terminateGraceMs : kTerminateGraceMs;
     QTimer::singleShot(graceMs, this,
                        [this, process, restartScheduled]() {
-        if (!process || stateOf(process.data()) == QProcess::NotRunning) {
+        if (!process) {
+            return;
+        }
+        if (stateOf(process.data()) == QProcess::NotRunning) {
+            // M-2：进程已不在运行但 finished 没来（启动失败的异步路径），
+            // 这里必须收口，否则 Stopping 没有出口。
+            onTerminatedFinished(process, restartScheduled);
             return;
         }
         killOf(process.data());

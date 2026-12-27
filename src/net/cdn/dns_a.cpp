@@ -637,6 +637,7 @@ void DnsResolver::startHttpDns(const QStringList &clientIps, quint64 round)
         QTcpSocket *socket = new QTcpSocket(this);
         m_httpSockets.append(socket);
         m_httpBuffers.insert(socket, QByteArray());
+        m_httpIds.insert(socket, id);
         QObject::connect(socket, &QTcpSocket::readyRead, this, [self, socket, id, round]() {
             if (!self || !self->m_active || !self->m_round.isCurrent(round)) {
                 return;
@@ -649,8 +650,20 @@ void DnsResolver::startHttpDns(const QStringList &clientIps, quint64 round)
             if (it->size() > kMaxHttpResponseBytes) {
                 // 超过 64 KiB 直接中止并记为失败，防止超时前无限增长。
                 self->m_httpBuffers.remove(socket);
+                self->m_httpIds.remove(socket);
                 self->onHttpReply(id, QStringList(), false);
                 socket->abort();
+                return;
+            }
+            // M-4：增量解析。完整响应（Content-Length 收齐或 chunked 终止块）
+            // 已经到达就不必等对端 FIN——keep-alive 或忽略 Connection: close 的
+            // 服务端会让旧实现一直等到硬超时，把已收齐的地址全部丢掉。
+            QStringList addresses;
+            if (parseHttpDnsResponse(*it, false, addresses)) {
+                self->m_httpBuffers.remove(socket);
+                self->m_httpIds.remove(socket);
+                self->onHttpReply(id, addresses, true);
+                socket->disconnectFromHost();
             }
         });
         // 同一条连接的断开与出错都可能触发：onHttpReply 用事务号去重保证幂等。
@@ -676,6 +689,7 @@ void DnsResolver::startHttpDns(const QStringList &clientIps, quint64 round)
                 }
             }
             const QByteArray raw = self->m_httpBuffers.take(socket);
+            self->m_httpIds.remove(socket);
             QStringList addresses;
             const bool ok = !hadError && parseHttpDnsResponse(raw, eof, addresses);
             self->onHttpReply(id, addresses, ok);
@@ -713,6 +727,8 @@ void DnsResolver::startTimeoutTimer(quint64 round)
     m_timer->setInterval(m_timeoutMs);
     QObject::connect(m_timer, &QTimer::timeout, this, [self, round]() {
         if (self && self->m_round.isCurrent(round) && self->m_active) {
+            // M-4：超时收口前先把已收齐的完整响应解析出来，别记成「无应答」。
+            self->collectCompletedHttpResponses();
             self->finalizeRound();
         }
     });
@@ -728,6 +744,30 @@ void DnsResolver::cleanupHttpSockets()
     }
     m_httpSockets.clear();
     m_httpBuffers.clear();
+    m_httpIds.clear();
+}
+
+void DnsResolver::collectCompletedHttpResponses()
+{
+    // 对端不关连接时，完整响应可能已经在缓冲里：超时收口前逐个解析，
+    // 能解析出来的立即按「已应答」收口（finishOne 按事务号幂等）。
+    const QList<QTcpSocket *> sockets = m_httpBuffers.keys();
+    for (QTcpSocket *socket : sockets) {
+        auto it = m_httpBuffers.find(socket);
+        if (it == m_httpBuffers.end()) {
+            continue;
+        }
+        QStringList addresses;
+        if (!parseHttpDnsResponse(it.value(), false, addresses)) {
+            continue;
+        }
+        const quint16 id = m_httpIds.value(socket, 0);
+        m_httpBuffers.erase(it);
+        m_httpIds.remove(socket);
+        if (id != 0) {
+            onHttpReply(id, addresses, true);
+        }
+    }
 }
 
 quint16 DnsResolver::claimId()

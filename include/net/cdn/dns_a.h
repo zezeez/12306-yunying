@@ -156,6 +156,10 @@ private:
     QUdpSocket *m_socket = nullptr; // UDP 路径的 socket（注入 querier 时不创建）
     QList<QTcpSocket *> m_httpSockets;              // HTTPDNS 路径的并发 TCP 连接
     QHash<QTcpSocket *, QByteArray> m_httpBuffers;  // 每个连接的响应缓冲
+    QHash<QTcpSocket *, quint16> m_httpIds;         // 每个 HTTP DNS 连接的事务号
+    // M-4：完整响应可能已收齐但对端不关连接（keep-alive / 忽略
+    // Connection: close）。收口前先把这些连接增量解析出来，别当「无应答」丢掉。
+    void collectCompletedHttpResponses();
     QTimer *m_timer = nullptr;      // 生产路径的硬超时定时器（成员化以便 cancel 时停止）
     quint64 m_roundToken = 0;       // 本轮代次：定时器回调据此丢弃旧轮次的迟到超时
     quint16 m_dnsPort = 53;         // UDP 查询/应答端口，仅在单测中注入改写
