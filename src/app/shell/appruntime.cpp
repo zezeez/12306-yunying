@@ -192,10 +192,15 @@ int AppRuntime::run()
     });
 
     // 启动时不主动解析 CDN 节点：地域 DNS 解析改由用户在 CDN 设置页选定地域后触发。
-    // 恢复首项在 build 阶段只 addItem 了纯 IP，首帧后统一补查地理位置。
-    QTimer::singleShot(0, mainWindow, [mainWindow]() {
-        mainWindow->requestCdnNodeLocations();
-    });
+    // 恢复首项的位置补查也按需触发：仅当 CDN 开关已开启时在首帧补查地理位置；
+    // CDN 关闭时启动不发位置请求，等用户在设置页勾选开启后再补查。
+    const bool cdnEnabledAtStartup =
+        configService.value(core::kCdnProxyEnabled, false).toBool();
+    if (cdnEnabledAtStartup) {
+        QTimer::singleShot(0, mainWindow, [mainWindow]() {
+            mainWindow->requestCdnNodeLocations();
+        });
+    }
 
     const int rc = a.exec();
 

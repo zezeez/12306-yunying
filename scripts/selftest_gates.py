@@ -1509,7 +1509,7 @@ def fx_cdn_dns() -> None:
         _copy_files(root3, files)
         main = root3 / "src/app/shell/appruntime.cpp"
         text = main.read_text(encoding="utf-8")
-        anchor = "    // 恢复首项在 build 阶段只 addItem 了纯 IP，首帧后统一补查地理位置。"
+        anchor = "    if (cdnEnabledAtStartup)"
         if anchor in text:
             text = text.replace(anchor,
                                 "    mainWindow->requestCdnDnsResolve();\n" + anchor, 1)
@@ -1601,6 +1601,33 @@ def fx_cdn_dns() -> None:
                    _gate_exit("check_cdn_dns", root9) != 0)
         else:
             record("cdn_dns", "漏掉恢复首项位置补查必红", False, "夹具锚点缺失")
+    # 违规八补：启动无条件查位置（去掉 CDN 开关守卫）必红。
+    with tempfile.TemporaryDirectory() as td9b:
+        root9b = Path(td9b)
+        _copy_files(root9b, files)
+        main = root9b / "src/app/shell/appruntime.cpp"
+        text = main.read_text(encoding="utf-8")
+        if "if (cdnEnabledAtStartup)" in text:
+            text = text.replace("if (cdnEnabledAtStartup)", "if (true)", 1)
+            main.write_text(text, encoding="utf-8")
+            record("cdn_dns", "启动关闭 CDN 仍查位置必红",
+                   _gate_exit("check_cdn_dns", root9b) != 0)
+        else:
+            record("cdn_dns", "启动关闭 CDN 仍查位置必红", False, "夹具锚点缺失")
+    # 违规八补二：CDN 开关开启时未补查延迟地理位置必红。
+    with tempfile.TemporaryDirectory() as td9c:
+        root9c = Path(td9c)
+        _copy_files(root9c, files)
+        pg = root9c / "src/app/views/dialogs/settings/cdnsettingspage.cpp"
+        text = pg.read_text(encoding="utf-8")
+        anchor = "requestLocationsForPending();\n        } else {"
+        if anchor in text:
+            text = text.replace(anchor, "        } else {", 1)
+            pg.write_text(text, encoding="utf-8")
+            record("cdn_dns", "开关开启未补查位置必红",
+                   _gate_exit("check_cdn_dns", root9c) != 0)
+        else:
+            record("cdn_dns", "开关开启未补查位置必红", False, "夹具锚点缺失")
     # 违规九：applyCdnConfig 里重新引入 clearConnectionCache（会中断在途登录请求）。
     with tempfile.TemporaryDirectory() as td10:
         root10 = Path(td10)

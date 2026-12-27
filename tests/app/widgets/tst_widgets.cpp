@@ -339,6 +339,7 @@ private slots:
     void cdnSelectionStaysPendingUntilApplied();
     // L-19：位置回包按 IP→索引哈希直达条目更新。
     void cdnLocationUpdateHitsComboByIndex();
+    void cdnLocationDeferredUntilSwitchEnabledWhenStartupOff();
     // M-7：应用终态回传——页面必须渲染真实状态而非固定「已提交成功」。
     void cdnApplyResultRendersRealTerminalState();
     // I85/I93：DPI 尺寸钳制纯函数与无障碍 Alert 事件。
@@ -3146,6 +3147,51 @@ void TstWidgets::cdnSelectionStaysPendingUntilApplied()
     // 点击「应用节点」才落盘已应用节点。
     apply->click();
     QCOMPARE(settings.value(core::kCdnProxySelectedIp).toString(), QStringLiteral("2.2.2.2"));
+}
+
+void TstWidgets::cdnLocationDeferredUntilSwitchEnabledWhenStartupOff()
+{
+    ConfigData config;
+    core::ConfigService settings;
+    const bool oldEnabled = settings.value(core::kCdnProxyEnabled, false).toBool();
+    const QString oldSelected = settings.value(core::kCdnProxySelectedIp).toString();
+
+    // CDN 关闭启动：build() 只把 kCdnProxySelectedIp 恢复成纯 IP 首项，不发位置查询。
+    settings.setValue(core::kCdnProxyEnabled, false);
+    settings.setValue(core::kCdnProxySelectedIp, QStringLiteral("203.0.113.7"));
+    app::CdnSettingsPage page(settings, &config, nullptr);
+    QSignalSpy locSpy(&page, &app::CdnSettingsPage::cdnLocationRequested);
+    QSignalSpy fromOffSpy(&page, &app::CdnSettingsPage::cdnEnabledFromOff);
+    QTabWidget tabs;
+    page.build(&tabs);
+    QWidget *root = tabs.widget(0);
+    QVERIFY(root != nullptr);
+    QComboBox *combo = root->findChild<QComboBox *>(QStringLiteral("cdnNodeCombo"));
+    QCheckBox *enableCb = root->findChild<QCheckBox *>();
+    QVERIFY(combo != nullptr && enableCb != nullptr);
+    QCOMPARE(locSpy.size(), 0);
+    QCOMPARE(combo->count(), 1);
+    QCOMPARE(combo->itemText(0), QStringLiteral("203.0.113.7"));
+
+    // 延迟到 CDN 开关从关到开：立即补查恢复首项，并触发原有 DNS 拉取信号。
+    enableCb->setChecked(true);
+    QVERIFY(enableCb->isChecked());
+    QCOMPARE(fromOffSpy.size(), 1);
+    QCOMPARE(locSpy.size(), 1);
+    QCOMPARE(locSpy.at(0).at(0).toStringList(), QStringList{QStringLiteral("203.0.113.7")});
+
+    // 已带位置文字的条目在再次关闭→开启时不重复请求；关闭本身也不触发位置查询。
+    page.updateDnsAddressLocation(QStringLiteral("203.0.113.7"),
+                                  QStringLiteral("江苏 - 南京"));
+    enableCb->setChecked(false);
+    QVERIFY(!enableCb->isChecked());
+    QCOMPARE(locSpy.size(), 1);
+    enableCb->setChecked(true);
+    QVERIFY(enableCb->isChecked());
+    QCOMPARE(locSpy.size(), 1);
+
+    settings.setValue(core::kCdnProxyEnabled, oldEnabled);
+    settings.setValue(core::kCdnProxySelectedIp, oldSelected);
 }
 
 // L-19：位置回包用 IP→索引哈希直达条目，未知 IP 的回包不产生新条目。

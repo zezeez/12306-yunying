@@ -12,7 +12,7 @@
      选中 IP 持久化到 kCdnProxySelectedIp，且真正投递给 cdnproxy；未带位置文字
      的条目（含 kCdnProxySelectedIp 恢复的首项）统一走 requestLocationsForPending；
   5. 信号链：页面 → SettingDialog → MainWindow → CdnSettingsController 双向打通；
-     启动完成后触发一次恢复首项的位置补查；
+     恢复首项的位置补查按需触发：启动时仅 CDN 开关开启才补查，关闭时延迟到开关开启再查；
   6. tst_cdn 含 ECS DNS 与位置查询的运行时用例。
 
 用法：python scripts/check_cdn_dns.py [--root DIR]
@@ -480,9 +480,20 @@ def findings(root: Path) -> list[str]:
         problems.append("SettingDialog 未接通 requestCdnNodeLocations（恢复首项补查位置链路）")
     if "m_cdnPage->requestLocationsForPending()" not in sd_cpp:
         problems.append("SettingDialog 未调用 m_cdnPage->requestLocationsForPending()")
-    # 启动完成后必须无条件触发一次补查（恢复首项在 CDN 关闭时也要有位置文字）。
-    if "mainWindow->requestCdnNodeLocations()" not in main_cpp:
-        problems.append("appruntime.cpp 启动完成处未触发恢复首项的位置补查")
+    # 启动完成后位置补查按需触发：CDN 开启时才补查恢复首项；CDN 关闭时不发位置请求，
+    # 延迟到 CDN 开关从关到开时再补查。
+    loc_idx = main_cpp.find("mainWindow->requestCdnNodeLocations()")
+    guard_slice = main_cpp[max(0, loc_idx - 500):loc_idx] if loc_idx >= 0 else ""
+    if loc_idx < 0 or "if (cdnEnabledAtStartup)" not in guard_slice \
+            or "kCdnProxyEnabled" not in guard_slice:
+        problems.append("appruntime.cpp 启动位置补查须受 kCdnProxyEnabled（cdnEnabledAtStartup）开关保护")
+    toggle_idx = page.find("&QCheckBox::toggled")
+    port_idx = page.find("m_portSb, qOverload<int>")
+    toggle_body = page[toggle_idx:port_idx] if 0 <= toggle_idx < port_idx else ""
+    checked_tail = toggle_body[toggle_body.rfind("if (checked)"):] \
+        if "if (checked)" in toggle_body else ""
+    if "requestLocationsForPending()" not in checked_tail:
+        problems.append("cdnsettingspage.cpp CDN 开关从关到开时须补查延迟的地理位置")
     # 地域信号链：页面 → SettingDialog → MainWindow → 控制器。
     if "cdnRegionDnsRequested" not in sd_h or "cdnRegionDnsRequested" not in sd_cpp:
         problems.append("SettingDialog 未接通 cdnRegionDnsRequested")

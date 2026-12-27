@@ -145,6 +145,9 @@ void CdnSettingsPage::build(QTabWidget *tab)
             setCdnBusy(true);
             setCdnStatus(m_testResult, tr("正在按所选解析方式获取节点…"), "pending");
             emit cdnEnabledFromOff();
+            // CDN 关闭时启动不查地理位置；从关到开时补查下拉框里尚无位置文字的条目
+            // （如恢复首项），后续 DNS 新节点仍由 appendDnsAddresses 继续触发补查。
+            requestLocationsForPending();
         } else {
             // L-20：关闭 CDN 时取消在途 DNS：否则迟到的回包会把「已关闭」的提示
             // 覆盖成「DNS 解析完成」，还会自动选中新节点并改写已应用节点。

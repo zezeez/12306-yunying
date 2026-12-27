@@ -2608,7 +2608,9 @@ Flow 渲染边界（审查第 13 条）：
   `config_bindings.cpp` 三处注册，UI 自管不进快照。
 - **启动不再主动获取 CDN**：删除 `appruntime.cpp` 首帧后的 `requestCdnDnsResolve()` 触发；
   DNS 解析改由用户在设置页选地域时触发。恢复首项的位置补查 `requestCdnNodeLocations()`
-  保留（地理位置查询不是节点获取）。
+  按需触发：仅当启动时 CDN 开关（`kCdnProxyEnabled`）已开启才在首帧补查；CDN 关闭时启动
+  不查地理位置，延迟到用户在设置页勾选开启 CDN（`m_enableCb` 从关到开）时通过
+  `requestLocationsForPending()` 补查，随后 DNS 新节点仍由 `appendDnsAddresses` 补查。
 - 门禁 `check_cdn_dns.py` 删去 12 台公共 DNS 断言，改为守地域表（31 省 + 海外、三家运营商、
   海外 DNS）、`start()` 空列表直接收口、启动不得触发 DNS、地域信号链；`selftest_gates.py`
   夹具同步（复制列表加新头、启动触发违规反转为"重引入必红"）。`tst_cdn` 新增
