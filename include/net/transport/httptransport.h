@@ -46,7 +46,8 @@ public:
 
     // 关停：取消全部在途请求，此后 finished 不再回调协议层。
     void abortAll();
-    // CDN 配置变化后清掉旧连接，避免 QNAM 复用切换前的代理/直连通道。
+    // 手动清连接缓存：会销毁 QNAM 内部网络线程并中断在途请求，CDN 切换路径
+    // 禁止调用（L-24：旧注释暗示可以在这里清缓存，已按实际契约更正）。
     void clearConnectionCache();
     void resetRefererUrl();
     void ignoreReply(QNetworkReply *reply);

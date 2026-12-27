@@ -119,7 +119,8 @@ public:
     void setCdnIpLocationCanceller(std::function<void()> canceller);
 
     // 启动时（CDN 已开启）触发一次 DNS 解析；由组合根在启动完成后调用。
-    void requestCdnDnsResolve();
+    // L-24：requestCdnDnsResolve 已无调用者（DNS 解析统一走设置页的
+    // 「按地域获取节点」），相关死代码已删除。
 
     // 启动完成后为下拉框内尚未带位置的条目（含从 kCdnProxySelectedIp 恢复的
     // 首项）补查一次地理位置；由组合根在首帧之后调用。

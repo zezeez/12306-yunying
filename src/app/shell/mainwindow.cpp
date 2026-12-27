@@ -860,6 +860,12 @@ void MainWindow::connectServiceEvents()
                 // 地域 key 已由设置页写入 kCdnDnsRegion 配置，controller 从配置读取。
                 m_cdnController->requestDnsAddresses();
             });
+    // L-20：关闭 CDN 时取消在途 DNS 解析（迟到回包不得再改界面/已应用节点）。
+    connect(settingDialog, &SettingDialog::cdnDnsCancelRequested, this, [this]() {
+        if (m_cdnController != nullptr) {
+            m_cdnController->cancelDns();
+        }
+    });
     // M-11/M-12：取消在途 DNS 时给设置页一个终态，避免「正在获取…」残留。
     connect(m_cdnController, &app::CdnSettingsController::dnsCancelled,
             settingDialog, [this]() {
@@ -2197,13 +2203,6 @@ void MainWindow::setCdnIpLocationCanceller(std::function<void()> canceller)
 {
     if (m_cdnController != nullptr) {
         m_cdnController->setIpLocationCanceller(std::move(canceller));
-    }
-}
-
-void MainWindow::requestCdnDnsResolve()
-{
-    if (m_cdnController != nullptr) {
-        m_cdnController->requestDnsAddresses();
     }
 }
 

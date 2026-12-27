@@ -146,6 +146,9 @@ void CdnSettingsPage::build(QTabWidget *tab)
             setCdnStatus(m_testResult, tr("正在按所选解析方式获取节点…"), "pending");
             emit cdnEnabledFromOff();
         } else {
+            // L-20：关闭 CDN 时取消在途 DNS：否则迟到的回包会把「已关闭」的提示
+            // 覆盖成「DNS 解析完成」，还会自动选中新节点并改写已应用节点。
+            emit cdnDnsCancelRequested();
             setCdnStatus(m_testResult, tr("已关闭 CDN 节点调度，请求恢复直连。"), "pending");
         }
     });
@@ -237,7 +240,8 @@ void CdnSettingsPage::build(QTabWidget *tab)
         // M-13：未启用时只保存配置，不写 enabled=true、不触发代理重建。
         if (m_enableCb != nullptr && m_enableCb->isChecked()) {
             emit cdnConfigChanged();
-            setCdnStatus(m_testResult, tr("已应用节点 %1。").arg(ip), "success");
+            setCdnStatus(m_testResult, // M-7：应用后节点还要经网络侧探测/代理切换才真正生效，这里不谎报成功。
+                             tr("已提交节点 %1，正在验证并生效…").arg(ip), "success");
         } else {
             setCdnStatus(m_testResult,
                          tr("CDN 未启用，已保存节点配置；勾选“启用 CDN 节点调度”后生效。"),

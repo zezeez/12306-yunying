@@ -861,9 +861,10 @@ void CdnTest::dnsIpLocationResolverAggregates()
             const QString target = url.toString();
             QByteArray body;
             if (target.contains(QStringLiteral("1.2.3.4"))) {
-                body = R"({"status":"success","country":"China","regionName":"Beijing","city":"Beijing","isp":"China Telecom"})";
+                // L-17：首选接口已改为 HTTPS 的 ipwho.is，响应体按其形状伪造。
+                body = R"({"success":true,"country":"China","region":"Beijing","city":"Beijing","connection":{"isp":"China Telecom"}})";
             } else if (target.contains(QStringLiteral("5.6.7.8"))) {
-                body = R"({"status":"success","country":"China"})";
+                body = R"({"success":true,"country":"China"})";
             } else {
                 body = "not json";
             }
@@ -889,27 +890,29 @@ void CdnTest::dnsIpLocationFallbackChain()
 {
     const QList<net::cdn::IpLocationEndpoint> &endpoints = net::cdn::ipLocationEndpoints();
     QCOMPARE(endpoints.size(), 3);
-    QCOMPARE(endpoints.first().urlPrefix, QStringLiteral("http://ip-api.com/json/"));
-    QVERIFY(endpoints.first().urlSuffix.contains(QStringLiteral("isp,org,as")));
-    QCOMPARE(endpoints.at(1).urlPrefix, QStringLiteral("https://ipwho.is/"));
-    QCOMPARE(endpoints.at(2).urlPrefix, QStringLiteral("https://ipinfo.io/"));
+    // L-17：首选改为 HTTPS 接口，明文 ip-api 降为最后兜底。
+    QCOMPARE(endpoints.first().urlPrefix, QStringLiteral("https://ipwho.is/"));
+    QCOMPARE(endpoints.at(1).urlPrefix, QStringLiteral("https://ipinfo.io/"));
+    QCOMPARE(endpoints.at(2).urlPrefix, QStringLiteral("http://ip-api.com/json/"));
+    QVERIFY(endpoints.at(2).urlSuffix.contains(QStringLiteral("isp,org,as")));
     for (const net::cdn::IpLocationEndpoint &endpoint : endpoints) {
         QVERIFY(endpoint.parse != nullptr);
     }
 
-    // ip-api 应答但 status=fail、ipwho.is 网络出错，最终由 ipinfo.io 给出位置与运营商。
+    // ipwho.is 网络出错、ipinfo.io 应答但无运营商，最终由 ip-api 给出位置与运营商。
     QStringList urls;
     net::cdn::IpLocationResolver::Fetcher fetcher =
         [&](const QUrl &url, std::function<void(QByteArray, bool)> done) {
             urls << url.toString();
             QByteArray body;
             bool ok = true;
-            if (url.toString().contains(QStringLiteral("ip-api.com"))) {
-                body = R"({"status":"fail","message":"quota exceeded"})";
-            } else if (url.toString().contains(QStringLiteral("ipwho.is"))) {
+            if (url.toString().contains(QStringLiteral("ipwho.is"))) {
                 ok = false;
+            } else if (url.toString().contains(QStringLiteral("ipinfo.io"))) {
+                // ipinfo.io 有应答但解析不出位置（缺字段）→ 继续回退到 ip-api。
+                body = "not json";
             } else {
-                body = R"({"city":"Xi'an","region":"Shaanxi","country":"CN","org":"AS4134 CHINANET-BACKBONE"})";
+                body = R"({"status":"success","country":"China","regionName":"Shaanxi","city":"Xi'an","isp":"AS4134 CHINANET-BACKBONE"})";
             }
             QTimer::singleShot(0, [done, body, ok]() { done(body, ok); });
         };
@@ -925,10 +928,10 @@ void CdnTest::dnsIpLocationFallbackChain()
     QCOMPARE(collected.value(QStringLiteral("113.132.0.5")),
              QStringLiteral("Shaanxi - Xi'an · AS4134 CHINANET-BACKBONE"));
     QCOMPARE(urls.size(), 3);
-    QVERIFY(urls.at(0).startsWith(QStringLiteral("http://ip-api.com/json/113.132.0.5")));
-    QVERIFY(urls.at(0).contains(QStringLiteral("isp,org,as")));
-    QVERIFY(urls.at(1).startsWith(QStringLiteral("https://ipwho.is/113.132.0.5")));
-    QVERIFY(urls.at(2).startsWith(QStringLiteral("https://ipinfo.io/113.132.0.5/json")));
+    QVERIFY(urls.at(0).startsWith(QStringLiteral("https://ipwho.is/113.132.0.5")));
+    QVERIFY(urls.at(1).startsWith(QStringLiteral("https://ipinfo.io/113.132.0.5/json")));
+    QVERIFY(urls.at(2).startsWith(QStringLiteral("http://ip-api.com/json/113.132.0.5")));
+    QVERIFY(urls.at(2).contains(QStringLiteral("isp,org,as")));
 
     // 全部接口失败：收口为空串，每个接口仅请求一次。
     urls.clear();
@@ -956,7 +959,8 @@ void CdnTest::dnsIpLocationFallbackChain()
         [&](const QUrl &url, std::function<void(QByteArray, bool)> done) {
             urls << url.toString();
             QTimer::singleShot(0, [done]() {
-                done(R"({"status":"success","regionName":"Beijing","city":"Beijing","isp":"China Telecom"})", true);
+                // L-17：首选接口是 ipwho.is，响应体按其形状伪造。
+                done(R"({"success":true,"country":"China","region":"Beijing","city":"Beijing","connection":{"isp":"China Telecom"}})", true);
             });
         }, 500);
     primary.start({ QStringLiteral("2.2.2.2") },

@@ -4,6 +4,7 @@
 #include "net/common/protocolclient.h" // net::isOnNetworkThread 共享守卫
 
 #include <QDateTime>
+#include <QHostAddress>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonValue>
@@ -79,6 +80,11 @@ constexpr qint64 kLocationFailBackoffMs = 60 * 1000;        // 失败：起步 6
 constexpr qint64 kLocationFailBackoffMaxMs = 30 * 60 * 1000; // 失败：退避上限 30 分钟
 constexpr int kLocationFailBackoffCap = 5;                  // 退避指数上限（2^5=32 倍）
 constexpr int kFallbackTimeoutMs = 1500;                    // 备选接口单次超时上限
+// L-19：单批 IP 数量上限：一次点击不应放大成数百并发请求与定时器。
+constexpr int kMaxIpsPerBatch = 64;
+// L-17：响应体上限：归属地响应只有几百字节，超过 64 KiB 一律丢弃，防止
+// 被劫持的响应撑爆内存或塞进缓存。
+constexpr int kMaxResponseBytes = 64 * 1024;
 
 } // namespace
 
@@ -225,9 +231,24 @@ void IpLocationResolver::start(const QStringList &ips, Result done)
     QStringList unique;
     for (const QString &raw : ips) {
         const QString ip = raw.trimmed();
-        if (!ip.isEmpty() && !unique.contains(ip)) {
-            unique.append(ip);
+        if (ip.isEmpty()) {
+            continue;
         }
+        // L-18：先用 QHostAddress 校验并规范化，非法/环回/未指定地址直接跳过，
+        // 不把未经校验的文本拼进 URL（配置被改写时会带出畸形查询）。
+        QHostAddress address;
+        if (!address.setAddress(ip) || address.isNull() || address.isLoopback()
+            || address == QHostAddress::AnyIPv4 || address == QHostAddress::AnyIPv6) {
+            continue;
+        }
+        const QString normalized = address.toString();
+        if (!unique.contains(normalized)) {
+            unique.append(normalized);
+        }
+    }
+    // L-19：单批 IP 数量上限——一次点击不应放大成数百并发请求。
+    if (unique.size() > kMaxIpsPerBatch) {
+        unique = unique.mid(0, kMaxIpsPerBatch);
     }
 
     // #19：命中缓存的 IP 直接复用（成功 TTL / 失败退避），不再发请求、不再白等超时。
@@ -309,8 +330,9 @@ void IpLocationResolver::fetch(const QString &ip, quint64 serial, int provider)
                          *once = true;
                          timer->stop();
                          const QByteArray body = reply->readAll();
-                         const bool ok = reply->error() == QNetworkReply::NoError;
-                         self->onFetched(ip, serial, provider, body, ok);
+                         const bool ok = reply->error() == QNetworkReply::NoError
+                             && body.size() <= kMaxResponseBytes;
+                         self->onFetched(ip, serial, provider, ok ? body : QByteArray(), ok);
                      });
     timer->start();
 }

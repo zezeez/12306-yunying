@@ -1,4 +1,5 @@
 #include "net/networkstack.h"
+#include <QHostAddress>
 
 #include "net/cdn/cdnproxy.h"
 #include "net/cdn/cdnprobe.h"
@@ -336,24 +337,52 @@ void NetworkStack::testCdnNodes(const QString &ipText,
         return;
     }
 
-    QString error;
-    // 端口与本次测试无关，只借用同一套解析规则（每行一个 IP、去重、拒绝非法地址）。
-    const cdn::Config config = cdn::parseConfig(ipText, true, cdn::kDefaultProxyPort, &error);
-    if (!error.isEmpty()) {
-        m_logBus.post(error);
+    // M-7：逐行解析——非法行只跳过该行并计入「已忽略」，不再整体失败。
+    // 旧实现「任一行非法就整体失败」，界面只会显示「没有可测试的 IP」，
+    // 既与刚才的「正在测试 N 个节点…」矛盾，也掩盖了真正原因。
+    QStringList candidates;
+    QStringList ignored;
+    const QStringList lines = ipText.split(QLatin1Char('\n'));
+    for (const QString &raw : lines) {
+        QString text = raw.trimmed();
+        const int comment = text.indexOf('#');
+        if (comment >= 0) {
+            text = text.left(comment).trimmed();
+        }
+        if (text.isEmpty()) {
+            continue;
+        }
+        QHostAddress address;
+        if (!address.setAddress(text) || address.isNull() || address.isLoopback()
+            || address.isMulticast() || address.isBroadcast()
+            || address == QHostAddress::AnyIPv4 || address == QHostAddress::AnyIPv6) {
+            ignored.append(text);
+            continue;
+        }
+        const QString canonical = address.toString();
+        if (!candidates.contains(canonical)) {
+            candidates.append(canonical);
+        }
     }
-    if (!config.enabled || config.addresses.isEmpty()) {
-        done(QStringList(), QStringList());
+    if (candidates.isEmpty()) {
+        if (!ignored.isEmpty()) {
+            m_logBus.post(QStringLiteral("没有可测试的 IP：%1 行地址格式非法（%2）")
+                              .arg(ignored.size()).arg(ignored.join(QStringLiteral("、"))));
+        }
+        done(QStringList(), ignored);
         return;
     }
+    if (!ignored.isEmpty()) {
+        m_logBus.post(QStringLiteral("已忽略 %1 行非法地址：%2")
+                          .arg(ignored.size()).arg(ignored.join(QStringLiteral("、"))));
+    }
     if (!m_cdnTestProber) {
-        done(QStringList(), config.addresses);
+        done(QStringList(), candidates);
         return;
     }
 
-    const QStringList candidates = config.addresses;
-    m_cdnTestProber->start(candidates, [candidates, done](const QStringList &available) {
-        QStringList rejected;
+    m_cdnTestProber->start(candidates, [candidates, ignored, done](const QStringList &available) {
+        QStringList rejected = ignored;
         for (const QString &address : candidates) {
             if (!available.contains(address)) {
                 rejected.append(address);

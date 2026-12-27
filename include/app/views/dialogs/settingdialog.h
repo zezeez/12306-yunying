@@ -79,6 +79,9 @@ signals:
     // #12：外观主题切换（light/dark/system）转发自一般设置页。
     void appearanceThemeChanged(const QString &mode);
 
+    // L-20：关闭 CDN 时取消在途 DNS 解析。
+    void cdnDnsCancelRequested();
+
     // 候补/支付开关变了：主窗口据此刷新抢票清单里的只读状态。
     void optionalSettingChanged();
 

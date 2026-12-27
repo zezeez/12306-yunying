@@ -2445,7 +2445,10 @@ Flow 渲染边界（审查第 13 条）：
 - `net::cdn::parseConfig()` 属于协议层：一行一个 IP，忽略空行与 `#` 注释，去重，
   拒绝非法地址/环回/组播/广播，最多 64 个；端口越界回退 8899 并写日志。
 - `NetworkStack::applyCdnConfig()` 是网络线程唯一入口：解析、探测后交给
-  `net::cdn::Controller` 管理子进程，并清掉 QNAM 连接缓存。子进程参数携带端口
+  `net::cdn::Controller` 管理子进程（配置变化通过 stdin 管道下发，端口变化才重启；
+  父进程消失时助手随管道 EOF 退出）。**切换 CDN 不会清 QNAM 连接缓存**：该 API 会
+  销毁 QNAM 内部网络线程并中断在途请求，ProxyFactory 按请求动态读取 Runtime 即可。
+  子进程参数携带端口
   和通过探测的 IP 列表；配置变化即重启，关闭时 terminate 后 kill 兜底。
 - `net::cdn::ProxyFactory` 只把 `kyfw.12306.cn` 解析成 `127.0.0.1:<port>` 的
   HTTP 代理，其他主机（含本地代理地址）一律 `NoProxy`。不调用全局
@@ -2464,7 +2467,7 @@ Flow 渲染边界（审查第 13 条）：
 - 新增 `net::cdn::Prober` 恢复同一语义：并发对每个候选地址做 TLS 握手，
   SNI 用域名、证书按域名校验；`errorOccurred` / `sslErrors` / 超时一律淘汰，
   只按输入顺序回传可用地址。生产路径用系统 CA 证书，不忽略证书错误。
-- `NetworkStack::applyCdnConfig()` 的顺序改为「停旧代理 → 清连接缓存 → 探测 →
+- `NetworkStack::applyCdnConfig()` 的顺序改为「停旧代理 → 探测 →（不清连接缓存）→
   只把可用节点交给 Controller」。探测期间请求走直连，未验证的节点不先接流量；
   `generation` 计数让连续配置变化和关闭操作作废上一轮探测，迟到结果不能启动代理。
 - 探测汇总（通过数/总数、前 8 个失败 IP）写进 `core::LogBus`；设置页提示

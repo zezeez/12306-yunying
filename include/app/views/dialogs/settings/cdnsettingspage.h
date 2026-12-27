@@ -65,6 +65,9 @@ signals:
     // 「测试节点」只探测、不改动正在运行的代理；由主窗口投递到网络线程。
     void cdnTestRequested(const QString &ipText);
 
+    // L-20：关闭 CDN 时取消在途 DNS 解析，避免迟到回包改界面/改已应用节点。
+    void cdnDnsCancelRequested();
+
     // 新进入下拉框的 IP 需要查询地理位置；由对话框转发给控制器投递到网络线程。
     void cdnLocationRequested(const QStringList &ips);
 

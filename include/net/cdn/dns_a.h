@@ -161,7 +161,6 @@ private:
     // Connection: close）。收口前先把这些连接增量解析出来，别当「无应答」丢掉。
     void collectCompletedHttpResponses();
     QTimer *m_timer = nullptr;      // 生产路径的硬超时定时器（成员化以便 cancel 时停止）
-    quint64 m_roundToken = 0;       // 本轮代次：定时器回调据此丢弃旧轮次的迟到超时
     quint16 m_dnsPort = 53;         // UDP 查询/应答端口，仅在单测中注入改写
     QString m_httpDnsHost = QString::fromLatin1(kHttpDnsHost);
     quint16 m_httpDnsPort = kHttpDnsPort;

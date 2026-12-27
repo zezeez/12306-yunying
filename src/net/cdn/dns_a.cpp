@@ -498,7 +498,6 @@ void DnsResolver::start(Result done, const net::CdnDnsQuery &query)
     m_mode = query.mode;
     m_usedEcs = !query.subnets.isEmpty();
     const quint64 round = m_round.begin();
-    m_roundToken = round;
     m_ids.clear();
     m_expected.clear();
     m_addresses.clear();

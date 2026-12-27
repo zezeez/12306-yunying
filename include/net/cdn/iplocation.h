@@ -42,17 +42,19 @@ struct IpLocationEndpoint
     QString (*parse)(const QByteArray &body) = nullptr;
 };
 
-// 按优先级排列的回退链：ip-api → ipwho.is → ipinfo.io。
+// 按优先级排列的回退链：ipwho.is → ipinfo.io → ip-api。
+// L-17：首选改为 HTTPS 接口——同一 Wi-Fi/透明代理可以篡改明文 HTTP 的归属地
+// 响应并污染 30 分钟缓存；ip-api 降为最后兜底（仍是明文，仅在前两者都失败时用）。
 // 不再使用 db-ip 免费接口（不提供运营商字段且额度易耗尽）。
 inline const QList<IpLocationEndpoint> &ipLocationEndpoints()
 {
     static const QList<IpLocationEndpoint> endpoints = {
-        { QStringLiteral("http://ip-api.com/json/"),
-          QStringLiteral("?fields=status,message,country,regionName,city,isp,org,as"),
-          &parseIpApiLocation },
         { QStringLiteral("https://ipwho.is/"), QString(), &parseIpWhoIsLocation },
         { QStringLiteral("https://ipinfo.io/"), QStringLiteral("/json"),
           &parseIpInfoLocation },
+        { QStringLiteral("http://ip-api.com/json/"),
+          QStringLiteral("?fields=status,message,country,regionName,city,isp,org,as"),
+          &parseIpApiLocation },
     };
     return endpoints;
 }

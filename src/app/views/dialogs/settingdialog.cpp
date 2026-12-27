@@ -94,6 +94,8 @@ void SettingDialog::setUp()
             this, &SettingDialog::cdnLocationRequested);
     connect(m_cdnPage, &app::CdnSettingsPage::cdnRegionDnsRequested,
             this, &SettingDialog::cdnRegionDnsRequested);
+    connect(m_cdnPage, &app::CdnSettingsPage::cdnDnsCancelRequested,
+            this, &SettingDialog::cdnDnsCancelRequested);
 
     // I88：七个一级页统一「XX 设置」命名，按主流程→支付→通知→工具（CDN）排序。
     m_generalPage->build(m_tabWidget);
