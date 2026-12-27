@@ -5,7 +5,9 @@
 #include <QProgressBar>
 #include <QPushButton>
 #include <QStatusBar>
+#include <QStyle>
 
+#include "app/views/widgets/dpiaware.h"
 #include "core/domain/literals.h"
 
 StatusBarPanel::StatusBarPanel(QStatusBar *bar, QObject *parent)
@@ -15,6 +17,7 @@ StatusBarPanel::StatusBarPanel(QStatusBar *bar, QObject *parent)
     m_loginButton = new QPushButton(tr("登录"));
     m_loginButton->setObjectName(QStringLiteral("secondaryButton"));
     m_loginButton->setMinimumHeight(26);
+    m_loginButton->setToolTip(tr("登录 12306 账号"));
     m_loginButton->setAccessibleName(tr("登录或注销 12306 账号"));
     connect(m_loginButton, &QPushButton::clicked, this, [this]() {
         if (m_loggedIn) {
@@ -23,6 +26,11 @@ StatusBarPanel::StatusBarPanel(QStatusBar *bar, QObject *parent)
             emit loginRequested();
         }
     });
+
+    m_accountLabel = new QLabel;
+    m_accountLabel->setObjectName(QStringLiteral("statusAccount"));
+    m_accountLabel->hide();
+    m_bar->addPermanentWidget(m_accountLabel);
 
     m_stateLabel = new QLabel(tr("空闲"));
     m_stateLabel->setObjectName(QStringLiteral("flowState"));
@@ -39,20 +47,33 @@ StatusBarPanel::StatusBarPanel(QStatusBar *bar, QObject *parent)
 
     m_qualityLabel = new QLabel;
     // 未测速前不给出"非常好"的判断：中性图标 + 明确说明，避免误导。
-    m_qualityLabel->setPixmap(QPixmap(_(":/icon/images/good.png")));
+    // I85：@2x 资源 + 按 DPR 取 16x16 物理像素，高分屏下时延图标不发虚。
+    m_qualityLabel->setPixmap(app::dpiAwarePixmap(_(":/icon/images/good.png"),
+                                                  m_qualityLabel, 16));
+    m_qualityLabel->setToolTip(_("未测速"));
     m_bar->addPermanentWidget(m_qualityLabel);
 
     m_qualityDescLabel = new QLabel;
     m_qualityDescLabel->setText(_("未测速"));
     m_bar->addPermanentWidget(m_qualityDescLabel);
+
+    m_cdnInfoLabel = new QLabel;
+    m_cdnInfoLabel->setObjectName(QStringLiteral("statusCdn"));
+    m_cdnInfoLabel->hide();
+    m_bar->addPermanentWidget(m_cdnInfoLabel);
 }
 
-void StatusBarPanel::setLoginState(bool isLogin)
+void StatusBarPanel::setLoginState(bool isLogin, const QString &account)
 {
     m_loggedIn = isLogin;
     // 文案保持“动作 + 对象”，用户一眼知道点下去会发生什么。
     m_loginButton->setText(isLogin ? _("注销") : _("登录"));
     m_loginButton->setToolTip(isLogin ? _("注销当前账号") : _("登录 12306 账号"));
+    const QString shown = isLogin && !account.trimmed().isEmpty()
+                              ? tr("账号：%1").arg(account.trimmed()) : QString();
+    m_accountLabel->setText(shown);
+    m_accountLabel->setToolTip(shown);
+    m_accountLabel->setVisible(!shown.isEmpty());
 }
 
 void StatusBarPanel::setNetQuality(int ms)
@@ -86,9 +107,11 @@ void StatusBarPanel::setNetQuality(int ms)
     }
 
     m_qualityDescLabel->setText(desc);
+    m_qualityLabel->setToolTip(desc);
+    m_qualityDescLabel->setToolTip(desc);
     if (status != m_lastQuality) {
         m_lastQuality = status;
-        m_qualityLabel->setPixmap(QPixmap(icon));
+        m_qualityLabel->setPixmap(app::dpiAwarePixmap(icon, m_qualityLabel, 16));
     }
 }
 
@@ -97,9 +120,26 @@ void StatusBarPanel::showMessage(const QString &message)
     m_bar->showMessage(message);
 }
 
-void StatusBarPanel::setFlowState(const QString &state)
+void StatusBarPanel::setFlowState(const QString &state, const QString &tone)
 {
     m_stateLabel->setText(state);
+    const QString safeTone = (tone == QLatin1String("error") || tone == QLatin1String("success")
+                              || tone == QLatin1String("busy")) ? tone : QString();
+    if (m_stateLabel->property("tone").toString() != safeTone) {
+        m_stateLabel->setProperty("tone", safeTone);
+        m_stateLabel->style()->unpolish(m_stateLabel);
+        m_stateLabel->style()->polish(m_stateLabel);
+    }
+}
+
+void StatusBarPanel::setCdnInfo(const QString &info)
+{
+    if (m_cdnInfoLabel == nullptr) {
+        return;
+    }
+    m_cdnInfoLabel->setText(info);
+    m_cdnInfoLabel->setToolTip(info);
+    m_cdnInfoLabel->setVisible(!info.isEmpty());
 }
 
 void StatusBarPanel::setProgressVisible(bool visible)

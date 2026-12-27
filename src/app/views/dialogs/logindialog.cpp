@@ -7,6 +7,7 @@
 #include "core/config/appconfig.h"
 #include "core/session/sessiondata.h"
 #include "app/views/widgets/completeredit.h"
+#include "app/views/widgets/dpiaware.h"
 #include "net/transport/networkexecutor.h"
 #include "net/contracts/iloginservice.h"
 #include <QWidget>
@@ -697,7 +698,9 @@ void LoginDialog::updateQrCodeStatus(int status)
     case 3:
     case 5:
     default:
-        pixMap.load(QStringLiteral(":/icon/images/qrcode_invalid.png"));
+        // I85：二维码失效图配套 @2x 资源，按控件 DPR 取图避免在 150%/200% 下发虚。
+        pixMap = app::dpiAwarePixmap(QStringLiteral(":/icon/images/qrcode_invalid.png"),
+                                     qrCodeLabel, 128);
         qrCodeLabel->setPixmap(pixMap);
         tipsLabel->setTextFormat(Qt::RichText);
         tipsLabel->setText(status == 5

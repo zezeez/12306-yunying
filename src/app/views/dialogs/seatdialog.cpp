@@ -11,21 +11,17 @@
 #include <QIcon>
 #include <QLabel>
 #include <QComboBox>
+#include "app/views/widgets/dpiaware.h"
 #define SEATTYPEMAX 5
 
 namespace {
 
-// M33：座位源图 32×32，按控件当前 DPR 请求对应物理像素并回填 DPR，避免高 DPI 下按 1x 模糊拉伸。
+// I85：座位源图 32×32 配套 64×64 @2x 资源，按控件当前 DPR 选图并回填 DPR。
 QPixmap seatPixmap(QWidget *widget, bool chosen)
 {
     const QString path = chosen ? _(":/icon/images/choosed_seat.png")
                                 : _(":/icon/images/unchoosed_seat.png");
-    const qreal ratio = widget != nullptr && widget->devicePixelRatioF() > 0
-        ? widget->devicePixelRatioF() : 1.0;
-    const int pixelSize = qMax(1, qRound(32 * ratio));
-    QPixmap px = QIcon(path).pixmap(QSize(pixelSize, pixelSize), QIcon::Normal, QIcon::Off);
-    px.setDevicePixelRatio(ratio);
-    return px;
+    return app::dpiAwarePixmap(path, widget, 32);
 }
 
 // 选座页的展示次序；提交码从席别表按名字取，不再在 switch 里抄一份。

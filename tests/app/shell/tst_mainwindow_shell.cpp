@@ -9,6 +9,7 @@
 #include <QImage>
 #include <QHBoxLayout>
 #include <QFile>
+#include <QFont>
 #include <QComboBox>
 #include <QChartView>
 #include <QChart>
@@ -49,6 +50,7 @@
 #include <QTabWidget>
 #include "app/views/flowview.h"
 #include "app/views/widgets/logdock.h"
+#include "app/views/widgets/statusbarpanel.h"
 #include "app/views/widgets/querypanel.h"
 #include "app/views/traintablecolumn.h"
 #include "app/flows/flow_signals.h"
@@ -210,6 +212,21 @@ private slots:
     void candidatePageLabelsHintsAndDuplicateRule();
     void settingsPagesGridAndRightAlignedFormLayouts();
     void paymentFailureUserTextChineseMapping();
+    // M19/I80：清单开关保持勾选并提示窄窗折叠（按钮仍留在清单面板内）；I81 菜单与刷新提示。
+    void compactRefreshHintAndToolMenu();
+    // I83：运行日志等宽不折行、错误行着色、搜索 ExtraSelection 高亮。
+    void logDockMonospaceNoWrapErrorColorAndSearchHighlight();
+    void logDockEnlargedHeightWhenOpenedAfterHiddenStart();
+    // I84：状态栏账号、流程状态 tone、CDN 摘要与高 DPI 图标。
+    void statusBarAccountToneCdnInfoAndDpiIcon();
+    // I82：出票通知投递失败在成功横幅可见并直达设置。
+    void deliveryResultFailureShowsInTicketedBanner();
+    // I88：设置页统一命名。
+    void settingsPagesUseUnifiedNamingAndAuthCodeToggle();
+    // I92：菜单与横幅共用支付查询忙态与超时。
+    void payMenuAndBannerShareBusyState();
+    // I90/I91：柱状图 Y 水平网格与最大值定标。
+    void barChartGridAndMaxCap();
 };
 
 void ShellSmokeTest::constructRestoresClampedGeometryAndShellContracts()
@@ -290,6 +307,14 @@ void ShellSmokeTest::constructRestoresClampedGeometryAndShellContracts()
         QVERIFY(findActionByShortcut(&window, QKeySequence(Qt::CTRL | Qt::Key_Return)) != nullptr);
 
         window.show();
+        QTRY_VERIFY_WITH_TIMEOUT(logDock->isVisible(), 3000);
+        if (avail.height() >= 1000) {
+            QVERIFY2(logDock->height() >= 250 && logDock->height() <= 305,
+                     qPrintable(QStringLiteral("winH=%1 dockH=%2").arg(window.height()).arg(logDock->height())));
+        }
+        QVERIFY2(logDock->height() > 256,
+                 qPrintable(QStringLiteral("logDock height=%1 window height=%2")
+                                .arg(logDock->height()).arg(window.height())));
         window.activateWindow();
         focusFrom->trigger();
         QTRY_VERIFY_WITH_TIMEOUT(window.focusWidget() != nullptr, 3000);
@@ -1168,6 +1193,304 @@ void ShellSmokeTest::paymentFailureUserTextChineseMapping()
     }
     QVERIFY(app::paymentFailureUserText(QStringLiteral("session-expired")).contains(QStringLiteral("登录")));
     QVERIFY(app::paymentFailureUserText(QStringLiteral("transient")).contains(QStringLiteral("超时")));
+}
+
+void ShellSmokeTest::compactRefreshHintAndToolMenu()
+{
+    ConfigData config;
+    core::ConfigService configService;
+    core::LogBus logBus;
+    net::NetworkExecutor executor;
+    NetMetrics metrics;
+    FakeSupportService support;
+    FakeLoginService login;
+    FakePayService pay;
+    FakeQueryService query;
+    FakeOrderFlowService orderFlow;
+
+    MainWindow window(&executor, &metrics, &logBus, &support, &login, &pay,
+                      &query, &orderFlow, &config, configService, nullptr);
+    QToolButton *headerMore = window.findChild<QToolButton *>(QStringLiteral("headerMoreButton"));
+    QVERIFY(headerMore != nullptr);
+    QCOMPARE(headerMore->text(), QStringLiteral("工具"));
+    QVERIFY(headerMore->menu() != nullptr);
+
+    // 操作菜单也提供起售查询，紧凑模式下不依赖顶栏单一入口。
+    bool hasSellTimeInOperationMenu = false;
+    for (QMenu *menu : window.menuBar()->findChildren<QMenu *>()) {
+        if (menu->title().contains(QStringLiteral("操作"))) {
+            for (QAction *a : menu->actions()) {
+                if (a->text().contains(QStringLiteral("起售查询"))) {
+                    hasSellTimeInOperationMenu = true;
+                }
+            }
+        }
+    }
+    QVERIFY(hasSellTimeInOperationMenu);
+
+    window.resize(900, 700);
+    QApplication::processEvents();
+    QToolButton *listToggle = window.findChild<QToolButton *>(QStringLiteral("listToggle"));
+    QWidget *listPanel = window.findChild<QWidget *>(QStringLiteral("listPanel"));
+    QVERIFY(listToggle != nullptr && listPanel != nullptr);
+    QVERIFY(window.width() < 1100);
+    QVERIFY(listToggle->isChecked());
+    QVERIFY2(listToggle->text().contains(QStringLiteral("已折叠（窄窗口）")),
+             qPrintable(listToggle->text()));
+    QVERIFY(!listPanel->isVisibleTo(&window));
+    QLabel *refreshHint = window.findChild<QLabel *>(QStringLiteral("refreshHint"));
+    QVERIFY(refreshHint != nullptr && !refreshHint->isHidden());
+}
+
+
+void ShellSmokeTest::logDockEnlargedHeightWhenOpenedAfterHiddenStart()
+{
+    ConfigData config;
+    core::ConfigService configService;
+    core::LogBus logBus;
+    QWidget geometrySource;
+    const QRect scrAvail = QGuiApplication::primaryScreen()->availableGeometry();
+    const int srcW = qMin(1100, scrAvail.width() - 40);
+    const int srcH = qMin(700, scrAvail.height() - 40);
+    geometrySource.resize(srcW, srcH);
+    configService.setValue(core::kMainWindowGeometry, geometrySource.saveGeometry());
+    // 复现用户现场：上次用 X 关掉过日志栏，保存的偏好是 false。
+    configService.setValue(core::kMainWindowLogVisible, false);
+
+    net::NetworkExecutor executor;
+    NetMetrics metrics;
+    FakeSupportService support;
+    FakeLoginService login;
+    FakePayService pay;
+    FakeQueryService query;
+    FakeOrderFlowService orderFlow;
+
+    MainWindow window(&executor, &metrics, &logBus, &support, &login, &pay,
+                      &query, &orderFlow, &config, configService, nullptr);
+    window.show();
+    QDockWidget *logDock = window.findChild<QDockWidget *>(QStringLiteral("logDock"));
+    QVERIFY(logDock != nullptr);
+    QVERIFY(!logDock->isVisible());
+
+    QAction *toggleAction = nullptr;
+    for (QAction *a : window.findChildren<QAction *>()) {
+        if (a->isCheckable() && a->text() == QStringLiteral("运行日志")) {
+            toggleAction = a;
+            break;
+        }
+    }
+    QVERIFY(toggleAction != nullptr);
+    toggleAction->trigger();
+    QTRY_VERIFY_WITH_TIMEOUT(logDock->isVisible(), 3000);
+    // 主窗口高度按恢复的几何还原，宽度不小于恢复值（若低于主窗口固有最小宽度则由 Qt 最小宽度兜底）。
+    QVERIFY2(qAbs(window.height() - srcH) <= 12 && window.width() >= srcW,
+             qPrintable(QStringLiteral("window size changed unexpectedly: %1x%2 expected height %3")
+                            .arg(window.width()).arg(window.height()).arg(srcH)));
+    if (scrAvail.height() >= 760) {
+        QTRY_VERIFY_WITH_TIMEOUT(logDock->height() >= 250 && logDock->height() <= 305, 3000);
+        QVERIFY2(logDock->height() >= 250 && logDock->height() <= 305,
+                 qPrintable(QStringLiteral("winH=%1 dockH=%2").arg(window.height()).arg(logDock->height())));
+    }
+    QVERIFY2(logDock->sizeHint().height() >= 255,
+             qPrintable(QStringLiteral("dockH=%1 minH=%2 sizeHintH=%3")
+                            .arg(logDock->height())
+                            .arg(logDock->minimumHeight())
+                            .arg(logDock->sizeHint().height())));
+}
+
+void ShellSmokeTest::logDockMonospaceNoWrapErrorColorAndSearchHighlight()
+{
+    LogDock dock;
+    QPlainTextEdit *browser = dock.findChild<QPlainTextEdit *>(QStringLiteral("logBrowser"));
+    QPlainTextEdit *history = dock.findChild<QPlainTextEdit *>(QStringLiteral("logHistoryBrowser"));
+    QVERIFY(browser != nullptr && history != nullptr);
+    QCOMPARE(browser->lineWrapMode(), QPlainTextEdit::NoWrap);
+    QCOMPARE(history->lineWrapMode(), QPlainTextEdit::NoWrap);
+    QCOMPARE(browser->horizontalScrollBarPolicy(), Qt::ScrollBarAsNeeded);
+    QVERIFY(browser->font().family().contains(QStringLiteral("Mono"), Qt::CaseInsensitive)
+            || browser->font().family().contains(QStringLiteral("Consolas"), Qt::CaseInsensitive));
+
+    dock.appendLog(QStringLiteral("alpha-beta"), core::LogBus::LevelError);
+    QTextCursor cursor(browser->document());
+    cursor.movePosition(QTextCursor::Start);
+    cursor.movePosition(QTextCursor::EndOfBlock, QTextCursor::KeepAnchor);
+    QCOMPARE(cursor.charFormat().foreground().color(), QColor(QStringLiteral("#B91C1C")));
+
+    QLineEdit *search = dock.findChild<QLineEdit *>();
+    QVERIFY(search != nullptr);
+    search->setText(QStringLiteral("beta"));
+    QTRY_VERIFY(!browser->extraSelections().isEmpty());
+}
+
+void ShellSmokeTest::statusBarAccountToneCdnInfoAndDpiIcon()
+{
+    QStatusBar bar;
+    StatusBarPanel panel(&bar);
+    QLabel *account = bar.findChild<QLabel *>(QStringLiteral("statusAccount"));
+    QLabel *state = bar.findChild<QLabel *>(QStringLiteral("flowState"));
+    QLabel *cdn = bar.findChild<QLabel *>(QStringLiteral("statusCdn"));
+    QVERIFY(account && state && cdn);
+
+    panel.setLoginState(false, QStringLiteral("ignored"));
+    QVERIFY(account->isHidden());
+    panel.setLoginState(true, QStringLiteral("zhangsan"));
+    QVERIFY(!account->isHidden());
+    QVERIFY(account->text().contains(QStringLiteral("zhangsan")));
+
+    panel.setFlowState(QStringLiteral("抢票失败"), QStringLiteral("error"));
+    QCOMPARE(state->property("tone").toString(), QStringLiteral("error"));
+    panel.setFlowState(QStringLiteral("空闲"), QString());
+    QCOMPARE(state->property("tone").toString(), QString());
+
+    panel.setCdnInfo(QStringLiteral("CDN：1.2.3.4"));
+    QVERIFY(!cdn->isHidden());
+    QCOMPARE(cdn->text(), QStringLiteral("CDN：1.2.3.4"));
+
+    panel.setNetQuality(120);
+    QList<QLabel *> labels = bar.findChildren<QLabel *>();
+    QLabel *iconLabel = nullptr;
+    for (QLabel *l : labels) {
+        if (!l->pixmap(Qt::ReturnByValue).isNull()
+            && l->toolTip().contains(QStringLiteral("ms"))) {
+            iconLabel = l;
+            break;
+        }
+    }
+    QVERIFY(iconLabel != nullptr);
+    QVERIFY(!iconLabel->toolTip().isEmpty());
+}
+
+void ShellSmokeTest::deliveryResultFailureShowsInTicketedBanner()
+{
+    ConfigData config;
+    core::ConfigService configService;
+    core::LogBus logBus;
+    net::NetworkExecutor executor;
+    NetMetrics metrics;
+    FakeSupportService support;
+    FakeLoginService login;
+    FakePayService pay;
+    FakeQueryService query;
+    FakeOrderFlowService orderFlow;
+
+    MainWindow window(&executor, &metrics, &logBus, &support, &login, &pay,
+                      &query, &orderFlow, &config, configService, nullptr);
+    core::notify::TicketedNotice notice;
+    notice.trainCode = QStringLiteral("G1");
+    notice.travelDate = QStringLiteral("2026-12-28");
+    QVERIFY(QMetaObject::invokeMethod(&window, "showTicketedBanner",
+                                      Q_ARG(core::notify::TicketedNotice, notice)));
+    QLabel *hint = window.findChild<QLabel *>(QStringLiteral("notificationDeliveryHint"));
+    QVERIFY(hint != nullptr);
+    QVERIFY(hint->isHidden());
+
+    auto *notifications = window.findChild<app::NotificationService *>();
+    QVERIFY(notifications != nullptr);
+    emit notifications->deliveryResult(QStringLiteral("邮件"), false,
+                                       QStringLiteral("邮件通知发送失败，错误详情：认证失败"), true);
+    QTRY_VERIFY(!hint->isHidden());
+    QVERIFY(hint->text().contains(QStringLiteral("检查通知设置")));
+    QVERIFY(hint->text().contains(QStringLiteral("notify")));
+}
+
+void ShellSmokeTest::settingsPagesUseUnifiedNamingAndAuthCodeToggle()
+{
+    ConfigData config;
+    core::ConfigService settings;
+    core::LogBus log;
+    app::NotificationService notifications(nullptr, nullptr, &config, &log);
+    SettingDialog dialog(&notifications, &config, settings);
+    dialog.setUp();
+    QTabWidget *tabs = dialog.findChild<QTabWidget *>(QStringLiteral("settingsTabs"));
+    QVERIFY(tabs != nullptr);
+    QStringList names;
+    for (int i = 0; i < tabs->count(); ++i) {
+        names << tabs->tabText(i);
+    }
+    QCOMPARE(names.size(), 7);
+    QVERIFY(names.contains(QStringLiteral("CDN 设置")));
+    QVERIFY(names.contains(QStringLiteral("邮件通知设置")));
+    QVERIFY(names.contains(QStringLiteral("微信通知设置")));
+    QCOMPARE(names.last(), QStringLiteral("CDN 设置"));
+
+    QPushButton *toggle = nullptr;
+    bool found = false;
+    for (QPushButton *b : dialog.findChildren<QPushButton *>()) {
+        if (b->accessibleName() == QStringLiteral("显示或隐藏授权码")) {
+            toggle = b;
+            found = true;
+            break;
+        }
+    }
+    QVERIFY(found);
+    // 默认未启用邮件通知时该凭据区被禁用，先启用再切换显示/隐藏。
+    for (QCheckBox *cb : dialog.findChildren<QCheckBox *>()) {
+        if (cb->text() == QStringLiteral("启用邮件通知")) {
+            cb->setChecked(true);
+            break;
+        }
+    }
+    QVERIFY(toggle->isEnabled());
+    toggle->click();
+    QVERIFY(toggle->isChecked());
+    QCOMPARE(toggle->text(), QStringLiteral("隐藏"));
+}
+
+void ShellSmokeTest::payMenuAndBannerShareBusyState()
+{
+    ConfigData config;
+    core::ConfigService configService;
+    core::LogBus logBus;
+    net::NetworkExecutor executor;
+    NetMetrics metrics;
+    FakeSupportService support;
+    FakeLoginService login;
+    FakePayService pay;
+    FakeQueryService query;
+    FakeOrderFlowService orderFlow;
+
+    MainWindow window(&executor, &metrics, &logBus, &support, &login, &pay,
+                      &query, &orderFlow, &config, configService, nullptr);
+    QAction *payAction = nullptr;
+    for (QAction *a : window.findChildren<QAction *>()) {
+        if (a->text().contains(QStringLiteral("支付未支付的订单"))) {
+            payAction = a;
+            break;
+        }
+    }
+    QVERIFY(payAction != nullptr);
+    payAction->trigger();
+    QCOMPARE(pay.queryNoCompleteOrderCalls, 1);
+    payAction->trigger();
+    // I92：忙时提示且不重复发命令。
+    QCOMPARE(pay.queryNoCompleteOrderCalls, 1);
+    QLabel *toast = window.findChild<QLabel *>(QStringLiteral("toast"));
+    QVERIFY(toast != nullptr);
+    QTRY_VERIFY2(toast->text().contains(QStringLiteral("已有支付查询进行中")),
+                 qPrintable(toast->text()));
+
+    emit pay.paymentPageReady(QUrl(QStringLiteral("https://kyfw.12306.cn/otn/")));
+    QApplication::processEvents();
+    payAction->trigger();
+    QCOMPARE(pay.queryNoCompleteOrderCalls, 2);
+}
+
+void ShellSmokeTest::barChartGridAndMaxCap()
+{
+    BarChartView chart;
+    QChartView *cv = chart.findChild<QChartView *>();
+    QVERIFY(cv != nullptr && cv->chart() != nullptr);
+    QList<QAbstractAxis *> vAxes = cv->chart()->axes(Qt::Vertical);
+    QVERIFY(!vAxes.isEmpty());
+    auto *vAxis = qobject_cast<QValueAxis *>(vAxes[0]);
+    QVERIFY(vAxis != nullptr && vAxis->isGridLineVisible());
+    QCOMPARE(vAxis->gridLineColor(), QColor(QStringLiteral("#E5E7EB")));
+    QVector<int> d(6, 0);
+    d[0] = 120;
+    chart.update(d);
+    QVERIFY(vAxis->max() >= 140);
+    QVERIFY(!chart.accessibleDescription().isEmpty());
+    QCOMPARE(cv->accessibleDescription(), chart.accessibleDescription());
 }
 
 int main(int argc, char *argv[])

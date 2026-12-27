@@ -7,6 +7,7 @@
 #include <QToolTip>
 #include <QVBoxLayout>
 #include <QKeyEvent>
+#include <cmath>
 #include "core/domain/literals.h"
 #include <QLegendMarker>
 #include "app/charts/linechart.h"
@@ -44,8 +45,8 @@ LineChartView::LineChartView(QWidget *parent) : QDialog(parent)
     }
     QList<QAbstractAxis *> absSeries = chart->axes(Qt::Horizontal);
     if (!absSeries.isEmpty()) {
-        // M30：两侧各留半格，避免 x=0（最新采样）的标记点被左边界裁掉一半。
-        // 刻度锚点固定在 0，负边界只作留白、不产生负刻度。
+        // M30：两侧各留半格，避免 x=0（最新采样）的标记点被左边界裁掉一半；
+        // 左 0（最新）→ 右 8（旧）。刻度锚点固定在 0，负边界只作留白、不产生负刻度。
         absSeries[0]->setRange(-0.5, 8.5);
         auto *xAxis = qobject_cast<QValueAxis *>(absSeries[0]);
         if (xAxis != nullptr) {
@@ -58,13 +59,20 @@ LineChartView::LineChartView(QWidget *parent) : QDialog(parent)
     absSeries = chart->axes(Qt::Vertical);
     if (!absSeries.isEmpty()) {
         absSeries[0]->setRange(0, 100);
-        absSeries[0]->setGridLineVisible(false);
+        // I90：仅开 Y 轴浅色水平网格，方便不悬停也能读数。
+        absSeries[0]->setGridLineVisible(true);
+        absSeries[0]->setGridLineColor(QColor(QStringLiteral("#E5E7EB")));
         static_cast<QValueAxis *>(absSeries[0])->setLabelFormat("%u");
     }
 
     view = new QChartView(chart);
     view->setRenderHint(QPainter::Antialiasing);
     view->setFrameShape(QFrame::NoFrame);
+    // 修复图表残留像素点：QLineSeries 高频更新时默认 MinimalViewportUpdate 的脏矩形
+    // 容易漏掉标记点/折线的抗锯齿边缘像素；时延图面积小，直接全视口重绘保证每次画干净。
+    view->setViewportUpdateMode(QGraphicsView::FullViewportUpdate);
+    // 显式不透明白底，与 main.qss 中 LineChartView 的 #FFFFFF 背景一致，避免半透明底叠出残影。
+    chart->setBackgroundBrush(QColor(QStringLiteral("#FFFFFF")));
     // P1-34：悬停显示"时间 · N ms"。横轴语义由 setBucketMode 指定：
     // Time30Min 时 index 换算成「N 分钟前」，PerSample 时换算成「第 N 次前」，
     // 避免旧实现的 0..8 无语义刻度。
@@ -76,12 +84,21 @@ LineChartView::LineChartView(QWidget *parent) : QDialog(parent)
     m_emptyLabel->setAttribute(Qt::WA_TransparentForMouseEvents);
     // 颜色与字号统一由 main.qss 的 QLabel#chartEmptyState 提供，不再写内联色值（M12）。
 
+    m_summaryLabel = new QLabel(tr("暂无采样"));
+    m_summaryLabel->setObjectName(QStringLiteral("chartSummary"));
+    m_summaryLabel->setWordWrap(true);
+
     QVBoxLayout *vlayout = new QVBoxLayout;
     // 留 4px 让 QSS 的圆角描边不被 QChartView 盖住。
     vlayout->setContentsMargins(4, 4, 4, 4);
     vlayout->setSpacing(0);
     vlayout->addWidget(view);
+    vlayout->addWidget(m_summaryLabel);
     setLayout(vlayout);
+    // I90：图表提供无障碍名称与随采样刷新的文字摘要。
+    setAccessibleName(_("时延统计折线图"));
+    view->setAccessibleName(_("时延统计折线图"));
+    refreshSummary();
     setWindowTitle(_("时延统计"));
     resize(600, 400);
     refreshBucketLabels();
@@ -174,6 +191,7 @@ void LineChartView::refreshBucketLabels()
     // 横轴标题、空态提示与 tooltip 共用同一横轴口径，且与 setter 调用顺序无关。
     QList<QAbstractAxis *> absSeries = chart->axes(Qt::Horizontal);
     if (!absSeries.isEmpty()) {
+        // 单位写进横轴标题；刻度只保留 5 个数字锚点（0/2/4/6/8），避免中文标签叠字。
         const QString suffix = m_bucketMode == BucketMode::Time30Min
             ? _("（每格 30 分钟）") : QString();
         absSeries[0]->setTitleText(m_xTitle + suffix);
@@ -199,6 +217,42 @@ void LineChartView::legendHide()
     chart->legend()->hide();
 }
 
+void LineChartView::refreshSummary()
+{
+    if (m_summaryLabel == nullptr) {
+        return;
+    }
+    QString description;
+    double sum = 0.0;
+    int count = 0;
+    int maxVal = 0;
+    int latest = 0;
+    for (const QPointF &point : data) {
+        if (point.y() < 0) {
+            continue;
+        }
+        const int v = static_cast<int>(point.y());
+        if (count == 0) {
+            latest = v;  // data[0] 始终是最新采样
+        }
+        sum += v;
+        maxVal = qMax(maxVal, v);
+        ++count;
+    }
+    description = count == 0
+        ? tr("暂无采样")
+        : tr("最新 %1 ms · 均值 %2 ms · 最高 %3 ms（共 %4 个采样）")
+              .arg(latest)
+              .arg(qRound(sum / count))
+              .arg(maxVal)
+              .arg(count);
+    m_summaryLabel->setText(description);
+    setAccessibleDescription(description);
+    if (view != nullptr) {
+        view->setAccessibleDescription(description);
+    }
+}
+
 void LineChartView::update(int d)
 {
     // P1-34：首个真实采样到达后收起空态覆盖层。
@@ -211,14 +265,14 @@ void LineChartView::update(int d)
     }
     data[0].setY(d);
     // 只绘制真实采样点，未采样槽保持断线而非 0 ms。
-    series->clear();
+    // 用 replace 原地替换点列表，避免每次 clear+追加 反复销毁/新建标记点图形项产生残点。
     QVector<QPointF> sampled;
     for (const QPointF &point : data) {
         if (point.y() >= 0) {
             sampled.append(point);
         }
     }
-    *series << sampled;
+    series->replace(sampled);
 
     valueMax = 0;
     for (const QPointF &point : sampled) {
@@ -228,8 +282,11 @@ void LineChartView::update(int d)
     }
     QList<QAbstractAxis *> absSeries = chart->axes(Qt::Vertical);
     if (!absSeries.isEmpty()) {
-        // 顶部多留一点余量，避免最高点的标记圆被裁切。
-        absSeries[0]->setRange(0, valueMax > 100 ? valueMax + 5 : 100);
+        // I91：窗口内最大值定标，向上留 15% 并按 20ms 取整，避免最高点被裁；
+        // 不用分位数截断——它会把最坏时延藏起来，只在稀疏手工查询时短暂放大毛刺。
+        const int top = qMax(100, static_cast<int>(std::ceil(valueMax * 1.15 / 20.0) * 20));
+        absSeries[0]->setRange(0, top);
     }
+    refreshSummary();
     //view->update();
 }

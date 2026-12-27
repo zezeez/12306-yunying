@@ -355,8 +355,10 @@ def findings_from_texts(texts: dict[str, str]) -> list[str]:
     if "loadScaledIcon" in icon or "opt.widget->devicePixelRatioF()" not in icon \
             or ".pixmap(" not in icon:
         problems.append("icondelegate.cpp: 必须按 opt.widget->devicePixelRatioF() 用 QIcon 取图（M33）")
-    if "QIcon(" not in seat or ".pixmap(" not in seat or "devicePixelRatioF()" not in seat:
-        problems.append("seatdialog.cpp: 座位图必须按 DPR 通过 QIcon 取图（M33）")
+    # I85：允许封装到 dpiaware.h 的 dpiAwarePixmap（内部仍按 DPR 用 QIcon 取图）。
+    if ("QIcon(" not in seat or ".pixmap(" not in seat or "devicePixelRatioF()" not in seat) \
+            and "app::dpiAwarePixmap" not in seat:
+        problems.append("seatdialog.cpp: 座位图必须按 DPR 通过 QIcon 取图（M33/I85）")
 
     return problems
 

@@ -20,6 +20,24 @@
 #include <QVBoxLayout>
 #include <QWidget>
 
+namespace {
+
+// I87：测试/摘要/启用拒绝原因按 state 语义着色，不靠同一行灰字区分成败。
+void setCdnStatus(QLabel *label, const QString &text, const char *state)
+{
+    if (label == nullptr) {
+        return;
+    }
+    label->setProperty("state", state);
+    label->setText(text);
+    if (label->style() != nullptr) {
+        label->style()->unpolish(label);
+        label->style()->polish(label);
+    }
+}
+
+} // namespace
+
 namespace app {
 
 CdnSettingsPage::CdnSettingsPage(core::ConfigService &settings, const ConfigData *config,
@@ -83,10 +101,16 @@ void CdnSettingsPage::build(QTabWidget *tab)
     m_applyPb->setToolTip(tr("把当前选中节点投递给本地代理；未启用时仅保存配置，不自动启动代理"));
 
     m_summary = new QLabel;
-    m_summary->setObjectName(QStringLiteral("settingsHint"));
+    m_summary->setObjectName(QStringLiteral("cdnSummary"));
     m_testResult = new QLabel;
-    m_testResult->setObjectName(QStringLiteral("settingsHint"));
+    m_testResult->setObjectName(QStringLiteral("cdnTestResult"));
+    m_testResult->setProperty("state", QStringLiteral("pending"));
     m_testResult->setWordWrap(true);
+    // I87：启用被拒原因就近显示在复选框下方，不混进远端测试结果标签。
+    m_enableRejectHint = new QLabel;
+    m_enableRejectHint->setObjectName(QStringLiteral("cdnEnableHint"));
+    m_enableRejectHint->setWordWrap(true);
+    m_enableRejectHint->hide();
 
     QLabel *hint = new QLabel(tr("启用后 kyfw.12306.cn 的请求经本地 CONNECT 代理转发；"
                                  "代理只决定连接哪个 IP，不解密 TLS，也不改 Cookie 域。"
@@ -105,12 +129,12 @@ void CdnSettingsPage::build(QTabWidget *tab)
                 const QSignalBlocker block(m_enableCb);
                 m_enableCb->setChecked(false);
                 refreshControlsEnabled();
-                if (m_testResult != nullptr) {
-                    m_testResult->setText(tr("请先解析或选择可用节点，再启用 CDN 节点调度。"));
-                }
+                setCdnStatus(m_enableRejectHint,
+                             tr("请先解析或选择可用节点，再启用 CDN 节点调度。"), "error");
                 return;
             }
         }
+        setCdnStatus(m_enableRejectHint, QString(), "pending");
         setting.setValue(core::kCdnProxyEnabled, checked);
         refreshControlsEnabled();
         refreshSummary();
@@ -118,12 +142,11 @@ void CdnSettingsPage::build(QTabWidget *tab)
         // 从关到开：触发一次 DNS 地址解析，把节点补进下拉单选框。
         // 初始化时 QSignalBlocker 已挡住 toggled，不会在构建期误触发。
         if (checked) {
-            if (m_testResult != nullptr) {
-                m_testResult->setText(tr("正在按所选解析方式获取节点…"));
-            }
+            setCdnBusy(true);
+            setCdnStatus(m_testResult, tr("正在按所选解析方式获取节点…"), "pending");
             emit cdnEnabledFromOff();
-        } else if (m_testResult != nullptr) {
-            m_testResult->setText(tr("已关闭 CDN 节点调度，请求恢复直连。"));
+        } else {
+            setCdnStatus(m_testResult, tr("已关闭 CDN 节点调度，请求恢复直连。"), "pending");
         }
     });
     connect(m_portSb, qOverload<int>(&QSpinBox::valueChanged), this, [this](int port) {
@@ -152,9 +175,8 @@ void CdnSettingsPage::build(QTabWidget *tab)
                 // 避免"选择即生效"与"点击应用节点生效"两套语义并存。
                 // L61：切换节点只写选中配置，标记应用按钮为未应用态以强调还需点击应用。
                 setApplyDirty(true);
-                if (m_testResult != nullptr) {
-                    m_testResult->setText(tr("已选中节点 %1，点击“应用节点”生效。").arg(ip));
-                }
+                setCdnStatus(m_testResult,
+                             tr("已选中节点 %1，点击“应用节点”生效。").arg(ip), "pending");
             });
     connect(m_regionCombo, qOverload<int>(&QComboBox::currentIndexChanged), this,
             [this](int index) {
@@ -164,7 +186,8 @@ void CdnSettingsPage::build(QTabWidget *tab)
                 const QString key = m_regionCombo->itemData(index).toString();
                 core::ConfigService &setting = m_settings;
                 setting.setValue(core::kCdnDnsRegion, key);
-                m_testResult->setText(tr("正在获取该地域 CDN 节点…"));
+                setCdnBusy(true);
+                setCdnStatus(m_testResult, tr("正在获取该地域 CDN 节点…"), "pending");
                 // 只解析节点、不自动启用代理；结果由 appendDnsAddresses 入框。
                 emit cdnRegionDnsRequested(key);
             });
@@ -178,9 +201,8 @@ void CdnSettingsPage::build(QTabWidget *tab)
                 const int regionIndex = m_regionCombo->currentIndex();
                 const QString key = regionIndex < 0 ? QString()
                     : m_regionCombo->itemData(regionIndex).toString();
-                if (m_testResult != nullptr) {
-                    m_testResult->setText(tr("正在按所选解析方式获取节点…"));
-                }
+                setCdnBusy(true);
+                setCdnStatus(m_testResult, tr("正在按所选解析方式获取节点…"), "pending");
                 // 切换模式后按当前地域重新解析，不自动启用代理。
                 emit cdnRegionDnsRequested(key);
             });
@@ -195,26 +217,30 @@ void CdnSettingsPage::build(QTabWidget *tab)
                 ++count;
             }
         }
-        m_testResult->setText(tr("正在测试 %1 个节点…").arg(count));
+        setCdnBusy(true);
+        setCdnStatus(m_testResult, tr("正在测试 %1 个节点…").arg(count), "pending");
         emit cdnTestRequested(text);
     });
     connect(m_applyPb, &QPushButton::clicked, this, [this]() {
         core::ConfigService &setting = m_settings;
         setting.setValue(core::kCdnProxyIpList, m_ipEdit->toPlainText());
         const QString ip = currentSelectedIp();
-        if (!ip.isEmpty()) {
-            setting.setValue(core::kCdnProxySelectedIp, ip);
+        // I87：无选中节点时阻断“应用节点”，不发 cdnConfigChanged。
+        if (ip.isEmpty()) {
+            setCdnStatus(m_testResult, tr("请先选择可用节点，再点击“应用节点”。"), "error");
+            return;
         }
+        setting.setValue(core::kCdnProxySelectedIp, ip);
         refreshSummary();
         setApplyDirty(false);
         // M-13：未启用时只保存配置，不写 enabled=true、不触发代理重建。
         if (m_enableCb != nullptr && m_enableCb->isChecked()) {
             emit cdnConfigChanged();
-            if (m_testResult != nullptr) {
-                m_testResult->setText(tr("已应用节点 %1。").arg(ip.isEmpty() ? tr("无") : ip));
-            }
-        } else if (m_testResult != nullptr) {
-            m_testResult->setText(tr("CDN 未启用，已保存节点配置；勾选“启用 CDN 节点调度”后生效。"));
+            setCdnStatus(m_testResult, tr("已应用节点 %1。").arg(ip), "success");
+        } else {
+            setCdnStatus(m_testResult,
+                         tr("CDN 未启用，已保存节点配置；勾选“启用 CDN 节点调度”后生效。"),
+                         "pending");
         }
     });
 
@@ -284,6 +310,7 @@ void CdnSettingsPage::build(QTabWidget *tab)
     QVBoxLayout *layout = new QVBoxLayout;
     layout->addWidget(hint);
     layout->addWidget(m_enableCb);
+    layout->addWidget(m_enableRejectHint);
     layout->addLayout(form);
     layout->addWidget(ipListLabel);
     layout->addWidget(m_ipEdit);
@@ -298,7 +325,7 @@ void CdnSettingsPage::build(QTabWidget *tab)
 
     QWidget *widget = new QWidget;
     widget->setLayout(layout);
-    tab->addTab(widget, tr("CDN设置"));
+    tab->addTab(widget, tr("CDN 设置"));
 }
 
 void CdnSettingsPage::showTestResult(const QStringList &available, const QStringList &rejected)
@@ -312,9 +339,11 @@ void CdnSettingsPage::showTestResult(const QStringList &available, const QString
     if (m_testResult == nullptr) {
         return;
     }
+    setCdnBusy(false);
     const int total = available.size() + rejected.size();
     if (total == 0) {
-        m_testResult->setText(tr("测试完成：没有可测试的 IP（检查格式是否为每行一个）。"));
+        setCdnStatus(m_testResult,
+                     tr("测试完成：没有可测试的 IP（检查格式是否为每行一个）。"), "error");
         return;
     }
     const auto brief = [](const QStringList &items) {
@@ -322,12 +351,14 @@ void CdnSettingsPage::showTestResult(const QStringList &available, const QString
         return items.size() > 5 ? tr("%1 等 %2 个").arg(head).arg(items.size()) : head;
     };
     if (available.isEmpty()) {
-        m_testResult->setText(tr("测试完成：0/%1 可用，节点均不可用：%2")
-                                  .arg(total).arg(brief(rejected)));
+        setCdnStatus(m_testResult,
+                     tr("测试完成：0/%1 可用，节点均不可用：%2")
+                         .arg(total).arg(brief(rejected)), "error");
         return;
     }
-    m_testResult->setText(tr("测试完成：%1/%2 可用：%3")
-                              .arg(available.size()).arg(total).arg(brief(available)));
+    setCdnStatus(m_testResult,
+                 tr("测试完成：%1/%2 可用：%3")
+                     .arg(available.size()).arg(total).arg(brief(available)), "success");
 }
 
 void CdnSettingsPage::appendDnsAddresses(const QStringList &addresses)
@@ -344,16 +375,20 @@ void CdnSettingsPage::appendDnsAddresses(const QStringList &addresses)
     }
     const QString selected = currentSelectedIp();
     const QString selectedText = selected.isEmpty() ? tr("无") : selected;
+    setCdnBusy(false);
     if (addresses.isEmpty()) {
-        m_testResult->setText(tr("DNS 解析完成：未获取到节点，请检查网络或解析方式。"));
+        setCdnStatus(m_testResult,
+                     tr("DNS 解析完成：未获取到节点，请检查网络或解析方式。"), "error");
     } else if (added.isEmpty()) {
-        m_testResult->setText(tr("DNS 解析完成：%1 个节点均已在列表中，当前选中：%2；"
-                                 "可在下拉框切换并点“应用节点”。")
-                                  .arg(addresses.size()).arg(selectedText));
+        setCdnStatus(m_testResult,
+                     tr("DNS 解析完成：%1 个节点均已在列表中，当前选中：%2；"
+                        "可在下拉框切换并点“应用节点”。")
+                         .arg(addresses.size()).arg(selectedText), "success");
     } else {
-        m_testResult->setText(tr("DNS 解析完成：新增 %1 个可选节点，已选中：%2"
-                                 "（点击“应用节点”生效）。")
-                                  .arg(added.size()).arg(selectedText));
+        setCdnStatus(m_testResult,
+                     tr("DNS 解析完成：新增 %1 个可选节点，已选中：%2"
+                        "（点击“应用节点”生效）。")
+                         .arg(added.size()).arg(selectedText), "success");
     }
 }
 
@@ -384,8 +419,10 @@ void CdnSettingsPage::setApplyDirty(bool dirty)
 
 void CdnSettingsPage::clearStaleProgress()
 {
+    setCdnBusy(false);
     if (m_testResult != nullptr && m_testResult->text().contains(QStringLiteral("正在"))) {
-        m_testResult->setText(tr("DNS 解析未完成，可重新选择地域或解析方式重试。"));
+        setCdnStatus(m_testResult,
+                     tr("DNS 解析未完成，可重新选择地域或解析方式重试。"), "error");
     }
 }
 
@@ -404,9 +441,10 @@ void CdnSettingsPage::updateDnsAddressLocation(const QString &ip, const QString 
 
 void CdnSettingsPage::showRegionDnsResult(const QString &message)
 {
-    if (m_testResult != nullptr) {
-        m_testResult->setText(message);
-    }
+    setCdnBusy(false);
+    setCdnStatus(m_testResult, message,
+                 message.contains(QStringLiteral("取消")) || message.contains(QStringLiteral("失败"))
+                     ? "error" : "pending");
 }
 
 QStringList CdnSettingsPage::addAddressesToCombo(const QStringList &addresses)
@@ -508,6 +546,17 @@ void CdnSettingsPage::refreshControlsEnabled()
     }
     if (m_applyPb != nullptr) {
         m_applyPb->setEnabled(true);
+    }
+}
+
+void CdnSettingsPage::setCdnBusy(bool busy)
+{
+    if (m_testPb != nullptr) {
+        m_testPb->setEnabled(!busy);
+        m_testPb->setText(busy ? tr("测试中…") : tr("测试节点"));
+    }
+    if (m_applyPb != nullptr) {
+        m_applyPb->setEnabled(!busy);
     }
 }
 

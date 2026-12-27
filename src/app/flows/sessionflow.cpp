@@ -58,14 +58,14 @@ void SessionFlow::onLoginProbeFailed(const core::FeedbackMessage &message)
 
 void SessionFlow::onLoginSucceeded()
 {
-    emit statusMessage(QStringLiteral("当前状态：已登陆"));
+    emit statusMessage(QStringLiteral("当前状态：已登录"));
     showMainWindow();
     emit loginStateChanged(true);
 }
 
 void SessionFlow::onLoginExpired()
 {
-    emit statusMessage(QStringLiteral("当前状态：未登陆"));
+    emit statusMessage(QStringLiteral("当前状态：未登录"));
     showLogin();
     emit loginStateChanged(false);
 }

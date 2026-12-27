@@ -103,9 +103,11 @@ def findings_from_texts(texts: dict[str, str]) -> list[str]:
     need('stay->setObjectName(QStringLiteral("secondaryButton"))' in close_body
          and 'quit->setObjectName(QStringLiteral("dangerButton"))' in close_body,
          "L45: 退出确认框 stay/quit 按钮须分别设 secondaryButton/dangerButton")
-    request_pay = function_body(mw, "MainWindow::requestPaymentPage")
+    # I92：菜单与横幅统一收敛到 launchPayQuery，requestPaymentPage 只转交入口。
+    request_pay = function_body(mw, "MainWindow::launchPayQuery") \
+        or function_body(mw, "MainWindow::requestPaymentPage")
     need("queryNoCompleteOrder" in request_pay and "queryTicket(" not in request_pay,
-         "L47: requestPaymentPage 必须走支付页查询而非余票查询")
+         "L47: 支付页入口必须走支付页查询而非余票查询")
     retry_pay_link = slice_between(mw, 'link == QStringLiteral("retry-payment")',
                                    'link == QStringLiteral("log")', 600)
     need("requestPaymentPage()" in retry_pay_link and "core::ToastAction::RetryPaymentPage" in mw,

@@ -732,13 +732,17 @@ void QueryPanel::setCompact(bool compact)
         return;
     }
     m_compact = compact;
+    // I81：紧凑模式保留可见的自动刷新状态标签（#refreshHint），自动刷新不再
+    // 只剩“更多”菜单里一行不可触发的禁用项。
     for (QWidget *w : {qobject_cast<QWidget *>(m_showTypePb),
                        qobject_cast<QWidget *>(m_autoRefreshPb),
-                       qobject_cast<QWidget *>(m_refreshIntervalCb),
-                       qobject_cast<QWidget *>(m_refreshHint)}) {
+                       qobject_cast<QWidget *>(m_refreshIntervalCb)}) {
         if (w != nullptr) {
             w->setVisible(!compact);
         }
+    }
+    if (m_refreshHint != nullptr) {
+        m_refreshHint->setVisible(true);
     }
     for (QWidget *w : m_extraWidgets) {
         if (w != nullptr) {

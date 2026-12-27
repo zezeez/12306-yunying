@@ -7,6 +7,7 @@
 #include <QMargins>
 #include <QToolTip>
 #include <QVBoxLayout>
+#include <cmath>
 
 
 BarChartView::BarChartView(QWidget *parent) : QDialog(parent)
@@ -66,8 +67,10 @@ BarChartView::BarChartView(QWidget *parent) : QDialog(parent)
     axisY = new QValueAxis;
     axisY->setRange(0, 30);
     axisY->setLabelFormat(_("%d"));
-    axisY->setTitleText(_("次数"));
-    axisY->setGridLineVisible(false);
+    axisY->setTitleText(_("次数（窗口内最大值定标）"));
+    // I90：仅开 Y 轴浅色水平网格。
+    axisY->setGridLineVisible(true);
+    axisY->setGridLineColor(QColor(QStringLiteral("#E5E7EB")));
     chart->addAxis(axisY, Qt::AlignLeft);
     series->attachAxis(axisY);
 
@@ -94,6 +97,8 @@ BarChartView::BarChartView(QWidget *parent) : QDialog(parent)
     vlayout->addWidget(view);
     vlayout->addWidget(m_summaryLabel);
     setLayout(vlayout);
+    setAccessibleName(_("异常统计柱状图"));
+    view->setAccessibleName(_("异常统计柱状图"));
     refreshSummary();
     setWindowTitle(_("异常统计"));
     setMinimumSize(720, 420);
@@ -144,11 +149,13 @@ void BarChartView::refreshSummary()
                      .arg(pending)
                      .arg(failures);
     }
-    if (lines.isEmpty()) {
-        m_summaryLabel->setText(tr("暂无记录"));
-        return;
+    const QString summary = lines.isEmpty() ? tr("暂无记录") : lines.join(QLatin1Char('\n'));
+    m_summaryLabel->setText(summary);
+    // I90：无障碍摘要随每次刷新同步。
+    setAccessibleDescription(summary);
+    if (view != nullptr) {
+        view->setAccessibleDescription(summary);
     }
-    m_summaryLabel->setText(lines.join(QLatin1Char('\n')));
 }
 
 BarChartView::~BarChartView()
@@ -195,7 +202,9 @@ void BarChartView::update(QVector<int> &d)
             }
         }
     }
-    axisY->setRange(0, valueMax > 10 ? valueMax + 1 : 10);
+    // I91：窗口内最大值定标，向上留 15% 并按 10 取整。
+    const int top = qMax(10, static_cast<int>(std::ceil(valueMax * 1.15 / 10.0) * 10));
+    axisY->setRange(0, top);
     refreshSummary();
     //view->update();
 }

@@ -39,6 +39,8 @@ private:
     void showPointTooltip(const QPointF &point, bool hovered);
     void refreshEmptyState();
     void refreshBucketLabels();
+    // I90：图表下方常驻“最新/均值/最高”摘要，悬停不再是唯一读数。
+    void refreshSummary();
 
     QLineSeries *series;
     QChart *chart;
@@ -47,6 +49,7 @@ private:
     QValueAxis *axisY;
     QVector<QPointF> data;
     QLabel *m_emptyLabel = nullptr;
+    QLabel *m_summaryLabel = nullptr;
     bool m_hasSample = false;
     BucketMode m_bucketMode = BucketMode::Time30Min;
     QString m_xTitle;

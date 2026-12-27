@@ -225,7 +225,7 @@ void WxNotifySettingsPage::build(QTabWidget *tab)
 
     QWidget *widget = new QWidget;
     widget->setLayout(outhlayout);
-    tab->addTab(widget, tr("微信通知"));
+    tab->addTab(widget, tr("微信通知设置"));
 }
 
 void WxNotifySettingsPage::wireServiceEvents()

@@ -353,7 +353,7 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     delayChart->setBucketMode(LineChartView::BucketMode::Time30Min);
     delayChart->setTitle(_("时延统计"));
     delayChart->setXSeriesTitle(_("过去 4 小时"));
-    delayChart->setYSeriesTitle(_("ms"));
+    delayChart->setYSeriesTitle(_("窗口内最大值定标（ms）"));
 
     notifyMng = new NotifyManager(this);
     notifyMng->setCloseMode(ECLOSEMANUAL);
@@ -384,7 +384,8 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     m_session = new app::SessionFlow(m_executor, m_loginService, this);
     m_session->setGrabActiveChecker([this]() { return m_grab != nullptr && m_grab->isActive(); });
     connect(m_session, &app::SessionFlow::loginStateChanged, this, [this](bool isLogin) {
-        m_statusPanel->setLoginState(isLogin);
+        // I84：扫码/短信路径可能没有 userName，取实际有值的字段。
+        m_statusPanel->setLoginState(isLogin, isLogin ? currentAccount() : QString());
         if (!isLogin && m_selection != nullptr) {
             // H7：注销/会话失效时清掉上一账号的乘客弹窗与选择状态，
             // 防止新账号回包按旧名单同名自动勾选。
@@ -631,6 +632,9 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
                 showToast(feedback);
                 statusBar()->showMessage(feedback.text, 8000);
             });
+    // I82：出票通知投递失败不静默淹没在日志里，追加到成功横幅并给设置入口。
+    connect(m_notifications, &app::NotificationService::deliveryResult, this,
+            &MainWindow::handleDeliveryResult, Qt::QueuedConnection);
 
     restoreQueryConditionUi();
 
@@ -835,6 +839,8 @@ void MainWindow::connectServiceEvents()
     // 已在构造函数里接到设置页，Qt 连接会在对话框析构时自动断开。
     connect(settingDialog, &SettingDialog::cdnConfigChanged,
             m_cdnController, &app::CdnSettingsController::applyConfig);
+    connect(settingDialog, &SettingDialog::cdnConfigChanged,
+            this, &MainWindow::refreshCdnStatus);
     connect(settingDialog, &SettingDialog::cdnEnabledFromOff,
             m_cdnController, &app::CdnSettingsController::requestDnsAddresses);
     connect(settingDialog, &SettingDialog::cdnTestRequested,
@@ -901,12 +907,14 @@ void MainWindow::createCentralWidget()
     topLayout->addWidget(brand);
     topLayout->addStretch();
 
+    // M19/I80：开关以“抢票清单”命名，勾选态表达用户偏好，窄窗折叠不改勾选。
     m_listToggle = new QToolButton;
-    m_listToggle->setText(tr("清单"));
+    m_listToggle->setObjectName(QStringLiteral("listToggle"));
+    m_listToggle->setText(tr("抢票清单"));
     m_listToggle->setCheckable(true);
     m_listToggle->setChecked(true);
-    m_listToggle->setToolTip(tr("显示/隐藏右侧抢票清单"));
-    m_listToggle->setAccessibleName(tr("显示或隐藏抢票清单"));
+    m_listToggle->setToolTip(tr("显示/隐藏右侧抢票清单（窄窗口下自动临时折叠）"));
+    m_listToggle->setAccessibleName(tr("抢票清单显示开关"));
     connect(m_listToggle, &QToolButton::toggled, this, [this](bool visible) {
         // 用户主动切换只改偏好；实际显隐统一交给 syncListPanelVisibility() 推导。
         m_listUserVisible = visible;
@@ -922,9 +930,13 @@ void MainWindow::createCentralWidget()
     connect(settingsPb, &QPushButton::clicked, settingDialog, &SettingDialog::show);
     topLayout->addWidget(settingsPb);
 
+    // I81：顶栏菜单与查询条“更多”语义分层——顶栏叫「工具」（下拉三角由 QSS
+    // menu-indicator 绘制），查询条「更多」专管窄窗收纳的查询选项；起售查询在
+    // 「操作」菜单与查询条「更多」均有入口，顶栏菜单不再是唯一入口。
     QToolButton *moreBtn = new QToolButton;
     moreBtn->setObjectName(QStringLiteral("headerMoreButton"));
-    moreBtn->setText(tr("更多"));
+    moreBtn->setText(tr("工具"));
+    moreBtn->setToolTip(tr("起售查询、历史提交、统计与帮助"));
     moreBtn->setPopupMode(QToolButton::InstantPopup);
     moreBtn->setToolButtonStyle(Qt::ToolButtonTextOnly);
     QMenu *moreMenu = new QMenu(moreBtn);
@@ -1009,13 +1021,15 @@ void MainWindow::createCentralWidget()
     m_successBanner = new QFrame;
     m_successBanner->setObjectName(QStringLiteral("successBanner"));
     m_successBanner->setAttribute(Qt::WA_StyledBackground, true);
-    QHBoxLayout *successLayout = new QHBoxLayout(m_successBanner);
+    QVBoxLayout *successLayout = new QVBoxLayout(m_successBanner);
     successLayout->setContentsMargins(10, 6, 10, 6);
-    successLayout->setSpacing(8);
+    successLayout->setSpacing(4);
+    QHBoxLayout *successRow = new QHBoxLayout;
+    successRow->setSpacing(8);
     m_successBannerLabel = new QLabel;
     m_successBannerLabel->setObjectName(QStringLiteral("successBannerLabel"));
     m_successBannerLabel->setWordWrap(true);
-    successLayout->addWidget(m_successBannerLabel, 1);
+    successRow->addWidget(m_successBannerLabel, 1);
     QPushButton *payPb = new QPushButton(tr("去支付"));
     m_successBannerPayPb = payPb;
     payPb->setObjectName(QStringLiteral("primaryButton"));
@@ -1035,8 +1049,27 @@ void MainWindow::createCentralWidget()
     connect(payPb, &QPushButton::clicked, this, &MainWindow::requestPaymentPage);
     QPushButton *dismissPb = new QPushButton(tr("稍后处理"));
     connect(dismissPb, &QPushButton::clicked, this, &MainWindow::hideTicketedBanner);
-    successLayout->addWidget(dismissPb);
-    successLayout->addWidget(payPb);
+    successRow->addWidget(dismissPb);
+    successRow->addWidget(payPb);
+    successLayout->addLayout(successRow);
+
+    // I82：出票通知投递失败常驻提示（带直达设置页的链接），默认隐藏。
+    m_notificationHintLabel = new QLabel;
+    m_notificationHintLabel->setObjectName(QStringLiteral("notificationDeliveryHint"));
+    m_notificationHintLabel->setTextFormat(Qt::RichText);
+    m_notificationHintLabel->setOpenExternalLinks(false);
+    m_notificationHintLabel->setTextInteractionFlags(Qt::LinksAccessibleByKeyboard
+                                                     | Qt::TextBrowserInteraction);
+    m_notificationHintLabel->setFocusPolicy(Qt::TabFocus);
+    m_notificationHintLabel->setWordWrap(true);
+    connect(m_notificationHintLabel, &QLabel::linkActivated, this,
+            [this](const QString &link) {
+                if (settingDialog != nullptr) {
+                    settingDialog->showSettingsPage(link);
+                }
+            });
+    m_notificationHintLabel->hide();
+    successLayout->addWidget(m_notificationHintLabel);
     m_successBanner->hide();
     resultLayout->addWidget(m_successBanner);
 
@@ -1124,19 +1157,6 @@ void MainWindow::createCentralWidget()
     m_filterAppliedLabel->hide();
     resultLayout->addWidget(m_filterAppliedLabel);
 
-    // M19：开始/停止抢票固定在结果区底部动作栏，不随右侧清单折叠而消失，
-    // 窄窗口下文案（等待起售/停止抢票）与进度状态依然可见可点。
-    QFrame *grabActionBar = new QFrame(resultPanel);
-    grabActionBar->setObjectName(QStringLiteral("grabActionBar"));
-    QHBoxLayout *grabActionLayout = new QHBoxLayout(grabActionBar);
-    grabActionLayout->setContentsMargins(0, 4, 0, 0);
-    grabActionLayout->setSpacing(8);
-    grabTicketPb->setMinimumWidth(148);
-    grabActionLayout->addWidget(grabTicketPb);
-    grabActionLayout->addStretch(1);
-    grabActionLayout->addWidget(playMusicPb);
-    resultLayout->addWidget(grabActionBar);
-
     m_splitter->addWidget(resultPanel);
 
     m_listPanel = new QWidget;
@@ -1144,14 +1164,33 @@ void MainWindow::createCentralWidget()
     m_listPanel->setMinimumWidth(250);
     m_listPanel->setMaximumWidth(380);
     QVBoxLayout *listLayout = new QVBoxLayout(m_listPanel);
-    listLayout->setContentsMargins(12, 10, 12, 12);
-    listLayout->setSpacing(10);
+    listLayout->setContentsMargins(12, 8, 12, 10);
+    listLayout->setSpacing(6);
 
     QLabel *listTitle = new QLabel(tr("抢票清单"));
     listTitle->setObjectName(QStringLiteral("panelTitle"));
     listLayout->addWidget(listTitle);
-    listLayout->addWidget(m_selection->widget());
-    listLayout->addStretch(1);
+    // #checklist 8 行最小高度需求约 290px，会把中央区最小高度顶到 533px，导致窗口总高
+    // 800~837px 时底部 LogDock 被死死压在 ~211px。用可滚动容器承接清单网格，将其最小
+    // 高度降到 140px（空间充足时不出现滚动条），底部主行动按钮留在滚动区外固定可见，
+    // 无需抬高主窗口总高即可让日志 Dock 稳定拿到设定高度（默认约 280px）。
+    QScrollArea *checklistScroll = new QScrollArea(m_listPanel);
+    checklistScroll->setObjectName(QStringLiteral("listChecklistScroll"));
+    checklistScroll->setWidgetResizable(true);
+    checklistScroll->setFrameShape(QFrame::NoFrame);
+    checklistScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    checklistScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    checklistScroll->setMinimumHeight(140);
+    checklistScroll->setWidget(m_selection->widget());
+    listLayout->addWidget(checklistScroll, 1);
+
+    QFrame *separator = new QFrame;
+    separator->setObjectName(QStringLiteral("listSeparator"));
+    separator->setFrameShape(QFrame::HLine);
+    separator->setFrameShadow(QFrame::Plain);
+    listLayout->addWidget(separator);
+    listLayout->addWidget(grabTicketPb);
+    listLayout->addWidget(playMusicPb);
 
     m_splitter->addWidget(m_listPanel);
     m_splitter->setStretchFactor(0, 1);
@@ -1279,6 +1318,13 @@ void MainWindow::restoreUiState()
         // 用户上次主动关掉则由 saveUiState() 写入的 false 尊重其偏好。
         m_logUserVisible = m_configService.value(core::kMainWindowLogVisible, true).toBool();
         m_logDockWidget->setVisible(m_logUserVisible);
+        if (m_logUserVisible) {
+            // 默认 sizeHint 高度约 256px，旧窗口高度下又常被中央区压到约 211px；
+            // 默认给到 280px（文本区约 214px，比 211px 多约 6 行空间又不挤压上方表格），
+            // 用户仍可拖动分隔条自由调整。
+            resizeDocks(QList<QDockWidget *>{m_logDockWidget}, QList<int>{280},
+                        Qt::Vertical);
+        }
     }
     if (m_listToggle != nullptr && m_configService.contains(core::kMainWindowListVisible)) {
         m_listUserVisible = m_configService.value(core::kMainWindowListVisible).toBool();
@@ -1286,6 +1332,7 @@ void MainWindow::restoreUiState()
     m_uiRestored = true;
     // 在几何恢复与偏好读入都完成后统一推导一次，收敛 restoreGeometry 触发的 resizeEvent。
     syncListPanelVisibility(false);
+    refreshCdnStatus();
     if (m_query != nullptr) {
         m_query->setAutoRefresh(m_configService.value(core::kMainWindowAutoRefresh).toBool(),
                                 m_configService.value(core::kMainWindowAutoRefreshSeconds).toInt());
@@ -1327,7 +1374,7 @@ void MainWindow::createUiComponent()
 
     /*
     action = new QAction(tr("&注销..."), this);
-    action->setStatusTip(tr("注销登陆"));
+    action->setStatusTip(tr("注销登录"));
     connect(action, &QAction::triggered, this, &MainWindow::logout);
     menu->addAction(action);
     */
@@ -1358,6 +1405,12 @@ void MainWindow::createUiComponent()
     connect(action, &QAction::triggered, m_query, &app::QueryPanel::focusFromStation);
     menu->addAction(action);
 
+    // I81：起售查询并入「操作」菜单，紧凑模式下不依赖顶栏「工具」单一入口。
+    action = new QAction(tr("起售查询"), this);
+    action->setStatusTip(tr("查询各车站的起售时间"));
+    connect(action, &QAction::triggered, selltimeDialog, &SellTimeQueryDialog::show);
+    menu->addAction(action);
+
     menu->addSeparator();
 
     action = new QAction(tr("&立即同步时间"), this);
@@ -1365,25 +1418,8 @@ void MainWindow::createUiComponent()
     connect(action, &QAction::triggered, this, &MainWindow::manualSyncTime);
     menu->addAction(action);
 
-    // M1：不再用 connect 的 context object（m_payService）隐式把 lambda
-    // 投递到网络线程——那会绕过 NetworkExecutor 的关闭闩锁与 beforePostHook。
-    // 统一显式走 post()，调用点一眼可见"命令去了网络线程"。
-    const auto triggerPayQuery = [this](bool candidate) {
-        if (m_payQueryBusy || m_executor == nullptr || m_payService == nullptr) {
-            return;
-        }
-        m_payQueryBusy = true;
-        const QString hint = candidate ? tr("正在获取候补待支付订单…") : tr("正在获取待支付订单…");
-        showToast({hint, core::FeedbackSeverity::Info, false});
-        statusBar()->showMessage(hint, 8000);
-        m_executor->post([pay = m_payService, candidate]() {
-            if (candidate) {
-                pay->cqueryQueue();
-            } else {
-                pay->queryNoCompleteOrder();
-            }
-        });
-    };
+    // I92：菜单与横幅/Toast 共用同一条支付查询入口，忙态与 12s 超时统一收敛。
+    const auto triggerPayQuery = [this](bool candidate) { launchPayQuery(candidate); };
     action = new QAction(tr("&支付未支付的订单"), this);
     action->setStatusTip(tr("支付未支付的订单"));
     connect(action, &QAction::triggered, this, [triggerPayQuery]() { triggerPayQuery(false); });
@@ -1405,6 +1441,12 @@ void MainWindow::createUiComponent()
         m_logUserVisible = visible;
         if (m_logDockWidget != nullptr) {
             m_logDockWidget->setVisible(visible);
+            // 启动时 logVisible=false 会绕过 restoreUiState 的 resizeDocks；
+            // 手动展开时若仍是旧默认小高度（<240px），兜底拉到 280px。
+            if (visible && m_logDockWidget->height() < 240) {
+                resizeDocks(QList<QDockWidget *>{m_logDockWidget}, QList<int>{280},
+                            Qt::Vertical);
+            }
         }
     });
     connect(m_logDockWidget, &QDockWidget::visibilityChanged, this,
@@ -1519,7 +1561,20 @@ bool MainWindow::hasStationNameCompleter()
 void MainWindow::requestPaymentPage()
 {
     // L47：去支付按钮与 Toast“重试（支付页）”共用同一入口，防止重试错查余票。
+    launchPayQuery(m_lastTicketedKind == core::notify::TicketedKind::Candidate);
+}
+
+void MainWindow::launchPayQuery(bool candidate)
+{
+    // I92：忙时静默 return 会让人以为点击无效；统一给可见提示。
     if (m_payQueryBusy) {
+        const QString hint = tr("已有支付查询进行中，请稍候…");
+        showToast({hint, core::FeedbackSeverity::Info, false});
+        statusBar()->showMessage(hint, 3000);
+        return;
+    }
+    if (m_executor == nullptr || m_payService == nullptr) {
+        QDesktopServices::openUrl(QUrl(_("https://kyfw.12306.cn/otn/order/queryOrder")));
         return;
     }
     m_payQueryBusy = true;
@@ -1527,24 +1582,20 @@ void MainWindow::requestPaymentPage()
         m_successBannerPayPb->setEnabled(false);
         m_successBannerPayPb->setText(tr("获取支付页…"));
     }
+    // 菜单路径同样启表：12s 内无 paymentPageReady / paymentFinished 即收口忙态并给重试。
     if (m_payPageTimer != nullptr) {
         m_payPageTimer->start();
     }
-    showToast({tr("正在获取支付页面…"), core::FeedbackSeverity::Info, false});
-    statusBar()->showMessage(tr("正在获取支付页面…"), 8000);
-    if (m_executor != nullptr && m_payService != nullptr) {
-        const bool candidate = m_lastTicketedKind == core::notify::TicketedKind::Candidate;
-        m_executor->post([pay = m_payService, candidate]() {
-            if (candidate) {
-                pay->cqueryQueue();
-            } else {
-                pay->queryNoCompleteOrder();
-            }
-        });
-    } else {
-        m_payQueryBusy = false;
-        QDesktopServices::openUrl(QUrl(_("https://kyfw.12306.cn/otn/order/queryOrder")));
-    }
+    const QString hint = candidate ? tr("正在获取候补待支付订单…") : tr("正在获取待支付订单…");
+    showToast({hint, core::FeedbackSeverity::Info, false});
+    statusBar()->showMessage(hint, 8000);
+    m_executor->post([pay = m_payService, candidate]() {
+        if (candidate) {
+            pay->cqueryQueue();
+        } else {
+            pay->queryNoCompleteOrder();
+        }
+    });
 }
 
 void MainWindow::toggleGrabWithValidation()
@@ -1729,7 +1780,7 @@ void MainWindow::syncListPanelVisibility(bool allowToast)
 {
     // M19：统一由“窗口宽度 + 用户偏好”推导清单显隐，避免 restoreGeometry 期间
     // resizeEvent 与用户偏好回写顺序不一致。开关保持勾选表达用户偏好，
-    // 窄窗折叠状态由文案/tooltip 显式呈现。
+    // 窄窗折叠状态由文案/tooltip 显式呈现（I80）。
     constexpr int kCompactWidth = 1100;
     const bool compact = width() < kCompactWidth;
     const bool wasPanelVisible = m_listPanel != nullptr && m_listPanel->isVisible();
@@ -1741,24 +1792,27 @@ void MainWindow::syncListPanelVisibility(bool allowToast)
     if (m_listToggle != nullptr) {
         const QSignalBlocker blocker(m_listToggle);
         m_listToggle->setChecked(m_listUserVisible);
-        m_listToggle->setText(compact && m_listUserVisible ? tr("清单·窄窗折叠") : tr("清单"));
+        m_listToggle->setText(compact && m_listUserVisible
+                                  ? tr("抢票清单·已折叠（窄窗口）")
+                                  : tr("抢票清单"));
         m_listToggle->setToolTip(
             compact && m_listUserVisible
-                ? tr("窄窗口下已临时折叠清单，窗口拉宽后自动恢复；开始抢票按钮固定在底部")
-                : tr("显示/隐藏右侧抢票清单"));
+                ? tr("窄窗口下已临时折叠抢票清单，窗口拉宽后自动恢复；勾选表示仍希望显示")
+                : tr("显示/隐藏右侧抢票清单（窄窗口下自动临时折叠）"));
         m_listToggle->setAccessibleName(
             compact && m_listUserVisible
                 ? tr("抢票清单在窄窗口下已折叠，用户偏好仍为显示")
-                : tr("显示或隐藏抢票清单"));
+                : tr("抢票清单显示开关"));
     }
 
     // 一次性 Toast：运行中用户把窗口拉窄触发了真实折叠时提示一次（每次会话最多一条），
     // 启动期 restoreGeometry 触发的窄窗不弹 Toast 打扰用户。
+    // 注：按需求「开始抢票」「试听音乐」保留在右侧清单内，折叠时提示快捷键与菜单入口。
     if (allowToast && m_uiRestored && compact && m_listUserVisible
         && wasPanelVisible && !m_listCollapseToastShown && m_toastPresenter != nullptr) {
         m_listCollapseToastShown = true;
-        showToast({tr("窄窗口已临时折叠右侧清单；开始抢票可随时按 Ctrl+Enter，"
-                      "或使用底部「开始抢票」按钮和「操作」菜单"),
+        showToast({tr("窄窗口已临时折叠右侧抢票清单；开始/停止抢票可按 Ctrl+Enter，"
+                      "或使用「操作」菜单"),
                    core::FeedbackSeverity::Info, false});
     }
 }
@@ -1849,9 +1903,43 @@ QString MainWindow::deriveFlowState() const
 
 void MainWindow::refreshFlowState()
 {
-    if (m_statusPanel != nullptr) {
-        m_statusPanel->setFlowState(deriveFlowState());
+    if (m_statusPanel == nullptr) {
+        return;
     }
+    const QString state = deriveFlowState();
+    // I84：按流程语义着色，错误/成功/忙碌不再一色到底。
+    const QString tone = state == tr("抢票失败") ? QStringLiteral("error")
+                       : (state == tr("出票待支付") || state == tr("候补待支付"))
+                             ? QStringLiteral("success")
+                       : (state != tr("空闲")) ? QStringLiteral("busy")
+                                               : QString();
+    m_statusPanel->setFlowState(state, tone);
+}
+
+QString MainWindow::currentAccount() const
+{
+    if (m_config == nullptr) {
+        return QString();
+    }
+    // 扫码/短信登录路径没有 userName，只有账号输入时回落 account。
+    const QString &user = m_config->loginInfo.userName;
+    return !user.trimmed().isEmpty() ? user : m_config->loginInfo.account;
+}
+
+void MainWindow::refreshCdnStatus()
+{
+    if (m_statusPanel == nullptr) {
+        return;
+    }
+    // 状态栏只展示事实：直连或启用的节点，不臆造代理启动结果。
+    const bool enabled = m_configService.value(core::kCdnProxyEnabled, false).toBool();
+    const QString selected = m_configService.value(core::kCdnProxySelectedIp, QString())
+                                 .toString().trimmed();
+    const QString info = enabled
+        ? (selected.isEmpty() ? tr("CDN：已启用（未选节点）")
+                              : tr("CDN：%1").arg(selected))
+        : tr("CDN：直连");
+    m_statusPanel->setCdnInfo(info);
 }
 
 void MainWindow::showTicketedBanner(const core::notify::TicketedNotice &notice)
@@ -1884,10 +1972,33 @@ void MainWindow::showTicketedBanner(const core::notify::TicketedNotice &notice)
         parts << tr("候补单号 %1").arg(notice.reserveNo);
     }
     const QString text = parts.join(tr(" · "));
+    m_successBannerBaseText = text;
     m_successBannerLabel->setText(text);
     m_successBannerLabel->setAccessibleName(text);
+    if (m_notificationHintLabel != nullptr) {
+        m_notificationHintLabel->clear();
+        m_notificationHintLabel->hide();
+    }
     m_successBanner->show();
     refreshFlowState();
+}
+
+void MainWindow::handleDeliveryResult(const QString &channel, bool success,
+                                      const QString &message, bool ticketed)
+{
+    // 设置页的“测试发送”回执不进成功横幅；只有出票通知的真实投递失败才需要主窗口提示。
+    if (!ticketed || success || m_notificationHintLabel == nullptr
+        || m_successBanner == nullptr || m_successBanner->isHidden()) {
+        return;
+    }
+    const bool isWx = channel == QStringLiteral("微信");
+    const QString pageKey = isWx ? QStringLiteral("wxnotify") : QStringLiteral("notify");
+    const QString hint = tr("%1通知发送失败：%2（<a href=\"%3\">检查通知设置</a>）")
+                             .arg(channel, message, pageKey);
+    m_notificationHintLabel->setText(hint);
+    m_notificationHintLabel->setAccessibleName(
+        tr("%1通知发送失败：%2，检查通知设置").arg(channel, message));
+    m_notificationHintLabel->show();
 }
 
 void MainWindow::hideTicketedBanner()

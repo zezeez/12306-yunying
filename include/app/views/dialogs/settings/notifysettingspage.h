@@ -44,6 +44,7 @@ private:
     QTimer *m_testMailTimer = nullptr;
     QLineEdit *m_receiverLe = nullptr;
     QLineEdit *m_authCodeLe = nullptr;
+    QPushButton *m_authCodeToggle = nullptr;  // I86：授权码显示/隐藏，与微信页对称
     QCheckBox *m_enableCb = nullptr;
 };
 

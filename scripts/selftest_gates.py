@@ -1097,6 +1097,9 @@ def fx_clock_contract() -> None:
     bad_case("内嵌时延图漏设 PerSample 必红", "src/app/views/widgets/logdock.cpp",
              "m_latencyChart->setBucketMode(LineChartView::BucketMode::PerSample);",
              "m_latencyChart->setBucketMode(LineChartView::BucketMode::Time30Min);")
+    bad_case("时延横轴改左旧右新（加 setReverse）必红", "src/app/charts/linechart.cpp",
+             "absSeries[0]->setRange(-0.5, 8.5);",
+             "absSeries[0]->setRange(-0.5, 8.5);\n        absSeries[0]->setReverse(true);")
 
 
 def fx_ui_freeze_leaks() -> None:
@@ -1794,6 +1797,62 @@ def fx_end_to_end_gates() -> None:
                 target.write_text(original, encoding="utf-8")
 
 
+def fx_ui_gates_process() -> None:
+    """I94：5 道 UI 门禁的 selftest_gates 子进程夹具（check_ui_boundary 已有 fx_ui_boundary）。
+
+    每道门禁都跑「合法最小集 → 必绿」+「故意写坏 → 必红」，断言基于进程退出码，
+    防止把正则简化成一律放行或空扫描仍打印 OK 的回潮。
+    """
+    spec = [
+        ("check_completer",
+         list(load("check_completer").REQUIRED.keys())
+         + list(load("check_completer").FORBIDDEN.keys()),
+         "src/app/views/widgets/completeredit.cpp",
+         "UnfilteredPopupCompletion", "FilteredPopupCompletion"),
+        ("check_visual_accessibility",
+         list(load("check_visual_accessibility").PATHS.values()),
+         "resources/qss/main.qss",
+         "QToolButton#headerMoreButton::menu-indicator",
+         "QToolButton#headerMoreButton::menu-indicator-x"),
+        ("check_layout_responsive",
+         list(load("check_layout_responsive").PATHS.values()),
+         "src/app/shell/mainwindow.cpp",
+         "m_listPanel->setVisible(m_listUserVisible && !compact)",
+         "m_listPanel->setVisible(m_listUserVisible)"),
+        ("check_dialog_behavior",
+         list(load("check_dialog_behavior").PATHS.values()),
+         "src/app/charts/linechart.cpp",
+         "setRange(-0.5, 8.5)", "setRange(0, 8)"),
+        ("check_ui_state_wiring",
+         ["src/app/views/widgets/querypanel.cpp", "src/app/shell/mainwindow.cpp",
+          "src/app/views/dialogs/logindialog.cpp", "src/app/shell/appcontroller.cpp",
+          "src/app/presentation/grabcontroller.cpp", "src/app/charts/barchart.cpp",
+          "src/app/views/flowview.cpp", "tests/app/widgets/tst_widgets.cpp"],
+         "src/app/shell/mainwindow.cpp",
+         "m_query->setGrabPolling(false);", "m_query->setGrabPolling(true);"),
+    ]
+    for gate, files, rel, old, new in spec:
+        uniq = sorted(set(files))
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _copy_files(root, uniq)
+            record(gate, "UI 门禁最小集基线应绿", _gate_exit(gate, root) == 0)
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _copy_files(root, uniq)
+            target = root / rel
+            if not target.exists():
+                record(gate, "UI 门禁违规必红", False, "夹具锚点缺失")
+                continue
+            text = target.read_text(encoding="utf-8", errors="replace")
+            if old not in text:
+                record(gate, "UI 门禁违规必红", False, "夹具锚点缺失")
+                continue
+            # 全量替换：注释里也可能出现同一 token，而部分门禁并不剥注释。
+            target.write_text(text.replace(old, new), encoding="utf-8")
+            record(gate, "UI 门禁违规必红", _gate_exit(gate, root) != 0)
+
+
 def main() -> int:
     fx_flow_strategy()
     fx_redaction()
@@ -1822,6 +1881,7 @@ def main() -> int:
     fx_termination_contract()
     fx_flow_convergence()
     fx_cdn_dns()
+    fx_ui_gates_process()
     fx_end_to_end_gates()
 
     failed = [r for r in RESULTS if not r[1]]

@@ -8,6 +8,8 @@
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
+#include <QFont>
+#include <QFontDatabase>
 #include <QIcon>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -37,6 +39,31 @@ QString stampedLine(const QDateTime &timestamp, const QString &text)
 {
     return timestamp.toString(_("yyyy-MM-dd hh:mm:ss.zzz"))
         + QStringLiteral(" ") + text;
+}
+
+// I83：等宽字体栈 + 不折行（横向滚动），时间戳与列对齐便于阅读长回包。
+void configureLogFont(QPlainTextEdit *edit)
+{
+    if (edit == nullptr) {
+        return;
+    }
+    QFont font = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+    font.setFamilies({QStringLiteral("Cascadia Mono"), QStringLiteral("Consolas"),
+                      QStringLiteral("SF Mono"), QStringLiteral("Menlo"),
+                      QStringLiteral("DejaVu Sans Mono"), QStringLiteral("monospace")});
+    font.setPointSizeF(9.5);
+    edit->setFont(font);
+    edit->setLineWrapMode(QPlainTextEdit::NoWrap);
+    edit->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+}
+
+// I83：错误级行用语义色区分，不依赖用户逐行猜级别；显式彩色日志仍优先。
+QColor effectiveLogColor(const QColor &color, int level)
+{
+    if (color.isValid()) {
+        return color;
+    }
+    return level >= core::LogBus::LevelError ? QColor(QStringLiteral("#B91C1C")) : QColor();
 }
 
 // 日志一律按纯文本插入。普通日志不设置前景色，继承 QPlainTextEdit 的
@@ -111,7 +138,7 @@ void appendLogLinesBatch(QPlainTextEdit *edit,
             cursor.insertBlock();
         }
         first = false;
-        const QColor &color = entry.color;
+        const QColor color = effectiveLogColor(entry.color, entry.level);
         if (color.isValid()) {
             colorFormat.setForeground(QBrush(color));
             cursor.insertText(line, colorFormat);
@@ -136,6 +163,7 @@ LogDock::LogDock(QWidget *parent)
     m_browser->setReadOnly(true);
     m_browser->setPlaceholderText(tr("暂无运行日志"));
     m_browser->document()->setMaximumBlockCount(5000);  // 长时间挂机时限制日志行数
+    configureLogFont(m_browser);
 
     // L58：参照 LineChartView 的 m_emptyLabel，过滤零命中提示用透明点击穿透的覆盖层，
     // 不写进文档（避免“显示 1 / N 条”假象和复制污染）。颜色走 QSS #logFilterEmptyHint。
@@ -156,7 +184,7 @@ LogDock::LogDock(QWidget *parent)
     m_latencyChart->legendHide();
     m_latencyChart->setTitle(tr("时延统计"));
     m_latencyChart->setXSeriesTitle(tr("最近 9 次采样"));
-    m_latencyChart->setYSeriesTitle(tr("ms"));
+    m_latencyChart->setYSeriesTitle(tr("窗口内最大值定标（ms）"));
 
     QHBoxLayout *contentRow = new QHBoxLayout;
     contentRow->setSpacing(0);
@@ -278,6 +306,7 @@ LogDock::LogDock(QWidget *parent)
     m_historyBrowser->setReadOnly(true);
     m_historyBrowser->setPlaceholderText(tr("暂无历史提交记录；抢票/候补提交后会汇总在这里"));
     m_historyBrowser->document()->setMaximumBlockCount(5000);
+    configureLogFont(m_historyBrowser);
 
     QVBoxLayout *vlayout = new QVBoxLayout;
     vlayout->addWidget(m_historyBrowser);
@@ -345,6 +374,14 @@ LogDock::LogDock(QWidget *parent)
     refreshHistoryDialogTitle();
 }
 
+QSize LogDock::sizeHint() const
+{
+    // 默认内容 sizeHint 约 222px（对应文本区约 192px、约 9 行）。
+    // 内容 sizeHint 给到 246px，对应 Dock 总高约 280px、文本区约 214px（约 11 行），
+    // 比旧默认略大但不挤占上方结果区；只覆盖 sizeHint、不改 minimumSizeHint，用户可自由拖调。
+    return QSize(QWidget::sizeHint().width(), 246);
+}
+
 bool LogDock::eventFilter(QObject *watched, QEvent *event)
 {
     if (event != nullptr && event->type() == QEvent::Resize
@@ -364,7 +401,7 @@ void LogDock::appendLog(const QString &text, int level)
             m_pendingHistory.pop_front();
         }
         if (m_historyDialog != nullptr && m_historyDialog->isVisible()) {
-            appendLogLine(m_historyBrowser, line, QColor());
+            appendLogLine(m_historyBrowser, line, effectiveLogColor(QColor(), level));
             refreshHistoryDialogTitle();
         }
     }
@@ -392,7 +429,7 @@ void LogDock::onBusMessage(const QDateTime &timestamp, const QString &text, int 
             m_pendingHistory.pop_front();
         }
         if (m_historyDialog != nullptr && m_historyDialog->isVisible()) {
-            appendLogLine(m_historyBrowser, line, QColor());
+            appendLogLine(m_historyBrowser, line, effectiveLogColor(QColor(), level));
             refreshHistoryDialogTitle();
         }
     }
@@ -413,7 +450,8 @@ void LogDock::recordLine(const QString &line, const QColor &color, int level)
         m_logEntries.pop_front();
     }
     if (matches) {
-        appendLogLine(m_browser, line, color);
+        appendLogLine(m_browser, line, effectiveLogColor(color, level));
+        applySearchHighlights(false);
     }
     refreshFilterFeedback();
 }
@@ -463,7 +501,40 @@ void LogDock::applyLogFilter()
     }
     // #3：单游标批量插入，末尾统一滚动一次，取代逐行 clear+append+ensureCursorVisible。
     appendLogLinesBatch(m_browser, m_logEntries, m_filterMode, m_filterKeyword, m_grabWords);
+    applySearchHighlights(true);
     refreshFilterFeedback();
+}
+
+void LogDock::applySearchHighlights(bool fullScan)
+{
+    if (m_browser == nullptr) {
+        return;
+    }
+    if (fullScan || m_filterKeyword.isEmpty()) {
+        m_extraSelections.clear();
+        m_highlightedPos = 0;
+    }
+    if (!m_filterKeyword.isEmpty()) {
+        // 文档淘汰旧块会让旧偏移失效：接近上限时退化为一次全量重扫。
+        const int charCount = m_browser->document()->characterCount();
+        if (m_highlightedPos > charCount || m_browser->document()->blockCount() >= 5000) {
+            m_extraSelections.clear();
+            m_highlightedPos = 0;
+        }
+        QTextCursor cursor(m_browser->document());
+        cursor.setPosition(m_highlightedPos);
+        // Qt 6 的 QTextDocument::find 默认大小写不敏感（只有 FindCaseSensitively Flag）。
+        while (!(cursor = m_browser->document()->find(m_filterKeyword, cursor)).isNull()) {
+            QTextEdit::ExtraSelection selection;
+            selection.cursor = cursor;
+            selection.format.setBackground(QColor(QStringLiteral("#FEF08A")));
+            selection.format.setForeground(QColor(QStringLiteral("#78350F")));
+            m_extraSelections.append(selection);
+            cursor.setPosition(cursor.selectionEnd());
+        }
+        m_highlightedPos = charCount;
+    }
+    m_browser->setExtraSelections(m_extraSelections);
 }
 
 void LogDock::refreshFilterFeedback()
@@ -572,6 +643,9 @@ void LogDock::clearLog()
     m_browser->clear();
     m_logEntries.clear();
     m_shownCount = 0;
+    m_extraSelections.clear();
+    m_highlightedPos = 0;
+    m_browser->setExtraSelections(m_extraSelections);
     // "清空日志"只清当前运行日志，保留 m_pendingHistory 供"历史提交"查看。
     refreshFilterFeedback();
 }

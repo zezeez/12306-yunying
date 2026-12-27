@@ -3,6 +3,7 @@
 
 #include <QObject>
 #include <QString>
+#include <QTimer>
 
 #include "app/services/mailrequestregistry.h"
 #include "core/notify/ticketed_notice.h"
@@ -48,6 +49,10 @@ public slots:
 signals:
     void mailStatus(const QString &message);
     void wxNotifyStatus(const QString &message);
+    // I82：出票通知渠道投递汇总（ticketed=true 才由主窗口落到成功横幅；
+    // 设置页的“测试发送”不触发主窗口告警）。
+    void deliveryResult(const QString &channel, bool success,
+                        const QString &message, bool ticketed);
 
 protected:
     // 创建一个独立的 SMTP 会话。
@@ -59,6 +64,8 @@ protected:
 private:
     void sendMailWork(const QString &content);
     void log(const QString &message);
+    // 渠道投递结论：成功/失败摘要始终写日志，出票通知期间再发汇总信号。
+    void reportDelivery(const QString &channel, bool success, const QString &message);
 
     net::NetworkExecutor *m_executor = nullptr;
     ISupportService *m_support = nullptr;
@@ -69,6 +76,9 @@ private:
     app::MailRequestRegistry m_mailRequests;
     // 微信通知轮次：发送回执与状态回包都按这个号过滤，迟到回包不改本轮结论。
     quint64 m_wxRequestId = 0;
+    // 出票通知投递窗口：仅此窗口内的渠道失败需要在主窗口横幅提示。
+    bool m_ticketedDelivery = false;
+    QTimer m_ticketedDeliveryTimer;
 };
 
 } // namespace app

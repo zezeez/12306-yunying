@@ -3,6 +3,7 @@
 
 #include <QColor>
 #include <QDateTime>
+#include <QTextEdit>
 #include <QWidget>
 #include <deque>
 #include <functional>
@@ -30,6 +31,8 @@ class LogDock : public QWidget
 
 public:
     explicit LogDock(QWidget *parent = nullptr);
+    // 默认尺寸偏好：拉高日志区默认高度（不影响最小高度，用户仍可自由拖小）。
+    QSize sizeHint() const override;
 
     // 带时间戳追加一条运行日志（时间戳取当前时刻；用于 UI 线程同步调用）。
     void appendLog(const QString &text, int level = 0);
@@ -90,6 +93,11 @@ private:
     // L58：参照 LineChartView::refreshEmptyState 的过滤零命中覆盖层定位与显隐。
     void positionFilterEmptyLabel();
     void exportTextToFile(const QString &defaultName, const QString &content, QWidget *parentWidget);
+    // I83：搜索命中用 ExtraSelection 高亮，不改写行文本/字符格式。
+    void applySearchHighlights(bool fullScan);
+    QList<QTextEdit::ExtraSelection> m_extraSelections;
+    int m_highlightedPos = 0;
+
     // #3：缓存的筛选状态（refreshFilterState 更新）。
     QString m_filterMode;
     QString m_filterKeyword;

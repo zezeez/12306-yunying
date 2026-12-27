@@ -80,6 +80,8 @@ private:
     void refreshSummary();
     void refreshControlsEnabled();
     void setApplyDirty(bool dirty);
+    // I87：测试/解析请求期间禁用测试与应用按钮，避免重复发请求。
+    void setCdnBusy(bool busy);
 
     QCheckBox *m_enableCb = nullptr;
     QSpinBox *m_portSb = nullptr;
@@ -91,6 +93,7 @@ private:
     QPushButton *m_applyPb = nullptr;
     QLabel *m_summary = nullptr;
     QLabel *m_testResult = nullptr;
+    QLabel *m_enableRejectHint = nullptr;
 };
 
 } // namespace app

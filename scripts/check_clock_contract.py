@@ -160,11 +160,14 @@ def findings(root: Path) -> list[str]:
         problems.append("rtt_tracker.cpp: 时延采样间隔不是 30 分钟")
     chart_raw = (root / "src/app/charts/linechart.cpp").read_text(encoding="utf-8")
     chart = strip_comments(chart_raw)
-    # M30：横轴两侧各留半格（-0.5..8.5），避免 x=0 采样点标记被裁半。
-    for token in ("setRange(-0.5, 8.5)", "BucketMode::Time30Min",
-                  "setBucketMode", "refreshBucketLabels"):
+    # M30：横轴两侧各留半格（-0.5..8.5），左 0（最新）→ 右 8（旧），不得 setReverse；
+    # 数据与 tooltip 索引映射不变，5 个数字锚点（tickInterval=2）避免中文刻度叠字。
+    for token in ("setRange(-0.5, 8.5)", "setTickInterval(2)",
+                  "BucketMode::Time30Min", "setBucketMode", "refreshBucketLabels"):
         if token not in chart:
             problems.append(f"linechart.cpp: 时延横轴契约缺失 {token}")
+    if "setReverse(" in chart:
+        problems.append("linechart.cpp: 时延横轴不得 setReverse（应保持左 0 最新 → 右 8 旧）")
     chart_h = (root / "include/app/charts/linechart.h").read_text(encoding="utf-8")
     if "enum class BucketMode { Time30Min, PerSample }" not in chart_h:
         problems.append("linechart.h: 缺少 Time30Min / PerSample 双横轴口径枚举")

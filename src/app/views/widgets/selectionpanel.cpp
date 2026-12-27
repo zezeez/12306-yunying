@@ -126,7 +126,7 @@ SelectionPanel::SelectionPanel(net::NetworkExecutor *executor, IQueryService *qu
     QGridLayout *gLayout = new QGridLayout(m_widget);
     gLayout->setContentsMargins(0, 0, 0, 0);
     gLayout->setHorizontalSpacing(8);
-    gLayout->setVerticalSpacing(6);
+    gLayout->setVerticalSpacing(3);
     gLayout->setColumnStretch(1, 1);
 
     m_passengerTips = new ElidedLabel(QObject::tr("未选择"));

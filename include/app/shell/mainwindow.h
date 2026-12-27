@@ -152,6 +152,9 @@ private slots:
     // 出票/候补成功：显示常驻成功横幅，直到手动关闭。
     void showTicketedBanner(const core::notify::TicketedNotice &notice);
     void hideTicketedBanner();
+    // I82：出票通知渠道投递失败在成功横幅追加可见提示与设置入口。
+    void handleDeliveryResult(const QString &channel, bool success,
+                              const QString &message, bool ticketed);
 
 public:
     void createUiComponent();
@@ -190,6 +193,8 @@ public:
 
 private:
     // 查询轮次进入超时/停止终态后的界面收口（协议状态已由控制器处理）。
+    // I92：菜单与横幅共用一条支付查询入口，统一忙态/超时/提示。
+    void launchPayQuery(bool candidate);
     void finishQueryAsTimedOut();
     // retry=true 是用户主动停查询（文案"查询已停止，点击重试"）；false 是
     // 抢票流程终止顺带作废查询轮，按钮应回到"查询"。
@@ -197,6 +202,9 @@ private:
     // M15：状态栏流程状态的唯一派生入口；所有入口只更新输入并调用 refreshFlowState()。
     QString deriveFlowState() const;
     void refreshFlowState();
+    // I84：状态栏账号与 CDN 摘要。
+    QString currentAccount() const;
+    void refreshCdnStatus();
 
     // 组件与依赖只由窗口自己接线；外部只能通过上面的窄方法与之交互。
     Ui::MainWindow *ui;
@@ -220,6 +228,8 @@ private:
     // 出票成功常驻横幅：显示车次/日期/席别摘要与支付引导，直到手动关闭。
     QWidget *m_successBanner = nullptr;
     QLabel *m_successBannerLabel = nullptr;
+    QLabel *m_notificationHintLabel = nullptr;  // I82：出票通知投递失败提示
+    QString m_successBannerBaseText;
     QPushButton *m_successBannerPayPb = nullptr;
     core::notify::TicketedKind m_lastTicketedKind = core::notify::TicketedKind::Order;
     QTimer *m_payPageTimer = nullptr;

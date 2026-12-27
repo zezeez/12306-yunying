@@ -2431,7 +2431,7 @@ Flow 渲染边界（审查第 13 条）：
 
 ### 第四十六批：CDN 节点调度（本地 CONNECT 代理）
 
-- 设置对话框新增「CDN设置」分区：启用开关、代理端口（默认 8899）、按行粘贴
+- 设置对话框新增「CDN 设置」分区：启用开关、代理端口（默认 8899）、按行粘贴
   的 IP 列表。IP 文本只写 `ConfigService`，「应用节点」才发 `cdnConfigChanged()`；
   开关/端口变化立即发通知，关闭时主窗口仍投递一次，保证网络层停掉子进程。
 - 配置键集中在 `config_keys.h`：`cdn_proxy/enabled`、`cdn_proxy/port`、
@@ -2539,8 +2539,10 @@ Flow 渲染边界（审查第 13 条）：
   随控件移除，日志视图本来也按纯文本插入，没有富文本锚点。
 - **只在用户本来就停在底部时自动滚动**：追加前检查纵向滚动条是否在底部，是才
   `setTextCursor()` + `ensureCursorVisible()`；用户向上翻看时不再被每行强行拉回。
-- QSS 用对象名 `logBrowser` / `logHistoryBrowser` 给两个新控件补回原先由
-  `QTextEdit` 选择器命中的边框样式，不影响设置页的 IP 输入框。
+- 两个控件沿用 QSS 的 `QPlainTextEdit` 家族规则获得边框/焦点样式，不影响设置页的
+  IP 输入框；对象名 `logBrowser` / `logHistoryBrowser` 仅用于等宽字体规则
+  （`QPlainTextEdit#logBrowser` / `QPlainTextEdit#logHistoryBrowser`，I83），
+  不再声称存在 `QTextEdit#logBrowser` 之类选择器。
 - 过滤重放用的日志缓存 `m_logEntries` 由 `QVector<QPair<...>>` 改为
   `std::deque<std::pair<...>>`：超过 5000 行时 `pop_front()` 是 O(1)，
   不再每次 `QVector::remove(0, n)` 搬移整段（此前约 100–200KB 的 memmove）。

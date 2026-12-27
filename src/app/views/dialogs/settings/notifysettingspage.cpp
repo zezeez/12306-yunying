@@ -126,6 +126,19 @@ void NotifySettingsPage::build(QTabWidget *tab)
     QLineEdit *senderLe = new QLineEdit;
     QLineEdit *authCodeLe = new QLineEdit;
     m_authCodeLe = authCodeLe;
+    // I86：与微信 SendKey 页对称，授权码可切换显示/隐藏。
+    QPushButton *authCodeToggle = new QPushButton(tr("显示"));
+    authCodeToggle->setObjectName(QStringLiteral("linkButton"));
+    authCodeToggle->setCheckable(true);
+    authCodeToggle->setToolTip(tr("显示或隐藏授权码"));
+    authCodeToggle->setAccessibleName(tr("显示或隐藏授权码"));
+    authCodeToggle->setMinimumWidth(44);
+    m_authCodeToggle = authCodeToggle;
+    connect(authCodeToggle, &QPushButton::toggled, this,
+            [authCodeLe, authCodeToggle](bool shown) {
+                authCodeLe->setEchoMode(shown ? QLineEdit::Normal : QLineEdit::Password);
+                authCodeToggle->setText(shown ? tr("隐藏") : tr("显示"));
+            });
     QCheckBox *keepAuthCodeCB = new QCheckBox(tr("记住授权码"));
     QLineEdit *recevierLe = new QLineEdit;
     m_receiverLe = recevierLe;
@@ -248,7 +261,21 @@ void NotifySettingsPage::build(QTabWidget *tab)
     label = new QLabel(tr("授权码"));
     label->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     label->setBuddy(authCodeLe);
-    emailForm->addRow(label, authCodeLe);
+    // I86：“记住授权码”紧跟授权码字段，不再散落在 SSL 复选框之后。
+    QWidget *authField = new QWidget;
+    QHBoxLayout *authRow = new QHBoxLayout(authField);
+    authRow->setContentsMargins(0, 0, 0, 0);
+    authRow->setSpacing(6);
+    authRow->addWidget(authCodeLe, 1);
+    authRow->addWidget(authCodeToggle);
+    authRow->addWidget(keepAuthCodeCB);
+    emailForm->addRow(label, authField);
+
+    QLabel *authCodeHint = new QLabel(
+        tr("授权码不是邮箱登录密码，请在邮箱设置→POP3/SMTP 中开启并生成"));
+    authCodeHint->setObjectName(QStringLiteral("settingsHint"));
+    authCodeHint->setWordWrap(true);
+    emailForm->addRow(QString(), authCodeHint);
 
     label = new QLabel(tr("收件人"));
     label->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
@@ -294,6 +321,11 @@ void NotifySettingsPage::build(QTabWidget *tab)
     portSb->setAlignment(Qt::AlignRight);
     smtpPortLa->setBuddy(portSb);
     emailForm->addRow(smtpPortLa, portSb);
+    // I86：高级模式 SSL 与端口不强制联动（尊重自定义端口），给出常用端口提示。
+    QLabel *sslPortHint = new QLabel(tr("SSL 常用 465；非 SSL 常用 25/587"));
+    sslPortHint->setObjectName(QStringLiteral("settingsHint"));
+    emailForm->addRow(QString(), sslPortHint);
+    sslPortHint->setVisible(advanceRb->isChecked());
     vlayout->addLayout(emailForm);
     smtpDomailLa->hide();
     domainLe->hide();
@@ -306,6 +338,7 @@ void NotifySettingsPage::build(QTabWidget *tab)
             domainLe->show();
             smtpPortLa->show();
             portSb->show();
+            sslPortHint->show();
             senderLe->setPlaceholderText(tr("需要@xxx后缀"));
         } else {
             domainCB->show();
@@ -313,6 +346,7 @@ void NotifySettingsPage::build(QTabWidget *tab)
             domainLe->hide();
             smtpPortLa->hide();
             portSb->hide();
+            sslPortHint->hide();
             senderLe->setPlaceholderText(tr("不需要@xxx后缀"));
             portSb->setValue(useSsl->isChecked() ? 465 : 25);
         }
@@ -380,7 +414,6 @@ void NotifySettingsPage::build(QTabWidget *tab)
     checked = setting.value(core::kEmailNotifyKeepAuthCode,
                             true).value<bool>();
     keepAuthCodeCB->setChecked(checked);
-    vlayout->addWidget(keepAuthCodeCB);
 
     text = setting.value(core::kEmailNotifySenderMailDdress,
                                  QString()).value<QString>();
@@ -441,8 +474,8 @@ void NotifySettingsPage::build(QTabWidget *tab)
 
     // M26：按“启用邮件通知”复选框启停本页字段与测试入口，初始态同样生效。
     const QList<QWidget *> fieldWidgets = {
-        easyRb, advanceRb, senderLe, domainCB, authCodeLe, recevierLe,
-        domainLe, useSsl, portSb, keepAuthCodeCB
+        easyRb, advanceRb, senderLe, domainCB, authCodeLe, authCodeToggle,
+        recevierLe, domainLe, useSsl, portSb, keepAuthCodeCB
     };
     const auto refreshEmailEnabled = [this, notifyEmailCB, fieldWidgets]() {
         const bool enabled = notifyEmailCB->isChecked();
@@ -464,7 +497,7 @@ void NotifySettingsPage::build(QTabWidget *tab)
 
     QWidget *widget = new QWidget;
     widget->setLayout(hlayout);
-    tab->addTab(widget, tr("邮件通知"));
+    tab->addTab(widget, tr("邮件通知设置"));
 }
 
 bool NotifySettingsPage::validateReceivers(bool reportError)

@@ -26,12 +26,18 @@ NotificationService::NotificationService(net::NetworkExecutor *executor,
     , m_config(config)
     , m_log(log)
 {
+    m_ticketedDeliveryTimer.setSingleShot(true);
+    m_ticketedDeliveryTimer.setInterval(30 * 1000);
+    connect(&m_ticketedDeliveryTimer, &QTimer::timeout, this,
+            [this]() { m_ticketedDelivery = false; });
+
     // 一次发送结束（每次发送只结束一次）：结论交给界面层，措辞也在这一层。
     connect(&m_mailRequests, &MailRequestRegistry::mailFinished, this,
             [this](quint64, bool success, const QString &error, const QString &errorDetail) {
-                if (success) {
-                    emit mailStatus(_("邮件通知发送成功"));
-                } else {
+                const QString status = [&]() {
+                    if (success) {
+                        return QString(_("邮件通知发送成功"));
+                    }
                     // error 是给机器看的码（如 SMTP 的 "535"），errorDetail 才是
                     // 给人看的话（如"登录失败"）。给用户的提示以人话为主，
                     // 机器码只在有码没话时单独报，或作为补充附在后面。
@@ -43,8 +49,11 @@ NotificationService::NotificationService(net::NetworkExecutor *executor,
                     } else {
                         reason = error;
                     }
-                    emit mailStatus(_("邮件通知发送失败，错误详情%1").arg(reason));
-                }
+                    return QString(_("邮件通知发送失败，错误详情%1").arg(reason));
+                }();
+                emit mailStatus(status);
+                // I82：成功/失败摘要始终写日志；出票通知期间再汇总给主窗口。
+                reportDelivery(QStringLiteral("邮件"), success, status);
                 if (!errorDetail.isEmpty()) {
                     // 显式走 this->：成员 log() 与日志总线类型同名，不加限定
                     // 会被解析成别处的 log，编译期只报 "not captured"。
@@ -177,6 +186,10 @@ QString NotificationService::ticketedMailHtml(const core::notify::TicketedNotice
 
 void NotificationService::sendTicketedNotification(const core::notify::TicketedNotice &notice)
 {
+    // I82：打开出票通知投递窗口，渠道结果才能汇总到主窗口成功横幅。
+    // 30s 兜底关闭窗口，避免某渠道回执丢失后影响后续测试发送。
+    m_ticketedDelivery = true;
+    m_ticketedDeliveryTimer.start();
     // 文案在这里生成：net 只交出事实，模板与渠道切换不影响协议层。
     sendWxNotify(ticketedMessage(notice, m_config->paySetting.activePay));
     sendMail(ticketedMailHtml(notice));
@@ -186,6 +199,19 @@ void NotificationService::log(const QString &message)
 {
     if (m_log) {
         m_log->post(message);
+    }
+}
+
+void NotificationService::reportDelivery(const QString &channel, bool success,
+                                         const QString &message)
+{
+    // 摘要始终落日志（成功/失败都留痕），级别与事实一致。
+    if (m_log) {
+        m_log->post(QStringLiteral("[%1] %2").arg(channel, message),
+                    success ? core::LogBus::LevelInfo : core::LogBus::LevelError);
+    }
+    if (m_ticketedDelivery) {
+        emit deliveryResult(channel, success, message, true);
     }
 }
 
@@ -199,8 +225,8 @@ void NotificationService::sendMail(const QString &content)
         || m_config->notifySetting.emailNotify.receiverEmailAddress.isEmpty()
         || m_config->notifySetting.emailNotify.emailServer.isEmpty()) {
         const QString reason = _("邮件通知配置不完整，未发送：请检查发件人、授权码、收件人与SMTP服务器");
-        log(reason);
         emit mailStatus(reason);
+        reportDelivery(QStringLiteral("邮件"), false, reason);
         return;
     }
     sendMailWork(content);
@@ -233,7 +259,9 @@ void NotificationService::sendMailWork(const QString &content)
     // 两个发送共用一个，等于让第二封走进第一封的半截协议里。
     SimpleSmtpEmail *smtp = createSmtpSession();
     if (!smtp) {
-        emit mailStatus(_("邮件通知发送失败，SMTP 会话不可用"));
+        const QString reason = _("邮件通知发送失败，SMTP 会话不可用");
+        emit mailStatus(reason);
+        reportDelivery(QStringLiteral("邮件"), false, reason);
         return;
     }
 
@@ -241,7 +269,9 @@ void NotificationService::sendMailWork(const QString &content)
     const quint64 requestId = m_mailRequests.begin(smtp, app::kMailTimeoutMs);
     if (requestId == 0) {
         smtp->deleteLater();
-        emit mailStatus(_("邮件通知发送失败，SMTP 会话不可用"));
+        const QString reason = _("邮件通知发送失败，SMTP 会话不可用");
+        emit mailStatus(reason);
+        reportDelivery(QStringLiteral("邮件"), false, reason);
         return;
     }
 
@@ -266,14 +296,14 @@ void NotificationService::sendWxNotify(const QString &message)
 {
     if (!m_config->notifySetting.wxNotify.enable) {
         const QString reason = _("微信通知未启用，请先在设置中启用");
-        log(reason);
         emit wxNotifyStatus(reason);
+        reportDelivery(QStringLiteral("微信"), false, reason);
         return;
     }
     if (m_config->notifySetting.wxNotify.sendKey.isEmpty()) {
         const QString reason = _("未填写 SendKey，无法发送微信通知");
-        log(reason);
         emit wxNotifyStatus(reason);
+        reportDelivery(QStringLiteral("微信"), false, reason);
         return;
     }
     const QString key = m_config->notifySetting.wxNotify.sendKey;
@@ -294,8 +324,8 @@ void NotificationService::onWxNotifyReply(const core::WxNotifyReply &reply)
     }
     if (reply.errorCode != 0) {
         const QString message = _("消息发送失败：") + reply.errorText;
-        log(message);
         emit wxNotifyStatus(message);
+        reportDelivery(QStringLiteral("微信"), false, message);
         return;
     }
     const QString pushId = reply.pushId;
@@ -318,38 +348,38 @@ void NotificationService::onWxNotifyStatus(const core::WxNotifyStatus &status)
     }
     if (status.errorCode != 0) {
         const QString message = _("消息发送失败：") + status.errorText;
-        log(message);
         emit wxNotifyStatus(message);
+        reportDelivery(QStringLiteral("微信"), false, message);
         return;
     }
     if (!status.hasStatus) {
         // 服务端没给状态内容：状态未知，不当成失败，但也不能静默返回——
         // 界面测试按钮在等回执，必须给出“已提交未确认”的可见状态并释放按钮（M26）。
         const QString message = _("已提交，未能确认送达状态");
-        log(message);
         emit wxNotifyStatus(message);
+        reportDelivery(QStringLiteral("微信"), false, message);
         return;
     }
     if (!status.statusParsed) {
         const QString message = _("无法获取发送状态：无效数据");
-        log(message);
         emit wxNotifyStatus(message);
+        reportDelivery(QStringLiteral("微信"), false, message);
         return;
     }
     if (status.statusCode != 0) {
         if (!status.statusText.isEmpty()) {
-            log(status.statusText);
             emit wxNotifyStatus(status.statusText);
+            reportDelivery(QStringLiteral("微信"), false, status.statusText);
         } else {
             const QString fallback = _("无法获取发送状态：未知错误");
-            log(fallback);
             emit wxNotifyStatus(fallback);
+            reportDelivery(QStringLiteral("微信"), false, fallback);
         }
         return;
     }
     const QString message = _("微信通知消息发送成功");
-    log(message);
     emit wxNotifyStatus(message);
+    reportDelivery(QStringLiteral("微信"), true, message);
 }
 
 } // namespace app

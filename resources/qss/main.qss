@@ -61,11 +61,6 @@ QFrame#listSeparator {
   max-height: 1px;
 }
 
-QFrame#grabActionBar {
-  background: transparent;
-  border: none;
-}
-
 QLabel#listEmptyHint {
   color: #5B6B7C;
   background: transparent;
@@ -80,7 +75,7 @@ QLabel#checklistSection {
   color: #5B6B7C;
   font-size: 12px;
   font-weight: 600;
-  padding-top: 4px;
+  padding-top: 2px;
 }
 
 
@@ -143,6 +138,25 @@ QLabel#flowState {
   color: #2F5D8A;
   padding: 0 8px;
 }
+/* I84：流程状态按语义着色，错误/成功/busy 不再一色到底。 */
+QLabel#flowState[tone="error"] {
+  color: #B91C1C;
+  font-weight: 600;
+}
+QLabel#flowState[tone="success"] {
+  color: #177235;
+  font-weight: 600;
+}
+QLabel#flowState[tone="busy"] {
+  color: #16568C;
+  font-weight: 600;
+}
+QLabel#statusAccount,
+QLabel#statusCdn {
+  color: #5B6B7C;
+  font-size: 11px;
+  padding: 0 6px;
+}
 
 QPushButton {
   background-color: #EAF3FC;
@@ -195,6 +209,21 @@ QPushButton#cdnApplyButton[dirty="true"] {
 }
 QPushButton#cdnApplyButton[dirty="true"]:hover {
   background-color: #FDE68A;
+}
+
+/* I87：CDN 测试/摘要/启用拒绝原因按 state 语义着色。 */
+QLabel#cdnTestResult[state="success"],
+QLabel#cdnSummary[state="success"] {
+  color: #15803D;
+}
+QLabel#cdnTestResult[state="error"],
+QLabel#cdnSummary[state="error"],
+QLabel#cdnEnableHint[state="error"] {
+  color: #B91C1C;
+}
+QLabel#cdnTestResult[state="pending"],
+QLabel#cdnSummary[state="pending"] {
+  color: #16568C;
 }
 
 QPushButton#primaryButton:hover,
@@ -502,6 +531,11 @@ QDockWidget::title {
   border-bottom: 1px solid #DCE6EF;
 }
 
+/* 运行日志标题栏更紧凑：上下内边距 5px -> 2px，标题栏整体矮约 6px。 */
+QDockWidget#logDock::title {
+  padding: 2px 8px;
+}
+
 QDockWidget::close-button, QDockWidget::float-button {
   border: 1px solid transparent;
   background: transparent;
@@ -725,12 +759,29 @@ QPlainTextEdit:focus {
     border-color: #1F6FB2;
 }
 
+/* I83：运行日志与历史提交用等宽字体栈；NoWrap 与横向滚动在 LogDock 中设置。 */
+QPlainTextEdit#logBrowser,
+QPlainTextEdit#logHistoryBrowser {
+    font-family: "Cascadia Mono", "Consolas", "SF Mono", "Menlo", "DejaVu Sans Mono", monospace;
+    font-size: 10pt;
+}
+
 /* L58：过滤零命中覆盖层样式（颜色走 QSS，不在 C++ 内联 setStyleSheet）。 */
 QLabel#logFilterEmptyHint {
     color: #274B6D;
     background: transparent;
     font-size: 13px;
     padding: 12px;
+}
+
+/* I82：出票成功横幅里的通知投递失败提示。 */
+QLabel#notificationDeliveryHint {
+    color: #B91C1C;
+    font-size: 12px;
+}
+QLabel#notificationDeliveryHint:focus {
+    border-color: #1F6FB2;
+    outline: none;
 }
 
 QLabel#payMethodTitle {
@@ -1174,6 +1225,15 @@ QLabel#candidateDateDuplicateHint[state="error"] {
 QScrollArea {
     border: none;
     background: transparent;
+}
+
+QScrollArea#listChecklistScroll > QWidget > QWidget {
+    background: transparent;
+}
+
+QScrollArea#listChecklistScroll QPushButton#linkButton {
+    min-height: 20px;
+    padding: 2px 6px;
 }
 
 QTabWidget::pane {

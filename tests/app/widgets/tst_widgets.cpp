@@ -1,10 +1,13 @@
 #include <QApplication>
 #include <QAbstractButton>
+#include <QAccessible>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFileInfo>
+#include <QFile>
+#include <QFont>
 #include <QLibraryInfo>
 #include <QLabel>
 #include <QLineEdit>
@@ -47,6 +50,7 @@
 #include "app/views/dialogs/seatdialog.h"
 #include "app/views/dialogs/selltimequerydialog.h"
 #include "app/charts/linechart.h"
+#include "app/views/widgets/dpiaware.h"
 #include "app/presentation/station_completion_index.h"
 #include "app/views/dialogs/seattypedialog.h"
 #include "app/views/dialogs/trainnodialog.h"
@@ -204,6 +208,17 @@ void seedSelection(SelectionModel &model)
     model.selectTrains(keysOf({QStringLiteral("G1"), QStringLiteral("G2"), QStringLiteral("G3")}));
 }
 
+// I93：QSS 加载期的解析警告捕获（仅作用于 setStyleSheet 期间）。
+QStringList g_qssWarnings;
+void qssWarningHandler(QtMsgType type, const QMessageLogContext &, const QString &msg)
+{
+    if (type == QtWarningMsg
+        && (msg.contains(QStringLiteral("stylesheet"), Qt::CaseInsensitive)
+            || msg.contains(QStringLiteral("Could not parse"), Qt::CaseInsensitive))) {
+        g_qssWarnings.append(msg);
+    }
+}
+
 } // namespace
 
 class TstWidgets : public QObject
@@ -297,6 +312,14 @@ private slots:
     void buttonDelegateTooltipsAndHoverPressedSelectedColorsWork();
     void payMultiAreaLabelSelectionSyncsPropertyAndAccessibility();
     void selectionDialogsShowGrabLockHintAndStrategyNextRoundTooltips();
+    // I93：QSS 资源在控件测试中加载且无解析警告，关键 ID/无障碍/DPI 契约成立。
+    void qssLoadsKeySelectorsWithoutParseWarnings();
+    // M30/I90/I91：时延图左新（0）右旧（8）、Y 水平网格、摘要与最大值定标。
+    void lineChartReverseAxisGridSummaryAndCap();
+    // I87：CDN 无选中节点时阻断应用、请求期间按钮禁用、状态语义色。
+    void cdnSettingsPageStatusAndEmptyApplyBlocked();
+    // I85/I93：DPI 尺寸钳制纯函数与无障碍 Alert 事件。
+    void dpiClampPixelsAndAccessibleAlert();
 };
 
 void TstWidgets::reorderEmitsOrderChangedOnlyWhenMoved()
@@ -537,6 +560,10 @@ void TstWidgets::cdnSettingsPageStateAndTerminalFeedback()
 {
     ConfigData config;
     core::ConfigService service;
+    // 测试隔离：ConfigService 背后是 QSettings，清掉 CDN 键避免上一次运行残留选中节点。
+    service.remove(core::kCdnProxySelectedIp);
+    service.remove(core::kCdnProxyEnabled);
+    service.remove(core::kCdnProxyIpList);
     QTabWidget tabs;
     app::CdnSettingsPage page(service, &config, nullptr);
     page.build(&tabs);
@@ -557,10 +584,11 @@ void TstWidgets::cdnSettingsPageStateAndTerminalFeedback()
         }
     }
     QVERIFY(testPb != nullptr && applyPb != nullptr);
-    // 布局添加顺序：hint → m_summary → m_testResult，三者共用 settingsHint 样式名。
-    const QList<QLabel *> hints = root->findChildren<QLabel *>(QStringLiteral("settingsHint"));
-    QVERIFY(hints.size() >= 3);
-    QLabel *result = hints.at(2);
+    // I87：hint 用 settingsHint，摘要与测试结果分别用 cdnSummary / cdnTestResult 语义 objectName。
+    QVERIFY(root->findChild<QLabel *>(QStringLiteral("settingsHint")) != nullptr);
+    QVERIFY(root->findChild<QLabel *>(QStringLiteral("cdnSummary")) != nullptr);
+    QLabel *result = root->findChild<QLabel *>(QStringLiteral("cdnTestResult"));
+    QVERIFY(result != nullptr);
 
     // M-13：默认关闭态仍可编辑、测试；按钮可用，不会出现「输入全禁用但按钮可点」的死路。
     QVERIFY(!enableCb->isChecked());
@@ -2759,6 +2787,132 @@ void TstWidgets::sellTimeDialogPresentationAndRelayHourBoundary()
 
 
 
+void TstWidgets::qssLoadsKeySelectorsWithoutParseWarnings()
+{
+    QFile f(QStringLiteral(":/res/main.qss"));
+    QVERIFY2(f.open(QFile::ReadOnly), "控件测试目标必须携带 resources.qrc");
+    const QString qss = QString::fromUtf8(f.readAll());
+    QVERIFY(!qss.isEmpty());
+    for (const QString &selector : {
+             QStringLiteral("QPlainTextEdit#logBrowser"),
+             QStringLiteral("QPlainTextEdit#logHistoryBrowser"),
+             QStringLiteral("QToolButton#moreButton::menu-indicator"),
+             QStringLiteral("QToolButton#headerMoreButton::menu-indicator"),
+             QStringLiteral("QLabel#flowState[tone=\"error\"]"),
+             QStringLiteral("QLabel#flowState[tone=\"success\"]"),
+             QStringLiteral("QLabel#flowState[tone=\"busy\"]"),
+             QStringLiteral("QLabel#refreshHint"),
+             QStringLiteral("QLabel#notificationDeliveryHint"),
+             QStringLiteral("QPushButton#cdnApplyButton[dirty=\"true\"]"),
+             QStringLiteral("QLabel#statusAccount"),
+             QStringLiteral("QLabel#statusCdn"),
+             QStringLiteral("QLabel#chartSummary"),
+         }) {
+        QVERIFY2(qss.contains(selector), qPrintable(QStringLiteral("缺少 QSS 选择器：") + selector));
+    }
+    QVERIFY(!qss.contains(QStringLiteral("image: none")));
+    qApp->setStyleSheet(qss);
+}
+
+void TstWidgets::lineChartReverseAxisGridSummaryAndCap()
+{
+    LineChartView chart;
+    QChartView *cv = chart.findChild<QChartView *>();
+    QVERIFY(cv != nullptr && cv->chart() != nullptr);
+    QList<QAbstractAxis *> hAxes = cv->chart()->axes(Qt::Horizontal);
+    QVERIFY(!hAxes.isEmpty());
+    auto *hAxis = qobject_cast<QValueAxis *>(hAxes[0]);
+    QVERIFY(hAxis != nullptr);
+    QVERIFY(!hAxis->isReverse());  // 左 0（最新）→ 右 8（旧），数据与 tooltip 索引不变
+    QCOMPARE(hAxis->tickInterval(), 2);
+    QVERIFY(!hAxis->isGridLineVisible());
+
+    QList<QAbstractAxis *> vAxes = cv->chart()->axes(Qt::Vertical);
+    QVERIFY(!vAxes.isEmpty());
+    auto *vAxis = qobject_cast<QValueAxis *>(vAxes[0]);
+    QVERIFY(vAxis != nullptr && vAxis->isGridLineVisible());  // I90：Y 浅色水平网格
+    QCOMPARE(vAxis->gridLineColor(), QColor(QStringLiteral("#E5E7EB")));
+
+    chart.update(5000);
+    // I91：ceil(5000*1.15/20)*20 = 5750，留 15% 余量且不压扁毛刺。
+    QVERIFY(vAxis->max() >= 5750);
+    QLabel *summary = chart.findChild<QLabel *>(QStringLiteral("chartSummary"));
+    QVERIFY(summary != nullptr);
+    QVERIFY2(summary->text().contains(QStringLiteral("最新 5000 ms")), qPrintable(summary->text()));
+    QVERIFY(summary->text().contains(QStringLiteral("均值 5000 ms")));
+    QVERIFY(summary->text().contains(QStringLiteral("最高 5000 ms")));
+    QVERIFY(!chart.accessibleDescription().isEmpty());
+    QCOMPARE(cv->accessibleDescription(), chart.accessibleDescription());
+
+    // 防残留像素回归：全视口重绘 + replace 原地替换点集（连续多次更新后点数不超窗口 9 个）。
+    QCOMPARE(cv->viewportUpdateMode(), QGraphicsView::FullViewportUpdate);
+    for (int i = 0; i < 20; ++i) {
+        chart.update(100 + i * 37);
+    }
+    QLineSeries *ls = qobject_cast<QLineSeries *>(cv->chart()->series().value(0));
+    QVERIFY(ls != nullptr);
+    QCOMPARE(ls->points().size(), 9);
+}
+
+void TstWidgets::cdnSettingsPageStatusAndEmptyApplyBlocked()
+{
+    ConfigData config;
+    core::ConfigService settings;
+    settings.remove(core::kCdnProxySelectedIp);
+    settings.remove(core::kCdnProxyEnabled);
+    settings.remove(core::kCdnProxyIpList);
+    app::CdnSettingsPage page(settings, &config, nullptr);
+    QTabWidget tabs;
+    page.build(&tabs);
+    QCOMPARE(tabs.tabText(tabs.count() - 1), QStringLiteral("CDN 设置"));
+    QWidget *root = tabs.widget(0);
+    QVERIFY(root != nullptr);
+    QLabel *status = root->findChild<QLabel *>(QStringLiteral("cdnTestResult"));
+    QLabel *reject = root->findChild<QLabel *>(QStringLiteral("cdnEnableHint"));
+    QPushButton *apply = root->findChild<QPushButton *>(QStringLiteral("cdnApplyButton"));
+    QVERIFY(status != nullptr && reject != nullptr && apply != nullptr);
+
+    QSignalSpy spy(&page, &app::CdnSettingsPage::cdnConfigChanged);
+    apply->click();
+    QCOMPARE(spy.count(), 0);  // I87：无选中节点阻断应用
+    QCOMPARE(status->property("state").toString(), QStringLiteral("error"));
+
+    QPushButton *testPb = nullptr;
+    for (QPushButton *b : root->findChildren<QPushButton *>()) {
+        if (b->text() == QStringLiteral("测试节点")) {
+            testPb = b;
+            break;
+        }
+    }
+    QVERIFY(testPb != nullptr);
+    testPb->click();
+    QVERIFY(!testPb->isEnabled());  // I87：请求期间禁用测试/应用按钮
+    QVERIFY(!apply->isEnabled());
+    QCOMPARE(testPb->text(), QStringLiteral("测试中…"));
+    QCOMPARE(status->property("state").toString(), QStringLiteral("pending"));
+    page.showTestResult({QStringLiteral("1.2.3.4")}, {});
+    QVERIFY(testPb->isEnabled() && apply->isEnabled());
+    QCOMPARE(status->property("state").toString(), QStringLiteral("success"));
+}
+
+void TstWidgets::dpiClampPixelsAndAccessibleAlert()
+{
+    QCOMPARE(app::dpiClampPixelSize(32, 1.0), 32);
+    QCOMPARE(app::dpiClampPixelSize(32, 1.5), 48);
+    QCOMPARE(app::dpiClampPixelSize(32, 2.0), 64);
+    QCOMPARE(app::dpiClampPixelSize(32, 0.0), 32);
+    QCOMPARE(app::dpiClampPixelSize(0, 2.0), 2);
+
+    QLabel label;
+    label.setAccessibleName(QStringLiteral("自动刷新状态"));
+    label.setAccessibleDescription(QStringLiteral("已关闭"));
+    QCOMPARE(label.accessibleName(), QStringLiteral("自动刷新状态"));
+    if (QAccessible::isActive()) {
+        QAccessibleEvent event(&label, QAccessible::Alert);
+        QAccessible::updateAccessibility(&event);
+    }
+}
+
 int main(int argc, char *argv[])
 {
     // CI 没有显示服务器：控件测试固定用 offscreen 平台插件。
@@ -2770,8 +2924,24 @@ int main(int argc, char *argv[])
     QCoreApplication::setOrganizationName(QStringLiteral("12306-yunying-tests"));
     QCoreApplication::setApplicationName(QStringLiteral("tst_widgets"));
 
+    // I93：控件测试真正加载 app 的 QSS 资源，并捕获解析警告。
+    g_qssWarnings.clear();
+    QtMessageHandler previousHandler = qInstallMessageHandler(qssWarningHandler);
+    QFile qssFile(QStringLiteral(":/res/main.qss"));
+    if (qssFile.open(QFile::ReadOnly)) {
+        app.setStyleSheet(QString::fromUtf8(qssFile.readAll()));
+    }
+    qInstallMessageHandler(previousHandler);
+
     TstWidgets testCase;
-    return QTest::qExec(&testCase, argc, argv);
+    const int result = QTest::qExec(&testCase, argc, argv);
+    if (!g_qssWarnings.isEmpty()) {
+        for (const QString &w : g_qssWarnings) {
+            qWarning("QSS 解析警告: %s", qPrintable(w));
+        }
+        return 1;
+    }
+    return result;
 }
 
 #include "tst_widgets.moc"

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""守住布局与响应式契约（C 组 M4/M17/M19/M20/M21）。
+"""守住布局与响应式契约（C 组 M4/M17/M19/M20/M21 与 I80 开关语义）。
 
-  - M19：grabTicketPb 固定在结果区底部动作栏，不再放进可折叠的 listLayout；
-    清单显隐由 syncListPanelVisibility() 按“宽度 + m_listUserVisible”统一推导，
-    自动折叠不把“清单”偏好开关置为未勾选，并给一次性 Toast（提及 Ctrl+Enter）。
+  - M19（不含按钮外移，按需求保留在 listLayout）+ I80：清单显隐由
+    syncListPanelVisibility() 按“窗口宽度 + m_listUserVisible”统一推导；
+    自动折叠保持开关勾选、文案显式提示“已折叠（窄窗口）”并给一次性 Toast。
   - M17：摘要列角色/ToolTip/配色用 setDataIfChanged 写在文本守卫之外；
     applyShowType() 同步更新摘要 ToolTip；摘要默认列宽 280。
   - M20：DoubleListWidget 六箭头用 #iconButton 28×28、iconSize 20，并有键盘方向键与空列表提示。
@@ -55,16 +55,12 @@ def findings_from_texts(texts: dict[str, str]) -> list[str]:
     sp = strip_comments(texts.get("selectionpanel", ""))
     qss = texts.get("qss", "")
 
-    # M19
-    if re.search(r"listLayout->addWidget\(\s*grabTicketPb", mw):
-        problems.append("mainwindow.cpp: grabTicketPb 不得放进可折叠的 listLayout（M19）")
-    if "grabActionBar" not in mw or not re.search(r"addWidget\(\s*grabTicketPb", mw):
-        problems.append("mainwindow.cpp: grabTicketPb 未放入结果区固定动作栏 grabActionBar（M19）")
+    # M19（清单显隐推导与提示；按钮位置按用户要求保留在清单内，不作约束）+ I80
     sync = function_body(mw, "void MainWindow::syncListPanelVisibility")
     if not sync or "m_listPanel->setVisible(m_listUserVisible && !compact)" not in sync \
             or "m_listToggle->setChecked(m_listUserVisible)" not in sync \
-            or "showToast" not in sync:
-        problems.append("mainwindow.cpp syncListPanelVisibility(): 须按宽度+偏好统一推导并给提示（M19）")
+            or "已折叠（窄窗口）" not in sync or "showToast" not in sync:
+        problems.append("mainwindow.cpp syncListPanelVisibility(): 须按宽度+偏好统一推导并给折叠文案/Toast（M19/I80）")
     resize = function_body(mw, "void MainWindow::resizeEvent")
     if "syncListPanelVisibility(true)" not in resize or "m_listToggle->setChecked(false)" in resize:
         problems.append("mainwindow.cpp resizeEvent(): 必须走 syncListPanelVisibility 统一推导（M19）")
@@ -98,8 +94,8 @@ def findings_from_texts(texts: dict[str, str]) -> list[str]:
         problems.append("doublelistwidget.cpp: 缺少方向键移动支持（M20）")
     if "refreshEmptyHints" not in dl:
         problems.append("doublelistwidget.cpp: 缺少空列表占位刷新（M20）")
-    if "QLabel#listEmptyHint" not in qss or "QFrame#grabActionBar" not in qss:
-        problems.append("main.qss: 缺少 listEmptyHint 或 grabActionBar 样式（M19/M20）")
+    if "QLabel#listEmptyHint" not in qss:
+        problems.append("main.qss: 缺少 listEmptyHint 样式（M20）")
 
     # M21
     if "void ElidedLabel::setHint" not in sp or "m_candidateStatus->setToolTip(" in sp \
@@ -166,11 +162,11 @@ def selftest() -> bool:
             void MainWindow::syncListPanelVisibility(bool allowToast) {
                 m_listPanel->setVisible(m_listUserVisible && !compact);
                 m_listToggle->setChecked(m_listUserVisible);
+                m_listToggle->setText(compact ? tr("抢票清单·已折叠（窄窗口）") : tr("抢票清单"));
                 showToast(m);
             }
             void MainWindow::resizeEvent(QResizeEvent *event) { syncListPanelVisibility(true); }
             void MainWindow::restoreUiState() { m_uiRestored = true; syncListPanelVisibility(false); }
-            void f() { QHBoxLayout *l = new QHBoxLayout; l->addWidget(grabTicketPb); grabActionBar->setObjectName("grabActionBar"); }
         """,
         "parts": """
             void ToastPresenter::showNow(const S &m) { m_label->adjustSize(); m_label->show(); relocate(); m_label->raise(); }
@@ -205,15 +201,15 @@ def selftest() -> bool:
             bool DoubleListWidget::eventFilter() { if (k == Qt::Key_Right) {} return false; }
         """,
         "selectionpanel": "void ElidedLabel::setHint(const QString &h) { m_hint = h; }",
-        "qss": "QLabel#listEmptyHint { color: #5B6B7C; } QFrame#grabActionBar { background: transparent; }",
+        "qss": "QLabel#listEmptyHint { color: #5B6B7C; }",
     }
     base = findings_from_texts(good)
     if base:
         print("SELFTEST: 合法样本未通过：", base)
         return False
     cases = [
-        ("M19 抢票按钮放回折叠栏", "mainwindow", "l->addWidget(grabTicketPb);", "listLayout->addWidget(grabTicketPb); l->addWidget(grabTicketPb);"),
         ("M19 开关被改为未勾选", "mainwindow", "m_listToggle->setChecked(m_listUserVisible);", "m_listToggle->setChecked(false);"),
+        ("I80 去掉折叠文案提示", "mainwindow", "已折叠（窄窗口）", "窄窗折叠"),
         ("M17 加回文本守卫", "traintablewidget", "setDataIfChanged(", "if (shownText(index) != summary) { setDataIfChanged("),
         ("M17 列宽退回", "traintablecontroller", ": 280)", ": 220)"),
         ("M20 漏 iconButton", "doublelist", 'b->setObjectName(QStringLiteral("iconButton"));', ""),
@@ -254,7 +250,7 @@ def main() -> int:
         for p in problems:
             print("  " + p)
         return 1
-    print("OK: 窄窗抢票入口、摘要列、双列按钮、tooltip 与筛选空态契约完整")
+    print("OK: 窄窗清单开关推导、摘要列、双列按钮、tooltip 与筛选空态契约完整")
     return 0
 
 

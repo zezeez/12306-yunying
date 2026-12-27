@@ -93,13 +93,14 @@ void SettingDialog::setUp()
     connect(m_cdnPage, &app::CdnSettingsPage::cdnRegionDnsRequested,
             this, &SettingDialog::cdnRegionDnsRequested);
 
+    // I88：七个一级页统一「XX 设置」命名，按主流程→支付→通知→工具（CDN）排序。
     m_generalPage->build(m_tabWidget);
     m_grabPage->build(m_tabWidget);
     m_candidatePage->build(m_tabWidget);
-    m_cdnPage->build(m_tabWidget);
     m_payPage->build(m_tabWidget);
     m_notifyPage->build(m_tabWidget);
     m_wxNotifyPage->build(m_tabWidget);
+    m_cdnPage->build(m_tabWidget);
 
     // 每个分区都可能比窗口高：统一套一层滚动区，小屏和系统大字体下也能用。
     const int pageCount = m_tabWidget->count();
@@ -284,11 +285,14 @@ void SettingDialog::showSettingsPage(const QString &pageKey)
     if (m_tabWidget == nullptr) {
         return;
     }
+    // I88：needle 与七个页签的实际命名一一对应，改名必须同步这里。
     const QString needle = pageKey == QLatin1String("general") ? tr("一般设置")
                          : pageKey == QLatin1String("grab") ? tr("抢票设置")
-                         : pageKey == QLatin1String("candidate") ? tr("候补")
-                         : pageKey == QLatin1String("pay") ? tr("支付")
-                         : pageKey == QLatin1String("cdn") ? tr("CDN设置")
+                         : pageKey == QLatin1String("candidate") ? tr("候补设置")
+                         : pageKey == QLatin1String("pay") ? tr("支付设置")
+                         : pageKey == QLatin1String("cdn") ? tr("CDN 设置")
+                         : pageKey == QLatin1String("notify") ? tr("邮件通知设置")
+                         : pageKey == QLatin1String("wxnotify") ? tr("微信通知设置")
                          : QString();
     if (!needle.isEmpty()) {
         for (int i = 0; i < m_tabWidget->count(); ++i) {
