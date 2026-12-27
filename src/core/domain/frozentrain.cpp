@@ -26,6 +26,16 @@ QSet<core::TrainIdentifyKey> FrozenTrain::snapshot() const
     return result;
 }
 
+QMap<core::TrainIdentifyKey, int> FrozenTrain::remainingSnapshot() const
+{
+    return frozenTrain;
+}
+
+void FrozenTrain::clear()
+{
+    frozenTrain.clear();
+}
+
 bool FrozenTrain::tick()
 {
     for (auto it = frozenTrain.begin(); it != frozenTrain.end();) {

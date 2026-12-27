@@ -29,6 +29,7 @@ class QueryTicket : public IQueryService, public net::ProtocolClient
     Q_OBJECT
 
 public:
+    ~QueryTicket() override;
     void leftTicketInit() override;
     void queryTicket(const core::analysis::AnalysisRequest &input) override;
     bool tryBeginTicketQuery() override;
@@ -50,6 +51,9 @@ public:
                                 const QMap<QString, QString> &trainNoMap,
                                 const QList<QString> &selectedSeatType,
                                 int passengerCount) override;
+    void requestFrozenTrainSnapshot() override;
+    void removeFrozenTrains(const QList<core::TrainIdentifyKey> &trainKeys) override;
+    void clearFrozenTrains() override;
 
     // 组合根专用：把「谁真正执行经停查询」接进来（见 NetworkStack）。
     void setMidStationRestarter(std::function<void(const QList<core::TrainIdentifyKey> &,

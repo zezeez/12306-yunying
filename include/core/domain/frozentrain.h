@@ -26,6 +26,10 @@ public:
     bool queryTrainIsFrozen(const core::TrainIdentifyKey &trainKey) const;
     // 给 SelectionContext 用的值快照：一次拷贝，分析期间不再读这张活表。
     QSet<core::TrainIdentifyKey> snapshot() const;
+    // 带剩余秒数的值快照（供界面展示冻结列表与倒计时）。
+    QMap<core::TrainIdentifyKey, int> remainingSnapshot() const;
+    // 手动解冻：清空整张表。
+    void clear();
 
     // 由 net 层的定时器调用：所有剩余秒数减一，清除到期项。
     // 返回 true 表示仍有未到期的冻结车次（false 时调用方可停止计时器）。

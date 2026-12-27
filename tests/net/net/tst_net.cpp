@@ -89,6 +89,7 @@ private slots:
     void networkStackShutdownIsIdempotent();
     void networkStackExposesNarrowDependencies();
     void frozenTrainStaysPureValueWithNetDrivenTimer();
+    void frozenTrainRemainingSnapshotNotifierAndManualRemoval();
     void networkStackIgnoresPostAfterShutdown();
     // M-05：同配置探测失败/助手未就绪时，缓存不得短路后续重试。
     void networkStackRetriesSameCdnConfigAfterProbeFailure();
@@ -792,6 +793,52 @@ void TestNet::frozenTrainStaysPureValueWithNetDrivenTimer()
     QVERIFY(!state.tickFrozenTrains());
     QVERIFY(state.frozenTrain().snapshot().isEmpty());
     QVERIFY(!state.frozenTrain().queryTrainIsFrozen(g1));
+}
+
+void TestNet::frozenTrainRemainingSnapshotNotifierAndManualRemoval()
+{
+    net::QueryProtocolState state;
+    int timerStarts = 0;
+    state.setFrozenTimerStarter([&timerStarts]() { ++timerStarts; });
+
+    QList<QMap<core::TrainIdentifyKey, int>> broadcasts;
+    state.setFrozenChangedNotifier([&]() {
+        broadcasts.append(state.frozenTrain().remainingSnapshot());
+    });
+
+    const core::TrainIdentifyKey g1(QStringLiteral("G1"),
+                                    QStringLiteral("北京南"), QStringLiteral("上海虹桥"));
+    const core::TrainIdentifyKey g2(QStringLiteral("D2"),
+                                    QStringLiteral("北京南"), QStringLiteral("天津"));
+
+    state.addFrozenTrain(g1, 3);
+    QCOMPARE(timerStarts, 1);
+    QCOMPARE(broadcasts.size(), 1);
+    QCOMPARE(broadcasts.last().value(g1), 3);
+
+    state.addFrozenTrain(g2, 2);
+    QCOMPARE(broadcasts.last().size(), 2);
+    QCOMPARE(broadcasts.last().value(g2), 2);
+    // 原有 QSet 快照语义保持不变，剩余秒数由 remainingSnapshot 单独提供。
+    QCOMPARE(state.frozenTrain().snapshot(), QSet<core::TrainIdentifyKey>({g1, g2}));
+
+    QVERIFY(state.tickFrozenTrains());
+    QCOMPARE(broadcasts.last().value(g1), 2);
+    QCOMPARE(broadcasts.last().value(g2), 1);
+
+    // 手动解冻一个键：立即广播剩余表。
+    state.removeFrozenTrain(g1);
+    QCOMPARE(broadcasts.size(), 4);
+    QVERIFY(!broadcasts.last().contains(g1));
+    QCOMPARE(broadcasts.last().size(), 1);
+
+    // 清空：广播空 Map，随后 tick 返回 false 让调用方停表。
+    state.clearFrozenTrains();
+    QCOMPARE(broadcasts.size(), 5);
+    QVERIFY(broadcasts.last().isEmpty());
+    QVERIFY(!state.tickFrozenTrains());
+    QCOMPARE(broadcasts.size(), 6);
+    QVERIFY(broadcasts.last().isEmpty());
 }
 
 namespace {

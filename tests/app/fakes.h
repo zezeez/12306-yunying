@@ -108,6 +108,16 @@ public:
     void queryLcTime(const QString &, const QString &, quint64) override {}
     void restartMidStationQuery(const QList<core::TrainIdentifyKey> &, const QMap<QString, QString> &,
                                 const QList<QString> &, int) override {}
+    void requestFrozenTrainSnapshot() override { ++frozenSnapshotRequests; }
+    void removeFrozenTrains(const QList<core::TrainIdentifyKey> &keys) override
+    {
+        frozenRemovedKeys.append(keys);
+    }
+    void clearFrozenTrains() override { ++frozenClearCalls; }
+
+    int frozenSnapshotRequests = 0;
+    QList<core::TrainIdentifyKey> frozenRemovedKeys;
+    int frozenClearCalls = 0;
 };
 
 class FakeUpgradeController : public IUpgradeController

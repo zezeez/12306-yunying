@@ -43,20 +43,54 @@ public:
         if (m_frozenTrain.addFrozenTrain(trainKey, seconds) && m_frozenTimerStarter) {
             m_frozenTimerStarter();
         }
+        notifyFrozenChanged();
+    }
+
+    // 手动解冻：移除指定车次或清空全表，立即广播最新快照给界面。
+    void removeFrozenTrain(const core::TrainIdentifyKey &trainKey)
+    {
+        m_frozenTrain.removeFrozenTrain(trainKey);
+        notifyFrozenChanged();
+    }
+
+    void clearFrozenTrains()
+    {
+        m_frozenTrain.clear();
+        notifyFrozenChanged();
     }
 
     // net 层 1Hz 定时器调用：推进冻结表；返回 false 时调用方应停止计时器。
-    bool tickFrozenTrains() { return m_frozenTrain.tick(); }
+    // 最后一拍即使表已清空也要广播一次空快照，让界面及时清掉到期行。
+    bool tickFrozenTrains()
+    {
+        const bool more = m_frozenTrain.tick();
+        notifyFrozenChanged();
+        return more;
+    }
 
     void setFrozenTimerStarter(std::function<void()> starter)
     {
         m_frozenTimerStarter = std::move(starter);
     }
 
+    // 冻结表内容变化回调（只在网络线程触发）：由 QueryTicket 订阅并转成跨线程信号。
+    void setFrozenChangedNotifier(std::function<void()> notifier)
+    {
+        m_frozenChangedNotifier = std::move(notifier);
+    }
+
 private:
+    void notifyFrozenChanged()
+    {
+        if (m_frozenChangedNotifier) {
+            m_frozenChangedNotifier();
+        }
+    }
+
     QString m_leftTicketUrl;
     FrozenTrain m_frozenTrain;
     std::function<void()> m_frozenTimerStarter;
+    std::function<void()> m_frozenChangedNotifier;
 };
 
 } // namespace net

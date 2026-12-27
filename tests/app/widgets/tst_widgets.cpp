@@ -51,6 +51,8 @@
 #include "app/views/dialogs/seatdialog.h"
 #include "app/views/dialogs/selltimequerydialog.h"
 #include "app/charts/linechart.h"
+#include "app/views/dialogs/frozentraindialog.h"
+#include <QTableWidget>
 #include "app/views/widgets/dpiaware.h"
 #include "app/presentation/station_completion_index.h"
 #include "app/views/dialogs/seattypedialog.h"
@@ -144,6 +146,16 @@ public:
     void restartMidStationQuery(const QList<core::TrainIdentifyKey> &,
                                 const QMap<QString, QString> &,
                                 const QList<QString> &, int) override {}
+    void requestFrozenTrainSnapshot() override { ++frozenSnapshotRequests; }
+    void removeFrozenTrains(const QList<core::TrainIdentifyKey> &keys) override
+    {
+        removedFrozenKeys.append(keys);
+    }
+    void clearFrozenTrains() override { ++clearFrozenCalls; }
+
+    int frozenSnapshotRequests = 0;
+    QList<core::TrainIdentifyKey> removedFrozenKeys;
+    int clearFrozenCalls = 0;
 };
 
 namespace {
@@ -292,6 +304,7 @@ private slots:
     void filterAllHiddenShowsAdjustPlaceholder();
     // M7/M30：内嵌时延图 Esc 不隐藏图表；单采样点显示标记点且横轴两侧留白。
     void lineChartEmbeddedEscDoesNotHideAndSinglePointVisible();
+    void frozenTrainDialogRendersUnfreezesAndPreservesSelection();
     // M18：补全弹层显式选中首行；Enter 提交并发起查询，Esc 只关弹层，Tab 提交并转焦点。
     void completerPopupEnterEscTabBehave();
     // M22：选座切席别/清空同步座位图标、selected 属性与无障碍描述；按钮改“完成”。
@@ -1582,6 +1595,68 @@ void TstWidgets::lineChartEmbeddedEscDoesNotHideAndSinglePointVisible()
     QVERIFY(topLevel.isWindow());
     topLevel.reject();
     QVERIFY(!topLevel.isVisible());
+}
+
+void TstWidgets::frozenTrainDialogRendersUnfreezesAndPreservesSelection()
+{
+    net::NetworkExecutor executor;
+    FakeQueryServiceForWidgetsTest query;
+    FrozenTrainDialog dialog(&executor, &query);
+
+    auto *table = dialog.findChild<QTableWidget *>(QStringLiteral("frozenTrainTable"));
+    auto *status = dialog.findChild<QLabel *>(QStringLiteral("frozenTrainStatusLabel"));
+    auto *unfreezeBtn = dialog.findChild<QPushButton *>(QStringLiteral("unfreezeSelectedButton"));
+    auto *clearBtn = dialog.findChild<QPushButton *>(QStringLiteral("unfreezeAllButton"));
+    QVERIFY(table != nullptr && status != nullptr && unfreezeBtn != nullptr && clearBtn != nullptr);
+    QCOMPARE(table->rowCount(), 0);
+    QVERIFY(!unfreezeBtn->isEnabled());
+    QVERIFY(!clearBtn->isEnabled());
+
+    const core::TrainIdentifyKey g1(QStringLiteral("G1"),
+                                    QStringLiteral("北京南"), QStringLiteral("上海虹桥"));
+    const core::TrainIdentifyKey g2(QStringLiteral("D2"),
+                                    QStringLiteral("北京南"), QStringLiteral("天津"));
+    emit query.frozenTrainsUpdated({{g1, 30}, {g2, 12}});
+    QTRY_COMPARE_WITH_TIMEOUT(table->rowCount(), 2, 1000);
+
+    // 找到 D2 所在行并选中，再推一次倒计时快照，选中态应保留且秒数更新。
+    int d2Row = -1;
+    for (int r = 0; r < table->rowCount(); ++r) {
+        if (table->item(r, 0)->text() == QStringLiteral("D2")) {
+            d2Row = r;
+        }
+    }
+    QVERIFY(d2Row >= 0);
+    table->selectRow(d2Row);
+    QVERIFY(unfreezeBtn->isEnabled());
+    QVERIFY(clearBtn->isEnabled());
+
+    emit query.frozenTrainsUpdated({{g1, 29}, {g2, 11}});
+    QTRY_VERIFY_WITH_TIMEOUT(table->item(0, 3)->text() == QStringLiteral("29 秒")
+                                 || table->item(1, 3)->text() == QStringLiteral("29 秒"), 1000);
+    unfreezeBtn->click();
+    QCOMPARE(query.removedFrozenKeys, QList<core::TrainIdentifyKey>{g2});
+
+    // 模拟网络侧移除后的推送：D2 消失，无选中时禁用解除选中。
+    emit query.frozenTrainsUpdated({{g1, 28}});
+    QTRY_COMPARE_WITH_TIMEOUT(table->rowCount(), 1, 1000);
+    QVERIFY(!unfreezeBtn->isEnabled());
+    QVERIFY(clearBtn->isEnabled());
+
+    clearBtn->click();
+    QCOMPARE(query.clearFrozenCalls, 1);
+
+    emit query.frozenTrainsUpdated({});
+    QTRY_COMPARE_WITH_TIMEOUT(table->rowCount(), 0, 1000);
+    QCOMPARE(status->text(), QStringLiteral("当前没有冻结车次"));
+    QVERIFY(!clearBtn->isEnabled());
+
+    // 打开窗口时主动拉取一次快照（refresh 经 executor 投递到 query）。
+    const int beforeShowRequests = query.frozenSnapshotRequests;
+    dialog.show();
+    QCoreApplication::processEvents();
+    QVERIFY(query.frozenSnapshotRequests > beforeShowRequests);
+    dialog.close();
 }
 
 void TstWidgets::completerPopupEnterEscTabBehave()

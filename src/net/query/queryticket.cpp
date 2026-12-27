@@ -40,6 +40,13 @@ QueryTicket::QueryTicket(HttpTransport &http, NetMetrics &metrics, core::LogBus 
     qRegisterMetaType<core::analysis::FlowCommands>("core::analysis::FlowCommands");
     // 冻结车次变化要跨线程送到界面线程，键是结构化类型，必须注册过。
     qRegisterMetaType<core::TrainIdentifyKey>("core::TrainIdentifyKey");
+    qRegisterMetaType<QMap<core::TrainIdentifyKey, int>>(
+        "QMap<core::TrainIdentifyKey, int>");
+    // 冻结表（含下单侧写入与 1Hz 倒计时、手动解冻）都在网络线程推进：统一在这里转成
+    // IQueryService::frozenTrainsUpdated 值快照信号，界面用 QueuedConnection 接收。
+    m_state.setFrozenChangedNotifier([this]() {
+        emit frozenTrainsUpdated(m_state.frozenTrain().remainingSnapshot());
+    });
     // 这几个载荷也是结构化类型，同样要注册过，否则排队连接会静默丢掉信号。
     qRegisterMetaType<core::StopStationTable>("core::StopStationTable");
     qRegisterMetaType<core::SaleTimeStations>("core::SaleTimeStations");
@@ -47,6 +54,11 @@ QueryTicket::QueryTicket(HttpTransport &http, NetMetrics &metrics, core::LogBus 
     qRegisterMetaType<core::RelayTimeList>("core::RelayTimeList");
     // 结构化反馈跨线程送到界面线程，同样必须注册，否则队列连接会丢弃。
     qRegisterMetaType<core::FeedbackMessage>("core::FeedbackMessage");
+}
+
+QueryTicket::~QueryTicket()
+{
+    m_state.setFrozenChangedNotifier(nullptr);
 }
 
 net::ProtocolClient::ConfigSnapshot QueryTicket::config() const
@@ -607,6 +619,37 @@ void QueryTicket::queryLcTimeReply(QNetworkReply *reply, quint64 serial, quint64
     }
     // 同城换乘时刻表在 net 层解包：界面不再自己取 from/to/relay_time 三个键。
     emit relayTimeListReceived(generation, core::RelayTimeList::parse(varMap));
+}
+
+void QueryTicket::requestFrozenTrainSnapshot()
+{
+    if (!requireNetworkThread("requestFrozenTrainSnapshot")) {
+        return;
+    }
+    emit frozenTrainsUpdated(m_state.frozenTrain().remainingSnapshot());
+}
+
+void QueryTicket::removeFrozenTrains(const QList<core::TrainIdentifyKey> &trainKeys)
+{
+    if (!requireNetworkThread("removeFrozenTrains")) {
+        return;
+    }
+    // 键去重：同一键在一次手动解冻里只删一次，避免重复广播相同快照。
+    QSet<core::TrainIdentifyKey> uniqueKeys;
+    for (const core::TrainIdentifyKey &key : trainKeys) {
+        uniqueKeys.insert(key);
+    }
+    for (const core::TrainIdentifyKey &key : uniqueKeys) {
+        m_state.removeFrozenTrain(key);
+    }
+}
+
+void QueryTicket::clearFrozenTrains()
+{
+    if (!requireNetworkThread("clearFrozenTrains")) {
+        return;
+    }
+    m_state.clearFrozenTrains();
 }
 
 void QueryTicket::installStationDirectory(const StationDirectory &dir)

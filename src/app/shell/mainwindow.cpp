@@ -4,6 +4,7 @@
 #include "app/charts/linechart.h"
 #include "app/views/dialogs/settingdialog.h"
 #include "app/views/dialogs/selltimequerydialog.h"
+#include "app/views/dialogs/frozentraindialog.h"
 #include "lib/ntp/include/ntp.h"
 #include "lib/qt-notify/notifymanager.h"
 #include "app/state/selectionmodel.h"
@@ -353,6 +354,7 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
         refreshFlowState();
     });
     selltimeDialog = new SellTimeQueryDialog(m_executor, m_queryService, m_config, this);
+    frozenTrainDialog = new FrozenTrainDialog(m_executor, m_queryService, this);
     selltimeDialog->setStationCodeResolver([this](const QString &name) {
         return m_stationDir.codeByName.value(name);
     });
@@ -964,6 +966,7 @@ void MainWindow::createCentralWidget()
     moreMenu->addAction(tr("历史提交"), m_logDock, &LogDock::showHistoryDialog);
     moreMenu->addAction(tr("异常统计"), statChart, &BarChartView::show);
     moreMenu->addAction(tr("时延统计"), delayChart, &LineChartView::show);
+    moreMenu->addAction(tr("冻结车次"), frozenTrainDialog, &FrozenTrainDialog::show);
     moreMenu->addSeparator();
     moreMenu->addAction(tr("在线帮助"), this, &MainWindow::onlineHelp);
     moreBtn->setMenu(moreMenu);

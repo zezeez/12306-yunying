@@ -28,6 +28,7 @@
 #include <QWidget>
 
 #include "app/charts/barchart.h"
+#include "app/views/dialogs/frozentraindialog.h"
 #include "app/presentation/traintablecontroller.h"
 #include "app/shell/mainwindow.h"
 #include "app/shell/mainwindow_parts.h"
@@ -204,6 +205,7 @@ private slots:
     void validationFailureKeepsNonEmptyResultTableRows();
     void historyDialogClearsOnlyAfterConfirmAndBatchLoads();
     void barChartShortLabelsMinimumSizeAndFullSummary();
+    void frozenTrainMenuOpensDialogAndReceivesSnapshots();
     void logFilterOverlayMainClearConfirmAndHistoryExport();
     void moreButtonsAndCalendarIndicatorRenderArrows();
     void logBusLevelDrivesOnlyErrorFilter();
@@ -647,6 +649,60 @@ void ShellSmokeTest::historyDialogClearsOnlyAfterConfirmAndBatchLoads()
     dock.showHistoryDialog();
     QVERIFY(browser->toPlainText().isEmpty());
     historyDialog->close();
+}
+
+void ShellSmokeTest::frozenTrainMenuOpensDialogAndReceivesSnapshots()
+{
+    ConfigData config;
+    core::ConfigService configService;
+    core::LogBus logBus;
+    net::NetworkExecutor executor;
+    NetMetrics metrics;
+    FakeSupportService support;
+    FakeLoginService login;
+    FakePayService pay;
+    FakeQueryService query;
+    FakeOrderFlowService orderFlow;
+
+    MainWindow window(&executor, &metrics, &logBus, &support, &login, &pay,
+                      &query, &orderFlow, &config, configService, nullptr);
+
+    auto *moreBtn = window.findChild<QToolButton *>(QStringLiteral("headerMoreButton"));
+    QVERIFY(moreBtn != nullptr && moreBtn->menu() != nullptr);
+    QAction *frozenAction = nullptr;
+    for (QAction *action : moreBtn->menu()->actions()) {
+        if (action->text() == QStringLiteral("冻结车次")) {
+            frozenAction = action;
+        }
+    }
+    QVERIFY(frozenAction != nullptr);
+
+    auto *dialog = window.findChild<FrozenTrainDialog *>();
+    QVERIFY(dialog != nullptr);
+    QVERIFY(!dialog->isVisible());
+
+    frozenAction->trigger();
+    QVERIFY(dialog->isVisible());
+    // showEvent 主动拉取快照（executor 与测试同线程，post 同步执行）。
+    QCOMPARE(query.frozenSnapshotRequests, 1);
+
+    auto *table = dialog->findChild<QTableWidget *>(QStringLiteral("frozenTrainTable"));
+    QVERIFY(table != nullptr);
+    const core::TrainIdentifyKey key(QStringLiteral("G123"),
+                                     QStringLiteral("北京南"), QStringLiteral("南京南"));
+    emit query.frozenTrainsUpdated({{key, 42}});
+    QTRY_COMPARE_WITH_TIMEOUT(table->rowCount(), 1, 1000);
+    QCOMPARE(table->item(0, 0)->text(), QStringLiteral("G123"));
+    QCOMPARE(table->item(0, 3)->text(), QStringLiteral("42 秒"));
+
+    table->selectRow(0);
+    auto *unfreezeBtn = dialog->findChild<QPushButton *>(QStringLiteral("unfreezeSelectedButton"));
+    QVERIFY(unfreezeBtn != nullptr && unfreezeBtn->isEnabled());
+    unfreezeBtn->click();
+    QCOMPARE(query.frozenRemovedKeys, QList<core::TrainIdentifyKey>{key});
+
+    dialog->close();
+    QVERIFY(!dialog->isVisible());
 }
 
 void ShellSmokeTest::barChartShortLabelsMinimumSizeAndFullSummary()

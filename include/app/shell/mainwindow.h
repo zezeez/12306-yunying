@@ -33,6 +33,7 @@
 
 class SettingDialog;
 class SellTimeQueryDialog;
+class FrozenTrainDialog;
 class BarChartView;
 class LineChartView;
 class NotifyManager;
@@ -270,6 +271,7 @@ private:
 
     SettingDialog *settingDialog = nullptr;
     SellTimeQueryDialog *selltimeDialog = nullptr;
+    FrozenTrainDialog *frozenTrainDialog = nullptr;
 
     QPushButton *grabTicketPb = nullptr;
     QPushButton *playMusicPb = nullptr;
