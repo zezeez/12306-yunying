@@ -187,9 +187,10 @@ LogDock::LogDock(QWidget *parent)
     // 日志面板内嵌图由 networkQualityUpdated 逐请求驱动，不是 30 分钟均值桶。
     m_latencyChart->setBucketMode(LineChartView::BucketMode::PerSample);
     m_latencyChart->legendHide();
-    m_latencyChart->setTitle(tr("时延统计"));
-    m_latencyChart->setXSeriesTitle(tr("最近 9 次采样"));
-    m_latencyChart->setYSeriesTitle(tr("窗口内最大值定标（ms）"));
+    m_latencyChart->setTitle(tr("实时请求时延"));
+    m_latencyChart->setYSeriesTitle(tr("ms"));
+    m_latencyChart->setSeriesLabelFormat(Qt::Horizontal, QStringLiteral("t%u"));
+    m_latencyChart->setAccessibleName(_("实时请求时延统计折线图"));
 
     QHBoxLayout *contentRow = new QHBoxLayout;
     contentRow->setSpacing(0);

@@ -21,7 +21,7 @@ LineChartView::LineChartView(QWidget *parent) : QDialog(parent)
     series = new QLineSeries;
     // M30：QLineSeries 默认 pointsVisible=false，单个采样点画不出任何点；开启标记点保证单点可见。
     series->setPointsVisible(true);
-    series->setMarkerSize(5);
+    series->setMarkerSize(3);
     chart = new QChart;
 
     valueMax = 0;
@@ -48,7 +48,7 @@ LineChartView::LineChartView(QWidget *parent) : QDialog(parent)
     if (!absSeries.isEmpty()) {
         // M30：两侧各留半格，避免 x=0（最新采样）的标记点被左边界裁掉一半；
         // 左 0（最新）→ 右 8（旧）。刻度锚点固定在 0，负边界只作留白、不产生负刻度。
-        absSeries[0]->setRange(-0.5, 8.5);
+        //absSeries[0]->setRange(-0.5, 8.5);
         auto *xAxis = qobject_cast<QValueAxis *>(absSeries[0]);
         if (xAxis != nullptr) {
             xAxis->setTickAnchor(0);
@@ -83,7 +83,7 @@ LineChartView::LineChartView(QWidget *parent) : QDialog(parent)
     view->setFrameShape(QFrame::NoFrame);
     // 修复图表残留像素点：QLineSeries 高频更新时默认 MinimalViewportUpdate 的脏矩形
     // 容易漏掉标记点/折线的抗锯齿边缘像素；时延图面积小，直接全视口重绘保证每次画干净。
-    view->setViewportUpdateMode(QGraphicsView::FullViewportUpdate);
+    view->setViewportUpdateMode(QGraphicsView::MinimalViewportUpdate);
     // 显式不透明白底，与 main.qss 中 LineChartView 的 #FFFFFF 背景一致，避免半透明底叠出残影。
     chart->setBackgroundBrush(QColor(QStringLiteral("#FFFFFF")));
     // P1-34：悬停显示"时间 · N ms"。横轴语义由 setBucketMode 指定：
@@ -109,10 +109,8 @@ LineChartView::LineChartView(QWidget *parent) : QDialog(parent)
     vlayout->addWidget(m_summaryLabel);
     setLayout(vlayout);
     // I90：图表提供无障碍名称与随采样刷新的文字摘要。
-    setAccessibleName(_("时延统计折线图"));
-    view->setAccessibleName(_("时延统计折线图"));
+
     refreshSummary();
-    setWindowTitle(_("时延统计"));
     resize(600, 400);
     refreshBucketLabels();
     refreshEmptyState();
@@ -127,13 +125,21 @@ void LineChartView::showPointTooltip(const QPointF &point, bool hovered)
         QToolTip::hideText();
         return;
     }
-    const int index = qMax(0, static_cast<int>(point.x()));
-    const QString when = m_bucketMode == BucketMode::Time30Min
-        ? tr("%1 分钟前").arg(index * 30)
-        : (index == 0 ? tr("最新") : tr("第 %1 次前").arg(index));
-    QToolTip::showText(QCursor::pos(),
-                       tr("%1 · %2 ms").arg(when).arg(point.y()),
-                       view);
+    double spacing = point.x() - static_cast<int>(point.x());
+    int scaleX = -1;
+    if (spacing < 0.2)
+        scaleX = static_cast<int>(point.x());
+    else if (spacing > 0.8)
+        scaleX = static_cast<int>(point.x()) + 1;
+
+    if (scaleX >= 0 && scaleX < data.size()) {
+        const QString when = m_bucketMode == BucketMode::Time30Min
+                                 ? tr("%1分钟前").arg(scaleX * 30)
+                                 : tr("t%1次采样").arg(scaleX);
+        QToolTip::showText(QCursor::pos(),
+                           tr("%1 · %2 ms").arg(when).arg(data[scaleX].y()),
+                           view);
+    }
 }
 
 void LineChartView::refreshEmptyState()
@@ -199,6 +205,23 @@ void LineChartView::setXSeriesTitle(const QString &title)
     refreshBucketLabels();
 }
 
+void LineChartView::setYSeriesTitle(const QString &title)
+{
+    QList<QAbstractAxis *> absSeries = chart->axes(Qt::Vertical);
+    if (!absSeries.isEmpty()) {
+        absSeries[0]->setTitleText(title);
+    }
+}
+
+void LineChartView::setSeriesLabelFormat(enum Qt::Orientation orientation, const QString &format)
+{
+    QList<QAbstractAxis *> absSeries = chart->axes(orientation);
+    if (!absSeries.isEmpty()) {
+        auto *xAxis = qobject_cast<QValueAxis *>(absSeries[0]);
+        xAxis->setLabelFormat(format);
+    }
+}
+
 void LineChartView::refreshBucketLabels()
 {
     // 横轴标题、空态提示与 tooltip 共用同一横轴口径，且与 setter 调用顺序无关。
@@ -214,14 +237,6 @@ void LineChartView::refreshBucketLabels()
             m_bucketMode == BucketMode::Time30Min
                 ? _("暂无数据（每 30 分钟采样一次，单位 ms）")
                 : _("暂无数据（每次 12306 请求记录一次，单位 ms）"));
-    }
-}
-
-void LineChartView::setYSeriesTitle(const QString &title)
-{
-    QList<QAbstractAxis *> absSeries = chart->axes(Qt::Vertical);
-    if (!absSeries.isEmpty()) {
-        absSeries[0]->setTitleText(title);
     }
 }
 

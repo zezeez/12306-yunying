@@ -140,7 +140,6 @@ void BarChartView::refreshSummary()
     }
     // M29：不做跨桶合计，每个时间段单独显示——
     // 一行一个时段（提交/候补/失败合计），按“现在”→“N 小时前”排列；
-    // 空时段（全 0）也占行，保持 12 行与图表横轴一一对应。
     const QStringList hours = axisX != nullptr ? axisX->categories() : QStringList();
     QStringList lines;
     const int buckets = qMin(hours.size(), dataSet[0]->count());
@@ -152,11 +151,13 @@ void BarChartView::refreshSummary()
                              + static_cast<int>(dataSet[3]->at(j))
                              + static_cast<int>(dataSet[4]->at(j))
                              + static_cast<int>(dataSet[5]->at(j));
-        lines << tr("%1：提交 %2 次、候补 %3 次、失败合计 %4 次")
-                     .arg(j < hours.size() ? hourBucketFullText(j) : QString::number(j))
-                     .arg(submitted)
-                     .arg(pending)
-                     .arg(failures);
+        if (submitted + pending + failures > 0) {
+            lines << tr("%1：提交 %2 次、候补 %3 次、失败合计 %4 次")
+                         .arg(j < hours.size() ? hourBucketFullText(j) : QString::number(j))
+                         .arg(submitted)
+                         .arg(pending)
+                         .arg(failures);
+        }
     }
     const QString summary = lines.isEmpty() ? tr("暂无记录") : lines.join(QLatin1Char('\n'));
     m_summaryLabel->setText(summary);

@@ -360,9 +360,9 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     statChart = new BarChartView(this);
     delayChart = new LineChartView(this);
     delayChart->setBucketMode(LineChartView::BucketMode::Time30Min);
-    delayChart->setTitle(_("时延统计"));
+    delayChart->setTitle(_("平均时延统计"));
     delayChart->setXSeriesTitle(_("过去 4 小时"));
-    delayChart->setYSeriesTitle(_("窗口内最大值定标（ms）"));
+    delayChart->setYSeriesTitle(_("ms"));
 
     notifyMng = new NotifyManager(this);
     notifyMng->setCloseMode(ECLOSEMANUAL);

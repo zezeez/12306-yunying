@@ -670,11 +670,16 @@ void ShellSmokeTest::barChartShortLabelsMinimumSizeAndFullSummary()
 
     QLabel *summary = chart.findChild<QLabel *>(QStringLiteral("chartSummary"));
     QVERIFY(summary != nullptr);
-    const QStringList lines = summary->text().split(QLatin1Char('\n'));
-    QCOMPARE(lines.size(), 12);
-    QVERIFY(lines.at(0).startsWith(QStringLiteral("现在：提交")));
-    QVERIFY(lines.at(1).startsWith(QStringLiteral("1 小时前：提交")));
-    QVERIFY(lines.at(11).startsWith(QStringLiteral("11 小时前：提交")));
+    // 摘要只列出非零时段（全 0 时段不占行），全部为空时显示“暂无记录”。
+    QCOMPARE(summary->text(), QStringLiteral("暂无记录"));
+    QVector<int> d = {3, 1, 2, 0, 0, 1};
+    chart.update(d);
+    QCOMPARE(summary->text(), QStringLiteral("现在：提交 3 次、候补 2 次、失败合计 2 次"));
+    QCOMPARE(chart.accessibleDescription(), summary->text());
+    // 再次推入全 0 后原桶右移到 1 小时前，当前“现在”桶为空被跳过。
+    QVector<int> zeros(6, 0);
+    chart.update(zeros);
+    QCOMPARE(summary->text(), QStringLiteral("1 小时前：提交 3 次、候补 2 次、失败合计 2 次"));
 }
 
 void ShellSmokeTest::logFilterOverlayMainClearConfirmAndHistoryExport()

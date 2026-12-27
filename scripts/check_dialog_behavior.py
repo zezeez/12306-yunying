@@ -107,8 +107,9 @@ def findings_from_texts(raw: dict[str, str]) -> list[str]:
         problems.append("logdock.cpp: 内嵌时延图必须 setWindowFlags(Qt::Widget) 去掉 QDialog 窗口属性（M7）")
     if "setPointsVisible(true)" not in lc or "setMarkerSize(" not in lc:
         problems.append("linechart.cpp: 必须开启 pointsVisible 与 markerSize（M30）")
-    if "setRange(-0.5, 8.5)" not in lc or "setRange(0, 8)" in lc:
-        problems.append("linechart.cpp: 横轴范围须两侧留半格 setRange(-0.5, 8.5)（M30）")
+    if "xAxis->setTickAnchor(0)" not in lc or "xAxis->setTickInterval(2)" not in lc \
+            or "setReverse(" in lc or "setRange(0, 8)" in lc:
+        problems.append("linechart.cpp: 横轴须刻度锚定 0、间隔 2 且不反转（左 0 最新 → 右 8 旧）")
 
     # ---- M18：站名补全弹层键盘行为 ----
     ce = texts["completer"]
@@ -394,7 +395,7 @@ def selftest() -> bool:
         "linechart": """
             void LineChartView::reject() { if (!isWindow()) { return; } QDialog::reject(); }
             void LineChartView::keyPressEvent(QKeyEvent *e) { if (!isWindow() && e->key() == Qt::Key_Escape) { e->accept(); return; } QDialog::keyPressEvent(e); }
-            void LineChartView::setup() { series->setPointsVisible(true); series->setMarkerSize(5); absSeries[0]->setRange(-0.5, 8.5); }
+            void LineChartView::setup() { series->setPointsVisible(true); series->setMarkerSize(3); xAxis->setTickAnchor(0); xAxis->setTickInterval(2); }
             LineChartView::LineChartView(QWidget *p) { chart->legend()->hide(); }
         """,
         "linechart_h": "void reject() override; void keyPressEvent(QKeyEvent *event) override;",

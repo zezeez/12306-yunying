@@ -1092,14 +1092,14 @@ def fx_clock_contract() -> None:
              'delayChart->setXSeriesTitle(_("过去 4 小时"));',
              'delayChart->setXSeriesTitle(_("过去 4.5 小时"));')
     bad_case("内嵌时延图退回时间刻度必红", "src/app/views/widgets/logdock.cpp",
-             'm_latencyChart->setXSeriesTitle(tr("最近 9 次采样"));',
+             'm_latencyChart->setSeriesLabelFormat(Qt::Horizontal, QStringLiteral("t%u"));',
              'm_latencyChart->setXSeriesTitle(tr("过去 4 小时"));')
     bad_case("内嵌时延图漏设 PerSample 必红", "src/app/views/widgets/logdock.cpp",
              "m_latencyChart->setBucketMode(LineChartView::BucketMode::PerSample);",
              "m_latencyChart->setBucketMode(LineChartView::BucketMode::Time30Min);")
     bad_case("时延横轴改左旧右新（加 setReverse）必红", "src/app/charts/linechart.cpp",
-             "absSeries[0]->setRange(-0.5, 8.5);",
-             "absSeries[0]->setRange(-0.5, 8.5);\n        absSeries[0]->setReverse(true);")
+             "xAxis->setTickAnchor(0);",
+             "xAxis->setTickAnchor(0);\n        absSeries[0]->setReverse(true);")
 
 
 def fx_ui_freeze_leaks() -> None:
@@ -1822,7 +1822,7 @@ def fx_ui_gates_process() -> None:
         ("check_dialog_behavior",
          list(load("check_dialog_behavior").PATHS.values()),
          "src/app/charts/linechart.cpp",
-         "setRange(-0.5, 8.5)", "setRange(0, 8)"),
+         "xAxis->setTickAnchor(0);", "absSeries[0]->setReverse(true);"),
         ("check_ui_state_wiring",
          ["src/app/views/widgets/querypanel.cpp", "src/app/shell/mainwindow.cpp",
           "src/app/views/dialogs/logindialog.cpp", "src/app/shell/appcontroller.cpp",

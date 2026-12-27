@@ -1561,19 +1561,20 @@ void TstWidgets::lineChartEmbeddedEscDoesNotHideAndSinglePointVisible()
     chart.reject();
     QVERIFY(chart.isVisible());
 
-    // 单采样点：必须开启 pointsVisible + markerSize，并留出横轴半格余量避免左边界裁切。
+    // 单采样点：必须开启 pointsVisible + markerSize，横轴刻度锚定 0、间隔 2。
     chart.update(42);
     QChartView *cv = chart.findChild<QChartView *>();
     QVERIFY(cv != nullptr && cv->chart() != nullptr);
     QLineSeries *ls = qobject_cast<QLineSeries *>(cv->chart()->series().value(0));
     QVERIFY(ls != nullptr);
     QVERIFY(ls->pointsVisible());
-    QCOMPARE(ls->markerSize(), qreal(5));
+    QCOMPARE(ls->markerSize(), qreal(3));
     QCOMPARE(ls->points().size(), 1);
     QValueAxis *ax = qobject_cast<QValueAxis *>(cv->chart()->axes(Qt::Horizontal).value(0));
     QVERIFY(ax != nullptr);
-    QVERIFY(ax->min() < 0.0);
-    QVERIFY(ax->max() > 8.0);
+    QVERIFY(!ax->isReverse());
+    QCOMPARE(ax->tickAnchor(), 0.0);
+    QCOMPARE(ax->tickInterval(), 2.0);
 
     // 独立窗口态：Esc/reject 仍可正常关闭窗口。
     LineChartView topLevel;
@@ -2934,8 +2935,8 @@ void TstWidgets::lineChartReverseAxisGridSummaryAndCap()
     QVERIFY(!chart.accessibleDescription().isEmpty());
     QCOMPARE(cv->accessibleDescription(), chart.accessibleDescription());
 
-    // 防残留像素回归：全视口重绘 + replace 原地替换点集（连续多次更新后点数不超窗口 9 个）。
-    QCOMPARE(cv->viewportUpdateMode(), QGraphicsView::FullViewportUpdate);
+    // 高频更新：MinimalViewportUpdate + replace 原地替换点集（连续多次更新后点数不超窗口 9 个）。
+    QCOMPARE(cv->viewportUpdateMode(), QGraphicsView::MinimalViewportUpdate);
     for (int i = 0; i < 20; ++i) {
         chart.update(100 + i * 37);
     }

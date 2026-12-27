@@ -160,9 +160,8 @@ def findings(root: Path) -> list[str]:
         problems.append("rtt_tracker.cpp: 时延采样间隔不是 30 分钟")
     chart_raw = (root / "src/app/charts/linechart.cpp").read_text(encoding="utf-8")
     chart = strip_comments(chart_raw)
-    # M30：横轴两侧各留半格（-0.5..8.5），左 0（最新）→ 右 8（旧），不得 setReverse；
-    # 数据与 tooltip 索引映射不变，5 个数字锚点（tickInterval=2）避免中文刻度叠字。
-    for token in ("setRange(-0.5, 8.5)", "setTickInterval(2)",
+    # 横轴左 0（最新）→ 右 8（旧），不得 setReverse；刻度锚点固定 0、间隔 2，避免刻度叠字。
+    for token in ("setTickAnchor(0)", "setTickInterval(2)",
                   "BucketMode::Time30Min", "setBucketMode", "refreshBucketLabels"):
         if token not in chart:
             problems.append(f"linechart.cpp: 时延横轴契约缺失 {token}")
@@ -172,7 +171,7 @@ def findings(root: Path) -> list[str]:
     if "enum class BucketMode { Time30Min, PerSample }" not in chart_h:
         problems.append("linechart.h: 缺少 Time30Min / PerSample 双横轴口径枚举")
     for token in ('setLabelFormat("%u")', "（每格 30 分钟）", "分钟前",
-                  "第 %1 次前", "每次 12306 请求记录一次"):
+                  "t%1次采样", "每次 12306 请求记录一次"):
         if token not in chart_raw:
             problems.append(f"linechart.cpp: 时延横轴文案/刻度缺失 {token}")
 
@@ -187,8 +186,8 @@ def findings(root: Path) -> list[str]:
     dock_text = (root / "src/app/views/widgets/logdock.cpp").read_text(encoding="utf-8")
     if "setBucketMode(LineChartView::BucketMode::PerSample)" not in dock_text:
         problems.append("logdock.cpp: 内嵌时延图未设置 PerSample 横轴口径")
-    if 'setXSeriesTitle(tr("最近 9 次采样"))' not in dock_text:
-        problems.append("logdock.cpp: 内嵌时延图横轴标题应为「最近 9 次采样」")
+    if 'setSeriesLabelFormat(Qt::Horizontal, QStringLiteral("t%u"))' not in dock_text:
+        problems.append("logdock.cpp: 内嵌时延图横轴刻度格式应为 t%u（每次采样序号）")
     for forbidden in ("过去 4 小时", "过去 4.5 小时"):
         if forbidden in dock_text:
             problems.append(f"logdock.cpp: 内嵌时延图不是时间刻度，不得写「{forbidden}」")

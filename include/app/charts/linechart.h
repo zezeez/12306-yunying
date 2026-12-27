@@ -20,6 +20,7 @@ public:
     LineChartView(QWidget *parent = nullptr);
     ~LineChartView();
     void setTitle(const QString &title);
+    void setSeriesLabelFormat(enum Qt::Orientation orientation, const QString &format);
     void setBucketMode(BucketMode mode);
     void setXSeriesTitle(const QString &title);
     void setYSeriesTitle(const QString &title);
