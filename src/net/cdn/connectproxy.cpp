@@ -85,6 +85,22 @@ public:
 
     quint16 serverPort() const { return m_server.serverPort(); }
 
+    // 热更新：地址列表立即生效（后续新隧道使用新列表）；端口变化时重新监听。
+    quint16 applyConfig(quint16 port, const QStringList &addresses)
+    {
+        m_addresses = addresses;
+        const quint16 current = m_server.serverPort();
+        if (port == 0 || port == current) {
+            return current;
+        }
+        m_server.close();
+        if (!m_server.listen(QHostAddress::LocalHost, port)) {
+            emit m_owner->listenFailed(m_server.errorString());
+            return 0;
+        }
+        return m_server.serverPort();
+    }
+
 private:
     void onNewConnection()
     {
@@ -474,6 +490,11 @@ void ConnectProxy::stop()
 quint16 ConnectProxy::serverPort() const
 {
     return d->serverPort();
+}
+
+quint16 ConnectProxy::applyConfig(quint16 port, const QStringList &addresses)
+{
+    return d->applyConfig(port, addresses);
 }
 
 } // namespace net::cdn

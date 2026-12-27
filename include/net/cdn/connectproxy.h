@@ -28,6 +28,10 @@ public:
     // addresses 是候选节点 IP（按顺序轮换）；targetPort 是上游端口，
     // 生产固定为 443，单测用假上游端口。
     bool start(quint16 port, const QStringList &addresses, quint16 targetPort = 0);
+    // 热更新配置（父进程通过管道下发，配置变化不必重启子进程）：
+    // 更新候选节点；端口变化时重新监听。返回当前实际监听端口，
+    // 0 表示重新监听失败（错误经 listenFailed 报出）。
+    quint16 applyConfig(quint16 port, const QStringList &addresses);
     void stop();
     quint16 serverPort() const;
 

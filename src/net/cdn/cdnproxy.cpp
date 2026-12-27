@@ -167,8 +167,10 @@ Controller::~Controller()
             finalizeProcess(process);
         }
     }
+    m_pendingConfig.reset();
     m_restartScheduled.reset();
     m_runtime.setState(false, m_runtime.port());
+    m_childPort = 0;
 }
 
 void Controller::writeLog(const QString &message) const
@@ -300,6 +302,7 @@ void Controller::onProcessFinished(QProcess *process, int generation)
                           .arg(code).arg(int(status));
     }
     m_runtime.setState(false, m_runtime.port());
+    m_childPort = 0;
     writeLog(m_lastError);
     finalizeProcess(process);
     m_phase = Phase::Idle;
@@ -484,11 +487,38 @@ void Controller::apply(const Config &config)
         return;
     }
 
+    // 配置变化不必重启子进程：子进程已在运行且端口不变时，通过 stdin 管道
+    // 下发新的节点列表，助手热更新后回 READY 确认。重启只在端口变化或
+    // 子进程不在时发生（端口变了要重新 listen，只能重启）。
+    if (m_phase == Phase::Running && m_process != nullptr && config.port == m_childPort) {
+        m_pendingConfig.reset();
+        sendConfigToChild(config);
+        return;
+    }
+
     // P1-9：先把新配置挂起，再终止旧进程。startPendingConfig 会在旧进程
     // finished（或 kill 兜底）后才真正启动，避免 Windows 下旧助手未退、端口被占。
     m_pendingConfig = config;
     m_pendingGeneration.set(m_generation.value() + 1); // terminateProcess 会作废当前代次
     terminateProcess();
+}
+
+void Controller::sendConfigToChild(const Config &config)
+{
+    QProcess *process = m_process.data();
+    if (process == nullptr) {
+        return;
+    }
+    QByteArray command = "SET " + QByteArray::number(config.port);
+    for (const QString &address : config.addresses) {
+        command += ' ' + address.toLatin1();
+    }
+    command += '\n';
+    if (m_configSender) {
+        m_configSender(process, command);
+        return;
+    }
+    process->write(command);
 }
 
 void Controller::startProcess(const Config &config)
@@ -516,6 +546,7 @@ void Controller::startProcess(const Config &config)
     m_phase = Phase::Running;
     // 按值冻结本轮参数，供各异步回调捕获（apply 返回后 config 已失效）。
     const quint16 startedPort = config.port;
+    m_childPort = startedPort;  // 热更新配置时用它判断是否需要重启（端口变了才重启）
     const int addressCount = config.addresses.size();
     m_stdoutBuffer.clear();
 

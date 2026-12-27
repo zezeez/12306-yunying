@@ -274,6 +274,10 @@ private slots:
     void httpDnsResponseCompleteness();
     void cdnDnsQueryForRegionSwitchesMode();
 
+    // 父子管道通信：配置变化通过 stdin 下发，子进程不重启。
+    void controllerAppliesConfigOverPipeWithoutRestartingChild();
+    void connectProxyAppliesNewAddressesWithoutRestart();
+
     // H-1：CONNECT 代理的关闭语义与双向转发（端到端）。
     void connectProxyForwardsAllBytesWhenUpstreamClosesImmediately();
     void connectProxyForwardsClientPayloadBeforeClientClose();
@@ -1688,6 +1692,85 @@ void CdnTest::httpDnsResponseCompleteness()
                                  + QByteArray(70000, 'x');
     runCase(oversized, true, QStringList(),
             QStringLiteral("发出 1 条查询，应答 0 / 无应答 1，得到 0 条地址记录（A/AAAA，失败 1）"));
+}
+
+// 配置变化（节点列表）不得重启子进程：应通过 stdin 管道下发 SET 命令；
+// 只有端口变化才需要重启（要重新 listen）。
+void CdnTest::controllerAppliesConfigOverPipeWithoutRestartingChild()
+{
+    net::cdn::Runtime runtime;
+    net::cdn::Controller controller(runtime, nullptr,
+                                    QCoreApplication::applicationFilePath());
+    FakeProcess *fake = nullptr;
+    controller.setProcessFactory([&](QObject *parent) {
+        fake = new FakeProcess(parent);
+        return static_cast<QProcess *>(fake);
+    });
+    controller.setProcessStarter([](QProcess *process, const QString &, const QStringList &) {
+        static_cast<FakeProcess *>(process)->fireStarted();
+    });
+    // 假进程要表现为 Running，Controller 才会认为子进程在运行（isRunning）。
+    int terminateCalls = 0;
+    net::cdn::Controller::ProcessLifecycle lifecycle;
+    lifecycle.state = [](QProcess *) { return QProcess::Running; };
+    lifecycle.terminate = [&terminateCalls](QProcess *) { ++terminateCalls; };
+    lifecycle.kill = [](QProcess *) {};
+    lifecycle.exitStatus = [](QProcess *) { return QProcess::NormalExit; };
+    lifecycle.exitCode = [](QProcess *) { return 0; };
+    controller.setProcessLifecycleForTest(lifecycle);
+    QByteArray sent;
+    controller.setConfigSenderForTest([&sent](QProcess *, const QByteArray &data) {
+        sent += data;
+    });
+
+    net::cdn::Config config;
+    config.enabled = true;
+    config.port = 9123;
+    config.addresses = { QStringLiteral("1.2.3.4") };
+    controller.apply(config);
+    QVERIFY(controller.isRunning());
+
+    // 节点变化、端口不变 → 管道热更新，不重启子进程。
+    config.addresses = { QStringLiteral("5.6.7.8") };
+    controller.apply(config);
+    QCOMPARE(terminateCalls, 0);
+    QCOMPARE(fake->killCalls(), 0);
+    QCOMPARE(sent, QByteArray("SET 9123 5.6.7.8\n"));
+    QVERIFY(controller.isRunning());
+
+    // 端口变化 → 必须重启（助手要重新 listen 新端口）。
+    config.port = 9124;
+    controller.apply(config);
+    QVERIFY2(terminateCalls >= 1, "端口变化必须重启子进程（要重新 listen）");
+}
+
+// 助手侧：管道下发的地址热更新立即生效，新连接使用新节点，且不重启监听。
+void CdnTest::connectProxyAppliesNewAddressesWithoutRestart()
+{
+    net::cdn::ConnectProxy proxy;
+    QVERIFY(proxy.start(0, QStringList({ QStringLiteral("127.0.0.1") }), 443));
+    const quint16 proxyPort = proxy.serverPort();
+    QCOMPARE(proxy.applyConfig(proxyPort, QStringList({ QStringLiteral("127.0.0.2") })),
+             proxyPort);
+    QCOMPARE(proxy.serverPort(), proxyPort);
+
+    // 新节点上没有服务：CONNECT 应当 502，而不是继续用旧节点。
+    QTcpSocket client;
+    client.connectToHost(QHostAddress::LocalHost, proxyPort);
+    QElapsedTimer timer;
+    timer.start();
+    while (client.state() != QAbstractSocket::ConnectedState && timer.elapsed() < 3000) {
+        QTest::qWait(10);
+    }
+    QVERIFY(client.state() == QAbstractSocket::ConnectedState);
+    client.write("CONNECT kyfw.12306.cn:443 HTTP/1.1\r\n\r\n");
+    QByteArray buffer;
+    timer.restart();
+    while (!buffer.contains("502") && timer.elapsed() < 5000) {
+        QTest::qWait(10);
+        buffer += client.readAll();
+    }
+    QVERIFY2(buffer.contains("502 Bad Gateway"), qPrintable(buffer));
 }
 
 // H-1：上游写完立即 FIN（正常关闭）时，客户端必须收到全部字节。

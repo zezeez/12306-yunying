@@ -127,6 +127,10 @@ public:
     void setProcessStateProbeForTest(ProcessStateProbe probe) {
         m_processStateProbe = std::move(probe);
     }
+    // 配置下发注入点：把配置写进子进程 stdin 管道。默认直接写 QProcess::stdin；
+    // 单测注入假实现，记录下发的命令内容而不真正写管道。
+    using ConfigSender = std::function<void(QProcess *, const QByteArray &)>;
+    void setConfigSenderForTest(ConfigSender sender) { m_configSender = std::move(sender); }
     // M-14：进程生命周期适配层（state/terminate/kill/exitStatus/exitCode）。
     // 生产路径直接委托 QProcess；单测注入 FakeProcess 的状态机，使 Running 状态、
     // 宽限计时、kill 兜底、waitAfterKill 轮询与异常退出判定都真正执行，
@@ -170,6 +174,8 @@ private:
     void finalizeProcess(const QPointer<QProcess> &process);
     // 启动新进程的实际动作（从 apply 抽出，供 finished 回调复用）。
     void startProcess(const Config &config);
+    // 通过 stdin 管道把新配置下发给已在运行的子进程（配置变化不重启）。
+    void sendConfigToChild(const Config &config);
     // 只允许从 Idle（无旧进程）或旧进程 finished 后调用；入口断言 m_process 为空。
     void startPendingConfig();
     void scheduleStartTimeout(QProcess *process, int generation);
@@ -198,6 +204,9 @@ private:
     int m_killWaitBudgetMs = 0;        // 0 表示用默认 kKillWaitBudgetMs
     ProcessStateProbe m_processStateProbe;
     ProcessLifecycle m_processLifecycle;
+    // 子进程当前监听的端口：配置变化时端口不变才走管道热更新，不重启助手。
+    quint16 m_childPort = 0;
+    ConfigSender m_configSender;
     // R2-P1-07：助手 stdout 的按行缓冲，处理 READY 握手的分片到达。
     QByteArray m_stdoutBuffer;
     ProcessFactory m_processFactory;

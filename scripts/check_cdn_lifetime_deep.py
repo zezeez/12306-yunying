@@ -279,6 +279,25 @@ def main() -> int:
         if token not in tests:
             problems.append(f"tests/net/cdn/tst_cdn.cpp: FakeProcess 生命周期适配缺失 {token}")
 
+    # 10. 父子管道通信：配置变化通过 stdin 管道下发给常驻子进程，不再每次重启；
+    #     父进程消失（stdin EOF）时助手自行退出，避免残留进程占着代理端口。
+    helper_main = (root / "cdnproxy/main.cpp").read_text(encoding="utf-8", errors="replace")
+    for token in ("StdinReader", "readStdin", "applyConfig", "kReadyToken"):
+        if token not in helper_main:
+            problems.append(f"cdnproxy/main.cpp: 管道配置通道缺少 {token}")
+    if "qApp->quit()" not in helper_main:
+        problems.append("cdnproxy/main.cpp: stdin EOF（父进程消失）必须让助手退出，不能残留占端口")
+    for token in ("sendConfigToChild", "config.port == m_childPort", "SET "):
+        if token not in proxy:
+            problems.append(f"cdnproxy.cpp: 配置变化须走管道热更新（{token}），只有端口变化才重启")
+    for case in ("controllerAppliesConfigOverPipeWithoutRestartingChild",
+                 "connectProxyAppliesNewAddressesWithoutRestart",
+                 "connectProxyForwardsAllBytesWhenUpstreamClosesImmediately",
+                 "connectProxyForwardsClientPayloadBeforeClientClose",
+                 "connectProxyRejectsNonTargetAuthority"):
+        if not re.search(rf"void CdnTest::{re.escape(case)}\s*\(", tests):
+            problems.append(f"tests/net/cdn/tst_cdn.cpp: 缺少 CDN 代理用例 {case}")
+
     if problems:
         print("CDN_LIFETIME_DEEP VIOLATIONS:")
         for item in problems:
