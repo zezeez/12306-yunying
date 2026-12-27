@@ -180,6 +180,14 @@ void ConfigData::refreshDerived()
         grabSetting.grabIntervalSeconds = 1;
     }
 
+    // 静音车厢席位偏好：手改配置或旧版本残留的越界值一律夹回合法区间，
+    // 否则下单时会拼出官网不认识的 is_jy 取值。
+    if (grabSetting.silentCarMode != ESILENTCARNONE &&
+        grabSetting.silentCarMode != ESILENTCARPREFER &&
+        grabSetting.silentCarMode != ESILENTCARAVOID) {
+        grabSetting.silentCarMode = ESILENTCARNONE;
+    }
+
     // 出发时间过滤：0..23 与 (start+1)..24，越界值直接夹回合法区间。
     generalSetting.startTimeRange1 = qBound(0, generalSetting.startTimeRange1, 23);
     generalSetting.startTimeRange2 =

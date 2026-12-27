@@ -128,6 +128,7 @@ HEADERS += \
     ../../include/core/domain/price_bucket.h \
     ../../include/core/domain/user_config.h \
     ../../include/core/domain/grab_setting.h \
+    ../../include/core/domain/silent_car.h \
     ../../include/core/domain/grab_fixed_time.h \
     ../../include/core/domain/candidate_info.h \
     ../../include/core/domain/notify_setting.h \

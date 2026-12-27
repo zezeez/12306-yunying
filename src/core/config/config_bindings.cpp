@@ -176,6 +176,13 @@ const QList<ConfigBinding> &configBindings()
         CFG_INT(kGrabSettingNewTrainEndHour, grabSetting.newTrainEndHour),
         CFG_INT(kGrabSettingNewTrainStartHour, grabSetting.newTrainStartHour),
         CFG_BOOL(kGrabSettingQueryMidStation, grabSetting.queryMidStation),
+        // 静音车厢席位偏好直接存 enum SILENTCARMODEE；越界值在 refreshDerived() 里夹回。
+        { kGrabSettingSilentCarMode,
+          [](const ConfigData &d) -> QVariant { return QVariant(int(d.grabSetting.silentCarMode)); },
+          [](ConfigData &d, const QVariant &v) {
+              d.grabSetting.silentCarMode = static_cast<SILENTCARMODEE>(v.toInt());
+          },
+          false },
 
         // 登录：密码在磁盘上是密文，模型里是明文。
         CFG_BOOL(kLoginKeepPasswd, loginInfo.keepPasswd),

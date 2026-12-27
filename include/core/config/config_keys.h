@@ -52,6 +52,10 @@ constexpr const char *kGrabSettingIsStudent = "grab_setting/is_student";
 constexpr const char *kGrabSettingNewTrainEndHour = "grab_setting/new_train_end_hour";
 constexpr const char *kGrabSettingNewTrainStartHour = "grab_setting/new_train_start_hour";
 constexpr const char *kGrabSettingQueryMidStation = "grab_setting/query_mid_station";
+// 静音车厢席位偏好：直接存 enum SILENTCARMODEE（0 默认 / 1 分配 / 2 不分配），
+// 下单时映射成官网的 is_jy（0 不表态 / J 分配 / F 不分配），
+// 见 net/orderflow/orderflowcontroller_requests.cpp。
+constexpr const char *kGrabSettingSilentCarMode = "grab_setting/silent_car_mode";
 constexpr const char *kLoginKeepPasswd = "login/keep_passwd";
 constexpr const char *kLoginPasswd = "login/passwd";
 constexpr const char *kLoginUsername = "login/username";

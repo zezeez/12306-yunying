@@ -57,6 +57,9 @@ const QList<ConfigField> &configFields()
         { kGrabSettingNewTrainEndHour, ConfigValueType::Int, QVariant(24) },
         { kGrabSettingNewTrainStartHour, ConfigValueType::Int, QVariant(0) },
         { kGrabSettingQueryMidStation, ConfigValueType::Bool, QVariant(false) },
+        // 静音车厢席位偏好：0 默认 / 1 分配静音车厢 / 2 不分配静音车厢。
+        // 与官网 quitecar 单选组同序（官网 value 分别是 J / F，未选中兜底 0）。
+        { kGrabSettingSilentCarMode, ConfigValueType::Int, QVariant(int(ESILENTCARNONE)) },
         { kLoginKeepPasswd, ConfigValueType::Bool, QVariant(false) },
         { kLoginPasswd, ConfigValueType::String, QVariant(QString::fromLatin1("")) },
         { kLoginUsername, ConfigValueType::String, QVariant(QString::fromLatin1("")) },

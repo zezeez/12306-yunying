@@ -66,6 +66,7 @@
 #include "core/config/appconfig.h"
 #include "core/config/config_keys.h"
 #include "core/domain/pay_setting.h"
+#include "core/domain/grab_setting.h"
 #include "core/config/config_service.h"
 #include "core/config/configdata.h"
 #include "core/domain/passenger.h"
@@ -299,6 +300,7 @@ private slots:
     void selectionDialogsUseInstantEffectWording();
     // M28：抢票页“接受增开列车（抢票）”归在抢票范围分组并标明作用域。
     void grabAcceptNewTrainSeparatedIntoScopeGroup();
+    void silentCarModeRadioButtonsAreExclusiveAndPersist();
     void qtTranslatorLoadFromDirAndMissingDirReturnsNull();
     void tableRefreshSelectionRemapAndSortStayConsistent();
     void selectionPanelInteractiveSummariesButtonsAndPush();
@@ -1780,6 +1782,67 @@ void TstWidgets::grabAcceptNewTrainSeparatedIntoScopeGroup()
     QCOMPARE(service.value(core::kGrabSettingAcceptNewTrain).toBool(), true);
     cb->setChecked(false);
     QCOMPARE(service.value(core::kGrabSettingAcceptNewTrain).toBool(), false);
+}
+
+// 静音车厢席位偏好：三组单选按钮必须互斥，且选中哪组就落盘哪个枚举值。
+void TstWidgets::silentCarModeRadioButtonsAreExclusiveAndPersist()
+{
+    ConfigData config;
+    core::ConfigService service;
+    app::GrabSettingsPage page(service, &config, nullptr);
+    QTabWidget tab;
+    page.build(&tab);
+
+    // 三个单选按钮按文案定位（按钮组本身是 QButtonGroup，不在控件子树里）。
+    auto findRadio = [&tab](const QString &text) -> QRadioButton * {
+        for (QRadioButton *rb : tab.findChildren<QRadioButton *>()) {
+            if (rb->text() == text) {
+                return rb;
+            }
+        }
+        return nullptr;
+    };
+    QRadioButton *defaultRb = findRadio(QStringLiteral("默认"));
+    QRadioButton *preferRb = findRadio(QStringLiteral("分配静音车厢"));
+    QRadioButton *avoidRb = findRadio(QStringLiteral("不分配静音车厢"));
+    QVERIFY(defaultRb != nullptr);
+    QVERIFY(preferRb != nullptr);
+    QVERIFY(avoidRb != nullptr);
+
+    // 默认不表态：落盘值为 0。
+    QCOMPARE(service.value(core::kGrabSettingSilentCarMode).toInt(), 0);
+    QVERIFY(defaultRb->isChecked());
+
+    // 三个按钮互斥：选中一个，另外两个自动取消。
+    preferRb->setChecked(true);
+    QVERIFY(preferRb->isChecked());
+    QVERIFY(!defaultRb->isChecked());
+    QVERIFY(!avoidRb->isChecked());
+    QCOMPARE(service.value(core::kGrabSettingSilentCarMode).toInt(), int(ESILENTCARPREFER));
+
+    avoidRb->setChecked(true);
+    QVERIFY(avoidRb->isChecked());
+    QVERIFY(!preferRb->isChecked());
+    QCOMPARE(service.value(core::kGrabSettingSilentCarMode).toInt(), int(ESILENTCARAVOID));
+
+    defaultRb->setChecked(true);
+    QVERIFY(defaultRb->isChecked());
+    QVERIFY(!avoidRb->isChecked());
+    QCOMPARE(service.value(core::kGrabSettingSilentCarMode).toInt(), int(ESILENTCARNONE));
+
+    // 重新构建页面时，初值必须来自模型（而不是又回到默认）。
+    config.grabSetting.silentCarMode = ESILENTCARAVOID;
+    QTabWidget tab2;
+    app::GrabSettingsPage page2(service, &config, nullptr);
+    page2.build(&tab2);
+    QRadioButton *restored = nullptr;
+    for (QRadioButton *rb : tab2.findChildren<QRadioButton *>()) {
+        if (rb->text() == QStringLiteral("不分配静音车厢")) {
+            restored = rb;
+        }
+    }
+    QVERIFY(restored != nullptr);
+    QVERIFY(restored->isChecked());
 }
 
 void TstWidgets::qtTranslatorLoadFromDirAndMissingDirReturnsNull()

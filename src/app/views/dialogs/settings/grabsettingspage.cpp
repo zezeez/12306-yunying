@@ -325,6 +325,79 @@ void GrabSettingsPage::build(QTabWidget *tab)
     gbox->setLayout(vlayout1);
     vlayout->addWidget(gbox);
     vlayout->addWidget(scopeBox);
+
+    // 静音车厢席位偏好：三组互斥单选按钮。
+    // 官网确认订单页的静音车厢板块（jy_divnew）就是两个同 name="quitecar" 的
+    // 复选框，value 分别是 J（优先分配）与 F（不分配），都不勾则提交 "0"。
+    // 官网用 onchange 手动把同组其余复选框取消勾选，这里用 QButtonGroup
+    // 直接给出互斥，把那三种状态原样搬过来。
+    QGroupBox *silentCarBox = new QGroupBox(tr("静音车厢席位偏好"));
+    silentCarBox->setObjectName(QStringLiteral("silentCarModeGroupBox"));
+    // 父对象给 this：按钮组与页面同生命周期，不会成为进程级常驻对象。
+    QButtonGroup *silentCarGroup = new QButtonGroup(this);
+    silentCarGroup->setObjectName(QStringLiteral("silentCarModeGroup"));
+    QRadioButton *silentCarDefaultRb = new QRadioButton(tr("默认"));
+    silentCarDefaultRb->setToolTip(
+        tr("不表态：席位由系统自动分配（官网提交 is_jy=0）。\n"
+           "与官网“两个都不选”时一致。"));
+    QRadioButton *silentCarPreferRb = new QRadioButton(tr("分配静音车厢"));
+    silentCarPreferRb->setToolTip(
+        tr("请优先为我分配“静音车厢”席位（官网提交 is_jy=J）。\n"
+           "这是“优先”不是“强制”：分不到静音车厢也会照常出票。"));
+    QRadioButton *silentCarAvoidRb = new QRadioButton(tr("不分配静音车厢"));
+    silentCarAvoidRb->setToolTip(
+        tr("请不要为我分配“静音车厢”席位（官网提交 is_jy=F）。\n"
+           "若余票紧张、二等座仅剩静音车厢，购票将无法成功；"
+           "如需提升购票成功率，建议改回“默认”。"));
+
+    const auto writeSilentCarMode = [this](SILENTCARMODEE mode) {
+        m_settings.setValue(core::kGrabSettingSilentCarMode, int(mode));
+    };
+    connect(silentCarDefaultRb, &QRadioButton::toggled, this, [writeSilentCarMode](bool checked) {
+        if (checked) {
+            writeSilentCarMode(ESILENTCARNONE);
+        }
+    });
+    connect(silentCarPreferRb, &QRadioButton::toggled, this, [writeSilentCarMode](bool checked) {
+        if (checked) {
+            writeSilentCarMode(ESILENTCARPREFER);
+        }
+    });
+    connect(silentCarAvoidRb, &QRadioButton::toggled, this, [writeSilentCarMode](bool checked) {
+        if (checked) {
+            writeSilentCarMode(ESILENTCARAVOID);
+        }
+    });
+    silentCarGroup->addButton(silentCarDefaultRb);
+    silentCarGroup->addButton(silentCarPreferRb);
+    silentCarGroup->addButton(silentCarAvoidRb);
+
+    // 初值只反映模型，不触发上面的写盘回调（与刷票模式那一组同做法）。
+    {
+        QSignalBlocker defaultBlocker(silentCarDefaultRb);
+        QSignalBlocker preferBlocker(silentCarPreferRb);
+        QSignalBlocker avoidBlocker(silentCarAvoidRb);
+        switch (configData->grabSetting.silentCarMode) {
+        case ESILENTCARPREFER:
+            silentCarPreferRb->setChecked(true);
+            break;
+        case ESILENTCARAVOID:
+            silentCarAvoidRb->setChecked(true);
+            break;
+        case ESILENTCARNONE:
+        default:
+            silentCarDefaultRb->setChecked(true);
+            break;
+        }
+    }
+
+    QVBoxLayout *silentCarLayout = new QVBoxLayout;
+    silentCarLayout->addWidget(silentCarDefaultRb);
+    silentCarLayout->addWidget(silentCarPreferRb);
+    silentCarLayout->addWidget(silentCarAvoidRb);
+    silentCarBox->setLayout(silentCarLayout);
+    vlayout->addWidget(silentCarBox);
+
     widget->setLayout(vlayout);
     tab->addTab(widget, tr("抢票设置"));
 }

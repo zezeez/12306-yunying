@@ -2,6 +2,7 @@
 
 #include "core/domain/literals.h"
 #include "core/domain/seat_type_catalog.h"
+#include "core/domain/silent_car.h"
 #include "core/domain/train_description.h"
 #include "core/protocol/request_params.h"
 #include "net/common/endpoints.h"
@@ -245,7 +246,9 @@ bool OrderFlowController::confirmSingle()
     param.put(_("train_location"), m_context.submitRuntime.trainLocation);
     param.put(_("choose_seats"), getCommitSeatStr());
     param.put(_("seatDetailType"), getCommitBedStr());
-    param.put(_("is_jy"), _("N"));
+    // 静音车厢席位偏好：官网 quitecar 单选组的取值（J=分配 / F=不分配 / 0=不表态）。
+    // 不再写死 N——那等于永远放弃静音车厢偏好。
+    param.put(_("is_jy"), core::silentCarIsJyValue(config()->grabSetting.silentCarMode));
     param.put(_("is_cj"), _("N"));
     param.put(_("whatsSelect"), orderCommand().whatsSelect() ? _("1") : _("0"));
     param.put(_("roomType"), _("00"));
@@ -274,7 +277,9 @@ bool OrderFlowController::confirmSingleForQueue()
     param.put(_("train_location"), m_context.submitRuntime.trainLocation);
     param.put(_("choose_seats"), getCommitSeatStr());
     param.put(_("seatDetailType"), getCommitBedStr());
-    param.put(_("is_jy"), _("N"));
+    // 与 confirmSingle 同一套取值：候补提交成功后仍可能走到排队确认页，
+    // 官网两条路径读的是同一个 quitecar 单选组。
+    param.put(_("is_jy"), core::silentCarIsJyValue(config()->grabSetting.silentCarMode));
     param.put(_("is_cj"), _("Y"));
     param.put(_("encryptedData"), QLatin1String(""));
     param.put(_("whatsSelect"), orderCommand().whatsSelect() ? _("1") : _("0"));

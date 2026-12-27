@@ -16,6 +16,7 @@
 #include "core/config/config_schema.h"
 #include "core/config/config_store.h"
 #include "core/config/secret_codec.h"
+#include "core/domain/silent_car.h"
 
 namespace {
 
@@ -296,6 +297,8 @@ private slots:
     void unchangedSecretIsNotReProtected();
     void removeInvalidatesProtectCache();
     void removeYieldsToNestedRewrite();
+    void silentCarModeRoundTripsAndClamps();
+    void silentCarModeMapsToWebsiteValues();
 
 private:
     QTemporaryDir m_dir;
@@ -1615,6 +1618,50 @@ void ConfigTest::removeYieldsToNestedRewrite()
         QCOMPARE(live.toString(), QStringLiteral("new-value-from-nested-loop"));
     }
     QVERIFY(store.contains(key));
+}
+
+// 静音车厢席位偏好：落盘值必须原样往返，且越界值夹回默认（不表态）。
+void ConfigTest::silentCarModeRoundTripsAndClamps()
+{
+    core::ConfigStore store;
+    store.setValue(core::kGrabSettingSilentCarMode, int(ESILENTCARPREFER));
+    store.sync();
+
+    ConfigData data;
+    data.loadFromStore();
+    QCOMPARE(data.grabSetting.silentCarMode, ESILENTCARPREFER);
+
+    // 单键写立即更新模型，不需要经过磁盘反推。
+    data.setValue(QString::fromLatin1(core::kGrabSettingSilentCarMode), int(ESILENTCARAVOID));
+    QCOMPARE(data.grabSetting.silentCarMode, ESILENTCARAVOID);
+
+    // 手改配置写出的越界值不能让下单参数变成官网不认识的取值。
+    store.setValue(QString::fromLatin1(core::kGrabSettingSilentCarMode), 99);
+    store.sync();
+    ConfigData broken;
+    broken.loadFromStore();
+    QCOMPARE(broken.grabSetting.silentCarMode, ESILENTCARNONE);
+
+    // 负值同样回落默认。
+    store.setValue(QString::fromLatin1(core::kGrabSettingSilentCarMode), -1);
+    store.sync();
+    ConfigData negative;
+    negative.loadFromStore();
+    QCOMPARE(negative.grabSetting.silentCarMode, ESILENTCARNONE);
+}
+
+// 三种偏好必须映射成官网 quitecar 单选组的真实取值。
+// 依据官网确认订单页：value="J"（优先分配）、value="F"（不分配），
+// 两个都不勾时页面脚本兜底成 "0"。
+void ConfigTest::silentCarModeMapsToWebsiteValues()
+{
+    QCOMPARE(core::silentCarIsJyValue(ESILENTCARNONE), QStringLiteral("0"));
+    QCOMPARE(core::silentCarIsJyValue(ESILENTCARPREFER), QStringLiteral("J"));
+    QCOMPARE(core::silentCarIsJyValue(ESILENTCARAVOID), QStringLiteral("F"));
+
+    // 越界枚举按"不表态"处理：宁可少一个偏好，也不能让服务端拒掉整单。
+    QCOMPARE(core::silentCarIsJyValue(static_cast<SILENTCARMODEE>(42)), QStringLiteral("0"));
+    QCOMPARE(core::silentCarIsJyValue(static_cast<SILENTCARMODEE>(-1)), QStringLiteral("0"));
 }
 
 QTEST_GUILESS_MAIN(ConfigTest)

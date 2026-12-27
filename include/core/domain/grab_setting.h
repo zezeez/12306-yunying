@@ -26,6 +26,24 @@ enum GRABTICKETMODEE {
     ECUSTOM = 5
 };
 
+// 静音车厢席位偏好。数值即落盘格式，不能重排。
+//
+// 取值依据是官网确认订单页（otn/confirmPassenger/initDc）的原始模板：
+// 静音车厢板块 `jy_divnew` 里两个同 name="quitecar" 的复选框——
+//   value="J" 请优先为我分配“静音车厢”席位
+//   value="F" 请不要为我分配“静音车厢”席位
+// 页面脚本提交订单时取 `$("input[name='quitecar']:checked").val() || "0"`，
+// 两个都不勾时兜底成 "0"。所以本枚举与官网 quitecar 组同序：
+// 0=不表态，1=分配(J)，2=不分配(F)。
+//
+// 官网旧版页面（isShowMute=='N'）只有一个 `.seat-jy` 复选框，提交 is_jy=Y/N；
+// 那是同一功能的旧编码，与本枚举无关：12306 于 2026-12-01 上线的正是新单选组。
+enum SILENTCARMODEE {
+    ESILENTCARNONE = 0,   // 默认：不表态（官网提交 "0"，由系统自行分配）
+    ESILENTCARPREFER = 1, // 分配静音车厢（优先）→ 官网 "J"
+    ESILENTCARAVOID = 2   // 不分配静音车厢（避开）→ 官网 "F"
+};
+
 struct SeatTypePrioSetting {
     bool strictSeatTypePrio = false;
     bool sufficientSeatTypePrio = false;
@@ -84,6 +102,8 @@ struct GrabTicketSetting {
     bool acceptNewTrain = false;
     bool isStudent = false;
     bool queryMidStation = false;
+    // 静音车厢席位偏好：默认不表态（下单时提交 is_jy=0，由系统自行分配席位）。
+    enum SILENTCARMODEE silentCarMode = ESILENTCARNONE;
     int frozenSeconds = 120;
     QString grabTicketDate = QStringLiteral("0");
     int grabTicketHour = 0;
