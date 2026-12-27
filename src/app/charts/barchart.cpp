@@ -1,5 +1,6 @@
 #include "app/charts/barchart.h"
 #include "core/domain/literals.h"
+#include "app/services/theme.h"
 #include <QCursor>
 #include <QFrame>
 #include <QGraphicsLayout>
@@ -68,9 +69,17 @@ BarChartView::BarChartView(QWidget *parent) : QDialog(parent)
     axisY->setRange(0, 30);
     axisY->setLabelFormat(_("%d"));
     axisY->setTitleText(_("次数（窗口内最大值定标）"));
-    // I90：仅开 Y 轴浅色水平网格。
+    // I90：仅开 Y 轴浅色水平网格。#12：网格颜色跟随主题，切换即时刷新。
     axisY->setGridLineVisible(true);
-    axisY->setGridLineColor(QColor(QStringLiteral("#E5E7EB")));
+    axisY->setGridLineColor(QColor(app::theme::currentDark() ? QStringLiteral("#3A4552")
+                                                             : QStringLiteral("#E5E7EB")));
+    connect(&app::theme::Notifier::instance(), &app::theme::Notifier::darkChanged,
+            this, [this](bool dark) {
+        if (axisY != nullptr) {
+            axisY->setGridLineColor(dark ? QStringLiteral("#3A4552")
+                                         : QStringLiteral("#E5E7EB"));
+        }
+    });
     chart->addAxis(axisY, Qt::AlignLeft);
     series->attachAxis(axisY);
 

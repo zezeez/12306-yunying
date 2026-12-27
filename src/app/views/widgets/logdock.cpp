@@ -29,6 +29,7 @@
 #include <utility>
 
 #include "app/charts/linechart.h"
+#include "app/services/theme.h"
 #include "core/domain/literals.h"
 #include "core/log/log_bus.h"
 
@@ -63,7 +64,11 @@ QColor effectiveLogColor(const QColor &color, int level)
     if (color.isValid()) {
         return color;
     }
-    return level >= core::LogBus::LevelError ? QColor(QStringLiteral("#B91C1C")) : QColor();
+    // #12：错误行颜色跟随主题——暗色底上 #B91C1C 对比不足，用亮红 #F28B82。
+    return level >= core::LogBus::LevelError
+        ? QColor(app::theme::currentDark() ? QStringLiteral("#F28B82")
+                                           : QStringLiteral("#B91C1C"))
+        : QColor();
 }
 
 // 日志一律按纯文本插入。普通日志不设置前景色，继承 QPlainTextEdit 的

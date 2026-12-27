@@ -65,5 +65,6 @@
     </qresource>
     <qresource prefix="/res">
         <file alias="main.qss">qss/main.qss</file>
+        <file alias="main-dark.qss">qss/main-dark.qss</file>
     </qresource>
 </RCC>

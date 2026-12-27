@@ -28,6 +28,7 @@ SOURCES += \
     ../../../src/app/shell/appcontroller.cpp \
     ../../../src/app/services/notificationservice.cpp \
     ../../../src/app/services/systemclock.cpp \
+    ../../../src/app/services/theme.cpp \
     ../../../src/app/views/widgets/logdock.cpp \
     ../../../src/app/presentation/querypresenter.cpp \
     ../../../src/app/presentation/analysismessages.cpp \
@@ -59,6 +60,7 @@ HEADERS += \
     ../../../include/app/services/upgradelauncher.h \
     ../../../include/app/services/notificationservice.h \
     ../../../include/app/services/systemclock.h \
+    ../../../include/app/services/theme.h \
     ../../../include/app/services/upgrademanager.h \
     ../../../include/app/services/updaterollback.h \
     ../../../include/app/services/mailrequestregistry.h \

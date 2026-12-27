@@ -139,6 +139,8 @@ void CompleteEdit::setCompleter(InputCompleter *completer)
     c->setWidget(this);
     if (c->popup() != nullptr) {
         c->popup()->setMinimumWidth(kPopupMinWidth);
+        // 弹层是独立顶层窗口，不会从输入框继承应用字体（实测回落 9pt，小于应用 10pt）。
+        c->popup()->setFont(QGuiApplication::font());
     }
     connect(c, qOverload<const QString &>(&InputCompleter::activated),
             this, &CompleteEdit::insertCompletion);

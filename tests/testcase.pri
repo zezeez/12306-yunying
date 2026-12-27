@@ -98,6 +98,7 @@ contains(APP_WIDGET_TESTS, 1) {
         $$PWD/../include/app/presentation/station_hot_weights.h \
         $$PWD/../include/app/presentation/station_usage_store.h \
         $$PWD/../include/app/state/selectionmodel.h \
+        $$PWD/../include/app/services/theme.h \
         $$PWD/../include/net/contracts/iloginservice.h \
         $$PWD/../include/net/contracts/iqueryservice.h \
         $$PWD/../include/net/contracts/iorderflowservice.h \
@@ -125,6 +126,7 @@ contains(APP_WIDGET_TESTS, 1) {
         $$PWD/../src/app/views/dialogs/settings/settingspage.cpp \
         $$PWD/../src/app/views/dialogs/settings/paysettingspage.cpp \
         $$PWD/../src/app/services/qti18n.cpp \
+        $$PWD/../src/app/services/theme.cpp \
         $$PWD/../src/app/views/dialogs/settings/cdnsettingspage.cpp \
         $$PWD/../src/app/presentation/station_completion_index.cpp \
         $$PWD/../src/app/presentation/station_hot_weights.cpp \
@@ -152,6 +154,7 @@ contains(SETTING_DIALOG_TESTS, 1) {
         $$PWD/../include/app/views/dialogs/settingdialog.h \
         $$PWD/../include/app/views/dialogs/settings/settingspage.h \
         $$PWD/../include/app/views/dialogs/settings/generalsettingspage.h \
+        $$PWD/../include/app/services/theme.h \
         $$PWD/../include/app/views/dialogs/settings/grabsettingspage.h \
         $$PWD/../include/app/views/dialogs/settings/candidatesettingspage.h \
         $$PWD/../include/app/views/dialogs/settings/cdnsettingspage.h \
@@ -163,6 +166,7 @@ contains(SETTING_DIALOG_TESTS, 1) {
         $$PWD/../src/app/views/dialogs/settingdialog.cpp \
         $$PWD/../src/app/views/dialogs/settings/settingspage.cpp \
         $$PWD/../src/app/views/dialogs/settings/generalsettingspage.cpp \
+        $$PWD/../src/app/services/theme.cpp \
         $$PWD/../src/app/views/dialogs/settings/grabsettingspage.cpp \
         $$PWD/../src/app/views/dialogs/settings/candidatesettingspage.cpp \
         $$PWD/../src/app/views/dialogs/settings/cdnsettingspage.cpp \

@@ -39,6 +39,7 @@ SOURCES += \
     services/notificationservice.cpp \
     services/qti18n.cpp \
     services/systemclock.cpp \
+    services/theme.cpp \
     views/widgets/bedwidget.cpp \
     views/delegates/buttondelegate.cpp \
     views/widgets/customlabel.cpp \
@@ -103,6 +104,7 @@ HEADERS += \
     ../../include/app/services/notificationservice.h \
     ../../include/app/services/qti18n.h \
     ../../include/app/services/systemclock.h \
+    ../../include/app/services/theme.h \
     ../../include/app/services/iupgradecontroller.h \
     ../../include/app/services/updaterollback.h \
     ../../include/app/services/mailrequestregistry.h \

@@ -1,4 +1,5 @@
 #include "app/services/qti18n.h"
+#include "app/services/theme.h"
 #include "app/shell/appruntime.h"
 
 #include "core/config/config_service.h"
@@ -6,65 +7,11 @@
 #include "core/log/log_bus.h"
 
 #include <QApplication>
-#include <QColor>
 #include <QCoreApplication>
-#include <QFile>
 #include <QFont>
 #include <QGuiApplication>
-#include <QPalette>
 #include <QStyle>
 #include <QStyleFactory>
-
-namespace {
-
-// M12：固定浅色主题令牌（与 main.qss 顶部令牌注释同源）。Windows 11 / macOS 的
-// 原生样式会跟随系统提供深色调色板，若只给 QSS 不写 QPalette/QStyle，裸标签与
-// 勾选指示器会出现白底白字或深色框压浅底。这里在应用 QSS 前固定浅色调色板与 Fusion 风格。
-QPalette buildLightPalette()
-{
-    QPalette pal;
-    const QColor windowColor(QStringLiteral("#F7F9FC"));
-    const QColor baseColor(QStringLiteral("#FFFFFF"));
-    const QColor textColor(QStringLiteral("#274B6D"));
-    const QColor inputTextColor(QStringLiteral("#16568C"));
-    const QColor buttonColor(QStringLiteral("#EAF3FC"));
-    const QColor disabledBg(QStringLiteral("#EEF1F4"));
-    const QColor disabledText(QStringLiteral("#5B6B7C"));
-
-    pal.setColor(QPalette::Active, QPalette::Window, windowColor);
-    pal.setColor(QPalette::Inactive, QPalette::Window, windowColor);
-    pal.setColor(QPalette::Disabled, QPalette::Window, windowColor);
-    pal.setColor(QPalette::Active, QPalette::WindowText, textColor);
-    pal.setColor(QPalette::Inactive, QPalette::WindowText, textColor);
-    pal.setColor(QPalette::Disabled, QPalette::WindowText, disabledText);
-    pal.setColor(QPalette::Base, baseColor);
-    pal.setColor(QPalette::Disabled, QPalette::Base, disabledBg);
-    pal.setColor(QPalette::AlternateBase, QColor(QStringLiteral("#F6F9FC")));
-    pal.setColor(QPalette::Text, textColor);
-    pal.setColor(QPalette::Disabled, QPalette::Text, disabledText);
-    pal.setColor(QPalette::Button, buttonColor);
-    pal.setColor(QPalette::Disabled, QPalette::Button, disabledBg);
-    pal.setColor(QPalette::ButtonText, inputTextColor);
-    pal.setColor(QPalette::Disabled, QPalette::ButtonText, disabledText);
-    pal.setColor(QPalette::Highlight, QColor(QStringLiteral("#2470B3")));
-    pal.setColor(QPalette::HighlightedText, QColor(QStringLiteral("#FFFFFF")));
-    pal.setColor(QPalette::Disabled, QPalette::Highlight, QColor(QStringLiteral("#DCE2E8")));
-    pal.setColor(QPalette::Disabled, QPalette::HighlightedText, disabledText);
-    pal.setColor(QPalette::PlaceholderText, QColor(QStringLiteral("#5F6F80")));
-    pal.setColor(QPalette::Disabled, QPalette::PlaceholderText, disabledText);
-    pal.setColor(QPalette::Link, QColor(QStringLiteral("#1F6FB2")));
-    pal.setColor(QPalette::LinkVisited, QColor(QStringLiteral("#154D7D")));
-    pal.setColor(QPalette::ToolTipBase, baseColor);
-    pal.setColor(QPalette::ToolTipText, textColor);
-    pal.setColor(QPalette::Mid, QColor(QStringLiteral("#C9D4DE")));
-    pal.setColor(QPalette::Midlight, QColor(QStringLiteral("#EEF1F4")));
-    pal.setColor(QPalette::Dark, QColor(QStringLiteral("#5B6B7C")));
-    pal.setColor(QPalette::Shadow, QColor(QStringLiteral("#9AA7B4")));
-    pal.setColor(QPalette::BrightText, QColor(QStringLiteral("#FFFFFF")));
-    return pal;
-}
-
-} // namespace
 
 int main(int argc, char *argv[])
 {
@@ -77,9 +24,8 @@ int main(int argc, char *argv[])
     if (QStyle *fusion = QStyleFactory::create(QStringLiteral("Fusion"))) {
         a.setStyle(fusion);
     }
-    a.setPalette(buildLightPalette());
 
-    // 日志总线提前创建：翻译/QSS 在启动早期加载，LogBus 会先缓冲日志，
+    // 日志总线提前创建：翻译/主题在启动早期加载，LogBus 会先缓冲日志，
     // LogDock::wireLogBus() 订阅后 flushBuffered() 统一回放，失败不再静默。
     core::LogBus logBus;
 
@@ -97,15 +43,6 @@ int main(int argc, char *argv[])
     appFont.setPointSize(10);
     a.setFont(appFont);
 
-    QFile qss(QStringLiteral(":/res/main.qss"));
-    if (qss.open(QFile::ReadOnly)) {
-        a.setStyleSheet(qss.readAll());
-        qss.close();
-    } else {
-        logBus.post(QStringLiteral("全局样式表打开失败（:/res/main.qss）：%1")
-                        .arg(qss.errorString()));
-    }
-
     QCoreApplication::setOrganizationName(_("yuny"));
     QCoreApplication::setOrganizationDomain(_("op9.top"));
     QCoreApplication::setApplicationName(_("云映"));
@@ -113,6 +50,13 @@ int main(int argc, char *argv[])
     // 配置在界面线程构造并发布首份快照：网络线程只读快照，
     // 避免 AppConfig 的首次构造与读盘发生在网络线程。
     core::ConfigService configService;
+
+    // #12：按用户设置应用浅色/深色/跟随系统主题（QSS 变体 + 调色板）。
+    // 缺省 light 保持既有外观；切换在设置页触发 applyTheme 即时生效。
+    app::theme::applyTheme(
+        a, app::theme::modeFromSetting(
+               configService.value(app::theme::modeSettingKey(), _("light")).toString()),
+        &logBus);
 
     // 组合根只做装配：启动/停机顺序、网络对象图与 CDN 门面都在 AppRuntime 内。
     app::AppRuntime runtime(a, logBus, configService);

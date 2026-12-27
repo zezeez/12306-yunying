@@ -242,12 +242,16 @@ def findings_from_texts(texts: dict[str, str]) -> list[str]:
         problems.append("main.qss: 缺少 #refreshHint 规则（M12）")
     if not decl_hex(rule_body_for(qss, "QLabel"), "color"):
         problems.append("main.qss: 裸 QLabel 缺少显式 color（M12）")
+    # #12：调色板角色现在集中在主题模块 theme.cpp（浅色/深色两套），main.cpp 只负责装配。
+    palette_source = texts.get("theme", "") + main
     for token in ("QPalette::Window", "QPalette::Base", "QPalette::Text", "QPalette::ButtonText",
                   "QPalette::PlaceholderText", "QPalette::Link", "QPalette::Highlight"):
-        if token not in main:
-            problems.append(f"main.cpp: 调色板未设置 {token}（M12）")
+        if token not in palette_source:
+            problems.append(f"theme.cpp/main.cpp: 调色板未设置 {token}（M12）")
     if 'QStyleFactory::create(QStringLiteral("Fusion"))' not in main:
         problems.append("main.cpp: 未固定 Fusion 风格，原生深色样式可能穿透（M12）")
+    if "buildDarkPalette" not in texts.get("theme", ""):
+        problems.append("theme.cpp: 缺少暗色调色板 buildDarkPalette（#12）")
     if "m_emptyLabel->setStyleSheet" in line:
         problems.append("linechart.cpp: 空态标签仍有内联 setStyleSheet 覆盖 QSS（M12）")
 
@@ -366,6 +370,7 @@ def findings_from_texts(texts: dict[str, str]) -> list[str]:
 PATHS = {
     "qss": "resources/qss/main.qss",
     "main": "src/app/main.cpp",
+    "theme": "src/app/services/theme.cpp",
     "parts": "src/app/shell/mainwindow_parts.cpp",
     "querypanel": "src/app/views/widgets/querypanel.cpp",
     "mainwindow": "src/app/shell/mainwindow.cpp",
@@ -471,6 +476,7 @@ void QueryPanel::showValidationError(const QString &message, QWidget *field, boo
     good = {
         "qss": good_qss,
         "main": good_main,
+        "theme": "QPalette buildLightPalette() { pal.setColor(QPalette::Window, w); pal.setColor(QPalette::Base, b); pal.setColor(QPalette::Text, t); pal.setColor(QPalette::ButtonText, bt); pal.setColor(QPalette::PlaceholderText, p); pal.setColor(QPalette::Link, l); pal.setColor(QPalette::Highlight, h); }\nQPalette buildDarkPalette() { return pal; }",
         "parts": good_parts,
         "querypanel": good_qp,
         "mainwindow": "moreBtn->setObjectName(QStringLiteral(\"headerMoreButton\")); connect(m_query, &app::QueryPanel::validationToastRequested, this, [this](auto m){ showToast(m); }); m_filterAppliedLabel->setTextInteractionFlags(Qt::LinksAccessibleByKeyboard); m_filterAppliedLabel->setFocusPolicy(Qt::TabFocus);",
@@ -501,6 +507,7 @@ void QueryPanel::showValidationError(const QString &message, QWidget *field, boo
         ("M9 color:inherit 回退", ("parts", "text-decoration:underline;", "color:inherit; text-decoration:none;")),
         ("M32 焦点守卫缺失", ("querypanel", "if (focusField) {", "if (true) {")),
         ("M33 缩放策略缺失", ("main", "QGuiApplication::setHighDpiScaleFactorRoundingPolicy(", "// removed: ")),
+        ("#12 暗色调色板缺失", ("theme", "QPalette buildDarkPalette()", "// removed: ")),
         ("M33 退回 1x 预缩放", ("icondelegate", "opt.widget->devicePixelRatioF()", "pixmap.devicePixelRatioF()")),
     ]
     for name, (key, old, new) in cases:

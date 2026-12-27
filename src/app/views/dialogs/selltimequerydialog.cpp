@@ -11,6 +11,8 @@
 #include "core/config/appconfig.h"
 #include "core/session/sessiondata.h"
 
+#include <algorithm>
+
 SellTimeQueryDialog::SellTimeQueryDialog(net::NetworkExecutor *executor, IQueryService *query, const ConfigData *config, QWidget *parent)
     : QDialog(parent)
     , m_executor(executor)
@@ -183,12 +185,26 @@ void SellTimeQueryDialog::queryAllCacheSaleTimeReply(quint64 generation,
         return;
     }
     // 只显示刚才查询的那几个车站：起售时刻表是全站的，界面按查询范围取。
+    // QMap 按站码字典序迭代（BXP 先于 VNP）对用户没有意义：改为按站名区域
+    // 设置排序（localeAwareCompare），显示顺序稳定可读（L77 键序修正）。
+    struct StationSaleTime {
+        QString name;
+        QString saleTime;
+    };
+    QList<StationSaleTime> ordered;
     for (auto it = cityStaName.cbegin(); it != cityStaName.cend(); ++it) {
         const QString saleTime = catalog.saleTimeByStationCode.value(it.key());
         if (saleTime.size() < 4) {
             continue;
         }
-        dispMsg += it.value() + _(": ") + saleTime.sliced(0, 2) + _(":") + saleTime.sliced(2, 2) + _("    ");
+        ordered.append({it.value(), saleTime});
+    }
+    std::sort(ordered.begin(), ordered.end(),
+              [](const StationSaleTime &a, const StationSaleTime &b) {
+                  return QString::localeAwareCompare(a.name, b.name) < 0;
+              });
+    for (const StationSaleTime &entry : ordered) {
+        dispMsg += entry.name + _(": ") + entry.saleTime.sliced(0, 2) + _(":") + entry.saleTime.sliced(2, 2) + _("    ");
         count++;
         if (count > 3) {
             count = 0;
@@ -227,10 +243,12 @@ void SellTimeQueryDialog::queryLcTimeReply(quint64 generation,
     int count = 0;
     if (relays.isEmpty()) {
         finishQuery(QString(), generation);
+        // 查询链已收口：清掉“正在查询…”状态提示，避免提示与可点按钮并存（L77）。
+        msgLabel->clear();
         return;
     }
     finishQuery(QString(), generation);
-    //qDebug() << cityStaName;
+    msgLabel->clear();
     dispMsg += _("\n\n同城换乘时间参考: \n");
     for (const core::RelayTimeEntry &entry : relays.entries) {
         const QString staFromName = cityStaName.value(entry.fromStationCode);

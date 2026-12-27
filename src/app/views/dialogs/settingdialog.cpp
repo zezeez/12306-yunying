@@ -74,6 +74,8 @@ void SettingDialog::setUp()
     // 由对话框转发给主窗口去做。
     connect(m_generalPage, &app::GeneralSettingsPage::timeSyncRequested,
             this, &SettingDialog::timeSyncRequested);
+    connect(m_generalPage, &app::GeneralSettingsPage::appearanceThemeChanged,
+            this, &SettingDialog::appearanceThemeChanged);
     connect(m_generalPage, &app::GeneralSettingsPage::anonymousQueryEnabled,
             this, &SettingDialog::anonymousQueryEnabled);
 
@@ -120,6 +122,9 @@ void SettingDialog::setUp()
     m_categoryList->setObjectName(QStringLiteral("settingsCategories"));
     m_categoryList->setFixedWidth(124);
     m_categoryList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    // gap-32：列表默认会把 Tab 留在项间导航，键盘用户无法进入右侧页面内容。
+    // 显式关闭项内 Tab 导航，让 Tab 正常把焦点交给下一个控件（页签内容）。
+    m_categoryList->setTabKeyNavigation(false);
     for (int index = 0; index < m_tabWidget->count(); ++index) {
         m_categoryList->addItem(m_tabWidget->tabText(index));
     }
@@ -135,6 +140,20 @@ void SettingDialog::setUp()
         }
         const QSignalBlocker blocker(m_categoryList);
         m_categoryList->setCurrentRow(index);
+        // #61：CDN「应用节点」按钮在默认窗口高度下常在滚动区外；切到该页时
+        // 自动滚动到按钮可见，用户不必自己找滚动条。已可见时滚动区不会移动。
+        if (m_tabWidget == nullptr || index < 0 || index >= m_tabWidget->count()) {
+            return;
+        }
+        QWidget *page = m_tabWidget->widget(index);
+        if (page == nullptr || page->findChild<QPushButton *>(QStringLiteral("cdnApplyButton")) == nullptr) {
+            return;
+        }
+        auto *scroll = qobject_cast<QScrollArea *>(page);
+        if (scroll != nullptr) {
+            scroll->ensureWidgetVisible(scroll->widget()->findChild<QPushButton *>(
+                                            QStringLiteral("cdnApplyButton")), 0, 16);
+        }
     });
 
     QHBoxLayout *contentLayout = new QHBoxLayout;

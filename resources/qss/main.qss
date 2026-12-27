@@ -883,7 +883,7 @@ QCalendarWidget QToolButton {
     background: transparent;
     border: 1px solid transparent;
     border-radius: 4px;
-    icon-size: 16px, 16px;
+    qproperty-iconSize: 16px 16px; /* qproperty 语法，替代会触发 QCssParser 告警的 icon-size: 16px, 16px; */
 }
 QCalendarWidget QToolButton:hover {
     background: #D7EAFB;

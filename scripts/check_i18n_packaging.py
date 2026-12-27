@@ -64,6 +64,7 @@ def job_segment(text: str, job_marker: str) -> str:
 PATHS = {
     "release": ".github/workflows/release.yml",
     "qti18n": "src/app/services/qti18n.cpp",
+    "theme": "src/app/services/theme.cpp",
     "main": "src/app/main.cpp",
     "app_pro": "src/app/app.pro",
     "tests": "tests/app/widgets/tst_widgets.cpp",
@@ -112,15 +113,25 @@ def findings_from_texts(raw: dict[str, str]) -> list[str]:
     if "installTranslator(" not in inst or "logBus.post(" not in inst:
         problems.append("qti18n.cpp installQtChineseTranslator: 成功路径须安装翻译并写 LogBus（M31）")
 
-    # ---- main.cpp 接线与 QSS 失败日志 ----
+    # ---- main.cpp 接线（主题模块承担 QSS 加载与失败日志） ----
     main = texts["main"]
     if "installQtChineseTranslator(a, logBus)" not in main:
         problems.append("main.cpp: 未调用 installQtChineseTranslator(a, logBus)（M31）")
     log_decl = main.find("core::LogBus logBus;")
     if main.count("core::LogBus logBus;") != 1 or log_decl < 0 or log_decl > main.find("installQtChineseTranslator("):
         problems.append("main.cpp: LogBus 须只声明一次且位于翻译加载之前（M31）")
-    if not re.search(r"if\s*\(qss\.open\([^)]*\)\)\s*\{[^{}]*\}\s*else\s*\{[^}]*logBus\.post\s*\(", main, re.S):
-        problems.append("main.cpp: QSS 打开失败的 else 分支必须写 logBus.post（M31）")
+    if "app::theme::applyTheme(" not in main or "modeSettingKey()" not in main:
+        problems.append("main.cpp: 须经 app::theme::applyTheme 按配置应用主题（#12）")
+
+    # ---- theme.cpp：QSS 变体加载失败写 LogBus（原 main.cpp QSS 失败日志契约移到这里） ----
+    theme = texts["theme"]
+    if "main-dark.qss" not in theme or "main.qss" not in theme:
+        problems.append("theme.cpp: 须按主题加载 main.qss / main-dark.qss 变体（#12）")
+    if "buildDarkPalette" not in theme or "buildLightPalette" not in theme:
+        problems.append("theme.cpp: 须提供浅色/深色两套调色板（#12）")
+    load_body = function_body(theme, "bool loadStylesheet")
+    if "log->post(" not in load_body or "return false" not in load_body:
+        problems.append("theme.cpp loadStylesheet: 打开失败必须写 LogBus 并回落浅色（M31）")
 
     # ---- 工程与测试接线 ----
     if "services/qti18n.cpp" not in raw["app_pro"] or "services/qti18n.h" not in raw["app_pro"]:
@@ -149,12 +160,20 @@ QStringList qtTranslatorSearchDirs() { QStringList d = QLibraryInfo::paths(QLibr
 std::unique_ptr<QTranslator> loadQtBaseTranslator(const QStringList &dirs, QString *f) { if (translator->load(l, "qtbase", "_", dir)) { return translator; } return nullptr; }
 bool installQtChineseTranslator(QApplication &app, core::LogBus &logBus) { if (!translator) { logBus.post(msg); return false; } app.installTranslator(translator.get()); logBus.post(ok); return true; }
 """,
+        "theme": """
+bool loadStylesheet(QApplication &app, bool dark, core::LogBus *log) { const QString path = dark ? QStringLiteral(":/res/main-dark.qss") : QStringLiteral(":/res/main.qss"); QFile qss(path); if (qss.open(QFile::ReadOnly)) { app.setStyleSheet(qss.readAll()); return true; } if (log != nullptr) { log->post(err); } return false; }
+QString modeSettingKey() { return QStringLiteral("Appearance/Theme"); }
+QPalette buildLightPalette() { return pal; }
+QPalette buildDarkPalette() { return pal; }
+void applyTheme(QApplication &app, Mode mode, core::LogBus *log) { app.setPalette(pal); loadStylesheet(app, true, log); }
+""",
         "main": """
 int main(int argc, char *argv[]) {
     QApplication a(argc, argv);
     core::LogBus logBus;
     app::installQtChineseTranslator(a, logBus);
-    QFile qss("qss"); if (qss.open(QFile::ReadOnly)) { a.setStyleSheet(qss.readAll()); } else { logBus.post(err); }
+    core::ConfigService configService;
+    app::theme::applyTheme(a, app::theme::modeFromSetting(configService.value(app::theme::modeSettingKey(), _("light")).toString()), &logBus);
     core::AppRuntime r(a, logBus, cfg); return r.run();
 }
 """.replace("core::AppRuntime", "AppRuntime"),
@@ -175,7 +194,9 @@ int main(int argc, char *argv[]) {
         ("qti18n 忽略 load 返回值", "qti18n",
          "if (translator->load(l, \"qtbase\", \"_\", dir))", "translator->load(l, \"qtbase\", \"_\", dir); if (true)"),
         ("qti18n 失败分支不写日志", "qti18n", "logBus.post(msg);", ""),
-        ("main 漏 QSS 失败日志", "main", "else { logBus.post(err); }", "else { }"),
+        ("theme 缺深色 QSS 变体", "theme", "main-dark.qss", "dark-styles.qss"),
+        ("theme 加载失败不写日志", "theme", "log->post(err);", ""),
+        ("main 漏主题应用入口", "main", "app::theme::applyTheme(", "app::applyLegacyTheme("),
         ("main LogBus 声明晚于翻译加载", "main",
          "core::LogBus logBus;\n    app::installQtChineseTranslator(a, logBus);",
          "app::installQtChineseTranslator(a, logBus);\n    core::LogBus logBus;"),

@@ -76,6 +76,9 @@ signals:
     // 时间服务器变更后请求主窗口重新对时（应用级动作，不归设置页做）。
     void timeSyncRequested();
 
+    // #12：外观主题切换（light/dark/system）转发自一般设置页。
+    void appearanceThemeChanged(const QString &mode);
+
     // 候补/支付开关变了：主窗口据此刷新抢票清单里的只读状态。
     void optionalSettingChanged();
 

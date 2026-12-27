@@ -1,0 +1,1283 @@
+/* 云映暗色主题：由 scripts/generate_dark_qss.py 从浅色 main.qss 生成
+   （按声明属性区分前景/背景/边框映射，勿手改；改浅色后重跑脚本再生）。
+   深色令牌：页面底 #171D26 / 卡片 #1F2933 / 正文 #C9D6E4 / 弱提示 #8A97A8
+   错误字 #F28B82 / 成功字 #5BD39B / 品牌蓝 #6FA8DC / 选中底 #2E6CA8 */
+QMainWindow {
+  background: #171D26;
+}
+
+QMainWindow::separator {
+  background: #35485A;
+  width: 5px;
+  height: 3px;
+}
+QMainWindow::separator:hover {
+  background: #66A9DE;
+}
+
+/* 裸标签 / 复选框显式浅色字色：即使外部调色板漂移也不会白底白字或深色字不可读。 */
+QLabel {
+  color: #C9D6E4;
+}
+QCheckBox, QRadioButton {
+  color: #C9D6E4;
+}
+QCheckBox:disabled, QRadioButton:disabled {
+  color: #8A97A8;
+}
+
+/* ---------- 顶栏 / 查询条 / 抢票清单 ---------- */
+
+QWidget#topBar {
+  background: #1F2933;
+  border-bottom: 1px solid #2A343F;
+}
+
+QLabel#appTitle {
+  color: #DCE6F2;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+QWidget#queryBar {
+  background: #1B222D;
+  border-bottom: 1px solid #2A343F;
+}
+
+QWidget#listPanel {
+  background: #1F2933;
+  border-left: 1px solid #2A343F;
+}
+
+QLabel#panelTitle {
+  color: #DCE6F2;
+  font-size: 14px;
+  font-weight: 600;
+  padding: 2px 0 4px 0;
+}
+
+QFrame#listSeparator {
+  color: #E3E8EF;
+  max-height: 1px;
+}
+
+QLabel#listEmptyHint {
+  color: #8A97A8;
+  background: transparent;
+  font-size: 12px;
+}
+
+QLabel#checklistName {
+  color: #8A97A8;
+}
+
+QLabel#checklistSection {
+  color: #8A97A8;
+  font-size: 12px;
+  font-weight: 600;
+  padding-top: 2px;
+}
+
+
+QLabel#resultSummary {
+  color: #8A97A8;
+}
+
+/* 结果被筛选条件过滤时的常驻提示：低调 amber，区别于错误红与抢票蓝。 */
+QLabel#filterAppliedLabel {
+  color: #F5C15C;
+  background: #332A10;
+  border: 1px solid #8A6D1A;
+  border-radius: 4px;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+
+QLabel#checklistValue {
+  color: #DCE6F2;
+  font-weight: 600;
+}
+
+QPushButton#linkButton {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  color: #6FA8DC;
+  min-width: 52px;
+  min-height: 26px;
+  padding: 3px 8px;
+}
+QPushButton#linkButton:hover {
+  color: #9FC5EC;
+  text-decoration: underline;
+}
+QPushButton#linkButton:focus {
+  color: #A9C4E0;
+  background-color: #1D2E3D;
+  text-decoration: underline;
+  border-color: #3E86C8;
+  outline: none;
+}
+
+QSplitter::handle {
+  background: #232B35;
+}
+QSplitter::handle:horizontal {
+  width: 1px;
+}
+QSplitter::handle:hover {
+  background: #2E5A85;
+}
+
+QStatusBar {
+  background: #1F2933;
+  border-top: 1px solid #2A343F;
+}
+
+QLabel#flowState {
+  color: #2F5D8A;
+  padding: 0 8px;
+}
+/* I84：流程状态按语义着色，错误/成功/busy 不再一色到底。 */
+QLabel#flowState[tone="error"] {
+  color: #F28B82;
+  font-weight: 600;
+}
+QLabel#flowState[tone="success"] {
+  color: #6BD79A;
+  font-weight: 600;
+}
+QLabel#flowState[tone="busy"] {
+  color: #8FC1EE;
+  font-weight: 600;
+}
+QLabel#statusAccount,
+QLabel#statusCdn {
+  color: #8A97A8;
+  font-size: 11px;
+  padding: 0 6px;
+}
+
+QPushButton {
+  background-color: #1D2E3D;
+  border: 1px solid #C7DCF0;
+  border-radius: 6px;
+  min-width: 4em;
+  min-height: 24px;
+  padding: 3px 12px;
+  color: #8FC1EE;
+}
+QPushButton:hover {
+  background-color: #24384C;
+  border-color: #8EBDE4;
+}
+QPushButton:pressed {
+  background-color: #253C52;
+}
+/* 键盘焦点：浅蓝底 + 亮蓝描边，与 hover 的灰蓝描边明显区分。
+   注意 ID 选择器（linkButton/chipButton/displayToggle/primaryButton 等）
+   优先级高于这里，各自必须单独写 :focus，否则焦点态被常态覆盖。 */
+QPushButton:focus {
+  background-color: #253C52;
+  border-color: #3E86C8;
+  outline: none;
+}
+/* 默认按钮有清晰描边（尤其退出确认框的“继续抢票”），不只靠 autoDefault 猜。 */
+QPushButton:default {
+  border: 2px solid #3E86C8;
+  font-weight: 600;
+}
+QPushButton:disabled {
+  background-color: #222932;
+  border-color: #28313C;
+  color: #8A97A8;
+}
+
+/* 主行动：开始抢票 / 查询 */
+QPushButton#primaryButton,
+QPushButton#queryButton {
+  background-color: #1F6FB2;
+  border: 1px solid #3D7FC0;
+  color: #FFFFFF;
+  font-weight: 600;
+}
+QPushButton#cdnApplyButton[dirty="true"] {
+  background-color: #3A3215;
+  border: 2px solid #B45309;
+  color: #D9A441;
+  font-weight: 600;
+}
+QPushButton#cdnApplyButton[dirty="true"]:hover {
+  background-color: #4A3D12;
+}
+
+/* I87：CDN 测试/摘要/启用拒绝原因按 state 语义着色。 */
+QLabel#cdnTestResult[state="success"],
+QLabel#cdnSummary[state="success"] {
+  color: #63D68F;
+}
+QLabel#cdnTestResult[state="error"],
+QLabel#cdnSummary[state="error"],
+QLabel#cdnEnableHint[state="error"] {
+  color: #F28B82;
+}
+QLabel#cdnTestResult[state="pending"],
+QLabel#cdnSummary[state="pending"] {
+  color: #8FC1EE;
+}
+
+QPushButton#primaryButton:hover,
+QPushButton#queryButton:hover {
+  background-color: #1A5E99;
+}
+QPushButton#primaryButton:pressed,
+QPushButton#queryButton:pressed {
+  background-color: #2C5170;
+}
+QPushButton#primaryButton:focus,
+QPushButton#queryButton:focus {
+  background-color: #5B9BD5;
+  border: 2px solid #0D3E68;
+  outline: none;
+}
+QPushButton#primaryButton:disabled,
+QPushButton#queryButton:disabled {
+  background-color: #28323D;
+  border-color: #3E4C5C;
+  color: #A5B1C0;
+}
+
+/* 抢票中/等待起售：危险色，明确“再点一次会停止”。 */
+QPushButton#dangerButton {
+  background-color: #5E1414;
+  border: 1px solid #8C3A3A;
+  color: #FFFFFF;
+  font-weight: 600;
+}
+QPushButton#dangerButton:hover {
+  background-color: #4E1717;
+}
+QPushButton#dangerButton:pressed {
+  background-color: #421313;
+}
+QPushButton#dangerButton:focus {
+  background-color: #7A1F1F;
+  border: 2px solid #8C3A3A;
+  outline: none;
+}
+QPushButton#dangerButton:disabled {
+  background-color: #8C4A47;
+  border-color: #D79A9A;
+  color: #F1A8A0;
+}
+
+QPushButton#secondaryButton {
+  background-color: #1F2933;
+  border: 1px solid #C7DCF0;
+  color: #8FC1EE;
+}
+QPushButton#secondaryButton:hover {
+  background-color: #1D2E3D;
+}
+QPushButton#secondaryButton:pressed {
+  background-color: #24384C;
+}
+QPushButton#secondaryButton:disabled {
+  background-color: #222932;
+  color: #8A97A8;
+  border-color: #28313C;
+}
+QPushButton#secondaryButton:focus {
+  border-color: #3E86C8;
+  outline: none;
+}
+QPushButton#linkButton:disabled {
+  color: #8A97A8;
+  text-decoration: none;
+}
+
+/* 自绘可点座位与支付方式：焦点/悬停/选中必须有可见轮廓，不只靠图标。 */
+ClickLabel, CheckedLabel {
+  border: 1px solid transparent;
+  border-radius: 4px;
+}
+ClickLabel:hover, CheckedLabel:hover {
+  border-color: #8EBDE4;
+  background-color: #1D2E3D;
+}
+ClickLabel[selected="true"],
+CheckedLabel[selected="true"] {
+  border: 2px solid #3E86C8;
+  background-color: #24384C;
+}
+/* 焦点规则放在 selected 之后：焦点边框 #0D3E68 在浅蓝选中底上 8.95:1，不被选中态盖掉。 */
+ClickLabel:focus, CheckedLabel:focus,
+ClickLabel[selected="true"]:focus, CheckedLabel[selected="true"]:focus {
+  border: 2px solid #0D3E68;
+  outline: none;
+}
+
+QToolButton {
+  background-color: #1F2933;
+  border: 1px solid #C7DCF0;
+  border-radius: 6px;
+  padding: 4px 10px;
+  color: #8FC1EE;
+}
+QToolButton:hover {
+  background-color: #1D2E3D;
+}
+QToolButton:focus {
+  background-color: #1D2E3D;
+  border-color: #3E86C8;
+  outline: none;
+}
+QToolButton:checked {
+  background-color: #24384C;
+  border-color: #8EBDE4;
+}
+QToolButton:disabled,
+QToolButton:checked:disabled {
+  background-color: #222932;
+  border-color: #28313C;
+  color: #8A97A8;
+}
+
+/* L46：不再全局隐藏 menu-indicator，只给带下拉的按钮分别指定三角图标与位置，
+   避免遮挡文案或与 calendar objectName 冲突。 */
+QToolButton#moreButton,
+QToolButton#headerMoreButton {
+  padding: 4px 22px 4px 10px;
+}
+QToolButton#moreButton::menu-indicator,
+QToolButton#headerMoreButton::menu-indicator {
+  subcontrol-origin: padding;
+  subcontrol-position: center right;
+  right: 5px;
+  width: 12px;
+  height: 12px;
+  image: url(":/icon/images/arrow_drop_down@14px.png");
+}
+
+QLineEdit {
+  border: 1px solid #4A5B6E;
+  border-radius: 6px;
+  padding: 2px 8px;
+  min-height: 24px;
+  background: #1F2933;
+  color: #8FC1EE;
+  placeholder-text-color: #8A97A8;
+  selection-background-color: #2A4056;
+  selection-color: #E6EDF4;
+}
+
+/* 伪状态必须分别写全：`QLineEdit:hover,focus` 里的 focus 不是有效选择器。
+   限定 :enabled：禁用态不应再显示白底蓝边的“可用”外观。焦点态用 border-color（非 outline）。 */
+QLineEdit:hover:enabled {
+    background-color: #1C2735;
+    border-color: #4A86B8;
+}
+QLineEdit:focus:enabled {
+    background-color: #1C2735;
+    border-color: #3E86C8;
+}
+QLineEdit:disabled {
+    background-color: #222932;
+    color: #8A97A8;
+    border-color: #28313C;
+}
+
+QLineEdit[echoMode="2"] {
+  lineedit-password-character: 9679;
+}
+
+QLineEdit:read-only {
+  background: white;
+}
+
+/* ---------- 输入控件家族：日期 / 时间 / 下拉 / 数字 ----------
+   与 QLineEdit 共用浅蓝描边白底圆角 + 深蓝字。箭头统一走现成的小三角
+   PNG（arrow_drop_up/down@14px），按钮区透明贴右，不盖住圆角边框。 */
+QDateEdit,
+QComboBox,
+QSpinBox,
+QDateTimeEdit {
+  border: 1px solid #4A5B6E;
+  border-radius: 6px;
+  padding: 2px 8px;
+  min-height: 24px;
+  background: #1F2933;
+  color: #8FC1EE;
+  placeholder-text-color: #8A97A8;
+  selection-background-color: #2A4056;
+  selection-color: #E6EDF4;
+}
+
+/* 伪状态分别写全：`A:hover, focus` 里的 focus 不是有效选择器。 */
+QDateEdit:hover, QDateEdit:focus,
+QComboBox:hover, QComboBox:focus,
+QSpinBox:hover, QSpinBox:focus,
+QDateTimeEdit:hover, QDateTimeEdit:focus {
+  background-color: #1C2735;
+  border-color: #4A86B8;
+}
+QDateEdit:focus, QComboBox:focus, QSpinBox:focus, QDateTimeEdit:focus {
+  border-color: #3E86C8;
+}
+
+QDateEdit:disabled, QComboBox:disabled,
+QSpinBox:disabled, QDateTimeEdit:disabled {
+  background-color: #222932;
+  color: #8A97A8;
+  border-color: #28313C;
+}
+
+/* 下拉弹出项沿用同一套浅蓝描边白底，不用系统默认的蓝底白字。 */
+QComboBox QAbstractItemView {
+  border: 1px solid #4A5B6E;
+  border-radius: 6px;
+  padding: 2px;
+  background: #1F2933;
+  color: #8FC1EE;
+  selection-background-color: #24384C;
+  selection-color: #E6EDF4;
+}
+
+/* 下拉 / 步进按钮：去方形底色、贴右对齐、透明，不再盖住 6px 圆角边框。
+   箭头用现成的小三角图标（深灰），不指定 pressed 变体。
+   曾尝试纯代码画箭头：QSS border 三角被 Qt 渲染成实心方块；QProxyStyle 也
+   拦不到——箭头由 drawComplexControl 内部绘制，且本应用设了 QSS 后
+   QStyleSheetStyle 完全接管 complex control，不向代理转发。两条路都走不通，
+   故保留图标方案。 */
+/* QDateEdit 是 QDateTimeEdit 的子类，但 Qt 不会自动套用父类的子控件
+   选择器（且它走 ::drop-down 日历按钮而非上下步进按钮），四类控件的
+   按钮/箭头规则必须逐类写全，否则日期框会露出系统默认方形按钮。 */
+QComboBox::drop-down, QDateEdit::drop-down,
+QSpinBox::up-button, QSpinBox::down-button,
+QDateTimeEdit::up-button, QDateTimeEdit::down-button {
+  subcontrol-origin: border;
+  border: none;
+  background: transparent;
+}
+/* 日期框只有 ~110px 宽却要显示 yyyy-MM-dd（10 字符），按钮/padding 必须比
+   普通下拉框窄：22px + 左右 8px 会挤掉末尾数字，箭头看起来像盖住了日期。 */
+QDateEdit { padding-right: 2px; }
+QComboBox::drop-down { subcontrol-position: top right; width: 22px; }
+QDateEdit::drop-down { subcontrol-position: top right; width: 16px; }
+QSpinBox::up-button, QDateTimeEdit::up-button { subcontrol-position: top right; width: 16px; }
+QSpinBox::down-button, QDateTimeEdit::down-button { subcontrol-position: bottom right; width: 16px; }
+
+QComboBox::down-arrow, QDateEdit::down-arrow,
+QSpinBox::down-arrow, QDateTimeEdit::down-arrow {
+  image: url(":/icon/images/arrow_drop_down@14px.png");
+  width: 10px;
+  height: 10px;
+}
+QSpinBox::up-arrow, QDateTimeEdit::up-arrow {
+  image: url(":/icon/images/arrow_drop_up@14px.png");
+  width: 10px;
+  height: 10px;
+}
+
+QTableView {
+  selection-background-color: #2E6CA8;
+  selection-color: #FFFFFF;
+  alternate-background-color: #1A212B;
+  gridline-color: #2C3742;
+  padding: 2px;
+  border: 1px solid #3A4757;
+  border-radius: 6px;
+  background: #1F2933;
+}
+
+QHeaderView::section {
+  background: #212A35;
+  color: #C9D6E4;
+  border: none;
+  border-right: 1px solid #2C3742;
+  border-bottom: 1px solid #2C3742;
+  padding: 6px 4px;
+  font-weight: 600;
+}
+
+QHeaderView::section:hover {
+  background: #223242;
+}
+
+QTableView::item {
+  padding: 2px 4px;
+}
+
+QTableView::item:hover {
+  background: #1C2735;
+}
+
+/* 选中行的 hover 必须保持选中底色：自绘列在选中时用 HighlightedText（白色）
+   画字，若这里被浅色 hover 背景盖掉，就会变成白字白底看不见。 */
+QTableView::item:selected:hover {
+  background: #1F6FB2;
+  color: #FFFFFF;
+}
+
+QDockWidget {
+  border: 1px solid #2C3742;
+  color: #C9D6E4;
+}
+
+QDockWidget::title {
+  text-align: left;
+  background: #212A35;
+  padding: 5px 8px;
+  border-bottom: 1px solid #2C3742;
+}
+
+/* 运行日志标题栏更紧凑：上下内边距 5px -> 2px，标题栏整体矮约 6px。 */
+QDockWidget#logDock::title {
+  padding: 2px 8px;
+}
+
+QDockWidget::close-button, QDockWidget::float-button {
+  border: 1px solid transparent;
+  background: transparent;
+  padding: 0px;
+}
+
+QDockWidget::close-button:hover, QDockWidget::float-button:hover {
+  background: #24384C;
+}
+
+/* 列表控件（QListWidget 继承 QListView）：与主表格沿用同一套蓝色选中态。 */
+QListView {
+  show-decoration-selected: 1; /* make the selection span the entire width of the view */
+  padding: 4px;
+  border: 1px solid #3A4757;
+  border-radius: 6px;
+  background: #1F2933;
+  alternate-background-color: #1A212B;
+}
+
+QListView::item {
+  padding: 4px 6px;
+  border: none;
+  border-radius: 4px;
+  color: #C9D6E4;
+}
+
+QListView::item:alternate {
+  background: #1A212B;
+}
+
+QListView::item:selected:!active {
+  background: #2A4056;
+  color: #D0DBE6;
+}
+
+QListView::item:selected:active {
+  background: #1F6FB2;
+  color: #FFFFFF;
+}
+
+QListView::item:hover:!selected {
+  background: #1C2735;
+}
+
+QListView:focus {
+  border-color: #3E86C8;
+  background-color: #1C2735;
+}
+
+/* 设置对话框左侧分类：文字横排，沿用主界面的蓝色选中态。 */
+QListWidget#settingsCategories {
+  border: 1px solid #2C3742;
+  border-radius: 6px;
+  padding: 4px;
+  background: #1F2933;
+}
+
+QListWidget#settingsCategories::item {
+  padding: 8px 10px;
+  border: none;
+  border-radius: 4px;
+  color: #C9D6E4;
+}
+
+QListWidget#settingsCategories::item:selected {
+  background: #1F6FB2;
+  color: #FFFFFF;
+  font-weight: 600;
+}
+
+QListWidget#settingsCategories::item:hover:!selected {
+  background: #1C2735;
+}
+
+
+QMenu {
+  background-color: #1F2933;
+  color: #C9D6E4;
+  border: 1px solid #2C3742;
+  border-radius: 6px;
+  margin: 2px;
+}
+
+QMenu::item {
+  padding: 5px 25px 5px 20px;
+  border: 1px solid transparent;
+}
+
+QMenu::item:selected {
+  background-color: #1F6FB2;
+  color: #FFFFFF;
+}
+
+QMenu::icon:checked { /* appearance of a 'checked' icon */
+  background: gray;
+  border: 1px inset gray;
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  bottom: 1px;
+  left: 1px;
+}
+
+QMenu::separator {
+  height: 1px;
+  background: #232B35;
+  margin-left: 10px;
+  margin-right: 5px;
+}
+
+QMenu::indicator {
+  width: 13px;
+  height: 13px;
+}
+
+QMenuBar {
+  background-color: #1F2933;
+  color: #C9D6E4;
+}
+
+QMenuBar::item {
+  spacing: 3px;
+  padding: 4px 10px;
+  background: transparent;
+  border-radius: 4px;
+}
+
+QMenuBar::item:selected {
+  background: #1D2E3D;
+  color: #8FC1EE;
+}
+
+QMenuBar::item:pressed {
+  background: #24384C;
+}
+
+QProgressBar {
+    border: 1px solid #2C3742;
+    border-radius: 4px;
+    text-align: center;
+    background: #1C2735;
+}
+
+QProgressBar::chunk {
+    background-color: #2470B3;
+    border-radius: 4px;
+}
+
+/* Style the tab using the tab sub-control. Note that
+    it reads QTabBar _not_ QTabWidget */
+
+/* ---------- 对话框：沿用主窗口的浅蓝灰底、白色卡片与深蓝文字 ---------- */
+
+QDialog {
+    background-color: #171D26;
+    color: #C9D6E4;
+}
+
+/* 对话框里的普通文字默认跟随主界面的正文色；带 objectName 的标签
+   （formError / settingsHint / toast 等）仍由各自规则覆盖。 */
+QDialog QLabel {
+    color: #C9D6E4;
+}
+
+/* 设置页用 QGroupBox 分组：与主界面的卡片一致，不再露出系统默认的灰色边框。 */
+QDialog QGroupBox {
+    background: #1F2933;
+    border: 1px solid #2A343F;
+    border-radius: 6px;
+    margin-top: 12px;
+    padding: 8px;
+}
+
+QDialog QGroupBox::title {
+    subcontrol-origin: margin;
+    subcontrol-position: top left;
+    left: 10px;
+    padding: 0 4px;
+    color: #DCE6F2;
+    font-weight: 600;
+}
+
+/* 版本说明等纯文本对话框内容：放进白色卡片里，与主界面内容区同色。 */
+QScrollArea#dialogScrollArea {
+    background: #1F2933;
+    border: 1px solid #2C3742;
+    border-radius: 6px;
+}
+
+QScrollArea#dialogScrollArea > QWidget > QWidget {
+    background: transparent;
+}
+
+QLabel#dialogText {
+    background: transparent;
+    color: #C9D6E4;
+    padding: 12px;
+}
+
+/* 对话框底部按钮与主界面按钮同高，主行动复用 primaryButton。 */
+QDialogButtonBox {
+    padding-top: 4px;
+}
+
+/* QPlainTextEdit 不是 QTextEdit 的子类，统一按同一套浅蓝描边处理；
+   设置页的 CDN 文本框与日志栏因此不会再露出系统默认样式。 */
+QTextEdit,
+QPlainTextEdit {
+    padding: 4px;
+    border: 1px solid #4A5B6E;
+    border-radius: 6px;
+    background: #1F2933;
+    color: #C9D6E4;
+    selection-background-color: #2A4056;
+    selection-color: #E6EDF4;
+}
+
+QTextEdit:focus,
+QPlainTextEdit:focus {
+    border-color: #3E86C8;
+}
+
+/* I83：运行日志与历史提交用等宽字体栈；NoWrap 与横向滚动在 LogDock 中设置。 */
+QPlainTextEdit#logBrowser,
+QPlainTextEdit#logHistoryBrowser {
+    font-family: "Cascadia Mono", "Consolas", "SF Mono", "Menlo", "DejaVu Sans Mono", monospace;
+    font-size: 10pt;
+}
+
+/* L58：过滤零命中覆盖层样式（颜色走 QSS，不在 C++ 内联 setStyleSheet）。 */
+QLabel#logFilterEmptyHint {
+    color: #C9D6E4;
+    background: transparent;
+    font-size: 13px;
+    padding: 12px;
+}
+
+/* I82：出票成功横幅里的通知投递失败提示。 */
+QLabel#notificationDeliveryHint {
+    color: #F28B82;
+    font-size: 12px;
+}
+QLabel#notificationDeliveryHint:focus {
+    border-color: #3E86C8;
+    outline: none;
+}
+
+QLabel#payMethodTitle {
+    color: #DCE6F2;
+    font-weight: 600;
+    padding: 4px 2px;
+}
+
+/* 图表容器沿用日志文本框的浅蓝描边，使左右两块区域视觉一致。
+   自定义 QDialog 子类需要 WA_StyledBackground 才会绘制这条圆角边框。 */
+LineChartView,
+BarChartView {
+    background: #1F2933;
+    border: 1px solid #4A5B6E;
+    border-radius: 6px;
+}
+
+/* 滚动条：扁平蓝色系，与主界面边框/选中色一致；去掉旧版橙色箭头按钮，
+   点击轨道翻页（add-page/sub-page）仍然可用，只隐藏两端箭头。 */
+QScrollBar:horizontal {
+    border: none;
+    background: #212A35;
+    height: 10px;
+    margin: 0px;
+}
+QScrollBar::handle:horizontal {
+    background: #748CA6;
+    border-radius: 5px;
+    min-width: 24px;
+}
+QScrollBar::handle:horizontal:hover {
+    background: #5A6B7C;
+}
+QScrollBar::handle:horizontal:pressed {
+    background: #1F6FB2;
+}
+QScrollBar::add-line:horizontal,
+QScrollBar::sub-line:horizontal {
+    width: 0px;
+    height: 0px;
+    border: none;
+    background: transparent;
+}
+QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {
+    background: transparent;
+}
+
+QScrollBar:vertical {
+    border: none;
+    background: #212A35;
+    width: 10px;
+    margin: 0px;
+}
+QScrollBar::handle:vertical {
+    background: #748CA6;
+    border-radius: 5px;
+    min-height: 24px;
+}
+QScrollBar::handle:vertical:hover {
+    background: #5A6B7C;
+}
+QScrollBar::handle:vertical:pressed {
+    background: #1F6FB2;
+}
+QScrollBar::add-line:vertical,
+QScrollBar::sub-line:vertical {
+    width: 0px;
+    height: 0px;
+    border: none;
+    background: transparent;
+}
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {
+    background: transparent;
+}
+
+QToolTip {
+    background-color: #1F2933;
+    color: #C9D6E4;
+    border: 1px solid #4A5B6E;
+    padding: 4px 8px;
+    border-radius: 4px;
+}
+
+/* QCalendarWidget：与主界面一致的蓝色扁平风格。
+   导航栏旧样式用白字配浅蓝底，月份/年份几乎看不见；这里改成深蓝字。 */
+/* 保证 popup 有足够宽度：窄 popup 会让 7 列星期表头被 elide 成 "..."，
+   导致展开后看不到"周一~周日"。min-width 直接约束弹窗宽度，不依赖导航按钮尺寸。 */
+QCalendarWidget {
+    min-width: 320px;
+}
+QCalendarWidget QWidget#qt_calendar_navigationbar {
+    background: #212A35;
+    border: none;
+}
+QCalendarWidget QToolButton {
+    height: 26px;
+    width: 52px;
+    color: #DCE6F2;          /* 深蓝字，浅蓝底上清晰可读 */
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    qproperty-iconSize: 16px 16px; /* qproperty 语法，替代会触发 QCssParser 告警的 icon-size: 16px, 16px; */
+}
+QCalendarWidget QToolButton:hover {
+    background: #24384C;
+}
+QCalendarWidget QToolButton#qt_calendar_prevmonth,
+QCalendarWidget QToolButton#qt_calendar_nextmonth {
+    width: 24px;
+}
+QCalendarWidget QToolButton#qt_calendar_monthbutton::menu-indicator {
+    subcontrol-origin: padding;
+    subcontrol-position: center right;
+    right: 4px;
+    width: 12px;
+    height: 12px;
+    image: url(":/icon/images/arrow_drop_down@14px.png");
+}
+QCalendarWidget QHeaderView::section {
+    background: #212A35;
+    color: #C9D6E4;
+    border: none;
+    padding: 5px 0;
+    font-weight: 600;
+}
+QCalendarWidget QTableView {
+    background: #1F2933;
+    alternate-background-color: #1A212B;
+    selection-background-color: #2E6CA8;
+    selection-color: #FFFFFF;
+    gridline-color: #2C3742;
+}
+QCalendarWidget QTableView::item:selected {
+    background: #1F6FB2;
+    color: #FFFFFF;
+}
+QCalendarWidget QWidget#qt_calendar_calendarview {
+    background: #1F2933;
+}
+/* 日历年份框沿用输入控件家族的统一色系，仅收紧内边距以适配窄导航栏；
+   箭头交回样式默认绘制。 */
+QCalendarWidget QSpinBox {
+    background: #1F2933;
+    border: 1px solid #4A5B6E;
+    border-radius: 6px;
+    padding: 0 4px;
+    min-height: 20px;
+    color: #8FC1EE;
+}
+
+/* ---------- 反馈与校验 ---------- */
+
+/* 图标按钮不能被全局 min-width: 4em 撑大。 */
+QPushButton#iconButton {
+    min-width: 0;
+    min-height: 0;
+    padding: 0;
+}
+
+QLabel#formError,
+QLabel#fieldError {
+    color: #F28B82;
+    font-size: 12px;
+}
+
+/* M26：通知测试状态标签不再借用纯红 formError，按 state 动态属性着色。 */
+QLabel#notifyTestStatus {
+    color: #8A97A8;
+    font-size: 12px;
+}
+QLabel#notifyTestStatus[state="error"] {
+    color: #F28B82;
+    font-size: 12px;
+}
+QLabel#notifyTestStatus[state="success"] {
+    color: #6BD79A;
+    font-size: 12px;
+}
+QLabel#notifyTestStatus[state="pending"] {
+    color: #8FC1EE;
+    font-size: 12px;
+}
+
+/* 非模态确认/错误条：QFrame 容器统一背景，error 态走红色主题。
+   与 QLabel#tableEmptyState[error] 共享同一套错误色板。 */
+QFrame#inlinePrompt {
+    background: #1D2E3D;
+    border: 1px solid #C7DCF0;
+    border-radius: 6px;
+}
+QFrame#inlinePrompt[error="true"] {
+    background: #331F1E;
+    border: 1px solid #8C4A47;
+}
+QFrame#inlinePrompt[error="true"] QLabel#inlinePromptLabel {
+    color: #F28B82;
+}
+
+QLineEdit[error="true"],
+QDateEdit[error="true"],
+QComboBox[error="true"] {
+    border-color: #A83A3A;
+    background-color: #331F1E;
+}
+
+QLineEdit[error="true"]:focus,
+QDateEdit[error="true"]:focus {
+    border-color: #8C3A3A;
+}
+
+/* ---------- 查询条：分组、快捷日期、显示选项 ---------- */
+
+QLabel#queryGroupLabel {
+    color: #8A97A8;
+    font-size: 12px;
+    padding: 0 2px;
+}
+
+QFrame#querySeparator {
+    color: #D7E1EA;
+    margin: 2px 2px;
+}
+
+QPushButton#chipButton {
+    min-width: 0;
+    min-height: 22px;
+    padding: 2px 9px;
+    border-radius: 11px;
+    background: #1F2933;
+    border: 1px solid #C7DCF0;
+    color: #8FC1EE;
+}
+
+QPushButton#chipButton:hover {
+    background: #1D2E3D;
+}
+
+QPushButton#chipButton:checked {
+    background: #24384C;
+    border-color: #8EBDE4;
+    color: #DCE6F2;
+    font-weight: 600;
+}
+QPushButton#chipButton:focus {
+    border: 2px solid #3E86C8;
+    outline: none;
+}
+QPushButton#chipButton:disabled,
+QPushButton#chipButton:checked:disabled {
+    background: #222932;
+    border-color: #28313C;
+    color: #8A97A8;
+}
+
+QPushButton#displayToggle {
+    min-width: 0;
+    padding: 4px 12px;
+    background: #1F2933;
+    border: 1px solid #C7DCF0;
+    color: #8FC1EE;
+}
+
+QPushButton#displayToggle:checked {
+    background: #1F6FB2;
+    border-color: #3D7FC0;
+    color: #FFFFFF;
+    font-weight: 600;
+}
+
+QPushButton#displayToggle:checked:hover {
+    background: #1A5E99;
+}
+QPushButton#displayToggle:focus {
+    border-color: #3E86C8;
+    outline: none;
+}
+QPushButton#displayToggle:checked:focus {
+    background-color: #5B9BD5;
+    border: 2px solid #0D3E68;
+}
+QPushButton#displayToggle:disabled {
+    background: #222932;
+    border-color: #28313C;
+    color: #8A97A8;
+}
+QPushButton#displayToggle:checked:disabled {
+    background: #222932;
+    border-color: #28313C;
+    color: #8A97A8;
+}
+
+/* ---------- 表格空状态 / 轻提示 ---------- */
+
+/* P0-2：表格下方常驻操作提示，弱化但不隐藏。 */
+QLabel#tableHint {
+    color: #98A2B0;
+    background: #1C242E;
+    border-top: 1px solid #2A343F;
+    font-size: 11px;
+    padding: 4px 8px;
+}
+
+QLabel#tableEmptyState {
+    color: #98A2B0;
+    background: transparent;
+    font-size: 13px;
+    padding: 24px;
+}
+
+QLabel#tableEmptyState[error="true"] {
+    color: #F28B82;
+    background: #331F1E;
+    border: 1px solid #8C4A47;
+    border-radius: 6px;
+    margin: 24px;
+}
+
+/* P1-34/P1-35：图表空态与合计说明。 */
+QLabel#chartEmptyState {
+    color: #98A2B0;
+    background: transparent;
+    font-size: 13px;
+}
+QLabel#chartSummary {
+    color: #C3CCD7;
+    background: #1C242E;
+    border-radius: 4px;
+    padding: 4px 8px;
+    font-size: 12px;
+}
+
+/* P1-36：日志过滤命中计数。 */
+QLabel#logCountLabel {
+    color: #98A2B0;
+    font-size: 11px;
+    min-width: 88px;
+}
+
+/* P1-22：选座弹窗内已选汇总。 */
+QLabel#seatSummaryLabel {
+    color: #6FA8DC;
+    background: #1D2E3D;
+    border-radius: 4px;
+    padding: 5px 8px;
+    font-size: 12px;
+}
+
+/* P1-16：抢票中选择冻结的琥珀色提示行。 */
+QLabel#grabLockHint {
+    color: #F5C15C;
+    background: #332A10;
+    border: 1px solid #8A6D1A;
+    border-radius: 4px;
+    padding: 6px 8px;
+    font-size: 12px;
+}
+
+/* 出票成功常驻横幅：绿色主题，与错误态红色区分。 */
+QFrame#successBanner {
+    background: #14301F;
+    border: 1px solid #A7F3D0;
+    border-radius: 6px;
+}
+QLabel#successBannerLabel {
+    color: #5BD39B;
+    font-weight: 600;
+}
+
+/* 主区域常驻抢票状态：抢票中/等待起售，颜色与文案双重表达。 */
+QLabel#grabBanner {
+    background: #1F6FB2;
+    color: #FFFFFF;
+    border-radius: 6px;
+    padding: 6px 12px;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+QLabel#checklistValue[error="true"] {
+    color: #F28B82;
+    background: #331F1E;
+    border-radius: 4px;
+    padding: 2px 4px;
+}
+
+/* 自动刷新间隔：箭头必须走标准 ::drop-down 子控件——用 background-image 画
+   会在 Qt 里定位错乱（左侧多画一个、右侧被裁掉）。靠紧凑 padding 和去空格
+   文案把宽度压到 62–66px，最窄也能完整显示「60秒」。 */
+QComboBox#refreshInterval {
+    min-width: 62px;
+    max-width: 66px;
+    padding: 2px 4px 2px 3px;
+}
+
+QComboBox#refreshInterval::drop-down {
+    width: 14px;
+    border: none;
+    background: transparent;
+}
+
+QLabel#refreshHint {
+    color: #8A97A8;
+    font-size: 12px;
+}
+
+QLabel#toast {
+    background: #10161E;
+    color: #FFFFFF;
+    border: 2px solid transparent;
+    border-radius: 8px;
+    padding: 8px 16px;
+    font-size: 13px;
+}
+
+QLabel#toast[error="true"] {
+    background: #5E1414;
+}
+
+QLabel#toast:focus {
+    border-color: #8EBDE4;
+}
+
+QLabel#settingsHint {
+    color: #8A97A8;
+    padding: 4px 2px 8px 2px;
+}
+
+QLabel#sellTimeStatusLabel {
+    color: #C9D6E4;
+}
+
+QLabel#candidateStrategyHint,
+QLabel#candidateDateDuplicateHint {
+    color: #C9D6E4;
+}
+
+QLabel#candidateDateDuplicateHint[state="error"] {
+    color: #F28B82;
+}
+
+QScrollArea {
+    border: none;
+    background: transparent;
+}
+
+QScrollArea#listChecklistScroll > QWidget > QWidget {
+    background: transparent;
+}
+
+QScrollArea#listChecklistScroll QPushButton#linkButton {
+    min-height: 20px;
+    padding: 2px 6px;
+}
+
+QTabWidget::pane {
+    border: 1px solid #2C3742;
+    border-radius: 6px;
+    background: #1F2933;
+}
+
+QTabWidget::tab-bar {
+    left: 5px;
+}
+
+QTabBar::tab {
+    background: #212A35;
+    color: #C9D6E4;
+    border: 1px solid #2C3742;
+    border-bottom: none;
+    padding: 8px 16px;
+    min-width: 84px;
+}
+
+QTabBar::tab:selected {
+    background: #1F2933;
+    color: #DCE6F2;
+    font-weight: 600;
+}
+
+QTabBar::tab:hover:!selected {
+    background: #223242;
+}
+
+QTabBar:focus {
+    background-color: transparent;
+}
+
+QTabBar::tab:focus {
+    border: 2px solid #3E86C8;
+    border-bottom: none;
+    background-color: #24384C;
+    color: #A9C4E0;
+    font-weight: 600;
+}
+
+QTabBar::tab:selected:focus {
+    background-color: #1F2933;
+}
+

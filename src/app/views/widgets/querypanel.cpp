@@ -616,8 +616,17 @@ void QueryPanel::setQueryRetry(bool retry)
 void QueryPanel::updateControlEnabled()
 {
     const bool enabled = !m_flowBusy && !m_queryBusy;
-    m_fromLe->setEnabled(enabled);
-    m_toLe->setEnabled(enabled);
+    // #16：Qt 6.12 在禁用持有焦点的 QLineEdit 时会同步发 editingFinished，
+    // 把用户没提交的半截输入（如“北”）误写进配置。程序化禁用不是用户提交，
+    // 用 QSignalBlocker 挡住这一次同步信号；真正的用户提交路径不受影响。
+    {
+        const QSignalBlocker fromBlock(m_fromLe);
+        m_fromLe->setEnabled(enabled);
+    }
+    {
+        const QSignalBlocker toBlock(m_toLe);
+        m_toLe->setEnabled(enabled);
+    }
     m_swapPb->setEnabled(enabled);
     m_dateDe->setEnabled(enabled);
     m_todayPb->setEnabled(enabled);

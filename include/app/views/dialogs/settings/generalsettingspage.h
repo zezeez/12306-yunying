@@ -35,6 +35,8 @@ signals:
     // R1-B5.3：匿名查询由 false 切到 true 时请求组合根做一次引导。
     // 关闭、以及初始化 setChecked 都不发，避免多余的 LEFTTICKETINIT 请求。
     void anonymousQueryEnabled();
+    // #12：用户切换外观主题（light/dark/system），组合根应用主题即时生效。
+    void appearanceThemeChanged(const QString &mode);
 
 private:
     // 私有状态：外部只能看快照，不能直接改。

@@ -54,6 +54,14 @@ std::unique_ptr<QTranslator> loadQtBaseTranslator(const QStringList &searchDirs,
             }
             return translator;
         }
+        // windeployqt（无 --translations 参数或给 zh_CN）只产出合并名 qt_zh_CN.qm，
+        // 永远不会生成 qtbase_zh_CN.qm；内容与 qtbase 同源，作为兜底名再试一次。
+        if (translator->load(locale, QStringLiteral("qt"), QStringLiteral("_"), dir)) {
+            if (loadedFile != nullptr) {
+                *loadedFile = QDir(dir).filePath(QStringLiteral("qt_zh_CN.qm"));
+            }
+            return translator;
+        }
     }
     return nullptr;
 }
@@ -64,7 +72,7 @@ bool installQtChineseTranslator(QApplication &app, core::LogBus &logBus)
     QString loadedFile;
     std::unique_ptr<QTranslator> translator = loadQtBaseTranslator(dirs, &loadedFile);
     if (!translator) {
-        logBus.post(QStringLiteral("Qt 简体中文翻译加载失败（qtbase_zh_CN.qm 未找到），"
+        logBus.post(QStringLiteral("Qt 简体中文翻译加载失败（qtbase_zh_CN.qm / qt_zh_CN.qm 均未找到），"
                                    "Qt 标准按钮可能显示英文；已搜索目录：%1")
                         .arg(dirs.join(QStringLiteral("; "))));
         return false;

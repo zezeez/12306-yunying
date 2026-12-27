@@ -158,6 +158,12 @@ src/app/platform/secret_store.cpp 凭据编解码（DPAPI 外壳），编进 app
 src/app/services/upgrademanager.cpp 升级包下载与落地（见第 7 节）
 src/app/services/updaterollback.cpp 启动对账：读待确认标记，决定退回旧版本
 src/app/services/mailrequestregistry.cpp 邮件请求注册表：每次发送一件独立的事
+src/app/services/theme.cpp       外观主题（#12）：按 Appearance/Theme 配置加载
+                       main.qss / main-dark.qss 变体 + 浅色/深色调色板；
+                       深色变体由 scripts/generate_dark_qss.py 从浅色生成，
+                       C++ 端颜色（图表网格、日志错误行）经 Notifier::darkChanged
+                       订阅切换即时刷新。main.cpp 装配启动主题，
+                       设置对话框转发切换信号给主窗口 applyTheme。
 lib/                    内置库（base64、dns、ntp、smtp、sm4、qt-notify）
 ```
 

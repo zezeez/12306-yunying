@@ -40,6 +40,7 @@
 #include <memory>
 
 #include "app/services/qti18n.h"
+#include "app/services/theme.h"
 #include "app/views/delegates/buttondelegate.h"
 #include "app/state/selectionmodel.h"
 #include "app/presentation/traintablecontroller.h"
@@ -320,6 +321,8 @@ private slots:
     void cdnSettingsPageStatusAndEmptyApplyBlocked();
     // I85/I93：DPI 尺寸钳制纯函数与无障碍 Alert 事件。
     void dpiClampPixelsAndAccessibleAlert();
+    // #12：暗色 QSS 变体随包分发、主题模式换算往返一致、applyTheme 切换生效。
+    void darkThemeResourceAndApplySwitch();
 };
 
 void TstWidgets::reorderEmitsOrderChangedOnlyWhenMoved()
@@ -1796,6 +1799,10 @@ void TstWidgets::qtTranslatorLoadFromDirAndMissingDirReturnsNull()
     const QString pkgTranslations = tmp.path() + QStringLiteral("/pkg/translations");
     QVERIFY(QDir().mkpath(pkgTranslations));
     QVERIFY(QFile::copy(qmSrc, pkgTranslations + QStringLiteral("/qtbase_zh_CN.qm")));
+    // 合并名兜底：windeployqt 只产出 qt_zh_CN.qm（内容与 qtbase 同源）的目录也能命中。
+    const QString mergedTranslations = tmp.path() + QStringLiteral("/merged/translations");
+    QVERIFY(QDir().mkpath(mergedTranslations));
+    QVERIFY(QFile::copy(qmSrc, mergedTranslations + QStringLiteral("/qt_zh_CN.qm")));
     const QString emptyDir = tmp.path() + QStringLiteral("/empty/translations");
     QVERIFY(QDir().mkpath(emptyDir));
 
@@ -1808,9 +1815,17 @@ void TstWidgets::qtTranslatorLoadFromDirAndMissingDirReturnsNull()
         app::loadQtBaseTranslator(QStringList{emptyDir, pkgTranslations}, &loadedFile);
     QVERIFY(tr != nullptr);
     QVERIFY(QFileInfo::exists(loadedFile));
+    tr.reset();
 
-    // 安装后 Qt 标准按钮 QDialogButtonBox::Close 显示中文而不是英文 Close。
-    QCoreApplication::installTranslator(tr.get());
+    // 只有合并名 qt_zh_CN.qm 的目录：兜底加载成功且 loadedFile 指向该文件。
+    QString mergedLoadedFile;
+    std::unique_ptr<QTranslator> mergedTr =
+        app::loadQtBaseTranslator(QStringList{mergedTranslations}, &mergedLoadedFile);
+    QVERIFY(mergedTr != nullptr);
+    QCOMPARE(mergedLoadedFile, QDir(mergedTranslations).filePath(QStringLiteral("qt_zh_CN.qm")));
+
+    // 安装合并名翻译后 Qt 标准按钮 QDialogButtonBox::Close 显示中文而不是英文 Close。
+    QCoreApplication::installTranslator(mergedTr.get());
     QString closeText;
     {
         QDialogButtonBox box(QDialogButtonBox::Close);
@@ -1818,7 +1833,7 @@ void TstWidgets::qtTranslatorLoadFromDirAndMissingDirReturnsNull()
         QVERIFY(btn != nullptr);
         closeText = btn->text();
     }
-    QCoreApplication::removeTranslator(tr.get());
+    QCoreApplication::removeTranslator(mergedTr.get());
     QVERIFY(!closeText.isEmpty());
     QVERIFY(closeText != QLatin1String("Close"));
     QVERIFY(closeText.contains(QChar(0x5173))); // “关”
@@ -2911,6 +2926,52 @@ void TstWidgets::dpiClampPixelsAndAccessibleAlert()
         QAccessibleEvent event(&label, QAccessible::Alert);
         QAccessible::updateAccessibility(&event);
     }
+}
+
+void TstWidgets::darkThemeResourceAndApplySwitch()
+{
+    // #12：暗色 QSS 变体随包分发且包含关键选择器。
+    QFile f(QStringLiteral(":/res/main-dark.qss"));
+    QVERIFY2(f.open(QFile::ReadOnly), "resources.qrc 必须携带 qss/main-dark.qss");
+    const QString darkQss = QString::fromUtf8(f.readAll());
+    QVERIFY(!darkQss.isEmpty());
+    for (const QString &selector : {
+             QStringLiteral("QLineEdit {"),
+             QStringLiteral("QMenu {"),
+             QStringLiteral("QCheckBox, QRadioButton {"),
+             QStringLiteral("QTableView {"),
+             QStringLiteral("QDialog {"),
+             QStringLiteral("QDockWidget#logDock::title"),
+         }) {
+        QVERIFY2(darkQss.contains(selector), qPrintable(QStringLiteral("暗色 QSS 缺少：") + selector));
+    }
+
+    using app::theme::Mode;
+    QCOMPARE(app::theme::settingFromMode(Mode::Dark), QStringLiteral("dark"));
+    QCOMPARE(app::theme::settingFromMode(Mode::Light), QStringLiteral("light"));
+    QCOMPARE(app::theme::settingFromMode(Mode::System), QStringLiteral("system"));
+    QCOMPARE(app::theme::modeFromSetting(QStringLiteral("DARK")), Mode::Dark);
+    QCOMPARE(app::theme::modeFromSetting(QStringLiteral(" System ")), Mode::System);
+    QCOMPARE(app::theme::modeFromSetting(QStringLiteral("unknown")), Mode::Light);
+    QVERIFY(!app::theme::isDarkMode(Mode::Light));
+    QVERIFY(app::theme::isDarkMode(Mode::Dark));
+
+    // 切换到暗色：调色板与 currentDark 状态翻转并发通知；随后恢复浅色，
+    // 避免影响后续/全局样式（main() 里的 QSS 警告哨兵也在盯着暗色变体）。
+    QSignalSpy darkSpy(&app::theme::Notifier::instance(), &app::theme::Notifier::darkChanged);
+    app::theme::applyTheme(*qApp, Mode::Dark, nullptr);
+    QVERIFY(app::theme::currentDark());
+    QCOMPARE(darkSpy.count(), 1);
+    QCOMPARE(darkSpy.constFirst().value(0).toBool(), true);
+    QCOMPARE(qApp->palette().color(QPalette::Window), QColor(QStringLiteral("#171D26")));
+    app::theme::applyTheme(*qApp, Mode::Light, nullptr);
+    QVERIFY(!app::theme::currentDark());
+    QCOMPARE(darkSpy.count(), 2);
+    QCOMPARE(darkSpy.constLast().value(0).toBool(), false);
+    QCOMPARE(qApp->palette().color(QPalette::Window), QColor(QStringLiteral("#F7F9FC")));
+    QFile light(QStringLiteral(":/res/main.qss"));
+    QVERIFY(light.open(QFile::ReadOnly));
+    qApp->setStyleSheet(QString::fromUtf8(light.readAll()));
 }
 
 int main(int argc, char *argv[])

@@ -11,6 +11,7 @@
 #include "core/domain/literals.h"
 #include <QLegendMarker>
 #include "app/charts/linechart.h"
+#include "app/services/theme.h"
 
 
 LineChartView::LineChartView(QWidget *parent) : QDialog(parent)
@@ -60,9 +61,21 @@ LineChartView::LineChartView(QWidget *parent) : QDialog(parent)
     if (!absSeries.isEmpty()) {
         absSeries[0]->setRange(0, 100);
         // I90：仅开 Y 轴浅色水平网格，方便不悬停也能读数。
+        // #12：网格颜色跟随主题（暗色用 #3A4552），切换主题经 Notifier 即时刷新。
         absSeries[0]->setGridLineVisible(true);
-        absSeries[0]->setGridLineColor(QColor(QStringLiteral("#E5E7EB")));
+        absSeries[0]->setGridLineColor(QColor(app::theme::currentDark()
+                                                  ? QStringLiteral("#3A4552")
+                                                  : QStringLiteral("#E5E7EB")));
         static_cast<QValueAxis *>(absSeries[0])->setLabelFormat("%u");
+        connect(&app::theme::Notifier::instance(), &app::theme::Notifier::darkChanged,
+                this, [this](bool dark) {
+            QList<QAbstractAxis *> vAxes = chart != nullptr ? chart->axes(Qt::Vertical)
+                                                            : QList<QAbstractAxis *>();
+            if (!vAxes.isEmpty()) {
+                vAxes[0]->setGridLineColor(dark ? QStringLiteral("#3A4552")
+                                                : QStringLiteral("#E5E7EB"));
+            }
+        });
     }
 
     view = new QChartView(chart);

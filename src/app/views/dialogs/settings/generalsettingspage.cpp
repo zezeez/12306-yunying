@@ -1,4 +1,6 @@
 ﻿#include "app/views/dialogs/settings/generalsettingspage.h"
+
+#include "app/services/theme.h"
 #include "core/config/config_service.h"
 #include "core/config/configdata.h"
 #include "core/config/config_keys.h"
@@ -188,6 +190,44 @@ void GeneralSettingsPage::build(QTabWidget *tab)
     group->setLayout(vlayout1);
     group->setTitle(tr("筛选"));
     vLayout->addWidget(group);
+
+    // #12：主题切换单独成组，不混进筛选语义（用户要求移出筛选组）。
+    // 写入 Appearance/Theme 并广播切换，由组合根调用 applyTheme 即时生效；
+    // 初始化用 QSignalBlocker 防止回写配置。
+    QLabel *themeLabel = new QLabel(tr("主题: "));
+    QComboBox *themeCb = new QComboBox;
+    themeCb->setObjectName(QStringLiteral("appearanceThemeCombo"));
+    themeCb->setAccessibleName(tr("外观主题"));
+    themeCb->setToolTip(tr("深色主题下整站切换为暗色配色；跟随系统按操作系统的颜色方案"));
+    themeCb->addItem(tr("跟随系统"), QStringLiteral("system"));
+    themeCb->addItem(tr("浅色"), QStringLiteral("light"));
+    themeCb->addItem(tr("深色"), QStringLiteral("dark"));
+    {
+        const QString savedTheme = m_settings
+                                       .value(app::theme::modeSettingKey(), QStringLiteral("light"))
+                                       .value<QString>();
+        const int themeIndex = themeCb->findData(
+            app::theme::settingFromMode(app::theme::modeFromSetting(savedTheme)));
+        const QSignalBlocker blocker(themeCb);
+        themeCb->setCurrentIndex(themeIndex < 0 ? themeCb->findData(QStringLiteral("light")) : themeIndex);
+    }
+    connect(themeCb, &QComboBox::activated, this, [this](int index) {
+        auto *box = qobject_cast<QComboBox *>(sender());
+        if (box == nullptr || index < 0) {
+            return;
+        }
+        const QString value = box->itemData(index).value<QString>();
+        m_settings.setValue(app::theme::modeSettingKey(), value);
+        emit appearanceThemeChanged(value);
+    });
+    themeLabel->setBuddy(themeCb);
+    QHBoxLayout *themeRow = new QHBoxLayout;
+    themeRow->addWidget(themeLabel);
+    themeRow->addWidget(themeCb);
+    themeRow->addStretch();
+    QGroupBox *appearanceGroup = new QGroupBox(tr("外观"));
+    appearanceGroup->setLayout(themeRow);
+    vLayout->addWidget(appearanceGroup);
 
     // 匿名余票查询：只影响余票查询的 Cookie 作用域。开启后查询不携带登录态
     // Cookie，但仍带容器会话 JSESSIONID——完全匿名会被 302 到 error.html。

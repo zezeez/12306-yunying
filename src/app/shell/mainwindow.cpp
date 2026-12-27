@@ -17,6 +17,7 @@
 #include "app/views/flowview.h"
 #include "app/services/upgrademanager.h"
 #include "app/services/systemclock.h"
+#include "app/services/theme.h"
 #include "app/presentation/grabcontroller.h"
 #include "app/presentation/musiccontroller.h"
 #include "app/controllers/cdnsettingscontroller.h"
@@ -649,6 +650,11 @@ void MainWindow::connectDialogSignals()
 
     // 对时是应用级动作：设置页只发信号，由主窗口执行。
     connect(settingDialog, &SettingDialog::timeSyncRequested, this, &MainWindow::syncTime);
+    // #12：主题切换即时生效（QSS 变体 + 调色板整体重刷，图表/日志经 Notifier 同步）。
+    connect(settingDialog, &SettingDialog::appearanceThemeChanged, this,
+            [this](const QString &mode) {
+                app::theme::applyTheme(*qApp, app::theme::modeFromSetting(mode), m_logBus);
+            });
 }
 
 void MainWindow::setUp()
