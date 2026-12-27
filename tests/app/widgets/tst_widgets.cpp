@@ -581,6 +581,19 @@ void TstWidgets::paySettingsPageBuildsIntoLayout()
     QWidget *pageWidget = tabs.widget(0);
     QVERIFY(pageWidget != nullptr);
     QVERIFY(pageWidget->layout() != nullptr);
+
+    // 选择框宽度必须贴合图片本身（图片 130x52 + 各侧留白），不得随网格列宽横向拉宽。
+    MultiAreaLabel *mlabel = pageWidget->findChild<MultiAreaLabel *>(QStringLiteral("payMethodAreas"));
+    QVERIFY(mlabel != nullptr);
+    const QList<CheckedLabel *> cards = mlabel->findChildren<CheckedLabel *>();
+    QCOMPARE(cards.size(), EPAYMETHODMAX);
+    for (CheckedLabel *card : cards) {
+        const QPixmap pm = card->pixmap();
+        QVERIFY(!pm.isNull());
+        QCOMPARE(card->width(), pm.width() + 16);
+        QCOMPARE(card->height(), pm.height() + 16);
+        QCOMPARE(card->minimumSize(), card->maximumSize());
+    }
 }
 
 void TstWidgets::cdnSettingsPageStateAndTerminalFeedback()

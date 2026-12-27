@@ -133,9 +133,14 @@ void ClickLabel::keyPressEvent(QKeyEvent *ev)
 
 CheckedLabel::CheckedLabel(QWidget *parent) : ClickLabel(parent)
 {
+    // 图片在框内居中：外框尺寸由图片尺寸 + 留白决定，不随网格列宽横向拉宽。
+    setAlignment(Qt::AlignCenter);
     checkedIndicator.setParent(this);
-    //checkedIndicator.setFixedSize(64, 64);
-    checkedIndicator.setPixmap(QPixmap(QStringLiteral(":/icon/images/selected.svg")));
+    checkedIndicator.setAttribute(Qt::WA_TransparentForMouseEvents);
+    const QPixmap indicator(QStringLiteral(":/icon/images/selected.svg"));
+    checkedIndicator.setPixmap(indicator.scaled(32, 32, Qt::KeepAspectRatio,
+                                               Qt::SmoothTransformation));
+    checkedIndicator.setFixedSize(32, 32);
     setChecked(false);
 }
 
@@ -175,7 +180,9 @@ void CheckedLabel::setChecked(bool checked)
 
 void CheckedLabel::reSetCheckedPos()
 {
-    checkedIndicator.move(35, 0);
+    // 角标贴右下角，避免原先 64x64 大图压在 logo 文字中间。
+    checkedIndicator.move(qMax(0, width() - checkedIndicator.width() - 4),
+                          qMax(0, height() - checkedIndicator.height() - 4));
 }
 
 MultiAreaLabel::MultiAreaLabel(QWidget *parent, int areaCount, int areaWidth, int areaHeight) :
@@ -193,7 +200,8 @@ MultiAreaLabel::MultiAreaLabel(QWidget *parent, int areaCount, int areaWidth, in
     for (int i = 0; i < areaCount; i++) {
         areaList[i] = new CheckedLabel(this);
         connect(areaList[i], &CheckedLabel::clicked, this, &MultiAreaLabel::areaClicked);
-        gridlayout->addWidget(areaList[i], row, col);
+        // 格子尺寸固定贴合图片后，按左上对齐排布，避免多余列宽把卡片推离或拉宽。
+        gridlayout->addWidget(areaList[i], row, col, Qt::AlignLeft | Qt::AlignTop);
         col++;
         if (col >= 4) {
             row++;
@@ -243,11 +251,16 @@ int MultiAreaLabel::areaHeight() const
 
 void MultiAreaLabel::setAreaPixmap(int area, const QString &file)
 {
-    if (area >= count) {
+    if (area < 0 || area >= count) {
         return;
     }
 
-    areaList[area]->setPixmap(QPixmap(file));
+    const QPixmap pm(file);
+    areaList[area]->setPixmap(pm);
+    // 选择框宽度紧贴图片宽度（左右各留 8px 内边距），不再由布局拉宽导致右侧露底。
+    const int boxWidth = pm.isNull() ? width : pm.width() + 16;
+    const int boxHeight = pm.isNull() ? height : pm.height() + 16;
+    areaList[area]->setFixedSize(boxWidth, boxHeight);
     areaList[area]->reSetCheckedPos();
 }
 
