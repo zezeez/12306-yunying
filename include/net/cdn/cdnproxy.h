@@ -195,7 +195,8 @@ private:
     QString m_lastError;
     // 进程代次：apply/stop 递增，回调捕获代次，过期事件一律忽略。
     core::flow::RoundToken m_generation;
-    // 启动超时：started 到达即撤销；超时则 kill 掉未就绪的进程。
+    // 启动超时：从 start() 起 3s 总预算（L-8：started 不重置也不撤销），
+    // 只有 READY 握手到达才撤销；超时则 kill 掉未就绪的进程。
     QTimer *m_startTimer = nullptr;
     // R2-P1-05：kill 兜底后的轮询已等待毫秒数，每次 terminateProcess 重置。
     int m_killWaitElapsed = 0;

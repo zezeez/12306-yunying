@@ -160,6 +160,12 @@ private:
 
             // 头只解析一次；余下字节视为隧道 payload，连接阶段不得重入建连。
             tunnel->pending.remove(0, headerEnd + 4);
+            // L-2：头与 payload 同一 chunk 到达时，头部检查已经过去，payload
+            // 必须当场按上限拦截，否则可以绕过 64 KiB 限制。
+            if (tunnel->pending.size() > kMaxPendingPayloadBytes) {
+                reject(tunnel, "HTTP/1.1 413 Payload Too Large\r\n\r\n");
+                return;
+            }
             tunnel->state = Tunnel::State::Connecting;
             connectUpstream(tunnel);
             return;

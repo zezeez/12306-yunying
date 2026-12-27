@@ -90,7 +90,7 @@ void CdnSettingsPage::build(QTabWidget *tab)
     m_ipEdit = new QPlainTextEdit;
     m_ipEdit->setPlaceholderText(tr("每行一个 IP，例如：\n1.2.3.4\n2001:db8::1"));
     m_ipEdit->setMinimumHeight(150);
-    m_ipEdit->setToolTip(tr("留空表示不使用节点；# 开头的行会被忽略"));
+    m_ipEdit->setToolTip(tr("仅用于「测试节点」手动输入；实际使用的节点由上方下拉框选择并点“应用节点”生效；# 开头的行会被忽略"));
 
     m_testPb = new QPushButton(tr("测试节点"));
     m_testPb->setToolTip(tr("只测试不启用：按 kyfw.12306.cn 校验证书，3 秒超时"));

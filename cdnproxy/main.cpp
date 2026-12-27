@@ -123,8 +123,10 @@ int main(int argc, char *argv[])
             continue;
         }
         QHostAddress address;
+        // L-3：拒绝未指定地址（0.0.0.0 / ::），否则连 0.0.0.0:443 等价本机回环。
         if (address.setAddress(arg) && !address.isNull() && !address.isLoopback()
-            && !address.isMulticast() && !address.isBroadcast()) {
+            && !address.isMulticast() && !address.isBroadcast()
+            && address != QHostAddress::AnyIPv4 && address != QHostAddress::AnyIPv6) {
             addresses.append(address.toString());
         }
     }

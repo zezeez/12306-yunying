@@ -492,6 +492,11 @@ void NetworkStack::wireDomainCollaboration()
     // 不再让界面解析原始正文后调 installStationDirectory 反向写回 net。
     connect(m_support.get(), &ISupportService::stationNamesReceived, this,
             [this](const StationDirectory &dir) {
+                // L-22：shutdown() 之后事件循环若继续跑，排队回调仍会到达；
+                // 此时查询服务可能已释放，先判活再使用。
+                if (m_query == nullptr) {
+                    return;
+                }
                 m_query->installStationDirectory(dir);
             },
             Qt::QueuedConnection);

@@ -24,6 +24,10 @@ win32 {
     DESTDIR = $$APP_OUT_DIR
 }
 
+# L-5：macOS 不打 app_bundle——bundle 会把产物放到 cdnproxy.app/Contents/MacOS，
+# 与 Controller::programPath() 的 applicationDirPath()/cdnproxy 对不上。
+macx: CONFIG -= app_bundle
+
 # GUI subsystem on Windows: starting the helper must not flash a console window.
 win32: CONFIG -= console
 win32: CONFIG += windows

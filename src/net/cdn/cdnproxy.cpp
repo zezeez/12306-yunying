@@ -55,8 +55,11 @@ Config parseConfig(const QString &ipText, bool enabled, int port, QString *error
         }
 
         QHostAddress address;
+        // L-3：0.0.0.0 / ::（未指定地址）也要拒绝：Windows 上连 0.0.0.0:443
+        // 等价于本机回环，会绕过「拒绝环回」的初衷。
         if (!address.setAddress(line) || address.isNull() || address.isLoopback()
-            || address.isMulticast() || address.isBroadcast()) {
+            || address.isMulticast() || address.isBroadcast()
+            || address == QHostAddress::AnyIPv4 || address == QHostAddress::AnyIPv6) {
             if (error != nullptr) {
                 *error = QObject::tr("无效或不适合作为 CDN 节点的地址：%1").arg(line);
             }
@@ -126,6 +129,11 @@ QList<QNetworkProxy> ProxyFactory::queryProxy(const QNetworkProxyQuery &query)
         || query.peerHostName().compare(QLatin1String(kTargetHost), Qt::CaseInsensitive) != 0) {
         return { QNetworkProxy(QNetworkProxy::NoProxy) };
     }
+    // L-21：助手只接受 CONNECT kyfw.12306.cn:443，其他端口/协议一律直连，
+    // 否则会被本地代理拒绝（403）或误导向第三方节点。
+    if (query.peerPort() != kTargetPort) {
+        return { QNetworkProxy(QNetworkProxy::NoProxy) };
+    }
     return { QNetworkProxy(QNetworkProxy::HttpProxy,
                            QLatin1String("127.0.0.1"), Runtime::portOf(bits)) };
 }
@@ -157,7 +165,19 @@ Controller::~Controller()
         QObject::disconnect(process.data(), nullptr, nullptr, nullptr);
         if (stateOf(process.data()) != QProcess::NotRunning) {
             killOf(process.data());
-            process->waitForFinished(kDestructKillWaitMs);
+            // L-6：必须检查等待结果。没退出就同步 delete 会触发 ~QProcess 隐式的
+            // kill()+waitForFinished(30000)，而本析构在 BlockingQueuedConnection 里
+            // 执行，GUI 线程会被冻结约半分钟。杀不掉时放弃同步回收，交由进程退出
+            // 后由系统释放。
+            if (!process->waitForFinished(kDestructKillWaitMs)) {
+                writeLog(QObject::tr("CDN 代理子进程未能在 %1 ms 内退出，已放弃同步回收")
+                             .arg(kDestructKillWaitMs));
+                m_pendingConfig.reset();
+                m_restartScheduled.reset();
+                m_runtime.setState(false, m_runtime.port());
+                m_childPort = 0;
+                return;
+            }
         }
         // 已确认退出（或本就未运行）；析构期没有事件循环处理 DeferredDelete，
         // 无父对象的生产 QProcess 直接 delete，避免残留对象。
@@ -342,8 +362,13 @@ void Controller::onTerminatedFinished(QPointer<QProcess> process,
 void Controller::terminateProcess()
 {
     m_generation.invalidate();
-    m_killWaitElapsed = 0;
-    m_killWaitWarned = false;
+    // L-7：kill 轮询预算与告警标志只在「确实开始新一轮终止」时重置；Stopping
+    // 期间重入 apply()/stop() 不该把在途轮询的预算清零（否则又跑满一轮、
+    // 重复告警）。
+    if (m_phase != Phase::Stopping) {
+        m_killWaitElapsed = 0;
+        m_killWaitWarned = false;
+    }
     clearStartTimeout();
     QPointer<QProcess> process = m_process;
     m_process = nullptr;
@@ -624,8 +649,9 @@ void Controller::startProcess(const Config &config)
         }
     });
     // R2-P1-07：started 只表示子进程被创建，不代表助手已 listen。这里不再
-    // 置 enabled——真正的就绪由上面的 stdout READY 握手确认。started 仍用于
-    // 记录"进程已起来"并重置超时起点（超时改由 READY 撤销）。
+    // 置 enabled——真正的就绪由上面的 stdout READY 握手确认。
+    // L-8：统一超时契约——从 start() 起 3s 总预算，started 不重置也不撤销；
+    // 只有 READY 握手到达才撤销超时（慢启动环境不会被 started 意外续命）。
     QObject::connect(process, &QProcess::started, this,
                      [this, weak, generation, startedPort, addressCount]() {
         if (!m_generation.isCurrent(generation) || weak != m_process) {

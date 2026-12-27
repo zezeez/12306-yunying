@@ -265,11 +265,36 @@ inline QString httpDnsClientIpForSubnet(const QString &subnet)
         }
         values[i] = v;
     }
+    // L-16：按整个前缀做网络地址规范化（主机位跨段，不能只掩最后一字节），
+    // 并拒绝主机位非零的写法；代表地址必须落在本网段内。
     const int hostBits = 32 - prefix;
-    values[3] &= (hostBits >= 8) ? 0 : (0xFF << hostBits) & 0xFF;
+    const quint32 ip = (static_cast<quint32>(values[0]) << 24)
+                       | (static_cast<quint32>(values[1]) << 16)
+                       | (static_cast<quint32>(values[2]) << 8)
+                       | static_cast<quint32>(values[3]);
+    // 网络掩码保留高 prefix 位：/24 → 0xFFFFFF00，/16 → 0xFFFF0000。
+    const quint32 mask = (prefix >= 32) ? 0xFFFFFFFFu : (0xFFFFFFFFu << hostBits);
+    // 主机位非零时按网络地址规范化（历史表里有 219.141.136.50/24 这类写法），
+    // 但派生出的代表地址必须仍落在本网段内，否则拒绝。
+    const quint32 network = ip & mask;
+    // 代表地址：/24 及更大的子段沿用 .50 习惯值；更小的子段按可用主机数收敛，
+    // /31 取第二个地址，/32 只能用唯一地址本身。
+    quint32 offset = 0;
+    if (hostBits == 0) {
+        offset = 0;
+    } else if (hostBits == 1) {
+        offset = 1;
+    } else {
+        const quint32 usable = (1u << hostBits) - 2u; // 去掉网络号与广播地址
+        offset = usable > 50u ? 50u : usable;
+    }
+    const quint32 client = network + offset;
+    if ((client & mask) != network) {
+        return {}; // 派生地址跑出网段：拒绝
+    }
     return QStringLiteral("%1.%2.%3.%4")
-        .arg(values[0]).arg(values[1]).arg(values[2])
-        .arg(values[3] == 50 ? 51 : 50);
+        .arg((client >> 24) & 0xFF).arg((client >> 16) & 0xFF)
+        .arg((client >> 8) & 0xFF).arg(client & 0xFF);
 }
 
 // 按 key 取该地域电信/联通/移动三家运营商的代表客户端 IP（去重、保持顺序）。
