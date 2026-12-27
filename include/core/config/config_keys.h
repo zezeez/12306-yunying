@@ -107,6 +107,8 @@ constexpr const char *kMainWindowAutoRefresh = "MainWindow/autoRefresh";
 constexpr const char *kMainWindowAutoRefreshSeconds = "MainWindow/autoRefreshSeconds";
 constexpr const char *kSettingsDialogGeometry = "SettingsDialog/geometry";
 constexpr const char *kSettingsDialogTabIndex = "SettingsDialog/tabIndex";
+// #12：外观主题（light/dark/system）。键路径与 app::theme::modeSettingKey() 一致。
+constexpr const char *kAppearanceTheme = "Appearance/Theme";
 }
 
 #endif // CORE_DATA_CONFIG_KEYS_H

@@ -1,5 +1,6 @@
 ﻿#include "app/services/theme.h"
 
+#include "core/config/config_keys.h"
 #include "core/domain/literals.h"
 #include "core/log/log_bus.h"
 
@@ -82,7 +83,8 @@ bool loadStylesheet(QApplication &app, bool dark, core::LogBus *log)
 
 QString modeSettingKey()
 {
-    return QStringLiteral("Appearance/Theme");
+    // 键在 core 配置表里登记（configFields），否则写入会被拒。
+    return QString::fromLatin1(core::kAppearanceTheme);
 }
 
 QString settingFromMode(Mode mode)

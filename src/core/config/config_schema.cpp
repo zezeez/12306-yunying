@@ -109,6 +109,9 @@ const QList<ConfigField> &configFields()
         { kMainWindowAutoRefreshSeconds, ConfigValueType::Int, QVariant(15) },
         { kSettingsDialogGeometry, ConfigValueType::ByteArray, QVariant(QByteArray()) },
         { kSettingsDialogTabIndex, ConfigValueType::Int, QVariant(0) },
+        // #12：外观主题。缺省 light 保持既有外观；写入必须先在此登记，
+        // 否则 ConfigService 会以「未声明键」拒绝写入。
+        { kAppearanceTheme, ConfigValueType::String, QVariant(QString::fromLatin1("light")) },
     };
     return fields;
 }

@@ -1108,30 +1108,85 @@ void ShellSmokeTest::settingsPagesGridAndRightAlignedFormLayouts()
         QVERIFY(root != nullptr);
         QCheckBox *allCb = root->findChild<QCheckBox *>(QStringLiteral("trainTypeAllCb"));
         QVERIFY(allCb != nullptr);
-        QGridLayout *grid = nullptr;
-        for (QGridLayout *g : root->findChildren<QGridLayout *>()) {
-            if (g->indexOf(allCb) >= 0) {
-                grid = g;
+        QLayout *flow = root->findChild<QLayout *>(QStringLiteral("trainTypeFlowLayout"));
+        QVERIFY(flow != nullptr);
+        QVERIFY(flow->indexOf(allCb) >= 0);
+        auto flowBoxes = [flow]() {
+            QList<QCheckBox *> boxes;
+            for (int i = 0; i < flow->count(); ++i) {
+                boxes.append(qobject_cast<QCheckBox *>(flow->itemAt(i)->widget()));
             }
+            boxes.removeAll(nullptr);
+            return boxes;
+        };
+        // 全选 + 15 个车型全部进同一个流式布局。
+        QCOMPARE(flowBoxes().size(), 16);
+        auto collectRowGaps = [](const QList<QRect> &rects) {
+            QMap<int, QList<QRect>> byRow;
+            for (const QRect &r : rects) {
+                byRow[r.y()].append(r);
+            }
+            QList<int> gaps;
+            for (auto it = byRow.begin(); it != byRow.end(); ++it) {
+                QList<QRect> rowRects = it.value();
+                std::sort(rowRects.begin(), rowRects.end(),
+                          [](const QRect &l, const QRect &r2) { return l.left() < r2.left(); });
+                for (int i = 1; i < rowRects.size(); ++i) {
+                    gaps.append(rowRects.at(i).left() - rowRects.at(i - 1).right());
+                }
+            }
+            return gaps;
+        };
+        auto laidOut = [root, flow, &flowBoxes](int width) {
+            root->resize(width, 500);
+            // activate() 有已激活标志，resize 后必须先 invalidate 再激活才会重排。
+            if (root->layout() != nullptr) {
+                root->layout()->invalidate();
+                root->layout()->activate();
+            }
+            flow->invalidate();
+            flow->activate();
+            QList<QRect> rects;
+            const QList<QCheckBox *> boxes = flowBoxes();
+            for (QCheckBox *cb : boxes) {
+                rects.append(QRect(cb->mapTo(root, QPoint(0, 0)), cb->size()));
+            }
+            return rects;
+        };
+
+        // 紧凑流式：所有排统一 10px 基础间距、靠左排，行尾留空、不拉伸铺满。
+        const QList<QRect> wideRects = laidOut(980);
+        QCOMPARE(wideRects.size(), 16);
+        {
+            const QList<int> gaps = collectRowGaps(wideRects);
+            QVERIFY(gaps.size() >= 2);
+            QVERIFY2(*std::max_element(gaps.begin(), gaps.end())
+                         - *std::min_element(gaps.begin(), gaps.end()) <= 2,
+                     "所有排的水平间距应统一为基础间隔");
         }
-        QVERIFY(grid != nullptr && grid->rowCount() >= 3);
-        int row = -1, col = -1, rspan = 0, cspan = 0;
-        grid->getItemPosition(grid->indexOf(allCb), &row, &col, &rspan, &cspan);
-        QCOMPARE(row, 0);
-        QCOMPARE(col, 0);
-        // 窄宽（640px）下车型网格不发生横向重叠。
-        root->resize(640, 500);
-        grid->activate();
-        QCheckBox *other = nullptr;
-        for (QCheckBox *cb : root->findChildren<QCheckBox *>()) {
-            if (cb != allCb && grid->indexOf(cb) >= 0) {
-                if (!other || cb->mapTo(root, QPoint(0, 0)).x() > other->mapTo(root, QPoint(0, 0)).x()) {
-                    other = cb;
+
+        // 窄窗 640px：放不下自动换行，不溢出、不横向重叠、间距仍统一。
+        const QList<QRect> narrowRects = laidOut(640);
+        for (const QRect &r : narrowRects) {
+            QVERIFY2(r.right() < 640, "窄窗下车型不得溢出窗口右缘");
+        }
+        for (int i = 0; i < narrowRects.size(); ++i) {
+            for (int j = i + 1; j < narrowRects.size(); ++j) {
+                const QRect &a = narrowRects.at(i);
+                const QRect &b = narrowRects.at(j);
+                if (a.y() == b.y()) {
+                    QVERIFY2(a.right() < b.left() || b.right() < a.left(),
+                             "同一行车型不得横向重叠");
                 }
             }
         }
-        QVERIFY(other != nullptr);
-        QVERIFY(other->mapTo(root, QPoint(0, 0)).x() >= allCb->mapTo(root, QPoint(0, 0)).x());
+        {
+            const QList<int> gaps = collectRowGaps(narrowRects);
+            QVERIFY(gaps.size() >= 2);
+            QVERIFY2(*std::max_element(gaps.begin(), gaps.end())
+                         - *std::min_element(gaps.begin(), gaps.end()) <= 2,
+                     "窄窗下各排间距也应统一");
+        }
     }
 
     {

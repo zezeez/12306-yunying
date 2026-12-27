@@ -315,10 +315,11 @@ def findings_from_texts(raw: dict[str, str]) -> list[str]:
     if "d1 == tourDate" not in cd_t or "d2 == d1" not in cd_t or "candidateDateDuplicateHint" not in cd_t:
         problems.append("candidatesettingspage.cpp: 重复日期提示须按 tourDate / 日期 1 真实规则校验（L62）")
 
-    # ---- L63：General 车型网格与 Notify/CDN QFormLayout 右对齐标签、按钮右对齐 ----
+    # ---- L63：General 车型 FlowLayout 紧凑换行与 Notify/CDN QFormLayout 右对齐 ----
     gp_t = texts["generalpage"]
-    if "QGridLayout" not in gp_t or "typeGrid->addWidget(cbAll" not in gp_t or 'tr("时间同步")' not in gp_t:
-        problems.append("generalsettingspage.cpp: 车型须用 QGridLayout 排列并补分组标题（L63）")
+    if "class FlowLayout" not in gp_t or "typeFlow->addWidget(cbAll" not in gp_t \
+            or 'tr("时间同步")' not in gp_t:
+        problems.append("generalsettingspage.cpp: 车型须用 FlowLayout 紧凑换行排列（L63）")
     mp_t = texts["mailpage"]
     if "QFormLayout" not in mp_t or "setLabelAlignment(Qt::AlignRight" not in mp_t \
             or "label->setAlignment(Qt::AlignRight" not in mp_t \
@@ -452,7 +453,8 @@ def selftest() -> bool:
         "wxpage": 'wxNotifyLabel->setObjectName(QStringLiteral("notifyTestStatus")); m_testTimer->setInterval(20 * 1000); setText(tr("已提交，未能确认送达状态")); ConfigWriteGuard g;',
         "notifysvc": 'void NotificationService::onWxNotifyStatus(const S &status) { if (!status.hasStatus) { emit wxNotifyStatus(m); return; } }',
         "generalpage": """
-            QGridLayout *typeGrid = new QGridLayout; typeGrid->addWidget(cbAll, 0, 0); new QGroupBox(tr("时间同步"));
+            class FlowLayout : public QLayout {};
+            FlowLayout *typeFlow = new FlowLayout; typeFlow->addWidget(cbAll); new QGroupBox(tr("时间同步"));
             customLe->setReadOnly(true); customMusicClearButton; customHint; bool playMusic = true;
             QFileDialog::getOpenFileName(tab, tr("选择"), "./", tr("音频 (*.mp3 *.wav);;MP3 (*.mp3)"));
             if (fileName.isEmpty()) { return; }

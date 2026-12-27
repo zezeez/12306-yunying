@@ -13,13 +13,120 @@
 #include <QWidget>
 #include <QComboBox>
 #include <QFileDialog>
-#include <QGridLayout>
 #include <QGroupBox>
 #include <QLineEdit>
 #include <QPushButton>
 #include <QSpinBox>
 #include <QDateTime>
 #include <QSignalBlocker>
+#include <QLayout>
+
+// 紧凑流式布局：统一用基础水平间距从左到右排列，放不下自动换行，
+// 行尾剩余宽度留空（不拉伸）。需要换行行为而 Qt 无内置流式布局，
+// 故按 Qt 官方 FlowLayout 模式实现这个小的 QLayout 子类。
+class FlowLayout : public QLayout
+{
+public:
+    explicit FlowLayout(int hSpace = 10, int vSpace = 6)
+        : m_hSpace(hSpace), m_vSpace(vSpace)
+    {
+        setContentsMargins(0, 0, 0, 0);
+    }
+    ~FlowLayout() override
+    {
+        while (QLayoutItem *item = takeAt(0)) {
+            delete item;
+        }
+    }
+
+    void addItem(QLayoutItem *item) override { m_items.append(item); }
+    Qt::Orientations expandingDirections() const override { return Qt::Horizontal; }
+    bool hasHeightForWidth() const override { return true; }
+    int heightForWidth(int width) const override
+    {
+        return doLayout(QRect(0, 0, width, 0), true);
+    }
+    int count() const override { return m_items.size(); }
+    QLayoutItem *itemAt(int index) const override { return m_items.value(index); }
+    QLayoutItem *takeAt(int index) override
+    {
+        return index >= 0 && index < m_items.size() ? m_items.takeAt(index) : nullptr;
+    }
+    void setGeometry(const QRect &rect) override
+    {
+        QLayout::setGeometry(rect);
+        doLayout(rect, false);
+    }
+    QSize sizeHint() const override { return minimumSize(); }
+    QSize minimumSize() const override
+    {
+        QSize size;
+        for (const QLayoutItem *item : m_items) {
+            size = size.expandedTo(item->minimumSize());
+        }
+        const QMargins margins = contentsMargins();
+        size += QSize(margins.left() + margins.right(), margins.top() + margins.bottom());
+        return size;
+    }
+
+private:
+    struct Row {
+        QVector<int> indexes;
+        int sumWidth = 0;   // 仅内容宽度之和，不含间隔
+        int height = 0;
+    };
+
+    int doLayout(const QRect &rect, bool testOnly) const
+    {
+        const QMargins margins = contentsMargins();
+        const int left = rect.x() + margins.left();
+        const int availWidth = rect.width() - margins.left() - margins.right();
+
+        // 贪心分行：当前排剩余宽度放不下下一项时换行，行尾留空、不拉伸。
+        QList<Row> rows;
+        Row current;
+        for (int i = 0; i < m_items.size(); ++i) {
+            const int itemWidth = m_items.at(i)->sizeHint().width();
+            if (!current.indexes.isEmpty()
+                && current.sumWidth + m_hSpace + itemWidth > availWidth) {
+                rows.append(current);
+                current = Row();
+            }
+            current.sumWidth += (current.indexes.isEmpty() ? 0 : m_hSpace) + itemWidth;
+            current.indexes.append(i);
+            current.height = qMax(current.height, m_items.at(i)->sizeHint().height());
+        }
+        if (!current.indexes.isEmpty()) {
+            rows.append(current);
+        }
+
+        int y = rect.y() + margins.top();
+        if (testOnly) {
+            for (int r = 0; r < rows.size(); ++r) {
+                if (r > 0) {
+                    y += m_vSpace;
+                }
+                y += rows.at(r).height;
+            }
+            return y + margins.bottom();
+        }
+        // 摆放：每排统一基础间距、靠左排列，行尾留空。
+        for (const Row &row : rows) {
+            int cx = left;
+            for (int idx : row.indexes) {
+                QLayoutItem *item = m_items.at(idx);
+                item->setGeometry(QRect(QPoint(cx, y), item->sizeHint()));
+                cx += item->sizeHint().width() + m_hSpace;
+            }
+            y += row.height + m_vSpace;
+        }
+        return y;
+    }
+
+    QList<QLayoutItem *> m_items;
+    int m_hSpace;
+    int m_vSpace;
+};
 
 namespace app {
 
@@ -106,26 +213,17 @@ void GeneralSettingsPage::build(QTabWidget *tab)
         entry.first->setChecked(true);
     }
     syncAllState();
-    // L63：全选 + 15 个车型改用 QGridLayout（首行 6 个，后续每行 5 个），窄窗不溢出。
+    // L63 + 用户要求：车型用 FlowLayout——沿用原始横向排布观感（统一 10px
+    // 间距、靠左），但宽度放不下时自动换行，不再硬塞、也不出横向滚动条。
     cbAll->setObjectName(QStringLiteral("trainTypeAllCb"));
     cbAll->setAccessibleName(tr("全选车型"));
-    QGridLayout *typeGrid = new QGridLayout;
-    typeGrid->setHorizontalSpacing(14);
-    typeGrid->setVerticalSpacing(6);
-    typeGrid->addWidget(cbAll, 0, 0);
-    // 行布局按 6/5/5 排列：第 0 行放全选与前 5 个车型，其余 10 个分两行各 5 个。
-    const QVector<QPoint> gridSlots = {
-        QPoint(0, 1), QPoint(0, 2), QPoint(0, 3), QPoint(0, 4), QPoint(0, 5),
-        QPoint(1, 0), QPoint(1, 1), QPoint(1, 2), QPoint(1, 3), QPoint(1, 4),
-        QPoint(2, 0), QPoint(2, 1), QPoint(2, 2), QPoint(2, 3), QPoint(2, 4),
-    };
-    for (int i = 0; i < typeBoxes.size() && i < gridSlots.size(); ++i) {
-        typeGrid->addWidget(typeBoxes.at(i).first, gridSlots.at(i).y(), gridSlots.at(i).x());
+    FlowLayout *typeFlow = new FlowLayout(10, 6);
+    typeFlow->setObjectName(QStringLiteral("trainTypeFlowLayout"));
+    typeFlow->addWidget(cbAll);
+    for (const auto &entry : typeBoxes) {
+        typeFlow->addWidget(entry.first);
     }
-    for (int col = 0; col < 6; ++col) {
-        typeGrid->setColumnStretch(col, col == 5 ? 1 : 0);
-    }
-    vlayout1->addLayout(typeGrid);
+    vlayout1->addLayout(typeFlow);
 
     // 初值来自已装载的配置，不能在这里硬写 24，否则每次打开设置页都会把用户的选择覆盖掉。
     const ConfigData *configData = m_config;
