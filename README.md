@@ -84,7 +84,8 @@ scripts/build.sh                                    # 自动检测工具链
 TOOLCHAIN=msvc scripts/build.sh                     # 强制 MSVC（自动探测 VS / Windows SDK，无需 vcvars）
 TOOLCHAIN=mingw QT_DIR=/path/to/qt MINGW_DIR=/path/to/mingw scripts/build.sh
 CONFIG=debug scripts/build.sh                       # 启用 Q_ASSERT 的调试构建
-INCREMENTAL=1 scripts/build.sh                      # 增量构建，保留构建目录与 qmake 配置
+INCREMENTAL=1 scripts/build.sh                      # 纯增量构建，不执行 qmake；配置过期会提示改用 QMAKE=1
+QMAKE=1 scripts/build.sh                            # 保留 .obj 强制刷新全部 Makefile 后增量补编
 SKIP_BUILD=1 scripts/build.sh                       # 跳过编译与测试，只跑静态门禁
 scripts/build.sh -h                                 # 查看全部环境变量与用法说明（支持 --help）
 ```

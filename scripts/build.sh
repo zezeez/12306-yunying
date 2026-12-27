@@ -64,7 +64,8 @@ print_help() {
   JOBS=8                      并行编译数（默认取 CPU 核数；MSVC 优先用 jom 跨目标并行）
   USE_JOM=0                   MSVC 下禁用 jom、回退 nmake + CL=-MP<N>
   JOM=/path/to/jom            指定 jom 可执行文件（默认自动在 PATH 与 Qt Tools 下查找）
-  INCREMENTAL=1               增量构建，保留已有构建目录与 qmake 配置
+  INCREMENTAL=1               纯增量构建，不执行 qmake；若顶层工程清单比 Makefile 新则提示改用 QMAKE=1
+  QMAKE=1                     保留已编译 .obj，强制 qmake -r 刷新全部 Makefile 后增量补编（修配置不同步）
   SKIP_BUILD=1                跳过编译与测试，只跑静态门禁
   SKIP_GATES=1                跳过静态门禁
   ALLOW_WARNINGS=0|1          有编译警告是否放行（默认 MSVC=1、MinGW/native=0）
@@ -460,19 +461,35 @@ echo "qmake: $(command -v qmake)  构建目录: ${BUILD_DIR}"
 if [ "${SKIP_BUILD:-0}" != "1" ]; then
     # 防呆：同一个构建目录混用不同工具链（MinGW Makefile 给 nmake 跑）会出诡异错误。
     stamp="${ROOT}/${BUILD_DIR}/.build-toolchain"
-    if [ "${INCREMENTAL:-0}" = "1" ] && [ -f "${ROOT}/${BUILD_DIR}/Makefile" ]; then
-        prev="$(cat "$stamp" 2>/dev/null || true)"
-        if [ -n "$prev" ] && [ "$prev" != "$TOOLCHAIN" ]; then
-            echo "错误：构建目录 ${BUILD_DIR} 先前用 ${prev} 配置，当前请求 ${TOOLCHAIN}。" >&2
-            echo "  请去掉 INCREMENTAL=1 重新全量配置，或用 BUILD_DIR=build-${TOOLCHAIN}-${CONFIG} 分开目录。" >&2
+    prev="$(cat "$stamp" 2>/dev/null || true)"
+    if { [ "${INCREMENTAL:-0}" = "1" ] || [ "${QMAKE:-0}" = "1" ]; } && [ -n "$prev" ] && [ "$prev" != "$TOOLCHAIN" ]; then
+        echo "错误：构建目录 ${BUILD_DIR} 先前用 ${prev} 配置，当前请求 ${TOOLCHAIN}。" >&2
+        echo "  请去掉 INCREMENTAL=1/QMAKE=1 重新全量配置，或用 BUILD_DIR=build-${TOOLCHAIN}-${CONFIG} 分开目录。" >&2
+        exit 1
+    fi
+    top_mk="${ROOT}/${BUILD_DIR}/Makefile"
+    if [ "${QMAKE:-0}" = "1" ]; then
+        # QMAKE=1：保留已编译 .obj，强制递归重配 qmake Makefile 后增量补编（不做全量重编）。
+        step "QMAKE=1 强制刷新 qmake 配置并增量构建（${TOOLCHAIN} / ${CONFIG}）"
+        mkdir -p "${ROOT}/${BUILD_DIR}"
+        (cd "${ROOT}/${BUILD_DIR}" && qmake -r "${ROOT}/yunying.pro" "CONFIG+=${CONFIG}" CONFIG-=debug_and_release) || exit 1
+    elif [ "${INCREMENTAL:-0}" = "1" ]; then
+        # 纯增量完全不碰 qmake；顶层 Makefile 缺失或 SUBDIRS 清单比它新时提前拦截并提示。
+        if [ ! -f "${top_mk}" ]; then
+            echo "错误：构建目录 ${BUILD_DIR} 尚无顶层 Makefile，无法直接增量构建。" >&2
+            echo "  请先执行：QMAKE=1 bash scripts/build.sh（或去掉 INCREMENTAL=1 全量构建）" >&2
             exit 1
         fi
-        step "增量构建（${TOOLCHAIN} / ${CONFIG}，保留构建目录与 qmake 配置）"
-    else
-        step "qmake (${TOOLCHAIN} / ${CONFIG})"
-        if [ "${INCREMENTAL:-0}" != "1" ]; then
-            rm -rf "${ROOT}/${BUILD_DIR}"
+        if [ "${ROOT}/yunying.pro" -nt "${top_mk}" ] || [ "${ROOT}/tests/tests.pro" -nt "${top_mk}" ]; then
+            echo "错误：检测到工程清单（yunying.pro / tests/tests.pro）比顶层 Makefile 新，纯增量模式未同步 qmake 配置。" >&2
+            echo "  为避免子工程漏编或库依赖缺失，请先执行：QMAKE=1 bash scripts/build.sh" >&2
+            echo "  （QMAKE=1 只刷新 qmake Makefile 并保留已有 .obj 增量补编，不会全量重编）" >&2
+            exit 1
         fi
+        step "增量构建（${TOOLCHAIN} / ${CONFIG}，不执行 qmake）"
+    else
+        step "清理构建目录并全量配置（${TOOLCHAIN} / ${CONFIG}）"
+        rm -rf "${ROOT}/${BUILD_DIR}"
         mkdir -p "${ROOT}/${BUILD_DIR}"
         (cd "${ROOT}/${BUILD_DIR}" && qmake "${ROOT}/yunying.pro" "CONFIG+=${CONFIG}" CONFIG-=debug_and_release) || exit 1
     fi
@@ -520,10 +537,12 @@ if [ "${SKIP_BUILD:-0}" != "1" ]; then
     fi
 
     log_path="${ROOT}/${BUILD_DIR}/build.log"
+    build_ok=1
     if build_has_errors "$log_path"; then
         echo "构建输出里出现编译/链接错误，见 ${BUILD_DIR}/build.log"
         grep -aE "error C[0-9]+|fatal error|error LNK[0-9]+|error:" "$log_path" | head -20 || true
         fail=1
+        build_ok=0
     fi
     warn_count="$(build_warnings "$log_path")"
     echo "编译警告统计（去重后）: ${warn_count}"
@@ -534,9 +553,13 @@ if [ "${SKIP_BUILD:-0}" != "1" ]; then
     if [ "${make_status}" -ne 0 ]; then
         echo "编译命令失败（exit ${make_status}），见 ${BUILD_DIR}/build.log"
         fail=1
+        build_ok=0
     fi
+    [ "${build_ok}" = "0" ] && build_or_test_failed=1
 
+if [ "${build_ok}" = "1" ]; then
     step "单元测试"
+    build_or_test_failed=0
     # 套件按 core/net 分组后是两层；构建目录里可能残留旧结构的二进制（本机
     # 清理整个 build 目录会被安全策略拦下）。因此不按构建目录 glob，而是以
     # 源码树的套件 .pro 为准逐一映射，每个套件必须恰好有一个可执行文件。
@@ -562,28 +585,9 @@ if [ "${SKIP_BUILD:-0}" != "1" ]; then
             fail=1
             continue
         fi
+        # 编译与增量补链已由上方主编译步骤统一完成（Makefile 依赖图与 PRE_TARGETDEPS
+        # 负责精确重编），测试循环这里只校验 exe 并运行，不再在测试目录二次跑 make。
         exe="${exes[0]}"
-        # 防陈旧二进制漏编：把 include/src/测试源码纳入新鲜度检查，发现源文件比 exe 新时
-        # 补跑一次【普通增量 make】（由 Makefile 精确重编受影响 obj；不重跑无关源文件）。
-        # 不再用 nmake /A 或 make -B：-B//A 会在主 make 刚编完后再强制全量重编该套件，
-        # 且连 Makefile 规则一起强制重生成，表现为“make 编完又跑一遍 qmake 再重编”。
-        stale_sources="$(find "${ROOT}/include" "${ROOT}/src" "${ROOT}/tests/${suite}" \
-            -type f \( -name '*.cpp' -o -name '*.h' \) -newer "${exe}" -print -quit 2>/dev/null || true)"
-        if [ -n "${stale_sources}" ]; then
-            if [ "$MAKE_KIND" = "nmake" ]; then
-                (cd "${exe_dir}" && run_make >/dev/null 2>&1) || {
-                    printf '%-32s %s\n' "${suite}" "增量补编失败"
-                    fail=1
-                    continue
-                }
-            else
-                (cd "${exe_dir}" && run_make -j"${JOBS}" >/dev/null 2>&1) || {
-                    printf '%-32s %s\n' "${suite}" "增量补编失败"
-                    fail=1
-                    continue
-                }
-            fi
-        fi
         name="$(basename "$exe")"
         # Windows 下 QtTest 不一定把结果写到 stdout，统一显式落到文件再读。
         log="${name}.log"
@@ -604,9 +608,12 @@ if [ "${SKIP_BUILD:-0}" != "1" ]; then
         out="$(cat "$(dirname "$exe")/${log}" 2>/dev/null || true)"
         totals="$(printf '%s\n' "$out" | grep -E "^Totals:" | tail -1 || true)"
         printf '%-32s %s\n' "$name" "${totals:-无 Totals 输出}"
-        printf '%s\n' "$out" | grep -qE "^(FAIL!|QFATAL)" && fail=1
-        printf '%s\n' "$out" | grep -q "^Totals:.* 0 failed" || fail=1
+        printf '%s\n' "$out" | grep -qE "^(FAIL!|QFATAL)" && { fail=1; build_or_test_failed=1; }
+        printf '%s\n' "$out" | grep -q "^Totals:.* 0 failed" || { fail=1; build_or_test_failed=1; }
     done
+else
+    step "跳过单元测试（编译/链接失败，不运行旧测试二进制）"
+fi
 else
     step "跳过构建"
 fi
@@ -624,6 +631,10 @@ fi
 
 if [ "${fail}" -ne 0 ]; then
     printf '\n\033[31m失败\033[0m\n'
+    if [ "${build_or_test_failed:-0}" = "1" ] && [ "${QMAKE:-0}" != "1" ]; then
+        printf '\033[33m提示：若本次改动涉及 .pro/.pri 或 SUBDIRS 工程结构，增量 Makefile 可能未同步。\033[0m\n'
+        printf '\033[33m可执行 QMAKE=1 bash scripts/build.sh 强制刷新 qmake 配置（保留已编译 .obj，不做全量重编）后重试。\033[0m\n'
+    fi
     exit 1
 fi
 printf '\n\033[32m全部通过\033[0m\n'
