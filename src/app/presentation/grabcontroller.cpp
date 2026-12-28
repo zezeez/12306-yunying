@@ -26,6 +26,18 @@
 
 namespace app {
 
+namespace {
+
+// 定时抢票到点排程：每段最多 1 秒，用来在等待期间持续比较墙钟与单调时钟，
+// 及时发现 NTP 校时等系统时间跳变并重排。
+constexpr qint64 kPendingClockCheckMs = 1000;
+// 墙钟与单调时钟的偏差超过该阈值才视为系统时钟被改动；正常调度抖动只有几毫秒。
+constexpr qint64 kClockJumpThresholdMs = 100;
+// 开售前 4 秒进入连接预热窗口：T0 时连接缓存仍然新鲜（Qt 默认空闲 120s 回收）。
+constexpr qint64 kPreconnectLeadMs = 4000;
+
+} // namespace
+
 GrabController::GrabController(net::NetworkExecutor *executor, IOrderFlowService *orderFlow, const ConfigData *config, SelectionModel *selection,
                                core::LogBus *log, QObject *parent)
     : QObject(parent)
@@ -38,21 +50,52 @@ GrabController::GrabController(net::NetworkExecutor *executor, IOrderFlowService
     // 登录态不在抢票前再探测一次：5 分钟保活定时器持续维护登录态；即使失效，
     // 下单/候补流程第一步（requestCheckUser / chechFace）也会要求重新登录。
     m_queryTimer = new QTimer(this);
-    m_queryTimer->setInterval(1000);
-    connect(m_queryTimer, &QTimer::timeout, this, &GrabController::doGrabTicket);
+    m_queryTimer->setSingleShot(true);
+    // 兜底节拍：本轮若已结算则由 onRoundFinished() 负责重排；若到期仍未结算
+    // （慢回包/弱网），不另起一拍把周期拖成 2×interval，继续等待结算后立刻补拍。
+    connect(m_queryTimer, &QTimer::timeout, this, [this]() {
+        if (!m_roundAwaitingFinish) {
+            doGrabTicket();
+        }
+    });
 
     m_fixedTimer = new QTimer(this);
     m_fixedTimer->setSingleShot(true);
+    // 默认 CoarseTimer 在 Windows 长间隔下会被 Qt 降级为整秒取整并可合并到最多
+    // 晚约 1 秒；到点唤醒必须用 PreciseTimer，等待时长本身由单调时钟计算。
+    m_fixedTimer->setTimerType(Qt::PreciseTimer);
     connect(m_fixedTimer, &QTimer::timeout, this, [this]() {
         m_fixedTimer->stop();
         if (m_state != GrabState::Pending) {
             return;
         }
-        // 定时器单次最长只能等 INT_MAX ms（约 24.8 天）：未到目标时刻就续接下一段，
-        // 绝不无条件触发，也不把目标时刻截断到 INT_MAX。
-        const qint64 remainingMs = QDateTime::currentDateTime().msecsTo(m_pendingTarget);
+        const QDateTime now = QDateTime::currentDateTime();
+        const qint64 elapsedMs = m_pendingClock.isValid() ? m_pendingClock.elapsed() : 0;
+        qint64 remainingMs = m_pendingRemainingMs - elapsedMs;
+        // 等待期间系统时间被前拨/后拨：以墙钟目标为准重置单调锚点，
+        // 避免纯单调时钟在 NTP 校时后早到/晚到，也避免旧实现直接提前触发。
+        const qint64 wallDriftMs = m_pendingWallAnchor.msecsTo(now) - elapsedMs;
+        if (qAbs(wallDriftMs) > kClockJumpThresholdMs) {
+            remainingMs = now.msecsTo(m_pendingTarget);
+            if (remainingMs > 0) {
+                reanchorPendingWait(now, remainingMs);
+                armFixedTimer();
+                maybeRequestPendingPrewarm(remainingMs);
+                return;
+            }
+        } else if (remainingMs <= 0) {
+            // 单调时钟到点但墙钟尚未到（容差内的小幅偏差）：不提前触发，按墙钟续等。
+            const qint64 wallRemainingMs = now.msecsTo(m_pendingTarget);
+            if (wallRemainingMs > 0) {
+                reanchorPendingWait(now, wallRemainingMs);
+                armFixedTimer();
+                maybeRequestPendingPrewarm(wallRemainingMs);
+                return;
+            }
+        }
         if (remainingMs > 0) {
-            m_fixedTimer->start(static_cast<int>(qMin(remainingMs, qint64(INT_MAX))));
+            armFixedTimer();
+            maybeRequestPendingPrewarm(remainingMs);
             return;
         }
         // 到点先让界面重校验条件；若界面在回调里 stopGrab()，这里立即收口。
@@ -171,6 +214,7 @@ void GrabController::startAfterConfirmation()
     if (scheduleFixedTime()) {
         m_state = GrabState::Pending;
         emit pendingStateChanged(true);
+        maybeRequestPendingPrewarm(m_pendingRemainingMs - m_pendingClock.elapsed());
         return;
     }
     if ((*m_config).grabSetting.fixedTimeGrab) {
@@ -198,8 +242,13 @@ bool GrabController::scheduleFixedTime()
     }
     const qint64 remainingMs = now.msecsTo(end);
     m_pendingTarget = end;  // P1-13：记录完整目标时刻供横幅显示日期与倒计时
-    // 分段排程：每段不超过 INT_MAX ms，到点回调校验剩余时间后继续排下一段。
-    m_fixedTimer->start(static_cast<int>(qMin(remainingMs, qint64(INT_MAX))));
+    m_pendingWallAnchor = now;
+    m_pendingRemainingMs = remainingMs;
+    m_pendingPrewarmed = false;
+    m_pendingClock.start();
+    // 分段排程：单调时钟计时，每段最多 1 秒并重新核对墙钟，避免长间隔被
+    // CoarseTimer 取整/合并，也避免等待期间校时后无法重排。
+    armFixedTimer();
     // 按时刻触发是 fixedTimeGrab 这一件事，不碰 grab_mode：
     // 用户选的轮询节奏与本次排队时间互不覆盖。
     postLog(_("定时抢票已排队，触发时间%1；刷票模式保持不变")
@@ -250,6 +299,9 @@ void GrabController::stop()
         if (m_fixedTimer->isActive()) {
             m_fixedTimer->stop();
         }
+        m_pendingClock.invalidate();
+        m_pendingRemainingMs = 0;
+        m_pendingPrewarmed = false;
         emit pendingStateChanged(false);
         return;
     }
@@ -289,17 +341,16 @@ void GrabController::enterGrabMode()
     m_state = GrabState::Grabbing;
     m_fastIntervalRounds = 0;
     m_fastIntervalFallbackNotified = false;
+    m_roundAwaitingFinish = false;
+    ++m_roundSeq;  // 作废上一轮抢票残留的完成驱动 singleShot
+    m_pendingClock.invalidate();
+    m_pendingRemainingMs = 0;
+    m_pendingPrewarmed = false;
 
     publishSelectionSnapshot();
 
-    m_queryTimer->setInterval(1000);
-    m_queryTimer->start();
     m_progressTimer->start(100);
     m_interval = 1000;
-
-    if (m_showPriceProvider && m_showPriceProvider()) {
-        emit switchPriceDisplayRequested();
-    }
 
     // M14：维护窗口内守护函数会停表并返回 false；绝不能继续发
     // grabStateChanged(true) 让界面锁进"虚假抢票中"。
@@ -307,6 +358,20 @@ void GrabController::enterGrabMode()
         return;
     }
     emit grabStateChanged(true);
+    if (m_state != GrabState::Grabbing) {
+        return;
+    }
+    if (m_showPriceProvider && m_showPriceProvider()) {
+        // 票价显示切换只做界面收尾，延后到事件循环下一拍，不挡首轮查询。
+        QTimer::singleShot(0, this, [this]() {
+            if (m_state == GrabState::Grabbing) {
+                emit switchPriceDisplayRequested();
+            }
+        });
+    }
+    // 进入抓票后立即发出第一轮查询（不等 1000ms 定时器首拍）；doGrabTicket
+    // 会按当前刷票模式重设定时器间隔并启动后续轮询。
+    doGrabTicket();
 }
 
 void GrabController::exitGrabMode()
@@ -322,6 +387,11 @@ void GrabController::exitGrabMode()
 
     m_queryTimer->stop();
     m_progressTimer->stop();
+    m_roundAwaitingFinish = false;
+    ++m_roundSeq;
+    m_pendingClock.invalidate();
+    m_pendingRemainingMs = 0;
+    m_pendingPrewarmed = false;
     m_interval = 0;
     m_fastIntervalRounds = 0;
     m_fastIntervalFallbackNotified = false;
@@ -398,11 +468,67 @@ void GrabController::doGrabTicket()
         break;
     }
 
-    m_queryTimer->setInterval(m_interval);
+    ++m_roundSeq;
+    m_roundAwaitingFinish = true;
+    m_roundClock.restart();
+    m_queryTimer->start(m_interval);
     m_progressTimer->setInterval(m_interval >> 3);
     emit progressMaximumChanged(m_interval);
     emit progressResetRequested();
     emit queryDue();
+}
+
+void GrabController::onRoundFinished()
+{
+    if (m_state != GrabState::Grabbing || !m_roundAwaitingFinish) {
+        return;
+    }
+    const quint64 seq = m_roundSeq;
+    m_roundAwaitingFinish = false;
+    m_queryTimer->stop();
+    // 从本轮发起到下一轮发起至少间隔 m_interval（防封节奏不变），但不再
+    // 因为等满整拍把慢回包周期翻倍成 2×interval。
+    const int delayMs = qMax(0, m_interval - static_cast<int>(m_roundClock.elapsed()));
+    QTimer::singleShot(delayMs, this, [this, seq]() {
+        if (m_state == GrabState::Grabbing && m_roundSeq == seq && !m_roundAwaitingFinish) {
+            doGrabTicket();
+        }
+    });
+}
+
+void GrabController::armFixedTimer()
+{
+    if (!m_pendingClock.isValid()) {
+        return;
+    }
+    const qint64 remainingMs = m_pendingRemainingMs - m_pendingClock.elapsed();
+    if (remainingMs <= 0) {
+        // 立即触发由 timeout 回调处理：start(0) 仍进入事件循环，避免同步递归。
+        m_fixedTimer->start(0);
+        return;
+    }
+    const qint64 segmentMs = qMin(remainingMs, kPendingClockCheckMs);
+    m_fixedTimer->start(static_cast<int>(qMin(segmentMs, qint64(INT_MAX))));
+}
+
+void GrabController::reanchorPendingWait(const QDateTime &now, qint64 remainingMs)
+{
+    m_pendingWallAnchor = now;
+    m_pendingRemainingMs = remainingMs;
+    m_pendingClock.restart();
+    if (remainingMs > kPreconnectLeadMs) {
+        // 墙钟后拨把目标重新推远：旧连接可能已过空闲回收期，进入窗口后需再预热。
+        m_pendingPrewarmed = false;
+    }
+}
+
+void GrabController::maybeRequestPendingPrewarm(qint64 remainingMs)
+{
+    if (m_state != GrabState::Pending || m_pendingPrewarmed || remainingMs > kPreconnectLeadMs) {
+        return;
+    }
+    m_pendingPrewarmed = true;
+    emit preconnectTicketHostRequested();
 }
 
 QString GrabController::grabPromptHtml() const

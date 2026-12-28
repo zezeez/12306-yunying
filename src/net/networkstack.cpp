@@ -1,4 +1,5 @@
 #include "net/networkstack.h"
+#include <QFile>
 #include <QHostAddress>
 
 #include "net/cdn/cdnproxy.h"
@@ -167,6 +168,14 @@ NetworkStack::NetworkStack(core::LogBus &logBus, net::PresentationMessages messa
     // 由 QueryTicket 填入）。界面不再维护镜像，因此没有需要同步的信号。
 
     wireDomainCollaboration();
+
+    // T14：本地 station_name.js 的读盘/解析与建索引在启动时立即并行展开，
+    // 不等 leftTicketInit 回包；登录后的 leftTicketInit 只负责校验版本与
+    // 首次下载，不再把"目录未就绪"窗口拉长一整个 RTT。
+    const QString localStationFile = m_session->stationNameFilePath();
+    if (QFile::exists(localStationFile) && m_support) {
+        m_support->publishStationNamesFromFile(localStationFile);
+    }
 }
 
 NetworkStack::~NetworkStack()
@@ -308,7 +317,9 @@ void NetworkStack::applyCdnConfig(bool enabled, int port, const QString &ipText,
     // 探测已被取消：清标记，禁用态后续请求可正常短路。
     m_cdnProbePending = false;
 
-    // 探测期间一律直连：旧代理先停，未验证的 IP 不先接流量。
+    // T15：探测用独立 QSslSocket 直连，不经过代理，因此启用/改配时不再先杀旧
+    // 代理再探测；探测通过后由 Controller::apply 在同端口走 stdin SET 热更新，
+    // 只有端口变化才重启子进程，避免 ~1.5s 空窗中断在途抢票请求。
     // 关键：这里与探测完成回调都不得调用 QNetworkAccessManager::clearConnectionCache()。
     // 该 API 会销毁 QNAM 的内部网络线程，把此刻所有在途请求以
     // QNetworkReply::OperationCanceledError（错误 5）中断——启动期紧跟本投递之后的
@@ -317,10 +328,10 @@ void NetworkStack::applyCdnConfig(bool enabled, int port, const QString &ipText,
     // 紧接着"登录失败"。ProxyFactory 在每个请求发起时动态读取 Runtime，切换后
     // 新请求自然走新通道；Qt 连接缓存的键含 proxy，直连连接不会被复用到代理请求，
     // 因此无需清缓存，也绝不该用会中断在途请求的 API 来"清连接"。
-    if (m_cdnProxy) {
-        m_cdnProxy->stop();
-    }
     if (!config.enabled) {
+        if (m_cdnProxy) {
+            m_cdnProxy->stop();
+        }
         // M-7：关闭与解析失败在这里区分——parseConfig 非法时 config.enabled
         // 已被置 false，但错误文本非空。
         finishCdnApply(applySerial,

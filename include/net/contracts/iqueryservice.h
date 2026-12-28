@@ -44,6 +44,9 @@ public:
     ~IQueryService() override = default;
 
     virtual void leftTicketInit() = 0;
+    // 网络线程入口：预热余票接口所在主机（kyfw）的连接缓存，不发送业务请求。
+    // 定时抢票在开售前几秒调用，避免 T0 首轮查询还要现做 TCP+TLS 握手。
+    virtual void preconnectTicketHost() = 0;
     // 发起一轮余票查询。正常路径由 app 侧 QuerySessionController 先占位；
     // input 是界面在发起查询时冻结的分析输入（选择、配置与代次）；
     // 车次行由 net 在同一次回包里补齐，分析与回包一次完成。

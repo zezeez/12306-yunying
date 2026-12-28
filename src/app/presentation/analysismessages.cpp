@@ -101,11 +101,22 @@ QStringList analysisMessages(const core::analysis::AnalysisResult &result)
 QStringList candidateMessages(const core::analysis::CandidateResult &result)
 {
     QStringList messages;
+    // T11：按轮聚合并去重（车次×席别）。原实现逐条 postLog，10 趟×2–3 席
+    // 会每轮刷 20–30 行完全相同的内容，既淹没下单/提交日志又快速填满
+    // 5000 行日志窗口，放大高亮与过滤重放成本。
+    QStringList skippedPairs;
     for (const AnalysisEvent &event : result.events) {
-        if (event.kind == AnalysisEvent::Kind::CandidateSeatSkipped) {
-            messages.append(_("当前%1车次%2席别提交的候补订单较多，跳过...")
-                                .arg(event.trainCode, event.seatName));
+        if (event.kind != AnalysisEvent::Kind::CandidateSeatSkipped) {
+            continue;
         }
+        const QString pair = _("%1 %2").arg(event.trainCode, event.seatName);
+        if (!skippedPairs.contains(pair)) {
+            skippedPairs.append(pair);
+        }
+    }
+    if (!skippedPairs.isEmpty()) {
+        messages.append(_("当前有 %1 个车次席别提交的候补订单较多，已跳过：%2")
+                            .arg(skippedPairs.size()).arg(skippedPairs.join(QStringLiteral("、"))));
     }
     return messages;
 }

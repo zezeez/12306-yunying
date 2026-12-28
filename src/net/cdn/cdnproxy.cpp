@@ -19,7 +19,9 @@ namespace net::cdn {
 namespace {
 // 启动/终止都不阻塞网络线程：用定时器兜底，超时才 kill。
 constexpr int kStartTimeoutMs = 3000;
-constexpr int kTerminateGraceMs = 1500;
+// T15：助手是无窗口 QCoreApplication，Windows 下 terminate() 的 WM_CLOSE 恒无效；
+// 先关闭 stdin 管道触发助手 EOF 优雅退出，短宽限后直接 kill，不再固定空等 1.5s。
+constexpr int kTerminateGraceMs = 120;
 // R2-P1-05：kill 后轮询确认进程退出的节奏与预算。
 constexpr int kKillPollMs = 20;
 constexpr int kKillWaitBudgetMs = 2000;
@@ -429,6 +431,11 @@ void Controller::terminateProcess()
         // 已退出：finished 不会再到达，直接触发一次收口。
         onTerminatedFinished(process, restartScheduled);
         return;
+    }
+    // 先关闭 stdin 写端：助手的 StdinReader 收到 EOF 后自行 quit()，
+    // 释放监听端口；若宽限期内仍未退出再 kill 兜底。
+    if (process->state() != QProcess::NotRunning) {
+        process->closeWriteChannel();
     }
     terminateOf(process.data());
     // 事件驱动兜底：宽限期后仍存活才 kill（Windows GUI 助手对 terminate 无响应）。

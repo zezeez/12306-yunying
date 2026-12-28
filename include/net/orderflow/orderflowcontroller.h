@@ -113,6 +113,8 @@ private:
     void queryOderWaitTimeReply(QNetworkReply *reply);
     core::orderflow::OrderEvent processQueryOrderWaitTimeReply(QNetworkReply *reply);
     bool requestOrderResult();
+    // T7：仅用于日志/对账的 resultOrderForDcQueue 旁路请求，不回喂状态机。
+    bool logOrderResultForDcQueue();
     void resultOrderForDcQueueReply(QNetworkReply *reply);
     core::orderflow::OrderEvent processResultOrderForDcQueueReply(QNetworkReply *reply);
 

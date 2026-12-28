@@ -342,8 +342,8 @@ bool TrainTableWidget::showRows(const core::TrainRowResult &result, bool showPri
     // setRowCount 发出该信号；之后 blockSignals 只挡逐格写数据的 dataChanged。
     // 若把屏蔽提到 setRowCount 之前，rowsInserted 被吞掉，视图行缓存永远为 0，
     // 模型里明明有 13 行、表格却一行不显示（实测 indexAt 落在无效区）。
-    m_view->setUpdatesEnabled(false);
-
+    // T12/#28：setUpdatesEnabled(false) 放在 unchanged 判定之后——整表未变时
+    // 绝不触发 setUpdatesEnabled(true) 的整张可见表重绘。
     const int rowCount = static_cast<int>(result.rows.size() + result.invalidRows.size());
     m_model->setRowCount(rowCount);
     m_model->blockSignals(true);
@@ -375,22 +375,31 @@ bool TrainTableWidget::showRows(const core::TrainRowResult &result, bool showPri
     }
     m_lastRowCount = rowCount;
 
-    // 整表跳过判定：按行序逐行结构化比较。controller 在写完行后会 sortByColumn
-    // 重排模型行序，所以写入始终按 result 顺序覆盖 0..N，不能按行号局部跳过；
-    // 只有"整个结果集（含顺序）逐行都没变"时才可整表复用上一轮的 item 内容。
+    // 整表跳过判定：按行序逐行结构化比较，并记录逐行变化位图。
+    // controller 在写完行后会 sortByColumn 重排模型行序，所以写入始终按 result
+    // 顺序覆盖 0..N，不能按行号局部跳过；但只有发生变化的车次才需要 writeRow。
     // 有空位被补建（首次渲染 / 扩容）时 item 是空的，必须写入。
     bool unchanged = !hadMissingItem && m_lastRows.size() == currentRows.size();
+    QVector<bool> rowChanged(currentRows.size(), true);
     if (unchanged) {
         for (int i = 0; i < currentRows.size(); ++i) {
             if (!rowEquals(m_lastRows[i], currentRows[i])) {
+                rowChanged[i] = true;
                 unchanged = false;
-                break;
+            } else {
+                rowChanged[i] = false;
             }
         }
+        if (unchanged) {
+            m_lastRows = std::move(currentRows);
+            m_model->blockSignals(false);
+            return false;
+        }
     }
-    if (!unchanged) {
-        // H6：模型行序可能已被表头排序打乱，按稳定标识把新数据写回对应行，
-        // 而不是按结果下标覆盖——否则图标、提示、颜色与排序角色会串到别的车次。
+    m_view->setUpdatesEnabled(false);
+    {
+        // H6/T12/#34：模型行序可能已被表头排序打乱，按稳定标识把新数据写回对应行，
+        // 并只重写 rowChanged 命中的行，避免一行变动触发全表 11–12 席别逐格读写。
         QHash<QString, int> newIndexByKey;
         newIndexByKey.reserve(currentRows.size());
         for (int i = 0; i < currentRows.size(); ++i) {
@@ -409,7 +418,8 @@ bool TrainTableWidget::showRows(const core::TrainRowResult &result, bool showPri
         for (int modelRow = 0; modelRow < rowCount; ++modelRow) {
             const QString key = modelRowStableKey(m_model, modelRow);
             auto it = newIndexByKey.constFind(key);
-            if (it != newIndexByKey.constEnd() && !key.isEmpty() && !written[it.value()]) {
+            if (it != newIndexByKey.constEnd() && !key.isEmpty() && !written[it.value()]
+                && rowChanged[it.value()]) {
                 const int idx = it.value();
                 writeByIndex(modelRow, idx);
                 written[idx] = true;
@@ -419,7 +429,7 @@ bool TrainTableWidget::showRows(const core::TrainRowResult &result, bool showPri
         }
         int freePos = 0;
         for (int idx = 0; idx < currentRows.size() && freePos < freeRows.size(); ++idx) {
-            if (written[idx]) {
+            if (written[idx] || !rowChanged[idx]) {
                 continue;
             }
             writeByIndex(freeRows.at(freePos++), idx);
@@ -429,7 +439,7 @@ bool TrainTableWidget::showRows(const core::TrainRowResult &result, bool showPri
 
     m_model->blockSignals(false);
     m_view->setUpdatesEnabled(true);
-    return !unchanged;
+    return true;
 }
 
 void TrainTableWidget::writeRow(int rowIndex, const core::TrainRow &row, bool showPrice)

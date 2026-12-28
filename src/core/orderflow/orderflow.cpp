@@ -103,6 +103,9 @@ OrderFlow::OrderFlow()
     addTransition(OrderFlowConfirming, OrderEvent::Succeeded, OrderFlowWaitingQueue);
     addTransition(OrderFlowConfirming, OrderEvent::Completed, OrderFlowSucceeded);
     addTransition(OrderFlowWaitingQueue, OrderEvent::Succeeded, OrderFlowCheckingResult);
+    // T7：waitTime==-1 已确认出票并拿到 orderId，直接进成功终态；
+    // 不再为仅用于日志/对账的 resultOrderForDcQueue 空回执串行等一个 RTT。
+    addTransition(OrderFlowWaitingQueue, OrderEvent::Completed, OrderFlowSucceeded);
     addTransition(OrderFlowCheckingResult, OrderEvent::Completed, OrderFlowSucceeded);
 }
 

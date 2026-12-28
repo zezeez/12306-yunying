@@ -5,6 +5,7 @@
 #include "app/flows/sessionflow.h"
 #include "app/flows/stopstationflow.h"
 #include "app/flows/updateflow.h"
+#include "app/presentation/analysismessages.h"
 #include "app/presentation/grabcontroller.h"
 #include "app/presentation/querypresenter.h"
 #include "app/services/upgradelauncher.h"
@@ -36,6 +37,10 @@ private slots:
     void grabConfirmationEscapesFieldsAndKeepsTrainParentheses();
     void grabStopNeedsNoConfirmation();
     void grabPendingIsDistinctFromGrabbing();
+    void grabFirstQueryIsImmediate();
+    void grabRoundFinishedReschedulesWithoutDoubleInterval();
+    void candidateSkippedMessagesAreAggregated();
+    void pendingFixedTimePrewarmsConnection();
     void pendingFixedTimeGrabsWithoutLoginProbe();
     void fixedTimeExpiredNeverStartsGrabbing();
     void stopStationFlowOnlyEmitsIntent();
@@ -313,6 +318,153 @@ void FlowTest::grabPendingIsDistinctFromGrabbing()
     QCOMPARE(grab.state(), app::GrabState::Idle);
     QVERIFY(!grab.isActive());
     QCOMPARE(order.stopCalls, 0);
+}
+
+// 抓票状态进入后首轮查询必须在同一事件内立即发出，而不是固定空等 1 秒。
+void FlowTest::grabFirstQueryIsImmediate()
+{
+    ConfigData config;
+    config.userConfig.staFromCode = QStringLiteral("VNP");
+    config.userConfig.staToCode = QStringLiteral("AOH");
+    config.userConfig.staFromName = QStringLiteral("北京南");
+    config.userConfig.staToName = QStringLiteral("上海虹桥");
+    config.userConfig.tourDate = QStringLiteral("2026-12-04");
+
+    SelectionModel selection;
+    selection.setPassengers(QStringList{QStringLiteral("乘客甲")});
+    selection.setSeatTypes({QStringLiteral("二等座")});
+    const core::TrainIdentifyKey train(QStringLiteral("G1"),
+                                        QStringLiteral("北京南"),
+                                        QStringLiteral("上海虹桥"));
+    selection.setTrains(QList<core::TrainIdentifyKey>{train}, QSet<core::TrainIdentifyKey>{train});
+
+    FakeOrderFlowService order;
+    net::NetworkExecutor executor;
+    app::GrabController grab(&executor, &order, &config, &selection, nullptr);
+
+    FlowConfirmation answer;
+    connect(&grab, &app::GrabController::confirmationRequested, &grab,
+            [&answer](const QString &, const QString &, FlowPromptStyle,
+                      const FlowConfirmation &onYes) { answer = onYes; });
+    int queryCount = 0;
+    connect(&grab, &app::GrabController::queryDue, &grab, [&queryCount]() { ++queryCount; });
+
+    grab.toggle();
+    answer(true);
+    QVERIFY(grab.isGrabbing());
+    QCOMPARE(queryCount, 1);
+    grab.stopGrab();
+    QCOMPARE(queryCount, 1);
+}
+
+// T5：本轮慢回包超过轮询间隔时，结算后应立刻补下一拍，而不是固定节拍再等满整拍。
+void FlowTest::grabRoundFinishedReschedulesWithoutDoubleInterval()
+{
+    ConfigData config;
+    config.userConfig.staFromCode = QStringLiteral("VNP");
+    config.userConfig.staToCode = QStringLiteral("AOH");
+    config.userConfig.staFromName = QStringLiteral("北京南");
+    config.userConfig.staToName = QStringLiteral("上海虹桥");
+    config.userConfig.tourDate = QStringLiteral("2026-12-04");
+    config.grabSetting.grabMode = ECUSTOM;
+    config.grabSetting.grabIntervalSeconds = 1;
+
+    SelectionModel selection;
+    selection.setPassengers(QStringList{QStringLiteral("乘客甲")});
+    selection.setSeatTypes({QStringLiteral("二等座")});
+    const core::TrainIdentifyKey train(QStringLiteral("G1"),
+                                        QStringLiteral("北京南"),
+                                        QStringLiteral("上海虹桥"));
+    selection.setTrains(QList<core::TrainIdentifyKey>{train}, QSet<core::TrainIdentifyKey>{train});
+
+    FakeOrderFlowService order;
+    net::NetworkExecutor executor;
+    app::GrabController grab(&executor, &order, &config, &selection, nullptr);
+
+    FlowConfirmation answer;
+    connect(&grab, &app::GrabController::confirmationRequested, &grab,
+            [&answer](const QString &, const QString &, FlowPromptStyle,
+                      const FlowConfirmation &onYes) { answer = onYes; });
+    int queryCount = 0;
+    connect(&grab, &app::GrabController::queryDue, &grab, [&queryCount]() { ++queryCount; });
+
+    grab.toggle();
+    answer(true);
+    QCOMPARE(queryCount, 1);
+    // 模拟本轮回包耗时 1.2s（已超过 1s 间隔）：期间兜底节拍不得另起一拍。
+    QTest::qWait(1200);
+    QCOMPARE(queryCount, 1);
+    grab.onRoundFinished();
+    QTRY_COMPARE(queryCount, 2);
+    grab.stopGrab();
+}
+
+// T11：同一轮重复的（车次×席别）候补跳过事实聚合成一条日志，去重且不刷屏。
+void FlowTest::candidateSkippedMessagesAreAggregated()
+{
+    core::analysis::CandidateResult result;
+    auto add = [&result](const QString &train, const QString &seat) {
+        core::analysis::AnalysisEvent event;
+        event.kind = core::analysis::AnalysisEvent::Kind::CandidateSeatSkipped;
+        event.trainCode = train;
+        event.seatName = seat;
+        result.events.append(event);
+    };
+    add(QStringLiteral("G1"), QStringLiteral("二等座"));
+    add(QStringLiteral("G1"), QStringLiteral("二等座"));
+    add(QStringLiteral("G2"), QStringLiteral("一等座"));
+    const QStringList messages = app::candidateMessages(result);
+    QCOMPARE(messages.size(), 1);
+    QVERIFY(messages.first().contains(QStringLiteral("G1 二等座")));
+    QVERIFY(messages.first().contains(QStringLiteral("G2 一等座")));
+}
+
+// 定时抢票进入开售前预热窗口时发出一次连接预热请求；排队期不提前发查询。
+void FlowTest::pendingFixedTimePrewarmsConnection()
+{
+    ConfigData config;
+    config.userConfig.staFromCode = QStringLiteral("VNP");
+    config.userConfig.staToCode = QStringLiteral("AOH");
+    config.userConfig.staFromName = QStringLiteral("北京南");
+    config.userConfig.staToName = QStringLiteral("上海虹桥");
+    config.grabSetting.fixedTimeGrab = true;
+    const QDateTime trigger = QDateTime::currentDateTime().addSecs(2);
+    config.grabSetting.grabTicketDate = trigger.toString(QStringLiteral("MM-dd"));
+    config.grabSetting.grabTicketHour = trigger.time().hour();
+    config.grabSetting.grabTicketMinute = trigger.time().minute();
+    config.grabSetting.grabTicketSecond = trigger.time().second();
+
+    SelectionModel selection;
+    selection.setPassengers(QStringList{QStringLiteral("乘客甲")});
+    selection.setSeatTypes({QStringLiteral("二等座")});
+    const core::TrainIdentifyKey train(QStringLiteral("G1"),
+                                        QStringLiteral("北京南"),
+                                        QStringLiteral("上海虹桥"));
+    selection.setTrains(QList<core::TrainIdentifyKey>{train}, QSet<core::TrainIdentifyKey>{train});
+
+    FakeOrderFlowService order;
+    net::NetworkExecutor executor;
+    app::GrabController grab(&executor, &order, &config, &selection, nullptr);
+
+    FlowConfirmation answer;
+    connect(&grab, &app::GrabController::confirmationRequested, &grab,
+            [&answer](const QString &, const QString &, FlowPromptStyle,
+                      const FlowConfirmation &onYes) { answer = onYes; });
+    int preconnectCount = 0;
+    int queryCount = 0;
+    connect(&grab, &app::GrabController::preconnectTicketHostRequested, &grab,
+            [&preconnectCount]() { ++preconnectCount; });
+    connect(&grab, &app::GrabController::queryDue, &grab, [&queryCount]() { ++queryCount; });
+
+    grab.toggle();
+    answer(true);
+    QCOMPARE(grab.state(), app::GrabState::Pending);
+    QCOMPARE(preconnectCount, 1);
+    QCOMPARE(queryCount, 0);
+
+    QTRY_COMPARE_WITH_TIMEOUT(grab.state(), app::GrabState::Grabbing, 6000);
+    QCOMPARE(queryCount, 1);
+    grab.stopGrab();
 }
 
 // 定时抢票到点直接进入抓票：登录态由 5 分钟保活维护，不再单独探测；

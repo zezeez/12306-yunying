@@ -44,6 +44,9 @@ public:
                         const ReplyHandler &handler,
                         net::http::CookieScope cookies = net::http::CookieScope::Full);
     void clearConnectionCache();
+    // 预热 QNAM 到目标主机的连接（按 URL scheme 选择 TLS/明文，走已安装的
+    // ProxyFactory），不会发起业务请求。仅网络线程调用。
+    void preconnect(const QUrl &url);
     // 匿名会话 JSESSIONID 快照（转发给内部 CookieAPI）。匿名阶段捕获/显式引导
     // 建立，登录态失效时清空；Session 作用域只用这个快照。快照为空时失败关闭，
     // 不回退 Jar 里的登录 JSESSIONID（R1-B5.3）。

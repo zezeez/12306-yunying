@@ -49,6 +49,8 @@ public:
     // 手动清连接缓存：会销毁 QNAM 内部网络线程并中断在途请求，CDN 切换路径
     // 禁止调用（L-24：旧注释暗示可以在这里清缓存，已按实际契约更正）。
     void clearConnectionCache();
+    // 网络线程入口：预热 URL 所在主机的连接缓存，不发送请求。
+    void preconnect(const QUrl &url);
     void resetRefererUrl();
     void ignoreReply(QNetworkReply *reply);
 

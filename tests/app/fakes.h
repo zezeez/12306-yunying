@@ -90,6 +90,7 @@ public:
     QUERYTYPE lastType = QUERYTYPE(0);
 
     void leftTicketInit() override {}
+    void preconnectTicketHost() override {}
     void queryTicket(const core::analysis::AnalysisRequest &) override {}
     bool tryBeginTicketQuery() override { return true; }
     void cancelTicketQuery() override { ++cancelCalls; }

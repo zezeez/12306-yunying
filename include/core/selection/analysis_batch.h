@@ -58,6 +58,10 @@ struct AnalysisRequest
     QMap<QString, QString> trainNoMap;           // 车次号 → 12306 内部编号
     // 本轮是否允许在分析未命中时补查经停站（查询条件变化后由界面置起）。
     bool requeryMidStation = false;
+    // 余票查询的空闲传输超时（ms）：0 表示沿用传输层默认 10s。
+    // 抢票轮询按当前节拍收紧到 clamp(间隔+1000, 2500, 5000)，避免黑洞节点
+    // 让单飞名额空等满 10s、连续丢掉多拍。
+    int transferTimeoutMs = 0;
 
     SelectionSnapshot candidateSnapshot;
     SelectionSnapshot ticketSnapshot;

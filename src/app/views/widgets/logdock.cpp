@@ -111,7 +111,8 @@ template <typename EntryT>
 void appendLogLinesBatch(QPlainTextEdit *edit,
                          const std::deque<EntryT> &entries,
                          const QString &mode, const QString &keyword,
-                         const QString (&grabWords)[2])
+                         const QString (&grabWords)[2],
+                         int *shownCount = nullptr)
 {
     if (edit == nullptr) {
         return;
@@ -122,6 +123,8 @@ void appendLogLinesBatch(QPlainTextEdit *edit,
 
     QTextCursor cursor(edit->document());
     cursor.movePosition(QTextCursor::End);
+    // T10：整批插入包在单个 edit block 里，避免 5000 次逐行文档变更/滚动条重算。
+    cursor.beginEditBlock();
     QTextCharFormat colorFormat;
     bool first = true;
     for (const auto &entry : entries) {
@@ -138,6 +141,9 @@ void appendLogLinesBatch(QPlainTextEdit *edit,
         if (!matches) {
             continue;
         }
+        if (shownCount != nullptr) {
+            ++(*shownCount);
+        }
         if (!first) {
             cursor.insertBlock();
         }
@@ -151,6 +157,7 @@ void appendLogLinesBatch(QPlainTextEdit *edit,
             cursor.insertText(line);
         }
     }
+    cursor.endEditBlock();
     if (followTail) {
         edit->setTextCursor(cursor);
         edit->ensureCursorVisible();
@@ -246,6 +253,13 @@ LogDock::LogDock(QWidget *parent)
     m_searchDebounce->setSingleShot(true);
     m_searchDebounce->setInterval(200);
     connect(m_searchDebounce, &QTimer::timeout, this, &LogDock::onSearchDebounced);
+    m_highlightDebounce = new QTimer(this);
+    m_highlightDebounce->setSingleShot(true);
+    m_highlightDebounce->setInterval(250);
+    connect(m_highlightDebounce, &QTimer::timeout, this, [this]() {
+        m_highlightDebounce->stop();
+        applySearchHighlights(true);
+    });
     connect(m_searchLe, &QLineEdit::textChanged, this, [this]() {
         m_searchDebounce->start();
     });
@@ -497,15 +511,20 @@ void LogDock::applyLogFilter()
     }
     // 过滤状态在重放入口刷新一次，recordLine 的增量匹配复用它。
     refreshFilterState();
+    // T10：清除过滤/切回全部/无错误时 focusErrorLogs 都会重复触发本函数；
+    // 过滤二元组未变则无需清空重放最多 5000 行。
+    if (m_filterAppliedOnce && m_appliedFilterMode == m_filterMode
+        && m_appliedFilterKeyword == m_filterKeyword) {
+        return;
+    }
+    m_filterAppliedOnce = true;
+    m_appliedFilterMode = m_filterMode;
+    m_appliedFilterKeyword = m_filterKeyword;
     m_browser->clear();
     m_shownCount = 0;
-    for (const auto &entry : m_logEntries) {
-        if (lineMatchesFilter(entry.line, entry.level)) {
-            ++m_shownCount;
-        }
-    }
-    // #3：单游标批量插入，末尾统一滚动一次，取代逐行 clear+append+ensureCursorVisible。
-    appendLogLinesBatch(m_browser, m_logEntries, m_filterMode, m_filterKeyword, m_grabWords);
+    // #3/T10：单游标批量插入并一次遍历完成计数，末尾统一滚动一次。
+    appendLogLinesBatch(m_browser, m_logEntries, m_filterMode, m_filterKeyword,
+                        m_grabWords, &m_shownCount);
     applySearchHighlights(true);
     refreshFilterFeedback();
 }
@@ -518,27 +537,60 @@ void LogDock::applySearchHighlights(bool fullScan)
     if (fullScan || m_filterKeyword.isEmpty()) {
         m_extraSelections.clear();
         m_highlightedPos = 0;
+        m_highlightDirty = false;
     }
     if (!m_filterKeyword.isEmpty()) {
-        // 文档淘汰旧块会让旧偏移失效：接近上限时退化为一次全量重扫。
-        const int charCount = m_browser->document()->characterCount();
-        if (m_highlightedPos > charCount || m_browser->document()->blockCount() >= 5000) {
+        QTextDocument *doc = m_browser->document();
+        const int charCount = doc->characterCount();
+        // T9：文档达到 5000 块后头部淘汰会使旧选区偏移失效；逐行全量重扫
+        // 会把每行成本放大到 6–30ms，改为置脏 + 250ms 去抖，一次突发只重扫一次。
+        if (m_highlightedPos > charCount || doc->blockCount() >= 5000) {
+            if (!fullScan) {
+                if (!m_highlightDirty) {
+                    m_highlightDirty = true;
+                    if (m_highlightDebounce != nullptr) {
+                        m_highlightDebounce->start();
+                    }
+                }
+                return;
+            }
             m_extraSelections.clear();
             m_highlightedPos = 0;
+            m_highlightDirty = false;
         }
-        QTextCursor cursor(m_browser->document());
+        QTextCursor cursor(doc);
         cursor.setPosition(m_highlightedPos);
+        // 两个 QColor 提到循环外，避免逐命中构造颜色与格式对象。
+        const QColor highlightBg(QStringLiteral("#FEF08A"));
+        const QColor highlightFg(QStringLiteral("#78350F"));
         // Qt 6 的 QTextDocument::find 默认大小写不敏感（只有 FindCaseSensitively Flag）。
-        while (!(cursor = m_browser->document()->find(m_filterKeyword, cursor)).isNull()) {
+        while (!(cursor = doc->find(m_filterKeyword, cursor)).isNull()) {
             QTextEdit::ExtraSelection selection;
             selection.cursor = cursor;
-            selection.format.setBackground(QColor(QStringLiteral("#FEF08A")));
-            selection.format.setForeground(QColor(QStringLiteral("#78350F")));
+            selection.format.setBackground(highlightBg);
+            selection.format.setForeground(highlightFg);
             m_extraSelections.append(selection);
             cursor.setPosition(cursor.selectionEnd());
         }
         m_highlightedPos = charCount;
     }
+    // 选区未变则不调用 setExtraSelections，避免无谓重排/重绘。
+    if (m_extraSelections.size() == m_appliedSelections.size()) {
+        bool same = true;
+        for (int i = 0; i < m_extraSelections.size(); ++i) {
+            if (m_extraSelections[i].cursor.selectionStart()
+                    != m_appliedSelections[i].cursor.selectionStart()
+                || m_extraSelections[i].cursor.selectionEnd()
+                    != m_appliedSelections[i].cursor.selectionEnd()) {
+                same = false;
+                break;
+            }
+        }
+        if (same) {
+            return;
+        }
+    }
+    m_appliedSelections = m_extraSelections;
     m_browser->setExtraSelections(m_extraSelections);
 }
 
@@ -549,10 +601,16 @@ void LogDock::refreshFilterFeedback()
     }
     const int total = static_cast<int>(m_logEntries.size());
     // 用真实条目计数，绝不把"没有匹配"占位写进文档（否则零命中变成 1/N 且污染复制）。
-    m_countLabel->setText(tr("显示 %1 / %2 条").arg(m_shownCount).arg(total));
-    m_countLabel->setToolTip(m_shownCount == 0 && total > 0
-                                 ? tr("没有匹配的日志，试试清除过滤或换个关键字")
-                                 : tr("按级别过滤与关键字搜索后的命中数"));
+    const QString countText = tr("显示 %1 / %2 条").arg(m_shownCount).arg(total);
+    if (m_countLabel->text() != countText) {
+        m_countLabel->setText(countText);
+    }
+    const QString tipText = m_shownCount == 0 && total > 0
+                                ? tr("没有匹配的日志，试试清除过滤或换个关键字")
+                                : tr("按级别过滤与关键字搜索后的命中数");
+    if (m_countLabel->toolTip() != tipText) {
+        m_countLabel->setToolTip(tipText);
+    }
     positionFilterEmptyLabel();
 }
 
@@ -649,7 +707,9 @@ void LogDock::clearLog()
     m_logEntries.clear();
     m_shownCount = 0;
     m_extraSelections.clear();
+    m_appliedSelections.clear();
     m_highlightedPos = 0;
+    m_highlightDirty = false;
     m_browser->setExtraSelections(m_extraSelections);
     // "清空日志"只清当前运行日志，保留 m_pendingHistory 供"历史提交"查看。
     refreshFilterFeedback();

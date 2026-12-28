@@ -91,6 +91,8 @@ void OrderFlowController::configureMachine()
             [this](core::orderflow::OrderContext &) { return completeOrderSuccess(); });
     onOrder(OrderFlowWaitingQueue, OrderEvent::Succeeded, OrderFlowCheckingResult,
             [this](core::orderflow::OrderContext &) { return requestOrderResult(); });
+    onOrder(OrderFlowWaitingQueue, OrderEvent::Completed, OrderFlowSucceeded,
+            [this](core::orderflow::OrderContext &) { return completeOrderSuccess(); });
     onOrder(OrderFlowCheckingResult, OrderEvent::Completed, OrderFlowSucceeded,
             [this](core::orderflow::OrderContext &) { return completeOrderSuccess(); });
 
@@ -292,6 +294,11 @@ bool OrderFlowController::completeOrderSuccess()
     for (const auto &seat : orderDraft().submitSeatType) {
         notice.passengers.append(seat.first);
         notice.seatCodes.append(seat.second);
+    }
+    // T7：resultOrderForDcQueue 只作日志/对账旁路，不参与状态机与重试预算；
+    // 必须在 endRound() 清空 waitOrderInfo 之前发出。
+    if (!currentRound().waitOrderInfo[_("orderId")].toString().isEmpty()) {
+        logOrderResultForDcQueue();
     }
     emit ticketedNoticeReady(notice);
     // 事实：订单成功。停抓票/放音乐由 app 层翻译成幂等动作。

@@ -168,6 +168,14 @@ void HttpTransport::clearConnectionCache()
     networkAdapter.clearConnectionCache();
 }
 
+void HttpTransport::preconnect(const QUrl &url)
+{
+    if (!requireNetworkThread("preconnect")) {
+        return;
+    }
+    networkAdapter.preconnect(url);
+}
+
 int HttpTransport::pendingRttCount() const
 {
     return m_rtt.pendingCount();

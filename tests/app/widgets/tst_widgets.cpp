@@ -123,6 +123,7 @@ public:
     QString lastLcTimeCode;
 
     void leftTicketInit() override {}
+    void preconnectTicketHost() override {}
     void queryTicket(const core::analysis::AnalysisRequest &) override {}
     bool tryBeginTicketQuery() override { return false; }
     void cancelTicketQuery() override {}

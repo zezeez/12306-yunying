@@ -100,6 +100,12 @@ private:
     bool completeExistingCandidateSuccess();
     bool completeCandidateSuccess();
 
+    // T6：从冻结配置快照算出额外候补日期；在 Begin 时并发预取，
+    // 并在 getCandidateQueueNumReply 后复用同一口径消费缓存。
+    QStringList extraCandidateDates() const;
+    void prefetchExtraCandidateDates();
+    // 把已缓存的预取结果应用到 diffDateTrain；返回是否所有日期都已更新。
+    bool applyDiffDatePrefetchToContext();
     void queryDiffDateTicket(const QString &date);
     void queryDiffDateTicketReply(QNetworkReply *reply, const QString &date);
     core::orderflow::CandidateEvent processDiffDateTicketReply(QNetworkReply *reply, const QString &date);

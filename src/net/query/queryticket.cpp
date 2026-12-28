@@ -76,6 +76,14 @@ void QueryTicket::leftTicketInit()
     http().send(HttpRequest::query(url), [this](QNetworkReply *reply_) { leftTicketInitReply(reply_); });
 }
 
+void QueryTicket::preconnectTicketHost()
+{
+    if (!requireNetworkThread("preconnectTicketHost")) {
+        return;
+    }
+    http().preconnect(QUrl(_(LEFTTICKETINIT)));
+}
+
 void QueryTicket::leftTicketInitReply(QNetworkReply *reply)
 {
     QString &station_version = sessionData.mutableStationCodeVersion();
@@ -182,6 +190,10 @@ void QueryTicket::queryTicket(const core::analysis::AnalysisRequest &input)
     headers.append(std::pair<QString, QString>("Cache-Control", "no-cache"));
     HttpRequest request = HttpRequest::query(url, headers,
                                              net::http::queryCookieScope(uc.anonymousQuery));
+    // T5：抢票轮询按节拍收紧空闲传输超时，避免黑洞节点占住单飞名额满 10s。
+    if (input.transferTimeoutMs > 0) {
+        request.transferTimeoutMs = input.transferTimeoutMs;
+    }
     request.handle = active->handle;
     // handler 捕获的是这一轮的 context，不是类成员：即使身份已失效，迟到
     // 回包也只会被 queryTicketReply 拒绝，绝不会污染新的一轮。

@@ -171,16 +171,31 @@ private:
             return;
         }
 
-        // Connected：把客户端数据转发给上游。旧实现只把数据堆进 pending、
-        // 没有这个分支，CONNECT 之后的请求体/TLS 握手数据根本发不出去。
+        // Connected：把客户端数据转发给上游。CONNECT 回 200 之后 TLS ClientHello
+        // 与全部 HTTP 请求都由这里发出；必须先读走 client 缓冲区，否则只转发已清空
+        // 的 pending，数据永远滞留在客户端 socket 里。
         if (tunnel->state == Tunnel::State::Connected && !tunnel->upstream.isNull()) {
+            const QByteArray chunk = client->readAll();
+            if (!chunk.isEmpty()) {
+                tunnel->pending.append(chunk);
+            }
+            if (tunnel->pending.size() > kMaxPendingPayloadBytes) {
+                reject(tunnel, "HTTP/1.1 413 Payload Too Large\r\n\r\n");
+                return;
+            }
             forwardPendingToUpstream(tunnel);
             return;
         }
 
-        // Connecting：只缓存头之后的 payload，并设上限防止资源放大。
-        if (tunnel->pending.size() > kMaxPendingPayloadBytes) {
-            reject(tunnel, "HTTP/1.1 413 Payload Too Large\r\n\r\n");
+        // Connecting：缓存 CONNECT 头之后到达的 payload，并设上限防止资源放大。
+        if (tunnel->state == Tunnel::State::Connecting) {
+            const QByteArray chunk = client->readAll();
+            if (!chunk.isEmpty()) {
+                tunnel->pending.append(chunk);
+            }
+            if (tunnel->pending.size() > kMaxPendingPayloadBytes) {
+                reject(tunnel, "HTTP/1.1 413 Payload Too Large\r\n\r\n");
+            }
         }
     }
 
@@ -314,6 +329,18 @@ private:
                         cleanup(tunnel, true);
                 });
 
+        // 置为 Connected 并写出 200 之后，客户端才会发 TLS ClientHello；若在
+        // 建连期间已有字节落在 client 缓冲区且不会再次触发 readyRead，这里补排空一次。
+        if (!tunnel->client.isNull()) {
+            const QByteArray late = tunnel->client.data()->readAll();
+            if (!late.isEmpty()) {
+                tunnel->pending.append(late);
+            }
+        }
+        if (tunnel->pending.size() > kMaxPendingPayloadBytes) {
+            reject(tunnel, "HTTP/1.1 413 Payload Too Large\r\n\r\n");
+            return;
+        }
         // 头已在上一步从 pending 移除，余下全是 payload：立即补发给上游。
         forwardPendingToUpstream(tunnel);
         // 客户端在隧道建立前就已半关闭：把数据送完后向上游半关闭并收尾。
@@ -371,8 +398,17 @@ private:
         tunnel->state = Tunnel::State::Closing;
         tunnel->clientClosed = true;
         if (!tunnel->client.isNull()) {
-            tunnel->client.data()->readAll();
+            // 客户端 FIN 可能与最后一段 payload 同批到达：先收进 pending 再转发，
+            // 不能直接 readAll() 丢弃（旧实现会截断尾部请求体）。
+            const QByteArray tail = tunnel->client.data()->readAll();
+            if (!tail.isEmpty()) {
+                tunnel->pending.append(tail);
+            }
             tunnel->client.data()->disconnectFromHost();
+        }
+        if (tunnel->pending.size() > kMaxPendingPayloadBytes) {
+            cleanup(tunnel, true);
+            return;
         }
         if (tunnel->upstream.isNull()) {
             // 上游还在连接中：保留隧道，等 acceptUpstream 把数据补发出去再收尾，

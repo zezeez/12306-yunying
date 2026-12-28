@@ -13,6 +13,10 @@
 #include "net/contracts/iqueryservice.h"
 #include "net/transport/httptransport.h"
 
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+
 #include <climits>
 #include "core/domain/seat_type_catalog.h"
 
@@ -26,72 +30,78 @@ void CandidateFlowController::queryDiffDateTicketReply(QNetworkReply *reply, con
 CandidateEvent CandidateFlowController::processDiffDateTicketReply(QNetworkReply *reply,
                                                                   const QString &reqDate)
 {
-    if (!m_strategy.expect(CandidateFlowWaitingDiffDate, "diffDate")) {
+    // T6：预取回包可能早于 WaitingDiffDate 到达，故允许在 Begin 主链路各态
+    // 直接缓存；其它阶段（终态等）的迟到回包仍丢弃。
+    const auto nowState = state();
+    const bool waiting = nowState == CandidateFlowWaitingDiffDate;
+    const bool prefetchWindow = nowState == CandidateFlowCheckingFace
+        || nowState == CandidateFlowSubmitting
+        || nowState == CandidateFlowInitializingPassengers
+        || nowState == CandidateFlowCheckingQueue;
+    if (!waiting && !prefetchWindow) {
         return core::orderflow::CandidateEvent::None;
     }
+    if (m_round) {
+        m_round->prefetchInFlight.removeAll(reqDate);
+    }
+
+    // #33：与余票主查询一致，走 replyIsOkDocument + QJsonArray 直读，
+    // 不让 data.result/data.map 走 toVariant() 全树转换。
     QVariantMap varMap;
-    const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
+    QJsonDocument doc;
+    const core::ReplyResult replyCheck = http().replyIsOkDocument(reply, doc, varMap);
     if (!replyCheck.isOk()) {
+        if (!waiting) {
+            // 预取失败不缓存：进入 WaitingDiffDate 时会重发并走既有重试路径。
+            return core::orderflow::CandidateEvent::None;
+        }
         const auto decision = handleCandidateCheck(replyCheck, flowkeys::kRetryDiffDate, _("候补跨日期查询"));
         return decision.value_or(core::orderflow::CandidateEvent::Failed);
     }
-    QVariantMap data = varMap[QStringLiteral("data")].toMap();
-    const bool status = varMap[QStringLiteral("status")].toBool();
+    const QJsonObject top = doc.object();
+    const QJsonObject data = top.value(QStringLiteral("data")).toObject();
+    const bool status = top.value(QStringLiteral("status")).toBool();
     // 请求时带了哪个日期，这里就用哪个日期，不再从 URL 反推
-    const QString& date = reqDate;
-    bool knownDate = false;
-    for (auto &d : m_context.candidateInfo.diffDateTrain) {
-        if (d.date == reqDate) {
-            d.hasUpdate = true;
-            knownDate = true;
-            break;
-        }
-    }
-    if (!knownDate || date.isEmpty()) {
-        recordFailure(m_context, core::FailureCategory::Protocol, _("候补日期信息缺失"));
-        return core::orderflow::CandidateEvent::Failed;
-    }
+    const QString date = reqDate;
 
-    const QVariantList resultList = data[_("result")].toList();
-    const core::StationCodeMap stationMap = core::stationCodeMapFromVariantMap(data[_("map")].toMap());
+    QStringList rawLines;
+    const QJsonArray resultArray = data.value(_("result")).toArray();
+    rawLines.reserve(resultArray.size());
+    for (const QJsonValue &value : resultArray) {
+        rawLines.append(value.toString());
+    }
+    core::StationCodeMap stationMap;
+    const QJsonObject stationObj = data.value(_("map")).toObject();
+    for (auto it = stationObj.constBegin(); it != stationObj.constEnd(); ++it) {
+        stationMap.insert(it.key(), it.value().toString());
+    }
 
     // 空结果（该日期没有候补车次）是正常业务状态：记为「本日期已更新、无新增」，
     // 继续走下面的收尾逻辑，而不是把整轮候补判成失败。
     const core::orderflow::DiffDateVerdict verdict =
-        core::orderflow::judgeDiffDateReply(status, !resultList.isEmpty(), !stationMap.isEmpty());
-    if (verdict == core::orderflow::DiffDateVerdict::ServerFailed) {
-        recordFailure(m_context, core::FailureCategory::Transient, _("候补跨日期查询失败"));
-        return core::orderflow::CandidateEvent::Failed;
-    }
-    if (verdict == core::orderflow::DiffDateVerdict::Malformed) {
-        logMessage(_("候补查询结果缺少车站映射，无法解析"));
-        recordFailure(m_context, core::FailureCategory::Protocol, _("候补查询结果缺少车站映射"));
-        return core::orderflow::CandidateEvent::Failed;
-    }
-
-    QVector<QStringList> allTrain;
-    if (verdict == core::orderflow::DiffDateVerdict::HasTrains) {
-        // 候补行后续要读 ECANDIDATRAINFLAG(37) / ECANDIDATESEATLIMIT(38)，
-        // 行长度下限必须由消费者需求（kTrainRowSeatFields = 39）推导，不能只按席位字段（35）放行。
-        TrainInfoParseOptions parseOptions;
-        parseOptions.requiredFields = core::kTrainRowSeatFields;
-        parseOptions.minimumFields = core::kTrainRowSeatFields;
-        parseOptions.requireSecret = true;
-        parseOptions.requireTrainCode = true;
-        const auto &parsedTrains = TrainInfoParser::parseList(resultList, parseOptions);
-        for (const QStringList &trainInfo : parsedTrains) {
-            if (config()->candidateSetting.isCandidate) {
-                allTrain.push_back(trainInfo);
-            }
+        core::orderflow::judgeDiffDateReply(status, !rawLines.isEmpty(), !stationMap.isEmpty());
+    if (verdict == core::orderflow::DiffDateVerdict::ServerFailed
+        || verdict == core::orderflow::DiffDateVerdict::Malformed) {
+        if (!waiting) {
+            // 预取阶段不污染本轮失败事实：WaitingDiffDate 会重发并走既有重试路径。
+            logMessage(_("候补跨日期预取失败，稍后重试"));
+            return core::orderflow::CandidateEvent::None;
         }
-    } else {
-        logMessage(_("候补日期 %1 没有可候补车次").arg(date));
+        if (verdict == core::orderflow::DiffDateVerdict::Malformed) {
+            logMessage(_("候补查询结果缺少车站映射，无法解析"));
+            recordFailure(m_context, core::FailureCategory::Protocol, _("候补查询结果缺少车站映射"));
+        } else {
+            recordFailure(m_context, core::FailureCategory::Transient, _("候补跨日期查询失败"));
+        }
+        return core::orderflow::CandidateEvent::Failed;
     }
 
     struct CandidateDateInfo dInfo;
     dInfo.date = date;
     dInfo.hasUpdate = true;
+    QStringList messages;
     if (verdict == core::orderflow::DiffDateVerdict::NoTrains) {
+        logMessage(_("候补日期 %1 没有可候补车次").arg(date));
         // 空结果只表示「这一轮没查到车」，不要把上一轮该日期已经收集到的车次清掉。
         const auto &existingDates = m_context.candidateInfo.diffDateTrain;
         for (const auto &existing : existingDates) {
@@ -100,58 +110,85 @@ CandidateEvent CandidateFlowController::processDiffDateTicketReply(QNetworkReply
                 break;
             }
         }
+    } else if (config()->candidateSetting.isCandidate) {
+        // 候补行后续要读 ECANDIDATRAINFLAG(37) / ECANDIDATESEATLIMIT(38)，
+        // 行长度下限必须由消费者需求（kTrainRowSeatFields = 39）推导。
+        TrainInfoParseOptions parseOptions;
+        parseOptions.requiredFields = core::kTrainRowSeatFields;
+        parseOptions.minimumFields = core::kTrainRowSeatFields;
+        parseOptions.requireSecret = true;
+        parseOptions.requireTrainCode = true;
+        const auto &parsedTrains = TrainInfoParser::parseStringList(rawLines, parseOptions);
+        QVector<QStringList> allTrain;
+        for (const QStringList &trainInfo : parsedTrains) {
+            allTrain.push_back(trainInfo);
+        }
+        if (!allTrain.isEmpty()) {
+            core::SelectionContext selection;
+            // 读冻结的那份选择：流程开始之后界面再改也不影响本轮候补。
+            selection.seatTypes = m_context.selection.candidateSeatTypes;
+            selection.passengers = QStringList(m_context.candidateInfo.passengers.cbegin(),
+                                                m_context.candidateInfo.passengers.cend());
+            const net::ProtocolClient::ConfigSnapshot cfg = config();
+            selection.grabSetting = cfg->grabSetting;
+            selection.candidateSetting = cfg->candidateSetting;
+            // 快照只带值：候补分析不挑车次，冻结表对它没有影响；发现的席别
+            // 在分析返回后统一写回，不再由 core 回调本对象。
+            // 分析层只产出事实；措辞由 app 层拼（m_messages.candidateMessages）。
+            core::analysis::SelectionSnapshot snapshot;
+            snapshot.trains = core::trainRowsFromLists(allTrain);
+            snapshot.context = selection;
+            snapshot.stationMap = stationMap;
+            // 与界面侧共用同一条批量分析入口；这里本来就在网络线程，命令同步执行。
+            core::analysis::AnalysisRequest request;
+            request.wantCandidate = true;
+            request.date = date;
+            request.seatTypes = m_context.selection.candidateSeatTypes;
+            request.trains = m_context.selection.candidateTrains;
+            request.candidateSnapshot = snapshot;
+            const core::analysis::CandidateResult candidateResult =
+                core::analysis::analyzeBatch(request).candidate;
+            // 分析结束后统一提交：同一"发现的席别"事实只有这一条回写路径。
+            for (QChar code : candidateResult.discoveredSeatTypes) {
+                if (!m_context.candidateInfo.allSeatType.contains(code)) {
+                    m_context.candidateInfo.allSeatType.append(code);
+                }
+            }
+            if (m_messages.candidateMessages) {
+                messages = m_messages.candidateMessages(candidateResult);
+            }
+            if (candidateResult.hasCandidate) {
+                dInfo = candidateResult.candidateInfo;
+            }
+        } else {
+            logMessage(_("候补日期 %1 没有可候补车次").arg(date));
+        }
+    } else {
+        logMessage(_("候补日期 %1 没有可候补车次").arg(date));
     }
-
-    if (!allTrain.isEmpty()) {
-        core::SelectionContext selection;
-        // 读冻结的那份选择：流程开始之后界面再改也不影响本轮候补。
-        selection.seatTypes = m_context.selection.candidateSeatTypes;
-        selection.passengers = QStringList(m_context.candidateInfo.passengers.cbegin(),
-                                            m_context.candidateInfo.passengers.cend());
-        const net::ProtocolClient::ConfigSnapshot cfg = config();
-        selection.grabSetting = cfg->grabSetting;
-        selection.candidateSetting = cfg->candidateSetting;
-        // 快照只带值：候补分析不挑车次，冻结表对它没有影响；发现的席别
-        // 在分析返回后统一写回，不再由 core 回调本对象。
-        // 分析层只产出事实；措辞由 app 层拼（m_messages.candidateMessages）。
-        core::analysis::SelectionSnapshot snapshot;
-        snapshot.trains = core::trainRowsFromLists(allTrain);
-        snapshot.context = selection;
-        snapshot.stationMap = stationMap;
-        // 与界面侧共用同一条批量分析入口；这里本来就在网络线程，命令同步执行。
-        core::analysis::AnalysisRequest request;
-        request.wantCandidate = true;
-        request.date = date;
-        request.seatTypes = m_context.selection.candidateSeatTypes;
-        request.trains = m_context.selection.candidateTrains;
-        request.candidateSnapshot = snapshot;
-        const core::analysis::CandidateResult candidateResult =
-            core::analysis::analyzeBatch(request).candidate;
-        // 分析结束后统一提交：同一"发现的席别"事实只有这一条回写路径。
-        for (QChar code : candidateResult.discoveredSeatTypes) {
-            if (!m_context.candidateInfo.allSeatType.contains(code)) {
-                m_context.candidateInfo.allSeatType.append(code);
-            }
+    if (date.isEmpty() || !m_round) {
+        if (!waiting) {
+            return core::orderflow::CandidateEvent::None;
         }
-        if (m_messages.candidateMessages) {
-            const auto &messages = m_messages.candidateMessages(candidateResult);
-            for (const QString &message : messages) {
-                logMessage(message);
-            }
-        }
-        if (candidateResult.hasCandidate) {
-            dInfo = candidateResult.candidateInfo;
-        }
+        recordFailure(m_context, core::FailureCategory::Protocol, _("候补日期信息缺失"));
+        return core::orderflow::CandidateEvent::Failed;
+    }
+    // 缓存结果：预取早于 diffDateTrain 建好时也能安全落盘，等
+    // getCandidateQueueNumReply / WaitingDiffDate 再按日期应用。
+    core::orderflow::DiffDatePrefetchResult &cached = m_round->diffDatePrefetch[date];
+    cached.date = date;
+    cached.info = dInfo;
+    cached.messages = messages;
+    cached.ready = true;
+    cached.messagesEmitted = false;
+    if (!waiting) {
+        return core::orderflow::CandidateEvent::None;
     }
     bool foundDate = false;
-    bool allDatesUpdated = true;
-    for (auto &candidateDate : m_context.candidateInfo.diffDateTrain) {
-        if (candidateDate.date == dInfo.date) {
-            candidateDate = dInfo;
+    for (const auto &candidateDate : m_context.candidateInfo.diffDateTrain) {
+        if (candidateDate.date == date) {
             foundDate = true;
-        }
-        if (!candidateDate.hasUpdate) {
-            allDatesUpdated = false;
+            break;
         }
     }
     if (!foundDate) {
@@ -159,7 +196,9 @@ CandidateEvent CandidateFlowController::processDiffDateTicketReply(QNetworkReply
         recordFailure(m_context, core::FailureCategory::Protocol, _("候补日期信息不存在"));
         return core::orderflow::CandidateEvent::Failed;
     }
-    return allDatesUpdated ? core::orderflow::CandidateEvent::Succeeded : core::orderflow::CandidateEvent::None;
+    const bool allDatesUpdated = applyDiffDatePrefetchToContext();
+    return allDatesUpdated ? core::orderflow::CandidateEvent::Succeeded
+                           : core::orderflow::CandidateEvent::None;
 }
 
 void CandidateFlowController::checkFaceReply(QNetworkReply *reply)
@@ -376,46 +415,25 @@ CandidateEvent CandidateFlowController::processGetCandidateQueueNumReply(QNetwor
                                 .arg(train_code, train_date, seatName, queue_info));
         }
     }
-    // 额外的候补日期
-    QString extraDate;
-    QString extraDate2;
-    bool hasExtraDate = false;
-    // 这里要读 5 个字段，必须基于同一份快照：每次 config() 都可能拿到不同版本，
-    // 拼出来的两个额外日期会自相矛盾（旧实现还因为引用失效存在 use-after-free）。
-    const net::ProtocolClient::ConfigSnapshot cfg = config();
-    QString curDate = cfg->getUserConfig().tourDate;
-    if (cfg->candidateSetting.extraCandidateDateEn) {
-        if (cfg->candidateSetting.extraCandidateDate != curDate) {
-            extraDate = cfg->candidateSetting.extraCandidateDate;
-            hasExtraDate = true;
-        }
-    }
-    if (cfg->candidateSetting.extraCandidateDate2En) {
-        if (cfg->candidateSetting.extraCandidateDate2 != curDate &&
-            cfg->candidateSetting.extraCandidateDate2 != cfg->candidateSetting.extraCandidateDate) {
-            extraDate2 = cfg->candidateSetting.extraCandidateDate2;
-            hasExtraDate = true;
-        }
-    }
-    if (!hasExtraDate) {
+    // 额外的候补日期：与 Begin 预取共用同一份冻结配置快照口径。
+    const QStringList extraDates = extraCandidateDates();
+    if (extraDates.isEmpty()) {
         return core::orderflow::CandidateEvent::Succeeded;
-    } else {
-        core::orderflow::CandidateRoundState &state = round();
-        state.pendingCandidateDates.clear();
-        struct CandidateDateInfo dInfo;
-        dInfo.hasUpdate = false;
-        if (!extraDate.isEmpty()) {
-            dInfo.date = extraDate;
-            m_context.candidateInfo.diffDateTrain.append(dInfo);
-            state.pendingCandidateDates.append(extraDate);
-        }
-        if (!extraDate2.isEmpty()) {
-            dInfo.date = extraDate2;
-            m_context.candidateInfo.diffDateTrain.append(dInfo);
-            state.pendingCandidateDates.append(extraDate2);
-        }
-        return core::orderflow::CandidateEvent::DiffDateRequired;
     }
+    core::orderflow::CandidateRoundState &state = round();
+    state.pendingCandidateDates = extraDates;
+    for (const QString &date : extraDates) {
+        struct CandidateDateInfo dInfo;
+        dInfo.date = date;
+        dInfo.hasUpdate = false;
+        m_context.candidateInfo.diffDateTrain.append(dInfo);
+    }
+    // T6：直接消费 Begin 阶段已并发预取完成的日期；全部齐备时立即 confirmHB，
+    // 不再为额外日期多等一整轮 leftTicket RTT。
+    if (applyDiffDatePrefetchToContext()) {
+        return core::orderflow::CandidateEvent::Succeeded;
+    }
+    return core::orderflow::CandidateEvent::DiffDateRequired;
 }
 
 void CandidateFlowController::confirmHBReply(QNetworkReply *reply)

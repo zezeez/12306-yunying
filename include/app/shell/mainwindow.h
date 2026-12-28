@@ -202,6 +202,8 @@ private:
     // I92：菜单与横幅共用一条支付查询入口，统一忙态/超时/提示。
     void launchPayQuery(bool candidate);
     void finishQueryAsTimedOut();
+    // T5：自动拍结算后通知 GrabController 重排下一拍（完成驱动，不翻倍周期）。
+    void noteGrabRoundFinished();
     // retry=true 是用户主动停查询（文案"查询已停止，点击重试"）；false 是
     // 抢票流程终止顺带作废查询轮，按钮应回到"查询"。
     void finishQueryAsStopped(bool retry);
@@ -257,6 +259,8 @@ private:
     bool m_flowFailure = false;
     // M16：区分自动刷新拍与手动查询，自动刷新不提交草稿、不清空结果表。
     bool m_autoRefreshQuery = false;
+    // T5：本轮是否由抢票自动拍发起；终态据此唤醒完成驱动排程，手动查询不推动节拍。
+    bool m_lastRoundWasAutoRefresh = false;
     // 窗口过窄时自动折叠右侧清单；m_listUserVisible 只表达用户偏好（也是持久化值），
     // 面板实际显隐始终由 syncListPanelVisibility() 按“宽度 + 偏好”统一推导。
     bool m_listUserVisible = true;

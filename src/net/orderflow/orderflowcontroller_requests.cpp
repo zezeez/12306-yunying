@@ -323,3 +323,19 @@ bool OrderFlowController::requestOrderResult()
     http().send(HttpRequest::post(url, param), reply([this](QNetworkReply *r) { resultOrderForDcQueueReply(r); }));
     return true;
 }
+
+bool OrderFlowController::logOrderResultForDcQueue()
+{
+    QUrl url(_(RESULTORDERFORDCQUEUE));
+    ReqParam param;
+    const QString orderId = currentRound().waitOrderInfo[_("orderId")].toString();
+    param.put(_("orderSequence_no"), orderId);
+    // 该回执的 status/submitStatus 不代表成败，失败只记日志，绝不参与终态或重试。
+    http().send(HttpRequest::post(url, param), reply([this](QNetworkReply *r) {
+        const core::ReplyResult check = http().checkReplyOk(r);
+        if (!check.isOk()) {
+            logMessage(_("订票结果回执查询失败（不影响已出票结果）：%1").arg(check.detail));
+        }
+    }));
+    return true;
+}

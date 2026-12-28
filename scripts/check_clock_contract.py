@@ -6,6 +6,7 @@ N09/N84：Ntp 的 udp socket 父对象化、析构/clearUdp 收口，旧 socket 
 N82：Linux 写系统时钟用 UTC epoch（不 mktime 本地时间），毫秒换纳秒用乘法。
 N83：抢票横幅用 QElapsedTimer 单调计时，pending→false 停 1Hz 定时器。
 N85：RTT 采样用单调时钟（steady_clock），负值钳制，样本累加用 qint64。
+T3：定时抢票用 PreciseTimer + QElapsedTimer 单调计时，墙钟跳变时重排。
 
 用法：python scripts/check_clock_contract.py [--root DIR]
 退出码 0 = 通过；1 = 违规。
@@ -140,6 +141,20 @@ def findings(root: Path) -> list[str]:
             problems.append("mainwindow.cpp pendingStateChanged: pending 未转交 beginPending（N83）")
         if "->endPending()" not in pending_block:
             problems.append("mainwindow.cpp pendingStateChanged: 取消未转交 endPending（N83）")
+
+    # T3/P0：定时抢票用 PreciseTimer + 单调计时，并在墙钟跳变时重排。
+    grab_h = (root / "include/app/presentation/grabcontroller.h").read_text(encoding="utf-8")
+    grab_cpp = strip_comments(
+        (root / "src/app/presentation/grabcontroller.cpp").read_text(encoding="utf-8"))
+    if "QElapsedTimer m_pendingClock" not in grab_h:
+        problems.append("grabcontroller.h: 定时排队缺少 QElapsedTimer 单调计时状态（T3）")
+    if "m_fixedTimer->setTimerType(Qt::PreciseTimer)" not in grab_cpp:
+        problems.append("grabcontroller.cpp: m_fixedTimer 未设 Qt::PreciseTimer（T3）")
+    if ("m_pendingClock.elapsed()" not in grab_cpp
+            or "void GrabController::reanchorPendingWait" not in grab_cpp):
+        problems.append("grabcontroller.cpp: 定时排队未按单调时钟计时/处理墙钟跳变（T3）")
+    if "QDateTime::currentDateTime().msecsTo(m_pendingTarget)" in grab_cpp:
+        problems.append("grabcontroller.cpp: 定时排队仍在超时回调里直接按墙钟重算剩余（T3）")
 
     # N85：RTT 单调时钟 + qint64 累加 + 负值钳制。
     rtt = strip_comments((root / "src/net/transport/rtt_tracker.cpp").read_text(encoding="utf-8"))

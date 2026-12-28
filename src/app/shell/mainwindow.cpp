@@ -345,6 +345,7 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     // 迟到回包（代次过期）在 presenter 里已被丢弃，不会提前解锁下一轮。
     connect(m_presenter, &app::QueryPresenter::querySettled, this, [this]() {
         // 正常终态：停看门狗，不推进代次（这一代的回包已被 presenter 接受）。
+        noteGrabRoundFinished();
         m_querySession.settle();
         if (m_query != nullptr) {
             m_query->setQueryRetry(false);
@@ -584,6 +585,12 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
         // 轮次计数在真正发出查询请求时记一次（见 queryTicket），这里只触发查询。
         queryTicket();
     });
+    connect(m_grab, &app::GrabController::preconnectTicketHostRequested, this, [this]() {
+        if (m_queryService != nullptr) {
+            // QNAM 不是线程安全的：预热命令与其它查询命令一样投递到网络线程。
+            m_executor->post([query = m_queryService]() { query->preconnectTicketHost(); });
+        }
+    });
     connect(m_grab, &app::GrabController::beforeGrabEntered, this, [this]() {
         if (m_query != nullptr && !m_query->prepareQueryCondition()) {
             const QString reason = tr("排队到点后站名校验未通过，已取消本次抢票");
@@ -696,6 +703,7 @@ void MainWindow::connectServiceEvents()
                 if (!m_querySession.settle(generation)) {
                     return;
                 }
+                noteGrabRoundFinished();
                 // 严重程度由发送方给出，不再靠中文关键字猜测。
                 const bool isError = feedback.severity == core::FeedbackSeverity::Error;
                 // 收到本轮网络侧事实即停看门狗；代次不变（结果去向由 presenter 决定）。
@@ -1689,9 +1697,15 @@ void MainWindow::queryTicket()
             // A1：冻结请求的全部输入交给纯函数构建；窗口只保留控件读取与 UI 副作用。
             const bool requeryMidStation = m_requeryMidStation;
             m_requeryMidStation = false;
-            const auto input = app::buildQueryRequest(
+            auto input = app::buildQueryRequest(
                 *m_config, buildSelectionContext(), generation, grabbing,
                 m_appController->candidateSucceeded(), requeryMidStation);
+            // T5：抢票自动拍按当前节拍收紧空闲传输超时（clamp(间隔+1s, 2.5s, 5s)），
+            // 避免黑洞节点占住单飞名额满 10s 导致连续丢拍；手动查询仍用默认 10s。
+            if (autoRefresh && m_grab != nullptr) {
+                input.transferTimeoutMs = qBound(2500, m_grab->currentIntervalMs() + 1000, 5000);
+            }
+            m_lastRoundWasAutoRefresh = autoRefresh;
             refreshFlowState();
             if (!grabbing && m_resultSummary != nullptr) {
                 m_resultSummary->setText(tr("查询中…"));
@@ -1716,13 +1730,17 @@ void MainWindow::queryTicket()
         } else if (!autoRefresh) {
             // L42：手动刷新/点击标题栏“刷新”被单飞或抢票轮询挡下时给出可见反馈，
             // 不再静默无反应；自动刷新拍被跳过仍静默，避免定时 Toast 刷屏。
-            const QString busyHint = (m_grab != nullptr && m_grab->isActive())
-                                         ? tr("抢票轮询进行中，手动刷新已跳过，请稍后再试")
-                                         : (m_querySession.roundActive()
-                                                ? tr("查询进行中，请稍候…")
-                                                : tr("当前查询流程繁忙，请稍候再试"));
-            showToast({busyHint, core::FeedbackSeverity::Info, false});
-            statusBar()->showMessage(busyHint, 3000);
+            // T5：自动拍被单飞/订单忙挡下时保持静默，只给真实手动刷新弹提示，
+            // 否则抢票期间会自动刷出"手动刷新已跳过"的误导 Toast。
+            if (m_grab == nullptr || !m_grab->isGrabbing()) {
+                const QString busyHint = (m_grab != nullptr && m_grab->isActive())
+                                             ? tr("抢票轮询进行中，手动刷新已跳过，请稍后再试")
+                                             : (m_querySession.roundActive()
+                                                    ? tr("查询进行中，请稍候…")
+                                                    : tr("当前查询流程繁忙，请稍候再试"));
+                showToast({busyHint, core::FeedbackSeverity::Info, false});
+                statusBar()->showMessage(busyHint, 3000);
+            }
         }
     } else {
         formatOutput(_("出发站或到达站的站点识别码为空！"));
@@ -1739,8 +1757,20 @@ void MainWindow::updateRefreshHint()
     }
 }
 
+void MainWindow::noteGrabRoundFinished()
+{
+    if (!m_lastRoundWasAutoRefresh) {
+        return;
+    }
+    m_lastRoundWasAutoRefresh = false;
+    if (m_grab != nullptr) {
+        m_grab->onRoundFinished();
+    }
+}
+
 void MainWindow::finishQueryAsTimedOut()
 {
+    noteGrabRoundFinished();
     // 网络层在预期时间内没给出任何事实：界面解除忙态。
     // 推进代次、登记代次、投递 cancel 已由控制器的看门狗在 emit 前完成；
     // 空表时把占位切成超时错误态，非空表保留上一轮结果。
@@ -1767,6 +1797,7 @@ void MainWindow::stopQuery()
 
 void MainWindow::finishQueryAsStopped(bool retry)
 {
+    noteGrabRoundFinished();
     if (m_query != nullptr) {
         m_query->setQueryRetry(retry);
         m_query->setQueryBusy(false);

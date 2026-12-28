@@ -228,6 +228,10 @@ def main() -> int:
         # 客户端→上游方向必须有转发分支（CONNECT 之后的请求体/TLS 握手）。
         if "forwardPendingToUpstream" not in helper_code:
             problems.append("connectproxy.cpp: 客户端方向须把 CONNECT 之后的 payload 转发给上游")
+        on_client = function_body(helper_code, r"void onClientReadyRead\(")
+        if on_client is None or not re.search(
+                r"State::Connected[\s\S]{0,500}client->readAll\(\)", on_client):
+            problems.append("connectproxy.cpp: #44 Connected 分支必须读取 client->readAll() 后再转发")
     term_body = function_body(proxy, r"void Controller::terminateProcess\(")
     if term_body is None:
         problems.append("cdnproxy.cpp: 无法定位 terminateProcess() 函数体")
@@ -294,6 +298,7 @@ def main() -> int:
                  "connectProxyAppliesNewAddressesWithoutRestart",
                  "connectProxyForwardsAllBytesWhenUpstreamClosesImmediately",
                  "connectProxyForwardsClientPayloadBeforeClientClose",
+                 "connectProxyForwardsClientDataAfterTunnelEstablished",
                  "connectProxyRejectsNonTargetAuthority"):
         if not re.search(rf"void CdnTest::{re.escape(case)}\s*\(", tests):
             problems.append(f"tests/net/cdn/tst_cdn.cpp: 缺少 CDN 代理用例 {case}")

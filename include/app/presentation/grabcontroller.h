@@ -2,6 +2,7 @@
 #define APP_UI_WIDGET_GRABCONTROLLER_H
 
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -61,6 +62,8 @@ public:
     bool isPending() const { return m_state == GrabState::Pending; }
     // 抓票已启动（含排队）：界面据此进入/退出抓票模式。
     bool isActive() const { return m_state != GrabState::Idle; }
+    // 本轮算出的轮询间隔（ms）：窗口据此收紧余票查询的空闲传输超时。
+    int currentIntervalMs() const { return m_interval; }
     // P1-13：定时排队的目标时刻与剩余秒数，供横幅显示倒计时（Idle 返回空/0）。
     QDateTime pendingTarget() const;
     int pendingRemainingSecs() const;
@@ -85,6 +88,9 @@ public slots:
     // 去猜界面当前状态（QueuedConnection 排队期间用户可能已经手动切换）。
     void stopGrab();
     void startGrab();
+    // 本轮查询已结算（成功/失败/超时/订单忙解除）：按"发起到发起 ≥ 间隔"
+    // 的防封节奏重排下一拍，避免固定节拍在慢回包时整拍作废。
+    void onRoundFinished();
 
 signals:
     // 真正进入/退出抓票：界面据此禁用查询行、禁用备注按钮、切换表格右键菜单。
@@ -98,6 +104,8 @@ signals:
     void maintenanceStopped(const QString &reason);
     // 到点该发一次查询请求。
     void queryDue();
+    // 开售前预热到 kyfw 的连接（由界面经 NetworkExecutor 投递到网络线程）。
+    void preconnectTicketHostRequested();
     // 开始抓票前的确认：只把文案与回传回调交给 view，控制器不弹框。
     void confirmationRequested(const QString &title, const QString &question,
                                FlowPromptStyle style, const FlowConfirmation &onYes);
@@ -125,6 +133,12 @@ private:
     void publishSelectionSnapshot();
     // 轮询计时器到点：按当前刷票模式算间隔并发一次查询。
     void doGrabTicket();
+    // 按单调时钟剩余时间分段安排定时器；每段不超过 1 秒，用于及时发现系统时钟跳变。
+    void armFixedTimer();
+    // 系统时钟跳变或墙钟到点后，以新的剩余毫秒数重置单调计时锚点。
+    void reanchorPendingWait(const QDateTime &now, qint64 remainingMs);
+    // 进入开售前预热窗口时只发一次预热请求。
+    void maybeRequestPendingPrewarm(qint64 remainingMs);
     // 统一出口：日志总线可能没注入（例如不关心提示的测试），此时静默丢弃。
     void postLog(const QString &message) const;
     // 返回 true 表示已安排维护避让定时器、可以进入抢票；
@@ -149,6 +163,12 @@ private:
     // 抢票的三个状态：空闲 / 定时排队 / 正在抓。
     GrabState m_state = GrabState::Idle;
     QDateTime m_pendingTarget;  // 定时排队的目标开抢时刻（P1-13）
+    // 定时排队用单调时钟计时（避免墙钟跳变造成提前/延后唤醒），并记录
+    // 锚点时刻的墙钟用于检测校时跳变后按目标墙钟重排。
+    QElapsedTimer m_pendingClock;
+    qint64 m_pendingRemainingMs = 0;
+    QDateTime m_pendingWallAnchor;
+    bool m_pendingPrewarmed = false;
     // P1-4：确认条状态机，取代原来的裸布尔。任何覆盖/隐藏确认条的路径都必须
     // 把 Pending 结算为 Accepted/Rejected（并回调 onNo），避免标志永久悬挂。
     enum class ConfirmationState { Idle, Pending, Accepted, Rejected };
@@ -156,6 +176,11 @@ private:
     // P1-1：轮次失效回调（见 setRoundStopper）。
     RoundStopper m_roundStopper;
     int m_interval = 0;
+    // 完成驱动排程：每拍记录发起时刻；m_queryTimer 是兜底节拍，正常由
+    // onRoundFinished() 在回包/超时结算后按剩余等待重排下一拍。
+    QElapsedTimer m_roundClock;
+    bool m_roundAwaitingFinish = false;
+    quint64 m_roundSeq = 0;
     // 高频模式的本轮计数：只影响本次抢票的轮询间隔，绝不写回用户配置。
     int m_fastIntervalRounds = 0;
     bool m_fastIntervalFallbackNotified = false;

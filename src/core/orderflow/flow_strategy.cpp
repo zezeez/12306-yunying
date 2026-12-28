@@ -95,7 +95,13 @@ void FlowStrategy::startPollTimer(int intervalMs, const std::function<void()>& a
     if (!m_pollTimer) {
         return;
     }
+    // T8：回包驱动单飞——每拍触发后立即停表，等该拍回包再重排。
+    // 周期定时器若不停表，在 RTT > 轮询间隔时会叠出多个在途只读查询，
+    // 每个超时回包各自扣一次重试预算，把约 41s 的容忍压到约 13s。
     const auto invoke = [this]() {
+        if (m_pollTimer) {
+            m_pollTimer->stop();
+        }
         if (m_pollAction) {
             m_pollAction();
         }

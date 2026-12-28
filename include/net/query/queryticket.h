@@ -31,6 +31,7 @@ class QueryTicket : public IQueryService, public net::ProtocolClient
 public:
     ~QueryTicket() override;
     void leftTicketInit() override;
+    void preconnectTicketHost() override;
     void queryTicket(const core::analysis::AnalysisRequest &input) override;
     bool tryBeginTicketQuery() override;
     void cancelTicketQuery() override;

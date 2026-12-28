@@ -17,6 +17,67 @@ using net::http::HttpRequest;
 
 using namespace core::orderflow;
 
+QStringList CandidateFlowController::extraCandidateDates() const
+{
+    const net::ProtocolClient::ConfigSnapshot cfg = config();
+    const QString curDate = cfg->getUserConfig().tourDate;
+    QStringList dates;
+    auto appendDate = [&dates, &curDate](const QString &d) {
+        if (!d.isEmpty() && d != curDate && !dates.contains(d)) {
+            dates.append(d);
+        }
+    };
+    if (cfg->candidateSetting.extraCandidateDateEn) {
+        appendDate(cfg->candidateSetting.extraCandidateDate);
+    }
+    if (cfg->candidateSetting.extraCandidateDate2En) {
+        appendDate(cfg->candidateSetting.extraCandidateDate2);
+    }
+    return dates;
+}
+
+void CandidateFlowController::prefetchExtraCandidateDates()
+{
+    if (!m_round) {
+        return;
+    }
+    // T6：额外日期请求只依赖 entry() 时已冻结的站码/日期/leftTicketUrl，
+    // 与主链路前 4 步无任何数据依赖；在 Begin 时并发预取，省掉 confirmHB 前
+    // 一整轮 leftTicket RTT。
+    for (const QString &date : extraCandidateDates()) {
+        if (m_round->diffDatePrefetch.contains(date)
+            || m_round->prefetchInFlight.contains(date)) {
+            continue;
+        }
+        m_round->prefetchInFlight.append(date);
+        queryDiffDateTicket(date);
+    }
+}
+
+bool CandidateFlowController::applyDiffDatePrefetchToContext()
+{
+    if (!m_round) {
+        return true;
+    }
+    bool allUpdated = true;
+    for (auto &candidateDate : m_context.candidateInfo.diffDateTrain) {
+        auto it = m_round->diffDatePrefetch.find(candidateDate.date);
+        if (it != m_round->diffDatePrefetch.constEnd() && it->ready) {
+            candidateDate = it->info;
+            if (!it->messagesEmitted) {
+                for (const QString &message : it->messages) {
+                    logMessage(message);
+                }
+                it->messagesEmitted = true;
+            }
+        }
+        if (!candidateDate.hasUpdate) {
+            allUpdated = false;
+        }
+    }
+    return allUpdated;
+}
+
 void CandidateFlowController::queryDiffDateTicket(const QString &date)
 {
     QUrl url;
@@ -40,6 +101,7 @@ void CandidateFlowController::queryDiffDateTicket(const QString &date)
 
 bool CandidateFlowController::chechFace()
 {
+    prefetchExtraCandidateDates();
     const CandidateDateInfo dInfo = m_context.value<CandidateDateInfo>(flowkeys::kCandidateDate);
     // secretStr#席别代码|，每个 (车次, 席别) 一段；只取第一趟车会漏掉当天其它车的票。
     QString secretList;
@@ -119,6 +181,12 @@ bool CandidateFlowController::startCandidateDiffDateQueries()
     const QStringList dates = round().pendingCandidateDates;
     round().pendingCandidateDates.clear();
     for (const QString &date : dates) {
+        // 预取已完成或仍在途的日期不重复发包。
+        if (m_round->diffDatePrefetch.contains(date)
+            || m_round->prefetchInFlight.contains(date)) {
+            continue;
+        }
+        m_round->prefetchInFlight.append(date);
         queryDiffDateTicket(date);
     }
     return true;

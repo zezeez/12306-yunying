@@ -89,6 +89,14 @@ private:
     QLabel *m_countLabel = nullptr;    // P1-36：显示 N / 5000 条
     QLabel *m_filterEmptyLabel = nullptr;  // L58：零命中覆盖层（不进文档，不污染复制）
     QTimer *m_searchDebounce = nullptr;
+    // T9：满 5000 块头部淘汰时，逐行全量重扫改为去抖一次；记录上次已应用的选区避免无谓重绘。
+    QTimer *m_highlightDebounce = nullptr;
+    bool m_highlightDirty = false;
+    QList<QTextEdit::ExtraSelection> m_appliedSelections;
+    // T10：过滤状态未变时跳过整表重放。
+    bool m_filterAppliedOnce = false;
+    QString m_appliedFilterMode;
+    QString m_appliedFilterKeyword;
     void refreshHistoryDialogTitle();
     // L58：参照 LineChartView::refreshEmptyState 的过滤零命中覆盖层定位与显隐。
     void positionFilterEmptyLabel();

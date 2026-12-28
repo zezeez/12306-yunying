@@ -1,8 +1,10 @@
 #include "net/transport/networkadapter.h"
 
+#include <QList>
 #include <QNetworkAccessManager>
 #include <QNetworkCookie>
 #include <QNetworkCookieJar>
+#include <QSslConfiguration>
 #include <QStringList>
 
 #include "net/cdn/cdnproxy.h"
@@ -153,6 +155,26 @@ QNetworkReply *NetworkAdapter::post(const QNetworkRequest &request,
 void NetworkAdapter::clearConnectionCache()
 {
     manager->clearConnectionCache();
+}
+
+void NetworkAdapter::preconnect(const QUrl &url)
+{
+    if (m_shuttingDown || !url.isValid() || url.host().isEmpty()) {
+        return;
+    }
+    if (url.scheme().compare(QStringLiteral("https"), Qt::CaseInsensitive) == 0) {
+        // 与业务 HTTPS 请求保持相同的 ALPN 候选（HTTP/2 优先、回退 HTTP/1.1），
+        // 让预热建立的连接缓存键与后续真实请求一致，T0 首查可直接复用。
+        // QNAM 只有在 SSL 配置的 ALPN 候选包含 h2 时才为 preconnect-https 打开
+        // HTTP/2（与普通 https 请求默认允许 h2 的行为一致），连接缓存键才会命中。
+        QSslConfiguration ssl = QSslConfiguration::defaultConfiguration();
+        ssl.setAllowedNextProtocols(QList<QByteArray>{
+            QByteArray(QSslConfiguration::ALPNProtocolHTTP2),
+            QByteArray(QSslConfiguration::NextProtocolHttp1_1)});
+        manager->connectToHostEncrypted(url.host(), static_cast<quint16>(url.port(443)), ssl);
+    } else if (url.scheme().compare(QStringLiteral("http"), Qt::CaseInsensitive) == 0) {
+        manager->connectToHost(url.host(), static_cast<quint16>(url.port(80)));
+    }
 }
 
 bool NetworkAdapter::captureAnonymousSession()

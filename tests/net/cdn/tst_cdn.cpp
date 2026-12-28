@@ -288,6 +288,7 @@ private slots:
     // H-1：CONNECT 代理的关闭语义与双向转发（端到端）。
     void connectProxyForwardsAllBytesWhenUpstreamClosesImmediately();
     void connectProxyForwardsClientPayloadBeforeClientClose();
+    void connectProxyForwardsClientDataAfterTunnelEstablished();
     void connectProxyRejectsNonTargetAuthority();
 };
 
@@ -2021,6 +2022,61 @@ void CdnTest::connectProxyForwardsClientPayloadBeforeClientClose()
     }
     QCOMPARE(receivedByUpstream.size(), request.size());
     QCOMPARE(receivedByUpstream, request);
+}
+
+// #44：QHttpSocketEngine 要等代理回 200 后才发 TLS ClientHello；客户端数据
+// 在 200 之后到达时必须被 Connected 分支读取并转发（旧实现只转发已清空的 pending）。
+void CdnTest::connectProxyForwardsClientDataAfterTunnelEstablished()
+{
+    QTcpServer upstream;
+    QVERIFY(upstream.listen(QHostAddress::LocalHost, 0));
+    const quint16 upstreamPort = upstream.serverPort();
+    QByteArray receivedByUpstream;
+    QObject::connect(&upstream, &QTcpServer::newConnection, [&upstream, &receivedByUpstream]() {
+        QTcpSocket *socket = upstream.nextPendingConnection();
+        QObject::connect(socket, &QTcpSocket::readyRead, socket,
+                         [socket, &receivedByUpstream]() {
+                             receivedByUpstream += socket->readAll();
+                         });
+    });
+
+    net::cdn::ConnectProxy proxy;
+    QVERIFY(proxy.start(0, QStringList({ QStringLiteral("127.0.0.1") }), upstreamPort));
+
+    QTcpSocket client;
+    client.connectToHost(QHostAddress::LocalHost, proxy.serverPort());
+    QElapsedTimer timer;
+    timer.start();
+    while (client.state() != QAbstractSocket::ConnectedState && timer.elapsed() < 3000) {
+        QTest::qWait(10);
+    }
+    QVERIFY(client.state() == QAbstractSocket::ConnectedState);
+    const QByteArray authority = QByteArray("kyfw.12306.cn:") + QByteArray::number(upstreamPort);
+    client.write("CONNECT " + authority + " HTTP/1.1\r\n\r\n");
+
+    QByteArray response;
+    timer.restart();
+    while (!response.contains("\r\n\r\n") && timer.elapsed() < 3000) {
+        QTest::qWait(10);
+        response += client.readAll();
+    }
+    QVERIFY2(response.startsWith("HTTP/1.1 200"), qPrintable(response));
+
+    // 模拟 TLS ClientHello 与后续应用数据：全部在 200 回包之后分块到达。
+    const QByteArray firstChunk("CLIENT-HELLO-AFTER-200");
+    const QByteArray secondChunk(20000, 'T');
+    client.write(firstChunk);
+    client.flush();
+    QTest::qWait(30);
+    client.write(secondChunk);
+    client.flush();
+
+    const QByteArray expected = firstChunk + secondChunk;
+    timer.restart();
+    while (receivedByUpstream.size() < expected.size() && timer.elapsed() < 5000) {
+        QTest::qWait(10);
+    }
+    QCOMPARE(receivedByUpstream, expected);
 }
 
 // 非目标域名的 CONNECT 必须被拒（403），隧道不建立。

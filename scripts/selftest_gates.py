@@ -1066,6 +1066,8 @@ def fx_clock_contract() -> None:
         "src/app/charts/linechart.cpp",
         "include/app/charts/linechart.h",
         "src/net/transport/rtt_tracker.cpp",
+        "include/app/presentation/grabcontroller.h",
+        "src/app/presentation/grabcontroller.cpp",
     ]
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
@@ -1109,6 +1111,12 @@ def fx_clock_contract() -> None:
     bad_case("时延横轴改左旧右新（加 setReverse）必红", "src/app/charts/linechart.cpp",
              "xAxis->setTickAnchor(0);",
              "xAxis->setTickAnchor(0);\n        absSeries[0]->setReverse(true);")
+    bad_case("定时抢票退回 CoarseTimer 必红", "src/app/presentation/grabcontroller.cpp",
+             "m_fixedTimer->setTimerType(Qt::PreciseTimer);",
+             "m_fixedTimer->setTimerType(Qt::CoarseTimer);")
+    bad_case("定时抢票去掉墙钟跳变重排必红", "src/app/presentation/grabcontroller.cpp",
+             "void GrabController::reanchorPendingWait",
+             "void GrabController::disabledWait")
 
 
 def fx_ui_freeze_leaks() -> None:
@@ -1643,7 +1651,7 @@ def fx_cdn_dns() -> None:
         _copy_files(root10, files)
         ns = root10 / "src/net/networkstack.cpp"
         text = ns.read_text(encoding="utf-8")
-        anchor = "    if (m_cdnProxy) {\n        m_cdnProxy->stop();\n    }\n"
+        anchor = "        if (m_cdnProxy) {\n            m_cdnProxy->stop();\n        }\n"
         if anchor in text:
             text = text.replace(anchor,
                                 anchor + "    if (m_http) { m_http->clearConnectionCache(); }\n", 1)

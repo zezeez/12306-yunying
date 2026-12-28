@@ -481,9 +481,18 @@ OrderEvent OrderFlowController::processQueryOrderWaitTimeReply(QNetworkReply *re
     // 排队结果，继续等"。若把 -100 当成功，服务端尚未真正出票时就进 resultOrder
     // 唤起支付，会被回以"系统忙，请稍后重试"（表现为出票成功但支付被拒）。
     if (waitTime == -1) {
-        // 排队完成，停掉轮询，进入结果查询。
+        // T7：排队完成且已拿到 orderId，直接进成功终态（停抓票/提示/自动支付）。
+        // resultOrderForDcQueue 的 status/submitStatus 恒不代表成败，改为
+        // completeOrderSuccess() 里的旁路日志请求，不再串行等它、也不让它判失败。
         m_strategy.stopPollTimer();
-        return core::orderflow::OrderEvent::Succeeded;
+        const QString orderId = state.waitOrderInfo[_("orderId")].toString();
+        if (!orderId.isEmpty()) {
+            logMessage(_("出票成功! 订单号：%1, 为避免订单超时取消，请您尽快完成支付")
+                           .arg(orderId));
+        } else {
+            logMessage(_("出票成功! 为避免订单超时取消，请您尽快完成支付"));
+        }
+        return core::orderflow::OrderEvent::Completed;
     }
     if (waitTime == -100) {
         // 本次无排队结果：继续轮询，等同"正在处理中"，绝不推进到成功。

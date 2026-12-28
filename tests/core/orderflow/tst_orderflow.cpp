@@ -32,6 +32,7 @@ public:
     }
     void stop() override { ++stops; m_active = false; }
     bool active() const override { return m_active; }
+    void fire() { if (m_action) { m_action(); } }
 
     int schedules = 0;
     int starts = 0;
@@ -102,6 +103,8 @@ private slots:
     void stateMachineDerivesEntryAndRetryEdges();
     void strategyOwnsRetryBudget();
     void strategyUsesInjectedTimer();
+    void waitingQueueCompletedSkipsResultRound();
+    void pollTimerStopsAfterFirstTick();
     void retrySchedulingKeepsSingleInFlightTimer();
     void strategyExpectReadsStateMachine();
     void strategyDropsStaleReplies();
@@ -775,6 +778,45 @@ void OrderFlowTest::strategyUsesInjectedTimer()
     QVERIFY(strategy.hasPollTimer());
 
     strategy.stopPollTimer();
+    QCOMPARE(pollTimer->stops, 1);
+    QVERIFY(!strategy.hasPollTimer());
+}
+
+// T7：waitTime==-1 已确认出票并拿到 orderId 时直接 Completed→成功终态，
+// 不再串行等只用于日志/对账的 resultOrderForDcQueue 空回执。
+void OrderFlowTest::waitingQueueCompletedSkipsResultRound()
+{
+    using namespace core::orderflow;
+    OrderFlow flow;
+    OrderContext ctx;
+    QCOMPARE(flow.dispatch(OrderEvent::Begin, ctx), DispatchResult::Accepted);       // CheckingUser
+    QCOMPARE(flow.dispatch(OrderEvent::Succeeded, ctx), DispatchResult::Accepted);   // Submitting
+    QCOMPARE(flow.dispatch(OrderEvent::Succeeded, ctx), DispatchResult::Accepted); // Initializing
+    QCOMPARE(flow.dispatch(OrderEvent::Succeeded, ctx), DispatchResult::Accepted); // CheckingOrder
+    QCOMPARE(flow.dispatch(OrderEvent::Succeeded, ctx), DispatchResult::Accepted); // CheckingQueue
+    QCOMPARE(flow.dispatch(OrderEvent::Succeeded, ctx), DispatchResult::Accepted); // Confirming
+    QCOMPARE(flow.dispatch(OrderEvent::Succeeded, ctx), DispatchResult::Accepted); // WaitingQueue
+    QCOMPARE(flow.state(), OrderFlowWaitingQueue);
+    QCOMPARE(flow.dispatch(OrderEvent::Completed, ctx), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), OrderFlowSucceeded);
+    QVERIFY(!flow.isActive());
+}
+
+// T8：排队轮询表在首拍触发后立即停表，等回包再重排（回包驱动单飞）。
+void OrderFlowTest::pollTimerStopsAfterFirstTick()
+{
+    using namespace core::orderflow;
+    auto pollTimer = std::make_shared<RecordingTimer>();
+    int created = 0;
+    FlowStrategy strategy(QStringLiteral("order"), [&]() -> std::unique_ptr<FlowTimer> {
+        ++created;
+        return std::unique_ptr<FlowTimer>(new ProxyTimer(pollTimer));
+    });
+    int ticks = 0;
+    strategy.startPollTimer(1000, [&]() { ++ticks; });
+    QCOMPARE(pollTimer->starts, 1);
+    pollTimer->fire();
+    QCOMPARE(ticks, 1);
     QCOMPARE(pollTimer->stops, 1);
     QVERIFY(!strategy.hasPollTimer());
 }
