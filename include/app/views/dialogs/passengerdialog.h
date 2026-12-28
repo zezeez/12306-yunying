@@ -31,6 +31,8 @@ public:
     void clearUnSelectedPassenger();
     void clearSelectedPassenger();
     void clearPassenger();
+    // H4：会话切换时即使处于抢票锁定态也要清空弹窗名单。
+    void clearPassengerForced();
     // 刷新回包：保留用户已排好的选中顺序，新增项追加到末尾；空态/失败由调用方提示。
     void applyPassengerLists(const QList<core::Passenger> &selected,
                              const QList<core::Passenger> &unselected);

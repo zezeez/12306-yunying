@@ -71,6 +71,8 @@ public:
     void clearLeftList();
     void clearRightList();
     void clearList();
+    // H4：程序性状态重置（注销/会话失效）专用的强制清空，不受抢票编辑锁限制。
+    void clearListForced();
     // 按 (展示文本, 键) 序列就地刷新两侧：复用现有 item，只改文本和键，
     // 多退少补。用于模型快照重绘——保留 currentItem 与选中行，连续移动
     // 才不会丢焦点。这是纯输出，不发任何列表信号，摘要由调用方刷新。

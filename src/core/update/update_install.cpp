@@ -214,7 +214,10 @@ QString canonicalizeCandidate(const QString &candidate)
 
 bool isPathInsideInstallRoot(const QString &installRoot, const QString &candidate)
 {
-    const QString root = QFileInfo(installRoot).canonicalFilePath();
+    // H3：AppImage/macOS 的用户数据安装根在首次更新前并不存在，
+    // QFileInfo(installRoot).canonicalFilePath() 会返回空串导致任何候选路径
+    // 都被拒。根与候选统一走「最近存在祖先 + 剩余段」规范化。
+    const QString root = canonicalizeCandidate(installRoot);
     const QString path = canonicalizeCandidate(candidate);
     return isStrictlyBelow(root, path);
 }

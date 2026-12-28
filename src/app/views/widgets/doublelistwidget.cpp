@@ -614,6 +614,26 @@ void DoubleListWidget::clearList()
     emit listCountChanged(0, 0);
 }
 
+void DoubleListWidget::clearListForced()
+{
+    // H4：注销/会话失效是程序性重置，与用户编辑锁无关。抢票锁定期间必须
+    // 清空上一账号的名单，否则解锁后一次箭头点击就会把旧名单写回模型。
+    if (leftListWidget->count()) {
+        leftListWidget->setCurrentRow(leftListWidget->count() - 1);
+        while (leftListWidget->count()) {
+            delete leftListWidget->takeItem(leftListWidget->currentRow());
+        }
+    }
+    if (rightListWidget->count()) {
+        rightListWidget->setCurrentRow(rightListWidget->count() - 1);
+        while (rightListWidget->count()) {
+            delete rightListWidget->takeItem(rightListWidget->currentRow());
+        }
+    }
+    updateMoveEnable();
+    emit listCountChanged(0, 0);
+}
+
 // 就地刷新一侧：按索引把已有 item 的 text/key 改成目标值，多退少补。
 // 不调用 addLeftItem/delLeftItem 那套带广播的接口，避免每项一次信号；
 // 也不 setCurrentItem，保住用户当下的选中行（级联移动时要接着用）。

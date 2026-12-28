@@ -512,12 +512,11 @@ void QueryTicket::getPassengerInfoReply(QNetworkReply *reply)
             PassengerInfo pinfo;
 
             pinfo = sessionData.setPassengerInfo(map);
+            // H5：dj_passengers 仅留存会话数据，不进可选乘车人列表。下单/候补
+            // 提交串与分析快照 allPassengers 只支持普通名册（selectedDjPassenger
+            // 已是死字段），若让 dj 人员可选会在 SubmitFormatter 里被静默跳过，
+            // 导致少买甚至整轮空转且无任何失败事实。
             sessionData.mutableDjPassengers().push_back(pinfo);
-            if (isSelectedName(pinfo)) {
-                selectedPassengerItems.append(pinfo);
-            } else {
-                unselectedPassengerItems.append(pinfo);
-            }
         }
     }
     emit passengerListsUpdated(selectedPassengerItems, unselectedPassengerItems);

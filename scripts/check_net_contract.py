@@ -121,6 +121,20 @@ def findings_for(root: Path) -> list[tuple[str, str]]:
                             (rel, f"contract signal '{name}' must carry {required}; "
                                   "value object is required instead of display strings")
                         )
+    # H5：dj_passengers 只留存 sessionData，不进可选乘车人列表；下单/候补
+    # 提交串与分析快照 allPassengers 只支持普通名册，放行会在 SubmitFormatter
+    # 里被静默跳过并造成少买。
+    qt = root / "src/net/query/queryticket.cpp"
+    if qt.is_file():
+        text = qt.read_text(encoding="utf-8", errors="replace")
+        dj_block = re.search(
+            r"mutableDjPassengers\(\)\.clear\(\);([\s\S]*?)emit passengerListsUpdated", text)
+        if dj_block and re.search(
+                r"(?:selected|unselected)PassengerItems\.append\(pinfo\)", dj_block.group(1)):
+            findings.append(
+                ("src/net/query/queryticket.cpp",
+                 "H5: dj_passengers must not enter the selectable passenger list")
+            )
     return findings
 
 

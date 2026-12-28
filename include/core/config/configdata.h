@@ -40,6 +40,11 @@ public:
     // 注意单键写入是另一条路径（见文件头纪律 2b），不经这里。
     void saveToStore() const;
 
+    // H2：秘密/凭据键的统一持久化门控。对应"记住"开关关闭时返回 false，
+    // 由 ConfigStore::setValue 和 ConfigData::saveToStore 共用，避免单键写入
+    // 与退出时整份提交两套口径漂移。
+    bool isSecretPersistable(const QString &key) const;
+
     // 由 ConfigStore::setValue() 转调：把单个键写进模型（不落盘）。
     // 返回 false 表示该键不归模型所有（界面自有状态或历史键）。
     bool setValue(const QString &key, const QVariant &value);

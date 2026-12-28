@@ -90,13 +90,15 @@ bool AppConfig::isPersistableKey(const QString &key)
         return true;
     }
     if (key != QLatin1String(core::kLoginPasswd) &&
-        key != QLatin1String(core::kLoginUsername)) {
+        key != QLatin1String(core::kLoginUsername) &&
+        key != QLatin1String(core::kEmailNotifyAuthCode) &&
+        key != QLatin1String(core::kWxNotifySendKey)) {
         return true;
     }
-    // 非 GUI 线程不能读活模型：这里只判"是否记住密码"，无法读取时按可持久化
+    // 非 GUI 线程不能读活模型：这里只判对应"记住"开关，无法读取时按可持久化
     // 处理，把决定权留给真正持有活模型的 GUI 写入路径。绝不触达 data() 的 qFatal。
     const ConfigData *live = liveDataForRead();
-    return live == nullptr ? true : live->loginInfo.keepPasswd;
+    return live == nullptr ? true : live->isSecretPersistable(key);
 }
 
 bool AppConfig::isGuiThread()

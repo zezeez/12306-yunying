@@ -67,6 +67,7 @@ private slots:
     void installRootIsParentOfVersionDir();
     void installRootLayoutsAvoidReadOnlyAppDirs();
     void pathContainmentRejectsEscape();
+    void pathContainmentAllowsMissingInstallRoot();
 
 private:
     // 在 dir 下建一个文件，返回它的绝对路径。
@@ -491,6 +492,22 @@ void UpdateInstallTest::pathContainmentRejectsEscape()
     QVERIFY(QFile::link(outside, link));
     QVERIFY(!core::update::isPathInsideInstallRoot(m_root, link));
 #endif
+}
+
+// H3：AppImage/macOS 新布局的安装根在首次更新前并不存在，
+// 路径包含判定仍须接受其下的暂存目录与目标版本目录，并拒绝外部路径。
+void UpdateInstallTest::pathContainmentAllowsMissingInstallRoot()
+{
+    const QString missingRoot = QDir(m_dir.path()).filePath(
+        QStringLiteral("not-created-yet/yuny/updates"));
+    QVERIFY(!QDir(missingRoot).exists());
+    const QString staging = QDir(missingRoot).filePath(QStringLiteral(".staging_1.2.3"));
+    const QString target = QDir(missingRoot).filePath(QStringLiteral("yuny_1.2.3"));
+    QVERIFY(core::update::isPathInsideInstallRoot(missingRoot, staging));
+    QVERIFY(core::update::isPathInsideInstallRoot(missingRoot, target));
+    QVERIFY(!core::update::isPathInsideInstallRoot(missingRoot, missingRoot));
+    QVERIFY(!core::update::isPathInsideInstallRoot(
+        missingRoot, QDir(m_dir.path()).filePath(QStringLiteral("outside/evil"))));
 }
 
 QTEST_APPLESS_MAIN(UpdateInstallTest)

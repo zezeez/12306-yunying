@@ -83,6 +83,23 @@ void ConfigData::loadFromStore()
     refreshDerived();
 }
 
+bool ConfigData::isSecretPersistable(const QString &key) const
+{
+    // H2：把"记住"开关与秘密键的映射收敛到单一入口；三个开关分别门控
+    // 自己的秘密，未勾选时单键写入与退出整份提交都不落盘。
+    if (key == QLatin1String(core::kLoginPasswd)
+        || key == QLatin1String(core::kLoginUsername)) {
+        return loginInfo.keepPasswd;
+    }
+    if (key == QLatin1String(core::kEmailNotifyAuthCode)) {
+        return notifySetting.emailNotify.keepAuthCode;
+    }
+    if (key == QLatin1String(core::kWxNotifySendKey)) {
+        return notifySetting.wxNotify.keepSendKey;
+    }
+    return true;
+}
+
 void ConfigData::saveToStore() const
 {
     core::ConfigStore store(/*syncModel=*/false);
@@ -91,12 +108,9 @@ void ConfigData::saveToStore() const
             continue;
         }
         const QString key = QLatin1String(binding.key);
-        // 未勾选"记住密码"时，用户名/密码只用于本次登录的内存快照，绝不回写磁盘。
-        // 否则界面经 ConfigStore 写入的凭据会在 300ms 后的整份提交里又被写回去，
-        // 让"取消记住密码"形同虚设。
-        if (!loginInfo.keepPasswd &&
-            (key == QLatin1String(core::kLoginPasswd) ||
-             key == QLatin1String(core::kLoginUsername))) {
+        // 未勾选对应"记住"开关时，秘密只留在本次运行的内存快照里，绝不回写磁盘；
+        // 同时清掉旧落盘值，避免关掉开关后重启仍读到上一份授权码/SendKey。
+        if (!isSecretPersistable(key)) {
             // R2-P1-13：磁盘上没有就不删——ConfigStore::remove 对秘密键会调
             // codec->remove（macOS/Linux 上跑外部钥匙串命令，GUI 最长阻塞 20s）。
             if (store.contains(key)) {

@@ -201,6 +201,11 @@ void PassengerDialog::clearPassenger()
     dListWidget->clearList();
 }
 
+void PassengerDialog::clearPassengerForced()
+{
+    dListWidget->clearListForced();
+}
+
 void PassengerDialog::enterGrabTicketMode()
 {
     dListWidget->setDisableEdit();
@@ -218,6 +223,12 @@ void PassengerDialog::enterGrabTicketMode()
 void PassengerDialog::exitGrabTicketMode()
 {
     dListWidget->setEnableEdit();
+    // H4：解锁后按模型复核一次；模型已因会话切换清空但列表仍有旧条目时强制清空，
+    // 不依赖 loginStateChanged 与 teardownSession 两个接收者的连接顺序。
+    if (m_selection != nullptr && m_selection->passengers().isEmpty()
+        && dListWidget->rightListCount() > 0) {
+        clearPassengerForced();
+    }
     refreshPassengerPb->setEnabled(true);
     refreshPassengerPb->setToolTip(tr("若左侧乘车人未显示请刷新一遍"));
     if (m_lockHint != nullptr) {

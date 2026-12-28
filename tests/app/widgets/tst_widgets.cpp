@@ -273,6 +273,7 @@ private slots:
     // 对话框的 syncSelection 必须把 Passenger 写进选择模型：同名不同票种
     // 是两个人，顺序变化也要写回（提交按选中顺序）。
     void passengerSyncWritesPassengersToModel();
+    void passengerForcedClearWorksUnderGrabLock();
     // N63：抢票冻结期所有用户搬移入口（含双击汇入的 moveCurrent/*All）必须
     // 成为 no-op；setContent 是纯渲染，冻结期仍可刷新，不被冻结误伤。
     void frozenDoubleListRejectsAllMutations();
@@ -798,6 +799,29 @@ void TstWidgets::passengerItemsKeyedByIdentityNotName()
     QVERIFY(left.contains(adult));
     QVERIFY(left.contains(student));
     QVERIFY(left.contains(other));
+}
+
+// H4：抢票锁定态下注销/会话失效必须强制清空上一账号名单，
+// 否则解锁后一次箭头点击会把旧名单写回 SelectionModel。
+void TstWidgets::passengerForcedClearWorksUnderGrabLock()
+{
+    SelectionModel model;
+    ConfigData config;
+    core::ConfigService configService;
+    PassengerDialog dialog(nullptr, nullptr, &model, &config, configService);
+    dialog.setUp();
+    dialog.addSelectedPassenger(makePassenger(
+        QStringLiteral("张三"), QStringLiteral("110101199001010011"),
+        QStringLiteral("1"), QStringLiteral("成人")));
+    QCOMPARE(dialog.candidateCount(), 1);
+
+    dialog.enterGrabTicketMode();
+    dialog.clearPassenger();
+    QCOMPARE(dialog.candidateCount(), 1);  // 普通清空的编辑锁保护仍然生效
+    dialog.clearPassengerForced();
+    QCOMPARE(dialog.candidateCount(), 0);
+    dialog.exitGrabTicketMode();
+    QCOMPARE(dialog.candidateCount(), 0);  // 解锁后按模型复核，不残留旧名单
 }
 
 void TstWidgets::passengerSyncWritesPassengersToModel()

@@ -271,6 +271,7 @@ private slots:
     void ensureFreshReusesSnapshotWhenUnchanged();
     void ensureFreshRefreshesAfterLiveModelWrites();
     void saveToStoreRoundTripsThroughLoad();
+    void secretKeepFlagsGatePersistence();
     void secretFieldsAreEncryptedOnDisk();
     void secretReadBackEqualsPlaintext();
     void failedSecretDecodeReportsExplicitError();
@@ -788,6 +789,51 @@ void ConfigTest::ensureFreshRefreshesAfterLiveModelWrites()
 
 // 单向"装载"之外还要有反向"保存"：整份模型写盘后再装载，值必须原样回来，
 // 派生字段（grabMode、出发时间区间、抓票时刻）也要能往返。
+// H2：未勾选“记住授权码 / 记住 SendKey”时，秘密既不随单键直写落盘，
+// 也不随退出时的整份提交落盘；旧落盘值必须被清掉。
+void ConfigTest::secretKeepFlagsGatePersistence()
+{
+    core::ConfigStore store;
+    store.setValue(core::kEmailNotifyAuthCode, QStringLiteral("old-auth-code"));
+    store.setValue(core::kWxNotifySendKey, QStringLiteral("old-send-key"));
+    store.sync();
+    QVERIFY(store.contains(core::kEmailNotifyAuthCode));
+    QVERIFY(store.contains(core::kWxNotifySendKey));
+
+    ConfigData data;
+    data.loginInfo.keepPasswd = true;  // 默认关闭，显式打开以验证门控按开关分流
+    data.notifySetting.emailNotify.keepAuthCode = false;
+    data.notifySetting.wxNotify.keepSendKey = false;
+    data.notifySetting.emailNotify.authCode = QStringLiteral("memory-only-auth");
+    data.notifySetting.wxNotify.sendKey = QStringLiteral("memory-only-key");
+    QVERIFY(!data.isSecretPersistable(core::kEmailNotifyAuthCode));
+    QVERIFY(!data.isSecretPersistable(core::kWxNotifySendKey));
+    QVERIFY(data.isSecretPersistable(core::kLoginPasswd));
+    data.saveToStore();
+    QVERIFY(!store.contains(core::kEmailNotifyAuthCode));
+    QVERIFY(!store.contains(core::kWxNotifySendKey));
+
+    // 单键直写路径（AppConfig::isPersistableKey）与整份提交共用同一口径。
+    AppConfig &appConfig = AppConfig::instance();
+    appConfig.commitNow();
+    {
+        core::ConfigStore liveStore;
+        liveStore.setValue(core::kEmailNotifyKeepAuthCode, false);
+        liveStore.setValue(core::kWxNotifyKeepSendKey, false);
+        liveStore.sync();
+    }
+    QVERIFY(!AppConfig::isPersistableKey(core::kEmailNotifyAuthCode));
+    QVERIFY(!AppConfig::isPersistableKey(core::kWxNotifySendKey));
+    {
+        core::ConfigStore liveStore;
+        liveStore.setValue(core::kEmailNotifyKeepAuthCode, true);
+        liveStore.setValue(core::kWxNotifyKeepSendKey, true);
+        liveStore.sync();
+    }
+    QVERIFY(AppConfig::isPersistableKey(core::kEmailNotifyAuthCode));
+    QVERIFY(AppConfig::isPersistableKey(core::kWxNotifySendKey));
+}
+
 void ConfigTest::saveToStoreRoundTripsThroughLoad()
 {
     ConfigData saved;

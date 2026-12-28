@@ -331,7 +331,8 @@ void SelectionPanel::clearForQueryChange()
 
 void SelectionPanel::clearForSessionChange()
 {
-    m_passengerDialog->clearPassenger();
+    // H4：抢票锁定态下 clearPassenger() 会被 isEdit 门控吞掉，必须走强制清空。
+    m_passengerDialog->clearPassengerForced();
     m_selectionModel->clearForSessionChange();
     pushSelectedPassengersToNet();
     refreshSummaries();
