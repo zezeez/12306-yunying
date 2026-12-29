@@ -87,13 +87,17 @@ CandidateEvent CandidateFlowController::processDiffDateTicketReply(QNetworkReply
             logMessage(_("候补跨日期预取失败，稍后重试"));
             return core::orderflow::CandidateEvent::None;
         }
-        if (verdict == core::orderflow::DiffDateVerdict::Malformed) {
-            logMessage(_("候补查询结果缺少车站映射，无法解析"));
-            recordFailure(m_context, core::FailureCategory::Protocol, _("候补查询结果缺少车站映射"));
-        } else {
-            recordFailure(m_context, core::FailureCategory::Transient, _("候补跨日期查询失败"));
-        }
-        return core::orderflow::CandidateEvent::Failed;
+        // C1：额外日期的瞬时失败按 kRetryDiffDate 预算退避重试，
+        // 不再直接判 Failed 并误报"有副作用，请核对订单状态"。
+        const core::ReplyResult businessCheck = businessReply(
+            replyCheck,
+            verdict == core::orderflow::DiffDateVerdict::Malformed
+                ? core::FailureCategory::Protocol : core::FailureCategory::Transient,
+            verdict == core::orderflow::DiffDateVerdict::Malformed
+                ? _("候补查询结果缺少车站映射") : _("候补跨日期查询失败"));
+        const auto decision = handleCandidateCheck(businessCheck, flowkeys::kRetryDiffDate,
+                                                   _("候补跨日期查询"));
+        return decision.value_or(core::orderflow::CandidateEvent::Failed);
     }
 
     struct CandidateDateInfo dInfo;

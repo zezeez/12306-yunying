@@ -452,6 +452,11 @@ void MailRequestTest::cdnNodeDirtyHighlightAndCloseReminderAreConsistent()
     core::ConfigService settings;
     settings.setValue(core::kSettingsDialogTabIndex, 0);
     settings.setValue(core::kSettingsDialogGeometry, QByteArray());
+    // 用例依赖「初次配置 CDN」的干净起点：清掉上一轮/前一用例留下的注册表状态，
+    // 否则启用开关已勾选、selected_ip 已落盘时会误判 dirty 与信号次数。
+    settings.setValue(core::kCdnProxyEnabled, false);
+    settings.setValue(core::kCdnProxySelectedIp, QStringLiteral("1.1.1.1"));
+    settings.setValue(core::kCdnProxyIpList, QString());
     core::LogBus log;
     app::NotificationService notifications(nullptr, nullptr, &config, &log);
 
@@ -490,6 +495,9 @@ void MailRequestTest::cdnNodeDirtyHighlightAndCloseReminderAreConsistent()
         }
     }
     const int beforeApply = cdnChangedSpy.count();
+    // 启用 CDN 会发起一次 DNS 解析并临时禁用「应用节点」；本用例不连服务器，
+    // 补一个解析终态解除忙态，再点击应用。
+    dialog.showRegionDnsResult(QStringLiteral("DNS 解析完成"));
     applyPb->click();
     QVERIFY(!applyPb->property("dirty").toBool());
     QCOMPARE(cdnChangedSpy.count(), beforeApply + 1);

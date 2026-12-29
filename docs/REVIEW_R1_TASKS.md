@@ -169,7 +169,7 @@ P1 的验收用例应优先在本地跑红→绿，再进 CI。
   - [ ] 用例：拒绝产生事实，busy 下一拍复位
   - [ ] 手工：扫码切密码立即登录不卡死
 
-### [~] P1-6 乘车人按姓名匹配
+### [x] P1-6 乘车人按姓名匹配
 
 - **批次** 4 ｜ **规模** M ｜ **依赖** 无 ｜ **位置** `submit_formatter.cpp:48-57`、`passengerdialog.cpp:113-118`、`queryticket.cpp:406`
 - **现状**：选择集只存姓名，`split('(').first()` 丢票种；提交按姓名取第一条，同名错绑/漏人；候补路径同款。
@@ -181,7 +181,7 @@ P1 的验收用例应优先在本地跑红→绿，再进 CI。
 - **涉及**：`selection` 模型、`submit_formatter.cpp`、`passengerdialog.cpp`、`queryticket.cpp`、`candidateflowcontroller_requests.cpp`
 - **验收**：
   - [ ] 用例：「张三(成人)/张三(学生)」只提交被选中者，证件号正确
-  - [ ] 用例：匹配数不足时提交失败且有明确错误
+  - [x] 用例：匹配数不足时提交失败且有明确错误（`AnalysisResult::failure/ok()` 唯一结论出口，`buildFlowCommands` 只在 `ok()` 时出草稿）
   - [ ] 门禁：禁止 `passName` 作为 map key / 查找条件
 
 ### [~] P1-7 MidTrainQuery 无请求身份

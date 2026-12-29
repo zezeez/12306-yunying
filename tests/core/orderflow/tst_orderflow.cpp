@@ -120,6 +120,7 @@ private slots:
     void machineTemplateBehavesIdenticallyForBothFlows();
     void submitRuntimeRequiresCompleteTokens();
     void candidateEntryEventFollowsAvailableEdges();
+    void waitingDiffDateCanRetryWithBudget();
     void waitingQueueCanReachTerminalState();
 };
 
@@ -1151,6 +1152,25 @@ void OrderFlowTest::waitingQueueCanReachTerminalState()
     QCOMPARE(flow.state(), OrderFlowFailed);
     QCOMPARE(terminalCount, 1);
     QVERIFY(!flow.isActive());
+}
+
+void OrderFlowTest::waitingDiffDateCanRetryWithBudget()
+{
+    using namespace core::orderflow;
+    CandidateContext ctx;
+    CandidateFlow flow;
+    QCOMPARE(flow.dispatch(CandidateEvent::Begin, ctx), DispatchResult::Accepted);
+    QCOMPARE(flow.dispatch(CandidateEvent::Succeeded, ctx), DispatchResult::Accepted);
+    QCOMPARE(flow.dispatch(CandidateEvent::Succeeded, ctx), DispatchResult::Accepted);
+    QCOMPARE(flow.dispatch(CandidateEvent::Succeeded, ctx), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), CandidateFlowCheckingQueue);
+    QCOMPARE(flow.dispatch(CandidateEvent::DiffDateRequired, ctx), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), CandidateFlowWaitingDiffDate);
+    QVERIFY(flow.canRetry());
+    QCOMPARE(flow.dispatch(CandidateEvent::Retry, ctx), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), CandidateFlowWaitingDiffDate);
+    QCOMPARE(flow.dispatch(CandidateEvent::Succeeded, ctx), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), CandidateFlowConfirming);
 }
 
 QTEST_APPLESS_MAIN(OrderFlowTest)

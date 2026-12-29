@@ -29,6 +29,9 @@ public:
 
     virtual void queryNoCompleteOrder() = 0;
     virtual void cqueryQueue() = 0;
+    // T7：GUI 12s 超时后作废在途支付查询轮次并中止活动请求，
+    // 让重试可以重新进入支付状态机而不被旧轮占用。
+    virtual void cancelManualPayQuery() {}
 
     // 登录成功后的公网 IP 预热：不属于任何一轮支付，不推进状态机。
     virtual void warmPublicIp() = 0;

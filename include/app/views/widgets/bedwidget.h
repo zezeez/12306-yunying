@@ -18,6 +18,8 @@ public:
     ~BedWidget();
     void clearSelectedBeds();
     int getChoosedBeds(enum BedPosition pos);
+    // 从快照重绘铺位数量：静默设置三个 SpinBox，不触发 bedsChanged（纯输出）。
+    void setChoosedBeds(int high, int middle, int low);
 
 signals:
     // 任一铺位数量变化时发出，供 SeatDialog 转发 seatSelectionChanged，

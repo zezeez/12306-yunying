@@ -422,14 +422,14 @@
 
 | 任务 | 状态 | 关键改动 |
 |---|---|---|
-| R2-P0-01 | ✅ | AppController 注入 `NetworkExecutor*`，`teardownSession` 经 `post()` 投递 `stopTicketFlows`，两个 connect 显式 `Qt::QueuedConnection`；NetworkStack 为 `logoutSucceeded` 补网络侧幂等停止；`check_session_lifecycle.py` 升级为拦截 GUI 直调 + 要求 post/显式 QueuedConnection，并加 selftest 反例。 |
+| R2-P0-01 | ✅ | AppController 注入 `NetworkExecutor*`，`teardownSession` 经 `post()` 投递 `stopTicketFlows`，两个 connect 显式 `Qt::QueuedConnection`；NetworkStack 为 `logoutSucceeded` 补网络侧幂等停止；`check_session_lifecycle.py` 升级为拦截 GUI 直调 + 要求 post/显式 QueuedConnection，并加 selftest 反例；`tst_mainwindow_shell.sessionExpiredReportsSessionLossAndRestoresLoginButton` 改用独立网络线程 executor 且 Fake 断言调用线程。 |
 | R2-P0-02 | ✅（需 macOS 真机复核） | macOS `KeychainBackend` 由 `security` CLI 改为原生 SecItem API（SecItemAdd/CopyMatching/Delete），密码经 CFData 参数传入；`app.pro` 加 `macx: LIBS += -framework Security -framework CoreFoundation`；顺带修 R2-P1-15 的 OSStatus 精确判定。 |
-| R2-P1-01 | ✅ | UpgradeManager 加单调递增 `m_round`，digest/install watcher 回调按值捕获并校验轮次；`downloadFailed` 加 URL 身份校验。 |
+| R2-P1-01 | ✅ | UpgradeManager 加单调递增 `m_round`，digest/install watcher 回调按值捕获并校验轮次；`downloadFailed`/`downloadFinished` 按值校验发起轮次，下载路径按轮次唯一子目录隔离，旧轮不会删新轮在途包。 |
 | R2-P1-02 | ✅ | 版本指针/待确认标记改 `QSaveFile` 原子写；`completeInstall` 改为先写 pending 再写指针，任一失败 fail-closed 中止启动。`check_layers.py` 白名单补 `QSaveFile`（属 QtCore）。 |
 | R2-P1-05/06/07 | ✅ | CDN kill 后改 `waitAfterKill` 轮询确认 `NotRunning` 再收口；生产 `QProcess` 不挂 Controller 父对象；助手 stdout 输出 `READY <port>` 握手，Controller 解析到匹配端口才置 enabled，加 `StdoutReader` 注入点并更新 `tst_cdn.cpp`。 |
-| R2-P1-08 | ✅ | `SupportClient::downloadFileReply` 加 reply 身份校验，旧轮回包丢弃。 |
+| R2-P1-08 | ✅ | `SupportClient` 下载改用按值冻结的轮次号 + `RequestHandlePtr`（含重定向链每跳进度转发与取消），旧轮回包丢弃、重放终态可达。 |
 | R2-P1-09 | ✅ | `requestCreateQrCode` 回包加 `m_flow.state() == LoginFetchingQr` 状态守卫。 |
-| R2-P1-10 | ✅ | `SessionData` 加 `sessionEpoch`（`clearSessionState` 递增），`QueryTicket` 冻结 epoch 并在乘车人回包入口校验。 |
+| R2-P1-10 | ✅ | `SessionData` 加 `sessionEpoch`（`clearSessionState` 递增），`QueryTicket::getPassengerInfo()` 按值冻结 epoch 并随请求闭包传入回包入口校验，后发请求不会覆盖旧请求代次。 |
 | R2-P1-11 | ✅ | `CandidateFlowController::entry()` 拒绝 `WaitingDiffDate` 态的查询驱动重入。 |
 | R2-P1-12/13 | ✅ | `ConfigData::setValue` 仅非空值清 undecodable 标记；`saveToStore` 两处 remove 加 `store.contains` 守卫；`ConfigStore::remove` 秘密分支仅磁盘有键时调 `codec->remove`。 |
 | R2-P1-14 | ✅ | `LogBus` 加有界（500 条）缓冲 + `flushBuffered()`，`LogDock::wireLogBus` 连接后回放启动早期日志。 |
@@ -477,7 +477,7 @@
 | 任务 | 状态 | 关键改动 |
 |---|---|---|
 | R2-P2-04 | ✅ | `NetworkExecutor::markShutdown()` 与跨线程 `post()` 共用 `m_postMutex` 串行化；`post()` 在锁内检查 shutdown 并 `invokeMethod(this, ...)`，闭包执行前二次校验；`NetworkStack::shutdown()` 依赖该 barrier 后安全 `reset()`。`tst_net` 新增 `markShutdownSerializesWithInFlightPost()` 压力测试。 |
-| R2-P2-10 | ✅ | Login 冻结 `m_roundSerial`；Pay 加 `m_ipSerial`；Query 四条通道独立 serial；候选 checkFace 会话失效后直接返回、不再回写已清空上下文；跨日期重试键改 `kRetryDiffDate`；`QtFlowTimer::onTimeout()` 先 `std::move(m_action)` 且 repeating 时放回，修复周期 action 丢失；订单成功清 context 核实已在 `onTerminal()` 无条件覆盖。 |
+| R2-P2-10 | ✅ | Login 冻结 `m_roundSerial`；Pay 加 `m_ipSerial`；Query 四条通道独立 serial；候选 checkFace 会话失效后直接返回、不再回写已清空上下文；跨日期重试键改 `kRetryDiffDate` 且 `WaitingDiffDate` 已接 Retry 边；`QtFlowTimer::onTimeout()` 先 `std::move(m_action)` 且 repeating 时放回；订单成功终态 `completeOrderSuccess()` 与失败/取消路径统一 `m_context.clear()`。 |
 | R2-P2-11 | ✅ | `AppConfig::onGuiThread()` 用 `Qt::HANDLE` 线程 id 锚点替代裸 `QThread*`，避免无 `QCoreApplication` 场景线程对象销毁后悬空；同步更新 `check_config_writes.py` 门禁字面量。 |
 | R2-P2-12 | ✅ | `HttpTransport::establishAnonymousSession()` 与 `abortAll()` 入口补 `requireNetworkThread()`；`send()` 返回 `nullptr` 时释放 `m_bootstrapInFlight`，避免 single-flight 永久卡死。 |
 | R2-P2-13 | ✅ | `SecretCodec` 全局指针改 `std::atomic<const SecretCodec*>`，release/acquire 语义。 |

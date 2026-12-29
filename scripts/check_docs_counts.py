@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import argparse
 import re
 import sys
 from pathlib import Path
@@ -65,11 +66,16 @@ def selftest() -> bool:
 
 
 def main() -> int:
-    if "--selftest" in sys.argv:
+    parser = argparse.ArgumentParser(description="检查 ARCHITECTURE.md 测试清单引用")
+    parser.add_argument("--root", default=str(Path(__file__).resolve().parent.parent),
+                        help="仓库根目录（fixture/异根模式必填）")
+    parser.add_argument("--selftest", action="store_true", help="仅运行负向自检")
+    args = parser.parse_args()
+    if args.selftest:
         return 0 if selftest() else 1
     if not selftest():
         return 1
-    root = Path(__file__).resolve().parent.parent
+    root = Path(args.root).resolve()
     problems = check_text((root / "docs" / "ARCHITECTURE.md").read_text(encoding="utf-8"))
     if problems:
         for p in problems:

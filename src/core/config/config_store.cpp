@@ -41,9 +41,17 @@ QHash<QString, QPair<const SecretCodec *, QPair<QString, QString>>> gSecretProte
 // 密文在进程内被反复读取没有理由重复解密。密文里带 codec 指针，切换后端后
 // 缓存自动失效。解密成功后同时回填 protect 缓存（明文→密文），使启动后第一次
 // 整份提交不再对未变化的秘密键重复 protect。
+// T11：macOS/Linux 的 protect() 输出恒定是 prefix + base64(key)，不同明文
+// 可能对应同一"密文标记"。解密缓存必须按 (key, 密文, codec) 复合键索引，
+// 否则更新凭据后同一进程内再读会命中旧明文并回填过期的 protect 缓存。
 QHash<QString, QPair<const SecretCodec *, QString>> gSecretDecodeCache;
 
-// 带缓存的解密：命中 (codec, 密文) 直接返回明文；成功后回填两个方向的缓存。
+static QString decodeCacheKey(const QString &key, const QString &stored)
+{
+    return key + QLatin1Char('\x1f') + stored;
+}
+
+// 带缓存的解密：命中 (codec, key, 密文) 直接返回明文；成功后回填两个方向的缓存。
 core::SecretCodec::Result decodeSecretCached(const QString &key, const QString &stored)
 {
     const SecretCodec *codec = core::secretCodec();
@@ -51,9 +59,10 @@ core::SecretCodec::Result decodeSecretCached(const QString &key, const QString &
         // 没有装实现时保持原语义（core 单测可独立运行）。
         return core::SecretCodec::Result{stored, true, QString()};
     }
+    const QString cacheKey = decodeCacheKey(key, stored);
     {
         QMutexLocker locker(&gStateMutex);
-        const auto it = gSecretDecodeCache.constFind(stored);
+        const auto it = gSecretDecodeCache.constFind(cacheKey);
         if (it != gSecretDecodeCache.constEnd() && it->first == codec) {
             return core::SecretCodec::Result{it->second, true, QString()};
         }
@@ -61,7 +70,7 @@ core::SecretCodec::Result decodeSecretCached(const QString &key, const QString &
     const core::SecretCodec::Result decoded = core::decodeSecret(key, stored);
     if (decoded.ok) {
         QMutexLocker locker(&gStateMutex);
-        gSecretDecodeCache.insert(stored, qMakePair(codec, decoded.value));
+        gSecretDecodeCache.insert(cacheKey, qMakePair(codec, decoded.value));
         // 回填 (明文→密文)：下次 setValue 同一明文直接复用这份密文，不再 protect。
         gSecretProtectCache.insert(key, qMakePair(codec, qMakePair(decoded.value, stored)));
     }
@@ -385,6 +394,9 @@ void ConfigStore::setValue(const QString &key, const QVariant &value)
                     onDisk = QVariant(encoded.value);
                     {
                         QMutexLocker locker(&gStateMutex);
+                        // T11：明文变更后作废解码缓存与旧 protect 缓存，避免恒定
+                        // 密文标记命中旧明文、回填过期凭据。
+                        gSecretDecodeCache.clear();
                         gSecretProtectCache.insert(key, qMakePair(codecNow, qMakePair(plain, encoded.value)));
                         // 写成功即表示用户重新给了凭据：这个键不再"解不开"。
                         gUndecodableSecrets.remove(key);

@@ -310,7 +310,9 @@ bool OrderFlowController::completeOrderSuccess()
     } else {
         http().resetRefererUrl();
     }
-    // 成功也是终态：这一轮的排队/选座暂存到此为止。
+    // 成功也是终态：这一轮的排队/选座/REPEAT_SUBMIT_TOKEN 到此为止，
+    // 与失败/取消路径统一清 m_context，避免 orderRuntime() 继续暴露旧草稿与令牌。
+    m_context.clear();
     endRound();
     return true;
 }

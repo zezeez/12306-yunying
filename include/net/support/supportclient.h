@@ -4,6 +4,7 @@
 #include "core/flow/request_token.h"
 #include "net/contracts/isupportservice.h"
 #include "net/common/protocolclient.h"
+#include "net/transport/request_handle.h"
 #include <QObject>
 #include <QString>
 #include <QPointer>
@@ -44,6 +45,11 @@ public:
     // 网络线程再 emit，避免在网络线程同步做整表解析 + 建目录写盘阻塞协议定时器。
     void emitStationNames(const StationDirectory &dir);
 
+signals:
+    // 本地缓存解析为空（坏响应/截断落盘）时通知组合根重新下载。
+    void stationCacheInvalidated();
+
+public:
     // 微信通知
     void sendWxNotify(const QString &sendKey, const QString &msg,
                       quint64 requestId) override;
@@ -55,9 +61,10 @@ public:
     // 检查更新与下载
     void checkUpdate() override;
     void checkUpdateReply(QNetworkReply *reply);
-    void downloadFile(const QString &fileUrl) override;
-    void downloadFileReply(QNetworkReply *reply);
-    void downloadProgress(qint64 bytesReceived, qint64 bytesTotal);
+    void downloadFile(const QString &fileUrl, quint64 roundId) override;
+    void downloadFileReply(QNetworkReply *reply, quint64 serial,
+                           const QString &filePath, quint64 roundId);
+    void downloadProgress(qint64 bytesReceived, qint64 bytesTotal, quint64 serial);
     void cancelDownload() override;
 
     // IP 归属（CDN 探测已随 HAS_CDN 一并移除）
@@ -75,9 +82,14 @@ private:
     // 当前微信通知轮次：回包打上发起时的请求号，避免旧回执串到新一轮。
     core::flow::RoundToken m_wxSend;
     core::flow::RoundToken m_wxStatus;
-    QPointer<QNetworkReply> downloadReply;
-    // 落盘路径：下载完成时把路径交给界面层，不再传整包内容。
+    // T8/C6：按轮次句柄追踪当前活动 hop，进度/取消/终态都按轮次身份收敛，
+    // 不再拿首跳 reply 指针当身份（重定向重放会换 reply）。
+    net::http::RequestHandlePtr m_downloadHandle;
+    core::flow::RoundToken m_downloadRound;
+    // 落盘路径属于本轮唯一子目录，旧轮失配时绝不删新轮文件。
     QString m_downloadPath;
+    // 车站目录下载单飞：坏缓存触发重下时不重复发请求。
+    bool m_stationNameFetching = false;
 };
 
 #endif // NET_SUPPORTCLIENT_H

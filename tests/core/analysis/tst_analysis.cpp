@@ -423,6 +423,8 @@ private slots:
 
     void emptyInputIsSafe();
     void existingFixtureRecordIsSelectable();
+    // M3：picks 非空但乘车人身份全部匹配失败时必须判失败，不得静默吞掉。
+    void analysisFailsWhenPicksHaveNoMatchingPassenger();
 };
 
 // 同一证件号在 12306 里可以有多条不同票种的乘车人记录（如张三的成人票
@@ -2774,6 +2776,40 @@ void AnalysisTest::trainPrefixMappingFollowsNewNumbering()
     QVERIFY(core::isTK(QLatin1Char('K')));
     QVERIFY(!core::isTK(QLatin1Char('D')));
     QVERIFY(!core::isTK(QLatin1Char('G')));
+}
+
+void AnalysisTest::analysisFailsWhenPicksHaveNoMatchingPassenger()
+{
+    QStringList train = makeTrain(QStringLiteral("G1"));
+    setSeat(train, EZENUM, QStringLiteral("2"));
+
+    const core::Passenger selected = makePassenger(
+        QStringLiteral("张三"), QStringLiteral("1"),
+        QStringLiteral("110101199001011234"), QStringLiteral("13800000000"),
+        QStringLiteral("enc-selected"));
+    const core::Passenger staleOther = makePassenger(
+        QStringLiteral("李四"), QStringLiteral("1"),
+        QStringLiteral("110101199202020022"), QStringLiteral("13900000000"),
+        QStringLiteral("enc-other"));
+
+    core::SelectionContext ctx;
+    ctx.seatTypes = QStringList{QStringLiteral("二等座")};
+    ctx.allPassengers = QVector<core::Passenger>{staleOther};
+    ctx.passengerItems = QList<core::Passenger>{selected};
+    ctx.passengers = QStringList{selected.displayName()};
+    ctx.selectedTrainSet = labelSet(QStringList{QStringLiteral("G1")});
+    configureTrainPrio(ctx, true, false, false, false);
+    configureSeatPrio(ctx, false, true, false, false, false);
+
+    const core::analysis::AnalysisResult result =
+        core::analysis::analyze(snapshotOf({train}, ctx));
+    QVERIFY(result.hasSelectedTrain());
+    QVERIFY(!result.seatPicks.isEmpty());
+    QCOMPARE(result.failure, core::analysis::FailureReason::PassengerIdentityMismatch);
+    QVERIFY(!result.ok());
+    QVERIFY(result.submit.submitTicketInfo.isEmpty());
+    QVERIFY(result.submit.oldPassengerTicketInfo.isEmpty());
+    QVERIFY(result.submit.seatTypes.isEmpty());
 }
 
 QTEST_GUILESS_MAIN(AnalysisTest)

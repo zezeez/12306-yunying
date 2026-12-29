@@ -415,21 +415,20 @@ void QueryTicket::getPassengerInfo()
         }
     }
 
-    // R2-P1-10：冻结本轮会话代次。logout/登录失效会让 clearSessionState 递增
-    // epoch，旧账号的迟到回包在入口发现失配即丢弃。
-    m_passengerEpoch = sessionData.sessionEpoch();
-    http().send(HttpRequest::post(url, param), [this](QNetworkReply *reply_) { getPassengerInfoReply(reply_); });
+    // R2-P1-10：按值冻结本轮会话代次并随闭包传入回包入口。logout/登录失效会
+    // 让 clearSessionState 递增 epoch；后发请求不会覆盖先前在途请求的代次。
+    const quint64 epoch = sessionData.sessionEpoch();
+    http().send(HttpRequest::post(url, param),
+                [this, epoch](QNetworkReply *reply_) { getPassengerInfoReply(reply_, epoch); });
 }
 
-void QueryTicket::getPassengerInfoReply(QNetworkReply *reply)
+void QueryTicket::getPassengerInfoReply(QNetworkReply *reply, quint64 epoch)
 {
     // R2-P1-10：旧会话的迟到回包不得覆盖新账号乘车人、不得误发 sessionExpired。
-    if (m_passengerEpoch != sessionData.sessionEpoch()) {
+    if (epoch != sessionData.sessionEpoch()) {
         return;
     }
-    // N36：先清旧乘车人再按本次结果写入。此前失败/超时/空数据直接 return，
-    // 上一账号的名册仍留在 sessionData 里被查询分析复用（B 看到 A 的乘车人）。
-    sessionData.clearPassengers();
+    // T4：失败/超时/非 JSON 不得清空权威名册；只在会话失效或校验成功后替换。
     // H7：所有失败/空态都给界面一个可见事实与刷新终态，不再静默 return。
     auto fail = [this](const QString &message, core::FeedbackSeverity severity) {
         logMessage(message);
@@ -461,8 +460,9 @@ void QueryTicket::getPassengerInfoReply(QNetworkReply *reply)
         }
         bool noLogin = data[_("noLogin")].toBool();
         if (noLogin) {
-            // 登录态已失效：只有这一个事实。界面要不要收起乘车人窗口、
-            // 要不要停抓票，由 app 层各自决定（见 AppController）。
+            // 登录态已失效：只有这一个事实，同时清掉本会话名册。
+            // 界面要不要收起乘车人窗口、要不要停抓票，由 app 层各自决定（见 AppController）。
+            sessionData.clearPassengers();
             emit sessionExpired();
         }
         fail(_("获取乘车人失败，原因：%1").arg(exMsg),
@@ -477,7 +477,10 @@ void QueryTicket::getPassengerInfoReply(QNetworkReply *reply)
     //qDebug() << list;
 
     const QStringList selectedPassengers = m_selectionNames ? m_selectionNames() : QStringList();
-    sessionData.mutablePassengers().clear();
+    // T4：先在局部容器构造完整新名册，校验全部通过后再一次性替换 SessionData；
+    // 瞬时失败不会把权威名册清空而界面仍显示旧勾选。
+    QVector<PassengerInfo> parsedPassengers;
+    QVector<PassengerInfo> parsedDjPassengers;
     // 载荷是结构化 Passenger，不再是拼出来的展示串。界面按 operator== 判定
     // "同一人"（含证件号+票种），同名成人/学生是两条独立记录。
     QList<PassengerInfo> selectedPassengerItems;
@@ -493,10 +496,8 @@ void QueryTicket::getPassengerInfoReply(QNetworkReply *reply)
 
     foreach (auto i, list) {
         QVariantMap map = i.toMap();
-        PassengerInfo pinfo;
-
-        pinfo = sessionData.setPassengerInfo(map);
-        sessionData.mutablePassengers().push_back(pinfo);
+        const PassengerInfo pinfo = sessionData.setPassengerInfo(map);
+        parsedPassengers.push_back(pinfo);
 
         if (isSelectedName(pinfo)) {
             selectedPassengerItems.append(pinfo);
@@ -504,21 +505,21 @@ void QueryTicket::getPassengerInfoReply(QNetworkReply *reply)
             unselectedPassengerItems.append(pinfo);
         }
     }
-    sessionData.mutableDjPassengers().clear();
     list = data[_("dj_passengers")].toList();
     if (!list.isEmpty()) {
         foreach (auto i, list) {
             QVariantMap map = i.toMap();
-            PassengerInfo pinfo;
-
-            pinfo = sessionData.setPassengerInfo(map);
+            const PassengerInfo pinfo = sessionData.setPassengerInfo(map);
             // H5：dj_passengers 仅留存会话数据，不进可选乘车人列表。下单/候补
             // 提交串与分析快照 allPassengers 只支持普通名册（selectedDjPassenger
             // 已是死字段），若让 dj 人员可选会在 SubmitFormatter 里被静默跳过，
             // 导致少买甚至整轮空转且无任何失败事实。
-            sessionData.mutableDjPassengers().push_back(pinfo);
+            parsedDjPassengers.push_back(pinfo);
         }
     }
+    sessionData.clearPassengers();
+    sessionData.mutablePassengers() = parsedPassengers;
+    sessionData.mutableDjPassengers() = parsedDjPassengers;
     emit passengerListsUpdated(selectedPassengerItems, unselectedPassengerItems);
     emit passengerRefreshFinished(true);
     QString message = data[QStringLiteral("notify_for_gat")].toString();

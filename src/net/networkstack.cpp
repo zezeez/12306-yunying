@@ -1,6 +1,7 @@
 #include "net/networkstack.h"
 #include <QFile>
 #include <QHostAddress>
+#include <QThreadPool>
 
 #include "net/cdn/cdnproxy.h"
 #include "net/cdn/cdnprobe.h"
@@ -121,6 +122,9 @@ NetworkStack::NetworkStack(core::LogBus &logBus, net::PresentationMessages messa
         }));
 
     m_support.reset(new SupportClient(*m_http, *m_metrics, m_logBus, *m_session));
+    // T5：本地缓存损坏/为空时重新下载；SupportClient 内已做单飞防并发。
+    connect(m_support.get(), &SupportClient::stationCacheInvalidated,
+            m_support.get(), &SupportClient::getStationNameTxt);
     m_stun.reset(new StunClient(m_logBus, this));
     m_pay.reset(new PayClient(*m_http, *m_metrics, m_logBus, *m_tempFiles, *m_stun));
     m_login.reset(new LoginClient(*m_http, *m_metrics, m_logBus, *m_session, *m_state));
@@ -232,18 +236,27 @@ void NetworkStack::finishCdnApply(std::uint64_t serial, CdnApplyResult::Status s
                                   const QStringList &addresses, const QString &detail)
 {
     // 代次校验后取走并清空：终态恰好回传一次，后续迟到事件无处可去。
+    // ProbePassed 只是中间态：保留 done 与等待代次，让代理 READY/失败观察者
+    // 补报 Applied / StartFailed；否则 UI 会一直停在"等待就绪确认…"直到超时。
     if (!m_cdnApplyDone || !m_cdnApplyToken.isCurrent(serial)) {
         return;
     }
-    auto done = std::move(m_cdnApplyDone);
-    m_cdnApplyDone = nullptr;
+    const bool finalStatus = status != CdnApplyResult::Status::ProbePassed;
+    std::function<void(const CdnApplyResult &)> done;
+    if (finalStatus) {
+        done = std::move(m_cdnApplyDone);
+        m_cdnApplyDone = nullptr;
+        m_cdnProxyWaitSerial = 0;
+    } else {
+        done = m_cdnApplyDone;
+    }
     done(CdnApplyResult{status, addresses, detail});
 }
 
 void NetworkStack::onCdnProxyStateChanged(bool ready, const QString &detail)
 {
     // 只回应「已报 ProbePassed、正在等代理收口」的那一轮应用。done 已被
-    // finishCdnApply 取走（或其他轮次）时这里是空操作。
+    // 终态取走（或其他轮次）时这里是空操作。
     if (!m_cdnApplyDone || m_cdnProxyWaitSerial == 0) {
         return;
     }
@@ -750,6 +763,9 @@ void NetworkStack::shutdown()
     m_cdnTestProber.reset();
     m_cdnDns.reset();
     m_ipLocation.reset();
+    // SupportClient 的车站目录解析任务在全局线程池里捕获裸 LogBus*：
+    // 关机前等它们全部结束，避免任务晚于 LogBus 析构再回调 post()。
+    QThreadPool::globalInstance()->waitForDone();
     m_cdnRuntime.reset();
     m_tempFiles.reset();
     m_session.reset();

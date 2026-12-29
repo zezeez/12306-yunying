@@ -267,6 +267,10 @@ private slots:
     void autoRefreshRestorePublishesFactEvenWhileBlocked();
     void showPriceToggledSignalFollowsMenuAction();
     void clearingStationInputClearsBoundCode();
+    // M1：目录晚到补齐三字码后同步缓存，回车/选补全不再误发 selectionChanged。
+    void lateStationDirectoryDoesNotDuplicateSelectionChanged();
+    // M2：会话切换时选座/席别弹窗与选择模型共同清空，不保留第二真相源。
+    void seatDialogsRepaintFromModelOnSessionChange();
     // 乘车人条目按 Passenger::operator==（姓名+证件号+票种）判身份：
     // 同名不同证件、或同名同证件不同票种，都是两个人，搬移时不得互吞。
     void passengerItemsKeyedByIdentityNotName();
@@ -759,6 +763,66 @@ void TstWidgets::clearingStationInputClearsBoundCode()
     fromEdit->editingFinished();
     QCOMPARE(AppConfig::instance().data().getUserConfig().staFromCode, QString());
     QVERIFY(selectionChanged.count() >= 1);
+}
+
+void TstWidgets::lateStationDirectoryDoesNotDuplicateSelectionChanged()
+{
+    QueryPanelFixture f;
+    f.config.userConfig.staFromName = QStringLiteral("北京");
+    f.config.userConfig.staToName = QStringLiteral("上海");
+    // 启动期目录未就绪：restoreFromConfig 把三字码置空，缓存也为空。
+    f.panel.restoreFromConfig();
+    QCOMPARE(AppConfig::instance().data().getUserConfig().staFromCode, QString());
+
+    QSignalSpy changed(&f.panel, &app::QueryPanel::selectionChanged);
+    f.directory.codeByName.insert(QStringLiteral("北京"), QStringLiteral("VAP"));
+    f.directory.codeByName.insert(QStringLiteral("上海"), QStringLiteral("SHH"));
+    f.panel.installCompleters(f.directory);
+    QCOMPARE(AppConfig::instance().data().getUserConfig().staFromCode, QStringLiteral("VAP"));
+    QCOMPARE(changed.count(), 1);
+
+    QLineEdit *fromEdit = f.panel.widget()->findChild<QLineEdit *>();
+    QVERIFY(fromEdit != nullptr);
+    QSignalSpy queryRequested(&f.panel, &app::QueryPanel::queryRequested);
+    // 回车时 editingFinished 先触发 onFromEdited，再触发 returnPressed；
+    // 缓存已同步，不能再误发 selectionChanged 清空主窗口结果表。
+    fromEdit->editingFinished();
+    QMetaObject::invokeMethod(fromEdit, "returnPressed");
+    QCOMPARE(changed.count(), 1);
+    QCOMPARE(queryRequested.count(), 1);
+}
+
+void TstWidgets::seatDialogsRepaintFromModelOnSessionChange()
+{
+    ConfigData config;
+    core::ConfigService service;
+    core::LogBus log;
+    net::NetworkExecutor executor;
+    FakeQueryService query;
+    FakeOrderFlowService orderFlow;
+    SelectionPanel panel(&executor, &query, &orderFlow, &config, service, nullptr);
+    panel.setUp();
+
+    SeatDialog *seat = panel.seatDialog();
+    SeatTypeDialog *seatType = panel.seatTypeDialog();
+    QVERIFY(seat != nullptr && seatType != nullptr);
+    // 勾选二等座 1A 与铺位，并通过席别列表选中一项。
+    ClickLabel *slot = seat->findChild<ClickLabel *>(QStringLiteral("seatSlot0"));
+    QVERIFY(slot != nullptr);
+    emit slot->clicked(-1, -1);
+    QCOMPARE(panel.selection()->seatChoice(QLatin1Char('O')).seats, QStringLiteral("1A"));
+    seatType->dListWidget->moveCurrentLeftItemToRight();
+    QVERIFY(!panel.selection()->seatTypes().isEmpty());
+
+    // 会话切换：模型与弹窗必须同时回到空态，之后点击座位不会回灌旧勾选。
+    panel.clearForSessionChange();
+    QVERIFY(panel.selection()->seatChoice(QLatin1Char('O')).seats.isEmpty());
+    QVERIFY(panel.selection()->seatTypes().isEmpty());
+    QCOMPARE(seat->getChoosedSeats(QLatin1Char('O')), QString());
+    QCOMPARE(seat->selectedBedCount(), 0);
+    QCOMPARE(seatType->dListWidget->rightListCount(), size_t(0));
+    emit slot->clicked(-1, -1);
+    QCOMPARE(panel.selection()->seatChoice(QLatin1Char('O')).seats, QStringLiteral("1A"));
 }
 
 void TstWidgets::passengerItemsKeyedByIdentityNotName()

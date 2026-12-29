@@ -593,6 +593,9 @@ void DnsResolver::startUdp(const net::CdnDnsQuery &query, quint64 round)
                 if (sent != queryA.size()) {
                     --m_pending;
                     m_expected.remove(idA);
+                    // C5：从 m_ids 一并移除，避免 finalizeRound 把它同时算进
+                    // "无应答"与"发送失败"，导致 answered 为负。
+                    m_ids.removeAll(idA);
                     ++m_failed;
                 }
             }
@@ -605,6 +608,7 @@ void DnsResolver::startUdp(const net::CdnDnsQuery &query, quint64 round)
                 if (sent != queryAaaa.size()) {
                     --m_pending;
                     m_expected.remove(idAaaa);
+                    m_ids.removeAll(idAaaa);
                     ++m_failed;
                 }
             }

@@ -33,6 +33,15 @@ const QStringList &seatTypeNames()
     return names;
 }
 
+const QStringList &seatNoLabels()
+{
+    static const QStringList labels = {
+        _("1A"), _("1B"), _("1C"), _("1D"), _("1F"),
+        _("2A"), _("2B"), _("2C"), _("2D"), _("2F"),
+    };
+    return labels;
+}
+
 } // namespace
 
 SeatDialog::SeatDialog(QWidget *parent) :
@@ -168,6 +177,9 @@ SeatDialog::SeatDialog(QWidget *parent) :
     bedWidget = new BedWidget;
     // 铺位数量变化必须转发选择变更，否则清单摘要与快照里的 bed* 停留在旧值。
     connect(bedWidget, &BedWidget::bedsChanged, this, [this]() {
+        if (m_updatingFromModel) {
+            return;
+        }
         refreshSelectionSummary();
         emit seatSelectionChanged();
     });
@@ -440,18 +452,7 @@ QString SeatDialog::getChoosedSeats(QChar seatType)
     if (offset < 0) {
         return QString();
     }
-    const QStringList seatNo = {
-        _("1A"),
-        _("1B"),
-        _("1C"),
-        _("1D"),
-        _("1F"),
-        _("2A"),
-        _("2B"),
-        _("2C"),
-        _("2D"),
-        _("2F"),
-    };
+    const QStringList &seatNo = seatNoLabels();
     QString selectedSeat;
 
     for (int i = 0; i < 10; i++) {
@@ -465,4 +466,32 @@ QString SeatDialog::getChoosedSeats(QChar seatType)
 int SeatDialog::getChoosedBeds(enum BedPosition pos)
 {
     return bedWidget->getChoosedBeds(pos);
+}
+
+void SeatDialog::applyFromSnapshot(const QMap<QChar, app::SeatChoice> &choices)
+{
+    // 纯输出：会话切换/模型被外部清空后，对话框必须跟着回到空态，
+    // 且不得把这次重绘当成用户编辑再写回模型。
+    m_updatingFromModel = true;
+    seatSelected.fill(false, 50);
+    const QStringList &names = seatTypeNames();
+    const QStringList &seatNo = seatNoLabels();
+    for (int t = 0; t < SEATTYPEMAX && t < names.size(); ++t) {
+        const QChar code = core::SeatTypeCatalog::submitCodeOfName(names[t]);
+        const QString seats = choices.value(code).seats;
+        for (int i = 0; i < 10; ++i) {
+            if (seats.contains(seatNo.at(i))) {
+                seatSelected[t * 10 + i] = true;
+            }
+        }
+    }
+    const app::SeatChoice bedChoice = choices.isEmpty()
+        ? app::SeatChoice() : choices.constBegin().value();
+    if (bedWidget != nullptr) {
+        bedWidget->setChoosedBeds(bedChoice.bedHigh, bedChoice.bedMiddle, bedChoice.bedLow);
+    }
+    syncSeatVisual();
+    refreshSelectionSummary();
+    refreshSeatTypeCounts();
+    m_updatingFromModel = false;
 }

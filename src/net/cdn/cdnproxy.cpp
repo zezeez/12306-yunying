@@ -172,8 +172,11 @@ Controller::~Controller()
             // 执行，GUI 线程会被冻结约半分钟。杀不掉时放弃同步回收，交由进程退出
             // 后由系统释放。
             if (!process->waitForFinished(kDestructKillWaitMs)) {
-                writeLog(QObject::tr("CDN 代理子进程未能在 %1 ms 内退出，已放弃同步回收")
+                writeLog(QObject::tr("CDN 代理子进程未能在 %1 ms 内退出，已放弃同步回收并安排延迟释放")
                              .arg(kDestructKillWaitMs));
+                // T12：不能同步 delete（会触发 ~QProcess 隐式 waitForFinished(30000)），
+                // 但也不能连 QProcess 对象一起泄漏；事件循环恢复时由 deleteLater 回收。
+                process->deleteLater();
                 m_pendingConfig.reset();
                 m_restartScheduled.reset();
                 m_runtime.setState(false, m_runtime.port());

@@ -3,6 +3,7 @@
 
 #include <QPointer>
 
+#include <functional>
 #include <memory>
 
 class QNetworkReply;
@@ -25,9 +26,12 @@ public:
     QPointer<QNetworkReply> activeReply() const;
     void clear();
     void abortActive();
+    // 重定向链每换一跳都会回调：调用方可把进度信号转发到当前活动 reply。
+    void setHopWatcher(std::function<void(QNetworkReply *)> watcher);
 
 private:
     QPointer<QNetworkReply> m_active;
+    std::function<void(QNetworkReply *)> m_hopWatcher;
 };
 
 using RequestHandlePtr = std::shared_ptr<RequestHandle>;

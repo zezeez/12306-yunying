@@ -202,10 +202,33 @@ int SeatTypeDialog::candidateCount() const
 
 void SeatTypeDialog::updateSelectedTips(int leftCount, int rightCount)
 {
+    if (m_updatingFromModel) {
+        return;
+    }
     QString tips = tr("已选%1/%2").arg(rightCount).arg(leftCount + rightCount);
     emit selectedTipsChanged(tips);
     syncSelection();
     persistSelection();
+}
+
+void SeatTypeDialog::renderFromSnapshot(const QList<QString> &selected)
+{
+    if (dListWidget == nullptr || m_updatingFromModel) {
+        return;
+    }
+    m_updatingFromModel = true;
+    QList<QPair<QString, QVariant>> left;
+    QList<QPair<QString, QVariant>> right;
+    for (const QString &name : core::SeatTypeCatalog::selectableSeatNames()) {
+        if (selected.contains(name)) {
+            right.append(qMakePair(name, QVariant()));
+        } else {
+            left.append(qMakePair(name, QVariant()));
+        }
+    }
+    dListWidget->setContent(left, right);
+    emit selectedTipsChanged(tr("已选%1/%2").arg(right.size()).arg(left.size() + right.size()));
+    m_updatingFromModel = false;
 }
 
 void SeatTypeDialog::persistSelection()

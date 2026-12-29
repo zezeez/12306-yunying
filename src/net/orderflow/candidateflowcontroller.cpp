@@ -107,7 +107,8 @@ void CandidateFlowController::configureMachine()
                 [this](core::orderflow::CandidateContext &) { return completeCandidateSuccess(); });
 
     // 候补的瞬时失败自环：WaitingQueue 的 Retry 已有排队轮询动作，这里补上其余
-    // 只读步骤；Submitting/Confirming/WaitingDiffDate 保持不可重试。
+    // 只读步骤；C1：WaitingDiffDate 也接上 Retry，重发失败的额外日期查询；
+    // Submitting/Confirming 有副作用，保持不可重试。
     onCandidate(CandidateFlowCheckingFace, CandidateEvent::Retry, CandidateFlowCheckingFace,
                 [this](core::orderflow::CandidateContext &) { return chechFace(); });
     onCandidate(CandidateFlowInitializingPassengers, CandidateEvent::Retry,
@@ -115,6 +116,9 @@ void CandidateFlowController::configureMachine()
                 [this](core::orderflow::CandidateContext &) { return passengerInitApi(); });
     onCandidate(CandidateFlowCheckingQueue, CandidateEvent::Retry, CandidateFlowCheckingQueue,
                 [this](core::orderflow::CandidateContext &) { return getCandidateQueueNum(); });
+    onCandidate(CandidateFlowWaitingDiffDate, CandidateEvent::Retry,
+                CandidateFlowWaitingDiffDate,
+                [this](core::orderflow::CandidateContext &) { return startCandidateDiffDateQueries(); });
 }
 
 void CandidateFlowController::setPassengerNames(const QStringList &passengerNames)

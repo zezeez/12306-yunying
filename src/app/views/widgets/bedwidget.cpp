@@ -3,6 +3,7 @@
 #include <QLabel>
 #include <QHBoxLayout>
 #include <QVBoxLayout>
+#include <QSignalBlocker>
 
 
 BedWidget::BedWidget(QWidget *widget): QWidget(widget)
@@ -70,4 +71,13 @@ int BedWidget::getChoosedBeds(enum BedPosition pos)
     }
 
     return bedNumSbox[pos]->value();
+}
+
+void BedWidget::setChoosedBeds(int high, int middle, int low)
+{
+    const int values[3] = {high, middle, low};
+    for (int i = 0; i < 3; ++i) {
+        const QSignalBlocker blocker(bedNumSbox[i]);
+        bedNumSbox[i]->setValue(values[i]);
+    }
 }

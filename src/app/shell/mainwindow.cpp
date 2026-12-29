@@ -772,6 +772,11 @@ void MainWindow::connectServiceEvents()
                 m_selection->passengerDialog()->applyPassengerLists(selected, unselected);
             }, Qt::QueuedConnection);
     connect(m_payService, &IPayService::paymentPageReady, this, [this](const QUrl &url) {
+        // T7：已被超时作废的轮次不得再打开浏览器。
+        if (m_payQueryRound == 0) {
+            return;
+        }
+        m_payQueryRound = 0;
         m_payQueryBusy = false;
         if (m_payPageTimer != nullptr) {
             m_payPageTimer->stop();
@@ -814,6 +819,7 @@ void MainWindow::connectServiceEvents()
                                                        : core::LogBus::LevelInfo);
                     }
                     statusBar()->showMessage(text, 15000);
+                    m_payQueryRound = 0;
                     m_payQueryBusy = false;
                     if (m_payPageTimer != nullptr) {
                         m_payPageTimer->stop();
@@ -1075,6 +1081,12 @@ void MainWindow::createCentralWidget()
     m_payPageTimer->setInterval(12 * 1000);
     connect(m_payPageTimer, &QTimer::timeout, this, [this]() {
         m_payQueryBusy = false;
+        // T7：超时即作废本轮并通知网络线程中止在途支付查询；旧轮迟到回包
+        // 不再打开浏览器，重试能重新进入支付状态机。
+        m_payQueryRound = 0;
+        if (m_executor != nullptr && m_payService != nullptr) {
+            m_executor->post([pay = m_payService]() { pay->cancelManualPayQuery(); });
+        }
         if (m_successBannerPayPb != nullptr) {
             m_successBannerPayPb->setEnabled(true);
             m_successBannerPayPb->setText(tr("去支付"));
@@ -1614,6 +1626,7 @@ void MainWindow::launchPayQuery(bool candidate)
         return;
     }
     m_payQueryBusy = true;
+    m_payQueryRound = m_payQueryRound + 1;
     if (m_successBannerPayPb != nullptr) {
         m_successBannerPayPb->setEnabled(false);
         m_successBannerPayPb->setText(tr("获取支付页…"));
@@ -1695,8 +1708,12 @@ void MainWindow::queryTicket()
             // 排队期绝不能因 canBooking>0 在预定时刻前下单。
             const bool grabbing = (m_grab != nullptr && m_grab->isGrabbing());
             // A1：冻结请求的全部输入交给纯函数构建；窗口只保留控件读取与 UI 副作用。
-            const bool requeryMidStation = m_requeryMidStation;
-            m_requeryMidStation = false;
+            // 一次性标志只由真正的抢票轮次消费：普通查询（含自动刷新）不得
+            // 提前把"换条件后补查沿途车站"的机会吃掉。
+            const bool requeryMidStation = grabbing && m_requeryMidStation;
+            if (grabbing) {
+                m_requeryMidStation = false;
+            }
             auto input = app::buildQueryRequest(
                 *m_config, buildSelectionContext(), generation, grabbing,
                 m_appController->candidateSucceeded(), requeryMidStation);

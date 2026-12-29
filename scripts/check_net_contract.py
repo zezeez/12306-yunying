@@ -138,21 +138,59 @@ def findings_for(root: Path) -> list[tuple[str, str]]:
     return findings
 
 
+def signature_params(decl: str) -> tuple[str, ...]:
+    """归一化信号参数表：只保留类型，忽略参数名与文档里的中文注解。"""
+    start = decl.find("(")
+    end = decl.rfind(")")
+    if start >= 0 and end > start:
+        inner = decl[start + 1:end].strip()
+    else:
+        inner = decl.strip()
+    if not inner:
+        return ()
+    parts: list[str] = []
+    depth = 0
+    cur = ""
+    for ch in inner:
+        if ch == "<":
+            depth += 1
+        elif ch == ">":
+            depth -= 1
+        if ch == "," and depth == 0:
+            parts.append(cur)
+            cur = ""
+        else:
+            cur += ch
+    parts.append(cur)
+    result: list[str] = []
+    for part in parts:
+        p = re.sub(r"[\u4e00-\u9fff]+", " ", part)
+        p = re.sub(r"\b(?:const|volatile)\b", " ", p)
+        p = p.replace("&", " ").replace("*", " ")
+        p = re.sub(r"\s+", " ", p).strip()
+        # 去掉尾部参数名（例如 `quint64 generation` → `quint64`）
+        m = re.match(r"^(.*[\s>])([A-Za-z_]\w*)$", p)
+        if m:
+            p = m.group(1).strip()
+        result.append(p.replace(" ", ""))
+    return tuple(result)
+
+
 def doc_signal_findings(root: Path) -> list[str]:
-    """P3-8：文档里的信号名集合必须与 include/net/contracts 完全一致。"""
+    """P3-8/G3：文档里的信号名与参数签名都必须与 include/net/contracts 一致。"""
     doc = root / "docs/ARCHITECTURE.md"
     if not doc.exists():
         return [f"{doc.as_posix()}: 缺少接口面清单"]
     text = strip_comments(doc.read_text(encoding="utf-8", errors="replace"))
     rows = DOC_ROW_RE.findall(text)
-    documented: dict[str, set[str]] = {}
+    documented: dict[str, dict[str, tuple[str, ...]]] = {}
     for service, cell in rows:
-        names: set[str] = set()
+        sigs: dict[str, tuple[str, ...]] = {}
         for token in DOC_SIGNAL_RE.findall(cell):
-            m = re.match(r"([A-Za-z_]\w*)\s*(?:\(|$)", token.strip())
+            m = re.match(r"([A-Za-z_]\w*)\s*(?:\(([^)]*)\))?", token.strip())
             if m:
-                names.add(m.group(1))
-        documented[service] = names
+                sigs[m.group(1)] = signature_params(m.group(2) or "")
+        documented[service] = sigs
 
     findings: list[str] = []
     for service, header_name in SERVICE_HEADER.items():
@@ -160,18 +198,22 @@ def doc_signal_findings(root: Path) -> list[str]:
         if not header.exists():
             findings.append(f"{header.as_posix()}: P3-8 契约头缺失")
             continue
-        code_names = {name for name, _ in SIGNAL_RE.findall(
+        code_sigs = {name: signature_params(params) for name, params in SIGNAL_RE.findall(
             strip_comments(header.read_text(encoding="utf-8", errors="replace")))}
-        doc_names = documented.get(service)
-        if doc_names is None:
+        doc_sigs = documented.get(service)
+        if doc_sigs is None:
             findings.append(f"{doc.as_posix()}: 缺少 {service} 接口面清单行")
             continue
-        missing = sorted(code_names - doc_names)
-        stale = sorted(doc_names - code_names)
+        missing = sorted(set(code_sigs) - set(doc_sigs))
+        stale = sorted(set(doc_sigs) - set(code_sigs))
         if missing:
             findings.append(f"{doc.as_posix()}: {service} 漏列 " + " / ".join(missing))
         if stale:
             findings.append(f"{doc.as_posix()}: {service} 仍列已删除信号 " + " / ".join(stale))
+        for name in sorted(set(code_sigs) & set(doc_sigs)):
+            if code_sigs[name] != doc_sigs[name]:
+                findings.append(f"{doc.as_posix()}: {service}.{name} 参数签名漂移 "
+                                f"(文档 {doc_sigs[name]} / 契约 {code_sigs[name]})")
     return findings
 
 
@@ -181,7 +223,7 @@ def selftest() -> bool:
 signals:
     void midStationNotificationReady(const net::MidStationNotice &notice, const QUrl &url);
     void loginMessage(const QString &message);
-    void downloadFinished(const QUrl &url, const QString &filePath);
+    void downloadFinished(const QUrl &url, const QString &filePath, quint64 roundId);
 """
     bad = good.replace(
         "void midStationNotificationReady(const net::MidStationNotice &notice, const QUrl &url);",
@@ -220,7 +262,7 @@ signals:
             (contracts / SERVICE_HEADER[service]).write_text("signals:\n", encoding="utf-8")
             other.append(f"| `{service}` |  |")
         arch.write_text("| 契约 | 事实信号 |\n| --- | --- |\n"
-                        "| `ILoginService` | `loginSucceeded` / `loginMessage` |\n"
+                        "| `ILoginService` | `loginSucceeded()` / `loginMessage(QString)` |\n"
                         + "\n".join(other) + "\n", encoding="utf-8")
         if doc_signal_findings(root):
             print("SELFTEST: false positive on matching interface surface")
@@ -230,6 +272,13 @@ signals:
                         + "\n".join(other) + "\n", encoding="utf-8")
         if not doc_signal_findings(root):
             print("SELFTEST: missed stale/missing signals in ARCHITECTURE.md")
+            return False
+        # G3：只比名字不比参数签名会漏掉 generation 等参数漂移。
+        arch.write_text("| 契约 | 事实信号 |\n| --- | --- |\n"
+                        "| `ILoginService` | `loginSucceeded()` / `loginMessage()` |\n"
+                        + "\n".join(other) + "\n", encoding="utf-8")
+        if not doc_signal_findings(root):
+            print("SELFTEST: missed parameter signature drift in ARCHITECTURE.md")
             return False
     return True
 

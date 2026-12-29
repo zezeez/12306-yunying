@@ -53,6 +53,7 @@ enum class FailureReason
     NotEnoughTicket,     // 余票不足以覆盖全部乘车人（且未开启余票不足提交）
     NoSeatBookable,      // 选中的席别在该车次上都没有票
     UnsupportedSeatType, // 席别没有对应的提交码
+    PassengerIdentityMismatch, // picks 非空但乘车人身份匹配失败，无法生成提交串
 };
 
 // 选中的一个席别：这一格是哪个席别、有多少票、这次为提交取了几张。
@@ -139,6 +140,7 @@ struct AnalysisResult
     // 命名与 TrainNoDialog::hasTrain() 刻意错开：界面层禁止出现对话框方法名，
     // 这里的访问器若也叫 hasTrain()，静态门禁分不清二者，会逼着人放宽规则。
     bool hasSelectedTrain() const { return train.valid; }
+    // 唯一结论出口：选到车、无失败原因、且提交串与选座/匹配数一致才算成功。
     bool ok() const { return failure == FailureReason::None && train.valid; }
 };
 

@@ -86,69 +86,85 @@ QString SupportClient::fileNameFromUrl(const QUrl &url)
     return name;
 }
 
-void SupportClient::downloadFile(const QString &fileUrl)
+void SupportClient::downloadFile(const QString &fileUrl, quint64 roundId)
 {
     if (!requireNetworkThread("downloadFile")) {
         return;
     }
     QUrl url(fileUrl);
     m_downloadPath.clear();
-    // R2-P1-08：新一轮的 reply 指针会替换 downloadReply，旧回包因身份不符被丢弃。
+    // T8/C6：每一轮独立代次与子目录；重定向后的终态按轮次身份收敛，
+    // 旧轮迟到回包既不能删新文件，也不能误报新轮失败。
+    const quint64 serial = m_downloadRound.begin();
 
-    const QString dir = downloadDirectory();
+    const QString dir = QDir(downloadDirectory()).filePath(QStringLiteral("r%1").arg(serial));
     if (!QDir().mkpath(dir)) {
-        emit downloadFailed(url);
+        emit downloadFailed(url, roundId);
         return;
     }
 
     // 传输层直接流式落盘：整包不进内存，也不再跨线程传一次同样大小的字节。
     // 大小上限由传输层的落盘设备执行——超限即中止传输。
     net::http::HttpRequest request = HttpRequest::anonymousGet(url);
-    request.downloadToPath = QDir(dir).filePath(fileNameFromUrl(url));
+    const QString filePath = QDir(dir).filePath(fileNameFromUrl(url));
+    request.downloadToPath = filePath;
     request.downloadMaxBytes = core::update::kMaxUpdatePackageBytes;
     // 更新包可能有几十 MB：普通接口的 10s 空闲超时对慢链路过于激进，
     // 单独给它更宽的窗口；仍然是"无字节流动"超时，不是总时长上限。
     request.transferTimeoutMs = 60000;
-    m_downloadPath = request.downloadToPath;
+    m_downloadPath = filePath;
+    m_downloadHandle = std::make_shared<net::http::RequestHandle>();
+    m_downloadHandle->setHopWatcher([this, serial](QNetworkReply *reply) {
+        if (!m_downloadRound.isCurrent(serial) || reply == nullptr) {
+            return;
+        }
+        connect(reply, &QNetworkReply::downloadProgress, this,
+                [this, serial](qint64 received, qint64 total) {
+                    downloadProgress(received, total, serial);
+                });
+    });
+    request.handle = m_downloadHandle;
 
-    downloadReply = http().send(request, [this](QNetworkReply *reply_) { downloadFileReply(reply_); });
-    if (downloadReply) {
-        connect(downloadReply, &QNetworkReply::downloadProgress,
-                this, &SupportClient::downloadProgress);
-        emit downloadProgressInitialized(0, QDateTime::currentSecsSinceEpoch());
-    }
+    http().send(request, [this, serial, filePath, roundId](QNetworkReply *reply_) {
+        downloadFileReply(reply_, serial, filePath, roundId);
+    });
+    emit downloadProgressInitialized(0, QDateTime::currentSecsSinceEpoch());
 }
 
-void SupportClient::downloadFileReply(QNetworkReply *reply)
+void SupportClient::downloadFileReply(QNetworkReply *reply, quint64 serial,
+                                      const QString &filePath, quint64 roundId)
 {
-    // R2-P1-08：只认当前这一轮的回包。取消后新 downloadFile 会把 downloadReply
-    // 指向新 reply；旧轮回包到达时指针不匹配，直接忽略——它携带的 m_downloadPath
-    // 语义已属于新轮，绝不能拿旧回包去删新文件、删新路径或误报新轮失败。
-    if (reply != downloadReply.data()) {
+    // T8：按值冻结的轮次身份，不再比对首跳 reply 指针；重放后的终态也能送达。
+    if (!m_downloadRound.isCurrent(serial)) {
         return;
     }
     // 落盘失败、写盘出错、超过大小上限：这几种情况 reply 的 error 都不是
     // NoError，checkReplyOk 会把它们判成失败。
     const core::ReplyResult replyCheck = http().checkReplyOk(reply);
     if (!replyCheck.isOk()) {
-        // 半截文件没有用处：删掉，别让它留在磁盘上。
-        if (!m_downloadPath.isEmpty()) {
-            QFile::remove(m_downloadPath);
+        // 半截文件没有用处：只删本轮路径，不影响新一轮在途包。
+        if (!filePath.isEmpty()) {
+            QFile::remove(filePath);
         }
-        m_downloadPath.clear();
-        emit downloadFailed(reply->url());
+        if (m_downloadPath == filePath) {
+            m_downloadPath.clear();
+        }
+        emit downloadFailed(reply->url(), roundId);
         return;
     }
-    if (m_downloadPath.isEmpty() || !QFile::exists(m_downloadPath)) {
-        emit downloadFailed(reply->url());
+    if (filePath.isEmpty() || !QFile::exists(filePath)) {
+        emit downloadFailed(reply->url(), roundId);
         return;
     }
 
-    emit downloadFinished(reply->url(), m_downloadPath);
+    emit downloadFinished(reply->url(), filePath, roundId);
 }
 
-void SupportClient::downloadProgress(qint64 bytesReceived, qint64 bytesTotal)
+void SupportClient::downloadProgress(qint64 bytesReceived, qint64 bytesTotal, quint64 serial)
 {
+    if (!m_downloadRound.isCurrent(serial)) {
+        return;
+    }
     emit downloadProgressUpdated(bytesReceived, bytesTotal);
 }
 
@@ -157,7 +173,9 @@ void SupportClient::cancelDownload()
     if (!requireNetworkThread("cancelDownload")) {
         return;
     }
-    if (downloadReply) {
-        downloadReply->abort();
+    m_downloadRound.invalidate();
+    if (m_downloadHandle) {
+        m_downloadHandle->abortActive();
+        m_downloadHandle.reset();
     }
 }

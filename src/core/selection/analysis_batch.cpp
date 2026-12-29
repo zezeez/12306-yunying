@@ -93,7 +93,8 @@ FlowCommands buildFlowCommands(const TicketQueryAnalysis &analysis,
             analysisResult.hasSelectedTrain() ? analysisResult.train.index : -1;
         if (trainNoIdx >= 0 && trainNoIdx < availableTrain.size()) {
             const SubmitInfo &submit = analysisResult.submit;
-            if (!submit.submitTicketInfo.isEmpty() && !submit.oldPassengerTicketInfo.isEmpty()) {
+            if (outcome.ticket.ok() && !submit.submitTicketInfo.isEmpty() &&
+                !submit.oldPassengerTicketInfo.isEmpty()) {
                 const QStringList &row = availableTrain[trainNoIdx];
                 SubmitTicketDraft &draft = commands.submitDraft;
                 draft.trainCode = row[ESTATIONTRAINCODE];
@@ -128,15 +129,20 @@ FlowCommands buildFlowCommands(const TicketQueryAnalysis &analysis,
                 commands.submitBedMiddle = choice.bedMiddle;
                 commands.submitBedHigh = choice.bedHigh;
             }
-        } else if (request.ticketSnapshot.context.grabSetting.queryMidStation &&
-                   request.requeryMidStation) {
-            // 分析未命中且本轮允许补查：用发起时冻结的选择组装经停查询命令。
-            commands.hasMidStationRequery = true;
-            commands.midSelectedTrains = request.ticketSnapshot.context.selectedTrainList;
-            commands.midTrainNoMap = request.trainNoMap;
-            commands.midSelectedSeatTypes = request.seatTypes;
-            commands.midPassengerCount = request.ticketSnapshot.context.passengers.size();
         }
+    }
+
+    // 无票时自动补查沿途车站：以抢票模式 + 购票开关 + 换条件标志为门控，
+    // 不依赖 ticketAttempted（canBooking==0 时 wantTicket 为 false，永远进不了
+    // 上面的分支）。只有本轮没有生成购票草稿时才补查，避免重复请求。
+    if (!commands.hasSubmit && request.grabMode &&
+        request.ticketSnapshot.context.grabSetting.queryMidStation &&
+        request.requeryMidStation) {
+        commands.hasMidStationRequery = true;
+        commands.midSelectedTrains = request.ticketSnapshot.context.selectedTrainList;
+        commands.midTrainNoMap = request.trainNoMap;
+        commands.midSelectedSeatTypes = request.seatTypes;
+        commands.midPassengerCount = request.ticketSnapshot.context.passengers.size();
     }
 
     return commands;

@@ -107,6 +107,11 @@ void MidTrainQuery::queryTimeout()
         }
         return;
     }
+    // C3：最后一个待查站出队后 m_pendingStations 为空，但站余票回包仍可能在途；
+    // 此时不得推进下一车次，否则站表回包覆写共享成员、旧余票按新车次解释。
+    if (m_stationInFlight) {
+        return;
+    }
     if (m_trainInFlight) {
         return; // 车次站表请求仍在途，等下一拍
     }
@@ -194,7 +199,7 @@ int MidTrainQuery::onStopStationReply(const QVariantMap &data,
 int MidTrainQuery::initStations(const QString &trainCode, const QVector<QString> &stations,
                                 const QString &midName, const QString &midCode)
 {
-    if (!m_pendingStations.isEmpty() || stations.size() < 2) {
+    if (!m_pendingStations.isEmpty() || m_stationInFlight || stations.size() < 2) {
         return -1;
     }
 

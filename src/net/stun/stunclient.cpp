@@ -325,8 +325,19 @@ void StunClient::finish(const QString &ip)
     }
 }
 
+bool StunClient::isPending() const
+{
+    if (!requireNetworkThread("isPending")) {
+        return false;
+    }
+    return m_pending;
+}
+
 void StunClient::abort()
 {
+    if (!requireNetworkThread("abort")) {
+        return;
+    }
     ++m_generation; // 让在途 DNS 回调失效
     if (m_timer) {
         m_timer->stop();

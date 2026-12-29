@@ -25,12 +25,14 @@ MusicController::MusicController(const ConfigData *config, QObject *parent)
 
     m_stopTimer = new QTimer(this);
     m_stopTimer->setSingleShot(true);
-    connect(m_stopTimer, &QTimer::timeout, this, &MusicController::toggle);
+    // T10：到点只停止，不通过 toggle() 重新起播；出错时同步停掉自动停止定时器。
+    connect(m_stopTimer, &QTimer::timeout, this, &MusicController::stopMusic);
 
     // 解码/源错误：复位“正在播放”标志并发出可诊断事实，避免按钮停在“停止音乐”。
     connect(m_player, &QMediaPlayer::errorOccurred, this,
             [this](QMediaPlayer::Error error, const QString &errorString) {
                 Q_UNUSED(error)
+                m_stopTimer->stop();
                 if (m_playing) {
                     m_playing = false;
                     emit playingChanged(false);

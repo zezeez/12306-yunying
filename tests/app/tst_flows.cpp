@@ -59,6 +59,10 @@ private slots:
     // A1：请求组装是纯函数，不依赖 QWidget。
     void queryRequestBuilderFreezesConfigAndSelection();
     void flowCommandsBuiltFromFrozenSelection();
+    // M4：无票（ticketAttempted=false）时仍允许按抢票开关 + 换条件标志补查沿途站。
+    void midStationRequeryAllowedWhenNoTicketAttempted();
+    // C4：买长场景的 extraStations 为负，文案须显示正数站数。
+    void midStationMessageUsesAbsoluteStationCounts();
     void upgradeLauncherStartsDetached();
 };
 
@@ -1281,6 +1285,47 @@ void FlowTest::flowCommandsBuiltFromFrozenSelection()
     QVERIFY(noSeat.hasSubmit);
     QVERIFY(noSeat.submitSeats.isEmpty());
     QCOMPARE(noSeat.submitBedLow, 0);
+}
+
+void FlowTest::midStationRequeryAllowedWhenNoTicketAttempted()
+{
+    core::analysis::TicketQueryAnalysis analysis;
+    core::analysis::AnalysisRequest request;
+    request.grabMode = true;
+    request.requeryMidStation = true;
+    request.ticketSnapshot.context.grabSetting.queryMidStation = true;
+    // 无票：canBooking==0 → wantTicket=false → ticketAttempted=false
+    QVERIFY(!analysis.outcome.ticketAttempted);
+    const core::analysis::FlowCommands commands =
+        core::analysis::buildFlowCommands(analysis, request);
+    QVERIFY(commands.hasMidStationRequery);
+    QVERIFY(!commands.hasSubmit);
+
+    // 非抢票或关闭沿途补查时绝不补查。
+    request.grabMode = false;
+    QVERIFY(!core::analysis::buildFlowCommands(analysis, request).hasMidStationRequery);
+    request.grabMode = true;
+    request.requeryMidStation = false;
+    QVERIFY(!core::analysis::buildFlowCommands(analysis, request).hasMidStationRequery);
+}
+
+void FlowTest::midStationMessageUsesAbsoluteStationCounts()
+{
+    net::MidStationNotice notice;
+    notice.trainCode = QStringLiteral("G1");
+    notice.fromStation = QStringLiteral("北京南");
+    notice.toStation = QStringLiteral("上海虹桥");
+    notice.midStation = QStringLiteral("济南西");
+    notice.seats.append(qMakePair(QStringLiteral("二等座"), 5));
+
+    notice.extraStations = -3;
+    const QString buyLonger = app::midStationMessage(notice);
+    QVERIFY(buyLonger.contains(QStringLiteral("多买 3 站")));
+    QVERIFY(!buyLonger.contains(QStringLiteral("-3")));
+
+    notice.extraStations = 2;
+    const QString buyShort = app::midStationMessage(notice);
+    QVERIFY(buyShort.contains(QStringLiteral("补票 2 站")));
 }
 
 QTEST_MAIN(FlowTest)

@@ -48,6 +48,43 @@ void applySeatSelection(AnalysisResult &result, const SeatSelection &seatSelecti
     }
 }
 
+// 唯一结论收口：不允许 "picks 非空但提交串为空" 被当成成功静默吞掉。
+// 选择数（picks.taken 之和）、身份匹配数（submit.seatTypes）、提交串条数
+// 必须三者相等；否则整体判失败并清掉残缺的提交串，终止本轮下单。
+void finalizeSubmitResult(AnalysisResult &result, const SelectionSnapshot &snapshot)
+{
+    if (result.failure != FailureReason::None || result.seatPicks.isEmpty()) {
+        return;
+    }
+    int expected = 0;
+    for (const SeatPick &pick : result.seatPicks) {
+        expected += qMax(0, pick.taken);
+    }
+    expected = qMin(expected, snapshot.context.passengerItems.size());
+    const int matched = result.submit.seatTypes.size();
+    const int submitCount = result.submit.submitTicketInfo.isEmpty()
+        ? 0 : result.submit.submitTicketInfo.split(QLatin1Char('_'), Qt::SkipEmptyParts).size();
+    const int oldCount = result.submit.oldPassengerTicketInfo.isEmpty()
+        ? 0 : result.submit.oldPassengerTicketInfo.split(QLatin1Char('_'), Qt::SkipEmptyParts).size();
+
+    if (expected > 0 &&
+        (matched != expected || submitCount != expected || oldCount != expected)) {
+        result.failure = result.submit.unsupportedSeatTypes.isEmpty()
+            ? FailureReason::PassengerIdentityMismatch
+            : FailureReason::UnsupportedSeatType;
+        result.submit.submitTicketInfo.clear();
+        result.submit.oldPassengerTicketInfo.clear();
+        result.submit.seatTypes.clear();
+        return;
+    }
+    if (expected == 0 && (result.submit.submitTicketInfo.isEmpty() ||
+                          !result.submit.unsupportedSeatTypes.isEmpty())) {
+        result.failure = result.submit.unsupportedSeatTypes.isEmpty()
+            ? FailureReason::PassengerIdentityMismatch
+            : FailureReason::UnsupportedSeatType;
+    }
+}
+
 } // namespace
 
 AnalysisResult analyze(const SelectionSnapshot &snapshot)
@@ -87,9 +124,7 @@ AnalysisResult analyze(const SelectionSnapshot &snapshot)
     AnalysisEvent submitEvent;
     submitEvent.kind = AnalysisEvent::Kind::SubmitInfoGenerated;
     result.events.append(submitEvent);
-    if (result.submit.submitTicketInfo.isEmpty() && !result.submit.unsupportedSeatTypes.isEmpty()) {
-        result.failure = FailureReason::UnsupportedSeatType;
-    }
+    finalizeSubmitResult(result, snapshot);
     return result;
 }
 

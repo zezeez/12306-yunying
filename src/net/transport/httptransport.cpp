@@ -126,7 +126,10 @@ void HttpTransport::attachFileWriter(
     }
     if (!writer->openForWrite()) {
         writer->deleteLater();
-        reply->abort();
+        // T9：不能在 send() 返回前同步 abort()——Qt 会同步派发 finished 并回调
+        // 业务 handler，此时调用方尚未拿到 reply/handle 身份，终态会被静默丢弃。
+        QMetaObject::invokeMethod(reply, [reply]() { reply->abort(); },
+                                  Qt::QueuedConnection);
         return;
     }
     // 只有 200 的响应体才是下载物：重定向提示与错误页必须丢掉，

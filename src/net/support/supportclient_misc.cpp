@@ -9,6 +9,7 @@
 #include "core/domain/station_name_version.h"
 
 #include <QFile>
+#include <QSaveFile>
 #include <QFutureWatcher>
 #include <QNetworkReply>
 #include <QUrl>
@@ -27,6 +28,10 @@ void SupportClient::getStationNameTxt()
     if (!requireNetworkThread("getStationNameTxt")) {
         return;
     }
+    if (m_stationNameFetching) {
+        return;
+    }
+    m_stationNameFetching = true;
     QUrl url(_(STATIONNAMEURL STATIONNAMEVERSION));
 
     http().send(HttpRequest::get(url), [this](QNetworkReply *reply_) { getStationNameTxtReply(reply_); });
@@ -34,6 +39,8 @@ void SupportClient::getStationNameTxt()
 
 void SupportClient::getStationNameTxtReply(QNetworkReply *reply)
 {
+    // 单飞标记在任意回包终态都复位，坏缓存才能触发重下。
+    m_stationNameFetching = false;
     const core::ReplyResult replyCheck = http().checkReplyOk(reply);
     if (!replyCheck.isOk()) {
         return;
@@ -61,12 +68,16 @@ void SupportClient::getStationNameTxtReply(QNetworkReply *reply)
             [this, watcher]() {
                 const StationDirectory dir = watcher->result();
                 watcher->deleteLater();
-                emitStationNames(dir);
+                // 坏响应（限流页/维护页）不发布空目录，避免覆盖已有效果。
+                if (!dir.isEmpty()) {
+                    emitStationNames(dir);
+                }
             });
     watcher->setFuture(QtConcurrent::run([text, fileName, shouldSave, logPtr]() {
         const StationDirectory dir = parseStationDirectory(text);
-        if (shouldSave) {
-            // saveStationNameFile 只用 QFile + LogBus，不碰线程亲和对象，工作线程调用安全。
+        // T5：解析并校验目录非空后才原子落盘；坏响应绝不写入缓存。
+        if (shouldSave && !dir.isEmpty()) {
+            // saveStationNameFile 只用 QSaveFile + LogBus，不碰线程亲和对象，工作线程调用安全。
             SupportClient::saveStationNameFile(fileName, text, logPtr);
         }
         return dir;
@@ -82,14 +93,20 @@ void SupportClient::emitStationNames(const StationDirectory &dir)
 void SupportClient::saveStationNameFile(const QString &fileName, const QByteArray &text,
                                         core::LogBus *log)
 {
-    QFile file(fileName);
-
-    if (file.open(QFile::WriteOnly)) {
-        file.write(text);
-        file.close();
-    } else if (log != nullptr) {
-        // LogBus::post 自身会把跨线程调用排队回 LogBus 线程，工作线程直接调用安全。
-        log->post(core::logLine() << "Could not open file " << file.fileName() << " to write");
+    // T5：QSaveFile 临时文件 + commit 原子替换；写盘失败/截断不会留下半截缓存。
+    QSaveFile file(fileName);
+    if (!file.open(QFile::WriteOnly)) {
+        if (log != nullptr) {
+            log->post(core::logLine() << "Could not open file " << file.fileName() << " to write");
+        }
+        return;
+    }
+    if (file.write(text) != text.size() || !file.commit()) {
+        file.cancelWriting();
+        if (log != nullptr) {
+            log->post(core::logLine() << "Could not commit station directory cache "
+                                      << file.fileName());
+        }
     }
 }
 
@@ -197,12 +214,15 @@ void SupportClient::publishStationNamesFromFile(const QString &filePath)
 
     auto *watcher = new QFutureWatcher<StationDirectory>(this);
     connect(watcher, &QFutureWatcher<StationDirectory>::finished, this,
-            [this, watcher]() {
+            [this, watcher, filePath]() {
                 const StationDirectory dir = watcher->result();
                 watcher->deleteLater();
-                // 文件打不开时工作线程返回空目录：与旧实现"打不开就不发布"一致。
                 if (!dir.isEmpty()) {
                     emitStationNames(dir);
+                } else {
+                    // T5：坏缓存/截断文件视为缓存缺失，删掉并触发重新下载自愈。
+                    QFile::remove(filePath);
+                    emit stationCacheInvalidated();
                 }
             });
     watcher->setFuture(QtConcurrent::run([filePath]() -> StationDirectory {

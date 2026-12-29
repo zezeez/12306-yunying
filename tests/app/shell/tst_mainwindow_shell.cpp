@@ -77,7 +77,7 @@ class FakeSupportService : public ISupportService
 {
 public:
     void checkUpdate() override {}
-    void downloadFile(const QString &) override {}
+    void downloadFile(const QString &, quint64) override {}
     void cancelDownload() override {}
     void sendWxNotify(const QString &, const QString &, quint64) override {}
     void queryWxNotifyStatus(const QString &, const QString &, quint64) override {}
@@ -466,7 +466,13 @@ void ShellSmokeTest::sessionExpiredReportsSessionLossAndRestoresLoginButton()
     core::LogBus logBus;
     configService.setValue(core::kMainWindowGeometry, QByteArray());
 
-    net::NetworkExecutor executor;
+    // R2-P0-01：用独立网络线程承载 executor，真实验证 logoutSucceeded 发出后
+    // stopTicketFlows/reportSessionLost 被投递到网络线程执行（同线程 executor
+    // 与无线程断言的 fake 会掩盖这类回归）。
+    QThread netThread;
+    net::NetworkExecutor *executor = new net::NetworkExecutor;
+    executor->moveToThread(&netThread);
+    netThread.start();
     NetMetrics metrics;
     FakeSupportService support;
     FakeLoginService login;
@@ -474,7 +480,7 @@ void ShellSmokeTest::sessionExpiredReportsSessionLossAndRestoresLoginButton()
     FakeQueryService query;
     FakeOrderFlowService orderFlow;
 
-    MainWindow window(&executor, &metrics, &logBus, &support, &login, &pay,
+    MainWindow window(executor, &metrics, &logBus, &support, &login, &pay,
                       &query, &orderFlow, &config, configService, nullptr);
     window.show();
 
@@ -490,6 +496,8 @@ void ShellSmokeTest::sessionExpiredReportsSessionLossAndRestoresLoginButton()
     // L49：乘车人查询发现 sessionExpired -> AppController 停抓票并向网络线程投递 reportSessionLost。
     emit query.sessionExpired();
     QTRY_COMPARE_WITH_TIMEOUT(login.sessionLostCalls, 1, 3000);
+    // R2-P0-01：断言 reportSessionLost 确实在网络线程执行，而非 GUI 线程。
+    QCOMPARE(login.lastSessionLostThread, static_cast<QThread *>(&netThread));
 
     // LoginClient::reportSessionLost 随后发出 loginStateLost -> 界面切回“登录”而非停在“注销”。
     emit login.loginStateLost();
@@ -497,6 +505,10 @@ void ShellSmokeTest::sessionExpiredReportsSessionLossAndRestoresLoginButton()
                              && hasButtonWithText(&window, QStringLiteral("登录")), 3000);
 
     window.hide();
+    executor->markShutdown();
+    QMetaObject::invokeMethod(executor, &QObject::deleteLater, Qt::BlockingQueuedConnection);
+    netThread.quit();
+    netThread.wait();
 }
 
 void ShellSmokeTest::versionDialogEscCloseAndEnterAllSettleFalse()

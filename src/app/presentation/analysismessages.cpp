@@ -2,6 +2,7 @@
 
 #include "core/domain/literals.h"
 #include "core/domain/ticket_count.h"
+#include <QtGlobal>
 
 namespace app {
 
@@ -53,6 +54,27 @@ QString ticketText(int ticketCount)
 QStringList analysisMessages(const core::analysis::AnalysisResult &result)
 {
     QStringList messages;
+    // 失败是唯一结论：不让 "picks 非空但提交串为空" 只留几条跳过提示而静默过关。
+    if (!result.ok()) {
+        switch (result.failure) {
+        case core::analysis::FailureReason::PassengerIdentityMismatch:
+            messages.append(_("本轮选车失败：乘车人身份无法唯一匹配，未生成提交串，请重新选择乘车人"));
+            break;
+        case core::analysis::FailureReason::UnsupportedSeatType:
+            messages.append(_("本轮选车失败：所选席别没有对应的提交码，未生成提交串"));
+            break;
+        case core::analysis::FailureReason::NoSeatBookable:
+            messages.append(_("本轮选车失败：所选车次没有可提交的席别"));
+            break;
+        case core::analysis::FailureReason::NoTrainMatched:
+        case core::analysis::FailureReason::TrainNotFound:
+        case core::analysis::FailureReason::NotEnoughTicket:
+            messages.append(_("本轮选车失败：没有满足条件的车次或余票不足"));
+            break;
+        case core::analysis::FailureReason::None:
+            break;
+        }
+    }
     for (const AnalysisEvent &event : result.events) {
         switch (event.kind) {
         case AnalysisEvent::Kind::TrainRuleApplied:
@@ -129,10 +151,11 @@ QString midStationMessage(const net::MidStationNotice &notice)
         message.append(_("%1余票<font color=\"#ff0000\">%2</font>，")
                            .arg(seat.first, ticketText(seat.second)));
     }
+    // C4：负数表示"比到达站多买的站数"，文案必须取绝对值，不能显示"多买 -N 站"。
     if (notice.extraStations < 0) {
         message.append(_("比到达站 %1 <font color=\"#ff0000\">多买 %2 站</font>，")
                            .arg(notice.midStation)
-                           .arg(notice.extraStations));
+                           .arg(qAbs(notice.extraStations)));
     } else {
         message.append(_("比到达站 %1 需<font color=\"#ff0000\">补票 %2 站</font>，")
                            .arg(notice.midStation)

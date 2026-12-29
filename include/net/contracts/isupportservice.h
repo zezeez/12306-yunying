@@ -3,6 +3,7 @@
 
 #include <QByteArray>
 #include <QObject>
+#include <cstdint>
 #include <QString>
 class QNetworkReply;
 #include <QUrl>
@@ -32,7 +33,9 @@ public:
     ~ISupportService() override = default;
 
     virtual void checkUpdate() = 0;
-    virtual void downloadFile(const QString &fileUrl) = 0;
+    // roundId 由调用方冻结并随终态原样带回：取消后立即重开时，旧轮迟到回包
+    // 不会作用到新一轮的落盘文件（T8/C2/C6）。
+    virtual void downloadFile(const QString &fileUrl, quint64 roundId) = 0;
     virtual void cancelDownload() = 0;
     // requestId 由界面层分配并随回执原样带回：迟到回包只能影响发起它的那一轮。
     virtual void sendWxNotify(const QString &sendKey, const QString &msg,
@@ -48,13 +51,13 @@ signals:
     // 更新检查结果（无需更新 / 有新版本 / 检查出错）。
     void updateInfoReceived(const core::UpdateInfo &info);
     void downloadProgressInitialized(qint64 receivedBytes, qint64 lastTime);
-    void downloadFailed(const QUrl &url);
-    // 下载完成：给出落盘文件的路径。
+    void downloadFailed(const QUrl &url, quint64 roundId);
+    // 下载完成：给出落盘文件的路径与发起时冻结的轮次号。
     //
     // 旧实现传的是整包内容（QByteArray）——更新包上百 MB 时，跨线程传一次
     // 就是一次同样大小的拷贝，接收方还要再写一遍盘。改成直接落盘：传输层
     // 把数据流写进文件，这里只交出路径。
-    void downloadFinished(const QUrl &url, const QString &filePath);
+    void downloadFinished(const QUrl &url, const QString &filePath, quint64 roundId);
     void downloadProgressUpdated(qint64 bytesReceived, qint64 bytesTotal);
     // 车站目录已就绪：正文在 net 层解析成 core 的值类型，app 只装 completer。
     // 传原始 QByteArray 会让 app 解析完再调 installStationDirectory 回灌 net，

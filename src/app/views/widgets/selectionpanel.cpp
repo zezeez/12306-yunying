@@ -104,6 +104,7 @@ SelectionPanel::SelectionPanel(net::NetworkExecutor *executor, IQueryService *qu
             this, &SelectionPanel::refreshSummaries);
     connect(m_seatDialog, &SeatDialog::seatSelectionChanged, this, [this]() {
         // 座位/铺位也纳入唯一快照：不再等查询时临时去对话框里读。
+        m_syncingSeatFromDialog = true;
         m_selectionModel->beginBatch();
         for (QChar code : core::SeatTypeCatalog::reservableSubmitCodes()) {
             app::SeatChoice choice;
@@ -114,7 +115,16 @@ SelectionPanel::SelectionPanel(net::NetworkExecutor *executor, IQueryService *qu
             m_selectionModel->setSeatChoice(code, choice);
         }
         m_selectionModel->endBatch();
+        m_syncingSeatFromDialog = false;
         refreshSeatTips();
+    });
+    // 模型是唯一真相源：会话切换/外部清空时由快照重绘对话框，且过滤掉
+    // 本次同步源为 SeatDialog 的回会事件。
+    connect(m_selectionModel, &SelectionModel::seatChoicesChanged, this, [this]() {
+        if (m_syncingSeatFromDialog) {
+            return;
+        }
+        m_seatDialog->applyFromSnapshot(m_selectionModel->snapshot().seatChoices);
     });
     connect(m_selectionModel, &SelectionModel::passengersChanged, this, &SelectionPanel::refreshSeatTips);
     // 选择模型是唯一数据源，变化直接推给网络线程。
@@ -334,6 +344,10 @@ void SelectionPanel::clearForSessionChange()
     // H4：抢票锁定态下 clearPassenger() 会被 isEdit 门控吞掉，必须走强制清空。
     m_passengerDialog->clearPassengerForced();
     m_selectionModel->clearForSessionChange();
+    // 对话框不是第二真相源：模型清空后由快照重绘座位/铺位与席别列表，
+    // 避免界面显示上一账号的选择、而提交快照为空或回灌旧勾选。
+    m_seatDialog->applyFromSnapshot(m_selectionModel->snapshot().seatChoices);
+    m_seatTypeDialog->renderFromSnapshot(m_selectionModel->seatTypes());
     pushSelectedPassengersToNet();
     refreshSummaries();
 }

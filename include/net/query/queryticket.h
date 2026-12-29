@@ -99,9 +99,9 @@ private:
     void leftTicketInitReply(QNetworkReply *reply);
     void queryTicketReply(const TicketQueryContextPtr &ctx, QNetworkReply *reply);
     void queryTrainStopStationReply(QNetworkReply *reply, quint64 serial);
-    void getPassengerInfoReply(QNetworkReply *reply);
-    // R2-P1-10：发起乘车人请求时冻结的会话代次，回包入口校验未变才处理。
-    quint64 m_passengerEpoch = 0;
+    // R2-P1-10：epoch 按值冻结在请求闭包里，绝不放共享成员，
+    // 避免后发请求覆盖 earlier 回包的代次校验。
+    void getPassengerInfoReply(QNetworkReply *reply, quint64 epoch);
     void queryScNameReply(QNetworkReply *reply, quint64 serial, quint64 generation);
     void queryAllCacheSaleTimeReply(QNetworkReply *reply, quint64 serial, quint64 generation);
     void queryLcTimeReply(QNetworkReply *reply, quint64 serial, quint64 generation);

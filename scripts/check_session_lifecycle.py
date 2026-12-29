@@ -141,10 +141,12 @@ def findings(root: Path) -> list[str]:
 
     # N34：订单终态/stopAndReset 清上下文。
     order = strip_comments((root / "src/net/orderflow/orderflowcontroller.cpp").read_text(encoding="utf-8"))
-    for sig in ("void OrderFlowController::stopAndReset", "void OrderFlowController::onTerminal"):
+    for sig in ("void OrderFlowController::stopAndReset",
+                "void OrderFlowController::onTerminal",
+                "bool OrderFlowController::completeOrderSuccess"):
         body = function_body(order, sig)
         if "m_context.clear()" not in body:
-            problems.append(f"orderflowcontroller.cpp {sig}: 未清 m_context（N34）")
+            problems.append(f"orderflowcontroller.cpp {sig}: 未清 m_context（N34/M5）")
 
     # N36：SessionData 清理入口与调用点。
     sd_h = (root / "include/core/session/sessiondata.h").read_text(encoding="utf-8")

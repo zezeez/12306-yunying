@@ -8,6 +8,7 @@
 #include "net/contracts/iqueryservice.h"
 
 #include <QList>
+#include <QThread>
 #include <QMap>
 #include <QSet>
 #include <QString>
@@ -22,6 +23,8 @@ public:
     int logoutCalls = 0;
     int loginConfCalls = 0;
     int sessionLostCalls = 0;
+    // R2-P0-01：记录 reportSessionLost 实际执行线程，供跨线程验收断言。
+    QThread *lastSessionLostThread = nullptr;
     int pauseQrPollingCalls = 0;
     int resumeQrPollingCalls = 0;
     int exitQrPollingCalls = 0;
@@ -37,7 +40,11 @@ public:
     {
         emit loginProbeFailed(core::FeedbackMessage{text, core::FeedbackSeverity::Error, true});
     }
-    void reportSessionLost() override { ++sessionLostCalls; }
+    void reportSessionLost() override
+    {
+        lastSessionLostThread = QThread::currentThread();
+        ++sessionLostCalls;
+    }
     void onLogin() override {}
     void onSmsVerificationLogin(const QString &) override {}
     void createQrCode() override {}

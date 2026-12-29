@@ -392,7 +392,16 @@ private:
     // H-1：客户端结束 → 把已缓存的请求尾包写给上游（不 abort 丢弃），再收尾。
     void finishClient(const std::shared_ptr<Tunnel> &tunnel)
     {
-        if (tunnel->state == Tunnel::State::Rejected || tunnel->state == Tunnel::State::Closing) {
+        if (tunnel->state == Tunnel::State::Rejected) {
+            return;
+        }
+        // 上游先关闭时隧道已进入 Closing：客户端随后关闭必须能走到 cleanup，
+        // 否则每个正常结束的隧道都会永久留在 m_tunnels 里泄漏两个 socket。
+        if (tunnel->state == Tunnel::State::Closing) {
+            tunnel->clientClosed = true;
+            if (tunnel->upstreamClosed) {
+                cleanup(tunnel, false);
+            }
             return;
         }
         tunnel->state = Tunnel::State::Closing;

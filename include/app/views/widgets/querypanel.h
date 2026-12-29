@@ -118,6 +118,10 @@ private slots:
     void onSwapClicked();
 
 private:
+    // 站点三字码唯一变更入口：经 ConfigService 写入派生状态并同步缓存，
+    // 返回是否相对上一次已发事实发生变化；所有调用点共用此口径，
+    // 避免异步补齐后缓存漂移导致重复 selectionChanged 清空结果。
+    bool updateStationCodes(const QString &fromCode, const QString &toCode);
     void syncDateChips(const QDate &date);
     void refreshQueryButtonAppearance();
     void syncMoreMenuFromState();

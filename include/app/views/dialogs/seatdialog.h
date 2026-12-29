@@ -7,6 +7,7 @@
 #include <QLabel>
 #include "app/views/widgets/customlabel.h"
 #include "app/views/widgets/bedwidget.h"
+#include "app/state/selection_io.h"
 
 class SeatDialog : public QDialog
 {
@@ -29,6 +30,9 @@ public:
     void exitGrabTicketMode();
     // 传入当前乘车人数：弹窗内显示 "已选 x/N" 并对超出人数给出可见提示。
     void setPassengerCount(int count);
+    // 从 SelectionModel 快照重绘座位/铺位：纯输出，不发 seatSelectionChanged，
+    // 避免"模型 → 对话框 → 模型"的回灌循环。
+    void applyFromSnapshot(const QMap<QChar, app::SeatChoice> &choices);
 
 signals:
     // 已选座数变化：主窗口据此拼"已选 x/乘客数"并写标签。
@@ -51,6 +55,7 @@ private:
     QLabel *m_lockHint = nullptr;      // P1-16：抢票中锁定提示行
     QLabel *m_summaryLabel = nullptr;  // P1-22：已选汇总
     int m_passengerCount = 0;
+    bool m_updatingFromModel = false;  // 快照重绘期间屏蔽回灌
 };
 
 #endif // SEATDIALOG_H

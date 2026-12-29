@@ -322,11 +322,11 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
 
 | 契约 | 事实信号 |
 | --- | --- |
-| `ILoginService` | `loginSucceeded` / `logoutSucceeded` / `loginConfProbed(bool)` / `loginProbeFailed(core::FeedbackMessage)` / `loginProbeRejected` / `qrCodeLoginAvailable(bool)` / `qrCodeLoadingChanged(bool)` / `qrCodeReceived(core::QrCodePayload)` / `qrCodeStatusChanged(int)` / `loginStageChanged(core::LoginStage)` / `loginFlowStateChanged(core::loginflow::LoginFlowState)` / `loginFlowRejected(QString)` / `smsRequestAccepted` / `loginReminderChanged(QString)` / `loginStateLost` / `loginMessage(QString)` |
-| `IQueryService` | `ticketAnalysisReady(core::analysis::TicketQueryAnalysis)` / `flowCommandsReady(core::analysis::FlowCommands)` / `stopStationResultReceived(core::StopStationTable)` / `stopStationFailed(QString)` / `passengerListsUpdated(QList<core::Passenger> 选中, QList<core::Passenger> 未选)` / `saleTimeStationsReceived(core::SaleTimeStations)` / `saleTimeCatalogReceived(core::SaleTimeCatalog)` / `relayTimeListReceived(core::RelayTimeList)` / `sessionExpired` / `queryFailed(quint64 generation, core::FeedbackMessage)` / `passengerNotice(core::FeedbackMessage)` / `passengerRefreshFinished(bool ok)` / `saleTimeQueryFailed(QString)` / `frozenTrainsUpdated(QMap<core::TrainIdentifyKey,int> 剩余秒数)` |
-| `IOrderFlowService` | `orderSucceeded` / `candidateFinished` / `candidateBlocked` / `flowTerminated(core::orderflow::FlowTermination)` / `ticketedNoticeReady(core::notify::TicketedNotice)` / `seatSelectionNotice(QString)` |
+| `ILoginService` | `loginSucceeded()` / `logoutSucceeded()` / `loginConfProbed(bool)` / `loginProbeFailed(core::FeedbackMessage)` / `loginProbeRejected()` / `qrCodeLoginAvailable(bool)` / `qrCodeLoadingChanged(bool)` / `qrCodeReceived(core::QrCodePayload)` / `qrCodeStatusChanged(int)` / `loginStageChanged(core::LoginStage)` / `loginFlowStateChanged(core::loginflow::LoginFlowState)` / `loginFlowRejected(QString)` / `smsRequestAccepted()` / `loginReminderChanged(QString)` / `loginStateLost()` / `loginMessage(QString)` |
+| `IQueryService` | `ticketAnalysisReady(core::analysis::TicketQueryAnalysis)` / `flowCommandsReady(core::analysis::FlowCommands)` / `stopStationResultReceived(core::StopStationTable)` / `stopStationFailed(QString)` / `passengerListsUpdated(QList<core::Passenger> 选中, QList<core::Passenger> 未选)` / `saleTimeStationsReceived(quint64 generation, core::SaleTimeStations)` / `saleTimeCatalogReceived(quint64 generation, core::SaleTimeCatalog)` / `relayTimeListReceived(quint64 generation, core::RelayTimeList)` / `sessionExpired()` / `queryFailed(quint64 generation, core::FeedbackMessage)` / `passengerNotice(core::FeedbackMessage)` / `passengerRefreshFinished(bool ok)` / `saleTimeQueryFailed(quint64 generation, QString)` / `frozenTrainsUpdated(QMap<core::TrainIdentifyKey,int> 剩余秒数)` |
+| `IOrderFlowService` | `orderSucceeded()` / `candidateFinished(bool succeeded, bool onlyCandidate)` / `candidateBlocked()` / `flowTerminated(core::orderflow::FlowTermination)` / `ticketedNoticeReady(core::notify::TicketedNotice)` / `seatSelectionNotice(QString)` |
 | `IPayService` | `paymentPageReady(QUrl)` / `paymentStateChanged(core::payflow::PayFlowState)` / `paymentFinished(core::payflow::PayFlowState, QString, QString)` |
-| `ISupportService` | `wxNotifyReplyReceived(core::WxNotifyReply)` / `wxNotifyStatusReceived(core::WxNotifyStatus)` / `updateInfoReceived(core::UpdateInfo)` / `downloadProgressInitialized` / `downloadFailed` / `downloadFinished` / `downloadProgressUpdated` / `stationNamesReceived(StationDirectory)` / `midStationNotificationReady(net::MidStationNotice,QUrl)` |
+| `ISupportService` | `wxNotifyReplyReceived(core::WxNotifyReply)` / `wxNotifyStatusReceived(core::WxNotifyStatus)` / `updateInfoReceived(core::UpdateInfo)` / `downloadProgressInitialized(qint64, qint64)` / `downloadFailed(QUrl, quint64)` / `downloadFinished(QUrl, QString, quint64)` / `downloadProgressUpdated(qint64, qint64)` / `stationNamesReceived(StationDirectory)` / `midStationNotificationReady(net::MidStationNotice,QUrl)` |
 
 三条规则：
 
@@ -633,8 +633,10 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
   `publish()`，`MainWindow` 构造时取一次 `m_config`，之后通过构造参数交给
   `SettingDialog`/`TrainNoDialog`/`SeatTypeDialog`/`PassengerDialog`/`LoginDialog`/
   `SellTimeQueryDialog`、`SelectionPanel` 与 `SessionFlow`（`MainWindow` 自己也从构造函数
-  拿 `ConfigData *`）。`src/app` 里 `AppConfig::instance()` 只剩 `main.cpp:51` 与
-  `main.cpp:69` 两处，都在组合根。彻底去掉单例需要引入配置服务定位器，暂缓。
+  拿 `ConfigData *`）。  `src/app` 里 `AppConfig::instance()` 仍出现在组合根 `appruntime.cpp`（66/87/93/106/226，
+  发布/快照/ensureFresh/构造 ConfigData/提交），`ConfigService::setStationCodes()` 也经
+  `AppConfig::instance().data()` 同步派生站码（`config_service.cpp:104`）；
+  单例尚未完全收敛到 `main.cpp`。彻底去掉单例需要引入配置服务定位器，暂缓。
 - ~~`OrderFlowImpl`/`QueryTicket` 由 `NetHelper` 持有与构造~~：已解决。两者都由
   `net::NetworkStack` 按依赖顺序构造，域类之间只通过 `ILoginService`/`IQueryService`/
   `IPayService` 与注入的回调协作。

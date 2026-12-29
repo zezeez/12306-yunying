@@ -189,6 +189,7 @@ void NotificationService::sendTicketedNotification(const core::notify::TicketedN
     // I82：打开出票通知投递窗口，渠道结果才能汇总到主窗口成功横幅。
     // 30s 兜底关闭窗口，避免某渠道回执丢失后影响后续测试发送。
     m_ticketedDelivery = true;
+    m_ticketedChannels = {QStringLiteral("微信"), QStringLiteral("邮件")};
     m_ticketedDeliveryTimer.start();
     // 文案在这里生成：net 只交出事实，模板与渠道切换不影响协议层。
     sendWxNotify(ticketedMessage(notice, m_config->paySetting.activePay));
@@ -210,8 +211,13 @@ void NotificationService::reportDelivery(const QString &channel, bool success,
         m_log->post(QStringLiteral("[%1] %2").arg(channel, message),
                     success ? core::LogBus::LevelInfo : core::LogBus::LevelError);
     }
-    if (m_ticketedDelivery) {
+    // 只汇总本轮出票窗口实际发起且尚未收口的渠道；窗口内测试发送不再被误报。
+    if (m_ticketedDelivery && m_ticketedChannels.remove(channel) > 0) {
         emit deliveryResult(channel, success, message, true);
+        if (m_ticketedChannels.isEmpty()) {
+            m_ticketedDelivery = false;
+            m_ticketedDeliveryTimer.stop();
+        }
     }
 }
 

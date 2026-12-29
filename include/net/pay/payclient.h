@@ -4,6 +4,8 @@
 #include "core/flow/request_token.h"
 #include "net/contracts/ipayservice.h"
 #include "net/common/protocolclient.h"
+#include "net/transport/http_request.h"
+#include "net/transport/request_handle.h"
 
 #include <QObject>
 #include <QString>
@@ -29,6 +31,7 @@ public:
     // IPayService
     void queryNoCompleteOrder() override;
     void cqueryQueue() override;
+    void cancelManualPayQuery() override;
     void warmPublicIp() override;
     void payAfterOrderSucceeded() override;
     void payAfterCandidateSucceeded() override;
@@ -117,6 +120,12 @@ private:
     std::function<void()> m_sessionLostNotifier;
     // PAY-M3：忙时被拒的自动唤起意图（0=无，1=订单成功，2=候补成功）。
     int m_pendingAutoPay = 0;
+    // T7：支付查询轮次与活动请求句柄。超时取消时作废旧代次并 abort 活动 hop，
+    // 迟到回包按代次丢弃，状态机复位以接受重试。
+    core::flow::RoundToken m_manualPayRound;
+    net::http::RequestHandlePtr m_activePayHandle;
+    void sendPayRequest(net::http::HttpRequest request,
+                        std::function<void(QNetworkReply *)> handler);
 };
 
 #endif // NET_PAYCLIENT_H

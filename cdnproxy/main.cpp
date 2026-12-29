@@ -188,5 +188,14 @@ int main(int argc, char *argv[])
         });
     reader.start();
 
-    return app.exec();
+    const int exitCode = app.exec();
+    // 关闭 stdin 让阻塞在 readStdin 的线程立即得到 EOF 退出，再 wait() 回收，
+    // 避免 qApp->quit() 先于线程函数返回就析构 QThread 的竞态。
+#ifdef Q_OS_WIN
+    _close(0);
+#else
+    ::close(0);
+#endif
+    reader.wait();
+    return exitCode;
 }

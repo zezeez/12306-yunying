@@ -178,8 +178,16 @@ bool CandidateFlowController::getCandidateQueueNum()
 
 bool CandidateFlowController::startCandidateDiffDateQueries()
 {
-    const QStringList dates = round().pendingCandidateDates;
+    QStringList dates = round().pendingCandidateDates;
     round().pendingCandidateDates.clear();
+    // C1：Retry 自环重入时，失败日期已从 pendingCandidateDates 消费且从
+    // prefetchInFlight 移除；把尚未成功落盘的日期补回，避免空转直接到 Confirming。
+    for (const auto &info : m_context.candidateInfo.diffDateTrain) {
+        if (!dates.contains(info.date) && !m_round->diffDatePrefetch.contains(info.date)
+            && !m_round->prefetchInFlight.contains(info.date)) {
+            dates.append(info.date);
+        }
+    }
     for (const QString &date : dates) {
         // 预取已完成或仍在途的日期不重复发包。
         if (m_round->diffDatePrefetch.contains(date)

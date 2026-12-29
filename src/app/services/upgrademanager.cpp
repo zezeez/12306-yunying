@@ -196,7 +196,11 @@ void UpgradeManager::prepareUpgrade()
     updatePd->setLabelText(_("正在下载更新文件%1").arg(downloadFileName));
     updatePd->show();
     const QString url = upgradeUrl;
-    m_executor->post([support = m_support, url]() { support->downloadFile(url); });
+    // C2：把本轮轮次号传给下载，终态按轮次校验；取消后立即重开时旧轮结果无效。
+    const quint64 roundId = m_round.value();
+    m_executor->post([support = m_support, url, roundId]() {
+        support->downloadFile(url, roundId);
+    });
 }
 
 void UpgradeManager::cancelUpgrade()
@@ -281,8 +285,12 @@ void UpgradeManager::downloadProgress(qint64 bytesReceived, qint64 bytesTotal)
     }
 }
 
-void UpgradeManager::downloadFailed(const QUrl &url)
+void UpgradeManager::downloadFailed(const QUrl &url, quint64 roundId)
 {
+    // C2：轮次身份校验——取消后立即重开时，旧轮失败回包不得打断新一轮。
+    if (!m_round.isCurrent(roundId)) {
+        return;
+    }
     // R2-P1-01：URL 身份校验——上一轮取消后，旧 URL 的失败回包可能排队到
     // 新一轮（新一轮可能用不同地址）。非本轮地址的失败不打断当前流程。
     if (!upgradeUrl.isEmpty() && url.url() != upgradeUrl) {
@@ -343,8 +351,12 @@ void UpgradeManager::rejectPackage(const QString &filePath, const QString &messa
     QMessageBox::warning(qobject_cast<QWidget *>(parent()), tr("更新失败"), message);
 }
 
-void UpgradeManager::downloadFinished(const QUrl &url, const QString &filePath)
+void UpgradeManager::downloadFinished(const QUrl &url, const QString &filePath, quint64 roundId)
 {
+    // C2：轮次身份校验，取消后立即重开时旧轮下载完成不得进入新一轮。
+    if (!m_round.isCurrent(roundId)) {
+        return;
+    }
     // 用户点了取消之后，下载完成信号可能已经在 GUI 事件队列里：
     // 它不是本轮的有效结果，绝不能继续解压安装。
     if (!m_state.beginVerifying()) {
@@ -379,9 +391,9 @@ void UpgradeManager::downloadFinished(const QUrl &url, const QString &filePath)
     m_digestWatcher = watcher;
     // R2-P1-01：捕获发起时的轮次号。取消后再开新一轮时 m_round 已变，
     // 旧轮的迟到回调即使撞上新一轮的 Verifying 状态也会因轮次失配被丢弃。
-    const quint64 roundId = m_round.value();
+    const quint64 digestRound = m_round.value();
     connect(watcher, &QFutureWatcher<bool>::finished, this,
-            [this, watcher, filePath, roundId]() {
+            [this, watcher, filePath, digestRound]() {
                 const bool ok = watcher->result();
                 watcher->deleteLater();
                 if (m_digestWatcher == watcher) {
@@ -389,7 +401,7 @@ void UpgradeManager::downloadFinished(const QUrl &url, const QString &filePath)
                 }
                 // 取消/失败/新一轮后迟到的校验结果：删包，不继续安装。
                 // 轮次失配与状态检查都要判：状态可能被新一轮复用，轮次不会。
-                if (!m_round.isCurrent(roundId) || m_state.state() != app::UpgradeState::Verifying) {
+                if (!m_round.isCurrent(digestRound) || m_state.state() != app::UpgradeState::Verifying) {
                     discardArtifacts(filePath, QString());
                     return;
                 }
@@ -510,6 +522,28 @@ void UpgradeManager::doUpgrade(const QString &fileName)
     m_installRound.set(m_round.value());
     // 上一版本的目录名：更新失败时据此回滚。旧目录本身不删除。
     m_previousDirName = core::update::readVersionPointer(root);
+    if (m_previousDirName.isEmpty()) {
+        // T6：首次升级时指针从未种子化，回滚保护会静默失效并污染后续回滚目标。
+        // 以当前运行目录（版本化兄弟布局）或安装根下现有版本目录补种指针。
+        const QString appDir = QDir(QCoreApplication::applicationDirPath()).absolutePath();
+        const QString rootAbs = QDir(root).absolutePath();
+        if (appDir.compare(rootAbs, Qt::CaseInsensitive) != 0 &&
+            appDir.startsWith(rootAbs + QLatin1Char('/'), Qt::CaseInsensitive)) {
+            m_previousDirName = QDir(appDir).dirName();
+        } else {
+            QStringList existing = QDir(root).entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+            existing.removeAll(QStringLiteral("staging"));
+            if (!existing.isEmpty()) {
+                m_previousDirName = existing.last();
+            }
+        }
+        if (!m_previousDirName.isEmpty()) {
+            QString seedError;
+            if (!core::update::writeVersionPointer(root, m_previousDirName, &seedError)) {
+                postLog(_("无法初始化版本指针：%1").arg(seedError));
+            }
+        }
+    }
 
     if (updatePd) {
         updatePd->setRange(0, 100);

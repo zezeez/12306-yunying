@@ -2,6 +2,7 @@
 #define APP_UI_NOTIFICATIONSERVICE_H
 
 #include <QObject>
+#include <QSet>
 #include <QString>
 #include <QTimer>
 
@@ -79,6 +80,9 @@ private:
     // 出票通知投递窗口：仅此窗口内的渠道失败需要在主窗口横幅提示。
     bool m_ticketedDelivery = false;
     QTimer m_ticketedDeliveryTimer;
+    // 本轮出票窗口内尚待收口的渠道：只认本轮已投递的渠道，避免测试发送
+    // 失败误报成出票通知失败；两渠道都回执后即关窗，不再等 30s 兜底。
+    QSet<QString> m_ticketedChannels;
 };
 
 } // namespace app

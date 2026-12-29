@@ -61,8 +61,8 @@ public:
     // 避免"对象已析构但迟到回包仍回调"的悬垂。必须在网络线程调用。
     void abort();
 
-    // 单测辅助：当前是否有在途请求。
-    bool isPending() const { return m_pending; }
+    // 单测辅助：当前是否有在途请求（与 abort() 同样受网络线程守卫保护）。
+    bool isPending() const;
 
 private slots:
     void onReadyRead();

@@ -242,6 +242,8 @@ private:
     core::notify::TicketedKind m_lastTicketedKind = core::notify::TicketedKind::Order;
     QTimer *m_payPageTimer = nullptr;
     bool m_payQueryBusy = false;
+    // T7：支付页查询轮次。超时即作废（0），迟到 paymentPageReady 不打开浏览器。
+    quint64 m_payQueryRound = 0;
     // 抢票中关窗确认：确认“停止并退出”后置位，避免二次 closeEvent 重复弹框。
     bool m_closeConfirmed = false;
     // 四个高 churn 的界面职责已下沉到独立 presenter/controller：

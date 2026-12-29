@@ -148,6 +148,8 @@ private:
     ElidedLabel *m_candidateStatus = nullptr;
     ElidedLabel *m_payStatus = nullptr;
     bool m_passengerPushPending = false;
+    // 对话框 → 模型同步期间屏蔽模型 → 对话框的重绘，防止回灌。
+    bool m_syncingSeatFromDialog = false;
 };
 
 #endif // APP_UI_SELECTIONPANEL_H

@@ -59,9 +59,9 @@ public:
     // 安装阶段屏蔽进度框的 X/Esc 关闭，避免半安装状态被隐藏。
     bool eventFilter(QObject *watched, QEvent *event) override;
     void downloadProgress(qint64 bytesReceived, qint64 bytesTotal);
-    void downloadFailed(const QUrl &url);
+    void downloadFailed(const QUrl &url, quint64 roundId);
     // 下载完成：给出落盘文件的路径（不再传整包内容）。
-    void downloadFinished(const QUrl &url, const QString &filePath);
+    void downloadFinished(const QUrl &url, const QString &filePath, quint64 roundId);
     int startProcess(const QString &file);
     // 启动异步解压；校验通过后调用，不再阻塞 GUI 线程。
     void doUpgrade(const QString &fileName);

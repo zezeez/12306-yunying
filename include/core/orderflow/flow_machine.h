@@ -118,6 +118,18 @@ public:
         if (event == m_policy.noneEvent) {
             return DispatchResult::Rejected;
         }
+        // 重入守卫：动作里若同步再 dispatch，内层转移会被外层 m_currentState = to 覆盖，
+        // 终态钩子甚至可能重复触发；跨轮补发一律走 queued，不允许在动作栈内重入。
+        if (m_inDispatch) {
+            qWarning() << "Rejected reentrant" << m_policy.domain
+                       << "flow dispatch in state" << static_cast<int>(state());
+            return DispatchResult::Rejected;
+        }
+        m_inDispatch = true;
+        struct DispatchGuard {
+            bool &flag;
+            ~DispatchGuard() { flag = false; }
+        } guard{m_inDispatch};
         const State from = state();
         // 终态（失败/取消）已经收过尾，迟到的错误回调不再推进状态，
         // 以免同一轮清理被触发第二次。
@@ -292,6 +304,7 @@ private:
     std::map<std::pair<State, Event>, Action> m_actions;
     TerminalHandler m_terminalHandler;
     std::atomic<int> m_currentState;
+    bool m_inDispatch = false;
 };
 
 } // namespace core::orderflow
