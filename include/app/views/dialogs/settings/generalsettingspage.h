@@ -37,6 +37,8 @@ signals:
     void anonymousQueryEnabled();
     // #12：用户切换外观主题（light/dark/system），组合根应用主题即时生效。
     void appearanceThemeChanged(const QString &mode);
+    // M16：车型/时段/同城站筛选变更，主窗口据此重新过滤最近一次结果。
+    void filterChanged();
 
 private:
     // 私有状态：外部只能看快照，不能直接改。

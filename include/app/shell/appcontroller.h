@@ -49,6 +49,10 @@ signals:
     void flowFailed(const core::FeedbackMessage &feedback);
     // 出票/候补成功事实：主窗口据此显示常驻成功横幅（通知服务仍独立发通知）。
     void ticketedReady(const core::notify::TicketedNotice &notice);
+    // H6：只候补模式已有待支付候补单，主窗口据此显示常驻横幅与「去支付」。
+    void pendingCandidateOrderExists();
+    // M7：车次被自动冻结，主窗口给出合并提示与「查看/解冻」入口。
+    void frozenTrainNotice(const QString &trainLabel, int seconds);
     // 选座/选铺被截断或忽略的可见提示（Info 级，不停止抢票）。
     void userNotice(const core::FeedbackMessage &feedback);
 

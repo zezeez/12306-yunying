@@ -259,6 +259,10 @@ void CandidateSettingsPage::build(QTabWidget *tab)
         extraCandidateDateCB2->setEnabled(enabled);
         extraCandidateDate->setEnabled(enabled && extraCandidateDateCB->isChecked());
         extraCandidateDate2->setEnabled(enabled && extraCandidateDateCB2->isChecked());
+        // L5：候补截止兑现时间也在「候补购票」关闭时置灰，保留已存值。
+        if (m_candidateTimeCb != nullptr) {
+            m_candidateTimeCb->setEnabled(enabled);
+        }
     };
 
     candidateCB->setChecked(setting.value(core::kCandidateSettingCandidateTicket, false).value<bool>());
@@ -299,8 +303,10 @@ void CandidateSettingsPage::build(QTabWidget *tab)
     // L62：候补截止兑现时间归入“候补策略”分组框，不再游离在外。
     label = new QLabel(tr("候补截止兑现时间："));
     QComboBox *candidateTimeCB = new QComboBox;
+    m_candidateTimeCb = candidateTimeCB;
     candidateTimeCB->setObjectName(QStringLiteral("candidateEndTimeCombo"));
     candidateTimeCB->setAccessibleName(tr("候补截止兑现时间"));
+    candidateTimeCB->setToolTip(tr("仅在启用候补购票时生效"));
     label->setBuddy(candidateTimeCB);
     QStringList candidateEndTimeText = {
         _("开车前20分钟"),
@@ -329,6 +335,7 @@ void CandidateSettingsPage::build(QTabWidget *tab)
     });
     int index = setting.value(core::kCandidateSettingEndCandidateIndex, 3).value<int>();
     candidateTimeCB->setCurrentIndex(index);
+    m_refreshEnabled();
 
     hlayout = new QHBoxLayout;
     hlayout->addWidget(label);

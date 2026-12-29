@@ -39,8 +39,9 @@ void StopStationFlow::setSelectionReader(SelectionReader reader)
 
 void StopStationFlow::querySelected()
 {
-    // 在途时不重复发请求；否则同一车次会被查两次，后到的回包还会误清忙态。
+    // 在途时不重复发请求，也不把忙态当成失败；用独立轻提示告知用户（L11）。
     if (m_queryInFlight) {
+        emit busyNotice(_("停靠站信息查询中，请稍候再试"));
         return;
     }
     if (!m_selectionReader) {

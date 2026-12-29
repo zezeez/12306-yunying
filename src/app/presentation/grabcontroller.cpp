@@ -153,43 +153,12 @@ void GrabController::start()
     // P1-4：确认条挂起期间不重复提问。标志收敛到 ConfirmationState；
     // 覆盖/隐藏确认条的路径由 MainWindow 调 rejectPendingConfirmation() 结算。
     if (m_confirmation == ConfirmationState::Pending) {
+        emit confirmationPendingNotice();
         return;
     }
-    // 校验失败不再只写日志：一次收集全部缺失项，主窗口据此把所有缺项一起
-    // 标红并聚焦第一处，用户不必改一项点一次才发现下一项还缺。
-    // P1-4：从"逐项 return"改为"累加后统一发出"。字段顺序即聚焦优先级。
-    const UserConfig &uc = (*m_config).getUserConfig();
-    struct Missing {
-        const char *field;
-        QString label;
-    };
-    QList<Missing> missing;
-    if (uc.staFromCode.isEmpty()) {
-        missing.append({"from", _("出发站")});
-    }
-    if (uc.staToName.isEmpty()) {
-        missing.append({"to", _("到达站")});
-    }
-    if (m_selection->passengers().isEmpty()) {
-        missing.append({"passenger", _("乘车人")});
-    }
-    if (m_selection->trainList().isEmpty()) {
-        missing.append({"train", _("车次")});
-    }
-    if (m_selection->seatTypes().isEmpty()) {
-        missing.append({"seat", _("席别")});
-    }
-    if (!missing.isEmpty()) {
-        QStringList fields;
-        QStringList labels;
-        for (const Missing &m : missing) {
-            fields.append(QString::fromLatin1(m.field));
-            labels.append(m.label);
-            // 旧的单字段信号保留给可能的外部订阅者；首个缺项仍单独发一次，
-            // 但主窗口只消费 multi 信号，避免重复 toast。
-        }
-        const QString message = tr("开始抢票前还差 %1 项：%2")
-                                    .arg(labels.size()).arg(labels.join(_("、")));
+    QStringList fields;
+    QString message;
+    if (!validateSelection(&fields, &message)) {
         postLog(message);
         emit validationFailedMulti(fields, message);
         return;
@@ -263,10 +232,66 @@ QDateTime GrabController::pendingTarget() const
 
 int GrabController::pendingRemainingSecs() const
 {
-    if (m_state != GrabState::Pending || !m_pendingTarget.isValid()) {
+    if (m_state != GrabState::Pending || !m_pendingTarget.isValid()
+        || !m_pendingClock.isValid()) {
         return 0;
     }
-    return qMax(0LL, QDateTime::currentDateTime().secsTo(m_pendingTarget));
+    // M32：与 m_fixedTimer 同源的单调时钟剩余时间，校时后不会忽大忽小。
+    return qMax(0LL, (m_pendingRemainingMs - m_pendingClock.elapsed()) / 1000);
+}
+
+QString GrabController::nextPollText() const
+{
+    if (m_state != GrabState::Grabbing) {
+        return QString();
+    }
+    if ((*m_config).grabSetting.grabMode == ERANDOM) {
+        return tr("2–6s 后");
+    }
+    const int remainingMs = m_queryTimer->isActive()
+        ? m_queryTimer->remainingTime()
+        : qMax(0, m_interval - static_cast<int>(m_roundClock.elapsed()));
+    return tr("约 %1s 后").arg(qMax(0, (remainingMs + 999) / 1000));
+}
+
+bool GrabController::validateSelection(QStringList *missingFields, QString *message) const
+{
+    const UserConfig &uc = (*m_config).getUserConfig();
+    struct Missing {
+        const char *field;
+        QString label;
+    };
+    QList<Missing> missing;
+    if (uc.staFromCode.isEmpty()) {
+        missing.append({"from", _("出发站")});
+    }
+    if (uc.staToName.isEmpty()) {
+        missing.append({"to", _("到达站")});
+    }
+    if (m_selection->passengers().isEmpty()) {
+        missing.append({"passenger", _("乘车人")});
+    }
+    if (m_selection->trainList().isEmpty()) {
+        missing.append({"train", _("车次")});
+    }
+    if (m_selection->seatTypes().isEmpty()) {
+        missing.append({"seat", _("席别")});
+    }
+    QStringList fields;
+    QStringList labels;
+    for (const Missing &m : missing) {
+        fields.append(QString::fromLatin1(m.field));
+        labels.append(m.label);
+    }
+    if (missingFields != nullptr) {
+        *missingFields = fields;
+    }
+    if (message != nullptr) {
+        *message = fields.isEmpty()
+            ? QString()
+            : tr("开始抢票前还差 %1 项：%2").arg(labels.size()).arg(labels.join(_("、")));
+    }
+    return fields.isEmpty();
 }
 
 void GrabController::postLog(const QString &message) const

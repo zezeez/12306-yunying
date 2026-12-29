@@ -38,6 +38,8 @@ public:
                              const QList<core::Passenger> &unselected);
     // 刷新按钮忙碌态与恢复。
     void setRefreshBusy(bool busy);
+    // M21：弹窗内显示刷新失败原因，空串表示清除。
+    void showRefreshError(const QString &reason);
     void moveUpPassenger();
     void moveDownPassenger();
     void enterGrabTicketMode();
@@ -66,6 +68,7 @@ private:
     core::ConfigService &m_configService;
     bool m_refreshBusy = false;
     QLabel *m_lockHint = nullptr;   // L60：抢票中锁定与策略下一轮生效说明
+    QLabel *m_refreshErrorLabel = nullptr; // M21：弹窗内刷新失败原因
 };
 
 #endif // PASSENGERDIALOG_H

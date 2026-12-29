@@ -41,6 +41,7 @@ public:
     void resumeQrPolling() override;
     void exitQrPolling() override;
     void sendSmsRequest(const QString &idCardNumTail) override;
+    void exitSmsWaiting() override;
     void logout() override;
     void reportSessionLost() override;
 

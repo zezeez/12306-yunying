@@ -41,6 +41,8 @@ public:
                                const QModelIndex &index, bool canCandidate);
     // 票价文字色：显示票价切换与刷新路径共用同一色板，避免两套 token 漂移。
     static QBrush priceBrush();
+    // H7：切换明暗主题后重设色板并重刷已缓存行。
+    void applyPalette(bool dark);
 
 private:
     void writeRow(int rowIndex, const core::TrainRow &row, bool showPrice);
@@ -50,6 +52,8 @@ private:
     // 跳过整行写入，让"值没变就不 setData"从单元格级提升到行级，减少高频轮询下
     // 的角色写入；同时替代旧的 QByteArray 指纹，省去每行的多次小堆分配。
     QVector<core::TrainRow> m_lastRows;
+    core::TrainRowResult m_lastInput;
+    bool m_lastShowPrice = false;
     // 上一轮写入的行数：只有在行数增长时才需要扫描并补建空 item。
     int m_lastRowCount = 0;
 

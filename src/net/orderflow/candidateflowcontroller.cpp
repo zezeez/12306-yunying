@@ -375,6 +375,9 @@ bool CandidateFlowController::completeExistingCandidateSuccess()
     // 清掉本轮候补暂存。否则下一轮若 diffDateTrain 非空，entryEvent() 会选 Resume，
     // 沿用旧日期条目并跳过 checkFace/提交/乘客初始化。
     m_context.clearCandidate();
+    // H6：这是"已有一笔待支付候补单"的稳定事实，不是新兑现成功；
+    // 发独立事实让 AppController 显示常驻横幅与「去支付」，避免静默停止。
+    emit existingPendingCandidateOrder();
     emit candidateFinished(true, true);
     endRound();
     return true;

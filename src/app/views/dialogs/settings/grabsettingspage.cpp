@@ -42,7 +42,9 @@ void GrabSettingsPage::build(QTabWidget *tab)
     const QString timeFmt = QStringLiteral("HH:mm:ss");
 
     QCheckBox *grabTicketCB = new QCheckBox(tr("定时抢票"));
+    m_fixedTimeCb = grabTicketCB;
     QComboBox *cbox = new QComboBox;
+    m_fixedTimeDateCb = cbox;
     cbox->setObjectName(QStringLiteral("grabTicketDateCombo"));
     cbox->setToolTip(tr("定时抢票的起抢日期（yyyy-MM-dd）"));
     for (int i = 0; i < 5; ++i) {
@@ -50,6 +52,7 @@ void GrabSettingsPage::build(QTabWidget *tab)
         cbox->addItem(iso, iso);
     }
     QTimeEdit *timeEdit = new QTimeEdit;
+    m_fixedTimeEdit = timeEdit;
     timeEdit->setObjectName(QStringLiteral("grabTicketTimeEdit"));
     timeEdit->setDisplayFormat(timeFmt);
 
@@ -104,6 +107,12 @@ void GrabSettingsPage::build(QTabWidget *tab)
     hlayout->addWidget(timeEdit);
     hlayout->addStretch();
     vlayout1->addLayout(hlayout);
+    // M6：排队/抢票中的定时设置锁定提示。
+    m_fixedTimeLockHint = new QLabel;
+    m_fixedTimeLockHint->setObjectName(QStringLiteral("grabLockHint"));
+    m_fixedTimeLockHint->setWordWrap(true);
+    m_fixedTimeLockHint->hide();
+    vlayout1->addWidget(m_fixedTimeLockHint);
 
     QCheckBox *autoFrozenCb = new QCheckBox(tr("自动冻结"));
     autoFrozenCb->setToolTip(tr("为防止频繁的无效提交，遇到订单提交失败时（缓存或其它原因）\n"
@@ -395,11 +404,55 @@ void GrabSettingsPage::build(QTabWidget *tab)
     silentCarLayout->addWidget(silentCarDefaultRb);
     silentCarLayout->addWidget(silentCarPreferRb);
     silentCarLayout->addWidget(silentCarAvoidRb);
+    // M29：不分配静音车厢可能导致购票失败的警示常驻可见，不只藏在 tooltip。
+    QLabel *silentCarHint = new QLabel;
+    silentCarHint->setObjectName(QStringLiteral("settingsHint"));
+    silentCarHint->setWordWrap(true);
+    const auto refreshSilentCarHint = [silentCarHint, silentCarAvoidRb]() {
+        if (silentCarAvoidRb->isChecked()) {
+            silentCarHint->setText(tr("风险提示：余票紧张、二等座仅剩静音车厢时购票将无法成功；"
+                                      "如需提升成功率建议改回“默认”"));
+            silentCarHint->setProperty("warning", true);
+        } else {
+            silentCarHint->setText(tr("默认由系统分配；选择“分配静音车厢”为优先而非强制"));
+            silentCarHint->setProperty("warning", false);
+        }
+        silentCarHint->style()->unpolish(silentCarHint);
+        silentCarHint->style()->polish(silentCarHint);
+    };
+    connect(silentCarAvoidRb, &QRadioButton::toggled, this,
+            [refreshSilentCarHint](bool) { refreshSilentCarHint(); });
+    refreshSilentCarHint();
+    silentCarLayout->addWidget(silentCarHint);
     silentCarBox->setLayout(silentCarLayout);
     vlayout->addWidget(silentCarBox);
 
     widget->setLayout(vlayout);
     tab->addTab(widget, tr("抢票设置"));
+}
+
+void GrabSettingsPage::setFixedTimeLocked(bool pending, bool grabbing)
+{
+    const bool locked = pending;
+    for (QWidget *w : {static_cast<QWidget *>(m_fixedTimeCb),
+                       static_cast<QWidget *>(m_fixedTimeDateCb),
+                       static_cast<QWidget *>(m_fixedTimeEdit)}) {
+        if (w != nullptr) {
+            w->setEnabled(!locked);
+        }
+    }
+    if (m_fixedTimeLockHint == nullptr) {
+        return;
+    }
+    if (pending) {
+        m_fixedTimeLockHint->setText(tr("定时抢票已排队，如需改期请先取消排队"));
+        m_fixedTimeLockHint->show();
+    } else if (grabbing) {
+        m_fixedTimeLockHint->setText(tr("定时抢票设置将在下一次开始抢票时生效"));
+        m_fixedTimeLockHint->show();
+    } else {
+        m_fixedTimeLockHint->hide();
+    }
 }
 
 } // namespace app

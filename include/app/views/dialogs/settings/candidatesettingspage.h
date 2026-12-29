@@ -6,6 +6,7 @@
 #include <functional>
 
 class QCheckBox;
+class QComboBox;
 class QTabWidget;
 
 namespace app {
@@ -32,6 +33,7 @@ private:
     // build() 内捕获本页控件的刷新闭包；勾选框切换后同步启用态。
     std::function<void()> m_refreshEnabled;
     QCheckBox *candidateCB = nullptr;
+    QComboBox *m_candidateTimeCb = nullptr;
 };
 
 } // namespace app

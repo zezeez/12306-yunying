@@ -50,6 +50,8 @@ public:
 
     // 车次类型显隐以只读快照交给表格，控件状态不再被外部反向读取。
     QVector<bool> visibleTrainTypes() const;
+    // M6：定时抢票排队/抢票中同步设置页锁定提示。
+    void setGrabFixedTimeLocked(bool pending, bool grabbing);
 
 public slots:
     // L78：Close/X/Esc 三路汇聚点，统一保存窗口几何与上次页签。
@@ -88,6 +90,8 @@ signals:
 
     // 候补/支付开关变了：主窗口据此刷新抢票清单里的只读状态。
     void optionalSettingChanged();
+    // M16：筛选条件变更，主窗口据此即时重过滤最近一次结果。
+    void filterChanged();
 
     // 匿名查询从关切到开：主窗口投递一次匿名引导到网络线程。
     void anonymousQueryEnabled();
@@ -114,6 +118,9 @@ protected:
     void showEvent(QShowEvent *event) override;
 
 private:
+    // M27：X/Esc/关闭共用的 CDN 未应用确认，返回 true 表示允许关闭。
+    bool confirmUnappliedCdn();
+    void commitAllPendingEdits();
     // 配置写入仍只有 ConfigService 一个入口；六个分区共用这一个实例，
     // 避免在几十个槽里反复构造 QSettings（同一个键被不同实例读写时容易读到旧值）。
     core::ConfigService &m_settings;
@@ -133,6 +140,8 @@ private:
     // 左侧分类用列表实现：QTabWidget::West 会把页签文字竖排，列表则天然横排。
     // QTabWidget 只负责承载各分区页面与切换逻辑，它的 tabBar 不显示。
     QListWidget *m_categoryList = nullptr;
+    // M27：closeEvent 与 done(Rejected) 共用确认，用户点「仍要关闭」后避免二次弹框。
+    bool m_cdnCloseConfirmed = false;
 };
 
 #endif // SETTINGDIALOG_H

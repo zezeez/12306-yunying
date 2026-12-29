@@ -86,7 +86,7 @@ LoginClient::LoginClient(HttpTransport &http, NetMetrics &metrics, core::LogBus 
                 m_context.failureDetail = _("登录失败，请稍后重试");
             }
             logMessage(m_context.failureDetail, core::LogBus::LevelError);
-            // F03/R2-A1：loginMessage 已有 GUI 消费者（弹窗 + 复位 busy），
+            // F03/R2-A1：loginMessage 已有 GUI 消费者（内联提示 + 复位 busy），
             // 复用它作为失败结局出口，避免新信号与跨线程元类型注册。
             emit loginMessage(m_context.failureDetail);
         }
@@ -193,6 +193,20 @@ void LoginClient::setupFlow()
     attach(LoginWaitingSms, LoginFlowEvent::SmsRequested, LoginWaitingSms,
            [this](LoginContext &) { requestSmsCode(); return true; });
     attach(LoginWaitingSms, LoginFlowEvent::BeginSms, LoginSubmittingSms, resumeSms);
+    // H4：离开短信验证页回 Idle，作废本轮在途短信请求，使密码/扫码入口重新可达。
+    attach(LoginWaitingSms, LoginFlowEvent::ExitSms, LoginIdle, [this](LoginContext &context) {
+        m_round.invalidate();
+        m_pendingSmsCode.clear();
+        context.clear();
+        emit qrCodeLoadingChanged(false);
+        return true;
+    });
+    attach(LoginSubmittingSms, LoginFlowEvent::ExitSms, LoginIdle, [this](LoginContext &context) {
+        m_round.invalidate();
+        m_pendingSmsCode.clear();
+        context.clear();
+        return true;
+    });
 
     // 本地登录成功就是终点；UAM/短信/扫码成功后合流到建立 /otn 会话。
     attach(LoginSubmittingPassword, LoginFlowEvent::Succeeded, LoginSucceeded,
@@ -481,6 +495,20 @@ void LoginClient::exitQrPolling()
     if (m_flow.canExitQr()) {
         advance(LoginFlowEvent::CancelQrPoll);
         advance(LoginFlowEvent::ExitQr);
+    }
+}
+
+void LoginClient::exitSmsWaiting()
+{
+    if (!requireNetworkThread("exitSmsWaiting")) {
+        return;
+    }
+    // H4：与 exitQrPolling 对称，用户返回密码登录/关闭登录框时显式退出等待短信态。
+    if (m_flow.canExitSms()) {
+        advance(LoginFlowEvent::ExitSms);
+    } else if (m_flow.state() == LoginIdle) {
+        // 已是 Idle：确保 any pending sms code 不残留到下一轮。
+        m_pendingSmsCode.clear();
     }
 }
 
@@ -825,6 +853,8 @@ void LoginClient::passwordPrecheckReply(QNetworkReply *reply)
         if (m_context.failureDetail.isEmpty() &&
             (loginCheckCode == 1 || loginCheckCode == 2)) {
             m_context.failureDetail = _("该账号需要先完成滑块/图形验证，请在网页登录后重试");
+        } else {
+            emit loginCredentialsRejected();
         }
     }
     advance(eventOf(verdict));
@@ -868,6 +898,7 @@ void LoginClient::localLoginReply(QNetworkReply *reply)
     if (verdict == LoginVerdict::Failed && outcome.notice.isEmpty()) {
         m_context.failureCategory = core::FailureCategory::BusinessRejected;
         m_context.failureDetail = _("登录失败，请检查账号密码或验证码");
+        emit loginCredentialsRejected();
     }
     advance(eventOf(verdict));
 }
@@ -897,6 +928,9 @@ void LoginClient::uamPasswordReply(QNetworkReply *reply)
     if (verdict == LoginVerdict::Failed) {
         m_context.failureCategory = core::FailureCategory::BusinessRejected;
         m_context.failureDetail = message;
+        if (message.startsWith(_("用户名或密码错误"))) {
+            emit loginCredentialsRejected();
+        }
     }
     advance(eventOf(verdict));
 }
@@ -1034,11 +1068,19 @@ void LoginClient::smsSendReply(QNetworkReply *reply)
     QVariantMap response;
     const core::ReplyResult replyCheck = http().replyIsOk(reply, response);
     const int resultCode = response[_("result_code")].toInt();
-    if (replyCheck.isOk() && (resultCode == 0 || resultCode == 6 || resultCode == 11)) {
-        const QString message = response[_("result_message")].toString();
-        if (!message.isEmpty()) {
-            emit loginReminderChanged(message);
+    const QString serverMessage = response[_("result_message")].toString();
+    const bool success = replyCheck.isOk() && (resultCode == 0 || resultCode == 6 || resultCode == 11);
+    // M24：倒计时只能由服务端确认成功后的事实启动；失败必须给出原因并复位按钮。
+    if (success) {
+        if (!serverMessage.isEmpty()) {
+            emit loginReminderChanged(serverMessage);
         }
+        emit smsSendFinished(true, serverMessage);
+    } else {
+        const QString reason = !serverMessage.isEmpty() ? serverMessage
+            : (!replyCheck.detail.isEmpty() ? replyCheck.detail : _("获取验证码失败，请稍后重试"));
+        logMessage(reason, core::LogBus::LevelError);
+        emit smsSendFinished(false, reason);
     }
 }
 

@@ -128,10 +128,12 @@ QPushButton#linkButton:focus {
 }
 
 QSplitter::handle {
-  background: #232B35;
+  background: #C6D4E3;
 }
 QSplitter::handle:horizontal {
-  width: 1px;
+  width: 8px;
+  border-left: 1px solid #D9E3EE;
+  border-right: 1px solid #D9E3EE;
 }
 QSplitter::handle:hover {
   background: #2E5A85;
@@ -242,10 +244,11 @@ QPushButton#primaryButton:pressed,
 QPushButton#queryButton:pressed {
   background-color: #2C5170;
 }
+/* M30：焦点态保持深蓝底白字（5.28:1），用高对比外环表达焦点，不降白字对比度。 */
 QPushButton#primaryButton:focus,
 QPushButton#queryButton:focus {
-  background-color: #5B9BD5;
-  border: 2px solid #0D3E68;
+  background-color: #1F6FB2;
+  border: 2px solid #8FC1EE;
   outline: none;
 }
 QPushButton#primaryButton:disabled,
@@ -1067,8 +1070,8 @@ QPushButton#displayToggle:focus {
     outline: none;
 }
 QPushButton#displayToggle:checked:focus {
-    background-color: #5B9BD5;
-    border: 2px solid #0D3E68;
+    background-color: #1F6FB2;
+    border: 2px solid #8FC1EE;
 }
 QPushButton#displayToggle:disabled {
     background: #222932;

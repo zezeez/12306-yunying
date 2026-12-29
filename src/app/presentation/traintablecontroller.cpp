@@ -5,6 +5,7 @@
 #include "app/views/traintablecolumn.h"
 #include "app/views/widgets/selectionpanel.h"
 #include "app/views/widgets/traintablewidget.h"
+#include "app/services/theme.h"
 #include "core/selection/train_row.h"
 #include "core/domain/train_description.h"
 #include "core/protocol/ticketqueryresult.h"
@@ -27,6 +28,7 @@
 #include <QIcon>
 #include <QItemSelectionModel>
 #include <QKeyEvent>
+#include <QScrollBar>
 #include <QLabel>
 #include <QMenu>
 #include <QSet>
@@ -106,6 +108,9 @@ TrainTableController::TrainTableController(SelectionPanel *selection, const Conf
     header->setStretchLastSection(false);
 
     m_view->setModel(m_model);
+    // M12：首轮查询默认按出发时间升序，保持与 12306 时刻顺序一致，
+    // 不再按「车次」字典序把 G1/G10/G100 排在 G2 前。
+    m_view->sortByColumn(ESTARTTIMECOL, Qt::AscendingOrder);
     // 默认精简列：保留最常比较的席别，其余在“显示全部席别列”里展开。
     setDetailMode(false);
     applyColumnWidths();
@@ -160,6 +165,15 @@ TrainTableController::TrainTableController(SelectionPanel *selection, const Conf
     m_view->viewport()->setMouseTracking(true); // 让按钮的悬停态生效
     connect(m_remarkDelegate, &ButtonDelegate::clicked, this, &TrainTableController::addTrainFromRemark);
     m_view->setWordWrap(false);
+    // H7：主题切换时重刷表格色板与已选行高亮色。
+    connect(&app::theme::Notifier::instance(), &app::theme::Notifier::darkChanged, this,
+            [this](bool dark) {
+                if (m_writer != nullptr) {
+                    m_writer->applyPalette(dark);
+                }
+                m_hasAppliedSelection = false;
+                refreshSelectedRows();
+            });
 }
 
 void TrainTableController::postLog(const QString &message) const
@@ -183,6 +197,11 @@ QTableView *TrainTableController::view() const
 
 void TrainTableController::showRows(const core::TrainRowResult &result)
 {
+    // M13：刷新前记录当前行身份与滚动位置；刷新重排后按车次稳定键恢复，
+    // 绝不让高亮行静默跟到另一趟车（空格/回车会切错车次）。
+    const core::TrainIdentifyKey currentKey = rowKey(m_view->currentIndex().row());
+    const int scrollValue = m_view->verticalScrollBar() != nullptr
+        ? m_view->verticalScrollBar()->value() : 0;
     // 表格行数据与角色写入都交给 TrainTableWidget；这里只做转发，
     // 保证"渲染入口"只有一个。writer 返回本轮是否真正改写了行：
     // 整表未变时行序保持上一轮排序结果，跳过排序省掉每轮 O(N log N) 比较。
@@ -205,6 +224,50 @@ void TrainTableController::showRows(const core::TrainRowResult &result)
     // 刷新只更新已知车次(knownTrains)，选中集合(trainSet)没变，不会再发
     // trainsChanged，必须在这里按最新行内容重新应用一次选中标记。
     refreshSelectedRows();
+    if (currentKey.isEmpty()) {
+        return;
+    }
+    int restoredRow = -1;
+    for (int row = 0; row < m_model->rowCount(); ++row) {
+        if (rowKey(row) == currentKey) {
+            restoredRow = row;
+            break;
+        }
+    }
+    if (restoredRow >= 0) {
+        m_view->setCurrentIndex(m_model->index(restoredRow, ETRAINNOCOL));
+        if (m_view->verticalScrollBar() != nullptr) {
+            m_view->verticalScrollBar()->setValue(scrollValue);
+        }
+    } else {
+        // 原车次本轮已消失：清除选中，不把高亮错误转移给另一趟车。
+        m_view->clearSelection();
+        m_view->setCurrentIndex(QModelIndex());
+    }
+}
+
+core::TrainIdentifyKey TrainTableController::rowKey(int row) const
+{
+    if (m_model == nullptr || row < 0 || row >= m_model->rowCount()) {
+        return core::TrainIdentifyKey();
+    }
+    const QStandardItem *train = m_model->item(row, ETRAINNOCOL);
+    const QStandardItem *from = m_model->item(row, EFROMSTATIONCOL);
+    const QStandardItem *to = m_model->item(row, ETOSTATIONCOL);
+    if (train == nullptr || from == nullptr || to == nullptr) {
+        return core::TrainIdentifyKey();
+    }
+    return core::trainLabel(train->text(), from->text(), to->text());
+}
+
+bool TrainTableController::isRowBookable(int row) const
+{
+    if (m_model == nullptr || row < 0 || row >= m_model->rowCount()) {
+        return false;
+    }
+    // M15：运行图调整行用 kInvalidRowSortKey 沉底，不能加入抢票清单。
+    return m_model->data(m_model->index(row, ETRAINNOCOL), ETRAINTABLESORTROLE).toLongLong()
+        != kInvalidRowSortKey;
 }
 
 void TrainTableController::clearRows()
@@ -496,9 +559,9 @@ void TrainTableController::reconcileSortColumn()
         || !m_view->isColumnHidden(sortColumn)) {
         return;
     }
-    // L54：席别列在精简模式被收起时，不能把排序箭头悄悄换成摘要列（摘要文本排序
-    // 与席别数值排序语义不同）；迁到恒可见的“车次”列并保持升降序。
-    int target = ETRAINNOCOL;
+    // L54/M12：席别列在精简模式被收起时，不能把排序箭头悄悄换成摘要列（摘要文本排序
+    // 与席别数值排序语义不同）；迁到恒可见的“出发时间”列并保持升降序。
+    int target = ESTARTTIMECOL;
     if (m_view->isColumnHidden(target)) {
         target = -1;
         for (int column = 0; column < ETRAINTABLECOLUMNENDTOTAL; ++column) {
@@ -522,7 +585,12 @@ QByteArray TrainTableController::saveHeaderState() const
 void TrainTableController::restoreHeaderState(const QByteArray &state)
 {
     QHeaderView *header = m_view->horizontalHeader();
-    if (header == nullptr || state.isEmpty()) {
+    if (header == nullptr) {
+        return;
+    }
+    if (state.isEmpty()) {
+        // M12：无历史存档时同样落到出发时间，不回落第 0 列车次字典序。
+        m_view->sortByColumn(ESTARTTIMECOL, Qt::AscendingOrder);
         return;
     }
     header->restoreState(state);
@@ -612,8 +680,8 @@ void TrainTableController::setFilteredEmptyPlaceholder(const QStringList &active
         detail = tr("<br><span style=\"font-size:12px;\">生效筛选：%1</span>")
                      .arg(activeFilters.join(QStringLiteral(" · ")).toHtmlEscaped());
     }
-    m_placeholder = tr("当前筛选条件下无车次%1<br><a href=\"adjustFilter\" "
-                       "style=\"color:#1F6FB2;text-decoration:underline;font-weight:bold;\">调整筛选</a>")
+    // M31：去掉写死链接色，随主题 QPalette::Link 自动适配。
+    m_placeholder = tr("当前筛选条件下无车次%1<br><a href=\"adjustFilter\">调整筛选</a>")
                         .arg(detail);
     m_hasError = false;
     m_placeholderRich = true;
@@ -696,11 +764,13 @@ bool TrainTableController::eventFilter(QObject *watched, QEvent *event)
                 return true;
             }
         } else if (key == Qt::Key_Escape) {
-            // 冻结态屏蔽 Esc：绝不能让误按清空本次下单快照里的车次。
+            // M14：Esc 只清表格高亮，不再无提示清空整个抢票清单（含往轮保留）。
             if (m_flowActive) {
                 return true;
             }
-            m_selection->clearSelectedTrains();
+            m_view->clearSelection();
+            m_view->setCurrentIndex(QModelIndex());
+            showRowWarning(tr("已取消表格高亮；如需清空抢票清单请在右侧清单中操作"));
             return true;
         }
     }
@@ -735,7 +805,10 @@ void TrainTableController::refreshSelectedRows()
     }
 
     const QIcon checkIcon = QApplication::style()->standardIcon(QStyle::SP_DialogApplyButton);
-    const QBrush selectedBrush(QColor(232, 242, 252));
+    // H7：选中行高亮随主题切换，暗色下不再出现刺眼浅蓝亮条。
+    const QBrush selectedBrush(app::theme::currentDark()
+                                   ? QColor(QStringLiteral("#24384C"))
+                                   : QColor(232, 242, 252));
     // 逐格 setData 会给每个单元格 emit dataChanged 并使布局失效；批量选择一次
     // 刷新可到 300 行 × 19 列。屏蔽模型信号、关视图重绘，写完后只发一次覆盖
     // 全表的 dataChanged，合并为一次重绘。
@@ -776,18 +849,25 @@ void TrainTableController::refreshSelectedRows()
     m_hasAppliedSelection = true;
 }
 
+void TrainTableController::showRowWarning(const QString &message)
+{
+    emit rowWarning(message);
+}
+
 void TrainTableController::toggleTrainAtRow(int row)
 {
     if (row < 0) {
         return;
     }
-    const QStandardItem *train = m_model->item(row, ETRAINNOCOL);
-    const QStandardItem *from = m_model->item(row, EFROMSTATIONCOL);
-    const QStandardItem *to = m_model->item(row, ETOSTATIONCOL);
-    if (train == nullptr || from == nullptr || to == nullptr) {
+    // M15：运行图调整行不可加入抢票清单（双击/空格/备注按钮统一拦截）。
+    if (!isRowBookable(row)) {
+        showRowWarning(tr("列车运行图调整，暂停发售，不能加入抢票清单"));
         return;
     }
-    toggleTrain(core::trainLabel(train->text(), from->text(), to->text()));
+    const core::TrainIdentifyKey key = rowKey(row);
+    if (!key.isEmpty()) {
+        toggleTrain(key);
+    }
 }
 
 void TrainTableController::toggleTrain(const core::TrainIdentifyKey &key)
@@ -797,6 +877,14 @@ void TrainTableController::toggleTrain(const core::TrainIdentifyKey &key)
     // 双击新增不在确认框中的车次则被分析选中并下单。
     if (m_flowActive || key.isEmpty() || m_selection == nullptr) {
         return;
+    }
+    if (!m_selection->trainSet().contains(key)) {
+        for (int row = 0; row < m_model->rowCount(); ++row) {
+            if (rowKey(row) == key && !isRowBookable(row)) {
+                showRowWarning(tr("列车运行图调整，暂停发售，不能加入抢票清单"));
+                return;
+            }
+        }
     }
     if (m_selection->trainSet().contains(key)) {
         m_selection->unselectTrain(key);
@@ -830,6 +918,16 @@ void TrainTableController::createRightMenu()
     m_rightMenu->addAction(selectAll);
     m_rightMenu->addAction(unSelectAll);
     m_rightMenu->addAction(showStopStation);
+    m_showStopStationAction = showStopStation;
+    // L11：停靠站查询在途时菜单禁用并改文案，不再静默忽略点击。
+    connect(m_rightMenu, &QMenu::aboutToShow, this, [this]() {
+        const bool busy = m_stopStationBusyChecker && m_stopStationBusyChecker();
+        if (m_showStopStationAction != nullptr) {
+            m_showStopStationAction->setEnabled(!busy);
+            m_showStopStationAction->setText(busy ? tr("显示停靠站信息（查询中…）")
+                                                  : tr("显示停靠站信息"));
+        }
+    });
 }
 
 QStringList TrainTableController::selectedStopStationArgs() const
@@ -868,15 +966,20 @@ void TrainTableController::selectRows(bool add)
     // 触发 N 次 trainsChanged → N 次表格全表重刷 + N 次对话框重绘。
     QList<core::TrainIdentifyKey> keys;
     keys.reserve(indexList.size());
+    bool skippedInvalid = false;
     for (const QModelIndex &index : indexList) {
-        const QStandardItemModel *itemModel = static_cast<const QStandardItemModel *>(index.model());
-        const QStandardItem *item = itemModel->item(index.row(), 0);
-        const QStandardItem *item1 = itemModel->item(index.row(), 1);
-        const QStandardItem *item2 = itemModel->item(index.row(), 2);
-        if (item == nullptr || item1 == nullptr || item2 == nullptr) {
+        // M15：右键批量选中同样拒绝运行图调整行。
+        if (!isRowBookable(index.row())) {
+            skippedInvalid = true;
             continue;
         }
-        keys.append(core::trainLabel(item->text(), item1->text(), item2->text()));
+        const core::TrainIdentifyKey key = rowKey(index.row());
+        if (!key.isEmpty()) {
+            keys.append(key);
+        }
+    }
+    if (skippedInvalid && add) {
+        showRowWarning(tr("已跳过运行图调整、暂停发售的车次"));
     }
     if (keys.isEmpty()) {
         return;

@@ -95,6 +95,13 @@ AppController::AppController(ILoginService *login, IQueryService *query,
                     core::FeedbackMessage feedback;
                     feedback.text = termination.detail;
                     feedback.severity = severityOf(termination.category);
+                    feedback.category = termination.category;
+                    // M4：混合模式下候补失败但抓票仍在继续时，不作为终态失败置位，
+                    // 界面只提示「候补本轮已跳过」，避免红字「抢票失败」与「抢票中」并存。
+                    const bool grabStillRunning = termination.kind == core::orderflow::FlowKind::Candidate
+                        && (!termination.config || !termination.config->candidateSetting.onlyCandidate)
+                        && m_grab->isActive();
+                    feedback.nonBlocking = grabStillRunning;
                     Q_EMIT flowFailed(feedback);
                 }
                 if (termination.kind == core::orderflow::FlowKind::Order) {
@@ -128,6 +135,14 @@ AppController::AppController(ILoginService *login, IQueryService *query,
     // 尝试候补；新一轮抓票由上面的 grabStateChanged(true) 复位。
     connect(m_orderFlow, &IOrderFlowService::candidateBlocked, this,
             [this]() { m_candidateSucceeded = true; });
+    // H6：只候补模式遇「已有待支付候补订单」时给出常驻横幅与支付引导；
+    // 不播成功提示音（没有新兑现），但必须让用户看见那笔待支付单。
+    connect(m_orderFlow, &IOrderFlowService::existingPendingCandidateOrder, this, [this]() {
+        Q_EMIT pendingCandidateOrderExists();
+        Q_EMIT userNotice(core::FeedbackMessage{
+            tr("您已有待支付候补订单，请在 30 分钟内完成支付"),
+            core::FeedbackSeverity::Warning, false});
+    }, Qt::QueuedConnection);
     connect(m_orderFlow, &IOrderFlowService::candidateFinished, this,
             [this](bool succeeded, bool onlyCandidate) {
                 // 候补兑现即拿到票：本次会话后续查询结果不再进入候补分析，
@@ -153,6 +168,13 @@ AppController::AppController(ILoginService *login, IQueryService *query,
     // 同一事实再转发给主窗口显示常驻成功横幅（4 秒 toast 不足以承载支付引导）。
     connect(m_orderFlow, &IOrderFlowService::ticketedNoticeReady,
             this, &AppController::ticketedReady, Qt::QueuedConnection);
+    connect(m_orderFlow, &IOrderFlowService::trainFrozen, this,
+            [this](const QString &trainLabel, int seconds) {
+                Q_EMIT frozenTrainNotice(trainLabel, seconds);
+                Q_EMIT userNotice(core::FeedbackMessage{
+                    tr("车次 %1 提交失败，已冻结 %2 秒").arg(trainLabel).arg(seconds),
+                    core::FeedbackSeverity::Warning, false});
+            }, Qt::QueuedConnection);
     connect(m_orderFlow, &IOrderFlowService::seatSelectionNotice, this,
             [this](const QString &message) {
                 emit userNotice(core::FeedbackMessage{message, core::FeedbackSeverity::Info, false});

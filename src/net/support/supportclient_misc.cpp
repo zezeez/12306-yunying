@@ -43,11 +43,18 @@ void SupportClient::getStationNameTxtReply(QNetworkReply *reply)
     m_stationNameFetching = false;
     const core::ReplyResult replyCheck = http().checkReplyOk(reply);
     if (!replyCheck.isOk()) {
+        const QString reason = replyCheck.detail.isEmpty()
+            ? _("车站目录下载失败，请检查网络后重试") : replyCheck.detail;
+        logMessage(reason, core::LogBus::LevelError);
+        emit stationNamesFetchFailed(reason);
         return;
     }
     QByteArray text = reply->readAll();
 
     if (text.isEmpty()) {
+        const QString reason = _("车站目录下载失败：响应内容为空，请稍后重试");
+        logMessage(reason, core::LogBus::LevelError);
+        emit stationNamesFetchFailed(reason);
         return;
     }
     // R2-P2-14：整表解析 + 建目录写盘此前在回包线程（网络线程）同步执行，
@@ -71,6 +78,10 @@ void SupportClient::getStationNameTxtReply(QNetworkReply *reply)
                 // 坏响应（限流页/维护页）不发布空目录，避免覆盖已有效果。
                 if (!dir.isEmpty()) {
                     emitStationNames(dir);
+                } else {
+                    const QString reason = _("车站目录解析失败：响应不是有效站名表，请稍后重试");
+                    logMessage(reason, core::LogBus::LevelError);
+                    emit stationNamesFetchFailed(reason);
                 }
             });
     watcher->setFuture(QtConcurrent::run([text, fileName, shouldSave, logPtr]() {

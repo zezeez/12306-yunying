@@ -774,7 +774,7 @@ void TstWidgets::lateStationDirectoryDoesNotDuplicateSelectionChanged()
     f.panel.restoreFromConfig();
     QCOMPARE(AppConfig::instance().data().getUserConfig().staFromCode, QString());
 
-    QSignalSpy changed(&f.panel, &app::QueryPanel::selectionChanged);
+    QSignalSpy changed(&f.panel, &app::QueryPanel::codesResolved);
     f.directory.codeByName.insert(QStringLiteral("北京"), QStringLiteral("VAP"));
     f.directory.codeByName.insert(QStringLiteral("上海"), QStringLiteral("SHH"));
     f.panel.installCompleters(f.directory);
@@ -1165,8 +1165,9 @@ void TstWidgets::smsBackDuringCountdownRestoresButtonOnReentry()
     // 点击获取验证码，收到状态机接受事实后才启动倒计时（B4 接线）。
     dialog.smsRefreshLimit();
     emit login.smsRequestAccepted();
+    emit login.smsSendFinished(true, QString());
     QCoreApplication::processEvents();
-    QCOMPARE(dialog.smsPb->text(), QStringLiteral("60"));
+    QCOMPARE(dialog.smsPb->text(), tr("%1 秒后重试").arg(60));
     QVERIFY(!dialog.smsPb->isEnabled());
     QVERIFY(dialog.smsCountdownTimer != nullptr);
 
@@ -1204,6 +1205,7 @@ void TstWidgets::smsResetClearsCountdownAndStaleFields()
     dialog.smsLe->setText(QStringLiteral("123456"));
     dialog.smsRefreshLimit();
     emit login.smsRequestAccepted();
+    emit login.smsSendFinished(true, QString());
     QCoreApplication::processEvents();
     QVERIFY(dialog.smsCountdownTimer != nullptr);
 
@@ -1321,7 +1323,7 @@ void TstWidgets::qrPanelFourStatesAndBusyTabSwitch()
 
     // 加载态：有“加载中…”文案，刷新入口隐藏。
     dialog.setQrCodeLoading(true);
-    QCOMPARE(dialog.tipsLabel->text(), QStringLiteral("加载中..."));
+    QCOMPARE(dialog.tipsLabel->text(), QStringLiteral("加载中…"));
     QVERIFY(dialog.qrRefreshPb->isHidden());
     dialog.setQrCodeLoading(false);
     QVERIFY(!dialog.qrRefreshPb->isHidden());
@@ -2515,7 +2517,7 @@ void TstWidgets::tableSortMigratesWhenColumnHiddenAndKnownTrainsReplaced()
     QVERIFY(controller.view()->isColumnHidden(ESECONDPRISEATCOL));
     const int migratedColumn = header->sortIndicatorSection();
     QVERIFY(!controller.view()->isColumnHidden(migratedColumn));
-    QCOMPARE(migratedColumn, ETRAINNOCOL);
+    QCOMPARE(migratedColumn, ESTARTTIMECOL);
     QCOMPARE(header->sortIndicatorOrder(), Qt::DescendingOrder);
 
     // 恢复表头状态路径：恢复一个排序列被隐藏的表头状态同样收敛。
@@ -2527,7 +2529,7 @@ void TstWidgets::tableSortMigratesWhenColumnHiddenAndKnownTrainsReplaced()
     controller.restoreHeaderState(compactState);
     const int restoredColumn = header->sortIndicatorSection();
     QVERIFY(!controller.view()->isColumnHidden(restoredColumn));
-    QCOMPARE(restoredColumn, ETRAINNOCOL);
+    QCOMPARE(restoredColumn, ESTARTTIMECOL);
 }
 
 void TstWidgets::queryPanelCompactMoreMenuIncludesExtraActionAndSyncsEnabled()

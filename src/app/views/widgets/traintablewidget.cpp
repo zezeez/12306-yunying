@@ -2,6 +2,7 @@
 
 #include "app/views/delegates/buttondelegate.h"
 #include "app/views/traintablecolumn.h"
+#include "app/services/theme.h"
 #include "core/domain/literals.h"
 
 #include <QtGlobal>
@@ -64,7 +65,8 @@ void setSortKey(QStandardItemModel *model, const QModelIndex &index, qint64 key)
     setDataIfChanged(model, index, key, ETRAINTABLESORTROLE);
 }
 
-// M10：同时考虑白底与“已选”浅蓝底 #E8F2FC，三者对比度均 ≥ 4.7:1。
+// M10/H7：浅底与暗底色板集中定义，按 app::theme::currentDark() 切换；
+// 暗底 #1F2933/#1A212B 上正文与强调色对比度均 ≥ 4.5:1。
 const QColor kGreen(23, 114, 53);        // 有余票：#177235，#E8F2FC 上 5.30:1
 const QColor kGray(95, 107, 122);        // 无/不可候补：#5F6B7A，#E8F2FC 上 4.79:1
 const QColor kOrange(161, 74, 8);        // 有数字余票：#A14A08，#E8F2FC 上 5.30:1
@@ -73,6 +75,38 @@ const QColor kBlack(0, 0, 0);
 const QColor kTrainBlue(21, 101, 192);   // 车次/站名
 const QColor kTimeVioletRed(162, 59, 94);
 const QColor kDurationSlateGray(75, 85, 99);
+
+QColor gGreen = kGreen;
+QColor gGray = kGray;
+QColor gOrange = kOrange;
+QColor gPriceOrange = kPriceOrange;
+QColor gBlack = kBlack;
+QColor gTrainBlue = kTrainBlue;
+QColor gTimeVioletRed = kTimeVioletRed;
+QColor gDurationSlateGray = kDurationSlateGray;
+
+void applyTablePalette(bool dark)
+{
+    if (dark) {
+        gGreen = QColor(QStringLiteral("#5BD39B"));
+        gGray = QColor(QStringLiteral("#8A97A8"));
+        gOrange = QColor(QStringLiteral("#F5C15C"));
+        gPriceOrange = QColor(QStringLiteral("#F5C15C"));
+        gBlack = QColor(QStringLiteral("#C9D6E4"));
+        gTrainBlue = QColor(QStringLiteral("#8FC1EE"));
+        gTimeVioletRed = QColor(QStringLiteral("#F0A6C0"));
+        gDurationSlateGray = QColor(QStringLiteral("#8A97A8"));
+    } else {
+        gGreen = QColor(23, 114, 53);
+        gGray = QColor(95, 107, 122);
+        gOrange = QColor(161, 74, 8);
+        gPriceOrange = QColor(180, 83, 9);
+        gBlack = QColor(0, 0, 0);
+        gTrainBlue = QColor(21, 101, 192);
+        gTimeVioletRed = QColor(162, 59, 94);
+        gDurationSlateGray = QColor(75, 85, 99);
+    }
+}
 
 QString shownText(const QModelIndex &index)
 {
@@ -197,12 +231,12 @@ QBrush summaryAvailBrush(const core::TrainRow &row)
         }
     }
     if (hasAvailable) {
-        return QBrush(kGreen);
+        return QBrush(gGreen);
     }
     if (hasNonEmpty) {
-        return QBrush(kOrange);
+        return QBrush(gOrange);
     }
-    return QBrush(kGray);
+    return QBrush(gGray);
 }
 
 // 稳定行标识：模型按表头排序后行序与结果序不同，必须按身份匹配再写整行角色。
@@ -300,6 +334,19 @@ TrainTableWidget::TrainTableWidget(QTableView *view, QObject *parent)
     , m_view(view)
 {
     m_model = qobject_cast<QStandardItemModel *>(view == nullptr ? nullptr : view->model());
+    applyTablePalette(app::theme::currentDark());
+}
+
+void TrainTableWidget::applyPalette(bool dark)
+{
+    applyTablePalette(dark);
+    if (m_lastInput.rows.isEmpty() && m_lastInput.invalidRows.isEmpty()) {
+        return;
+    }
+    // 清掉行缓存后按当前色板重写所有单元格前景色。
+    m_lastRows.clear();
+    m_lastRowCount = 0;
+    showRows(m_lastInput, m_lastShowPrice);
 }
 
 void TrainTableWidget::applySeatColor(const QString &remain, QStandardItemModel *model,
@@ -309,20 +356,20 @@ void TrainTableWidget::applySeatColor(const QString &remain, QStandardItemModel 
         return;
     }
     if (remain == _("有")) {
-        model->setData(index, QBrush(kGreen), Qt::ForegroundRole);
+        model->setData(index, QBrush(gGreen), Qt::ForegroundRole);
     } else if (remain == _("无") || (remain == _("候补") && !canCandidate)) {
         // 有候补标记但这一席别不支持候补：与"无"同色，避免用户点了才发现点不了。
-        model->setData(index, QBrush(kGray), Qt::ForegroundRole);
+        model->setData(index, QBrush(gGray), Qt::ForegroundRole);
     } else if (remain == _("--")) {
-        model->setData(index, QBrush(kBlack), Qt::ForegroundRole);
+        model->setData(index, QBrush(gBlack), Qt::ForegroundRole);
     } else {
-        model->setData(index, QBrush(kOrange), Qt::ForegroundRole);
+        model->setData(index, QBrush(gOrange), Qt::ForegroundRole);
     }
 }
 
 QBrush TrainTableWidget::priceBrush()
 {
-    return QBrush(kPriceOrange);
+    return QBrush(gPriceOrange);
 }
 
 void TrainTableWidget::reset()
@@ -436,6 +483,8 @@ bool TrainTableWidget::showRows(const core::TrainRowResult &result, bool showPri
         }
     }
     m_lastRows = std::move(currentRows);
+    m_lastInput = result;
+    m_lastShowPrice = showPrice;
 
     m_model->blockSignals(false);
     m_view->setUpdatesEnabled(true);
@@ -453,7 +502,7 @@ void TrainTableWidget::writeRow(int rowIndex, const core::TrainRow &row, bool sh
     if (shownText(index) != row.trainCode) {
         m_model->setData(index, row.trainCode, Qt::DisplayRole);
         m_model->setData(index, row.trainCode, Qt::ToolTipRole);
-        m_model->setData(index, QBrush(kTrainBlue), Qt::ForegroundRole);
+        m_model->setData(index, QBrush(gTrainBlue), Qt::ForegroundRole);
         m_model->setData(index, font, Qt::FontRole);
         m_model->setData(index, row.trainNo, Qt::UserRole);
         m_model->setData(index, Qt::AlignCenter, Qt::TextAlignmentRole);
@@ -466,7 +515,7 @@ void TrainTableWidget::writeRow(int rowIndex, const core::TrainRow &row, bool sh
         m_model->setData(index,
                          row.fromStationName + (row.fromIsStart ? _("（始发站）") : _("（过路站）")),
                          Qt::ToolTipRole);
-        m_model->setData(index, QBrush(kTrainBlue), Qt::ForegroundRole);
+        m_model->setData(index, QBrush(gTrainBlue), Qt::ForegroundRole);
         m_model->setData(index, font, Qt::FontRole);
         m_model->setData(index, row.fromIsStart, Qt::DecorationRole);
         m_model->setData(index, row.fromStationCode, Qt::UserRole);
@@ -479,7 +528,7 @@ void TrainTableWidget::writeRow(int rowIndex, const core::TrainRow &row, bool sh
         m_model->setData(index,
                          row.toStationName + (row.toIsEnd ? _("（终到站）") : _("（过路站）")),
                          Qt::ToolTipRole);
-        m_model->setData(index, QBrush(kTrainBlue), Qt::ForegroundRole);
+        m_model->setData(index, QBrush(gTrainBlue), Qt::ForegroundRole);
         m_model->setData(index, font, Qt::FontRole);
         m_model->setData(index, row.toIsEnd, Qt::DecorationRole);
         m_model->setData(index, row.toStationCode, Qt::UserRole);
@@ -489,7 +538,7 @@ void TrainTableWidget::writeRow(int rowIndex, const core::TrainRow &row, bool sh
     index = m_model->index(rowIndex, ESTARTTIMECOL);
     if (shownText(index) != row.startTime) {
         m_model->setData(index, row.startTime, Qt::DisplayRole);
-        m_model->setData(index, QBrush(kTimeVioletRed), Qt::ForegroundRole);
+        m_model->setData(index, QBrush(gTimeVioletRed), Qt::ForegroundRole);
         m_model->setData(index, Qt::AlignCenter, Qt::TextAlignmentRole);
     }
     setSortKey(m_model, index, trainClockSortKey(row.startTime));
@@ -497,7 +546,7 @@ void TrainTableWidget::writeRow(int rowIndex, const core::TrainRow &row, bool sh
     index = m_model->index(rowIndex, EARRIVETIMECOL);
     if (shownText(index) != row.arriveTime) {
         m_model->setData(index, row.arriveTime, Qt::DisplayRole);
-        m_model->setData(index, QBrush(kTimeVioletRed), Qt::ForegroundRole);
+        m_model->setData(index, QBrush(gTimeVioletRed), Qt::ForegroundRole);
         m_model->setData(index, Qt::AlignCenter, Qt::TextAlignmentRole);
     }
     // 跨天天数写到达时间列的 UserRole；抢票中不算（保持旧值）。
@@ -524,7 +573,7 @@ void TrainTableWidget::writeRow(int rowIndex, const core::TrainRow &row, bool sh
     index = m_model->index(rowIndex, EUSEDTIMECOL);
     if (shownText(index) != row.duration) {
         m_model->setData(index, row.duration, Qt::DisplayRole);
-        m_model->setData(index, QBrush(kDurationSlateGray), Qt::ForegroundRole);
+        m_model->setData(index, QBrush(gDurationSlateGray), Qt::ForegroundRole);
         m_model->setData(index, Qt::AlignCenter, Qt::TextAlignmentRole);
     }
     setSortKey(m_model, index, trainClockSortKey(row.duration));
@@ -629,7 +678,7 @@ void TrainTableWidget::writeInvalidRow(int rowIndex, const core::TrainRow &row)
     // 都会残留到暂停发售的行上。
     const QString tip = _("列车运行图调整，暂停发售");
     const QFont neutralFont = m_view != nullptr ? m_view->font() : QFont();
-    const QBrush muted(kGray);
+    const QBrush muted(gGray);
     for (int column = 0; column < ETRAINTABLECOLUMNENDTOTAL; ++column) {
         const QModelIndex index = m_model->index(rowIndex, column);
         QString display = _("--");

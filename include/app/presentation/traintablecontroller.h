@@ -18,6 +18,7 @@ class QLabel;
 class QEvent;
 class QStandardItemModel;
 class QMenu;
+class QAction;
 class ButtonDelegate;
 class ConfigData;
 class SelectionPanel;
@@ -85,6 +86,8 @@ public:
     void setGrabActiveChecker(std::function<bool()> checker);
     // 余票/票价显示由主窗口持有，不再从配置模型读取。
     void setShowPriceProvider(std::function<bool()> provider) { m_showPriceProvider = std::move(provider); }
+    // L11：右键菜单按停靠站查询忙态禁用并提示。
+    void setStopStationBusyChecker(std::function<bool()> checker) { m_stopStationBusyChecker = std::move(checker); }
     // 增开列车是否落在允许的时间窗内。
     bool canAddNewTrain(const QString &trainTime) const;
     // 空表时的占位文案（未查询 / 查询中 / 无结果）。
@@ -102,6 +105,8 @@ public:
 
 signals:
     void stopStationRequested();
+    // M14/M15：不可订行加入被拒与 Esc 行为提示，交给主窗口呈现 Toast/状态栏。
+    void rowWarning(const QString &message);
     // M4：空态占位里的“调整筛选”链接被点击/回车触发。
     void filterAdjustRequested();
 
@@ -110,6 +115,9 @@ protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
+    core::TrainIdentifyKey rowKey(int row) const;
+    bool isRowBookable(int row) const;
+    void showRowWarning(const QString &message);
     void createRightMenu();
     void selectRows(bool add);
     void toggleTrainAtRow(int row);
@@ -133,6 +141,8 @@ private:
     QLabel *m_emptyLabel = nullptr;
     QStandardItemModel *m_model = nullptr;
     QMenu *m_rightMenu = nullptr;
+    QAction *m_showStopStationAction = nullptr;
+    std::function<bool()> m_stopStationBusyChecker;
     ButtonDelegate *m_remarkDelegate = nullptr;
     TrainTableWidget *m_writer = nullptr;
     QString m_placeholder;

@@ -7,6 +7,7 @@
 
 class QCheckBox;
 class QLabel;
+class QLineEdit;
 class QPushButton;
 class QTabWidget;
 class QTimer;
@@ -28,11 +29,14 @@ public:
 
     // 订阅微信投递回执（状态文字显示在标签上）。
     void wireServiceEvents() override;
+    // L7：关窗前提交尚未失焦的 SendKey。
+    void commitPendingEdits() override;
 
 private:
     QLabel *wxNotifyLabel = nullptr;
     QPointer<QPushButton> m_testPb;
     QTimer *m_testTimer = nullptr;
+    QLineEdit *m_sendKeyLe = nullptr;
     QPointer<QCheckBox> m_enableCb;
 };
 

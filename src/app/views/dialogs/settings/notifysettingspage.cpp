@@ -124,6 +124,7 @@ void NotifySettingsPage::build(QTabWidget *tab)
     vlayout->addLayout(hlayout);
     hlayout = new QHBoxLayout;
     QLineEdit *senderLe = new QLineEdit;
+    m_senderLe = senderLe;
     QLineEdit *authCodeLe = new QLineEdit;
     m_authCodeLe = authCodeLe;
     // I86：与微信 SendKey 页对称，授权码可切换显示/隐藏。
@@ -143,6 +144,7 @@ void NotifySettingsPage::build(QTabWidget *tab)
     QLineEdit *recevierLe = new QLineEdit;
     m_receiverLe = recevierLe;
     QLineEdit *domainLe = new QLineEdit;
+    m_domainLe = domainLe;
     recevierLe->setPlaceholderText(tr("需要@xxx后缀，多个收件人以，分隔"));
     recevierLe->setToolTip(_("收件人可以填发件人自己"));
     QComboBox *domainCB = new QComboBox;
@@ -237,6 +239,14 @@ void NotifySettingsPage::build(QTabWidget *tab)
     connect(recevierLe, &QLineEdit::editingFinished, this, [this]() {
         validateReceivers(true);
     });
+    // L7：普通文本字段去抖即时落盘，与「各页修改即时保存」一致；秘密字段仍只在失焦写。
+    m_plainEditTimer = new QTimer(this);
+    m_plainEditTimer->setSingleShot(true);
+    m_plainEditTimer->setInterval(300);
+    connect(m_plainEditTimer, &QTimer::timeout, this, &NotifySettingsPage::commitPlainEdits);
+    for (QLineEdit *le : {senderLe, recevierLe, domainLe}) {
+        connect(le, &QLineEdit::textChanged, this, [this]() { schedulePlainEditCommit(); });
+    }
     // 从已经装载好的模型取（而不是再从 store 读一次原始类型），编辑框里显示
     // 逗号分隔的字符串。
     recevierLe->setText(
@@ -520,7 +530,40 @@ bool NotifySettingsPage::validateReceivers(bool reportError)
         return false;
     }
     m_settings.setValue(core::kEmailNotifyReceiverMailAddress, receivers);
+    // L7：收件人纠错成功后清掉旧红字，不再残留上一次错误。
+    if (emailTestMsgLa != nullptr
+        && emailTestMsgLa->property("state").toString() == QLatin1String("error")) {
+        setNotifyStatus(emailTestMsgLa, tr("收件人地址已保存"), "ok");
+    }
     return true;
+}
+
+void NotifySettingsPage::schedulePlainEditCommit()
+{
+    if (m_plainEditTimer != nullptr) {
+        m_plainEditTimer->start();
+    }
+}
+
+void NotifySettingsPage::commitPlainEdits()
+{
+    if (m_plainEditTimer != nullptr) {
+        m_plainEditTimer->stop();
+    }
+    for (QLineEdit *le : {m_senderLe, m_receiverLe, m_domainLe}) {
+        if (le != nullptr) {
+            emit le->editingFinished();
+        }
+    }
+}
+
+void NotifySettingsPage::commitPendingEdits()
+{
+    commitPlainEdits();
+    // 授权码是秘密键：仅在关窗时提交一次，避免逐键拉起钥匙串。
+    if (m_authCodeLe != nullptr) {
+        emit m_authCodeLe->editingFinished();
+    }
 }
 
 void NotifySettingsPage::sendTestMail()

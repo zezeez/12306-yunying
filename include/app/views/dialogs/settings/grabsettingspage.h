@@ -3,8 +3,12 @@
 
 #include "app/views/dialogs/settings/settingspage.h"
 
+class QCheckBox;
+class QComboBox;
+class QLabel;
 class QRadioButton;
 class QTabWidget;
+class QTimeEdit;
 
 namespace app {
 
@@ -21,6 +25,8 @@ public:
                               QObject *parent = nullptr);
 
     void build(QTabWidget *tab) override;
+    // M6：定时排队/抢票中同步锁定提示，避免改了配置却不生效。
+    void setFixedTimeLocked(bool pending, bool grabbing);
 
 private:
     // 四个轮询节奏单选按钮，名称沿用旧 SettingDialog 的叫法。
@@ -28,6 +34,10 @@ private:
     QRadioButton *randomRb = nullptr;
     QRadioButton *fastIntervalRb = nullptr;
     QRadioButton *customRb = nullptr;
+    QCheckBox *m_fixedTimeCb = nullptr;
+    QComboBox *m_fixedTimeDateCb = nullptr;
+    QTimeEdit *m_fixedTimeEdit = nullptr;
+    QLabel *m_fixedTimeLockHint = nullptr;
 };
 
 } // namespace app

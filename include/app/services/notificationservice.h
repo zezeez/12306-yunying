@@ -54,6 +54,8 @@ signals:
     // 设置页的“测试发送”不触发主窗口告警）。
     void deliveryResult(const QString &channel, bool success,
                         const QString &message, bool ticketed);
+    // M11：用户主动关闭的渠道不是「发送失败」，单独发布中性事实供设置引导。
+    void deliveryChannelDisabled(const QString &channel, const QString &message, bool ticketed);
 
 protected:
     // 创建一个独立的 SMTP 会话。

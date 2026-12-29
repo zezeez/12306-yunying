@@ -12,6 +12,7 @@
 #include "core/domain/login_stage.h"
 #include "core/login/login_fsm.h"
 #include "core/protocol/qrcode.h"
+#include "core/protocol/http_reply.h"
 
 namespace net { class NetworkExecutor; }
 class ILoginService;
@@ -96,6 +97,8 @@ public:
     bool m_loginBusy = false;
     // M24：记住非忙碌时的页签，登录请求在途时禁止切页签。
     int m_tabIndex = 0;
+    // M24：只有服务端确认发送成功才启动 60s 倒计时；请求在途时显示“发送中…”。
+    bool m_smsSendConfirmed = false;
     // 组装点注入，不再从单例取。
     net::NetworkExecutor *m_executor = nullptr;
     ILoginService *m_login = nullptr;
@@ -109,6 +112,8 @@ private:
     void stopLoadingQrCode();
     // 统一复位短信验证 UI：停倒计时、恢复“获取验证码”文案与启用态、清错误提示。
     void resetSmsUi();
+    // M23/M26：统一把登录错误写进表单内联标签并播报，聚焦出错字段。
+    void showFormError(QLabel *label, QWidget *focusField, const QString &message);
 };
 
 #endif // LOGINDIALOG_H

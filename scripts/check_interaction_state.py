@@ -181,9 +181,9 @@ def findings_from_texts(texts: dict[str, str]) -> list[str]:
          and "reconcileSortColumn()" in function_body(tc, "TrainTableController::restoreHeaderState"),
          "L54: setDetailMode 与 restoreHeaderState 末尾须调用 reconcileSortColumn")
     rs = function_body(tc, "TrainTableController::reconcileSortColumn")
-    need("isColumnHidden(sortColumn)" in rs and "ETRAINNOCOL" in rs
+    need("isColumnHidden(sortColumn)" in rs and "ESTARTTIMECOL" in rs
          and "sortByColumn(ESEATSUMMARYCOL" not in rs,
-         "L54: reconcileSortColumn 须把隐藏排序列迁到可见车次列而非摘要列")
+         "L54/M12: reconcileSortColumn 须把隐藏排序列迁到可见出发时间列而非摘要列")
     sfa = function_body(tc, "TrainTableController::setFlowActive")
     need("m_hintLabel->setText(" in sfa, "L52: setFlowActive 须同步常驻操作提示文案")
     present_b = function_body(tc, "TrainTableController::present")
@@ -229,8 +229,8 @@ def findings_from_texts(texts: dict[str, str]) -> list[str]:
     sd = t["settingdialog"]
     need("各页修改即时保存；带“应用”按钮的项需点击后生效" in sd, "L61: 设置外壳顶部说明须区分显式应用项")
     ce = function_body(sd, "SettingDialog::closeEvent")
-    need("m_cdnPage->hasUnappliedChanges()" in ce and "event->ignore()" in ce,
-         "L61: closeEvent 须拦截未应用 CDN 节点并支持取消关闭")
+    need("confirmUnappliedCdn()" in ce and "event->ignore()" in ce,
+         "L61/M27: closeEvent 须经共用确认函数拦截未应用 CDN 节点并支持取消关闭")
     cdn = t["cdnsettingspage"]
     ip_seg = slice_between(cdn, "connect(m_ipCombo", "connect(m_regionCombo", 2500)
     need("setApplyDirty(true)" in ip_seg, "L61: CDN 节点下拉切换须 setApplyDirty(true)")
@@ -342,7 +342,7 @@ GOOD: dict[str, str] = {
         void TrainTableController::setDetailMode(bool d) { applyColumnWidths(); reconcileSortColumn(); }
         void TrainTableController::restoreHeaderState(const QByteArray &) { applyStretchColumn(); reconcileSortColumn(); }
         void TrainTableController::reconcileSortColumn() {
-            if (m_view->isColumnHidden(sortColumn)) { m_view->sortByColumn(ETRAINNOCOL, o); }
+            if (m_view->isColumnHidden(sortColumn)) { m_view->sortByColumn(ESTARTTIMECOL, o); }
         }
         void TrainTableController::setFlowActive(bool a) { m_hintLabel->setText(txt); }
         void TrainTableController::present() {
@@ -396,7 +396,7 @@ GOOD: dict[str, str] = {
     "settingdialog": """
         QLabel *hint = new QLabel(tr("各页修改即时保存；带“应用”按钮的项需点击后生效"), this);
         void SettingDialog::closeEvent(QCloseEvent *event) {
-            if (m_cdnPage != nullptr && m_cdnPage->hasUnappliedChanges()) { event->ignore(); return; }
+            if (!confirmUnappliedCdn()) { event->ignore(); return; }
         }
     """,
     "cdnsettingspage": """
@@ -437,12 +437,12 @@ def selftest() -> bool:
          "for (auto &e : m_pendingHistory) appendLogLine(m_historyBrowser, e.first, e.second);"),
         ("L52 删掉禁用原因提示", "buttondelegate", 'tr("停止抢票后可修改")', 'QString()'),
         ("L53 去掉 selected 动态属性", "customlabel", 'setProperty("selected", checked);', ""),
-        ("L54 静默改成摘要列排序", "tablecontroller", "m_view->sortByColumn(ETRAINNOCOL, o);", "m_view->sortByColumn(ESEATSUMMARYCOL, o);"),
+        ("L54 静默改成摘要列排序", "tablecontroller", "m_view->sortByColumn(ESTARTTIMECOL, o);", "m_view->sortByColumn(ESEATSUMMARYCOL, o);"),
         ("L55 不把扩展按钮放进更多菜单", "querypanel", "m_moreMenu->addAction(w->toolTip());", "QAction *unused = nullptr; (void)unused;"),
         ("L56 恢复删左括号", "selectionpanel", "trains.append(core::trainKeyText(key));",
          "trains.append(core::trainKeyText(key).remove(QLatin1Char('(')));"),
         ("L60 乘车人弹窗不显示锁定提示", "passengerdialog", "m_lockHint->show();", ""),
-        ("L61 去掉关窗未应用拦截", "settingdialog", "m_cdnPage->hasUnappliedChanges()", "false"),
+        ("L61 去掉关窗未应用拦截", "settingdialog", "confirmUnappliedCdn()", "true"),
         ("L69 退回只增不删 addTrains", "tablecontroller", "m_selection->replaceKnownTrains(choices);", "m_selection->addTrains(choices);"),
         ("L70 校验失败重新清表", "mainwindow", "m_table->settleResultTableOnFailure(msg);", "m_table->setQueryError(msg);"),
     ]

@@ -1,7 +1,9 @@
 #include "app/shell/mainwindow_parts.h"
 
 #include <QAccessible>
+#include <QApplication>
 #include <QElapsedTimer>
+#include <QEvent>
 #include <QLabel>
 #include <QPushButton>
 #include <QStyle>
@@ -30,7 +32,60 @@ ToastPresenter::ToastPresenter(QLabel *label, QWidget *host, QObject *parent)
         m_label->setTextInteractionFlags(Qt::LinksAccessibleByKeyboard
                                          | Qt::LinksAccessibleByMouse);
         m_label->setFocusPolicy(Qt::TabFocus);
+        m_label->installEventFilter(this);
     }
+}
+
+void ToastPresenter::pauseTimer()
+{
+    if (m_toastTimer != nullptr && m_toastTimer->isActive()) {
+        m_toastTimer->stop();
+    }
+}
+
+void ToastPresenter::resumeTimer()
+{
+    if (m_toastTimer != nullptr && !m_hovered && !m_focused && m_label && m_label->isVisible()) {
+        m_toastTimer->start();
+    }
+}
+
+void ToastPresenter::restoreFocus()
+{
+    if (m_label != nullptr && m_label->hasFocus() && m_previousFocus != nullptr) {
+        m_previousFocus->setFocus();
+    }
+    m_previousFocus.clear();
+}
+
+bool ToastPresenter::eventFilter(QObject *watched, QEvent *event)
+{
+    if (watched == m_label && event != nullptr) {
+        switch (event->type()) {
+        case QEvent::Enter:
+            m_hovered = true;
+            pauseTimer();
+            break;
+        case QEvent::Leave:
+            m_hovered = false;
+            resumeTimer();
+            break;
+        case QEvent::FocusIn:
+            m_focused = true;
+            if (QApplication::focusWidget() != m_label) {
+                m_previousFocus = QApplication::focusWidget();
+            }
+            pauseTimer();
+            break;
+        case QEvent::FocusOut:
+            m_focused = false;
+            resumeTimer();
+            break;
+        default:
+            break;
+        }
+    }
+    return QObject::eventFilter(watched, event);
 }
 
 bool ToastPresenter::isShowing() const
@@ -133,10 +188,16 @@ void ToastPresenter::showNow(const core::FeedbackMessage &message)
     // M40：先 show 再 relocate（relocate 本身不再以 isVisible 早退），杜绝首弹落在
     // 默认 (0,0) 压住品牌与查询栏；再补一次 adjustSize + relocate 覆盖长文本换行尺寸。
     m_label->adjustSize();
+    m_hovered = false;
+    m_focused = false;
+    m_previousFocus = QApplication::focusWidget();
     m_label->show();
     relocate();
     m_label->raise();
     if (m_toastTimer) {
+        if (m_previousFocus == m_label) {
+            m_previousFocus.clear();
+        }
         m_toastTimer->start();
     }
 }
@@ -154,6 +215,7 @@ void ToastPresenter::relocate()
 
 void ToastPresenter::onTimeout()
 {
+    restoreFocus();
     if (m_label) {
         m_label->hide();
     }
@@ -192,8 +254,13 @@ InlinePromptView::InlinePromptView(QWidget *prompt, QLabel *label, QPushButton *
     });
     if (m_inlineRetryPb != nullptr) {
         connect(m_inlineRetryPb, &QPushButton::clicked, this, [this]() {
+            // H3：确认条残留的 retry 按钮被误点时也必须结算挂起确认，
+            // 否则 GrabController::m_confirmation 永久停在 Pending，开始抢票静默失效。
+            settlePending(false);
+            rejectPending();
             hideWidget();
             emit reloginRequested();
+            emit retryActionRequested();
         });
     }
 }
@@ -201,6 +268,18 @@ InlinePromptView::InlinePromptView(QWidget *prompt, QLabel *label, QPushButton *
 void InlinePromptView::setRejectHook(std::function<void()> hook)
 {
     m_rejectHook = std::move(hook);
+}
+
+void InlinePromptView::configureRetry(const QString &label, bool visible)
+{
+    if (m_inlineRetryPb == nullptr) {
+        return;
+    }
+    if (!label.isEmpty()) {
+        m_inlineRetryPb->setText(label);
+        m_inlineRetryPb->setAccessibleName(label);
+    }
+    m_inlineRetryPb->setVisible(visible && m_inlineIsError);
 }
 
 void InlinePromptView::applyErrorState()
@@ -263,6 +342,11 @@ void InlinePromptView::showConfirmation(const QString &title, const QString &que
     m_inlineAcceptPb->setAccessibleName(m_inlineAcceptPb->text());
     m_inlineCancelPb->setText(tr("取消"));
     m_inlineCancelPb->setAccessibleName(tr("取消抢票"));
+    // H3：从终态失败错误条直接点「开始抢票」时，必须清掉残留的 retry 按钮，
+    // 否则同一行出现「重新登录/重试｜取消｜开始抢票」，误点会让确认永久悬挂。
+    if (m_inlineRetryPb != nullptr) {
+        m_inlineRetryPb->hide();
+    }
     applyErrorState();
     m_inlinePrompt->show();
     // 有副作用的操作：默认焦点放在"取消"，避免顺手回车就启动抢票。
@@ -293,6 +377,12 @@ void InlinePromptView::showError(const QString &title, const QString &message,
     }
     applyErrorState();
     m_inlinePrompt->show();
+    // L8：错误条出现时主动聚焦关闭动作并播报，不再静默显示。
+    m_inlineCancelPb->setFocus();
+    if (QAccessible::isActive() && m_inlinePromptLabel != nullptr) {
+        QAccessibleEvent event(m_inlinePromptLabel, QAccessible::Alert);
+        QAccessible::updateAccessibility(&event);
+    }
 }
 
 bool InlinePromptView::hasVisibleError() const
@@ -344,7 +434,6 @@ void AutoRefreshController::configure(bool enabled, int seconds)
         return;
     }
     m_autoRefreshTimer->start(m_seconds * 1000);
-    m_nextRefreshAt = QDateTime::currentDateTime().addSecs(m_seconds);
     m_refreshHintTimer->start();
     updateHint();
 }
@@ -371,7 +460,6 @@ void AutoRefreshController::onRefreshTimeout()
     emit refreshDue();
     if (m_enabled) {
         m_autoRefreshTimer->start();
-        m_nextRefreshAt = QDateTime::currentDateTime().addSecs(m_seconds);
     }
 }
 
@@ -388,7 +476,10 @@ void AutoRefreshController::updateHint()
     } else if (roundActive) {
         emit hintTextChanged(tr("查询中延后"));
     } else {
-        const int remaining = qMax(0, QDateTime::currentDateTime().secsTo(m_nextRefreshAt));
+        // L10：用 QTimer 的单调剩余时间，校时后提示与实际触发始终一致。
+        const int remaining = m_autoRefreshTimer->isActive()
+            ? qMax(0, m_autoRefreshTimer->remainingTime() / 1000)
+            : m_seconds;
         emit hintTextChanged(tr("%1s 后刷新").arg(remaining));
     }
 }
@@ -483,6 +574,11 @@ void GrabBannerPresenter::setFlowBusyProvider(std::function<bool()> provider)
     m_flowBusy = std::move(provider);
 }
 
+void GrabBannerPresenter::setNextPollProvider(std::function<QString()> provider)
+{
+    m_nextPollText = std::move(provider);
+}
+
 bool GrabBannerPresenter::timerActive() const
 {
     return m_grabBannerTimer != nullptr && m_grabBannerTimer->isActive();
@@ -533,12 +629,11 @@ void GrabBannerPresenter::refresh()
         // 提交/候补阻塞期间停止计次，避免横幅显示"下次 Ns"误导用户。
         m_grabBanner->setText(tr("提交中/候选中 · 等待结果 · 已运行 %1").arg(runtime));
     } else {
-        const int period = qMax(1, m_grabIntervalMs / 1000);
-        const int next = period - (elapsed % period);
-        m_grabBanner->setText(tr("抢票中 · 第 %1 次 · 下次 %2s · 已运行 %3")
-                                  .arg(m_grabRounds)
-                                  .arg(next)
-                                  .arg(runtime));
+        // M32：优先展示控制器真实节拍；随机间隔给区间，固定间隔给剩余约数。
+        const QString next = m_nextPollText ? m_nextPollText()
+            : tr("约 %1s 后").arg(qMax(1, m_grabIntervalMs / 1000));
+        m_grabBanner->setText(tr("抢票中 · 第 %1 次 · %2 · 已运行 %3")
+                                  .arg(m_grabRounds).arg(next).arg(runtime));
     }
     m_grabBanner->show();
     m_grabBanner->raise();

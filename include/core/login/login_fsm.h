@@ -53,6 +53,7 @@ enum class LoginFlowEvent {
     // 使后续 BeginPassword/BeginSms 有边可达；CancelQrPoll 是 self-loop，
     // 只停轮询不改状态，无法承担"切页"语义。
     ExitQr,
+    ExitSms,          // 用户从短信验证页返回密码登录/关闭登录框：退出等待短信态
     PollQr,           // 轮询扫码结果
     Succeeded,        // 当前步骤成功
     UamPrechecked,    // 前置校验通过，进入 UAM 密码提交
@@ -156,6 +157,8 @@ public:
     bool canCancelQrPoll() const { return hasEdge(state(), LoginFlowEvent::CancelQrPoll); }
     // P1-5：离开扫码页后应能进入 Idle，供密码/短信入口抢占。
     bool canExitQr() const { return hasEdge(state(), LoginFlowEvent::ExitQr); }
+    // H4：离开短信验证页后应能回到 Idle，供密码/扫码入口抢占。
+    bool canExitSms() const { return hasEdge(state(), LoginFlowEvent::ExitSms); }
 };
 
 } // namespace core::loginflow

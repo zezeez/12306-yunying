@@ -25,6 +25,7 @@
 #include <QString>
 #include <QProgressBar>
 #include <QDateEdit>
+#include <QElapsedTimer>
 #include <QProgressDialog>
 #include <functional>
 // 具体对话框/图表/通知头只在 mainwindow.cpp 里出现：头文件只留指针，
@@ -136,6 +137,7 @@ public slots:
 protected:
     void resizeEvent(QResizeEvent *event);
     void closeEvent(QCloseEvent *event);
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
 private slots:
     void about();
@@ -158,6 +160,21 @@ private slots:
     // 出票/候补成功：显示常驻成功横幅，直到手动关闭。
     void showTicketedBanner(const core::notify::TicketedNotice &notice);
     void hideTicketedBanner();
+    // H2/H6：待支付事实的持久化呈现与收起提醒后的紧凑入口。
+    void showPendingOrderBanner(const QString &message, bool candidate);
+    void updatePendingOrderUi();
+    void clearPendingOrder();
+    // H1：提交/候选中用户主动停止前的二次确认与中止提示。
+    void requestStopGrab();
+    void showAbortBanner();
+    // H5/M1：定时排队到点前的完整选择校验；条件/选择变更时作废旧确认。
+    void invalidatePendingConfirmation();
+    // M7：自动冻结车次的可见提示与解冻入口。
+    void showFrozenTrainNotice(const QString &trainLabel, int seconds);
+    // M16：用最近一次查询结果按最新筛选条件即时重算表格与筛选提示。
+    void renderQueryResult(const core::TicketQueryResult &queryResult);
+    // M19：车站目录为空/下载失败时按节流重试拉取。
+    void retryStationDirectory();
     // I82：出票通知渠道投递失败在成功横幅追加可见提示与设置入口。
     void handleDeliveryResult(const QString &channel, bool success,
                               const QString &message, bool ticketed);
@@ -228,6 +245,9 @@ private:
     // 右侧“抢票清单”可折叠，折叠后仍可用 Ctrl+Enter 或菜单开始抢票。
     QWidget *m_listPanel = nullptr;
     QToolButton *m_listToggle = nullptr;
+    // H8：窄窗折叠清单时顶栏仍提供主行动按钮，避免「开始抢票」消失。
+    QPushButton *m_compactGrabPb = nullptr;
+    bool m_listForceExpanded = false;
     // 结果区头部：更新时刻与本轮查询序号，回答“数据是不是活的”。
     QLabel *m_resultSummary = nullptr;
     // 结果区底部提示：本轮结果被筛选条件过滤掉车次时常驻显示，提醒用户
@@ -237,8 +257,19 @@ private:
     QWidget *m_successBanner = nullptr;
     QLabel *m_successBannerLabel = nullptr;
     QLabel *m_notificationHintLabel = nullptr;  // I82：出票通知投递失败提示
+    QStringList m_deliveryFailureTexts;         // M11：多渠道投递结果合并，不互相覆盖
+    QString m_disabledChannelTexts;             // M11：未启用渠道的中性提示
     QString m_successBannerBaseText;
     QPushButton *m_successBannerPayPb = nullptr;
+    QPushButton *m_successBannerPaidPb = nullptr;
+    QFrame *m_pendingOrderBar = nullptr;
+    QLabel *m_pendingOrderLabel = nullptr;
+    QFrame *m_abortBanner = nullptr;
+    QFrame *m_frozenBanner = nullptr;
+    QLabel *m_frozenBannerLabel = nullptr;
+    bool m_pendingOrder = false;
+    bool m_pendingOrderCandidate = false;
+    core::FailureCategory m_lastFailureCategory = core::FailureCategory::None;
     core::notify::TicketedKind m_lastTicketedKind = core::notify::TicketedKind::Order;
     QTimer *m_payPageTimer = nullptr;
     bool m_payQueryBusy = false;
@@ -261,6 +292,11 @@ private:
     bool m_flowFailure = false;
     // M16：区分自动刷新拍与手动查询，自动刷新不提交草稿、不清空结果表。
     bool m_autoRefreshQuery = false;
+    // M8：区分抢票轮询发起的查询，被挡时不再误报「手动刷新已跳过」。
+    bool m_grabPollQuery = false;
+    // M16：最近一次查询结果，供筛选条件变更时即时重算。
+    core::TicketQueryResult m_lastQueryResult;
+    bool m_hasLastQueryResult = false;
     // T5：本轮是否由抢票自动拍发起；终态据此唤醒完成驱动排程，手动查询不推动节拍。
     bool m_lastRoundWasAutoRefresh = false;
     // 窗口过窄时自动折叠右侧清单；m_listUserVisible 只表达用户偏好（也是持久化值），
@@ -314,6 +350,7 @@ private:
     // 车站目录由站点数据解析，UI 不再读 SessionData。
     // 乘车人完整资料不再镜像：网络侧 sessionData 是唯一权威，界面只展示姓名列表。
     StationDirectory m_stationDir;
+    QElapsedTimer m_stationDirRetryClock;
     // 冻结车次不在这里镜像：网络线程的 FrozenTrain 是唯一权威，
     // 查询轮次的代次/单飞状态由独立控制器持有（M3），窗口只读它的 generation；
     // 迟到结果仍由 presenter 按代次丢弃。

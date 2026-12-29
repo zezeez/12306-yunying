@@ -71,6 +71,8 @@ public:
     bool prepareQueryCondition(bool commitEdits = true);
     // 出发/到达站输入框或补全弹层是否处于编辑中（自动刷新跳过本拍）。
     bool isEditingStation() const;
+    // M9：输入框文本与已提交模型不一致，或仍有未解决的站名校验错误时为真。
+    bool hasUncommittedStationDraft() const;
     // 站名目录异步就绪后重解析两站三字码并清除"目录未就绪"类旧提示。
     void refreshStationCodesFromDirectory();
     // true 表示抓票流程进行中：查询条件与切换按钮一并禁用。
@@ -90,6 +92,8 @@ public:
     void showValidationError(const QString &message, QWidget *field = nullptr,
                              bool focusField = false);
     void clearValidationError();
+    // L3：仅当错误属于指定字段时清除，避免改日期或提交另一站清掉无效文本的红框。
+    void clearValidationErrorFor(QWidget *field);
     // 自动刷新：开关与间隔由主窗口持久化，面板只负责呈现与发意图。
     void setAutoRefresh(bool enabled, int seconds);
     bool autoRefreshEnabled() const { return m_autoRefreshEnabled; }
@@ -108,6 +112,8 @@ signals:
     void autoRefreshChanged(bool enabled, int seconds);
     // 出发站/到达站/日期发生变化：主窗口据此清空已选车次并重新查询中间站。
     void selectionChanged();
+    // M10：车站目录就绪补齐三字码，仅刷新派生码，不得触发清表。
+    void codesResolved();
     // 手动提交校验失败时请求一条简短 Toast（主窗口统一负责 Toast 呈现与队列）。
     void validationToastRequested(const QString &message);
 

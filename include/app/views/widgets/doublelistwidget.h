@@ -37,6 +37,8 @@ public:
     explicit DoubleListWidget(QWidget *widget = nullptr);
     ~DoubleListWidget();
     QHBoxLayout *layout() const;
+    // M21：左列空态提示可按业务定制（如乘车人去 12306 添加引导）。
+    void setLeftEmptyText(const QString &text);
 
     // 注入键语义。使用带键接口前必须调用；未注入时键一律视为无效，
     // 控件退化为纯文本模式（席别对话框就是这种用法）。

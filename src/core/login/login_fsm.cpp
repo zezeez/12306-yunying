@@ -183,6 +183,7 @@ const char *loginFlowEventName(LoginFlowEvent event)
     case LoginFlowEvent::ScheduleQrPoll: return "ScheduleQrPoll";
     case LoginFlowEvent::CancelQrPoll:   return "CancelQrPoll";
     case LoginFlowEvent::ExitQr:         return "ExitQr";
+    case LoginFlowEvent::ExitSms:        return "ExitSms";
     case LoginFlowEvent::PollQr:         return "PollQr";
     case LoginFlowEvent::Succeeded:      return "Succeeded";
     case LoginFlowEvent::UamPrechecked:  return "UamPrechecked";
@@ -296,6 +297,10 @@ LoginFlow::LoginFlow()
     addTransition(LoginSubmittingSms, LoginFlowEvent::Succeeded, LoginEstablishingSession);
     addTransition(LoginWaitingSms, LoginFlowEvent::SmsRequested, LoginWaitingSms);
     addTransition(LoginWaitingSms, LoginFlowEvent::BeginSms, LoginSubmittingSms);
+    // H4：用户从短信页返回密码登录/关闭登录框时退出等待短信态回 Idle，
+    // 否则 BeginPassword/BeginQr 在 WaitingSms 态无出边，本会话无法再登录。
+    addTransition(LoginWaitingSms, LoginFlowEvent::ExitSms, LoginIdle);
+    addTransition(LoginSubmittingSms, LoginFlowEvent::ExitSms, LoginIdle);
 
     // 三条提交链路在「建 /otn 会话」合流，后半段只有一条路径。
     addTransition(LoginEstablishingSession, LoginFlowEvent::Succeeded, LoginFetchingToken);

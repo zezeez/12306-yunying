@@ -1,4 +1,5 @@
 #include "app/views/delegates/buttondelegate.h"
+#include "app/services/theme.h"
 
 #include <QAbstractItemView>
 #include <QApplication>
@@ -15,6 +16,20 @@ ButtonDelegate::ButtonDelegate(QAbstractItemView *view, QObject *parent)
     : QStyledItemDelegate(parent)
     , m_view(view)
 {
+    m_dark = app::theme::currentDark();
+    connect(&app::theme::Notifier::instance(), &app::theme::Notifier::darkChanged,
+            this, &ButtonDelegate::setDark);
+}
+
+void ButtonDelegate::setDark(bool dark)
+{
+    if (m_dark == dark) {
+        return;
+    }
+    m_dark = dark;
+    if (m_view != nullptr) {
+        m_view->viewport()->update();
+    }
 }
 
 void ButtonDelegate::setButtonsEnabled(bool enabled)
@@ -47,32 +62,33 @@ void ButtonDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option
 
     // L52：自绘背景/描边/文字，不再依赖平台 QStyle 对 palette/State_On 的处理
     // （部分原生样式忽略自定义 Button 色，导致悬停/按下/选中底色不生效）。
-    QColor background(QStringLiteral("#FFFFFF"));
-    QColor border(QStringLiteral("#8BA3BE"));
-    QColor textColor(QStringLiteral("#16568C"));
+    // H7：暗色下使用同源深色色板，正文/边框对比度 ≥ 4.5:1。
+    QColor background(m_dark ? QStringLiteral("#24384C") : QStringLiteral("#FFFFFF"));
+    QColor border(m_dark ? QStringLiteral("#54718F") : QStringLiteral("#8BA3BE"));
+    QColor textColor(m_dark ? QStringLiteral("#C9D6E4") : QStringLiteral("#16568C"));
     bool bold = false;
 
     if (!enabled) {
-        background = QColor(QStringLiteral("#EEF2F6"));
-        border = QColor(QStringLiteral("#CBD5E1"));
-        textColor = QColor(QStringLiteral("#475569"));
+        background = QColor(m_dark ? QStringLiteral("#1A212B") : QStringLiteral("#EEF2F6"));
+        border = QColor(m_dark ? QStringLiteral("#334152") : QStringLiteral("#CBD5E1"));
+        textColor = QColor(m_dark ? QStringLiteral("#8A97A8") : QStringLiteral("#475569"));
     } else if (pressed) {
-        background = QColor(QStringLiteral("#B9D9F5"));
-        border = QColor(QStringLiteral("#16568C"));
-        textColor = QColor(QStringLiteral("#0D3E68"));
+        background = QColor(m_dark ? QStringLiteral("#2E4F6B") : QStringLiteral("#B9D9F5"));
+        border = QColor(m_dark ? QStringLiteral("#8FC1EE") : QStringLiteral("#16568C"));
+        textColor = QColor(m_dark ? QStringLiteral("#FFFFFF") : QStringLiteral("#0D3E68"));
         bold = true;
     } else if (hovered && selected) {
-        background = QColor(QStringLiteral("#C7E0FA"));
-        border = QColor(QStringLiteral("#1F6FB2"));
-        textColor = QColor(QStringLiteral("#123B6D"));
+        background = QColor(m_dark ? QStringLiteral("#2C4A64") : QStringLiteral("#C7E0FA"));
+        border = QColor(m_dark ? QStringLiteral("#8FC1EE") : QStringLiteral("#1F6FB2"));
+        textColor = QColor(m_dark ? QStringLiteral("#E6F0FA") : QStringLiteral("#123B6D"));
     } else if (selected) {
-        background = QColor(QStringLiteral("#DCEBFC"));
-        border = QColor(QStringLiteral("#1F6FB2"));
-        textColor = QColor(QStringLiteral("#123B6D"));
+        background = QColor(m_dark ? QStringLiteral("#24384C") : QStringLiteral("#DCEBFC"));
+        border = QColor(m_dark ? QStringLiteral("#8FC1EE") : QStringLiteral("#1F6FB2"));
+        textColor = QColor(m_dark ? QStringLiteral("#8FC1EE") : QStringLiteral("#123B6D"));
     } else if (hovered) {
-        background = QColor(QStringLiteral("#EAF3FC"));
-        border = QColor(QStringLiteral("#1F6FB2"));
-        textColor = QColor(QStringLiteral("#123B6D"));
+        background = QColor(m_dark ? QStringLiteral("#2C445C") : QStringLiteral("#EAF3FC"));
+        border = QColor(m_dark ? QStringLiteral("#8FC1EE") : QStringLiteral("#1F6FB2"));
+        textColor = QColor(m_dark ? QStringLiteral("#E6F0FA") : QStringLiteral("#123B6D"));
     }
 
     painter->save();
@@ -81,6 +97,13 @@ void ButtonDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option
     painter->setPen(QPen(border, 1.0));
     painter->setBrush(background);
     painter->drawRoundedRect(box, 4.0, 4.0);
+    // M30：自绘按钮对键盘焦点给出 2px 高对比焦点环。
+    if (option.state & QStyle::State_HasFocus) {
+        QPen focusPen(QColor(m_dark ? QStringLiteral("#F5C15C") : QStringLiteral("#0D3E68")), 2.0);
+        painter->setPen(focusPen);
+        painter->setBrush(Qt::NoBrush);
+        painter->drawRoundedRect(box.adjusted(1.5, 1.5, -1.5, -1.5), 3.0, 3.0);
+    }
 
     QFont font = option.font;
     if (bold || selected) {

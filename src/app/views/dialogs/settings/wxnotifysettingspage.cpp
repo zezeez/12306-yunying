@@ -75,6 +75,7 @@ void WxNotifySettingsPage::build(QTabWidget *tab)
     msgla->setBuddy(linkla);
     QCheckBox *keepSendKeyCb = new QCheckBox(tr("记住SendKey"));
     QLineEdit *sendKeyLe = new QLineEdit;
+    m_sendKeyLe = sendKeyLe;
     sendKeyLe->setEchoMode(QLineEdit::Password);
     sendKeyLe->setAccessibleName(tr("SendKey"));
     QPushButton *sendKeyToggle = new QPushButton(tr("显示"));
@@ -226,6 +227,13 @@ void WxNotifySettingsPage::build(QTabWidget *tab)
     QWidget *widget = new QWidget;
     widget->setLayout(outhlayout);
     tab->addTab(widget, tr("微信通知设置"));
+}
+
+void WxNotifySettingsPage::commitPendingEdits()
+{
+    if (m_sendKeyLe != nullptr) {
+        emit m_sendKeyLe->editingFinished();
+    }
 }
 
 void WxNotifySettingsPage::wireServiceEvents()

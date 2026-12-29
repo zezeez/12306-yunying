@@ -38,12 +38,23 @@ signals:
 private slots:
     void onTimeout();
 
+protected:
+    // L8：悬停或键盘聚焦时暂停自动收起，避免焦点随 Toast 消失而丢失。
+    bool eventFilter(QObject *watched, QEvent *event) override;
+
 private:
+    void pauseTimer();
+    void resumeTimer();
+    void restoreFocus();
+
     QPointer<QLabel> m_label;
     QPointer<QWidget> m_host;
     QTimer *m_toastTimer = nullptr;
     QList<core::FeedbackMessage> m_toastQueue;
     core::FeedbackMessage m_currentToast;
+    bool m_hovered = false;
+    bool m_focused = false;
+    QPointer<QWidget> m_previousFocus;
 };
 
 // 结果区顶部非模态确认/错误条：挂起回调只在 presenter 内结算，
@@ -62,16 +73,20 @@ public:
     // terminalFlowFailure=true 时展示“重新登录/重试”动作，并把错误条标记为终态失败。
     void showError(const QString &title, const QString &message,
                    bool terminalFlowFailure = false);
+    // M3：按失败类别设置右侧动作按钮（重新登录 / 重试 / 隐藏）。
+    void configureRetry(const QString &label, bool visible);
     // 仅当当前是错误提示时收起，不结算挂起的确认、不触发 reject hook。
     void hideError();
     void hide();
     bool hasVisibleError() const;
+    bool hasPendingConfirmation() const { return m_pendingConfirmation != nullptr; }
 
 signals:
     void accepted();
     void cancelled();
     void logRequested();
     void reloginRequested();
+    void retryActionRequested();
     void errorDismissed();
 
 private:
@@ -115,7 +130,6 @@ private slots:
 private:
     QTimer *m_autoRefreshTimer = nullptr;
     QTimer *m_refreshHintTimer = nullptr;
-    QDateTime m_nextRefreshAt;
     bool m_enabled = false;
     int m_seconds = 0;
     bool m_grabActive = false;
@@ -147,6 +161,9 @@ public:
     void noteInterval(int ms);
     // 下单/候补提交中：暂停轮次计数并显示"提交中/候选中"。
     void setFlowBusyProvider(std::function<bool()> provider);
+    // M32：由 GrabController 暴露真实轮询节拍文案（随机间隔显示区间，
+    // 固定间隔显示剩余约数），取代旧的 elapsed % period 推算。
+    void setNextPollProvider(std::function<QString()> provider);
     void refresh();
 
     bool timerActive() const;
@@ -168,6 +185,7 @@ private:
     std::function<int()> m_remainingSecs;
     std::function<QString()> m_targetText;
     std::function<bool()> m_flowBusy;
+    std::function<QString()> m_nextPollText;
 };
 
 } // namespace app

@@ -4,6 +4,8 @@
 #include <QMetaType>
 #include <QString>
 
+#include "core/protocol/http_reply.h"
+
 namespace core {
 
 // 面向用户的反馈严重程度。由发送方给出事实，界面不再靠中文字符串猜。
@@ -26,6 +28,10 @@ struct FeedbackMessage {
     FeedbackSeverity severity = FeedbackSeverity::Info;
     bool retryable = false;
     ToastAction toastAction = ToastAction::RetryQuery;
+    // M3/M4：失败类别决定横幅动作（重新登录/重试/仅查看日志），
+    // nonBlocking 表示抓票仍在继续（混合模式候补本轮跳过），不置终态失败态。
+    core::FailureCategory category = core::FailureCategory::None;
+    bool nonBlocking = false;
 };
 
 } // namespace core

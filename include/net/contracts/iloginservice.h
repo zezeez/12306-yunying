@@ -7,6 +7,7 @@
 #include "core/domain/login_stage.h"
 #include "core/login/login_fsm.h"
 #include "core/protocol/feedback.h"
+#include "core/protocol/http_reply.h"
 #include "core/protocol/qrcode.h"
 
 // 登录域对界面的唯一接口：扫码/短信/UAM 的启动入口，以及登录态与二维码状态的回调。
@@ -49,6 +50,9 @@ public:
     // 使 BeginPassword/BeginSms 入口可达。pauseQrPolling 只是暂停（self-loop）。
     virtual void exitQrPolling() = 0;
     virtual void sendSmsRequest(const QString &idCardNumTail) = 0;
+    // H4：用户离开短信验证页（返回密码登录/关闭登录框/重开登录框）时退出 WaitingSms，
+    // 默认空实现兼容测试替身；LoginClient 在协议线程投递 ExitSms 回 Idle。
+    virtual void exitSmsWaiting() {}
     virtual void logout() = 0;
     // 报告登录态失效：仅两类真实源可以调用——保活定时器、下单/候补的失效回包。
     // 自检未登录是稳定状态，不属失效，不得借这个入口通知。
@@ -87,6 +91,10 @@ signals:
     // B4：短信请求被状态机接受后才发这条事实；界面收到它才启动 60s 倒计时，
     // 非法状态点击不会"看起来已发送"却永远收不到短信。
     void smsRequestAccepted();
+    // M24：服务端确认短信发送成功/失败后才发布，界面据此启动 60s 倒计时或复位并报错。
+    void smsSendFinished(bool success, const QString &message);
+    // M33：仅在明确的账号/密码被拒时发布，界面据此清掉已存密码与勾选状态。
+    void loginCredentialsRejected();
     void loginReminderChanged(const QString &message);
     // 登录态失效（initMy12306Api 返回 /otn/login/init）：只是事实，要不要中止
     // 正在跑的订单流、要不要停抓票，由 app 层统一决定。

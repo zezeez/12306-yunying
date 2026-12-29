@@ -62,6 +62,9 @@ signals:
     // 候补分析，直到新一轮抓票（grabStateChanged(true)）复位。与 candidateFinished
     // 分开是为了不把普通失败/会话失效也误判为「永久阻塞」。
     void candidateBlocked();
+    // H6：只候补模式遇到「已有待支付候补订单」时发布该事实，
+    // 让界面显示常驻待支付横幅与支付引导，而不是静默停止抢票。
+    void existingPendingCandidateOrder();
     // 终态事实：订单或候补任一条流程进入失败/取消终态时统一发一次。
     //
     // 失败原因由状态机的终态钩子带出来（会话失效 / 瞬时 / 业务拒绝 /
@@ -73,6 +76,8 @@ signals:
     void ticketedNoticeReady(const core::notify::TicketedNotice &notice);
     // 选座/选铺被截断或忽略时给界面一个可见事实（只记日志用户看不到）。
     void seatSelectionNotice(const QString &message);
+    // M7：车次因提交失败被自动冻结时发布事实，界面据此给出可见提示与解冻入口。
+    void trainFrozen(const QString &trainLabel, int seconds);
 };
 
 #endif // NET_ORDERFLOW_IORDERFLOWSERVICE_H

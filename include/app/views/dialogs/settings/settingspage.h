@@ -38,6 +38,8 @@ public:
 
     // 通知服务的状态回执（邮件/微信）由各分区自己订阅。
     virtual void wireServiceEvents();
+    // L7：关窗前提交尚未触发 editingFinished 的文本字段。
+    virtual void commitPendingEdits() {}
 
 protected:
     // 全设置页共用的那一个配置写入入口。分区不另建实例：

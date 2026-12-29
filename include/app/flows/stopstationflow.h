@@ -27,6 +27,7 @@ public:
                     QObject *parent = nullptr);
     // 返回车次、出发站、到达站三个数据字段；由持有表格的控制器提供。
     void setSelectionReader(SelectionReader reader);
+    bool isBusy() const { return m_queryInFlight; }
 
 public slots:
     void querySelected();
@@ -37,6 +38,8 @@ signals:
     void stopStationResultReady(const QString &title, const core::StopStationTable &stopTable);
     // P1-18：四种静默路径都给出非模态反馈；在途状态供界面显示加载态。
     void failure(const QString &reason);
+    // L11：在途重复点击的轻提示，与真实失败分开，避免把忙态误计成失败。
+    void busyNotice(const QString &reason);
     void queryBusyChanged(bool busy);
 
 private:

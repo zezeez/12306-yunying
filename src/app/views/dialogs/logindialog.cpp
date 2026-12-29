@@ -10,6 +10,7 @@
 #include "app/views/widgets/dpiaware.h"
 #include "net/transport/networkexecutor.h"
 #include "net/contracts/iloginservice.h"
+#include <QAccessible>
 #include <QWidget>
 #include <QTabWidget>
 #include <QHBoxLayout>
@@ -18,6 +19,7 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QTimer>
+#include <QSignalBlocker>
 #include <QMessageBox>
 #include <QPixmap>
 #include <QCheckBox>
@@ -53,8 +55,12 @@ void LoginDialog::setUp()
 
     userNameLa = new QLabel(tr("账号: "));
     userNameLe = new QLineEdit;
+    userNameLa->setBuddy(userNameLe);
+    userNameLe->setAccessibleName(tr("12306 账号"));
     passwdLa = new QLabel(tr("密码: "));
     passwdLe = new QLineEdit;
+    passwdLa->setBuddy(passwdLe);
+    passwdLe->setAccessibleName(tr("登录密码"));
     passwdLe->setEchoMode(QLineEdit::Password);
 
     // 密码框右侧的显隐开关。用文字按钮而不是额外图标，资源里没有眼睛图标，
@@ -116,7 +122,11 @@ void LoginDialog::setUp()
 
     hLayout = new QHBoxLayout;
     smsLe = new QLineEdit;
+    smsLe->setAccessibleName(tr("短信验证码"));
+    smsLe->setPlaceholderText(tr("短信验证码"));
     idCardNumLe = new QLineEdit;
+    idCardNumLe->setAccessibleName(tr("证件号后四位"));
+    idCardNumLe->setPlaceholderText(tr("请输入登录账号绑定的证件号后4位"));
     connect(idCardNumLe, &QLineEdit::textChanged, this, &LoginDialog::idCardNumLeTextChanged);
     idCardNumLe->hide();
     smsPb = new QPushButton;
@@ -130,8 +140,10 @@ void LoginDialog::setUp()
     smsBackPb = new QPushButton(tr("返回密码登录"));
     smsBackPb->setObjectName(QStringLiteral("linkButton"));
     smsBackPb->hide();
-    // M9：短信阶段提供明确返回出口，避免用户被困在验证码页。
+    // M9/H4：短信阶段提供明确返回出口，并显式退出服务端的 WaitingSms 状态机，
+    // 否则后续密码/扫码登录都会被拒绝且文案误导。
     connect(smsBackPb, &QPushButton::clicked, this, [this]() {
+        m_executor->post([login = m_login]() { login->exitSmsWaiting(); });
         resetSmsUi();
         setLoginBusy(false);
         hideSmsVerification();
@@ -206,6 +218,8 @@ void LoginDialog::setUp()
     tabWidget->addTab(widget, tr("密码登录"));
 
     qrCodeLabel = new ClickLabel;
+    qrCodeLabel->setAccessibleName(tr("登录二维码"));
+    qrCodeLabel->setToolTip(tr("点击二维码重新获取"));
     tipsLabel = new QLabel;
     qrCodeLabel->setAlignment(Qt::AlignCenter);
     tipsLabel->setAlignment(Qt::AlignCenter);
@@ -333,8 +347,10 @@ void LoginDialog::selectPasswordTab()
 
 void LoginDialog::smsRefreshLimit()
 {
-    // B4：点击只投递命令并暂时禁用按钮；倒计时必须等状态机接受的事实回来
-    // 再启动，避免"显示已发送 60s、实际请求被静默拒绝"。
+    // B4/M24：点击只投递命令并暂时禁用按钮；倒计时必须等服务端确认成功的事实
+    // 回来再启动，避免"显示已发送 60s、实际请求被静默拒绝"。
+    m_smsSendConfirmed = false;
+    smsPb->setText(tr("发送中…"));
     smsPb->setDisabled(true);
     smsLe->setFocus();
     const QString smsIdCard = idCardNumLe->text().trimmed();
@@ -345,6 +361,7 @@ void LoginDialog::resetSmsUi()
 {
     // H2：倒计时中途返回/复位时必须停表并把按钮恢复成“获取验证码”，
     // 否则 idCardNumLeTextChanged() 因文案不是“获取验证码”而永久禁用按钮。
+    m_smsSendConfirmed = false;
     if (smsCountdownTimer != nullptr) {
         smsCountdownTimer->stop();
         smsCountdownTimer->deleteLater();
@@ -363,6 +380,14 @@ void LoginDialog::resetSmsUi()
 
 void LoginDialog::startSmsCountdown()
 {
+    // M24：状态机接受请求只是"发送中"，未收到服务端成功回执前不起 60s 倒计时。
+    if (!m_smsSendConfirmed) {
+        if (smsPb != nullptr) {
+            smsPb->setText(tr("发送中…"));
+            smsPb->setDisabled(true);
+        }
+        return;
+    }
     // 每次接受重建一份倒计时：先回收上一轮，避免多个 timer 并发改写按钮文案。
     if (smsCountdownTimer) {
         smsCountdownTimer->stop();
@@ -382,17 +407,17 @@ void LoginDialog::startSmsCountdown()
             smsCountdownTimer->deleteLater();
             smsCountdownTimer = nullptr;
         } else {
-            smsPb->setText(QString::number(smsCountdown));
+            smsPb->setText(tr("%1 秒后重试").arg(smsCountdown));
         }
     });
-    smsPb->setText(QStringLiteral("60"));
+    smsPb->setText(tr("%1 秒后重试").arg(smsCountdown));
     smsPb->setDisabled(true);
     smsCountdownTimer->start();
 }
 
 void LoginDialog::idCardNumLeTextChanged(const QString &text)
 {
-    if (text.length() == 4 && smsPb->text() == QStringLiteral("获取验证码")) {
+    if (text.length() == 4 && smsPb->text() == tr("获取验证码")) {
         smsPb->setEnabled(true);
     } else {
         smsPb->setDisabled(true);
@@ -488,19 +513,19 @@ void LoginDialog::onLogin()
 void LoginDialog::onSmsVerificationLogin()
 {
     if (idCardNumLe->text().trimmed().length() != 4) {
-        remindLabel2->setText(tr("请输入正确的登录账号绑定的证件号后4位"));
+        showFormError(remindLabel2, idCardNumLe, tr("请输入正确的登录账号绑定的证件号后4位"));
         return;
     }
     QString verification_code = smsLe->text().trimmed();
     if (verification_code.isEmpty()) {
-        remindLabel2->setText(tr("请输入验证码"));
+        showFormError(remindLabel2, smsLe, tr("请输入验证码"));
         return;
     }
     if (verification_code.length() != 6) {
-        remindLabel2->setText(tr("请输入正确的验证码"));
+        showFormError(remindLabel2, smsLe, tr("请输入正确的验证码"));
         return;
     }
-    remindLabel2->setText(tr(""));
+    showFormError(remindLabel2, nullptr, QString());
     setLoginBusy(true);
     const QString &smsCode = verification_code;
     m_executor->post([login = m_login, smsCode]() { login->onSmsVerificationLogin(smsCode); });
@@ -513,6 +538,28 @@ void LoginDialog::setLoginBusy(bool busy)
     loginPb->setText(busy ? tr("登录中…") : (m_smsStage ? tr("提交") : tr("登录")));
 }
 
+void LoginDialog::showFormError(QLabel *label, QWidget *focusField, const QString &message)
+{
+    if (label == nullptr) {
+        return;
+    }
+    label->setText(message);
+    label->setProperty("error", !message.isEmpty());
+    label->style()->unpolish(label);
+    label->style()->polish(label);
+    label->setAccessibleDescription(message);
+    if (!message.isEmpty()) {
+        if (focusField != nullptr) {
+            focusField->setFocus();
+        }
+        // M26：动态校验错误主动播报给辅助技术。
+        if (QAccessible::isActive()) {
+            QAccessibleEvent event(label, QAccessible::Alert);
+            QAccessible::updateAccessibility(&event);
+        }
+    }
+}
+
 bool LoginDialog::verifyInput()
 {
     // 用户名裁剪、密码原样保留：规则归 core 的 LoginCredentials DTO，
@@ -521,14 +568,14 @@ bool LoginDialog::verifyInput()
         core::LoginCredentials::fromRawInput(userNameLe->text(), passwdLe->text());
     if (!core::loginflow::isValidUserName(credentials.userName)) {
         // 与 12306 页面一致：用户名、手机号或邮箱，空值也在这里被拒。
-        remindLabel1->setText(tr("请输入正确的用户名、手机号或邮箱！"));
+        showFormError(remindLabel1, userNameLe, tr("请输入正确的用户名、手机号或邮箱！"));
         return false;
     }
     if (!core::loginflow::isValidPassword(credentials.password)) {
-        remindLabel1->setText(tr("密码长度不能少于6位！"));
+        showFormError(remindLabel1, passwdLe, tr("密码长度不能少于6位！"));
         return false;
     }
-    remindLabel1->setText(tr(""));
+    showFormError(remindLabel1, nullptr, QString());
     // 凭据经 ConfigService 单一入口写入：秘密字段在持久化层加密，模型同步
     // 与快照发布也都在同一处完成。未勾选"记住密码"时 saveToStore() 会在整份
     // 提交时清掉磁盘上的键，但模型里仍保留本次登录要用的明文。
@@ -538,6 +585,8 @@ bool LoginDialog::verifyInput()
 
 void LoginDialog::reset()
 {
+    // H4：重开登录框时同步退出可能卡住的 WaitingSms 状态，避免本会话无法登录。
+    m_executor->post([login = m_login]() { login->exitSmsWaiting(); });
     resetSmsUi();
     setLoginBusy(false);
     remindLabel1->clear();
@@ -546,6 +595,31 @@ void LoginDialog::reset()
     }
     if (idCardNumLe != nullptr) {
         idCardNumLe->clear();
+    }
+    // M25：不复用上次明文密码与「显示」开关；勾选「记住密码」时按配置重新回填。
+    if (passwdLe != nullptr) {
+        passwdLe->clear();
+    }
+    if (passwdToggle != nullptr) {
+        const QSignalBlocker blocker(passwdToggle);
+        passwdToggle->setChecked(false);
+        passwdToggle->setText(tr("显示"));
+    }
+    if (passwdLe != nullptr) {
+        passwdLe->setEchoMode(QLineEdit::Password);
+    }
+    if (keepPasswdCB != nullptr && keepPasswdCB->isChecked()) {
+        const QString savedUser = m_configService.value(core::kLoginUsername, QString()).toString();
+        const QString savedPasswd = m_configService.value(core::kLoginPasswd, QString()).toString();
+        if (!savedUser.isEmpty() && userNameLe != nullptr) {
+            userNameLe->setText(savedUser);
+        }
+        if (!savedPasswd.isEmpty() && passwdLe != nullptr) {
+            passwdLe->setText(savedPasswd);
+        }
+    }
+    if (passwdLe != nullptr) {
+        passwdLe->setFocus();
     }
     if (tabWidget->currentIndex() == 0) {
         hideSmsVerification();
@@ -576,7 +650,8 @@ void LoginDialog::showLoadingQrCode()
         movie->stop();
         movie->start();
     }
-    tipsLabel->setText(tr("加载中..."));
+    tipsLabel->setText(tr("加载中…"));
+    qrCodeLabel->setToolTip(tr("点击二维码重新获取"));
 }
 
 void LoginDialog::stopLoadingQrCode()
@@ -651,7 +726,8 @@ void LoginDialog::showLoadedQrCode(const core::QrCodePayload &payload)
     pixMap.loadFromData(payload.image);
     label->setPixmap(pixMap);
     tipsLabel->setTextFormat(Qt::PlainText);
-    tipsLabel->setText(tr("打开12306手机APP扫描二维码"));
+    tipsLabel->setText(tr("打开 12306 APP 扫描二维码"));
+    qrCodeLabel->setToolTip(QString());
     if (qrRefreshPb != nullptr) {
         qrRefreshPb->hide();
     }
@@ -674,6 +750,7 @@ void LoginDialog::updateQrCodeStatus(int status)
     case 0:
         tipsLabel->setTextFormat(Qt::PlainText);
         tipsLabel->setText(tr("等待扫码，请使用 12306 APP 扫描二维码"));
+        qrCodeLabel->setToolTip(QString());
         if (qrRefreshPb != nullptr) {
             qrRefreshPb->hide();
         }
@@ -681,7 +758,7 @@ void LoginDialog::updateQrCodeStatus(int status)
     case 1:
         // 尚未授权，不能显示"登录成功"图标；保持二维码并只更新提示文字。
         tipsLabel->setTextFormat(Qt::PlainText);
-        tipsLabel->setText(tr("已扫码，请在12306 APP上点击确认"));
+        tipsLabel->setText(tr("已扫码，请在 12306 APP 上点击确认"));
         if (qrRefreshPb != nullptr) {
             qrRefreshPb->hide();
         }
@@ -703,9 +780,11 @@ void LoginDialog::updateQrCodeStatus(int status)
                                      qrCodeLabel, 128);
         qrCodeLabel->setPixmap(pixMap);
         tipsLabel->setTextFormat(Qt::RichText);
+        // M31：去掉内联写死色，改用随主题更新的 QPalette::Link 配色。
         tipsLabel->setText(status == 5
-            ? tr("<a href='refresh' style='color:#1F6FB2'>系统错误，点击刷新</a>")
-            : tr("<a href='refresh' style='color:#1F6FB2'>二维码已失效，点击刷新</a>"));
+            ? tr("<a href='refresh'>系统错误，点击刷新</a>")
+            : tr("<a href='refresh'>二维码已失效，点击刷新</a>"));
+        qrCodeLabel->setToolTip(tr("点击二维码重新获取"));
         m_qrCodeReady = false;
         if (qrRefreshPb != nullptr) {
             qrRefreshPb->show();
@@ -756,20 +835,38 @@ void LoginDialog::wireServiceEvents()
     connect(client, &ILoginService::loginFlowStateChanged, this, &LoginDialog::applyLoginFlowState,
             Qt::QueuedConnection);
     connect(client, &ILoginService::loginReminderChanged, this, [this](const QString &message) {
-        remindLabel2->setText(message);
+        showFormError(remindLabel2, nullptr, message);
         // 有回执就说明这一次请求已经结束，按钮必须能再次点击。
         if (!message.isEmpty()) {
             setLoginBusy(false);
         }
     }, Qt::QueuedConnection);
+    // M33：只有明确的账号/密码被拒才删除已存密码并同步取消勾选；
+    // 弱网/超时/扫码取码失败不得删掉用户此前验证过的正确密码。
+    connect(client, &ILoginService::loginCredentialsRejected, this, [this]() {
+        m_configService.remove(core::kLoginPasswd);
+        m_configService.remove(core::kLoginUsername);
+        if (keepPasswdCB != nullptr && keepPasswdCB->isChecked()) {
+            const QSignalBlocker blocker(keepPasswdCB);
+            keepPasswdCB->setChecked(false);
+        }
+    }, Qt::QueuedConnection);
+    // M23：登录错误统一写表单内联标签并播报，不再连弹模态框盖过真实原因。
+    // H4：关闭/取消登录框时退出可能卡住的等待短信态，避免本会话无法再登录。
+    connect(this, &QDialog::rejected, this, [this]() {
+        m_executor->post([login = m_login]() { login->exitSmsWaiting(); });
+    });
     connect(client, &ILoginService::loginMessage, this, [this](const QString &message) {
         setLoginBusy(false);
-        // M9：校验/登录失败不得把未验证的凭据留在磁盘上。
-        m_configService.remove(core::kLoginPasswd);
-        QMessageBox::warning(this, QObject::tr("警告"), message, QMessageBox::Ok);
+        if (message.isEmpty()) {
+            return;
+        }
+        // 登录失败先经 loginCredentialsRejected 决定凭据清理，这里只做内联呈现。
+        // 终态兜底文案不得覆盖已发布的具体错误；同轮只显示一条最新文案。
+        showFormError(m_smsStage ? remindLabel2 : remindLabel1, nullptr, message);
     }, Qt::QueuedConnection);
     connect(client, &ILoginService::loginSucceeded, this, [this]() {
-        // 登录成功后才真正落盘记住的凭据（失败路径已删除）。
+        // 登录成功后才真正落盘记住的凭据（失败路径已按类别处理）。
         if (keepPasswdCB != nullptr && keepPasswdCB->isChecked()
             && !userNameLe->text().trimmed().isEmpty() && !passwdLe->text().isEmpty()) {
             m_configService.setCredentials(core::LoginCredentials::fromRawInput(
@@ -780,16 +877,34 @@ void LoginDialog::wireServiceEvents()
     // 否则按钮永久停在"登录中…"，用户无从知道这次登录根本没发出去。
     connect(client, &ILoginService::smsRequestAccepted, this, &LoginDialog::startSmsCountdown,
             Qt::QueuedConnection);
+    // M24：服务端确认后才启动 60s 倒计时；失败复位按钮并说明原因。
+    connect(client, &ILoginService::smsSendFinished, this,
+            [this](bool success, const QString &message) {
+        if (success) {
+            m_smsSendConfirmed = true;
+            startSmsCountdown();
+            if (!message.isEmpty()) {
+                showFormError(remindLabel2, nullptr, message);
+            }
+        } else {
+            m_smsSendConfirmed = false;
+            resetSmsUi();
+            showFormError(remindLabel2, idCardNumLe, message);
+        }
+    }, Qt::QueuedConnection);
     connect(client, &ILoginService::loginFlowRejected, this, [this](const QString &event) {
         setLoginBusy(false);
         // 短信请求被拒时按钮还在等待接受事实，必须显式放开；倒计时不启动。
         if (event == QStringLiteral("SmsRequested")) {
+            m_smsSendConfirmed = false;
             smsPb->setText(tr("获取验证码"));
             smsPb->setEnabled(idCardNumLe->text().trimmed().length() == 4);
         }
-        // L67：event 是内部枚举名（如 SmsRequested），不向用户拼写；仅上面分支用于区分验证码按钮复位。
-        const QString reason = tr("当前登录状态暂不接受该操作，请稍后重试");
-        remindLabel2->setText(reason);
+        // L67/H4：event 是内部枚举名，不向用户拼写；文案说明当前阶段与可行动作。
+        const QString reason = m_smsStage
+            ? tr("当前处于短信验证阶段，请返回密码登录或选择扫码登录后再试")
+            : tr("当前登录状态暂不接受该操作，请稍后重试");
+        showFormError(remindLabel2, nullptr, reason);
         if (tabWidget->currentIndex() == 1) {
             tipsLabel->setTextFormat(Qt::PlainText);
             tipsLabel->setText(reason);

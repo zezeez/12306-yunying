@@ -84,6 +84,8 @@ void SettingDialog::setUp()
             this, &SettingDialog::optionalSettingChanged);
     connect(m_payPage, &app::PaySettingsPage::optionalSettingChanged,
             this, &SettingDialog::optionalSettingChanged);
+    connect(m_generalPage, &app::GeneralSettingsPage::filterChanged,
+            this, &SettingDialog::filterChanged);
     connect(m_cdnPage, &app::CdnSettingsPage::cdnConfigChanged,
             this, &SettingDialog::cdnConfigChanged);
     connect(m_cdnPage, &app::CdnSettingsPage::cdnEnabledFromOff,
@@ -234,37 +236,65 @@ void SettingDialog::setUp()
     }
 }
 
-void SettingDialog::closeEvent(QCloseEvent *event)
+bool SettingDialog::confirmUnappliedCdn()
 {
-    // L61（方案 B）：CDN 有未应用节点时关窗提醒；默认“返回应用”，只有明确选“仍要关闭”才放行。
-    if (m_cdnPage != nullptr && m_cdnPage->hasUnappliedChanges()) {
-        QMessageBox box(QMessageBox::Warning, tr("有未应用的 CDN 节点"),
-                        tr("CDN 节点选择已修改，但尚未点击“应用节点”，关闭窗口不会生效。\n"
-                           "要现在返回点击“应用节点”吗？"),
-                        QMessageBox::NoButton, this);
-        QPushButton *stayPb = box.addButton(tr("返回应用"), QMessageBox::RejectRole);
-        QPushButton *closePb = box.addButton(tr("仍要关闭"), QMessageBox::DestructiveRole);
-        stayPb->setAutoDefault(false);
-        closePb->setAutoDefault(false);
-        box.setDefaultButton(stayPb);
-        stayPb->setDefault(true);
-        box.exec();
-        if (box.clickedButton() != closePb) {
-            // 切到 CDN 页方便用户直接点“应用节点”。
-            if (m_tabWidget != nullptr) {
-                for (int i = 0; i < m_tabWidget->count(); ++i) {
-                    QWidget *pageWidget = m_tabWidget->widget(i);
-                    if (pageWidget != nullptr
-                        && pageWidget->findChild<QComboBox *>(QStringLiteral("cdnNodeCombo")) != nullptr) {
-                        m_tabWidget->setCurrentIndex(i);
-                        break;
-                    }
+    // M27：X/Esc/关闭共用同一出口，Esc 不再绕过「CDN 节点未应用」提醒。
+    // closeEvent 会继续走 QDialog::closeEvent→reject()→done(Rejected)，
+    // 用 m_cdnCloseConfirmed 保证同一次关闭只弹一次确认框。
+    if (m_cdnCloseConfirmed || m_cdnPage == nullptr || !m_cdnPage->hasUnappliedChanges()) {
+        return true;
+    }
+    QMessageBox box(QMessageBox::Warning, tr("有未应用的 CDN 节点"),
+                    tr("CDN 节点选择已修改，但尚未点击“应用节点”，关闭窗口不会生效。\n"
+                       "要现在返回点击“应用节点”吗？"),
+                    QMessageBox::NoButton, this);
+    QPushButton *stayPb = box.addButton(tr("返回应用"), QMessageBox::RejectRole);
+    QPushButton *closePb = box.addButton(tr("仍要关闭"), QMessageBox::DestructiveRole);
+    stayPb->setAutoDefault(false);
+    closePb->setAutoDefault(false);
+    box.setDefaultButton(stayPb);
+    stayPb->setDefault(true);
+    box.exec();
+    if (box.clickedButton() != closePb) {
+        // 切到 CDN 页方便用户直接点“应用节点”。
+        if (m_tabWidget != nullptr) {
+            for (int i = 0; i < m_tabWidget->count(); ++i) {
+                QWidget *pageWidget = m_tabWidget->widget(i);
+                if (pageWidget != nullptr
+                    && pageWidget->findChild<QComboBox *>(QStringLiteral("cdnNodeCombo")) != nullptr) {
+                    m_tabWidget->setCurrentIndex(i);
+                    break;
                 }
             }
-            event->ignore();
-            return;
+        }
+        return false;
+    }
+    m_cdnCloseConfirmed = true;
+    return true;
+}
+
+void SettingDialog::commitAllPendingEdits()
+{
+    for (app::SettingsPage *page : {static_cast<app::SettingsPage *>(m_generalPage),
+                                    static_cast<app::SettingsPage *>(m_grabPage),
+                                    static_cast<app::SettingsPage *>(m_candidatePage),
+                                    static_cast<app::SettingsPage *>(m_cdnPage),
+                                    static_cast<app::SettingsPage *>(m_notifyPage),
+                                    static_cast<app::SettingsPage *>(m_wxNotifyPage),
+                                    static_cast<app::SettingsPage *>(m_payPage)}) {
+        if (page != nullptr) {
+            page->commitPendingEdits();
         }
     }
+}
+
+void SettingDialog::closeEvent(QCloseEvent *event)
+{
+    if (!confirmUnappliedCdn()) {
+        event->ignore();
+        return;
+    }
+    commitAllPendingEdits();
     m_settings.setValue(core::kSettingsDialogGeometry, saveGeometry());
     if (m_tabWidget != nullptr) {
         m_settings.setValue(core::kSettingsDialogTabIndex, m_tabWidget->currentIndex());
@@ -274,7 +304,12 @@ void SettingDialog::closeEvent(QCloseEvent *event)
 
 void SettingDialog::done(int result)
 {
-    // L78：Esc 走 reject()→done() 不触发 closeEvent；在 done() 保存确保三路都落盘。
+    // L78/M27：Esc 走 reject()→done() 不触发 closeEvent；在 done() 统一做
+    // CDN 未应用确认与位置/页签保存，确保三路都落盘且不被绕过。
+    if (result == QDialog::Rejected && !confirmUnappliedCdn()) {
+        return;
+    }
+    commitAllPendingEdits();
     if (m_tabWidget != nullptr) {
         m_settings.setValue(core::kSettingsDialogGeometry, saveGeometry());
         m_settings.setValue(core::kSettingsDialogTabIndex, m_tabWidget->currentIndex());
@@ -284,6 +319,7 @@ void SettingDialog::done(int result)
 
 void SettingDialog::showEvent(QShowEvent *event)
 {
+    m_cdnCloseConfirmed = false;
     QDialog::showEvent(event);
     if (m_cdnPage != nullptr) {
         m_cdnPage->clearStaleProgress();
@@ -376,4 +412,11 @@ void SettingDialog::requestCdnNodeLocations()
 QVector<bool> SettingDialog::visibleTrainTypes() const
 {
     return m_generalPage != nullptr ? m_generalPage->visibleTrainTypes() : QVector<bool>();
+}
+
+void SettingDialog::setGrabFixedTimeLocked(bool pending, bool grabbing)
+{
+    if (m_grabPage != nullptr) {
+        m_grabPage->setFixedTimeLocked(pending, grabbing);
+    }
 }

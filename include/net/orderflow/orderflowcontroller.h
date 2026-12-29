@@ -56,6 +56,8 @@ signals:
     void flowTerminated(const core::orderflow::FlowTermination &termination);
     void ticketedNoticeReady(const core::notify::TicketedNotice &notice);
     void seatSelectionNotice(const QString &message);
+    // M7：车次提交失败后被自动冻结时发布可见事实。
+    void trainFrozen(const QString &trainLabel, int seconds);
 
 private:
     void configureMachine();

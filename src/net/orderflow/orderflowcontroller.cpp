@@ -321,10 +321,13 @@ void OrderFlowController::mayFrozenCurrentTrain(const QString &dispMsg)
 {
     if (config()->grabSetting.autoFrozenTrain) {
         logMessage(dispMsg);
-        m_state.addFrozenTrain(
-            core::trainLabel(orderDraft().trainCode, orderDraft().fromStationName,
-                             orderDraft().toStationName),
-            config()->grabSetting.frozenSeconds);
+        const core::TrainIdentifyKey label = core::trainLabel(orderDraft().trainCode,
+                                                              orderDraft().fromStationName,
+                                                              orderDraft().toStationName);
+        const int seconds = config()->grabSetting.frozenSeconds;
+        m_state.addFrozenTrain(label, seconds);
+        // M7：冻结集合变化必须用户可见，不能只留一条会被「只看错误」滤掉的 Info 日志。
+        emit trainFrozen(core::trainKeyText(label), seconds);
     }
 }
 

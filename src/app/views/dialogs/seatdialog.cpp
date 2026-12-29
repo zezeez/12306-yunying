@@ -251,6 +251,11 @@ void SeatDialog::enterGrabTicketMode()
         bedWidget->setEnabled(false);
     }
     for (QPushButton *button : findChildren<QPushButton *>()) {
+        // M22：「完成」只是关闭弹窗，不改变选择，抢票期间必须保持可点。
+        if (button->text() == tr("完成")
+            || button->objectName() == QLatin1String("primaryButton")) {
+            continue;
+        }
         button->setEnabled(false);
     }
     if (m_lockHint != nullptr) {
@@ -270,6 +275,10 @@ void SeatDialog::exitGrabTicketMode()
         bedWidget->setEnabled(true);
     }
     for (QPushButton *button : findChildren<QPushButton *>()) {
+        if (button->text() == tr("完成")
+            || button->objectName() == QLatin1String("primaryButton")) {
+            continue;
+        }
         button->setEnabled(true);
     }
     if (m_lockHint != nullptr) {

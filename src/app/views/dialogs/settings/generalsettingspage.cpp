@@ -148,6 +148,7 @@ void GeneralSettingsPage::setTrainTypeVisible(char code, bool visible)
     const int index = static_cast<unsigned char>(code);
     if (index >= 0 && index < m_trainTypeShowVec.size()) {
         m_trainTypeShowVec[index] = visible;
+        emit filterChanged();
     }
 }
 
@@ -238,6 +239,7 @@ void GeneralSettingsPage::build(QTabWidget *tab)
     sameCityCb->setChecked(configData->generalSetting.filterSameCityStation);
     connect(sameCityCb, &QCheckBox::toggled, this, [this](bool checked) {
         m_settings.setValue(core::kSettingFilterSameCityStation, checked);
+        emit filterChanged();
     });
     vlayout1->addWidget(sameCityCb);
 
@@ -262,6 +264,7 @@ void GeneralSettingsPage::build(QTabWidget *tab)
         }
         core::ConfigService &setting = m_settings;
         setting.setValue(core::kSettingDepartureStartHour, value);
+        emit filterChanged();
     });
     connect(sbTime1, &QSpinBox::valueChanged, this, [this, sbTime](int value) {
         if (value <= sbTime->value()) {
@@ -269,6 +272,7 @@ void GeneralSettingsPage::build(QTabWidget *tab)
         }
         core::ConfigService &setting = m_settings;
         setting.setValue(core::kSettingDepartureEndHour, value);
+        emit filterChanged();
     });
     QLabel *label2 = new QLabel(tr("点"));
     label->setBuddy(sbTime);
@@ -283,6 +287,12 @@ void GeneralSettingsPage::build(QTabWidget *tab)
     hLayout->addStretch();
 
     vlayout1->addLayout(hLayout);
+    // M28：车型显隐仅本次运行有效，与窗口顶部「各页修改即时保存」存在例外，
+    // 常驻说明避免用户重启后误以为设置被重置。
+    QLabel *trainTypeHint = new QLabel(tr("车型显隐仅本次运行有效，重启后恢复全选"));
+    trainTypeHint->setObjectName(QStringLiteral("settingsHint"));
+    trainTypeHint->setWordWrap(true);
+    vlayout1->addWidget(trainTypeHint);
 
     QGroupBox *group = new QGroupBox;
     group->setLayout(vlayout1);

@@ -188,9 +188,30 @@ void NotificationService::sendTicketedNotification(const core::notify::TicketedN
 {
     // I82：打开出票通知投递窗口，渠道结果才能汇总到主窗口成功横幅。
     // 30s 兜底关闭窗口，避免某渠道回执丢失后影响后续测试发送。
-    m_ticketedDelivery = true;
-    m_ticketedChannels = {QStringLiteral("微信"), QStringLiteral("邮件")};
-    m_ticketedDeliveryTimer.start();
+    const bool wxEnabled = m_config->notifySetting.wxNotify.enable
+        && !m_config->notifySetting.wxNotify.sendKey.isEmpty();
+    const bool mailEnabled = m_config->notifySetting.emailNotify.notifyEmailEnable;
+    // M11：只把「已启用」的渠道纳入投递窗口；未启用渠道不报「发送失败」，
+    // 而以中性提示引导去设置。
+    m_ticketedDelivery = wxEnabled || mailEnabled;
+    m_ticketedChannels.clear();
+    if (wxEnabled) {
+        m_ticketedChannels.insert(QStringLiteral("微信"));
+    }
+    if (mailEnabled) {
+        m_ticketedChannels.insert(QStringLiteral("邮件"));
+    }
+    if (!wxEnabled) {
+        emit deliveryChannelDisabled(QStringLiteral("微信"),
+                                     _("微信通知未启用"), true);
+    }
+    if (!mailEnabled) {
+        emit deliveryChannelDisabled(QStringLiteral("邮件"),
+                                     _("邮件通知未启用"), true);
+    }
+    if (m_ticketedDelivery) {
+        m_ticketedDeliveryTimer.start();
+    }
     // 文案在这里生成：net 只交出事实，模板与渠道切换不影响协议层。
     sendWxNotify(ticketedMessage(notice, m_config->paySetting.activePay));
     sendMail(ticketedMailHtml(notice));

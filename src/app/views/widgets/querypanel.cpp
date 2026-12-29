@@ -361,12 +361,10 @@ void QueryPanel::installCompleters(const StationDirectory &dir)
     const QString toCode = (!uc.staToName.isEmpty() && uc.staToCode.isEmpty())
         ? dir.codeByName.value(uc.staToName) : uc.staToCode;
     if (fromCode != uc.staFromCode || toCode != uc.staToCode) {
-        const bool changed = updateStationCodes(fromCode, toCode);
-        // 目录就绪补齐三字码后，清掉此前的"目录尚未加载"提示并通知订阅者重算条件。
+        updateStationCodes(fromCode, toCode);
+        // M10：目录就绪补齐三字码不是「条件已变更」，清掉旧提示并发独立信号。
         clearValidationError();
-        if (changed) {
-            emit selectionChanged();
-        }
+        emit codesResolved();
     }
 }
 
@@ -377,11 +375,9 @@ void QueryPanel::refreshStationCodesFromDirectory()
         ? QString() : m_directory->codeByName.value(uc.staFromName);
     const QString toCode = uc.staToName.isEmpty()
         ? QString() : m_directory->codeByName.value(uc.staToName);
-    const bool changed = updateStationCodes(fromCode, toCode);
+    updateStationCodes(fromCode, toCode);
     clearValidationError();
-    if (changed) {
-        emit selectionChanged();
-    }
+    emit codesResolved();
 }
 
 bool QueryPanel::updateStationCodes(const QString &fromCode, const QString &toCode)
@@ -477,6 +473,14 @@ bool QueryPanel::isEditingStation() const
     return editing(m_fromLe) || editing(m_toLe);
 }
 
+bool QueryPanel::hasUncommittedStationDraft() const
+{
+    const UserConfig &uc = m_config->getUserConfig();
+    return m_fromLe->text().trimmed() != uc.staFromName
+        || m_toLe->text().trimmed() != uc.staToName
+        || m_errorField == m_fromLe || m_errorField == m_toLe;
+}
+
 bool QueryPanel::prepareQueryCondition(bool commitEdits)
 {
     // M16：自动刷新走 commitEdits=false，只读已提交模型，不提交草稿、不抢焦点。
@@ -516,7 +520,10 @@ bool QueryPanel::prepareQueryCondition(bool commitEdits)
         }
         return false;
     }
-    clearValidationError();
+    // M9：自动刷新拍（commitEdits=false）不得清掉未提交草稿的红框/错误文案。
+    if (commitEdits) {
+        clearValidationError();
+    }
     return true;
 }
 
@@ -703,6 +710,13 @@ void QueryPanel::clearValidationError()
     showValidationError(QString(), nullptr);
 }
 
+void QueryPanel::clearValidationErrorFor(QWidget *field)
+{
+    if (field != nullptr && m_errorField == field) {
+        showValidationError(QString(), nullptr);
+    }
+}
+
 void QueryPanel::setShowPriceLabel(bool showPrice)
 {
     // 文案固定，用 checked 状态表达当前是否显示票价。
@@ -786,7 +800,7 @@ void QueryPanel::onFromEdited()
     {
         // P2-D3：空输入不能只清校验错误就返回——旧 staFromCode 仍留在模型里，
         // queryTicket 会按旧站点发查询。显式清空名称与三字码并通知订阅者。
-        clearValidationError();
+        clearValidationErrorFor(m_fromLe);
         updateStationCodes(QString(), uc.staToCode);
         core::ConfigService &setting = m_configService;
         setting.setValue(core::kQueryTicketFromStationName, QString());
@@ -796,7 +810,7 @@ void QueryPanel::onFromEdited()
 
     const StationCodeResolution resolved = resolveStationCode(*m_directory, name);
     if (resolved.status == StationCodeStatus::DirectoryNotReady) {
-        clearValidationError();
+        clearValidationErrorFor(m_fromLe);
         // 目录由网络异步加载，启动期可能比用户输入晚到。此时 codeByName 空
         // 不代表站名无效：先把站名落盘，installCompleters() 拿到目录后会补三字码。
         core::ConfigService &setting = m_configService;
@@ -813,7 +827,7 @@ void QueryPanel::onFromEdited()
                             .arg(name));
         return;
     }
-    clearValidationError();
+    clearValidationErrorFor(m_fromLe);
     // 站名只走 ConfigService 单一入口（经绑定表同步模型），不再手工双写模型。
     // 放在 emit 之前，保证订阅者看到的模型已是最新值。
     const bool changed = updateStationCodes(resolved.code, uc.staToCode);
@@ -831,7 +845,7 @@ void QueryPanel::onToEdited()
     if (name.isEmpty())
     {
         // P2-D3：清空到达站同样要同步模型，阻止按旧 staToCode 查询。
-        clearValidationError();
+        clearValidationErrorFor(m_toLe);
         updateStationCodes(uc.staFromCode, QString());
         core::ConfigService &setting = m_configService;
         setting.setValue(core::kQueryTicketToStationName, QString());
@@ -841,7 +855,7 @@ void QueryPanel::onToEdited()
 
     const StationCodeResolution resolved = resolveStationCode(*m_directory, name);
     if (resolved.status == StationCodeStatus::DirectoryNotReady) {
-        clearValidationError();
+        clearValidationErrorFor(m_toLe);
         core::ConfigService &setting = m_configService;
         setting.setValue(core::kQueryTicketToStationName, name);
         postLog(_("车站目录尚未加载完成，已保存到达站名称'%1'，待目录就绪后解析三字码")
@@ -856,7 +870,7 @@ void QueryPanel::onToEdited()
                             .arg(name));
         return;
     }
-    clearValidationError();
+    clearValidationErrorFor(m_toLe);
     const bool changed = updateStationCodes(uc.staFromCode, resolved.code);
     core::ConfigService &setting = m_configService;
     setting.setValue(core::kQueryTicketToStationName, name);
@@ -873,13 +887,14 @@ void QueryPanel::onDateChanged(const QDate &date)
     // 日期框与三个快捷 chip 共用同一个状态：手动改日期时 chip 跟着变，
     // 选了非快捷日期时旧 chip 取消高亮。
     syncDateChips(date);
-    clearValidationError();
+    // L3：改日期不应清掉站名校验红框，无效文本仍在输入框中。
     emit selectionChanged();
 }
 
 void QueryPanel::onSwapClicked()
 {
-    clearValidationError();
+    clearValidationErrorFor(m_fromLe);
+    clearValidationErrorFor(m_toLe);
     const UserConfig &uc = m_config->getUserConfig();
 
     const QString from = m_fromLe->text().trimmed();

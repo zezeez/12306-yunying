@@ -5,6 +5,7 @@
 #include "app/state/selectionmodel.h"
 #include "core/config/appconfig.h"
 #include "core/session/sessiondata.h"
+#include <QAccessible>
 #include <QWidget>
 #include <QListWidget>
 #include <QLabel>
@@ -45,6 +46,7 @@ void PassengerDialog::setUp()
     core::ConfigService::ConfigWriteGuard writeGuard;
 
     dListWidget->setListMinimumWidth(100);
+    dListWidget->setLeftEmptyText(tr("暂无常用乘车人，请先在 12306 官网/APP「常用联系人」中添加，再点刷新"));
     dListWidget->setLeftTitle(tr("未选中的乘车人："));
     dListWidget->setRightTitle(tr("已选中的乘车人："));
     connect(dListWidget, &DoubleListWidget::listCountChanged, this, &PassengerDialog::updateSelectedTips);
@@ -89,6 +91,13 @@ void PassengerDialog::setUp()
     m_lockHint->setWordWrap(true);
     m_lockHint->hide();
     outvLayout->addWidget(m_lockHint);
+
+    // M21：刷新失败在弹窗内可见，不再只靠 4 秒底部 Toast。
+    m_refreshErrorLabel = new QLabel(this);
+    m_refreshErrorLabel->setObjectName(QStringLiteral("formError"));
+    m_refreshErrorLabel->setWordWrap(true);
+    m_refreshErrorLabel->hide();
+    outvLayout->addWidget(m_refreshErrorLabel);
 
     QHBoxLayout *hLayout1 = new QHBoxLayout;
     hLayout1->addStretch();
@@ -135,6 +144,19 @@ void PassengerDialog::setRefreshBusy(bool busy)
     }
 }
 
+void PassengerDialog::showRefreshError(const QString &reason)
+{
+    if (m_refreshErrorLabel == nullptr) {
+        return;
+    }
+    m_refreshErrorLabel->setText(reason);
+    m_refreshErrorLabel->setVisible(!reason.isEmpty());
+    if (!reason.isEmpty() && QAccessible::isActive()) {
+        QAccessibleEvent event(m_refreshErrorLabel, QAccessible::Alert);
+        QAccessible::updateAccessibility(&event);
+    }
+}
+
 void PassengerDialog::applyPassengerLists(const QList<core::Passenger> &selected,
                                           const QList<core::Passenger> &unselected)
 {
@@ -162,6 +184,7 @@ void PassengerDialog::applyPassengerLists(const QList<core::Passenger> &selected
         addUnSelectedPassenger(p);
     }
     setRefreshBusy(false);
+    showRefreshError(QString());
 }
 
 void PassengerDialog::updateSelectedTips(int leftCount, int rightCount)

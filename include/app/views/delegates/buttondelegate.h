@@ -44,12 +44,17 @@ public:
 signals:
     void clicked(const QModelIndex &index);
 
+private slots:
+    // H7/M30：主题切换时同步自绘按钮配色与焦点环。
+    void setDark(bool dark);
+
 private:
     void repaintCell(const QStyleOptionViewItem &option);
 
     QAbstractItemView *m_view = nullptr;
     QPersistentModelIndex m_pressed;
     bool m_buttonsEnabled = true;
+    bool m_dark = false;
 };
 
 #endif // BUTTONDELEGATE_H

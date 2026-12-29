@@ -7,6 +7,7 @@
 #include "core/config/appconfig.h"
 #include "core/session/sessiondata.h"
 #include "app/state/selectionmodel.h"
+#include "app/services/theme.h"
 #include <QWidget>
 #include <QColor>
 #include <QListWidget>
@@ -431,7 +432,9 @@ void TrainNoDialog::renderFromSnapshot()
             const bool listable = snap.knownTrains.contains(snap.trains.at(i));
             if (!listable) {
                 // 只标灰提示，不禁用条目——用户仍可把它移回左侧取消选中。
-                item->setForeground(QBrush(QColor(QStringLiteral("#475569"))));
+                // M31：改用主题 token，暗色下弱灰 #8A97A8 保持可读。
+                item->setForeground(QBrush(app::theme::currentDark()
+                    ? QColor(QStringLiteral("#8A97A8")) : QColor(QStringLiteral("#475569"))));
                 item->setToolTip(tr("本轮查询结果中无此车次；已保留选中，可移回左侧取消"));
             } else {
                 item->setData(Qt::ForegroundRole, QVariant());

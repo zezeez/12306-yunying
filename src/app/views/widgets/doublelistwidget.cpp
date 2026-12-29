@@ -134,6 +134,7 @@ DoubleListWidget::DoubleListWidget(QWidget *widget): QWidget(widget)
     // M20：空列表占位文案（直接叠在各自 viewport 上，对鼠标透明不挡点击）与
     // 键盘方向键支持（左列 → 加入、右列 ← 移回、右列 Alt+↑/↓ 排序）。
     leftEmptyLabel = new QLabel(tr("暂无可选项目"), leftListWidget->viewport());
+    leftEmptyLabel->setObjectName(QStringLiteral("leftEmptyHint"));
     rightEmptyLabel = new QLabel(tr("尚未选择，从左侧加入"), rightListWidget->viewport());
     for (QLabel *hint : {leftEmptyLabel, rightEmptyLabel}) {
         hint->setObjectName(QStringLiteral("listEmptyHint"));
@@ -172,6 +173,13 @@ DoubleListWidget::~DoubleListWidget()
 QHBoxLayout *DoubleListWidget::layout() const
 {
     return hlayout;
+}
+
+void DoubleListWidget::setLeftEmptyText(const QString &text)
+{
+    if (leftEmptyLabel != nullptr) {
+        leftEmptyLabel->setText(text);
+    }
 }
 
 void DoubleListWidget::setKeyOps(KeyOps ops)

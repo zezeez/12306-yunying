@@ -64,6 +64,10 @@ public:
     bool isActive() const { return m_state != GrabState::Idle; }
     // 本轮算出的轮询间隔（ms）：窗口据此收紧余票查询的空闲传输超时。
     int currentIntervalMs() const { return m_interval; }
+    // M32：真实轮询节拍文案（随机间隔显示区间，固定间隔按单调计时器取剩余约数）。
+    QString nextPollText() const;
+    // H5：定时到点进入抢票前的完整选择校验，与手动 start() 共用同一口径。
+    bool validateSelection(QStringList *missingFields = nullptr, QString *message = nullptr) const;
     // P1-13：定时排队的目标时刻与剩余秒数，供横幅显示倒计时（Idle 返回空/0）。
     QDateTime pendingTarget() const;
     int pendingRemainingSecs() const;
@@ -116,6 +120,8 @@ signals:
     // P1-4：一次收集全部缺失项。fields 是 from/to/passenger/train/seat 的子集，
     // 界面据此一次性标红所有缺项；message 已含"还差 N 项"的完整说明。
     void validationFailedMulti(const QStringList &fields, const QString &message);
+    // H3：确认条挂起期间重复点击「开始抢票」时给出可见提示，不再静默 return。
+    void confirmationPendingNotice();
     void progressMaximumChanged(int maximum);
     void progressResetRequested();
     void progressStepRequested(int step);

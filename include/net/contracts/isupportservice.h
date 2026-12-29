@@ -63,6 +63,8 @@ signals:
     // 传原始 QByteArray 会让 app 解析完再调 installStationDirectory 回灌 net，
     // 数据流方向倒置，两边还各存一份码表。
     void stationNamesReceived(const StationDirectory &directory);
+    // M19：首次拉取车站目录失败必须发布事实，界面才能提示并提供重试。
+    void stationNamesFetchFailed(const QString &reason);
     // 经停提醒已产生：只给事实值与原始链接；标题、正文、图标由 app 层拼装。
     void midStationNotificationReady(const net::MidStationNotice &notice, const QUrl &url);
 };
