@@ -2175,11 +2175,18 @@ void MainWindow::switchTicketShowType()
 
 int MainWindow::compactWidthThreshold() const
 {
-    const double fontScale = fontMetrics().height() > 0
-        ? qMax(1.0, static_cast<double>(fontMetrics().height()) / 14.0) : 1.0;
-    const int queryBarMinWidth = m_query != nullptr && m_query->widget() != nullptr
-        ? m_query->widget()->minimumSizeHint().width() : 0;
-    return qMax(static_cast<int>(1100 * fontScale), queryBarMinWidth + 320);
+    // 以当前字体相对默认界面字体的比例衡量缩放，而不是把字号除以写死的 14：
+    // 10pt 中文字体的 fontMetrics().height() 可能只有 12~13px，写死 14 会把
+    // 阈值凭空放大；同时查询条完整态的 minimumSizeHint()（约 1130px）含
+    // 紧凑模式下会自动收纳的扩展项，加进阈值会让 1200/1366 宽窗口每次都被
+    // 误判为窄窗并折叠清单，且与 setCompact() 形成相互依赖。
+    const int baseFontHeight = QFontMetrics(QGuiApplication::font()).height();
+    const int fontHeight = fontMetrics().height();
+    const double fontScale = baseFontHeight > 0
+        ? qMax(1.0, static_cast<double>(fontHeight) / static_cast<double>(baseFontHeight))
+        : 1.0;
+    const int em = qMax(8, fontMetrics().horizontalAdvance(QStringLiteral("汉")));
+    return qMax(qRound(1100 * fontScale), em * 60);
 }
 
 void MainWindow::syncListPanelVisibility(bool allowToast)

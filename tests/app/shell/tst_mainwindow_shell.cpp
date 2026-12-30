@@ -245,6 +245,8 @@ private slots:
     void networkFacadePostsAndForwardsSignals();
     // 真实网络实现自身无 signals，转发器必须遍历接口方法区间。
     void networkFacadeForwardsRealImplSignals();
+    // 1200 宽默认窗口下恢复上次展开的抢票清单，不得误判为窄窗折叠。
+    void listPanelStaysExpandedAtDefaultWidth();
     // UI 评审：通知栈、设置自动保存/恢复默认、起售结构化结果。
     void noticeCenterPrioritizesAndExpires();
     void settingDialogAutoSaveFeedbackAndRestoreDefaults();
@@ -1768,6 +1770,39 @@ void ShellSmokeTest::barChartGridAndMaxCap()
     QVERIFY(vAxis->max() >= 140);
     QVERIFY(!chart.accessibleDescription().isEmpty());
     QCOMPARE(cv->accessibleDescription(), chart.accessibleDescription());
+}
+
+void ShellSmokeTest::listPanelStaysExpandedAtDefaultWidth()
+{
+    ConfigData config;
+    core::ConfigService configService;
+    core::LogBus logBus;
+    // 上次退出前清单处于打开状态，窗口几何为默认宽度 1200。
+    configService.setValue(core::kMainWindowListVisible, true);
+    QWidget geometrySource;
+    geometrySource.resize(1200, 800);
+    configService.setValue(core::kMainWindowGeometry, geometrySource.saveGeometry());
+
+    net::NetworkExecutor executor;
+    NetMetrics metrics;
+    FakeSupportService support;
+    FakeLoginService login;
+    FakePayService pay;
+    FakeQueryService query;
+    FakeOrderFlowService orderFlow;
+    MainWindow window(&executor, &metrics, &logBus, &support, &login, &pay,
+                      &query, &orderFlow, &config, configService, nullptr);
+    window.show();
+    window.resize(1200, 800);
+    QApplication::processEvents();
+
+    auto *listToggle = window.findChild<QToolButton *>(QStringLiteral("listToggle"));
+    auto *listPanel = window.findChild<QWidget *>(QStringLiteral("listPanel"));
+    QVERIFY(listToggle != nullptr && listPanel != nullptr);
+    QVERIFY(listToggle->isChecked());
+    QVERIFY2(!listToggle->text().contains(QStringLiteral("已折叠")),
+             qPrintable(listToggle->text()));
+    QVERIFY(listPanel->isVisibleTo(&window));
 }
 
 void ShellSmokeTest::networkFacadeForwardsRealImplSignals()

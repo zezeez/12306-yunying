@@ -2924,3 +2924,18 @@ Flow 渲染边界（审查第 13 条）：
   `NetworkStack` + `NetworkFacade` 验证 `loginConfProbed` / `qrCodeReceived` /
   `stationNamesReceived` 跨线程转发；此前单测只用自带 `Q_OBJECT` 的 Fake 实现，
   掩盖了真实实现的元对象形态差异。
+
+### 第七十批：修复抢票清单启动误折叠
+
+- **根因**：UI-9 引入的 `compactWidthThreshold()` 把查询条完整态的
+  `minimumSizeHint().width()`（实测 1130px）加上 320 作为阈值下限，得到 1450px；
+  默认窗口宽 1200px 与常见 1366px 都小于它，导致每次启动都按“窄窗口”自动折叠
+  右侧抢票清单，即便用户偏好 `kMainWindowListVisible=true` 已保存。
+  同时 `fontScale = fontMetrics().height() / 14` 的硬编码 14px 基准也不准确。
+- **修复**：改为按当前字体相对默认界面字体的比例缩放 1100 基准，并以汉字 em 的 60 倍
+  作为保守下限；不再把随 `setCompact()` 变化且含可收纳扩展项的查询条完整宽度计入阈值，
+  消除与紧凑模式的相互依赖。默认字体下阈值为 1100，1200/1366 宽窗口稳定展开清单；
+  放大系统字号或 150% 缩放时阈值随字体同步提高。
+- **回归**：`tst_shell` 新增 `listPanelStaysExpandedAtDefaultWidth`，预置
+  `kMainWindowListVisible=true` 与 1200 宽几何后构造 `MainWindow`，验证清单展开且
+  开关文案不含“已折叠”。
