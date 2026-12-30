@@ -103,7 +103,7 @@ NetworkStack::NetworkStack(core::LogBus &logBus, net::PresentationMessages messa
     m_http.reset(new HttpTransport(*m_metrics, m_logBus, m_cdnRuntime.get()));
 
     // 查票域需要两个兄弟域的动作，用回调注入而不是反向指针：
-    // 「拉车站名文件」「发布车站名正文」属于支撑域，「取当前选中的乘车人姓名」
+    // 「拉车站名文件」「发布车站名正文」属于支撑域，「取当前选中的乘车人快照」
     // 属于订单流的选择快照。
     m_query.reset(new QueryTicket(
         *m_http, *m_metrics, m_logBus, *m_session, *m_state,
@@ -117,8 +117,8 @@ NetworkStack::NetworkStack(core::LogBus &logBus, net::PresentationMessages messa
                 m_support->publishStationNamesFromFile(filePath);
             }
         },
-        [this]() -> QStringList {
-            return m_orderFlow ? m_orderFlow->grabSelectionNames() : QStringList();
+        [this]() -> QList<core::Passenger> {
+            return m_orderFlow ? m_orderFlow->grabSelectionItems() : QList<core::Passenger>();
         }));
 
     m_support.reset(new SupportClient(*m_http, *m_metrics, m_logBus, *m_session));

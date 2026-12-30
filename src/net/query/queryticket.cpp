@@ -19,14 +19,14 @@ QueryTicket::QueryTicket(HttpTransport &http, NetMetrics &metrics, core::LogBus 
                          SessionData &sessionData, net::QueryProtocolState &state,
                          std::function<void()> requestStationNames,
                          std::function<void(const QString &)> publishLocalStationNames,
-                         std::function<QStringList()> selectionNames)
+                         std::function<QList<PassengerInfo>()> selectionPassengers)
     : IQueryService(),
       net::ProtocolClient(http, metrics, log),
       sessionData(sessionData),
       m_state(state),
       m_requestStationNames(std::move(requestStationNames)),
       m_publishLocalStationNames(std::move(publishLocalStationNames)),
-      m_selectionNames(std::move(selectionNames))
+      m_selectionPassengers(std::move(selectionPassengers))
 {
     // 排队连接需要这个类型：注册放在构造函数里，任何入口（含测试工具）
     // 只要创建了 QueryTicket 就不会静默丢信号。
@@ -476,7 +476,8 @@ void QueryTicket::getPassengerInfoReply(QNetworkReply *reply, quint64 epoch)
     }
     //qDebug() << list;
 
-    const QStringList selectedPassengers = m_selectionNames ? m_selectionNames() : QStringList();
+    const QList<PassengerInfo> selectedPassengers =
+        m_selectionPassengers ? m_selectionPassengers() : QList<PassengerInfo>();
     // T4：先在局部容器构造完整新名册，校验全部通过后再一次性替换 SessionData；
     // 瞬时失败不会把权威名册清空而界面仍显示旧勾选。
     QVector<PassengerInfo> parsedPassengers;
@@ -486,12 +487,11 @@ void QueryTicket::getPassengerInfoReply(QNetworkReply *reply, quint64 epoch)
     QList<PassengerInfo> selectedPassengerItems;
     QList<PassengerInfo> unselectedPassengerItems;
 
-    // selectedPassengers 来自持久化配置，历史格式是展示串 name(typeName) 或
-    // 纯姓名。读入侧仍按串比对（兼容旧配置），但只用来决定初始归属；一旦
-    // 进入界面，身份就由 Passenger 值对象承担。
-    auto isSelectedName = [&selectedPassengers](const PassengerInfo &pinfo) {
-        return selectedPassengers.contains(pinfo.displayName()) ||
-               selectedPassengers.contains(pinfo.passName);
+    // selectedPassengers 来自界面选择快照（SelectionModel -> OrderFlowService），
+    // 仅是本次会话的内存态，不持久化。按 Passenger::operator==（姓名+证件号+
+    // 票种）判定归属，不再按展示串或姓名猜测身份。
+    auto isSelectedPassenger = [&selectedPassengers](const PassengerInfo &pinfo) {
+        return selectedPassengers.contains(pinfo);
     };
 
     foreach (auto i, list) {
@@ -499,7 +499,7 @@ void QueryTicket::getPassengerInfoReply(QNetworkReply *reply, quint64 epoch)
         const PassengerInfo pinfo = sessionData.setPassengerInfo(map);
         parsedPassengers.push_back(pinfo);
 
-        if (isSelectedName(pinfo)) {
+        if (isSelectedPassenger(pinfo)) {
             selectedPassengerItems.append(pinfo);
         } else {
             unselectedPassengerItems.append(pinfo);

@@ -57,8 +57,8 @@ public:
     core::orderflow::CandidateFlowState candidateState() const override { return m_candidate.state(); }
     bool isBusy() const override { return m_order.isActive() || m_candidate.isActive(); }
 
-    // 已勾选的乘车人名：乘车人列表回调要靠它把「已选/未选」分组。
-    QStringList grabSelectionNames() const { return m_candidate.passengerNames(); }
+    // 已勾选的乘车人快照：乘车人列表回调要靠它按结构化身份把「已选/未选」分组。
+    QList<core::Passenger> grabSelectionItems() const { return m_candidate.passengerItems(); }
     // 本轮订单的服务端凭据：支付/查票要 token 时由组合根读这一份。
     const core::orderflow::SubmitRuntime &orderRuntime() const { return m_order.runtime(); }
     // 登录失效时由会话域调用：把正在跑的两个流程（订单/候补）都推到 Failed。

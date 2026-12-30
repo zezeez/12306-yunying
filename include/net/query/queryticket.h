@@ -22,7 +22,7 @@ namespace net { class NetworkStack; class QueryProtocolState; }
 
 // 查票域：余票查询、经停站、乘车人、起售/临客时刻、冻结车次。
 // 依赖在构造时注入；对外入口都在 IQueryService 上，界面只认识接口。
-// 需要兄弟域的两处动作（拉车站名文件、取当前选中的乘车人姓名）用回调注入，
+// 需要兄弟域的两处动作（拉车站名文件、取当前选中的乘车人快照）用回调注入，
 // 查票域不再伸手去拿订单流或支撑域的具体对象。
 class QueryTicket : public IQueryService, public net::ProtocolClient
 {
@@ -94,7 +94,7 @@ private:
                 SessionData &sessionData, net::QueryProtocolState &state,
                 std::function<void()> requestStationNames,
                 std::function<void(const QString &)> publishLocalStationNames,
-                std::function<QStringList()> selectionNames);
+                std::function<QList<PassengerInfo>()> selectionPassengers);
 
     void leftTicketInitReply(QNetworkReply *reply);
     void queryTicketReply(const TicketQueryContextPtr &ctx, QNetworkReply *reply);
@@ -116,12 +116,13 @@ private:
 
     SessionData &sessionData;
     net::QueryProtocolState &m_state;
-    // 「让支撑域去拉车站名文件」与「取当前选中的乘车人姓名」：注入的动作，
+    // 「让支撑域去拉车站名文件」与「取当前选中的乘车人快照」：注入的动作，
     // 而不是对兄弟域对象的反向引用。
     std::function<void()> m_requestStationNames;
     // 传本地缓存文件路径，由支撑域在工作线程读盘 + 解析，网络线程只等完成通知。
     std::function<void(const QString &)> m_publishLocalStationNames;
-    std::function<QStringList()> m_selectionNames;
+    // 结构化乘车人快照，用于把服务端名册按 Passenger::operator== 分组。
+    std::function<QList<PassengerInfo>()> m_selectionPassengers;
     // 重启经停查询的实际执行者（MidTrainQuery），由组合根注入。
     std::function<void(const QList<core::TrainIdentifyKey> &, const QMap<QString, QString> &,
                        const QList<QString> &, int)> m_restartMidStation;
