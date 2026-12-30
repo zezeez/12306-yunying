@@ -16,7 +16,6 @@ namespace net {
 namespace cdn {
 namespace {
 
-constexpr quint16 kDnsPort = 53;
 constexpr int kMaxPacketBytes = 4096; // 公用 UDP DNS 应答上限；超出即拒收
 constexpr int kMaxHttpResponseBytes = 64 * 1024; // HTTPDNS 响应硬上限
 constexpr quint16 kTypeA = 1;

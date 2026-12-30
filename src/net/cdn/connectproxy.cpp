@@ -310,18 +310,18 @@ private:
 
         tunnel->client.data()->write("HTTP/1.1 200 Connection Established\r\n"
                               "Proxy-Agent: yuny-cdn-proxy\r\n\r\n");
-        connect(socket, &QTcpSocket::readyRead, socket, [this, tunnel, socket]() {
+        connect(socket, &QTcpSocket::readyRead, socket, [tunnel, socket]() {
             if (!tunnel->client.isNull()) {
                 tunnel->client.data()->write(socket->readAll());
             }
         });
         // H-1：上游正常关闭不是错误——先把已收到的字节写给客户端（写缓冲排空后
         // 再半关闭），不能 abort 丢掉最后一段响应。
-        connect(socket, &QTcpSocket::disconnected, socket, [this, tunnel, socket]() {
+        connect(socket, &QTcpSocket::disconnected, socket, [this, tunnel]() {
             finishUpstream(tunnel);
         });
         connect(socket, &QTcpSocket::errorOccurred, socket,
-                [this, tunnel, socket](QAbstractSocket::SocketError error) {
+                [this, tunnel](QAbstractSocket::SocketError error) {
                     if (error == QAbstractSocket::RemoteHostClosedError) {
                         finishUpstream(tunnel);
                         return;
