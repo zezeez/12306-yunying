@@ -2909,3 +2909,18 @@ Flow 渲染边界（审查第 13 条）：
 - **UI-8 状态枚举与页 ID**：`NotificationService` 新增 `DeliveryState` 与 `mailResult` 信号，设置页按枚举着色；`SettingDialog::showSettingsPage` 按稳定页索引跳转，不再匹配中文标题。
 - **UI-9 响应式度量**：`MainWindow::compactWidthThreshold()` 按字体高度与查询条 `minimumSizeHint()` 推导折叠阈值；`QueryPanel` 控件宽度以汉字 em 度量设定上下限。
 - 新增门禁 `check_ui_review_fixes.py`（64 项），补齐通知栈/设置反馈/起售表格单测；全量构建、28 套测试与 64 项门禁通过。
+
+### 第六十九批：修复门面信号转发失效（运行时回归）
+
+- **根因**：`ServiceProxy::forwardSignals()` 从 `m_impl->metaObject()->methodOffset()` 起遍历信号。
+  真实的 `LoginClient` / `SupportClient` 等实现继承带 `Q_OBJECT` 的接口且自身不声明 signals，
+  moc 生成的 `methodOffset() == methodCount()`（等于接口方法数），导致循环一次都不执行，
+  五个代理**一条信号都未转发**：启动登录探测、站名目录、二维码与登录消息全部到不了界面；
+   而 `NetMetrics` 的独立信号链路不受影响，因此实时时延表仍有数据。
+- **修复**：改从 `this->metaObject()->methodOffset()`（接口自身信号区间）遍历，按签名用
+  `src->indexOfSignal(target.methodSignature())` 在实现元对象中定位信号后建立
+  `Qt::QueuedConnection`。同时收紧 `check_network_facade.py` 禁止退回 `src->methodOffset()`。
+- **回归**：`tst_shell` 新增 `networkFacadeForwardsRealImplSignals`，用真实
+  `NetworkStack` + `NetworkFacade` 验证 `loginConfProbed` / `qrCodeReceived` /
+  `stationNamesReceived` 跨线程转发；此前单测只用自带 `Q_OBJECT` 的 Fake 实现，
+  掩盖了真实实现的元对象形态差异。

@@ -41,6 +41,13 @@ def findings(root: Path) -> list[str]:
         problems.append("ServiceProxy::postToNet 须在界面与网络两侧判活")
     if "Qt::QueuedConnection" not in facade_h:
         problems.append("ServiceProxy 须以 QueuedConnection 转发网络信号")
+    # 真实网络实现继承带 Q_OBJECT 的接口且自身没有 Q_OBJECT，其 metaObject()
+    # 就是接口的 staticMetaObject，methodOffset()==methodCount()；若从
+    # src->methodOffset() 起遍历会一条信号都不转发，登录/站名/二维码全丢。
+    if "src->methodOffset()" in facade_h or "dst->methodOffset()" not in facade_h:
+        problems.append("ServiceProxy::forwardSignals 须从 dst->methodOffset() 遍历接口信号")
+    if "src->indexOfSignal(target.methodSignature())" not in facade_h:
+        problems.append("ServiceProxy::forwardSignals 须按签名在实现的 metaObject 中定位信号")
 
     for token in ("app::NetworkFacade networkFacade",
                   "networkFacade.support()", "networkFacade.login()",

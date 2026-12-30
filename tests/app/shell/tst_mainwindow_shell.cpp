@@ -33,6 +33,11 @@
 #include "app/shell/mainwindow.h"
 #include "app/shell/mainwindow_parts.h"
 #include "app/shell/networkfacade.h"
+#include "core/config/configdata.h"
+#include "core/domain/station_directory.h"
+#include "core/log/log_bus.h"
+#include "net/login/loginclient.h"
+#include "net/networkstack.h"
 #include "app/shell/result_noticecenter.h"
 #include "app/views/dialogs/selltimequerydialog.h"
 #include "app/views/dialogs/logindialog.h"
@@ -238,6 +243,8 @@ private slots:
     void barChartGridAndMaxCap();
     // P2-6：界面侧网络门面按值投递、判活并转发信号。
     void networkFacadePostsAndForwardsSignals();
+    // 真实网络实现自身无 signals，转发器必须遍历接口方法区间。
+    void networkFacadeForwardsRealImplSignals();
     // UI 评审：通知栈、设置自动保存/恢复默认、起售结构化结果。
     void noticeCenterPrioritizesAndExpires();
     void settingDialogAutoSaveFeedbackAndRestoreDefaults();
@@ -1761,6 +1768,59 @@ void ShellSmokeTest::barChartGridAndMaxCap()
     QVERIFY(vAxis->max() >= 140);
     QVERIFY(!chart.accessibleDescription().isEmpty());
     QCOMPARE(cv->accessibleDescription(), chart.accessibleDescription());
+}
+
+void ShellSmokeTest::networkFacadeForwardsRealImplSignals()
+{
+    // 真实 LoginClient/SupportClient 声明 Q_OBJECT 但自身无 signals：
+    // methodOffset()==methodCount()==接口方法数；若转发器从实现类的
+    // methodOffset() 起遍历，登录探测、二维码与站名目录信号会全部丢失。
+    QCOMPARE(LoginClient::staticMetaObject.methodOffset(),
+             LoginClient::staticMetaObject.methodCount());
+
+    QThread worker;
+    worker.start();
+    QObject *ctx = new QObject;
+    ctx->moveToThread(&worker);
+    QObject::connect(&worker, &QThread::finished, ctx, &QObject::deleteLater);
+    core::LogBus logBus;
+    net::NetworkStack *stack = nullptr;
+    QMetaObject::invokeMethod(ctx, [&]() {
+        stack = new net::NetworkStack(logBus, {},
+            []() { return std::make_shared<const ConfigData>(); },
+            []() { return true; });
+    }, Qt::BlockingQueuedConnection);
+
+    auto alive = std::make_shared<std::atomic<bool>>(true);
+    app::NetworkFacade facade(stack->executor(), stack->support(), stack->login(),
+                              stack->pay(), stack->query(), stack->orderFlowService(), alive);
+
+    bool probed = false;
+    bool qrReceived = false;
+    bool stationReceived = false;
+    connect(facade.login(), &ILoginService::loginConfProbed, &facade,
+            [&probed](bool isLogin) { probed = !isLogin; });
+    connect(facade.login(), &ILoginService::qrCodeReceived, &facade,
+            [&qrReceived](const core::QrCodePayload &) { qrReceived = true; });
+    connect(facade.support(), &ISupportService::stationNamesReceived, &facade,
+            [&stationReceived](const StationDirectory &) { stationReceived = true; });
+
+    QVERIFY(QMetaObject::invokeMethod(stack->login(), "loginConfProbed", Qt::QueuedConnection,
+                                      Q_ARG(bool, false)));
+    QVERIFY(QMetaObject::invokeMethod(stack->login(), "qrCodeReceived", Qt::QueuedConnection,
+                                      Q_ARG(core::QrCodePayload, core::QrCodePayload())));
+    QVERIFY(QMetaObject::invokeMethod(stack->support(), "stationNamesReceived", Qt::QueuedConnection,
+                                      Q_ARG(StationDirectory, StationDirectory())));
+    QTRY_VERIFY(probed);
+    QTRY_VERIFY(qrReceived);
+    QTRY_VERIFY(stationReceived);
+
+    facade.shutdown();
+    QMetaObject::invokeMethod(ctx, [stack]() {
+        delete stack;
+        QThread::currentThread()->quit();
+    }, Qt::QueuedConnection);
+    worker.wait();
 }
 
 void ShellSmokeTest::networkFacadePostsAndForwardsSignals()

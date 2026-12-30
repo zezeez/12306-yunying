@@ -83,14 +83,19 @@ private:
         }
         const QMetaObject *src = m_impl->metaObject();
         const QMetaObject *dst = this->metaObject();
-        for (int i = src->methodOffset(); i < src->methodCount(); ++i) {
-            const QMetaMethod method = src->method(i);
-            if (method.methodType() != QMetaMethod::Signal) {
+        // 从接口自身的方法区间起遍历，不从 src->methodOffset() 起：
+        // 真实网络实现继承带 Q_OBJECT 的接口且自身没有 Q_OBJECT，其 metaObject()
+        // 就是接口的 staticMetaObject，methodOffset()==methodCount()，从 offset
+        // 开始会一条信号都遍历不到（登录探测、站名目录、二维码全部回不到界面）。
+        for (int i = dst->methodOffset(); i < dst->methodCount(); ++i) {
+            const QMetaMethod target = dst->method(i);
+            if (target.methodType() != QMetaMethod::Signal) {
                 continue;
             }
-            const int target = dst->indexOfSignal(method.methodSignature());
-            if (target >= 0) {
-                QObject::connect(m_impl, method, this, dst->method(target), Qt::QueuedConnection);
+            const int sourceIndex = src->indexOfSignal(target.methodSignature());
+            if (sourceIndex >= 0) {
+                QObject::connect(m_impl, src->method(sourceIndex), this, target,
+                                 Qt::QueuedConnection);
             }
         }
     }
