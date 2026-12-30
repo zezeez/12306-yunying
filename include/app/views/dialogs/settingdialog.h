@@ -11,10 +11,13 @@
 class ConfigData;
 class QTabWidget;
 class QListWidget;
+class QLabel;
+class QTimer;
 class QCloseEvent;
 class QShowEvent;
 
 namespace app {
+class SettingsPage;
 class NotificationService;
 class GeneralSettingsPage;
 class GrabSettingsPage;
@@ -116,6 +119,10 @@ private:
     // M27：X/Esc/关闭共用的 CDN 未应用确认，返回 true 表示允许关闭。
     bool confirmUnappliedCdn();
     void commitAllPendingEdits();
+    // UI-4：当前页恢复默认值（不含凭据键），并重建该页控件以即时反映新值。
+    void restoreCurrentPageDefaults();
+    app::SettingsPage *settingsPageAt(int index) const;
+    QStringList keyPrefixesForPage(int index) const;
     // 配置写入仍只有 ConfigService 一个入口；六个分区共用这一个实例，
     // 避免在几十个槽里反复构造 QSettings（同一个键被不同实例读写时容易读到旧值）。
     core::ConfigService &m_settings;
@@ -137,6 +144,10 @@ private:
     QListWidget *m_categoryList = nullptr;
     // M27：closeEvent 与 done(Rejected) 共用确认，用户点「仍要关闭」后避免二次弹框。
     bool m_cdnCloseConfirmed = false;
+    QLabel *m_saveStatusLabel = nullptr;
+    QTimer *m_saveStatusTimer = nullptr;
+    // 恢复默认值时递增，丢弃此前排队的逐键「已自动保存」通知，避免覆盖最终恢复提示。
+    int m_restoreGeneration = 0;
 };
 
 #endif // SETTINGDIALOG_H

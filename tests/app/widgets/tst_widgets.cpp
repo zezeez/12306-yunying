@@ -3004,10 +3004,10 @@ void TstWidgets::sellTimeDialogPresentationAndRelayHourBoundary()
     QVERIFY(!dialog.windowIcon().isNull());
     CompleteEdit *edit = dialog.findChild<CompleteEdit *>(QStringLiteral("sellTimeStationEdit"));
     QLabel *statusLabel = dialog.findChild<QLabel *>(QStringLiteral("sellTimeStatusLabel"));
-    QLabel *resultLabel = dialog.findChild<QLabel *>(QStringLiteral("sellTimeResultLabel"));
-    QScrollArea *scroll = dialog.findChild<QScrollArea *>(QStringLiteral("sellTimeResultScroll"));
-    QVERIFY(edit != nullptr && statusLabel != nullptr && resultLabel != nullptr && scroll != nullptr);
-    QVERIFY(scroll->isAncestorOf(resultLabel));
+    QTableWidget *table = dialog.findChild<QTableWidget *>(QStringLiteral("sellTimeResultTable"));
+    QLineEdit *filter = dialog.findChild<QLineEdit *>(QStringLiteral("sellTimeResultFilter"));
+    QVERIFY(edit != nullptr && statusLabel != nullptr && table != nullptr && filter != nullptr);
+    QVERIFY(table->isSortingEnabled());
     QVERIFY(!edit->accessibleName().isEmpty());
     QVERIFY(edit->parentWidget() != nullptr);
     bool buddyFound = false;
@@ -3020,10 +3020,6 @@ void TstWidgets::sellTimeDialogPresentationAndRelayHourBoundary()
 
     QVERIFY(statusLabel->objectName() != QStringLiteral("formError"));
     QVERIFY(statusLabel->wordWrap());
-    QVERIFY(resultLabel->wordWrap());
-    QVERIFY(resultLabel->textInteractionFlags() & Qt::TextSelectableByMouse);
-    QVERIFY(resultLabel->textInteractionFlags() & Qt::TextSelectableByKeyboard);
-    QVERIFY(!resultLabel->isWindow());
     QVERIFY(dialog.minimumWidth() >= 450);
 
     // Enter 只触发一轮查询（不会叠加默认按钮 click 导致重复 generation 跳两次）。
@@ -3036,11 +3032,19 @@ void TstWidgets::sellTimeDialogPresentationAndRelayHourBoundary()
     QApplication::processEvents();
     QCOMPARE(query.lastScNameGeneration, quint64(1));
 
-    // L77：0/59/60/61/120 分钟格式化为 0分钟 / 59分钟 / 1小时0分钟 / 1小时1分钟 / 2小时0分钟。
+    // L77：0/59/60/61/120 分钟格式化为 0分钟 / 59分钟 / 1小时0分钟 / 1小时1分钟 / 2小时0分钟，
+    // 结果落在结构化表格的「同城换乘时间参考」列中。
     core::SaleTimeStations stations;
     stations.codeToName.insert(QStringLiteral("VAP"), QStringLiteral("北京"));
     stations.codeToName.insert(QStringLiteral("SHH"), QStringLiteral("北京南"));
     dialog.queryScNameReply(1, stations);
+
+    core::SaleTimeCatalog catalog;
+    catalog.ok = true;
+    catalog.saleTimeByStationCode.insert(QStringLiteral("VAP"), QStringLiteral("1200"));
+    catalog.saleTimeByStationCode.insert(QStringLiteral("SHH"), QStringLiteral("1430"));
+    dialog.queryAllCacheSaleTimeReply(1, catalog);
+    QCOMPARE(table->rowCount(), 2);
 
     core::RelayTimeList relays;
     const int minutes[] = {0, 59, 60, 61, 120};
@@ -3052,15 +3056,14 @@ void TstWidgets::sellTimeDialogPresentationAndRelayHourBoundary()
         relays.entries.append(e);
     }
     dialog.queryLcTimeReply(1, relays);
-    const QString out = resultLabel->text();
-    QVERIFY2(out.contains(QStringLiteral(": 0分钟    ")), qPrintable(out));
-    QVERIFY2(out.contains(QStringLiteral(": 59分钟    ")), qPrintable(out));
-    QVERIFY2(out.contains(QStringLiteral(": 1小时0分钟    ")), qPrintable(out));
-    QVERIFY2(out.contains(QStringLiteral(": 1小时1分钟    ")), qPrintable(out));
-    QVERIFY2(out.contains(QStringLiteral(": 2小时0分钟    ")), qPrintable(out));
+    const QString out = table->item(0, 2) != nullptr ? table->item(0, 2)->text() : QString();
+    QVERIFY2(out.contains(QStringLiteral("0分钟")), qPrintable(out));
+    QVERIFY2(out.contains(QStringLiteral("59分钟")), qPrintable(out));
+    QVERIFY2(out.contains(QStringLiteral("1小时0分钟")), qPrintable(out));
+    QVERIFY2(out.contains(QStringLiteral("1小时1分钟")), qPrintable(out));
+    QVERIFY2(out.contains(QStringLiteral("2小时0分钟")), qPrintable(out));
     dialog.hide();
 }
-
 
 
 void TstWidgets::qssLoadsKeySelectorsWithoutParseWarnings()

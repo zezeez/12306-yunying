@@ -2898,3 +2898,14 @@ Flow 渲染边界（审查第 13 条）：
   `Qt::DirectConnection`（网络线程同步执行、无界面往返延迟），函数体缩减为
   `m_queryOutcome->dispatch(commands)`；`shutdown()` 先调 `deactivate()` 再销毁。
 - `check_flow_convergence.py` 与 `tst_net.cpp` 同步锁定顺序、异常隔离与取消语义。
+
+### 第六十八批：UI 界面设计与交互评审整改
+
+- **UI-1 通知栈**：新增 `app::ResultNoticeCenter`，结果区上方所有横幅（阻断确认、抢票状态条、成功/待支付、中止、冻结、通知投递失败）统一注册优先级、最多 2 槽、阻断态独占、TTL 与「还有 N 条提醒」折叠计数；冻结提示按剩余秒数更新并在到期后自动收起，中止与投递提醒有界显示。
+- **UI-2 右键定位**：`TrainTableController::customContextMenuRequested` 先用 `indexAt(pos)` 定位并选中点击行（已在该行多选集合内则保留多选），菜单以 `viewport()->mapToGlobal(pos)` 弹出；停靠站查询在多选时禁用并提示「请先只选中一行」，不再静默只查第一行。
+- **UI-4 设置保存范式**：保持自动保存，新增底部「✓ 已自动保存」反馈（`core::ConfigService::WriteObserver` 非 QObject 回调）与「恢复本页默认值」（按配置 schema 默认值恢复当前页、排除凭据键并重建该页控件）；按评审要求**不做逐项撤销**。
+- **UI-5 导航去重**：移除顶栏重复「工具」菜单与查询条「起售查询」按钮，原生菜单栏作为唯一完整功能目录（「操作」菜单补齐「冻结车次」）。
+- **UI-7 起售结构化结果**：`SellTimeQueryDialog` 用 `QTableWidget`（车站/起售时间/同城换乘时间参考）替代大段拼接文本，支持排序、行筛选与 Ctrl+C 复制选中行，保留 12 秒超时与代次防旧回包。
+- **UI-8 状态枚举与页 ID**：`NotificationService` 新增 `DeliveryState` 与 `mailResult` 信号，设置页按枚举着色；`SettingDialog::showSettingsPage` 按稳定页索引跳转，不再匹配中文标题。
+- **UI-9 响应式度量**：`MainWindow::compactWidthThreshold()` 按字体高度与查询条 `minimumSizeHint()` 推导折叠阈值；`QueryPanel` 控件宽度以汉字 em 度量设定上下限。
+- 新增门禁 `check_ui_review_fixes.py`（64 项），补齐通知栈/设置反馈/起售表格单测；全量构建、28 套测试与 64 项门禁通过。

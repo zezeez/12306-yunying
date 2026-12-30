@@ -100,6 +100,7 @@ SOURCES += \
     ../app/presentation/station_usage_store.cpp \
     ../app/shell/mainwindow_parts.cpp \
     ../app/shell/networkfacade.cpp \
+    ../app/shell/result_noticecenter.cpp \
     ../../lib/smtp/src/smtp.cpp \
     ../../lib/qt-notify/notify.cpp \
     ../../lib/qt-notify/notifymanager.cpp
@@ -113,6 +114,7 @@ HEADERS += \
     ../../include/app/shell/appcontroller.h \
     ../../include/app/shell/mainwindow_parts.h \
     ../../include/app/shell/networkfacade.h \
+    ../../include/app/shell/result_noticecenter.h \
     ../../include/app/services/upgradelauncher.h \
     ../../include/app/services/notificationservice.h \
     ../../include/app/services/qti18n.h \

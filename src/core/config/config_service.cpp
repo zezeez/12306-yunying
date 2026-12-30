@@ -5,6 +5,8 @@
 #include "core/domain/query_date.h"
 #include "core/domain/smtp_directory.h"
 
+#include <utility>
+
 namespace core {
 
 ConfigService::ConfigService(bool syncModel)
@@ -21,16 +23,30 @@ QVariant ConfigService::value(const QString &key, const QVariant &fallback) cons
 void ConfigService::setValue(const QString &key, const QVariant &value)
 {
     m_store.setValue(key, value);
+    notifyWritten();
 }
 
 void ConfigService::remove(const QString &key)
 {
     m_store.remove(key);
+    notifyWritten();
 }
 
 bool ConfigService::contains(const QString &key) const
 {
     return m_store.contains(key);
+}
+
+void ConfigService::setWriteObserver(WriteObserver observer)
+{
+    m_writeObserver = std::move(observer);
+}
+
+void ConfigService::notifyWritten()
+{
+    if (m_writeObserver) {
+        m_writeObserver();
+    }
 }
 
 LoginCredentials ConfigService::credentials() const
@@ -46,6 +62,7 @@ void ConfigService::setCredentials(const LoginCredentials &credentials)
     m_store.setValue(kLoginUsername, credentials.userName);
     // 秘密字段的加密发生在 ConfigStore，这里只保证传下去的是原样密码。
     m_store.setValue(kLoginPasswd, credentials.password);
+    notifyWritten();
 }
 
 TimeWindow ConfigService::trainTimeWindow() const
@@ -64,6 +81,7 @@ void ConfigService::setTrainTimeWindow(const TimeWindow &window)
     m_store.setValue(kTrainBeginMinute, normalized.beginMinute);
     m_store.setValue(kTrainEndHour, normalized.endHour);
     m_store.setValue(kTrainEndMinute, normalized.endMinute);
+    notifyWritten();
 }
 
 QString ConfigService::smtpServerForDomain(const QString &domain) const
@@ -76,6 +94,7 @@ void ConfigService::setSmtpServerForDomain(const QString &domain)
     const QString server = core::smtpServerForDomain(domain);
     if (!server.isEmpty()) {
         m_store.setValue(kEmailNotifyEmailServer, server);
+        notifyWritten();
     }
 }
 
@@ -88,6 +107,7 @@ QString ConfigService::normalizedQueryDate(const QDate &today, int maxAheadDays)
 void ConfigService::setQueryDate(const QString &date)
 {
     m_store.setValue(kQueryTicketTourDate, date);
+    notifyWritten();
 }
 
 void ConfigService::setStationCodes(const QString &fromCode, const QString &toCode)

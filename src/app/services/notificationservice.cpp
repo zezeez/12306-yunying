@@ -50,7 +50,7 @@ NotificationService::NotificationService(net::NetworkExecutor *executor,
                     }
                     return QString(_("邮件通知发送失败，错误详情%1").arg(reason));
                 }();
-                emit mailStatus(status);
+                emitMailStatus(success ? DeliveryState::Success : DeliveryState::Failure, status);
                 // I82：成功/失败摘要始终写日志；出票通知期间再汇总给主窗口。
                 reportDelivery(QStringLiteral("邮件"), success, status);
                 if (!errorDetail.isEmpty()) {
@@ -227,6 +227,12 @@ void NotificationService::log(const QString &message)
     }
 }
 
+void NotificationService::emitMailStatus(DeliveryState state, const QString &message)
+{
+    emit mailStatus(message);
+    emit mailResult(state, message);
+}
+
 void NotificationService::reportDelivery(const QString &channel, bool success,
                                          const QString &message)
 {
@@ -255,7 +261,7 @@ void NotificationService::sendMail(const QString &content)
         || m_config->notifySetting.emailNotify.receiverEmailAddress.isEmpty()
         || m_config->notifySetting.emailNotify.emailServer.isEmpty()) {
         const QString reason = _("邮件通知配置不完整，未发送：请检查发件人、授权码、收件人与SMTP服务器");
-        emit mailStatus(reason);
+        emitMailStatus(DeliveryState::Failure, reason);
         reportDelivery(QStringLiteral("邮件"), false, reason);
         return;
     }
@@ -265,7 +271,7 @@ void NotificationService::sendMail(const QString &content)
 void NotificationService::sendTestMail()
 {
     if (!m_config->notifySetting.emailNotify.notifyEmailEnable) {
-        emit mailStatus(_("邮件通知未启用，请先启用"));
+        emitMailStatus(DeliveryState::Failure, _("邮件通知未启用，请先启用"));
         return;
     }
     sendMail(_("这是一条来自云映的测试通知消息，如果您收到此消息，说明您已成功配置。"
@@ -290,7 +296,7 @@ void NotificationService::sendMailWork(const QString &content)
     SimpleSmtpEmail *smtp = createSmtpSession();
     if (!smtp) {
         const QString reason = _("邮件通知发送失败，SMTP 会话不可用");
-        emit mailStatus(reason);
+        emitMailStatus(DeliveryState::Failure, reason);
         reportDelivery(QStringLiteral("邮件"), false, reason);
         return;
     }
@@ -300,7 +306,7 @@ void NotificationService::sendMailWork(const QString &content)
     if (requestId == 0) {
         smtp->deleteLater();
         const QString reason = _("邮件通知发送失败，SMTP 会话不可用");
-        emit mailStatus(reason);
+        emitMailStatus(DeliveryState::Failure, reason);
         reportDelivery(QStringLiteral("邮件"), false, reason);
         return;
     }

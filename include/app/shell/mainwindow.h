@@ -53,6 +53,7 @@ namespace app {
 class AppController;
 class AutoRefreshController;
 class GrabBannerPresenter;
+class ResultNoticeCenter;
 class InlinePromptView;
 class NotificationService;
 class ToastPresenter;
@@ -270,6 +271,10 @@ private:
     QFrame *m_abortBanner = nullptr;
     QFrame *m_frozenBanner = nullptr;
     QLabel *m_frozenBannerLabel = nullptr;
+    // UI-1：结果区统一通知栈（优先级 + 最多 2 槽 + TTL），替代各横幅独立 show/hide。
+    app::ResultNoticeCenter *m_noticeCenter = nullptr;
+    QLabel *m_noticeOverflowLabel = nullptr;
+    qint64 m_frozenNoticeExpiresAtMs = 0;
     bool m_pendingOrder = false;
     bool m_pendingOrderCandidate = false;
     core::FailureCategory m_lastFailureCategory = core::FailureCategory::None;
@@ -309,6 +314,8 @@ private:
     bool m_uiRestored = false;
     bool m_listCollapseToastShown = false;
     void syncListPanelVisibility(bool allowToast);
+    // UI-9：按字体度量与查询条 sizeHint 推导紧凑阈值（缩放/翻译友好）。
+    int compactWidthThreshold() const;
     // 运行日志的"用户偏好"，与 dock 的瞬时 isVisible() 分开：
     // 历史实现曾用 visibilityChanged(false) 反推偏好，但最小化主窗口、拖动/拆装
     // dock 都会发出该信号，并非用户关闭意图；偏好只由显式用户动作改写（菜单、

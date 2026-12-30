@@ -9,6 +9,7 @@
 #include "app/views/dialogs/settings/settingspage.h"
 #include "app/views/dialogs/settings/wxnotifysettingspage.h"
 #include "core/config/config_keys.h"
+#include "core/config/config_schema.h"
 
 #include <QDialogButtonBox>
 #include <QCloseEvent>
@@ -17,14 +18,18 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QListWidget>
+#include <QMetaObject>
 #include <QMessageBox>
+#include <QPointer>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QSet>
 #include <QShowEvent>
 #include <QSignalBlocker>
 #include <QGuiApplication>
 #include <QScreen>
 #include <QTabWidget>
+#include <QTimer>
 #include <QVBoxLayout>
 
 SettingDialog::SettingDialog(app::NotificationService *notifications, const ConfigData *config,
@@ -40,7 +45,10 @@ SettingDialog::SettingDialog(app::NotificationService *notifications, const Conf
     Q_ASSERT(m_notifications != nullptr);
 }
 
-SettingDialog::~SettingDialog() = default;
+SettingDialog::~SettingDialog()
+{
+    m_settings.setWriteObserver(nullptr);
+}
 
 void SettingDialog::setUp()
 {
@@ -163,15 +171,59 @@ void SettingDialog::setUp()
     contentLayout->addWidget(m_tabWidget, 1);
 
     QVBoxLayout *vLayout = new QVBoxLayout(this);
-    // L61：多数页即时保存，但 CDN「应用节点」等显式应用项需点击后生效，顶部说明不得误导。
+    // L61 / UI-4：绝大多数页即时保存，只有 CDN 节点选择需点「应用节点」后生效；
+    // 顶部说明与底部「已自动保存」反馈一致，避免用户怀疑是否落盘。
     QLabel *hint = new QLabel(tr("各页修改即时保存；带“应用”按钮的项需点击后生效"), this);
     hint->setObjectName(QStringLiteral("settingsHint"));
     vLayout->addWidget(hint);
     vLayout->addLayout(contentLayout, 1);
 
+    // UI-4：底部提供当前页「恢复默认值」与持久的自动保存状态反馈（不做逐项撤销）。
+    QHBoxLayout *footer = new QHBoxLayout;
+    QPushButton *restorePb = new QPushButton(tr("恢复本页默认值"), this);
+    restorePb->setObjectName(QStringLiteral("restoreDefaultsButton"));
+    restorePb->setAutoDefault(false);
+    m_saveStatusLabel = new QLabel(tr("修改即时保存"), this);
+    m_saveStatusLabel->setObjectName(QStringLiteral("settingsSaveStatus"));
+    m_saveStatusTimer = new QTimer(this);
+    m_saveStatusTimer->setSingleShot(true);
+    m_saveStatusTimer->setInterval(2500);
+    connect(m_saveStatusTimer, &QTimer::timeout, this, [this]() {
+        if (m_saveStatusLabel != nullptr) {
+            m_saveStatusLabel->setText(tr("修改即时保存"));
+        }
+    });
+    // core 不持有 QObject：通过窄回调把写入事实交给界面层，再用 queued invokeMethod
+    // 切回界面线程更新状态标签（QPointer 保证对话框析构后不再解引用）。
+    QPointer<SettingDialog> weakThis(this);
+    m_settings.setWriteObserver([weakThis]() {
+        if (weakThis.isNull()) {
+            return;
+        }
+        const int generation = weakThis->m_restoreGeneration;
+        QMetaObject::invokeMethod(
+            weakThis.data(),
+            [weakThis, generation]() {
+                if (weakThis.isNull() || weakThis->m_restoreGeneration != generation) {
+                    return;
+                }
+                if (weakThis->m_saveStatusLabel != nullptr) {
+                    weakThis->m_saveStatusLabel->setText(tr("✓ 已自动保存"));
+                }
+                if (weakThis->m_saveStatusTimer != nullptr) {
+                    weakThis->m_saveStatusTimer->start();
+                }
+            },
+            Qt::QueuedConnection);
+    });
+    connect(restorePb, &QPushButton::clicked, this, &SettingDialog::restoreCurrentPageDefaults);
     QDialogButtonBox *buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
     connect(buttons, &QDialogButtonBox::rejected, this, &SettingDialog::close);
-    vLayout->addWidget(buttons);
+    footer->addWidget(restorePb);
+    footer->addStretch(1);
+    footer->addWidget(m_saveStatusLabel);
+    footer->addWidget(buttons);
+    vLayout->addLayout(footer);
 
     setWindowTitle(tr("设置"));
     // M17：小屏/高缩放下 520 的最小高度会把底部 Close 挤出屏幕。
@@ -340,22 +392,18 @@ void SettingDialog::showSettingsPage(const QString &pageKey)
     if (m_tabWidget == nullptr) {
         return;
     }
-    // I88：needle 与七个页签的实际命名一一对应，改名必须同步这里。
-    const QString needle = pageKey == QLatin1String("general") ? tr("一般设置")
-                         : pageKey == QLatin1String("grab") ? tr("抢票设置")
-                         : pageKey == QLatin1String("candidate") ? tr("候补设置")
-                         : pageKey == QLatin1String("pay") ? tr("支付设置")
-                         : pageKey == QLatin1String("cdn") ? tr("CDN 设置")
-                         : pageKey == QLatin1String("notify") ? tr("邮件通知设置")
-                         : pageKey == QLatin1String("wxnotify") ? tr("微信通知设置")
-                         : QString();
-    if (!needle.isEmpty()) {
-        for (int i = 0; i < m_tabWidget->count(); ++i) {
-            if (m_tabWidget->tabText(i).contains(needle)) {
-                m_tabWidget->setCurrentIndex(i);
-                break;
-            }
-        }
+    // UI-8：按稳定页 ID 而非中文页签标题跳转；翻译或改名不影响定位。
+    // 索引与 setUp() 中七个分区的 build() 顺序一致。
+    int target = -1;
+    if (pageKey == QLatin1String("general")) target = 0;
+    else if (pageKey == QLatin1String("grab")) target = 1;
+    else if (pageKey == QLatin1String("candidate")) target = 2;
+    else if (pageKey == QLatin1String("pay")) target = 3;
+    else if (pageKey == QLatin1String("notify")) target = 4;
+    else if (pageKey == QLatin1String("wxnotify")) target = 5;
+    else if (pageKey == QLatin1String("cdn")) target = 6;
+    if (target >= 0 && target < m_tabWidget->count()) {
+        m_tabWidget->setCurrentIndex(target);
     }
     show();
     raise();
@@ -411,5 +459,130 @@ void SettingDialog::setGrabFixedTimeLocked(bool pending, bool grabbing)
 {
     if (m_grabPage != nullptr) {
         m_grabPage->setFixedTimeLocked(pending, grabbing);
+    }
+}
+
+QStringList SettingDialog::keyPrefixesForPage(int index) const
+{
+    // 顺序与 setUp() 中七个分区的 build() 顺序一致。
+    switch (index) {
+    case 0:
+        return {QStringLiteral("setting/"), QStringLiteral("login/"),
+                QStringLiteral("query_ticket/"), QStringLiteral("seat_type/"),
+                QStringLiteral("train/"), QStringLiteral("ticket/"),
+                QStringLiteral("Appearance/")};
+    case 1:
+        return {QStringLiteral("grab_setting/")};
+    case 2:
+        return {QStringLiteral("candidate_setting/")};
+    case 3:
+        return {QStringLiteral("pay_setting/")};
+    case 4:
+        return {QStringLiteral("email_notify/")};
+    case 5:
+        return {QStringLiteral("wx_notify/")};
+    case 6:
+        return {QStringLiteral("cdn_proxy/")};
+    default:
+        return {};
+    }
+}
+
+app::SettingsPage *SettingDialog::settingsPageAt(int index) const
+{
+    switch (index) {
+    case 0: return m_generalPage;
+    case 1: return m_grabPage;
+    case 2: return m_candidatePage;
+    case 3: return m_payPage;
+    case 4: return m_notifyPage;
+    case 5: return m_wxNotifyPage;
+    case 6: return m_cdnPage;
+    default: return nullptr;
+    }
+}
+
+void SettingDialog::restoreCurrentPageDefaults()
+{
+    if (m_tabWidget == nullptr) {
+        return;
+    }
+    const int index = m_tabWidget->currentIndex();
+    app::SettingsPage *page = settingsPageAt(index);
+    const QStringList prefixes = keyPrefixesForPage(index);
+    if (page == nullptr || prefixes.isEmpty()) {
+        return;
+    }
+    const QString pageTitle = m_tabWidget->tabText(index);
+    QMessageBox box(QMessageBox::Question, tr("恢复默认值"),
+                    tr("将「%1」恢复为默认值？\n"
+                       "仅影响本页设置，已保存的账号与凭据不会被清除。")
+                        .arg(pageTitle),
+                    QMessageBox::NoButton, this);
+    QPushButton *cancelPb = box.addButton(tr("取消"), QMessageBox::RejectRole);
+    QPushButton *restorePb = box.addButton(tr("恢复默认值"), QMessageBox::AcceptRole);
+    cancelPb->setAutoDefault(false);
+    restorePb->setAutoDefault(false);
+    box.setDefaultButton(cancelPb);
+    box.exec();
+    if (box.clickedButton() != restorePb) {
+        return;
+    }
+
+    // 凭据键不参与批量恢复：避免「恢复默认」意外清掉用户密码/授权码。
+    const QSet<QString> credentials = {
+        QString::fromLatin1(core::kLoginPasswd),
+        QString::fromLatin1(core::kLoginUsername),
+        QString::fromLatin1(core::kLoginKeepPasswd),
+        QString::fromLatin1(core::kEmailNotifyAuthCode),
+        QString::fromLatin1(core::kEmailNotifyKeepAuthCode),
+        QString::fromLatin1(core::kWxNotifySendKey),
+        QString::fromLatin1(core::kWxNotifyKeepSendKey),
+    };
+    for (const core::ConfigField &field : core::configFields()) {
+        const QString key = QString::fromLatin1(field.key);
+        if (credentials.contains(key)) {
+            continue;
+        }
+        bool matches = false;
+        for (const QString &prefix : prefixes) {
+            if (key.startsWith(prefix)) {
+                matches = true;
+                break;
+            }
+        }
+        if (matches) {
+            m_settings.setValue(key, core::effectiveDefaultValue(field));
+        }
+    }
+
+    // 重建当前页控件以即时反映默认值；页对象与对话框之间的信号保持连接。
+    QWidget *oldScroll = m_tabWidget->widget(index);
+    m_tabWidget->removeTab(index);
+    delete oldScroll;
+    page->build(m_tabWidget);
+    const int added = m_tabWidget->count() - 1;
+    QWidget *newPage = m_tabWidget->widget(added);
+    const QString newTitle = m_tabWidget->tabText(added);
+    m_tabWidget->removeTab(added);
+    QScrollArea *scroll = new QScrollArea;
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setWidget(newPage);
+    m_tabWidget->insertTab(index, scroll, newTitle.isEmpty() ? pageTitle : newTitle);
+    if (m_categoryList != nullptr && index < m_categoryList->count()) {
+        QListWidgetItem *item = m_categoryList->item(index);
+        if (item != nullptr) {
+            item->setText(m_tabWidget->tabText(index));
+        }
+    }
+    m_tabWidget->setCurrentIndex(index);
+    // 批量写入的排队通知携带旧 generation，至此全部作废，不再覆盖恢复提示。
+    ++m_restoreGeneration;
+    if (m_saveStatusLabel != nullptr) {
+        m_saveStatusLabel->setText(tr("✓ 已恢复「%1」默认值").arg(pageTitle));
+    }
+    if (m_saveStatusTimer != nullptr) {
+        m_saveStatusTimer->start();
     }
 }

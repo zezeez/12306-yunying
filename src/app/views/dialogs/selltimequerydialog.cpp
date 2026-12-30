@@ -1,8 +1,13 @@
 ﻿#include "app/views/dialogs/selltimequerydialog.h"
 #include <QDate>
 #include "core/domain/literals.h"
+#include <QApplication>
+#include <QClipboard>
+#include <QHeaderView>
 #include <QIcon>
-#include <QScrollArea>
+#include <QKeySequence>
+#include <QShortcut>
+#include <QTableWidgetItem>
 #include <QVBoxLayout>
 #include <QPushButton>
 #include <QTimer>
@@ -44,11 +49,26 @@ SellTimeQueryDialog::SellTimeQueryDialog(net::NetworkExecutor *executor, IQueryS
     // L59：状态文案使用中性深色，不再套用 formError 红色错误样式。
     msgLabel->setObjectName(QStringLiteral("sellTimeStatusLabel"));
     msgLabel->setWordWrap(true);
-    dispLabel = new QLabel;
-    dispLabel->setObjectName(QStringLiteral("sellTimeResultLabel"));
-    dispLabel->setWordWrap(true);
-    dispLabel->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
-    dispLabel->setAccessibleName(tr("起售查询结果"));
+    // UI-7：结构化结果表替代大段拼接文本，支持按列排序、行筛选与复制单行。
+    resultTable = new QTableWidget(0, 3, this);
+    resultTable->setObjectName(QStringLiteral("sellTimeResultTable"));
+    resultTable->setAccessibleName(tr("起售查询结果"));
+    resultTable->setHorizontalHeaderLabels({tr("车站"), tr("起售时间"), tr("同城换乘时间参考")});
+    resultTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    resultTable->setSelectionBehavior(QAbstractItemView::SelectRows);
+    resultTable->setSelectionMode(QAbstractItemView::ExtendedSelection);
+    resultTable->setSortingEnabled(true);
+    resultTable->verticalHeader()->hide();
+    resultTable->horizontalHeader()->setStretchLastSection(true);
+    resultTable->setWordWrap(false);
+    auto *copyShortcut = new QShortcut(QKeySequence::Copy, resultTable);
+    copyShortcut->setContext(Qt::WidgetShortcut);
+    connect(copyShortcut, &QShortcut::activated, this, &SellTimeQueryDialog::copySelectedRows);
+    filterLe = new QLineEdit(this);
+    filterLe->setObjectName(QStringLiteral("sellTimeResultFilter"));
+    filterLe->setPlaceholderText(tr("筛选车站或换乘时间…"));
+    filterLe->setAccessibleName(tr("筛选起售结果"));
+    connect(filterLe, &QLineEdit::textChanged, this, &SellTimeQueryDialog::applyResultFilter);
     connect(pb, &QPushButton::clicked, this, &SellTimeQueryDialog::queryScName);
     // M18：起售查询同样使用 CompleteEdit，回车提交当前补全后直接发起查询。
     connect(queryStaLe, &QLineEdit::returnPressed, this, &SellTimeQueryDialog::queryScName);
@@ -58,16 +78,11 @@ SellTimeQueryDialog::SellTimeQueryDialog(net::NetworkExecutor *executor, IQueryS
     hlayout->addStretch();
     vlayout->addLayout(hlayout);
     vlayout->addWidget(msgLabel);
-
-    // L59：结果放进可滚动区域并允许换行/复制，长结果不再撑大对话框。
-    QScrollArea *resultScroll = new QScrollArea(this);
-    resultScroll->setObjectName(QStringLiteral("sellTimeResultScroll"));
-    resultScroll->setWidgetResizable(true);
-    resultScroll->setWidget(dispLabel);
-    vlayout->addWidget(resultScroll, 1);
+    vlayout->addWidget(filterLe);
+    vlayout->addWidget(resultTable, 1);
     setLayout(vlayout);
-    setMinimumSize(480, 360);
-    resize(560, 420);
+    setMinimumSize(520, 360);
+    resize(620, 440);
 }
 
 SellTimeQueryDialog::~SellTimeQueryDialog()
@@ -122,7 +137,11 @@ void SellTimeQueryDialog::queryScName()
 {
     const quint64 generation = ++m_queryGeneration;
     cityStaName.clear();
-    dispLabel->clear();
+    if (resultTable != nullptr) {
+        resultTable->setSortingEnabled(false);
+        resultTable->setRowCount(0);
+        resultTable->setSortingEnabled(true);
+    }
     const QString staCode = getInputStaCode();
     if (staCode.isEmpty()) {
         finishQuery(QString(), generation);
@@ -174,8 +193,6 @@ void SellTimeQueryDialog::queryAllCacheSaleTimeReply(quint64 generation,
     if (generation != m_queryGeneration) {
         return;
     }
-    QString dispMsg;
-    int count = 0;
     if (!catalog.ok) {
         finishQuery(_("查询失败，返回结果错误"), generation);
         return;
@@ -184,9 +201,7 @@ void SellTimeQueryDialog::queryAllCacheSaleTimeReply(quint64 generation,
         finishQuery(_("暂无查询结果"), generation);
         return;
     }
-    // 只显示刚才查询的那几个车站：起售时刻表是全站的，界面按查询范围取。
-    // QMap 按站码字典序迭代（BXP 先于 VNP）对用户没有意义：改为按站名区域
-    // 设置排序（localeAwareCompare），显示顺序稳定可读（L77 键序修正）。
+    // 只显示刚才查询的那几个车站；按站名区域排序（localeAwareCompare），顺序稳定可读。
     struct StationSaleTime {
         QString name;
         QString saleTime;
@@ -203,15 +218,18 @@ void SellTimeQueryDialog::queryAllCacheSaleTimeReply(quint64 generation,
               [](const StationSaleTime &a, const StationSaleTime &b) {
                   return QString::localeAwareCompare(a.name, b.name) < 0;
               });
-    for (const StationSaleTime &entry : ordered) {
-        dispMsg += entry.name + _(": ") + entry.saleTime.sliced(0, 2) + _(":") + entry.saleTime.sliced(2, 2) + _("    ");
-        count++;
-        if (count > 3) {
-            count = 0;
-            dispMsg += _("\n");
-        }
+    resultTable->setSortingEnabled(false);
+    resultTable->setRowCount(ordered.size());
+    for (int row = 0; row < ordered.size(); ++row) {
+        const QString formatted = ordered[row].saleTime.sliced(0, 2) + _(":")
+                                + ordered[row].saleTime.sliced(2, 2);
+        resultTable->setItem(row, 0, new QTableWidgetItem(ordered[row].name));
+        resultTable->setItem(row, 1, new QTableWidgetItem(formatted));
+        resultTable->setItem(row, 2, new QTableWidgetItem);
     }
-    dispLabel->setText(dispMsg);
+    resultTable->setSortingEnabled(true);
+    resultTable->sortItems(0, Qt::AscendingOrder);
+    applyResultFilter();
     queryLcTime(generation);
 }
 
@@ -239,37 +257,91 @@ void SellTimeQueryDialog::queryLcTimeReply(quint64 generation,
     if (generation != m_queryGeneration) {
         return;
     }
-    QString dispMsg;
-    int count = 0;
-    if (relays.isEmpty()) {
-        finishQuery(QString(), generation);
-        // 查询链已收口：清掉“正在查询…”状态提示，避免提示与可点按钮并存（L77）。
-        msgLabel->clear();
-        return;
-    }
     finishQuery(QString(), generation);
     msgLabel->clear();
-    dispMsg += _("\n\n同城换乘时间参考: \n");
+    // 把同城换乘参考写到对应车站行：按站名反查表格行，不拼接到文本末尾。
+    QMap<QString, QStringList> relayByFrom;
     for (const core::RelayTimeEntry &entry : relays.entries) {
         const QString staFromName = cityStaName.value(entry.fromStationCode);
         const QString staToName = cityStaName.value(entry.toStationCode);
         if (staFromName.isEmpty() || staToName.isEmpty()) {
             continue;
         }
-        dispMsg += _("%1->%2(%3): ").arg(staFromName, staToName,
-                                         entry.fromStationCode != entry.toStationCode ? _("同城") : _("站内"));
-        int hours, minutes;
-        // L77：整除而非 >60 判断，恰好 60 分钟显示“1小时0分钟”而非“0分钟”。
-        hours = entry.relayMinutes / 60;
-        minutes = entry.relayMinutes % 60;
-        dispMsg += hours > 0 ? _("%1小时%2分钟").arg(hours).arg(minutes) + _("    "): _("%1分钟").arg(minutes) + _("    ");
-        count++;
-        if (count > 1) {
-            count = 0;
-            dispMsg += _("\n");
+        const int hours = entry.relayMinutes / 60;
+        const int minutes = entry.relayMinutes % 60;
+        const QString duration = hours > 0 ? _("%1小时%2分钟").arg(hours).arg(minutes)
+                                           : _("%1分钟").arg(minutes);
+        relayByFrom[staFromName].append(
+            _("%1->%2(%3) %4").arg(staFromName, staToName,
+                                   entry.fromStationCode != entry.toStationCode ? _("同城") : _("站内"),
+                                   duration));
+    }
+    if (relayByFrom.isEmpty() || resultTable == nullptr) {
+        return;
+    }
+    resultTable->setSortingEnabled(false);
+    for (int row = 0; row < resultTable->rowCount(); ++row) {
+        QTableWidgetItem *nameItem = resultTable->item(row, 0);
+        if (nameItem == nullptr) {
+            continue;
+        }
+        const QStringList items = relayByFrom.value(nameItem->text());
+        if (!items.isEmpty()) {
+            QTableWidgetItem *relayItem = resultTable->item(row, 2);
+            if (relayItem == nullptr) {
+                relayItem = new QTableWidgetItem;
+                resultTable->setItem(row, 2, relayItem);
+            }
+            relayItem->setText(items.join(QStringLiteral("; ")));
+            relayItem->setToolTip(items.join(QLatin1Char('\n')));
         }
     }
-    dispLabel->setText(dispLabel->text() + dispMsg);
+    resultTable->setSortingEnabled(true);
+    applyResultFilter();
+}
+
+void SellTimeQueryDialog::applyResultFilter()
+{
+    if (resultTable == nullptr || filterLe == nullptr) {
+        return;
+    }
+    const QString needle = filterLe->text().trimmed();
+    for (int row = 0; row < resultTable->rowCount(); ++row) {
+        bool visible = needle.isEmpty();
+        for (int col = 0; col < resultTable->columnCount(); ++col) {
+            QTableWidgetItem *item = resultTable->item(row, col);
+            if (item != nullptr && item->text().contains(needle, Qt::CaseInsensitive)) {
+                visible = true;
+                break;
+            }
+        }
+        resultTable->setRowHidden(row, !visible);
+    }
+}
+
+void SellTimeQueryDialog::copySelectedRows()
+{
+    if (resultTable == nullptr) {
+        return;
+    }
+    const QList<QTableWidgetSelectionRange> ranges = resultTable->selectedRanges();
+    QStringList lines;
+    for (const auto &range : ranges) {
+        for (int row = range.topRow(); row <= range.bottomRow(); ++row) {
+            if (resultTable->isRowHidden(row)) {
+                continue;
+            }
+            QStringList cells;
+            for (int col = range.leftColumn(); col <= range.rightColumn(); ++col) {
+                QTableWidgetItem *item = resultTable->item(row, col);
+                cells << (item != nullptr ? item->text() : QString());
+            }
+            lines << cells.join(QLatin1Char('\t'));
+        }
+    }
+    if (!lines.isEmpty() && QApplication::clipboard() != nullptr) {
+        QApplication::clipboard()->setText(lines.join(QLatin1Char('\n')));
+    }
 }
 
 void SellTimeQueryDialog::setQueryText(const QString &text)

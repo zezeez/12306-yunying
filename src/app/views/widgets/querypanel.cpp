@@ -74,6 +74,14 @@ QueryPanel::QueryPanel(const ConfigData *config, StationDirectory *directory, co
         m_row->addWidget(line);
     };
 
+    // UI-9：控件宽度以字体度量（一个汉字的宽度 em）为基准设置上下限，
+    // 150% 缩放或大字体下自动放宽，而不再依赖固定像素值。
+    const int em = qMax(8, m_widget->fontMetrics().horizontalAdvance(QStringLiteral("汉")));
+    const int stationMin = qMax(96, em * 6);
+    const int stationMax = qMax(110, em * 8);
+    const int dateMin = qMax(116, em * 8);
+    const int queryBtnMin = qMax(76, em * 5);
+
     // 第一组：行程（出发 / 到达 / 交换 / 日期 / 快捷日期）。
     addGroupLabel(tr("行程"));
 
@@ -90,8 +98,8 @@ QueryPanel::QueryPanel(const ConfigData *config, StationDirectory *directory, co
     // 上限压到 110px，避免编辑框按 Expanding 抢走按钮/chip 的显示宽度；
     // 多出来的空间交给行尾 addStretch，编辑框不越长越好。
     m_fromLe->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    m_fromLe->setMinimumWidth(100);
-    m_fromLe->setMaximumWidth(110);
+    m_fromLe->setMinimumWidth(stationMin);
+    m_fromLe->setMaximumWidth(stationMax);
     connect(m_fromLe, &CompleteEdit::editingFinished, this, &QueryPanel::onFromEdited);
 
     m_row->addWidget(m_swapPb = new QPushButton);
@@ -111,14 +119,14 @@ QueryPanel::QueryPanel(const ConfigData *config, StationDirectory *directory, co
     m_toLe->setToolTip(tr("到达站，可输入简拼/全拼/汉字"));
     m_toLe->setAccessibleName(tr("到达站"));
     m_toLe->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    m_toLe->setMinimumWidth(100);
-    m_toLe->setMaximumWidth(110);
+    m_toLe->setMinimumWidth(stationMin);
+    m_toLe->setMaximumWidth(stationMax);
     connect(m_toLe, &CompleteEdit::editingFinished, this, &QueryPanel::onToEdited);
 
     m_row->addWidget(new QLabel(tr("日期")));
     m_row->addWidget(m_dateDe = new QDateEdit);
-    m_dateDe->setMinimumWidth(120);
-    m_dateDe->setMaximumWidth(120);
+    m_dateDe->setMinimumWidth(dateMin);
+    m_dateDe->setMaximumWidth(qMax(120, dateMin + em));
     m_dateDe->setCalendarPopup(true);
     // 显示格式与后端存储格式一致（yyyy-MM-dd），避免 Qt 默认 M/d/yyyy
     // 在窄框里显示成 2026/12/8 这种不规整形式。
@@ -157,7 +165,7 @@ QueryPanel::QueryPanel(const ConfigData *config, StationDirectory *directory, co
     m_queryPb->setToolTip(tr("按当前条件查询余票（F5）"));
     m_queryPb->setAccessibleName(tr("查询"));
     m_queryPb->setMinimumHeight(30);
-    m_queryPb->setMinimumWidth(76);
+    m_queryPb->setMinimumWidth(queryBtnMin);
     connect(m_queryPb, &QPushButton::clicked, this, [this]() {
         if (m_queryBusy) {
             emit queryStopRequested();

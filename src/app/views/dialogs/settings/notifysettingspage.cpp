@@ -38,23 +38,6 @@ void setNotifyStatus(QLabel *label, const QString &text, const char *state)
     label->style()->polish(label);
 }
 
-// NotificationService 的回执是纯 QString：按固定结果词映射到视觉状态。
-const char *notifyStatusState(const QString &status)
-{
-    if (status.contains(QStringLiteral("成功"))) {
-        return "success";
-    }
-    static const char *kErrorWords[] = {
-        "失败", "未启用", "未填写", "不完整", "无法", "无效", "超时", "格式不正确", "错误", "请"
-    };
-    for (const char *word : kErrorWords) {
-        if (status.contains(QString::fromUtf8(word))) {
-            return "error";
-        }
-    }
-    return "pending";
-}
-
 bool parseReceiversInput(const QString &text, QStringList &receivers, QString &invalid)
 {
     static const QRegularExpression sep(QStringLiteral("[,，;；\\s]+"));
@@ -602,9 +585,12 @@ void NotifySettingsPage::wireServiceEvents()
     if (m_notifications == nullptr || emailTestMsgLa == nullptr) {
         return;
     }
-    connect(m_notifications, &app::NotificationService::mailStatus, this,
-            [this](const QString &status) {
-                setNotifyStatus(emailTestMsgLa, status, notifyStatusState(status));
+    // UI-8：按结构化枚举着色，文案微调/翻译不再影响成功与失败判定。
+    connect(m_notifications, &app::NotificationService::mailResult, this,
+            [this](app::DeliveryState state, const QString &status) {
+                const char *visual = state == app::DeliveryState::Success ? "success"
+                                   : state == app::DeliveryState::Failure ? "error" : "pending";
+                setNotifyStatus(emailTestMsgLa, status, visual);
                 if (m_testMailTimer) {
                     m_testMailTimer->stop();
                 }

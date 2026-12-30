@@ -425,12 +425,14 @@ void MailRequestTest::settingDialogWireServiceEventsDeliversServiceSignals()
 
     // 真实 NotificationService 实例发出邮件回执信号（QueuedConnection 投递到控件）。
     emit notifications.mailStatus(QStringLiteral("邮件通知发送成功"));
+    emit notifications.mailResult(app::DeliveryState::Success, QStringLiteral("邮件通知发送成功"));
     QTRY_COMPARE_WITH_TIMEOUT(mailLabel->text(), QStringLiteral("邮件通知发送成功"), 3000);
     QCOMPARE(mailLabel->property("state").toString(), QStringLiteral("success"));
     // 未接线的反面对照对话框保持原文案不变，证明变化来自 wireServiceEvents 接线。
     QCOMPARE(unwiredMail->text(), initialUnwiredMail);
 
     emit notifications.mailStatus(QStringLiteral("邮件通知发送失败，错误详情：认证失败"));
+    emit notifications.mailResult(app::DeliveryState::Failure, QStringLiteral("邮件通知发送失败，错误详情：认证失败"));
     QTRY_COMPARE_WITH_TIMEOUT(mailLabel->text(),
                               QStringLiteral("邮件通知发送失败，错误详情：认证失败"), 3000);
     QCOMPARE(mailLabel->property("state").toString(), QStringLiteral("error"));

@@ -1,4 +1,5 @@
 ﻿#include "app/shell/mainwindow.h"
+#include "app/shell/result_noticecenter.h"
 #include "app/shell/mainwindow_parts.h"
 #include "app/charts/barchart.h"
 #include "app/charts/linechart.h"
@@ -62,6 +63,7 @@
 #include <QMessageBox>
 #include <QDateEdit>
 #include <QDate>
+#include <QDateTime>
 #include <QTime>
 #include <QTableView>
 #include <QTableWidget>
@@ -1113,39 +1115,15 @@ void MainWindow::createCentralWidget()
     connect(settingsPb, &QPushButton::clicked, settingDialog, &SettingDialog::show);
     topLayout->addWidget(settingsPb);
 
-    // I81：顶栏菜单与查询条“更多”语义分层——顶栏叫「工具」（下拉三角由 QSS
-    // menu-indicator 绘制），查询条「更多」专管窄窗收纳的查询选项；起售查询在
-    // 「操作」菜单与查询条「更多」均有入口，顶栏菜单不再是唯一入口。
-    QToolButton *moreBtn = new QToolButton;
-    moreBtn->setObjectName(QStringLiteral("headerMoreButton"));
-    moreBtn->setText(tr("工具"));
-    moreBtn->setToolTip(tr("起售查询、历史提交、统计与帮助"));
-    moreBtn->setPopupMode(QToolButton::InstantPopup);
-    moreBtn->setToolButtonStyle(Qt::ToolButtonTextOnly);
-    QMenu *moreMenu = new QMenu(moreBtn);
-    moreMenu->addAction(tr("起售查询"), selltimeDialog, &SellTimeQueryDialog::show);
-    moreMenu->addAction(tr("历史提交"), m_logDock, &LogDock::showHistoryDialog);
-    moreMenu->addAction(tr("异常统计"), statChart, &BarChartView::show);
-    moreMenu->addAction(tr("时延统计"), delayChart, &LineChartView::show);
-    moreMenu->addAction(tr("冻结车次"), frozenTrainDialog, &FrozenTrainDialog::show);
-    moreMenu->addSeparator();
-    moreMenu->addAction(tr("在线帮助"), this, &MainWindow::onlineHelp);
-    moreBtn->setMenu(moreMenu);
-    topLayout->addWidget(moreBtn);
+    // UI-5：移除顶栏重复的「工具」菜单；完整功能目录统一由原生菜单栏承担。
 
-    // 查询条：出发站 ⇄ 到达站 · 日期 · 查询 · 显示票价 · 起售查询。
+    // 查询条：出发站 ⇄ 到达站 · 日期 · 查询 · 显示票价（低频工具已归入菜单栏）。
     QWidget *queryBar = new QWidget;
     queryBar->setObjectName(QStringLiteral("queryBar"));
     QHBoxLayout *queryLayout = new QHBoxLayout(queryBar);
     queryLayout->setContentsMargins(12, 6, 12, 6);
     queryLayout->setSpacing(0);
     queryLayout->addWidget(m_query->widget());
-
-    QPushButton *sellTimePb = new QPushButton(tr("起售查询"));
-    sellTimePb->setToolTip(tr("查询各车站的起售时间"));
-    sellTimePb->setAccessibleName(tr("起售查询"));
-    connect(sellTimePb, &QPushButton::clicked, selltimeDialog, &SellTimeQueryDialog::show);
-    m_query->appendWidget(sellTimePb);
 
     // 主体：左侧结果表格，右侧“抢票清单”。主行动紧挨前置条件。
     m_splitter = new QSplitter(Qt::Horizontal);
@@ -1316,7 +1294,11 @@ void MainWindow::createCentralWidget()
         launchPayQuery(m_pendingOrderCandidate);
     });
     QPushButton *abortClosePb = new QPushButton(tr("关闭"));
-    connect(abortClosePb, &QPushButton::clicked, m_abortBanner, &QFrame::hide);
+    connect(abortClosePb, &QPushButton::clicked, this, [this]() {
+        if (m_noticeCenter != nullptr) {
+            m_noticeCenter->setActive(m_abortBanner, false);
+        }
+    });
     abortRow->addWidget(abortClosePb);
     abortRow->addWidget(abortQueryPb);
     m_abortBanner->hide();
@@ -1333,7 +1315,12 @@ void MainWindow::createCentralWidget()
     m_frozenBannerLabel->setWordWrap(true);
     frozenRow->addWidget(m_frozenBannerLabel, 1);
     QPushButton *frozenClosePb = new QPushButton(tr("关闭"));
-    connect(frozenClosePb, &QPushButton::clicked, m_frozenBanner, &QFrame::hide);
+    connect(frozenClosePb, &QPushButton::clicked, this, [this]() {
+        m_frozenNoticeExpiresAtMs = 0;
+        if (m_noticeCenter != nullptr) {
+            m_noticeCenter->refresh();
+        }
+    });
     QPushButton *frozenManagePb = new QPushButton(tr("查看/解冻"));
     connect(frozenManagePb, &QPushButton::clicked, frozenTrainDialog, &FrozenTrainDialog::show);
     frozenRow->addWidget(frozenClosePb);
@@ -1411,6 +1398,49 @@ void MainWindow::createCentralWidget()
         [this]() { return isTicketFlowBusy(); });
     m_grabBannerPresenter->setNextPollProvider(
         [this]() { return m_grab != nullptr ? m_grab->nextPollText() : QString(); });
+
+    // UI-1：所有结果区横幅统一注册到通知中心，按优先级最多占 2 个槽位，
+    // 其余折叠为「还有 N 条提醒」；1 秒节拍刷新 TTL 与冻结剩余秒数。
+    m_noticeOverflowLabel = new QLabel(this);
+    m_noticeOverflowLabel->setObjectName(QStringLiteral("noticeOverflowLabel"));
+    m_noticeOverflowLabel->setWordWrap(true);
+    m_noticeOverflowLabel->hide();
+    resultLayout->addWidget(m_noticeOverflowLabel);
+    m_noticeCenter = new app::ResultNoticeCenter(m_noticeOverflowLabel, this);
+    m_noticeCenter->registerNotice(inlinePrompt, app::ResultNoticeCenter::Blocking,
+                                   [inlinePrompt]() { return !inlinePrompt->isHidden(); });
+    m_noticeCenter->registerNotice(grabBannerBar, app::ResultNoticeCenter::GrabRunning,
+                                   [grabBanner]() { return !grabBanner->isHidden(); });
+    m_noticeCenter->registerNotice(m_successBanner, app::ResultNoticeCenter::SuccessOrPendingPay);
+    m_noticeCenter->registerNotice(m_pendingOrderBar, app::ResultNoticeCenter::SuccessOrPendingPay);
+    m_noticeCenter->registerNotice(m_abortBanner, app::ResultNoticeCenter::Abort);
+    m_noticeCenter->registerNotice(m_frozenBanner, app::ResultNoticeCenter::Frozen,
+                                   [this]() {
+                                       return m_frozenNoticeExpiresAtMs
+                                           > QDateTime::currentMSecsSinceEpoch();
+                                   });
+    m_noticeCenter->registerNotice(m_notificationHintLabel,
+                                   app::ResultNoticeCenter::HistoryHint);
+    QTimer *noticeTick = new QTimer(this);
+    noticeTick->setInterval(1000);
+    connect(noticeTick, &QTimer::timeout, this, [this]() {
+        if (m_noticeCenter == nullptr) {
+            return;
+        }
+        // 冻结提示按剩余秒数更新，到期后由 predicate 自动收起。
+        if (m_frozenBannerLabel != nullptr && m_frozenNoticeExpiresAtMs > 0) {
+            const qint64 left = (m_frozenNoticeExpiresAtMs - QDateTime::currentMSecsSinceEpoch()) / 1000;
+            if (left <= 0) {
+                m_frozenNoticeExpiresAtMs = 0;
+                m_frozenBannerLabel->clear();
+            } else {
+                m_frozenBannerLabel->setText(
+                    tr("车次冻结中，剩余 %1 秒（可在「查看/解冻」中管理）").arg(left));
+            }
+        }
+        m_noticeCenter->refresh();
+    });
+    noticeTick->start();
 
     resultLayout->addWidget(m_table->viewHost(), 1);
 
@@ -1711,10 +1741,15 @@ void MainWindow::createUiComponent()
     connect(action, &QAction::triggered, m_query, &app::QueryPanel::focusFromStation);
     menu->addAction(action);
 
-    // I81：起售查询并入「操作」菜单，紧凑模式下不依赖顶栏「工具」单一入口。
+    // UI-5：起售查询与冻结车次统一收在「操作」菜单（原生菜单栏是唯一完整目录）。
     action = new QAction(tr("起售查询"), this);
     action->setStatusTip(tr("查询各车站的起售时间"));
     connect(action, &QAction::triggered, selltimeDialog, &SellTimeQueryDialog::show);
+    menu->addAction(action);
+
+    action = new QAction(tr("冻结车次"), this);
+    action->setStatusTip(tr("查看与解冻被自动冻结的车次"));
+    connect(action, &QAction::triggered, frozenTrainDialog, &FrozenTrainDialog::show);
     menu->addAction(action);
 
     // M19：目录下载失败时提供显式重试入口。
@@ -2138,17 +2173,27 @@ void MainWindow::switchTicketShowType()
 
 
 
+int MainWindow::compactWidthThreshold() const
+{
+    const double fontScale = fontMetrics().height() > 0
+        ? qMax(1.0, static_cast<double>(fontMetrics().height()) / 14.0) : 1.0;
+    const int queryBarMinWidth = m_query != nullptr && m_query->widget() != nullptr
+        ? m_query->widget()->minimumSizeHint().width() : 0;
+    return qMax(static_cast<int>(1100 * fontScale), queryBarMinWidth + 320);
+}
+
 void MainWindow::syncListPanelVisibility(bool allowToast)
 {
     // M19：统一由“窗口宽度 + 用户偏好”推导清单显隐，避免 restoreGeometry 期间
     // resizeEvent 与用户偏好回写顺序不一致。开关保持勾选表达用户偏好，
     // 窄窗折叠状态由文案/tooltip 显式呈现（I80）。
-    constexpr int kCompactWidth = 1100;
+    // UI-9：紧凑阈值按字体高度与查询条实际 sizeHint 推导，而不是写死 1100px。
+    const int compactWidth = compactWidthThreshold();
     // H8：窄窗默认折叠，但用户可在顶栏显式展开；展开后顶栏主按钮自动让位。
-    if (width() >= kCompactWidth) {
+    if (width() >= compactWidth) {
         m_listForceExpanded = false;
     }
-    const bool compact = width() < kCompactWidth && !m_listForceExpanded;
+    const bool compact = width() < compactWidth && !m_listForceExpanded;
     const bool wasPanelVisible = m_listPanel != nullptr && m_listPanel->isVisible();
     m_listAutoCollapsed = compact && m_listUserVisible;
 
@@ -2209,11 +2254,11 @@ void MainWindow::resizeEvent(QResizeEvent *event)
     QMainWindow::resizeEvent(event);
 
     // 窄窗口优先保证结果表格可读：临时折叠清单，但不改用户偏好。
-    // 用 1100px 作为阈值：低于它时两栏会把表格压到不可用。
-    constexpr int kCompactWidth = 1100;
+    // UI-9：阈值随字体度量与查询条 sizeHint 变化，避免固定像素在大字体下挤压。
+    const int compactWidth = compactWidthThreshold();
     // 查询行同步收纳：窄窗口保住车站输入与查询按钮，扩展项进"更多"菜单。
     if (m_query != nullptr) {
-        m_query->setCompact(width() < kCompactWidth);
+        m_query->setCompact(width() < compactWidth);
     }
     syncListPanelVisibility(true);
 
@@ -2405,7 +2450,9 @@ void MainWindow::showTicketedBanner(const core::notify::TicketedNotice &notice)
     m_successBannerLabel->setAccessibleName(text);
     if (m_notificationHintLabel != nullptr) {
         m_notificationHintLabel->clear();
-        m_notificationHintLabel->hide();
+        if (m_noticeCenter != nullptr) {
+            m_noticeCenter->setActive(m_notificationHintLabel, false);
+        }
     }
     m_deliveryFailureTexts.clear();
     m_disabledChannelTexts.clear();
@@ -2427,7 +2474,9 @@ void MainWindow::showPendingOrderBanner(const QString &message, bool candidate)
     m_successBannerLabel->setAccessibleName(message);
     if (m_notificationHintLabel != nullptr) {
         m_notificationHintLabel->clear();
-        m_notificationHintLabel->hide();
+        if (m_noticeCenter != nullptr) {
+            m_noticeCenter->setActive(m_notificationHintLabel, false);
+        }
     }
     m_deliveryFailureTexts.clear();
     m_disabledChannelTexts.clear();
@@ -2439,11 +2488,9 @@ void MainWindow::showPendingOrderBanner(const QString &message, bool candidate)
 
 void MainWindow::updatePendingOrderUi()
 {
-    if (m_successBanner != nullptr) {
-        m_successBanner->setVisible(m_pendingOrder);
-    }
-    if (m_pendingOrderBar != nullptr) {
-        m_pendingOrderBar->setVisible(false);
+    if (m_noticeCenter != nullptr) {
+        m_noticeCenter->setActive(m_successBanner, m_pendingOrder);
+        m_noticeCenter->setActive(m_pendingOrderBar, false);
     }
     if (m_pendingOrderLabel != nullptr) {
         m_pendingOrderLabel->setText(tr("1 笔订单待支付 · %1")
@@ -2455,11 +2502,9 @@ void MainWindow::clearPendingOrder()
 {
     m_pendingOrder = false;
     m_pendingOrderCandidate = false;
-    if (m_successBanner != nullptr) {
-        m_successBanner->hide();
-    }
-    if (m_pendingOrderBar != nullptr) {
-        m_pendingOrderBar->hide();
+    if (m_noticeCenter != nullptr) {
+        m_noticeCenter->setActive(m_successBanner, false);
+        m_noticeCenter->setActive(m_pendingOrderBar, false);
     }
     refreshFlowState();
 }
@@ -2494,9 +2539,9 @@ void MainWindow::requestStopGrab()
 
 void MainWindow::showAbortBanner()
 {
-    if (m_abortBanner != nullptr) {
-        m_abortBanner->show();
-        m_abortBanner->raise();
+    // UI-1：中止提醒有界显示（60s）并参与通知栈优先级，不再无限常驻。
+    if (m_noticeCenter != nullptr) {
+        m_noticeCenter->setTtl(m_abortBanner, 60 * 1000);
     }
     const QString hint = tr("提交已中止，可能已生成待支付订单，请到 12306 待支付订单核对");
     showToast({hint, core::FeedbackSeverity::Warning, false});
@@ -2515,11 +2560,14 @@ void MainWindow::invalidatePendingConfirmation()
 
 void MainWindow::showFrozenTrainNotice(const QString &trainLabel, int seconds)
 {
-    if (m_frozenBannerLabel != nullptr && m_frozenBanner != nullptr) {
-        m_frozenBannerLabel->setText(tr("车次 %1 提交失败，已冻结 %2 秒（可在「查看/解冻」中管理）")
+    // UI-1：冻结提示按剩余秒数刷新并在到期后自动收起，不再常驻误导用户。
+    m_frozenNoticeExpiresAtMs = QDateTime::currentMSecsSinceEpoch() + qMax(0, seconds) * 1000LL;
+    if (m_frozenBannerLabel != nullptr) {
+        m_frozenBannerLabel->setText(tr("车次 %1 冻结中，剩余 %2 秒（可在「查看/解冻」中管理）")
                                          .arg(trainLabel).arg(seconds));
-        m_frozenBanner->show();
-        m_frozenBanner->raise();
+    }
+    if (m_noticeCenter != nullptr) {
+        m_noticeCenter->refresh();
     }
 }
 
@@ -2541,7 +2589,9 @@ void MainWindow::handleDeliveryResult(const QString &channel, bool success,
     m_notificationHintLabel->setText(hint);
     m_notificationHintLabel->setAccessibleName(
         tr("%1，检查通知设置").arg(m_deliveryFailureTexts.join(QStringLiteral("；"))));
-    m_notificationHintLabel->show();
+    if (m_noticeCenter != nullptr) {
+        m_noticeCenter->setTtl(m_notificationHintLabel, 30 * 1000);
+    }
     // M11：结果与横幅可见性解耦，横幅收起时走 toast + 状态栏，不再静默丢弃。
     if (m_successBanner == nullptr || m_successBanner->isHidden()) {
         showToast({m_deliveryFailureTexts.join(QStringLiteral("；")),
@@ -2553,11 +2603,9 @@ void MainWindow::handleDeliveryResult(const QString &channel, bool success,
 void MainWindow::hideTicketedBanner()
 {
     // H2：「收起提醒」只收起大横幅，待支付事实仍在并保留紧凑入口。
-    if (m_successBanner != nullptr) {
-        m_successBanner->hide();
-    }
-    if (m_pendingOrderBar != nullptr) {
-        m_pendingOrderBar->setVisible(m_pendingOrder);
+    if (m_noticeCenter != nullptr) {
+        m_noticeCenter->setActive(m_successBanner, false);
+        m_noticeCenter->setActive(m_pendingOrderBar, m_pendingOrder);
     }
     refreshFlowState();
 }

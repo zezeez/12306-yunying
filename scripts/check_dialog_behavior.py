@@ -285,13 +285,13 @@ def findings_from_texts(raw: dict[str, str]) -> list[str]:
     if "m_placeholder" not in ce_upd2 or "placeholderText()" not in ce_upd2:
         problems.append("completeredit.cpp update(): 无匹配时须显示占位项（L51）")
 
-    # ---- L59 / L68 / L77：起售对话框标题/图标/buddy/滚动可选中换行/中性状态与换乘整除 ----
+    # ---- L59 / L68 / L77 / UI-7：起售对话框标题/图标/buddy/结构化结果表/中性状态与换乘整除 ----
     st_t = texts["selltime"]
     for token in ('setWindowTitle(tr("起售时间查询"))', "setWindowIcon(", "setBuddy(queryStaLe)",
-                  "QScrollArea", "setWordWrap(true)", "TextSelectableByMouse",
-                  "TextSelectableByKeyboard"):
+                  "QTableWidget", "setSortingEnabled(true)", "applyResultFilter",
+                  "copySelectedRows", "setWordWrap(false)"):
         if token not in st_t:
-            problems.append(f"selltimequerydialog.cpp: 缺少 {token}（L59/L68）")
+            problems.append(f"selltimequerydialog.cpp: 缺少 {token}（L59/L68/UI-7）")
     if '"formError"' in st_t or "m_queryPb->click(" in st_t:
         problems.append("selltimequerydialog.cpp: 状态不得套用 formError，且不得叠加 query 按钮 click（L59/L68）")
     lt = function_body(st_t, "void SellTimeQueryDialog::queryLcTimeReply")
@@ -434,8 +434,9 @@ def selftest() -> bool:
             void setup() {
                 queryStaLe->setCompleter(ic); connect(queryStaLe, &QLineEdit::returnPressed, this, &SellTimeQueryDialog::queryScName);
                 setWindowTitle(tr("起售时间查询")); setWindowIcon(icn); la->setBuddy(queryStaLe);
-                QScrollArea *sc = new QScrollArea; msgLabel->setObjectName("sellTimeStatusLabel"); msgLabel->setWordWrap(true);
-                dispLabel->setWordWrap(true); dispLabel->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+                msgLabel->setObjectName("sellTimeStatusLabel"); msgLabel->setWordWrap(true);
+                resultTable = new QTableWidget(0, 3, this); resultTable->setSortingEnabled(true); resultTable->setWordWrap(false);
+                applyResultFilter(); copySelectedRows();
             }
             void SellTimeQueryDialog::queryLcTimeReply() { hours = entry.relayMinutes / 60; minutes = entry.relayMinutes % 60; }
         """,
@@ -570,7 +571,7 @@ def selftest() -> bool:
         ("L51 弹层最小宽度丢失", "completer", "kPopupMinWidth = 260", "kPopupMinWidth = 100"),
         ("L51 无匹配占位项删除", "completer", "items.append(placeholderText())", ""),
         ("L59 状态红样式回潮", "selltime", '"sellTimeStatusLabel"', '"formError"'),
-        ("L59 结果不可选中", "selltime", "TextSelectableByMouse", "NoTextSelection"),
+        ("UI-7 结果表退回不可排序", "selltime", "setSortingEnabled(true)", "setSortingEnabled(false)"),
         ("L77 60分钟整除回退", "selltime", "entry.relayMinutes / 60", "entry.relayMinutes > 60 ? entry.relayMinutes / 60 : 0"),
         ("L62 日期命名重名回潮", "candpage", 'tr("额外候补日期 2：")', 'tr("额外候补日期 1：")'),
         ("L62 截止时间游离", "candpage", "vlayout->addLayout(hlayout); groupBox->setLayout(hlayout);", "groupBox->setLayout(hlayout); outLayout->addLayout(hlayout);"),

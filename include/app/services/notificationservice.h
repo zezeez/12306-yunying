@@ -22,6 +22,9 @@ class ISupportService;
 
 namespace app {
 
+// 通知投递的结构化结论：界面按此决定视觉状态，不再解析中文文案。
+enum class DeliveryState { Success, Failure, Pending };
+
 // 通知投递： SMTP 邮件与微信通知的发送、重试与状态回执。
 //
 // 它不属于任何对话框：订单结果先落到这里，SettingDialog 只负责编辑配置，
@@ -53,6 +56,8 @@ public slots:
 
 signals:
     void mailStatus(const QString &message);
+    // UI-8：与 mailStatus 同一次投递的枚举结论，供设置页着色，不依赖自然语言。
+    void mailResult(app::DeliveryState state, const QString &message);
     void wxNotifyStatus(const QString &message);
     // I82：出票通知渠道投递汇总（ticketed=true 才由主窗口落到成功横幅；
     // 设置页的“测试发送”不触发主窗口告警）。
@@ -71,6 +76,7 @@ protected:
 private:
     void sendMailWork(const QString &content);
     void log(const QString &message);
+    void emitMailStatus(DeliveryState state, const QString &message);
     // 渠道投递结论：成功/失败摘要始终写日志，出票通知期间再发汇总信号。
     void reportDelivery(const QString &channel, bool success, const QString &message);
 

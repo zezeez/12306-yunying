@@ -5,6 +5,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMap>
+#include <QTableWidget>
 #include "app/views/widgets/completeredit.h"
 
 #include "core/protocol/saletime.h"
@@ -14,6 +15,7 @@ class IQueryService;
 class ConfigData;
 class QPushButton;
 class QTimer;
+class QShortcut;
 
 class SellTimeQueryDialog : public QDialog
 {
@@ -42,7 +44,9 @@ private:
     IQueryService *m_query = nullptr;
     std::function<QString(const QString &)> stationCodeResolver;
     QLabel *msgLabel;
-    QLabel *dispLabel;
+    // UI-7：结构化结果表（车站 / 起售时间 / 同城换乘时间参考），支持排序、筛选与复制。
+    QTableWidget *resultTable = nullptr;
+    QLineEdit *filterLe = nullptr;
     CompleteEdit *queryStaLe;
     QPushButton *m_queryPb = nullptr;
     QTimer *m_queryTimer = nullptr;
@@ -52,6 +56,8 @@ private:
     QString m_stationNameSnapshot;
     QString m_staCodeSnapshot;
     void finishQuery(const QString &message = QString(), quint64 generation = 0);
+    void applyResultFilter();
+    void copySelectedRows();
 
     // 配置由调用方注入，对话框不再自取全局单例。
     const ConfigData *m_config = nullptr;

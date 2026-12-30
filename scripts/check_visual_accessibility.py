@@ -337,7 +337,6 @@ def findings_from_texts(texts: dict[str, str]) -> list[str]:
     if "none" in rule_body_for(qss, "QToolButton::menu-indicator"):
         problems.append("main.qss: 不得全局隐藏 QToolButton::menu-indicator（L46）")
     for ind_sel in ("QToolButton#moreButton::menu-indicator",
-                    "QToolButton#headerMoreButton::menu-indicator",
                     "QCalendarWidget QToolButton#qt_calendar_monthbutton::menu-indicator"):
         ibody = rule_body_for(qss, ind_sel)
         im = re.search(r"(?<![-\w])image\s*:\s*([^;]+);", ibody)
@@ -347,8 +346,7 @@ def findings_from_texts(texts: dict[str, str]) -> list[str]:
             problems.append(f"main.qss {ind_sel}: 须配置可见下拉箭头 image 与 width/height（L46）")
     if "更多 ▾" in qp:
         problems.append('querypanel.cpp: “更多”按钮不得写死 ▾ 文案（改用 menu-indicator）（L46）')
-    if "headerMoreButton" not in mw:
-        problems.append("mainwindow.cpp: 顶部更多按钮须设置 objectName headerMoreButton（L46）")
+    # UI-5：顶栏重复的「工具」菜单已移除，原生菜单栏是唯一完整目录。
 
     # ---- M33：HiDPI 取图与缩放取整 ----
     policy_pos = main.find("setHighDpiScaleFactorRoundingPolicy")
@@ -479,7 +477,7 @@ void QueryPanel::showValidationError(const QString &message, QWidget *field, boo
         "theme": "QPalette buildLightPalette() { pal.setColor(QPalette::Window, w); pal.setColor(QPalette::Base, b); pal.setColor(QPalette::Text, t); pal.setColor(QPalette::ButtonText, bt); pal.setColor(QPalette::PlaceholderText, p); pal.setColor(QPalette::Link, l); pal.setColor(QPalette::Highlight, h); }\nQPalette buildDarkPalette() { return pal; }",
         "parts": good_parts,
         "querypanel": good_qp,
-        "mainwindow": "moreBtn->setObjectName(QStringLiteral(\"headerMoreButton\")); connect(m_query, &app::QueryPanel::validationToastRequested, this, [this](auto m){ showToast(m); }); m_filterAppliedLabel->setTextInteractionFlags(Qt::LinksAccessibleByKeyboard); m_filterAppliedLabel->setFocusPolicy(Qt::TabFocus);",
+        "mainwindow": "connect(m_query, &app::QueryPanel::validationToastRequested, this, [this](auto m){ showToast(m); }); m_filterAppliedLabel->setTextInteractionFlags(Qt::LinksAccessibleByKeyboard); m_filterAppliedLabel->setFocusPolicy(Qt::TabFocus);",
         "wxpage": "linkla->setTextInteractionFlags(Qt::LinksAccessibleByKeyboard); wxNotifyLabel->setBuddy(sendKeyLe);",
         "icondelegate": "auto d = opt.widget->devicePixelRatioF(); auto pm = icon.pixmap(s);",
         "seatdialog": "QPixmap px = QIcon(path).pixmap(size); auto r = w->devicePixelRatioF();",
@@ -500,7 +498,6 @@ void QueryPanel::showValidationError(const QString &message, QWidget *field, boo
         ("L44 Toast 焦点边框在红底对比不足", ("qss", "QLabel#toast:focus { border-color: #8EBDE4; }", "QLabel#toast:focus { border-color: #FF0000; }")),
         ("L46 全局隐藏 menu-indicator 回潮", ("qss", "QToolButton#moreButton::menu-indicator {", "QToolButton::menu-indicator { image: none; } QToolButton#moreButton::menu-indicator {")),
         ("L46 日历月份箭头缺 image", ("qss", "QCalendarWidget QToolButton#qt_calendar_monthbutton::menu-indicator { width: 12px; height: 12px; image: url(\":/icon/images/arrow_drop_down@14px.png\"); }", "QCalendarWidget QToolButton#qt_calendar_monthbutton::menu-indicator { width: 12px; height: 12px; }")),
-        ("L46 顶部更多按钮缺 objectName", ("mainwindow", "headerMoreButton", "otherButton")),
         ("M10 分类色回退", ("traintable", "const QColor kGray(95, 107, 122);", "const QColor kGray(107, 114, 128);")),
         ("M11 边框回退", ("qss", "QLineEdit { border: 1px solid #748CA6;", "QLineEdit { border: 1px solid #C7DCF0;")),
         ("M11 outline 无效属性", ("qss", "QLineEdit { border:", "QLineEdit { outline: 2px solid red; border:")),

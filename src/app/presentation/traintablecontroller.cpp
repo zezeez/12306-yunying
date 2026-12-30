@@ -28,6 +28,7 @@
 #include <QIcon>
 #include <QItemSelectionModel>
 #include <QKeyEvent>
+#include <QPoint>
 #include <QScrollBar>
 #include <QLabel>
 #include <QMenu>
@@ -141,11 +142,22 @@ TrainTableController::TrainTableController(SelectionPanel *selection, const Conf
     }
 
     createRightMenu();
-    connect(m_view, &QTableView::customContextMenuRequested, this, [this]() {
-        if (m_model->rowCount()) {
-            m_rightMenu->exec(QCursor::pos());
-        }
-    });
+    // UI-2：右键先按点击位置定位并选中该行；若点击行已在多选集合内则保留多选，
+    // 否则切换为当前行，避免批量操作作用到此前高亮的行。
+    connect(m_view, &QTableView::customContextMenuRequested, this,
+            [this](const QPoint &pos) {
+                const QModelIndex index = m_view->indexAt(pos);
+                if (!index.isValid()) {
+                    return;
+                }
+                QItemSelectionModel *selection = m_view->selectionModel();
+                if (selection != nullptr && !selection->isSelected(index)) {
+                    m_view->setCurrentIndex(index);
+                    selection->select(index,
+                                      QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+                }
+                m_rightMenu->exec(m_view->viewport()->mapToGlobal(pos));
+            });
     // 双击整行加入/取消，省去逐行找“加入”按钮。
     connect(m_view, &QTableView::doubleClicked, this, [this](const QModelIndex &index) {
         // 备注列有"加入"按钮：双击它时不能再被整行切换反向取消。
@@ -919,13 +931,19 @@ void TrainTableController::createRightMenu()
     m_rightMenu->addAction(unSelectAll);
     m_rightMenu->addAction(showStopStation);
     m_showStopStationAction = showStopStation;
-    // L11：停靠站查询在途时菜单禁用并改文案，不再静默忽略点击。
+    // L11 / UI-2：停靠站查询在途、或多选时禁用并给出明确原因文案；
+    // 停靠站信息只作用于单行，多选时不再静默只查第一行。
     connect(m_rightMenu, &QMenu::aboutToShow, this, [this]() {
         const bool busy = m_stopStationBusyChecker && m_stopStationBusyChecker();
+        const int selectedCount = m_view->selectionModel() != nullptr
+            ? m_view->selectionModel()->selectedRows().size() : 0;
         if (m_showStopStationAction != nullptr) {
-            m_showStopStationAction->setEnabled(!busy);
-            m_showStopStationAction->setText(busy ? tr("显示停靠站信息（查询中…）")
-                                                  : tr("显示停靠站信息"));
+            const bool multi = selectedCount > 1;
+            m_showStopStationAction->setEnabled(!busy && !multi);
+            m_showStopStationAction->setText(
+                busy ? tr("显示停靠站信息（查询中…）")
+                     : multi ? tr("显示停靠站信息（请先只选中一行）")
+                             : tr("显示停靠站信息"));
         }
     });
 }
@@ -934,11 +952,16 @@ QStringList TrainTableController::selectedStopStationArgs() const
 {
     const QItemSelectionModel *selection = m_view->selectionModel();
     const QModelIndexList indexes = selection != nullptr ? selection->selectedRows() : QModelIndexList();
-    if (indexes.isEmpty()) {
+    // 右键已将点击行设为当前行；多选时菜单已禁用，这里只取单行作为防御。
+    QModelIndex target = m_view->currentIndex();
+    if (!target.isValid() && !indexes.isEmpty()) {
+        target = indexes[0];
+    }
+    if (!target.isValid() || indexes.size() > 1) {
         return {};
     }
 
-    const auto *model = dynamic_cast<const QStandardItemModel *>(indexes[0].model());
+    const auto *model = dynamic_cast<const QStandardItemModel *>(target.model());
     if (model == nullptr) {
         return {};
     }
@@ -946,7 +969,7 @@ QStringList TrainTableController::selectedStopStationArgs() const
     QStringList args;
     const QList<int> columns = {ETRAINNOCOL, EFROMSTATIONCOL, ETOSTATIONCOL};
     for (int column : columns) {
-        const QStandardItem *item = model->item(indexes[0].row(), column);
+        const QStandardItem *item = model->item(target.row(), column);
         if (item == nullptr) {
             return {};
         }

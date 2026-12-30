@@ -6,6 +6,7 @@
 #include "core/domain/time_window.h"
 
 #include <QDate>
+#include <functional>
 #include <QString>
 #include <QVariant>
 
@@ -49,9 +50,16 @@ public:
     // 视图不再持有可变 ConfigData，统一经这里改活模型并标记版本。
     void setStationCodes(const QString &fromCode, const QString &toCode);
 
+    // 非 QObject core 类通过窄回调把「配置已写入」事实交给界面层；
+    // 不持有 QObject，避免线程亲和性进入 core。
+    using WriteObserver = std::function<void()>;
+    void setWriteObserver(WriteObserver observer);
+
 private:
+    void notifyWritten();
     ConfigStore m_store;
     bool m_syncModel = true;
+    WriteObserver m_writeObserver;
 };
 
 } // namespace core

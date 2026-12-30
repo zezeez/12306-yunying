@@ -33,6 +33,8 @@
 #include "app/shell/mainwindow.h"
 #include "app/shell/mainwindow_parts.h"
 #include "app/shell/networkfacade.h"
+#include "app/shell/result_noticecenter.h"
+#include "app/views/dialogs/selltimequerydialog.h"
 #include "app/views/dialogs/logindialog.h"
 #include "app/views/dialogs/filterdialog.h"
 #include "app/views/dialogs/settingdialog.h"
@@ -236,6 +238,10 @@ private slots:
     void barChartGridAndMaxCap();
     // P2-6：界面侧网络门面按值投递、判活并转发信号。
     void networkFacadePostsAndForwardsSignals();
+    // UI 评审：通知栈、设置自动保存/恢复默认、起售结构化结果。
+    void noticeCenterPrioritizesAndExpires();
+    void settingDialogAutoSaveFeedbackAndRestoreDefaults();
+    void sellTimeDialogShowsStructuredSortableTable();
 };
 
 void ShellSmokeTest::constructRestoresClampedGeometryAndShellContracts()
@@ -745,12 +751,13 @@ void ShellSmokeTest::frozenTrainMenuOpensDialogAndReceivesSnapshots()
     MainWindow window(&executor, &metrics, &logBus, &support, &login, &pay,
                       &query, &orderFlow, &config, configService, nullptr);
 
-    auto *moreBtn = window.findChild<QToolButton *>(QStringLiteral("headerMoreButton"));
-    QVERIFY(moreBtn != nullptr && moreBtn->menu() != nullptr);
+    // UI-5：冻结车次入口统一在原生「操作」菜单中。
     QAction *frozenAction = nullptr;
-    for (QAction *action : moreBtn->menu()->actions()) {
-        if (action->text() == QStringLiteral("冻结车次")) {
-            frozenAction = action;
+    for (QMenu *menu : window.menuBar()->findChildren<QMenu *>()) {
+        for (QAction *action : menu->actions()) {
+            if (action->text() == QStringLiteral("冻结车次")) {
+                frozenAction = action;
+            }
         }
     }
     QVERIFY(frozenAction != nullptr);
@@ -1412,12 +1419,13 @@ void ShellSmokeTest::compactRefreshHintAndToolMenu()
 
     MainWindow window(&executor, &metrics, &logBus, &support, &login, &pay,
                       &query, &orderFlow, &config, configService, nullptr);
-    QToolButton *headerMore = window.findChild<QToolButton *>(QStringLiteral("headerMoreButton"));
-    QVERIFY(headerMore != nullptr);
-    QCOMPARE(headerMore->text(), QStringLiteral("工具"));
-    QVERIFY(headerMore->menu() != nullptr);
+    // UI-5：顶栏重复「工具」菜单已移除，原生菜单栏为唯一完整目录。
+    QVERIFY(window.findChild<QToolButton *>(QStringLiteral("headerMoreButton")) == nullptr);
+    QVERIFY(window.findChild<QPushButton *>(QStringLiteral("sellTimeQueryButton")) == nullptr
+            || window.findChild<QPushButton *>(QStringLiteral("sellTimeQueryButton"))->parent()
+                   != window.findChild<QWidget *>(QStringLiteral("queryBar")));
 
-    // 操作菜单也提供起售查询，紧凑模式下不依赖顶栏单一入口。
+    // 操作菜单提供起售查询，紧凑模式下不依赖顶栏入口。
     bool hasSellTimeInOperationMenu = false;
     for (QMenu *menu : window.menuBar()->findChildren<QMenu *>()) {
         if (menu->title().contains(QStringLiteral("操作"))) {
@@ -1781,6 +1789,131 @@ void ShellSmokeTest::networkFacadePostsAndForwardsSignals()
     QMetaObject::invokeMethod(executor, &QObject::deleteLater, Qt::BlockingQueuedConnection);
     worker.quit();
     worker.wait();
+}
+
+void ShellSmokeTest::noticeCenterPrioritizesAndExpires()
+{
+    QLabel overflow;
+    QWidget blocking, grab, success, frozen;
+    app::ResultNoticeCenter center(&overflow);
+    center.registerNotice(&blocking, app::ResultNoticeCenter::Blocking);
+    center.registerNotice(&grab, app::ResultNoticeCenter::GrabRunning);
+    center.registerNotice(&success, app::ResultNoticeCenter::SuccessOrPendingPay);
+    center.registerNotice(&frozen, app::ResultNoticeCenter::Frozen);
+
+    center.setActive(&grab, true);
+    center.setActive(&success, true);
+    center.setActive(&frozen, true);
+    QVERIFY(grab.isVisible());
+    QVERIFY(success.isVisible());
+    QVERIFY(frozen.isHidden());
+    QVERIFY(overflow.isVisible());
+    QVERIFY(overflow.text().contains(QStringLiteral("还有 1 条提醒")));
+
+    // 阻断性确认独占槽位，其余折叠。
+    center.setActive(&blocking, true);
+    QVERIFY(blocking.isVisible());
+    QVERIFY(grab.isHidden());
+    QVERIFY(success.isHidden());
+    QVERIFY(overflow.text().contains(QStringLiteral("还有 3 条提醒")));
+
+    center.setActive(&blocking, false);
+    center.setTtl(&grab, 10);
+    QVERIFY(grab.isVisible());
+    QTest::qWait(30);
+    center.refresh();
+    QVERIFY(grab.isHidden());
+}
+
+void ShellSmokeTest::settingDialogAutoSaveFeedbackAndRestoreDefaults()
+{
+    ConfigData config;
+    core::ConfigService settings;
+    core::LogBus logBus;
+    net::NetworkExecutor executor;
+    app::NotificationService notifications(&executor, nullptr, &config, &logBus);
+
+    SettingDialog dialog(&notifications, &config, settings);
+    dialog.setUp();
+    dialog.show();
+    QApplication::processEvents();
+
+    QLabel *status = dialog.findChild<QLabel *>(QStringLiteral("settingsSaveStatus"));
+    QPushButton *restore = dialog.findChild<QPushButton *>(QStringLiteral("restoreDefaultsButton"));
+    QVERIFY(status != nullptr && restore != nullptr);
+
+    settings.setValue(core::kPaySettingActivePay, true);
+    QApplication::processEvents();
+    QVERIFY(status->text().contains(QStringLiteral("已自动保存")));
+    QCOMPARE(settings.value(core::kPaySettingActivePay).toBool(), true);
+
+    // 切到支付页并恢复默认值：确认框自动点「恢复默认值」。
+    QTabWidget *tabs = dialog.findChild<QTabWidget *>(QStringLiteral("settingsTabs"));
+    QVERIFY(tabs != nullptr);
+    tabs->setCurrentIndex(3);
+    QTimer::singleShot(50, []() {
+        for (QWidget *w : QApplication::topLevelWidgets()) {
+            if (auto *box = qobject_cast<QMessageBox *>(w)) {
+                for (QAbstractButton *b : box->buttons()) {
+                    if (b->text().contains(QStringLiteral("恢复默认值"))) {
+                        b->click();
+                        return;
+                    }
+                }
+            }
+        }
+    });
+    restore->click();
+    QApplication::processEvents();
+    QCOMPARE(settings.value(core::kPaySettingActivePay, false).toBool(), false);
+    QVERIFY(status->text().contains(QStringLiteral("已恢复")));
+}
+
+void ShellSmokeTest::sellTimeDialogShowsStructuredSortableTable()
+{
+    ConfigData config;
+    core::LogBus logBus;
+    net::NetworkExecutor executor;
+    FakeQueryService query;
+    SellTimeQueryDialog dialog(&executor, &query, &config);
+    dialog.setStationCodeResolver([](const QString &) { return QStringLiteral("BXP"); });
+    dialog.setQueryText(QStringLiteral("北京"));
+    dialog.queryScName();
+
+    core::SaleTimeStations stations;
+    stations.codeToName.insert(QStringLiteral("BXP"), QStringLiteral("北京"));
+    stations.codeToName.insert(QStringLiteral("VNP"), QStringLiteral("北京南"));
+    dialog.queryScNameReply(1, stations);
+
+    core::SaleTimeCatalog catalog;
+    catalog.ok = true;
+    catalog.saleTimeByStationCode.insert(QStringLiteral("BXP"), QStringLiteral("1200"));
+    catalog.saleTimeByStationCode.insert(QStringLiteral("VNP"), QStringLiteral("1430"));
+    dialog.queryAllCacheSaleTimeReply(1, catalog);
+
+    auto *table = dialog.findChild<QTableWidget *>(QStringLiteral("sellTimeResultTable"));
+    QVERIFY(table != nullptr);
+    QCOMPARE(table->rowCount(), 2);
+    QCOMPARE(table->columnCount(), 3);
+    QVERIFY(table->isSortingEnabled());
+    QCOMPARE(table->item(0, 0)->text(), QStringLiteral("北京"));
+    QCOMPARE(table->item(0, 1)->text(), QStringLiteral("12:00"));
+
+    core::RelayTimeList relays;
+    core::RelayTimeEntry relay;
+    relay.fromStationCode = QStringLiteral("BXP");
+    relay.toStationCode = QStringLiteral("BXP");
+    relay.relayMinutes = 60;
+    relays.entries.append(relay);
+    dialog.queryLcTimeReply(1, relays);
+    QVERIFY(table->item(0, 2)->text().contains(QStringLiteral("1小时0分钟")));
+
+    auto *filter = dialog.findChild<QLineEdit *>(QStringLiteral("sellTimeResultFilter"));
+    QVERIFY(filter != nullptr);
+    filter->setText(QStringLiteral("北京南"));
+    QCOMPARE(table->rowCount(), 2);
+    QVERIFY(table->isRowHidden(0));
+    QVERIFY(!table->isRowHidden(1));
 }
 
 int main(int argc, char *argv[])
