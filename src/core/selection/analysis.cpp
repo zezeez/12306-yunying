@@ -1,6 +1,8 @@
 #include "core/selection/analysis.h"
 
 #include "core/domain/candidate_info.h"
+#include "core/domain/order_limits.h"
+#include "core/domain/query_date.h"
 #include "core/domain/seat_type_catalog.h"
 #include "core/domain/ticket_count.h"
 #include "core/domain/train_fields.h"
@@ -48,12 +50,73 @@ void applySeatSelection(AnalysisResult &result, const SeatSelection &seatSelecti
     }
 }
 
+// 学生票模式只提交 initDc ticket_seat_codeMap['3'] 允许的席别（一等座/二等座）。
+// 在选车、分席别、候补之前统一收敛，避免上层只改一处导致席别与提交串漂移。
+QList<QString> filterStudentSeatTypes(const QList<QString> &seatTypes, bool studentTicket)
+{
+    if (!studentTicket) {
+        return seatTypes;
+    }
+    QList<QString> allowed;
+    for (const QString &name : seatTypes) {
+        if (core::SeatTypeCatalog::isStudentTicketSeatName(name)) {
+            allowed.append(name);
+        }
+    }
+    return allowed;
+}
+
+QList<QString> effectiveSeatTypes(const SelectionSnapshot &snapshot, const QString &date)
+{
+    return filterStudentSeatTypes(
+        snapshot.context.seatTypes,
+        core::studentTicketEnabled(snapshot.context.grabSetting.isStudent, date));
+}
+
+// initDc 的 maxTicketNum：超过单笔订单人数上限直接判失败，不静默截断乘客。
+bool checkPassengerLimit(AnalysisResult &result, int passengerCount)
+{
+    if (passengerCount <= core::kMaxPassengersPerOrder) {
+        return true;
+    }
+    AnalysisEvent event;
+    event.kind = AnalysisEvent::Kind::PassengerLimitExceeded;
+    event.detail = QString::number(passengerCount);
+    result.events.append(event);
+    result.failure = FailureReason::TooManyPassengers;
+    return false;
+}
+
+bool hasEvent(const QVector<AnalysisEvent> &events, AnalysisEvent::Kind kind)
+{
+    for (const AnalysisEvent &event : events) {
+        if (event.kind == kind) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // 唯一结论收口：不允许 "picks 非空但提交串为空" 被当成成功静默吞掉。
 // 选择数（picks.taken 之和）、身份匹配数（submit.seatTypes）、提交串条数
 // 必须三者相等；否则整体判失败并清掉残缺的提交串，终止本轮下单。
 void finalizeSubmitResult(AnalysisResult &result, const SelectionSnapshot &snapshot)
 {
     if (result.failure != FailureReason::None || result.seatPicks.isEmpty()) {
+        return;
+    }
+    if (hasEvent(result.events, AnalysisEvent::Kind::PassengerLimitExceeded)) {
+        result.failure = FailureReason::TooManyPassengers;
+        result.submit.submitTicketInfo.clear();
+        result.submit.oldPassengerTicketInfo.clear();
+        result.submit.seatTypes.clear();
+        return;
+    }
+    if (hasEvent(result.events, AnalysisEvent::Kind::SeatTypeNotAllowed)) {
+        result.failure = FailureReason::StudentSeatNotAllowed;
+        result.submit.submitTicketInfo.clear();
+        result.submit.oldPassengerTicketInfo.clear();
+        result.submit.seatTypes.clear();
         return;
     }
     int expected = 0;
@@ -94,11 +157,16 @@ AnalysisResult analyze(const SelectionSnapshot &snapshot)
     result.ticketMatrix = matrix;
 
     const int passengerCount = snapshot.context.selectedPassengerCount();
+    if (!checkPassengerLimit(result, passengerCount)) {
+        return result;
+    }
+    const QList<QString> seatTypes =
+        effectiveSeatTypes(snapshot, snapshot.context.tourDate);
     const TrainSelection trainSelection =
         TrainSelector::select(snapshot, matrix,
                               TrainSelector::resolveRule(snapshot.context.grabSetting.trainPrio,
                                                         std::nullopt),
-                              snapshot.context.seatTypes, snapshot.context.selectedTrainSet,
+                              seatTypes, snapshot.context.selectedTrainSet,
                               passengerCount, QString());
     result.trainRule = trainSelection.rule;
     result.events += trainSelection.events;
@@ -113,7 +181,7 @@ AnalysisResult analyze(const SelectionSnapshot &snapshot)
 
     const SeatSelection seatSelection = SeatAllocator::select(snapshot, matrix, trainSelection.index,
                                                                passengerCount,
-                                                               snapshot.context.seatTypes);
+                                                               seatTypes);
     applySeatSelection(result, seatSelection);
 
     // 旧实现即使没选到席别也会生成提交信息（得到空串），调用方据此提示失败。
@@ -135,9 +203,16 @@ AnalysisResult analyzeSingleTrain(const SelectionSnapshot &snapshot, const QStri
     const TicketMatrix matrix = buildTicketMatrix(snapshot.trains);
     result.ticketMatrix = matrix;
 
+    if (!checkPassengerLimit(result, passengerCount)) {
+        return result;
+    }
+    const QList<QString> allowedSeatTypes = filterStudentSeatTypes(
+        seatTypes,
+        core::studentTicketEnabled(snapshot.context.grabSetting.isStudent,
+                                   snapshot.context.tourDate));
     // 这条路径只认给定的车次号，与用户勾选的车次无关：走"按发车时间"那条规则。
     const TrainSelection trainSelection =
-        TrainSelector::select(snapshot, matrix, TrainRule::EarliestDeparture, seatTypes,
+        TrainSelector::select(snapshot, matrix, TrainRule::EarliestDeparture, allowedSeatTypes,
                               QSet<core::TrainIdentifyKey>(), passengerCount, trainCode);
     result.trainRule = trainSelection.rule;
     result.events += trainSelection.events;
@@ -150,7 +225,7 @@ AnalysisResult analyzeSingleTrain(const SelectionSnapshot &snapshot, const QStri
     result.train = TrainSelector::describe(snapshot, trainSelection.index);
 
     const SeatSelection seatSelection = SeatAllocator::select(snapshot, matrix, trainSelection.index,
-                                                               passengerCount, seatTypes);
+                                                               passengerCount, allowedSeatTypes);
     applySeatSelection(result, seatSelection);
     return result;
 }
@@ -161,7 +236,10 @@ CandidateResult analyzeCandidate(const SelectionSnapshot &snapshot, const QStrin
 {
     CandidateResult result;
     const TicketMatrix matrix = buildTicketMatrix(snapshot.trains);
-    const QVector<int> columns = core::SeatTypeCatalog::ticketIndexesOfNames(seatTypes);
+    const QList<QString> allowedSeatTypes = filterStudentSeatTypes(
+        seatTypes,
+        core::studentTicketEnabled(snapshot.context.grabSetting.isStudent, date));
+    const QVector<int> columns = core::SeatTypeCatalog::ticketIndexesOfNames(allowedSeatTypes);
     const bool forceCandidate = snapshot.context.candidateSetting.forceCandidate;
 
     CandidateDateInfo info;

@@ -124,4 +124,20 @@ void ConfigService::setStationCodes(const QString &fromCode, const QString &toCo
     AppConfig::instance().data().setStationCodes(fromCode, toCode);
 }
 
+bool ConfigService::studentTicket() const
+{
+    if (!AppConfig::instanceExists()) {
+        return false;
+    }
+    return AppConfig::instance().data().getGrabTicketSetting().isStudent;
+}
+
+void ConfigService::setStudentTicket(bool enabled)
+{
+    if (!AppConfig::instanceExists() || !m_syncModel) {
+        return;
+    }
+    AppConfig::instance().data().setStudentTicket(enabled);
+}
+
 } // namespace core

@@ -42,15 +42,32 @@ inline PassengerType passengerTypeFromCode(const QString &code)
     }
 }
 
-// 本轮实际上报的票种码：学生模式下原样上报；非学生模式下学生票必须降级为
-// 成人票，否则 12306 拒单，其他票种保持原码。提交与候补共用这一处规则，
-// 调用方不再各自拼 "3" / "1"。
+// 乘车人是否是学生身份（名册原始 passenger_type == "3"）。
+inline bool isStudentPassengerType(const QString &code)
+{
+    return passengerTypeFromCode(code) == PassengerType::Student;
+}
+
+// 本轮实际上报的票种码，提交与候补共用这一处规则：
+// - 学生票查询（purpose_codes=0X00）时，initDc 回包的 defaultTicketTypes 与
+//   limitBuySeatTicketDTO.ticket_type_codes 只有学生票 "3"，因此学生模式下
+//   只允许学生身份上报 "3"；非学生身份返回空串，表示不可提交，调用方须跳过。
+// - 非学生模式下学生身份降级为成人票 "1"（否则 12306 拒单），其他票种原样。
 inline QString effectivePassengerTypeCode(const QString &code, bool studentMode)
 {
-    if (studentMode || passengerTypeFromCode(code) != PassengerType::Student) {
-        return code;
+    if (studentMode) {
+        return isStudentPassengerType(code) ? passengerTypeCode(PassengerType::Student)
+                                            : QString();
     }
-    return passengerTypeCode(PassengerType::Adult);
+    return isStudentPassengerType(code) ? passengerTypeCode(PassengerType::Adult) : code;
+}
+
+// 查询（leftTicket/queryE）与 submitOrderRequest 的 purpose_codes：
+// 学生票走 "0X00"（官网 ticket_submit_order.ticket_query_flag.query_student），
+// 普通票走 "ADULT"。协议码只在这一处定义，四个网络入口共用。
+inline QString queryPurposeCodes(bool studentTicket)
+{
+    return studentTicket ? QStringLiteral("0X00") : QStringLiteral("ADULT");
 }
 
 }  // namespace core

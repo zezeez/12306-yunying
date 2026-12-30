@@ -5,6 +5,8 @@
 #include "core/session/sessiondata.h"
 #include "core/protocol/traininfoparser.h"
 #include "core/domain/literals.h"
+#include "core/domain/passenger_type.h"
+#include "core/domain/query_date.h"
 #include "net/common/endpoints.h"
 #include <QNetworkReply>
 #include <QUrl>
@@ -242,9 +244,13 @@ void MidTrainQuery::queryStationTicket()
 
     // 自己发车站票请求，_leftTicketUrl / frozenTrain 直接来自注入的共享状态，
     // 不再经过 owner 反向指针，也不需要把共享状态的所有权暴露给调用方。
-    const UserConfig uc = configSnapshot()->getUserConfig();
-    const QString args = _("?leftTicketDTO.train_date=%1&leftTicketDTO.from_station=%2&leftTicketDTO.to_station=%3&purpose_codes=ADULT")
-                             .arg(uc.tourDate, sta.first, sta.second);
+    const auto cfg = configSnapshot();
+    const UserConfig uc = cfg->getUserConfig();
+    const bool studentTicket =
+        core::studentTicketEnabled(cfg->grabSetting.isStudent, uc.tourDate);
+    const QString args = _("?leftTicketDTO.train_date=%1&leftTicketDTO.from_station=%2&leftTicketDTO.to_station=%3&purpose_codes=%4")
+                             .arg(uc.tourDate, sta.first, sta.second,
+                                  core::queryPurposeCodes(studentTicket));
     QUrl url(m_state.leftTicketUrl() + args);
     QList<std::pair<QString, QString>> headers;
     headers.append(std::pair<QString, QString>("If-Modified-Since", "0"));

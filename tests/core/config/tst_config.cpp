@@ -422,7 +422,7 @@ void ConfigTest::schemaKeysMatchDeclaredConstants()
         core::kGrabSettingAutoFrozenTrain, core::kGrabSettingFixedTimeOptimize,
         core::kGrabSettingFrozenSeconds, core::kGrabSettingGrabCustom, core::kGrabSettingGrabFixedTime,
         core::kGrabSettingGrabMode, core::kGrabSettingGrabRandom, core::kGrabSettingGrabSeconds, core::kGrabSettingGrabShort, core::kGrabSettingGrabTicketDate,
-        core::kGrabSettingGrabTicketTime, core::kGrabSettingIsStudent, core::kGrabSettingNewTrainEndHour, core::kGrabSettingNewTrainStartHour,
+        core::kGrabSettingGrabTicketTime, core::kGrabSettingNewTrainEndHour, core::kGrabSettingNewTrainStartHour,
         core::kGrabSettingQueryMidStation, core::kGrabSettingSilentCarMode, core::kLoginKeepPasswd, core::kLoginPasswd, core::kLoginUsername,
         core::kPaySettingActivePay, core::kPaySettingPayMethod, core::kQueryTicketAnonymousQuery,
         core::kQueryTicketFromStationName, core::kQueryTicketToStationName,
@@ -755,8 +755,9 @@ void ConfigTest::ensureFreshReusesSnapshotWhenUnchanged()
              "repeated ensureFresh() must stay copy-free");
 }
 
-// 活对象有两类写入口：经 ConfigStore 的持久化键，以及 setStationCodes() 这种
-// 没有配置键的运行期派生量。后者最容易漏标版本——漏了网络线程就一直读旧三字码。
+// 活对象有两类写入口：经 ConfigStore 的持久化键，以及 setStationCodes() /
+// setStudentTicket() 这种没有配置键的运行期派生量。后者最容易漏标版本——
+// 漏了网络线程就一直读旧三字码 / 旧学生票开关。
 void ConfigTest::ensureFreshRefreshesAfterLiveModelWrites()
 {
     AppConfig &appConfig = AppConfig::instance();
@@ -781,11 +782,21 @@ void ConfigTest::ensureFreshRefreshesAfterLiveModelWrites()
     appConfig.ensureFresh();
     QVERIFY(appConfig.snapshot().get() == afterDerived.get());
 
+    // 学生票复选框是纯运行期状态：改活模型要刷新快照，但整份提交后重载仍为默认。
+    appConfig.data().setStudentTicket(true);
+    appConfig.ensureFresh();
+    QVERIFY(appConfig.snapshot()->getGrabTicketSetting().isStudent);
+    appConfig.commitNow();
+    ConfigData reloaded;
+    reloaded.loadFromStore();
+    QVERIFY(!reloaded.grabSetting.isStudent);
+
     // AppConfig 是跨用例共享的单例：复原活模型，避免污染后面的用例。
     store.setValue(core::kGrabSettingFrozenSeconds,
                    before->getGrabTicketSetting().frozenSeconds);
     appConfig.data().setStationCodes(before->getUserConfig().staFromCode,
                                      before->getUserConfig().staToCode);
+    appConfig.data().setStudentTicket(before->getGrabTicketSetting().isStudent);
     appConfig.commitNow();
 }
 

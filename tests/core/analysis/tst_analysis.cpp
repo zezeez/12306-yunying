@@ -1,5 +1,6 @@
 #include <QtTest/QtTest>
 
+#include <QDate>
 #include <QFile>
 #include <QSet>
 #include <QString>
@@ -20,7 +21,9 @@
 #include "core/domain/grab_setting.h"
 #include "core/domain/candidate_info.h"
 #include "core/domain/passenger.h"
+#include "core/domain/order_limits.h"
 #include "core/domain/passenger_type.h"
+#include "core/domain/query_date.h"
 #include "core/domain/train_description.h"
 #include "core/domain/train_fields.h"
 #include "core/domain/email_address.h"
@@ -401,8 +404,12 @@ private slots:
     void analysisTrainSkipsFrozenTrains();
     void setAnalysisTrainReplacesTicketData();
 
-    void generateSubmitTicketKeepsStudentPassengerType();
+    void generateSubmitTicketAllowsOnlyStudentPassengerType();
     void generateSubmitTicketConvertsChildPassengerType();
+    void submitTicketRespectsStudentDateWindowAndKeepsRawOldPassengerType();
+    void studentTicketDateWindowAndPurposeCodes();
+    void studentTicketSeatRestrictionFiltersUnsupportedSeats();
+    void passengerLimitPerOrderIsEnforced();
     // 同名同证件、不同票种的两条记录：只提交被选中的那条，证件/EncStr 不串。
     void submitFormatterMatchesPassengerByIdentityNotDisplayName();
     void noSeatSubmitCodeFallsBackToSecondClassOrHardSeat();
@@ -1698,9 +1705,9 @@ void AnalysisTest::setAnalysisTrainReplacesTicketData()
     QCOMPARE(trainEvent->trainCode, QStringLiteral("G2"));
 }
 
-// 学生票开关决定提交串里的票种：
-// isStudent=true 原样保留 "3"（学生票），否则 "3" 被降级成 "1"（成人票）。
-void AnalysisTest::generateSubmitTicketKeepsStudentPassengerType()
+// initDc.html 在 purpose_codes=0X00 时把 ticket_type_codes 限定为学生票 "3"：
+// 学生票模式只提交学生身份乘车人，非学生身份整条跳过并给出事件提示。
+void AnalysisTest::generateSubmitTicketAllowsOnlyStudentPassengerType()
 {
     QStringList train = makeTrain(QStringLiteral("G1"));
     setSeat(train, EZENUM, QStringLiteral("2"));
@@ -1724,16 +1731,18 @@ void AnalysisTest::generateSubmitTicketKeepsStudentPassengerType()
         pickSeats(snapshot, 0, 2, ctx.seatTypes);
     QCOMPARE(int(selection.picks.size()), 1);
 
-    const core::analysis::SubmitInfo submit =
-        buildSubmit(snapshot, 0, selection.picks);
+    const core::analysis::SubmitBuild submitBuild = core::analysis::SubmitFormatter::build(
+        snapshot, core::analysis::buildTicketMatrix(snapshot.trains), 0, selection.picks);
+    const core::analysis::SubmitInfo &submit = submitBuild.info;
 
-    QCOMPARE(int(submit.seatTypes.size()), 2);
+    QCOMPARE(int(submit.seatTypes.size()), 1);
     QCOMPARE(submit.seatTypes[0].first, QStringLiteral("张三"));
     QCOMPARE(submit.seatTypes[0].second, QChar('O'));
 
-    // 每名旅客 9 个字段（以 %2C 代替逗号分隔），第 3 个字段是票种。
+    // 每名旅客 9 个字段（以 %2C 代替逗号分隔），第 3 个字段是票种；
+    // 成人李四不得混入学生票提交串。
     const QStringList fields = submitFields(submit.submitTicketInfo);
-    QCOMPARE(int(fields.size()), 18);
+    QCOMPARE(int(fields.size()), 9);
     QCOMPARE(fields[0], QStringLiteral("O"));
     QCOMPARE(fields[1], QStringLiteral("0"));
     QCOMPARE(fields[2], QStringLiteral("3"));
@@ -1744,13 +1753,17 @@ void AnalysisTest::generateSubmitTicketKeepsStudentPassengerType()
     QCOMPARE(fields[6], QStringLiteral("13800000000"));
     QCOMPARE(fields[7], QStringLiteral("N"));
     QCOMPARE(fields[8], QStringLiteral("enc-zhang"));
-    QCOMPARE(fields[11], QStringLiteral("1"));
+    QVERIFY(!submit.submitTicketInfo.contains(QStringLiteral("enc-li")));
 
     // 老版本乘客串每名旅客 4 个字段：姓名、证件类型、证件号、票种。
     const QStringList oldPassenger = submitFields(submit.oldPassengerTicketInfo);
-    QCOMPARE(int(oldPassenger.size()), 8);
+    QCOMPARE(int(oldPassenger.size()), 4);
     QCOMPARE(oldPassenger[3], QStringLiteral("3"));
-    QCOMPARE(oldPassenger[7], QStringLiteral("1"));
+
+    const AnalysisEvent *event = findEvent(
+        submitBuild.events, AnalysisEvent::Kind::PassengerTypeNotAllowed);
+    QVERIFY(event);
+    QVERIFY(event->detail.startsWith(QStringLiteral("李四")));
 }
 
 // 提交串按 Passenger::operator== 反查完整资料，不按展示串/姓名猜人：
@@ -1831,10 +1844,187 @@ void AnalysisTest::generateSubmitTicketConvertsChildPassengerType()
     QCOMPARE(fields[2], QStringLiteral("1"));
     QCOMPARE(fields[11], QStringLiteral("1"));
 
+    // passengerTicketStr 降级为成人，但 oldPassengerStr 保留名册原始 passenger_type，
+    // 与官网 getOldPassengers() 一致（学生身份仍为 "3"）。
     const QStringList oldPassenger = submitFields(submit.oldPassengerTicketInfo);
     QCOMPARE(int(oldPassenger.size()), 8);
-    QCOMPARE(oldPassenger[3], QStringLiteral("1"));
+    QCOMPARE(oldPassenger[3], QStringLiteral("3"));
     QCOMPARE(oldPassenger[7], QStringLiteral("1"));
+}
+
+// 官网 IsStudentDate：学生票仅在暑假 6/1–9/30、寒假 12/1–3/31 办理；
+// 非窗口期即使勾选了学生票也按成人票办理，且 oldPassengerStr 保留原始身份。
+void AnalysisTest::submitTicketRespectsStudentDateWindowAndKeepsRawOldPassengerType()
+{
+    QStringList train = makeTrain(QStringLiteral("G1"));
+    setSeat(train, EZENUM, QStringLiteral("2"));
+
+    core::Passenger student = makePassenger(QStringLiteral("张三"), QStringLiteral("3"),
+                                            QStringLiteral("110101199001011234"),
+                                            QStringLiteral("13800000000"),
+                                            QStringLiteral("enc-student"));
+    core::SelectionContext ctx;
+    ctx.seatTypes = QStringList{QStringLiteral("二等座")};
+    ctx.passengers = QStringList{student.displayName()};
+    ctx.passengerItems = QList<core::Passenger>{student};
+    ctx.allPassengers = QVector<core::Passenger>{student};
+    configureSeatPrio(ctx, false, true, false, false, false);
+    ctx.grabSetting.isStudent = true;
+    ctx.tourDate = QStringLiteral("2026-05-01"); // 非学生票窗口
+
+    const core::analysis::SelectionSnapshot snapshot = snapshotOf({train}, ctx);
+    const core::analysis::SeatSelection selection = pickSeats(snapshot, 0, 1, ctx.seatTypes);
+    const core::analysis::SubmitBuild build = core::analysis::SubmitFormatter::build(
+        snapshot, core::analysis::buildTicketMatrix(snapshot.trains), 0, selection.picks);
+
+    const QStringList fields = submitFields(build.info.submitTicketInfo);
+    QCOMPARE(fields[2], QStringLiteral("1"));
+    const QStringList oldPassenger = submitFields(build.info.oldPassengerTicketInfo);
+    QCOMPARE(oldPassenger[3], QStringLiteral("3"));
+
+    // 窗口内则提交票种与学生票查询 purpose_codes 都生效。
+    ctx.tourDate = QStringLiteral("2026-12-30");
+    const core::analysis::SelectionSnapshot winter = snapshotOf({train}, ctx);
+    const core::analysis::SeatSelection winterSeats = pickSeats(winter, 0, 1, ctx.seatTypes);
+    const core::analysis::SubmitBuild winterBuild = core::analysis::SubmitFormatter::build(
+        winter, core::analysis::buildTicketMatrix(winter.trains), 0, winterSeats.picks);
+    QCOMPARE(submitFields(winterBuild.info.submitTicketInfo)[2], QStringLiteral("3"));
+    QCOMPARE(submitFields(winterBuild.info.oldPassengerTicketInfo)[3], QStringLiteral("3"));
+}
+
+void AnalysisTest::studentTicketDateWindowAndPurposeCodes()
+{
+    QVERIFY(core::isStudentTicketDate(QDate(2026, 6, 1)));
+    QVERIFY(core::isStudentTicketDate(QDate(2026, 9, 30)));
+    QVERIFY(!core::isStudentTicketDate(QDate(2026, 10, 1)));
+    QVERIFY(core::isStudentTicketDate(QDate(2026, 12, 1)));
+    QVERIFY(core::isStudentTicketDate(QDate(2026, 12, 31)));
+    QVERIFY(core::isStudentTicketDate(QDate(2027, 3, 31)));
+    QVERIFY(!core::isStudentTicketDate(QDate(2027, 4, 1)));
+    QVERIFY(!core::isStudentTicketDate(QDate()));
+
+    QVERIFY(core::studentTicketEnabled(true, QStringLiteral("2026-12-30")));
+    QVERIFY(!core::studentTicketEnabled(true, QStringLiteral("2026-05-01")));
+    QVERIFY(!core::studentTicketEnabled(false, QStringLiteral("2026-12-30")));
+    // 未传日期（纯算法用例）时尊重开关。
+    QVERIFY(core::studentTicketEnabled(true, QString()));
+
+    QCOMPARE(core::queryPurposeCodes(true), QStringLiteral("0X00"));
+    QCOMPARE(core::queryPurposeCodes(false), QStringLiteral("ADULT"));
+}
+
+// initDc 学生票 ticket_seat_codeMap['3'] 只有一等座/二等座：
+// 选车、分席别、提交串与候补席别都不得混入商务座等不支持席别。
+void AnalysisTest::studentTicketSeatRestrictionFiltersUnsupportedSeats()
+{
+    QStringList train = makeTrain(QStringLiteral("G1"));
+    setSeat(train, ESWZNUM, QStringLiteral("5"));
+    setSeat(train, EZYNUM, QStringLiteral("3"));
+    setSeat(train, EZENUM, QStringLiteral("2"));
+
+    core::Passenger student = makePassenger(QStringLiteral("张三"), QStringLiteral("3"),
+                                            QStringLiteral("110101199001011234"),
+                                            QStringLiteral("13800000000"),
+                                            QStringLiteral("enc-student"));
+    core::SelectionContext ctx;
+    // 价格高优先：若不过滤会先选最贵的商务座 9。
+    configureSeatPrio(ctx, false, false, false, true, false);
+    configureTrainPrio(ctx, false, false, false, false);
+    ctx.grabSetting.isStudent = true;
+    ctx.tourDate = QStringLiteral("2026-12-30");
+    ctx.selectedTrainSet = labelSet(QStringList{QStringLiteral("G1")});
+    ctx.selectedTrainList = labelList(QStringList{QStringLiteral("G1")});
+    ctx.seatTypes = QStringList{QStringLiteral("商务座"), QStringLiteral("一等座"),
+                                QStringLiteral("二等座")};
+    ctx.passengers = QStringList{student.displayName()};
+    ctx.passengerItems = QList<core::Passenger>{student};
+    ctx.allPassengers = QVector<core::Passenger>{student};
+
+    const core::analysis::SelectionSnapshot winter = snapshotOf({train}, ctx);
+    const core::analysis::AnalysisResult studentResult = core::analysis::analyze(winter);
+    QVERIFY(studentResult.ok());
+    QCOMPARE(int(studentResult.submit.seatTypes.size()), 1);
+    QCOMPARE(studentResult.submit.seatTypes[0].second,
+             core::SeatTypeCatalog::submitCodeOfName(QStringLiteral("一等座")));
+    QCOMPARE(submitFields(studentResult.submit.submitTicketInfo)[0], QStringLiteral("M"));
+    QCOMPARE(submitFields(studentResult.submit.submitTicketInfo)[2], QStringLiteral("3"));
+
+    // 非学生票模式不受此限制，价格高优先仍可选商务座。
+    ctx.grabSetting.isStudent = false;
+    const core::analysis::SelectionSnapshot adult = snapshotOf({train}, ctx);
+    const core::analysis::AnalysisResult adultResult = core::analysis::analyze(adult);
+    QVERIFY(adultResult.ok());
+    QCOMPARE(adultResult.submit.seatTypes[0].second,
+             core::SeatTypeCatalog::submitCodeOfName(QStringLiteral("商务座")));
+
+    // 直接构造的 picks 也要兜底：学生票模式跳过商务座并给出事实事件。
+    SeatPick businessPick;
+    businessPick.column = core::SeatTypeCatalog::ticketIndex(ESWZNUM);
+    businessPick.name = QStringLiteral("商务座");
+    businessPick.taken = 1;
+    const core::analysis::SubmitBuild blocked = core::analysis::SubmitFormatter::build(
+        winter, core::analysis::buildTicketMatrix(winter.trains), 0, {businessPick});
+    QVERIFY(blocked.info.submitTicketInfo.isEmpty());
+    QCOMPARE(countEvents(blocked.events, AnalysisEvent::Kind::SeatTypeNotAllowed), 1);
+
+    // 候补席别同样只发现 M/O。
+    QStringList candidateTrain = train;
+    markCandidateTrain(candidateTrain);
+    setSeat(candidateTrain, ESWZNUM, QStringLiteral("0"));
+    setSeat(candidateTrain, EZYNUM, QStringLiteral("0"));
+    setSeat(candidateTrain, EZENUM, QStringLiteral("0"));
+    ctx.grabSetting.isStudent = true;
+    const core::analysis::SelectionSnapshot candidateSnapshot = snapshotOf({candidateTrain}, ctx);
+    const core::analysis::CandidateResult candidate = core::analysis::analyzeCandidate(
+        candidateSnapshot, QStringLiteral("2026-12-30"), ctx.seatTypes,
+        labelSet(QStringList{QStringLiteral("G1")}));
+    QVERIFY(candidate.hasCandidate);
+    QVERIFY(candidate.discoveredSeatTypes.contains(QChar('M')));
+    QVERIFY(candidate.discoveredSeatTypes.contains(QChar('O')));
+    QVERIFY(!candidate.discoveredSeatTypes.contains(QChar('9')));
+}
+
+// initDc 的 maxTicketNum / init_limit_ticket_num = 19：
+// 超过上限整轮判失败，不静默截断乘车人。
+void AnalysisTest::passengerLimitPerOrderIsEnforced()
+{
+    QCOMPARE(core::kMaxPassengersPerOrder, 19);
+
+    QStringList train = makeTrain(QStringLiteral("G1"));
+    setSeat(train, EZENUM, QStringLiteral("有"));
+
+    core::SelectionContext ctx;
+    configureSeatPrio(ctx, false, true, false, false, false);
+    ctx.grabSetting.isStudent = true;
+    ctx.tourDate = QStringLiteral("2026-12-30");
+    ctx.selectedTrainSet = labelSet(QStringList{QStringLiteral("G1")});
+    ctx.selectedTrainList = labelList(QStringList{QStringLiteral("G1")});
+    ctx.seatTypes = QStringList{QStringLiteral("二等座")};
+    QList<core::Passenger> students;
+    for (int i = 0; i < core::kMaxPassengersPerOrder + 1; ++i) {
+        students.append(makePassenger(
+            QStringLiteral("学生%1").arg(i), QStringLiteral("3"),
+            QStringLiteral("11010119900101%1").arg(i, 4, 10, QChar('0')),
+            QStringLiteral("13800000000"), QStringLiteral("enc-%1").arg(i)));
+    }
+    ctx.passengerItems = students;
+    ctx.allPassengers = students.toVector();
+    const core::analysis::SelectionSnapshot snapshot = snapshotOf({train}, ctx);
+
+    const core::analysis::AnalysisResult over = core::analysis::analyze(snapshot);
+    QCOMPARE(over.failure, core::analysis::FailureReason::TooManyPassengers);
+    QVERIFY(over.submit.submitTicketInfo.isEmpty());
+    const AnalysisEvent *limit =
+        findEvent(over.events, AnalysisEvent::Kind::PassengerLimitExceeded);
+    QVERIFY(limit != nullptr);
+    QCOMPARE(limit->detail, QString::number(core::kMaxPassengersPerOrder + 1));
+
+    core::analysis::SelectionSnapshot within = snapshot;
+    within.context.passengerItems = students.mid(0, core::kMaxPassengersPerOrder);
+    const core::analysis::AnalysisResult ok = core::analysis::analyze(within);
+    QVERIFY(ok.ok());
+    QCOMPARE(ok.submit.submitTicketInfo.split(QLatin1Char('_'), Qt::SkipEmptyParts).size(),
+             core::kMaxPassengersPerOrder);
 }
 
 // 无座的提交码要换成二等座（O）或硬座（1），
@@ -1927,9 +2117,18 @@ void AnalysisTest::protocolTypeCodesAreDefinedInCore()
 
     // 非学生模式把学生票降级为成人票，其他票种原样上报。
     QCOMPARE(core::effectivePassengerTypeCode(student, false), adult);
-    QCOMPARE(core::effectivePassengerTypeCode(student, true), student);
     QCOMPARE(core::effectivePassengerTypeCode(child, false), child);
-    QCOMPARE(core::effectivePassengerTypeCode(child, true), child);
+    QCOMPARE(core::effectivePassengerTypeCode(adult, false), adult);
+
+    // 学生票查询（0X00）下 initDc 的 ticket_type_codes 只有学生票：
+    // 只有学生身份能上报 "3"，成人/儿童/残军一律不可提交（空串）。
+    QVERIFY(core::isStudentPassengerType(student));
+    QVERIFY(!core::isStudentPassengerType(adult));
+    QCOMPARE(core::effectivePassengerTypeCode(student, true), student);
+    QVERIFY(core::effectivePassengerTypeCode(adult, true).isEmpty());
+    QVERIFY(core::effectivePassengerTypeCode(child, true).isEmpty());
+    QVERIFY(core::effectivePassengerTypeCode(
+                core::passengerTypeCode(core::PassengerType::Disabled), true).isEmpty());
 
     // 席别码从席别表派生：卧铺包含表里没有独立行的 一等卧/二等卧。
     const QChar hardSleeper = core::SeatTypeCatalog::submitCodeOfName(QStringLiteral("硬卧"));
@@ -1950,6 +2149,20 @@ void AnalysisTest::protocolTypeCodesAreDefinedInCore()
         QVERIFY(reservable.contains(core::SeatTypeCatalog::submitCodeOfName(name)));
     }
     QVERIFY(!reservable.contains(core::SeatTypeCatalog::submitCodeOfName(QStringLiteral("无座"))));
+
+    // 学生票的 ticket_seat_codeMap['3'] 只列一等座、二等座。
+    const QStringList studentSeats =
+        core::SeatTypeCatalog::studentTicketSelectableSeatNames();
+    const QStringList expectedStudentSeats =
+        QStringList{QStringLiteral("一等座"), QStringLiteral("二等座")};
+    QCOMPARE(studentSeats, expectedStudentSeats);
+    QVERIFY(core::SeatTypeCatalog::isStudentTicketSeatName(QStringLiteral("一等座")));
+    QVERIFY(core::SeatTypeCatalog::isStudentTicketSeatName(QStringLiteral("二等座")));
+    QVERIFY(!core::SeatTypeCatalog::isStudentTicketSeatName(QStringLiteral("商务座")));
+    QVERIFY(core::SeatTypeCatalog::isStudentTicketSubmitCode(second));
+    QVERIFY(!core::SeatTypeCatalog::isStudentTicketSubmitCode(
+        core::SeatTypeCatalog::submitCodeOfName(QStringLiteral("商务座"))));
+    QCOMPARE(core::kMaxPassengersPerOrder, 19);
 }
 
 void AnalysisTest::countTicketsSumsColumnsForRanking()

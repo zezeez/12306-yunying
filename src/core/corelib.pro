@@ -124,6 +124,7 @@ HEADERS += \
     ../../include/core/domain/smtp_directory.h \
     ../../include/core/domain/time_window.h \
     ../../include/core/domain/query_date.h \
+    ../../include/core/domain/order_limits.h \
     ../../include/core/domain/seat_type_catalog.h \
     ../../include/core/domain/price_bucket.h \
     ../../include/core/domain/user_config.h \

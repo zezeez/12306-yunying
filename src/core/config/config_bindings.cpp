@@ -179,7 +179,6 @@ const QList<ConfigBinding> &configBindings()
               }
           },
           false },
-        CFG_BOOL(kGrabSettingIsStudent, grabSetting.isStudent),
         CFG_INT(kGrabSettingNewTrainEndHour, grabSetting.newTrainEndHour),
         CFG_INT(kGrabSettingNewTrainStartHour, grabSetting.newTrainStartHour),
         CFG_BOOL(kGrabSettingQueryMidStation, grabSetting.queryMidStation),

@@ -55,7 +55,6 @@ const QList<ConfigField> &configFields()
         { kGrabSettingGrabShort, ConfigValueType::Bool, QVariant(true) },
         { kGrabSettingGrabTicketDate, ConfigValueType::String, QVariant(QString::fromLatin1("0")) },
         { kGrabSettingGrabTicketTime, ConfigValueType::String, QVariant(QString::fromLatin1("")) },
-        { kGrabSettingIsStudent, ConfigValueType::Bool, QVariant(false) },
         { kGrabSettingNewTrainEndHour, ConfigValueType::Int, QVariant(24) },
         { kGrabSettingNewTrainStartHour, ConfigValueType::Int, QVariant(0) },
         { kGrabSettingQueryMidStation, ConfigValueType::Bool, QVariant(false) },

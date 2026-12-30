@@ -50,7 +50,6 @@ constexpr const char *kGrabSettingGrabSeconds = "grab_setting/grab_seconds";
 constexpr const char *kGrabSettingGrabShort = "grab_setting/grab_short";
 constexpr const char *kGrabSettingGrabTicketDate = "grab_setting/grab_ticket_date";
 constexpr const char *kGrabSettingGrabTicketTime = "grab_setting/grab_ticket_time";
-constexpr const char *kGrabSettingIsStudent = "grab_setting/is_student";
 constexpr const char *kGrabSettingNewTrainEndHour = "grab_setting/new_train_end_hour";
 constexpr const char *kGrabSettingNewTrainStartHour = "grab_setting/new_train_start_hour";
 constexpr const char *kGrabSettingQueryMidStation = "grab_setting/query_mid_station";

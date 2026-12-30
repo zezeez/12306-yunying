@@ -53,6 +53,8 @@ enum class FailureReason
     NotEnoughTicket,     // 余票不足以覆盖全部乘车人（且未开启余票不足提交）
     NoSeatBookable,      // 选中的席别在该车次上都没有票
     UnsupportedSeatType, // 席别没有对应的提交码
+    StudentSeatNotAllowed, // 学生票模式选中了官网不允许的席别（如商务座）
+    TooManyPassengers,   // 超过单笔订单人数上限（initDc maxTicketNum）
     PassengerIdentityMismatch, // picks 非空但乘车人身份匹配失败，无法生成提交串
 };
 
@@ -80,9 +82,12 @@ struct AnalysisEvent
         SeatPicked,             // 取用了某个席别的票
         SeatTakesInsufficient,  // 席别余票不足，按设置继续提交
         SeatTypeUnsupported,    // 席别没有提交码
+        SeatTypeNotAllowed,     // 学生票模式不允许的席别，整条跳过
         SubmitInfoGenerated,    // 提交串已生成
         CandidateSeatSkipped,   // 该席别候补订单过多，跳过
         PassengerIdentityAmbiguous, // P1-6：乘客无法唯一匹配（同名/缺资料），整条跳过
+        PassengerTypeNotAllowed,    // 学生票查询只允许学生身份乘车人，非学生整条跳过
+        PassengerLimitExceeded,     // 单笔订单乘车人超过 initDc maxTicketNum
     };
 
     Kind kind = Kind::TrainRuleApplied;

@@ -15,6 +15,14 @@ constexpr const char *kQueryDateStorageFormat = "yyyy-MM-dd";
 QString normalizeQueryDate(const QString &stored, const QDate &today,
                            int maxAheadDays = 14);
 
+// 官网学生票乘车日期窗口：暑假 6/1–9/30、寒假 12/1–3/31（含首尾）。
+// 其余日期不办理学生票业务，本轮按成人票办理。
+bool isStudentTicketDate(const QDate &date);
+
+// 学生票开关 + 乘车日期 → 本轮是否真正按学生票办理。
+// 日期为空/非法（纯算法用例未填日期）时尊重开关，不做窗口裁剪。
+bool studentTicketEnabled(bool studentSetting, const QString &tourDate);
+
 } // namespace core
 
 #endif // CORE_DOMAIN_QUERY_DATE_H

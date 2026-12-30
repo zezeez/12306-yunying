@@ -1,6 +1,8 @@
 #include "core/selection/submit_formatter.h"
 
+#include "core/domain/order_limits.h"
 #include "core/domain/passenger_type.h"
+#include "core/domain/query_date.h"
 #include "core/domain/seat_type_catalog.h"
 #include "core/domain/ticket_count.h"
 
@@ -14,6 +16,16 @@ SubmitBuild SubmitFormatter::build(const SelectionSnapshot &snapshot, const Tick
     SubmitInfo &info = build.info;
     const SelectionContext &ctx = snapshot.context;
     const QList<Passenger> &passengers = ctx.passengerItems;
+    const bool studentTicket =
+        core::studentTicketEnabled(ctx.grabSetting.isStudent, ctx.tourDate);
+    if (passengers.size() > core::kMaxPassengersPerOrder) {
+        // initDc 的 maxTicketNum 限制单笔订单人数；不静默截断，整轮交失败出口。
+        AnalysisEvent event;
+        event.kind = AnalysisEvent::Kind::PassengerLimitExceeded;
+        event.detail = QString::number(passengers.size());
+        build.events.append(event);
+        return build;
+    }
     QString submitStr;
     QString oldStr;
     int idx = 0;
@@ -43,6 +55,16 @@ SubmitBuild SubmitFormatter::build(const SelectionSnapshot &snapshot, const Tick
             code = secondClass.isUnknown()
                        ? core::SeatTypeCatalog::submitCodeOfField(EYZNUM)
                        : core::SeatTypeCatalog::submitCodeOfField(EZENUM);
+        }
+        // initDc 学生票的 ticket_seat_codeMap['3'] 只有一等座/二等座；
+        // 兜底拦住商务座等不支持席别（即使上层直接传了 picks 也不混入提交串）。
+        if (studentTicket && !core::SeatTypeCatalog::isStudentTicketSubmitCode(code)) {
+            AnalysisEvent event;
+            event.kind = AnalysisEvent::Kind::SeatTypeNotAllowed;
+            event.seatColumn = pick.column;
+            event.seatName = pick.name;
+            build.events.append(event);
+            continue;
         }
         for (int k = 0; k < pick.taken; ++k, idx++) {
             if (idx >= passengers.size()) {
@@ -76,9 +98,20 @@ SubmitBuild SubmitFormatter::build(const SelectionSnapshot &snapshot, const Tick
                 build.events.append(event);
                 continue;
             }
-            info.seatTypes.append(QPair<QString, QChar>(chosen->passName, code));
+            // passengerTicketStr 报本轮实际购买的票种：initDc 学生票查询（0X00）
+            // 只允许学生票票种，非学生身份不可提交；非学生模式则把学生降级为成人。
             const QString passType =
-                core::effectivePassengerTypeCode(chosen->passType, ctx.grabSetting.isStudent);
+                core::effectivePassengerTypeCode(chosen->passType, studentTicket);
+            if (passType.isEmpty()) {
+                AnalysisEvent event;
+                event.kind = AnalysisEvent::Kind::PassengerTypeNotAllowed;
+                event.detail = chosen->displayName();
+                build.events.append(event);
+                continue;
+            }
+            info.seatTypes.append(QPair<QString, QChar>(chosen->passName, code));
+            // oldPassengerStr 报名册原始 passenger_type，与官网 getOldPassengers() 一致，
+            // 不随购票模式降级，否则服务端会把学生身份误当成成人身份核验。
             submitStr.append(QStringLiteral("%1,0,%2,%3,%4,%5,%6,N,%7_")
                                  .arg(code, passType,
                                       chosen->passName.toUtf8().toPercentEncoding(),
@@ -88,7 +121,7 @@ SubmitBuild SubmitFormatter::build(const SelectionSnapshot &snapshot, const Tick
             oldStr.append(QStringLiteral("%1,%2,%3,%4_")
                               .arg(chosen->passName.toUtf8().toPercentEncoding(),
                                    chosen->passIdTypeCode, chosen->passIdNo,
-                                   passType));
+                                   chosen->passType));
         }
     }
     if (submitStr.length() > 0) {

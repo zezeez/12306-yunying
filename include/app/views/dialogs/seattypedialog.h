@@ -10,6 +10,7 @@
 class SelectionModel;
 class ConfigData;
 class QLabel;
+class QShowEvent;
 namespace core { class ConfigService; }
 
 class SeatTypeDialog : public QDialog
@@ -42,6 +43,8 @@ public:
     DoubleListWidget *dListWidget;
 
 private:
+    void showEvent(QShowEvent *event) override;
+    void refreshStudentTicketHint();
     // 列表变化时把结果写进选择模型；主窗口不再反向查询本对话框。
     void syncSelection();
     // 把当前顺序与选择写回持久化配置（数量变化与顺序变化共用）。
@@ -53,6 +56,7 @@ private:
     const ConfigData *m_config = nullptr;
     core::ConfigService &m_configService;
     QLabel *m_lockHint = nullptr;   // L60：抢票中锁定与策略下一轮生效说明
+    QLabel *m_studentHint = nullptr; // 学生票模式仅支持一等座/二等座
     bool m_updatingFromModel = false;
 };
 

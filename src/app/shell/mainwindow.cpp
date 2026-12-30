@@ -185,6 +185,8 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
         // 并广播 selectionChanged；对话框按快照重绘，不再依赖列表计数信号。
         if (m_selection != nullptr) {
             m_selection->clearForQueryChange();
+            // 学生票开关切换后即时刷新乘车人弹窗内的票种/人数限制提示。
+            m_selection->passengerDialog()->refreshHints();
         }
         // 表格与可选车次必须同源：选择模型清空后若表格还留着上一批车次，
         // 就会出现"表格有数据、未选中车次列表却是空的"这种错位。两边一起清。

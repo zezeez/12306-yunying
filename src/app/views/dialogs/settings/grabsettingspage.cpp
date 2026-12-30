@@ -145,13 +145,6 @@ void GrabSettingsPage::build(QTabWidget *tab)
     cb->setChecked(setting.value(core::kGrabSettingQueryMidStation, false).value<bool>());
     vlayout1->addWidget(cb);
 
-    cb = new QCheckBox(tr("学生票"));
-    cb->setToolTip(tr("如果乘车人是学生，则购买学生票"));
-    connect(cb, &QCheckBox::toggled, this, [this](bool checked) {
-        m_settings.setValue(core::kGrabSettingIsStudent, checked);
-    });
-    cb->setChecked(setting.value(core::kGrabSettingIsStudent, false).value<bool>());
-    vlayout1->addWidget(cb);
     hlayout1->addLayout(vlayout1);
     vlayout->addLayout(hlayout1);
     vlayout->addStretch();

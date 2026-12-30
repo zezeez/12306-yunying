@@ -26,9 +26,10 @@
 //     操作，不再读磁盘。grabMode 由 grab_mode 键直接装载；只有旧版本没有该键时，
 //     loadFromStore() 才用历史布尔推导一次。单键写入因此不产生隐藏 I/O。
 //  4. 模型对外部只读：生产代码没有非 const 的字段访问器；真正没有配置键的运行期
-//     派生量（站点三字码）走显式的 setStationCodes()。scripts/check_config_writes.py
-//     把"生产代码直写公开字段"变成机器可检的违规；它是额外防线，类型契约本身
-//     由第 3 条与 getter 的 const 返回保证（测试夹具可直接构造字段）。
+//     派生量（站点三字码、学生票查询开关）走显式的 setStationCodes() /
+//     setStudentTicket()。scripts/check_config_writes.py 把"生产代码直写公开字段"
+//     变成机器可检的违规；它是额外防线，类型契约本身由第 3 条与 getter 的 const
+//     返回保证（测试夹具可直接构造字段）。
 class ConfigData
 {
 public:
@@ -62,6 +63,10 @@ public:
     // 站点目录解析出的三字码是运行期派生状态：没有配置键、不落盘、也不进
     // 默认值比较。给它一个显式入口，避免界面直接写 UserConfig 的公开字段。
     void setStationCodes(const QString &fromCode, const QString &toCode);
+
+    // 查询行的学生票复选框同为纯运行期状态：不落盘、不进 schema，重启后
+    // 回到默认成人票；经显式入口改活模型并标记版本，供网络线程快照读取。
+    void setStudentTicket(bool enabled);
 
     struct UserConfig userConfig;
     struct UserLoginInfo loginInfo;

@@ -10,6 +10,7 @@ class IQueryService;
 class SelectionModel;
 class ConfigData;
 class QLabel;
+class QShowEvent;
 namespace core { class ConfigService; }
 
 class PassengerDialog : public QDialog
@@ -40,6 +41,8 @@ public:
     void setRefreshBusy(bool busy);
     // M21：弹窗内显示刷新失败原因，空串表示清除。
     void showRefreshError(const QString &reason);
+    // 学生票票种限制与单笔订单 19 人上限提示，选择变化时刷新。
+    void refreshHints();
     void moveUpPassenger();
     void moveDownPassenger();
     void enterGrabTicketMode();
@@ -56,6 +59,9 @@ public:
     QPushButton *refreshPassengerPb;
 
 private:
+    void showEvent(QShowEvent *event) override;
+    void refreshStudentTicketHint();
+    void refreshPassengerLimitHint();
     // 列表变化时把结果写进选择模型；主窗口不再反向查询本对话框。
     void syncSelection();
 
@@ -69,6 +75,8 @@ private:
     bool m_refreshBusy = false;
     QLabel *m_lockHint = nullptr;   // L60：抢票中锁定与策略下一轮生效说明
     QLabel *m_refreshErrorLabel = nullptr; // M21：弹窗内刷新失败原因
+    QLabel *m_studentHint = nullptr;       // 学生票模式乘车人票种限制提示
+    QLabel *m_limitHint = nullptr;         // 单笔订单人数上限提示
 };
 
 #endif // PASSENGERDIALOG_H

@@ -2,6 +2,7 @@
 #include "core/config/config_keys.h"
 #include "core/config/config_service.h"
 #include "core/domain/literals.h"
+#include "core/domain/query_date.h"
 #include "core/config/appconfig.h"
 #include "core/domain/seat_type_catalog.h"
 #include "core/session/sessiondata.h"
@@ -168,6 +169,13 @@ void SeatTypeDialog::setUp()
     m_lockHint->hide();
     outvLayout->addWidget(m_lockHint);
 
+    // initDc 学生票 ticket_seat_codeMap['3'] 只允许一等座/二等座。
+    m_studentHint = new QLabel(this);
+    m_studentHint->setObjectName(QStringLiteral("studentTicketHint"));
+    m_studentHint->setWordWrap(true);
+    m_studentHint->hide();
+    outvLayout->addWidget(m_studentHint);
+
     // M25：即时生效弹窗改文案“完成”+ settingsHint，不提供“取消”误导撤销预期。
     QLabel *closeHint = new QLabel(tr("更改即时生效，关闭即可"), this);
     closeHint->setObjectName(QStringLiteral("settingsHint"));
@@ -193,6 +201,29 @@ void SeatTypeDialog::setUp()
 
     setLayout(outvLayout);
     setWindowTitle(tr("选择席别"));
+}
+
+void SeatTypeDialog::showEvent(QShowEvent *event)
+{
+    QDialog::showEvent(event);
+    refreshStudentTicketHint();
+}
+
+void SeatTypeDialog::refreshStudentTicketHint()
+{
+    if (m_studentHint == nullptr || m_config == nullptr) {
+        return;
+    }
+    const bool studentTicket = core::studentTicketEnabled(
+        m_configService.studentTicket(), m_config->getUserConfig().tourDate);
+    if (!studentTicket) {
+        m_studentHint->hide();
+        return;
+    }
+    const QStringList allowed = core::SeatTypeCatalog::studentTicketSelectableSeatNames();
+    m_studentHint->setText(tr("学生票模式仅支持 %1，其它席别不会提交。")
+                               .arg(allowed.join(QStringLiteral("、"))));
+    m_studentHint->show();
 }
 
 int SeatTypeDialog::candidateCount() const

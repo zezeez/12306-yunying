@@ -7,7 +7,9 @@
 可在线选座名单都出过漂移）。
 
 现在这些语义只在 core 定义：
-  - core/domain/passenger_type.h 的 effectivePassengerTypeCode()
+  - core/domain/passenger_type.h 的 effectivePassengerTypeCode() /
+    isStudentPassengerType() / queryPurposeCodes()
+    （学生票查询 0X00 下 initDc 只给学生票票种，非学生身份不可提交）
   - core/domain/seat_type_catalog.h 的 unsupportedCode() /
     isBerthSubmitCode() / reservableSubmitCodes() 与席别事实表
 
@@ -55,13 +57,30 @@ FORBID: dict[str, list[tuple[str, str]]] = {
     "src/app/views/dialogs/seatdialog.cpp": [
         (r"case '[MOP9D]':", "选座席别码必须由席别表按名字取"),
     ],
+    "src/net/query/queryticket.cpp": [
+        (r"purpose_codes=ADULT", "查询 purpose_codes 必须走 core::queryPurposeCodes()"),
+        (r'"0X00"', "查询 purpose_codes 必须走 core::queryPurposeCodes()"),
+    ],
+    "src/net/query/midstation.cpp": [
+        (r"purpose_codes=ADULT", "查询 purpose_codes 必须走 core::queryPurposeCodes()"),
+        (r'"0X00"', "查询 purpose_codes 必须走 core::queryPurposeCodes()"),
+    ],
+    "src/net/orderflow/candidateflowcontroller_requests.cpp": [
+        (r"purpose_codes=ADULT", "查询 purpose_codes 必须走 core::queryPurposeCodes()"),
+        (r'"0X00"', "查询 purpose_codes 必须走 core::queryPurposeCodes()"),
+    ],
+    "src/net/orderflow/orderflowcontroller_requests.cpp": [
+        (r'\b_\("ADULT"\)', "下单 purpose_codes 必须走 core::queryPurposeCodes()"),
+        (r'"0X00"', "下单 purpose_codes 必须走 core::queryPurposeCodes()"),
+    ],
 }
 
 # 路径 -> 必须出现的 core 入口。少一个就说明调用点又留了一份本地码表。
 REQUIRE: dict[str, list[str]] = {
     "src/core/selection/submit_formatter.cpp": [
         "effectivePassengerTypeCode", "SeatTypeCatalog::unsupportedCode",
-        "SeatTypeCatalog::submitCodeOfField",
+        "SeatTypeCatalog::submitCodeOfField", "SeatTypeCatalog::isStudentTicketSubmitCode",
+        "kMaxPassengersPerOrder", "studentTicketEnabled",
     ],
     "src/net/orderflow/candidateflowcontroller_requests.cpp": [
         "effectivePassengerTypeCode",
@@ -69,7 +88,10 @@ REQUIRE: dict[str, list[str]] = {
     "src/net/orderflow/orderflowcontroller_requests.cpp": [
         "SeatTypeCatalog::isBerthSubmitCode",
     ],
-    "src/core/selection/analysis.cpp": ["SeatTypeCatalog::unsupportedCode"],
+    "src/core/selection/analysis.cpp": [
+        "SeatTypeCatalog::unsupportedCode", "SeatTypeCatalog::isStudentTicketSeatName",
+        "kMaxPassengersPerOrder",
+    ],
     "src/core/selection/train_row.cpp": ["SeatTypeCatalog::unsupportedCode"],
     "src/net/orderflow/orderflowcontroller_replies.cpp": [
         "SeatTypeCatalog::unsupportedCode",
@@ -78,15 +100,33 @@ REQUIRE: dict[str, list[str]] = {
         "SeatTypeCatalog::reservableSubmitCodes",
     ],
     "src/app/views/dialogs/seatdialog.cpp": ["SeatTypeCatalog::submitCodeOfName"],
+    "src/net/query/queryticket.cpp": ["queryPurposeCodes", "studentTicketEnabled"],
+    "src/net/query/midstation.cpp": ["queryPurposeCodes", "studentTicketEnabled"],
+    "src/net/orderflow/candidateflowcontroller_requests.cpp": [
+        "queryPurposeCodes", "studentTicketEnabled",
+    ],
+    "src/net/orderflow/orderflowcontroller_requests.cpp": [
+        "queryPurposeCodes", "studentTicketEnabled",
+    ],
 }
 
 CORE_REQUIRE: dict[str, list[str]] = {
-    "include/core/domain/passenger_type.h": ["effectivePassengerTypeCode"],
+    "include/core/domain/passenger_type.h": [
+        "effectivePassengerTypeCode", "isStudentPassengerType", "queryPurposeCodes",
+    ],
+    "include/core/domain/query_date.h": [
+        "isStudentTicketDate", "studentTicketEnabled",
+    ],
+    "include/core/domain/order_limits.h": ["kMaxPassengersPerOrder"],
     "include/core/domain/seat_type_catalog.h": [
         "unsupportedCode", "isBerthSubmitCode", "reservableSubmitCodes",
+        "isStudentTicketSeatName", "isStudentTicketSubmitCode",
+        "studentTicketSelectableSeatNames",
     ],
     "src/core/domain/seat_type_catalog.cpp": [
         "SeatTypeCatalog::isBerthSubmitCode", "SeatTypeCatalog::reservableSubmitCodes",
+        "SeatTypeCatalog::isStudentTicketSubmitCode",
+        "SeatTypeCatalog::studentTicketSelectableSeatNames",
     ],
 }
 
@@ -159,9 +199,12 @@ def selftest() -> bool:
     ok = True
     path = "src/core/selection/submit_formatter.cpp"
     good = (
-        "const QString passType = core::effectivePassengerTypeCode(code, student);\n"
+        "const bool studentTicket = core::studentTicketEnabled(student, date);\n"
+        "const QString passType = core::effectivePassengerTypeCode(code, studentTicket);\n"
         "if (code == core::SeatTypeCatalog::unsupportedCode()) {}\n"
         "QChar c = core::SeatTypeCatalog::submitCodeOfField(EWZNUM);\n"
+        "if (passengers.size() > core::kMaxPassengersPerOrder) {}\n"
+        "if (studentTicket && !core::SeatTypeCatalog::isStudentTicketSubmitCode(c)) {}\n"
     )
     bad = 'const QString passType = QStringLiteral("3");\nQChar c(\'W\');\n'
     if check_file(path, good):
@@ -171,7 +214,12 @@ def selftest() -> bool:
         print("SELFTEST: missed hardcoded passenger/seat code")
         ok = False
     berth = "src/net/orderflow/orderflowcontroller_requests.cpp"
-    if check_file(berth, "if (core::SeatTypeCatalog::isBerthSubmitCode(c)) {}"):
+    berth_good = (
+        "const bool studentTicket = core::studentTicketEnabled(on, date);\n"
+        "param.put(\"purpose_codes\", core::queryPurposeCodes(studentTicket));\n"
+        "if (core::SeatTypeCatalog::isBerthSubmitCode(c)) {}\n"
+    )
+    if check_file(berth, berth_good):
         print("SELFTEST: false positive on isBerthSubmitCode")
         ok = False
     if not check_file(berth, "if (c == '3' || c == 'I') {}"):

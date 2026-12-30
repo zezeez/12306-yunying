@@ -2,6 +2,9 @@
 #include "core/config/config_keys.h"
 #include "core/config/config_service.h"
 #include "core/domain/literals.h"
+#include "core/domain/order_limits.h"
+#include "core/domain/passenger_type.h"
+#include "core/domain/query_date.h"
 #include "app/state/selectionmodel.h"
 #include "core/config/appconfig.h"
 #include "core/session/sessiondata.h"
@@ -55,6 +58,21 @@ void PassengerDialog::setUp()
 
     QVBoxLayout *outvLayout = new QVBoxLayout;
     outvLayout->addWidget(dListWidget);
+
+    // 学生票模式票种限制提示：initDc 在 0X00 查询下只给学生票票种，
+    // 已选成人不会进入提交串，必须让用户在选择界面就看到。
+    m_studentHint = new QLabel(this);
+    m_studentHint->setObjectName(QStringLiteral("studentTicketHint"));
+    m_studentHint->setWordWrap(true);
+    m_studentHint->hide();
+    outvLayout->addWidget(m_studentHint);
+
+    // initDc 的 maxTicketNum 限制：已选超过 19 人时显式提示分批下单。
+    m_limitHint = new QLabel(this);
+    m_limitHint->setObjectName(QStringLiteral("formError"));
+    m_limitHint->setWordWrap(true);
+    m_limitHint->hide();
+    outvLayout->addWidget(m_limitHint);
 
     QVBoxLayout *vLayout4 = new QVBoxLayout;
     QButtonGroup *btnGroup = new QButtonGroup(this);
@@ -125,6 +143,59 @@ void PassengerDialog::setUp()
     syncSelection();
 }
 
+void PassengerDialog::showEvent(QShowEvent *event)
+{
+    QDialog::showEvent(event);
+    refreshHints();
+}
+
+void PassengerDialog::refreshHints()
+{
+    refreshHints();
+    refreshPassengerLimitHint();
+}
+
+void PassengerDialog::refreshStudentTicketHint()
+{
+    if (m_studentHint == nullptr || m_config == nullptr) {
+        return;
+    }
+    const bool studentTicket = core::studentTicketEnabled(
+        m_configService.studentTicket(), m_config->getUserConfig().tourDate);
+    if (!studentTicket) {
+        m_studentHint->hide();
+        return;
+    }
+    QStringList adults;
+    for (const QVariant &key : dListWidget->rightListKeys()) {
+        const core::Passenger passenger = key.value<core::Passenger>();
+        if (!core::isStudentPassengerType(passenger.passType)) {
+            adults.append(passenger.displayName());
+        }
+    }
+    QString message = tr("学生票模式下只能提交学生身份的乘车人，不能提交成人；如果已选择的乘车人中包含成人，成人将不会提交。");
+    if (!adults.isEmpty()) {
+        message += tr(" 已选成人：%1，请从右侧移除。").arg(adults.join(QStringLiteral("、")));
+    }
+    m_studentHint->setText(message);
+    m_studentHint->show();
+}
+
+void PassengerDialog::refreshPassengerLimitHint()
+{
+    if (m_limitHint == nullptr) {
+        return;
+    }
+    const int count = static_cast<int>(dListWidget->rightListCount());
+    if (count > core::kMaxPassengersPerOrder) {
+        m_limitHint->setText(tr("单笔订单最多选择 %1 位乘车人；当前已选 %2 位，超出部分不会提交，请分批下单。")
+                                 .arg(core::kMaxPassengersPerOrder).arg(count));
+        m_limitHint->show();
+    } else {
+        m_limitHint->hide();
+    }
+}
+
 void PassengerDialog::refreshPassengerInfo()
 {
     if (m_refreshBusy || !isEnabled()) {
@@ -185,6 +256,7 @@ void PassengerDialog::applyPassengerLists(const QList<core::Passenger> &selected
     }
     setRefreshBusy(false);
     showRefreshError(QString());
+    refreshHints();
 }
 
 void PassengerDialog::updateSelectedTips(int leftCount, int rightCount)
@@ -207,6 +279,7 @@ void PassengerDialog::syncSelection()
     // 从列表条目的 KeyRole 直接读结构化身份写回模型：展示串只是给人看，
     // 不再从文本反解析"是谁"，同名成人/学生也不会被当成同一人。
     m_selection->setPassengers(PassengerKeys::rightListKeys(dListWidget));
+    refreshHints();
 }
 
 void PassengerDialog::addSelectedPassenger(const core::Passenger &passenger)

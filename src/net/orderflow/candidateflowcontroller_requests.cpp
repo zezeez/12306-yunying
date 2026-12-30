@@ -2,6 +2,7 @@
 
 #include "core/domain/literals.h"
 #include "core/domain/passenger_type.h"
+#include "core/domain/query_date.h"
 #include "core/domain/train_description.h"
 #include "core/protocol/request_params.h"
 #include "core/selection/analysis.h"
@@ -85,9 +86,11 @@ void CandidateFlowController::queryDiffDateTicket(const QString &date)
     const UserConfig uc = config()->getUserConfig();
     QString args;
 
+    const bool studentTicket =
+        core::studentTicketEnabled(config()->grabSetting.isStudent, date);
     args = _("?leftTicketDTO.train_date=%1"
-                "&leftTicketDTO.from_station=%2&leftTicketDTO.to_station=%3&purpose_codes=ADULT")
-                .arg(date, uc.staFromCode, uc.staToCode);
+                "&leftTicketDTO.from_station=%2&leftTicketDTO.to_station=%3&purpose_codes=%4")
+                .arg(date, uc.staFromCode, uc.staToCode, core::queryPurposeCodes(studentTicket));
     url.setUrl(m_state.leftTicketUrl() + args);
 
     QList<std::pair<QString, QString>> headers;
@@ -247,8 +250,14 @@ QString CandidateFlowController::generateCandidateTicketInfo()
             continue; // 身份对不上就整条跳过，不拿同名另一人的证件顶上。
         }
         const PassengerInfo &selected = sd->passengers()[k];
-        passType = core::effectivePassengerTypeCode(selected.passType,
-                                                    config()->grabSetting.isStudent);
+        const bool studentTicket = core::studentTicketEnabled(
+            config()->grabSetting.isStudent, config()->getUserConfig().tourDate);
+        passType = core::effectivePassengerTypeCode(selected.passType, studentTicket);
+        if (passType.isEmpty()) {
+            // 学生票查询下 ticket_type_codes 只有学生票，非学生身份不混入候补串。
+            logMessage(_("学生票仅可选择学生身份乘车人，已跳过：%1").arg(selected.passName));
+            continue;
+        }
         tmp.append(passType + '#');
         tmp.append(selected.passName.toUtf8().toPercentEncoding());
         tmp.append('#');

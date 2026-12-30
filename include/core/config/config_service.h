@@ -50,6 +50,10 @@ public:
     // 视图不再持有可变 ConfigData，统一经这里改活模型并标记版本。
     void setStationCodes(const QString &fromCode, const QString &toCode);
 
+    // 学生票复选框是纯运行期状态，没有配置键也不落盘；统一经活模型读写。
+    bool studentTicket() const;
+    void setStudentTicket(bool enabled);
+
     // 非 QObject core 类通过窄回调把「配置已写入」事实交给界面层；
     // 不持有 QObject，避免线程亲和性进入 core。
     using WriteObserver = std::function<void()>;

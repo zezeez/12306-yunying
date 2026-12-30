@@ -26,6 +26,7 @@ class QHBoxLayout;
 class QVBoxLayout;
 class QButtonGroup;
 class QAction;
+class QCheckBox;
 class QComboBox;
 class QLabel;
 class QMenu;
@@ -122,6 +123,7 @@ private slots:
     void onToEdited();
     void onDateChanged(const QDate &date);
     void onSwapClicked();
+    void onStudentToggled(bool checked);
 
 private:
     // 站点三字码唯一变更入口：经 ConfigService 写入派生状态并同步缓存，
@@ -131,6 +133,8 @@ private:
     void syncDateChips(const QDate &date);
     void refreshQueryButtonAppearance();
     void syncMoreMenuFromState();
+    // 勾选学生票但乘车日期不在寒暑假窗口时提示一次，避免每次刷新刷屏。
+    void checkStudentDateWindow();
 
     const ConfigData *m_config = nullptr;
     core::ConfigService &m_configService;
@@ -143,6 +147,7 @@ private:
     CompleteEdit *m_fromLe = nullptr;
     CompleteEdit *m_toLe = nullptr;
     QPushButton *m_swapPb = nullptr;
+    QCheckBox *m_studentCb = nullptr;
     QPushButton *m_queryPb = nullptr;
     QPushButton *m_showTypePb = nullptr;
     QPushButton *m_autoRefreshPb = nullptr;
@@ -173,6 +178,7 @@ private:
     bool m_queryBusy = false;
     bool m_queryRetry = false;
     bool m_grabPolling = false;
+    bool m_studentDateWarningShown = false;
 
     // 日志总线：提示统一从这里出去，面板不再自己声明 logMessage 信号。
     core::LogBus *m_log = nullptr;

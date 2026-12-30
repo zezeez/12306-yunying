@@ -271,6 +271,33 @@ QVector<QChar> SeatTypeCatalog::reservableSubmitCodes()
     return result;
 }
 
+bool SeatTypeCatalog::isStudentTicketSeatName(const QString &name)
+{
+    // 官网 initDc.html 的 ticket_seat_codeMap['3']：只有一等座与二等座。
+    // 名单里的中文名与席别事实表一致；提交码由表派生，不在这里写死 'M'/'O'。
+    return name == QStringLiteral("一等座") || name == QStringLiteral("二等座");
+}
+
+bool SeatTypeCatalog::isStudentTicketSubmitCode(QChar code)
+{
+    const SeatTypeInfo *row = bySubmitCode(code);
+    return row && isStudentTicketSeatName(row->name);
+}
+
+QStringList SeatTypeCatalog::studentTicketSelectableSeatNames()
+{
+    static const QStringList names = [] {
+        QStringList result;
+        for (const QString &name : selectableSeatNames()) {
+            if (isStudentTicketSeatName(name)) {
+                result.append(name);
+            }
+        }
+        return result;
+    }();
+    return names;
+}
+
 std::optional<core::PriceBucket> SeatTypeCatalog::bucketOfPriceCode(QChar code)
 {
     if (const SeatTypeInfo *row = byPriceCode(code)) {

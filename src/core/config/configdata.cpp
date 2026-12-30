@@ -34,6 +34,14 @@ void ConfigData::setStationCodes(const QString &fromCode, const QString &toCode)
     AppConfig::noteModelMutation();
 }
 
+void ConfigData::setStudentTicket(bool enabled)
+{
+    // 学生票复选框不入持久化配置：只更新内存模型并标记版本，
+    // 不触发 ConfigStore，避免把运行期选择伪装成持久化键。
+    grabSetting.isStudent = enabled;
+    AppConfig::noteModelMutation();
+}
+
 void ConfigData::loadFromStore()
 {
     // 装载只遍历绑定表：schema 声明键/类型/默认值，绑定表声明键 → 成员。

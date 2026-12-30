@@ -1,6 +1,8 @@
 #include "net/orderflow/orderflowcontroller.h"
 
 #include "core/domain/literals.h"
+#include "core/domain/passenger_type.h"
+#include "core/domain/query_date.h"
 #include "core/domain/seat_type_catalog.h"
 #include "core/domain/silent_car.h"
 #include "core/domain/train_description.h"
@@ -53,7 +55,10 @@ bool OrderFlowController::submitOrderRequest()
     param.put(_("train_date"), orderDraft().date);
     param.put(_("back_train_date"), orderDraft().date);
     param.put(_("tour_flag"), _("dc"));
-    param.put(_("purpose_codes"), _("ADULT"));
+    const auto cfg = config();
+    const bool studentTicket = core::studentTicketEnabled(
+        cfg->grabSetting.isStudent, cfg->getUserConfig().tourDate);
+    param.put(_("purpose_codes"), core::queryPurposeCodes(studentTicket));
     param.put(_("query_from_station_name"), orderDraft().fromStationName);
     param.put(_("query_to_station_name"), orderDraft().toStationName);
     param.put(_("bed_level_info"), core::Encoded(orderDraft().bedLevelInfo));

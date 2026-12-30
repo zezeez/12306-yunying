@@ -20,6 +20,9 @@ core::analysis::AnalysisRequest buildQueryRequest(const ConfigData &config,
     input.trains = selection.selectedTrainSet;
     input.candidateSnapshot.context = selection;
     input.ticketSnapshot.context = selection;
+    // 把乘车日期一并冻结进快照：学生票日期窗口与提交票种都按这份日期判定。
+    input.candidateSnapshot.context.tourDate = input.date;
+    input.ticketSnapshot.context.tourDate = input.date;
     // 收敛：把下单/候补/补查所需的界面选择随查询一起冻结。网络线程分析后
     // 直接用这些值组装命令，不再回 GUI 读选座快照与车次号映射。
     input.seatChoices = selection.seatChoices;

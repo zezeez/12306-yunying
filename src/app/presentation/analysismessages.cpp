@@ -1,6 +1,7 @@
 #include "app/presentation/analysismessages.h"
 
 #include "core/domain/literals.h"
+#include "core/domain/order_limits.h"
 #include "core/domain/ticket_count.h"
 #include <QtGlobal>
 
@@ -63,6 +64,13 @@ QStringList analysisMessages(const core::analysis::AnalysisResult &result)
         case core::analysis::FailureReason::UnsupportedSeatType:
             messages.append(_("本轮选车失败：所选席别没有对应的提交码，未生成提交串"));
             break;
+        case core::analysis::FailureReason::StudentSeatNotAllowed:
+            messages.append(_("本轮选车失败：学生票模式只能提交一等座或二等座，所选席别不支持，请调整席别"));
+            break;
+        case core::analysis::FailureReason::TooManyPassengers:
+            messages.append(_("本轮选车失败：单笔订单最多提交 %1 位乘车人，请分批下单")
+                                .arg(core::kMaxPassengersPerOrder));
+            break;
         case core::analysis::FailureReason::NoSeatBookable:
             messages.append(_("本轮选车失败：所选车次没有可提交的席别"));
             break;
@@ -104,6 +112,10 @@ QStringList analysisMessages(const core::analysis::AnalysisResult &result)
         case AnalysisEvent::Kind::SeatTypeUnsupported:
             messages.append(_("不支持的席别类型：") + event.seatName);
             break;
+        case AnalysisEvent::Kind::SeatTypeNotAllowed:
+            messages.append(_("学生票模式只能提交一等座或二等座，已跳过不支持的席别：%1")
+                                .arg(event.seatName));
+            break;
         case AnalysisEvent::Kind::SubmitInfoGenerated:
             messages.append(_("正在生成提交信息..."));
             break;
@@ -114,6 +126,15 @@ QStringList analysisMessages(const core::analysis::AnalysisResult &result)
         case AnalysisEvent::Kind::PassengerIdentityAmbiguous:
             // P1-6：乘客身份无法唯一匹配，整条已跳过；明确提示而非静默漏人。
             messages.append(_("乘车人身份无法唯一识别，已跳过：%1").arg(event.detail));
+            break;
+        case AnalysisEvent::Kind::PassengerTypeNotAllowed:
+            // initDc 在 0X00 查询下只给学生票票种；非学生身份不得混入提交串。
+            messages.append(_("学生票模式只能提交学生身份乘车人，不能提交成人；成人将不会提交，已跳过：%1")
+                                .arg(event.detail));
+            break;
+        case AnalysisEvent::Kind::PassengerLimitExceeded:
+            messages.append(_("单笔订单最多提交 %1 位乘车人，当前已选 %2 位，超出上限，请分批下单")
+                                .arg(core::kMaxPassengersPerOrder).arg(event.detail));
             break;
         }
     }

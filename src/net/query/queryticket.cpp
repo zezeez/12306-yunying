@@ -3,6 +3,8 @@
 #include "net/query/queryprotocolstate.h"
 #include "core/session/sessiondata.h"
 #include "core/domain/literals.h"
+#include "core/domain/passenger_type.h"
+#include "core/domain/query_date.h"
 #include "core/selection/analysis_batch.h"
 #include "net/common/endpoints.h"
 #include "net/common/processlatency.h"
@@ -178,11 +180,14 @@ void QueryTicket::queryTicket(const core::analysis::AnalysisRequest &input)
 
     QUrl url;
     // 拷贝一份：快照对象在离开作用域后就没人持有了，配置值要随请求一起存活。
-    const UserConfig uc = config()->getUserConfig();
+    const ProtocolClient::ConfigSnapshot cfg = config();
+    const UserConfig uc = cfg->getUserConfig();
     QString args;
 
-    args = _("?leftTicketDTO.train_date=%1&leftTicketDTO.from_station=%2&leftTicketDTO.to_station=%3&purpose_codes=ADULT")
-               .arg(uc.tourDate, uc.staFromCode, uc.staToCode);
+    const bool studentTicket =
+        core::studentTicketEnabled(cfg->grabSetting.isStudent, uc.tourDate);
+    args = _("?leftTicketDTO.train_date=%1&leftTicketDTO.from_station=%2&leftTicketDTO.to_station=%3&purpose_codes=%4")
+               .arg(uc.tourDate, uc.staFromCode, uc.staToCode, core::queryPurposeCodes(studentTicket));
     url.setUrl(m_state.leftTicketUrl() + args);
 
     QList<std::pair<QString, QString>> headers;

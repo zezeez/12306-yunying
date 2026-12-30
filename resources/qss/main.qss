@@ -1220,6 +1220,15 @@ QLabel#settingsHint {
     padding: 4px 2px 8px 2px;
 }
 
+QLabel#studentTicketHint {
+    color: #9A3412;
+    background-color: #FFF7ED;
+    border: 1px solid #FED7AA;
+    border-radius: 4px;
+    padding: 6px 8px;
+    font-size: 12px;
+}
+
 QLabel#sellTimeStatusLabel {
     color: #274B6D;
 }
