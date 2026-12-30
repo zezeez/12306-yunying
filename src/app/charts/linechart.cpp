@@ -264,13 +264,26 @@ void LineChartView::legendHide()
     chart->legend()->hide();
 }
 
+int LineChartView::averageDelayMs() const
+{
+    double sum = 0.0;
+    int count = 0;
+    for (const QPointF &point : data) {
+        if (point.y() < 0) {
+            continue;
+        }
+        sum += point.y();
+        ++count;
+    }
+    return count == 0 ? -1 : qRound(sum / count);
+}
+
 void LineChartView::refreshSummary()
 {
     if (m_summaryLabel == nullptr) {
         return;
     }
     QString description;
-    double sum = 0.0;
     int count = 0;
     int maxVal = 0;
     int latest = 0;
@@ -282,7 +295,6 @@ void LineChartView::refreshSummary()
         if (count == 0) {
             latest = v;  // data[0] 始终是最新采样
         }
-        sum += v;
         maxVal = qMax(maxVal, v);
         ++count;
     }
@@ -290,7 +302,7 @@ void LineChartView::refreshSummary()
         ? tr("暂无采样")
         : tr("最新 %1 ms · 均值 %2 ms · 最高 %3 ms（共 %4 个采样）")
               .arg(latest)
-              .arg(qRound(sum / count))
+              .arg(averageDelayMs())
               .arg(maxVal)
               .arg(count);
     m_summaryLabel->setText(description);

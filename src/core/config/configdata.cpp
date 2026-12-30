@@ -194,6 +194,13 @@ void ConfigData::refreshDerived()
         grabSetting.grabIntervalSeconds = 1;
     }
 
+    // 定时抢票优化：手改配置或旧版本残留的越界值一律夹回默认（不提前）。
+    if (grabSetting.fixedTimeOptimize != EGRABTIMEOPTIMIZENONE &&
+        grabSetting.fixedTimeOptimize != EGRABTIMEOPTIMIZEHALFRTT &&
+        grabSetting.fixedTimeOptimize != EGRABTIMEOPTIMIZEQUARTERRTT) {
+        grabSetting.fixedTimeOptimize = EGRABTIMEOPTIMIZENONE;
+    }
+
     // 静音车厢席位偏好：手改配置或旧版本残留的越界值一律夹回合法区间，
     // 否则下单时会拼出官网不认识的 is_jy 取值。
     if (grabSetting.silentCarMode != ESILENTCARNONE &&

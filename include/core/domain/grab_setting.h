@@ -44,6 +44,14 @@ enum SILENTCARMODEE {
     ESILENTCARAVOID = 2   // 不分配静音车厢（避开）→ 官网 "F"
 };
 
+// 定时抢票优化：按平均时延 RTT 的比例在设定时刻前提前发起首轮查询。
+// 数值即落盘格式，不能重排；只影响定时排队的首轮查询，不改变刷票模式。
+enum GRABTIMEOPTIMIZEE {
+    EGRABTIMEOPTIMIZENONE = 0,       // 默认：到点才发首轮查询
+    EGRABTIMEOPTIMIZEHALFRTT = 1,    // 提前 1/2 RTT
+    EGRABTIMEOPTIMIZEQUARTERRTT = 2  // 提前 1/4 RTT
+};
+
 struct SeatTypePrioSetting {
     bool strictSeatTypePrio = false;
     bool sufficientSeatTypePrio = false;
@@ -99,6 +107,8 @@ struct GrabTicketSetting {
     struct TicketSetting ticketSetting;
     bool autoFrozenTrain = true;
     bool fixedTimeGrab = false;
+    // 定时抢票优化：按平均时延 RTT 的 1/2 或 1/4 提前启动首轮查询。
+    enum GRABTIMEOPTIMIZEE fixedTimeOptimize = EGRABTIMEOPTIMIZENONE;
     bool acceptNewTrain = false;
     bool isStudent = false;
     bool queryMidStation = false;

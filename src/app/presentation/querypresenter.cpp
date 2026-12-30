@@ -87,6 +87,18 @@ void QueryPresenter::onTicketAnalysisReady(const core::analysis::TicketQueryAnal
         return;
     }
 
+    // 定时抢票提前首查的「尚未开售」事实：无可预订行且所有车次都没有提交 token
+    // （12306 未放票时 secretStr 为空；已开售但售罄仍带 token，可走候补，不误判）。
+    // 在 querySettled 发出前算好，供主窗口驱动一次 100ms 延后补查。
+    bool hasSubmitSecret = false;
+    for (const QStringList &train : analysis.result.trains) {
+        if (core::hasSubmitSecret(core::TrainRowFields::fromList(train))) {
+            hasSubmitSecret = true;
+            break;
+        }
+    }
+    m_lastAnalysisNotOnSale = analysis.availableTrain.isEmpty() && !hasSubmitSecret;
+
     const core::TicketQueryResult &result = analysis.result;
     const UserConfig &uc = (*m_config).getUserConfig();
     const QString staFromName = uc.staFromName;

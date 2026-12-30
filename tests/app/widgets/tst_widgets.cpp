@@ -322,6 +322,7 @@ private slots:
     void selectionDialogsUseInstantEffectWording();
     // M28：抢票页“接受增开列车（抢票）”归在抢票范围分组并标明作用域。
     void grabAcceptNewTrainSeparatedIntoScopeGroup();
+    void fixedTimeOptimizeGroupRadioButtonsAreExclusiveAndHaveTooltips();
     void silentCarModeRadioButtonsAreExclusiveAndPersist();
     void qtTranslatorLoadFromDirAndMissingDirReturnsNull();
     void tableRefreshSelectionRemapAndSortStayConsistent();
@@ -1968,6 +1969,69 @@ void TstWidgets::grabAcceptNewTrainSeparatedIntoScopeGroup()
     QCOMPARE(service.value(core::kGrabSettingAcceptNewTrain).toBool(), true);
     cb->setChecked(false);
     QCOMPARE(service.value(core::kGrabSettingAcceptNewTrain).toBool(), false);
+}
+
+// 定时抢票优化：独立分组、含 1/2 RTT 与 1/4 RTT 两项并带 tooltip 说明，落盘枚举值。
+void TstWidgets::fixedTimeOptimizeGroupRadioButtonsAreExclusiveAndHaveTooltips()
+{
+    ConfigData config;
+    core::ConfigService service;
+    // QSettings 默认后端跨进程保留：先显式归零，避免上一次运行残留影响初值断言。
+    service.setValue(core::kGrabSettingFixedTimeOptimize, int(EGRABTIMEOPTIMIZENONE));
+    app::GrabSettingsPage page(service, &config, nullptr);
+    QTabWidget tab;
+    page.build(&tab);
+
+    QGroupBox *group = tab.findChild<QGroupBox *>(QStringLiteral("grabFixedTimeOptimizeGroup"));
+    QVERIFY(group != nullptr);
+    QCOMPARE(group->title(), QStringLiteral("定时抢票优化"));
+    QVERIFY(group->toolTip().contains(QStringLiteral("RTT")));
+    QVERIFY(group->toolTip().contains(QStringLiteral("100ms")));
+
+    auto findRadio = [&tab](const QString &text) -> QRadioButton * {
+        for (QRadioButton *rb : tab.findChildren<QRadioButton *>()) {
+            if (rb->text() == text) {
+                return rb;
+            }
+        }
+        return nullptr;
+    };
+    QRadioButton *noneRb = findRadio(QStringLiteral("默认（不提前）"));
+    QRadioButton *halfRb = findRadio(QStringLiteral("首次查询提前1/2 RTT"));
+    QRadioButton *quarterRb = findRadio(QStringLiteral("首次查询提前1/4 RTT"));
+    QVERIFY(noneRb != nullptr);
+    QVERIFY(halfRb != nullptr);
+    QVERIFY(quarterRb != nullptr);
+    QVERIFY(halfRb->toolTip().contains(QStringLiteral("1/2")));
+    QVERIFY(halfRb->toolTip().contains(QStringLiteral("100ms")));
+    QVERIFY(quarterRb->toolTip().contains(QStringLiteral("1/4")));
+    QVERIFY(quarterRb->toolTip().contains(QStringLiteral("100ms")));
+
+    QCOMPARE(service.value(core::kGrabSettingFixedTimeOptimize).toInt(), int(EGRABTIMEOPTIMIZENONE));
+    QVERIFY(noneRb->isChecked());
+    halfRb->setChecked(true);
+    QCOMPARE(service.value(core::kGrabSettingFixedTimeOptimize).toInt(), int(EGRABTIMEOPTIMIZEHALFRTT));
+    QVERIFY(!noneRb->isChecked());
+    QVERIFY(!quarterRb->isChecked());
+    quarterRb->setChecked(true);
+    QCOMPARE(service.value(core::kGrabSettingFixedTimeOptimize).toInt(), int(EGRABTIMEOPTIMIZEQUARTERRTT));
+    QVERIFY(!halfRb->isChecked());
+
+    // 重新构建页面时初值须来自模型。
+    config.grabSetting.fixedTimeOptimize = EGRABTIMEOPTIMIZEQUARTERRTT;
+    QTabWidget tab2;
+    app::GrabSettingsPage page2(service, &config, nullptr);
+    page2.build(&tab2);
+    QRadioButton *restored = nullptr;
+    for (QRadioButton *rb : tab2.findChildren<QRadioButton *>()) {
+        if (rb->text() == QStringLiteral("首次查询提前1/4 RTT")) {
+            restored = rb;
+        }
+    }
+    QVERIFY(restored != nullptr);
+    QVERIFY(restored->isChecked());
+    // 复位默认，避免残留到后续测试或下一次运行。
+    service.setValue(core::kGrabSettingFixedTimeOptimize, int(EGRABTIMEOPTIMIZENONE));
 }
 
 // 静音车厢席位偏好：三组单选按钮必须互斥，且选中哪组就落盘哪个枚举值。

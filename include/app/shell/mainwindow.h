@@ -27,6 +27,7 @@
 #include <QDateEdit>
 #include <QElapsedTimer>
 #include <QProgressDialog>
+#include <QVector>
 #include <functional>
 // 具体对话框/图表/通知头只在 mainwindow.cpp 里出现：头文件只留指针，
 // 避免主窗口头把整个 app 层的界面实现都拽进来。NTP 是值成员，仍需完整类型。
@@ -305,8 +306,10 @@ private:
     // M16：最近一次查询结果，供筛选条件变更时即时重算。
     core::TicketQueryResult m_lastQueryResult;
     bool m_hasLastQueryResult = false;
-    // T5：本轮是否由抢票自动拍发起；终态据此唤醒完成驱动排程，手动查询不推动节拍。
-    bool m_lastRoundWasAutoRefresh = false;
+    // T5：本轮是否由后台拍（自动刷新或抢票轮询）发起；终态据此唤醒完成驱动排程。
+    bool m_lastRoundWasBackground = false;
+    // 定时抢票优化的平均 RTT 冷启动兜底：30 分钟均值桶尚无采样时，取最近 20 次成功请求均值。
+    QVector<int> m_recentRttSamples;
     // 窗口过窄时自动折叠右侧清单；m_listUserVisible 只表达用户偏好（也是持久化值），
     // 面板实际显隐始终由 syncListPanelVisibility() 按“宽度 + 偏好”统一推导。
     bool m_listUserVisible = true;

@@ -335,6 +335,76 @@ void GrabSettingsPage::build(QTabWidget *tab)
     vlayout->addWidget(gbox);
     vlayout->addWidget(scopeBox);
 
+    // 定时抢票优化：仅作用于定时排队的首轮查询，按平均时延 RTT 提前启动；
+    // 与刷票模式（grab_mode）完全独立，不改写用户的轮询节奏。
+    QGroupBox *optimizeBox = new QGroupBox(tr("定时抢票优化"));
+    optimizeBox->setObjectName(QStringLiteral("grabFixedTimeOptimizeGroup"));
+    m_fixedTimeOptimizeGroup = optimizeBox;
+    optimizeBox->setToolTip(
+        tr("仅作用于「定时抢票」的首轮查询：按平均时延 RTT 的 1/2 或 1/4 在设定开售时刻前提前启动查询，\n"
+           "让请求在开售时刻附近到达 12306；若首轮回包显示尚未开售（无可预订车次），100ms 后自动补查一次。\n"
+           "平均时延取自「平均时延统计」（尚无 30 分钟采样时取最近请求均值）。"));
+    QButtonGroup *optimizeGroup = new QButtonGroup(this);
+    optimizeGroup->setObjectName(QStringLiteral("grabFixedTimeOptimizeButtonGroup"));
+    QRadioButton *optimizeNoneRb = new QRadioButton(tr("默认（不提前）"));
+    optimizeNoneRb->setToolTip(tr("定时抢票到点才发首轮查询，不使用 RTT 提前量。"));
+    QRadioButton *optimizeHalfRttRb = new QRadioButton(tr("首次查询提前1/2 RTT"));
+    optimizeHalfRttRb->setToolTip(
+        tr("按平均时延 RTT 的 1/2 提前启动首轮查询（例如 RTT 200ms 则提前 100ms），\n"
+           "让请求在开售时刻附近到达；若查到尚未开售，100ms 后自动补查一次。"));
+    QRadioButton *optimizeQuarterRttRb = new QRadioButton(tr("首次查询提前1/4 RTT"));
+    optimizeQuarterRttRb->setToolTip(
+        tr("按平均时延 RTT 的 1/4 提前启动首轮查询（例如 RTT 200ms 则提前 50ms），\n"
+           "比 1/2 RTT 更保守；若查到尚未开售，100ms 后自动补查一次。"));
+    const auto writeFixedTimeOptimize = [this](GRABTIMEOPTIMIZEE mode) {
+        m_settings.setValue(core::kGrabSettingFixedTimeOptimize, int(mode));
+    };
+    connect(optimizeNoneRb, &QRadioButton::toggled, this,
+            [writeFixedTimeOptimize](bool checked) {
+                if (checked) {
+                    writeFixedTimeOptimize(EGRABTIMEOPTIMIZENONE);
+                }
+            });
+    connect(optimizeHalfRttRb, &QRadioButton::toggled, this,
+            [writeFixedTimeOptimize](bool checked) {
+                if (checked) {
+                    writeFixedTimeOptimize(EGRABTIMEOPTIMIZEHALFRTT);
+                }
+            });
+    connect(optimizeQuarterRttRb, &QRadioButton::toggled, this,
+            [writeFixedTimeOptimize](bool checked) {
+                if (checked) {
+                    writeFixedTimeOptimize(EGRABTIMEOPTIMIZEQUARTERRTT);
+                }
+            });
+    optimizeGroup->addButton(optimizeNoneRb);
+    optimizeGroup->addButton(optimizeHalfRttRb);
+    optimizeGroup->addButton(optimizeQuarterRttRb);
+    // 初值只反映模型，不触发上面的写盘回调（与刷票模式那一组同做法）。
+    {
+        QSignalBlocker noneBlocker(optimizeNoneRb);
+        QSignalBlocker halfBlocker(optimizeHalfRttRb);
+        QSignalBlocker quarterBlocker(optimizeQuarterRttRb);
+        switch (configData->grabSetting.fixedTimeOptimize) {
+        case EGRABTIMEOPTIMIZEHALFRTT:
+            optimizeHalfRttRb->setChecked(true);
+            break;
+        case EGRABTIMEOPTIMIZEQUARTERRTT:
+            optimizeQuarterRttRb->setChecked(true);
+            break;
+        case EGRABTIMEOPTIMIZENONE:
+        default:
+            optimizeNoneRb->setChecked(true);
+            break;
+        }
+    }
+    QVBoxLayout *optimizeLayout = new QVBoxLayout;
+    optimizeLayout->addWidget(optimizeNoneRb);
+    optimizeLayout->addWidget(optimizeHalfRttRb);
+    optimizeLayout->addWidget(optimizeQuarterRttRb);
+    optimizeBox->setLayout(optimizeLayout);
+    vlayout->addWidget(optimizeBox);
+
     // 静音车厢席位偏好：三组互斥单选按钮。
     // 官网确认订单页的静音车厢板块（jy_divnew）就是两个同 name="quitecar" 的
     // 复选框，value 分别是 J（优先分配）与 F（不分配），都不勾则提交 "0"。
@@ -436,7 +506,8 @@ void GrabSettingsPage::setFixedTimeLocked(bool pending, bool grabbing)
     const bool locked = pending;
     for (QWidget *w : {static_cast<QWidget *>(m_fixedTimeCb),
                        static_cast<QWidget *>(m_fixedTimeDateCb),
-                       static_cast<QWidget *>(m_fixedTimeEdit)}) {
+                       static_cast<QWidget *>(m_fixedTimeEdit),
+                       static_cast<QWidget *>(m_fixedTimeOptimizeGroup)}) {
         if (w != nullptr) {
             w->setEnabled(!locked);
         }

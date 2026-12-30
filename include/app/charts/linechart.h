@@ -26,6 +26,8 @@ public:
     void setYSeriesTitle(const QString &title);
     void legendHide();
     void update(int d);
+    // 已采样桶的均值（ms）；尚无采样返回 -1。供定时抢票优化读取平均时延 RTT。
+    int averageDelayMs() const;
 
 public slots:
     // M7：内嵌进日志 dock 时图表是子控件（!isWindow()），Esc 不得走 QDialog::reject() 隐藏图表。

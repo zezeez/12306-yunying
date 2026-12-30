@@ -73,6 +73,15 @@ public:
     int pendingRemainingSecs() const;
     // 余票/票价是界面状态，不再从配置模型读取；由主窗口注入当前值。
     void setShowPriceProvider(std::function<bool()> provider) { m_showPriceProvider = std::move(provider); }
+    // 平均时延 RTT（ms，<=0 表示尚无采样）：供定时抢票优化计算提前量。
+    void setAverageRttProvider(std::function<int()> provider)
+    {
+        m_averageRttProvider = std::move(provider);
+    }
+    // 定时抢票首轮提前查询是否已发出、尚未结算；用于判定 100ms 补查仅作用于这一轮。
+    bool isEarlyFirstQueryPending() const { return m_earlyFirstQueryPending; }
+    // 首轮提前查询的回包事实：尚未开售时把下一拍压缩到 100ms（只补一次）。
+    void noteEarlyQueryNotOnSale(bool notOnSale);
 
     // P1-1：轮次失效回调。抓票停止时必须让在途查询轮次失效（推进代次 + cancel），
     // 否则迟到回包 generation 仍相等，会按已冻结的 wantTicket 重新下单/进候补。
@@ -145,6 +154,9 @@ private:
     void reanchorPendingWait(const QDateTime &now, qint64 remainingMs);
     // 进入开售前预热窗口时只发一次预热请求。
     void maybeRequestPendingPrewarm(qint64 remainingMs);
+    // 当前平均 RTT 与定时抢票优化求出的提前量（ms，0 表示不提前）。
+    int averageRttMs() const;
+    qint64 fixedTimeOptimizeLeadMs(int rttMs) const;
     // 统一出口：日志总线可能没注入（例如不关心提示的测试），此时静默丢弃。
     void postLog(const QString &message) const;
     // 返回 true 表示已安排维护避让定时器、可以进入抢票；
@@ -168,13 +180,18 @@ private:
 
     // 抢票的三个状态：空闲 / 定时排队 / 正在抓。
     GrabState m_state = GrabState::Idle;
-    QDateTime m_pendingTarget;  // 定时排队的目标开抢时刻（P1-13）
+    QDateTime m_pendingTarget;     // 定时排队的目标开抢时刻（P1-13，横幅展示用）
+    QDateTime m_pendingTriggerAt;  // 实际触发时刻：目标时刻 - RTT 优化提前量
     // 定时排队用单调时钟计时（避免墙钟跳变造成提前/延后唤醒），并记录
     // 锚点时刻的墙钟用于检测校时跳变后按目标墙钟重排。
     QElapsedTimer m_pendingClock;
     qint64 m_pendingRemainingMs = 0;
     QDateTime m_pendingWallAnchor;
     bool m_pendingPrewarmed = false;
+    qint64 m_fixedTimeLeadMs = 0;         // 本轮定时抢票按平均 RTT 提前的毫秒数
+    bool m_earlyFirstQueryPending = false; // 首轮提前查询在途
+    bool m_earlyRetryRequested = false;    // 首轮未开售：请求 100ms 后补查一次
+    bool m_earlyRetryUsed = false;         // 本轮补查机会只给一次
     // P1-4：确认条状态机，取代原来的裸布尔。任何覆盖/隐藏确认条的路径都必须
     // 把 Pending 结算为 Accepted/Rejected（并回调 onNo），避免标志永久悬挂。
     enum class ConfirmationState { Idle, Pending, Accepted, Rejected };
@@ -191,6 +208,7 @@ private:
     int m_fastIntervalRounds = 0;
     bool m_fastIntervalFallbackNotified = false;
     std::function<bool()> m_showPriceProvider;
+    std::function<int()> m_averageRttProvider;
 };
 
 } // namespace app

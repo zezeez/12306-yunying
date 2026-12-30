@@ -141,6 +141,13 @@ const QList<ConfigBinding> &configBindings()
         // 抢票
         CFG_BOOL(kGrabSettingAcceptNewTrain, grabSetting.acceptNewTrain),
         CFG_BOOL(kGrabSettingAutoFrozenTrain, grabSetting.autoFrozenTrain),
+        // 定时抢票优化直接存 enum GRABTIMEOPTIMIZEE；越界值在 refreshDerived() 里夹回。
+        { kGrabSettingFixedTimeOptimize,
+          [](const ConfigData &d) -> QVariant { return QVariant(int(d.grabSetting.fixedTimeOptimize)); },
+          [](ConfigData &d, const QVariant &v) {
+              d.grabSetting.fixedTimeOptimize = static_cast<GRABTIMEOPTIMIZEE>(v.toInt());
+          },
+          false },
         CFG_INT(kGrabSettingFrozenSeconds, grabSetting.frozenSeconds),
         CFG_MODE_FLAG(kGrabSettingGrabCustom, ECUSTOM),
         CFG_BOOL(kGrabSettingGrabFixedTime, grabSetting.fixedTimeGrab),

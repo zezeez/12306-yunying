@@ -37,6 +37,8 @@ constexpr const char *kEmailNotifyReceiverMailAddress = "email_notify/receiver_m
 constexpr const char *kEmailNotifySenderMailDdress = "email_notify/sender_mail_ddress";
 constexpr const char *kGrabSettingAcceptNewTrain = "grab_setting/accept_new_train";
 constexpr const char *kGrabSettingAutoFrozenTrain = "grab_setting/auto_frozen_train";
+// 定时抢票优化：直接存 enum GRABTIMEOPTIMIZEE（0 不提前 / 1 提前 1/2 RTT / 2 提前 1/4 RTT）。
+constexpr const char *kGrabSettingFixedTimeOptimize = "grab_setting/fixed_time_optimize";
 constexpr const char *kGrabSettingFrozenSeconds = "grab_setting/frozen_seconds";
 constexpr const char *kGrabSettingGrabCustom = "grab_setting/grab_custom";
 constexpr const char *kGrabSettingGrabFixedTime = "grab_setting/grab_fixed_time";

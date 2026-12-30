@@ -54,6 +54,9 @@ public:
     void setTrainAutoAddFilter(TrainAutoAddFilter filter);
     // 由 QuerySessionController 登记当前代次；本类只做等值过滤，不自增。
     void setAnalysisGeneration(quint64 generation);
+    // 最近一次被接受的回包是否显示「尚未开售」（无可预订行且无提交 token）；
+    // 只在界面线程读写，供 querySettled 处理器驱动定时抢票的 100ms 补查。
+    bool lastAnalysisNotOnSale() const { return m_lastAnalysisNotOnSale; }
 
     // 以下两项由 SelectionPanel 提供：presenter 只发控件意图，不知道对话框的存在。
     void setTrainExistsChecker(TrainExistsChecker checker);
@@ -93,6 +96,7 @@ private:
 
     // 只在界面线程读写：界面发起查询时登记代次，旧回包按代次丢弃。
     core::flow::RoundToken m_analysisGeneration;
+    bool m_lastAnalysisNotOnSale = false;
     // #17：本轮已自动增开的车次键，避免同一回包里重复构造/增开同一车次。
     QSet<core::TrainIdentifyKey> m_autoAddedThisRound;
 

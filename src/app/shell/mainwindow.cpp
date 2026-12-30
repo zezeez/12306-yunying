@@ -350,6 +350,10 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     // 唯一终态：有结果、零结果、下单成功后丢弃都会走到这里，统一清忙态。
     // 迟到回包（代次过期）在 presenter 里已被丢弃，不会提前解锁下一轮。
     connect(m_presenter, &app::QueryPresenter::querySettled, this, [this]() {
+        // 定时抢票提前首查：把「尚未开售」事实交给控制器，决定是否补一次 100ms 延后查询。
+        if (m_grab != nullptr) {
+            m_grab->noteEarlyQueryNotOnSale(m_presenter->lastAnalysisNotOnSale());
+        }
         // 正常终态：停看门狗，不推进代次（这一代的回包已被 presenter 接受）。
         noteGrabRoundFinished();
         m_querySession.settle();
@@ -461,6 +465,21 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     m_grab = new app::GrabController(m_executor, m_orderFlow, m_config,
                                      m_selection->selection(), m_logBus, this);
     m_grab->setShowPriceProvider([this]() { return m_showTicketPrice; });
+    // 定时抢票优化按「平均时延统计」的均值计算提前量；尚无 30 分钟采样时退回近期请求均值。
+    m_grab->setAverageRttProvider([this]() -> int {
+        const int chartAvg = (delayChart != nullptr) ? delayChart->averageDelayMs() : -1;
+        if (chartAvg > 0) {
+            return chartAvg;
+        }
+        if (m_recentRttSamples.isEmpty()) {
+            return -1;
+        }
+        qint64 sum = 0;
+        for (int sample : m_recentRttSamples) {
+            sum += sample;
+        }
+        return static_cast<int>(sum / m_recentRttSamples.size());
+    });
     // P1-1：抢票停止时统一走 QuerySessionController 的轮次失效（推进代次+cancel），
     // 与「停止查询」入口共用同一套协议，杜绝两个语义分叉的停止所有者。
     // 停止抢票（用户点停止、下单/候补成功、失败、会话失效等）只是把在途查询轮
@@ -798,6 +817,16 @@ void MainWindow::connectServiceEvents()
             delayChart, &LineChartView::update, Qt::QueuedConnection);
     connect(m_metrics, &NetMetrics::networkQualityUpdated,
             this, &MainWindow::updateNetQualityStatus, Qt::QueuedConnection);
+    // 定时抢票优化的冷启动兜底：30 分钟均值桶出来前，先按最近成功请求 RTT 求均值。
+    connect(m_metrics, &NetMetrics::networkQualityUpdated, this, [this](int milliseconds) {
+        if (milliseconds <= 0) {
+            return;
+        }
+        m_recentRttSamples.append(milliseconds);
+        if (m_recentRttSamples.size() > 20) {
+            m_recentRttSamples.removeFirst();
+        }
+    }, Qt::QueuedConnection);
     connect(m_queryService, &IQueryService::queryFailed, this,
             [this](quint64 generation, const core::FeedbackMessage &feedback) {
                 // F10：只有当前活跃轮的失败事实才能结算；旧轮迟到失败不得停掉
@@ -2033,10 +2062,11 @@ void MainWindow::queryTicket()
                 m_appController->candidateSucceeded(), requeryMidStation);
             // T5：抢票自动拍按当前节拍收紧空闲传输超时（clamp(间隔+1s, 2.5s, 5s)），
             // 避免黑洞节点占住单飞名额满 10s 导致连续丢拍；手动查询仍用默认 10s。
-            if (autoRefresh && m_grab != nullptr) {
+            if (background && m_grab != nullptr) {
                 input.transferTimeoutMs = qBound(2500, m_grab->currentIntervalMs() + 1000, 5000);
             }
-            m_lastRoundWasAutoRefresh = autoRefresh;
+            // 自动刷新与抢票轮询都是后台拍：结算后都要唤醒 GrabController 的完成驱动排程。
+            m_lastRoundWasBackground = background;
             refreshFlowState();
             // M17：后台刷新/抢票轮询走轻量忙态，不把主按钮切成红色「停止查询」，
             // 也不禁用条件控件、不覆盖「更新于…」摘要。
@@ -2094,10 +2124,10 @@ void MainWindow::updateRefreshHint()
 
 void MainWindow::noteGrabRoundFinished()
 {
-    if (!m_lastRoundWasAutoRefresh) {
+    if (!m_lastRoundWasBackground) {
         return;
     }
-    m_lastRoundWasAutoRefresh = false;
+    m_lastRoundWasBackground = false;
     if (m_grab != nullptr) {
         m_grab->onRoundFinished();
     }

@@ -300,6 +300,7 @@ private slots:
     void removeYieldsToNestedRewrite();
     void silentCarModeRoundTripsAndClamps();
     void silentCarModeMapsToWebsiteValues();
+    void fixedTimeOptimizeRoundTripsAndClamps();
 
 private:
     QTemporaryDir m_dir;
@@ -418,7 +419,8 @@ void ConfigTest::schemaKeysMatchDeclaredConstants()
         core::kEmailNotifyAdvanceMode, core::kEmailNotifyAuthCode,
         core::kEmailNotifyEmailEnableSsl, core::kEmailNotifyEmailNotifyEn, core::kEmailNotifyEmailPort, core::kEmailNotifyEmailServer,
         core::kEmailNotifyKeepAuthCode, core::kEmailNotifyReceiverMailAddress, core::kEmailNotifySenderMailDdress, core::kGrabSettingAcceptNewTrain,
-        core::kGrabSettingAutoFrozenTrain, core::kGrabSettingFrozenSeconds, core::kGrabSettingGrabCustom, core::kGrabSettingGrabFixedTime,
+        core::kGrabSettingAutoFrozenTrain, core::kGrabSettingFixedTimeOptimize,
+        core::kGrabSettingFrozenSeconds, core::kGrabSettingGrabCustom, core::kGrabSettingGrabFixedTime,
         core::kGrabSettingGrabMode, core::kGrabSettingGrabRandom, core::kGrabSettingGrabSeconds, core::kGrabSettingGrabShort, core::kGrabSettingGrabTicketDate,
         core::kGrabSettingGrabTicketTime, core::kGrabSettingIsStudent, core::kGrabSettingNewTrainEndHour, core::kGrabSettingNewTrainStartHour,
         core::kGrabSettingQueryMidStation, core::kGrabSettingSilentCarMode, core::kLoginKeepPasswd, core::kLoginPasswd, core::kLoginUsername,
@@ -1711,6 +1713,33 @@ void ConfigTest::silentCarModeMapsToWebsiteValues()
     // 越界枚举按"不表态"处理：宁可少一个偏好，也不能让服务端拒掉整单。
     QCOMPARE(core::silentCarIsJyValue(static_cast<SILENTCARMODEE>(42)), QStringLiteral("0"));
     QCOMPARE(core::silentCarIsJyValue(static_cast<SILENTCARMODEE>(-1)), QStringLiteral("0"));
+}
+
+// 定时抢票优化：1/2 与 1/4 RTT 落盘值往返，越界值夹回默认（不提前）。
+void ConfigTest::fixedTimeOptimizeRoundTripsAndClamps()
+{
+    core::ConfigStore store;
+    store.setValue(core::kGrabSettingFixedTimeOptimize, int(EGRABTIMEOPTIMIZEHALFRTT));
+    store.sync();
+    ConfigData data;
+    data.loadFromStore();
+    QCOMPARE(data.grabSetting.fixedTimeOptimize, EGRABTIMEOPTIMIZEHALFRTT);
+
+    data.setValue(QString::fromLatin1(core::kGrabSettingFixedTimeOptimize),
+                  int(EGRABTIMEOPTIMIZEQUARTERRTT));
+    QCOMPARE(data.grabSetting.fixedTimeOptimize, EGRABTIMEOPTIMIZEQUARTERRTT);
+
+    store.setValue(core::kGrabSettingFixedTimeOptimize, 99);
+    store.sync();
+    ConfigData broken;
+    broken.loadFromStore();
+    QCOMPARE(broken.grabSetting.fixedTimeOptimize, EGRABTIMEOPTIMIZENONE);
+
+    store.setValue(core::kGrabSettingFixedTimeOptimize, -1);
+    store.sync();
+    ConfigData negative;
+    negative.loadFromStore();
+    QCOMPARE(negative.grabSetting.fixedTimeOptimize, EGRABTIMEOPTIMIZENONE);
 }
 
 QTEST_GUILESS_MAIN(ConfigTest)

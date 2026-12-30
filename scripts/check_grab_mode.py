@@ -163,6 +163,24 @@ def main() -> int:
     if "高频模式" not in grab_c or "定时抢票模式(间隔1秒" in grab_c:
         violations.append("grab settings label must describe high-frequency polling, not scheduled trigger")
 
+    # 定时抢票优化独立成组，按平均 RTT 提前首查且未开售只补一次 100ms 延后查询。
+    domain = strip_code(read("include/core/domain/grab_setting.h"))
+    keys = strip_code(read("include/core/config/config_keys.h"))
+    if ("EGRABTIMEOPTIMIZEHALFRTT" not in domain
+            or "EGRABTIMEOPTIMIZEQUARTERRTT" not in domain
+            or "fixedTimeOptimize" not in domain):
+        violations.append("grab_setting.h must define fixedTimeOptimize enum (1/2 and 1/4 RTT)")
+    if "kGrabSettingFixedTimeOptimize" not in keys:
+        violations.append("config_keys.h must register kGrabSettingFixedTimeOptimize")
+    if ('tr("定时抢票优化")' not in grab_c
+            or "首次查询提前1/2 RTT" not in grab_c
+            or "首次查询提前1/4 RTT" not in grab_c):
+        violations.append("grab settings page must build 定时抢票优化 group with 1/2 and 1/4 RTT options")
+    if "setToolTip" not in grab_c or "100ms" not in grab_c:
+        violations.append("定时抢票优化 group/options must explain RTT lead and 100ms retry via tooltips")
+    if "fixedTimeOptimizeLeadMs" not in ctl_c or "kEarlyNotOnSaleRetryMs" not in ctl_c:
+        violations.append("GrabController must implement RTT lead and 100ms not-on-sale retry")
+
     if violations:
         print(f"GRAB MODE VIOLATIONS ({len(violations)}) across {scanned} files\n")
         for item in violations:

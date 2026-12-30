@@ -5,6 +5,7 @@
 
 class QCheckBox;
 class QComboBox;
+class QGroupBox;
 class QLabel;
 class QRadioButton;
 class QTabWidget;
@@ -37,6 +38,7 @@ private:
     QCheckBox *m_fixedTimeCb = nullptr;
     QComboBox *m_fixedTimeDateCb = nullptr;
     QTimeEdit *m_fixedTimeEdit = nullptr;
+    QGroupBox *m_fixedTimeOptimizeGroup = nullptr;
     QLabel *m_fixedTimeLockHint = nullptr;
 };
 

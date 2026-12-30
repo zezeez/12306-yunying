@@ -35,6 +35,10 @@ constexpr qint64 kPendingClockCheckMs = 1000;
 constexpr qint64 kClockJumpThresholdMs = 100;
 // 开售前 4 秒进入连接预热窗口：T0 时连接缓存仍然新鲜（Qt 默认空闲 120s 回收）。
 constexpr qint64 kPreconnectLeadMs = 4000;
+// 定时抢票优化的最大提前量：避免异常大的平均 RTT 把首轮查询推得过早。
+constexpr qint64 kMaxEarlyLeadMs = 3000;
+// 提前首查尚未开售时，额外补一次查询的延后时长。
+constexpr int kEarlyNotOnSaleRetryMs = 100;
 
 } // namespace
 
@@ -76,7 +80,7 @@ GrabController::GrabController(net::NetworkExecutor *executor, IOrderFlowService
         // 避免纯单调时钟在 NTP 校时后早到/晚到，也避免旧实现直接提前触发。
         const qint64 wallDriftMs = m_pendingWallAnchor.msecsTo(now) - elapsedMs;
         if (qAbs(wallDriftMs) > kClockJumpThresholdMs) {
-            remainingMs = now.msecsTo(m_pendingTarget);
+            remainingMs = now.msecsTo(m_pendingTriggerAt);
             if (remainingMs > 0) {
                 reanchorPendingWait(now, remainingMs);
                 armFixedTimer();
@@ -85,7 +89,7 @@ GrabController::GrabController(net::NetworkExecutor *executor, IOrderFlowService
             }
         } else if (remainingMs <= 0) {
             // 单调时钟到点但墙钟尚未到（容差内的小幅偏差）：不提前触发，按墙钟续等。
-            const qint64 wallRemainingMs = now.msecsTo(m_pendingTarget);
+            const qint64 wallRemainingMs = now.msecsTo(m_pendingTriggerAt);
             if (wallRemainingMs > 0) {
                 reanchorPendingWait(now, wallRemainingMs);
                 armFixedTimer();
@@ -209,19 +213,30 @@ bool GrabController::scheduleFixedTime()
     if (!end.isValid() || end <= now) {
         return false;
     }
-    const qint64 remainingMs = now.msecsTo(end);
-    m_pendingTarget = end;  // P1-13：记录完整目标时刻供横幅显示日期与倒计时
+    const int rttMs = averageRttMs();
+    const qint64 leadMs = fixedTimeOptimizeLeadMs(rttMs);
+    const QDateTime triggerAt = end.addMSecs(-leadMs);
+    const qint64 remainingMs = now.msecsTo(triggerAt);
+    m_pendingTarget = end;      // P1-13：记录完整目标时刻供横幅显示日期与倒计时
+    m_pendingTriggerAt = triggerAt;
     m_pendingWallAnchor = now;
     m_pendingRemainingMs = remainingMs;
     m_pendingPrewarmed = false;
+    m_fixedTimeLeadMs = leadMs;
     m_pendingClock.start();
     // 分段排程：单调时钟计时，每段最多 1 秒并重新核对墙钟，避免长间隔被
     // CoarseTimer 取整/合并，也避免等待期间校时后无法重排。
     armFixedTimer();
     // 按时刻触发是 fixedTimeGrab 这一件事，不碰 grab_mode：
     // 用户选的轮询节奏与本次排队时间互不覆盖。
-    postLog(_("定时抢票已排队，触发时间%1；刷票模式保持不变")
-                        .arg(end.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"))));
+    if (leadMs > 0) {
+        postLog(_("定时抢票已排队，触发时间%1；按平均 RTT %2 ms 提前 %3 ms 发起首轮查询；刷票模式保持不变")
+                            .arg(end.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")))
+                            .arg(rttMs).arg(leadMs));
+    } else {
+        postLog(_("定时抢票已排队，触发时间%1；刷票模式保持不变")
+                            .arg(end.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"))));
+    }
     return true;
 }
 
@@ -327,6 +342,10 @@ void GrabController::stop()
         m_pendingClock.invalidate();
         m_pendingRemainingMs = 0;
         m_pendingPrewarmed = false;
+        m_fixedTimeLeadMs = 0;
+        m_earlyFirstQueryPending = false;
+        m_earlyRetryRequested = false;
+        m_earlyRetryUsed = false;
         emit pendingStateChanged(false);
         return;
     }
@@ -371,6 +390,11 @@ void GrabController::enterGrabMode()
     m_pendingClock.invalidate();
     m_pendingRemainingMs = 0;
     m_pendingPrewarmed = false;
+    // 只有定时优化提前发出的首轮查询才享受「未开售 100ms 补查」。
+    m_earlyFirstQueryPending = m_fixedTimeLeadMs > 0;
+    m_earlyRetryRequested = false;
+    m_earlyRetryUsed = false;
+    m_fixedTimeLeadMs = 0;
 
     publishSelectionSnapshot();
 
@@ -417,6 +441,10 @@ void GrabController::exitGrabMode()
     m_pendingClock.invalidate();
     m_pendingRemainingMs = 0;
     m_pendingPrewarmed = false;
+    m_fixedTimeLeadMs = 0;
+    m_earlyFirstQueryPending = false;
+    m_earlyRetryRequested = false;
+    m_earlyRetryUsed = false;
     m_interval = 0;
     m_fastIntervalRounds = 0;
     m_fastIntervalFallbackNotified = false;
@@ -503,6 +531,16 @@ void GrabController::doGrabTicket()
     emit queryDue();
 }
 
+void GrabController::noteEarlyQueryNotOnSale(bool notOnSale)
+{
+    if (m_state != GrabState::Grabbing) {
+        return;
+    }
+    // 只对定时优化提前发出的首轮查询补一次；标记由 onRoundFinished() 消费。
+    m_earlyRetryRequested =
+        m_earlyFirstQueryPending && notOnSale && !m_earlyRetryUsed;
+}
+
 void GrabController::onRoundFinished()
 {
     if (m_state != GrabState::Grabbing || !m_roundAwaitingFinish) {
@@ -511,9 +549,18 @@ void GrabController::onRoundFinished()
     const quint64 seq = m_roundSeq;
     m_roundAwaitingFinish = false;
     m_queryTimer->stop();
+    const bool retryEarly = m_earlyRetryRequested && !m_earlyRetryUsed;
+    m_earlyRetryRequested = false;
+    m_earlyFirstQueryPending = false;
     // 从本轮发起到下一轮发起至少间隔 m_interval（防封节奏不变），但不再
-    // 因为等满整拍把慢回包周期翻倍成 2×interval。
-    const int delayMs = qMax(0, m_interval - static_cast<int>(m_roundClock.elapsed()));
+    // 因为等满整拍把慢回包周期翻倍成 2×interval；提前首查尚未开售时只补一次
+    // 100ms 延后查询，不等满整个轮询间隔。
+    int delayMs = qMax(0, m_interval - static_cast<int>(m_roundClock.elapsed()));
+    if (retryEarly) {
+        m_earlyRetryUsed = true;
+        delayMs = kEarlyNotOnSaleRetryMs;
+        postLog(_("定时抢票提前首查尚未开售，100ms 后补查一次"));
+    }
     QTimer::singleShot(delayMs, this, [this, seq]() {
         if (m_state == GrabState::Grabbing && m_roundSeq == seq && !m_roundAwaitingFinish) {
             doGrabTicket();
@@ -554,6 +601,21 @@ void GrabController::maybeRequestPendingPrewarm(qint64 remainingMs)
     }
     m_pendingPrewarmed = true;
     emit preconnectTicketHostRequested();
+}
+
+int GrabController::averageRttMs() const
+{
+    return m_averageRttProvider ? qMax(0, m_averageRttProvider()) : 0;
+}
+
+qint64 GrabController::fixedTimeOptimizeLeadMs(int rttMs) const
+{
+    const GrabTicketSetting &setting = (*m_config).grabSetting;
+    if (rttMs <= 0 || setting.fixedTimeOptimize == EGRABTIMEOPTIMIZENONE) {
+        return 0;
+    }
+    const qint64 divisor = setting.fixedTimeOptimize == EGRABTIMEOPTIMIZEQUARTERRTT ? 4 : 2;
+    return qMin<qint64>(kMaxEarlyLeadMs, static_cast<qint64>(rttMs) / divisor);
 }
 
 QString GrabController::grabPromptHtml() const

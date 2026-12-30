@@ -42,6 +42,8 @@ private slots:
     void candidateSkippedMessagesAreAggregated();
     void pendingFixedTimePrewarmsConnection();
     void pendingFixedTimeGrabsWithoutLoginProbe();
+    void fixedTimeOptimizeStartsFirstQueryHalfRttEarly();
+    void earlyFixedTimeNotOnSaleRetriesOnceAfter100ms();
     void fixedTimeExpiredNeverStartsGrabbing();
     void stopStationFlowOnlyEmitsIntent();
     void stopStationFlowReportsFailuresAndBusy();
@@ -511,6 +513,111 @@ void FlowTest::pendingFixedTimeGrabsWithoutLoginProbe()
     QTRY_COMPARE_WITH_TIMEOUT(grab.state(), app::GrabState::Grabbing, 6000);
     QVERIFY(grab.isGrabbing());
     QCOMPARE(order.snapshotCalls, 1);
+}
+
+// 定时抢票优化：平均 RTT 2000ms 时「提前 1/2 RTT」应在目标时刻前 1000ms 发起首轮查询。
+void FlowTest::fixedTimeOptimizeStartsFirstQueryHalfRttEarly()
+{
+    ConfigData config;
+    config.userConfig.staFromCode = QStringLiteral("VNP");
+    config.userConfig.staToName = QStringLiteral("北京南");
+    config.grabSetting.fixedTimeGrab = true;
+    config.grabSetting.fixedTimeOptimize = EGRABTIMEOPTIMIZEHALFRTT;
+    const QDateTime now = QDateTime::currentDateTime();
+    const QDateTime target = now.addSecs(4);
+    const qint64 wallRemaining = now.msecsTo(target);
+    config.grabSetting.grabTicketDate = target.toString(QStringLiteral("MM-dd"));
+    config.grabSetting.grabTicketHour = target.time().hour();
+    config.grabSetting.grabTicketMinute = target.time().minute();
+    config.grabSetting.grabTicketSecond = target.time().second();
+
+    SelectionModel selection;
+    selection.setPassengers(QStringList{QStringLiteral("乘客甲")});
+    selection.setSeatTypes({QStringLiteral("二等座")});
+    const core::TrainIdentifyKey train(QStringLiteral("G1"),
+                                        QStringLiteral("北京南"),
+                                        QStringLiteral("上海虹桥"));
+    selection.setTrains(QList<core::TrainIdentifyKey>{train}, QSet<core::TrainIdentifyKey>{train});
+
+    FakeOrderFlowService order;
+    net::NetworkExecutor executor;
+    app::GrabController grab(&executor, &order, &config, &selection, nullptr);
+    grab.setAverageRttProvider([]() { return 2000; });
+
+    FlowConfirmation answer;
+    connect(&grab, &app::GrabController::confirmationRequested, &grab,
+            [&answer](const QString &, const QString &, FlowPromptStyle,
+                      const FlowConfirmation &onYes) { answer = onYes; });
+    int queryCount = 0;
+    connect(&grab, &app::GrabController::queryDue, &grab, [&queryCount]() { ++queryCount; });
+
+    QElapsedTimer clock;
+    clock.start();
+    grab.toggle();
+    answer(true);
+    QCOMPARE(grab.state(), app::GrabState::Pending);
+    QTRY_COMPARE_WITH_TIMEOUT(grab.state(), app::GrabState::Grabbing, 6000);
+    QCOMPARE(queryCount, 1);
+    // 目标时刻前约 1000ms 已进入抓票并发出首轮查询，且不会提前超过 1/2 RTT 太多。
+    QVERIFY(clock.elapsed() < wallRemaining - 200);
+    QVERIFY(clock.elapsed() > wallRemaining - 1700);
+    QVERIFY(grab.isEarlyFirstQueryPending());
+    grab.stopGrab();
+}
+
+// 提前首查尚未开售时仅补一次 100ms 延后查询，之后恢复刷票模式节拍。
+void FlowTest::earlyFixedTimeNotOnSaleRetriesOnceAfter100ms()
+{
+    ConfigData config;
+    config.userConfig.staFromCode = QStringLiteral("VNP");
+    config.userConfig.staToName = QStringLiteral("北京南");
+    config.grabSetting.fixedTimeGrab = true;
+    config.grabSetting.fixedTimeOptimize = EGRABTIMEOPTIMIZEHALFRTT;
+    const QDateTime target = QDateTime::currentDateTime().addSecs(3);
+    config.grabSetting.grabTicketDate = target.toString(QStringLiteral("MM-dd"));
+    config.grabSetting.grabTicketHour = target.time().hour();
+    config.grabSetting.grabTicketMinute = target.time().minute();
+    config.grabSetting.grabTicketSecond = target.time().second();
+
+    SelectionModel selection;
+    selection.setPassengers(QStringList{QStringLiteral("乘客甲")});
+    selection.setSeatTypes({QStringLiteral("二等座")});
+    const core::TrainIdentifyKey train(QStringLiteral("G1"),
+                                        QStringLiteral("北京南"),
+                                        QStringLiteral("上海虹桥"));
+    selection.setTrains(QList<core::TrainIdentifyKey>{train}, QSet<core::TrainIdentifyKey>{train});
+
+    FakeOrderFlowService order;
+    net::NetworkExecutor executor;
+    app::GrabController grab(&executor, &order, &config, &selection, nullptr);
+    grab.setAverageRttProvider([]() { return 1200; }); // 提前 600ms
+
+    FlowConfirmation answer;
+    connect(&grab, &app::GrabController::confirmationRequested, &grab,
+            [&answer](const QString &, const QString &, FlowPromptStyle,
+                      const FlowConfirmation &onYes) { answer = onYes; });
+    int queryCount = 0;
+    connect(&grab, &app::GrabController::queryDue, &grab, [&queryCount]() { ++queryCount; });
+
+    grab.toggle();
+    answer(true);
+    QTRY_COMPARE_WITH_TIMEOUT(queryCount, 1, 5000);
+    QVERIFY(grab.isEarlyFirstQueryPending());
+
+    grab.noteEarlyQueryNotOnSale(true);
+    grab.onRoundFinished();
+    QVERIFY(!grab.isEarlyFirstQueryPending());
+    QElapsedTimer retryClock;
+    retryClock.start();
+    QTRY_COMPARE_WITH_TIMEOUT(queryCount, 2, 600);
+    QVERIFY(retryClock.elapsed() >= 80);
+
+    // 补查机会只给一次：再报「尚未开售」也不得把下一拍压到 100ms。
+    grab.noteEarlyQueryNotOnSale(true);
+    grab.onRoundFinished();
+    QTest::qWait(300);
+    QCOMPARE(queryCount, 2);
+    grab.stopGrab();
 }
 
 // H1：过期日期/时刻必须阻止启动并给出可见错误，绝不退化成"立即开抢"或排到明年。
