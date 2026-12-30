@@ -67,6 +67,7 @@ PATHS = {
     "wxpage": "src/app/views/dialogs/settings/wxnotifysettingspage.cpp",
     "notifysvc": "src/app/services/notificationservice.cpp",
     "generalpage": "src/app/views/dialogs/settings/generalsettingspage.cpp",
+    "filterdialog": "src/app/views/dialogs/filterdialog.cpp",
     "grabpage": "src/app/views/dialogs/settings/grabsettingspage.cpp",
         "candpage": "src/app/views/dialogs/settings/candidatesettingspage.cpp",
     "schema": "src/core/config/config_schema.cpp",
@@ -316,11 +317,15 @@ def findings_from_texts(raw: dict[str, str]) -> list[str]:
     if "d1 == tourDate" not in cd_t or "d2 == d1" not in cd_t or "candidateDateDuplicateHint" not in cd_t:
         problems.append("candidatesettingspage.cpp: 重复日期提示须按 tourDate / 日期 1 真实规则校验（L62）")
 
-    # ---- L63：General 车型 FlowLayout 紧凑换行与 Notify/CDN QFormLayout 右对齐 ----
+    # ---- L63：筛选对话框车型 FlowLayout 紧凑换行与 Notify/CDN QFormLayout 右对齐 ----
+    fd_t = texts["filterdialog"]
     gp_t = texts["generalpage"]
-    if "class FlowLayout" not in gp_t or "typeFlow->addWidget(cbAll" not in gp_t \
-            or 'tr("时间同步")' not in gp_t:
-        problems.append("generalsettingspage.cpp: 车型须用 FlowLayout 紧凑换行排列（L63）")
+    if "class FlowLayout" not in fd_t or "typeFlow->addWidget(cbAll" not in fd_t:
+        problems.append("filterdialog.cpp: 车型须用 FlowLayout 紧凑换行排列（L63）")
+    if 'tr("时间同步")' not in gp_t:
+        problems.append("generalsettingspage.cpp: 一般设置页须保留时间同步分组（L63）")
+    if "trainTypeAllCb" in gp_t or "过滤同城站" in gp_t:
+        problems.append("generalsettingspage.cpp: 筛选分组已迁出一般设置页，不得回潮（L63）")
     mp_t = texts["mailpage"]
     if "QFormLayout" not in mp_t or "setLabelAlignment(Qt::AlignRight" not in mp_t \
             or "label->setAlignment(Qt::AlignRight" not in mp_t \
@@ -454,11 +459,15 @@ def selftest() -> bool:
         "wxpage": 'wxNotifyLabel->setObjectName(QStringLiteral("notifyTestStatus")); m_testTimer->setInterval(20 * 1000); setText(tr("已提交，未能确认送达状态")); ConfigWriteGuard g;',
         "notifysvc": 'void NotificationService::onWxNotifyStatus(const S &status) { if (!status.hasStatus) { emit wxNotifyStatus(m); return; } }',
         "generalpage": """
-            class FlowLayout : public QLayout {};
-            FlowLayout *typeFlow = new FlowLayout; typeFlow->addWidget(cbAll); new QGroupBox(tr("时间同步"));
+            new QGroupBox(tr("时间同步"));
+            QLineEdit *customLe = new QLineEdit;
             customLe->setReadOnly(true); customMusicClearButton; customHint; bool playMusic = true;
             QFileDialog::getOpenFileName(tab, tr("选择"), "./", tr("音频 (*.mp3 *.wav);;MP3 (*.mp3)"));
             if (fileName.isEmpty()) { return; }
+        """,
+        "filterdialog": """
+            class FlowLayout : public QLayout {};
+            FlowLayout *typeFlow = new FlowLayout; typeFlow->addWidget(cbAll);
         """,
         "grabpage": 'tr("接受增开列车（抢票）"); tr("抢票范围"); scopeLayout->addLayout(hlayout1); gbox->setLayout(vlayout1);',
         "candpage": '''tr("接受增开列车（候补）"); kCandidateSettingExtraEndHour, 24; const QSignalBlocker blockStart(sbox1); sbox1->setValue(a); sbox2->setValue(b);
@@ -542,6 +551,10 @@ def selftest() -> bool:
          "if (!status.hasStatus) { return; }"),
         ("M27 取消清空路径", "generalpage",
          "if (fileName.isEmpty()) { return; }", ""),
+        ("L63 筛选车型丢失FlowLayout", "filterdialog",
+         "typeFlow->addWidget(cbAll);", ""),
+        ("L63 筛选回潮一般设置页", "generalpage",
+         'new QGroupBox(tr("时间同步"));', 'new QGroupBox(tr("时间同步")); trainTypeAllCb;'),
         ("M28 增开列车塞回刷票模式", "grabpage",
          "scopeLayout->addLayout(hlayout1); gbox->setLayout(vlayout1);",
          "vlayout1->addLayout(hlayout1); gbox->setLayout(vlayout1);"),

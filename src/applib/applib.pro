@@ -79,6 +79,7 @@ SOURCES += \
     ../app/views/dialogs/seattypedialog.cpp \
     ../app/views/dialogs/selltimequerydialog.cpp \
     ../app/views/dialogs/frozentraindialog.cpp \
+    ../app/views/dialogs/filterdialog.cpp \
     ../app/views/dialogs/settingdialog.cpp \
     ../app/views/dialogs/settings/settingspage.cpp \
     ../app/views/dialogs/settings/generalsettingspage.cpp \
@@ -151,6 +152,7 @@ HEADERS += \
     ../../include/app/views/dialogs/seattypedialog.h \
     ../../include/app/views/dialogs/selltimequerydialog.h \
     ../../include/app/views/dialogs/frozentraindialog.h \
+    ../../include/app/views/dialogs/filterdialog.h \
     ../../include/app/views/dialogs/settingdialog.h \
     ../../include/app/views/dialogs/settings/settingspage.h \
     ../../include/app/views/dialogs/settings/generalsettingspage.h \

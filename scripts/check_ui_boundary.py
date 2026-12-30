@@ -13,7 +13,7 @@ TrainNoDialog::addTrain/addSelectedTrain、SeatDialog::getChoosed*，并以裸�
   * 对话框操作归 SelectionPanel：presenter 只拿值 / 发指令；
   * 设置页按页签拆成六个分区（app::SettingsPage 的子类），SettingDialog 退化为
     薄壳：只留一个 ConfigStore 成员、六个分区指针和几个转发接口；
-  * 车型显隐归「一般设置」分区所有，是 private + 只读快照，勾选框只能经
+  * 车型显隐归独立筛选对话框 FilterDialog 所有，是 private + 只读快照，勾选框只能经
     setTrainTypeVisible() 写；
   * F42：不再只盯 trainTypeShowVec 等少数名字——设置分区头里的任何 public
     数据成员、任何本地 QSettings/ConfigStore 构造都违规；MainWindow 的
@@ -368,8 +368,6 @@ def check_settings_shell(raw: str, header: bool) -> list[str]:
     if header:
         for lineno, name in public_data_members(code):
             findings.append(f"SettingDialog public data member at line {lineno}: {name}")
-        if "QVector<bool> visibleTrainTypes() const" not in code:
-            findings.append("visibleTrainTypes() read-only accessor is missing")
         if "core::ConfigService &m_settings" not in code:
             findings.append("SettingDialog needs one shared ConfigService member")
     else:
@@ -397,8 +395,8 @@ def check_settings_page(raw: str, header: bool, label: str,
     return findings
 
 
-def check_general_page(raw: str) -> list[str]:
-    """车型显隐归「一般设置」分区所有：写入只有 setTrainTypeVisible 一个口。"""
+def check_filter_dialog(raw: str) -> list[str]:
+    """车型显隐归独立筛选对话框所有：写入只有 setTrainTypeVisible 一个口。"""
     findings: list[str] = []
     code = strip_code(raw)
     if "void setTrainTypeVisible" not in code:
@@ -625,13 +623,20 @@ def main() -> int:
     for name in page_stems:
         targets.append((
             f"include/app/views/dialogs/settings/{name}.h",
-            (lambda t, n=name: check_settings_page(t, True, f"{n}.h")
-             + (check_general_page(t) if n == "generalsettingspage" else [])),
+            lambda t, n=name: check_settings_page(t, True, f"{n}.h"),
         ))
         targets.append((
             f"src/app/views/dialogs/settings/{name}.cpp",
             lambda t, n=name: check_settings_page(t, False, f"{n}.cpp"),
         ))
+    targets.append((
+        "include/app/views/dialogs/filterdialog.h",
+        lambda t: check_settings_page(t, True, "filterdialog.h") + check_filter_dialog(t),
+    ))
+    targets.append((
+        "src/app/views/dialogs/filterdialog.cpp",
+        lambda t: check_settings_page(t, False, "filterdialog.cpp", needs_store_ref=False),
+    ))
     targets.append((
         "include/app/shell/mainwindow.h", lambda t: check_mainwindow(t, True),
     ))
@@ -663,14 +668,15 @@ def main() -> int:
             f"src/app/views/dialogs/settings: expected >=50 shared ConfigService references, got {store_refs}")
     # 表驱动写法（typeBoxes 中 15 组 {checkbox, char}）同样保证全部车型开关
     # 只经 setTrainTypeVisible() 写入，不必强行拆成 15 段重复 connect。
-    general_path = root / "src/app/views/dialogs/settings/generalsettingspage.cpp"
-    general_code = general_path.read_text(encoding="utf-8", errors="replace") \
-        if general_path.exists() else ""
-    table_entries = len(re.findall(r"\{cb\w+,\s*'\w'\}", general_code))
-    if visibility_writes < 15 and table_entries < 15:
+    filter_path = root / "src/app/views/dialogs/filterdialog.cpp"
+    filter_code = filter_path.read_text(encoding="utf-8", errors="replace") \
+        if filter_path.exists() else ""
+    table_entries = len(re.findall(r"\{cb\w+,\s*'\w'\}", filter_code))
+    filter_writes = filter_code.count("setTrainTypeVisible(")
+    if filter_writes < 15 and table_entries < 15:
         violations.append(
-            f"src/app/views/dialogs/settings: expected >=15 checkbox writes via setTrainTypeVisible() "
-            f"or a 15-entry checkbox table, got {visibility_writes} / {table_entries}")
+            "src/app/views/dialogs/filterdialog.cpp: expected >=15 checkbox writes via "
+            f"setTrainTypeVisible() or a 15-entry checkbox table, got {filter_writes} / {table_entries}")
 
     if violations:
         print(f"UI BOUNDARY VIOLATIONS ({len(violations)})\n")

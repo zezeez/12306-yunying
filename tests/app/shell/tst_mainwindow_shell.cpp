@@ -33,6 +33,7 @@
 #include "app/shell/mainwindow.h"
 #include "app/shell/mainwindow_parts.h"
 #include "app/views/dialogs/logindialog.h"
+#include "app/views/dialogs/filterdialog.h"
 #include "app/views/dialogs/settingdialog.h"
 #include "app/views/dialogs/settings/candidatesettingspage.h"
 #include "app/views/dialogs/settings/generalsettingspage.h"
@@ -198,6 +199,7 @@ class ShellSmokeTest : public QObject
 private slots:
     void constructRestoresClampedGeometryAndShellContracts();
     void toastPositionsAtHostBottomCenterOnFirstShowAndQueue();
+    void filterEntrySitsBeforeRefreshAndOpensFilterDialog();
     void refreshLinkBusyShowsToastAndHasLargerHitArea();
     void toastPaymentRetryLinkUsesPaymentAction();
     void sessionExpiredReportsSessionLossAndRestoresLoginButton();
@@ -375,6 +377,65 @@ void ShellSmokeTest::toastPositionsAtHostBottomCenterOnFirstShowAndQueue()
     QVERIFY(label.pos() != QPoint(0, 0));
     QVERIFY(label.y() > host.height() / 2);
     host.hide();
+}
+
+void ShellSmokeTest::filterEntrySitsBeforeRefreshAndOpensFilterDialog()
+{
+    ConfigData config;
+    core::ConfigService configService;
+    core::LogBus logBus;
+    configService.setValue(core::kMainWindowGeometry, QByteArray());
+
+    net::NetworkExecutor executor;
+    NetMetrics metrics;
+    FakeSupportService support;
+    FakeLoginService login;
+    FakePayService pay;
+    FakeQueryService query;
+    FakeOrderFlowService orderFlow;
+
+    MainWindow window(&executor, &metrics, &logBus, &support, &login, &pay,
+                      &query, &orderFlow, &config, configService, nullptr);
+    window.show();
+
+    QPushButton *filterPb = nullptr;
+    QPushButton *refreshPb = nullptr;
+    for (QPushButton *b : window.findChildren<QPushButton *>(QStringLiteral("linkButton"))) {
+        if (b->text() == QStringLiteral("查看•修改筛选")) {
+            filterPb = b;
+        } else if (b->text() == QStringLiteral("刷新")) {
+            refreshPb = b;
+        }
+    }
+    QVERIFY(filterPb != nullptr);
+    QVERIFY(refreshPb != nullptr);
+    QCOMPARE(filterPb->objectName(), QStringLiteral("linkButton"));
+    QVERIFY(filterPb->minimumWidth() >= 50);
+    QVERIFY(filterPb->minimumHeight() >= 26);
+    QVERIFY(filterPb->cursor().shape() == Qt::PointingHandCursor);
+
+    // 入口与刷新按钮位于结果区同一标题行布局，且在刷新按钮之前。
+    QWidget *resultPanel = window.findChild<QWidget *>(QStringLiteral("resultPanel"));
+    QVERIFY(resultPanel != nullptr);
+    QLayout *headerLayout = nullptr;
+    for (QLayout *layout : resultPanel->findChildren<QLayout *>()) {
+        if (layout->indexOf(filterPb) >= 0 && layout->indexOf(refreshPb) >= 0) {
+            headerLayout = layout;
+            break;
+        }
+    }
+    QVERIFY(headerLayout != nullptr);
+    QVERIFY(headerLayout->indexOf(filterPb) < headerLayout->indexOf(refreshPb));
+
+    // 点击入口打开独立筛选对话框，一般设置页不再承载筛选分组。
+    FilterDialog *dialog = window.findChild<FilterDialog *>();
+    QVERIFY(dialog != nullptr);
+    QVERIFY(dialog->findChild<QCheckBox *>(QStringLiteral("trainTypeAllCb")) != nullptr);
+    QVERIFY(dialog->findChild<QLayout *>(QStringLiteral("trainTypeFlowLayout")) != nullptr);
+    filterPb->click();
+    QTRY_VERIFY_WITH_TIMEOUT(dialog->isVisible(), 3000);
+    dialog->hide();
+    window.hide();
 }
 
 void ShellSmokeTest::refreshLinkBusyShowsToastAndHasLargerHitArea()
@@ -1181,6 +1242,14 @@ void ShellSmokeTest::settingsPagesGridAndRightAlignedFormLayouts()
         page.build(&tabs);
         QWidget *root = tabs.widget(0);
         QVERIFY(root != nullptr);
+        // 筛选分组已移出一般设置页，单独由 FilterDialog 承载。
+        QVERIFY(root->findChild<QCheckBox *>(QStringLiteral("trainTypeAllCb")) == nullptr);
+        QVERIFY(root->findChild<QLayout *>(QStringLiteral("trainTypeFlowLayout")) == nullptr);
+    }
+
+    {
+        FilterDialog dialog(service, &config);
+        QWidget *root = &dialog;
         QCheckBox *allCb = root->findChild<QCheckBox *>(QStringLiteral("trainTypeAllCb"));
         QVERIFY(allCb != nullptr);
         QLayout *flow = root->findChild<QLayout *>(QStringLiteral("trainTypeFlowLayout"));

@@ -1648,7 +1648,8 @@ LogBus* + 1~3 个 `I*Service`。排队闭包一律**按值捕获接口指针**
   写入；写入仍只走 `ConfigStore::setValue()`，不再每次构造 `QSettings`。
 - **车型显隐封装**：`trainTypeShowVec` 由 public 字段改为 private
   `m_trainTypeShowVec` + `setTrainTypeVisible()` 写入口 + `visibleTrainTypes()`
-  只读快照；MainWindow 从 `settingDialog->trainTypeShowVec` 改为调用访问器。
+  只读快照；MainWindow 通过访问器读取。筛选分组随后从一般设置页独立为
+  `FilterDialog`，该封装与 `filterChanged` 一并归它所有。
 - **主窗口成员收口**：`MainWindow` 的成员块（原 116-158 行）全部移入
   `private`，外部只能经原有窄方法交互；构造接线仍在窗口内部完成。
 - **机器门禁**：新增 `scripts/check_ui_boundary.py` 并接入 `build.sh`，含 selftest：
@@ -2232,19 +2233,24 @@ Flow 渲染边界（审查第 13 条）：
   （`include/app/views/dialogs/settings/settingspage.h`）作为分区基类，只持三样
   东西：全设置页共用的那一个 `core::ConfigStore &m_settings`、已装载的
   `ConfigData *m_config`、以及 `app::NotificationService *m_notifications`。
-  六个分区分别是 `GeneralSettingsPage`（一般设置：车型筛选、出发时间、时间服务器、
-  提示音乐）、`GrabSettingsPage`（抢票设置）、`CandidateSettingsPage`（候补设置）、
-  `NotifySettingsPage`（邮件通知）、`WxNotifySettingsPage`（微信通知）、
-  `PaySettingsPage`（支付设置）。
+  六个分区分别是 `GeneralSettingsPage`（一般设置：时间服务器、提示音乐、主题与
+  匿名查询；车型/同城站/出发时间筛选已独立为 `FilterDialog`）、`GrabSettingsPage`
+  （抢票设置）、`CandidateSettingsPage`（候补设置）、`NotifySettingsPage`（邮件通知）、
+  `WxNotifySettingsPage`（微信通知）、`PaySettingsPage`（支付设置）。
 - **分区之间不互相持有、也不互相调用**：需要跨分区的事由 `SettingDialog` 编排。
   每个分区只认自己的控件——`shortRb`/`randomRb`/`fastIntervalRb`/`customRb` 归
   抢票分区，`candidateCB` 归候补分区，`emailTestMsgLa` 归邮件分区，
   `wxNotifyLabel` 归微信分区。原来这些控件是 `SettingDialog` 的 public 字段，
   谁都能拿到指针改。
-- **车型显隐归「一般设置」分区**：字头到显隐的映射只有
-  `GeneralSettingsPage::setTrainTypeVisible()` 一个写入口，向量是 private，
-  对外只给 `visibleTrainTypes()` 只读快照。`SettingDialog::visibleTrainTypes()`
-  转发给该分区，`MainWindow` 的调用点一字未改。
+- **车型显隐归独立筛选对话框**：字头到显隐的映射只有
+  `FilterDialog::setTrainTypeVisible()` 一个写入口，向量是 private，
+  对外只给 `visibleTrainTypes()` 只读快照；`MainWindow` 直接读取
+  `filterDialog->visibleTrainTypes()`。
+
+- **筛选独立成页**：车型显隐、过滤同城站与出发时间区间移入 `FilterDialog`，
+  入口为余票结果标题行 `refreshPb` 前的「查看•修改筛选」链接按钮；
+  `filterChanged` 由 `FilterDialog` 发出，主窗口据此重过滤最近一次结果，
+  「调整」链接与 `filterAdjustRequested` 也统一打开该对话框。
 - **时间服务器对时信号走转发**：分区发 `GeneralSettingsPage::timeSyncRequested()`，
   `SettingDialog` 用信号到信号转发成自己的 `timeSyncRequested()`，
   `MainWindow` 那一端仍只认 `SettingDialog`——应用级动作不泄漏到分区。

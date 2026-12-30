@@ -33,6 +33,7 @@
 #include "lib/ntp/include/ntp.h"
 
 class SettingDialog;
+class FilterDialog;
 class SellTimeQueryDialog;
 class FrozenTrainDialog;
 class BarChartView;
@@ -230,6 +231,8 @@ private:
     // I84：状态栏账号与 CDN 摘要。
     QString currentAccount() const;
     void refreshCdnStatus();
+    // 打开独立的筛选条件对话框（结果区入口与“调整筛选”链接共用）。
+    void showFilterDialog();
 
     // 组件与依赖只由窗口自己接线；外部只能通过上面的窄方法与之交互。
     Ui::MainWindow *ui;
@@ -314,6 +317,7 @@ private:
     bool m_logUserVisible = true;
 
     SettingDialog *settingDialog = nullptr;
+    FilterDialog *filterDialog = nullptr;
     SellTimeQueryDialog *selltimeDialog = nullptr;
     FrozenTrainDialog *frozenTrainDialog = nullptr;
 

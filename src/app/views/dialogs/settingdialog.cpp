@@ -84,8 +84,6 @@ void SettingDialog::setUp()
             this, &SettingDialog::optionalSettingChanged);
     connect(m_payPage, &app::PaySettingsPage::optionalSettingChanged,
             this, &SettingDialog::optionalSettingChanged);
-    connect(m_generalPage, &app::GeneralSettingsPage::filterChanged,
-            this, &SettingDialog::filterChanged);
     connect(m_cdnPage, &app::CdnSettingsPage::cdnConfigChanged,
             this, &SettingDialog::cdnConfigChanged);
     connect(m_cdnPage, &app::CdnSettingsPage::cdnEnabledFromOff,
@@ -407,11 +405,6 @@ void SettingDialog::requestCdnNodeLocations()
     if (m_cdnPage != nullptr) {
         m_cdnPage->requestLocationsForPending();
     }
-}
-
-QVector<bool> SettingDialog::visibleTrainTypes() const
-{
-    return m_generalPage != nullptr ? m_generalPage->visibleTrainTypes() : QVector<bool>();
 }
 
 void SettingDialog::setGrabFixedTimeLocked(bool pending, bool grabbing)

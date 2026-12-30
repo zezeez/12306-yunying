@@ -4,7 +4,6 @@
 #include <QDialog>
 #include <QMap>
 #include <QStringList>
-#include <QVector>
 
 #include "core/config/config_service.h"
 #include "net/contracts/cdn_apply_result.h"
@@ -48,8 +47,6 @@ public:
     // 邮件/微信通知/候补结束这几类网络事件由各设置分区自己订阅。
     void wireServiceEvents();
 
-    // 车次类型显隐以只读快照交给表格，控件状态不再被外部反向读取。
-    QVector<bool> visibleTrainTypes() const;
     // M6：定时抢票排队/抢票中同步设置页锁定提示。
     void setGrabFixedTimeLocked(bool pending, bool grabbing);
 
@@ -90,8 +87,6 @@ signals:
 
     // 候补/支付开关变了：主窗口据此刷新抢票清单里的只读状态。
     void optionalSettingChanged();
-    // M16：筛选条件变更，主窗口据此即时重过滤最近一次结果。
-    void filterChanged();
 
     // 匿名查询从关切到开：主窗口投递一次匿名引导到网络线程。
     void anonymousQueryEnabled();

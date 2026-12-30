@@ -1229,6 +1229,8 @@ def fx_ui_boundary() -> None:
         "src/app/presentation/querypresenter.cpp",
         "include/app/views/dialogs/settingdialog.h",
         "src/app/views/dialogs/settingdialog.cpp",
+        "include/app/views/dialogs/filterdialog.h",
+        "src/app/views/dialogs/filterdialog.cpp",
         "include/app/views/dialogs/settings/settingspage.h",
         "src/app/views/dialogs/settings/settingspage.cpp",
         "include/app/shell/mainwindow.h",

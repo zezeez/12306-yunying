@@ -3,6 +3,7 @@
 #include "app/charts/barchart.h"
 #include "app/charts/linechart.h"
 #include "app/views/dialogs/settingdialog.h"
+#include "app/views/dialogs/filterdialog.h"
 #include "app/views/dialogs/selltimequerydialog.h"
 #include "app/views/dialogs/frozentraindialog.h"
 #include "lib/ntp/include/ntp.h"
@@ -213,11 +214,14 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     grabTicketPb->setMinimumHeight(38);
     grabTicketPb->setToolTip(tr("开始/停止抢票（Ctrl+Enter）"));
 
+    // 筛选条件从一般设置独立成单独对话框，入口位于余票结果标题行。
+    filterDialog = new FilterDialog(m_configService, m_config, this);
+
     // 表格视图、模型、代理与右键菜单都归 TrainTableController，主窗口只摆放视图。
     m_selection = new SelectionPanel(m_executor, m_queryService, m_orderFlow, m_config, m_configService, this, this);
     m_table = new app::TrainTableController(m_selection, m_config, m_logBus, this);
     m_table->setShowTypesProvider([this]() {
-        return settingDialog != nullptr ? settingDialog->visibleTrainTypes() : QVector<bool>();
+        return filterDialog != nullptr ? filterDialog->visibleTrainTypes() : QVector<bool>();
     });
     m_table->setGrabActiveChecker([this]() { return m_grab != nullptr && m_grab->isActive(); });
     m_table->setShowPriceProvider([this]() { return m_showTicketPrice; });
@@ -225,11 +229,8 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
         showToast({message, core::FeedbackSeverity::Warning, false});
         statusBar()->showMessage(message, 8000);
     });
-    connect(m_table, &app::TrainTableController::filterAdjustRequested, this, [this]() {
-        if (settingDialog != nullptr) {
-            settingDialog->showSettingsPage(QStringLiteral("general"));
-        }
-    });
+    connect(m_table, &app::TrainTableController::filterAdjustRequested,
+            this, &MainWindow::showFilterDialog);
     m_stopStations = new app::StopStationFlow(m_executor, m_queryService, m_config, this);
     m_stopStations->setSelectionReader([this]() { return m_table->selectedStopStationArgs(); });
     m_table->setStopStationBusyChecker([this]() {
@@ -750,8 +751,8 @@ void MainWindow::connectDialogSignals()
             [this](const QString &mode) {
                 app::theme::applyTheme(*qApp, app::theme::modeFromSetting(mode), m_logBus);
             });
-    // M16：设置页改筛选条件后即时重过滤，不再让用户手动再点一次查询。
-    connect(settingDialog, &SettingDialog::filterChanged, this, [this]() {
+    // M16：筛选对话框改条件后即时重过滤，不再让用户手动再点一次查询。
+    connect(filterDialog, &FilterDialog::filterChanged, this, [this]() {
         if (!m_hasLastQueryResult || m_querySession.roundActive() || isTicketFlowBusy()) {
             return;
         }
@@ -761,6 +762,16 @@ void MainWindow::connectDialogSignals()
             }
         });
     });
+}
+
+void MainWindow::showFilterDialog()
+{
+    if (filterDialog == nullptr) {
+        return;
+    }
+    filterDialog->show();
+    filterDialog->raise();
+    filterDialog->activateWindow();
 }
 
 void MainWindow::setUp()
@@ -1156,6 +1167,14 @@ void MainWindow::createCentralWidget()
     resultTitle->setObjectName(QStringLiteral("resultPanelTitle"));
     m_resultSummary = new QLabel(tr("尚未查询"));
     m_resultSummary->setObjectName(QStringLiteral("resultSummary"));
+    QPushButton *filterPb = new QPushButton(tr("查看•修改筛选"));
+    filterPb->setObjectName(QStringLiteral("linkButton"));
+    // 与刷新按钮同款链接按钮热区与键盘可聚焦轮廓。
+    filterPb->setMinimumSize(56, 28);
+    filterPb->setCursor(Qt::PointingHandCursor);
+    filterPb->setToolTip(tr("查看或修改车型、同城站与出发时间筛选条件"));
+    filterPb->setAccessibleName(tr("查看•修改筛选"));
+    connect(filterPb, &QPushButton::clicked, this, &MainWindow::showFilterDialog);
     QPushButton *refreshPb = new QPushButton(tr("刷新"));
     refreshPb->setObjectName(QStringLiteral("linkButton"));
     // L42：链接样式按钮也保证足够的点击热区与键盘可聚焦轮廓。
@@ -1167,6 +1186,7 @@ void MainWindow::createCentralWidget()
     resultHeader->addWidget(resultTitle);
     resultHeader->addWidget(m_resultSummary);
     resultHeader->addStretch();
+    resultHeader->addWidget(filterPb);
     resultHeader->addWidget(refreshPb);
     resultLayout->addLayout(resultHeader);
 
@@ -1395,7 +1415,7 @@ void MainWindow::createCentralWidget()
     resultLayout->addWidget(m_table->viewHost(), 1);
 
     // P1-32：结果被筛选过滤掉车次时常驻提示，写明隐藏趟数与具体条件，
-    // 并给"调整"链接直达设置页筛选分组；由 present() 的返回值驱动显隐与文案。
+    // 并给"调整"链接直达独立筛选对话框；由 present() 的返回值驱动显隐与文案。
     m_filterAppliedLabel = new QLabel(tr("筛选条件已应用"));
     m_filterAppliedLabel->setObjectName(QStringLiteral("filterAppliedLabel"));
     m_filterAppliedLabel->setAlignment(Qt::AlignCenter);
@@ -1407,8 +1427,8 @@ void MainWindow::createCentralWidget()
     m_filterAppliedLabel->setFocusPolicy(Qt::TabFocus);
     connect(m_filterAppliedLabel, &QLabel::linkActivated, this,
             [this](const QString &link) {
-                if (link == QLatin1String("adjust") && settingDialog != nullptr) {
-                    settingDialog->showSettingsPage(QStringLiteral("general"));
+                if (link == QLatin1String("adjust")) {
+                    showFilterDialog();
                 }
             });
     m_filterAppliedLabel->hide();
