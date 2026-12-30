@@ -2740,14 +2740,17 @@ void MainWindow::formatWithColorOutput(const QString &output, const QColor color
 
 void MainWindow::about()
 {
-    // L75：去掉 &&、半角句号与“仅限个人使用”（与 README 的 GPL-3.0 声明保持一致），邮箱支持点击。
+    // 关于对话框：项目简介、免责声明、开源许可证与仓库地址，外链支持鼠标与键盘打开。
     const QString text = tr(
-        "<p>云映客户端版本 %1</p>"
-        "<p>本程序基于 GPL-3.0 协议开源，使用与分发请遵守开源许可证约定（官网：<a href=\"https://www.op9.top\">云映</a>）。</p>"
-        "<p>本软件由个人利用业余时间开发，作者承诺不会通过软件上传或存储任何个人隐私信息，也不会通过软件非法获利，请放心使用。</p>"
-        "<p>获取帮助与问题反馈：<a href=\"mailto:gethelp@88.com\">gethelp@88.com</a></p>")
-        .arg(QStringLiteral(THISVERSION));
-    QMessageBox box(QMessageBox::Information, tr("关于云映"), text, QMessageBox::Ok, this);
+        "<p>云映 12306 桌面客户端，基于 Qt 6 与 C++17 构建，"
+        "提供查票、选座、抢票、候补与支付等行程协助能力。</p>"
+        "<p>本项目非 12306 官方客户端，仅供学习与技术交流；"
+        "请遵守 12306 服务条款及相关法律法规，规范使用。</p>"
+        "<p>开源许可证：GNU General Public License v3.0（GPL-3.0），"
+        "详见 <a href=\"https://www.gnu.org/licenses/gpl-3.0.html\">许可证全文</a>。</p>"
+        "<p>项目地址：<a href=\"https://github.com/zezeez/12306-yunying/\">"
+        "https://github.com/zezeez/12306-yunying/</a></p>");
+    QMessageBox box(QMessageBox::Information, tr("关于云映 12306 客户端"), text, QMessageBox::Ok, this);
     if (QLabel *label = box.findChild<QLabel *>(QStringLiteral("qt_msgbox_label"))) {
         label->setOpenExternalLinks(true);
         label->setTextInteractionFlags(Qt::LinksAccessibleByMouse | Qt::LinksAccessibleByKeyboard);

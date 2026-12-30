@@ -1132,7 +1132,7 @@ void ShellSmokeTest::paymentFailureAndAboutUseUserFacingText()
         QVERIFY2(!a->text().contains(QStringLiteral("...")), qPrintable(a->text()));
     }
 
-    // L75：关于对话框文案与 GPL-3.0 一致、无字面 && / 半角句号，mailto 可点击。
+    // L75：关于对话框给出许可证与项目地址、不再保留旧文案，外链可点击。
     bool aboutChecked = false;
     QTimer timer;
     timer.setSingleShot(true);
@@ -1145,12 +1145,16 @@ void ShellSmokeTest::paymentFailureAndAboutUseUserFacingText()
             QLabel *label = box->findChild<QLabel *>(QStringLiteral("qt_msgbox_label"));
             if (label != nullptr) {
                 const QString html = label->text();
-                aboutChecked = html.contains(QStringLiteral("mailto:gethelp@88.com"))
+                aboutChecked = html.contains(QStringLiteral(
+                                   "https://github.com/zezeez/12306-yunying/"))
+                               && html.contains(QStringLiteral("项目地址"))
+                               && html.contains(QStringLiteral("非 12306 官方客户端"))
+                               && html.contains(QStringLiteral("开源许可证"))
                                && html.contains(QStringLiteral("GPL-3.0"))
-                               && html.contains(QStringLiteral("获取帮助与问题反馈"))
                                && !html.contains(QStringLiteral("&&"))
-                               && !html.contains(QStringLiteral("仅限于个人使用"))
-                               && !html.contains(QStringLiteral("使用."));
+                               && !html.contains(QStringLiteral("gethelp@88.com"))
+                               && !html.contains(QStringLiteral("op9.top"))
+                               && !html.contains(QStringLiteral("THISVERSION"));
                 QVERIFY(label->openExternalLinks());
             }
             box->close();

@@ -28,8 +28,16 @@ from pathlib import Path
 
 
 def strip_comments(text: str) -> str:
-    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
-    return re.sub(r"//[^\n]*", "", text)
+    # 保留字符串字面量中的 //（例如关于对话框里的 https:// 项目地址），只剥真实注释。
+    token = re.compile(
+        r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|/\*.*?\*/|//[^\n]*',
+        flags=re.S)
+
+    def replace(match: re.Match) -> str:
+        lit = match.group(0)
+        return "" if lit.startswith("/*") or lit.startswith("//") else lit
+
+    return token.sub(replace, text)
 
 
 def function_body(text: str, signature: str) -> str:
@@ -368,12 +376,16 @@ def findings_from_texts(raw: dict[str, str]) -> list[str]:
     if ".toHtmlEscaped()" not in gph:
         problems.append("grabcontroller.cpp grabPromptHtml(): 所有插值字段须 toHtmlEscaped（L74）")
 
-    # ---- L75：关于对话框措辞、全角标点与 mailto ----
+    # ---- L75：关于对话框新文案、可点击项目地址与旧文案清除 ----
     ab_b = function_body(mw_t, "void MainWindow::about")
-    if not all(tok in ab_b for tok in ("GPL-3.0", "mailto:gethelp@88.com", "获取帮助与问题反馈")):
-        problems.append("mainwindow.cpp about(): 须与 GPL-3.0 一致并含 mailto 与获取帮助文案（L75）")
-    if "&&" in ab_b or "仅限于个人使用" in ab_b or "使用." in ab_b:
-        problems.append("mainwindow.cpp about(): 不得含字面 &&、半角句号或仅限个人使用旧措辞（L75）")
+    if not all(tok in ab_b for tok in (
+            "https://github.com/zezeez/12306-yunying/", "项目地址",
+            "非 12306 官方客户端", "GPL-3.0", "开源许可证")):
+        problems.append("mainwindow.cpp about(): 须含项目地址、免责声明与许可证（L75）")
+    if "&&" in ab_b or any(old in ab_b for old in (
+            "gethelp@88.com", "op9.top", "THISVERSION", "仅限个人使用", "隐私信息",
+            "云映客户端版本", "本程序基于 GPL-3.0 协议开源", "使用与分发请遵守开源许可证约定")):
+        problems.append("mainwindow.cpp about(): 不得含字面 && 或任何旧版关于文案（L75）")
 
     # ---- L48：LogBus 结构化级别驱动只看错误过滤 ----
     if "LevelError" not in texts["bus_h"] or "int level" not in texts["bus_h"]:
@@ -517,7 +529,7 @@ def selftest() -> bool:
             }
             void menus() { action = new QAction(tr("&退出…"), this); action->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Q)); }
             void MainWindow::about() {
-                tr("<p>本程序基于 GPL-3.0 协议开源。</p>\n<p>获取帮助与问题反馈：<a href=\"mailto:gethelp@88.com\">gethelp@88.com</a></p>");
+                tr("<p>云映 12306 桌面客户端，非 12306 官方客户端，仅供学习与技术交流。</p>\n<p>开源许可证：GNU GPL-3.0。</p>\n<p>项目地址：<a href=\\"https://github.com/zezeez/12306-yunying/\\">https://github.com/zezeez/12306-yunying/</a></p>");
             }
         """,
         "logindlg": 'const QString reason = tr("当前登录状态暂不接受该操作，请稍后重试");',
@@ -583,7 +595,8 @@ def selftest() -> bool:
         ("L67 登录拼event", "logindlg", "当前登录状态暂不接受该操作", "当前登录状态不接受该操作（%1）"),
         ("L74 恢复删左括号", "grabctrl", "trainSummaries.append(core::trainKeyText(train[i]));", "trainSummaries.append(core::trainKeyText(train[i]).remove('('));"),
         ("L74 去掉HTML转义", "grabctrl", "date.toHtmlEscaped()", "date"),
-        ("L75 恢复仅限个人使用", "mw", "GPL-3.0 协议开源", "仅限于个人使用 GPL-3.0"),
+        ("L75 恢复旧帮助邮箱", "mw", "项目地址：", "获取帮助与问题反馈：<a href=\"mailto:gethelp@88.com\">gethelp@88.com"),
+        ("L75 删掉许可证", "mw", "开源许可证：GNU GPL-3.0。", "仅限学习与交流。"),
         ("L48 改回中文词猜错误", "logdock", "return level >= core::LogBus::LevelError", "return line.contains(QStringLiteral(\"失败\"))"),
         ("回归用例被删必红2", "tests_shell", "paymentFailureUserTextChineseMapping", "removedAnotherRegressionTest"),
     ]
