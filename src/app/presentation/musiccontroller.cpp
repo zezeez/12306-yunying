@@ -28,21 +28,22 @@ MusicController::MusicController(const ConfigData *config, QObject *parent)
     // T10：到点只停止，不通过 toggle() 重新起播；出错时同步停掉自动停止定时器。
     connect(m_stopTimer, &QTimer::timeout, this, &MusicController::stopMusic);
 
-    // 解码/源错误：复位“正在播放”标志并发出可诊断事实，避免按钮停在“停止音乐”。
+    // 解码/源错误：只在确实处于播放态时上报。构造期不预加载音源，避免首次启动
+    // 因预设文件缺失/后端初始化失败而在用户未播放时弹出失败提示；未播放时的
+    // 迟到错误也不应打断界面。播放态出错则复位标志，避免按钮停在“停止音乐”。
     connect(m_player, &QMediaPlayer::errorOccurred, this,
             [this](QMediaPlayer::Error error, const QString &errorString) {
                 Q_UNUSED(error)
-                m_stopTimer->stop();
-                if (m_playing) {
-                    m_playing = false;
-                    emit playingChanged(false);
+                if (!m_playing) {
+                    return;
                 }
+                m_stopTimer->stop();
+                m_playing = false;
+                emit playingChanged(false);
                 emit playbackFailed(errorString.isEmpty() ? tr("提示音乐播放失败")
                                                           : tr("提示音乐播放失败：%1")
                                                                 .arg(errorString));
             });
-
-    m_player->setSource(QUrl::fromLocalFile(resolvedMusicPath()));
 }
 
 MusicController::~MusicController()

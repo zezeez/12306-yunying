@@ -12,6 +12,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
+#include <QMediaPlayer>
 #include <QPlainTextEdit>
 #include <QToolButton>
 #include <QPushButton>
@@ -39,6 +40,7 @@
 
 #include <memory>
 
+#include "app/presentation/musiccontroller.h"
 #include "app/services/qti18n.h"
 #include "app/services/theme.h"
 #include "app/views/delegates/buttondelegate.h"
@@ -336,6 +338,8 @@ private slots:
     void buttonDelegateTooltipsAndHoverPressedSelectedColorsWork();
     void payMultiAreaLabelSelectionSyncsPropertyAndAccessibility();
     void selectionDialogsShowGrabLockHintAndStrategyNextRoundTooltips();
+    // 首次启动未播放音乐时不得预加载音源或弹出播放失败提示。
+    void musicControllerStaysSilentUntilPlaybackRequested();
     // I93：QSS 资源在控件测试中加载且无解析警告，关键 ID/无障碍/DPI 契约成立。
     void qssLoadsKeySelectorsWithoutParseWarnings();
     // M30/I90/I91：时延图左新（0）右旧（8）、Y 水平网格、摘要与最大值定标。
@@ -3422,6 +3426,29 @@ void TstWidgets::darkThemeResourceAndApplySwitch()
     QFile light(QStringLiteral(":/res/main.qss"));
     QVERIFY(light.open(QFile::ReadOnly));
     qApp->setStyleSheet(QString::fromUtf8(light.readAll()));
+}
+
+void TstWidgets::musicControllerStaysSilentUntilPlaybackRequested()
+{
+    ConfigData config;
+    config.generalSetting.customMusic = true;
+    config.generalSetting.customMusicPath =
+        QDir(QDir::tempPath()).filePath(QStringLiteral("yunying-no-such-music.mp3"));
+    app::MusicController music(&config);
+    QMediaPlayer *player = music.findChild<QMediaPlayer *>();
+    QVERIFY(player != nullptr);
+    QCOMPARE(player->source(), QUrl());
+
+    QSignalSpy failed(&music, &app::MusicController::playbackFailed);
+    QTest::qWait(100);
+    QCOMPARE(failed.count(), 0);
+    QVERIFY(!music.isPlaying());
+
+    // 用户真正请求播放时，文件缺失仍必须给出失败事实。
+    music.toggle();
+    QCOMPARE(failed.count(), 1);
+    QVERIFY(!music.isPlaying());
+    QVERIFY(player->source().isEmpty());
 }
 
 int main(int argc, char *argv[])
