@@ -74,17 +74,11 @@ jobs:
       run: |
         qmake .
     
-    - name: Build on Windows
-      if: runner.os == 'Windows'
-      run: nmake
-
-    - name: Build on MacOs
-      if: runner.os == 'macOS'
-      run: make
-
-    - name: Build on Linux
-      if: runner.os == 'Linux'
-      run: make
+    # 并行数 = runner 核心数：Linux nproc / macOS sysctl -n hw.logicalcpu /
+    # Windows NUMBER_OF_PROCESSORS + jom /J。三平台共用 scripts/ci_build.sh。
+    - name: Build (parallel, jobs = cores)
+      shell: bash
+      run: bash scripts/ci_build.sh build
 
     # 全部静态门禁。清单只有一份（scripts/gates.txt），本地与 CI 跑的是同一批，
     # 不会再出现"本地拦得住、CI 放行"的漂移（评审 finding 13）。
@@ -98,14 +92,7 @@ jobs:
       shell: bash
       run: python3 scripts/run_gates.py
 
-    - name: Run unit tests on Windows
-      if: runner.os == 'Windows'
-      run: nmake check
-
-    - name: Run unit tests on macOS
-      if: runner.os == 'macOS'
-      run: make check
-
-    - name: Run unit tests on Linux
-      if: runner.os == 'Linux'
-      run: make check
+    # 测试串行：套件间共享固定端口与缓存目录，不能并行跑。
+    - name: Run unit tests
+      shell: bash
+      run: bash scripts/ci_build.sh check

@@ -80,23 +80,16 @@ jobs:
       - name: Configure with qmake
         run: qmake . CONFIG+=Release
 
-      - name: Build (Windows)
-        if: runner.os == 'Windows'
-        run: nmake
-
-      - name: Build (Unix)
-        if: runner.os != 'Windows'
-        run: make
+      # 与 build.yml 共用 scripts/ci_build.sh：并行数 = 核心数。
+      - name: Build (parallel, jobs = cores)
+        shell: bash
+        run: bash scripts/ci_build.sh build
 
       # 与 build.yml 完全一致：qmake 的 testcase CONFIG 原生生成 check target，
-      # 三平台都跑单测（Linux/macOS make、Windows nmake），失败即非零退出码。
-      - name: Run unit tests (Windows)
-        if: runner.os == 'Windows'
-        run: nmake check
-
-      - name: Run unit tests (Unix)
-        if: runner.os != 'Windows'
-        run: make check
+      # 三平台都跑单测（串行，避免套件间共享端口/缓存冲突），失败即非零退出码。
+      - name: Run unit tests
+        shell: bash
+        run: bash scripts/ci_build.sh check
 
   build-and-publish-linux-appimage:
     needs: verify
@@ -190,8 +183,7 @@ jobs:
           qmake . CONFIG+=Release
 
       - name: Build on Linux
-        run: |
-          make
+        run: bash scripts/ci_build.sh build
 
       - name: "⚙️ Install linuxdeploy"
         run: |
@@ -335,8 +327,8 @@ jobs:
         run: |
           qmake .
       - name: Build on Windows
-        run: |
-          nmake
+        shell: bash
+        run: bash scripts/ci_build.sh build
 
       - name: Package Project
         shell: pwsh
@@ -448,8 +440,7 @@ jobs:
           qmake . CONFIG+=release QMAKE_APPLE_DEVICE_ARCHS="x86_64 arm64"
 
       - name: Build on Macos
-        run: |
-          make
+        run: bash scripts/ci_build.sh build
 
       - name: Package Project
         run: |
