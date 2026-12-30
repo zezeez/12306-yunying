@@ -57,7 +57,9 @@ def findings_from_texts(texts: dict[str, str]) -> list[str]:
 
     # M19（清单显隐推导与提示；按钮位置按用户要求保留在清单内，不作约束）+ I80
     sync = function_body(mw, "void MainWindow::syncListPanelVisibility")
-    if not sync or "m_listPanel->setVisible(m_listUserVisible && !compact)" not in sync \
+    if not sync or "const bool listShouldShow = m_listUserVisible && !compact" not in sync \
+            or "m_listPanel->setVisible(listShouldShow)" not in sync \
+            or "m_compactGrabPb->setVisible(!listShouldShow)" not in sync \
             or "m_listToggle->setChecked(m_listUserVisible)" not in sync \
             or "已折叠（窄窗口）" not in sync or "showToast" not in sync:
         problems.append("mainwindow.cpp syncListPanelVisibility(): 须按宽度+偏好统一推导并给折叠文案/Toast（M19/I80）")
@@ -160,7 +162,9 @@ def selftest() -> bool:
     good = {
         "mainwindow": """
             void MainWindow::syncListPanelVisibility(bool allowToast) {
-                m_listPanel->setVisible(m_listUserVisible && !compact);
+                const bool listShouldShow = m_listUserVisible && !compact;
+                m_listPanel->setVisible(listShouldShow);
+                m_compactGrabPb->setVisible(!listShouldShow);
                 m_listToggle->setChecked(m_listUserVisible);
                 m_listToggle->setText(compact ? tr("抢票清单·已折叠（窄窗口）") : tr("抢票清单"));
                 showToast(m);

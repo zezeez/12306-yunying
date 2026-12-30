@@ -2939,3 +2939,15 @@ Flow 渲染边界（审查第 13 条）：
 - **回归**：`tst_shell` 新增 `listPanelStaysExpandedAtDefaultWidth`，预置
   `kMainWindowListVisible=true` 与 1200 宽几何后构造 `MainWindow`，验证清单展开且
   开关文案不含“已折叠”。
+
+### 第七十一批：修复启动时两个「开始抢票」按钮
+
+- **根因**：`MainWindow::syncListPanelVisibility()` 用 `m_listPanel->isVisible()` 决定顶栏
+  `m_compactGrabPb` 的显隐；`restoreUiState()` 期间主窗口尚未 `show()`，子部件
+  `isVisible()` 恒为 false，于是顶栏紧凑按钮被错误显示，随后主窗口显示时右侧清单内
+  的主按钮也可见，出现两个「开始抢票」。
+- **修复**：用逻辑显隐 `listShouldShow = m_listUserVisible && !compact` 同时驱动
+  `m_listPanel` 与 `m_compactGrabPb`（严格互斥），不再读取尚未 show 的子部件
+  `isVisible()`。同步更新 `check_layout_responsive.py` 与 `selftest_gates.py` 断言。
+- **回归**：`tst_shell` 的 `listPanelStaysExpandedAtDefaultWidth` 与
+  `compactRefreshHintAndToolMenu` 均断言可见的抢票主按钮数恒为 1。

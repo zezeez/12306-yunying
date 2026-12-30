@@ -1461,6 +1461,14 @@ void ShellSmokeTest::compactRefreshHintAndToolMenu()
     QVERIFY2(listToggle->text().contains(QStringLiteral("已折叠（窄窗口）")),
              qPrintable(listToggle->text()));
     QVERIFY(!listPanel->isVisibleTo(&window));
+    int visibleGrabButtons = 0;
+    for (QPushButton *pb : window.findChildren<QPushButton *>()) {
+        if (pb->objectName() == QLatin1String("primaryButton")
+            && pb->text().contains(QStringLiteral("抢票")) && pb->isVisibleTo(&window)) {
+            ++visibleGrabButtons;
+        }
+    }
+    QCOMPARE(visibleGrabButtons, 1);
     QLabel *refreshHint = window.findChild<QLabel *>(QStringLiteral("refreshHint"));
     QVERIFY(refreshHint != nullptr && !refreshHint->isHidden());
 }
@@ -1803,6 +1811,15 @@ void ShellSmokeTest::listPanelStaysExpandedAtDefaultWidth()
     QVERIFY2(!listToggle->text().contains(QStringLiteral("已折叠")),
              qPrintable(listToggle->text()));
     QVERIFY(listPanel->isVisibleTo(&window));
+    // 清单展开时顶栏紧凑按钮必须让位，避免同时出现两个「开始抢票」。
+    int visibleGrabButtons = 0;
+    for (QPushButton *pb : window.findChildren<QPushButton *>()) {
+        if (pb->objectName() == QLatin1String("primaryButton")
+            && pb->text().contains(QStringLiteral("抢票")) && pb->isVisibleTo(&window)) {
+            ++visibleGrabButtons;
+        }
+    }
+    QCOMPARE(visibleGrabButtons, 1);
 }
 
 void ShellSmokeTest::networkFacadeForwardsRealImplSignals()

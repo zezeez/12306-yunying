@@ -2194,7 +2194,7 @@ void MainWindow::syncListPanelVisibility(bool allowToast)
     // M19：统一由“窗口宽度 + 用户偏好”推导清单显隐，避免 restoreGeometry 期间
     // resizeEvent 与用户偏好回写顺序不一致。开关保持勾选表达用户偏好，
     // 窄窗折叠状态由文案/tooltip 显式呈现（I80）。
-    // UI-9：紧凑阈值按字体高度与查询条实际 sizeHint 推导，而不是写死 1100px。
+    // UI-9：紧凑阈值按字体相对默认字体的比例推导，避免固定像素在大字体下挤压。
     const int compactWidth = compactWidthThreshold();
     // H8：窄窗默认折叠，但用户可在顶栏显式展开；展开后顶栏主按钮自动让位。
     if (width() >= compactWidth) {
@@ -2203,12 +2203,15 @@ void MainWindow::syncListPanelVisibility(bool allowToast)
     const bool compact = width() < compactWidth && !m_listForceExpanded;
     const bool wasPanelVisible = m_listPanel != nullptr && m_listPanel->isVisible();
     m_listAutoCollapsed = compact && m_listUserVisible;
+    const bool listShouldShow = m_listUserVisible && !compact;
 
     if (m_listPanel != nullptr) {
-        m_listPanel->setVisible(m_listUserVisible && !compact);
+        m_listPanel->setVisible(listShouldShow);
     }
     if (m_compactGrabPb != nullptr) {
-        m_compactGrabPb->setVisible(!m_listPanel->isVisible());
+        // 用逻辑显隐而不是 m_listPanel->isVisible()：restoreUiState() 期间主窗口
+        // 尚未 show()，子部件 isVisible() 恒为 false，会让清单与顶栏按钮同时出现。
+        m_compactGrabPb->setVisible(!listShouldShow);
     }
     if (m_listToggle != nullptr) {
         const QSignalBlocker blocker(m_listToggle);
