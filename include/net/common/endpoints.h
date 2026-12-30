@@ -5,6 +5,10 @@
 #define PASSPORT_APPID "otn"
 #define PASSPORT_BASEURL "https://kyfw.12306.cn/passport/"
 #define BASEURL "https://kyfw.12306.cn"
+// 起售查询（/index/otn/index12306/*）现由 www.12306.cn 提供，
+// 打 kyfw.12306.cn 会返回 openresty 404（与官网 sale_time.html 的
+// dynimic_url_path_ie 一致）。
+#define WWWBASEURL "https://www.12306.cn"
 #define PASSPORT_APPTK_STATIC PASSPORT_BASEURL "web/auth/uamtk-static"
 #define PASSPORT_LOGIN PASSPORT_BASEURL "web/login"
 #define PASSPORT_UAMTK PASSPORT_BASEURL "web/auth/uamtk"
@@ -91,10 +95,10 @@
 #define CPAYORDERINIT BASEURL PUBLICNAME "/afterNatePay/payOrderInit"
 #define CPAYCHECK BASEURL PUBLICNAME "/afterNatePay/paycheck"
 
-// 起售查询
-#define QUERYALLCACHESALETIME BASEURL "/index/otn/index12306/queryAllCacheSaleTime"
-#define QUERYSCNAME BASEURL "/index/otn/index12306/queryScSname"
-#define QUERYLCTIME BASEURL "/index/otn/index12306/queryLCtime"
+// 起售查询（域名为 www.12306.cn，见 WWWBASEURL）
+#define QUERYALLCACHESALETIME WWWBASEURL "/index/otn/index12306/queryAllCacheSaleTime"
+#define QUERYSCNAME WWWBASEURL "/index/otn/index12306/queryScSname"
+#define QUERYLCTIME WWWBASEURL "/index/otn/index12306/queryLCtime"
 
 // 票类别
 //

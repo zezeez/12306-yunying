@@ -19,6 +19,7 @@ private slots:
     void httpTransportHasSingleSendEntry();
     void coreHasNoTableLayoutOrGodHeader();
     void protocolConstantsStayOutOfUi();
+    void saleTimeEndpointsUseWwwHost();
 
 private:
     static QString readSource(const QString &relativePath);
@@ -230,6 +231,30 @@ void EndpointTest::protocolConstantsStayOutOfUi()
     const QString sm4 = readSource(QStringLiteral("../../../include/core/protocol/sm4key.h"));
     QVERIFY(!sm4.isEmpty());
     QVERIFY(sm4.contains(QStringLiteral("SM4_KEY_SECRET")));
+}
+
+// 起售查询（/index/otn/index12306/*）在 kyfw.12306.cn 上已整体 404，
+// 12306 官网 sale_time.html 的 dynimic_url_path_ie 指向 www.12306.cn。
+// 锁住这三个宏的域名，防止端点表退回 kyfw 造成起售查询全线 http-status-error / fatal。
+void EndpointTest::saleTimeEndpointsUseWwwHost()
+{
+    const QString endpoints = readSource(QStringLiteral("../../../include/net/common/endpoints.h"));
+    QVERIFY(!endpoints.isEmpty());
+    QVERIFY(endpoints.contains(QStringLiteral("#define WWWBASEURL \"https://www.12306.cn\"")));
+
+    for (const QString &macro : {QStringLiteral("QUERYALLCACHESALETIME"),
+                                 QStringLiteral("QUERYSCNAME"),
+                                 QStringLiteral("QUERYLCTIME")}) {
+        const QString expected = QStringLiteral("#define %1 WWWBASEURL ").arg(macro);
+        bool found = false;
+        for (const QString &line : endpoints.split(QLatin1Char('\n'))) {
+            if (line.startsWith(expected)) {
+                found = true;
+                break;
+            }
+        }
+        QVERIFY2(found, qPrintable(QStringLiteral("起售端点应使用 WWWBASEURL: %1").arg(macro)));
+    }
 }
 
 QTEST_GUILESS_MAIN(EndpointTest)
