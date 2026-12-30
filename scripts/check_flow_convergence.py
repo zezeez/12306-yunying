@@ -7,8 +7,8 @@
 1. 界面选择（seatChoices / trainNoMap / requeryMidStation）在查询发起时随
    AnalysisRequest 冻结，不依赖 presenter 的回读回调；
 2. buildFlowCommands() 是 core 纯函数，把 outcome + 冻结输入翻译成命令；
-3. QueryTicket 在回包线程 emit flowCommandsReady，NetworkStack 在同一网络
-   线程直连订单流命令（DirectConnection）；
+3. QueryTicket 在回包线程 emit flowCommandsReady，NetworkStack 用 DirectConnection
+   委托 QueryOutcomeCoordinator 在同一网络线程分派订单流命令（评审第 7 条）；
 4. presenter 只渲染/文案/终态，不再 post 任何下单/候补/补查命令。
 
 Run:  python scripts/check_flow_convergence.py [--root DIR]
@@ -42,6 +42,7 @@ def main() -> int:
     queryticket = strip_comments((root / "src/net/query/queryticket.cpp").read_text(encoding="utf-8"))
     iface = strip_comments((root / "include/net/contracts/iqueryservice.h").read_text(encoding="utf-8"))
     stack = strip_comments((root / "src/net/networkstack.cpp").read_text(encoding="utf-8"))
+    outcome = strip_comments((root / "src/net/query/queryoutcomecoordinator.cpp").read_text(encoding="utf-8"))
     builder = strip_comments((root / "src/app/controllers/queryrequestbuilder.cpp").read_text(encoding="utf-8"))
     mw = strip_comments((root / "src/app/shell/mainwindow.cpp").read_text(encoding="utf-8"))
 
@@ -79,12 +80,15 @@ def main() -> int:
         problems.append("queryticket.cpp: 未用冻结的 ctx->input 组装命令")
     if "&IQueryService::flowCommandsReady" not in stack:
         problems.append("networkstack.cpp: 未连接 flowCommandsReady")
-    if "Qt::DirectConnection" not in stack:
-        problems.append("networkstack.cpp: 命令执行必须 DirectConnection 留在网络线程")
+    if "Qt::DirectConnection" not in stack or "m_queryOutcome->dispatch(commands)" not in stack:
+        problems.append("networkstack.cpp: 命令分派须 DirectConnection 委托 QueryOutcomeCoordinator")
+    # 评审第 7 条：组合根只装配，顺序/取消/异常边界集中在 QueryOutcomeCoordinator。
     for cmd in ("addCandidateSeatType", "candidateEntry", "submitFromQuery",
-                "restartMidStationQuery"):
-        if cmd not in stack:
-            problems.append(f"networkstack.cpp: 直连执行缺少 {cmd}")
+                "m_restarter", "candidateFirst", "runGuarded"):
+        if cmd not in outcome:
+            problems.append(f"queryoutcomecoordinator.cpp: 命令分派缺少 {cmd}")
+    if "deactivate()" not in outcome or "m_queryOutcome->deactivate()" not in stack:
+        problems.append("关停时须经 QueryOutcomeCoordinator::deactivate() 作废迟到命令")
 
     # 4. presenter 不再 post 命令、不再回读界面快照。
     for banned in ("m_executor->post", "submitFromQuery", "candidateEntry",

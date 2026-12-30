@@ -2886,3 +2886,15 @@ Flow 渲染边界（审查第 13 条）：
 
 门禁：`check_network_facade.py` 新增并登记；相关门禁同步指向新归属文件；
 全量 63 项门禁与 28 套测试通过。
+
+### 第六十七批：查票结果命令分派解耦（评审第 7 条）
+
+- 新增 `net::QueryOutcomeCoordinator`（`include/net/query/queryoutcomecoordinator.h`、
+  `src/net/query/queryoutcomecoordinator.cpp`）：只依赖 `IOrderFlowService` 接口与
+  一个经停补查分派回调，集中持有 `candidateFirst` 顺序、关停作废（`deactivate()` +
+  `isActive` 守卫）与单条命令的异常边界；不认识 `QueryTicket`、`MidTrainQuery` 或
+  `NetworkStack`，可独立单测。
+- `NetworkStack::wireDomainCollaboration()` 的 `flowCommandsReady` 连接保留
+  `Qt::DirectConnection`（网络线程同步执行、无界面往返延迟），函数体缩减为
+  `m_queryOutcome->dispatch(commands)`；`shutdown()` 先调 `deactivate()` 再销毁。
+- `check_flow_convergence.py` 与 `tst_net.cpp` 同步锁定顺序、异常隔离与取消语义。

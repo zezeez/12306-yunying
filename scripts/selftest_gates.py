@@ -1437,6 +1437,7 @@ def fx_flow_convergence() -> None:
         "src/net/query/queryticket.cpp",
         "include/net/contracts/iqueryservice.h",
         "src/net/networkstack.cpp",
+        "src/net/query/queryoutcomecoordinator.cpp",
         "src/app/controllers/queryrequestbuilder.cpp",
         "src/app/shell/mainwindow.cpp",
     ]

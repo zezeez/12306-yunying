@@ -16,6 +16,7 @@
 #include "net/query/midstation.h"
 #include "net/transport/networkexecutor.h"
 #include "net/query/queryprotocolstate.h"
+#include "net/query/queryoutcomecoordinator.h"
 #include "net/common/netmetrics.h"
 #include "net/orderflow/orderflowimpl.h"
 #include "net/pay/payclient.h"
@@ -145,6 +146,17 @@ NetworkStack::NetworkStack(core::LogBus &logBus, net::PresentationMessages messa
                 m_support->publishNotification(notice, url);
             }
         }));
+
+    // 查票结果命令分派交给独立协调器：这里只装配相关性，不承载顺序/取消语义。
+    m_queryOutcome.reset(new net::QueryOutcomeCoordinator(
+        *m_orderFlow,
+        [this](const QList<core::TrainIdentifyKey> &selectedTrains,
+               const QMap<QString, QString> &trainNoMap,
+               const QList<QString> &selectedSeatType, int passengerCount) {
+            restartMidStationQuery(selectedTrains, trainNoMap, selectedSeatType, passengerCount);
+        },
+        [this]() { return !m_shutdown; },
+        [this](const QString &message) { m_logBus.post(message); }));
 
     // M2：配置快照提供者由组合根（app/main.cpp）构造并注入。net 域对象一律经
     // ProtocolClient::configSnapshot() 取值，不再各自直读全局单例；provider 返回的
@@ -332,43 +344,13 @@ void NetworkStack::wireDomainCollaboration()
         }
     });
 
-    // 收敛：查票回包分析完成后，网络线程直接执行下单/候补/补查命令。
-    // 命令载荷来自发起查询时冻结的输入，不再回 GUI 读选座快照。三方（查票、
-    // 订单流、经停查询）都在网络线程，用 DirectConnection 同步执行；代次过滤
-    // 已在 QueryTicket 回包入口完成，迟到命令不会到达这里。
+    // 查票回包只发布 FlowCommands 值对象；顺序、取消与异常边界由
+    // QueryOutcomeCoordinator 统一负责。DirectConnection 保留网络线程同步执行，
+    // 避免界面往返延迟，但组合根不再散落业务分派逻辑。
     connect(m_query.get(), &IQueryService::flowCommandsReady, this,
             [this](const core::analysis::FlowCommands &commands) {
-                if (!m_orderFlow) {
-                    return;
-                }
-                const auto runCandidate = [&]() {
-                    for (QChar code : commands.candidateSeatTypes) {
-                        m_orderFlow->addCandidateSeatType(code);
-                    }
-                    if (commands.hasCandidateEntry) {
-                        m_orderFlow->candidateEntry(commands.candidateEntry);
-                    }
-                };
-                const auto runSubmit = [&]() {
-                    if (commands.hasSubmit) {
-                        m_orderFlow->submitFromQuery(
-                            commands.submitDraft, commands.submitSeatType,
-                            commands.submitSeats, commands.submitBedLow,
-                            commands.submitBedMiddle, commands.submitBedHigh);
-                    }
-                    if (commands.hasMidStationRequery) {
-                        restartMidStationQuery(
-                            commands.midSelectedTrains, commands.midTrainNoMap,
-                            commands.midSelectedSeatTypes, commands.midPassengerCount);
-                    }
-                };
-                // 顺序与原来的 presenter 一致：候补优先时先候补，否则先选车。
-                if (commands.candidateFirst) {
-                    runCandidate();
-                    runSubmit();
-                } else {
-                    runSubmit();
-                    runCandidate();
+                if (m_queryOutcome) {
+                    m_queryOutcome->dispatch(commands);
                 }
             },
             Qt::DirectConnection);
@@ -480,6 +462,10 @@ void NetworkStack::shutdown()
     if (m_executor) {
         m_executor->markShutdown();
     }
+    // 作废查票结果命令分派：之后的迟到回包不再触达订单流与经停补查。
+    if (m_queryOutcome) {
+        m_queryOutcome->deactivate();
+    }
     // 先作废探测并停本地代理子进程：迟到结果不能再拉起代理，
     // 后续请求必须走直连，不能再连到即将消失的端口。
     if (m_cdnCoordinator) {
@@ -510,6 +496,7 @@ void NetworkStack::shutdown()
     // R2-P2-05：OrderFlowService 持有 QueryTicket 引用（构造时注入 *m_query），
     // 是消费者；必须先于生产者 QueryTicket 析构，否则其析构/在途回调可能碰到
     // 已释放的 m_query。旧顺序 m_query 先 reset 违反"消费者→生产者"。
+    m_queryOutcome.reset();
     m_orderFlow.reset();
     m_query.reset();
     m_login.reset();

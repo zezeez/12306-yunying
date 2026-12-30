@@ -42,6 +42,7 @@ class HttpTransport;
 namespace net {
 
 class NetworkExecutor;
+class QueryOutcomeCoordinator;
 class QueryProtocolState;
 class StunClient;
 class TempFileRegistry;
@@ -192,6 +193,8 @@ private:
     std::unique_ptr<LoginClient> m_login;
     std::unique_ptr<OrderFlowService> m_orderFlow;
     std::unique_ptr<MidTrainQuery> m_midTrain;
+    // 查票结果 → 下单/候补/经停补查的命令分派协调器：组合根只连接信号。
+    std::unique_ptr<QueryOutcomeCoordinator> m_queryOutcome;
     bool m_shutdown = false;
 };
 

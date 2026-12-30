@@ -58,6 +58,7 @@ SOURCES += \
     pay/payclient.cpp \
     stun/stunclient.cpp \
     query/queryticket.cpp \
+    query/queryoutcomecoordinator.cpp \
     orderflow/flowcontroller.cpp \
     orderflow/qt_flow_timer.cpp \
     orderflow/orderflowcontroller.cpp \
@@ -111,6 +112,7 @@ HEADERS += \
     ../../include/net/cdn/configcoordinator.h \
     ../../include/net/query/midstation.h \
     ../../include/net/query/queryticket.h \
+    ../../include/net/query/queryoutcomecoordinator.h \
     ../../include/net/contracts/iorderflowservice.h \
     ../../include/net/orderflow/flowcontroller.h \
     ../../include/net/orderflow/qt_flow_timer.h \

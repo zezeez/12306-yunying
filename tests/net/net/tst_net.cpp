@@ -40,6 +40,8 @@
 #include "net/transport/cookieapi.h"
 #include "net/transport/httptransport.h"
 #include "net/transport/tempfileregistry.h"
+#include "net/contracts/iorderflowservice.h"
+#include "net/query/queryoutcomecoordinator.h"
 
 using net::http::HttpRequest;
 using net::http::queryCookieScope;
@@ -119,6 +121,8 @@ private slots:
     void markShutdownDoesNotBlockOnExternalHook();
     void postRejectsWhenHookFails();
     void postIsolatesTaskExceptions();
+    // 评审第 7 条：查票结果命令分派由独立协调器负责顺序、取消与异常边界。
+    void queryOutcomeCoordinatorOrdersAndIsolatesCommands();
     void threadFinishedDeletesContextInOwningThread();
     void networkStackLifetimeStaysInOwningThread();
     // E8/GATES-9：在途请求/定时器未收口时析构，连续 20 次须稳定。
@@ -656,6 +660,98 @@ void TestNet::postIsolatesTaskExceptions()
     QMetaObject::invokeMethod(executor, &QObject::deleteLater, Qt::BlockingQueuedConnection);
     worker.quit();
     worker.wait();
+}
+
+namespace {
+
+class FakeOutcomeOrderFlow : public IOrderFlowService
+{
+public:
+    QStringList trace;
+    bool throwOnSubmit = false;
+
+    void setSelectedPassengerNames(const QStringList &) override {}
+    void setSelectedPassengerItems(const QList<core::Passenger> &) override {}
+    void setCandidateSelectionSnapshot(
+        const QList<QString> &, const QSet<core::TrainIdentifyKey> &) override {}
+    void stopTicketFlows() override {}
+    void submitFromQuery(const SubmitTicketDraft &, QChar, const QString &,
+                         int, int, int) override
+    {
+        trace << QStringLiteral("submit");
+        if (throwOnSubmit) {
+            throw std::runtime_error("submit failed");
+        }
+    }
+    void addCandidateSeatType(QChar code) override
+    {
+        trace << QStringLiteral("candidateSeat:") + QString(code);
+    }
+    void candidateEntry(const CandidateDateInfo &) override
+    {
+        trace << QStringLiteral("candidateEntry");
+    }
+    core::orderflow::OrderFlowState orderState() const override
+    {
+        return core::orderflow::OrderFlowIdle;
+    }
+    core::orderflow::CandidateFlowState candidateState() const override
+    {
+        return core::orderflow::CandidateFlowIdle;
+    }
+    bool isBusy() const override { return false; }
+};
+
+} // namespace
+
+void TestNet::queryOutcomeCoordinatorOrdersAndIsolatesCommands()
+{
+    FakeOutcomeOrderFlow orderFlow;
+    QStringList midTrace;
+    QStringList logs;
+    bool active = true;
+    net::QueryOutcomeCoordinator coordinator(
+        orderFlow,
+        [&midTrace](const QList<core::TrainIdentifyKey> &, const QMap<QString, QString> &,
+                    const QList<QString> &, int) { midTrace << QStringLiteral("midRequery"); },
+        [&active]() { return active; },
+        [&logs](const QString &message) { logs << message; });
+
+    core::analysis::FlowCommands commands;
+    commands.candidateFirst = true;
+    commands.candidateSeatTypes << QChar('O') << QChar('M');
+    commands.hasCandidateEntry = true;
+    commands.hasSubmit = true;
+    commands.hasMidStationRequery = true;
+
+    coordinator.dispatch(commands);
+    QCOMPARE(orderFlow.trace,
+             (QStringList{QStringLiteral("candidateSeat:O"), QStringLiteral("candidateSeat:M"),
+                          QStringLiteral("candidateEntry"), QStringLiteral("submit")}));
+    QCOMPARE(midTrace, (QStringList{QStringLiteral("midRequery")}));
+
+    // 购票命令抛异常不得穿透到查票回包栈，且后续命令仍按序收尾。
+    orderFlow.trace.clear();
+    midTrace.clear();
+    orderFlow.throwOnSubmit = true;
+    commands.candidateFirst = false;
+    coordinator.dispatch(commands);
+    QCOMPARE(orderFlow.trace,
+             (QStringList{QStringLiteral("submit"), QStringLiteral("candidateSeat:O"),
+                          QStringLiteral("candidateSeat:M"), QStringLiteral("candidateEntry")}));
+    QCOMPARE(midTrace, (QStringList{QStringLiteral("midRequery")}));
+    QVERIFY(!logs.isEmpty());
+
+    // deactivate() / 外部关停守卫生效后，迟到命令不再触达订单流。
+    orderFlow.trace.clear();
+    midTrace.clear();
+    coordinator.deactivate();
+    coordinator.dispatch(commands);
+    QVERIFY(orderFlow.trace.isEmpty());
+    QVERIFY(midTrace.isEmpty());
+    coordinator.deactivate();
+    active = false;
+    QVERIFY(orderFlow.trace.isEmpty());
 }
 
 void TestNet::roundTokenFreezeAndInvalidate()
