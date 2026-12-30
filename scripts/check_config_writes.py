@@ -298,6 +298,25 @@ def main() -> int:
             violations.append((mw_rel, 0,
                                "kMainWindowLogVisible 必须写 m_logUserVisible",
                                "do not persist transient QDockWidget::isVisible()"))
+        # 偏好只能由显式用户动作改写：visibilityChanged 回调只同步菜单勾选，
+        # 不得写 m_logUserVisible（最小化主窗口、拖动/拆装 dock 都会发
+        # visibilityChanged(false)，但都不是用户关闭意图）。
+        vis_pos = mw_code.find("&QDockWidget::visibilityChanged")
+        if vis_pos >= 0:
+            vis_block = mw_code[vis_pos:vis_pos + 600]
+            end = vis_block.find("});")
+            if end >= 0:
+                vis_block = vis_block[:end]
+            if "m_logUserVisible" in vis_block:
+                violations.append((mw_rel, 0,
+                                   "visibilityChanged 不得反推 m_logUserVisible 偏好",
+                                   "transient hide (minimize/dock drag) is not user intent"))
+        for token, desc in (("QEvent::Close", "标题栏 X / 浮动窗显式关闭"),
+                            ("toggleViewAction()", "dock 右键显隐切换")):
+            if token not in mw_code:
+                violations.append((mw_rel, 0,
+                                   f"日志偏好缺少显式用户入口接线：{desc}",
+                                   "preference may only change on explicit user actions"))
 
     # R2-P2-11：锚点可用 QThread* 裸指针，或更安全的 Qt::HANDLE 线程 id（值语义，
     # 线程退出后不悬空）。两者都满足"单一无 app 界面线程锚点"的语义。

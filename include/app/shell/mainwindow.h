@@ -307,8 +307,10 @@ private:
     bool m_listCollapseToastShown = false;
     void syncListPanelVisibility(bool allowToast);
     // 运行日志的"用户偏好"，与 dock 的瞬时 isVisible() 分开：
-    // 支付结局/查看日志链接会自动展开 dock，但那是临时查看，不该覆盖偏好并落盘，
-    // 否则用户关掉日志后下一次又被自动展开写回"开启"。
+    // 历史实现曾用 visibilityChanged(false) 反推偏好，但最小化主窗口、拖动/拆装
+    // dock 都会发出该信号，并非用户关闭意图；偏好只由显式用户动作改写（菜单、
+    // 标题栏 X、dock 右键切换）并即时落盘。
+    void setLogDockUserVisible(bool visible);
     bool m_logUserVisible = true;
 
     SettingDialog *settingDialog = nullptr;

@@ -219,6 +219,8 @@ private slots:
     // I83：运行日志等宽不折行、错误行着色、搜索 ExtraSelection 高亮。
     void logDockMonospaceNoWrapErrorColorAndSearchHighlight();
     void logDockEnlargedHeightWhenOpenedAfterHiddenStart();
+    // 日志显隐偏好只随显式用户动作改变并即时落盘，不被瞬时隐藏（最小化/拖动）覆盖。
+    void logDockPreferenceOnlyChangesOnExplicitUserActions();
     // I84：状态栏账号、流程状态 tone、CDN 摘要与高 DPI 图标。
     void statusBarAccountToneCdnInfoAndDpiIcon();
     // I82：出票通知投递失败在成功横幅可见并直达设置。
@@ -1424,6 +1426,61 @@ void ShellSmokeTest::logDockEnlargedHeightWhenOpenedAfterHiddenStart()
                             .arg(logDock->height())
                             .arg(logDock->minimumHeight())
                             .arg(logDock->sizeHint().height())));
+}
+
+void ShellSmokeTest::logDockPreferenceOnlyChangesOnExplicitUserActions()
+{
+    ConfigData config;
+    core::ConfigService configService;
+    core::LogBus logBus;
+    configService.setValue(core::kMainWindowLogVisible, true);
+
+    net::NetworkExecutor executor;
+    NetMetrics metrics;
+    FakeSupportService support;
+    FakeLoginService login;
+    FakePayService pay;
+    FakeQueryService query;
+    FakeOrderFlowService orderFlow;
+
+    MainWindow window(&executor, &metrics, &logBus, &support, &login, &pay,
+                      &query, &orderFlow, &config, configService, nullptr);
+    window.show();
+    QApplication::processEvents();
+    QDockWidget *logDock = window.findChild<QDockWidget *>(QStringLiteral("logDock"));
+    QVERIFY(logDock != nullptr);
+    QTRY_VERIFY_WITH_TIMEOUT(logDock->isVisible(), 3000);
+
+    // 程序性隐藏（最小化主窗口/拖动 dock 在平台层都会落到这里）不得改写偏好。
+    logDock->hide();
+    QApplication::processEvents();
+    QVERIFY(configService.value(core::kMainWindowLogVisible).toBool());
+
+    // dock 标题栏 X 的显式关闭才把偏好置为 false，并即时落盘（不依赖 closeEvent）。
+    logDock->show();
+    QApplication::processEvents();
+    logDock->close();
+    QApplication::processEvents();
+    QVERIFY(!logDock->isVisible());
+    QVERIFY(!configService.value(core::kMainWindowLogVisible).toBool());
+
+    // 菜单 action 与 dock 自带右键切换都双向同步偏好。
+    QAction *toggleAction = nullptr;
+    for (QAction *a : window.findChildren<QAction *>()) {
+        if (a->isCheckable() && a->text() == QStringLiteral("运行日志")) {
+            toggleAction = a;
+            break;
+        }
+    }
+    QVERIFY(toggleAction != nullptr);
+    toggleAction->trigger();
+    QTRY_VERIFY_WITH_TIMEOUT(logDock->isVisible(), 3000);
+    QVERIFY(configService.value(core::kMainWindowLogVisible).toBool());
+
+    logDock->toggleViewAction()->trigger();
+    QApplication::processEvents();
+    QVERIFY(!logDock->isVisible());
+    QVERIFY(!configService.value(core::kMainWindowLogVisible).toBool());
 }
 
 void ShellSmokeTest::logDockMonospaceNoWrapErrorColorAndSearchHighlight()

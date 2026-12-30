@@ -896,15 +896,13 @@ void MainWindow::connectServiceEvents()
             : _("打开支付页面失败，请前往12306网站或12306手机APP完成支付");
         formatOutput(message);
         // L47：支付页打开失败的重试必须重新请求/打开支付页，不能回落成查余票。
+        // 运行日志不再自动展开：用户隐藏日志的偏好必须保持，失败提示由 Toast 承担。
         showToast({message, opened ? core::FeedbackSeverity::Info : core::FeedbackSeverity::Error,
                    !opened, core::ToastAction::RetryPaymentPage});
-        if (!opened && m_logDockWidget != nullptr) {
-            m_logDockWidget->setVisible(true);
-        }
     }, Qt::QueuedConnection);
     // R2-L6/PAY-H1：支付结局必须用户可见。旧实现支付失败只写 LogDock（默认
     // 隐藏），用户点"支付未支付订单"后界面毫无反应。这里把结局送到状态栏并
-    // 自动展开日志栏，category 非空（失败）时额外提示。
+    // 通过 Toast 提示，category 非空（失败）时额外提示；不再自动展开日志栏。
     connect(m_payService, &IPayService::paymentFinished, this,
             [this](core::payflow::PayFlowState, const QString &category, const QString &detail) {
                 // L67：状态栏/Toast 只展示中文映射文案；原始枚举 token（如 session-expired）只写日志。
@@ -953,9 +951,6 @@ void MainWindow::connectServiceEvents()
                         m_pendingOrder = false;
                         m_pendingOrderCandidate = false;
                         refreshFlowState();
-                    }
-                    if (m_logDockWidget != nullptr && !m_logDockWidget->isVisible()) {
-                        m_logDockWidget->setVisible(true);
                     }
                 }
             }, Qt::QueuedConnection);
@@ -1044,6 +1039,9 @@ void MainWindow::createDockWidget()
     // 不再外包 logContainer，widget() 返回的就是 LogDock 本身。
     m_logDockWidget->setWidget(m_logDock);
     addDockWidget(Qt::BottomDockWidgetArea, m_logDockWidget);
+    // 标题栏 X / 浮动窗关闭会发 QEvent::Close，用它识别显式用户关闭；
+    // 最小化主窗口或拖动 dock 只发 Hide/visibilityChanged，不是用户偏好变更。
+    m_logDockWidget->installEventFilter(this);
     // 可见性统一交给 restoreUiState() 按配置决定：默认显示运行日志，
     // 用户上次主动折叠过的偏好由 kMainWindowLogVisible 记住并恢复。
 
@@ -1607,6 +1605,26 @@ void MainWindow::restoreUiState()
     }
 }
 
+void MainWindow::setLogDockUserVisible(bool visible)
+{
+    // 只有明确的用户动作（菜单、dock 标题栏 X、dock 右键切换）才走到这里：
+    // 偏好即时落盘，不依赖 closeEvent；dock 的 visibilityChanged 变化不反推偏好。
+    m_logUserVisible = visible;
+    m_configService.setValue(core::kMainWindowLogVisible, visible);
+    if (m_logDockWidget == nullptr) {
+        return;
+    }
+    if (m_logDockWidget->isVisible() != visible) {
+        m_logDockWidget->setVisible(visible);
+    }
+    // 启动时 logVisible=false 会绕过 restoreUiState 的 resizeDocks；
+    // 手动展开时若仍是旧默认小高度（<240px），兜底拉到 280px。
+    if (visible && m_logDockWidget->height() < 240) {
+        resizeDocks(QList<QDockWidget *>{m_logDockWidget}, QList<int>{280},
+                    Qt::Vertical);
+    }
+}
+
 void MainWindow::saveUiState()
 {
     // F30：与 restoreUiState 共用同一份注册键，写入也只经 ConfigService。
@@ -1710,27 +1728,18 @@ void MainWindow::createUiComponent()
     action->setCheckable(true);
     action->setChecked(m_logUserVisible);
     // triggered 只在用户点菜单时发；setChecked 回写勾选不会触发它。
-    // 用 toggled 会把 visibilityChanged 的自动展开误当成用户改了偏好。
+    // 程序性显隐（临时查看日志、主窗口最小化联动）不会误改用户偏好。
     connect(action, &QAction::triggered, this, [this](bool visible) {
-        m_logUserVisible = visible;
-        if (m_logDockWidget != nullptr) {
-            m_logDockWidget->setVisible(visible);
-            // 启动时 logVisible=false 会绕过 restoreUiState 的 resizeDocks；
-            // 手动展开时若仍是旧默认小高度（<240px），兜底拉到 280px。
-            if (visible && m_logDockWidget->height() < 240) {
-                resizeDocks(QList<QDockWidget *>{m_logDockWidget}, QList<int>{280},
-                            Qt::Vertical);
-            }
-        }
+        setLogDockUserVisible(visible);
     });
+    // dock 自带右键菜单的显隐切换同样是明确的用户动作，与菜单 action 双向同步偏好。
+    connect(m_logDockWidget->toggleViewAction(), &QAction::triggered, this,
+            [this](bool visible) { setLogDockUserVisible(visible); });
     connect(m_logDockWidget, &QDockWidget::visibilityChanged, this,
-            [this, action](bool visible) {
+            [action](bool visible) {
+                // 只同步勾选显示；dock 的显隐还会被最小化、拖动/拆装、临时查看日志
+                // 改变，不能用来推断用户偏好。
                 action->setChecked(visible);
-                // 标题栏 X 关闭是明确的用户意图；自动展开（visible=true）不改偏好。
-                // 主窗口自身不可见时的联动隐藏也不算用户选择。
-                if (!visible && isVisible()) {
-                    m_logUserVisible = false;
-                }
             });
     menu->addAction(action);
 
@@ -2159,6 +2168,13 @@ void MainWindow::syncListPanelVisibility(bool allowToast)
 
 bool MainWindow::eventFilter(QObject *watched, QEvent *event)
 {
+    // 运行日志标题栏 X / 浮动窗关闭是明确的用户意图：只有 Close 才改偏好，
+    // 最小化主窗口、拖动/拆装 dock 只发 Hide/visibilityChanged。
+    if (event != nullptr && event->type() == QEvent::Close
+        && watched == m_logDockWidget) {
+        setLogDockUserVisible(false);
+        return QMainWindow::eventFilter(watched, event);
+    }
     // L1：双击分隔条复位默认分栏 {900, 320}。
     if (event != nullptr && event->type() == QEvent::MouseButtonDblClick
         && qobject_cast<QSplitterHandle *>(watched) != nullptr && m_splitter != nullptr) {
