@@ -93,6 +93,7 @@ private slots:
     void networkStackExposesNarrowDependencies();
     void frozenTrainStaysPureValueWithNetDrivenTimer();
     void frozenTrainRemainingSnapshotNotifierAndManualRemoval();
+    void frozenTrainTickFillsRemovedKeys();
     void networkStackIgnoresPostAfterShutdown();
     // M-05：同配置探测失败/助手未就绪时，缓存不得短路后续重试。
     void networkStackRetriesSameCdnConfigAfterProbeFailure();
@@ -944,23 +945,52 @@ void TestNet::frozenTrainRemainingSnapshotNotifierAndManualRemoval()
     // 原有 QSet 快照语义保持不变，剩余秒数由 remainingSnapshot 单独提供。
     QCOMPARE(state.frozenTrain().snapshot(), QSet<core::TrainIdentifyKey>({g1, g2}));
 
+    // 无车次移除的一拍：仅递减剩余秒数，不广播（避免无变化全表刷新）。
     QVERIFY(state.tickFrozenTrains());
-    QCOMPARE(broadcasts.last().value(g1), 2);
-    QCOMPARE(broadcasts.last().value(g2), 1);
+    QCOMPARE(broadcasts.size(), 2);
+    QCOMPARE(state.frozenTrain().remainingSnapshot().value(g1), 2);
+    QCOMPARE(state.frozenTrain().remainingSnapshot().value(g2), 1);
+
+    // 第 2 拍 g2 到期移除：removed 非空才广播一次最新快照。
+    QVERIFY(state.tickFrozenTrains());
+    QCOMPARE(broadcasts.size(), 3);
+    QCOMPARE(broadcasts.last().size(), 1);
+    QCOMPARE(broadcasts.last().value(g1), 1);
 
     // 手动解冻一个键：立即广播剩余表。
     state.removeFrozenTrain(g1);
     QCOMPARE(broadcasts.size(), 4);
-    QVERIFY(!broadcasts.last().contains(g1));
-    QCOMPARE(broadcasts.last().size(), 1);
+    QVERIFY(broadcasts.last().isEmpty());
 
-    // 清空：广播空 Map，随后 tick 返回 false 让调用方停表。
+    // 清空：广播空 Map，随后 tick 无移除不再广播且返回 false 让调用方停表。
     state.clearFrozenTrains();
     QCOMPARE(broadcasts.size(), 5);
     QVERIFY(broadcasts.last().isEmpty());
     QVERIFY(!state.tickFrozenTrains());
-    QCOMPARE(broadcasts.size(), 6);
-    QVERIFY(broadcasts.last().isEmpty());
+    QCOMPARE(broadcasts.size(), 5);
+}
+
+void TestNet::frozenTrainTickFillsRemovedKeys()
+{
+    FrozenTrain frozen;
+    const core::TrainIdentifyKey g1(QStringLiteral("G1"),
+                                    QStringLiteral("北京南"), QStringLiteral("上海虹桥"));
+    const core::TrainIdentifyKey g2(QStringLiteral("D2"),
+                                    QStringLiteral("北京南"), QStringLiteral("天津"));
+    frozen.addFrozenTrain(g1, 2);
+    frozen.addFrozenTrain(g2, 3);
+
+    QList<core::TrainIdentifyKey> removed;
+    QVERIFY(frozen.tick(&removed));
+    QVERIFY(removed.isEmpty());
+
+    QVERIFY(frozen.tick(&removed));
+    QCOMPARE(removed, (QList<core::TrainIdentifyKey>{g1}));
+
+    removed.append(g2); // 传出参数每拍由 tick() 清空后回填
+    QVERIFY(!frozen.tick(&removed));
+    QCOMPARE(removed, (QList<core::TrainIdentifyKey>{g2}));
+    QVERIFY(frozen.snapshot().isEmpty());
 }
 
 namespace {

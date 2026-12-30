@@ -3,6 +3,7 @@
 
 #include "core/domain/frozentrain.h"
 
+#include <QList>
 #include <QString>
 
 #include <functional>
@@ -60,11 +61,15 @@ public:
     }
 
     // net 层 1Hz 定时器调用：推进冻结表；返回 false 时调用方应停止计时器。
-    // 最后一拍即使表已清空也要广播一次空快照，让界面及时清掉到期行。
+    // tick() 回填本拍到期的车次：只有集合真正变化（有移除）才广播，
+    // 仅剩余秒数递减不再触发全表快照广播（界面倒计时由对话框本地推进）。
     bool tickFrozenTrains()
     {
-        const bool more = m_frozenTrain.tick();
-        notifyFrozenChanged();
+        QList<core::TrainIdentifyKey> removed;
+        const bool more = m_frozenTrain.tick(&removed);
+        if (!removed.isEmpty()) {
+            notifyFrozenChanged();
+        }
         return more;
     }
 

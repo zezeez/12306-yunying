@@ -10,6 +10,7 @@
 #include <QShowEvent>
 #include <QTableWidget>
 #include <QTableWidgetItem>
+#include <QTimer>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 
@@ -106,6 +107,11 @@ FrozenTrainDialog::FrozenTrainDialog(net::NetworkExecutor *executor, IQueryServi
                 this, &FrozenTrainDialog::applySnapshot, Qt::QueuedConnection);
     }
 
+    // 网络侧仅在车次集合变化时广播快照；本地 1s 节拍递减剩余秒数展示。
+    m_countdownTimer = new QTimer(this);
+    m_countdownTimer->setInterval(1000);
+    connect(m_countdownTimer, &QTimer::timeout, this, &FrozenTrainDialog::tickLocalCountdown);
+
     applySnapshot({});
     setMinimumSize(520, 340);
     resize(620, 420);
@@ -137,8 +143,8 @@ void FrozenTrainDialog::updateButtonStates()
 
 void FrozenTrainDialog::applySnapshot(const QMap<core::TrainIdentifyKey, int> &frozenTrains)
 {
-    // 倒计时每秒推一次：重填前记住当前选中的车次，重填后恢复选中，
-    // 避免用户点「解除选中」之前选中态被每秒刷新清掉。
+    // 快照到达时重填：记住当前选中的车次，重填后恢复选中；
+    // 之后再由本地 1s 节拍递减剩余秒数（不整表重填，不会丢选中态）。
     const QList<core::TrainIdentifyKey> previouslySelected = selectedKeys();
 
     m_table->clearContents();
@@ -167,10 +173,40 @@ void FrozenTrainDialog::applySnapshot(const QMap<core::TrainIdentifyKey, int> &f
 
     if (frozenTrains.isEmpty()) {
         m_statusLabel->setText(tr("当前没有冻结车次"));
+        if (m_countdownTimer != nullptr) {
+            m_countdownTimer->stop();
+        }
     } else {
         m_statusLabel->setText(tr("当前共 %1 趟冻结车次，倒计时结束后自动解除").arg(frozenTrains.size()));
+        if (m_countdownTimer != nullptr && !m_countdownTimer->isActive()) {
+            m_countdownTimer->start();
+        }
     }
     updateButtonStates();
+}
+
+void FrozenTrainDialog::tickLocalCountdown()
+{
+    if (m_table == nullptr || m_table->rowCount() == 0) {
+        if (m_countdownTimer != nullptr) {
+            m_countdownTimer->stop();
+        }
+        return;
+    }
+    // 展示层每秒减一，最低停在 1 秒；正式解除由网络侧到期广播驱动。
+    for (int row = 0; row < m_table->rowCount(); ++row) {
+        QTableWidgetItem *item = m_table->item(row, 3);
+        if (item == nullptr) {
+            continue;
+        }
+        const QString text = item->text();
+        const int space = text.indexOf(QLatin1Char(' '));
+        bool ok = false;
+        const int seconds = space > 0 ? text.left(space).toInt(&ok) : text.toInt(&ok);
+        if (ok && seconds > 1) {
+            item->setText(tr("%1 秒").arg(seconds - 1));
+        }
+    }
 }
 
 void FrozenTrainDialog::refresh()

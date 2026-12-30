@@ -36,10 +36,16 @@ void FrozenTrain::clear()
     frozenTrain.clear();
 }
 
-bool FrozenTrain::tick()
+bool FrozenTrain::tick(QList<core::TrainIdentifyKey> *removed)
 {
+    if (removed != nullptr) {
+        removed->clear();
+    }
     for (auto it = frozenTrain.begin(); it != frozenTrain.end();) {
         if (--it.value() <= 0) {
+            if (removed != nullptr) {
+                removed->append(it.key());
+            }
             it = frozenTrain.erase(it);
         } else {
             ++it;

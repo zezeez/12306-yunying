@@ -1,6 +1,7 @@
 #ifndef FROZENTRAIN_H
 #define FROZENTRAIN_H
 
+#include <QList>
 #include <QMap>
 #include <QSet>
 
@@ -32,8 +33,9 @@ public:
     void clear();
 
     // 由 net 层的定时器调用：所有剩余秒数减一，清除到期项。
+    // removed（调用方提供）回填本拍被移除的车次，供上层判断集合是否真正变化；
     // 返回 true 表示仍有未到期的冻结车次（false 时调用方可停止计时器）。
-    bool tick();
+    bool tick(QList<core::TrainIdentifyKey> *removed = nullptr);
 
 private:
     QMap<core::TrainIdentifyKey, int> frozenTrain;

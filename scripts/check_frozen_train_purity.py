@@ -45,19 +45,25 @@ def main() -> int:
         for label, code in (("frozentrain.h", header), ("frozentrain.cpp", source)):
             if banned in code:
                 problems.append(f"{label}: core 的冻结表不得含 {banned}")
-    if not re.search(r"\bbool\s+tick\s*\(", header):
-        problems.append("frozentrain.h: 缺少由 net 层驱动的 bool tick()")
-    if "bool FrozenTrain::tick()" not in source:
-        problems.append("frozentrain.cpp: 缺少 bool FrozenTrain::tick() 实现")
+    if not re.search(r"\bbool\s+tick\s*\(\s*QList<core::TrainIdentifyKey>\s*\*\s*removed", header):
+        problems.append("frozentrain.h: tick() 须提供调用方传入的已移除车次传出参数")
+    if "bool FrozenTrain::tick(QList<core::TrainIdentifyKey> *removed)" not in source:
+        problems.append("frozentrain.cpp: 缺少 bool FrozenTrain::tick(removed) 实现")
+    if "removed->append(it.key())" not in source:
+        problems.append("frozentrain.cpp: tick() 须回填已移除车次")
     if not re.search(r"\bbool\s+addFrozenTrain\s*\(", header):
         problems.append("frozentrain.h: addFrozenTrain() 须返回是否从空表变为非空")
 
     # --- net 侧：写入口收口 + 计时器归属 ---
     if "mutableFrozenTrain" in state:
         problems.append("queryprotocolstate.h: 不得暴露 mutableFrozenTrain()，写入必须走收口 API")
-    for required in ("setFrozenTimerStarter", "tickFrozenTrains", "m_frozenTimerStarter"):
+    for required in ("setFrozenTimerStarter", "tickFrozenTrains", "m_frozenTimerStarter",
+                     "m_frozenTrain.tick(&removed)", "if (!removed.isEmpty())"):
         if required not in state:
             problems.append(f"queryprotocolstate.h: 缺少 {required}")
+    tick_body = re.search(r"bool tickFrozenTrains\(\)\s*\{([\s\S]*?)\n    \}", state)
+    if tick_body is not None and tick_body.group(1).find("notifyFrozenChanged()") < tick_body.group(1).find("if (!removed.isEmpty())"):
+        problems.append("queryprotocolstate.h: tickFrozenTrains 须仅在 removed 非空时广播")
     for required in ("new QTimer(this)", "setFrozenTimerStarter", "tickFrozenTrains()",
                      "m_frozenTimer->stop()"):
         if required not in stack:
