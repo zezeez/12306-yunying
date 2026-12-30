@@ -32,6 +32,7 @@
 #include "app/presentation/traintablecontroller.h"
 #include "app/shell/mainwindow.h"
 #include "app/shell/mainwindow_parts.h"
+#include "app/shell/networkfacade.h"
 #include "app/views/dialogs/logindialog.h"
 #include "app/views/dialogs/filterdialog.h"
 #include "app/views/dialogs/settingdialog.h"
@@ -233,6 +234,8 @@ private slots:
     void payMenuAndBannerShareBusyState();
     // I90/I91：柱状图 Y 水平网格与最大值定标。
     void barChartGridAndMaxCap();
+    // P2-6：界面侧网络门面按值投递、判活并转发信号。
+    void networkFacadePostsAndForwardsSignals();
 };
 
 void ShellSmokeTest::constructRestoresClampedGeometryAndShellContracts()
@@ -1746,6 +1749,38 @@ void ShellSmokeTest::barChartGridAndMaxCap()
     QVERIFY(vAxis->max() >= 140);
     QVERIFY(!chart.accessibleDescription().isEmpty());
     QCOMPARE(cv->accessibleDescription(), chart.accessibleDescription());
+}
+
+void ShellSmokeTest::networkFacadePostsAndForwardsSignals()
+{
+    QThread worker;
+    worker.start();
+    net::NetworkExecutor *executor = new net::NetworkExecutor();
+    executor->moveToThread(&worker);
+
+    FakeSupportService support;
+    FakeLoginService login;
+    auto alive = std::make_shared<std::atomic<bool>>(true);
+    app::NetworkFacade facade(executor, &support, &login, nullptr, nullptr, nullptr, alive);
+
+    bool probed = false;
+    connect(facade.login(), &ILoginService::loginConfProbed, &facade,
+            [&probed](bool isLogin) { probed = isLogin; });
+
+    facade.login()->getLoginConf();
+    QTRY_COMPARE(login.loginConfCalls, 1);
+    login.emitLoginConf(true);
+    QTRY_VERIFY(probed);
+
+    // 关停后令牌失效、代理回收；此后界面不再接触任何网络域指针。
+    facade.shutdown();
+    QVERIFY(!alive->load(std::memory_order_acquire));
+    QVERIFY(facade.login() == nullptr);
+    QCOMPARE(login.loginConfCalls, 1);
+
+    QMetaObject::invokeMethod(executor, &QObject::deleteLater, Qt::BlockingQueuedConnection);
+    worker.quit();
+    worker.wait();
 }
 
 int main(int argc, char *argv[])

@@ -3,6 +3,8 @@
 
 #include <QString>
 
+#include <functional>
+
 #include "core/config/secret_codec.h"
 
 namespace core {
@@ -62,6 +64,22 @@ public:
     // N01/N81：是否存在在途凭据任务。退出提交 commitNow() 本身会为秘密键
     // 派生新的 protect/remove 任务；调用方据此在提交后再 drain，直到无新任务。
     static bool hasPendingTasks();
+
+    // 真正异步的凭据操作入口：任务交给串行 SecretWorker，完成后把结果排回
+    // 界面线程（若存在 QCoreApplication）执行回调；GUI 在等待期间不阻塞、
+    // 可继续重绘，调用方自行禁用相关控件并校验配置版本。
+    // 与同步 protect/unprotect/removeSecret（core::SecretCodec 契约，供启动装载
+    // 与退出整份提交使用）并存，新界面代码应优先使用异步入口。
+    static void protectAsync(const QString &key, const QString &plain,
+                             std::function<void(const core::SecretCodec::Result &)> done);
+    static void unprotectAsync(const QString &key, const QString &stored,
+                               std::function<void(const core::SecretCodec::Result &)> done);
+    static void removeAsync(const QString &key,
+                            std::function<void(const core::SecretCodec::Result &)> done);
+
+    // 退出阶段最后调用：停止并 join 串行工作线程，回收懒加载的 SecretWorker，
+    // 不再让线程常驻到进程结束（测试进程也不会遗留线程）。
+    static void shutdown();
 };
 
 } // namespace app

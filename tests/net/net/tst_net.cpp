@@ -25,6 +25,7 @@
 #include <thread>
 #include <mutex>
 #include <condition_variable>
+#include <stdexcept>
 
 #include "core/flow/request_token.h"
 #include "core/protocol/http_reply.h"
@@ -114,8 +115,10 @@ private slots:
 
     void executorHookRunsOnCallingThreadBeforeQueueing();
     void executorHookRefusalIsDiagnosed();
-    // R2-P2-04：markShutdown 与在途 post 共享临界区，杜绝 invokeMethod(this) 的 TOCTOU 悬空。
-    void markShutdownSerializesWithInFlightPost();
+    // P1-5：钩子在锁外执行；拒绝时 post 不投递任务，markShutdown 不被外部钩子拖住。
+    void markShutdownDoesNotBlockOnExternalHook();
+    void postRejectsWhenHookFails();
+    void postIsolatesTaskExceptions();
     void threadFinishedDeletesContextInOwningThread();
     void networkStackLifetimeStaysInOwningThread();
     // E8/GATES-9：在途请求/定时器未收口时析构，连续 20 次须稳定。
@@ -556,10 +559,13 @@ void TestNet::executorHookRunsOnCallingThreadBeforeQueueing()
     executor->post([]() {});
     QCOMPARE(hookCalls, 1);
 
-    // 关停后连钩子都不该走：任务在检查门闩时就被丢弃。
+    // 钩子在锁外、门闩检查之前执行；关停后任务仍被门闩拒绝，不会入队。
     executor->markShutdown();
-    executor->post([]() {});
-    QCOMPARE(hookCalls, 1);
+    bool ran = false;
+    QVERIFY(!executor->post([&ran]() { ran = true; }));
+    QCoreApplication::processEvents();
+    QVERIFY(!ran);
+    QCOMPARE(hookCalls, 2);
 
     // 在对象所属线程销毁，避免跨线程析构 QObject 的告警。
     QMetaObject::invokeMethod(executor, &QObject::deleteLater, Qt::BlockingQueuedConnection);
@@ -567,10 +573,9 @@ void TestNet::executorHookRunsOnCallingThreadBeforeQueueing()
     worker.wait();
 }
 
-// R2-P2-04：post() 持锁调用 beforePostHook 并 invokeMethod(this)；markShutdown()
-// 必须与之共享同一临界区。旧实现中 markShutdown 只置 atomic，会在钩子仍阻塞时
-// 立即返回——此时调用方 reset(executor) 会让 invokeMethod(this) 踩悬空 this。
-void TestNet::markShutdownSerializesWithInFlightPost()
+// P1-5：钩子在 m_postMutex 之外执行 —— 外部配置操作不得拖住网络线程的
+// markShutdown()，钩子将来若回调 executor 也不会自锁死锁。
+void TestNet::markShutdownDoesNotBlockOnExternalHook()
 {
     QThread worker;
     worker.start();
@@ -582,7 +587,6 @@ void TestNet::markShutdownSerializesWithInFlightPost()
 
     net::NetworkExecutor *executor = new net::NetworkExecutor(
         [&]() -> bool {
-            // 该钩子在 post() 持有 m_postMutex 时、于调用方线程执行。
             std::unique_lock<std::mutex> lk(gate);
             hookEntered = true;
             cv.notify_all();
@@ -591,41 +595,63 @@ void TestNet::markShutdownSerializesWithInFlightPost()
         });
     executor->moveToThread(&worker);
 
-    // poster 线程调用跨线程 post → 持锁进入钩子并阻塞。
     std::thread poster([&]() { executor->post([]() {}); });
-
     {
         std::unique_lock<std::mutex> lk(gate);
         cv.wait(lk, [&]() { return hookEntered; });
     }
 
-    // closer 线程关停：拿到与 post 同一把锁才算完成，故必须等 post 离开临界区。
-    std::atomic<bool> shutdownReturned{false};
-    std::thread closer([&]() {
-        executor->markShutdown();
-        shutdownReturned.store(true, std::memory_order_release);
-    });
-
-    QTest::qWait(50);
-    // 钩子仍被阻塞：markShutdown 不应返回（旧实现会在此立即返回，测试失败）。
-    QVERIFY(!shutdownReturned.load(std::memory_order_acquire));
-
-    // 放行钩子 → post 完成 invokeMethod 并放锁 → markShutdown 才能返回。
+    // 钩子仍被阻塞时，关停必须立即返回（旧实现在锁内调钩子会卡死）。
+    executor->markShutdown();
     {
         std::lock_guard<std::mutex> lk(gate);
         releaseHook = true;
     }
     cv.notify_all();
-
     poster.join();
-    closer.join();
-    QVERIFY(shutdownReturned.load(std::memory_order_acquire));
 
-    // 关停后投递被拒绝，任务不执行。
     bool ran = false;
-    executor->post([&ran]() { ran = true; });
+    QVERIFY(!executor->post([&ran]() { ran = true; }));
     QCoreApplication::processEvents();
     QVERIFY(!ran);
+
+    QMetaObject::invokeMethod(executor, &QObject::deleteLater, Qt::BlockingQueuedConnection);
+    worker.quit();
+    worker.wait();
+}
+
+void TestNet::postRejectsWhenHookFails()
+{
+    QThread worker;
+    worker.start();
+    core::LogBus bus;
+    net::NetworkExecutor *executor = new net::NetworkExecutor(
+        []() -> bool { return false; }, &bus);
+    executor->moveToThread(&worker);
+
+    bool ran = false;
+    QVERIFY(!executor->post([&ran]() { ran = true; }));
+    QCoreApplication::processEvents();
+    QVERIFY(!ran);
+
+    QMetaObject::invokeMethod(executor, &QObject::deleteLater, Qt::BlockingQueuedConnection);
+    worker.quit();
+    worker.wait();
+}
+
+void TestNet::postIsolatesTaskExceptions()
+{
+    QThread worker;
+    worker.start();
+    core::LogBus bus;
+    net::NetworkExecutor *executor = new net::NetworkExecutor({}, &bus);
+    executor->moveToThread(&worker);
+
+    std::atomic<bool> after{false};
+    QVERIFY(executor->post([]() { throw std::runtime_error("boom"); }));
+    QVERIFY(executor->post([&after]() { after.store(true, std::memory_order_release); }));
+
+    QTRY_VERIFY(after.load(std::memory_order_acquire));
 
     QMetaObject::invokeMethod(executor, &QObject::deleteLater, Qt::BlockingQueuedConnection);
     worker.quit();
@@ -2154,8 +2180,8 @@ void TestNet::submitTokenInjectedIntoPayService()
     QVERIFY(waitFor([&]() { return done.load(std::memory_order_acquire); }));
 }
 
-// 钩子拒绝刷新快照（模拟非 GUI 线程投递）时，必须在 LogBus 留下可诊断的日志；
-// 任务本身仍照常排队执行——拒绝任务是策略决定，调度器只如实报告。
+// P1-5：钩子拒绝刷新快照（模拟非 GUI 线程投递）时，必须在 LogBus 留下可诊断的日志，
+// 并且直接拒绝任务——不能带着过期配置快照执行下单等命令。
 void TestNet::executorHookRefusalIsDiagnosed()
 {
     QThread worker;
@@ -2172,10 +2198,11 @@ void TestNet::executorHookRefusalIsDiagnosed()
     executor->moveToThread(&worker);
 
     std::atomic<bool> ran{false};
-    executor->post([&ran]() { ran.store(true, std::memory_order_release); });
-    QVERIFY(waitFor([&]() { return ran.load(std::memory_order_acquire); }));
+    QVERIFY(!executor->post([&ran]() { ran.store(true, std::memory_order_release); }));
+    QTest::qWait(30);
+    QVERIFY(!ran.load(std::memory_order_acquire));
     QVERIFY(waitFor([&]() { return !messages.isEmpty(); }));
-    QVERIFY2(messages.join(QStringLiteral("\n")).contains(QStringLiteral("旧快照")),
+    QVERIFY2(messages.join(QStringLiteral("\n")).contains(QStringLiteral("已拒绝")),
              "hook refusal must be diagnosed in LogBus");
 
     QMetaObject::invokeMethod(executor, &QObject::deleteLater, Qt::BlockingQueuedConnection);

@@ -83,6 +83,8 @@ signals:
     void cdnApplyFinished(const net::CdnApplyResult &result);
 
 private:
+    // 不发光信号的内部清理：析构期调用，避免重入已部分析构的界面槽。
+    void cancelDnsWithoutSignal();
     core::ConfigService *m_config = nullptr;
     ConfigApplier m_configApplier;
     Tester m_tester;

@@ -12,11 +12,20 @@
 #include <QSaveFile>
 #include <QFutureWatcher>
 #include <QNetworkReply>
+#include <QThreadPool>
 #include <QUrl>
 #include <QtConcurrent/QtConcurrentRun>
-#include "net/transport/httptransport.h"
 
 using net::http::HttpRequest;
+
+namespace {
+// 解析与落盘都在本模块专属线程池内完成；结果按值经 QFutureWatcher 送回网络线程。
+struct StationParseResult
+{
+    StationDirectory dir;
+    bool saved = true;
+};
+} // namespace
 
 bool SupportClient::requireNetworkThread(const char *entry) const
 {
@@ -68,30 +77,35 @@ void SupportClient::getStationNameTxtReply(QNetworkReply *reply)
     // （界面线程）emit，既踩了 QPointer guard 链表的跨线程数据竞争，又发错了线程。
     const QString fileName = m_session.stationNameFilePath();
     const bool shouldSave = !QFile::exists(fileName);
-    core::LogBus *logPtr = &logBus();
 
-    auto *watcher = new QFutureWatcher<StationDirectory>(this);
-    connect(watcher, &QFutureWatcher<StationDirectory>::finished, this,
-            [this, watcher]() {
-                const StationDirectory dir = watcher->result();
+    // 解析结果由 QFutureWatcher 携带，本对象析构时自动断开；工作线程只碰值对象
+    // （text / fileName / shouldSave），不捕获裸 LogBus* 或 this。
+    auto *watcher = new QFutureWatcher<StationParseResult>(this);
+    connect(watcher, &QFutureWatcher<StationParseResult>::finished, this,
+            [this, watcher, fileName]() {
+                const StationParseResult parsed = watcher->result();
                 watcher->deleteLater();
+                if (!parsed.saved) {
+                    logMessage(QStringLiteral("Could not commit station directory cache ")
+                                   + fileName, core::LogBus::LevelError);
+                }
                 // 坏响应（限流页/维护页）不发布空目录，避免覆盖已有效果。
-                if (!dir.isEmpty()) {
-                    emitStationNames(dir);
+                if (!parsed.dir.isEmpty()) {
+                    emitStationNames(parsed.dir);
                 } else {
                     const QString reason = _("车站目录解析失败：响应不是有效站名表，请稍后重试");
                     logMessage(reason, core::LogBus::LevelError);
                     emit stationNamesFetchFailed(reason);
                 }
             });
-    watcher->setFuture(QtConcurrent::run([text, fileName, shouldSave, logPtr]() {
-        const StationDirectory dir = parseStationDirectory(text);
+    watcher->setFuture(QtConcurrent::run(&m_workPool, [text, fileName, shouldSave]() {
+        StationParseResult parsed;
+        parsed.dir = parseStationDirectory(text);
         // T5：解析并校验目录非空后才原子落盘；坏响应绝不写入缓存。
-        if (shouldSave && !dir.isEmpty()) {
-            // saveStationNameFile 只用 QSaveFile + LogBus，不碰线程亲和对象，工作线程调用安全。
-            SupportClient::saveStationNameFile(fileName, text, logPtr);
+        if (shouldSave && !parsed.dir.isEmpty()) {
+            parsed.saved = SupportClient::saveStationNameFile(fileName, text);
         }
-        return dir;
+        return parsed;
     }));
 }
 
@@ -101,24 +115,18 @@ void SupportClient::emitStationNames(const StationDirectory &dir)
     emit stationNamesReceived(dir);
 }
 
-void SupportClient::saveStationNameFile(const QString &fileName, const QByteArray &text,
-                                        core::LogBus *log)
+bool SupportClient::saveStationNameFile(const QString &fileName, const QByteArray &text)
 {
     // T5：QSaveFile 临时文件 + commit 原子替换；写盘失败/截断不会留下半截缓存。
     QSaveFile file(fileName);
     if (!file.open(QFile::WriteOnly)) {
-        if (log != nullptr) {
-            log->post(core::logLine() << "Could not open file " << file.fileName() << " to write");
-        }
-        return;
+        return false;
     }
     if (file.write(text) != text.size() || !file.commit()) {
         file.cancelWriting();
-        if (log != nullptr) {
-            log->post(core::logLine() << "Could not commit station directory cache "
-                                      << file.fileName());
-        }
+        return false;
     }
+    return true;
 }
 
 void SupportClient::sendWxNotify(const QString &sendKey, const QString &msg,
@@ -207,12 +215,20 @@ SupportClient::SupportClient(HttpTransport &http, NetMetrics &metrics, core::Log
     , net::ProtocolClient(http, metrics, log)
     , m_session(session)
 {
+    m_workPool.setMaxThreadCount(2);
     // 这三个类型要跨线程送到界面线程：排队连接必须先注册过。
     qRegisterMetaType<core::WxNotifyReply>("core::WxNotifyReply");
     qRegisterMetaType<core::WxNotifyStatus>("core::WxNotifyStatus");
     qRegisterMetaType<core::UpdateInfo>("core::UpdateInfo");
     qRegisterMetaType<StationDirectory>("StationDirectory");
     qRegisterMetaType<net::MidStationNotice>("net::MidStationNotice");
+}
+
+SupportClient::~SupportClient()
+{
+    // 只等待本模块专属线程池（最多 3s），不触碰全局线程池里的升级/安装任务。
+    // QFutureWatcher 以 this 为父，析构时自动断开，迟到结果不会回调已析构对象。
+    m_workPool.waitForDone(3000);
 }
 
 void SupportClient::publishStationNamesFromFile(const QString &filePath)
@@ -236,7 +252,7 @@ void SupportClient::publishStationNamesFromFile(const QString &filePath)
                     emit stationCacheInvalidated();
                 }
             });
-    watcher->setFuture(QtConcurrent::run([filePath]() -> StationDirectory {
+    watcher->setFuture(QtConcurrent::run(&m_workPool, [filePath]() -> StationDirectory {
         QFile file(filePath);
         if (!file.open(QFile::ReadOnly)) {
             return StationDirectory();

@@ -2848,3 +2848,41 @@ Flow 渲染边界（审查第 13 条）：
   显式设定 `Time30Min`，`logdock.cpp` 设定 `PerSample` 并把标题改为「最近 9 次采样」。
 - `check_clock_contract.py` 守两条数据链与双口径文案；`selftest_gates.py` 新增
   「内嵌时延图退回时间刻度必红」「内嵌时延图漏设 PerSample 必红」（162/162）。
+
+### 第六十六批：多线程生命周期与关停机制整改（P0–P2）
+
+本批针对静态评审中「跨线程对象生命周期靠约定而非机制保证」的问题逐项落地：
+
+- **P0-1 跨线程 QPointer 数据竞争**：`NotificationService` 删掉 `QPointer<ISupportService>`，
+  改用 `net::AliveToken`（`std::shared_ptr<std::atomic<bool>>`）；析构首行置 false，
+  网络侧执行前判活。`check_notification_flow.py` 同步禁止退回 QPointer。
+- **P0-2 关停路径**：`AppRuntime` 不再用无超时的 `BlockingQueuedConnection` 删除
+  `NetworkStack`，改为「异步投递 delete + 任务末尾 quit 网络线程」；`wait(10000)`
+  超时后不再让运行中的 QThread 随栈析构，而是显式 `terminate()` + `wait()` 并记录诊断。
+- **P1-3 后台任务归属**：`NetworkStack::shutdown()` 去掉全局
+  `QThreadPool::globalInstance()->waitForDone()`；`SupportClient` 与 `UpgradeManager`
+  各自持有专属线程池与取消令牌，前者析构有界等待本模块任务，车站目录解析与写盘
+  工作线程不再捕获裸 `LogBus*`。
+- **P1-4 组合根职责拆分**：新增 `net::cdn::ConfigCoordinator`，接管 CDN 代次、
+  探测等待、代理终态与完成回调约 150 行状态机；`NetworkStack` 保留线程校验与
+  薄委托，成员手工 reset 顺序与业务状态解耦。
+- **P1-5 NetworkExecutor**：`post()` 返回 bool；`beforePostHook()` 移出 `m_postMutex`
+  并在返回 false 时拒绝任务（不再带旧快照执行下单）；任务执行加统一异常边界，
+  不让异常穿过 Qt 事件循环。
+- **P2-6 跨线程门面统一**：新增 `app::NetworkFacade` 与五个同接口 GUI 代理
+  （`SupportProxy` / `LoginProxy` / `PayProxy` / `QueryProxy` / `OrderFlowProxy`），
+  所有命令按值冻结并经 `postToNet` 在网络两侧判活，网络信号以 QueuedConnection
+  转发；`appruntime.cpp` 只把代理交给 MainWindow，启动引导与关停均经门面。
+- **P2-8 SecretStore**：提供真正异步的 `protectAsync` / `unprotectAsync` /
+  `removeAsync`（结果排回界面线程回调）；新增 `SecretStore::shutdown()` 停止并
+  join 懒加载的 SecretWorker，退出阶段调用，不再常驻线程。
+  注意：`core::SecretCodec` 仍是同步契约（启动装载与退出整份提交依赖它），
+  因此在 macOS Keychain / Linux libsecret 上，配置冷启动读密与整份提交写密
+  仍可能阻塞调用线程；新界面路径应优先使用异步 API，后续可继续把配置持久化
+  整体迁到后台任务+版本校验以彻底消除 GUI 冻结。
+- **P2-9/10/11**：`CdnSettingsController` 析构走不发光信号的 `cancelDnsWithoutSignal()`；
+  `QueryPresenter` 只按 `QuerySessionController` 登记的代次等值过滤、不再自增；
+  `HttpTransport::clearConnectionCache()` 补齐 `requireNetworkThread` 守卫。
+
+门禁：`check_network_facade.py` 新增并登记；相关门禁同步指向新归属文件；
+全量 63 项门禁与 28 套测试通过。

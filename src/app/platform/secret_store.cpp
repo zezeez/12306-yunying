@@ -6,7 +6,9 @@
 #include "core/log/log_bus.h"
 
 #include <QAtomicPointer>
+#include <QCoreApplication>
 #include <QElapsedTimer>
+#include <QMetaObject>
 #include <QMutex>
 #include <QMutexLocker>
 #include <QQueue>
@@ -82,6 +84,57 @@ public:
 
     // 把 fn 交给 worker 串行执行；调用线程用条件变量有界等待结果。返回 true 表示已完成并
     // 写入 *out。超时返回 false：任务仍在队列里、由 worker 稍后完成（结果丢弃），调用方据此报"超时"。
+    // 异步入口：任务完成后把结果排回界面线程回调，调用线程不阻塞。
+    void submitAsync(const std::function<core::SecretCodec::Result()> &fn,
+                     std::function<void(const core::SecretCodec::Result &)> done)
+    {
+        auto job = std::make_shared<Job>();
+        job->fn = fn;
+        job->onDone = std::move(done);
+        {
+            QMutexLocker locker(&m_mutex);
+            if (m_stopping) {
+                const core::SecretCodec::Result err = failure(QStringLiteral("凭据工作线程已关停"));
+                if (job->onDone) {
+                    deliver(std::move(job->onDone), err);
+                }
+                return;
+            }
+            m_queue.enqueue(job);
+            ++m_pending;
+            m_workReady.wakeOne();
+        }
+    }
+
+    // 把异步结果排回界面线程（无 QCoreApplication 时直接在当前线程回调）。
+    static void deliver(std::function<void(const core::SecretCodec::Result &)> onDone,
+                        const core::SecretCodec::Result &result)
+    {
+        if (QCoreApplication::instance() != nullptr) {
+            QMetaObject::invokeMethod(
+                QCoreApplication::instance(),
+                [onDone = std::move(onDone), result]() { onDone(result); },
+                Qt::QueuedConnection);
+        } else {
+            onDone(result);
+        }
+    }
+
+    // 退出阶段取出唯一实例、停止并 join，随后释放；不留下常驻线程。
+    static void shutdownInstance()
+    {
+        SecretWorker *worker = s_instance.fetchAndStoreRelease(nullptr);
+        if (worker != nullptr) {
+            {
+                QMutexLocker locker(&worker->m_mutex);
+                worker->m_stopping = true;
+                worker->m_workReady.wakeAll();
+            }
+            worker->wait();
+            delete worker;
+        }
+    }
+
     bool submit(const std::function<core::SecretCodec::Result()> &fn,
                 core::SecretCodec::Result *out, qint64 timeoutMs)
     {
@@ -89,6 +142,9 @@ public:
         job->fn = fn;
         {
             QMutexLocker locker(&m_mutex);
+            if (m_stopping) {
+                return false;
+            }
             m_queue.enqueue(job);
             ++m_pending;
             m_workReady.wakeOne();
@@ -141,12 +197,17 @@ protected:
     {
         for (;;) {
             std::shared_ptr<Job> job;
+            std::function<void(const core::SecretCodec::Result &)> onDone;
             {
                 QMutexLocker locker(&m_mutex);
-                while (m_queue.isEmpty()) {
+                while (m_queue.isEmpty() && !m_stopping) {
                     m_workReady.wait(&m_mutex);
                 }
+                if (m_stopping && m_queue.isEmpty()) {
+                    return;
+                }
                 job = m_queue.dequeue();
+                onDone = job->onDone;
             }
             core::SecretCodec::Result result;
             try {
@@ -162,6 +223,9 @@ protected:
                 --m_pending;
                 m_resultReady.wakeAll();
             }
+            if (onDone) {
+                deliver(std::move(onDone), result);
+            }
         }
     }
 
@@ -169,6 +233,7 @@ private:
     struct Job
     {
         std::function<core::SecretCodec::Result()> fn;
+        std::function<void(const core::SecretCodec::Result &)> onDone;
         core::SecretCodec::Result result;
         bool done = false;
     };
@@ -183,6 +248,7 @@ private:
     QWaitCondition m_resultReady; // 调用方等待结果 / 退出等待队列清空
     QQueue<std::shared_ptr<Job>> m_queue;
     int m_pending = 0;
+    bool m_stopping = false;
 };
 
 // offload 等待上限：与旧实现的 20s 一致，后端卡死时不让调用线程无限期阻塞。
@@ -228,6 +294,95 @@ bool SecretStore::hasPendingTasks()
     // #11：未创建 worker 直接返回 false，不触发惰性创建。
     SecretWorker *worker = SecretWorker::existing();
     return worker != nullptr && worker->hasPending();
+}
+
+namespace {
+
+void submitSecretAsync(const std::function<core::SecretCodec::Result()> &task,
+                       std::function<void(const core::SecretCodec::Result &)> done)
+{
+    // 同步后端（DPAPI）直接在调用线程执行即可，无需创建 worker 线程；
+    // 结果依旧排回界面线程回调，保证异步 API 的回调线程语义一致。
+    if (!done) {
+        return;
+    }
+    const SecretBackend *backend = writableSecretBackend();
+    if (backend != nullptr && !backend->blocksOnExternalProcess()) {
+        SecretWorker::deliver(std::move(done), task());
+        return;
+    }
+    SecretWorker::self().submitAsync(task, std::move(done));
+}
+
+} // namespace
+
+void SecretStore::protectAsync(const QString &key, const QString &plain,
+                               std::function<void(const core::SecretCodec::Result &)> done)
+{
+    if (plain.isEmpty()) {
+        SecretWorker::deliver(std::move(done), core::SecretCodec::Result());
+        return;
+    }
+    submitSecretAsync(
+        [key, plain]() -> core::SecretCodec::Result {
+            const SecretBackend *backend = writableSecretBackend();
+            if (backend == nullptr) {
+                return failure(QStringLiteral("本机没有可用的凭据保管后端（需要系统钥匙串或 DPAPI 支持）"));
+            }
+            QString stored;
+            QString error;
+            if (!backend->protect(&stored, key, plain, &error)) {
+                return failure(error.isEmpty() ? QStringLiteral("凭据写入失败") : error);
+            }
+            return core::SecretCodec::Result{stored, true, QString()};
+        },
+        std::move(done));
+}
+
+void SecretStore::unprotectAsync(const QString &key, const QString &stored,
+                                 std::function<void(const core::SecretCodec::Result &)> done)
+{
+    if (stored.isEmpty()) {
+        SecretWorker::deliver(std::move(done), core::SecretCodec::Result());
+        return;
+    }
+    submitSecretAsync(
+        [key, stored]() -> core::SecretCodec::Result {
+            const SecretBackend *backend = secretBackendFor(stored);
+            if (backend == nullptr) {
+                return failure(QStringLiteral("无法识别这条凭据的存储格式"));
+            }
+            QString plain;
+            QString error;
+            if (!backend->unprotect(&plain, key, stored, &error)) {
+                return failure(error.isEmpty() ? QStringLiteral("凭据解密失败") : error);
+            }
+            return core::SecretCodec::Result{plain, true, QString()};
+        },
+        std::move(done));
+}
+
+void SecretStore::removeAsync(const QString &key,
+                              std::function<void(const core::SecretCodec::Result &)> done)
+{
+    submitSecretAsync(
+        [key]() -> core::SecretCodec::Result {
+            const SecretBackend *backend = writableSecretBackend();
+            if (backend == nullptr) {
+                return failure(QStringLiteral("本机没有可用的凭据保管后端，无法删除凭据条目"));
+            }
+            QString error;
+            if (!backend->remove(key, &error)) {
+                return failure(error.isEmpty() ? QStringLiteral("删除凭据条目失败") : error);
+            }
+            return core::SecretCodec::Result();
+        },
+        std::move(done));
+}
+
+void SecretStore::shutdown()
+{
+    SecretWorker::shutdownInstance();
 }
 
 core::SecretCodec::Result SecretStore::protect(const QString &key, const QString &plain)

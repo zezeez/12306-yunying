@@ -73,3 +73,4 @@ check_i18n_packaging.py
 check_interaction_state.py
 check_docs_counts.py
 check_qss_test_accessibility.py
+check_network_facade.py

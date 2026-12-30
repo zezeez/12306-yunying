@@ -4,6 +4,7 @@
 #include <QMetaObject>
 #include <QThread>
 
+#include <exception>
 #include <mutex>
 #include <utility>
 
@@ -20,19 +21,46 @@ NetworkExecutor::NetworkExecutor(std::function<bool()> beforePostHook,
 {
 }
 
-void NetworkExecutor::post(std::function<void()> fn)
+void NetworkExecutor::runGuarded(const std::function<void()> &task, core::LogBus *log)
 {
-    if (QThread::currentThread() == thread()) {
-        // 已经在网络线程：调用方就是网络侧任务，与只读快照同线程。
-        // 此处仍先检查门闩——关停进行中不再执行网络侧任务。
-        if (m_shutdown.load(std::memory_order_acquire)) {
-            if (m_log) {
-                m_log->post(_("网络已关停，本次操作被忽略"));
-            }
-            return;
+    // 任务异常不得穿过 Qt 事件循环（直接导致进程中止）；至少记一条诊断日志，
+    // 然后终止这一个任务，其余网络任务照常调度。
+    try {
+        task();
+    } catch (const std::exception &e) {
+        if (log) {
+            log->post(QStringLiteral("网络任务异常：%1").arg(QString::fromUtf8(e.what())));
         }
-        fn();
-        return;
+    } catch (...) {
+        if (log) {
+            log->post(_("网络任务发生未知异常，已终止本次任务"));
+        }
+    }
+}
+
+bool NetworkExecutor::post(std::function<void()> fn)
+{
+    const bool sameThread = QThread::currentThread() == thread();
+
+    // 钩子在调用方线程执行，且必须在 m_postMutex 之外：
+    // 该钩子会做配置深拷贝与发布，与外部操作无关；若放在锁内，网络线程的
+    // markShutdown() 会被一次外部配置操作拖住，钩子将来回调 executor 还会自锁死锁。
+    if (!sameThread) {
+        if (m_beforePostHook) {
+            if (!m_beforePostHook()) {
+                // 无法刷新配置快照时拒绝任务：旧快照可能带着过期的乘车日期、
+                // 提交策略或通知开关去执行下单，不能"照常执行"。
+                if (m_log) {
+                    m_log->post(_("投递前钩子拒绝刷新配置快照，本次操作已拒绝"));
+                }
+                return false;
+            }
+        } else if (m_log && QCoreApplication::instance() &&
+                   QThread::currentThread() != QCoreApplication::instance()->thread()) {
+            // T4：非界面线程投递且无投递前钩子时，快照可能过期。显式记录到
+            // LogBus，而不是静默继续——release 下用户也能在日志栏看见。
+            m_log->post(_("非界面线程投递且无投递前钩子，配置快照可能过期"));
+        }
     }
 
     // R2-P2-04：跨线程投递用同一把锁保护「检查门闩 + invokeMethod(this)」。
@@ -46,20 +74,12 @@ void NetworkExecutor::post(std::function<void()> fn)
         if (m_log) {
             m_log->post(_("网络已关停，本次操作被忽略"));
         }
-        return;
+        return false;
     }
-    // 钩子在调用方线程执行：活配置只有界面线程可读写，界面→网络的投递正好在这里。
-    if (m_beforePostHook) {
-        // 拒绝刷新也要让调用方看得见：过去 ensureFresh() 在非 GUI 线程只往
-        // stderr 打一行 warning，任务却照常执行并静默拿着旧快照，现场无从追溯。
-        if (!m_beforePostHook() && m_log) {
-            m_log->post(_("投递前钩子拒绝刷新配置快照，本次操作仍会执行但可能使用旧快照"));
-        }
-    } else if (m_log && QCoreApplication::instance() &&
-               QThread::currentThread() != QCoreApplication::instance()->thread()) {
-        // T4：非界面线程投递且无投递前钩子时，快照可能过期。显式记录到
-        // LogBus，而不是静默继续——release 下用户也能在日志栏看见。
-        m_log->post(_("非界面线程投递且无投递前钩子，配置快照可能过期"));
+    if (sameThread) {
+        // 已经在网络线程：调用方就是网络侧任务，与只读快照同线程。
+        runGuarded(fn, m_log);
+        return true;
     }
 
     QMetaObject::invokeMethod(this, [this, task = std::move(fn)]() mutable {
@@ -70,8 +90,9 @@ void NetworkExecutor::post(std::function<void()> fn)
             }
             return;
         }
-        task();
+        runGuarded(task, m_log);
     }, Qt::QueuedConnection);
+    return true;
 }
 
 void NetworkExecutor::markShutdown()

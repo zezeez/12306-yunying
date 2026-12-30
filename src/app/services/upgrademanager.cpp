@@ -21,6 +21,7 @@ UpgradeManager::UpgradeManager(net::NetworkExecutor *executor, ISupportService *
                              core::LogBus *log, QObject *parent)
     : QObject(parent), m_executor(executor), m_support(support), m_log(log)
 {
+    m_workPool.setMaxThreadCount(2);
     // 解压进度只在对话框还活着时落到它上面；状态与对话框解耦后，
     // 迟到的进度信号不会解引用已删除的控件。
     connect(this, &UpgradeManager::installProgress, this, [this](int percent) {
@@ -414,7 +415,7 @@ void UpgradeManager::downloadFinished(const QUrl &url, const QString &filePath, 
                 doUpgrade(filePath);
             });
     const auto digestToken = m_cancelToken;
-    watcher->setFuture(QtConcurrent::run([expected, filePath, digestToken]() {
+    watcher->setFuture(QtConcurrent::run(&m_workPool, [expected, filePath, digestToken]() {
         // 取消/析构后排队的任务：不读磁盘、不算摘要，直接给失败结果。
         // 只有 bool 结果，失败与"摘要不符"在 finished 回调里走同一拒绝分支。
         if (digestToken->load(std::memory_order_acquire)) {
@@ -697,7 +698,7 @@ void UpgradeManager::extractFinished(int exitCode, QProcess::ExitStatus status)
             });
     const auto installToken = m_cancelToken;
     const std::weak_ptr<std::atomic<bool>> hostAlive = m_hostAlive;
-    watcher->setFuture(QtConcurrent::run([staging, targetDir, installToken, hostAlive]() {
+    watcher->setFuture(QtConcurrent::run(&m_workPool, [staging, targetDir, installToken, hostAlive]() {
         // 取消/析构后排队的任务：不碰安装目录。finished 回调会因状态已非
         // Installing 而走清理分支，不会把"取消"误报成安装失败弹窗。
         if (installToken->load(std::memory_order_acquire)) {

@@ -21,7 +21,7 @@ USERS = [
     "include/net/pay/payclient.h",
     "include/net/query/queryticket.h",
     "include/net/support/supportclient.h",
-    "include/net/networkstack.h",
+    "include/net/cdn/configcoordinator.h",
     "include/net/cdn/cdnproxy.h",
     "include/net/transport/httptransport.h",
     "include/app/controllers/querysessioncontroller.h",

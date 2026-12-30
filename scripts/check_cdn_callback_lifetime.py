@@ -100,8 +100,12 @@ def main() -> int:
     impl = re.search(r"void NetworkStack::cancelCdnTests\(\)\s*\{([\s\S]{0,500}?)\n\}", stack)
     if impl is None:
         problems.append("networkstack.cpp: 缺少 cancelCdnTests() 实现")
-    elif "m_cdnTestProber->cancel()" not in impl.group(1):
-        problems.append("networkstack.cpp: cancelCdnTests() 须调用 m_cdnTestProber->cancel()")
+    elif "m_cdnCoordinator->cancelTests()" not in impl.group(1):
+        problems.append("networkstack.cpp: cancelCdnTests() 须委托 ConfigCoordinator")
+    coord = strip_comments((root / "src/net/cdn/configcoordinator.cpp").read_text(encoding="utf-8"))
+    cancel_impl = re.search(r"void ConfigCoordinator::cancelTests\(\)\s*\{([\s\S]{0,500}?)\n\}", coord)
+    if cancel_impl is None or "m_testProber->cancel()" not in cancel_impl.group(1):
+        problems.append("configcoordinator.cpp: cancelTests() 须调用 m_testProber->cancel()")
 
     if problems:
         print("CDN_CALLBACK_LIFETIME VIOLATIONS:")

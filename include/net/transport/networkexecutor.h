@@ -5,11 +5,17 @@
 
 #include <atomic>
 #include <functional>
+#include <memory>
 #include <mutex>
 
 namespace core { class LogBus; }
 
 namespace net {
+
+// 跨线程存活令牌：引用计数原子安全，取代 QPointer 在界面线程与网络线程之间
+// 传递（QPointer 的 guard 链表不是线程安全的，跨线程拷贝/析构会数据竞争）。
+// 组合根在销毁网络栈之前置 false；网络侧任务在执行目标对象前必须判活。
+using AliveToken = std::shared_ptr<std::atomic<bool>>;
 
 // 网络线程的调度器：把一次网络域操作投递到它所在的线程。
 //
@@ -17,8 +23,8 @@ namespace net {
 // 跨线程投递前调用方需要做的准备工作（例如把活配置发布成只读快照）由组合根在
 // 构造期通过 beforePostHook 注入，调度器本身不认识任何配置类型——通用调度器不该
 // 隐式依赖"调用方必须在界面线程"和"某个全局单例"这两件事。
-// 钩子返回 false 表示准备工作被拒绝（例如调用方不在界面线程）；调度器会记录
-// 可诊断的日志，任务仍照常投递——拒绝任务是策略决定，调度器只如实报告。
+// 钩子返回 false 表示准备工作被拒绝（例如调用方不在界面线程）：此时配置快照
+// 可能过期，任务必须被拒绝，而不是带着陈旧快照继续执行。
 // 界面只需要持有这一个对象就能发命令，不必再持有整个 NetHelper。
 class NetworkExecutor : public QObject
 {
@@ -33,7 +39,8 @@ public:
                              core::LogBus *log = nullptr, QObject *parent = nullptr);
 
     // 当前线程已是本对象所在线程时直接执行，否则排队投递。
-    void post(std::function<void()> fn);
+    // 返回 true = 任务已被接受（进入执行或入队）；返回 false = 被钩子或关停门闩拒绝。
+    bool post(std::function<void()> fn);
 
     // 关停门闩：之后投递进来的任务全部丢弃并告警（协议对象可能已经析构）。
     // 返回时保证没有任何 post() 正停在 invokeMethod(this, ...) 的临界区里，
@@ -49,6 +56,7 @@ private:
     // 消除 TOCTOU 悬空。
     std::mutex m_postMutex;
     core::LogBus *m_log = nullptr;
+    static void runGuarded(const std::function<void()> &task, core::LogBus *log);
 };
 
 } // namespace net

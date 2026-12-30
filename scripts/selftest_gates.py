@@ -1486,6 +1486,7 @@ def fx_cdn_dns() -> None:
         "src/net/cdn/iplocation.cpp",
         "src/net/netlib.pro",
         "src/net/networkstack.cpp",
+        "src/net/cdn/configcoordinator.cpp",
         "include/core/config/config_keys.h",
         "src/core/config/config_schema.cpp",
         "src/core/config/config_bindings.cpp",
@@ -1651,12 +1652,12 @@ def fx_cdn_dns() -> None:
     with tempfile.TemporaryDirectory() as td10:
         root10 = Path(td10)
         _copy_files(root10, files)
-        ns = root10 / "src/net/networkstack.cpp"
+        ns = root10 / "src/net/cdn/configcoordinator.cpp"
         text = ns.read_text(encoding="utf-8")
-        anchor = "        if (m_cdnProxy) {\n            m_cdnProxy->stop();\n        }\n"
+        anchor = "        m_proxy.stop();\n"
         if anchor in text:
             text = text.replace(anchor,
-                                anchor + "    if (m_http) { m_http->clearConnectionCache(); }\n", 1)
+                                anchor + "    m_proxy.clearConnectionCache();\n", 1)
             ns.write_text(text, encoding="utf-8")
             record("cdn_dns", "重引入 clearConnectionCache 必红",
                    _gate_exit("check_cdn_dns", root10) != 0)

@@ -923,7 +923,7 @@ void FlowTest::queryGenerationDropsStaleReply()
     presenter.onTicketAnalysisReady(reply);
     QCOMPARE(rowsReadyCount, 1);
 
-    // t=3.0 发起 Q3(gen=3) 并推进代次；t=4.0 的 Q4 被丢弃不推进。
+    // t=3.0 发起 Q3(gen=3)，控制器推进代次；t=4.0 的 Q4 被丢弃不推进。
     presenter.setAnalysisGeneration(3);
 
     // t=3.5 Q1 的迟到副本(gen=1) 必须被丢弃。
@@ -964,7 +964,8 @@ void FlowTest::querySettledFiresForEmptyAndAcceptedResults()
     QCOMPARE(cleared, 1);
     QCOMPARE(settled, 1);
 
-    // 迟到回包（代次已被零结果推进到 2）不得再发终态。
+    // 控制器推进到下一轮 gen=2：旧轮 gen=1 的迟到回包不得再发终态。
+    presenter.setAnalysisGeneration(2);
     core::analysis::TicketQueryAnalysis stale;
     stale.generation = 1;
     presenter.onTicketAnalysisReady(stale);
@@ -1025,9 +1026,10 @@ void FlowTest::candidateSuccessInMixedModeStillProcessesQueryResult()
     QCOMPARE(rowsReady, 1);
     QVERIFY(logLines > 0);
 
-    // 候补已成功 + 只候补模式：终态，提前收尾，不再处理结果。
+    // 候补已成功 + 只候补模式：控制器推进到 gen=2，终态提前收尾，不再处理结果。
     const int rowsBefore = rowsReady;
     const int logsBefore = logLines;
+    presenter.setAnalysisGeneration(2);
     presenter.onTicketAnalysisReady(makeAnalysis(2, true));
     QCOMPARE(rowsReady, rowsBefore);
     QCOMPARE(logLines, logsBefore);

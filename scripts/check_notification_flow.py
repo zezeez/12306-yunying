@@ -4,7 +4,8 @@
 检查项：
   1. WxNotifyReply / WxNotifyStatus 都带 requestId，跨线程回包可判身份；
   2. ISupportService 的发送/状态查询命令都接收 requestId；
-  3. NotificationService 过滤过期回包，并用 QPointer 保护跨线程投递；
+  3. NotificationService 过滤过期回包，并用 shared_ptr<atomic<bool>> 存活令牌
+     保护跨线程投递（禁止跨线程拷贝/析构 QPointer，guard 链表非线程安全）；
   4. UpdateFlow 的确认框有 single-flight，重复回包不改控制器字段；
   5. appruntime.cpp 用两级 zero timer 把 markHealthy 推到首帧之后。
 
@@ -51,9 +52,12 @@ def findings(root: Path) -> list[str]:
         text = service.read_text(encoding="utf-8")
         for token in ("reply.requestId != m_wxRequestId",
                       "status.requestId != m_wxRequestId",
-                      "QPointer<ISupportService>"):
+                      "net::AliveToken alive = m_supportAlive",
+                      "alive->load(std::memory_order_acquire)"):
             if token not in text:
                 problems.append(f"NotificationService 缺少 {token}")
+        if "QPointer<ISupportService>" in text:
+            problems.append("NotificationService 禁止跨线程 QPointer（改用存活令牌）")
 
     flow = root / "src" / "app" / "flows" / "updateflow.cpp"
     if not flow.exists():
@@ -88,7 +92,7 @@ def main() -> int:
         for p in problems:
             print(p, file=sys.stderr)
         return 1
-    print("notification flow OK: request id / QPointer / single-flight / first frame")
+    print("notification flow OK: request id / alive token / single-flight / first frame")
     return 0
 
 

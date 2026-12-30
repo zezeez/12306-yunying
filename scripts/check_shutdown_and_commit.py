@@ -77,6 +77,12 @@ def main() -> int:
         problems.append("secret_store.h: 缺少 waitForPending()/hasPendingTasks() 声明")
     if "kMaxWaitMs" not in secret or "QElapsedTimer" not in secret:
         problems.append("secret_store.cpp: waitForPending 必须有界等待（QElapsedTimer + kMaxWaitMs）")
+    if "shutdownInstance" not in secret or "SecretStore::shutdown()" not in secret:
+        problems.append("secret_store.cpp: 退出时须停止并 join SecretWorker（不得常驻）")
+    if "app::SecretStore::shutdown()" not in main_cpp:
+        problems.append("appruntime.cpp: 退出前须调用 SecretStore::shutdown() 回收工作线程")
+    if "protectAsync" not in secret_h or "unprotectAsync" not in secret_h:
+        problems.append("secret_store.h: 须提供非阻塞的异步凭据操作入口")
     drain_at = main_cpp.find("SecretStore::waitForPending(")
     commit_at = main_cpp.find("commitNow()")
     if drain_at < 0 or commit_at < 0 or drain_at > commit_at:

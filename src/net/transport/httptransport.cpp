@@ -168,6 +168,11 @@ void HttpTransport::abortAll()
 
 void HttpTransport::clearConnectionCache()
 {
+    // 与其他 QNAM 操作一致：clearConnectionCache 会销毁 QNAM 内部网络线程，
+    // 必须留在网络线程，不得由新增调用方跨线程误用。
+    if (!requireNetworkThread("clearConnectionCache")) {
+        return;
+    }
     networkAdapter.clearConnectionCache();
 }
 

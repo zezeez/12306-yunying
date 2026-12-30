@@ -24,7 +24,9 @@ CdnSettingsController::~CdnSettingsController()
     // 与随后 main() 里的 delete stack 在同一网络线程按 FIFO 执行，先取消回调、
     // 再销毁网络栈——不再依赖 NetworkStack 那个太晚的 cancel。
     cancelTest();
-    cancelDns();
+    // 析构期只做取消与作废，不 emit dnsCancelled()：此时 QObject 基类析构
+    // 尚未运行，连接到主窗口的槽仍有效，发信号会重入已部分析构的界面逻辑。
+    cancelDnsWithoutSignal();
     // M-7：作废在途应用代次，迟到的应用终态不再发往已析构的控制器。
     m_apply.invalidate();
 }
@@ -166,7 +168,7 @@ void CdnSettingsController::requestDnsAddresses()
     });
 }
 
-void CdnSettingsController::cancelDns()
+void CdnSettingsController::cancelDnsWithoutSignal()
 {
     m_dns.invalidate();
     m_location.invalidate();
@@ -176,6 +178,11 @@ void CdnSettingsController::cancelDns()
     if (m_ipLocationCanceller) {
         m_ipLocationCanceller();
     }
+}
+
+void CdnSettingsController::cancelDns()
+{
+    cancelDnsWithoutSignal();
     emit dnsCancelled();
 }
 

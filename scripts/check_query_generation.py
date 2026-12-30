@@ -178,9 +178,11 @@ def main() -> int:
     if "m_generation" not in qsc_h or "accepts" not in qsc_h:
         problems.append("querysessioncontroller.h: 代次状态与 accepts() 判定须保留")
 
-    # 3. presenter 保留代次过滤（迟到回包丢弃）。
-    if "analysis.generation < m_analysisGeneration.value()" not in presenter:
-        problems.append("querypresenter.cpp: 必须保留 analysis.generation 代次过滤")
+    # 3. presenter 只按控制器登记的代次做等值过滤，禁止第二份计数器自增。
+    if "analysis.generation != m_analysisGeneration.value()" not in presenter:
+        problems.append("querypresenter.cpp: 必须按控制器登记的当前代次等值过滤")
+    if "m_analysisGeneration.set(analysis.generation + 1)" in presenter:
+        problems.append("querypresenter.cpp: 禁止 presenter 自行自增代次（唯一所有者是 QuerySessionController）")
 
     if problems:
         print("QUERY_GENERATION VIOLATIONS:")

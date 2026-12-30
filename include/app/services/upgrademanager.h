@@ -5,6 +5,7 @@
 #include <QProcess>
 #include <QProgressDialog>
 #include <QStringList>
+#include <QThreadPool>
 
 #include <atomic>
 #include <memory>
@@ -135,6 +136,10 @@ private:
     qint64 lastDownloadTime;
     qint64 lastBytesReceived;
     struct FileSizeFmt lastSizeInSec;
+    // 升级专属线程池：只承载本模块的摘要校验与安装落地，析构时随本对象回收，
+    // 不再让网络栈 shutdown() 被全局 QThreadPool::waitForDone() 拖住。
+    // 声明在最后，确保析构时先于本对象其它成员等待任务收尾。
+    QThreadPool m_workPool;
 };
 
 #endif // UPGRADEMANAGER_H

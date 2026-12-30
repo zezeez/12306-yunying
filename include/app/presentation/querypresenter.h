@@ -52,7 +52,7 @@ public:
 
     void setGrabStopRequest(GrabStopRequest request);
     void setTrainAutoAddFilter(TrainAutoAddFilter filter);
-    // 界面发起查询时登记代次；回包带着同一代次回来，早于此的迟到结果直接丢弃。
+    // 由 QuerySessionController 登记当前代次；本类只做等值过滤，不自增。
     void setAnalysisGeneration(quint64 generation);
 
     // 以下两项由 SelectionPanel 提供：presenter 只发控件意图，不知道对话框的存在。

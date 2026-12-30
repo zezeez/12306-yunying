@@ -6,9 +6,13 @@
 #include <QString>
 #include <QTimer>
 
+#include <atomic>
+#include <memory>
+
 #include "app/services/mailrequestregistry.h"
 #include "core/notify/ticketed_notice.h"
 #include "core/protocol/wxnotify.h"
+#include "net/transport/networkexecutor.h"
 
 class ConfigData;
 class SimpleSmtpEmail;
@@ -72,6 +76,9 @@ private:
 
     net::NetworkExecutor *m_executor = nullptr;
     ISupportService *m_support = nullptr;
+    // 跨线程存活令牌：QPointer 的 guard 链表不是线程安全的，禁止在界面与网络
+    // 线程之间拷贝/析构 QPointer 副本；析构本服务时置 false，网络侧执行前判活。
+    net::AliveToken m_supportAlive = std::make_shared<std::atomic<bool>>(true);
     const ConfigData *m_config = nullptr;
     core::LogBus *m_log = nullptr;
 

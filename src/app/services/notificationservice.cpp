@@ -10,7 +10,6 @@
 #include "net/transport/networkexecutor.h"
 
 #include <QCoreApplication>
-#include <QPointer>
 #include <QStringList>
 #include <QTimer>
 
@@ -62,7 +61,11 @@ NotificationService::NotificationService(net::NetworkExecutor *executor,
             });
 }
 
-NotificationService::~NotificationService() = default;
+NotificationService::~NotificationService()
+{
+    // 先作废存活令牌：任何已排队但尚未执行的网络侧命令据此跳过。
+    m_supportAlive->store(false, std::memory_order_release);
+}
 
 namespace {
 // 模板里的每一项都来自值对象；客户端数据一律 toHtmlEscaped，
@@ -335,10 +338,11 @@ void NotificationService::sendWxNotify(const QString &message)
     }
     const QString key = m_config->notifySetting.wxNotify.sendKey;
     const quint64 requestId = ++m_wxRequestId;
-    QPointer<ISupportService> support(m_support);
-    m_executor->post([support, key, message, requestId]() {
-        // 网络栈可能先于投递被拆掉：QPointer 判活后才发命令。
-        if (support) {
+    ISupportService *support = m_support;
+    const net::AliveToken alive = m_supportAlive;
+    m_executor->post([alive, support, key, message, requestId]() {
+        // 网络栈可能先于任务执行被拆掉：存活令牌在网络线程判活后才发命令。
+        if (alive->load(std::memory_order_acquire)) {
             support->sendWxNotify(key, message, requestId);
         }
     });
@@ -358,10 +362,11 @@ void NotificationService::onWxNotifyReply(const core::WxNotifyReply &reply)
     const QString pushId = reply.pushId;
     const QString readKey = reply.readKey;
     const quint64 requestId = reply.requestId;
-    QPointer<ISupportService> support(m_support);
-    QTimer::singleShot(3000, this, [this, support, pushId, readKey, requestId]() {
-        m_executor->post([support, pushId, readKey, requestId]() {
-            if (support) {
+    ISupportService *support = m_support;
+    const net::AliveToken alive = m_supportAlive;
+    QTimer::singleShot(3000, this, [this, alive, support, pushId, readKey, requestId]() {
+        m_executor->post([alive, support, pushId, readKey, requestId]() {
+            if (alive->load(std::memory_order_acquire)) {
                 support->queryWxNotifyStatus(pushId, readKey, requestId);
             }
         });

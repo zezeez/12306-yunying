@@ -80,10 +80,12 @@ void QueryPresenter::onTicketAnalysisReady(const core::analysis::TicketQueryAnal
     // 分析已经在回包线程完成；这里只消费值对象做渲染与文案。
     // 下单/候补/补查命令已由网络线程的 buildFlowCommands() 直接执行，本类
     // 不再回读界面快照、也不再 post 命令回网络线程。
-    if (analysis.generation < m_analysisGeneration.value()) {
+    // 代次唯一所有者是 QuerySessionController：本类只按控制器登记的当前代次
+    // 做等值判定，不再自行自增（自增会与控制器失步，跳跃/乱序下误收旧包）。
+    if (analysis.generation == 0
+        || analysis.generation != m_analysisGeneration.value()) {
         return;
     }
-    m_analysisGeneration.set(analysis.generation + 1);
 
     const core::TicketQueryResult &result = analysis.result;
     const UserConfig &uc = (*m_config).getUserConfig();

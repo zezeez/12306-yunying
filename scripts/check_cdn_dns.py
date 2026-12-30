@@ -252,26 +252,31 @@ def findings(root: Path) -> list[str]:
         if token not in net_pro:
             problems.append(f"netlib.pro 未编译/声明 {token}")
 
-    # ---------- 3. NetworkStack 入口 ----------
+    # ---------- 3. NetworkStack 入口 + ConfigCoordinator 状态机 ----------
     stack = (root / "src/net/networkstack.cpp").read_text(encoding="utf-8")
-    for token in ("resolveCdnAddresses", "cancelCdnDnsResolve", "m_cdnDns",
-                  "resolveIpLocations", "cancelIpLocationResolve", "m_ipLocation"):
+    for token in ("resolveCdnAddresses", "cancelCdnDnsResolve",
+                  "resolveIpLocations", "cancelIpLocationResolve",
+                  "ConfigCoordinator"):
         if token not in stack:
             problems.append(f"networkstack.cpp 缺少 {token}")
-    # R2-9.11：applyCdnConfig 里任何 clearConnectionCache() 都会销毁 QNAM 内部
+    coord = (root / "src/net/cdn/configcoordinator.cpp").read_text(encoding="utf-8")
+    for token in ("m_dns", "m_ipLocation"):
+        if token not in coord:
+            problems.append(f"configcoordinator.cpp 缺少 {token}")
+    # R2-9.11：applyConfig 里任何 clearConnectionCache() 都会销毁 QNAM 内部
     # 网络线程，把启动期在途的登录初始化请求以 OperationCanceledError(5) 中断。
     # 两条路径（探测前直连、探测完成回调）都禁止再出现该调用。
-    apply_cdn = function_body(strip_comments(stack),
-                              r"void NetworkStack::applyCdnConfig\s*\(")
+    apply_cdn = function_body(strip_comments(coord),
+                              r"void ConfigCoordinator::applyConfig\s*\(")
     if apply_cdn is None:
-        problems.append("networkstack.cpp 缺少 applyCdnConfig 实现")
+        problems.append("configcoordinator.cpp 缺少 applyConfig 实现")
     elif "clearConnectionCache" in apply_cdn:
-        problems.append("applyCdnConfig 不得调用 clearConnectionCache（会中断在途登录请求）")
+        problems.append("applyConfig 不得调用 clearConnectionCache（会中断在途登录请求）")
     # M-05：缓存只记已生效配置，短路前必须确认代理仍在生效，失败探测须清缓存。
-    for token in ("proxyActive", "m_cdnProxy->isRunning()", "m_cdnRuntime->enabled()",
-                  "m_cdnConfigInitialized = false", "m_cdnConfigInitialized = true"):
+    for token in ("proxyActive", "m_proxy.isRunning()", "m_runtime.enabled()",
+                  "m_configInitialized = false", "m_configInitialized = true"):
         if token not in apply_cdn:
-            problems.append(f"applyCdnConfig 缺少已生效配置缓存契约 {token}")
+            problems.append(f"applyConfig 缺少已生效配置缓存契约 {token}")
 
     # ---------- 4. 配置键 ----------
     keys = (root / "include/core/config/config_keys.h").read_text(encoding="utf-8")

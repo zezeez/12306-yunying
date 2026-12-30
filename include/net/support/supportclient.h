@@ -9,6 +9,7 @@
 #include <QString>
 #include <QPointer>
 #include <QList>
+#include <QThreadPool>
 #include <QtNetwork/QNetworkReply>
 #include <QTemporaryFile>
 
@@ -27,6 +28,7 @@ class SupportClient : public ISupportService, public net::ProtocolClient
 public:
     SupportClient(HttpTransport &http, NetMetrics &metrics, core::LogBus &log,
                   SessionData &session);
+    ~SupportClient() override;
 
     // 由组合根转交的事实发布入口：查票/经停域只给路径或数据，不反过来持有支撑域。
     // 本地缓存分支传路径：读盘 + 整表解析在线程池完成，不占用网络线程。
@@ -38,9 +40,9 @@ public:
     // 车站名
     void getStationNameTxt();
     void getStationNameTxtReply(QNetworkReply *reply);
-    // R2-P2-14：静态，仅用 QFile + LogBus，可在工作线程调用（整表写盘不阻塞网络线程）。
-    static void saveStationNameFile(const QString &fileName, const QByteArray &text,
-                                    core::LogBus *log);
+    // R2-P2-14：静态，仅用 QFile/QSaveFile，可在工作线程调用（整表写盘不阻塞网络线程）。
+    // 返回是否落盘成功；日志由网络线程的 watcher 回调输出，工作线程不捕获裸 LogBus*。
+    static bool saveStationNameFile(const QString &fileName, const QByteArray &text);
     // R2-P2-14：工作线程解析完成后，把结果经 QFutureWatcher 送回本对象所属的
     // 网络线程再 emit，避免在网络线程同步做整表解析 + 建目录写盘阻塞协议定时器。
     void emitStationNames(const StationDirectory &dir);
@@ -90,6 +92,9 @@ private:
     QString m_downloadPath;
     // 车站目录下载单飞：坏缓存触发重下时不重复发请求。
     bool m_stationNameFetching = false;
+    // 本模块专属线程池：只承载车站目录解析/写盘，析构时有界等待本模块任务，
+    // 不再依赖全局 QThreadPool::waitForDone() 被无关升级任务拖住。
+    QThreadPool m_workPool;
 };
 
 #endif // NET_SUPPORTCLIENT_H

@@ -3,6 +3,7 @@
 #include "app/platform/secret_store.h"
 #include "app/services/updaterollback.h"
 #include "app/shell/cdnfacade.h"
+#include "app/shell/networkfacade.h"
 #include "app/shell/mainwindow.h"
 #include "app/presentation/analysismessages.h"
 
@@ -100,15 +101,22 @@ int AppRuntime::run()
         },
         Qt::BlockingQueuedConnection);
 
+    // 共享存活令牌：网络栈销毁前置 false，所有门面与代理据此判活。
+    auto alive = std::make_shared<std::atomic<bool>>(true);
+
+    // 界面只拿到五个带存活令牌的域代理，不再持有任何网络域实现指针。
+    app::NetworkFacade networkFacade(stack->executor(), stack->support(), stack->login(),
+                                     stack->pay(), stack->query(), stack->orderFlowService(),
+                                     alive);
     MainWindow *mainWindow = new MainWindow(stack->executor(), stack->metrics(), stack->logBus(),
-                                            stack->support(), stack->login(), stack->pay(),
-                                            stack->query(), stack->orderFlowService(),
+                                            networkFacade.support(), networkFacade.login(),
+                                            networkFacade.pay(), networkFacade.query(),
+                                            networkFacade.orderFlow(),
                                             &AppConfig::instance().data(), configService);
     mainWindow->setUp();
 
     // CDN 门面：八个操作统一收口。GUI 侧只拿到 weak_ptr，网络侧由存活令牌
     // 在投递前后各守一次——不再有任何 lambda 捕获裸 NetworkStack*。
-    auto alive = std::make_shared<std::atomic<bool>>(true);
     auto facade = std::make_shared<app::CdnFacade>(stack->executor(), stack, alive);
     const std::weak_ptr<app::CdnFacade> weakFacade = facade;
 
@@ -162,22 +170,15 @@ int AppRuntime::run()
     // 登录重启后 captureAnonymousSession() 必然拒绝，必须显式引导。
     const bool anonymousQuery =
         configService.value(core::kQueryTicketAnonymousQuery, false).toBool();
-    net::NetworkExecutor *executor = stack->executor();
-    net::NetworkStack *stackForStartup = stack;
     if (alive->load(std::memory_order_acquire)) {
-        executor->post([alive, stackForStartup, anonymousQuery]() {
-            if (!alive->load(std::memory_order_acquire)) {
-                return;
-            }
-            net::NetworkStack &s = *stackForStartup;
-            if (anonymousQuery) {
-                s.establishAnonymousSession(true);
-            }
-            s.login()->initLoginCookie();
-            s.login()->getLoginConf();
-            s.support()->checkUpdate();
-            s.query()->leftTicketInit();
-        });
+        // 启动引导同样走门面代理：组合根不再向网络线程 lambda 捕获裸 NetworkStack*。
+        if (anonymousQuery) {
+            facade->establishAnonymousQuery();
+        }
+        networkFacade.login()->initLoginCookie();
+        networkFacade.login()->getLoginConf();
+        networkFacade.support()->checkUpdate();
+        networkFacade.query()->leftTicketInit();
     }
 
     mainWindow->syncTime();
@@ -208,17 +209,27 @@ int AppRuntime::run()
     delete mainWindow;
 
     // 关停门面：令牌失效后，任何残留/迟到的 GUI 回调都不会再解引用网络对象。
+    networkFacade.shutdown();
     facade->shutdown();
 
     // NetworkStack 拥有 QNAM / CookieJar / QTimer，必须在所属线程析构。
+    // 用异步投递 + 任务末尾 quit 取代 BlockingQueuedConnection：后者没有超时，
+    // 网络线程卡住时 GUI 会永久阻塞，后面有界的 wait() 根本执行不到。
     // netContext 在整个调用期间存活，回调返回后才随线程收尾释放。
-    QMetaObject::invokeMethod(netContext, [stack]() { delete stack; }, Qt::BlockingQueuedConnection);
+    QMetaObject::invokeMethod(netContext, [stack]() {
+        delete stack;
+        QThread::currentThread()->quit();
+    }, Qt::QueuedConnection);
 
-    netThread.quit();
     constexpr int kNetThreadWaitMs = 10000;
     if (!netThread.wait(kNetThreadWaitMs)) {
-        logBus.post(QObject::tr("网络线程在 %1 ms 内未退出，进程继续执行退出流程")
-                        .arg(kNetThreadWaitMs));
+        // 超时后绝不能让仍在运行的 QThread 随作用域析构（Qt 会 abort/terminate，
+        // 且日志"继续执行退出流程"与实际结果相反）。所有在途工作已由 shutdown()
+        // 取消，这里只剩显式强制终止兜底，并同步等它真正结束。
+        logBus.post(QObject::tr("网络线程在 %1 ms 内未退出，执行强制终止").arg(kNetThreadWaitMs));
+        netThread.terminate();
+        netThread.wait();
+        logBus.post(QObject::tr("网络线程已强制终止，进程继续执行退出流程"));
     }
 
     // 配置最后一次落盘：先同步 drain 在途凭据任务，再整份提交。
@@ -228,6 +239,8 @@ int AppRuntime::run()
     for (int round = 0; round < 3 && app::SecretStore::hasPendingTasks(); ++round) {
         app::SecretStore::waitForPending(&logBus);
     }
+    // 停止并 join 懒加载的凭据工作线程，不再常驻到进程结束。
+    app::SecretStore::shutdown();
 
     return rc;
 }

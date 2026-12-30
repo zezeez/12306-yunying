@@ -249,10 +249,12 @@ def check_texts(texts: dict[str, str]) -> list[str]:
                 )
 
     main = strip_comments(texts.get("main", ""))
-    if not re.search(r"if\s*\(\s*anonymousQuery\s*\)\s*\{[^}]*establishAnonymousSession\(true\)",
-                     main, re.S):
+    if not (re.search(r"if\s*\(\s*anonymousQuery\s*\)\s*\{[^}]*establishAnonymousSession\(true\)",
+                      main, re.S)
+            or re.search(r"if\s*\(\s*anonymousQuery\s*\)\s*\{[^}]*establishAnonymousQuery\(\)",
+                         main, re.S)):
         violations.append(
-            "appruntime.cpp: 组合根只在 anonymous_query 为真时调用 establishAnonymousSession(true)"
+            "appruntime.cpp: 组合根只在 anonymous_query 为真时触发匿名引导"
         )
     if "setAnonymousQueryBootstrapApplier" not in main:
         violations.append("appruntime.cpp: 设置从关切到开时未接入匿名引导")
