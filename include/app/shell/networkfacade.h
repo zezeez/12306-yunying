@@ -11,6 +11,7 @@
 #include "net/common/netmetrics.h"
 #include "net/contracts/ifrozentrainservice.h"
 #include "net/contracts/isaletimeservice.h"
+#include "net/contracts/ipassengerservice.h"
 #include "net/contracts/iloginservice.h"
 #include "net/contracts/iorderflowservice.h"
 #include "net/contracts/ipayservice.h"
@@ -145,7 +146,6 @@ public:
     void cancelTicketQuery() override;
     bool isTicketQueryInFlight() const override;
     void queryTrainStopStation(const QList<QString> &args, enum QUERYTYPE queryType) override;
-    void getPassengerInfo() override;
     void restartMidStationQuery(const QList<core::TrainIdentifyKey> &selectedTrains,
                                 const QMap<QString, QString> &trainNoMap,
                                 const QList<QString> &selectedSeatType,
@@ -184,6 +184,18 @@ private:
     void wireSignals();
 };
 
+// 乘车人名册子域代理。
+class PassengerProxy : public ServiceProxy<IPassengerService>
+{
+public:
+    PassengerProxy(net::NetworkExecutor *executor, IPassengerService *impl,
+                   net::AliveToken alive, QObject *parent = nullptr);
+    void getPassengerInfo() override;
+
+private:
+    void wireSignals();
+};
+
 class OrderFlowProxy : public ServiceProxy<IOrderFlowService>
 {
 public:
@@ -214,8 +226,8 @@ public:
     NetworkFacade(net::NetworkExecutor *executor, ISupportService *support,
                   ILoginService *login, IPayService *pay, IQueryService *query,
                   IFrozenTrainService *frozenTrains, ISaleTimeService *saleTime,
-                  IOrderFlowService *orderFlow, net::AliveToken alive,
-                  QObject *parent = nullptr);
+                  IPassengerService *passenger, IOrderFlowService *orderFlow,
+                  net::AliveToken alive, QObject *parent = nullptr);
 
     void shutdown();
 
@@ -225,6 +237,7 @@ public:
     IQueryService *query() const { return m_query.get(); }
     IFrozenTrainService *frozenTrains() const { return m_frozenTrains.get(); }
     ISaleTimeService *saleTime() const { return m_saleTime.get(); }
+    IPassengerService *passenger() const { return m_passenger.get(); }
     IOrderFlowService *orderFlow() const { return m_orderFlow.get(); }
     const net::AliveToken &aliveToken() const { return m_alive; }
 
@@ -236,6 +249,7 @@ private:
     std::unique_ptr<QueryProxy> m_query;
     std::unique_ptr<FrozenTrainProxy> m_frozenTrains;
     std::unique_ptr<SaleTimeProxy> m_saleTime;
+    std::unique_ptr<PassengerProxy> m_passenger;
     std::unique_ptr<OrderFlowProxy> m_orderFlow;
 };
 

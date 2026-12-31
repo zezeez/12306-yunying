@@ -62,6 +62,7 @@ SOURCES += \
     query/frozentrainservice.cpp \
     query/stationdirectoryservice.cpp \
     query/saletimeservice.cpp \
+    query/passengerservice.cpp \
     query/queryoutcomecoordinator.cpp \
     orderflow/flowcontroller.cpp \
     orderflow/qt_flow_timer.cpp \
@@ -109,6 +110,8 @@ HEADERS += \
     ../../include/net/query/stationdirectoryservice.h \
     ../../include/net/contracts/isaletimeservice.h \
     ../../include/net/query/saletimeservice.h \
+    ../../include/net/contracts/ipassengerservice.h \
+    ../../include/net/query/passengerservice.h \
     ../../include/net/contracts/ipayservice.h \
     ../../include/net/contracts/icdnoperations.h \
     ../../include/net/contracts/cdn_dns_regions.h \

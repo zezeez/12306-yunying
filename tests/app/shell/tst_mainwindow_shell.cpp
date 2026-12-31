@@ -559,10 +559,12 @@ void ShellSmokeTest::sessionExpiredReportsSessionLossAndRestoresLoginButton()
     FakeLoginService login;
     FakePayService pay;
     FakeQueryService query;
+    FakePassengerService passenger;
     FakeOrderFlowService orderFlow;
 
     MainWindow window(executor, &metrics, &logBus, &support, &login, &pay,
-                      &query, &orderFlow, &config, configService, nullptr);
+                      &query, &orderFlow, &config, configService, nullptr,
+                      nullptr, nullptr, &passenger);
     window.show();
 
     // 生产启动时 SessionFlow::setUp() 会先初始化登录弹窗控件；这里补齐同样的前置步骤。
@@ -575,7 +577,7 @@ void ShellSmokeTest::sessionExpiredReportsSessionLossAndRestoresLoginButton()
     QTRY_VERIFY_WITH_TIMEOUT(hasButtonWithText(&window, QStringLiteral("注销")), 3000);
 
     // L49：乘车人查询发现 sessionExpired -> AppController 停抓票并向网络线程投递 reportSessionLost。
-    emit query.sessionExpired();
+    emit passenger.sessionExpired();
     QTRY_COMPARE_WITH_TIMEOUT(login.sessionLostCalls, 1, 3000);
     // R2-P0-01：断言 reportSessionLost 确实在网络线程执行，而非 GUI 线程。
     QCOMPARE(login.lastSessionLostThread, static_cast<QThread *>(&netThread));
@@ -1847,7 +1849,8 @@ void ShellSmokeTest::networkFacadeForwardsRealImplSignals()
     auto alive = std::make_shared<std::atomic<bool>>(true);
     app::NetworkFacade facade(stack->executor(), stack->support(), stack->login(),
                               stack->pay(), stack->query(), stack->frozenTrainService(),
-                              stack->saleTimeService(), stack->orderFlowService(), alive);
+                              stack->saleTimeService(), stack->passengerService(),
+                              stack->orderFlowService(), alive);
 
     bool probed = false;
     bool qrReceived = false;
@@ -1888,7 +1891,7 @@ void ShellSmokeTest::networkFacadePostsAndForwardsSignals()
     FakeLoginService login;
     auto alive = std::make_shared<std::atomic<bool>>(true);
     app::NetworkFacade facade(executor, &support, &login, nullptr, nullptr, nullptr, nullptr,
-                              nullptr, alive);
+                              nullptr, nullptr, alive);
 
     bool probed = false;
     connect(facade.login(), &ILoginService::loginConfProbed, &facade,

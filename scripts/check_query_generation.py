@@ -41,7 +41,11 @@ def main() -> int:
     qsc_h = strip_comments((root / "include/app/controllers/querysessioncontroller.h").read_text(encoding="utf-8"))
     presenter = strip_comments((root / "src/app/presentation/querypresenter.cpp").read_text(encoding="utf-8"))
     iface = strip_comments((root / "include/net/contracts/iqueryservice.h").read_text(encoding="utf-8"))
+    passenger_iface = strip_comments(
+        (root / "include/net/contracts/ipassengerservice.h").read_text(encoding="utf-8"))
     queryticket = strip_comments((root / "src/net/query/queryticket.cpp").read_text(encoding="utf-8"))
+    passengerservice = strip_comments(
+        (root / "src/net/query/passengerservice.cpp").read_text(encoding="utf-8"))
     queryticket_h = strip_comments((root / "include/net/query/queryticket.h").read_text(encoding="utf-8"))
     builder_h = (root / "include/app/controllers/queryrequestbuilder.h").read_text(encoding="utf-8")
     flows_tests = (root / "tests/app/tst_flows.cpp").read_text(encoding="utf-8", errors="replace")
@@ -59,18 +63,20 @@ def main() -> int:
         problems.append("tst_flows.cpp: 缺少请求构建器的纯逻辑用例")
 
     # M2：查询失败与乘车人提示必须拆成两个信号，GUI 只能对前者 settle/清忙态。
-    if "void queryFailed(quint64 generation" not in iface or "void passengerNotice(" not in iface:
-        problems.append("iqueryservice.h: 缺少带 generation 的 queryFailed / passengerNotice 拆分信号")
+    if "void queryFailed(quint64 generation" not in iface:
+        problems.append("iqueryservice.h: 缺少带 generation 的 queryFailed 信号")
+    if "void passengerNotice(" not in passenger_iface:
+        problems.append("ipassengerservice.h: 缺少 passengerNotice 信号（乘车人提示已拆到独立子域）")
     if "void infoMessage(" in iface:
         problems.append("iqueryservice.h: 不得保留混用语义的 infoMessage 信号")
     if "emit infoMessage(" in queryticket:
         problems.append("queryticket.cpp: 不得再 emit 混用语义的 infoMessage")
-    if "emit queryFailed(" not in queryticket or "emit passengerNotice(" not in queryticket:
-        problems.append("queryticket.cpp: 查询失败与乘车人提示须分别 emit 对应信号")
+    if "emit queryFailed(" not in queryticket or "emit passengerNotice(" not in passengerservice:
+        problems.append("queryticket.cpp/passengerservice.cpp: 查询失败与乘车人提示须分别 emit 对应信号")
     failed_emits = re.findall(r"emit queryFailed\(([\s\S]{0,120}?)\);", queryticket)
     if any(not arg.strip().startswith("ctx->input.generation") for arg in failed_emits):
         problems.append("queryticket.cpp: 每条 queryFailed 都必须携带 ctx->input.generation（F10）")
-    notice_at = mw.find("&IQueryService::passengerNotice")
+    notice_at = mw.find("&IPassengerService::passengerNotice")
     if notice_at < 0:
         problems.append("mainwindow.cpp: 缺少 passengerNotice 连接")
     else:

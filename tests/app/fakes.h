@@ -5,6 +5,7 @@
 #include "app/services/iupgradecontroller.h"
 #include "net/contracts/ifrozentrainservice.h"
 #include "net/contracts/isaletimeservice.h"
+#include "net/contracts/ipassengerservice.h"
 #include "net/contracts/iloginservice.h"
 #include "net/contracts/iorderflowservice.h"
 #include "net/contracts/iqueryservice.h"
@@ -110,7 +111,6 @@ public:
         lastArgs = args;
         lastType = type;
     }
-    void getPassengerInfo() override {}
     void restartMidStationQuery(const QList<core::TrainIdentifyKey> &, const QMap<QString, QString> &,
                                 const QList<QString> &, int) override {}
 };
@@ -153,6 +153,14 @@ public:
         lastLcTimeCode = staCode;
         lastLcTimeGeneration = generation;
     }
+};
+
+// 乘车人名册子域（IPassengerService）的测试替身。
+class FakePassengerService : public IPassengerService
+{
+public:
+    int getPassengerInfoCalls = 0;
+    void getPassengerInfo() override { ++getPassengerInfoCalls; }
 };
 
 class FakeUpgradeController : public IUpgradeController

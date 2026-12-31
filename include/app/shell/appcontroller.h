@@ -10,6 +10,7 @@ class ConfigData;
 class ILoginService;
 class IOrderFlowService;
 class IQueryService;
+class IPassengerService;
 class ISupportService;
 
 namespace net {
@@ -34,6 +35,7 @@ public:
     // 网络域入口，禁止在 GUI 线程直调（debug 断言中止、release 静默丢弃），
     // 必须经 executor->post() 投递到网络线程（R2-P0-01）。
     explicit AppController(ILoginService *login, IQueryService *query,
+                           IPassengerService *passenger,
                            IOrderFlowService *orderFlow, ISupportService *support,
                            GrabController *grab, MusicController *music,
                            NotificationService *notifications, const ConfigData *config,
@@ -59,6 +61,7 @@ signals:
 private:
     ILoginService *m_login = nullptr;
     IQueryService *m_query = nullptr;
+    IPassengerService *m_passenger = nullptr;
     IOrderFlowService *m_orderFlow = nullptr;
     ISupportService *m_support = nullptr;
     GrabController *m_grab = nullptr;

@@ -50,6 +50,7 @@
 #include "net/contracts/iloginservice.h"
 #include "net/contracts/ipayservice.h"
 #include "net/contracts/iqueryservice.h"
+#include "net/contracts/ipassengerservice.h"
 #include "net/contracts/iorderflowservice.h"
 #include "app/presentation/analysismessages.h"
 #include "core/protocol/traininfoparser.h"
@@ -114,7 +115,8 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
                        ISupportService *support, ILoginService *login, IPayService *pay,
                        IQueryService *query, IOrderFlowService *orderFlow, const ConfigData *config,
                        core::ConfigService &configService, QWidget *parent,
-                       IFrozenTrainService *frozenTrains, ISaleTimeService *saleTime)
+                       IFrozenTrainService *frozenTrains, ISaleTimeService *saleTime,
+                       IPassengerService *passenger)
     : QMainWindow(parent)
     , ui(new Ui::MainWindow)
     , m_executor(executor)
@@ -126,6 +128,7 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     , m_queryService(query)
     , m_frozenTrainService(frozenTrains)
     , m_saleTimeService(saleTime)
+    , m_passengerService(passenger)
     , m_orderFlow(orderFlow)
     , m_config(config)
     , m_configService(configService)
@@ -225,7 +228,7 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     filterDialog = new FilterDialog(m_configService, m_config, this);
 
     // 表格视图、模型、代理与右键菜单都归 TrainTableController，主窗口只摆放视图。
-    m_selection = new SelectionPanel(m_executor, m_queryService, m_orderFlow, m_config, m_configService, this, this);
+    m_selection = new SelectionPanel(m_executor, m_queryService, m_passengerService, m_orderFlow, m_config, m_configService, this, this);
     m_table = new app::TrainTableController(m_selection, m_config, m_logBus, this);
     m_table->setShowTypesProvider([this]() {
         return filterDialog != nullptr ? filterDialog->visibleTrainTypes() : QVector<bool>();
@@ -686,7 +689,7 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     // 通知投递不挂在对话框上；AppController 把网络事实翻译成上述幂等动作。
     // m_notifications 已在 createDockWidget() 之前构造（R2-H3）。
     m_appController = new app::AppController(
-        m_loginService, m_queryService, m_orderFlow, m_supportService,
+        m_loginService, m_queryService, m_passengerService, m_orderFlow, m_supportService,
         m_grab, m_music, m_notifications, m_config, m_executor, this);
     // M13：终态失败是持久事实（toast 4 秒后消失就没了），落点固定为
     // toast 即时提示 + 日志留痕 + 结果区常驻失败横幅（原因/查看日志/重新登录）
@@ -870,13 +873,14 @@ void MainWindow::connectServiceEvents()
             Qt::QueuedConnection);
     // M2：乘车人提示与查询轮无关，只展示，绝不能 settle() 或清忙态——
     // 否则查询在途时一条无关提示会停掉看门狗，回包丢失后抢票轮次静默卡死。
-    connect(m_queryService, &IQueryService::passengerRefreshFinished, this,
+    if (m_passengerService != nullptr) {
+    connect(m_passengerService, &IPassengerService::passengerRefreshFinished, this,
             [this](bool) {
                 if (m_selection != nullptr) {
                     m_selection->passengerDialog()->setRefreshBusy(false);
                 }
             }, Qt::QueuedConnection);
-    connect(m_queryService, &IQueryService::passengerNotice, this,
+    connect(m_passengerService, &IPassengerService::passengerNotice, this,
             [this](const core::FeedbackMessage &feedback) {
                 showToast(feedback);
                 statusBar()->showMessage(feedback.text, 8000);
@@ -888,6 +892,7 @@ void MainWindow::connectServiceEvents()
                 }
             },
             Qt::QueuedConnection);
+    }
     connect(m_supportService, &ISupportService::stationNamesReceived, this,
             [this](const StationDirectory &directory) {
                 if (!hasStationNameCompleter()) {
@@ -918,11 +923,13 @@ void MainWindow::connectServiceEvents()
     // 乘车人完整资料不再在界面镜像：由 QueryTicket 在分析前从网络侧 sessionData
     // 按值填入 SelectionContext。界面只经 passengerListsUpdated 展示"选了谁"。
     // 载荷是结构化 Passenger，界面按身份值搬移，不再按展示串猜人。
-    connect(m_queryService, &IQueryService::passengerListsUpdated, this,
-            [this](const QList<core::Passenger> &selected, const QList<core::Passenger> &unselected) {
-                // H7：刷新后保留用户在弹窗里手动排好的选中顺序，并用名单结果解除忙碌态。
-                m_selection->passengerDialog()->applyPassengerLists(selected, unselected);
-            }, Qt::QueuedConnection);
+    if (m_passengerService != nullptr) {
+        connect(m_passengerService, &IPassengerService::passengerListsUpdated, this,
+                [this](const QList<core::Passenger> &selected, const QList<core::Passenger> &unselected) {
+                    // H7：刷新后保留用户在弹窗里手动排好的选中顺序，并用名单结果解除忙碌态。
+                    m_selection->passengerDialog()->applyPassengerLists(selected, unselected);
+                }, Qt::QueuedConnection);
+    }
     connect(m_payService, &IPayService::paymentPageReady, this, [this](const QUrl &url) {
         // T7：已被超时作废的轮次不得再打开浏览器。
         if (m_payQueryRound == 0) {

@@ -107,14 +107,15 @@ int AppRuntime::run()
     // 界面只拿到五个带存活令牌的域代理，不再持有任何网络域实现指针。
     app::NetworkFacade networkFacade(stack->executor(), stack->support(), stack->login(),
                                      stack->pay(), stack->query(), stack->frozenTrainService(),
-                                     stack->saleTimeService(), stack->orderFlowService(), alive);
+                                     stack->saleTimeService(), stack->passengerService(),
+                                     stack->orderFlowService(), alive);
     MainWindow *mainWindow = new MainWindow(stack->executor(), stack->metrics(), stack->logBus(),
                                             networkFacade.support(), networkFacade.login(),
                                             networkFacade.pay(), networkFacade.query(),
                                             networkFacade.orderFlow(),
                                             &AppConfig::instance().data(), configService,
                                             nullptr, networkFacade.frozenTrains(),
-                                            networkFacade.saleTime());
+                                            networkFacade.saleTime(), networkFacade.passenger());
     mainWindow->setUp();
 
     // CDN 门面：八个操作统一收口。GUI 侧只拿到 weak_ptr，网络侧由存活令牌

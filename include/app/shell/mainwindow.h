@@ -65,6 +65,7 @@ class IPayService;
 class IQueryService;
 class IFrozenTrainService;
 class ISaleTimeService;
+class IPassengerService;
 class IOrderFlowService;
 class SelectionModel;
 class SelectionPanel;
@@ -100,7 +101,8 @@ public:
     explicit MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core::LogBus *logBus, ISupportService *support, ILoginService *login, IPayService *pay, IQueryService *query, IOrderFlowService *orderFlow, const ConfigData *config,
                        core::ConfigService &configService, QWidget *parent = nullptr,
                        IFrozenTrainService *frozenTrains = nullptr,
-                       ISaleTimeService *saleTime = nullptr);
+                       ISaleTimeService *saleTime = nullptr,
+                       IPassengerService *passenger = nullptr);
     ~MainWindow();
     void setUp();
 
@@ -361,6 +363,7 @@ private:
     IQueryService *m_queryService = nullptr;
     IFrozenTrainService *m_frozenTrainService = nullptr;
     ISaleTimeService *m_saleTimeService = nullptr;
+    IPassengerService *m_passengerService = nullptr;
     IOrderFlowService *m_orderFlow = nullptr;
     LogDock *m_logDock = nullptr;
     app::NotificationService *m_notifications = nullptr;

@@ -31,7 +31,7 @@ def findings(root: Path) -> list[str]:
     app_pro = (root / "src/applib/applib.pro").read_text(encoding="utf-8")
 
     for token in ("SupportProxy", "LoginProxy", "PayProxy", "QueryProxy",
-                  "FrozenTrainProxy", "SaleTimeProxy", "OrderFlowProxy", "postToNet", "net::AliveToken",
+                  "FrozenTrainProxy", "SaleTimeProxy", "PassengerProxy", "OrderFlowProxy", "postToNet", "net::AliveToken",
                   "wireSignals"):
         if token not in facade_h:
             problems.append(f"networkfacade.h 缺少 {token}")
@@ -46,7 +46,7 @@ def findings(root: Path) -> list[str]:
             or "forwardSignals" in facade_h):
         problems.append("代理信号转发须显式 connect，不得再用元对象按签名反射")
     for proxy in ("SupportProxy", "LoginProxy", "PayProxy", "QueryProxy",
-                  "FrozenTrainProxy", "SaleTimeProxy", "OrderFlowProxy"):
+                  "FrozenTrainProxy", "SaleTimeProxy", "PassengerProxy", "OrderFlowProxy"):
         if f"void {proxy}::wireSignals()" not in facade_cpp:
             problems.append(f"缺少 {proxy}::wireSignals 显式信号接线")
     # 五个接口声明的每条信号都必须在 wireSignals 里显式 connect，漏一条就是静默丢信号。
@@ -57,6 +57,7 @@ def findings(root: Path) -> list[str]:
             ("include/net/contracts/iqueryservice.h", "IQueryService"),
             ("include/net/contracts/ifrozentrainservice.h", "IFrozenTrainService"),
             ("include/net/contracts/isaletimeservice.h", "ISaleTimeService"),
+            ("include/net/contracts/ipassengerservice.h", "IPassengerService"),
             ("include/net/contracts/iorderflowservice.h", "IOrderFlowService")):
         text = strip_comments((root / header).read_text(encoding="utf-8"))
         if "signals:" not in text:

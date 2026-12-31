@@ -14,6 +14,7 @@
 
 namespace net { class NetworkExecutor; }
 class IQueryService;
+class IPassengerService;
 class IOrderFlowService;
 class ConfigData;
 namespace core { class ConfigService; }
@@ -55,7 +56,7 @@ class SelectionPanel : public QObject
 {
     Q_OBJECT
 public:
-    explicit SelectionPanel(net::NetworkExecutor *executor, IQueryService *query, IOrderFlowService *orderFlow,
+    explicit SelectionPanel(net::NetworkExecutor *executor, IQueryService *query, IPassengerService *passenger, IOrderFlowService *orderFlow,
                             const ConfigData *config, core::ConfigService &configService,
                             QWidget *dialogParent, QObject *parent = nullptr);
 
@@ -133,6 +134,7 @@ private slots:
 private:
     net::NetworkExecutor *m_executor = nullptr;
     IQueryService *m_query = nullptr;
+    IPassengerService *m_passenger = nullptr;
     IOrderFlowService *m_orderFlow = nullptr;
     core::ConfigService *m_configService = nullptr;
     QWidget *m_widget = nullptr;

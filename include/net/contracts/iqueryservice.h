@@ -66,7 +66,7 @@ public:
     virtual bool isTicketQueryInFlight() const = 0;
     // 以下均为网络线程入口。
     virtual void queryTrainStopStation(const QList<QString> &args, enum QUERYTYPE queryType) = 0;
-    virtual void getPassengerInfo() = 0;
+    // 乘车人名册刷新已拆分为独立子域 IPassengerService。
     // 车站目录装载已拆分为独立子域 IStationDirectoryService。
     // 起售时间/临客时刻已拆分为独立子域 ISaleTimeService（见 net/contracts/isaletimeservice.h）。
     // 经停/中间站查询的重启入口：界面只表达「用这组选择重新开始」，
@@ -86,13 +86,6 @@ signals:
     void stopStationResultReceived(const core::StopStationTable &table);
     // P1-18：停靠站查询失败（HTTP/协议错误）的事实，供界面非模态提示。
     void stopStationFailed(const QString &reason);
-    // 乘车人发结构化值对象（姓名+证件号+票种身份），不再发拼出来的展示串。
-    // 界面据此用 Passenger::operator== 判定"同一人"，同名成人/学生互不混淆；
-    // 展示串由 Passenger::displayName() 统一生成。sessionData 里仍是同一批资料。
-    void passengerListsUpdated(const QList<core::Passenger> &selected,
-                               const QList<core::Passenger> &unselected);
-    // 查票过程发现登录态已失效：事实，是否停抓票、要不要收起乘车人窗口由 app 层决定。
-    void sessionExpired();
     // 结构化反馈：发送方给出严重程度与可否重试，界面据此决定落点，
     // 不再用中文关键字猜测"这是不是错误"。
     //
@@ -103,10 +96,6 @@ signals:
     // F10：失败事实必须携带本轮 generation；界面用 QuerySessionController::settle(gen)
     // 校验身份，旧轮失败不得结算新轮（成功路径的 analysis.generation 同理）。
     void queryFailed(quint64 generation, const core::FeedbackMessage &message);
-    // 非查询轮的提示（如乘车人列表 notify_for_gat），只展示，不影响查询状态。
-    void passengerNotice(const core::FeedbackMessage &message);
-    // 乘车人刷新终态：无论成功/失败/空态都发一次，界面据此解除刷新按钮忙碌态。
-    void passengerRefreshFinished(bool ok);
     // 收敛：回包分析完成后，网络线程直接从冻结输入组装出下单/候补/补查命令，
     // 由 IQueryService 发布。NetworkStack 在网络线程内直连 OrderFlowService，
     // 不再绕回 GUI 读选座快照再 post 回来。GUI 只消费 ticketAnalysisReady 做渲染。

@@ -20,7 +20,7 @@ class QNetworkReply;
 namespace net { class NetworkStack; class QueryProtocolState; }
 #include "core/domain/station_directory.h"
 
-// 查票域：余票查询、经停站、乘车人（冻结车次、车站目录、起售时刻已分别拆为独立服务）。
+// 查票域：余票查询、经停站（冻结车次、车站目录、起售时刻、乘车人已分别拆为独立服务）。
 // 依赖在构造时注入；对外入口都在 IQueryService 上，界面只认识接口。
 // 需要兄弟域的两处动作（拉车站名文件、取当前选中的乘车人快照）用回调注入，
 // 查票域不再伸手去拿订单流或支撑域的具体对象。
@@ -37,8 +37,6 @@ public:
     void cancelTicketQuery() override;
     bool isTicketQueryInFlight() const override;
     void queryTrainStopStation(const QList<QString> &args, enum QUERYTYPE queryType) override;
-    // 乘车人列表：登录后、下单前各拉一次。
-    void getPassengerInfo() override;
     void restartMidStationQuery(const QList<core::TrainIdentifyKey> &selectedTrains,
                                 const QMap<QString, QString> &trainNoMap,
                                 const QList<QString> &selectedSeatType,
@@ -50,13 +48,6 @@ public:
                                                    const QList<QString> &, int)> restarter)
     {
         m_restartMidStation = std::move(restarter);
-    }
-
-    // 取乘车人时要不要带 REPEAT_SUBMIT_TOKEN：由组合根注入"当前下单令牌"的读取器。
-    // 查票域不再翻 SessionData 里那份会被下一轮回包整体覆盖的提交暂存。
-    void setSubmitTokenProvider(std::function<QString()> provider)
-    {
-        m_submitTokenProvider = std::move(provider);
     }
 
 private:
@@ -81,15 +72,13 @@ private:
     QueryTicket(HttpTransport &http, NetMetrics &metrics, core::LogBus &log,
                 SessionData &sessionData, net::QueryProtocolState &state,
                 std::function<void()> requestStationNames,
-                std::function<void(const QString &)> publishLocalStationNames,
-                std::function<QList<PassengerInfo>()> selectionPassengers);
+                std::function<void(const QString &)> publishLocalStationNames);
 
     void leftTicketInitReply(QNetworkReply *reply);
     void queryTicketReply(const TicketQueryContextPtr &ctx, QNetworkReply *reply);
     void queryTrainStopStationReply(QNetworkReply *reply, quint64 serial);
     // R2-P1-10：epoch 按值冻结在请求闭包里，绝不放共享成员，
     // 避免后发请求覆盖 earlier 回包的代次校验。
-    void getPassengerInfoReply(QNetworkReply *reply, quint64 epoch);
 
     // R2-P2-10：纯展示类查询（经停/起售/临客）各走一条代次。快速切换车次时
     // 旧回包到达即丢弃，避免迟到结果覆盖用户当前的选择。每条通道独立，
@@ -103,13 +92,9 @@ private:
     std::function<void()> m_requestStationNames;
     // 传本地缓存文件路径，由支撑域在工作线程读盘 + 解析，网络线程只等完成通知。
     std::function<void(const QString &)> m_publishLocalStationNames;
-    // 结构化乘车人快照，用于把服务端名册按 Passenger::operator== 分组。
-    std::function<QList<PassengerInfo>()> m_selectionPassengers;
     // 重启经停查询的实际执行者（MidTrainQuery），由组合根注入。
     std::function<void(const QList<core::TrainIdentifyKey> &, const QMap<QString, QString> &,
                        const QList<QString> &, int)> m_restartMidStation;
-    // 当前下单令牌的读取器（由订单流提供），未接线时取乘车人不带该字段。
-    std::function<QString()> m_submitTokenProvider;
     // 配置只读：查票读的是当前已发布的快照，不持有界面线程的活对象。
     // 返回 shared_ptr 而不是引用：连续两次取快照可能拿到不同对象，引用会悬空。
     ProtocolClient::ConfigSnapshot config() const;

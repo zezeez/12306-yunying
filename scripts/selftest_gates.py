@@ -134,8 +134,10 @@ def fx_query_generation() -> None:
         "src/app/presentation/querypresenter.cpp",
         "src/app/shell/mainwindow.cpp",
         "include/net/contracts/iqueryservice.h",
+        "include/net/contracts/ipassengerservice.h",
         "include/net/query/queryticket.h",
         "src/net/query/queryticket.cpp",
+        "src/net/query/passengerservice.cpp",
         "include/app/controllers/queryrequestbuilder.h",
         "tests/app/tst_flows.cpp",
     ]
@@ -1012,6 +1014,7 @@ def fx_session_lifecycle() -> None:
         "src/net/orderflow/orderflowcontroller.cpp",
         "include/core/session/sessiondata.h",
         "src/net/query/queryticket.cpp",
+        "src/net/query/passengerservice.cpp",
     ]
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)

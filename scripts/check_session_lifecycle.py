@@ -155,10 +155,10 @@ def findings(root: Path) -> list[str]:
             problems.append(f"sessiondata.h: 缺 {method}()（N36）")
     if "m_session.clearSessionState()" not in client:
         problems.append("loginclient.cpp: 注销/失效未清会话数据（N36）")
-    qt = (root / "src/net/query/queryticket.cpp").read_text(encoding="utf-8")
-    qt_body = function_body(strip_comments(qt), "void QueryTicket::getPassengerInfoReply")
+    qt = (root / "src/net/query/passengerservice.cpp").read_text(encoding="utf-8")
+    qt_body = function_body(strip_comments(qt), "void PassengerService::getPassengerInfoReply")
     if "clearPassengers()" not in qt_body:
-        problems.append("queryticket.cpp: getPassengerInfoReply 入口未清旧乘车人（N36）")
+        problems.append("passengerservice.cpp: getPassengerInfoReply 入口未清旧乘车人（N36）")
 
     return problems
 

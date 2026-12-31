@@ -7,6 +7,7 @@
 #include "net/query/frozentrainservice.h"
 #include "net/query/stationdirectoryservice.h"
 #include "net/query/saletimeservice.h"
+#include "net/query/passengerservice.h"
 #include "net/cdn/cdnproxy.h"
 #include "net/cdn/cdnprobe.h"
 #include "net/cdn/configcoordinator.h"
@@ -133,9 +134,6 @@ NetworkStack::NetworkStack(core::LogBus &logBus, net::PresentationMessages messa
             if (m_support) {
                 m_support->publishStationNamesFromFile(filePath);
             }
-        },
-        [this]() -> QList<core::Passenger> {
-            return m_orderFlow ? m_orderFlow->grabSelectionItems() : QList<core::Passenger>();
         }));
 
     // 冻结车次子域：与查票域共享 m_state 里的冻结表，但作为独立接口实现。
@@ -152,6 +150,12 @@ NetworkStack::NetworkStack(core::LogBus &logBus, net::PresentationMessages messa
     m_login.reset(new LoginClient(*m_http, *m_metrics, m_logBus, *m_session, *m_state));
     m_orderFlow.reset(new OrderFlowService(*m_http, *m_metrics, m_logBus, *m_session, *m_state,
                                            *m_login, *m_query, *m_pay, m_messages));
+    // 乘车人名册子域：选中乘车人快照取自订单流（回调注入），下单令牌由下面接线。
+    m_passenger.reset(new PassengerService(
+        *m_http, *m_metrics, m_logBus, *m_session,
+        [this]() -> QList<core::Passenger> {
+            return m_orderFlow ? m_orderFlow->grabSelectionItems() : QList<core::Passenger>();
+        }));
     m_midTrain.reset(new MidTrainQuery(
         *m_http, *m_metrics, m_logBus, *m_session, *m_state,
         [this](const net::MidStationNotice &notice, const QUrl &url) {
@@ -189,7 +193,7 @@ NetworkStack::NetworkStack(core::LogBus &logBus, net::PresentationMessages messa
 
     // 令牌的单向通道：订单流是唯一生产者，查票/支付是消费者。
     // 用弱连接读订单流的本轮令牌，查票域不再直接持有 SessionData 的提交暂存。
-    m_query->setSubmitTokenProvider([this]() -> QString {
+    m_passenger->setSubmitTokenProvider([this]() -> QString {
         return m_orderFlow ? m_orderFlow->orderRuntime().repeatSubmitToken : QString();
     });
 
@@ -269,6 +273,11 @@ IStationDirectoryService *NetworkStack::stationDirectoryService() const
 ISaleTimeService *NetworkStack::saleTimeService() const
 {
     return m_saleTime.get();
+}
+
+IPassengerService *NetworkStack::passengerService() const
+{
+    return m_passenger.get();
 }
 
 bool NetworkStack::requireStackThread(const char *entry) const
@@ -392,7 +401,7 @@ void NetworkStack::wireDomainCollaboration()
     // 登录成功 → 拉乘车人、取公网 IP、初始化余票接口。
     // 过去这三步写在 LoginClient::loginSuccess() 里，登录域因此认识查票域和支付域。
     connect(m_login.get(), &ILoginService::loginSucceeded, this, [this]() {
-        m_query->getPassengerInfo();
+        m_passenger->getPassengerInfo();
         m_pay->warmPublicIp();
         m_query->leftTicketInit();
     });
@@ -532,6 +541,7 @@ void NetworkStack::shutdown()
     // 已释放的 m_query。旧顺序 m_query 先 reset 违反"消费者→生产者"。
     m_queryOutcome.reset();
     m_orderFlow.reset();
+    m_passenger.reset();
     m_frozenTrains.reset();
     m_query.reset();
     m_login.reset();

@@ -6,7 +6,7 @@
 #include "core/domain/passenger.h"
 
 namespace net { class NetworkExecutor; }
-class IQueryService;
+class IPassengerService;
 class SelectionModel;
 class ConfigData;
 class QLabel;
@@ -17,7 +17,7 @@ class PassengerDialog : public QDialog
 {
     Q_OBJECT
 public:
-    explicit PassengerDialog(net::NetworkExecutor *executor, IQueryService *query, SelectionModel *selection,
+    explicit PassengerDialog(net::NetworkExecutor *executor, IPassengerService *query, SelectionModel *selection,
                             const ConfigData *config, core::ConfigService &configService,
                             QWidget *parent = nullptr);
     ~PassengerDialog();
@@ -66,7 +66,7 @@ private:
     void syncSelection();
 
     net::NetworkExecutor *m_executor = nullptr;
-    IQueryService *m_query = nullptr;
+    IPassengerService *m_query = nullptr;
     SelectionModel *m_selection = nullptr;
 
     // 配置由调用方注入，对话框不再自取全局单例。

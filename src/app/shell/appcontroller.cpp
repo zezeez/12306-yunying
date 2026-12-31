@@ -1,6 +1,7 @@
 ﻿#include "app/shell/appcontroller.h"
 
 #include "app/services/notificationservice.h"
+#include "net/contracts/ipassengerservice.h"
 #include "app/presentation/grabcontroller.h"
 #include "app/presentation/musiccontroller.h"
 #include "core/config/appconfig.h"
@@ -36,6 +37,7 @@ core::FeedbackSeverity severityOf(core::FailureCategory category)
 } // namespace
 
 AppController::AppController(ILoginService *login, IQueryService *query,
+                             IPassengerService *passenger,
                              IOrderFlowService *orderFlow, ISupportService *support,
                              GrabController *grab, MusicController *music,
                              NotificationService *notifications, const ConfigData *config,
@@ -43,6 +45,7 @@ AppController::AppController(ILoginService *login, IQueryService *query,
     : QObject(parent)
     , m_login(login)
     , m_query(query)
+    , m_passenger(passenger)
     , m_orderFlow(orderFlow)
     , m_support(support)
     , m_grab(grab)
@@ -69,7 +72,8 @@ AppController::AppController(ILoginService *login, IQueryService *query,
             Qt::QueuedConnection);
     connect(m_login, &ILoginService::logoutSucceeded, this, teardownSession,
             Qt::QueuedConnection);
-    connect(m_query, &IQueryService::sessionExpired, this, [this]() {
+    if (m_passenger != nullptr) {
+    connect(m_passenger, &IPassengerService::sessionExpired, this, [this]() {
         m_grab->stopGrab();
         // L49：乘车人刷新等查询侧发现登录失效时，除停抓票外还要清登录会话并广播
         // loginStateLost，让 SessionFlow 把登录按钮从“注销”切回未登录态。
@@ -78,6 +82,7 @@ AppController::AppController(ILoginService *login, IQueryService *query,
             m_executor->post([login = m_login]() { login->reportSessionLost(); });
         }
     });
+    }
     // 终态事实是唯一的失败入口：订单或候补走到失败终态时各发一次，
     // 失败原因（会话失效/瞬时/业务拒绝/协议错误）由 net 层带出来。
     // 以前失败信号散落在各个回包解析里，候补侧更是完全没有，

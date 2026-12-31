@@ -128,7 +128,6 @@ public:
     void cancelTicketQuery() override {}
     bool isTicketQueryInFlight() const override { return false; }
     void queryTrainStopStation(const QList<QString> &, QUERYTYPE) override {}
-    void getPassengerInfo() override {}
     void restartMidStationQuery(const QList<core::TrainIdentifyKey> &,
                                 const QMap<QString, QString> &,
                                 const QList<QString> &, int) override {}
@@ -817,7 +816,7 @@ void TstWidgets::seatDialogsRepaintFromModelOnSessionChange()
     net::NetworkExecutor executor;
     FakeQueryService query;
     FakeOrderFlowService orderFlow;
-    SelectionPanel panel(&executor, &query, &orderFlow, &config, service, nullptr);
+    SelectionPanel panel(&executor, &query, nullptr, &orderFlow, &config, service, nullptr);
     panel.setUp();
 
     SeatDialog *seat = panel.seatDialog();
@@ -2213,7 +2212,7 @@ void TstWidgets::tableRefreshSelectionRemapAndSortStayConsistent()
     net::NetworkExecutor executor;
     FakeQueryService query;
     RecordingOrderFlowService orderFlow;
-    SelectionPanel panel(&executor, &query, &orderFlow, &config, configService, nullptr);
+    SelectionPanel panel(&executor, &query, nullptr, &orderFlow, &config, configService, nullptr);
     panel.setUp();
     core::LogBus log;
     app::TrainTableController controller(&panel, &config, &log, nullptr);
@@ -2329,7 +2328,7 @@ void TstWidgets::selectionPanelInteractiveSummariesButtonsAndPush()
     RecordingOrderFlowService orderFlow;
     QWidget dialogParent;
 
-    SelectionPanel panel(&executor, &query, &orderFlow, &config, configService, &dialogParent);
+    SelectionPanel panel(&executor, &query, nullptr, &orderFlow, &config, configService, &dialogParent);
     panel.setUp();
     panel.widget()->resize(680, 280);
     panel.widget()->show();
@@ -2524,7 +2523,7 @@ void TstWidgets::tableSortMigratesWhenColumnHiddenAndKnownTrainsReplaced()
     net::NetworkExecutor executor;
     FakeQueryService query;
     RecordingOrderFlowService orderFlow;
-    SelectionPanel panel(&executor, &query, &orderFlow, &config, configService, nullptr);
+    SelectionPanel panel(&executor, &query, nullptr, &orderFlow, &config, configService, nullptr);
     panel.setUp();
     core::LogBus log;
     app::TrainTableController controller(&panel, &config, &log, nullptr);
@@ -2659,7 +2658,7 @@ void TstWidgets::selectionSummaryPreservesTrainOrderAndBrackets()
     net::NetworkExecutor executor;
     FakeQueryService query;
     RecordingOrderFlowService orderFlow;
-    SelectionPanel panel(&executor, &query, &orderFlow, &config, configService, nullptr);
+    SelectionPanel panel(&executor, &query, nullptr, &orderFlow, &config, configService, nullptr);
     panel.setUp();
 
     const core::TrainIdentifyKey g2 = core::trainLabel(QStringLiteral("G200"),

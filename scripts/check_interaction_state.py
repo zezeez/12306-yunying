@@ -128,7 +128,7 @@ def findings_from_texts(texts: dict[str, str]) -> list[str]:
          "L47: FeedbackMessage 须携带 ToastAction 枚举")
 
     ac = t["appcontroller"]
-    ses = slice_between(ac, "IQueryService::sessionExpired", "\n    });", 1500)
+    ses = slice_between(ac, "IPassengerService::sessionExpired", "\n    });", 1500)
     need("m_executor->post" in ses and "reportSessionLost" in ses,
          "L49: sessionExpired 须经由 executor 投递 reportSessionLost（网络线程守卫）")
 
@@ -283,7 +283,7 @@ GOOD: dict[str, str] = {
     """,
     "appcontroller": """
         void wire() {
-            connect(m_query, &IQueryService::sessionExpired, this, [this]() {
+            connect(m_passenger, &IPassengerService::sessionExpired, this, [this]() {
                 m_executor->post([login = m_login]() { login->reportSessionLost(); });
             });
         }

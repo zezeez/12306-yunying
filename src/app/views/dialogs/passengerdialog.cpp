@@ -18,14 +18,14 @@
 #include <QButtonGroup>
 #include <QCheckBox>
 #include "net/transport/networkexecutor.h"
-#include "net/contracts/iqueryservice.h"
+#include "net/contracts/ipassengerservice.h"
 
 namespace {
 // 乘车人身份的键语义由模板提供；DoubleListWidget 本身不认识 Passenger。
 using PassengerKeys = DoubleListKeyAdapter<core::Passenger>;
 } // namespace
 
-PassengerDialog::PassengerDialog(net::NetworkExecutor *executor, IQueryService *query,
+PassengerDialog::PassengerDialog(net::NetworkExecutor *executor, IPassengerService *query,
                                  SelectionModel *selection, const ConfigData *config,
                                  core::ConfigService &configService, QWidget *parent) :
     QDialog(parent)
