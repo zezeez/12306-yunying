@@ -9,6 +9,7 @@
 #include "app/presentation/grabcontroller.h"
 #include "app/presentation/querypresenter.h"
 #include "app/services/upgradelauncher.h"
+#include "app/state/first_query_rtt.h"
 #include "app/state/selectionmodel.h"
 #include "app/state/upgradestatemachine.h"
 #include "core/config/configdata.h"
@@ -43,6 +44,7 @@ private slots:
     void pendingFixedTimePrewarmsConnection();
     void pendingFixedTimeGrabsWithoutLoginProbe();
     void fixedTimeOptimizeStartsFirstQueryHalfRttEarly();
+    void firstQueryRttStoreAccumulatesAverageAndClears();
     void earlyFixedTimeNotOnSaleRetriesImmediatelyOnce();
     void fixedTimeExpiredNeverStartsGrabbing();
     void stopStationFlowOnlyEmitsIntent();
@@ -563,6 +565,42 @@ void FlowTest::fixedTimeOptimizeStartsFirstQueryHalfRttEarly()
     QVERIFY(clock.elapsed() > wallRemaining - 1700);
     QVERIFY(grab.isEarlyFirstQueryPending());
     grab.stopGrab();
+}
+
+// 首查 RTT 独立统计：只收成功样本、全部累计不设窗口，clear() 后回到无采样。
+void FlowTest::firstQueryRttStoreAccumulatesAverageAndClears()
+{
+    app::FirstQueryRttStore store;
+    QCOMPARE(store.averageMs(), -1);
+    QCOMPARE(store.sampleCount(), 0);
+
+    // 失败/取消样本（<=0）不得入窗污染均值。
+    store.addSample(0);
+    store.addSample(-120);
+    QCOMPARE(store.averageMs(), -1);
+    QCOMPARE(store.sampleCount(), 0);
+
+    store.addSample(100);
+    store.addSample(200);
+    QCOMPARE(store.averageMs(), 150);
+    QCOMPARE(store.sampleCount(), 2);
+
+    // 不限制样本数：追加 20 个 1000 后全部累计，(100 + 200 + 20*1000) / 22 = 922。
+    for (int i = 0; i < 20; ++i) {
+        store.addSample(1000);
+    }
+    QCOMPARE(store.sampleCount(), 22);
+    QCOMPARE(store.averageMs(), 922);
+
+    // 均值实时计算：再来一个 300 立即反映。
+    store.addSample(300);
+    QCOMPARE(store.sampleCount(), 23);
+    QCOMPARE(store.averageMs(), (100 + 200 + 20 * 1000 + 300) / 23);
+
+    // 切换 CDN 节点/开关 CDN 时清空旧服务器样本。
+    store.clear();
+    QCOMPARE(store.averageMs(), -1);
+    QCOMPARE(store.sampleCount(), 0);
 }
 
 // 提前首查尚未开售时立即补一次查询，之后恢复刷票模式节拍。

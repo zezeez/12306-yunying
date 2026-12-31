@@ -4,6 +4,7 @@
 #include <QMainWindow>
 #include "app/flows/flow_signals.h"
 #include "app/controllers/querysessioncontroller.h"
+#include "app/state/first_query_rtt.h"
 #include "core/protocol/feedback.h"
 #include "net/contracts/cdn_apply_result.h"
 #include "net/contracts/cdn_dns_regions.h"
@@ -327,8 +328,9 @@ private:
     bool m_hasLastQueryResult = false;
     // 本轮是否由后台拍（自动刷新或抢票轮询）发起；终态据此唤醒完成驱动排程。
     bool m_lastRoundWasBackground = false;
-    // 定时抢票优化的平均 RTT 冷启动兜底：30 分钟均值桶尚无采样时，取最近 20 次成功请求均值。
-    QVector<int> m_recentRttSamples;
+    // 定时抢票优化的首查 RTT：按服务器维度独立维护近期成功请求均值，
+    // 切换 CDN 节点/开关 CDN 时清空，不从时延折线图（时间段维度）读取。
+    app::FirstQueryRttStore m_firstQueryRtt;
     // 窗口过窄时自动折叠右侧清单；m_listUserVisible 只表达用户偏好（也是持久化值），
     // 面板实际显隐始终由 syncListPanelVisibility 按“宽度 + 偏好”统一推导。
     bool m_listUserVisible = true;

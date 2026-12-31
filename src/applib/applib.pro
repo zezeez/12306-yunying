@@ -72,6 +72,7 @@ SOURCES += \
     ../app/views/flowview.cpp \
     ../app/views/dialogs/logindialog.cpp \
     ../app/shell/mainwindow.cpp \
+    ../app/state/first_query_rtt.cpp \
     ../app/state/selectionmodel.cpp \
     ../app/state/upgradestatemachine.cpp \
     ../app/views/dialogs/passengerdialog.cpp \
@@ -149,6 +150,7 @@ HEADERS += \
     ../../include/app/views/flowview.h \
     ../../include/app/views/dialogs/logindialog.h \
     ../../include/app/shell/mainwindow.h \
+    ../../include/app/state/first_query_rtt.h \
     ../../include/app/state/selectionmodel.h \
     ../../include/app/state/upgradestatemachine.h \
     ../../include/app/state/selection_io.h \

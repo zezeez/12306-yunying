@@ -478,20 +478,10 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     m_grab = new app::GrabController(m_executor, m_orderFlow, m_config,
                                      m_selection->selection(), m_logBus, this);
     m_grab->setShowPriceProvider([this]() { return m_showTicketPrice; });
-    // 定时抢票优化按「平均时延统计」的均值计算提前量；尚无 30 分钟采样时退回近期请求均值。
+    // 定时抢票优化按独立维护的首查 RTT 窗口计算提前量（按服务器维度，
+    // 切 CDN 节点时清空）；不再读取时延折线图的时间段维度均值。
     m_grab->setAverageRttProvider([this]() -> int {
-        const int chartAvg = (delayChart != nullptr) ? delayChart->averageDelayMs() : -1;
-        if (chartAvg > 0) {
-            return chartAvg;
-        }
-        if (m_recentRttSamples.isEmpty()) {
-            return -1;
-        }
-        qint64 sum = 0;
-        for (int sample : m_recentRttSamples) {
-            sum += sample;
-        }
-        return static_cast<int>(sum / m_recentRttSamples.size());
+        return m_firstQueryRtt.averageMs();
     });
     // 抢票停止时统一走 QuerySessionController 的轮次失效（推进代次+cancel），
     // 与「停止查询」入口共用同一套协议，杜绝两个语义分叉的停止所有者。
@@ -851,15 +841,9 @@ void MainWindow::connectServiceEvents()
             delayChart, &LineChartView::update, Qt::QueuedConnection);
     connect(m_metrics, &NetMetrics::networkQualityUpdated,
             this, &MainWindow::updateNetQualityStatus, Qt::QueuedConnection);
-    // 定时抢票优化的冷启动兜底：30 分钟均值桶出来前，先按最近成功请求 RTT 求均值。
+    // 首查 RTT 独立样本窗口：只收成功请求 RTT（<=0 的失败样本由窗口丢弃）。
     connect(m_metrics, &NetMetrics::networkQualityUpdated, this, [this](int milliseconds) {
-        if (milliseconds <= 0) {
-            return;
-        }
-        m_recentRttSamples.append(milliseconds);
-        if (m_recentRttSamples.size() > 20) {
-            m_recentRttSamples.removeFirst();
-        }
+        m_firstQueryRtt.addSample(milliseconds);
     }, Qt::QueuedConnection);
     connect(m_queryService, &IQueryService::queryFailed, this,
             [this](quint64 generation, const core::FeedbackMessage &feedback) {
@@ -1070,6 +1054,11 @@ void MainWindow::connectServiceEvents()
             m_cdnController, &app::CdnSettingsController::applyConfig);
     connect(settingDialog, &SettingDialog::cdnConfigChanged,
             this, &MainWindow::refreshCdnStatus);
+    // 首查 RTT 按服务器维度维护：节点/开关/端口变更后旧服务器的样本必须清空；
+    // 时延折线图按时间段维度展示，不随 CDN 切换清空。
+    connect(settingDialog, &SettingDialog::cdnConfigChanged, this, [this]() {
+        m_firstQueryRtt.clear();
+    });
     connect(settingDialog, &SettingDialog::cdnEnabledFromOff,
             m_cdnController, &app::CdnSettingsController::requestDnsAddresses);
     connect(settingDialog, &SettingDialog::cdnTestRequested,
