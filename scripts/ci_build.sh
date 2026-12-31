@@ -110,6 +110,36 @@ sha256_of() {
     fi
 }
 
+# Windows runner 的 bash 不一定带 unzip；按可用工具依次尝试，路径转成 Windows 形式供原生程序使用。
+extract_zip() {
+    local zip="$1" dest="$2" win_zip win_dest py
+    if command -v unzip >/dev/null 2>&1; then
+        unzip -o -q "${zip}" -d "${dest}" && return 0
+    fi
+    # CI 的 Windows runner 一定有 python（后面还要跑 scripts/run_gates.py）。
+    for py in python python3; do
+        if command -v "${py}" >/dev/null 2>&1; then
+            "${py}" -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' \
+                "${zip}" "${dest}" && return 0
+        fi
+    done
+    if command -v cygpath >/dev/null 2>&1; then
+        win_zip="$(cygpath -w "${zip}")"
+        win_dest="$(cygpath -w "${dest}")"
+    else
+        win_zip="${zip}"
+        win_dest="${dest}"
+    fi
+    if command -v powershell >/dev/null 2>&1; then
+        powershell -NoProfile -Command \
+            "Expand-Archive -LiteralPath '${win_zip}' -DestinationPath '${win_dest}' -Force" && return 0
+    fi
+    if command -v 7za >/dev/null 2>&1; then
+        MSYS2_ARG_CONV_EXCL='*' 7za x -y "-o${dest}" "${zip}" >/dev/null && return 0
+    fi
+    return 1
+}
+
 # CI 上若环境未预装 jom，从 Qt 官方源取一份到临时目录（带 sha256 校验）
 fetch_jom() {
     local dir zip exe got
@@ -126,7 +156,7 @@ fetch_jom() {
         rm -rf "${dir}"
         return 1
     fi
-    if ! unzip -o -q "${zip}" jom.exe -d "${dir}"; then
+    if ! extract_zip "${zip}" "${dir}"; then
         rm -rf "${dir}"
         return 1
     fi
