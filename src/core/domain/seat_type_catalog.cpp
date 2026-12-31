@@ -273,9 +273,18 @@ QVector<QChar> SeatTypeCatalog::reservableSubmitCodes()
 
 bool SeatTypeCatalog::isStudentTicketSeatName(const QString &name)
 {
-    // 官网 initDc.html 的 ticket_seat_codeMap['3']：只有一等座与二等座。
-    // 名单里的中文名与席别事实表一致；提交码由表派生，不在这里写死 'M'/'O'。
-    return name == QStringLiteral("一等座") || name == QStringLiteral("二等座");
+    // 学生优惠票席别规则（客规第十六条 / 铁路客运价格规则第二十四条）：
+    //   普速：硬座、硬卧（使用卧铺另收全价卧铺票价）、无座；
+    //   动车组：二等座、一等座、动车组卧铺各席别（本表对应“动卧”）。
+    // 商务座、特等座、优选一等座、软座、软卧、高级软卧不发售学生优惠票。
+    //
+    // initDc 的 ticket_seat_codeMap['3'] 是按车次实际能力生成的：动车组车
+    // 只见一等座/二等座，普速车还包含硬座/硬卧，不能把某次动车组回包当全局。
+    static const QStringList allowed = {
+        QStringLiteral("硬座"), QStringLiteral("硬卧"), QStringLiteral("无座"),
+        QStringLiteral("一等座"), QStringLiteral("二等座"), QStringLiteral("动卧"),
+    };
+    return allowed.contains(name);
 }
 
 bool SeatTypeCatalog::isStudentTicketSubmitCode(QChar code)

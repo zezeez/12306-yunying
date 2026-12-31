@@ -151,7 +151,7 @@ void PassengerDialog::showEvent(QShowEvent *event)
 
 void PassengerDialog::refreshHints()
 {
-    refreshHints();
+    refreshStudentTicketHint();
     refreshPassengerLimitHint();
 }
 

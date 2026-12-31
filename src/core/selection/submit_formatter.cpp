@@ -56,8 +56,8 @@ SubmitBuild SubmitFormatter::build(const SelectionSnapshot &snapshot, const Tick
                        ? core::SeatTypeCatalog::submitCodeOfField(EYZNUM)
                        : core::SeatTypeCatalog::submitCodeOfField(EZENUM);
         }
-        // initDc 学生票的 ticket_seat_codeMap['3'] 只有一等座/二等座；
-        // 兜底拦住商务座等不支持席别（即使上层直接传了 picks 也不混入提交串）。
+        // 兜底拦住学生票不适用席别（如商务座、软卧）：即使上层直接传了 picks
+        // 也不混入提交串。无座在上面已先折算成二等座/硬座提交码，二者都允许。
         if (studentTicket && !core::SeatTypeCatalog::isStudentTicketSubmitCode(code)) {
             AnalysisEvent event;
             event.kind = AnalysisEvent::Kind::SeatTypeNotAllowed;

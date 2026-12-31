@@ -2,6 +2,7 @@
 
 #include "core/domain/literals.h"
 #include "core/domain/order_limits.h"
+#include "core/domain/seat_type_catalog.h"
 #include "core/domain/ticket_count.h"
 #include <QtGlobal>
 
@@ -50,6 +51,13 @@ QString ticketText(int ticketCount)
     return core::TicketCount(ticketCount).isPlenty() ? _("充足") : _("%1张").arg(ticketCount);
 }
 
+// 学生票可提交席别名（硬座/硬卧/无座/一等座/二等座/动卧），名单只从席别表取，
+// 不在提示文案里另抄一份。
+QString studentSeatText()
+{
+    return core::SeatTypeCatalog::studentTicketSelectableSeatNames().join(QStringLiteral("、"));
+}
+
 }  // namespace
 
 QStringList analysisMessages(const core::analysis::AnalysisResult &result)
@@ -65,7 +73,8 @@ QStringList analysisMessages(const core::analysis::AnalysisResult &result)
             messages.append(_("本轮选车失败：所选席别没有对应的提交码，未生成提交串"));
             break;
         case core::analysis::FailureReason::StudentSeatNotAllowed:
-            messages.append(_("本轮选车失败：学生票模式只能提交一等座或二等座，所选席别不支持，请调整席别"));
+            messages.append(_("本轮选车失败：学生票仅支持 %1 席别，所选席别不支持，请调整席别")
+                                .arg(studentSeatText()));
             break;
         case core::analysis::FailureReason::TooManyPassengers:
             messages.append(_("本轮选车失败：单笔订单最多提交 %1 位乘车人，请分批下单")
@@ -113,8 +122,8 @@ QStringList analysisMessages(const core::analysis::AnalysisResult &result)
             messages.append(_("不支持的席别类型：") + event.seatName);
             break;
         case AnalysisEvent::Kind::SeatTypeNotAllowed:
-            messages.append(_("学生票模式只能提交一等座或二等座，已跳过不支持的席别：%1")
-                                .arg(event.seatName));
+            messages.append(_("学生票仅支持 %1 席别，已跳过不支持的席别：%2")
+                                .arg(studentSeatText(), event.seatName));
             break;
         case AnalysisEvent::Kind::SubmitInfoGenerated:
             messages.append(_("正在生成提交信息..."));

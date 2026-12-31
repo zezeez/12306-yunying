@@ -409,6 +409,7 @@ private slots:
     void submitTicketRespectsStudentDateWindowAndKeepsRawOldPassengerType();
     void studentTicketDateWindowAndPurposeCodes();
     void studentTicketSeatRestrictionFiltersUnsupportedSeats();
+    void studentTicketAllowsHardSeatAndHardSleeper();
     void passengerLimitPerOrderIsEnforced();
     // 同名同证件、不同票种的两条记录：只提交被选中的那条，证件/EncStr 不串。
     void submitFormatterMatchesPassengerByIdentityNotDisplayName();
@@ -1913,8 +1914,8 @@ void AnalysisTest::studentTicketDateWindowAndPurposeCodes()
     QCOMPARE(core::queryPurposeCodes(false), QStringLiteral("ADULT"));
 }
 
-// initDc 学生票 ticket_seat_codeMap['3'] 只有一等座/二等座：
-// 选车、分席别、提交串与候补席别都不得混入商务座等不支持席别。
+// 学生票对普通旅客列车：硬座/硬卧可买，软卧不可买；
+// 选车、提交串与候补席别都不得混入不支持席别。
 void AnalysisTest::studentTicketSeatRestrictionFiltersUnsupportedSeats()
 {
     QStringList train = makeTrain(QStringLiteral("G1"));
@@ -1982,6 +1983,66 @@ void AnalysisTest::studentTicketSeatRestrictionFiltersUnsupportedSeats()
     QVERIFY(candidate.discoveredSeatTypes.contains(QChar('M')));
     QVERIFY(candidate.discoveredSeatTypes.contains(QChar('O')));
     QVERIFY(!candidate.discoveredSeatTypes.contains(QChar('9')));
+}
+
+// 学生票对普通旅客列车：硬座、硬卧可买（硬卧仅卧铺部分全价），软卧不适用。
+// 席别过滤后按勾选顺序取票，提交码用席别表派生的 '3'(硬卧)/'1'(硬座)。
+void AnalysisTest::studentTicketAllowsHardSeatAndHardSleeper()
+{
+    QStringList train = makeTrain(QStringLiteral("K101"));
+    setSeat(train, ERWNUM, QStringLiteral("5"));   // 软卧
+    setSeat(train, EYWNUM, QStringLiteral("4"));   // 硬卧
+    setSeat(train, EYZNUM, QStringLiteral("10"));  // 硬座
+
+    core::Passenger student = makePassenger(QStringLiteral("张三"), QStringLiteral("3"),
+                                            QStringLiteral("110101199001011234"),
+                                            QStringLiteral("13800000000"),
+                                            QStringLiteral("enc-student"));
+    core::SelectionContext ctx;
+    // 严格按勾选顺序：软卧排在硬卧前，若不过滤会先选软卧。
+    configureSeatPrio(ctx, false, true, false, false, false);
+    configureTrainPrio(ctx, false, false, false, false);
+    ctx.grabSetting.isStudent = true;
+    ctx.tourDate = QStringLiteral("2026-12-30");
+    ctx.selectedTrainSet = labelSet(QStringList{QStringLiteral("K101")});
+    ctx.selectedTrainList = labelList(QStringList{QStringLiteral("K101")});
+    ctx.seatTypes = QStringList{QStringLiteral("软卧"), QStringLiteral("硬卧"),
+                                QStringLiteral("硬座")};
+    ctx.passengers = QStringList{student.displayName()};
+    ctx.passengerItems = QList<core::Passenger>{student};
+    ctx.allPassengers = QVector<core::Passenger>{student};
+
+    // 软卧不适用被过滤，按勾选顺序取硬卧。
+    const core::analysis::SelectionSnapshot hardSleeperSnapshot = snapshotOf({train}, ctx);
+    const core::analysis::AnalysisResult hardSleeperResult =
+        core::analysis::analyze(hardSleeperSnapshot);
+    QVERIFY(hardSleeperResult.ok());
+    QCOMPARE(int(hardSleeperResult.submit.seatTypes.size()), 1);
+    QCOMPARE(hardSleeperResult.submit.seatTypes[0].second,
+             core::SeatTypeCatalog::submitCodeOfName(QStringLiteral("硬卧")));
+    QCOMPARE(submitFields(hardSleeperResult.submit.submitTicketInfo)[0], QStringLiteral("3"));
+    QCOMPARE(submitFields(hardSleeperResult.submit.submitTicketInfo)[2], QStringLiteral("3"));
+
+    // 硬卧售罄时落到硬座，提交码 '1'，票种仍是学生票 '3'。
+    QStringList hardSeatTrain = train;
+    setSeat(hardSeatTrain, EYWNUM, QStringLiteral("0"));
+    const core::analysis::SelectionSnapshot hardSeatSnapshot = snapshotOf({hardSeatTrain}, ctx);
+    const core::analysis::AnalysisResult hardSeatResult =
+        core::analysis::analyze(hardSeatSnapshot);
+    QVERIFY(hardSeatResult.ok());
+    QCOMPARE(int(hardSeatResult.submit.seatTypes.size()), 1);
+    QCOMPARE(hardSeatResult.submit.seatTypes[0].second,
+             core::SeatTypeCatalog::submitCodeOfName(QStringLiteral("硬座")));
+    QCOMPARE(submitFields(hardSeatResult.submit.submitTicketInfo)[0], QStringLiteral("1"));
+    QCOMPARE(submitFields(hardSeatResult.submit.submitTicketInfo)[2], QStringLiteral("3"));
+
+    // 只勾选软卧：学生票不适用，不得退而求其次提交软卧。
+    ctx.seatTypes = QStringList{QStringLiteral("软卧")};
+    const core::analysis::SelectionSnapshot onlySoftSleeper = snapshotOf({train}, ctx);
+    const core::analysis::AnalysisResult softSleeperResult =
+        core::analysis::analyze(onlySoftSleeper);
+    QVERIFY(!softSleeperResult.ok());
+    QVERIFY(softSleeperResult.submit.submitTicketInfo.isEmpty());
 }
 
 // initDc 的 maxTicketNum / init_limit_ticket_num = 19：
@@ -2150,18 +2211,33 @@ void AnalysisTest::protocolTypeCodesAreDefinedInCore()
     }
     QVERIFY(!reservable.contains(core::SeatTypeCatalog::submitCodeOfName(QStringLiteral("无座"))));
 
-    // 学生票的 ticket_seat_codeMap['3'] 只列一等座、二等座。
+    // 学生票席别：普速硬座/硬卧/无座 + 动车组一等座/二等座/动卧。
+    // 名单按 selectRank 排序，不含商务座、特等座、优选一等座、软座、软卧、高级软卧。
     const QStringList studentSeats =
         core::SeatTypeCatalog::studentTicketSelectableSeatNames();
-    const QStringList expectedStudentSeats =
-        QStringList{QStringLiteral("一等座"), QStringLiteral("二等座")};
+    const QStringList expectedStudentSeats = QStringList{
+        QStringLiteral("一等座"), QStringLiteral("二等座"), QStringLiteral("动卧"),
+        QStringLiteral("硬卧"), QStringLiteral("硬座"), QStringLiteral("无座")};
     QCOMPARE(studentSeats, expectedStudentSeats);
-    QVERIFY(core::SeatTypeCatalog::isStudentTicketSeatName(QStringLiteral("一等座")));
-    QVERIFY(core::SeatTypeCatalog::isStudentTicketSeatName(QStringLiteral("二等座")));
-    QVERIFY(!core::SeatTypeCatalog::isStudentTicketSeatName(QStringLiteral("商务座")));
+    for (const QString &name : {QStringLiteral("一等座"), QStringLiteral("二等座"),
+                                QStringLiteral("动卧"), QStringLiteral("硬卧"),
+                                QStringLiteral("硬座"), QStringLiteral("无座")}) {
+        QVERIFY2(core::SeatTypeCatalog::isStudentTicketSeatName(name), qPrintable(name));
+    }
+    for (const QString &name : {QStringLiteral("商务座"), QStringLiteral("特等座"),
+                                QStringLiteral("优选一等座"), QStringLiteral("软座"),
+                                QStringLiteral("软卧"), QStringLiteral("高级软卧"),
+                                QStringLiteral("其他")}) {
+        QVERIFY2(!core::SeatTypeCatalog::isStudentTicketSeatName(name), qPrintable(name));
+    }
     QVERIFY(core::SeatTypeCatalog::isStudentTicketSubmitCode(second));
+    QVERIFY(core::SeatTypeCatalog::isStudentTicketSubmitCode(hardSleeper));
+    QVERIFY(core::SeatTypeCatalog::isStudentTicketSubmitCode(
+        core::SeatTypeCatalog::submitCodeOfName(QStringLiteral("硬座"))));
     QVERIFY(!core::SeatTypeCatalog::isStudentTicketSubmitCode(
         core::SeatTypeCatalog::submitCodeOfName(QStringLiteral("商务座"))));
+    QVERIFY(!core::SeatTypeCatalog::isStudentTicketSubmitCode(
+        core::SeatTypeCatalog::submitCodeOfName(QStringLiteral("软卧"))));
     QCOMPARE(core::kMaxPassengersPerOrder, 19);
 }
 

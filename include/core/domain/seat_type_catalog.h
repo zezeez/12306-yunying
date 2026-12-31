@@ -89,9 +89,12 @@ public:
     // 支持在线选座的席别提交码（按 selectRank 排序）：一等/二等/特等/商务/优选一等。
     // 由席别表派生，界面不再自己抄一份 'M'/'O'/'P'/'9'/'D'。
     static QVector<QChar> reservableSubmitCodes();
-    // initDc.html 在学生票查询（purpose_codes=0X00 + 票种 3）下，
-    // ticket_seat_codeMap['3'] 只列出一等座与二等座；商务座/特等座/卧铺等
-    // 都不允许提交。按席别表名字判定，调用方不再散落写死协议码。
+    // 学生优惠票可选席别（《国铁集团客规》第十六条、铁客运价格规则第二十四条）：
+    //   普速：硬座、硬卧（卧铺部分全价）、无座（随硬座/二等座席别发售）；
+    //   动车组：二等座、一等座、动车组卧铺各席别（本表只登记了“动卧”）。
+    // 不适用：商务座、特等座、优选一等座、软座、软卧、高级软卧。
+    // 注意 initDc 的 ticket_seat_codeMap['3'] 是按车次能力生成的：G/D 车只有
+    // 一等座/二等座，普速车还含硬座/硬卧，不能把那一次回包当成全局名单。
     static bool isStudentTicketSeatName(const QString &name);
     static bool isStudentTicketSubmitCode(QChar code);
     // 学生票模式下界面与算法共用的可选席别名单（按 selectRank 排序）。

@@ -50,7 +50,8 @@ void applySeatSelection(AnalysisResult &result, const SeatSelection &seatSelecti
     }
 }
 
-// 学生票模式只提交 initDc ticket_seat_codeMap['3'] 允许的席别（一等座/二等座）。
+// 学生票模式只保留官网允许学生票的席别（普速硬座/硬卧/无座，动车组二等座/
+// 一等座/动卧），剔除商务座、软卧等。
 // 在选车、分席别、候补之前统一收敛，避免上层只改一处导致席别与提交串漂移。
 QList<QString> filterStudentSeatTypes(const QList<QString> &seatTypes, bool studentTicket)
 {
