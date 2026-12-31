@@ -1,4 +1,5 @@
 ﻿#include "app/views/dialogs/settings/notifysettingspage.h"
+#include "app/services/theme.h"
 #include "core/config/config_service.h"
 #include "core/config/configdata.h"
 #include "core/config/config_keys.h"
@@ -34,8 +35,7 @@ void setNotifyStatus(QLabel *label, const QString &text, const char *state)
     }
     label->setProperty("state", state);
     label->setText(text);
-    label->style()->unpolish(label);
-    label->style()->polish(label);
+    app::theme::repolish(label);
 }
 
 bool parseReceiversInput(const QString &text, QStringList &receivers, QString &invalid)

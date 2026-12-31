@@ -1,4 +1,5 @@
 #include "app/views/widgets/statusbarpanel.h"
+#include "app/services/theme.h"
 
 #include <QLabel>
 #include <QPixmap>
@@ -125,11 +126,7 @@ void StatusBarPanel::setFlowState(const QString &state, const QString &tone)
     m_stateLabel->setText(state);
     const QString safeTone = (tone == QLatin1String("error") || tone == QLatin1String("success")
                               || tone == QLatin1String("busy")) ? tone : QString();
-    if (m_stateLabel->property("tone").toString() != safeTone) {
-        m_stateLabel->setProperty("tone", safeTone);
-        m_stateLabel->style()->unpolish(m_stateLabel);
-        m_stateLabel->style()->polish(m_stateLabel);
-    }
+    app::theme::setStyleProperty(m_stateLabel, app::theme::names::kToneProperty, safeTone);
 }
 
 void StatusBarPanel::setCdnInfo(const QString &info)

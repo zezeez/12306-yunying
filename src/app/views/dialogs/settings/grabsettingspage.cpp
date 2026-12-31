@@ -1,4 +1,5 @@
 ﻿#include "app/views/dialogs/settings/grabsettingspage.h"
+#include "app/services/theme.h"
 #include "core/config/config_service.h"
 #include "core/config/configdata.h"
 #include "core/config/config_keys.h"
@@ -480,8 +481,7 @@ void GrabSettingsPage::build(QTabWidget *tab)
             silentCarHint->setText(tr("默认由系统分配；选择“分配静音车厢”为优先而非强制"));
             silentCarHint->setProperty("warning", false);
         }
-        silentCarHint->style()->unpolish(silentCarHint);
-        silentCarHint->style()->polish(silentCarHint);
+        app::theme::repolish(silentCarHint);
     };
     connect(silentCarAvoidRb, &QRadioButton::toggled, this,
             [refreshSilentCarHint](bool) { refreshSilentCarHint(); });

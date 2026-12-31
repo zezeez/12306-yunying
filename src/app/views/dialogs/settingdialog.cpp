@@ -1,4 +1,5 @@
 ﻿#include "app/views/dialogs/settingdialog.h"
+#include "app/services/layout_metrics.h"
 
 #include "app/views/dialogs/settings/candidatesettingspage.h"
 #include "app/views/dialogs/settings/cdnsettingspage.h"
@@ -134,14 +135,20 @@ void SettingDialog::setUp()
     // 左侧分类项与 QTabWidget 的页签一一对应；只同步当前项，不复制页面内容。
     m_categoryList = new QListWidget;
     m_categoryList->setObjectName(QStringLiteral("settingsCategories"));
-    m_categoryList->setFixedWidth(124);
     m_categoryList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     // gap-32：列表默认会把 Tab 留在项间导航，键盘用户无法进入右侧页面内容。
     // 显式关闭项内 Tab 导航，让 Tab 正常把焦点交给下一个控件（页签内容）。
     m_categoryList->setTabKeyNavigation(false);
+    int maxCategoryWidth = 0;
+    const QFontMetrics categoryMetrics(m_categoryList->font());
     for (int index = 0; index < m_tabWidget->count(); ++index) {
-        m_categoryList->addItem(m_tabWidget->tabText(index));
+        const QString title = m_tabWidget->tabText(index);
+        m_categoryList->addItem(title);
+        maxCategoryWidth = qMax(maxCategoryWidth, categoryMetrics.horizontalAdvance(title));
     }
+    // 侧栏宽度按最长分类名 + 内边距推导，大字体/高缩放下不会被截断。
+    m_categoryList->setFixedWidth(qMax(app::ui::kSettingsSidebarMinWidth,
+                                       maxCategoryWidth + app::ui::kSettingsSidebarTextPadding));
     connect(m_categoryList, &QListWidget::currentRowChanged, this, [this](int row) {
         if (m_tabWidget != nullptr && row >= 0 && row < m_tabWidget->count()
             && m_tabWidget->currentIndex() != row) {

@@ -1,4 +1,5 @@
 ﻿#include "app/views/widgets/selectionpanel.h"
+#include "app/services/theme.h"
 
 #include <QGridLayout>
 #include <QStyle>
@@ -393,8 +394,7 @@ void SelectionPanel::focusField(const QString &field)
     }
     if (target != nullptr) {
         target->setProperty("error", true);
-        target->style()->unpolish(target);
-        target->style()->polish(target);
+        app::theme::repolish(target);
     }
     if (dialog != nullptr) {
         dialog->show();
@@ -418,8 +418,7 @@ void SelectionPanel::markMissing(const QStringList &fields)
         }
         if (target != nullptr) {
             target->setProperty("error", true);
-            target->style()->unpolish(target);
-            target->style()->polish(target);
+            app::theme::repolish(target);
         }
     }
 }
@@ -429,8 +428,7 @@ void SelectionPanel::clearFieldErrors()
     for (QLabel *tips : {m_passengerTips, m_trainTips, m_seatTypeTips, m_seatTips}) {
         if (tips != nullptr && tips->property("error").toBool()) {
             tips->setProperty("error", false);
-            tips->style()->unpolish(tips);
-            tips->style()->polish(tips);
+            app::theme::repolish(tips);
         }
     }
 }

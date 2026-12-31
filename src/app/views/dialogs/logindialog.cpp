@@ -1,4 +1,6 @@
 ﻿#include "app/views/dialogs/logindialog.h"
+#include "app/services/layout_metrics.h"
+#include "app/services/theme.h"
 #include "core/config/config_keys.h"
 #include "core/config/config_service.h"
 #include "core/login/login_flow.h"
@@ -70,21 +72,18 @@ void LoginDialog::setUp()
     passwdToggle->setCheckable(true);
     passwdToggle->setToolTip(tr("显示或隐藏密码"));
     passwdToggle->setAccessibleName(tr("显示或隐藏密码"));
-    passwdToggle->setMinimumWidth(44);
+    passwdToggle->setMinimumWidth(app::ui::kLoginPasswordToggleMinWidth);
     connect(passwdToggle, &QPushButton::toggled, this, [this](bool shown) {
         passwdLe->setEchoMode(shown ? QLineEdit::Normal : QLineEdit::Password);
         passwdToggle->setText(shown ? tr("隐藏") : tr("显示"));
     });
 
-    QFont font;
-    font.setPointSize(10);
     // 错误提示不再固定成 200×20：中文长句、系统大字体和翻译都需要换行。
     remindLabel1 = new QLabel;
     remindLabel1->setObjectName(QStringLiteral("formError"));
     remindLabel1->setWordWrap(true);
-    remindLabel1->setFont(font);
     remindLabel1->setAlignment(Qt::AlignLeft | Qt::AlignTop);
-    remindLabel1->setMinimumHeight(18);
+    remindLabel1->setMinimumHeight(app::ui::kRemindLabelMinHeight);
 
     // 账号框和密码框放进同一列，密码开关单独占第三列：
     // 两个 QLineEdit 共用列宽，长度天然相等，不再靠按钮宽度做算术预留。
@@ -134,9 +133,9 @@ void LoginDialog::setUp()
     connect(smsPb, &QPushButton::clicked, this, &LoginDialog::smsRefreshLimit);
     smsPb->hide();
     smsLe->hide();
-    smsPb->setMinimumHeight(20);
-    smsLe->setMinimumHeight(20);
-    idCardNumLe->setMinimumHeight(20);
+    smsPb->setMinimumHeight(app::ui::kSmsInputMinHeight);
+    smsLe->setMinimumHeight(app::ui::kSmsInputMinHeight);
+    idCardNumLe->setMinimumHeight(app::ui::kSmsInputMinHeight);
     smsBackPb = new QPushButton(tr("返回密码登录"));
     smsBackPb->setObjectName(QStringLiteral("linkButton"));
     smsBackPb->hide();
@@ -159,9 +158,8 @@ void LoginDialog::setUp()
     remindLabel2 = new QLabel;
     remindLabel2->setObjectName(QStringLiteral("formError"));
     remindLabel2->setWordWrap(true);
-    remindLabel2->setFont(font);
     remindLabel2->setAlignment(Qt::AlignLeft | Qt::AlignTop);
-    remindLabel2->setMinimumHeight(18);
+    remindLabel2->setMinimumHeight(app::ui::kRemindLabelMinHeight);
     vLayout->addWidget(remindLabel2);
     vLayout->addStretch();
 
@@ -174,8 +172,8 @@ void LoginDialog::setUp()
     //button = new QPushButton;
     loginPb->setText(tr("登录"));
     loginPb->setObjectName(QStringLiteral("primaryButton"));
-    loginPb->setMinimumHeight(34);
-    loginPb->setMinimumWidth(180);
+    loginPb->setMinimumHeight(app::ui::kLoginButtonMinHeight);
+    loginPb->setMinimumWidth(app::ui::kLoginButtonMinWidth);
     loginPb->setDefault(true);
     loginPb->setAutoDefault(true);
     connect(loginPb, &QPushButton::clicked, this, &LoginDialog::onLogin);
@@ -250,9 +248,9 @@ void LoginDialog::setUp()
     hLayout->addWidget(tabWidget);
     setLayout(hLayout);
     // 宽度给到 380–420，高度由内容决定；不再用 300×300 的固定画布。
-    setMinimumWidth(400);
+    setMinimumWidth(app::ui::kLoginDialogMinWidth);
     layout()->setSizeConstraint(QLayout::SetMinimumSize);
-    resize(420, sizeHint().height());
+    resize(app::ui::kLoginDialogWidth, sizeHint().height());
 
     // 回车提交跟随当前按钮接的是哪个槽：密码页走 onLogin，短信页走短信校验。
     connect(userNameLe, &QLineEdit::returnPressed, loginPb, &QPushButton::click);
@@ -549,8 +547,7 @@ void LoginDialog::showFormError(QLabel *label, QWidget *focusField, const QStrin
     }
     label->setText(message);
     label->setProperty("error", !message.isEmpty());
-    label->style()->unpolish(label);
-    label->style()->polish(label);
+    app::theme::repolish(label);
     label->setAccessibleDescription(message);
     if (!message.isEmpty()) {
         if (focusField != nullptr) {

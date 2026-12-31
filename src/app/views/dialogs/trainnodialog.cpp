@@ -1,4 +1,5 @@
 ﻿#include "app/views/dialogs/trainnodialog.h"
+#include "app/services/layout_metrics.h"
 #include "core/config/config_keys.h"
 #include "core/config/config_service.h"
 #include "core/domain/train_description.h"
@@ -64,14 +65,13 @@ void TrainNoDialog::setUp()
 
     QFont font;
 
-    m_list->setMinimumWidth(300);
+    m_list->setMinimumWidth(app::ui::kTrainNoListMinWidth);
     m_list->setLeftTitle(tr("未选中车次："));
     m_list->setRightTitle(tr("已选中车次："));
 
     QVBoxLayout *outvLayout = new QVBoxLayout;
     outvLayout->addWidget(m_list);
 
-    font.setPointSize(10);
     QVBoxLayout *vLayout4 = new QVBoxLayout;
     QButtonGroup *btnGroup = new QButtonGroup(this);
     QRadioButton *rb = new QRadioButton(tr("按选中车次的顺序提交"));
@@ -433,8 +433,8 @@ void TrainNoDialog::renderFromSnapshot()
             if (!listable) {
                 // 只标灰提示，不禁用条目——用户仍可把它移回左侧取消选中。
                 // M31：改用主题 token，暗色下弱灰 #8A97A8 保持可读。
-                item->setForeground(QBrush(app::theme::currentDark()
-                    ? QColor(QStringLiteral("#8A97A8")) : QColor(QStringLiteral("#475569"))));
+                item->setForeground(QBrush(
+                    app::theme::color(app::theme::ColorRole::WeakText)));
                 item->setToolTip(tr("本轮查询结果中无此车次；已保留选中，可移回左侧取消"));
             } else {
                 item->setData(Qt::ForegroundRole, QVariant());

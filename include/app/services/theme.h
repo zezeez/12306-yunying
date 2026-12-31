@@ -1,11 +1,14 @@
 ﻿#ifndef APP_SERVICES_THEME_H
 #define APP_SERVICES_THEME_H
 
+#include <QColor>
 #include <QPalette>
 #include <QString>
 #include <QObject>
 
 class QApplication;
+class QVariant;
+class QWidget;
 
 namespace core {
 class LogBus;
@@ -14,6 +17,86 @@ class LogBus;
 namespace app::theme {
 
 // 外观主题模式：浅色（默认，保持既有外观）/ 深色 / 跟随系统。
+// 颜色角色表：C++ 端所有主题相关颜色统一从这里取，禁止再在业务文件写 hex；
+// 这套值同时与 main.qss / main-dark.qss 顶部令牌保持同源（改色时两边一起改）。
+enum class ColorRole {
+    Window,
+    Base,
+    Text,
+    InputText,
+    Button,
+    DisabledBg,
+    DisabledText,
+    AlternateBase,
+    Highlight,
+    HighlightedText,
+    DisabledHighlight,
+    Placeholder,
+    Link,
+    LinkVisited,
+    ToolTipBase,
+    ToolTipText,
+    Mid,
+    Midlight,
+    Dark,
+    Shadow,
+    BrightText,
+    ChartGrid,
+    LogError,
+    LogHighlightBackground,
+    LogHighlightForeground,
+    ToastLink,
+    ToastLinkOnError,
+    WeakText,
+    TableSelectedBackground,
+    StockAvailable,
+    StockNone,
+    StockWarning,
+    Price,
+    TableBlack,
+    TrainBlue,
+    TimeAccent,
+    DurationText,
+    ActionBackground,
+    ActionBorder,
+    ActionText,
+    ActionDisabledBg,
+    ActionDisabledBorder,
+    ActionDisabledText,
+    ActionPressedBg,
+    ActionPressedBorder,
+    ActionPressedText,
+    ActionHoverBg,
+    ActionHoverBorder,
+    ActionHoverText,
+    ActionSelectedBg,
+    ActionSelectedBorder,
+    ActionSelectedText,
+    ActionActiveBg,
+    ActionActiveBorder,
+    ActionActiveText,
+    ActionFocusRing,
+    Last,
+};
+
+// 按给定明暗取语义色；不传 dark 时使用当前已应用主题。
+QColor color(ColorRole role, bool dark);
+QColor color(ColorRole role);
+
+// 以下 objectName / 动态属性名被 QSS 直接匹配，集中声明避免字符串散落。
+namespace names {
+inline constexpr char kPrimaryButton[] = "primaryButton";
+inline constexpr char kDangerButton[] = "dangerButton";
+inline constexpr char kSecondaryButton[] = "secondaryButton";
+inline constexpr char kErrorProperty[] = "error";
+inline constexpr char kToneProperty[] = "tone";
+} // namespace names
+
+// 统一重刷 QSS：改 objectName 或动态属性后调用，避免各处手写 unpolish/polish。
+void repolish(QWidget *widget);
+void setStyleRole(QWidget *widget, const QString &objectName);
+void setStyleProperty(QWidget *widget, const char *name, const QVariant &value);
+
 enum class Mode {
     Light,
     Dark,
@@ -25,6 +108,7 @@ QString modeSettingKey();
 QString settingFromMode(Mode mode);
 Mode modeFromSetting(const QString &value);
 // 跟随系统：读 QStyleHints::colorScheme（Qt 6.8+），读不到时按浅色处理。
+// applyTheme(Mode::System) 后监听 colorSchemeChanged，运行中切换系统深浅色即时生效。
 Mode systemMode();
 // 解析 System 后的最终明暗。
 bool isDarkMode(Mode mode);

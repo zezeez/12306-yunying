@@ -1,4 +1,5 @@
 ﻿#include "app/views/dialogs/settings/wxnotifysettingspage.h"
+#include "app/services/theme.h"
 #include "core/config/config_service.h"
 #include "core/config/configdata.h"
 #include "core/config/config_keys.h"
@@ -26,8 +27,7 @@ void setWxTestStatus(QLabel *label, const QString &text, const char *state)
     }
     label->setProperty("state", state);
     label->setText(text);
-    label->style()->unpolish(label);
-    label->style()->polish(label);
+    app::theme::repolish(label);
 }
 
 const char *wxStatusState(const QString &status)

@@ -1,4 +1,5 @@
 #include "app/views/dialogs/filterdialog.h"
+#include "app/services/layout_metrics.h"
 
 #include "core/config/config_service.h"
 #include "core/config/configdata.h"
@@ -293,7 +294,7 @@ FilterDialog::FilterDialog(core::ConfigService &settings, const ConfigData *conf
 
     setLayout(vLayout);
     setWindowTitle(tr("查看•修改筛选"));
-    resize(520, 320);
+    resize(app::ui::kFilterDialogWidth, app::ui::kFilterDialogHeight);
 }
 
 QVector<bool> FilterDialog::visibleTrainTypes() const

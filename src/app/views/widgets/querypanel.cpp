@@ -1,4 +1,5 @@
 ﻿#include "app/views/widgets/querypanel.h"
+#include "app/services/theme.h"
 
 #include <QAbstractButton>
 #include <QAbstractItemView>
@@ -586,8 +587,7 @@ void QueryPanel::refreshQueryButtonAppearance()
     const QString dangerName = QStringLiteral("dangerButton");
     if (m_queryPb->objectName() != (m_queryBusy ? dangerName : normalName)) {
         m_queryPb->setObjectName(m_queryBusy ? dangerName : normalName);
-        m_queryPb->style()->unpolish(m_queryPb);
-        m_queryPb->style()->polish(m_queryPb);
+        app::theme::repolish(m_queryPb);
     }
     if (m_grabPolling) {
         m_queryPb->setText(tr("抢票轮询中"));
@@ -711,8 +711,7 @@ void QueryPanel::repolish(QWidget *widget)
     if (widget == nullptr) {
         return;
     }
-    widget->style()->unpolish(widget);
-    widget->style()->polish(widget);
+    app::theme::repolish(widget);
     widget->update();
 }
 

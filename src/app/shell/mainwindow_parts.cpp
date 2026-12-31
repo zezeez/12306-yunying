@@ -1,4 +1,6 @@
 #include "app/shell/mainwindow_parts.h"
+#include "app/services/layout_metrics.h"
+#include "app/services/theme.h"
 
 #include <QAccessible>
 #include <QApplication>
@@ -148,12 +150,12 @@ void ToastPresenter::showNow(const core::FeedbackMessage &message)
     }
     m_currentToast = message;
     const bool isError = message.severity == core::FeedbackSeverity::Error;
-    m_label->setProperty("error", isError);
+    app::theme::setStyleProperty(m_label, app::theme::names::kErrorProperty, isError);
     // M9：Qt 富文本不支持 CSS 的 color:inherit（会回落黑字或调色板 Link 蓝，在
     // #B91C1C / #1F2937 底上对比度仅 1.3–3.3:1）。链接显式用高对比色 + 下划线 + 加粗，
     // 并同步 QPalette::Link / LinkVisited，避免样式重算回落到默认蓝色。
-    const QColor linkColor = isError ? QColor(QStringLiteral("#FFFFFF"))
-                                     : QColor(QStringLiteral("#8EBDE4"));
+    const QColor linkColor = app::theme::color(isError
+        ? app::theme::ColorRole::ToastLinkOnError : app::theme::ColorRole::ToastLink);
     if (message.retryable || isError) {
         const QString action = !message.retryable
                                    ? QStringLiteral("log")
@@ -168,14 +170,13 @@ void ToastPresenter::showNow(const core::FeedbackMessage &message)
         m_label->setTextFormat(Qt::PlainText);
         m_label->setText(message.text);
     }
-    m_label->style()->unpolish(m_label);
-    m_label->style()->polish(m_label);
     QPalette toastPalette = m_label->palette();
     toastPalette.setColor(QPalette::Link, linkColor);
     toastPalette.setColor(QPalette::LinkVisited, linkColor);
     m_label->setPalette(toastPalette);
     m_label->adjustSize();
-    m_label->setMaximumWidth(qMax(240, (m_host ? m_host->width() : 800) - 80));
+    m_label->setMaximumWidth(qMax(app::ui::kToastMinWidth,
+                                  (m_host ? m_host->width() : 800) - app::ui::kToastHostGutter));
     m_label->adjustSize();
     // 错误/可操作消息给更长阅读时间，避免链接还没看清就消失。
     m_toastTimer->setInterval(isError || message.retryable ? 8000 : 4000);
@@ -210,7 +211,7 @@ void ToastPresenter::relocate()
     }
     m_label->adjustSize();
     m_label->move(qMax(8, (m_host->width() - m_label->width()) / 2),
-                  qMax(8, m_host->height() - m_label->height() - 24));
+                  qMax(8, m_host->height() - m_label->height() - app::ui::kToastBottomMargin));
 }
 
 void ToastPresenter::onTimeout()
@@ -287,9 +288,8 @@ void InlinePromptView::applyErrorState()
     if (!m_inlinePrompt) {
         return;
     }
-    m_inlinePrompt->setProperty("error", m_inlineIsError);
-    m_inlinePrompt->style()->unpolish(m_inlinePrompt);
-    m_inlinePrompt->style()->polish(m_inlinePrompt);
+    app::theme::setStyleProperty(m_inlinePrompt, app::theme::names::kErrorProperty,
+                                 m_inlineIsError);
 }
 
 void InlinePromptView::hideWidget()

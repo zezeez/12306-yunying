@@ -166,7 +166,7 @@ def findings_from_texts(texts: dict[str, str]) -> list[str]:
     cl = t["customlabel"]
     sc = function_body(cl, "CheckedLabel::setChecked")
     need('setProperty("selected", checked)' in sc and "setAccessibleDescription(" in sc
-         and "unpolish" in sc and "polish" in sc,
+         and (("unpolish" in sc and "polish" in sc) or "repolish(" in sc),
          "L53: CheckedLabel::setChecked 须同步 selected 属性/无障碍描述/polish")
     sa = function_body(cl, "MultiAreaLabel::setAreaSelected")
     ssync = function_body(cl, "MultiAreaLabel::syncSelectionState")

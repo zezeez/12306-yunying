@@ -130,6 +130,7 @@ QString NotificationService::ticketedMessage(const core::notify::TicketedNotice 
 QString NotificationService::ticketedMailHtml(const core::notify::TicketedNotice &notice)
 {
     const bool candidate = notice.kind == core::notify::TicketedKind::Candidate;
+    // 邮件正文由邮件客户端渲染，不随客户端主题变化，保持固定配色。
     QString html = QStringLiteral(
         "<html><head><meta charset=\"UTF-8\"></head><body>"
         "<p>%1</p><br />"

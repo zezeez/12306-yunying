@@ -153,9 +153,11 @@ def findings_from_texts(raw: dict[str, str]) -> list[str]:
     # ---- M22：选座视觉/无障碍同步 ----
     sd, sdh = texts["seat"], texts["seat_h"]
     sync = function_body(sd, "void SeatDialog::syncSeatVisual")
-    for token in ("setPixmap(", '"selected"', "setAccessibleDescription(", "unpolish(", "polish("):
+    for token in ("setPixmap(", '"selected"', "setAccessibleDescription("):
         if token not in sync:
             problems.append(f"seatdialog.cpp syncSeatVisual(): 缺少 {token}（M22）")
+    if "repolish(" not in sync and not ("unpolish(" in sync and "polish(" in sync):
+        problems.append("seatdialog.cpp syncSeatVisual(): 缺少样式刷新 repolish/unpolish+polish（M22）")
     if "syncSeatVisual()" not in function_body(sd, "void SeatDialog::showSeatType"):
         problems.append("seatdialog.cpp showSeatType(): 切席别必须经 syncSeatVisual() 同步视觉与无障碍（M22）")
     if "clearSelectedSeats" in sd or "clearSelectedSeats" in sdh:

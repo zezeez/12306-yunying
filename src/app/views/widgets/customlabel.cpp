@@ -1,4 +1,5 @@
 #include "app/views/widgets/customlabel.h"
+#include "app/services/theme.h"
 #include <QKeyEvent>
 #include <QStyle>
 
@@ -171,11 +172,7 @@ void CheckedLabel::setChecked(bool checked)
     checkedIndicator.setVisible(checked);
     setProperty("selected", checked);
     setAccessibleDescription(checked ? tr("已选") : tr("未选"));
-    if (style() != nullptr) {
-        style()->unpolish(this);
-        style()->polish(this);
-    }
-    update();
+    app::theme::repolish(this);
 }
 
 void CheckedLabel::reSetCheckedPos()

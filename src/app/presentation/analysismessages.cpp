@@ -175,21 +175,29 @@ QStringList candidateMessages(const core::analysis::CandidateResult &result)
 
 QString midStationMessage(const net::MidStationNotice &notice)
 {
-    QString message = _("列车 <font color=\"#ff0000\">%1 %2-%3</font> 尚有")
-                          .arg(notice.trainCode, notice.fromStation, notice.toStation);
+    // 日志/提示文本里的富文本强调色；用命名色 red（等价 #FF0000）避免在
+    // 非 GUI 目标里（tst_net 不链接 QtGui）引入 QColor 依赖。
+    const QString alertColor = QStringLiteral("red");
+    const QString open = QStringLiteral("<font color=\"%1\">").arg(alertColor);
+    const QString close = QStringLiteral("</font>");
+    QString message = _("列车 %1%2 %3-%4%5 尚有")
+                          .arg(open, notice.trainCode, notice.fromStation, notice.toStation,
+                               close);
     for (const QPair<QString, int> &seat : notice.seats) {
-        message.append(_("%1余票<font color=\"#ff0000\">%2</font>，")
-                           .arg(seat.first, ticketText(seat.second)));
+        message.append(_("%1余票%2%3%4，")
+                           .arg(seat.first, open, ticketText(seat.second), close));
     }
     // C4：负数表示"比到达站多买的站数"，文案必须取绝对值，不能显示"多买 -N 站"。
     if (notice.extraStations < 0) {
-        message.append(_("比到达站 %1 <font color=\"#ff0000\">多买 %2 站</font>，")
-                           .arg(notice.midStation)
-                           .arg(qAbs(notice.extraStations)));
+        message.append(_("比到达站 %1 %2多买 %3 站%4，")
+                           .arg(notice.midStation, open)
+                           .arg(qAbs(notice.extraStations))
+                           .arg(close));
     } else {
-        message.append(_("比到达站 %1 需<font color=\"#ff0000\">补票 %2 站</font>，")
-                           .arg(notice.midStation)
-                           .arg(notice.extraStations));
+        message.append(_("比到达站 %1 需%2补票 %3 站%4，")
+                           .arg(notice.midStation, open)
+                           .arg(notice.extraStations)
+                           .arg(close));
     }
     message.append(_("余票信息实时变化，请以查询为准"));
     return message;

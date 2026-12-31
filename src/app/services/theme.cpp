@@ -8,57 +8,119 @@
 #include <QColor>
 #include <QFile>
 #include <QGuiApplication>
+#include <QStyle>
 #include <QStyleHints>
+#include <QVariant>
+#include <QWidget>
 
 namespace app::theme {
 
 namespace {
 
 bool s_currentDark = false;
+Mode s_requestedMode = Mode::Light;
+bool s_schemeWatcherInstalled = false;
+
+struct ColorPair {
+    const char *light;
+    const char *dark;
+};
+
+// 唯一的 C++ 端颜色真相表：顺序必须与 theme.h 的 ColorRole 一致。
+// QSS 侧的 main.qss / main-dark.qss 顶部令牌与本表同源。
+const ColorPair kColorTable[] = {
+    {"#F7F9FC", "#171D26"}, // Window
+    {"#FFFFFF", "#1F2933"}, // Base
+    {"#274B6D", "#C9D6E4"}, // Text
+    {"#16568C", "#C9D6E4"}, // InputText
+    {"#EAF3FC", "#2A3340"}, // Button
+    {"#EEF1F4", "#222932"}, // DisabledBg
+    {"#5B6B7C", "#8A97A8"}, // DisabledText
+    {"#F6F9FC", "#1A212B"}, // AlternateBase
+    {"#2470B3", "#2E6CA8"}, // Highlight
+    {"#FFFFFF", "#FFFFFF"}, // HighlightedText
+    {"#DCE2E8", "#2C3742"}, // DisabledHighlight
+    {"#5F6F80", "#8A97A8"}, // Placeholder
+    {"#1F6FB2", "#7FB3E8"}, // Link
+    {"#154D7D", "#A9C4E0"}, // LinkVisited
+    {"#FFFFFF", "#2A3440"}, // ToolTipBase
+    {"#274B6D", "#D5DCE6"}, // ToolTipText
+    {"#C9D4DE", "#1C2530"}, // Mid
+    {"#EEF1F4", "#263040"}, // Midlight
+    {"#5B6B7C", "#10141B"}, // Dark
+    {"#9AA7B4", "#3A4552"}, // Shadow
+    {"#FFFFFF", "#FFFFFF"}, // BrightText
+    {"#E5E7EB", "#3A4552"}, // ChartGrid
+    {"#B91C1C", "#F28B82"}, // LogError
+    {"#FEF08A", "#FEF08A"}, // LogHighlightBackground
+    {"#78350F", "#78350F"}, // LogHighlightForeground
+    {"#8EBDE4", "#8EBDE4"}, // ToastLink
+    {"#FFFFFF", "#FFFFFF"}, // ToastLinkOnError
+    {"#475569", "#8A97A8"}, // WeakText
+    {"#E8F2FC", "#24384C"}, // TableSelectedBackground
+    {"#177235", "#5BD39B"}, // StockAvailable
+    {"#5F6B7A", "#8A97A8"}, // StockNone
+    {"#A14A08", "#F5C15C"}, // StockWarning
+    {"#B45309", "#F5C15C"}, // Price
+    {"#000000", "#C9D6E4"}, // TableBlack
+    {"#1565C0", "#8FC1EE"}, // TrainBlue
+    {"#A23B5E", "#F0A6C0"}, // TimeAccent
+    {"#4B5563", "#8A97A8"}, // DurationText
+    {"#FFFFFF", "#24384C"}, // ActionBackground
+    {"#8BA3BE", "#54718F"}, // ActionBorder
+    {"#16568C", "#C9D6E4"}, // ActionText
+    {"#EEF2F6", "#1A212B"}, // ActionDisabledBg
+    {"#CBD5E1", "#334152"}, // ActionDisabledBorder
+    {"#475569", "#8A97A8"}, // ActionDisabledText
+    {"#B9D9F5", "#2E4F6B"}, // ActionPressedBg
+    {"#16568C", "#8FC1EE"}, // ActionPressedBorder
+    {"#0D3E68", "#FFFFFF"}, // ActionPressedText
+    {"#C7E0FA", "#2C4A64"}, // ActionHoverBg
+    {"#1F6FB2", "#8FC1EE"}, // ActionHoverBorder
+    {"#123B6D", "#E6F0FA"}, // ActionHoverText
+    {"#DCEBFC", "#24384C"}, // ActionSelectedBg
+    {"#1F6FB2", "#8FC1EE"}, // ActionSelectedBorder
+    {"#123B6D", "#8FC1EE"}, // ActionSelectedText
+    {"#EAF3FC", "#2C445C"}, // ActionActiveBg
+    {"#1F6FB2", "#8FC1EE"}, // ActionActiveBorder
+    {"#123B6D", "#E6F0FA"}, // ActionActiveText
+    {"#0D3E68", "#F5C15C"}, // ActionFocusRing
+};
+static_assert(static_cast<int>(ColorRole::Last) ==
+                  static_cast<int>(sizeof(kColorTable) / sizeof(kColorTable[0])),
+              "ColorRole 与颜色表条目数必须一致");
 
 QPalette buildDarkPaletteTokens()
 {
-    // 与 main-dark.qss 顶部令牌同源：页面底 #171D26 / 卡片 #1F2933 /
-    // 正文 #C9D6E4 / 弱提示 #8A97A8 / 选中底 #2E6CA8。
     QPalette pal;
-    const QColor windowColor(QStringLiteral("#171D26"));
-    const QColor baseColor(QStringLiteral("#1F2933"));
-    const QColor textColor(QStringLiteral("#C9D6E4"));
-    const QColor inputTextColor(QStringLiteral("#C9D6E4"));
-    const QColor buttonColor(QStringLiteral("#2A3340"));
-    const QColor disabledBg(QStringLiteral("#222932"));
-    const QColor disabledText(QStringLiteral("#8A97A8"));
-
-    pal.setColor(QPalette::Active, QPalette::Window, windowColor);
-    pal.setColor(QPalette::Inactive, QPalette::Window, windowColor);
-    pal.setColor(QPalette::Disabled, QPalette::Window, windowColor);
-    pal.setColor(QPalette::Active, QPalette::WindowText, textColor);
-    pal.setColor(QPalette::Inactive, QPalette::WindowText, textColor);
-    pal.setColor(QPalette::Disabled, QPalette::WindowText, disabledText);
-    pal.setColor(QPalette::Base, baseColor);
-    pal.setColor(QPalette::Disabled, QPalette::Base, disabledBg);
-    pal.setColor(QPalette::AlternateBase, QColor(QStringLiteral("#1A212B")));
-    pal.setColor(QPalette::Text, inputTextColor);
-    pal.setColor(QPalette::Disabled, QPalette::Text, disabledText);
-    pal.setColor(QPalette::Button, buttonColor);
-    pal.setColor(QPalette::Disabled, QPalette::Button, disabledBg);
-    pal.setColor(QPalette::ButtonText, textColor);
-    pal.setColor(QPalette::Disabled, QPalette::ButtonText, disabledText);
-    pal.setColor(QPalette::Highlight, QColor(QStringLiteral("#2E6CA8")));
-    pal.setColor(QPalette::HighlightedText, QColor(QStringLiteral("#FFFFFF")));
-    pal.setColor(QPalette::Disabled, QPalette::Highlight, QColor(QStringLiteral("#2C3742")));
-    pal.setColor(QPalette::Disabled, QPalette::HighlightedText, disabledText);
-    pal.setColor(QPalette::PlaceholderText, QColor(QStringLiteral("#8A97A8")));
-    pal.setColor(QPalette::Disabled, QPalette::PlaceholderText, disabledText);
-    pal.setColor(QPalette::Link, QColor(QStringLiteral("#7FB3E8")));
-    pal.setColor(QPalette::LinkVisited, QColor(QStringLiteral("#A9C4E0")));
-    pal.setColor(QPalette::ToolTipBase, QColor(QStringLiteral("#2A3440")));
-    pal.setColor(QPalette::ToolTipText, QColor(QStringLiteral("#D5DCE6")));
-    pal.setColor(QPalette::Mid, QColor(QStringLiteral("#1C2530")));
-    pal.setColor(QPalette::Midlight, QColor(QStringLiteral("#263040")));
-    pal.setColor(QPalette::Dark, QColor(QStringLiteral("#10141B")));
-    pal.setColor(QPalette::Shadow, QColor(QStringLiteral("#3A4552")));
-    pal.setColor(QPalette::BrightText, QColor(QStringLiteral("#FFFFFF")));
+    auto c = [](ColorRole role) { return color(role, true); };
+    pal.setColor(QPalette::Window, c(ColorRole::Window));
+    pal.setColor(QPalette::WindowText, c(ColorRole::Text));
+    pal.setColor(QPalette::Disabled, QPalette::WindowText, c(ColorRole::DisabledText));
+    pal.setColor(QPalette::Base, c(ColorRole::Base));
+    pal.setColor(QPalette::Disabled, QPalette::Base, c(ColorRole::DisabledBg));
+    pal.setColor(QPalette::AlternateBase, c(ColorRole::AlternateBase));
+    pal.setColor(QPalette::Text, c(ColorRole::Text));
+    pal.setColor(QPalette::Disabled, QPalette::Text, c(ColorRole::DisabledText));
+    pal.setColor(QPalette::Button, c(ColorRole::Button));
+    pal.setColor(QPalette::Disabled, QPalette::Button, c(ColorRole::DisabledBg));
+    pal.setColor(QPalette::ButtonText, c(ColorRole::Text));
+    pal.setColor(QPalette::Disabled, QPalette::ButtonText, c(ColorRole::DisabledText));
+    pal.setColor(QPalette::Highlight, c(ColorRole::Highlight));
+    pal.setColor(QPalette::HighlightedText, c(ColorRole::HighlightedText));
+    pal.setColor(QPalette::Disabled, QPalette::Highlight, c(ColorRole::DisabledHighlight));
+    pal.setColor(QPalette::Disabled, QPalette::HighlightedText, c(ColorRole::DisabledText));
+    pal.setColor(QPalette::PlaceholderText, c(ColorRole::Placeholder));
+    pal.setColor(QPalette::Disabled, QPalette::PlaceholderText, c(ColorRole::DisabledText));
+    pal.setColor(QPalette::Link, c(ColorRole::Link));
+    pal.setColor(QPalette::LinkVisited, c(ColorRole::LinkVisited));
+    pal.setColor(QPalette::ToolTipBase, c(ColorRole::ToolTipBase));
+    pal.setColor(QPalette::ToolTipText, c(ColorRole::ToolTipText));
+    pal.setColor(QPalette::Mid, c(ColorRole::Mid));
+    pal.setColor(QPalette::Midlight, c(ColorRole::Midlight));
+    pal.setColor(QPalette::Dark, c(ColorRole::Dark));
+    pal.setColor(QPalette::Shadow, c(ColorRole::Shadow));
+    pal.setColor(QPalette::BrightText, c(ColorRole::BrightText));
     return pal;
 }
 
@@ -79,7 +141,62 @@ bool loadStylesheet(QApplication &app, bool dark, core::LogBus *log)
     return false;
 }
 
+void installSystemSchemeWatcher()
+{
+    if (s_schemeWatcherInstalled) {
+        return;
+    }
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+    QStyleHints *hints = QGuiApplication::styleHints();
+    if (hints == nullptr) {
+        return;
+    }
+    s_schemeWatcherInstalled = true;
+    QObject::connect(hints, &QStyleHints::colorSchemeChanged, hints,
+                     [](Qt::ColorScheme) {
+                         // 只有“跟随系统”模式才运行中响应系统深浅色切换；
+                         // 手工锁定浅色/深色时忽略系统变化。
+                         if (s_requestedMode == Mode::System && qApp != nullptr) {
+                             applyTheme(*qApp, Mode::System, nullptr);
+                         }
+                     });
+#endif
+}
+
+void applyStyleRole(QWidget *widget, const QString &objectName)
+{
+    if (widget == nullptr || widget->objectName() == objectName) {
+        return;
+    }
+    widget->setObjectName(objectName);
+    repolish(widget);
+}
+
+void applyStyleProperty(QWidget *widget, const char *name, const QVariant &value)
+{
+    if (widget == nullptr || widget->property(name) == value) {
+        return;
+    }
+    widget->setProperty(name, value);
+    repolish(widget);
+}
+
 } // namespace
+
+QColor color(ColorRole role, bool dark)
+{
+    const int index = static_cast<int>(role);
+    if (index < 0 || index >= static_cast<int>(ColorRole::Last)) {
+        return QColor();
+    }
+    return QColor(QString::fromLatin1(dark ? kColorTable[index].dark
+                                          : kColorTable[index].light));
+}
+
+QColor color(ColorRole role)
+{
+    return color(role, currentDark());
+}
 
 QString modeSettingKey()
 {
@@ -136,46 +253,35 @@ bool isDarkMode(Mode mode)
 
 QPalette buildLightPalette()
 {
-    // M12：与 main.qss 顶部令牌同源的浅色令牌。
     QPalette pal;
-    const QColor windowColor(QStringLiteral("#F7F9FC"));
-    const QColor baseColor(QStringLiteral("#FFFFFF"));
-    const QColor textColor(QStringLiteral("#274B6D"));
-    const QColor inputTextColor(QStringLiteral("#16568C"));
-    const QColor buttonColor(QStringLiteral("#EAF3FC"));
-    const QColor disabledBg(QStringLiteral("#EEF1F4"));
-    const QColor disabledText(QStringLiteral("#5B6B7C"));
-
-    pal.setColor(QPalette::Active, QPalette::Window, windowColor);
-    pal.setColor(QPalette::Inactive, QPalette::Window, windowColor);
-    pal.setColor(QPalette::Disabled, QPalette::Window, windowColor);
-    pal.setColor(QPalette::Active, QPalette::WindowText, textColor);
-    pal.setColor(QPalette::Inactive, QPalette::WindowText, textColor);
-    pal.setColor(QPalette::Disabled, QPalette::WindowText, disabledText);
-    pal.setColor(QPalette::Base, baseColor);
-    pal.setColor(QPalette::Disabled, QPalette::Base, disabledBg);
-    pal.setColor(QPalette::AlternateBase, QColor(QStringLiteral("#F6F9FC")));
-    pal.setColor(QPalette::Text, textColor);
-    pal.setColor(QPalette::Disabled, QPalette::Text, disabledText);
-    pal.setColor(QPalette::Button, buttonColor);
-    pal.setColor(QPalette::Disabled, QPalette::Button, disabledBg);
-    pal.setColor(QPalette::ButtonText, inputTextColor);
-    pal.setColor(QPalette::Disabled, QPalette::ButtonText, disabledText);
-    pal.setColor(QPalette::Highlight, QColor(QStringLiteral("#2470B3")));
-    pal.setColor(QPalette::HighlightedText, QColor(QStringLiteral("#FFFFFF")));
-    pal.setColor(QPalette::Disabled, QPalette::Highlight, QColor(QStringLiteral("#DCE2E8")));
-    pal.setColor(QPalette::Disabled, QPalette::HighlightedText, disabledText);
-    pal.setColor(QPalette::PlaceholderText, QColor(QStringLiteral("#5F6F80")));
-    pal.setColor(QPalette::Disabled, QPalette::PlaceholderText, disabledText);
-    pal.setColor(QPalette::Link, QColor(QStringLiteral("#1F6FB2")));
-    pal.setColor(QPalette::LinkVisited, QColor(QStringLiteral("#154D7D")));
-    pal.setColor(QPalette::ToolTipBase, baseColor);
-    pal.setColor(QPalette::ToolTipText, textColor);
-    pal.setColor(QPalette::Mid, QColor(QStringLiteral("#C9D4DE")));
-    pal.setColor(QPalette::Midlight, QColor(QStringLiteral("#EEF1F4")));
-    pal.setColor(QPalette::Dark, QColor(QStringLiteral("#5B6B7C")));
-    pal.setColor(QPalette::Shadow, QColor(QStringLiteral("#9AA7B4")));
-    pal.setColor(QPalette::BrightText, QColor(QStringLiteral("#FFFFFF")));
+    auto c = [](ColorRole role) { return color(role, false); };
+    pal.setColor(QPalette::Window, c(ColorRole::Window));
+    pal.setColor(QPalette::WindowText, c(ColorRole::Text));
+    pal.setColor(QPalette::Disabled, QPalette::WindowText, c(ColorRole::DisabledText));
+    pal.setColor(QPalette::Base, c(ColorRole::Base));
+    pal.setColor(QPalette::Disabled, QPalette::Base, c(ColorRole::DisabledBg));
+    pal.setColor(QPalette::AlternateBase, c(ColorRole::AlternateBase));
+    pal.setColor(QPalette::Text, c(ColorRole::Text));
+    pal.setColor(QPalette::Disabled, QPalette::Text, c(ColorRole::DisabledText));
+    pal.setColor(QPalette::Button, c(ColorRole::Button));
+    pal.setColor(QPalette::Disabled, QPalette::Button, c(ColorRole::DisabledBg));
+    pal.setColor(QPalette::ButtonText, c(ColorRole::InputText));
+    pal.setColor(QPalette::Disabled, QPalette::ButtonText, c(ColorRole::DisabledText));
+    pal.setColor(QPalette::Highlight, c(ColorRole::Highlight));
+    pal.setColor(QPalette::HighlightedText, c(ColorRole::HighlightedText));
+    pal.setColor(QPalette::Disabled, QPalette::Highlight, c(ColorRole::DisabledHighlight));
+    pal.setColor(QPalette::Disabled, QPalette::HighlightedText, c(ColorRole::DisabledText));
+    pal.setColor(QPalette::PlaceholderText, c(ColorRole::Placeholder));
+    pal.setColor(QPalette::Disabled, QPalette::PlaceholderText, c(ColorRole::DisabledText));
+    pal.setColor(QPalette::Link, c(ColorRole::Link));
+    pal.setColor(QPalette::LinkVisited, c(ColorRole::LinkVisited));
+    pal.setColor(QPalette::ToolTipBase, c(ColorRole::ToolTipBase));
+    pal.setColor(QPalette::ToolTipText, c(ColorRole::ToolTipText));
+    pal.setColor(QPalette::Mid, c(ColorRole::Mid));
+    pal.setColor(QPalette::Midlight, c(ColorRole::Midlight));
+    pal.setColor(QPalette::Dark, c(ColorRole::Dark));
+    pal.setColor(QPalette::Shadow, c(ColorRole::Shadow));
+    pal.setColor(QPalette::BrightText, c(ColorRole::BrightText));
     return pal;
 }
 
@@ -186,6 +292,10 @@ QPalette buildDarkPalette()
 
 void applyTheme(QApplication &app, Mode mode, core::LogBus *log)
 {
+    s_requestedMode = mode;
+    if (mode == Mode::System) {
+        installSystemSchemeWatcher();
+    }
     const bool dark = isDarkMode(mode);
     if (dark) {
         app.setPalette(buildDarkPalette());
@@ -210,6 +320,26 @@ void applyTheme(QApplication &app, Mode mode, core::LogBus *log)
 bool currentDark()
 {
     return s_currentDark;
+}
+
+void repolish(QWidget *widget)
+{
+    if (widget == nullptr || widget->style() == nullptr) {
+        return;
+    }
+    widget->style()->unpolish(widget);
+    widget->style()->polish(widget);
+    widget->update();
+}
+
+void setStyleRole(QWidget *widget, const QString &objectName)
+{
+    applyStyleRole(widget, objectName);
+}
+
+void setStyleProperty(QWidget *widget, const char *name, const QVariant &value)
+{
+    applyStyleProperty(widget, name, value);
 }
 
 Notifier &Notifier::instance()

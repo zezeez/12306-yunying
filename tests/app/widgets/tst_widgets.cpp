@@ -3531,6 +3531,13 @@ void TstWidgets::darkThemeResourceAndApplySwitch()
     QCOMPARE(app::theme::modeFromSetting(QStringLiteral("unknown")), Mode::Light);
     QVERIFY(!app::theme::isDarkMode(Mode::Light));
     QVERIFY(app::theme::isDarkMode(Mode::Dark));
+    // P2-31：C++ 端颜色统一从角色表取，浅/深两套值与 QSS 令牌同源。
+    using app::theme::ColorRole;
+    QCOMPARE(app::theme::color(ColorRole::Base, false), QColor(QStringLiteral("#FFFFFF")));
+    QCOMPARE(app::theme::color(ColorRole::Base, true), QColor(QStringLiteral("#1F2933")));
+    QCOMPARE(app::theme::color(ColorRole::LogError, true), QColor(QStringLiteral("#F28B82")));
+    QCOMPARE(app::theme::color(ColorRole::ActionFocusRing, true),
+             QColor(QStringLiteral("#F5C15C")));
 
     // 切换到暗色：调色板与 currentDark 状态翻转并发通知；随后恢复浅色，
     // 避免影响后续/全局样式（main() 里的 QSS 警告哨兵也在盯着暗色变体）。

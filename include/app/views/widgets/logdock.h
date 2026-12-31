@@ -17,6 +17,7 @@ class QEvent;
 class QLabel;
 class QLineEdit;
 class QPlainTextEdit;
+class QPushButton;
 class QTimer;
 class LineChartView;
 
@@ -91,6 +92,8 @@ private:
     QTimer *m_searchDebounce = nullptr;
     // T9：满 5000 块头部淘汰时，逐行全量重扫改为去抖一次；记录上次已应用的选区避免无谓重绘。
     QTimer *m_highlightDebounce = nullptr;
+    QTimer *m_historyTitleTimer = nullptr;
+    QPushButton *m_historyExportPb = nullptr;
     bool m_highlightDirty = false;
     QList<QTextEdit::ExtraSelection> m_appliedSelections;
     // T10：过滤状态未变时跳过整表重放。
@@ -103,6 +106,9 @@ private:
     void exportTextToFile(const QString &defaultName, const QString &content, QWidget *parentWidget);
     // I83：搜索命中用 ExtraSelection 高亮，不改写行文本/字符格式。
     void applySearchHighlights(bool fullScan);
+    // 追加行时只安排一次合并扫描，避免每行对全部选区 setExtraSelections（O(n²)）。
+    void scheduleSearchHighlight();
+    void scheduleHistoryTitleRefresh();
     QList<QTextEdit::ExtraSelection> m_extraSelections;
     int m_highlightedPos = 0;
 

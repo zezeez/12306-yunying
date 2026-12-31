@@ -120,6 +120,7 @@ HEADERS += \
     ../../include/app/services/qti18n.h \
     ../../include/app/services/systemclock.h \
     ../../include/app/services/theme.h \
+    ../../include/app/services/layout_metrics.h \
     ../../include/app/services/iupgradecontroller.h \
     ../../include/app/services/updaterollback.h \
     ../../include/app/services/mailrequestregistry.h \
@@ -182,7 +183,6 @@ HEADERS += \
     ../../lib/qt-notify/notifymanager.h
 
 FORMS += \
-    ../../resources/ui/mainwindow.ui
 
 include(../../common.pri)
 

@@ -442,7 +442,7 @@ void TrainTableController::applyShowType(bool showPrice)
     const int rowCount = m_model->rowCount();
     // 与 TrainTableWidget 刷新路径共用同一票价色板（#B45309），避免两套 token。
     const QBrush orange = TrainTableWidget::priceBrush();
-    const QBrush black = QBrush(QColor(0, 0, 0));
+    const QBrush black = QBrush(app::theme::color(app::theme::ColorRole::TableBlack));
     // M41：价格/余票分别读专用备份角色 ESEATPRICEBACKUPROLE / ESEATAVAILBACKUPROLE，
     // 切换显示模式不需要重新查询，也不再借用 ToolTip/WhatsThis 存票价备份。
     const int role = showPrice ? ESEATPRICEBACKUPROLE : ESEATAVAILBACKUPROLE;
@@ -751,11 +751,7 @@ void TrainTableController::updateEmptyState()
     if (m_placeholderRich) {
         m_emptyLabel->setAccessibleName(tr("当前筛选条件下无车次。按回车打开筛选设置"));
     }
-    if (m_emptyLabel->property("error").toBool() != m_hasError) {
-        m_emptyLabel->setProperty("error", m_hasError);
-        m_emptyLabel->style()->unpolish(m_emptyLabel);
-        m_emptyLabel->style()->polish(m_emptyLabel);
-    }
+    app::theme::setStyleProperty(m_emptyLabel, app::theme::names::kErrorProperty, m_hasError);
     m_emptyLabel->setGeometry(m_view->viewport()->rect());
     m_emptyLabel->setVisible(empty && !m_placeholder.isEmpty());
     if (m_emptyLabel->isVisible()) {
@@ -823,9 +819,7 @@ void TrainTableController::refreshSelectedRows()
 
     const QIcon checkIcon = QApplication::style()->standardIcon(QStyle::SP_DialogApplyButton);
     // H7：选中行高亮随主题切换，暗色下不再出现刺眼浅蓝亮条。
-    const QBrush selectedBrush(app::theme::currentDark()
-                                   ? QColor(QStringLiteral("#24384C"))
-                                   : QColor(232, 242, 252));
+    const QBrush selectedBrush(app::theme::color(app::theme::ColorRole::TableSelectedBackground));
     // 逐格 setData 会给每个单元格 emit dataChanged 并使布局失效；批量选择一次
     // 刷新可到 300 行 × 19 列。屏蔽模型信号、关视图重绘，写完后只发一次覆盖
     // 全表的 dataChanged，合并为一次重绘。

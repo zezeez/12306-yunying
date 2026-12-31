@@ -1,4 +1,5 @@
 ﻿#include "app/views/dialogs/settings/candidatesettingspage.h"
+#include "app/services/theme.h"
 #include "core/config/config_service.h"
 #include "core/config/configdata.h"
 #include "core/config/config_keys.h"
@@ -233,8 +234,7 @@ void CandidateSettingsPage::build(QTabWidget *tab)
                                   .arg(ignored.join(tr("；"))));
             dateHint->setProperty("state", QStringLiteral("error"));
         }
-        dateHint->style()->unpolish(dateHint);
-        dateHint->style()->polish(dateHint);
+        app::theme::repolish(dateHint);
     };
     connect(extraCandidateDate, &QDateEdit::dateChanged, this,
             [refreshDuplicateHint](const QDate &) { refreshDuplicateHint(); });

@@ -167,10 +167,10 @@ void BarChartView::applyThemeColors(bool dark)
     if (chart == nullptr) {
         return;
     }
-    // 暗色背景与 main-dark.qss 的 BarChartView 容器底色（#1F2933）一致，避免 Qt Charts 默认白底。
-    const QColor bgColor(dark ? QStringLiteral("#1F2933") : QStringLiteral("#FFFFFF"));
-    const QColor textColor(dark ? QStringLiteral("#C9D6E4") : QStringLiteral("#274B6D"));
-    const QColor gridColor(dark ? QStringLiteral("#3A4552") : QStringLiteral("#E5E7EB"));
+    // 背景/文字/网格统一取主题角色表，与 main-dark.qss 容器底色同源。
+    const QColor bgColor = app::theme::color(app::theme::ColorRole::Base, dark);
+    const QColor textColor = app::theme::color(app::theme::ColorRole::Text, dark);
+    const QColor gridColor = app::theme::color(app::theme::ColorRole::ChartGrid, dark);
     chart->setBackgroundBrush(QBrush(bgColor));
     if (view != nullptr) {
         view->setBackgroundBrush(QBrush(bgColor));

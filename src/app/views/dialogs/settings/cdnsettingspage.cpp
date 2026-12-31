@@ -1,4 +1,6 @@
 #include "app/views/dialogs/settings/cdnsettingspage.h"
+#include "app/services/layout_metrics.h"
+#include "app/services/theme.h"
 
 #include "core/config/config_keys.h"
 #include "core/config/config_service.h"
@@ -32,8 +34,7 @@ void setCdnStatus(QLabel *label, const QString &text, const char *state)
     label->setProperty("state", state);
     label->setText(text);
     if (label->style() != nullptr) {
-        label->style()->unpolish(label);
-        label->style()->polish(label);
+        app::theme::repolish(label);
     }
 }
 
@@ -90,7 +91,7 @@ void CdnSettingsPage::build(QTabWidget *tab)
 
     m_ipEdit = new QPlainTextEdit;
     m_ipEdit->setPlaceholderText(tr("每行一个 IP，例如：\n1.2.3.4\n2001:db8::1"));
-    m_ipEdit->setMinimumHeight(150);
+    m_ipEdit->setMinimumHeight(app::ui::kCdnIpEditMinHeight);
     m_ipEdit->setToolTip(tr("仅用于「测试节点」手动输入；实际使用的节点由上方下拉框选择并点“应用节点”生效；# 开头的行会被忽略"));
 
     m_testPb = new QPushButton(tr("测试节点"));
@@ -438,8 +439,7 @@ void CdnSettingsPage::setApplyDirty(bool dirty)
         ? tr("节点已切换但尚未应用；点击“应用节点”后新节点才会生效")
         : tr("把当前选中节点投递给本地代理；未启用时仅保存配置，不自动启动代理"));
     if (m_applyPb->style() != nullptr) {
-        m_applyPb->style()->unpolish(m_applyPb);
-        m_applyPb->style()->polish(m_applyPb);
+        app::theme::repolish(m_applyPb);
     }
     m_applyPb->update();
 }

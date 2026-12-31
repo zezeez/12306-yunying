@@ -1,4 +1,5 @@
 ﻿#include "app/shell/mainwindow.h"
+#include "app/services/layout_metrics.h"
 #include "app/shell/result_noticecenter.h"
 #include "app/shell/mainwindow_parts.h"
 #include "app/charts/barchart.h"
@@ -35,7 +36,6 @@
 #include "core/domain/submit_draft.h"
 #include "core/domain/station_directory.h"
 #include "core/domain/train_description.h"
-#include "ui_mainwindow.h"
 #include "core/config/appconfig.h"
 #include "core/session/sessiondata.h"
 #include "app/views/widgets/completeredit.h"
@@ -85,7 +85,10 @@
 #include <QEvent>
 #include <QMouseEvent>
 #include <QSplitterHandle>
+#include <QApplication>
 #include <QGuiApplication>
+#include <QMenuBar>
+#include <QStatusBar>
 #include <QScreen>
 #include "core/selection/analysis.h"
 #include <QTableWidget>
@@ -118,7 +121,6 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
                        IFrozenTrainService *frozenTrains, ISaleTimeService *saleTime,
                        IPassengerService *passenger)
     : QMainWindow(parent)
-    , ui(new Ui::MainWindow)
     , m_executor(executor)
     , m_metrics(metrics)
     , m_logBus(logBus)
@@ -133,7 +135,10 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     , m_config(config)
     , m_configService(configService)
 {
-    ui->setupUi(this);
+    // 原 mainwindow.ui 只承担窗口标题与 objectName；删除失真 .ui 后在代码里显式设置，
+    // 实际标题由 appruntime 追加版本号覆盖。
+    setObjectName(QStringLiteral("MainWindow"));
+    setWindowTitle(tr("云映 12306"));
 
     // 所有 flow 的渲染出口：登录页与各类对话框只在这里构造。
     m_flowView = new app::FlowView(executor, login, config, configService, this, this);
@@ -221,7 +226,7 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     grabTicketPb = new QPushButton;
     grabTicketPb->setText(tr("开始抢票"));
     grabTicketPb->setObjectName(QStringLiteral("primaryButton"));
-    grabTicketPb->setMinimumHeight(38);
+    grabTicketPb->setMinimumHeight(app::ui::kGrabButtonMinHeight);
     grabTicketPb->setToolTip(tr("开始/停止抢票（Ctrl+Enter）"));
 
     // 筛选条件从一般设置独立成单独对话框，入口位于余票结果标题行。
@@ -498,20 +503,13 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
         const bool active = (m_grab != nullptr && m_grab->isActive());
         grabTicketPb->setText(pending ? tr("等待起售（可取消）")
                                      : (active ? tr("停止抢票") : tr("开始抢票")));
-        const QString role = (pending || active) ? QStringLiteral("dangerButton")
-                                                 : QStringLiteral("primaryButton");
-        if (grabTicketPb->objectName() != role) {
-            grabTicketPb->setObjectName(role);
-            grabTicketPb->style()->unpolish(grabTicketPb);
-            grabTicketPb->style()->polish(grabTicketPb);
-        }
+        const QString role = (pending || active)
+            ? QString::fromLatin1(app::theme::names::kDangerButton)
+            : QString::fromLatin1(app::theme::names::kPrimaryButton);
+        app::theme::setStyleRole(grabTicketPb, role);
         if (m_compactGrabPb != nullptr) {
             m_compactGrabPb->setText(grabTicketPb->text());
-            if (m_compactGrabPb->objectName() != role) {
-                m_compactGrabPb->setObjectName(role);
-                m_compactGrabPb->style()->unpolish(m_compactGrabPb);
-                m_compactGrabPb->style()->polish(m_compactGrabPb);
-            }
+            app::theme::setStyleRole(m_compactGrabPb, role);
         }
     };
     connect(grabTicketPb, &QPushButton::clicked, this, &MainWindow::toggleGrabWithValidation);
@@ -1150,7 +1148,7 @@ void MainWindow::createCentralWidget()
     // H8：窄窗折叠清单时顶栏保留主行动按钮，文案与右侧主按钮同步。
     m_compactGrabPb = new QPushButton(tr("开始抢票"));
     m_compactGrabPb->setObjectName(QStringLiteral("primaryButton"));
-    m_compactGrabPb->setFixedHeight(30);
+    m_compactGrabPb->setFixedHeight(app::ui::kCompactButtonHeight);
     m_compactGrabPb->setAccessibleName(tr("开始或停止抢票"));
     m_compactGrabPb->hide();
     connect(m_compactGrabPb, &QPushButton::clicked, this, &MainWindow::toggleGrabWithValidation);
@@ -1217,7 +1215,7 @@ void MainWindow::createCentralWidget()
     QPushButton *filterPb = new QPushButton(tr("查看•修改筛选"));
     filterPb->setObjectName(QStringLiteral("linkButton"));
     // 与刷新按钮同款链接按钮热区与键盘可聚焦轮廓。
-    filterPb->setMinimumSize(56, 28);
+    filterPb->setMinimumSize(app::ui::kLinkButtonMinWidth, app::ui::kLinkButtonMinHeight);
     filterPb->setCursor(Qt::PointingHandCursor);
     filterPb->setToolTip(tr("查看或修改车型、同城站与出发时间筛选条件"));
     filterPb->setAccessibleName(tr("查看•修改筛选"));
@@ -1225,7 +1223,7 @@ void MainWindow::createCentralWidget()
     QPushButton *refreshPb = new QPushButton(tr("刷新"));
     refreshPb->setObjectName(QStringLiteral("linkButton"));
     // L42：链接样式按钮也保证足够的点击热区与键盘可聚焦轮廓。
-    refreshPb->setMinimumSize(56, 28);
+    refreshPb->setMinimumSize(app::ui::kLinkButtonMinWidth, app::ui::kLinkButtonMinHeight);
     refreshPb->setCursor(Qt::PointingHandCursor);
     refreshPb->setToolTip(tr("立即刷新余票（F5）；查询或抢票进行中会提示"));
     refreshPb->setAccessibleName(tr("刷新余票"));
@@ -1443,7 +1441,7 @@ void MainWindow::createCentralWidget()
     grabBanner->hide();
     QPushButton *grabBannerStop = new QPushButton(grabBannerBar);
     grabBannerStop->setObjectName(QStringLiteral("dangerButton"));
-    grabBannerStop->setFixedHeight(30);
+    grabBannerStop->setFixedHeight(app::ui::kCompactButtonHeight);
     grabBannerStop->hide();
     grabBannerLayout->addWidget(grabBanner, 1);
     grabBannerLayout->addWidget(grabBannerStop);
@@ -1540,8 +1538,8 @@ void MainWindow::createCentralWidget()
 
     m_listPanel = new QWidget;
     m_listPanel->setObjectName(QStringLiteral("listPanel"));
-    m_listPanel->setMinimumWidth(250);
-    m_listPanel->setMaximumWidth(380);
+    m_listPanel->setMinimumWidth(app::ui::kListPanelMinWidth);
+    m_listPanel->setMaximumWidth(app::ui::kListPanelMaxWidth);
     QVBoxLayout *listLayout = new QVBoxLayout(m_listPanel);
     listLayout->setContentsMargins(12, 8, 12, 10);
     listLayout->setSpacing(6);
@@ -1559,7 +1557,7 @@ void MainWindow::createCentralWidget()
     checklistScroll->setFrameShape(QFrame::NoFrame);
     checklistScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     checklistScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-    checklistScroll->setMinimumHeight(140);
+    checklistScroll->setMinimumHeight(app::ui::kChecklistScrollMinHeight);
     checklistScroll->setWidget(m_selection->widget());
     listLayout->addWidget(checklistScroll, 1);
 
@@ -1574,8 +1572,9 @@ void MainWindow::createCentralWidget()
     m_splitter->addWidget(m_listPanel);
     m_splitter->setStretchFactor(0, 1);
     m_splitter->setStretchFactor(1, 0);
-    m_splitter->setHandleWidth(8);
-    m_splitter->setSizes({900, 320});
+    m_splitter->setHandleWidth(app::ui::kSplitterHandleWidth);
+    m_splitter->setSizes({app::ui::kSplitterDefaultResultWidth,
+                          app::ui::kSplitterDefaultListWidth});
     // L1：分隔条命中区、tooltip/无障碍名称与双击复位。
     for (int i = 1; i < m_splitter->count(); ++i) {
         if (QSplitterHandle *handle = m_splitter->handle(i)) {
@@ -1710,7 +1709,8 @@ void MainWindow::restoreUiState()
             // 默认 sizeHint 高度约 256px，旧窗口高度下又常被中央区压到约 211px；
             // 默认给到 280px（文本区约 214px，比 211px 多约 6 行空间又不挤压上方表格），
             // 用户仍可拖动分隔条自由调整。
-            resizeDocks(QList<QDockWidget *>{m_logDockWidget}, QList<int>{280},
+            resizeDocks(QList<QDockWidget *>{m_logDockWidget},
+                        QList<int>{app::ui::kLogDockDefaultDockHeight},
                         Qt::Vertical);
         }
     }
@@ -1741,8 +1741,9 @@ void MainWindow::setLogDockUserVisible(bool visible)
     }
     // 启动时 logVisible=false 会绕过 restoreUiState 的 resizeDocks；
     // 手动展开时若仍是旧默认小高度（<240px），兜底拉到 280px。
-    if (visible && m_logDockWidget->height() < 240) {
-        resizeDocks(QList<QDockWidget *>{m_logDockWidget}, QList<int>{280},
+    if (visible && m_logDockWidget->height() < app::ui::kLogDockMinDockHeight) {
+        resizeDocks(QList<QDockWidget *>{m_logDockWidget},
+                    QList<int>{app::ui::kLogDockDefaultDockHeight},
                     Qt::Vertical);
     }
 }
@@ -2293,7 +2294,8 @@ int MainWindow::compactWidthThreshold() const
         ? qMax(1.0, static_cast<double>(fontHeight) / static_cast<double>(baseFontHeight))
         : 1.0;
     const int em = qMax(8, fontMetrics().horizontalAdvance(QStringLiteral("汉")));
-    return qMax(qRound(1100 * fontScale), em * 60);
+    return qMax(qRound(app::ui::kCompactThresholdBaseWidth * fontScale),
+                em * app::ui::kCompactThresholdMinEm);
 }
 
 void MainWindow::syncListPanelVisibility(bool allowToast)
@@ -2360,7 +2362,8 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
     // L1：双击分隔条复位默认分栏 {900, 320}。
     if (event != nullptr && event->type() == QEvent::MouseButtonDblClick
         && qobject_cast<QSplitterHandle *>(watched) != nullptr && m_splitter != nullptr) {
-        m_splitter->setSizes({900, 320});
+        m_splitter->setSizes({app::ui::kSplitterDefaultResultWidth,
+                              app::ui::kSplitterDefaultListWidth});
         return true;
     }
     return QMainWindow::eventFilter(watched, event);
@@ -2977,5 +2980,4 @@ MainWindow::~MainWindow()
         m_cdnController->cancelTest();
         m_cdnController->cancelDns();
     }
-    delete ui;
 }

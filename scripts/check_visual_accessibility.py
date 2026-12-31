@@ -186,10 +186,21 @@ def findings_from_texts(texts: dict[str, str]) -> list[str]:
             problems.append(f"main.qss {sel}: 选中态对比度 {ratio:.2f}:1 < 4.5:1（{fg} on {bg}，M10）")
 
     # 分类色在“已选”浅蓝底 #E8F2FC 上 >= 4.5:1。
-    for name in ("kGray", "kOrange", "kGreen"):
+    # 颜色真相表已迁到 theme.cpp 的 ColorRole 表；旧写法 kGray/kOrange/kGreen 仍兼容。
+    theme_text = texts.get("theme", "")
+
+    def role_light_hex(role: str) -> str:
+        m = re.search(r'\{\s*"(#[0-9A-Fa-f]{6})"\s*,\s*"#[0-9A-Fa-f]{6}"\s*\}\s*,\s*//\s*' + role + r'\b',
+                      theme_text)
+        return m.group(1) if m else ""
+
+    for name, role in (("kGray", "StockNone"), ("kOrange", "StockWarning"),
+                       ("kGreen", "StockAvailable")):
         hex_color = decl_qcolor(train, name)
+        if not hex_color and role in train:
+            hex_color = role_light_hex(role)
         if not hex_color:
-            problems.append(f"traintablewidget.cpp: 找不到分类色 {name}（M10）")
+            problems.append(f"traintablewidget.cpp: 找不到分类色 {name} / {role}（M10）")
         else:
             ratio = contrast_ratio(hex_color, "#E8F2FC")
             if ratio < 4.5:

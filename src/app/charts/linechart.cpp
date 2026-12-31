@@ -71,8 +71,8 @@ LineChartView::LineChartView(QWidget *parent) : QDialog(parent)
     // 高频更新走最小脏区重绘：只重画变化点附近区域，避免整视口重绘开销。
     // 标记点/折线抗锯齿边缘的残影由 replace 原地替换点集配合 update 触发重绘处理。
     view->setViewportUpdateMode(QGraphicsView::MinimalViewportUpdate);
-    // 背景与文字颜色跟随主题：浅色 #FFFFFF（与 main.qss 一致），暗色 #1F2933（与 main-dark.qss
-    // 容器底色一致），避免暗色下内层 QChart 仍是纯白底。切换主题经 Notifier 即时刷新。
+    // 背景与文字颜色跟随主题角色表（与 QSS 容器底色同源），避免暗色下内层
+    // QChart 仍是纯白底。切换主题经 Notifier 即时刷新。
     applyThemeColors(app::theme::currentDark());
     connect(&app::theme::Notifier::instance(), &app::theme::Notifier::darkChanged,
             this, &LineChartView::applyThemeColors);
@@ -151,9 +151,9 @@ void LineChartView::applyThemeColors(bool dark)
     if (chart == nullptr) {
         return;
     }
-    const QColor bgColor(dark ? QStringLiteral("#1F2933") : QStringLiteral("#FFFFFF"));
-    const QColor textColor(dark ? QStringLiteral("#C9D6E4") : QStringLiteral("#274B6D"));
-    const QColor gridColor(dark ? QStringLiteral("#3A4552") : QStringLiteral("#E5E7EB"));
+    const QColor bgColor = app::theme::color(app::theme::ColorRole::Base, dark);
+    const QColor textColor = app::theme::color(app::theme::ColorRole::Text, dark);
+    const QColor gridColor = app::theme::color(app::theme::ColorRole::ChartGrid, dark);
     chart->setBackgroundBrush(QBrush(bgColor));
     if (view != nullptr) {
         view->setBackgroundBrush(QBrush(bgColor));

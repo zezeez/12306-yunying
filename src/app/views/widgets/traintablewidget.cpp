@@ -67,45 +67,25 @@ void setSortKey(QStandardItemModel *model, const QModelIndex &index, qint64 key)
 
 // M10/H7：浅底与暗底色板集中定义，按 app::theme::currentDark() 切换；
 // 暗底 #1F2933/#1A212B 上正文与强调色对比度均 ≥ 4.5:1。
-const QColor kGreen(23, 114, 53);        // 有余票：#177235，#E8F2FC 上 5.30:1
-const QColor kGray(95, 107, 122);        // 无/不可候补：#5F6B7A，#E8F2FC 上 4.79:1
-const QColor kOrange(161, 74, 8);        // 有数字余票：#A14A08，#E8F2FC 上 5.30:1
-const QColor kPriceOrange(180, 83, 9);   // 票价
-const QColor kBlack(0, 0, 0);
-const QColor kTrainBlue(21, 101, 192);   // 车次/站名
-const QColor kTimeVioletRed(162, 59, 94);
-const QColor kDurationSlateGray(75, 85, 99);
-
-QColor gGreen = kGreen;
-QColor gGray = kGray;
-QColor gOrange = kOrange;
-QColor gPriceOrange = kPriceOrange;
-QColor gBlack = kBlack;
-QColor gTrainBlue = kTrainBlue;
-QColor gTimeVioletRed = kTimeVioletRed;
-QColor gDurationSlateGray = kDurationSlateGray;
+QColor gGreen = app::theme::color(app::theme::ColorRole::StockAvailable, false);
+QColor gGray = app::theme::color(app::theme::ColorRole::StockNone, false);
+QColor gOrange = app::theme::color(app::theme::ColorRole::StockWarning, false);
+QColor gPriceOrange = app::theme::color(app::theme::ColorRole::Price, false);
+QColor gBlack = app::theme::color(app::theme::ColorRole::TableBlack, false);
+QColor gTrainBlue = app::theme::color(app::theme::ColorRole::TrainBlue, false);
+QColor gTimeVioletRed = app::theme::color(app::theme::ColorRole::TimeAccent, false);
+QColor gDurationSlateGray = app::theme::color(app::theme::ColorRole::DurationText, false);
 
 void applyTablePalette(bool dark)
 {
-    if (dark) {
-        gGreen = QColor(QStringLiteral("#5BD39B"));
-        gGray = QColor(QStringLiteral("#8A97A8"));
-        gOrange = QColor(QStringLiteral("#F5C15C"));
-        gPriceOrange = QColor(QStringLiteral("#F5C15C"));
-        gBlack = QColor(QStringLiteral("#C9D6E4"));
-        gTrainBlue = QColor(QStringLiteral("#8FC1EE"));
-        gTimeVioletRed = QColor(QStringLiteral("#F0A6C0"));
-        gDurationSlateGray = QColor(QStringLiteral("#8A97A8"));
-    } else {
-        gGreen = QColor(23, 114, 53);
-        gGray = QColor(95, 107, 122);
-        gOrange = QColor(161, 74, 8);
-        gPriceOrange = QColor(180, 83, 9);
-        gBlack = QColor(0, 0, 0);
-        gTrainBlue = QColor(21, 101, 192);
-        gTimeVioletRed = QColor(162, 59, 94);
-        gDurationSlateGray = QColor(75, 85, 99);
-    }
+    gGreen = app::theme::color(app::theme::ColorRole::StockAvailable, dark);
+    gGray = app::theme::color(app::theme::ColorRole::StockNone, dark);
+    gOrange = app::theme::color(app::theme::ColorRole::StockWarning, dark);
+    gPriceOrange = app::theme::color(app::theme::ColorRole::Price, dark);
+    gBlack = app::theme::color(app::theme::ColorRole::TableBlack, dark);
+    gTrainBlue = app::theme::color(app::theme::ColorRole::TrainBlue, dark);
+    gTimeVioletRed = app::theme::color(app::theme::ColorRole::TimeAccent, dark);
+    gDurationSlateGray = app::theme::color(app::theme::ColorRole::DurationText, dark);
 }
 
 QString shownText(const QModelIndex &index)

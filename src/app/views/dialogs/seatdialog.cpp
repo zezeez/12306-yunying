@@ -1,4 +1,6 @@
 #include "app/views/dialogs/seatdialog.h"
+#include "app/services/layout_metrics.h"
+#include "app/services/theme.h"
 
 #include "core/domain/seat_type_catalog.h"
 #include "core/domain/literals.h"
@@ -232,7 +234,7 @@ SeatDialog::SeatDialog(QWidget *parent) :
     rootLayout->addWidget(m_summaryLabel);
     rootLayout->addWidget(m_lockHint);
     setLayout(rootLayout);
-    resize(300, 280);
+    resize(app::ui::kSeatDialogWidth, app::ui::kSeatDialogHeight);
     syncSeatVisual();
     refreshSelectionSummary();
     refreshSeatTypeCounts();
@@ -330,8 +332,7 @@ void SeatDialog::syncSeatVisual()
         seat->setPixmap(seatPixmap(seat, chosen));
         seat->setProperty("selected", chosen);
         seat->setAccessibleDescription(chosen ? tr("已选") : tr("未选"));
-        seat->style()->unpolish(seat);
-        seat->style()->polish(seat);
+        app::theme::repolish(seat);
         seat->update();
     }
 }

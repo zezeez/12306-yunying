@@ -1,4 +1,5 @@
 #include "app/views/widgets/logdock.h"
+#include "app/services/layout_metrics.h"
 
 #include <QBrush>
 #include <QColor>
@@ -23,6 +24,10 @@
 #include <QTextCharFormat>
 #include <QTextCursor>
 #include <QTextDocument>
+#include <QSaveFile>
+#include <QFutureWatcher>
+#include <QPointer>
+#include <QtConcurrent>
 #include <QTextStream>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -63,10 +68,9 @@ QColor effectiveLogColor(const QColor &color, int level)
     if (color.isValid()) {
         return color;
     }
-    // #12：错误行颜色跟随主题——暗色底上 #B91C1C 对比不足，用亮红 #F28B82。
+    // 错误行颜色跟随主题角色表（暗色下自动换用高对比亮红）。
     return level >= core::LogBus::LevelError
-        ? QColor(app::theme::currentDark() ? QStringLiteral("#F28B82")
-                                           : QStringLiteral("#B91C1C"))
+        ? app::theme::color(app::theme::ColorRole::LogError)
         : QColor();
 }
 
@@ -258,8 +262,21 @@ LogDock::LogDock(QWidget *parent)
     m_highlightDebounce->setInterval(250);
     connect(m_highlightDebounce, &QTimer::timeout, this, [this]() {
         m_highlightDebounce->stop();
-        applySearchHighlights(true);
+        if (m_browser == nullptr || m_filterKeyword.isEmpty()) {
+            return;
+        }
+        // 文档到达 5000 块头部淘汰会失效旧选区偏移，此时做一次全量重扫；
+        // 否则只从 m_highlightedPos 增量扫描新追加的文本并在本轮统一刷新一次。
+        const bool needsFullScan = m_highlightDirty
+            || m_highlightedPos > m_browser->document()->characterCount()
+            || m_browser->document()->blockCount() >= 5000;
+        applySearchHighlights(needsFullScan);
     });
+    // 历史窗口标题/导出按钮状态每秒/每行都会变，节流到 150ms 刷新一次。
+    m_historyTitleTimer = new QTimer(this);
+    m_historyTitleTimer->setSingleShot(true);
+    m_historyTitleTimer->setInterval(150);
+    connect(m_historyTitleTimer, &QTimer::timeout, this, &LogDock::refreshHistoryDialogTitle);
     connect(m_searchLe, &QLineEdit::textChanged, this, [this]() {
         m_searchDebounce->start();
     });
@@ -360,12 +377,12 @@ LogDock::LogDock(QWidget *parent)
         m_historyBrowser->clear();
         refreshHistoryDialogTitle();
     });
-    QPushButton *historyExportPb = new QPushButton(tr("导出"));
-    historyExportPb->setObjectName(QStringLiteral("logHistoryExportButton"));
-    historyExportPb->setToolTip(tr("把全部历史提交记录导出到文本文件"));
-    historyExportPb->setAccessibleName(tr("导出历史提交记录"));
-    historyExportPb->setEnabled(false);
-    connect(historyExportPb, &QPushButton::clicked, this, [this]() {
+    m_historyExportPb = new QPushButton(tr("导出"));
+    m_historyExportPb->setObjectName(QStringLiteral("logHistoryExportButton"));
+    m_historyExportPb->setToolTip(tr("把全部历史提交记录导出到文本文件"));
+    m_historyExportPb->setAccessibleName(tr("导出历史提交记录"));
+    m_historyExportPb->setEnabled(false);
+    connect(m_historyExportPb, &QPushButton::clicked, this, [this]() {
         QStringList lines;
         lines.reserve(static_cast<int>(m_pendingHistory.size()));
         for (const auto &entry : m_pendingHistory) {
@@ -375,7 +392,7 @@ LogDock::LogDock(QWidget *parent)
                          lines.join(QLatin1Char('\n')), m_historyDialog);
     });
     hlayout->addStretch();
-    hlayout->addWidget(historyExportPb);
+    hlayout->addWidget(m_historyExportPb);
     hlayout->addWidget(historyClearPb);
     hlayout->addStretch();
     vlayout->addLayout(hlayout);
@@ -398,7 +415,7 @@ QSize LogDock::sizeHint() const
     // 默认内容 sizeHint 约 222px（对应文本区约 192px、约 9 行）。
     // 内容 sizeHint 给到 246px，对应 Dock 总高约 280px、文本区约 214px（约 11 行），
     // 比旧默认略大但不挤占上方结果区；只覆盖 sizeHint、不改 minimumSizeHint，用户可自由拖调。
-    return QSize(QWidget::sizeHint().width(), 246);
+    return QSize(QWidget::sizeHint().width(), app::ui::kLogDockContentHeight);
 }
 
 bool LogDock::eventFilter(QObject *watched, QEvent *event)
@@ -421,7 +438,7 @@ void LogDock::appendLog(const QString &text, int level)
         }
         if (m_historyDialog != nullptr && m_historyDialog->isVisible()) {
             appendLogLine(m_historyBrowser, line, effectiveLogColor(QColor(), level));
-            refreshHistoryDialogTitle();
+            scheduleHistoryTitleRefresh();
         }
     }
 }
@@ -449,7 +466,7 @@ void LogDock::onBusMessage(const QDateTime &timestamp, const QString &text, int 
         }
         if (m_historyDialog != nullptr && m_historyDialog->isVisible()) {
             appendLogLine(m_historyBrowser, line, effectiveLogColor(QColor(), level));
-            refreshHistoryDialogTitle();
+            scheduleHistoryTitleRefresh();
         }
     }
 }
@@ -470,7 +487,7 @@ void LogDock::recordLine(const QString &line, const QColor &color, int level)
     }
     if (matches) {
         appendLogLine(m_browser, line, effectiveLogColor(color, level));
-        applySearchHighlights(false);
+        scheduleSearchHighlight();
     }
     refreshFilterFeedback();
 }
@@ -529,6 +546,32 @@ void LogDock::applyLogFilter()
     refreshFilterFeedback();
 }
 
+void LogDock::scheduleSearchHighlight()
+{
+    if (m_browser == nullptr || m_filterKeyword.isEmpty()) {
+        return;
+    }
+    if (m_highlightDebounce == nullptr) {
+        applySearchHighlights(false);
+        return;
+    }
+    // 节流而非重起：高刷日志期间定时器持续处于活动态，最多每 250ms 统一刷一次选区。
+    if (!m_highlightDebounce->isActive()) {
+        m_highlightDebounce->start();
+    }
+}
+
+void LogDock::scheduleHistoryTitleRefresh()
+{
+    if (m_historyTitleTimer == nullptr) {
+        refreshHistoryDialogTitle();
+        return;
+    }
+    if (!m_historyTitleTimer->isActive()) {
+        m_historyTitleTimer->start();
+    }
+}
+
 void LogDock::applySearchHighlights(bool fullScan)
 {
     if (m_browser == nullptr) {
@@ -561,8 +604,10 @@ void LogDock::applySearchHighlights(bool fullScan)
         QTextCursor cursor(doc);
         cursor.setPosition(m_highlightedPos);
         // 两个 QColor 提到循环外，避免逐命中构造颜色与格式对象。
-        const QColor highlightBg(QStringLiteral("#FEF08A"));
-        const QColor highlightFg(QStringLiteral("#78350F"));
+        const QColor highlightBg =
+            app::theme::color(app::theme::ColorRole::LogHighlightBackground);
+        const QColor highlightFg =
+            app::theme::color(app::theme::ColorRole::LogHighlightForeground);
         // Qt 6 的 QTextDocument::find 默认大小写不敏感（只有 FindCaseSensitively Flag）。
         while (!(cursor = doc->find(m_filterKeyword, cursor)).isNull()) {
             QTextEdit::ExtraSelection selection;
@@ -641,23 +686,39 @@ void LogDock::exportTextToFile(const QString &defaultName, const QString &conten
     if (path.isEmpty()) {
         return;
     }
-    QFile file(path);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        QMessageBox::warning(parentWidget, tr("导出日志失败"),
-                             tr("无法写入文件：%1\n%2").arg(path, file.errorString()));
-        return;
-    }
-    QTextStream out(&file);
-    out << content;
-    if (!content.endsWith(QLatin1Char('\n'))) {
-        out << QLatin1Char('\n');
-    }
-    out.flush();
-    if (file.error() != QFileDevice::NoError) {
-        QMessageBox::warning(parentWidget, tr("导出日志失败"),
-                             tr("写入文件时出错：%1").arg(file.errorString()));
-    }
-    file.close();
+    // 写盘放线程池 + QSaveFile：5000 行同步写入不再阻塞 GUI 线程，失败时整文件回滚。
+    QPointer<QWidget> parentGuard(parentWidget != nullptr ? parentWidget : this);
+    auto *watcher = new QFutureWatcher<QString>(this);
+    connect(watcher, &QFutureWatcher<QString>::finished, this, [this, watcher, parentGuard, path]() {
+        const QString errorText = watcher->result();
+        watcher->deleteLater();
+        if (!errorText.isEmpty()) {
+            QMessageBox::warning(parentGuard.data(), tr("导出日志失败"),
+                                 tr("无法写入文件：%1\n%2").arg(path, errorText));
+        }
+    });
+    watcher->setFuture(QtConcurrent::run([path, content]() -> QString {
+        QSaveFile file(path);
+        file.setDirectWriteFallback(true);
+        if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+            return file.errorString();
+        }
+        {
+            QTextStream out(&file);
+            out << content;
+            if (!content.endsWith(QLatin1Char('\n'))) {
+                out << QLatin1Char('\n');
+            }
+            out.flush();
+            if (out.status() != QTextStream::Ok || file.error() != QFileDevice::NoError) {
+                return file.errorString();
+            }
+        }
+        if (!file.commit()) {
+            return file.errorString();
+        }
+        return QString();
+    }));
 }
 
 void LogDock::updateLatency(int d)
@@ -671,10 +732,8 @@ void LogDock::refreshHistoryDialogTitle()
         m_historyDialog->setWindowTitle(m_pendingHistory.empty()
             ? tr("历史提交记录（空）")
             : tr("历史提交记录（%1 条）").arg(static_cast<int>(m_pendingHistory.size())));
-        QPushButton *exportPb = m_historyDialog->findChild<QPushButton *>(
-            QStringLiteral("logHistoryExportButton"));
-        if (exportPb != nullptr) {
-            exportPb->setEnabled(!m_pendingHistory.empty());
+        if (m_historyExportPb != nullptr) {
+            m_historyExportPb->setEnabled(!m_pendingHistory.empty());
         }
     }
 }
