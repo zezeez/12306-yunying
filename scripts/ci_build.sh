@@ -167,6 +167,15 @@ fetch_jom() {
 }
 
 setup_windows_make() {
+    # CI 的 bash 会把 Git 自带的 /usr/bin 排在 PATH 前部，里面有 GNU link.exe，
+    # 会劫持 MSVC 的 link（报 "extra operand /NXCOMPAT"）。把 cl.exe 所在目录提到最前，
+    # 子进程 nmake/jom 解析 link 时就会命中 MSVC 工具链。
+    local cl_path cl_dir
+    cl_path="$(command -v cl.exe 2>/dev/null || command -v cl 2>/dev/null || true)"
+    if [ -n "${cl_path}" ]; then
+        cl_dir="$(dirname "${cl_path}")"
+        export PATH="${cl_dir}:${PATH}"
+    fi
     if [ -n "${JOM:-}" ] && command -v "${JOM}" >/dev/null 2>&1; then
         JOM_BIN="${JOM}"
     else
