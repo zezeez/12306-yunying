@@ -10,14 +10,17 @@
     QMAKE_CXXFLAGS += -Werror=unused-variable -Werror=return-type -Werror=init-self
 }
 
-# MSVC keeps /W4 (its default level is /W3 and hid truncation/shadowing bugs on the
-# one platform CI actually builds).  /WX is deliberately not enabled yet: the
-# existing sources still produce warnings at /W4 and there is no MSVC toolchain on
-# the machine where this cleanup was done, so turning warnings into errors here
-# would trade an invisible risk for a certain broken Windows build.  Flip it on
-# after the /W4 warning count reaches zero.
+# MSVC uses /W4. Do not append /W4 to QMAKE_CXXFLAGS: qmake's win32-msvc mkspec
+# appends its default QMAKE_CXXFLAGS_WARN_ON (-W3) at the end of the cl command
+# line, and cl lets the later option win, which triggers D9025 and silently drops
+# /W4. Replace the warning-level token in QMAKE_CXXFLAGS_WARN_ON instead.
+# /WX is deliberately not enabled yet: the existing sources still produce
+# warnings at /W4, so turning warnings into errors here would break the build
+# before the warning count reaches zero.
 msvc {
-    QMAKE_CXXFLAGS += /W4
+    QMAKE_CXXFLAGS_WARN_ON -= -W3
+    QMAKE_CXXFLAGS_WARN_ON -= /W3
+    QMAKE_CXXFLAGS_WARN_ON += /W4
 }
 
 # macOS 26 / Xcode 26 SDK removed AGL.framework, but Qt 6.6's macx mkspec still

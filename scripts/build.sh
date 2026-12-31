@@ -420,8 +420,8 @@ run_make() {
 # MinGW: "file.cpp:12:3: error: ..." / "warning: ..."
 # MSVC : "file.cpp(12): error C2065: ..." / "warning C..."，链接错误 "error LNK..."，
 #        nmake 自身错误 "NMAKE : fatal error U1077"。
-# 注：MSVC 的 "warning D9025（/W3 被 /W4 覆盖）" 是 common.pri 与 mkspec 默认级别
-# 叠加的既有命令行提示，不计入代码告警统计。
+# 注：MSVC 的 "warning D9025（选项覆盖提示）" 已由 common.pri 改写
+# QMAKE_CXXFLAGS_WARN_ON 消除；这里仍不把 D9025 计入代码告警统计，避免工具链差异误报。
 build_has_errors() {
     # 加 -a：cl/link 输出里可能混入 NUL 字节，否则 grep 只当二进制文件报 matches。
     if [ "$MAKE_KIND" = "nmake" ]; then
