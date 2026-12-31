@@ -20,7 +20,7 @@ class QNetworkReply;
 namespace net { class NetworkStack; class QueryProtocolState; }
 #include "core/domain/station_directory.h"
 
-// 查票域：余票查询、经停站、乘车人、起售/临客时刻（冻结车次已拆为 FrozenTrainService）。
+// 查票域：余票查询、经停站、乘车人、起售/临客时刻（冻结车次、车站目录已分别拆为独立服务）。
 // 依赖在构造时注入；对外入口都在 IQueryService 上，界面只认识接口。
 // 需要兄弟域的两处动作（拉车站名文件、取当前选中的乘车人快照）用回调注入，
 // 查票域不再伸手去拿订单流或支撑域的具体对象。
@@ -39,9 +39,6 @@ public:
     void queryTrainStopStation(const QList<QString> &args, enum QUERYTYPE queryType) override;
     // 乘车人列表：登录后、下单前各拉一次。
     void getPassengerInfo() override;
-    // 车站目录由界面解析后交给这里落库；界面只按名字查码，不再持有 SessionData。
-    void installStationDirectory(const StationDirectory &dir) override;
-    QString stationCode(const QString &stationName) const override;
     // 起售时间：单站 / 全量缓存。
     void queryScName(const QString &staCode, quint64 generation) override;
     void queryAllCacheSaleTime(quint64 generation) override;

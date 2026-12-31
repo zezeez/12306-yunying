@@ -145,8 +145,6 @@ public:
     bool isTicketQueryInFlight() const override;
     void queryTrainStopStation(const QList<QString> &args, enum QUERYTYPE queryType) override;
     void getPassengerInfo() override;
-    void installStationDirectory(const StationDirectory &dir) override;
-    QString stationCode(const QString &stationName) const override;
     void queryScName(const QString &staCode, quint64 generation) override;
     void queryAllCacheSaleTime(quint64 generation) override;
     void queryLcTime(const QString &staCode, const QString &date,

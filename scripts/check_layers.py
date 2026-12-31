@@ -184,6 +184,7 @@ UI_NET_ALLOWED = frozenset({
     "net/contracts/iloginservice.h",
     "net/contracts/iqueryservice.h",
     "net/contracts/ifrozentrainservice.h",
+    "net/contracts/istationdirectoryservice.h",
     # 纯枚举/值类型头：不含任何实现或可变状态，
     # 传递包含是安全的。
     "net/common/querytype.h",

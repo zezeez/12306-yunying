@@ -60,6 +60,7 @@ SOURCES += \
     stun/stunclient.cpp \
     query/queryticket.cpp \
     query/frozentrainservice.cpp \
+    query/stationdirectoryservice.cpp \
     query/queryoutcomecoordinator.cpp \
     orderflow/flowcontroller.cpp \
     orderflow/qt_flow_timer.cpp \
@@ -103,6 +104,8 @@ HEADERS += \
     ../../include/net/contracts/iqueryservice.h \
     ../../include/net/contracts/ifrozentrainservice.h \
     ../../include/net/query/frozentrainservice.h \
+    ../../include/net/contracts/istationdirectoryservice.h \
+    ../../include/net/query/stationdirectoryservice.h \
     ../../include/net/contracts/ipayservice.h \
     ../../include/net/contracts/icdnoperations.h \
     ../../include/net/contracts/cdn_dns_regions.h \

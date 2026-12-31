@@ -67,8 +67,7 @@ public:
     // 以下均为网络线程入口。
     virtual void queryTrainStopStation(const QList<QString> &args, enum QUERYTYPE queryType) = 0;
     virtual void getPassengerInfo() = 0;
-    virtual void installStationDirectory(const StationDirectory &dir) = 0;
-    virtual QString stationCode(const QString &stationName) const = 0;
+    // 车站目录装载已拆分为独立子域 IStationDirectoryService。
     // M23：起售时间链路同样携带界面代次，回包/超时/失败按代次丢弃迟到事实。
     virtual void queryScName(const QString &staCode, quint64 generation) = 0;
     virtual void queryAllCacheSaleTime(quint64 generation) = 0;

@@ -210,18 +210,6 @@ void QueryProxy::getPassengerInfo()
     postToNet([](IQueryService &s) { s.getPassengerInfo(); });
 }
 
-void QueryProxy::installStationDirectory(const StationDirectory &dir)
-{
-    postToNet([dir](IQueryService &s) { s.installStationDirectory(dir); });
-}
-
-QString QueryProxy::stationCode(const QString &stationName) const
-{
-    // 真实实现要求网络线程，界面侧不直接查询车站码；保留契约返回空串。
-    Q_UNUSED(stationName);
-    return QString();
-}
-
 void QueryProxy::queryScName(const QString &staCode, quint64 generation)
 {
     postToNet([staCode, generation](IQueryService &s) { s.queryScName(staCode, generation); });

@@ -5,6 +5,7 @@
 #include "net/common/protocolclient.h"
 #include "net/net_meta_types.h"
 #include "net/query/frozentrainservice.h"
+#include "net/query/stationdirectoryservice.h"
 #include "net/cdn/cdnproxy.h"
 #include "net/cdn/cdnprobe.h"
 #include "net/cdn/configcoordinator.h"
@@ -138,6 +139,7 @@ NetworkStack::NetworkStack(core::LogBus &logBus, net::PresentationMessages messa
 
     // 冻结车次子域：与查票域共享 m_state 里的冻结表，但作为独立接口实现。
     m_frozenTrains.reset(new FrozenTrainService(*m_state, m_logBus));
+    m_stationDirectory.reset(new StationDirectoryService(*m_session, m_logBus));
 
     m_support.reset(new SupportClient(*m_http, *m_metrics, m_logBus, *m_session));
     // T5：本地缓存损坏/为空时重新下载；SupportClient 内已做单飞防并发。
@@ -255,6 +257,11 @@ ISupportService *NetworkStack::support() const
 IFrozenTrainService *NetworkStack::frozenTrainService() const
 {
     return m_frozenTrains.get();
+}
+
+IStationDirectoryService *NetworkStack::stationDirectoryService() const
+{
+    return m_stationDirectory.get();
 }
 
 bool NetworkStack::requireStackThread(const char *entry) const
@@ -387,12 +394,12 @@ void NetworkStack::wireDomainCollaboration()
     // 不再让界面解析原始正文后调 installStationDirectory 反向写回 net。
     connect(m_support.get(), &ISupportService::stationNamesReceived, this,
             [this](const StationDirectory &dir) {
-                // L-22：shutdown() 之后事件循环若继续跑，排队回调仍会到达；
-                // 此时查询服务可能已释放，先判活再使用。
-                if (m_query == nullptr) {
+                // shutdown() 之后事件循环若继续跑，排队回调仍会到达；
+                // 此时目录服务可能已释放，先判活再使用。
+                if (m_stationDirectory == nullptr) {
                     return;
                 }
-                m_query->installStationDirectory(dir);
+                m_stationDirectory->installStationDirectory(dir);
             },
             Qt::QueuedConnection);
 
@@ -539,6 +546,7 @@ void NetworkStack::shutdown()
     // 充当生命周期屏障——那会让网络栈关停被无关慢任务无限拖住。
     m_cdnRuntime.reset();
     m_tempFiles.reset();
+    m_stationDirectory.reset();
     m_session.reset();
     m_state.reset();
     m_metrics.reset();

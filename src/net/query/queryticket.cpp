@@ -618,22 +618,3 @@ void QueryTicket::queryLcTimeReply(QNetworkReply *reply, quint64 serial, quint64
     emit relayTimeListReceived(generation, core::RelayTimeList::parse(varMap));
 }
 
-void QueryTicket::installStationDirectory(const StationDirectory &dir)
-{
-    if (!requireNetworkThread("installStationDirectory")) {
-        return;
-    }
-
-    for (const StationEntry &entry : dir.entries) {
-        sessionData.setStationCode(entry.name, entry.code);
-    }
-}
-
-QString QueryTicket::stationCode(const QString &stationName) const
-{
-    if (!requireNetworkThread("stationCode")) {
-        return QString();
-    }
-
-    return sessionData.stationCodes().value(stationName);
-}

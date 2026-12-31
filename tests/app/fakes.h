@@ -110,8 +110,6 @@ public:
         lastType = type;
     }
     void getPassengerInfo() override {}
-    void installStationDirectory(const StationDirectory &) override {}
-    QString stationCode(const QString &) const override { return {}; }
     void queryScName(const QString &, quint64) override {}
     void queryAllCacheSaleTime(quint64) override {}
     void queryLcTime(const QString &, const QString &, quint64) override {}

@@ -33,6 +33,7 @@
 #include "core/protocol/request_params.h"
 #include "core/config/configdata.h"
 #include "core/log/log_bus.h"
+#include "core/session/sessiondata.h"
 #include "core/domain/train_identify_key.h"
 #include "net/common/processlatency.h"
 #include "net/common/protocolclient.h"
@@ -43,6 +44,7 @@
 #include "net/transport/tempfileregistry.h"
 #include "net/contracts/iorderflowservice.h"
 #include "net/query/queryoutcomecoordinator.h"
+#include "net/query/stationdirectoryservice.h"
 
 using net::http::HttpRequest;
 using net::http::queryCookieScope;
@@ -126,6 +128,7 @@ private slots:
     void postIsolatesTaskExceptions();
     void sameThreadPostTaskMayReenterExecutor();
     void netMetaTypesAreRegistered();
+    void stationDirectoryServiceInstallsIntoSession();
     // 评审第 7 条：查票结果命令分派由独立协调器负责顺序、取消与异常边界。
     void queryOutcomeCoordinatorOrdersAndIsolatesCommands();
     void threadFinishedDeletesContextInOwningThread();
@@ -705,6 +708,31 @@ void TestNet::netMetaTypesAreRegistered()
     for (const char *name : names) {
         QVERIFY2(QMetaType::fromName(name).isValid(), name);
     }
+}
+
+// 车站目录子域从查票域拆出后独立工作：把目录写入会话站码表。
+void TestNet::stationDirectoryServiceInstallsIntoSession()
+{
+    core::LogBus bus;
+    SessionData session;
+    net::StationDirectoryService service(session, bus);
+
+    StationDirectory dir;
+    StationEntry beijing;
+    beijing.name = QByteArray("北京南");
+    beijing.code = QByteArray("VNP");
+    StationEntry shanghai;
+    shanghai.name = QByteArray("上海虹桥");
+    shanghai.code = QByteArray("AOH");
+    dir.entries = {beijing, shanghai};
+
+    service.installStationDirectory(dir);
+    QCOMPARE(session.stationCodes().value(QStringLiteral("北京南")), QStringLiteral("VNP"));
+    QCOMPARE(session.stationCodes().value(QStringLiteral("上海虹桥")), QStringLiteral("AOH"));
+
+    // 空目录不误删已有站码，也不引入空项。
+    service.installStationDirectory(StationDirectory());
+    QCOMPARE(session.stationCodes().size(), 2);
 }
 
 namespace {

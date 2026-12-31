@@ -133,8 +133,6 @@ public:
     bool isTicketQueryInFlight() const override { return false; }
     void queryTrainStopStation(const QList<QString> &, QUERYTYPE) override {}
     void getPassengerInfo() override {}
-    void installStationDirectory(const StationDirectory &) override {}
-    QString stationCode(const QString &) const override { return {}; }
     void queryScName(const QString &, quint64 generation) override
     {
         lastScNameGeneration = generation;
