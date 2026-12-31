@@ -82,12 +82,7 @@ public:
                                         const QMap<QString, QString> &trainNoMap,
                                         const QList<QString> &selectedSeatType,
                                         int passengerCount) = 0;
-    // 冻结车次列表：查询当前快照、手动解冻选中车次、清空全部冻结。
-    // 网络线程入口：界面须经 NetworkExecutor::post() 投递；结果统一经
-    // frozenTrainsUpdated 信号以值快照推回界面（空表也会发空 Map 供清空界面）。
-    virtual void requestFrozenTrainSnapshot() = 0;
-    virtual void removeFrozenTrains(const QList<core::TrainIdentifyKey> &trainKeys) = 0;
-    virtual void clearFrozenTrains() = 0;
+    // 冻结车次已拆分为独立子域 IFrozenTrainService（见 net/contracts/ifrozentrainservice.h）。
 
 signals:
     // 回包解析后随即完成分析，一份值对象交给界面：原始结果、可预订行与分析事实。
@@ -129,9 +124,6 @@ signals:
     // 由 IQueryService 发布。NetworkStack 在网络线程内直连 OrderFlowService，
     // 不再绕回 GUI 读选座快照再 post 回来。GUI 只消费 ticketAnalysisReady 做渲染。
     void flowCommandsReady(const core::analysis::FlowCommands &commands);
-    // 冻结车次表变化（新增冻结、1Hz 倒计时、到期移除、手动解冻）或手动请求快照时发出。
-    // 键是结构化车次身份，int 是剩余冻结秒数；在网络线程 emit，界面用 QueuedConnection 接收。
-    void frozenTrainsUpdated(const QMap<core::TrainIdentifyKey, int> &frozenTrains);
 };
 
 #endif // NET_IQUERYSERVICE_H

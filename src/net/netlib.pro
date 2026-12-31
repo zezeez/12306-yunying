@@ -59,6 +59,7 @@ SOURCES += \
     pay/payclient.cpp \
     stun/stunclient.cpp \
     query/queryticket.cpp \
+    query/frozentrainservice.cpp \
     query/queryoutcomecoordinator.cpp \
     orderflow/flowcontroller.cpp \
     orderflow/qt_flow_timer.cpp \
@@ -100,6 +101,8 @@ HEADERS += \
     ../../include/net/contracts/isupportservice.h \
     ../../include/net/contracts/iloginservice.h \
     ../../include/net/contracts/iqueryservice.h \
+    ../../include/net/contracts/ifrozentrainservice.h \
+    ../../include/net/query/frozentrainservice.h \
     ../../include/net/contracts/ipayservice.h \
     ../../include/net/contracts/icdnoperations.h \
     ../../include/net/contracts/cdn_dns_regions.h \

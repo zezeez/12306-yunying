@@ -84,6 +84,7 @@
 #include "core/protocol/saletime.h"
 #include "net/contracts/cdn_apply_result.h"
 #include "net/contracts/iloginservice.h"
+#include "net/contracts/ifrozentrainservice.h"
 #include "net/contracts/iqueryservice.h"
 #include "net/transport/networkexecutor.h"
 #include "../fakes.h"
@@ -150,6 +151,12 @@ public:
     void restartMidStationQuery(const QList<core::TrainIdentifyKey> &,
                                 const QMap<QString, QString> &,
                                 const QList<QString> &, int) override {}
+};
+
+// 冻结车次子域的测试替身（接口拆分后独立于 FakeQueryServiceForWidgetsTest）。
+class FakeFrozenTrainServiceForWidgetsTest : public IFrozenTrainService
+{
+public:
     void requestFrozenTrainSnapshot() override { ++frozenSnapshotRequests; }
     void removeFrozenTrains(const QList<core::TrainIdentifyKey> &keys) override
     {
@@ -1711,7 +1718,7 @@ void TstWidgets::lineChartEmbeddedEscDoesNotHideAndSinglePointVisible()
 void TstWidgets::frozenTrainDialogRendersUnfreezesAndPreservesSelection()
 {
     net::NetworkExecutor executor;
-    FakeQueryServiceForWidgetsTest query;
+    FakeFrozenTrainServiceForWidgetsTest query;
     FrozenTrainDialog dialog(&executor, &query);
 
     auto *table = dialog.findChild<QTableWidget *>(QStringLiteral("frozenTrainTable"));

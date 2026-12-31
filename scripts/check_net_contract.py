@@ -59,6 +59,7 @@ SIGNAL_TYPE_WHITELIST = {
 SERVICE_HEADER = {
     "ILoginService": "iloginservice.h",
     "IQueryService": "iqueryservice.h",
+    "IFrozenTrainService": "ifrozentrainservice.h",
     "IOrderFlowService": "iorderflowservice.h",
     "IPayService": "ipayservice.h",
     "ISupportService": "isupportservice.h",

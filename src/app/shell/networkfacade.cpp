@@ -249,21 +249,6 @@ void QueryProxy::restartMidStationQuery(const QList<core::TrainIdentifyKey> &sel
     });
 }
 
-void QueryProxy::requestFrozenTrainSnapshot()
-{
-    postToNet([](IQueryService &s) { s.requestFrozenTrainSnapshot(); });
-}
-
-void QueryProxy::removeFrozenTrains(const QList<core::TrainIdentifyKey> &trainKeys)
-{
-    postToNet([trainKeys](IQueryService &s) { s.removeFrozenTrains(trainKeys); });
-}
-
-void QueryProxy::clearFrozenTrains()
-{
-    postToNet([](IQueryService &s) { s.clearFrozenTrains(); });
-}
-
 OrderFlowProxy::OrderFlowProxy(net::NetworkExecutor *executor, IOrderFlowService *impl,
                                net::AliveToken alive, QObject *parent)
     : ServiceProxy(executor, impl, std::move(alive), parent)
@@ -329,14 +314,15 @@ bool OrderFlowProxy::isBusy() const
 
 NetworkFacade::NetworkFacade(net::NetworkExecutor *executor, ISupportService *support,
                              ILoginService *login, IPayService *pay, IQueryService *query,
-                             IOrderFlowService *orderFlow, net::AliveToken alive,
-                             QObject *parent)
+                             IFrozenTrainService *frozenTrains, IOrderFlowService *orderFlow,
+                             net::AliveToken alive, QObject *parent)
     : QObject(parent)
     , m_alive(std::move(alive))
     , m_support(std::make_unique<SupportProxy>(executor, support, m_alive, this))
     , m_login(std::make_unique<LoginProxy>(executor, login, m_alive, this))
     , m_pay(std::make_unique<PayProxy>(executor, pay, m_alive, this))
     , m_query(std::make_unique<QueryProxy>(executor, query, m_alive, this))
+    , m_frozenTrains(std::make_unique<FrozenTrainProxy>(executor, frozenTrains, m_alive, this))
     , m_orderFlow(std::make_unique<OrderFlowProxy>(executor, orderFlow, m_alive, this))
 {
 }
@@ -349,7 +335,39 @@ void NetworkFacade::shutdown()
     m_login.reset();
     m_pay.reset();
     m_query.reset();
+    m_frozenTrains.reset();
     m_orderFlow.reset();
+}
+
+FrozenTrainProxy::FrozenTrainProxy(net::NetworkExecutor *executor, IFrozenTrainService *impl,
+                                   net::AliveToken alive, QObject *parent)
+    : ServiceProxy(executor, impl, std::move(alive), parent)
+{
+    wireSignals();
+}
+
+void FrozenTrainProxy::requestFrozenTrainSnapshot()
+{
+    postToNet([](IFrozenTrainService &s) { s.requestFrozenTrainSnapshot(); });
+}
+
+void FrozenTrainProxy::removeFrozenTrains(const QList<core::TrainIdentifyKey> &trainKeys)
+{
+    postToNet([trainKeys](IFrozenTrainService &s) { s.removeFrozenTrains(trainKeys); });
+}
+
+void FrozenTrainProxy::clearFrozenTrains()
+{
+    postToNet([](IFrozenTrainService &s) { s.clearFrozenTrains(); });
+}
+
+void FrozenTrainProxy::wireSignals()
+{
+    if (m_impl == nullptr) {
+        return;
+    }
+    connect(m_impl, &IFrozenTrainService::frozenTrainsUpdated, this,
+            &IFrozenTrainService::frozenTrainsUpdated, Qt::QueuedConnection);
 }
 
 
@@ -468,8 +486,6 @@ void QueryProxy::wireSignals()
             &IQueryService::saleTimeQueryFailed, Qt::QueuedConnection);
     connect(m_impl, &IQueryService::flowCommandsReady, this, &IQueryService::flowCommandsReady,
             Qt::QueuedConnection);
-    connect(m_impl, &IQueryService::frozenTrainsUpdated, this,
-            &IQueryService::frozenTrainsUpdated, Qt::QueuedConnection);
 }
 
 void OrderFlowProxy::wireSignals()

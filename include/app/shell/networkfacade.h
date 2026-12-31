@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "net/common/netmetrics.h"
+#include "net/contracts/ifrozentrainservice.h"
 #include "net/contracts/iloginservice.h"
 #include "net/contracts/iorderflowservice.h"
 #include "net/contracts/ipayservice.h"
@@ -154,6 +155,17 @@ public:
                                 const QMap<QString, QString> &trainNoMap,
                                 const QList<QString> &selectedSeatType,
                                 int passengerCount) override;
+
+private:
+    void wireSignals();
+};
+
+// 冻结车次子域代理：从 QueryProxy 拆出的第一个子域代理样板。
+class FrozenTrainProxy : public ServiceProxy<IFrozenTrainService>
+{
+public:
+    FrozenTrainProxy(net::NetworkExecutor *executor, IFrozenTrainService *impl,
+                     net::AliveToken alive, QObject *parent = nullptr);
     void requestFrozenTrainSnapshot() override;
     void removeFrozenTrains(const QList<core::TrainIdentifyKey> &trainKeys) override;
     void clearFrozenTrains() override;
@@ -191,8 +203,8 @@ class NetworkFacade : public QObject
 public:
     NetworkFacade(net::NetworkExecutor *executor, ISupportService *support,
                   ILoginService *login, IPayService *pay, IQueryService *query,
-                  IOrderFlowService *orderFlow, net::AliveToken alive,
-                  QObject *parent = nullptr);
+                  IFrozenTrainService *frozenTrains, IOrderFlowService *orderFlow,
+                  net::AliveToken alive, QObject *parent = nullptr);
 
     void shutdown();
 
@@ -200,6 +212,7 @@ public:
     ILoginService *login() const { return m_login.get(); }
     IPayService *pay() const { return m_pay.get(); }
     IQueryService *query() const { return m_query.get(); }
+    IFrozenTrainService *frozenTrains() const { return m_frozenTrains.get(); }
     IOrderFlowService *orderFlow() const { return m_orderFlow.get(); }
     const net::AliveToken &aliveToken() const { return m_alive; }
 
@@ -209,6 +222,7 @@ private:
     std::unique_ptr<LoginProxy> m_login;
     std::unique_ptr<PayProxy> m_pay;
     std::unique_ptr<QueryProxy> m_query;
+    std::unique_ptr<FrozenTrainProxy> m_frozenTrains;
     std::unique_ptr<OrderFlowProxy> m_orderFlow;
 };
 

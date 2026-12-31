@@ -755,10 +755,11 @@ void ShellSmokeTest::frozenTrainMenuOpensDialogAndReceivesSnapshots()
     FakeLoginService login;
     FakePayService pay;
     FakeQueryService query;
+    FakeFrozenTrainService frozen;
     FakeOrderFlowService orderFlow;
 
     MainWindow window(&executor, &metrics, &logBus, &support, &login, &pay,
-                      &query, &orderFlow, &config, configService, nullptr);
+                      &query, &orderFlow, &config, configService, nullptr, &frozen);
 
     // UI-5：冻结车次入口统一在原生「操作」菜单中。
     QAction *frozenAction = nullptr;
@@ -778,13 +779,13 @@ void ShellSmokeTest::frozenTrainMenuOpensDialogAndReceivesSnapshots()
     frozenAction->trigger();
     QVERIFY(dialog->isVisible());
     // showEvent 主动拉取快照（executor 与测试同线程，post 同步执行）。
-    QCOMPARE(query.frozenSnapshotRequests, 1);
+    QCOMPARE(frozen.frozenSnapshotRequests, 1);
 
     auto *table = dialog->findChild<QTableWidget *>(QStringLiteral("frozenTrainTable"));
     QVERIFY(table != nullptr);
     const core::TrainIdentifyKey key(QStringLiteral("G123"),
                                      QStringLiteral("北京南"), QStringLiteral("南京南"));
-    emit query.frozenTrainsUpdated({{key, 42}});
+    emit frozen.frozenTrainsUpdated({{key, 42}});
     QTRY_COMPARE_WITH_TIMEOUT(table->rowCount(), 1, 1000);
     QCOMPARE(table->item(0, 0)->text(), QStringLiteral("G123"));
     QCOMPARE(table->item(0, 3)->text(), QStringLiteral("42 秒"));
@@ -793,7 +794,7 @@ void ShellSmokeTest::frozenTrainMenuOpensDialogAndReceivesSnapshots()
     auto *unfreezeBtn = dialog->findChild<QPushButton *>(QStringLiteral("unfreezeSelectedButton"));
     QVERIFY(unfreezeBtn != nullptr && unfreezeBtn->isEnabled());
     unfreezeBtn->click();
-    QCOMPARE(query.frozenRemovedKeys, QList<core::TrainIdentifyKey>{key});
+    QCOMPARE(frozen.frozenRemovedKeys, QList<core::TrainIdentifyKey>{key});
 
     dialog->close();
     QVERIFY(!dialog->isVisible());
@@ -1845,7 +1846,8 @@ void ShellSmokeTest::networkFacadeForwardsRealImplSignals()
 
     auto alive = std::make_shared<std::atomic<bool>>(true);
     app::NetworkFacade facade(stack->executor(), stack->support(), stack->login(),
-                              stack->pay(), stack->query(), stack->orderFlowService(), alive);
+                              stack->pay(), stack->query(), stack->frozenTrainService(),
+                              stack->orderFlowService(), alive);
 
     bool probed = false;
     bool qrReceived = false;
@@ -1885,7 +1887,8 @@ void ShellSmokeTest::networkFacadePostsAndForwardsSignals()
     FakeSupportService support;
     FakeLoginService login;
     auto alive = std::make_shared<std::atomic<bool>>(true);
-    app::NetworkFacade facade(executor, &support, &login, nullptr, nullptr, nullptr, alive);
+    app::NetworkFacade facade(executor, &support, &login, nullptr, nullptr, nullptr, nullptr,
+                              alive);
 
     bool probed = false;
     connect(facade.login(), &ILoginService::loginConfProbed, &facade,

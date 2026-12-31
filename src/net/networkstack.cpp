@@ -4,6 +4,7 @@
 
 #include "net/common/protocolclient.h"
 #include "net/net_meta_types.h"
+#include "net/query/frozentrainservice.h"
 #include "net/cdn/cdnproxy.h"
 #include "net/cdn/cdnprobe.h"
 #include "net/cdn/configcoordinator.h"
@@ -135,6 +136,9 @@ NetworkStack::NetworkStack(core::LogBus &logBus, net::PresentationMessages messa
             return m_orderFlow ? m_orderFlow->grabSelectionItems() : QList<core::Passenger>();
         }));
 
+    // 冻结车次子域：与查票域共享 m_state 里的冻结表，但作为独立接口实现。
+    m_frozenTrains.reset(new FrozenTrainService(*m_state, m_logBus));
+
     m_support.reset(new SupportClient(*m_http, *m_metrics, m_logBus, *m_session));
     // T5：本地缓存损坏/为空时重新下载；SupportClient 内已做单飞防并发。
     connect(m_support.get(), &SupportClient::stationCacheInvalidated,
@@ -246,6 +250,11 @@ IPayService *NetworkStack::pay() const
 ISupportService *NetworkStack::support() const
 {
     return m_support.get();
+}
+
+IFrozenTrainService *NetworkStack::frozenTrainService() const
+{
+    return m_frozenTrains.get();
 }
 
 bool NetworkStack::requireStackThread(const char *entry) const
@@ -509,6 +518,7 @@ void NetworkStack::shutdown()
     // 已释放的 m_query。旧顺序 m_query 先 reset 违反"消费者→生产者"。
     m_queryOutcome.reset();
     m_orderFlow.reset();
+    m_frozenTrains.reset();
     m_query.reset();
     m_login.reset();
     m_pay.reset();

@@ -5,23 +5,23 @@
 #include <QMap>
 
 #include "core/domain/train_identify_key.h"
+#include "net/contracts/ifrozentrainservice.h"
 
 namespace net { class NetworkExecutor; }
-class IQueryService;
 class QLabel;
 class QPushButton;
 class QTableWidget;
 class QShowEvent;
 class QTimer;
 
-// 冻结车次管理对话框：非模态独立窗口，只渲染网络线程经 IQueryService 推来的值快照。
+// 冻结车次管理对话框：非模态独立窗口，只渲染网络线程经 IFrozenTrainService 推来的值快照。
 // 不持有权威冻结表副本（权威表在 net::QueryProtocolState，由网络线程 1Hz 推进）；
 // 手动解冻请求经 NetworkExecutor 投递回网络线程执行。
 class FrozenTrainDialog : public QDialog
 {
     Q_OBJECT
 public:
-    explicit FrozenTrainDialog(net::NetworkExecutor *executor, IQueryService *query,
+    explicit FrozenTrainDialog(net::NetworkExecutor *executor, IFrozenTrainService *query,
                                QWidget *parent = nullptr);
 
 public slots:
@@ -39,7 +39,7 @@ private:
     void tickLocalCountdown();
 
     net::NetworkExecutor *m_executor = nullptr;
-    IQueryService *m_query = nullptr;
+    IFrozenTrainService *m_query = nullptr;
     QLabel *m_statusLabel = nullptr;
     QTableWidget *m_table = nullptr;
     QPushButton *m_unfreezeSelectedBtn = nullptr;

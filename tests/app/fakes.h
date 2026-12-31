@@ -3,6 +3,7 @@
 
 // 无 GUI 的 flow 测试替身：只记录调用，不碰网络、不碰任何控件。
 #include "app/services/iupgradecontroller.h"
+#include "net/contracts/ifrozentrainservice.h"
 #include "net/contracts/iloginservice.h"
 #include "net/contracts/iorderflowservice.h"
 #include "net/contracts/iqueryservice.h"
@@ -116,6 +117,13 @@ public:
     void queryLcTime(const QString &, const QString &, quint64) override {}
     void restartMidStationQuery(const QList<core::TrainIdentifyKey> &, const QMap<QString, QString> &,
                                 const QList<QString> &, int) override {}
+};
+
+// 冻结车次子域（IFrozenTrainService）的测试替身：与 FakeQueryService 分开，
+// 对应接口拆分后的独立代理。
+class FakeFrozenTrainService : public IFrozenTrainService
+{
+public:
     void requestFrozenTrainSnapshot() override { ++frozenSnapshotRequests; }
     void removeFrozenTrains(const QList<core::TrainIdentifyKey> &keys) override
     {

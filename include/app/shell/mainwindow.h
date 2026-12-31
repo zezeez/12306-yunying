@@ -63,6 +63,7 @@ class ISupportService;
 class ILoginService;
 class IPayService;
 class IQueryService;
+class IFrozenTrainService;
 class IOrderFlowService;
 class SelectionModel;
 class SelectionPanel;
@@ -96,7 +97,8 @@ class MainWindow : public QMainWindow
 public:
     // 配置由 main() 取一次传进来，窗口与它的子组件共用同一份 ConfigData。
     explicit MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core::LogBus *logBus, ISupportService *support, ILoginService *login, IPayService *pay, IQueryService *query, IOrderFlowService *orderFlow, const ConfigData *config,
-                       core::ConfigService &configService, QWidget *parent = nullptr);
+                       core::ConfigService &configService, QWidget *parent = nullptr,
+                       IFrozenTrainService *frozenTrains = nullptr);
     ~MainWindow();
     void setUp();
 
@@ -355,6 +357,7 @@ private:
     ILoginService *m_loginService = nullptr;
     IPayService *m_payService = nullptr;
     IQueryService *m_queryService = nullptr;
+    IFrozenTrainService *m_frozenTrainService = nullptr;
     IOrderFlowService *m_orderFlow = nullptr;
     LogDock *m_logDock = nullptr;
     app::NotificationService *m_notifications = nullptr;

@@ -113,7 +113,8 @@ using namespace Qt;
 MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core::LogBus *logBus,
                        ISupportService *support, ILoginService *login, IPayService *pay,
                        IQueryService *query, IOrderFlowService *orderFlow, const ConfigData *config,
-                       core::ConfigService &configService, QWidget *parent)
+                       core::ConfigService &configService, QWidget *parent,
+                       IFrozenTrainService *frozenTrains)
     : QMainWindow(parent)
     , ui(new Ui::MainWindow)
     , m_executor(executor)
@@ -123,6 +124,7 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     , m_loginService(login)
     , m_payService(pay)
     , m_queryService(query)
+    , m_frozenTrainService(frozenTrains)
     , m_orderFlow(orderFlow)
     , m_config(config)
     , m_configService(configService)
@@ -367,7 +369,7 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
         refreshFlowState();
     });
     selltimeDialog = new SellTimeQueryDialog(m_executor, m_queryService, m_config, this);
-    frozenTrainDialog = new FrozenTrainDialog(m_executor, m_queryService, this);
+    frozenTrainDialog = new FrozenTrainDialog(m_executor, m_frozenTrainService, this);
     selltimeDialog->setStationCodeResolver([this](const QString &name) {
         return m_stationDir.codeByName.value(name);
     });

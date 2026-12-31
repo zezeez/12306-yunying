@@ -14,14 +14,14 @@
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 
-#include "net/contracts/iqueryservice.h"
+#include "net/contracts/ifrozentrainservice.h"
 #include "net/transport/networkexecutor.h"
 
 namespace {
 const int kKeyRole = Qt::UserRole;
 }
 
-FrozenTrainDialog::FrozenTrainDialog(net::NetworkExecutor *executor, IQueryService *query,
+FrozenTrainDialog::FrozenTrainDialog(net::NetworkExecutor *executor, IFrozenTrainService *query,
                                      QWidget *parent)
     : QDialog(parent)
     , m_executor(executor)
@@ -103,7 +103,7 @@ FrozenTrainDialog::FrozenTrainDialog(net::NetworkExecutor *executor, IQueryServi
 
     // 网络线程 emit，Qt 排队到本对话框所在 GUI 线程；对话框销毁时 Qt 自动断开连接。
     if (m_query != nullptr) {
-        connect(m_query, &IQueryService::frozenTrainsUpdated,
+        connect(m_query, &IFrozenTrainService::frozenTrainsUpdated,
                 this, &FrozenTrainDialog::applySnapshot, Qt::QueuedConnection);
     }
 
