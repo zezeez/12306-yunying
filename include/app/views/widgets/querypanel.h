@@ -133,8 +133,6 @@ private:
     void syncDateChips(const QDate &date);
     void refreshQueryButtonAppearance();
     void syncMoreMenuFromState();
-    // 勾选学生票但乘车日期不在寒暑假窗口时提示一次，避免每次刷新刷屏。
-    void checkStudentDateWindow();
 
     const ConfigData *m_config = nullptr;
     core::ConfigService &m_configService;
@@ -178,7 +176,6 @@ private:
     bool m_queryBusy = false;
     bool m_queryRetry = false;
     bool m_grabPolling = false;
-    bool m_studentDateWarningShown = false;
 
     // 日志总线：提示统一从这里出去，面板不再自己声明 logMessage 信号。
     core::LogBus *m_log = nullptr;

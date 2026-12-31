@@ -406,8 +406,8 @@ private slots:
 
     void generateSubmitTicketAllowsOnlyStudentPassengerType();
     void generateSubmitTicketConvertsChildPassengerType();
-    void submitTicketRespectsStudentDateWindowAndKeepsRawOldPassengerType();
-    void studentTicketDateWindowAndPurposeCodes();
+    void submitTicketUsesStudentTypeAllYearAndKeepsRawOldPassengerType();
+    void studentTicketAvailableAllYearAndPurposeCodes();
     void studentTicketSeatRestrictionFiltersUnsupportedSeats();
     void studentTicketAllowsHardSeatAndHardSleeper();
     void passengerLimitPerOrderIsEnforced();
@@ -1853,9 +1853,10 @@ void AnalysisTest::generateSubmitTicketConvertsChildPassengerType()
     QCOMPARE(oldPassenger[7], QStringLiteral("1"));
 }
 
-// 官网 IsStudentDate：学生票仅在暑假 6/1–9/30、寒假 12/1–3/31 办理；
-// 非窗口期即使勾选了学生票也按成人票办理，且 oldPassengerStr 保留原始身份。
-void AnalysisTest::submitTicketRespectsStudentDateWindowAndKeepsRawOldPassengerType()
+// 学生优惠票每学年 4 次单程、学年内随时可用（2025-08 起不再限寒暑假）：
+// 5 月等原"非窗口期"也按学生票办理；关闭学生票开关则降级成人票，
+// 且 oldPassengerStr 始终保留名册原始身份。
+void AnalysisTest::submitTicketUsesStudentTypeAllYearAndKeepsRawOldPassengerType()
 {
     QStringList train = makeTrain(QStringLiteral("G1"));
     setSeat(train, EZENUM, QStringLiteral("2"));
@@ -1871,43 +1872,41 @@ void AnalysisTest::submitTicketRespectsStudentDateWindowAndKeepsRawOldPassengerT
     ctx.allPassengers = QVector<core::Passenger>{student};
     configureSeatPrio(ctx, false, true, false, false, false);
     ctx.grabSetting.isStudent = true;
-    ctx.tourDate = QStringLiteral("2026-05-01"); // 非学生票窗口
+    ctx.tourDate = QStringLiteral("2026-05-01"); // 原寒暑假窗口之外，现在同样可买学生票
 
     const core::analysis::SelectionSnapshot snapshot = snapshotOf({train}, ctx);
     const core::analysis::SeatSelection selection = pickSeats(snapshot, 0, 1, ctx.seatTypes);
     const core::analysis::SubmitBuild build = core::analysis::SubmitFormatter::build(
         snapshot, core::analysis::buildTicketMatrix(snapshot.trains), 0, selection.picks);
 
-    const QStringList fields = submitFields(build.info.submitTicketInfo);
-    QCOMPARE(fields[2], QStringLiteral("1"));
-    const QStringList oldPassenger = submitFields(build.info.oldPassengerTicketInfo);
-    QCOMPARE(oldPassenger[3], QStringLiteral("3"));
+    QCOMPARE(submitFields(build.info.submitTicketInfo)[2], QStringLiteral("3"));
+    QCOMPARE(submitFields(build.info.oldPassengerTicketInfo)[3], QStringLiteral("3"));
 
-    // 窗口内则提交票种与学生票查询 purpose_codes 都生效。
+    // 关闭学生票开关：即使日期在寒暑假内也按成人票提交，名册原始身份不变。
+    ctx.grabSetting.isStudent = false;
     ctx.tourDate = QStringLiteral("2026-12-30");
-    const core::analysis::SelectionSnapshot winter = snapshotOf({train}, ctx);
-    const core::analysis::SeatSelection winterSeats = pickSeats(winter, 0, 1, ctx.seatTypes);
-    const core::analysis::SubmitBuild winterBuild = core::analysis::SubmitFormatter::build(
-        winter, core::analysis::buildTicketMatrix(winter.trains), 0, winterSeats.picks);
-    QCOMPARE(submitFields(winterBuild.info.submitTicketInfo)[2], QStringLiteral("3"));
-    QCOMPARE(submitFields(winterBuild.info.oldPassengerTicketInfo)[3], QStringLiteral("3"));
+    const core::analysis::SelectionSnapshot adult = snapshotOf({train}, ctx);
+    const core::analysis::SeatSelection adultSeats = pickSeats(adult, 0, 1, ctx.seatTypes);
+    const core::analysis::SubmitBuild adultBuild = core::analysis::SubmitFormatter::build(
+        adult, core::analysis::buildTicketMatrix(adult.trains), 0, adultSeats.picks);
+    QCOMPARE(submitFields(adultBuild.info.submitTicketInfo)[2], QStringLiteral("1"));
+    QCOMPARE(submitFields(adultBuild.info.oldPassengerTicketInfo)[3], QStringLiteral("3"));
 }
 
-void AnalysisTest::studentTicketDateWindowAndPurposeCodes()
+void AnalysisTest::studentTicketAvailableAllYearAndPurposeCodes()
 {
-    QVERIFY(core::isStudentTicketDate(QDate(2026, 6, 1)));
-    QVERIFY(core::isStudentTicketDate(QDate(2026, 9, 30)));
-    QVERIFY(!core::isStudentTicketDate(QDate(2026, 10, 1)));
-    QVERIFY(core::isStudentTicketDate(QDate(2026, 12, 1)));
-    QVERIFY(core::isStudentTicketDate(QDate(2026, 12, 31)));
-    QVERIFY(core::isStudentTicketDate(QDate(2027, 3, 31)));
-    QVERIFY(!core::isStudentTicketDate(QDate(2027, 4, 1)));
+    // 学生票全年可购：12 个月任意合法日期都有效，只有无效日期为假。
+    for (int month = 1; month <= 12; ++month) {
+        QVERIFY2(core::isStudentTicketDate(QDate(2027, month, 15)),
+                 qPrintable(QStringLiteral("month %1").arg(month)));
+    }
     QVERIFY(!core::isStudentTicketDate(QDate()));
 
     QVERIFY(core::studentTicketEnabled(true, QStringLiteral("2026-12-30")));
-    QVERIFY(!core::studentTicketEnabled(true, QStringLiteral("2026-05-01")));
+    QVERIFY(core::studentTicketEnabled(true, QStringLiteral("2026-05-01")));
+    QVERIFY(core::studentTicketEnabled(true, QStringLiteral("2027-04-01")));
     QVERIFY(!core::studentTicketEnabled(false, QStringLiteral("2026-12-30")));
-    // 未传日期（纯算法用例）时尊重开关。
+    // 未传日期（纯算法用例）时同样只看开关。
     QVERIFY(core::studentTicketEnabled(true, QString()));
 
     QCOMPARE(core::queryPurposeCodes(true), QStringLiteral("0X00"));

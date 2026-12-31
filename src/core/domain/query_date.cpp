@@ -19,24 +19,15 @@ QString normalizeQueryDate(const QString &stored, const QDate &today,
 
 bool isStudentTicketDate(const QDate &date)
 {
-    if (!date.isValid()) {
-        return false;
-    }
-    // 6/1–9/30 覆盖 6~9 月全月，12/1–3/31 覆盖 12 月与 1~3 月全月。
-    const int month = date.month();
-    return (month >= 6 && month <= 9) || month == 12 || (month >= 1 && month <= 3);
+    // 2025-08 起学生优惠票可在每学年内随时使用，不再受寒暑假窗口限制；
+    // 只有无效日期不构成可购票日（未填日期的纯算法路径由开关决定）。
+    return date.isValid();
 }
 
 bool studentTicketEnabled(bool studentSetting, const QString &tourDate)
 {
-    if (!studentSetting) {
-        return false;
-    }
-    const QDate date = QDate::fromString(tourDate, QLatin1String(kQueryDateStorageFormat));
-    if (!date.isValid()) {
-        return true;
-    }
-    return isStudentTicketDate(date);
+    Q_UNUSED(tourDate);
+    return studentSetting;
 }
 
 } // namespace core

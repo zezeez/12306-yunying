@@ -49,7 +49,7 @@ struct SelectionContext
     // 配置快照
     GrabTicketSetting grabSetting;
     CandidateSetting candidateSetting;
-    // 乘车日期快照：学生票窗口判定要用（orderflow/submit_formatter 只读它）。
+    // 乘车日期快照：随快照一路带到下单请求与日志（学生票已全年可购，不再按日期裁剪）。
     QString tourDate;
 
     // 冻结车次快照：调用方在分析开始前从自己的冻结表拷出一份值集合。

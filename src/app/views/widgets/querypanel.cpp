@@ -162,12 +162,12 @@ QueryPanel::QueryPanel(const ConfigData *config, StationDirectory *directory, co
     addSeparator();
 
     // 第二组：动作。学生票复选框紧挨查询按钮，按官网语义切换查询 purpose_codes
-    // （0X00 / ADULT）与提交票种；仅在 6/1–9/30、12/1–3/31 生效。
+    // （0X00 / ADULT）与提交票种；学生优惠票每学年 4 次单程、学年内随时可用。
     // 纯运行期状态，不进持久化配置，重启后默认成人票。
     m_row->addWidget(m_studentCb = new QCheckBox(tr("学生票")));
     m_studentCb->setObjectName(QStringLiteral("studentTicketCheckBox"));
     m_studentCb->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
-    m_studentCb->setToolTip(tr("购买学生票（6/1–9/30、12/1–3/31）；仅可选择学生身份乘车人，"
+    m_studentCb->setToolTip(tr("购买学生票（每学年 4 次单程，学年内随时可用）；仅可选择学生身份乘车人，"
                                "须登录本人账号完成当学年在校资质核验，优惠区间须与学生证一致，乘车时携带学生证"));
     m_studentCb->setAccessibleName(tr("学生票"));
     m_studentCb->setChecked(m_configService.studentTicket());
@@ -444,7 +444,6 @@ void QueryPanel::restoreFromConfig()
     m_dateDe->setDateRange(curDate, curDate.addDays(14));
     syncDateChips(effectiveDate);
     clearValidationError();
-    checkStudentDateWindow();
 }
 
 void QueryPanel::syncDateChips(const QDate &date)
@@ -761,40 +760,14 @@ void QueryPanel::onStudentToggled(bool checked)
             core::SeatTypeCatalog::studentTicketSelectableSeatNames().join(QStringLiteral("、"));
         postLog(_("学生票仅支持 %1 席别，单笔订单最多 %2 位乘车人。")
                     .arg(allowedSeats, QString::number(core::kMaxPassengersPerOrder)));
-        if (core::studentTicketEnabled(true, m_config->getUserConfig().tourDate)) {
-            emit validationToastRequested(
-                tr("学生票模式只能提交学生身份乘车人，不能提交成人；已选成人将不会提交。"
-                   "仅支持%1，单笔订单最多%2人。")
-                    .arg(allowedSeats)
-                    .arg(core::kMaxPassengersPerOrder));
-        }
+        emit validationToastRequested(
+            tr("学生票模式只能提交学生身份乘车人，不能提交成人；已选成人将不会提交。"
+               "仅支持%1，单笔订单最多%2人。")
+                .arg(allowedSeats)
+                .arg(core::kMaxPassengersPerOrder));
     }
-    checkStudentDateWindow();
     // 切换购票模式后旧余票/票种已失效，清掉已选车次并催一次重查。
     emit selectionChanged();
-}
-
-void QueryPanel::checkStudentDateWindow()
-{
-    if (m_studentCb == nullptr || !m_studentCb->isChecked()) {
-        m_studentDateWarningShown = false;
-        return;
-    }
-    const QString date = m_config->getUserConfig().tourDate;
-    if (core::studentTicketEnabled(true, date)) {
-        m_studentDateWarningShown = false;
-        return;
-    }
-    if (m_studentDateWarningShown) {
-        return;
-    }
-    m_studentDateWarningShown = true;
-    // 与官网 IsStudentDate 一致：非窗口期不办理学生票，自动降级成人票，
-    // 不强行取消勾选，方便用户改乘车日期后立即切回学生票。
-    const QString message =
-        tr("学生票乘车时间为暑假 6/1–9/30、寒假 12/1–3/31，当前日期将按成人票查询与提交。");
-    postLog(message);
-    emit validationToastRequested(message);
 }
 
 void QueryPanel::setAutoRefresh(bool enabled, int seconds)
@@ -959,7 +932,6 @@ void QueryPanel::onDateChanged(const QDate &date)
     // 选了非快捷日期时旧 chip 取消高亮。
     syncDateChips(date);
     // L3：改日期不应清掉站名校验红框，无效文本仍在输入框中。
-    checkStudentDateWindow();
     emit selectionChanged();
 }
 
