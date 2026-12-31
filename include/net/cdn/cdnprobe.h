@@ -19,8 +19,8 @@ namespace net::cdn {
 // 单次探测超时：沿用历史 CDN 实现的 3 秒。TLS 握手在超时内完成才算节点可用。
 inline constexpr int kProbeTimeoutMs = 3000;
 
-// 节点可用性探测。历史上 Cdn::startTest() 用 QSslSocket 连 IP:443，
-// 把 peerVerifyName 设为 kyfw.12306.cn，只有 encrypted() 到达才算可用；
+// 节点可用性探测。历史上 Cdn::startTest 用 QSslSocket 连 IP:443，
+// 把 peerVerifyName 设为 kyfw.12306.cn，只有 encrypted 到达才算可用；
 // sslErrors / 连接错误 / 3 秒超时都淘汰。这里保留同一语义，但并发探测并把
 // 结果回调给调用方，避免串行 64 个节点阻塞网络线程。
 //
@@ -57,7 +57,7 @@ private:
     void finalize(int generation);
     void writeLog(const QString &message) const;
     // 撤销所有在途探测 socket：disconnect 回调、abort 连接、deleteLater。
-    // cancel() 与本对象析构都调用，确保回调链在对象失效前彻底断开。
+    // cancel 与本对象析构都调用，确保回调链在对象失效前彻底断开。
     void abortInFlight();
 
     core::LogBus *m_log = nullptr;

@@ -48,7 +48,7 @@
 namespace app {
 
 namespace {
-// P0-2：精简模式的席别信息全部由摘要列承载（含票价的 priceMode），
+// 精简模式的席别信息全部由摘要列承载（含票价的 priceMode），
 // 因此只保留"其他"列可见——它携带车种位，表头筛选与余票/票价切换都读这一列，
 // 不能隐藏。其余席别列在精简模式全部收起，固定宽度从 1136px 降到约 660px。
 QList<int> compactHiddenColumns()
@@ -68,8 +68,8 @@ TrainTableController::TrainTableController(SelectionPanel *selection, const Conf
     viewLayout->setContentsMargins(0, 0, 0, 0);
     m_view = new QTableView(m_viewHost);
     viewLayout->addWidget(m_view);
-    // P0-2：常驻操作提示。此前"单击高亮/双击加入"的区别没有任何可见说明，
-    // 精简模式又收起了席别列，更需要一句话告诉用户怎么把车次加入清单。
+    // 常驻操作提示："单击高亮/双击加入"的区别必须有可见说明；
+    // 精简模式收起了席别列，更需要一句话告诉用户怎么把车次加入清单。
     m_hintLabel = new QLabel(tr("双击行或按空格加入/取消抢票清单 · 单击仅高亮当前行 · 右键可批量选中"), m_viewHost);
     m_hintLabel->setObjectName(QStringLiteral("tableHint"));
     m_hintLabel->setWordWrap(true);
@@ -109,7 +109,7 @@ TrainTableController::TrainTableController(SelectionPanel *selection, const Conf
     header->setStretchLastSection(false);
 
     m_view->setModel(m_model);
-    // M12：首轮查询默认按出发时间升序，保持与 12306 时刻顺序一致，
+    // 首轮查询默认按出发时间升序，保持与 12306 时刻顺序一致，
     // 不再按「车次」字典序把 G1/G10/G100 排在 G2 前。
     m_view->sortByColumn(ESTARTTIMECOL, Qt::AscendingOrder);
     // 默认精简列：保留最常比较的席别，其余在“显示全部席别列”里展开。
@@ -129,7 +129,7 @@ TrainTableController::TrainTableController(SelectionPanel *selection, const Conf
         }
     });
     m_emptyLabel->hide();
-    // H5：键盘事件可能落在 viewport（QAbstractScrollArea 的焦点代理）或 m_view 本身，
+    // 键盘事件可能落在 viewport（QAbstractScrollArea 的焦点代理）或 m_view 本身，
     // 两处都装过滤器，并在 eventFilter 中同时接受两种 watched。
     m_view->viewport()->installEventFilter(this);
     m_view->installEventFilter(this);
@@ -142,7 +142,7 @@ TrainTableController::TrainTableController(SelectionPanel *selection, const Conf
     }
 
     createRightMenu();
-    // UI-2：右键先按点击位置定位并选中该行；若点击行已在多选集合内则保留多选，
+    // 右键先按点击位置定位并选中该行；若点击行已在多选集合内则保留多选，
     // 否则切换为当前行，避免批量操作作用到此前高亮的行。
     connect(m_view, &QTableView::customContextMenuRequested, this,
             [this](const QPoint &pos) {
@@ -177,7 +177,7 @@ TrainTableController::TrainTableController(SelectionPanel *selection, const Conf
     m_view->viewport()->setMouseTracking(true); // 让按钮的悬停态生效
     connect(m_remarkDelegate, &ButtonDelegate::clicked, this, &TrainTableController::addTrainFromRemark);
     m_view->setWordWrap(false);
-    // H7：主题切换时重刷表格色板与已选行高亮色。
+    // 主题切换时重刷表格色板与已选行高亮色。
     connect(&app::theme::Notifier::instance(), &app::theme::Notifier::darkChanged, this,
             [this](bool dark) {
                 if (m_writer != nullptr) {
@@ -209,7 +209,7 @@ QTableView *TrainTableController::view() const
 
 void TrainTableController::showRows(const core::TrainRowResult &result)
 {
-    // M13：刷新前记录当前行身份与滚动位置；刷新重排后按车次稳定键恢复，
+    // 刷新前记录当前行身份与滚动位置；刷新重排后按车次稳定键恢复，
     // 绝不让高亮行静默跟到另一趟车（空格/回车会切错车次）。
     const core::TrainIdentifyKey currentKey = rowKey(m_view->currentIndex().row());
     const int scrollValue = m_view->verticalScrollBar() != nullptr
@@ -277,7 +277,7 @@ bool TrainTableController::isRowBookable(int row) const
     if (m_model == nullptr || row < 0 || row >= m_model->rowCount()) {
         return false;
     }
-    // M15：运行图调整行用 kInvalidRowSortKey 沉底，不能加入抢票清单。
+    // 运行图调整行用 kInvalidRowSortKey 沉底，不能加入抢票清单。
     return m_model->data(m_model->index(row, ETRAINNOCOL), ETRAINTABLESORTROLE).toLongLong()
         != kInvalidRowSortKey;
 }
@@ -302,7 +302,7 @@ void TrainTableController::setFlowActive(bool active)
         m_remarkDelegate->setButtonsEnabled(!active);
     }
     m_view->setContextMenuPolicy(active ? Qt::NoContextMenu : Qt::CustomContextMenu);
-    // L52：常驻提示随锁定态同步说明原因，不再一边禁用表内按钮一边承诺可双击加入。
+    // 常驻提示随锁定态同步说明原因，不再一边禁用表内按钮一边承诺可双击加入。
     if (m_hintLabel != nullptr) {
         m_hintLabel->setText(active
             ? tr("抢票进行中，表格选择已锁定（双击/空格/表内预订按钮暂不可用）；停止抢票后可修改清单")
@@ -356,7 +356,7 @@ TrainTablePresentInfo TrainTableController::present(const core::TicketQueryResul
     showRows(result);
 
     // “可选车次”与表格同一批数据；抢票中不碰它，避免拖慢抢票，更不能在冻结
-    // 快照之后重写 SelectionModel（N66：分析/下单用冻结快照，实时写模型会分叉）。
+    // 快照之后重写 SelectionModel（分析/下单用冻结快照，实时写模型会分叉）。
     // 只写选择模型，不再直接操作具体对话框的字段。
     if (m_selection != nullptr && !grabbing && !m_flowActive) {
         QList<core::TrainChoice> choices;
@@ -365,12 +365,12 @@ TrainTablePresentInfo TrainTableController::present(const core::TicketQueryResul
                 choices.append(row.choice());
             }
         }
-        // L69：可选集合与本轮结果同源——先整体替换再收尾，旧的可选车次不会只增不删。
+        // 可选集合与本轮结果同源——先整体替换再收尾，旧的可选车次不会只增不删。
         m_selection->replaceKnownTrains(choices);
         m_selection->finishAddingTrains();
     }
 
-    // P1-32：shown/total 与"本轮生效的筛选条件"同源取自本次 request，
+    // shown/total 与"本轮生效的筛选条件"同源取自本次 request，
     // 与 core::TrainRowBuilder::build 的三道过滤一一对应，避免提示与过滤漂移。
     info.shown = result.shownCount;
     info.total = result.totalCount;
@@ -394,8 +394,8 @@ TrainTablePresentInfo TrainTableController::present(const core::TicketQueryResul
         info.activeFilters.append(tr("过滤同城站"));
     }
 
-    // M4：三态占位——无结果显示区间无车；服务端有车次但全被筛选隐藏时给出筛选原因
-    // 与“调整筛选”入口；有展示行时隐藏空态覆盖层。（查询失败走 setQueryError 错误态。）
+    // 三态占位——无结果显示区间无车；服务端有车次但全被筛选隐藏时给出筛选原因
+    // 与“调整筛选”入口；有展示行时隐藏空态覆盖层。（查询失败走 setQueryError 错误态）
     if (!result.rows.empty() || !result.invalidRows.empty()) {
         setPlaceholder(QString());
     } else if (result.totalCount > 0 && result.shownCount == 0) {
@@ -443,7 +443,7 @@ void TrainTableController::applyShowType(bool showPrice)
     // 与 TrainTableWidget 刷新路径共用同一票价色板（#B45309），避免两套 token。
     const QBrush orange = TrainTableWidget::priceBrush();
     const QBrush black = QBrush(app::theme::color(app::theme::ColorRole::TableBlack));
-    // M41：价格/余票分别读专用备份角色 ESEATPRICEBACKUPROLE / ESEATAVAILBACKUPROLE，
+    // 价格/余票分别读专用备份角色 ESEATPRICEBACKUPROLE / ESEATAVAILBACKUPROLE，
     // 切换显示模式不需要重新查询，也不再借用 ToolTip/WhatsThis 存票价备份。
     const int role = showPrice ? ESEATPRICEBACKUPROLE : ESEATAVAILBACKUPROLE;
 
@@ -453,7 +453,7 @@ void TrainTableController::applyShowType(bool showPrice)
         QSignalBlocker blocker(m_model);
         m_view->setUpdatesEnabled(false);
         for (int i = 0; i < rowCount; i++) {
-            // M41：运行图调整（暂停发售）无效行整行跳过——显示、弱化配色、提示与
+            // 运行图调整（暂停发售）无效行整行跳过——显示、弱化配色、提示与
             // kInvalidRowSortKey 沉底排序键都不随余票/票价切换被改写。
             if (m_model->data(m_model->index(i, ETRAINNOCOL), ETRAINTABLESORTROLE).toLongLong()
                 == kInvalidRowSortKey) {
@@ -462,7 +462,7 @@ void TrainTableController::applyShowType(bool showPrice)
             for (int j = ESPECIALSEATCOL; j < EREMARKCOL; j++) {
                 const QModelIndex index = m_model->index(i, j);
                 if (j == ESEATSUMMARYCOL) {
-                    // M17：摘要按独立角色取余票/票价摘要，ToolTip 同步成切换后的当前摘要，
+                    // 摘要按独立角色取余票/票价摘要，ToolTip 同步成切换后的当前摘要，
                     // 配色也随状态变化（余票按有票/候补/无票着色，票价用价格色）。
                     // 运行图调整行 WhatsThis 为空，保持其 "--" 与弱化色不覆盖。
                     if (!index.data(Qt::WhatsThisRole).isValid()) {
@@ -514,7 +514,7 @@ void TrainTableController::applyShowType(bool showPrice)
     if (rowCount > 0) {
         emit m_model->dataChanged(m_model->index(0, ESPECIALSEATCOL),
                                   m_model->index(rowCount - 1, EREMARKCOL - 1));
-        // H6：切换余票/票价后按当前表头箭头重排，避免箭头与行序背离。
+        // 切换余票/票价后按当前表头箭头重排，避免箭头与行序背离。
         QHeaderView *header = m_view->horizontalHeader();
         const int sortColumn = header != nullptr ? header->sortIndicatorSection() : -1;
         if (header != nullptr && sortColumn >= 0 && sortColumn < ETRAINTABLECOLUMNENDTOTAL) {
@@ -576,7 +576,7 @@ void TrainTableController::reconcileSortColumn()
         || !m_view->isColumnHidden(sortColumn)) {
         return;
     }
-    // L54/M12：席别列在精简模式被收起时，不能把排序箭头悄悄换成摘要列（摘要文本排序
+    // 席别列在精简模式被收起时，不能把排序箭头悄悄换成摘要列（摘要文本排序
     // 与席别数值排序语义不同）；迁到恒可见的“出发时间”列并保持升降序。
     int target = ESTARTTIMECOL;
     if (m_view->isColumnHidden(target)) {
@@ -606,7 +606,7 @@ void TrainTableController::restoreHeaderState(const QByteArray &state)
         return;
     }
     if (state.isEmpty()) {
-        // M12：无历史存档时同样落到出发时间，不回落第 0 列车次字典序。
+        // 无历史存档时同样落到出发时间，不回落第 0 列车次字典序。
         m_view->sortByColumn(ESTARTTIMECOL, Qt::AscendingOrder);
         return;
     }
@@ -676,7 +676,7 @@ void TrainTableController::applyColumnWidths()
             header->resizeSection(column, seatWidth);
         }
     }
-    // M17：摘要要装下“二等:有 一等:无 …”约 250–280px 内容；默认给到 280px，超出部分省略 + tooltip 全文。
+    // 摘要要装下“二等:有 一等:无 …”约 250–280px 内容；默认给到 280px，超出部分省略 + tooltip 全文。
     header->resizeSection(ESEATSUMMARYCOL, m_detailMode ? 0 : 280);
     header->resizeSection(EREMARKCOL, 96);
     applyStretchColumn();
@@ -697,7 +697,7 @@ void TrainTableController::setFilteredEmptyPlaceholder(const QStringList &active
         detail = tr("<br><span style=\"font-size:12px;\">生效筛选：%1</span>")
                      .arg(activeFilters.join(QStringLiteral(" · ")).toHtmlEscaped());
     }
-    // M31：去掉写死链接色，随主题 QPalette::Link 自动适配。
+    // 去掉写死链接色，随主题 QPalette::Link 自动适配。
     m_placeholder = tr("当前筛选条件下无车次%1<br><a href=\"adjustFilter\">调整筛选</a>")
                         .arg(detail);
     m_hasError = false;
@@ -726,7 +726,7 @@ void TrainTableController::settleResultTableOnFailure(const QString &message)
 
 void TrainTableController::setQueryPending()
 {
-    // #4：同条件刷新不再清空整张表。clearRows() 会删掉全部行、指纹和选中缓存，
+    // 同条件刷新不再清空整张表。clearRows() 会删掉全部行、指纹和选中缓存，
     // 回包后重建造成闪烁、滚动条跳动与选中态丢失；超时路径本就要求"保留上一轮结果"。
     // 查询条件真正变化（换站/换日期）时，MainWindow 的 selectionChanged 已显式
     // 调用 clearRows()，这里无需重复清表。表非空时占位文字不显示（updateEmptyState
@@ -777,7 +777,7 @@ bool TrainTableController::eventFilter(QObject *watched, QEvent *event)
                 return true;
             }
         } else if (key == Qt::Key_Escape) {
-            // M14：Esc 只清表格高亮，不再无提示清空整个抢票清单（含往轮保留）。
+            // Esc 只清表格高亮，不再无提示清空整个抢票清单（含往轮保留）。
             if (m_flowActive) {
                 return true;
             }
@@ -818,7 +818,7 @@ void TrainTableController::refreshSelectedRows()
     }
 
     const QIcon checkIcon = QApplication::style()->standardIcon(QStyle::SP_DialogApplyButton);
-    // H7：选中行高亮随主题切换，暗色下不再出现刺眼浅蓝亮条。
+    // 选中行高亮随主题切换，暗色下不再出现刺眼浅蓝亮条。
     const QBrush selectedBrush(app::theme::color(app::theme::ColorRole::TableSelectedBackground));
     // 逐格 setData 会给每个单元格 emit dataChanged 并使布局失效；批量选择一次
     // 刷新可到 300 行 × 19 列。屏蔽模型信号、关视图重绘，写完后只发一次覆盖
@@ -841,7 +841,7 @@ void TrainTableController::refreshSelectedRows()
             if (m_model->data(trainIndex, Qt::DecorationRole) != decoration) {
                 m_model->setData(trainIndex, decoration, Qt::DecorationRole);
             }
-            // P1-31：备注列"预订"按钮与抢票清单共用同一状态；已加入显示"已选"，
+            // 备注列"预订"按钮与抢票清单共用同一状态；已加入显示"已选"，
             // 让"单击高亮"与"加入清单"这两套选中态在行内也能一眼区分。
             const QModelIndex remarkIndex = m_model->index(row, EREMARKCOL);
             const QVariant selectedRole = isSelected ? QVariant(true) : QVariant(false);
@@ -870,7 +870,7 @@ void TrainTableController::toggleTrainAtRow(int row)
     if (row < 0) {
         return;
     }
-    // M15：运行图调整行不可加入抢票清单（双击/空格/备注按钮统一拦截）。
+    // 运行图调整行不可加入抢票清单（双击/空格/备注按钮统一拦截）。
     if (!isRowBookable(row)) {
         showRowWarning(tr("列车运行图调整，暂停发售，不能加入抢票清单"));
         return;
@@ -883,7 +883,7 @@ void TrainTableController::toggleTrainAtRow(int row)
 
 void TrainTableController::toggleTrain(const core::TrainIdentifyKey &key)
 {
-    // P1-3：抓票/排队期间冻结一切选择入口（双击、空格、备注按钮都汇入此处），
+    // 抓票/排队期间冻结一切选择入口（双击、空格、备注按钮都汇入此处），
     // 否则分析用实时选择、下单用冻结快照会分叉：双击取消唯一车次导致空转，
     // 双击新增不在确认框中的车次则被分析选中并下单。
     if (m_flowActive || key.isEmpty() || m_selection == nullptr) {
@@ -930,7 +930,7 @@ void TrainTableController::createRightMenu()
     m_rightMenu->addAction(unSelectAll);
     m_rightMenu->addAction(showStopStation);
     m_showStopStationAction = showStopStation;
-    // L11 / UI-2：停靠站查询在途、或多选时禁用并给出明确原因文案；
+    // 停靠站查询在途、或多选时禁用并给出明确原因文案；
     // 停靠站信息只作用于单行，多选时不再静默只查第一行。
     connect(m_rightMenu, &QMenu::aboutToShow, this, [this]() {
         const bool busy = m_stopStationBusyChecker && m_stopStationBusyChecker();
@@ -990,7 +990,7 @@ void TrainTableController::selectRows(bool add)
     keys.reserve(indexList.size());
     bool skippedInvalid = false;
     for (const QModelIndex &index : indexList) {
-        // M15：右键批量选中同样拒绝运行图调整行。
+        // 右键批量选中同样拒绝运行图调整行。
         if (!isRowBookable(index.row())) {
             skippedInvalid = true;
             continue;
@@ -1021,8 +1021,8 @@ void TrainTableController::selectRows(bool add)
 
 void TrainTableController::addTrainFromRemark(const QModelIndex &index)
 {
-    // P1-31：备注按钮与双击/空格同语义——已加入时点击即取消，未加入时点击加入。
-    // P1-3：抓票期间冻结入口（delegate 已禁用按钮，此处双保险）。
+    // 备注按钮与双击/空格同语义——已加入时点击即取消，未加入时点击加入。
+    // 抓票期间冻结入口（delegate 已禁用按钮，此处双保险）。
     if (!index.isValid()) {
         return;
     }

@@ -141,7 +141,7 @@ void UpdateManifestTest::versionCompareIsNumeric()
 }
 
 // 正式版必须大于同号 RC；RC 序号按数字比较而不是字符串（rc10 > rc9）。
-// 旧实现把 "-rcN" 当主版本段的后缀直接取数字前缀，三者全判相等。
+// 失效场景：把 "-rcN" 当主版本段的后缀直接取数字前缀，三者全判相等。
 void UpdateManifestTest::versionCompareKeepsRcSemantics()
 {
     QVERIFY(core::update::compareVersions(QStringLiteral("0.4.0"),

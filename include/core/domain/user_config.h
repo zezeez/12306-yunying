@@ -6,14 +6,14 @@
 // 用户的查询意图与登录身份。
 //
 // 这两项与「抢票策略」「候补设置」「通知」「支付」是不同领域的事，
-// 过去全挤在 data_types.h 里，改一个字段会连带重编二十多个文件。
+// 失效场景：全挤在 data_types.h 里，改一个字段会连带重编二十多个文件。
 // 现在按领域拆开，谁要用什么就包含什么。
 
 // 一次查询的出发地/到达地/日期。
 struct UserConfig {
     QString staFromName;
     QString staToName;
-    // 三字码由站名 + 站点目录推导，属于运行期派生状态；经 ConfigData::setStationCodes()
+    // 三字码由站名 + 站点目录推导，属于运行期派生状态；经 ConfigData::setStationCodes
     // 写入，没有配置键也不落盘。
     QString staFromCode;
     QString staToCode;

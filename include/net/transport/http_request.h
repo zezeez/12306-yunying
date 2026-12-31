@@ -21,9 +21,9 @@ using Headers = QList<Header>;
 enum class Method { Get, Post };
 // 单 QNAM 下的请求级 Cookie 作用域。历史上用第二个 QNAM + 空 Jar 实现"匿名"，
 // Jar 合并后隔离下沉到这里：manager 只有一套，按请求决定带哪些 Cookie。
-//   Full:    带 CookieJar 里匹配该 URL 的全部 Cookie（普通请求、下单）。
-//   Session: 只带容器会话 Cookie（JSESSIONID），过滤登录态——登录态下的匿名查询。
-//   None:    完全不带 Cookie（公网 IP、升级包、支付网关）。
+// Full: 带 CookieJar 里匹配该 URL 的全部 Cookie（普通请求、下单）。
+// Session: 只带容器会话 Cookie（JSESSIONID），过滤登录态——登录态下的匿名查询。
+// None: 完全不带 Cookie（公网 IP、升级包、支付网关）。
 // 注意：余票查询绝不能用 None，那会丢 JSESSIONID 并被 302 到 error.html。
 enum class CookieScope { Full, Session, None };
 // Page: 走页面基准生成 Origin/Referer（普通请求与余票查询）；
@@ -39,7 +39,7 @@ constexpr int kMaxRedirects = 5;
 
 // 用户设置 → 查询 Cookie 作用域。只有 Full/Session 两种：匿名查询开关只过滤
 // 登录态 Cookie，不会关掉 JSESSIONID，否则查询会被 302 到 error.html。
-// R1-B5.3：Session 的 JSESSIONID 只能来自匿名快照；快照缺失时传输层失败关闭，
+// .3：Session 的 JSESSIONID 只能来自匿名快照；快照缺失时传输层失败关闭，
 // 绝不回退到 Jar 里的登录值。快照由匿名引导请求（anonymousSessionBootstrap）
 // 显式建立，它是查询侧唯一允许用 None 访问 LEFTTICKETINIT 的路径。
 inline CookieScope queryCookieScope(bool anonymousQuery)
@@ -82,8 +82,8 @@ struct HttpRequest {
     int transferTimeoutMs = 10000;
 
     // 可选的当前活动 reply 句柄：随重定向链按 shared_ptr 传递，每跳由
-    // HttpTransport::send() 更新。需要"取消当前请求"的调用方（余票查询）用它
-    // abort 到真正的活动 hop，而不是 send() 同步返回的首发 reply。
+    // HttpTransport::send 更新。需要"取消当前请求"的调用方（余票查询）用它
+    // abort 到真正的活动 hop，而不是 send 同步返回的首发 reply。
     RequestHandlePtr handle;
 
     // 普通请求：带页面 Referer 与 Cookie。
@@ -119,8 +119,8 @@ struct HttpRequest {
     // 是容器会话标识，不是登录态：未登录时由 leftTicket/init、login/conf 下发。
     //
     // scope 只能是 Full 或 Session：
-    //   Full    带全部 Cookie（含登录态），默认；
-    //   Session 只带 JSESSIONID，实现"登录状态下的匿名查询"（用户设置项开启时）。
+    // Full 带全部 Cookie（含登录态），默认；
+    // Session 只带 JSESSIONID，实现"登录状态下的匿名查询"（用户设置项开启时）。
     // 绝不能传 None——丢掉 JSESSIONID 会直接回到 error.html。
     static HttpRequest query(const QUrl &url, Headers headers = {},
                              CookieScope scope = CookieScope::Full)
@@ -132,7 +132,7 @@ struct HttpRequest {
         return r;
     }
 
-    // R1-B5.3：匿名会话引导。只在组合根确认「匿名查询已开启且快照为空」时发，
+    // .3：匿名会话引导。只在组合根确认「匿名查询已开启且快照为空」时发，
     // 目标是 LEFTTICKETINIT——该端点会下发新的匿名 JSESSIONID。
     // Cookie=None：必须零 Cookie，绝不能像 initLoginCookie 那样带出持久化登录态；
     // Referer=Page：该端点要求页面基准；RTT 不进样本（引导不是业务请求）。

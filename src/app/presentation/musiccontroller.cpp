@@ -25,7 +25,7 @@ MusicController::MusicController(const ConfigData *config, QObject *parent)
 
     m_stopTimer = new QTimer(this);
     m_stopTimer->setSingleShot(true);
-    // T10：到点只停止，不通过 toggle() 重新起播；出错时同步停掉自动停止定时器。
+    // 到点只停止，不通过 toggle() 重新起播；出错时同步停掉自动停止定时器。
     connect(m_stopTimer, &QTimer::timeout, this, &MusicController::stopMusic);
 
     // 解码/源错误：只在确实处于播放态时上报。构造期不预加载音源，避免首次启动
@@ -117,7 +117,7 @@ bool MusicController::play()
                                 .arg(musicFile));
         return false;
     }
-    // F27：本地文件路径必须按 fromLocalFile 构造 URL；QUrl(路径) 会把 Windows
+    // 本地文件路径必须按 fromLocalFile 构造 URL；QUrl(路径) 会把 Windows
     // 盘符当 scheme、中文/空格路径不编码，导致播放失败。
     const QUrl fileUrl = QUrl::fromLocalFile(musicFile);
     if (m_player->source() != fileUrl) {

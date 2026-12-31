@@ -14,7 +14,7 @@
 // 算法说冻结了"这种对不上的情况。
 //
 // 这里是纯值类型：不继承 QObject、没有 QTimer、没有信号。1Hz 的超时推进
-// 由 net 层的 NetworkStack 驱动，每拍调用 tick()。线程亲和性因此留在
+// 由 net 层的 NetworkStack 驱动，每拍调用 tick。线程亲和性因此留在
 // 构造计时器的网络线程，core 不隐式携带"必须在哪个线程使用"的约束。
 class FrozenTrain
 {

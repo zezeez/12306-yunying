@@ -32,12 +32,12 @@ class PaySettingsPage;
 
 // 设置对话框：现在只做编排，不再自己建控件。
 //
-// 六个页签的内容以前全挤在这个类里（1300 多行、八十多个 connect），改一个
-// 页签要在同一个文件里翻另外五个。现在拆成 app::SettingsPage 的六个分区
-// 类，本类只剩三件事：
-//   * 持有全设置页共用的那一个 ConfigService 与 ConfigData；
-//   * 建好六个分区并挂到页签上；
-//   * 把对外的几个窄接口转发给对应分区。
+// 六个页签的内容分别由 app::SettingsPage 的六个分区类承载，不再全挤在
+// 本类里（否则改一个页签要在 1300 多行、八十多个 connect 里翻另外五个）。
+// 本类只剩三件事：
+// * 持有全设置页共用的那一个 ConfigService 与 ConfigData；
+// * 建好六个分区并挂到页签上；
+// * 把对外的几个窄接口转发给对应分区。
 class SettingDialog : public QDialog
 {
     Q_OBJECT
@@ -52,11 +52,11 @@ public:
     // 邮件/微信通知/候补结束这几类网络事件由各设置分区自己订阅。
     void wireServiceEvents();
 
-    // M6：定时抢票排队/抢票中同步设置页锁定提示。
+    // 定时抢票排队/抢票中同步设置页锁定提示。
     void setGrabFixedTimeLocked(bool pending, bool grabbing);
 
 public slots:
-    // L78：Close/X/Esc 三路汇聚点，统一保存窗口几何与上次页签。
+    // Close/X/Esc 三路汇聚点，统一保存窗口几何与上次页签。
     void done(int result) override;
 
     // 清单里的「编辑」请求：直接落到对应页签并打开窗口。
@@ -74,7 +74,7 @@ public slots:
     // 地域 DNS 解析提示（已在界面线程）：显示到 CDN 设置页。
     void showRegionDnsResult(const QString &message);
 
-    // M-7：CDN 配置应用的真实终态（已在界面线程）：显示到 CDN 设置页。
+    // CDN 配置应用的真实终态（已在界面线程）：显示到 CDN 设置页。
     void showCdnApplyResult(const net::CdnApplyResult &result);
 
     // 启动完成后为下拉框内尚未带位置的条目（含从配置恢复的首项）补查一次位置。
@@ -84,10 +84,10 @@ signals:
     // 时间服务器变更后请求主窗口重新对时（应用级动作，不归设置页做）。
     void timeSyncRequested();
 
-    // #12：外观主题切换（light/dark/system）转发自一般设置页。
+    // 外观主题切换（light/dark/system）转发自一般设置页。
     void appearanceThemeChanged(const QString &mode);
 
-    // L-20：关闭 CDN 时取消在途 DNS 解析。
+    // 关闭 CDN 时取消在途 DNS 解析。
     void cdnDnsCancelRequested();
 
     // 候补/支付开关变了：主窗口据此刷新抢票清单里的只读状态。
@@ -114,11 +114,11 @@ signals:
 protected:
     // 记住窗口尺寸与上次打开的页签；设置本身是即时保存的。
     void closeEvent(QCloseEvent *event) override;
-    // M-11/M-12：重新打开时清理上次残留的「正在获取…」文案。
+    // 重新打开时清理上次残留的「正在获取…」文案。
     void showEvent(QShowEvent *event) override;
 
 private:
-    // M27：X/Esc/关闭共用的 CDN 未应用确认，返回 true 表示允许关闭。
+    // X/Esc/关闭共用的 CDN 未应用确认，返回 true 表示允许关闭。
     bool confirmUnappliedCdn();
     void commitAllPendingEdits();
     // 配置写入仍只有 ConfigService 一个入口；六个分区共用这一个实例，
@@ -140,7 +140,7 @@ private:
     // 左侧分类用列表实现：QTabWidget::West 会把页签文字竖排，列表则天然横排。
     // QTabWidget 只负责承载各分区页面与切换逻辑，它的 tabBar 不显示。
     QListWidget *m_categoryList = nullptr;
-    // M27：closeEvent 与 done(Rejected) 共用确认，用户点「仍要关闭」后避免二次弹框。
+    // closeEvent 与 done(Rejected) 共用确认，用户点「仍要关闭」后避免二次弹框。
     bool m_cdnCloseConfirmed = false;
     QLabel *m_saveStatusLabel = nullptr;
     QTimer *m_saveStatusTimer = nullptr;

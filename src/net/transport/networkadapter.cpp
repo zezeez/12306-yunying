@@ -41,7 +41,7 @@ bool isSessionCookie(const QNetworkCookie &cookie)
     return cookie.name().compare("JSESSIONID", Qt::CaseInsensitive) == 0;
 }
 
-// F26：与重定向白名单同源的精确主机表。不使用后缀匹配，
+// 与重定向白名单同源的精确主机表。不使用后缀匹配，
 // 避免 evil-12306.cn 之类的域名拿到匿名 JSESSIONID。
 bool defaultSessionCookieHostAllowed(const QString &host)
 {
@@ -79,7 +79,7 @@ void NetworkAdapter::setHeaders(QNetworkRequest &request, const QUrl &url,
     const QList<QNetworkCookie> cookieList = cookieJar->cookiesForUrl(url);
 
     if (cookies == net::http::CookieScope::Session) {
-        // R1-B5.3：Session 只认匿名快照。快照为空时失败关闭——不拼 Cookie 头，
+        // .3：Session 只认匿名快照。快照为空时失败关闭——不拼 Cookie 头，
         // 更不从 cookieList 回退到 Jar 里的登录 JSESSIONID。记住登录重启后
         // captureAnonymousSession() 必然拒绝，旧回退会让第一发查询落在登录会话上。
         // 这里只记一次诊断，引导失败/网络错误由 HttpTransport 分别记录。
@@ -91,7 +91,7 @@ void NetworkAdapter::setHeaders(QNetworkRequest &request, const QUrl &url,
             }
             return;
         }
-        // F26：即使快照存在，也只能发给 12306 主机；跨主机请求宁可不带 Cookie。
+        // 即使快照存在，也只能发给 12306 主机；跨主机请求宁可不带 Cookie。
         const SessionCookieHostAllowed &allowed = m_sessionCookieHostAllowed
             ? m_sessionCookieHostAllowed
             : SessionCookieHostAllowed(defaultSessionCookieHostAllowed);
@@ -159,7 +159,7 @@ void NetworkAdapter::preconnect(const QUrl &url)
     }
     if (url.scheme().compare(QStringLiteral("https"), Qt::CaseInsensitive) == 0) {
         // 与业务 HTTPS 请求保持相同的 ALPN 候选（HTTP/2 优先、回退 HTTP/1.1），
-        // 让预热建立的连接缓存键与后续真实请求一致，T0 首查可直接复用。
+        // 让预热建立的连接缓存键与后续真实请求一致， 首查可直接复用。
         // QNAM 只有在 SSL 配置的 ALPN 候选包含 h2 时才为 preconnect-https 打开
         // HTTP/2（与普通 https 请求默认允许 h2 的行为一致），连接缓存键才会命中。
         QSslConfiguration ssl = QSslConfiguration::defaultConfiguration();

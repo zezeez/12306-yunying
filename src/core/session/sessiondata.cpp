@@ -68,11 +68,11 @@ void SessionData::clearPassengers()
 
 void SessionData::clearSessionState()
 {
-    // N36：只清账号相关的共享数据；车站码表是跨账号的本地目录缓存，保留。
+    // 只清账号相关的共享数据；车站码表是跨账号的本地目录缓存，保留。
     clearPassengers();
     apptk.clear();
     uamtk.clear();
-    // R2-P1-10：会话作废，递增代次。发起时冻结旧 epoch 的跨域异步回包
+    // 会话作废，递增代次。发起时冻结旧 epoch 的跨域异步回包
     // （乘车人/保活/STUN）在入口比对时发现失配，会被丢弃。
     m_sessionEpoch.invalidate();
 }

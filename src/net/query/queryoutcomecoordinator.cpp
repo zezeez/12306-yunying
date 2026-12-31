@@ -79,7 +79,7 @@ void QueryOutcomeCoordinator::dispatch(const core::analysis::FlowCommands &comma
     if (!m_active || (m_isActive && !m_isActive())) {
         return;
     }
-    // 顺序与原来的 presenter 一致：候补优先时先候补，否则先选车。
+    // 顺序与既有 presenter 约定一致：候补优先时先候补，否则先选车。
     if (commands.candidateFirst) {
         runCandidate(commands);
         runSubmit(commands);

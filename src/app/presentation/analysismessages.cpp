@@ -133,7 +133,7 @@ QStringList analysisMessages(const core::analysis::AnalysisResult &result)
                                 .arg(event.trainCode, event.seatName));
             break;
         case AnalysisEvent::Kind::PassengerIdentityAmbiguous:
-            // P1-6：乘客身份无法唯一匹配，整条已跳过；明确提示而非静默漏人。
+            // 乘客身份无法唯一匹配，整条已跳过；明确提示而非静默漏人。
             messages.append(_("乘车人身份无法唯一识别，已跳过：%1").arg(event.detail));
             break;
         case AnalysisEvent::Kind::PassengerTypeNotAllowed:
@@ -153,7 +153,7 @@ QStringList analysisMessages(const core::analysis::AnalysisResult &result)
 QStringList candidateMessages(const core::analysis::CandidateResult &result)
 {
     QStringList messages;
-    // T11：按轮聚合并去重（车次×席别）。原实现逐条 postLog，10 趟×2–3 席
+    // 按轮聚合并去重（车次×席别）。失效场景：逐条 postLog，10 趟×2–3 席
     // 会每轮刷 20–30 行完全相同的内容，既淹没下单/提交日志又快速填满
     // 5000 行日志窗口，放大高亮与过滤重放成本。
     QStringList skippedPairs;
@@ -187,7 +187,7 @@ QString midStationMessage(const net::MidStationNotice &notice)
         message.append(_("%1余票%2%3%4，")
                            .arg(seat.first, open, ticketText(seat.second), close));
     }
-    // C4：负数表示"比到达站多买的站数"，文案必须取绝对值，不能显示"多买 -N 站"。
+    // 负数表示"比到达站多买的站数"，文案必须取绝对值，不能显示"多买 -N 站"。
     if (notice.extraStations < 0) {
         message.append(_("比到达站 %1 %2多买 %3 站%4，")
                            .arg(notice.midStation, open)

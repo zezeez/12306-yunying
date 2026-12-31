@@ -24,15 +24,15 @@
 // 界面只认识这个类，不认识 QueryTicket；QueryTicket 继承它并 emit 这些信号。
 //
 // 线程契约（显式写在这里，调用点不再靠猜）：
-//   * 网络线程：所有命令入口。界面必须经 NetworkExecutor::post() 投递，
-//     实现内部各方法都会校验线程归属，release 下也不会静默跨线程执行；
-//   * A2：tryBeginTicketQuery() / isTicketQueryInFlight() 虽只碰原子量，
-//     已退化为 net 内部执行期状态与测试探针——GUI 单飞名额由 app 侧
-//     QuerySessionController 持有，界面代码不得直调这两个方法；
-//   * F34：两处 single-flight 是刻意的双层防御，不是重复实现：app 侧名额
-//     决定"要不要发这一轮"，net 侧原子量决定"这一条命令能否真的执行"。
-//     两者职责不同，禁止把任一侧改成对另一侧的远程查询。
-//   * 所有信号都以 QueuedConnection 语义跨到界面线程（载荷是 core 值类型）。
+// * 网络线程：所有命令入口。界面必须经 NetworkExecutor::post 投递，
+// 实现内部各方法都会校验线程归属，release 下也不会静默跨线程执行；
+// * ：tryBeginTicketQuery / isTicketQueryInFlight 虽只碰原子量，
+// 已退化为 net 内部执行期状态与测试探针——GUI 单飞名额由 app 侧
+// QuerySessionController 持有，界面代码不得直调这两个方法；
+// * ：两处 single-flight 是刻意的双层防御，不是重复实现：app 侧名额
+// 决定"要不要发这一轮"，net 侧原子量决定"这一条命令能否真的执行"。
+// 两者职责不同，禁止把任一侧改成对另一侧的远程查询。
+// * 所有信号都以 QueuedConnection 语义跨到界面线程（载荷是 core 值类型）。
 //
 // 载荷一律是 core 里的值类型：协议回包在 net 层就解包成有名字的字段，
 // 界面不再自己摸字符串键。
@@ -45,7 +45,7 @@ public:
 
     virtual void leftTicketInit() = 0;
     // 网络线程入口：预热余票接口所在主机（kyfw）的连接缓存，不发送业务请求。
-    // 定时抢票在开售前几秒调用，避免 T0 首轮查询还要现做 TCP+TLS 握手。
+    // 定时抢票在开售前几秒调用，避免 首轮查询还要现做 TCP+TLS 握手。
     virtual void preconnectTicketHost() = 0;
     // 发起一轮余票查询。正常路径由 app 侧 QuerySessionController 先占位；
     // input 是界面在发起查询时冻结的分析输入（选择、配置与代次）；
@@ -53,13 +53,13 @@ public:
     virtual void queryTicket(const core::analysis::AnalysisRequest &input) = 0;
     // NET_THREAD_EXEMPT：任意线程可调用（实现只碰原子量），不是网络命令。
     // 同步占用"一轮余票查询"的名额；成功返回 true，调用方随后必须投递
-    // queryTicket()；返回 false 表示已有一轮在途或已被占用。
+    // queryTicket；返回 false 表示已有一轮在途或已被占用。
     // 界面必须在推进代次之前完成占位：只读在途标志存在竞态窗口——两次
     // 快速触发（双击、定时器与手点重合）都可能在网络线程启动前读到"空闲"，
     // 后一次仍会推进代次并被网络侧丢弃，结果被 presenter 当成过期结果。
     virtual bool tryBeginTicketQuery() = 0;
     // 网络线程入口：放弃当前这轮余票查询，abort 在途请求并释放单飞名额。
-    // 界面须经 NetworkExecutor::post() 投递；迟到的回包会被忽略，不会
+    // 界面须经 NetworkExecutor::post 投递；迟到的回包会被忽略，不会
     // 再触发分析或更新表格。
     virtual void cancelTicketQuery() = 0;
     // 任意线程可读：当前是否有一轮余票查询已占位或在途。
@@ -71,7 +71,7 @@ public:
     // 起售时间/临客时刻已拆分为独立子域 ISaleTimeService（见 net/contracts/isaletimeservice.h）。
     // 经停/中间站查询的重启入口：界面只表达「用这组选择重新开始」，
     // 具体由谁执行（MidTrainQuery）由组合根接线，查票域不认识它。
-    // 网络线程入口：界面经 NetworkExecutor::post() 投递（与其它命令一致），
+    // 网络线程入口：界面经 NetworkExecutor::post 投递（与其它命令一致），
     // 实现不再自我转线程——否则接口上"可以直接调"与"必须投递"两种理解并存。
     virtual void restartMidStationQuery(const QList<core::TrainIdentifyKey> &selectedTrains,
                                         const QMap<QString, QString> &trainNoMap,
@@ -84,16 +84,16 @@ signals:
     void ticketAnalysisReady(const core::analysis::TicketQueryAnalysis &analysis);
     // 经停站表已就绪。
     void stopStationResultReceived(const core::StopStationTable &table);
-    // P1-18：停靠站查询失败（HTTP/协议错误）的事实，供界面非模态提示。
+    // 停靠站查询失败（HTTP/协议错误）的事实，供界面非模态提示。
     void stopStationFailed(const QString &reason);
     // 结构化反馈：发送方给出严重程度与可否重试，界面据此决定落点，
     // 不再用中文关键字猜测"这是不是错误"。
     //
-    // 评审 M2：查询失败与乘车人提示是两种语义，不能共用 infoMessage——
+    // 查询失败与乘车人提示是两种语义，不能共用 infoMessage——
     // GUI 曾把每条 infoMessage 都当作本轮查询结束并停掉看门狗，导致查询
     // 在途时的乘车人提示误停超时保护。拆成两个信号后，只有 queryFailed
     // 才允许 settle/清忙态。
-    // F10：失败事实必须携带本轮 generation；界面用 QuerySessionController::settle(gen)
+    // 失败事实必须携带本轮 generation；界面用 QuerySessionController::settle(gen)
     // 校验身份，旧轮失败不得结算新轮（成功路径的 analysis.generation 同理）。
     void queryFailed(quint64 generation, const core::FeedbackMessage &message);
     // 收敛：回包分析完成后，网络线程直接从冻结输入组装出下单/候补/补查命令，

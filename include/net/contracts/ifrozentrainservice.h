@@ -14,9 +14,9 @@
 // 实现、代理与测试替身只覆盖这 3 个命令 + 1 条信号。
 //
 // 线程契约：
-//   * 三个命令入口只能在网络线程执行，界面经 NetworkExecutor::post() 投递；
-//   * frozenTrainsUpdated 在网络线程 emit，载荷是值快照（键=结构化车次身份，
-//     值=剩余冻结秒数），界面用 QueuedConnection 接收；空表也会发空 Map 供清空界面。
+// * 三个命令入口只能在网络线程执行，界面经 NetworkExecutor::post 投递；
+// * frozenTrainsUpdated 在网络线程 emit，载荷是值快照（键=结构化车次身份，
+// 值=剩余冻结秒数），界面用 QueuedConnection 接收；空表也会发空 Map 供清空界面。
 class IFrozenTrainService : public QObject
 {
     Q_OBJECT

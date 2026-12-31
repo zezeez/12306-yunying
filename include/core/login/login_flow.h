@@ -28,7 +28,7 @@ void fillLocalLoginParams(RequestParams &params, const QString &userName,
 
 // 统一认证登录：/passport/web/login 的密码与 JS 一致——'@' + SM4-ECB(明文) 再整体
 // 表单编码，并补齐 sessionId/sig/if_check_slide_passcode_token/scene/checkMode/randCode
-// 空字段（N26 修复前发的是明文，且缺这些字段）。
+// 空字段（失效场景：发的是明文，且缺这些字段）。
 void fillUamLoginParams(RequestParams &params, const QString &userName,
                         const QString &plainPassword);
 

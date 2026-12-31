@@ -64,10 +64,10 @@ QNetworkReply *RedirectReplayer::replay(const QUrl &url, const HttpRequest &requ
     HttpRequest next = request;
     next.url = url;
     next.redirectPolicy.redirectCount = request.redirectPolicy.redirectCount + 1;
-    // 与原实现一致：重放请求重新计时（匿名探测的首发不计样本，重放计）。
+    // 与既有约定一致：重放请求重新计时（匿名探测的首发不计样本，重放计）。
     next.rtt = RttMode::Sample;
     // 返回值是一等公民：重放出来的 reply 就是当前活动的 hop，调用方据此
-    // 追踪/取消真正的在途请求（评审 H1）。handle 随 next 一起传下去，send()
+    // 追踪/取消真正的在途请求。handle 随 next 一起传下去，send()
     // 内部也会更新它，两条路径指向同一 reply。
     return m_resender(next, business);
 }

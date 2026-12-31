@@ -40,7 +40,7 @@ public:
 
 protected:
     void mousePressEvent(QMouseEvent *ev) override;
-    // P0-9：自绘可点控件补键盘可达性——焦点可见 + Space/Enter 触发，
+    // 自绘可点控件补键盘可达性——焦点可见 + Space/Enter 触发，
     // 与真实按钮的交互契约对齐（点击槽都忽略坐标，键盘传 -1 即可）。
     void keyPressEvent(QKeyEvent *ev) override;
 Q_SIGNALS:
@@ -59,7 +59,7 @@ public:
 protected:
     void mousePressEvent(QMouseEvent *ev) override;
     void keyPressEvent(QKeyEvent *ev) override;
-    //virtual void paintEvent(QPaintEvent* event) override;
+    // virtual void paintEvent(QPaintEvent* event) override;
 
 private:
     QLabel checkedIndicator;
@@ -86,7 +86,7 @@ public:
     QGridLayout *layout();
     void setAreaSelected(int area);
     int areaSelected() const;
-    // L64：按 areaSel 统一刷新各格勾选图、selected 属性与 accessibleDescription。
+    // 按 areaSel 统一刷新各格勾选图、selected 属性与 accessibleDescription。
     void syncSelectionState();
 
 Q_SIGNALS:
@@ -97,8 +97,8 @@ private:
     int width;
     int height;
     int areaSel;
-    // 布局必须堆分配并由本 widget 经 setLayout 掌握所有权：旧实现是值成员，
-    // 却被 addLayout() 交给 Qt 布局树，布局析构时会对内嵌对象地址调用
+    // 布局必须堆分配并由本 widget 经 setLayout 掌握所有权。失效场景：是值成员，
+    // 却被 addLayout 交给 Qt 布局树，布局析构时会对内嵌对象地址调用
     // operator delete，触发 RtlValidateHeap 堆损坏（0xc0000374）。
     QGridLayout *gridlayout = nullptr;
     QList<CheckedLabel *> areaList;

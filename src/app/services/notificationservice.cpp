@@ -51,7 +51,7 @@ NotificationService::NotificationService(net::NetworkExecutor *executor,
                     return QString(_("邮件通知发送失败，错误详情%1").arg(reason));
                 }();
                 emitMailStatus(success ? DeliveryState::Success : DeliveryState::Failure, status);
-                // I82：成功/失败摘要始终写日志；出票通知期间再汇总给主窗口。
+                // 成功/失败摘要始终写日志；出票通知期间再汇总给主窗口。
                 reportDelivery(QStringLiteral("邮件"), success, status);
                 if (!errorDetail.isEmpty()) {
                     // 显式走 this->：成员 log() 与日志总线类型同名，不加限定
@@ -110,9 +110,9 @@ QString NotificationService::ticketedMessage(const core::notify::TicketedNotice 
                                              bool activePay)
 {
     if (notice.kind == core::notify::TicketedKind::Candidate) {
-        // PAY-M4：无论 activePay 开关如何都保留支付截止提醒。此前开关为 true 时
-        // 删掉提醒，但自动唤起支付可能失败/被静默吞掉（PAY-H1），用户既没看到
-        // 支付页也没被提醒，候补单 30 分钟后自动取消。提醒是安全兜底，不该随
+        // 无论 activePay 开关如何都保留支付截止提醒：自动唤起支付可能失败/
+        // 被静默吞掉，若再删掉提醒，用户既没看到支付页也没被提醒，
+        // 候补单 30 分钟后自动取消。提醒是安全兜底，不得随
         // 「是否自动打开支付页」这一实时口径变化。activePay 参数保留仅为接口兼容。
         (void)activePay;
         return QCoreApplication::translate(
@@ -190,12 +190,12 @@ QString NotificationService::ticketedMailHtml(const core::notify::TicketedNotice
 
 void NotificationService::sendTicketedNotification(const core::notify::TicketedNotice &notice)
 {
-    // I82：打开出票通知投递窗口，渠道结果才能汇总到主窗口成功横幅。
+    // 打开出票通知投递窗口，渠道结果才能汇总到主窗口成功横幅。
     // 30s 兜底关闭窗口，避免某渠道回执丢失后影响后续测试发送。
     const bool wxEnabled = m_config->notifySetting.wxNotify.enable
         && !m_config->notifySetting.wxNotify.sendKey.isEmpty();
     const bool mailEnabled = m_config->notifySetting.emailNotify.notifyEmailEnable;
-    // M11：只把「已启用」的渠道纳入投递窗口；未启用渠道不报「发送失败」，
+    // 只把「已启用」的渠道纳入投递窗口；未启用渠道不报「发送失败」，
     // 而以中性提示引导去设置。
     m_ticketedDelivery = wxEnabled || mailEnabled;
     m_ticketedChannels.clear();
@@ -393,7 +393,7 @@ void NotificationService::onWxNotifyStatus(const core::WxNotifyStatus &status)
     }
     if (!status.hasStatus) {
         // 服务端没给状态内容：状态未知，不当成失败，但也不能静默返回——
-        // 界面测试按钮在等回执，必须给出“已提交未确认”的可见状态并释放按钮（M26）。
+        // 界面测试按钮在等回执，必须给出“已提交未确认”的可见状态并释放按钮。
         const QString message = _("已提交，未能确认送达状态");
         emit wxNotifyStatus(message);
         reportDelivery(QStringLiteral("微信"), false, message);

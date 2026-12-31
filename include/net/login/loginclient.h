@@ -48,7 +48,7 @@ public:
     core::loginflow::LoginFlowState loginFlowState() const override;
 
 private:
-    // A6：网络线程入口守卫（委托 ProtocolClient 基类）。
+    // 网络线程入口守卫（委托 ProtocolClient 基类）。
     bool requireNetworkThread(const char *entry) const;
 
     using LoginFlowState = core::loginflow::LoginFlowState;
@@ -110,7 +110,7 @@ private:
     // 扫码轮询定时器：随本对象活在协议线程，节奏由状态机的 Schedule/Cancel 动作
     // 决定；主线程卡顿、标签页切换都不再改变探测间隔。
     QTimer m_qrPollTimer;
-    // N18/N30：取码退避定时器。原来是未追踪的 QTimer::singleShot，切页/注销/
+    // 取码退避定时器。失效场景：是未追踪的 QTimer::singleShot，切页/注销/
     // 新一轮登录都无法取消，陈旧回调会把 RetryQr 注入无关状态。改为成员定时器，
     // 在 beginRound/cancelQrPoll/exitQrPolling/logout/终态统一 stop。
     QTimer m_qrRetryTimer;
@@ -119,7 +119,7 @@ private:
     void cancelQrRetry();
     // 每次发出 checkqr 递增；暂停/离开扫码态也递增，使在途回包成为迟到回包。
     core::flow::RoundToken m_qrPoll;
-    // F02：登录轮次代次。beginRound（新一轮登录）/logout 时递增；每个属于
+    // 登录轮次代次。beginRound（新一轮登录）/logout 时递增；每个属于
     // 登录流程的请求在发送时冻结当前代次，回包到达时若代次已变说明已被新轮
     // 抢占，直接丢弃，避免上一轮迟到回包推进新一轮状态机。
     core::flow::RoundToken m_round;

@@ -25,7 +25,7 @@ LoginVerdict judgePasswordPrecheckReply(bool replyOk, int resultCode, int loginC
     }
     switch (loginCheckCode) {
     case 0:
-        // 前置校验通过 ≠ 已登录：必须去提交 web/login（N26）。
+        // 前置校验通过 ≠ 已登录：必须去提交 web/login。
         return LoginVerdict::UamPrechecked;
     case 1:
     case 2:
@@ -297,7 +297,7 @@ LoginFlow::LoginFlow()
     addTransition(LoginSubmittingSms, LoginFlowEvent::Succeeded, LoginEstablishingSession);
     addTransition(LoginWaitingSms, LoginFlowEvent::SmsRequested, LoginWaitingSms);
     addTransition(LoginWaitingSms, LoginFlowEvent::BeginSms, LoginSubmittingSms);
-    // H4：用户从短信页返回密码登录/关闭登录框时退出等待短信态回 Idle，
+    // 用户从短信页返回密码登录/关闭登录框时退出等待短信态回 Idle，
     // 否则 BeginPassword/BeginQr 在 WaitingSms 态无出边，本会话无法再登录。
     addTransition(LoginWaitingSms, LoginFlowEvent::ExitSms, LoginIdle);
     addTransition(LoginSubmittingSms, LoginFlowEvent::ExitSms, LoginIdle);
@@ -314,7 +314,7 @@ LoginFlow::LoginFlow()
     // 离开扫码态的边（成功/失效/刷新）由 net 层动作停表并作废在途回包。
     addTransition(LoginPollingQr, LoginFlowEvent::ScheduleQrPoll, LoginPollingQr);
     addTransition(LoginPollingQr, LoginFlowEvent::CancelQrPoll, LoginPollingQr);
-    // P1-5：离开扫码页 → Idle，入口动作（BeginPassword/BeginSms）才有边可达。
+    // 离开扫码页 → Idle，入口动作（BeginPassword/BeginSms）才有边可达。
     // 与 QrExpired 同样落到 Idle，语义不同：ExitQr 是用户主动切页，不发失败提示。
     addTransition(LoginPollingQr, LoginFlowEvent::ExitQr, LoginIdle);
     addTransition(LoginFetchingQr, LoginFlowEvent::ExitQr, LoginIdle);

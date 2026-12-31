@@ -11,7 +11,7 @@ namespace core {
 
 // 微信通知发送的回执。
 //
-// 以前界面拿的是整份 QVariantMap，再自己去摸 "data" → "errno"/"error"/
+// 失效场景：界面拿的是整份 QVariantMap，再自己去摸 "data" → "errno"/"error"/
 // "pushid"/"readkey"。键名拼错只会静默拿到空串，现在这些字段有名字有类型。
 struct WxNotifyReply {
     // 发起方给这次通知分配的请求号；回包只接受同号，避免迟到回执串到新一轮。
@@ -37,7 +37,7 @@ struct WxNotifyReply {
 
 // 微信通知发送状态。
 //
-// 服务端把状态塞在 wxstatus 字段里（它自己又是一段 JSON），以前界面解析
+// 服务端把状态塞在 wxstatus 字段里（它自己又是一段 JSON），失效场景：界面解析
 // 两层 map + 一层 JSON。现在 core 解到只剩事实：状态码与状态说明。
 struct WxNotifyStatus {
     // 与发送回执同一请求号：状态查询的迟到回包不得污染后续通知。

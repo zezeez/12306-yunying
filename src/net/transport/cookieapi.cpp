@@ -53,7 +53,7 @@ CookieAPI::~CookieAPI()
     if (m_saveTimer) {
         m_saveTimer->stop();
     }
-    // #21：仅在确有未落盘变更时补写，避免每次退出都无条件序列化+写盘。
+    // 仅在确有未落盘变更时补写，避免每次退出都无条件序列化+写盘。
     if (m_dirty) {
         save();
     }
@@ -65,8 +65,8 @@ QByteArray CookieAPI::serialize(const QList<QNetworkCookie> &cookieList)
     QString savedDomain;
     bool hasDomainLine = false;
     for (const QNetworkCookie &cookie : cookieList) {
-        // P1-8：保留 Qt 规范化后的原始 domain（父域带前导点 ".12306.cn"）。
-        // 旧实现剥掉前导点、加载时也不 normalize，导致父域 Cookie 重启后退化为
+        // 保留 Qt 规范化后的原始 domain（父域带前导点 ".12306.cn"）。
+        // 失效场景：剥掉前导点、加载时也不 normalize，导致父域 Cookie 重启后退化为
         // host-only "12306.cn"，cookiesForUrl("kyfw.12306.cn") 不再命中。
         // 前导点是区分「父域 Cookie」与「host-only Cookie」的唯一信息，必须落盘保留。
         QString domain = cookie.domain();
@@ -93,8 +93,8 @@ QByteArray CookieAPI::snapshot() const
 
 void CookieAPI::markDirtyIfChanged() const
 {
-    // #21：只做一次序列化（修改后的快照），与上次落盘快照比较。
-    // 旧实现在每次修改前后各序列化一次，这里省掉修改前那次。
+    // 只做一次序列化（修改后的快照），与上次落盘快照比较。
+    // 失效场景：在每次修改前后各序列化一次，这里省掉修改前那次。
     const QByteArray now = snapshot();
     if (now == m_lastSavedSnapshot) {
         return;
@@ -236,7 +236,7 @@ bool CookieAPI::captureAnonymousSession()
     // 已有登录态 Cookie 时，Jar 里的 JSESSIONID 是登录成功后换发的值，
     // 不能冒充匿名会话快照。
     for (const QNetworkCookie &cookie : cookies) {
-        // #21：compare(CaseInsensitive) 不产生 toLower() 的临时 QByteArray 分配。
+        // compare(CaseInsensitive) 不产生 toLower() 的临时 QByteArray 分配。
         const QByteArray name = cookie.name();
         if (name.compare("tk", Qt::CaseInsensitive) == 0
             || name.compare("uamtk", Qt::CaseInsensitive) == 0) {
@@ -252,7 +252,7 @@ bool CookieAPI::captureAnonymousSession()
             return true;
         }
     }
-    // F04/R2-M8：无 JSESSIONID 时不清空已有快照。清空职责唯一收敛到
+    // 无 JSESSIONID 时不清空已有快照。清空职责唯一收敛到
     // clearAnonymousSession()（登录态失效时显式调用）；capture 失败只表示
     // "本次没捕到"，不应擦掉此前已成功建立的匿名会话。
     return false;
@@ -271,7 +271,7 @@ QByteArray CookieAPI::loginSessionId() const
 bool CookieAPI::hasLoginCookies() const
 {
     for (const QNetworkCookie &cookie : allCookies()) {
-        // #21：免掉 toLower() 的临时分配，大小写无关比较直接用 compare。
+        // 免掉 toLower() 的临时分配，大小写无关比较直接用 compare。
         const QByteArray name = cookie.name();
         if (name.compare("tk", Qt::CaseInsensitive) == 0
             || name.compare("uamtk", Qt::CaseInsensitive) == 0) {

@@ -11,7 +11,7 @@ namespace core::update {
 
 // 更新包的大小上限（字节）。
 //
-// 旧实现没有上限：整个包 readAll 进内存，异常服务端能让客户端把内存吃光。
+// 失效场景：没有上限：整个包 readAll 进内存，异常服务端能让客户端把内存吃光。
 // 正常更新包在几十 MB 量级，256 MB 足够宽松。
 constexpr qint64 kMaxUpdatePackageBytes = 256LL * 1024 * 1024;
 
@@ -36,7 +36,7 @@ QString installRootFrom(const QString &applicationDirPath);
 // 候选路径是否严格位于安装根目录之内。
 //
 // 服务端下发的版本号会拼进多个落地路径。即使版本号本身已经做了格式校验，
-// 落地前仍用 canonicalFilePath() 再做一次 containment 检查：符号链接、
+// 落地前仍用 canonicalFilePath 再做一次 containment 检查：符号链接、
 // 路径规范化差异都不能把写操作带到安装根之外。
 // root 与 candidate 都必须能解析成已存在的绝对路径；candidate == root 不算
 // "位于根内"，避免把根目录本身当成版本目录删掉。
@@ -44,21 +44,21 @@ bool isPathInsideInstallRoot(const QString &installRoot, const QString &candidat
 
 // 更新包怎么落到安装目录。
 //
-// 旧实现的问题（审查报告 Medium 第 9 条）：
-//   * 整个更新包 readAll 进内存，峰值是包大小的两倍，而且没有上限——
-//     异常服务端能让客户端把内存吃光；
-//   * 摘要是对内存里的字节算的，不是对落盘的文件算的；
-//   * 解压到系统临时目录，而临时目录与安装目录常常不在同一个卷上，
-//     rename 失败后退化成逐文件拷贝；
-//   * 那个拷贝不检查 QFile::copy 的返回值——磁盘满、权限不足会被静默吞掉，
-//     然后照样去启动"更新后的进程"，启动的是半截文件；
-//   * 上一版本的目录没有明确的保留与回滚约定。
+// 失效模式：
+// * 整个更新包 readAll 进内存，峰值是包大小的两倍，而且没有上限——
+// 异常服务端能让客户端把内存吃光；
+// * 摘要是对内存里的字节算的，不是对落盘的文件算的；
+// * 解压到系统临时目录，而临时目录与安装目录常常不在同一个卷上，
+// rename 失败后退化成逐文件拷贝；
+// * 那个拷贝不检查 QFile::copy 的返回值——磁盘满、权限不足会被静默吞掉，
+// 然后照样去启动"更新后的进程"，启动的是半截文件；
+// * 上一版本的目录没有明确的保留与回滚约定。
 //
 // 现在落地拆成三段，每段都能单独测：
-//   1. 下载：net 层流式落盘，写入超过上限就中止（net::LimitedFileWriter）；
-//   2. 校验：core::update::digestMatchesFile 对落盘文件流式算 SHA-256；
-//   3. 落地：暂存目录放在安装目录同一卷下，rename 原子替换；万一仍然跨卷，
-//      退化成逐文件拷贝，且每一个文件的拷贝结果都检查。
+// 1. 下载：net 层流式落盘，写入超过上限就中止（net::LimitedFileWriter）；
+// 2. 校验：core::update::digestMatchesFile 对落盘文件流式算 SHA-256；
+// 3. 落地：暂存目录放在安装目录同一卷下，rename 原子替换；万一仍然跨卷，
+// 退化成逐文件拷贝，且每一个文件的拷贝结果都检查。
 
 // 落地的结论。
 enum class InstallVerdict {
@@ -66,8 +66,8 @@ enum class InstallVerdict {
     StagingMissing,  // 暂存目录不存在（解压没成功，或被人删了）
     RenameFailed,    // 目标目录腾不出来：旧目录移不走
     CopyFailed,      // 逐文件拷贝失败（detail 给出失败的文件名）
-    RestoreFailed,   // P3-6：拷贝失败后旧版本没能恢复（detail 给出备份/目标路径）
-    CleanupFailed,   // P3-6：暂存/备份清理失败，磁盘上仍有半成品
+    RestoreFailed,   // 拷贝失败后旧版本没能恢复（detail 给出备份/目标路径）
+    CleanupFailed,   // 暂存/备份清理失败，磁盘上仍有半成品
 };
 
 // 落地的结果。
@@ -79,7 +79,7 @@ struct InstallResult {
 
 // 逐文件拷贝目录。
 //
-// 旧实现忽略 QFile::copy 的返回值：拷贝失败（磁盘满、权限不足）会被静默吞掉，
+// 失效场景：忽略 QFile::copy 的返回值：拷贝失败（磁盘满、权限不足）会被静默吞掉，
 // 目录看上去"装好了"，实际是半截的。这里任何一个文件失败都返回 false，
 // failedFile 给出失败的文件名。
 bool copyDirectoryChecked(const QString &from, const QString &to, QString *failedFile);
@@ -98,12 +98,12 @@ struct InstallFsOps {
     std::function<bool(const QString &, const QString &)> renamePath;
     std::function<bool(const QString &, const QString &)> copyFile;
 };
-// A3：shouldAbort 在每个破坏性写入边界前被调用；返回 true 表示宿主已析构或
+// shouldAbort 在每个破坏性写入边界前被调用；返回 true 表示宿主已析构或
 // 本轮已取消（应当中止），函数立即以 StagingMissing 终态返回，不再改安装目录。
 //
 // hostAliveShouldAbort 把「宿主存活令牌 → 是否中止」的判定收敛成一处纯函数：
-// 令牌是 shared_ptr<atomic<bool>>，true 表示宿主存活；宿主析构时 reset()，
-// weak_ptr.lock() 失败；也可在退出前显式 store(false) 主动叫停安装。
+// 令牌是 shared_ptr<atomic<bool>>，true 表示宿主存活；宿主析构时 reset，
+// weak_ptr.lock 失败；也可在退出前显式 store(false) 主动叫停安装。
 // 返回 true 的条件是「宿主已析构（weak 失效）或显式置为 false」。
 // 注意语义方向：宿主存活时必须返回 false（继续安装），切勿写反。
 bool hostAliveShouldAbort(const std::weak_ptr<std::atomic<bool>> &hostAlive);
@@ -113,7 +113,7 @@ InstallResult publishStagedDirectoryWithOps(const QString &stagingDir, const QSt
                                             const std::function<bool()> &shouldAbort = {});
 
 // 真实文件系统的 InstallFsOps（QDir/QFile 操作）。通常由
-// publishStagedDirectory() 内部使用；调用方需要附加取消检查时取它再包一层。
+// publishStagedDirectory 内部使用；调用方需要附加取消检查时取它再包一层。
 InstallFsOps realInstallFsOps();
 
 // 清理一轮更新留下的临时文件：包文件与暂存目录。
@@ -141,9 +141,9 @@ QString readVersionPointer(const QString &installRoot);
 // 更新包落地之后、新版本真正跑起来之前，这段时间是"悬着的"：
 // 新版本可能起不来（缺依赖、初始化就崩），而此时旧版本目录必须还在、
 // 版本指针必须能退回去。这个标记把这段悬空期记在磁盘上：
-//   * 落地成功、启动新版本之前写下它；
-//   * 新版本走到"确认可用"时删掉它；
-//   * 下次启动时它还在，就说明上一次更新没有走完——按它回滚。
+// * 落地成功、启动新版本之前写下它；
+// * 新版本走到"确认可用"时删掉它；
+// * 下次启动时它还在，就说明上一次更新没有走完——按它回滚。
 struct PendingUpdate {
     QString targetDir;    // 正在切向的新版本目录名
     QString previousDir;  // 走不通时退回来的版本目录名

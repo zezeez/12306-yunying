@@ -15,7 +15,7 @@ class LogBus;
 
 namespace app {
 
-// M31：Qt 自带简体中文翻译候选目录（按优先级去重）。
+// Qt 自带简体中文翻译候选目录（按优先级去重）。
 // 除 QLibraryInfo::paths(TranslationsPath) 外，显式包含 <程序目录>/translations
 // 以及 macOS bundle 的 Contents/Resources/translations 与 Contents/Translations，
 // 避免不同 Qt 版本 / 部署工具对 TranslationsPath 的映射差异导致静默加载不到。

@@ -25,7 +25,7 @@
 
 namespace {
 
-// I87：测试/摘要/启用拒绝原因按 state 语义着色，不靠同一行灰字区分成败。
+// 测试/摘要/启用拒绝原因按 state 语义着色，不靠同一行灰字区分成败。
 void setCdnStatus(QLabel *label, const QString &text, const char *state)
 {
     if (label == nullptr) {
@@ -56,7 +56,7 @@ void CdnSettingsPage::build(QTabWidget *tab)
     m_enableCb->setToolTip(tr("仅对 kyfw.12306.cn 生效；URL、Host、SNI 与证书校验保持不变"));
 
     m_portSb = new QSpinBox;
-    m_portSb->setKeyboardTracking(false); // #6/#9：逐键提交会写配置并重建代理
+    m_portSb->setKeyboardTracking(false); // 逐键提交会写配置并重建代理
     m_portSb->setRange(1, 65535);
     m_portSb->setToolTip(tr("本地代理监听端口，仅绑定 127.0.0.1"));
 
@@ -108,7 +108,7 @@ void CdnSettingsPage::build(QTabWidget *tab)
     m_testResult->setObjectName(QStringLiteral("cdnTestResult"));
     m_testResult->setProperty("state", QStringLiteral("pending"));
     m_testResult->setWordWrap(true);
-    // I87：启用被拒原因就近显示在复选框下方，不混进远端测试结果标签。
+    // 启用被拒原因就近显示在复选框下方，不混进远端测试结果标签。
     m_enableRejectHint = new QLabel;
     m_enableRejectHint->setObjectName(QStringLiteral("cdnEnableHint"));
     m_enableRejectHint->setWordWrap(true);
@@ -123,7 +123,7 @@ void CdnSettingsPage::build(QTabWidget *tab)
     connect(m_enableCb, &QCheckBox::toggled, this, [this](bool checked) {
         core::ConfigService &setting = m_settings;
         if (checked) {
-            // M-13：没有可用选中节点时拒绝启用，避免勾选态与 enabled=true 落盘
+            // 没有可用选中节点时拒绝启用，避免勾选态与 enabled=true 落盘
             // 但代理无法启动（parseConfig 拒绝）的状态分叉。
             const QString selectedIp =
                 setting.value(core::kCdnProxySelectedIp, QString()).toString().trimmed();
@@ -151,7 +151,7 @@ void CdnSettingsPage::build(QTabWidget *tab)
             // （如恢复首项），后续 DNS 新节点仍由 appendDnsAddresses 继续触发补查。
             requestLocationsForPending();
         } else {
-            // L-20：关闭 CDN 时取消在途 DNS：否则迟到的回包会把「已关闭」的提示
+            // 关闭 CDN 时取消在途 DNS：否则迟到的回包会把「已关闭」的提示
             // 覆盖成「DNS 解析完成」，还会自动选中新节点并改写已应用节点。
             emit cdnDnsCancelRequested();
             setCdnStatus(m_testResult, tr("已关闭 CDN 节点调度，请求恢复直连。"), "pending");
@@ -189,13 +189,13 @@ void CdnSettingsPage::build(QTabWidget *tab)
                 if (ip.isEmpty()) {
                     return;
                 }
-                // M-6：切换只改下拉的待选状态，不写 kCdnProxySelectedIp。
+                // 切换只改下拉的待选状态，不写 kCdnProxySelectedIp。
                 // 「已应用节点」只由「应用节点」按钮改写：否则改端口/切启用/重启
                 // 都会把尚未确认的选择悄悄带上线（界面说未生效，实际已换节点）。
                 refreshSummary();
                 // 第 11 条：切换只改选中项，真正生效统一由「应用节点」按钮触发，
                 // 避免"选择即生效"与"点击应用节点生效"两套语义并存。
-                // L61：切换节点只标记应用按钮为未应用态以强调还需点击应用。
+                // 切换节点只标记应用按钮为未应用态以强调还需点击应用。
                 // 只有选中的 IP 与配置里已应用的不同才算"有未应用更改"；
                 // 切走再切回当前已应用节点不应提示 dirty。
                 const QString appliedIp =
@@ -251,7 +251,7 @@ void CdnSettingsPage::build(QTabWidget *tab)
         core::ConfigService &setting = m_settings;
         setting.setValue(core::kCdnProxyIpList, m_ipEdit->toPlainText());
         const QString ip = currentSelectedIp();
-        // I87：无选中节点时阻断“应用节点”，不发 cdnConfigChanged。
+        // 无选中节点时阻断“应用节点”，不发 cdnConfigChanged。
         if (ip.isEmpty()) {
             setCdnStatus(m_testResult, tr("请先选择可用节点，再点击“应用节点”。"), "error");
             return;
@@ -259,10 +259,10 @@ void CdnSettingsPage::build(QTabWidget *tab)
         setting.setValue(core::kCdnProxySelectedIp, ip);
         refreshSummary();
         setApplyDirty(false);
-        // M-13：未启用时只保存配置，不写 enabled=true、不触发代理重建。
+        // 未启用时只保存配置，不写 enabled=true、不触发代理重建。
         if (m_enableCb != nullptr && m_enableCb->isChecked()) {
             emit cdnConfigChanged();
-            setCdnStatus(m_testResult, // M-7：应用后节点还要经网络侧探测/代理切换才真正生效，这里不谎报成功。
+            setCdnStatus(m_testResult, // 应用后节点还要经网络侧探测/代理切换才真正生效，这里不谎报成功。
                              tr("已提交节点 %1，正在验证并生效…").arg(ip), "success");
         } else {
             setCdnStatus(m_testResult,
@@ -315,7 +315,7 @@ void CdnSettingsPage::build(QTabWidget *tab)
     refreshControlsEnabled();
     refreshSummary();
 
-    // L63：CDN 表单改 QFormLayout，标签统一右对齐并与字段 buddy 关联。
+    // CDN 表单改 QFormLayout，标签统一右对齐并与字段 buddy 关联。
     QFormLayout *form = new QFormLayout;
     form->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);
     form->setHorizontalSpacing(10);
@@ -396,7 +396,7 @@ void CdnSettingsPage::appendDnsAddresses(const QStringList &addresses)
     // 统一查「所有还没带位置文字的条目」：既含本次新增，也含 build() 阶段
     // 从配置恢复、尚未补查位置的首项。
     requestLocationsForPending();
-    // M-11/M-12：无论有无新增都必须写终态，否则空结果/全部重复会让文案
+    // 无论有无新增都必须写终态，否则空结果/全部重复会让文案
     // 永久停在「正在获取…」。
     if (m_testResult == nullptr) {
         return;
@@ -463,8 +463,8 @@ void CdnSettingsPage::updateDnsAddressLocation(const QString &ip, const QString 
     if (m_ipCombo == nullptr || ip.isEmpty() || location.isEmpty()) {
         return;
     }
-    // L-19：用 IP→索引哈希直达条目，替代逐条线性扫描——地理位置回包逐 IP 到达，
-    // 旧实现每条回包都全表扫描，一批 n 条就是 O(n²)。哈希命中后再核对一次
+    // 用 IP→索引哈希直达条目，替代逐条线性扫描——地理位置回包逐 IP 到达，
+    // 失效场景：每条回包都全表扫描，一批 n 条就是 O(n²)。哈希命中后再核对一次
     // itemData，防御索引漂移（正常情况下条目只增不删，索引始终有效）。
     const auto it = m_ipComboIndex.constFind(ip);
     if (it == m_ipComboIndex.cend()) {
@@ -533,12 +533,12 @@ QStringList CdnSettingsPage::addAddressesToCombo(const QStringList &addresses)
         return added;
     }
     core::ConfigService &setting = m_settings;
-    // L-19：去重集合直接用 IP→索引哈希，不再每次全表扫描下拉框。
+    // 去重集合直接用 IP→索引哈希，不再每次全表扫描下拉框。
     QSet<QString> seen;
     for (auto it = m_ipComboIndex.cbegin(); it != m_ipComboIndex.cend(); ++it) {
         seen.insert(it.key());
     }
-    // #9：整个填充过程屏蔽信号。空下拉框第一次 addItem 会自动选中第 0 项并
+    // 整个填充过程屏蔽信号。空下拉框第一次 addItem 会自动选中第 0 项并
     // 发出 currentIndexChanged，进而写 selectedIp 并触发一次探测/代理重建。
     // 用户主动切换节点才应触发，填充阶段一律不触发。
     const QSignalBlocker comboBlock(m_ipCombo);
@@ -553,8 +553,8 @@ QStringList CdnSettingsPage::addAddressesToCombo(const QStringList &addresses)
         added.append(ip);
     }
     if (!added.isEmpty()) {
-        // M-6：自动选中只在「还没有已应用节点」时发生；有已应用节点时保留原选择，
-        // 只把新节点补进列表。旧实现无条件选中首条新增项并改写持久化键，
+        // 自动选中只在「还没有已应用节点」时发生；有已应用节点时保留原选择，
+        // 只把新节点补进列表。失效场景：无条件选中首条新增项并改写持久化键，
         // 会把用户已应用的节点顶掉（界面/配置/运行态三者错位）。
         const QString applied = setting.value(core::kCdnProxySelectedIp, QString())
                                     .toString().trimmed();
@@ -607,7 +607,7 @@ void CdnSettingsPage::requestLocationsForPending()
 
 void CdnSettingsPage::refreshControlsEnabled()
 {
-    // M-13：把「配置可编辑/可测试」与「代理已启用」拆开。关闭态仍可编辑端口、
+    // 把「配置可编辑/可测试」与「代理已启用」拆开。关闭态仍可编辑端口、
     // 解析方式、地域、节点并测试/解析；只有勾选启用才写 enabled=true 并启动代理。
     // testPb / applyPb 也纳入统一管理，杜绝按钮可点但输入全禁用的死路。
     if (m_portSb != nullptr) {

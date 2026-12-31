@@ -19,7 +19,7 @@
 
 namespace {
 
-// M26：状态标签按动态属性 state（error/success/pending）着色并刷新样式。
+// 状态标签按动态属性 state（error/success/pending）着色并刷新样式。
 void setWxTestStatus(QLabel *label, const QString &text, const char *state)
 {
     if (label == nullptr) {
@@ -68,7 +68,7 @@ void WxNotifySettingsPage::build(QTabWidget *tab)
     QLabel *linkla = new QLabel;
     linkla->setText(_("<a href=\"https://sct.ftqq.com/login\">点我获取 SendKey</a>"));
     linkla->setOpenExternalLinks(true);
-    // M32：链接支持 Tab 聚焦与键盘激活，并给出自解释的无障碍名称。
+    // 链接支持 Tab 聚焦与键盘激活，并给出自解释的无障碍名称。
     linkla->setTextInteractionFlags(Qt::LinksAccessibleByKeyboard | Qt::TextBrowserInteraction);
     linkla->setFocusPolicy(Qt::TabFocus);
     linkla->setAccessibleName(tr("点我获取 SendKey，打开 Server 酱登录页"));
@@ -97,7 +97,7 @@ void WxNotifySettingsPage::build(QTabWidget *tab)
         if (m_config->notifySetting.wxNotify.keepSendKey) {
             setting.setValue(core::kWxNotifySendKey, text);
         } else if (!text.isEmpty()) {
-            // M26：未勾选“记住”时仍把当前 SendKey 同步进内存模型供本次测试使用，
+            // 未勾选“记住”时仍把当前 SendKey 同步进内存模型供本次测试使用，
             // 但 guard 期间不落盘；不能用 remove()，否则内存值也会被清空。
             core::ConfigService::ConfigWriteGuard guard;
             setting.setValue(core::kWxNotifySendKey, text);
@@ -123,7 +123,7 @@ void WxNotifySettingsPage::build(QTabWidget *tab)
                 setting.setValue(core::kWxNotifySendKey, text);
             }
         } else {
-            // N67：取消"记住 SendKey"必须清空输入框并删除已落盘的明文键，
+            // 取消"记住 SendKey"必须清空输入框并删除已落盘的明文键，
             // 否则仍用旧 key 发通知、明文继续留盘。
             {
                 const QSignalBlocker blocker(sendKeyLe);
@@ -152,7 +152,7 @@ void WxNotifySettingsPage::build(QTabWidget *tab)
     m_testPb = testPb;
     m_testTimer = new QTimer(this);
     m_testTimer->setSingleShot(true);
-    // M26：实际链路是 POST + 3s 等待 + GET，10s 过短；放宽到 20s。
+    // 实际链路是 POST + 3s 等待 + GET，10s 过短；放宽到 20s。
     m_testTimer->setInterval(20 * 1000);
     connect(m_testTimer, &QTimer::timeout, this, [this]() {
         const bool enabled = m_enableCb != nullptr && m_enableCb->isChecked();
@@ -203,7 +203,7 @@ void WxNotifySettingsPage::build(QTabWidget *tab)
     keepSendKeyCb->setChecked(checked);
     if (checked) {
         QString text = setting.value(core::kWxNotifySendKey, QString()).value<QString>();
-        // N03：回填是存量值，不是用户输入，屏蔽信号避免把旧值当新输入写回。
+        // 回填是存量值，不是用户输入，屏蔽信号避免把旧值当新输入写回。
         const QSignalBlocker blocker(sendKeyLe);
         sendKeyLe->setText(text);
     }

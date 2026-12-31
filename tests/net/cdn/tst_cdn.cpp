@@ -35,13 +35,13 @@ class FakeProcess : public QProcess
 public:
     using QProcess::QProcess;
 
-    // M-14：维护独立生命周期状态，配合 Controller::setProcessLifecycleForTest
+    // 维护独立生命周期状态，配合 Controller::setProcessLifecycleForTest
     // 让 Controller 的 state/terminate/kill 真正进入 Running、宽限与强杀路径。
     QProcess::ProcessState fakeState() const { return m_state; }
     QProcess::ExitStatus fakeExitStatus() const { return m_exitStatus; }
     int fakeExitCode() const { return m_exitCode; }
     // 计数放在可共享的堆对象里：Controller 收口后会 deleteLater 旧 QProcess，
-    // 测试持有 counters() 的 shared_ptr 即可在进程被回收后继续安全读计数。
+    // 测试持有 counters 的 shared_ptr 即可在进程被回收后继续安全读计数。
     struct Counters {
         int terminateCalls = 0;
         int killCalls = 0;
@@ -98,7 +98,7 @@ public:
         // 用 invokeMethod 按名字调用在 Qt 6.12 下不会激活连接（曾令 finished 路径假绿）。
         Q_EMIT finished(code, status);
     }
-    // R2-P1-07：触发 stdout 就绪可读。内容由 Controller 的 StdoutReader 注入点
+    // 触发 stdout 就绪可读。内容由 Controller 的 StdoutReader 注入点
     // 提供（假进程无法向 QProcess 内部缓冲写数据）。
     void fireReadyRead()
     {
@@ -115,7 +115,7 @@ private:
     bool m_autoFinishOnExit = true;
 };
 
-// M-14：把 FakeProcess 状态机挂到 Controller 的生命周期适配层。
+// 把 FakeProcess 状态机挂到 Controller 的生命周期适配层。
 void installFakeLifecycle(net::cdn::Controller &controller)
 {
     controller.setProcessLifecycleForTest({
@@ -170,7 +170,7 @@ QByteArray makeAddressResponse(quint16 id, const QString &name,
     p.append(char(0));
     put16(qtype);           // QTYPE
     put16(1);               // QCLASS IN
-    // answers：用压缩指针 0xC00C 指向 question 起始处
+    // answers：用压缩指针 0xC 指向 question 起始处
     for (const QString &addr : ipv4) {
         p.append(char(0xC0));
         p.append(char(0x0C));
@@ -229,18 +229,18 @@ private slots:
     void newRunInvalidatesPrevious();
     void lateCallbackAfterDestroyIsSafe();
 
-    // 评审 13：最严重的几处风险此前只靠门禁，没有运行时用例。
+    // 最严重的几处风险此前只靠门禁，没有运行时用例。
     void destroyWithInFlightSocketIsSafe();
-    // A3：连续 20 次「发起探测后立即销毁」无 UAF/无迟到回调。
+    // 连续 20 次「发起探测后立即销毁」无 UAF/无迟到回调。
     void destroyImmediatelyAfterStartStress();
     void controllerFailedToStartIsReported();
     void fakeProcessNeverSignalsStartedTimesOut();
     void lateFinishedFromOldGenerationIsIgnored();
-    // H2/M1：连续 apply 后旧进程对象必须被回收，不能每次切换都留下 QProcess。
+    // 连续 apply 后旧进程对象必须被回收，不能每次切换都留下 QProcess。
     void oldProcessIsReclaimedAfterRestart();
-    // M-04：kill 预算耗尽后不得回收存活进程或启动新进程争用端口。
+    // kill 预算耗尽后不得回收存活进程或启动新进程争用端口。
     void killBudgetExhaustionNeverStartsSecondProcess();
-    // M-14：生命周期适配层驱动的真实终止/宽限/kill/迟到信号/崩溃用例。
+    // 生命周期适配层驱动的真实终止/宽限/kill/迟到信号/崩溃用例。
     void terminateWithinGraceRestartsWithoutKill();
     void terminateGraceExpiresThenKillFallbackRestarts();
     void lateFinishedFromKilledProcessDoesNotDoubleRestart();
@@ -251,7 +251,7 @@ private slots:
     void dnsParseARecordsAndBoundaries();
     void dnsAaaaFormatCompressesZeroRun();
     void dnsResolverAggregatesAndDeduplicates();
-    // M-01/M-02：生产 UDP 路径来源/Question 校验与非法报文不消耗 pending。
+    // 生产 UDP 路径来源/Question 校验与非法报文不消耗 pending。
     void dnsUdpRejectsSpoofedSourceAndQuestion();
 
     // CDN 节点下拉框的地理位置查询：JSON 解析与批量注入回包。
@@ -272,7 +272,7 @@ private slots:
     void httpDnsRequestAndResponseParsing();
     // HTTPDNS 响应长度上限、2xx/Content-Length/chunked 完整性与失败计数。
     void httpDnsResponseCompleteness();
-    // M-4：完整响应已收齐但对端不关连接时也必须收口（不能等硬超时丢地址）。
+    // 完整响应已收齐但对端不关连接时也必须收口（不能等硬超时丢地址）。
     void httpDnsCompleteResponseWithoutCloseIsAccepted();
     void cdnDnsQueryForRegionSwitchesMode();
 
@@ -280,12 +280,12 @@ private slots:
     void controllerAppliesConfigOverPipeWithoutRestartingChild();
     void connectProxyAppliesNewAddressesWithoutRestart();
 
-    // M-7：生命周期观察者——READY/启动失败/就绪超时/异常退出如实上报。
+    // 生命周期观察者——READY/启动失败/就绪超时/异常退出如实上报。
     void controllerStateNotifierReportsReadyThenExit();
     void controllerStateNotifierReportsStartTimeout();
     void controllerStateNotifierReportsFailedToStart();
 
-    // H-1：CONNECT 代理的关闭语义与双向转发（端到端）。
+    // CONNECT 代理的关闭语义与双向转发（端到端）。
     void connectProxyForwardsAllBytesWhenUpstreamClosesImmediately();
     void connectProxyForwardsClientPayloadBeforeClientClose();
     void connectProxyForwardsClientDataAfterTunnelEstablished();
@@ -460,8 +460,8 @@ void CdnTest::newRunInvalidatesPrevious()
 
 void CdnTest::lateCallbackAfterDestroyIsSafe()
 {
-    // 回归 A4 深层 UAF：注入 probe 把 done 存到外部，Prober 析构后再调用。
-    // 修复前 doneOne 捕获裸 this，此时会解引用已释放对象；修复后用 QPointer 判空直接返回。
+    // 回归 深层 UAF：注入 probe 把 done 存到外部，Prober 析构后再调用。
+    // 失效场景：doneOne 捕获裸 this，此时会解引用已释放对象；修复后用 QPointer 判空直接返回。
     QList<std::function<void(bool)>> pending;
     net::cdn::Prober::Probe probe = [&](const QString &, int,
                                         const std::function<void(bool)> &done) {
@@ -484,8 +484,8 @@ void CdnTest::lateCallbackAfterDestroyIsSafe()
 
 void CdnTest::destroyWithInFlightSocketIsSafe()
 {
-    // 评审 13：真实 TLS 路径下 socket 在途时销毁 Prober。修复前 socket 无父对象、
-    // cancel 不撤销在途连接；修复后析构走 abortInFlight()，迟到事件不再解引用已释放对象。
+    // 真实 TLS 路径下 socket 在途时销毁 Prober。失效场景：socket 无父对象、
+    // cancel 不撤销在途连接；修复后析构走 abortInFlight，迟到事件不再解引用已释放对象。
     // 用不可达地址 + 较长超时，保证销毁时 socket 确实还在 flight 中。
     QPointer<QSslSocket> socket;
     bool delivered = false;
@@ -509,7 +509,7 @@ void CdnTest::destroyWithInFlightSocketIsSafe()
 
 void CdnTest::destroyImmediatelyAfterStartStress()
 {
-    // A3：网络线程 done 可能在 GUI 侧控制器销毁后才到达。用注入 probe 保存
+    // 网络线程 done 可能在 GUI 侧控制器销毁后才到达。用注入 probe 保存
     // done，重复 20 次「start → 立即析构 → 触发迟到 done」，QPointer 双重判空
     // 必须每次都拒绝派发（否则 UAF/重复 finish）。
     for (int i = 0; i < 20; ++i) {
@@ -533,7 +533,7 @@ void CdnTest::destroyImmediatelyAfterStartStress()
 
 void CdnTest::controllerFailedToStartIsReported()
 {
-    // 评审 13：子进程启动失败（FailedToStart）必须上报 lastError、回落 runtime，
+    // 子进程启动失败（FailedToStart）必须上报 lastError、回落 runtime，
     // 且不能依赖 finished 到来（失败时它可能永不到达）。
     net::cdn::Runtime runtime;
     runtime.setState(true, 9123);
@@ -565,15 +565,15 @@ void CdnTest::controllerFailedToStartIsReported()
 
 void CdnTest::fakeProcessNeverSignalsStartedTimesOut()
 {
-    // 评审 13：假 QProcess 既不 started 也不 error——启动超时兜底必须生效，
-    // 且全程不阻塞网络线程（apply() 同步返回，后续由定时器事件驱动）。
+    // 假 QProcess 既不 started 也不 error——启动超时兜底必须生效，
+    // 且全程不阻塞网络线程（apply 同步返回，后续由定时器事件驱动）。
     net::cdn::Runtime runtime;
     net::cdn::Controller controller(runtime, nullptr,
                                     QCoreApplication::applicationFilePath());
     controller.setProcessFactory([](QObject *parent) {
         return static_cast<QProcess *>(new FakeProcess(parent));
     });
-    //  starter 故意什么都不做：never emits started / errorOccurred。
+    // starter 故意什么都不做：never emits started / errorOccurred。
     controller.setProcessStarter([](QProcess *, const QString &, const QStringList &) {});
     controller.setStartTimeoutMs(30);
 
@@ -594,7 +594,7 @@ void CdnTest::fakeProcessNeverSignalsStartedTimesOut()
 
 void CdnTest::lateFinishedFromOldGenerationIsIgnored()
 {
-    // 评审 13：一次 apply 重启代理时，旧进程迟到的 finished 不得改写新代理的 runtime。
+    // 一次 apply 重启代理时，旧进程迟到的 finished 不得改写新代理的 runtime。
     net::cdn::Runtime runtime;
     net::cdn::Controller controller(runtime, nullptr,
                                     QCoreApplication::applicationFilePath());
@@ -633,8 +633,8 @@ void CdnTest::lateFinishedFromOldGenerationIsIgnored()
 
 void CdnTest::oldProcessIsReclaimedAfterRestart()
 {
-    // M1：每次配置切换都会 detach 旧 QProcess；finished 与 kill 兜底都必须
-    // 经 finalizeProcess() 回收，否则长期运行会无界累积已结束的进程对象。
+    // 每次配置切换都会 detach 旧 QProcess；finished 与 kill 兜底都必须
+    // 经 finalizeProcess 回收，否则长期运行会无界累积已结束的进程对象。
     net::cdn::Runtime runtime;
     net::cdn::Controller controller(runtime, nullptr,
                                     QCoreApplication::applicationFilePath());
@@ -867,7 +867,7 @@ void CdnTest::dnsIpLocationResolverAggregates()
             const QString target = url.toString();
             QByteArray body;
             if (target.contains(QStringLiteral("1.2.3.4"))) {
-                // L-17：首选接口已改为 HTTPS 的 ipwho.is，响应体按其形状伪造。
+                // 首选接口已改为 HTTPS 的 ipwho.is，响应体按其形状伪造。
                 body = R"({"success":true,"country":"China","region":"Beijing","city":"Beijing","connection":{"isp":"China Telecom"}})";
             } else if (target.contains(QStringLiteral("5.6.7.8"))) {
                 body = R"({"success":true,"country":"China"})";
@@ -896,7 +896,7 @@ void CdnTest::dnsIpLocationFallbackChain()
 {
     const QList<net::cdn::IpLocationEndpoint> &endpoints = net::cdn::ipLocationEndpoints();
     QCOMPARE(endpoints.size(), 3);
-    // L-17：首选改为 HTTPS 接口，明文 ip-api 降为最后兜底。
+    // 首选改为 HTTPS 接口，明文 ip-api 降为最后兜底。
     QCOMPARE(endpoints.first().urlPrefix, QStringLiteral("https://ipwho.is/"));
     QCOMPARE(endpoints.at(1).urlPrefix, QStringLiteral("https://ipinfo.io/"));
     QCOMPARE(endpoints.at(2).urlPrefix, QStringLiteral("http://ip-api.com/json/"));
@@ -965,7 +965,7 @@ void CdnTest::dnsIpLocationFallbackChain()
         [&](const QUrl &url, std::function<void(QByteArray, bool)> done) {
             urls << url.toString();
             QTimer::singleShot(0, [done]() {
-                // L-17：首选接口是 ipwho.is，响应体按其形状伪造。
+                // 首选接口是 ipwho.is，响应体按其形状伪造。
                 done(R"({"success":true,"country":"China","region":"Beijing","city":"Beijing","connection":{"isp":"China Telecom"}})", true);
             });
         }, 500);
@@ -1255,7 +1255,7 @@ void CdnTest::dnsResolverSendsEcsQueriesToServers()
 
 void CdnTest::dnsUdpRejectsSpoofedSourceAndQuestion()
 {
-    // M-01/M-02：生产 UDP 路径必须丢弃伪造来源、垃圾报文与 Question 不符的应答，
+    // 生产 UDP 路径必须丢弃伪造来源、垃圾报文与 Question 不符的应答，
     // 且这些非法报文不得消耗 pending；只有真实期望服务器的合法回包才能收口。
     QUdpSocket fakeServer;
     QVERIFY(fakeServer.bind(QHostAddress::LocalHost, 0));
@@ -1286,7 +1286,7 @@ void CdnTest::dnsUdpRejectsSpoofedSourceAndQuestion()
     QCOMPARE(net::cdn::parseARecords(good, id, host),
              QStringList({ QStringLiteral("203.0.113.7") }));
 
-    // 1) 任意 2 字节垃圾包（旧实现靠它就能消解 pending）。
+    // 1) 任意 2 字节垃圾包（失效场景：靠它就能消解 pending）。
     fakeServer.writeDatagram(QByteArray("\x00\x00", 2), QHostAddress::LocalHost, req.senderPort());
     // 2) 事务号命中但 Question 的 QNAME 不符。
     const QByteArray wrongName = makeAddressResponse(id, QStringLiteral("evil.example.com"),
@@ -1317,7 +1317,7 @@ void CdnTest::dnsUdpRejectsSpoofedSourceAndQuestion()
 
 void CdnTest::killBudgetExhaustionNeverStartsSecondProcess()
 {
-    // M-04 / M-14：通过真实生命周期适配层复现「宽限后 kill，但旧进程仍存活」。
+    // 通过真实生命周期适配层复现「宽限后 kill，但旧进程仍存活」。
     // 此时绝不能 deleteLater 旧 QProcess，也绝不能启动新代理争用端口。
     net::cdn::Runtime runtime;
     net::cdn::Controller controller(runtime, nullptr,
@@ -1365,7 +1365,7 @@ void CdnTest::killBudgetExhaustionNeverStartsSecondProcess()
 
 void CdnTest::terminateWithinGraceRestartsWithoutKill()
 {
-    // M-14：terminate() 在宽限期内令进程正常退出，finished 立即收口并重启，
+    // terminate 在宽限期内令进程正常退出，finished 立即收口并重启，
     // 绝不触发 kill 兜底。
     net::cdn::Runtime runtime;
     net::cdn::Controller controller(runtime, nullptr,
@@ -1405,8 +1405,8 @@ void CdnTest::terminateWithinGraceRestartsWithoutKill()
 
 void CdnTest::terminateGraceExpiresThenKillFallbackRestarts()
 {
-    // M-14：terminate() 无效时宽限计时到期才 kill；kill 后由 waitAfterKill
-    // 轮询确认 state()==NotRunning，再经 fromKillFallback 延迟一拍启动新进程。
+    // terminate 无效时宽限计时到期才 kill；kill 后由 waitAfterKill
+    // 轮询确认 state==NotRunning，再经 fromKillFallback 延迟一拍启动新进程。
     net::cdn::Runtime runtime;
     net::cdn::Controller controller(runtime, nullptr,
                                     QCoreApplication::applicationFilePath());
@@ -1461,7 +1461,7 @@ void CdnTest::terminateGraceExpiresThenKillFallbackRestarts()
 
 void CdnTest::lateFinishedFromKilledProcessDoesNotDoubleRestart()
 {
-    // M-14：fromKillFallback 延迟重启后，被 kill 的旧进程迟到的 finished
+    // fromKillFallback 延迟重启后，被 kill 的旧进程迟到的 finished
     // 不得再次收口、启动第三个进程或改写新代 runtime。
     net::cdn::Runtime runtime;
     net::cdn::Controller controller(runtime, nullptr,
@@ -1513,7 +1513,7 @@ void CdnTest::lateFinishedFromKilledProcessDoesNotDoubleRestart()
 
 void CdnTest::naturalCrashReportsErrorAndResetsState()
 {
-    // M-14：自然崩溃走 onProcessFinished 异常退出分支：上报 lastError、
+    // 自然崩溃走 onProcessFinished 异常退出分支：上报 lastError、
     // 回落 runtime、回收残留进程，且状态机回到 Idle 允许后续重新启用。
     net::cdn::Runtime runtime;
     net::cdn::Controller controller(runtime, nullptr,
@@ -1756,7 +1756,7 @@ void CdnTest::controllerAppliesConfigOverPipeWithoutRestartingChild()
     QVERIFY2(terminateCalls >= 1, "端口变化必须重启子进程（要重新 listen）");
 }
 
-// M-7：READY 握手与子进程异常退出都要通知状态观察者——这是配置应用
+// READY 握手与子进程异常退出都要通知状态观察者——这是配置应用
 // 「Applied / StartFailed」终态的唯一事实来源。
 void CdnTest::controllerStateNotifierReportsReadyThenExit()
 {
@@ -1798,7 +1798,7 @@ void CdnTest::controllerStateNotifierReportsReadyThenExit()
     QVERIFY(!events.at(1).second.isEmpty());
 }
 
-// M-7：就绪握手超时（started 到达但 READY 一直不来）是 StartFailed 事实。
+// 就绪握手超时（started 到达但 READY 一直不来）是 StartFailed 事实。
 void CdnTest::controllerStateNotifierReportsStartTimeout()
 {
     net::cdn::Runtime runtime;
@@ -1831,7 +1831,7 @@ void CdnTest::controllerStateNotifierReportsStartTimeout()
              qPrintable(events.at(0).second));
 }
 
-// M-7：FailedToStart（助手拉不起来）也要通知观察者。
+// FailedToStart（助手拉不起来）也要通知观察者。
 void CdnTest::controllerStateNotifierReportsFailedToStart()
 {
     net::cdn::Runtime runtime;
@@ -1892,7 +1892,7 @@ void CdnTest::connectProxyAppliesNewAddressesWithoutRestart()
     QVERIFY2(buffer.contains("502 Bad Gateway"), qPrintable(buffer));
 }
 
-// M-4：HTTPDNS 服务端返回完整响应后保持连接（keep-alive / 忽略
+// HTTPDNS 服务端返回完整响应后保持连接（keep-alive / 忽略
 // Connection: close）：解析器必须在收到完整响应时就收口，不能等到硬超时
 // 把已收齐的地址当「无应答」丢掉。
 void CdnTest::httpDnsCompleteResponseWithoutCloseIsAccepted()
@@ -1929,8 +1929,8 @@ void CdnTest::httpDnsCompleteResponseWithoutCloseIsAccepted()
     QCOMPARE(got, QStringList({ QStringLiteral("1.2.3.4"), QStringLiteral("5.6.7.8") }));
 }
 
-// H-1：上游写完立即 FIN（正常关闭）时，客户端必须收到全部字节。
-// 旧实现把 RemoteHostClosedError 当错误 cleanup() → abort()，写缓冲被丢弃，
+// 上游写完立即 FIN（正常关闭）时，客户端必须收到全部字节。
+// 失效场景：把 RemoteHostClosedError 当错误 cleanup → abort，写缓冲被丢弃，
 // 响应被截断（本地复现：15/15 全部丢 0 字节）。
 void CdnTest::connectProxyForwardsAllBytesWhenUpstreamClosesImmediately()
 {
@@ -1983,8 +1983,8 @@ void CdnTest::connectProxyForwardsAllBytesWhenUpstreamClosesImmediately()
     QCOMPARE(received, payload);
 }
 
-// H-1：客户端方向同样不能截断——客户端发完请求立即关闭时，
-// 上游必须收到完整请求体（旧实现 abort() 丢弃代理写缓冲）。
+// 客户端方向同样不能截断——客户端发完请求立即关闭时，
+// 上游必须收到完整请求体（失效场景：abort 丢弃代理写缓冲）。
 void CdnTest::connectProxyForwardsClientPayloadBeforeClientClose()
 {
     QTcpServer upstream;
@@ -2024,8 +2024,8 @@ void CdnTest::connectProxyForwardsClientPayloadBeforeClientClose()
     QCOMPARE(receivedByUpstream, request);
 }
 
-// #44：QHttpSocketEngine 要等代理回 200 后才发 TLS ClientHello；客户端数据
-// 在 200 之后到达时必须被 Connected 分支读取并转发（旧实现只转发已清空的 pending）。
+// QHttpSocketEngine 要等代理回 200 后才发 TLS ClientHello；客户端数据
+// 在 200 之后到达时必须被 Connected 分支读取并转发（失效场景：只转发已清空的 pending）。
 void CdnTest::connectProxyForwardsClientDataAfterTunnelEstablished()
 {
     QTcpServer upstream;

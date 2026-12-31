@@ -11,8 +11,8 @@ namespace core { class ConfigService; }
 // 「查看•修改筛选」入口打开。更改即时生效并触发 filterChanged。
 //
 // 车型显隐是「筛选」语义，只有本对话框拥有它：
-//   * 勾选框一律经 setTrainTypeVisible() 写入，不直接碰底层向量；
-//   * 外部只能通过 visibleTrainTypes() 拿只读快照，不反向读控件状态。
+// * 勾选框一律经 setTrainTypeVisible 写入，不直接碰底层向量；
+// * 外部只能通过 visibleTrainTypes 拿只读快照，不反向读控件状态。
 class FilterDialog : public QDialog
 {
     Q_OBJECT

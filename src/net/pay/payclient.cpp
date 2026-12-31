@@ -49,7 +49,7 @@ QString businessFailureMessage(const QVariantMap &varMap)
     return text;
 }
 
-// PAY-M5：/payOrder/init 等端点正常回包是 HTML，但会话失效时 12306 会回
+// /payOrder/init 等端点正常回包是 HTML，但会话失效时 12306 会回
 // 登录页（含 /otn/login/init）。门禁要求这些端点只做传输层检查，不能按 JSON
 // 解析；这里在传输检查通过后扫描正文特征，把登录页识别成会话失效。
 bool looksLikeLoginPage(const QByteArray &body)
@@ -95,8 +95,8 @@ PayClient::PayClient(HttpTransport &http, NetMetrics &metrics, core::LogBus &log
             logMessage(m_context.failureDetail, core::LogBus::LevelError);
         }
         this->http().resetRefererUrl();
-        // R2-L6/PAY-H1：支付终态必须用户可见。此前只写日志（LogDock 默认隐藏），
-        // 失败完全静默。统一在这里 emit 结局事实，GUI 负责呈现。
+        // 支付终态必须用户可见：只写日志（LogDock 默认隐藏）会让失败完全
+        // 静默。统一在这里 emit 结局事实，GUI 负责呈现。
         emit paymentFinished(state,
                              QString::fromLatin1(core::failureCategoryName(category)),
                              m_context.failureDetail);
@@ -108,7 +108,7 @@ PayClient::PayClient(HttpTransport &http, NetMetrics &metrics, core::LogBus &log
         context.publicIp = m_warmPublicIp;
         return true;
     };
-    // PAY-H2：手动菜单（查询未完成订单/待支付候补单）不再被 activePay 开关拦截。
+    // 手动菜单（查询未完成订单/待支付候补单）不再被 activePay 开关拦截。
     // 用户主动点「支付未支付订单」即明确的支付意图；开关只约束「自动唤起」
     // 路径（订单/候补成功后由控制器判 activePay 再走 Begin*Direct）。移走守卫
     // 后，全新安装（activePay=false）也能通过手动菜单完成支付。
@@ -137,7 +137,7 @@ PayClient::PayClient(HttpTransport &http, NetMetrics &metrics, core::LogBus &log
     // 动作只负责发本步请求。返回 false 时状态机自己走失败边并跑终态钩子。
     attach(PayQueryingOrder, PayFlowEvent::Succeeded, PayStartingOrder,
            [this](PayContext &) {
-               // PAY-H2：手动菜单查到订单后直接发支付请求，不再受自动唤起开关约束。
+               // 手动菜单查到订单后直接发支付请求，不再受自动唤起开关约束。
                requestPayNoCompleteOrder();
                return true;
            });
@@ -162,7 +162,7 @@ PayClient::PayClient(HttpTransport &http, NetMetrics &metrics, core::LogBus &log
 
     attach(PayQueryingCandidate, PayFlowEvent::Succeeded, PayStartingCandidate,
            [this](PayContext &) {
-               // PAY-H2：同普通订单，候补手动菜单不再受 activePay 守卫拦截。
+               // 同普通订单，候补手动菜单不再受 activePay 守卫拦截。
                requestCpayNoCompleteOrder();
                return true;
            });
@@ -201,7 +201,7 @@ void PayClient::advance(PayFlowEvent event)
     if (result != DispatchResult::Rejected) {
         emit paymentStateChanged(m_flow.state());
     }
-    // PAY-M3：本轮落到空闲/终态后，补发此前被拒的自动唤起意图。用 queued
+    // 本轮落到空闲/终态后，补发此前被拒的自动唤起意图。用 queued
     // 投递避免在 dispatch/终态钩子的调用栈内递归进入下一轮状态机。
     if (m_pendingAutoPay != 0 && !m_flow.isActive()) {
         QMetaObject::invokeMethod(this, &PayClient::flushPendingAutoPay,
@@ -220,9 +220,9 @@ bool PayClient::rejectQueryBusinessFailure(const QVariantMap &varMap,
                                            const core::ReplyResult &replyCheck,
                                            const QString &fallbackDetail)
 {
-    // PAY-M2：查询类回包先看业务状态再判「有没有订单」。顶层 status=false、
-    // messages、data.isRelogin 此前被忽略，登录失效/系统忙被折成「没有待支付
-    // 订单」，用户误以为无单、真实订单却超时取消。
+    // 查询类回包先看业务状态再判「有没有订单」。若忽略顶层 status=false、
+    // messages、data.isRelogin，登录失效/系统忙会被折成「没有待支付订单」，
+    // 用户误以为无单、真实订单却超时取消。
     const QVariantMap data = varMap.value(_("data")).toMap();
     const QString message = businessFailureMessage(varMap);
     const bool statusFalse = varMap.contains(_("status")) && !varMap.value(_("status")).toBool();
@@ -242,7 +242,7 @@ bool PayClient::rejectQueryBusinessFailure(const QVariantMap &varMap,
     } else {
         classified = FlowController::classifyBusinessReply(replyCheck, detail);
     }
-    // PAY-M5：会话失效时通知登录域统一收尾（清空匿名快照、重探、引导重登）。
+    // 会话失效时通知登录域统一收尾（清空匿名快照、重探、引导重登）。
     if (classified.category == core::FailureCategory::SessionExpired && m_sessionLostNotifier) {
         m_sessionLostNotifier();
     }
@@ -257,7 +257,7 @@ core::payflow::PayFlowState PayClient::payState() const
 
 bool PayClient::requireNetworkThread(const char *entry) const
 {
-    // A6：统一委托 ProtocolClient 基类守卫，消除重复的断言/日志口径。
+    // 统一委托 ProtocolClient 基类守卫，消除重复的断言/日志口径。
     return ProtocolClient::requireNetworkThread(this, entry, "PayClient");
 }
 
@@ -274,7 +274,7 @@ void PayClient::queryNoCompleteOrder()
     if (!requireNetworkThread("queryNoCompleteOrder")) {
         return;
     }
-    // R3-F14/PAY-M4：手动续付没有本轮新下单，清掉上次遗留的提交令牌，
+    // 手动续付没有本轮新下单，清掉上次遗留的提交令牌，
     // 避免把陈旧 REPEAT_SUBMIT_TOKEN 发给网关。自动直付路径由订单成功时
     // setSubmitToken 注入新令牌，不走这里，不受影响。
     m_submitToken.clear();
@@ -295,7 +295,7 @@ void PayClient::cancelManualPayQuery()
     if (!requireNetworkThread("cancelManualPayQuery")) {
         return;
     }
-    // T7：作废本轮所有在途回包并中止活动 hop，状态机回 Idle 接受重试。
+    // 作废本轮所有在途回包并中止活动 hop，状态机回 Idle 接受重试。
     m_manualPayRound.invalidate();
     if (m_activePayHandle) {
         m_activePayHandle->abortActive();
@@ -335,7 +335,7 @@ void PayClient::payAfterOrderSucceeded()
     if (!requireNetworkThread("payAfterOrderSucceeded")) {
         return;
     }
-    // PAY-M3：支付机忙时若直接 advance，BeginOrderDirect 会被状态机 Rejected
+    // 支付机忙时若直接 advance，BeginOrderDirect 会被状态机 Rejected
     // 并静默丢弃，用户出票成功却永远等不到支付页。挂起意图，待本轮 Idle/终态后补发。
     if (m_flow.isActive()) {
         m_pendingAutoPay = 1;
@@ -378,7 +378,7 @@ void PayClient::flushPendingAutoPay()
 
 void PayClient::requestPublicIp()
 {
-    // R2-P2-10：每次请求推进一个代次。缓存/负缓存短路分支也会递增，使上一轮
+    // 每次请求推进一个代次。缓存/负缓存短路分支也会递增，使上一轮
     // 在途 STUN 回调立即作废——否则它会锁存本轮 ipCompleted 绕过 IP 等待。
     // 单飞回调在触发时读 m_ip.value()，天然归属最新一轮，无需在此冻结 serial。
     m_ip.begin();
@@ -415,7 +415,7 @@ void PayClient::requestPublicIp()
         return;
     }
 
-    // 改用 STUN Binding 请求取公网映射地址，替代过去的 ifconfig.me HTTP 查询：
+    // 改用 STUN Binding 请求取公网映射地址，替代 ifconfig.me HTTP 查询：
     // STUN 是标准协议、响应带事务 ID 校验，且不需要第三方 HTTP 服务。
     // 回调在 STUN 组件所在线程（网络线程）触发，与状态机同线程。
     m_stun.fetch([this](const QString &ip) { onPublicIpReady(ip, m_ip.value()); });
@@ -425,12 +425,12 @@ void PayClient::onPublicIpReady(const QString &ip, quint64 serial)
 {
     // 单飞名额随本次查询收敛而释放：后续请求可以重新发起 STUN。
     m_ipFlight.release();
-    // R2-P2-10：丢弃上一轮遗留的 STUN 回包。它携带旧 serial，若锁存本轮
+    // 丢弃上一轮遗留的 STUN 回包。它携带旧 serial，若锁存本轮
     // ipCompleted 会让本轮带着空/旧 IP 直冲收银台，绕过本轮 IP 等待。
     if (isStaleIpRound(serial)) {
         return;
     }
-    // PAY-H3：无论取到与否，IP 阶段都算结束。STUN 组件有总预算超时，回调
+    // 无论取到与否，IP 阶段都算结束。STUN 组件有总预算超时，回调
     // 一定到达；早到/迟到都用这一锁存事实收敛，杜绝 PayWaitingIp 卡死。
     m_context.ipCompleted = true;
     if (ip.isEmpty()) {
@@ -469,7 +469,7 @@ void PayClient::queryNoCompleteOrderReply(QNetworkReply *reply)
         return;
     }
 
-    // PAY-M2：先分流业务错误/会话失效，再判有没有订单。
+    // 先分流业务错误/会话失效，再判有没有订单。
     if (rejectQueryBusinessFailure(varMap, replyCheck, _("查询待支付订单失败"))) {
         return;
     }
@@ -478,7 +478,7 @@ void PayClient::queryNoCompleteOrderReply(QNetworkReply *reply)
     if (verdict == PayReplyVerdict::NoPending) {
         logMessage(_("当前没有待支付的订单"));
         advance(PayFlowEvent::NoPendingOrder);
-        // R2-L6/PAY-H1：NoPending 回 PayIdle 不进终态钩子，单独补结局事实。
+        // NoPending 回 PayIdle 不进终态钩子，单独补结局事实。
         emit paymentFinished(m_flow.state(), QString(), _("当前没有待支付的订单"));
         return;
     }
@@ -548,7 +548,7 @@ void PayClient::requestPayOrderInit()
 void PayClient::payOrderInitReply(QNetworkReply *reply)
 {
     // /payOrder/init 只负责初始化 session，正常回包可能是 HTML 初始化页，不是
-    // JSON；master 原实现即使解析失败也继续下一步，响应内容从不参与成败判定。
+    // JSON；master 即使解析失败也继续下一步，响应内容从不参与成败判定。
     // 这里只做传输层检查：放行 HTML，但真实网络/HTTP 失败仍停止支付。
     // 走 replyIsOk()/parseJson() 会把合法 text/html 误报成「非 JSON 响应」，
     // 误计 EBADREPLY，还会误停整个支付流程。
@@ -557,7 +557,7 @@ void PayClient::payOrderInitReply(QNetworkReply *reply)
         fail(replyCheck.category, _("支付初始化失败，已停止本次支付流程。"));
         return;
     }
-    // PAY-M5：会话失效时这里回的是登录页 HTML，不能当初始化成功放行到下一步。
+    // 会话失效时这里回的是登录页 HTML，不能当初始化成功放行到下一步。
     if (looksLikeLoginPage(reply->readAll())) {
         if (m_sessionLostNotifier) {
             m_sessionLostNotifier();
@@ -602,20 +602,20 @@ void PayClient::payCheckNewReply(QNetworkReply *reply)
         fail(replyCheck.category, _("主动唤起支付失败"));
         return;
     }
-    // PAY-M2/M5：业务拒绝、会话失效、空 payForm 统一在此识别，不能靠下一状态
+    // 业务拒绝、会话失效、空 payForm 统一在此识别，不能靠下一状态
     // requestPayWebBusiness 才报「缺少 tranData」——那会把登录失效/系统忙错分类。
     if (rejectQueryBusinessFailure(varMap, replyCheck, _("主动唤起支付失败"))) {
         return;
     }
     const QVariantMap payForm = varMap.value(_("data")).toMap().value(_("payForm")).toMap();
-    // PAY-M5：payForm/tranData 缺失属明确失败，前置拦截而非 fail-open 到下一步。
+    // payForm/tranData 缺失属明确失败，前置拦截而非 fail-open 到下一步。
     if (payForm.value(_("tranData")).toString().isEmpty()) {
         fail(core::FailureCategory::Protocol, _("支付表单数据缺失，支付中止"));
         return;
     }
     m_context.payForm = payForm;
     advance(PayFlowEvent::Succeeded);
-    // PAY-H3：IP 与 payForm 谁先到都行。补发条件用 ipCompleted（成功/失败
+    // IP 与 payForm 谁先到都行。补发条件用 ipCompleted（成功/失败
     // 都置位）而非 hasPublicIp()：IP 失败回包先到时曾命中其他状态的自环被吞掉，
     // 若这里还看 publicIp 就再没人补发，PayWaitingIp 永久卡死。预热 IP 成功时
     // hasPublicIp() 仍为真，一并放行。
@@ -670,7 +670,7 @@ bool PayClient::requestPayWebBusiness()
 
     const QStringList banks = bankIds();
     const net::ProtocolClient::ConfigSnapshot config = configSnapshot();
-    // PAY-L3：payMethod 来自配置绑定（枚举由 int 强转），损坏/手改的配置可能是
+    // payMethod 来自配置绑定（枚举由 int 强转），损坏/手改的配置可能是
     // 负值。旧判断只查上界 < banks.size()，负值照样通过并导致 banks[-1] 越界。
     const int configuredMethod = static_cast<int>(config->paySetting.payMethod);
     const int payMethod = (configuredMethod >= 0 && configuredMethod < banks.size())
@@ -699,7 +699,7 @@ void PayClient::payWebBusinessReply(QNetworkReply *reply)
     // 这里只做传输层检查、原样读取正文；走 replyIsOk()/parseJson() 会把合法
     // 支付页误判成「非 JSON 响应」，打错误日志并给 EBADREPLY 计数。
     const core::ReplyResult replyCheck = http().checkReplyOk(reply);
-    // PAY-M1：Content-Type 大小写归一并去空白。网关常回 "Text/Html; charset=utf-8"
+    // Content-Type 大小写归一并去空白。网关常回 "Text/Html; charset=utf-8"
     // 这类大小写/参数变体，旧的区分大小写前缀判断会把完整支付页误判成 NoPage。
     const QByteArray contentType =
         reply->rawHeader("Content-Type").trimmed().toLower();
@@ -715,7 +715,7 @@ void PayClient::payWebBusinessReply(QNetworkReply *reply)
         break;
     case PayPageVerdict::NoPage:
         advance(PayFlowEvent::NoPage);
-        // R2-L6/PAY-H1：NoPage 回 PayIdle 不进终态钩子，单独发可见失败事实。
+        // NoPage 回 PayIdle 不进终态钩子，单独发可见失败事实。
         emit paymentFinished(m_flow.state(),
                              QString::fromLatin1(core::failureCategoryName(
                                  core::FailureCategory::Protocol)),
@@ -729,7 +729,7 @@ void PayClient::payWebBusinessReply(QNetworkReply *reply)
                                          : replyCheck.detail);
         break;
     case PayPageVerdict::Failed:
-        // PAY-M1：HTTP 4xx/5xx、重定向超限、JSON/编码异常都落到这里。
+        // HTTP 4xx/5xx、重定向超限、JSON/编码异常都落到这里。
         // 保留传输层分类（5xx/429 常为 Transient），并给出用户可见的短说明，
         // 不再硬编码成 BusinessRejected 或静默吞掉。
         fail(replyCheck.isOk() ? core::FailureCategory::Protocol : replyCheck.category,
@@ -747,7 +747,7 @@ void PayClient::publishPaymentPage(const QByteArray &html)
     if (tempFile->open()) {
         const qint64 written = tempFile->write(html);
         tempFile->close();
-        // PAY-L1：短写/不完整写入不能再当成功打开——否则用户看到半个支付页。
+        // 短写/不完整写入不能再当成功打开——否则用户看到半个支付页。
         // 未写满的全部按失败处理并交给 registry 立即回收（空/残文件不长期残留）。
         if (written == html.size() && written > 0) {
             m_tempFiles.add(tempFile, kTempFileLifetimeMs);
@@ -782,7 +782,7 @@ void PayClient::cqueryQueueReply(QNetworkReply *reply)
         fail(replyCheck.category, _("查询待支付候补订单失败"));
         return;
     }
-    // PAY-M2：顶层 status/messages/isRelogin 先分流；data.status 是候补单状态，
+    // 顶层 status/messages/isRelogin 先分流；data.status 是候补单状态，
     // 由 judgeCandidateQueueReply 判定，二者不混淆。
     if (rejectQueryBusinessFailure(varMap, replyCheck, _("查询待支付候补订单失败"))) {
         return;
@@ -796,7 +796,7 @@ void PayClient::cqueryQueueReply(QNetworkReply *reply)
     if (verdict == PayReplyVerdict::NoPending) {
         logMessage(_("当前没有待支付的候补订单"));
         advance(PayFlowEvent::NoPendingOrder);
-        // R2-L6/PAY-H1：同上，NoPending 不进终态钩子，补结局事实。
+        // 同上，NoPending 不进终态钩子，补结局事实。
         emit paymentFinished(m_flow.state(), QString(), _("当前没有待支付的候补订单"));
         return;
     }
@@ -853,7 +853,7 @@ void PayClient::cpayOrderInitReply(QNetworkReply *reply)
         fail(replyCheck.category, _("候补支付初始化失败"));
         return;
     }
-    // PAY-M5：同普通支付，登录页 HTML 视为会话失效。
+    // 同普通支付，登录页 HTML 视为会话失效。
     if (looksLikeLoginPage(reply->readAll())) {
         if (m_sessionLostNotifier) {
             m_sessionLostNotifier();
@@ -881,7 +881,7 @@ void PayClient::cpayCheckReply(QNetworkReply *reply)
         fail(replyCheck.category, _("候补支付检查失败"));
         return;
     }
-    // PAY-M2/M5：同普通支付，业务拒绝/会话失效/空 payForm 统一前置识别。
+    // 同普通支付，业务拒绝/会话失效/空 payForm 统一前置识别。
     if (rejectQueryBusinessFailure(varMap, replyCheck, _("候补支付检查失败"))) {
         return;
     }
@@ -892,7 +892,7 @@ void PayClient::cpayCheckReply(QNetworkReply *reply)
     }
     m_context.payForm = payForm;
     advance(PayFlowEvent::Succeeded);
-    // PAY-H3：同 payCheckNewReply，IP 失败先到也要补发，避免候补直连卡死。
+    // 同 payCheckNewReply，IP 失败先到也要补发，避免候补直连卡死。
     if (m_context.ipCompleted || m_context.hasPublicIp()) {
         advance(PayFlowEvent::IpReady);
     }

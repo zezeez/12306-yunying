@@ -26,7 +26,7 @@ namespace app {
 using CdnAliveToken = std::shared_ptr<std::atomic<bool>>;
 
 // CDN 操作门面：八个原本散落在组合根里、各自捕获裸 NetworkStack* 的 lambda
-// 收拢到这里。持有 executor 与窄接口指针，所有投递走同一个 postToNet()。
+// 收拢到这里。持有 executor 与窄接口指针，所有投递走同一个 postToNet。
 // 对象本身在 GUI 线程存活；注入给 MainWindow 的是 weak_ptr，窗口侧既不认识
 // 网络栈，也不会因漏改顺序而留下悬空捕获。
 class CdnFacade
@@ -42,7 +42,7 @@ public:
     void shutdown();
 
     // 与 MainWindow 的八个注入点一一对应。
-    // M-7：done 在网络线程触发，报告配置应用的真实终态（Disabled/ParseError/
+    // done 在网络线程触发，报告配置应用的真实终态（Disabled/ParseError/
     // ProbeFailed/ProbePassed → Applied/StartFailed）；由调用方排回界面线程。
     void applyCdn(bool enabled, int port, const QString &ipText,
                   std::function<void(net::CdnApplyResult)> done = {});

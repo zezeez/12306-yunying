@@ -104,7 +104,7 @@ struct TicketQueryAnalysis
 // 纯函数：按 request 里的先后与短路规则跑分析，不读全局、不回调、不写界面。
 AnalysisOutcome analyzeBatch(const AnalysisRequest &request);
 
-// 下单/候补/补查命令的冻结值对象：网络线程在回包分析后由 buildFlowCommands()
+// 下单/候补/补查命令的冻结值对象：网络线程在回包分析后由 buildFlowCommands
 // 一次产出，直接投递给订单流与经停查询，不再回 GUI 读界面状态。
 // 一个结构同时承载所有命令，是按 outcome.candidateFirst 决定的先后顺序执行的
 // 一组动作；字段的 has* 标志表示这一项是否要执行。

@@ -89,7 +89,7 @@ void PassengerDialog::setUp()
     btnGroup->addButton(rbNoSubmit);
     vLayout4->addWidget(rbNoSubmit);
 
-    // 记住上次的选择：原来这里无条件 setChecked(true)，重启即回落成"部分提交"。
+    // 记住上次的选择。失效场景：这里无条件 setChecked(true)，重启即回落成"部分提交"。
     {
         // guard 期间 value() 以活模型为准；setChecked 触发的写入只同步模型、不落盘。
         core::ConfigService &setting = m_configService;
@@ -103,14 +103,14 @@ void PassengerDialog::setUp()
 
     outvLayout->addLayout(vLayout4);
 
-    // L60：抢票中除列表禁用外给出显式原因，并说明策略修改在下一轮生效。
+    // 抢票中除列表禁用外给出显式原因，并说明策略修改在下一轮生效。
     m_lockHint = new QLabel(tr("抢票进行中，乘车人选择已锁定；提交策略的修改将于下一轮生效"), this);
     m_lockHint->setObjectName(QStringLiteral("grabLockHint"));
     m_lockHint->setWordWrap(true);
     m_lockHint->hide();
     outvLayout->addWidget(m_lockHint);
 
-    // M21：刷新失败在弹窗内可见，不再只靠 4 秒底部 Toast。
+    // 刷新失败在弹窗内可见，不再只靠 4 秒底部 Toast。
     m_refreshErrorLabel = new QLabel(this);
     m_refreshErrorLabel->setObjectName(QStringLiteral("formError"));
     m_refreshErrorLabel->setWordWrap(true);
@@ -123,7 +123,7 @@ void PassengerDialog::setUp()
     connect(refreshPassengerPb, &QPushButton::clicked, this, &PassengerDialog::refreshPassengerInfo);
     refreshPassengerPb->setToolTip(tr("若左侧乘车人未显示请刷新一遍"));
     hLayout1->addWidget(refreshPassengerPb);
-    // M25：即时生效语义明示，不用“确定”暗示取消可撤销。
+    // 即时生效语义明示，不用“确定”暗示取消可撤销。
     QLabel *closeHint = new QLabel(tr("更改即时生效，关闭即可"), this);
     closeHint->setObjectName(QStringLiteral("settingsHint"));
     closeHint->setWordWrap(true);
@@ -319,7 +319,7 @@ void PassengerDialog::enterGrabTicketMode()
 void PassengerDialog::exitGrabTicketMode()
 {
     dListWidget->setEnableEdit();
-    // H4：解锁后按模型复核一次；模型已因会话切换清空但列表仍有旧条目时强制清空，
+    // 解锁后按模型复核一次；模型已因会话切换清空但列表仍有旧条目时强制清空，
     // 不依赖 loginStateChanged 与 teardownSession 两个接收者的连接顺序。
     if (m_selection != nullptr && m_selection->passengers().isEmpty()
         && dListWidget->rightListCount() > 0) {

@@ -9,7 +9,7 @@ namespace core {
 
 // 一次 HTTP 响应在"传输层"视角下的结论。
 //
-// 传输层原来只有一个 `int` 返回值（0 / -1），于是 -1 同时代表网络错误、HTTP
+// 传输层不能只有一个 `int` 返回值（0 / -1），于是 -1 同时代表网络错误、HTTP
 // 状态错误、非 JSON 响应、JSON 解析失败和"重定向已接管"，调用方无法区分
 // "可重试的瞬时错误" 与 "业务拒绝" 与 "本次响应不算数，等下一次"。这些判定
 // 都是纯函数，放在 core 里以便单测（netlib 本身不参与单元测试）。
@@ -28,7 +28,7 @@ enum class ReplyKind {
 //
 // 这里只放**传输层**事实：网络错误码、HTTP 状态码、重定向。
 // 响应体是不是 JSON 不在这里判定 —— 那属于解析阶段，用
-// isJsonContentType() 单独判（ReplyClassifier::parseJson 负责）。
+// isJsonContentType 单独判（ReplyClassifier::parseJson 负责）。
 struct ReplyFacts {
     int networkError = 0;  // QNetworkReply::NetworkError 的整数值
     int httpStatus = 0;
@@ -42,7 +42,7 @@ struct ReplyFacts {
 // QNetworkReply::NetworkError 的数值在 core 层以命名常量镜像：
 // corelib 不能依赖 QtNetwork（层门禁禁止 core 链接网络模块），net 层的用例负责
 // 校验这些数值与 Qt 枚举一致。ConnectionRefusedError=1 明确**不可重试**——
-// 用户关了代理/端口错时重试只会放大故障，旧实现把它误标成 UnknownNetworkError。
+// 用户关了代理/端口错时重试只会放大故障，失效场景：把它误标成 UnknownNetworkError。
 enum class NetworkErrorCode : int {
     ConnectionRefused = 1,
     RemoteHostClosed = 2,
@@ -76,7 +76,7 @@ bool isRedirectStatus(int httpStatus);
 bool isJsonContentType(const QByteArray &contentType);
 
 // 把 3xx 的 Location 解析成绝对地址：相对路径按当前请求地址补全。
-// 返回值未通过 isAllowedRedirectTarget() 前不得重放（见下）。
+// 返回值未通过 isAllowedRedirectTarget 前不得重放（见下）。
 QUrl resolveRedirectUrl(const QUrl &requestUrl, const QString &location);
 
 // 重定向目标必须 https 且主机在 12306 白名单内。跨主机跳转会丢弃 POST body
@@ -87,7 +87,7 @@ bool isAllowedRedirectTarget(const QUrl &url);
 // （服务端让跳转却没给目标，跟随下去没有意义）。
 //
 // 这是**传输层**判定：回答"响应有没有正常到达、是不是 3xx、状态码是否可接受"。
-// 响应体是不是 JSON 由 classifyContentType() 在解析阶段单独判。
+// 响应体是不是 JSON 由 classifyContentType 在解析阶段单独判。
 ReplyKind classifyReply(const ReplyFacts &facts);
 
 // 解析阶段的第一次判定：响应体是不是 JSON。
@@ -99,7 +99,7 @@ ReplyKind classifyContentType(const QByteArray &contentType);
 const char *replyKindName(ReplyKind kind);
 
 // 一次检查的结论：kind 回答"发生了什么"，category 回答"该不该重试/是不是终态"。
-// 传输层只填网络/HTTP/解析事实；业务层可用 withCategory() 覆盖成会话失效或业务拒绝，
+// 传输层只填网络/HTTP/解析事实；业务层可用 withCategory 覆盖成会话失效或业务拒绝，
 // 不再让所有失败都挤在同一个 -1 里。Redirect 是"本次响应不算数"，既不是成功也不是失败。
 enum class FailureCategory {
     None,             // Ok / Redirect

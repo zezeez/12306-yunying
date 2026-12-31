@@ -7,7 +7,7 @@
 
 namespace app {
 
-// 升级完成后的启动策略（评审 M9：从 UpgradeManager 拆出，可独立测试）。
+// 升级完成后的启动策略（从 UpgradeManager 拆出，可独立测试）。
 //
 // 契约：新版本必须与宿主彻底解耦——宿主随后会 QCoreApplication::exit(0)，
 // 若用 QProcess(this) 启动，宿主退出时 QProcess 析构会 kill 掉刚启动的新版本。

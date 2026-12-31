@@ -32,7 +32,7 @@ void GeneralSettingsPage::build(QTabWidget *tab)
     QWidget *widget = new QWidget;
     QVBoxLayout *vLayout = new QVBoxLayout;
 
-    // #12：主题切换单独成组，不混进筛选语义（用户要求移出筛选组）。
+    // 主题切换单独成组，不混进筛选语义（用户要求移出筛选组）。
     // 写入 Appearance/Theme 并广播切换，由组合根调用 applyTheme 即时生效；
     // 初始化用 QSignalBlocker 防止回写配置。
     QLabel *themeLabel = new QLabel(tr("主题: "));
@@ -199,7 +199,7 @@ void GeneralSettingsPage::build(QTabWidget *tab)
         setting.setValue(core::kSettingCustomMusic, checked);
     });
     connect(customPb, &QPushButton::clicked, this, [=] () {
-        // M27：修正 Qt 文件过滤器语法（原 "*.mp3 *.wav" 不是合法过滤器分组），
+        // 修正 Qt 文件过滤器语法（原 "*.mp3 *.wav" 不是合法过滤器分组），
         // 且取消文件选择（返回空串）时必须保留已保存路径、绝不能写回空值。
         const QString fileName = QFileDialog::getOpenFileName(
             tab, tr("选择提示音乐文件"), QStringLiteral("./"),

@@ -98,7 +98,7 @@ bool OrderFlowController::getQueueCount()
     QUrl url(QStringLiteral(GETQUEUECOUNT));
     ReqParam param;
     // "ddd MMM dd yyyy 00:00:00 GMT+0800 (中国标准时间)" 原样交给 put() 编码一次。
-    // 以前这里手工拼了 %3A / %2B / %E4%B8%AD...，put() 又把 '%' 编成 '%25'，
+    // 失效场景：这里手工拼了 %3A / %2B / %%%AD...，put() 又把 '%' 编成 '%25'，
     // 服务端解出 %253A 字面量、日期解析失败，返回「系统忙，请稍后重试」。
     // 显式用 C locale，避免系统中文环境下 toString 输出「周日 十二月」，
     // 12306 只认英文星期/月缩写。
@@ -302,7 +302,7 @@ bool OrderFlowController::startOrderWaitingQueue()
 {
     // 回包驱动轮询：进入排队状态先发一次查询，之后的节奏完全由服务端回包里的
     // waitTime 决定（见 processQueryOrderWaitTimeReply）。不再用本地倒计时自减——
-    // 旧逻辑 waitTime 初值 1、仅 >1 才递减，永远到不了 0，状态机卡在 WaitingQueue。
+    // 失效场景：waitTime 初值 1、仅 >1 才递减，永远到不了 0，状态机卡在 WaitingQueue。
     // enter() 是先跑 action 后切状态，此刻状态仍是 Confirming，因此查询函数不能带
     // expect 校验；与候补流程 requestCandidateQueue() 一致，状态校验放在回包侧。
     queryOderWaitTime();

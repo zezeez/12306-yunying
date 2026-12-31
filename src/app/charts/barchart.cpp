@@ -45,7 +45,7 @@ BarChartView::BarChartView(QWidget *parent) : QDialog(parent)
         chart->layout()->setContentsMargins(0, 0, 0, 0);
     }
 
-    // L65：窄窗下“1 小时前”等长标签会被 Qt 截断成歧义的“1...”。
+    // 窄窗下“1 小时前”等长标签会被 Qt 截断成歧义的“1...”。
     // 横轴刻度改短标签“现在 / 1h…11h”，由横轴标题“小时前”承载单位，
     // 并设最小尺寸避免继续拖窄；摘要与悬停仍用完整时段文案（hourBucketFullText）。
     QStringList hours;
@@ -69,7 +69,7 @@ BarChartView::BarChartView(QWidget *parent) : QDialog(parent)
     axisY->setRange(0, 30);
     axisY->setLabelFormat(_("%d"));
     axisY->setTitleText(_("次数（窗口内最大值定标）"));
-    // I90：仅开 Y 轴水平网格；背景、网格与文字颜色由 applyThemeColors 统一按主题设置。
+    // 仅开 Y 轴水平网格；背景、网格与文字颜色由 applyThemeColors 统一按主题设置。
     axisY->setGridLineVisible(true);
     chart->addAxis(axisY, Qt::AlignLeft);
     series->attachAxis(axisY);
@@ -77,11 +77,11 @@ BarChartView::BarChartView(QWidget *parent) : QDialog(parent)
     chart->legend()->setVisible(true);
     chart->legend()->setAlignment(Qt::AlignBottom);
 
-    // P1-35：悬停显示"序列：N 次"。
+    // 悬停显示"序列：N 次"。
     connect(series, &QBarSeries::hovered, this, &BarChartView::showBarTooltip);
 
-    // P1-35：提交/候补是总量，与失败计数共用纵轴会压扁异常柱；
-    // 柱形只表达各序列绝对值，说明文字按时间段逐行给出读数（M29）。
+    // 提交/候补是总量，与失败计数共用纵轴会压扁异常柱；
+    // 柱形只表达各序列绝对值，说明文字按时间段逐行给出读数。
     m_summaryLabel = new QLabel(_("暂无记录"));
     m_summaryLabel->setObjectName(QStringLiteral("chartSummary"));
     m_summaryLabel->setAlignment(Qt::AlignLeft | Qt::AlignTop);
@@ -132,7 +132,7 @@ void BarChartView::refreshSummary()
     if (m_summaryLabel == nullptr || dataSet.size() < 6) {
         return;
     }
-    // M29：不做跨桶合计，每个时间段单独显示——
+    // 不做跨桶合计，每个时间段单独显示——
     // 一行一个时段（提交/候补/失败合计），按“现在”→“N 小时前”排列；
     const QStringList hours = axisX != nullptr ? axisX->categories() : QStringList();
     QStringList lines;
@@ -155,7 +155,7 @@ void BarChartView::refreshSummary()
     }
     const QString summary = lines.isEmpty() ? tr("暂无记录") : lines.join(QLatin1Char('\n'));
     m_summaryLabel->setText(summary);
-    // I90：无障碍摘要随每次刷新同步。
+    // 无障碍摘要随每次刷新同步。
     setAccessibleDescription(summary);
     if (view != nullptr) {
         view->setAccessibleDescription(summary);
@@ -229,9 +229,9 @@ void BarChartView::update(const QVector<int> &d)
             }
         }
     }
-    // I91：窗口内最大值定标，向上留 15% 并按 10 取整。
+    // 窗口内最大值定标，向上留 15% 并按 10 取整。
     const int top = qMax(10, static_cast<int>(std::ceil(valueMax * 1.15 / 10.0) * 10));
     axisY->setRange(0, top);
     refreshSummary();
-    //view->update();
+    // view->update();
 }

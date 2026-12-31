@@ -164,9 +164,9 @@ const DpapiBackend gDpapiBackend;
 //
 // 明文存进登录钥匙串，配置文件里只留条目名（base64 后的配置键名）。
 //
-// R2-P0-02：改用原生 Security.framework 的 SecItem API。此前用 security CLI
-// 的 `add-generic-password -w`（不带值）从 stdin 读密码，真实行为是交互式
-// 两次提示，GUI 下保存凭据失败/超时；且退出码/英文错误字面量判定脆弱。
+// 使用原生 Security.framework 的 SecItem API。不得改用 security CLI 的
+// `add-generic-password -w`（不带值）从 stdin 读密码：它会交互式两次提示，
+// GUI 下保存凭据会失败/超时，且退出码/英文错误字面量判定脆弱。
 // 原生 API 参数化传入密码（不经 ps、不经 stdin）、按 OSStatus 精确判定，
 // 且与 CLI 写入的条目同 service/account，可互相读取（向后兼容）。
 //
@@ -299,7 +299,7 @@ public:
         }
         const OSStatus status = SecItemDelete(query);
         CFRelease(query);
-        // R2-P1-15：只有 errSecItemNotFound 视为幂等成功，其余 OSStatus 上抛，
+        // 只有 errSecItemNotFound 视为幂等成功，其余 OSStatus 上抛，
         // 不再依赖英文错误字面量（locale 变化会误判）。
         if (status != errSecSuccess && status != errSecItemNotFound) {
             setError(error, QStringLiteral("删除 macOS 钥匙串条目失败"), status);

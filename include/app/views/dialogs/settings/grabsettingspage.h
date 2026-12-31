@@ -26,7 +26,7 @@ public:
                               QObject *parent = nullptr);
 
     void build(QTabWidget *tab) override;
-    // M6：定时排队/抢票中同步锁定提示，避免改了配置却不生效。
+    // 定时排队/抢票中同步锁定提示，避免改了配置却不生效。
     void setFixedTimeLocked(bool pending, bool grabbing);
 
 private:

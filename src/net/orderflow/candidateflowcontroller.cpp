@@ -107,7 +107,7 @@ void CandidateFlowController::configureMachine()
                 [this](core::orderflow::CandidateContext &) { return completeCandidateSuccess(); });
 
     // 候补的瞬时失败自环：WaitingQueue 的 Retry 已有排队轮询动作，这里补上其余
-    // 只读步骤；C1：WaitingDiffDate 也接上 Retry，重发失败的额外日期查询；
+    // 只读步骤；：WaitingDiffDate 也接上 Retry，重发失败的额外日期查询；
     // Submitting/Confirming 有副作用，保持不可重试。
     onCandidate(CandidateFlowCheckingFace, CandidateEvent::Retry, CandidateFlowCheckingFace,
                 [this](core::orderflow::CandidateContext &) { return chechFace(); });
@@ -180,7 +180,7 @@ void CandidateFlowController::addSeatType(QChar code)
 
 void CandidateFlowController::entry(const struct CandidateDateInfo &dInfo)
 {
-    // R2-P1-11：WaitingDiffDate 是活跃的跨日期在途态——此时在途的跨日期查询
+    // WaitingDiffDate 是活跃的跨日期在途态——此时在途的跨日期查询
     // 回包尚未收齐，另一份迟到的普通查询结果又调用 candidateEntry 会走 Begin
     // 边，entry() 里的 beginEpoch/clear/重建 m_round 会把在途回包的代次作废，
     // 导致流程被反复打回、重走候选提交。该状态的合法推进只由跨日期查询回包
@@ -229,7 +229,7 @@ void CandidateFlowController::entry(const struct CandidateDateInfo &dInfo)
     // Resume 正是靠它保留上一轮已确认的日期进度。
     m_context.clear();
 
-    // F12：把配置/选择的冻结放在唯一入口 entry()，不再依赖 applyEvent 里的
+    // 把配置/选择的冻结放在唯一入口 entry()，不再依赖 applyEvent 里的
     // isActive() 门禁——那个条件在入口态恒真/在途态恒假，既脆弱又掩盖语义。
     // Begin 与 Resume 都是"以这一刻的选择开始/继续一轮"，此后界面改选择不生效。
     m_context.config = configSnapshot();
@@ -263,7 +263,7 @@ void CandidateFlowController::failIfActive()
 core::orderflow::DispatchResult CandidateFlowController::applyEvent(
     core::orderflow::CandidateEvent event)
 {
-    // F12：配置/选择/轮次暂存的冻结统一由 entry() 在派发 Begin/Resume 前完成；
+    // 配置/选择/轮次暂存的冻结统一由 entry() 在派发 Begin/Resume 前完成；
     // applyEvent 只负责派发与诊断，不再用 isActive() 猜"这是不是新一轮"。
     const core::orderflow::DispatchResult result = m_flow.dispatch(event, m_context);
     reportDispatchResult(_("候补"), static_cast<int>(event),
@@ -339,9 +339,9 @@ void CandidateFlowController::onTerminal(core::orderflow::CandidateFlowState sta
     }
     http().resetRefererUrl();
 
-    // 终态事实只在这里产生一次：候补侧以前完全没有对外通知，
-    // 人证核验未通过、排队超过余票、重试预算耗尽都不告诉界面，
-    // 界面于是继续抓票，用户看到的是「票没抢到，程序还在一直刷」。
+    // 终态事实只在这里产生一次：若候补侧没有对外通知，人证核验未通过、
+    // 排队超过余票、重试预算耗尽都不告诉界面，界面于是继续抓票，
+    // 用户看到的是「票没抢到，程序还在一直刷」。
     core::orderflow::FlowTermination termination;
     termination.kind = core::orderflow::FlowKind::Candidate;
     termination.outcome = failed ? core::orderflow::FlowOutcome::Failed
@@ -351,7 +351,7 @@ void CandidateFlowController::onTerminal(core::orderflow::CandidateFlowState sta
     if (failed && termination.detail.isEmpty()) {
         termination.detail = _("候补失败");
     }
-    // N33：带上本轮冻结的配置快照，供 app 层用「本轮配置」而非实时配置决策。
+    // 带上本轮冻结的配置快照，供 app 层用「本轮配置」而非实时配置决策。
     termination.config = m_context.config;
     emit flowTerminated(termination);
 
@@ -371,11 +371,11 @@ bool CandidateFlowController::prepareCandidateSuccess(const QString &reserve_no)
 
 bool CandidateFlowController::completeExistingCandidateSuccess()
 {
-    // R2-L1：ExistingOrder 成功也是终态，必须像 completeCandidateSuccess() 一样
+    // ExistingOrder 成功也是终态，必须像 completeCandidateSuccess() 一样
     // 清掉本轮候补暂存。否则下一轮若 diffDateTrain 非空，entryEvent() 会选 Resume，
     // 沿用旧日期条目并跳过 checkFace/提交/乘客初始化。
     m_context.clearCandidate();
-    // H6：这是"已有一笔待支付候补单"的稳定事实，不是新兑现成功；
+    // 这是"已有一笔待支付候补单"的稳定事实，不是新兑现成功；
     // 发独立事实让 AppController 显示常驻横幅与「去支付」，避免静默停止。
     emit existingPendingCandidateOrder();
     emit candidateFinished(true, true);

@@ -10,7 +10,7 @@ namespace core {
 
 // 扫码登录的二维码：一张图片 + 一个轮询用的标识。
 //
-// 以前这里传的是整份 QVariantMap，界面自己去摸 "image"/"uuid" 两个字符串键；
+// 失效场景：这里传的是整份 QVariantMap，界面自己去摸 "image"/"uuid" 两个字符串键；
 // 键名写错只会静默拿到空值，界面还不知道自己拿到了什么。现在解析在 core
 // 做一次，界面拿到的就是两个有类型的字段。
 struct QrCodePayload {

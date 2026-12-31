@@ -200,7 +200,7 @@ const QList<ConfigBinding> &configBindings()
         { kPaySettingPayMethod,
           [](const ConfigData &d) -> QVariant { return QVariant(int(d.paySetting.payMethod)); },
           [](ConfigData &d, const QVariant &v) {
-              // PAY-L3：配置文件可能被手工编辑/损坏，负值或越界值会让
+              // 配置文件可能被手工编辑/损坏，负值或越界值会让
               // banks[payMethod] 负下标越界（release UB）。统一 clamp 到枚举范围内。
               const int raw = v.toInt();
               const int clamped = (raw >= 0 && raw < EPAYMETHODMAX) ? raw : EALIPAY;
@@ -265,7 +265,7 @@ const QList<ConfigBinding> &configBindings()
         CFG_BOOL(kWxNotifyKeepSendKey, notifySetting.wxNotify.keepSendKey),
         CFG_SECRET_STR(kWxNotifySendKey, notifySetting.wxNotify.sendKey),
 
-        // F30：UI 状态由 view 自管，ConfigData 不持有字段；绑定表登记这些键，
+        // UI 状态由 view 自管，ConfigData 不持有字段；绑定表登记这些键，
         // 明确声明「已注册但不属于领域模型」，保存时不会被整份搬运误写。
         { kMainWindowGeometry, nullptr, nullptr, false },
         { kMainWindowSplitter, nullptr, nullptr, false },

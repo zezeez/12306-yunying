@@ -29,9 +29,9 @@ void VarCodeLabel::mousePressEvent(QMouseEvent *ev)
 {
     if (ev->button() == Qt::LeftButton) {
         QPoint point;
-        //point.setX(ev->x() + 10);
-        //point.setY(ev->y() - 35);
-        //point = ev->pos();
+        // point.setX(ev->x() + 10);
+        // point.setY(ev->y() - 35);
+        // point = ev->pos();
         point.setX(static_cast<int>(ev->position().x() + 20));
         point.setY(static_cast<int>(ev->position().y() - 35));
         int ar = getArea(static_cast<int>(ev->position().x()), static_cast<int>(ev->position().y()));
@@ -105,7 +105,7 @@ VarCodeLabel::~VarCodeLabel()
 ClickLabel::ClickLabel(QWidget *parent) :
     QLabel(parent)
 {
-    // P0-9：自绘可点控件原本只能用鼠标，键盘用户完全够不到。
+    // 自绘可点控件原本只能用鼠标，键盘用户完全够不到。
     setFocusPolicy(Qt::StrongFocus);
     setAttribute(Qt::WA_Hover, true);
 }
@@ -152,7 +152,7 @@ CheckedLabel::~CheckedLabel()
 
 void CheckedLabel::mousePressEvent(QMouseEvent *ev)
 {
-    // L53：点击也统一走 setChecked(true)，同步勾选图标、selected 属性与无障碍描述。
+    // 点击也统一走 setChecked(true)，同步勾选图标、selected 属性与无障碍描述。
     setChecked(true);
     ClickLabel::mousePressEvent(ev);
 }
@@ -168,7 +168,7 @@ void CheckedLabel::keyPressEvent(QKeyEvent *ev)
 
 void CheckedLabel::setChecked(bool checked)
 {
-    // L53：勾选图只是视觉覆盖；动态属性 selected、无障碍描述与 QSS 刷新必须同步。
+    // 勾选图只是视觉覆盖；动态属性 selected、无障碍描述与 QSS 刷新必须同步。
     checkedIndicator.setVisible(checked);
     setProperty("selected", checked);
     setAccessibleDescription(checked ? tr("已选") : tr("未选"));
@@ -205,7 +205,7 @@ MultiAreaLabel::MultiAreaLabel(QWidget *parent, int areaCount, int areaWidth, in
             col = 0;
         }
     }
-    // L64：初始 areaSel=0，经 syncSelectionState 统一同步勾选图与读屏描述。
+    // 初始 areaSel=0，经 syncSelectionState 统一同步勾选图与读屏描述。
     syncSelectionState();
     setLayout(gridlayout);
 }

@@ -36,14 +36,14 @@ public slots:
 
 signals:
     void stopStationResultReady(const QString &title, const core::StopStationTable &stopTable);
-    // P1-18：四种静默路径都给出非模态反馈；在途状态供界面显示加载态。
+    // 四种静默路径都给出非模态反馈；在途状态供界面显示加载态。
     void failure(const QString &reason);
-    // L11：在途重复点击的轻提示，与真实失败分开，避免把忙态误计成失败。
+    // 在途重复点击的轻提示，与真实失败分开，避免把忙态误计成失败。
     void busyNotice(const QString &reason);
     void queryBusyChanged(bool busy);
 
 private:
-    // P1-18：统一收口在途状态，成功/失败/空结果都走这里清忙态，避免漏清。
+    // 统一收口在途状态，成功/失败/空结果都走这里清忙态，避免漏清。
     void settleQuery();
 
     net::NetworkExecutor *m_executor = nullptr;

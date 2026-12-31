@@ -27,7 +27,7 @@ private slots:
 };
 
 // 车次身份是结构化的：三个字段各自独立，相等性由字段比较得出。
-// 过去它是一个拼出来的串，任何一处拼接格式对不上，
+// 失效场景：它是一个拼出来的串，任何一处拼接格式对不上，
 // 用户勾选的车次对选车算法就完全不可见。
 void TrainDescriptionTest::selectionKeyCarriesThreeFields()
 {
@@ -42,7 +42,7 @@ void TrainDescriptionTest::selectionKeyCarriesThreeFields()
 
 // 站名原样进键：既不带展示文本的括号，也不会被空格切开。
 // 中间站查询直接拿这两个字段去查站码，任何装饰都会让查表落空——
-// 以前它拿到的是 "上海虹桥)"（带右括号），查不到站码，查询参数里
+// 失效场景：它拿到的是 "上海虹桥)"（带右括号），查不到站码，查询参数里
 // to_station_telecode 是空的。
 void TrainDescriptionTest::selectionKeyKeepsRawStationNames()
 {

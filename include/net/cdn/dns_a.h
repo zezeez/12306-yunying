@@ -43,7 +43,7 @@ bool parseHttpDnsResponse(const QByteArray &raw, bool eof, QStringList &addresse
 inline constexpr quint16 kEcsUdpPayloadSize = 1232;
 inline constexpr quint16 kEcsOptionCode = 8;
 
-// 编译期开关：qmake 命令行加 DEFINES+=NET_CDN_DNS_IPV6 才启用 AAAA。
+// 编译期开关：qmake 命令行加 DEFINES+=NET_CDN_DNS_ 才启用 AAAA。
 // 默认不开：buildAaaaQuery 返回空、parseAddressRecords 等价 parseARecords、
 // DnsResolver 每条查询只发 A 记录，行为与 9.8 节初始实现一致。
 #if defined(NET_CDN_DNS_IPV6)
@@ -54,7 +54,7 @@ inline constexpr int kCdnDnsQueriesPerServer = 1;
 
 // 纯函数：构造一条标准地址查询报文（QDCOUNT=1，RD=1）。
 // buildAQuery 的 QTYPE=A(1)，buildAaaaQuery 的 QTYPE=AAAA(28)
-// （未定义 NET_CDN_DNS_IPV6 时后者恒返回空）。
+// （未定义 NET_CDN_DNS_ 时后者恒返回空）。
 // id 为 16 位事务号；host 为点分域名；ecsSubnet 为可选 IPv4 CIDR 代表网段
 // （如 219.141.136.0/24），非空时在 Additional 段追加 EDNS0 OPT + ECS 选项；
 // host 非法或 ecsSubnet 非法时返回空。
@@ -69,7 +69,7 @@ QByteArray buildAaaaQuery(quint16 id, const QString &host,
 // 关闭时与 parseARecords 等价。
 // 只接受与 queryId / queryName / 期望 QTYPE 对应的应答（严格校验 Question 段），
 // 做完整边界校验，任何越界或非法报文即停止并返回，绝不越界读取
-// （评审二轮 DNS/TXT 边界要求的延伸）。
+// （DNS/TXT 边界要求）。
 QStringList parseARecords(const QByteArray &packet, quint16 queryId,
                           const QString &queryName);
 QStringList parseAddressRecords(const QByteArray &packet, quint16 queryId,
@@ -77,20 +77,20 @@ QStringList parseAddressRecords(const QByteArray &packet, quint16 queryId,
 
 // 地址记录查询器：网络线程持有，按 net::CdnDnsQuery 描述发起一轮查询，
 // 汇总去重后一次性回调。支持两种模式：
-//   - ecs（默认）：向 query.servers（119.29.29.29 / 223.5.5.5）的 UDP 53 为每个
-//     代表网段发一条带 EDNS Client Subnet（RFC 7871）的查询报文；subnets 为空时
-//     每服务器只发一条不带 ECS 的普通查询。
-//   - httpdns（备选）：向 kHttpDnsHost:80 为每个代表客户端 IP 发一条 HTTP 查询，
-//     由 HTTPDNS 服务端按该省市运营商实时调度 GSLB。
+// - ecs（默认）：向 query.servers（119.29.29.29 / 223.5.5.5）的 UDP 53 为每个
+// 代表网段发一条带 EDNS Client Subnet（RFC 7871）的查询报文；subnets 为空时
+// 每服务器只发一条不带 ECS 的普通查询。
+// - httpdns（备选）：向 kHttpDnsHost:80 为每个代表客户端 IP 发一条 HTTP 查询，
+// 由 HTTPDNS 服务端按该省市运营商实时调度 GSLB。
 // 两种模式共享代次、硬超时、计数日志与收口逻辑。Querier 可注入以便单测注入
 // 确定性 UDP 报文，不依赖真实网络。
 //
 // 契约：
-//   - start() 先作废旧代次，旧回包（含迟到 datagram）一律丢弃；
-//   - 每条查询一个随机事务号，回包按 id 绑定期望服务器/QTYPE 并校验来源
-//     （servers:53）与 Question 段，杜绝伪造/串台且非法报文不消耗 pending；
-//   - 全部查询应答/超时后一次性回调；cancel()/析构后不再回调；
-//   - 查询与回调都在创建它的线程（网络线程）执行。
+// - start 先作废旧代次，旧回包（含迟到 datagram）一律丢弃；
+// - 每条查询一个随机事务号，回包按 id 绑定期望服务器/QTYPE 并校验来源
+// （servers:53）与 Question 段，杜绝伪造/串台且非法报文不消耗 pending；
+// - 全部查询应答/超时后一次性回调；cancel/析构后不再回调；
+// - 查询与回调都在创建它的线程（网络线程）执行。
 class DnsResolver : public QObject
 {
     Q_OBJECT
@@ -157,7 +157,7 @@ private:
     QList<QTcpSocket *> m_httpSockets;              // HTTPDNS 路径的并发 TCP 连接
     QHash<QTcpSocket *, QByteArray> m_httpBuffers;  // 每个连接的响应缓冲
     QHash<QTcpSocket *, quint16> m_httpIds;         // 每个 HTTP DNS 连接的事务号
-    // M-4：完整响应可能已收齐但对端不关连接（keep-alive / 忽略
+    // 完整响应可能已收齐但对端不关连接（keep-alive / 忽略
     // Connection: close）。收口前先把这些连接增量解析出来，别当「无应答」丢掉。
     void collectCompletedHttpResponses();
     QTimer *m_timer = nullptr;      // 生产路径的硬超时定时器（成员化以便 cancel 时停止）

@@ -14,7 +14,7 @@
 
 // 车次/席别选择算法的输出类型。
 //
-// 过去这些结果散在三类地方：返回值（车次下标）、输出参数（提交串、席别向量、
+// 失效场景：这些结果散在三类地方：返回值（车次下标）、输出参数（提交串、席别向量、
 // 给人看的消息串）、以及 Analysis 类的私有成员（余票矩阵）。调用方要同时
 // 准备一堆出参、还要记得初始化矩阵，才能知道"选到了什么"。消息串尤其麻烦：
 // 它把"计算结果"和"给用户看的措辞"混进了同一个调用——措辞是展示层的责任，
@@ -85,7 +85,7 @@ struct AnalysisEvent
         SeatTypeNotAllowed,     // 学生票模式不允许的席别，整条跳过
         SubmitInfoGenerated,    // 提交串已生成
         CandidateSeatSkipped,   // 该席别候补订单过多，跳过
-        PassengerIdentityAmbiguous, // P1-6：乘客无法唯一匹配（同名/缺资料），整条跳过
+        PassengerIdentityAmbiguous, // 乘客无法唯一匹配（同名/缺资料），整条跳过
         PassengerTypeNotAllowed,    // 学生票查询只允许学生身份乘车人，非学生整条跳过
         PassengerLimitExceeded,     // 单笔订单乘车人超过 initDc maxTicketNum
     };
@@ -142,8 +142,8 @@ struct AnalysisResult
     // 事实序列：app 层据此拼界面文案
     QVector<AnalysisEvent> events;
 
-    // 命名与 TrainNoDialog::hasTrain() 刻意错开：界面层禁止出现对话框方法名，
-    // 这里的访问器若也叫 hasTrain()，静态门禁分不清二者，会逼着人放宽规则。
+    // 命名与 TrainNoDialog::hasTrain 刻意错开：界面层禁止出现对话框方法名，
+    // 这里的访问器若也叫 hasTrain，静态门禁分不清二者，会逼着人放宽规则。
     bool hasSelectedTrain() const { return train.valid; }
     // 唯一结论出口：选到车、无失败原因、且提交串与选座/匹配数一致才算成功。
     bool ok() const { return failure == FailureReason::None && train.valid; }

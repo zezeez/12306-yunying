@@ -166,7 +166,7 @@ void Prober::cancel()
     m_done = {};
     // 关键：只递增代次不足以撤销在途 TLS socket——它们的 timeout/error
     // 事件仍会派发。必须主动 disconnect + abort + deleteLater，否则回调链
-    // 在对象析构后仍可能触发（这正是 A4 门禁此前覆盖不到的那一层）。
+    // 在对象析构后仍可能触发（门禁静态检查覆盖不到的那一层）。
     abortInFlight();
 }
 

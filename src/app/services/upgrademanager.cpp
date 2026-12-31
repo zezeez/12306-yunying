@@ -66,7 +66,7 @@ UpgradeManager::~UpgradeManager()
         }
         process->deleteLater();
     }
-    // P3-4：退出前清掉本轮临时包与暂存目录。令牌已置位、watcher 已断开，
+    // 退出前清掉本轮临时包与暂存目录。令牌已置位、watcher 已断开，
     // 排队任务不会再动手；已过检查点的任务若正占用文件，清理失败只记日志。
     discardArtifacts(m_pendingPackage, m_stagingDir);
     upgradeFinished();
@@ -87,7 +87,7 @@ bool UpgradeManager::eventFilter(QObject *watched, QEvent *event)
 void UpgradeManager::resetCancelToken()
 {
     m_cancelToken = std::make_shared<std::atomic<bool>>(false);
-    // R2-P1-01：新一轮换轮次号。旧轮的异步回调按值捕获旧号，入口校验时失配
+    // 新一轮换轮次号。旧轮的异步回调按值捕获旧号，入口校验时失配
     // 即丢弃，不会作用到新一轮；与取消令牌一起构成"取消即作废"的完整语义。
     m_round.invalidate();
 }
@@ -173,14 +173,14 @@ void UpgradeManager::prepareUpgrade()
     resetCancelToken();
 
     if (!updatePd) {
-        // P3-3：挂到主窗（UpgradeManager 的 QObject parent 就是主窗）。无父的
+        // 挂到主窗（UpgradeManager 的 QObject parent 就是主窗）。无父的
         // 进度框会变成顶层窗：主窗关掉它还在、安装中关它又会把流程打断。
         // QPointer 仍由 upgradeFinished() 在正常结束时释放；父窗先析构时它会
         // 自动置空，两条路径都不会留下悬空指针。
         QWidget *host = qobject_cast<QWidget *>(parent());
         updatePd = new QProgressDialog(tr("正在更新..."), tr("取消"), 0, 100, host);
         updatePd->setAutoClose(false);
-        // P2-A2：标题栏 X 的 closeEvent 里会同步 emit canceled；若这里直连，
+        // 标题栏 X 的 closeEvent 里会同步 emit canceled；若这里直连，
         // cancelUpgrade → upgradeFinished() 会在 closeEvent 返回前 delete 对话框，
         // 接着 Qt 还在已释放的 this 上访问 isModal()。改排队连接，让删除发生
         // 在事件循环的下一轮，closeEvent 已安全返回。
@@ -194,7 +194,7 @@ void UpgradeManager::prepareUpgrade()
     updatePd->setLabelText(_("正在下载更新文件%1").arg(downloadFileName));
     updatePd->show();
     const QString url = upgradeUrl;
-    // C2：把本轮轮次号传给下载，终态按轮次校验；取消后立即重开时旧轮结果无效。
+    // 把本轮轮次号传给下载，终态按轮次校验；取消后立即重开时旧轮结果无效。
     const quint64 roundId = m_round.value();
     m_executor->post([support = m_support, url, roundId]() {
         support->downloadFile(url, roundId);
@@ -224,7 +224,7 @@ void UpgradeManager::cancelUpgrade()
     }
     m_executor->post([support = m_support]() { support->cancelDownload(); });
     postLog(_("用户取消了更新"));
-    // P3-4：取消是终态，本轮临时包与暂存目录一并清掉；成员也清空，
+    // 取消是终态，本轮临时包与暂存目录一并清掉；成员也清空，
     // 避免下一轮 prepareUpgrade 复用上一轮的残留路径。
     discardArtifacts(m_pendingPackage, m_stagingDir);
     m_pendingPackage.clear();
@@ -285,11 +285,11 @@ void UpgradeManager::downloadProgress(qint64 bytesReceived, qint64 bytesTotal)
 
 void UpgradeManager::downloadFailed(const QUrl &url, quint64 roundId)
 {
-    // C2：轮次身份校验——取消后立即重开时，旧轮失败回包不得打断新一轮。
+    // 轮次身份校验——取消后立即重开时，旧轮失败回包不得打断新一轮。
     if (!m_round.isCurrent(roundId)) {
         return;
     }
-    // R2-P1-01：URL 身份校验——上一轮取消后，旧 URL 的失败回包可能排队到
+    // URL 身份校验——上一轮取消后，旧 URL 的失败回包可能排队到
     // 新一轮（新一轮可能用不同地址）。非本轮地址的失败不打断当前流程。
     if (!upgradeUrl.isEmpty() && url.url() != upgradeUrl) {
         postLog(_("忽略非本轮更新地址的失败回包：%1").arg(url.host()));
@@ -351,14 +351,14 @@ void UpgradeManager::rejectPackage(const QString &filePath, const QString &messa
 
 void UpgradeManager::downloadFinished(const QUrl &url, const QString &filePath, quint64 roundId)
 {
-    // C2：轮次身份校验，取消后立即重开时旧轮下载完成不得进入新一轮。
+    // 轮次身份校验，取消后立即重开时旧轮下载完成不得进入新一轮。
     if (!m_round.isCurrent(roundId)) {
         return;
     }
     // 用户点了取消之后，下载完成信号可能已经在 GUI 事件队列里：
     // 它不是本轮的有效结果，绝不能继续解压安装。
     if (!m_state.beginVerifying()) {
-        // P3-4：迟到的下载完成信号进不了流程，但包已经落盘——必须删掉。
+        // 迟到的下载完成信号进不了流程，但包已经落盘——必须删掉。
         discardArtifacts(filePath, QString());
         return;
     }
@@ -387,7 +387,7 @@ void UpgradeManager::downloadFinished(const QUrl &url, const QString &filePath, 
     const QString expected = expectedSha256;
     auto *watcher = new QFutureWatcher<bool>(this);
     m_digestWatcher = watcher;
-    // R2-P1-01：捕获发起时的轮次号。取消后再开新一轮时 m_round 已变，
+    // 捕获发起时的轮次号。取消后再开新一轮时 m_round 已变，
     // 旧轮的迟到回调即使撞上新一轮的 Verifying 状态也会因轮次失配被丢弃。
     const quint64 digestRound = m_round.value();
     connect(watcher, &QFutureWatcher<bool>::finished, this,
@@ -424,9 +424,9 @@ void UpgradeManager::downloadFinished(const QUrl &url, const QString &filePath, 
 
 int UpgradeManager::startProcess(const QString &file)
 {
-    // 评审 H3/M9：detached 启动策略已抽到 UpgradeLauncher（可独立测试），
+    // detached 启动策略已抽到 UpgradeLauncher（可独立测试），
     // 这里只保留 UI 副作用：启动失败提示，成功走正常退出路径。
-    // 旧实现 new QProcess(this) 会在宿主退出时被析构并 kill 掉新版本。
+    // 失效场景：new QProcess(this) 会在宿主退出时被析构并 kill 掉新版本。
     if (m_launcher.startDetached(file) == 0) {
         QMessageBox::warning(qobject_cast<QWidget *>(parent()), tr("更新失败"),
                              tr("无法启动更新后的程序"));
@@ -516,12 +516,12 @@ void UpgradeManager::doUpgrade(const QString &fileName)
     m_pendingPackage = fileName;
     m_stagingDir = staging;
     m_targetDir = targetDir;
-    // R2-P1-01：冻结本轮轮次，供异步 install watcher 回调校验身份。
+    // 冻结本轮轮次，供异步 install watcher 回调校验身份。
     m_installRound.set(m_round.value());
     // 上一版本的目录名：更新失败时据此回滚。旧目录本身不删除。
     m_previousDirName = core::update::readVersionPointer(root);
     if (m_previousDirName.isEmpty()) {
-        // T6：首次升级时指针从未种子化，回滚保护会静默失效并污染后续回滚目标。
+        // 首次升级时指针从未种子化，回滚保护会静默失效并污染后续回滚目标。
         // 以当前运行目录（版本化兄弟布局）或安装根下现有版本目录补种指针。
         const QString appDir = QDir(QCoreApplication::applicationDirPath()).absolutePath();
         const QString rootAbs = QDir(root).absolutePath();
@@ -669,7 +669,7 @@ void UpgradeManager::extractFinished(int exitCode, QProcess::ExitStatus status)
 
     auto *watcher = new QFutureWatcher<core::update::InstallResult>(this);
     m_installWatcher = watcher;
-    // R2-P1-01：捕获 doUpgrade 时冻结的轮次。旧轮 install 回调迟到时轮次失配，
+    // 捕获 doUpgrade 时冻结的轮次。旧轮 install 回调迟到时轮次失配，
     // 只清理本轮回调自带的包/暂存路径，绝不触发 completeInstall 写版本指针。
     const quint64 roundId = m_installRound.value();
     connect(watcher, &QFutureWatcher<core::update::InstallResult>::finished, this,
@@ -705,7 +705,7 @@ void UpgradeManager::extractFinished(int exitCode, QProcess::ExitStatus status)
             cancelled.targetDir = targetDir;
             return cancelled;
         }
-        // A3：宿主析构后 weak.lock() 失败；publishStagedDirectoryWithOps 会在
+        // 宿主析构后 weak.lock() 失败；publishStagedDirectoryWithOps 会在
         // 每个破坏性写入边界再查一次，封堵"任务过了起点、管理器已析构"的窗口。
         const auto shouldAbort = [hostAlive]() {
             return core::update::hostAliveShouldAbort(hostAlive);
@@ -721,7 +721,7 @@ void UpgradeManager::completeInstall(const QString &package, const QString &targ
 {
     const QString root = installRoot();
 
-    // R2-P1-02：先写"待确认标记"成功，再写版本指针。顺序反了会在两步之间
+    // 先写"待确认标记"成功，再写版本指针。顺序反了会在两步之间
     // 留下"指针已指向新版本、却没有回滚标记"的窗口：新版本起不来时无从回滚。
     // 从这里到新版本"确认可用"之间是悬着的：新版本走到可用时清掉标记；下次
     // 启动时标记还在，就说明上次没走完，启动对账按它退回旧版本。

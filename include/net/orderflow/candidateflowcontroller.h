@@ -61,13 +61,13 @@ public:
 
 signals:
     void candidateFinished(bool succeeded, bool onlyCandidate);
-    // R2-L2：混合模式下「已有待支付候补单」的会话级阻断事实。发一次后本会话
+    // 混合模式下「已有待支付候补单」的会话级阻断事实。发一次后本会话
     // 不再重复投递 candidateEntry，直到下一轮抓票（grabStateChanged(true)）复位。
     void candidateBlocked();
-    // H6：只候补模式遇到「已有待支付候补订单」的稳定事实。
+    // 只候补模式遇到「已有待支付候补订单」的稳定事实。
     void existingPendingCandidateOrder();
     // 终态事实：候补这一条流程进入失败/取消终态时统一发一次。
-    // 以前候补失败完全没有对外通知，人证核验未通过、排队超过余票、
+    // 失效场景：候补失败完全没有对外通知，人证核验未通过、排队超过余票、
     // 重试预算耗尽都不告诉界面，界面于是继续抓票。
     void flowTerminated(const core::orderflow::FlowTermination &termination);
     void ticketedNoticeReady(const core::notify::TicketedNotice &notice);
@@ -99,7 +99,7 @@ private:
     bool completeExistingCandidateSuccess();
     bool completeCandidateSuccess();
 
-    // T6：从冻结配置快照算出额外候补日期；在 Begin 时并发预取，
+    // 从冻结配置快照算出额外候补日期；在 Begin 时并发预取，
     // 并在 getCandidateQueueNumReply 后复用同一口径消费缓存。
     QStringList extraCandidateDates() const;
     void prefetchExtraCandidateDates();

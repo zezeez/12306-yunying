@@ -19,7 +19,7 @@ const char kBackupSuffix[] = ".old";
 // 当作"没有标记"，不会解析出半个含义。
 const char kPendingPrefix[] = "v1:";
 
-// R2-P1-02：版本指针与待确认标记都是"回滚保护"的依据，绝不能写一半。
+// 版本指针与待确认标记都是"回滚保护"的依据，绝不能写一半。
 // QSaveFile 先写同目录临时文件再原子 rename；失败时 commit() 返回 false，
 // 原文件保持不变。写失败必须让调用方中止升级，而不是只记日志后继续。
 bool writeAtomic(const QString &path, const QByteArray &payload, QString *error)
@@ -59,7 +59,7 @@ bool hostAliveShouldAbort(const std::weak_ptr<std::atomic<bool>> &hostAlive)
 
 // 真实文件系统操作。生产路径和注入用例的默认值都从这里取，
 // 避免"测试走假实现、线上走另一套流程"的分叉。
-// A3：调用方需要在写入边界附加取消检查，因此这是公开接口而非匿名实现。
+// 调用方需要在写入边界附加取消检查，因此这是公开接口而非匿名实现。
 InstallFsOps realInstallFsOps()
 {
     InstallFsOps ops;
@@ -97,7 +97,7 @@ bool copyDirectoryCheckedWithOps(const QString &from, const QString &to,
             }
             continue;
         }
-        // 关键：拷贝结果必须检查。旧实现忽略它，失败后照样启动半截安装。
+        // 关键：拷贝结果必须检查。失效场景：忽略它，失败后照样启动半截安装。
         if (!ops.copyFile(entry.absoluteFilePath(), dst)) {
             if (failedFile) {
                 *failedFile = entry.absoluteFilePath();
@@ -214,7 +214,7 @@ QString canonicalizeCandidate(const QString &candidate)
 
 bool isPathInsideInstallRoot(const QString &installRoot, const QString &candidate)
 {
-    // H3：AppImage/macOS 的用户数据安装根在首次更新前并不存在，
+    // AppImage/macOS 的用户数据安装根在首次更新前并不存在，
     // QFileInfo(installRoot).canonicalFilePath() 会返回空串导致任何候选路径
     // 都被拒。根与候选统一走「最近存在祖先 + 剩余段」规范化。
     const QString root = canonicalizeCandidate(installRoot);
@@ -239,7 +239,7 @@ InstallResult publishStagedDirectoryWithOps(const QString &stagingDir, const QSt
     InstallResult result;
     result.targetDir = targetDir;
 
-    // A3：进入写入段前先看一眼宿主是否还活着；后续每个破坏性操作前再查一次。
+    // 进入写入段前先看一眼宿主是否还活着；后续每个破坏性操作前再查一次。
     const auto aborted = [&shouldAbort]() { return shouldAbort && shouldAbort(); };
     const auto cancelled = [&result]() {
         result.verdict = InstallVerdict::StagingMissing;
@@ -276,7 +276,7 @@ InstallResult publishStagedDirectoryWithOps(const QString &stagingDir, const QSt
         return false;
     };
     if (hadTarget) {
-        // P3-6：备份目录里残留的是上一次失败的半成品，移除失败就不能安全地
+        // 备份目录里残留的是上一次失败的半成品，移除失败就不能安全地
         // 把当前版本挪走——否则备份与半成品混在一起，恢复时无从判断哪个可用。
         if (aborted()) {
             return cancelled();
@@ -305,7 +305,7 @@ InstallResult publishStagedDirectoryWithOps(const QString &stagingDir, const QSt
     }
     if (ops.renamePath(stagingDir, targetDir)) {
         // 新版本已经落地，这里失败不影响当前启动，但备份必须显式报出来，
-        // 不能像旧实现那样静默留下一个可能被人误当成新版本的目录。
+        // 不能静默留下一个可能被人误当成新版本的目录。
         if (hadTarget && QDir(backup).exists() && !ops.removeTree(backup)) {
             result.verdict = InstallVerdict::CleanupFailed;
             result.detail = backup;

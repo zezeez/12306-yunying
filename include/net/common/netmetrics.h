@@ -10,7 +10,7 @@ class QTimer;
 
 // 网络指标：计数、小时快照与 RTT 展示数据。
 //
-// 只在网络线程里 inc()；界面通过 QueuedConnection 接收值拷贝的快照，
+// 只在网络线程里 inc；界面通过 QueuedConnection 接收值拷贝的快照，
 // 不跨线程直接读 sample_。定时器从构造时刻起每 60 分钟广播一次差值。
 class NetMetrics : public QObject
 {

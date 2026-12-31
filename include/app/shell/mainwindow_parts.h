@@ -39,7 +39,7 @@ private slots:
     void onTimeout();
 
 protected:
-    // L8：悬停或键盘聚焦时暂停自动收起，避免焦点随 Toast 消失而丢失。
+    // 悬停或键盘聚焦时暂停自动收起，避免焦点随 Toast 消失而丢失。
     bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
@@ -73,7 +73,7 @@ public:
     // terminalFlowFailure=true 时展示“重新登录/重试”动作，并把错误条标记为终态失败。
     void showError(const QString &title, const QString &message,
                    bool terminalFlowFailure = false);
-    // M3：按失败类别设置右侧动作按钮（重新登录 / 重试 / 隐藏）。
+    // 按失败类别设置右侧动作按钮（重新登录 / 重试 / 隐藏）。
     void configureRetry(const QString &label, bool visible);
     // 仅当当前是错误提示时收起，不结算挂起的确认、不触发 reject hook。
     void hideError();
@@ -148,7 +148,7 @@ public:
     void setStateProvider(std::function<bool()> active, std::function<bool()> pending,
                           std::function<int()> remainingSecs = {},
                           std::function<QString()> targetText = {});
-    // P1-1：横幅自带停止/取消按钮，清单折叠时仍能停抢票。
+    // 横幅自带停止/取消按钮，清单折叠时仍能停抢票。
     // 按钮显隐与文案跟随横幅状态；回调只在点击时触发（幂等 stopGrab）。
     void setActionButton(QPushButton *button, std::function<void()> onTriggered,
                          const QString &pendingText, const QString &activeText,
@@ -161,7 +161,7 @@ public:
     void noteInterval(int ms);
     // 下单/候补提交中：暂停轮次计数并显示"提交中/候选中"。
     void setFlowBusyProvider(std::function<bool()> provider);
-    // M32：由 GrabController 暴露真实轮询节拍文案（随机间隔显示区间，
+    // 由 GrabController 暴露真实轮询节拍文案（随机间隔显示区间，
     // 固定间隔显示剩余约数），取代旧的 elapsed % period 推算。
     void setNextPollProvider(std::function<QString()> provider);
     void refresh();

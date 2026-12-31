@@ -99,25 +99,25 @@ void LoginDialog::setUp()
     fLayout->addWidget(passwdToggle, 2, 2);
     fLayout->addWidget(remindLabel1, 3, 0, 1, 3);
 
-    //const ConfigData *configData = m_config;
+    // const ConfigData *configData = m_config;
     userNameLe->setPlaceholderText(tr("12306用户名/邮箱/手机号"));
     userNameLe->setFocus();
-    //userNameLe->setText(loginInfo.account);
+    // userNameLe->setText(loginInfo.account);
     passwdLe->setPlaceholderText(tr("密码"));
-    //passwdLe->setText(loginInfo.passwd);
+    // passwdLe->setText(loginInfo.passwd);
     keepPasswdCB = new QCheckBox;
     keepPasswdCB->setText(tr("记住密码"));
 
     QVBoxLayout *vLayout = new QVBoxLayout;
-    //fLayout->addWidget(logoLabel);
+    // fLayout->addWidget(logoLabel);
     vLayout->addLayout(fLayout);
     QHBoxLayout *hLayout = new QHBoxLayout;
     hLayout->addWidget(keepPasswdCB);
     hLayout->setAlignment(Qt::AlignCenter);
     vLayout->addLayout(hLayout);
 
-    //vLayout->addWidget(label);
-    //vLayout->setMargin(20);
+    // vLayout->addWidget(label);
+    // vLayout->setMargin(20);
 
     hLayout = new QHBoxLayout;
     smsLe = new QLineEdit;
@@ -139,7 +139,7 @@ void LoginDialog::setUp()
     smsBackPb = new QPushButton(tr("返回密码登录"));
     smsBackPb->setObjectName(QStringLiteral("linkButton"));
     smsBackPb->hide();
-    // M9/H4：短信阶段提供明确返回出口，并显式退出服务端的 WaitingSms 状态机，
+    // 短信阶段提供明确返回出口，并显式退出服务端的 WaitingSms 状态机，
     // 否则后续密码/扫码登录都会被拒绝且文案误导。
     connect(smsBackPb, &QPushButton::clicked, this, [this]() {
         m_executor->post([login = m_login]() { login->exitSmsWaiting(); });
@@ -151,9 +151,9 @@ void LoginDialog::setUp()
     hLayout->addWidget(smsLe);
     hLayout->addWidget(smsPb);
     hLayout->addWidget(smsBackPb);
-    //vLayout->addSpacing(20);
+    // vLayout->addSpacing(20);
     vLayout->addWidget(idCardNumLe);
-    //vLayout->addSpacing(10);
+    // vLayout->addSpacing(10);
     vLayout->addLayout(hLayout);
     remindLabel2 = new QLabel;
     remindLabel2->setObjectName(QStringLiteral("formError"));
@@ -164,12 +164,12 @@ void LoginDialog::setUp()
     vLayout->addStretch();
 
     loginPb = new QPushButton;
-    //button->setText(tr("刷新"));
-    //connect(button, &QPushButton::clicked, this, &MainWindow::refreshVarificationImage);
-    //hLayout->addWidget(button);
-    //hLayout->addStretch();
+    // button->setText(tr("刷新"));
+    // connect(button, &QPushButton::clicked, this, &MainWindow::refreshVarificationImage);
+    // hLayout->addWidget(button);
+    // hLayout->addStretch();
 
-    //button = new QPushButton;
+    // button = new QPushButton;
     loginPb->setText(tr("登录"));
     loginPb->setObjectName(QStringLiteral("primaryButton"));
     loginPb->setMinimumHeight(app::ui::kLoginButtonMinHeight);
@@ -199,7 +199,7 @@ void LoginDialog::setUp()
         core::ConfigService &setting = m_configService;
         setting.setValue(core::kLoginKeepPasswd, checked);
         if (!checked) {
-            // 取消勾选必须真的把已落盘的密文删掉：旧实现只改布尔值，
+            // 取消勾选必须真的把已落盘的密文删掉。失效场景：只改布尔值，
             // 密码一直躺在 QSettings 里，用户以为"不再记住"了。
             setting.remove(core::kLoginPasswd);
             setting.remove(core::kLoginUsername);
@@ -209,7 +209,7 @@ void LoginDialog::setUp()
     vLayout->addLayout(hLayout);
     vLayout->setAlignment(Qt::AlignHCenter);
 
-    //nHelper->getVarificationImage();
+    // nHelper->getVarificationImage();
 
     QWidget *widget = new QWidget;
     widget->setLayout(vLayout);
@@ -232,7 +232,7 @@ void LoginDialog::setUp()
     vLayout = new QVBoxLayout;
     vLayout->addWidget(qrCodeLabel);
     vLayout->addWidget(tipsLabel);
-    // M24：扫码面板显式刷新入口，失效/拒绝/取消后用户可立即重取二维码。
+    // 扫码面板显式刷新入口，失效/拒绝/取消后用户可立即重取二维码。
     qrRefreshPb = new QPushButton(tr("刷新二维码"));
     qrRefreshPb->setObjectName(QStringLiteral("linkButton"));
     qrRefreshPb->setAccessibleName(tr("刷新二维码"));
@@ -264,7 +264,7 @@ void LoginDialog::setUp()
     // 轮询节奏归 LoginClient/登录状态机：这里只记"界面上是否已有二维码"，
     // 不持有定时器、不决定间隔、不在回包里停表。
     m_qrCodeReady = false;
-    //show();
+    // show();
 
     setWindowTitle(tr("云映 ") + tr(THISVERSION));
 }
@@ -272,7 +272,7 @@ void LoginDialog::setUp()
 void LoginDialog::tabIndexChanged(int index)
 {
     if (m_loginBusy) {
-        // M24：登录/取码请求在途时不许切页签，避免忙碌态与在途二维码请求被误清。
+        // 登录/取码请求在途时不许切页签，避免忙碌态与在途二维码请求被误清。
         QSignalBlocker blocker(tabWidget);
         tabWidget->setCurrentIndex(m_tabIndex);
         const QString reason = tr("登录请求处理中，请稍候切换");
@@ -296,11 +296,11 @@ void LoginDialog::tabIndexChanged(int index)
         return;
     }
 
-    // F28：离开二维码页时 Poll 已被取消，界面上这张码不再可续用；必须同步清掉
+    // 离开二维码页时 Poll 已被取消，界面上这张码不再可续用；必须同步清掉
     // "已就绪"标记，否则切回来会投递 Idle 下非法的 resumeQrPolling()，既不刷新图
     // 也拿不到新码。回到二维码页会走 createQrCode() 重新取码。
     m_qrCodeReady = false;
-    // P1-5：切到密码/短信页：先退出扫码态回 Idle，使 BeginPassword/BeginSms
+    // 切到密码/短信页：先退出扫码态回 Idle，使 BeginPassword/BeginSms
     // 入口可达；否则状态停在 PollingQr，点"登录"被状态机拒绝且无回执，按钮
     // 永久停在"登录中…"。exitQrPolling 内部会先 CancelQrPoll 作废在途回包。
     m_executor->post([login = m_login]() { login->exitQrPolling(); });
@@ -320,7 +320,7 @@ void LoginDialog::hideQrCodeTab()
 {
     if (tabWidget->count() == 2) {
         // 页签移除前先停掉加载动画并释放 QMovie：removeTab 不会销毁 widget，
-        // 留在 label 上的 movie 会继续播放且无人释放（评审低优先级 QMovie 泄漏）。
+        // 留在 label 上的 movie 会继续播放且无人释放（QMovie 泄漏）。
         stopLoadingQrCode();
         tabWidget->setCurrentIndex(0);
         tabWidget->removeTab(1);
@@ -345,7 +345,7 @@ void LoginDialog::selectPasswordTab()
 
 void LoginDialog::smsRefreshLimit()
 {
-    // B4/M24：点击只投递命令并暂时禁用按钮；倒计时必须等服务端确认成功的事实
+    // 点击只投递命令并暂时禁用按钮；倒计时必须等服务端确认成功的事实
     // 回来再启动，避免"显示已发送 60s、实际请求被静默拒绝"。
     m_smsSendConfirmed = false;
     smsPb->setText(tr("发送中…"));
@@ -357,7 +357,7 @@ void LoginDialog::smsRefreshLimit()
 
 void LoginDialog::resetSmsUi()
 {
-    // H2：倒计时中途返回/复位时必须停表并把按钮恢复成“获取验证码”，
+    // 倒计时中途返回/复位时必须停表并把按钮恢复成“获取验证码”，
     // 否则 idCardNumLeTextChanged() 因文案不是“获取验证码”而永久禁用按钮。
     m_smsSendConfirmed = false;
     if (smsCountdownTimer != nullptr) {
@@ -378,7 +378,7 @@ void LoginDialog::resetSmsUi()
 
 void LoginDialog::startSmsCountdown()
 {
-    // M24：状态机接受请求只是"发送中"，未收到服务端成功回执前不起 60s 倒计时。
+    // 状态机接受请求只是"发送中"，未收到服务端成功回执前不起 60s 倒计时。
     if (!m_smsSendConfirmed) {
         if (smsPb != nullptr) {
             smsPb->setText(tr("发送中…"));
@@ -424,7 +424,7 @@ void LoginDialog::idCardNumLeTextChanged(const QString &text)
 
 void LoginDialog::showSmsVerification()
 {
-    // H2：再次进入验证码阶段时先把上一轮残留的倒计时/文案/错误提示清干净。
+    // 再次进入验证码阶段时先把上一轮残留的倒计时/文案/错误提示清干净。
     resetSmsUi();
 
     QWidget *widget = tabWidget->widget(0);
@@ -468,7 +468,7 @@ void LoginDialog::hideSmsVerification()
 
 void LoginDialog::hideUserNamePasswd()
 {
-    //logoLabel->hide();
+    // logoLabel->hide();
 
     userNameLa->hide();
     userNameLe->hide();
@@ -482,7 +482,7 @@ void LoginDialog::hideUserNamePasswd()
 
 void LoginDialog::showUserNamePasswd()
 {
-    //logoLabel->show();
+    // logoLabel->show();
 
     userNameLa->show();
     userNameLe->show();
@@ -553,7 +553,7 @@ void LoginDialog::showFormError(QLabel *label, QWidget *focusField, const QStrin
         if (focusField != nullptr) {
             focusField->setFocus();
         }
-        // M26：动态校验错误主动播报给辅助技术。
+        // 动态校验错误主动播报给辅助技术。
         if (QAccessible::isActive()) {
             QAccessibleEvent event(label, QAccessible::Alert);
             QAccessible::updateAccessibility(&event);
@@ -586,7 +586,7 @@ bool LoginDialog::verifyInput()
 
 void LoginDialog::reset()
 {
-    // H4：重开登录框时同步退出可能卡住的 WaitingSms 状态，避免本会话无法登录。
+    // 重开登录框时同步退出可能卡住的 WaitingSms 状态，避免本会话无法登录。
     m_executor->post([login = m_login]() { login->exitSmsWaiting(); });
     resetSmsUi();
     setLoginBusy(false);
@@ -597,7 +597,7 @@ void LoginDialog::reset()
     if (idCardNumLe != nullptr) {
         idCardNumLe->clear();
     }
-    // M25：不复用上次明文密码与「显示」开关；勾选「记住密码」时按配置重新回填。
+    // 不复用上次明文密码与「显示」开关；勾选「记住密码」时按配置重新回填。
     if (passwdLe != nullptr) {
         passwdLe->clear();
     }
@@ -687,8 +687,8 @@ void LoginDialog::setQrCodeLoginAvailable(bool available)
 
 // 当前需要哪种凭据：界面自己决定怎么呈现。
 //
-// 网络层以前直接发"隐藏账号密码""显示短信验证"这样的命令；现在只说
-// "现在处于哪个阶段"，摆法归界面。
+// 网络层只发布"当前处于哪个阶段"这一事实，不再直接发
+// "隐藏账号密码""显示短信验证"之类的界面命令；控件摆法归界面自己决定。
 void LoginDialog::applyLoginStage(core::LoginStage stage)
 {
     if (stage == core::LoginStage::SmsVerification) {
@@ -749,7 +749,7 @@ void LoginDialog::updateQrCodeStatus(int status)
     // 2：登录成功，（已识别且已授权）、
     // 3：已失效、
     // 5系统异常
-    // M24：扫码面板四态（加载/待扫/已扫待确认/失效或失败）各有明确文案与刷新入口。
+    // 扫码面板四态（加载/待扫/已扫待确认/失效或失败）各有明确文案与刷新入口。
     switch (status) {
     case 0:
         tipsLabel->setTextFormat(Qt::PlainText);
@@ -779,12 +779,12 @@ void LoginDialog::updateQrCodeStatus(int status)
     case 3:
     case 5:
     default:
-        // I85：二维码失效图配套 @2x 资源，按控件 DPR 取图避免在 150%/200% 下发虚。
+        // 二维码失效图配套 @2x 资源，按控件 DPR 取图避免在 150%/200% 下发虚。
         pixMap = app::dpiAwarePixmap(QStringLiteral(":/icon/images/qrcode_invalid.png"),
                                      qrCodeLabel, 128);
         qrCodeLabel->setPixmap(pixMap);
         tipsLabel->setTextFormat(Qt::RichText);
-        // M31：去掉内联写死色，改用随主题更新的 QPalette::Link 配色。
+        // 去掉内联写死色，改用随主题更新的 QPalette::Link 配色。
         tipsLabel->setText(status == 5
             ? tr("<a href='refresh'>系统错误，点击刷新</a>")
             : tr("<a href='refresh'>二维码已失效，点击刷新</a>"));
@@ -799,7 +799,7 @@ void LoginDialog::updateQrCodeStatus(int status)
 
 void LoginDialog::applyLoginFlowState(core::loginflow::LoginFlowState state)
 {
-    // M24：FSM 失败/取消终态必须在扫码面板可见，并允许立即重试。
+    // FSM 失败/取消终态必须在扫码面板可见，并允许立即重试。
     if (state != core::loginflow::LoginFailed && state != core::loginflow::LoginCancelled) {
         return;
     }
@@ -819,7 +819,7 @@ void LoginDialog::applyLoginFlowState(core::loginflow::LoginFlowState state)
 
 
 
-// 登录流程与界面之间的信号在这里接线：以前散在主窗口里，主窗口因此需要知道
+// 登录流程与界面之间的信号在这里接线。失效场景：散在主窗口里，主窗口因此需要知道
 // 二维码/短信/账号密码三种登录方式各自的控件。
 //
 // 网络层只发事实：当前处于哪个登录阶段、服务端是否支持扫码登录、二维码是否
@@ -845,7 +845,7 @@ void LoginDialog::wireServiceEvents()
             setLoginBusy(false);
         }
     }, Qt::QueuedConnection);
-    // M33：只有明确的账号/密码被拒才删除已存密码并同步取消勾选；
+    // 只有明确的账号/密码被拒才删除已存密码并同步取消勾选；
     // 弱网/超时/扫码取码失败不得删掉用户此前验证过的正确密码。
     connect(client, &ILoginService::loginCredentialsRejected, this, [this]() {
         m_configService.remove(core::kLoginPasswd);
@@ -855,8 +855,8 @@ void LoginDialog::wireServiceEvents()
             keepPasswdCB->setChecked(false);
         }
     }, Qt::QueuedConnection);
-    // M23：登录错误统一写表单内联标签并播报，不再连弹模态框盖过真实原因。
-    // H4：关闭/取消登录框时退出可能卡住的等待短信态，避免本会话无法再登录。
+    // 登录错误统一写表单内联标签并播报，不再连弹模态框盖过真实原因。
+    // 关闭/取消登录框时退出可能卡住的等待短信态，避免本会话无法再登录。
     connect(this, &QDialog::rejected, this, [this]() {
         m_executor->post([login = m_login]() { login->exitSmsWaiting(); });
     });
@@ -885,11 +885,11 @@ void LoginDialog::wireServiceEvents()
             }
         }
     }, Qt::QueuedConnection);
-    // P1-5：入口被状态机拒绝时必须有回执——复位 busy 并提示，
+    // 入口被状态机拒绝时必须有回执——复位 busy 并提示，
     // 否则按钮永久停在"登录中…"，用户无从知道这次登录根本没发出去。
     connect(client, &ILoginService::smsRequestAccepted, this, &LoginDialog::startSmsCountdown,
             Qt::QueuedConnection);
-    // M24：服务端确认后才启动 60s 倒计时；失败复位按钮并说明原因。
+    // 服务端确认后才启动 60s 倒计时；失败复位按钮并说明原因。
     connect(client, &ILoginService::smsSendFinished, this,
             [this](bool success, const QString &message) {
         if (success) {
@@ -912,7 +912,7 @@ void LoginDialog::wireServiceEvents()
             smsPb->setText(tr("获取验证码"));
             smsPb->setEnabled(idCardNumLe->text().trimmed().length() == 4);
         }
-        // L67/H4：event 是内部枚举名，不向用户拼写；文案说明当前阶段与可行动作。
+        // event 是内部枚举名，不向用户拼写；文案说明当前阶段与可行动作。
         const QString reason = m_smsStage
             ? tr("当前处于短信验证阶段，请返回密码登录或选择扫码登录后再试")
             : tr("当前登录状态暂不接受该操作，请稍后重试");

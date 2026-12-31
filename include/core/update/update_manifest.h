@@ -19,9 +19,9 @@ enum class ManifestVerdict {
 };
 
 // 校验更新清单的下载地址与摘要（fail-closed）：
-//  - 下载地址主机必须等于内置的 UPDATE_DOWNLOAD_HOST（见 version.h）；
-//  - 传输必须是 https，不存在"允许明文"的例外主机；
-//  - 摘要必须存在且是 64 位十六进制——没有摘要就装，等于没校验。
+// - 下载地址主机必须等于内置的 UPDATE_DOWNLOAD_HOST（见 version.h）；
+// - 传输必须是 https，不存在"允许明文"的例外主机；
+// - 摘要必须存在且是 64 位十六进制——没有摘要就装，等于没校验。
 //
 // 注意：这只保证"地址本身可信"。地址与摘要同样来自清单，清单必须用
 // core::update::verifyEd25519 验签后才允许走到这里（见 UpdateInfo::parse）。

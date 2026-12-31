@@ -27,7 +27,7 @@
 
 namespace {
 
-// M26：通知状态标签按动态属性 state（error/success/pending）着色，并同步刷新 QSS。
+// 通知状态标签按动态属性 state（error/success/pending）着色，并同步刷新 QSS。
 void setNotifyStatus(QLabel *label, const QString &text, const char *state)
 {
     if (label == nullptr) {
@@ -110,7 +110,7 @@ void NotifySettingsPage::build(QTabWidget *tab)
     m_senderLe = senderLe;
     QLineEdit *authCodeLe = new QLineEdit;
     m_authCodeLe = authCodeLe;
-    // I86：与微信 SendKey 页对称，授权码可切换显示/隐藏。
+    // 与微信 SendKey 页对称，授权码可切换显示/隐藏。
     QPushButton *authCodeToggle = new QPushButton(tr("显示"));
     authCodeToggle->setObjectName(QStringLiteral("linkButton"));
     authCodeToggle->setCheckable(true);
@@ -135,7 +135,7 @@ void NotifySettingsPage::build(QTabWidget *tab)
     // 发件人地址只保留一种规范表示：完整地址 local@domain（见 core/domain/email_address.h）。
     // 简易模式下输入框显示本地部分、域名由下拉框提供，编辑后再拼回完整地址；高级模式
     // 下输入框直接是完整地址。两条路径写进 ConfigData 与 QSettings 的都是同一个完整
-    // 地址，避免"内存一个值、磁盘另一个值"互相覆盖（旧实现在简易模式下把 foo@163.com
+    // 地址，避免"内存一个值、磁盘另一个值"互相覆盖（失效场景：在简易模式下把 foo@163.com
     // 写进内存、把 foo 写进磁盘，setValue 触发重载后内存又被改回 foo，sendMail() 于是
     // 拿 foo 当发件人；若上次是下拉框写的，重启后还会拼成 foo@163.com@163.com）。
     auto storeSender = [this] (const QString &full) {
@@ -161,7 +161,7 @@ void NotifySettingsPage::build(QTabWidget *tab)
             domainLe->setText(server);
         }
     });
-    // #6：逐键写配置会触发 sync；改为编辑结束（失焦/回车）时才持久化一次。
+    // 逐键写配置会触发 sync；改为编辑结束（失焦/回车）时才持久化一次。
     connect(senderLe, &QLineEdit::editingFinished, this, [=] () {
         const QString text = senderLe->text();
         const ConfigData *configData = m_config;
@@ -186,7 +186,7 @@ void NotifySettingsPage::build(QTabWidget *tab)
             }
         }
     });
-    // N03：授权码是秘密键。每敲一个字符就 setValue 会在 macOS/Linux 上拉起一次
+    // 授权码是秘密键。每敲一个字符就 setValue 会在 macOS/Linux 上拉起一次
     // 钥匙串子进程 + 嵌套事件循环（20s 上限），并且 busy 期间的写入会被静默丢弃。
     // 改为编辑结束（失焦/回车）才持久化一次；"记住"关闭或文本为空则真正删除密文。
     connect(authCodeLe, &QLineEdit::editingFinished, this, [this, authCodeLe]() {
@@ -197,12 +197,12 @@ void NotifySettingsPage::build(QTabWidget *tab)
             // 加密在持久化层完成，模型里始终是明文。
             setting.setValue(core::kEmailNotifyAuthCode, text);
         } else if (!text.isEmpty()) {
-            // M26：未勾选“记住授权码”时，测试发送同样要用界面当前输入的授权码。
+            // 未勾选“记住授权码”时，测试发送同样要用界面当前输入的授权码。
             // 用 ConfigWriteGuard 只同步内存模型、不写盘，避免 remove() 把内存值也抹掉。
             core::ConfigService::ConfigWriteGuard guard;
             setting.setValue(core::kEmailNotifyAuthCode, text);
         } else {
-            // R2-L7：清空授权码与取消"记住授权码"都必须删除已落盘的密文，
+            // 清空授权码与取消"记住授权码"都必须删除已落盘的密文，
             // 避免退出时 saveToStore() 又写回磁盘。
             setting.remove(core::kEmailNotifyAuthCode);
         }
@@ -217,12 +217,12 @@ void NotifySettingsPage::build(QTabWidget *tab)
     QString text;
     authCodeLe->setPlaceholderText(_("授权码"));
     authCodeLe->setEchoMode(QLineEdit::Password);
-    // #6：编辑结束才写，避免逐键触发配置写入与 sync。
-    // M26：与测试发送共用 validateReceivers()；非法时不覆盖已保存列表并给出可见错误。
+    // 编辑结束才写，避免逐键触发配置写入与 sync。
+    // 与测试发送共用 validateReceivers()；非法时不覆盖已保存列表并给出可见错误。
     connect(recevierLe, &QLineEdit::editingFinished, this, [this]() {
         validateReceivers(true);
     });
-    // L7：普通文本字段去抖即时落盘，与「各页修改即时保存」一致；秘密字段仍只在失焦写。
+    // 普通文本字段去抖即时落盘，与「各页修改即时保存」一致；秘密字段仍只在失焦写。
     m_plainEditTimer = new QTimer(this);
     m_plainEditTimer->setSingleShot(true);
     m_plainEditTimer->setInterval(300);
@@ -235,7 +235,7 @@ void NotifySettingsPage::build(QTabWidget *tab)
     recevierLe->setText(
         m_config->notifySetting.emailNotify.receiverEmailAddress.join(QLatin1Char(',')));
 
-    // L63：通知页改用 QFormLayout 并右对齐标签，避免简易/高级切换时标签错位。
+    // 通知页改用 QFormLayout 并右对齐标签，避免简易/高级切换时标签错位。
     QFormLayout *emailForm = new QFormLayout;
     emailForm->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);
     emailForm->setHorizontalSpacing(10);
@@ -254,7 +254,7 @@ void NotifySettingsPage::build(QTabWidget *tab)
     label = new QLabel(tr("授权码"));
     label->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     label->setBuddy(authCodeLe);
-    // I86：“记住授权码”紧跟授权码字段，不再散落在 SSL 复选框之后。
+    // “记住授权码”紧跟授权码字段，不再散落在 SSL 复选框之后。
     QWidget *authField = new QWidget;
     QHBoxLayout *authRow = new QHBoxLayout(authField);
     authRow->setContentsMargins(0, 0, 0, 0);
@@ -281,7 +281,7 @@ void NotifySettingsPage::build(QTabWidget *tab)
     emailTestMsgLa->setWordWrap(true);
     vlayout->addWidget(emailTestMsgLa);
 
-    // #6：编辑结束才写，避免逐键触发配置写入与 sync。
+    // 编辑结束才写，避免逐键触发配置写入与 sync。
     connect(domainLe, &QLineEdit::editingFinished, this,
             [this, domainLe]()
             {
@@ -299,7 +299,7 @@ void NotifySettingsPage::build(QTabWidget *tab)
     smtpPortLa->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     QCheckBox *useSsl = new QCheckBox(tr("SSL 加密发送"));
     QSpinBox *portSb = new QSpinBox;
-    portSb->setKeyboardTracking(false); // #6：逐键提交会写配置并 sync
+    portSb->setKeyboardTracking(false); // 逐键提交会写配置并 sync
     connect(portSb, &QSpinBox::valueChanged, this, [this] (int value) {
         core::ConfigService &setting = m_settings;
         setting.setValue(core::kEmailNotifyEmailPort, value);
@@ -314,7 +314,7 @@ void NotifySettingsPage::build(QTabWidget *tab)
     portSb->setAlignment(Qt::AlignRight);
     smtpPortLa->setBuddy(portSb);
     emailForm->addRow(smtpPortLa, portSb);
-    // I86：高级模式 SSL 与端口不强制联动（尊重自定义端口），给出常用端口提示。
+    // 高级模式 SSL 与端口不强制联动（尊重自定义端口），给出常用端口提示。
     QLabel *sslPortHint = new QLabel(tr("SSL 常用 465；非 SSL 常用 25/587"));
     sslPortHint->setObjectName(QStringLiteral("settingsHint"));
     emailForm->addRow(QString(), sslPortHint);
@@ -385,9 +385,9 @@ void NotifySettingsPage::build(QTabWidget *tab)
         core::ConfigService &setting = m_settings;
         setting.setValue(core::kEmailNotifyKeepAuthCode, checked);
         if (checked) {
-            // N47：先输入授权码、再勾选"记住"时，输入内容此前只停在编辑框（改为
-            // editingFinished 后才写模型/磁盘）。这里把当前文本立即落库，避免
-            // 界面显示有码但模型为空、测试发送失败。
+            // 先输入授权码、再勾选"记住"时，输入内容可能还停在编辑框
+            // （通常等 editingFinished 后才写模型/磁盘）。勾选时立即把当前文本落库，
+            // 避免界面显示有码但模型为空、测试发送失败。
             const QString text = authCodeLe->text().trimmed();
             if (!text.isEmpty()) {
                 setting.setValue(core::kEmailNotifyAuthCode, text);
@@ -455,17 +455,17 @@ void NotifySettingsPage::build(QTabWidget *tab)
             m_testMailPb->setEnabled(m_enableCb != nullptr && m_enableCb->isChecked());
             m_testMailPb->setText(tr("测试发送"));
         }
-        // M26：超时只代表未在窗口内收到确认回执，不能断言 SMTP 失败。
+        // 超时只代表未在窗口内收到确认回执，不能断言 SMTP 失败。
         setNotifyStatus(emailTestMsgLa, tr("已提交，未能确认送达状态"), "pending");
     });
     connect(testMail, &QPushButton::clicked, this, &NotifySettingsPage::sendTestMail);
     testMail->setToolTip(tr("您稍后将收到主题为'云映状态通知'的邮件"));
-    // L63：操作按钮统一右对齐，不再在表单列内居中。
+    // 操作按钮统一右对齐，不再在表单列内居中。
     hlayout1->addStretch();
     hlayout1->addWidget(testMail);
     vlayout->addLayout(hlayout1);
 
-    // M26：按“启用邮件通知”复选框启停本页字段与测试入口，初始态同样生效。
+    // 按“启用邮件通知”复选框启停本页字段与测试入口，初始态同样生效。
     const QList<QWidget *> fieldWidgets = {
         easyRb, advanceRb, senderLe, domainCB, authCodeLe, authCodeToggle,
         recevierLe, domainLe, useSsl, portSb, keepAuthCodeCB
@@ -513,7 +513,7 @@ bool NotifySettingsPage::validateReceivers(bool reportError)
         return false;
     }
     m_settings.setValue(core::kEmailNotifyReceiverMailAddress, receivers);
-    // L7：收件人纠错成功后清掉旧红字，不再残留上一次错误。
+    // 收件人纠错成功后清掉旧红字，不再残留上一次错误。
     if (emailTestMsgLa != nullptr
         && emailTestMsgLa->property("state").toString() == QLatin1String("error")) {
         setNotifyStatus(emailTestMsgLa, tr("收件人地址已保存"), "ok");
@@ -566,7 +566,7 @@ void NotifySettingsPage::sendTestMail()
         setNotifyStatus(emailTestMsgLa, tr("通知服务未就绪，无法发送测试邮件"), "error");
         return;
     }
-    // M26：入口先校验当前收件人编辑框，不把“只在 editingFinished 校验”留给时序。
+    // 入口先校验当前收件人编辑框，不把“只在 editingFinished 校验”留给时序。
     if (!validateReceivers(true)) {
         return;
     }
@@ -595,7 +595,7 @@ void NotifySettingsPage::wireServiceEvents()
     if (m_notifications == nullptr || emailTestMsgLa == nullptr) {
         return;
     }
-    // UI-8：按结构化枚举着色，文案微调/翻译不再影响成功与失败判定。
+    // 按结构化枚举着色，文案微调/翻译不再影响成功与失败判定。
     connect(m_notifications, &app::NotificationService::mailResult, this,
             [this](app::DeliveryState state, const QString &status) {
                 const char *visual = state == app::DeliveryState::Success ? "success"

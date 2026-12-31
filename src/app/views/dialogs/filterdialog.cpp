@@ -192,7 +192,7 @@ FilterDialog::FilterDialog(core::ConfigService &settings, const ConfigData *conf
         entry.first->setChecked(true);
     }
     syncAllState();
-    // L63 + 用户要求：车型用 FlowLayout——沿用原始横向排布观感（统一 10px
+    //  + 用户要求：车型用 FlowLayout——沿用原始横向排布观感（统一 10px
     // 间距、靠左），但宽度放不下时自动换行，不再硬塞、也不出横向滚动条。
     cbAll->setObjectName(QStringLiteral("trainTypeAllCb"));
     cbAll->setAccessibleName(tr("全选车型"));
@@ -223,7 +223,7 @@ FilterDialog::FilterDialog(core::ConfigService &settings, const ConfigData *conf
 
     QLabel *label = new QLabel(tr("出发时间: "));
     QSpinBox *sbTime = new QSpinBox;
-    sbTime->setKeyboardTracking(false); // #6：逐键提交会写配置并触发刷新
+    sbTime->setKeyboardTracking(false); // 逐键提交会写配置并触发刷新
     sbTime->setMinimum(0);
     sbTime->setMaximum(23);
     QLabel *label1 = new QLabel(tr("点 - "));
@@ -265,7 +265,7 @@ FilterDialog::FilterDialog(core::ConfigService &settings, const ConfigData *conf
     hLayout->addStretch();
 
     vlayout1->addLayout(hLayout);
-    // M28：车型显隐仅本次运行有效，与设置页「修改即时保存」存在例外，
+    // 车型显隐仅本次运行有效，与设置页「修改即时保存」存在例外，
     // 常驻说明避免用户重启后误以为设置被重置。
     QLabel *trainTypeHint = new QLabel(tr("车型显隐仅本次运行有效，重启后恢复全选"));
     trainTypeHint->setObjectName(QStringLiteral("settingsHint"));

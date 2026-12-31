@@ -6,7 +6,7 @@
 // 车次字头与旅客列车类别。
 //
 // 国铁集团新版《列车车次编排规定》把动车组字头从 4 个扩到 7 个（X/G/T/K/D/C/S），
-// 普速侧保留 Z/N/V/Y。界面、筛选、优先级判断以前各自比较首字母，散在几处；
+// 普速侧保留 Z/N/V/Y。界面、筛选、优先级判断不得各自比较首字母；
 // 这里把「字头代表什么」集中成一张表，以后再调整只改这一处。
 namespace core {
 
@@ -70,7 +70,7 @@ inline bool isHighSpeed(QChar prefix)
 }
 
 // 「T/K 优先」：新版编排里 T 是 300 km/h、K 是 200-250 km/h 动车组，
-// 取代旧版用 D 表示的动车偏好。
+// 动车偏好统一按这套动车字头判断，不使用旧的 D 表示。
 inline bool isTK(QChar prefix)
 {
     const TrainCategory category = trainCategoryOf(prefix);

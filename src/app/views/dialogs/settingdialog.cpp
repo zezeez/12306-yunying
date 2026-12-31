@@ -41,7 +41,7 @@ SettingDialog::SettingDialog(app::NotificationService *notifications, const Conf
     , m_config(config)
     , m_notifications(notifications)
 {
-    // R2-H3：非空契约。七个设置页（含微信/邮件"测试"按钮）都解引用这个
+    // 非空契约。七个设置页（含微信/邮件"测试"按钮）都解引用这个
     // 指针，绝不能为空。旧构造顺序把它设成 nullptr 时编译与测试都无感，
     // 点微信"测试"即崩溃。构造期断言把这类顺序错误前置到可见处。
     Q_ASSERT(m_notifications != nullptr);
@@ -59,7 +59,7 @@ void SettingDialog::setUp()
 {
     // release 下 Q_ASSERT 被裁掉：这里再留一道防线，空指针时直接拒绝构建
     // 七个页面，而不是让它们各自持有 nullptr 后在运行期随机崩溃。
-    // （不写日志：生产代码日志出口统一走 LogBus，见 check_log_sinks.py。）
+    // （不写日志：生产代码日志出口统一走 LogBus，见 check_log_sinks.py）
     if (m_notifications == nullptr) {
         return;
     }
@@ -110,7 +110,7 @@ void SettingDialog::setUp()
     connect(m_cdnPage, &app::CdnSettingsPage::cdnDnsCancelRequested,
             this, &SettingDialog::cdnDnsCancelRequested);
 
-    // I88：七个一级页统一「XX 设置」命名，按主流程→支付→通知→工具（CDN）排序。
+    // 七个一级页统一「XX 设置」命名，按主流程→支付→通知→工具（CDN）排序。
     m_generalPage->build(m_tabWidget);
     m_grabPage->build(m_tabWidget);
     m_candidatePage->build(m_tabWidget);
@@ -161,7 +161,7 @@ void SettingDialog::setUp()
         }
         const QSignalBlocker blocker(m_categoryList);
         m_categoryList->setCurrentRow(index);
-        // #61：CDN「应用节点」按钮在默认窗口高度下常在滚动区外；切到该页时
+        // CDN「应用节点」按钮在默认窗口高度下常在滚动区外；切到该页时
         // 自动滚动到按钮可见，用户不必自己找滚动条。已可见时滚动区不会移动。
         if (m_tabWidget == nullptr || index < 0 || index >= m_tabWidget->count()) {
             return;
@@ -182,14 +182,14 @@ void SettingDialog::setUp()
     contentLayout->addWidget(m_tabWidget, 1);
 
     QVBoxLayout *vLayout = new QVBoxLayout(this);
-    // L61 / UI-4：绝大多数页即时保存，只有 CDN 节点选择需点「应用节点」后生效；
+    // 绝大多数页即时保存，只有 CDN 节点选择需点「应用节点」后生效；
     // 顶部说明与底部「已自动保存」反馈一致，避免用户怀疑是否落盘。
     QLabel *hint = new QLabel(tr("各页修改即时保存；带“应用”按钮的项需点击后生效"), this);
     hint->setObjectName(QStringLiteral("settingsHint"));
     vLayout->addWidget(hint);
     vLayout->addLayout(contentLayout, 1);
 
-    // UI-4：底部提供当前页「恢复默认值」与持久的自动保存状态反馈（不做逐项撤销）。
+    // 底部提供当前页「恢复默认值」与持久的自动保存状态反馈（不做逐项撤销）。
     QHBoxLayout *footer = new QHBoxLayout;
     m_saveStatusLabel = new QLabel(tr("修改即时保存"), this);
     m_saveStatusLabel->setObjectName(QStringLiteral("settingsSaveStatus"));
@@ -228,7 +228,7 @@ void SettingDialog::setUp()
     vLayout->addLayout(footer);
 
     setWindowTitle(tr("设置"));
-    // M17：小屏/高缩放下 520 的最小高度会把底部 Close 挤出屏幕。
+    // 小屏/高缩放下 520 的最小高度会把底部 Close 挤出屏幕。
     QScreen *screen = QGuiApplication::screenAt(parentWidget() != nullptr
                                                     ? parentWidget()->geometry().center()
                                                     : QPoint());
@@ -240,7 +240,7 @@ void SettingDialog::setUp()
     const int minHeight = qMin(400, maxMinHeight);
     setMinimumSize(qMin(720, avail.width() > 0 ? qMax(320, avail.width() - 40) : 720), minHeight);
 
-    // F30：UI 状态也走注册键 + ConfigService，键路径与旧 QSettings 一致。
+    // UI 状态也走注册键 + ConfigService，键路径与旧 QSettings 一致。
     const QByteArray geometry = m_settings.value(core::kSettingsDialogGeometry).toByteArray();
     if (!geometry.isEmpty()) {
         restoreGeometry(geometry);
@@ -290,7 +290,7 @@ void SettingDialog::setUp()
 
 bool SettingDialog::confirmUnappliedCdn()
 {
-    // M27：X/Esc/关闭共用同一出口，Esc 不再绕过「CDN 节点未应用」提醒。
+    // X/Esc/关闭共用同一出口，Esc 不再绕过「CDN 节点未应用」提醒。
     // closeEvent 会继续走 QDialog::closeEvent→reject()→done(Rejected)，
     // 用 m_cdnCloseConfirmed 保证同一次关闭只弹一次确认框。
     if (m_cdnCloseConfirmed || m_cdnPage == nullptr || !m_cdnPage->hasUnappliedChanges()) {
@@ -354,7 +354,7 @@ void SettingDialog::closeEvent(QCloseEvent *event)
 
 void SettingDialog::done(int result)
 {
-    // L78/M27：Esc 走 reject()→done() 不触发 closeEvent；在 done() 统一做
+    // Esc 走 reject()→done() 不触发 closeEvent；在 done() 统一做
     // CDN 未应用确认与位置/页签保存，确保三路都落盘且不被绕过。
     if (result == QDialog::Rejected && !confirmUnappliedCdn()) {
         return;
@@ -392,7 +392,7 @@ void SettingDialog::showSettingsPage(const QString &pageKey)
     if (m_tabWidget == nullptr) {
         return;
     }
-    // UI-8：按稳定页 ID 而非中文页签标题跳转；翻译或改名不影响定位。
+    // 按稳定页 ID 而非中文页签标题跳转；翻译或改名不影响定位。
     // 索引与 setUp() 中七个分区的 build() 顺序一致。
     int target = -1;
     if (pageKey == QLatin1String("general")) target = 0;

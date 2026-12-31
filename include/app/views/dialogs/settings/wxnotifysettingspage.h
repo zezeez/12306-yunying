@@ -29,7 +29,7 @@ public:
 
     // 订阅微信投递回执（状态文字显示在标签上）。
     void wireServiceEvents() override;
-    // L7：关窗前提交尚未失焦的 SendKey。
+    // 关窗前提交尚未失焦的 SendKey。
     void commitPendingEdits() override;
 
 private:

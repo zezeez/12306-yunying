@@ -65,9 +65,9 @@ uint8_t *decode_base64(const char *in, size_t len, size_t *olen)
             return nullptr;
         }
     }
-    // R2-P3-05：'=' 只能出现在最后一组，且只能是第 3/4 个字符（位置 2/3）。
+    // '=' 只能出现在最后一组，且只能是第 3/4 个字符（位置 2/3）。
     // 合法尾部形如 "xx==" 或 "xxx="；"A==="、"AB=C"、中部出现 '=' 都是非法串，
-    // 旧实现不校验位置，会把畸形输入解出错误字节。
+    // 失效场景：不校验位置，会把畸形输入解出错误字节。
     for (i = 0; i < len; ++i) {
         const uint8_t u = static_cast<uint8_t>(in[i]);
         if (dict[u] != 64) {

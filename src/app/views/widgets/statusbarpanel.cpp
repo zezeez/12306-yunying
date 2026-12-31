@@ -48,7 +48,7 @@ StatusBarPanel::StatusBarPanel(QStatusBar *bar, QObject *parent)
 
     m_qualityLabel = new QLabel;
     // 未测速前不给出"非常好"的判断：中性图标 + 明确说明，避免误导。
-    // I85：@2x 资源 + 按 DPR 取 16x16 物理像素，高分屏下时延图标不发虚。
+    // @2x 资源 + 按 DPR 取 16x16 物理像素，高分屏下时延图标不发虚。
     m_qualityLabel->setPixmap(app::dpiAwarePixmap(_(":/icon/images/good.png"),
                                                   m_qualityLabel, 16));
     m_qualityLabel->setToolTip(_("未测速"));

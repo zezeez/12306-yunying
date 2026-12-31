@@ -67,7 +67,7 @@ public:
 
     // 规则解析：显式指定优先；否则按配置快照里的四条优先级开关。
     //
-    // 四条开关一条都没开时回落到「余票充足优先」。旧实现里 selectTrain 与
+    // 四条开关一条都没开时回落到「余票充足优先」。既有实现里 selectTrain 与
     // analyze 各走一半（前者判"没选到"，后者回落到余票充足），同一个配置
     // 两种结果；现在只有这一条路径。
     static TrainRule resolveRule(const TrainPrioSetting &prio, std::optional<TrainRule> explicitRule);

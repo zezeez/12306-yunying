@@ -103,7 +103,7 @@ OrderFlow::OrderFlow()
     addTransition(OrderFlowConfirming, OrderEvent::Succeeded, OrderFlowWaitingQueue);
     addTransition(OrderFlowConfirming, OrderEvent::Completed, OrderFlowSucceeded);
     addTransition(OrderFlowWaitingQueue, OrderEvent::Succeeded, OrderFlowCheckingResult);
-    // T7：waitTime==-1 已确认出票并拿到 orderId，直接进成功终态；
+    // waitTime==-1 已确认出票并拿到 orderId，直接进成功终态；
     // 不再为仅用于日志/对账的 resultOrderForDcQueue 空回执串行等一个 RTT。
     addTransition(OrderFlowWaitingQueue, OrderEvent::Completed, OrderFlowSucceeded);
     addTransition(OrderFlowCheckingResult, OrderEvent::Completed, OrderFlowSucceeded);
@@ -132,7 +132,7 @@ CandidateFlow::CandidateFlow()
 
     // 候补的自环：WaitingQueue 的排队轮询本来就走 Retry（见下方转移），其余只读
     // 步骤也允许瞬时错误退避重试；WaitingDiffDate 同样允许瞬时失败按 kRetryDiffDate
-    // 预算重试（C1），Submitting/Confirming 因有副作用不开这条边。
+    // 预算重试，Submitting/Confirming 因有副作用不开这条边。
     const CandidateFlowState retryableStates[] = {
         CandidateFlowCheckingFace, CandidateFlowInitializingPassengers,
         CandidateFlowCheckingQueue, CandidateFlowWaitingDiffDate

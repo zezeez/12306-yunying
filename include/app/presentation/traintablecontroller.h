@@ -34,7 +34,7 @@ namespace app {
 
 class TrainTableWidget;
 
-// P1-32：present() 的渲染结果。界面据此写摘要与筛选提示，
+// present 的渲染结果。界面据此写摘要与筛选提示，
 // 不再只靠一个 bool 猜"是不是有车次被过滤"。
 struct TrainTablePresentInfo {
     bool filtered = false;       // shown != total
@@ -86,13 +86,13 @@ public:
     void setGrabActiveChecker(std::function<bool()> checker);
     // 余票/票价显示由主窗口持有，不再从配置模型读取。
     void setShowPriceProvider(std::function<bool()> provider) { m_showPriceProvider = std::move(provider); }
-    // L11：右键菜单按停靠站查询忙态禁用并提示。
+    // 右键菜单按停靠站查询忙态禁用并提示。
     void setStopStationBusyChecker(std::function<bool()> checker) { m_stopStationBusyChecker = std::move(checker); }
     // 增开列车是否落在允许的时间窗内。
     bool canAddNewTrain(const QString &trainTime) const;
     // 空表时的占位文案（未查询 / 查询中 / 无结果）。
     void setPlaceholder(const QString &text);
-    // M4：服务端有车次但被筛选条件全部隐藏时的占位（含“调整筛选”可点链接）。
+    // 服务端有车次但被筛选条件全部隐藏时的占位（含“调整筛选”可点链接）。
     void setFilteredEmptyPlaceholder(const QStringList &activeFilters);
     // 查询失败：空状态覆盖层切换为错误态（红字 + 可理解的失败原因）。
     void setQueryError(const QString &message);
@@ -100,14 +100,14 @@ public:
     // 表非空时保留上一轮结果，不让失败覆盖可用数据。
     void settleResultTableOnFailure(const QString &message);
     // 发起查询：显示“正在查询…”。同条件刷新保留上一轮结果行，避免闪烁；
-    // 查询条件变化由 MainWindow 显式 clearRows() 后再调用本方法。
+    // 查询条件变化由 MainWindow 显式 clearRows 后再调用本方法。
     void setQueryPending();
 
 signals:
     void stopStationRequested();
-    // M14/M15：不可订行加入被拒与 Esc 行为提示，交给主窗口呈现 Toast/状态栏。
+    // 不可订行加入被拒与 Esc 行为提示，交给主窗口呈现 Toast/状态栏。
     void rowWarning(const QString &message);
-    // M4：空态占位里的“调整筛选”链接被点击/回车触发。
+    // 空态占位里的“调整筛选”链接被点击/回车触发。
     void filterAdjustRequested();
 
 protected:
@@ -126,7 +126,7 @@ private:
     // 混合列宽：关键列定宽，席别列紧凑；精简模式由摘要列吸收剩余宽度，
     // 完整模式下摘要列隐藏，才由备注列吸收。跨模式/恢复状态后统一收口。
     void applyColumnWidths();
-    // L54：当前排序列被隐藏时把排序迁到可见列（不静默换成摘要列）。
+    // 当前排序列被隐藏时把排序迁到可见列（不静默换成摘要列）。
     void reconcileSortColumn();
     void applyStretchColumn();
     void updateEmptyState();
@@ -137,7 +137,7 @@ private:
 
     QWidget *m_viewHost = nullptr;
     QTableView *m_view = nullptr;
-    QLabel *m_hintLabel = nullptr;   // P0-2：表格下方的常驻操作提示
+    QLabel *m_hintLabel = nullptr;   // 表格下方的常驻操作提示
     QLabel *m_emptyLabel = nullptr;
     QStandardItemModel *m_model = nullptr;
     QMenu *m_rightMenu = nullptr;

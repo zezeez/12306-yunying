@@ -12,12 +12,12 @@ namespace core {
 // 官网确认订单页（otn/confirmPassenger/initDc）的静音车厢板块 `jy_divnew` 里
 // 有两个同 name="quitecar" 的复选框，value 分别是：
 //
-//   value="J"  请优先为我分配“静音车厢”席位
-//   value="F"  请不要为我分配“静音车厢”席位
+// value="J" 请优先为我分配“静音车厢”席位
+// value="F" 请不要为我分配“静音车厢”席位
 //
 // 页面脚本提交订单时统一走这一行：
 //
-//   is_jy: $("input[name='quitecar']:checked").val() || "0"
+// is_jy: $("input[name='quitecar']:checked").val || "0"
 //
 // 两个都不勾时 `:checked` 选不到元素，兜底成 "0"（不表态，由系统自行分配）。
 // 官网用 onchange 把同组其余复选框取消勾选，所以任意时刻至多一个命中，

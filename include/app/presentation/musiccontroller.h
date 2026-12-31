@@ -14,7 +14,7 @@ namespace app {
 // 抓票提示音的播放控制。
 //
 // 播放器、循环方式、自定义音乐与“播放 10 分钟后自动停止”全部收在这里；
-// 界面只需要在 playingChanged() 里改按钮文案，不再自己判断配置。
+// 界面只需要在 playingChanged 里改按钮文案，不再自己判断配置。
 class MusicController : public QObject
 {
     Q_OBJECT

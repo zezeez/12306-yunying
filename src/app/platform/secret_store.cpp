@@ -46,14 +46,14 @@ core::SecretCodec::Result failure(const QString &error)
 // 授权对话框，最长会卡十几秒。DPAPI 是进程内调用，可以留在调用线程；其它后端把任务交给
 // 一条**专用串行工作线程**，调用线程用**条件变量有界等待**结果。
 //
-// 族A 架构整改（S2 第一步）：旧实现在 GUI 线程把任务 offload 到 QtConcurrent 后，用一个
+// 族A 架构整改（ 第一步）。失效场景：在 GUI 线程把任务 offload 到 QtConcurrent 后，用一个
 // 嵌套 QEventLoop 等结果——等待期间会派发事件，用户的重入 setValue 因此能改写活模型，
 // 这正是写丢失、嵌套输入覆盖等并发缺陷的源头。去掉嵌套事件循环后：
 //   * 等待期间 GUI 不派发任何事件 → 重入无从发生，不再需要 busy 许可 / 跨线程归还守卫；
 //   * 所有 offload 凭据任务在这一条 worker 线程上串行执行 → 真正的「单写者」；
-//   * 提交/退出只等待队列清空（QWaitCondition 条件变量），契合评审提出的目标。
+//   * 提交/退出只等待队列清空（QWaitCondition 条件变量），契合设计目标。
 // 代价：GUI 在外部凭据调用期间会阻塞（上限 kOffloadTimeoutMs），不再重绘——这是用
-// 「等待期间的响应性」换「无重入的并发正确性」，与评审的取舍一致。
+// 「等待期间的响应性」换「无重入的并发正确性」，与设计取舍一致。
 //
 // 线程原语一律用 Qt（QThread/QMutex/QWaitCondition），与本仓其余并发代码一致，且不引入
 // std::thread 在 MinGW 下对 winpthread 的额外链接依赖。
@@ -63,7 +63,7 @@ core::SecretCodec::Result failure(const QString &error)
 class SecretWorker : public QThread
 {
 public:
-    // #11：惰性创建。DPAPI 等同步后端不需要 offload，进程全程不创建 worker；
+    // 惰性创建。DPAPI 等同步后端不需要 offload，进程全程不创建 worker；
     // 退出时的 waitForPending()/hasPendingTasks() 也不得为了"查询"而把线程拉起来。
     // 只有真正有任务要 offload 时才创建（见 submitOffload）；创建后以堆上泄漏
     // 方式常驻（不在退出时析构 QThread，避免运行中线程被析构的断言/UB）。
@@ -167,7 +167,7 @@ public:
         return finished;
     }
 
-    // 是否仍有排队或正在执行的 offload 任务。退出 drain 与 N01/N81 的 hasPendingTasks 用它。
+    // 是否仍有排队或正在执行的 offload 任务。退出 drain 与  的 hasPendingTasks 用它。
     bool hasPending()
     {
         QMutexLocker locker(&m_mutex);
@@ -238,7 +238,7 @@ private:
         bool done = false;
     };
 
-    // #11：只有 self() 首次真正需要 offload 时才 new + start；单纯查询不触发。
+    // 只有 self() 首次真正需要 offload 时才 new + start；单纯查询不触发。
     SecretWorker() { start(); }
 
     static QAtomicPointer<SecretWorker> s_instance;
@@ -251,7 +251,7 @@ private:
     bool m_stopping = false;
 };
 
-// offload 等待上限：与旧实现的 20s 一致，后端卡死时不让调用线程无限期阻塞。
+// offload 等待上限：与既有实现的 20s 一致，后端卡死时不让调用线程无限期阻塞。
 constexpr qint64 kOffloadTimeoutMs = 20000;
 
 QAtomicPointer<SecretWorker> SecretWorker::s_instance = nullptr;
@@ -281,7 +281,7 @@ void SecretStore::waitForPending(core::LogBus *logBus)
     // 上限取后端自身超时（20s）再加余量，避免后端卡死时进程退出被无限拖住。
     // DPAPI 同步后端不走 offload，恒无在途任务，立即返回。
     constexpr qint64 kMaxWaitMs = 30000;
-    // #11：worker 未创建（同步后端全程没 offload）时无需等待，也不为了"查询"而
+    // worker 未创建（同步后端全程没 offload）时无需等待，也不为了"查询"而
     // 把线程拉起来。有界等待与超时日志保持原样。
     SecretWorker *worker = SecretWorker::existing();
     if (worker != nullptr && !worker->waitForIdle(kMaxWaitMs) && logBus != nullptr) {
@@ -291,7 +291,7 @@ void SecretStore::waitForPending(core::LogBus *logBus)
 
 bool SecretStore::hasPendingTasks()
 {
-    // #11：未创建 worker 直接返回 false，不触发惰性创建。
+    // 未创建 worker 直接返回 false，不触发惰性创建。
     SecretWorker *worker = SecretWorker::existing();
     return worker != nullptr && worker->hasPending();
 }
@@ -430,7 +430,7 @@ core::SecretCodec::Result SecretStore::unprotect(const QString &key, const QStri
 
 core::SecretCodec::Result SecretStore::removeSecret(const QString &key)
 {
-    // R2-L8/F22：删除系统凭据后端里的条目。当前平台的可写后端就是当初写入的
+    // 删除系统凭据后端里的条目。当前平台的可写后端就是当初写入的
     // 后端（同一进程/平台不会中途换后端），用它删除即可；DPAPI 等自包含后端
     // 的 remove() 是 no-op 成功——它们没有独立条目，删配置文件就够了。
     const SecretBackend *backend = writableSecretBackend();

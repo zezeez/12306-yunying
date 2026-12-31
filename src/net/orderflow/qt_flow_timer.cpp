@@ -60,7 +60,7 @@ bool QtFlowTimer::active() const
 
 void QtFlowTimer::onTimeout()
 {
-    // R2-P2-10：周期定时器必须保留 action 供后续每次触发；旧实现无条件
+    // 周期定时器必须保留 action 供后续每次触发；失效场景：无条件
     // move+clear，导致 startRepeating 的轮询只在首次超时执行一次。
     // 先判定是否周期、再复制 action（不 move）：core 的回调可能重置并析构
     // 本对象，局部副本仍有效；一次性定时器则先在 this 上清空，再执行。

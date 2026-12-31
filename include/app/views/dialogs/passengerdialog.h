@@ -26,20 +26,20 @@ public:
     void updateSelectedTips(int leftCount, int rightCount);
     void setUnselectedPassenger();
     // 参数是结构化乘车人身份；列表按 Passenger::operator== 判定"同一人"，
-    // 展示串由 displayName() 统一生成，不在这里做字符串拼接或名字比较。
+    // 展示串由 displayName 统一生成，不在这里做字符串拼接或名字比较。
     void addSelectedPassenger(const core::Passenger &passenger);
     void addUnSelectedPassenger(const core::Passenger &passenger);
     void clearUnSelectedPassenger();
     void clearSelectedPassenger();
     void clearPassenger();
-    // H4：会话切换时即使处于抢票锁定态也要清空弹窗名单。
+    // 会话切换时即使处于抢票锁定态也要清空弹窗名单。
     void clearPassengerForced();
     // 刷新回包：保留用户已排好的选中顺序，新增项追加到末尾；空态/失败由调用方提示。
     void applyPassengerLists(const QList<core::Passenger> &selected,
                              const QList<core::Passenger> &unselected);
     // 刷新按钮忙碌态与恢复。
     void setRefreshBusy(bool busy);
-    // M21：弹窗内显示刷新失败原因，空串表示清除。
+    // 弹窗内显示刷新失败原因，空串表示清除。
     void showRefreshError(const QString &reason);
     // 学生票票种限制与单笔订单 19 人上限提示，选择变化时刷新。
     void refreshHints();
@@ -73,8 +73,8 @@ private:
     const ConfigData *m_config = nullptr;
     core::ConfigService &m_configService;
     bool m_refreshBusy = false;
-    QLabel *m_lockHint = nullptr;   // L60：抢票中锁定与策略下一轮生效说明
-    QLabel *m_refreshErrorLabel = nullptr; // M21：弹窗内刷新失败原因
+    QLabel *m_lockHint = nullptr;   // 抢票中锁定与策略下一轮生效说明
+    QLabel *m_refreshErrorLabel = nullptr; // 弹窗内刷新失败原因
     QLabel *m_studentHint = nullptr;       // 学生票模式乘车人票种限制提示
     QLabel *m_limitHint = nullptr;         // 单笔订单人数上限提示
 };

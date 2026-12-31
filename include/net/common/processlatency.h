@@ -11,20 +11,20 @@
 
 namespace net {
 
-// 处理耗时告警（评审 A5）：对被守卫的同步处理段计时，超过阈值就经
+// 处理耗时告警：对被守卫的同步处理段计时，超过阈值就经
 // core::LogBus 打一条告警。当前只对 Analyse（analyzeBatch）挂钩，不影响
 // 回包解析、选行或候补流程的其他步骤。
 //
 // 用法：在处理段开头构造一个守卫，析构时自动判定并告警。
 //
-//     ProcessLatencyGuard guard(logBus(), QStringLiteral("Analyse(analyzeBatch)"));
-//     ... analyzeBatch() ...
+// ProcessLatencyGuard guard(logBus, QStringLiteral("Analyse(analyzeBatch)"));
+// ... analyzeBatch ...
 //
 // 契约：
-//   * 只测量墙钟耗时（steady_clock），不做统计聚合、不产生额外线程；
-//   * 阈值默认 10ms，可由构造参数覆盖（测试用 0ms 强制触发）；
-//   * 不超阈值不产生任何日志，避免高频回包刷屏；
-//   * 告警文案固定含流程名与毫秒数，便于检索与门禁核对。
+// * 只测量墙钟耗时（steady_clock），不做统计聚合、不产生额外线程；
+// * 阈值默认 10ms，可由构造参数覆盖（测试用 0ms 强制触发）；
+// * 不超阈值不产生任何日志，避免高频回包刷屏；
+// * 告警文案固定含流程名与毫秒数，便于检索与门禁核对。
 class ProcessLatencyGuard
 {
 public:

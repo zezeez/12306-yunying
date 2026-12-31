@@ -102,7 +102,7 @@ void SupportClient::getStationNameTxtReply(QNetworkReply *reply)
     watcher->setFuture(QtConcurrent::run(&m_workPool, [text, fileName, shouldSave]() {
         StationParseResult parsed;
         parsed.dir = parseStationDirectory(text);
-        // T5：解析并校验目录非空后才原子落盘；坏响应绝不写入缓存。
+        // 解析并校验目录非空后才原子落盘；坏响应绝不写入缓存。
         if (shouldSave && !parsed.dir.isEmpty()) {
             parsed.saved = SupportClient::saveStationNameFile(fileName, text);
         }
@@ -118,7 +118,7 @@ void SupportClient::emitStationNames(const StationDirectory &dir)
 
 bool SupportClient::saveStationNameFile(const QString &fileName, const QByteArray &text)
 {
-    // T5：QSaveFile 临时文件 + commit 原子替换；写盘失败/截断不会留下半截缓存。
+    // QSaveFile 临时文件 + commit 原子替换；写盘失败/截断不会留下半截缓存。
     QSaveFile file(fileName);
     if (!file.open(QFile::WriteOnly)) {
         return false;
@@ -244,7 +244,7 @@ void SupportClient::publishStationNamesFromFile(const QString &filePath)
                 if (!dir.isEmpty()) {
                     emitStationNames(dir);
                 } else {
-                    // T5：坏缓存/截断文件视为缓存缺失，删掉并触发重新下载自愈。
+                    // 坏缓存/截断文件视为缓存缺失，删掉并触发重新下载自愈。
                     QFile::remove(filePath);
                     emit stationCacheInvalidated();
                 }

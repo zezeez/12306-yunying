@@ -15,7 +15,7 @@ StopStationFlow::StopStationFlow(net::NetworkExecutor *executor, IQueryService *
     , m_query(query)
     , m_config(config)
 {
-    // P1-18：网络侧失败事实转成界面可显示的反馈，并顺便清掉在途态。
+    // 网络侧失败事实转成界面可显示的反馈，并顺便清掉在途态。
     // 该信号由 QueryTicket 在网络线程 emit，Qt 自动队列到本对象所在线程。
     connect(query, &IQueryService::stopStationFailed, this, [this](const QString &reason) {
         settleQuery();
@@ -39,7 +39,7 @@ void StopStationFlow::setSelectionReader(SelectionReader reader)
 
 void StopStationFlow::querySelected()
 {
-    // 在途时不重复发请求，也不把忙态当成失败；用独立轻提示告知用户（L11）。
+    // 在途时不重复发请求，也不把忙态当成失败；用独立轻提示告知用户。
     if (m_queryInFlight) {
         emit busyNotice(_("停靠站信息查询中，请稍候再试"));
         return;

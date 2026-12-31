@@ -106,7 +106,7 @@ void QueryPresenter::onTicketAnalysisReady(const core::analysis::TicketQueryAnal
     const QString tourDate = uc.tourDate;
 
     // 已经拿到票（订单成功）时，不渲染后续返回的查询结果。查询本身已经回来，
-    // 仍要发出终态事实，否则界面会一直停在"查询中"直到看门狗误报超时（评审 H4）。
+    // 仍要发出终态事实，否则界面会一直停在"查询中"直到看门狗误报超时。
     //
     // 候补成功是否为终态取决于模式：只有"只候补不购票"（onlyCandidate）下，
     // 候补兑现就是全部目标；混合模式下候补成功只是先拿到一张，订单流程仍要
@@ -129,7 +129,7 @@ void QueryPresenter::onTicketAnalysisReady(const core::analysis::TicketQueryAnal
     }
 
     // 增开列车自动加入：回包已经筛好可预订行，界面只做控件意图，不再重复筛一遍。
-    // #17：先做时间窗过滤（acceptNewTrain=false 时 filter 恒 false，整轮直接跳过），
+    // 先做时间窗过滤（acceptNewTrain=false 时 filter 恒 false，整轮直接跳过），
     // 只对通过的车次构造 TrainChoice + 查存在性，避免每轮为所有可订车次做无用功。
     m_autoAddedThisRound.clear();
     if (analysis.grabMode && m_trainAutoAddFilter && m_trainExists && m_trainAutoAdder) {

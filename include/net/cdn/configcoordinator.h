@@ -31,7 +31,7 @@ class Runtime;
 //
 // 从 NetworkStack 拆出的理由：组合根只负责装配与连接信号，不应承担一个带并发
 // 时序的业务流程；协调器随 NetworkStack 在同一网络线程构造/析构，所有入口与
-// 回调都在网络线程执行，析构前由 cancelAll() 作废在途代次并取消探测。
+// 回调都在网络线程执行，析构前由 cancelAll 作废在途代次并取消探测。
 class ConfigCoordinator
 {
 public:

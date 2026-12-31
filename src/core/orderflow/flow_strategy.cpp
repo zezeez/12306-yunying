@@ -53,7 +53,7 @@ void FlowStrategy::scheduleRetry(int delayMs, const std::function<void()>& actio
     // 状态来自注入的状态机读取器，策略对象不认识具体状态枚举。
     const int stateAtSchedule = m_stateProvider ? m_stateProvider() : -1;
     const auto onTimeout = [this, captured, stateAtSchedule, action]() {
-        // M4：绝不在自己的超时回调里 delete 计时器。先从活动槽移出并延后
+        // 绝不在自己的超时回调里 delete 计时器。先从活动槽移出并延后
         // 析构；action() 里即使重置 FlowTimer，也不会在回调栈上销毁当前对象。
         if (m_retryTimer) {
             m_retryTimer->stop();
@@ -86,7 +86,7 @@ void FlowStrategy::stopRetry()
 
 void FlowStrategy::startPollTimer(int intervalMs, const std::function<void()>& action)
 {
-    // 轮询动作以最后一次调用为准。旧实现只在第一次创建计时器时连接 action，
+    // 轮询动作以最后一次调用为准。失效场景：只在第一次创建计时器时连接 action，
     // 之后传入的新 lambda 被静默丢弃——调用方以为换掉了轮询逻辑，实际仍在跑
     // 第一次的动作。这里每次都把最新的动作交给计时器实现。
     if (!m_pollTimer) {
@@ -95,7 +95,7 @@ void FlowStrategy::startPollTimer(int intervalMs, const std::function<void()>& a
     if (!m_pollTimer) {
         return;
     }
-    // T8：回包驱动单飞——每拍触发后立即停表，等该拍回包再重排。
+    // 回包驱动单飞——每拍触发后立即停表，等该拍回包再重排。
     // 周期定时器若不停表，在 RTT > 轮询间隔时会叠出多个在途只读查询，
     // 每个超时回包各自扣一次重试预算，把约 41s 的容忍压到约 13s。
     const auto invoke = [this]() {

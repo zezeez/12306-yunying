@@ -28,7 +28,7 @@ inline constexpr char kRetryQueueCount[] = "retry.queueCount";
 inline constexpr char kRetryWaitOrder[] = "retry.waitOrder";
 inline constexpr char kRetryOrderResult[] = "retry.orderResult";
 inline constexpr char kRetryCheckFace[] = "retry.checkFace";
-// R2-P2-10：跨日期查询是独立于 checkFace 的步骤，单独占预算，
+// 跨日期查询是独立于 checkFace 的步骤，单独占预算，
 // 避免两者的瞬时失败次数互相串账、过早耗尽重试。
 inline constexpr char kRetryDiffDate[] = "retry.diffDate";
 inline constexpr char kRetryCandidateInitPassengers[] = "retry.candidateInitPassengers";
@@ -38,11 +38,11 @@ inline constexpr char kRetryCandidateQueue[] = "retry.candidateQueue";
 
 // 状态之间共享的数据载体（基类）。
 // 状态机只决定「下一步去哪个状态」，动作读写的数据都放在这里，不再散落在实现类的成员里：
-//   values     各状态需要传递的中间数据（车次、席别、下单号、reserve_no 等）。
+// values 各状态需要传递的中间数据（车次、席别、下单号、reserve_no 等）。
 //
 // 流程身份（会话号、令牌）不再挂在这里：会话号由登录域持有、令牌是服务端凭据
 // （订单的 initDc 回包产物在 OrderContext::submitRuntime，候补的候补单号在
-// CandidateContext::candidateInfo）。挂在这里既没人读，又会在 clear() 时
+// CandidateContext::candidateInfo）。挂在这里既没人读，又会在 clear 时
 // 让人误以为「令牌能跨轮复用」。
 //
 // 基类只放两条流程真正共用的东西。订单专属的草稿与服务端凭据在 OrderContext，
@@ -103,7 +103,7 @@ public:
 };
 
 // 订单流程的上下文：本轮订单命令的只读快照与本轮的服务端凭据。
-// 以前这些字段放在 SessionData::submitTicketInfo 里，被订单/候补/支付/查票
+// 失效场景：这些字段放在 SessionData::submitTicketInfo 里，被订单/候补/支付/查票
 // 四个域同时读写；现在只在本流程内流转，跨域要 token 走显式传递。
 class OrderContext : public FlowContext
 {
@@ -131,15 +131,15 @@ public:
 
     // 本轮候补冻结下来的选择快照（乘车人、候补席别与候选车次）。
     //
-    // 以前这份快照挂在控制器成员上，随时能被界面改写：定时抢票的待触发
+    // 失效场景：这份快照挂在控制器成员上，随时能被界面改写：定时抢票的待触发
     // 窗口里换掉乘车人，就会用新乘客配旧席别/旧车次；流程跑着的时候改
     // 席别也一样会让同一轮候补前后用两套选择。Begin/Resume 时把界面
     // 投递的那份冻结进来，流程期间只读这一份。
     GrabSelection selection;
 
-    // clear() 故意不动 candidateInfo：候补的 diffDateTrain 是跨多次 candidateEntry
-    // 累积的，candidateEntry() 恰是在 clear() 之后读它来决定 Begin 还是 Resume。
-    // 真正结束一轮时由 clearCandidate() 显式丢弃。
+    // clear 故意不动 candidateInfo：候补的 diffDateTrain 是跨多次 candidateEntry
+    // 累积的，candidateEntry 恰是在 clear 之后读它来决定 Begin 还是 Resume。
+    // 真正结束一轮时由 clearCandidate 显式丢弃。
     void clearCandidate()
     {
         candidateInfo = CandidateInfo();

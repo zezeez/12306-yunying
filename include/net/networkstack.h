@@ -69,26 +69,26 @@ class Runtime;
 // 网络层组合根：把传输、事件、会话、协议状态与六个协议域按依赖顺序组装起来，
 // 接好域间协作，并负责关停顺序。
 //
-// 这里取代了原来的 NetHelper：NetHelper 同时是组合根、线程调度器、会话/协议状态
+// 这里取代 NetHelper：NetHelper 同时是组合根、线程调度器、会话/协议状态
 // 持有者、域服务门面，四件事混在一个类里，任何一个域类都能顺着 `owner` 摸到其它
 // 域的具体实现。现在：
-//   - 只有本类认识具体实现，对外只给接口指针；
-//   - 域类之间通过接口或注入的回调协作，不认识彼此；
-//   - 网络线程的投递统一走 executor();
-//   - 必须在本对象所属的线程（网络线程）里构造，也只能在该线程析构。
-//     构造/析构线程约束由构造函数与析构函数里的运行时检查强制（release 也生效）：
-//     这些 unique_ptr 持有的 QObject（QNAM/CookieJar/QTimer）在构造线程创建，
-//     亲和性属于该线程；跨线程析构既是 Qt 未定义行为，也会让 shutdown() 的
-//     BlockingQueuedConnection 在目标线程事件循环已停时死锁。
-//     组合根（app/shell/appruntime.cpp）负责把 new 与 delete 都投递到网络线程。
+// - 只有本类认识具体实现，对外只给接口指针；
+// - 域类之间通过接口或注入的回调协作，不认识彼此；
+// - 网络线程的投递统一走 executor;
+// - 必须在本对象所属的线程（网络线程）里构造，也只能在该线程析构。
+// 构造/析构线程约束由构造函数与析构函数里的运行时检查强制（release 也生效）：
+// 这些 unique_ptr 持有的 QObject（QNAM/CookieJar/QTimer）在构造线程创建，
+// 亲和性属于该线程；跨线程析构既是 Qt 未定义行为，也会让 shutdown 的
+// BlockingQueuedConnection 在目标线程事件循环已停时死锁。
+// 组合根（app/shell/appruntime.cpp）负责把 new 与 delete 都投递到网络线程。
 class NetworkStack : public QObject, public net::ICdnOperations
 {
     Q_OBJECT
 public:
     // 配置快照提供者与投递前钩子都由组合根（app/main.cpp）构造并注入：
-    // net 层只持有回调，不认识 AppConfig。configProvider 不是可选项——评审 7 后
-    // configSnapshot() 在缺 provider / 空快照时 qFatal，不再静默回落默认配置；
-    // 单测也必须显式注入（tst_net.cpp 的 testConfigProvider()）。
+    // net 层只持有回调，不认识 AppConfig。configProvider 不是可选项——后
+    // configSnapshot 在缺 provider / 空快照时 qFatal，不再静默回落默认配置；
+    // 单测也必须显式注入（tst_net.cpp 的 testConfigProvider）。
     using ConfigProvider = std::function<ProtocolClient::ConfigSnapshot()>;
 
     // messages 是展示层文案：由组合根（app/main.cpp）注入。
@@ -98,7 +98,7 @@ public:
                           std::function<bool()> beforePostHook = {},
                           QObject *parent = nullptr);
     // 必须在所属线程（构造线程）析构；否则直接 abort（release 也生效）。
-    // 先调 shutdown() 完成有序关停，再由 unique_ptr 按声明逆序析构成员。
+    // 先调 shutdown 完成有序关停，再由 unique_ptr 按声明逆序析构成员。
     ~NetworkStack() override;
 
     NetworkStack(const NetworkStack &) = delete;
@@ -119,14 +119,14 @@ public:
     ISaleTimeService *saleTimeService() const;
     IPassengerService *passengerService() const;
 
-    // CDN 配置入口：由界面经 executor() 投递到网络线程。协议层解析 IP 后
+    // CDN 配置入口：由界面经 executor 投递到网络线程。协议层解析 IP 后
     // 先做 TLS 可用性探测（沿用历史 CDN 的握手 + 域名校验 + 3 秒超时），
     // 只把通过的 IP 交给本地 CONNECT 代理子进程；关闭时终止进程并恢复直连。
-    // R1-B5.3：匿名查询开关开启时由组合根投递的一次性匿名引导（网络线程执行）。
+    // .3：匿名查询开关开启时由组合根投递的一次性匿名引导（网络线程执行）。
     // 参数来自配置快照，方法内部再复核，关闭或已有快照时零请求。
     void establishAnonymousSession(bool anonymousQuery) override;
 
-    // M-7：done 在网络线程触发，报告配置应用的真实终态；探测通过但代理尚未
+    // done 在网络线程触发，报告配置应用的真实终态；探测通过但代理尚未
     // 就绪时先报 ProbePassed，随后由 Controller 的状态观察者补报 Applied /
     // StartFailed。done 为空时保持旧「只写日志」行为（启动恢复路径）。
     void applyCdnConfig(bool enabled, int port, const QString &ipText,
@@ -137,13 +137,13 @@ public:
     void testCdnNodes(const QString &ipText,
                       std::function<void(QStringList, QStringList)> done) override;
 
-    // A4/T1：取消在途的「测试节点」探测（只动测试 prober，不影响配置探测）。
-    // 由组合根经 executor() 投递，窗口析构时先执行它清掉回调，避免窗口已删而
+    // 取消在途的「测试节点」探测（只动测试 prober，不影响配置探测）。
+    // 由组合根经 executor 投递，窗口析构时先执行它清掉回调，避免窗口已删而
     // 网络线程仍持有指向窗口的 done。必须在网络线程调用。
     void cancelCdnTests() override;
 
     // 按 query 描述解析 kyfw.12306.cn 的地址记录（ECS UDP DNS 或 HTTPDNS 备选）；
-    // 结果按值回调，由组合根投递回界面线程。由组合根经 executor() 投递，
+    // 结果按值回调，由组合根投递回界面线程。由组合根经 executor 投递，
     // 网络线程执行。
     void resolveCdnAddresses(std::function<void(QStringList)> done,
                              const net::CdnDnsQuery &query = {}) override;

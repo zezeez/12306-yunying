@@ -360,7 +360,7 @@ QStringList parseRecords(const QByteArray &packet, quint16 queryId,
     if ((flagsHi & 0x80) == 0) {
         return result; // QR=0，不是应答
     }
-    // L-9：TC=1 表示应答被截断（>1232 字节或开了 IPv6 更容易触发）。
+    // TC=1 表示应答被截断（>1232 字节或开了 IPv6 更容易触发）。
     // 截断应答不能当完整应答使用，否则节点静默变少/为空；此处判为非法，
     // 由上层按「无有效应答」处理（重试走 TCP 是更大的改动）。
     if (flagsHi & 0x02) {
@@ -381,7 +381,7 @@ QStringList parseRecords(const QByteArray &packet, quint16 queryId,
         return result;
     }
 
-    // L-10：RCODE 非 0（NXDOMAIN/SERVFAIL/REFUSED）是「合法但无结果」的应答：
+    // RCODE 非 0（NXDOMAIN/SERVFAIL/REFUSED）是「合法但无结果」的应答：
     // 消费掉这条查询并计为失败，不再拖满整轮 3s 超时、也不记成「无应答」。
     // 只有结构非法/QR=0/Question 不符才不消费。
     if (flagsLo & 0x0F) {
@@ -410,7 +410,7 @@ QStringList parseRecords(const QByteArray &packet, quint16 queryId,
         if (pos + rdlength > packet.size()) {
             return result;
         }
-        // L-13：A 分支同样受期望 QTYPE 门控：AAAA 查询不应接受 A 记录。
+        // A 分支同样受期望 QTYPE 门控：AAAA 查询不应接受 A 记录。
         const bool wantA = expectedQType == kTypeA || expectedQType == 0;
         if (clazz == kClassIn && wantA && type == kTypeA && rdlength == 4) {
             const QString addr = QStringLiteral("%1.%2.%3.%4")
@@ -586,13 +586,13 @@ void DnsResolver::startUdp(const net::CdnDnsQuery &query, quint64 round)
                 --m_pending;
                 m_expected.remove(idA);
             } else {
-                // L-11：发送失败（断网/无路由/缓冲满）必须按发送失败收口，
+                // 发送失败（断网/无路由/缓冲满）必须按发送失败收口，
                 // 不能留在期望表里干等硬超时、被记成「无应答、失败 0」。
                 const qint64 sent = m_socket->writeDatagram(queryA, address, m_dnsPort);
                 if (sent != queryA.size()) {
                     --m_pending;
                     m_expected.remove(idA);
-                    // C5：从 m_ids 一并移除，避免 finalizeRound 把它同时算进
+                    // 从 m_ids 一并移除，避免 finalizeRound 把它同时算进
                     // "无应答"与"发送失败"，导致 answered 为负。
                     m_ids.removeAll(idA);
                     ++m_failed;
@@ -684,9 +684,9 @@ void DnsResolver::startHttpDns(const QStringList &clientIps, quint64 round)
                 socket->abort();
                 return;
             }
-            // M-4：增量解析。完整响应（Content-Length 收齐或 chunked 终止块）
+            // 增量解析。完整响应（Content-Length 收齐或 chunked 终止块）
             // 已经到达就不必等对端 FIN——keep-alive 或忽略 Connection: close 的
-            // 服务端会让旧实现一直等到硬超时，把已收齐的地址全部丢掉。
+            // 服务端会让客户端一直等到硬超时，把已收齐的地址全部丢掉。
             QStringList addresses;
             if (parseHttpDnsResponse(*it, false, addresses)) {
                 self->m_httpBuffers.remove(socket);
@@ -756,7 +756,7 @@ void DnsResolver::startTimeoutTimer(quint64 round)
     m_timer->setInterval(m_timeoutMs);
     QObject::connect(m_timer, &QTimer::timeout, this, [self, round]() {
         if (self && self->m_round.isCurrent(round) && self->m_active) {
-            // M-4：超时收口前先把已收齐的完整响应解析出来，别记成「无应答」。
+            // 超时收口前先把已收齐的完整响应解析出来，别记成「无应答」。
             self->collectCompletedHttpResponses();
             self->finalizeRound();
         }
@@ -805,7 +805,7 @@ quint16 DnsResolver::claimId()
     // 改用密码学安全随机源；同轮内仍须互异，避免回绕撞号。
     quint16 id = 0;
     do {
-        // L-12：用系统级随机源（global() 是 MT19937，事务号可预测性偏高）。
+        // 用系统级随机源（global() 是 MT19937，事务号可预测性偏高）。
         id = static_cast<quint16>(QRandomGenerator::system()->bounded(0x10000));
     } while (m_ids.contains(id));
     m_ids.append(id);
@@ -844,7 +844,7 @@ void DnsResolver::onReply(quint16 id, const QByteArray &packet)
         return;
     }
     // 事务号必须来自本轮 claimId() 的期望表；非法或已消解的报文不得解析、
-    // 更不得消耗 pending（此前生产路径从报文前两字节读 id 导致校验恒真）。
+    // 更不得消耗 pending（从报文前两字节读 id 会让校验恒真）。
     const auto expected = m_expected.constFind(id);
     if (expected == m_expected.cend()) {
         return;
@@ -974,7 +974,7 @@ bool parseHttpDnsResponse(const QByteArray &raw, bool eof, QStringList &addresse
         return false; // 响应头未收齐
     }
     const int lineEnd = raw.indexOf("\r\n");
-    // L-15：状态行 CRLF 与「空行 CRLF」紧邻（服务端一个头都不给）时
+    // 状态行 CRLF 与「空行 CRLF」紧邻（服务端一个头都不给）时
     // lineEnd == headerEnd 是合法的 close-delimited 2xx，不能判成非法。
     if (lineEnd < 0 || lineEnd > headerEnd) {
         return false;
@@ -1007,7 +1007,7 @@ bool parseHttpDnsResponse(const QByteArray &raw, bool eof, QStringList &addresse
             if (!lengthOk || parsed < 0 || parsed > kMaxHttpResponseBytes) {
                 return false;
             }
-            // L-14：重复的 Content-Length 取值冲突时必须失败（否则可能被
+            // 重复的 Content-Length 取值冲突时必须失败（否则可能被
             // 按错误长度截断）；取值一致可接受。
             if (contentLength >= 0 && contentLength != parsed) {
                 return false;
@@ -1020,7 +1020,7 @@ bool parseHttpDnsResponse(const QByteArray &raw, bool eof, QStringList &addresse
         }
     }
 
-    // L-14：Content-Length 与 Transfer-Encoding 同时出现属畸形（长度歧义），
+    // Content-Length 与 Transfer-Encoding 同时出现属畸形（长度歧义），
     // 一律拒绝，避免按错误长度截断响应。
     if (contentLength >= 0 && chunked) {
         return false;
@@ -1044,7 +1044,7 @@ bool parseHttpDnsResponse(const QByteArray &raw, bool eof, QStringList &addresse
             }
             pos = crlf + 2;
             if (chunkSize == 0) {
-                // L-14：终止块之后是 trailer 段，必须以空行结束才算完整；
+                // 终止块之后是 trailer 段，必须以空行结束才算完整；
                 // 只找一个 CRLF 会把未收齐的 trailer 当成成功。
                 int trailerPos = pos;
                 while (true) {

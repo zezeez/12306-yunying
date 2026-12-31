@@ -23,9 +23,9 @@ namespace app {
 
 // 抢票的三个状态。
 //
-// 以前这两件事挤在一个 bool 里（m_grabbing 同时表示「定时抢票已排队」和
+// 失效场景：这两件事挤在一个 bool 里（m_grabbing 同时表示「定时抢票已排队」和
 // 「正在抓票」），状态机因此没法区分「到点触发」与「后台维护避让」：
-// 维护避让定时器直接调 toggle()，后台 tick 因此获得了「从停止翻成启动」的
+// 维护避让定时器直接调 toggle，后台 tick 因此获得了「从停止翻成启动」的
 // 能力——第一次触发是停止，4 小时后再次触发就变成了启动。
 enum class GrabState {
     Idle,          // 未开始
@@ -39,8 +39,8 @@ enum class GrabState {
 
 // 抢票状态机：开始/停止、定时抢票、各刷票模式的轮询间隔、维护窗口避让。
 //
-// 控制器不碰任何控件：入口是 toggle()，界面通过信号更新按钮文案、进度条和
-// 各面板的禁用状态。启动与停止各自是幂等入口（start()/stop()）：网络侧的
+// 控制器不碰任何控件：入口是 toggle，界面通过信号更新按钮文案、进度条和
+// 各面板的禁用状态。启动与停止各自是幂等入口（start/stop）：网络侧的
 // 成功/失效事件、维护避让定时器都只调它们，不会把状态反向翻转。
 class GrabController : public QObject
 {
@@ -64,11 +64,11 @@ public:
     bool isActive() const { return m_state != GrabState::Idle; }
     // 本轮算出的轮询间隔（ms）：窗口据此收紧余票查询的空闲传输超时。
     int currentIntervalMs() const { return m_interval; }
-    // M32：真实轮询节拍文案（随机间隔显示区间，固定间隔按单调计时器取剩余约数）。
+    // 真实轮询节拍文案（随机间隔显示区间，固定间隔按单调计时器取剩余约数）。
     QString nextPollText() const;
-    // H5：定时到点进入抢票前的完整选择校验，与手动 start() 共用同一口径。
+    // 定时到点进入抢票前的完整选择校验，与手动 start 共用同一口径。
     bool validateSelection(QStringList *missingFields = nullptr, QString *message = nullptr) const;
-    // P1-13：定时排队的目标时刻与剩余秒数，供横幅显示倒计时（Idle 返回空/0）。
+    // 定时排队的目标时刻与剩余秒数，供横幅显示倒计时（Idle 返回空/0）。
     QDateTime pendingTarget() const;
     int pendingRemainingSecs() const;
     // 余票/票价是界面状态，不再从配置模型读取；由主窗口注入当前值。
@@ -83,14 +83,14 @@ public:
     // 首轮提前查询的回包事实：尚未开售时立即发出下一次查询（只补一次）。
     void noteEarlyQueryNotOnSale(bool notOnSale);
 
-    // P1-1：轮次失效回调。抓票停止时必须让在途查询轮次失效（推进代次 + cancel），
+    // 轮次失效回调。抓票停止时必须让在途查询轮次失效（推进代次 + cancel），
     // 否则迟到回包 generation 仍相等，会按已冻结的 wantTicket 重新下单/进候补。
-    // 由 MainWindow 接到 QuerySessionController::stopRound()。测试可注入计数器断言调用。
+    // 由 MainWindow 接到 QuerySessionController::stopRound。测试可注入计数器断言调用。
     using RoundStopper = std::function<void()>;
     void setRoundStopper(RoundStopper stopper) { m_roundStopper = std::move(stopper); }
 
-    // P1-4：确认条被覆盖/隐藏（如查询失败弹 inline error）时，由 MainWindow
-    // 调用本方法结算挂起的确认（状态回 Idle），使下次 start() 能重新弹框。
+    // 确认条被覆盖/隐藏（如查询失败弹 inline error）时，由 MainWindow
+    // 调用本方法结算挂起的确认（状态回 Idle），使下次 start 能重新弹框。
     void rejectPendingConfirmation();
     bool confirmationPending() const { return m_confirmation == ConfirmationState::Pending; }
 
@@ -111,7 +111,7 @@ signals:
     // 定时抢票已排队（按钮显示“停止”，但查询条件仍可改）。
     void pendingStateChanged(bool pending);
     // 定时排队到点、真正进入抓票前发出：界面可重新校验站名/条件，
-    // 若回调里调用 stopGrab() 取消，控制器据此中止进入抓票。
+    // 若回调里调用 stopGrab 取消，控制器据此中止进入抓票。
     void beforeGrabEntered();
     // 维护时段自动让位（或当前正处于维护窗口）：给出可见原因，不能只回到空闲。
     void maintenanceStopped(const QString &reason);
@@ -126,10 +126,10 @@ signals:
     void switchPriceDisplayRequested();
     // 启动前校验未通过：field 是 from/to/passenger/train/seat，界面据此聚焦并高亮。
     void validationFailed(const QString &field, const QString &message);
-    // P1-4：一次收集全部缺失项。fields 是 from/to/passenger/train/seat 的子集，
+    // 一次收集全部缺失项。fields 是 from/to/passenger/train/seat 的子集，
     // 界面据此一次性标红所有缺项；message 已含"还差 N 项"的完整说明。
     void validationFailedMulti(const QStringList &fields, const QString &message);
-    // H3：确认条挂起期间重复点击「开始抢票」时给出可见提示，不再静默 return。
+    // 确认条挂起期间重复点击「开始抢票」时给出可见提示，不再静默 return。
     void confirmationPendingNotice();
     void progressMaximumChanged(int maximum);
     void progressResetRequested();
@@ -180,7 +180,7 @@ private:
 
     // 抢票的三个状态：空闲 / 定时排队 / 正在抓。
     GrabState m_state = GrabState::Idle;
-    QDateTime m_pendingTarget;     // 定时排队的目标开抢时刻（P1-13，横幅展示用）
+    QDateTime m_pendingTarget;     // 定时排队的目标开抢时刻（横幅展示用）
     QDateTime m_pendingTriggerAt;  // 实际触发时刻：目标时刻 - RTT 优化提前量
     // 定时排队用单调时钟计时（避免墙钟跳变造成提前/延后唤醒），并记录
     // 锚点时刻的墙钟用于检测校时跳变后按目标墙钟重排。
@@ -192,15 +192,15 @@ private:
     bool m_earlyFirstQueryPending = false; // 首轮提前查询在途
     bool m_earlyRetryRequested = false;    // 首轮未开售：请求立即补查一次
     bool m_earlyRetryUsed = false;         // 本轮补查机会只给一次
-    // P1-4：确认条状态机，取代原来的裸布尔。任何覆盖/隐藏确认条的路径都必须
+    // 确认条状态机，取代裸布尔。任何覆盖/隐藏确认条的路径都必须
     // 把 Pending 结算为 Accepted/Rejected（并回调 onNo），避免标志永久悬挂。
     enum class ConfirmationState { Idle, Pending, Accepted, Rejected };
     ConfirmationState m_confirmation = ConfirmationState::Idle;
-    // P1-1：轮次失效回调（见 setRoundStopper）。
+    // 轮次失效回调（见 setRoundStopper）。
     RoundStopper m_roundStopper;
     int m_interval = 0;
     // 完成驱动排程：每拍记录发起时刻；m_queryTimer 是兜底节拍，正常由
-    // onRoundFinished() 在回包/超时结算后按剩余等待重排下一拍。
+    // onRoundFinished 在回包/超时结算后按剩余等待重排下一拍。
     QElapsedTimer m_roundClock;
     bool m_roundAwaitingFinish = false;
     quint64 m_roundSeq = 0;

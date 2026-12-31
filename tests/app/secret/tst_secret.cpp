@@ -59,7 +59,7 @@ public:
 };
 
 // 模拟需要外部命令的钥匙串后端：强制 SecretStore 走 QtConcurrent offload
-// 路径，用来验证许可由 worker 线程归还（H1），而不是只在同步 DPAPI 路径上测。
+// 路径，用来验证许可由 worker 线程归还，而不是只在同步 DPAPI 路径上测。
 class BlockingTestBackend : public MemoryTestBackend
 {
 public:
@@ -82,7 +82,7 @@ public:
 
 // 凭据保管的落盘格式与后端协商。
 //
-// 背景（审查报告 Medium 第 8 条）：秘密原来用一把写死在二进制里的密钥
+// 背景：秘密失效场景：用一把写死在二进制里的密钥
 // （SM4_KEY_SECRET）"加密"后写进配置文件——密钥随安装包分发给所有用户，
 // 拿到配置文件的任何进程/备份都能解出密码。那不是加密，是编码。
 //
@@ -107,11 +107,11 @@ private slots:
     void foreignPlatformFormatIsRejectedWithReason();
     void brokenCiphertextIsRejectedWithReason();
     void emptyPlaintextNeedsNoBackend();
-    // A1：反复 protect/unprotect 不泄漏 busy 守卫；退出期 drain 不卡死。
+    // 反复 protect/unprotect 不泄漏 busy 守卫；退出期 drain 不卡死。
     void repeatedProtectNeverLeavesGuardLocked();
-    // H1：offload 路径的许可必须由 worker 归还，连续调用不得永久“正忙”。
+    // offload 路径的许可必须由 worker 归还，连续调用不得永久“正忙”。
     void offloadedProtectReleasesGuardFromWorker();
-    // P3-10：并发往返与 drain 后的再次写入；超时路径由门禁静态锁定。
+    // 并发往返与 drain 后的再次写入；超时路径由门禁静态锁定。
     void concurrentProtectRoundTrips();
     void protectWorksAfterExitDrain();
 };
@@ -243,7 +243,7 @@ void SecretBackendTest::emptyPlaintextNeedsNoBackend()
 
 void SecretBackendTest::repeatedProtectNeverLeavesGuardLocked()
 {
-    // 旧实现把 busyMutex 的释放绑在 postEvent 的 finished 上：超时或事件循环
+    // 失效场景：把 busyMutex 的释放绑在 postEvent 的 finished 上：超时或事件循环
     // 停止后不投递 → 守卫永久占用 → 后续 protect 全部失败（磁盘停留旧密码）。
     // 现在释放绑定在 worker 的 RAII 析构上，连续调用必须全部成功。
     for (int i = 0; i < 30; ++i) {
@@ -261,7 +261,7 @@ void SecretBackendTest::repeatedProtectNeverLeavesGuardLocked()
     QCOMPARE(back.value, QStringLiteral("after-drain"));
 }
 
-// H1：强制走 offload 路径——GUI 线程取得许可、worker 线程归还。旧 QMutex
+// 强制走 offload 路径——GUI 线程取得许可、worker 线程归还。旧 QMutex
 // 实现是跨线程 unlock（未定义行为）；换成 QSemaphore 后，连续调用必须全部
 // 成功，且退出 drain 之后仍能写入。
 void SecretBackendTest::offloadedProtectReleasesGuardFromWorker()
@@ -283,7 +283,7 @@ void SecretBackendTest::offloadedProtectReleasesGuardFromWorker()
     app::setWritableBackendOverrideForTesting(m_memoryBackend);
 }
 
-// P3-10：多个工作线程同时 protect/unprotect，全部应成功；QtConcurrent 的
+// 多个工作线程同时 protect/unprotect，全部应成功；QtConcurrent 的
 // 在途任务由 SecretStore 自己的 RAII 守卫释放，不依赖测试事件循环。
 void SecretBackendTest::concurrentProtectRoundTrips()
 {
@@ -312,7 +312,7 @@ void SecretBackendTest::concurrentProtectRoundTrips()
     app::SecretStore::waitForPending();
 }
 
-// P3-10：退出前 drain 之后仍能写入——上一轮若把守卫悬在 postEvent 上，
+// 退出前 drain 之后仍能写入——上一轮若把守卫悬在 postEvent 上，
 // 这里会拿到“凭据服务正忙”。与 repeatedProtect 的区别是显式模拟退出边界。
 void SecretBackendTest::protectWorksAfterExitDrain()
 {

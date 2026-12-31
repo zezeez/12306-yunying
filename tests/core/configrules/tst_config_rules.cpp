@@ -108,7 +108,7 @@ void ConfigRulesTest::timeWindowCrossesMidnightWithoutHour24()
 
 void ConfigRulesTest::timeWindowRejectsLegacyHour24()
 {
-    // 旧实现把 23 点的终点写成 24 点，QTime(24, x) 无效；读回时必须夹回 23。
+    // 失效场景：把 23 点的终点写成 24 点，QTime(24, x) 无效；读回时必须夹回 23。
     const core::TimeWindow window = core::normalizeTimeWindow(23, 0, 24, 0);
     QCOMPARE(window.endHour, 23);
     QVERIFY(core::endTimeOf(window).isValid());

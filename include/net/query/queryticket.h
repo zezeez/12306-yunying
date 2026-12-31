@@ -55,14 +55,14 @@ private:
 
     // 网络线程入口护栏：对象在哪个线程构造，命令就只能在那个线程执行。
     // debug 下断言（测试立即暴露误用），release 下告警并返回 false 拒绝执行，
-    // 让 IQueryService 头文件里写的线程契约成为代码事实而不是注释纪律（M1）。
+    // 让 IQueryService 头文件里写的线程契约成为代码事实而不是注释纪律。
     bool requireNetworkThread(const char *entry) const;
 
     // 一轮查询的全部可变状态按请求实例化，随回包 handler 一起传递。
     // 这样上一轮（含重定向重放）的迟到回包只会看到自己那一份输入/取消标记，
-    // 不会读到下一轮的数据，也不会释放下一轮占用的单飞名额（评审 H1）。
+    // 不会读到下一轮的数据，也不会释放下一轮占用的单飞名额。
     struct TicketQueryContext {
-        // 身份由 shared_ptr 唯一确定（A6：不再维护重复的 token 不变式）。
+        // 身份由 shared_ptr 唯一确定（不再维护重复的 token 不变式）。
         core::analysis::AnalysisRequest input;      // 界面发起时冻结的输入
         bool canceled = false;                      // 只由网络线程读写
         net::http::RequestHandlePtr handle;         // 当前活动 hop 的 reply
@@ -77,10 +77,10 @@ private:
     void leftTicketInitReply(QNetworkReply *reply);
     void queryTicketReply(const TicketQueryContextPtr &ctx, QNetworkReply *reply);
     void queryTrainStopStationReply(QNetworkReply *reply, quint64 serial);
-    // R2-P1-10：epoch 按值冻结在请求闭包里，绝不放共享成员，
+    // epoch 按值冻结在请求闭包里，绝不放共享成员，
     // 避免后发请求覆盖 earlier 回包的代次校验。
 
-    // R2-P2-10：纯展示类查询（经停/起售/临客）各走一条代次。快速切换车次时
+    // 纯展示类查询（经停/起售/临客）各走一条代次。快速切换车次时
     // 旧回包到达即丢弃，避免迟到结果覆盖用户当前的选择。每条通道独立，
     // 避免一条通道的新请求误伤另一条通道的在途回包。
     core::flow::RoundToken m_stopStation;

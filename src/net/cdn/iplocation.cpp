@@ -73,16 +73,16 @@ QJsonObject parseObject(const QByteArray &body)
     return doc.object();
 }
 
-// #19：缓存有效期。成功结果 TTL 较长；失败/空结果短退避并指数增长，避免
+// 缓存有效期。成功结果 TTL 较长；失败/空结果短退避并指数增长，避免
 // 多接口限流或临时故障时每次打开设置页都重发整批、白等超时。
 constexpr qint64 kLocationCacheTtlMs = 30 * 60 * 1000;      // 成功：30 分钟
 constexpr qint64 kLocationFailBackoffMs = 60 * 1000;        // 失败：起步 60 秒
 constexpr qint64 kLocationFailBackoffMaxMs = 30 * 60 * 1000; // 失败：退避上限 30 分钟
 constexpr int kLocationFailBackoffCap = 5;                  // 退避指数上限（2^5=32 倍）
 constexpr int kFallbackTimeoutMs = 1500;                    // 备选接口单次超时上限
-// L-19：单批 IP 数量上限：一次点击不应放大成数百并发请求与定时器。
+// 单批 IP 数量上限：一次点击不应放大成数百并发请求与定时器。
 constexpr int kMaxIpsPerBatch = 64;
-// L-17：响应体上限：归属地响应只有几百字节，超过 64 KiB 一律丢弃，防止
+// 响应体上限：归属地响应只有几百字节，超过 64 KiB 一律丢弃，防止
 // 被劫持的响应撑爆内存或塞进缓存。
 constexpr int kMaxResponseBytes = 64 * 1024;
 
@@ -234,7 +234,7 @@ void IpLocationResolver::start(const QStringList &ips, Result done)
         if (ip.isEmpty()) {
             continue;
         }
-        // L-18：先用 QHostAddress 校验并规范化，非法/环回/未指定地址直接跳过，
+        // 先用 QHostAddress 校验并规范化，非法/环回/未指定地址直接跳过，
         // 不把未经校验的文本拼进 URL（配置被改写时会带出畸形查询）。
         QHostAddress address;
         if (!address.setAddress(ip) || address.isNull() || address.isLoopback()
@@ -246,12 +246,12 @@ void IpLocationResolver::start(const QStringList &ips, Result done)
             unique.append(normalized);
         }
     }
-    // L-19：单批 IP 数量上限——一次点击不应放大成数百并发请求。
+    // 单批 IP 数量上限——一次点击不应放大成数百并发请求。
     if (unique.size() > kMaxIpsPerBatch) {
         unique = unique.mid(0, kMaxIpsPerBatch);
     }
 
-    // #19：命中缓存的 IP 直接复用（成功 TTL / 失败退避），不再发请求、不再白等超时。
+    // 命中缓存的 IP 直接复用（成功 TTL / 失败退避），不再发请求、不再白等超时。
     // 只有未命中的 IP 才进入本轮网络查询；缓存命中项先写进结果集一并回调。
     QStringList toFetch;
     for (const QString &ip : unique) {
@@ -361,7 +361,7 @@ void IpLocationResolver::onFetched(const QString &ip, quint64 serial, int provid
         fetch(ip, serial, provider + 1);
         return;
     }
-    // #19：成功与失败（含空结果）都写入缓存，成功 TTL / 失败退避，跨会话复用。
+    // 成功与失败（含空结果）都写入缓存，成功 TTL / 失败退避，跨会话复用。
     rememberResult(ip, value);
     m_locations.insert(ip, value);
     if (--m_pending <= 0) {

@@ -473,7 +473,7 @@ OrderEvent OrderFlowController::processQueryOrderWaitTimeReply(QNetworkReply *re
     // 仅用于展示/兼容，状态推进改由回包驱动，不再依赖本地倒计时追这个值。
     state.nextRequestOrderStatusTime = n > 0 ? n : 1;
 
-    // 回包驱动：终态哨兵直接在这里判定并推进状态机。旧实现靠本地倒计时减到
+    // 回包驱动：终态哨兵直接在这里判定并推进状态机。失效场景：靠本地倒计时减到
     // 0 才判定；但 waitTime 初值 1、仅 >1 才递减，永远到不了 0，成功/失败信号
     // 全丢了，流程卡在 WaitingQueue。
     // -1 是排队完成的唯一哨兵。注意 -100 不是成功：master 的
@@ -481,7 +481,7 @@ OrderEvent OrderFlowController::processQueryOrderWaitTimeReply(QNetworkReply *re
     // 排队结果，继续等"。若把 -100 当成功，服务端尚未真正出票时就进 resultOrder
     // 唤起支付，会被回以"系统忙，请稍后重试"（表现为出票成功但支付被拒）。
     if (waitTime == -1) {
-        // T7：排队完成且已拿到 orderId，直接进成功终态（停抓票/提示/自动支付）。
+        // 排队完成且已拿到 orderId，直接进成功终态（停抓票/提示/自动支付）。
         // resultOrderForDcQueue 的 status/submitStatus 恒不代表成败，改为
         // completeOrderSuccess() 里的旁路日志请求，不再串行等它、也不让它判失败。
         m_strategy.stopPollTimer();

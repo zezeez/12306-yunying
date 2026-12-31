@@ -13,7 +13,7 @@ namespace core {
 
 // 起售车站查询的结果：车站代码 → 车站名。
 //
-// 以前界面拿到的是一份 QVariantMap 的 map 节点，再自己 split(',') 拆成
+// 失效场景：界面拿到的是一份 QVariantMap 的 map 节点，再自己 split(',') 拆成
 // "代码,站名"。协议里的分隔与解析规则属于协议层，现在在这里做一次。
 struct SaleTimeStations {
     QMap<QString, QString> codeToName;
@@ -52,7 +52,7 @@ struct SaleTimeCatalog {
         for (const QVariant &item : items) {
             const QVariantMap row = item.toMap();
             const QString code = row.value(QStringLiteral("station_telecode")).toString();
-            // 同一个车站出现多次时以第一条为准（与旧实现"命中即停"的取法一致）。
+            // 同一个车站出现多次时以第一条为准（与既有实现"命中即停"的取法一致）。
             if (!result.saleTimeByStationCode.contains(code)) {
                 result.saleTimeByStationCode.insert(code,
                                                     row.value(QStringLiteral("sale_time")).toString());

@@ -136,7 +136,7 @@ void Sm4Test::nonBlockCiphertextIsRejected()
     QCOMPARE(sm4_decrypt_ecb(cipher, "0123456789abcdef"), QString());
 }
 
-// P3-7：末字节落在 1..16 但前面填充字节被篡改时，旧实现只看末字节，
+// 末字节落在 1..16 但前面填充字节被篡改时，失效场景：只看末字节，
 // 约 6% 的损坏密文会被当成合法口令。这里构造"末字节=2、前一字节!=2"的
 // 合法块密文，验证全填充校验会拒绝它。
 void Sm4Test::tamperedPaddingBytesAreRejected()

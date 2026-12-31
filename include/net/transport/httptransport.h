@@ -22,7 +22,7 @@ namespace net::cdn { class Runtime; }
 
 // 传输层：发请求、跟重定向、量 RTT。不含任何业务语义。
 //
-// 以前这里有 9 个请求入口（post×2 / get×3 / get2×2 / anyGet×2 / anyPost），
+// 失效场景：这里有 9 个请求入口（post×2 / get×3 / get2×2 / anyGet×2 / anyPost），
 // 重定向捕获、Referer 规则、RTT 样本和 ReplyResult 判定全挤在一起。现在只有
 // send(const HttpRequest&, Handler) 一个入口；请求形态由 HttpRequest 值描述，
 // 四项横切关注点分别交给 RedirectReplayer / RefererPolicy / RttTracker /
@@ -45,7 +45,7 @@ public:
     QNetworkReply *send(const net::http::HttpRequest &request, const ReplyHandler &handler);
 
     // 关停：取消全部在途请求，此后 finished 不再回调协议层。一次性语义，见
-    // NetworkAdapter::shutdownAndAbortAll()。
+    // NetworkAdapter::shutdownAndAbortAll。
     void abortAll();
     // 网络线程入口：预热 URL 所在主机的连接缓存，不发送请求。
     void preconnect(const QUrl &url);
@@ -58,11 +58,11 @@ public:
     QByteArray anonymousSessionId() const;
     void clearAnonymousSession();
 
-    // R1-B5.3：组合根在「anonymous_query 已开启」时显式调用的匿名引导。
+    // .3：组合根在「anonymous_query 已开启」时显式调用的匿名引导。
     // 方法内再次复核开关与快照，single-flight；不循环重试，每个启动/开关周期
     // 最多发一次。引导在途时 Session 仍无快照，继续失败关闭。
     // 引导只从 LEFTTICKETINIT 的原始 Set-Cookie 读 JSESSIONID 写内存快照，
-    // 不调用 captureAnonymousSession()、不读写共享 Jar。
+    // 不调用 captureAnonymousSession、不读写共享 Jar。
     void establishAnonymousSession(bool anonymousQuery);
     bool anonymousBootstrapInFlight() const { return m_bootstrap.claimed(); }
 
@@ -75,25 +75,25 @@ public:
 
     // 仅供本地 fake server 测试注入目标判定；生产路径保持默认白名单不变。
     void setRedirectTargetAllowed(RedirectTargetAllowed predicate);
-    // 仅供本地 fake server 测试放宽 Session Cookie 主机白名单（F26）；
+    // 仅供本地 fake server 测试放宽 Session Cookie 主机白名单；
     // 生产默认只允许 12306 主机，避免跨主机带走匿名 JSESSIONID。
     void setSessionCookieHostAllowed(NetworkAdapter::SessionCookieHostAllowed predicate)
     {
         networkAdapter.setSessionCookieHostAllowed(std::move(predicate));
     }
 
-    // 统一的响应结论。调用方一律用 result.isOk()/isRedirect()/isRetryable()
+    // 统一的响应结论。调用方一律用 result.isOk/isRedirect/isRetryable
     // 判断，不再用 int 猜语义。
     core::ReplyResult checkResult(QNetworkReply *reply);
     core::ReplyResult checkReplyOk(QNetworkReply *reply);
     core::ReplyResult replyIsOk(QNetworkReply *reply, QVariantMap &varMap);
     // 余票查询专用：与 replyIsOk 共用分类逻辑，但成功路径交出 QJsonDocument，
-    // 避免对大体积 data 节点做 toVariant() 全树转换。
+    // 避免对大体积 data 节点做 toVariant 全树转换。
     core::ReplyResult replyIsOkDocument(QNetworkReply *reply, QJsonDocument &doc,
                                         QVariantMap &varMap);
 
 private:
-    // A4：send 是所有请求进入 QNAM 的唯一咽喉，线程闸口放在这里覆盖最全。
+    // send 是所有请求进入 QNAM 的唯一咽喉，线程闸口放在这里覆盖最全。
     // HttpTransport 本身不是 QObject，用构造期锚点对象表示网络线程归属。
     bool requireNetworkThread(const char *entry) const;
     QObject m_threadAnchor;
@@ -102,7 +102,7 @@ private:
     // 挂在传输层而不是业务层，是为了让重定向重放出来的那个 reply 也一样落盘。
     void attachFileWriter(QNetworkReply *reply, const net::http::HttpRequest &request,
                           const std::shared_ptr<QPointer<net::LimitedFileWriter>> &writerSlot);
-    // P3-5：在业务 handler 之前关文件。Qt 内部先发 QNAM::finished 再发
+    // 在业务 handler 之前关文件。Qt 内部先发 QNAM::finished 再发
     // reply::finished，挂后者会让业务先看到仍打开的文件；Windows 上此时
     // QFile::remove 失败，留下半截包。
     static NetworkAdapter::ReplyHandler withFileFinalizer(

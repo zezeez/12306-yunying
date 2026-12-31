@@ -38,7 +38,7 @@ SellTimeQueryDialog::SellTimeQueryDialog(net::NetworkExecutor *executor, ISaleTi
     pb->setObjectName(QStringLiteral("sellTimeQueryButton"));
     pb->setAccessibleName(tr("查询起售时间"));
     // 唯一 Enter 路径走 returnPressed -> queryScName；关闭 autoDefault 防止 QDialog
-    // 默认按钮与 returnPressed 叠加造成重复查询（L68：只保留单一触发链）。
+    // 默认按钮与 returnPressed 叠加造成重复查询（只保留单一触发链）。
     pb->setAutoDefault(false);
     pb->setDefault(false);
     m_queryPb = pb;
@@ -46,10 +46,10 @@ SellTimeQueryDialog::SellTimeQueryDialog(net::NetworkExecutor *executor, ISaleTi
     m_queryTimer->setSingleShot(true);
     m_queryTimer->setInterval(12 * 1000);
     msgLabel = new QLabel;
-    // L59：状态文案使用中性深色，不再套用 formError 红色错误样式。
+    // 状态文案使用中性深色，不再套用 formError 红色错误样式。
     msgLabel->setObjectName(QStringLiteral("sellTimeStatusLabel"));
     msgLabel->setWordWrap(true);
-    // UI-7：结构化结果表替代大段拼接文本，支持按列排序、行筛选与复制单行。
+    // 结构化结果表替代大段拼接文本，支持按列排序、行筛选与复制单行。
     resultTable = new QTableWidget(0, 3, this);
     resultTable->setObjectName(QStringLiteral("sellTimeResultTable"));
     resultTable->setAccessibleName(tr("起售查询结果"));
@@ -70,7 +70,7 @@ SellTimeQueryDialog::SellTimeQueryDialog(net::NetworkExecutor *executor, ISaleTi
     filterLe->setAccessibleName(tr("筛选起售结果"));
     connect(filterLe, &QLineEdit::textChanged, this, &SellTimeQueryDialog::applyResultFilter);
     connect(pb, &QPushButton::clicked, this, &SellTimeQueryDialog::queryScName);
-    // M18：起售查询同样使用 CompleteEdit，回车提交当前补全后直接发起查询。
+    // 起售查询同样使用 CompleteEdit，回车提交当前补全后直接发起查询。
     connect(queryStaLe, &QLineEdit::returnPressed, this, &SellTimeQueryDialog::queryScName);
     hlayout->addWidget(la);
     hlayout->addWidget(queryStaLe, 1);
@@ -119,7 +119,7 @@ QString SellTimeQueryDialog::getInputStaCode()
 
 void SellTimeQueryDialog::finishQuery(const QString &message, quint64 generation)
 {
-    // M23：旧代的超时/回包/失败不得改写新一轮的按钮、文案与结果。
+    // 旧代的超时/回包/失败不得改写新一轮的按钮、文案与结果。
     if (generation != 0 && generation != m_queryGeneration) {
         return;
     }
@@ -150,7 +150,7 @@ void SellTimeQueryDialog::queryScName()
     // 发请求时冻结本轮站名与站码：中途改输入框不影响在途回包链。
     m_stationNameSnapshot = queryStaLe->text().trimmed();
     m_staCodeSnapshot = staCode;
-    // 在途时保持按钮可点：用户再次点击以新代次重查，旧代超时/回包按代次丢弃（M23）。
+    // 在途时保持按钮可点：用户再次点击以新代次重查，旧代超时/回包按代次丢弃。
     m_queryPb->setEnabled(true);
     m_queryPb->setText(tr("查询中…"));
     msgLabel->setText(tr("正在查询 %1 起售时间…").arg(m_stationNameSnapshot));

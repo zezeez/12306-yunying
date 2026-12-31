@@ -26,7 +26,7 @@ namespace app {
 
 namespace {
 
-// P1-33：运行图调整行的排序键哨兵 kInvalidRowSortKey 统一定义在 traintablecolumn.h，
+// 运行图调整行的排序键哨兵 kInvalidRowSortKey 统一定义在 traintablecolumn.h，
 // 与 applyShowType() 的无效行跳过判断共用同一常量。
 
 // 只重写比较规则：显示文本仍是原字符串，数值键放在独立角色里。
@@ -65,7 +65,7 @@ void setSortKey(QStandardItemModel *model, const QModelIndex &index, qint64 key)
     setDataIfChanged(model, index, key, ETRAINTABLESORTROLE);
 }
 
-// M10/H7：浅底与暗底色板集中定义，按 app::theme::currentDark() 切换；
+// 浅底与暗底色板集中定义，按 app::theme::currentDark() 切换；
 // 暗底 #1F2933/#1A212B 上正文与强调色对比度均 ≥ 4.5:1。
 QColor gGreen = app::theme::color(app::theme::ColorRole::StockAvailable, false);
 QColor gGray = app::theme::color(app::theme::ColorRole::StockNone, false);
@@ -137,7 +137,7 @@ bool rowEquals(const core::TrainRow &a, const core::TrainRow &b)
 QString seatSummaryText(const core::TrainRow &row, bool priceMode = false)
 {
     // 固定顺序的档位→标签表，按 PriceBucket 整数值直接索引。
-    // 旧实现每行构造一个 QMap<PriceBucket,QString>（红黑树节点堆分配）+ 两次
+    // 失效场景：每行构造一个 QMap<PriceBucket,QString>（红黑树节点堆分配）+ 两次
     // QMap 查找；改为栈上定长数组，抢票高频刷新下省掉这些小分配。
     struct BucketLabel {
         core::PriceBucket bucket;
@@ -186,14 +186,14 @@ QString seatSummaryText(const core::TrainRow &row, bool priceMode = false)
     if (parts.isEmpty()) {
         return _("--");
     }
-    // H6：票价模式不能抹平余票状态，无票时显式带出"无票"提示。
+    // 票价模式不能抹平余票状态，无票时显式带出"无票"提示。
     if (priceMode && !hasAvailableSeat) {
         parts.append(_("无票"));
     }
     return parts.join(_("  "));
 }
 
-// M17：摘要配色与席别单元格状态一致——有票绿、数字/可候补橙、全“无”或“--”灰。
+// 摘要配色与席别单元格状态一致——有票绿、数字/可候补橙、全“无”或“--”灰。
 QBrush summaryAvailBrush(const core::TrainRow &row)
 {
     bool hasAvailable = false;
@@ -369,7 +369,7 @@ bool TrainTableWidget::showRows(const core::TrainRowResult &result, bool showPri
     // setRowCount 发出该信号；之后 blockSignals 只挡逐格写数据的 dataChanged。
     // 若把屏蔽提到 setRowCount 之前，rowsInserted 被吞掉，视图行缓存永远为 0，
     // 模型里明明有 13 行、表格却一行不显示（实测 indexAt 落在无效区）。
-    // T12/#28：setUpdatesEnabled(false) 放在 unchanged 判定之后——整表未变时
+    // setUpdatesEnabled(false) 放在 unchanged 判定之后——整表未变时
     // 绝不触发 setUpdatesEnabled(true) 的整张可见表重绘。
     const int rowCount = static_cast<int>(result.rows.size() + result.invalidRows.size());
     m_model->setRowCount(rowCount);
@@ -425,7 +425,7 @@ bool TrainTableWidget::showRows(const core::TrainRowResult &result, bool showPri
     }
     m_view->setUpdatesEnabled(false);
     {
-        // H6/T12/#34：模型行序可能已被表头排序打乱，按稳定标识把新数据写回对应行，
+        // 模型行序可能已被表头排序打乱，按稳定标识把新数据写回对应行，
         // 并只重写 rowChanged 命中的行，避免一行变动触发全表 11–12 席别逐格读写。
         QHash<QString, int> newIndexByKey;
         newIndexByKey.reserve(currentRows.size());
@@ -591,14 +591,14 @@ void TrainTableWidget::writeRow(int rowIndex, const core::TrainRow &row, bool sh
                 m_model->setData(index, Qt::AlignCenter, Qt::TextAlignmentRole);
             } else if (CANCANDIDATE(previousType) != cell.candidateAllowed
                        && !(cell.showPrice && cell.hasPrice)) {
-                // L79：文本仍是“候补”但可候补位翻转时重刷前景色（灰 <-> 橙），
+                // 文本仍是“候补”但可候补位翻转时重刷前景色（灰 <-> 橙），
                 // 除非当前正在显示票价（票价前景色由下方 hasPrice 分支统一写）。
                 applySeatColor(cell.text, m_model, index, cell.candidateAllowed);
             }
             setDataIfChanged(m_model, index, cell.text, Qt::WhatsThisRole);
             setDataIfChanged(m_model, index, cell.text, ESEATAVAILBACKUPROLE);
         } else {
-            // P1-33：只有票价、没有余票文本的席别不能残留上一轮的余票备份。
+            // 只有票价、没有余票文本的席别不能残留上一轮的余票备份。
             setDataIfChanged(m_model, index, QVariant(), Qt::WhatsThisRole);
             setDataIfChanged(m_model, index, QVariant(), ESEATAVAILBACKUPROLE);
         }
@@ -611,14 +611,14 @@ void TrainTableWidget::writeRow(int rowIndex, const core::TrainRow &row, bool sh
                 m_model->setData(index, priceBrush(), Qt::ForegroundRole);
             }
         } else {
-            // P1-33：缺价席别必须清掉复用 item 上上一轮残留的价格 tooltip 与票价备份。
+            // 缺价席别必须清掉复用 item 上上一轮残留的价格 tooltip 与票价备份。
             setDataIfChanged(m_model, index, QVariant(), Qt::ToolTipRole);
             setDataIfChanged(m_model, index, QVariant(), ESEATPRICEBACKUPROLE);
         }
         setSortKey(m_model, index, trainSeatSortKey(shownText(index)));
     }
 
-    // M17：角色写入必须移出“文本是否变化”守卫——余票文本不变但票价变了时，
+    // 角色写入必须移出“文本是否变化”守卫——余票文本不变但票价变了时，
     // 旧写法不更新摘要角色，导致 ToolTip/模式切换仍是旧票价。这里用 setDataIfChanged
     // 做幂等比较写入，值没变时本身也不会多发 dataChanged。
     // 角色约定：WhatsThis = 余票摘要，ESEATSUMMARYPRICEROLE = 票价摘要，
@@ -659,7 +659,7 @@ void TrainTableWidget::writeRow(int rowIndex, const core::TrainRow &row, bool sh
 
 void TrainTableWidget::writeInvalidRow(int rowIndex, const core::TrainRow &row)
 {
-    // P1-33：表格行 item 在 setRowCount 后复用。运行图调整行必须把每一列的所有
+    // 表格行 item 在 setRowCount 后复用。运行图调整行必须把每一列的所有
     // 角色清干净，否则上一轮有效车次画的车型徽标(UserRole)、起终点图标
     // (DecorationRole)、选中勾/BackgroundRole、加粗字体、价格 tooltip 与排序键
     // 都会残留到暂停发售的行上。

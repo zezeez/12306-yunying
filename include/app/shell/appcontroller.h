@@ -31,9 +31,9 @@ class AppController : public QObject
 {
     Q_OBJECT
 public:
-    // executor：必须注入网络线程调度器。注销/登录失效时 stopTicketFlows() 属于
+    // executor：必须注入网络线程调度器。注销/登录失效时 stopTicketFlows 属于
     // 网络域入口，禁止在 GUI 线程直调（debug 断言中止、release 静默丢弃），
-    // 必须经 executor->post() 投递到网络线程（R2-P0-01）。
+    // 必须经 executor->post 投递到网络线程。
     explicit AppController(ILoginService *login, IQueryService *query,
                            IPassengerService *passenger,
                            IOrderFlowService *orderFlow, ISupportService *support,
@@ -46,14 +46,14 @@ public:
     bool candidateSucceeded() const { return m_candidateSucceeded; }
 
 signals:
-    // N33：失败终态的用户可见原因。category 决定严重程度，detail 是 net 层
+    // 失败终态的用户可见原因。category 决定严重程度，detail 是 net 层
     // 给出的不含敏感信息的短说明；由 MainWindow 统一落到 toast/日志/状态栏。
     void flowFailed(const core::FeedbackMessage &feedback);
     // 出票/候补成功事实：主窗口据此显示常驻成功横幅（通知服务仍独立发通知）。
     void ticketedReady(const core::notify::TicketedNotice &notice);
-    // H6：只候补模式已有待支付候补单，主窗口据此显示常驻横幅与「去支付」。
+    // 只候补模式已有待支付候补单，主窗口据此显示常驻横幅与「去支付」。
     void pendingCandidateOrderExists();
-    // M7：车次被自动冻结，主窗口给出合并提示与「查看/解冻」入口。
+    // 车次被自动冻结，主窗口给出合并提示与「查看/解冻」入口。
     void frozenTrainNotice(const QString &trainLabel, int seconds);
     // 选座/选铺被截断或忽略的可见提示（Info 级，不停止抢票）。
     void userNotice(const core::FeedbackMessage &feedback);

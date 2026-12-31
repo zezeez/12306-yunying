@@ -18,7 +18,7 @@
 
 namespace {
 
-// I85：座位源图 32×32 配套 64×64 @2x 资源，按控件当前 DPR 选图并回填 DPR。
+// 座位源图 32×32 配套 64×64 @2x 资源，按控件当前 DPR 选图并回填 DPR。
 QPixmap seatPixmap(QWidget *widget, bool chosen)
 {
     const QString path = chosen ? _(":/icon/images/choosed_seat.png")
@@ -146,7 +146,7 @@ SeatDialog::SeatDialog(QWidget *parent) :
     vlayout->addLayout(hlayout2);
     vlayout->addStretch();
 
-    // M25：本弹窗为即时写入架构（不改事务语义），按钮写“完成”并提示即时生效，
+    // 本弹窗为即时写入架构（不改事务语义），按钮写“完成”并提示即时生效，
     // 避免“确定/取消”让用户误以为 Esc/关闭可以撤销。
     QLabel *seatHint = new QLabel(tr("更改即时生效，关闭即可"), this);
     seatHint->setObjectName(QStringLiteral("settingsHint"));
@@ -216,12 +216,12 @@ SeatDialog::SeatDialog(QWidget *parent) :
     tabWidget->addTab(widget, _("选铺"));
     tabWidget->setCurrentIndex(0);
 
-    // P1-22：弹窗内已选汇总固定在底部，切换席别/选座时实时刷新。
+    // 弹窗内已选汇总固定在底部，切换席别/选座时实时刷新。
     m_summaryLabel = new QLabel;
     m_summaryLabel->setObjectName(QStringLiteral("seatSummaryLabel"));
     m_summaryLabel->setWordWrap(true);
 
-    // P1-16：抢票中锁定提示。放在对话框主布局底部，默认隐藏。
+    // 抢票中锁定提示。放在对话框主布局底部，默认隐藏。
     m_lockHint = new QLabel(_("抢票进行中，选择已锁定；请先停止抢票再修改"));
     m_lockHint->setObjectName(QStringLiteral("grabLockHint"));
     m_lockHint->setWordWrap(true);
@@ -253,7 +253,7 @@ void SeatDialog::enterGrabTicketMode()
         bedWidget->setEnabled(false);
     }
     for (QPushButton *button : findChildren<QPushButton *>()) {
-        // M22：「完成」只是关闭弹窗，不改变选择，抢票期间必须保持可点。
+        // 「完成」只是关闭弹窗，不改变选择，抢票期间必须保持可点。
         if (button->text() == tr("完成")
             || button->objectName() == QLatin1String("primaryButton")) {
             continue;

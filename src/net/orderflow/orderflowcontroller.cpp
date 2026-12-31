@@ -158,7 +158,7 @@ void OrderFlowController::stopAndReset()
     m_flow.reset();
     // 换代次：作废本流程在途的回包。
     m_strategy.invalidateEpoch();
-    // N34：停止/注销时清空上下文，尤其 REPEAT_SUBMIT_TOKEN 等服务端令牌——
+    // 停止/注销时清空上下文，尤其 REPEAT_SUBMIT_TOKEN 等服务端令牌——
     // 否则账号 A 的令牌会残留到账号 B 登录后发出的 getPassengerInfo 请求里。
     m_context.clear();
     endRound();
@@ -253,7 +253,7 @@ void OrderFlowController::onTerminal(core::orderflow::OrderFlowState state,
     http().resetRefererUrl();
 
     // 终态事实只在这里产生一次：解析函数只返回事件，不再各自 emit 失败。
-    // 以前失败信号散落在各个回包解析里，其中两处甚至发生在「决定要不要
+    // 失效场景：失败信号散落在各个回包解析里，其中两处甚至发生在「决定要不要
     // 重试」之前——界面先收到失败，流程却还在跑。
     core::orderflow::FlowTermination termination;
     termination.kind = core::orderflow::FlowKind::Order;
@@ -264,13 +264,13 @@ void OrderFlowController::onTerminal(core::orderflow::OrderFlowState state,
     if (failed && termination.detail.isEmpty()) {
         termination.detail = _("购票失败");
     }
-    // N33：带上本轮冻结的配置快照，供 app 层用「本轮配置」而非实时配置决策。
+    // 带上本轮冻结的配置快照，供 app 层用「本轮配置」而非实时配置决策。
     // 必须在 m_context.clear() 之前拷贝（clear 会 reset 掉 config）。
     termination.config = m_context.config;
     emit flowTerminated(termination);
 
     // 轮次内状态随终态销毁：下一轮读到的是一份全新的空暂存。
-    // N34：终态后也清上下文（含 repeatSubmitToken），避免跨账号令牌残留；
+    // 终态后也清上下文（含 repeatSubmitToken），避免跨账号令牌残留；
     // termination 已复制出所需事实，这里清 m_context 不影响本次通知。
     m_context.clear();
     endRound();
@@ -295,7 +295,7 @@ bool OrderFlowController::completeOrderSuccess()
         notice.passengers.append(seat.first);
         notice.seatCodes.append(seat.second);
     }
-    // T7：resultOrderForDcQueue 只作日志/对账旁路，不参与状态机与重试预算；
+    // resultOrderForDcQueue 只作日志/对账旁路，不参与状态机与重试预算；
     // 必须在 endRound() 清空 waitOrderInfo 之前发出。
     if (!currentRound().waitOrderInfo[_("orderId")].toString().isEmpty()) {
         logOrderResultForDcQueue();
@@ -326,7 +326,7 @@ void OrderFlowController::mayFrozenCurrentTrain(const QString &dispMsg)
                                                               orderDraft().toStationName);
         const int seconds = config()->grabSetting.frozenSeconds;
         m_state.addFrozenTrain(label, seconds);
-        // M7：冻结集合变化必须用户可见，不能只留一条会被「只看错误」滤掉的 Info 日志。
+        // 冻结集合变化必须用户可见，不能只留一条会被「只看错误」滤掉的 Info 日志。
         emit trainFrozen(core::trainKeyText(label), seconds);
     }
 }

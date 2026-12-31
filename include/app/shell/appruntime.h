@@ -10,8 +10,8 @@ class LogBus;
 
 namespace app {
 
-// 应用运行时：接管原先塞在 main() 里的启动与停机顺序（网络线程、对象图构造、
-// 启动探测、首帧确认、退出顺序、凭据 drain）。main() 只做装配与构造它。
+// 应用运行时：接管原先塞在 main 里的启动与停机顺序（网络线程、对象图构造、
+// 启动探测、首帧确认、退出顺序、凭据 drain）。main 只做装配与构造它。
 class AppRuntime
 {
 public:

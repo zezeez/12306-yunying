@@ -109,7 +109,7 @@ NetworkStack::NetworkStack(core::LogBus &logBus, net::PresentationMessages messa
     m_cdnCoordinator.reset(new cdn::ConfigCoordinator(
         m_logBus, *m_cdnRuntime, m_cdnProber.get(), m_cdnTestProber.get(),
         *m_cdnDns, *m_ipLocation, *m_cdnProxy, [this]() { return m_shutdown; }));
-    // M-7：代理生命周期观察者。READY → Applied；找不到助手/启动失败/超时/
+    // 代理生命周期观察者。READY → Applied；找不到助手/启动失败/超时/
     // 异常退出 → StartFailed。代次校验与一次性消费由协调器负责。
     m_cdnProxy->setStateNotifier(
         [this](bool ready, const QString &detail) {
@@ -142,7 +142,7 @@ NetworkStack::NetworkStack(core::LogBus &logBus, net::PresentationMessages messa
     m_saleTime.reset(new SaleTimeService(*m_http, *m_metrics, m_logBus));
 
     m_support.reset(new SupportClient(*m_http, *m_metrics, m_logBus, *m_session));
-    // T5：本地缓存损坏/为空时重新下载；SupportClient 内已做单飞防并发。
+    // 本地缓存损坏/为空时重新下载；SupportClient 内已做单飞防并发。
     connect(m_support.get(), &SupportClient::stationCacheInvalidated,
             m_support.get(), &SupportClient::getStationNameTxt);
     m_stun.reset(new StunClient(m_logBus, this));
@@ -175,10 +175,10 @@ NetworkStack::NetworkStack(core::LogBus &logBus, net::PresentationMessages messa
         [this]() { return !m_shutdown; },
         [this](const QString &message) { m_logBus.post(message); }));
 
-    // M2：配置快照提供者由组合根（app/main.cpp）构造并注入。net 域对象一律经
+    // 配置快照提供者由组合根（app/main.cpp）构造并注入。net 域对象一律经
     // ProtocolClient::configSnapshot() 取值，不再各自直读全局单例；provider 返回的
     // shared_ptr 指向已发布快照，跨线程只读、无数据竞争。
-    // 评审 7：provider 是强依赖，装配遗漏必须在构造时就暴露（release 也生效），
+    // provider 是强依赖，装配遗漏必须在构造时就暴露（release 也生效），
     // 不能等到某条命令读配置时才静默用空值发请求。
     if (!configProvider) {
         qFatal("NetworkStack: no config provider injected by the composition root; "
@@ -210,7 +210,7 @@ NetworkStack::NetworkStack(core::LogBus &logBus, net::PresentationMessages messa
 
     wireDomainCollaboration();
 
-    // T14：本地 station_name.js 的读盘/解析与建索引在启动时立即并行展开，
+    // 本地 station_name.js 的读盘/解析与建索引在启动时立即并行展开，
     // 不等 leftTicketInit 回包；登录后的 leftTicketInit 只负责校验版本与
     // 首次下载，不再把"目录未就绪"窗口拉长一整个 RTT。
     const QString localStationFile = m_session->stationNameFilePath();
@@ -399,7 +399,7 @@ void NetworkStack::wireDomainCollaboration()
             Qt::DirectConnection);
 
     // 登录成功 → 拉乘车人、取公网 IP、初始化余票接口。
-    // 过去这三步写在 LoginClient::loginSuccess() 里，登录域因此认识查票域和支付域。
+    // 失效场景：这三步写在 LoginClient::loginSuccess() 里，登录域因此认识查票域和支付域。
     connect(m_login.get(), &ILoginService::loginSucceeded, this, [this]() {
         m_passenger->getPassengerInfo();
         m_pay->warmPublicIp();
@@ -472,7 +472,7 @@ void NetworkStack::setQueryBaseUrlForTest(const QString &url)
     if (m_state) {
         m_state->setLeftTicketUrl(url);
     }
-    // F26：测试用本地 fake server 不属于 12306 白名单；仅这个显式测试入口
+    // 测试用本地 fake server 不属于 12306 白名单；仅这个显式测试入口
     // 把该 host 加入 Session Cookie 白名单，生产路径完全不受影响。
     if (m_http) {
         const QString host = QUrl(url).host();

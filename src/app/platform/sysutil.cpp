@@ -56,7 +56,7 @@ bool SysUtil::setSysTime(const QDateTime &newTime, core::LogBus *logBus)
     }
     return true;
 #else
-    // N82：newTime 的 date()/time() 字段是本地墙钟。旧实现把它们塞进 std::tm
+    // newTime 的 date()/time() 字段是本地墙钟。失效场景：把它们塞进 std::tm
     // 再强制 tm_isdst=0 用 mktime 解释，夏令时期间会把 epoch 拨快/拨慢 1 小时。
     // 直接让 Qt 按本地时区换算成 UTC epoch，彻底绕开 mktime 的 DST 判定。
     const qint64 epochSec = newTime.toUTC().toSecsSinceEpoch();
@@ -64,7 +64,7 @@ bool SysUtil::setSysTime(const QDateTime &newTime, core::LogBus *logBus)
     // 设置系统时间
     struct timespec ts;
     ts.tv_sec = static_cast<time_t>(epochSec);
-    // N82：msec() 是 0..999 的毫秒，换成纳秒要乘 1e6；旧的 / 1e6 是整数除法恒为 0，
+    // msec() 是 0..999 的毫秒，换成纳秒要乘 1e6；旧的 / 1e6 是整数除法恒为 0，
     // 毫秒精度被整个丢掉。
     ts.tv_nsec = static_cast<long>(newTime.time().msec()) * 1000000L;
 

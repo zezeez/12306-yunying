@@ -30,7 +30,7 @@ public:
 
     // 订阅邮件投递回执（状态文字显示在标签上）。
     void wireServiceEvents() override;
-    // L7：关窗前提交尚未失焦的文本字段。
+    // 关窗前提交尚未失焦的文本字段。
     void commitPendingEdits() override;
 
 public slots:
@@ -46,12 +46,12 @@ private:
     QLabel *emailTestMsgLa = nullptr;
     QPointer<QPushButton> m_testMailPb;
     QTimer *m_testMailTimer = nullptr;
-    QTimer *m_plainEditTimer = nullptr;   // L7：非秘密文本字段去抖保存
+    QTimer *m_plainEditTimer = nullptr;   // 非秘密文本字段去抖保存
     QLineEdit *m_receiverLe = nullptr;
     QLineEdit *m_senderLe = nullptr;
     QLineEdit *m_domainLe = nullptr;
     QLineEdit *m_authCodeLe = nullptr;
-    QPushButton *m_authCodeToggle = nullptr;  // I86：授权码显示/隐藏，与微信页对称
+    QPushButton *m_authCodeToggle = nullptr;  // 授权码显示/隐藏，与微信页对称
     QCheckBox *m_enableCb = nullptr;
 };
 

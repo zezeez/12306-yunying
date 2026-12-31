@@ -38,7 +38,7 @@ struct MidStationNotice
 // app 自己的措辞实现。
 struct PresentationMessages
 {
-    // B10：中间站通知正文不再由 app 注入进 net；net 只把 MidStationNotice
+    // 中间站通知正文不再由 app 注入进 net；net 只把 MidStationNotice
     // 值对象发到界面，标题/图标/HTML 文案由 MainWindow 侧决定。
     // 候补分析结果 → 日志行
     std::function<QStringList(const core::analysis::CandidateResult &)> candidateMessages;

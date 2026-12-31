@@ -29,8 +29,8 @@ core::analysis::AnalysisRequest buildQueryRequest(const ConfigData &config,
     input.trainNoMap = selection.trainNoMap;
     input.requeryMidStation = requeryMidStation;
 
-    // P1-2：只有真正进入 Grabbing 才按抓票语义分析/下单。
-    // Pending 期间手动查询（含 F5）按普通余票查询处理，
+    // 只有真正进入 Grabbing 才按抓票语义分析/下单。
+    // Pending 期间手动查询（含 ）按普通余票查询处理，
     // 排队期绝不能因 canBooking>0 在预定时刻前下单。
     const bool candidateEnabled = grabbing && config.candidateSetting.isCandidate;
     const bool onlyCandidate = candidateEnabled && config.candidateSetting.onlyCandidate;

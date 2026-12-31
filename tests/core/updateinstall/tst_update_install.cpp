@@ -25,7 +25,7 @@ core::update::InstallFsOps defaultInstallFsOps()
 
 // 更新包怎么落到安装目录。
 //
-// 旧实现的两处硬伤（审查报告 Medium 第 9 条）：
+// 失效场景：两处硬伤：
 //   * 解压到系统临时目录，而临时目录与安装目录常常不在同一个卷上，
 //     rename 失败后退化成逐文件拷贝；
 //   * 那个拷贝不检查 QFile::copy 的返回值——磁盘满、权限不足被静默吞掉，
@@ -43,13 +43,13 @@ private slots:
     void publishReplacesExistingTarget();
     void publishKeepsPreviousVersionDirectory();
     void publishFailsWhenStagingIsMissing();
-    // A3：宿主存活令牌 → 是否中止的三态语义（F01 语义反转回归）。
+    // 宿主存活令牌 → 是否中止的三态语义（ 语义反转回归）。
     void hostAliveShouldAbortWhenHostAliveIsTrue();
     void hostAliveShouldAbortWhenTokenExplicitlyCleared();
     void hostAliveShouldAbortWhenHostDestroyed();
-    // A3：宿主已析构时写入边界必须止步，安装目录不能被半成品覆盖。
+    // 宿主已析构时写入边界必须止步，安装目录不能被半成品覆盖。
     void publishAbortsAtWriteBoundaryWhenHostGone();
-    // R2-P1-03：备份建立后中止，旧版本必须原样恢复。
+    // 备份建立后中止，旧版本必须原样恢复。
     void publishAbortAfterBackupRestoresOldVersion();
     void publishReportsRestoreFailureWhenBackupCannotBeRestored();
     void publishReportsCleanupFailureWhenBackupResidueCannotBeRemoved();
@@ -119,7 +119,7 @@ void UpdateInstallTest::publishMovesStagedDirectoryIntoPlace()
     QVERIFY(!QDir(staging).exists());
 }
 
-// 同版本重装：目标目录原来的内容必须被新内容替换，不能两份混在一起。
+// 同版本重装：目标目录失效场景：内容必须被新内容替换，不能两份混在一起。
 void UpdateInstallTest::publishReplacesExistingTarget()
 {
     const QString staging = QDir(m_root).filePath(QStringLiteral("staging"));
@@ -162,7 +162,7 @@ void UpdateInstallTest::publishFailsWhenStagingIsMissing()
     QVERIFY(!QDir(target).exists());
 }
 
-// F01：宿主存活（令牌为 true）时绝不中止——这是曾被写反的那一态。
+// 宿主存活（令牌为 true）时绝不中止——这是曾被写反的那一态。
 // 写反会让 publishStagedDirectoryWithOps 在第一个写入边界就返回 StagingMissing，
 // 宿主正常运行时更新 100% 失败。
 void UpdateInstallTest::hostAliveShouldAbortWhenHostAliveIsTrue()
@@ -269,7 +269,7 @@ void UpdateInstallTest::publishReportsCleanupFailureWhenRenamedBackupCannotBeRem
     QVERIFY(QDir(backup).exists());
 }
 
-// A3：取消/析构后的落盘任务不得再动安装目录——写入边界检查先行。
+// 取消/析构后的落盘任务不得再动安装目录——写入边界检查先行。
 void UpdateInstallTest::publishAbortsAtWriteBoundaryWhenHostGone()
 {
     const QString staging = QDir(m_root).filePath(QStringLiteral("staging"));
@@ -360,7 +360,7 @@ void UpdateInstallTest::discardArtifactsIsIdempotent()
 
 // 拷贝失败必须被报出来，并指出是哪个文件。
 //
-// 旧实现忽略 QFile::copy 的返回值：磁盘满、权限不足都会被静默吞掉。
+// 失效场景：忽略 QFile::copy 的返回值：磁盘满、权限不足都会被静默吞掉。
 void UpdateInstallTest::copyDirectoryReportsFailingFile()
 {
     const QString src = QDir(m_root).filePath(QStringLiteral("src"));
@@ -494,7 +494,7 @@ void UpdateInstallTest::pathContainmentRejectsEscape()
 #endif
 }
 
-// H3：AppImage/macOS 新布局的安装根在首次更新前并不存在，
+// AppImage/macOS 新布局的安装根在首次更新前并不存在，
 // 路径包含判定仍须接受其下的暂存目录与目标版本目录，并拒绝外部路径。
 void UpdateInstallTest::pathContainmentAllowsMissingInstallRoot()
 {

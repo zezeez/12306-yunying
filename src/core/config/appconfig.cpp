@@ -18,10 +18,10 @@ bool onGuiThread()
     if (app != nullptr) {
         return QThread::currentThread() == app->thread();
     }
-    // A6：纯逻辑单测里没有 QCoreApplication。旧实现让任意线程都返回 true，
+    // 纯逻辑单测里没有 QCoreApplication。失效场景：让任意线程都返回 true，
     // 辅助线程因此能绕过所有"仅 GUI"断言。现在把首次调用线程记为界面线程，
     // 其余线程一律拒绝；C++11 保证这个静态局部变量只初始化一次。
-    // R2-P2-11：存线程 id（Qt::HANDLE，值语义）而非 QThread* 裸指针。
+    // 存线程 id（Qt::HANDLE，值语义）而非 QThread* 裸指针。
     // 裸指针在首个调用线程退出、QThread 对象销毁后悬空，地址复用还会让新线程
     // 被误判为 GUI；线程 id 是不解引用的标识值，无悬空风险。
     static const Qt::HANDLE noAppGuiThreadId = QThread::currentThreadId();
@@ -33,7 +33,7 @@ bool onGuiThread()
 AppConfig::AppConfig()
     : commitTimer(nullptr)
 {
-    // P3-1：先完成加载与快照发布，最后再发布单例指针——非 DPAPI 后端构造期
+    // 先完成加载与快照发布，最后再发布单例指针——非 DPAPI 后端构造期
     // 若有嵌套事件循环，早发布会让观察者拿到半初始化实例。
     configData.loadFromStore();
     publishedSnapshot = std::make_shared<const ConfigData>(configData);
@@ -49,7 +49,7 @@ AppConfig::AppConfig()
         commitTimer->setInterval(kCommitDelayMs);
         QObject::connect(commitTimer, &QTimer::timeout, commitTimer, [this]() { commitNow(); });
     }
-    // P3-1：构造完成后才发布单例。
+    // 构造完成后才发布单例。
     s_instance = this;
 }
 
@@ -76,7 +76,7 @@ bool AppConfig::instanceExists()
 const ConfigData *AppConfig::liveDataForRead()
 {
     // 活模型只归界面线程；非 GUI 返回空指针，让调用方显式回落，
-    // 而不是走到 data() 的 qFatal 把进程中止（评审 H5）。
+    // 而不是走到 data() 的 qFatal 把进程中止。
     AppConfig *live = s_instance.load(std::memory_order_acquire);
     if (!isGuiThread() || !live) {
         return nullptr;
@@ -200,7 +200,7 @@ void AppConfig::commitNow()
         qWarning() << "AppConfig::commitNow() refused from a non-GUI thread";
         return;
     }
-    // 重入护栏（评审 H2）：saveToStore() 里的秘密编解码在 GUI 线程跑嵌套事件
+    // 重入护栏：saveToStore() 里的秘密编解码在 GUI 线程跑嵌套事件
     // 循环，期间的用户操作/去抖定时器可能再次进到这里。重入时不再开一轮
     // saveToStore()（那会在外层循环中途重写同一份模型），只标记 pending。
     if (m_committing) {
@@ -211,7 +211,7 @@ void AppConfig::commitNow()
         commitTimer->stop();
     }
     m_committing = true;
-    // 评审 finding 4：saveToStore() 在秘密编码路径会跑嵌套 GUI 事件循环。
+    // saveToStore() 在秘密编码路径会跑嵌套 GUI 事件循环。
     // 提交期间挂起外部写入，嵌套循环里被触发的 setValue 只更新活模型、
     // 不另起 QSettings 写盘、也不打断正在进行的整份搬运——避免两份写操作
     // 交错导致磁盘与模型不一致。写挂起随本次提交结束自动解除。

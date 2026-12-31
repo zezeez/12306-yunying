@@ -49,16 +49,16 @@ constexpr int ETRAINTABLESORTROLE = Qt::UserRole + 60;
 // 切换展示模式时据此更新 ETRAINTABLESORTROLE，再按当前表头箭头重排。
 constexpr int ESEATSUMMARYAVAILSORTROLE = Qt::UserRole + 61;
 constexpr int ESEATSUMMARYPRICESORTROLE = Qt::UserRole + 62;
-// M17：票价摘要文本与余票摘要配色独立存角色，让 ToolTipRole 始终只放“当前显示的摘要”，
-// 而 applyShowType() 切换余票/票价时仍有完整数据源与配色可切。
+// 票价摘要文本与余票摘要配色独立存角色，让 ToolTipRole 始终只放“当前显示的摘要”，
+// 而 applyShowType 切换余票/票价时仍有完整数据源与配色可切。
 constexpr int ESEATSUMMARYPRICEROLE = Qt::UserRole + 63;
 constexpr int ESEATSUMMARYAVAILBRUSHROLE = Qt::UserRole + 64;
-// M41：席别票价/余票备份独立角色，不再借用 Qt::ToolTipRole / Qt::WhatsThisRole，
+// 席别票价/余票备份独立角色，不再借用 Qt::ToolTipRole / Qt::WhatsThisRole，
 // 避免与单元格提示或无效行提示文本互相污染。
 constexpr int ESEATPRICEBACKUPROLE = Qt::UserRole + 65;
 constexpr int ESEATAVAILBACKUPROLE = Qt::UserRole + 66;
-// P1-33/M41：运行图调整（暂停发售）无效行的排序键哨兵，升序排序一律置底；
-// 无效行各席位列排序键都是它，applyShowType() 据此整行跳过。
+// 运行图调整（暂停发售）无效行的排序键哨兵，升序排序一律置底；
+// 无效行各席位列排序键都是它，applyShowType 据此整行跳过。
 constexpr qint64 kInvalidRowSortKey = std::numeric_limits<qint64>::max();
 // "HH:mm" → 从 0 点起的分钟数；非法值返回 -1。
 int trainClockSortKey(const QString &clock);

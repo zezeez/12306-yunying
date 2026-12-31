@@ -17,8 +17,8 @@ class QNetworkReply;
 // 订单这一条流程：状态机、策略、上下文、轮次暂存、请求与回包全在这里。
 //
 // 它不认识候补：候补的成员一个都不在这个类里。两条流程因此可以各自独立测试、
-// 各自独立推理，订单轮次也读不到候补的累积数据——以前两者挤在一个上帝对象里，
-// config() 还会因为「候补在跑」而改读另一份配置快照。
+// 各自独立推理，订单轮次也读不到候补的累积数据——不能把两者挤在一个上帝对象里，
+// config 还会因为「候补在跑」而改读另一份配置快照。
 class OrderFlowController : public FlowController
 {
     Q_OBJECT
@@ -51,12 +51,12 @@ signals:
     // 终态事实：订单这一条流程进入失败/取消终态时统一发一次。
     // 失败原因（类别 + 短说明）由状态机的终态钩子带出来，
     // 界面据此决定停不停抓票，不必再靠解析失败文案。
-    // 失败只有这一个出口：以前还有一个 orderFailed(QString)，两处都在发，
+    // 失败只有这一个出口。失效场景：还有一个 orderFailed(QString)，两处都在发，
     // 且其中两处发生在「决定要不要重试」之前，界面会先收到失败、流程还在跑。
     void flowTerminated(const core::orderflow::FlowTermination &termination);
     void ticketedNoticeReady(const core::notify::TicketedNotice &notice);
     void seatSelectionNotice(const QString &message);
-    // M7：车次提交失败后被自动冻结时发布可见事实。
+    // 车次提交失败后被自动冻结时发布可见事实。
     void trainFrozen(const QString &trainLabel, int seconds);
 
 private:
@@ -71,8 +71,8 @@ private:
     const core::orderflow::SubmitCommand &orderCommand() const;
     const SubmitTicketDraft &orderDraft() const;
     // 本轮订单的暂存：随 Begin 创建、随终态销毁。
-    // round() 供写入路径使用（没有活跃轮次时先建一份空的）；
-    // currentRound() 供读取路径使用，读不到活跃轮次时只会拿到空值，
+    // round 供写入路径使用（没有活跃轮次时先建一份空的）；
+    // currentRound 供读取路径使用，读不到活跃轮次时只会拿到空值，
     // 不会凭空造出一轮来。
     core::orderflow::OrderRoundState &round();
     const core::orderflow::OrderRoundState &currentRound() const;
@@ -115,7 +115,7 @@ private:
     void queryOderWaitTimeReply(QNetworkReply *reply);
     core::orderflow::OrderEvent processQueryOrderWaitTimeReply(QNetworkReply *reply);
     bool requestOrderResult();
-    // T7：仅用于日志/对账的 resultOrderForDcQueue 旁路请求，不回喂状态机。
+    // 仅用于日志/对账的 resultOrderForDcQueue 旁路请求，不回喂状态机。
     bool logOrderResultForDcQueue();
     void resultOrderForDcQueueReply(QNetworkReply *reply);
     core::orderflow::OrderEvent processResultOrderForDcQueueReply(QNetworkReply *reply);

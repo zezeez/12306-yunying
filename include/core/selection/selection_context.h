@@ -17,19 +17,19 @@ namespace core {
 
 // 车次/席别选择算法的全部外部输入。
 //
-// 以前这段选择逻辑直接读界面对话框、全局配置与网络单例，
+// 失效场景：这段选择逻辑直接读界面对话框、全局配置与网络单例，
 // 导致纯业务逻辑无法脱离 GUI 与网络栈单独测试。现在由调用方把当时
 // 的选择结果与配置快照拷进来，core 不再反向依赖 app。
 //
 // 注意这里没有任何"给用户看的消息"通道：算法只产出事实（core::analysis
-// 里的 AnalysisResult 与 AnalysisEvent），措辞由 app 层翻译。过去的
+// 里的 AnalysisResult 与 AnalysisEvent），措辞由 app 层翻译。失效场景：
 // log 回调正是把措辞写死在 core 的入口，已经删除。
 //
 // 这份上下文是纯值快照：只有数据，没有回调。冻结车次以结构化身份集合传入，
 // 候补发现的席别只通过 CandidateResult::discoveredSeatTypes 返回，由调用方
-// 在分析结束后统一提交。旧版的两个 std::function（isTrainFrozen /
-// addCandidateSeatType）会让同一份快照分析结果随外部状态变化，且可能捕获
-// UI 对象跨线程投递，已一并移除。
+// 在分析结束后统一提交。不得再用 std::function（isTrainFrozen /
+// addCandidateSeatType）回调：那会让同一份快照分析结果随外部状态变化，
+// 且可能捕获 UI 对象跨线程投递。
 struct SelectionContext
 {
     // 用户已选的席别名称（顺序即界面顺序）

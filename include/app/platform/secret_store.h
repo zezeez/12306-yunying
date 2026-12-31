@@ -42,7 +42,7 @@ public:
     // 还原明文。无法解密（换用户/换机器/数据损坏/别的平台保管）时返回失败。
     static core::SecretCodec::Result unprotect(const QString &key, const QString &stored);
 
-    // R2-L8/F22：彻底删除系统凭据后端里该键的条目（取消记住密码/授权码时）。
+    // 彻底删除系统凭据后端里该键的条目（取消记住密码/授权码时）。
     // 自包含后端（DPAPI）无独立条目，no-op 成功；Keychain/libsecret 真正删除。
     static core::SecretCodec::Result removeSecret(const QString &key);
 
@@ -61,7 +61,7 @@ public:
     // 不经事件循环——a.exec() 返回后仍可靠；等待有上限，超时经 logBus 诊断。
     static void waitForPending(core::LogBus *logBus = nullptr);
 
-    // N01/N81：是否存在在途凭据任务。退出提交 commitNow() 本身会为秘密键
+    // 是否存在在途凭据任务。退出提交 commitNow() 本身会为秘密键
     // 派生新的 protect/remove 任务；调用方据此在提交后再 drain，直到无新任务。
     static bool hasPendingTasks();
 

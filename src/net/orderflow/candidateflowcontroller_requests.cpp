@@ -42,7 +42,7 @@ void CandidateFlowController::prefetchExtraCandidateDates()
     if (!m_round) {
         return;
     }
-    // T6：额外日期请求只依赖 entry() 时已冻结的站码/日期/leftTicketUrl，
+    // 额外日期请求只依赖 entry() 时已冻结的站码/日期/leftTicketUrl，
     // 与主链路前 4 步无任何数据依赖；在 Begin 时并发预取，省掉 confirmHB 前
     // 一整轮 leftTicket RTT。
     for (const QString &date : extraCandidateDates()) {
@@ -183,7 +183,7 @@ bool CandidateFlowController::startCandidateDiffDateQueries()
 {
     QStringList dates = round().pendingCandidateDates;
     round().pendingCandidateDates.clear();
-    // C1：Retry 自环重入时，失败日期已从 pendingCandidateDates 消费且从
+    // Retry 自环重入时，失败日期已从 pendingCandidateDates 消费且从
     // prefetchInFlight 移除；把尚未成功落盘的日期补回，避免空转直接到 Confirming。
     for (const auto &info : m_context.candidateInfo.diffDateTrain) {
         if (!dates.contains(info.date) && !m_round->diffDatePrefetch.contains(info.date)

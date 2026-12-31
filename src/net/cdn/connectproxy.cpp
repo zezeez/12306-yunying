@@ -17,10 +17,10 @@ namespace net::cdn {
 
 namespace {
 
-// F20：CONNECT 头超过 8 KiB 直接拒绝。判定基于 "\r\n\r\n" 的位置，
+// CONNECT 头超过 8 KiB 直接拒绝。判定基于 "\r\n\r\n" 的位置，
 // 而不是整个 pending 大小，避免已建立隧道后正常的请求体被误杀。
 constexpr int kMaxHeaderBytes = 8192;
-// M-07：连接阶段后续字节上限
+// 连接阶段后续字节上限
 constexpr int kMaxPendingPayloadBytes = 64 * 1024;
 constexpr int kConnectTimeoutMs = 2000;
 
@@ -38,9 +38,9 @@ struct Tunnel
     QByteArray pending;
     int nextIndex = 0;
     State state = State::ReadingHeader;
-    // F20：并行探测所有候选地址；首个连上的胜出，其余立即撤销。
+    // 并行探测所有候选地址；首个连上的胜出，其余立即撤销。
     QHash<QTcpSocket *, int> attempts;
-    // 关闭序列：两端各自半关闭后才收尾，任一方向都不再丢数据（H-1）。
+    // 关闭序列：两端各自半关闭后才收尾，任一方向都不再丢数据。
     bool clientClosed = false;    // 客户端已半关闭（FIN）
     bool upstreamClosed = false;  // 上游已关闭（FIN）
 };
@@ -117,7 +117,7 @@ private:
         });
         connect(client, &QTcpSocket::errorOccurred, this,
                 [this, tunnel](QAbstractSocket::SocketError error) {
-                    // H-1：FIN（对端正常关闭）不是错误，走优雅收尾而不是 abort。
+                    // FIN（对端正常关闭）不是错误，走优雅收尾而不是 abort。
                     if (error == QAbstractSocket::RemoteHostClosedError) {
                         finishClient(tunnel);
                         return;
@@ -135,7 +135,7 @@ private:
         if (tunnel->state == Tunnel::State::ReadingHeader) {
             tunnel->pending.append(client->readAll());
             const int headerEnd = static_cast<int>(tunnel->pending.indexOf("\r\n\r\n"));
-            // F20：无论头是否完整，先按头的实际长度限流；头未结束时也不能无限攒。
+            // 无论头是否完整，先按头的实际长度限流；头未结束时也不能无限攒。
             const int headerBytes = headerEnd < 0 ? tunnel->pending.size() : headerEnd + 4;
             if (headerBytes > kMaxHeaderBytes) {
                 reject(tunnel, "HTTP/1.1 431 Request Header Fields Too Large\r\n\r\n");
@@ -160,7 +160,7 @@ private:
 
             // 头只解析一次；余下字节视为隧道 payload，连接阶段不得重入建连。
             tunnel->pending.remove(0, headerEnd + 4);
-            // L-2：头与 payload 同一 chunk 到达时，头部检查已经过去，payload
+            // 头与 payload 同一 chunk 到达时，头部检查已经过去，payload
             // 必须当场按上限拦截，否则可以绕过 64 KiB 限制。
             if (tunnel->pending.size() > kMaxPendingPayloadBytes) {
                 reject(tunnel, "HTTP/1.1 413 Payload Too Large\r\n\r\n");
@@ -199,10 +199,10 @@ private:
         }
     }
 
-    // F20：并行、非阻塞地连接所有候选地址。旧实现逐地址 waitForConnected(2s)
+    // 并行、非阻塞地连接所有候选地址。失效场景：逐地址 waitForConnected(2s)
     // 会阻塞整个代理事件循环；N 个坏地址串行等待最长 2N 秒。
-    // M-07：连接阶段已有在途尝试时禁止重入，否则额外 readyRead 会成倍建连。
-    // M-1：先把全部候选 socket 建好并登记，再统一 connectToHost——否则对数字 IP
+    // 连接阶段已有在途尝试时禁止重入，否则额外 readyRead 会成倍建连。
+    // 先把全部候选 socket 建好并登记，再统一 connectToHost——否则对数字 IP
     // 字面量，connectToHost 可能同步失败并在调用栈内回调 errorOccurred，
     // 首地址失败即提前 reject 释放 tunnel，循环继续解引用已释放对象。
     void connectUpstream(const std::shared_ptr<Tunnel> &tunnel)
@@ -315,7 +315,7 @@ private:
                 tunnel->client.data()->write(socket->readAll());
             }
         });
-        // H-1：上游正常关闭不是错误——先把已收到的字节写给客户端（写缓冲排空后
+        // 上游正常关闭不是错误——先把已收到的字节写给客户端（写缓冲排空后
         // 再半关闭），不能 abort 丢掉最后一段响应。
         connect(socket, &QTcpSocket::disconnected, socket, [this, tunnel]() {
             finishUpstream(tunnel);
@@ -353,7 +353,7 @@ private:
         }
     }
 
-    // H-1：上游结束（正常 FIN 或真实错误的兜底之外的关闭）→ 把写缓冲排空后
+    // 上游结束（正常 FIN 或真实错误的兜底之外的关闭）→ 把写缓冲排空后
     // 优雅关闭客户端，不丢已经收到的响应字节。
     void finishUpstream(const std::shared_ptr<Tunnel> &tunnel)
     {
@@ -366,7 +366,7 @@ private:
             QTcpSocket *upstream = tunnel->upstream.data();
             tunnel->upstream = nullptr;
             // 上游 FIN 时内核缓冲里可能还剩没读走的数据：必须转发给客户端，
-            // 丢弃就等于截断响应（这就是 H-1 的根因）。
+            // 丢弃就等于截断响应（这就是  的根因）。
             const QByteArray rest = upstream->readAll();
             if (!rest.isEmpty() && !tunnel->client.isNull()) {
                 tunnel->client.data()->write(rest);
@@ -389,7 +389,7 @@ private:
         }
     }
 
-    // H-1：客户端结束 → 把已缓存的请求尾包写给上游（不 abort 丢弃），再收尾。
+    // 客户端结束 → 把已缓存的请求尾包写给上游（不 abort 丢弃），再收尾。
     void finishClient(const std::shared_ptr<Tunnel> &tunnel)
     {
         if (tunnel->state == Tunnel::State::Rejected) {
@@ -408,7 +408,7 @@ private:
         tunnel->clientClosed = true;
         if (!tunnel->client.isNull()) {
             // 客户端 FIN 可能与最后一段 payload 同批到达：先收进 pending 再转发，
-            // 不能直接 readAll() 丢弃（旧实现会截断尾部请求体）。
+            // 不能直接 readAll() 丢弃（失效场景：会截断尾部请求体）。
             const QByteArray tail = tunnel->client.data()->readAll();
             if (!tail.isEmpty()) {
                 tunnel->pending.append(tail);
@@ -433,7 +433,7 @@ private:
         }
     }
 
-    // M-07：拒绝后立即摘除隧道并撤销全部候选，防止后续 readyRead 重入。
+    // 拒绝后立即摘除隧道并撤销全部候选，防止后续 readyRead 重入。
     void reject(const std::shared_ptr<Tunnel> &tunnel, const QString &response)
     {
         if (tunnel->client.isNull()) {

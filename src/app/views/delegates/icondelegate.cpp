@@ -100,7 +100,7 @@ void paintBadge(QPainter *painter,
 } // namespace
 
 namespace {
-// M33：只在 DPR 变化时按物理像素请求 QIcon 并回填 DPR，缓存结果供后续 paint 复用。
+// 只在 DPR 变化时按物理像素请求 QIcon 并回填 DPR，缓存结果供后续 paint 复用。
 // 源 ICO 为 32×32：16 逻辑像素在 2x 屏上请求 32 物理像素正好 1:1 命中源像素。
 QPixmap iconAtDpi(const QIcon &icon, int logicalSize, qreal dpr)
 {
@@ -142,7 +142,7 @@ void IconDelegate::ensureIconsForDpi(qreal dpr) const
 
 void IconDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const
 {
-    // #20：initStyleOption 只在真正自绘的列里做。旧代码在 switch 前无条件调用，
+    // initStyleOption 只在真正自绘的列里做。失效场景：在 switch 前无条件调用，
     // 而 EOTHERCOL 无徽标列与 default 列又用原始 option 走基类 paint——基类会
     // 再 initStyleOption 一遍。走基类的分支现在完全不初始化，去掉重复。
     const int column = index.column();

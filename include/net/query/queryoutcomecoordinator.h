@@ -13,7 +13,7 @@ class IOrderFlowService;
 
 namespace net {
 
-// 查票结果命令分派协调器（评审第 7 条）：
+// 查票结果命令分派协调器：
 // 查票服务只发布 FlowCommands 数据，由本协调器统一决定下单/候补/经停补查的
 // 执行顺序、关停作废与异常边界。它只依赖订单流接口与一个经停补查分派回调，
 // 不认识 QueryTicket、MidTrainQuery 或 NetworkStack，可独立单测。

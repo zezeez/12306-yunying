@@ -58,12 +58,12 @@ private slots:
     void wantCandidateAnalysisStopsAfterCandidateSucceeded();
     void querySessionControllerOwnsGeneration();
     void querySessionClaimsAndNotifies();
-    // A1：请求组装是纯函数，不依赖 QWidget。
+    // 请求组装是纯函数，不依赖 QWidget。
     void queryRequestBuilderFreezesConfigAndSelection();
     void flowCommandsBuiltFromFrozenSelection();
-    // M4：无票（ticketAttempted=false）时仍允许按抢票开关 + 换条件标志补查沿途站。
+    // 无票（ticketAttempted=false）时仍允许按抢票开关 + 换条件标志补查沿途站。
     void midStationRequeryAllowedWhenNoTicketAttempted();
-    // C4：买长场景的 extraStations 为负，文案须显示正数站数。
+    // 买长场景的 extraStations 为负，文案须显示正数站数。
     void midStationMessageUsesAbsoluteStationCounts();
     void upgradeLauncherStartsDetached();
 };
@@ -212,7 +212,7 @@ void FlowTest::grabConfirmationEscapesFieldsAndKeepsTrainParentheses()
     grab.toggle();
     QVERIFY(!question.isEmpty());
 
-    // L74：车次保留完整左右括号（与 core::trainKeyText 一致），不残留裸右括号。
+    // 车次保留完整左右括号（与 core::trainKeyText 一致），不残留裸右括号。
     const QString expectedTrain = core::trainKeyText(key);
     QVERIFY(question.contains(expectedTrain));
     QVERIFY(!question.contains(QStringLiteral("G1 北京南 上海虹桥)")));
@@ -273,7 +273,7 @@ void FlowTest::grabStopNeedsNoConfirmation()
 // 定时抢票的排队态必须与「正在抓票」分开：排队时还没开始刷票，
 // 但已经进入抓票流程（界面据此禁用/放开查询条件）。
 //
-// 旧实现用一个 bool 同时表示这两件事，后台维护避让定时器直接调 toggle()，
+// 失效场景：用一个 bool 同时表示这两件事，后台维护避让定时器直接调 toggle()，
 // 于是后台 tick 获得了「从停止翻成启动」的能力。
 void FlowTest::grabPendingIsDistinctFromGrabbing()
 {
@@ -363,7 +363,7 @@ void FlowTest::grabFirstQueryIsImmediate()
     QCOMPARE(queryCount, 1);
 }
 
-// T5：本轮慢回包超过轮询间隔时，结算后应立刻补下一拍，而不是固定节拍再等满整拍。
+// 本轮慢回包超过轮询间隔时，结算后应立刻补下一拍，而不是固定节拍再等满整拍。
 void FlowTest::grabRoundFinishedReschedulesWithoutDoubleInterval()
 {
     ConfigData config;
@@ -405,7 +405,7 @@ void FlowTest::grabRoundFinishedReschedulesWithoutDoubleInterval()
     grab.stopGrab();
 }
 
-// T11：同一轮重复的（车次×席别）候补跳过事实聚合成一条日志，去重且不刷屏。
+// 同一轮重复的（车次×席别）候补跳过事实聚合成一条日志，去重且不刷屏。
 void FlowTest::candidateSkippedMessagesAreAggregated()
 {
     core::analysis::CandidateResult result;
@@ -621,7 +621,7 @@ void FlowTest::earlyFixedTimeNotOnSaleRetriesImmediatelyOnce()
     grab.stopGrab();
 }
 
-// H1：过期日期/时刻必须阻止启动并给出可见错误，绝不退化成"立即开抢"或排到明年。
+// 过期日期/时刻必须阻止启动并给出可见错误，绝不退化成"立即开抢"或排到明年。
 void FlowTest::fixedTimeExpiredNeverStartsGrabbing()
 {
     ConfigData config;
@@ -919,7 +919,7 @@ void FlowTest::updateFlowRejectsInvalidVersion()
     QCOMPARE(upgrade.prepareCalls, 0);
 }
 
-// H3：取消/失败必须是终态，终态之后还要能直接重试；每个异步回调在推进前
+// 取消/失败必须是终态，终态之后还要能直接重试；每个异步回调在推进前
 // 都要先过状态守卫，否则一次失败就会把界面永久卡死。
 void FlowTest::upgradeStateMachineIsClosedLoop()
 {
@@ -945,7 +945,7 @@ void FlowTest::upgradeStateMachineIsClosedLoop()
     QCOMPARE(machine.state(), app::UpgradeState::Idle);
 }
 
-// H4：座位/铺位与车次号映射纳入唯一快照；换查询条件一次性清空并广播，
+// 座位/铺位与车次号映射纳入唯一快照；换查询条件一次性清空并广播，
 // 不再依赖对话框的列表计数信号（那个信号只清了左侧，右侧还留着旧车次）。
 void FlowTest::selectionSnapshotIsSingleSource()
 {
@@ -1020,26 +1020,26 @@ void FlowTest::queryGenerationDropsStaleReply()
     reply.result.trains << row;
     reply.availableTrain << row;
 
-    // t=1.0 发起 Q1(gen=1)，占位成功 → 代次推进到 1。
+    // t=1.0 发起 (gen=1)，占位成功 → 代次推进到 1。
     presenter.setAnalysisGeneration(1);
 
-    // t=2.0 的 Q2 被网络侧单飞丢弃，界面没有推进代次。
-    // 若这里误把代次推到 2，下面的 Q1 回包就会被当作过期结果丢掉。
+    // t=2.0 的  被网络侧单飞丢弃，界面没有推进代次。
+    // 若这里误把代次推到 2，下面的  回包就会被当作过期结果丢掉。
 
-    // t=2.5 Q1 回包(gen=1) 必须被接受：这正是原缺陷里会被误杀的那一份。
+    // t=2.5  回包(gen=1) 必须被接受：这正是原缺陷里会被误杀的那一份。
     reply.generation = 1;
     presenter.onTicketAnalysisReady(reply);
     QCOMPARE(rowsReadyCount, 1);
 
-    // t=3.0 发起 Q3(gen=3)，控制器推进代次；t=4.0 的 Q4 被丢弃不推进。
+    // t=3.0 发起 (gen=3)，控制器推进代次；t=4.0 的  被丢弃不推进。
     presenter.setAnalysisGeneration(3);
 
-    // t=3.5 Q1 的迟到副本(gen=1) 必须被丢弃。
+    // t=3.5  的迟到副本(gen=1) 必须被丢弃。
     reply.generation = 1;
     presenter.onTicketAnalysisReady(reply);
     QCOMPARE(rowsReadyCount, 1);
 
-    // t=4.5 Q3 回包(gen=3) 必须被接受。
+    // t=4.5  回包(gen=3) 必须被接受。
     reply.generation = 3;
     presenter.onTicketAnalysisReady(reply);
     QCOMPARE(rowsReadyCount, 2);
@@ -1047,7 +1047,7 @@ void FlowTest::queryGenerationDropsStaleReply()
 
 void FlowTest::querySettledFiresForEmptyAndAcceptedResults()
 {
-    // 评审 H4：零结果查询也必须发出终态事实，界面才能清忙态/停看门狗，
+    // 零结果查询也必须发出终态事实，界面才能清忙态/停看门狗，
     // 否则每轮零结果都会卡到 15s 看门狗误报超时。迟到回包不得发终态。
     net::NetworkExecutor executor;
     FakeQueryService query;
@@ -1154,7 +1154,7 @@ void FlowTest::wantCandidateAnalysisStopsAfterCandidateSucceeded()
     QVERIFY(!core::analysis::wantCandidateAnalysis(true, true));
 }
 
-// M3：查询轮次的代次/单飞状态独立于 MainWindow，可单测。
+// 查询轮次的代次/单飞状态独立于 MainWindow，可单测。
 void FlowTest::querySessionControllerOwnsGeneration()
 {
     app::QuerySessionController session;
@@ -1190,7 +1190,7 @@ void FlowTest::querySessionControllerOwnsGeneration()
     QVERIFY(session.roundActive());
 }
 
-// 评审 11 / A2：控制器自持单飞名额 -> 代次登记 -> 看门狗；stop 投递 cancel 并发出 UI 信号。
+// 控制器自持单飞名额 -> 代次登记 -> 看门狗；stop 投递 cancel 并发出 UI 信号。
 void FlowTest::querySessionClaimsAndNotifies()
 {
     app::QuerySessionController session;
@@ -1216,14 +1216,14 @@ void FlowTest::querySessionClaimsAndNotifies()
     QCOMPARE(sunkGeneration, g1);
     QVERIFY(session.watchdogActive());
 
-    // A2：名额未归还前第二次 beginRound 直接失败——不再询问 net 层，
+    // 名额未归还前第二次 beginRound 直接失败——不再询问 net 层，
     // 也不推进代次、启表或登记（双击/定时器重合时不会作废在途结果）。
     QCOMPARE(session.beginRound(), quint64(0));
     QCOMPARE(session.generation(), g1);
     QCOMPARE(sunkGeneration, g1);
     QVERIFY(session.watchdogActive());
 
-    // F10：旧轮失败事实不得结算当前轮；带身份的 settle 只受理活跃匹配轮。
+    // 旧轮失败事实不得结算当前轮；带身份的 settle 只受理活跃匹配轮。
     QVERIFY(!session.settle(g1 - 1));
     QVERIFY(session.watchdogActive());
     // settle：停表并归还名额，但代次不变、不投 cancel。
@@ -1267,7 +1267,7 @@ void FlowTest::querySessionClaimsAndNotifies()
     QVERIFY(!lastStopRetry);
 }
 
-// M9/H3：启动策略走 detached，成功返回 pid、失败返回 0；不保留进程实例。
+// 启动策略走 detached，成功返回 pid、失败返回 0；不保留进程实例。
 void FlowTest::upgradeLauncherStartsDetached()
 {
     // 注入假启动函数：验证策略把 program 原样传出、只用 pid 判定成功。

@@ -38,7 +38,7 @@ bool MidTrainQuery::requireNetworkThread(const char *entry) const
 
 void MidTrainQuery::reset()
 {
-    // P1-7：递增代次使上一轮所有在途回包失效；重置单飞标志。
+    // 递增代次使上一轮所有在途回包失效；重置单飞标志。
     ++m_generation;
     m_trainInFlight = false;
     m_stationInFlight = false;
@@ -87,7 +87,7 @@ void MidTrainQuery::stop()
     if (!requireNetworkThread("stop")) {
         return;
     }
-    // P1-7：stop 也递增代次，旧回包即使到达也会被按 generation 校验丢弃。
+    // stop 也递增代次，旧回包即使到达也会被按 generation 校验丢弃。
     ++m_generation;
     m_trainInFlight = false;
     m_stationInFlight = false;
@@ -101,7 +101,7 @@ void MidTrainQuery::queryTimeout()
         m_timer.stop();
         return;
     }
-    // P1-7：每类请求单飞——上一拍未回包则跳过本拍。5s 定时 + 允许重放的
+    // 每类请求单飞——上一拍未回包则跳过本拍。5s 定时 + 允许重放的
     // 传输层下，单请求落在 5–10s 是合法的，重复发会让回包按新状态错配。
     if (!m_pendingStations.isEmpty()) {
         if (!m_stationInFlight) {
@@ -109,7 +109,7 @@ void MidTrainQuery::queryTimeout()
         }
         return;
     }
-    // C3：最后一个待查站出队后 m_pendingStations 为空，但站余票回包仍可能在途；
+    // 最后一个待查站出队后 m_pendingStations 为空，但站余票回包仍可能在途；
     // 此时不得推进下一车次，否则站表回包覆写共享成员、旧余票按新车次解释。
     if (m_stationInFlight) {
         return;
@@ -141,7 +141,7 @@ int MidTrainQuery::queryTrain(const core::TrainIdentifyKey &trainKey)
     const QString argsStr = _("?train_no=%1&from_station_telecode=%2&to_station_telecode=%3&depart_date=%4")
                                 .arg(trainNo, fromCode, toCode, date);
     QUrl url(_(QEURYTRAINSTOPSTATION) + argsStr);
-    // P1-7：按值捕获请求身份与代次；回调只解释自己那一拍的 trainKey，
+    // 按值捕获请求身份与代次；回调只解释自己那一拍的 trainKey，
     // 迟到回包在回调开头按 generation 校验丢弃，不再读共享 m_currentTrain。
     m_trainInFlight = true;
     const quint64 generation = m_generation;
@@ -156,7 +156,7 @@ void MidTrainQuery::queryTrainStopStationReply(QNetworkReply *reply,
                                                core::TrainIdentifyKey trainKey,
                                                quint64 generation)
 {
-    // P1-7：代次不符 = stop/reset 后的迟到回包，整条丢弃。
+    // 代次不符 = stop/reset 后的迟到回包，整条丢弃。
     if (generation != m_generation) {
         return;
     }
@@ -172,7 +172,7 @@ void MidTrainQuery::queryTrainStopStationReply(QNetworkReply *reply,
 int MidTrainQuery::onStopStationReply(const QVariantMap &data,
                                       const core::TrainIdentifyKey &trainKey)
 {
-    // P1-7：用请求时按值捕获的 trainKey 解释站表，不读共享 m_currentTrain。
+    // 用请求时按值捕获的 trainKey 解释站表，不读共享 m_currentTrain。
     if (trainKey.isEmpty()) {
         return -1;
     }
@@ -255,7 +255,7 @@ void MidTrainQuery::queryStationTicket()
     QList<std::pair<QString, QString>> headers;
     headers.append(std::pair<QString, QString>("If-Modified-Since", "0"));
     headers.append(std::pair<QString, QString>("Cache-Control", "no-cache"));
-    // P1-7：按值捕获本拍车站与代次；迟到回包按 generation 丢弃。
+    // 按值捕获本拍车站与代次；迟到回包按 generation 丢弃。
     m_stationInFlight = true;
     const quint64 generation = m_generation;
     http().send(HttpRequest::query(url, headers,
@@ -269,7 +269,7 @@ void MidTrainQuery::queryStationTicketReply(QNetworkReply *reply,
                                             QPair<QString, QString> station,
                                             quint64 generation)
 {
-    // P1-7：代次不符 = 迟到回包，丢弃。
+    // 代次不符 = 迟到回包，丢弃。
     if (generation != m_generation) {
         return;
     }
@@ -300,7 +300,7 @@ void MidTrainQuery::queryStationTicketReply(QNetworkReply *reply,
     net::MidStationNotice notice;
     onStationTicketReply(data, notice, station);
     if (!notice.trainCode.isEmpty() && m_publishNotification) {
-        // B10：只把事实值和原始链接交给 app；标题/图标/HTML 文案不在这里生成。
+        // 只把事实值和原始链接交给 app；标题/图标/HTML 文案不在这里生成。
         m_publishNotification(notice, QUrl::fromUserInput(data.value(QStringLiteral("requestUrl")).toString()));
     }
 }
@@ -341,7 +341,7 @@ int MidTrainQuery::onStationTicketReply(const QVariantMap &data,
             snapshot, m_currentTrainCode, m_seatTypes, m_passengerCount);
         if (analysisResult.hasSelectedTrain()) {
             m_complete = true;
-            // 不能在这里重新声明 notice：B10 之后它由调用方传入，重新声明会把
+            // 不能在这里重新声明 notice： 之后它由调用方传入，重新声明会把
             // 解析出的事实写进局部变量，外层永远发不出 midStationNotificationReady。
             notice.trainCode = availableTrain[analysisResult.train.index][ESTATIONTRAINCODE];
             notice.fromStation =

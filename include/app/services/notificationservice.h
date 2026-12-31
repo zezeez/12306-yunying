@@ -56,14 +56,14 @@ public slots:
 
 signals:
     void mailStatus(const QString &message);
-    // UI-8：与 mailStatus 同一次投递的枚举结论，供设置页着色，不依赖自然语言。
+    // 与 mailStatus 同一次投递的枚举结论，供设置页着色，不依赖自然语言。
     void mailResult(app::DeliveryState state, const QString &message);
     void wxNotifyStatus(const QString &message);
-    // I82：出票通知渠道投递汇总（ticketed=true 才由主窗口落到成功横幅；
+    // 出票通知渠道投递汇总（ticketed=true 才由主窗口落到成功横幅；
     // 设置页的“测试发送”不触发主窗口告警）。
     void deliveryResult(const QString &channel, bool success,
                         const QString &message, bool ticketed);
-    // M11：用户主动关闭的渠道不是「发送失败」，单独发布中性事实供设置引导。
+    // 用户主动关闭的渠道不是「发送失败」，单独发布中性事实供设置引导。
     void deliveryChannelDisabled(const QString &channel, const QString &message, bool ticketed);
 
 protected:

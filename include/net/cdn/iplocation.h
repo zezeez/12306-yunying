@@ -43,7 +43,7 @@ struct IpLocationEndpoint
 };
 
 // 按优先级排列的回退链：ipwho.is → ipinfo.io → ip-api。
-// L-17：首选改为 HTTPS 接口——同一 Wi-Fi/透明代理可以篡改明文 HTTP 的归属地
+// 首选改为 HTTPS 接口——同一 Wi-Fi/透明代理可以篡改明文 HTTP 的归属地
 // 响应并污染 30 分钟缓存；ip-api 降为最后兜底（仍是明文，仅在前两者都失败时用）。
 // 不再使用 db-ip 免费接口（不提供运营商字段且额度易耗尽）。
 inline const QList<IpLocationEndpoint> &ipLocationEndpoints()
@@ -71,13 +71,13 @@ struct LocationCacheEntry
 // 位置文本。生产路径用自带 QNetworkAccessManager；单测可注入 Fetcher。
 //
 // 契约：
-//   - start() 作废旧代次；迟到回包按 RoundToken 过滤；
-//   - 每台 IP 按 ipLocationEndpoints() 顺序查询，任一接口无应答、出错或解析为空
-//     时请求下一接口，直到取得非空位置或全部接口失败；
-//   - 每台 IP 单次接口请求 3 秒硬超时（备选接口不超过 1.5 秒），全部失败回空串，
-//     不阻塞整批结果；
-//   - 成功结果带 TTL 缓存，失败/空结果按退避做负缓存；缓存命中项不再发请求；
-//   - cancel()/析构后不再回调（缓存保留，跨会话复用）；查询与回调都在创建它的线程执行。
+// - start 作废旧代次；迟到回包按 RoundToken 过滤；
+// - 每台 IP 按 ipLocationEndpoints 顺序查询，任一接口无应答、出错或解析为空
+// 时请求下一接口，直到取得非空位置或全部接口失败；
+// - 每台 IP 单次接口请求 3 秒硬超时（备选接口不超过 1.5 秒），全部失败回空串，
+// 不阻塞整批结果；
+// - 成功结果带 TTL 缓存，失败/空结果按退避做负缓存；缓存命中项不再发请求；
+// - cancel/析构后不再回调（缓存保留，跨会话复用）；查询与回调都在创建它的线程执行。
 class IpLocationResolver : public QObject
 {
     Q_OBJECT
@@ -117,7 +117,7 @@ private:
     bool m_active = false;
     int m_pending = 0;
     QMap<QString, QString> m_locations;
-    // 跨会话缓存：成功 TTL / 失败退避。cancel() 不清它，只在析构时随对象消失。
+    // 跨会话缓存：成功 TTL / 失败退避。cancel 不清它，只在析构时随对象消失。
     QHash<QString, LocationCacheEntry> m_cache;
     Result m_done;
 };

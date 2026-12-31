@@ -151,7 +151,7 @@ void ToastPresenter::showNow(const core::FeedbackMessage &message)
     m_currentToast = message;
     const bool isError = message.severity == core::FeedbackSeverity::Error;
     app::theme::setStyleProperty(m_label, app::theme::names::kErrorProperty, isError);
-    // M9：Qt 富文本不支持 CSS 的 color:inherit（会回落黑字或调色板 Link 蓝，在
+    // Qt 富文本不支持 CSS 的 color:inherit（会回落黑字或调色板 Link 蓝，在
     // #B91C1C / #1F2937 底上对比度仅 1.3–3.3:1）。链接显式用高对比色 + 下划线 + 加粗，
     // 并同步 QPalette::Link / LinkVisited，避免样式重算回落到默认蓝色。
     const QColor linkColor = app::theme::color(isError
@@ -181,12 +181,12 @@ void ToastPresenter::showNow(const core::FeedbackMessage &message)
     // 错误/可操作消息给更长阅读时间，避免链接还没看清就消失。
     m_toastTimer->setInterval(isError || message.retryable ? 8000 : 4000);
     m_label->setAccessibleName(message.text);
-    // 动态错误需主动通知辅助技术（P1-38），仅在可访问性启用时发。
+    // 动态错误需主动通知辅助技术，仅在可访问性启用时发。
     if (QAccessible::isActive() && isError) {
         QAccessibleEvent event(m_label, QAccessible::Alert);
         QAccessible::updateAccessibility(&event);
     }
-    // M40：先 show 再 relocate（relocate 本身不再以 isVisible 早退），杜绝首弹落在
+    // 先 show 再 relocate（relocate 本身不再以 isVisible 早退），杜绝首弹落在
     // 默认 (0,0) 压住品牌与查询栏；再补一次 adjustSize + relocate 覆盖长文本换行尺寸。
     m_label->adjustSize();
     m_hovered = false;
@@ -205,7 +205,7 @@ void ToastPresenter::showNow(const core::FeedbackMessage &message)
 
 void ToastPresenter::relocate()
 {
-    // M40：只判空指针，不以 isVisible() 早退，保证首次弹出与队列下一条都能正确定位。
+    // 只判空指针，不以 isVisible() 早退，保证首次弹出与队列下一条都能正确定位。
     if (!m_label || !m_host) {
         return;
     }
@@ -255,7 +255,7 @@ InlinePromptView::InlinePromptView(QWidget *prompt, QLabel *label, QPushButton *
     });
     if (m_inlineRetryPb != nullptr) {
         connect(m_inlineRetryPb, &QPushButton::clicked, this, [this]() {
-            // H3：确认条残留的 retry 按钮被误点时也必须结算挂起确认，
+            // 确认条残留的 retry 按钮被误点时也必须结算挂起确认，
             // 否则 GrabController::m_confirmation 永久停在 Pending，开始抢票静默失效。
             settlePending(false);
             rejectPending();
@@ -342,7 +342,7 @@ void InlinePromptView::showConfirmation(const QString &title, const QString &que
     m_inlineAcceptPb->setAccessibleName(m_inlineAcceptPb->text());
     m_inlineCancelPb->setText(tr("取消"));
     m_inlineCancelPb->setAccessibleName(tr("取消抢票"));
-    // H3：从终态失败错误条直接点「开始抢票」时，必须清掉残留的 retry 按钮，
+    // 从终态失败错误条直接点「开始抢票」时，必须清掉残留的 retry 按钮，
     // 否则同一行出现「重新登录/重试｜取消｜开始抢票」，误点会让确认永久悬挂。
     if (m_inlineRetryPb != nullptr) {
         m_inlineRetryPb->hide();
@@ -372,12 +372,12 @@ void InlinePromptView::showError(const QString &title, const QString &message,
     m_inlineCancelPb->setText(tr("关闭"));
     m_inlineCancelPb->setAccessibleName(tr("关闭提示"));
     if (m_inlineRetryPb != nullptr) {
-        // M13：终态失败常驻横幅提供“重新登录/重试”，普通查询错误不出现。
+        // 终态失败常驻横幅提供“重新登录/重试”，普通查询错误不出现。
         m_inlineRetryPb->setVisible(terminalFlowFailure);
     }
     applyErrorState();
     m_inlinePrompt->show();
-    // L8：错误条出现时主动聚焦关闭动作并播报，不再静默显示。
+    // 错误条出现时主动聚焦关闭动作并播报，不再静默显示。
     m_inlineCancelPb->setFocus();
     if (QAccessible::isActive() && m_inlinePromptLabel != nullptr) {
         QAccessibleEvent event(m_inlinePromptLabel, QAccessible::Alert);
@@ -476,7 +476,7 @@ void AutoRefreshController::updateHint()
     } else if (roundActive) {
         emit hintTextChanged(tr("查询中延后"));
     } else {
-        // L10：用 QTimer 的单调剩余时间，校时后提示与实际触发始终一致。
+        // 用 QTimer 的单调剩余时间，校时后提示与实际触发始终一致。
         const int remaining = m_autoRefreshTimer->isActive()
             ? qMax(0, m_autoRefreshTimer->remainingTime() / 1000)
             : m_seconds;
@@ -595,7 +595,7 @@ void GrabBannerPresenter::refresh()
         }
         return;
     }
-    // N83：单调时钟毫秒差，跨午夜不会翻负；qMax 兜底防御任何异常回拨。
+    // 单调时钟毫秒差，跨午夜不会翻负；qMax 兜底防御任何异常回拨。
     const int elapsed = qMax(0, static_cast<int>(m_grabElapsed.elapsed() / 1000));
     const QString runtime = QStringLiteral("%1:%2:%3")
                                 .arg(elapsed / 3600, 2, 10, QLatin1Char('0'))
@@ -606,7 +606,7 @@ void GrabBannerPresenter::refresh()
         m_actionButton->setText(pending ? m_actionPendingText : m_actionActiveText);
     }
     if (pending) {
-        // P1-13：显示目标开抢时刻；临近开抢（≤3 分钟）才显示倒计时，
+        // 显示目标开抢时刻；临近开抢（≤3 分钟）才显示倒计时，
         // 避免长时间排队时每秒跳动的秒数喧宾夺主。
         QString text = tr("等待起售 · 已等待 %1").arg(runtime);
         if (m_targetText) {
@@ -629,7 +629,7 @@ void GrabBannerPresenter::refresh()
         // 提交/候补阻塞期间停止计次，避免横幅显示"下次 Ns"误导用户。
         m_grabBanner->setText(tr("提交中/候选中 · 等待结果 · 已运行 %1").arg(runtime));
     } else {
-        // M32：优先展示控制器真实节拍；随机间隔给区间，固定间隔给剩余约数。
+        // 优先展示控制器真实节拍；随机间隔给区间，固定间隔给剩余约数。
         const QString next = m_nextPollText ? m_nextPollText()
             : tr("约 %1s 后").arg(qMax(1, m_grabIntervalMs / 1000));
         m_grabBanner->setText(tr("抢票中 · 第 %1 次 · %2 · 已运行 %3")

@@ -17,7 +17,7 @@ namespace core {
 // 区间闭包等领域规则收在 core，视图只做「控件 ↔ DTO」绑定。
 //
 // 通用 value/setValue/remove 与 ConfigStore 同签名，方便把旧调用点机械迁移；
-//  typed 接口（凭据 / 时间区间 / smtp / 查询日期）才是新代码应当使用的入口。
+// typed 接口（凭据 / 时间区间 / smtp / 查询日期）才是新代码应当使用的入口。
 class ConfigService
 {
 public:

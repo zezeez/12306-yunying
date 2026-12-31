@@ -9,7 +9,7 @@
 
 namespace app {
 
-// I85：按控件 DPR 把逻辑尺寸换算成物理像素（纯函数，便于单测）。
+// 按控件 DPR 把逻辑尺寸换算成物理像素（纯函数，便于单测）。
 // ratio <= 0 时按 1x 处理；最小 1px，避免异常缩放下崩溃。
 inline int dpiClampPixelSize(int logicalSize, qreal ratio)
 {
@@ -17,7 +17,7 @@ inline int dpiClampPixelSize(int logicalSize, qreal ratio)
     return qMax(1, qRound(qMax(1, logicalSize) * safeRatio));
 }
 
-// I85：@2x 资源与 1x 资源同时注册到 QIcon，让 QIcon 在 150%/200% 缩放时
+// @2x 资源与 1x 资源同时注册到 QIcon，让 QIcon 在 150%/200% 缩放时
 // 优先选高分辨率位图，而不是把 32x32 原图拉伸发虚。
 inline QIcon dpiAwareIcon(const QString &path, int logicalSize)
 {

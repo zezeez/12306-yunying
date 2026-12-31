@@ -15,7 +15,7 @@
 // 为什么要有这个类型：解析器的「这行有效」契约（TrainInfoParseOptions::minimumFields）
 // 和消费者的字段依赖（Analysis 里按 TrainInfoEnum 取下标）原先没有任何绑定，
 // 调用点可以把下限定得比下游访问低——候补改签就踩过这个坑：只要求 35 个字段，
-// 却在 mayCandidate() 里读 37/38，release 下是未定义行为。
+// 却在 mayCandidate 里读 37/38，release 下是未定义行为。
 //
 // 现在行本身带边界：越界访问返回空串并告警，不再越界；同时提供 requiredFields 契约，
 // 让「消费者需要访问到哪个下标」成为显式声明（core::kTrainRow* 常量）。

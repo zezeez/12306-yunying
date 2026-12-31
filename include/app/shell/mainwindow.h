@@ -99,7 +99,7 @@ class MainWindow : public QMainWindow
     Q_OBJECT
 
 public:
-    // 配置由 main() 取一次传进来，窗口与它的子组件共用同一份 ConfigData。
+    // 配置由 main 取一次传进来，窗口与它的子组件共用同一份 ConfigData。
     explicit MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core::LogBus *logBus, ISupportService *support, ILoginService *login, IPayService *pay, IQueryService *query, IOrderFlowService *orderFlow, const ConfigData *config,
                        core::ConfigService &configService, QWidget *parent = nullptr,
                        IFrozenTrainService *frozenTrains = nullptr,
@@ -109,18 +109,18 @@ public:
     void setUp();
 
     // 由组合根注入：把 CDN 配置投递到网络线程。界面不认识 NetworkStack 实体。
-    // M-7：done 在网络线程触发，报告 CDN 配置应用的真实终态；控制器负责排回
+    // done 在网络线程触发，报告 CDN 配置应用的真实终态；控制器负责排回
     // 界面线程并发出 cdnApplyFinished。
     void setCdnConfigApplier(std::function<void(bool, int, QString,
         std::function<void(net::CdnApplyResult)>)> applier);
 
-    // R1-B5.3：匿名查询从关切到开时，由组合根投递一次匿名引导。
+    // .3：匿名查询从关切到开时，由组合根投递一次匿名引导。
     void setAnonymousQueryBootstrapApplier(std::function<void()> applier);
 
     // 由组合根注入：把「测试节点」请求投递到网络线程，结果回调再投回界面线程。
     void setCdnTester(std::function<void(QString, std::function<void(QStringList, QStringList)>)> tester);
 
-    // A4/T1：由组合根注入「取消在途 CDN 探测」的窄接口。窗口析构时先调用它，
+    // 由组合根注入「取消在途 CDN 探测」的窄接口。窗口析构时先调用它，
     // 在网络线程侧清掉探测回调，避免 delete mainWindow 之后网络线程仍持有
     // 指向本窗口的 std::function（NetworkStack 的 cancel 来得太晚）。
     void setCdnTestCanceller(std::function<void()> canceller);
@@ -136,7 +136,7 @@ public:
     void setCdnIpLocationCanceller(std::function<void()> canceller);
 
     // 启动时（CDN 已开启）触发一次 DNS 解析；由组合根在启动完成后调用。
-    // L-24：requestCdnDnsResolve 已无调用者（DNS 解析统一走设置页的
+    // requestCdnDnsResolve 已无调用者（DNS 解析统一走设置页的
     // 「按地域获取节点」），相关死代码已删除。
 
     // 启动完成后为下拉框内尚未带位置的条目（含从 kCdnProxySelectedIp 恢复的
@@ -155,7 +155,7 @@ private slots:
     void onlineHelp();
     void queryTicket();
     void requestPaymentPage();
-    // 抢票统一入口：先做站名/三字码校验，再进入 GrabController::toggle()。
+    // 抢票统一入口：先做站名/三字码校验，再进入 GrabController::toggle。
     void toggleGrabWithValidation();
     // 每秒刷新自动刷新行的倒计时/暂停原因。
     void updateRefreshHint();
@@ -171,22 +171,22 @@ private slots:
     // 出票/候补成功：显示常驻成功横幅，直到手动关闭。
     void showTicketedBanner(const core::notify::TicketedNotice &notice);
     void hideTicketedBanner();
-    // H2/H6：待支付事实的持久化呈现与收起提醒后的紧凑入口。
+    // 待支付事实的持久化呈现与收起提醒后的紧凑入口。
     void showPendingOrderBanner(const QString &message, bool candidate);
     void updatePendingOrderUi();
     void clearPendingOrder();
-    // H1：提交/候选中用户主动停止前的二次确认与中止提示。
+    // 提交/候选中用户主动停止前的二次确认与中止提示。
     void requestStopGrab();
     void showAbortBanner();
-    // H5/M1：定时排队到点前的完整选择校验；条件/选择变更时作废旧确认。
+    // 定时排队到点前的完整选择校验；条件/选择变更时作废旧确认。
     void invalidatePendingConfirmation();
-    // M7：自动冻结车次的可见提示与解冻入口。
+    // 自动冻结车次的可见提示与解冻入口。
     void showFrozenTrainNotice(const QString &trainLabel, int seconds);
-    // M16：用最近一次查询结果按最新筛选条件即时重算表格与筛选提示。
+    // 用最近一次查询结果按最新筛选条件即时重算表格与筛选提示。
     void renderQueryResult(const core::TicketQueryResult &queryResult);
-    // M19：车站目录为空/下载失败时按节流重试拉取。
+    // 车站目录为空/下载失败时按节流重试拉取。
     void retryStationDirectory();
-    // I82：出票通知渠道投递失败在成功横幅追加可见提示与设置入口。
+    // 出票通知渠道投递失败在成功横幅追加可见提示与设置入口。
     void handleDeliveryResult(const QString &channel, bool success,
                               const QString &message, bool ticketed);
 
@@ -196,7 +196,7 @@ public:
     // 顶栏 + 查询条 + 左右分栏（结果表格 / 抢票清单）+ 底部日志。
     void createCentralWidget();
     void restoreUiState();
-    // P0-3：把恢复出的几何钳制进可用工作区，避免多显示器/分辨率变化后出屏。
+    // 把恢复出的几何钳制进可用工作区，避免多显示器/分辨率变化后出屏。
     void clampToScreen();
     void saveUiState();
     void restoreQueryConditionUi();
@@ -227,15 +227,15 @@ public:
 
 private:
     // 查询轮次进入超时/停止终态后的界面收口（协议状态已由控制器处理）。
-    // I92：菜单与横幅共用一条支付查询入口，统一忙态/超时/提示。
+    // 菜单与横幅共用一条支付查询入口，统一忙态/超时/提示。
     void launchPayQuery(bool candidate);
     void finishQueryAsTimedOut();
-    // T5：自动拍结算后通知 GrabController 重排下一拍（完成驱动，不翻倍周期）。
+    // 自动拍结算后通知 GrabController 重排下一拍（完成驱动，不翻倍周期）。
     void noteGrabRoundFinished();
     // retry=true 是用户主动停查询（文案"查询已停止，点击重试"）；false 是
     // 抢票流程终止顺带作废查询轮，按钮应回到"查询"。
     void finishQueryAsStopped(bool retry);
-    // M15：状态栏流程状态的唯一派生入口；所有入口只更新输入并调用 refreshFlowState()。
+    // 状态栏流程状态的唯一派生入口；所有入口只更新输入并调用 refreshFlowState。
     // 状态是枚举、不是翻译后的文本：文案与色调在同一处 switch 映射，改文案不影响配色。
     enum class FlowState {
         Idle,
@@ -248,7 +248,7 @@ private:
     };
     FlowState deriveFlowState() const;
     void refreshFlowState();
-    // I84：状态栏账号与 CDN 摘要。
+    // 状态栏账号与 CDN 摘要。
     QString currentAccount() const;
     void refreshCdnStatus();
     // 打开独立的筛选条件对话框（结果区入口与“调整筛选”链接共用）。
@@ -267,20 +267,20 @@ private:
     // 右侧“抢票清单”可折叠，折叠后仍可用 Ctrl+Enter 或菜单开始抢票。
     QWidget *m_listPanel = nullptr;
     QToolButton *m_listToggle = nullptr;
-    // H8：窄窗折叠清单时顶栏仍提供主行动按钮，避免「开始抢票」消失。
+    // 窄窗折叠清单时顶栏仍提供主行动按钮，避免「开始抢票」消失。
     QPushButton *m_compactGrabPb = nullptr;
     bool m_listForceExpanded = false;
     // 结果区头部：更新时刻与本轮查询序号，回答“数据是不是活的”。
     QLabel *m_resultSummary = nullptr;
     // 结果区底部提示：本轮结果被筛选条件过滤掉车次时常驻显示，提醒用户
-    // “看到的不是全部车次”。由 present() 的返回值（shownCount != totalCount）驱动显隐。
+    // “看到的不是全部车次”。由 present 的返回值（shownCount != totalCount）驱动显隐。
     QLabel *m_filterAppliedLabel = nullptr;
     // 出票成功常驻横幅：显示车次/日期/席别摘要与支付引导，直到手动关闭。
     QWidget *m_successBanner = nullptr;
     QLabel *m_successBannerLabel = nullptr;
-    QLabel *m_notificationHintLabel = nullptr;  // I82：出票通知投递失败提示
-    QStringList m_deliveryFailureTexts;         // M11：多渠道投递结果合并，不互相覆盖
-    QString m_disabledChannelTexts;             // M11：未启用渠道的中性提示
+    QLabel *m_notificationHintLabel = nullptr;  // 出票通知投递失败提示
+    QStringList m_deliveryFailureTexts;         // 多渠道投递结果合并，不互相覆盖
+    QString m_disabledChannelTexts;             // 未启用渠道的中性提示
     QString m_successBannerBaseText;
     QPushButton *m_successBannerPayPb = nullptr;
     QPushButton *m_successBannerPaidPb = nullptr;
@@ -289,7 +289,7 @@ private:
     QFrame *m_abortBanner = nullptr;
     QFrame *m_frozenBanner = nullptr;
     QLabel *m_frozenBannerLabel = nullptr;
-    // UI-1：结果区统一通知栈（优先级 + 最多 2 槽 + TTL），替代各横幅独立 show/hide。
+    // 结果区统一通知栈（优先级 + 最多 2 槽 + TTL），替代各横幅独立 show/hide。
     app::ResultNoticeCenter *m_noticeCenter = nullptr;
     QLabel *m_noticeOverflowLabel = nullptr;
     qint64 m_frozenNoticeExpiresAtMs = 0;
@@ -302,7 +302,7 @@ private:
     QTimer *m_filterDebounceTimer = nullptr;
     QTimer *m_payPageTimer = nullptr;
     bool m_payQueryBusy = false;
-    // T7：支付页查询轮次。超时即作废（0），迟到 paymentPageReady 不打开浏览器。
+    // 支付页查询轮次。超时即作废（0），迟到 paymentPageReady 不打开浏览器。
     quint64 m_payQueryRound = 0;
     // 抢票中关窗确认：确认“停止并退出”后置位，避免二次 closeEvent 重复弹框。
     // 四个高 churn 的界面职责已下沉到独立 presenter/controller：
@@ -316,29 +316,29 @@ private:
     // 窗口只响应它的信号更新界面，不再持有定时器或协议状态。
     int m_queryCount = 0;
     bool m_grabPending = false;
-    // M13：终态失败常驻标志；手动停止/新一轮抢票/用户关闭失败横幅时清除。
+    // 终态失败常驻标志；手动停止/新一轮抢票/用户关闭失败横幅时清除。
     bool m_flowFailure = false;
-    // M16：区分自动刷新拍与手动查询，自动刷新不提交草稿、不清空结果表。
+    // 区分自动刷新拍与手动查询，自动刷新不提交草稿、不清空结果表。
     bool m_autoRefreshQuery = false;
-    // M8：区分抢票轮询发起的查询，被挡时不再误报「手动刷新已跳过」。
+    // 区分抢票轮询发起的查询，被挡时不再误报「手动刷新已跳过」。
     bool m_grabPollQuery = false;
-    // M16：最近一次查询结果，供筛选条件变更时即时重算。
+    // 最近一次查询结果，供筛选条件变更时即时重算。
     core::TicketQueryResult m_lastQueryResult;
     bool m_hasLastQueryResult = false;
-    // T5：本轮是否由后台拍（自动刷新或抢票轮询）发起；终态据此唤醒完成驱动排程。
+    // 本轮是否由后台拍（自动刷新或抢票轮询）发起；终态据此唤醒完成驱动排程。
     bool m_lastRoundWasBackground = false;
     // 定时抢票优化的平均 RTT 冷启动兜底：30 分钟均值桶尚无采样时，取最近 20 次成功请求均值。
     QVector<int> m_recentRttSamples;
     // 窗口过窄时自动折叠右侧清单；m_listUserVisible 只表达用户偏好（也是持久化值），
-    // 面板实际显隐始终由 syncListPanelVisibility() 按“宽度 + 偏好”统一推导。
+    // 面板实际显隐始终由 syncListPanelVisibility 按“宽度 + 偏好”统一推导。
     bool m_listUserVisible = true;
     bool m_listAutoCollapsed = false;
     bool m_uiRestored = false;
     bool m_listCollapseToastShown = false;
     void syncListPanelVisibility(bool allowToast);
-    // UI-9：按字体度量与查询条 sizeHint 推导紧凑阈值（缩放/翻译友好）。
+    // 按字体度量与查询条 sizeHint 推导紧凑阈值（缩放/翻译友好）。
     int compactWidthThreshold() const;
-    // 运行日志的"用户偏好"，与 dock 的瞬时 isVisible() 分开：
+    // 运行日志的"用户偏好"，与 dock 的瞬时 isVisible 分开：
     // 历史实现曾用 visibilityChanged(false) 反推偏好，但最小化主窗口、拖动/拆装
     // dock 都会发出该信号，并非用户关闭意图；偏好只由显式用户动作改写（菜单、
     // 标题栏 X、dock 右键切换）并即时落盘。
@@ -391,14 +391,14 @@ private:
     StationDirectory m_stationDir;
     QElapsedTimer m_stationDirRetryClock;
     // 冻结车次不在这里镜像：网络线程的 FrozenTrain 是唯一权威，
-    // 查询轮次的代次/单飞状态由独立控制器持有（M3），窗口只读它的 generation；
+    // 查询轮次的代次/单飞状态由独立控制器持有，窗口只读它的 generation；
     // 迟到结果仍由 presenter 按代次丢弃。
     app::QuerySessionController m_querySession;
     const ConfigData *m_config;
     core::ConfigService &m_configService;
     // CDN 编排（读配置、跨线程回调、退订）归控制器；窗口只转发组合根注入与结果。
     app::CdnSettingsController *m_cdnController = nullptr;
-    // R1-B5.3：组合根注入的一次性匿名引导，设置页只发意图。
+    // .3：组合根注入的一次性匿名引导，设置页只发意图。
     std::function<void()> m_anonymousQueryBootstrapApplier;
 
     app::FlowView *m_flowView = nullptr;  // 所有 flow 的对话框/样式渲染出口

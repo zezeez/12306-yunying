@@ -30,7 +30,7 @@
 namespace app {
 
 namespace {
-// P1-23：把停靠站表当前选中的行拼成制表符文本，供 Ctrl+C/右键复制。
+// 把停靠站表当前选中的行拼成制表符文本，供 Ctrl+C/右键复制。
 // selectedOnly=false 时复制全部行。
 QString stopStationRowsAsText(const QTableWidget *table, bool selectedOnly)
 {
@@ -95,7 +95,7 @@ void FlowView::showConfirmation(const QString &title, const QString &question,
                                        : QMessageBox::Information;
     QMessageBox box(icon, title, question, QMessageBox::Yes | QMessageBox::No, m_window);
     box.setTextFormat(style == FlowPromptStyle::Question ? Qt::RichText : Qt::AutoText);
-    // H7：有副作用的确认（如注销放弃排队）默认必须落在"No"，回车不能误注销。
+    // 有副作用的确认（如注销放弃排队）默认必须落在"No"，回车不能误注销。
     box.setDefaultButton(QMessageBox::No);
     box.setEscapeButton(QMessageBox::No);
     const bool yes = box.exec() == QMessageBox::Yes;
@@ -163,7 +163,7 @@ void FlowView::showVersionDialog(const QString &title, const QString &message,
 
     // 对话框底色、卡片与按钮全部复用 main.qss，不再写内联颜色。
     dialog.resize(360, 300);
-    // M34：Esc/X 关闭走 QDialog::Rejected；只有 exec() 返回 Accepted 才算同意，
+    // Esc/X 关闭走 QDialog::Rejected；只有 exec() 返回 Accepted 才算同意，
     // 否则 onYes 永不结算、m_confirmationPending 永久挂起。
     const int rc = dialog.exec();
     if (onYes) {
@@ -173,7 +173,7 @@ void FlowView::showVersionDialog(const QString &title, const QString &message,
 
 void FlowView::showStopStationTable(const QString &title, const core::StopStationTable &stopTable)
 {
-    // F31：single-flight。exec() 会重入事件循环，期间同一回包链可能再次投递
+    // single-flight。exec() 会重入事件循环，期间同一回包链可能再次投递
     // 本站表格；重复打开会叠出多层模态循环。用 RAII 保证异常/提前返回也复位。
     if (m_stopStationDialogOpen) {
         return;
@@ -189,7 +189,7 @@ void FlowView::showStopStationTable(const QString &title, const core::StopStatio
         return;
     }
 
-    // P1-23："出站时间"统一为"发车时间"，与 12306 用语一致。
+    // "出站时间"统一为"发车时间"，与 12306 用语一致。
     const QStringList headers = {
         _("站序"), _("站名"), _("到站时间"), _("发车时间"), _("停靠时间")
     };
@@ -199,7 +199,7 @@ void FlowView::showStopStationTable(const QString &title, const core::StopStatio
     QVBoxLayout layout(&dialog);
     QTableWidget table(static_cast<int>(rows.size()), static_cast<int>(headers.size()), &dialog);
     table.setHorizontalHeaderLabels(headers);
-    // P1-23：只读但要能选中复制——站序与真实行号重复，隐藏垂直表头。
+    // 只读但要能选中复制——站序与真实行号重复，隐藏垂直表头。
     table.setSelectionMode(QAbstractItemView::ExtendedSelection);
     table.setSelectionBehavior(QAbstractItemView::SelectRows);
     table.setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -224,20 +224,20 @@ void FlowView::showStopStationTable(const QString &title, const core::StopStatio
             const QString &value = values.at(j);
             auto *item = new QTableWidgetItem(value);
             item->setToolTip(value);
-            // P1-23：时间列（到站/发车/停靠）居中，站名列左对齐更易读。
+            // 时间列（到站/发车/停靠）居中，站名列左对齐更易读。
             if (j == 2 || j == 3 || j == 4) {
                 item->setTextAlignment(Qt::AlignCenter);
             }
             table.setItem(i, j, item);
         }
     }
-    // P1-23：站名列拉伸吃掉多余宽度，站序/时间列按内容，避免五列等宽挤压站名。
+    // 站名列拉伸吃掉多余宽度，站序/时间列按内容，避免五列等宽挤压站名。
     table.horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     table.horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
     for (int col = 2; col < static_cast<int>(headers.size()); ++col) {
         table.horizontalHeader()->setSectionResizeMode(col, QHeaderView::ResizeToContents);
     }
-    // P1-23：Ctrl+C 复制选中行，右键菜单可复制行/全部。
+    // Ctrl+C 复制选中行，右键菜单可复制行/全部。
     auto copySelected = [&table]() {
         const QString text = stopStationRowsAsText(&table, true);
         if (!text.isEmpty()) {

@@ -9,7 +9,7 @@
 #include <QStringList>
 #include <utility>
 
-// L51：占位行置 NoItemFlags（灰显、不可选中），鼠标与键盘都不会把它当成站名提交。
+// 占位行置 NoItemFlags（灰显、不可选中），鼠标与键盘都不会把它当成站名提交。
 class StationCompletionModel : public QStringListModel
 {
 public:
@@ -28,7 +28,7 @@ private:
 };
 
 namespace {
-// L51：弹层最小宽度 260px，长站名不再被 100–110px 的输入框宽度截断。
+// 弹层最小宽度 260px，长站名不再被 100–110px 的输入框宽度截断。
 constexpr int kPopupMinWidth = 260;
 
 // 取弹层当前高亮行（无高亮回退第 0 行）的展示文本，供 Enter/Tab 提交。
@@ -79,7 +79,7 @@ void InputCompleter::update(const QByteArray &word)
     }
     m_word = word;
     QStringList items = m_index ? m_index->complete(word) : QStringList{};
-    // L51：输入非空但零匹配时也弹出不可选中占位项，而不是静默收起弹层。
+    // 输入非空但零匹配时也弹出不可选中占位项，而不是静默收起弹层。
     m_placeholder = !word.isEmpty() && items.isEmpty();
     m_model->setPlaceholder(m_placeholder);
     if (m_placeholder) {
@@ -97,7 +97,7 @@ void InputCompleter::update(const QByteArray &word)
             return;
         }
         complete();
-        // M18：UnfilteredPopupCompletion 在 complete() 里用 setCurrentIndex(idx, false)
+        // UnfilteredPopupCompletion 在 complete() 里用 setCurrentIndex(idx, false)
         // 只设 currentIndex、不做选中（NoUpdate），用户看不到真正选中态。这里显式选中第 0 行。
         if (popup() != nullptr && popup()->isVisible() && m_model->rowCount() > 0
             && !m_placeholder) {
@@ -169,7 +169,7 @@ void CompleteEdit::onTextEdited(const QString &text)
 
 void CompleteEdit::insertCompletion(const QString &completion)
 {
-    // L51：占位提示绝不写回输入框，也不触发查询/编辑完成。
+    // 占位提示绝不写回输入框，也不触发查询/编辑完成。
     if (completion.isEmpty() || (c != nullptr && completion == c->placeholderText())) {
         return;
     }
@@ -180,7 +180,7 @@ void CompleteEdit::insertCompletion(const QString &completion)
     const int space = static_cast<int>(completion.indexOf(' '));
     setText(space < 0 ? completion : completion.left(space));
     selectAll();
-    // M18：选中补全候选等同于一次有效提交，通知外部（QueryPanel 据此解析三字码）。
+    // 选中补全候选等同于一次有效提交，通知外部（QueryPanel 据此解析三字码）。
     emit editingFinished();
 }
 

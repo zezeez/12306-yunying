@@ -24,7 +24,7 @@ bool verifyEd25519(const QByteArray &message, const QByteArray &signature,
 QByteArray trustedUpdatePublicKey();
 
 // 更新清单的规范签名消息。签名覆盖所有参与"要不要装"决策的字段：
-//   version / downloadUrl / sha256 / platform
+// version / downloadUrl / sha256 / platform
 // changeLog 只用于展示，不参与决策，因此不进签名；字段含换行时返回空串，
 // 调用方必须拒绝，避免换行造成字段边界歧义。
 QByteArray manifestSigningMessage(const QString &version, const QString &downloadUrl,

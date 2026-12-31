@@ -16,12 +16,12 @@
 namespace core {
 
 // 一种席别在四套映射里的全部身份：
-//   * field       车次信息表里的余票字段（`|` 分隔的第几列）；
-//   * ticketIndex 余票矩阵/已选席别数组里的列号（历史上 = field - EGGNUM）；
-//   * name        中文显示名；
-//   * submitCode  提交订单时的席别代码（passengerTicketStr 里的那个字母）；
-//   * priceCode   票价串 yp_info 里的席别字母；
-//   * bucket      价格档位——余票与票价最终落在哪一档（core::PriceBucket）。
+// * field 车次信息表里的余票字段（`|` 分隔的第几列）；
+// * ticketIndex 余票矩阵/已选席别数组里的列号（历史上 = field - EGGNUM）；
+// * name 中文显示名；
+// * submitCode 提交订单时的席别代码（passengerTicketStr 里的那个字母）；
+// * priceCode 票价串 yp_info 里的席别字母；
+// * bucket 价格档位——余票与票价最终落在哪一档（core::PriceBucket）。
 //
 // 这几件事原先散在 seat_codes.h（提交码宏）、analysis.cpp（五张 QMap）、
 // train_row.cpp（票价字母→列、列→字段）里，同一个概念有多个真值来源：
@@ -30,10 +30,10 @@ namespace core {
 // 现在只有这一张表，其余映射都由它派生。
 //
 // 三个次序也在这张表里，因为它们同样是"关于席别的事实"：
-//   * displayRank 表格里占一列的席别按它排序（< 0 表示不单独占列）；
-//   * selectRank  席别选择对话框里的次序（< 0 表示不列入选择）——
-//     这个次序就是提交优先级，改动它等于改提交策略；
-//   * priceRank   价格由低到高的次序（< 0 表示不参与价格排序，如「其他」）。
+// * displayRank 表格里占一列的席别按它排序（< 0 表示不单独占列）；
+// * selectRank 席别选择对话框里的次序（< 0 表示不列入选择）——
+// 这个次序就是提交优先级，改动它等于改提交策略；
+// * priceRank 价格由低到高的次序（< 0 表示不参与价格排序，如「其他」）。
 //
 // 注意 bucket 是领域档位，不是表格列号：core 不知道表格怎么排，
 // 表格列由 app/views/traintablecolumn.h 把 bucket 翻译成列。
@@ -79,7 +79,7 @@ public:
     static std::optional<int> ticketIndexOfName(const QString &name);
     // 一批席别名 → 余票矩阵列号；未登记的直接跳过，不会把后面的席别顶错位。
     static QVector<int> ticketIndexesOfNames(const QList<QString> &names);
-    // 余票矩阵列号 → 提交码；该列没有登记席别时返回 unsupportedCode()。
+    // 余票矩阵列号 → 提交码；该列没有登记席别时返回 unsupportedCode。
     static QChar submitCodeOfTicketIndex(int ticketIndex);
     // 席别表里没有的占位码，不是真实席别；"提交码不支持"只在这里定义一次。
     static QChar unsupportedCode() { return QChar('0'); }
@@ -90,8 +90,8 @@ public:
     // 由席别表派生，界面不再自己抄一份 'M'/'O'/'P'/'9'/'D'。
     static QVector<QChar> reservableSubmitCodes();
     // 学生优惠票可选席别（《国铁集团客规》第十六条、铁客运价格规则第二十四条）：
-    //   普速：硬座、硬卧（卧铺部分全价）、无座（随硬座/二等座席别发售）；
-    //   动车组：二等座、一等座、动车组卧铺各席别（本表只登记了“动卧”）。
+    // 普速：硬座、硬卧（卧铺部分全价）、无座（随硬座/二等座席别发售）；
+    // 动车组：二等座、一等座、动车组卧铺各席别（本表只登记了“动卧”）。
     // 不适用：商务座、特等座、优选一等座、软座、软卧、高级软卧。
     // 注意 initDc 的 ticket_seat_codeMap['3'] 是按车次能力生成的：G/D 车只有
     // 一等座/二等座，普速车还含硬座/硬卧，不能把那一次回包当成全局名单。
@@ -108,7 +108,7 @@ public:
 
     // 席别选择对话框里的名单（按 selectRank 排序）。
     //
-    // 以前这个名单硬编码在 app/views/dialogs/seattypedialog.cpp 里，与本表
+    // 失效场景：这个名单硬编码在 app/views/dialogs/seattypedialog.cpp 里，与本表
     // 各写一份：它漏了「软座」——软座在表格和算法里都支持，用户却在界面上
     // 勾不到。名单必须从这张表派生，否则漂移会再次发生。
     static QStringList selectableSeatNames();
@@ -122,7 +122,7 @@ public:
 
     // 价格由低到高 / 由高到低的余票矩阵列号。
     //
-    // 价格顺序过去在 analysis.cpp 里抄了三份（两份便宜优先、一份贵优先），
+    // 价格顺序不在 analysis.cpp 里重复维护三份（两份便宜优先、一份贵优先），
     // 其中贵优先那份恰好是便宜优先的逆序。三份都从这里的 priceRank 派生。
     static QVector<int> priceOrderIndexes();
     static QVector<int> expensiveOrderIndexes();

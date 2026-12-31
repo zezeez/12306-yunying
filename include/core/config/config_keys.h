@@ -43,7 +43,7 @@ constexpr const char *kGrabSettingFrozenSeconds = "grab_setting/frozen_seconds";
 constexpr const char *kGrabSettingGrabCustom = "grab_setting/grab_custom";
 constexpr const char *kGrabSettingGrabFixedTime = "grab_setting/grab_fixed_time";
 // 刷票模式的唯一真相：直接存 enum GRABTICKETMODEE。旧版本只有 grab_custom/random/short
-// 三个布尔，loadFromStore() 仅在缺少本键时用它们迁移一次。
+// 三个布尔，loadFromStore 仅在缺少本键时用它们迁移一次。
 constexpr const char *kGrabSettingGrabMode = "grab_setting/grab_mode";
 constexpr const char *kGrabSettingGrabRandom = "grab_setting/grab_random";
 constexpr const char *kGrabSettingGrabSeconds = "grab_setting/grab_seconds";
@@ -100,7 +100,7 @@ constexpr const char *kWxNotifyEnable = "wx_notify/enable";
 constexpr const char *kWxNotifyKeepSendKey = "wx_notify/keep_send_key";
 constexpr const char *kWxNotifySendKey = "wx_notify/send_key";
 
-// F30：UI 状态也必须有注册键。键名保留原来的 QSettings group/key 路径，
+// UI 状态也必须有注册键。键名保留既有 QSettings group/key 路径，
 // 老用户配置无需迁移；view 只经 ConfigService 读写，不再各自构造 QSettings。
 constexpr const char *kMainWindowGeometry = "MainWindow/geometry";
 constexpr const char *kMainWindowSplitter = "MainWindow/splitter";
@@ -112,7 +112,7 @@ constexpr const char *kMainWindowAutoRefresh = "MainWindow/autoRefresh";
 constexpr const char *kMainWindowAutoRefreshSeconds = "MainWindow/autoRefreshSeconds";
 constexpr const char *kSettingsDialogGeometry = "SettingsDialog/geometry";
 constexpr const char *kSettingsDialogTabIndex = "SettingsDialog/tabIndex";
-// #12：外观主题（light/dark/system）。键路径与 app::theme::modeSettingKey() 一致。
+// 外观主题（light/dark/system）。键路径与 app::theme::modeSettingKey 一致。
 constexpr const char *kAppearanceTheme = "Appearance/Theme";
 }
 

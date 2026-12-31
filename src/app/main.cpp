@@ -16,7 +16,7 @@
 
 int main(int argc, char *argv[])
 {
-    // M33：必须在 QGuiApplication 构造之前设置缩放取整策略；PassThrough 保留
+    // 必须在 QGuiApplication 构造之前设置缩放取整策略；PassThrough 保留
     // 125%/150% 等真实缩放比，由按 DPR 取图的代码精确给出物理像素。
     QGuiApplication::setHighDpiScaleFactorRoundingPolicy(
         Qt::HighDpiScaleFactorRoundingPolicy::PassThrough);
@@ -54,7 +54,7 @@ int main(int argc, char *argv[])
     // 避免 AppConfig 的首次构造与读盘发生在网络线程。
     core::ConfigService configService;
 
-    // #12：按用户设置应用浅色/深色/跟随系统主题（QSS 变体 + 调色板）。
+    // 按用户设置应用浅色/深色/跟随系统主题（QSS 变体 + 调色板）。
     // 缺省 light 保持既有外观；切换在设置页触发 applyTheme 即时生效。
     app::theme::applyTheme(
         a, app::theme::modeFromSetting(

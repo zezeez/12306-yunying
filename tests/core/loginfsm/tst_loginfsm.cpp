@@ -16,7 +16,7 @@ private slots:
     void uamBranchSharesTail();
     void localReplyCanSwitchToUamInSameRound();
     void precheckNeedsSms();
-    // B4：只有 WaitingSms 接受发码入口，界面据此在"被接受后"才启动倒计时。
+    // 只有 WaitingSms 接受发码入口，界面据此在"被接受后"才启动倒计时。
     void canSendSmsOnlyInWaitingSms();
     void confProbeBranches();
     void noSessionAndLostSessionReturnToIdle();
@@ -401,7 +401,7 @@ void LoginFlowTest::verdictsFollowBrowserCapture()
     local.accepted = false;
     QCOMPARE(judgeLocalLoginReply(local), LoginVerdict::Failed);
 
-    // N26：前置校验 0 只代表"可以去提交 web/login"，绝不能等于登录成功；
+    // 前置校验 0 只代表"可以去提交 web/login"，绝不能等于登录成功；
     // 1/2 需滑块/图形验证（尚未接入前明确失败），3 才是要短信。
     QCOMPARE(judgePasswordPrecheckReply(true, 0, 0), LoginVerdict::UamPrechecked);
     QCOMPARE(judgePasswordPrecheckReply(true, 0, 1), LoginVerdict::Failed);

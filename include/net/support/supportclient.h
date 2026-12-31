@@ -38,10 +38,10 @@ public:
     // 车站名
     void getStationNameTxt();
     void getStationNameTxtReply(QNetworkReply *reply);
-    // R2-P2-14：静态，仅用 QFile/QSaveFile，可在工作线程调用（整表写盘不阻塞网络线程）。
+    // 静态，仅用 QFile/QSaveFile，可在工作线程调用（整表写盘不阻塞网络线程）。
     // 返回是否落盘成功；日志由网络线程的 watcher 回调输出，工作线程不捕获裸 LogBus*。
     static bool saveStationNameFile(const QString &fileName, const QByteArray &text);
-    // R2-P2-14：工作线程解析完成后，把结果经 QFutureWatcher 送回本对象所属的
+    // 工作线程解析完成后，把结果经 QFutureWatcher 送回本对象所属的
     // 网络线程再 emit，避免在网络线程同步做整表解析 + 建目录写盘阻塞协议定时器。
     void emitStationNames(const StationDirectory &dir);
 
@@ -70,7 +70,7 @@ public:
     // IP 归属（CDN 探测已随 HAS_CDN 一并移除）
 
 private:
-    // A6：网络线程入口守卫（委托 ProtocolClient 基类）。
+    // 网络线程入口守卫（委托 ProtocolClient 基类）。
     bool requireNetworkThread(const char *entry) const;
 
     // 下载目录（临时目录下的 yuny_update）。
@@ -82,7 +82,7 @@ private:
     // 当前微信通知轮次：回包打上发起时的请求号，避免旧回执串到新一轮。
     core::flow::RoundToken m_wxSend;
     core::flow::RoundToken m_wxStatus;
-    // T8/C6：按轮次句柄追踪当前活动 hop，进度/取消/终态都按轮次身份收敛，
+    // 按轮次句柄追踪当前活动 hop，进度/取消/终态都按轮次身份收敛，
     // 不再拿首跳 reply 指针当身份（重定向重放会换 reply）。
     net::http::RequestHandlePtr m_downloadHandle;
     core::flow::RoundToken m_downloadRound;
@@ -91,7 +91,7 @@ private:
     // 车站目录下载单飞：坏缓存触发重下时不重复发请求。
     bool m_stationNameFetching = false;
     // 本模块专属线程池：只承载车站目录解析/写盘，析构时有界等待本模块任务，
-    // 不再依赖全局 QThreadPool::waitForDone() 被无关升级任务拖住。
+    // 不再依赖全局 QThreadPool::waitForDone 被无关升级任务拖住。
     QThreadPool m_workPool;
 };
 

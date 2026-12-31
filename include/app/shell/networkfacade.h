@@ -29,15 +29,15 @@ namespace net { class NetworkStack; }
 
 namespace app {
 
-// 界面侧网络门面（P2-6）：把原来直接交给 MainWindow 的五个裸网络域接口指针
+// 界面侧网络门面：把直接交给 MainWindow 的五个裸网络域接口指针
 // 收口为同接口的 GUI 线程代理，CDN 八个操作则由 CdnFacade 收口。
 //
 // 代理本身是 QObject、属于界面线程，实现 I*Service 契约：
-//   * 所有命令入口按值冻结参数，经 NetworkExecutor::post 投递到网络线程；
-//   * 投递前与网络线程执行前都用 shared_ptr<atomic<bool>> 存活令牌判活，
-//     绝不跨线程传递 QPointer 或裸网络对象；
-//   * 网络侧信号由各代理在构造时显式 connect 到自己的同名信号（QueuedConnection），
-//     签名或接口改名在编译期报错，不再按字符串签名反射查找、静默漏连。
+// * 所有命令入口按值冻结参数，经 NetworkExecutor::post 投递到网络线程；
+// * 投递前与网络线程执行前都用 shared_ptr<atomic<bool>> 存活令牌判活，
+// 绝不跨线程传递 QPointer 或裸网络对象；
+// * 网络侧信号由各代理在构造时显式 connect 到自己的同名信号（QueuedConnection），
+// 签名或接口改名在编译期报错，不再按字符串签名反射查找、静默漏连。
 // 于是「只能 post 到网络线程、先判断是否仍存活」由类型与机制保证，
 // 而不是靠每个调用点自觉。
 template <typename Interface>

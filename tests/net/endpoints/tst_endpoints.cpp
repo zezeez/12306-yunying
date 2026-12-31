@@ -120,7 +120,7 @@ void EndpointTest::midStationHasNoOwnerBackPointer()
     QVERIFY(impl.contains(QStringLiteral("m_state.frozenTrain")));
 }
 
-// B10 回归防护：onStationTicketReply 必须把事实写回调用方传入的 notice。
+//  回归防护：onStationTicketReply 必须把事实写回调用方传入的 notice。
 // 曾经在函数内重新声明同名局部变量，解析结果写进了局部变量，外层判断为空，
 // midStationNotificationReady 永远不发（编译只剩一个 unused-parameter warning）。
 void EndpointTest::midStationNotificationUsesOuterValueObject()
@@ -163,7 +163,7 @@ void EndpointTest::httpTransportHasSingleSendEntry()
     QVERIFY(request.contains(QStringLiteral("RttMode rtt")));
 }
 
-// P2 问题 7：core 不得知道自己的数据在表格里排第几列，也不得知道界面此刻在不在抢票。
+//  问题 7：core 不得知道自己的数据在表格里排第几列，也不得知道界面此刻在不在抢票。
 // data_types.h 这个 god header 拆掉后不许复活。
 void EndpointTest::coreHasNoTableLayoutOrGodHeader()
 {
@@ -195,7 +195,7 @@ void EndpointTest::coreHasNoTableLayoutOrGodHeader()
     QVERIFY(columns.contains(QStringLiteral("int columnOfPriceBucket(core::PriceBucket bucket)")));
 }
 
-// P2 问题 8：协议常量（端点、密钥）不得漏进界面层与请求值类型头。
+//  问题 8：协议常量（端点、密钥）不得漏进界面层与请求值类型头。
 void EndpointTest::protocolConstantsStayOutOfUi()
 {
     // 请求值类型头只需要 User-Agent，不该把整张端点表拖进来。

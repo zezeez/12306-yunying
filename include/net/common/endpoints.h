@@ -21,11 +21,11 @@
 #define APPKEY "FFFF0N000000000085DE"
 
 #define LOGINCONFURL BASEURL PUBLICNAME "/login/conf"
-//  获取JSSIONID、route、BipServerOtn cookie
+// 获取JSSIONID、route、BipServerOtn cookie
 #define INITLOGINCOOKIE BASEURL PUBLICNAME "/resources/login.html"
-//  获取REPEAT_SUBMIT_TOKEN/leftTicket串
+// 获取REPEAT_SUBMIT_TOKEN/leftTicket串
 #define INITDC BASEURL PUBLICNAME "/confirmPassenger/initDc"
-//  获取车站名称/拼音信息
+// 获取车站名称/拼音信息
 #define STATIONNAMEURL BASEURL PUBLICNAME "/resources/js/framework/station_name.js?station_version="
 
 #define QUERYTICKETBASEURL BASEURL PUBLICNAME "/leftTicket/queryE"
@@ -102,7 +102,7 @@
 
 // 票类别
 //
-// 过去这里还有一整套枚举值宏（TICKETADULT / PASSENGERADULT / CARDTWO …），
+// 失效场景：这里还有一整套枚举值宏（TICKETADULT / PASSENGERADULT / CARDTWO …），
 // 它们从未被任何代码引用，却是"协议常量泄漏到界面"的典型样本：一旦有界面
 // 代码想用，第一个念头就是 include 本头，于是 URL 与密钥一起进了界面。
 // 现在删掉：需要时按领域定义强类型枚举，不要再从协议头里捡字符串常量。

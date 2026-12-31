@@ -14,7 +14,7 @@ TicketMatrix buildTicketMatrix(const QVector<TrainRowFields> &trains)
     constexpr int kTicketColumns = core::SeatTypeCatalog::kTicketColumns;
 
     // 一次分配：rows * columns 个 int 全部初始化为 kSoldOut。
-    // 未登记显示名的列（如 EYBNUM）因此保持 0，与旧实现逐行初始化的语义一致。
+    // 未登记显示名的列（如 EYBNUM）因此保持 0，与既有实现逐行初始化的语义一致。
     TicketMatrix matrix(trains.size(), kTicketColumns);
     const auto &fields = core::SeatTypeCatalog::namedFields();
     for (int i = 0; i < trains.size(); ++i) {

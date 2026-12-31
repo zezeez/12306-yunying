@@ -184,7 +184,7 @@ int compareVersions(const QString &left, const QString &right)
             return lv < rv ? -1 : 1;
         }
     }
-    // 主版本相同才轮到 rc：旧实现在这里直接返回 0，
+    // 主版本相同才轮到 rc。失效场景：在这里直接返回 0，
     // "0.4.0-rc9" 被当成 "0.4.0"，同号 RC 清单可绕过降级保护。
     const qint64 lrc = rcOrdinal(left);
     const qint64 rrc = rcOrdinal(right);

@@ -123,7 +123,7 @@ int main(int argc, char *argv[])
             continue;
         }
         QHostAddress address;
-        // L-3：拒绝未指定地址（0.0.0.0 / ::），否则连 0.0.0.0:443 等价本机回环。
+        // 拒绝未指定地址（0.0.0.0 / ::），否则连 0.0.0.0:443 等价本机回环。
         if (address.setAddress(arg) && !address.isNull() && !address.isLoopback()
             && !address.isMulticast() && !address.isBroadcast()
             && address != QHostAddress::AnyIPv4 && address != QHostAddress::AnyIPv6) {
@@ -144,7 +144,7 @@ int main(int argc, char *argv[])
     if (!proxy.start(port, addresses)) {
         return 3;
     }
-    // R2-P1-07：listen 真正成功后才输出就绪握手。Controller 解析到它才
+    // listen 真正成功后才输出就绪握手。Controller 解析到它才
     // 把 runtime 置 enabled，避免 started 早于 listen 时连接被拒。
     std::printf("%s %u\n", net::cdn::kReadyToken, static_cast<unsigned>(proxy.serverPort()));
     std::fflush(stdout);

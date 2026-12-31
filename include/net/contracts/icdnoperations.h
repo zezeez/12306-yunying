@@ -22,7 +22,7 @@ public:
     virtual ~ICdnOperations() = default;
 
     virtual void establishAnonymousSession(bool anonymousQuery) = 0;
-    // M-7：done 在网络线程触发，报告配置应用的真实终态（Disabled/ParseError/
+    // done 在网络线程触发，报告配置应用的真实终态（Disabled/ParseError/
     // ProbeFailed/ProbePassed → Applied 或 StartFailed）。可为空——启动恢复等
     // 不关心结果的调用方保持旧行为。
     virtual void applyCdnConfig(bool enabled, int port, const QString &ipText,

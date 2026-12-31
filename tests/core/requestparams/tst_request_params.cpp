@@ -104,7 +104,7 @@ void RequestParamsTest::encodedValueIsNotReEncoded()
     QCOMPARE(params.toString(), QStringLiteral("username=%E5%BC%A0%E4%B8%89%23%2B"));
 }
 
-// 普通值（站名、用户名、日期）由构建器编码：以前这些值原样塞进表单体，
+// 普通值（站名、用户名、日期）由构建器编码。失效场景：这些值原样塞进表单体，
 // 含 '&' '=' ' ' 时会把后面的参数整个吞掉。
 void RequestParamsTest::rawValueIsPercentEncoded()
 {
@@ -157,7 +157,7 @@ void RequestParamsTest::plainTokenSurvivesDecodeBeforePut()
 }
 
 // getQueueCount 的 train_date 是完整日期串（含空格、冒号、中文括号），
-// 必须原样交给 put() 编一次。以前手工拼 %3A/%2B/%E4...，put() 再把 '%'
+// 必须原样交给 put() 编一次。失效场景：手工拼 %3A/%2B/%...，put() 再把 '%'
 // 编成 '%25'，服务端解出 %253A 字面量、日期解析失败 →「系统忙」。
 // C locale 保证星期/月是英文缩写，与 12306 期望一致。
 void RequestParamsTest::trainDateIsEncodedExactlyOnce()

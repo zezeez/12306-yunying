@@ -36,7 +36,7 @@ public slots:
     void showStopStationTable(const QString &title, const core::StopStationTable &stopTable);
 
 signals:
-    // 抢票确认与运行期错误走结果区非模态条，不再 exec() 阻塞界面。
+    // 抢票确认与运行期错误走结果区非模态条，不再 exec 阻塞界面。
     void inlineConfirmationRequested(const QString &title, const QString &question,
                                      FlowPromptStyle style, const FlowConfirmation &onYes);
     void inlineErrorRequested(const QString &title, const QString &message);
@@ -47,8 +47,8 @@ private:
 
     QWidget *m_window = nullptr;
     LoginDialog *m_loginDialog = nullptr;
-    // F31：停靠站表格走模态 exec()，而回包链仍在同一线程的事件循环里推进；
-    // 没有这道闸门时重复回包会叠加嵌套 exec()，关闭一层后还有多层待处理。
+    // 停靠站表格走模态 exec，而回包链仍在同一线程的事件循环里推进；
+    // 没有这道闸门时重复回包会叠加嵌套 exec，关闭一层后还有多层待处理。
     bool m_stopStationDialogOpen = false;
 };
 

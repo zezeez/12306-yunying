@@ -16,7 +16,7 @@
 // 算法本身在三个单元里（train_selector / seat_allocator / submit_formatter）。
 //
 // 它不产出界面文案——措辞由 app 层按 AnalysisEvent 翻译（见
-// app/presentation/analysismessages.h）。过去这里既有中文日志字符串，
+// app/presentation/analysismessages.h）。失效场景：这里既有中文日志字符串，
 // 又有一堆输出参数与全局作用域的 Analysis 类，调用方要同时准备五六个变量
 // 才能问出结果。
 namespace core {
@@ -185,7 +185,7 @@ AnalysisResult analyze(const SelectionSnapshot &snapshot)
                                                                seatTypes);
     applySeatSelection(result, seatSelection);
 
-    // 旧实现即使没选到席别也会生成提交信息（得到空串），调用方据此提示失败。
+    // 失效场景：即使没选到席别也会生成提交信息（得到空串），调用方据此提示失败。
     const SubmitBuild submit = SubmitFormatter::build(snapshot, matrix, trainSelection.index,
                                                       seatSelection.picks);
     result.submit = submit.info;
@@ -287,7 +287,7 @@ CandidateResult analyzeCandidate(const SelectionSnapshot &snapshot, const QStrin
                     trainInfo.secretStr = row[ESECRETSTR];
                     trainInfo.seatType.append(code);
                     // 发现的席别只作为事实返回：调用方在分析结束后统一提交。
-                    // 旧版在这里回调 app/net 写回，同一事实有两条路径。
+                    // 不得在这里回调 app/net 写回，否则同一事实有两条路径。
                     result.discoveredSeatTypes.append(code);
                 }
             }

@@ -69,7 +69,7 @@ protected:
 
 // 邮件发送的会话管理。
 //
-// 旧实现只有一份 SMTP 会话和一份定时器：第二封撞上第一封还在发的时候，
+// 失效场景：只有一份 SMTP 会话和一份定时器：第二封撞上第一封还在发的时候，
 // 会复用同一个会话（协议机正走在半路）并共用一个定时器——第二封被写坏，
 // 先发那封的定时器还会把后发的一起掐掉。
 class MailRequestTest : public QObject
@@ -94,7 +94,7 @@ private slots:
     void ticketedMessageIsRenderedInAppLayer();
     void ticketedMailHtmlEscapesClientData();
 
-    // M35/M36：真实 SettingDialog 构建与非空 NotificationService 信号接线测试。
+    // 真实 SettingDialog 构建与非空 NotificationService 信号接线测试。
     void settingDialogBuildsSevenPagesAndSyncsCategory();
     void settingDialogWireServiceEventsDeliversServiceSignals();
     void cdnNodeDirtyHighlightAndCloseReminderAreConsistent();
@@ -305,7 +305,7 @@ void MailRequestTest::ticketedMessageIsRenderedInAppLayer()
     const QString candidateMessage = app::NotificationService::ticketedMessage(notice, false);
     QVERIFY(candidateMessage.contains(QStringLiteral("CB20261208")));
     QVERIFY(candidateMessage.contains(QStringLiteral("候补订单提交成功")));
-    // PAY-M4：activePay 只影响是否自动打开支付页，不代表支付一定完成（页面可能
+    // activePay 只影响是否自动打开支付页，不代表支付一定完成（页面可能
     // 打开失败）；候补通知无论开关状态都必须保留支付截止提醒，否则用户无感知。
     QVERIFY(app::NotificationService::ticketedMessage(notice, true)
                 .contains(QStringLiteral("尽快完成支付")));

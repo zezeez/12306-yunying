@@ -42,7 +42,7 @@ DoubleListWidget::DoubleListWidget(QWidget *widget): QWidget(widget)
 
     QVBoxLayout *vLayout2 = new QVBoxLayout;
     vLayout2->addStretch();
-    // I85：六枚箭头统一注册 @2x 资源，高分屏下按 DPR 取图。
+    // 六枚箭头统一注册 @2x 资源，高分屏下按 DPR 取图。
     toRightButton = new QPushButton;
     toRightButton->setIcon(app::dpiAwareIcon(QStringLiteral(":/icon/images/arrow_right.png"), 20));
     toRightButton->setToolTip(tr("将选中项加入右侧"));
@@ -91,7 +91,7 @@ DoubleListWidget::DoubleListWidget(QWidget *widget): QWidget(widget)
     toLeftButtonAll->setEnabled(false);
     vLayout2->addWidget(toLeftButtonAll);
 
-    // M20：六枚箭头统一套 #iconButton（紧凑方钮、图标 20px、固定 28×28），
+    // 六枚箭头统一套 #iconButton（紧凑方钮、图标 20px、固定 28×28），
     // 不再走全局 min-width:4em 变成约 79×32 的大按钮。
     for (QPushButton *b : {toRightButton, toLeftButton, upButton, downButton,
                            toRightButtonAll, toLeftButtonAll}) {
@@ -131,7 +131,7 @@ DoubleListWidget::DoubleListWidget(QWidget *widget): QWidget(widget)
     connect(rightListWidget, &QListWidget::currentRowChanged,
             this, &DoubleListWidget::updateMoveEnable);
 
-    // M20：空列表占位文案（直接叠在各自 viewport 上，对鼠标透明不挡点击）与
+    // 空列表占位文案（直接叠在各自 viewport 上，对鼠标透明不挡点击）与
     // 键盘方向键支持（左列 → 加入、右列 ← 移回、右列 Alt+↑/↓ 排序）。
     leftEmptyLabel = new QLabel(tr("暂无可选项目"), leftListWidget->viewport());
     leftEmptyLabel->setObjectName(QStringLiteral("leftEmptyHint"));
@@ -624,7 +624,7 @@ void DoubleListWidget::clearList()
 
 void DoubleListWidget::clearListForced()
 {
-    // H4：注销/会话失效是程序性重置，与用户编辑锁无关。抢票锁定期间必须
+    // 注销/会话失效是程序性重置，与用户编辑锁无关。抢票锁定期间必须
     // 清空上一账号的名单，否则解锁后一次箭头点击就会把旧名单写回模型。
     if (leftListWidget->count()) {
         leftListWidget->setCurrentRow(leftListWidget->count() - 1);
@@ -758,7 +758,7 @@ bool DoubleListWidget::disableEdit() const
 void DoubleListWidget::setDisableEdit()
 {
     isEdit = false;
-    // L60：禁用的六枚箭头按钮与列表在悬停/键盘聚焦时给出锁定原因（Qt 默认可对禁用控件出提示，
+    // 禁用的六枚箭头按钮与列表在悬停/键盘聚焦时给出锁定原因（Qt 默认可对禁用控件出提示，
     // 显式打开 WA_AlwaysShowToolTips 更稳妥），解冻后恢复原提示。
     const QString suffix = tr("（抢票进行中已锁定，停止抢票后可修改）");
     for (QWidget *w : {static_cast<QWidget *>(toLeftButton), static_cast<QWidget *>(toLeftButtonAll),

@@ -24,7 +24,7 @@ namespace net { class QueryProtocolState; }
 // 执行者不反过来认识界面或查票域。
 struct MidStationSelection {
     // 要查的车次：结构化身份。
-    // 以前这里传的是拼出来的描述串，执行者再按空格切开、把"(" 去掉才能
+    // 失效场景：这里传的是拼出来的描述串，执行者再按空格切开、把"(" 去掉才能
     // 还原出车次号与两个站名——展示格式一变就还原错。现在直接给字段。
     QList<core::TrainIdentifyKey> trains;
     QMap<QString, QString> trainNoMap;
@@ -34,10 +34,10 @@ struct MidStationSelection {
 
 // 中间站（站票）查询的唯一执行者。
 //
-// 以前这里有三层包装：MidTrainQuery → MidStationQuery → MidStation，每层都带一份
+// 失效场景：这里有三层包装：MidTrainQuery → MidStationQuery → MidStation，每层都带一份
 // init/start/stop/clear/isEmpty/complete/pause 与 selectedSeatTypes/passengerCount；
 // MidStationQuery 靠 MidTrainQuery* owner 反向指针拿 leftTicketUrl / frozenTrain，
-// 而 MidTrainQuery 又公开 session()/protocolState() 把共享状态的所有权暴露出去。
+// 而 MidTrainQuery 又公开 session/protocolState 把共享状态的所有权暴露出去。
 //
 // 现在三层合成一个类：共享状态用引用显式注入，轮次数据只有一份，
 // 对外只有 start / stop / isComplete 三个方法。
@@ -45,7 +45,7 @@ class MidTrainQuery : public QObject, public net::ProtocolClient
 {
     Q_OBJECT
 public:
-    // B10：通知载荷只有值事实与原始链接；标题/正文/图标由 app 层决定。
+    // 通知载荷只有值事实与原始链接；标题/正文/图标由 app 层决定。
     using PublishNotification =
         std::function<void(const net::MidStationNotice &, const QUrl &)>;
 
@@ -54,8 +54,8 @@ public:
                   PublishNotification publishNotification);
     ~MidTrainQuery() override;
 
-    // 配置并启动：旧版的 clear() / initTrain() / start() 三步收进一次调用，
-    // 调用方不再需要判断「上一轮有没有残留」。
+    // 配置并启动：清理/初始化/启动收进一次调用，
+    // 调用方不需要判断「上一轮有没有残留」。
     void start(const MidStationSelection &selection);
     void stop();
     bool isComplete() const { return m_complete; }
@@ -68,7 +68,7 @@ private:
 
     void queryTimeout();
     int queryTrain(const core::TrainIdentifyKey &trainKey);
-    // P1-7：回包按值携带请求时的身份与代次；迟到回包（代次不符）直接丢弃，
+    // 回包按值携带请求时的身份与代次；迟到回包（代次不符）直接丢弃，
     // 不再读共享 m_currentTrain / m_currentStation 解释，避免站序错配。
     void queryTrainStopStationReply(QNetworkReply *reply,
                                     core::TrainIdentifyKey trainKey, quint64 generation);
@@ -84,9 +84,9 @@ private:
 
     // 一轮开始的整体替换：车次队列、车站队列与完成标记一起归零。
     void reset();
-    // P1-7：每轮递增代次；回包按值校验，stop/reset 后迟到回包被丢弃。
+    // 每轮递增代次；回包按值校验，stop/reset 后迟到回包被丢弃。
     quint64 m_generation = 0;
-    // P1-7：每类请求单飞——上一拍未回包则跳过本拍，避免回包按共享状态错配。
+    // 每类请求单飞——上一拍未回包则跳过本拍，避免回包按共享状态错配。
     bool m_trainInFlight = false;
     bool m_stationInFlight = false;
 

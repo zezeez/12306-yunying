@@ -30,7 +30,7 @@ void CandidateFlowController::queryDiffDateTicketReply(QNetworkReply *reply, con
 CandidateEvent CandidateFlowController::processDiffDateTicketReply(QNetworkReply *reply,
                                                                   const QString &reqDate)
 {
-    // T6：预取回包可能早于 WaitingDiffDate 到达，故允许在 Begin 主链路各态
+    // 预取回包可能早于 WaitingDiffDate 到达，故允许在 Begin 主链路各态
     // 直接缓存；其它阶段（终态等）的迟到回包仍丢弃。
     const auto nowState = state();
     const bool waiting = nowState == CandidateFlowWaitingDiffDate;
@@ -45,7 +45,7 @@ CandidateEvent CandidateFlowController::processDiffDateTicketReply(QNetworkReply
         m_round->prefetchInFlight.removeAll(reqDate);
     }
 
-    // #33：与余票主查询一致，走 replyIsOkDocument + QJsonArray 直读，
+    // 与余票主查询一致，走 replyIsOkDocument + QJsonArray 直读，
     // 不让 data.result/data.map 走 toVariant() 全树转换。
     QVariantMap varMap;
     QJsonDocument doc;
@@ -87,7 +87,7 @@ CandidateEvent CandidateFlowController::processDiffDateTicketReply(QNetworkReply
             logMessage(_("候补跨日期预取失败，稍后重试"));
             return core::orderflow::CandidateEvent::None;
         }
-        // C1：额外日期的瞬时失败按 kRetryDiffDate 预算退避重试，
+        // 额外日期的瞬时失败按 kRetryDiffDate 预算退避重试，
         // 不再直接判 Failed 并误报"有副作用，请核对订单状态"。
         const core::ReplyResult businessCheck = businessReply(
             replyCheck,
@@ -232,7 +232,7 @@ CandidateEvent CandidateFlowController::processCheckFaceReply(QNetworkReply *rep
                 return core::orderflow::CandidateEvent::ExistingOrder;
             }
             // 混合模式下告诉界面：本轮候补已有待支付单、不再继续候补。
-            // R2-L2：额外发 candidateBlocked() 作为会话级稳定事实，让 app 层
+            // 额外发 candidateBlocked() 作为会话级稳定事实，让 app 层
             // 在本次会话余下的查询里不再重复投递 candidateEntry（避免每轮
             // 重复 checkFace/flowTerminated）。只发结束事实，不清「候补购票」
             // 配置——那是用户的持久选择。
@@ -266,7 +266,7 @@ CandidateEvent CandidateFlowController::processCheckFaceReply(QNetworkReply *rep
     } else {
         logMessage(_("候补下单时遇到错误: 用户未登陆"));
         emit candidateFinished(false, config()->candidateSetting.onlyCandidate);
-        // R2-P2-10：reportSessionLost() 经 loginStateLost 同步重入本流程的
+        // reportSessionLost() 经 loginStateLost 同步重入本流程的
         // failIfActive()→终态钩子，m_context 已被清空。此后不能再写 m_context
         // 或再派发事件（失败原因已由 failIfActive 记录）。返回 None 避免把失败
         // 原因写进已清空上下文、也避免对终态流程二次 dispatch。
@@ -372,7 +372,7 @@ CandidateEvent CandidateFlowController::processPassengerInitApiReply(QNetworkRep
     if (s != -1) {
         m[s].truncate(m[s].length() - 1);
         logMessage(_("已选择最接近的可用候补截止时间: %1").arg(m[s]));
-        // 修正结果只落在本轮里，用户配置保持原样：原来的写法是网络线程
+        // 修正结果只落在本轮里，用户配置保持原样。失效场景：错误写法是网络线程
         // 直接改 config，属于跨线程写。它属于轮次暂存，下一轮不会继承。
         round().endMinutesOverride = jzdhDiffSelect[s].toInt();
         return core::orderflow::CandidateEvent::Succeeded;
@@ -432,7 +432,7 @@ CandidateEvent CandidateFlowController::processGetCandidateQueueNumReply(QNetwor
         dInfo.hasUpdate = false;
         m_context.candidateInfo.diffDateTrain.append(dInfo);
     }
-    // T6：直接消费 Begin 阶段已并发预取完成的日期；全部齐备时立即 confirmHB，
+    // 直接消费 Begin 阶段已并发预取完成的日期；全部齐备时立即 confirmHB，
     // 不再为额外日期多等一整轮 leftTicket RTT。
     if (applyDiffDatePrefetchToContext()) {
         return core::orderflow::CandidateEvent::Succeeded;
@@ -520,7 +520,7 @@ CandidateEvent CandidateFlowController::processCandidateQueryQueueReply(QNetwork
     QVariantMap varMap;
     const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
     if (!replyCheck.isOk()) {
-        // 退避重试期间先停掉原来的排队轮询，避免两套计时器同时发同一查询。
+        // 退避重试期间先停掉既有的排队轮询，避免两套计时器同时发同一查询。
         if (replyCheck.isRetryable()) {
             m_strategy.stopPollTimer();
         }

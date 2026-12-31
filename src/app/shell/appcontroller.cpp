@@ -15,7 +15,7 @@
 namespace app {
 namespace {
 
-// N33/M13：失败类别到界面严重程度的映射。纯函数，便于门禁与单测锁定，
+// 失败类别到界面严重程度的映射。纯函数，便于门禁与单测锁定，
 // 界面不再靠中文文案猜严重程度。
 // flowTerminated(Failed) 已是终态事实：会话失效与业务拒绝同样必须按 Error
 // 落常驻失败提示（仅 4 秒 toast 会让未盯着屏幕的用户完全错过失败原因）。
@@ -54,11 +54,11 @@ AppController::AppController(ILoginService *login, IQueryService *query,
     , m_config(config)
     , m_executor(executor)
 {
-    // N28：注销/登录失效是完整会话拆卸点——停抓票定时器、停订单与候补流程。
+    // 注销/登录失效是完整会话拆卸点——停抓票定时器、停订单与候补流程。
     // 这些都是幂等入口，重复触发安全；SessionData 的清理在 net 域 LoginClient
     // 的 logout()/reportSessionLost() 里完成（网络线程独占）。
     //
-    // R2-P0-01：stopTicketFlows() 是网络域入口，首行 requireNetworkThread 在 debug
+    // stopTicketFlows() 是网络域入口，首行 requireNetworkThread 在 debug
     // 下断言中止、release 下静默丢弃。本 lambda 由 loginStateLost/logoutSucceeded
     // 经 AutoConnection（收发跨线程→Queued）投递到 GUI 线程执行，因此必须把网络域
     // 调用再经 executor->post() 投回网络线程，禁止在 GUI 线程直调。
@@ -75,7 +75,7 @@ AppController::AppController(ILoginService *login, IQueryService *query,
     if (m_passenger != nullptr) {
     connect(m_passenger, &IPassengerService::sessionExpired, this, [this]() {
         m_grab->stopGrab();
-        // L49：乘车人刷新等查询侧发现登录失效时，除停抓票外还要清登录会话并广播
+        // 乘车人刷新等查询侧发现登录失效时，除停抓票外还要清登录会话并广播
         // loginStateLost，让 SessionFlow 把登录按钮从“注销”切回未登录态。
         // reportSessionLost() 有 requireNetworkThread 守卫，必须经 executor 投回网络线程。
         if (m_executor != nullptr && m_login != nullptr) {
@@ -85,7 +85,7 @@ AppController::AppController(ILoginService *login, IQueryService *query,
     }
     // 终态事实是唯一的失败入口：订单或候补走到失败终态时各发一次，
     // 失败原因（会话失效/瞬时/业务拒绝/协议错误）由 net 层带出来。
-    // 以前失败信号散落在各个回包解析里，候补侧更是完全没有，
+    // 失效场景：失败信号散落在各个回包解析里，候补侧更是完全没有，
     // 于是人证核验未通过、排队超过余票、重试预算耗尽这些路径
     // 都不通知界面，界面继续抓票。
     connect(m_orderFlow, &IOrderFlowService::flowTerminated, this,
@@ -93,7 +93,7 @@ AppController::AppController(ILoginService *login, IQueryService *query,
                 if (termination.outcome != core::orderflow::FlowOutcome::Failed) {
                     return;
                 }
-                // N33：category/detail 必须有 app 消费者。失败原因按类别分级后
+                // category/detail 必须有 app 消费者。失败原因按类别分级后
                 // 发给 MainWindow，统一落到 toast、日志与状态栏；这里不直接碰 UI，
                 // 仍然只做「事实 → 界面动作」的翻译。
                 if (!termination.detail.isEmpty()) {
@@ -101,7 +101,7 @@ AppController::AppController(ILoginService *login, IQueryService *query,
                     feedback.text = termination.detail;
                     feedback.severity = severityOf(termination.category);
                     feedback.category = termination.category;
-                    // M4：混合模式下候补失败但抓票仍在继续时，不作为终态失败置位，
+                    // 混合模式下候补失败但抓票仍在继续时，不作为终态失败置位，
                     // 界面只提示「候补本轮已跳过」，避免红字「抢票失败」与「抢票中」并存。
                     const bool grabStillRunning = termination.kind == core::orderflow::FlowKind::Candidate
                         && (!termination.config || !termination.config->candidateSetting.onlyCandidate)
@@ -113,7 +113,7 @@ AppController::AppController(ILoginService *login, IQueryService *query,
                     m_grab->stopGrab();
                     return;
                 }
-                // N33：候补失败要不要停抓票，读终止事实自带的本轮冻结快照，
+                // 候补失败要不要停抓票，读终止事实自带的本轮冻结快照，
                 // 不读 m_config 这个可被用户中途改写的实时配置。快照缺失属于
                 // 异常路径，保守停抓票，避免「按新配置继续刷与本轮无关的车次」。
                 const bool onlyCandidate = termination.config
@@ -136,11 +136,11 @@ AppController::AppController(ILoginService *login, IQueryService *query,
             m_candidateSucceeded = false;
         }
     });
-    // R2-L2：混合模式遇到「已有待支付候补订单」是稳定状态，本次会话内不再
+    // 混合模式遇到「已有待支付候补订单」是稳定状态，本次会话内不再
     // 尝试候补；新一轮抓票由上面的 grabStateChanged(true) 复位。
     connect(m_orderFlow, &IOrderFlowService::candidateBlocked, this,
             [this]() { m_candidateSucceeded = true; });
-    // H6：只候补模式遇「已有待支付候补订单」时给出常驻横幅与支付引导；
+    // 只候补模式遇「已有待支付候补订单」时给出常驻横幅与支付引导；
     // 不播成功提示音（没有新兑现），但必须让用户看见那笔待支付单。
     connect(m_orderFlow, &IOrderFlowService::existingPendingCandidateOrder, this, [this]() {
         Q_EMIT pendingCandidateOrderExists();

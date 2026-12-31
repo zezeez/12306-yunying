@@ -14,11 +14,11 @@
 
 namespace core::orderflow {
 
-// dispatch() 的结果。调用方靠它区分三种情况：没有这条边、正常推进、动作失败。
+// dispatch 的结果。调用方靠它区分三种情况：没有这条边、正常推进、动作失败。
 // 动作失败还要再分两种，因为「是否已经收尾」决定了调用方能不能重复清理：
-//   ActionFailedTerminated     动作失败，状态已落到 Failed/Cancelled，终态钩子跑过了；
-//   ActionFailedNoTerminalEdge 动作失败，但该状态没有 Failed 边（如从 Succeeded 开新一轮），
-//                              状态原地不动、钩子没跑，调用方不能当成已收尾。
+// ActionFailedTerminated 动作失败，状态已落到 Failed/Cancelled，终态钩子跑过了；
+// ActionFailedNoTerminalEdge 动作失败，但该状态没有 Failed 边（如从 Succeeded 开新一轮），
+// 状态原地不动、钩子没跑，调用方不能当成已收尾。
 // 返回值带 [[nodiscard]]：丢弃它等于把「事件被忽略」和「动作失败」一起吞掉，
 // 生产代码统一经控制器收口并记录。
 enum class DispatchResult {
@@ -36,7 +36,7 @@ template <typename State, typename Event>
 struct FlowPolicy {
     // 日志里的流程名：订单 / 候补。两种机器的告警要能分辨。
     QString domain;
-    // 四个「非活动」状态：isActive() 由它们推导。
+    // 四个「非活动」状态：isActive 由它们推导。
     State idleState{};
     State succeededState{};
     State failedState{};
@@ -45,9 +45,9 @@ struct FlowPolicy {
     Event noneEvent{};
     // 失败事件：动作失败时走它指向的边；它在终态里被拒绝（迟到的失败不再收尾）。
     Event failedEvent{};
-    // 开新一轮的事件：canBegin() 由它推导。
+    // 开新一轮的事件：canBegin 由它推导。
     Event beginEvent{};
-    // 瞬时失败重试的事件：canRetry() 由它推导。
+    // 瞬时失败重试的事件：canRetry 由它推导。
     Event retryEvent{};
     // 「开新一轮」的事件集合。成功终态没有失败出边，只有指向这些入口的入边
     // 才允许挂动作——那是「开下一轮」的语义，不是普通转移。
@@ -57,10 +57,10 @@ struct FlowPolicy {
 // 通用状态机。转移表在构造期固定，运行期只允许给已有边挂动作，不能再改结构。
 //
 // 三个模板参数分别是状态枚举、事件枚举和本流程的上下文类型：
-//   State    状态枚举（订单用 OrderFlowState，候补用 CandidateFlowState）
-//   Event    事件枚举（订单用 OrderEvent，候补用 CandidateEvent）
-//   Context  边上的动作能读写的数据载体。订单与候补各自一份上下文，
-//            类型上就分开了：订单动作拿不到候补的累积数据，反之亦然。
+// State 状态枚举（订单用 OrderFlowState，候补用 CandidateFlowState）
+// Event 事件枚举（订单用 OrderEvent，候补用 CandidateEvent）
+// Context 边上的动作能读写的数据载体。订单与候补各自一份上下文，
+// 类型上就分开了：订单动作拿不到候补的累积数据，反之亦然。
 template <typename State, typename Event, typename Context>
 class FlowMachine
 {

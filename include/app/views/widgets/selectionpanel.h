@@ -30,7 +30,7 @@ public:
     explicit ElidedLabel(const QString &text = QString(), QWidget *parent = nullptr);
     // 保存全文并按当前宽度重新省略；tooltip 同时保留完整文本（以及 setHint 的说明）。
     void setElidedText(const QString &text);
-    // M21：追加操作说明到 tooltip，不覆盖完整文本（旧代码直接 setToolTip 导致看不到全文）。
+    // 追加操作说明到 tooltip，不覆盖完整文本（失效场景：直接 setToolTip 导致看不到全文）。
     void setHint(const QString &hint);
 
 protected:
@@ -96,7 +96,7 @@ public:
     bool hasTrain(const core::TrainIdentifyKey &trainKey) const;
     void autoAddTrain(const core::TrainChoice &choice);
     void addTrains(const QList<core::TrainChoice> &choices);
-    // L69：用本轮可预订/可见车次整体替换可选集合（保留已选）。
+    // 用本轮可预订/可见车次整体替换可选集合（保留已选）。
     void replaceKnownTrains(const QList<core::TrainChoice> &choices);
     void finishAddingTrains();
     void selectTrain(const core::TrainIdentifyKey &trainKey);
@@ -114,7 +114,7 @@ public:
     // 抢票校验失败时高亮对应行并打开其编辑面板，field 为 passenger/train/seat。
     void focusField(const QString &field);
     void clearFieldErrors();
-    // P1-4：一次标红全部缺失项（fields 同 focusField 的字段命名）。
+    // 一次标红全部缺失项（fields 同 focusField 的字段命名）。
     void markMissing(const QStringList &fields);
 
     // 设置页改了候补/支付开关后由外部调用：清单只重读配置刷新状态文字。

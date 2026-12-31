@@ -51,7 +51,7 @@ bool HttpTransport::requireNetworkThread(const char *entry) const
 QNetworkReply *HttpTransport::send(const net::http::HttpRequest &request,
                                     const ReplyHandler &business)
 {
-    // A4：唯一咽喉的统一闸口。QNAM 不是线程安全的，任何跨线程调用都在此拒绝，
+    // 唯一咽喉的统一闸口。QNAM 不是线程安全的，任何跨线程调用都在此拒绝，
     // 不再依赖每个 ProtocolClient 子类各自记得守卫（新增客户端也能覆盖）。
     if (!requireNetworkThread("send")) {
         return nullptr;
@@ -77,7 +77,7 @@ QNetworkReply *HttpTransport::send(const net::http::HttpRequest &request,
         netRequest.setRawHeader(header.first.toLatin1(), header.second.toLatin1());
     }
 
-    // P3-5：下载reply的收尾（flush+close）与业务handler放在同一个调用栈里，
+    // 下载reply的收尾（flush+close）与业务handler放在同一个调用栈里，
     // 且严格排在handler之前。不能依赖 reply::finished —— Qt 会先派发
     // QNAM::finished（业务handler），此时文件还开着。
     auto fileWriter = std::make_shared<QPointer<net::LimitedFileWriter>>();
@@ -126,7 +126,7 @@ void HttpTransport::attachFileWriter(
     }
     if (!writer->openForWrite()) {
         writer->deleteLater();
-        // T9：不能在 send() 返回前同步 abort()——Qt 会同步派发 finished 并回调
+        // 不能在 send() 返回前同步 abort()——Qt 会同步派发 finished 并回调
         // 业务 handler，此时调用方尚未拿到 reply/handle 身份，终态会被静默丢弃。
         QMetaObject::invokeMethod(reply, [reply]() { reply->abort(); },
                                   Qt::QueuedConnection);
@@ -201,8 +201,8 @@ void HttpTransport::clearAnonymousSession()
 
 void HttpTransport::establishAnonymousSession(bool anonymousQuery)
 {
-    // R2-P2-12：本入口会读写 m_bootstrap 单飞名额与匿名快照，必须在触碰成员前
-    // 先过线程闸口。旧实现把守卫藏在 send() 里：跨线程调用时成员已被改写，
+    // 本入口会读写 m_bootstrap 单飞名额与匿名快照，必须在触碰成员前
+    // 先过线程闸口。失效场景：把守卫藏在 send() 里：跨线程调用时成员已被改写，
     // 而 send() 因闸口返回 nullptr、回调永不触发，single-flight 名额永久卡死。
     if (!requireNetworkThread("establishAnonymousSession")) {
         return;
@@ -248,7 +248,7 @@ void HttpTransport::establishAnonymousSession(bool anonymousQuery)
              }
              logMessage(_("匿名会话引导失败：回包未下发 JSESSIONID，Session 查询会失败关闭"));
          });
-    // R2-P2-12：send() 若未能发起（闸口拒绝/底层错误返回 nullptr），回调永不触发，
+    // send() 若未能发起（闸口拒绝/底层错误返回 nullptr），回调永不触发，
     // 必须在此显式释放 single-flight 名额，否则本次进程再不会重试引导。
     if (bootstrapReply == nullptr) {
         m_bootstrap.release();

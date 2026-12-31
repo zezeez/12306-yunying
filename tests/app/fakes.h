@@ -26,7 +26,7 @@ public:
     int logoutCalls = 0;
     int loginConfCalls = 0;
     int sessionLostCalls = 0;
-    // R2-P0-01：记录 reportSessionLost 实际执行线程，供跨线程验收断言。
+    // 记录 reportSessionLost 实际执行线程，供跨线程验收断言。
     QThread *lastSessionLostThread = nullptr;
     int pauseQrPollingCalls = 0;
     int resumeQrPollingCalls = 0;
@@ -36,9 +36,9 @@ public:
     void getLoginConf() override { ++loginConfCalls; }
     // 测试在界面线程显式回包，避免依赖网络线程时序。
     void emitLoginConf(bool isLogin) { emit loginConfProbed(isLogin); }
-    // A3：模拟登录状态机拒绝探测入口。
+    // 模拟登录状态机拒绝探测入口。
     void emitLoginProbeRejected() { emit loginProbeRejected(); }
-    // F29：模拟探测失败（HTTP/空数据），与 emitLoginConf(false) 明确分开。
+    // 模拟探测失败（HTTP/空数据），与 emitLoginConf(false) 明确分开。
     void emitLoginProbeFailed(const QString &text)
     {
         emit loginProbeFailed(core::FeedbackMessage{text, core::FeedbackSeverity::Error, true});

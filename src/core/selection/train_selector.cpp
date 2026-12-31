@@ -162,7 +162,7 @@ TrainRule TrainSelector::resolveRule(const TrainPrioSetting &prio, std::optional
         return TrainRule::EarliestDeparture;
     }
     // 四条开关一条都没开：回落到「余票充足优先」。
-    // 旧实现里 selectTrain 与 analyze 各走一半——前者判"没选到"，后者回落
+    // 既有实现里 selectTrain 与 analyze 各走一半——前者判"没选到"，后者回落
     // 到余票充足，同一个配置两种结果。现在只有这一条路径。
     return TrainRule::SufficientTicket;
 }
@@ -197,7 +197,7 @@ TrainSelection TrainSelector::select(const SelectionSnapshot &snapshot, const Ti
 
     switch (rule) {
     case TrainRule::SufficientTicket: {
-        // 首选 X/G 或 T/K 与优先时间段。条件把候选全筛掉时，旧实现去掉条件整表
+        // 首选 X/G 或 T/K 与优先时间段。条件把候选全筛掉时，失效场景：去掉条件整表
         // 重扫一遍（goto again）。这里在一遍里同时记两个最优：带条件的与不带
         // 条件的，只在"带条件一个都没选上且确有候选被条件挡掉"时取后者，语义
         // 与原两轮循环一致（含 total==0 不算选中、条件未挡掉就不回落）。
@@ -227,7 +227,7 @@ TrainSelection TrainSelector::select(const SelectionSnapshot &snapshot, const Ti
         int best = bestWithCond;
         int bestCount = bestWithCondCount;
         if (best < 0 && filteredByCondition) {
-            // 条件太紧：等价旧实现去掉条件后的第二轮结果。
+            // 条件太紧：等价于既有语义去掉条件后的第二轮结果。
             best = bestAny;
             bestCount = bestAnyCount;
         }
@@ -246,7 +246,7 @@ TrainSelection TrainSelector::select(const SelectionSnapshot &snapshot, const Ti
         // 按用户勾选的顺序取第一趟够票的车；票不够时按余票最多取。
         QHash<core::TrainIdentifyKey, int> indexByLabel;
         for (int i = 0; i < snapshot.trains.size(); ++i) {
-            // 空行没有身份，别进映射（旧实现会把它算成一个空键）。
+            // 空行没有身份，别进映射（失效场景：会把它算成一个空键）。
             if (snapshot.trains[i].empty()) {
                 continue;
             }

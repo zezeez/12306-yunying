@@ -61,8 +61,8 @@ void fillLocalLoginParams(RequestParams &params, const QString &userName,
 void fillUamLoginParams(RequestParams &params, const QString &userName,
                         const QString &plainPassword)
 {
-    // N26：/passport/web/login 的密码必须与 JS 一致——'@' + SM4-ECB(明文) 后整体
-    // 表单编码（jQuery 会把 '@' 变成 %40、把 base64 的 +/= 转义）。此前发的是明文，
+    // /passport/web/login 的密码必须与 JS 一致——'@' + SM4-ECB(明文) 后整体
+    // 表单编码（jQuery 会把 '@' 变成 %40、把 base64 的 +/= 转义）。发明文
     // 既不符合契约也永远拿不到 result_code==0。
     params.put(QStringLiteral("sessionId"), QString());
     params.put(QStringLiteral("sig"), QString());
@@ -85,7 +85,7 @@ void fillSmsLoginParams(RequestParams &params, const QString &userName,
     params.put(QStringLiteral("checkMode"), QStringLiteral("0"));
     params.put(QStringLiteral("randCode"), smsCode);
     params.put(QStringLiteral("username"), userName);
-    // N26：无论走本地 loginAysnSuggestKF 还是 UAM /passport/web/login，
+    // 无论走本地 loginAysnSuggestKF 还是 UAM /passport/web/login，
     // JS 对密码都是 '@' + SM4-ECB(明文) 再整体表单编码，两条链路一致。
     params.put(QStringLiteral("password"), Encoded(encodedLocalPassword(plainPassword)));
     params.put(QStringLiteral("appid"), kAppId);

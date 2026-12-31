@@ -41,7 +41,7 @@ namespace app {
 // 车票查询条件那一行：出发站、到达站、换站、日期、查询、余票/票价切换。
 //
 // 站名到三字码的解析、条件写回配置、以及"条件变了要清空已选车次"的判定都收在这里，
-// 主窗口只接 queryRequested() 去发网络请求。补全器由 installCompleters() 注入，
+// 主窗口只接 queryRequested 去发网络请求。补全器由 installCompleters 注入，
 // 面板本身不认识网络层：日志与命令都由主窗口转发。
 class QueryPanel : public QObject
 {
@@ -68,12 +68,12 @@ public:
     // 查询/抢票前强制提交编辑框中尚未 editingFinished 的站名，返回两站是否
     // 都已解析成功（码非空；目录未就绪时不算错误）。避免按旧站名执行。
     bool commitStationEdits();
-    // 查询、F5、Ctrl+Enter、抢票、候补的统一入口：提交编辑 + 校验出发/到达站
+    // 查询、Ctrl+Enter、抢票、候补的统一入口：提交编辑 + 校验出发/到达站
     // 以及三字码是否已就绪；失败时就地显示可见错误并返回 false。
     bool prepareQueryCondition(bool commitEdits = true);
     // 出发/到达站输入框或补全弹层是否处于编辑中（自动刷新跳过本拍）。
     bool isEditingStation() const;
-    // M9：输入框文本与已提交模型不一致，或仍有未解决的站名校验错误时为真。
+    // 输入框文本与已提交模型不一致，或仍有未解决的站名校验错误时为真。
     bool hasUncommittedStationDraft() const;
     // 站名目录异步就绪后重解析两站三字码并清除"目录未就绪"类旧提示。
     void refreshStationCodesFromDirectory();
@@ -94,7 +94,7 @@ public:
     void showValidationError(const QString &message, QWidget *field = nullptr,
                              bool focusField = false);
     void clearValidationError();
-    // L3：仅当错误属于指定字段时清除，避免改日期或提交另一站清掉无效文本的红框。
+    // 仅当错误属于指定字段时清除，避免改日期或提交另一站清掉无效文本的红框。
     void clearValidationErrorFor(QWidget *field);
     // 自动刷新：开关与间隔由主窗口持久化，面板只负责呈现与发意图。
     void setAutoRefresh(bool enabled, int seconds);
@@ -114,7 +114,7 @@ signals:
     void autoRefreshChanged(bool enabled, int seconds);
     // 出发站/到达站/日期发生变化：主窗口据此清空已选车次并重新查询中间站。
     void selectionChanged();
-    // M10：车站目录就绪补齐三字码，仅刷新派生码，不得触发清表。
+    // 车站目录就绪补齐三字码，仅刷新派生码，不得触发清表。
     void codesResolved();
     // 手动提交校验失败时请求一条简短 Toast（主窗口统一负责 Toast 呈现与队列）。
     void validationToastRequested(const QString &message);

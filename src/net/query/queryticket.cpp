@@ -89,9 +89,9 @@ void QueryTicket::leftTicketInitReply(QNetworkReply *reply)
         }
     }
 
-    // 本地缓存分支此前在网络线程读盘并把正文交给同步解析，与远端分支的
-    // QtConcurrent 卸载路径不一致。现在只把路径交给支撑域，读盘 + 整表解析
-    // 都在工作线程完成；回包线程只做一次 exists() 判断。
+    // 本地缓存分支只把路径交给支撑域，读盘 + 整表解析都在工作线程完成，
+    // 与远端分支的 QtConcurrent 卸载路径保持一致；回包线程只做一次 exists() 判断，
+    // 不得在网络线程同步读盘解析。
     const QString stationFile = sessionData.stationNameFilePath();
     if (!QFile::exists(stationFile)) {
         if (m_requestStationNames) {
@@ -104,7 +104,7 @@ void QueryTicket::leftTicketInitReply(QNetworkReply *reply)
 
 namespace {
 
-// m_ticketQueryState 的三个取值。A2 后正常路径由 app 侧控制器占位，net 这里
+// m_ticketQueryState 的三个取值。 后正常路径由 app 侧控制器占位，net 这里
 // 只从 Idle 收到投递后转 InFlight；Claimed 仅保留给 net 自测/直调路径。
 enum TicketQueryState : int {
     TicketQueryIdle = 0,
@@ -116,7 +116,7 @@ enum TicketQueryState : int {
 
 bool QueryTicket::requireNetworkThread(const char *entry) const
 {
-    // M1/A6：统一委托 ProtocolClient 基类守卫（debug 断言 + release 拒绝/日志），
+    // 统一委托 ProtocolClient 基类守卫（debug 断言 + release 拒绝/日志），
     // 保持与 PayClient/LoginClient/SupportClient 同一口径。
     return ProtocolClient::requireNetworkThread(this, entry, "QueryTicket");
 }
@@ -137,7 +137,7 @@ void QueryTicket::queryTicket(const core::analysis::AnalysisRequest &input)
 
     // 单飞：轮询间隔可能短于一次慢请求，叠加的请求会让旧结果覆盖新结果，
     // 也容易被 12306 限流。上一轮没回来就跳过这一拍。
-    // A2 后正常路径从 Idle 直接转 InFlight；Claimed 兼容 net 自测的直调路径。
+    //  后正常路径从 Idle 直接转 InFlight；Claimed 兼容 net 自测的直调路径。
     int expected = TicketQueryClaimed;
     if (!m_ticketQueryState.compare_exchange_strong(
             expected, TicketQueryInFlight, std::memory_order_acq_rel)) {
@@ -173,7 +173,7 @@ void QueryTicket::queryTicket(const core::analysis::AnalysisRequest &input)
     headers.append(std::pair<QString, QString>("Cache-Control", "no-cache"));
     HttpRequest request = HttpRequest::query(url, headers,
                                              net::http::queryCookieScope(uc.anonymousQuery));
-    // T5：抢票轮询按节拍收紧空闲传输超时，避免黑洞节点占住单飞名额满 10s。
+    // 抢票轮询按节拍收紧空闲传输超时，避免黑洞节点占住单飞名额满 10s。
     if (input.transferTimeoutMs > 0) {
         request.transferTimeoutMs = input.transferTimeoutMs;
     }
@@ -246,7 +246,7 @@ void QueryTicket::queryTicketReply(const TicketQueryContextPtr &ctx, QNetworkRep
                                                replyCheck.isRetryable()});
         return;
     }
-    //qDebug() << varMap;
+    // qDebug() << varMap;
 
     bool status = varMap[QStringLiteral("status")].toBool();
     if (!status) {
@@ -257,8 +257,8 @@ void QueryTicket::queryTicketReply(const TicketQueryContextPtr &ctx, QNetworkRep
                              core::FeedbackMessage{messages[0], core::FeedbackSeverity::Error,
                                                    true});
         } else {
-            // R2-L3/F06：status=false 且 messages 为空时也必须发终态事实。
-            // 旧实现只在 messages 非空时发 queryFailed，空消息时界面保持"查询中"
+            // status=false 且 messages 为空时也必须发终态事实。
+            // 失效场景：只在 messages 非空时发 queryFailed，空消息时界面保持"查询中"
             // 直到 15s 看门狗误报超时。这里给出默认文案，立即清忙态。
             emit queryFailed(ctx->input.generation,
                              core::FeedbackMessage{_("余票查询未成功，请重试"),
@@ -308,7 +308,7 @@ void QueryTicket::queryTicketReply(const TicketQueryContextPtr &ctx, QNetworkRep
         const QVector<core::Passenger> passengers = sessionData.passengers();
         request.ticketSnapshot.context.allPassengers = passengers;
         request.candidateSnapshot.context.allPassengers = passengers;
-        // A5：只记录 Analyse（analyzeBatch）本身的耗时；解析、选行与快照补齐
+        // 只记录 Analyse（analyzeBatch）本身的耗时；解析、选行与快照补齐
         // 不计入。守卫在该作用域末尾析构，超过 10ms 经 LogBus 告警。
         {
             net::ProcessLatencyGuard latency(logBus(),
@@ -343,7 +343,7 @@ void QueryTicket::queryTrainStopStation(const QList<QString> &args, enum QUERYTY
     argsStr = _("?train_no=%1&from_station_telecode=%2&to_station_telecode=%3&depart_date=%4")
                .arg(args[0], args[1], args[2], args[3]);
     url.setUrl(_(QEURYTRAINSTOPSTATION) + argsStr);
-    // R2-P2-10：冻结本通道代次，迟到回包在入口按 serial 丢弃。
+    // 冻结本通道代次，迟到回包在入口按 serial 丢弃。
     const quint64 serial = m_stopStation.begin();
     http().send(HttpRequest::get(url, queryType), [this, serial](QNetworkReply *reply_) {
         queryTrainStopStationReply(reply_, serial);
@@ -359,8 +359,8 @@ void QueryTicket::queryTrainStopStationReply(QNetworkReply *reply, quint64 seria
     const core::ReplyResult replyCheck = http().replyIsOk(reply, varMap);
     if (!replyCheck.isOk())
     {
-        // P1-18：失败也是事实。此前这里直接 return，界面一直停在"查看经停"
-        // 的静默态，既没有加载态也没有错误提示。带简短原因发出去，由界面
+        // 失败也是事实，不得静默 return：否则界面一直停在"查看经停"的
+        // 静默态，既没有加载态也没有错误提示。带简短原因发出去，由界面
         // 决定是否提示；detail 已经是安全的短说明，不含响应体/凭据。
         const QString reason = replyCheck.detail.isEmpty()
             ? _("停靠站查询失败")
@@ -368,7 +368,7 @@ void QueryTicket::queryTrainStopStationReply(QNetworkReply *reply, quint64 seria
         emit stopStationFailed(reason);
         return;
     }
-    //qDebug() << varMap;
+    // qDebug() << varMap;
 
     enum QUERYTYPE queryType = static_cast<enum QUERYTYPE>(reply->request().attribute(QNetworkRequest::User).toInt());
     // 中间站（经停分析）的请求现在由 MidTrainQuery 自己发、自己收，

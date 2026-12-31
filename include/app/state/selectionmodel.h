@@ -35,7 +35,7 @@ struct SelectionSnapshot
 // 界面层「用户当前选了什么」的唯一来源。
 //
 // 对话框只渲染这份模型、只通过这里的方法改它；查询条件变化时由服务
-// 显式清空车次相关状态并广播 changed()，不再依赖列表控件的计数信号。
+// 显式清空车次相关状态并广播 changed，不再依赖列表控件的计数信号。
 class SelectionModel : public QObject
 {
     Q_OBJECT
@@ -66,7 +66,7 @@ public slots:
                    const QSet<core::TrainIdentifyKey> &trainSet);
     // 一次加入一趟可选车次：展示文本与车次号映射同时进来。
     void addKnownTrain(const core::TrainChoice &choice);
-    // L69：按本轮 listable 结果整体替换可选车次集合，剔除已不在结果中的旧候选，
+    // 按本轮 listable 结果整体替换可选车次集合，剔除已不在结果中的旧候选，
     // 不改动已选集合（本轮消失的已选车次保留并在视图标灰“本轮无此车次”）。
     void replaceKnownTrains(const QList<core::TrainChoice> &choices);
     void selectTrains(const QList<core::TrainIdentifyKey> &keys);

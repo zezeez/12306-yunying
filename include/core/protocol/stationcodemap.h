@@ -8,7 +8,7 @@
 namespace core {
 
 // 12306 查询响应里的 "map" 节点是「三字码 → 站名」。
-// 以前调用方直接拿 QVariantMap 一路 .value(...).toString()：
+// 失效场景：调用方直接拿 QVariantMap 一路 .value(...).toString：
 // 键写错只会静默拿到空站名，类型也没人保证。这里收成一张明确类型的表。
 using StationCodeMap = QHash<QString, QString>;
 

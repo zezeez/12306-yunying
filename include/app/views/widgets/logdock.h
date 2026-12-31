@@ -64,7 +64,7 @@ private slots:
     void onBusMessage(const QDateTime &timestamp, const QString &text, int level);
     // 全部/只看错误/只看抢票 + 关键字搜索，重放已缓存的日志行。
     void applyLogFilter();
-    // #3：搜索框输入防抖到期后才重放日志（150–250ms）。
+    // 搜索框输入防抖到期后才重放日志（150–250ms）。
     void onSearchDebounced();
 
 private:
@@ -76,9 +76,9 @@ private:
     // 无效颜色表示普通日志：不写字符格式，跟随 QPlainTextEdit 的主题色。
     void recordLine(const QString &line, const QColor &color = QColor(), int level = 0);
     bool lineMatchesFilter(const QString &line, int level) const;
-    // P1-36：过滤后刷新"显示 N / 5000"计数与"没有匹配"占位。
+    // 过滤后刷新"显示 N / 5000"计数与"没有匹配"占位。
     void refreshFilterFeedback();
-    // #3：缓存当前筛选类别与规范化关键字，避免每行重复 tr()/trimmed()。
+    // 缓存当前筛选类别与规范化关键字，避免每行重复 tr/trimmed。
     void refreshFilterState();
 
     QPlainTextEdit *m_browser = nullptr;
@@ -87,24 +87,24 @@ private:
     LineChartView *m_latencyChart = nullptr;
     QComboBox *m_filterCb = nullptr;
     QLineEdit *m_searchLe = nullptr;
-    QLabel *m_countLabel = nullptr;    // P1-36：显示 N / 5000 条
-    QLabel *m_filterEmptyLabel = nullptr;  // L58：零命中覆盖层（不进文档，不污染复制）
+    QLabel *m_countLabel = nullptr;    // 显示 N / 5000 条
+    QLabel *m_filterEmptyLabel = nullptr;  // 零命中覆盖层（不进文档，不污染复制）
     QTimer *m_searchDebounce = nullptr;
-    // T9：满 5000 块头部淘汰时，逐行全量重扫改为去抖一次；记录上次已应用的选区避免无谓重绘。
+    // 满 5000 块头部淘汰时，逐行全量重扫改为去抖一次；记录上次已应用的选区避免无谓重绘。
     QTimer *m_highlightDebounce = nullptr;
     QTimer *m_historyTitleTimer = nullptr;
     QPushButton *m_historyExportPb = nullptr;
     bool m_highlightDirty = false;
     QList<QTextEdit::ExtraSelection> m_appliedSelections;
-    // T10：过滤状态未变时跳过整表重放。
+    // 过滤状态未变时跳过整表重放。
     bool m_filterAppliedOnce = false;
     QString m_appliedFilterMode;
     QString m_appliedFilterKeyword;
     void refreshHistoryDialogTitle();
-    // L58：参照 LineChartView::refreshEmptyState 的过滤零命中覆盖层定位与显隐。
+    // 参照 LineChartView::refreshEmptyState 的过滤零命中覆盖层定位与显隐。
     void positionFilterEmptyLabel();
     void exportTextToFile(const QString &defaultName, const QString &content, QWidget *parentWidget);
-    // I83：搜索命中用 ExtraSelection 高亮，不改写行文本/字符格式。
+    // 搜索命中用 ExtraSelection 高亮，不改写行文本/字符格式。
     void applySearchHighlights(bool fullScan);
     // 追加行时只安排一次合并扫描，避免每行对全部选区 setExtraSelections（O(n²)）。
     void scheduleSearchHighlight();
@@ -112,7 +112,7 @@ private:
     QList<QTextEdit::ExtraSelection> m_extraSelections;
     int m_highlightedPos = 0;
 
-    // #3：缓存的筛选状态（refreshFilterState 更新）。
+    // 缓存的筛选状态（refreshFilterState 更新）。
     QString m_filterMode;
     QString m_filterKeyword;
     QString m_grabWords[2];
@@ -121,7 +121,7 @@ private:
     // 用 deque：超过上限时从头弹出行是 O(1)，QVector::remove(0, n) 要搬移整段。
     std::deque<LogEntry> m_logEntries;
     int m_shownCount = 0;   // 当前筛选命中数（由增删行增量维护，不数文档块）
-    // #3：历史窗口隐藏期间只累积行，打开时一次性渲染，避免后台逐行排版。
+    // 历史窗口隐藏期间只累积行，打开时一次性渲染，避免后台逐行排版。
     std::deque<std::pair<QString, QColor>> m_pendingHistory;
     std::function<bool()> m_isFlowBusy;
     bool m_showQueueLag = false;

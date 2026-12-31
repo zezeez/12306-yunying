@@ -108,7 +108,7 @@ void GrabSettingsPage::build(QTabWidget *tab)
     hlayout->addWidget(timeEdit);
     hlayout->addStretch();
     vlayout1->addLayout(hlayout);
-    // M6：排队/抢票中的定时设置锁定提示。
+    // 排队/抢票中的定时设置锁定提示。
     m_fixedTimeLockHint = new QLabel;
     m_fixedTimeLockHint->setObjectName(QStringLiteral("grabLockHint"));
     m_fixedTimeLockHint->setWordWrap(true);
@@ -119,7 +119,7 @@ void GrabSettingsPage::build(QTabWidget *tab)
     autoFrozenCb->setToolTip(tr("为防止频繁的无效提交，遇到订单提交失败时（缓存或其它原因）\n"
                                 "冻结该车次在指定的时间内不再提交，谨慎关闭这项功能"));
     QSpinBox *frozenSb = new QSpinBox;
-    frozenSb->setKeyboardTracking(false); // #6：逐键提交会写配置并触发刷新
+    frozenSb->setKeyboardTracking(false); // 逐键提交会写配置并触发刷新
     frozenSb->setMinimum(30);
     frozenSb->setMaximum(3600);
     frozenSb->setValue(setting.value(core::kGrabSettingFrozenSeconds, 120).value<int>());
@@ -198,7 +198,7 @@ void GrabSettingsPage::build(QTabWidget *tab)
         setting.setValue(core::kGrabSettingGrabMode, int(ECUSTOM));
         sbox->setEnabled(checked);
     });
-    //vlayout1->addWidget(rb);
+    // vlayout1->addWidget(rb);
     btnGroup->addButton(customRb);
 
     sbox->setMinimum(1);
@@ -238,7 +238,7 @@ void GrabSettingsPage::build(QTabWidget *tab)
     hlayout1->addWidget(sbox);
     hlayout1->addStretch();
     vlayout1->addLayout(hlayout1);
-    // M28：抢票增开列车属于“车次/范围”而非“刷票模式”，移出刷票分组并标明作用域。
+    // 抢票增开列车属于“车次/范围”而非“刷票模式”，移出刷票分组并标明作用域。
     QCheckBox *acceptNewTrainCB = new QCheckBox(tr("接受增开列车（抢票）"));
     acceptNewTrainCB->setObjectName(QStringLiteral("grabAcceptNewTrainCb"));
     acceptNewTrainCB->setToolTip(tr("仅在抢票流程中接受增开列车（grab_setting/accept_new_train）。\n"
@@ -246,7 +246,7 @@ void GrabSettingsPage::build(QTabWidget *tab)
                                     "勾选后在右侧时段内接受增开车。"));
 
     QSpinBox *sbox1 = new QSpinBox;
-    sbox1->setKeyboardTracking(false); // #6：逐键提交会写配置并触发刷新
+    sbox1->setKeyboardTracking(false); // 逐键提交会写配置并触发刷新
     sbox1->setMinimum(0);
     sbox1->setMaximum(23);
     QLabel *label = new QLabel(tr("点 - "));
@@ -468,7 +468,7 @@ void GrabSettingsPage::build(QTabWidget *tab)
     silentCarLayout->addWidget(silentCarDefaultRb);
     silentCarLayout->addWidget(silentCarPreferRb);
     silentCarLayout->addWidget(silentCarAvoidRb);
-    // M29：不分配静音车厢可能导致购票失败的警示常驻可见，不只藏在 tooltip。
+    // 不分配静音车厢可能导致购票失败的警示常驻可见，不只藏在 tooltip。
     QLabel *silentCarHint = new QLabel;
     silentCarHint->setObjectName(QStringLiteral("settingsHint"));
     silentCarHint->setWordWrap(true);

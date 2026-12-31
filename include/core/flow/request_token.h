@@ -6,8 +6,8 @@
 
 namespace core::flow {
 
-// 统一代次：发起时取 token()，回包入口用 isCurrent(token) 判活，
-// 取消/重开用 invalidate() 作废全部在途回包。三件套只有这一个实现，
+// 统一代次：发起时取 token，回包入口用 isCurrent(token) 判活，
+// 取消/重开用 invalidate 作废全部在途回包。三件套只有这一个实现，
 // 网络域不再各自手写 quint64 serial / generation。
 //
 // 用原子是为了让「界面线程取消 + 网络线程回包」的竞态有确定的先后：

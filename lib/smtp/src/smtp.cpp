@@ -131,7 +131,7 @@ const char MimeTypes[][2][128] =
 
 std::string fileBasename(const std::string path) 
 {
-    std::string filename = path.substr(path.find_last_of("/\\") + 1);//解析出文件名字
+    std::string filename = path.substr(path.find_last_of("/\\") + 1);// 解析出文件名字
     return filename;
 }
 
@@ -153,10 +153,10 @@ std::string getFileContents(const char *filename)
         return "";
     }
 }
-//获取文件的后缀名 如xxx.jpg 获取的是jpg
+// 获取文件的后缀名 如xxx.jpg 获取的是jpg
 std::string GetFileExtension(const std::string& FileName)
 {
-    if (FileName.find_last_of(".") != std::string::npos)        //find_last_of逆向查找在原字符串中最后一个与指定字符串（或字符）中的某个字符匹配的字符，返回它的位置。若查找失败，则返回npos。
+    if (FileName.find_last_of(".") != std::string::npos)        // find_last_of逆向查找在原字符串中最后一个与指定字符串（或字符）中的某个字符匹配的字符，返回它的位置。若查找失败，则返回npos。
         return FileName.substr(FileName.find_last_of(".") + 1);
     return "";
 }
@@ -170,7 +170,7 @@ const char* GetMimeTypeFromFileName(char* szFileExt)
             return MimeTypes[i][1];
         }
     }
-    return MimeTypes[0][1];   //if does not match any,  "application/octet-stream" is returned
+    return MimeTypes[0][1];   // if does not match any,  "application/octet-stream" is returned
 }
 
 std::string base64Encode(char const* origSigned, size_t origLength)
@@ -219,7 +219,7 @@ std::string base64Encode(char const* origSigned, size_t origLength)
 }
 
 namespace {
-// R2-P3-02：RFC 2045 要求 base64 正文每行不超过 76 字符。长行会被部分服务器
+// RFC 2045 要求 base64 正文每行不超过 76 字符。长行会被部分服务器
 // 拒绝或截断，按 76 折行并加 CRLF。
 std::string foldBase64(const std::string &encoded)
 {
@@ -251,7 +251,7 @@ void SmtpEmail::reportDiagnostic(const QString &message) const
 
 std::string SmtpEmail::getEmailBody()
 {
-    //设定邮件的发送者名称、接收者名称、邮件主题，邮件内容。
+    // 设定邮件的发送者名称、接收者名称、邮件主题，邮件内容。
     std::ostringstream message;
     if (emailQueue.empty())
         return "";
@@ -291,12 +291,12 @@ std::string SmtpEmail::getEmailBody()
     message << "--Separator_ztq_111\r\n";
     message << "Content-Type: " << "text/html" << "; charset=\"" << info.charset << "\"\r\n";
     message << "Content-Transfer-Encoding: base64\r\n";
-    message << "\r\n";                  //此处要加，不然邮件正文无内容
+    message << "\r\n";                  // 此处要加，不然邮件正文无内容
     encode = base64Encode(info.message.c_str(), info.message.length());
     message << foldBase64(encode);
     message << "\r\n";
     message << "--Separator_ztq_111--\r\n";
-    //---------------------文件部分处理--------------------------------------
+    // ---------------------文件部分处理--------------------------------------
 
     for (auto &item : info.attachment)
     {
@@ -316,12 +316,12 @@ std::string SmtpEmail::getEmailBody()
             message << "Content-Type: " << mimetype << "; name=\"" << filename << "\"\r\n";
             message << "Content-Transfer-Encoding: base64\r\n";
             message << "Content-Disposition: attachment; filename=\"" << filename << "\"\r\n\r\n";
-            message << foldBase64(fileContext);        //把读取到的文件内容以二进制形式发送
+            message << foldBase64(fileContext);        // 把读取到的文件内容以二进制形式发送
             message << "\r\n";
         }
     }
-    //-----------------------------------------------------------
-    // R2-P3-02：multipart/mixed 容器必须有结束边界，否则邮件结构不完整，
+    // -----------------------------------------------------------
+    // multipart/mixed 容器必须有结束边界，否则邮件结构不完整，
     // 部分客户端会把附件当成正文的一部分或判定 MIME 损坏。
     message << "--Separator_ztq_000--\r\n";
     message << "\r\n.\r\n";
@@ -438,7 +438,7 @@ SmtpEmail::SmtpEmail(QObject *parent) : SmtpBase(parent)
             emailQueue.pop();
             isSuccess  = true;
         }
-        //enum SMTPSTATUS status = emailQueue.empty() ? EINIT : EHELO;
+        // enum SMTPSTATUS status = emailQueue.empty() ? EINIT : EHELO;
         enum SMTPSTATUS status = EHELO;
         std::string command = emailQueue.empty() ? "QUIT\r\n" : "ehlo EmailService\r\n";
         return std::pair<enum SMTPSTATUS, std::string>(status, command);
@@ -494,13 +494,13 @@ int SmtpEmail::sendEmail(const std::string& from, const std::string& passwd, con
     info.sender = from;
     info.password = passwd;
     info.senderEmail = from;;
-    //info.recipientEmail = item;
-    //info.recvList = std::move(vecTo);
+    // info.recipientEmail = item;
+    // info.recvList = std::move(vecTo);
     info.recvList = vecTo;
     info.subject = subject;
     info.message = strMessage;
     info.attachment = attachment;
-    //info.ccEmail = std::move(ccList);
+    // info.ccEmail = std::move(ccList);
     info.ccEmail = ccList;
     emailQueue.push(info);
 
@@ -511,7 +511,7 @@ std::pair<enum SMTPSTATUS, std::string> SmtpEmail::smtpProtocolRun(const std::st
 {
     std::pair<enum SMTPSTATUS, std::string> ret;
     if (input.length() < 3) {
-        // R2-P3-02：不足 3 字节不是合法应答，走 EQUIT 但必须给出错误，
+        // 不足 3 字节不是合法应答，走 EQUIT 但必须给出错误，
         // 否则上层只看到状态切换却拿不到失败原因，错误被静默吞掉。
         error = "Incomplete SMTP reply";
         ret = nextStatus[EQUIT]();
@@ -634,7 +634,7 @@ void SimpleSmtpEmail::disconnect()
 
 bool SimpleSmtpEmail::takeCompleteReply(std::string &replyOut)
 {
-    // R2-P3-02：SMTP 应答由一行或多行组成；续行形如 "250-..."，末行形如 "250 ..."。
+    // SMTP 应答由一行或多行组成；续行形如 "250-..."，末行形如 "250 ..."。
     // 只有凑齐"末行（第 4 字节为空格，或整行不足 4 字节）"才算一条完整应答。
     // 逐行扫描，支持一次 readAll 到来多行、以及一行被拆成多次 readyRead。
     int consumed = 0;
@@ -669,7 +669,7 @@ void SimpleSmtpEmail::readyRead()
         sslSocket->readAll();
         return;
     }
-    // R2-P3-02：先攒缓冲，逐条取出完整应答（含续行）再驱动状态机。
+    // 先攒缓冲，逐条取出完整应答（含续行）再驱动状态机。
     rxBuffer.append(sslSocket->readAll());
     std::string reply;
     while (takeCompleteReply(reply)) {
@@ -710,7 +710,7 @@ void SimpleSmtpEmail::readyRead()
 
 void SimpleSmtpEmail::socketError()
 {
-    // 连接失败/中断必须说出来：这里原来是空的，错误被完全吞掉——
+    // 连接失败/中断必须说出来：这里失效场景：是空的，错误被完全吞掉——
     // 用户只能等到超时，还不知道原因。
     //
     // 服务器正常收完信后会断开，那属于"会话结束"，不是失败：

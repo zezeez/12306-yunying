@@ -12,7 +12,7 @@
 #include <type_traits>
 #include <vector>
 
-// M4：假计时器验证 core 只能通过注入接口排期，不认识 QTimer。
+// 假计时器验证 core 只能通过注入接口排期，不认识 QTimer。
 class RecordingTimer : public core::orderflow::FlowTimer
 {
 public:
@@ -590,7 +590,7 @@ void OrderFlowTest::submitCommandDroppedWhenBusy()
 
 // whatsSelect（12306 的「本轮选了乘车人」标记）必须反映本轮真实选择。
 //
-// 以前这个值读 GrabTicketSetting 里两个从不写入的死字段，于是"账号里有
+// 失效场景：这个值读 GrabTicketSetting 里两个从不写入的死字段，于是"账号里有
 // 受让人"时恒为 false，下单参数与真实选择无关。现在由本轮冻结的命令回答：
 // 提交串里有乘车人才算选了乘车人；命令被冻结后也不会被下一份回包改掉。
 void OrderFlowTest::whatsSelectFollowsRoundSelection()
@@ -748,7 +748,7 @@ void OrderFlowTest::strategyOwnsRetryBudget()
     QCOMPARE(custom.delayMs(10), 500);
 }
 
-// M4：core 层不创建 QTimer，排期/停止都走注入的 FlowTimer 接口。
+// core 层不创建 QTimer，排期/停止都走注入的 FlowTimer 接口。
 void OrderFlowTest::strategyUsesInjectedTimer()
 {
     using namespace core::orderflow;
@@ -783,7 +783,7 @@ void OrderFlowTest::strategyUsesInjectedTimer()
     QVERIFY(!strategy.hasPollTimer());
 }
 
-// T7：waitTime==-1 已确认出票并拿到 orderId 时直接 Completed→成功终态，
+// waitTime==-1 已确认出票并拿到 orderId 时直接 Completed→成功终态，
 // 不再串行等只用于日志/对账的 resultOrderForDcQueue 空回执。
 void OrderFlowTest::waitingQueueCompletedSkipsResultRound()
 {
@@ -803,7 +803,7 @@ void OrderFlowTest::waitingQueueCompletedSkipsResultRound()
     QVERIFY(!flow.isActive());
 }
 
-// T8：排队轮询表在首拍触发后立即停表，等回包再重排（回包驱动单飞）。
+// 排队轮询表在首拍触发后立即停表，等回包再重排（回包驱动单飞）。
 void OrderFlowTest::pollTimerStopsAfterFirstTick()
 {
     using namespace core::orderflow;
@@ -822,7 +822,7 @@ void OrderFlowTest::pollTimerStopsAfterFirstTick()
     QVERIFY(!strategy.hasPollTimer());
 }
 
-// B6：瞬时失败进入重试时，同一阶段只能留一个在途计时器。
+// 瞬时失败进入重试时，同一阶段只能留一个在途计时器。
 // 第二次排期必须撤掉第一次的重试表；失败分流还会先撤掉轮询表（由门禁锁定），
 // 避免 status==-1 / data.isEmpty() 这类分支出现双计时器并跑。
 void OrderFlowTest::retrySchedulingKeepsSingleInFlightTimer()

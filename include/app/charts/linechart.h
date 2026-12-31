@@ -30,7 +30,7 @@ public:
     int averageDelayMs() const;
 
 public slots:
-    // M7：内嵌进日志 dock 时图表是子控件（!isWindow()），Esc 不得走 QDialog::reject() 隐藏图表。
+    // 内嵌进日志 dock 时图表是子控件（!isWindow()），Esc 不得走 QDialog::reject() 隐藏图表。
     void reject() override;
 
 protected:
@@ -38,11 +38,11 @@ protected:
     void keyPressEvent(QKeyEvent *event) override;
 
 private:
-    // P1-34：悬停读数 tooltip + 首个采样前的空态提示。
+    // 悬停读数 tooltip + 首个采样前的空态提示。
     void showPointTooltip(const QPointF &point, bool hovered);
     void refreshEmptyState();
     void refreshBucketLabels();
-    // I90：图表下方常驻“最新/均值/最高”摘要，悬停不再是唯一读数。
+    // 图表下方常驻“最新/均值/最高”摘要，悬停不再是唯一读数。
     void refreshSummary();
     // 按当前明暗主题同步图表背景、网格、轴文字与标题颜色（订阅 darkChanged 即时刷新）。
     void applyThemeColors(bool dark);

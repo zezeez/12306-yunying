@@ -238,7 +238,7 @@ void seedSelection(SelectionModel &model)
     model.selectTrains(keysOf({QStringLiteral("G1"), QStringLiteral("G2"), QStringLiteral("G3")}));
 }
 
-// I93：QSS 加载期的解析警告捕获（仅作用于 setStyleSheet 期间）。
+// QSS 加载期的解析警告捕获（仅作用于 setStyleSheet 期间）。
 QStringList g_qssWarnings;
 void qssWarningHandler(QtMsgType type, const QMessageLogContext &, const QString &msg)
 {
@@ -271,18 +271,18 @@ private slots:
     void checklistUnselectedTextShowsCandidateTotal();
     // 选座/铺摘要：未选显示"未选择（可选 N）"且 N 随人数变化，已选显示 x/N。
     void seatTipsTextUnselectedAndTotalFollowsPassengers();
-    // E14：两个曾经触发堆损坏的控件必须能构造/析构并挂进布局树。
+    // 两个曾经触发堆损坏的控件必须能构造/析构并挂进布局树。
     void multiAreaLabelConstructsAndOwnsLayout();
     void paySettingsPageBuildsIntoLayout();
-    // M-11/M-12/M-13 与第 11 条：CDN 设置页终态反馈、关闭态可测试与选中语义。
+    //  与第 11 条：CDN 设置页终态反馈、关闭态可测试与选中语义。
     void cdnSettingsPageStateAndTerminalFeedback();
-    // D1/D2/D3：查询面板状态一致性。
+    // 查询面板状态一致性。
     void autoRefreshRestorePublishesFactEvenWhileBlocked();
     void showPriceToggledSignalFollowsMenuAction();
     void clearingStationInputClearsBoundCode();
-    // M1：目录晚到补齐三字码后同步缓存，回车/选补全不再误发 selectionChanged。
+    // 目录晚到补齐三字码后同步缓存，回车/选补全不再误发 selectionChanged。
     void lateStationDirectoryDoesNotDuplicateSelectionChanged();
-    // M2：会话切换时选座/席别弹窗与选择模型共同清空，不保留第二真相源。
+    // 会话切换时选座/席别弹窗与选择模型共同清空，不保留第二真相源。
     void seatDialogsRepaintFromModelOnSessionChange();
     // 乘车人条目按 Passenger::operator==（姓名+证件号+票种）判身份：
     // 同名不同证件、或同名同证件不同票种，都是两个人，搬移时不得互吞。
@@ -291,48 +291,48 @@ private slots:
     // 是两个人，顺序变化也要写回（提交按选中顺序）。
     void passengerSyncWritesPassengersToModel();
     void passengerForcedClearWorksUnderGrabLock();
-    // N63：抢票冻结期所有用户搬移入口（含双击汇入的 moveCurrent/*All）必须
+    // 抢票冻结期所有用户搬移入口（含双击汇入的 moveCurrent/*All）必须
     // 成为 no-op；setContent 是纯渲染，冻结期仍可刷新，不被冻结误伤。
     void frozenDoubleListRejectsAllMutations();
-    // H1：定时抢票载入时规范化哨兵日期/旧时间，并让子控件启用态与各自开关一致。
+    // 定时抢票载入时规范化哨兵日期/旧时间，并让子控件启用态与各自开关一致。
     void grabSettingsPageNormalizesLegacyDateAndEnabledStates();
-    // H4：已选席别上移/下移必须写回选择模型与持久化配置。
+    // 已选席别上移/下移必须写回选择模型与持久化配置。
     void seatTypeOrderChangeWritesModelAndConfig();
-    // H8：时间段优先设置不得被初始值覆盖，且仅在规则激活时可编辑。
+    // 时间段优先设置不得被初始值覆盖，且仅在规则激活时可编辑。
     void trainNoDialogRestoresTimeWindowWithoutReset();
-    // H1/H3：抢票开始 → 轮询 → 停止后，主查询按钮恢复 enabled 与“查询”文案。
+    // 抢票开始 → 轮询 → 停止后，主查询按钮恢复 enabled 与“查询”文案。
     void grabPollingClearedWhenGrabStops();
-    // H2：短信倒计时中返回密码登录，再进入验证码阶段时按钮不得停在旧数字且永久禁用。
+    // 短信倒计时中返回密码登录，再进入验证码阶段时按钮不得停在旧数字且永久禁用。
     void smsBackDuringCountdownRestoresButtonOnReentry();
-    // H2：reset() 同样要停掉倒计时并清掉残留的短信输入与错误提示。
+    // reset() 同样要停掉倒计时并清掉残留的短信输入与错误提示。
     void smsResetClearsCountdownAndStaleFields();
-    // M16：自动刷新跳过站名编辑，且按已提交条件查询、不提交草稿。
+    // 自动刷新跳过站名编辑，且按已提交条件查询、不提交草稿。
     void autoRefreshSkipsStationEditingAndKeepsCommittedCondition();
-    // M23：起售时间查询代次保护，迟到回包/失败不改写新一轮，站码快照冻结。
+    // 起售时间查询代次保护，迟到回包/失败不改写新一轮，站码快照冻结。
     void saleTimeQueryGenerationGuardsLateReplies();
-    // M24：扫码面板四态、刷新入口与忙碌中禁止切页签。
+    // 扫码面板四态、刷新入口与忙碌中禁止切页签。
     void qrPanelFourStatesAndBusyTabSwitch();
-    // M32：手动提交校验失败聚焦出错框 + 发 Toast；被动编辑标红不抢焦点。
+    // 手动提交校验失败聚焦出错框 + 发 Toast；被动编辑标红不抢焦点。
     void validationSubmitFocusesFieldWithoutStealingOnEdit();
-    // M20：六箭头按钮 #iconButton 28×28 + 空列表占位 + 方向键移动/排序。
+    // 六箭头按钮 #iconButton 28×28 + 空列表占位 + 方向键移动/排序。
     void doubleListArrowButtonsAndKeyboardShortcuts();
-    // M21：ElidedLabel 提示同时含完整文本与说明。
+    // ElidedLabel 提示同时含完整文本与说明。
     void elidedLabelTooltipKeepsFullTextWithHint();
-    // M17：摘要 ToolTip 显示当前摘要、票价摘要角色同步更新、配色按余票状态且切模式同步。
+    // 摘要 ToolTip 显示当前摘要、票价摘要角色同步更新、配色按余票状态且切模式同步。
     void summaryTooltipRolesAndColorStayInSync();
     void trainTableRowReuseKeepsUnchangedRows();
-    // M4：筛选全隐藏占位与区间真无车占位区分，且带可调用的“调整筛选”链接。
+    // 筛选全隐藏占位与区间真无车占位区分，且带可调用的“调整筛选”链接。
     void filterAllHiddenShowsAdjustPlaceholder();
-    // M7/M30：内嵌时延图 Esc 不隐藏图表；单采样点显示标记点且横轴两侧留白。
+    // 内嵌时延图 Esc 不隐藏图表；单采样点显示标记点且横轴两侧留白。
     void lineChartEmbeddedEscDoesNotHideAndSinglePointVisible();
     void frozenTrainDialogRendersUnfreezesAndPreservesSelection();
-    // M18：补全弹层显式选中首行；Enter 提交并发起查询，Esc 只关弹层，Tab 提交并转焦点。
+    // 补全弹层显式选中首行；Enter 提交并发起查询，Esc 只关弹层，Tab 提交并转焦点。
     void completerPopupEnterEscTabBehave();
-    // M22：选座切席别/清空同步座位图标、selected 属性与无障碍描述；按钮改“完成”。
+    // 选座切席别/清空同步座位图标、selected 属性与无障碍描述；按钮改“完成”。
     void seatVisualSyncAcrossTypeSwitchAndClear();
-    // M25：四个即时生效选择弹窗不再写“确定”，均有 settingsHint 提示且提供“完成”。
+    // 四个即时生效选择弹窗不再写“确定”，均有 settingsHint 提示且提供“完成”。
     void selectionDialogsUseInstantEffectWording();
-    // M28：抢票页“接受增开列车（抢票）”归在抢票范围分组并标明作用域。
+    // 抢票页“接受增开列车（抢票）”归在抢票范围分组并标明作用域。
     void grabAcceptNewTrainSeparatedIntoScopeGroup();
     void fixedTimeOptimizeGroupRadioButtonsAreExclusiveAndHaveTooltips();
     void silentCarModeRadioButtonsAreExclusiveAndPersist();
@@ -353,22 +353,22 @@ private slots:
     void selectionDialogsShowGrabLockHintAndStrategyNextRoundTooltips();
     // 首次启动未播放音乐时不得预加载音源或弹出播放失败提示。
     void musicControllerStaysSilentUntilPlaybackRequested();
-    // I93：QSS 资源在控件测试中加载且无解析警告，关键 ID/无障碍/DPI 契约成立。
+    // QSS 资源在控件测试中加载且无解析警告，关键 ID/无障碍/DPI 契约成立。
     void qssLoadsKeySelectorsWithoutParseWarnings();
-    // M30/I90/I91：时延图左新（0）右旧（8）、Y 水平网格、摘要与最大值定标。
+    // 时延图左新（0）右旧（8）、Y 水平网格、摘要与最大值定标。
     void lineChartReverseAxisGridSummaryAndCap();
-    // I87：CDN 无选中节点时阻断应用、请求期间按钮禁用、状态语义色。
+    // CDN 无选中节点时阻断应用、请求期间按钮禁用、状态语义色。
     void cdnSettingsPageStatusAndEmptyApplyBlocked();
-    // M-6：下拉切换只是「待选」，已应用节点只由「应用节点」按钮改写。
+    // 下拉切换只是「待选」，已应用节点只由「应用节点」按钮改写。
     void cdnSelectionStaysPendingUntilApplied();
-    // L-19：位置回包按 IP→索引哈希直达条目更新。
+    // 位置回包按 IP→索引哈希直达条目更新。
     void cdnLocationUpdateHitsComboByIndex();
     void cdnLocationDeferredUntilSwitchEnabledWhenStartupOff();
-    // M-7：应用终态回传——页面必须渲染真实状态而非固定「已提交成功」。
+    // 应用终态回传——页面必须渲染真实状态而非固定「已提交成功」。
     void cdnApplyResultRendersRealTerminalState();
-    // I85/I93：DPI 尺寸钳制纯函数与无障碍 Alert 事件。
+    // DPI 尺寸钳制纯函数与无障碍 Alert 事件。
     void dpiClampPixelsAndAccessibleAlert();
-    // #12：暗色 QSS 变体随包分发、主题模式换算往返一致、applyTheme 切换生效。
+    // 暗色 QSS 变体随包分发、主题模式换算往返一致、applyTheme 切换生效。
     void darkThemeResourceAndApplySwitch();
 };
 
@@ -647,13 +647,13 @@ void TstWidgets::cdnSettingsPageStateAndTerminalFeedback()
         }
     }
     QVERIFY(testPb != nullptr && applyPb != nullptr);
-    // I87：hint 用 settingsHint，摘要与测试结果分别用 cdnSummary / cdnTestResult 语义 objectName。
+    // hint 用 settingsHint，摘要与测试结果分别用 cdnSummary / cdnTestResult 语义 objectName。
     QVERIFY(root->findChild<QLabel *>(QStringLiteral("settingsHint")) != nullptr);
     QVERIFY(root->findChild<QLabel *>(QStringLiteral("cdnSummary")) != nullptr);
     QLabel *result = root->findChild<QLabel *>(QStringLiteral("cdnTestResult"));
     QVERIFY(result != nullptr);
 
-    // M-13：默认关闭态仍可编辑、测试；按钮可用，不会出现「输入全禁用但按钮可点」的死路。
+    // 默认关闭态仍可编辑、测试；按钮可用，不会出现「输入全禁用但按钮可点」的死路。
     QVERIFY(!enableCb->isChecked());
     QVERIFY(ipEdit->isEnabled() && testPb->isEnabled() && applyPb->isEnabled());
 
@@ -667,19 +667,19 @@ void TstWidgets::cdnSettingsPageStateAndTerminalFeedback()
     QCOMPARE(changed.size(), 0);
     QCOMPARE(service.value(core::kCdnProxyEnabled, true).toBool(), false);
 
-    // M-11/M-12：空结果与全部重复都必须写终态，不能停在「正在获取…」。
+    // 空结果与全部重复都必须写终态，不能停在「正在获取…」。
     page.appendDnsAddresses(QStringList());
     QVERIFY(result->text().contains(QStringLiteral("未获取到节点")));
     page.appendDnsAddresses({ QStringLiteral("1.2.3.4"), QStringLiteral("5.6.7.8") });
     QVERIFY(result->text().contains(QStringLiteral("新增 2 个")));
-    // M-6：自动选中只是「待选」，不改写「已应用节点」。
+    // 自动选中只是「待选」，不改写「已应用节点」。
     QCOMPARE(service.value(core::kCdnProxySelectedIp).toString(), QString());
     QCOMPARE(ipCombo->currentData().toString(), QStringLiteral("1.2.3.4"));
     QCOMPARE(changed.size(), 0);
     page.appendDnsAddresses({ QStringLiteral("1.2.3.4") });
     QVERIFY(result->text().contains(QStringLiteral("均已在列表中")));
 
-    // 第 11 条 + M-6：没有已应用节点时自动选中首条新节点；已应用节点不被顶掉，
+    // 第 11 条 + ：没有已应用节点时自动选中首条新节点；已应用节点不被顶掉，
     // 且任何自动选中都不落盘。
     page.appendDnsAddresses({ QStringLiteral("9.9.9.9") });
     QCOMPARE(service.value(core::kCdnProxySelectedIp).toString(), QString());
@@ -717,7 +717,7 @@ struct QueryPanelFixture {
     ConfigData config;
     StationDirectory directory;
     core::LogBus log;
-    // 先建 AppConfig 单例，setStationCodes 才有活模型可改（D3 断言需要）。
+    // 先建 AppConfig 单例，setStationCodes 才有活模型可改（ 断言需要）。
     core::ConfigService service;
     app::QueryPanel panel;
 
@@ -767,7 +767,7 @@ void TstWidgets::clearingStationInputClearsBoundCode()
 {
     QueryPanelFixture f;
     // 目录就绪 + 模型里有旧三字码：清空输入框必须把码也清掉并发事实，
-    // 否则 queryTicket 会按旧 staFromCode 发查询（D3）。
+    // 否则 queryTicket 会按旧 staFromCode 发查询。
     f.directory.codeByName.insert(QStringLiteral("北京"), QStringLiteral("VAP"));
     f.service.setStationCodes(QStringLiteral("VAP"), QStringLiteral("SHH"));
     QCOMPARE(AppConfig::instance().data().getUserConfig().staFromCode,
@@ -882,7 +882,7 @@ void TstWidgets::passengerItemsKeyedByIdentityNotName()
     QVERIFY(left.contains(other));
 }
 
-// H4：抢票锁定态下注销/会话失效必须强制清空上一账号名单，
+// 抢票锁定态下注销/会话失效必须强制清空上一账号名单，
 // 否则解锁后一次箭头点击会把旧名单写回 SelectionModel。
 void TstWidgets::passengerForcedClearWorksUnderGrabLock()
 {
@@ -929,7 +929,7 @@ void TstWidgets::passengerSyncWritesPassengersToModel()
     QCOMPARE(model.passengerItems().size(), 2);
     QVERIFY(model.passengerItems().at(0) == adult);
     QVERIFY(model.passengerItems().at(1) == student);
-    // 展示串视图仍与以前一致，摘要/抢票提示不用改。
+    // 展示串视图仍与失效场景：一致，摘要/抢票提示不用改。
     QCOMPARE(model.passengers(),
              QStringList({adult.displayName(), student.displayName()}));
 
@@ -1142,7 +1142,7 @@ void TstWidgets::grabPollingClearedWhenGrabStops()
     QCOMPARE(queryPb->text(), QStringLiteral("抢票轮询中"));
     QVERIFY(!queryPb->isEnabled());
 
-    // 停止抢票：按钮必须恢复“查询”且可点（H1/H3）。
+    // 停止抢票：按钮必须恢复“查询”且可点。
     f.panel.setFlowBusy(false);
     QCOMPARE(queryPb->text(), QStringLiteral("查询"));
     QCOMPARE(queryPb->toolTip(), QStringLiteral("按当前条件查询余票（F5）"));
@@ -1179,7 +1179,7 @@ void TstWidgets::smsBackDuringCountdownRestoresButtonOnReentry()
     dialog.idCardNumLe->setText(QStringLiteral("1234"));
     QVERIFY(dialog.smsPb->isEnabled());
 
-    // 点击获取验证码，收到状态机接受事实后才启动倒计时（B4 接线）。
+    // 点击获取验证码，收到状态机接受事实后才启动倒计时（ 接线）。
     dialog.smsRefreshLimit();
     emit login.smsRequestAccepted();
     emit login.smsSendFinished(true, QString());
@@ -1593,7 +1593,7 @@ void TstWidgets::summaryTooltipRolesAndColorStayInSync()
     QVERIFY(writer.showRows(result, false));
     const QColor soldOutColor = sidx.data(Qt::ForegroundRole).value<QBrush>().color();
     QVERIFY(soldOutColor != availColor);
-    // 颜色值为对比度加深后的状态色（M10 门禁保证对比度，这里核对常量色板）。
+    // 颜色值为对比度加深后的状态色（ 门禁保证对比度，这里核对常量色板）。
     QCOMPARE(soldOutColor, QColor(95, 107, 122));
     QCOMPARE(availColor, QColor(23, 114, 53));
 
@@ -1619,7 +1619,7 @@ void TstWidgets::summaryTooltipRolesAndColorStayInSync()
 
 
 
-// P0-3 回归：未变化行不得进入 freeRows 被变化行覆盖。
+//  回归：未变化行不得进入 freeRows 被变化行覆盖。
 // 场景：模型行序被表头排序打乱后，旧 G1（键变化）写到未变化 G2 的行上，G2 丢失。
 void TstWidgets::trainTableRowReuseKeepsUnchangedRows()
 {
@@ -1807,7 +1807,7 @@ void TstWidgets::frozenTrainDialogRendersUnfreezesAndPreservesSelection()
     emit query.frozenTrainsUpdated({{g1, 30}, {g2, 12}});
     QTRY_COMPARE_WITH_TIMEOUT(table->rowCount(), 2, 1000);
 
-    // 找到 D2 所在行并选中，再推一次倒计时快照，选中态应保留且秒数更新。
+    // 找到  所在行并选中，再推一次倒计时快照，选中态应保留且秒数更新。
     int d2Row = -1;
     for (int r = 0; r < table->rowCount(); ++r) {
         if (table->item(r, 0)->text() == QStringLiteral("D2")) {
@@ -1825,7 +1825,7 @@ void TstWidgets::frozenTrainDialogRendersUnfreezesAndPreservesSelection()
     unfreezeBtn->click();
     QCOMPARE(query.removedFrozenKeys, QList<core::TrainIdentifyKey>{g2});
 
-    // 模拟网络侧移除后的推送：D2 消失，无选中时禁用解除选中。
+    // 模拟网络侧移除后的推送： 消失，无选中时禁用解除选中。
     emit query.frozenTrainsUpdated({{g1, 28}});
     QTRY_COMPARE_WITH_TIMEOUT(table->rowCount(), 1, 1000);
     QVERIFY(!unfreezeBtn->isEnabled());
@@ -2372,7 +2372,7 @@ void TstWidgets::tableRefreshSelectionRemapAndSortStayConsistent()
     expectedSorted.sort(Qt::CaseSensitive);
     QCOMPARE(sortedCodes, expectedSorted);
 
-    // 场景 3：抢票流程活跃时（m_flowActive=true）present 不得改写 SelectionModel 已知车次（N66）。
+    // 场景 3：抢票流程活跃时（m_flowActive=true）present 不得改写 SelectionModel 已知车次。
     controller.setFlowActive(true);
     core::TicketQueryResult qrDuringFlow;
     qrDuringFlow.stationMap = qr.stationMap;
@@ -2614,7 +2614,7 @@ void TstWidgets::tableSortMigratesWhenColumnHiddenAndKnownTrainsReplaced()
     QSignalSpy knownSpy(panel.selection(), &SelectionModel::knownTrainsChanged);
     panel.selectTrain(keyG101);
 
-    // L69：第二轮只剩 G103（比如时段/类型筛选后 listable 集合变小），旧候选被剔除，
+    // 第二轮只剩 G103（比如时段/类型筛选后 listable 集合变小），旧候选被剔除，
     // 但已选的 G101 保留选中并在车次弹窗标灰“本轮无此车次”。
     core::TicketQueryResult qr2;
     qr2.stationMap = qr1.stationMap;
@@ -2653,7 +2653,7 @@ void TstWidgets::tableSortMigratesWhenColumnHiddenAndKnownTrainsReplaced()
     }
     QVERIFY(foundBack);
 
-    // L54：席别列排序后切精简模式，排序列迁到可见的 ETRAINNOCOL，不换成摘要列。
+    // 席别列排序后切精简模式，排序列迁到可见的 ETRAINNOCOL，不换成摘要列。
     controller.view()->sortByColumn(ESECONDPRISEATCOL, Qt::DescendingOrder);
     QHeaderView *header = controller.view()->horizontalHeader();
     QCOMPARE(header->sortIndicatorSection(), ESECONDPRISEATCOL);
@@ -3071,7 +3071,7 @@ void TstWidgets::seatCandidateFlipRefreshesColorInWriteRow()
 
 void TstWidgets::lineChartHidesEmptyLegendByDefault()
 {
-    // L66：独立对话框不调用 legendHide() 也不得露出空图例。
+    // 独立对话框不调用 legendHide() 也不得露出空图例。
     LineChartView chart;
     QChartView *cv = chart.findChild<QChartView *>();
     QVERIFY(cv != nullptr && cv->chart() != nullptr);
@@ -3173,7 +3173,7 @@ void TstWidgets::sellTimeDialogPresentationAndRelayHourBoundary()
     QApplication::processEvents();
     QCOMPARE(query.lastScNameGeneration, quint64(1));
 
-    // L77：0/59/60/61/120 分钟格式化为 0分钟 / 59分钟 / 1小时0分钟 / 1小时1分钟 / 2小时0分钟，
+    // 0/59/60/61/120 分钟格式化为 0分钟 / 59分钟 / 1小时0分钟 / 1小时1分钟 / 2小时0分钟，
     // 结果落在结构化表格的「同城换乘时间参考」列中。
     core::SaleTimeStations stations;
     stations.codeToName.insert(QStringLiteral("VAP"), QStringLiteral("北京"));
@@ -3250,11 +3250,11 @@ void TstWidgets::lineChartReverseAxisGridSummaryAndCap()
     QList<QAbstractAxis *> vAxes = cv->chart()->axes(Qt::Vertical);
     QVERIFY(!vAxes.isEmpty());
     auto *vAxis = qobject_cast<QValueAxis *>(vAxes[0]);
-    QVERIFY(vAxis != nullptr && vAxis->isGridLineVisible());  // I90：Y 浅色水平网格
+    QVERIFY(vAxis != nullptr && vAxis->isGridLineVisible());  // Y 浅色水平网格
     QCOMPARE(vAxis->gridLineColor(), QColor(QStringLiteral("#E5E7EB")));
 
     chart.update(5000);
-    // I91：ceil(5000*1.15/20)*20 = 5750，留 15% 余量且不压扁毛刺。
+    // ceil(5000*1.15/20)*20 = 5750，留 15% 余量且不压扁毛刺。
     QVERIFY(vAxis->max() >= 5750);
     QLabel *summary = chart.findChild<QLabel *>(QStringLiteral("chartSummary"));
     QVERIFY(summary != nullptr);
@@ -3294,7 +3294,7 @@ void TstWidgets::cdnSettingsPageStatusAndEmptyApplyBlocked()
 
     QSignalSpy spy(&page, &app::CdnSettingsPage::cdnConfigChanged);
     apply->click();
-    QCOMPARE(spy.count(), 0);  // I87：无选中节点阻断应用
+    QCOMPARE(spy.count(), 0);  // 无选中节点阻断应用
     QCOMPARE(status->property("state").toString(), QStringLiteral("error"));
 
     QPushButton *testPb = nullptr;
@@ -3306,7 +3306,7 @@ void TstWidgets::cdnSettingsPageStatusAndEmptyApplyBlocked()
     }
     QVERIFY(testPb != nullptr);
     testPb->click();
-    QVERIFY(!testPb->isEnabled());  // I87：请求期间禁用测试/应用按钮
+    QVERIFY(!testPb->isEnabled());  // 请求期间禁用测试/应用按钮
     QVERIFY(!apply->isEnabled());
     QCOMPARE(testPb->text(), QStringLiteral("测试中…"));
     QCOMPARE(status->property("state").toString(), QStringLiteral("pending"));
@@ -3317,7 +3317,7 @@ void TstWidgets::cdnSettingsPageStatusAndEmptyApplyBlocked()
 
 void TstWidgets::cdnApplyResultRendersRealTerminalState()
 {
-    // M-7：网络层回传的终态（Disabled/ParseError/ProbeFailed/ProbePassed/
+    // 网络层回传的终态（Disabled/ParseError/ProbeFailed/ProbePassed/
     // Applied/StartFailed）各自如实渲染，失败必须带原因。
     ConfigData config;
     core::ConfigService settings;
@@ -3370,7 +3370,7 @@ void TstWidgets::cdnApplyResultRendersRealTerminalState()
 
 void TstWidgets::cdnSelectionStaysPendingUntilApplied()
 {
-    // M-6：切换下拉框或自动补入新节点都不得改写「已应用节点」——
+    // 切换下拉框或自动补入新节点都不得改写「已应用节点」——
     // 否则改端口/切启用/重启会把尚未确认的选择悄悄带上线。
     ConfigData config;
     core::ConfigService settings;
@@ -3447,7 +3447,7 @@ void TstWidgets::cdnLocationDeferredUntilSwitchEnabledWhenStartupOff()
     settings.setValue(core::kCdnProxySelectedIp, oldSelected);
 }
 
-// L-19：位置回包用 IP→索引哈希直达条目，未知 IP 的回包不产生新条目。
+// 位置回包用 IP→索引哈希直达条目，未知 IP 的回包不产生新条目。
 void TstWidgets::cdnLocationUpdateHitsComboByIndex()
 {
     ConfigData config;
@@ -3506,7 +3506,7 @@ void TstWidgets::dpiClampPixelsAndAccessibleAlert()
 
 void TstWidgets::darkThemeResourceAndApplySwitch()
 {
-    // #12：暗色 QSS 变体随包分发且包含关键选择器。
+    // 暗色 QSS 变体随包分发且包含关键选择器。
     QFile f(QStringLiteral(":/res/main-dark.qss"));
     QVERIFY2(f.open(QFile::ReadOnly), "resources.qrc 必须携带 qss/main-dark.qss");
     const QString darkQss = QString::fromUtf8(f.readAll());
@@ -3531,7 +3531,7 @@ void TstWidgets::darkThemeResourceAndApplySwitch()
     QCOMPARE(app::theme::modeFromSetting(QStringLiteral("unknown")), Mode::Light);
     QVERIFY(!app::theme::isDarkMode(Mode::Light));
     QVERIFY(app::theme::isDarkMode(Mode::Dark));
-    // P2-31：C++ 端颜色统一从角色表取，浅/深两套值与 QSS 令牌同源。
+    // C++ 端颜色统一从角色表取，浅/深两套值与 QSS 令牌同源。
     using app::theme::ColorRole;
     QCOMPARE(app::theme::color(ColorRole::Base, false), QColor(QStringLiteral("#FFFFFF")));
     QCOMPARE(app::theme::color(ColorRole::Base, true), QColor(QStringLiteral("#1F2933")));
@@ -3613,7 +3613,7 @@ int main(int argc, char *argv[])
     QCoreApplication::setOrganizationName(QStringLiteral("12306-yunying-tests"));
     QCoreApplication::setApplicationName(QStringLiteral("tst_widgets"));
 
-    // I93：控件测试真正加载 app 的 QSS 资源，并捕获解析警告。
+    // 控件测试真正加载 app 的 QSS 资源，并捕获解析警告。
     g_qssWarnings.clear();
     QtMessageHandler previousHandler = qInstallMessageHandler(qssWarningHandler);
     QFile qssFile(QStringLiteral(":/res/main.qss"));

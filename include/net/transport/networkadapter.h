@@ -22,7 +22,7 @@ class NetworkAdapter : public QObject
     Q_OBJECT
 public:
     typedef std::function<void(QNetworkReply *)> ReplyHandler;
-    // F26：Session 作用域的 JSESSIONID 只允许发往 12306 主机。测试可注入
+    // Session 作用域的 JSESSIONID 只允许发往 12306 主机。测试可注入
     // 本地 fake server 的 host；生产保持默认白名单，不因重定向把会话带到别处。
     using SessionCookieHostAllowed = std::function<bool(const QString &)>;
     void setSessionCookieHostAllowed(SessionCookieHostAllowed predicate);
@@ -48,7 +48,7 @@ public:
     void preconnect(const QUrl &url);
     // 匿名会话 JSESSIONID 快照（转发给内部 CookieAPI）。匿名阶段捕获/显式引导
     // 建立，登录态失效时清空；Session 作用域只用这个快照。快照为空时失败关闭，
-    // 不回退 Jar 里的登录 JSESSIONID（R1-B5.3）。
+    // 不回退 Jar 里的登录 JSESSIONID（.3）。
     // establishAnonymousSession() 属于组合根/传输层，不在这里自行发起：
     // 传输层不能替调用方判断配置开关，也不能在 Session 路径上发引导请求。
     bool captureAnonymousSession();

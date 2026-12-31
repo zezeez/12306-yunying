@@ -58,7 +58,7 @@ public:
     QString publicIp;
     QVariantMap payForm;
     QUrl pageUrl;
-    // PAY-H3：IP 阶段是否已结束（成功取到值或明确不可用都置 true）。
+    // IP 阶段是否已结束（成功取到值或明确不可用都置 true）。
     // 只判 publicIp 非空会把「IP 失败回包先到」误当成「IP 还没好」：那个
     // IpReady 被其他状态的自环吞掉后，payForm 到达进入 PayWaitingIp 就再无人
     // 补发事件，流程永久卡死。改用本锁存事实，迟到/早到的 IP 回包都能收敛。

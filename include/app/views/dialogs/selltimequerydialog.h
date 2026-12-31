@@ -44,14 +44,14 @@ private:
     ISaleTimeService *m_query = nullptr;
     std::function<QString(const QString &)> stationCodeResolver;
     QLabel *msgLabel;
-    // UI-7：结构化结果表（车站 / 起售时间 / 同城换乘时间参考），支持排序、筛选与复制。
+    // 结构化结果表（车站 / 起售时间 / 同城换乘时间参考），支持排序、筛选与复制。
     QTableWidget *resultTable = nullptr;
     QLineEdit *filterLe = nullptr;
     CompleteEdit *queryStaLe;
     QPushButton *m_queryPb = nullptr;
     QTimer *m_queryTimer = nullptr;
     QMap<QString, QString> cityStaName;
-    // M23：每轮查询自增代次，超时/回包先比对代次；站名与站码在发请求时冻结。
+    // 每轮查询自增代次，超时/回包先比对代次；站名与站码在发请求时冻结。
     quint64 m_queryGeneration = 0;
     QString m_stationNameSnapshot;
     QString m_staCodeSnapshot;

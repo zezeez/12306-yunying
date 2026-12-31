@@ -12,11 +12,11 @@ namespace net::cdn {
 // 只做透明隧道：不解密、不缓存、不改 Host/SNI。命中目标域名后按用户提供的
 // IP 顺序轮换，某个 IP 连不上就试下一个。
 //
-// 关闭语义（H-1）：对端正常关闭（FIN）不是错误。QTcpSocket 在 FIN 到达时先发
-// errorOccurred(RemoteHostClosedError)，再发 disconnected；旧实现一律当错误
-// cleanup() → abort()，会丢弃写缓冲里尚未发出的数据，导致最后一个响应块被截断
-// （TCP 半关闭也完全不支持）。现在两端统一走 disconnectFromHost()：先把写缓冲
-// 排空再半关闭，只有真实错误才 abort()。
+// 关闭语义：对端正常关闭（FIN）不是错误。QTcpSocket 在 FIN 到达时先发
+// errorOccurred(RemoteHostClosedError)，再发 disconnected；失效场景：一律当错误
+// cleanup → abort，会丢弃写缓冲里尚未发出的数据，导致最后一个响应块被截断
+// （TCP 半关闭也完全不支持）。现在两端统一走 disconnectFromHost：先把写缓冲
+// 排空再半关闭，只有真实错误才 abort。
 class ConnectProxy : public QObject
 {
     Q_OBJECT

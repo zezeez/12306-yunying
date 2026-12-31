@@ -23,7 +23,7 @@ SessionFlow::SessionFlow(net::NetworkExecutor *executor, ILoginService *login, Q
             this, &SessionFlow::onLoginExpired, Qt::QueuedConnection);
     connect(m_login, &ILoginService::logoutSucceeded,
             this, &SessionFlow::onLogoutSucceeded, Qt::QueuedConnection);
-    // 以前还有一条 mainWindowShowRequested：它和 loginSucceeded 说的是同一件事
+    // 失效场景：还有一条 mainWindowShowRequested：它和 loginSucceeded 说的是同一件事
     // （登录成功），只是本地登录那条路只发了它。现在合成一个事实出口。
 }
 
@@ -50,7 +50,7 @@ void SessionFlow::onLoginConfProbed(bool isLogin)
 
 void SessionFlow::onLoginProbeFailed(const core::FeedbackMessage &message)
 {
-    // F29：不把"探测失败"伪装成"未登录"；提示保留失败原因，界面仍给出
+    // 不把"探测失败"伪装成"未登录"；提示保留失败原因，界面仍给出
     // 登录入口作为恢复手段，避免启动时卡在没有控件的等待态。
     emit statusMessage(message.text);
     showLogin();

@@ -65,15 +65,15 @@ struct TrainRow {
 
 // 一次查票的请求：既要哪些车次，也要哪些附加事实。
 //
-// 过去这里塞着 grabMode / flowBusy 两个界面瞬时状态，让 core 知道
+// 失效场景：这里塞着 grabMode / flowBusy 两个界面瞬时状态，让 core 知道
 // "界面上是不是在抢票"。现在改成 app 层显式声明本次需要什么：
-//   wantExtras        —— 要不要算跨天历时、票价、加入已选车次这些额外项；
-//                        抢票中不做这些（会拖慢抢票），由 app 层决定置 false。
-//   wantBookableCount —— 要不要统计可预订车次数；抢票中不需要这个汇总。
+// wantExtras —— 要不要算跨天历时、票价、加入已选车次这些额外项；
+// 抢票中不做这些（会拖慢抢票），由 app 层决定置 false。
+// wantBookableCount —— 要不要统计可预订车次数；抢票中不需要这个汇总。
 // core 不再认识"抢票中"这个概念，只认识"这次要不要"。
 struct TrainRowRequest {
-    // 车型显隐：空过滤器 = 全部显示（旧版是 256 长 bool 向量，空向量等于全部隐藏，
-    // 设置页还没构造时表格会全空）。
+    // 车型显隐：空过滤器 = 全部显示（不能用空向量表示全部隐藏，
+    // 否则设置页还没构造时表格会全空）。
     core::TrainTypeFilter types;
     int startHour = 0;        // 出发时间过滤 [startHour, endHour)
     int endHour = 24;
@@ -102,8 +102,8 @@ struct TrainRowResult {
 };
 
 // 把 12306 的余票响应行翻译成"表格行"。
-// 这段逻辑以前埋在 MainWindow::updateTableView 里（约 340 行），现在入口是
-// TrainTableController::present()。一半是纯数据处理、一半是 QStandardItemModel
+// 这段逻辑不应埋在 MainWindow::updateTableView 里（约 340 行），入口是
+// TrainTableController::present。一半是纯数据处理、一半是 QStandardItemModel
 // 写入；拆开后前者可单测。
 class TrainRowBuilder {
 public:

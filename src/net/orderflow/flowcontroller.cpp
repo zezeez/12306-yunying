@@ -41,7 +41,7 @@ FlowController::CheckDecision FlowController::classifyCheckFailure(core::orderfl
         return CheckDecision::Proceed;
     }
     const QString category = QString::fromLatin1(core::failureCategoryName(check.category));
-    // L48：步骤失败写入结构化 Error 级别，原始类别 token 仅留在日志供诊断。
+    // 步骤失败写入结构化 Error 级别，原始类别 token 仅留在日志供诊断。
     logMessage(_("%1步骤[%2]失败：%3 / %4%5")
                    .arg(strategy.domain(), stageName,
                         QString::fromLatin1(core::replyKindName(check.kind)),
@@ -53,7 +53,7 @@ FlowController::CheckDecision FlowController::classifyCheckFailure(core::orderfl
     if (check.isRedirect()) {
         return CheckDecision::Defer;
     }
-    // B6：进入任何失败收尾（重试或终态）前先撤销轮询表。过去只有个别回包
+    // 进入任何失败收尾（重试或终态）前先撤销轮询表。失效场景：只有个别回包
     // 分支手动停表，status==-1 / data.isEmpty() 这类瞬时失败会让重试定时器
     // 与轮询计时器并存，同一阶段两套请求同时消耗重试预算。
     strategy.stopPollTimer();

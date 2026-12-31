@@ -21,7 +21,7 @@ class RttTracker;
 
 // 重定向策略：把"3xx 来了怎么重放"从传输层里拆出来。
 // 业务 handler 随请求一起存进包装层，重放时无需回查 NetworkAdapter 的表
-// （finish() 在回调前就删了表项，旧实现靠回查必然查空）。
+// （finish() 在回调前就删了表项，失效场景：靠回查必然查空）。
 class RedirectReplayer
 {
 public:

@@ -78,7 +78,7 @@ QueryPanel::QueryPanel(const ConfigData *config, StationDirectory *directory, co
         m_row->addWidget(line);
     };
 
-    // UI-9：控件宽度以字体度量（一个汉字的宽度 em）为基准设置上下限，
+    // 控件宽度以字体度量（一个汉字的宽度 em）为基准设置上下限，
     // 150% 缩放或大字体下自动放宽，而不再依赖固定像素值。
     const int em = qMax(8, m_widget->fontMetrics().horizontalAdvance(QStringLiteral("汉")));
     const int stationMin = qMax(96, em * 6);
@@ -188,7 +188,7 @@ QueryPanel::QueryPanel(const ConfigData *config, StationDirectory *directory, co
             emit queryRequested();
         }
     });
-    // M18：站名框回车（含补全提交后的 returnPressed）发起查询；抢票/查询中不打断在途轮询。
+    // 站名框回车（含补全提交后的 returnPressed）发起查询；抢票/查询中不打断在途轮询。
     connect(m_fromLe, &CompleteEdit::returnPressed, this, [this]() {
         if (!m_queryBusy) {
             emit queryRequested();
@@ -209,7 +209,7 @@ QueryPanel::QueryPanel(const ConfigData *config, StationDirectory *directory, co
     m_showTypePb->setCheckable(true);
     m_showTypePb->setToolTip(tr("勾选后在余票单元格显示票价"));
     m_showTypePb->setAccessibleName(tr("显示票价"));
-    // P2-D2：改用 toggled 而非 clicked——菜单 action 的 toggled 会 setChecked
+    // 改用 toggled 而非 clicked——菜单 action 的 toggled 会 setChecked
     // 按钮，若业务只挂 clicked，从「更多→显示票价」切换时 setChecked 不产生
     // clicked，showTypeToggled 永不执行，菜单勾选态与真实票价显示相反。
     connect(m_showTypePb, &QPushButton::toggled, this, &QueryPanel::showTypeToggled);
@@ -255,7 +255,7 @@ QueryPanel::QueryPanel(const ConfigData *config, StationDirectory *directory, co
 
     // 窄窗口收纳：菜单里的开关与面板按钮双向同步，功能不因隐藏而丢失。
     m_morePb = new QToolButton;
-    // L46：下拉箭头交给 QToolButton 的 ::menu-indicator 绘制，文案不再写死“▾”。
+    // 下拉箭头交给 QToolButton 的 ::menu-indicator 绘制，文案不再写死“▾”。
     m_morePb->setText(tr("更多"));
     m_morePb->setObjectName(QStringLiteral("moreButton"));
     m_morePb->setPopupMode(QToolButton::InstantPopup);
@@ -333,7 +333,7 @@ void QueryPanel::appendWidget(QWidget *w)
                 action->deleteLater();
             }
         });
-        // L55：窄窗收纳时隐藏了扩展控件，必须在“更多”菜单里提供同等入口。
+        // 窄窗收纳时隐藏了扩展控件，必须在“更多”菜单里提供同等入口。
         if (m_moreMenu != nullptr && !m_extraWidgetActions.contains(w)) {
             if (!m_extraMenuSeparatorAdded) {
                 m_moreMenu->addSeparator();
@@ -401,7 +401,7 @@ void QueryPanel::installCompleters(const StationDirectory &dir)
         ? dir.codeByName.value(uc.staToName) : uc.staToCode;
     if (fromCode != uc.staFromCode || toCode != uc.staToCode) {
         updateStationCodes(fromCode, toCode);
-        // M10：目录就绪补齐三字码不是「条件已变更」，清掉旧提示并发独立信号。
+        // 目录就绪补齐三字码不是「条件已变更」，清掉旧提示并发独立信号。
         clearValidationError();
         emit codesResolved();
     }
@@ -522,7 +522,7 @@ bool QueryPanel::hasUncommittedStationDraft() const
 
 bool QueryPanel::prepareQueryCondition(bool commitEdits)
 {
-    // M16：自动刷新走 commitEdits=false，只读已提交模型，不提交草稿、不抢焦点。
+    // 自动刷新走 commitEdits=false，只读已提交模型，不提交草稿、不抢焦点。
     const bool committed = commitEdits ? commitStationEdits() : true;
     const UserConfig &uc = m_config->getUserConfig();
     const bool directoryReady = !m_directory->isEmpty();
@@ -559,7 +559,7 @@ bool QueryPanel::prepareQueryCondition(bool commitEdits)
         }
         return false;
     }
-    // M9：自动刷新拍（commitEdits=false）不得清掉未提交草稿的红框/错误文案。
+    // 自动刷新拍（commitEdits=false）不得清掉未提交草稿的红框/错误文案。
     if (commitEdits) {
         clearValidationError();
     }
@@ -570,7 +570,7 @@ void QueryPanel::setFlowBusy(bool busy)
 {
     m_flowBusy = busy;
     if (!busy && m_grabPolling) {
-        // H1/H3：抢票流程结束必须清掉轮询态，否则主查询按钮永久灰态停在
+        // 抢票流程结束必须清掉轮询态，否则主查询按钮永久灰态停在
         // “抢票轮询中”（禁用提示还说“无需手动停止”）。不能在 setQueryBusy(false)
         // 里无条件清：抢票轮间隙依赖它保留轮询文案。
         m_grabPolling = false;
@@ -582,7 +582,7 @@ void QueryPanel::setFlowBusy(bool busy)
 void QueryPanel::refreshQueryButtonAppearance()
 {
     // 忙态切危险按钮（红色 + 危险描边），让“再点一次会停止”一眼可见；
-    // 空闲恢复主色查询按钮。重试态文案/tooltip/读屏名统一带 F5。
+    // 空闲恢复主色查询按钮。重试态文案/tooltip/读屏名统一带 。
     const QString normalName = QStringLiteral("queryButton");
     const QString dangerName = QStringLiteral("dangerButton");
     if (m_queryPb->objectName() != (m_queryBusy ? dangerName : normalName)) {
@@ -668,7 +668,7 @@ void QueryPanel::setQueryRetry(bool retry)
 void QueryPanel::updateControlEnabled()
 {
     const bool enabled = !m_flowBusy && !m_queryBusy;
-    // #16：Qt 6.12 在禁用持有焦点的 QLineEdit 时会同步发 editingFinished，
+    // Qt 6.12 在禁用持有焦点的 QLineEdit 时会同步发 editingFinished，
     // 把用户没提交的半截输入（如“北”）误写进配置。程序化禁用不是用户提交，
     // 用 QSignalBlocker 挡住这一次同步信号；真正的用户提交路径不受影响。
     {
@@ -726,7 +726,7 @@ void QueryPanel::showValidationError(const QString &message, QWidget *field, boo
         m_errorField->setProperty("error", true);
         repolish(m_errorField);
     }
-    // M32：错误标签与出错控件建立 buddy 关系，并写进无障碍名称（不只靠红色区分）。
+    // 错误标签与出错控件建立 buddy 关系，并写进无障碍名称（不只靠红色区分）。
     m_errorLabel->setBuddy(field);
     m_errorLabel->setText(message);
     m_errorLabel->setVisible(!message.isEmpty());
@@ -800,7 +800,7 @@ void QueryPanel::setAutoRefresh(bool enabled, int seconds)
         m_refreshIntervalCb->setCurrentIndex(index);
     }
     m_refreshHint->setText(enabled ? tr("等待刷新") : tr("已关闭"));
-    // P2-D1：QSignalBlocker 抑制了 setChecked 的 toggled，恢复勾选后必须
+    // QSignalBlocker 抑制了 setChecked 的 toggled，恢复勾选后必须
     // 显式发布一次事实，否则 MainWindow 的 autoRefreshChanged 处理器不执行，
     // 界面显示"自动刷新已开启"但定时器从不启动。
     emit autoRefreshChanged(m_autoRefreshEnabled, m_autoRefreshSeconds);
@@ -824,7 +824,7 @@ void QueryPanel::setCompact(bool compact)
         return;
     }
     m_compact = compact;
-    // I81：紧凑模式保留可见的自动刷新状态标签（#refreshHint），自动刷新不再
+    // 紧凑模式保留可见的自动刷新状态标签（#refreshHint），自动刷新不再
     // 只剩“更多”菜单里一行不可触发的禁用项。
     for (QWidget *w : {qobject_cast<QWidget *>(m_showTypePb),
                        qobject_cast<QWidget *>(m_autoRefreshPb),
@@ -864,7 +864,7 @@ void QueryPanel::onFromEdited()
     const QString name = m_fromLe->text().trimmed();
     if (name.isEmpty())
     {
-        // P2-D3：空输入不能只清校验错误就返回——旧 staFromCode 仍留在模型里，
+        // 空输入不能只清校验错误就返回——旧 staFromCode 仍留在模型里，
         // queryTicket 会按旧站点发查询。显式清空名称与三字码并通知订阅者。
         clearValidationErrorFor(m_fromLe);
         updateStationCodes(QString(), uc.staToCode);
@@ -910,7 +910,7 @@ void QueryPanel::onToEdited()
     const QString name = m_toLe->text().trimmed();
     if (name.isEmpty())
     {
-        // P2-D3：清空到达站同样要同步模型，阻止按旧 staToCode 查询。
+        // 清空到达站同样要同步模型，阻止按旧 staToCode 查询。
         clearValidationErrorFor(m_toLe);
         updateStationCodes(uc.staFromCode, QString());
         core::ConfigService &setting = m_configService;
@@ -953,7 +953,7 @@ void QueryPanel::onDateChanged(const QDate &date)
     // 日期框与三个快捷 chip 共用同一个状态：手动改日期时 chip 跟着变，
     // 选了非快捷日期时旧 chip 取消高亮。
     syncDateChips(date);
-    // L3：改日期不应清掉站名校验红框，无效文本仍在输入框中。
+    // 改日期不应清掉站名校验红框，无效文本仍在输入框中。
     emit selectionChanged();
 }
 

@@ -13,7 +13,7 @@ namespace core::orderflow {
 // 一轮订单流程内的暂存。随 Begin 创建、随终态销毁。
 //
 // 这些值全部由本轮的回包产生（排队等待、查询等待时间正文、选座/选铺能力），
-// 上一轮的残留绝不能漏进下一轮：以前它们是实现类上的成员，进程内一直活着，
+// 上一轮的残留绝不能漏进下一轮。失效场景：它们是实现类上的成员，进程内一直活着，
 // 第二轮开始时如果某个分支没重新赋值，读到的就是上一轮的旧值。
 struct OrderRoundState
 {
@@ -29,7 +29,7 @@ struct OrderRoundState
     QString chooseSeat;
 };
 
-// T6：额外候补日期的预取结果。跨日期请求只依赖 entry() 冻结的站码/日期/URL，
+// 额外候补日期的预取结果。跨日期请求只依赖 entry 冻结的站码/日期/URL，
 // 与主链路的 chechFace→submitCandidateOrderRequest→passengerInitApi→getCandidateQueueNum
 // 完全无关，因此在 Begin 时并发发出，回包先缓存到这里。
 struct DiffDatePrefetchResult

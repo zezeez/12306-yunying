@@ -12,7 +12,7 @@ namespace core {
 struct LoginCredentials
 {
     QString userName;
-    QString password;   // 原样保存，任何情况下都不做 trimmed()
+    QString password;   // 原样保存，任何情况下都不做 trimmed
 
     static LoginCredentials fromRawInput(const QString &userNameInput,
                                          const QString &passwordInput);

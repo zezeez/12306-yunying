@@ -11,7 +11,7 @@ enum RemarkCellRole {
     RemarkFromStationRole,
     RemarkToStationRole,
     RemarkShowButtonRole,     // 该单元格是否按按钮绘制（无效车次为 false，退回普通文字）
-    RemarkSelectedRole        // P1-31：该行是否已加入抢票清单，按钮显示"已选"并支持反向取消
+    RemarkSelectedRole        // 该行是否已加入抢票清单，按钮显示"已选"并支持反向取消
 };
 
 class QAbstractItemView;
@@ -45,7 +45,7 @@ signals:
     void clicked(const QModelIndex &index);
 
 private slots:
-    // H7/M30：主题切换时同步自绘按钮配色与焦点环。
+    // 主题切换时同步自绘按钮配色与焦点环。
     void setDark(bool dark);
 
 private:

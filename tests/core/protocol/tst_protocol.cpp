@@ -10,7 +10,7 @@
 
 // 协议回包 → core 值类型，以及传输层响应分类。
 //
-// 这些键名以前散在界面与流程里（"image"/"uuid"、"data"→"data"、
+// 这些键名失效场景：散在界面与流程里（"image"/"uuid"、"data"→"data"、
 // "station_telecode"…），解析搬进 core 之后，键名就成了 core 的责任：
 // 写错一个键，界面只会安静地拿到空值。这类错误只有测试能发现。
 //
@@ -113,7 +113,7 @@ void ProtocolPayloadTest::rejectsNonHttpsOrForeignRedirectTargets()
 void ProtocolPayloadTest::usesQtAlignedTransportErrorCodes()
 {
     // 错误码与 QNetworkReply::NetworkError 数值对齐；net 套件另有映射断言。
-    // ConnectionRefusedError=1 是明确失败，旧实现误判为可重试。
+    // ConnectionRefusedError=1 是明确失败，失效场景：误判为可重试。
     using Code = core::NetworkErrorCode;
     QVERIFY(!core::isRetryableTransportError(core::networkErrorCode(Code::ConnectionRefused)));
     QVERIFY(core::isRetryableTransportError(core::networkErrorCode(Code::RemoteHostClosed)));
@@ -394,7 +394,7 @@ void ProtocolPayloadTest::parsesUpdateInfo()
     QVERIFY(!core::UpdateInfo::parse(tampered, QStringLiteral("Windows")).signatureValid);
 }
 
-// 浏览器用测试账号走一遍后抓到的回包/表单：这些分支以前只靠真站验证，
+// 浏览器用测试账号走一遍后抓到的回包/表单：这些分支失效场景：只靠真站验证，
 // 现在把解析和参数构造钉在 core，net 层只负责发请求与推进状态。
 void ProtocolPayloadTest::parsesLocalLoginReplyFromBrowserCapture()
 {
@@ -441,7 +441,7 @@ void ProtocolPayloadTest::localLoginParamsUseSm4Wrapper()
 
 void ProtocolPayloadTest::uamLoginParamsEncryptPasswordAndCarryJsFields()
 {
-    // N26：/passport/web/login 的密码必须 '@'+SM4-ECB(明文) 再整体编码（'@'→%40），
+    // /passport/web/login 的密码必须 '@'+SM4-ECB(明文) 再整体编码（'@'→%40），
     // 且补齐 JS 0 分支字段；绝不能是明文原文。
     core::RequestParams params;
     core::loginflow::fillUamLoginParams(params, QStringLiteral("testuser123"),
@@ -459,7 +459,7 @@ void ProtocolPayloadTest::uamLoginParamsEncryptPasswordAndCarryJsFields()
 
 void ProtocolPayloadTest::smsLoginParamsEncryptPassword()
 {
-    // N26：UAM 与本地两条短信链路对密码编码一致，均为 '@'+SM4-ECB，不再是明文。
+    // UAM 与本地两条短信链路对密码编码一致，均为 '@'+SM4-ECB，不再是明文。
     core::RequestParams uam;
     core::loginflow::fillSmsLoginParams(uam, QStringLiteral("testuser123"),
                                         QStringLiteral("123456789"),

@@ -17,22 +17,22 @@ class SmtpBase : public QObject
 protected:
     struct EmailInfo
     {
-        std::string smtpServer;      //the SMTP server
-        std::string serverPort;      //the SMTP server port
-        std::string charset;         //the email character set
-        std::string sender;          //the sender's name
-        std::string senderEmail;     //the sender's email
-        std::string password;        //the password of sender
-        std::string recipient;       //the recipient's name
-        std::string recipientEmail;  //the recipient's email
+        std::string smtpServer;      // the SMTP server
+        std::string serverPort;      // the SMTP server port
+        std::string charset;         // the email character set
+        std::string sender;          // the sender's name
+        std::string senderEmail;     // the sender's email
+        std::string password;        // the password of sender
+        std::string recipient;       // the recipient's name
+        std::string recipientEmail;  // the recipient's email
 
-        std::vector<std::string> recvList; //收件人列表<email, name>
+        std::vector<std::string> recvList; // 收件人列表<email, name>
 
-        std::string subject;         //the email message's subject  邮件主题
-        std::string message;         //the email message body   邮件内容
+        std::string subject;         // the email message's subject  邮件主题
+        std::string message;         // the email message body   邮件内容
 
-        std::vector<std::string> ccEmail;         //抄送列表
-        std::vector<std::string> attachment; //附件
+        std::vector<std::string> ccEmail;         // 抄送列表
+        std::vector<std::string> attachment; // 附件
     };
 public:
     SmtpBase(QObject *parent = nullptr) : QObject(parent)
@@ -70,7 +70,7 @@ protected:
 
 enum SMTPSTATUS : std::int8_t {
     EERROR = -1,
-    //EINIT = 0,
+    // EINIT = 0,
     EHELO = 0,
     ETOAUTH,
     EMAILFROM,
@@ -159,7 +159,7 @@ private:
     // 一次会话只能有一个结论：成功之后服务器断开、失败之后又来一次 TLS 错误，
     // 都不该再报第二次——否则同一个发送会收到"成功"和"失败"两条互相矛盾的回执。
     bool sessionFinished = false;
-    // R2-P3-02：SMTP 应答按行分帧。TCP 可能把一行拆成多次 readyRead，
+    // SMTP 应答按行分帧。TCP 可能把一行拆成多次 readyRead，
     // 也可能一次带来多行（含 250- 续行）。先攒缓冲，凑齐一条完整应答再驱动状态机。
     QByteArray rxBuffer;
     // 从 rxBuffer 取出一条完整应答（含所有续行）；不足则原样保留、返回 false。

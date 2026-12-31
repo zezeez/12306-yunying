@@ -3,16 +3,16 @@
 
 // login/conf 回包里的登录方式开关。
 //
-// 以前这是一个进程级单例（LoginConf::instance()），字段公开、谁都能写：
+// 失效场景：这是一个进程级单例（LoginConf::instance），字段公开、谁都能写：
 // 某次"本地端点要求切 UAM"把 isUamLogin 置 true 后没有任何复位点，退出或
 // 切换登录方式后会把旧值带进下一轮，于是下一次账号密码登录会莫名其妙走
 // UAM。现在它是 LoginClient 的普通成员（值对象），生命周期与登录域一致，
-// 不再有无锁的全局可变状态；字段私有，只能经 setFromLoginConfReply()/reset()
+// 不再有无锁的全局可变状态；字段私有，只能经 setFromLoginConfReply/reset
 // 更新，并由 LoginClient 在网络线程内独占访问。
 class LoginConf
 {
 public:
-    // 一次 login/conf 回包的完整结论。finishLogin() 用它决定状态机怎么走。
+    // 一次 login/conf 回包的完整结论。finishLogin 用它决定状态机怎么走。
     void setFromLoginConfReply(bool uamLogin, bool loginPasscode, bool sweepLogin,
                                bool login, bool messagePasscode)
     {

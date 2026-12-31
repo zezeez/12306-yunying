@@ -33,7 +33,7 @@ namespace {
 constexpr qint64 kPendingClockCheckMs = 1000;
 // 墙钟与单调时钟的偏差超过该阈值才视为系统时钟被改动；正常调度抖动只有几毫秒。
 constexpr qint64 kClockJumpThresholdMs = 100;
-// 开售前 4 秒进入连接预热窗口：T0 时连接缓存仍然新鲜（Qt 默认空闲 120s 回收）。
+// 开售前 4 秒进入连接预热窗口： 时连接缓存仍然新鲜（Qt 默认空闲 120s 回收）。
 constexpr qint64 kPreconnectLeadMs = 4000;
 // 定时抢票优化的最大提前量：避免异常大的平均 RTT 把首轮查询推得过早。
 constexpr qint64 kMaxEarlyLeadMs = 3000;
@@ -75,7 +75,7 @@ GrabController::GrabController(net::NetworkExecutor *executor, IOrderFlowService
         const qint64 elapsedMs = m_pendingClock.isValid() ? m_pendingClock.elapsed() : 0;
         qint64 remainingMs = m_pendingRemainingMs - elapsedMs;
         // 等待期间系统时间被前拨/后拨：以墙钟目标为准重置单调锚点，
-        // 避免纯单调时钟在 NTP 校时后早到/晚到，也避免旧实现直接提前触发。
+        // 避免纯单调时钟在 NTP 校时后早到/晚到，也避免直接提前触发。
         const qint64 wallDriftMs = m_pendingWallAnchor.msecsTo(now) - elapsedMs;
         if (qAbs(wallDriftMs) > kClockJumpThresholdMs) {
             remainingMs = now.msecsTo(m_pendingTriggerAt);
@@ -120,7 +120,7 @@ GrabController::GrabController(net::NetworkExecutor *executor, IOrderFlowService
     m_skipMaintenanceTimer->setSingleShot(true);
     connect(m_skipMaintenanceTimer, &QTimer::timeout, this, [this]() {
         // 维护窗口只做维护：停掉这一轮；只有确实停掉活跃抢票才重新挂避让计时。
-        // 旧实现在这里调 toggle()，后台 tick 因此获得了「从停止翻成启动」的
+        // 失效场景：在这里调 toggle()，后台 tick 因此获得了「从停止翻成启动」的
         // 能力：第一次触发是停止，4 小时后再次触发就变成了启动。
         const bool wasActive = isActive();
         stop();
@@ -152,7 +152,7 @@ void GrabController::start()
     if (m_state != GrabState::Idle) {
         return;
     }
-    // P1-4：确认条挂起期间不重复提问。标志收敛到 ConfirmationState；
+    // 确认条挂起期间不重复提问。标志收敛到 ConfirmationState；
     // 覆盖/隐藏确认条的路径由 MainWindow 调 rejectPendingConfirmation() 结算。
     if (m_confirmation == ConfirmationState::Pending) {
         emit confirmationPendingNotice();
@@ -215,7 +215,7 @@ bool GrabController::scheduleFixedTime()
     const qint64 leadMs = fixedTimeOptimizeLeadMs(rttMs);
     const QDateTime triggerAt = end.addMSecs(-leadMs);
     const qint64 remainingMs = now.msecsTo(triggerAt);
-    m_pendingTarget = end;      // P1-13：记录完整目标时刻供横幅显示日期与倒计时
+    m_pendingTarget = end;      // 记录完整目标时刻供横幅显示日期与倒计时
     m_pendingTriggerAt = triggerAt;
     m_pendingWallAnchor = now;
     m_pendingRemainingMs = remainingMs;
@@ -249,7 +249,7 @@ int GrabController::pendingRemainingSecs() const
         || !m_pendingClock.isValid()) {
         return 0;
     }
-    // M32：与 m_fixedTimer 同源的单调时钟剩余时间，校时后不会忽大忽小。
+    // 与 m_fixedTimer 同源的单调时钟剩余时间，校时后不会忽大忽小。
     return qMax(0LL, (m_pendingRemainingMs - m_pendingClock.elapsed()) / 1000);
 }
 
@@ -316,7 +316,7 @@ void GrabController::postLog(const QString &message) const
 
 void GrabController::rejectPendingConfirmation()
 {
-    // P1-4：确认条被覆盖/隐藏时结算挂起状态。回调已在 emit 侧持有 guard，
+    // 确认条被覆盖/隐藏时结算挂起状态。回调已在 emit 侧持有 guard，
     // 这里只把控制器状态复位，使下一次 start() 能重新走确认流程。
     if (m_confirmation == ConfirmationState::Pending) {
         m_confirmation = ConfirmationState::Rejected;
@@ -325,7 +325,7 @@ void GrabController::rejectPendingConfirmation()
 
 void GrabController::stop()
 {
-    // P1-4：任何停止路径都要结算挂起的确认标志，避免本次运行抢票入口失效。
+    // 任何停止路径都要结算挂起的确认标志，避免本次运行抢票入口失效。
     rejectPendingConfirmation();
     // 幂等：空闲时什么都不做。
     if (m_state == GrabState::Idle) {
@@ -399,7 +399,7 @@ void GrabController::enterGrabMode()
     m_progressTimer->start(100);
     m_interval = 1000;
 
-    // M14：维护窗口内守护函数会停表并返回 false；绝不能继续发
+    // 维护窗口内守护函数会停表并返回 false；绝不能继续发
     // grabStateChanged(true) 让界面锁进"虚假抢票中"。
     if (!scheduleMaintenanceGuard() || m_state != GrabState::Grabbing) {
         return;
@@ -423,7 +423,7 @@ void GrabController::enterGrabMode()
 
 void GrabController::exitGrabMode()
 {
-    // P1-1：停止抢票必须先让在途查询轮次失效（推进代次 + cancel），
+    // 停止抢票必须先让在途查询轮次失效（推进代次 + cancel），
     // 否则第 N 轮回包 generation 仍相等，presenter 会按已冻结的 wantTicket
     // 重新投递 submitFromQuery/candidateEntry —— 用户点了停止仍会下单。
     // 这一步是同步的（advance+cancel 都在 GUI 线程完成），早于任何迟到回包。
@@ -488,7 +488,7 @@ void GrabController::doGrabTicket()
         return;
     }
 
-    // 节奏只从配置模型读取；旧实现读单选按钮还会反过来 setQueryTicketMode()
+    // 节奏只从配置模型读取；失效场景：读单选按钮还会反过来 setQueryTicketMode()
     // 改用户设置。这里所有分支都只读 grab_mode。
     switch ((*m_config).grabSetting.grabMode) {
     case ERANDOM: {
@@ -642,7 +642,7 @@ QString GrabController::grabPromptHtml() const
         prompt += _("未启用<br><br>");
     }
 
-    // L74：确认栏是 RichText，所有插值字段必须 toHtmlEscaped()；车次直接复用
+    // 确认栏是 RichText，所有插值字段必须 toHtmlEscaped()；车次直接复用
     // 与选择面板一致的纯文本摘要 core::trainKeyText（不删括号、不用 trainLabelBody）。
     prompt += tr("日期：%1<br>").arg((*m_config).userConfig.tourDate.toHtmlEscaped());
     prompt += tr("起始站：%1<br>").arg((*m_config).userConfig.staFromName.toHtmlEscaped());

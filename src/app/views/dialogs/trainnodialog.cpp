@@ -115,7 +115,7 @@ void TrainNoDialog::setUp()
     m_timeRangeRb = new QRadioButton(tr("以下时间段优先提交"));
     QRadioButton *timeRangeRb = m_timeRangeRb;
     QButtonGroup *btnGroup2 = new QButtonGroup(this);
-    // H8：只有"余票充足"且选中"以下时间段优先提交"时，两个时间编辑框才可编辑；
+    // 只有"余票充足"且选中"以下时间段优先提交"时，两个时间编辑框才可编辑；
     // 其余规则下修改会被忽略，必须禁用并给出可见说明，避免用户误以为生效。
     const auto refreshTimeEditsEnabled = [this, timeRangeRb, suffientRb]() {
         const bool enabled = suffientRb->isChecked() && timeRangeRb->isChecked();
@@ -149,7 +149,7 @@ void TrainNoDialog::setUp()
 
     btnGroup->addButton(suffientRb);
     vLayout4->addWidget(suffientRb);
-    //rb->setChecked(true);
+    // rb->setChecked(true);
 
     QVBoxLayout *vLayout5 = new QVBoxLayout;
 
@@ -264,7 +264,7 @@ void TrainNoDialog::setUp()
         }
         applyWindow(next);
     });
-    // H8：先读恢复值，再用 QSignalBlocker 回填；绝不能先写死 08:00/12:00
+    // 先读恢复值，再用 QSignalBlocker 回填；绝不能先写死 08:00/12:00
     // 触发 timeChanged 把用户偏好覆盖掉。
     timeEdit1->setDisplayFormat(QStringLiteral("HH:mm"));
     timeEdit1->setMaximumTime(QTime(23, 59, 0));
@@ -298,14 +298,14 @@ void TrainNoDialog::setUp()
     outvLayout->addLayout(hLayout2);
     outvLayout->addStretch();
 
-    // L60：抢票中列表锁定原因 + 策略/时间段修改下一轮生效说明。
+    // 抢票中列表锁定原因 + 策略/时间段修改下一轮生效说明。
     m_lockHint = new QLabel(tr("抢票进行中，车次选择已锁定；提交策略与优先时间段的修改将于下一轮生效"), this);
     m_lockHint->setObjectName(QStringLiteral("grabLockHint"));
     m_lockHint->setWordWrap(true);
     m_lockHint->hide();
     outvLayout->addWidget(m_lockHint);
 
-    // M25：与 SettingDialog 一致标明即时生效，按钮用“完成”而非“确定”。
+    // 与 SettingDialog 一致标明即时生效，按钮用“完成”而非“确定”。
     QLabel *closeHint = new QLabel(tr("更改即时生效，关闭即可"), this);
     closeHint->setObjectName(QStringLiteral("settingsHint"));
     closeHint->setWordWrap(true);
@@ -413,7 +413,7 @@ void TrainNoDialog::renderFromSnapshot()
     }
     QList<QPair<QString, core::TrainIdentifyKey> > right;
     for (const core::TrainIdentifyKey &key : snap.trains) {
-        // L69：本轮结果里已没有该车次时仍保留选中项，但用身份文本兜底显示并追加提示。
+        // 本轮结果里已没有该车次时仍保留选中项，但用身份文本兜底显示并追加提示。
         const bool listable = snap.knownTrains.contains(key);
         const QString base = listable ? snap.knownTrains.value(key) : core::trainKeyText(key);
         right.append(qMakePair(listable ? base : base + tr("（本轮无此车次）"), key));
@@ -432,7 +432,7 @@ void TrainNoDialog::renderFromSnapshot()
             const bool listable = snap.knownTrains.contains(snap.trains.at(i));
             if (!listable) {
                 // 只标灰提示，不禁用条目——用户仍可把它移回左侧取消选中。
-                // M31：改用主题 token，暗色下弱灰 #8A97A8 保持可读。
+                // 改用主题 token，暗色下弱灰 #8A97A8 保持可读。
                 item->setForeground(QBrush(
                     app::theme::color(app::theme::ColorRole::WeakText)));
                 item->setToolTip(tr("本轮查询结果中无此车次；已保留选中，可移回左侧取消"));

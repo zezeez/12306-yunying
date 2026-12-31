@@ -23,11 +23,11 @@ namespace net {
 // 公网映射地址查询：向 STUN 服务器发 Binding Request，回包里的
 // XOR-MAPPED-ADDRESS 就是本机的公网 IP:端口。支付域只需要 IP 文本。
 //
-// 这是异步组件：fetch() 立即返回，结果经回调送回调用方的线程（网络线程）。
+// 这是异步组件：fetch 立即返回，结果经回调送回调用方的线程（网络线程）。
 // 与 PayClient 一样只在网络线程使用——socket 与定时器在本对象所属线程创建，
-// 命令入口带线程守卫。NetworkStack 在网络线程构造并注入，shutdown() 里销毁。
+// 命令入口带线程守卫。NetworkStack 在网络线程构造并注入，shutdown 里销毁。
 //
-// 默认按 stun::defaultServers() 的顺序做故障转移：国内可达的哔哩哔哩、
+// 默认按 stun::defaultServers 的顺序做故障转移：国内可达的哔哩哔哩、
 // Cloudflare 优先，Google 五台随后，stun.miwifi.com 兜底。最近一次成功的
 // 服务器会轮到队首，下一次 fetch 优先用它。每台服务器会把 DNS 返回的地址
 // 都试一遍（小米有两个 A 记录且有丢包），全部失败才回调空串，由调用方决定
@@ -53,15 +53,15 @@ public:
     StunClient(const StunClient &) = delete;
     StunClient &operator=(const StunClient &) = delete;
 
-    // 异步查询公网 IP。回调保证恰好触发一次（除非 abort() 后不再触发）。
+    // 异步查询公网 IP。回调保证恰好触发一次（除非 abort 后不再触发）。
     // 必须在网络线程调用：跨线程调用会被守卫拒绝并记日志。
     void fetch(FetchCallback callback);
 
-    // 取消在途查询：断开 socket、停定时器，回调不再触发。供 shutdown() 使用，
+    // 取消在途查询：断开 socket、停定时器，回调不再触发。供 shutdown 使用，
     // 避免"对象已析构但迟到回包仍回调"的悬垂。必须在网络线程调用。
     void abort();
 
-    // 单测辅助：当前是否有在途请求（与 abort() 同样受网络线程守卫保护）。
+    // 单测辅助：当前是否有在途请求（与 abort 同样受网络线程守卫保护）。
     bool isPending() const;
 
 private slots:
@@ -82,7 +82,7 @@ private:
     void closeSocket();
 
     core::LogBus &m_log;
-    ServerList m_servers; // 非 const：fetch() 时把最近成功的服务器轮到队首
+    ServerList m_servers; // 非 const：fetch 时把最近成功的服务器轮到队首
     QString m_lastGoodHost; // 最近一次成功应答的服务器（本次进程内跨 fetch 复用）
     QTimer *m_deadlineTimer = nullptr; // 覆盖 DNS+握手+等待的统一截止时间
     int m_serverIndex = 0;

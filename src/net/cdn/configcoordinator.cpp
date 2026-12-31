@@ -65,7 +65,7 @@ void ConfigCoordinator::onProxyStateChanged(bool ready, const QString &detail)
 void ConfigCoordinator::applyConfig(bool enabled, int port, const QString &ipText,
                                     std::function<void(const CdnApplyResult &)> done)
 {
-    // M-7：新一轮应用作废旧轮次；探测/代理失败后重试绝不因代次过期被吞。
+    // 新一轮应用作废旧轮次；探测/代理失败后重试绝不因代次过期被吞。
     m_applyDone = std::move(done);
     const std::uint64_t applySerial = m_applyToken.begin();
     m_proxyWaitSerial = 0;
@@ -80,7 +80,7 @@ void ConfigCoordinator::applyConfig(bool enabled, int port, const QString &ipTex
         }
     }
 
-    // #9 / M-05：缓存只记录「已生效配置」而非「本次请求配置」，并且只有在代理
+    // 缓存只记录「已生效配置」而非「本次请求配置」，并且只有在代理
     // 确实处于生效状态时才短路。端口框多次点应用、节点下拉框重复选中、启动恢复
     // 等路径不会重复探测重启；而探测失败、助手找不到/崩溃/被杀后再次点「应用节点」
     // 必须重新探测重启，绝不静默返回。
@@ -88,11 +88,11 @@ void ConfigCoordinator::applyConfig(bool enabled, int port, const QString &ipTex
         && m_configPort == config.port && m_configAddresses == config.addresses;
     const bool proxyActive = !config.enabled
         || (m_proxy.isRunning() && m_runtime.enabled());
-    // M-3：启用探测在途时不能短路。缓存里的「已生效配置」在探测通过前不变，
+    // 启用探测在途时不能短路。缓存里的「已生效配置」在探测通过前不变，
     // 于是「禁用」请求会与缓存的禁用态相同而命中短路：在途探测没被取消，
     // 探测完成后回调仍属当前代次，代理被静默启动（界面却显示已关闭）。
     if (sameConfig && proxyActive && !m_probePending) {
-        // M-7：配置确实已生效，报告真实状态而非「已提交」。
+        // 配置确实已生效，报告真实状态而非「已提交」。
         finishApply(applySerial,
                     config.enabled ? CdnApplyResult::Status::Applied
                                    : CdnApplyResult::Status::Disabled,
@@ -118,7 +118,7 @@ void ConfigCoordinator::applyConfig(bool enabled, int port, const QString &ipTex
     // 探测已被取消：清标记，禁用态后续请求可正常短路。
     m_probePending = false;
 
-    // T15：探测用独立 QSslSocket 直连，不经过代理，因此启用/改配时不再先杀旧
+    // 探测用独立 QSslSocket 直连，不经过代理，因此启用/改配时不再先杀旧
     // 代理再探测；探测通过后由 Controller::apply 在同端口走 stdin SET 热更新，
     // 只有端口变化才重启子进程，避免 ~1.5s 空窗中断在途抢票请求。
     // 关键：这里与探测完成回调都不得调用 QNetworkAccessManager::clearConnectionCache()。
@@ -131,7 +131,7 @@ void ConfigCoordinator::applyConfig(bool enabled, int port, const QString &ipTex
     // 因此无需清缓存，也绝不该用会中断在途请求的 API 来"清连接"。
     if (!config.enabled) {
         m_proxy.stop();
-        // M-7：关闭与解析失败在这里区分——parseConfig 非法时 config.enabled
+        // 关闭与解析失败在这里区分——parseConfig 非法时 config.enabled
         // 已被置 false，但错误文本非空。
         finishApply(applySerial,
                     enabled ? CdnApplyResult::Status::ParseError
@@ -147,7 +147,7 @@ void ConfigCoordinator::applyConfig(bool enabled, int port, const QString &ipTex
         m_configEnabled = config.enabled;
         m_configPort = config.port;
         m_configAddresses = config.addresses;
-        // M-7：先挂等待标记再提交代理（同步失败可直接消费终态），再报 ProbePassed。
+        // 先挂等待标记再提交代理（同步失败可直接消费终态），再报 ProbePassed。
         m_proxyWaitSerial = applySerial;
         m_proxy.apply(config);
         finishApply(applySerial, CdnApplyResult::Status::ProbePassed,
@@ -168,7 +168,7 @@ void ConfigCoordinator::applyConfig(bool enabled, int port, const QString &ipTex
             // 探测失败不能把请求配置写进缓存，否则网络恢复后重试会被短路吞掉。
             m_configInitialized = false;
             m_log.post(QObject::tr("没有可用的 CDN 节点，请求保持直连"));
-            // M-7：探测失败是真实终态，回传给设置页而不是只写日志。
+            // 探测失败是真实终态，回传给设置页而不是只写日志。
             finishApply(applySerial, CdnApplyResult::Status::ProbeFailed,
                         QStringList(), QString());
         } else {
@@ -182,7 +182,7 @@ void ConfigCoordinator::applyConfig(bool enabled, int port, const QString &ipTex
                            .arg(available.size()));
         }
         if (!available.isEmpty()) {
-            // M-7：先挂等待标记再提交代理——若代理同步失败（如助手不存在），
+            // 先挂等待标记再提交代理——若代理同步失败（如助手不存在），
             // StartFailed 立即消费本轮终态；否则 ProbePassed 先报，等 READY
             // 或失败观察者补报 Applied / StartFailed。
             m_proxyWaitSerial = applySerial;
@@ -205,7 +205,7 @@ void ConfigCoordinator::testNodes(const QString &ipText,
         return;
     }
 
-    // M-7：逐行解析——非法行只跳过该行并计入「已忽略」，不再整体失败。
+    // 逐行解析——非法行只跳过该行并计入「已忽略」，不再整体失败。
     QStringList candidates;
     QStringList ignored;
     const QStringList lines = ipText.split(QLatin1Char('\n'));

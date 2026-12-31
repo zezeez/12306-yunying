@@ -23,7 +23,7 @@
 // 域信号、以及「取消全部」这类必须同时作用于两条流程的动作。
 //
 // 它自己不再持有任何一轮流程的状态：状态机、策略、上下文、轮次暂存都在各自
-// 的控制器里。以前这个类同时实现订单与候补的全部逻辑、约 50 个请求/回包/处理
+// 的控制器里。失效场景：这个类同时实现订单与候补的全部逻辑、约 50 个请求/回包/处理
 // 方法，是整个网络层最难推理的对象；现在两个控制器互不认识，订单轮次与候补
 // 轮次可以各自独立测试。
 class OrderFlowService : public IOrderFlowService
@@ -36,7 +36,7 @@ public:
                      net::PresentationMessages messages = {});
     ~OrderFlowService() override;
 
-    // 组合根把"取已发布配置快照"的回调注入到两个控制器（M2）。
+    // 组合根把"取已发布配置快照"的回调注入到两个控制器。
     void setConfigProvider(std::function<std::shared_ptr<const ConfigData>()> provider);
 
     // 界面直接驱动的入口：选人/选候补车次、一条命令启动购票、候选进队、停止流程。
@@ -65,7 +65,7 @@ public:
     void handleError();
 
 private:
-    // 运行时线程守卫（P2 补充项 / A4）：OrderFlowService 不是 ProtocolClient 子类，
+    // 运行时线程守卫（ 补充项 / ）：OrderFlowService 不是 ProtocolClient 子类，
     // 但同样只在网络线程执行。入口被 GUI 线程直接调用时，两个控制器的状态机
     // 会与网络线程并发改写；守卫实现统一委托 net::requireNetworkThread，
     // 不再在此复制一份比较/断言/日志。返回 false 表示已拒绝，调用方不得继续。

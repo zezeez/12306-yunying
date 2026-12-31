@@ -15,7 +15,7 @@ enum class ConfigValueType
     String,
     StringList,
     // UI 几何/表头/分隔条状态是 QByteArray；仍必须注册键并走 ConfigStore，
-    // 否则 view 会各自写 QSettings，键名散落且没有类型校验（F30）。
+    // 否则 view 会各自写 QSettings，键名散落且没有类型校验。
     ByteArray
 };
 

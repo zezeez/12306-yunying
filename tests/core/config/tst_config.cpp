@@ -96,7 +96,7 @@ public:
 
 NoBackendSecretCodec g_noBackendSecretCodec;
 
-// 复现评审 finding 4 的嵌套写入：protect() 在 saveToStore 的循环里被调用，
+// 复现的嵌套写入：protect() 在 saveToStore 的循环里被调用，
 // 此刻 commitNow 持有 ConfigWriteGuard 且 m_committing=true。codec 借这个时机
 // 经另一个 ConfigStore 写入普通键，模拟"嵌套 GUI 事件循环里用户又改了配置"。
 // 只写一次，避免 saveToStore 遍历多个秘密键时重复触发。
@@ -128,7 +128,7 @@ public:
 
 NestedWriteSecretCodec g_nestedWriteSecretCodec;
 
-// R2-H1：spy 后端，只统计 protect() 调用次数。未勾选"记住密码"时写秘密键
+// spy 后端，只统计 protect() 调用次数。未勾选"记住密码"时写秘密键
 // 必须完全不触碰凭据后端（macOS/Linux 上 protect 会 fork 钥匙串进程写明文）。
 class CountingSecretCodec : public core::SecretCodec
 {
@@ -153,7 +153,7 @@ public:
 
 CountingSecretCodec g_countingSecretCodec;
 
-// N02/N37：remove() 在 codec->remove() 的嵌套循环里被用户重新输入同键打断时，
+// remove() 在 codec->remove() 的嵌套循环里被用户重新输入同键打断时，
 // 删除必须按"最后意图"作废；同时 remove 后缓存必须失效，重存同一明文要重新 protect。
 class RemoveRewriteSecretCodec : public core::SecretCodec
 {
@@ -194,7 +194,7 @@ public:
 
 RemoveRewriteSecretCodec g_removeRewriteCodec;
 
-// R2-H2：在 protect() 里一次性经另一个 ConfigStore 重入写同键的新明文，
+// 在 protect() 里一次性经另一个 ConfigStore 重入写同键的新明文，
 // 模拟钥匙串嵌套事件循环里用户继续输入。外层 setValue 持有旧 coerced，
 // 若返回后用旧值回写模型/磁盘，逐字输入就会被截断成首字符。
 class NestedInputSecretCodec : public core::SecretCodec
@@ -332,7 +332,7 @@ void ConfigTest::loaderCoversEverySchemaKey()
         QStringLiteral("cdn_proxy/enabled"),
         QStringLiteral("cdn_proxy/ip_list"),
         QStringLiteral("cdn_proxy/port"),
-        // F30：UI 几何/表头状态由 view 经 ConfigService 自管，不进 ConfigData。
+        // UI 几何/表头状态由 view 经 ConfigService 自管，不进 ConfigData。
         QStringLiteral("MainWindow/geometry"),
         QStringLiteral("MainWindow/splitter"),
         QStringLiteral("MainWindow/detailColumns"),
@@ -478,7 +478,7 @@ void ConfigTest::storeRoundTripsEachType()
     store.setValue(core::kSettingTimeServer, QStringLiteral("ntp.example.com"));
     store.setValue(core::kSeatTypeSelectedSeatType,
                    QStringList{QStringLiteral("硬卧"), QStringLiteral("软卧")});
-    // F30：UI 状态二进制块也要能原样往返（含 \0，防止被按字符串截断）。
+    // UI 状态二进制块也要能原样往返（含 \0，防止被按字符串截断）。
     const QByteArray geometryBytes(QByteArray::fromHex("010003000000ff"));
     store.setValue(core::kMainWindowGeometry, geometryBytes);
     store.sync();
@@ -704,7 +704,7 @@ void ConfigTest::everySchemaKeyHasABinding()
 }
 
 // 写一项配置：活模型立即更新，快照要等去抖提交后才换新。
-// 旧实现每次 setValue 都整份重载 + publish，批量改 N 项就是 N 次跨线程通知。
+// 失效场景：每次 setValue 都整份重载 + publish，批量改 N 项就是 N 次跨线程通知。
 void ConfigTest::perKeyWriteUpdatesLiveModelButNotSnapshot()
 {
     AppConfig &appConfig = AppConfig::instance();
@@ -720,7 +720,7 @@ void ConfigTest::perKeyWriteUpdatesLiveModelButNotSnapshot()
     QCOMPARE(appConfig.snapshot()->getGrabTicketSetting().frozenSeconds, 777);
 }
 
-// P3-2：写入契约承诺"每次真实写入都落盘"。以前模型同步后提前 return，
+// 写入契约承诺"每次真实写入都落盘"。失效场景：模型同步后提前 return，
 // 只靠 300ms 去抖提交；强杀会丢最后一段。这里用另一个 QSettings 实例直接读盘，
 // 不调用 store.sync()/commitNow()，锁定即时持久化承诺。值未变的写入会被跳过，
 // 但这里写入的是新值（before+991），必然落盘。
@@ -802,7 +802,7 @@ void ConfigTest::ensureFreshRefreshesAfterLiveModelWrites()
 
 // 单向"装载"之外还要有反向"保存"：整份模型写盘后再装载，值必须原样回来，
 // 派生字段（grabMode、出发时间区间、抓票时刻）也要能往返。
-// H2：未勾选“记住授权码 / 记住 SendKey”时，秘密既不随单键直写落盘，
+// 未勾选“记住授权码 / 记住 SendKey”时，秘密既不随单键直写落盘，
 // 也不随退出时的整份提交落盘；旧落盘值必须被清掉。
 void ConfigTest::secretKeepFlagsGatePersistence()
 {
@@ -943,7 +943,7 @@ void ConfigTest::secretReadBackEqualsPlaintext()
 
 // 解密失败必须显式报错：不能把密文/乱码静默当成"没设置密码"。
 //
-// 同时守住另一条：磁盘上的原密文必须原样保留。旧实现在这里回落默认值，
+// 同时守住另一条：磁盘上的原密文必须原样保留。失效场景：在这里回落默认值，
 // 随后整份提交（saveToStore）会把默认值写回磁盘、把原密文抹掉——
 // 用户换回原机器也再也拿不回原凭据。
 void ConfigTest::failedSecretDecodeReportsExplicitError()
@@ -969,7 +969,7 @@ void ConfigTest::failedSecretDecodeReportsExplicitError()
 
 // 解不开的密文不能被整份提交抹掉。
 //
-// 这是"解码失败保留原值"的核心：旧实现解码失败后回落默认值，
+// 这是"解码失败保留原值"的核心。失效场景：解码失败后回落默认值，
 // saveToStore() 随即把默认值写回磁盘，原密文就此消失。
 void ConfigTest::undecodableSecretCiphertextSurvivesFullCommit()
 {
@@ -1004,7 +1004,7 @@ void ConfigTest::undecodableSecretCiphertextSurvivesFullCommit()
 
 // 没有可用的保管后端时，秘密不落盘：既不写明文，也不写"伪密文"。
 //
-// 旧实现在平台保护失败时回落到内置密钥的 SM4——密钥写在二进制里，
+// 失效场景：在平台保护失败时回落到内置密钥的 SM4——密钥写在二进制里，
 // 那不是加密。宁可让用户每次重新输入。
 void ConfigTest::secretIsNotPersistedWithoutBackend()
 {
@@ -1013,7 +1013,7 @@ void ConfigTest::secretIsNotPersistedWithoutBackend()
     raw.remove(key);
     raw.sync();
 
-    // 本用例测"有记住需求、但没有后端"：必须显式勾选。R2-H1 后未勾选时
+    // 本用例测"有记住需求、但没有后端"：必须显式勾选。 后未勾选时
     // 写入口直接跳过 protect，根本不会触发下面的 no-backend 告警。
     AppConfig &appConfig = AppConfig::instance();
     appConfig.commitNow();
@@ -1126,7 +1126,7 @@ void ConfigTest::writeGuardDoesNotWriteDisk()
     appConfig.data().setValue(QString::fromLatin1(core::kGrabSettingFrozenSeconds), before);
 }
 
-// 评审 finding 4：秘密编解码可能在 GUI 配置写路径里跑嵌套事件循环，期间的
+// 秘密编解码可能在 GUI 配置写路径里跑嵌套事件循环，期间的
 // 用户写入被 ConfigWriteGuard 收进活模型。这些改动必须在外层 commitNow 收口后
 // 由 pending 补提交落盘，否则"界面改了、磁盘没写"，模型与配置在后续窗口不一致。
 void ConfigTest::nestedWriteDuringCommitIsPersistedByPendingCommit()
@@ -1228,7 +1228,7 @@ void ConfigTest::writeGuardReportsSuppressedRemove()
     QVERIFY(raw.contains(key));
 }
 
-// 非 GUI 线程写配置必须在写盘前就被拒绝：旧实现先写 QSettings、noteExternalWrite
+// 非 GUI 线程写配置必须在写盘前就被拒绝。失效场景：先写 QSettings、noteExternalWrite
 // 再因线程返回 false，模型没同步 → 下次整份提交把磁盘覆盖回去，写入静默丢失。
 void ConfigTest::nonGuiThreadWriteIsRefused()
 {
@@ -1267,7 +1267,7 @@ void ConfigTest::nonGuiThreadWriteIsRefused()
 // 否则主线程持有 guard 时工作线程看不到，就会在错误的一侧落盘。
 void ConfigTest::nonGuiReadDuringWriteSuspendDoesNotAbort()
 {
-    // 评审 H5：写挂起窗口里 value() 会去读活模型（data()）。旧实现对非 GUI
+    // 写挂起窗口里 value() 会去读活模型（data()）。失效场景：对非 GUI
     // 线程直接 qFatal，工作线程读一次配置就把整个进程 abort。现在 liveDataForRead()
     // 返回空指针、安全回落到磁盘值；能走到断言就说明进程没被中止。
     AppConfig &appConfig = AppConfig::instance();
@@ -1475,7 +1475,7 @@ void ConfigTest::credentialsAreNotPersistedWithoutKeepFlag()
 }
 
 // 未勾选"记住密码"时，凭据连一次都不该经过 QSettings：
-// 旧实现先写密文、等 300ms 后的整份提交再删，中间的崩溃窗口会残留密文。
+// 失效场景：先写密文、等 300ms 后的整份提交再删，中间的崩溃窗口会残留密文。
 void ConfigTest::credentialsAreNotWrittenBeforeDebouncedCommit()
 {
     AppConfig &appConfig = AppConfig::instance();
@@ -1515,8 +1515,8 @@ void ConfigTest::credentialsAreNotWrittenBeforeDebouncedCommit()
     appConfig.commitNow();
 }
 
-// R2-H1：未勾选"记住密码"时，秘密写入口必须完全不调用 protect()。
-// 旧实现在 writesToDisk=false 时仍无条件 protect，macOS/Linux 上会把明文
+// 未勾选"记住密码"时，秘密写入口必须完全不调用 protect()。
+// 失效场景：在 writesToDisk=false 时仍无条件 protect，macOS/Linux 上会把明文
 // 密码 fork 进系统钥匙串。spy 后端把这次调用变成可断言的失败。
 void ConfigTest::secretIsNotProtectedWhenRememberUnchecked()
 {
@@ -1560,7 +1560,7 @@ void ConfigTest::secretIsNotProtectedWhenRememberUnchecked()
     appConfig.commitNow();
 }
 
-// R2-H2：protect() 期间（钥匙串嵌套事件循环）用户继续输入，后续按键重入
+// protect() 期间（钥匙串嵌套事件循环）用户继续输入，后续按键重入
 // setValue 把模型推进到完整值。外层 protect 返回后绝不能用首字符旧值回写
 // 覆盖模型或磁盘，否则逐字输入被截断成 1 个字符。
 void ConfigTest::nestedInputIsNotOverwrittenByStaleProtect()
@@ -1593,7 +1593,7 @@ void ConfigTest::nestedInputIsNotOverwrittenByStaleProtect()
     appConfig.commitNow();
 }
 
-// F24：整份提交对未变化的秘密不应重复调用凭据后端 protect（macOS/Linux 上
+// 整份提交对未变化的秘密不应重复调用凭据后端 protect（macOS/Linux 上
 // 每次 protect 都是一次嵌套事件循环 + 20s 超时，反复提交会卡顿、留退出尾巴）。
 void ConfigTest::unchangedSecretIsNotReProtected()
 {
@@ -1623,7 +1623,7 @@ void ConfigTest::unchangedSecretIsNotReProtected()
     QCOMPARE(counting.protectCalls, 2);
 }
 
-// N37：删除秘密键后必须作废 (明文→密文) 缓存。否则随后重存同一明文会命中
+// 删除秘密键后必须作废 (明文→密文) 缓存。否则随后重存同一明文会命中
 // 旧缓存、把已被 codec->remove() 删掉的 keychain/libsecret 标记写回磁盘。
 void ConfigTest::removeInvalidatesProtectCache()
 {
@@ -1652,7 +1652,7 @@ void ConfigTest::removeInvalidatesProtectCache()
     QCOMPARE(codec.protectCalls, 2);
 }
 
-// N02：codec->remove() 在 macOS/Linux 会跑嵌套事件循环；期间用户重新输入同键
+// codec->remove() 在 macOS/Linux 会跑嵌套事件循环；期间用户重新输入同键
 // 时（revision 变化），删除必须按"最后意图"作废，不能删盘或把模型退回默认值。
 void ConfigTest::removeYieldsToNestedRewrite()
 {

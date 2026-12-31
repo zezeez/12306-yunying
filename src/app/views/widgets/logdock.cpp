@@ -47,7 +47,7 @@ QString stampedLine(const QDateTime &timestamp, const QString &text)
         + QStringLiteral(" ") + text;
 }
 
-// I83：等宽字体栈 + 不折行（横向滚动），时间戳与列对齐便于阅读长回包。
+// 等宽字体栈 + 不折行（横向滚动），时间戳与列对齐便于阅读长回包。
 void configureLogFont(QPlainTextEdit *edit)
 {
     if (edit == nullptr) {
@@ -62,7 +62,7 @@ void configureLogFont(QPlainTextEdit *edit)
     edit->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
 }
 
-// I83：错误级行用语义色区分，不依赖用户逐行猜级别；显式彩色日志仍优先。
+// 错误级行用语义色区分，不依赖用户逐行猜级别；显式彩色日志仍优先。
 QColor effectiveLogColor(const QColor &color, int level)
 {
     if (color.isValid()) {
@@ -108,9 +108,9 @@ void appendLogLine(QPlainTextEdit *edit, const QString &line, const QColor &colo
     }
 }
 
-// #3：过滤重放用单个游标批量插入，末尾只滚动一次。每行新建 QTextCursor/
+// 过滤重放用单个游标批量插入，末尾只滚动一次。每行新建 QTextCursor/
 // QTextCharFormat 并逐行 ensureCursorVisible 在 5000 行时开销明显。
-// L48：只看错误按 LogBus 结构化级别过滤（level >= LevelError），不再猜中文词。
+// 只看错误按 LogBus 结构化级别过滤（level >= LevelError），不再猜中文词。
 template <typename EntryT>
 void appendLogLinesBatch(QPlainTextEdit *edit,
                          const std::deque<EntryT> &entries,
@@ -127,7 +127,7 @@ void appendLogLinesBatch(QPlainTextEdit *edit,
 
     QTextCursor cursor(edit->document());
     cursor.movePosition(QTextCursor::End);
-    // T10：整批插入包在单个 edit block 里，避免 5000 次逐行文档变更/滚动条重算。
+    // 整批插入包在单个 edit block 里，避免 5000 次逐行文档变更/滚动条重算。
     cursor.beginEditBlock();
     QTextCharFormat colorFormat;
     bool first = true;
@@ -180,7 +180,7 @@ LogDock::LogDock(QWidget *parent)
     m_browser->document()->setMaximumBlockCount(5000);  // 长时间挂机时限制日志行数
     configureLogFont(m_browser);
 
-    // L58：参照 LineChartView 的 m_emptyLabel，过滤零命中提示用透明点击穿透的覆盖层，
+    // 参照 LineChartView 的 m_emptyLabel，过滤零命中提示用透明点击穿透的覆盖层，
     // 不写进文档（避免“显示 1 / N 条”假象和复制污染）。颜色走 QSS #logFilterEmptyHint。
     m_filterEmptyLabel = new QLabel(m_browser->viewport());
     m_filterEmptyLabel->setObjectName(QStringLiteral("logFilterEmptyHint"));
@@ -191,7 +191,7 @@ LogDock::LogDock(QWidget *parent)
     m_browser->viewport()->installEventFilter(this);
 
     m_latencyChart = new LineChartView;
-    // M7：LineChartView 继承 QDialog（默认带 Qt::Window 标志），直接塞进布局仍是窗口类型，
+    // LineChartView 继承 QDialog（默认带 Qt::Window 标志），直接塞进布局仍是窗口类型，
     // isWindow() 仍为 true。内嵌到日志区必须显式改为 Qt::Widget 子控件，Esc/reject 才不会隐藏它。
     m_latencyChart->setWindowFlags(Qt::Widget);
     // 日志面板内嵌图由 networkQualityUpdated 逐请求驱动，不是 30 分钟均值桶。
@@ -223,12 +223,12 @@ LogDock::LogDock(QWidget *parent)
     m_searchLe->setPlaceholderText(tr("搜索日志（Ctrl+L）"));
     m_searchLe->setToolTip(tr("按关键字过滤日志"));
     m_searchLe->setAccessibleName(tr("搜索日志"));
-    // P1-36：一键清除搜索关键字。
+    // 一键清除搜索关键字。
     m_searchLe->setClearButtonEnabled(true);
     toolbar->addWidget(m_filterCb);
     toolbar->addWidget(m_searchLe, 1);
 
-    // P1-36：清除过滤条件（级别回"全部" + 清空关键字）。
+    // 清除过滤条件（级别回"全部" + 清空关键字）。
     QPushButton *clearFilterPb = new QPushButton(tr("清除过滤"));
     clearFilterPb->setObjectName(QStringLiteral("linkButton"));
     clearFilterPb->setToolTip(tr("恢复显示全部日志"));
@@ -246,13 +246,13 @@ LogDock::LogDock(QWidget *parent)
     });
     toolbar->addWidget(clearFilterPb);
 
-    // P1-36：命中计数与无匹配占位。
+    // 命中计数与无匹配占位。
     m_countLabel = new QLabel(tr("显示 0 / 0 条"));
     m_countLabel->setObjectName(QStringLiteral("logCountLabel"));
     toolbar->addWidget(m_countLabel);
     connect(m_filterCb, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &LogDock::applyLogFilter);
-    // #3：搜索输入防抖——逐键重放 5000 行是主要卡顿源，改为停键 200ms 后重放一次。
+    // 搜索输入防抖——逐键重放 5000 行是主要卡顿源，改为停键 200ms 后重放一次。
     m_searchDebounce = new QTimer(this);
     m_searchDebounce->setSingleShot(true);
     m_searchDebounce->setInterval(200);
@@ -357,7 +357,7 @@ LogDock::LogDock(QWidget *parent)
             refreshHistoryDialogTitle();
             return;
         }
-        // L50：清空历史不可恢复，必须二次确认且默认“取消”、按钮不抢回车默认。
+        // 清空历史不可恢复，必须二次确认且默认“取消”、按钮不抢回车默认。
         QMessageBox box(QMessageBox::Warning, tr("清空历史提交记录"),
                         tr("确定要清空全部 %1 条历史提交记录吗？此操作不可恢复。")
                             .arg(static_cast<int>(m_pendingHistory.size())),
@@ -398,7 +398,7 @@ LogDock::LogDock(QWidget *parent)
     vlayout->addLayout(hlayout);
     m_historyDialog->setLayout(vlayout);
 
-    // P1-36：Ctrl+L 聚焦日志搜索框。
+    // Ctrl+L 聚焦日志搜索框。
     auto *searchShortcut = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_L), this);
     connect(searchShortcut, &QShortcut::activated, this, [this]() {
         if (m_searchLe != nullptr) {
@@ -497,7 +497,7 @@ void LogDock::refreshFilterState()
     m_filterMode = m_filterCb != nullptr ? m_filterCb->currentData().toString()
                                          : QStringLiteral("all");
     m_filterKeyword = m_searchLe != nullptr ? m_searchLe->text().trimmed() : QString();
-    // L48：错误级别过滤读结构化 level；“只看抢票”与关键字仍走文本匹配。
+    // 错误级别过滤读结构化 level；“只看抢票”与关键字仍走文本匹配。
     m_grabWords[0] = tr("抢票");
     m_grabWords[1] = tr("候补");
 }
@@ -528,7 +528,7 @@ void LogDock::applyLogFilter()
     }
     // 过滤状态在重放入口刷新一次，recordLine 的增量匹配复用它。
     refreshFilterState();
-    // T10：清除过滤/切回全部/无错误时 focusErrorLogs 都会重复触发本函数；
+    // 清除过滤/切回全部/无错误时 focusErrorLogs 都会重复触发本函数；
     // 过滤二元组未变则无需清空重放最多 5000 行。
     if (m_filterAppliedOnce && m_appliedFilterMode == m_filterMode
         && m_appliedFilterKeyword == m_filterKeyword) {
@@ -539,7 +539,7 @@ void LogDock::applyLogFilter()
     m_appliedFilterKeyword = m_filterKeyword;
     m_browser->clear();
     m_shownCount = 0;
-    // #3/T10：单游标批量插入并一次遍历完成计数，末尾统一滚动一次。
+    // 单游标批量插入并一次遍历完成计数，末尾统一滚动一次。
     appendLogLinesBatch(m_browser, m_logEntries, m_filterMode, m_filterKeyword,
                         m_grabWords, &m_shownCount);
     applySearchHighlights(true);
@@ -585,7 +585,7 @@ void LogDock::applySearchHighlights(bool fullScan)
     if (!m_filterKeyword.isEmpty()) {
         QTextDocument *doc = m_browser->document();
         const int charCount = doc->characterCount();
-        // T9：文档达到 5000 块后头部淘汰会使旧选区偏移失效；逐行全量重扫
+        // 文档达到 5000 块后头部淘汰会使旧选区偏移失效；逐行全量重扫
         // 会把每行成本放大到 6–30ms，改为置脏 + 250ms 去抖，一次突发只重扫一次。
         if (m_highlightedPos > charCount || doc->blockCount() >= 5000) {
             if (!fullScan) {
@@ -740,7 +740,7 @@ void LogDock::refreshHistoryDialogTitle()
 
 void LogDock::showHistoryDialog()
 {
-    // L50：惰性渲染——隐藏期间累积的行在打开时一次性批量回填，
+    // 惰性渲染——隐藏期间累积的行在打开时一次性批量回填，
     // 不再逐行 appendLogLine 触发 5000 次文本游标/布局更新。
     refreshHistoryDialogTitle();
     if (m_historyBrowser != nullptr) {
@@ -776,7 +776,7 @@ void LogDock::clearLog()
 
 void LogDock::focusErrorLogs()
 {
-    // P1-36/L48：先看是否有结构化 Error 级日志，再切“只看错误”，无错误时回退“全部”。
+    // 先看是否有结构化 Error 级日志，再切“只看错误”，无错误时回退“全部”。
     refreshFilterState();
     bool hasError = false;
     for (const auto &entry : m_logEntries) {
@@ -822,6 +822,6 @@ void LogDock::wireLogBus(core::LogBus *bus)
 {
     connect(bus, &core::LogBus::messageLogged, this, &LogDock::onBusMessage,
             Qt::QueuedConnection);
-    // R2-P1-14：订阅接上后回放启动早期（回滚提示、凭据解密失败等）暂存的日志。
+    // 订阅接上后回放启动早期（回滚提示、凭据解密失败等）暂存的日志。
     bus->flushBuffered();
 }

@@ -13,7 +13,7 @@ namespace core {
 // 更新检查的结果状态。
 //
 // 服务端用 status 字段表达三件事：无需更新、有新版本、检查出错。
-// 以前界面直接 switch 一个裸整数，0/1/2 的含义只写在注释里；
+// 失效场景：界面直接 switch 一个裸整数，0/1/2 的含义只写在注释里；
 // 现在它是一个具名枚举。
 enum class UpdateStatus {
     UpToDate = 0, // 不需要更新
@@ -23,7 +23,7 @@ enum class UpdateStatus {
 
 // 一次更新检查的结果。
 //
-// 以前界面拿的是整份 QVariantMap：自己摸 "status" 判分支、自己摸 "verInfo"
+// 失效场景：界面拿的是整份 QVariantMap：自己摸 "status" 判分支、自己摸 "verInfo"
 // 里的四个字段、自己摸 "msg" 取错误说明。键名拼错只会静默拿到空串。
 // 现在解析在 core 做一次，界面拿到的都是有名字的字段。
 struct UpdateInfo {
@@ -42,7 +42,7 @@ struct UpdateInfo {
 
     // version 是否通过了安全格式校验。非法版本号直接拒绝，不能进入路径拼接。
     bool versionValid = true;
-    // 清单签名是否验过。默认 false（fail-closed）：只有 parse() 用内置公钥
+    // 清单签名是否验过。默认 false（fail-closed）：只有 parse 用内置公钥
     // 验过签的"有新版本"清单才是 true。直接构造的 UpdateInfo 不得绕过这道门。
     bool signatureValid = false;
 

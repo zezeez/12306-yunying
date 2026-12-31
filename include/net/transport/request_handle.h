@@ -14,7 +14,7 @@ namespace net::http {
 //
 // 重定向是异步发生的：send() 同步返回的只是首发 reply，3xx 之后真正还在跑的
 // 是重放出来的新 reply。若取消只 abort 首发 reply，重放请求会继续在网络上跑，
-// 它的迟到回包还会污染下一轮查询（评审 H1）。
+// 它的迟到回包还会污染下一轮查询。
 //
 // 这个句柄随 HttpRequest 按 shared_ptr 在重放链中传递；每发出一跳，send() 就
 // 把句柄更新为那一跳的 reply。取消时通过 abortActive() 命中的永远是真正活动

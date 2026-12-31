@@ -89,7 +89,7 @@ SelectionPanel::SelectionPanel(net::NetworkExecutor *executor, IQueryService *qu
     m_seatDialog = new SeatDialog(dialogParent);
 
     // 登录态失效只是一个事实：乘车人窗口要不要收起由选择区自己决定，
-    // 要不要停抓票由 AppController 决定。以前网络层直接发"把窗口藏起来"的
+    // 要不要停抓票由 AppController 决定。失效场景：网络层直接发"把窗口藏起来"的
     // 命令，这里是它唯一的消费者。
     if (m_passenger != nullptr) {
         connect(m_passenger, &IPassengerService::sessionExpired,
@@ -290,7 +290,7 @@ bool SelectionPanel::hasTrain(const core::TrainIdentifyKey &trainKey) const
 
 void SelectionPanel::autoAddTrain(const core::TrainChoice &choice)
 {
-    // #17：一次增开要改「已知车次」和「选中集合」两处，各自都会 flushDirty。
+    // 一次增开要改「已知车次」和「选中集合」两处，各自都会 flushDirty。
     // 包进批处理，把两次 trainsChanged/selectionChanged 合并为一次刷新。
     m_selectionModel->beginBatch();
     m_selectionModel->addKnownTrain(choice);
@@ -347,7 +347,7 @@ void SelectionPanel::clearForQueryChange()
 
 void SelectionPanel::clearForSessionChange()
 {
-    // H4：抢票锁定态下 clearPassenger() 会被 isEdit 门控吞掉，必须走强制清空。
+    // 抢票锁定态下 clearPassenger() 会被 isEdit 门控吞掉，必须走强制清空。
     m_passengerDialog->clearPassengerForced();
     m_selectionModel->clearForSessionChange();
     // 对话框不是第二真相源：模型清空后由快照重绘座位/铺位与席别列表，
@@ -404,8 +404,8 @@ void SelectionPanel::focusField(const QString &field)
 
 void SelectionPanel::markMissing(const QStringList &fields)
 {
-    // P1-4：先清旧红标，再按本次缺项一次性全标红——此前每轮只标一处，
-    // 用户修好第一处才发现第二处还缺。
+    // 先清旧红标，再按本次缺项一次性全标红；每轮只标一处会让用户
+    // 修好第一处才发现第二处还缺。
     clearFieldErrors();
     for (const QString &field : fields) {
         QLabel *target = nullptr;
@@ -512,7 +512,7 @@ void SelectionPanel::refreshSummaries()
                                              .arg(passengers.size())
                                              .arg(brief(passengers)));
 
-    // L56：按用户选择顺序原样输出 trainKeyText（自带完整括号），不再删左括号或字典序重排。
+    // 按用户选择顺序原样输出 trainKeyText（自带完整括号），不再删左括号或字典序重排。
     QStringList trains;
     for (const core::TrainIdentifyKey &key : m_selectionModel->trainList()) {
         trains.append(core::trainKeyText(key));

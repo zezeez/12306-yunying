@@ -55,7 +55,7 @@ enum class FlowOutcome {
 
 // 一条流程走到终态时对外发出的事实。
 //
-// 以前失败事实散落在各个回包解析函数里（emit orderFailed），有的甚至
+// 失效场景：失败事实散落在各个回包解析函数里（emit orderFailed），有的甚至
 // 发生在「决定要不要重试」之前：界面会先收到失败、流程却还在重试。
 // 候补侧更是完全没有对外通知——人证核验未通过、排队超过余票、重试
 // 预算耗尽都不告诉界面，界面于是继续抓票，用户看到的是「票没抢到，
@@ -70,7 +70,7 @@ struct FlowTermination {
     core::FailureCategory category = core::FailureCategory::None;
     // 给用户看的短说明：不含证件号、token 等敏感内容。
     QString detail;
-    // N33：本轮冻结的配置快照。终态事实的消费者必须用它做本轮决策，
+    // 本轮冻结的配置快照。终态事实的消费者必须用它做本轮决策，
     // 不能读可被用户中途改写的实时配置——那样会出现「前半轮按旧配置、
     // 后半轮按新配置」的决策撕裂。
     std::shared_ptr<const ConfigData> config;
@@ -115,7 +115,7 @@ inline constexpr int kMaxDelayMs = 4000;
 
 } // namespace flowretry
 
-// 每条流程一份的重试策略。以前订单与候补共用 flowretry 的全局常量，
+// 每条流程一份的重试策略。失效场景：订单与候补共用 flowretry 的全局常量，
 // 「能不能重试」还靠调用点传一个 Optional<State> 来表达；现在策略随流程对象走，
 // 能力由状态机的 Retry 出边决定，调用点不再传流程状态。
 struct RetryPolicy {
@@ -149,7 +149,7 @@ public:
 
     // 入口该派哪个事件：由状态机的可用边决定，不由数据残留反推。
     //
-    // WaitingDiffDate 只有 Begin 边。以前入口按"有没有改签日期数据"选事件，
+    // WaitingDiffDate 只有 Begin 边。失效场景：入口按"有没有改签日期数据"选事件，
     // 在这个状态里数据必然非空，于是永远选 Resume，被状态机拒掉，
     // 流程就永久停在 WaitingDiffDate。hasDiffDate 只在两条边都可用时
     // 用来挑更合适的那条（已有改签日期就直接确认）。

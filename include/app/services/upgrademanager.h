@@ -53,7 +53,7 @@ public:
     // cancel/析构只置位，任务在真正动手前自查；令牌按值传进 lambda，工作线程
     // 不持有 this，迟到结果也进不了状态机。
     void resetCancelToken();
-    // R2-P1-01：单调递增轮次号。download/digest/install 的异步回调按值捕获
+    // 单调递增轮次号。download/digest/install 的异步回调按值捕获
     // 发起时的轮次，入口先校验 roundId == m_round；上一轮取消后新一轮复用
     // 同一状态时，旧轮的迟到回调不会误作用到新一轮（状态检查单独不足以区分）。
     quint64 currentRound() const { return m_round.value(); }
@@ -97,7 +97,7 @@ private:
 
     net::NetworkExecutor *m_executor = nullptr;
 
-    // 新版本启动策略（detached，可独立测试；见 M9/H3）。
+    // 新版本启动策略（detached，可独立测试；见 ）。
     app::UpgradeLauncher m_launcher;
 
     ISupportService *m_support = nullptr;
@@ -105,21 +105,21 @@ private:
     core::LogBus *m_log = nullptr;
     // 流程状态：不再用 updatePd 是否为空代替"是否在进行"。
     app::UpgradeStateMachine m_state;
-    // T8：QPointer 托管。delete 后自动置空，避免提前 return 或析构路径中的悬空访问；
-    // 释放仍由 upgradeFinished() 单一出口负责（UpgradeManager 非 QWidget，无法父子树托管）。
+    // QPointer 托管。delete 后自动置空，避免提前 return 或析构路径中的悬空访问；
+    // 释放仍由 upgradeFinished 单一出口负责（UpgradeManager 非 QWidget，无法父子树托管）。
     QPointer<QProgressDialog> updatePd;
     QProcess *m_extractProcess = nullptr;
     // QtConcurrent 校验/安装任务的取消令牌。堆分配 + 值捕获进 lambda：
     // Cancel 时只置位，任务在动手前检查；工作线程不捕获 this，对象析构后
     // 即便任务还没排到，也不会解引用已析构的 UpgradeManager。
     std::shared_ptr<std::atomic<bool>> m_cancelToken = std::make_shared<std::atomic<bool>>(false);
-    // R2-P1-01：单调递增轮次号，只在 GUI 线程读写；异步回调按值捕获比对。
+    // 单调递增轮次号，只在 GUI 线程读写；异步回调按值捕获比对。
     core::flow::Epoch m_round;
     // 安装阶段冻结的轮次：doUpgrade 时存，extractFinished 创建 install watcher
     // 时按值捕获（解压是异步的，不能用当时的 m_round）。
     core::flow::Epoch m_installRound;
-    // A3：宿主存活令牌。安装任务只捕获 weak_ptr，在每个写入边界检查；
-    // 析构时 reset 让 weak.lock() 失败，即使取消令牌设置稍晚也不会继续写目录。
+    // 宿主存活令牌。安装任务只捕获 weak_ptr，在每个写入边界检查；
+    // 析构时 reset 让 weak.lock 失败，即使取消令牌设置稍晚也不会继续写目录。
     std::shared_ptr<std::atomic<bool>> m_hostAlive = std::make_shared<std::atomic<bool>>(true);
     // SHA-256 校验与安装落地在线程池执行；GUI 只消费完成事实。
     QFutureWatcher<bool> *m_digestWatcher = nullptr;
@@ -137,7 +137,7 @@ private:
     qint64 lastBytesReceived;
     struct FileSizeFmt lastSizeInSec;
     // 升级专属线程池：只承载本模块的摘要校验与安装落地，析构时随本对象回收，
-    // 不再让网络栈 shutdown() 被全局 QThreadPool::waitForDone() 拖住。
+    // 不再让网络栈 shutdown 被全局 QThreadPool::waitForDone 拖住。
     // 声明在最后，确保析构时先于本对象其它成员等待任务收尾。
     QThreadPool m_workPool;
 };

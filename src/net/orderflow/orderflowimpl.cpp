@@ -145,7 +145,7 @@ void OrderFlowService::stopAll()
     // 完成，期间没有回包能插进来。
     m_order.stopAndReset();
     m_candidate.stopAndReset();
-    // H7：注销/会话失效经 stopTicketFlows() 拆会话时一并清掉上一账号的选择快照。
+    // 注销/会话失效经 stopTicketFlows() 拆会话时一并清掉上一账号的选择快照。
     m_candidate.clearPendingSelection();
 }
 

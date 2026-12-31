@@ -431,7 +431,7 @@ private slots:
 
     void emptyInputIsSafe();
     void existingFixtureRecordIsSelectable();
-    // M3：picks 非空但乘车人身份全部匹配失败时必须判失败，不得静默吞掉。
+    // picks 非空但乘车人身份全部匹配失败时必须判失败，不得静默吞掉。
     void analysisFailsWhenPicksHaveNoMatchingPassenger();
 };
 
@@ -471,7 +471,7 @@ void AnalysisTest::passengerEqualityIncludesPassType()
         QStringLiteral("enc-other-id"))));
 }
 
-// 席别名 <-> 余票矩阵列号 <-> 提交码 的映射。以前这些函数是 analysis.cpp 里的
+// 席别名 <-> 余票矩阵列号 <-> 提交码 的映射。失效场景：这些函数是 analysis.cpp 里的
 // 全局自由函数，现在是 SeatTypeCatalog 上的查询——映射只有一份事实来源。
 void AnalysisTest::seatNameMappingMatchesColumnLayout()
 {
@@ -519,7 +519,7 @@ void AnalysisTest::seatNameMappingMatchesColumnLayout()
 
 // 三份名单（席别选择、余票字段、价格顺序）必须从同一张事实表派生。
 //
-// 以前它们各写一份：选择对话框硬编码 12 项（漏了「软座」，用户在界面上
+// 失效场景：它们各写一份：选择对话框硬编码 12 项（漏了「软座」，用户在界面上
 // 勾不到），analysis.cpp 自建 13 个余票字段，价格顺序抄了三份（两份便宜
 // 优先 + 一份贵优先）。这里锁住"派生出来的结果就是历史上那份"，任何一份
 // 名单单独改动都会在这里露出来。
@@ -723,7 +723,7 @@ void AnalysisTest::seatCatalogLookupsUseConstantTimeIndexes()
     }
 }
 
-// 旧实现的 trainSelectSeatType 会就地扣减余票矩阵，同一份解析结果第二次调用
+// 失效场景：trainSelectSeatType 会就地扣减余票矩阵，同一份解析结果第二次调用
 // 会选到不同席别；而且必须先手工调 initTrainTicketInfo，忘调就拿空结果。
 // 现在矩阵只读、初始化在入口隐式完成。
 void AnalysisTest::seatSelectionIsIdempotentAndInitIsImplicit()
@@ -754,7 +754,7 @@ void AnalysisTest::seatSelectionIsIdempotentAndInitIsImplicit()
         QCOMPARE(second.picks[i].taken, first.picks[i].taken);
     }
 
-    // 越界索引不再踩矩阵（旧实现会直接 operator[] 越界）。
+    // 越界索引不再踩矩阵（失效场景：会直接 operator[] 越界）。
     QVERIFY(pickSeats(snapshot, 99, 1, ctx.seatTypes).picks.isEmpty());
     QVERIFY(pickSeats(snapshot, -1, 1, ctx.seatTypes).picks.isEmpty());
 }
@@ -790,7 +790,7 @@ void AnalysisTest::timeInRangeSameHourUsesMinuteBounds()
     QVERIFY(!core::timeInRange(reversed, 10, 50));
 }
 
-// M4：区间规则下沉到 core/domain/time_window.h，22:00-01:00 现在按跨日
+// 区间规则下沉到 core/domain/time_window.h，22:00-01:00 现在按跨日
 // [22:00, 24:00) ∪ [00:00, 01:00] 判断，不再因为线性首尾比较而永远为空。
 void AnalysisTest::timeInRangeWrapsAcrossMidnight()
 {
@@ -1300,7 +1300,7 @@ void AnalysisTest::strictTrainPrioSkipsFrozenTrain()
 
 // 四条车次规则共享同一条候选过滤流水线：空行、冻结车次、未勾选、车次号。
 //
-// 以前每条规则各抄了一遍这几步前置判断，抄漏一处就等于这条规则与别的规则
+// 失效场景：每条规则各抄了一遍这几步前置判断，抄漏一处就等于这条规则与别的规则
 // 行为不一致。这里对四条规则逐一断言：没勾选的车次票再多也不选，
 // 被冻结的车次票再多也不选——只有通过过滤的那一趟能被选中。
 void AnalysisTest::trainRulesShareTheSameCandidateFilter()
@@ -1336,7 +1336,7 @@ void AnalysisTest::trainRulesShareTheSameCandidateFilter()
 
 // 车次规则只有一条解析路径。
 //
-// 旧实现里 selectTrain 与 analyze 的前置判断分叉：同一个配置（四条规则
+// 既有实现里 selectTrain 与 analyze 的前置判断分叉：同一个配置（四条规则
 // 都没开），前者判"没选到"，后者回落到"余票充足优先"，两个入口两个结果。
 // 现在只有 TrainSelector::resolveRule 一条路径，组合入口与单元入口必然一致。
 void AnalysisTest::ruleResolutionHasOnePath()
@@ -2345,7 +2345,7 @@ void AnalysisTest::mayCandidateCollectsSeatCodes()
     QCOMPARE(int(forcedResult.discoveredSeatTypes.size()), 2);
 }
 
-// M7：快照里没有回调，发现的席别只从结果返回。同一份输入重放两次，
+// 快照里没有回调，发现的席别只从结果返回。同一份输入重放两次，
 // 结果逐位一致；调用方之外的状态（这里用一份"外部账本"模拟）不会被分析改动。
 void AnalysisTest::candidateAnalysisIsReplayableWithoutCallbacks()
 {
@@ -2376,7 +2376,7 @@ void AnalysisTest::candidateAnalysisIsReplayableWithoutCallbacks()
     QVERIFY(outsideLedger.isEmpty());
 }
 
-// M8：一次查询的所有分析作为一条命令执行，先后与短路规则只有一份实现。
+// 一次查询的所有分析作为一条命令执行，先后与短路规则只有一份实现。
 void AnalysisTest::batchTicketFirstSkipsCandidateWhenTrainSelected()
 {
     QStringList g1 = makeTrain(QStringLiteral("G1"));
@@ -2475,7 +2475,7 @@ void AnalysisTest::batchRunsCandidateWhenTicketFindsNothing()
              first.candidate.discoveredSeatTypes.size());
 }
 
-// M8：回包里的车次行只筛一次，界面直接消费筛好的结果。
+// 回包里的车次行只筛一次，界面直接消费筛好的结果。
 void AnalysisTest::selectTicketRowsSeparatesBookableAndCandidate()
 {
     QStringList bookable = makeTrain(QStringLiteral("G1"));
@@ -2735,7 +2735,7 @@ void AnalysisTest::trainRowFiltersBySameCityStation()
     QCOMPARE(core::TrainRowBuilder::build(trains, map, missing).shownCount, 3);
 }
 
-// 旧实现的 TrainFilter::showTypes 是 256 长 bool 向量：空向量时 typeShown() 恒为 false，
+// 失效场景：TrainFilter::showTypes 是 256 长 bool 向量：空向量时 typeShown() 恒为 false，
 // 所有车次被过滤掉。UI 侧 provider 没接线（返回空向量）就会得到空表格——把"界面没初始化"
 // 变成了业务结果。空过滤器必须表示"全部显示"。
 void AnalysisTest::trainTypeFilterEmptyMeansShowEverything()
@@ -2776,7 +2776,7 @@ void AnalysisTest::trainTypeFilterEmptyMeansShowEverything()
     QCOMPARE(filtered.shownCount, 1);
     QCOMPARE(filtered.rows.at(0).trainCode, QStringLiteral("G1"));
 
-    // M1：显式"全不选"必须隐藏全部车型，不能回落成"全部显示"；
+    // 显式"全不选"必须隐藏全部车型，不能回落成"全部显示"；
     // 且取消单一字头时不能因 'O' 仍勾选而放行。
     QVector<bool> noneVisible(128, false);
     core::TrainRowRequest noneReq;
@@ -2833,7 +2833,7 @@ void AnalysisTest::trainRowComputesCrossDayDays()
 
 void AnalysisTest::trainRowRejectsPathologicalDurationInConstantTime()
 {
-    // 外部回包可把历时写成 "2147483647:00"：旧实现用 while 循环扣 24 小时，
+    // 外部回包可把历时写成 "2147483647:00"。失效场景：用 while 循环扣 24 小时，
     // 会在 GUI 线程空转约 8900 万次；strict 解析 + qint64 必须常数时间返回。
     QElapsedTimer timer;
     timer.start();

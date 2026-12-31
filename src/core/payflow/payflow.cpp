@@ -43,13 +43,13 @@ PayReplyVerdict judgeCandidatePayReply(bool replyOk, bool status, bool flag)
 PayPageVerdict judgePayWebBusinessReply(const core::ReplyResult &replyCheck,
                                         bool isHtmlPage, bool bodyEmpty)
 {
-    // PAY-M1：按 ReplyKind 分流，不再把一切异常吞成 NoPage。
+    // 按 ReplyKind 分流，不再把一切异常吞成 NoPage。
     // 传输失败（超时/断连/拒绝）保留底层错误走独立终态。
     if (replyCheck.kind == core::ReplyKind::TransportError) {
         return PayPageVerdict::TransportFailed;
     }
     // HTTP 4xx/5xx、重定向超限、JSON/编码异常都是真实失败，必须带 category
-    // 进入失败终态；旧实现把它们归成 NoPage 静默回 Idle，用户看不到原因。
+    // 进入失败终态；失效场景：把它们归成 NoPage 静默回 Idle，用户看不到原因。
     if (!replyCheck.isOk()) {
         return PayPageVerdict::Failed;
     }

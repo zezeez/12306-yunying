@@ -10,7 +10,7 @@
 // 解析选项。
 //
 // requiredFields 是「消费者会访问到的最大下标 + 1」，由消费者声明（用 core::kTrainRow*
-// 常量表达），isValid() 取 max(minimumFields, requiredFields) 作为行长度下限。
+// 常量表达），isValid 取 max(minimumFields, requiredFields) 作为行长度下限。
 // 这样「解析器说这行有效」就等价于「消费者按枚举访问不会越界」，不再靠调用点自觉。
 struct TrainInfoParseOptions
 {

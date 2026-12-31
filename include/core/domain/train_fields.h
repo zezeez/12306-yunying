@@ -31,7 +31,7 @@ enum TrainInfoEnum {
     ERZNUM,  // RZ: "2_软座"
     ETZNUM,  // TZ: "P_特等座"
     EWZNUM,  // WZ: "1_无座"
-    EYBNUM,  //
+    EYBNUM,  
     EYWNUM,  // YW: "3_硬卧"
     EYZNUM,  // YZ: "1_硬座"
     EZENUM,  // ZE: "O_二等座"

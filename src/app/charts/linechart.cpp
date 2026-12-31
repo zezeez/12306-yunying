@@ -19,7 +19,7 @@ LineChartView::LineChartView(QWidget *parent) : QDialog(parent)
     // 让 QSS 的圆角描边生效（QWidget 子类默认不绘制样式表背景）。
     setAttribute(Qt::WA_StyledBackground, true);
     series = new QLineSeries;
-    // M30：QLineSeries 默认 pointsVisible=false，单个采样点画不出任何点；开启标记点保证单点可见。
+    // QLineSeries 默认 pointsVisible=false，单个采样点画不出任何点；开启标记点保证单点可见。
     series->setPointsVisible(true);
     series->setMarkerSize(3);
     chart = new QChart;
@@ -46,9 +46,9 @@ LineChartView::LineChartView(QWidget *parent) : QDialog(parent)
     }
     QList<QAbstractAxis *> absSeries = chart->axes(Qt::Horizontal);
     if (!absSeries.isEmpty()) {
-        // M30：两侧各留半格，避免 x=0（最新采样）的标记点被左边界裁掉一半；
+        // 两侧各留半格，避免 x=0（最新采样）的标记点被左边界裁掉一半；
         // 左 0（最新）→ 右 8（旧）。刻度锚点固定在 0，负边界只作留白、不产生负刻度。
-        //absSeries[0]->setRange(-0.5, 8.5);
+        // absSeries[0]->setRange(-0.5, 8.5);
         auto *xAxis = qobject_cast<QValueAxis *>(absSeries[0]);
         if (xAxis != nullptr) {
             xAxis->setTickAnchor(0);
@@ -60,7 +60,7 @@ LineChartView::LineChartView(QWidget *parent) : QDialog(parent)
     absSeries = chart->axes(Qt::Vertical);
     if (!absSeries.isEmpty()) {
         absSeries[0]->setRange(0, 100);
-        // I90：仅开 Y 轴水平网格，方便不悬停也能读数；颜色由 applyThemeColors 跟随主题设置。
+        // 仅开 Y 轴水平网格，方便不悬停也能读数；颜色由 applyThemeColors 跟随主题设置。
         absSeries[0]->setGridLineVisible(true);
         static_cast<QValueAxis *>(absSeries[0])->setLabelFormat("%u");
     }
@@ -76,16 +76,16 @@ LineChartView::LineChartView(QWidget *parent) : QDialog(parent)
     applyThemeColors(app::theme::currentDark());
     connect(&app::theme::Notifier::instance(), &app::theme::Notifier::darkChanged,
             this, &LineChartView::applyThemeColors);
-    // P1-34：悬停显示"时间 · N ms"。横轴语义由 setBucketMode 指定：
+    // 悬停显示"时间 · N ms"。横轴语义由 setBucketMode 指定：
     // Time30Min 时 index 换算成「N 分钟前」，PerSample 时换算成「第 N 次前」，
-    // 避免旧实现的 0..8 无语义刻度。
+    // 避免 0..8 无语义刻度。
     connect(series, &QLineSeries::hovered, this, &LineChartView::showPointTooltip);
 
     m_emptyLabel = new QLabel(view);
     m_emptyLabel->setObjectName(QStringLiteral("chartEmptyState"));
     m_emptyLabel->setAlignment(Qt::AlignCenter);
     m_emptyLabel->setAttribute(Qt::WA_TransparentForMouseEvents);
-    // 颜色与字号统一由 main.qss 的 QLabel#chartEmptyState 提供，不再写内联色值（M12）。
+    // 颜色与字号统一由 main.qss 的 QLabel#chartEmptyState 提供，不再写内联色值。
 
     m_summaryLabel = new QLabel(tr("暂无采样"));
     m_summaryLabel->setObjectName(QStringLiteral("chartSummary"));
@@ -98,13 +98,13 @@ LineChartView::LineChartView(QWidget *parent) : QDialog(parent)
     vlayout->addWidget(view);
     vlayout->addWidget(m_summaryLabel);
     setLayout(vlayout);
-    // I90：图表提供无障碍名称与随采样刷新的文字摘要。
+    // 图表提供无障碍名称与随采样刷新的文字摘要。
 
     refreshSummary();
     resize(600, 400);
     refreshBucketLabels();
     refreshEmptyState();
-    // L66：单序列时延图不显示未命名空图例（内嵌与独立对话框统一在构造末尾隐藏，
+    // 单序列时延图不显示未命名空图例（内嵌与独立对话框统一在构造末尾隐藏，
     // 不能只在 LogDock 内嵌处 legendHide，也不能只 setName 改文字）。
     chart->legend()->hide();
 }
@@ -314,7 +314,7 @@ void LineChartView::refreshSummary()
 
 void LineChartView::update(int d)
 {
-    // P1-34：首个真实采样到达后收起空态覆盖层。
+    // 首个真实采样到达后收起空态覆盖层。
     if (!m_hasSample) {
         m_hasSample = true;
         refreshEmptyState();
@@ -341,11 +341,11 @@ void LineChartView::update(int d)
     }
     QList<QAbstractAxis *> absSeries = chart->axes(Qt::Vertical);
     if (!absSeries.isEmpty()) {
-        // I91：窗口内最大值定标，向上留 15% 并按 20ms 取整，避免最高点被裁；
+        // 窗口内最大值定标，向上留 15% 并按 20ms 取整，避免最高点被裁；
         // 不用分位数截断——它会把最坏时延藏起来，只在稀疏手工查询时短暂放大毛刺。
         const int top = qMax(100, static_cast<int>(std::ceil(valueMax * 1.15 / 20.0) * 20));
         absSeries[0]->setRange(0, top);
     }
     refreshSummary();
-    //view->update();
+    // view->update();
 }

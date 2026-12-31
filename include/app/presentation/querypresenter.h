@@ -32,7 +32,7 @@ namespace app {
 // 它不碰任何控件：界面侧的文本、车次列表都由宿主注入窄回调，presenter 只处理数据并发信号。
 //
 // 收敛：下单/候补/补查命令已不在本类组装。查询发起时界面选择被冻结进
-// AnalysisRequest，网络线程在回包分析后由 buildFlowCommands() 直接产出命令并
+// AnalysisRequest，网络线程在回包分析后由 buildFlowCommands 直接产出命令并
 // 经 NetworkStack 同步执行。本类只消费 ticketAnalysisReady 做渲染、日志与终态。
 class QueryPresenter : public QObject {
     Q_OBJECT
@@ -67,10 +67,10 @@ public slots:
     void onTicketAnalysisReady(const core::analysis::TicketQueryAnalysis &analysis);
 
 signals:
-    // 渲染留给界面：主窗口把结果交给 TrainTableController::present()。
+    // 渲染留给界面：主窗口把结果交给 TrainTableController::present。
     void rowsReady(const core::TicketQueryResult &result);
     void clearRowsRequested();
-    // 本轮查询的唯一终态事实（评审 H4）：无论有结果、零结果还是下单成功后
+    // 本轮查询的唯一终态事实：无论有结果、零结果还是下单成功后
     // 丢弃结果，都会发一次。主窗口只在这里清忙态/停看门狗，忙态不再依赖
     // "有数据"这个副产物。迟到（代次过期）的回包不发，避免提前解锁下一轮。
     void querySettled();
@@ -97,7 +97,7 @@ private:
     // 只在界面线程读写：界面发起查询时登记代次，旧回包按代次丢弃。
     core::flow::RoundToken m_analysisGeneration;
     bool m_lastAnalysisNotOnSale = false;
-    // #17：本轮已自动增开的车次键，避免同一回包里重复构造/增开同一车次。
+    // 本轮已自动增开的车次键，避免同一回包里重复构造/增开同一车次。
     QSet<core::TrainIdentifyKey> m_autoAddedThisRound;
 
     // 统一出口：日志总线可能没注入（例如不关心提示的测试），此时静默丢弃。

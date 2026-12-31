@@ -10,7 +10,7 @@ namespace core
  * @brief 发件人地址的分解结果。
  *
  * 界面上同一条信息有两种填法：简易模式只填本地部分、域名由下拉框提供；高级模式
- * 直接填完整地址。旧实现把"本地部分 / 完整地址 / 拼接结果"三种写法混在同一个
+ * 直接填完整地址。失效场景：把"本地部分 / 完整地址 / 拼接结果"三种写法混在同一个
  * 字段里，结果取决于"最后一次是哪个控件写的"（内存里是 foo@163.com、磁盘上是
  * foo，setValue 触发重载后内存又被改回 foo；反过来又会拼出 foo@163.com@163.com）。
  *
@@ -19,7 +19,7 @@ namespace core
 struct EmailAddressParts
 {
     QString local;
-    QString domain;    ///< 含 '@'，例如 "@163.com"；没有域名时为空
+    QString domain;    // /< 含 '@'，例如 "@163.com"；没有域名时为空
 
     bool hasDomain() const { return !domain.isEmpty(); }
 };

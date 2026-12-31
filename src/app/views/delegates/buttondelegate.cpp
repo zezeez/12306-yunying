@@ -53,16 +53,16 @@ void ButtonDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option
         return;
     }
 
-    // P1-31：按钮与抢票清单共用同一选中态。已加入时显示"已选"并用浅蓝底区分，
+    // 按钮与抢票清单共用同一选中态。已加入时显示"已选"并用浅蓝底区分，
     // 点击后反向取消；未加入时仍是 12306 的"预订"文案。
     const bool selected = index.data(RemarkSelectedRole).toBool();
     const bool enabled = m_buttonsEnabled && (index.flags() & Qt::ItemIsEnabled);
     const bool hovered = enabled && (option.state & QStyle::State_MouseOver);
     const bool pressed = enabled && m_pressed.isValid() && m_pressed == index;
 
-    // L52：自绘背景/描边/文字，不再依赖平台 QStyle 对 palette/State_On 的处理
+    // 自绘背景/描边/文字，不再依赖平台 QStyle 对 palette/State_On 的处理
     // （部分原生样式忽略自定义 Button 色，导致悬停/按下/选中底色不生效）。
-    // H7：暗色下使用同源深色色板，正文/边框对比度 ≥ 4.5:1。
+    // 暗色下使用同源深色色板，正文/边框对比度 ≥ 4.5:1。
     auto role = [this](app::theme::ColorRole r) { return app::theme::color(r, m_dark); };
     QColor background = role(app::theme::ColorRole::ActionBackground);
     QColor border = role(app::theme::ColorRole::ActionBorder);
@@ -98,7 +98,7 @@ void ButtonDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option
     painter->setPen(QPen(border, 1.0));
     painter->setBrush(background);
     painter->drawRoundedRect(box, 4.0, 4.0);
-    // M30：自绘按钮对键盘焦点给出 2px 高对比焦点环。
+    // 自绘按钮对键盘焦点给出 2px 高对比焦点环。
     if (option.state & QStyle::State_HasFocus) {
         QPen focusPen(role(app::theme::ColorRole::ActionFocusRing), 2.0);
         painter->setPen(focusPen);
@@ -176,7 +176,7 @@ bool ButtonDelegate::helpEvent(QHelpEvent *event, QAbstractItemView *view,
         return QStyledItemDelegate::helpEvent(event, view, option, index);
     }
 
-    // L52：悬停提示按真实状态给出原因/动作，禁用不再无解释、文案不再自相矛盾。
+    // 悬停提示按真实状态给出原因/动作，禁用不再无解释、文案不再自相矛盾。
     QString tip;
     if (!m_buttonsEnabled || !(index.flags() & Qt::ItemIsEnabled)) {
         tip = tr("抢票进行中已锁定，表内按钮暂不可点；请先停止抢票再修改清单");

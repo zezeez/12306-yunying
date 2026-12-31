@@ -7,7 +7,7 @@
 #include <QStyledItemDelegate>
 
 // 图标 + 文字混排的表格列代理。实现见 icondelegate.cpp：这里只放声明，
-// 免得每个包含它的编译单元都编译一遍 paint()。
+// 免得每个包含它的编译单元都编译一遍 paint。
 class IconDelegate : public QStyledItemDelegate
 {
 public:
@@ -17,7 +17,7 @@ public:
                const QModelIndex &index) const override;
 
 private:
-    // M33：绘制时按控件当前 DPR 刷新缓存（只在 DPR 变化时重取图，普通每格 paint 零分配），
+    // 绘制时按控件当前 DPR 刷新缓存（只在 DPR 变化时重取图，普通每格 paint 零分配），
     // 避免缓存固定 1x 位图导致高 DPI 模糊，也避免逐格 setDevicePixelRatio 触发分离拷贝。
     void ensureIconsForDpi(qreal dpr) const;
 

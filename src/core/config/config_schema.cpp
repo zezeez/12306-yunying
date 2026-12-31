@@ -101,7 +101,7 @@ const QList<ConfigField> &configFields()
         { kWxNotifyEnable, ConfigValueType::Bool, QVariant(false) },
         { kWxNotifyKeepSendKey, ConfigValueType::Bool, QVariant(true) },
         { kWxNotifySendKey, ConfigValueType::String, QVariant(QString::fromLatin1("")) },
-        // F30：UI 状态键。ByteArray 保存 QMainWindow/QHeaderView 的二进制状态，
+        // UI 状态键。ByteArray 保存 QMainWindow/QHeaderView 的二进制状态，
         // 老版本写下的 QSettings 值可直接复用（键路径与旧 group/key 一致）。
         { kMainWindowGeometry, ConfigValueType::ByteArray, QVariant(QByteArray()) },
         { kMainWindowSplitter, ConfigValueType::ByteArray, QVariant(QByteArray()) },
@@ -113,7 +113,7 @@ const QList<ConfigField> &configFields()
         { kMainWindowAutoRefreshSeconds, ConfigValueType::Int, QVariant(15) },
         { kSettingsDialogGeometry, ConfigValueType::ByteArray, QVariant(QByteArray()) },
         { kSettingsDialogTabIndex, ConfigValueType::Int, QVariant(0) },
-        // #12：外观主题。缺省 light 保持既有外观；写入必须先在此登记，
+        // 外观主题。缺省 light 保持既有外观；写入必须先在此登记，
         // 否则 ConfigService 会以「未声明键」拒绝写入。
         { kAppearanceTheme, ConfigValueType::String, QVariant(QString::fromLatin1("light")) },
     };

@@ -15,7 +15,7 @@ namespace core {
 
 namespace {
 
-// 读跟踪 / 解不开密文表是进程级状态。以前它们是无锁全局：value()/setValue()
+// 读跟踪 / 解不开密文表是进程级状态。失效场景：它们是无锁全局：value()/setValue()
 // 可以在任意线程被调用（至少测试与非界面工具会这么用），两个线程同时 append
 // 或 toggle 就是数据竞争。这里用一把短锁把读写收口——临界区只有一次容器操作，
 // 不在锁内做磁盘 I/O。
@@ -23,12 +23,12 @@ QMutex gStateMutex;
 bool gTrackReads = false;
 QStringList gTrackedKeys;
 // guard 期间被抑制的写入（见 config_store.h 的 SuppressedWrite）：诊断用，不重放。
-// A6：诊断列表与抑制计数一样是进程级的，必须有所有线程都可见的生命周期；
+// 诊断列表与抑制计数一样是进程级的，必须有所有线程都可见的生命周期；
 // thread_local 会让"某线程写入、另一线程取诊断"永远读不到。统一由 gStateMutex 保护。
 QList<ConfigStore::SuppressedWrite> gSuppressedWrites;
 // 解不开的秘密键（进程级）：磁盘上的原密文要原样保留，见 ConfigStore::isUndecodableSecret。
 QSet<QString> gUndecodableSecrets;
-// F24：秘密键最近一次成功保护的 (明文 → 密文) 缓存。saveToStore() 每次整份提交
+// 秘密键最近一次成功保护的 (明文 → 密文) 缓存。saveToStore() 每次整份提交
 // 都为所有秘密键重新 protect，在 macOS/Linux 上会为每个键跑一次嵌套事件循环
 // 等钥匙串/DPAPI，造成卡顿与退出尾巴。明文没变就复用上次密文，不再调用后端。
 // 明文本来就以明文存在于活模型里，缓存不增加暴露面。
@@ -36,12 +36,12 @@ QSet<QString> gUndecodableSecrets;
 // 绝不拿旧后端加密的密文当新后端的结果写盘。
 QHash<QString, QPair<const SecretCodec *, QPair<QString, QString>>> gSecretProtectCache;
 
-// #11：解密方向的明文缓存，按 (codec, 密文) 索引。value() 每次读秘密键都会
+// 解密方向的明文缓存，按 (codec, 密文) 索引。value() 每次读秘密键都会
 // decodeSecret()，macOS/Linux 上这是嵌套事件循环 + 最多 20s 后端等待；同一份
 // 密文在进程内被反复读取没有理由重复解密。密文里带 codec 指针，切换后端后
 // 缓存自动失效。解密成功后同时回填 protect 缓存（明文→密文），使启动后第一次
 // 整份提交不再对未变化的秘密键重复 protect。
-// T11：macOS/Linux 的 protect() 输出恒定是 prefix + base64(key)，不同明文
+// macOS/Linux 的 protect() 输出恒定是 prefix + base64(key)，不同明文
 // 可能对应同一"密文标记"。解密缓存必须按 (key, 密文, codec) 复合键索引，
 // 否则更新凭据后同一进程内再读会命中旧明文并回填过期的 protect 缓存。
 QHash<QString, QPair<const SecretCodec *, QString>> gSecretDecodeCache;
@@ -77,7 +77,7 @@ core::SecretCodec::Result decodeSecretCached(const QString &key, const QString &
     return decoded;
 }
 
-// N37：删除秘密键时必须同时作废 (明文→密文) 缓存。否则后端条目已被 codec->remove()
+// 删除秘密键时必须同时作废 (明文→密文) 缓存。否则后端条目已被 codec->remove()
 // 删掉，而再次 setValue 同一明文会命中旧缓存、把悬空的 keychain/libsecret 标记
 // 写回 QSettings，下次启动解不开。调用方不得在持 gStateMutex 时进入 codec->remove()
 // 的嵌套事件循环，故这里只做一次短临界区的容器删除。
@@ -85,7 +85,7 @@ void clearSecretProtectCache(const QString &key)
 {
     QMutexLocker locker(&gStateMutex);
     gSecretProtectCache.remove(key);
-    // #11：解密缓存按密文索引、无法按 key 反查；删除秘密键后清空整个明文缓存
+    // 解密缓存按密文索引、无法按 key 反查；删除秘密键后清空整个明文缓存
     // （条目数等于秘密键个数，代价很小），避免下次读到旧密文命中过期明文。
     gSecretDecodeCache.clear();
 }
@@ -141,7 +141,7 @@ QVariant coerceConfigValue(const ConfigField &field, const QVariant &value)
             if (ok) {
                 return parsed;
             }
-            // "abc".toInt() 也是 0，旧实现会把坏配置静默当成 0；这里交给外层
+            // "abc".toInt() 也是 0，失效场景：会把坏配置静默当成 0；这里交给外层
             // 忽略这次读取并回退默认值。
             qWarning() << "config" << field.key << "expects int, got non-numeric string"
                        << text << "-ignored";
@@ -232,7 +232,7 @@ QVariant ConfigStore::value(const QString &key, const QVariant &fallback) const
         // 从磁盘读出来再写回模型会把用户刚改的设置覆盖掉。
         // 模型不持有的键（例如界面自管的已选席别）仍回落到磁盘。
         // 活模型里秘密字段一律是明文，这里直接返回，不能再解一次。
-        // 非 GUI 线程（评审 H5）经 liveDataForRead() 拿到空指针，安全回落到
+        // 非 GUI 线程经 liveDataForRead() 拿到空指针，安全回落到
         // 下面的磁盘/默认值路径，绝不因读到 data() 的 qFatal 而中止进程。
         const ConfigData *live = AppConfig::liveDataForRead();
         if (live != nullptr) {
@@ -253,7 +253,7 @@ QVariant ConfigStore::value(const QString &key, const QVariant &fallback) const
                 // 解不开必须显式报错：不能把密文/乱码静默当成"没设置密码"或
                 // "密码错误"交给调用方。
                 //
-                // 同时把该键记下来：磁盘上的原密文必须原样保留。旧实现在这里
+                // 同时把该键记下来：磁盘上的原密文必须原样保留。失效场景：在这里
                 // 回落默认值，随后整份提交（saveToStore）会把默认值写回磁盘，
                 // 把原密文抹掉——用户换回原机器也再也拿不回原凭据。
                 qWarning().noquote() << "config secret" << key
@@ -292,7 +292,7 @@ void ConfigStore::setValue(const QString &key, const QVariant &value)
     if (!coerced.isValid()) {
         return;
     }
-    // 必须在写盘前拦截：旧实现先写 QSettings，noteExternalWrite() 再因非 GUI 线程
+    // 必须在写盘前拦截。失效场景：先写 QSettings，noteExternalWrite() 再因非 GUI 线程
     // 返回 false，模型没跟上 → 下次 saveToStore() 用模型覆盖磁盘 → 写入静默丢失。
     // 显式拒绝把"看似成功、实则丢失"变成明确失败。syncModel=false 是
     // loadFromStore/saveToStore 的内部全量搬运，由 AppConfig 在正确线程调用，不走这里。
@@ -337,7 +337,7 @@ void ConfigStore::setValue(const QString &key, const QVariant &value)
         writesToDisk = false;
     }
 
-    // PAY/F23：不可解码标记必须在 noteExternalWrite 之前读取。noteExternalWrite
+    // PAY/：不可解码标记必须在 noteExternalWrite 之前读取。noteExternalWrite
     // 会经 ConfigData::setValue 清掉该标记（把写入视为"用户重新给了值"），
     // 若放到它之后读，GUI 路径上 undecodable 恒为 false，保护形同虚设，空明文
     // 会被 protectSecret("") 当成成功写盘，原密文永久丢失。
@@ -348,7 +348,7 @@ void ConfigStore::setValue(const QString &key, const QVariant &value)
         undecodable = gUndecodableSecrets.contains(key);
     }
 
-    // R2-H2：先把本次明文同步进模型，再保护。protectSecret() 在 macOS/Linux
+    // 先把本次明文同步进模型，再保护。protectSecret() 在 macOS/Linux
     // 会跑嵌套事件循环等待钥匙串进程；期间后续按键会重入本函数、用更新的值
     // 再次同步模型。先写模型保证它始终跟随最新输入；记录此刻版本用于返回后
     // 判断模型是否已被重入更新（见下方 modelRewrittenInNestedLoop）。
@@ -358,7 +358,7 @@ void ConfigStore::setValue(const QString &key, const QVariant &value)
         revisionAfterModelWrite = AppConfig::currentRevision();
     }
 
-    // R2-H1：只有确实要落盘时才调用 protectSecret。未勾选"记住密码/授权码"
+    // 只有确实要落盘时才调用 protectSecret。未勾选"记住密码/授权码"
     // 时 writesToDisk=false，绝不能碰系统凭据后端——否则 macOS/Linux 上仍会
     // 把明文写进钥匙串、弹授权框。模型同步已在上方完成，本次登录照常可用。
     if (secretWrite) {
@@ -368,7 +368,7 @@ void ConfigStore::setValue(const QString &key, const QVariant &value)
             writesToDisk = false;
         } else {
             const QString plain = coerced.toString();
-            // F24：明文未变则复用上次密文，不再为每个整份提交都跑一次钥匙串/DPAPI
+            // 明文未变则复用上次密文，不再为每个整份提交都跑一次钥匙串/DPAPI
             // protect（macOS/Linux 上是嵌套事件循环 + 20s 超时）。
             const SecretCodec *codecNow = secretCodec();
             QString cachedCipher;
@@ -394,7 +394,7 @@ void ConfigStore::setValue(const QString &key, const QVariant &value)
                     onDisk = QVariant(encoded.value);
                     {
                         QMutexLocker locker(&gStateMutex);
-                        // T11：明文变更后作废解码缓存与旧 protect 缓存，避免恒定
+                        // 明文变更后作废解码缓存与旧 protect 缓存，避免恒定
                         // 密文标记命中旧明文、回填过期凭据。
                         gSecretDecodeCache.clear();
                         gSecretProtectCache.insert(key, qMakePair(codecNow, qMakePair(plain, encoded.value)));
@@ -406,13 +406,13 @@ void ConfigStore::setValue(const QString &key, const QVariant &value)
         }
     }
 
-    // R2-H2：若 protect 期间模型被嵌套事件循环里的新输入改写，本次的 onDisk
+    // 若 protect 期间模型被嵌套事件循环里的新输入改写，本次的 onDisk
     // 是过期明文对应的密文，不能再写盘覆盖（模型已是最新值，touch() 安排的去抖
     // 提交会把它重新加密落盘）。版本守卫只在有活模型的界面线程路径生效。
     const bool modelRewrittenInNestedLoop =
         m_syncModel && revisionAfterModelWrite != 0
         && AppConfig::currentRevision() != revisionAfterModelWrite;
-    // #6：真正落盘前先比较旧值。非秘密键的磁盘值与 coerced 同类型，归一化后
+    // 真正落盘前先比较旧值。非秘密键的磁盘值与 coerced 同类型，归一化后
     // 相等就没有写盘必要（输入框逐字触发时大多如此）；秘密键在磁盘上是密文，
     // 无法与明文直接比较，保持不变。
     bool valueUnchanged = false;
@@ -424,9 +424,9 @@ void ConfigStore::setValue(const QString &key, const QVariant &value)
         m_settings.setValue(key, onDisk);
     }
 
-    // R2-H2：模型已在 protect 之前同步，不再用旧 coerced 回写——旧实现在
-    // 嵌套循环返回后回写，会把逐字输入截断成首字符。
-    // P3-2：契约要求"每次真实写入都落盘"，发生写盘时立即 sync 一次；去抖提交
+    // 模型已在 protect 之前同步，不再用旧 coerced 回写：若在嵌套循环返回后
+    // 回写，会把逐字输入截断成首字符。
+    // 契约要求"每次真实写入都落盘"，发生写盘时立即 sync 一次；去抖提交
     // 仍保留用于发布新快照。以下两种情形没有产生新字节，跳过 sync 是纯收益：
     //   * writesToDisk=false（"记住密码"关闭，值只在内存模型中）
     //   * modelRewrittenInNestedLoop / valueUnchanged（本次没有写盘）
@@ -462,7 +462,7 @@ void ConfigStore::remove(const QString &key)
             : effectiveDefaultValue(*field);
     }
 
-    // N02：guard 下删除不再静默丢弃。模型持有的键先把模型退回默认值（不安排提交），
+    // guard 下删除不再静默丢弃。模型持有的键先把模型退回默认值（不安排提交），
     // 外层 commitNow() 收口后 m_commitPending 会重跑 saveToStore()——那时模型等于
     // 默认值，saveToStore 会走 store.remove(key) 真正删盘，即"删除意图"的合并回放；
     // 若嵌套循环期间用户又输入了新值，模型已是最新，回放按最后意图保留新值。
@@ -485,16 +485,16 @@ void ConfigStore::remove(const QString &key)
         return;
     }
 
-    // N02：codec->remove() 在 macOS/Linux 会进嵌套事件循环等钥匙串进程；期间用户
+    // codec->remove() 在 macOS/Linux 会进嵌套事件循环等钥匙串进程；期间用户
     // 若重新输入同一键（setValue 经 noteExternalWrite 递增 revision），返回后若仍
     // 按陈旧意图删盘 + 退回默认值，就会抹掉刚输入的新值。先记版本，返回后比对。
     const quint64 revisionBeforeRemove = m_syncModel ? AppConfig::currentRevision() : 0;
 
-    // R2-L8/F22：秘密键删除时同步清掉系统凭据后端里的条目。此前只删 QSettings，
+    // 秘密键删除时同步清掉系统凭据后端里的条目：只删 QSettings 会让
     // 钥匙串/Secret Service 里的明文永久残留。删除失败不阻断配置文件键的移除
     // （配置文件已不再引用它），但经 codec 记日志由 app 层报告。
     if (binding != nullptr && binding->secret) {
-        // R2-P1-13：磁盘上没有该键时不碰系统凭据后端。saveToStore 的每次整份
+        // 磁盘上没有该键时不碰系统凭据后端。saveToStore 的每次整份
         // 提交都会对默认秘密键调用 remove，若这里无条件 codec->remove，
         // macOS/Linux 上就会反复跑外部钥匙串命令阻塞 GUI（最长 20s）。
         if (m_settings.contains(key)) {
@@ -502,7 +502,7 @@ void ConfigStore::remove(const QString &key)
                 codec->remove(key);
             }
         }
-        // N37：作废 (明文→密文) 缓存，避免随后重存同一明文时把悬空的
+        // 作废 (明文→密文) 缓存，避免随后重存同一明文时把悬空的
         // keychain:v1:/libsecret:v1: 标记写回磁盘。
         clearSecretProtectCache(key);
     }

@@ -236,11 +236,11 @@ void PayFlowTest::reentryClearsRoundContext()
     QVERIFY(context.sequenceNo.isEmpty());
     QVERIFY(context.payForm.isEmpty());
     QVERIFY(context.publicIp.isEmpty());
-    // PAY-H3：IP 完成锁存也必须随新一轮清空，不能跨轮残留造成误补发。
+    // IP 完成锁存也必须随新一轮清空，不能跨轮残留造成误补发。
     QVERIFY(!context.ipCompleted);
 }
 
-// PAY-H3：IP 失败（publicIp 为空）也算「阶段完成」。payCheckNew/cpayCheck
+// IP 失败（publicIp 为空）也算「阶段完成」。payCheckNew/cpayCheck
 // 到达 PayWaitingIp 后据此补发 IpReady；这里验证锁存与 publicIp 可独立，
 // 且 clear() 会同时复位两者——这是「失败 IP 先到不卡死」的数据基础。
 void PayFlowTest::ipCompletedLatchSurvivesFailureAndResetsOnClear()
@@ -293,7 +293,7 @@ void PayFlowTest::verdictsCoverReplyBranches()
 
     QCOMPARE(judgePayWebBusinessReply(transportFailed, false, false),
              PayPageVerdict::TransportFailed);
-    // PAY-M1：HTTP 错误/重定向超限等不再静默吞成 NoPage，必须走失败终态。
+    // HTTP 错误/重定向超限等不再静默吞成 NoPage，必须走失败终态。
     QCOMPARE(judgePayWebBusinessReply(httpError, false, false), PayPageVerdict::Failed);
     core::ReplyResult redirectLimit;
     redirectLimit.kind = core::ReplyKind::RedirectLimit;

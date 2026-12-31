@@ -37,7 +37,7 @@ public:
     explicit DoubleListWidget(QWidget *widget = nullptr);
     ~DoubleListWidget();
     QHBoxLayout *layout() const;
-    // M21：左列空态提示可按业务定制（如乘车人去 12306 添加引导）。
+    // 左列空态提示可按业务定制（如乘车人去 12306 添加引导）。
     void setLeftEmptyText(const QString &text);
 
     // 注入键语义。使用带键接口前必须调用；未注入时键一律视为无效，
@@ -73,7 +73,7 @@ public:
     void clearLeftList();
     void clearRightList();
     void clearList();
-    // H4：程序性状态重置（注销/会话失效）专用的强制清空，不受抢票编辑锁限制。
+    // 程序性状态重置（注销/会话失效）专用的强制清空，不受抢票编辑锁限制。
     void clearListForced();
     // 按 (展示文本, 键) 序列就地刷新两侧：复用现有 item，只改文本和键，
     // 多退少补。用于模型快照重绘——保留 currentItem 与选中行，连续移动
@@ -143,7 +143,7 @@ private:
 // 业务类型只出现在调用方，DoubleListWidget 本身保持零业务依赖。
 //
 // T 需要：已 Q_DECLARE_METATYPE（QVariant::fromValue 可用）、可比较的
-// operator==、以及 isEmpty()。空键不会写进 KeyRole，天然不参与搬移。
+// operator==、以及 isEmpty。空键不会写进 KeyRole，天然不参与搬移。
 template <typename T>
 struct DoubleListKeyAdapter
 {

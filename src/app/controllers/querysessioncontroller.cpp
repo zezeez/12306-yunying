@@ -27,7 +27,7 @@ QuerySessionController::~QuerySessionController()
 
 bool QuerySessionController::tryClaim()
 {
-    // A2：单飞名额从 net 上移到 app。exchange 返回旧值，false 才说明抢到；
+    // 单飞名额从 net 上移到 app。exchange 返回旧值，false 才说明抢到；
     // 与 net 侧原子量脱钩后，GUI 不再有任何跨线程直调网络对象的入口。
     return m_flight.tryClaim();
 }
@@ -125,7 +125,7 @@ void QuerySessionController::settle()
 
 bool QuerySessionController::settle(quint64 generation)
 {
-    // F10：失败回包也带轮次身份。必须同时满足「轮仍活跃」与「代次一致」，
+    // 失败回包也带轮次身份。必须同时满足「轮仍活跃」与「代次一致」，
     // 否则既可能是旧轮迟到事实，也可能是同一轮重复的 queryFailed。
     if (!m_roundActive || !accepts(generation)) {
         return false;

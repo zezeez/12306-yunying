@@ -15,7 +15,7 @@ enum class FeedbackSeverity {
     Error,
 };
 
-// 轻提示可点击“重试”实际执行的动作：L47 起不再一律等同余票查询。
+// 轻提示可点击“重试”实际执行的动作： 起不再一律等同余票查询。
 enum class ToastAction {
     RetryQuery,
     RetryPaymentPage,
@@ -28,7 +28,7 @@ struct FeedbackMessage {
     FeedbackSeverity severity = FeedbackSeverity::Info;
     bool retryable = false;
     ToastAction toastAction = ToastAction::RetryQuery;
-    // M3/M4：失败类别决定横幅动作（重新登录/重试/仅查看日志），
+    // 失败类别决定横幅动作（重新登录/重试/仅查看日志），
     // nonBlocking 表示抓票仍在继续（混合模式候补本轮跳过），不置终态失败态。
     core::FailureCategory category = core::FailureCategory::None;
     bool nonBlocking = false;

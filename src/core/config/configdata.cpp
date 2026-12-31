@@ -93,7 +93,7 @@ void ConfigData::loadFromStore()
 
 bool ConfigData::isSecretPersistable(const QString &key) const
 {
-    // H2：把"记住"开关与秘密键的映射收敛到单一入口；三个开关分别门控
+    // 把"记住"开关与秘密键的映射收敛到单一入口；三个开关分别门控
     // 自己的秘密，未勾选时单键写入与退出整份提交都不落盘。
     if (key == QLatin1String(core::kLoginPasswd)
         || key == QLatin1String(core::kLoginUsername)) {
@@ -119,7 +119,7 @@ void ConfigData::saveToStore() const
         // 未勾选对应"记住"开关时，秘密只留在本次运行的内存快照里，绝不回写磁盘；
         // 同时清掉旧落盘值，避免关掉开关后重启仍读到上一份授权码/SendKey。
         if (!isSecretPersistable(key)) {
-            // R2-P1-13：磁盘上没有就不删——ConfigStore::remove 对秘密键会调
+            // 磁盘上没有就不删——ConfigStore::remove 对秘密键会调
             // codec->remove（macOS/Linux 上跑外部钥匙串命令，GUI 最长阻塞 20s）。
             if (store.contains(key)) {
                 store.remove(key);
@@ -143,7 +143,7 @@ void ConfigData::saveToStore() const
             defaultValue = core::normalizedDefaultOf(binding, core::effectiveDefaultValue(*field));
         }
         if (defaultValue.isValid() && modelValue == defaultValue) {
-            // R2-P1-13：默认秘密键（kLoginPasswd / kEmailNotifyAuthCode）在每次
+            // 默认秘密键（kLoginPasswd / kEmailNotifyAuthCode）在每次
             // 整份提交都会被判成"等于默认值"而 remove；磁盘上本就没有该键时
             // 跳过，避免反复触发 codec->remove 的外部钥匙串命令阻塞 GUI。
             if (store.contains(key)) {
@@ -166,7 +166,7 @@ bool ConfigData::setValue(const QString &key, const QVariant &value)
         return false;
     }
     binding->set(*this, value);
-    // R2-P1-12：只有用户真正给了新秘密（非空）才清 undecodable 标记。
+    // 只有用户真正给了新秘密（非空）才清 undecodable 标记。
     // 空值 setValue（界面编辑框清空/反序列化 coerced 为空串）清标会让 300ms 后
     // 的整份提交把"解不开的旧密文"当成默认空值删盘——换机器/换用户后那份
     // 原密文本可人工恢复，却永久丢失。空值保持标记，saveToStore 会原样保留。

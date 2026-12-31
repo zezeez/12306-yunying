@@ -44,7 +44,7 @@ void pickSufficientFirst(const TicketMatrix &matrix, int trainIndex,
 {
     const TicketMatrix::Row row = matrix[trainIndex];
     // 余票矩阵是只读输入：本次选择在本地预算上扣减，同一份解析结果重复调用
-    // 得到相同答案（旧实现直接改矩阵，第二次调用会选到别的席别）。
+    // 得到相同答案（失效场景：直接改矩阵，第二次调用会选到别的席别）。
     QVector<int> budget = row.toVector();
 
     int ticketMax = 0;

@@ -18,11 +18,11 @@ namespace app {
 // 视图（QTableView）的所有权暂时还在 MainWindow：它还要装代理、右键菜单、选择模型，
 // 一次性搬走收益不大、风险不小（阶段 4b 再考虑换成 QAbstractTableModel）。
 // 这个类只负责"行 → 单元格"的映射，包括：
-//   * 什么时候写、什么时候跳过（值没变就不 setData，批量刷新靠这个扛住性能）
-//   * 颜色、对齐、ToolTip/WhatsThis/UserRole 这些 Qt 角色的约定
-// 角色约定（M17）：普通席别列 ToolTip 存票价、WhatsThis 存余票文本；
+// * 什么时候写、什么时候跳过（值没变就不 setData，批量刷新靠这个扛住性能）
+// * 颜色、对齐、ToolTip/WhatsThis/UserRole 这些 Qt 角色的约定
+// 角色约定：普通席别列 ToolTip 存票价、WhatsThis 存余票文本；
 // 余票摘要列 WhatsThis 存余票摘要、ESEATSUMMARYPRICEROLE 存票价摘要，
-// ToolTipRole 始终存当前显示的摘要全文供悬停读取，applyShowType() 切换时同步更新。
+// ToolTipRole 始终存当前显示的摘要全文供悬停读取，applyShowType 切换时同步更新。
 class TrainTableWidget : public QObject
 {
     Q_OBJECT
@@ -35,13 +35,13 @@ public:
     // 保证下一轮重建 item。
     void reset();
 
-    // 余票文本 → 颜色。switchTableTicketShowType() 从"票价"切回"余票"时也要用它重刷颜色，
+    // 余票文本 → 颜色。switchTableTicketShowType 从"票价"切回"余票"时也要用它重刷颜色，
     // 所以暴露成静态函数。
     static void applySeatColor(const QString &remain, QStandardItemModel *model,
                                const QModelIndex &index, bool canCandidate);
     // 票价文字色：显示票价切换与刷新路径共用同一色板，避免两套 token 漂移。
     static QBrush priceBrush();
-    // H7：切换明暗主题后重设色板并重刷已缓存行。
+    // 切换明暗主题后重设色板并重刷已缓存行。
     void applyPalette(bool dark);
     // 价格/余票显示模式的唯一持有者：applyShowType 切换后同步到这里，
     // 主题切换重放数据时使用最新模式而不是旧值。

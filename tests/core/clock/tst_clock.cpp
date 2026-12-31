@@ -9,7 +9,7 @@
 //   * core::evaluateClockSkew —— 偏差能不能落地（纯策略）；
 //   * core::protocol::evaluateNtpReply —— 这个应答是不是给我们的、结构合不合法。
 //
-// 背景（审查报告 Medium 第 7 条）：旧的 NTP 实现只判断"收到 48 字节、stratum != 0"，
+// 背景：旧的 NTP 实现只判断"收到 48 字节、stratum != 0"，
 // 然后偏差超过 10 毫秒就把系统时钟往前拨。任何能往客户端发 UDP 包的人都能改系统时钟，
 // 往回拨就能让过期证书重新有效。这里把两条判定都钉死成可回归的断言。
 class ClockTest : public QObject
@@ -77,7 +77,7 @@ QByteArray makeReply(int leapIndicator, int version, int mode, int stratum,
 
 void ClockTest::skewWithinNoiseIsIgnored()
 {
-    // 旧实现是"偏差 > 10 毫秒就改钟"，等于每次同步都重写一次系统时钟。
+    // 失效场景：是"偏差 > 10 毫秒就改钟"，等于每次同步都重写一次系统时钟。
     const core::ClockSkewDecision decision =
         core::evaluateClockSkew(1700000000000LL, 1700000000400LL,
                                  core::ClockSyncMode::Automatic);

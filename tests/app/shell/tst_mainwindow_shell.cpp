@@ -224,30 +224,30 @@ private slots:
     void candidatePageLabelsHintsAndDuplicateRule();
     void settingsPagesGridAndRightAlignedFormLayouts();
     void paymentFailureUserTextChineseMapping();
-    // M19/I80：清单开关保持勾选并提示窄窗折叠（按钮仍留在清单面板内）；I81 菜单与刷新提示。
+    // 清单开关保持勾选并提示窄窗折叠（按钮仍留在清单面板内）； 菜单与刷新提示。
     void compactRefreshHintAndToolMenu();
-    // I83：运行日志等宽不折行、错误行着色、搜索 ExtraSelection 高亮。
+    // 运行日志等宽不折行、错误行着色、搜索 ExtraSelection 高亮。
     void logDockMonospaceNoWrapErrorColorAndSearchHighlight();
     void logDockEnlargedHeightWhenOpenedAfterHiddenStart();
     // 日志显隐偏好只随显式用户动作改变并即时落盘，不被瞬时隐藏（最小化/拖动）覆盖。
     void logDockPreferenceOnlyChangesOnExplicitUserActions();
-    // I84：状态栏账号、流程状态 tone、CDN 摘要与高 DPI 图标。
+    // 状态栏账号、流程状态 tone、CDN 摘要与高 DPI 图标。
     void statusBarAccountToneCdnInfoAndDpiIcon();
-    // I82：出票通知投递失败在成功横幅可见并直达设置。
+    // 出票通知投递失败在成功横幅可见并直达设置。
     void deliveryResultFailureShowsInTicketedBanner();
-    // I88：设置页统一命名。
+    // 设置页统一命名。
     void settingsPagesUseUnifiedNamingAndAuthCodeToggle();
-    // I92：菜单与横幅共用支付查询忙态与超时。
+    // 菜单与横幅共用支付查询忙态与超时。
     void payMenuAndBannerShareBusyState();
-    // I90/I91：柱状图 Y 水平网格与最大值定标。
+    // 柱状图 Y 水平网格与最大值定标。
     void barChartGridAndMaxCap();
-    // P2-6：界面侧网络门面按值投递、判活并转发信号。
+    // 界面侧网络门面按值投递、判活并转发信号。
     void networkFacadePostsAndForwardsSignals();
     // 真实网络实现自身无 signals，转发器必须遍历接口方法区间。
     void networkFacadeForwardsRealImplSignals();
     // 1200 宽默认窗口下恢复上次展开的抢票清单，不得误判为窄窗折叠。
     void listPanelStaysExpandedAtDefaultWidth();
-    // UI 评审：通知栈、设置自动保存/恢复默认、起售结构化结果。
+    // UI 通知栈、设置自动保存/恢复默认、起售结构化结果。
     void noticeCenterPrioritizesAndExpires();
     void settingDialogAutoSaveFeedbackAndRestoreDefaults();
     void sellTimeDialogShowsStructuredSortableTable();
@@ -323,7 +323,7 @@ void ShellSmokeTest::constructRestoresClampedGeometryAndShellContracts()
         }
         QVERIFY(hasAccessibleEditButton);
 
-        // 菜单与快捷键：Ctrl+F 聚焦出发站、F5 查询、Ctrl+Enter 抢票。
+        // 菜单与快捷键：Ctrl+F 聚焦出发站、 查询、Ctrl+Enter 抢票。
         QAction *focusFrom = findActionByShortcut(&window, QKeySequence(Qt::CTRL | Qt::Key_F));
         QVERIFY(focusFrom != nullptr);
         QVERIFY(focusFrom->text().contains(QStringLiteral("聚焦出发站")));
@@ -547,7 +547,7 @@ void ShellSmokeTest::sessionExpiredReportsSessionLossAndRestoresLoginButton()
     core::LogBus logBus;
     configService.setValue(core::kMainWindowGeometry, QByteArray());
 
-    // R2-P0-01：用独立网络线程承载 executor，真实验证 logoutSucceeded 发出后
+    // 用独立网络线程承载 executor，真实验证 logoutSucceeded 发出后
     // stopTicketFlows/reportSessionLost 被投递到网络线程执行（同线程 executor
     // 与无线程断言的 fake 会掩盖这类回归）。
     QThread netThread;
@@ -576,10 +576,10 @@ void ShellSmokeTest::sessionExpiredReportsSessionLossAndRestoresLoginButton()
     emit login.loginSucceeded();
     QTRY_VERIFY_WITH_TIMEOUT(hasButtonWithText(&window, QStringLiteral("注销")), 3000);
 
-    // L49：乘车人查询发现 sessionExpired -> AppController 停抓票并向网络线程投递 reportSessionLost。
+    // 乘车人查询发现 sessionExpired -> AppController 停抓票并向网络线程投递 reportSessionLost。
     emit passenger.sessionExpired();
     QTRY_COMPARE_WITH_TIMEOUT(login.sessionLostCalls, 1, 3000);
-    // R2-P0-01：断言 reportSessionLost 确实在网络线程执行，而非 GUI 线程。
+    // 断言 reportSessionLost 确实在网络线程执行，而非 GUI 线程。
     QCOMPARE(login.lastSessionLostThread, static_cast<QThread *>(&netThread));
 
     // LoginClient::reportSessionLost 随后发出 loginStateLost -> 界面切回“登录”而非停在“注销”。
@@ -688,7 +688,7 @@ void ShellSmokeTest::validationFailureKeepsNonEmptyResultTableRows()
     const int rowsBefore = table->view()->model()->rowCount();
     QVERIFY(rowsBefore >= 1);
 
-    // L70：手动查询把站名改成非法值 -> 校验失败但表格保留上一轮非空结果。
+    // 手动查询把站名改成非法值 -> 校验失败但表格保留上一轮非空结果。
     QLineEdit *fromEdit = window.findChild<QLineEdit *>(QStringLiteral("fromStationEdit"));
     QVERIFY(fromEdit != nullptr);
     fromEdit->setText(QStringLiteral("不存在的车站XYZ123"));
@@ -763,7 +763,7 @@ void ShellSmokeTest::frozenTrainMenuOpensDialogAndReceivesSnapshots()
     MainWindow window(&executor, &metrics, &logBus, &support, &login, &pay,
                       &query, &orderFlow, &config, configService, nullptr, &frozen);
 
-    // UI-5：冻结车次入口统一在原生「操作」菜单中。
+    // 冻结车次入口统一在原生「操作」菜单中。
     QAction *frozenAction = nullptr;
     for (QMenu *menu : window.menuBar()->findChildren<QMenu *>()) {
         for (QAction *action : menu->actions()) {
@@ -1004,7 +1004,7 @@ void ShellSmokeTest::logBusLevelDrivesOnlyErrorFilter()
     QLabel *countLabel = dock.findChild<QLabel *>(QStringLiteral("logCountLabel"));
     QVERIFY(browser != nullptr && countLabel != nullptr);
 
-    // L48：真实错误文案不含“失败/错误/异常/超时”四个词，靠 LogBus 级别命中。
+    // 真实错误文案不含“失败/错误/异常/超时”四个词，靠 LogBus 级别命中。
     bus.post(QStringLiteral("候补结果缺少候补单号"), core::LogBus::LevelError);
     // 反向样本：普通信息里恰好含“错误”二字，不得被误判为错误。
     bus.post(QStringLiteral("提示：这是一条含错误二字的普通说明"), core::LogBus::LevelInfo);
@@ -1065,7 +1065,7 @@ void ShellSmokeTest::settingDialogEscPersistsGeometryAndLastTab()
         tabs->setCurrentIndex(targetTab);
         QApplication::processEvents();
 
-        // L78：Esc 走 reject()→done()，不触发 closeEvent，也必须落盘几何与页签。
+        // Esc 走 reject()→done()，不触发 closeEvent，也必须落盘几何与页签。
         QTest::keyClick(&dialog, Qt::Key_Escape);
         QApplication::processEvents();
         QVERIFY(!dialog.isVisible());
@@ -1135,7 +1135,7 @@ void ShellSmokeTest::paymentFailureAndAboutUseUserFacingText()
     QVERIFY(!statusMsg.contains(QStringLiteral("transient")));
     QVERIFY(!toast->text().contains(QStringLiteral("transient")));
 
-    // L67：快捷键用 QKeySequence 规范化，菜单省略号统一为 …，不再混用三个半角点。
+    // 快捷键用 QKeySequence 规范化，菜单省略号统一为 …，不再混用三个半角点。
     QAction *quitAction = findActionByShortcut(&window, QKeySequence(Qt::CTRL | Qt::Key_Q));
     QVERIFY(quitAction != nullptr);
     const QList<QAction *> menuActions = window.findChildren<QAction *>();
@@ -1144,7 +1144,7 @@ void ShellSmokeTest::paymentFailureAndAboutUseUserFacingText()
         QVERIFY2(!a->text().contains(QStringLiteral("...")), qPrintable(a->text()));
     }
 
-    // L75：关于对话框给出许可证与项目地址、不再保留旧文案，外链可点击。
+    // 关于对话框给出许可证与项目地址、不再保留旧文案，外链可点击。
     bool aboutChecked = false;
     QTimer timer;
     timer.setSingleShot(true);
@@ -1435,7 +1435,7 @@ void ShellSmokeTest::compactRefreshHintAndToolMenu()
 
     MainWindow window(&executor, &metrics, &logBus, &support, &login, &pay,
                       &query, &orderFlow, &config, configService, nullptr);
-    // UI-5：顶栏重复「工具」菜单已移除，原生菜单栏为唯一完整目录。
+    // 顶栏重复「工具」菜单已移除，原生菜单栏为唯一完整目录。
     QVERIFY(window.findChild<QToolButton *>(QStringLiteral("headerMoreButton")) == nullptr);
     QVERIFY(window.findChild<QPushButton *>(QStringLiteral("sellTimeQueryButton")) == nullptr
             || window.findChild<QPushButton *>(QStringLiteral("sellTimeQueryButton"))->parent()
@@ -1752,7 +1752,7 @@ void ShellSmokeTest::payMenuAndBannerShareBusyState()
     payAction->trigger();
     QCOMPARE(pay.queryNoCompleteOrderCalls, 1);
     payAction->trigger();
-    // I92：忙时提示且不重复发命令。
+    // 忙时提示且不重复发命令。
     QCOMPARE(pay.queryNoCompleteOrderCalls, 1);
     QLabel *toast = window.findChild<QLabel *>(QStringLiteral("toast"));
     QVERIFY(toast != nullptr);
@@ -1962,7 +1962,7 @@ void ShellSmokeTest::settingDialogAutoSaveFeedbackAndRestoreDefaults()
 
     QLabel *status = dialog.findChild<QLabel *>(QStringLiteral("settingsSaveStatus"));
     QVERIFY(status != nullptr);
-    // “恢复本页默认值”已移除（旧实现在删除页面后重建，候选页 lambda 解引用
+    // “恢复本页默认值”已移除（失效场景：在删除页面后重建，候选页 lambda 解引用
     // 已销毁控件）；全局清除配置改为主窗口文件菜单的“清除配置”。
     QVERIFY(dialog.findChild<QPushButton *>(QStringLiteral("restoreDefaultsButton")) == nullptr);
 

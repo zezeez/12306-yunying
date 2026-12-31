@@ -55,7 +55,7 @@ private:
     // 配置由调用方注入，对话框不再自取全局单例。
     const ConfigData *m_config = nullptr;
     core::ConfigService &m_configService;
-    QLabel *m_lockHint = nullptr;   // L60：抢票中锁定与策略下一轮生效说明
+    QLabel *m_lockHint = nullptr;   // 抢票中锁定与策略下一轮生效说明
     QLabel *m_studentHint = nullptr; // 学生票模式仅支持一等座/二等座
     bool m_updatingFromModel = false;
 };

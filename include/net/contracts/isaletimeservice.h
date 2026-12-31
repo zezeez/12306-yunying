@@ -12,7 +12,7 @@
 // 换乘时刻三条查询链路只读不写查票主状态，各有独立代次（迟到回包按代次丢弃），
 // 与余票查询的变化原因无关。
 //
-// 线程契约：三个命令入口只能在网络线程执行，界面经 NetworkExecutor::post() 投递；
+// 线程契约：三个命令入口只能在网络线程执行，界面经 NetworkExecutor::post 投递；
 // 四条结果信号在网络线程 emit，载荷是 core 值类型并携带界面代次。
 class ISaleTimeService : public QObject
 {

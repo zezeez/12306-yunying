@@ -21,7 +21,7 @@ public:
     // 登录按钮由调用方放进自己的布局，所有权随之转移。
     QPushButton *loginButton() const { return m_loginButton; }
 
-    // I84：登录态同时展示实际有值的账号（扫码/短信路径可能没有 userName）。
+    // 登录态同时展示实际有值的账号（扫码/短信路径可能没有 userName）。
     void setLoginState(bool isLogin, const QString &account = QString());
     // ms == -1 表示网络中断。
     void setNetQuality(int ms);
@@ -29,7 +29,7 @@ public:
     // 常驻流程状态：空闲 / 查询中 / 抢票中 / 提交中 / 已暂停；
     // tone 取 error / success / busy，驱动 QSS 语义着色。
     void setFlowState(const QString &state, const QString &tone = QString());
-    // I84：CDN 直连/启用节点摘要常驻状态栏。
+    // CDN 直连/启用节点摘要常驻状态栏。
     void setCdnInfo(const QString &info);
     void setProgressVisible(bool visible);
 

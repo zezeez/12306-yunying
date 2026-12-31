@@ -61,7 +61,7 @@ TrainSeatCell *ensureCellForBucket(TrainRow &row, core::PriceBucket bucket)
 
 // 跨天天数：到达时刻 = 出发时刻 + 历时，跨过一个 24 点就算一天。
 //
-// 输入是外部回包，必须严格解析：旧实现用 int 相加 + while 循环，"2147483647:00"
+// 输入是外部回包，必须严格解析。失效场景：用 int 相加 + while 循环，"2147483647:00"
 // 会在 GUI 线程空转约 8900 万次，两段相加还能溢出。这里改成 qint64 常数时间计算，
 // 非法格式返回 0，超大结果夹紧到 int 上限（调用方只拿 int）。
 namespace {
@@ -133,7 +133,7 @@ void buildSeatCells(TrainRow &row, const core::TrainRowFields &trainInfo)
     const QString& candidateLimit = trainInfo[ECANDIDATESEATLIMIT];
 
     const auto &buckets = core::SeatTypeCatalog::displayBuckets();
-    // #14：每行固定 11 个席别格，预留容量避免 append 反复扩容。
+    // 每行固定 11 个席别格，预留容量避免 append 反复扩容。
     row.seats.reserve(buckets.size());
     for (const auto &seatTypeData : buckets) {
         const core::PriceBucket bucket = seatTypeData.first;
@@ -233,7 +233,7 @@ TrainRow rowFromTrain(const core::TrainRowFields &trainInfo, const core::Station
     row.duration = trainInfo[ESPENDTIME];
     row.remark = remarkOf(trainInfo);
     row.spendDays = request.wantExtras ? spendDaysOf(trainInfo) : -1;
-    // #14：EDWFLAG 的三个标志在 build() 里做类型过滤时已解析一次，这里直接复用，
+    // EDWFLAG 的三个标志在 build() 里做类型过滤时已解析一次，这里直接复用，
     // 不再对同一字段 split('#') 第二遍。
     row.fuxing = isFunXing;
     row.zineng = isZiNeng;
@@ -271,7 +271,7 @@ TrainRowResult TrainRowBuilder::build(const QVector<QStringList> &trains,
     TrainRowResult result;
     result.totalCount = static_cast<int>(trains.size());
     result.shownCount = static_cast<int>(trains.size());
-    // #14：结果容器预留容量，避免 300 行 append 反复扩容搬移。
+    // 结果容器预留容量，避免 300 行 append 反复扩容搬移。
     result.rows.reserve(trains.size());
     result.invalidRows.reserve(trains.size());
 

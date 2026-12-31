@@ -30,7 +30,7 @@ CandidateSettingsPage::CandidateSettingsPage(core::ConfigService &settings, cons
 void CandidateSettingsPage::build(QTabWidget *tab)
 {
     core::ConfigService &setting = m_settings;
-    // L62：补分组标题“候补策略”，消除无标题 QGroupBox 留下的空白上边带。
+    // 补分组标题“候补策略”，消除无标题 QGroupBox 留下的空白上边带。
     QGroupBox *groupBox = new QGroupBox(tr("候补策略"));
     QVBoxLayout *vlayout = new QVBoxLayout;
     QHBoxLayout *hlayout = new QHBoxLayout;
@@ -90,7 +90,7 @@ void CandidateSettingsPage::build(QTabWidget *tab)
     });
     checked = setting.value(core::kCandidateSettingAcceptNoSeat, false).value<bool>();
     noSeatCB->setChecked(checked);
-    // M28：与抢票页同名不同键的开关做明确区分，并说明作用域。
+    // 与抢票页同名不同键的开关做明确区分，并说明作用域。
     QCheckBox *acceptNewTrainCB = new QCheckBox(tr("接受增开列车（候补）"));
     acceptNewTrainCB->setObjectName(QStringLiteral("candidateAcceptNewTrainCb"));
     acceptNewTrainCB->setToolTip(tr("仅在提交候补订单时接受增开列车（candidate_setting/accept_new_train）。\n"
@@ -98,7 +98,7 @@ void CandidateSettingsPage::build(QTabWidget *tab)
                                     "下方时段仅在勾选本项后生效。"));
 
     QSpinBox *sbox1 = new QSpinBox;
-    sbox1->setKeyboardTracking(false); // #6：逐键提交会写配置并触发刷新
+    sbox1->setKeyboardTracking(false); // 逐键提交会写配置并触发刷新
     sbox1->setMinimum(0);
     sbox1->setMaximum(23);
     QLabel *label = new QLabel(tr("点 - "));
@@ -124,7 +124,7 @@ void CandidateSettingsPage::build(QTabWidget *tab)
         }
         setting.setValue(core::kCandidateSettingExtraEndHour, value);
     });
-    // M28：先回填起始小时再回填截止小时，且回填期屏蔽信号——
+    // 先回填起始小时再回填截止小时，且回填期屏蔽信号——
     // 原先先 setValue(end=24) 后 setValue(start=8) 会触发 valueChanged 互纠回调把 end 改写成 9。
     {
         const QSignalBlocker blockStart(sbox1);
@@ -142,7 +142,7 @@ void CandidateSettingsPage::build(QTabWidget *tab)
         setting.setValue(core::kCandidateSettingAcceptNewTrain, checked);
     });
 
-    // L62：后端对两个额外日期对等提交（非第一/第二顺位），命名按序号区分即可。
+    // 后端对两个额外日期对等提交（非第一/第二顺位），命名按序号区分即可。
     QCheckBox *extraCandidateDateCB = new QCheckBox(tr("额外候补日期 1："));
     extraCandidateDateCB->setObjectName(QStringLiteral("extraCandidateDate1Cb"));
     extraCandidateDateCB->setAccessibleName(tr("额外候补日期 1 开关"));
@@ -173,7 +173,7 @@ void CandidateSettingsPage::build(QTabWidget *tab)
     });
     checked = setting.value(core::kCandidateSettingExtraDateEn, false).value<bool>();
     extraCandidateDateCB->setChecked(checked);
-    //extraCandidateDate->setEnabled(false);
+    // extraCandidateDate->setEnabled(false);
     QCheckBox *extraCandidateDateCB2 = new QCheckBox(tr("额外候补日期 2："));
     extraCandidateDateCB2->setObjectName(QStringLiteral("extraCandidateDate2Cb"));
     extraCandidateDateCB2->setAccessibleName(tr("额外候补日期 2 开关"));
@@ -203,9 +203,9 @@ void CandidateSettingsPage::build(QTabWidget *tab)
     checked = setting.value(core::kCandidateSettingExtraDate2En, false).value<bool>();
     extraCandidateDateCB2->setChecked(checked);
 
-    //extraCandidateDate2->setEnabled(false);
+    // extraCandidateDate2->setEnabled(false);
 
-    // L62：按后端真实忽略规则提示重复值——与 tourDate 相同，或日期 2 与 extraDate 取值相同。
+    // 按后端真实忽略规则提示重复值——与 tourDate 相同，或日期 2 与 extraDate 取值相同。
     QLabel *dateHint = new QLabel;
     dateHint->setObjectName(QStringLiteral("candidateDateDuplicateHint"));
     dateHint->setProperty("state", QStringLiteral("pending"));
@@ -259,7 +259,7 @@ void CandidateSettingsPage::build(QTabWidget *tab)
         extraCandidateDateCB2->setEnabled(enabled);
         extraCandidateDate->setEnabled(enabled && extraCandidateDateCB->isChecked());
         extraCandidateDate2->setEnabled(enabled && extraCandidateDateCB2->isChecked());
-        // L5：候补截止兑现时间也在「候补购票」关闭时置灰，保留已存值。
+        // 候补截止兑现时间也在「候补购票」关闭时置灰，保留已存值。
         if (m_candidateTimeCb != nullptr) {
             m_candidateTimeCb->setEnabled(enabled);
         }
@@ -300,7 +300,7 @@ void CandidateSettingsPage::build(QTabWidget *tab)
     hlayout2->addStretch();
     vlayout->addLayout(hlayout2);
 
-    // L62：候补截止兑现时间归入“候补策略”分组框，不再游离在外。
+    // 候补截止兑现时间归入“候补策略”分组框，不再游离在外。
     label = new QLabel(tr("候补截止兑现时间："));
     QComboBox *candidateTimeCB = new QComboBox;
     m_candidateTimeCb = candidateTimeCB;

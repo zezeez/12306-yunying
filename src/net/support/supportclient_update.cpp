@@ -56,7 +56,7 @@ void SupportClient::checkUpdateReply(QNetworkReply *reply)
         logMessage(_("检查更新失败"));
         return;
     }
-    //qDebug() << varMap;
+    // qDebug() << varMap;
     // 更新检查结果在 net 层解包成 core::UpdateInfo：界面不再自己判 status 分支、
     // 不再自己摸 verInfo 里的四个字段。
     emit updateInfoReceived(core::UpdateInfo::parse(varMap, currentPlatform()));
@@ -93,7 +93,7 @@ void SupportClient::downloadFile(const QString &fileUrl, quint64 roundId)
     }
     QUrl url(fileUrl);
     m_downloadPath.clear();
-    // T8/C6：每一轮独立代次与子目录；重定向后的终态按轮次身份收敛，
+    // 每一轮独立代次与子目录；重定向后的终态按轮次身份收敛，
     // 旧轮迟到回包既不能删新文件，也不能误报新轮失败。
     const quint64 serial = m_downloadRound.begin();
 
@@ -134,7 +134,7 @@ void SupportClient::downloadFile(const QString &fileUrl, quint64 roundId)
 void SupportClient::downloadFileReply(QNetworkReply *reply, quint64 serial,
                                       const QString &filePath, quint64 roundId)
 {
-    // T8：按值冻结的轮次身份，不再比对首跳 reply 指针；重放后的终态也能送达。
+    // 按值冻结的轮次身份，不再比对首跳 reply 指针；重放后的终态也能送达。
     if (!m_downloadRound.isCurrent(serial)) {
         return;
     }

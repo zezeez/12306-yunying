@@ -56,7 +56,7 @@ LoginClient::LoginClient(HttpTransport &http, NetMetrics &metrics, core::LogBus 
         advance(LoginFlowEvent::PollQr);
     });
 
-    // N18/N30：取码退避定时器成员化。singleShot，回调冻结排定时轮次与状态——
+    // 取码退避定时器成员化。singleShot，回调冻结排定时轮次与状态——
     // 切页/注销/新一轮后 m_round 代次 已变或状态已离开取码态，陈旧回调直接丢弃。
     m_qrRetryTimer.setSingleShot(true);
     QObject::connect(&m_qrRetryTimer, &QTimer::timeout, this, [this]() {
@@ -75,9 +75,9 @@ LoginClient::LoginClient(HttpTransport &http, NetMetrics &metrics, core::LogBus 
         cancelQrPoll(m_context);   // 内含 cancelQrRetry()
         emit qrCodeLoadingChanged(false);
         if (state == LoginFailed) {
-            // N31/N62：终态失败是唯一的失败事实出口，必须有类别与非空文案。
-            // webLogin/logout/超时等路径此前不设 failureDetail，导致静默失败、
-            // busy 永不复位（按钮卡在"登录中…"）。这里统一兜底。
+            // 终态失败是唯一的失败事实出口，必须有类别与非空文案。
+            // webLogin/logout/超时等路径都必须补 failureDetail，否则静默失败、
+            // busy 永不复位（按钮卡在"登录中…"）；这里统一兜底。
             if (category == core::FailureCategory::None) {
                 m_context.failureCategory = core::FailureCategory::Transient;
             }
@@ -85,7 +85,7 @@ LoginClient::LoginClient(HttpTransport &http, NetMetrics &metrics, core::LogBus 
                 m_context.failureDetail = _("登录失败，请稍后重试");
             }
             logMessage(m_context.failureDetail, core::LogBus::LevelError);
-            // F03/R2-A1：loginMessage 已有 GUI 消费者（内联提示 + 复位 busy），
+            // loginMessage 已有 GUI 消费者（内联提示 + 复位 busy），
             // 复用它作为失败结局出口，避免新信号与跨线程元类型注册。
             emit loginMessage(m_context.failureDetail);
         }
@@ -96,20 +96,20 @@ LoginClient::LoginClient(HttpTransport &http, NetMetrics &metrics, core::LogBus 
 
 void LoginClient::reportSessionLost()
 {
-    // E3：这是 ILoginService 上的公开虚入口，调用方可能来自网络线程的任何
+    // 这是 ILoginService 上的公开虚入口，调用方可能来自网络线程的任何
     // 失效回包；它同样会清会话、发事实并排状态机动作，必须与其他命令入口
     // 共用线程守卫，不能靠"当前只有谁会调"的口头契约。
     if (!requireNetworkThread("reportSessionLost")) {
         return;
     }
     // 登录态失效意味着接下来会重新登录并换发 JSESSIONID，旧快照作废。
-    // F05/R2-M7：清空后必须重建——此前 initLoginCookie 只在启动调用一次，
-    // 清空后没有任何路径重建匿名会话，Session 作用域查询会持续失败关闭直到重启。
+    // 清空后必须重建匿名会话：initLoginCookie 只在启动调用一次，若清空后
+    // 不重建，Session 作用域查询会持续失败关闭直到重启。
     http().clearAnonymousSession();
     const bool anonymousQuery =
         configSnapshot()->value(QLatin1String(core::kQueryTicketAnonymousQuery)).toBool();
     http().establishAnonymousSession(anonymousQuery);
-    // N36：登录失效即丢弃上一账号的乘车人/令牌，避免重新登录后复用。
+    // 登录失效即丢弃上一账号的乘车人/令牌，避免重新登录后复用。
     m_session.clearSessionState();
     emit loginStateLost();
 
@@ -192,7 +192,7 @@ void LoginClient::setupFlow()
     attach(LoginWaitingSms, LoginFlowEvent::SmsRequested, LoginWaitingSms,
            [this](LoginContext &) { requestSmsCode(); return true; });
     attach(LoginWaitingSms, LoginFlowEvent::BeginSms, LoginSubmittingSms, resumeSms);
-    // H4：离开短信验证页回 Idle，作废本轮在途短信请求，使密码/扫码入口重新可达。
+    // 离开短信验证页回 Idle，作废本轮在途短信请求，使密码/扫码入口重新可达。
     attach(LoginWaitingSms, LoginFlowEvent::ExitSms, LoginIdle, [this](LoginContext &context) {
         m_round.invalidate();
         m_pendingSmsCode.clear();
@@ -212,8 +212,8 @@ void LoginClient::setupFlow()
            [this](LoginContext &) { finishLogin(); return true; });
     attach(LoginProbingConf, LoginFlowEvent::Succeeded, LoginSucceeded,
            [this](LoginContext &) {
-               // A3：探测确认已登录也是一次 loginConfProbed(true) 事实。
-               // 过去只有未登录走 NoSession/SessionLost 边发 false，已登录路径
+               // 探测确认已登录也是一次 loginConfProbed(true) 事实。
+               // 失效场景：只有未登录走 NoSession/SessionLost 边发 false，已登录路径
                // 只发 loginSucceeded，导致等 loginConfProbed 的抢票前置探测永远
                // 等不到 true。SessionFlow 只关心 false（弹登录页），收到 true 无副作用。
                emit loginConfProbed(true);
@@ -268,7 +268,7 @@ void LoginClient::setupFlow()
     // 扫码：取码退避两段动作分开，定时器回来的是 RetryQr，不会再次排定时器。
     attach(LoginFetchingQr, LoginFlowEvent::ScheduleQrRetry, LoginFetchingQr,
            [this](LoginContext &context) {
-               // N18/N30：用成员定时器 + 轮次冻结取代未追踪的 singleShot。
+               // 用成员定时器 + 轮次冻结取代未追踪的 singleShot。
                cancelQrRetry();
                m_qrRetry.set(m_round.value());
                m_qrRetryTimer.start(1000 * context.qrRetry);
@@ -346,7 +346,7 @@ bool LoginClient::advance(LoginFlowEvent event)
         logMessage(_("当前登录状态不接受该步骤，已忽略：state=%1 event=%2")
                        .arg(QString::fromLatin1(core::loginflow::loginFlowStateName(m_flow.state())),
                             eventName));
-        // P1-5：拒绝必须发事实，界面据此复位 busy；以前只写日志导致按钮永久"登录中…"。
+        // 拒绝必须发事实，界面据此复位 busy；失效场景：只写日志导致按钮永久"登录中…"。
         emit loginFlowRejected(eventName);
     }
     if (result != DispatchResult::Rejected) {
@@ -364,10 +364,10 @@ void LoginClient::fail(core::FailureCategory category, const QString &detail)
 
 void LoginClient::beginRound(LoginContext &context)
 {
-    // F02：轮次代次自增——此前发出的所有登录步骤回包到此失效，回包到达时
+    // 轮次代次自增：此前发出的所有登录步骤回包到此失效，回包到达时
     // 由各自 lambda 按 isStaleRound() 丢弃，无法推进新一轮。
     m_round.invalidate();
-    // N18/N30：新一轮必须先停掉上一轮排定的取码退避定时器。
+    // 新一轮必须先停掉上一轮排定的取码退避定时器。
     cancelQrRetry();
     // 新一轮开始前先作废上一轮的扫码轮询：上一轮的定时器与在途回包
     // 都不得落进新轮次的上下文。
@@ -403,7 +403,7 @@ void LoginClient::initLoginCookieReply(QNetworkReply *reply)
 {
     const core::ReplyResult replyCheck = http().checkReplyOk(reply);
     if (!replyCheck.isOk()) {
-        // F04/R2-M8：失败回包不得捕获匿名会话。旧实现忽略状态无条件
+        // 失败回包不得捕获匿名会话。失效场景：忽略状态无条件
         // capture，失败回包 Body 里没有 JSESSIONID 时会擦掉刚刚成功建立的
         // 匿名快照，导致后续 Session 作用域查询持续失败关闭。
         return;
@@ -428,7 +428,7 @@ bool LoginClient::requireNetworkThread(const char *entry) const
 
 void LoginClient::getLoginConf()
 {
-    // A6：登录域公开入口统一守卫（经 NetworkExecutor::post 投递后才到达这里）。
+    // 登录域公开入口统一守卫（经 NetworkExecutor::post 投递后才到达这里）。
     if (!requireNetworkThread("getLoginConf")) {
         return;
     }
@@ -489,7 +489,7 @@ void LoginClient::exitQrPolling()
     if (!requireNetworkThread("exitQrPolling")) {
         return;
     }
-    // P1-5：用户明确切到密码/短信登录：PollQr 定时器和在途回包由 CancelQrPoll
+    // 用户明确切到密码/短信登录：PollQr 定时器和在途回包由 CancelQrPoll
     // 作废，再用 ExitQr 把状态落回 Idle，使 BeginPassword/BeginSms 入口可达。
     if (m_flow.canExitQr()) {
         advance(LoginFlowEvent::CancelQrPoll);
@@ -502,7 +502,7 @@ void LoginClient::exitSmsWaiting()
     if (!requireNetworkThread("exitSmsWaiting")) {
         return;
     }
-    // H4：与 exitQrPolling 对称，用户返回密码登录/关闭登录框时显式退出等待短信态。
+    // 与 exitQrPolling 对称，用户返回密码登录/关闭登录框时显式退出等待短信态。
     if (m_flow.canExitSms()) {
         advance(LoginFlowEvent::ExitSms);
     } else if (m_flow.state() == LoginIdle) {
@@ -548,7 +548,7 @@ void LoginClient::sendSmsRequest(const QString &idCardNumTail)
         return;
     }
     m_context.smsIdCardTail = idCardNumTail;
-    // B4：只有状态机接了 SmsRequested（当前态确有出边，请求已发）才发布
+    // 只有状态机接了 SmsRequested（当前态确有出边，请求已发）才发布
     // 接受事实；非法状态由 advance() 发 loginFlowRejected，界面不启动倒计时。
     if (advance(LoginFlowEvent::SmsRequested)) {
         emit smsRequestAccepted();
@@ -560,12 +560,12 @@ void LoginClient::logout()
     if (!requireNetworkThread("logout")) {
         return;
     }
-    // F02：登出即作废所有在途登录步骤回包，避免旧回包在登出过程中把状态机
+    // 登出即作废所有在途登录步骤回包，避免旧回包在登出过程中把状态机
     // 推回登录态。登出自己的回包不走 round serial（它是收尾流程）。
     m_round.invalidate();
-    // N18/N30：注销立即停掉取码退避，避免陈旧 RetryQr 在新会话里触发建码。
+    // 注销立即停掉取码退避，避免陈旧 RetryQr 在新会话里触发建码。
     cancelQrRetry();
-    // N28/N36：注销即丢弃上一账号的共享会话数据（乘车人/令牌）。
+    // 注销即丢弃上一账号的共享会话数据（乘车人/令牌）。
     m_session.clearSessionState();
     advance(LoginFlowEvent::BeginLogout);
 }
@@ -716,7 +716,7 @@ void LoginClient::requestCreateQrCode()
     data.put(_("appid"), _(PASSPORT_APPID));
     const quint64 serial = m_round.value();
     http().send(HttpRequest::post(url, data), [this, serial](QNetworkReply *reply_) {
-        // R2-P1-09：仅轮次校验不够——从 LoginFetchingQr 经 ExitQr 回 Idle 时
+        // 仅轮次校验不够——从 LoginFetchingQr 经 ExitQr 回 Idle 时
         // m_round 代次 不变，在途取码回包仍会通过并推进 Idle 状态机。补状态守卫：
         // 只有仍在取码态的回包才处理，离开取码态后一律丢弃。
         if (isStaleRound(serial) || m_flow.state() != LoginFetchingQr) { return; }
@@ -771,7 +771,7 @@ void LoginClient::initMy12306Api()
 {
     QUrl url = QStringLiteral(INITMY12306API);
     ReqParam param;
-    // R2-P2-10：保活回包绑定发起时的登录轮次。logout/新一轮会递增
+    // 保活回包绑定发起时的登录轮次。logout/新一轮会递增
     // m_round 代次，旧账号的迟到保活回包不得再 reportSessionLost 清空新会话。
     const quint64 serial = m_round.value();
     http().send(HttpRequest::post(url, param), [this, serial](QNetworkReply *reply_) {
@@ -791,7 +791,7 @@ void LoginClient::getLoginConfReply(QNetworkReply *reply)
     if (!replyCheck.isOk()) {
         m_loginConf.reset();
         if (m_flow.state() == LoginProbingConf) {
-            // F29：探测失败不是"未登录"。发布独立的失败事实，并把状态机收进
+            // 探测失败不是"未登录"。发布独立的失败事实，并把状态机收进
             // Failed 终态，避免在途状态滞留后迟到回包再次改结论。
             emit loginProbeFailed(core::FeedbackMessage{
                 _("登录状态探测失败：%1").arg(replyCheck.detail),
@@ -806,7 +806,7 @@ void LoginClient::getLoginConfReply(QNetworkReply *reply)
         // 没有 data 就不能拿上一次的 isLogin 冒充本次结论；旧开关也必须清掉。
         m_loginConf.reset();
         if (m_flow.state() == LoginProbingConf) {
-            // F29：同 HTTP 错误，空数据也只是"探测没拿到结论"，不是未登录。
+            // 同 HTTP 错误，空数据也只是"探测没拿到结论"，不是未登录。
             emit loginProbeFailed(core::FeedbackMessage{
                 _("登录状态探测失败：服务端未返回登录信息"),
                 core::FeedbackSeverity::Error, true});
@@ -848,7 +848,7 @@ void LoginClient::passwordPrecheckReply(QNetworkReply *reply)
         m_context.failureCategory = core::FailureCategory::BusinessRejected;
         m_context.failureDetail = response[_("result_message")].toString();
         // 1/2 需要滑块/图形验证后才提交密码；滑块子系统尚未接入，
-        // 明确告知用户而非伪造登录成功（N26 修复前正是这里把 0/1/2 当成功）。
+        // 明确告知用户而非伪造登录成功（失效场景：正是这里把 0/1/2 当成功）。
         if (m_context.failureDetail.isEmpty() &&
             (loginCheckCode == 1 || loginCheckCode == 2)) {
             m_context.failureDetail = _("该账号需要先完成滑块/图形验证，请在网页登录后重试");
@@ -911,7 +911,7 @@ void LoginClient::uamPasswordReply(QNetworkReply *reply)
     const LoginVerdict verdict = judgeUamPasswordReply(replyCheck.isOk(), resultCode);
     // 登录成功不弹窗：101（密码过久未改）与其它待处理码都不是 Proceed，
     // 仍在守卫内发布提示；result_code=0 的成功回包一律不占 loginMessage。
-    // N31/N62：Failed 文案交给终态钩子统一发，避免与 failureDetail 重复弹窗。
+    // Failed 文案交给终态钩子统一发，避免与 failureDetail 重复弹窗。
     if (verdict != LoginVerdict::Proceed) {
         if (verdict == LoginVerdict::Failed) {
             // 终态钩子是失败事实的唯一出口，这里不再发 loginMessage。
@@ -947,7 +947,7 @@ void LoginClient::webLoginReply(QNetworkReply *reply)
 {
     const core::ReplyResult replyCheck = http().checkReplyOk(reply);
     if (!replyCheck.isOk()) {
-        // N31/N62：网络失败也要有终态事实，终态钩子据此复位 busy + 提示。
+        // 网络失败也要有终态事实，终态钩子据此复位 busy + 提示。
         m_context.failureCategory = replyCheck.category != core::FailureCategory::None
             ? replyCheck.category : core::FailureCategory::Transient;
         m_context.failureDetail = replyCheck.detail.isEmpty()
@@ -967,7 +967,7 @@ void LoginClient::uamtkReply(QNetworkReply *reply)
         m_session.setApptk(apptk);
         m_context.apptk = apptk;
     }
-    // N31/N62：失败文案由终态钩子统一发（见 failureDetail），这里不再直接
+    // 失败文案由终态钩子统一发（见 failureDetail），这里不再直接
     // emit loginMessage，否则错误回包会顺序弹出两次模态框。
     const LoginVerdict verdict = judgeUamtkReply(replyCheck.isOk(), resultCode, !apptk.isEmpty());
     if (verdict == LoginVerdict::Failed) {
@@ -983,7 +983,7 @@ void LoginClient::uamAuthClientReply(QNetworkReply *reply)
     const core::ReplyResult replyCheck = http().replyIsOk(reply, response);
     const int resultCode = response[_("result_code")].toInt();
     const QString message = response[_("result_message")].toString();
-    // N31/N62：失败文案由终态钩子统一发，避免重复弹窗（见 failureDetail）。
+    // 失败文案由终态钩子统一发，避免重复弹窗（见 failureDetail）。
     const LoginVerdict verdict = judgeClientAuthReply(replyCheck.isOk(), resultCode);
     if (verdict == LoginVerdict::Failed) {
         m_context.failureCategory = core::FailureCategory::SessionExpired;
@@ -999,7 +999,7 @@ void LoginClient::qrFetchReply(QNetworkReply *reply)
     const int resultCode = response[_("result_code")].toInt();
     if (replyCheck.isOk() && resultCode == 0) {
         const core::QrCodePayload payload = core::QrCodePayload::parse(response);
-        // 这一次取码成功，排定的退避重试已无必要，先停表（N18/N30）。
+        // 这一次取码成功，排定的退避重试已无必要，先停表。
         cancelQrRetry();
         // 轮询标识必须来自这一次取码回包：空 uuid 的 checkqr 会被服务端
         // 当成已失效，界面刚显示二维码就跳“二维码已失效”。
@@ -1069,7 +1069,7 @@ void LoginClient::smsSendReply(QNetworkReply *reply)
     const int resultCode = response[_("result_code")].toInt();
     const QString serverMessage = response[_("result_message")].toString();
     const bool success = replyCheck.isOk() && (resultCode == 0 || resultCode == 6 || resultCode == 11);
-    // M24：倒计时只能由服务端确认成功后的事实启动；失败必须给出原因并复位按钮。
+    // 倒计时只能由服务端确认成功后的事实启动；失败必须给出原因并复位按钮。
     if (success) {
         if (!serverMessage.isEmpty()) {
             emit loginReminderChanged(serverMessage);
@@ -1087,7 +1087,7 @@ void LoginClient::logoutReply(QNetworkReply *reply)
 {
     const core::ReplyResult replyCheck = http().checkReplyOk(reply);
     if (!replyCheck.isOk()) {
-        // N31/N62：登出失败也是终态事实，终态钩子据此复位 busy + 提示。
+        // 登出失败也是终态事实，终态钩子据此复位 busy + 提示。
         m_context.failureCategory = replyCheck.category != core::FailureCategory::None
             ? replyCheck.category : core::FailureCategory::Transient;
         m_context.failureDetail = replyCheck.detail.isEmpty()

@@ -18,12 +18,12 @@ namespace core::orderflow {
 
 // 一条流程一份的运行策略。订单与候补各持一个实例，下面这些东西不再散落在
 // OrderFlowImpl 里靠 isOrderFlow(bool) 分流：
-//   - 代次：只有本流程的启动命令推进，停止/换代次作废本流程在途回包；
-//   - 重试：预算、退避参数与计时器都在本对象里，两条流程可以不同配置；
-//   - 状态校验：实际状态由注入的状态机读取器给出，调用点不再写死期望状态比较；
-//   - 回包包装：捕获发出请求时的代次，迟到回包在本对象里统一丢弃。
+// - 代次：只有本流程的启动命令推进，停止/换代次作废本流程在途回包；
+// - 重试：预算、退避参数与计时器都在本对象里，两条流程可以不同配置；
+// - 状态校验：实际状态由注入的状态机读取器给出，调用点不再写死期望状态比较；
+// - 回包包装：捕获发出请求时的代次，迟到回包在本对象里统一丢弃。
 //
-// 它不是 QObject，也不认识 QTimer（评审 M4）：计时能力由组合根注入的
+// 它不是 QObject，也不认识 QTimer：计时能力由组合根注入的
 // FlowTimer 提供（net 层用 QTimer 实现并持有）。core 只输出"何时重试/轮询"
 // 的策略与守卫，不需要事件循环或线程亲和性，可在纯逻辑测试里直接构造。
 class FlowStrategy
@@ -103,11 +103,11 @@ private:
     QString m_domain;
     TimerFactory m_timerFactory;
     std::unique_ptr<FlowTimer> m_retryTimer;
-    // M4：超时回调里从 m_retryTimer 移出的对象先放这里，等下一次 stopRetry()/
-    // scheduleRetry()（回调栈之外）再析构，避免在自身回调中 delete 自己。
+    // 超时回调里从 m_retryTimer 移出的对象先放这里，等下一次 stopRetry/
+    // scheduleRetry（回调栈之外）再析构，避免在自身回调中 delete 自己。
     std::vector<std::unique_ptr<FlowTimer>> m_retiredTimers;
     std::unique_ptr<FlowTimer> m_pollTimer;
-    // 当前轮询动作；startPollTimer() 每次覆盖它，旧动作不会被静默保留。
+    // 当前轮询动作；startPollTimer 每次覆盖它，旧动作不会被静默保留。
     std::function<void()> m_pollAction;
     StateProvider m_stateProvider;
     RetryPolicy m_retryPolicy;

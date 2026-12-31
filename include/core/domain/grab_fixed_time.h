@@ -11,9 +11,9 @@ namespace core {
 constexpr const char *kGrabTicketDateStorageFormat = "yyyy-MM-dd";
 
 // 把配置里的日期规范化为 yyyy-MM-dd：
-//   * 哨兵值 "0"、空值或无法解析的值 → 明天（避免被界面误读成"今天"）；
-//   * 旧格式 "MM-dd" → 当年该月日，已过去则顺延到次年；
-//   * "yyyy-MM-dd" → 原样保留（是否已过去由 grabFixedTarget 判定）。
+// * 哨兵值 "0"、空值或无法解析的值 → 明天（避免被界面误读成"今天"）；
+// * 旧格式 "MM-dd" → 当年该月日，已过去则顺延到次年；
+// * "yyyy-MM-dd" → 原样保留（是否已过去由 grabFixedTarget 判定）。
 QString normalizeGrabTicketDate(const QString &stored, const QDate &today);
 
 // 由规范化日期 + 时/分/秒组装本次要等待的目标时刻。

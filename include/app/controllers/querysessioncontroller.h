@@ -12,12 +12,12 @@ class QTimer;
 
 namespace app {
 
-// 查询轮次的完整生命周期（评审 M3 / 11 / A2）：把「单飞占位、代次推进、看门狗、
+// 查询轮次的完整生命周期：把「单飞占位、代次推进、看门狗、
 // 取消投递」这条协议整体收进本控制器，MainWindow 不再持有协议状态与定时器。
 //
 // 它不认识任何 QWidget、presenter、状态面板或网络服务：外部只注入两个窄回调
 //  —— cancel（投递到网络线程）、genSink（代次登记，presenter 借此丢弃迟到回包）。
-// A2：单飞名额由本控制器自己的原子量持有，GUI 不再直调 net 层的
+// 单飞名额由本控制器自己的原子量持有，GUI 不再直调 net 层的
 // IQueryService::tryBeginTicketQuery()；net 侧只剩自己的执行期防重入。
 // 看门狗是它自己的 QTimer。界面文案与提示通过信号交给窗口，
 // 因此协议时序可以脱离 GUI 单测。
@@ -58,7 +58,7 @@ public:
 
     // 回包终态到达（成功/失败）：停看门狗，不推进代次（结果已被 presenter 接受）。
     void settle();
-    // F10：带轮次身份的失败终态。只有 generation 与当前活跃轮一致时才收口；
+    // 带轮次身份的失败终态。只有 generation 与当前活跃轮一致时才收口；
     // 旧轮失败不得停新轮看门狗或清新轮忙态。返回是否受理。
     bool settle(quint64 generation);
 
@@ -79,7 +79,7 @@ signals:
     void roundStopped(bool retry);
 
 private:
-    // A2：单飞名额只由 app 侧持有；tryClaim 失败时整轮不得发生。
+    // 单飞名额只由 app 侧持有；tryClaim 失败时整轮不得发生。
     bool tryClaim();
     void releaseClaim();
     // 代次推进的唯一出口：递增、置活跃、登记给 genSink。

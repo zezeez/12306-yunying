@@ -17,7 +17,7 @@ namespace core { class ConfigService; }
 
 namespace app {
 
-// CDN 设置编排（评审 11）：把散在 MainWindow 里的三段连接、三个回调注入、
+// CDN 设置编排：把散在 MainWindow 里的三段连接、三个回调注入、
 // 跨线程存活令牌判活与 invokeMethod 排队，全部收进本控制器。
 //
 // 它不认识任何 QWidget：探测结果通过 testFinished 信号发出，由窗口转发给
@@ -28,7 +28,7 @@ class CdnSettingsController : public QObject
     Q_OBJECT
 
 public:
-    // M-7：applier 携带结果回调，done 在网络线程触发；控制器负责用存活令牌
+    // applier 携带结果回调，done 在网络线程触发；控制器负责用存活令牌
     // 判活、按应用代次校验后把终态排回界面线程发出 cdnApplyFinished。
     using ConfigApplier = std::function<void(bool, int, QString,
         std::function<void(net::CdnApplyResult)>)>;
@@ -75,11 +75,11 @@ signals:
     void testFinished(const QStringList &available, const QStringList &rejected);
     // DNS 解析结束，已在界面线程；窗口把它转发给设置对话框追加到下拉框。
     void dnsAddressesReady(const QStringList &addresses);
-    // M-11/M-12：在途 DNS 被取消，窗口据此结束设置页的「正在获取…」文案。
+    // 在途 DNS 被取消，窗口据此结束设置页的「正在获取…」文案。
     void dnsCancelled();
     // 地理位置查询结束，已在界面线程；窗口转发给设置对话框更新对应条目。
     void ipLocationReady(const QMap<QString, QString> &locations);
-    // M-7：CDN 配置应用的真实终态，已在界面线程；窗口转发给设置对话框。
+    // CDN 配置应用的真实终态，已在界面线程；窗口转发给设置对话框。
     void cdnApplyFinished(const net::CdnApplyResult &result);
 
 private:
@@ -93,13 +93,13 @@ private:
     DnsCanceller m_dnsCanceller;
     IpLocationResolver m_ipLocationResolver;
     IpLocationCanceller m_ipLocationCanceller;
-    // R2-P3-03：测试代次。连续点"测试节点"时旧探测的迟到回包不得覆盖新一轮结果。
+    // 测试代次。连续点"测试节点"时旧探测的迟到回包不得覆盖新一轮结果。
     core::flow::RoundToken m_test;
     // DNS 代次：启动解析与手动开启可能并发，旧回包不得覆盖新一轮。
     core::flow::RoundToken m_dns;
     // 地理位置代次：DNS 与测试通过都可能发查询，旧回包不得覆盖新条目。
     core::flow::RoundToken m_location;
-    // M-7：应用代次。连续点「应用节点」/开关/改端口时旧应用的迟到终态不得覆盖
+    // 应用代次。连续点「应用节点」/开关/改端口时旧应用的迟到终态不得覆盖
     // 新一轮结果；析构时一并作废。
     core::flow::RoundToken m_apply;
     // 跨线程存活令牌：网络线程回包把结果排回界面线程 emit 前，用它判活。

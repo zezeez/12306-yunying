@@ -17,8 +17,8 @@ namespace app {
 
 namespace {
 
-// L76：图标与名称统一按 PayMethodE 枚举槽位组织，避免靠两张平行数组下标对齐时错位。
-// 末尾两项此前误写成“中铁网络”/“网银支付”，实际是 EZHONGTIEYTPAY（中铁银通卡）
+// 图标与名称统一按 PayMethodE 枚举槽位组织，避免靠两张平行数组下标对齐时错位。
+// 末尾两项必须是 EZHONGTIEYTPAY（中铁银通卡），不能写成“中铁网络”/“网银支付”
 // 与 EVISAPAY（VISA 国际卡）。
 struct PayBankSpec {
     PayMethodE method;
@@ -74,7 +74,7 @@ void PaySettingsPage::build(QTabWidget *tab)
         mlabel->setAreaAccessibleName(i, bankNames.at(i));
     }
 
-    // L64：栅格上方给出可见的当前支付方式文本，读屏/色弱用户不依赖逐格探索。
+    // 栅格上方给出可见的当前支付方式文本，读屏/色弱用户不依赖逐格探索。
     QLabel *payMethodTitle = new QLabel(tab);
     payMethodTitle->setObjectName(QStringLiteral("payMethodTitle"));
     payMethodTitle->setBuddy(mlabel);

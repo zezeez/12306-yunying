@@ -61,7 +61,7 @@ using net::http::queryCookieScope;
 //
 // 之前 tests 只链接 corelib，net 层的 4800 多行代码完全靠真实 12306 回归。
 // 这里先把"纯判定"（响应分类、重定向地址解析）和"关停顺序"拉进自动化：
-// 前者是 S2/S4 的核心逻辑，后者是 S6 那个"靠未声明行为才能工作"的析构顺序。
+// 前者是  的核心逻辑，后者是  那个"靠未声明行为才能工作"的析构顺序。
 class TestNet : public QObject
 {
     Q_OBJECT
@@ -99,43 +99,43 @@ private slots:
     void frozenTrainRemainingSnapshotNotifierAndManualRemoval();
     void frozenTrainTickFillsRemovedKeys();
     void networkStackIgnoresPostAfterShutdown();
-    // M-05：同配置探测失败/助手未就绪时，缓存不得短路后续重试。
+    // 同配置探测失败/助手未就绪时，缓存不得短路后续重试。
     void networkStackRetriesSameCdnConfigAfterProbeFailure();
-    // M-7：applyCdnConfig 必须把真实终态回传给 done。
+    // applyCdnConfig 必须把真实终态回传给 done。
     void cdnApplyConfigReportsRealResultToDone();
     void ticketQueryClaimIsSingleFlight();
 
-    // 评审 13：用假 HTTP 回包驱动 claim/cancel 交错顺序，验证单飞名额与轮次身份。
+    // 用假 HTTP 回包驱动 claim/cancel 交错顺序，验证单飞名额与轮次身份。
     void ticketQueryCancelReleasesClaimAndDropsLateReply();
     void ticketQueryCancelThenReclaimUsesFreshGeneration();
-    // M4：回调里销毁定时器实现不得 UAF（接口契约的运行时验证）。
+    // 回调里销毁定时器实现不得 UAF（接口契约的运行时验证）。
     void flowTimerCanBeDestroyedInsideItsOwnCallback();
-    // A4/F36：线程判定本身在 debug/release 都跑；send 的完整拒绝路径
+    // 线程判定本身在 debug/release 都跑；send 的完整拒绝路径
     // 只在 release 下追加执行，避免 debug 断言终止测试进程。
     void httpTransportRejectsCrossThreadSend();
-    // A5：Analyse 耗时守卫超阈值才告警，未超阈值不刷屏。
+    // Analyse 耗时守卫超阈值才告警，未超阈值不刷屏。
     void processLatencyGuardWarnsOnlyWhenThresholdExceeded();
 
-    // 评审 7：注入的 provider 必须被真正使用——请求带的是快照里的日期/站码，
+    // 注入的 provider 必须被真正使用——请求带的是快照里的日期/站码，
     // 而不是静默回退的默认空值。
     void configSnapshotUsesInjectedProvider();
 
     void executorHookRunsOnCallingThreadBeforeQueueing();
     void executorHookRefusalIsDiagnosed();
-    // P1-5：钩子在锁外执行；拒绝时 post 不投递任务，markShutdown 不被外部钩子拖住。
+    // 钩子在锁外执行；拒绝时 post 不投递任务，markShutdown 不被外部钩子拖住。
     void markShutdownDoesNotBlockOnExternalHook();
     void postRejectsWhenHookFails();
     void postIsolatesTaskExceptions();
     void sameThreadPostTaskMayReenterExecutor();
     void netMetaTypesAreRegistered();
     void stationDirectoryServiceInstallsIntoSession();
-    // 评审第 7 条：查票结果命令分派由独立协调器负责顺序、取消与异常边界。
+    // ：查票结果命令分派由独立协调器负责顺序、取消与异常边界。
     void queryOutcomeCoordinatorOrdersAndIsolatesCommands();
     void threadFinishedDeletesContextInOwningThread();
     void networkStackLifetimeStaysInOwningThread();
-    // E8/GATES-9：在途请求/定时器未收口时析构，连续 20 次须稳定。
+    // 在途请求/定时器未收口时析构，连续 20 次须稳定。
     void destructsWithInFlightWorkStress();
-    // R2-P2-02：统一代次三件套与单飞名额的语义由可执行用例锁定。
+    // 统一代次三件套与单飞名额的语义由可执行用例锁定。
     void roundTokenFreezeAndInvalidate();
     void singleFlightClaimsOnlyOne();
 
@@ -144,11 +144,11 @@ private slots:
     void postRedirectReplaysWithMethodAndBody();
     void getRedirectChainReachesFinalHandler();
 
-    // H1：RequestHandle 沿重定向链跟踪活动 reply，取消命中当前 hop。
+    // RequestHandle 沿重定向链跟踪活动 reply，取消命中当前 hop。
     void requestHandleTracksFinalRedirectHop();
     void requestHandleAbortStopsReplayedHop();
 
-    // M8：TempFileRegistry 的 timeoutMs 真正生效，到期文件被惰性回收。
+    // TempFileRegistry 的 timeoutMs 真正生效，到期文件被惰性回收。
     void tempFileRegistryReclaimsExpiredFiles();
 
     // Cookie 三态：匿名请求一条不带；查询 Full 带全部、Session 只带 JSESSIONID。
@@ -156,13 +156,13 @@ private slots:
     void queryRequestCarriesSessionCookie();
     void sessionScopeFiltersLoginCookies();
     void sessionReplyDoesNotPolluteLoginJar();
-    void sessionCookieHostWhitelistDropsCrossHost(); // F26
-    // R1-B5.3：记住登录重启后显式引导、no-op 条件、失败关闭。
+    void sessionCookieHostWhitelistDropsCrossHost(); 
+    // .3：记住登录重启后显式引导、no-op 条件、失败关闭。
     void anonymousBootstrapAfterRememberedLoginRestart();
     void anonymousBootstrapSkippedWhenDisabledOrSnapshotPresent();
     void anonymousBootstrapFailureFailsClosed();
     void sessionScopeWithoutAnonymousSnapshotFailsClosed();
-    // F04/R2-M8：capture 失败（无 JSESSIONID / 失败回包）不得擦除已捕获的匿名快照。
+    // capture 失败（无 JSESSIONID / 失败回包）不得擦除已捕获的匿名快照。
     void captureFailureDoesNotEraseAnonymousSnapshot();
     void rttMapClearedWithoutCheckResult();
     void refererDoesNotMutateSharedState();
@@ -180,7 +180,7 @@ private slots:
     void submitTokenInjectedIntoPayService();
 };
 
-// 评审 7：组合根必须注入配置 provider，net 域不再有"未注入就静默回落默认
+// 组合根必须注入配置 provider，net 域不再有"未注入就静默回落默认
 // ConfigData"的兜底（那会让空日期/空站点码的请求悄悄发出去）。单测显式注入
 // 一份快照：默认 ConfigData 即可；需要特定配置值的用例自行替换。
 static net::NetworkStack::ConfigProvider testConfigProvider(
@@ -585,7 +585,7 @@ void TestNet::executorHookRunsOnCallingThreadBeforeQueueing()
     worker.wait();
 }
 
-// P1-5：钩子在 m_postMutex 之外执行 —— 外部配置操作不得拖住网络线程的
+// 钩子在 m_postMutex 之外执行 —— 外部配置操作不得拖住网络线程的
 // markShutdown()，钩子将来若回调 executor 也不会自锁死锁。
 void TestNet::markShutdownDoesNotBlockOnExternalHook()
 {
@@ -613,7 +613,7 @@ void TestNet::markShutdownDoesNotBlockOnExternalHook()
         cv.wait(lk, [&]() { return hookEntered; });
     }
 
-    // 钩子仍被阻塞时，关停必须立即返回（旧实现在锁内调钩子会卡死）。
+    // 钩子仍被阻塞时，关停必须立即返回（失效场景：在锁内调钩子会卡死）。
     executor->markShutdown();
     {
         std::lock_guard<std::mutex> lk(gate);
@@ -670,7 +670,7 @@ void TestNet::postIsolatesTaskExceptions()
     worker.wait();
 }
 
-// P0-1：同线程分支不得持锁执行任务。旧实现在 m_postMutex 内 runGuarded(fn)，
+// 同线程分支不得持锁执行任务。失效场景：在 m_postMutex 内 runGuarded(fn)，
 // 任务里重入 post() 或调 markShutdown() 会在这把非递归互斥量上自锁死锁。
 void TestNet::sameThreadPostTaskMayReenterExecutor()
 {
@@ -690,7 +690,7 @@ void TestNet::sameThreadPostTaskMayReenterExecutor()
     QVERIFY(!ran);
 }
 
-// A-6：跨线程排队信号用到的元类型集中注册后必须全部可解析；
+// 跨线程排队信号用到的元类型集中注册后必须全部可解析；
 // 缺注册时 Qt 只会打 warning 并静默丢弃排队信号，这里把契约钉成断言。
 void TestNet::netMetaTypesAreRegistered()
 {
@@ -883,7 +883,7 @@ void TestNet::threadFinishedDeletesContextInOwningThread()
                              "not left for a cross-thread delete");
 }
 
-// 评审 10：NetworkStack 的构造线程约束（析构断言守护的合法路径）。生产路径在
+// NetworkStack 的构造线程约束（析构断言守护的合法路径）。生产路径在
 // worker 线程构造、并把 delete 投递回同一线程。这里复刻它，确认：
 //  1) 对象的 thread() 就是构造线程（QNAM/QTimer 子对象亲和性正确）；
 //  2) 在所属线程析构时断言不误触发，shutdown 与成员析构都正常完成。
@@ -1311,7 +1311,7 @@ QTimer *debounceTimerOf(CookieAPI &jar)
 
 void TestNet::ticketQueryCancelReleasesClaimAndDropsLateReply()
 {
-    // 评审 13：claim → 发查询 → cancel → 迟到回包。取消必须立刻释放单飞名额，
+    // claim → 发查询 → cancel → 迟到回包。取消必须立刻释放单飞名额，
     // 且旧 context 的迟到回包不得产生事实（queryFailed），也不得再占/放名额。
     GatedHttpServer server;
     QVERIFY(server.listen(QHostAddress::LocalHost, 0));
@@ -1365,7 +1365,7 @@ void TestNet::ticketQueryCancelReleasesClaimAndDropsLateReply()
 
 void TestNet::ticketQueryCancelThenReclaimUsesFreshGeneration()
 {
-    // 评审 13：cancel → 重新 claim → 新查询的正常回包必须被接受，
+    // cancel → 重新 claim → 新查询的正常回包必须被接受，
     // 证明取消没有把"本轮唯一终态"的闸门卡死（活锁）。
     GatedHttpServer server;
     QVERIFY(server.listen(QHostAddress::LocalHost, 0));
@@ -1405,7 +1405,7 @@ void TestNet::ticketQueryCancelThenReclaimUsesFreshGeneration()
     QVERIFY(waitFor([&]() { return !messages.isEmpty(); }));
     QCOMPARE(messages.size(), 1);
     QCOMPARE(messages.first().text, QStringLiteral("fresh-round"));
-    // F10：失败事实必须携带发起该轮的 generation，供界面拒绝旧轮结算。
+    // 失败事实必须携带发起该轮的 generation，供界面拒绝旧轮结算。
     QCOMPARE(failedGenerations.size(), 1);
     QCOMPARE(failedGenerations.first(), quint64(7));
     QVERIFY(!query->isTicketQueryInFlight());
@@ -1415,7 +1415,7 @@ void TestNet::ticketQueryCancelThenReclaimUsesFreshGeneration()
 
 void TestNet::configSnapshotUsesInjectedProvider()
 {
-    // 评审 7：把一份带独特日期/站码的快照作为 provider 注入，queryTicket 的
+    // 把一份带独特日期/站码的快照作为 provider 注入，queryTicket 的
     // 请求必须带上这些值。若 configSnapshot() 退回默认 ConfigData，路径里
     // 就是空日期/空站码，断言会失败。
     RedirectHttpServer server;
@@ -1563,7 +1563,7 @@ void TestNet::getRedirectChainReachesFinalHandler()
 
 void TestNet::requestHandleTracksFinalRedirectHop()
 {
-    // 评审 H1：send() 同步返回的是首发 reply，重定向后真正活动的是重放出来的
+    // send() 同步返回的是首发 reply，重定向后真正活动的是重放出来的
     // reply。句柄必须随请求沿链更新到最后一跳，否则取消会打在已结束的首发上，
     // 重放请求继续跑、迟到回包污染下一轮。
     RedirectHttpServer server;
@@ -1595,7 +1595,7 @@ void TestNet::requestHandleTracksFinalRedirectHop()
     QVERIFY(waitFor([&]() { return handlerCalls >= 1; }));
 
     // 句柄在终态指向的正是交给业务 handler 的那一个 reply（最终 hop）。
-    // 若句柄仍停在首发 reply，这里就是 false —— 那正是旧实现的取消 bug。
+    // 若句柄仍停在首发 reply，这里就是 false —— 那正是失效场景：取消 bug。
     QVERIFY(handleMatchesFinalHop);
     QCOMPARE(finalPath, QByteArray("/b"));
     QCOMPARE(server.requests().size(), 2);
@@ -1754,11 +1754,11 @@ void TestNet::sessionScopeFiltersLoginCookies()
     QVERIFY(server.listen(QHostAddress::LocalHost, 0));
 
     // 服务端桩一次只解析一个 Set-Cookie，分开下发才能凑齐真实链路：
-    // ① 匿名阶段：leftTicket/init 下发匿名 JSESSIONID=ANON1
+    // ① 匿名阶段：leftTicket/init 下发匿名 JSESSIONID=
     // ② ③ 登录态 Cookie：tk / uamtk
-    // ④ 登录成功：12306 换发 JSESSIONID=LOGIN9 覆盖 Jar 里的匿名值
-    // ⑤ Session 查询：应带 ANON1（不是 LOGIN9），且不带 tk/uamtk
-    // ⑥ Full 查询：应带 LOGIN9 + tk + uamtk
+    // ④ 登录成功：12306 换发 JSESSIONID= 覆盖 Jar 里的匿名值
+    // ⑤ Session 查询：应带 （不是 ），且不带 tk/uamtk
+    // ⑥ Full 查询：应带  + tk + uamtk
     const QByteArray json = QByteArray("{\"status\":true}");
     server.enqueue({200, QByteArray("OK"), QByteArray(), json,
                     QByteArray("JSESSIONID=ANON1; Path=/; HttpOnly")});
@@ -1775,7 +1775,7 @@ void TestNet::sessionScopeFiltersLoginCookies()
     NetMetrics metrics;
     HttpTransport http(metrics, log);
     const QUrl url(QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
-    // F26：本地 fake server 需显式放宽 Session Cookie 主机白名单。
+    // 本地 fake server 需显式放宽 Session Cookie 主机白名单。
     http.setSessionCookieHostAllowed(
         [](const QString &host) { return host == QLatin1String("127.0.0.1"); });
     int calls = 0;
@@ -1846,26 +1846,26 @@ void TestNet::sessionReplyDoesNotPolluteLoginJar()
     QVERIFY(server.listen(QHostAddress::LocalHost, 0));
 
     const QByteArray json = QByteArray("{\"status\":true}");
-    // ① 匿名阶段：下发 ANON1；② 登录换发 LOGIN9；③ 登录态 tk。
+    // ① 匿名阶段：下发 ；② 登录换发 ；③ 登录态 tk。
     server.enqueue({200, QByteArray("OK"), QByteArray(), json,
                     QByteArray("JSESSIONID=ANON1; Path=/; HttpOnly")});
     server.enqueue({200, QByteArray("OK"), QByteArray(), json,
                     QByteArray("JSESSIONID=LOGIN9; Path=/; HttpOnly")});
     server.enqueue({200, QByteArray("OK"), QByteArray(), json,
                     QByteArray("tk=LOGINTOKEN; Path=/; HttpOnly")});
-    // ④ Session 查询回包换发 ANON2（模拟 12306 轮换匿名会话）——绝不能进 Jar。
+    // ④ Session 查询回包换发 （模拟 12306 轮换匿名会话）——绝不能进 Jar。
     server.enqueue({200, QByteArray("OK"), QByteArray(), json,
                     QByteArray("JSESSIONID=ANON2; Path=/; HttpOnly")});
-    // ⑤ 随后的 Full 查询：Jar 里仍应是 LOGIN9 + tk，未被 ANON2 污染。
+    // ⑤ 随后的 Full 查询：Jar 里仍应是  + tk，未被  污染。
     server.enqueue({200, QByteArray("OK"), QByteArray(), json});
-    // ⑥ 再一发 Session 查询：快照已刷新为 ANON2。
+    // ⑥ 再一发 Session 查询：快照已刷新为 。
     server.enqueue({200, QByteArray("OK"), QByteArray(), json});
 
     core::LogBus log;
     NetMetrics metrics;
     HttpTransport http(metrics, log);
     const QUrl url(QStringLiteral("http://127.0.0.1:%1/").arg(server.serverPort()));
-    // F26：本地 fake server 需显式放宽 Session Cookie 主机白名单。
+    // 本地 fake server 需显式放宽 Session Cookie 主机白名单。
     http.setSessionCookieHostAllowed(
         [](const QString &host) { return host == QLatin1String("127.0.0.1"); });
     int calls = 0;
@@ -1885,7 +1885,7 @@ void TestNet::sessionReplyDoesNotPolluteLoginJar()
     http.send(HttpRequest::query(url, {}, queryCookieScope(true)),
               [&](QNetworkReply *) { ++calls; });
     QVERIFY(waitFor([&]() { return calls >= 4; }));
-    // finish() 在业务 handler 之前刷新快照，此刻应已变为 ANON2。
+    // finish() 在业务 handler 之前刷新快照，此刻应已变为 。
     QCOMPARE(http.anonymousSessionId(), QByteArray("ANON2"));
 
     http.send(HttpRequest::query(url, {}, queryCookieScope(false)),
@@ -1914,7 +1914,7 @@ void TestNet::sessionReplyDoesNotPolluteLoginJar()
 
 void TestNet::sessionCookieHostWhitelistDropsCrossHost()
 {
-    // F26：即使匿名快照存在，Session 作用域也不得把 JSESSIONID 发到白名单外
+    // 即使匿名快照存在，Session 作用域也不得把 JSESSIONID 发到白名单外
     // 的主机。这里用本地 fake server 充当"跨主机"，且故意不注入测试白名单。
     QFile::remove(netCacheCookiesPath());
     RedirectHttpServer server;
@@ -1946,7 +1946,7 @@ void TestNet::sessionCookieHostWhitelistDropsCrossHost()
              "Session Cookie 只能发给 12306 白名单主机，跨主机必须失败关闭");
 }
 
-// R1-B5.3：记住登录重启后内存快照为空，captureAnonymousSession() 必然被
+// .3：记住登录重启后内存快照为空，captureAnonymousSession() 必然被
 // tk/uamtk 拒绝。组合根显式引导后，第一发 Session 查询必须带新匿名 JSESSIONID，
 // 且引导请求本身零 Cookie——绝不把持久化登录态发到 LEFTTICKETINIT。
 void TestNet::anonymousBootstrapAfterRememberedLoginRestart()
@@ -2027,7 +2027,7 @@ void TestNet::anonymousBootstrapSkippedWhenDisabledOrSnapshotPresent()
 }
 
 // 引导失败（500）后保持快照为空；后续 Session 查询失败关闭，绝不回退到
-// 持久化在 Jar 里的 LOGIN9。
+// 持久化在 Jar 里的 。
 void TestNet::anonymousBootstrapFailureFailsClosed()
 {
     const QString cacheCookies = netCacheCookiesPath();
@@ -2149,7 +2149,7 @@ void TestNet::refererDoesNotMutateSharedState()
 
     QCOMPARE(server.requests().size(), 2);
     // 两次 Referer 一致（都是构造时的 login.html 页面基准）；
-    // 旧实现第二次会是第一次的 /first 地址——那正是被隐式改写的证据。
+    // 失效场景：第二次会是第一次的 /first 地址——那正是被隐式改写的证据。
     QCOMPARE(server.requests().at(0).referer, server.requests().at(1).referer);
     QVERIFY(!server.requests().at(1).referer.contains("/first"));
 }
@@ -2200,7 +2200,7 @@ void TestNet::requestFactoriesPreserveLegacySemantics()
     QCOMPARE(anonymousPost.body, param.toUtf8());
 }
 
-// 服务端刷新 token 时只改值不改数量；旧实现只比较 allCookies().size()，
+// 服务端刷新 token 时只改值不改数量；失效场景：只比较 allCookies().size()，
 // 于是内存里是新 token、盘上是旧 token，崩溃恢复后登录态失效。
 void TestNet::cookieRefreshPersistsValueAndAttributes()
 {
@@ -2238,8 +2238,8 @@ void TestNet::cookieRefreshPersistsValueAndAttributes()
 
         const QByteArray saved = readCookieFile(dir.path());
         const QByteArray savedLower = saved.toLower();
-        // P1-8：落盘保留 Qt 规范化后的父域 domain（带前导点），
-        // 旧实现剥点导致父域 Cookie 重启后退化为 host-only。
+        // 落盘保留 Qt 规范化后的父域 domain（带前导点），
+        // 失效场景：剥点导致父域 Cookie 重启后退化为 host-only。
         QVERIFY(savedLower.contains("domain=.kyfw.12306.cn") ||
                 savedLower.contains("domain=kyfw.12306.cn"));
         QVERIFY2(savedLower.contains("expires="), "expiry must survive save()");
@@ -2255,8 +2255,8 @@ void TestNet::cookieRefreshPersistsValueAndAttributes()
     const QNetworkCookie &loaded = cookies.first();
     QCOMPARE(loaded.name(), QByteArray("tst_token"));
     QCOMPARE(loaded.value(), QByteArray("new-value"));
-    // P1-8：显式 Domain 的 Cookie 经 Qt normalize 是父域语义（带前导点），
-    // 落盘保留该点后往返仍为父域；旧实现剥点使其退化为 host-only。
+    // 显式 Domain 的 Cookie 经 Qt normalize 是父域语义（带前导点），
+    // 落盘保留该点后往返仍为父域；失效场景：剥点使其退化为 host-only。
     QCOMPARE(loaded.domain(), QStringLiteral(".kyfw.12306.cn"));
     QCOMPARE(loaded.path(), QStringLiteral("/otn"));
     QVERIFY(loaded.isSecure());
@@ -2264,8 +2264,8 @@ void TestNet::cookieRefreshPersistsValueAndAttributes()
     QVERIFY(loaded.expirationDate().isValid());
 }
 
-// P1-8：父域 Cookie（Domain=.12306.cn）保存→加载后仍能匹配子域请求。
-// 旧实现剥掉前导点使 .12306.cn 退化为 host-only 12306.cn，
+// 父域 Cookie（Domain=.12306.cn）保存→加载后仍能匹配子域请求。
+// 失效场景：剥掉前导点使 .12306.cn 退化为 host-only 12306.cn，
 // cookiesForUrl("kyfw.12306.cn") 不再命中，设备标识类父域 Cookie 每次重启丢失。
 void TestNet::cookieParentDomainSurvivesRoundTrip()
 {
@@ -2366,7 +2366,7 @@ void TestNet::submitTokenInjectedIntoPayService()
     IPayService *pay = stack.pay();
     QVERIFY(pay != nullptr);
 
-    // setSubmitToken 是网络线程入口（M1）：必须经 executor 投递，
+    // setSubmitToken 是网络线程入口：必须经 executor 投递，
     // 不能在测试线程直调，否则护栏会在 debug 下断言失败。
     std::atomic<bool> done{false};
     stack.executor()->post([pay, &done]() {
@@ -2378,7 +2378,7 @@ void TestNet::submitTokenInjectedIntoPayService()
     QVERIFY(waitFor([&]() { return done.load(std::memory_order_acquire); }));
 }
 
-// P1-5：钩子拒绝刷新快照（模拟非 GUI 线程投递）时，必须在 LogBus 留下可诊断的日志，
+// 钩子拒绝刷新快照（模拟非 GUI 线程投递）时，必须在 LogBus 留下可诊断的日志，
 // 并且直接拒绝任务——不能带着过期配置快照执行下单等命令。
 void TestNet::executorHookRefusalIsDiagnosed()
 {
@@ -2435,7 +2435,7 @@ void TestNet::httpTransportRejectsCrossThreadSend()
     QVERIFY(net::isOnNetworkThread(&mainThreadAnchor));
     QVERIFY(!net::isOnNetworkThread(nullptr));
 
-    // F36：显式工作线程 + 阻塞队列投递，避免把任务悄悄跑回主线程而让
+    // 显式工作线程 + 阻塞队列投递，避免把任务悄悄跑回主线程而让
     // “跨线程”测试名存实亡。先验证不带 Q_ASSERT_X 的决策函数在
     // debug/release 都能拒绝并记录诊断。
     QThread worker;
@@ -2495,7 +2495,7 @@ void TestNet::processLatencyGuardWarnsOnlyWhenThresholdExceeded()
     QCOMPARE(lines.size(), 1);
 }
 
-// F04/R2-M8：captureAnonymousSession() 找不到 JSESSIONID 时只表示"本次没捕到"，
+// captureAnonymousSession() 找不到 JSESSIONID 时只表示"本次没捕到"，
 // 不得清空此前已成功建立的匿名快照——清空职责唯一收敛到 clearAnonymousSession()。
 void TestNet::captureFailureDoesNotEraseAnonymousSnapshot()
 {
@@ -2511,7 +2511,7 @@ void TestNet::captureFailureDoesNotEraseAnonymousSnapshot()
     QCOMPARE(cookies.anonymousSessionId(), QByteArray("ANON-keep"));
 
     // 模拟失败回包：Jar 里没有 JSESSIONID，但仍有登录态 Cookie（tk）——
-    // 这一分支旧实现会 clear，把刚建立的快照擦掉。
+    // 这一分支失效场景：会 clear，把刚建立的快照擦掉。
     QVERIFY(cookies.deleteCookiesFromUrl(QUrl(QStringLiteral("http://kyfw.12306.cn/"))));
     QList<QNetworkCookie> loggedIn;
     loggedIn.append(QNetworkCookie("tk", "LOGINTOKEN"));
@@ -2542,7 +2542,7 @@ void TestNet::networkStackRetriesSameCdnConfigAfterProbeFailure()
     stack.applyCdnConfig(true, 8899, ip);
     QVERIFY(waitFor([&]() { return probeCalls == 1; }));
     QTest::qWait(20);
-    // 同配置重试必须重新探测（旧实现在缓存短路处直接 return）。
+    // 同配置重试必须重新探测（失效场景：在缓存短路处直接 return）。
     stack.applyCdnConfig(true, 8899, ip);
     QVERIFY(waitFor([&]() { return probeCalls == 2; }));
     QTest::qWait(20);
@@ -2555,7 +2555,7 @@ void TestNet::networkStackRetriesSameCdnConfigAfterProbeFailure()
     stack.shutdown();
 }
 
-// M-7：applyCdnConfig 的真实终态必须回传给 done——解析错误、关闭、探测失败、
+// applyCdnConfig 的真实终态必须回传给 done——解析错误、关闭、探测失败、
 // 探测通过后等代理启动终态，全链路只报事实，不谎报成功。
 void TestNet::cdnApplyConfigReportsRealResultToDone()
 {

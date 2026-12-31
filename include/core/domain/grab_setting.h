@@ -10,8 +10,8 @@
 //
 // 这里只放**配置**。运行时才会产生的"本轮选了谁、选了哪个席别"不属于配置：
 // 它随每一轮订单/候补变化，由各自的上下文冻结（见 core/orderflow/flow_context.h）。
-// 以前这里挂着 selectedPassenger / selectedDjPassenger / seatTypeCode 三个字段，
-// 全仓从来没人写它们，whatsSelect() 却照着读——于是"账号里有受让人"时
+// 失效场景：这里挂着 selectedPassenger / selectedDjPassenger / seatTypeCode 三个字段，
+// 全仓从来没人写它们，whatsSelect 却照着读——于是"账号里有受让人"时
 // 判断恒为 false，下单参数不反映真实选择。
 
 // 刷票的「轮询节奏」策略，与「按时刻触发」的 grab_fixed_time 完全无关。
@@ -30,9 +30,9 @@ enum GRABTICKETMODEE {
 //
 // 取值依据是官网确认订单页（otn/confirmPassenger/initDc）的原始模板：
 // 静音车厢板块 `jy_divnew` 里两个同 name="quitecar" 的复选框——
-//   value="J" 请优先为我分配“静音车厢”席位
-//   value="F" 请不要为我分配“静音车厢”席位
-// 页面脚本提交订单时取 `$("input[name='quitecar']:checked").val() || "0"`，
+// value="J" 请优先为我分配“静音车厢”席位
+// value="F" 请不要为我分配“静音车厢”席位
+// 页面脚本提交订单时取 `$("input[name='quitecar']:checked").val || "0"`，
 // 两个都不勾时兜底成 "0"。所以本枚举与官网 quitecar 组同序：
 // 0=不表态，1=分配(J)，2=不分配(F)。
 //
@@ -97,7 +97,7 @@ struct CandidateSetting {
     QString extraCandidateDate;
     QString extraCandidateDate2;
     int extraCandidateStartHour = 0;
-    // M28：与抢票页默认增开列车时段 0-24 点保持一致（原默认 1 导致只接受 00-01 点增开车）。
+    // 与抢票页默认增开列车时段 0-24 点保持一致（原默认 1 导致只接受 00-01 点增开车）。
     int extraCandidateEndHour = 24;
 };
 

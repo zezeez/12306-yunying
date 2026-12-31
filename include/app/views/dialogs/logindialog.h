@@ -36,7 +36,7 @@ public:
     void showQrCodeTab();
     void selectPasswordTab();
     void smsRefreshLimit();
-    // B4：只有收到 ILoginService::smsRequestAccepted() 后才启动倒计时。
+    // 只有收到 ILoginService::smsRequestAccepted 后才启动倒计时。
     void startSmsCountdown();
     void showSmsVerification();
     void hideSmsVerification();
@@ -55,8 +55,8 @@ public:
     // 登录状态机终态事实：失败/取消时在扫码面板给出可见闭环。
     void applyLoginFlowState(core::loginflow::LoginFlowState state);
 
-    // 事实 → 呈现：这三件事以前是网络层直接指挥界面做的动作，
-    // 现在网络层只说"处于什么状态"，怎么摆由本对话框决定。
+    // 事实 → 呈现：这三件事由网络层只发布"处于什么状态"的事实，
+    // 不再直接指挥界面动作；怎么摆由本对话框决定。
     // 服务端是否支持扫码登录。
     void setQrCodeLoginAvailable(bool available);
     // 当前需要哪种凭据（账号密码 / 短信验证码）。
@@ -100,9 +100,9 @@ public:
     bool m_passwordLoginPending = false;
     QString m_submittedUser;
     QString m_submittedPassword;
-    // M24：记住非忙碌时的页签，登录请求在途时禁止切页签。
+    // 记住非忙碌时的页签，登录请求在途时禁止切页签。
     int m_tabIndex = 0;
-    // M24：只有服务端确认发送成功才启动 60s 倒计时；请求在途时显示“发送中…”。
+    // 只有服务端确认发送成功才启动 60s 倒计时；请求在途时显示“发送中…”。
     bool m_smsSendConfirmed = false;
     // 组装点注入，不再从单例取。
     net::NetworkExecutor *m_executor = nullptr;
@@ -117,7 +117,7 @@ private:
     void stopLoadingQrCode();
     // 统一复位短信验证 UI：停倒计时、恢复“获取验证码”文案与启用态、清错误提示。
     void resetSmsUi();
-    // M23/M26：统一把登录错误写进表单内联标签并播报，聚焦出错字段。
+    // 统一把登录错误写进表单内联标签并播报，聚焦出错字段。
     void showFormError(QLabel *label, QWidget *focusField, const QString &message);
 };
 

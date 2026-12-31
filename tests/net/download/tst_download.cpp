@@ -21,7 +21,7 @@ using net::http::HttpRequest;
 
 // 更新包下载的落盘路径。
 //
-// 旧实现把整包 readAll 进内存，再跨线程传一次同样大小的字节，接收方还要再写一遍盘：
+// 失效场景：把整包 readAll 进内存，再跨线程传一次同样大小的字节，接收方还要再写一遍盘：
 // 峰值内存是包大小的两倍，而且没有任何上限——异常服务端能把客户端的内存吃光。
 //
 // 现在传输层直接流式写盘。这里守住三件事：
@@ -202,7 +202,7 @@ void DownloadTest::abortsWhenSizeLimitExceeded()
 
 // 错误响应（404）的正文不是下载物：不能写进文件。
 //
-// 旧实现是 readAll 之后交给上层判断——文件里混进错误页时，摘要必然对不上，
+// 失效场景：是 readAll 之后交给上层判断——文件里混进错误页时，摘要必然对不上，
 // 但磁盘上已经多了一个冒充更新包的文件。现在只有 200 的体才会落盘。
 void DownloadTest::doesNotWriteErrorResponseBody()
 {
@@ -278,8 +278,8 @@ void DownloadTest::writesOnlyFinalResponseAfterRedirect()
     QCOMPARE(file.readAll(), QByteArray("the-real-package"));
 }
 
-// P3-5：业务 handler 里要能立刻删掉刚下载的文件（更新失败清理就是这么做的）。
-// Windows 上文件仍打开时 QFile::remove 会失败；旧实现把 closeFile 挂在
+// 业务 handler 里要能立刻删掉刚下载的文件（更新失败清理就是这么做的）。
+// Windows 上文件仍打开时 QFile::remove 会失败；失效场景：把 closeFile 挂在
 // reply::finished，而 QNAM::finished（业务 handler）先派发，必然失败。
 void DownloadTest::fileIsClosedBeforeBusinessHandler()
 {

@@ -38,12 +38,12 @@ void SeatTypeDialog::setUp()
     core::ConfigService::ConfigWriteGuard writeGuard;
 
     dListWidget->setListMinimumWidth(100);
-    //dListWidget->setListMinimumHeight(210);
+    // dListWidget->setListMinimumHeight(210);
     dListWidget->setLeftTitle(tr("未选中席别："));
     dListWidget->setRightTitle(tr("已选中席别："));
 
     // 席别名单来自 core::SeatTypeCatalog（唯一事实表），不再在界面里另抄一份。
-    // 以前这里硬编码 12 项，漏掉了「软座」：软座在表格和算法里都支持，
+    // 失效场景：这里硬编码 12 项，漏掉了「软座」：软座在表格和算法里都支持，
     // 用户却在界面上勾不到——两份名单漂移已经发生过一次。
     const QStringList seatTypeList = core::SeatTypeCatalog::selectableSeatNames();
 
@@ -62,7 +62,7 @@ void SeatTypeDialog::setUp()
     emit selectedTipsChanged(tips);
 
     connect(dListWidget, &DoubleListWidget::listCountChanged, this, &SeatTypeDialog::updateSelectedTips);
-    // H4：上移/下移只改顺序，不发 listCountChanged；必须单独接 listOrderChanged，
+    // 上移/下移只改顺序，不发 listCountChanged；必须单独接 listOrderChanged，
     // 才能把新顺序写回选择模型与持久化配置，否则抢票确认栏与 SeatAllocator 仍按旧顺序执行。
     connect(dListWidget, &DoubleListWidget::listOrderChanged, this, [this]() {
         updateSelectedTips(static_cast<int>(dListWidget->leftListCount()),
@@ -74,27 +74,27 @@ void SeatTypeDialog::setUp()
     QImage *image = new QImage(32, 32, QImage::Format_RGB32);
 
     QPainter painter(image); // 创建一个绘制器并将它与 Image 关联起来
-    painter.setRenderHint(QPainter::Antialiasing);  //抗锯齿
-    painter.setRenderHints(QPainter::SmoothPixmapTransform);  //平滑像素图变换
+    painter.setRenderHint(QPainter::Antialiasing);  // 抗锯齿
+    painter.setRenderHints(QPainter::SmoothPixmapTransform);  // 平滑像素图变换
 
-    //painter.drawRoundedRect(0, 0, 32, 32, 50, 50);
+    // painter.drawRoundedRect(0, 0, 32, 32, 50, 50);
     painter.fillRect(image->rect(), QBrush(QColor(255,127,36))); // 橙色
-    //painter.fillRect(image->rect(), QBrush(QColor(255,153,51))); // 淡橙色
-    //painter.fillRect(image->rect(), QBrush(Qt::red)); // 红色
-    //painter.fillRect(image->rect(), QBrush(QColor(0,205,205))); // cyan
-    //painter.fillRect(image->rect(), QBrush(QColor(0,139,139)));
+    // painter.fillRect(image->rect(), QBrush(QColor(255,153,51))); // 淡橙色
+    // painter.fillRect(image->rect(), QBrush(Qt::red)); // 红色
+    // painter.fillRect(image->rect(), QBrush(QColor(0,205,205))); // cyan
+    // painter.fillRect(image->rect(), QBrush(QColor(0,139,139)));
 
-    //QPen pen(Qt::white, 1, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+    // QPen pen(Qt::white, 1, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
     QPen pen(Qt::white, 1);
     painter.setPen(pen);
 
-    //painter.drawLine(50, 250, 200, 100);  // 绘制直线
-    //painter.drawRect(0, 0, 15, 15);  // 绘制矩形
-    //painter.drawEllipse(250, 50, 100, 150);  // 绘制椭圆
+    // painter.drawLine(50, 250, 200, 100);  // 绘制直线
+    // painter.drawRect(0, 0, 15, 15);  // 绘制矩形
+    // painter.drawEllipse(250, 50, 100, 150);  // 绘制椭圆
     QFont font;
     font.setPointSize(18);
     font.setFamily("文泉驿点阵正黑");
-    //font.setBold(true);
+    // font.setBold(true);
     painter.setFont(font);
 
     QString text = tr("动");
@@ -140,7 +140,7 @@ void SeatTypeDialog::setUp()
     rb->setChecked(checked);
     btnGroup->addButton(rb);
     vLayout4->addWidget(rb);
-    //rb->setChecked(true);
+    // rb->setChecked(true);
     rb = new QRadioButton(tr("价格低的席别优先提交"));
     connect(rb, &QRadioButton::toggled, this, [&](bool checked) {
         core::ConfigService &setting = m_configService;
@@ -162,7 +162,7 @@ void SeatTypeDialog::setUp()
 
     outvLayout->addLayout(vLayout4);
 
-    // L60：抢票中席别锁定提示与策略下一轮生效说明。
+    // 抢票中席别锁定提示与策略下一轮生效说明。
     m_lockHint = new QLabel(tr("抢票进行中，席别选择已锁定；席别策略的修改将于下一轮生效"), this);
     m_lockHint->setObjectName(QStringLiteral("grabLockHint"));
     m_lockHint->setWordWrap(true);
@@ -176,7 +176,7 @@ void SeatTypeDialog::setUp()
     m_studentHint->hide();
     outvLayout->addWidget(m_studentHint);
 
-    // M25：即时生效弹窗改文案“完成”+ settingsHint，不提供“取消”误导撤销预期。
+    // 即时生效弹窗改文案“完成”+ settingsHint，不提供“取消”误导撤销预期。
     QLabel *closeHint = new QLabel(tr("更改即时生效，关闭即可"), this);
     closeHint->setObjectName(QStringLiteral("settingsHint"));
     closeHint->setWordWrap(true);

@@ -8,10 +8,10 @@
 namespace net {
 
 // CDN 节点解析模式：
-//   - ecs（默认）：向 119.29.29.29 / 223.5.5.5 发带 EDNS Client Subnet 的 UDP
-//     查询报文，按省/运营商代表网段触发权威 DNS 的 GSLB 实时调度。
-//   - httpdns（备选）：向 HTTPDNS 80 端口接口传入同网段代表客户端 IP，由服务端
-//     代为按 ECS 实时查询；适合本地网络封锁 UDP 53 的环境。
+// - ecs（默认）：向 119.29.29.29 / 223.5.5.5 发带 EDNS Client Subnet 的 UDP
+// 查询报文，按省/运营商代表网段触发权威 DNS 的 GSLB 实时调度。
+// - httpdns（备选）：向 HTTPDNS 80 端口接口传入同网段代表客户端 IP，由服务端
+// 代为按 ECS 实时查询；适合本地网络封锁 UDP 53 的环境。
 inline constexpr const char *kCdnDnsModeEcs = "ecs";
 inline constexpr const char *kCdnDnsModeHttpDns = "httpdns";
 
@@ -265,7 +265,7 @@ inline QString httpDnsClientIpForSubnet(const QString &subnet)
         }
         values[i] = v;
     }
-    // L-16：按整个前缀做网络地址规范化（主机位跨段，不能只掩最后一字节），
+    // 按整个前缀做网络地址规范化（主机位跨段，不能只掩最后一字节），
     // 并拒绝主机位非零的写法；代表地址必须落在本网段内。
     const int hostBits = 32 - prefix;
     const quint32 ip = (static_cast<quint32>(values[0]) << 24)

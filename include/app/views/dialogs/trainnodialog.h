@@ -19,7 +19,7 @@ namespace core { class ConfigService; }
 
 // 车次选择对话框：SelectionModel 的一份视图。
 //
-// H4 之前这里公开 trainSet / trainNoMap / dListWidget，等于把"已选什么"
+// 之前这里公开 trainSet / trainNoMap / dListWidget，等于把"已选什么"
 // 又存了一份在控件和临时字段里；换查询条件时主窗口只清了左侧，右侧与
 // 模型里的已选车次就分叉了。现在所有状态都在模型里，对话框只渲染快照，
 // 用户操作只调用模型的写入口，外部一律不再抓对话框读状态。
@@ -78,7 +78,7 @@ private:
     QTimeEdit *m_timeEdit2 = nullptr;
     QLabel *m_windowHint = nullptr;
     QTimer *m_windowHintTimer = nullptr;
-    QLabel *m_lockHint = nullptr;   // L60：抢票中锁定与策略下一轮生效说明
+    QLabel *m_lockHint = nullptr;   // 抢票中锁定与策略下一轮生效说明
 };
 
 #endif // TRAINNODIALOG_H

@@ -10,7 +10,7 @@ namespace app {
 // 平台凭据后端：把秘密交给操作系统保管。
 //
 // 为什么不用一把内置密钥"加密"后落盘：密钥随安装包分发给所有用户，拿到配置文件
-// 的任何进程/备份都能解出密码——那不是加密，是编码。审查报告 Medium 第 8 条
+// 的任何进程/备份都能解出密码——那不是加密，是编码。
 // 指的就是这件事。
 //
 // 三种真实后端：
@@ -55,7 +55,7 @@ public:
     // 完整落盘串 → 明文。失败时 error 给出原因。
     virtual bool unprotect(QString *plain, const QString &key, const QString &stored, QString *error) const = 0;
 
-    // 彻底删除系统凭据后端里该键的条目（R2-L8/F22）。默认 no-op 成功：
+    // 彻底删除系统凭据后端里该键的条目。默认 no-op 成功：
     // 自包含密文后端（DPAPI）与只读历史后端没有独立条目可删；有外部条目的
     // Keychain / libsecret 必须覆盖为真正的删除命令。
     virtual bool remove(const QString &key, QString *error) const
