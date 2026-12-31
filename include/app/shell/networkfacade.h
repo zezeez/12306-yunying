@@ -33,7 +33,8 @@ namespace app {
 //   * 所有命令入口按值冻结参数，经 NetworkExecutor::post 投递到网络线程；
 //   * 投递前与网络线程执行前都用 shared_ptr<atomic<bool>> 存活令牌判活，
 //     绝不跨线程传递 QPointer 或裸网络对象；
-//   * 网络侧信号以 QueuedConnection 转发到代理的同类信号，界面只 connect 代理。
+//   * 网络侧信号由各代理在构造时显式 connect 到自己的同名信号（QueuedConnection），
+//     签名或接口改名在编译期报错，不再按字符串签名反射查找、静默漏连。
 // 于是「只能 post 到网络线程、先判断是否仍存活」由类型与机制保证，
 // 而不是靠每个调用点自觉。
 template <typename Interface>
@@ -47,7 +48,6 @@ protected:
         , m_impl(impl)
         , m_alive(std::move(alive))
     {
-        forwardSignals();
     }
 
     // 所有命令入口统一经此投递：界面线程判活 → 网络线程执行前再判活。
@@ -72,33 +72,6 @@ protected:
     net::NetworkExecutor *m_executor;
     Interface *m_impl;
     net::AliveToken m_alive;
-
-private:
-    // 代理与真实实现继承同一接口，信号签名一致；按签名把实现的信号
-    // 以 QueuedConnection 转发到代理，界面从此只连接代理。
-    void forwardSignals()
-    {
-        if (m_impl == nullptr) {
-            return;
-        }
-        const QMetaObject *src = m_impl->metaObject();
-        const QMetaObject *dst = this->metaObject();
-        // 从接口自身的方法区间起遍历，不从 src->methodOffset() 起：
-        // 真实网络实现继承带 Q_OBJECT 的接口且自身没有 Q_OBJECT，其 metaObject()
-        // 就是接口的 staticMetaObject，methodOffset()==methodCount()，从 offset
-        // 开始会一条信号都遍历不到（登录探测、站名目录、二维码全部回不到界面）。
-        for (int i = dst->methodOffset(); i < dst->methodCount(); ++i) {
-            const QMetaMethod target = dst->method(i);
-            if (target.methodType() != QMetaMethod::Signal) {
-                continue;
-            }
-            const int sourceIndex = src->indexOfSignal(target.methodSignature());
-            if (sourceIndex >= 0) {
-                QObject::connect(m_impl, src->method(sourceIndex), this, target,
-                                 Qt::QueuedConnection);
-            }
-        }
-    }
 };
 
 class SupportProxy : public ServiceProxy<ISupportService>
@@ -112,6 +85,9 @@ public:
     void sendWxNotify(const QString &sendKey, const QString &msg, quint64 requestId) override;
     void queryWxNotifyStatus(const QString &pushId, const QString &readKey,
                              quint64 requestId) override;
+
+private:
+    void wireSignals();
 };
 
 class LoginProxy : public ServiceProxy<ILoginService>
@@ -132,6 +108,9 @@ public:
     void logout() override;
     void reportSessionLost() override;
     core::loginflow::LoginFlowState loginFlowState() const override;
+
+private:
+    void wireSignals();
 };
 
 class PayProxy : public ServiceProxy<IPayService>
@@ -147,6 +126,9 @@ public:
     void payAfterCandidateSucceeded() override;
     void setSubmitToken(const QString &token) override;
     core::payflow::PayFlowState payState() const override;
+
+private:
+    void wireSignals();
 };
 
 class QueryProxy : public ServiceProxy<IQueryService>
@@ -175,6 +157,9 @@ public:
     void requestFrozenTrainSnapshot() override;
     void removeFrozenTrains(const QList<core::TrainIdentifyKey> &trainKeys) override;
     void clearFrozenTrains() override;
+
+private:
+    void wireSignals();
 };
 
 class OrderFlowProxy : public ServiceProxy<IOrderFlowService>
@@ -194,6 +179,9 @@ public:
     core::orderflow::OrderFlowState orderState() const override;
     core::orderflow::CandidateFlowState candidateState() const override;
     bool isBusy() const override;
+
+private:
+    void wireSignals();
 };
 
 // 组合根构造的界面侧门面：获取五个代理与存活令牌，不向界面暴露 NetworkStack*。

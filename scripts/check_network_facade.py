@@ -32,22 +32,38 @@ def findings(root: Path) -> list[str]:
 
     for token in ("SupportProxy", "LoginProxy", "PayProxy", "QueryProxy",
                   "OrderFlowProxy", "postToNet", "net::AliveToken",
-                  "forwardSignals"):
+                  "wireSignals"):
         if token not in facade_h:
             problems.append(f"networkfacade.h 缺少 {token}")
     if "QPointer" in facade_h or "QPointer" in facade_cpp:
         problems.append("networkfacade 禁止跨线程 QPointer（改用存活令牌）")
     if "m_alive->load(std::memory_order_acquire)" not in facade_h:
         problems.append("ServiceProxy::postToNet 须在界面与网络两侧判活")
-    if "Qt::QueuedConnection" not in facade_h:
-        problems.append("ServiceProxy 须以 QueuedConnection 转发网络信号")
-    # 真实网络实现继承带 Q_OBJECT 的接口且自身没有 Q_OBJECT，其 metaObject()
-    # 就是接口的 staticMetaObject，methodOffset()==methodCount()；若从
-    # src->methodOffset() 起遍历会一条信号都不转发，登录/站名/二维码全丢。
-    if "src->methodOffset()" in facade_h or "dst->methodOffset()" not in facade_h:
-        problems.append("ServiceProxy::forwardSignals 须从 dst->methodOffset() 遍历接口信号")
-    if "src->indexOfSignal(target.methodSignature())" not in facade_h:
-        problems.append("ServiceProxy::forwardSignals 须按签名在实现的 metaObject 中定位信号")
+    # 信号转发必须是显式 connect：按字符串签名反射会在接口改名时静默漏连。
+    if "Qt::QueuedConnection" not in facade_cpp:
+        problems.append("各代理须以 QueuedConnection 显式转发网络信号")
+    if ("indexOfSignal" in facade_h or "methodSignature()" in facade_h
+            or "forwardSignals" in facade_h):
+        problems.append("代理信号转发须显式 connect，不得再用元对象按签名反射")
+    for proxy in ("SupportProxy", "LoginProxy", "PayProxy", "QueryProxy",
+                  "OrderFlowProxy"):
+        if f"void {proxy}::wireSignals()" not in facade_cpp:
+            problems.append(f"缺少 {proxy}::wireSignals 显式信号接线")
+    # 五个接口声明的每条信号都必须在 wireSignals 里显式 connect，漏一条就是静默丢信号。
+    for header, iface in (
+            ("include/net/contracts/isupportservice.h", "ISupportService"),
+            ("include/net/contracts/iloginservice.h", "ILoginService"),
+            ("include/net/contracts/ipayservice.h", "IPayService"),
+            ("include/net/contracts/iqueryservice.h", "IQueryService"),
+            ("include/net/contracts/iorderflowservice.h", "IOrderFlowService")):
+        text = strip_comments((root / header).read_text(encoding="utf-8"))
+        if "signals:" not in text:
+            problems.append(f"{header} 缺少 signals 区")
+            continue
+        tail = text.split("signals:", 1)[1]
+        for sig in re.findall(r"^\s*void\s+(\w+)\s*\(", tail, re.M):
+            if f"&{iface}::{sig}" not in facade_cpp:
+                problems.append(f"{iface}::{sig} 未在代理 wireSignals 中显式转发")
 
     for token in ("app::NetworkFacade networkFacade",
                   "networkFacade.support()", "networkFacade.login()",

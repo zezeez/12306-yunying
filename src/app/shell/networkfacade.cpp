@@ -10,6 +10,7 @@ SupportProxy::SupportProxy(net::NetworkExecutor *executor, ISupportService *impl
                            net::AliveToken alive, QObject *parent)
     : ServiceProxy(executor, impl, std::move(alive), parent)
 {
+    wireSignals();
 }
 
 void SupportProxy::checkUpdate()
@@ -46,6 +47,7 @@ LoginProxy::LoginProxy(net::NetworkExecutor *executor, ILoginService *impl,
                        net::AliveToken alive, QObject *parent)
     : ServiceProxy(executor, impl, std::move(alive), parent)
 {
+    wireSignals();
 }
 
 void LoginProxy::initLoginCookie()
@@ -117,6 +119,7 @@ PayProxy::PayProxy(net::NetworkExecutor *executor, IPayService *impl,
                    net::AliveToken alive, QObject *parent)
     : ServiceProxy(executor, impl, std::move(alive), parent)
 {
+    wireSignals();
 }
 
 void PayProxy::queryNoCompleteOrder()
@@ -163,6 +166,7 @@ QueryProxy::QueryProxy(net::NetworkExecutor *executor, IQueryService *impl,
                        net::AliveToken alive, QObject *parent)
     : ServiceProxy(executor, impl, std::move(alive), parent)
 {
+    wireSignals();
 }
 
 void QueryProxy::leftTicketInit()
@@ -264,6 +268,7 @@ OrderFlowProxy::OrderFlowProxy(net::NetworkExecutor *executor, IOrderFlowService
                                net::AliveToken alive, QObject *parent)
     : ServiceProxy(executor, impl, std::move(alive), parent)
 {
+    wireSignals();
 }
 
 void OrderFlowProxy::setSelectedPassengerNames(const QStringList &names)
@@ -345,6 +350,149 @@ void NetworkFacade::shutdown()
     m_pay.reset();
     m_query.reset();
     m_orderFlow.reset();
+}
+
+
+void SupportProxy::wireSignals()
+{
+    if (m_impl == nullptr) {
+        return;
+    }
+    // 显式逐条 connect：接口或签名改名时编译期报错，不再按字符串签名反射查找。
+    connect(m_impl, &ISupportService::wxNotifyReplyReceived, this,
+            &ISupportService::wxNotifyReplyReceived, Qt::QueuedConnection);
+    connect(m_impl, &ISupportService::wxNotifyStatusReceived, this,
+            &ISupportService::wxNotifyStatusReceived, Qt::QueuedConnection);
+    connect(m_impl, &ISupportService::updateInfoReceived, this,
+            &ISupportService::updateInfoReceived, Qt::QueuedConnection);
+    connect(m_impl, &ISupportService::downloadProgressInitialized, this,
+            &ISupportService::downloadProgressInitialized, Qt::QueuedConnection);
+    connect(m_impl, &ISupportService::downloadFailed, this, &ISupportService::downloadFailed,
+            Qt::QueuedConnection);
+    connect(m_impl, &ISupportService::downloadFinished, this,
+            &ISupportService::downloadFinished, Qt::QueuedConnection);
+    connect(m_impl, &ISupportService::downloadProgressUpdated, this,
+            &ISupportService::downloadProgressUpdated, Qt::QueuedConnection);
+    connect(m_impl, &ISupportService::stationNamesReceived, this,
+            &ISupportService::stationNamesReceived, Qt::QueuedConnection);
+    connect(m_impl, &ISupportService::stationNamesFetchFailed, this,
+            &ISupportService::stationNamesFetchFailed, Qt::QueuedConnection);
+    connect(m_impl, &ISupportService::midStationNotificationReady, this,
+            &ISupportService::midStationNotificationReady, Qt::QueuedConnection);
+}
+
+void LoginProxy::wireSignals()
+{
+    if (m_impl == nullptr) {
+        return;
+    }
+    connect(m_impl, &ILoginService::loginSucceeded, this, &ILoginService::loginSucceeded,
+            Qt::QueuedConnection);
+    connect(m_impl, &ILoginService::logoutSucceeded, this, &ILoginService::logoutSucceeded,
+            Qt::QueuedConnection);
+    connect(m_impl, &ILoginService::loginConfProbed, this, &ILoginService::loginConfProbed,
+            Qt::QueuedConnection);
+    connect(m_impl, &ILoginService::loginProbeFailed, this, &ILoginService::loginProbeFailed,
+            Qt::QueuedConnection);
+    connect(m_impl, &ILoginService::loginProbeRejected, this,
+            &ILoginService::loginProbeRejected, Qt::QueuedConnection);
+    connect(m_impl, &ILoginService::qrCodeLoginAvailable, this,
+            &ILoginService::qrCodeLoginAvailable, Qt::QueuedConnection);
+    connect(m_impl, &ILoginService::qrCodeLoadingChanged, this,
+            &ILoginService::qrCodeLoadingChanged, Qt::QueuedConnection);
+    connect(m_impl, &ILoginService::qrCodeReceived, this, &ILoginService::qrCodeReceived,
+            Qt::QueuedConnection);
+    connect(m_impl, &ILoginService::qrCodeStatusChanged, this,
+            &ILoginService::qrCodeStatusChanged, Qt::QueuedConnection);
+    connect(m_impl, &ILoginService::loginStageChanged, this, &ILoginService::loginStageChanged,
+            Qt::QueuedConnection);
+    connect(m_impl, &ILoginService::loginFlowStateChanged, this,
+            &ILoginService::loginFlowStateChanged, Qt::QueuedConnection);
+    connect(m_impl, &ILoginService::loginFlowRejected, this, &ILoginService::loginFlowRejected,
+            Qt::QueuedConnection);
+    connect(m_impl, &ILoginService::smsRequestAccepted, this, &ILoginService::smsRequestAccepted,
+            Qt::QueuedConnection);
+    connect(m_impl, &ILoginService::smsSendFinished, this, &ILoginService::smsSendFinished,
+            Qt::QueuedConnection);
+    connect(m_impl, &ILoginService::loginCredentialsRejected, this,
+            &ILoginService::loginCredentialsRejected, Qt::QueuedConnection);
+    connect(m_impl, &ILoginService::loginReminderChanged, this,
+            &ILoginService::loginReminderChanged, Qt::QueuedConnection);
+    connect(m_impl, &ILoginService::loginStateLost, this, &ILoginService::loginStateLost,
+            Qt::QueuedConnection);
+    connect(m_impl, &ILoginService::loginMessage, this, &ILoginService::loginMessage,
+            Qt::QueuedConnection);
+}
+
+void PayProxy::wireSignals()
+{
+    if (m_impl == nullptr) {
+        return;
+    }
+    connect(m_impl, &IPayService::paymentPageReady, this, &IPayService::paymentPageReady,
+            Qt::QueuedConnection);
+    connect(m_impl, &IPayService::paymentStateChanged, this, &IPayService::paymentStateChanged,
+            Qt::QueuedConnection);
+    connect(m_impl, &IPayService::paymentFinished, this, &IPayService::paymentFinished,
+            Qt::QueuedConnection);
+}
+
+void QueryProxy::wireSignals()
+{
+    if (m_impl == nullptr) {
+        return;
+    }
+    connect(m_impl, &IQueryService::ticketAnalysisReady, this,
+            &IQueryService::ticketAnalysisReady, Qt::QueuedConnection);
+    connect(m_impl, &IQueryService::stopStationResultReceived, this,
+            &IQueryService::stopStationResultReceived, Qt::QueuedConnection);
+    connect(m_impl, &IQueryService::stopStationFailed, this, &IQueryService::stopStationFailed,
+            Qt::QueuedConnection);
+    connect(m_impl, &IQueryService::passengerListsUpdated, this,
+            &IQueryService::passengerListsUpdated, Qt::QueuedConnection);
+    connect(m_impl, &IQueryService::saleTimeStationsReceived, this,
+            &IQueryService::saleTimeStationsReceived, Qt::QueuedConnection);
+    connect(m_impl, &IQueryService::saleTimeCatalogReceived, this,
+            &IQueryService::saleTimeCatalogReceived, Qt::QueuedConnection);
+    connect(m_impl, &IQueryService::relayTimeListReceived, this,
+            &IQueryService::relayTimeListReceived, Qt::QueuedConnection);
+    connect(m_impl, &IQueryService::sessionExpired, this, &IQueryService::sessionExpired,
+            Qt::QueuedConnection);
+    connect(m_impl, &IQueryService::queryFailed, this, &IQueryService::queryFailed,
+            Qt::QueuedConnection);
+    connect(m_impl, &IQueryService::passengerNotice, this, &IQueryService::passengerNotice,
+            Qt::QueuedConnection);
+    connect(m_impl, &IQueryService::passengerRefreshFinished, this,
+            &IQueryService::passengerRefreshFinished, Qt::QueuedConnection);
+    connect(m_impl, &IQueryService::saleTimeQueryFailed, this,
+            &IQueryService::saleTimeQueryFailed, Qt::QueuedConnection);
+    connect(m_impl, &IQueryService::flowCommandsReady, this, &IQueryService::flowCommandsReady,
+            Qt::QueuedConnection);
+    connect(m_impl, &IQueryService::frozenTrainsUpdated, this,
+            &IQueryService::frozenTrainsUpdated, Qt::QueuedConnection);
+}
+
+void OrderFlowProxy::wireSignals()
+{
+    if (m_impl == nullptr) {
+        return;
+    }
+    connect(m_impl, &IOrderFlowService::orderSucceeded, this,
+            &IOrderFlowService::orderSucceeded, Qt::QueuedConnection);
+    connect(m_impl, &IOrderFlowService::candidateFinished, this,
+            &IOrderFlowService::candidateFinished, Qt::QueuedConnection);
+    connect(m_impl, &IOrderFlowService::candidateBlocked, this,
+            &IOrderFlowService::candidateBlocked, Qt::QueuedConnection);
+    connect(m_impl, &IOrderFlowService::existingPendingCandidateOrder, this,
+            &IOrderFlowService::existingPendingCandidateOrder, Qt::QueuedConnection);
+    connect(m_impl, &IOrderFlowService::flowTerminated, this, &IOrderFlowService::flowTerminated,
+            Qt::QueuedConnection);
+    connect(m_impl, &IOrderFlowService::ticketedNoticeReady, this,
+            &IOrderFlowService::ticketedNoticeReady, Qt::QueuedConnection);
+    connect(m_impl, &IOrderFlowService::seatSelectionNotice, this,
+            &IOrderFlowService::seatSelectionNotice, Qt::QueuedConnection);
+    connect(m_impl, &IOrderFlowService::trainFrozen, this, &IOrderFlowService::trainFrozen,
+            Qt::QueuedConnection);
 }
 
 } // namespace app
