@@ -336,7 +336,7 @@ void GrabSettingsPage::build(QTabWidget *tab)
     m_fixedTimeOptimizeGroup = optimizeBox;
     optimizeBox->setToolTip(
         tr("仅作用于「定时抢票」的首轮查询：按平均时延 RTT 的 1/2 或 1/4 在设定开售时刻前提前启动查询，\n"
-           "让请求在开售时刻附近到达 12306；若首轮回包显示尚未开售（无可预订车次），100ms 后自动补查一次。\n"
+           "让请求在开售时刻附近到达 12306；若首轮回包显示尚未开售（无可预订车次），立即补查一次。\n"
            "平均时延取自「平均时延统计」（尚无 30 分钟采样时取最近请求均值）。"));
     QButtonGroup *optimizeGroup = new QButtonGroup(this);
     optimizeGroup->setObjectName(QStringLiteral("grabFixedTimeOptimizeButtonGroup"));
@@ -345,11 +345,11 @@ void GrabSettingsPage::build(QTabWidget *tab)
     QRadioButton *optimizeHalfRttRb = new QRadioButton(tr("首次查询提前1/2 RTT"));
     optimizeHalfRttRb->setToolTip(
         tr("按平均时延 RTT 的 1/2 提前启动首轮查询（例如 RTT 200ms 则提前 100ms），\n"
-           "让请求在开售时刻附近到达；若查到尚未开售，100ms 后自动补查一次。"));
+           "让请求在开售时刻附近到达；若查到尚未开售，立即补查一次。"));
     QRadioButton *optimizeQuarterRttRb = new QRadioButton(tr("首次查询提前1/4 RTT"));
     optimizeQuarterRttRb->setToolTip(
         tr("按平均时延 RTT 的 1/4 提前启动首轮查询（例如 RTT 200ms 则提前 50ms），\n"
-           "比 1/2 RTT 更保守；若查到尚未开售，100ms 后自动补查一次。"));
+           "比 1/2 RTT 更保守；若查到尚未开售，立即补查一次。"));
     const auto writeFixedTimeOptimize = [this](GRABTIMEOPTIMIZEE mode) {
         m_settings.setValue(core::kGrabSettingFixedTimeOptimize, int(mode));
     };

@@ -43,7 +43,7 @@ private slots:
     void pendingFixedTimePrewarmsConnection();
     void pendingFixedTimeGrabsWithoutLoginProbe();
     void fixedTimeOptimizeStartsFirstQueryHalfRttEarly();
-    void earlyFixedTimeNotOnSaleRetriesOnceAfter100ms();
+    void earlyFixedTimeNotOnSaleRetriesImmediatelyOnce();
     void fixedTimeExpiredNeverStartsGrabbing();
     void stopStationFlowOnlyEmitsIntent();
     void stopStationFlowReportsFailuresAndBusy();
@@ -565,8 +565,8 @@ void FlowTest::fixedTimeOptimizeStartsFirstQueryHalfRttEarly()
     grab.stopGrab();
 }
 
-// 提前首查尚未开售时仅补一次 100ms 延后查询，之后恢复刷票模式节拍。
-void FlowTest::earlyFixedTimeNotOnSaleRetriesOnceAfter100ms()
+// 提前首查尚未开售时立即补一次查询，之后恢复刷票模式节拍。
+void FlowTest::earlyFixedTimeNotOnSaleRetriesImmediatelyOnce()
 {
     ConfigData config;
     config.userConfig.staFromCode = QStringLiteral("VNP");
@@ -609,10 +609,11 @@ void FlowTest::earlyFixedTimeNotOnSaleRetriesOnceAfter100ms()
     QVERIFY(!grab.isEarlyFirstQueryPending());
     QElapsedTimer retryClock;
     retryClock.start();
-    QTRY_COMPARE_WITH_TIMEOUT(queryCount, 2, 600);
-    QVERIFY(retryClock.elapsed() >= 80);
+    QTRY_COMPARE_WITH_TIMEOUT(queryCount, 2, 500);
+    // 立即补查：只经事件循环下一拍，不再有 100ms 延迟。
+    QVERIFY(retryClock.elapsed() < 80);
 
-    // 补查机会只给一次：再报「尚未开售」也不得把下一拍压到 100ms。
+    // 补查机会只给一次：再报「尚未开售」也不得立即再补。
     grab.noteEarlyQueryNotOnSale(true);
     grab.onRoundFinished();
     QTest::qWait(300);

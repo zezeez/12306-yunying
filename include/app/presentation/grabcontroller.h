@@ -78,9 +78,9 @@ public:
     {
         m_averageRttProvider = std::move(provider);
     }
-    // 定时抢票首轮提前查询是否已发出、尚未结算；用于判定 100ms 补查仅作用于这一轮。
+    // 定时抢票首轮提前查询是否已发出、尚未结算；用于判定未开售补查仅作用于这一轮。
     bool isEarlyFirstQueryPending() const { return m_earlyFirstQueryPending; }
-    // 首轮提前查询的回包事实：尚未开售时把下一拍压缩到 100ms（只补一次）。
+    // 首轮提前查询的回包事实：尚未开售时立即发出下一次查询（只补一次）。
     void noteEarlyQueryNotOnSale(bool notOnSale);
 
     // P1-1：轮次失效回调。抓票停止时必须让在途查询轮次失效（推进代次 + cancel），
@@ -190,7 +190,7 @@ private:
     bool m_pendingPrewarmed = false;
     qint64 m_fixedTimeLeadMs = 0;         // 本轮定时抢票按平均 RTT 提前的毫秒数
     bool m_earlyFirstQueryPending = false; // 首轮提前查询在途
-    bool m_earlyRetryRequested = false;    // 首轮未开售：请求 100ms 后补查一次
+    bool m_earlyRetryRequested = false;    // 首轮未开售：请求立即补查一次
     bool m_earlyRetryUsed = false;         // 本轮补查机会只给一次
     // P1-4：确认条状态机，取代原来的裸布尔。任何覆盖/隐藏确认条的路径都必须
     // 把 Pending 结算为 Accepted/Rejected（并回调 onNo），避免标志永久悬挂。

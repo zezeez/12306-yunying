@@ -363,7 +363,7 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     // 唯一终态：有结果、零结果、下单成功后丢弃都会走到这里，统一清忙态。
     // 迟到回包（代次过期）在 presenter 里已被丢弃，不会提前解锁下一轮。
     connect(m_presenter, &app::QueryPresenter::querySettled, this, [this]() {
-        // 定时抢票提前首查：把「尚未开售」事实交给控制器，决定是否补一次 100ms 延后查询。
+        // 定时抢票提前首查：把「尚未开售」事实交给控制器，决定是否立即补查一次。
         if (m_grab != nullptr) {
             m_grab->noteEarlyQueryNotOnSale(m_presenter->lastAnalysisNotOnSale());
         }

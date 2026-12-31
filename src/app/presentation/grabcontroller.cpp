@@ -37,8 +37,6 @@ constexpr qint64 kClockJumpThresholdMs = 100;
 constexpr qint64 kPreconnectLeadMs = 4000;
 // 定时抢票优化的最大提前量：避免异常大的平均 RTT 把首轮查询推得过早。
 constexpr qint64 kMaxEarlyLeadMs = 3000;
-// 提前首查尚未开售时，额外补一次查询的延后时长。
-constexpr int kEarlyNotOnSaleRetryMs = 100;
 
 } // namespace
 
@@ -390,7 +388,7 @@ void GrabController::enterGrabMode()
     m_pendingClock.invalidate();
     m_pendingRemainingMs = 0;
     m_pendingPrewarmed = false;
-    // 只有定时优化提前发出的首轮查询才享受「未开售 100ms 补查」。
+    // 只有定时优化提前发出的首轮查询才享受「未开售立即补查」。
     m_earlyFirstQueryPending = m_fixedTimeLeadMs > 0;
     m_earlyRetryRequested = false;
     m_earlyRetryUsed = false;
@@ -553,13 +551,13 @@ void GrabController::onRoundFinished()
     m_earlyRetryRequested = false;
     m_earlyFirstQueryPending = false;
     // 从本轮发起到下一轮发起至少间隔 m_interval（防封节奏不变），但不再
-    // 因为等满整拍把慢回包周期翻倍成 2×interval；提前首查尚未开售时只补一次
-    // 100ms 延后查询，不等满整个轮询间隔。
+    // 因为等满整拍把慢回包周期翻倍成 2×interval；提前首查尚未开售时立即
+    // 补一次查询（0ms，不等整拍也不额外延迟），之后恢复刷票模式节拍。
     int delayMs = qMax(0, m_interval - static_cast<int>(m_roundClock.elapsed()));
     if (retryEarly) {
         m_earlyRetryUsed = true;
-        delayMs = kEarlyNotOnSaleRetryMs;
-        postLog(_("定时抢票提前首查尚未开售，100ms 后补查一次"));
+        delayMs = 0;
+        postLog(_("定时抢票提前首查尚未开售，立即补查一次"));
     }
     QTimer::singleShot(delayMs, this, [this, seq]() {
         if (m_state == GrabState::Grabbing && m_roundSeq == seq && !m_roundAwaitingFinish) {

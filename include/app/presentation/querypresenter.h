@@ -55,7 +55,7 @@ public:
     // 由 QuerySessionController 登记当前代次；本类只做等值过滤，不自增。
     void setAnalysisGeneration(quint64 generation);
     // 最近一次被接受的回包是否显示「尚未开售」（无可预订行且无提交 token）；
-    // 只在界面线程读写，供 querySettled 处理器驱动定时抢票的 100ms 补查。
+    // 只在界面线程读写，供 querySettled 处理器驱动定时抢票的立即补查。
     bool lastAnalysisNotOnSale() const { return m_lastAnalysisNotOnSale; }
 
     // 以下两项由 SelectionPanel 提供：presenter 只发控件意图，不知道对话框的存在。

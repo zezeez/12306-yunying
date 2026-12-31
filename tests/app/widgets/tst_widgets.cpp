@@ -2063,7 +2063,7 @@ void TstWidgets::fixedTimeOptimizeGroupRadioButtonsAreExclusiveAndHaveTooltips()
     QVERIFY(group != nullptr);
     QCOMPARE(group->title(), QStringLiteral("定时抢票优化"));
     QVERIFY(group->toolTip().contains(QStringLiteral("RTT")));
-    QVERIFY(group->toolTip().contains(QStringLiteral("100ms")));
+    QVERIFY(group->toolTip().contains(QStringLiteral("立即补查")));
 
     auto findRadio = [&tab](const QString &text) -> QRadioButton * {
         for (QRadioButton *rb : tab.findChildren<QRadioButton *>()) {
@@ -2080,9 +2080,9 @@ void TstWidgets::fixedTimeOptimizeGroupRadioButtonsAreExclusiveAndHaveTooltips()
     QVERIFY(halfRb != nullptr);
     QVERIFY(quarterRb != nullptr);
     QVERIFY(halfRb->toolTip().contains(QStringLiteral("1/2")));
-    QVERIFY(halfRb->toolTip().contains(QStringLiteral("100ms")));
+    QVERIFY(halfRb->toolTip().contains(QStringLiteral("立即补查")));
     QVERIFY(quarterRb->toolTip().contains(QStringLiteral("1/4")));
-    QVERIFY(quarterRb->toolTip().contains(QStringLiteral("100ms")));
+    QVERIFY(quarterRb->toolTip().contains(QStringLiteral("立即补查")));
 
     QCOMPARE(service.value(core::kGrabSettingFixedTimeOptimize).toInt(), int(EGRABTIMEOPTIMIZENONE));
     QVERIFY(noneRb->isChecked());
