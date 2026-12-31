@@ -572,6 +572,24 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
             }
         }
     });
+    // 清除配置入口的可用性跟随抢票状态：抢票中 / 定时排队等待中禁用，并给出原因。
+    auto refreshClearConfigAction = [this]() {
+        if (m_clearConfigAction == nullptr) {
+            return;
+        }
+        const bool busy = m_grab != nullptr && m_grab->isActive();
+        m_clearConfigAction->setEnabled(!busy);
+        const QString tip = busy
+            ? tr("抢票进行中或定时抢票等待中，不能清除配置，请先停止抢票")
+            : tr("清除所有已保存的配置并恢复默认值");
+        m_clearConfigAction->setStatusTip(tip);
+        m_clearConfigAction->setToolTip(tip);
+    };
+    connect(m_grab, &app::GrabController::grabStateChanged, this,
+            [refreshClearConfigAction](bool) { refreshClearConfigAction(); });
+    connect(m_grab, &app::GrabController::pendingStateChanged, this,
+            [refreshClearConfigAction](bool) { refreshClearConfigAction(); });
+    refreshClearConfigAction();
     connect(m_grab, &app::GrabController::pendingStateChanged, this,
             [this, applyGrabButton](bool pending) {
         if (settingDialog != nullptr) {
@@ -1752,9 +1770,18 @@ void MainWindow::createUiComponent()
     // 全局清除配置：替代原设置对话框里“按页恢复默认值”（那一实现会重建页面，
     // 触发候选页 lambda 解引用已销毁控件）。这里一次性清除全部持久化配置，
     // 含账号与凭据，重启后生效；确认框默认焦点在“取消”。
-    action = new QAction(tr("清除配置"), this);
+    m_clearConfigAction = new QAction(tr("清除配置"), this);
+    action = m_clearConfigAction;
     action->setStatusTip(tr("清除所有已保存的配置并恢复默认值"));
     connect(action, &QAction::triggered, this, [this]() {
+        // 抢票中/定时等待中不允许清除配置：动作在状态变化时已被禁用，
+        // 这里再兜底拦一次（快捷键或程序化触发也不会真的清掉正在用的配置）。
+        if (m_grab != nullptr && m_grab->isActive()) {
+            showToast(core::FeedbackMessage{
+                tr("抢票进行中或定时抢票等待中，不能清除配置，请先停止抢票"),
+                core::FeedbackSeverity::Warning, false});
+            return;
+        }
         QMessageBox box(QMessageBox::Warning, tr("清除配置"),
                         tr("将清除所有已保存的配置（含账号与凭据），所有设置恢复默认值。\n"
                            "此操作不可撤销，确定继续吗？"),

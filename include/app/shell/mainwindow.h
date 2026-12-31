@@ -40,6 +40,7 @@ class FrozenTrainDialog;
 class BarChartView;
 class LineChartView;
 class NotifyManager;
+class QAction;
 class QDockWidget;
 class QSplitter;
 class QToolButton;
@@ -361,6 +362,7 @@ private:
     ILoginService *m_loginService = nullptr;
     IPayService *m_payService = nullptr;
     IQueryService *m_queryService = nullptr;
+    QAction *m_clearConfigAction = nullptr;
     IFrozenTrainService *m_frozenTrainService = nullptr;
     ISaleTimeService *m_saleTimeService = nullptr;
     IPassengerService *m_passengerService = nullptr;
