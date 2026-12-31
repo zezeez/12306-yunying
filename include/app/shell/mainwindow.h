@@ -64,6 +64,7 @@ class ILoginService;
 class IPayService;
 class IQueryService;
 class IFrozenTrainService;
+class ISaleTimeService;
 class IOrderFlowService;
 class SelectionModel;
 class SelectionPanel;
@@ -98,7 +99,8 @@ public:
     // 配置由 main() 取一次传进来，窗口与它的子组件共用同一份 ConfigData。
     explicit MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core::LogBus *logBus, ISupportService *support, ILoginService *login, IPayService *pay, IQueryService *query, IOrderFlowService *orderFlow, const ConfigData *config,
                        core::ConfigService &configService, QWidget *parent = nullptr,
-                       IFrozenTrainService *frozenTrains = nullptr);
+                       IFrozenTrainService *frozenTrains = nullptr,
+                       ISaleTimeService *saleTime = nullptr);
     ~MainWindow();
     void setUp();
 
@@ -358,6 +360,7 @@ private:
     IPayService *m_payService = nullptr;
     IQueryService *m_queryService = nullptr;
     IFrozenTrainService *m_frozenTrainService = nullptr;
+    ISaleTimeService *m_saleTimeService = nullptr;
     IOrderFlowService *m_orderFlow = nullptr;
     LogDock *m_logDock = nullptr;
     app::NotificationService *m_notifications = nullptr;

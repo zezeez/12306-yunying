@@ -20,7 +20,7 @@ class QNetworkReply;
 namespace net { class NetworkStack; class QueryProtocolState; }
 #include "core/domain/station_directory.h"
 
-// 查票域：余票查询、经停站、乘车人、起售/临客时刻（冻结车次、车站目录已分别拆为独立服务）。
+// 查票域：余票查询、经停站、乘车人（冻结车次、车站目录、起售时刻已分别拆为独立服务）。
 // 依赖在构造时注入；对外入口都在 IQueryService 上，界面只认识接口。
 // 需要兄弟域的两处动作（拉车站名文件、取当前选中的乘车人快照）用回调注入，
 // 查票域不再伸手去拿订单流或支撑域的具体对象。
@@ -39,12 +39,6 @@ public:
     void queryTrainStopStation(const QList<QString> &args, enum QUERYTYPE queryType) override;
     // 乘车人列表：登录后、下单前各拉一次。
     void getPassengerInfo() override;
-    // 起售时间：单站 / 全量缓存。
-    void queryScName(const QString &staCode, quint64 generation) override;
-    void queryAllCacheSaleTime(quint64 generation) override;
-    // 临客时刻。
-    void queryLcTime(const QString &staCode, const QString &date,
-                     quint64 generation) override;
     void restartMidStationQuery(const QList<core::TrainIdentifyKey> &selectedTrains,
                                 const QMap<QString, QString> &trainNoMap,
                                 const QList<QString> &selectedSeatType,
@@ -96,17 +90,11 @@ private:
     // R2-P1-10：epoch 按值冻结在请求闭包里，绝不放共享成员，
     // 避免后发请求覆盖 earlier 回包的代次校验。
     void getPassengerInfoReply(QNetworkReply *reply, quint64 epoch);
-    void queryScNameReply(QNetworkReply *reply, quint64 serial, quint64 generation);
-    void queryAllCacheSaleTimeReply(QNetworkReply *reply, quint64 serial, quint64 generation);
-    void queryLcTimeReply(QNetworkReply *reply, quint64 serial, quint64 generation);
 
     // R2-P2-10：纯展示类查询（经停/起售/临客）各走一条代次。快速切换车次时
     // 旧回包到达即丢弃，避免迟到结果覆盖用户当前的选择。每条通道独立，
     // 避免一条通道的新请求误伤另一条通道的在途回包。
     core::flow::RoundToken m_stopStation;
-    core::flow::RoundToken m_saleTimeStations;
-    core::flow::RoundToken m_saleTimeCatalog;
-    core::flow::RoundToken m_relayTime;
 
     SessionData &sessionData;
     net::QueryProtocolState &m_state;

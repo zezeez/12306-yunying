@@ -40,12 +40,14 @@ class SupportClient;
 class HttpTransport;
 
 class IFrozenTrainService;
+class ISaleTimeService;
 class IStationDirectoryService;
 
 namespace net {
 
 class FrozenTrainService;
 class StationDirectoryService;
+class SaleTimeService;
 
 class NetworkExecutor;
 class QueryOutcomeCoordinator;
@@ -112,6 +114,7 @@ public:
     ISupportService *support() const;
     IFrozenTrainService *frozenTrainService() const;
     IStationDirectoryService *stationDirectoryService() const;
+    ISaleTimeService *saleTimeService() const;
 
     // CDN 配置入口：由界面经 executor() 投递到网络线程。协议层解析 IP 后
     // 先做 TLS 可用性探测（沿用历史 CDN 的握手 + 域名校验 + 3 秒超时），
@@ -203,6 +206,8 @@ private:
     std::unique_ptr<FrozenTrainService> m_frozenTrains;
     // 车站目录子域（从查票域拆出）：只写 m_session 的站码表，必须先于它析构。
     std::unique_ptr<StationDirectoryService> m_stationDirectory;
+    // 起售时间/同城换乘时刻子域（从查票域拆出）。
+    std::unique_ptr<SaleTimeService> m_saleTime;
     std::unique_ptr<SupportClient> m_support;
     std::unique_ptr<PayClient> m_pay;
     std::unique_ptr<LoginClient> m_login;

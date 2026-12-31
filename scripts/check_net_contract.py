@@ -60,6 +60,7 @@ SERVICE_HEADER = {
     "ILoginService": "iloginservice.h",
     "IQueryService": "iqueryservice.h",
     "IFrozenTrainService": "ifrozentrainservice.h",
+    "ISaleTimeService": "isaletimeservice.h",
     "IOrderFlowService": "iorderflowservice.h",
     "IPayService": "ipayservice.h",
     "ISupportService": "isupportservice.h",

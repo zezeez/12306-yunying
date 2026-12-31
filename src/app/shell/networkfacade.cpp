@@ -210,23 +210,6 @@ void QueryProxy::getPassengerInfo()
     postToNet([](IQueryService &s) { s.getPassengerInfo(); });
 }
 
-void QueryProxy::queryScName(const QString &staCode, quint64 generation)
-{
-    postToNet([staCode, generation](IQueryService &s) { s.queryScName(staCode, generation); });
-}
-
-void QueryProxy::queryAllCacheSaleTime(quint64 generation)
-{
-    postToNet([generation](IQueryService &s) { s.queryAllCacheSaleTime(generation); });
-}
-
-void QueryProxy::queryLcTime(const QString &staCode, const QString &date, quint64 generation)
-{
-    postToNet([staCode, date, generation](IQueryService &s) {
-        s.queryLcTime(staCode, date, generation);
-    });
-}
-
 void QueryProxy::restartMidStationQuery(const QList<core::TrainIdentifyKey> &selectedTrains,
                                         const QMap<QString, QString> &trainNoMap,
                                         const QList<QString> &selectedSeatType,
@@ -302,8 +285,9 @@ bool OrderFlowProxy::isBusy() const
 
 NetworkFacade::NetworkFacade(net::NetworkExecutor *executor, ISupportService *support,
                              ILoginService *login, IPayService *pay, IQueryService *query,
-                             IFrozenTrainService *frozenTrains, IOrderFlowService *orderFlow,
-                             net::AliveToken alive, QObject *parent)
+                             IFrozenTrainService *frozenTrains, ISaleTimeService *saleTime,
+                             IOrderFlowService *orderFlow, net::AliveToken alive,
+                             QObject *parent)
     : QObject(parent)
     , m_alive(std::move(alive))
     , m_support(std::make_unique<SupportProxy>(executor, support, m_alive, this))
@@ -311,6 +295,7 @@ NetworkFacade::NetworkFacade(net::NetworkExecutor *executor, ISupportService *su
     , m_pay(std::make_unique<PayProxy>(executor, pay, m_alive, this))
     , m_query(std::make_unique<QueryProxy>(executor, query, m_alive, this))
     , m_frozenTrains(std::make_unique<FrozenTrainProxy>(executor, frozenTrains, m_alive, this))
+    , m_saleTime(std::make_unique<SaleTimeProxy>(executor, saleTime, m_alive, this))
     , m_orderFlow(std::make_unique<OrderFlowProxy>(executor, orderFlow, m_alive, this))
 {
 }
@@ -324,7 +309,47 @@ void NetworkFacade::shutdown()
     m_pay.reset();
     m_query.reset();
     m_frozenTrains.reset();
+    m_saleTime.reset();
     m_orderFlow.reset();
+}
+
+SaleTimeProxy::SaleTimeProxy(net::NetworkExecutor *executor, ISaleTimeService *impl,
+                             net::AliveToken alive, QObject *parent)
+    : ServiceProxy(executor, impl, std::move(alive), parent)
+{
+    wireSignals();
+}
+
+void SaleTimeProxy::queryScName(const QString &staCode, quint64 generation)
+{
+    postToNet([staCode, generation](ISaleTimeService &s) { s.queryScName(staCode, generation); });
+}
+
+void SaleTimeProxy::queryAllCacheSaleTime(quint64 generation)
+{
+    postToNet([generation](ISaleTimeService &s) { s.queryAllCacheSaleTime(generation); });
+}
+
+void SaleTimeProxy::queryLcTime(const QString &staCode, const QString &date, quint64 generation)
+{
+    postToNet([staCode, date, generation](ISaleTimeService &s) {
+        s.queryLcTime(staCode, date, generation);
+    });
+}
+
+void SaleTimeProxy::wireSignals()
+{
+    if (m_impl == nullptr) {
+        return;
+    }
+    connect(m_impl, &ISaleTimeService::saleTimeStationsReceived, this,
+            &ISaleTimeService::saleTimeStationsReceived, Qt::QueuedConnection);
+    connect(m_impl, &ISaleTimeService::saleTimeCatalogReceived, this,
+            &ISaleTimeService::saleTimeCatalogReceived, Qt::QueuedConnection);
+    connect(m_impl, &ISaleTimeService::relayTimeListReceived, this,
+            &ISaleTimeService::relayTimeListReceived, Qt::QueuedConnection);
+    connect(m_impl, &ISaleTimeService::saleTimeQueryFailed, this,
+            &ISaleTimeService::saleTimeQueryFailed, Qt::QueuedConnection);
 }
 
 FrozenTrainProxy::FrozenTrainProxy(net::NetworkExecutor *executor, IFrozenTrainService *impl,
@@ -456,12 +481,6 @@ void QueryProxy::wireSignals()
             Qt::QueuedConnection);
     connect(m_impl, &IQueryService::passengerListsUpdated, this,
             &IQueryService::passengerListsUpdated, Qt::QueuedConnection);
-    connect(m_impl, &IQueryService::saleTimeStationsReceived, this,
-            &IQueryService::saleTimeStationsReceived, Qt::QueuedConnection);
-    connect(m_impl, &IQueryService::saleTimeCatalogReceived, this,
-            &IQueryService::saleTimeCatalogReceived, Qt::QueuedConnection);
-    connect(m_impl, &IQueryService::relayTimeListReceived, this,
-            &IQueryService::relayTimeListReceived, Qt::QueuedConnection);
     connect(m_impl, &IQueryService::sessionExpired, this, &IQueryService::sessionExpired,
             Qt::QueuedConnection);
     connect(m_impl, &IQueryService::queryFailed, this, &IQueryService::queryFailed,
@@ -470,8 +489,6 @@ void QueryProxy::wireSignals()
             Qt::QueuedConnection);
     connect(m_impl, &IQueryService::passengerRefreshFinished, this,
             &IQueryService::passengerRefreshFinished, Qt::QueuedConnection);
-    connect(m_impl, &IQueryService::saleTimeQueryFailed, this,
-            &IQueryService::saleTimeQueryFailed, Qt::QueuedConnection);
     connect(m_impl, &IQueryService::flowCommandsReady, this, &IQueryService::flowCommandsReady,
             Qt::QueuedConnection);
 }

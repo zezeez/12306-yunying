@@ -11,7 +11,7 @@
 #include "core/protocol/saletime.h"
 
 namespace net { class NetworkExecutor; }
-class IQueryService;
+class ISaleTimeService;
 class ConfigData;
 class QPushButton;
 class QTimer;
@@ -21,7 +21,7 @@ class SellTimeQueryDialog : public QDialog
 {
     Q_OBJECT
 public:
-    explicit SellTimeQueryDialog(net::NetworkExecutor *executor, IQueryService *query, const ConfigData *config, QWidget *parent = nullptr);
+    explicit SellTimeQueryDialog(net::NetworkExecutor *executor, ISaleTimeService *query, const ConfigData *config, QWidget *parent = nullptr);
     ~SellTimeQueryDialog();
     void setup();
     // 起售时间/缓存/临客查询的返回在本对话框内接线。
@@ -41,7 +41,7 @@ public:
 
 private:
     net::NetworkExecutor *m_executor = nullptr;
-    IQueryService *m_query = nullptr;
+    ISaleTimeService *m_query = nullptr;
     std::function<QString(const QString &)> stationCodeResolver;
     QLabel *msgLabel;
     // UI-7：结构化结果表（车站 / 起售时间 / 同城换乘时间参考），支持排序、筛选与复制。

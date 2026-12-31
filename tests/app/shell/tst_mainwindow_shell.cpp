@@ -1847,7 +1847,7 @@ void ShellSmokeTest::networkFacadeForwardsRealImplSignals()
     auto alive = std::make_shared<std::atomic<bool>>(true);
     app::NetworkFacade facade(stack->executor(), stack->support(), stack->login(),
                               stack->pay(), stack->query(), stack->frozenTrainService(),
-                              stack->orderFlowService(), alive);
+                              stack->saleTimeService(), stack->orderFlowService(), alive);
 
     bool probed = false;
     bool qrReceived = false;
@@ -1888,7 +1888,7 @@ void ShellSmokeTest::networkFacadePostsAndForwardsSignals()
     FakeLoginService login;
     auto alive = std::make_shared<std::atomic<bool>>(true);
     app::NetworkFacade facade(executor, &support, &login, nullptr, nullptr, nullptr, nullptr,
-                              alive);
+                              nullptr, alive);
 
     bool probed = false;
     connect(facade.login(), &ILoginService::loginConfProbed, &facade,
@@ -1993,8 +1993,8 @@ void ShellSmokeTest::sellTimeDialogShowsStructuredSortableTable()
     ConfigData config;
     core::LogBus logBus;
     net::NetworkExecutor executor;
-    FakeQueryService query;
-    SellTimeQueryDialog dialog(&executor, &query, &config);
+    FakeSaleTimeService saleTime;
+    SellTimeQueryDialog dialog(&executor, &saleTime, &config);
     dialog.setStationCodeResolver([](const QString &) { return QStringLiteral("BXP"); });
     dialog.setQueryText(QStringLiteral("北京"));
     dialog.queryScName();

@@ -68,11 +68,7 @@ public:
     virtual void queryTrainStopStation(const QList<QString> &args, enum QUERYTYPE queryType) = 0;
     virtual void getPassengerInfo() = 0;
     // 车站目录装载已拆分为独立子域 IStationDirectoryService。
-    // M23：起售时间链路同样携带界面代次，回包/超时/失败按代次丢弃迟到事实。
-    virtual void queryScName(const QString &staCode, quint64 generation) = 0;
-    virtual void queryAllCacheSaleTime(quint64 generation) = 0;
-    virtual void queryLcTime(const QString &staCode, const QString &date,
-                             quint64 generation) = 0;
+    // 起售时间/临客时刻已拆分为独立子域 ISaleTimeService（见 net/contracts/isaletimeservice.h）。
     // 经停/中间站查询的重启入口：界面只表达「用这组选择重新开始」，
     // 具体由谁执行（MidTrainQuery）由组合根接线，查票域不认识它。
     // 网络线程入口：界面经 NetworkExecutor::post() 投递（与其它命令一致），
@@ -95,12 +91,6 @@ signals:
     // 展示串由 Passenger::displayName() 统一生成。sessionData 里仍是同一批资料。
     void passengerListsUpdated(const QList<core::Passenger> &selected,
                                const QList<core::Passenger> &unselected);
-    // 起售车站查询结果（车站代码 → 站名），携带本轮代次。
-    void saleTimeStationsReceived(quint64 generation, const core::SaleTimeStations &stations);
-    // 全站缓存起售时刻。
-    void saleTimeCatalogReceived(quint64 generation, const core::SaleTimeCatalog &catalog);
-    // 同城换乘时刻表。
-    void relayTimeListReceived(quint64 generation, const core::RelayTimeList &relays);
     // 查票过程发现登录态已失效：事实，是否停抓票、要不要收起乘车人窗口由 app 层决定。
     void sessionExpired();
     // 结构化反馈：发送方给出严重程度与可否重试，界面据此决定落点，
@@ -117,8 +107,6 @@ signals:
     void passengerNotice(const core::FeedbackMessage &message);
     // 乘车人刷新终态：无论成功/失败/空态都发一次，界面据此解除刷新按钮忙碌态。
     void passengerRefreshFinished(bool ok);
-    // 起售时间/同城换乘查询失败或超时（链路上任一环节失败都发一次）。
-    void saleTimeQueryFailed(quint64 generation, const QString &reason);
     // 收敛：回包分析完成后，网络线程直接从冻结输入组装出下单/候补/补查命令，
     // 由 IQueryService 发布。NetworkStack 在网络线程内直连 OrderFlowService，
     // 不再绕回 GUI 读选座快照再 post 回来。GUI 只消费 ticketAnalysisReady 做渲染。

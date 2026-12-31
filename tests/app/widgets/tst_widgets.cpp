@@ -85,6 +85,7 @@
 #include "net/contracts/cdn_apply_result.h"
 #include "net/contracts/iloginservice.h"
 #include "net/contracts/ifrozentrainservice.h"
+#include "net/contracts/isaletimeservice.h"
 #include "net/contracts/iqueryservice.h"
 #include "net/transport/networkexecutor.h"
 #include "../fakes.h"
@@ -120,11 +121,6 @@ class FakeQueryServiceForWidgetsTest : public IQueryService
 {
     Q_OBJECT
 public:
-    quint64 lastScNameGeneration = 0;
-    quint64 lastCatalogGeneration = 0;
-    quint64 lastLcTimeGeneration = 0;
-    QString lastLcTimeCode;
-
     void leftTicketInit() override {}
     void preconnectTicketHost() override {}
     void queryTicket(const core::analysis::AnalysisRequest &) override {}
@@ -133,6 +129,20 @@ public:
     bool isTicketQueryInFlight() const override { return false; }
     void queryTrainStopStation(const QList<QString> &, QUERYTYPE) override {}
     void getPassengerInfo() override {}
+    void restartMidStationQuery(const QList<core::TrainIdentifyKey> &,
+                                const QMap<QString, QString> &,
+                                const QList<QString> &, int) override {}
+};
+
+// 起售时间子域的测试替身（接口拆分后独立于 FakeQueryServiceForWidgetsTest）。
+class FakeSaleTimeServiceForWidgetsTest : public ISaleTimeService
+{
+public:
+    quint64 lastScNameGeneration = 0;
+    quint64 lastCatalogGeneration = 0;
+    quint64 lastLcTimeGeneration = 0;
+    QString lastLcTimeCode;
+
     void queryScName(const QString &, quint64 generation) override
     {
         lastScNameGeneration = generation;
@@ -146,9 +156,6 @@ public:
         lastLcTimeCode = staCode;
         lastLcTimeGeneration = generation;
     }
-    void restartMidStationQuery(const QList<core::TrainIdentifyKey> &,
-                                const QMap<QString, QString> &,
-                                const QList<QString> &, int) override {}
 };
 
 // 冻结车次子域的测试替身（接口拆分后独立于 FakeQueryServiceForWidgetsTest）。
@@ -1268,7 +1275,7 @@ void TstWidgets::autoRefreshSkipsStationEditingAndKeepsCommittedCondition()
 void TstWidgets::saleTimeQueryGenerationGuardsLateReplies()
 {
     ConfigData config;
-    FakeQueryServiceForWidgetsTest query;
+    FakeSaleTimeServiceForWidgetsTest query;
     net::NetworkExecutor executor;
     SellTimeQueryDialog dialog(&executor, &query, &config);
     dialog.setStationCodeResolver([](const QString &) { return QStringLiteral("VAP"); });
@@ -1828,7 +1835,7 @@ void TstWidgets::completerPopupEnterEscTabBehave()
 
     // QDialog（起售查询）里：弹层 Esc 不关对话框；Tab 关弹层并正常移动焦点。
     ConfigData sdConfig;
-    FakeQueryServiceForWidgetsTest sdQuery;
+    FakeSaleTimeServiceForWidgetsTest sdQuery;
     net::NetworkExecutor sdExecutor;
     SellTimeQueryDialog sd(&sdExecutor, &sdQuery, &sdConfig);
     sd.setCompleter(new InputCompleter(StationCompletionIndex::build(f.directory), &sd));
@@ -3065,7 +3072,7 @@ void TstWidgets::completerPopupMinWidthAndNoMatchPlaceholder()
 void TstWidgets::sellTimeDialogPresentationAndRelayHourBoundary()
 {
     ConfigData config;
-    FakeQueryServiceForWidgetsTest query;
+    FakeSaleTimeServiceForWidgetsTest query;
     net::NetworkExecutor executor;
     SellTimeQueryDialog dialog(&executor, &query, &config);
 

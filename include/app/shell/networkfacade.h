@@ -10,6 +10,7 @@
 
 #include "net/common/netmetrics.h"
 #include "net/contracts/ifrozentrainservice.h"
+#include "net/contracts/isaletimeservice.h"
 #include "net/contracts/iloginservice.h"
 #include "net/contracts/iorderflowservice.h"
 #include "net/contracts/ipayservice.h"
@@ -145,10 +146,6 @@ public:
     bool isTicketQueryInFlight() const override;
     void queryTrainStopStation(const QList<QString> &args, enum QUERYTYPE queryType) override;
     void getPassengerInfo() override;
-    void queryScName(const QString &staCode, quint64 generation) override;
-    void queryAllCacheSaleTime(quint64 generation) override;
-    void queryLcTime(const QString &staCode, const QString &date,
-                     quint64 generation) override;
     void restartMidStationQuery(const QList<core::TrainIdentifyKey> &selectedTrains,
                                 const QMap<QString, QString> &trainNoMap,
                                 const QList<QString> &selectedSeatType,
@@ -167,6 +164,21 @@ public:
     void requestFrozenTrainSnapshot() override;
     void removeFrozenTrains(const QList<core::TrainIdentifyKey> &trainKeys) override;
     void clearFrozenTrains() override;
+
+private:
+    void wireSignals();
+};
+
+// 起售时间/同城换乘时刻子域代理。
+class SaleTimeProxy : public ServiceProxy<ISaleTimeService>
+{
+public:
+    SaleTimeProxy(net::NetworkExecutor *executor, ISaleTimeService *impl,
+                  net::AliveToken alive, QObject *parent = nullptr);
+    void queryScName(const QString &staCode, quint64 generation) override;
+    void queryAllCacheSaleTime(quint64 generation) override;
+    void queryLcTime(const QString &staCode, const QString &date,
+                     quint64 generation) override;
 
 private:
     void wireSignals();
@@ -201,8 +213,9 @@ class NetworkFacade : public QObject
 public:
     NetworkFacade(net::NetworkExecutor *executor, ISupportService *support,
                   ILoginService *login, IPayService *pay, IQueryService *query,
-                  IFrozenTrainService *frozenTrains, IOrderFlowService *orderFlow,
-                  net::AliveToken alive, QObject *parent = nullptr);
+                  IFrozenTrainService *frozenTrains, ISaleTimeService *saleTime,
+                  IOrderFlowService *orderFlow, net::AliveToken alive,
+                  QObject *parent = nullptr);
 
     void shutdown();
 
@@ -211,6 +224,7 @@ public:
     IPayService *pay() const { return m_pay.get(); }
     IQueryService *query() const { return m_query.get(); }
     IFrozenTrainService *frozenTrains() const { return m_frozenTrains.get(); }
+    ISaleTimeService *saleTime() const { return m_saleTime.get(); }
     IOrderFlowService *orderFlow() const { return m_orderFlow.get(); }
     const net::AliveToken &aliveToken() const { return m_alive; }
 
@@ -221,6 +235,7 @@ private:
     std::unique_ptr<PayProxy> m_pay;
     std::unique_ptr<QueryProxy> m_query;
     std::unique_ptr<FrozenTrainProxy> m_frozenTrains;
+    std::unique_ptr<SaleTimeProxy> m_saleTime;
     std::unique_ptr<OrderFlowProxy> m_orderFlow;
 };
 

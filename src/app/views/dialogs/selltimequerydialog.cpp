@@ -12,13 +12,13 @@
 #include <QPushButton>
 #include <QTimer>
 #include "net/transport/networkexecutor.h"
-#include "net/contracts/iqueryservice.h"
+#include "net/contracts/isaletimeservice.h"
 #include "core/config/appconfig.h"
 #include "core/session/sessiondata.h"
 
 #include <algorithm>
 
-SellTimeQueryDialog::SellTimeQueryDialog(net::NetworkExecutor *executor, IQueryService *query, const ConfigData *config, QWidget *parent)
+SellTimeQueryDialog::SellTimeQueryDialog(net::NetworkExecutor *executor, ISaleTimeService *query, const ConfigData *config, QWidget *parent)
     : QDialog(parent)
     , m_executor(executor)
     , m_query(query)
@@ -358,14 +358,14 @@ void SellTimeQueryDialog::setCompleter(InputCompleter *ic)
 // 载荷已经是强类型：接线直接连槽，不用再拷贝一份 QVariantMap。
 void SellTimeQueryDialog::wireServiceEvents()
 {
-    IQueryService *query = m_query;
-    connect(query, &IQueryService::saleTimeStationsReceived,
+    ISaleTimeService *query = m_query;
+    connect(query, &ISaleTimeService::saleTimeStationsReceived,
             this, &SellTimeQueryDialog::queryScNameReply, Qt::QueuedConnection);
-    connect(query, &IQueryService::saleTimeCatalogReceived,
+    connect(query, &ISaleTimeService::saleTimeCatalogReceived,
             this, &SellTimeQueryDialog::queryAllCacheSaleTimeReply, Qt::QueuedConnection);
-    connect(query, &IQueryService::relayTimeListReceived,
+    connect(query, &ISaleTimeService::relayTimeListReceived,
             this, &SellTimeQueryDialog::queryLcTimeReply, Qt::QueuedConnection);
-    connect(query, &IQueryService::saleTimeQueryFailed, this,
+    connect(query, &ISaleTimeService::saleTimeQueryFailed, this,
             [this](quint64 generation, const QString &reason) {
                 finishQuery(reason, generation);
             }, Qt::QueuedConnection);

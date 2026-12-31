@@ -4,6 +4,7 @@
 // 无 GUI 的 flow 测试替身：只记录调用，不碰网络、不碰任何控件。
 #include "app/services/iupgradecontroller.h"
 #include "net/contracts/ifrozentrainservice.h"
+#include "net/contracts/isaletimeservice.h"
 #include "net/contracts/iloginservice.h"
 #include "net/contracts/iorderflowservice.h"
 #include "net/contracts/iqueryservice.h"
@@ -110,9 +111,6 @@ public:
         lastType = type;
     }
     void getPassengerInfo() override {}
-    void queryScName(const QString &, quint64) override {}
-    void queryAllCacheSaleTime(quint64) override {}
-    void queryLcTime(const QString &, const QString &, quint64) override {}
     void restartMidStationQuery(const QList<core::TrainIdentifyKey> &, const QMap<QString, QString> &,
                                 const QList<QString> &, int) override {}
 };
@@ -132,6 +130,29 @@ public:
     int frozenSnapshotRequests = 0;
     QList<core::TrainIdentifyKey> frozenRemovedKeys;
     int frozenClearCalls = 0;
+};
+
+// 起售时间子域（ISaleTimeService）的测试替身。
+class FakeSaleTimeService : public ISaleTimeService
+{
+public:
+    quint64 lastScNameGeneration = 0;
+    quint64 lastCatalogGeneration = 0;
+    quint64 lastLcTimeGeneration = 0;
+    QString lastLcTimeCode;
+    void queryScName(const QString &, quint64 generation) override
+    {
+        lastScNameGeneration = generation;
+    }
+    void queryAllCacheSaleTime(quint64 generation) override
+    {
+        lastCatalogGeneration = generation;
+    }
+    void queryLcTime(const QString &staCode, const QString &, quint64 generation) override
+    {
+        lastLcTimeCode = staCode;
+        lastLcTimeGeneration = generation;
+    }
 };
 
 class FakeUpgradeController : public IUpgradeController

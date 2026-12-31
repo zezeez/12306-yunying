@@ -6,6 +6,7 @@
 #include "net/net_meta_types.h"
 #include "net/query/frozentrainservice.h"
 #include "net/query/stationdirectoryservice.h"
+#include "net/query/saletimeservice.h"
 #include "net/cdn/cdnproxy.h"
 #include "net/cdn/cdnprobe.h"
 #include "net/cdn/configcoordinator.h"
@@ -140,6 +141,7 @@ NetworkStack::NetworkStack(core::LogBus &logBus, net::PresentationMessages messa
     // 冻结车次子域：与查票域共享 m_state 里的冻结表，但作为独立接口实现。
     m_frozenTrains.reset(new FrozenTrainService(*m_state, m_logBus));
     m_stationDirectory.reset(new StationDirectoryService(*m_session, m_logBus));
+    m_saleTime.reset(new SaleTimeService(*m_http, *m_metrics, m_logBus));
 
     m_support.reset(new SupportClient(*m_http, *m_metrics, m_logBus, *m_session));
     // T5：本地缓存损坏/为空时重新下载；SupportClient 内已做单飞防并发。
@@ -262,6 +264,11 @@ IFrozenTrainService *NetworkStack::frozenTrainService() const
 IStationDirectoryService *NetworkStack::stationDirectoryService() const
 {
     return m_stationDirectory.get();
+}
+
+ISaleTimeService *NetworkStack::saleTimeService() const
+{
+    return m_saleTime.get();
 }
 
 bool NetworkStack::requireStackThread(const char *entry) const
@@ -531,6 +538,7 @@ void NetworkStack::shutdown()
     m_pay.reset();
     m_stun.reset();
     m_support.reset();
+    m_saleTime.reset();
 
     // 4) 传输层与中间站查询最后销毁：它们的回调都捕获了上面的协议对象。
     m_midTrain.reset();
