@@ -32,6 +32,12 @@ void ConfigService::remove(const QString &key)
     notifyWritten();
 }
 
+
+void ConfigService::clearAll()
+{
+    m_store.clearAll();
+    notifyWritten();
+}
 bool ConfigService::contains(const QString &key) const
 {
     return m_store.contains(key);

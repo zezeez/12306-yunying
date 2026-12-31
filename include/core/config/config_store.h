@@ -81,6 +81,8 @@ public:
     void setValue(const QString &key, const QVariant &value);
     bool contains(const QString &key) const;
     void remove(const QString &key);
+    // 清除全部已写入的持久化配置：逐个 schema 键走 remove()，模型同步退回默认值。
+    void clearAll();
     void sync();
 
     // 测试用：打开后 value() 会记下读过的键，takeTrackedKeys() 取走并清空。

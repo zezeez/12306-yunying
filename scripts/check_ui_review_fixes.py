@@ -60,10 +60,13 @@ def findings(root: Path) -> list[str]:
         problems.append("traintablecontroller.cpp: 右键菜单不得再用 QCursor::pos()")
 
     # UI-4（不做逐项撤销）
-    for token in ("restoreDefaultsButton", "settingsSaveStatus", "恢复本页默认值",
-                  "setWriteObserver", "✓ 已自动保存"):
+    for token in ("settingsSaveStatus", "setWriteObserver", "✓ 已自动保存"):
         if token not in sd:
             problems.append(f"settingdialog.cpp 缺少设置反馈契约 {token}")
+    if "restoreDefaultsButton" in sd or "restoreCurrentPageDefaults" in sd:
+        problems.append("settingdialog.cpp: 按页恢复默认值会重建页面触发悬空解引用，已移除")
+    if "清除配置" not in mw:
+        problems.append("mainwindow.cpp: 文件菜单缺少全局“清除配置”入口")
     if "undoStack" in sd or "QUndoStack" in sd:
         problems.append("settingdialog.cpp: 按评审约束不得实现逐项撤销")
     if "WriteObserver" not in cs or "QObject" in strip_comments(cs):

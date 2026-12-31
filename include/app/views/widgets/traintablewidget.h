@@ -43,6 +43,10 @@ public:
     static QBrush priceBrush();
     // H7：切换明暗主题后重设色板并重刷已缓存行。
     void applyPalette(bool dark);
+    // 价格/余票显示模式的唯一持有者：applyShowType 切换后同步到这里，
+    // 主题切换重放数据时使用最新模式而不是旧值。
+    void setShowPrice(bool showPrice) { m_lastShowPrice = showPrice; }
+    bool showPrice() const { return m_lastShowPrice; }
 
 private:
     void writeRow(int rowIndex, const core::TrainRow &row, bool showPrice);

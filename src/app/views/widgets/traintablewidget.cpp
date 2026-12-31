@@ -465,10 +465,13 @@ bool TrainTableWidget::showRows(const core::TrainRowResult &result, bool showPri
         for (int modelRow = 0; modelRow < rowCount; ++modelRow) {
             const QString key = modelRowStableKey(m_model, modelRow);
             auto it = newIndexByKey.constFind(key);
-            if (it != newIndexByKey.constEnd() && !key.isEmpty() && !written[it.value()]
-                && rowChanged[it.value()]) {
+            if (it != newIndexByKey.constEnd() && !key.isEmpty() && !written[it.value()]) {
                 const int idx = it.value();
-                writeByIndex(modelRow, idx);
+                if (rowChanged[idx]) {
+                    writeByIndex(modelRow, idx);
+                }
+                // 未变化的行原样保留；无论是否重写都标记为已占用，不得进入 freeRows
+                // 被其他变化行覆盖（否则未变化车次会从表中消失）。
                 written[idx] = true;
             } else {
                 freeRows.append(modelRow);
@@ -504,9 +507,11 @@ void TrainTableWidget::writeRow(int rowIndex, const core::TrainRow &row, bool sh
         m_model->setData(index, row.trainCode, Qt::ToolTipRole);
         m_model->setData(index, QBrush(gTrainBlue), Qt::ForegroundRole);
         m_model->setData(index, font, Qt::FontRole);
-        m_model->setData(index, row.trainNo, Qt::UserRole);
         m_model->setData(index, Qt::AlignCenter, Qt::TextAlignmentRole);
     }
+    // 元数据角色不随显示文本是否变化而跳过：trainNo 变了但车次文本没变时
+    // UserRole 也必须同步，否则稳定键与后续查询会读到陈旧值。
+    m_model->setData(index, row.trainNo, Qt::UserRole);
 
     // 出发站：装饰位是"是否始发站"，TextAlignmentRole 不写（保持默认左对齐）。
     index = m_model->index(rowIndex, EFROMSTATIONCOL);
@@ -517,9 +522,10 @@ void TrainTableWidget::writeRow(int rowIndex, const core::TrainRow &row, bool sh
                          Qt::ToolTipRole);
         m_model->setData(index, QBrush(gTrainBlue), Qt::ForegroundRole);
         m_model->setData(index, font, Qt::FontRole);
-        m_model->setData(index, row.fromIsStart, Qt::DecorationRole);
-        m_model->setData(index, row.fromStationCode, Qt::UserRole);
     }
+    // 元数据角色（始发标记/站码）与显示文本解耦，独立同步。
+    m_model->setData(index, row.fromIsStart, Qt::DecorationRole);
+    m_model->setData(index, row.fromStationCode, Qt::UserRole);
 
     // 到达站：装饰位是"是否终点站"
     index = m_model->index(rowIndex, ETOSTATIONCOL);
@@ -530,9 +536,10 @@ void TrainTableWidget::writeRow(int rowIndex, const core::TrainRow &row, bool sh
                          Qt::ToolTipRole);
         m_model->setData(index, QBrush(gTrainBlue), Qt::ForegroundRole);
         m_model->setData(index, font, Qt::FontRole);
-        m_model->setData(index, row.toIsEnd, Qt::DecorationRole);
-        m_model->setData(index, row.toStationCode, Qt::UserRole);
     }
+    // 终到标记/站码同样与显示文本解耦。
+    m_model->setData(index, row.toIsEnd, Qt::DecorationRole);
+    m_model->setData(index, row.toStationCode, Qt::UserRole);
 
     // 出发/到达时间
     index = m_model->index(rowIndex, ESTARTTIMECOL);

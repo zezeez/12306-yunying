@@ -527,6 +527,15 @@ void ConfigStore::remove(const QString &key)
     }
 }
 
+
+void ConfigStore::clearAll()
+{
+    // 只清 schema 声明过的键：未声明键本就写不进去，清它们没有意义。
+    // 省略 remove 的凭据键也一并退回默认值，由 remove() 负责清掉系统凭据后端条目。
+    for (const ConfigField &field : configFields()) {
+        remove(QString::fromLatin1(field.key));
+    }
+}
 void ConfigStore::sync()
 {
     m_settings.sync();

@@ -1961,34 +1961,21 @@ void ShellSmokeTest::settingDialogAutoSaveFeedbackAndRestoreDefaults()
     QApplication::processEvents();
 
     QLabel *status = dialog.findChild<QLabel *>(QStringLiteral("settingsSaveStatus"));
-    QPushButton *restore = dialog.findChild<QPushButton *>(QStringLiteral("restoreDefaultsButton"));
-    QVERIFY(status != nullptr && restore != nullptr);
+    QVERIFY(status != nullptr);
+    // “恢复本页默认值”已移除（旧实现在删除页面后重建，候选页 lambda 解引用
+    // 已销毁控件）；全局清除配置改为主窗口文件菜单的“清除配置”。
+    QVERIFY(dialog.findChild<QPushButton *>(QStringLiteral("restoreDefaultsButton")) == nullptr);
 
     settings.setValue(core::kPaySettingActivePay, true);
     QApplication::processEvents();
     QVERIFY(status->text().contains(QStringLiteral("已自动保存")));
     QCOMPARE(settings.value(core::kPaySettingActivePay).toBool(), true);
 
-    // 切到支付页并恢复默认值：确认框自动点「恢复默认值」。
-    QTabWidget *tabs = dialog.findChild<QTabWidget *>(QStringLiteral("settingsTabs"));
-    QVERIFY(tabs != nullptr);
-    tabs->setCurrentIndex(3);
-    QTimer::singleShot(50, []() {
-        for (QWidget *w : QApplication::topLevelWidgets()) {
-            if (auto *box = qobject_cast<QMessageBox *>(w)) {
-                for (QAbstractButton *b : box->buttons()) {
-                    if (b->text().contains(QStringLiteral("恢复默认值"))) {
-                        b->click();
-                        return;
-                    }
-                }
-            }
-        }
-    });
-    restore->click();
+    // 清除全部配置：磁盘键与活模型一并退回默认值。
+    settings.clearAll();
     QApplication::processEvents();
+    QVERIFY(!settings.contains(core::kPaySettingActivePay));
     QCOMPARE(settings.value(core::kPaySettingActivePay, false).toBool(), false);
-    QVERIFY(status->text().contains(QStringLiteral("已恢复")));
 }
 
 void ShellSmokeTest::sellTimeDialogShowsStructuredSortableTable()

@@ -434,6 +434,11 @@ void TrainTableController::setGrabActiveChecker(std::function<bool()> checker)
 
 void TrainTableController::applyShowType(bool showPrice)
 {
+    // 显示模式由 writer 单一持有：主题切换重放数据时按最新模式重写，
+    // 不会把刚切到的价格模式回退成余票。
+    if (m_writer != nullptr) {
+        m_writer->setShowPrice(showPrice);
+    }
     const int rowCount = m_model->rowCount();
     // 与 TrainTableWidget 刷新路径共用同一票价色板（#B45309），避免两套 token。
     const QBrush orange = TrainTableWidget::priceBrush();

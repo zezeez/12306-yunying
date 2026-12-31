@@ -1749,6 +1749,31 @@ void MainWindow::createUiComponent()
 
     menu = menuBar()->addMenu(tr("&文件"));
 
+    // 全局清除配置：替代原设置对话框里“按页恢复默认值”（那一实现会重建页面，
+    // 触发候选页 lambda 解引用已销毁控件）。这里一次性清除全部持久化配置，
+    // 含账号与凭据，重启后生效；确认框默认焦点在“取消”。
+    action = new QAction(tr("清除配置"), this);
+    action->setStatusTip(tr("清除所有已保存的配置并恢复默认值"));
+    connect(action, &QAction::triggered, this, [this]() {
+        QMessageBox box(QMessageBox::Warning, tr("清除配置"),
+                        tr("将清除所有已保存的配置（含账号与凭据），所有设置恢复默认值。\n"
+                           "此操作不可撤销，确定继续吗？"),
+                        QMessageBox::NoButton, this);
+        QPushButton *cancelPb = box.addButton(tr("取消"), QMessageBox::RejectRole);
+        QPushButton *clearPb = box.addButton(tr("清除配置"), QMessageBox::DestructiveRole);
+        cancelPb->setAutoDefault(false);
+        clearPb->setAutoDefault(false);
+        box.setDefaultButton(cancelPb);
+        box.exec();
+        if (box.clickedButton() != clearPb) {
+            return;
+        }
+        m_configService.clearAll();
+        showToast(core::FeedbackMessage{tr("已清除全部配置，重启后生效"), core::FeedbackSeverity::Info, false});
+        statusBar()->showMessage(tr("已清除全部配置，重启后生效"), 8000);
+    });
+    menu->addAction(action);
+
     /*
     action = new QAction(tr("&注销..."), this);
     action->setStatusTip(tr("注销登录"));

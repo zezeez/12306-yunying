@@ -320,6 +320,7 @@ private slots:
     void elidedLabelTooltipKeepsFullTextWithHint();
     // M17：摘要 ToolTip 显示当前摘要、票价摘要角色同步更新、配色按余票状态且切模式同步。
     void summaryTooltipRolesAndColorStayInSync();
+    void trainTableRowReuseKeepsUnchangedRows();
     // M4：筛选全隐藏占位与区间真无车占位区分，且带可调用的“调整筛选”链接。
     void filterAllHiddenShowsAdjustPlaceholder();
     // M7/M30：内嵌时延图 Esc 不隐藏图表；单采样点显示标记点且横轴两侧留白。
@@ -1616,7 +1617,72 @@ void TstWidgets::summaryTooltipRolesAndColorStayInSync()
     QCOMPARE(cidx.data(Qt::ToolTipRole).toString(), availShown);
 }
 
-void TstWidgets::filterAllHiddenShowsAdjustPlaceholder()
+
+
+// P0-3 回归：未变化行不得进入 freeRows 被变化行覆盖。
+// 场景：模型行序被表头排序打乱后，旧 G1（键变化）写到未变化 G2 的行上，G2 丢失。
+void TstWidgets::trainTableRowReuseKeepsUnchangedRows()
+{
+    auto makeRow = [](const QString &code, const QString &start) {
+        core::TrainRow row;
+        row.trainCode = code;
+        row.trainNo = QStringLiteral("NO-") + code;
+        row.fromStationName = QStringLiteral("北京南");
+        row.toStationName = QStringLiteral("上海虹桥");
+        row.startTime = start;
+        row.arriveTime = QStringLiteral("12:00");
+        row.duration = QStringLiteral("04:00");
+        core::TrainSeatCell seat;
+        seat.bucket = core::PriceBucket::Second;
+        seat.text = QStringLiteral("有");
+        seat.hasText = true;
+        seat.hasPrice = true;
+        seat.price = 100.0;
+        row.seats = {seat};
+        return row;
+    };
+    core::TrainRowResult first;
+    first.rows = {makeRow(QStringLiteral("G1"), QStringLiteral("08:00")),
+                  makeRow(QStringLiteral("G2"), QStringLiteral("09:00"))};
+    first.totalCount = 2;
+    first.shownCount = 2;
+
+    QStandardItemModel model;
+    QTableView view;
+    view.setModel(&model);
+    app::TrainTableWidget writer(&view);
+    QVERIFY(writer.showRows(first, false));
+
+    // 模拟用户点表头按发车时间降序：模型里 G2 排到第 0 行，G1 在第 1 行。
+    model.sort(ESTARTTIMECOL, Qt::DescendingOrder);
+    QCOMPARE(model.index(0, ETRAINNOCOL).data(Qt::DisplayRole).toString(), QStringLiteral("G2"));
+
+    // 新数据：G2 完全未变；G1 发车时间变了（稳定键变化），必须仍占用一个空闲行。
+    core::TrainRowResult second;
+    second.rows = {makeRow(QStringLiteral("G2"), QStringLiteral("09:00")),
+                   makeRow(QStringLiteral("G1"), QStringLiteral("10:00"))};
+    second.totalCount = 2;
+    second.shownCount = 2;
+    QVERIFY(writer.showRows(second, false));
+
+    QStringList codes;
+    for (int row = 0; row < model.rowCount(); ++row) {
+        codes.append(model.index(row, ETRAINNOCOL).data(Qt::DisplayRole).toString());
+    }
+    codes.sort();
+    QCOMPARE(codes, (QStringList{QStringLiteral("G1"), QStringLiteral("G2")}));
+    // 未变化的 G2 行内容完好，G1 新时间已写入。
+    for (int row = 0; row < model.rowCount(); ++row) {
+        const QString code = model.index(row, ETRAINNOCOL).data(Qt::DisplayRole).toString();
+        if (code == QStringLiteral("G1")) {
+            QCOMPARE(model.index(row, ESTARTTIMECOL).data(Qt::DisplayRole).toString(),
+                     QStringLiteral("10:00"));
+        } else if (code == QStringLiteral("G2")) {
+            QCOMPARE(model.index(row, ESTARTTIMECOL).data(Qt::DisplayRole).toString(),
+                     QStringLiteral("09:00"));
+        }
+    }
+}void TstWidgets::filterAllHiddenShowsAdjustPlaceholder()
 {
     ConfigData config;
     config.generalSetting.startTimeRange1 = 20;
