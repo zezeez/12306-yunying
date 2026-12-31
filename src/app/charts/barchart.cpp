@@ -190,12 +190,7 @@ void BarChartView::applyThemeColors(bool dark)
     }
 }
 
-BarChartView::~BarChartView()
-{
-
-}
-
-void BarChartView::update(QVector<int> &d)
+void BarChartView::update(const QVector<int> &d)
 {
     QStringList desc = {
         _("提交"),

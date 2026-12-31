@@ -17,8 +17,7 @@ class BarChartView : public QDialog
     Q_OBJECT
 public:
     BarChartView(QWidget *parent = nullptr);
-    ~BarChartView();
-    void update(QVector<int> &data);
+    void update(const QVector<int> &data);
 private:
     // P1-35：悬停读数 + 按时间段逐行显示的说明文字（M29）。
     void showBarTooltip(bool hovered, int index, QBarSet *barset);

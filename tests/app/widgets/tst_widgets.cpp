@@ -3264,8 +3264,8 @@ void TstWidgets::lineChartReverseAxisGridSummaryAndCap()
     QVERIFY(!chart.accessibleDescription().isEmpty());
     QCOMPARE(cv->accessibleDescription(), chart.accessibleDescription());
 
-    // 高频更新：MinimalViewportUpdate + replace 原地替换点集（连续多次更新后点数不超窗口 9 个）。
-    QCOMPARE(cv->viewportUpdateMode(), QGraphicsView::MinimalViewportUpdate);
+    // 高频更新：FullViewportUpdate 避免标记点抗锯齿边缘残影 + replace 原地替换点集（点数不超窗口 9 个）。
+    QCOMPARE(cv->viewportUpdateMode(), QGraphicsView::FullViewportUpdate);
     for (int i = 0; i < 20; ++i) {
         chart.update(100 + i * 37);
     }

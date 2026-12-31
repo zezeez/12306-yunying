@@ -68,9 +68,9 @@ LineChartView::LineChartView(QWidget *parent) : QDialog(parent)
     view = new QChartView(chart);
     view->setRenderHint(QPainter::Antialiasing);
     view->setFrameShape(QFrame::NoFrame);
-    // 修复图表残留像素点：QLineSeries 高频更新时默认 MinimalViewportUpdate 的脏矩形
+    // 修复图表残留像素点：QLineSeries 高频更新时 MinimalViewportUpdate 的脏矩形
     // 容易漏掉标记点/折线的抗锯齿边缘像素；时延图面积小，直接全视口重绘保证每次画干净。
-    view->setViewportUpdateMode(QGraphicsView::MinimalViewportUpdate);
+    view->setViewportUpdateMode(QGraphicsView::FullViewportUpdate);
     // 背景与文字颜色跟随主题：浅色 #FFFFFF（与 main.qss 一致），暗色 #1F2933（与 main-dark.qss
     // 容器底色一致），避免暗色下内层 QChart 仍是纯白底。切换主题经 Notifier 即时刷新。
     applyThemeColors(app::theme::currentDark());
