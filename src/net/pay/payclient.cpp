@@ -5,6 +5,7 @@
 #include "lib/base64/include/base64.h"
 #include "net/common/endpoints.h"
 #include "net/orderflow/flowcontroller.h"
+#include "net/net_meta_types.h"
 #include "net/stun/stunclient.h"
 #include "net/transport/httptransport.h"
 #include "net/transport/tempfileregistry.h"
@@ -84,7 +85,8 @@ PayClient::PayClient(HttpTransport &http, NetMetrics &metrics, core::LogBus &log
     , m_tempFiles(tempFiles)
     , m_stun(stun)
 {
-    qRegisterMetaType<PayFlowState>("core::payflow::PayFlowState");
+    // 支付状态要跨线程送到界面线程，元类型统一在 net::registerNetMetaTypes() 注册。
+    net::registerNetMetaTypes();
 
     // 失败事实只有一个出口：终态钩子收口 Referer、日志与用户可见结局，
     // 回包函数不再各自清理。

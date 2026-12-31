@@ -57,41 +57,47 @@ bool NetworkExecutor::post(std::function<void()> fn)
             }
         } else if (m_log && QCoreApplication::instance() &&
                    QThread::currentThread() != QCoreApplication::instance()->thread()) {
-            // T4：非界面线程投递且无投递前钩子时，快照可能过期。显式记录到
+            // 非界面线程投递且无投递前钩子时，快照可能过期。显式记录到
             // LogBus，而不是静默继续——release 下用户也能在日志栏看见。
             m_log->post(_("非界面线程投递且无投递前钩子，配置快照可能过期"));
         }
     }
 
-    // R2-P2-04：跨线程投递用同一把锁保护「检查门闩 + invokeMethod(this)」。
+    // 跨线程投递用同一把锁保护「检查门闩 + invokeMethod(this)」。
     // 与 markShutdown() 互斥：一旦 markShutdown() 拿到锁并置位，后续 post 在锁内
     // 复查必被拒绝；而在此之前进入的 post 会先完成 invokeMethod(this) 再放锁。
     // 于是 markShutdown() 返回后，绝无调用方仍停在 invokeMethod(this) 中，
     // 调用方随后 reset(executor) 销毁 this 不再有 TOCTOU 悬空。
-    std::lock_guard<std::mutex> guard(m_postMutex);
-    if (m_shutdown.load(std::memory_order_acquire)) {
-        // 关停之后协议对象可能已经 delete：排队进来的工作单元只会踩空指针。
-        if (m_log) {
-            m_log->post(_("网络已关停，本次操作被忽略"));
+    //
+    // 锁只覆盖门闩检查与投递动作，绝不覆盖任务执行：
+    //   * 同线程任务在锁外执行，任务内重入 post() 或 markShutdown() 不会自锁死；
+    //   * 跨线程任务只把 invokeMethod 放进锁内，排队任务本身同样在锁外运行。
+    {
+        std::lock_guard<std::mutex> guard(m_postMutex);
+        if (m_shutdown.load(std::memory_order_acquire)) {
+            // 关停之后协议对象可能已经 delete：排队进来的工作单元只会踩空指针。
+            if (m_log) {
+                m_log->post(_("网络已关停，本次操作被忽略"));
+            }
+            return false;
         }
-        return false;
-    }
-    if (sameThread) {
-        // 已经在网络线程：调用方就是网络侧任务，与只读快照同线程。
-        runGuarded(fn, m_log);
-        return true;
+        if (!sameThread) {
+            QMetaObject::invokeMethod(this, [this, task = std::move(fn)]() mutable {
+                // 第二道门闩：在网络线程真正执行前复查。若排队期间已关停，直接丢弃。
+                if (m_shutdown.load(std::memory_order_acquire)) {
+                    if (m_log) {
+                        m_log->post(_("网络已关停，排队中的操作被丢弃"));
+                    }
+                    return;
+                }
+                runGuarded(task, m_log);
+            }, Qt::QueuedConnection);
+            return true;
+        }
     }
 
-    QMetaObject::invokeMethod(this, [this, task = std::move(fn)]() mutable {
-        // 第二道门闩：在网络线程真正执行前复查。若排队期间已关停，直接丢弃。
-        if (m_shutdown.load(std::memory_order_acquire)) {
-            if (m_log) {
-                m_log->post(_("网络已关停，排队中的操作被丢弃"));
-            }
-            return;
-        }
-        runGuarded(task, m_log);
-    }, Qt::QueuedConnection);
+    // 已经在网络线程：调用方就是网络侧任务，与只读快照同线程，锁外直接执行。
+    runGuarded(fn, m_log);
     return true;
 }
 

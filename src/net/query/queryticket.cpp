@@ -7,6 +7,7 @@
 #include "core/domain/query_date.h"
 #include "core/selection/analysis_batch.h"
 #include "net/common/endpoints.h"
+#include "net/net_meta_types.h"
 #include "net/common/processlatency.h"
 #include <QFile>
 #include <QJsonDocument>
@@ -30,32 +31,15 @@ QueryTicket::QueryTicket(HttpTransport &http, NetMetrics &metrics, core::LogBus 
       m_publishLocalStationNames(std::move(publishLocalStationNames)),
       m_selectionPassengers(std::move(selectionPassengers))
 {
-    // 排队连接需要这个类型：注册放在构造函数里，任何入口（含测试工具）
-    // 只要创建了 QueryTicket 就不会静默丢信号。
-    qRegisterMetaType<QVector<PassengerInfo>>("QVector<PassengerInfo>");
-    // passengerListsUpdated 现在发结构化 Passenger 列表，排队到界面线程需注册。
-    qRegisterMetaType<QList<core::Passenger>>("QList<core::Passenger>");
-    qRegisterMetaType<core::TicketQueryResult>("core::TicketQueryResult");
-    // 回包里算好的分析结果要排队送到界面线程，必须注册为元类型。
-    qRegisterMetaType<core::analysis::TicketQueryAnalysis>(
-        "core::analysis::TicketQueryAnalysis");
-    qRegisterMetaType<core::analysis::FlowCommands>("core::analysis::FlowCommands");
-    // 冻结车次变化要跨线程送到界面线程，键是结构化类型，必须注册过。
-    qRegisterMetaType<core::TrainIdentifyKey>("core::TrainIdentifyKey");
-    qRegisterMetaType<QMap<core::TrainIdentifyKey, int>>(
-        "QMap<core::TrainIdentifyKey, int>");
+    // 跨线程排队信号用到的元类型统一在 net::registerNetMetaTypes() 注册。
+    net::registerNetMetaTypes();
     // 冻结表（含下单侧写入与 1Hz 倒计时、手动解冻）都在网络线程推进：统一在这里转成
     // IQueryService::frozenTrainsUpdated 值快照信号，界面用 QueuedConnection 接收。
     m_state.setFrozenChangedNotifier([this]() {
         emit frozenTrainsUpdated(m_state.frozenTrain().remainingSnapshot());
     });
     // 这几个载荷也是结构化类型，同样要注册过，否则排队连接会静默丢掉信号。
-    qRegisterMetaType<core::StopStationTable>("core::StopStationTable");
-    qRegisterMetaType<core::SaleTimeStations>("core::SaleTimeStations");
-    qRegisterMetaType<core::SaleTimeCatalog>("core::SaleTimeCatalog");
-    qRegisterMetaType<core::RelayTimeList>("core::RelayTimeList");
-    // 结构化反馈跨线程送到界面线程，同样必须注册，否则队列连接会丢弃。
-    qRegisterMetaType<core::FeedbackMessage>("core::FeedbackMessage");
+    // （统一在 net::registerNetMetaTypes() 注册）
 }
 
 QueryTicket::~QueryTicket()

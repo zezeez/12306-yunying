@@ -148,32 +148,22 @@ void HttpTransport::attachFileWriter(
             reply->abort();
         }
     });
-    // P3-5：不能在这里再挂 reply::finished —— Qt 内部先派发 QNAM::finished
+    // 不能在这里再挂 reply::finished —— Qt 内部先派发 QNAM::finished
     // （业务handler），业务可能在文件仍打开时 QFile::remove。真正的关闭在
     // send() 的 handler 包装层完成，且严格先于业务handler。
 }
 
 void HttpTransport::abortAll()
 {
-    // R2-P2-12：abortAll 会改写在途 reply 与 single-flight 名额，必须在网络线程
+    // abortAll 会改写在途 reply 与 single-flight 名额，必须在网络线程
     // 执行；否则与 send()/回包并发会破坏 QNAM 与名额状态。
     if (!requireNetworkThread("abortAll")) {
         return;
     }
     m_rtt.abortAll();
-    networkAdapter.abortAllReplies();
+    networkAdapter.shutdownAndAbortAll();
     // 在途引导被 abort 后不会有回包，必须放开 single-flight 名额。
     m_bootstrap.release();
-}
-
-void HttpTransport::clearConnectionCache()
-{
-    // 与其他 QNAM 操作一致：clearConnectionCache 会销毁 QNAM 内部网络线程，
-    // 必须留在网络线程，不得由新增调用方跨线程误用。
-    if (!requireNetworkThread("clearConnectionCache")) {
-        return;
-    }
-    networkAdapter.clearConnectionCache();
 }
 
 void HttpTransport::preconnect(const QUrl &url)

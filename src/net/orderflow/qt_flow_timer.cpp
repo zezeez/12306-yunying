@@ -9,9 +9,8 @@ QtFlowTimer::QtFlowTimer(QObject *parent)
     , m_timer(new QTimer(this))
 {
     m_timer->setSingleShot(true);
-    // T7：context 用本对象（QObject）而非 m_timer。QtFlowTimer 析构时 Qt 自动
-    // 断开此连接，即便 m_timer 在 deleteLater 窗口期仍激活，捕获 this 的 lambda
-    // 也不会在悬空对象上执行。
+    // context 用本对象（QObject）而非 m_timer：连接随 this 析构自动断开，
+    // 即便 m_timer 在 deleteLater 回收前仍到点，onTimeout 也不会在已析构对象上执行。
     QObject::connect(m_timer, &QTimer::timeout, this,
                      [this]() { onTimeout(); });
 }

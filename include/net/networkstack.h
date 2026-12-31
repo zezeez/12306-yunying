@@ -165,6 +165,9 @@ public:
     void shutdown();
 
 private:
+    // 入口线程守卫：跨线程调用写日志并拒绝（与协议域共用 net::requireNetworkThread，
+    // debug 下另有断言）。所有对外入口统一走这一个判断，不再各自复制比较逻辑。
+    bool requireStackThread(const char *entry) const;
     void wireDomainCollaboration();
 
     core::LogBus &m_logBus;

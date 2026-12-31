@@ -43,7 +43,6 @@ public:
     QNetworkReply *post(const QNetworkRequest &request, const QByteArray &body,
                         const ReplyHandler &handler,
                         net::http::CookieScope cookies = net::http::CookieScope::Full);
-    void clearConnectionCache();
     // 预热 QNAM 到目标主机的连接（按 URL scheme 选择 TLS/明文，走已安装的
     // ProxyFactory），不会发起业务请求。仅网络线程调用。
     void preconnect(const QUrl &url);
@@ -57,8 +56,10 @@ public:
     // 只由匿名引导/回包刷新路径调用：写入内存快照，不进 Jar、不落盘。
     void setAnonymousSessionId(const QByteArray &id);
     void clearAnonymousSession();
-    // 关停期统一取消在途请求：abort 之后不再回调协议层，避免析构后面临悬空 this。
-    void abortAllReplies();
+    // 关停专用，一次性且不可恢复：取消全部在途请求；调用之后本实例永久拒绝
+    // 新请求（send/preconnect 直接丢弃、finished 不再回调协议层），避免析构后
+    // 面临悬空 this。这不是可复用的"切网/登出"接口——需要继续发请求请重建实例。
+    void shutdownAndAbortAll();
 
 private:
     // Session/None 时显式关闭 QNAM 从 CookieJar 自动补 Cookie、以及把回包

@@ -7,6 +7,7 @@
 #include "net/contracts/iqueryservice.h"
 #include "net/query/queryprotocolstate.h"
 #include "net/transport/httptransport.h"
+#include "net/net_meta_types.h"
 
 #include <QMetaType>
 
@@ -20,9 +21,8 @@ OrderFlowService::OrderFlowService(HttpTransport &http, NetMetrics &metrics, cor
       m_order(http, metrics, log, session, state, login, query, pay),
       m_candidate(http, metrics, log, session, state, login, query, pay, std::move(messages))
 {
-    // 终态事实与出票事实都要跨线程送到界面线程：这两个类型得能投递。
-    qRegisterMetaType<core::orderflow::FlowTermination>("core::orderflow::FlowTermination");
-    qRegisterMetaType<core::notify::TicketedNotice>("core::notify::TicketedNotice");
+    // 终态/出票事实要跨线程送到界面线程，元类型统一在 net::registerNetMetaTypes() 注册。
+    net::registerNetMetaTypes();
     // 事实事件由控制器产生，门面只做转译：界面只认 IOrderFlowService 上的信号，
     // 不认识两个控制器。
     connect(&m_order, &OrderFlowController::orderSucceeded, this, &IOrderFlowService::orderSucceeded);

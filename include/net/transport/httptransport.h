@@ -44,11 +44,9 @@ public:
     // 唯一请求入口。返回发起的 reply（匿名探测需要它做取消/下载）。
     QNetworkReply *send(const net::http::HttpRequest &request, const ReplyHandler &handler);
 
-    // 关停：取消全部在途请求，此后 finished 不再回调协议层。
+    // 关停：取消全部在途请求，此后 finished 不再回调协议层。一次性语义，见
+    // NetworkAdapter::shutdownAndAbortAll()。
     void abortAll();
-    // 手动清连接缓存：会销毁 QNAM 内部网络线程并中断在途请求，CDN 切换路径
-    // 禁止调用（L-24：旧注释暗示可以在这里清缓存，已按实际契约更正）。
-    void clearConnectionCache();
     // 网络线程入口：预热 URL 所在主机的连接缓存，不发送请求。
     void preconnect(const QUrl &url);
     void resetRefererUrl();

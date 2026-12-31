@@ -152,11 +152,6 @@ QNetworkReply *NetworkAdapter::post(const QNetworkRequest &request,
     return track(manager->post(applyCookieScope(request, cookies), body), handler, cookies);
 }
 
-void NetworkAdapter::clearConnectionCache()
-{
-    manager->clearConnectionCache();
-}
-
 void NetworkAdapter::preconnect(const QUrl &url)
 {
     if (m_shuttingDown || !url.isValid() || url.host().isEmpty()) {
@@ -219,13 +214,13 @@ void NetworkAdapter::refreshAnonymousSession(QNetworkReply *reply) const
     // Save=Manual 只阻止 QNAM 把 Set-Cookie 写进 Jar，响应头本身仍可读。
     // 匿名查询回包换发的 JSESSIONID 只更新内存快照，绝不回写共享 Jar——
     // 这正是旧版 cookieJar2 收下匿名会话、主 Jar 保留登录态的隔离效果。
-    // R1-B5.3：若服务端回显的是登录 JSESSIONID，或 Jar 仍有 tk/uamtk 且值没变，
+    // 若服务端回显的是登录 JSESSIONID，或 Jar 仍有 tk/uamtk 且值没变，
     // 都不能当成"换发的新匿名会话"接受，否则会把假恢复写进快照。
     auto *jar = qobject_cast<CookieAPI *>(manager->cookieJar());
     if (jar == nullptr) {
         return;
     }
-    // #21：绝大多数回包不带 Set-Cookie，先用 O(1) 头判断短路，避免每个回包
+    // 绝大多数回包不带 Set-Cookie，先用 O(1) 头判断短路，避免每个回包
     // 都做两次全量 Cookie 扫描（loginSessionId / hasLoginCookies）。
     if (!reply->hasRawHeader("Set-Cookie")) {
         return;
@@ -276,8 +271,9 @@ void NetworkAdapter::finish(QNetworkReply *reply)
     reply->deleteLater();
 }
 
-void NetworkAdapter::abortAllReplies()
+void NetworkAdapter::shutdownAndAbortAll()
 {
+    // 先置位：abort() 可能同步派发 finished()，finish() 靠这个标记决定只清理不回调。
     m_shuttingDown = true;
     const QList<QNetworkReply *> replies = handlers.keys();
     for (QNetworkReply *reply : replies) {
@@ -285,7 +281,12 @@ void NetworkAdapter::abortAllReplies()
             continue;
         }
         reply->abort();
-        reply->deleteLater();
+        // abort() 同步发了 finished() 的，finish() 已摘除并 deleteLater；
+        // 只有仍在表里的才需要这里补一次清理（避免同一 reply 被 deleteLater 两次）。
+        if (handlers.remove(reply) > 0) {
+            replyScopes.remove(reply);
+            reply->deleteLater();
+        }
     }
     handlers.clear();
     replyScopes.clear();

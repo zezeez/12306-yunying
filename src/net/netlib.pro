@@ -42,6 +42,7 @@ SOURCES += \
     transport/networkexecutor.cpp \
     transport/request_handle.cpp \
     networkstack.cpp \
+    net_meta_types.cpp \
     transport/tempfileregistry.cpp \
     support/supportclient_update.cpp \
     support/supportclient_misc.cpp \
@@ -87,6 +88,7 @@ HEADERS += \
     ../../include/net/transport/networkexecutor.h \
     ../../include/net/transport/request_handle.h \
     ../../include/net/networkstack.h \
+    ../../include/net/net_meta_types.h \
     ../../include/net/common/protocolclient.h \
     ../../include/net/query/queryprotocolstate.h \
     ../../include/net/transport/tempfileregistry.h \

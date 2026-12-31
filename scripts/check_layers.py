@@ -703,7 +703,9 @@ def thread_guard_findings(root: str) -> list[tuple[str, str]]:
     if "Q_ASSERT(QThread::currentThread()" in segment:
         findings.append((rel, "Q_ASSERT thread guard disappears in release; reject "
                               "cross-thread calls with a runtime check instead"))
-    if "QThread::currentThread() != thread()" not in segment:
+    guard_present = ("QThread::currentThread() != thread()" in segment
+                     or "requireStackThread(" in segment)
+    if not guard_present:
         findings.append((rel, "restartMidStationQuery must reject cross-thread calls at runtime"))
     if "QMetaObject::invokeMethod" in segment:
         findings.append((rel, "restartMidStationQuery must not marshal threads itself; "

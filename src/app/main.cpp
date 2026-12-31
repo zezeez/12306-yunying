@@ -5,6 +5,7 @@
 #include "core/config/config_service.h"
 #include "core/domain/literals.h"
 #include "core/log/log_bus.h"
+#include "net/net_meta_types.h"
 
 #include <QApplication>
 #include <QCoreApplication>
@@ -21,6 +22,8 @@ int main(int argc, char *argv[])
         Qt::HighDpiScaleFactorRoundingPolicy::PassThrough);
 
     QApplication a(argc, argv);
+    // 跨线程排队信号用到的元类型在启动最早期一次注册，不依赖任何对象先被构造。
+    net::registerNetMetaTypes();
     if (QStyle *fusion = QStyleFactory::create(QStringLiteral("Fusion"))) {
         a.setStyle(fusion);
     }

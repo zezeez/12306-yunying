@@ -6,6 +6,7 @@
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
+#include <QMetaType>
 #include <QNetworkReply>
 #include <QPointer>
 #include <QSettings>
@@ -49,6 +50,7 @@ using net::http::queryCookieScope;
 #include "net/contracts/ipayservice.h"
 #include "net/contracts/iqueryservice.h"
 #include "net/networkstack.h"
+#include "net/net_meta_types.h"
 #include "net/transport/networkexecutor.h"
 #include "net/transport/request_handle.h"
 
@@ -122,6 +124,8 @@ private slots:
     void markShutdownDoesNotBlockOnExternalHook();
     void postRejectsWhenHookFails();
     void postIsolatesTaskExceptions();
+    void sameThreadPostTaskMayReenterExecutor();
+    void netMetaTypesAreRegistered();
     // 评审第 7 条：查票结果命令分派由独立协调器负责顺序、取消与异常边界。
     void queryOutcomeCoordinatorOrdersAndIsolatesCommands();
     void threadFinishedDeletesContextInOwningThread();
@@ -661,6 +665,46 @@ void TestNet::postIsolatesTaskExceptions()
     QMetaObject::invokeMethod(executor, &QObject::deleteLater, Qt::BlockingQueuedConnection);
     worker.quit();
     worker.wait();
+}
+
+// P0-1：同线程分支不得持锁执行任务。旧实现在 m_postMutex 内 runGuarded(fn)，
+// 任务里重入 post() 或调 markShutdown() 会在这把非递归互斥量上自锁死锁。
+void TestNet::sameThreadPostTaskMayReenterExecutor()
+{
+    core::LogBus bus;
+    net::NetworkExecutor executor({}, &bus);  // 构造在测试线程，post 走同线程分支
+
+    bool reentered = false;
+    QVERIFY(executor.post([&]() {
+        reentered = executor.post([&]() {});
+        executor.markShutdown();
+    }));
+    QVERIFY(reentered);
+
+    // 任务内已关停：之后的新投递必须被门闩拒绝，证明重入没有绕过关停语义。
+    bool ran = false;
+    QVERIFY(!executor.post([&ran]() { ran = true; }));
+    QVERIFY(!ran);
+}
+
+// A-6：跨线程排队信号用到的元类型集中注册后必须全部可解析；
+// 缺注册时 Qt 只会打 warning 并静默丢弃排队信号，这里把契约钉成断言。
+void TestNet::netMetaTypesAreRegistered()
+{
+    net::registerNetMetaTypes();
+    const char *names[] = {
+        "QVector<PassengerInfo>", "QList<core::Passenger>", "core::TicketQueryResult",
+        "core::analysis::TicketQueryAnalysis", "core::analysis::FlowCommands",
+        "core::TrainIdentifyKey", "QMap<core::TrainIdentifyKey, int>",
+        "core::StopStationTable", "core::SaleTimeStations", "core::SaleTimeCatalog",
+        "core::RelayTimeList", "core::FeedbackMessage", "core::LoginStage",
+        "core::QrCodePayload", "core::loginflow::LoginFlowState",
+        "core::orderflow::FlowTermination", "core::notify::TicketedNotice",
+        "core::payflow::PayFlowState", "core::WxNotifyReply", "core::WxNotifyStatus",
+        "core::UpdateInfo", "StationDirectory", "net::MidStationNotice"};
+    for (const char *name : names) {
+        QVERIFY2(QMetaType::fromName(name).isValid(), name);
+    }
 }
 
 namespace {

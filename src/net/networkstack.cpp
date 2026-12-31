@@ -2,6 +2,8 @@
 #include <QFile>
 #include <QHostAddress>
 
+#include "net/common/protocolclient.h"
+#include "net/net_meta_types.h"
 #include "net/cdn/cdnproxy.h"
 #include "net/cdn/cdnprobe.h"
 #include "net/cdn/configcoordinator.h"
@@ -47,7 +49,10 @@ NetworkStack::NetworkStack(core::LogBus &logBus, net::PresentationMessages messa
     , m_logBus(logBus)
     , m_messages(std::move(messages))
 {
-    // 评审 10：这些 unique_ptr 持有的 QObject（QNetworkAccessManager、CookieJar、
+    // 本栈会构造全部协议对象并跨线程发信号：元类型注册放在最前，与各协议对象
+    // 构造顺序解耦；单独构造某个协议对象的入口也会自行调用（幂等）。
+    net::registerNetMetaTypes();
+    // 这些 unique_ptr 持有的 QObject（QNetworkAccessManager、CookieJar、
     // 多个 QTimer）的线程亲和性取构造线程，之后不会 moveToThread。若调用方给了
     // 一个属于别的线程的 parent，子对象亲和性会与它不一致。release 下 Q_ASSERT
     // 会被裁掉，所以这里用 qFatal 做真正生效的检查。
@@ -61,8 +66,8 @@ NetworkStack::NetworkStack(core::LogBus &logBus, net::PresentationMessages messa
     // 跨线程投递前的准备由组合根装配：界面线程发命令时按版本把活配置发布成只读快照。
     // 调度器只认一个 std::function，不认识 AppConfig；钩子由 app/main.cpp 构造并注入，
     // 只在调用方（界面）线程执行，恰好满足"活配置只能由界面线程读写"的约束。
-    // T4：钩子改为构造期常量，删除 setBeforePostHook + CAS，消除写入窗口；
-    // 钩子现在返回 bool，拒绝刷新时由调度器写可诊断日志。
+    // 钩子是构造期常量（无 setter，不存在与其他线程写入的竞态窗口）；
+    // 返回 bool，拒绝刷新时由调度器写可诊断日志。
     m_executor.reset(new NetworkExecutor(std::move(beforePostHook), &m_logBus, this));
     m_state.reset(new QueryProtocolState(_(QUERYTICKETBASEURL)));
     // 冻结表的 1Hz 驱动放在 net 层：core::FrozenTrain 是纯值类型，不携带
@@ -204,7 +209,7 @@ NetworkStack::NetworkStack(core::LogBus &logBus, net::PresentationMessages messa
 
 NetworkStack::~NetworkStack()
 {
-    // 评审 10：把"必须在所属线程析构"从注释契约变成强制约束。
+    // 把"必须在所属线程析构"从注释契约变成强制约束。
     // shutdown() 虽会对非本线程调用做 BlockingQueuedConnection 校正，但那是给
     // "显式 shutdown()" 用的；析构路径不能依赖它——一旦目标线程事件循环已停
     // （例如退出顺序被改错），BlockingQueued 会永久死锁；而且 ~NetworkStack 的
@@ -243,10 +248,16 @@ ISupportService *NetworkStack::support() const
     return m_support.get();
 }
 
+bool NetworkStack::requireStackThread(const char *entry) const
+{
+    // 入口级线程守卫与协议域共用同一实现（日志文案、debug 断言、拒绝语义一致）。
+    return net::requireNetworkThread(this, entry, "NetworkStack", m_logBus);
+}
+
 void NetworkStack::establishAnonymousSession(bool anonymousQuery)
 {
-    if (QThread::currentThread() != thread()) {
-        m_logBus.post(QStringLiteral("匿名会话引导入口被跨线程调用，已拒绝（应由 NetworkExecutor::post 投递）"));
+    // 跨线程调用是编程错误：统一走共享守卫，写日志并拒绝执行。
+    if (!requireStackThread("establishAnonymousSession")) {
         return;
     }
     m_http->establishAnonymousSession(anonymousQuery);
@@ -255,8 +266,8 @@ void NetworkStack::establishAnonymousSession(bool anonymousQuery)
 void NetworkStack::applyCdnConfig(bool enabled, int port, const QString &ipText,
                                   std::function<void(const CdnApplyResult &)> done)
 {
-    if (QThread::currentThread() != thread()) {
-        m_logBus.post(QStringLiteral("CDN 配置入口被跨线程调用，已拒绝（应由 NetworkExecutor::post 投递）"));
+    // 跨线程调用是编程错误：统一走共享守卫，写日志并拒绝执行。
+    if (!requireStackThread("applyCdnConfig")) {
         return;
     }
     if (m_cdnCoordinator) {
@@ -267,8 +278,8 @@ void NetworkStack::applyCdnConfig(bool enabled, int port, const QString &ipText,
 void NetworkStack::testCdnNodes(const QString &ipText,
                                 std::function<void(QStringList, QStringList)> done)
 {
-    if (QThread::currentThread() != thread()) {
-        m_logBus.post(QStringLiteral("CDN 节点测试入口被跨线程调用，已拒绝（应由 NetworkExecutor::post 投递）"));
+    // 跨线程调用是编程错误：统一走共享守卫，写日志并拒绝执行。
+    if (!requireStackThread("testCdnNodes")) {
         return;
     }
     if (m_cdnCoordinator) {
@@ -278,8 +289,8 @@ void NetworkStack::testCdnNodes(const QString &ipText,
 
 void NetworkStack::cancelCdnTests()
 {
-    if (QThread::currentThread() != thread()) {
-        m_logBus.post(QStringLiteral("取消 CDN 测试入口被跨线程调用，已拒绝（应由 NetworkExecutor::post 投递）"));
+    // 跨线程调用是编程错误：统一走共享守卫，写日志并拒绝执行。
+    if (!requireStackThread("cancelCdnTests")) {
         return;
     }
     if (m_cdnCoordinator) {
@@ -290,8 +301,8 @@ void NetworkStack::cancelCdnTests()
 void NetworkStack::resolveCdnAddresses(std::function<void(QStringList)> done,
                                         const net::CdnDnsQuery &query)
 {
-    if (QThread::currentThread() != thread()) {
-        m_logBus.post(QStringLiteral("CDN DNS 解析入口被跨线程调用，已拒绝（应由 NetworkExecutor::post 投递）"));
+    // 跨线程调用是编程错误：统一走共享守卫，写日志并拒绝执行。
+    if (!requireStackThread("resolveCdnAddresses")) {
         return;
     }
     if (m_cdnCoordinator) {
@@ -301,8 +312,8 @@ void NetworkStack::resolveCdnAddresses(std::function<void(QStringList)> done,
 
 void NetworkStack::cancelCdnDnsResolve()
 {
-    if (QThread::currentThread() != thread()) {
-        m_logBus.post(QStringLiteral("取消 CDN DNS 解析入口被跨线程调用，已拒绝（应由 NetworkExecutor::post 投递）"));
+    // 跨线程调用是编程错误：统一走共享守卫，写日志并拒绝执行。
+    if (!requireStackThread("cancelCdnDnsResolve")) {
         return;
     }
     if (m_cdnCoordinator) {
@@ -314,8 +325,8 @@ void NetworkStack::resolveIpLocations(
     const QStringList &ips,
     std::function<void(const QMap<QString, QString> &)> done)
 {
-    if (QThread::currentThread() != thread()) {
-        m_logBus.post(QStringLiteral("CDN IP 地理位置入口被跨线程调用，已拒绝（应由 NetworkExecutor::post 投递）"));
+    // 跨线程调用是编程错误：统一走共享守卫，写日志并拒绝执行。
+    if (!requireStackThread("resolveIpLocations")) {
         return;
     }
     if (m_cdnCoordinator) {
@@ -325,8 +336,8 @@ void NetworkStack::resolveIpLocations(
 
 void NetworkStack::cancelIpLocationResolve()
 {
-    if (QThread::currentThread() != thread()) {
-        m_logBus.post(QStringLiteral("取消 CDN IP 地理位置入口被跨线程调用，已拒绝（应由 NetworkExecutor::post 投递）"));
+    // 跨线程调用是编程错误：统一走共享守卫，写日志并拒绝执行。
+    if (!requireStackThread("cancelIpLocationResolve")) {
         return;
     }
     if (m_cdnCoordinator) {
@@ -336,7 +347,7 @@ void NetworkStack::cancelIpLocationResolve()
 
 void NetworkStack::wireDomainCollaboration()
 {
-    // PAY-M5：支付域识别到 isRelogin / 登录页 HTML 时，经此回调触发登录域
+    // 支付域识别到 isRelogin / 登录页 HTML 时，经此回调触发登录域
     // 统一收尾（清匿名快照、重建、引导重登）。三方同在网络线程，同步调用安全。
     m_pay->setSessionLostNotifier([this]() {
         if (m_login) {
@@ -380,7 +391,7 @@ void NetworkStack::wireDomainCollaboration()
     // 停抓票由 app 层监听 loginStateLost 自行做幂等停止；conf 重探由
     // LoginClient 自己按状态机决定是否进行，网络层不再重复驱动登录流程。
     connect(m_login.get(), &ILoginService::loginStateLost, this, [this]() {
-        // M3：isBusy() 是订单/候补任一活动的逻辑或。额外检查 orderState()!=Idle
+        // isBusy() 是订单/候补任一活动的逻辑或。额外检查 orderState()!=Idle
         // 会在「只有候补在跑」时漏掉 handleError()，候补流程滞留中间态。
         // handleError() 内部已对两条流程各自 failIfActive()，这里只判忙即可。
         if (m_orderFlow && m_orderFlow->isBusy()) {
@@ -388,7 +399,7 @@ void NetworkStack::wireDomainCollaboration()
         }
     });
 
-    // R2-P0-01 兜底：logoutSucceeded 在网络侧原本没有任何停止入口，app 层的
+    // logoutSucceeded 需要网络侧兜底停止入口：app 层的
     // teardownSession 只能在 GUI 线程经 executor 投递停流程；release 下若
     // GrabController 非 Grabbing 态，stopGrab() 不会顺带投递停止。这里在网络线程
     // 内补一条幂等停止（stopTicketFlows 本身幂等），确保注销后流程不滞留中间态。
@@ -408,8 +419,8 @@ void NetworkStack::restartMidStationQuery(const QList<core::TrainIdentifyKey> &s
     // 网络线程入口：调用方（QueryPresenter）已经通过 NetworkExecutor::post()
     // 投递。这里不再自我转线程——那会让接口同时存在"可直接调"和"必须投递"
     // 两种理解。跨线程直接调用是编程错误，拒绝执行并留下可见日志。
-    if (QThread::currentThread() != thread()) {
-        m_logBus.post(QStringLiteral("经停查询入口被跨线程调用，已拒绝（应由 NetworkExecutor::post 投递）"));
+    // 跨线程调用是编程错误：统一走共享守卫，写日志并拒绝执行。
+    if (!requireStackThread("restartMidStationQuery")) {
         return;
     }
     if (!m_midTrain) {
@@ -493,7 +504,7 @@ void NetworkStack::shutdown()
     // 3) 按「消费者 → 生产者」的顺序销毁协议对象。
     //    显式 reset 而不是依赖 QObject 父子析构：父子析构发生在传输层之后，
     //    lambda 捕获的 this 已经是悬空的。
-    // R2-P2-05：OrderFlowService 持有 QueryTicket 引用（构造时注入 *m_query），
+    // OrderFlowService 持有 QueryTicket 引用（构造时注入 *m_query），
     // 是消费者；必须先于生产者 QueryTicket 析构，否则其析构/在途回调可能碰到
     // 已释放的 m_query。旧顺序 m_query 先 reset 违反"消费者→生产者"。
     m_queryOutcome.reset();
@@ -521,7 +532,7 @@ void NetworkStack::shutdown()
     m_session.reset();
     m_state.reset();
     m_metrics.reset();
-    // R2-P2-04：开头的 markShutdown() 已与跨线程 post 共享临界区并保证
+    // 开头的 markShutdown() 已与跨线程 post 共享临界区并保证
     // 返回时没有 invokeMethod(this) 在途，此处 reset(executor) 销毁对象是安全的。
     m_executor.reset();
 }

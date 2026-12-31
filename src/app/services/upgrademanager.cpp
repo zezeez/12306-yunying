@@ -40,19 +40,16 @@ void UpgradeManager::postLog(const QString &message) const
 
 UpgradeManager::~UpgradeManager()
 {
-    // 评审 finding 3：旧实现在 GUI 线程自旋等待两个 watcher（各 3 秒）并对
-    // 解压进程 waitForFinished(1000)，最长冻结界面约 7 秒；且"有界"只限定
-    // 了等待动作，超时后任务仍在写安装目录，进程退出前 QThreadPool 析构照样
-    // 等它，界面白卡一场。现在一律不在 GUI 线程等：
+    // 析构不在 GUI 线程阻塞等待任何后台任务：这里只做三件立即返回的事，
+    // 超时/收尾交给任务自己的取消检查点，界面不会因退出被冻住：
     //   * 取消令牌置位——排队中的校验/安装任务动手前自查，直接跳过；
     //   * 断开 watcher 回调——迟到结果不会打进正在析构的 this；
     //   * 解压进程 kill 后 deleteLater，不做阻塞式 waitForFinished。
-    // 正在执行的线程池任务排到取消检查点即止；真正"主进程退出后继续落地"
-    // 属于独立安装进程方案，超出本次小规模修复范围（见修复计划）。
+    // 仍在执行的线程池任务会在下一个取消检查点自行结束。
     if (m_cancelToken) {
         m_cancelToken->store(true, std::memory_order_release);
     }
-    // A3：宿主令牌先失效——安装任务的弱引用立刻解不到宿主，写入边界会止步。
+    // 宿主令牌先失效：安装任务的弱引用立刻解不到宿主，写入边界会止步。
     m_hostAlive.reset();
     if (m_installWatcher) {
         m_installWatcher->disconnect(this);

@@ -42,10 +42,7 @@ public:
     void setPassengerItems(const QList<core::Passenger> &passengerItems);
     void setCandidateSelection(const QList<QString> &candidateSeatTypes,
                                 const QSet<core::TrainIdentifyKey> &candidateTrains);
-    QStringList passengerNames() const { return m_pendingSelection.passengerNames; }
     QList<core::Passenger> passengerItems() const { return m_pendingSelection.passengerItems; }
-    // 候选座别：界面拼选择上下文时读这一份，不碰 SessionData。
-    const QVector<QChar> &allSeatTypes() const { return m_context.candidateInfo.allSeatType; }
     // 分析过程中发现的新座别：由订单流追加到候选信息，界面只发请求。
     void addSeatType(QChar code);
 

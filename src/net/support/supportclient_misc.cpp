@@ -6,6 +6,7 @@
 #include "core/domain/station_directory.h"
 #include "core/protocol/request_params.h"
 #include "net/common/endpoints.h"
+#include "net/net_meta_types.h"
 #include "core/domain/station_name_version.h"
 
 #include <QFile>
@@ -66,7 +67,7 @@ void SupportClient::getStationNameTxtReply(QNetworkReply *reply)
         emit stationNamesFetchFailed(reason);
         return;
     }
-    // R2-P2-14：整表解析 + 建目录写盘此前在回包线程（网络线程）同步执行，
+    // 整表解析 + 建目录写盘不能在回包线程（网络线程）同步执行：
     // 会阻塞协议定时器与跨域回包。挪到线程池工作线程：解析与写盘都在那里完成。
     //
     // 结果送回网络线程改用 QFutureWatcher（工程既有的同类范式，见 UpgradeManager
@@ -216,12 +217,8 @@ SupportClient::SupportClient(HttpTransport &http, NetMetrics &metrics, core::Log
     , m_session(session)
 {
     m_workPool.setMaxThreadCount(2);
-    // 这三个类型要跨线程送到界面线程：排队连接必须先注册过。
-    qRegisterMetaType<core::WxNotifyReply>("core::WxNotifyReply");
-    qRegisterMetaType<core::WxNotifyStatus>("core::WxNotifyStatus");
-    qRegisterMetaType<core::UpdateInfo>("core::UpdateInfo");
-    qRegisterMetaType<StationDirectory>("StationDirectory");
-    qRegisterMetaType<net::MidStationNotice>("net::MidStationNotice");
+    // 通知/升级/站名目录等载荷的元类型统一在 net::registerNetMetaTypes() 注册。
+    net::registerNetMetaTypes();
 }
 
 SupportClient::~SupportClient()
@@ -259,12 +256,6 @@ void SupportClient::publishStationNamesFromFile(const QString &filePath)
         }
         return parseStationDirectory(file.readAll());
     }));
-}
-
-void SupportClient::publishStationNames(const QByteArray &data)
-{
-    // 同步解析入口：仅用于调用方已持有正文且不介意在本线程解析的场景。
-    emit stationNamesReceived(parseStationDirectory(data));
 }
 
 void SupportClient::publishNotification(const net::MidStationNotice &notice, const QUrl &url)

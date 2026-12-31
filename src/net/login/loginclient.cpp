@@ -14,6 +14,7 @@
 #include "core/session/loginconf.h"
 #include "core/session/sessiondata.h"
 #include "net/common/endpoints.h"
+#include "net/net_meta_types.h"
 #include "net/query/queryprotocolstate.h"
 #include "net/transport/httptransport.h"
 
@@ -65,10 +66,8 @@ LoginClient::LoginClient(HttpTransport &http, NetMetrics &metrics, core::LogBus 
         advance(LoginFlowEvent::RetryQr);
     });
 
-    // 这两个类型要跨线程送到界面线程：排队连接必须先注册过。
-    qRegisterMetaType<core::LoginStage>("core::LoginStage");
-    qRegisterMetaType<core::QrCodePayload>("core::QrCodePayload");
-    qRegisterMetaType<LoginFlowState>("core::loginflow::LoginFlowState");
+    // 跨线程排队的登录态/二维码载荷元类型统一在 net::registerNetMetaTypes() 注册。
+    net::registerNetMetaTypes();
 
     // 失败/取消只有一个收尾出口：停保活、收起扫码 loading、写失败日志。
     m_flow.setTerminalHandler([this](LoginFlowState state, core::FailureCategory category) {
