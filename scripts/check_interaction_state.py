@@ -233,7 +233,7 @@ def findings_from_texts(texts: dict[str, str]) -> list[str]:
          "L61/M27: closeEvent 须经共用确认函数拦截未应用 CDN 节点并支持取消关闭")
     cdn = t["cdnsettingspage"]
     ip_seg = slice_between(cdn, "connect(m_ipCombo", "connect(m_regionCombo", 2500)
-    need("setApplyDirty(true)" in ip_seg, "L61: CDN 节点下拉切换须 setApplyDirty(true)")
+    need("setApplyDirty(" in ip_seg, "L61: CDN 节点下拉切换须按已应用节点比较后 setApplyDirty")
     ap_seg = slice_between(cdn, "connect(m_applyPb", "CDN 未启用", 2000)
     need("setApplyDirty(false)" in ap_seg and 'QStringLiteral("cdnApplyButton")' in cdn,
          "L61: 应用按钮须有 objectName 并在点击后清除 dirty")

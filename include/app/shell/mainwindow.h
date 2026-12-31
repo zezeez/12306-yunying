@@ -41,6 +41,7 @@ class BarChartView;
 class LineChartView;
 class NotifyManager;
 class QAction;
+class QTimer;
 class QDockWidget;
 class QSplitter;
 class QToolButton;
@@ -235,7 +236,17 @@ private:
     // 抢票流程终止顺带作废查询轮，按钮应回到"查询"。
     void finishQueryAsStopped(bool retry);
     // M15：状态栏流程状态的唯一派生入口；所有入口只更新输入并调用 refreshFlowState()。
-    QString deriveFlowState() const;
+    // 状态是枚举、不是翻译后的文本：文案与色调在同一处 switch 映射，改文案不影响配色。
+    enum class FlowState {
+        Idle,
+        Querying,
+        Grabbing,
+        WaitingSale,
+        PendingTicketPay,
+        PendingCandidatePay,
+        Failed,
+    };
+    FlowState deriveFlowState() const;
     void refreshFlowState();
     // I84：状态栏账号与 CDN 摘要。
     QString currentAccount() const;
@@ -283,16 +294,18 @@ private:
     app::ResultNoticeCenter *m_noticeCenter = nullptr;
     QLabel *m_noticeOverflowLabel = nullptr;
     qint64 m_frozenNoticeExpiresAtMs = 0;
+    qint64 m_frozenNoticeShownSeconds = -1;
     bool m_pendingOrder = false;
     bool m_pendingOrderCandidate = false;
     core::FailureCategory m_lastFailureCategory = core::FailureCategory::None;
     core::notify::TicketedKind m_lastTicketedKind = core::notify::TicketedKind::Order;
+    // 筛选条件变更的 150ms 合并定时器：连续拖动只重过滤一次。
+    QTimer *m_filterDebounceTimer = nullptr;
     QTimer *m_payPageTimer = nullptr;
     bool m_payQueryBusy = false;
     // T7：支付页查询轮次。超时即作废（0），迟到 paymentPageReady 不打开浏览器。
     quint64 m_payQueryRound = 0;
     // 抢票中关窗确认：确认“停止并退出”后置位，避免二次 closeEvent 重复弹框。
-    bool m_closeConfirmed = false;
     // 四个高 churn 的界面职责已下沉到独立 presenter/controller：
     // 抢票横幅（单调计时）、非模态确认条、轻提示队列、自动刷新节拍。
     // MainWindow 只保留摆放控件与转发表态，不再持有它们的定时器/队列状态。

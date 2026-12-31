@@ -507,6 +507,10 @@ void LoginDialog::onLogin()
     // "记住密码"只决定 saveToStore() 是否把它们留在磁盘上：这里不能再 remove()，
     // 否则会在 post() 发布快照前把模型里的凭据清掉，网络层拿到空账号密码。
     setLoginBusy(true);
+    // 冻结提交时的账号/密码快照：登录成功回执到达时可能已被用户改写或走的是扫码页。
+    m_passwordLoginPending = true;
+    m_submittedUser = userNameLe->text();
+    m_submittedPassword = passwdLe->text();
     m_executor->post([login = m_login]() { login->onLogin(); });
 }
 
@@ -621,8 +625,11 @@ void LoginDialog::reset()
     if (passwdLe != nullptr) {
         passwdLe->setFocus();
     }
+    // 无条件清理短信验证态：即使当前在二维码页签，也不能把短信表单和
+    // onSmsVerificationLogin 连接残留到密码页签。
+    m_passwordLoginPending = false;
+    hideSmsVerification();
     if (tabWidget->currentIndex() == 0) {
-        hideSmsVerification();
         showUserNamePasswd();
     } else {
         m_executor->post([login = m_login]() { login->createQrCode(); });
@@ -866,11 +873,19 @@ void LoginDialog::wireServiceEvents()
         showFormError(m_smsStage ? remindLabel2 : remindLabel1, nullptr, message);
     }, Qt::QueuedConnection);
     connect(client, &ILoginService::loginSucceeded, this, [this]() {
-        // 登录成功后才真正落盘记住的凭据（失败路径已按类别处理）。
-        if (keepPasswdCB != nullptr && keepPasswdCB->isChecked()
-            && !userNameLe->text().trimmed().isEmpty() && !passwdLe->text().isEmpty()) {
-            m_configService.setCredentials(core::LoginCredentials::fromRawInput(
-                userNameLe->text(), passwdLe->text()));
+        // 只有密码登录路径真正提交过的凭据才允许在成功后落盘；
+        // 扫码/短信成功不清空也不读取密码框当前文本，避免未校验输入覆盖旧密码。
+        if (m_passwordLoginPending) {
+            const QString submittedUser = m_submittedUser;
+            const QString submittedPassword = m_submittedPassword;
+            m_passwordLoginPending = false;
+            m_submittedUser.clear();
+            m_submittedPassword.clear();
+            if (keepPasswdCB != nullptr && keepPasswdCB->isChecked()
+                && !submittedUser.trimmed().isEmpty() && !submittedPassword.isEmpty()) {
+                m_configService.setCredentials(core::LoginCredentials::fromRawInput(
+                    submittedUser, submittedPassword));
+            }
         }
     }, Qt::QueuedConnection);
     // P1-5：入口被状态机拒绝时必须有回执——复位 busy 并提示，

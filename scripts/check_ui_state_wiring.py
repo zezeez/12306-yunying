@@ -173,7 +173,7 @@ def findings_from_texts(texts: dict[str, str]) -> list[str]:
         problems.append("grabcontroller.cpp startAfterConfirmation(): 缺少进入抓票路径（M14）")
 
     # M15：状态栏唯一派生入口。
-    if "QString MainWindow::deriveFlowState() const" not in mw:
+    if "MainWindow::FlowState MainWindow::deriveFlowState() const" not in mw:
         problems.append("mainwindow.cpp: 缺少 deriveFlowState()（M15）")
     if "void MainWindow::refreshFlowState()" not in mw:
         problems.append("mainwindow.cpp: 缺少 refreshFlowState()（M15）")
@@ -252,7 +252,7 @@ def selftest() -> bool:
                 m_flowFailure = true;
             });
             connect(m_appController, &app::AppController::ticketedReady, this, [](const TicketedNotice &) {});
-            QString MainWindow::deriveFlowState() const { return tr("空闲"); }
+            MainWindow::FlowState MainWindow::deriveFlowState() const { return tr("空闲"); }
             void MainWindow::refreshFlowState() {
                 m_statusPanel->setFlowState(deriveFlowState());
             }

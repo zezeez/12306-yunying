@@ -59,8 +59,17 @@ BedWidget::~BedWidget()
 
 void BedWidget::clearSelectedBeds()
 {
-    for (int i = 0; i < 3; i++) {
-        bedNumSbox[i]->setValue(0);
+    // 清空是一次原子变更：屏蔽三个 SpinBox 的逐次通知，确有变化才发一次。
+    bool changed = false;
+    for (int i = 0; i < 3; ++i) {
+        const QSignalBlocker blocker(bedNumSbox[i]);
+        if (bedNumSbox[i]->value() != 0) {
+            bedNumSbox[i]->setValue(0);
+            changed = true;
+        }
+    }
+    if (changed) {
+        emit bedsChanged();
     }
 }
 

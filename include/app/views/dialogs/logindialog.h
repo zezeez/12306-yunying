@@ -95,6 +95,11 @@ public:
     // 当前表单是否是短信验证码阶段：决定忙碌结束后按钮该叫“登陆”还是“提交”。
     bool m_smsStage = false;
     bool m_loginBusy = false;
+    // 仅在密码登录提交时记录的提交时快照；扫码/短信登录成功不得用密码框
+    // 里的未校验文本覆盖已保存的凭据。
+    bool m_passwordLoginPending = false;
+    QString m_submittedUser;
+    QString m_submittedPassword;
     // M24：记住非忙碌时的页签，登录请求在途时禁止切页签。
     int m_tabIndex = 0;
     // M24：只有服务端确认发送成功才启动 60s 倒计时；请求在途时显示“发送中…”。

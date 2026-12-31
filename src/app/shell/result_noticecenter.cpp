@@ -93,14 +93,26 @@ void ResultNoticeCenter::refresh()
     // 阻断性确认/错误独占整个结果区上方；其余最多占 2 个槽位。
     const int limit = !active.empty() && active.front()->priority >= PendingConfirm
         ? 1 : kMaxVisible;
-    for (auto &notice : m_notices) {
-        if (notice.widget != nullptr) {
-            notice.widget->hide();
-        }
-    }
+    // 只在可见性真正变化时调用 show()/hide()/raise()：每秒无条件 hide→show 会
+    // 清掉焦点（确认条默认焦点在“取消”）、重置悬停态并触发整块布局失效。
+    std::vector<QWidget *> visible;
     for (int i = 0; i < limit && i < static_cast<int>(active.size()); ++i) {
-        active[i]->widget->show();
-        active[i]->widget->raise();
+        visible.push_back(active[i]->widget);
+    }
+    for (auto &notice : m_notices) {
+        QWidget *widget = notice.widget;
+        if (widget == nullptr) {
+            continue;
+        }
+        const bool shouldShow = std::find(visible.begin(), visible.end(), widget) != visible.end();
+        if (shouldShow) {
+            if (widget->isHidden()) {
+                widget->show();
+                widget->raise();
+            }
+        } else if (!widget->isHidden()) {
+            widget->hide();
+        }
     }
     const int hidden = static_cast<int>(active.size()) - limit;
     if (m_overflowLabel != nullptr) {

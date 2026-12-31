@@ -157,6 +157,7 @@ void FrozenTrainDialog::applySnapshot(const QMap<core::TrainIdentifyKey, int> &f
         auto *fromItem = new QTableWidgetItem(key.fromStationName());
         auto *toItem = new QTableWidgetItem(key.toStationName());
         auto *remainItem = new QTableWidgetItem(tr("%1 秒").arg(it.value()));
+        remainItem->setData(Qt::UserRole, it.value());
         for (QTableWidgetItem *item : {codeItem, fromItem, toItem, remainItem}) {
             item->setTextAlignment(Qt::AlignCenter);
         }
@@ -199,11 +200,11 @@ void FrozenTrainDialog::tickLocalCountdown()
         if (item == nullptr) {
             continue;
         }
-        const QString text = item->text();
-        const int space = text.indexOf(QLatin1Char(' '));
+        // 剩余秒数存 Qt::UserRole，显示文本只用于展示，不再按空格切 "N 秒" 反推。
         bool ok = false;
-        const int seconds = space > 0 ? text.left(space).toInt(&ok) : text.toInt(&ok);
+        const int seconds = item->data(Qt::UserRole).toInt(&ok);
         if (ok && seconds > 1) {
+            item->setData(Qt::UserRole, seconds - 1);
             item->setText(tr("%1 秒").arg(seconds - 1));
         }
     }

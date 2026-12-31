@@ -71,7 +71,6 @@ class MultiAreaLabel : public QWidget
 public:
     explicit MultiAreaLabel(QWidget *parent = nullptr, int areaCount = 8, int areaWidth = 64, int areaHeight = 64);
     ~MultiAreaLabel();
-    void setAreaCount(int c);
     int areaCount() const;
     void setAreaWidth(int w);
     int areaWidth() const;

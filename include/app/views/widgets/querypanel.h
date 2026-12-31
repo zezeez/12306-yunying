@@ -7,6 +7,7 @@
 #include <QDate>
 #include <QList>
 #include <QMap>
+#include <QPointer>
 #include <memory>
 
 #include "app/presentation/station_completion_index.h"
@@ -166,7 +167,7 @@ private:
     QButtonGroup *m_dateGroup = nullptr;
     QDateEdit *m_dateDe = nullptr;
     // 追加到同一行的外部按钮（如“起售查询”）：流程运行时一并禁用。
-    QList<QWidget *> m_extraWidgets;
+    QList<QPointer<QWidget>> m_extraWidgets;
     // 收纳进“更多 ▾”菜单的扩展控件代理动作（如“起售查询”），与控件启用态同步。
     QMap<QWidget *, QAction *> m_extraWidgetActions;
     bool m_extraMenuSeparatorAdded = false;

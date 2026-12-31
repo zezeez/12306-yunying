@@ -192,14 +192,18 @@ void CompleteEdit::keyPressEvent(QKeyEvent *event)
         switch (event->key()) {
         case Qt::Key_Enter:
         case Qt::Key_Return: {
+            // 占位行（无匹配）可见时吞掉回车：不能把未匹配文本当成有效提交发查询。
+            if (c->isPlaceholderVisible()) {
+                c->popup()->hide();
+                event->accept();
+                return;
+            }
             const QString completion = popupCompletionText(c);
             c->popup()->hide();
             if (!completion.isEmpty()) {
                 insertCompletion(completion); // 内部已发 editingFinished
-            } else {
-                emit editingFinished();
+                emit returnPressed();
             }
-            emit returnPressed();
             event->accept();
             return;
         }
@@ -209,6 +213,11 @@ void CompleteEdit::keyPressEvent(QKeyEvent *event)
             return;
         case Qt::Key_Down:
         case Qt::Key_Up: {
+            // 占位提示不可选中：上下键直接吞掉，不把高亮移到占位行上。
+            if (c->isPlaceholderVisible()) {
+                event->accept();
+                return;
+            }
             QAbstractItemModel *cm = c->completionModel();
             const int count = cm != nullptr ? cm->rowCount() : 0;
             if (count > 0) {

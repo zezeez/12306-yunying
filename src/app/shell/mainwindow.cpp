@@ -799,15 +799,25 @@ void MainWindow::connectDialogSignals()
                 app::theme::applyTheme(*qApp, app::theme::modeFromSetting(mode), m_logBus);
             });
     // M16：筛选对话框改条件后即时重过滤，不再让用户手动再点一次查询。
-    connect(filterDialog, &FilterDialog::filterChanged, this, [this]() {
-        if (!m_hasLastQueryResult || m_querySession.roundActive() || isTicketFlowBusy()) {
-            return;
-        }
-        QTimer::singleShot(150, this, [this]() {
+    // 筛选条件变更 150ms 防抖：用可重启的成员定时器合并连续变更，
+    // 旧实现每次变更都 singleShot 一个新定时器，拖动筛选会各渲染一遍。
+    if (m_filterDebounceTimer == nullptr) {
+        m_filterDebounceTimer = new QTimer(this);
+        m_filterDebounceTimer->setSingleShot(true);
+        m_filterDebounceTimer->setInterval(150);
+        connect(m_filterDebounceTimer, &QTimer::timeout, this, [this]() {
             if (m_hasLastQueryResult && !m_querySession.roundActive() && !isTicketFlowBusy()) {
                 renderQueryResult(m_lastQueryResult);
             }
         });
+    }
+    connect(filterDialog, &FilterDialog::filterChanged, this, [this]() {
+        if (!m_hasLastQueryResult || m_querySession.roundActive() || isTicketFlowBusy()) {
+            return;
+        }
+        if (m_filterDebounceTimer != nullptr) {
+            m_filterDebounceTimer->start();
+        }
     });
 }
 
@@ -1491,8 +1501,11 @@ void MainWindow::createCentralWidget()
             const qint64 left = (m_frozenNoticeExpiresAtMs - QDateTime::currentMSecsSinceEpoch()) / 1000;
             if (left <= 0) {
                 m_frozenNoticeExpiresAtMs = 0;
+                m_frozenNoticeShownSeconds = -1;
                 m_frozenBannerLabel->clear();
-            } else {
+            } else if (left != m_frozenNoticeShownSeconds) {
+                // 只在剩余秒数实际变化时重写文案，避免每秒无条件 setText 触发布局。
+                m_frozenNoticeShownSeconds = left;
                 m_frozenBannerLabel->setText(
                     tr("车次冻结中，剩余 %1 秒（可在「查看/解冻」中管理）").arg(left));
             }
@@ -2453,29 +2466,28 @@ void MainWindow::hideInlineError()
     }
 }
 
-QString MainWindow::deriveFlowState() const
+MainWindow::FlowState MainWindow::deriveFlowState() const
 {
     // M15：单一派生源，按优先级从高到低：
     // 出票/候补成功横幅 > 等待起售 > 抢票中 > 终态失败横幅 > 在途查询 > 空闲。
-    // 任何入口只更新输入并调用 refreshFlowState()，不再直接 setFlowState 互相覆盖。
-    // H2：待支付事实独立于横幅可见性，收起提醒后状态栏仍显示待支付。
     if (m_pendingOrder) {
-        return m_pendingOrderCandidate ? tr("候补待支付") : tr("出票待支付");
+        return m_pendingOrderCandidate ? FlowState::PendingCandidatePay
+                                       : FlowState::PendingTicketPay;
     }
     if (m_grabPending) {
-        return tr("等待起售");
+        return FlowState::WaitingSale;
     }
     if (m_grab != nullptr && m_grab->isActive()) {
-        return tr("抢票中");
+        return FlowState::Grabbing;
     }
     if (m_flowFailure && m_inlinePromptView != nullptr
         && m_inlinePromptView->hasVisibleError()) {
-        return tr("抢票失败");
+        return FlowState::Failed;
     }
     if (m_querySession.roundActive()) {
-        return tr("查询中");
+        return FlowState::Querying;
     }
-    return tr("空闲");
+    return FlowState::Idle;
 }
 
 void MainWindow::refreshFlowState()
@@ -2483,14 +2495,40 @@ void MainWindow::refreshFlowState()
     if (m_statusPanel == nullptr) {
         return;
     }
-    const QString state = deriveFlowState();
-    // I84：按流程语义着色，错误/成功/忙碌不再一色到底。
-    const QString tone = state == tr("抢票失败") ? QStringLiteral("error")
-                       : (state == tr("出票待支付") || state == tr("候补待支付"))
-                             ? QStringLiteral("success")
-                       : (state != tr("空闲")) ? QStringLiteral("busy")
-                                               : QString();
-    m_statusPanel->setFlowState(state, tone);
+    // 文案与色调在同一个 switch 里映射：改文案/翻译不会让配色静默失效。
+    QString text;
+    QString tone;
+    switch (deriveFlowState()) {
+    case FlowState::Idle:
+        text = tr("空闲");
+        tone = QString();
+        break;
+    case FlowState::Querying:
+        text = tr("查询中");
+        tone = QStringLiteral("busy");
+        break;
+    case FlowState::Grabbing:
+        text = tr("抢票中");
+        tone = QStringLiteral("busy");
+        break;
+    case FlowState::WaitingSale:
+        text = tr("等待起售");
+        tone = QStringLiteral("busy");
+        break;
+    case FlowState::PendingTicketPay:
+        text = tr("出票待支付");
+        tone = QStringLiteral("success");
+        break;
+    case FlowState::PendingCandidatePay:
+        text = tr("候补待支付");
+        tone = QStringLiteral("success");
+        break;
+    case FlowState::Failed:
+        text = tr("抢票失败");
+        tone = QStringLiteral("error");
+        break;
+    }
+    m_statusPanel->setFlowState(text, tone);
 }
 
 QString MainWindow::currentAccount() const
@@ -2666,6 +2704,7 @@ void MainWindow::showFrozenTrainNotice(const QString &trainLabel, int seconds)
 {
     // UI-1：冻结提示按剩余秒数刷新并在到期后自动收起，不再常驻误导用户。
     m_frozenNoticeExpiresAtMs = QDateTime::currentMSecsSinceEpoch() + qMax(0, seconds) * 1000LL;
+    m_frozenNoticeShownSeconds = seconds;
     if (m_frozenBannerLabel != nullptr) {
         m_frozenBannerLabel->setText(tr("车次 %1 冻结中，剩余 %2 秒（可在「查看/解冻」中管理）")
                                          .arg(trainLabel).arg(seconds));
@@ -2730,9 +2769,9 @@ void MainWindow::updateGrabBanner()
 
 void MainWindow::closeEvent(QCloseEvent *event)
 {
-    // P0-7：抢票/等待起售期间关窗或 Ctrl+Q 必须有确认，默认留在抢票，
-    // 避免排队任务被静默丢弃。确认过后置位，保证只弹一次。
-    if (!m_closeConfirmed && m_grab != nullptr && m_grab->isActive()) {
+    // 抢票/等待起售期间关窗或 Ctrl+Q 必须先确认，默认留在抢票；
+    // 点 X / Esc（clickedButton()==nullptr）视为留在当前状态，绝不当作同意退出。
+    if (m_grab != nullptr && m_grab->isActive()) {
         const QString state = m_grab->isPending() ? tr("等待起售") : tr("正在抢票");
         const QString busyWarning = isTicketFlowBusy()
             ? tr("\n订单正在提交/候选中，退出后不再接收结果，可能已生成待支付订单，请到 12306 待支付订单核对。")
@@ -2750,17 +2789,15 @@ void MainWindow::closeEvent(QCloseEvent *event)
         quit->setAutoDefault(false);
         box.setDefaultButton(stay);
         box.exec();
-        if (box.clickedButton() == stay) {
+        if (box.clickedButton() != quit) {
             event->ignore();
             return;
         }
-        if (box.clickedButton() == quit) {
-            m_grab->stopGrab();
-            m_closeConfirmed = true;
-        }
+        m_grab->stopGrab();
     }
-    // H2：存在待支付订单时关窗需确认，避免提醒消失后错过 30 分钟支付时限。
-    if (!m_closeConfirmed && m_pendingOrder) {
+    // 待支付订单提醒独立确认：抢票退出确认过之后仍要单独问一次，
+    // 不再共用同一个确认标志（旧实现会直接跳过支付提醒）。
+    if (m_pendingOrder) {
         QMessageBox box(QMessageBox::Warning, tr("待支付订单提醒"),
                         tr("仍有待支付订单，退出后客户端不再提醒，请在 30 分钟内到 12306 完成支付。\n"
                            "确定退出吗？"),
@@ -2777,7 +2814,6 @@ void MainWindow::closeEvent(QCloseEvent *event)
             event->ignore();
             return;
         }
-        m_closeConfirmed = true;
     }
     // 窗口尺寸、分栏比例、日志折叠与列显示都记下来，下次启动直接回到原位。
     saveUiState();

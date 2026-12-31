@@ -117,6 +117,9 @@ int AppRuntime::run()
                                             nullptr, networkFacade.frozenTrains(),
                                             networkFacade.saleTime(), networkFacade.passenger());
     mainWindow->setUp();
+    // 升级重启等非 closeEvent 退出路径同样落盘窗口状态（幂等，正常关窗会写两次同值）。
+    QObject::connect(qApp, &QCoreApplication::aboutToQuit, mainWindow,
+                     [mainWindow]() { mainWindow->saveUiState(); });
 
     // CDN 门面：八个操作统一收口。GUI 侧只拿到 weak_ptr，网络侧由存活令牌
     // 在投递前后各守一次——不再有任何 lambda 捕获裸 NetworkStack*。

@@ -135,9 +135,12 @@ def findings_from_texts(raw: dict[str, str]) -> list[str]:
         if "event->ignore()" in cekp:
             problems.append("completeredit.cpp keyPressEvent(): 弹层按键不得再用 event->ignore() 空转（M18）")
         for token in ("Qt::Key_Return", "Qt::Key_Escape",
-                      "popup()->hide()", "returnPressed()", "editingFinished"):
+                      "popup()->hide()", "returnPressed()"):
             if token not in cekp:
                 problems.append(f"completeredit.cpp keyPressEvent(): 缺少 {token}（M18）")
+        # 提交候选走 insertCompletion()（内部 emit editingFinished），或显式 emit。
+        if "insertCompletion(" not in cekp and "editingFinished" not in cekp:
+            problems.append("completeredit.cpp keyPressEvent(): Enter 提交候选须经 insertCompletion/editingFinished（M18）")
     ceev = function_body(ce, "bool CompleteEdit::event")
     if "Qt::Key_Tab" not in ceev or "Qt::Key_Backtab" not in ceev or "popup()->hide()" not in ceev:
         problems.append("completeredit.cpp event(): 须在 QWidget::event 切焦点前处理弹层 Tab/Backtab（M18）")

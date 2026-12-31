@@ -11,6 +11,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPlainTextEdit>
+#include <QTimer>
 #include <QPushButton>
 #include <QSet>
 #include <QSignalBlocker>
@@ -160,10 +161,23 @@ void CdnSettingsPage::build(QTabWidget *tab)
         setting.setValue(core::kCdnProxyPort, port);
         emit cdnConfigChanged();
     });
-    connect(m_ipEdit, &QPlainTextEdit::textChanged, this, [this]() {
-        core::ConfigService &setting = m_settings;
-        setting.setValue(core::kCdnProxyIpList, m_ipEdit->toPlainText());
+    // IP 列表去抖 500ms 再落盘：否则每敲一个字符就把半截地址写配置并触发
+    // 写观察者/保存链路。真正失焦由关闭页面前 commitPendingEdits 兜底。
+    m_ipSaveTimer = new QTimer(this);
+    m_ipSaveTimer->setSingleShot(true);
+    m_ipSaveTimer->setInterval(500);
+    connect(m_ipSaveTimer, &QTimer::timeout, this, [this]() {
+        if (m_ipEdit == nullptr) {
+            return;
+        }
+        m_settings.setValue(core::kCdnProxyIpList, m_ipEdit->toPlainText());
         refreshSummary();
+    });
+    connect(m_ipEdit, &QPlainTextEdit::textChanged, this, [this]() {
+        refreshSummary();
+        if (m_ipSaveTimer != nullptr) {
+            m_ipSaveTimer->start();
+        }
     });
     connect(m_ipCombo, qOverload<int>(&QComboBox::currentIndexChanged), this,
             [this](int index) {
@@ -181,7 +195,11 @@ void CdnSettingsPage::build(QTabWidget *tab)
                 // 第 11 条：切换只改选中项，真正生效统一由「应用节点」按钮触发，
                 // 避免"选择即生效"与"点击应用节点生效"两套语义并存。
                 // L61：切换节点只标记应用按钮为未应用态以强调还需点击应用。
-                setApplyDirty(true);
+                // 只有选中的 IP 与配置里已应用的不同才算"有未应用更改"；
+                // 切走再切回当前已应用节点不应提示 dirty。
+                const QString appliedIp =
+                    m_settings.value(core::kCdnProxySelectedIp, QString()).toString().trimmed();
+                setApplyDirty(ip != appliedIp);
                 setCdnStatus(m_testResult,
                              tr("已选中节点 %1，点击“应用节点”生效。").arg(ip), "pending");
             });
@@ -428,6 +446,11 @@ void CdnSettingsPage::setApplyDirty(bool dirty)
 
 void CdnSettingsPage::clearStaleProgress()
 {
+    // 请求仍在进行中（窗口只是隐藏后重新显示）时不得把「正在…」改判成失败
+    // 并解锁按钮，否则用户可以重复发同一请求，真正应答随后又到达。
+    if (m_busy) {
+        return;
+    }
     setCdnBusy(false);
     if (m_testResult != nullptr && m_testResult->text().contains(QStringLiteral("正在"))) {
         setCdnStatus(m_testResult,
@@ -612,6 +635,7 @@ void CdnSettingsPage::refreshControlsEnabled()
 
 void CdnSettingsPage::setCdnBusy(bool busy)
 {
+    m_busy = busy;
     if (m_testPb != nullptr) {
         m_testPb->setEnabled(!busy);
         m_testPb->setText(busy ? tr("测试中…") : tr("测试节点"));

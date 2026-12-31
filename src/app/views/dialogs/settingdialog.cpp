@@ -339,11 +339,9 @@ void SettingDialog::closeEvent(QCloseEvent *event)
         event->ignore();
         return;
     }
-    commitAllPendingEdits();
-    m_settings.setValue(core::kSettingsDialogGeometry, saveGeometry());
-    if (m_tabWidget != nullptr) {
-        m_settings.setValue(core::kSettingsDialogTabIndex, m_tabWidget->currentIndex());
-    }
+    // 提交与几何/页签保存统一收口在 done()：closeEvent 继续走 QDialog 默认
+    // closeEvent → reject() → done()，不在这里重复提交（否则 editingFinished
+    // 与配置写会触发两次）。
     QDialog::closeEvent(event);
 }
 

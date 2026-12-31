@@ -533,7 +533,17 @@ void NotifySettingsPage::commitPlainEdits()
     if (m_plainEditTimer != nullptr) {
         m_plainEditTimer->stop();
     }
-    for (QLineEdit *le : {m_senderLe, m_receiverLe, m_domainLe}) {
+    // 收件人输入框只在不改判错误的前提下静默保存：
+    // 防抖触发的合成 editingFinished 会让 validateReceivers() 在地址打到一半时
+    // 报“格式不正确”。真正校验留给真实失焦（editingFinished）与测试发送。
+    if (m_receiverLe != nullptr) {
+        QStringList receivers;
+        QString invalid;
+        if (parseReceiversInput(m_receiverLe->text(), receivers, invalid)) {
+            m_settings.setValue(core::kEmailNotifyReceiverMailAddress, receivers);
+        }
+    }
+    for (QLineEdit *le : {m_senderLe, m_domainLe}) {
         if (le != nullptr) {
             emit le->editingFinished();
         }

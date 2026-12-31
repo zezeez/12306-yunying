@@ -11,6 +11,7 @@
 class QCheckBox;
 class QComboBox;
 class QLabel;
+class QTimer;
 class QPlainTextEdit;
 class QPushButton;
 class QSpinBox;
@@ -103,6 +104,8 @@ private:
     // updateDnsAddressLocation 用它替代逐条线性扫描（每批位置回包 O(n²) → O(n)）。
     QHash<QString, int> m_ipComboIndex;
     QPlainTextEdit *m_ipEdit = nullptr;
+    QTimer *m_ipSaveTimer = nullptr;
+    bool m_busy = false;
     QPushButton *m_testPb = nullptr;
     QPushButton *m_applyPb = nullptr;
     QLabel *m_summary = nullptr;

@@ -317,7 +317,21 @@ void QueryPanel::appendWidget(QWidget *w)
 {
     m_row->addWidget(w);
     if (w != nullptr) {
-        m_extraWidgets.append(w);
+        m_extraWidgets.append(QPointer<QWidget>(w));
+        // 控件独立销毁时清掉弱引用与菜单项，后续循环解引用不再悬空。
+        connect(w, &QObject::destroyed, this, [this, w]() {
+            for (int i = m_extraWidgets.size() - 1; i >= 0; --i) {
+                if (m_extraWidgets.at(i).isNull()) {
+                    m_extraWidgets.removeAt(i);
+                }
+            }
+            if (QAction *action = m_extraWidgetActions.take(w)) {
+                if (m_moreMenu != nullptr) {
+                    m_moreMenu->removeAction(action);
+                }
+                action->deleteLater();
+            }
+        });
         // L55：窄窗收纳时隐藏了扩展控件，必须在“更多”菜单里提供同等入口。
         if (m_moreMenu != nullptr && !m_extraWidgetActions.contains(w)) {
             if (!m_extraMenuSeparatorAdded) {
@@ -332,11 +346,12 @@ void QueryPanel::appendWidget(QWidget *w)
             QAction *action = m_moreMenu->addAction(label);
             action->setEnabled(w->isEnabled());
             m_extraWidgetActions.insert(w, action);
-            connect(action, &QAction::triggered, this, [w]() {
-                if (w == nullptr || !w->isEnabled()) {
+            connect(action, &QAction::triggered, this, [guard = QPointer<QWidget>(w)]() {
+                QWidget *widget = guard.data();
+                if (widget == nullptr || !widget->isEnabled()) {
                     return;
                 }
-                if (QAbstractButton *b = qobject_cast<QAbstractButton *>(w)) {
+                if (QAbstractButton *b = qobject_cast<QAbstractButton *>(widget)) {
                     b->click();
                 }
             });
@@ -676,7 +691,11 @@ void QueryPanel::updateControlEnabled()
     // 自动刷新开关始终可改：查询慢或抢票中时用户也必须能关掉它。
     m_autoRefreshPb->setEnabled(true);
     m_refreshIntervalCb->setEnabled(true);
-    for (QWidget *w : m_extraWidgets) {
+    for (const QPointer<QWidget> &guard : m_extraWidgets) {
+        QWidget *w = guard.data();
+        if (w == nullptr) {
+            continue;
+        }
         if (w != nullptr) {
             w->setEnabled(enabled);
             // 更多菜单里的扩展入口同步启用态，不出现菜单可点但控件被禁用的分叉。
@@ -818,7 +837,11 @@ void QueryPanel::setCompact(bool compact)
     if (m_refreshHint != nullptr) {
         m_refreshHint->setVisible(true);
     }
-    for (QWidget *w : m_extraWidgets) {
+    for (const QPointer<QWidget> &guard : m_extraWidgets) {
+        QWidget *w = guard.data();
+        if (w == nullptr) {
+            continue;
+        }
         if (w != nullptr) {
             w->setVisible(!compact);
         }
@@ -977,6 +1000,8 @@ void QueryPanel::onSwapClicked()
         || toResolved.status == StationCodeStatus::DirectoryNotReady) {
         updateStationCodes(QString(), QString());
         postLog(_("车站目录尚未加载完成，已交换站名，待目录就绪后解析三字码"));
+        // 站名已变：通知主窗口清空旧路线结果与已选车次，避免"站名新、表格旧"。
+        emit selectionChanged();
         return;
     }
     if (fromResolved.status == StationCodeStatus::Missing) {
@@ -984,6 +1009,7 @@ void QueryPanel::onSwapClicked()
         showValidationError(_("未找到出发站“%1”，请检查站名是否正确").arg(fromName), m_fromLe);
         postLog(_("抱歉，未找到出发站名称为'%1'的站点代码，请检查出发站的站点名称是否正确")
                             .arg(fromName));
+        emit selectionChanged();
         return;
     }
     if (toResolved.status == StationCodeStatus::Missing) {
@@ -991,6 +1017,7 @@ void QueryPanel::onSwapClicked()
         showValidationError(_("未找到到达站“%1”，请检查站名是否正确").arg(toName), m_toLe);
         postLog(_("抱歉，未找到到达站名称为'%1'的站点代码，请检查到达站的站点名称是否正确")
                             .arg(toName));
+        emit selectionChanged();
         return;
     }
 

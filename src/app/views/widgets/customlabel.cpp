@@ -219,11 +219,6 @@ MultiAreaLabel::~MultiAreaLabel()
     // 手动 delete 会与 QObject 父树析构构成 double free。
 }
 
-void MultiAreaLabel::setAreaCount(int c)
-{
-    count = c;
-}
-
 int MultiAreaLabel::areaCount() const
 {
     return count;
