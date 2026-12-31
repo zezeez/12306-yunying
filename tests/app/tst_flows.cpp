@@ -44,7 +44,7 @@ private slots:
     void pendingFixedTimePrewarmsConnection();
     void pendingFixedTimeGrabsWithoutLoginProbe();
     void fixedTimeOptimizeStartsFirstQueryHalfRttEarly();
-    void firstQueryRttStoreSlidingWindowTrimmedMeanAndClears();
+    void firstQueryRttStoreHodgesLehmannAndClears();
     void earlyFixedTimeNotOnSaleRetriesImmediatelyOnce();
     void fixedTimeExpiredNeverStartsGrabbing();
     void stopStationFlowOnlyEmitsIntent();
@@ -568,8 +568,8 @@ void FlowTest::fixedTimeOptimizeStartsFirstQueryHalfRttEarly()
 }
 
 // 首查 RTT 独立统计：只收成功样本，环形缓冲区保留最近 32 次采样，
-// 样本量大于 4 时去掉一个最大值和一个最小值求均值，clear() 后回到无采样。
-void FlowTest::firstQueryRttStoreSlidingWindowTrimmedMeanAndClears()
+// 均值取 Hodges–Lehmann 估计量（两两均值的中位数），clear() 后回到无采样。
+void FlowTest::firstQueryRttStoreHodgesLehmannAndClears()
 {
     app::FirstQueryRttStore store;
     QCOMPARE(store.averageMs(), -1);
@@ -581,25 +581,33 @@ void FlowTest::firstQueryRttStoreSlidingWindowTrimmedMeanAndClears()
     QCOMPARE(store.averageMs(), -1);
     QCOMPARE(store.sampleCount(), 0);
 
+    // 两样本时 HL 退化为中点。
+    store.addSample(100);
+    store.addSample(300);
+    QCOMPARE(store.sampleCount(), 2);
+    QCOMPARE(store.averageMs(), 200);
+
+    // 对称小样本：HL 与算术均值一致。
+    store.clear();
     store.addSample(100);
     store.addSample(200);
-    QCOMPARE(store.averageMs(), 150);
-    QCOMPARE(store.sampleCount(), 2);
-
-    // 样本量 <= 4 不去抖：直接求均值。
     store.addSample(300);
     store.addSample(400);
     QCOMPARE(store.sampleCount(), 4);
     QCOMPARE(store.averageMs(), 250);
-    QCOMPARE(store.averageMs(), (100 + 200 + 300 + 400) / 4);
 
-    // 样本量 > 4 去抖：去掉一个最大 500 与一个最小 100，(1500-100-500)/3 = 300。
-    store.addSample(500);
-    QCOMPARE(store.sampleCount(), 5);
-    QCOMPARE(store.averageMs(), 300);
+    // 单个极端异常值不拉偏：5 个 10 + 1 个 1000，两两和 21 个，
+    // 前 15 个均为 20，中位数仍是 20/2 = 10（算术均值会是 175）。
+    store.clear();
+    for (int i = 0; i < 5; ++i) {
+        store.addSample(10);
+    }
+    store.addSample(1000);
+    QCOMPARE(store.sampleCount(), 6);
+    QCOMPARE(store.averageMs(), 10);
 
     // 环形缓冲区滑动窗口：写满 32 个 100 后再来一个 10000，
-    // 最旧的 100 被覆盖；去掉最大 10000 与最小 100 后均值仍为 100。
+    // 最旧的 100 被覆盖；528 个两两和中 496 个为 200，中位数不变。
     store.clear();
     for (int i = 0; i < app::FirstQueryRttStore::kCapacity; ++i) {
         store.addSample(100);
@@ -609,16 +617,6 @@ void FlowTest::firstQueryRttStoreSlidingWindowTrimmedMeanAndClears()
     store.addSample(10000);
     QCOMPARE(store.sampleCount(), app::FirstQueryRttStore::kCapacity);
     QCOMPARE(store.averageMs(), 100);
-
-    // 重复极值只各去掉一个：32 个 1000 中混入两个 5000，去抖后应包含另一个 5000。
-    store.clear();
-    for (int i = 0; i < app::FirstQueryRttStore::kCapacity - 2; ++i) {
-        store.addSample(1000);
-    }
-    store.addSample(5000);
-    store.addSample(5000);
-    // (30*1000 + 2*5000 - 1000 - 5000) / 30 = 34000 / 30 = 1133。
-    QCOMPARE(store.averageMs(), 1133);
 
     // 切换 CDN 节点/开关 CDN 时清空旧服务器样本。
     store.clear();

@@ -10,18 +10,18 @@ namespace app {
 // 时延估算首查提前量。时延折线图是按时刻/时间段维度的展示数据，不随节点切换
 // 清空；两者各管一份，互不引用。
 //
-// 用环形缓冲区保存最近 kCapacity 次成功采样；样本量大于 kDebounceThreshold 时
-// 去抖计算：去掉一个最大值与一个最小值后求均值，避免个别毛刺样本拉偏首查提前量。
+// 用环形缓冲区保存最近 kCapacity 次成功采样；均值取 Hodges–Lehmann 估计量
+// （所有两两均值 xi<=j 的中位数），崩溃点约 29%、正态效率约 95%，
+// 对个别异常 RTT 的拉偏不敏感。
 class FirstQueryRttStore
 {
 public:
     static constexpr int kCapacity = 32;
-    static constexpr int kDebounceThreshold = 4;
 
     // <=0 表示失败/取消样本，丢弃不入窗。
     void addSample(int milliseconds);
     void clear();
-    // 滑动窗口内的去抖均值（ms），按当前样本实时计算；尚无样本返回 -1。
+    // 滑动窗口内的 Hodges–Lehmann 估计值（ms），按当前样本实时计算；尚无样本返回 -1。
     int averageMs() const;
     int sampleCount() const { return m_count; }
 

@@ -1,5 +1,6 @@
 #include "app/state/first_query_rtt.h"
 
+#include <algorithm>
 #include <QtGlobal>
 
 namespace app {
@@ -27,29 +28,23 @@ int FirstQueryRttStore::averageMs() const
     if (m_count <= 0) {
         return -1;
     }
-    qint64 sum = 0;
-    int minValue = 0;
-    int maxValue = 0;
+    // Hodges–Lehmann：所有两两均值 (xi + xj) / 2（i <= j）的中位数。
+    // 为保持整数运算且避免逐项除法的舍入累积，先存两两和，取中位后再除以 2。
+    constexpr int kMaxPairs = kCapacity * (kCapacity + 1) / 2;
+    qint64 sums[kMaxPairs];
+    int count = 0;
     for (int i = 0; i < m_count; ++i) {
-        const int sample = m_samples[i];
-        sum += sample;
-        if (i == 0) {
-            minValue = sample;
-            maxValue = sample;
-        } else {
-            if (sample < minValue) {
-                minValue = sample;
-            }
-            if (sample > maxValue) {
-                maxValue = sample;
-            }
+        for (int j = i; j < m_count; ++j) {
+            sums[count++] = static_cast<qint64>(m_samples[i]) + m_samples[j];
         }
     }
-    if (m_count <= kDebounceThreshold) {
-        return static_cast<int>(sum / m_count);
+    std::sort(sums, sums + count);
+    const int mid = count / 2;
+    if ((count % 2) == 0) {
+        // 偶数个两两和：取中间两个的均值，即 (a/2 + b/2) / 2 = (a + b) / 4。
+        return static_cast<int>((sums[mid - 1] + sums[mid]) / 4);
     }
-    // 去抖：去掉一个最大值与一个最小值（重复极值只各去掉一个）。
-    return static_cast<int>((sum - minValue - maxValue) / (m_count - 2));
+    return static_cast<int>(sums[mid] / 2);
 }
 
 } // namespace app
