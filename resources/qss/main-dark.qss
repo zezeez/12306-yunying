@@ -360,6 +360,16 @@ ClickLabel, CheckedLabel {
   border: 1px solid transparent;
   border-radius: 4px;
 }
+/* 扫码登录二维码展示位：纯图呈现，点击/悬停/聚焦都不画外框与底色；
+   刷新入口由提示文字链接与刷新按钮承担。 */
+ClickLabel#qrCodeLabel,
+ClickLabel#qrCodeLabel:hover,
+ClickLabel#qrCodeLabel:focus,
+ClickLabel#qrCodeLabel[selected="true"] {
+  border: none;
+  background: transparent;
+  outline: none;
+}
 ClickLabel:hover, CheckedLabel:hover {
   border-color: #8EBDE4;
   background-color: #1D2E3D;

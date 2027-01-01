@@ -7,8 +7,7 @@
 #include "core/domain/login_credentials.h"
 #include "core/domain/literals.h"
 #include "core/config/appconfig.h"
-#include "core/session/sessiondata.h"
-#include "app/views/widgets/completeredit.h"
+#include <utility>
 #include "app/views/widgets/dpiaware.h"
 #include "net/transport/networkexecutor.h"
 #include "net/contracts/iloginservice.h"
@@ -218,9 +217,15 @@ void LoginDialog::setUp()
     tabWidget->addTab(widget, tr("密码登录"));
 
     qrCodeLabel = new ClickLabel;
+    // 专属 objectName：QSS 里对 #qrCodeLabel 关掉外框与悬停/焦点底色，
+    // 二维码以纯图呈现（点击刷新的键盘可达性由 accessibleName 与提示链接兜底）。
+    qrCodeLabel->setObjectName(QStringLiteral("qrCodeLabel"));
     qrCodeLabel->setAccessibleName(tr("登录二维码"));
     qrCodeLabel->setToolTip(tr("点击二维码重新获取"));
     tipsLabel = new QLabel;
+    // 固定展示位边长：二维码图缩放到同一尺寸，图与框一致；
+    // 若不固定，布局会把标签横向拉伸到对话框内容宽，框比图大。
+    qrCodeLabel->setFixedSize(app::ui::kQrCodeDisplaySize, app::ui::kQrCodeDisplaySize);
     qrCodeLabel->setAlignment(Qt::AlignCenter);
     tipsLabel->setAlignment(Qt::AlignCenter);
     tipsLabel->setObjectName(QStringLiteral("qrTips"));
@@ -232,7 +237,9 @@ void LoginDialog::setUp()
         }
     });
     vLayout = new QVBoxLayout;
-    vLayout->addWidget(qrCodeLabel);
+    // 固定尺寸控件必须显式水平居中：默认对齐会把它放在单元格左上角，
+    // 与下方全宽居中的提示文字错位。
+    vLayout->addWidget(qrCodeLabel, 0, Qt::AlignHCenter);
     vLayout->addWidget(tipsLabel);
     // 扫码面板显式刷新入口，失效/拒绝/取消后用户可立即重取二维码。
     qrRefreshPb = new QPushButton(tr("刷新二维码"));
@@ -644,7 +651,6 @@ void LoginDialog::showLoadingQrCode()
     QWidget *widget = tabWidget->widget(1);
     QVBoxLayout *vLayout = static_cast<QVBoxLayout *>(widget->layout());
     QLabel *label = static_cast<QLabel *>(vLayout->itemAt(0)->widget());
-    QLabel *tipsLabel = static_cast<QLabel *>(vLayout->itemAt(1)->widget());
     QMovie *movie = label->movie();
     if (!movie) {
         // 父对象设为 label：QLabel::setMovie 不接管所有权，显式给 parent
@@ -656,6 +662,9 @@ void LoginDialog::showLoadingQrCode()
         movie->stop();
         movie->start();
     }
+    // 清掉上一轮的静态图（失效图/已扫码合成图/二维码原图），确保 movie
+    // 帧真正成为显示内容——带着旧 pixmap 时加载态可能渲染成空白或旧图。
+    label->setPixmap(QPixmap());
     tipsLabel->setText(tr("加载中…"));
     qrCodeLabel->setToolTip(tr("点击二维码重新获取"));
 }
@@ -718,19 +727,31 @@ void LoginDialog::setQrCodeLoading(bool loading)
     }
 }
 
+QPixmap LoginDialog::qrDisplayPixmap() const
+{
+    // 服务端 qr64 接口回包只有几十像素，直接显示既小又与外框不齐。
+    // 统一缩放到展示位边长，并按控件 DPR 生成物理像素，高分屏不发虚。
+    const qreal dpr = devicePixelRatioF();
+    const int target = qRound(app::ui::kQrCodeDisplaySize * dpr);
+    QPixmap out = m_qrBasePixmap.scaled(target, target, Qt::KeepAspectRatio,
+                                       Qt::SmoothTransformation);
+    out.setDevicePixelRatio(dpr);
+    return out;
+}
+
 void LoginDialog::showLoadedQrCode(const core::QrCodePayload &payload)
 {
     if (tabWidget->count() < 2) {
         return;
     }
-    QWidget *widget = tabWidget->widget(1);
-    QVBoxLayout *vLayout = static_cast<QVBoxLayout *>(widget->layout());
-    ClickLabel *label = static_cast<ClickLabel *>(vLayout->itemAt(0)->widget());
-    QLabel *tipsLabel = static_cast<QLabel *>(vLayout->itemAt(1)->widget());
+    // 二维码图与提示文字都是类成员（qrCodeLabel/tipsLabel），直接用成员，
+    // 不再从布局反查局部变量——避免隐藏类成员的 C4458 警告。
     stopLoadingQrCode();
     QPixmap pixMap;
     pixMap.loadFromData(payload.image);
-    label->setPixmap(pixMap);
+    // 留存原图：等待态还原、刷新时复用它重绘展示尺寸。
+    m_qrBasePixmap = std::move(pixMap);
+    qrCodeLabel->setPixmap(qrDisplayPixmap());
     tipsLabel->setTextFormat(Qt::PlainText);
     tipsLabel->setText(tr("打开 12306 APP 扫描二维码"));
     qrCodeLabel->setToolTip(QString());
@@ -754,6 +775,10 @@ void LoginDialog::updateQrCodeStatus(int status)
     // 扫码面板四态（加载/待扫/已扫待确认/失效或失败）各有明确文案与刷新入口。
     switch (status) {
     case 0:
+        // 还原干净的二维码：上一轮可能停在"已扫码"合成图上。
+        if (!m_qrBasePixmap.isNull()) {
+            qrCodeLabel->setPixmap(qrDisplayPixmap());
+        }
         tipsLabel->setTextFormat(Qt::PlainText);
         tipsLabel->setText(tr("等待扫码，请使用 12306 APP 扫描二维码"));
         qrCodeLabel->setToolTip(QString());
@@ -761,14 +786,25 @@ void LoginDialog::updateQrCodeStatus(int status)
             qrRefreshPb->hide();
         }
         break;
-    case 1:
-        // 尚未授权，不能显示"登录成功"图标；保持二维码并只更新提示文字。
+    case 1: {
+        // 已识别暂未授权：与 master 版一致，二维码替换为整版手机确认图，
+        // 提示文字引导用户到手机上确认。等比缩放到展示框尺寸，
+        // 素材 login-success.png 是 132x224 非正方形，居中留边。
+        const qreal dpr = qrCodeLabel->devicePixelRatioF() > 0
+                              ? qrCodeLabel->devicePixelRatioF() : 1.0;
+        const int phys = qRound(app::ui::kQrCodeDisplaySize * dpr);
+        const QPixmap iconSrc(QStringLiteral(":/icon/images/login-success.png"));
+        QPixmap icon = iconSrc.scaled(phys, phys, Qt::KeepAspectRatio,
+                                      Qt::SmoothTransformation);
+        icon.setDevicePixelRatio(dpr);
+        qrCodeLabel->setPixmap(icon);
         tipsLabel->setTextFormat(Qt::PlainText);
         tipsLabel->setText(tr("已扫码，请在 12306 APP 上点击确认"));
         if (qrRefreshPb != nullptr) {
             qrRefreshPb->hide();
         }
         break;
+    }
     case 2:
         // 手机端已授权：停止呈现二维码。停表与推进流程是状态机的事。
         tipsLabel->setTextFormat(Qt::PlainText);
@@ -809,6 +845,10 @@ void LoginDialog::applyLoginFlowState(core::loginflow::LoginFlowState state)
     if (tabWidget->currentIndex() != 1) {
         return;
     }
+    // 失败/取消终态不能再留空白框：放失效图占位（与二维码失效同一视觉语言），
+    // 提示文字与刷新按钮承担具体引导。
+    qrCodeLabel->setPixmap(app::dpiAwarePixmap(
+        QStringLiteral(":/icon/images/qrcode_invalid.png"), qrCodeLabel, 128));
     tipsLabel->setTextFormat(Qt::PlainText);
     tipsLabel->setText(state == core::loginflow::LoginCancelled
                            ? tr("扫码登录已取消，点击“刷新二维码”重试")

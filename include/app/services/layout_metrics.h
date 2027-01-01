@@ -47,6 +47,9 @@ inline constexpr int kFilterDialogHeight = 320;
 inline constexpr int kCdnIpEditMinHeight = 150;
 inline constexpr int kLoginDialogMinWidth = 400;
 inline constexpr int kLoginDialogWidth = 420;
+// 扫码登录二维码展示位边长（逻辑像素）：二维码原图按此尺寸缩放，
+// 保证图与外框一致，不同状态下外框不跳动。
+inline constexpr int kQrCodeDisplaySize = 200;
 inline constexpr int kTrainNoListMinWidth = 300;
 
 // 控件最小高度/宽度

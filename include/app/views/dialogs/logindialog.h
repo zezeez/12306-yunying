@@ -83,6 +83,12 @@ public:
     ClickLabel *qrCodeLabel;
     QLabel *tipsLabel;
     QPushButton *qrRefreshPb = nullptr;
+    // 最近一次取到的二维码原图（服务端回包原样）。"已扫码"态在它上面合成
+    // 遮罩与确认图标；等待扫码/刷新状态时也用它还原干净的二维码。
+    QPixmap m_qrBasePixmap;
+    // 把原图缩放到 kQrCodeDisplaySize 的统一展示尺寸（按控件 DPR 取图），
+    // 保证二维码正好填满固定边长的展示框且高分屏不发虚。
+    QPixmap qrDisplayPixmap() const;
     QLabel *remindLabel1;
     QLabel *remindLabel2;
     QPushButton *loginPb;
