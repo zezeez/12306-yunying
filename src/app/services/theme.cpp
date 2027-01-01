@@ -34,7 +34,7 @@ const ColorPair kColorTable[] = {
     {"#274B6D", "#C9D6E4"}, // Text
     {"#16568C", "#C9D6E4"}, // InputText
     {"#EAF3FC", "#2A3340"}, // Button
-    {"#EEF1F4", "#222932"}, // DisabledBg
+    {"#E7ECF1", "#2C3845"}, // DisabledBg（与 main.qss 禁用底同源）
     {"#5B6B7C", "#8A97A8"}, // DisabledText
     {"#F6F9FC", "#1A212B"}, // AlternateBase
     {"#2470B3", "#2E6CA8"}, // Highlight

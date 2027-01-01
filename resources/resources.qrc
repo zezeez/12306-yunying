@@ -32,6 +32,9 @@
         <file>images/unchoosed_seat@2x.png</file>
         <file>images/yy.png</file>
         <file>images/selected.svg</file>
+        <file>images/indicator_check.svg</file>
+        <file>images/indicator_dot.svg</file>
+        <file>images/indicator_minus.svg</file>
         <file>images/bank_gsyh.png</file>
         <file>images/bank_jsyh.png</file>
         <file>images/bank_jtyh.png</file>
@@ -58,6 +61,12 @@
         <file>images/arrow_right_small_hover.png</file>
         <file>images/arrow_drop_up@14px.png</file>
         <file>images/arrow_drop_down@14px.png</file>
+        <file>images/arrow_drop_up_dark.svg</file>
+        <file>images/arrow_drop_down_dark.svg</file>
+        <file>images/arrow_drop_up_disabled.svg</file>
+        <file>images/arrow_drop_down_disabled.svg</file>
+        <file>images/arrow_drop_up_disabled_dark.svg</file>
+        <file>images/arrow_drop_down_disabled_dark.svg</file>
         <file>images/double_arrow_left.png</file>
         <file>images/double_arrow_left@2x.png</file>
         <file>images/double_arrow_right.png</file>

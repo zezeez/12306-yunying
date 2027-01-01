@@ -26,6 +26,55 @@ QCheckBox:disabled, QRadioButton:disabled {
   color: #8A97A8;
 }
 
+/* 单选 / 多选指示器：Fusion 默认框线在暗色下与深底几乎融为一体（#4A5B6E on #1F2933
+   < 2.2:1），所以显式画框：未选描边用中灰蓝，在浅色白底与暗色卡底上均 >= 3:1；
+   选中填品牌蓝并叠加白勾/白点，选中描边经生成器映射为亮蓝，暗色下同样醒目。 */
+QCheckBox::indicator,
+QRadioButton::indicator {
+  width: 14px;
+  height: 14px;
+  border: 1px solid #7C94AE;
+  background: #1F2933;
+}
+QCheckBox::indicator {
+  border-radius: 3px;
+}
+QRadioButton::indicator {
+  border-radius: 7px;
+}
+QCheckBox::indicator:hover,
+QRadioButton::indicator:hover {
+  border-color: #3E86C8;
+  background: #1C2735;
+}
+QCheckBox::indicator:disabled,
+QRadioButton::indicator:disabled {
+  border-color: #46576B;
+  background: #2C3845;
+}
+QCheckBox::indicator:checked,
+QRadioButton::indicator:checked {
+  border-color: #4A90D9;
+  background: #2470B3;
+}
+QCheckBox::indicator:checked {
+  image: url(":/icon/images/indicator_check.svg");
+}
+/* 三态全选框的“部分选中”：与选中同底但用减号，避免退回未选中外观。 */
+QCheckBox::indicator:indeterminate {
+  border-color: #4A90D9;
+  background: #2470B3;
+  image: url(":/icon/images/indicator_minus.svg");
+}
+QRadioButton::indicator:checked {
+  image: url(":/icon/images/indicator_dot.svg");
+}
+QCheckBox::indicator:checked:disabled,
+QRadioButton::indicator:checked:disabled {
+  border-color: #2C3742;
+  background: #28323D;
+}
+
 /* ---------- 顶栏 / 查询条 / 抢票清单 ---------- */
 
 QWidget#topBar {
@@ -198,8 +247,8 @@ QPushButton:default {
   font-weight: 600;
 }
 QPushButton:disabled {
-  background-color: #222932;
-  border-color: #28313C;
+  background-color: #2C3845;
+  border-color: #46576B;
   color: #8A97A8;
 }
 
@@ -293,9 +342,9 @@ QPushButton#secondaryButton:pressed {
   background-color: #24384C;
 }
 QPushButton#secondaryButton:disabled {
-  background-color: #222932;
+  background-color: #2C3845;
   color: #8A97A8;
-  border-color: #28313C;
+  border-color: #46576B;
 }
 QPushButton#secondaryButton:focus {
   border-color: #3E86C8;
@@ -348,8 +397,8 @@ QToolButton:checked {
 }
 QToolButton:disabled,
 QToolButton:checked:disabled {
-  background-color: #222932;
-  border-color: #28313C;
+  background-color: #2C3845;
+  border-color: #46576B;
   color: #8A97A8;
 }
 
@@ -366,7 +415,7 @@ QToolButton#headerMoreButton::menu-indicator {
   right: 5px;
   width: 12px;
   height: 12px;
-  image: url(":/icon/images/arrow_drop_down@14px.png");
+  image: url(":/icon/images/arrow_drop_down_dark.svg");
 }
 
 QLineEdit {
@@ -392,17 +441,19 @@ QLineEdit:focus:enabled {
     border-color: #3E86C8;
 }
 QLineEdit:disabled {
-    background-color: #222932;
+    background-color: #2C3845;
     color: #8A97A8;
-    border-color: #28313C;
+    border-color: #46576B;
 }
 
 QLineEdit[echoMode="2"] {
   lineedit-password-character: 9679;
 }
 
+/* 只读输入框（如自定义提示音乐路径）与普通输入框同底；必须写十六进制色，
+   暗色生成器只映射 #RRGGBB，命名色 white 会在暗色主题里残留白底。 */
 QLineEdit:read-only {
-  background: white;
+  background: #1F2933;
 }
 
 /* ---------- 输入控件家族：日期 / 时间 / 下拉 / 数字 ----------
@@ -435,11 +486,13 @@ QDateEdit:focus, QComboBox:focus, QSpinBox:focus, QDateTimeEdit:focus {
   border-color: #3E86C8;
 }
 
+/* 禁用态：底色/描边要比卡片底退后一层，但仍得看得出控件边界。
+   暗色下映射为底 #2C3845 / 描边 #46576B（卡片底 #1F2933），不再与卡片融为一体。 */
 QDateEdit:disabled, QComboBox:disabled,
 QSpinBox:disabled, QDateTimeEdit:disabled {
-  background-color: #222932;
+  background-color: #2C3845;
   color: #8A97A8;
-  border-color: #28313C;
+  border-color: #46576B;
 }
 
 /* 下拉弹出项沿用同一套浅蓝描边白底，不用系统默认的蓝底白字。 */
@@ -479,14 +532,25 @@ QSpinBox::down-button, QDateTimeEdit::down-button { subcontrol-position: bottom 
 
 QComboBox::down-arrow, QDateEdit::down-arrow,
 QSpinBox::down-arrow, QDateTimeEdit::down-arrow {
-  image: url(":/icon/images/arrow_drop_down@14px.png");
+  image: url(":/icon/images/arrow_drop_down_dark.svg");
   width: 10px;
   height: 10px;
 }
 QSpinBox::up-arrow, QDateTimeEdit::up-arrow {
-  image: url(":/icon/images/arrow_drop_up@14px.png");
+  image: url(":/icon/images/arrow_drop_up_dark.svg");
   width: 10px;
   height: 10px;
+}
+/* 禁用态箭头换成更淡的专用图标：既与可用态箭头区分开，又能看出这里是步进/下拉框。
+   :off 同时覆盖到量程端点（上/下按钮被 Qt 置为不可用）的情形。 */
+QComboBox::down-arrow:disabled, QDateEdit::down-arrow:disabled,
+QSpinBox::down-arrow:disabled, QDateTimeEdit::down-arrow:disabled,
+QComboBox::down-arrow:off, QSpinBox::down-arrow:off, QDateTimeEdit::down-arrow:off {
+  image: url(":/icon/images/arrow_drop_down_disabled_dark.svg");
+}
+QSpinBox::up-arrow:disabled, QDateTimeEdit::up-arrow:disabled,
+QSpinBox::up-arrow:off, QDateTimeEdit::up-arrow:off {
+  image: url(":/icon/images/arrow_drop_up_disabled_dark.svg");
 }
 
 QTableView {
@@ -908,7 +972,7 @@ QCalendarWidget QToolButton#qt_calendar_monthbutton::menu-indicator {
     right: 4px;
     width: 12px;
     height: 12px;
-    image: url(":/icon/images/arrow_drop_down@14px.png");
+    image: url(":/icon/images/arrow_drop_down_dark.svg");
 }
 QCalendarWidget QHeaderView::section {
     background: #212A35;
@@ -1049,8 +1113,8 @@ QPushButton#chipButton:focus {
 }
 QPushButton#chipButton:disabled,
 QPushButton#chipButton:checked:disabled {
-    background: #222932;
-    border-color: #28313C;
+    background: #2C3845;
+    border-color: #46576B;
     color: #8A97A8;
 }
 
@@ -1081,13 +1145,13 @@ QPushButton#displayToggle:checked:focus {
     border: 2px solid #8FC1EE;
 }
 QPushButton#displayToggle:disabled {
-    background: #222932;
-    border-color: #28313C;
+    background: #2C3845;
+    border-color: #46576B;
     color: #8A97A8;
 }
 QPushButton#displayToggle:checked:disabled {
-    background: #222932;
-    border-color: #28313C;
+    background: #2C3845;
+    border-color: #46576B;
     color: #8A97A8;
 }
 

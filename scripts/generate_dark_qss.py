@@ -31,7 +31,7 @@ BG_MAP = {
     "#F6F9FC": "#1A212B",  # 斑马行
     "#F1F5FA": "#1B222D",  # 查询条
     "#EDF3F9": "#212A35",  # 停靠标题/导航条
-    "#EEF1F4": "#222932",  # 禁用底
+    "#E7ECF1": "#2C3845",  # 禁用底（与卡片 #1F2933 拉开层次，禁用框不再融进背景）
     "#EAF3FC": "#1D2E3D",  # 浅蓝信息底
     "#D7EAFB": "#24384C",  # 悬停浅蓝
     "#FEF2F2": "#331F1E",  # 错误浅底
@@ -60,7 +60,7 @@ BG_MAP = {
     "#991B1B": "#4E1717",
     "#7F1D1D": "#421313",
     "#154D7D": "#2C5170",
-    "#DCE2E8": "#28313C",
+    "#A9BACB": "#46576B",  # 禁用描边（可见但弱于可用态 #4A5B6E 在卡片上的观感）
     "#DC2626": "#7A1F1F",
     "#EDF3F9": "#212A35",
     "#E3E8EF": "#232B35",  # 分隔条/把柄底
@@ -121,7 +121,7 @@ BORDER_MAP = {
     "#2470B3": "#4A90D9",
     "#1A5E99": "#3D7FC0",
     "#154D7D": "#2C5170",
-    "#DCE2E8": "#28313C",
+    "#A9BACB": "#46576B",  # 禁用描边（可见但弱于可用态 #4A5B6E 在卡片上的观感）
     "#FDE68A": "#8A6D1A",
     "#EEB9B9": "#8C4A47",
     "#FECACA": "#8C4A47",
@@ -143,6 +143,16 @@ SELECTION_FG_MAP = {
     "#10263A": "#E6EDF4",
     "#123B6D": "#E6EDF4",
     "#B91C1C": "#F28B82",
+}
+
+# ---------------- 资源（url） ----------------
+# 深灰小三角图标在暗底上对比不足（上下步进/下拉箭头几乎看不清），
+# 生成暗色时换成浅色 SVG 版本；浅色 main.qss 保持原图不动。
+DARK_URL_MAP = {
+    ":/icon/images/arrow_drop_up@14px.png": ":/icon/images/arrow_drop_up_dark.svg",
+    ":/icon/images/arrow_drop_down@14px.png": ":/icon/images/arrow_drop_down_dark.svg",
+    ":/icon/images/arrow_drop_up_disabled.svg": ":/icon/images/arrow_drop_up_disabled_dark.svg",
+    ":/icon/images/arrow_drop_down_disabled.svg": ":/icon/images/arrow_drop_down_disabled_dark.svg",
 }
 
 PROP_DISPATCH = {
@@ -182,6 +192,8 @@ def map_declaration(match: re.Match) -> str:
 def generate() -> str:
     text = LIGHT.read_text(encoding="utf-8")
     text = re.sub(r"([a-z-]+)\s*:\s*([^;{}]*);", map_declaration, text)
+    for light_url, dark_url in DARK_URL_MAP.items():
+        text = text.replace(light_url, dark_url)
     # 头部说明替换为暗色令牌注释
     header = re.compile(r"^/\*.*?\*/", re.S)
     dark_header = """/* 云映暗色主题：由 scripts/generate_dark_qss.py 从浅色 main.qss 生成
