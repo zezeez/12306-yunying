@@ -49,7 +49,7 @@ OrderFlowService::OrderFlowService(HttpTransport &http, NetMetrics &metrics, cor
 OrderFlowService::~OrderFlowService() = default;
 
 void OrderFlowService::setConfigProvider(
-    std::function<std::shared_ptr<const ConfigData>()> provider)
+    const std::function<std::shared_ptr<const ConfigData>()> &provider)
 {
     m_order.setConfigProvider(provider);
     m_candidate.setConfigProvider(provider);

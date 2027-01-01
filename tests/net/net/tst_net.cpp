@@ -184,7 +184,7 @@ private slots:
 // ConfigData"的兜底（那会让空日期/空站点码的请求悄悄发出去）。单测显式注入
 // 一份快照：默认 ConfigData 即可；需要特定配置值的用例自行替换。
 static net::NetworkStack::ConfigProvider testConfigProvider(
-    net::ProtocolClient::ConfigSnapshot snapshot = std::make_shared<const ConfigData>())
+    const net::ProtocolClient::ConfigSnapshot &snapshot = std::make_shared<const ConfigData>())
 {
     return [snapshot]() { return snapshot; };
 }

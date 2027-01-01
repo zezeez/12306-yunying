@@ -329,7 +329,7 @@ void PayClient::cancelManualPayQuery()
 }
 
 void PayClient::sendPayRequest(net::http::HttpRequest request,
-                               std::function<void(QNetworkReply *)> handler)
+                               const std::function<void(QNetworkReply *)> &handler)
 {
     const quint64 serial = m_manualPayRound.value();
     if (!request.handle) {

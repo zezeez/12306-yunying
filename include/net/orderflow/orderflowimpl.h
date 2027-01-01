@@ -37,7 +37,8 @@ public:
     ~OrderFlowService() override;
 
     // 组合根把"取已发布配置快照"的回调注入到两个控制器。
-    void setConfigProvider(std::function<std::shared_ptr<const ConfigData>()> provider);
+    void setConfigProvider(
+        const std::function<std::shared_ptr<const ConfigData>()> &provider);
 
     // 界面直接驱动的入口：选人/选候补车次、一条命令启动购票、候选进队、停止流程。
     // 其余方法（请求、回调、状态迁移）只给控制器用。

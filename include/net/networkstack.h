@@ -94,7 +94,7 @@ public:
     // messages 是展示层文案：由组合根（app/main.cpp）注入。
     // net 层只描述事实（选了哪趟车、哪个席别、余票多少），措辞在 app。
     explicit NetworkStack(core::LogBus &logBus, net::PresentationMessages messages = {},
-                          ConfigProvider configProvider = {},
+                          const ConfigProvider &configProvider = {},
                           std::function<bool()> beforePostHook = {},
                           QObject *parent = nullptr);
     // 必须在所属线程（构造线程）析构；否则直接 abort（release 也生效）。

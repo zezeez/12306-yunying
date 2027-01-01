@@ -523,11 +523,11 @@ void UpgradeManager::doUpgrade(const QString &fileName)
     if (m_previousDirName.isEmpty()) {
         // 首次升级时指针从未种子化，回滚保护会静默失效并污染后续回滚目标。
         // 以当前运行目录（版本化兄弟布局）或安装根下现有版本目录补种指针。
-        const QString appDir = QDir(QCoreApplication::applicationDirPath()).absolutePath();
+        const QString runningDir = QDir(QCoreApplication::applicationDirPath()).absolutePath();
         const QString rootAbs = QDir(root).absolutePath();
-        if (appDir.compare(rootAbs, Qt::CaseInsensitive) != 0 &&
-            appDir.startsWith(rootAbs + QLatin1Char('/'), Qt::CaseInsensitive)) {
-            m_previousDirName = QDir(appDir).dirName();
+        if (runningDir.compare(rootAbs, Qt::CaseInsensitive) != 0 &&
+            runningDir.startsWith(rootAbs + QLatin1Char('/'), Qt::CaseInsensitive)) {
+            m_previousDirName = QDir(runningDir).dirName();
         } else {
             QStringList existing = QDir(root).entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
             existing.removeAll(QStringLiteral("staging"));

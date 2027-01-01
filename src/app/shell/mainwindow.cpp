@@ -840,8 +840,7 @@ void MainWindow::connectServiceEvents()
     selltimeDialog->wireServiceEvents();
     settingDialog->wireServiceEvents();
     connect(m_metrics, &NetMetrics::statisticsUpdated, this, [this](const QVector<int> &values) {
-        QVector<int> copy = values;
-        statChart->update(copy);
+        statChart->update(values);
     }, Qt::QueuedConnection);
     connect(m_metrics, &NetMetrics::delayUpdated,
             delayChart, &LineChartView::update, Qt::QueuedConnection);

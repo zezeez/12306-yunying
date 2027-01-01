@@ -61,7 +61,13 @@ StationUsageStore::StationUsageStore(const QString& settingsPath)
 StationUsageStore::~StationUsageStore()
 {
     // 正常退出时定时器可能还没到点：析构兜底提交，避免丢掉最后几次选站。
-    commitNow();
+    // 析构默认 noexcept，兜底写盘不得把异常带出析构导致 terminate。
+    try {
+        commitNow();
+    } catch (...) {
+        // 保留脏标记：兜底写盘失败不向外抛，退出时最多丢掉最后一次选站记录。
+        m_dirty = true;
+    }
 }
 
 void StationUsageStore::record(const QByteArray &stationNameUtf8)

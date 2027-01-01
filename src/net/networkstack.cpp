@@ -46,7 +46,7 @@
 namespace net {
 
 NetworkStack::NetworkStack(core::LogBus &logBus, net::PresentationMessages messages,
-                           ConfigProvider configProvider,
+                           const ConfigProvider &configProvider,
                            std::function<bool()> beforePostHook,
                            QObject *parent)
     : QObject(parent)
@@ -315,7 +315,7 @@ void NetworkStack::testCdnNodes(const QString &ipText,
         return;
     }
     if (m_cdnCoordinator) {
-        m_cdnCoordinator->testNodes(ipText, std::move(done));
+        m_cdnCoordinator->testNodes(ipText, done);
     }
 }
 

@@ -285,7 +285,7 @@ void Controller::clearStartTimeout()
     }
 }
 
-void Controller::scheduleStartTimeout(QProcess *process, int generation)
+void Controller::scheduleStartTimeout(QProcess *process, std::uint64_t generation)
 {
     clearStartTimeout();
     if (m_startTimer == nullptr || process == nullptr) {
@@ -322,7 +322,7 @@ void Controller::finalizeProcess(const QPointer<QProcess> &process)
     process->deleteLater();
 }
 
-void Controller::onProcessFinished(QProcess *process, int generation)
+void Controller::onProcessFinished(QProcess *process, std::uint64_t generation)
 {
     // 报告点名的缺陷：旧进程晚退时不得改写新代理的 runtime。
     if (!m_generation.isCurrent(generation) || process != m_process) {
@@ -347,7 +347,7 @@ void Controller::onProcessFinished(QProcess *process, int generation)
     startPendingConfig();
 }
 
-void Controller::onTerminatedFinished(QPointer<QProcess> process,
+void Controller::onTerminatedFinished(const QPointer<QProcess> &process,
                                       const std::shared_ptr<bool> &restartScheduled,
                                       bool fromKillFallback)
 {

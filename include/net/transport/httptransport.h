@@ -107,7 +107,7 @@ private:
     // QFile::remove 失败，留下半截包。
     static NetworkAdapter::ReplyHandler withFileFinalizer(
         const NetworkAdapter::ReplyHandler &handler,
-        std::shared_ptr<QPointer<net::LimitedFileWriter>> writer);
+        const std::shared_ptr<QPointer<net::LimitedFileWriter>> &writer);
 
     NetworkAdapter networkAdapter;
     core::flow::SingleFlight m_bootstrap;

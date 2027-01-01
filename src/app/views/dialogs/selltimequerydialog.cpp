@@ -160,7 +160,7 @@ void SellTimeQueryDialog::queryScName()
         finishQuery(tr("查询超时，请检查网络后重试"), generation);
     });
     m_queryTimer->start();
-    const QString code = staCode;
+    const QString &code = staCode;
     m_executor->post([query = m_query, code, generation]() {
         query->queryScName(code, generation);
     });

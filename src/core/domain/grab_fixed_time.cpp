@@ -21,7 +21,7 @@ QDate dateOfNextYear(const QDate &date)
 
 QString normalizeGrabTicketDate(const QString &stored, const QDate &today)
 {
-    const QString text = stored.trimmed();
+    QString text = stored.trimmed();
     if (text.isEmpty() || text == QStringLiteral("0")) {
         return today.addDays(1).toString(QLatin1String(kStorageFormat));
     }

@@ -62,7 +62,7 @@ CandidateEvent CandidateFlowController::processDiffDateTicketReply(QNetworkReply
     const QJsonObject data = top.value(QStringLiteral("data")).toObject();
     const bool status = top.value(QStringLiteral("status")).toBool();
     // 请求时带了哪个日期，这里就用哪个日期，不再从 URL 反推
-    const QString date = reqDate;
+    const QString &date = reqDate;
 
     QStringList rawLines;
     const QJsonArray resultArray = data.value(_("result")).toArray();

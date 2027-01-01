@@ -612,19 +612,19 @@ void SimpleSmtpEmail::connectToHost()
     sslSocket->connectToHostEncrypted(host, port);
 }
 
-void SimpleSmtpEmail::setHost(const QString &host)
+void SimpleSmtpEmail::setHost(const QString &newHost)
 {
-    this->host = host;
+    this->host = newHost;
 }
 
-void SimpleSmtpEmail::setPort(qint16 port)
+void SimpleSmtpEmail::setPort(qint16 newPort)
 {
-    this->port = port;
+    this->port = newPort;
 }
 
-void SimpleSmtpEmail::setSsl(bool ssl)
+void SimpleSmtpEmail::setSsl(bool enabled)
 {
-    this->ssl = ssl;
+    this->ssl = enabled;
 }
 
 void SimpleSmtpEmail::disconnect()
@@ -673,12 +673,12 @@ void SimpleSmtpEmail::readyRead()
     rxBuffer.append(sslSocket->readAll());
     std::string reply;
     while (takeCompleteReply(reply)) {
-        std::pair<enum SMTPSTATUS, std::string> status;
+        std::pair<enum SMTPSTATUS, std::string> replyStatus;
         std::string error;
-        status = smtpProtocolRun(reply, error);
+        replyStatus = smtpProtocolRun(reply, error);
 
-        if (!status.second.empty()) {
-            sslSocket->write(QByteArray::fromStdString(status.second));
+        if (!replyStatus.second.empty()) {
+            sslSocket->write(QByteArray::fromStdString(replyStatus.second));
         }
 
         if (!error.empty()) {
@@ -695,7 +695,7 @@ void SimpleSmtpEmail::readyRead()
                                      .arg(errDetail, QString::fromStdString(error)));
             return;
         }
-        if (status.first == EEND) {
+        if (replyStatus.first == EEND) {
             bool success = mailSuccess();
             if (success) {
                 // 会话有了结论：之后服务器断开不再被当成失败。

@@ -103,7 +103,7 @@ QNetworkReply *HttpTransport::send(const net::http::HttpRequest &request,
 
 NetworkAdapter::ReplyHandler HttpTransport::withFileFinalizer(
     const NetworkAdapter::ReplyHandler &handler,
-    std::shared_ptr<QPointer<net::LimitedFileWriter>> writer)
+    const std::shared_ptr<QPointer<net::LimitedFileWriter>> &writer)
 {
     return [handler, writer](QNetworkReply *reply) {
         if (writer && *writer) {

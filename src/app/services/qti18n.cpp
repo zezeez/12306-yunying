@@ -78,8 +78,7 @@ bool installQtChineseTranslator(QApplication &app, core::LogBus &logBus)
         return false;
     }
     translator->setParent(&app);
-    app.installTranslator(translator.get());
-    translator.release();
+    app.installTranslator(translator.release());
     return true;
 }
 

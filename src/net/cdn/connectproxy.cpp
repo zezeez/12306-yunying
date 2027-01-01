@@ -136,7 +136,8 @@ private:
             tunnel->pending.append(client->readAll());
             const int headerEnd = static_cast<int>(tunnel->pending.indexOf("\r\n\r\n"));
             // 无论头是否完整，先按头的实际长度限流；头未结束时也不能无限攒。
-            const int headerBytes = headerEnd < 0 ? tunnel->pending.size() : headerEnd + 4;
+            const qsizetype headerBytes =
+                headerEnd < 0 ? tunnel->pending.size() : static_cast<qsizetype>(headerEnd) + 4;
             if (headerBytes > kMaxHeaderBytes) {
                 reject(tunnel, "HTTP/1.1 431 Request Header Fields Too Large\r\n\r\n");
                 return;

@@ -87,7 +87,7 @@ bool parseSetCommand(const QString &line, quint16 *port, QStringList *addresses)
     if (parts.size() < 2) {
         return false;
     }
-    const QString portText = parts.at(1);
+    const QString &portText = parts.at(1);
     if (portText == QLatin1String("-")) {
         *port = 0;  // 沿用当前端口
     } else {

@@ -99,8 +99,8 @@ SeatDialog::SeatDialog(QWidget *parent) :
         vlayout->addWidget(seatVCL[i]);
         hlayout1->addLayout(vlayout);
         if (i == 2) {
-            QLabel *label = new QLabel(tr("过道"));
-            hlayout1->addWidget(label);
+            QLabel *aisleLabel = new QLabel(tr("过道"));
+            hlayout1->addWidget(aisleLabel);
         }
     }
     label = new QLabel(tr("窗"));
@@ -133,8 +133,8 @@ SeatDialog::SeatDialog(QWidget *parent) :
         vlayout->addWidget(seatVCL[i + 5]);
         hlayout2->addLayout(vlayout);
         if (i == 2) {
-            QLabel *label = new QLabel(tr("过道"));
-            hlayout2->addWidget(label);
+            QLabel *aisleLabel = new QLabel(tr("过道"));
+            hlayout2->addWidget(aisleLabel);
         }
     }
     label = new QLabel(tr("窗"));

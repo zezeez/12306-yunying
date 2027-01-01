@@ -199,7 +199,7 @@ void ConfigCoordinator::applyConfig(bool enabled, int port, const QString &ipTex
 }
 
 void ConfigCoordinator::testNodes(const QString &ipText,
-                                  std::function<void(QStringList, QStringList)> done)
+                                  const std::function<void(QStringList, QStringList)> &done)
 {
     if (!done) {
         return;

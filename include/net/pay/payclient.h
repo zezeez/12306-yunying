@@ -125,7 +125,7 @@ private:
     core::flow::RoundToken m_manualPayRound;
     net::http::RequestHandlePtr m_activePayHandle;
     void sendPayRequest(net::http::HttpRequest request,
-                        std::function<void(QNetworkReply *)> handler);
+                        const std::function<void(QNetworkReply *)> &handler);
 };
 
 #endif // NET_PAYCLIENT_H

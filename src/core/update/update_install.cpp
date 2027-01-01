@@ -175,7 +175,7 @@ bool isStrictlyBelow(const QString &root, const QString &path)
 // 再把剩余的目录名逐段挂回去。这样落地前的暂存目录/目标目录也能做检查。
 QString canonicalizeCandidate(const QString &candidate)
 {
-    const QString direct = QFileInfo(candidate).canonicalFilePath();
+    QString direct = QFileInfo(candidate).canonicalFilePath();
     if (!direct.isEmpty()) {
         return direct;
     }

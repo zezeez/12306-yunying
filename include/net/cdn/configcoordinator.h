@@ -46,7 +46,7 @@ public:
     void applyConfig(bool enabled, int port, const QString &ipText,
                      std::function<void(const CdnApplyResult &)> done);
     void testNodes(const QString &ipText,
-                   std::function<void(QStringList, QStringList)> done);
+                   const std::function<void(QStringList, QStringList)> &done);
     void cancelTests();
     void resolveAddresses(std::function<void(QStringList)> done,
                           const CdnDnsQuery &query = {});

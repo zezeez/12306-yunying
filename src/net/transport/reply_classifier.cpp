@@ -131,7 +131,7 @@ core::ReplyResult ReplyClassifier::parseJson(QNetworkReply *reply, QVariantMap &
         return check;
     }
     QJsonDocument jsonDoc;
-    const core::ReplyResult result = classifyJsonBody(reply, check, jsonDoc, varMap);
+    core::ReplyResult result = classifyJsonBody(reply, check, jsonDoc, varMap);
     if (!result.isOk()) {
         return result;
     }
@@ -146,7 +146,7 @@ core::ReplyResult ReplyClassifier::parseJsonDocument(QNetworkReply *reply, QJson
     if (!check.isOk()) {
         return check;
     }
-    const core::ReplyResult result = classifyJsonBody(reply, check, doc, varMap);
+    core::ReplyResult result = classifyJsonBody(reply, check, doc, varMap);
     if (!result.isOk()) {
         return result;
     }

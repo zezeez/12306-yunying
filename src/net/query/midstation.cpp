@@ -153,7 +153,7 @@ int MidTrainQuery::queryTrain(const core::TrainIdentifyKey &trainKey)
 }
 
 void MidTrainQuery::queryTrainStopStationReply(QNetworkReply *reply,
-                                               core::TrainIdentifyKey trainKey,
+                                               const core::TrainIdentifyKey &trainKey,
                                                quint64 generation)
 {
     // 代次不符 = stop/reset 后的迟到回包，整条丢弃。
@@ -266,7 +266,7 @@ void MidTrainQuery::queryStationTicket()
 }
 
 void MidTrainQuery::queryStationTicketReply(QNetworkReply *reply,
-                                            QPair<QString, QString> station,
+                                            const QPair<QString, QString> &station,
                                             quint64 generation)
 {
     // 代次不符 = 迟到回包，丢弃。

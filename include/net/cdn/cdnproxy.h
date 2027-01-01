@@ -170,10 +170,10 @@ private:
     int exitCodeOf(QProcess *process) const;
     // 事件驱动终止：terminate 后靠 finished / 超时兜底 kill，绝不在网络线程 waitFor*。
     void terminateProcess();
-    void onProcessFinished(QProcess *process, int generation);
+    void onProcessFinished(QProcess *process, std::uint64_t generation);
     // 旧进程终止完成（finished 或 kill 兜底）的统一收口：回收对象、回到 Idle、
     // 再启动待应用配置。restartScheduled 防止同一进程重复触发。
-    void onTerminatedFinished(QPointer<QProcess> process,
+    void onTerminatedFinished(const QPointer<QProcess> &process,
                               const std::shared_ptr<bool> &restartScheduled,
                               bool fromKillFallback = false);
     // kill 后轮询确认进程真正退出再收口，避免 deleteLater 触发
@@ -188,7 +188,7 @@ private:
     void sendConfigToChild(const Config &config);
     // 只允许从 Idle（无旧进程）或旧进程 finished 后调用；入口断言 m_process 为空。
     void startPendingConfig();
-    void scheduleStartTimeout(QProcess *process, int generation);
+    void scheduleStartTimeout(QProcess *process, std::uint64_t generation);
     void clearStartTimeout();
 
     Runtime &m_runtime;

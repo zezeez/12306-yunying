@@ -71,14 +71,14 @@ private:
     // 回包按值携带请求时的身份与代次；迟到回包（代次不符）直接丢弃，
     // 不再读共享 m_currentTrain / m_currentStation 解释，避免站序错配。
     void queryTrainStopStationReply(QNetworkReply *reply,
-                                    core::TrainIdentifyKey trainKey, quint64 generation);
+                                    const core::TrainIdentifyKey &trainKey, quint64 generation);
     int onStopStationReply(const QVariantMap &data, const core::TrainIdentifyKey &trainKey);
 
     int initStations(const QString &trainCode, const QVector<QString> &stations,
                      const QString &midName, const QString &midCode);
     void queryStationTicket();
     void queryStationTicketReply(QNetworkReply *reply,
-                                 QPair<QString, QString> station, quint64 generation);
+                                 const QPair<QString, QString> &station, quint64 generation);
     int onStationTicketReply(const QVariantMap &data, net::MidStationNotice &notice,
                              const QPair<QString, QString> &station);
 

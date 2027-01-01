@@ -298,7 +298,7 @@ void NotificationService::reportDelivery(const QString &channel, bool success,
                     success ? core::LogBus::LevelInfo : core::LogBus::LevelError);
     }
     // 只汇总本轮出票窗口实际发起且尚未收口的渠道；窗口内测试发送不再被误报。
-    if (m_ticketedDelivery && m_ticketedChannels.remove(channel) > 0) {
+    if (m_ticketedDelivery && m_ticketedChannels.remove(channel)) {
         emit deliveryResult(channel, success, message, true);
         if (m_ticketedChannels.isEmpty()) {
             m_ticketedDelivery = false;

@@ -172,7 +172,7 @@ QByteArray makeAddressResponse(quint16 id, const QString &name,
     put16(1);               // QCLASS IN
     // answers：用压缩指针 0xC 指向 question 起始处
     for (const QString &addr : ipv4) {
-        p.append(char(0xC0));
+        p.append(static_cast<char>(0xC0));
         p.append(char(0x0C));
         put16(1);           // TYPE A
         put16(1);           // CLASS IN
@@ -184,7 +184,7 @@ QByteArray makeAddressResponse(quint16 id, const QString &name,
         }
     }
     for (const QByteArray &addr : ipv6) {
-        p.append(char(0xC0));
+        p.append(static_cast<char>(0xC0));
         p.append(char(0x0C));
         put16(28);          // TYPE AAAA
         put16(1);           // CLASS IN
@@ -730,7 +730,7 @@ void CdnTest::dnsParseARecordsAndBoundaries()
     }
     // RCODE 非 0（NXDOMAIN）无有效记录
     QByteArray nx = good;
-    nx[3] = char(0x83);
+    nx[3] = static_cast<char>(0x83);
     QVERIFY(net::cdn::parseARecords(nx, 7, host).isEmpty());
 
     // 同一份应答里同时含 A 与 AAAA：旧口径只收 IPv4，新口径两者都收。
@@ -784,7 +784,7 @@ void CdnTest::dnsResolverAggregatesAndDeduplicates()
     // 默认 12 台 × 1 类查询；开 IPv6 后 12 台 × 2 类查询。
     net::cdn::DnsResolver resolver(nullptr,
         [](quint16 id, const QString &, const QByteArray &query,
-           std::function<void(const QByteArray &)> done) {
+           const std::function<void(const QByteArray &)> &done) {
             const QString host = QStringLiteral("kyfw.12306.cn");
             const bool isAaaa = queryTypeOf(query) == 28;
             QByteArray packet;
@@ -863,7 +863,7 @@ void CdnTest::dnsParseIpLocation()
 void CdnTest::dnsIpLocationResolverAggregates()
 {
     net::cdn::IpLocationResolver::Fetcher fetcher =
-        [](const QUrl &url, std::function<void(QByteArray, bool)> done) {
+        [](const QUrl &url, const std::function<void(QByteArray, bool)> &done) {
             const QString target = url.toString();
             QByteArray body;
             if (target.contains(QStringLiteral("1.2.3.4"))) {
@@ -908,7 +908,7 @@ void CdnTest::dnsIpLocationFallbackChain()
     // ipwho.is 网络出错、ipinfo.io 应答但无运营商，最终由 ip-api 给出位置与运营商。
     QStringList urls;
     net::cdn::IpLocationResolver::Fetcher fetcher =
-        [&](const QUrl &url, std::function<void(QByteArray, bool)> done) {
+        [&](const QUrl &url, const std::function<void(QByteArray, bool)> &done) {
             urls << url.toString();
             QByteArray body;
             bool ok = true;
@@ -944,7 +944,7 @@ void CdnTest::dnsIpLocationFallbackChain()
     delivered = false;
     collected.clear();
     net::cdn::IpLocationResolver allFail(nullptr,
-        [&](const QUrl &url, std::function<void(QByteArray, bool)> done) {
+        [&](const QUrl &url, const std::function<void(QByteArray, bool)> &done) {
             urls << url.toString();
             QTimer::singleShot(0, [done]() { done("not json", false); });
         }, 500);
@@ -962,7 +962,7 @@ void CdnTest::dnsIpLocationFallbackChain()
     delivered = false;
     collected.clear();
     net::cdn::IpLocationResolver primary(nullptr,
-        [&](const QUrl &url, std::function<void(QByteArray, bool)> done) {
+        [&](const QUrl &url, const std::function<void(QByteArray, bool)> &done) {
             urls << url.toString();
             QTimer::singleShot(0, [done]() {
                 // 首选接口是 ipwho.is，响应体按其形状伪造。
@@ -1060,7 +1060,7 @@ void CdnTest::dnsResolverUsesOnlyProvidedServers()
     QStringList queriedServers;
     net::cdn::DnsResolver resolver(nullptr,
         [&](quint16 id, const QString &server, const QByteArray &query,
-            std::function<void(const QByteArray &)> done) {
+            const std::function<void(const QByteArray &)> &done) {
             Q_UNUSED(query)
             queriedServers << server;
             const QString host = QStringLiteral("kyfw.12306.cn");
@@ -1209,7 +1209,7 @@ void CdnTest::dnsResolverSendsEcsQueriesToServers()
             });
     net::cdn::DnsResolver resolver(&log,
         [&](quint16 id, const QString &server, const QByteArray &packet,
-            std::function<void(const QByteArray &)> done) {
+            const std::function<void(const QByteArray &)> &done) {
             queriedServers << server;
             queriedPackets << packet;
             const QByteArray reply = makeAddressResponse(id, QStringLiteral("kyfw.12306.cn"),

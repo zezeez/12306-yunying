@@ -537,7 +537,7 @@ void AnalysisTest::seatCatalogDerivesSelectableNamesAndPriceOrder()
     QVERIFY(selectable.contains(QStringLiteral("软座")));
 
     // 2) 余票矩阵读的字段：有显示名的席别，13 个；EYBNUM 不在其中。
-    const QVector<int> fields = core::SeatTypeCatalog::namedFields();
+    const QVector<int> &fields = core::SeatTypeCatalog::namedFields();
     QCOMPARE(int(fields.size()), 13);
     QVERIFY(!fields.contains(int(EYBNUM)));
     QVERIFY(fields.contains(int(ERZNUM)));   // 软座
