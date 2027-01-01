@@ -242,6 +242,8 @@ private slots:
     void settingsPagesUseUnifiedNamingAndAuthCodeToggle();
     // 菜单与横幅共用支付查询忙态与超时。
     void payMenuAndBannerShareBusyState();
+    // 自动唤起路径（不经 launchPayQuery、轮号为 0）的支付页不得被吞。
+    void autoPayPageReadyNotSwallowedWithoutManualRound();
     // 柱状图 Y 水平网格与最大值定标。
     void barChartGridAndMaxCap();
     // 界面侧网络门面按值投递、判活并转发信号。
@@ -431,7 +433,7 @@ void ShellSmokeTest::filterEntrySitsBeforeRefreshAndOpensFilterDialog()
     QPushButton *filterPb = nullptr;
     QPushButton *refreshPb = nullptr;
     for (QPushButton *b : window.findChildren<QPushButton *>(QStringLiteral("linkButton"))) {
-        if (b->text() == QStringLiteral("查看•修改筛选")) {
+        if (b->text() == QStringLiteral("查看·修改筛选")) {
             filterPb = b;
         } else if (b->text() == QStringLiteral("刷新")) {
             refreshPb = b;
@@ -1776,6 +1778,36 @@ void ShellSmokeTest::payMenuAndBannerShareBusyState()
     QApplication::processEvents();
     payAction->trigger();
     QCOMPARE(pay.queryNoCompleteOrderCalls, 2);
+}
+
+void ShellSmokeTest::autoPayPageReadyNotSwallowedWithoutManualRound()
+{
+    // 出票成功主动唤起支付走网络层 payAfterOrderSucceeded，不经 launchPayQuery，
+    // GUI 侧支付轮号恒为 0。回归：pageReady 不得按轮号 0 静默丢弃，否则浏览器
+    // 永远打不开（日志停在"正在打开支付页面..."）。
+    ConfigData config;
+    core::ConfigService configService;
+    core::LogBus logBus;
+    net::NetworkExecutor executor;
+    NetMetrics metrics;
+    FakeSupportService support;
+    FakeLoginService login;
+    FakePayService pay;
+    FakeQueryService query;
+    FakeOrderFlowService orderFlow;
+
+    MainWindow window(&executor, &metrics, &logBus, &support, &login, &pay,
+                      &query, &orderFlow, &config, configService, nullptr);
+    // 不经过任何手动入口：轮号保持 0，模拟自动唤起路径。
+    emit pay.paymentPageReady(QUrl(QStringLiteral("https://kyfw.12306.cn/otn/")));
+    QLabel *toast = window.findChild<QLabel *>(QStringLiteral("toast"));
+    QVERIFY(toast != nullptr);
+    // offscreen 平台 openUrl 不被支持，走"打开支付页面失败"分支；桌面平台
+    // 走"已在浏览器中打开"。两种结局都证明 pageReady 未被静默吞掉（回归前
+    // 轮号 0 直接 return，Toast 完全不出现）。
+    QTRY_VERIFY2(toast->text().contains(QStringLiteral("已在浏览器中打开支付页面"))
+                     || toast->text().contains(QStringLiteral("打开支付页面失败")),
+                 qPrintable(toast->text()));
 }
 
 void ShellSmokeTest::barChartGridAndMaxCap()

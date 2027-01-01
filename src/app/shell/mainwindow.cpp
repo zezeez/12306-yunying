@@ -947,10 +947,12 @@ void MainWindow::connectServiceEvents()
                 }, Qt::QueuedConnection);
     }
     connect(m_payService, &IPayService::paymentPageReady, this, [this](const QUrl &url) {
-        // 已被超时作废的轮次不得再打开浏览器。
-        if (m_payQueryRound == 0) {
-            return;
-        }
+        // 这里不能拿 m_payQueryRound == 0 拦截：自动唤起路径（出票成功后主动
+        // 唤起支付）不经 launchPayQuery，轮号恒为 0，按 0 拦截会把自动支付页
+        // 静默吞掉，用户只看到"正在主动唤起支付"却永远等不到浏览器。
+        // 超时作废已由网络层兜底：12s 超时触发 cancelManualPayQuery，作废轮次
+        // 的回包在 sendPayRequest 处丢弃，能到达本槽的 pageReady 必然来自
+        // 活动轮次。这里只负责收口手动轮次的忙态并打开浏览器。
         m_payQueryRound = 0;
         m_payQueryBusy = false;
         if (m_payPageTimer != nullptr) {
