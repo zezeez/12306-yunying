@@ -33,6 +33,7 @@
 #include "app/shell/mainwindow.h"
 #include "app/shell/mainwindow_parts.h"
 #include "app/shell/networkfacade.h"
+#include "app/services/layout_metrics.h"
 #include "core/config/configdata.h"
 #include "core/domain/station_directory.h"
 #include "core/log/log_bus.h"
@@ -378,6 +379,10 @@ void ShellSmokeTest::toastPositionsAtHostBottomCenterOnFirstShowAndQueue()
     presenter.show(core::FeedbackMessage{QStringLiteral("查询失败：网络超时，请稍后重试"),
                                          core::FeedbackSeverity::Error, false});
     QVERIFY(label.isVisible());
+    // 通知横幅有最小横幅宽度，不再随短文案缩成小药丸；同时不超出宿主留白上限。
+    QVERIFY2(label.width() >= app::ui::kToastMinWidth,
+             qPrintable(QStringLiteral("toast 宽度过窄: %1").arg(label.width())));
+    QVERIFY(label.width() <= host.width() - app::ui::kToastHostGutter);
     QCOMPARE(label.pos(), expectedPos());
     QVERIFY(label.y() > host.height() / 2);
     QVERIFY(label.y() + label.height() <= host.height());
@@ -385,6 +390,9 @@ void ShellSmokeTest::toastPositionsAtHostBottomCenterOnFirstShowAndQueue()
     // 窄窗 + 长文案换行：relocate 后仍在宿主底部且水平居中。
     host.resize(420, 480);
     presenter.relocate();
+    QVERIFY(label.width() >= qMin(app::ui::kToastMinWidth,
+                                  host.width() - app::ui::kToastHostGutter));
+    QVERIFY(label.width() <= host.width() - app::ui::kToastHostGutter);
     QCOMPARE(label.pos(), expectedPos());
     QVERIFY(label.x() >= 8);
     QVERIFY(label.y() > host.height() / 2);

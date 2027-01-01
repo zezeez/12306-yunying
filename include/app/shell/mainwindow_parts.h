@@ -47,6 +47,7 @@ private:
     void pauseTimer();
     void resumeTimer();
     void restoreFocus();
+    void applyWidthBounds();
 
     QPointer<QLabel> m_label;
     QPointer<QWidget> m_host;

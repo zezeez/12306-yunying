@@ -63,6 +63,19 @@ void ToastPresenter::restoreFocus()
     m_previousFocus.clear();
 }
 
+void ToastPresenter::applyWidthBounds()
+{
+    if (m_label == nullptr) {
+        return;
+    }
+    // 横幅式宽度：短消息也铺到最小横幅宽，长消息最多占宿主宽度减去左右留白；
+    // 宿主极窄时按可用宽度收敛，保证最小/最大宽度不冲突且不溢出宿主。
+    const int hostWidth = m_host ? m_host->width() : 800;
+    const int available = qMax(120, hostWidth - app::ui::kToastHostGutter);
+    m_label->setMinimumWidth(qMin(app::ui::kToastMinWidth, available));
+    m_label->setMaximumWidth(available);
+}
+
 bool ToastPresenter::eventFilter(QObject *watched, QEvent *event)
 {
     if (watched == m_label && event != nullptr) {
@@ -177,9 +190,7 @@ void ToastPresenter::showNow(const core::FeedbackMessage &message)
     toastPalette.setColor(QPalette::Link, linkColor);
     toastPalette.setColor(QPalette::LinkVisited, linkColor);
     m_label->setPalette(toastPalette);
-    m_label->adjustSize();
-    m_label->setMaximumWidth(qMax(app::ui::kToastMinWidth,
-                                  (m_host ? m_host->width() : 800) - app::ui::kToastHostGutter));
+    applyWidthBounds();
     m_label->adjustSize();
     // 错误/可操作消息给更长阅读时间，避免链接还没看清就消失。
     m_toastTimer->setInterval(isError || message.retryable ? 8000 : 4000);
@@ -212,6 +223,8 @@ void ToastPresenter::relocate()
     if (!m_label || !m_host) {
         return;
     }
+    // 宿主宽度变化后同步宽度上下限，再按新宽度重新量高与居中。
+    applyWidthBounds();
     m_label->adjustSize();
     m_label->move(qMax(8, (m_host->width() - m_label->width()) / 2),
                   qMax(8, m_host->height() - m_label->height() - app::ui::kToastBottomMargin));

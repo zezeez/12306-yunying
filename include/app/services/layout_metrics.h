@@ -31,9 +31,9 @@ inline constexpr int kCompactThresholdBaseWidth = 1100;
 inline constexpr int kCompactThresholdMinEm = 60;
 
 // Toast
-inline constexpr int kToastMinWidth = 240;
+inline constexpr int kToastMinWidth = 360;
 inline constexpr int kToastBottomMargin = 24;
-inline constexpr int kToastHostGutter = 80;
+inline constexpr int kToastHostGutter = 48;
 
 // 设置对话框
 inline constexpr int kSettingsSidebarMinWidth = 124;
