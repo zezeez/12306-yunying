@@ -989,6 +989,14 @@ QFrame#inlinePrompt[error="true"] {
 QFrame#inlinePrompt[error="true"] QLabel#inlinePromptLabel {
     color: #B91C1C;
 }
+/* 确认条正文滚动区：背景透明透出提示条底色，只保留纵向滚动条。 */
+QScrollArea#inlinePromptScroll {
+    background: transparent;
+    border: none;
+}
+QScrollArea#inlinePromptScroll > QWidget > QWidget {
+    background: transparent;
+}
 
 QLineEdit[error="true"],
 QDateEdit[error="true"],

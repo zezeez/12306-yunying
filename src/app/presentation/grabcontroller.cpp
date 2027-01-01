@@ -645,8 +645,8 @@ QString GrabController::grabPromptHtml() const
     // 确认栏是 RichText，所有插值字段必须 toHtmlEscaped()；车次直接复用
     // 与选择面板一致的纯文本摘要 core::trainKeyText（不删括号、不用 trainLabelBody）。
     prompt += tr("日期：%1<br>").arg((*m_config).userConfig.tourDate.toHtmlEscaped());
-    prompt += tr("起始站：%1<br>").arg((*m_config).userConfig.staFromName.toHtmlEscaped());
-    prompt += tr("到达站：%1<br><br>").arg((*m_config).userConfig.staToName.toHtmlEscaped());
+    prompt += tr("出发：%1<br>").arg((*m_config).userConfig.staFromName.toHtmlEscaped());
+    prompt += tr("到达：%1<br><br>").arg((*m_config).userConfig.staToName.toHtmlEscaped());
 
     const QList<QString> &passengers = m_selection->passengers();
     prompt += tr("乘车人：%1").arg(passengers.join(tr("、")).toHtmlEscaped());

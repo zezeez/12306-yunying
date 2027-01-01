@@ -15,6 +15,7 @@
 
 class QLabel;
 class QPushButton;
+class QScrollArea;
 class QTimer;
 class QWidget;
 
@@ -88,6 +89,9 @@ signals:
     void reloginRequested();
     void retryActionRequested();
     void errorDismissed();
+    // 确认/错误条显隐变化：MainWindow 据此同步 ResultNoticeCenter 的 active 状态，
+    // 否则通知中心每秒 refresh 会把未登记 active 的控件重新隐藏。
+    void visibilityChanged(bool visible);
 
 private:
     void settlePending(bool yes);
@@ -95,13 +99,21 @@ private:
     void hideWidget();
     void applyErrorState();
 
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override;
+
+private:
+    void syncLabelHeight();
+
     QPointer<QWidget> m_inlinePrompt;
     QPointer<QLabel> m_inlinePromptLabel;
+    QPointer<QScrollArea> m_inlinePromptScroll;
     QPointer<QPushButton> m_inlineAcceptPb;
     QPointer<QPushButton> m_inlineCancelPb;
     QPointer<QPushButton> m_inlineRetryPb;
     FlowConfirmation m_pendingConfirmation;
     bool m_inlineIsError = false;
+    bool m_promptVisible = false;
     std::function<void()> m_rejectHook;
 };
 
@@ -169,10 +181,15 @@ public:
     bool timerActive() const;
     const QElapsedTimer &elapsed() const { return m_grabElapsed; }
 
+signals:
+    // 横幅宿主显隐变化：通知中心据此登记 active，避免每秒 refresh 误隐藏。
+    void visibilityChanged(bool visible);
+
 private:
     QPointer<QLabel> m_grabBanner;
     QPointer<QPushButton> m_actionButton;
     QPointer<QWidget> m_actionHost;   // 容器：横幅与按钮一起显隐，避免留空条
+    bool m_bannerVisible = false;
     std::function<void()> m_onAction;
     QString m_actionPendingText;
     QString m_actionActiveText;

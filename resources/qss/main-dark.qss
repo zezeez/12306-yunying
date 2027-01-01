@@ -989,6 +989,14 @@ QFrame#inlinePrompt[error="true"] {
 QFrame#inlinePrompt[error="true"] QLabel#inlinePromptLabel {
     color: #F28B82;
 }
+/* 确认条正文滚动区：背景透明透出提示条底色，只保留纵向滚动条。 */
+QScrollArea#inlinePromptScroll {
+    background: transparent;
+    border: none;
+}
+QScrollArea#inlinePromptScroll > QWidget > QWidget {
+    background: transparent;
+}
 
 QLineEdit[error="true"],
 QDateEdit[error="true"],
@@ -1217,6 +1225,15 @@ QLabel#toast:focus {
 QLabel#settingsHint {
     color: #8A97A8;
     padding: 4px 2px 8px 2px;
+}
+
+QLabel#studentTicketHint {
+    color: #9A3412;
+    background-color: #FFF7ED;
+    border: 1px solid #FED7AA;
+    border-radius: 4px;
+    padding: 6px 8px;
+    font-size: 12px;
 }
 
 QLabel#sellTimeStatusLabel {

@@ -6,8 +6,11 @@
 #include <QApplication>
 #include <QElapsedTimer>
 #include <QEvent>
+#include <QFontMetrics>
 #include <QLabel>
 #include <QPushButton>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QStyle>
 #include <QTimer>
 #include <QWidget>
@@ -229,6 +232,11 @@ void ToastPresenter::onTimeout()
 // ---------------------------------------------------------------------------
 // InlinePromptView
 // ---------------------------------------------------------------------------
+namespace {
+// 确认/错误条正文滚动区的最大高度预算：超出后按整行换算高度并改为内部滚动。
+constexpr int kPromptBodyMaxHeight = 160;
+}
+
 InlinePromptView::InlinePromptView(QWidget *prompt, QLabel *label, QPushButton *accept,
                                    QPushButton *cancel, QPushButton *retry, QObject *parent)
     : QObject(parent)
@@ -238,6 +246,13 @@ InlinePromptView::InlinePromptView(QWidget *prompt, QLabel *label, QPushButton *
     , m_inlineCancelPb(cancel)
     , m_inlineRetryPb(retry)
 {
+    if (m_inlinePromptLabel != nullptr) {
+        m_inlinePromptLabel->installEventFilter(this);
+    }
+    if (m_inlinePrompt != nullptr) {
+        m_inlinePromptScroll = m_inlinePrompt->findChild<QScrollArea *>(
+            QStringLiteral("inlinePromptScroll"));
+    }
     connect(m_inlineAcceptPb, &QPushButton::clicked, this, [this]() {
         if (m_inlineIsError) {
             emit logRequested();
@@ -283,6 +298,56 @@ void InlinePromptView::configureRetry(const QString &label, bool visible)
     m_inlineRetryPb->setVisible(visible && m_inlineIsError);
 }
 
+void InlinePromptView::syncLabelHeight()
+{
+    if (m_inlinePromptLabel == nullptr) {
+        return;
+    }
+    const int width = m_inlinePromptLabel->width();
+    if (width <= 0) {
+        return;
+    }
+    // 多行 RichText 的 QLabel 在 QHBoxLayout 中会按旧宽度给出不足的高度，
+    // 长内容（如 50 个车次）底部行被裁掉；按当前宽度锁死最小高度，避免被压缩。
+    // 先清掉旧的最小高度再量：QLabel::heightForWidth 会受当前 minimumHeight 影响，
+    // 长内容切回短内容时若不归零，会量出旧高度、滚动条一直残留。
+    if (m_inlinePromptLabel->minimumHeight() != 0) {
+        m_inlinePromptLabel->setMinimumHeight(0);
+    }
+    const int needed = m_inlinePromptLabel->heightForWidth(width);
+    if (needed <= 0) {
+        return;
+    }
+    if (m_inlinePromptLabel->minimumHeight() != needed) {
+        m_inlinePromptLabel->setMinimumHeight(needed);
+    }
+    if (m_inlinePromptScroll != nullptr) {
+        // 滚动区高度贴合内容；超过上限时按整行取上限，保证视口底部落在行边界上，
+        // 否则固定 160px 这类非行高整数倍的高度会把最后一行切掉半截。
+        const int lineHeight = qMax(1, m_inlinePromptLabel->fontMetrics().lineSpacing());
+        const int maxLines = qMax(1, kPromptBodyMaxHeight / lineHeight);
+        const int cap = maxLines * lineHeight;
+        const int target = qMin(needed, cap);
+        if (m_inlinePromptScroll->minimumHeight() != target
+            || m_inlinePromptScroll->maximumHeight() != target) {
+            m_inlinePromptScroll->setFixedHeight(target);
+        }
+        if (m_inlinePromptScroll->verticalScrollBar()->singleStep() != lineHeight) {
+            m_inlinePromptScroll->verticalScrollBar()->setSingleStep(lineHeight);
+        }
+    }
+}
+
+bool InlinePromptView::eventFilter(QObject *watched, QEvent *event)
+{
+    if (watched == m_inlinePromptLabel
+        && (event->type() == QEvent::Resize || event->type() == QEvent::FontChange
+            || event->type() == QEvent::StyleChange)) {
+        syncLabelHeight();
+    }
+    return QObject::eventFilter(watched, event);
+}
+
 void InlinePromptView::applyErrorState()
 {
     if (!m_inlinePrompt) {
@@ -302,6 +367,10 @@ void InlinePromptView::hideWidget()
     }
     if (m_inlineRetryPb != nullptr) {
         m_inlineRetryPb->hide();
+    }
+    if (m_promptVisible) {
+        m_promptVisible = false;
+        emit visibilityChanged(false);
     }
     if (wasError) {
         emit errorDismissed();
@@ -338,6 +407,10 @@ void InlinePromptView::showConfirmation(const QString &title, const QString &que
     m_pendingConfirmation = onYes;
     m_inlinePromptLabel->setTextFormat(Qt::RichText);
     m_inlinePromptLabel->setText(tr("<b>%1</b><br>%2").arg(title.toHtmlEscaped(), question));
+    syncLabelHeight();
+    if (m_inlinePromptScroll != nullptr) {
+        m_inlinePromptScroll->verticalScrollBar()->setValue(0);
+    }
     m_inlineAcceptPb->setText(style == FlowPromptStyle::Question ? tr("开始抢票") : tr("确定"));
     m_inlineAcceptPb->setAccessibleName(m_inlineAcceptPb->text());
     m_inlineCancelPb->setText(tr("取消"));
@@ -349,6 +422,10 @@ void InlinePromptView::showConfirmation(const QString &title, const QString &que
     }
     applyErrorState();
     m_inlinePrompt->show();
+    if (!m_promptVisible) {
+        m_promptVisible = true;
+        emit visibilityChanged(true);
+    }
     // 有副作用的操作：默认焦点放在"取消"，避免顺手回车就启动抢票。
     m_inlineCancelPb->setFocus();
 }
@@ -367,6 +444,10 @@ void InlinePromptView::showError(const QString &title, const QString &message,
     m_inlinePromptLabel->setTextFormat(Qt::RichText);
     m_inlinePromptLabel->setText(
         tr("<b>%1</b><br>%2").arg(title.toHtmlEscaped(), message.toHtmlEscaped()));
+    syncLabelHeight();
+    if (m_inlinePromptScroll != nullptr) {
+        m_inlinePromptScroll->verticalScrollBar()->setValue(0);
+    }
     m_inlineAcceptPb->setText(tr("查看日志"));
     m_inlineAcceptPb->setAccessibleName(tr("查看日志"));
     m_inlineCancelPb->setText(tr("关闭"));
@@ -377,6 +458,10 @@ void InlinePromptView::showError(const QString &title, const QString &message,
     }
     applyErrorState();
     m_inlinePrompt->show();
+    if (!m_promptVisible) {
+        m_promptVisible = true;
+        emit visibilityChanged(true);
+    }
     // 错误条出现时主动聚焦关闭动作并播报，不再静默显示。
     m_inlineCancelPb->setFocus();
     if (QAccessible::isActive() && m_inlinePromptLabel != nullptr) {
@@ -546,6 +631,10 @@ void GrabBannerPresenter::stop()
     if (m_actionHost) {
         m_actionHost->hide();
     }
+    if (m_bannerVisible) {
+        m_bannerVisible = false;
+        emit visibilityChanged(false);
+    }
 }
 
 void GrabBannerPresenter::beginPending()
@@ -592,6 +681,10 @@ void GrabBannerPresenter::refresh()
         }
         if (m_actionButton) {
             m_actionButton->hide();
+        }
+        if (m_bannerVisible) {
+            m_bannerVisible = false;
+            emit visibilityChanged(false);
         }
         return;
     }
@@ -642,6 +735,10 @@ void GrabBannerPresenter::refresh()
     }
     if (m_actionButton) {
         m_actionButton->show();
+    }
+    if (!m_bannerVisible) {
+        m_bannerVisible = true;
+        emit visibilityChanged(true);
     }
 }
 

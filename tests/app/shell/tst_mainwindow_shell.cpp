@@ -51,6 +51,7 @@
 #include <QFormLayout>
 #include <QGridLayout>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QGroupBox>
 #include <QCheckBox>
 #include <QDateEdit>
@@ -249,6 +250,8 @@ private slots:
     void listPanelStaysExpandedAtDefaultWidth();
     // UI 通知栈、设置自动保存/恢复默认、起售结构化结果。
     void noticeCenterPrioritizesAndExpires();
+    void confirmationBarSurvivesNoticeCenterRefresh();
+    void confirmationBarLongContentFitsWithoutClipping();
     void settingDialogAutoSaveFeedbackAndRestoreDefaults();
     void sellTimeDialogShowsStructuredSortableTable();
 };
@@ -1945,6 +1948,151 @@ void ShellSmokeTest::noticeCenterPrioritizesAndExpires()
     QTest::qWait(30);
     center.refresh();
     QVERIFY(grab.isHidden());
+}
+
+void ShellSmokeTest::confirmationBarLongContentFitsWithoutClipping()
+{
+    ConfigData config;
+    core::ConfigService configService;
+    core::LogBus logBus;
+    net::NetworkExecutor executor;
+    NetMetrics metrics;
+    FakeSupportService support;
+    FakeLoginService login;
+    FakePayService pay;
+    FakeQueryService query;
+    FakeOrderFlowService orderFlow;
+
+    MainWindow window(&executor, &metrics, &logBus, &support, &login, &pay,
+                      &query, &orderFlow, &config, configService, nullptr);
+    window.resize(1200, 600);
+    window.show();
+    QTest::qWait(50);
+
+    app::FlowView *flow = window.findChild<app::FlowView *>();
+    QVERIFY(flow != nullptr);
+    QString question = QStringLiteral(
+        "候补：未启用<br>定时抢票：未启用<br><br>"
+        "日期：2027-01-02<br>出发：北京南<br>到达：上海虹桥<br><br>"
+        "乘车人：张三、李四<br>席别：二等座、一等座<br>车次：");
+    for (int i = 0; i < 50; ++i) {
+        if (i > 0) {
+            question += QStringLiteral("、");
+        }
+        question += QStringLiteral("G%1(北京南-上海虹桥)").arg(i + 1);
+    }
+    flow->showConfirmation(QStringLiteral("确认信息"), question,
+                           FlowPromptStyle::Question, [](bool) {});
+    QTest::qWait(100);
+
+    QWidget *prompt = window.findChild<QWidget *>(QStringLiteral("inlinePrompt"));
+    QLabel *label = window.findChild<QLabel *>(QStringLiteral("inlinePromptLabel"));
+    QVERIFY(prompt != nullptr);
+    QVERIFY(label != nullptr);
+    QVERIFY(!prompt->isHidden());
+
+    // 长内容多行换行时，标签高度必须达到 heightForWidth 所需，不能被布局压扁裁掉末尾行。
+    const int needed = label->heightForWidth(label->width());
+    QVERIFY2(label->height() >= needed,
+             qPrintable(QStringLiteral("label height=%1 needed=%2 width=%3")
+                            .arg(label->height()).arg(needed).arg(label->width())));
+
+    // 长内容收进滚动区：滚动区高度受限，内部可滚动看到被裁掉的末尾行。
+    QScrollArea *scroll = window.findChild<QScrollArea *>(QStringLiteral("inlinePromptScroll"));
+    QVERIFY(scroll != nullptr);
+    QVERIFY2(scroll->height() < needed,
+             qPrintable(QStringLiteral("scroll height=%1 needed=%2")
+                            .arg(scroll->height()).arg(needed)));
+    QVERIFY(scroll->verticalScrollBar()->maximum() > 0);
+    // 滚动区上限必须落在整行边界：高度是行高整数倍，默认停在顶部时末行不会被半截裁掉。
+    const int promptLineH = label->fontMetrics().lineSpacing();
+    QVERIFY2(promptLineH > 0 && scroll->height() % promptLineH == 0,
+             qPrintable(QStringLiteral("scrollH=%1 lineH=%2")
+                            .arg(scroll->height()).arg(promptLineH)));
+
+    // 窄窗口下滚动条出现会压缩正文宽度；滚到底时最后一行必须完整可见，不能被内容高度截掉。
+    for (int w : {1600, 1400, 1200, 1100, 900, 760, 640}) {
+        window.resize(w, 600);
+        QTest::qWait(60);
+        const int hfw = label->heightForWidth(label->width());
+        QVERIFY2(label->height() >= hfw,
+                 qPrintable(QStringLiteral("w=%1 label=%2 needed=%3 labelW=%4 keepW=%5")
+                                .arg(w).arg(label->height()).arg(hfw).arg(label->width())
+                                .arg(scroll->width())));
+        scroll->verticalScrollBar()->setValue(scroll->verticalScrollBar()->maximum());
+        QTest::qWait(20);
+        const int bottom = label->mapTo(scroll->viewport(), QPoint(0, label->height())).y();
+        QVERIFY2(bottom <= scroll->viewport()->height(),
+                 qPrintable(QStringLiteral("w=%1 bottom=%2 viewportH=%3 contentH=%4 labelH=%5 needed=%6 max=%7")
+                                .arg(w).arg(bottom).arg(scroll->viewport()->height())
+                                .arg(scroll->widget()->height()).arg(label->height()).arg(hfw)
+                                .arg(scroll->verticalScrollBar()->maximum())));
+    }
+
+    // 短内容时滚动区贴合内容高度，不出现多余滚动条。
+    flow->showConfirmation(QStringLiteral("确认信息"), QStringLiteral("确认按当前条件开始抢票？"),
+                           FlowPromptStyle::Question, [](bool) {});
+    QTest::qWait(100);
+    QVERIFY2(scroll->verticalScrollBar()->maximum() == 0,
+             qPrintable(QStringLiteral("short content scroll max=%1 scrollHeight=%2")
+                            .arg(scroll->verticalScrollBar()->maximum())
+                            .arg(scroll->height())));
+}
+
+void ShellSmokeTest::confirmationBarSurvivesNoticeCenterRefresh()
+{
+    ConfigData config;
+    core::ConfigService configService;
+    core::LogBus logBus;
+    net::NetworkExecutor executor;
+    NetMetrics metrics;
+    FakeSupportService support;
+    FakeLoginService login;
+    FakePayService pay;
+    FakeQueryService query;
+    FakeOrderFlowService orderFlow;
+
+    MainWindow window(&executor, &metrics, &logBus, &support, &login, &pay,
+                      &query, &orderFlow, &config, configService, nullptr);
+    window.show();
+    QTest::qWait(50);
+
+    app::FlowView *flow = window.findChild<app::FlowView *>();
+    QVERIFY(flow != nullptr);
+    app::ResultNoticeCenter *noticeCenter = window.findChild<app::ResultNoticeCenter *>();
+    QVERIFY(noticeCenter != nullptr);
+
+    bool settled = false;
+    bool accepted = true;
+    flow->showConfirmation(QStringLiteral("确认抢票"), QStringLiteral("确认按当前条件开始抢票？"),
+                           FlowPromptStyle::Question,
+                           [&settled, &accepted](bool yes) {
+                               settled = true;
+                               accepted = yes;
+                           });
+    QWidget *prompt = window.findChild<QWidget *>(QStringLiteral("inlinePrompt"));
+    QVERIFY(prompt != nullptr);
+    QVERIFY(!prompt->isHidden());
+
+    // 通知中心每秒 refresh 不能把已显示的确认条误隐藏（此前未登记 active）。
+    noticeCenter->refresh();
+    QVERIFY2(!prompt->isHidden(), "确认条必须在通知中心 refresh 后保持可见");
+
+    QPushButton *cancel = nullptr;
+    for (QPushButton *b : prompt->findChildren<QPushButton *>()) {
+        if (b->text() == QStringLiteral("取消")) {
+            cancel = b;
+            break;
+        }
+    }
+    QVERIFY(cancel != nullptr);
+    cancel->click();
+    QApplication::processEvents();
+    QVERIFY(settled);
+    QVERIFY(!accepted);
+    QVERIFY(prompt->isHidden());
+    noticeCenter->refresh();
+    QVERIFY(prompt->isHidden());
 }
 
 void ShellSmokeTest::settingDialogAutoSaveFeedbackAndRestoreDefaults()

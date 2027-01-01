@@ -1232,10 +1232,27 @@ void MainWindow::createCentralWidget()
     QHBoxLayout *inlineLayout = new QHBoxLayout(inlinePrompt);
     inlineLayout->setContentsMargins(10, 6, 10, 6);
     inlineLayout->setSpacing(8);
+    QScrollArea *inlinePromptScroll = new QScrollArea;
+    inlinePromptScroll->setObjectName(QStringLiteral("inlinePromptScroll"));
+    inlinePromptScroll->setFrameShape(QFrame::NoFrame);
+    inlinePromptScroll->setWidgetResizable(true);
+    inlinePromptScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    inlinePromptScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    inlinePromptScroll->setFocusPolicy(Qt::NoFocus);
+    inlinePromptScroll->viewport()->setAutoFillBackground(false);
+    QWidget *inlineScrollContent = new QWidget;
+    inlineScrollContent->setObjectName(QStringLiteral("inlinePromptScrollContent"));
+    inlineScrollContent->setAutoFillBackground(false);
+    QVBoxLayout *inlineScrollLayout = new QVBoxLayout(inlineScrollContent);
+    inlineScrollLayout->setContentsMargins(0, 0, 0, 0);
+    inlineScrollLayout->setSpacing(0);
     QLabel *inlinePromptLabel = new QLabel;
     inlinePromptLabel->setObjectName(QStringLiteral("inlinePromptLabel"));
     inlinePromptLabel->setWordWrap(true);
-    inlineLayout->addWidget(inlinePromptLabel, 1);
+    inlinePromptLabel->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+    inlineScrollLayout->addWidget(inlinePromptLabel);
+    inlinePromptScroll->setWidget(inlineScrollContent);
+    inlineLayout->addWidget(inlinePromptScroll, 1);
     QPushButton *inlineCancelPb = new QPushButton(tr("取消"));
     QPushButton *inlineAcceptPb = new QPushButton(tr("开始抢票"));
     inlineAcceptPb->setObjectName(QStringLiteral("primaryButton"));
@@ -1243,9 +1260,15 @@ void MainWindow::createCentralWidget()
     QPushButton *inlineRetryPb = new QPushButton(tr("重新登录/重试"));
     inlineRetryPb->setObjectName(QStringLiteral("secondaryButton"));
     inlineRetryPb->hide();
-    inlineLayout->addWidget(inlineRetryPb);
-    inlineLayout->addWidget(inlineCancelPb);
-    inlineLayout->addWidget(inlineAcceptPb);
+    // 动作按钮纵向排列在右侧，给正文留出更多横向空间。
+    QVBoxLayout *inlineActions = new QVBoxLayout;
+    inlineActions->setContentsMargins(0, 0, 0, 0);
+    inlineActions->setSpacing(6);
+    inlineActions->addWidget(inlineRetryPb);
+    inlineActions->addWidget(inlineCancelPb);
+    inlineActions->addWidget(inlineAcceptPb);
+    inlineActions->addStretch(1);
+    inlineLayout->addLayout(inlineActions);
     inlinePrompt->hide();
     resultLayout->addWidget(inlinePrompt);
 
@@ -1374,7 +1397,7 @@ void MainWindow::createCentralWidget()
     connect(frozenClosePb, &QPushButton::clicked, this, [this]() {
         m_frozenNoticeExpiresAtMs = 0;
         if (m_noticeCenter != nullptr) {
-            m_noticeCenter->refresh();
+            m_noticeCenter->setActive(m_frozenBanner, false);
         }
     });
     QPushButton *frozenManagePb = new QPushButton(tr("查看/解冻"));
@@ -1475,6 +1498,20 @@ void MainWindow::createCentralWidget()
                                        return m_frozenNoticeExpiresAtMs
                                            > QDateTime::currentMSecsSinceEpoch();
                                    });
+    // 确认/错误条与抢票横幅由各自 presenter 直接 show/hide，必须同步 active，
+    // 否则通知中心每秒 refresh 会把未登记 active 的控件隐藏，表现为确认条闪没或不显示。
+    connect(m_inlinePromptView, &app::InlinePromptView::visibilityChanged,
+            this, [this, inlinePrompt](bool visible) {
+                if (m_noticeCenter != nullptr) {
+                    m_noticeCenter->setActive(inlinePrompt, visible);
+                }
+            });
+    connect(m_grabBannerPresenter, &app::GrabBannerPresenter::visibilityChanged,
+            this, [this, grabBannerBar](bool visible) {
+                if (m_noticeCenter != nullptr) {
+                    m_noticeCenter->setActive(grabBannerBar, visible);
+                }
+            });
     m_noticeCenter->registerNotice(m_notificationHintLabel,
                                    app::ResultNoticeCenter::HistoryHint);
     QTimer *noticeTick = new QTimer(this);
@@ -2702,7 +2739,7 @@ void MainWindow::showFrozenTrainNotice(const QString &trainLabel, int seconds)
                                          .arg(trainLabel).arg(seconds));
     }
     if (m_noticeCenter != nullptr) {
-        m_noticeCenter->refresh();
+        m_noticeCenter->setActive(m_frozenBanner, true);
     }
 }
 
