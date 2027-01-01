@@ -17,6 +17,7 @@
 #include <QRegularExpression>
 #include <QTemporaryFile>
 #include <QThread>
+#include <QTimer>
 
 using net::http::HttpRequest;
 
@@ -33,6 +34,12 @@ constexpr int kTempFileLifetimeMs = 30 * 60 * 1000;
 // STUN 失败后的负缓存窗口：国内网络下失败往往连续发生，短时间内重复发起
 // 只会让每笔支付都白等 3-4 秒预算。窗口内直接用旧值（若有）收敛 IP 阶段。
 constexpr qint64 kIpNegativeCacheMs = 15 * 1000;
+
+// checkNew 空 payForm 的有界重试：快速提交省掉 checkUser/getQueueCount 后，
+// 出票成功到主动唤起支付之间订单落定偶有延迟，给服务端留出短暂窗口。
+// 只重查只读的 checkNew，不重发有副作用的确认/网关步骤。
+constexpr int kPayFormEmptyMaxRetries = 2;
+constexpr int kPayFormEmptyRetryDelayMs = 600;
 
 // 与订单流程 plainServerMessage 同语义：12306 的 messages 偶尔带 HTML 标签，
 // 这里只做「取第一条 + 去标签」，不做任何文案判定——分类统一交给
@@ -150,6 +157,21 @@ PayClient::PayClient(HttpTransport &http, NetMetrics &metrics, core::LogBus &log
            [this](PayContext &) {
                requestPublicIp();
                requestPayCheckNew();
+               return true;
+           });
+    // 只读的 payCheckNew 空表单重试：延迟重查并严格校验代次与状态，
+    // 取消/新轮次后迟到定时器不得把旧请求发到新一轮。
+    attach(PayCheckingOrder, PayFlowEvent::RetryCheckNew, PayCheckingOrder,
+           [this](PayContext &) {
+               const quint64 serial = m_manualPayRound.value();
+               QTimer::singleShot(kPayFormEmptyRetryDelayMs, this, [this, serial]() {
+                   if (m_manualPayRound.isStale(serial) ||
+                       m_flow.state() != PayCheckingOrder) {
+                       return;
+                   }
+                   logMessage(_("支付表单尚未就绪，稍后重试主动唤起支付..."));
+                   requestPayCheckNew();
+               });
                return true;
            });
     attach(PayWaitingIp, PayFlowEvent::IpReady, PayOpeningPage,
@@ -607,12 +629,29 @@ void PayClient::payCheckNewReply(QNetworkReply *reply)
     if (rejectQueryBusinessFailure(varMap, replyCheck, _("主动唤起支付失败"))) {
         return;
     }
-    const QVariantMap payForm = varMap.value(_("data")).toMap().value(_("payForm")).toMap();
-    // payForm/tranData 缺失属明确失败，前置拦截而非 fail-open 到下一步。
+    const QVariantMap data = varMap.value(_("data")).toMap();
+    const QVariantMap payForm = data.value(_("payForm")).toMap();
+    // payForm/tranData 缺失：先在只读 checkNew 上做有界延迟重查（订单落定偶有延迟），
+    // 重试耗尽仍为空才按协议失败，不 fail-open 到下一步。
     if (payForm.value(_("tranData")).toString().isEmpty()) {
+        if (m_context.payFormEmptyRetries < kPayFormEmptyMaxRetries) {
+            ++m_context.payFormEmptyRetries;
+            logMessage(_("支付表单尚未就绪（%1/%2），稍后重查")
+                           .arg(m_context.payFormEmptyRetries)
+                           .arg(kPayFormEmptyMaxRetries));
+            advance(PayFlowEvent::RetryCheckNew);
+            return;
+        }
+        // 脱敏诊断：只记顶层 status 与 payForm 是否存在，不打印令牌/表单正文。
+        logMessage(QStringLiteral("payCheckNew 无 payForm/tranData：status=%1, hasPayForm=%2")
+                       .arg(varMap.value(_("status")).toString(),
+                            data.contains(_("payForm")) ? QStringLiteral("true")
+                                                        : QStringLiteral("false")),
+                   core::LogBus::LevelError);
         fail(core::FailureCategory::Protocol, _("支付表单数据缺失，支付中止"));
         return;
     }
+    m_context.payFormEmptyRetries = 0;
     m_context.payForm = payForm;
     advance(PayFlowEvent::Succeeded);
     // IP 与 payForm 谁先到都行。补发条件用 ipCompleted（成功/失败

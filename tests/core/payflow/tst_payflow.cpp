@@ -27,6 +27,7 @@ private slots:
     void rebirthFromSucceeded();
     void ipCompletedLatchSurvivesFailureAndResetsOnClear();
     void publicIpCacheFreshness();
+    void retryCheckNewOnlyFromCheckingOrder();
 };
 
 void PayFlowTest::orderFlowReachesPage()
@@ -340,6 +341,39 @@ void PayFlowTest::publicIpCacheFreshness()
     // 自定义 TTL 生效。
     QVERIFY(publicIpCacheFresh(ip, fetched, fetched + 999, 1000));
     QVERIFY(!publicIpCacheFresh(ip, fetched, fetched + 1000, 1000));
+}
+
+void PayFlowTest::retryCheckNewOnlyFromCheckingOrder()
+{
+    PayFlow flow;
+    PayContext context;
+
+    // 只有 PayCheckingOrder 的只读 checkNew 允许原地重试。
+    QVERIFY(!flow.canRetry());
+    QCOMPARE(flow.dispatch(PayFlowEvent::RetryCheckNew, context), DispatchResult::Rejected);
+
+    STEP(flow, PayFlowEvent::BeginOrder, context);
+    QVERIFY(!flow.canRetry());
+    QCOMPARE(flow.dispatch(PayFlowEvent::RetryCheckNew, context), DispatchResult::Rejected);
+    STEP(flow, PayFlowEvent::Succeeded, context);
+    STEP(flow, PayFlowEvent::Succeeded, context);
+    STEP(flow, PayFlowEvent::Succeeded, context);
+    QCOMPARE(flow.state(), PayCheckingOrder);
+    QVERIFY(flow.canRetry());
+
+    context.payFormEmptyRetries = 2;
+    QCOMPARE(flow.dispatch(PayFlowEvent::RetryCheckNew, context), DispatchResult::Accepted);
+    QCOMPARE(flow.state(), PayCheckingOrder);
+    QVERIFY(flow.canRetry());
+
+    // 越过 checkNew 后不再允许重查，有副作用的步骤不重试。
+    STEP(flow, PayFlowEvent::Succeeded, context);
+    QCOMPARE(flow.state(), PayWaitingIp);
+    QVERIFY(!flow.canRetry());
+    QCOMPARE(flow.dispatch(PayFlowEvent::RetryCheckNew, context), DispatchResult::Rejected);
+
+    context.clear();
+    QCOMPARE(context.payFormEmptyRetries, 0);
 }
 
 QTEST_MAIN(PayFlowTest)

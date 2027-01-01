@@ -41,6 +41,7 @@ enum class PayFlowEvent {
     BeginCandidateDirect, // 候补成功后直接唤起支付（跳过查询）
     Succeeded,            // 当前步骤成功
     IpReady,              // 公网 IP 已取值（成功或明确不可用都算就绪）
+    RetryCheckNew,        // 只读的 checkNew 尚未拿到 payForm，稍后重查（有界）
     NoPendingOrder,       // 服务端没有待支付订单
     NoPage,               // 收银台没有产出可打开的页面
     Failed,
@@ -63,6 +64,8 @@ public:
     // IpReady 被其他状态的自环吞掉后，payForm 到达进入 PayWaitingIp 就再无人
     // 补发事件，流程永久卡死。改用本锁存事实，迟到/早到的 IP 回包都能收敛。
     bool ipCompleted = false;
+    // payCheckNew 回包 payForm 为空的有界重试次数（订单落定可能有短暂延迟）。
+    int payFormEmptyRetries = 0;
 
     bool hasPublicIp() const { return !publicIp.isEmpty(); }
 
@@ -76,6 +79,7 @@ public:
         payForm.clear();
         pageUrl = QUrl();
         ipCompleted = false;
+        payFormEmptyRetries = 0;
     }
 };
 

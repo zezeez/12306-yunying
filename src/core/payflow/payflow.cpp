@@ -73,8 +73,9 @@ core::orderflow::FlowPolicy<PayFlowState, PayFlowEvent> payPolicy()
     policy.noneEvent = PayFlowEvent::None;
     policy.failedEvent = PayFlowEvent::Failed;
     policy.beginEvent = PayFlowEvent::BeginOrder;
-    // 支付没有「原地重试」的边：单步重发可能重复唤起网关，失败就是终态。
-    policy.retryEvent = PayFlowEvent::None;
+    // 唯一允许原地重试的是 PayCheckingOrder 的只读 checkNew：支付单尚未落定时
+    // 可能短暂返回空 payForm，重查不会重复唤起网关；其余有副作用的步骤不可重试。
+    policy.retryEvent = PayFlowEvent::RetryCheckNew;
     policy.entryEvents = {PayFlowEvent::BeginOrder, PayFlowEvent::BeginCandidate,
                           PayFlowEvent::BeginOrderDirect, PayFlowEvent::BeginCandidateDirect};
     return policy;
@@ -131,6 +132,7 @@ PayFlow::PayFlow()
     addTransition(PayInitializingCandidate, PayFlowEvent::Succeeded, PayCheckingCandidate);
 
     // 两条分支都在这里合流：payForm 到了但 IP 可能还在路上。
+    addTransition(PayCheckingOrder, PayFlowEvent::RetryCheckNew, PayCheckingOrder);
     addTransition(PayCheckingOrder, PayFlowEvent::Succeeded, PayWaitingIp);
     addTransition(PayCheckingCandidate, PayFlowEvent::Succeeded, PayWaitingIp);
     addTransition(PayWaitingIp, PayFlowEvent::IpReady, PayOpeningPage);
