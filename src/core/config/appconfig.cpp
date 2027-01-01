@@ -92,7 +92,8 @@ bool AppConfig::isPersistableKey(const QString &key)
     if (key != QLatin1String(core::kLoginPasswd) &&
         key != QLatin1String(core::kLoginUsername) &&
         key != QLatin1String(core::kEmailNotifyAuthCode) &&
-        key != QLatin1String(core::kWxNotifySendKey)) {
+        key != QLatin1String(core::kWxNotifySendKey) &&
+        key != QLatin1String(core::kWebhookNotifyUrl)) {
         return true;
     }
     // 非 GUI 线程不能读活模型：这里只判对应"记住"开关，无法读取时按可持久化

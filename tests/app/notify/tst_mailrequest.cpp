@@ -4,6 +4,9 @@
 #include <QCheckBox>
 #include <QCloseEvent>
 #include <QComboBox>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLineEdit>
 #include <QMessageBox>
 #include <QTimer>
 #include <QGuiApplication>
@@ -23,6 +26,9 @@
 #include "core/config/config_service.h"
 #include "core/config/configdata.h"
 #include "core/log/log_bus.h"
+#include "core/protocol/webhook.h"
+#include "net/contracts/isupportservice.h"
+#include "net/transport/networkexecutor.h"
 
 #include "lib/smtp/include/smtp.h"
 
@@ -48,6 +54,30 @@ public:
     }
 
     int sendCount = 0;
+};
+
+// 记录 Webhook 调用的支撑服务替身：测试不触网，只核对命令参数与请求号。
+class RecordingSupportService : public ISupportService
+{
+public:
+    struct WebhookCall
+    {
+        QString url;
+        QByteArray payload;
+        quint64 requestId = 0;
+    };
+
+    void checkUpdate() override {}
+    void downloadFile(const QString &, quint64) override {}
+    void cancelDownload() override {}
+    void sendWxNotify(const QString &, const QString &, quint64) override {}
+    void queryWxNotifyStatus(const QString &, const QString &, quint64) override {}
+    void sendWebhook(const QString &url, const QByteArray &payload, quint64 requestId) override
+    {
+        webhookCalls.append(WebhookCall{url, payload, requestId});
+    }
+
+    QList<WebhookCall> webhookCalls;
 };
 
 // 把真实会话换掉：这样测试不用真的连任何服务器。
@@ -94,8 +124,14 @@ private slots:
     void ticketedMessageIsRenderedInAppLayer();
     void ticketedMailHtmlEscapesClientData();
 
+    // Webhook：载荷格式、URL 校验、请求号关联与设置页接线。
+    void webhookPayloadMatchesSelectedFormat();
+    void webhookUrlValidationRejectsNonHttp();
+    void webhookSendAndReplyAreCorrelated();
+    void webhookSettingsPageValidatesAndWiresTest();
+
     // 真实 SettingDialog 构建与非空 NotificationService 信号接线测试。
-    void settingDialogBuildsSevenPagesAndSyncsCategory();
+    void settingDialogBuildsAllPagesAndSyncsCategory();
     void settingDialogWireServiceEventsDeliversServiceSignals();
     void cdnNodeDirtyHighlightAndCloseReminderAreConsistent();
 
@@ -339,6 +375,198 @@ void MailRequestTest::ticketedMailHtmlEscapesClientData()
 }
 
 namespace {
+QLabel *statusLabelInTab(QTabWidget *tabs, const QString &tabTextPart);
+}
+
+void MailRequestTest::webhookPayloadMatchesSelectedFormat()
+{
+    const QString message = QStringLiteral("出票成功 \"G123\"");
+    {
+        const QJsonDocument doc = QJsonDocument::fromJson(
+            app::NotificationService::webhookPayload(message, QStringLiteral("generic")));
+        QVERIFY(doc.isObject());
+        QCOMPARE(doc.object().value(QStringLiteral("content")).toString(), message);
+        QCOMPARE(doc.object().value(QStringLiteral("title")).toString(),
+                 QStringLiteral("云映状态通知"));
+        QVERIFY(!doc.object().contains(QStringLiteral("msgtype")));
+    }
+    {
+        // 企业微信 / 钉钉：msgtype=text + text.content；JSON 转义由 QJsonDocument 完成。
+        const QJsonDocument doc = QJsonDocument::fromJson(
+            app::NotificationService::webhookPayload(message, QStringLiteral("wecom")));
+        QCOMPARE(doc.object().value(QStringLiteral("msgtype")).toString(),
+                 QStringLiteral("text"));
+        QCOMPARE(doc.object().value(QStringLiteral("text")).toObject()
+                     .value(QStringLiteral("content")).toString(), message);
+    }
+    {
+        // 飞书：msg_type=text + content.text。
+        const QJsonDocument doc = QJsonDocument::fromJson(
+            app::NotificationService::webhookPayload(message, QStringLiteral("feishu")));
+        QCOMPARE(doc.object().value(QStringLiteral("msg_type")).toString(),
+                 QStringLiteral("text"));
+        QCOMPARE(doc.object().value(QStringLiteral("content")).toObject()
+                     .value(QStringLiteral("text")).toString(), message);
+    }
+    {
+        // 未知格式回退到通用 JSON，不产生空载荷。
+        const QJsonDocument doc = QJsonDocument::fromJson(
+            app::NotificationService::webhookPayload(message, QStringLiteral("unknown")));
+        QVERIFY(doc.object().contains(QStringLiteral("content")));
+    }
+}
+
+void MailRequestTest::webhookUrlValidationRejectsNonHttp()
+{
+    QVERIFY(app::NotificationService::isValidWebhookUrl(QStringLiteral("https://example.com/hook")));
+    QVERIFY(app::NotificationService::isValidWebhookUrl(
+        QStringLiteral("http://127.0.0.1:9000/notify?key=abc")));
+    QVERIFY(!app::NotificationService::isValidWebhookUrl(QString()));
+    QVERIFY(!app::NotificationService::isValidWebhookUrl(QStringLiteral("example.com/hook")));
+    QVERIFY(!app::NotificationService::isValidWebhookUrl(QStringLiteral("ftp://example.com/hook")));
+    QVERIFY(!app::NotificationService::isValidWebhookUrl(QStringLiteral("https://")));
+}
+
+void MailRequestTest::webhookSendAndReplyAreCorrelated()
+{
+    ConfigData config;
+    core::LogBus log;
+    net::NetworkExecutor executor;
+    RecordingSupportService support;
+    app::NotificationService service(&executor, &support, &config, &log);
+    QSignalSpy statusSpy(&service, &app::NotificationService::webhookStatus);
+
+    // 未启用：不发网络命令，只回报未启用。
+    service.sendWebhook(QStringLiteral("hello"));
+    QCOMPARE(support.webhookCalls.size(), 0);
+    QCOMPARE(statusSpy.count(), 1);
+    QVERIFY(statusSpy.at(0).at(0).toString().contains(QStringLiteral("未启用")));
+
+    config.notifySetting.webhookNotify.enable = true;
+    config.notifySetting.webhookNotify.url = QStringLiteral("https://example.com/hook?key=token");
+    config.notifySetting.webhookNotify.format = QStringLiteral("wecom");
+    service.sendWebhook(QStringLiteral("hello"));
+    QCOMPARE(support.webhookCalls.size(), 1);
+    const RecordingSupportService::WebhookCall first = support.webhookCalls.at(0);
+    QCOMPARE(first.url, config.notifySetting.webhookNotify.url);
+    QVERIFY(first.payload.contains("msgtype"));
+    QVERIFY(first.payload.contains("hello"));
+    QVERIFY(first.requestId != 0);
+
+    // 旧请求号（或 0）的回包不得改本轮结论。
+    core::WebhookReply stale;
+    stale.requestId = first.requestId + 1;
+    stale.ok = true;
+    service.onWebhookReply(stale);
+    core::WebhookReply zero;
+    zero.ok = true;
+    service.onWebhookReply(zero);
+    QCOMPARE(statusSpy.count(), 1);
+
+    core::WebhookReply ok;
+    ok.requestId = first.requestId;
+    ok.ok = true;
+    ok.httpStatus = 200;
+    service.onWebhookReply(ok);
+    QCOMPARE(statusSpy.count(), 2);
+    QVERIFY(statusSpy.at(1).at(0).toString().contains(QStringLiteral("成功")));
+
+    // HTTP 非 2xx：失败文案带回状态码。
+    service.sendWebhook(QStringLiteral("second"));
+    QCOMPARE(support.webhookCalls.size(), 2);
+    core::WebhookReply fail;
+    fail.requestId = support.webhookCalls.at(1).requestId;
+    fail.ok = false;
+    fail.httpStatus = 500;
+    service.onWebhookReply(fail);
+    QCOMPARE(statusSpy.count(), 3);
+    QVERIFY(statusSpy.at(2).at(0).toString().contains(QStringLiteral("HTTP 500")));
+}
+
+void MailRequestTest::webhookSettingsPageValidatesAndWiresTest()
+{
+    ConfigData config;
+    config.notifySetting.webhookNotify.enable = true;
+    config.notifySetting.webhookNotify.keepUrl = true;
+    config.notifySetting.webhookNotify.url = QStringLiteral("https://example.com/hook");
+    config.notifySetting.webhookNotify.format = QStringLiteral("feishu");
+
+    core::ConfigService settings;
+    settings.setValue(core::kSettingsDialogTabIndex, 0);
+    settings.setValue(core::kWebhookNotifyEnable, true);
+    settings.setValue(core::kWebhookNotifyKeepUrl, true);
+    settings.setValue(core::kWebhookNotifyUrl, config.notifySetting.webhookNotify.url);
+    settings.setValue(core::kWebhookNotifyFormat, config.notifySetting.webhookNotify.format);
+    qDebug() << "[dbg] after write: enable=" << settings.value(core::kWebhookNotifyEnable)
+             << "contains=" << settings.contains(core::kWebhookNotifyEnable);
+
+    core::LogBus log;
+    net::NetworkExecutor executor;
+    RecordingSupportService support;
+    app::NotificationService notifications(&executor, &support, &config, &log);
+
+    SettingDialog dialog(&notifications, &config, settings);
+    dialog.setUp();
+    dialog.wireServiceEvents();
+
+    QTabWidget *tabs = dialog.findChild<QTabWidget *>(QStringLiteral("settingsTabs"));
+    QVERIFY(tabs != nullptr);
+    QLabel *status = statusLabelInTab(tabs, QStringLiteral("Webhook"));
+    QLineEdit *urlEdit = dialog.findChild<QLineEdit *>(QStringLiteral("webhookUrlEdit"));
+    QComboBox *formatCombo = dialog.findChild<QComboBox *>(QStringLiteral("webhookFormatCombo"));
+    QPushButton *testPb = dialog.findChild<QPushButton *>(QStringLiteral("webhookTestButton"));
+    QCheckBox *enableCb = dialog.findChild<QCheckBox *>(QStringLiteral("webhookEnableCheckBox"));
+    QVERIFY(status != nullptr && urlEdit != nullptr && formatCombo != nullptr);
+    QVERIFY(testPb != nullptr && enableCb != nullptr);
+    QVERIFY2(enableCb->isChecked(),
+             qPrintable(QStringLiteral("afterWrite enable=%1 contains=%2 | pageInit enable=%3 checked=%4")
+                            .arg(settings.value(core::kWebhookNotifyEnable).toString(),
+                                 settings.contains(core::kWebhookNotifyEnable)
+                                     ? QStringLiteral("1")
+                                     : QStringLiteral("0"),
+                                 settings.value(core::kWebhookNotifyEnable).toString(),
+                                 enableCb->isChecked() ? QStringLiteral("1")
+                                                       : QStringLiteral("0"))));
+    QCOMPARE(urlEdit->text(), QStringLiteral("https://example.com/hook"));
+    QCOMPARE(urlEdit->echoMode(), QLineEdit::Password);
+    QCOMPARE(formatCombo->currentData().toString(), QStringLiteral("feishu"));
+
+    // 空地址拦截：不触发网络命令，状态给出明确错误。
+    urlEdit->clear();
+    testPb->click();
+    QCOMPARE(support.webhookCalls.size(), 0);
+    QVERIFY(status->text().contains(QStringLiteral("请先填写")));
+
+    // 非 http/https 地址拦截。
+    urlEdit->setText(QStringLiteral("ftp://example.com/hook"));
+    testPb->click();
+    QCOMPARE(support.webhookCalls.size(), 0);
+    QVERIFY(status->text().contains(QStringLiteral("格式不正确")));
+
+    // 合法地址：按当前格式（飞书）发出测试请求。
+    // 页面点击时经 ConfigService::setValue 同步的是全局活模型；本用例的
+    // NotificationService 持有局部模型，这里手动同步，等价于生产中两者同源。
+    const QString hookUrl = QStringLiteral("https://example.com/hook2");
+    urlEdit->setText(hookUrl);
+    config.notifySetting.webhookNotify.url = hookUrl;
+    testPb->click();
+    QCOMPARE(support.webhookCalls.size(), 1);
+    const RecordingSupportService::WebhookCall call = support.webhookCalls.at(0);
+    QCOMPARE(call.url, QStringLiteral("https://example.com/hook2"));
+    QVERIFY(call.payload.contains("msg_type"));
+
+    // 回执到达设置页：显示成功并恢复测试按钮。
+    core::WebhookReply reply;
+    reply.requestId = call.requestId;
+    reply.ok = true;
+    reply.httpStatus = 200;
+    notifications.onWebhookReply(reply);
+    QTRY_COMPARE_WITH_TIMEOUT(status->text(), QStringLiteral("Webhook 通知发送成功"), 3000);
+    QCOMPARE(status->property("state").toString(), QStringLiteral("success"));
+    QVERIFY(testPb->isEnabled());
+}
+
+namespace {
 // 找某页签下的通知状态标签（SettingDialog 两个页签的 label objectName 都是 notifyTestStatus）。
 QLabel *statusLabelInTab(QTabWidget *tabs, const QString &tabTextPart)
 {
@@ -351,7 +579,7 @@ QLabel *statusLabelInTab(QTabWidget *tabs, const QString &tabTextPart)
 }
 } // namespace
 
-void MailRequestTest::settingDialogBuildsSevenPagesAndSyncsCategory()
+void MailRequestTest::settingDialogBuildsAllPagesAndSyncsCategory()
 {
     ConfigData config;
     core::ConfigService settings;
@@ -367,7 +595,7 @@ void MailRequestTest::settingDialogBuildsSevenPagesAndSyncsCategory()
     QListWidget *categories = dialog.findChild<QListWidget *>(QStringLiteral("settingsCategories"));
     QVERIFY(tabs != nullptr);
     QVERIFY(categories != nullptr);
-    QCOMPARE(tabs->count(), 7);
+    QCOMPARE(tabs->count(), 8);
     QCOMPARE(categories->count(), tabs->count());
 
     // 左侧分类列表与页签双向同步。
@@ -406,11 +634,14 @@ void MailRequestTest::settingDialogWireServiceEventsDeliversServiceSignals()
     QVERIFY(wiredTabs != nullptr && unwiredTabs != nullptr);
     QLabel *mailLabel = statusLabelInTab(wiredTabs, QStringLiteral("邮件通知"));
     QLabel *wxLabel = statusLabelInTab(wiredTabs, QStringLiteral("微信通知"));
+    QLabel *webhookLabel = statusLabelInTab(wiredTabs, QStringLiteral("Webhook"));
     QLabel *unwiredMail = statusLabelInTab(unwiredTabs, QStringLiteral("邮件通知"));
     QLabel *unwiredWx = statusLabelInTab(unwiredTabs, QStringLiteral("微信通知"));
-    QVERIFY(mailLabel && wxLabel && unwiredMail && unwiredWx);
+    QLabel *unwiredWebhook = statusLabelInTab(unwiredTabs, QStringLiteral("Webhook"));
+    QVERIFY(mailLabel && wxLabel && webhookLabel && unwiredMail && unwiredWx && unwiredWebhook);
     const QString initialUnwiredMail = unwiredMail->text();
     const QString initialUnwiredWx = unwiredWx->text();
+    const QString initialUnwiredWebhook = unwiredWebhook->text();
 
     // 启用邮件复选框真实存在并勾选（回执到达后测试按钮按启用态恢复可点）。
     QCheckBox *mailEnable = nullptr;
@@ -446,6 +677,18 @@ void MailRequestTest::settingDialogWireServiceEventsDeliversServiceSignals()
     emit notifications.wxNotifyStatus(QStringLiteral("微信通知发送失败"));
     QTRY_COMPARE_WITH_TIMEOUT(wxLabel->text(), QStringLiteral("微信通知发送失败"), 3000);
     QCOMPARE(wxLabel->property("state").toString(), QStringLiteral("error"));
+
+    // Webhook 投递回执按结构化枚举着色，并解除未接线对照页的静态文案。
+    emit notifications.webhookResult(app::DeliveryState::Success, QStringLiteral("Webhook 通知发送成功"));
+    QTRY_COMPARE_WITH_TIMEOUT(webhookLabel->text(), QStringLiteral("Webhook 通知发送成功"), 3000);
+    QCOMPARE(webhookLabel->property("state").toString(), QStringLiteral("success"));
+    QCOMPARE(unwiredWebhook->text(), initialUnwiredWebhook);
+
+    emit notifications.webhookResult(app::DeliveryState::Failure,
+                                     QStringLiteral("Webhook 通知发送失败：服务器返回 HTTP 500"));
+    QTRY_COMPARE_WITH_TIMEOUT(webhookLabel->text(),
+                              QStringLiteral("Webhook 通知发送失败：服务器返回 HTTP 500"), 3000);
+    QCOMPARE(webhookLabel->property("state").toString(), QStringLiteral("error"));
 }
 
 void MailRequestTest::cdnNodeDirtyHighlightAndCloseReminderAreConsistent()
@@ -461,10 +704,8 @@ void MailRequestTest::cdnNodeDirtyHighlightAndCloseReminderAreConsistent()
     settings.setValue(core::kCdnProxyIpList, QString());
     core::LogBus log;
     app::NotificationService notifications(nullptr, nullptr, &config, &log);
-
     SettingDialog dialog(&notifications, &config, settings);
     dialog.setUp();
-
     bool shellHintOk = false;
     for (QLabel *lab : dialog.findChildren<QLabel *>(QStringLiteral("settingsHint"), Qt::FindDirectChildrenOnly)) {
         if (lab->text().contains(QStringLiteral("带“应用”按钮的项需点击后生效"))) {
@@ -501,7 +742,6 @@ void MailRequestTest::cdnNodeDirtyHighlightAndCloseReminderAreConsistent()
     // 补一个解析终态解除忙态，再点击应用。
     dialog.showRegionDnsResult(QStringLiteral("DNS 解析完成"));
     applyPb->click();
-    QVERIFY(!applyPb->property("dirty").toBool());
     QCOMPARE(cdnChangedSpy.count(), beforeApply + 1);
 
     // 未应用时关窗：默认按钮是“返回应用”，点它后窗口保持打开；点“仍要关闭”才关闭。

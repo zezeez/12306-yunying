@@ -8,6 +8,7 @@
 #include "app/views/dialogs/settings/notifysettingspage.h"
 #include "app/views/dialogs/settings/paysettingspage.h"
 #include "app/views/dialogs/settings/settingspage.h"
+#include "app/views/dialogs/settings/webhooknotifysettingspage.h"
 #include "app/views/dialogs/settings/wxnotifysettingspage.h"
 #include "core/config/config_keys.h"
 #include "core/config/config_schema.h"
@@ -82,6 +83,7 @@ void SettingDialog::setUp()
     m_payPage = new app::PaySettingsPage(m_settings, m_config, m_notifications, this);
     m_notifyPage = new app::NotifySettingsPage(m_settings, m_config, m_notifications, this);
     m_wxNotifyPage = new app::WxNotifySettingsPage(m_settings, m_config, m_notifications, this);
+    m_webhookPage = new app::WebhookNotifySettingsPage(m_settings, m_config, m_notifications, this);
 
     // 时间服务器换了要重新对时：这是应用级动作，一般设置页只发信号，
     // 由对话框转发给主窗口去做。
@@ -117,6 +119,7 @@ void SettingDialog::setUp()
     m_payPage->build(m_tabWidget);
     m_notifyPage->build(m_tabWidget);
     m_wxNotifyPage->build(m_tabWidget);
+    m_webhookPage->build(m_tabWidget);
     m_cdnPage->build(m_tabWidget);
 
     // 每个分区都可能比窗口高：统一套一层滚动区，小屏和系统大字体下也能用。
@@ -333,6 +336,7 @@ void SettingDialog::commitAllPendingEdits()
                                     static_cast<app::SettingsPage *>(m_cdnPage),
                                     static_cast<app::SettingsPage *>(m_notifyPage),
                                     static_cast<app::SettingsPage *>(m_wxNotifyPage),
+                                    static_cast<app::SettingsPage *>(m_webhookPage),
                                     static_cast<app::SettingsPage *>(m_payPage)}) {
         if (page != nullptr) {
             page->commitPendingEdits();
@@ -385,6 +389,9 @@ void SettingDialog::wireServiceEvents()
     if (m_wxNotifyPage != nullptr) {
         m_wxNotifyPage->wireServiceEvents();
     }
+    if (m_webhookPage != nullptr) {
+        m_webhookPage->wireServiceEvents();
+    }
 }
 
 void SettingDialog::showSettingsPage(const QString &pageKey)
@@ -401,7 +408,8 @@ void SettingDialog::showSettingsPage(const QString &pageKey)
     else if (pageKey == QLatin1String("pay")) target = 3;
     else if (pageKey == QLatin1String("notify")) target = 4;
     else if (pageKey == QLatin1String("wxnotify")) target = 5;
-    else if (pageKey == QLatin1String("cdn")) target = 6;
+    else if (pageKey == QLatin1String("webhook")) target = 6;
+    else if (pageKey == QLatin1String("cdn")) target = 7;
     if (target >= 0 && target < m_tabWidget->count()) {
         m_tabWidget->setCurrentIndex(target);
     }

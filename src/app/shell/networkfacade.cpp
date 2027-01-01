@@ -43,6 +43,14 @@ void SupportProxy::queryWxNotifyStatus(const QString &pushId, const QString &rea
     });
 }
 
+void SupportProxy::sendWebhook(const QString &url, const QByteArray &payload,
+                               quint64 requestId)
+{
+    postToNet([url, payload, requestId](ISupportService &s) {
+        s.sendWebhook(url, payload, requestId);
+    });
+}
+
 LoginProxy::LoginProxy(net::NetworkExecutor *executor, ILoginService *impl,
                        net::AliveToken alive, QObject *parent)
     : ServiceProxy(executor, impl, std::move(alive), parent)
@@ -418,6 +426,8 @@ void SupportProxy::wireSignals()
             &ISupportService::wxNotifyReplyReceived, Qt::QueuedConnection);
     connect(m_impl, &ISupportService::wxNotifyStatusReceived, this,
             &ISupportService::wxNotifyStatusReceived, Qt::QueuedConnection);
+    connect(m_impl, &ISupportService::webhookReplyReceived, this,
+            &ISupportService::webhookReplyReceived, Qt::QueuedConnection);
     connect(m_impl, &ISupportService::updateInfoReceived, this,
             &ISupportService::updateInfoReceived, Qt::QueuedConnection);
     connect(m_impl, &ISupportService::downloadProgressInitialized, this,

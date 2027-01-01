@@ -105,6 +105,9 @@ bool ConfigData::isSecretPersistable(const QString &key) const
     if (key == QLatin1String(core::kWxNotifySendKey)) {
         return notifySetting.wxNotify.keepSendKey;
     }
+    if (key == QLatin1String(core::kWebhookNotifyUrl)) {
+        return notifySetting.webhookNotify.keepUrl;
+    }
     return true;
 }
 

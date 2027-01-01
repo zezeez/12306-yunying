@@ -450,6 +450,8 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
             m_notifications, &app::NotificationService::onWxNotifyReply, Qt::QueuedConnection);
     connect(m_supportService, &ISupportService::wxNotifyStatusReceived,
             m_notifications, &app::NotificationService::onWxNotifyStatus, Qt::QueuedConnection);
+    connect(m_supportService, &ISupportService::webhookReplyReceived,
+            m_notifications, &app::NotificationService::onWebhookReply, Qt::QueuedConnection);
 
     createDockWidget();
     createCentralWidget();
@@ -753,18 +755,22 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
                 if (!ticketed) {
                     return;
                 }
-                m_disabledChannelTexts = tr("%1：%2").arg(channel, message);
+                const QString item = tr("%1：%2").arg(channel, message);
+                if (!m_disabledChannelTexts.contains(item)) {
+                    m_disabledChannelTexts.append(item);
+                }
+                const QString joined = m_disabledChannelTexts.join(tr("；"));
                 const QString hint = tr("%1（<a href=\"notify\">开启出票通知</a>）")
-                                         .arg(m_disabledChannelTexts);
+                                         .arg(joined);
                 if (m_notificationHintLabel != nullptr) {
                     m_notificationHintLabel->setText(hint);
-                    m_notificationHintLabel->setAccessibleName(m_disabledChannelTexts);
+                    m_notificationHintLabel->setAccessibleName(joined);
                     m_notificationHintLabel->show();
                 }
                 // 横幅已收起时不能静默丢弃：走 toast + 状态栏。
                 if (m_successBanner == nullptr || m_successBanner->isHidden()) {
-                    showToast({m_disabledChannelTexts, core::FeedbackSeverity::Info, false});
-                    statusBar()->showMessage(m_disabledChannelTexts, 8000);
+                    showToast({joined, core::FeedbackSeverity::Info, false});
+                    statusBar()->showMessage(joined, 8000);
                 }
             }, Qt::QueuedConnection);
 
@@ -2751,7 +2757,10 @@ void MainWindow::handleDeliveryResult(const QString &channel, bool success,
         return;
     }
     const bool isWx = channel == QStringLiteral("微信");
-    const QString pageKey = isWx ? QStringLiteral("wxnotify") : QStringLiteral("notify");
+    const bool isWebhook = channel == QStringLiteral("Webhook");
+    const QString pageKey = isWx ? QStringLiteral("wxnotify")
+                           : isWebhook ? QStringLiteral("webhook")
+                                       : QStringLiteral("notify");
     const QString item = tr("%1通知发送失败：%2").arg(channel, message);
     if (!m_deliveryFailureTexts.contains(item)) {
         m_deliveryFailureTexts.append(item);

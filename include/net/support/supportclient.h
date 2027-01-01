@@ -58,6 +58,11 @@ public:
                              quint64 requestId) override;
     void queryWxNotifyStatusReply(QNetworkReply *reply, quint64 requestId);
 
+    // 通用 Webhook（JSON POST）
+    void sendWebhook(const QString &url, const QByteArray &payload,
+                     quint64 requestId) override;
+    void sendWebhookReply(QNetworkReply *reply, quint64 requestId);
+
     // 检查更新与下载
     void checkUpdate() override;
     void checkUpdateReply(QNetworkReply *reply);

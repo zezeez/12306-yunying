@@ -31,6 +31,9 @@ QString secretDisplayName(const QString &key)
     if (key == QLatin1String(core::kEmailNotifyAuthCode)) {
         return QStringLiteral("邮箱授权码");
     }
+    if (key == QLatin1String(core::kWebhookNotifyUrl)) {
+        return QStringLiteral("Webhook 地址");
+    }
     return key;
 }
 

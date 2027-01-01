@@ -1,6 +1,7 @@
 #ifndef APP_SHELL_NETWORKFACADE_H
 #define APP_SHELL_NETWORKFACADE_H
 
+#include <QByteArray>
 #include <QMetaMethod>
 #include <QObject>
 #include <atomic>
@@ -20,7 +21,7 @@
 #include "net/transport/networkexecutor.h"
 
 class QUrl;
-class StationDirectory;
+struct StationDirectory;
 struct SubmitTicketDraft;
 struct CandidateDateInfo;
 class NetMetrics;
@@ -88,6 +89,8 @@ public:
     void sendWxNotify(const QString &sendKey, const QString &msg, quint64 requestId) override;
     void queryWxNotifyStatus(const QString &pushId, const QString &readKey,
                              quint64 requestId) override;
+    void sendWebhook(const QString &url, const QByteArray &payload,
+                     quint64 requestId) override;
 
 private:
     void wireSignals();

@@ -89,6 +89,7 @@ SOURCES += \
     ../app/views/dialogs/settings/cdnsettingspage.cpp \
     ../app/views/dialogs/settings/notifysettingspage.cpp \
     ../app/views/dialogs/settings/wxnotifysettingspage.cpp \
+    ../app/views/dialogs/settings/webhooknotifysettingspage.cpp \
     ../app/views/dialogs/settings/paysettingspage.cpp \
     ../app/platform/sysutil.cpp \
     ../app/views/dialogs/trainnodialog.cpp \
@@ -168,6 +169,7 @@ HEADERS += \
     ../../include/app/views/dialogs/settings/cdnsettingspage.h \
     ../../include/app/views/dialogs/settings/notifysettingspage.h \
     ../../include/app/views/dialogs/settings/wxnotifysettingspage.h \
+    ../../include/app/views/dialogs/settings/webhooknotifysettingspage.h \
     ../../include/app/views/dialogs/settings/paysettingspage.h \
     ../../include/app/platform/sysutil.h \
     ../../include/app/views/dialogs/trainnodialog.h \

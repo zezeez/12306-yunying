@@ -11,6 +11,7 @@
 
 #include "app/services/mailrequestregistry.h"
 #include "core/notify/ticketed_notice.h"
+#include "core/protocol/webhook.h"
 #include "core/protocol/wxnotify.h"
 #include "net/transport/networkexecutor.h"
 
@@ -43,6 +44,10 @@ public:
     static QString ticketedMessage(const core::notify::TicketedNotice &notice,
                                    bool activePay);
     static QString ticketedMailHtml(const core::notify::TicketedNotice &notice);
+    // Webhook 请求体：按配置的格式把消息包成 JSON（纯函数，可脱离网络单测）。
+    static QByteArray webhookPayload(const QString &message, const QString &format);
+    // Webhook 地址校验：仅接受带主机名的 http/https URL。
+    static bool isValidWebhookUrl(const QString &url);
 
 public slots:
     // 唯一出票通知入口：由它决定生成什么文案、走哪些渠道。
@@ -53,12 +58,18 @@ public slots:
     // 微信通知的回执与状态：载荷已经是 core 里的值类型，本层不再解协议 JSON。
     void onWxNotifyReply(const core::WxNotifyReply &reply);
     void onWxNotifyStatus(const core::WxNotifyStatus &status);
+    // Webhook 通知与回执。
+    void sendWebhook(const QString &message);
+    void onWebhookReply(const core::WebhookReply &reply);
 
 signals:
     void mailStatus(const QString &message);
     // 与 mailStatus 同一次投递的枚举结论，供设置页着色，不依赖自然语言。
     void mailResult(app::DeliveryState state, const QString &message);
     void wxNotifyStatus(const QString &message);
+    void webhookStatus(const QString &message);
+    // 与 webhookStatus 同一次投递的结构化结论，设置页据此着色。
+    void webhookResult(app::DeliveryState state, const QString &message);
     // 出票通知渠道投递汇总（ticketed=true 才由主窗口落到成功横幅；
     // 设置页的“测试发送”不触发主窗口告警）。
     void deliveryResult(const QString &channel, bool success,
@@ -77,6 +88,7 @@ private:
     void sendMailWork(const QString &content);
     void log(const QString &message);
     void emitMailStatus(DeliveryState state, const QString &message);
+    void emitWebhookStatus(DeliveryState state, const QString &message);
     // 渠道投递结论：成功/失败摘要始终写日志，出票通知期间再发汇总信号。
     void reportDelivery(const QString &channel, bool success, const QString &message);
 
@@ -92,6 +104,8 @@ private:
     app::MailRequestRegistry m_mailRequests;
     // 微信通知轮次：发送回执与状态回包都按这个号过滤，迟到回包不改本轮结论。
     quint64 m_wxRequestId = 0;
+    // Webhook 通知轮次：同类过滤，避免测试发送与出票通知的回执互串。
+    quint64 m_webhookRequestId = 0;
     // 出票通知投递窗口：仅此窗口内的渠道失败需要在主窗口横幅提示。
     bool m_ticketedDelivery = false;
     QTimer m_ticketedDeliveryTimer;

@@ -101,6 +101,10 @@ const QList<ConfigField> &configFields()
         { kWxNotifyEnable, ConfigValueType::Bool, QVariant(false) },
         { kWxNotifyKeepSendKey, ConfigValueType::Bool, QVariant(true) },
         { kWxNotifySendKey, ConfigValueType::String, QVariant(QString::fromLatin1("")) },
+        { kWebhookNotifyEnable, ConfigValueType::Bool, QVariant(false) },
+        { kWebhookNotifyFormat, ConfigValueType::String, QVariant(QString::fromLatin1("generic")) },
+        { kWebhookNotifyKeepUrl, ConfigValueType::Bool, QVariant(true) },
+        { kWebhookNotifyUrl, ConfigValueType::String, QVariant(QString::fromLatin1("")) },
         // UI 状态键。ByteArray 保存 QMainWindow/QHeaderView 的二进制状态，
         // 老版本写下的 QSettings 值可直接复用（键路径与旧 group/key 一致）。
         { kMainWindowGeometry, ConfigValueType::ByteArray, QVariant(QByteArray()) },

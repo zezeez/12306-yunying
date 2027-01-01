@@ -99,6 +99,10 @@ constexpr const char *kTrainTravelTimeShort = "train/travel_time_short";
 constexpr const char *kWxNotifyEnable = "wx_notify/enable";
 constexpr const char *kWxNotifyKeepSendKey = "wx_notify/keep_send_key";
 constexpr const char *kWxNotifySendKey = "wx_notify/send_key";
+constexpr const char *kWebhookNotifyEnable = "webhook_notify/enable";
+constexpr const char *kWebhookNotifyFormat = "webhook_notify/format";
+constexpr const char *kWebhookNotifyKeepUrl = "webhook_notify/keep_url";
+constexpr const char *kWebhookNotifyUrl = "webhook_notify/url";
 
 // UI 状态也必须有注册键。键名保留既有 QSettings group/key 路径，
 // 老用户配置无需迁移；view 只经 ConfigService 读写，不再各自构造 QSettings。

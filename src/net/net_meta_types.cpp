@@ -19,6 +19,7 @@
 #include "core/protocol/stopstation.h"
 #include "core/protocol/ticketqueryresult.h"
 #include "core/protocol/updateinfo.h"
+#include "core/protocol/webhook.h"
 #include "core/protocol/wxnotify.h"
 #include "core/selection/analysis_batch.h"
 #include "net/common/presentationmessages.h"
@@ -58,6 +59,7 @@ void registerNetMetaTypes()
         // 支撑（通知 / 升级 / 站名目录 / 经停通知）
         qRegisterMetaType<core::WxNotifyReply>("core::WxNotifyReply");
         qRegisterMetaType<core::WxNotifyStatus>("core::WxNotifyStatus");
+        qRegisterMetaType<core::WebhookReply>("core::WebhookReply");
         qRegisterMetaType<core::UpdateInfo>("core::UpdateInfo");
         qRegisterMetaType<StationDirectory>("StationDirectory");
         qRegisterMetaType<net::MidStationNotice>("net::MidStationNotice");

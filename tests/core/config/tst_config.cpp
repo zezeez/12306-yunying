@@ -435,6 +435,7 @@ void ConfigTest::schemaKeysMatchDeclaredConstants()
         core::kTrainEndHour, core::kTrainEndMinute, core::kTrainPreferD, core::kTrainPreferG,
         core::kTrainPreferTimeRange, core::kTrainStrictStartTime, core::kTrainStrictTrain, core::kTrainSufficientTicket,
         core::kTrainTravelTimeShort, core::kWxNotifyEnable, core::kWxNotifyKeepSendKey, core::kWxNotifySendKey,
+        core::kWebhookNotifyEnable, core::kWebhookNotifyFormat, core::kWebhookNotifyKeepUrl, core::kWebhookNotifyUrl,
         core::kMainWindowGeometry, core::kMainWindowSplitter, core::kMainWindowDetailColumns,
         core::kMainWindowTableHeader, core::kMainWindowLogVisible, core::kMainWindowListVisible,
         core::kMainWindowAutoRefresh, core::kMainWindowAutoRefreshSeconds,
@@ -667,6 +668,9 @@ void ConfigTest::configDataUsesSchemaDefaults()
     QCOMPARE(data.notifySetting.emailNotify.emailPort, static_cast<quint16>(465));
     QCOMPARE(data.notifySetting.emailNotify.enableSsl, true);
     QCOMPARE(data.notifySetting.wxNotify.keepSendKey, true);
+    QCOMPARE(data.notifySetting.webhookNotify.enable, false);
+    QCOMPARE(data.notifySetting.webhookNotify.keepUrl, true);
+    QCOMPARE(data.notifySetting.webhookNotify.format, QStringLiteral("generic"));
 }
 
 
@@ -809,22 +813,28 @@ void ConfigTest::secretKeepFlagsGatePersistence()
     core::ConfigStore store;
     store.setValue(core::kEmailNotifyAuthCode, QStringLiteral("old-auth-code"));
     store.setValue(core::kWxNotifySendKey, QStringLiteral("old-send-key"));
+    store.setValue(core::kWebhookNotifyUrl, QStringLiteral("https://example.com/old-hook"));
     store.sync();
     QVERIFY(store.contains(core::kEmailNotifyAuthCode));
     QVERIFY(store.contains(core::kWxNotifySendKey));
+    QVERIFY(store.contains(core::kWebhookNotifyUrl));
 
     ConfigData data;
     data.loginInfo.keepPasswd = true;  // 默认关闭，显式打开以验证门控按开关分流
     data.notifySetting.emailNotify.keepAuthCode = false;
     data.notifySetting.wxNotify.keepSendKey = false;
+    data.notifySetting.webhookNotify.keepUrl = false;
     data.notifySetting.emailNotify.authCode = QStringLiteral("memory-only-auth");
     data.notifySetting.wxNotify.sendKey = QStringLiteral("memory-only-key");
+    data.notifySetting.webhookNotify.url = QStringLiteral("https://example.com/memory-only-hook");
     QVERIFY(!data.isSecretPersistable(core::kEmailNotifyAuthCode));
     QVERIFY(!data.isSecretPersistable(core::kWxNotifySendKey));
+    QVERIFY(!data.isSecretPersistable(core::kWebhookNotifyUrl));
     QVERIFY(data.isSecretPersistable(core::kLoginPasswd));
     data.saveToStore();
     QVERIFY(!store.contains(core::kEmailNotifyAuthCode));
     QVERIFY(!store.contains(core::kWxNotifySendKey));
+    QVERIFY(!store.contains(core::kWebhookNotifyUrl));
 
     // 单键直写路径（AppConfig::isPersistableKey）与整份提交共用同一口径。
     AppConfig &appConfig = AppConfig::instance();
@@ -833,18 +843,22 @@ void ConfigTest::secretKeepFlagsGatePersistence()
         core::ConfigStore liveStore;
         liveStore.setValue(core::kEmailNotifyKeepAuthCode, false);
         liveStore.setValue(core::kWxNotifyKeepSendKey, false);
+        liveStore.setValue(core::kWebhookNotifyKeepUrl, false);
         liveStore.sync();
     }
     QVERIFY(!AppConfig::isPersistableKey(core::kEmailNotifyAuthCode));
     QVERIFY(!AppConfig::isPersistableKey(core::kWxNotifySendKey));
+    QVERIFY(!AppConfig::isPersistableKey(core::kWebhookNotifyUrl));
     {
         core::ConfigStore liveStore;
         liveStore.setValue(core::kEmailNotifyKeepAuthCode, true);
         liveStore.setValue(core::kWxNotifyKeepSendKey, true);
+        liveStore.setValue(core::kWebhookNotifyKeepUrl, true);
         liveStore.sync();
     }
     QVERIFY(AppConfig::isPersistableKey(core::kEmailNotifyAuthCode));
     QVERIFY(AppConfig::isPersistableKey(core::kWxNotifySendKey));
+    QVERIFY(AppConfig::isPersistableKey(core::kWebhookNotifyUrl));
 }
 
 void ConfigTest::saveToStoreRoundTripsThroughLoad()

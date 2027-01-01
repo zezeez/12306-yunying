@@ -227,9 +227,10 @@ QVariant ConfigStore::value(const QString &key, const QVariant &fallback) const
         qWarning() << "config key" << key << "is not declared in configFields() -read ignored";
         return fallback;
     }
-    if (m_syncModel && AppConfig::isWriteSuspended() && AppConfig::instanceExists()) {
-        // 初始化期间回填控件应以活模型为准：磁盘上可能有尚未提交的旧值，
-        // 从磁盘读出来再写回模型会把用户刚改的设置覆盖掉。
+    if (m_syncModel && AppConfig::instanceExists()) {
+        // 回填控件应以活模型为准：磁盘是去抖提交的异步快照，无论是否处于
+        // ConfigWriteGuard，磁盘上都可能有尚未提交的旧值；从磁盘读出来再写
+        // 回模型会把用户刚改的设置覆盖掉。
         // 模型不持有的键（例如界面自管的已选席别）仍回落到磁盘。
         // 活模型里秘密字段一律是明文，这里直接返回，不能再解一次。
         // 非 GUI 线程经 liveDataForRead() 拿到空指针，安全回落到

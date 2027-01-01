@@ -330,7 +330,7 @@ CI（`.github/workflows/build.yml`）在构建后执行同样的 `make check` �
 | `IPassengerService` | `passengerListsUpdated(QList<core::Passenger> 选中, QList<core::Passenger> 未选)` / `sessionExpired()` / `passengerNotice(core::FeedbackMessage)` / `passengerRefreshFinished(bool ok)` |
 | `IOrderFlowService` | `orderSucceeded()` / `candidateFinished(bool succeeded, bool onlyCandidate)` / `candidateBlocked()` / `existingPendingCandidateOrder()` / `flowTerminated(core::orderflow::FlowTermination)` / `ticketedNoticeReady(core::notify::TicketedNotice)` / `seatSelectionNotice(QString)` / `trainFrozen(QString, int)` |
 | `IPayService` | `paymentPageReady(QUrl)` / `paymentStateChanged(core::payflow::PayFlowState)` / `paymentFinished(core::payflow::PayFlowState, QString, QString)` |
-| `ISupportService` | `wxNotifyReplyReceived(core::WxNotifyReply)` / `wxNotifyStatusReceived(core::WxNotifyStatus)` / `updateInfoReceived(core::UpdateInfo)` / `downloadProgressInitialized(qint64, qint64)` / `downloadFailed(QUrl, quint64)` / `downloadFinished(QUrl, QString, quint64)` / `downloadProgressUpdated(qint64, qint64)` / `stationNamesReceived(StationDirectory)` / `stationNamesFetchFailed(QString)` / `midStationNotificationReady(net::MidStationNotice,QUrl)` |
+| `ISupportService` | `wxNotifyReplyReceived(core::WxNotifyReply)` / `wxNotifyStatusReceived(core::WxNotifyStatus)` / `webhookReplyReceived(core::WebhookReply)` / `updateInfoReceived(core::UpdateInfo)` / `downloadProgressInitialized(qint64, qint64)` / `downloadFailed(QUrl, quint64)` / `downloadFinished(QUrl, QString, quint64)` / `downloadProgressUpdated(qint64, qint64)` / `stationNamesReceived(StationDirectory)` / `stationNamesFetchFailed(QString)` / `midStationNotificationReady(net::MidStationNotice,QUrl)` |
 
 三条规则：
 

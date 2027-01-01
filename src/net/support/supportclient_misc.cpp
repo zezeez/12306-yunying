@@ -5,7 +5,9 @@
 #include "core/domain/literals.h"
 #include "core/domain/station_directory.h"
 #include "core/protocol/request_params.h"
+#include "core/protocol/webhook.h"
 #include "net/common/endpoints.h"
+#include "net/common/useragent.h"
 #include "net/net_meta_types.h"
 #include "core/domain/station_name_version.h"
 
@@ -208,6 +210,43 @@ void SupportClient::queryWxNotifyStatusReply(QNetworkReply *reply, quint64 reque
     core::WxNotifyStatus result = core::WxNotifyStatus::parse(varMap);
     result.requestId = requestId;
     emit wxNotifyStatusReceived(result);
+}
+
+void SupportClient::sendWebhook(const QString &url, const QByteArray &payload,
+                                quint64 requestId)
+{
+    if (!requireNetworkThread("sendWebhook")) {
+        return;
+    }
+    // 裸匿名 JSON POST：不带 Cookie/Referer，不计入 RTT 样本，自带 UA。
+    HttpRequest request;
+    request.method = net::http::Method::Post;
+    request.url = QUrl(url);
+    request.body = payload;
+    request.cookies = net::http::CookieScope::None;
+    request.referer = net::http::RefererMode::None;
+    request.rtt = net::http::RttMode::Skip;
+    request.headers = {
+        {QStringLiteral("Content-Type"), QStringLiteral("application/json; charset=UTF-8")},
+        {QStringLiteral("User-Agent"), QStringLiteral(USERAGENT)},
+    };
+    http().send(request,
+                [this, requestId](QNetworkReply *reply_) { sendWebhookReply(reply_, requestId); });
+}
+
+void SupportClient::sendWebhookReply(QNetworkReply *reply, quint64 requestId)
+{
+    core::WebhookReply result;
+    result.requestId = requestId;
+    const core::ReplyResult replyCheck = http().checkReplyOk(reply);
+    result.ok = replyCheck.isOk();
+    result.httpStatus = replyCheck.httpStatus;
+    if (!result.ok) {
+        result.errorText = replyCheck.detail.isEmpty()
+                               ? _("Webhook 请求失败，未收到有效响应")
+                               : replyCheck.detail;
+    }
+    emit webhookReplyReceived(result);
 }
 
 SupportClient::SupportClient(HttpTransport &http, NetMetrics &metrics, core::LogBus &log,

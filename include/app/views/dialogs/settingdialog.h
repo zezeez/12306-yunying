@@ -27,6 +27,7 @@ class CandidateSettingsPage;
 class CdnSettingsPage;
 class NotifySettingsPage;
 class WxNotifySettingsPage;
+class WebhookNotifySettingsPage;
 class PaySettingsPage;
 }
 
@@ -135,6 +136,7 @@ private:
     app::CdnSettingsPage *m_cdnPage = nullptr;
     app::NotifySettingsPage *m_notifyPage = nullptr;
     app::WxNotifySettingsPage *m_wxNotifyPage = nullptr;
+    app::WebhookNotifySettingsPage *m_webhookPage = nullptr;
     app::PaySettingsPage *m_payPage = nullptr;
     QTabWidget *m_tabWidget = nullptr;
     // 左侧分类用列表实现：QTabWidget::West 会把页签文字竖排，列表则天然横排。

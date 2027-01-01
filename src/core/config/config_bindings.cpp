@@ -265,6 +265,12 @@ const QList<ConfigBinding> &configBindings()
         CFG_BOOL(kWxNotifyKeepSendKey, notifySetting.wxNotify.keepSendKey),
         CFG_SECRET_STR(kWxNotifySendKey, notifySetting.wxNotify.sendKey),
 
+        // 通知：Webhook
+        CFG_BOOL(kWebhookNotifyEnable, notifySetting.webhookNotify.enable),
+        CFG_STR(kWebhookNotifyFormat, notifySetting.webhookNotify.format),
+        CFG_BOOL(kWebhookNotifyKeepUrl, notifySetting.webhookNotify.keepUrl),
+        CFG_SECRET_STR(kWebhookNotifyUrl, notifySetting.webhookNotify.url),
+
         // UI 状态由 view 自管，ConfigData 不持有字段；绑定表登记这些键，
         // 明确声明「已注册但不属于领域模型」，保存时不会被整份搬运误写。
         { kMainWindowGeometry, nullptr, nullptr, false },

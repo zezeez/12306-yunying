@@ -281,7 +281,7 @@ private:
     QLabel *m_successBannerLabel = nullptr;
     QLabel *m_notificationHintLabel = nullptr;  // 出票通知投递失败提示
     QStringList m_deliveryFailureTexts;         // 多渠道投递结果合并，不互相覆盖
-    QString m_disabledChannelTexts;             // 未启用渠道的中性提示
+    QStringList m_disabledChannelTexts;         // 未启用渠道的中性提示，多渠道合并
     QString m_successBannerBaseText;
     QPushButton *m_successBannerPayPb = nullptr;
     QPushButton *m_successBannerPaidPb = nullptr;

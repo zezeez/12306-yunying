@@ -92,6 +92,7 @@ public:
     void cancelDownload() override {}
     void sendWxNotify(const QString &, const QString &, quint64) override {}
     void queryWxNotifyStatus(const QString &, const QString &, quint64) override {}
+    void sendWebhook(const QString &, const QByteArray &, quint64) override {}
 };
 
 class FakePayService : public IPayService
@@ -1708,10 +1709,11 @@ void ShellSmokeTest::settingsPagesUseUnifiedNamingAndAuthCodeToggle()
     for (int i = 0; i < tabs->count(); ++i) {
         names << tabs->tabText(i);
     }
-    QCOMPARE(names.size(), 7);
+    QCOMPARE(names.size(), 8);
     QVERIFY(names.contains(QStringLiteral("CDN 设置")));
     QVERIFY(names.contains(QStringLiteral("邮件通知设置")));
     QVERIFY(names.contains(QStringLiteral("微信通知设置")));
+    QVERIFY(names.contains(QStringLiteral("Webhook 通知设置")));
     QCOMPARE(names.last(), QStringLiteral("CDN 设置"));
 
     QPushButton *toggle = nullptr;

@@ -10,8 +10,11 @@
 #include "net/transport/networkexecutor.h"
 
 #include <QCoreApplication>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QStringList>
 #include <QTimer>
+#include <QUrl>
 
 namespace app {
 
@@ -188,6 +191,40 @@ QString NotificationService::ticketedMailHtml(const core::notify::TicketedNotice
     return html;
 }
 
+QByteArray NotificationService::webhookPayload(const QString &message, const QString &format)
+{
+    QJsonObject root;
+    if (format == QLatin1String(WebhookFormat::kWeCom)) {
+        // 企业微信 / 钉钉群机器人：{"msgtype":"text","text":{"content":"..."}}
+        root.insert(QStringLiteral("msgtype"), QStringLiteral("text"));
+        QJsonObject text;
+        text.insert(QStringLiteral("content"), message);
+        root.insert(QStringLiteral("text"), text);
+    } else if (format == QLatin1String(WebhookFormat::kFeishu)) {
+        // 飞书自定义机器人：{"msg_type":"text","content":{"text":"..."}}
+        root.insert(QStringLiteral("msg_type"), QStringLiteral("text"));
+        QJsonObject content;
+        content.insert(QStringLiteral("text"), message);
+        root.insert(QStringLiteral("content"), content);
+    } else {
+        // 通用 JSON：标题 + 正文，适合自建服务或只认 content 的 Webhook。
+        root.insert(QStringLiteral("title"),
+                    QCoreApplication::translate("NotificationService", "云映状态通知"));
+        root.insert(QStringLiteral("content"), message);
+    }
+    return QJsonDocument(root).toJson(QJsonDocument::Compact);
+}
+
+bool NotificationService::isValidWebhookUrl(const QString &url)
+{
+    const QUrl parsed(url.trimmed());
+    if (!parsed.isValid() || parsed.host().isEmpty()) {
+        return false;
+    }
+    const QString scheme = parsed.scheme().toLower();
+    return scheme == QLatin1String("http") || scheme == QLatin1String("https");
+}
+
 void NotificationService::sendTicketedNotification(const core::notify::TicketedNotice &notice)
 {
     // 打开出票通知投递窗口，渠道结果才能汇总到主窗口成功横幅。
@@ -195,15 +232,20 @@ void NotificationService::sendTicketedNotification(const core::notify::TicketedN
     const bool wxEnabled = m_config->notifySetting.wxNotify.enable
         && !m_config->notifySetting.wxNotify.sendKey.isEmpty();
     const bool mailEnabled = m_config->notifySetting.emailNotify.notifyEmailEnable;
+    const auto &webhook = m_config->notifySetting.webhookNotify;
+    const bool webhookEnabled = webhook.enable && isValidWebhookUrl(webhook.url);
     // 只把「已启用」的渠道纳入投递窗口；未启用渠道不报「发送失败」，
     // 而以中性提示引导去设置。
-    m_ticketedDelivery = wxEnabled || mailEnabled;
+    m_ticketedDelivery = wxEnabled || mailEnabled || webhookEnabled;
     m_ticketedChannels.clear();
     if (wxEnabled) {
         m_ticketedChannels.insert(QStringLiteral("微信"));
     }
     if (mailEnabled) {
         m_ticketedChannels.insert(QStringLiteral("邮件"));
+    }
+    if (webhookEnabled) {
+        m_ticketedChannels.insert(QStringLiteral("Webhook"));
     }
     if (!wxEnabled) {
         emit deliveryChannelDisabled(QStringLiteral("微信"),
@@ -213,11 +255,18 @@ void NotificationService::sendTicketedNotification(const core::notify::TicketedN
         emit deliveryChannelDisabled(QStringLiteral("邮件"),
                                      _("邮件通知未启用"), true);
     }
+    if (!webhookEnabled) {
+        emit deliveryChannelDisabled(
+            QStringLiteral("Webhook"),
+            webhook.enable ? _("Webhook 地址无效") : _("Webhook 通知未启用"), true);
+    }
     if (m_ticketedDelivery) {
         m_ticketedDeliveryTimer.start();
     }
     // 文案在这里生成：net 只交出事实，模板与渠道切换不影响协议层。
-    sendWxNotify(ticketedMessage(notice, m_config->paySetting.activePay));
+    const QString message = ticketedMessage(notice, m_config->paySetting.activePay);
+    sendWxNotify(message);
+    sendWebhook(message);
     sendMail(ticketedMailHtml(notice));
 }
 
@@ -232,6 +281,12 @@ void NotificationService::emitMailStatus(DeliveryState state, const QString &mes
 {
     emit mailStatus(message);
     emit mailResult(state, message);
+}
+
+void NotificationService::emitWebhookStatus(DeliveryState state, const QString &message)
+{
+    emit webhookStatus(message);
+    emit webhookResult(state, message);
 }
 
 void NotificationService::reportDelivery(const QString &channel, bool success,
@@ -419,6 +474,59 @@ void NotificationService::onWxNotifyStatus(const core::WxNotifyStatus &status)
     const QString message = _("微信通知消息发送成功");
     emit wxNotifyStatus(message);
     reportDelivery(QStringLiteral("微信"), true, message);
+}
+
+void NotificationService::sendWebhook(const QString &message)
+{
+    const auto &webhook = m_config->notifySetting.webhookNotify;
+    if (!webhook.enable) {
+        const QString reason = _("Webhook 通知未启用，请先在设置中启用");
+        emitWebhookStatus(DeliveryState::Failure, reason);
+        reportDelivery(QStringLiteral("Webhook"), false, reason);
+        return;
+    }
+    const QString url = webhook.url.trimmed();
+    if (url.isEmpty()) {
+        const QString reason = _("未填写 Webhook 地址，无法发送 Webhook 通知");
+        emitWebhookStatus(DeliveryState::Failure, reason);
+        reportDelivery(QStringLiteral("Webhook"), false, reason);
+        return;
+    }
+    if (!isValidWebhookUrl(url)) {
+        const QString reason = _("Webhook 地址格式不正确，需以 http:// 或 https:// 开头");
+        emitWebhookStatus(DeliveryState::Failure, reason);
+        reportDelivery(QStringLiteral("Webhook"), false, reason);
+        return;
+    }
+    const QByteArray payload = webhookPayload(message, webhook.format);
+    const quint64 requestId = ++m_webhookRequestId;
+    ISupportService *support = m_support;
+    const net::AliveToken alive = m_supportAlive;
+    m_executor->post([alive, support, url, payload, requestId]() {
+        // 与微信通知同一道存活判据：网络栈已拆时不再投递命令。
+        if (alive->load(std::memory_order_acquire)) {
+            support->sendWebhook(url, payload, requestId);
+        }
+    });
+}
+
+void NotificationService::onWebhookReply(const core::WebhookReply &reply)
+{
+    if (reply.requestId == 0 || reply.requestId != m_webhookRequestId) {
+        return;
+    }
+    if (!reply.ok) {
+        const QString reason = reply.httpStatus > 0
+            ? _("Webhook 通知发送失败：服务器返回 HTTP %1").arg(reply.httpStatus)
+            : _("Webhook 通知发送失败：%1")
+                  .arg(reply.errorText.isEmpty() ? _("未知原因") : reply.errorText);
+        emitWebhookStatus(DeliveryState::Failure, reason);
+        reportDelivery(QStringLiteral("Webhook"), false, reason);
+        return;
+    }
+    const QString message = _("Webhook 通知发送成功");
+    emitWebhookStatus(DeliveryState::Success, message);
+    reportDelivery(QStringLiteral("Webhook"), true, message);
 }
 
 } // namespace app

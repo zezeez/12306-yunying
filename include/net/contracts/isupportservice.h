@@ -10,6 +10,7 @@ class QNetworkReply;
 
 #include "core/domain/station_directory.h"
 #include "core/protocol/updateinfo.h"
+#include "core/protocol/webhook.h"
 #include "core/protocol/wxnotify.h"
 #include "net/common/presentationmessages.h"
 
@@ -42,12 +43,18 @@ public:
                               quint64 requestId) = 0;
     virtual void queryWxNotifyStatus(const QString &pushId, const QString &readKey,
                                      quint64 requestId) = 0;
+    // 通用 Webhook：把已经是 JSON 的载荷 POST 到用户填写的 URL。
+    // 请求号由界面层分配并随回执原样带回，迟到回包只能影响发起它的那一轮。
+    virtual void sendWebhook(const QString &url, const QByteArray &payload,
+                             quint64 requestId) = 0;
 
 signals:
     // 微信通知发送回执（是否受理、轮询用的凭据）。
     void wxNotifyReplyReceived(const core::WxNotifyReply &reply);
     // 微信通知发送状态（状态码与状态说明）。
     void wxNotifyStatusReceived(const core::WxNotifyStatus &status);
+    // Webhook 投递回执（HTTP 状态与失败原因）。
+    void webhookReplyReceived(const core::WebhookReply &reply);
     // 更新检查结果（无需更新 / 有新版本 / 检查出错）。
     void updateInfoReceived(const core::UpdateInfo &info);
     void downloadProgressInitialized(qint64 receivedBytes, qint64 lastTime);
