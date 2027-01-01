@@ -1048,7 +1048,7 @@ void LoginClient::qrCheckReply(QNetworkReply *reply)
     const bool replyOk = replyCheck.isOk() && qrStatusParsed;
     if (replyOk) {
         emit qrCodeStatusChanged(qrStatus);
-        // 状态有进展（待扫→已扫）就重置退避，回到 1s 节奏；无变化才累加。
+        // 状态有进展（待扫→已扫）就重置计数；轮询间隔已固定 1s，该计数仅作诊断留存。
         if (qrStatus != m_context.lastQrStatus) {
             m_context.lastQrStatus = qrStatus;
             m_context.qrPollBackoff = 0;

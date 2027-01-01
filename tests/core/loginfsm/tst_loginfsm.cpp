@@ -25,7 +25,7 @@ private slots:
     void qrFlowReachesSuccess();
     void qrRetryAndExpiryStayInQrBranch();
     void qrPollScheduleAndCancelStayInQrBranch();
-    void qrPollBackoffIncreasesAndCaps();
+    void qrPollDelayFixedOneSecond();
     void logoutEndsAnyState();
     void failureTerminalRunsOnce();
     void actionFailureGoesToFailed();
@@ -284,14 +284,13 @@ void LoginFlowTest::qrPollScheduleAndCancelStayInQrBranch()
     QCOMPARE(flow.dispatch(LoginFlowEvent::CancelQrPoll, context), DispatchResult::Rejected);
 }
 
-void LoginFlowTest::qrPollBackoffIncreasesAndCaps()
+void LoginFlowTest::qrPollDelayFixedOneSecond()
 {
+    // 固定 1s：不论退避计数是多少（含负值），轮询间隔恒定。
     QCOMPARE(qrPollDelayMs(0), 1000);
-    QCOMPARE(qrPollDelayMs(1), 2000);
-    QCOMPARE(qrPollDelayMs(2), 3000);
-    QCOMPARE(qrPollDelayMs(3), 4000);
-    QCOMPARE(qrPollDelayMs(4), 5000);
-    QCOMPARE(qrPollDelayMs(9), 5000);
+    QCOMPARE(qrPollDelayMs(1), 1000);
+    QCOMPARE(qrPollDelayMs(4), 1000);
+    QCOMPARE(qrPollDelayMs(9), 1000);
     QCOMPARE(qrPollDelayMs(-1), 1000);
 
     // checkqr 的 0/1 与网络抖动都转成 PollAgain，由状态机排下一次；

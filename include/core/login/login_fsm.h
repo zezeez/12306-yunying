@@ -78,7 +78,7 @@ public:
     QString qrUuid;               // 当前二维码的轮询标识
     QString apptk;                // uamtk 回包产物，授权客户端时消费
     int qrRetry = 0;              // 取码退避次数
-    int qrPollBackoff = 0;        // 连续无变化的轮询次数，决定下一次间隔
+    int qrPollBackoff = 0;        // 连续无变化的轮询次数；间隔已固定 1s，仅作诊断留存
     int lastQrStatus = -1;        // 上一次 checkqr 状态；变化时重置退避
 
     void clear() override
@@ -129,7 +129,7 @@ LoginVerdict judgeQrFetchReply(bool replyOk, int resultCode, bool retriableError
 // qrStatus 来自 checkqr 回包的 result_code：0 待扫、1 已扫未确认、2 已确认、3/5 失效。
 // 0/1 与瞬时网络错误返回 PollAgain，由状态机安排下一次轮询。
 LoginVerdict judgeQrCheckReply(bool replyOk, int qrStatus);
-// 轮询间隔：连续无变化时 1s→2s→3s→4s→5s 封顶，状态变化后调用方清零回到 1s。
+// 轮询间隔：固定 1s。参数保留以兼容调用方签名，不再参与计算。
 int qrPollDelayMs(int backoff);
 LoginVerdict judgeLogoutReply(bool replyOk);
 

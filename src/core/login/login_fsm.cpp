@@ -138,10 +138,10 @@ LoginVerdict judgeQrCheckReply(bool replyOk, int qrStatus)
 
 int qrPollDelayMs(int backoff)
 {
-    const int step = backoff < 0 ? 0 : backoff;
-    // 1s 起步，每多一次无变化加 1s，5s 封顶；状态一变调用方清零回到 1s。
-    const int seconds = step < 4 ? step + 1 : 5;
-    return seconds * 1000;
+    // 固定 1s 轮询：扫码等待与状态切换都保持同一节奏，响应即时。
+    // 参数保留以兼容调用方签名（状态变化后的退避清零逻辑不再使用）。
+    Q_UNUSED(backoff);
+    return 1000;
 }
 
 LoginVerdict judgeLogoutReply(bool replyOk)
