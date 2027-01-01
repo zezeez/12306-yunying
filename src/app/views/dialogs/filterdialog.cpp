@@ -293,7 +293,7 @@ FilterDialog::FilterDialog(core::ConfigService &settings, const ConfigData *conf
     vLayout->addLayout(buttonRow);
 
     setLayout(vLayout);
-    setWindowTitle(tr("查看•修改筛选"));
+    setWindowTitle(tr("查看 · 修改筛选"));
     resize(app::ui::kFilterDialogWidth, app::ui::kFilterDialogHeight);
 }
 

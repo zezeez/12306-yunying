@@ -145,7 +145,7 @@ AppController::AppController(ILoginService *login, IQueryService *query,
     connect(m_orderFlow, &IOrderFlowService::existingPendingCandidateOrder, this, [this]() {
         Q_EMIT pendingCandidateOrderExists();
         Q_EMIT userNotice(core::FeedbackMessage{
-            tr("您已有待支付候补订单，请在 30 分钟内完成支付"),
+            tr("您已有待支付候补订单，请在 20 分钟内完成支付"),
             core::FeedbackSeverity::Warning, false});
     }, Qt::QueuedConnection);
     connect(m_orderFlow, &IOrderFlowService::candidateFinished, this,

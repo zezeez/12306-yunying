@@ -115,7 +115,7 @@ QString NotificationService::ticketedMessage(const core::notify::TicketedNotice 
     if (notice.kind == core::notify::TicketedKind::Candidate) {
         // 无论 activePay 开关如何都保留支付截止提醒：自动唤起支付可能失败/
         // 被静默吞掉，若再删掉提醒，用户既没看到支付页也没被提醒，
-        // 候补单 30 分钟后自动取消。提醒是安全兜底，不得随
+        // 候补单 20 分钟后自动取消。提醒是安全兜底，不得随
         // 「是否自动打开支付页」这一实时口径变化。activePay 参数保留仅为接口兼容。
         (void)activePay;
         return QCoreApplication::translate(

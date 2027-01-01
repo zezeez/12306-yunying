@@ -737,7 +737,7 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     // 只候补模式已有待支付候补单，展示中性常驻横幅与「去支付」。
     connect(m_appController, &app::AppController::pendingCandidateOrderExists,
             this, [this]() {
-                showPendingOrderBanner(tr("您已有待支付候补订单，请在 30 分钟内完成支付"), true);
+                showPendingOrderBanner(tr("您已有待支付候补订单，请在 20 分钟内完成支付"), true);
             });
     // 自动冻结车次的可见提示与解冻入口。
     connect(m_appController, &app::AppController::frozenTrainNotice,
@@ -1006,7 +1006,7 @@ void MainWindow::connectServiceEvents()
                     showToast({text, category.isEmpty() ? core::FeedbackSeverity::Info
                                                        : core::FeedbackSeverity::Error, false});
                     // 服务端确认没有待支付订单时，把横幅改为中性文案
-                    // （兼顾用户已在浏览器付完款与 30 分钟超时取消），并提供「我已完成支付」。
+                    // （兼顾用户已在浏览器付完款与 20 分钟超时取消），并提供「我已完成支付」。
                     if (category.isEmpty() && m_pendingOrder && text.contains(tr("当前没有待支付的订单"))) {
                         const QString neutral = tr("未查询到待支付订单（可能已完成支付或超时取消）");
                         if (m_successBannerLabel != nullptr) {
@@ -1209,13 +1209,13 @@ void MainWindow::createCentralWidget()
     resultTitle->setObjectName(QStringLiteral("resultPanelTitle"));
     m_resultSummary = new QLabel(tr("尚未查询"));
     m_resultSummary->setObjectName(QStringLiteral("resultSummary"));
-    QPushButton *filterPb = new QPushButton(tr("查看·修改筛选"));
+    QPushButton *filterPb = new QPushButton(tr("查看 · 修改筛选"));
     filterPb->setObjectName(QStringLiteral("linkButton"));
     // 与刷新按钮同款链接按钮热区与键盘可聚焦轮廓。
     filterPb->setMinimumSize(app::ui::kLinkButtonMinWidth, app::ui::kLinkButtonMinHeight);
     filterPb->setCursor(Qt::PointingHandCursor);
     filterPb->setToolTip(tr("查看或修改车型、同城站与出发时间筛选条件"));
-    filterPb->setAccessibleName(tr("查看·修改筛选"));
+    filterPb->setAccessibleName(tr("查看 · 修改筛选"));
     connect(filterPb, &QPushButton::clicked, this, &MainWindow::showFilterDialog);
     QPushButton *refreshPb = new QPushButton(tr("刷新"));
     refreshPb->setObjectName(QStringLiteral("linkButton"));
@@ -2603,7 +2603,7 @@ void MainWindow::showTicketedBanner(const core::notify::TicketedNotice &notice)
     const bool candidate = notice.kind == core::notify::TicketedKind::Candidate;
     // 统一口径为"待支付"，避免横幅/状态栏/通知互相矛盾；只报事实，不臆造截止时间。
     QStringList parts;
-    parts << (candidate ? tr("候补兑现成功（待支付），请于 30 分钟内完成支付")
+    parts << (candidate ? tr("候补兑现成功（待支付），请于 20 分钟内完成支付")
                         : tr("出票成功（待支付），请尽快完成支付"));
     if (!notice.trainCode.isEmpty()) {
         parts << notice.trainCode;
@@ -2616,9 +2616,6 @@ void MainWindow::showTicketedBanner(const core::notify::TicketedNotice &notice)
     }
     if (!notice.candidateTrains.isEmpty()) {
         parts << tr("候选车次 %1").arg(notice.candidateTrains.join(QStringLiteral("、")));
-    }
-    if (!notice.passengers.isEmpty()) {
-        parts << notice.passengers.join(QStringLiteral("、"));
     }
     if (!notice.reserveNo.isEmpty()) {
         parts << tr("候补单号 %1").arg(notice.reserveNo);
@@ -2839,7 +2836,7 @@ void MainWindow::closeEvent(QCloseEvent *event)
     // 不再共用同一个确认标志（失效场景：会直接跳过支付提醒）。
     if (m_pendingOrder) {
         QMessageBox box(QMessageBox::Warning, tr("待支付订单提醒"),
-                        tr("仍有待支付订单，退出后客户端不再提醒，请在 30 分钟内到 12306 完成支付。\n"
+                        tr("仍有待支付订单，退出后客户端不再提醒，请在 20 分钟内到 12306 完成支付。\n"
                            "确定退出吗？"),
                         QMessageBox::NoButton, this);
         QPushButton *stay = box.addButton(tr("留在客户端"), QMessageBox::AcceptRole);

@@ -238,6 +238,8 @@ private slots:
     void statusBarAccountToneCdnInfoAndDpiIcon();
     // 出票通知投递失败在成功横幅可见并直达设置。
     void deliveryResultFailureShowsInTicketedBanner();
+    // 候补与抢票成功横幅均不展示乘车人姓名。
+    void ticketedBannerOmitsPassengers();
     // 设置页统一命名。
     void settingsPagesUseUnifiedNamingAndAuthCodeToggle();
     // 菜单与横幅共用支付查询忙态与超时。
@@ -433,7 +435,7 @@ void ShellSmokeTest::filterEntrySitsBeforeRefreshAndOpensFilterDialog()
     QPushButton *filterPb = nullptr;
     QPushButton *refreshPb = nullptr;
     for (QPushButton *b : window.findChildren<QPushButton *>(QStringLiteral("linkButton"))) {
-        if (b->text() == QStringLiteral("查看·修改筛选")) {
+        if (b->text() == QStringLiteral("查看 · 修改筛选")) {
             filterPb = b;
         } else if (b->text() == QStringLiteral("刷新")) {
             refreshPb = b;
@@ -1695,6 +1697,44 @@ void ShellSmokeTest::deliveryResultFailureShowsInTicketedBanner()
     QTRY_VERIFY(!hint->isHidden());
     QVERIFY(hint->text().contains(QStringLiteral("检查通知设置")));
     QVERIFY(hint->text().contains(QStringLiteral("notify")));
+}
+
+void ShellSmokeTest::ticketedBannerOmitsPassengers()
+{
+    ConfigData config;
+    core::ConfigService configService;
+    core::LogBus logBus;
+    net::NetworkExecutor executor;
+    NetMetrics metrics;
+    FakeSupportService support;
+    FakeLoginService login;
+    FakePayService pay;
+    FakeQueryService query;
+    FakeOrderFlowService orderFlow;
+
+    MainWindow window(&executor, &metrics, &logBus, &support, &login, &pay,
+                      &query, &orderFlow, &config, configService, nullptr);
+    QLabel *banner = window.findChild<QLabel *>(QStringLiteral("successBannerLabel"));
+    QVERIFY(banner != nullptr);
+
+    core::notify::TicketedNotice candidate;
+    candidate.kind = core::notify::TicketedKind::Candidate;
+    candidate.trainCode = QStringLiteral("G1");
+    candidate.passengers = {QStringLiteral("张三"), QStringLiteral("李四")};
+    QVERIFY(QMetaObject::invokeMethod(&window, "showTicketedBanner",
+                                      Q_ARG(core::notify::TicketedNotice, candidate)));
+    QVERIFY(banner->text().contains(QStringLiteral("候补兑现成功")));
+    QVERIFY(banner->text().contains(QStringLiteral("20 分钟内完成支付")));
+    QVERIFY(!banner->text().contains(QStringLiteral("张三")));
+    QVERIFY(!banner->text().contains(QStringLiteral("李四")));
+
+    core::notify::TicketedNotice order;
+    order.kind = core::notify::TicketedKind::Order;
+    order.passengers = {QStringLiteral("张三")};
+    QVERIFY(QMetaObject::invokeMethod(&window, "showTicketedBanner",
+                                      Q_ARG(core::notify::TicketedNotice, order)));
+    QVERIFY(banner->text().contains(QStringLiteral("出票成功")));
+    QVERIFY(!banner->text().contains(QStringLiteral("张三")));
 }
 
 void ShellSmokeTest::settingsPagesUseUnifiedNamingAndAuthCodeToggle()
