@@ -119,7 +119,6 @@ void LoginDialog::setUp()
     // vLayout->addWidget(label);
     // vLayout->setMargin(20);
 
-    hLayout = new QHBoxLayout;
     smsLe = new QLineEdit;
     smsLe->setAccessibleName(tr("短信验证码"));
     smsLe->setPlaceholderText(tr("短信验证码"));
@@ -148,13 +147,16 @@ void LoginDialog::setUp()
         hideSmsVerification();
         showUserNamePasswd();
     });
-    hLayout->addWidget(smsLe);
-    hLayout->addWidget(smsPb);
-    hLayout->addWidget(smsBackPb);
-    // vLayout->addSpacing(20);
-    vLayout->addWidget(idCardNumLe);
-    // vLayout->addSpacing(10);
-    vLayout->addLayout(hLayout);
+    // 短信阶段 2×2 网格：证件号框与验证码框共用同一列宽（与密码页两个输入框
+    // 共列的做法一致），"返回密码登录"与"获取验证码"对齐在右列，四个控件两行对齐。
+    QGridLayout *smsLayout = new QGridLayout;
+    smsLayout->setColumnStretch(0, 1);
+    smsLayout->setHorizontalSpacing(6);
+    smsLayout->addWidget(idCardNumLe, 0, 0);
+    smsLayout->addWidget(smsBackPb, 0, 1, Qt::AlignLeft | Qt::AlignVCenter);
+    smsLayout->addWidget(smsLe, 1, 0);
+    smsLayout->addWidget(smsPb, 1, 1);
+    vLayout->addLayout(smsLayout);
     remindLabel2 = new QLabel;
     remindLabel2->setObjectName(QStringLiteral("formError"));
     remindLabel2->setWordWrap(true);
