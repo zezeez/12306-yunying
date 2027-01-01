@@ -1207,13 +1207,13 @@ void MainWindow::createCentralWidget()
     resultTitle->setObjectName(QStringLiteral("resultPanelTitle"));
     m_resultSummary = new QLabel(tr("尚未查询"));
     m_resultSummary->setObjectName(QStringLiteral("resultSummary"));
-    QPushButton *filterPb = new QPushButton(tr("查看•修改筛选"));
+    QPushButton *filterPb = new QPushButton(tr("查看·修改筛选"));
     filterPb->setObjectName(QStringLiteral("linkButton"));
     // 与刷新按钮同款链接按钮热区与键盘可聚焦轮廓。
     filterPb->setMinimumSize(app::ui::kLinkButtonMinWidth, app::ui::kLinkButtonMinHeight);
     filterPb->setCursor(Qt::PointingHandCursor);
     filterPb->setToolTip(tr("查看或修改车型、同城站与出发时间筛选条件"));
-    filterPb->setAccessibleName(tr("查看•修改筛选"));
+    filterPb->setAccessibleName(tr("查看·修改筛选"));
     connect(filterPb, &QPushButton::clicked, this, &MainWindow::showFilterDialog);
     QPushButton *refreshPb = new QPushButton(tr("刷新"));
     refreshPb->setObjectName(QStringLiteral("linkButton"));

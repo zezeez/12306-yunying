@@ -390,7 +390,7 @@ void PayClient::requestPublicIp()
     // 补发逻辑负责把流程推进到 PayOpeningPage。
     if (publicIpCacheFresh(m_warmPublicIp, m_warmPublicIpAtMs,
                            QDateTime::currentMSecsSinceEpoch())) {
-        logMessage(_("复用缓存的公网 IP，跳过 STUN 查询"));
+        logMessage(_("复用缓存的公网IP，跳过公网IP查询"));
         m_context.publicIp = m_warmPublicIp;
         m_context.ipCompleted = true;
         return;

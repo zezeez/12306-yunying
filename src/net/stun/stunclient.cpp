@@ -248,9 +248,7 @@ void StunClient::onReadyRead()
         const stun::ParsedResponse parsed = stun::parseResponse(buffer, m_txid);
         if (parsed.ok) {
             const QString ip = parsed.address.toString();
-            m_log.post(QStringLiteral("STUN 查询成功: %1:%2 -> %3")
-                           .arg(m_servers.at(m_serverIndex).host)
-                           .arg(m_serverPort)
+            m_log.post(QStringLiteral("公网IP获取成功，本机公网IP：%1")
                            .arg(ip));
             // 记住成功的服务器：下次 fetch 优先用它，跳过前面解析失败的域名。
             m_lastGoodHost = m_servers.at(m_serverIndex).host;
