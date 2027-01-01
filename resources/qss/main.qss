@@ -244,11 +244,10 @@ QPushButton#primaryButton:pressed,
 QPushButton#queryButton:pressed {
   background-color: #154D7D;
 }
-/* M30：焦点态保持深蓝底白字（5.28:1），用高对比外环表达焦点，不降白字对比度。 */
 QPushButton#primaryButton:focus,
 QPushButton#queryButton:focus {
-  background-color: #1F6FB2;
-  border: 2px solid #0A1B2B;
+  background-color: #5B9BD5;
+  border: 2px solid #0D3E68;
   outline: none;
 }
 QPushButton#primaryButton:disabled,
