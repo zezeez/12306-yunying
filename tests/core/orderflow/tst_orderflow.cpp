@@ -95,6 +95,7 @@ private slots:
     void submitCommandDroppedWhenBusy();
     void whatsSelectFollowsRoundSelection();
     void secondBeginWhileCheckingUserIsRejected();
+    void fastBeginGoesStraightToSubmitting();
     void flowContextClearsSubmitCommand();
     void flowEpochsAreIndependent();
     void candidateStartKeepsOrderRepliesValid();
@@ -174,6 +175,68 @@ void OrderFlowTest::rejectsEventWithoutEdge()
     QCOMPARE(flow.state(), core::orderflow::OrderFlowIdle);
 }
 
+// 快速提交入口：FastBegin 从四个入口状态直落 Submitting（跳过 CheckingUser），
+// 且属于 entryEvents——成功终态重入开新一轮的动作注册必须被放行。
+void OrderFlowTest::fastBeginGoesStraightToSubmitting()
+{
+    core::orderflow::OrderFlow flow;
+    core::orderflow::OrderContext ctx;
+    bool submitRan = false;
+    const auto action = [&submitRan](core::orderflow::OrderContext &) {
+        submitRan = true;
+        return true;
+    };
+
+    QVERIFY(flow.setAction(core::orderflow::OrderFlowIdle,
+                           core::orderflow::OrderEvent::FastBegin,
+                           core::orderflow::OrderFlowSubmitting, action));
+    QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::FastBegin, ctx),
+             core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(flow.state(), core::orderflow::OrderFlowSubmitting);
+    QVERIFY(submitRan);
+    submitRan = false;
+
+    // 失败终态重入：快速提交照样能开新一轮。
+    QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Failed, ctx),
+             core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(flow.state(), core::orderflow::OrderFlowFailed);
+    QVERIFY(flow.setAction(core::orderflow::OrderFlowFailed,
+                           core::orderflow::OrderEvent::FastBegin,
+                           core::orderflow::OrderFlowSubmitting, action));
+    QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::FastBegin, ctx),
+             core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(flow.state(), core::orderflow::OrderFlowSubmitting);
+    QVERIFY(submitRan);
+    submitRan = false;
+
+    // 成功终态重入：entryEvents 含 FastBegin 时动作注册放行（Succeeded 无失败出边）。
+    QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Succeeded, ctx),
+             core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(flow.state(), core::orderflow::OrderFlowInitializing);
+    QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Succeeded, ctx),
+             core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(flow.state(), core::orderflow::OrderFlowCheckingOrder);
+    QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Succeeded, ctx),
+             core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(flow.state(), core::orderflow::OrderFlowCheckingQueue);
+    QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Succeeded, ctx),
+             core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(flow.state(), core::orderflow::OrderFlowConfirming);
+    QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Succeeded, ctx),
+             core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(flow.state(), core::orderflow::OrderFlowWaitingQueue);
+    QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::Completed, ctx),
+             core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(flow.state(), core::orderflow::OrderFlowSucceeded);
+    QVERIFY(flow.setAction(core::orderflow::OrderFlowSucceeded,
+                           core::orderflow::OrderEvent::FastBegin,
+                           core::orderflow::OrderFlowSubmitting, action));
+    QCOMPARE(flow.dispatch(core::orderflow::OrderEvent::FastBegin, ctx),
+             core::orderflow::DispatchResult::Accepted);
+    QCOMPARE(flow.state(), core::orderflow::OrderFlowSubmitting);
+    QVERIFY(submitRan);
+}
+
 void OrderFlowTest::takesBranchOnReadyToConfirm()
 {
     core::orderflow::OrderFlow flow;
@@ -248,7 +311,9 @@ void OrderFlowTest::actionIsKeyedByTriggeringEvent()
     QVERIFY(!flow.setAction(OrderFlowIdle, OrderEvent::Succeeded, OrderFlowCheckingUser,
                             [](OrderContext &) { return true; }));
     // 便捷重载仅在 from 到 to 唯一可达时成立；根本不存在的边一律拒绝。
-    QVERIFY(!flow.setAction(OrderFlowIdle, OrderFlowSubmitting, [](OrderContext &) { return true; }));
+    QVERIFY(!flow.setAction(OrderFlowIdle, OrderFlowConfirming, [](OrderContext &) { return true; }));
+    // FastBegin 入口（快速提交）让 Idle→Submitting 唯一可达，便捷重载能解析出来。
+    QVERIFY(flow.setAction(OrderFlowIdle, OrderFlowSubmitting, [](OrderContext &) { return true; }));
 
     CandidateFlow candidate;
     CandidateContext candidateContext;
@@ -374,8 +439,9 @@ void OrderFlowTest::setActionGuardAllowsTerminalReentry()
              core::orderflow::DispatchResult::ActionFailedNoTerminalEdge);
     QCOMPARE(flow.state(), core::orderflow::OrderFlowSucceeded);
 
-    // 从 Succeeded 出发的普通边不存在，注册仍然被拒绝。
-    QVERIFY(!flow.setAction(core::orderflow::OrderFlowSucceeded, core::orderflow::OrderFlowSubmitting,
+    // 从 Succeeded 出发、不是入口目标的边不存在，注册仍然被拒绝
+    // （入口边 Begin→CheckingUser、FastBegin→Submitting 都允许挂动作）。
+    QVERIFY(!flow.setAction(core::orderflow::OrderFlowSucceeded, core::orderflow::OrderFlowConfirming,
                             [](core::orderflow::OrderContext &) { return true; }));
     // 有 err 边的状态仍可正常注册。
     QVERIFY(flow.setAction(core::orderflow::OrderFlowIdle, core::orderflow::OrderFlowCheckingUser,

@@ -44,6 +44,8 @@ const QList<ConfigField> &configFields()
         { kEmailNotifySenderMailDdress, ConfigValueType::String, QVariant(QString::fromLatin1("")) },
         { kGrabSettingAcceptNewTrain, ConfigValueType::Bool, QVariant(false) },
         { kGrabSettingAutoFrozenTrain, ConfigValueType::Bool, QVariant(true) },
+        // 快速提交：默认关闭，保留 checkUser 预检与 getQueueCount 余票信息。
+        { kGrabSettingFastSubmit, ConfigValueType::Bool, QVariant(false) },
         // 定时抢票优化：0 不提前 / 1 提前 1/2 RTT / 2 提前 1/4 RTT。
         { kGrabSettingFixedTimeOptimize, ConfigValueType::Int, QVariant(int(EGRABTIMEOPTIMIZENONE)) },
         { kGrabSettingFrozenSeconds, ConfigValueType::Int, QVariant(120) },

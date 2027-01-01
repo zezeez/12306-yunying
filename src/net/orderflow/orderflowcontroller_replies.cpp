@@ -249,6 +249,13 @@ OrderEvent OrderFlowController::processCheckOrderInfoReply(QNetworkReply *reply)
     state.canChooseBeds = data[QStringLiteral("canChooseBeds")].toString() == "Y";
     state.isCanChooseMid = data[QStringLiteral("isCanChooseMid")].toString() == "Y";
     if (m_context.submitRuntime.isAsync) {
+        // 正常流程：Succeeded → CheckingQueue → getQueueCount → confirmSingleForQueue。
+        // 快速提交：跳过 getQueueCount，改派 ReadyToConfirm 走 CheckingOrder → Confirming，
+        // 由该边动作按 isAsync 选择 confirmSingleForQueue（异步）或 confirmSingle（同步）。
+        if (config()->grabSetting.fastSubmit) {
+            logMessage(_("快速提交：跳过排队查询，直接确认订单"));
+            return core::orderflow::OrderEvent::ReadyToConfirm;
+        }
         return core::orderflow::OrderEvent::Succeeded;
     }
     return core::orderflow::OrderEvent::ReadyToConfirm;

@@ -105,6 +105,10 @@ struct GrabTicketSetting {
     struct SeatTypePrioSetting seatTypePrio;
     struct TrainPrioSetting trainPrio;
     struct TicketSetting ticketSetting;
+    // 快速提交：开新一轮时跳过 checkUser 直接 submitOrderRequest，
+    // 后续流程跳过 getQueueCount 直接确认订单。省两次 RTT，
+    // 代价是少了登录态预检与实时余票/排队信息。
+    bool fastSubmit = false;
     bool autoFrozenTrain = true;
     bool fixedTimeGrab = false;
     // 定时抢票优化：按平均时延 RTT 的 1/2 或 1/4 提前启动首轮查询。

@@ -33,8 +33,9 @@ FlowPolicy<OrderFlowState, OrderEvent> orderPolicy()
     policy.failedEvent = OrderEvent::Failed;
     policy.beginEvent = OrderEvent::Begin;
     policy.retryEvent = OrderEvent::Retry;
-    // 订单只有 Begin 一种「开新一轮」的方式。
-    policy.entryEvents = {OrderEvent::Begin};
+    // 订单的「开新一轮」有两条入口：Begin 先校验登录，FastBegin（快速提交）
+    // 直接提交订单；与候补的 Begin/Resume 双入口同一模式。
+    policy.entryEvents = {OrderEvent::Begin, OrderEvent::FastBegin};
     return policy;
 }
 
@@ -94,6 +95,11 @@ OrderFlow::OrderFlow()
     addTransition(OrderFlowSucceeded, OrderEvent::Begin, OrderFlowCheckingUser);
     addTransition(OrderFlowFailed, OrderEvent::Begin, OrderFlowCheckingUser);
     addTransition(OrderFlowCancelled, OrderEvent::Begin, OrderFlowCheckingUser);
+    // 快速提交入口：四个入口状态都直落 Submitting，跳过 CheckingUser。
+    addTransition(OrderFlowIdle, OrderEvent::FastBegin, OrderFlowSubmitting);
+    addTransition(OrderFlowSucceeded, OrderEvent::FastBegin, OrderFlowSubmitting);
+    addTransition(OrderFlowFailed, OrderEvent::FastBegin, OrderFlowSubmitting);
+    addTransition(OrderFlowCancelled, OrderEvent::FastBegin, OrderFlowSubmitting);
     addTransition(OrderFlowCheckingUser, OrderEvent::Succeeded, OrderFlowSubmitting);
     addTransition(OrderFlowSubmitting, OrderEvent::Succeeded, OrderFlowInitializing);
     addTransition(OrderFlowInitializing, OrderEvent::Succeeded, OrderFlowCheckingOrder);

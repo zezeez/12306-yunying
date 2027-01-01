@@ -72,6 +72,9 @@ void OrderFlowController::configureMachine()
     for (OrderFlowState state : orderEntryStates) {
         onOrder(state, OrderEvent::Begin, OrderFlowCheckingUser,
                 [this](core::orderflow::OrderContext &) { return requestCheckUser(); });
+        // 快速提交入口：跳过登录校验直接提交订单（grabSetting.fastSubmit）。
+        onOrder(state, OrderEvent::FastBegin, OrderFlowSubmitting,
+                [this](core::orderflow::OrderContext &) { return submitOrderRequest(); });
     }
     onOrder(OrderFlowCheckingUser, OrderEvent::Succeeded, OrderFlowSubmitting,
             [this](core::orderflow::OrderContext &) { return submitOrderRequest(); });
@@ -82,7 +85,13 @@ void OrderFlowController::configureMachine()
     onOrder(OrderFlowCheckingOrder, OrderEvent::Succeeded, OrderFlowCheckingQueue,
             [this](core::orderflow::OrderContext &) { return getQueueCount(); });
     onOrder(OrderFlowCheckingOrder, OrderEvent::ReadyToConfirm, OrderFlowConfirming,
-            [this](core::orderflow::OrderContext &) { return confirmSingle(); });
+            [this](core::orderflow::OrderContext &) {
+        // 按 initDc 回包的 isAsync 选择确认接口：异步排队走 confirmSingleForQueue，
+        // 同步直出走 confirmSingle。快速提交跳过 getQueueCount 后复用本边，
+        // 因此既省掉排队查询，又不会把排队订单误发到同步确认接口。
+        return m_context.submitRuntime.isAsync ? confirmSingleForQueue()
+                                               : confirmSingle();
+    });
     onOrder(OrderFlowCheckingQueue, OrderEvent::Succeeded, OrderFlowConfirming,
             [this](core::orderflow::OrderContext &) { return confirmSingleForQueue(); });
     onOrder(OrderFlowConfirming, OrderEvent::Succeeded, OrderFlowWaitingQueue,
@@ -170,6 +179,12 @@ core::orderflow::DispatchResult OrderFlowController::applyEvent(core::orderflow:
         m_context.config = configSnapshot();
         // 新一轮：轮次内暂存整体换一份，上一轮的排队/选座数据不会漏进来。
         m_round = std::make_unique<core::orderflow::OrderRoundState>();
+        // 快速提交：按本轮冻结的配置分流到 FastBegin 入口，跳过 checkUser。
+        // 配置快照刚冻结，这里读它保证整轮语义一致（中途改配置不影响本轮）。
+        if (m_context.config->grabSetting.fastSubmit) {
+            logMessage(_("快速提交：跳过登录校验，直接提交订单"));
+            event = core::orderflow::OrderEvent::FastBegin;
+        }
     }
     const core::orderflow::DispatchResult result = m_flow.dispatch(event, m_context);
     reportDispatchResult(_("购票"), static_cast<int>(event),

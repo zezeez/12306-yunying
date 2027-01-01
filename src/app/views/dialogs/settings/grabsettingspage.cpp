@@ -146,6 +146,20 @@ void GrabSettingsPage::build(QTabWidget *tab)
     cb->setChecked(setting.value(core::kGrabSettingQueryMidStation, false).value<bool>());
     vlayout1->addWidget(cb);
 
+    QCheckBox *fastSubmitCb = new QCheckBox(tr("快速提交"));
+    fastSubmitCb->setObjectName(QStringLiteral("grabFastSubmitCb"));
+    fastSubmitCb->setToolTip(tr("开新一轮下单时跳过登录状态校验（checkUser），"
+                                "直接提交订单（submitOrderRequest）；\n"
+                                "后续流程跳过实时余票/排队查询（getQueueCount），"
+                                "订单校验完成后直接确认。\n"
+                                "省两次网络往返，但少了登录态预检与余票提示，"
+                                "登录态失效时会在提交阶段才发现。默认不勾选。"));
+    connect(fastSubmitCb, &QCheckBox::toggled, this, [this](bool checked) {
+        m_settings.setValue(core::kGrabSettingFastSubmit, checked);
+    });
+    fastSubmitCb->setChecked(setting.value(core::kGrabSettingFastSubmit, false).value<bool>());
+    vlayout1->addWidget(fastSubmitCb);
+
     hlayout1->addLayout(vlayout1);
     vlayout->addLayout(hlayout1);
     vlayout->addStretch();

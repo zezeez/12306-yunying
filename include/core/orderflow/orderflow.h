@@ -82,6 +82,7 @@ struct FlowTermination {
 enum class OrderEvent {
     None,            // 本步不推进状态（数据不全、继续等待等）
     Begin,           // 开始一轮下单
+    FastBegin,       // 快速提交开新一轮：跳过 checkUser 直接提交订单
     Succeeded,       // 当前状态的主流程成功
     ReadyToConfirm,  // 余票充足，跳过排队直接确认
     Completed,       // 下单已完成
