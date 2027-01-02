@@ -298,40 +298,51 @@ OrderEvent OrderFlowController::processGetQueueCountReply(QNetworkReply *reply)
             flowkeys::kRetryQueueCount, _("查询实时余票"));
         return decision.value_or(core::orderflow::OrderEvent::Failed);
     }
-    QStringList ticketList = data[_("ticket")].toString().split(',');
-    QString disp;
+
     bool ok;
-    QChar c = !orderDraft().submitSeatType.isEmpty()
-                  ? orderDraft().submitSeatType[0].second
-                  : core::SeatTypeCatalog::unsupportedCode();
-    int totalRemain = 0;
-    int remain = ticketList[0].toInt(&ok);
-    if (ok) {
-        disp.append(_("本次列车%1余票%2张").arg(core::SeatTypeCatalog::nameOfSubmitCode(c))
-                        .arg(remain));
-        totalRemain = remain;
-    } else {
-        disp.append(_("本次列车%1余票%2").arg(core::SeatTypeCatalog::nameOfSubmitCode(c),
-                        ticketList[0]));
-    }
-    if (ticketList.length() > 1) {
-        remain = ticketList[1].toInt(&ok);
+    QString disp;
+    QString ticket = data[_("ticket")].toString();
+    if (!ticket.isEmpty()) {
+        QStringList ticketList = ticket.split(',');
+        QChar c = !orderDraft().submitSeatType.isEmpty()
+                      ? orderDraft().submitSeatType[0].second
+                      : core::SeatTypeCatalog::unsupportedCode();
+        int totalRemain = 0;
+        int remain = ticketList[0].toInt(&ok);
         if (ok) {
-            disp.append(_(", 无座余票%1张").arg(remain));
-            totalRemain += remain;
-            if (totalRemain <= 0) {
-                mayFrozenCurrentTrain(_("实时余票为%1张，该车次余票不足，把%2加入冻结列表%3秒")
-                                          .arg(totalRemain)
-                                          .arg(orderDraft().trainCode)
-                                          .arg(config()->grabSetting.frozenSeconds));
-            }
+            disp.append(_("本次列车%1余票%2张").arg(core::SeatTypeCatalog::nameOfSubmitCode(c))
+                            .arg(remain));
+            totalRemain = remain;
         } else {
-            disp.append(_(", 无座余票%1").arg(ticketList[1]));
+            disp.append(_("本次列车%1余票%2").arg(core::SeatTypeCatalog::nameOfSubmitCode(c),
+                            ticketList[0]));
         }
+        if (ticketList.length() > 1) {
+            remain = ticketList[1].toInt(&ok);
+            if (ok) {
+                disp.append(_(", 无座余票%1张").arg(remain));
+                totalRemain += remain;
+                if (totalRemain <= 0) {
+                    mayFrozenCurrentTrain(_("实时余票为%1张，该车次余票不足，把%2加入冻结列表%3秒")
+                                              .arg(totalRemain)
+                                              .arg(orderDraft().trainCode)
+                                              .arg(config()->grabSetting.frozenSeconds));
+                }
+            } else {
+                disp.append(_(", 无座余票%1").arg(ticketList[1]));
+            }
+        }
+    } else {
+        disp = _("本次查询未返回实时余票信息");
+    }
+    int countT = data[_("countT")].toInt(&ok);
+    if (ok) {
+        disp +=_(", 目前排队人数%1人").arg(countT);
     }
     if (!disp.isEmpty()) {
         logMessage(disp);
     }
+
     QString op_2 = data[_("op_2")].toString();
     if (op_2 == "true") {
         logMessage(_("目前排队人数已经超过余票张数, 无法下单！"));
@@ -343,10 +354,7 @@ OrderEvent OrderFlowController::processGetQueueCountReply(QNetworkReply *reply)
             flowkeys::kRetryQueueCount, _("查询实时余票"));
         return decision.value_or(core::orderflow::OrderEvent::Failed);
     }
-    int countT = data[_("countT")].toInt();
-    if (countT > 0) {
-        logMessage(_("目前排队人数%1人").arg(countT));
-    }
+
     return core::orderflow::OrderEvent::Succeeded;
 }
 
