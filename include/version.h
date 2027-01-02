@@ -1,7 +1,7 @@
 #ifndef VERSION_H
 #define VERSION_H
 
-#define THISVERSION "0.4.0"
+#define THISVERSION "0.5.0"
 
 // 更新检查与更新包只允许走加密通道、同一个固定域名。
 // 不再有明文 HTTP 端点、IP 白名单或"允许明文"例外：那套机制在清单本身
