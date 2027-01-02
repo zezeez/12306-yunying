@@ -2,6 +2,8 @@
 
 #include <QDate>
 #include <QDateTime>
+#include <QDir>
+#include <QFileInfo>
 #include <QSettings>
 #include <QSet>
 #include <QTemporaryDir>
@@ -302,6 +304,7 @@ private slots:
     void removeYieldsToNestedRewrite();
     void clearAllIsPersistedImmediately();
     void clearAllSurvivesFinalCommit();
+    void clearAllIgnoresFallbackDomainKeys();
     void silentCarModeRoundTripsAndClamps();
     void silentCarModeMapsToWebsiteValues();
     void fixedTimeOptimizeRoundTripsAndClamps();
@@ -1833,6 +1836,52 @@ void ConfigTest::clearAllSurvivesFinalCommit()
     QVERIFY2(!disk.contains(core::kCandidateSettingExtraDate), "extra date resurrected");
     QCOMPARE(service.value(core::kLoginUsername).toString(), QString());
     QCOMPARE(service.value(core::kGrabSettingFastSubmit).toBool(), false);
+}
+
+// clearAll() 只能按本应用自己的存储域判断是否清空：QSettings 的回退域（macOS 的
+// 全局偏好域、Windows 的 HKLM、IniFormat 的系统级 ini）会被 allKeys() 合并进来，
+// 但 clear() 只作用于本应用的域。失效场景：macOS CI 机器全局域自带 46 个键，
+// clear() 已把本应用键删干净，allKeys() 却仍非空 → clearAll() 误报「存储不可写」
+// 返回 false，主窗口不置 m_configCleared，退出时又把 UI 偏好写回磁盘。
+// 这里用 IniFormat 的 SystemScope 充当回退域复现该判定。
+void ConfigTest::clearAllIgnoresFallbackDomainKeys()
+{
+    const QString defaultSystemRoot = QDir::cleanPath(
+        QFileInfo(QSettings(QSettings::IniFormat, QSettings::SystemScope,
+                            QStringLiteral("yuny-test"), QStringLiteral("config-test"))
+                      .fileName())
+            .absolutePath()
+        + QStringLiteral("/.."));
+    const QString systemRoot = m_dir.path() + QStringLiteral("/fallback-system");
+    QVERIFY(QDir().mkpath(systemRoot));
+    QSettings::setPath(QSettings::IniFormat, QSettings::SystemScope, systemRoot);
+
+    // 回退域里放一个与 schema 同名的键，模拟全局/系统域里与清除无关的残留键。
+    {
+        QSettings fallback(QSettings::IniFormat, QSettings::SystemScope,
+                           QStringLiteral("yuny-test"), QStringLiteral("config-test"));
+        fallback.setValue(core::kMainWindowGeometry, QByteArray("foreign"));
+        fallback.sync();
+        QVERIFY(fallback.allKeys().contains(core::kMainWindowGeometry));
+    }
+
+    core::ConfigService service;
+    AppConfig::instance().commitNow();
+    service.setValue(core::kMainWindowGeometry, QByteArray("geom"));
+    service.setValue(core::kGrabSettingFastSubmit, true);
+    AppConfig::instance().commitNow();
+
+    QVERIFY2(service.clearAll(), "clearAll must judge its own domain, not fallback domains");
+    QCOMPARE(service.value(core::kMainWindowGeometry).toByteArray(), QByteArray());
+
+    // 回退域里的键既不被清除，也不应被本应用的配置读取看见。
+    QSettings fallbackAfter(QSettings::IniFormat, QSettings::SystemScope,
+                            QStringLiteral("yuny-test"), QStringLiteral("config-test"));
+    QCOMPARE(fallbackAfter.value(core::kMainWindowGeometry).toByteArray(),
+             QByteArray("foreign"));
+    QVERIFY(!service.contains(core::kMainWindowGeometry));
+
+    QSettings::setPath(QSettings::IniFormat, QSettings::SystemScope, defaultSystemRoot);
 }
 
 QTEST_GUILESS_MAIN(ConfigTest)

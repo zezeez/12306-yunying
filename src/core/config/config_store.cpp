@@ -202,6 +202,14 @@ QVariant coerceConfigValue(const ConfigField &field, const QVariant &value)
 ConfigStore::ConfigStore(bool syncModel)
     : m_syncModel(syncModel)
 {
+    // 关闭 QSettings 回退域（fallback）。失效场景：macOS 的 QMacSettingsPrivate
+    // 默认会把全局偏好域（kCFPreferencesAnyApplication）、suite 域一起合并进
+    // allKeys()/读取（CI 机器全局域自带 46 个键），而 clear()/setValue() 只作用于
+    // 应用自己的域：clearAll() 清空成功后 allKeys() 仍非空，被误判成「存储不可写」
+    // 而返回失败，界面保持 m_configCleared=false，退出时又把 UI 偏好写回磁盘。
+    // Windows 上回退域是 HKLM、IniFormat 是系统级 ini，同样不是本应用该读的数据。
+    // 配置的唯一事实来源是本应用自己的存储域，不合并其它域。
+    m_settings.setFallbacksEnabled(false);
 }
 
 ConfigStore::ConfigWriteGuard::ConfigWriteGuard()
