@@ -1165,32 +1165,36 @@ void ShellSmokeTest::paymentFailureAndAboutUseUserFacingText()
     // 关于对话框给出许可证与项目地址、不再保留旧文案，外链可点击。
     bool aboutChecked = false;
     QTimer timer;
-    timer.setSingleShot(true);
-    connect(&timer, &QTimer::timeout, &window, [&window, &aboutChecked]() {
+    // 重复重试：macOS/慢启动下 50ms 时对话框可能尚未显示，单次定时器会错过。
+    timer.setInterval(20);
+    connect(&timer, &QTimer::timeout, &window, [&timer, &aboutChecked]() {
         for (QWidget *w : QApplication::topLevelWidgets()) {
             QMessageBox *box = qobject_cast<QMessageBox *>(w);
             if (box == nullptr || !box->isVisible()) {
                 continue;
             }
             QLabel *label = box->findChild<QLabel *>(QStringLiteral("qt_msgbox_label"));
-            if (label != nullptr) {
-                const QString html = label->text();
-                aboutChecked = html.contains(QStringLiteral(
-                                   "https://github.com/zezeez/12306-yunying/"))
-                               && html.contains(QStringLiteral("项目地址"))
-                               && html.contains(QStringLiteral("非 12306 官方客户端"))
-                               && html.contains(QStringLiteral("开源许可证"))
-                               && html.contains(QStringLiteral("GPL-3.0"))
-                               && !html.contains(QStringLiteral("&&"))
-                               && !html.contains(QStringLiteral("gethelp@88.com"))
-                               && !html.contains(QStringLiteral("op9.top"))
-                               && !html.contains(QStringLiteral("THISVERSION"));
-                QVERIFY(label->openExternalLinks());
+            if (label == nullptr) {
+                continue;
             }
+            const QString html = label->text();
+            aboutChecked = html.contains(QStringLiteral(
+                               "https://github.com/zezeez/12306-yunying/"))
+                           && html.contains(QStringLiteral("项目地址"))
+                           && html.contains(QStringLiteral("非 12306 官方客户端"))
+                           && html.contains(QStringLiteral("开源许可证"))
+                           && html.contains(QStringLiteral("GPL-3.0"))
+                           && !html.contains(QStringLiteral("&&"))
+                           && !html.contains(QStringLiteral("gethelp@88.com"))
+                           && !html.contains(QStringLiteral("op9.top"))
+                           && !html.contains(QStringLiteral("THISVERSION"));
+            QVERIFY(label->openExternalLinks());
+            timer.stop();
             box->close();
+            return;
         }
     });
-    timer.start(50);
+    timer.start();
     QAction *aboutAction = nullptr;
     for (QAction *a : window.findChildren<QAction *>()) {
         if (a->text() == QStringLiteral("关于…")) aboutAction = a;
@@ -2248,8 +2252,10 @@ void ShellSmokeTest::clearConfigMenuStopsWritingUiPreferencesOnExit()
     QVERIFY(clearAction->isEnabled());
 
     QTimer confirmTimer;
-    confirmTimer.setSingleShot(true);
-    connect(&confirmTimer, &QTimer::timeout, []() {
+    // 重复重试：macOS/慢启动下 50ms 时模态框可能尚未显示，一次性定时器会错过
+    // 并让 box.exec() 永久阻塞（QtTest 5 分钟超时 SIGABRT）。
+    confirmTimer.setInterval(20);
+    connect(&confirmTimer, &QTimer::timeout, [&confirmTimer]() {
         for (QWidget *w : QApplication::topLevelWidgets()) {
             QMessageBox *box = qobject_cast<QMessageBox *>(w);
             if (box == nullptr || !box->isVisible()) {
@@ -2260,13 +2266,14 @@ void ShellSmokeTest::clearConfigMenuStopsWritingUiPreferencesOnExit()
             }
             for (QPushButton *pb : box->findChildren<QPushButton *>()) {
                 if (pb->text() == QStringLiteral("清除配置")) {
+                    confirmTimer.stop();
                     pb->click();
                     return;
                 }
             }
         }
     });
-    confirmTimer.start(50);
+    confirmTimer.start();
     clearAction->trigger();
     QApplication::processEvents();
 

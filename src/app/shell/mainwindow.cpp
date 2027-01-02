@@ -1873,6 +1873,9 @@ void MainWindow::createUiComponent()
                         tr("将清除所有已保存的配置（含账号与凭据），所有设置恢复默认值。\n"
                            "此操作不可撤销，确定继续吗？"),
                         QMessageBox::NoButton, this);
+    // macOS 默认使用原生 NSAlert：不遵循 QSS，也不含 qt_msgbox_label/可点击按钮，
+    // 统一走 Qt Widget 对话框，保证跨平台样式与外链、自动化交互一致。
+    box.setOption(QMessageBox::Option::DontUseNativeDialog);
         QPushButton *cancelPb = box.addButton(tr("取消"), QMessageBox::RejectRole);
         QPushButton *clearPb = box.addButton(tr("清除配置"), QMessageBox::DestructiveRole);
         cancelPb->setAutoDefault(false);
@@ -2749,6 +2752,9 @@ void MainWindow::requestStopGrab()
                            "建议等待结果，或停止后到 12306 待支付订单核对。\n"
                            "确定仍要停止抢票吗？"),
                         QMessageBox::NoButton, this);
+    // macOS 默认使用原生 NSAlert：不遵循 QSS，也不含 qt_msgbox_label/可点击按钮，
+    // 统一走 Qt Widget 对话框，保证跨平台样式与外链、自动化交互一致。
+    box.setOption(QMessageBox::Option::DontUseNativeDialog);
         QPushButton *stay = box.addButton(tr("等待结果"), QMessageBox::AcceptRole);
         QPushButton *quit = box.addButton(tr("停止抢票"), QMessageBox::DestructiveRole);
         stay->setObjectName(QStringLiteral("secondaryButton"));
@@ -2869,6 +2875,9 @@ void MainWindow::closeEvent(QCloseEvent *event)
                         tr("当前%1。退出会停止抢票并丢弃排队任务。%2\n要继续抢票请点“继续抢票”，要退出请点“停止并退出”。")
                             .arg(state, busyWarning),
                         QMessageBox::NoButton, this);
+    // macOS 默认使用原生 NSAlert：不遵循 QSS，也不含 qt_msgbox_label/可点击按钮，
+    // 统一走 Qt Widget 对话框，保证跨平台样式与外链、自动化交互一致。
+    box.setOption(QMessageBox::Option::DontUseNativeDialog);
         QPushButton *stay = box.addButton(tr("继续抢票"), QMessageBox::AcceptRole);
         QPushButton *quit = box.addButton(tr("停止并退出"), QMessageBox::DestructiveRole);
         // 主次/危险动作视觉分级；保留默认按钮为“继续抢票”。
@@ -2891,6 +2900,9 @@ void MainWindow::closeEvent(QCloseEvent *event)
                         tr("仍有待支付订单，退出后客户端不再提醒，请在 20 分钟内到 12306 完成支付。\n"
                            "确定退出吗？"),
                         QMessageBox::NoButton, this);
+    // macOS 默认使用原生 NSAlert：不遵循 QSS，也不含 qt_msgbox_label/可点击按钮，
+    // 统一走 Qt Widget 对话框，保证跨平台样式与外链、自动化交互一致。
+    box.setOption(QMessageBox::Option::DontUseNativeDialog);
         QPushButton *stay = box.addButton(tr("留在客户端"), QMessageBox::AcceptRole);
         QPushButton *quit = box.addButton(tr("仍要退出"), QMessageBox::DestructiveRole);
         stay->setObjectName(QStringLiteral("secondaryButton"));
@@ -2980,6 +2992,9 @@ void MainWindow::about()
         "<p>项目地址：<a href=\"https://github.com/zezeez/12306-yunying/\">"
         "https://github.com/zezeez/12306-yunying/</a></p>");
     QMessageBox box(QMessageBox::Information, tr("关于云映 12306 客户端"), text, QMessageBox::Ok, this);
+    // macOS 默认使用原生 NSAlert：不遵循 QSS，也不含 qt_msgbox_label/可点击按钮，
+    // 统一走 Qt Widget 对话框，保证跨平台样式与外链、自动化交互一致。
+    box.setOption(QMessageBox::Option::DontUseNativeDialog);
     if (QLabel *label = box.findChild<QLabel *>(QStringLiteral("qt_msgbox_label"))) {
         label->setOpenExternalLinks(true);
         label->setTextInteractionFlags(Qt::LinksAccessibleByMouse | Qt::LinksAccessibleByKeyboard);
