@@ -168,8 +168,6 @@ SeatDialog::SeatDialog(QWidget *parent) :
     hLayout1->addStretch();
     vlayout->addLayout(hLayout1);
 
-    seatTypeCB->setCurrentIndex(1);
-
     setWindowTitle(_("选座/铺"));
     QTabWidget *tabWidget = new QTabWidget;
     QWidget *widget = new QWidget;
@@ -234,6 +232,10 @@ SeatDialog::SeatDialog(QWidget *parent) :
     rootLayout->addWidget(m_summaryLabel);
     rootLayout->addWidget(m_lockHint);
     setLayout(rootLayout);
+    // 初始席别放在整棵控件树挂进对话框之后再设置：setCurrentIndex(1) 会触发
+    // showSeatType() 对 seatSlot*/描述 QLabel 调 setVisible()；若此时控件尚无父对象，
+    // Qt 会把它们当顶层窗口设几何，被 QSS 最小宽度顶回并刷出 20 条 setGeometry 警告。
+    seatTypeCB->setCurrentIndex(1);
     resize(app::ui::kSeatDialogWidth, app::ui::kSeatDialogHeight);
     syncSeatVisual();
     refreshSelectionSummary();
