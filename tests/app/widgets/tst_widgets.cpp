@@ -282,6 +282,8 @@ private slots:
     void clearingStationInputClearsBoundCode();
     // 目录晚到补齐三字码后同步缓存，回车/选补全不再误发 selectionChanged。
     void lateStationDirectoryDoesNotDuplicateSelectionChanged();
+    // 回车查询空站守卫按输入框文本判断，不把"站名已填但三字码未就绪"误判成缺站。
+    void enterQueryEmptyOtherStationMovesFocusWithoutQuery();
     // 会话切换时选座/席别弹窗与选择模型共同清空，不保留第二真相源。
     void seatDialogsRepaintFromModelOnSessionChange();
     // 乘车人条目按 Passenger::operator==（姓名+证件号+票种）判身份：
@@ -806,6 +808,33 @@ void TstWidgets::lateStationDirectoryDoesNotDuplicateSelectionChanged()
     fromEdit->editingFinished();
     QMetaObject::invokeMethod(fromEdit, "returnPressed");
     QCOMPARE(changed.count(), 1);
+    QCOMPARE(queryRequested.count(), 1);
+}
+
+void TstWidgets::enterQueryEmptyOtherStationMovesFocusWithoutQuery()
+{
+    QueryPanelFixture f;
+    f.config.userConfig.staFromName = QStringLiteral("北京");
+    f.panel.restoreFromConfig();
+    f.panel.widget()->show();
+
+    CompleteEdit *fromEdit =
+        f.panel.widget()->findChild<CompleteEdit *>(QStringLiteral("fromStationEdit"));
+    CompleteEdit *toEdit =
+        f.panel.widget()->findChild<CompleteEdit *>(QStringLiteral("toStationEdit"));
+    QVERIFY(fromEdit != nullptr && toEdit != nullptr);
+    QCOMPARE(toEdit->text(), QString());
+
+    QSignalSpy queryRequested(&f.panel, &app::QueryPanel::queryRequested);
+    fromEdit->setFocus();
+    QMetaObject::invokeMethod(fromEdit, "returnPressed");
+    QCOMPARE(queryRequested.count(), 0);
+    // 焦点跳转在离屏/无窗口管理器环境下不稳定，这里只锁守卫的发查询语义。
+
+    // 补齐到达站文本（即使目录未就绪、三字码仍为空）后回车应正常发查询。
+    toEdit->setText(QStringLiteral("上海"));
+    fromEdit->setFocus();
+    QMetaObject::invokeMethod(fromEdit, "returnPressed");
     QCOMPARE(queryRequested.count(), 1);
 }
 

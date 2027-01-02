@@ -189,9 +189,10 @@ QueryPanel::QueryPanel(const ConfigData *config, StationDirectory *directory, co
         }
     });
     // 站名框回车（含补全提交后的 returnPressed）发起查询；抢票/查询中不打断在途轮询。
+    // 只按另一端输入框文本判断是否缺站：三字码是目录派生的运行期状态，目录未就绪
+    // 或活模型尚未同步时它可能为空，不能据此把已填站名误判成缺站。
     connect(m_fromLe, &CompleteEdit::returnPressed, this, [this]() {
-        const UserConfig &uc = m_config->getUserConfig();
-        if (uc.staToCode.isEmpty()) {
+        if (m_toLe->text().trimmed().isEmpty()) {
             m_toLe->setFocus();
             return;
         }
@@ -200,8 +201,7 @@ QueryPanel::QueryPanel(const ConfigData *config, StationDirectory *directory, co
         }
     });
     connect(m_toLe, &CompleteEdit::returnPressed, this, [this]() {
-        const UserConfig &uc = m_config->getUserConfig();
-        if (uc.staFromCode.isEmpty()) {
+        if (m_fromLe->text().trimmed().isEmpty()) {
             m_fromLe->setFocus();
             return;
         }
