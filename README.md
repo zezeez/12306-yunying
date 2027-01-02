@@ -28,6 +28,7 @@
 - [架构与约束](#-架构与约束)
 - [小提示](#-小提示)
 - [文档](#-文档)
+- [Wiki](#-wiki)
 - [参与贡献](#-参与贡献)
 - [许可证](#-许可证)
 
@@ -163,6 +164,10 @@ app  ──▶  net  ──▶  core
 - 📋 [工程现状清单](docs/PROJECT_STATUS.md) — 套件数、门禁数等可生成指标的事实来源
 - 🛠️ [Qt 工具链版本](docs/qt-toolchain.md) — Qt / MinGW 版本的单一事实源
 - 💡 [抢票与候补的一些思考](docs/notes/LittleSummary.md) — 开售、候补与 CDN 选择的经验笔记
+
+## 📖 Wiki
+
+更详细的使用说明、常见问题与操作指引见项目 [Wiki](https://github.com/zezeez/12306-yunying/wiki)（含用户手册）。使用中有新的经验或踩坑记录，也欢迎直接补充到 Wiki。
 
 ## 🤝 参与贡献
 
