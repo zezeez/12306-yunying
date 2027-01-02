@@ -42,6 +42,8 @@ private slots:
     void grabRoundFinishedReschedulesWithoutDoubleInterval();
     void candidateSkippedMessagesAreAggregated();
     void pendingFixedTimePrewarmsConnection();
+    void pendingFixedTimeChecksLoginTwoMinutesBeforeTarget();
+    void pendingFixedTimeSkipsLoginCheckBeyondTwoMinutes();
     void pendingFixedTimeGrabsWithoutLoginProbe();
     void fixedTimeOptimizeStartsFirstQueryHalfRttEarly();
     void firstQueryRttStoreHodgesLehmannAndClears();
@@ -475,8 +477,92 @@ void FlowTest::pendingFixedTimePrewarmsConnection()
     grab.stopGrab();
 }
 
-// 定时抢票到点直接进入抓票：登录态由 5 分钟保活维护，不再单独探测；
-// 失效时由下单/候补流程第一步（requestCheckUser / chechFace）要求重新登录。
+// 定时抢票进入开抢前 2 分钟窗口时只发一次登录态预警探测（不阻断到点进入抓票）。
+void FlowTest::pendingFixedTimeChecksLoginTwoMinutesBeforeTarget()
+{
+    ConfigData config;
+    config.userConfig.staFromCode = QStringLiteral("VNP");
+    config.userConfig.staToName = QStringLiteral("上海虹桥");
+    config.grabSetting.fixedTimeGrab = true;
+    const QDateTime trigger = QDateTime::currentDateTime().addSecs(2);
+    config.grabSetting.grabTicketDate = trigger.toString(QStringLiteral("MM-dd"));
+    config.grabSetting.grabTicketHour = trigger.time().hour();
+    config.grabSetting.grabTicketMinute = trigger.time().minute();
+    config.grabSetting.grabTicketSecond = trigger.time().second();
+
+    SelectionModel selection;
+    selection.setPassengers(QStringList{QStringLiteral("乘客甲")});
+    selection.setSeatTypes({QStringLiteral("二等座")});
+    const core::TrainIdentifyKey train(QStringLiteral("G1"),
+                                        QStringLiteral("北京南"),
+                                        QStringLiteral("上海虹桥"));
+    selection.setTrains(QList<core::TrainIdentifyKey>{train}, QSet<core::TrainIdentifyKey>{train});
+
+    FakeOrderFlowService order;
+    net::NetworkExecutor executor;
+    app::GrabController grab(&executor, &order, &config, &selection, nullptr);
+
+    FlowConfirmation answer;
+    connect(&grab, &app::GrabController::confirmationRequested, &grab,
+            [&answer](const QString &, const QString &, FlowPromptStyle,
+                      const FlowConfirmation &onYes) { answer = onYes; });
+    int loginCheckCount = 0;
+    connect(&grab, &app::GrabController::preGrabLoginCheckRequested, &grab,
+            [&loginCheckCount]() { ++loginCheckCount; });
+
+    grab.toggle();
+    answer(true);
+    QCOMPARE(grab.state(), app::GrabState::Pending);
+    QCOMPARE(loginCheckCount, 1);
+
+    // 等待期间与进入抓票后都不再重复探测。
+    QTRY_COMPARE_WITH_TIMEOUT(grab.state(), app::GrabState::Grabbing, 6000);
+    QCOMPARE(loginCheckCount, 1);
+    grab.stopGrab();
+}
+
+// 目标仍在 2 分钟窗口外时不得提前发登录态预警探测。
+void FlowTest::pendingFixedTimeSkipsLoginCheckBeyondTwoMinutes()
+{
+    ConfigData config;
+    config.userConfig.staFromCode = QStringLiteral("VNP");
+    config.userConfig.staToName = QStringLiteral("上海虹桥");
+    config.grabSetting.fixedTimeGrab = true;
+    const QDateTime trigger = QDateTime::currentDateTime().addSecs(125);
+    config.grabSetting.grabTicketDate = trigger.toString(QStringLiteral("MM-dd"));
+    config.grabSetting.grabTicketHour = trigger.time().hour();
+    config.grabSetting.grabTicketMinute = trigger.time().minute();
+    config.grabSetting.grabTicketSecond = trigger.time().second();
+
+    SelectionModel selection;
+    selection.setPassengers(QStringList{QStringLiteral("乘客甲")});
+    selection.setSeatTypes({QStringLiteral("二等座")});
+    const core::TrainIdentifyKey train(QStringLiteral("G1"),
+                                        QStringLiteral("北京南"),
+                                        QStringLiteral("上海虹桥"));
+    selection.setTrains(QList<core::TrainIdentifyKey>{train}, QSet<core::TrainIdentifyKey>{train});
+
+    FakeOrderFlowService order;
+    net::NetworkExecutor executor;
+    app::GrabController grab(&executor, &order, &config, &selection, nullptr);
+
+    FlowConfirmation answer;
+    connect(&grab, &app::GrabController::confirmationRequested, &grab,
+            [&answer](const QString &, const QString &, FlowPromptStyle,
+                      const FlowConfirmation &onYes) { answer = onYes; });
+    int loginCheckCount = 0;
+    connect(&grab, &app::GrabController::preGrabLoginCheckRequested, &grab,
+            [&loginCheckCount]() { ++loginCheckCount; });
+
+    grab.toggle();
+    answer(true);
+    QCOMPARE(grab.state(), app::GrabState::Pending);
+    QCOMPARE(loginCheckCount, 0);
+    grab.stopGrab();
+}
+
+// 定时抢票到点直接进入抓票：无阻断式登录探测，登录态由 5 分钟保活与
+// 开抢前 2 分钟的预警探测维护，失效时由下单/候补流程第一步要求重新登录。
 void FlowTest::pendingFixedTimeGrabsWithoutLoginProbe()
 {
     ConfigData config;

@@ -35,6 +35,8 @@ constexpr qint64 kPendingClockCheckMs = 1000;
 constexpr qint64 kClockJumpThresholdMs = 100;
 // 开售前 4 秒进入连接预热窗口： 时连接缓存仍然新鲜（Qt 默认空闲 120s 回收）。
 constexpr qint64 kPreconnectLeadMs = 4000;
+// 开抢前 2 分钟做一次登录态预警探测：发现未登录时用户还来得及补登录。
+constexpr qint64 kLoginCheckLeadMs = 2 * 60 * 1000LL;
 // 定时抢票优化的最大提前量：避免异常大的平均 RTT 把首轮查询推得过早。
 constexpr qint64 kMaxEarlyLeadMs = 3000;
 
@@ -49,7 +51,8 @@ GrabController::GrabController(net::NetworkExecutor *executor, IOrderFlowService
     , m_config(config)
     , m_selection(selection)
 {
-    // 登录态不在抢票前再探测一次：5 分钟保活定时器持续维护登录态；即使失效，
+    // 登录态不在抢票到点时阻断式探测：5 分钟保活定时器持续维护登录态；定时排队
+    // 期间额外在距开抢 2 分钟时预警式探测一次，给足补登录时间；即使失效，
     // 下单/候补流程第一步（requestCheckUser / chechFace）也会要求重新登录。
     m_queryTimer = new QTimer(this);
     m_queryTimer->setSingleShot(true);
@@ -82,7 +85,7 @@ GrabController::GrabController(net::NetworkExecutor *executor, IOrderFlowService
             if (remainingMs > 0) {
                 reanchorPendingWait(now, remainingMs);
                 armFixedTimer();
-                maybeRequestPendingPrewarm(remainingMs);
+                armPendingWindowChecks(remainingMs);
                 return;
             }
         } else if (remainingMs <= 0) {
@@ -91,13 +94,13 @@ GrabController::GrabController(net::NetworkExecutor *executor, IOrderFlowService
             if (wallRemainingMs > 0) {
                 reanchorPendingWait(now, wallRemainingMs);
                 armFixedTimer();
-                maybeRequestPendingPrewarm(wallRemainingMs);
+                armPendingWindowChecks(wallRemainingMs);
                 return;
             }
         }
         if (remainingMs > 0) {
             armFixedTimer();
-            maybeRequestPendingPrewarm(remainingMs);
+            armPendingWindowChecks(remainingMs);
             return;
         }
         // 到点先让界面重校验条件；若界面在回调里 stopGrab()，这里立即收口。
@@ -105,8 +108,8 @@ GrabController::GrabController(net::NetworkExecutor *executor, IOrderFlowService
         if (m_state != GrabState::Pending) {
             return;
         }
-        // 排队到点直接进入抓票：登录态由 5 分钟保活维护，失效时下单/候补
-        // 流程第一步（requestCheckUser / chechFace）会要求重新登录。
+        // 排队到点直接进入抓票：登录态由 5 分钟保活与开抢前 2 分钟的预警探测
+        // 维护，失效时下单/候补流程第一步（requestCheckUser / chechFace）也会要求重新登录。
         emit pendingStateChanged(false);
         enterGrabMode();
     });
@@ -185,7 +188,7 @@ void GrabController::startAfterConfirmation()
     if (scheduleFixedTime()) {
         m_state = GrabState::Pending;
         emit pendingStateChanged(true);
-        maybeRequestPendingPrewarm(m_pendingRemainingMs - m_pendingClock.elapsed());
+        armPendingWindowChecks(m_pendingRemainingMs - m_pendingClock.elapsed());
         return;
     }
     if ((*m_config).grabSetting.fixedTimeGrab) {
@@ -220,6 +223,7 @@ bool GrabController::scheduleFixedTime()
     m_pendingWallAnchor = now;
     m_pendingRemainingMs = remainingMs;
     m_pendingPrewarmed = false;
+    m_pendingLoginChecked = false;
     m_fixedTimeLeadMs = leadMs;
     m_pendingClock.start();
     // 分段排程：单调时钟计时，每段最多 1 秒并重新核对墙钟，避免长间隔被
@@ -340,6 +344,7 @@ void GrabController::stop()
         m_pendingClock.invalidate();
         m_pendingRemainingMs = 0;
         m_pendingPrewarmed = false;
+        m_pendingLoginChecked = false;
         m_fixedTimeLeadMs = 0;
         m_earlyFirstQueryPending = false;
         m_earlyRetryRequested = false;
@@ -388,6 +393,7 @@ void GrabController::enterGrabMode()
     m_pendingClock.invalidate();
     m_pendingRemainingMs = 0;
     m_pendingPrewarmed = false;
+    m_pendingLoginChecked = false;
     // 只有定时优化提前发出的首轮查询才享受「未开售立即补查」。
     m_earlyFirstQueryPending = m_fixedTimeLeadMs > 0;
     m_earlyRetryRequested = false;
@@ -439,6 +445,7 @@ void GrabController::exitGrabMode()
     m_pendingClock.invalidate();
     m_pendingRemainingMs = 0;
     m_pendingPrewarmed = false;
+    m_pendingLoginChecked = false;
     m_fixedTimeLeadMs = 0;
     m_earlyFirstQueryPending = false;
     m_earlyRetryRequested = false;
@@ -590,6 +597,10 @@ void GrabController::reanchorPendingWait(const QDateTime &now, qint64 remainingM
         // 墙钟后拨把目标重新推远：旧连接可能已过空闲回收期，进入窗口后需再预热。
         m_pendingPrewarmed = false;
     }
+    if (remainingMs + m_fixedTimeLeadMs > kLoginCheckLeadMs) {
+        // 目标被推回 2 分钟窗口之外：允许进入窗口时再做一次登录态预警探测。
+        m_pendingLoginChecked = false;
+    }
 }
 
 void GrabController::maybeRequestPendingPrewarm(qint64 remainingMs)
@@ -599,6 +610,27 @@ void GrabController::maybeRequestPendingPrewarm(qint64 remainingMs)
     }
     m_pendingPrewarmed = true;
     emit preconnectTicketHostRequested();
+}
+
+void GrabController::maybeRequestPendingLoginCheck(qint64 remainingMs)
+{
+    if (m_state != GrabState::Pending || m_pendingLoginChecked) {
+        return;
+    }
+    // remainingMs 以触发时刻（目标 - RTT 提前量）为基准，加回提前量得到距开抢的剩余。
+    const qint64 remainingToTargetMs = remainingMs + m_fixedTimeLeadMs;
+    if (remainingToTargetMs <= 0 || remainingToTargetMs > kLoginCheckLeadMs) {
+        return;
+    }
+    m_pendingLoginChecked = true;
+    postLog(_("距离定时抢票开抢不足 2 分钟，正在检测登录状态…"));
+    emit preGrabLoginCheckRequested();
+}
+
+void GrabController::armPendingWindowChecks(qint64 remainingMs)
+{
+    maybeRequestPendingPrewarm(remainingMs);
+    maybeRequestPendingLoginCheck(remainingMs);
 }
 
 int GrabController::averageRttMs() const

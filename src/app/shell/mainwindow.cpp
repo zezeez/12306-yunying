@@ -661,6 +661,14 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
             m_executor->post([query = m_queryService]() { query->preconnectTicketHost(); });
         }
     });
+    connect(m_grab, &app::GrabController::preGrabLoginCheckRequested, this, [this]() {
+        // 开抢前 2 分钟的预警探测：结果沿用 SessionFlow 的登录页/状态栏链路
+        // （未登录或探测失败都会给出登录入口），不阻断到点进入抓票。
+        // 登录命令同样必须投递到网络线程。
+        if (m_loginService != nullptr) {
+            m_executor->post([login = m_loginService]() { login->getLoginConf(); });
+        }
+    });
     connect(m_grab, &app::GrabController::beforeGrabEntered, this, [this]() {
         // 到点复用 start() 的完整校验，站名/乘车人/车次/席别任一缺失即取消排队并列出缺项。
         if (m_query != nullptr && !m_query->prepareQueryCondition()) {

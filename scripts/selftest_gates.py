@@ -776,7 +776,7 @@ def fx_public_ip_cache() -> None:
 
 
 def fx_login_probe() -> None:
-    """抢票前不再探测登录态：GrabController 残留探测符号必须被门禁抓住。"""
+    """抢票到点不阻断探测 + 开抢前 2 分钟预警探测：双向变化都必须被门禁抓住。"""
     files = [
         "include/net/contracts/iloginservice.h",
         "src/net/login/loginclient.cpp",
@@ -792,12 +792,18 @@ def fx_login_probe() -> None:
         _copy_files(root, files)
         record("login_probe", "未篡改最小集应绿",
                _gate_exit("check_login_probe", root) == 0)
-        # 往 GrabController 注入被移除的前置探测符号，门禁必须红。
+        # 往 GrabController 注入阻断式前置探测符号，门禁必须红。
         gc = root / "src/app/presentation/grabcontroller.cpp"
         text = gc.read_text(encoding="utf-8")
         gc.write_text(text + "\nvoid GrabController::legacyProbe() { getLoginConf(); }\n",
                       encoding="utf-8")
         record("login_probe", "抢票侧残留 getLoginConf 必红",
+               _gate_exit("check_login_probe", root) != 0)
+        # 删掉开抢前 2 分钟预警探测的窗口接线，门禁同样必须红。
+        mw = root / "src/app/shell/mainwindow.cpp"
+        mw_text = mw.read_text(encoding="utf-8")
+        mw.write_text(mw_text.replace("login->getLoginConf();", ""), encoding="utf-8")
+        record("login_probe", "缺少开抢前 2 分钟预警探测接线必红",
                _gate_exit("check_login_probe", root) != 0)
 
 

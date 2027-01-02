@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""登录探测门禁：协议事实完整 + 抢票前不再重复探测登录态。
+"""登录探测门禁：协议事实完整 + 抢票到点不阻断式探测 + 开抢前 2 分钟预警探测。
 
 两类检查：
 1. 登录探测协议仍须完整（启动探测、二维码登录等仍依赖它）：
@@ -7,10 +7,12 @@
      !canBeginConf() 时立即 emit，而不是静默丢弃；
    - LoginProbingConf/Succeeded 边补发 loginConfProbed(true)；
    - 探测失败（HTTP/空数据）走 loginProbeFailed，不伪装成未登录。
-2. 抢票/下单/候补启动前不再单独探测登录态：5 分钟保活维护登录态，失效时
+2. 抢票/下单/候补到点时不做阻断式登录探测：5 分钟保活维护登录态，失效时
    由下单/候补流程第一步（requestCheckUser / chechFace）要求重新登录。
    GrabController 不得再持有 ILoginService、WaitingLogin 状态、探测看门狗或
-   loginRequired 信号；getLoginConf 只应由启动时调用。
+   loginRequired 信号。定时排队额外在开抢前 2 分钟预警式探测一次登录态：
+   GrabController 只发 preGrabLoginCheckRequested，由 MainWindow 投递到网络线程，
+   结果沿用 SessionFlow 的登录页/状态栏链路，绝不阻塞到点进入抓票。
 
 Run:  python scripts/check_login_probe.py [--root DIR]
 Exit code 0 = clean, 1 = violations found.
@@ -112,6 +114,17 @@ def main() -> int:
     if "login()->getLoginConf()" not in app_main:
         problems.append("appruntime.cpp: 启动探测须保留（5 分钟保活的初值来源）")
 
+    # 3b. 定时抢票开抢前 2 分钟预警探测：控制器只发信号，窗口投递探测，不引入等待态。
+    if "kLoginCheckLeadMs = 2 * 60 * 1000LL" not in gc:
+        problems.append("grabcontroller.cpp: 缺少开抢前 2 分钟登录预警常量")
+    if "preGrabLoginCheckRequested" not in gc or "preGrabLoginCheckRequested" not in gc_h:
+        problems.append("grabcontroller: 缺少 preGrabLoginCheckRequested 预警信号")
+    if "GrabController::preGrabLoginCheckRequested" not in main_c:
+        problems.append("mainwindow.cpp: 未连接开抢前 2 分钟登录预警信号")
+    probe_conn = func_body(main_c, r"connect\(m_grab,\s*&app::GrabController::preGrabLoginCheckRequested")
+    if probe_conn is None or "login->getLoginConf()" not in probe_conn:
+        problems.append("mainwindow.cpp: 预警探测须经 NetworkExecutor 投递 login->getLoginConf()")
+
     # F29：探测失败（HTTP/空数据）必须走独立事实，不得伪装成"未登录"。
     if "void loginProbeFailed(" not in contract:
         problems.append("iloginservice.h: 缺少 loginProbeFailed(core::FeedbackMessage) 事实信号")
@@ -131,7 +144,7 @@ def main() -> int:
         for p in problems:
             print("  " + p)
         return 1
-    print("OK: 登录探测协议完整，且抢票前不再重复探测登录态")
+    print("OK: 登录探测协议完整，抢票到点不阻断探测且开抢前 2 分钟预警探测在位")
     return 0
 
 

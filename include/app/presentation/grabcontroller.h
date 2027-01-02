@@ -33,8 +33,9 @@ enum class GrabState {
     Grabbing,      // 正在抓票
 };
 
-// 登录态不再在抢票前单独探测：5 分钟保活定时器持续维护登录态，且下单/候补
+// 登录态不在抢票到点时阻断式探测：5 分钟保活定时器持续维护登录态，且下单/候补
 // 流程的第一步（requestCheckUser / chechFace）会在登录失效时要求重新登录。
+// 定时抢票额外在距开抢 2 分钟时预警式探测一次登录态，让用户在开抢前有时间补登录。
 
 
 // 抢票状态机：开始/停止、定时抢票、各刷票模式的轮询间隔、维护窗口避让。
@@ -119,6 +120,9 @@ signals:
     void queryDue();
     // 开售前预热到 kyfw 的连接（由界面经 NetworkExecutor 投递到网络线程）。
     void preconnectTicketHostRequested();
+    // 定时抢票距开抢 2 分钟时发一次登录态预警探测（由界面投递到网络线程；
+    // 不阻塞到点进入抓票，结果沿用登录页/状态栏的既有事实链路）。
+    void preGrabLoginCheckRequested();
     // 开始抓票前的确认：只把文案与回传回调交给 view，控制器不弹框。
     void confirmationRequested(const QString &title, const QString &question,
                                FlowPromptStyle style, const FlowConfirmation &onYes);
@@ -154,6 +158,10 @@ private:
     void reanchorPendingWait(const QDateTime &now, qint64 remainingMs);
     // 进入开售前预热窗口时只发一次预热请求。
     void maybeRequestPendingPrewarm(qint64 remainingMs);
+    // 距开抢不足 2 分钟时只发一次登录态预警探测；墙钟后拨推远目标可重发。
+    void maybeRequestPendingLoginCheck(qint64 remainingMs);
+    // 把等待窗口内的预热与登录预警合并到同一处调用。
+    void armPendingWindowChecks(qint64 remainingMs);
     // 当前平均 RTT 与定时抢票优化求出的提前量（ms，0 表示不提前）。
     int averageRttMs() const;
     qint64 fixedTimeOptimizeLeadMs(int rttMs) const;
@@ -188,6 +196,7 @@ private:
     qint64 m_pendingRemainingMs = 0;
     QDateTime m_pendingWallAnchor;
     bool m_pendingPrewarmed = false;
+    bool m_pendingLoginChecked = false;   // 本轮定时抢票是否已做过开抢前 2 分钟登录预警
     qint64 m_fixedTimeLeadMs = 0;         // 本轮定时抢票按平均 RTT 提前的毫秒数
     bool m_earlyFirstQueryPending = false; // 首轮提前查询在途
     bool m_earlyRetryRequested = false;    // 首轮未开售：请求立即补查一次
