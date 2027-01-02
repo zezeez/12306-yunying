@@ -1,6 +1,7 @@
 ﻿#include "app/views/dialogs/settingdialog.h"
 #include "app/services/layout_metrics.h"
 
+#include "app/views/dialogs/settings/appearancesettingspage.h"
 #include "app/views/dialogs/settings/candidatesettingspage.h"
 #include "app/views/dialogs/settings/cdnsettingspage.h"
 #include "app/views/dialogs/settings/generalsettingspage.h"
@@ -75,8 +76,9 @@ void SettingDialog::setUp()
     m_tabWidget->tabBar()->hide();
     m_tabWidget->setDocumentMode(true);
 
-    // 七个分区共用 m_settings 这一个配置入口与 m_config 这同一份模型。
+    // 八个分区共用 m_settings 这一个配置入口与 m_config 这同一份模型。
     m_generalPage = new app::GeneralSettingsPage(m_settings, m_config, m_notifications, this);
+    m_appearancePage = new app::AppearanceSettingsPage(m_settings, m_config, m_notifications, this);
     m_grabPage = new app::GrabSettingsPage(m_settings, m_config, m_notifications, this);
     m_candidatePage = new app::CandidateSettingsPage(m_settings, m_config, m_notifications, this);
     m_cdnPage = new app::CdnSettingsPage(m_settings, m_config, m_notifications, this);
@@ -89,8 +91,10 @@ void SettingDialog::setUp()
     // 由对话框转发给主窗口去做。
     connect(m_generalPage, &app::GeneralSettingsPage::timeSyncRequested,
             this, &SettingDialog::timeSyncRequested);
-    connect(m_generalPage, &app::GeneralSettingsPage::appearanceThemeChanged,
+    connect(m_appearancePage, &app::AppearanceSettingsPage::appearanceThemeChanged,
             this, &SettingDialog::appearanceThemeChanged);
+    connect(m_appearancePage, &app::AppearanceSettingsPage::appearanceTopGradientChanged,
+            this, &SettingDialog::appearanceTopGradientChanged);
     connect(m_generalPage, &app::GeneralSettingsPage::anonymousQueryEnabled,
             this, &SettingDialog::anonymousQueryEnabled);
 
@@ -112,8 +116,9 @@ void SettingDialog::setUp()
     connect(m_cdnPage, &app::CdnSettingsPage::cdnDnsCancelRequested,
             this, &SettingDialog::cdnDnsCancelRequested);
 
-    // 七个一级页统一「XX 设置」命名，按主流程→支付→通知→工具（CDN）排序。
+    // 八个一级页统一「XX 设置」命名，按主流程→外观→支付→通知→工具（CDN）排序。
     m_generalPage->build(m_tabWidget);
+    m_appearancePage->build(m_tabWidget);
     m_grabPage->build(m_tabWidget);
     m_candidatePage->build(m_tabWidget);
     m_payPage->build(m_tabWidget);
@@ -331,6 +336,7 @@ bool SettingDialog::confirmUnappliedCdn()
 void SettingDialog::commitAllPendingEdits()
 {
     for (app::SettingsPage *page : {static_cast<app::SettingsPage *>(m_generalPage),
+                                    static_cast<app::SettingsPage *>(m_appearancePage),
                                     static_cast<app::SettingsPage *>(m_grabPage),
                                     static_cast<app::SettingsPage *>(m_candidatePage),
                                     static_cast<app::SettingsPage *>(m_cdnPage),

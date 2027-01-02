@@ -460,6 +460,16 @@ MainWindow::MainWindow(net::NetworkExecutor *executor, NetMetrics *metrics, core
     // resize(1200,800)，否则小屏（768p/150% 缩放）首帧必然出屏。
     restoreUiState();
     createUiComponent();
+    // 顶栏渐变预设（Appearance/TopGradient）落到菜单栏与顶栏；none=保持各主题
+    // 原有背景。旧版 light-gradient/dark-gradient 主题值在此迁移为粉蓝预设。
+    const QString themeSetting = m_configService
+                                     .value(app::theme::modeSettingKey(), QStringLiteral("light"))
+                                     .value<QString>();
+    const QString gradientSetting = m_configService
+                                        .value(app::theme::topGradientSettingKey(), QStringLiteral("none"))
+                                        .value<QString>();
+    app::theme::applyHeaderGradient(menuBar(), m_topBar,
+                                    app::theme::effectiveTopGradient(gradientSetting, themeSetting));
 
     m_music = new app::MusicController(m_config, this);
     // 按钮文案跟随真实播放状态，不再无条件显示“停止音乐”。
@@ -787,10 +797,23 @@ void MainWindow::connectDialogSignals()
 
     // 对时是应用级动作：设置页只发信号，由主窗口执行。
     connect(settingDialog, &SettingDialog::timeSyncRequested, this, &MainWindow::syncTime);
-    // 主题切换即时生效（QSS 变体 + 调色板整体重刷，图表/日志经 Notifier 同步）。
+    // 主题切换即时生效（QSS 变体 + 调色板整体重刷，图表/日志经 Notifier 同步）；
+    // 主题换了要按当前渐变预设重落 headerGradient（浅/暗色渐变色值不同）。
     connect(settingDialog, &SettingDialog::appearanceThemeChanged, this,
             [this](const QString &mode) {
                 app::theme::applyTheme(*qApp, app::theme::modeFromSetting(mode), m_logBus);
+                app::theme::applyHeaderGradient(
+                    menuBar(), m_topBar,
+                    app::theme::effectiveTopGradient(
+                        m_configService.value(app::theme::topGradientSettingKey(),
+                                              QStringLiteral("none"))
+                            .value<QString>(),
+                        mode));
+            });
+    // 渐变预设切换只重落属性，调色板与 QSS 变体不动。
+    connect(settingDialog, &SettingDialog::appearanceTopGradientChanged, this,
+            [this](const QString &presetId) {
+                app::theme::applyHeaderGradient(menuBar(), m_topBar, presetId);
             });
     // 筛选对话框改条件后即时重过滤，不再让用户手动再点一次查询。
     // 筛选条件变更 150ms 防抖：用可重启的成员定时器合并连续变更，
@@ -1132,6 +1155,7 @@ void MainWindow::createCentralWidget()
     // 顶栏：品牌、账号、设置、更多。网络与对时状态只留在状态栏，避免两处真相。
     QWidget *topBar = new QWidget;
     topBar->setObjectName(QStringLiteral("topBar"));
+    m_topBar = topBar;
     QHBoxLayout *topLayout = new QHBoxLayout(topBar);
     topLayout->setContentsMargins(12, 8, 12, 8);
     topLayout->setSpacing(8);

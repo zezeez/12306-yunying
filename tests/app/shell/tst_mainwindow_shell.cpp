@@ -1753,7 +1753,9 @@ void ShellSmokeTest::settingsPagesUseUnifiedNamingAndAuthCodeToggle()
     for (int i = 0; i < tabs->count(); ++i) {
         names << tabs->tabText(i);
     }
-    QCOMPARE(names.size(), 8);
+    QCOMPARE(names.size(), 9);
+    QVERIFY(names.contains(QStringLiteral("外观")));
+    QCOMPARE(names.at(1), QStringLiteral("外观"));
     QVERIFY(names.contains(QStringLiteral("CDN 设置")));
     QVERIFY(names.contains(QStringLiteral("邮件通知设置")));
     QVERIFY(names.contains(QStringLiteral("微信通知设置")));

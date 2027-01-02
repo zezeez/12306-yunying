@@ -84,6 +84,7 @@ SOURCES += \
     ../app/views/dialogs/settingdialog.cpp \
     ../app/views/dialogs/settings/settingspage.cpp \
     ../app/views/dialogs/settings/generalsettingspage.cpp \
+    ../app/views/dialogs/settings/appearancesettingspage.cpp \
     ../app/views/dialogs/settings/grabsettingspage.cpp \
     ../app/views/dialogs/settings/candidatesettingspage.cpp \
     ../app/views/dialogs/settings/cdnsettingspage.cpp \
@@ -164,6 +165,7 @@ HEADERS += \
     ../../include/app/views/dialogs/settingdialog.h \
     ../../include/app/views/dialogs/settings/settingspage.h \
     ../../include/app/views/dialogs/settings/generalsettingspage.h \
+    ../../include/app/views/dialogs/settings/appearancesettingspage.h \
     ../../include/app/views/dialogs/settings/grabsettingspage.h \
     ../../include/app/views/dialogs/settings/candidatesettingspage.h \
     ../../include/app/views/dialogs/settings/cdnsettingspage.h \

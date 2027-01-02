@@ -219,6 +219,9 @@ const QList<ConfigBinding> &configBindings()
         // 不进 ConfigData（与已选席别同类的界面自管键）。schema 里登记
         // 是为了让 ConfigService 接受写入。
         { kAppearanceTheme, nullptr, nullptr, false },
+        // 顶栏渐变预设：外观设置页写、主窗口读后落到 QSS 属性选择器，
+        // 不进 ConfigData（与外观主题同类的界面自管键）。
+        { kAppearanceTopGradient, nullptr, nullptr, false },
 
         // 席别优先级
         CFG_BOOL(kSeatTypePriceHighSeatType, grabSetting.seatTypePrio.priceHighSeatTypePrio),

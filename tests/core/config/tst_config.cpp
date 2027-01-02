@@ -415,6 +415,7 @@ void ConfigTest::schemaKeysMatchDeclaredConstants()
     // 会让数量对不上，把漂移钉死在测试里。
     const QList<QByteArray> declared = {
         core::kAppearanceTheme,
+        core::kAppearanceTopGradient,
         core::kCandidateSettingAcceptNewTrain, core::kCandidateSettingAcceptNoSeat, core::kCandidateSettingCandidateTicket, core::kCandidateSettingEndCandidateIndex,
         core::kCandidateSettingExtraDate, core::kCandidateSettingExtraDate2, core::kCandidateSettingExtraDate2En, core::kCandidateSettingExtraDateEn,
         core::kCandidateSettingExtraEndHour, core::kCandidateSettingExtraStartHour, core::kCandidateSettingForceCandidate, core::kCandidateSettingOnlyCandidate,

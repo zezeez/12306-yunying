@@ -4,6 +4,7 @@
 #include <QColor>
 #include <QPalette>
 #include <QString>
+#include <QStringList>
 #include <QObject>
 
 class QApplication;
@@ -103,10 +104,21 @@ enum class Mode {
     System,
 };
 
-// 配置键 Appearance/Theme ∈ {light, dark, system}，缺省 light。
+// 配置键 Appearance/Theme ∈ {light, dark, system, light-gradient, dark-gradient}，
+// 缺省 light。light-gradient/dark-gradient 是旧版渐变开关的遗留值，读取时按
+// 浅色/深色 + 粉蓝渐变迁移；新值只存 {light, dark, system}。
+// 配置键 Appearance/TopGradient ∈ topGradientPresets()，缺省 none（保持原背景）。
 QString modeSettingKey();
 QString settingFromMode(Mode mode);
 Mode modeFromSetting(const QString &value);
+// 渐变预设 id 列表：none=默认背景；其余每项一组渐变配色（浅/暗色各有变体）。
+QStringList topGradientPresets();
+QString topGradientSettingKey();
+// 生效的渐变预设：显式设置优先；否则兼容旧版带 -gradient 的主题值（迁到粉蓝）。
+QString effectiveTopGradient(const QString &gradientSetting, const QString &themeSetting);
+// 把渐变预设 id 落到菜单栏与顶栏的 headerGradient 动态属性上
+// （QSS 属性选择器 [headerGradient="<id>"] 匹配；none 走默认背景规则）。
+void applyHeaderGradient(QWidget *menuBar, QWidget *topBar, const QString &presetId);
 // 跟随系统：读 QStyleHints::colorScheme（Qt 6.8+），读不到时按浅色处理。
 // applyTheme(Mode::System) 后监听 colorSchemeChanged，运行中切换系统深浅色即时生效。
 Mode systemMode();

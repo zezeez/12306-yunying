@@ -595,7 +595,7 @@ void MailRequestTest::settingDialogBuildsAllPagesAndSyncsCategory()
     QListWidget *categories = dialog.findChild<QListWidget *>(QStringLiteral("settingsCategories"));
     QVERIFY(tabs != nullptr);
     QVERIFY(categories != nullptr);
-    QCOMPARE(tabs->count(), 8);
+    QCOMPARE(tabs->count(), 9);
     QCOMPARE(categories->count(), tabs->count());
 
     // 左侧分类列表与页签双向同步。

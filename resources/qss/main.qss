@@ -82,6 +82,30 @@ QWidget#topBar {
   border-bottom: 1px solid #E3E8EF;
 }
 
+/* 可选顶栏渐变（Appearance/TopGradient）：预设 id 由主窗口写入 headerGradient
+   属性，QSS 属性选择器按 id 匹配；none 没有规则、走上方默认背景。
+   每组渐变取左暖右淡的横向过渡，暗色端色值由 generate_dark_qss.py 的 BG_MAP 映射。 */
+QWidget#topBar[headerGradient="pinkblue"] {
+  background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+              stop:0 #FAF0EE, stop:1 #EDF3F9);
+}
+QWidget#topBar[headerGradient="bluecyan"] {
+  background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+              stop:0 #E9F1FB, stop:1 #E4F5F4);
+}
+QWidget#topBar[headerGradient="sunset"] {
+  background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+              stop:0 #FDF0E0, stop:1 #FAE4E4);
+}
+QWidget#topBar[headerGradient="mint"] {
+  background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+              stop:0 #E9F6EC, stop:1 #E4F4F0);
+}
+QWidget#topBar[headerGradient="lavender"] {
+  background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+              stop:0 #F2EDFA, stop:1 #EBEFFA);
+}
+
 QLabel#appTitle {
   color: #123B6D;
   font-size: 16px;
@@ -412,6 +436,15 @@ QToolButton:checked:disabled {
   color: #5B6B7C;
 }
 
+/* 外观主题的小图预览选块：图标即背景样式小样，选中描品牌蓝边以区别于悬停。 */
+QToolButton#themePreviewBtn {
+  padding: 3px 6px 2px 6px;
+}
+QToolButton#themePreviewBtn:checked {
+  background-color: #EAF3FC;
+  border-color: #2470B3;
+}
+
 /* L46：不再全局隐藏 menu-indicator，只给带下拉的按钮分别指定三角图标与位置，
    避免遮挡文案或与 calendar objectName 冲突。 */
 QToolButton#moreButton,
@@ -739,6 +772,28 @@ QMenu::indicator {
 QMenuBar {
   background-color: #FFFFFF;
   color: #274B6D;
+}
+
+QMenuBar[headerGradient="pinkblue"] {
+  /* 与顶栏同款渐变，两行拼成连续的标题区底色。 */
+  background-color: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+                    stop:0 #FAF0EE, stop:1 #EDF3F9);
+}
+QMenuBar[headerGradient="bluecyan"] {
+  background-color: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+                    stop:0 #E9F1FB, stop:1 #E4F5F4);
+}
+QMenuBar[headerGradient="sunset"] {
+  background-color: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+                    stop:0 #FDF0E0, stop:1 #FAE4E4);
+}
+QMenuBar[headerGradient="mint"] {
+  background-color: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+                    stop:0 #E9F6EC, stop:1 #E4F4F0);
+}
+QMenuBar[headerGradient="lavender"] {
+  background-color: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+                    stop:0 #F2EDFA, stop:1 #EBEFFA);
 }
 
 QMenuBar::item {

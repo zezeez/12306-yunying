@@ -204,6 +204,45 @@ QString modeSettingKey()
     return QString::fromLatin1(core::kAppearanceTheme);
 }
 
+QStringList topGradientPresets()
+{
+    return {QStringLiteral("none"), QStringLiteral("pinkblue"), QStringLiteral("bluecyan"),
+            QStringLiteral("sunset"), QStringLiteral("mint"), QStringLiteral("lavender")};
+}
+
+QString topGradientSettingKey()
+{
+    return QString::fromLatin1(core::kAppearanceTopGradient);
+}
+
+QString effectiveTopGradient(const QString &gradientSetting, const QString &themeSetting)
+{
+    // 显式设置优先（unknown 值回落 none）；旧版带 -gradient 的主题值迁移到粉蓝预设。
+    const QString normalized = gradientSetting.trimmed().toLower();
+    if (topGradientPresets().contains(normalized) && normalized != QLatin1String("none")) {
+        return normalized;
+    }
+    if (themeSetting.trimmed().toLower().endsWith(QLatin1String("-gradient"))) {
+        return QStringLiteral("pinkblue");
+    }
+    return QStringLiteral("none");
+}
+
+void applyHeaderGradient(QWidget *menuBar, QWidget *topBar, const QString &presetId)
+{
+    // QSS 属性选择器 [headerGradient="<id>"] 匹配；none 没有对应规则，走默认背景。
+    for (QWidget *widget : {menuBar, topBar}) {
+        if (widget == nullptr) {
+            continue;
+        }
+        if (widget->property("headerGradient") != QVariant(presetId)) {
+            widget->setProperty("headerGradient", presetId);
+            repolish(widget);
+        }
+    }
+}
+
+
 QString settingFromMode(Mode mode)
 {
     switch (mode) {
@@ -220,12 +259,14 @@ QString settingFromMode(Mode mode)
 Mode modeFromSetting(const QString &value)
 {
     const QString normalized = value.trimmed().toLower();
-    if (normalized == QLatin1String("dark")) {
+    if (normalized == QLatin1String("dark")
+        || normalized == QLatin1String("dark-gradient")) {
         return Mode::Dark;
     }
     if (normalized == QLatin1String("system")) {
         return Mode::System;
     }
+    // light / light-gradient（渐变顶栏只是外观变体，调色板仍按浅色算）。
     return Mode::Light;
 }
 

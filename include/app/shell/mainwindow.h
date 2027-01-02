@@ -270,6 +270,8 @@ private:
     QToolButton *m_listToggle = nullptr;
     // 窄窗折叠清单时顶栏仍提供主行动按钮，避免「开始抢票」消失。
     QPushButton *m_compactGrabPb = nullptr;
+    // 顶栏容器：主题渐变变体经 headerGradient 动态属性切换其背景（QSS 属性选择器）。
+    QWidget *m_topBar = nullptr;
     bool m_listForceExpanded = false;
     // 结果区头部：更新时刻与本轮查询序号，回答“数据是不是活的”。
     QLabel *m_resultSummary = nullptr;

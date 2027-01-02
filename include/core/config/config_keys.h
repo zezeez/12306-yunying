@@ -120,6 +120,8 @@ constexpr const char *kSettingsDialogGeometry = "SettingsDialog/geometry";
 constexpr const char *kSettingsDialogTabIndex = "SettingsDialog/tabIndex";
 // 外观主题（light/dark/system）。键路径与 app::theme::modeSettingKey 一致。
 constexpr const char *kAppearanceTheme = "Appearance/Theme";
+// 顶栏渐变预设（String，取值见 app::theme::topGradientPresets，缺省 none=默认背景）。
+constexpr const char *kAppearanceTopGradient = "Appearance/TopGradient";
 }
 
 #endif // CORE_DATA_CONFIG_KEYS_H

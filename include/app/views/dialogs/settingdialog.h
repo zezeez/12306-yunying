@@ -22,6 +22,7 @@ namespace app {
 class SettingsPage;
 class NotificationService;
 class GeneralSettingsPage;
+class AppearanceSettingsPage;
 class GrabSettingsPage;
 class CandidateSettingsPage;
 class CdnSettingsPage;
@@ -85,8 +86,10 @@ signals:
     // 时间服务器变更后请求主窗口重新对时（应用级动作，不归设置页做）。
     void timeSyncRequested();
 
-    // 外观主题切换（light/dark/system）转发自一般设置页。
+    // 外观主题切换（light/dark/system）转发自外观设置页。
     void appearanceThemeChanged(const QString &mode);
+    // 顶栏渐变预设切换转发自外观设置页。
+    void appearanceTopGradientChanged(const QString &presetId);
 
     // 关闭 CDN 时取消在途 DNS 解析。
     void cdnDnsCancelRequested();
@@ -131,6 +134,7 @@ private:
     app::NotificationService *m_notifications = nullptr;
 
     app::GeneralSettingsPage *m_generalPage = nullptr;
+    app::AppearanceSettingsPage *m_appearancePage = nullptr;
     app::GrabSettingsPage *m_grabPage = nullptr;
     app::CandidateSettingsPage *m_candidatePage = nullptr;
     app::CdnSettingsPage *m_cdnPage = nullptr;
