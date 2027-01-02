@@ -2251,30 +2251,28 @@ void ShellSmokeTest::clearConfigMenuStopsWritingUiPreferencesOnExit()
     QVERIFY(clearAction != nullptr);
     QVERIFY(clearAction->isEnabled());
 
-    QTimer confirmTimer;
-    // 重复重试：macOS/慢启动下 50ms 时模态框可能尚未显示，一次性定时器会错过
-    // 并让 box.exec() 永久阻塞（QtTest 5 分钟超时 SIGABRT）。
-    confirmTimer.setInterval(20);
-    connect(&confirmTimer, &QTimer::timeout, [&confirmTimer]() {
+    // 复用本文件既有的 activeModalWidget 点击模式：进入 box.exec() 事件循环后
+    // 第一拍即命中确认框，避免按 topLevelWidgets/定时器轮询在 macOS 上错过时机。
+    clickModalButtonByTextLater(QStringLiteral("清除配置"));
+    QTimer watchdog;
+    watchdog.setSingleShot(true);
+    connect(&watchdog, &QTimer::timeout, []() {
+        // 5 秒仍未关闭确认框时输出诊断并退出模态循环，防止 CI 拖到 QtTest 5 分钟超时。
+        QStringList windows;
         for (QWidget *w : QApplication::topLevelWidgets()) {
-            QMessageBox *box = qobject_cast<QMessageBox *>(w);
-            if (box == nullptr || !box->isVisible()) {
-                continue;
-            }
-            if (box->windowTitle() != QStringLiteral("清除配置")) {
-                continue;
-            }
-            for (QPushButton *pb : box->findChildren<QPushButton *>()) {
-                if (pb->text() == QStringLiteral("清除配置")) {
-                    confirmTimer.stop();
-                    pb->click();
-                    return;
-                }
-            }
+            windows << QStringLiteral("%1/%2/%3/visible=%4")
+                           .arg(w->metaObject()->className(), w->objectName(),
+                                w->windowTitle())
+                           .arg(w->isVisible());
+        }
+        qWarning().noquote() << "clear-config dialog watchdog:" << windows.join(" | ");
+        if (QWidget *modal = QApplication::activeModalWidget()) {
+            modal->close();
         }
     });
-    confirmTimer.start();
+    watchdog.start(5000);
     clearAction->trigger();
+    watchdog.stop();
     QApplication::processEvents();
 
     // 清除必须真正落盘：新开一个 Store 直接读磁盘，确认旧值已被删掉而不是只在内存里。
