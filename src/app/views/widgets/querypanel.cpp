@@ -190,11 +190,21 @@ QueryPanel::QueryPanel(const ConfigData *config, StationDirectory *directory, co
     });
     // 站名框回车（含补全提交后的 returnPressed）发起查询；抢票/查询中不打断在途轮询。
     connect(m_fromLe, &CompleteEdit::returnPressed, this, [this]() {
+        const UserConfig &uc = m_config->getUserConfig();
+        if (uc.staToCode.isEmpty()) {
+            m_toLe->setFocus();
+            return;
+        }
         if (!m_queryBusy) {
             emit queryRequested();
         }
     });
     connect(m_toLe, &CompleteEdit::returnPressed, this, [this]() {
+        const UserConfig &uc = m_config->getUserConfig();
+        if (uc.staFromCode.isEmpty()) {
+            m_fromLe->setFocus();
+            return;
+        }
         if (!m_queryBusy) {
             emit queryRequested();
         }
