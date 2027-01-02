@@ -81,8 +81,10 @@ public:
     void setValue(const QString &key, const QVariant &value);
     bool contains(const QString &key) const;
     void remove(const QString &key);
-    // 清除全部已写入的持久化配置：逐个 schema 键走 remove，模型同步退回默认值。
-    void clearAll();
+    // 清除全部已写入的持久化配置并把活模型退回默认值。
+    // 返回 false 表示配置存储不可写（如受限/沙箱进程里注册表只读），此时磁盘与模型
+    // 都保持原样，调用方必须据此提示失败，不能当作已清除。
+    bool clearAll();
     void sync();
 
     // 测试用：打开后 value 会记下读过的键，takeTrackedKeys 取走并清空。

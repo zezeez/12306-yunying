@@ -29,6 +29,10 @@ public:
     void record(const QByteArray &stationNameUtf8);
     // 立即把内存计数落盘（退出兜底与测试用）；正常路径由定时器触发。
     void commitNow();
+    // 「清除配置」：停掉待提交定时器、清空内存计数并删除已落盘的条目。
+    // 该键不走 ConfigService 的 schema，整份 clear 也清不掉它自己的 QSettings，
+    // 不清这里的话析构兜底提交会把旧选站记录重新写回磁盘。
+    void clear();
 
     // 累计上限：防止长期使用后计数无限增长，同时保证热门表仍可被反超。
     static constexpr int kMaxCount = 999;

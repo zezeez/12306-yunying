@@ -529,14 +529,61 @@ void ConfigStore::remove(const QString &key)
 }
 
 
-void ConfigStore::clearAll()
+bool ConfigStore::clearAll()
 {
-    // 只清 schema 声明过的键：未声明键本就写不进去，清它们没有意义。
-    // 省略 remove 的凭据键也一并退回默认值，由 remove() 负责清掉系统凭据后端条目。
+    // 不走逐键 remove()：每次 remove() 都会 noteExternalWrite()→touch() 启动
+    // 300ms 去抖提交，秘密键的 codec->remove() 又可能进嵌套事件循环；一旦中途
+    // commitNow() 用尚未清完的活模型做整份提交，就会把旧值重新写回磁盘。
+    // 在 ConfigWriteGuard 下先清空整个配置作用域（还能带走历史版本遗留的未声明键），
+    // 确认磁盘真的清空后再把活模型退回默认值；清除全程同步执行，期间排队的去抖
+    // 提交不会触发，返回后由上层立即 commitNow() 用已复位的默认模型收口。
+    //
+    // 写权限检查是硬要求：进程对配置存储（Windows 上是 HKCU 注册表）没有写权限时
+    // （受限令牌/沙箱里运行的典型表现），QSettings 会退化成只读，clear() 不删任何
+    // 东西、只把 status 置成 AccessError；此前不检查返回值就弹"已清除"并继续退出，
+    // 用户重启后旧配置原封不动，表现为「清除配置不生效」。
+    ConfigWriteGuard guard;
+
+    // clear() 会连秘密键的密文一起从配置存储里清掉，凭据后端里的条目要在清空前
+    // 记下来，清空成功后逐个删除，避免只在磁盘上删了密文、系统凭据里仍留着条目。
+    QStringList secretKeysOnDisk;
     for (const ConfigField &field : configFields()) {
-        remove(QString::fromLatin1(field.key));
+        const QString key = QString::fromLatin1(field.key);
+        const ConfigBinding *binding = findConfigBinding(key);
+        if (binding != nullptr && binding->secret && m_settings.contains(key)) {
+            secretKeysOnDisk.append(key);
+        }
     }
+
+    m_settings.clear();
+    m_settings.sync();
+    if (!m_settings.allKeys().isEmpty()) {
+        qWarning().noquote()
+            << "config clearAll failed: configuration store is not writable (status"
+            << int(m_settings.status()) << "), remaining keys:" << m_settings.allKeys().size();
+        // 没清掉就不动活模型：界面里仍是用户的真实配置，不会出现"界面默认、磁盘旧值"的撕裂。
+        return false;
+    }
+
+    for (const QString &key : secretKeysOnDisk) {
+        if (const core::SecretCodec *codec = core::secretCodec()) {
+            codec->remove(key);
+        }
+        clearSecretProtectCache(key);
+    }
+    for (const ConfigField &field : configFields()) {
+        const QString key = QString::fromLatin1(field.key);
+        const ConfigBinding *binding = findConfigBinding(key);
+        const QVariant resetTo = binding != nullptr
+            ? normalizedDefaultOf(*binding, effectiveDefaultValue(field))
+            : effectiveDefaultValue(field);
+        if (m_syncModel && binding != nullptr && binding->set != nullptr && resetTo.isValid()) {
+            AppConfig::noteExternalWrite(key, resetTo, /*scheduleCommit=*/false);
+        }
+    }
+    return true;
 }
+
 void ConfigStore::sync()
 {
     m_settings.sync();

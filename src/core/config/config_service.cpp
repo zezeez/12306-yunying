@@ -33,10 +33,18 @@ void ConfigService::remove(const QString &key)
 }
 
 
-void ConfigService::clearAll()
+bool ConfigService::clearAll()
 {
-    m_store.clearAll();
+    if (!m_store.clearAll()) {
+        return false;
+    }
+    // 清除后立刻发布新快照并整份收口：活模型已全为默认值，这次提交只删盘不写回旧值；
+    // 网络线程与设置页也不会再拿到清除前的配置快照。
+    if (m_syncModel && AppConfig::instanceExists()) {
+        AppConfig::instance().commitNow();
+    }
     notifyWritten();
+    return true;
 }
 bool ConfigService::contains(const QString &key) const
 {
@@ -99,7 +107,7 @@ void ConfigService::setSmtpServerForDomain(const QString &domain)
 {
     const QString server = core::smtpServerForDomain(domain);
     if (!server.isEmpty()) {
-        m_store.setValue(kEmailNotifyEmailServer, server);
+            m_store.setValue(kEmailNotifyEmailServer, server);
         notifyWritten();
     }
 }

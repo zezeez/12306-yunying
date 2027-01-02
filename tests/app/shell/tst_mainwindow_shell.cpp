@@ -68,6 +68,7 @@
 #include "app/flows/flow_signals.h"
 #include "core/config/config_keys.h"
 #include "core/config/config_service.h"
+#include "core/config/config_store.h"
 #include "core/config/configdata.h"
 #include "core/domain/station_directory.h"
 #include "core/domain/train_fields.h"
@@ -259,6 +260,7 @@ private slots:
     void confirmationBarSurvivesNoticeCenterRefresh();
     void confirmationBarLongContentFitsWithoutClipping();
     void settingDialogAutoSaveFeedbackAndRestoreDefaults();
+    void clearConfigMenuStopsWritingUiPreferencesOnExit();
     void sellTimeDialogShowsStructuredSortableTable();
 };
 
@@ -2206,6 +2208,88 @@ void ShellSmokeTest::settingDialogAutoSaveFeedbackAndRestoreDefaults()
     QApplication::processEvents();
     QVERIFY(!settings.contains(core::kPaySettingActivePay));
     QCOMPARE(settings.value(core::kPaySettingActivePay, false).toBool(), false);
+}
+
+// 「文件 → 清除配置」后退出时，closeEvent 的 saveUiState 不得再写回 UI 偏好，
+// 否则用户按提示重启后这些键会带着旧值复活，表现为「清除配置不生效」。
+// 这里用写观察者验证「清除之后退出不再写配置」，不依赖本机 QSettings 后端能否删键。
+void ShellSmokeTest::clearConfigMenuStopsWritingUiPreferencesOnExit()
+{
+    ConfigData config;
+    core::ConfigService configService;
+    core::LogBus logBus;
+    net::NetworkExecutor executor;
+    NetMetrics metrics;
+    FakeSupportService support;
+    FakeLoginService login;
+    FakePayService pay;
+    FakeQueryService query;
+    FakeOrderFlowService orderFlow;
+
+    configService.setValue(core::kMainWindowGeometry, QByteArray("geom"));
+    configService.setValue(core::kMainWindowAutoRefresh, true);
+    configService.setValue(core::kMainWindowLogVisible, false);
+
+    MainWindow window(&executor, &metrics, &logBus, &support, &login, &pay,
+                      &query, &orderFlow, &config, configService, nullptr);
+    window.show();
+
+    QAction *clearAction = nullptr;
+    for (QMenu *menu : window.menuBar()->findChildren<QMenu *>()) {
+        for (QAction *a : menu->actions()) {
+            if (a->text() == QStringLiteral("清除配置")) {
+                clearAction = a;
+            }
+        }
+    }
+    QVERIFY(clearAction != nullptr);
+    QVERIFY(clearAction->isEnabled());
+
+    QTimer confirmTimer;
+    confirmTimer.setSingleShot(true);
+    connect(&confirmTimer, &QTimer::timeout, []() {
+        for (QWidget *w : QApplication::topLevelWidgets()) {
+            QMessageBox *box = qobject_cast<QMessageBox *>(w);
+            if (box == nullptr || !box->isVisible()) {
+                continue;
+            }
+            if (box->windowTitle() != QStringLiteral("清除配置")) {
+                continue;
+            }
+            for (QPushButton *pb : box->findChildren<QPushButton *>()) {
+                if (pb->text() == QStringLiteral("清除配置")) {
+                    pb->click();
+                    return;
+                }
+            }
+        }
+    });
+    confirmTimer.start(50);
+    clearAction->trigger();
+    QApplication::processEvents();
+
+    // 清除必须真正落盘：新开一个 Store 直接读磁盘，确认旧值已被删掉而不是只在内存里。
+    {
+        core::ConfigStore disk;
+        disk.sync();
+        QVERIFY2(!disk.contains(core::kMainWindowGeometry), "geometry still on disk after clear");
+        QVERIFY2(!disk.contains(core::kMainWindowAutoRefresh), "autoRefresh still on disk after clear");
+        QVERIFY2(!disk.contains(core::kMainWindowLogVisible), "logVisible still on disk after clear");
+    }
+    QCOMPARE(configService.value(core::kMainWindowAutoRefresh).toBool(), false);
+    QCOMPARE(configService.value(core::kMainWindowAutoRefreshSeconds).toInt(), 15);
+
+    // 模拟用户按提示直接退出：closeEvent 里的 saveUiState 不应再把 UI 偏好写回磁盘。
+    // 设置页的去抖提交属于正常自动保存语义（提交的是控件当前值），不在本用例约束内。
+    window.close();
+    QApplication::processEvents();
+    {
+        core::ConfigStore diskAfterClose;
+        diskAfterClose.sync();
+        QVERIFY2(!diskAfterClose.contains(core::kMainWindowGeometry), "geometry resurrected on exit");
+        QVERIFY2(!diskAfterClose.contains(core::kMainWindowAutoRefresh), "autoRefresh resurrected on exit");
+        QVERIFY2(!diskAfterClose.contains(core::kMainWindowLogVisible), "logVisible resurrected on exit");
+    }
 }
 
 void ShellSmokeTest::sellTimeDialogShowsStructuredSortableTable()

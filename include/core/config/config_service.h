@@ -29,7 +29,9 @@ public:
     void setValue(const QString &key, const QVariant &value);
     void remove(const QString &key);
     // 清除全部持久化配置并把活模型退回默认值（仅界面线程）。
-    void clearAll();
+    // 返回 false 表示配置存储不可写（受限/沙箱进程里注册表只读），此时磁盘与模型
+    // 保持原样，调用方必须向用户报错而不是提示已清除。
+    bool clearAll();
     bool contains(const QString &key) const;
 
     // 用户名裁剪、密码原样保留，规则来自 LoginCredentials DTO。

@@ -109,6 +109,17 @@ void StationUsageStore::evictIfNeeded()
     }
 }
 
+void StationUsageStore::clear()
+{
+    m_commitTimer.stop();
+    m_usage.clear();
+    m_lastUsed.clear();
+    m_clock = 0;
+    m_dirty = false;
+    m_settings.remove(QString::fromLatin1(kUsageKey));
+    m_settings.sync();
+}
+
 void StationUsageStore::commitNow()
 {
     m_commitTimer.stop();

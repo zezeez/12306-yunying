@@ -63,6 +63,8 @@ public:
     bool hasCompleter() const;
     // 选中候选后记录使用次数，并刷新共享索引的权重。
     void recordStationUsage(const QByteArray &stationName);
+    // 「清除配置」：清掉单独持久化的选站历史，避免退出析构时把旧记录写回。
+    void handleConfigCleared();
 
     void restoreFromConfig();
     // 查询/抢票前强制提交编辑框中尚未 editingFinished 的站名，返回两站是否

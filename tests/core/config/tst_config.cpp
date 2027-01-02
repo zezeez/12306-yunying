@@ -1,5 +1,6 @@
 #include <QtTest/QtTest>
 
+#include <QDate>
 #include <QDateTime>
 #include <QSettings>
 #include <QSet>
@@ -14,6 +15,7 @@
 #include "core/config/config_keys.h"
 #include "core/config/configdata.h"
 #include "core/config/config_schema.h"
+#include "core/config/config_service.h"
 #include "core/config/config_store.h"
 #include "core/config/secret_codec.h"
 #include "core/domain/silent_car.h"
@@ -298,6 +300,8 @@ private slots:
     void unchangedSecretIsNotReProtected();
     void removeInvalidatesProtectCache();
     void removeYieldsToNestedRewrite();
+    void clearAllIsPersistedImmediately();
+    void clearAllSurvivesFinalCommit();
     void silentCarModeRoundTripsAndClamps();
     void silentCarModeMapsToWebsiteValues();
     void fixedTimeOptimizeRoundTripsAndClamps();
@@ -965,7 +969,7 @@ void ConfigTest::failedSecretDecodeReportsExplicitError()
 {
     rememberCredentials();
     {
-        core::ConfigStore store;
+        core::ConfigStore store(/*syncModel=*/false);
         store.setValue(core::kLoginPasswd, QStringLiteral("will-not-decode"));
         store.sync();
     }
@@ -977,7 +981,7 @@ void ConfigTest::failedSecretDecodeReportsExplicitError()
     QTest::ignoreMessage(QtWarningMsg,
                          "config secret login/passwd failed to decode - kept on disk, not overwritten");
 
-    core::ConfigStore store;
+    core::ConfigStore store(/*syncModel=*/false);
     // 解不开时对调用方表现为空明文，而不是密文或乱码。
     QCOMPARE(store.value(core::kLoginPasswd).toString(), QString());
 }
@@ -991,7 +995,7 @@ void ConfigTest::undecodableSecretCiphertextSurvivesFullCommit()
     rememberCredentials();
     const QString key = QString::fromLatin1(core::kLoginPasswd);
     {
-        core::ConfigStore store;
+        core::ConfigStore store(/*syncModel=*/false);
         store.setValue(core::kLoginPasswd, QStringLiteral("will-not-decode"));
         store.sync();
     }
@@ -1004,7 +1008,7 @@ void ConfigTest::undecodableSecretCiphertextSurvivesFullCommit()
         ScopedCodec codec(&g_failingSecretCodec);
         QTest::ignoreMessage(QtWarningMsg,
                              "config secret login/passwd failed to decode - kept on disk, not overwritten");
-        core::ConfigStore store;
+        core::ConfigStore store(/*syncModel=*/false);
         QCOMPARE(store.value(core::kLoginPasswd).toString(), QString());
     }
     QVERIFY(core::ConfigStore::isUndecodableSecret(key));
@@ -1415,7 +1419,7 @@ void ConfigTest::dynamicDefaultKeysAreNotPersisted()
     QVERIFY(!raw.contains(QLatin1String(core::kCandidateSettingExtraDate2)));
     QVERIFY(!raw.contains(QLatin1String(core::kGrabSettingGrabTicketTime)));
 
-    core::ConfigStore store;
+    core::ConfigStore store(/*syncModel=*/false);
     QVERIFY(!store.contains(core::kCandidateSettingExtraDate));
     // value() 未命中时要回落到运行时的动态默认，而不是无效 QVariant
     QCOMPARE(store.value(core::kCandidateSettingExtraDate).toString(), today);
@@ -1766,6 +1770,68 @@ void ConfigTest::fixedTimeOptimizeRoundTripsAndClamps()
     ConfigData negative;
     negative.loadFromStore();
     QCOMPARE(negative.grabSetting.fixedTimeOptimize, EGRABTIMEOPTIMIZENONE);
+}
+
+// 「文件 → 清除配置」：清除返回时就必须落盘，不能等 300ms 去抖或退出提交，
+// 否则用户点完直接关窗/重启时旧值仍在。
+void ConfigTest::clearAllIsPersistedImmediately()
+{
+    core::ConfigService service;
+    AppConfig::instance().commitNow();
+    service.setValue(core::kGrabSettingFastSubmit, true);
+    service.setValue(core::kMainWindowGeometry, QByteArray("geom"));
+    AppConfig::instance().commitNow();
+
+    core::ConfigStore disk;
+    disk.sync();
+    QVERIFY(disk.contains(core::kGrabSettingFastSubmit));
+    QVERIFY(disk.contains(core::kMainWindowGeometry));
+
+    QVERIFY(service.clearAll());
+
+    core::ConfigStore diskAfter;
+    diskAfter.sync();
+    QVERIFY(!diskAfter.contains(core::kGrabSettingFastSubmit));
+    QVERIFY(!diskAfter.contains(core::kMainWindowGeometry));
+}
+
+// 「文件 → 清除配置」：清除后即使再经历一次退出时的整份提交，磁盘也不得把旧值写回来。
+void ConfigTest::clearAllSurvivesFinalCommit()
+{
+    core::ConfigService service;
+    AppConfig::instance().commitNow();
+
+    service.setValue(core::kLoginKeepPasswd, true);
+    service.setValue(core::kLoginUsername, QStringLiteral("someone"));
+    service.setValue(core::kGrabSettingFastSubmit, true);
+    service.setValue(core::kLoginPasswd, QStringLiteral("secret-pass"));
+    service.setValue(core::kMainWindowGeometry, QByteArray("geom"));
+    // 候补日期是动态默认键（默认=当天）：只有偏离默认值才会落盘，不能用写死的
+    // 日期——用例在"默认日期当天"运行时会被整份提交当默认跳过。取后天保证 ≠ 当天。
+    const QString extraDate = QDate::currentDate().addDays(2).toString(QStringLiteral("yyyy-MM-dd"));
+    service.setValue(core::kCandidateSettingExtraDate, extraDate);
+    AppConfig::instance().commitNow();
+
+    core::ConfigStore disk;
+    disk.sync();
+    QVERIFY(disk.contains(core::kLoginUsername));
+    QVERIFY(disk.contains(core::kGrabSettingFastSubmit));
+    QVERIFY(disk.contains(core::kLoginPasswd));
+    QVERIFY(disk.contains(core::kMainWindowGeometry));
+    QVERIFY(disk.contains(core::kCandidateSettingExtraDate));
+
+    QVERIFY(service.clearAll());
+    // 模拟退出：AppRuntime::run() 在最后会再整份提交一次。
+    AppConfig::instance().commitNow();
+
+    disk.sync();
+    QVERIFY2(!disk.contains(core::kLoginUsername), "login username resurrected");
+    QVERIFY2(!disk.contains(core::kGrabSettingFastSubmit), "fast submit resurrected");
+    QVERIFY2(!disk.contains(core::kLoginPasswd), "password resurrected");
+    QVERIFY2(!disk.contains(core::kMainWindowGeometry), "window geometry resurrected");
+    QVERIFY2(!disk.contains(core::kCandidateSettingExtraDate), "extra date resurrected");
+    QCOMPARE(service.value(core::kLoginUsername).toString(), QString());
+    QCOMPARE(service.value(core::kGrabSettingFastSubmit).toBool(), false);
 }
 
 QTEST_GUILESS_MAIN(ConfigTest)

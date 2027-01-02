@@ -1765,7 +1765,10 @@ void MainWindow::setLogDockUserVisible(bool visible)
     // 只有明确的用户动作（菜单、dock 标题栏 X、dock 右键切换）才走到这里：
     // 偏好即时落盘，不依赖 closeEvent；dock 的 visibilityChanged 变化不反推偏好。
     m_logUserVisible = visible;
-    m_configService.setValue(core::kMainWindowLogVisible, visible);
+    // 已清除配置时只改界面状态，不再把旧偏好写回磁盘（重启后应回到默认）。
+    if (!m_configCleared) {
+        m_configService.setValue(core::kMainWindowLogVisible, visible);
+    }
     if (m_logDockWidget == nullptr) {
         return;
     }
@@ -1783,6 +1786,11 @@ void MainWindow::setLogDockUserVisible(bool visible)
 
 void MainWindow::saveUiState()
 {
+    // 已清除配置时本轮不再回写 UI 偏好：清除后用户通常直接重启，
+    // 退出时的 saveUiState 会把几何/自动刷新/日志与清单显示等旧偏好重新落盘。
+    if (m_configCleared) {
+        return;
+    }
     // 与 restoreUiState 共用同一份注册键，写入也只经 ConfigService。
     m_configService.setValue(core::kMainWindowGeometry, saveGeometry());
     if (m_splitter != nullptr) {
@@ -1842,7 +1850,20 @@ void MainWindow::createUiComponent()
         if (box.clickedButton() != clearPb) {
             return;
         }
-        m_configService.clearAll();
+        if (!m_configService.clearAll()) {
+            // 典型场景：程序被沙箱/安全软件以受限令牌启动，注册表只读，QSettings 退化
+            // 成只读后 clear() 什么也删不掉。必须明确报错，不能弹"已清除"骗用户重启。
+            const QString failed = tr("清除配置失败：程序无权写入系统配置存储，请确认没有在受限或沙箱环境中运行后重试");
+            showToast(core::FeedbackMessage{failed, core::FeedbackSeverity::Error, false});
+            statusBar()->showMessage(failed, 8000);
+            return;
+        }
+        m_configCleared = true;
+        // 查询面板的选站历史单独持久化：清掉内存计数并删除盘上条目，
+        // 否则析构兜底提交会把旧记录写回磁盘。
+        if (m_query != nullptr) {
+            m_query->handleConfigCleared();
+        }
         showToast(core::FeedbackMessage{tr("已清除全部配置，重启后生效"), core::FeedbackSeverity::Info, false});
         statusBar()->showMessage(tr("已清除全部配置，重启后生效"), 8000);
     });

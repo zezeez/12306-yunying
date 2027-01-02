@@ -386,6 +386,16 @@ void QueryPanel::recordStationUsage(const QByteArray &stationName)
     m_completionIndex->applyUsage(m_usageStore->usage());
 }
 
+void QueryPanel::handleConfigCleared()
+{
+    if (m_usageStore) {
+        m_usageStore->clear();
+        if (m_completionIndex) {
+            m_completionIndex->applyUsage(m_usageStore->usage());
+        }
+    }
+}
+
 void QueryPanel::installCompleters(const StationDirectory &dir)
 {
     m_completionIndex = StationCompletionIndex::build(dir, m_usageStore->usage());

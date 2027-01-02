@@ -377,6 +377,9 @@ private:
     IPayService *m_payService = nullptr;
     IQueryService *m_queryService = nullptr;
     QAction *m_clearConfigAction = nullptr;
+    // 本轮已执行「清除配置」：退出时不再把当前窗口/日志/自动刷新等 UI 偏好写回，
+    // 否则重启后这些键会带着旧状态复活，用户会觉得清除没生效。
+    bool m_configCleared = false;
     IFrozenTrainService *m_frozenTrainService = nullptr;
     ISaleTimeService *m_saleTimeService = nullptr;
     IPassengerService *m_passengerService = nullptr;

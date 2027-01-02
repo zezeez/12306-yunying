@@ -47,6 +47,7 @@ private slots:
     void usageStorePersistsAndReloads();
     void usageStoreRecordDoesNotFlushImmediately();
     void usageStoreEvictsLeastRecentlyUsed();
+    void usageStoreClearRemovesPersistedEntries();
 };
 
 void CompleterTest::fullPinyinPrefix()
@@ -237,6 +238,27 @@ void CompleterTest::usageStoreEvictsLeastRecentlyUsed()
     QCOMPARE(reloaded.usage().size(), StationUsageStore::kMaxEntries);
     QVERIFY(!reloaded.usage().contains(oldest));
     QVERIFY(reloaded.usage().contains(kept));
+}
+
+void CompleterTest::usageStoreClearRemovesPersistedEntries()
+{
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+    const QString path = tempDir.filePath(QStringLiteral("clear.ini"));
+    const QByteArray beijing = QByteArray::fromHex(kBeijing);
+    {
+        StationUsageStore store(path);
+        store.record(beijing);
+        store.commitNow();
+        QVERIFY(!store.usage().isEmpty());
+        // 模拟「清除配置」：内存与磁盘条目一并清掉，析构兜底不得写回。
+        store.clear();
+        QVERIFY(store.usage().isEmpty());
+    }
+    StationUsageStore reloaded(path);
+    QVERIFY(reloaded.usage().isEmpty());
+    QSettings raw(path, QSettings::IniFormat);
+    QVERIFY(!raw.contains(QStringLiteral("stationUsage")));
 }
 
 int main(int argc, char **argv)
